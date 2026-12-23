@@ -2628,6 +2628,7 @@ void Pmr171UiApps_Restore(void)
     Pmr171UiKeys_UncoverClear(0, (uint16_t)W);   /* linked-off-2: a pass each */
 }
 
+
 /* owner-asks part 2: the model question at start-up (rfp_board.h). When the saved model names another
  * radio and setting 671 is not answered (Pmr171Expander_ModelAsk), a page of its own asks whether this
  * is a PMR-171, with the model read; on No, whether to allow TX at the user's own risk. The knob moves

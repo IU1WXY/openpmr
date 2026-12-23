@@ -260,5 +260,5 @@ uint8_t opctl_refused(struct opctl *c, struct oproto_link *l, uint8_t txcheck, u
 
 bool opctl_may_retune(const struct opctl *c, const struct opctl_radio *r)
 {
-    return !c->ptt && !r->tx && !r->tx_req;
+    return !c->ptt && !r->tx && !r->tx_req && !r->on_air;
 }

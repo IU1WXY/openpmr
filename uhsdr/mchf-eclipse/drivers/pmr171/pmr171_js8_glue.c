@@ -401,7 +401,7 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
     const uint8_t o = Pmr171Ft8_Others();
     const struct js8_run_in in = {
         .utc_ms = (int64_t)now + off + drift, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req,
-        .audio_done = tx_done, .other = (o & 1u) != 0u,
+        .audio_done = tx_done, .ptt = Pmr171PttStop_Taken(), .other = (o & 1u) != 0u,
         .link_up = (uint8_t)Pmr171Oproto_InControl(RUN.autoreply ? auto_port : run_port), .other_tx = (o & 2u) != 0u,
     };
     uint32_t lead = 0;

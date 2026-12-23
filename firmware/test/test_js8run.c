@@ -131,6 +131,7 @@ static void stop_case(int how, uint8_t want, const char *what)
     case 3: in.tx_on = 0; break;
     case 4: in.other = 1; break;
     case 40: in.pending = 1; break;
+    case 10: in.ptt = in.other = 1; break;
     case 5: in.link_up = 0; break;
     case 6: in.ms = r.last_cmd + 60000u; break;
     case 9: js8_run_stop(&r, JS8R_S_MODE); break;
@@ -138,7 +139,7 @@ static void stop_case(int how, uint8_t want, const char *what)
     const enum js8r_act a = pass(&r, &in, &rd);
     CHECK(a == JS8R_UNKEY, "%s: unkeyed at once (%d)", what, a);
     CHECK(r.stop == want && r.run == JS8R_IDLE && !js8_run_keyed(&r), "%s: stop %u, want %u", what, r.stop, want);
-    in.other = 0; in.link_up = 1; in.pending = 0;
+    in.ptt = in.other = 0; in.link_up = 1; in.pending = 0;
     no_more(&r, &in, &rd, what);
 }
 
@@ -148,6 +149,7 @@ static void t_stops(void)
     stop_case(3, JS8R_S_ENDED, "ended");
     stop_case(4, JS8R_S_OTHER, "other");
     stop_case(40, JS8R_S_OTHER, "a PTT over ours");
+    stop_case(10, JS8R_S_PTT, "the PTT's stop");
     stop_case(5, JS8R_S_LINK_LOST, "link lost");
     stop_case(6, JS8R_S_WATCHDOG, "watchdog");
     stop_case(9, JS8R_S_MODE, "mode");

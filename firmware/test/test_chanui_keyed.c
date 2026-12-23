@@ -184,6 +184,11 @@ STUB void RadioManagement_SwitchTxRx(uint8_t m, bool tune)
 static void ptt_pass(void)
 {
 #define PMR171_BOARD 1
+#ifndef __disable_irq
+#define __get_PRIMASK() 0u
+#define __disable_irq() ((void)0)
+#define __set_PRIMASK(x) ((void)(x))
+#endif
 #include CKG_REQ
 #undef PMR171_BOARD
 }

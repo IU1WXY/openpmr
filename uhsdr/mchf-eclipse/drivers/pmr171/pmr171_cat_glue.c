@@ -6,6 +6,7 @@
  */
 #include "uhsdr_board.h"
 #include "codec.h"   /* Codec_VolumeLineOut: HVOL (dead-settings) */
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_chanui_glue.h"
 #include "pmr171_cat_glue.h"
 #include "pmr171_modekey_glue.h"   /* sb-digi: Pmr171ModeKey_DigiStart */
@@ -325,7 +326,7 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
     const bool on_b = is_vfo_b();
     const uint32_t act = on_b ? b_hz : a_hz, oth = on_b ? a_hz : b_hz;
 
-    if (ts.txrx_mode == TRX_MODE_TX)
+    if (Pmr171PttStop_OnAir())
         return;   /* review-fixes: never in TX, as the link's STATE_SET (the dispatcher drops it too) */
     if (act) {
         const uint32_t f = act - freq_delta();
@@ -347,7 +348,7 @@ static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
     const bool on_b = is_vfo_b();
     struct cat_rsel s;
 
-    if (ts.txrx_mode == TRX_MODE_TX)
+    if (Pmr171PttStop_OnAir())
         return;   /* tx-vu-2: no mode change in TX, as the link's SET and the Mode key (the dispatcher drops it too) */
     Pmr171Cat_ModeNow(other_vfo()->decod_mode, &s);
     if (cat_rsel_from_cat(on_b ? a_mode : b_mode, &s))
@@ -365,7 +366,7 @@ static void glue_set_ptt(bool tx)
 {
     if (tx) {
         if (!cat_ptt_active)
-            Pmr171Ptt_Press();                /* CAT's PTT stops any automatic send first */
+            Pmr171Ptt_LinkPress();            /* CAT's PTT stops any automatic send first */
         if (RadioManagement_IsTxDisabled() == false) {
             RadioManagement_Request_TxOnCat();   /* the stock's PTT source 2 (keyup-exp-2) */
             cat_ptt_active = true;
@@ -380,7 +381,7 @@ static void glue_set_ptt(bool tx)
 
 static void glue_select_vfo(bool want_b)
 {
-    if (ts.txrx_mode == TRX_MODE_TX)
+    if (Pmr171PttStop_OnAir())
         return;   /* tx-vu-3: no VFO swap in TX (the dispatcher drops it too); UiAction_ToggleVfoAB refuses it as well */
     if (want_b != is_vfo_b())
         UiAction_ToggleVfoAB();
@@ -389,7 +390,7 @@ static void glue_select_vfo(bool want_b)
 
 static void glue_set_split(bool on)
 {
-    if (ts.txrx_mode == TRX_MODE_TX)
+    if (Pmr171PttStop_OnAir())
         return;   /* tx-vu-3: no split change in TX: it would move the TX frequency with no TX check */
     if (on != is_splitmode())
         UiDriver_SetSplitMode(on);
@@ -857,7 +858,7 @@ static uint8_t glue_fill_params(uint8_t out[30])
  * UHSDR's band ids, which run 80 m ... 70 cm from 0 with 160 m at 16. */
 static void glue_set_band(uint8_t b)
 {
-    if (b > 13 || ts.txrx_mode == TRX_MODE_TX)
+    if (b > 13 || Pmr171PttStop_OnAir())
         return;
     const uint32_t was = df.tune_new;
     UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
@@ -866,7 +867,7 @@ static void glue_set_band(uint8_t b)
 
 static bool glue_in_tx(void)
 {
-    return ts.txrx_mode == TRX_MODE_TX;
+    return Pmr171PttStop_OnAir();
 }
 
 static uint32_t glue_tick(void)

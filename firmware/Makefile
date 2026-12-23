@@ -470,12 +470,60 @@ PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
 .PHONY: run-pttstop
 run-pttstop: $(PTTS_T)
 	$(if $(PTTS_T),timeout 60 ./build/test_pttstop_glue,@echo "pttstop: skipped, no $(PTTS_SRC)")
+# fix-363-2: the PTT handler and the PTT's stop, for test/pttkey.h in each sender's own test
+KEYUP    = build/pttkey_handler.c build/pttkey_stop.c
+KEYUP_D  = -DKY_HANDLER='"$(abspath build/pttkey_handler.c)"' -DKY_STOP='"$(abspath build/pttkey_stop.c)"'
+build/pttkey_handler.c: $(RM_SRC) | build
+	awk '/^#define PTT_BREAK_IDLE/{p=1} p{print} /^void RadioManagement_HandlePttOnOff/{h=1} h&&/^}/{exit}' $(RM_SRC) > $@
+	@grep -q 'SwitchTxRx(TRX_MODE_RX,false)' $@ || { echo "pttkey: the PTT handler not found in $(RM_SRC)"; rm -f $@; exit 1; }
+build/pttkey_stop.c: $(PTTS_SRC) | build
+	sed '/^#include/d' $(PTTS_SRC) > $@
+run-pttstop: run-pttkey
+.PHONY: run-pttkey
+run-pttkey: $(if $(PTTS_T),build/test_pttkey)
+	$(if $(PTTS_T),timeout 60 ./build/test_pttkey,@echo "pttkey: skipped, no $(PTTS_SRC)")
+build/test_pttkey: test/test_pttkey.c test/pttkey.h sstv/sstv_send.h $(KEYUP) | build
+	$(CC) $(CFLAGS) -Isstv -Ioproto -Ipttpin -I$(dir $(PTTS_SRC)) $(KEYUP_D) test/test_pttkey.c -o $@
+# fix-368-2: the first CW over after a stop is whole: the real cw_gen.c, its text and the stop together
+CWSTOP_CW ?= $(dir $(RM_SRC))../audio/cw/cw_gen.c
+CWSTOP_DIGI ?= $(dir $(CWSTOP_CW))uhsdr_digi_buffer.c
+CWSTOP_TXT = $(dir $(PTTS_SRC))pmr171_cwtext_glue.c
+CWSTOP_T = $(if $(wildcard $(CWSTOP_CW)),build/test_cwstop)
+run-pttstop: run-cwstop
+.PHONY: run-cwstop
+run-cwstop: $(CWSTOP_T)
+	$(if $(CWSTOP_T),timeout 60 ./build/test_cwstop,@echo "cwstop: skipped, no $(CWSTOP_CW)")
+build/test_cwstop: test/test_cwstop.c $(wildcard test/cwstop_stub/*.h) $(CWSTOP_CW) $(CWSTOP_DIGI) $(CWSTOP_TXT) $(KEYUP) cwtext/cwtext.c pttpin/pttpin.c | build
+	cp $(CWSTOP_CW) build/cwstop_cwgen.c
+	cp $(CWSTOP_DIGI) build/cwstop_digi.c
+	cp $(CWSTOP_TXT) build/cwstop_cwtext.c
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/cwstop_cwgen.c)"' -DCS_DIGI='"$(abspath build/cwstop_digi.c)"' -DCS_CWTEXT='"$(abspath build/cwstop_cwtext.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(CWSTOP_X) test/test_cwstop.c cwtext/cwtext.c -lm -o $@
+# fix-368-3: the end of an RTTY or PSK over and the PTT over a carrier, with the real modulators too
+PTTO_PSK ?= $(dir $(RM_SRC))../audio/psk.c
+PTTO_T = $(if $(wildcard $(PTTO_PSK)),build/test_pttover)
+run-pttstop: run-pttover
+.PHONY: run-pttover
+run-pttover: $(PTTO_T)
+	$(if $(PTTO_T),timeout 300 ./build/test_pttover,@echo "pttover: skipped, no $(PTTO_PSK)")
+build/test_pttover: test/test_pttover.c $(wildcard test/cwstop_stub/*.h test/pttover_stub/*.h) $(CWSTOP_CW) $(CWSTOP_DIGI) $(CWSTOP_TXT) $(PTTO_PSK) $(dir $(PTTO_PSK))rtty.c $(dir $(PTTS_SRC))pmr171_oproto_glue.c $(dir $(RM_SRC))ui_driver.c $(KEYUP) cwtext/cwtext.c pttpin/pttpin.c | build
+	cp $(CWSTOP_CW) build/pttover_cwgen.c
+	cp $(CWSTOP_DIGI) build/pttover_digi.c
+	cp $(CWSTOP_TXT) build/pttover_cwtext.c
+	{ echo "#include \"uhsdr_board.h\""; echo "#include \"arm_math.h\""; cat $(PTTO_PSK); } > build/pttover_psk.c
+	{ echo "#include \"arm_math.h\""; cat $(dir $(PTTO_PSK))rtty.c; } > build/pttover_rtty.c
+	awk '/^static void radio\(/{p=1;next} p&&/^[{]/{next} p{print} p&&/tx_req =/{exit}' $(dir $(PTTS_SRC))pmr171_oproto_glue.c > build/pttover_radio.c
+	@grep -q 'r->tx_req' build/pttover_radio.c || { echo "pttover: radio() not found in pmr171_oproto_glue.c"; exit 1; }
+	awk '/^static void UiDriver_HandleUSB_Keyboard/{p=1} p{print} p&&/^}/{exit}' $(dir $(RM_SRC))ui_driver.c > build/pttover_kbd.c
+	@grep -q 'case KEY_F2' build/pttover_kbd.c || { echo "pttover: the USB keyboard's keys not found in ui_driver.c"; exit 1; }
+	$(CC) $(CFLAGS) -O2 -DPMR171_BOARD -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Idecrx -c build/pttover_psk.c -o build/pttover_psk.o
+	$(CC) $(CFLAGS) -O2 -DPMR171_BOARD -DUSE_RTTY_PROCESSOR -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Idecrx -c build/pttover_rtty.c -o build/pttover_rtty.o
+	$(CC) $(CFLAGS) -O2 -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/pttover_cwgen.c)"' -DCS_DIGI='"$(abspath build/pttover_digi.c)"' -DCS_CWTEXT='"$(abspath build/pttover_cwtext.c)"' -DPO_RADIO='"$(abspath build/pttover_radio.c)"' -DPO_KBD='"$(abspath build/pttover_kbd.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(if $(shell grep -l CwGen_PaddleTap $(CWSTOP_CW)),-DPO_NEXT) $(PTTO_X) test/test_pttover.c build/pttover_psk.o build/pttover_rtty.o decrx/pskrx.c decrx/cwrx.c cwtext/cwtext.c -lm -o $@
 build/test_pttstop_glue: test/test_pttstop_glue.c $(wildcard test/pttstop_stub/*.h) $(PTTS_SRC) $(RM_SRC) $(PTTP) | build
 	awk '/ptt_req && Pmr171PttStop_Drops/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttstop_gate.c
 	@grep -q 'ptt_req = false' build/pttstop_gate.c || { echo "pttstop: the PTT handler's gate not found in $(RM_SRC)"; exit 1; }
 	cp $(PTTS_SRC) build/pttstop_src.c
 	cp $(dir $(PTTS_SRC))pmr171_pttpin_glue.c build/pttstop_pin.c
-	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/pttstop_stub -I$(dir $(PTTS_SRC)) -Ipttpin -DGATE='"$(abspath build/pttstop_gate.c)"' test/test_pttstop_glue.c build/pttstop_src.c build/pttstop_pin.c $(filter %.c,$(PTTP)) -o $@
+	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/pttstop_stub -I$(dir $(PTTS_SRC)) -Ipttpin -Ituner -Iswrsweep -DGATE='"$(abspath build/pttstop_gate.c)"' test/test_pttstop_glue.c build/pttstop_src.c build/pttstop_pin.c $(filter %.c,$(PTTP)) -o $@
 build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 	awk '/^static bool RadioManagement_TunerHoldsKeyUp\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/pttwait_gate.c
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttwait_req.c
@@ -901,11 +949,11 @@ test: run-keyer-glue
 .PHONY: run-keyer-glue
 run-keyer-glue: $(KEYERG_T)
 	$(if $(KEYERG_T),timeout 60 ./build/test_keyer_glue,@echo "keyer glue: skipped, no $(KEYERG_SRC)")
-build/test_keyer_glue: test/test_keyer_glue.c $(wildcard test/keyerglue_stub/*.h) $(KEYERG_SRC) $(wildcard $(UIAG_SRC)) $(dir $(KEYERG_SRC))pmr171_keyer_glue.h $(KYR) keyer/keyer_up.c keyer/keyer_down.c keyer/keyer.h keyer/keyer_up.h keyer/keyer_down.h $(TXP) | build
+build/test_keyer_glue: test/test_keyer_glue.c $(wildcard test/keyerglue_stub/*.h) $(KEYERG_SRC) $(wildcard $(UIAG_SRC)) $(dir $(KEYERG_SRC))pmr171_keyer_glue.h $(KYR) keyer/keyer_up.c keyer/keyer_down.c keyer/keyer.h keyer/keyer_up.h keyer/keyer_down.h $(TXP) test/pttkey.h $(KEYUP) | build
 	cp $(KEYERG_SRC) build/keyerg_src.c
 	$(if $(wildcard $(UIAG_SRC)),awk '/^static void ka_(stop_all|leave)\(void\)/{p=1} p{print} p&&/^}/{p=0}' $(UIAG_SRC) > build/keyer_leave_src.c)
 	$(if $(wildcard $(UIAG_SRC)),awk '/^bool Pmr171UiApps_Key[^A-Za-z_]/{p=1} p{print} p&&/^}/{p=0}' $(UIAG_SRC) > build/keyer_key_src.txt)
-	$(CC) $(CFLAGS) -DKEYER_GLUE_HOST -Itest/keyerglue_stub -Ikeyer -I$(dir $(KEYERG_SRC)) -DGLUE_SRC='"$(abspath build/keyerg_src.c)"' $(if $(wildcard $(UIAG_SRC)),-DLEAVE_SRC='"$(abspath build/keyer_leave_src.c)"' -DKEY_SRC='"$(abspath build/keyer_key_src.txt)"') test/test_keyer_glue.c $(KYR) keyer/keyer_up.c keyer/keyer_down.c $(TXP) -o $@ -lm
+	$(CC) $(CFLAGS) $(KEYUP_D) -DKEYER_GLUE_HOST -Itest/keyerglue_stub -Ikeyer -I$(dir $(KEYERG_SRC)) -DGLUE_SRC='"$(abspath build/keyerg_src.c)"' $(if $(wildcard $(UIAG_SRC)),-DLEAVE_SRC='"$(abspath build/keyer_leave_src.c)"' -DKEY_SRC='"$(abspath build/keyer_key_src.txt)"') test/test_keyer_glue.c $(KYR) keyer/keyer_up.c keyer/keyer_down.c $(TXP) -o $@ -lm
 # keymsg (keys-screen): KEY_LIST, KEY_SET, KEY_CLEAR answered over keyslot
 KMS      = keyslot/keymsg.c
 test: run-keymsg
@@ -1005,27 +1053,27 @@ build/test_nb: test/test_nb.c test/nb_stub/arm_math.h $(NB_SRC) $(dir $(NB_SRC))
 build/test_vox_glue_rx: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(VOX) $(BPL) | build
 	cp $(VOXG_SRC) build/voxg_src_rx.c
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src_rx.c)"' test/test_vox_glue.c $(VOX) $(BPL) -o $@
-build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) | build
+build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src.c
-	$(CC) $(CFLAGS) -DAPRS_GLUE_HOST -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
-build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) | build
+	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
+build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src_rx.c
-	$(CC) $(CFLAGS) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
-build/test_send_glue: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h | build
+	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
+build/test_send_glue: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src.c
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps.h
-	$(CC) $(CFLAGS) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
-build/test_acall_glue: test/test_acall_glue.c $(wildcard test/acallglue_stub/*.h) $(AGL_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) | build
+	$(CC) $(CFLAGS) $(KEYUP_D) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
+build/test_acall_glue: test/test_acall_glue.c $(wildcard test/acallglue_stub/*.h) $(AGL_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) test/pttkey.h $(KEYUP) | build
 	cp $(AGL_SRC) build/agl_src.c
-	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agl_src.c)"' test/test_acall_glue.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@
-build/test_cwtext_glue: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) $(OPR) | build
+	$(CC) $(CFLAGS) $(KEYUP_D) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agl_src.c)"' test/test_acall_glue.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@
+build/test_cwtext_glue: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) $(OPR) test/pttkey.h $(KEYUP) | build
 	cp $(CWG_SRC) build/cwg_src.c
-	$(CC) $(CFLAGS) -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src.c)"' test/test_cwtext_glue.c $(CWT) -o $@
-build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) | build
+	$(CC) $(CFLAGS) $(KEYUP_D) -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src.c)"' test/test_cwtext_glue.c $(CWT) -o $@
+build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) test/pttkey.h $(KEYUP) | build
 	cp $(CWG_SRC) build/cwg_src_rx.c
-	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src_rx.c)"' test/test_cwtext_glue.c $(CWT) -o $@
+	$(CC) $(CFLAGS) $(KEYUP_D) -DPMR171_RX_ONLY -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src_rx.c)"' test/test_cwtext_glue.c $(CWT) -o $@
 build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
 	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@
@@ -1047,7 +1095,7 @@ build/test_catptt_glue: test/test_catptt_glue.c $(CATG_SRC) $(FT817_SRC) $(CATDR
 	$(CC) $(CFLAGS) -DCATPTT='"$(abspath build/catptt_fns.c)"' -DFT817DRV='"$(abspath build/catptt_drv.c)"' -DFT817TAG='"$(abspath build/catptt_ft817.c)"' test/test_catptt_glue.c -o $@
 # cat-mode-keyed: the FT-817 mode set (07) and RadioManagement_SetDemodMode, cut out as written, refuse while keyed
 build/test_ft817mode: test/test_ft817mode.c $(CATDRV_SRC) $(RM_SRC) | build
-	awk '/case FT817_MODE_SET:/{p=1} /case FT817_PTT_ON:/{p=0} p{print}' $(CATDRV_SRC) > build/ft817mode_case.c
+	awk '/case FT817_(SET_FREQ|MODE_SET|TOGGLE_VFO):/{p=1} /case FT817_(GET_FREQ|PTT_ON|PTT_OFF):/{p=0} p{print}' $(CATDRV_SRC) > build/ft817mode_case.c
 	awk '/^void RadioManagement_SetDemodMode\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/ft817mode_rm.c
 	$(CC) $(CFLAGS) -DFT817MODE='"$(abspath build/ft817mode_case.c)"' -DRMMODE='"$(abspath build/ft817mode_rm.c)"' test/test_ft817mode.c -o $@
 
@@ -1058,12 +1106,12 @@ build/test_chanrecall_glue: test/test_chanrecall_glue.c $(CHUIG_SRC) $(RMG_SRC) 
 
 build/test_kbdrx_glue: test/test_kbdrx_glue.c $(KBDG_SRC) $(dir $(KBDG_SRC))pmr171_kbdrx_glue.h | build
 	$(CC) $(CFLAGS) -I$(dir $(KBDG_SRC)) -DKBDG_SRC='"$(abspath $(KBDG_SRC))"' test/test_kbdrx_glue.c -o $@
-build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h | build
+build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c
 	cp $(JS8G_SRC) build/js8g_src_rx.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case_rx.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps_rx.h
-	$(CC) $(CFLAGS) -Wno-sign-compare -DPMR171_RX_ONLY -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src_rx.c)"' -DJS8CASE='"$(abspath build/sendg_case_rx.c)"' -DCAPS='"$(abspath build/sendg_caps_rx.h)"' test/test_send_glue.c build/ft8g_src_rx.c $(filter %.c %.o,$(SENDG_LIB)) -o $@ -lm
+	$(CC) $(CFLAGS) $(KEYUP_D) -Wno-sign-compare -DPMR171_RX_ONLY -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src_rx.c)"' -DJS8CASE='"$(abspath build/sendg_case_rx.c)"' -DCAPS='"$(abspath build/sendg_caps_rx.h)"' test/test_send_glue.c build/ft8g_src_rx.c $(filter %.c %.o,$(SENDG_LIB)) -o $@ -lm
 
 # predictive text and its word list on the M7 at -Os, and one entry's state
 t9-table:
@@ -1245,9 +1293,9 @@ test: run-olivia-glue
 .PHONY: run-olivia-glue
 run-olivia-glue: $(OLG_T)
 	$(if $(OLG_T),timeout 120 ./build/test_olivia_glue,@echo "olivia glue: skipped, no $(OLG_SRC)")
-build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h) $(OLG_SRC) $(ARN) $(OLV) $(RSM) | build
+build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h) $(OLG_SRC) $(ARN) $(OLV) $(RSM) test/pttkey.h $(KEYUP) | build
 	cp $(OLG_SRC) build/olg_src.c
-	$(CC) $(CFLAGS) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
+	$(CC) $(CFLAGS) $(KEYUP_D) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
 
 # rsmp: the resampler between the decoders' tap and Olivia (olivia-glue); its own lines
 RSM      = rsmp/rsmp.c

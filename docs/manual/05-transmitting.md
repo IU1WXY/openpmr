@@ -99,9 +99,15 @@ A key-up that is refused says why, with a TX mark on the main screen. A refused 
 
 ## The tune carrier
 
-Press PTT to stop anything the radio is sending by itself: FT8, FT4, JS8, Olivia, APRS, SSTV, CW, RTTY or PSK text, the CW beacon, A-CALL or a KEYER clip. It ends the whole send, also between two frames or calls. That press doesn't transmit. Let go, then press again to talk. A paddle in CW, and PTT from CAT or the app, stop the send and transmit at once. <!-- TX -->
+Press PTT to stop anything the radio is sending by itself: FT8, FT4, JS8, Olivia, APRS, SSTV, CW, RTTY or PSK text, the CW beacon, A-CALL or a KEYER clip. It ends the whole send, also between two frames or calls. That press doesn't transmit, and while you hold it the screen says "stopped: let go, then press to talk". Let go, then press again to talk. A paddle in CW, and PTT from CAT or the app, stop the send and transmit at once. <!-- TX -->
 
-Hold `.` to send a carrier for tuning. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. <!-- TX -->
+A KISS frame still waiting for a clear channel isn't stopped: your press talks, and the frame goes out afterwards.
+
+PTT stops TUNE, a tune and the SWR sweep the same way: let go, then press again to talk. PTT from a program (CAT, an FT-817 program, or RTS when you turned that on) stops a send too, and then the program is on the air, not you. Over TUNE, a tune or the sweep it does the same, and so does PTT from the app. If a check refuses that key-up, or it isn't on the air within a second, the radio drops the program's PTT and the program has to ask again.
+
+In RTTY and PSK, letting go of PTT ends TX, even while a keyer button's text is going out. PSK sends its closing tone first, a little over a second; let go in the first second or so and there is none. Text not sent when you let go is dropped. With a paddle or a keyer button there's nothing to let go: TX ends by itself when all the text is sent and you've keyed nothing for the break delay, or for a word gap and a half at your keyer speed if that's longer. Letters you key during the closing tone aren't lost: they go out right after it. To talk again during the closing tone, press PTT and hold it: you're on the air again when the tone ends.
+
+Hold `.` to send a carrier for tuning. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. The dial doesn't move while a carrier is up. A tune and the sweep key more than once, and between two key-ups the knob, the app's knob and the satellite page can still move it, so leave them alone until it ends. <!-- TX -->
 
 <!-- source: docs/tester-guide.md -->
 

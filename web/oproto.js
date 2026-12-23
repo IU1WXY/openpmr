@@ -84,7 +84,7 @@
   const FT8_RUNS = ['idle', 'waiting for its slot', 'key-up asked', 'sending'];
   const FT8_STEPS = ['idle', 'CQ', 'grid', 'report', 'R-report', 'RR73', '73', 'done', 'gave up', 'stopped'];
   const FT8_STOPS = ['none', 'stopped from the link', 'TX refused', 'TX ended by a trip, the TX timer or something else',
-    "another's TX or a key", 'the link that started it lost control', 'the watchdog', 'too late in the slot', 'done', 'the mode changed'];
+    "another's TX or a key", 'the link that started it lost control', 'the watchdog', 'too late in the slot', 'done', 'the mode changed', 'a PTT stopped it'];
   // JS8 receive (cap bit 17, firmware/oproto/oproto.h): JS8_LIST's submodes, JS8_CTL's modes (0 off, then the submodes),
   // JS8_TABLE's tables, JS8_MSG's flags (a table row's 0x01 is a frame lost) and the sizes the radio refuses past
   const JS8_SUBS = ['Normal', 'Fast', 'Turbo', 'Slow'], JS8_MODES = ['off'].concat(JS8_SUBS), JS8_TABLES = ['activity', 'heartbeats', 'inbox'];

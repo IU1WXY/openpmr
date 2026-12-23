@@ -170,6 +170,8 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         changed = true;
 }
 
+int Pmr171SwrSweep_Running(void) { return active; }
+
 int Pmr171SwrSweep_Scan(void) { return scan; }
 
 int Pmr171SwrSweep_CwHeld(void) { return cw; }
@@ -203,6 +205,7 @@ const sws_t *Pmr171SwrSweep_State(void) { return &sw; }
 const char  *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live) { (void)lo; (void)hi; (void)live; return "The sweep transmits: off in this receive-only image"; }
 void         Pmr171SwrSweep_Tick(uint32_t ms) { (void)ms; }
 void         Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
+int          Pmr171SwrSweep_Running(void) { return 0; }
 int          Pmr171SwrSweep_Scan(void) { return 0; }
 int          Pmr171SwrSweep_CwHeld(void) { return 0; }
 void         Pmr171SwrSweep_PowerOff(void) { }

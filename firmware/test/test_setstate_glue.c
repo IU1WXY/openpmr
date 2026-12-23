@@ -71,6 +71,9 @@ int main(void)
     tune_calls = 0;                                         /* keyed: refused, nothing moves */
     port0.ctl.busy = 1;
     CHECK(!set_state(&m, 2) && errors == 1 && tune_calls == 0);
+    m.u.state_set.mask = OPROTO_SET_MODE;                   /* fix-368-4: the mode too, not left out in silence */
+    CHECK(!set_state(&m, 6) && errors == 2);
+    m.u.state_set.mask = OPROTO_SET_RX; errors = 1;
     port0.ctl.busy = 0;
 
     split = 1;                                              /* split: TX goes to the new band's other VFO */

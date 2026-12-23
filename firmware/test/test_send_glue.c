@@ -13,6 +13,13 @@
 #include "fx_run.h"
 #endif
 
+#ifndef PMR171_RX_ONLY
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
+_Bool ky_taken(void);
+#else
+#define ky_on 0
+#endif
 struct stub_ts ts;
 struct stub_reg stub_reg;
 static uint32_t now_ms = 1000;
@@ -23,7 +30,7 @@ static int peak __attribute__((unused));   /* the TX audio's peak while TX is on
 uint32_t HAL_GetTick(void) { return now_ms; }
 bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; }
-void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; }
+void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; if (ky_on) ts.tx_stop_req = true; else ts.txrx_mode = TRX_MODE_RX; }
 bool CatDriver_CatPttActive(void) { return false; }
 int Pmr171Oproto_PttActive(void) { return 0; }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && in_ctl[port]; }
@@ -82,7 +89,7 @@ static void pass(int ms)
 #ifndef PMR171_RX_ONLY
 /* the mic's PTT: held, as the interrupt and the main loop have it (test_pttstop_glue has the pin and the gate) */
 static int mic;
-_Bool Pmr171PttStop_Taken(void) { return mic != 0; }
+_Bool Pmr171PttStop_Taken(void) { return mic != 0 || (ky_on && ky_taken()); }
 static bool until_keyed(int ms);
 static void ptt_stops(const char *what, int (*start)(void), uint8_t (*run)(void))
 {
@@ -484,6 +491,9 @@ int main(void)
     pmr171_ft8_mode = 3; pass(50);
     ptt_stops("JS8", js8_long, js8_running);
 #endif
+#ifndef PMR171_RX_ONLY
+    test_key_ups();
+#endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY
            "_rx",
@@ -519,4 +529,40 @@ uint32_t Pmr171Olivia_TxFill(float *out, uint32_t n) { (void)out; return n; }
 #ifndef PMR171_RX_ONLY
 uint8_t Pmr171Sstv_TxAudio(void) { return sv_ret; }   /* 2 in test_sstv_tune only */
 uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n) { sv_fills++; for (uint32_t i = 0; i < n; i++) out[i] = 0.0f; return n; }
+#endif
+
+#ifndef PMR171_RX_ONLY
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+#define KY_FT8
+#include "pttkey.h"
+static void ft8_pass(void)
+{
+    static uint32_t t;
+    AudioSample_t a[480];
+    Pmr171Ft8_Tick();
+    if (now_ms - t >= 10u) { t = now_ms; Pmr171Ft8_TxAudio(a, 480); }
+}
+static bool ft8_mode(uint8_t m)
+{
+    keys = 0; mic = 0; ts.tx_disable = 0;
+    ts.dmod_mode = DEMOD_USB;
+    ts.tx_audio_source = TX_AUDIO_DIG;
+    pmr171_ft8_mode = m;
+    ky_run(60);
+    return true;
+}
+static bool st_ft8(void) { return ft8_mode(1) && ft8_cq() == 0; }
+static bool st_ft4(void) { return ft8_mode(2) && ft8_cq() == 0; }
+static bool st_js8(void) { return ft8_mode(3) && js8_long() == 0; }
+static void test_key_ups(void)
+{
+    ky_skip = 17;
+    ky_steps("FT8", st_ft8, ft8_pass);
+    KY_CHECK(ft8_stop() == FXR_S_PTT, "FT8 says a PTT stopped it, not a trip: %u", ft8_stop());
+    ky_steps("FT4", st_ft4, ft8_pass);
+    ky_steps("JS8", st_js8, ft8_pass);
+    KY_CHECK(RUN.stop == JS8R_S_PTT, "JS8 says a PTT stopped it, not a trip: %u", RUN.stop);
+    pmr171_ft8_mode = 0;
+    pass(100);
+}
 #endif

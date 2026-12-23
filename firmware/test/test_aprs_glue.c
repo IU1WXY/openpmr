@@ -8,6 +8,14 @@
 #include <stdio.h>
 #include GLUE_SRC
 
+#ifndef PMR171_RX_ONLY
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
+_Bool ky_taken(void);
+#else
+#define ky_on 0
+#define ky_taken() 0
+#endif
 struct stub_ts ts;
 static uint32_t now_ms = 1000;
 static int fails, checks, requests, refused, offs, pushes, other, busy, fix = 1, in_ctl = 1, fm_path = 1, no_audio;
@@ -27,10 +35,10 @@ void RadioManagement_Request_TxOn(void)
     ts.ptt_req = true;
 #endif
 }
-void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; }
+void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; if (ky_on) ts.tx_stop_req = true; else ts.txrx_mode = TRX_MODE_RX; }
 bool env_other(void) { return other != 0; }
 static int mic;                                 /* the operator's PTT held after it stopped a send */
-_Bool Pmr171PttStop_Taken(void) { return mic != 0; }
+_Bool Pmr171PttStop_Taken(void) { return mic != 0 || (ky_on && ky_taken()); }
 bool env_busy(void) { return busy != 0; }
 bool env_fix(int32_t *lat, int32_t *lon) { *lat = 455000000; *lon = -732500000; return fix != 0; }
 void env_call(char *call, size_t cap) { snprintf(call, cap, "N0CALL"); }
@@ -429,6 +437,35 @@ int main(void)
     CHECK(last_stop == APRS_S_HOLD, "hold: the cap follows the TOT");
     tot_ms = KISS_HOLD_NO_TOT_MS;
 #endif
+#ifndef PMR171_RX_ONLY
+    test_key_ups();
+#endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
+
+#ifndef PMR171_RX_ONLY
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+#define KY_APRS
+#include "pttkey.h"
+static void aprs_pass(void)
+{
+    static uint32_t t;
+    AudioSample_t a[480];
+    Pmr171Aprs_Tick();
+    if (now_ms - t >= 10u) { t = now_ms; Pmr171Aprs_TxAudio(a, 480); }
+}
+static bool st_kiss(void)
+{
+    static uint8_t f[OPROTO_PACKET_MAX];
+    const size_t n = bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, f, sizeof f);
+    pmr171_aprs_int = 0;
+    pmr171_kiss_tnc = 1;
+    kiss_rest = false;                       /* the cap the last test ran into */
+    kiss_held = 0;
+    ts.dmod_mode = DEMOD_FM;
+    ts.tx_disable = 0;
+    return Pmr171Aprs_SendKiss(0, f, (uint16_t)n) == 0;
+}
+static void test_key_ups(void) { ky_steps("APRS, a KISS packet", st_kiss, aprs_pass); }
+#endif

@@ -370,8 +370,12 @@ static uint8_t tx_protect(void *ctx)
 
 static void radio(struct opctl_radio *r)
 {
-    r->tx = ts.txrx_mode == TRX_MODE_TX;
-    r->tx_req = ts.ptt_req;
+    /* fix-368-3: a carrier (TUNE, a tune, the sweep) is no other source: the link's PTT stops it, as CAT's does, and is
+     * on the air once it has ended. Until then that carrier's TX isn't the link's either */
+    const bool own = Pmr171PttStop_ProgramWaits() || (!P->ctl.ptt && Pmr171PttStop_Carrier());
+    r->on_air = Pmr171PttStop_OnAir();   /* fix-368-4: another question: may the dial move */
+    r->tx = ts.txrx_mode == TRX_MODE_TX && !own;
+    r->tx_req = ts.ptt_req && !own;
     r->tx_disabled = RadioManagement_IsTxDisabled();
     r->split = is_splitmode();
     r->rx_hz = df.tune_new;
@@ -384,7 +388,7 @@ static void radio(struct opctl_radio *r)
 static void run(uint8_t tx)
 {
     if (tx == OPCTL_TX_ON) {
-        Pmr171Ptt_Press();                   /* a link's PTT stops any automatic send first */
+        Pmr171Ptt_LinkPress();               /* a link's PTT stops any automatic send first */
         RadioManagement_Request_TxOn();      /* the TX check again, in RadioManagement_SwitchTxRx */
     } else if (tx == OPCTL_TX_OFF)
         RadioManagement_Request_TxOff();
@@ -417,7 +421,7 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
     const struct oproto_state *v = &m->u.state_set.v;
     struct opctl_radio r;
     radio(&r);
-    if ((mask & (OPROTO_SET_RX | OPROTO_SET_TX)) && !opctl_may_retune(&P->ctl, &r)) {
+    if ((mask & (OPROTO_SET_RX | OPROTO_SET_TX | OPROTO_SET_MODE)) && !opctl_may_retune(&P->ctl, &r)) {
         send_error(OPE_BUSY, m->type, seq);  /* never while keyed: TX would move past the key-up's check */
         return false;
     }

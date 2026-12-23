@@ -29,6 +29,7 @@ void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.txrx_mode = TR
 bool CatDriver_CatPttActive(void) { return cat != 0; }
 int Pmr171Oproto_PttActive(void) { return link_ptt; }
 void CwGen_DahIRQ(void) { dahs++; }
+void CwGen_PaddleTap(bool dah_line) { (void)dah_line; }
 void CwGen_DitIRQ(void) { }
 /* the mic's edge landing inside a press: at once if its interrupt may run, else when the mask goes */
 uint32_t stub_irq_prio;
@@ -54,6 +55,17 @@ static void inside(void)                /* somewhere inside a press's work */
     depth--;
 }
 void Pmr171Ptt_Press(void) { presses++; inside(); }
+void CwGen_KeyAsked(void) { }
+int Pmr171Tuner_Busy(void);
+int Pmr171Tuner_Busy(void) { return 0; }
+int Pmr171SwrSweep_Running(void);
+int Pmr171SwrSweep_Running(void) { return 0; }
+bool RadioManagement_Tune(bool on) { return on; }
+void RadioManagement_Request_TxOnCat(void) { asks++; ts.ptt_req = true; }
+void CatDriver_DropPtt(void);
+void CatDriver_DropPtt(void) { cat = 0; }
+void Pmr171TxRefuse_Note(int why);
+void Pmr171TxRefuse_Note(int why) { (void)why; }
 bool Pmr171Tuner_CwHeld(void);
 bool Pmr171Tuner_CwHeld(void) { return false; }
 bool Pmr171SwrSweep_CwHeld(void);

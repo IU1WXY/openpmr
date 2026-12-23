@@ -51,6 +51,9 @@ unsigned pttpin_edge(pttpin_line_t line, _Bool pressed, const pttpin_mode_t *m);
 /* The release, polled while keyed: held is the stock's "PTT held" (PTT or the
  * straight-key line low).  True when TX ends; a new press cancels the deadline. */
 _Bool pttpin_release(int64_t *deadline, _Bool held, int64_t now);
+/* RTTY and PSK: is TX the PTT line's, to end when it's let go? Asked at every TX request, before it is made: a line's
+ * request then sets it; another's leaves it while the line's TX is on or asked for, and else clears what is left of it */
+_Bool pttpin_line_tx(_Bool line, _Bool tx, _Bool asked);
 
 /* The front panel's PTT key: key code 30, the matrix pair PD13 driven, PH6 read
  * (docs/reports/keys-fix.md, item 2).  The stock's code 30 raises the same TX request as
