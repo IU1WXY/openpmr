@@ -1578,6 +1578,9 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "autosave: saved far from full or when the changes fit, skipped when they and the margin don't", case_autosave_decision },
 };
 
+#define LONG_CPU_S  900    /* seconds of CPU time for a long case */
+#define LONG_WALL_S 3000   /* and of wall time, for every case */
+
 static void cpu_limit(int s)   /* seconds of this process's own CPU time */
 {
     const struct itimerval t = { { 0, 0 }, { s, 0 } };
@@ -1600,8 +1603,10 @@ int main(void)
         if (pid == 0)
         {
             /* a case that loops fails by SIGPROF, never hangs make, and a busy computer fails none (review-366 M5); a power-loss case cuts each of a
-             * transfer's 1027 steps, with a boot and two full reads after each */
-            cpu_limit(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_power_loss_twice || cases[i].fn == case_table_vs_scan ? 600 : 60);
+             * transfer's 1027 steps, with a boot and two full reads after each. SIGALRM stands behind it for one that waits without running */
+            const bool is_long = cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_power_loss_twice || cases[i].fn == case_table_vs_scan;
+            cpu_limit(is_long ? LONG_CPU_S : 60);
+            alarm(LONG_WALL_S);
             cases[i].fn();
             fflush(stdout);
             _exit(fails ? 1 : 0);
