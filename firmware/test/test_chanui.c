@@ -760,6 +760,16 @@ static void t_stepmark(void)   /* chan-step-mark: the programmer row marks a sto
     chanui_power_steps(false);
 }
 
+/* menus: the key line in a state: a word it must hold, and its bytes inside mainview's fit (mv_keys_gap: 7 px each, 4 px gaps, 320 px) */
+static void t_bar(const struct chanui *u, const char *has)
+{
+    unsigned n = 0, w = 4, hit = 0;
+    const char *const *b = chanui_bar(u, &n);
+    CHECK(b != NULL && n >= 2 && n <= 4);
+    for (unsigned i = 0; b != NULL && i < 2 * n; i++) { w += 7u * (unsigned)strlen(b[i]) + 4u; hit |= strcmp(b[i], has) == 0; }
+    CHECK(hit && w - 4u <= 320u);
+}
+
 /* chan-fix: A/B leaves channel mode from every state, the list too; the key map; the line's number and hints */
 static void t_chanfix(void)
 {
@@ -767,6 +777,7 @@ static void t_chanfix(void)
     char lab[9], line[CHANUI_LINE + 1];
     int cur;
     const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 0, 0 };
+    unsigned nb = 0;
     static const uint8_t to[] = { CUI_CHAN, CUI_PICK, CUI_NAME, CUI_MENU, CUI_EDIT, CUI_CONFIRM };
     for (unsigned i = 0; i < sizeof to; i++) {
         three();
@@ -782,14 +793,20 @@ static void t_chanfix(void)
         default: break;
         }
         CHECK(u.state == to[i] && !u.list);
+        t_bar(&u, i == 0 ? "◀▶" : i == 1 ? "save here" : i == 2 ? "letter" : i == 3 ? "change" : i == 4 ? "done" : "yes");
+        CHECK(strcmp(chanui_bar(&u, &nb)[nb * 2 - 2], "A/B") == 0 && strcmp(chanui_bar(&u, &nb)[nb * 2 - 1], "VFO") == 0);   /* the way out, in every state */
         CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO && !chanui_owns_keys(&u));
         CHECK(chanui_in_use(5) && stores == 0);   /* nothing stored or cleared on the way out */
         CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_NONE);   /* VFO mode: A/B is the VFO's own again */
+        CHECK(chanui_bar(&u, &nb) == NULL && nb == 0);
+        chanui_scan_state(&u, true, SCAN_STOP_NONE, SCAN_NO_MEM); t_bar(&u, "down"); t_bar(&u, "up"); t_bar(&u, "stop");
+        chanui_scan_state(&u, false, SCAN_STOP_KEY, SCAN_NO_MEM);
     }
     three();                                          /* the list from the VFO, the name entry open: back to the VFO */
     chanui_init(&u, CHAN_COUNT);
     chanui_set_vfo(&u, &v);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && !chanui_in_use(u.cur));
+    CHECK(chanui_bar(&u, &nb) == NULL);   /* the list has its own line */
     CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_NORMAL && strcmp(line, "MENU save the VFO  LEFT close  A/B VFO") == 0);
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_NAME && u.list);
     CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_DRAW && u.state == CUI_VFO && !u.list && stores == 0);

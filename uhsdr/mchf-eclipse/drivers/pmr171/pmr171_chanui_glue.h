@@ -24,6 +24,7 @@ void Pmr171ChanUi_CatMode(uint8_t chan);
 void Pmr171ChanUi_Turn(int32_t detents);
 /* 1 while MENU, LEFT, RIGHT and the encoder are channel mode's (or a scan runs). */
 int  Pmr171ChanUi_OwnsKeys(void);
+const char *const *Pmr171ChanUi_Bar(unsigned *n);   /* menus: channel mode's or a scan's key line (chanui_bar), NULL for the main screen's */
 int  Pmr171ChanUi_ListUp(void);     /* the channels list is up: only its keys act */
 int  Pmr171ChanUi_Scanning(void);   /* a scan runs: every key and the knob stop or skip it */
 /* recall-keyed-12 (review-260g 1, 2): what the autosave and the power-off save store as the VFO's in place of the live

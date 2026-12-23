@@ -165,8 +165,19 @@ bool Pmr171UiKeys_Covers(void) { return ready && (st.panel != UK_P_NONE || Pmr17
 const char* Pmr171UiKeys_Message(void) { return ready ? st.msg : NULL; }
 const char* Pmr171UiKeys_Notice(void) { return ready ? uk_notice(&st) : NULL; }   /* keys-ind */
 
+/* menus: channel mode's key line as last drawn, NULL for the main screen's; Poll follows it at RX only, as the
+ * channel line waits while keyed or a key-up is asked (recall-keyed-3) */
+static const char* const* chan_bar;
+static unsigned chan_bar_n;
+
 const mv_key_t* Pmr171UiKeys_Bar(size_t* n)
 {
+    if (chan_bar != NULL)
+    {   /* menus: channel mode or a scan has the keys: its line, not the main screen's */
+        *n = chan_bar_n < 4u ? chan_bar_n : 4u;
+        for (size_t i = 0; i < *n; i++) { bar[i].key = chan_bar[2 * i]; bar[i].what = chan_bar[2 * i + 1]; }
+        return bar;
+    }
     const uk_pair_t* p;
     size_t k = uk_bar(&st, &p);
     if (k > 4)
@@ -1081,7 +1092,7 @@ void Pmr171UiKeys_Poll(void)
             continue;   /* a link's accept, refusal or take-back: the link code checks the press */
 #endif
         last_act = 0xffu;
-        apply(k, kind, a);
+        apply(Pmr171UiModes_Up() && !Pmr171UiApps_Up() && !uk_covered(&st) ? uk_over_mode(k, l) : k, kind, a);   /* menus: a mode's screen: MENU held is the Apps grid */
         if (k == UK_ENC && !from_link)   /* enc-step part 2: what the press did and the step it left */
         {
             pmr171_knobdiag.stepped += last_act == (uint8_t)UK_A_NEXT_STEP;
@@ -1103,7 +1114,13 @@ void Pmr171UiKeys_Poll(void)
         return;   /* its own key line */
     if (ts.menu_mode || !Pmr171MainView_Active() || Pmr171UiApps_Up())
         return;
-    const bool on = uk_bar_on(&st);
+    if (ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req)
+    {   /* menus: channel mode's keys on the line all the while it has them */
+        const char* const* const was = chan_bar;
+        chan_bar = Pmr171ChanUi_Bar(&chan_bar_n);
+        pressed |= chan_bar != was;
+    }
+    const bool on = uk_bar_on(&st) || chan_bar != NULL;
     if (pressed || on != bar_shown)
     {
         bar_shown = on;

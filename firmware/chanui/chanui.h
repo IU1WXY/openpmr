@@ -176,4 +176,8 @@ uint8_t chanui_power_step(uint8_t p);                                     /* 0 f
 uint8_t chanui_power_from_step(uint8_t step);                             /* the p of the highest step not above step, 1 at least */
 /* The screen: an 8-character label (the channel number) and the text line; the cursor's column or -1. */
 uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE + 1], int *cursor);
+/* menus (the owner, 21 Dec 2026: "writing on the screen saying what arrow to press for what"): the key line while
+ * channel mode or a scan has the keys: key, what, key, what; *n the pairs. NULL in VFO mode, and with the list up
+ * (it has its own line). The array is the state's own, so a change of pointer is a change of the line. */
+const char *const *chanui_bar(const struct chanui *u, unsigned *n);
 #endif

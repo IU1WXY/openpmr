@@ -275,6 +275,7 @@ typedef struct { const char *key, *what; } uk_pair_t;
  * short press and hold (docs/keys-plan.md, the manual's key chapter): a row per key, UK_P_KEYDIR. */
 extern const uk_pair_t uk_keydir[];
 extern const unsigned uk_keydir_count;
+unsigned uk_over_mode(unsigned key, int is_long);   /* menus: the key as a mode's own screen passes it on: MENU held as the knob held (Apps) */
 
 #define UK_BAR_MS     5000u   /* the key line stays this long after a key */
 #define UK_BW_MS      UK_BAR_MS   /* the width open with no turn closes after this (the key line's time) */

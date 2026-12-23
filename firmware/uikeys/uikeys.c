@@ -835,7 +835,7 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg)
     return o;
 }
 
-static const uk_pair_t bar_main[] = {{"MENU", "hold: apps"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
+static const uk_pair_t bar_main[] = {{"MENU", "hold: keys"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
 static const uk_pair_t bar_bw[] = {{"knob", "width"}, {"BW", "close"}};
 static const uk_pair_t bar_list[] = {{"knob", "row"}, {"press", "edit"}, {"hold", "back"}};   /* menus-fix */
 static const uk_pair_t bar_edit[] = {{"knob", "value"}, {"press", "done"}, {"hold", "back"}};
@@ -848,10 +848,14 @@ const uk_pair_t uk_keydir[] = {
     {"SPLIT", "split; hold: CTCSS"}, {"AF", "Audio; hold: mute"}, {"RF", "RF, IF; hold: USB audio"},
     {"R/X", "RIT, XIT; hold: offsets"}, {"NR", "NR; hold: display"}, {"DSP", "DSP; hold: DSP off, on"},
     {"PA", "Power; hold: TX lock"}, {"TUNE", "tuner; hold: tune"}, {".", "DMR; hold: nothing"},
-    {"Power", "meter; hold: off"}, {"Menus", "turn row, press edit"}, {"", "hold: back a page"} };
+    {"Power", "meter; hold: off"}, {"Channels", "A/B: back to the VFO"}, {"Menus", "turn row, press edit"}, {"", "hold: back a page"} };
 const unsigned uk_keydir_count = sizeof uk_keydir / sizeof uk_keydir[0];
 static const uk_pair_t bar_modes[] = {{"knob", "move"}, {"▶", "settings"}, {"MENU", "pick"}};
 static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU", "go"}, {"MENU", "hold: cancel"}};
+
+/* menus: over a mode's own screen (FT8, JS8, WSPR, text, FreeDV) MENU held stays the Apps grid, as its key line
+ * says and as the knob held: there a short MENU is the screen's own key, so the hold is its way to the grid. */
+unsigned uk_over_mode(unsigned key, int is_long) { return key == UK_MENU && is_long ? (unsigned)UK_ENC : key; }
 
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)
 {

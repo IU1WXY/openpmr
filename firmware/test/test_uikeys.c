@@ -751,6 +751,11 @@ static void test_keydir(void)
     uk_state_t s;
     uk_init(&s, 1800000u, 54000000u);
     CHECK(uk_keydir_count >= 20 && uk_panel(UK_P_KEYDIR) == NULL);
+    {   /* menus: over a mode's own screen MENU held stays the Apps grid (its key line says so); every other key as it is */
+        uk_state_t m; uk_init(&m, 100000, 2000000000u);
+        CHECK(uk_press(&m, uk_over_mode(UK_MENU, 1), 1, 0).act == UK_A_APPS && m.panel == UK_P_NONE);
+        for (unsigned k = 0; k < UK_KEYS; k++) CHECK(uk_over_mode(k, 0) == k && (k == UK_MENU || uk_over_mode(k, 1) == k));
+    }
     for (unsigned i = 0; i < uk_keydir_count; i++) CHECK(uk_keydir[i].key != NULL && uk_keydir[i].what && uk_keydir[i].what[0]);
     uk_out_t o = uk_press(&s, UK_MENU, 1, 0);
     CHECK(o.act == UK_A_PANEL && o.panel == UK_P_KEYDIR && s.panel == UK_P_KEYDIR && s.row == 0 && uk_covered(&s));

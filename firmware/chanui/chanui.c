@@ -784,3 +784,28 @@ uint16_t chanui_gone(struct chanui *u)
     u->state = CUI_CHAN;
     return u->cur;
 }
+
+const char *const *chanui_bar(const struct chanui *u, unsigned *n)
+{
+    static const char *const scan[] = { "◀", "down", "▶", "up", "any other", "stop" };
+    static const char *const chan[] = { "knob", "ch", "◀▶", "save; hold scan", "MENU", "menu", "A/B", "VFO" };
+    static const char *const pick[] = { "knob", "ch", "MENU", "save here", "◀", "back", "A/B", "VFO" };
+    static const char *const name[] = { "knob", "letter", "◀▶", "move", "MENU", "save", "A/B", "VFO" };
+    static const char *const menu[] = { "knob", "row", "MENU", "change", "◀", "back", "A/B", "VFO" };
+    static const char *const edit[] = { "knob", "value", "MENU", "done", "A/B", "VFO" };
+    static const char *const ask[] = { "MENU", "yes", "◀", "no", "A/B", "VFO" };
+#define BAR(a) (*n = (unsigned)(sizeof a / sizeof a[0] / 2u), a)
+    *n = 0;
+    if (u->scanning) return BAR(scan);
+    if (u->list) return NULL;
+    switch (u->state) {
+    case CUI_CHAN:    return BAR(chan);
+    case CUI_PICK:    return BAR(pick);
+    case CUI_NAME:    return BAR(name);
+    case CUI_MENU:    return BAR(menu);
+    case CUI_EDIT:    return BAR(edit);
+    case CUI_CONFIRM: return BAR(ask);
+    default:          return NULL;
+    }
+#undef BAR
+}
