@@ -21,7 +21,7 @@ struct stub_ts {
     uint8_t tx_audio_source, txrx_mode, tx_disable, rx_iq_source, tx_gain[TX_AUDIO_DIGIQ + 1];
     struct { uint8_t value; } rx_gain[RX_AUDIO_DIG + 1];
     uint8_t dmod_mode, digital_mode;
-    bool tune, ptt_req, dvmode;
+    bool tune, ptt_req, dvmode, cw_text_entry;
     const struct BandInfo *band;
 };
 extern struct stub_ts ts;

@@ -334,7 +334,10 @@ static void t_review3(void)
         quiet(); loud(20);
         CHECK(asked() == 1 && on_air(), "mode %u, USB, quiet, then sound: keys", i);
     }
-    quiet(); pmr171_vox_en = 0; ts.dmod_mode = DEMOD_CW; notes = 0; loud(100);
+    quiet(); ts.cw_text_entry = true; loud(100);   /* L4: the TX path sends CW then, whatever the mode */
+    CHECK(asked() == 0, "a keyer macro being recorded: never keys");
+    ts.cw_text_entry = false; quiet();
+    pmr171_vox_en = 0; ts.dmod_mode = DEMOD_CW; notes = 0; loud(100);
     CHECK(notes == 0, "VOX off in CW: nothing said");
     ts.dmod_mode = DEMOD_USB; loop(1, 10); pmr171_vox_en = 1; quiet();
 }

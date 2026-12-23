@@ -229,10 +229,10 @@
       return this.items.find(x => valued(x) && low(this.path(x)) === low(s.label))
         || this.items.find(x => valued(x) && this.inTable(x) && low(x.label) === last) || null;
     }
-    // A restore that would turn VOX on: VOX itself, or its level up from 0 (off). VOX isn't a TX row, so that turning it
+    // A restore that would let VOX key: VOX on, its level up from 0 (off), or its level lower. VOX isn't a TX row, so that turning it
     // off is never held up, but on it lets the computer's sound key the radio: a restore takes it as a TX setting.
     armsVox(i, value) {
-      return !i.value.value && !!value && ['vox', 'vox_en', 'vox level', 'vox_threshold'].includes(String(i.label).toLowerCase());
+      return !!value && (!i.value.value || value < i.value.value) && ['vox', 'vox_en', 'vox level', 'vox_threshold'].includes(String(i.label).toLowerCase());
     }
     // What a restore would change: [{ item, label, before, after, tx, restart }]; items this radio lacks in missing.
     // A version 1 setting whose UHSDR item went with the table, as the table's row (V1); else as it came.

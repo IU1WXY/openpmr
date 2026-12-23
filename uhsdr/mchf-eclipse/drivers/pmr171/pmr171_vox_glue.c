@@ -69,7 +69,7 @@ static bool pc_sound_sent(void)
 {
     if (ts.tx_audio_source == TX_AUDIO_DIGIQ)
         return ts.dmod_mode != DEMOD_CW && !is_demod_psk();
-    if (ts.tx_audio_source != TX_AUDIO_DIG)
+    if (ts.tx_audio_source != TX_AUDIO_DIG || ts.cw_text_entry)   /* the latter: a keyer macro being recorded sends CW */
         return false;
 #ifdef USE_FREEDV
     if (ts.dvmode && ts.digital_mode == DigitalMode_FreeDV)

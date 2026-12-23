@@ -159,6 +159,10 @@ test('a restore turns VOX on only with the TX settings (review-353-2 M2)', async
     assert.deepEqual(sent, sets, had + ' to ' + want + (withTx ? ', ticked' : ''));
   }
   // a version 1 file, by its old label
+  for (const [to, tx] of [[1, true], [49, true], [60, false], [0, false]]) {   // review-353-3 L3: a lower level hears more
+    const c = make(1, 50).st.plan(file(1, to)).changes;
+    assert.deepEqual(c.map(x => [x.value, !!x.tx]), [[to, tx]], 'level 50 to ' + to);
+  }
   const { st, sent } = make(0, 10), old = [{ item: 0x126, label: 'Base / VOX_EN', value: 1, text: 'ON' }];
   const r = await st.restore(null, st.plan(old), false);
   assert.deepEqual([sent, r.skipped], [[], 1]);
