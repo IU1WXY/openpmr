@@ -2806,7 +2806,8 @@ def test_swr_read_is_the_firmware_floor(mw, scale, flags, want):
 
 
 @pytest.mark.parametrize("mw,scale,hz,want", [(80, 500, 7100000, False), (81, 500, 7100000, True), (81, 500, 145000000, False),
-                                              (4000, 0, 7100000, False), (81, 50, 29999999, True), (79, 50, 7100000, False)])
+                                              (4000, 0, 7100000, False), (81, 50, 29999999, True), (79, 50, 7100000, False),
+                                              (81, 500, 50200000, True), (81, 500, 99999999, True), (81, 500, 100000000, False)])
 def test_swr_read_on_a_curve_image_leaves_the_scale_out_at_hf(mw, scale, hz, want):
     txl = [0] * 15                           # review-364-2: such an image doesn't scale its record's watts
     txl[2], txl[4], txl[10] = hz, mw, scale << 16 | 100
@@ -2820,6 +2821,8 @@ def test_power_over_on_a_curve_image_leaves_the_scale_out(krig):
     v = {"txl": txl, "txrx": 0}
     assert U.power_over(7100000, 1, v, True, False) is None
     assert "the record's peak forward 0.29 W" in U.power_over(7100000, 1, v, True, True)
+    txl[2] = 50200000                        # 6 m keeps the curve (review-364-3, low 8): 0.06 W before, so it passed
+    assert "the record's peak forward 0.29 W" in U.power_over(50200000, 1, v, True, True)
     txl[2], txl[10] = 0, 100 << 16 | 100     # at 100 both ways agree
     assert U.power_over(7100000, 1, v, True, False) == U.power_over(7100000, 1, v, True, True)
 
