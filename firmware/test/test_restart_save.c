@@ -85,7 +85,12 @@ static uint16_t UiConfiguration_SaveEepromValues(void)
     if (say_failed) { say_failed--; return HAL_ERROR; }
     return r;
 }
+static int ended;                        /* 1 the tune ended, 2 then the channel left */
+static void Pmr171Tuner_PowerOff(void) { if (ended == 0 && saves == 0) ended = 1; }
+static void Pmr171ChanUi_PowerOff(void) { if (ended == 1 && saves == 0) ended = 2; }
+#define PMR171_CAT
 #include UISAVE
+#undef PMR171_CAT
 
 #define OWN 7100000u
 #define CAT 7074000u
@@ -97,7 +102,7 @@ static void fresh(bool cat)
     ts.cat_band_index = cat ? 1 : 255;
     vfo[VFO_A].band[1] = (VfoReg){ OWN, 2, 0 };
     df.tune_new = CAT;
-    chan_ok = 1; chan_flushes = saves = say_failed = bad_writes = 0;
+    chan_ok = 1; ended = chan_flushes = saves = say_failed = bad_writes = 0;
 }
 
 int main(void)
@@ -122,6 +127,20 @@ int main(void)
     CHECK(!UiDriver_SaveForReset(), "a lost channel save: said");
     fresh(false); ts.configstore_in_use = 7;
     CHECK(!UiDriver_SaveForReset() && saves == 0 && !UiDriver_SaveConfiguration(), "a store that failed at start: not saved, and said");
+    /* review-next-image M3, L4: the update's save, two runs or three: the last one tells */
+    for (int bad = 0; bad <= 3; bad++) {
+        fresh(true); say_failed = bad_writes = bad;
+        const bool ok = UiDriver_SaveForRestart();
+        CHECK(ok == (bad < 3), "update: a save that works after two that failed is saved");
+        CHECK(saves == (bad ? 3 : 2) && ended == 2 && chan_flushes == 1, "update: the tune ended, the channel left, then the saves");
+        CHECK(vfo[VFO_A].band[1].dial_value == OWN && vfo[VFO_A].band[1].decod_mode == 2, "update, CAT band: the VFO's own frequency and mode stay");
+        CHECK(slot(EEPROM_BAND0_FREQ_HIGH_A + 1, EEPROM_BAND0_FREQ_LOW_A + 1) == OWN, "update, CAT band: the stored one is the VFO's own");
+        CHECK(store[EEPROM_FREQ_HIGH] == 0xEEEE && store[EEPROM_BAND_MODE] == 0xEEEE, "update, CAT band: its frequency is never the dial's");
+    }
+    fresh(false); chan_ok = 0;
+    CHECK(!UiDriver_SaveForRestart(), "update: a lost channel save: said");
+    fresh(false); ts.configstore_in_use = 7; say_failed = 9;
+    CHECK(!UiDriver_SaveForRestart(), "update: no store: not saved");
     printf("restart save: %s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;
 }

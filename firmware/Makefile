@@ -1058,7 +1058,7 @@ build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*
 UICFG_SRC ?= $(dir $(UIDRV_SRC))ui_configuration.c
 build/test_restart_save: test/test_restart_save.c test/glue_cut.awk $(UIDRV_SRC) $(UICFG_SRC) | build
 	awk -f test/glue_cut.awk -v re='^(static uint16_t (UiWriteSettingEEPROM_(UInt16|UInt8x2|UInt32|Filter)|UiWriteSettingsBandMode)[(]|#define SAVE_FAILS_END|(static bool|uint16_t) UiConfiguration_WriteConfigEntries[(]|uint16_t UiConfiguration_SaveEepromValues[(])' $(UICFG_SRC) > build/rsave_cfg.c
-	awk -f test/glue_cut.awk -v re='^(static bool UiDriver_SaveConfiguration|bool UiDriver_SaveForReset)[(]' $(UIDRV_SRC) > build/rsave_ui.c
+	awk -f test/glue_cut.awk -v re='^(static bool UiDriver_SaveConfiguration|bool UiDriver_SaveFor(Reset|Restart))[(]' $(UIDRV_SRC) > build/rsave_ui.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DCFGSAVE='"$(abspath build/rsave_cfg.c)"' -DUISAVE='"$(abspath build/rsave_ui.c)"' test/test_restart_save.c -o $@
 
 build/test_restart_glue: test/test_restart_glue.c test/glue_cut.awk fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.c oproto/oproto.h $(OPG_SRC) $(UIDRV_SRC) | build
