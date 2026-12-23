@@ -306,9 +306,9 @@ int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA i
 void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }   /* band-drive-3 */
 float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.c reads it in transmit; the scenes hand TxInfo their own */
 /* store-v2-fix-4: the channel store's closed state and Reset store (pmr171_chan_glue.c is not built here) */
-int sim_store_closed, sim_store_resets, sim_restarts;
-int Pmr171Chan_Closed(void) { return sim_store_closed; }
-int Pmr171Chan_ResetOffer(void) { return sim_store_closed ? 1 : 0; }   /* store-asks 3 */
+int sim_store_closed, sim_store_resets, sim_restarts;   /* sim_store_closed: Reset store's offer, 1-4 (store-next-5) */
+int Pmr171Chan_Closed(void) { return sim_store_closed == 1 || sim_store_closed == 4; }   /* as the glue: 2 and 3 are open stores */
+int Pmr171Chan_ResetOffer(void) { return sim_store_closed; }   /* store-asks 3 */
 int Pmr171Chan_IsChs2(void) { return 1; }   /* store-v3-2: HELLO_ACK bit 30 */
 int Pmr171Chan_ResetStore(void) { if (!sim_store_closed) return 0; sim_store_resets++; return 1; }
 void Pmr171Chan_Restart(void) { sim_restarts++; }
