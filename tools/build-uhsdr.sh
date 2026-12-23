@@ -128,7 +128,19 @@ legacyneg() {  # the legacy symbol check must fail on a test object holding a li
   if PMR171_CHECK_NM=false "$ROOT/tools/check-legacy-symbols.sh" "$o" > "$r" 2>&1; then
     echo "legacy check negative test FAIL: it passes when nm fails"; return 1
   fi
-  echo "legacy check negative test ok: names a listed global and two listed statics (one D7s), fails when nm fails"
+  # libm.c linked with the C library: double pow, log, log10 and strtod named, the float ones not
+  local m d
+  for d in DOUBLES FLOAT_ONLY; do
+    m="$OUT/legacy-neg-$d.elf"
+    arm-none-eabi-gcc -mcpu=cortex-m7 -mfloat-abi=hard -mfpu=fpv5-d16 -mthumb -O1 -D$d -nostartfiles -Wl,--entry=Reset -Wl,--gc-sections \
+      --specs=nosys.specs --specs=nano.specs "$ROOT/tools/legacy-negtest/libm.c" -o "$m" -lm >/dev/null 2>&1 ||
+      { echo "legacy check negative test FAIL: no $d ELF"; return 1; }
+    "$ROOT/tools/check-legacy-symbols.sh" "$m" > "$r"
+    case $?:$d in 1:DOUBLES|0:FLOAT_ONLY) ;; *) echo "legacy check negative test FAIL: $d: $(head -1 "$r")"; return 1 ;; esac
+    [ $d = FLOAT_ONLY ] || [ "$(grep -cxE '  (strtod|_strtod_l|pow|__pow_log_data|log|__log_data|log10)' "$r")" -eq 7 ] ||
+      { echo "legacy check negative test FAIL: it misses strtod, pow, log or log10"; return 1; }
+  done
+  echo "legacy check negative test ok: names a listed global and two listed statics (one D7s), strtod, pow, log and log10, not the float ones, fails when nm fails"
 }
 
 guardtest() {  # host test of the PMR-171 flash guard (uhsdr misc/v_eprom/pmr171_flash_guard.h)
