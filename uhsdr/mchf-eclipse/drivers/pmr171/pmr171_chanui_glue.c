@@ -254,6 +254,9 @@ static void scan_own_save(void)
     sc_own.dmod = ts.dmod_mode; sc_own.cw_lsb = ts.cw_lsb; sc_own.digi_lsb = ts.digi_lsb; sc_own.digital = ts.digital_mode;
 }
 
+/* chanui.c is in flash bank 2 (#352) and scan.c in bank 1: the scan gets an address in bank 1, never bank 2's own */
+static bool scan_mem(void *ctx, uint16_t idx, struct scan_target *t) { return chanui_scan_mem(ctx, idx, t); }
+
 /* false: nothing to scan, no scan started (review-260f 1) */
 static bool scan_begin(bool mem)
 {
@@ -266,7 +269,7 @@ static bool scan_begin(bool mem)
     int e;
     if (mem) {
         const struct chanui_range *g = chanui_scan_ctx(&cui);   /* SET's two channels, or all */
-        e = scan_start_memory(&cui_scan, &c, chanui_scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
+        e = scan_start_memory(&cui_scan, &c, scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
     } else {
         const rfp_tune_limits_t l = Pmr171Tune_Limits();
         uint32_t lo = ts.band->tune, hi = ts.band->tune + ts.band->size;
