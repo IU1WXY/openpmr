@@ -20,7 +20,7 @@ If you meet something that isn't here, [Report a problem](../README.md#report-a-
 ## Tuner and keyed changes
 
 11. The radio's own tuner is off by default, and no relay has moved on a radio yet. Use an external tuner or a band your antenna already matches. Fix: #233, #208, #168 (tuner); #27, #74 (tune in CW).
-12. Fixed: TUNE now counts the time keyed into a bad SWR over any 10 s, so short presses repeated into a bad load add up to an SWR trip. Don't repeat TUNE into a bad load all the same.
+12. A tune (TUNE held) trips only over an SWR of 10, however often you repeat it: time spent at an SWR of 3 to 10 doesn't add up to a trip. The tune's own time limit and the duty budget still end it. Don't repeat TUNE into a bad load. No fix yet.
 13. A mode change by FT-817 CAT while keyed skips the AM power cap, and a knob turn in channel mode while keyed leaves a half-applied channel and can raise the power. Don't change mode or channel while keyed. Fix: #311, #260, #277.
 14. After a refused key-up the tuner asks again on each tick for up to 1 s (code read, not confirmed). The SWR sweep already stops at its first refusal. Fix: #233 (a refused tune key-up ends the tune), if it merges.
 

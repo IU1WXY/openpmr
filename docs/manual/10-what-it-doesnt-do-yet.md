@@ -24,7 +24,7 @@ Written and tested on a computer. [Chapter 7](07-modes-and-apps.md) and [chapter
 
 The radio's own tuner: in builds after test.11 holding TUNE starts a tune, and the relays are driven ([chapter 5](05-transmitting.md)); no relay has been seen to move on a radio yet. <!-- TX -->
 
-Also in builds after test.11, tested on a computer: one power setting in watts, 80 m held to about 20 W at the top step, the KEYER app (it can't send yet), IL2P on packet with a mark on the weaker of its two corrections, power held down as the PA gets hot or after long sending, and TUNE's bad SWR time added up over short presses. <!-- TX -->
+Also in builds after test.11, tested on a computer: one power setting in watts, 80 m held to about 20 W at the top step, the KEYER app (it can't send yet), and power held down as the PA gets hot or after long sending. <!-- TX -->
 
 ## Coming: open pull requests
 
@@ -32,7 +32,7 @@ Not in any build. The pull request's number is the source.
 
 | What it does | Pull requests |
 |---|---|
-| FX.25 sent on packet, off by default (receiving it is in) | #182, #183, #186 |
+| FX.25 sent on packet, off by default (the code that receives FX.25 and IL2P is written, but the radio doesn't use it yet) | #182, #183, #186 |
 | FM on 10 m follows the power step | #318 |
 | Drive values for 2 m and 70 cm; transmitting there stays refused | #333 |
 | A new store for settings and channels | #6, #123 |
