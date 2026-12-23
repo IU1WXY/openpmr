@@ -357,6 +357,7 @@
     else if (powerSaid && ui.status.textContent === powerSaid) say('Power step ' + st.power_step + '.');
     powerSaid = why || '';
   }
+  let stepDown = 0; // fix-364c: the step the power box's arrows went down to, 0 for a typed one
   function setState(fields) {
     if (!control()) return;
     wanted = Object.assign(wanted || {}, fields);
@@ -365,7 +366,11 @@
     const go = async () => {
       while (wanted && session) {
         const f = wanted; wanted = null;
-        try { state = await session.setState(f); showState(); sayPower(f, state); } catch (e) { say(e.message); }
+        try { state = await session.setState(f); showState(); sayPower(f, state);
+          const low = O.stepLowest(stepDown, f, state);
+          if (f.power_step) stepDown = 0;
+          if (low && !(wanted && wanted.power_step)) wanted = Object.assign({ power_step: 1 }, wanted);
+        } catch (e) { say(e.message); }
       }
       busy = false;
     };
@@ -391,8 +396,10 @@
   ui.freq.addEventListener('focus', () => ui.freq.select());
   ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
+  let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
+  ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
   ui.power.onchange = () => {
-    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.stepTop(state, state.mode === 5)) setState({ power_step: n }); return; } // power-steps, steps-30
+    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.stepTop(state, state.mode === 5)) { stepDown = arrows && n < state.power_step ? n : 0; setState({ power_step: n }); } return; } // power-steps, steps-30
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
   // rigctl.js: other programs through the app's rigctld server, keyed through the same PTT path as the button

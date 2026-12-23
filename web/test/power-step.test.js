@@ -60,6 +60,31 @@ test('the page says it on its status line, and drops the line once a step is tak
   assert.match(app, /window\.pmrRig = \{[^}]*sayPower,/);
 });
 
+test('a step down the radio raises back sends "the lowest"; a typed step is kept as sent (review-364-2, low 3)', async () => {
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  const set = app.match(/ {2}let stepDown = 0;[^]*?\n {2}}\n/)[0];
+  const box = app.match(/ {2}let arrows = false;[^]*?\n {2}};\n/)[0];
+  const run = async (from, floor, to, inputType) => {
+    const sent = [], ui = { power: { value: '', addEventListener(t, f) { this[t] = f; } } };
+    const session = { setState: async f => { sent.push(f.power_step); return { mode: 1, power_step: Math.max(f.power_step, floor) }; } };
+    new Function('O', 'ui', 'session', 'state', 'control', 'showState', 'sayPower', 'say',
+      'let wanted = null, busy = false, powerSteps = true;' + set + box)(O, ui, session, { mode: 1, power_step: from }, () => true, () => {}, () => {}, assert.fail);
+    ui.power.value = String(to);
+    ui.power.input({ inputType });
+    ui.power.onchange();
+    await new Promise(r => setTimeout(r, 5));
+    return sent;
+  };
+  assert.deepEqual(await run(14, 14, 13, undefined), [13, 1], 'the arrows, at the lowest');
+  assert.deepEqual(await run(14, 14, 13, 'insertReplacementText'), [13, 1]);
+  assert.deepEqual(await run(14, 14, 13, 'insertText'), [13], 'typed: kept as sent');
+  assert.deepEqual(await run(14, 14, 13, 'deleteContentBackward'), [13]);
+  assert.deepEqual(await run(16, 14, 15, undefined), [15], 'above the lowest: one step');
+  assert.deepEqual(await run(5, 0, 4, undefined), [4], 'no lowest on this band');
+  assert.deepEqual(await run(14, 14, 15, undefined), [15], 'up');
+  assert.deepEqual(await run(8, 14, 9, undefined), [9], 'up, from a step shown before the band moved: not a step down');
+});
+
 test('STATE_SET bit 5 sends the step as one byte', () => {
   const p = O.encodePayload(O.T.STATE_SET, { mask: 0x20, power_step: 12 });
   assert.deepEqual(Array.from(p), [0x20, 12]);
