@@ -59,8 +59,12 @@
 #define TXPR_CLOCK_STALL_MS 100u /* keyed: the audio clock not moving this long trips */
 #define TXPR_SWR_STALL_MS   250u /* keyed, threshold on: no SWR result this long trips */
 #define TXPR_TUNE_HOLD_MS  2000u /* tune-fix: plain TUNE at the lowest step (an external tuner's search): for this
-                                 * long of each key-up the SWR trip acts only over the board's tune limit, as in our
-                                 * own tuner's tune; the tuner's shortest tune time (TUN_TIME_MIN_MS) */
+                                 * long the SWR trip acts only over the board's tune limit, as in our own tuner's
+                                 * tune; the tuner's shortest tune time (TUN_TIME_MIN_MS). tune-accum-2, fix-329: the
+                                 * PMR-171 row's swr_tune_hold_ms, the budget of keyed time over the threshold in
+                                 * TUNE key-ups inside the window below, and each key-up's own first that long */
+#define TXPR_TUNE_WIN_MS  10000u /* fix-329: the PMR-171 row's swr_tune_win_ms, the hold's sliding window */
+#define TXPR_TUNE_WIN_SLOTS 10u  /* fix-329: the window is kept in this many slots plus one */
 #define TXPR_SWR_TRIP_MIN   2u   /* results over since the time was last 0 before the SWR or watt time can trip */
 #define TXPR_SWR_FADE_DIV   2u   /* the SWR time fades at the time passed over this */
 #define TXPR_LEVEL_KEEP   0xffu  /* txpr_step: leave the power level as it is */
@@ -128,6 +132,10 @@ typedef struct {
     uint8_t  vu_watt_cap_w;      /* watt-protect (Q6): at or above vu_from_hz, the watt protection acts at the smaller of the setting and this */
     uint8_t  swr_tune_max;       /* fix-133-tune: during a tune (swr_tune) the SWR trip acts over this SWR, or over
                                   * VSWR-THRESHOLD when that is higher; 0: VSWR-THRESHOLD (the trip as outside a tune) */
+    uint16_t swr_tune_hold_ms;   /* fix-329: plain TUNE at the lowest step: keyed time over the threshold allowed in
+                                  * the window (and each key-up's first that long) with the trip over swr_tune_max;
+                                  * past it in the window the next result over the threshold trips. 0: no hold */
+    uint16_t swr_tune_win_ms;    /* fix-329: that window, sliding: time leaves it no sooner than this after it was added */
     /* pa-derate: every figure below is the heat run's to set (pa-safety 3 B); conservative until then */
     uint8_t  derate_k[TXPR_DERATE_N];     /* at or above the PA TEMP LIMIT less this, degC, ... */
     uint8_t  derate_step[TXPR_DERATE_N];  /* ... this step at most (0: the point unused) */
@@ -207,6 +215,13 @@ typedef struct {
     uint8_t  tune_count;     /* fix-133-tune: results in a row over swr_tune_max during a tune, across its key-ups */
     float    swr_dose_ms;    /* the weighted time over the threshold, ms (not cleared at unkey: it fades) */
     uint8_t  swr_dose_n;     /* watt-weighted-2: results that added to it since it was last 0 */
+    /* fix-329: plain TUNE's keyed time over the threshold, ms, in the row's sliding window: slot i holds
+     * tune_win_ms[i], its newest time added at tune_win_at[i]; tune_win_i is the slot being filled, opened
+     * at tune_win_open. tune_win_now: the ms clock (dt_ms summed, wraps; only differences are read) */
+    uint32_t tune_win_ms[TXPR_TUNE_WIN_SLOTS + 1u];
+    uint32_t tune_win_at[TXPR_TUNE_WIN_SLOTS + 1u];
+    uint32_t tune_win_open, tune_win_now;
+    uint8_t  tune_win_i;
     uint8_t  watt_count;     /* results in a row over the watt limit */
     float    watt_dose_ms;   /* watt-weighted: the weighted time over the watt limit, ms (not cleared at unkey: it fades) */
     uint8_t  watt_dose_n;    /* watt-weighted-2: results that added to it since it was last 0 */
