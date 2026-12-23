@@ -3031,6 +3031,56 @@ def test_symbol_refuses_past_ram(rig):
     assert rig.calls() == []
 
 
+# fix-342-5: any byte range, read as the aligned words that cover it (pmr171_rfpath_model: 18 bytes)
+def test_symbol_reads_an_unaligned_odd_sized_symbol_whole(rig):
+    elf = symbol_rig(rig, "24001002 00000012 B rf")           # 18 bytes, 2 past a word
+    for i in range(5):
+        rig.mem["words"]["0x%08x" % (0x24001000 + 4 * i)] = 0x03020100 + 0x04040404 * i
+    p = rig.run("symbol", elf, "--sym", "rf")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x24001000 5"] * 2
+    assert "symbol: rf at 0x24001002, 18 bytes (read as 5 words from 0x24001000)" in p.stdout, p.stdout
+    assert "+000: 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11" in p.stdout, p.stdout
+    assert "+010: 12 13" in p.stdout and "+010: 12 13 " not in p.stdout, p.stdout
+
+
+def test_symbol_reads_a_byte_range_from_an_unaligned_offset(rig):
+    elf = symbol_rig(rig)
+    rig.mem["words"]["0x24001004"] = 0x44332211
+    rig.mem["words"]["0x24001008"] = 0x88776655
+    p = rig.run("symbol", elf, "--sym", "ts", "--offset", "5", "--bytes", "5")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x24001004 2"] * 2
+    assert "symbol: ts+0x5 at 0x24001005, 5 bytes" in p.stdout and "+005: 22 33 44 55 66" in p.stdout, p.stdout
+
+
+def test_symbol_bytes_covers_a_range_across_a_word_edge():
+    # review-342-2: hi_w as lo_w plus n_b rounded up misses the last word of bytes 7-8
+    run = load_run()
+    assert run.symbol_bytes("ts", 0x24001000, 1024, 7, 2) == (0x24001004, 2, 3, 2)
+    assert run.symbol_bytes("ts", 0x24001000, 1024, 3, 2) == (0x24001000, 2, 3, 2)
+    assert run.symbol_bytes("ts", 0x24001000, 1024, 4, 4) == (0x24001004, 1, 0, 4)
+
+
+def test_symbol_of_size_0_is_refused(rig):
+    elf = symbol_rig(rig, "24001000 00000000 B ts")
+    p = rig.run("symbol", elf, "--sym", "ts")
+    assert p.returncode == 2 and "ts has size 0" in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+@pytest.mark.parametrize("args,why", [
+    (("--offset", "0x3ff", "--bytes", "2"), "--bytes 2: 1 to 1"),
+    (("--offset", "0x400", "--bytes", "1"), "inside ts's 1024 bytes"),
+    (("--bytes", "4", "--words", "1"), "--bytes or --words, not both"),
+    (("--bytes", "0"), "--bytes 0: 1 to 1024")])
+def test_symbol_refuses_a_bad_byte_range(rig, args, why):
+    elf = symbol_rig(rig)
+    p = rig.run("symbol", elf, "--sym", "ts", *args)
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
 # settings-check: settings-read judges sectors 10-11 by the fork's store code (uhsdr_flash.c,
 # keyslot.c) and prints a key slot's state only, never its bytes. Made-up sectors.
 SR_RECV = struct.pack("<8I", 0x31373150, 0x726F7473, 0x76636572, 1,
@@ -3810,3 +3860,77 @@ def test_relay_start_symbol_missing_or_old_refused(rig):
         p = rig.run("relay-start", elf)
         assert p.returncode == 2 and want in p.stdout, (want, p.stdout)
         assert len(rig.calls()) <= n + 1 and "mdw" not in str(rig.calls()[n + 1:]), rig.calls()[n:]
+
+
+def test_screen_hold_found_by_symbol_or_the_halts_as_before(tmp_path):
+    run = load_run()
+    assert run.screen_hold(None, "pmr171_scrhold")[0] is None
+    if not shutil.which("arm-none-eabi-nm"):
+        pytest.skip("arm-none-eabi-nm not on PATH")
+    real, run.nm_symbol = run.nm_symbol, lambda elf, sym: (0x2001F000, 32, 0)   # the image's nm, as the firmware links it
+    addr, line = run.screen_hold("fw.elf", "pmr171_scrhold")
+    run.nm_symbol = real
+    assert addr == 0x2001F000 and "0x2001f000" in line
+    old = make_sym_elf(tmp_path / "old.elf", [("uwTick", 0x20000100, 4, 1)])
+    addr, line = run.screen_hold(str(old), "pmr171_scrhold")
+    assert addr is None and "has no pmr171_scrhold" in line
+
+
+
+def test_screen_needs_the_tx_state_to_halt(tmp_path):
+    # fix-342-6: every halt reads the TX state first, so a read with no TX_SYM is refused
+    run = load_run()
+    with pytest.raises(run.Refused, match="reads the TX state .* first: name the running image's ELF"):
+        run.screen_tx(None, "pmr171_txlast")
+    if not shutil.which("arm-none-eabi-nm"):
+        pytest.skip("arm-none-eabi-nm not on PATH")
+    real, run.nm_symbol = run.nm_symbol, lambda elf, sym: (0x24001000, 80, 0)
+    try:
+        assert run.screen_tx("fw.elf", "pmr171_txlast") == 0x24001000
+    finally:
+        run.nm_symbol = real
+    old = make_sym_elf(tmp_path / "old.elf", [("uwTick", 0x20000100, 4, 1)])
+    with pytest.raises(run.Refused, match="has no pmr171_txlast"):
+        run.screen_tx(str(old), "pmr171_txlast")
+
+
+def test_screen_hold_only_in_the_image_the_elf_names():
+    run = load_run()
+    img = bytearray(range(256)) * 2   # 512 bytes: the first and the last 16 words are read, and the date-times
+    img[201:221], img[301:323] = b"Dec 22 2026 23:41:07", b"Dec 22 2026 - 23:41:09"
+    img = bytes(img)
+
+    class Bus:
+        def __init__(self, flash):
+            self.flash, self.reads = flash, []
+
+        def exec(self, ops):
+            self.reads += [op[1] for op in ops]
+            assert all(op[0] == "r" for op in ops)   # nothing written
+            return [struct.unpack_from("<I", self.flash, op[1] - run.APP_LO)[0] for op in ops]
+
+    sc = run.load_screen()
+    real, run.elf_image = run.elf_image, lambda elf: (run.APP_LO, img, [])
+    try:
+        bus = Bus(img)
+        assert run.image_differs(bus, sc, "fw.elf") is None
+        assert len(bus.reads) == 32 + 6 + 6 and run.APP_LO in bus.reads and run.APP_LO + 508 in bus.reads
+        other = img[:500] + b"\x00" * 12   # another build: its end differs
+        why = run.image_differs(Bus(other), sc, "fw.elf")
+        assert why and "differs from fw.elf at 0x%08x" % (run.APP_LO + 500) in why
+        for at, was in ((220, b"7"), (322, b"9")):   # the same ends, built at another second (review-342-4 medium 2)
+            assert img[at:at + 1] == was
+            why = run.image_differs(Bus(img[:at] + b"8" + img[at + 1:]), sc, "fw.elf")
+            assert why and "build date-time" in why, why
+        img = img[:201] + bytes(20) + img[221:301] + bytes(22) + img[323:]
+        assert "no build date-time" in run.image_differs(Bus(img), sc, "fw.elf")
+    finally:
+        run.elf_image = real
+
+    def refuse(elf):
+        raise run.Refused("not an ELF")
+    run.elf_image = refuse
+    try:
+        assert "can't check" in run.image_differs(Bus(img), sc, "x.elf")
+    finally:
+        run.elf_image = real

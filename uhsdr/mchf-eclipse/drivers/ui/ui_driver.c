@@ -8571,6 +8571,10 @@ void UiDriver_TaskHandler_MainTasks()
 {
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 	Pmr171LinkDiag_Pass();   // encoder-first: the longest main-loop pass (counts only)
+	{
+	    void UiLcdHy28_Pmr171_HoldTick(void);   // ui_lcd_hy28.c: the probe's screen hold
+	    UiLcdHy28_Pmr171_HoldTick();
+	}
 #endif
 
 #ifdef PMR171_BOARD

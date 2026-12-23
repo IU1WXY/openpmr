@@ -24,8 +24,9 @@
 #define KEEPRAM_END      0x20020000u   /* the DTCM ends */
 
 /* X(name, address, 32-bit words, KEPT or FIXED), in address order. Start each on 16 bytes.
- * 0x2001F000 (8 words, FIXED: the screen hold, #342) is taken: it gets its line when it merges. */
+ */
 #define KEEPRAM(X) \
+    X(SCRHOLD, 0x2001F000u, 8u, FIXED)   /* scrhold.h: the probe's screen hold (#342), its own region in the linker script */ \
     X(FAULT, 0x2001FF00u, 4u, KEPT)   /* pmr171_fault.c: the faults in a row, and the fault path's watchdog mark */ \
     X(TXM,   0x2001FF10u, 3u, KEPT)   /* pmr171_fault.c: what the beacons were doing on the air (#349) */ \
     X(KYM,   0x2001FF20u, 3u, KEPT)   /* pmr171_fault.c: a transmission was running (#353) */ \

@@ -22,10 +22,12 @@ an argument), 3 the row ran and a check failed.
 
 import argparse
 import atexit
+import contextlib
 import datetime
 import glob
 import hashlib
 import os
+import random
 import re
 import shutil
 import signal
@@ -414,6 +416,60 @@ def load_screen():
     return m
 
 
+def screen_hold(elf, sym):
+    """(address, line) of the firmware's screen hold (firmware/scrhold) in elf; address None
+    when no ELF is named or it lacks sym (an image before the hold): the halts as before."""
+    if not elf:
+        return None, "hold: none, no ELF named: halts until SPI2 is idle"
+    addr, _, rc = nm_symbol(elf, sym)
+    if addr is None:
+        return None, "hold: %s has no %s (nm exit %s): halts until SPI2 is idle" % (elf, sym, rc)
+    return addr, "hold: %s at 0x%08x, refreshed each band, ended after" % (sym, addr)
+
+
+def screen_tx(elf, sym):
+    """sym's address (screen.TX_SYM, or MODEL_SYM for the key lines' row) in elf: screen halts the
+    core, so it reads the TX state first and at every halt, and refuses while keyed (#342).
+    Refused when no ELF is named or it lacks sym: a key-up couldn't be seen."""
+    if not elf:
+        raise Refused("screen halts the core, so it reads the TX state (%s) first: name the running "
+                      "image's ELF" % sym)
+    addr, _, rc = nm_symbol(elf, sym)
+    if addr is None:
+        raise Refused("%s has no %s (nm exit %s): screen halts the core only when it can read the TX "
+                      "state" % (elf, sym, rc))
+    return addr
+
+
+# the compiler's date and time in an image: the boot screen's, and uhsdr_version.h's with " - " between them
+BUILD_TIME = re.compile(rb"[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}(?: - | )[0-9]{2}:[0-9]{2}:[0-9]{2}")
+
+
+def image_differs(bus, sc, elf, n=16):
+    """None when the radio runs elf: the first and the last n words of its image (the vector table,
+    and the end, which moves when the length does) and every build date-time string read back from
+    flash as the ELF has them. Else why not: the TX record's, the model's and the hold's addresses are
+    the ELF's, so another image is refused, and so is an ELF with no date-time string to tell by."""
+    try:
+        lo, img, _ = elf_image(elf)
+    except Refused as e:
+        return "can't check the radio's image against %s (%s)" % (elf, e)
+    end = max(0, (len(img) - 4 * n) & ~3)
+    times = {o for m in BUILD_TIME.finditer(img) for o in range(m.start() & ~3, m.end(), 4)}
+    if not times:
+        return "can't check the radio's image against %s (no build date-time string in it)" % elf
+    offs = sorted(o for o in times | {o + 4 * k for o in (0, end) for k in range(n)} if o + 4 <= len(img))
+    got = bus.exec([sc.R(lo + o) for o in offs])
+    for o, v in zip(offs, got):
+        want = struct.unpack_from("<I", img, o)[0]
+        if v & 0xFFFFFFFF != want:
+            return "the radio's image differs from %s at 0x%08x%s (0x%08x, the ELF 0x%08x)" % (
+                elf, lo + o, ", its build date-time" if o in times else "", v & 0xFFFFFFFF, want)
+    if len(got) != len(offs):
+        return "read %d of %d words of the radio's image" % (len(got), len(offs))
+    return None
+
+
 def load_radiolock():
     """tools/radiolock.py: the one lock every program that talks to the radio holds."""
     if "openpmr_radiolock" not in sys.modules:
@@ -443,15 +499,27 @@ def screen_row(args, rec, tmp):
         rows = getattr(args, "band", None) or sc.BAND_ROWS
         regions = sc.band_regions(region, rows) if kind == "frame" else [region]
         n = sum(sc.op_count(kind, r) for r in regions)
+        hold, hold_line, tx = None, "hold: off (--no-hold): halts until SPI2 is idle", None
+        if kind != "frame":
+            hold_line = None
+        elif not getattr(args, "no_hold", False):
+            hold, hold_line = screen_hold(getattr(args, "elf", None), sc.HOLD_SYM)
+        if hold_line:
+            print(hold_line)
         if args.dry_run:
             print("dry run, nothing sent")
-            print("screen %s: halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
-                  "high, pin modes; PD7 held low if the firmware left it low; a frame band only on an idle bus: SPE 0, receive FIFO empty, PD7 high; else resume, a random wait, retry, up to %d tries); frames %s, %d register accesses; "
-                  "restore and read back; resume; %d halt(s)" % (kind, sc.IDLE_TRIES if kind == "frame" else sc.GUARD_TRIES, ", ".join(
+            print("screen %s: the radio's image is the ELF's; TX off at the start, before each band and first in each halt (the "
+                  "model's TX key lines low, PB1 and PA9 on the PMR-171, and %s not keyed), else refused, a halt resumed at once; "
+                  "halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
+                  "high, pin modes; PD7 held low if the firmware left it low; a frame band only on an idle bus: SPE 0, a stale receive FIFO drained, PD7 high; else resume, a random wait, retry, up to %d tries); frames %s, %d register accesses; "
+                  "restore and read back; resume; %d halt(s). A PTT press held during a halt keys the radio when the halt ends, "
+                  "up to 4 s late" % (kind, sc.TX_SYM, sc.IDLE_TRIES if kind == "frame" else sc.GUARD_TRIES, ", ".join(
                       "0x%02x" % c for c, _, _ in frames), n, len(regions)))
             return 0, []
         if not args.write:
             raise Refused("screen drives PI1, PI3, PI8 and PD7 with the core halted: it needs --write")
+        tx_at = screen_tx(getattr(args, "elf", None), sc.TX_SYM)
+        model_at = screen_tx(args.elf, sc.MODEL_SYM)
         g, line = run_guards(rec)
         pids = other_openocd()
         if pids:
@@ -462,27 +530,47 @@ def screen_row(args, rec, tmp):
         bus = sc.OcdTcl(exe, OPENOCD_CFG, os.path.join(tmp, "sr-openocd.log"))
         t0 = time.monotonic()
         bands = []
+        seq = random.randint(1, 0x7FFF0000)            # a request the idle word can't hold from before
         try:
-            for r in regions:                              # a frame: one halt a band, the core runs between
-                info = {}
-                st, out, ok = sc.session(bus, kind, r, info=info)
-                bands.append((r, st, out, ok, info))
+            why = image_differs(bus, sc, args.elf)
+            if why:
+                raise Refused("%s: screen reads the TX state at the ELF's addresses, so it needs the running "
+                              "image's ELF; nothing halted or written" % why)
+            tx = sc.TxCheck(tx_at, sc.model_pins(bus, model_at))
+            bands = sc.read_bands(bus, kind, regions, hold=hold, seq=seq, tx=tx)   # a frame: one halt a band, the core runs between
         finally:
             rc, log = bus.close()
             rec.session("screen", bus.argv, rc, log)
+            if tx is not None:
+                rec.add(tx.field())
+            if bus.unresumed is not None:
+                raise bus.unresumed
         png = None
         if region:
             png = args.out or os.path.join(os.path.expanduser(args.runs_dir),
                                            "screen-%s.png" % utc("%Y%m%dT%H%M%SZ"))
         if kind == "frame":
+            ok = all(b[3] for b in bands)                  # #342: every band's restore read back as saved
             lines = sc.frame_summary(bands, args.dummy, png)
+            if hold is not None:
+                lines.append("hold: %d of %d bands held before the halt" % (
+                    sum(1 for b in bands if b[4].get("held")), len(bands)))
         else:
+            _, st, out, ok, info = bands[0]                # a region or the probe: its one session
             lines = sc.summary(kind, st, out, ok, region, args.dummy, png)
             lines.append("halt %.2f s" % info.get("halt_s", 0.0))
     except sc.Refused as e:
         raise Refused(str(e))
+    except sc.ResumeFailed as e:
+        if bus.late:
+            raise RunError("%d resumes failed, then one at the close worked: the core runs, the read was given up"
+                           % sc.RESUME_TRIES)
+        with contextlib.suppress(OSError):             # a closed terminal: the record still gets it
+            print("\n*** %s ***\n" % e, file=sys.stderr, flush=True)
+        raise RunError(str(e))
     except sc.RunError as e:
         raise RunError(str(e))
+    lines.insert(0, tx.line())                             # first: a long read's last lines are only in the record
     lines.append("%d register accesses in %.1f s" % (n, time.monotonic() - t0))
     for ln in lines:
         rec.add(ln)
@@ -894,16 +982,49 @@ def other_openocd():
     return found
 
 
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+
+@contextlib.contextmanager
+def stop_after(title, timeout):
+    """A stop signal in the block is kept until the block ends, then unwinds as on_stop does. It is kept
+    before anything is said: with the terminal or pipe closed the message fails, and an error raised here
+    would end openocd with the core halted (review-342-5 medium 1)."""
+    got = []
+
+    def keep(signum, frame):
+        got.append(signum)
+        if len(got) == 1:
+            with contextlib.suppress(OSError):
+                os.write(2, ("stop asked during %s: it halts the core, so run.py ends once openocd's session has "
+                             "(%d s at most)\n" % (title, timeout)).encode())
+    held = [s for s in STOP_SIGNALS if signal.getsignal(s) is on_stop]
+    for s in held:
+        signal.signal(s, keep)
+    try:
+        yield
+    finally:
+        for s in held:
+            signal.signal(s, on_stop)
+        if got:
+            on_stop(got[0], None)
+
+
 def openocd(cmds, timeout, rec, title):
+    """One openocd session. One that halts the core resumes or resets it by its own last commands, so a
+    stop never cuts it short (review-342-4 medium 1): openocd is in a session of its own, out of
+    reach of a signal to the run's process group, and the run waits for it, then ends."""
     exe = shutil.which("openocd")
     if not exe:
         raise RunError("openocd not found on PATH")
     argv = [exe] + OPENOCD_CFG
     for c in cmds:
         argv += ["-c", c]
+    halts = "halt" in cmds or "reset halt" in cmds
     try:
-        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, timeout=timeout, pass_fds=RL.fds())
+        with stop_after(title, timeout) if halts else contextlib.nullcontext():
+            p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, timeout=timeout, pass_fds=RL.fds(), start_new_session=halts)
     except subprocess.TimeoutExpired as e:
         out = e.output or ""
         out = out if isinstance(out, str) else out.decode()
@@ -1113,33 +1234,38 @@ WSPR_TIME_FIELDS = ("magic", "slots", "last_ms", "worst_ms", "wall_ms", "wall_wo
                     "slice_us", "slice_worst_us", "hits", "cand", "bytes")
 
 
-def symbol_span(elf, sym, offset=0, words=None):
-    """(address, words, None) of sym in elf from byte offset on: word-aligned RAM inside the
-    symbol, SYM_MAX_WORDS unless words asks for more (link-keys), never past SYM_CAP_WORDS.
-    A symbol under 4 bytes or not word-aligned: (address, words, (its address, its size)),
-    the aligned words that hold it."""
+def symbol_span(elf, sym, offset=0, words=None, nbytes=None):
+    """(address, words, first byte, bytes) of sym in elf from byte offset on: word-aligned RAM
+    inside the symbol, SYM_MAX_WORDS unless words asks for more (link-keys), never past
+    SYM_CAP_WORDS; bytes None. With nbytes, a byte range: the aligned words that cover it, the
+    range's first byte in them and its length (any offset, any length, inside the symbol). A
+    symbol under 4 bytes or not word-aligned reads whole as such a range, and one whose size
+    isn't a multiple of 4 from offset on, when nothing is asked in words."""
     elf_symbols(elf)                                        # refuses a file that is no ARM ELF
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", sym):
         raise Refused("%r is not a symbol name" % sym)
     addr, size, rc = nm_symbol(elf, sym)
     if addr is None:
         raise Refused("%s has no %s symbol (nm exit %s)" % (elf, sym, rc))
-    if addr % 4 or 0 < size < 4:          # a byte symbol: the aligned words holding it, read only
-        size = max(size, 1)
+    if nbytes is not None and words is not None:
+        raise Refused("--bytes or --words, not both")
+    if size <= 0:
+        raise Refused("%s has size 0 in %s: nothing of its own to read" % (sym, elf))
+    if nbytes is None and (addr % 4 or size < 4):         # a byte symbol: read whole
         if offset or words is not None:
-            raise Refused("%s at 0x%08x is %d bytes, not a word symbol: no --offset or --words"
-                          % (sym, addr, size))
-        a, end = addr & ~3, (addr + size + 3) & ~3
-        n = (end - a) // 4
+            raise Refused("%s at 0x%08x is %d bytes, not a word symbol: no --offset or --words "
+                          "(--bytes reads any byte range)" % (sym, addr, size))
+        n = ((addr + size + 3 & ~3) - (addr & ~3)) // 4
         if n > SYM_MAX_WORDS:
-            raise Refused("%s at 0x%08x, %d bytes: %d words, past the %d a byte or unaligned symbol can read"
-                          % (sym, addr, size, n, SYM_MAX_WORDS))
-        if not any(lo <= a and end <= hi for lo, hi in RAM_SPANS):
-            raise Refused("%s at 0x%08x, %d bytes: not RAM" % (sym, addr, size))
-        return a, n, (addr, size)
+            raise Refused("%s at 0x%08x, %d bytes: %d words, past the %d a byte or unaligned symbol can read "
+                          "whole (--bytes reads any byte range)" % (sym, addr, size, n, SYM_MAX_WORDS))
+        return symbol_bytes(sym, addr, size, 0, size)
+    if nbytes is not None or words is None and size % 4:
+        return symbol_bytes(sym, addr, size, offset, nbytes)
     total = max(size // 4, 1)
     if offset < 0 or offset % 4 or offset // 4 >= total:
-        raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words" % (offset, sym, total))
+        raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words (--bytes reads any byte range)"
+                      % (offset, sym, total))
     left = total - offset // 4
     if words is None:
         n = min(left, SYM_MAX_WORDS)
@@ -1151,7 +1277,30 @@ def symbol_span(elf, sym, offset=0, words=None):
     a = addr + offset
     if addr % 4 or not any(lo <= a and a + 4 * n <= hi for lo, hi in RAM_SPANS):
         raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
-    return a, n, None
+    return a, n, 0, None
+
+
+def symbol_bytes(sym, addr, size, offset, nbytes):
+    """A byte range of sym (symbol_span): the aligned words that cover it."""
+    if not 0 <= offset < size:
+        raise Refused("--offset 0x%x: inside %s's %d bytes" % (offset, sym, size))
+    left = size - offset
+    n_b = min(left, 4 * SYM_MAX_WORDS) if nbytes is None else nbytes
+    if not 1 <= n_b <= left:
+        raise Refused("--bytes %d: 1 to %d (not past %s's end)" % (n_b, left, sym))
+    a = addr + offset
+    lo_w, hi_w = a & ~3, (a + n_b + 3) & ~3
+    n = (hi_w - lo_w) // 4
+    if n > SYM_CAP_WORDS:
+        raise Refused("--bytes %d: %d words cover it, at most %d" % (n_b, n, SYM_CAP_WORDS))
+    if not any(lo <= lo_w and hi_w <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x is not RAM" % (sym, addr))
+    return lo_w, n, a - lo_w, n_b
+
+
+def word_bytes(ws):
+    """Words as read (little-endian) to their bytes in address order."""
+    return b"".join(w.to_bytes(4, "little") for w in ws)
 
 
 def decode_symbol(reads, ctx, rec):
@@ -1162,15 +1311,21 @@ def decode_symbol(reads, ctx, rec):
         raise RunError("the reads of %s missing in openocd output" % sym)
     rec.add("%s 0x%08x, %d words, first read: %s" % (sym, a, n, hexes(w0)))
     rec.add("%s 0x%08x, %d words, 1 s later: %s" % (sym, a, n, hexes(w)))
-    if ctx.get("sym_bytes"):
-        addr, size = ctx["sym_bytes"]
+    if ctx.get("sym_len") is not None:
+        b0, nb = ctx["sym_b0"], ctx["sym_len"]
+
         def pick(ws):
-            r = b"".join(x.to_bytes(4, "little") for x in ws)[addr - a:addr - a + size]
-            v = " (%d)" % int.from_bytes(r, "little") if size <= 4 else ""
-            return " ".join("%02x" % x for x in r) + v
-        return 0, ["symbol: %s at 0x%08x, %d byte%s (in %d word%s from 0x%08x)"
-                   % (sym, addr, size, "s" * (size > 1), n, "s" * (n > 1), a),
-                   "first read: %s" % pick(w0), "1 s later: %s" % pick(w)]
+            return word_bytes(ws)[b0:b0 + nb]
+        name = "%s%s" % (sym, "+0x%x" % off if off else "")
+        if nb <= 4:                                     # a flag or a short value: both reads, and as a number
+            return 0, ["symbol: %s at 0x%08x, %d byte%s (in %d word%s from 0x%08x)" % (
+                name, a + b0, nb, "s" * (nb > 1), n, "s" * (n > 1), a)] + [
+                "%s: %s (%d)" % (when, " ".join("%02x" % c for c in pick(ws)), int.from_bytes(pick(ws), "little"))
+                for when, ws in (("first read", w0), ("1 s later", w))]
+        bs = pick(w)
+        head = "symbol: %s at 0x%08x, %d bytes (read as %d words from 0x%08x)" % (name, a + b0, nb, n, a)
+        return 0, [head] + ["+%03x: %s" % (off + i, " ".join("%02x" % c for c in bs[i:i + 16]))
+                            for i in range(0, nb, 16)]
     head = "symbol: %s%s at 0x%08x, %d words" % (sym, "+0x%x" % off if off else "", a, n)
     if sym != SYM_DEFAULT or off:
         return 0, [head] + ["+%03x: %s" % (off + 4 * i, hexes(w[i:i + 8])) for i in range(0, n, 8)]
@@ -2143,8 +2298,8 @@ def prepare(args, tmp, dry_run):
     if row == "symbol":
         ctx["sym"] = args.sym or SYM_DEFAULT
         ctx["sym_off"] = args.offset or 0
-        ctx["sym_a"], ctx["sym_n"], ctx["sym_bytes"] = symbol_span(args.elf, ctx["sym"],
-                                                                ctx["sym_off"], args.words)
+        ctx["sym_a"], ctx["sym_n"], ctx["sym_b0"], ctx["sym_len"] = symbol_span(
+            args.elf, ctx["sym"], ctx["sym_off"], args.words, getattr(args, "bytes", None))
         rd = "mdw 0x%08x %d" % (ctx["sym_a"], ctx["sym_n"])
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
     if row == "diag":
@@ -4025,7 +4180,8 @@ class Stopped(SystemExit):
 def on_stop(signum, frame):
     """SIGTERM, SIGINT, SIGHUP (timeout, Ctrl-C, a closed terminal): unwind, so subprocess.run
     kills and waits for openocd and every finally removes its dump before the process ends."""
-    signal.signal(signum, signal.SIG_IGN)    # one unwind; a second signal can't cut the cleanup
+    for s in STOP_SIGNALS:
+        signal.signal(s, signal.SIG_IGN)     # one unwind; a second signal, of any kind, can't cut the cleanup
     raise Stopped(128 + signum)
 
 
@@ -4054,12 +4210,16 @@ def row_main(argv):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
-    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read; without it, the whole screen")
+    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read; without it, the whole screen. "
+                    "Refused while the radio is keyed. The core is halted for up to 4 s at a time: a PTT press held "
+                    "during a halt keys the radio when the halt ends, up to 4 s late")
     ap.add_argument("--probe", action="store_true", help="screen: RDDID only")
     ap.add_argument("--out", help="screen: the PNG to write (default in --runs-dir)")
     ap.add_argument("--dummy", type=int, choices=range(9), help="screen: dummy clocks before the pixels "
                     "(default: 8 for a frame read, the best guess from the data for a small region)")
     ap.add_argument("--band", type=int, help="screen: rows a halt for a frame read (default 8)")
+    ap.add_argument("--no-hold", action="store_true", help="screen: no screen hold, even when the ELF "
+                    "has pmr171_scrhold: only halts until SPI2 is idle")
     ap.add_argument("--nor-dir", default=DEFAULT_NOR, help="nor-read: the folder for the dump (outside the repository)")
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "
@@ -4100,10 +4260,12 @@ def row_main(argv):
     ap.add_argument("--value", type=int, help="ft8-mode: the value to write (0-%d), with --write" % FT8_MODE_MAX)
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
                     "field by field); address and size from the ELF. A word-aligned symbol reads as its words in hex; "
-                    "a byte or unaligned one (at most %d words) as the aligned words holding it, then its "
+                    "a byte or unaligned one (at most %d words; more with --bytes) as the aligned words holding it, then its "
                     "bytes and, up to 4 bytes, its value" % (SYM_DEFAULT, SYM_MAX_WORDS))
     ap.add_argument("--offset", type=lambda v: int(v, 0), help="symbol: the byte offset into it to start "
-                    "at (a multiple of 4, e.g. 0x190)")
+                    "at (a multiple of 4, e.g. 0x190; any byte with --bytes)")
+    ap.add_argument("--bytes", type=int, help="symbol: bytes to read from --offset, any start and "
+                    "length inside the symbol (read as the words that cover them)")
     ap.add_argument("--words", type=int, help="symbol: words to read (default up to %d; at most %d, "
                     "never past the symbol's end)" % (SYM_MAX_WORDS, SYM_CAP_WORDS))
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
@@ -4142,7 +4304,7 @@ def row_main(argv):
                                              utc("%Y-%m-%d %H:%M:%S UTC")))
     if not args.dry_run:
         tmp_sweep()
-        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        for sig in STOP_SIGNALS:
             signal.signal(sig, on_stop)
     tmp = "<tmp>" if args.dry_run else tempfile.mkdtemp(prefix="%s%d-" % (TMP_PREFIX, os.getpid()))   # 0700
     if not args.dry_run:
