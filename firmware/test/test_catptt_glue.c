@@ -51,13 +51,13 @@ static txr_reason_t idle_noted;
 #define CAT_IDLE_NOTE() (idle_notes++, idle_noted = TXR_CAT_IDLE)
 
 /* the radio and the FT-817 driver */
-static int tx_on, tx_off, presses;
+static int tx_on, tx_off, tx_off_cmd, presses;   /* tx_off_cmd: those that lock VOX too */
 static bool tx_disabled;
 static void Pmr171Ptt_Press(void) { presses++; }
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled; }
 static void RadioManagement_Request_TxOnCat(void) { tx_on++; }
 static void RadioManagement_Request_TxOff(void) { tx_off++; }
-static void RadioManagement_Request_TxOffCmd(void) { tx_off++; }   /* the glue's: it locks VOX too */
+static void RadioManagement_Request_TxOffCmd(void) { tx_off++; tx_off_cmd++; }   /* the glue's: it locks VOX too */
 /* the driver's buffer, each byte with its link, as pmr171_ft817.c keeps them; its loop
  * takes whole 5-byte commands, and a PTT-on (08) keys with the link of its last byte */
 /* The driver's own code, as pmr171_ft817.c builds it, cut out by the Makefile: its ring and
@@ -713,6 +713,23 @@ int main(void)
     now_ms = 1020000;
     ft817_service();
     CHECK(!Ft817Cat_CatPttActive() && tx_off == 2 && idle_notes == 2);
+    /* 20-2. #328 with #353: the idle rule's end is a CAT TX-off, on both paths, so it locks VOX: the PC's sound may
+     * play on after its program went silent, and would key the radio again */
+    for (int ours = 0; ours < 2; ours++) {
+        reset();
+        if (ours)
+            cat_key(CAT_IF_USB);
+        else
+            ft817_key(CAT_IF_USB);
+        ft817_service();
+        now_ms = 20000;
+        ft817_poll(CAT_IF_USB);
+        ft817_service();
+        tx_off = tx_off_cmd = 0;
+        now_ms = 140000;
+        ft817_service();
+        CHECK(!cat_keyed() && idle_notes == 1 && tx_off == 1 && tx_off_cmd == 1);
+    }
     /* 20a. txr8-lows L3: a CAT key-up whose carrier a path switching to RX itself ends (a CAT PTT
      * that stops the front panel's carrier, or the tuner's Tune(false)), with no request standing,
      * takes CAT's flags with it, so the quiet rule neither ends another source's later key-up nor

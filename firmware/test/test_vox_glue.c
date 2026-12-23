@@ -367,6 +367,30 @@ static void tx_off(int from)
     else Pmr171Vox_TxOffCmd();
 }
 
+/* #328 with #353: a CAT key-up, alone or taken over VOX's own over, ended by the idle rule (its flags dropped, then the
+ * TX-off: cat_tx_idle) or by a trip (Pmr171TxProtect_Unkey); the PC plays on, with gaps */
+static void t_cat_idle(void)
+{
+    for (int over = 0; over < 2; over++) for (int trip = 0; trip < 2; trip++) {
+        m_keyed = m_vox = 0; boot(); quiet(); notes = 0;
+        if (over) { loud(100); CHECK(asked() == 1 && on_air(), "VOX's own over"); }
+        cat_on = true; tx(); loud(100);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && asked() == 0, "CAT holds it");
+        cat_on = false;
+        if (trip) { ts.ptt_req = false; rx(); }
+        else { Pmr171Vox_TxOffCmd(); RadioManagement_Request_TxOff(); }
+        loud(1000);
+        CHECK(asked() == 0 && Pmr171Vox_Locked(), "over %d, trip %d: the sound going on never keys", over, trip);
+        if (!trip || over) {
+            for (int i = 0; i < 30; i++) { loud(100); amp = 0; loop(50 + 20 * i, 10); }
+            CHECK(asked() == 0 && Pmr171Vox_Locked() == VOX_LOCK_ENDED, "over %d, trip %d: nor after gaps up to 6 s", over, trip);
+        }
+        off_on(); quiet(); loud(20);
+        CHECK(asked() == 1 && on_air(), "VOX off, then on: keys");
+        quiet();
+    }
+}
+
 /* ms of the clock in passes of the main loop of 10 or 95 ms */
 static void run_ms(uint32_t ms, int slow)
 {
@@ -557,6 +581,7 @@ int main(void)
     t_row();
     t_app_stop();
     t_lost_off();
+    t_cat_idle();
 #endif
     ts.tx_disable = 1;                           /* TX lock: the glue asks nothing */
     off_on(); amp = 32000; loop(300, 10);
