@@ -214,7 +214,7 @@ const char *js8_cmd_name(int value)
 }
 static uint8_t cmd_flags(int value) { for (int i = 0; i < js8_ncmds; i++) if (js8_cmds[i].value == value) return js8_cmds[i].flags; return 0; }
 
-static unsigned pack_num(int num) { if (num == JS8_NO_NUM) return 0; if (num < -30) num = -30; if (num > 31) num = 31; return (unsigned)(num + 31); }
+static unsigned pack_num(int num) { if (num == JS8_NO_NUM) return 0; if (num < JS8_SNR_MIN) num = JS8_SNR_MIN; if (num > JS8_SNR_MAX) num = JS8_SNR_MAX; return (unsigned)(num + 31); }
 static int unpack_num(unsigned v) { return v ? (int)v - 31 : JS8_NO_NUM; }
 static unsigned pack_cmd(int cmd, int num)
 {
@@ -763,6 +763,60 @@ static size_t hb_match(const char *s, bool *cq, uint8_t *num, char grid[5])
     return 0;
 }
 
+/* JS8Call's buildMessageFrames (AUTO_REMOVE_MYCALL) takes my call and its space or colon off the front of every line,
+ * then the spaces after it: how many characters that is, 0 when the line doesn't start with it */
+size_t js8_text_mine(const char *mycall, const char *text)
+{
+    size_t n = 0;
+    while (mycall[n] && up(text[n]) == up(mycall[n])) n++;
+    if (!n || mycall[n] || (text[n] != ':' && text[n] != ' ')) return 0;
+    for (n++; spc(text[n]); n++) ;
+    return n;
+}
+
+/* "TO CMD" at rest, in the line t: as JS8Call's directed_re, an optional @ and [A-Z0-9/]+, then a command; directed only
+ * when JS8Call's isValidCallsign() takes the word, else the whole line is free text with its first word kept. The command
+ * or -99; *num a report's number as typed, *after what follows */
+static int directed(enum js8_sub s, const char *me, const char *t, const char *rest, char to[JS8_CALL_LEN], int *num, const char **after)
+{
+    const size_t at = rest[0] == '@';
+    const size_t tl = at + strspn(rest + at, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/");
+    *num = JS8_NO_NUM;
+    if (tl <= at || tl >= JS8_CALL_LEN) return -99;
+    memcpy(to, rest, tl); to[tl] = 0;
+    int cl = 0;
+    const int cmd = match_cmd(rest + tl, &cl);
+    bool pt = false;
+    if (cmd == -99 || !strcmp(to, me) || !js8_call_valid(to) || !(js8_call_pack(to, &pt) || js8_an50_pack(to)) || js8_text_check(s, t)) return -99;
+    *after = rest + tl + cl;
+    if ((cmd_flags(cmd) & JS8_CF_SNR) && **after == ' ') {
+        char *e;
+        const long v = strtol(*after + 1, &e, 10);
+        if (e != *after + 1) { *num = v > 9999 ? 9999 : v < -9999 ? -9999 : (int)v; *after = e; }
+    }
+    return cmd;
+}
+
+unsigned js8_text_look(enum js8_sub s, const char *mycall, const char *text)
+{
+    char t[JS8_TEXT_LEN + 1], me[JS8_CALL_LEN], to[JS8_CALL_LEN], grid[5];
+    upcase(t, text, sizeof t);
+    upcase(me, mycall, sizeof me);
+    const char *rest = t + js8_text_mine(me, t), *after;
+    const size_t ml = strlen(me);
+    bool cq;
+    uint8_t hbn;
+    int num;
+    unsigned r = 0;
+    struct js8_air a;
+    for (size_t hl; (hl = hb_match(rest, &cq, &hbn, grid)) != 0 && !js8_pack_heartbeat(me, grid, cq, hbn, 0, &a); rest += hl) r = JS8_LOOK_NAMED;
+    if (directed(s, me, t, rest, to, &num, &after) != -99)
+        return JS8_LOOK_NAMED | (num != JS8_NO_NUM && (num < JS8_SNR_MIN || num > JS8_SNR_MAX) ? JS8_LOOK_NUM : 0u);
+    for (const char *p = rest; ml && (p = strstr(p, me)) != NULL; p++)   /* in the text itself, as a word */
+        if ((p == rest || !isalnum((unsigned char)p[-1])) && !isalnum((unsigned char)p[ml])) return JS8_LOOK_NAMED;
+    return r;
+}
+
 int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char *text, struct js8_air *out, int max)
 {
     char t[JS8_TEXT_LEN + 1], me[JS8_CALL_LEN], to[JS8_CALL_LEN];
@@ -773,10 +827,8 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
     bool cq, sent = false;
     uint8_t hbn;
     char grid[5];
-    {   /* JS8Call's buildMessageFrames (AUTO_REMOVE_MYCALL) takes my call and its space or colon off the front of
-         * every line, then the spaces after it; a line that then starts with a heartbeat loses its end spaces too */
-        size_t ml = strlen(me);
-        if (ml && !strncmp(t, me, ml) && (t[ml] == ':' || t[ml] == ' ')) for (rest = t + ml + 1; spc(*rest); rest++) ;
+    {   /* my call off the front (js8_text_mine); a line that then starts with a heartbeat loses its end spaces too */
+        rest = t + js8_text_mine(me, t);
         if (hb_match(rest, &cq, &hbn, grid)) {
             size_t L = strlen(t);
             while (L && spc(t[L - 1])) t[--L] = 0;
@@ -794,34 +846,19 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
         sent = true;   /* JS8Call: heartbeats first, again after each, then a directed frame, then data only */
         size_t hl = hb_match(rest, &cq, &hbn, grid);
         if (hl && !js8_pack_heartbeat(me, grid, cq, hbn, 0, &out[nf])) { nf++; rest += hl; sent = false; continue; }
-        /* "TO CMD": as JS8Call's directed_re, an optional @ and [A-Z0-9/]+, then a command; directed only when
-         * JS8Call's isValidCallsign() takes the word, else the whole line is free text with its first word kept */
-        size_t at = rest[0] == '@';
-        size_t tl = at + strspn(rest + at, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/");
-        if (tl > 0 && tl < JS8_CALL_LEN) {
-            memcpy(to, rest, tl); to[tl] = 0;
-            int cl = 0;
-            int cmd = match_cmd(rest + tl, &cl);
-            bool pt = false;
-            bool to_ok = tl > at && strcmp(to, me) && js8_call_valid(to) && (js8_call_pack(to, &pt) || js8_an50_pack(to));
-            if (cmd != -99 && to_ok && js8_text_check(s, t) == 0) {
-                const char *after = rest + tl + cl;
-                int num = JS8_NO_NUM;
-                if ((cmd_flags(cmd) & JS8_CF_SNR) && *after == ' ') {
-                    char *e;
-                    long v = strtol(after + 1, &e, 10);
-                    if (e != after + 1) { num = (int)v; after = e; }
-                }
-                /* JS8Call: when either call is compound, my call and grid as a compound frame, then the call
-                 * it goes to with the command as a compound directed frame; else one directed frame */
-                if (nf + 2 > max) return -1;
-                if (js8_call_compound(me) || js8_call_compound(to)) {
-                    if (js8_pack_compound(me, mygrid, -99, 0, 0, &out[nf++])) return -1;
-                    if (js8_pack_compound(to, NULL, cmd, num, 0, &out[nf++])) return -1;
-                } else if (js8_pack_directed(me, to, cmd, num, 0, &out[nf++])) return -1;
-                rest = after;
-                while (*rest == ' ') rest++;
-            }
+        int num;
+        const char *after;
+        const int cmd = directed(s, me, t, rest, to, &num, &after);
+        if (cmd != -99) {
+            /* JS8Call: when either call is compound, my call and grid as a compound frame, then the call
+             * it goes to with the command as a compound directed frame; else one directed frame */
+            if (nf + 2 > max) return -1;
+            if (js8_call_compound(me) || js8_call_compound(to)) {
+                if (js8_pack_compound(me, mygrid, -99, 0, 0, &out[nf++])) return -1;
+                if (js8_pack_compound(to, NULL, cmd, num, 0, &out[nf++])) return -1;
+            } else if (js8_pack_directed(me, to, cmd, num, 0, &out[nf++])) return -1;
+            rest = after;
+            while (*rest == ' ') rest++;
         }
     }
     if (!nf) return -1;
@@ -834,6 +871,17 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
 void js8_join_init(struct js8_join *j) { memset(j, 0, sizeof *j); }
 
 static void cat(char *d, const char *s) { size_t L = strlen(d); snprintf(d + L, JS8_TEXT_LEN - L, "%s", s); }
+
+const char *js8_join_from(const struct js8_join *j, uint16_t hz, int64_t slot, int8_t *snr)
+{
+    for (int i = 0; i < JS8_JOINS; i++) {   /* a message just finished keeps its place until another takes it */
+        const char *f = j->b[i].m.from;
+        if (j->b[i].last != slot || (j->b[i].hz > hz ? j->b[i].hz - hz : hz - j->b[i].hz) > 10 || !f[0] || f[0] == '<') continue;
+        *snr = j->b[i].m.snr;
+        return f;
+    }
+    return NULL;
+}
 
 int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8_rx *rx, struct js8_msg *m)
 {

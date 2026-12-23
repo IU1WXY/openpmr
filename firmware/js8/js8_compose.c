@@ -8,6 +8,8 @@
 #include "uikeys.h"
 
 #define MSG_BUSY "Not while sending"
+#define MSG_GUESS "No such word: MODE, or \u25b6 takes it"   /* the guess on the screen isn't the word typed */
+#define HZ_GAP 10u   /* kept clear beside a station heard */
 /* JS8Call's groups, each one directed frame (test_js8_compose packs them all) */
 static const char GROUPS[][10] = { "@JS8NET", "@NET", "@RAGCHEW", "@EMCOMM", "@ARES", "@RACES", "@SKYWARN", "@SOTA", "@POTA", "@QRP" };
 #define FIXED 4u     /* CQ, HB, @ALLCALL, free text */
@@ -33,9 +35,8 @@ static const struct js8_heard *heard(const struct js8c_in *in, unsigned k)
     return NULL;
 }
 
-unsigned js8c_to_n(const struct js8c_in *in) { return FIXED + (in->st ? (unsigned)in->st->nact : 0u) + (unsigned)N_GROUPS; }
-
-const char *js8c_to_row(const struct js8c_in *in, unsigned i, const struct js8_heard **h)
+static unsigned base_n(const struct js8c_in *in) { return FIXED + (in->st ? (unsigned)in->st->nact : 0u) + (unsigned)N_GROUPS; }
+static const char *base_row(const struct js8c_in *in, unsigned i, const struct js8_heard **h)
 {
     const unsigned na = in->st ? (unsigned)in->st->nact : 0u;
     *h = NULL;
@@ -48,12 +49,64 @@ const char *js8c_to_row(const struct js8c_in *in, unsigned i, const struct js8_h
     return i < N_GROUPS ? GROUPS[i] : "";
 }
 
+static bool listed(const struct js8c_in *in, const char *to)
+{
+    const struct js8_heard *h;
+    for (unsigned i = 0, n = base_n(in); i < n; i++) if (!strcmp(base_row(in, i, &h), to)) return true;
+    return false;
+}
+/* a row of its own, above the stations heard, for one that isn't among them: who it goes to, or the station of the decode
+ * it was opened on, whose message may still be arriving. NULL none */
+static const char *extra(const struct js8c *c, const struct js8c_in *in)
+{
+    return !listed(in, c->to) ? c->to : c->row.call[0] && !listed(in, c->row.call) ? c->row.call : NULL;
+}
+
+unsigned js8c_to_n(const struct js8c *c, const struct js8c_in *in) { return base_n(in) + (extra(c, in) != NULL); }
+
+const char *js8c_to_row(const struct js8c *c, const struct js8c_in *in, unsigned i, const struct js8_heard **h)
+{
+    const char *const x = i >= FIXED ? extra(c, in) : NULL;
+    if (!x || i > FIXED) return base_row(in, i - (x != NULL), h);
+    *h = !strcmp(x, c->row.call) ? &c->row : NULL;
+    return x;
+}
+
 unsigned js8c_to_at(const struct js8c *c, const struct js8c_in *in)
 {
     const struct js8_heard *h;
-    for (unsigned i = 0, n = js8c_to_n(in); i < n; i++)
-        if (!strcmp(js8c_to_row(in, i, &h), c->to)) return i;
-    return 0;
+    for (unsigned i = 0, n = js8c_to_n(c, in); i < n; i++)
+        if (!strcmp(js8c_to_row(c, in, i, &h), c->to)) return i;
+    return 0;                                /* not reached: extra() lists whoever it is */
+}
+
+/* ---- the audio offset ---- */
+static bool near_hz(const struct js8c_in *in, uint16_t hz, uint16_t h)
+{
+    static const uint8_t WIDTH[4] = { 50, 80, 160, 25 };   /* the eight tones, Hz: Normal, Fast, Turbo, Slow */
+    return (unsigned)(h > hz ? h - hz : hz - h) < WIDTH[in->sub & 3u] + HZ_GAP;
+}
+const char *js8c_near(const struct js8c_in *in, uint16_t hz)
+{
+    for (int i = 0; in->st && i < in->st->nact; i++) if (near_hz(in, hz, in->st->act[i].hz)) return in->st->act[i].call;
+    for (int i = 0; in->st && i < in->st->nhb; i++) if (near_hz(in, hz, in->st->hb[i].hz)) return in->st->hb[i].call;
+    for (int i = 0; i < in->nrx; i++) if (near_hz(in, hz, in->rx[i].hz)) return "a station";
+    return NULL;
+}
+/* the offset nearest the middle where nobody was heard; a heartbeat's in JS8Call's heartbeat sub-channel, 500 to 1000 Hz,
+ * anything else above it. With every one taken, the middle */
+static void own_hz(struct js8c *c, const struct js8c_in *in)
+{
+    if (c->hz_set) return;
+    const bool hb = !strcmp(c->to, "HB");
+    const uint16_t lo = hb ? 500u : 1000u, hi = hb ? 950u : 2500u, mid = hb ? 750u : 1500u;
+    if (c->hz >= lo && c->hz <= hi && !js8c_near(in, c->hz)) return;
+    c->hz = mid;
+    for (uint16_t d = 0; d <= 1000u; d = (uint16_t)(d + 10u))
+        for (int up = 1; up >= 0; up--) {
+            const uint16_t hz = (uint16_t)(up ? mid + d : mid - d);
+            if (hz >= lo && hz <= hi && !js8c_near(in, hz)) { c->hz = hz; return; }
+        }
 }
 
 void js8c_ready_row(unsigned i, char *out, size_t n)
@@ -68,19 +121,44 @@ unsigned js8c_seconds(const struct js8c_in *in, unsigned frames)
     return frames * js8_sub((enum js8_sub)in->sub)->period_ms / 1000u;
 }
 
-uint8_t js8c_text(const struct js8c *c, const struct js8c_in *in, char *out, size_t n, const char **why)
+/* the page being written, the offset's page or not */
+static uint8_t page(const struct js8c *c) { return c->state == JS8C_HZ ? c->back : c->state; }
+
+/* what goes in front of the text t so our callsign goes with it: "DE Q9YOU ", or "DE " when t starts with it, as JS8 takes
+ * a callsign off the front; "" when it goes anyway */
+static void front(const struct js8c_in *in, const char *t, char out[JS8_CALL_LEN + 4])
+{
+    out[0] = 0;
+    if (!in->call[0] || (js8_text_look((enum js8_sub)in->sub, in->call, t) & JS8_LOOK_NAMED)) return;
+    if (js8_text_mine(in->call, t)) snprintf(out, 4, "DE ");
+    else snprintf(out, JS8_CALL_LEN + 4, "DE %.11s ", in->call);
+}
+void js8c_front(const struct js8c *c, const struct js8c_in *in, char out[JS8_CALL_LEN + 4])
 {
     char b[JS8C_OUT];
+    out[0] = 0;
+    if (c->to[0]) return;                    /* to someone: the frame carries our callsign */
+    snprintf(b, sizeof b, "%s%s", c->ed->text, t9_pending(c->ed));
+    size_t s = 0;
+    while (b[s] == ' ') s++;
+    front(in, b + s, out);
+}
+
+uint8_t js8c_text(const struct js8c *c, const struct js8c_in *in, char *out, size_t n, const char **why)
+{
+    const uint8_t state = page(c);
+    char b[JS8C_OUT], f[JS8_CALL_LEN + 4];
     *why = NULL;
     out[0] = 0;
     if (!in->call[0]) { *why = "No callsign: Settings, FT8 station"; return 0; }
     if (no_text(c)) {
-        if (c->state == JS8C_READY) { *why = "CQ and HB carry no text"; return 0; }
+        if (state == JS8C_READY) { *why = "CQ and HB carry no text"; return 0; }
         const bool cq = c->to[0] == 'C';
         snprintf(out, n, "%s%s%s", cq ? "CQ CQ CQ" : "HEARTBEAT", in->grid[0] ? " " : "", in->grid);
         return cq ? JS8R_CQ : JS8R_HB;
     }
-    if (c->state != JS8C_READY) {            /* the text typed, the word pending on its end */
+    if (state != JS8C_READY) {               /* the text typed, the word pending on its end */
+        if (c->noword) { *why = MSG_GUESS; return 0; }
         snprintf(b, sizeof b, "%s%s", c->ed->text, t9_pending(c->ed));
         size_t l = strlen(b), s = 0;
         while (l && b[l - 1] == ' ') b[--l] = 0;
@@ -95,8 +173,9 @@ uint8_t js8c_text(const struct js8c *c, const struct js8c_in *in, char *out, siz
         switch (c->ready) {
         case 0:
             for (unsigned k = 0; a_station(c) && (h = heard(in, k)) != NULL && strcmp(h->call, c->to); k++) { }
+            if (!h && c->row.call[0] && !strcmp(c->row.call, c->to)) h = &c->row;   /* its message is still arriving: the decode's */
             if (!h) { *why = "No report: not a station heard"; return 0; }
-            snprintf(b, sizeof b, "SNR %+d", (int)h->snr);
+            snprintf(b, sizeof b, "SNR %+d", h->snr > JS8_SNR_MAX ? JS8_SNR_MAX : h->snr < JS8_SNR_MIN ? JS8_SNR_MIN : (int)h->snr);
             break;
         case 1: {
             size_t l = (size_t)snprintf(b, sizeof b, "HEARING");
@@ -113,8 +192,15 @@ uint8_t js8c_text(const struct js8c *c, const struct js8c_in *in, char *out, siz
         default: snprintf(b, sizeof b, "%s", ANSWER[c->ready]); break;
         }
     }
-    const int w = snprintf(out, n, "%s%s%s", c->to, c->to[0] ? " " : "", b);
+    f[0] = 0;
+    if (!c->to[0]) front(in, b, f);
+    const int w = snprintf(out, n, "%s%s%s%s", c->to, c->to[0] ? " " : "", f, b);
     if (w < 0 || (size_t)w >= n) { out[0] = 0; *why = "Too long for JS8"; return 0; }
+    if (js8_text_look((enum js8_sub)in->sub, in->call, out) & JS8_LOOK_NUM) { out[0] = 0; *why = "SNR goes from -30 to +31"; return 0; }
+    if (!f[0]) {                             /* our call on the front doesn't go: nor is it shown as going */
+        const size_t m = js8_text_mine(in->call, out);
+        if (m) memmove(out, out + m, strlen(out + m) + 1);
+    }
     return JS8R_TEXT;
 }
 
@@ -140,9 +226,11 @@ unsigned js8c_words(const uint8_t *seq, unsigned n, char (*out)[T9_WORD_MAX + 1]
 /* what would go changed: the count is owed again */
 static void changed(struct js8c *c, const struct js8c_in *in) { c->frames = 0; c->dirty = 1; c->dirty_ms = in->ms; }
 
+/* the draft follows the entry; a guess the radio called wrong isn't part of it */
 static void keep(struct js8c *c)
 {
-    snprintf(c->draft, sizeof c->draft, "%s%s", c->ed->text, t9_pending(c->ed));
+    if (c->ed->alpha != T9_ALPHA_JS8) return;   /* A-CALL's editor has it: the draft is already as it was */
+    snprintf(c->draft, sizeof c->draft, "%s%s", c->ed->text, c->noword ? "" : t9_pending(c->ed));
     c->t9mode = (uint8_t)c->ed->mode;
 }
 
@@ -152,11 +240,16 @@ static void edit(struct js8c *c)
     t9_open(c->ed, T9_ALPHA_JS8, (t9_mode_t)c->t9mode, c->draft);
     c->ed->words = c->words;
     c->hc_len = 0;
+    c->noword = 0;
 }
 
 static void go(struct js8c *c, const struct js8c_in *in, uint8_t state)
 {
-    if (c->state == JS8C_EDIT) keep(c);
+    if (c->state == JS8C_EDIT) {
+        keep(c);
+        if (c->noword && !no_text(c)) c->msg = "The word not found was left out";
+        c->noword = 0;
+    }
     c->state = state;
     if (state == JS8C_EDIT) edit(c);
     changed(c, in);
@@ -169,12 +262,22 @@ void js8c_init(struct js8c *c, t9_t *ed, unsigned (*words)(const uint8_t *, unsi
     c->words = words;
 }
 
-void js8c_open(struct js8c *c, const struct js8c_in *in, const char *call, bool answers)
+void js8c_close(struct js8c *c)
+{
+    if (c->state == JS8C_EDIT) keep(c);
+    c->state = JS8C_LIST;
+    c->noword = 0;
+}
+
+void js8c_open(struct js8c *c, const struct js8c_in *in, const char *call, int8_t snr, bool answers)
 {
     c->msg = in->busy ? MSG_BUSY : NULL;
     if (in->busy) return;
     const bool known = call && call[0] && call[0] != '<' && strlen(call) < sizeof c->to && js8_call_valid(call);
     snprintf(c->to, sizeof c->to, "%s", known ? call : "CQ");
+    snprintf(c->row.call, sizeof c->row.call, "%s", known ? call : "");
+    c->row.snr = snr;
+    own_hz(c, in);
     go(c, in, known && answers ? JS8C_READY : JS8C_TO);
 }
 
@@ -214,11 +317,11 @@ static enum js8c_act edit_key(struct js8c *c, const struct js8c_in *in, unsigned
 {
     t9_t *const e = c->ed;
     int k = -1;
-    const bool noword = c->noword;
-    c->noword = false;
     if (in->busy) { c->msg = MSG_BUSY; return JS8C_DONE; }
     if (no_text(c)) { c->msg = "CQ and HB carry no text"; return JS8C_DONE; }
     if (e->alpha != T9_ALPHA_JS8) edit(c);
+    /* the guess on the screen isn't the word typed: nothing may put it in the text but the key that takes it */
+    if (c->noword && ((key == UK_DOT && !is_long) || (key == UK_NUM && (is_long || arg == 0)))) { c->msg = MSG_GUESS; return JS8C_DONE; }
     if (key == UK_DOT && !is_long) {
         if (put_call(c, in)) { keep(c); changed(c, in); }
         return JS8C_DONE;
@@ -236,22 +339,30 @@ static enum js8c_act edit_key(struct js8c *c, const struct js8c_in *in, unsigned
     else if (key == UK_LR && arg < 0) k = T9_KDEL;
     else if (key == UK_MODE && !is_long) k = T9_KMODE;
     if (k < 0) { c->msg = "That key does nothing here"; return JS8C_DONE; }
+    if (k == T9_KMODE && c->noword) {        /* a word the list hasn't is typed whole in letters: the wrong guess goes first */
+        keep(c);
+        c->t9mode = (uint8_t)T9_MULTITAP;
+        edit(c);
+        changed(c, in);
+        c->msg = "Type that word in letters";
+        return JS8C_DONE;
+    }
     bool ok;
+    const uint8_t was = c->noword;
     if (key == UK_NUM && is_long) {          /* held: the digit itself, in any mode */
         const char d[2] = { (char)('0' + k), 0 };
         t9_commit(e);
         ok = t9_put(e, d);
-    } else {
-        /* a word the list hasn't is typed whole in letters: MODE takes the wrong guess off first */
-        const bool drop = k == T9_KMODE && noword && e->mode == T9_PREDICT && t9_pending(e)[0];
-        while (drop && t9_pending(e)[0]) (void)t9_key(e, T9_KDEL, in->ms);
+    } else
         ok = t9_key(e, k, in->ms);
-        if (drop) { changed(c, in); c->msg = "Type that word in letters"; }
-    }
+    /* 2, a number no word goes on with: every guess after it is short a letter, until it's taken as it stands, cut or
+     * dropped. 1, the knob past the last guess: another guess or number ends it */
+    if (ok && (k == T9_KACCEPT || k == T9_KSPACE || k == T9_KDEL || was == 1u)) c->noword = 0;
     if (e->mode == T9_PREDICT && t9_pending(e)[0]) {
-        if (k == T9_KNEXT && (!ok || e->pick == 0)) { c->noword = true; c->msg = "No other word: MODE for letters"; }
-        else if (key == UK_NUM && !ok && t9_left(e) > 0) c->noword = true;
+        if (k == T9_KNEXT && (!ok || e->pick == 0)) { if (!was) c->noword = 1u; c->msg = "No other word: MODE for letters"; }
+        else if (key == UK_NUM && !ok && t9_left(e) > 0) c->noword = 2u;
     }
+    if (c->noword != was && !ok) { keep(c); changed(c, in); }
     if (!ok) {
         if (!c->msg) c->msg = key == UK_NUM ? (t9_left(e) <= 0 ? "No room: 96 characters" : "No word: MODE for letters") : "Nothing to change";
     } else {
@@ -261,14 +372,48 @@ static enum js8c_act edit_key(struct js8c *c, const struct js8c_in *in, unsigned
     return JS8C_DONE;
 }
 
+/* the offset's page: the knob 10 Hz, left and right 50; MENU a clear one, the knob pressed back */
+static enum js8c_act hz_key(struct js8c *c, const struct js8c_in *in, unsigned key, bool is_long, int arg)
+{
+    if (in->busy) { c->msg = MSG_BUSY; return JS8C_DONE; }
+    if (key == UK_ENC) { go(c, in, c->back); return JS8C_DONE; }
+    if (key == UK_MENU) {
+        c->hz_set = false;
+        c->hz = 0;
+        own_hz(c, in);
+        c->msg = js8c_near(in, c->hz) ? "None is clear" : "A clear one";
+        return JS8C_DONE;
+    }
+    int d = 0;
+    if ((key == UK_TURN || key == UK_UD) && !is_long) d = 10 * arg;
+    else if (key == UK_LR && !is_long) d = arg > 0 ? 50 : -50;
+    if (!d) { c->msg = "That key does nothing here"; return JS8C_DONE; }
+    int hz = c->hz + d;
+    if (hz < (int)JS8R_HZ_MIN || hz > (int)JS8R_HZ_MAX) {
+        hz = d < 0 ? (int)JS8R_HZ_MIN : (int)JS8R_HZ_MAX;
+        c->msg = "From 200 to 2900 Hz";
+    }
+    c->hz = (uint16_t)hz;
+    c->hz_set = true;
+    return JS8C_DONE;
+}
+
 enum js8c_act js8c_key(struct js8c *c, const struct js8c_in *in, unsigned key, bool is_long, int arg)
 {
     c->msg = NULL;
     if (c->state == JS8C_LIST || key == UK_PWR) return JS8C_PASS;
     if ((key == UK_ENC || key == UK_MENU) && is_long) {      /* back a page; the draft stays */
-        go(c, in, c->state == JS8C_TO ? JS8C_LIST : JS8C_TO);
+        go(c, in, c->state == JS8C_TO ? JS8C_LIST : c->state == JS8C_HZ ? c->back : JS8C_TO);
         return JS8C_DONE;
     }
+    if (key == UK_AB && !is_long) {                          /* the audio offset, and back */
+        if (in->busy) { c->msg = MSG_BUSY; return JS8C_DONE; }
+        if (c->state == JS8C_HZ) { go(c, in, c->back); return JS8C_DONE; }
+        c->back = c->state;
+        go(c, in, JS8C_HZ);
+        return JS8C_DONE;
+    }
+    if (c->state == JS8C_HZ) return hz_key(c, in, key, is_long, arg);
     if (key == UK_ENC || key == UK_MENU) {
         if (in->busy) { c->msg = MSG_BUSY; return JS8C_DONE; }
         if (key == UK_MENU) {                                /* the ready answers, or from them to the text */
@@ -296,13 +441,16 @@ enum js8c_act js8c_key(struct js8c *c, const struct js8c_in *in, unsigned key, b
     if ((key == UK_TURN || key == UK_UD) && !is_long) d = key == UK_TURN ? arg : arg > 0 ? -1 : 1;
     else if (key == UK_LR && !is_long) d = arg > 0 ? 5 : -5;
     if (!d) { c->msg = "That key does nothing here"; return JS8C_DONE; }
-    const int n = c->state == JS8C_TO ? (int)js8c_to_n(in) : (int)JS8C_READY_N;
+    const int n = c->state == JS8C_TO ? (int)js8c_to_n(c, in) : (int)JS8C_READY_N;
     int at = c->state == JS8C_TO ? (int)js8c_to_at(c, in) : c->ready;
     at = ((at + d) % n + n) % n;
     if (c->state == JS8C_READY) c->ready = (uint8_t)at;
     else {
         const struct js8_heard *h;
-        snprintf(c->to, sizeof c->to, "%s", js8c_to_row(in, (unsigned)at, &h));
+        char to[JS8_CALL_LEN];               /* the row may be c->to itself */
+        snprintf(to, sizeof to, "%s", js8c_to_row(c, in, (unsigned)at, &h));
+        memcpy(c->to, to, sizeof to);
+        own_hz(c, in);
     }
     changed(c, in);
     return JS8C_DONE;
@@ -312,6 +460,7 @@ bool js8c_tick(struct js8c *c, const struct js8c_in *in)
 {
     bool moved = false;
     if (c->state == JS8C_LIST) return false;
+    if (!in->busy) own_hz(c, in);            /* someone heard there since: another, unless the operator set it */
     if (c->state == JS8C_EDIT && c->ed->alpha == T9_ALPHA_JS8 && !in->busy && c->ed->mt_key >= 0) {
         t9_tick(c->ed, in->ms);              /* multi-tap's letter closes at its timeout */
         if (c->ed->mt_key < 0) { keep(c); moved = true; }
@@ -322,7 +471,7 @@ bool js8c_tick(struct js8c *c, const struct js8c_in *in)
     char b[JS8C_OUT];
     const char *why;
     struct js8_air air[JS8R_FRAMES];
-    const uint8_t how = c->state == JS8C_TO && !no_text(c) ? 0 : js8c_text(c, in, b, sizeof b, &why);
+    const uint8_t how = page(c) == JS8C_TO && !no_text(c) ? 0 : js8c_text(c, in, b, sizeof b, &why);
     const int f = !how ? 0 : how != JS8R_TEXT ? 1 : js8_text_check((enum js8_sub)in->sub, b) ? -1
                 : js8_build((enum js8_sub)in->sub, in->call, in->grid, b, air, (int)JS8R_FRAMES);
     c->frames = (int8_t)(how && f <= 0 ? -1 : f);

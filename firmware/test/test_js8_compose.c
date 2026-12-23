@@ -30,6 +30,8 @@ bool js8c_acall(unsigned slot, bool fill, char *out, size_t n, const char **why)
     return true;
 }
 
+static int lookups;            /* the word list searched */
+static unsigned words(const uint8_t *seq, unsigned n, char (*o)[T9_WORD_MAX + 1], unsigned max, bool stem) { lookups++; return js8c_words(seq, n, o, max, stem); }
 static struct js8_station st;
 static struct js8c_in in;
 static struct js8c c;
@@ -51,7 +53,7 @@ static void fresh(void)
     memset(&ed, 0, sizeof ed);
     hear("Q1ABC", -9, 100); hear("Q2DEF", -12, 300); hear("Q3GHI", -18, 200); hear("Q4JKL/P", 3, 50);
     in = (struct js8c_in){ .st = &st, .call = "Q9YOU", .grid = "FN20", .model = "PMR-171", .sub = 0, .busy = 0, .wd_min = 6, .ms = 1000 };
-    js8c_init(&c, &ed, js8c_words);
+    js8c_init(&c, &ed, words);
     builds = asked = 0;
 }
 static enum js8c_act key(unsigned k, bool l, int a) { in.ms += 50; return js8c_key(&c, &in, k, l, a); }
@@ -64,31 +66,31 @@ static void test_to(void)
 {
     fresh();
     CHECK(key(UK_ENC, false, 0) == JS8C_PASS && key(UK_NUM, false, 5) == JS8C_PASS, "the decodes: no key is ours");
-    js8c_open(&c, &in, "Q2DEF", false);
+    js8c_open(&c, &in, "Q2DEF", -7, false);
     CHECK(c.state == JS8C_TO && !strcmp(c.to, "Q2DEF"), "opened on the station of the row");
     const struct js8_heard *h;
     static const char *const want[] = { "CQ", "HB", "@ALLCALL", "", "Q2DEF", "Q3GHI", "Q1ABC", "Q4JKL/P", "@JS8NET" };
     for (unsigned i = 0; i < 9; i++) {
-        const char *r = js8c_to_row(&in, i, &h);
+        const char *r = js8c_to_row(&c, &in, i, &h);
         CHECK(!strcmp(r, want[i]) && (h != NULL) == (i >= 4 && i < 8), "row %u: '%s'", i, r);
     }
-    CHECK(js8c_to_n(&in) == 18u && js8c_to_at(&c, &in) == 4u, "%u rows, at %u", js8c_to_n(&in), js8c_to_at(&c, &in));
+    CHECK(js8c_to_n(&c, &in) == 18u && js8c_to_at(&c, &in) == 4u, "%u rows, at %u", js8c_to_n(&c, &in), js8c_to_at(&c, &in));
     CHECK(key(UK_TURN, false, 1) == JS8C_DONE && !strcmp(c.to, "Q3GHI"), "the knob: the next heard, '%s'", c.to);
     st.act[1].last_ms = 150;            /* another now heard last: the pick stays on its station */
-    CHECK(!strcmp(js8c_to_row(&in, js8c_to_at(&c, &in), &h), "Q3GHI"), "a new order keeps the pick");
+    CHECK(!strcmp(js8c_to_row(&c, &in, js8c_to_at(&c, &in), &h), "Q3GHI"), "a new order keeps the pick");
     for (int i = 0; i < 4; i++) (void)key(UK_TURN, false, -1);
     (void)key(UK_UD, false, 1);         /* up: the row above */
     CHECK(!strcmp(c.to, "@QRP"), "past the top: the last group, '%s'", c.to);
     (void)key(UK_LR, false, 1);
     CHECK(!strcmp(c.to, "Q3GHI"), "right: five on, '%s'", c.to);
     CHECK(key(UK_ENC, true, 0) == JS8C_DONE && c.state == JS8C_LIST, "held: back to the decodes");
-    js8c_open(&c, &in, "<....>", true);
+    js8c_open(&c, &in, "<....>", -7, true);
     CHECK(c.state == JS8C_TO && !strcmp(c.to, "CQ"), "no callsign on the row: the list, on CQ");
-    js8c_open(&c, &in, "Q2DEF", true);
+    js8c_open(&c, &in, "Q2DEF", -7, true);
     CHECK(c.state == JS8C_READY && !strcmp(c.to, "Q2DEF"), "MENU: the ready answers to it");
     /* every group JS8Call knows goes in one directed frame, and so does each kind of station */
-    for (unsigned i = 0; i < js8c_to_n(&in); i++) {
-        const char *r = js8c_to_row(&in, i, &h);
+    for (unsigned i = 0; i < js8c_to_n(&c, &in); i++) {
+        const char *r = js8c_to_row(&c, &in, i, &h);
         if (i == 0 || i == 1 || i == 3) continue;
         char m[40];
         struct js8_air a[JS8R_FRAMES];
@@ -103,7 +105,7 @@ static void test_to(void)
 static void test_edit(void)
 {
     fresh();
-    js8c_open(&c, &in, "Q2DEF", false);
+    js8c_open(&c, &in, "Q2DEF", -7, false);
     CHECK(key(UK_ENC, false, 0) == JS8C_DONE && c.state == JS8C_EDIT, "press: the entry");
     CHECK(key(UK_ENC, false, 0) == JS8C_DONE && says("Nothing typed"), "an empty text isn't sent");
     type("4663");
@@ -178,7 +180,7 @@ static void test_edit(void)
     CHECK(c.state == JS8C_LIST, "and to the decodes");
     t9_init(&ed, T9_ALPHA_CW);
     strcpy(ed.text, "OTHER"); ed.len = 5;
-    js8c_open(&c, &in, "Q1ABC", false);
+    js8c_open(&c, &in, "Q1ABC", -7, false);
     (void)key(UK_ENC, false, 0);
     CHECK(text_now() == JS8R_TEXT && !strcmp(out, "Q1ABC GOOD Q2DEF Q2DEF"), "the draft again, to another: '%s'", out);
     t9_init(&ed, T9_ALPHA_CW);          /* taken from under an open entry */
@@ -205,7 +207,7 @@ static void test_edit(void)
     c.state = JS8C_LIST;
     c.draft[0] = 0;
     for (int i = 0; i < 96; i++) strcat(c.draft, "7");
-    js8c_open(&c, &in, "Q1ABC", false);
+    js8c_open(&c, &in, "Q1ABC", -7, false);
     c.t9mode = T9_DIGITS;
     (void)key(UK_ENC, false, 0);
     (void)key(UK_NUM, false, 7);
@@ -221,19 +223,19 @@ static void test_edit(void)
     in.call = "Q9YOU";
     /* free text: no one in front */
     fresh();
-    js8c_open(&c, &in, NULL, false);
+    js8c_open(&c, &in, NULL, -7, false);
     for (int i = 0; i < 3; i++) (void)key(UK_TURN, false, 1);
     CHECK(!c.to[0], "the free text row");
     (void)key(UK_ENC, false, 0);
     type("4663");
-    CHECK(key(UK_ENC, false, 0) == JS8C_SEND && text_now() == JS8R_TEXT && !strcmp(out, "GOOD"), "free text: '%s'", out);
+    CHECK(key(UK_ENC, false, 0) == JS8C_SEND && text_now() == JS8R_TEXT && !strcmp(out, "DE Q9YOU GOOD"), "free text: '%s'", out);
     /* CQ and HB: their own frame, no text; without a grid too */
     static const struct { int turns; uint8_t how; const char *grid, *text; } own[] = {
         { 0, JS8R_CQ, "FN20", "CQ CQ CQ FN20" }, { 1, JS8R_HB, "FN20", "HEARTBEAT FN20" }, { 1, JS8R_HB, "", "HEARTBEAT" } };
     for (unsigned i = 0; i < 3; i++) {
         fresh();
         in.grid = own[i].grid;
-        js8c_open(&c, &in, NULL, false);
+        js8c_open(&c, &in, NULL, -7, false);
         (void)key(UK_TURN, false, own[i].turns);
         CHECK(settle() && c.frames == 1, "one frame");
         CHECK(key(UK_ENC, false, 0) == JS8C_DONE && c.state == JS8C_EDIT, "a press opens it first: nothing goes on one key");
@@ -264,7 +266,7 @@ static void test_new_words(void)
         const char *w = W[i];
         CHECK(!js8_word_known(w), "%s is in the radio's list: pick another", w);
         fresh();
-        js8c_open(&c, &in, "Q2DEF", false);
+        js8c_open(&c, &in, "Q2DEF", -7, false);
         (void)key(UK_ENC, false, 0);
         type("4663");                    /* GOOD, then a space */
         (void)key(UK_NUM, false, 0);
@@ -297,7 +299,7 @@ static void test_new_words(void)
     if (VERBOSE) printf("ten new words: %u stopped at a key, %u by the knob\n", stopped, offered);
     /* a word that is on offer stays when MODE follows it, and a refused key that was put right */
     fresh();
-    js8c_open(&c, &in, "Q2DEF", false);
+    js8c_open(&c, &in, "Q2DEF", -7, false);
     (void)key(UK_ENC, false, 0);
     type("4663");
     (void)key(UK_MODE, false, 0);
@@ -310,7 +312,7 @@ static void test_ready(void)
         { "Q2DEF 73", NULL }, { "Q2DEF AGN?", NULL }, { "Q2DEF CQ TEST DE Q9YOU", NULL }, { "Q2DEF TU 73", NULL }, { NULL, "empty" },
         { "Q2DEF A=B", NULL }, { "Q2DEF QRZ?", NULL }, { "Q2DEF NAME \x7f", "can't" }, { "Q2DEF QTH?", NULL }, { "Q2DEF UR 599", NULL } };
     fresh();
-    js8c_open(&c, &in, "Q2DEF", true);
+    js8c_open(&c, &in, "Q2DEF", -7, true);
     for (unsigned i = 0; i < JS8C_READY_N; i++) {
         CHECK(c.ready == i, "row %u", c.ready);
         char row[40];
@@ -360,10 +362,10 @@ static void test_every_key(void)
     static const int args[] = { -1, 1, 5 };
     static struct js8c c0;
     static t9_t ed0;
-    for (unsigned s = JS8C_LIST; s <= JS8C_READY; s++) for (unsigned to = 0; to < 4; to++) for (unsigned m = 0; m < 3; m++) {
+    for (unsigned s = JS8C_LIST; s <= JS8C_HZ; s++) for (unsigned to = 0; to < 4; to++) for (unsigned m = 0; m < 3; m++) {
             fresh();
             if (s != JS8C_LIST) {
-                js8c_open(&c, &in, "Q2DEF", false);
+                js8c_open(&c, &in, "Q2DEF", -7, false);
                 (void)key(UK_ENC, false, 0);
                 type("4663");
                 if (m) (void)key(UK_MODE, false, 0);
@@ -371,6 +373,7 @@ static void test_every_key(void)
                 strcpy(c.to, to == 0 ? "Q2DEF" : to == 1 ? "CQ" : to == 2 ? "@NET" : "");
                 if (s != JS8C_EDIT) (void)key(UK_ENC, true, 0);
                 if (s == JS8C_READY) c.state = JS8C_READY;
+                if (s == JS8C_HZ) { c.state = (uint8_t)(m == 0 ? JS8C_TO : m == 1 ? JS8C_EDIT : JS8C_READY); (void)key(UK_AB, false, 0); }
             }
             c0 = c;
             ed0 = ed;
@@ -392,8 +395,9 @@ static void test_every_key(void)
             CHECK(!busy || !strcmp(ed.text, text) || c.state != s, AT);
             CHECK(!busy || c.state == s || (l && (k == UK_ENC || k == UK_MENU)), AT);
             CHECK((typing && s == JS8C_EDIT) || !strcmp(c.draft, draft), AT);
-            CHECK(r == JS8C_PASS || c.msg || c.state != s || c.dirty || r == JS8C_SEND || k == UK_MODE || (l && k == UK_LR), AT);   /* a key does something, or says why not */
-            CHECK(c.state <= JS8C_READY && c.ready < JS8C_READY_N && ed.len <= T9_TEXT_MAX, AT);
+            CHECK(r == JS8C_PASS || c.msg || c.state != s || c.dirty || c.hz != c0.hz || r == JS8C_SEND || k == UK_MODE || (l && k == UK_LR), AT);   /* a key does something, or says why not */
+            CHECK(!busy || c.hz == c0.hz || strcmp(c.to, c0.to), AT);
+            CHECK(c.state <= JS8C_HZ && (c.hz >= JS8R_HZ_MIN || s == JS8C_LIST) && c.hz <= JS8R_HZ_MAX && c.ready < JS8C_READY_N && ed.len <= T9_TEXT_MAX, AT);
             builds = asked = 0;
             const bool t = settle();
             CHECK(!busy || (!t && builds == 0 && asked == 0), "the tick: " AT);
@@ -404,12 +408,269 @@ static void test_every_key(void)
     }
     fresh();
     in.busy = 1;
-    js8c_open(&c, &in, "Q2DEF", false);
+    js8c_open(&c, &in, "Q2DEF", -7, false);
     CHECK(c.state == JS8C_LIST && says("Not while sending"), "nothing opens while sending");
+}
+
+/* js8-keypad-3 M2: free text always goes with our callsign, and what the screen shows in front is what goes */
+static const char *sent_text(void)      /* the frames as another station joins them */
+{
+    static char all[JS8_TEXT_LEN];
+    struct js8_air a[JS8R_FRAMES];
+    struct js8_join j;
+    struct js8_msg m;
+    const int n = __real_js8_build(0, in.call, "FN20", out, a, JS8R_FRAMES);
+    all[0] = 0;
+    js8_join_init(&j);
+    for (int i = 0; i < n; i++) {
+        struct js8_frame f;
+        const struct js8_rx rx = { .hz = 1500, .slot = i + 1 };
+        if (js8_frame_unpack(&a[i], &f) == 0 && js8_join_add(&j, &f, &rx, &m) == 1) snprintf(all, sizeof all, "%s|%s|%.120s", m.from, m.to, m.text);
+    }
+    return all;
+}
+static void test_our_call(void)
+{
+    static const struct { const char *call, *typed, *front, *goes, *air; } W[] = {
+        { "Q9YOU", "TESTING", "DE Q9YOU ", "DE Q9YOU TESTING", "||DE Q9YOU TESTING" },
+        { "Q9YOU", "Q9YOU TESTING", "DE ", "DE Q9YOU TESTING", "||DE Q9YOU TESTING" },
+        { "Q9YOU", "DE Q9YOU TESTING", "", "DE Q9YOU TESTING", "||DE Q9YOU TESTING" },
+        { "Q9YOU", "TESTING DE Q9YOU", "", "TESTING DE Q9YOU", "||TESTING DE Q9YOU" },
+        { "Q9YOU", "TESTING Q9YOU/P", "", "TESTING Q9YOU/P", "||TESTING Q9YOU/P" },
+        { "Q9YOU", "TESTING Q9YOUR", "DE Q9YOU ", "DE Q9YOU TESTING Q9YOUR", "||DE Q9YOU TESTING Q9YOUR" },
+        { "Q9YOU", "Q9YOU", "", "Q9YOU", "||Q9YOU" },
+        { "Q9YOU", "Q9YOU TESTING DE Q9YOU", "", "TESTING DE Q9YOU", "||TESTING DE Q9YOU" },
+        { "Q9YOU/P", "TESTING", "DE Q9YOU/P ", "DE Q9YOU/P TESTING", "||DE Q9YOU/P TESTING" },
+        { "Q9YOU", "Q2DEF SNR?", "", "Q2DEF SNR?", "Q9YOU|Q2DEF|" },
+        { "Q9YOU", "Q9YOU Q2DEF 73", "", "Q2DEF 73", "Q9YOU|Q2DEF|" },
+    };
+    for (unsigned i = 0; i < sizeof W / sizeof W[0]; i++) {
+        char f[JS8_CALL_LEN + 4];
+        fresh();
+        in.call = W[i].call;
+        js8c_open(&c, &in, NULL, 0, false);
+        c.to[0] = 0;
+        strcpy(c.draft, W[i].typed);
+        (void)key(UK_ENC, false, 0);
+        js8c_front(&c, &in, f);
+        CHECK(!strcmp(f, W[i].front), "'%s': '%s' in front", W[i].typed, f);
+        CHECK(text_now() == JS8R_TEXT && !strcmp(out, W[i].goes), "'%s' shown as '%s'", W[i].typed, out);
+        CHECK(!strcmp(sent_text(), W[i].air), "'%s' heard as '%s'", W[i].typed, sent_text());
+    }
+    /* the longest text and callsign fit; an A-CALL text to no one names us too */
+    fresh();
+    in.call = "Q9YOU/P1234";
+    c.to[0] = 0;
+    for (int i = 0; i < 96; i++) strcat(c.draft, "7");
+    c.state = JS8C_TO;
+    (void)key(UK_ENC, false, 0);
+    CHECK(text_now() == JS8R_TEXT && strlen(out) == 96 + 15, "96 characters: %u", (unsigned)strlen(out));
+    in.call = "Q9YOU";
+    c.state = JS8C_READY;
+    c.ready = JS8C_ANSWERS + 1u;
+    CHECK(text_now() == JS8R_TEXT && !strcmp(out, "DE Q9YOU TU 73"), "'%s'", out);
+    strcpy(c.to, "Q2DEF");
+    CHECK(text_now() == JS8R_TEXT && !strcmp(out, "Q2DEF TU 73"), "to someone: '%s'", out);
+}
+/* M3: a guess called wrong is never sent, whichever key follows */
+static void start_word(const char *keys)
+{
+    fresh();
+    js8c_open(&c, &in, "Q2DEF", -7, false);
+    (void)key(UK_ENC, false, 0);
+    type("4663");
+    (void)key(UK_LR, false, 1);
+    (void)key(UK_LR, false, 1);
+    type(keys);
+}
+static void test_wrong_guess(void)
+{
+    static const char *const W[] = { "8726765463", "925787", "56925754" };   /* TRAMPOLINE, WALRUS, KOWALSKI: the review's */
+    static const struct { unsigned key; bool l; int a; } NEXT[] = {
+        { UK_ENC, 0, 0 }, { UK_NUM, 0, 0 }, { UK_NUM, 1, 7 }, { UK_DOT, 0, 0 }, { UK_MENU, 0, 0 }, { UK_MENU, 1, 0 }, { UK_ENC, 1, 0 }, { UK_AB, 0, 0 }, { UK_TURN, 0, 1 }, { UK_MODE, 0, 0 } };
+    for (unsigned w = 0; w < 3; w++) for (unsigned k = 0; k < sizeof NEXT / sizeof NEXT[0]; k++) {
+        start_word(W[w]);
+        CHECK(c.noword == 2 && t9_pending(&ed)[0], "%s: called wrong", W[w]);
+        char guess[T9_WORD_MAX + 1];
+        snprintf(guess, sizeof guess, "%s", t9_pending(&ed));
+        CHECK(!strcmp(c.draft, "GOOD "), "the draft leaves the guess out: '%s'", c.draft);
+        CHECK(text_now() == 0 && strstr(why, "No such word"), "the line says so");
+        CHECK(key(NEXT[k].key, NEXT[k].l, NEXT[k].a) != JS8C_SEND, "%s then key %u: not sent", W[w], NEXT[k].key);
+        CHECK(!strstr(t9_text(&ed), guess) && !strstr(c.draft, guess), "%s then key %u: '%s' got in: '%s'", W[w], NEXT[k].key, guess, c.draft);
+        if (c.state != JS8C_EDIT) { c.state = JS8C_TO; (void)key(UK_ENC, false, 0); }
+        const enum js8c_act a = key(UK_ENC, false, 0);
+        CHECK(a != JS8C_SEND || (text_now() && !strcmp(out, "Q2DEF GOOD")), "%s then key %u: '%s'", W[w], NEXT[k].key, out);
+    }
+    /* taken on purpose, or cut back: it goes */
+    start_word("8726765463");
+    char want[T9_WORD_MAX + 12];
+    snprintf(want, sizeof want, "Q2DEF GOOD %s", t9_pending(&ed));
+    (void)key(UK_LR, false, 1);
+    CHECK(!c.noword && key(UK_ENC, false, 0) == JS8C_SEND && text_now() && !strcmp(out, want), "right takes it: '%s'", out);
+    start_word("8726765463");
+    (void)key(UK_LR, false, -1);
+    CHECK(!c.noword && text_now() == JS8R_TEXT, "a key deleted: the guess stands");
+    /* the knob past the last guess: refused until another is picked */
+    start_word("4663");
+    for (int i = 0; i < 20 && !c.noword; i++) (void)key(UK_TURN, false, 1);
+    CHECK(c.noword == 1 && key(UK_ENC, false, 0) == JS8C_DONE && says("No such word"), "past the last: not sent");
+    (void)key(UK_TURN, false, 1);
+    CHECK(!c.noword && key(UK_ENC, false, 0) == JS8C_SEND, "the next guess picked: sent");
+    /* L9: MODE on a wrong guess looks nothing up */
+    start_word("8726765463");
+    lookups = 0;
+    (void)key(UK_MODE, false, 0);
+    CHECK(lookups == 0 && ed.mode == T9_MULTITAP && !strcmp(t9_text(&ed), "GOOD "), "MODE: %d searches, '%s'", lookups, t9_text(&ed));
+}
+/* M5: the row that is lit is who it goes to, heard whole or not */
+static void test_lit_row(void)
+{
+    const struct js8_heard *h;
+    fresh();
+    js8c_open(&c, &in, "Q7NEW", -15, false);
+    const unsigned n = js8c_to_n(&c, &in), at = js8c_to_at(&c, &in);
+    CHECK(n == 19u && at == 4u && !strcmp(js8c_to_row(&c, &in, at, &h), "Q7NEW") && h && h->snr == -15, "a row of its own: %u of %u", at, n);
+    CHECK(!strcmp(js8c_to_row(&c, &in, 5, &h), "Q2DEF") && !strcmp(js8c_to_row(&c, &in, 18, &h), "@QRP"), "the rest after it");
+    (void)key(UK_TURN, false, 1);
+    CHECK(!strcmp(c.to, "Q2DEF") && js8c_to_at(&c, &in) == 5u, "down: '%s'", c.to);
+    (void)key(UK_TURN, false, -1);
+    CHECK(!strcmp(c.to, "Q7NEW"), "and back: '%s'", c.to);
+    (void)key(UK_MENU, false, 0);
+    CHECK(c.state == JS8C_READY && text_now() == JS8R_TEXT && !strcmp(out, "Q7NEW SNR -15"), "its report: '%s' %s", out, why ? why : "");
+    hear("Q7NEW", -14, 999);
+    CHECK(js8c_to_n(&c, &in) == 19u && !strcmp(js8c_to_row(&c, &in, 4, &h), "Q7NEW") && h->snr == -14, "heard whole: listed once");
+    CHECK(text_now() == JS8R_TEXT && !strcmp(out, "Q7NEW SNR -14"), "'%s'", out);
+    /* a station picked, then gone from the table */
+    fresh();
+    js8c_open(&c, &in, NULL, 0, false);
+    (void)key(UK_TURN, false, 5);
+    CHECK(!strcmp(c.to, "Q3GHI"), "'%s'", c.to);
+    st.act[2] = st.act[3];
+    st.nact = 3;
+    CHECK(!strcmp(js8c_to_row(&c, &in, js8c_to_at(&c, &in), &h), "Q3GHI") && !h, "still the row lit");
+    for (unsigned i = 0; i < 40; i++) {
+        (void)key(UK_TURN, false, 1);
+        CHECK(!strcmp(js8c_to_row(&c, &in, js8c_to_at(&c, &in), &h), c.to), "turn %u: lit is '%s'", i, c.to);
+    }
+    /* a later frame's row: whose message it is comes from the frames before it */
+    struct js8_air a[JS8R_FRAMES];
+    struct js8_join j;
+    struct js8_msg m;
+    int8_t snr = 0;
+    js8_join_init(&j);
+    CHECK(!js8_join_from(&j, 1500, 0, &snr), "nothing joined: not known");
+    const int k = js8_build(0, "Q7NEW", "FN20", "Q9YOU THE ANTENNA IS A DIPOLE UP IN THE TREES", a, JS8R_FRAMES);
+    CHECK(k > 2, "%d frames", k);
+    for (int i = 0; i < k; i++) {
+        struct js8_frame f;
+        const struct js8_rx rx = { .hz = (uint16_t)(1500 + i), .slot = 7 + i, .snr = -15 };
+        CHECK(js8_frame_unpack(&a[i], &f) == 0, "frame %d", i);
+        (void)js8_join_add(&j, &f, &rx, &m);
+        const char *w = js8_join_from(&j, 1505, 7 + i, &snr);
+        CHECK(w && !strcmp(w, "Q7NEW") && snr == -15, "frame %d: '%s'", i, w ? w : "-");
+        CHECK(!js8_join_from(&j, 1600, 7 + i, &snr) && !js8_join_from(&j, 1505, 8 + i, &snr), "not another's, nor another slot's");
+    }
+}
+/* M6: the offset starts where nobody was heard, and the knob sets it */
+static void test_offset(void)
+{
+    static struct js8_rx rx[2];
+    fresh();
+    for (int i = 0; i < st.nact; i++) st.act[i].hz = (uint16_t)(2000 + 100 * i);
+    js8c_open(&c, &in, "Q2DEF", -7, false);
+    CHECK(c.hz == 1500 && !js8c_near(&in, c.hz), "nobody near: the middle, %u", c.hz);
+    st.act[0].hz = 1500; st.act[1].hz = 1550;
+    c.hz = 0;
+    js8c_open(&c, &in, "Q2DEF", -7, false);
+    CHECK(c.hz == 1440 && js8c_near(&in, 1500) && !strcmp(js8c_near(&in, 1490), "Q1ABC"), "two there: beside them, %u", c.hz);
+    rx[0].hz = 1440;                    /* a frame whose message isn't whole yet */
+    in.rx = rx; in.nrx = 1;
+    (void)settle();
+    CHECK(c.hz != 1440 && !js8c_near(&in, c.hz) && !strcmp(js8c_near(&in, 1400), "a station"), "heard there since: moved, %u", c.hz);
+    in.nrx = 0;
+    /* a heartbeat goes in JS8Call's sub-channel for them, anything else above it */
+    (void)key(UK_TURN, false, -3);
+    CHECK(!strcmp(c.to, "HB") && c.hz == 750, "%s at %u", c.to, c.hz);
+    (void)key(UK_TURN, false, -1);
+    CHECK(!strcmp(c.to, "CQ") && c.hz >= 1000 && c.hz <= 2500, "%s at %u", c.to, c.hz);
+    /* the page: from every page and back to it, the draft and pick kept */
+    for (unsigned p = JS8C_TO; p <= JS8C_READY; p++) {
+        fresh();
+        js8c_open(&c, &in, "Q2DEF", -7, p == JS8C_READY);
+        if (p == JS8C_EDIT) { (void)key(UK_ENC, false, 0); type("4663"); }
+        CHECK(c.state == p && key(UK_AB, false, 0) == JS8C_DONE && c.state == JS8C_HZ, "A/B from page %u", p);
+        const uint16_t hz = c.hz;
+        (void)key(UK_TURN, false, 3);
+        CHECK(c.hz == hz + 30 && c.hz_set, "the knob: 10 Hz, %u", c.hz);
+        (void)key(UK_LR, false, -1);
+        CHECK(c.hz == hz - 20, "left: 50 Hz, %u", c.hz);
+        (void)key(UK_TURN, false, -999);
+        CHECK(c.hz == JS8R_HZ_MIN && says("200 to 2900"), "the end: %u", c.hz);
+        (void)key(UK_TURN, false, 999);
+        CHECK(c.hz == JS8R_HZ_MAX, "the other: %u", c.hz);
+        (void)key(UK_NUM, false, 5);
+        CHECK(says("nothing here"), "a number: %s", c.msg ? c.msg : "-");
+        st.act[0].hz = JS8R_HZ_MAX;
+        (void)settle();
+        CHECK(c.hz == JS8R_HZ_MAX && js8c_near(&in, c.hz), "the operator's own stays, whoever is heard there");
+        CHECK(key(p == JS8C_TO ? UK_AB : UK_ENC, false, 0) == JS8C_DONE && c.state == p, "back to page %u: %u", p, c.state);
+        if (p == JS8C_EDIT) CHECK(text_now() && !strcmp(out, "Q2DEF GOOD"), "the text kept: '%s'", out);
+        (void)key(UK_AB, false, 0);
+        (void)key(UK_MENU, false, 0);
+        CHECK(!c.hz_set && c.hz == 1500 && says("clear"), "MENU: a clear one, %u", c.hz);
+        (void)key(UK_MENU, true, 0);
+        CHECK(c.state == p, "held: back to page %u", p);
+    }
+    /* every submode's width; everyone everywhere */
+    static const uint16_t beside[4] = { 1560, 1590, 1670, 1540 };
+    for (unsigned s = 0; s < 4; s++) {
+        fresh();
+        in.sub = (uint8_t)s;
+        st.nact = 1;
+        st.act[0].hz = 1500;
+        js8c_open(&c, &in, NULL, 0, false);
+        CHECK(c.hz == beside[s], "submode %u: %u", s, c.hz);
+    }
+    fresh();
+    in.sub = 2;
+    while (st.nact < JS8_ACT_N) hear("Q5MNO", 0, 1);
+    for (int i = 0; i < st.nact; i++) st.act[i].hz = (uint16_t)(200 + 70 * i);
+    js8c_open(&c, &in, NULL, 0, false);
+    CHECK(c.hz == 1500 && js8c_near(&in, c.hz), "none clear: the middle, %u", c.hz);
+}
+/* L2, L6: a report JS8 can't carry isn't changed on the way; closing keeps the draft and leaves the editor */
+static void test_small(void)
+{
+    static const struct { const char *t; bool ok; } W[] = { { "SNR 31", 1 }, { "SNR -30", 1 }, { "SNR +5", 1 }, { "SNR 45", 0 }, { "SNR -45", 0 }, { "SNR 99999999999", 0 }, { "SNR IS 45", 1 } };
+    for (unsigned i = 0; i < sizeof W / sizeof W[0]; i++) for (unsigned free_ = 0; free_ < 2; free_++) {
+        fresh();
+        js8c_open(&c, &in, "Q2DEF", -7, false);
+        if (free_) { c.to[0] = 0; snprintf(c.draft, sizeof c.draft, "Q2DEF %s", W[i].t); }
+        else strcpy(c.draft, W[i].t);
+        (void)key(UK_ENC, false, 0);
+        const enum js8c_act a = key(UK_ENC, false, 0);
+        CHECK((a == JS8C_SEND) == W[i].ok && (W[i].ok || says("-30 to +31")), "'%s': %d %s", W[i].t, a, c.msg ? c.msg : "-");
+    }
+    fresh();
+    st.act[1].snr = 40;                 /* our own report says what goes */
+    js8c_open(&c, &in, "Q2DEF", 40, true);
+    CHECK(text_now() && !strcmp(out, "Q2DEF SNR +31"), "'%s'", out);
+    fresh();
+    js8c_open(&c, &in, "Q2DEF", -7, false);
+    (void)key(UK_ENC, false, 0);
+    type("4663");
+    t9_open(&ed, T9_ALPHA_CW, T9_PREDICT, "OTHER");   /* A-CALL's editor took the entry, then JS8 closed */
+    js8c_close(&c);
+    CHECK(c.state == JS8C_LIST && !strcmp(c.draft, "GOOD") && key(UK_ENC, false, 0) == JS8C_PASS, "closed: '%s'", c.draft);
 }
 
 int main(void)
 {
+    test_our_call();
+    test_wrong_guess();
+    test_lit_row();
+    test_offset();
+    test_small();
     test_to();
     test_edit();
     test_new_words();
