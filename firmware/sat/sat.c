@@ -41,6 +41,19 @@ static void fld(const char *l, int c0, int c1, char *b)
     b[n] = 0;
 }
 
+/* The powers SGP4 takes, without the C library's double pow (8.3 KB of flash with its tables). */
+static double p4(double x) { x *= x; return x * x; }
+/* x to the 3/2 */
+static double p32(double x) { return x * sqrt(x); }
+/* x to the 2/3, x over 0: the cube root in float, then two Newton steps in double (7 digits, 14, full) */
+static double p23(double x)
+{
+    double c = (double)powf((float)x, 1.0f / 3.0f);
+    c -= (c * c * c - x) / (3.0 * c * c);
+    c -= (c * c * c - x) / (3.0 * c * c);
+    return c * c;
+}
+
 /* 15 digits and 10^15 are both exact doubles, so the one division is the only rounding: strtod's result */
 static const double p10[] = { 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15 };
 #define DIGITS_MAX 15
@@ -91,7 +104,7 @@ static int expnum(const char *l, int c0, double *out)
     }
     if ((p[6] != '-' && p[6] != '+' && p[6] != ' ') || p[7] < '0' || p[7] > '9') return SAT_EFIELD;
     const int ex = (p[6] == '-' ? -1 : 1) * (p[7] - '0');
-    *out = sg * m * 1e-5 * pow(10.0, ex);
+    *out = sg * m * 1e-5 * (ex < 0 ? 1.0 / p10[-ex] : p10[ex]);
     return SAT_OK;
 }
 
@@ -145,7 +158,7 @@ int sat_tle_parse(const char *l1, const char *l2, struct sat_tle *t)
 int sat_init(struct sat_sgp4 *s, const struct sat_tle *t)
 {
     const double ss = 78.0 / RE + 1.0;
-    const double qzms2t = pow((120.0 - 78.0) / RE, 4);
+    const double qzms2t = p4((120.0 - 78.0) / RE);
     const double k = xke();
     memset(s, 0, sizeof *s);
     s->jd = t->jd;
@@ -163,13 +176,13 @@ int sat_init(struct sat_sgp4 *s, const struct sat_tle *t)
     const double rteosq = sqrt(omeosq);
     const double cosio = cos(s->inclo);
     const double cosio2 = cosio * cosio;
-    const double ak = pow(k / s->no, X2O3);
+    const double ak = p23(k / s->no);
     const double d1 = 0.75 * J2 * (3.0 * cosio2 - 1.0) / (rteosq * omeosq);
     double del = d1 / (ak * ak);
     const double adel = ak * (1.0 - del * del - del * (1.0 / 3.0 + 134.0 * del * del / 81.0));
     del = d1 / (adel * adel);
     s->no = s->no / (1.0 + del);
-    const double ao = pow(k / s->no, X2O3);
+    const double ao = p23(k / s->no);
     const double sinio = sin(s->inclo);
     const double po = ao * omeosq;
     const double con42 = 1.0 - 5.0 * cosio2;
@@ -186,7 +199,7 @@ int sat_init(struct sat_sgp4 *s, const struct sat_tle *t)
     if (perige < 156.0) {
         sfour = perige - 78.0;
         if (perige < 98.0) sfour = 20.0;
-        qzms24 = pow((120.0 - sfour) / RE, 4);
+        qzms24 = p4((120.0 - sfour) / RE);
         sfour = sfour / RE + 1.0;
     }
     const double pinvsq = 1.0 / posq;
@@ -195,8 +208,8 @@ int sat_init(struct sat_sgp4 *s, const struct sat_tle *t)
     const double etasq = s->eta * s->eta;
     const double eeta = s->ecco * s->eta;
     const double psisq = fabs(1.0 - etasq);
-    const double coef = qzms24 * pow(tsi, 4);
-    const double coef1 = coef / pow(psisq, 3.5);
+    const double coef = qzms24 * p4(tsi);
+    const double coef1 = coef / (psisq * psisq * p32(psisq));
     const double cc2 = coef1 * s->no * (ao * (1.0 + 1.5 * etasq + eeta * (4.0 + etasq))
                      + 0.375 * J2 * tsi / psisq * s->con41 * (8.0 + 3.0 * etasq * (8.0 + etasq)));
     s->cc1 = s->bstar * cc2;
@@ -224,7 +237,8 @@ int sat_init(struct sat_sgp4 *s, const struct sat_tle *t)
     if (fabs(cosio + 1.0) > 1.5e-12) s->xlcof = -0.25 * J3OJ2 * sinio * (3.0 + 5.0 * cosio) / (1.0 + cosio);
     else s->xlcof = -0.25 * J3OJ2 * sinio * (3.0 + 5.0 * cosio) / 1.5e-12;
     s->aycof = -0.5 * J3OJ2 * sinio;
-    s->delmo = pow(1.0 + s->eta * cos(s->mo), 3);
+    const double delmtemp = 1.0 + s->eta * cos(s->mo);
+    s->delmo = delmtemp * delmtemp * delmtemp;
     s->sinmao = sin(s->mo);
     s->x7thm1 = 7.0 * cosio2 - 1.0;
     if (!s->isimp) {
@@ -272,8 +286,8 @@ int sat_prop(const struct sat_sgp4 *s, double t, double r[3], double v[3])
     double nm = s->no, em = s->ecco;
     const double inclm = s->inclo;
     if (nm <= 0.0) return SAT_EDECAY;
-    const double am = pow(k / nm, X2O3) * tempa * tempa;
-    nm = k / pow(am, 1.5);
+    const double am = p23(k / nm) * tempa * tempa;
+    nm = k / p32(am);
     em = em - tempe;
     if (em >= 1.0 || em < -0.001 || am < 0.95) return SAT_EDECAY;
     if (em < 1.0e-6) em = 1.0e-6;
