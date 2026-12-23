@@ -20,7 +20,7 @@ async function demo() {
     session: () => s,
     control: () => s.connected && s.access === O.Access.CONTROL,
     ptt: on => { if (on) s.pttOn(); else s.pttOff(); return s.keep.held === on; },
-    stop: () => { s.pttStop(); },
+    stop: () => s.pttStop(),
   };
   return { clock, radio, s, rig };
 }
@@ -76,8 +76,24 @@ test('a program\'s unkey reaches the radio once, held or not, and only that one 
   await ask(d, { id: 5, op: 'ptt', on: false });
   for (let i = 0; i < 20; i++) { d.clock.t += 60; d.s.pttTick(); d.radio.tick(d.clock.t); await flush(); }
   assert.deepEqual(sent, [0], 'no repeat, and never a key-up');
+  // the radio answers an unkey with PTT_STATE off: it is waited for, or the program's next key-up would take it for its refusal
+  const on = d.s.on.bind(d.s), late = [];
+  let heard = null;
+  d.s.on = (e, f) => { if (e === 'ptt') { heard = f; return on(e, p => late.push(() => f(p))); } return on(e, f); };
+  let answered = false;
+  const p = R.answer(d.rig, { id: 6, op: 'ptt', on: false }).then(r => { answered = true; return r; });
+  for (let i = 0; i < 5; i++) { d.clock.t += 20; d.radio.tick(d.clock.t); await flush(); }
+  assert.ok(heard && !answered, 'not answered before the radio');
+  heard({ on: 1 }); await flush();
+  assert.equal(answered, false, 'a PTT_STATE on is not its answer');
+  heard({ on: 0 });
+  assert.deepEqual(await p, { answer: { on: false } });
+  d.s.on = on; d.s.handlers.ptt = [];
+  assert.deepEqual(await ask(d, { id: 7, op: 'ptt', on: true }), { answer: { on: true } }, 'a key-up right after it');
+  await ask(d, { id: 8, op: 'ptt', on: false });
+  assert.equal(d.s.handlers.ptt.length, 0, 'no PTT handler left behind');
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'app.js'), 'utf8');
-  assert.match(app, /stop: \(\) => \{ if \(session\) session\.pttStop\(\); releasePtt\(\); \}/, 'the page\'s own pmrRig.stop');
+  assert.match(app, /stop: \(\) => \{ const sent = !!session && session\.pttStop\(\); releasePtt\(\); return sent; \}/, 'the page\'s own pmrRig.stop');
   d.s.connected = false;
   assert.equal(d.s.pttStop(), false, 'no link: nothing sent');
 });
