@@ -18,7 +18,7 @@
 #define EEPROMCAL_STOCK_IDS 588u
 #define EEPROMCAL_IMAGE_LEN (2u * EEPROMCAL_STOCK_IDS + 2u) /* 0x49A, the stock's cache */
 #define EEPROMCAL_IN_USE    0x00u                          /* byte 1 of a chip in use */
-#define EEPROMCAL_COUNT     73u                            /* ids in eepromcal_table */
+#define EEPROMCAL_COUNT     76u                            /* ids in eepromcal_table */
 
 typedef enum {
     EEPROMCAL_OK = 0,
@@ -127,13 +127,15 @@ extern const uint16_t eepromcal_fwd_ids[EEPROMCAL_FWD_SLOTS];
 extern const uint16_t eepromcal_swr_ids[EEPROMCAL_SWR_SLOTS];
 extern const uint16_t eepromcal_bias_ids[EEPROMCAL_BIAS_SLOTS];
 
-/* tx-vu-2: the meter's coupling factor (reflected power, dB x10 + 100) is UHSDR's, one per band
- * of its table (radio_management.c mchf_rf_coupling, in COUPLING_2200M ... COUPLING_6M order), and
- * the store holds it under the same ids: 91, 92, 311, 93-96, 312. The table ends at 60 MHz. */
-#define EEPROMCAL_CPL_BANDS 8u
+/* tx-vu-2: the meter's coupling factor (reflected power, dB x10 + 100). stock-cpl: the stock keeps
+ * one per band index (0-10, 160 m ... 6 m; its meter reads the byte at 0x240185d8 + 0x2c + index),
+ * not UHSDR's 8: ids 311, 93, 58, 94, 57, 95, 56, 96, 91, 92, 312 (91 and 92, UHSDR's 2200 m and
+ * 630 m, hold its 12 m and 10 m; docs/reports/stock-cpl.md). The table ends at 60 MHz. */
+#define EEPROMCAL_CPL_BANDS 11u
 #define EEPROMCAL_CPL_NONE  0xFFu
 extern const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS];
-/* The coupling band for freq_hz: 0-7, EEPROMCAL_CPL_NONE from 60 MHz. */
+/* The coupling band for freq_hz: the stock's HF band index 0-10, the nearest band between bands,
+ * EEPROMCAL_CPL_NONE from 60 MHz. */
 uint8_t eepromcal_cpl_band(uint32_t freq_hz);
 /* 1 and *raw when v (from eepromcal_import) holds the band's factor in range; 0 otherwise.
  * A key-up where the band's factor isn't the unit's own is refused (TXR_PWR_CAL_UNKNOWN). */
@@ -143,11 +145,11 @@ int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_b
 #define EEPROMCAL_CPL_USE_MIN 50u
 #define EEPROMCAL_CPL_USE_MAX 150u
 /* Each band whose factor v holds in 50-150: its bit in the result and its factor in calc[band];
- * every other band's calc[] is left as it was (UHSDR's saved factor) and its bit clear. */
+ * every other band's calc[] is left as it was and its bit clear. */
 /* The meter's coupling factor for a key-up at tx_hz, the TX dial: calc[] of the band refusal 59
  * checks (eepromcal_cpl_band of the same frequency), dflt from 60 MHz. */
 uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt);
-uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS]);
+uint16_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS]);
 /* Every slot at its default: trims x1, no TX level. */
 void eepromcal_bands_default(eepromcal_bands_t *b);
 /* Fills *out from a checked image; a value outside its range keeps the default

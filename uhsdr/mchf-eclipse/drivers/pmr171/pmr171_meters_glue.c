@@ -102,10 +102,10 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     /* the shown SWR's trim for the stock's band index (x1 when never imported or in no band, the cautious side) */
     const uint32_t tx_hz = RadioManagement_GetTXDialFrequency();
     uint8_t band = Pmr171EepromCal_BandIndex(tx_hz);
-    /* tx-vu-2: UHSDR's coupling table ends at 60 MHz (radio_management.c, mchf_rf_coupling); above it no
-     * band's factor is left over from the last band tuned: x1 (a key-up there is refused, 59).
-     * tx-vu-3: the band from the TX dial, as refusal 59 checks it, not ts.coupling_band (the LO's) */
-    const uint8_t coupling = eepromcal_cpl_factor(tx_hz, swrm.coupling_calc, SWR_COUPLING_DEFAULT);
+    /* tx-vu-2: the coupling table ends at 60 MHz; above it no band's factor is left over from the last
+     * band tuned: x1 (a key-up there is refused, 59). tx-vu-3: the band from the TX dial, as refusal 59
+     * checks it, not ts.coupling_band (the LO's). stock-cpl: the store's factor for the stock's band */
+    const uint8_t coupling = Pmr171EepromCal_CouplingFactor(tx_hz);
     /* tx-vu-4: the forward trim of the band the drive comes from (shown), and between bands the other
      * neighbour's too: the SWR trip takes the larger SWR, the watt limit the larger forward watts */
     uint16_t trim, trim_other;
