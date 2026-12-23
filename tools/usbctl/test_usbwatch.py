@@ -119,6 +119,9 @@ class TProbe(B.XProbe):
     def txlast(self):
         return self.r.words("prb")[:15]
 
+    def meter_curve(self):
+        return self.r.prb.get("curve", False)
+
 
 class TUsb(U.UsbProbe):
     def __init__(self, radio, elf):
@@ -140,7 +143,7 @@ def go(tmp_path):
             sha = hashlib.sha256(elf.read_bytes()).hexdigest()
             os.makedirs(U.KEY_DIR, exist_ok=True)
             with open(os.path.join(U.KEY_DIR, U.PROOF % sha[:16]), "w") as f:
-                json.dump({"passed": True, "elf_sha256": sha, "at": "then", "row": "X"}, f)
+                json.dump({"passed": True, "curve": False, "elf_sha256": sha, "at": "then", "row": "X"}, f)
         usb = TUsb(radio, str(elf))
         out = io.StringIO()
         args = [row, "--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap"), "--elf",
@@ -348,7 +351,8 @@ def test_usb_alone_is_refused_until_a_both_run_on_this_image_passed(go):
     go.elf.write_bytes(b"another elf")
     assert go(proof=False)[0] == 3
     sha = hashlib.sha256(b"another elf").hexdigest()
-    for text in ("{", "[]", '{"passed": true}', json.dumps({"passed": False, "elf_sha256": sha})):
+    for text in ("{", "[]", '{"passed": true}', json.dumps({"passed": False, "curve": True, "elf_sha256": sha}),
+                 json.dumps({"passed": True, "elf_sha256": sha})):
         with open(os.path.join(U.KEY_DIR, U.PROOF % sha[:16]), "w") as f:
             f.write(text)
         assert go(proof=False)[0] == 3
@@ -373,6 +377,17 @@ def test_a_dry_run_keys_nothing(go):
     for watch in ("usb", "both"):
         code, out = go(watch, "--dry", tx=False, proof=False)
         assert code == 0 and "DRY X" in out and go.radio.keyups == 0 and not go.radio.ptt_log, out
+
+
+def test_the_meter_curve_the_probe_read_goes_with_the_file(go):
+    go.radio.prb["curve"] = True
+    assert go("both")[0] == 0
+    with open(os.path.join(U.KEY_DIR, proofs()[0])) as f:
+        assert json.load(f)["curve"] is True
+    p = TUsb(go.radio, str(go.elf))
+    p.ctx = types.SimpleNamespace(a=types.SimpleNamespace(dry=False))
+    with pytest.raises(U.Stop, match="only the probe reads it"):
+        p.meter_curve()
 
 
 # --- what is refused, and what goes out

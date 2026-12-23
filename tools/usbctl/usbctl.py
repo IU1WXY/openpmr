@@ -3746,6 +3746,13 @@ class UsbProbe(Probe):
     def band_memory(self, band):
         raise Stop("a band's memory: not read over USB")
 
+    curve = None                     # usb_gate: what the probe read of it in the passed --watch both run on this image
+
+    def meter_curve(self):
+        if self.curve is None and not is_dry(self.ctx):
+            raise Stop("whether the record's watts carry the meter scale is not known: only the probe reads it")
+        return bool(self.curve)
+
     def watch(self, cap_s, clock=time.monotonic):
         return UsbWatch(self.ctx, clock)
 
@@ -3966,6 +3973,9 @@ class BothProbe(Probe):
     def band_memory(self, band):
         return self.p.band_memory(band)
 
+    def meter_curve(self):
+        return self.p.meter_curve()
+
     def plans(self):
         return self.p.plans()
 
@@ -4005,11 +4015,13 @@ def usb_gate(ctx):
         try:
             with open(path) as f:
                 got = json.load(f)
-            good = isinstance(got, dict) and got.get("elf_sha256") == sha and got.get("passed") is True
+            good = isinstance(got, dict) and got.get("elf_sha256") == sha and got.get("passed") is True \
+                and isinstance(got.get("curve"), bool)
         except (OSError, ValueError):
             good = False
         if not good:
             raise Refused(f"--usb-alone: no passed --watch both run on this image ({path} is missing or is another's)")
+        ctx.probe.curve = got["curve"]
         ctx.rec("host", "a passed --watch both run on this image", "", f"{got.get('at')}, {got.get('row')}", True)
         if got.get("never"):
             ctx.notes.append(f"never compared with the probe on this image: {', '.join(got['never'])}")
@@ -4053,7 +4065,7 @@ def usb_end(ctx, ok, figs):
         return ok, figs
     same, never = ctx.probe.cmp.table(ctx)
     if ok and same:
-        ctx.proof = {"never": never}
+        ctx.proof = {"never": never, "curve": ctx.probe.meter_curve()}
     return ok and same, figs + ("" if same else "; THE TWO WATCHES DO NOT AGREE")
 
 
