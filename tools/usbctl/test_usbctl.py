@@ -1,7 +1,9 @@
 """Host tests for tools/usbctl: every row type against a fake radio (CAT and link on one fake port, a fake probe,
 a fake clock), the refusals, the failed-unkey path, and CAT rows against tools/catsim (firmware/build/catsim)."""
 import io
+import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -917,7 +919,7 @@ class XRadio(FakeRadio):
     def __init__(self, clock):
         super().__init__(clock)
         self.settings[169][0], self.settings[433][0] = 0, 1
-        self.prange, self.swr, self.pa, self.mv, self.fwd, self.flags_x = 0, 1.2, 30, 13000, 4.0, 0
+        self.prange, self.swr, self.pa, self.mv, self.fwd, self.flags_x = 0, 1.2, 30, 13000, 0.1, 0
         self.swr_trips, self.events, self.bad_read, self.rig_cmds, self.key_at = 0, [], False, [], []
         self.touch = {"keys": 7, "detents": 40, "knob": 2, "ptt": 3}      # the firmware's counts since start
 
@@ -3031,3 +3033,214 @@ def test_dry_only_for_its_rows_and_never_beside_a_keyed_run(krig, capsys):
         assert code == 3 and "another keyed run" in out, out
     finally:
         os.close(fd)
+
+
+# --- low-step-tools: no test tool keys at more power than it asked for ---
+
+def floor_radio(radio, low=0, floor=14):
+    """An image with tuner-floor's Low power row: STATE and the drive raise a kept step under the floor."""
+    radio.settings[U.LOW_POWER] = [low, 0, 1]
+    base = radio.state
+
+    def state():
+        p = bytearray(base())
+        if not radio.settings[U.LOW_POWER][0] and p[14]:
+            p[14] = max(p[14], floor)
+        return bytes(p)
+    radio.state = state
+    return radio
+
+
+def low_sets(radio):
+    return [struct.unpack_from("<i", p, 2)[0] for k, m, p in radio.sent
+            if k != "cat" and m == T.SET_VALUE and struct.unpack_from("<H", p)[0] == U.ITEM + U.LOW_POWER]
+
+
+def low_file():
+    return os.path.join(U.KEY_DIR, U.LOW_RECORD)
+
+
+X1 = ("--bands", "40m=7165000", "--max-step", "1")
+LOW_ROWS = [("X", X1), ("T1", ("--paths", "cat")), ("T2", ("--paths", "cat")), ("R4", ())]
+
+
+@pytest.mark.parametrize("row,argv", LOW_ROWS)
+def test_low_power_on_for_the_row_and_put_back(krig, row, argv):
+    radio, run = krig
+    floor_radio(radio)
+    if row == "T1":
+        radio.settings[169][0] = 1
+    code, out = run(row, *argv, tx=row[0] in "XT")
+    assert low_sets(radio) == [1, 0] and radio.settings[U.LOW_POWER][0] == 0, out
+    assert "tuner's lowest" not in out and "step in use" not in out and "LOW POWER" not in out, out
+    assert not os.path.exists(low_file())
+
+
+def test_low_power_on_for_rfpower_and_the_kept_step_back(rig):
+    radio, run = rig
+    floor_radio(radio)
+    radio.nr, radio.step = True, 7
+    code, out = run("R10")
+    assert code == 0 and low_sets(radio) == [1, 0] and radio.step == 7, out      # the kept step, not the raised one
+
+
+def test_low_power_already_on_is_left_on(krig):
+    radio, run = krig
+    floor_radio(radio, low=1)
+    code, out = run("X", *X1)
+    assert code == 0 and low_sets(radio) == [] and radio.settings[U.LOW_POWER][0] == 1, out
+
+
+def test_image_without_the_row_goes_on(krig):
+    radio, run = krig
+    code, out = run("X", *X1)
+    assert code == 0 and radio.keyups == 1 and low_sets(radio) == [], out
+
+
+def test_low_power_refused_keys_nothing(krig):
+    radio, run = krig
+    floor_radio(radio)
+    radio.refuse = set(radio.refuse) | {(U.LOW_POWER, 1)}
+    code, out = run("X", *X1)
+    assert code != 0 and radio.keyups == 0, out
+
+
+def test_low_power_that_does_not_take_keys_nothing(krig):
+    radio, run = krig
+    floor_radio(radio)
+    radio.settings[U.LOW_POWER] = [0, 0, 0]              # clamped back to off
+    code, out = run("X", *X1)
+    assert code == 3 and radio.keyups == 0 and "Low power read back 0/0" in out, out
+
+
+def test_low_power_put_back_after_a_stop(krig):
+    radio, run = krig
+    floor_radio(radio)
+    radio.events.append((1.0, lambda r: setattr(r, "mv", 11000)))
+    code, out = run("X", *X1)
+    assert code == 2 and "supply" in out and low_sets(radio) == [1, 0] and not os.path.exists(low_file()), out
+
+
+def test_low_power_never_put_back_while_tx_may_be_on(krig, monkeypatch):
+    radio, run = krig
+    floor_radio(radio)
+    radio.events.append((1.0, lambda r: setattr(r, "mv", 11000)))
+    monkeypatch.setattr(U, "unkey_all", lambda ctx, close=None: False)       # no path unkeys it
+    monkeypatch.setattr(U, "tx_reads", lambda ctx: (1, 1))
+    code, out = run("X", *X1)
+    assert code == 2 and low_sets(radio) == [1] and "LOW POWER IS STILL ON" in out and "TX does not read off" in out, out
+    assert json.load(open(low_file()))["was"] == 0
+
+
+def test_radio_lost_is_said_at_the_end_and_the_next_start_puts_it_back(krig, monkeypatch, capsys):
+    radio, run = krig
+    floor_radio(radio)
+    real = U.Link.setting
+
+    def lost(self, store, value=None):
+        if (store, value) == (U.LOW_POWER, 0):
+            raise U.rx.LinkLost("gone")
+        return real(self, store, value)
+    monkeypatch.setattr(U.Link, "setting", lost)
+    code, out = run("X", *X1)
+    assert code == 1 and "LOW POWER IS STILL ON, it was off" in out and os.path.exists(low_file()), out
+    monkeypatch.setattr(U.Link, "setting", real)
+    capsys.readouterr()
+    run("R1", tx=False)
+    assert "left LOW POWER ON" in capsys.readouterr().err and radio.settings[U.LOW_POWER][0] == 1
+    code, out = run("R4", tx=False)                      # the radio reads on: the file's value is the old one
+    assert "left LOW POWER ON" in capsys.readouterr().err and radio.settings[U.LOW_POWER][0] == 0
+    assert not os.path.exists(low_file())
+
+
+@pytest.mark.parametrize("state_step", [14, 2, 0])
+@pytest.mark.parametrize("row,argv", LOW_ROWS[:3])
+def test_step_in_use_above_the_step_or_not_read_refuses(krig, row, argv, state_step, monkeypatch):
+    radio, run = krig
+    if row == "T1":
+        radio.settings[169][0] = 1
+    real, n = U.x_tx_path, []
+
+    def late(ctx, hz, step):                             # raised only after every set-up read passed
+        base = radio.state
+        n.append(step)
+
+        def state():
+            p = bytearray(base())
+            p[14] = state_step
+            return bytes(p)
+        radio.state = state
+        return real(ctx, hz, step)
+    monkeypatch.setattr(U, "x_tx_path", late)
+    code, out = run(row, *argv)
+    assert n == [1] and code == 3 and radio.keyups == 0 and "step in use no higher than asked" in out, out
+
+
+@pytest.mark.parametrize("field,val,text", [("watts", 200, "power set in watts"), ("low", 0, "Low power row")])
+@pytest.mark.parametrize("keyed", [False, True])
+def test_watts_or_the_floor_seen_by_the_probe(krig, field, val, text, keyed):
+    radio, run = krig
+    good = {"watts": 0, "low": 1}
+    radio.touch.update(good if keyed else {**good, field: val})
+    if keyed:
+        radio.events.append((0.5, lambda r: r.touch.update({field: val})))
+    code, out = run("X", *X1)
+    assert (code, radio.keyups) == ((2, 1) if keyed else (3, 0)) and text in out and not radio.tx, out
+
+
+@pytest.mark.parametrize("fwd,step_at_peak", [(0.29, 0), (3.0, 0), (float("nan"), 0), (0.05, 14)])
+def test_too_much_power_while_keyed_ends_it_at_once(krig, monkeypatch, fwd, step_at_peak):
+    radio, run = krig
+    real, seen = XWatch.next, []
+
+    def nxt(self, timeout):
+        t, v = real(self, timeout)
+        if radio.tx:
+            seen.append(t)
+            v["fwd"] = fwd
+            v["txl"][4], v["txl"][7] = 0 if fwd != fwd else int(fwd * 1000), step_at_peak
+        return t, v
+    monkeypatch.setattr(XWatch, "next", nxt)
+    code, out = run("X", *X1)
+    want = "drives at step 14, not 1" if step_at_peak else "more power than step 1 asks"
+    assert code == 2 and want in out and not radio.tx and len(seen) == 1, out
+
+
+def test_curve_watts_over_the_step_stop_with_the_record_in_bounds(krig, monkeypatch):
+    radio, run = krig
+    real = XWatch.next
+
+    def nxt(self, timeout):
+        t, v = real(self, timeout)
+        v["fwd"] = 2.7 if radio.tx else 0.0              # the counts curve at the tuner's lowest step
+        return t, v
+    monkeypatch.setattr(XWatch, "next", nxt)
+    code, out = run("X", *X1)
+    assert code == 2 and "forward now 2.70 W" in out and not radio.tx, out
+
+
+def test_step_limits():
+    L = U.step_limit()
+    rows = [ln.split("|")[1:-1] for ln in open(os.path.join(os.path.dirname(U.TOOLS), "docs", "reports",
+                                                            "power-steps-16dec.md")) if re.match(r"\| \d", ln)]
+    assert len(rows) == 25
+    for r in rows:                                       # the report's own figures, cell by cell
+        for name, cell in zip(L.OWNER_W, r[1:]):
+            m = re.match(r"\s*(?:([\d.]+)(?:→([\d.]+))?|–) \((?:([\d.]+)|–)\)", cell)
+            own, raw = m.group(2) or m.group(1), m.group(3)
+            n = int(r[0]) - 1
+            got = L.OWNER_W[name][n], L.RAW_W[name][n]
+            falls = m.group(2) is not None               # a reading that fell in the key-up: either figure
+            assert got[1] == (None if raw is None else float(raw)), (name, n + 1)
+            assert got[0] == (None if own is None else float(own)) or falls and got[0] == float(m.group(1)), (name, n + 1)
+    floors = {"160 m": (1.9e6, 8), "80 m": (3.6e6, 9), "40 m": (7.165e6, 14), "20 m": (14.2e6, 14), "17 m": (18.1e6, 13)}
+    for name, (hz, fl) in floors.items():
+        raw, own = L.RAW_W[name][fl - 1], L.OWNER_W[name][fl - 1]
+        assert L.over(hz, 1, raw * 1000, 100) and L.over(hz, 1, raw * 2500, 250) and L.over(hz, 1, None, 0, own / 1.4)
+        for step in range(1, 26):                        # its own reading is never over
+            r, o = L._at(L.RAW_W[name], step), L._at(L.OWNER_W[name], step)
+            assert L.over(hz, step, r * 1000, 100, o) is None
+    assert L.over(28.4e6, 1, 0, 100, 21.0) and L.over(146e6, 1, 0, 100, 1.5) and L.over(7.1e6, 30, 1300, 100, 23) is None
+    for bad in (0, 31):
+        with pytest.raises(ValueError):
+            L.limits(7.1e6, bad)

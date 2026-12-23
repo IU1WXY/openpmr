@@ -194,6 +194,10 @@ CW_TEXT, CW_TEXT_MAX = frozenset(b"TES "), 40              # K4's text: "TEST " 
 LINK_ALWAYS = {T.HELLO, T.BYE, T.PING, T.PONG, T.STATE_GET, T.MENU_READ, SET_DESC, T.SET_GET}
 
 
+LOW_POWER = 996                  # tuner-floor's "Low power" row: 0, a step under the band's tuner floor drives at the
+                                 # floor; 1, steps down to 1 as set. Images before it have no such row
+
+
 def link_guard(data: bytes, tx: bool, spare=frozenset(), text=b"") -> int:
     """The type of a link frame the runner may send, or Refused."""
     if len(data) < 8 or data[:2] != rx.SYNC:
@@ -214,7 +218,7 @@ def link_guard(data: bytes, tx: bool, spare=frozenset(), text=b"") -> int:
         return mtype
     if mtype == T.STATE_SET and p and not p[0] & ~0x3F:
         return mtype
-    if mtype == T.SET_VALUE and len(p) >= 2 and struct.unpack_from("<H", p)[0] in {ITEM + s for s in (*TX_ITEMS.values(), *RX_ITEMS.values())}:
+    if mtype == T.SET_VALUE and len(p) >= 2 and struct.unpack_from("<H", p)[0] in {ITEM + s for s in (*TX_ITEMS.values(), *RX_ITEMS.values(), LOW_POWER)}:
         return mtype
     if mtype == SET_STEP and len(p) == 3 and struct.unpack_from("<H", p)[0] in {ITEM + s for s in RX_ITEMS.values()} \
             and p[2] in (0x01, 0xFF):
@@ -748,6 +752,7 @@ class Ctx:
         self.cat_keys, self.link_text = False, b""      # K3: 0x21 d0 2 inside cat_only; K4: TEXT_SEND (CW)
         self.caps, self.after_link = None, False    # the last HELLO_ACK's capability bits; a link session just closed
         self.x_blind, self.touch, self.dry_t0 = [], None, False   # key-ups with no SWR; touch_start; x_dry
+        self.low = None                             # low_on: the Low power value low_back puts back
         # live: nothing of it faked. Only such a run writes the machine's own records (live_only).
         self.live = (opener is None and rig_run is subprocess.run and clock is time.monotonic and sleep is time.sleep
                      and wall is time.time and boot is None and (probe is None or isinstance(probe, Probe)))
@@ -1002,6 +1007,7 @@ def r4_steps(ctx, steps, top, fm_top, mode, where=""):
 def row_R4(ctx):
     if STEPS is None:
         raise Refused("R4 needs --elf: the image's top power step is read from it, never assumed")
+    low_on(ctx)                                      # before the start step is read: STATE gives the raised one with it off
     with ctx.link() as k:
         s0 = k.state()
     st0, mode0 = s0["power_step"], s0["mode"]
@@ -1745,6 +1751,79 @@ def quiet_rec(ctx, *args):
         return ctx.rec(*args)
 
 
+def low_mark():
+    """The Low power value an earlier run turned on and could not put back; None when there is none."""
+    f = os.path.join(KEY_DIR, LOW_RECORD)
+    if not os.path.exists(f):
+        return None
+    try:
+        with open(f) as o:
+            v = json.load(o)["was"]
+    except (OSError, ValueError, KeyError, TypeError):
+        v = 0                                    # cut short: off is the firmware's default, and the user's floor holds
+    return v if v in (0, 1) else 0
+
+
+def low_on(ctx):
+    """Turns the radio's Low power row on and reads it back, so a step asked is the step driven; low_back puts the
+    old value back at main's end. The old value is on the disk before the radio changes. An image without the row
+    has no floor and goes on as it is."""
+    mark = low_mark()
+    with ctx.link() as k:
+        try:
+            v = k.setting(LOW_POWER)[0]
+        except rx.RadioRefused as e:
+            if not str(e).startswith("ERROR code 3 "):       # 3: no such item (docs/protocol.md)
+                raise Refused(f"the Low power row could not be read: {e}") from e
+            ctx.rec("link", f"Low power row (store id {LOW_POWER})", "", "none in this image", None)
+            return
+        was = v if mark is None else mark
+        if v == 1 and was == 1:
+            ctx.rec("link", "Low power on", 1, v, True, "as found")
+            return
+        f = os.path.join(KEY_DIR, LOW_RECORD)
+        live_only(f, ctx)
+        os.makedirs(KEY_DIR, exist_ok=True)
+        with open(f + ".tmp", "w") as o:
+            json.dump({"was": was, "at": ctx.wall(), "row": ctx.a.row}, o)
+            o.flush()
+            os.fsync(o.fileno())
+        os.replace(f + ".tmp", f)
+        ctx.low = was
+        got, back = k.setting(LOW_POWER, 1)[0], k.setting(LOW_POWER)[0]
+    if not ctx.rec("link", f"Low power on by SET_VALUE, SET_GET (was {was})", 1, f"{got}/{back}", got == back == 1):
+        raise Refused(f"Low power read back {got}/{back}, not on: a low step would drive at the tuner's lowest")
+
+
+def low_back(ctx):
+    """Puts Low power back as low_on found it and reads it back; "" or the loud line. Never while TX may be on:
+    with it off, a radio keyed at step 1 would go up to the tuner's lowest step."""
+    if ctx.low is None:
+        return ""
+    why = ""
+    for i in range(2):
+        if i:
+            with contextlib.suppress(Exception):
+                ctx.sleep(3.0)
+        try:
+            if ctx.probe is not None and any(r != 0 for r in tx_reads(ctx)):
+                why = "TX does not read off"
+                continue
+            with ctx.link() as k:
+                got, back = k.setting(LOW_POWER, ctx.low)[0], k.setting(LOW_POWER)[0]
+            if ctx.rec("link", "Low power put back, SET_VALUE and SET_GET", ctx.low, f"{got}/{back}",
+                       got == back == ctx.low):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(os.path.join(KEY_DIR, LOW_RECORD))
+                ctx.low = None
+                return ""
+            why = f"it read back {got}/{back}"
+        except Exception as e:
+            why = f"{type(e).__name__}: {e}"
+    return loud(ctx, f"LOW POWER IS STILL ON, it was {'on' if ctx.low else 'off'} before this run ({why}): set it back in "
+                     "the radio's Power menu, or run a row that sets steps (R4) with the radio back")
+
+
 def unkey_all(ctx, close=None):
     """The unkey on every path, each in its own port session; True when the probe then reads TX off. close (a
     watch's, to free the probe for the reads) runs after the unkeys and before the reads: a close that hangs or
@@ -2232,6 +2311,7 @@ KEY_DIR = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "state", "ope
 LIVE_KEY_DIR = KEY_DIR           # the machine's own, whatever a test sets KEY_DIR to (live_only)
 RIGCTL_DIR = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "hamlib-openpmr", "bin")
 RIGCTL_SHA, RIGCTL_DRIVER = "08f351a5d", "20261221.0"   # the patched build's `--version` and `-l`: a new one goes here
+LOW_RECORD = "usbctl-low-power"   # in KEY_DIR while a run holds Low power on: the value to put back
 KEY_RECORD, KEY_LOCK = "usbctl-last-key", "usbctl-key.lock"   # in KEY_DIR: the last key-up, one keyed run at a time
 GAP_FILE = os.path.join(KEY_DIR, KEY_RECORD)   # --gap-file's default; a run naming another reads and writes both
 GAP_READS = 5                    # gap_wait reads the records again after each sleep, this many times at most
@@ -2265,14 +2345,18 @@ X_FIELDS = {"txrx": "ts.txrx_mode", "step": "ts.power_level", "dial": "df.tune_n
             "volts": "pwmt.voltage", "range": ("pmr171_pwr_range", "(char *) 0", "sizeof(char)"),
             "tune": "ts.tune_power_level",      # K3: the step a tune keys at, read while it runs
             "keys": "pmr171_keylog.count", "detents": "pmr171_linkdiag.dial_detents", "knob": "pmr171_knobdiag.edges",
-            "ptt": ("ptt_presses", "(char *) 0", "sizeof(int)")}
+            "ptt": ("ptt_presses", "(char *) 0", "sizeof(int)"),
+            "low": ("pmr171_low_power", "(char *) 0", "sizeof(char)"),      # tuner-floor's row; POWER_FIELDS
+            "watts": ("pmr171_pwr_w", "(char *) 0", "sizeof(short)")}
+# What makes the radio drive at another power than the step kept in ts.power_level, on images that have them.
+POWER_FIELDS = {"low": ("Low power row", 1), "watts": ("power set in watts, 0.1 W", 0)}
 # The firmware's own counts since start, each up by one a touch and none by this runner's set-up. ptt counts every
 # source, the row's own key-ups too, so it is compared only between them.
 TOUCH = {"keys": "key events", "detents": "knob detents", "knob": "knob presses", "ptt": "PTT or key presses"}
 X_FLOATS, X_SIGNED = {"swr", "fwd"}, {"pa"}
 # Optional: an image may have none of these (fw-i40h7.elf of 18 Dec 2026: no swr_last or meters symbol). Then
 # the SWR is pmr171_txlast's (this key-up's highest) and the PA temperature its peak-while-keyed word.
-X_OPTIONAL = {"swr", "pa", "pa_known", *TOUCH}
+X_OPTIONAL = {"swr", "pa", "pa_known", *TOUCH, *POWER_FIELDS}
 SWR_FWD_MIN_MW = 80              # METERS_SWR_FWD_MIN_W: under it, before the meter scale, no SWR is worked out
 TXL_SWR_BAD = 8                  # METERS_TXL_SWR_BAD: an SWR reading that was no number
 SWR_BLIND = "SWR not measured (forward power too low)"
@@ -2648,8 +2732,31 @@ def gap_wait(ctx, wait):
     raise (Stop if ctx.x_keyups else Refused)(f"the gap was not out after {GAP_READS} reads: another keyed run?")
 
 
-def x_tx_path(ctx, hz):
-    """Before each key-up or press, a failed read refusing: TX off and VFO A (CAT 0x0B d0, d11), split and VFO B
+def step_limit():
+    """tools/swd/steplimit.py: the most forward power a step may show."""
+    if os.path.join(TOOLS, "swd") not in sys.path:
+        sys.path.insert(0, os.path.join(TOOLS, "swd"))
+    import steplimit
+    return steplimit
+
+
+def power_over(hz, step, v, this):
+    """Why the radio may be putting out more than the step asked, from one pass while keyed; None when it isn't:
+    the step it drives at, the settings that move it, and its forward power (steplimit.py)."""
+    txl = v["txl"] if this else None
+    for k, (what, want) in POWER_FIELDS.items():
+        if v.get(k, want) != want:
+            return f"{what} reads {v[k]} while keyed, not {want}"
+    if txl is None:
+        return None
+    if txl[7] > step:
+        return f"the radio drives at step {txl[7]}, not {step}"
+    return step_limit().over(hz, step, txl[4], txl[10] >> 16, v["fwd"] if v["txrx"] == 1 else None)
+
+
+def x_tx_path(ctx, hz, step):
+    """Before each key-up or press, a failed read refusing: the step in use no higher than the step asked (link
+    STATE's power_step, the tuner's floor in it), TX off and VFO A (CAT 0x0B d0, d11), split and VFO B
     off (probe ts.vfo_mem_mode 0xC0), RIT and XIT 0, and the TX frequency with XIT inside the region's ham bands
     less the row's edge margin (link STATE)."""
     bad = Stop if ctx.x_keyups else Refused
@@ -2673,6 +2780,8 @@ def x_tx_path(ctx, hz):
         ("probe", "pre: split and VFO B off, probe vfo_mem_mode & 0xC0", 0, sp & 0xC0),
         ("link", "pre: RIT 0, link STATE", 0, s["rit_hz"]), ("link", "pre: XIT 0, link STATE", 0, s["xit_hz"]),
         ("link", f"pre: TX {tx} Hz (STATE tx_hz + XIT) in the region's ham bands, {m} Hz from each edge", 1, inside),
+        ("link", "pre: step in use no higher than asked, link STATE", f"1-{step}",
+         f"1-{step}" if 1 <= (s["power_step"] or 0) <= step else s["power_step"]),
         ("link", "pre: TX timer as set (SET_GET)", getattr(ctx, "tx_timer", None), timer),   # Aram's low 2: before
         ("link", "pre: TX lock as at the start (SET_GET)", getattr(ctx, "x_lock_want", None), lock),   # each key-up
         *(("link", f"pre: {PROTECTIONS[n]} as R7 found it, or the default (SET_GET)", pw[n], v)   # pre_key's read
@@ -2689,7 +2798,8 @@ def x_pre(ctx, w, hz, step, dmod=DMOD_FM):
     last, v = w.next(15.0)                       # openocd's init
     checks = x_checks(ctx, v, hz, step, "pre: ", dmod) + [
         ("pre: TX off, probe txrx_mode", 0, v["txrx"]), ("pre: TX off, txlast keyed-now flag", 0, v["txl"][11] & 1),
-        ("pre: PA temperature known (live field)", 1, int(x_pa(v, False) is not None))]
+        ("pre: PA temperature known (live field)", 1, int(x_pa(v, False) is not None))] + [
+        (f"pre: {what}, probe", want, v[k]) for k, (what, want) in POWER_FIELDS.items() if k in v]
     bad = [f"{what} {got}" for what, want, got in checks if not ctx.rec("probe", what, want, got, want == got)]
     if (x_pa(v, False) or 0) >= X_PA_MAX_C or v["volts"] * 10 < X_MV_MIN:
         bad.append(f"PA {v.get('pa')} C, supply {v['volts'] * 10} mV")
@@ -2804,7 +2914,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
     unkey = unkey or (lambda: ctx.rig("T", 0, timeout=X_RIG_KEY_S))
     off = Beside(lambda: unkey())            # rigctl's unkey runs beside the watch: rigctl may take longer to exit
     off.blocks = own or bool(getattr(unkey, "blocks", False))   # than the 1 s the probe has to read TX off
-    x_tx_path(ctx, hz)
+    x_tx_path(ctx, hz, step)
     w = ctx.probe.watch(hold + X_UNKEY_S + 6, ctx.clock)
     try:
         last, v = x_pre(ctx, w, hz, step, dmod)
@@ -2831,6 +2941,9 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
             res.update(fwd=max(res["fwd"], v["fwd"]), txl=txl if this else res["txl"],
                        pa=max([x for x in (res["pa"], x_pa(v, this)) if x is not None], default=None),
                        mv=v["volts"] * 10 if res["mv"] is None else min(res["mv"], v["volts"] * 10))
+            too_much = power_over(hz, step, v, this)
+            if too_much:
+                raise Stop(too_much)
             moved = [f"{w_} {g}" for w_, want, g in x_checks(ctx, v, hz, step, "", dmod) if want != g]
             moved += touch_moved(ctx, v, keyed=True)
             if moved:
@@ -2905,6 +3018,9 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
             if (reason or fl & TXL_LIMITS or swr > X_SWR_MAX) if res["kind"] == "ok" else (   # reason or limit
                     reason not in (0, TRIP_SWR) or fl & (TXL_LIMITS & ~TXL_SWR_ACTED)):
                 raise Stop(f"after the key-up: a trip or limit, reason {reason}, flags 0x{fl:x}, SWR {swr:.2f}")
+            too_much = power_over(hz, step, {"txl": txl, "txrx": 0}, True)     # a key-up shorter than a pass too
+            if too_much:
+                raise Stop(f"after the key-up: {too_much}")
         res["swr_ok"] = swr_read(txl)
         if res["kind"] == "ok" and not res["swr_ok"]:
             ctx.x_blind.append(step)
@@ -2941,6 +3057,7 @@ def keyed_gate(ctx):
     if "rig" in ctx.paths or ctx.a.row == "T3" and ctx.a.case == "rig":
         ctx.rig.exe, text = rigctl_check()
         ctx.rec("rig", "the patched rigctl", RIGCTL_DIR, ctx.rig.exe, True, text)
+    low_on(ctx)
 
 
 def x_prologue(ctx, cat_only, table=None, secs_default=3, lock_any=False):
@@ -3202,7 +3319,7 @@ def row_K1(ctx):
 def k2_press(ctx, hz, path, val, n_start=None, send=None, step=1, what=""):
     """One short TUNE press (Hamlib `U TUNER val`, or CAT 0x21 d0 val) after X's checks, watched by the probe for
     K2_WATCH_S: whether it keyed (TX on, txlast's keyed-now flag or one more key-up), and the dial before, after."""
-    x_tx_path(ctx, hz)
+    x_tx_path(ctx, hz, step)
     w = ctx.probe.watch(K2_WATCH_S + X_RIG_KEY_S + X_UNKEY_S + 6, ctx.clock)   # the send's time too (Aram's 3)
     out, pressed = {"keyed": False}, False
     try:
@@ -3476,6 +3593,7 @@ def row_R10(ctx):
         ok, n = ok + bool(ctx.rec("rig", "l STRENGTH RAWSTR RFPOWER_METER SWR, t; CAT 0x2D d0; probe txrx", "",
                                   f"{st} {raw} {po} {swr} {ptt}; {d0}; {txrx}", good,
                                   "RAWSTR and 0x2D are read apart: each in range, not compared")), n + 1
+    low_on(ctx)
     with ctx.link(control=False) as k:
         st0 = k.state()["power_step"]
     try:
@@ -4095,6 +4213,10 @@ def main(argv=None, **inject) -> int:
     fired = []                         # review-keyed-5 O: set first in each handler below, so a stop signal
     old = stop_signals(fired) if keyed else {}   # can't cut main's own unkey short
     t0 = ctx.clock()
+    if low_mark() is not None:
+        loud(ctx, "an earlier run left LOW POWER ON and could not put it back "
+                  f"({os.path.join(KEY_DIR, LOW_RECORD)}): the next row that sets steps (R4, R10, X, T1-T3, K1-K4) does")
+    code, figs = 1, ""
     try:
         ok, figs = ROWS[a.row](ctx)
         code, word = (0, "dry pass" if a.dry else "pass") if ok and ctx.fails == 0 else (1, "FAIL")
@@ -4126,11 +4248,15 @@ def main(argv=None, **inject) -> int:
             code, word, figs = 2, "STOPPED", loud(ctx, figs + "; unkey on every path did not read TX off: "
                                                   "CHECK THE RADIO NOW")
     finally:
+        fired.append("main")           # a stop signal never cuts the putting back short
+        left = low_back(ctx)
         for sig, h in old.items():
             signal.signal(sig, h)
         ctx.close()
         if lock is not None:
             os.close(lock)
+    if left:
+        code, word, figs = code or 1, "FAIL" if code == 0 else word, f"{figs}; {left}"
     ctx.summary(f"{a.row} {word}: {figs}; {ctx.fails} failed checks, {ctx.clock() - t0:.1f} s, "
                 f"{os.path.basename(ctx.base)}.csv")
     return code
