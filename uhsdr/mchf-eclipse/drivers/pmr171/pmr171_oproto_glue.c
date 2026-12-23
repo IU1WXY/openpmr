@@ -5,6 +5,7 @@
 #include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
 #include "pmr171_uikeys_glue.h"   /* dial-fix */
 #include "pmr171_tuner_glue.h"
+#include "pmr171_swrsweep_glue.h"
 #include "pmr171_aprs_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_oproto_glue.h"
@@ -928,10 +929,17 @@ static dl_hash_t dl_hash;
 static uint8_t dl_hash_port, dl_hash_seq;
 static dl_restart_t dl_restart;
 
+/* A tune or an SWR sweep between its key-ups, or its CW not yet given back: RESTART waits, it doesn't end them */
+static BANK2_CODE bool tune_up(void)
+{
+    const sws_t *s = Pmr171SwrSweep_State();
+    return (s && sws_running(s)) || Pmr171SwrSweep_CwHeld() || Pmr171Tuner_Busy() || Pmr171Tuner_CwHeld();
+}
+
 static BANK2_CODE void diag_env(dl_env_t *e, bool usb)
 {
     e->keyed = tx_busy() || Pmr171TxSwitch_Keyed();
-    e->pending = ts.ptt_req;
+    e->pending = ts.ptt_req || tune_up();
     e->asking = Pmr171Update_Up() != 0;
     e->usb = usb;
 }
@@ -991,9 +999,9 @@ static void restart_get(const struct oproto_msg *m, uint8_t seq)
     const int why = !Pmr171Oproto_InControl((int)(P - ports)) ? OPE_LISTEN_ONLY : dl_restart_ask(&e, m->u.restart.how);
     if (why) { send_error((uint8_t)why, OP_RESTART, seq); return; }
     struct oproto_msg a = *m;
-    if (a.u.restart.how == OPROTO_RESTART_SAVE && !UiDriver_SaveForRestart()) {
-        a.u.restart.how = OPROTO_RESTART_NOT_SAVED;   /* the settings stay as they run: no restart to lose them */
-        Pmr171UiApps_Restore();
+    if (a.u.restart.how == OPROTO_RESTART_SAVE) {     /* the radio stays as it is, a channel applied too: PTT may still win */
+        if (!UiDriver_SaveForReset()) a.u.restart.how = OPROTO_RESTART_NOT_SAVED;   /* no restart to lose the settings */
+        Pmr171UiApps_Restore();                       /* the save's text off now: a dropped restart draws nothing keyed */
     }
     P = &ports[0];
     reply_send(&a, seq);

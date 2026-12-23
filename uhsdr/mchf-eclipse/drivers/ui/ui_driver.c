@@ -5453,10 +5453,24 @@ bool UiDriver_SaveForRestart(void)
 	bool ok = UiDriver_SaveConfiguration();
 	ok = UiConfiguration_SaveEepromValues() == 0 && ok;
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
-	Pmr171Chan_PowerOff();     // a channel save still waiting, and a waiting erase
+	ok = Pmr171Chan_PowerOff() != 0 && ok;     // a channel save still waiting, and a waiting erase
 #endif
 	return ok;
 }
+
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+/* fix-358 (review-358 M1): the same save for the link's RESTART, which may still not happen (the save fails, PTT is
+ * pressed), so the radio stays as it is: a channel stays applied with its TX-off, the save taking the VFO's own from
+ * Pmr171ChanUi_SaveOwn as the autosave does; a tune or a sweep is refused before it; a CAT band stays one. */
+bool UiDriver_SaveForReset(void)
+{
+	const uint8_t cat_band = ts.cat_band_index;   // the save ends a CAT band: one save only, then put back
+	bool ok = UiDriver_SaveConfiguration();
+	ts.cat_band_index = cat_band;
+	ok = Pmr171Chan_PowerOff() != 0 && ok;
+	return ok;
+}
+#endif
 
 static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 {
