@@ -67,32 +67,30 @@ uint16_t pmr171_text_lost;
 #ifndef P171_PACK_STAT
 #define P171_PACK_STAT(what, n) ((void)0)
 #endif
+typedef struct { const uint8_t* d; uint32_t bits, left; } pack_bits_t;   /* the last bits read; how many of them not used yet */
 typedef struct
 {
-    const uint8_t* d;
-    uint32_t bits;                  /* the last bits read, */
-    uint8_t left;                   /* of them not used yet, */
+    pack_bits_t b;
     uint8_t w, below;               /* the glyph's width; a row read already */
     uint8_t px[P171_PACK_W];        /* the row's alphas */
 } pack_rd_t;
 
 static void pack_open(pack_rd_t* p, const p171_font_t* f, const p171_glyph_t* g)
 {
-    p->d = f->data + g->off;
-    p->bits = 0;
-    p->left = p->below = 0;
+    p->b = (pack_bits_t){ f->data + g->off, 0, 0 };
+    p->below = 0;
     p->w = g->w <= P171_PACK_W ? g->w : P171_PACK_W;
     memset(p->px, 0, sizeof(p->px));
 }
 
 /* the next P171_PACK_BITS bits, not used yet: reads up to 2 bytes past a glyph (each font's data ends in 2 spare) */
-static inline uint32_t pack_peek(pack_rd_t* p)
+static inline uint32_t pack_peek(pack_bits_t* p)
 {
     while (p->left < P171_PACK_BITS) { p->bits = p->bits << 8 | *p->d++; p->left += 8; P171_PACK_STAT(byte, 1); }
     return (p->bits >> (p->left - P171_PACK_BITS)) & ((1u << P171_PACK_BITS) - 1u);
 }
 
-static uint8_t pack_sym(pack_rd_t* p, uint32_t code)
+static inline uint32_t pack_sym(pack_bits_t* p, uint32_t code)
 {
     uint32_t v = pack_peek(p);
     const uint32_t e = p171_pack_fast[code][v >> (P171_PACK_BITS - 4u)];
@@ -122,24 +120,32 @@ static uint8_t pack_sym(pack_rd_t* p, uint32_t code)
 
 static __attribute__((noinline)) void pack_row(pack_rd_t* p)   /* one copy for both prints */
 {
+    pack_bits_t b = p->b;
+    uint32_t code = 0;   /* 3 x what is left of the pixel: the row's start, a run of 0, of 15, another alpha */
+    uint8_t* px = p->px;
+    uint8_t* const end = px + p->w;
     if (p->below)
     {
-        const uint32_t again = pack_peek(p) >> (P171_PACK_BITS - 1u);
-        p->left--;
+        const uint32_t again = pack_peek(&b) >> (P171_PACK_BITS - 1u);
+        b.left--;
         P171_PACK_STAT(bit, 1);
-        if (again) { return; }   /* the row above again */
+        if (again) { px = end; }   /* the row above again */
     }
     p->below = 1;
-    uint32_t left = 0;   /* what is left of the pixel: the row's start, a run of 0, of 15, another alpha */
-    for (uint32_t c = 0; c < p->w; )
+    uint32_t a = 0;
+    while (px < end)
     {
-        const uint8_t up = p->px[c];
-        const uint8_t a = pack_sym(p, 3u * left + (up == 0 ? 0u : up == 15 ? 2u : 1u));
-        if (a != 0 && a != 15) { p->px[c++] = a; left = 3; continue; }
-        const uint8_t run = pack_sym(p, a ? 13u : 12u);   /* its pixels less 1; past the row: to its end */
-        for (uint32_t k = 0; k <= run && c < p->w; k++) { p->px[c++] = a; }
-        left = a ? 2 : 1;
+        if (code < 12u) { code += *px == 0 ? 0u : *px == 15 ? 2u : 1u; }
+        const uint32_t s = pack_sym(&b, code);
+        if (code >= 12u)   /* a run's pixels less 1; past the row: to its end */
+        {
+            for (uint32_t k = 0; k <= s && px < end; k++) { *px++ = (uint8_t)a; }
+            code = a ? 6u : 3u;
+        }
+        else if (s != 0 && s != 15) { *px++ = (uint8_t)s; code = 9u; }
+        else { a = s; code = s ? 13u : 12u; }
     }
+    p->b = b;
 }
 
 #ifdef PMR171_PANELSIM
@@ -187,10 +193,10 @@ uint16_t Pmr171Font_Print(uint16_t x, uint16_t y, const char* s, uint16_t fg, ui
             {
                 const uint8_t gw = gy >= 0 && gy < g->h ? rd.w : 0;
                 if (gw) { pack_row(&rd); }
-                for (int16_t c = 0; c < w; c++)
+                const uint8_t* const px = rd.px;
+                for (uint32_t gx = (uint32_t)-g->x, end = gx + w; gx != end; gx++)   /* left of the box: past gw too */
                 {
-                    const uint16_t gx = (uint16_t)(c - g->x);
-                    UiLcdHy28_BulkPixel_Put(pal[gx < gw ? rd.px[gx] : 0]);
+                    UiLcdHy28_BulkPixel_Put(gx < gw ? pal[px[gx]] : bg);
                 }
                 continue;
             }
