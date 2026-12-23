@@ -1033,6 +1033,7 @@ void Pmr171UiKeys_SpectrumStarted(void) { uk_alert_wiped(&al); }
 static char note_raw[80], note_line[80];
 static bool note_held;
 static uint32_t note_ms;     /* 0: none given to a page */
+#define NOTE_KEPT_MS 30000u  /* a held note older than this is dropped: minutes later it would read as news */
 bool Pmr171UiKeys_PageNote(const char *txt)
 {
     const bool on_main = main_seen();
@@ -1055,6 +1056,12 @@ bool Pmr171UiKeys_PageNote(const char *txt)
 }
 const char *Pmr171UiKeys_HeldNote(void)
 {
+    const uint32_t age = HAL_GetTick() - note_ms;
+    if (note_held && age >= NOTE_KEPT_MS && (int32_t)age > 0)   /* below 0: given at tick 0, kept as 1 */
+    {
+        note_held = false;
+        note_ms = 0;
+    }
     if (Pmr171MainView_Covered() || uc.part != UK_UC_NONE)
         return NULL;
     if (!note_held || al.on)   /* a trip or a refusal first */

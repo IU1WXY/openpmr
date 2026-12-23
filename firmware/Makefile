@@ -1370,6 +1370,17 @@ build/test_keybar_glue: $(KBG_C) $(KBG_SRC) $(UKG_SRC) $(UIDRV_SRC) uikeys/alert
 	@test "$$(grep -c 'keybar_draw(void)' build/keybar_fn.c)" = 1 || { echo "keybar glue: keybar_draw not found in $(KBG_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DKEYBAR_FN='"$(abspath build/keybar_fn.c)"' -DUKG_FN='"$(abspath build/ukg_fn.c)"' -DPOLL_FN='"$(abspath build/ukg_poll.c)"' -DDRV_FN='"$(abspath build/ukg_drv.c)"' $(KBG_C) -o $@ -lm
 
+# a note held under a panel or a trip has an age limit: the two functions cut from the key glue's text
+HELDN_T = $(if $(wildcard $(UKG_SRC)),build/test_heldnote)
+test: run-heldnote
+.PHONY: run-heldnote
+run-heldnote: $(HELDN_T)
+	$(if $(HELDN_T),timeout 60 ./build/test_heldnote,@echo "heldnote: skipped, no $(UKG_SRC)")
+build/test_heldnote: test/test_heldnote.c $(UKG_SRC) uikeys/uikeys.h | build
+	awk '/^static char note_raw/{p=1} p{print} /^const char \*Pmr171UiKeys_HeldNote/{h=1} h&&/^}/{exit}' $(UKG_SRC) > build/heldnote_fn.c
+	@test "$$(grep -c '^}' build/heldnote_fn.c)" = 2 || { echo "heldnote: the two functions not found in $(UKG_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DHELD_FN='"$(abspath build/heldnote_fn.c)"' test/test_heldnote.c -o $@
+
 TUNG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXPRG_SRC)),$(wildcard $(MTRG_SRC))),build/test_tune_glue)
 test: run-tune-glue
 run-tune-glue: $(TUNG_T)
