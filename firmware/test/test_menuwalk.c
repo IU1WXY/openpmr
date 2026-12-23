@@ -328,7 +328,7 @@ static void test_table(void)
         }
     }
     CHECK(order && parents && unique);
-    CHECK(rows == ST_ROWS - 6u && groups == 13);   /* freqcal-hide: 75 hidden too, 6 with fix-130-2's 173 */   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
+    CHECK(rows == ST_ROWS - 9u && groups == 13);   /* freqcal-hide: 75 hidden too */   /* am-fm-always: AM on Mode on no page */   /* fm-recall: FM on Mode on no page */   /* mode-rows: SAM on Mode on no page */   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(seen[r] == (st_table[r].models ? 1 : 0));
     CHECK(n == rows + groups && n == total);   /* menu-out: the table only, no "UHSDR menu" after it (walk_table: none after) */

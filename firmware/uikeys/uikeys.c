@@ -512,10 +512,27 @@ int uk_turn_taken(const uk_state_t *s, int apps_up, int linked, int modes)
     return s->bw_open || s->panel != UK_P_NONE || (apps_up && !linked) || modes;
 }
 
+uint32_t uk_mode_hidden(int cw_on, int digi_on)
+{
+    uint32_t h = 0;   /* am-fm-always (the owner, 22 Dec 2026): AM and FM never hidden */
+    if (!cw_on) h |= 1u << UK_MD_CW;
+    if (!digi_on) h |= 1u << UK_MD_DIGI | 1u << UK_MD_RTTY | 1u << UK_MD_PSK | 1u << UK_MD_FDV;   /* UHSDR's DIGI */
+    return h;
+}
+
 void uk_modes_open(uk_state_t *s)
 {
     s->panel = UK_P_MODES;
-    s->row = (uint8_t)(s->mode_now < UK_MODES ? uk_mode_row(s->mode_now) : 0);
+    s->nm = 0;
+    s->row = 0;
+    for (unsigned r = 0; r < UK_MODES; r++) {   /* mode-list-hide: the hidden left out, but never the mode heard */
+        const unsigned m = uk_mode_list[r];
+        if (m != s->mode_now && ((s->mode_hide >> m) & 1u))
+            continue;
+        if (m == s->mode_now)
+            s->row = s->nm;
+        s->md[s->nm++] = (uint8_t)m;
+    }
     s->bar_ms = UK_BAR_MS;
 }
 
@@ -537,7 +554,8 @@ void uk_panel_open(uk_state_t *s, unsigned panel)
 /* The press list view's keys: 1 when the key was the view's. */
 static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 {
-    const unsigned md = uk_mode_list[s->row < UK_MODES ? s->row : 0];   /* the row's mode */
+    const int n = s->nm ? s->nm : 1;   /* the rows shown (uk_modes_open) */
+    const unsigned md = s->nm ? s->md[s->row < s->nm ? s->row : 0] : uk_mode_list[0];   /* the row's mode */
     const unsigned mp = uk_mode_panel(md);
     if (k == UK_LR && a > 0 && uk_panel(mp) != NULL) {   /* right on a mode: its own settings, as on CW (the owner, 2 Dec 2026) */
         uk_panel_open(s, mp);
@@ -547,7 +565,7 @@ static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
         return 1;
     }
     if (k == UK_TURN || k == UK_LR || k == UK_UD) {
-        s->row = (uint8_t)clampi((int)s->row + (k == UK_UD ? -a : a), 0, UK_MODES - 1);
+        s->row = (uint8_t)clampi((int)s->row + (k == UK_UD ? -a : a), 0, n - 1);
         o->act = UK_A_LIST_ROW;
         o->arg = s->row;
         return 1;

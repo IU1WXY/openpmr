@@ -13,7 +13,7 @@ The ones most likely to catch you first:
 | The SWR reads nothing, or too much, into a known load | Trust an outside SWR meter. <!-- TX --> | 5 |
 | FM on 10 m from 28 MHz puts out several watts at step 1 | Check your antenna and supply first, and try USB before FM. <!-- TX --> | 4 |
 | "TX off: no calibration loaded" after the first install over stock | Turn the radio off and on again. | 17 |
-| A recalled channel comes up in the wrong mode | Check the mode after recalling; #98 and #108 are the fix. | 15 |
+| On test.11, a recalled channel comes up in the wrong mode | Check the mode after recalling. Fixed since test.11 (#98, #108), not in that build. | 15 |
 | The radio's own tuner does nothing | It is off by default and no relay has moved on a radio yet. Use an external tuner. <!-- TX --> | 11 |
 | WSJT-X or fldigi through Hamlib's own PMR-171 driver shows no S-meter, power or SWR | Use the app's rigctld server with Hamlib model 2. | 19 |
 

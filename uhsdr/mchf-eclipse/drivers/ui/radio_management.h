@@ -377,6 +377,9 @@ void RadioManagement_SetPaBias(void);
 #endif
 bool RadioManagement_CalculateCWSidebandMode(void);
 void RadioManagement_SetDemodMode(uint8_t new_mode);
+#ifdef PMR171_BOARD
+bool RadioManagement_ModeNeedsTranslation(uint8_t mode);   /* CW, AM, FM: the mode set turns "Freq. translation" on */
+#endif
 void RadioManagement_HandleRxIQSignalCodecGain(void);
 const cw_mode_map_entry_t* RadioManagement_CWConfigValueToModeEntry(uint8_t cw_offset_mode);
 uint8_t RadioManagement_CWModeEntryToConfigValue(const cw_mode_map_entry_t* mode_entry);

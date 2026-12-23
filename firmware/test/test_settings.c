@@ -29,9 +29,9 @@ static void test_table(void)
         for (unsigned i = 1; i < n; i++)
             CHECK(idx[i] > idx[i - 1], "group %u in table order", g);
     }
-    unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept; decoders-own: 410 and the 3 Goertzel row; fix-130-2: 173, CW offset; freqcal-hide: 75 */
+    unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept; decoders-own: 410 and the 3 Goertzel row; fix-130-2: 173, CW offset; mode-rows: SAM on Mode; fm-recall: FM on Mode; am-fm-always: AM on Mode; freqcal-hide: 75 */
     for (unsigned r = 0; r < ST_ROWS; r++) hidden += st_table[r].models == ST_M_NONE;
-    CHECK(hidden == 6u && in_groups == ST_ROWS - hidden, "every row but the six kept ids in a group on the PMR-171: %u", in_groups);
+    CHECK(hidden == 9u && in_groups == ST_ROWS - hidden, "every row but the nine kept ids in a group on the PMR-171: %u", in_groups);
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const st_entry_t *e = &st_table[r];
         CHECK(e->label && e->unit && e->zero && e->help && strlen(e->label) < ST_LABEL_W && strlen(e->unit) < ST_UNIT_W
@@ -47,7 +47,7 @@ static void test_table(void)
         CHECK(e->key != ST_KEY_NONE + 50u || !strcmp(e->label, "Reset store"), "row %u: 0x1000 + 50 is store-v3's Reset store (PR #6)", r);
         CHECK((e->key != ST_KEY_NONE + 58u || !strcmp(e->label, "Volume")) && (e->key != ST_KEY_NONE + 59u || !strcmp(e->label, "RF gain")),
               "row %u: 0x1000 + 58 and 59 are ctl-rx's Volume and RF gain (PR #78)", r);   /* fix-66-9 */
-        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u || e->key == 173u || e->key == 75u)), "row %u on every model", r);
+        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u || e->key == 173u || e->key == ST_KEY_NONE + 47u || e->key == ST_KEY_NONE + 46u || e->key == 152u || e->key == 75u)), "row %u on every model", r);   /* am-fm-always: 152 AM on Mode */
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
         if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */
@@ -682,6 +682,29 @@ static void test_rownext(void)
     }
 }
 
+/* mode-rows (the owner's Q108 and Q111, 22 Dec 2026): SAM on Mode on no page of the PMR-171 (SAM is reached by
+   holding MODE in AM, which doesn't read it), its bit kept; fm-recall (the owner's Q114): FM on Mode on no page either, its bit kept (channel recall
+   into FM no longer reads it); AM on Mode on in a fresh store */
+static void test_moderows(void)
+{
+    int sam = -1, fm = -1, am = -1;
+    for (unsigned j = 0; j < ST_ROWS; j++) {
+        if (strcmp(st_table[j].label, "AM on Mode") == 0) am = (int)j;   /* am-fm-always (the owner, 22 Dec 2026) */
+        if (strcmp(st_table[j].label, "SAM on Mode") == 0) sam = (int)j;
+        if (strcmp(st_table[j].label, "FM on Mode") == 0) fm = (int)j;
+    }
+    CHECK(sam >= 0 && st_table[sam].models == ST_M_NONE, "SAM on Mode on no model's page");
+    CHECK(fm >= 0 && st_table[fm].models == ST_M_NONE, "FM on Mode on no model's page");
+    CHECK(am >= 0 && st_table[am].models == ST_M_NONE, "AM on Mode on no model's page");
+    uint16_t idx[ST_ROWS];
+    const unsigned n = st_rows(4, ST_M_PMR171, idx, ST_ROWS);
+    for (unsigned i = 0; i < n; i++)
+        CHECK((int)idx[i] != sam && (int)idx[i] != fm && (int)idx[i] != am, "SAM, FM and AM on Mode not in the Modes group's rows: %u", i);
+    char *c = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c");
+    CHECK(c && strstr(c, "EEPROM_AM_MODE_DISABLE,&ts.demod_mode_disable,0,0,7}") != NULL,
+          "the store's mode bits default to 0: AM, CW and Digital on Mode on");
+}
+
 /* menu-out-fix-7: FLAGS1, FLAGS2 and EXPFLAGS1 bits the image reads, a row each, found by label: store id (0: none of its own),
    group, on/off, TX flag, help */
 static void test_flagrows(void)
@@ -801,6 +824,7 @@ int main(void)
     test_display();
     test_rownext();
     test_flagrows();
+    test_moderows();
     test_desc();
     test_table();
     test_text();

@@ -218,6 +218,13 @@ _Static_assert(UK_MD_RTTY == 5 && UK_MD_PSK == 6 && UK_MD_FT8 == 7 && UK_MD_DIGI
 extern const char *const uk_mode_name[UK_MODES];   /* by uk_mode */
 extern const uint8_t uk_mode_list[UK_MODES];       /* the list's row -> uk_mode: the press order */
 unsigned uk_mode_row(unsigned m);                  /* uk_mode -> its row, 0 for one not in the list */
+/* mode-list-hide: the Modes list leaves out each mode whose "on Mode" row is off (CW and Digital on Mode,
+ * UHSDR's DEMOD_*_DISABLE bits, as UHSDR's Mode key skips them; am-fm-always: AM always shown, its row hidden). uk_mode_hidden gives their bits (bit m:
+ * uk_mode m); Digital is the modes the Mode key sets as UHSDR's DIGI (DIGI, RTTY, PSK31, FreeDV:
+ * pmr171_modekey_glue.c). The glue sets mode_hide before a press; uk_modes_open keeps the mode heard in
+ * the list even when hidden. CAT, the link and the app still set any mode. FM on Mode doesn't steer
+ * this list (its row is hidden: fm-recall); SAM is not in it (its row is hidden: mode-rows). */
+uint32_t uk_mode_hidden(int cw_on, int digi_on);
 #define UK_ID_MODE_KEYS   553u                       /* EEPROM_PMR171_MODE_KEYS: the press list, a bit per uk_mode */
 #define UK_MODE_KEYS_ALL  0xFFFu                     /* the old list's 12 bits: id 553 is read by nothing, kept as it was */
 #define UK_MODE_KEYS_DEF  UK_MODE_KEYS_ALL          /* every mode on */
@@ -282,6 +289,8 @@ typedef struct {
     uint32_t hz_now;                /* the frequency heard, set by the glue before a press */
     uint16_t modes;                 /* the press list: unread; id 553 is read by nothing since swr-ui */
     uint8_t mode_now;               /* the uk_mode heard, set by the glue before a press */
+    uint32_t mode_hide;             /* mode-list-hide: bit m, uk_mode m left out of the Modes list; set by the glue before a press */
+    uint8_t nm, md[UK_MODES];       /* the Modes list shown (uk_modes_open): uk_modes in uk_mode_list's order */
     uint8_t muted;                  /* AF hold's mute; volume 0 is mute too (uk_vol_seen) */
     uint8_t tx_off;                 /* keys-ind: the TX lock setting, read back by the glue each poll */
     int16_t vol_last;               /* keys-ind: the last speaker volume above 0, 0 for none yet */

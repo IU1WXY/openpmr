@@ -105,6 +105,36 @@ void Pmr171Sim_Text(uint16_t x, uint16_t y, uint16_t w, uint16_t h, const char* 
 }
 static int level(GPIO_TypeDef* port, uint32_t pin) { return (port->ODR & pin) != 0; }
 
+/* mode-list-hide: the texts printed since record offset from (each print: 8 header bytes, then
+ * the text and a 0) hold no row of a mode CW or Digital on Mode hides, and do hold USB (the mode
+ * in use) and FM and FT8 (shown modes), so the list was drawn. Records are a tag and a byte, but a
+ * delay is a tag and four (tick), so the walk steps by each record's own length */
+static void modes_hide_check(size_t from)
+{
+    static const uint8_t gone[] = { UK_MD_CW, UK_MD_DIGI, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK };
+    static const uint8_t want[] = { UK_MD_USB, UK_MD_FM, UK_MD_FT8 };
+    unsigned seen_want = 0;
+    char t[64];
+    int k = 0, n = 0;
+    for (size_t i = from; i + 1 < rec_len; i += rec[i] == REC_DELAY ? 5u : 2u)
+    {
+        if (rec[i] == REC_TEXT_END) { k = 0; n = 0; continue; }
+        if (rec[i] != REC_TEXT) continue;
+        if (k++ < 8) continue;   /* the box: x, y, w, h, bg */
+        const char c = (char)rec[i + 1];
+        if (c != 0) { if (n < (int)sizeof t - 1) t[n++] = c; continue; }
+        while (n > 0 && t[n - 1] == ' ') n--;   /* a row's name is padded with spaces to the row's width */
+        t[n] = 0;
+        for (size_t g = 0; g < sizeof gone; g++)
+        {
+            if (!strcmp(t, uk_mode_name[gone[g]])) { fprintf(stderr, "modeshide: the list shows %s, hidden by its on Mode row\n", t); host_exit(2); }
+        }
+        for (size_t w = 0; w < sizeof want; w++) { if (!strcmp(t, uk_mode_name[want[w]])) seen_want |= 1u << w; }
+        k = 0; n = 0;
+    }
+    if (seen_want != (1u << sizeof want) - 1u) { fprintf(stderr, "modeshide: USB, FM or FT8 not drawn (seen %#x)\n", seen_want); host_exit(2); }
+}
+
 static void gpio_set(GPIO_TypeDef* port, uint32_t pins, int high)
 {
     const int cs_was = level(PMR171_BOOT_LCD_CS_PORT, PMR171_BOOT_LCD_CS_PIN);
@@ -224,7 +254,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -679,6 +709,21 @@ static void steps(int n)
 bool Pmr171MainView_Active(void);   /* pmr171_mainview_glue.h */
 bool Pmr171UiApps_Up(void);   /* pmr171_uiapps_glue.h */
 static void mode_fail(const char* s, const char* what) { fprintf(stderr, "%s: %s\n", s, what); host_exit(2); }
+/* mode-list-hide: mode m's row in the Modes list as a press on mode now opens it (uk_modes_open, with the
+ * glue's mode_hide from the on Mode rows: AM is never hidden since am-fm-always) */
+static int shown_row(const char* s, unsigned now, unsigned m)
+{
+    uk_state_t k;
+    memset(&k, 0, sizeof k);
+    k.mode_now = (uint8_t)now;
+    k.mode_hide = uk_mode_hidden((ts.demod_mode_disable & DEMOD_CW_DISABLE) == 0,
+                                 (ts.demod_mode_disable & DEMOD_DIGI_DISABLE) == 0);
+    uk_modes_open(&k);
+    for (unsigned r = 0; r < k.nm; r++)
+        if (k.md[r] == m) return (int)r;
+    mode_fail(s, "the mode is not in the Modes list");
+    return 0;
+}
 static void mode_exit(const char* s)
 {
     const size_t n = strlen(s);
@@ -698,7 +743,7 @@ static void mode_exit(const char* s)
         if (!Pmr171UiModes_Up() || pmr171_ft8_mode != was) mode_fail(s, "no pick: the screen did not come back");
         return;
     }
-    const int d = (int)uk_mode_row(UK_MD_USB) - (int)uk_mode_row(from);
+    const int d = shown_row(s, from, UK_MD_USB) - shown_row(s, from, from);
     for (int i = 0; i < (d < 0 ? -d : d); i++) { Pmr171UiKeys_TakeTurn(d < 0 ? -1 : 1); steps(5); }
     steps(20);
     if (Pmr171UiModes_Up() || pmr171_ft8_mode != was) mode_fail(s, "the dial: the screen came back or the mode changed");
@@ -740,7 +785,7 @@ static void mode_pick(const char* s)
     if (Pmr171ModeKey_Now() != UK_MD_USB || df.tune_new != from_hz) mode_fail(s, "not USB on the start frequency");
     Pmr171UiKeys_Event(false, KEY_MODE);
     steps(50);
-    const int d = (int)uk_mode_row(to) - (int)uk_mode_row(UK_MD_USB);
+    const int d = shown_row(s, UK_MD_USB, to) - shown_row(s, UK_MD_USB, UK_MD_USB);
     for (int i = 0; i < (d < 0 ? -d : d); i++) { Pmr171UiKeys_TakeTurn(d < 0 ? -1 : 1); steps(5); }
     steps(20);
     Pmr171UiKeys_Event(false, KEY_MENU);   /* the pick */
@@ -1003,8 +1048,12 @@ static void ui_scene(const char* s)
     }
     else if (!strncmp(s, "modes", 5))
     {
+        const int hide = !strcmp(s, "modeshide");   /* mode-list-hide: CW and Digital on Mode off */
+        if (hide) ts.demod_mode_disable |= DEMOD_CW_DISABLE | DEMOD_DIGI_DISABLE;
+        const size_t from = rec_len;
         Pmr171UiKeys_Event(false, KEY_MODE);   /* MODE: the Modes list, on the mode in use */
         steps(50);
+        if (hide) modes_hide_check(from);
         if (!strcmp(s, "modesdigi"))   /* DIGI heard: the knob down to the last row, JS8, so the 12-row list scrolls */
         {
             for (int i = 0; i < 6; i++) { Pmr171UiKeys_TakeTurn(1); steps(5); }

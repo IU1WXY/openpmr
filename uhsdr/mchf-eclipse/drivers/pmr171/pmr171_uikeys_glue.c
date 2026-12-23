@@ -422,7 +422,7 @@ static void pop_row(const mv_colours_t* c, int i, int x, int y, int w, int rh, c
 static void mode_row(const mv_colours_t* c, int i, int x, int y, int w, int rh)
 {
     char t[24];
-    const unsigned m = uk_mode_list[i];   /* row i's mode: its bit and name */
+    const unsigned m = st.md[i];   /* row i's mode (mode-list-hide: the rows shown): its bit and name */
     snprintf(t, sizeof t, "%s", m == st.mode_now ? "now" : "");
     pop_row(c, i, x, y, w, rh, uk_mode_name[m], t, 0);
 }
@@ -676,7 +676,7 @@ static void draw_list(void)
         return;
     const mv_colours_t* c = m->col;
     const bool modes = st.panel == UK_P_MODES;
-    const int n = modes ? (int)UK_MODES : st.nb;
+    const int n = modes ? (int)st.nm : st.nb;
     const int v = n < LIST_VIS ? n : LIST_VIS;
     const int rh = LIST_RH, x = 24, w = 272, y = pop_y(v, rh);
     const int top0 = list_drawn >= 0 && list_drawn < n ? list_top : 0;
@@ -935,6 +935,8 @@ static void apply(unsigned key, uint8_t kind, int arg)
         st.step = (uint8_t)si;
     limits();
     st.mode_now = (uint8_t)Pmr171ModeKey_Now();
+    st.mode_hide = uk_mode_hidden((ts.demod_mode_disable & DEMOD_CW_DISABLE) == 0,
+                                  (ts.demod_mode_disable & DEMOD_DIGI_DISABLE) == 0);   /* mode-list-hide: the "on Mode" rows; AM always (am-fm-always) */
     const uk_out_t o = kind == 2u ? uk_double(&st, key, arg) : uk_press(&st, key, kind == 1u, arg);
     last_act = (uint8_t)o.act;
     UiDriver_LcdBlankingStartTimer();

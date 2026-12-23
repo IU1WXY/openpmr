@@ -353,12 +353,12 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 411, 4, ST_NUM, 0, A, 1, 8, 128, 1, "CW decoder block", "", "", NULL, NULL,
       "How fast the CW decoder follows: smaller is faster and wider. 88 by default." },   /* menu-out-fix-2; decoders-own */
     /* menu-out-fix-5 */
-    { 152, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "AM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips AM. On: AM is one of its modes." },
+    { 152, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "AM on Mode", "", "", o_offon, NULL,   /* am-fm-always: hidden; nothing on the PMR-171 reads it (development/hidden-settings.md) */
+      "UHSDR's AM switch. Hidden: the Mode key, channels and CAT always set AM." },
     { ST_KEY_NONE + 34, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW on Mode", "", "", o_offon, NULL,
-      "On by default. Off: the Mode key skips CW." },
+      "On by default. Off: the Mode key skips CW; CW channels still come back in CW." },
     { ST_KEY_NONE + 35, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "Digital on Mode", "", "", o_offon, NULL,
-      "On by default. Off: the Mode key skips the digital modes." },
+      "On by default. Off: the Mode key skips the digital modes; digital channels still come back in them." },
     { 430, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW noise cut", "", "", o_offon, NULL,
       "The CW decoder's noise canceller. On by default." },
     { ST_KEY_NONE + 36, 4, ST_LIST, 0, A, 1, 0, 2, 1, "CW spike cut", "", "", o_cwspike, h_cwspike,
@@ -370,10 +370,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 39, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder LED", "", "", o_offon, NULL,
       "Shows the CW decoder's signal LED. On by default." },
     /* menu-out-fix-7 */
-    { ST_KEY_NONE + 46, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "FM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips FM, except on 10m with LSB/USB auto on. On: FM is one of its modes." },
-    { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips SAM. On: SAM is one of its modes." },
+    { ST_KEY_NONE + 46, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "FM on Mode", "", "", o_offon, NULL,   /* fm-recall: hidden; nothing on the PMR-171 reads it since am-fm-always (development/hidden-settings.md) */
+      "UHSDR's FM switch. Hidden: the Mode key, channels and CAT always set FM." },
+    { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,   /* mode-rows: hidden; SAM is reached by holding MODE in AM, which doesn't read it (development/hidden-settings.md) */
+      "UHSDR's SAM switch. Hidden: holding MODE in AM on the channel screen goes to SAM without reading it." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -535,7 +535,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 178, 10, ST_NUM, 0, A, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
       "Adjusts the supply voltage shown. 100 is no correction." },   /* menu-out-fix */
     { 174, 10, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "Freq. translation", "", "", o_iqmode, NULL,
-      "The LO sits 6 or 12 kHz off the receive frequency. Off is not allowed in AM and FM." },   /* menu-out-fix */
+      "The LO sits 6 or 12 kHz off the receive frequency. AM, FM and CW turn it on at -12 kHz." },   /* menu-out-fix; am-fm-translation */
     { 9, 10, ST_NUM, ST_F_HIOFF, A, 1, 0, 9, 1, "RX codec gain", "", "auto", NULL, NULL,
       "The audio codec's receive input gain, 0 to 8, or auto." },   /* menu-out-fix */
     { 297, 10, ST_NUM, ST_F_TX, A, 10, 0, 25, 1, "TX start muting", " ms", "", NULL, NULL,

@@ -26,6 +26,7 @@ static int fails;
 /* UHSDR's side, as much as the cut-out functions read */
 enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
+enum { FREQ_IQ_CONV_MODE_OFF = 0 };
 #define PMR171_POWER_STEPS 25u
 typedef uint8_t power_level_t;
 #define FILTER_MODE_MAX 4
@@ -66,8 +67,9 @@ static uint16_t last_pick;                     /* the mode set's path: the mode'
 /* rm:2045: a CW mode set turns the I/Q conversion on (2 here) */
 STUB void set_mode(uint8_t d, uint8_t cw_lsb) { if (d != ts.dmod_mode) { last_pick = ts.filter_path_mem[d % FILTER_MODE_MAX][0]; }
                                                if (d == DEMOD_CW && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } ts.dmod_mode = d; ts.cw_lsb = cw_lsb; n_mode++; }
-STUB void set_cat_mode(uint8_t m) { if (m == DEMOD_CW && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } if (m == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = 0; ts.dmod_mode = m; n_mode++; }   /* glue:89-92 */
-STUB bool fm_refused(uint8_t m) { (void)m; return false; }   /* #98: FM without the I/Q shift; test_chanrecall_glue runs the real one */
+bool RadioManagement_ModeNeedsTranslation(uint8_t mode);
+#include CKG_RM   /* the real one, cut out by the Makefile */
+STUB void set_cat_mode(uint8_t m) { if (RadioManagement_ModeNeedsTranslation(m) && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } if (m == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = 0; ts.dmod_mode = m; n_mode++; }   /* glue:89-92 */
 STUB void set_mode_dig(uint8_t d, uint8_t cw_lsb, uint8_t digi_lsb, uint8_t dig)   /* #108: a band scan's own mode */
 { (void)digi_lsb; if (d == DEMOD_DIGI) ts.digital_mode = dig; ts.dmod_mode = d; ts.cw_lsb = cw_lsb; n_mode++; }
 STUB void set_tones(uint32_t gen, uint32_t det) { ts.fm_subaudible_tone_gen_select = gen; ts.fm_subaudible_tone_det_select = det; n_tones++; }
@@ -1298,6 +1300,8 @@ static void k_here_iq(void)   /* review-260j R2b: CW 6, then USB 8, over a USB V
     ts.dmod_mode = DEMOD_USB; ts.iq_freq_mode = 0;
     put(6, 7030000u, 7030000u, DEMOD_CW, 0, 0);
     put(8, 14200000u, 14200000u, DEMOD_USB, 0, 0);
+    put(9, 28400000u, 28400000u, DEMOD_AM, 0, 0);
+    put(10, 145500000u, 145500000u, DEMOD_FM, 0, 0);
     want_put(W_FULL, 6, 0, W_NO_MODE); tick();
     CHECK(cui.on == 6 && ts.iq_freq_mode == 2);
     want_put(W_FULL, 8, 0, W_NO_MODE); tick();
@@ -1308,6 +1312,14 @@ static void k_here_iq(void)   /* review-260j R2b: CW 6, then USB 8, over a USB V
     CHECK(cui.on == 6 && ts.dmod_mode == DEMOD_CW && ts.iq_freq_mode == 2);
     g_move(); tick();
     CHECK(cui.on == CHANUI_ON_NONE && ts.dmod_mode == DEMOD_CW && ts.iq_freq_mode == 2);
+    static const uint8_t af[2] = { DEMOD_AM, DEMOD_FM };   /* am-fm-translation: a move off an AM or FM channel stays in it, I/Q on */
+    for (unsigned k = 0; k < 2u; k++) {
+        ts.dmod_mode = DEMOD_USB; ts.iq_freq_mode = 0;
+        want_put(W_FULL, (uint16_t)(9u + k), 0, W_NO_MODE); tick();
+        CHECK(cui.on == 9u + k && ts.dmod_mode == af[k] && ts.iq_freq_mode == 2);
+        g_move(); tick();
+        CHECK(cui.on == CHANUI_ON_NONE && ts.dmod_mode == af[k] && ts.iq_freq_mode == 2);
+    }
 }
 static void k_swap_scan(void)   /* review-260j R3a: a swap refused in a scan from the VFO, and with own_kept alone */
 {

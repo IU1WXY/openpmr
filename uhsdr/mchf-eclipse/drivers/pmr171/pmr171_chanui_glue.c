@@ -77,14 +77,13 @@ static uint8_t mode_to_cat(uint8_t dmod)
 /* chan-recall-mode: a channel's (or the saved VFO's) own mode and side, exactly. Not through
  * RadioManagement_IsApplicableDemodMode: its LSB/USB auto-select judged the side by df.tune_new, the
  * dial before the recall, and its mode skips are the mode key's, so a recall could stay in the old
- * mode and a TX go out in it. FM still needs the I/Q shift. */
+ * mode and a TX go out in it. AM, FM and CW turn the I/Q shift on when it is off (SetDemodMode, am-fm-translation). */
 static void set_mode_sides(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb)
 {
     /* #97: CW has no side (the owner, 16 Dec 2026: "Cw is its own mode. Its just a carrier"): a channel, the saved
      * VFO or the list's restore (cw_lsb, the side saved on entry) never sets one, and a side left before is cleared */
     const bool side = ts.cw_lsb || cw_lsb;
     ts.cw_lsb = false;
-    if (dmod == DEMOD_FM && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF) return;
     if (dmod != ts.dmod_mode || side || digi_lsb != ts.digi_lsb) {
         ts.digi_lsb = digi_lsb;
         RadioManagement_SetDemodMode(dmod);
@@ -155,16 +154,6 @@ static void set_filter_path(uint16_t p)
     AudioDriver_SetProcessingChain(ts.dmod_mode, false);
 }
 
-/* An FM channel while Settings' "Freq. translation" is off: set_mode() can't set FM then, so the
- * channel is refused whole, before the dial moves, here and in the scans (Aram, #98). */
-static bool fm_refused(uint8_t m)
-{
-    switch (m) {
-    case CAT_M_LSB: case CAT_M_USB: case CAT_M_CWR: case CAT_M_CWL: case CAT_M_AM: case CAT_M_DIGI: return false;
-    default: return ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF;   /* set_cat_mode()'s FM */
-    }
-}
-
 static uint8_t in_recall;   /* review-251b R11: the apply's own frequency set leaves nothing */
 /* A channel in full, set by apply_named only: power 0 is the VFO's own (the menu's "as VFO") */
 static void recall_body(uint16_t idx)
@@ -220,7 +209,7 @@ static void vfo_snap(void)
     vfo_own.band = (uint8_t)ts.band->band_mode;
     vfo_own.ov = is_vfo_b() ? VFO_A : VFO_B;
     vfo_own.vb = is_vfo_b();             /* recall-keyed-14 (review-260i): the VFO in use, and the I/Q conversion */
-    vfo_own.iq = (uint8_t)ts.iq_freq_mode;   /* a CW channel's mode set turns on (rm:2045) */
+    vfo_own.iq = (uint8_t)ts.iq_freq_mode;   /* a CW, AM or FM channel's mode set turns on (SetDemodMode) */
     for (unsigned m = 0; m < FILTER_MODE_MAX; m++) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) vfo_own.fmem[m][i] = ts.filter_path_mem[m][i];   /* ts is volatile */
 }
 
@@ -234,7 +223,7 @@ static void own_mode(void)
     ts.digital_mode = vfo_own.digital;
     ts.digi_lsb = vfo_own.digi_lsb;
     set_mode(vfo_own.dmod, vfo_own.cw_lsb);
-    ts.iq_freq_mode = vfo_own.iq;   /* recall-keyed-14 (review-260i 4): after the mode set, which turns it on for CW */
+    ts.iq_freq_mode = vfo_own.iq;   /* recall-keyed-14 (review-260i 4): after the mode set, which turns it on for CW, AM and FM */
     set_filter_path(vfo_own.filter);
     for (unsigned m = 0; m < FILTER_MODE_MAX; m++) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) ts.filter_path_mem[m][i] = vfo_own.fmem[m][i];
 }
@@ -260,16 +249,6 @@ static void list_vfo(void)
     chanui_set_vfo(&cui, &v);
 }
 
-static bool scan_mem(void *ctx, uint16_t idx, struct scan_target *t)
-{
-    return chanui_scan_mem(ctx, idx, t) && !fm_refused(t->mode);
-}
-
-static bool scan_prio(struct scan_target *t)
-{
-    return chanui_prio(pmr171_scan_prio, t) && !fm_refused(t->mode);
-}
-
 static void scan_own_save(void)
 {
     sc_own.dmod = ts.dmod_mode; sc_own.cw_lsb = ts.cw_lsb; sc_own.digi_lsb = ts.digi_lsb; sc_own.digital = ts.digital_mode;
@@ -287,7 +266,7 @@ static bool scan_begin(bool mem)
     int e;
     if (mem) {
         const struct chanui_range *g = chanui_scan_ctx(&cui);   /* SET's two channels, or all */
-        e = scan_start_memory(&cui_scan, &c, scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
+        e = scan_start_memory(&cui_scan, &c, chanui_scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
     } else {
         const rfp_tune_limits_t l = Pmr171Tune_Limits();
         uint32_t lo = ts.band->tune, hi = ts.band->tune + ts.band->size;
@@ -297,7 +276,7 @@ static bool scan_begin(bool mem)
     }
     if (e) { cui_note = mem ? "No channels to scan" : "No band to scan"; cui_dirty = 1; return false; }
     struct scan_target pt;
-    if (scan_prio(&pt))                             /* SET's priority channel */
+    if (chanui_prio(pmr171_scan_prio, &pt))                             /* SET's priority channel */
     {
         scan_set_priority(&cui_scan, &pt);
         scan_set_priority_mem(&cui_scan, (uint16_t)(pmr171_scan_prio - 1u));   /* chanui_prio: 1..CHAN_COUNT */
@@ -666,12 +645,6 @@ static void apply_named(void)
         ch = chan ? chanui_gone(&cui) : CHANUI_ON_NONE;
         if (ch == CHANUI_ON_NONE) how = chan ? W_RESTORE : W_HERE;
     }
-    if (how == W_FULL && fm_refused(chan_get(ch)->rx_mode)) {   /* #98: refused whole, before the dial moves */
-        cui_note = "FM channel: needs Freq. translation on"; cui_dirty = 1;
-        in_recall = 0;
-        want.set = want.seq != seq;
-        return;
-    }
     const bool named = cui.on != CHANUI_ON_NONE;
     if (how == W_FULL) {
         if (!named && !own_kept) vfo_snap();
@@ -695,7 +668,9 @@ static void apply_named(void)
             for (unsigned m = 0; m < FILTER_MODE_MAX; m++)
                 if (m != fm) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) ts.filter_path_mem[m][i] = vfo_own.fmem[m][i];
             if (ts.dmod_mode != DEMOD_DIGI) { ts.digital_mode = vfo_own.digital; ts.digi_lsb = vfo_own.digi_lsb; }
-            if (ts.dmod_mode != DEMOD_CW) ts.iq_freq_mode = vfo_own.iq;   /* recall-keyed-15 (review-260j R2b): CW keeps the mode set's */
+            /* recall-keyed-15 (review-260j R2b): CW keeps the mode set's; am-fm-translation: AM and FM never go back to off */
+            if (ts.dmod_mode != DEMOD_CW && (vfo_own.iq != FREQ_IQ_CONV_MODE_OFF || !RadioManagement_ModeNeedsTranslation(ts.dmod_mode)))
+                ts.iq_freq_mode = vfo_own.iq;
         }
         if (named) {   /* review-260h 1: a split channel's TX out of the other VFO's slot, split on or off */
             vfo[vfo_own.ov].band[vfo_own.band].dial_value = vfo_own.other;

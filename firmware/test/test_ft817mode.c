@@ -148,6 +148,20 @@ int main(void)
     reset(DEMOD_USB, TRX_MODE_RX);
     RadioManagement_SetDemodMode(DEMOD_AM);
     CHECK(ts.dmod_mode == DEMOD_AM);
+    /* am-fm-translation (review-339-3, medium 3): AM and FM are sent only with the I/Q shift (tx_processor.c), so
+     * picking either turns translation on when it is off, as CW does; a shift the user set stays; the other modes
+     * leave it off */
+    static const uint8_t all[] = { DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI };
+    for (unsigned i = 0; i < sizeof all; i++) {
+        const bool need = all[i] == DEMOD_CW || all[i] == DEMOD_AM || all[i] == DEMOD_FM;
+        reset(DEMOD_USB, TRX_MODE_RX);
+        RadioManagement_SetDemodMode(all[i]);
+        CHECK(ts.dmod_mode == all[i]);
+        CHECK(ts.iq_freq_mode == (need ? FREQ_IQ_CONV_MODE_DEFAULT : FREQ_IQ_CONV_MODE_OFF));
+        reset(DEMOD_USB, TRX_MODE_RX); ts.iq_freq_mode = 1;
+        RadioManagement_SetDemodMode(all[i]);
+        CHECK(ts.dmod_mode == all[i] && ts.iq_freq_mode == 1);
+    }
 
     printf("ft817mode: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
