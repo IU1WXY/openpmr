@@ -1088,10 +1088,28 @@ def prot_want():
     return out
 
 
-def prot_on(n, v, lo, hi):
+def prot_on(n, v, lo, hi, flags):
     """A protection on and in its range (review-keyed-4 A), kept beside "as R7 found it, or the default" (Aram's
-    re-review at f5b4fe27): a key-up needs both, so a record of a protection found off or out never passes."""
-    return isinstance(v, int) and lo <= v <= hi and (v > 0 or n == "tx_range")
+    re-review at f5b4fe27): a key-up needs both, so a record of a protection found off or out never passes. The
+    reply must carry a value (flags bit 0, OPROTO_SF_NUMBER; review-keyed-6 low 1): the firmware's look_row sends
+    0, 0, 0 for a row it can't read as a number, and the TX range's 0 would otherwise pass."""
+    return bool(flags & 1) and isinstance(v, int) and lo <= v <= hi and (v > 0 or n == "tx_range")
+
+
+def prot_seen(n, reply):
+    """A protection's SET_GET reply (value, min, max, flags) as the "on" check records it: the value when on and in
+    range, else the value with why it fails."""
+    v, lo, hi, flags = reply
+    if not flags & 1:
+        return f"{v} (no value: the reply's value flag is clear)"
+    return v if prot_on(n, v, lo, hi, flags) else f"{v} (off or out)"
+
+
+def valued(reply):
+    """A SET_GET or SET_VALUE reply's value, or text saying it carries none (flags bit 0 clear), so a TX lock or
+    TX timer with no value never reads as 0, off (usbctl-lows round 2)."""
+    v, _, _, flags = reply
+    return v if flags & 1 else f"{v} (no value: the reply's value flag is clear)"
 
 
 def c_value(tok):
@@ -1172,8 +1190,20 @@ def row_R7(ctx):
             vals = sorted({lo, hi} | {lo + (hi - lo) * i // 4 for i in (1, 2, 3)})
             rec, old = r7_record(), r7_record().get(name)
             cut = isinstance(old, dict) and old.get("restored") is False and isinstance(old.get("v"), int)
+            if cut and name in PROTECTIONS and not prot_on(name, old["v"], lo, hi, flags):   # review-keyed-6 low 2
+                if not ctx.a.r7_redo or not prot_on(name, v0, lo, hi, flags):
+                    ctx.rec("link", f"{name} {store} R7's record on and in range", f"on, in {lo}-{hi}", old["v"],
+                            False, f"{R7_RECORD} in {KEY_DIR} holds {old['v']}, off or out of range, from a run cut "
+                            "short before its restore read back: key-ups stay refused and setting the radio alone "
+                            "doesn't clear it; set it on and in range on the radio, then run R7 --r7-redo, which "
+                            "records the radio's value in its place" + (
+                                f" (the radio reads {v0}, off or out of range: not recorded, not changed)"
+                                if ctx.a.r7_redo else ""))
+                    n += 1
+                    continue
+                cut = False                  # --r7-redo: the radio's value, on and in range, replaces the record
             v0 = old["v"] if cut else v0     # a run cut short before its restore read back: restore what it found
-            if name in PROTECTIONS and not prot_on(name, v0, lo, hi):    # Aram's re-review at f5b4fe27: no record
+            if name in PROTECTIONS and not prot_on(name, v0, lo, hi, flags):    # Aram's re-review: no record
                 ctx.rec("link", f"{name} {store} on and in range before R7", f"on, in {lo}-{hi}", v0, False,
                         "off or out of range: not recorded and not changed; set it on and in range, then run R7")
                 n += 1
@@ -1946,13 +1976,13 @@ def pre_key(ctx, lock_want):
     s = ctx.cat_status()
     with ctx.link() as k:
         st = k.state()
-        timer, lock = k.setting(TX_ITEMS["tx_timer"])[0], k.setting(TX_ITEMS["tx_lock"])[0]
+        timer, lock = (valued(k.setting(TX_ITEMS[i])) for i in ("tx_timer", "tx_lock"))
         prot = {n: k.setting(TX_ITEMS[n]) for n in PROTECTIONS}
     txrx, lvl, dial = ctx.probe.read("txrx"), ctx.probe.read("step"), ctx.probe.read("dial")
     w = ctx.probe.txlast()
     checks = [("TX off, CAT 0x0B d0", 0, s["tx"]), ("TX off, probe txrx_mode", 0, txrx),
               ("TX off, txlast keyed-now flag", 0, w[11] & 1),
-              ("TX timer on, 40-60 s", "40-60", timer if 40 <= timer <= 60 else f"{timer} (off or out)"),
+              ("TX timer on, 40-60 s", "40-60", timer if not isinstance(timer, int) or 40 <= timer <= 60 else f"{timer} (off or out)"),
               ("TX lock", lock_want, lock),
               ("step, link STATE", a.step, st["power_step"]), (f"step, probe {STEPS} - power_level", a.step, STEPS - lvl),
               ("frequency, CAT 0x0B", a.hz, s["fa"]), ("frequency, link STATE", a.hz, st["rx_hz"]),
@@ -1960,7 +1990,7 @@ def pre_key(ctx, lock_want):
               ("mode, CAT 0x0B", a.mode, s["mode_a"]), ("mode, link STATE", CAT_TO_LINK[a.mode], st["mode"])]
     want = prot_want()                       # R7 sets these to their ends: a failed restore shows here, against
     for n, (v, lo, hi, _) in prot.items():   # R7's record or the default (review-keyed-5, Aram's 2), and on
-        checks.append((f"{PROTECTIONS[n]} on, in {lo}-{hi}", "on", v if prot_on(n, v, lo, hi) else f"{v} (off or out)"))
+        checks.append((f"{PROTECTIONS[n]} on, in {lo}-{hi}", "on", prot_seen(n, prot[n])))
         checks.append((f"{PROTECTIONS[n]} as R7 found it, or the default", want[n], v))
     for what, want, got in checks:
         if not ctx.rec("pre", what, want, got, (want in ("40-60", "on") and isinstance(got, int)) or want == got):
@@ -1968,7 +1998,7 @@ def pre_key(ctx, lock_want):
     ctx.x_lock_want = lock_want              # x_tx_path reads it again before each key-up (Aram's low 2)
     ctx.tx_timer = timer                     # review-keyed-4 H: --tot finite and at least the radio's TX timer
     if not ctx.rec("pre", "--tot at least the TX timer, finite", f">= {timer}", a.tot,
-                   isinstance(a.tot, (int, float)) and timer <= a.tot < math.inf):
+                   isinstance(a.tot, (int, float)) and isinstance(timer, int) and timer <= a.tot < math.inf):
         bad.append(f"--tot {a.tot} under the TX timer {timer} s or not finite")
     if bad:
         raise Refused("read-back before the key-up: " + "; ".join(bad))
@@ -2810,7 +2840,7 @@ def x_tx_path(ctx, hz, step):
         with ctx.link(control=False) as k:
             s = k.state()
             prot = {n: k.setting(TX_ITEMS[n]) for n in PROTECTIONS}
-            timer, lock = k.setting(TX_ITEMS["tx_timer"])[0], k.setting(TX_ITEMS["tx_lock"])[0]
+            timer, lock = (valued(k.setting(TX_ITEMS[i])) for i in ("tx_timer", "tx_lock"))
         if ctx.after_link and (ctx.cat_only is None or 0x2E in ctx.cat_only):
             with ctx.cat():                  # the settle after that link session here, not inside a CAT
                 pass                         # key-up's window (review-keyed-4 J)
@@ -2835,7 +2865,7 @@ def x_tx_path(ctx, hz, step):
         *(("link", f"pre: {PROTECTIONS[n]} as R7 found it, or the default (SET_GET)", pw[n], v)   # pre_key's read
           for n, (v, _, _, _) in prot.items()),
         *(("link", f"pre: {PROTECTIONS[n]} on, in {lo}-{hi} (SET_GET)", "on",   # and on (Aram, f5b4fe27)
-           v if prot_on(n, v, lo, hi) else f"{v} (off or out)") for n, (v, lo, hi, _) in prot.items()))
+           prot_seen(n, (v, lo, hi, f))) for n, (v, lo, hi, f) in prot.items()))
         if not ctx.rec(path, what, want, got, isinstance(got, int) if want == "on" else want == got)]
     if wrong:
         raise bad("before the key-up: " + "; ".join(wrong))
@@ -3244,13 +3274,15 @@ def x_prologue(ctx, cat_only, table=None, secs_default=3, lock_any=False):
     ctx.cat_only, ctx.link_tx, ctx.x_keyups = cat_only, False, 0
     keyed_gate(ctx)
     with ctx.link() as k:
-        region, lock = k.setting(REGION)[0], k.setting(TX_ITEMS["tx_lock"])[0]
+        region, lock = k.setting(REGION)[0], valued(k.setting(TX_ITEMS["tx_lock"]))
         trip = k.setting(TX_ITEMS["swr_trip"])
     ctx.rec("link", "TX lock off" if not lock_any else "TX lock (on or off)", 0, lock, None if lock_any else lock == 0)
+    if not isinstance(lock, int):         # a reply with no value is never read as off (usbctl-lows round 2)
+        raise Refused(f"TX lock: {lock}")
     if lock and not lock_any:
         raise Refused(f"TX lock is on: {a.row} runs with TX lock off")
-    if not (trip[1] <= trip[0] <= trip[2] and trip[0] > 0):
-        raise Refused(f"SWR trip {trip[0]}: off or out of its range {trip[1]}-{trip[2]}")
+    if not prot_on("swr_trip", *trip):      # a reply with no value too (review-keyed-6 low 1)
+        raise Refused(f"SWR trip on, in {trip[1]}-{trip[2]}: {prot_seen('swr_trip', trip)}")
     plan = ctx.probe.plans().get(region) or []
     if not plan:
         raise Refused(f"region {region} has no ham bands in the image's table: set the radio's region first")
@@ -3260,8 +3292,8 @@ def x_prologue(ctx, cat_only, table=None, secs_default=3, lock_any=False):
         if fm10_why(ctx, hz):
             raise Refused(fm10_why(ctx, hz))
     with ctx.link() as k:
-        got = k.setting(TX_ITEMS["tx_timer"], a.tot)[0]
-        back = k.setting(TX_ITEMS["tx_timer"])[0]
+        got = valued(k.setting(TX_ITEMS["tx_timer"], a.tot))
+        back = valued(k.setting(TX_ITEMS["tx_timer"]))
     if not ctx.rec("link", "TX timer by SET_VALUE, SET_GET", a.tot, f"{got}/{back}", got == back == a.tot):
         raise Refused(f"TX timer read back {got}/{back}, not {a.tot}")
     ctx.tx_timer, ctx.x_lock_want = a.tot, lock   # x_tx_path reads both again before each key-up (Aram's low 2)
@@ -4294,6 +4326,8 @@ def parser():
     ap.add_argument("--points", type=int, help="R1: the first N band points only")
     ap.add_argument("--secs", type=int, help="L8, R9: seconds of polling; X: seconds keyed (3-5, default 3)")
     ap.add_argument("--tot", type=int, default=40, help="X: the TX timer to set, 40-60 s")
+    ap.add_argument("--r7-redo", action="store_true", help="R7: a record of a protection off or out of range, left "
+                    "by a run cut short, is replaced by the radio's value when that is on and in range")
     ap.add_argument("--max-step", type=int, default=1, help="X: steps 1 to this, one per key-up")
     ap.add_argument("--bands", default="40m", help="X: comma list of BAND=HZ (40m alone is 7165000)")
     ap.add_argument("--case", default="repeats", help="T3: repeats, close, cat or rig")

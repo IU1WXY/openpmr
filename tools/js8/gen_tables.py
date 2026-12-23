@@ -34,6 +34,24 @@ def cstr(s):
     return '"' + ''.join(out) + '"'
 
 
+def pack_words(ws):
+    """Words as 5-bit codes, first bit highest: 1 to 26 for A to Z, 31 then 8 bits for any other character, 0 at the
+    word's end; the last byte's spare bits are 0."""
+    v = n = 0
+    for w in ws:
+        for ch in w:
+            if 'A' <= ch <= 'Z':
+                v, n = v << 5 | (ord(ch) - 64), n + 5
+            else:
+                v, n = v << 13 | 31 << 8 | ch.encode('latin-1')[0], n + 13
+        v, n = v << 5, n + 5
+    pad = -n % 8
+    return (v << pad).to_bytes((n + pad) // 8, 'big')
+
+
+PAD = bytes(3)   # after the packed data: jsc_win() in js8_msg.c reads 4 bytes at a time
+
+
 JSC_STEP = 8   # words per checkpoint of the word list's index; JS8_JSC_STEP in js8_tables.h
 
 
@@ -97,30 +115,35 @@ def main():
     for name, tab in (('js8_cqs', cqs), ('js8_hbs', hbs)):
         t = dict(tab)
         o.append('const char *const %s[8] = {%s};' % (name, ','.join(cstr(t.get(i, '')) for i in range(8))))
-    blob, offs = [], []
-    pos = 0
-    for s in dic:
-        offs.append(pos)
-        blob.append(s)
-        pos += len(s.encode('latin-1')) + 1
-    o.append('JS8_BANK2 const char js8_jsc_blob[] = ' + '\n'.join(cstr(s + '\0') for s in blob) + ';')
+    # The words packed (43.8 KB on the radio, 66.8 KB as text), each group of JSC_STEP from a byte's start
+    ck, blob = [], bytearray()
+    for k in range(0, len(dic), JSC_STEP):
+        ck.append(len(blob))
+        blob += pack_words(dic[k:k + JSC_STEP])
+    blob += PAD
+    pos = len(blob)
+    o.append('JS8_BANK2 const uint8_t js8_jsc_blob[] = {' + ',\n'.join(','.join(map(str, blob[k:k + 40])) for k in range(0, pos, 40)) + '};')
     # Not an offset per word (43 KB on the radio): the low 16 bits of every JSC_STEP-th word's offset, and for each
     # 64 KB segment of the blob the first such checkpoint in it; word_of() in js8_msg.c skips the few words between
-    ck = offs[::JSC_STEP]
     seg = [next(k for k, v in enumerate(ck) if v >= s << 16) for s in range(1, (ck[-1] >> 16) + 1)]
     o.append('_Static_assert(JS8_JSC_STEP == %d, "js8_jsc_ck: JS8_JSC_STEP differs from gen_tables.py");' % JSC_STEP)
     o.append('JS8_BANK2 const uint16_t js8_jsc_ck[] = {' + ','.join(str(v & 0xFFFF) for v in ck) + '};')
     o.append('const uint32_t js8_jsc_seg[] = {' + (','.join(map(str, seg)) or '0') + '};')
     o.append('const uint32_t js8_jsc_nseg = %d;' % len(seg))
     order = sorted(range(len(dic)), key=lambda i: dic[i].encode('latin-1'))
-    # js8_jsc_idx_t is uint16_t in radio builds (a capped list, --words 10800): the compiler refuses a list it can't index
-    o.append('_Static_assert(sizeof(js8_jsc_idx_t) >= %d, "js8_jsc_sorted: a word index needs a wider js8_jsc_idx_t");' % (2 if max(order) <= 0xFFFF else 4))
-    o.append('JS8_BANK2 const js8_jsc_idx_t js8_jsc_sorted[] = {' + ','.join(map(str, order)) + '};')
+    # Each index in just the bits the list needs, first bit highest: 14 on the radio (10,800 words), 18 for the full list
+    sbits = max(1, (len(dic) - 1).bit_length())
+    v = ''.join(format(i, '0%db' % sbits) for i in order)
+    v = int(v + '0' * (-len(v) % 8), 2).to_bytes((len(v) + 7) // 8, 'big') + PAD
+    o.append('JS8_BANK2 const uint8_t js8_jsc_sorted[] = {' + ',\n'.join(','.join(map(str, v[k:k + 40])) for k in range(0, len(v), 40)) + '};')
+    o.append('const uint32_t js8_jsc_sbits = %d;' % sbits)
     o.append('const uint32_t js8_jsc_n = %d;' % len(dic))
-    o.append('const uint32_t js8_jsc_maxlen = %d;' % max(len(s) for s in dic))
+    maxlen = max(len(s) for s in dic)
+    o.append('_Static_assert(JS8_JSC_WMAX >= %d, "js8_jsc_blob: a word longer than JS8_JSC_WMAX");' % maxlen)
+    o.append('const uint32_t js8_jsc_maxlen = %d;' % maxlen)
     o.append('const uint32_t js8_jsc_blob_size = %d;' % pos)
     open(out, 'w', encoding='latin-1').write('\n'.join(o) + '\n')
-    print('js8 tables: %d commands, %d Huffman codes, %d group calls, %d words (%d bytes of text)' % (len(cmds), len(huff), len(bases), len(dic), pos))
+    print('js8 tables: %d commands, %d Huffman codes, %d group calls, %d words (%d bytes packed)' % (len(cmds), len(huff), len(bases), len(dic), pos))
 
 
 if __name__ == '__main__':

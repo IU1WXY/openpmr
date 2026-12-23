@@ -17,7 +17,7 @@
 #include "dac.h"   /* tx-meter: the drive at the forward peak */
 
 static meters_t meters;
-uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 876 */
+uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 988 (meter-fit-2; 876 before, no longer read) */
 __attribute__((used)) meters_txlast_t pmr171_txlast = { .magic = METERS_TXLAST_MAGIC };   /* run.py diag */
 static bool meters_ready;
 
@@ -35,11 +35,12 @@ static const uint32_t adc_channel[] = {
     ADC_CHANNEL_6, ADC_CHANNEL_7, ADC_CHANNEL_8, ADC_CHANNEL_9, ADC_CHANNEL_10,
 };
 
-uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
+/* meter-reads: METERS_READ_FAILED on a failed conversion, which the meters drop (a 0 was averaged in as a count) */
+static uint16_t Pmr171Meters_ReadCount(uint8_t adc, uint8_t ch)
 {
     ADC_HandleTypeDef *h = adc == 1 ? &hadc1 : adc == 3 ? &hadc3 : NULL;
     if (h == NULL || ch >= sizeof adc_channel / sizeof adc_channel[0])
-        return 0;
+        return METERS_READ_FAILED;
     ADC_ChannelConfTypeDef c = {
         .Channel = adc_channel[ch],
         .Rank = ADC_REGULAR_RANK_1,
@@ -50,14 +51,27 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
     };
     if (HAL_ADC_ConfigChannel(h, &c) != HAL_OK || HAL_ADC_Start(h) != HAL_OK
         || HAL_ADC_PollForConversion(h, 10) != HAL_OK)
-        return 0;
-    return (uint16_t)HAL_ADC_GetValue(h);
+        return METERS_READ_FAILED;
+    const uint32_t v = HAL_ADC_GetValue(h);
+    return v < METERS_READ_FAILED ? (uint16_t)v : (uint16_t)(METERS_READ_FAILED - 1u);   /* a count is never the flag */
+}
+
+uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
+{
+    const uint16_t v = Pmr171Meters_ReadCount(adc, ch);
+    return v == METERS_READ_FAILED ? 0u : v;   /* 0 on a failed conversion, as before (the keys' reads) */
 }
 
 int Pmr171Meters_Tick(uint32_t ms)
 {
     meters_t *m = Pmr171Meters_State();
-    if (!meters_tick(m, ms, Pmr171Meters_Read, (uint16_t)ts.voltmeter_calibrate))
+    static uint32_t reads_seen;   /* pa-record: each new good battery read to the last key-up's supply */
+    const bool avg = meters_tick(m, ms, Pmr171Meters_ReadCount, (uint16_t)ts.voltmeter_calibrate);
+    if (m->bat_reads != reads_seen) {
+        reads_seen = m->bat_reads;
+        meters_txlast_supply(&pmr171_txlast, meters_battery_10mv(m->b, m->bat_last, (uint16_t)ts.voltmeter_calibrate));
+    }
+    if (!avg)
         return false;
     bool changed = pwmt.voltage != m->battery_10mv;
     pwmt.voltage = m->battery_10mv;
@@ -74,11 +88,17 @@ int Pmr171Meters_VuUncal(void)
     return meters_vu_uncal(Pmr171Meters_State()->b);
 }
 
+float Pmr171Meters_SwrGateW(void)
+{
+    return meters_swr_gate_w(&Pmr171Meters_State()->pwr);
+}
+
 int Pmr171Meters_UpdatePowerAndVSWR(void)
 {
     meters_t *m = Pmr171Meters_State();
-    uint16_t fwd = Pmr171Meters_Read(m->b->in.fwd_adc, m->b->in.fwd_ch);
-    uint16_t rev = Pmr171Meters_Read(m->b->in.rev_adc, m->b->in.rev_ch);
+    meters_key(m, ts.txrx_mode == TRX_MODE_TX);   /* meter-reads: the first TX result holds TX reads only */
+    uint16_t fwd = Pmr171Meters_ReadCount(m->b->in.fwd_adc, m->b->in.fwd_ch);
+    uint16_t rev = Pmr171Meters_ReadCount(m->b->in.rev_adc, m->b->in.rev_ch);
     /* the shown SWR's trim for the stock's band index (x1 when never imported or in no band, the cautious side) */
     const uint32_t tx_hz = RadioManagement_GetTXDialFrequency();
     uint8_t band = Pmr171EepromCal_BandIndex(tx_hz);
@@ -97,7 +117,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
-    swrm.fwd_pwr = m->pwr.fwd_w;
+    swrm.fwd_pwr = m->pwr.shown_w;   /* meter-fit: the counts curve; the SWR sweep and the tuner keep fwd_w, beside rev_w */
     swrm.rev_pwr = m->pwr.rev_w;
     swrm.fwd_dbm = m->pwr.fwd_dbm;
     swrm.rev_dbm = m->pwr.rev_dbm;
@@ -108,6 +128,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
             .dac2 = (uint16_t)HAL_DAC_GetValue(&hdac, DAC_CHANNEL_2),
             .factor_x1000 = (uint16_t)(ts.tx_power_factor > 65.0f ? 65535u : ts.tx_power_factor * 1000.0f + 0.5f),
             .fwd_trim = trim, .meter_scale = m->meter_scale,
+            .carrier_off = ts.dmod_mode == DEMOD_CW && !Pmr171TxCarrier_CwSignal(),   /* cw-meter: break-in time */
         };
         meters_txlast_reading(&pmr171_txlast, &m->pwr, &d);
     } else
@@ -123,7 +144,8 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w);
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
-    Pmr171TxCarrier_Reading(m->loop_fwd_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1 */
+    Pmr171TxCarrier_Reading(m->loop_fwd_w, m->loop_fit_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1;
+                                                              * pwr-watts-up-2: meter-fit's watts at x1 with power in watts */
     return true;
 }
 
@@ -151,12 +173,25 @@ const char *Pmr171Meters_StartupTempRow(void)
 {
     meters_t s;   /* a state of its own: the running meters and the fan rule's timing stay as they are */
     meters_init(&s, pmr171_rfpath_model, METERS_ANY_VARIANT);
-    for (unsigned i = 0; i < METERS_TEMP_FIRST; i++) {
-        uint16_t bat = Pmr171Meters_Read(s.b->in.battery_adc, s.b->in.battery_ch);
-        uint16_t ntc = Pmr171Meters_Read(s.b->in.temp_adc, s.b->in.temp_ch);
+    /* meter-glue-tests (review-163 4): a failed pair is read again, so one failure no longer shows "not read" and
+     * starts the fan. Up to 3 retries: the 4th failure ends it "failed" (METERS_ADC1_FAIL_RUN, as the running
+     * meters), so the loop stops at 4 good pairs or 4 failed, at most 7 pairs (14 reads, each polled 10 ms at most) */
+    for (unsigned i = 0; i < METERS_TEMP_FIRST + METERS_ADC1_FAIL_RUN - 1u && !s.temp_tried; i++) {
+        uint16_t bat = Pmr171Meters_ReadCount(s.b->in.battery_adc, s.b->in.battery_ch);   /* meter-reads: a failed */
+        uint16_t ntc = Pmr171Meters_ReadCount(s.b->in.temp_adc, s.b->in.temp_ch);         /* read dropped, not 0 */
         meters_feed_adc1(&s, bat, ntc, (uint16_t)ts.voltmeter_calibrate);
     }
     return meters_temp_row(&s);
+}
+
+void Pmr171Meters_PwrRestart(void)
+{
+    meters_pwr_restart(Pmr171Meters_State());
+}
+
+int Pmr171Meters_PwrFailing(void)
+{
+    return meters_pwr_failing(Pmr171Meters_State());
 }
 
 int Pmr171Meters_PaTempFailed(void)

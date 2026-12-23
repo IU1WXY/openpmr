@@ -60,7 +60,7 @@ Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/sett
 
 Not settings: the firmware keeps them itself. Each has no row on purpose (menu-out-fix-2, -4, -7, 8 Dec).
 - `ZERO_LOC`, `NUMBER_OF_ENTRIES`, `VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_RELEASE`: the store's own bookkeeping (zero location, entry count, version).
-- `AUDIO_GAIN`, `TX_POWER_LEVEL`, `DSP_MODE`, `VFO_MEM_MODE`, `MANUAL_NOTCH`, `MANUAL_PEAK`, `PMR171_RFG`, `PMR171_AB`: state the panel's own keys and knobs set (volume, power, DSP mode, memory mode, manual notch and peak, RF gain, A/B).
+- `AUDIO_GAIN`, `TX_POWER_LEVEL`, `DSP_MODE`, `VFO_MEM_MODE`, `MANUAL_NOTCH`, `MANUAL_PEAK`, `PMR171_RFG`, `PMR171_AB`: state the panel's own keys and knobs set (volume, power, DSP mode, memory mode, manual notch and peak, RF gain, A/B). Volume and RF gain now also have rows of their own with no store id (ctl-rx), which read and set the same values, so the app can set them.
 - `TScal0_High`, `TScal1_High`, `TScal2_High`, `TScal3_High`, `TScal4_High`, `TScal5_High`: the six touch panel calibration words; no touch panel.
 - `SPECTRUM_MAGNIFY`, `SPECTRUM_DB_DIV`, `SPECTRUM_SIZE`, `Scope_Graticule_Ypos`: set by the panel's span and range keys and the main view's layout at start (`pmr171_uikeys_glue.c`, `pmr171_mainview_glue.c`).
 - `TX_AUDIO_COMPRESS`: the panel's compressor item (`pmr171_menu_glue.c`). `DIGI_MODE_CONF`: set by the mode keys and apps (`ts.digital_mode`).
@@ -69,7 +69,7 @@ Not settings: the firmware keeps them itself. Each has no row on purpose (menu-o
 - `BAND_REGION`: UHSDR's band-edge set; it follows our region setting (`Pmr171TxPolicy_BandFollow`, menu-out-fix-4), so a second control would let the two disagree.
 - `PMR171_FM_PRESET_9`, `PMR171_FM_PRESET_10`: broadcast FM presets 9 and 10 (keys 9 and 0), stored by a long press on the RADIO screen, as presets 1-8 are; presets are set from that screen, not from Settings.
 - `PMR171_HVOL_MARK` (818): 1 once the handset volume drives the handset; a store without it loads the handset volume once as 64 (dead-settings-2).
-- `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6` (819-825): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
+- `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6`, `PMR171_APP_USE_7` (819-825, 991; 991 is KEYER's, keyer-ui-2): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
 
 Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 flag bits, not read 25 store fields and 7 flag bits, touch only 2 flag bits, internal 30 store fields.
 
@@ -85,7 +85,7 @@ Rows in the key panels (`firmware/uikeys/uikeys.c`) that had nothing behind them
 - Audio panel, Speaker (on, off): no speaker switch in ours and none found in the stock's AF panel (`docs/stock-firmware.md`, AF › SVOL is the volume).
 - RF panel, Attenuator (0, 10, 20 dB): no attenuator found on the board or in either stock (`docs/reports/keep-audit.md`, preamp and attenuator row).
 - R/X long, "Repeater offset" (Shift, Offset): the stock's R/X long is the RIT and XIT offsets, and the stock works repeaters with split and the tones (`docs/stock-firmware.md`, Repeaters); its channel record holds no shift or offset. The panel is now RIT and XIT.
-- RF long, USB audio "To the laptop": no level behind it in ours (the codec's USB receive audio has no gain setting). "From the laptop" became "USB/line in gain": Settings' Line in gain (id 79), which is the USB TX gain too.
+- RF long, USB audio "To the laptop": no level behind it in ours (the codec's USB receive audio has no gain setting). "From the laptop" became "USB/line in gain": Settings' Line in gain (id 79), the line in jack's gain only: with USB audio or USB I/Q picked the computer's audio level sets TX, and the row shows "set by computer" (usb-gain-fix).
 - SPLIT long, CTCSS: the stock's L-Time (lead-in length) is not added: UHSDR's tone burst is a fixed 1 s, so there is nothing to set. Its L-Voice is the panel's Tone burst (Settings' FM tone burst, id 303). "Squelch by tone" became RX tone, the FM panel's RX tone item (UHSDR's tone detector); whether that detector gates the squelch was not traced in this job.
 
 ## CW decoder rows hidden (decoders-own, 14 Dec 2026)
@@ -93,3 +93,11 @@ UHSDR's CW decoder is replaced by ours (`firmware/decrx/cwrx.c`, report `docs/re
 - CW threshold (id 410): UHSDR's fixed level on its Goertzel's output (and, with 3 Goertzel on, the time constants of its averagers). Ours sets its threshold from the noise floor learned in the gaps and the signal's level, so a fixed level has nothing to act on. The link's CW threshold still stores the value; it acts on nothing.
 - CW 3 Goertzel (0x1000 + 37): UHSDR's choice between the fixed threshold and three Goertzels for an adaptive one. Ours is always adaptive.
 The block, noise cut, spike cut, LED and snap rows act on ours as they did on UHSDR's (the report's Part 2).
+
+## CW offset row hidden (fix-130-2, 18 Dec 2026)
+- CW offset (id 173, choices TX, RX and shift; UHSDR's CW Freq. Offset): hidden (`ST_M_NONE`); its store id stays. Since #130's fix round 1 the carrier goes out on the dial, the receiver shifts by the pitch and the screen shows the dial in every offset mode, and since fix round 2 the keep-signal switch acts in every mode too. The row writes only the offset part on CW's one side (modes 0, 3 and 6), and nothing a user sees or hears differs between them. CW has no sideband choice (sideband-free round 5), so no choice is left for the row to make.
+
+## Frequency calibration row hidden (freqcal-hide, 20 Dec 2026)
+Settings › System's "Freq. calibration" (id 75, UHSDR's frequency calibration, -1499 to 1499 tenths of a ppm) is hidden (`ST_M_NONE`) until something applies it; the owner said yes to hiding it on 20 Dec 2026. Why: its help tells the user to zero-beat a known signal and adjust it, but nothing on this radio acts on the value. The setter passes it to `Pmr171Osc_SetPPM` (`pmr171_osc_glue.c`), which ignores it: the Si5351 is not the LO here and is never retuned. The receive LO is the SPI4 PLL and the TX carrier comes from the BK4819 and the Si5351's CLK2, and the value corrects none of them.
+- Kept: the store id, the stored value and the setter. The row stays in the table under its id, so a path that sets a row by its id (the link's settings commands) still reads and sets it, as with the CW threshold above; it acts on nothing. Whether the link's menu read lists hidden rows was not traced in this job. Our CAT's calibration commands (0x55-0x64) are the stock's per-band values, not this one.
+- How it could work, and what a radio check needs: `docs/reports/freqcal.md`.

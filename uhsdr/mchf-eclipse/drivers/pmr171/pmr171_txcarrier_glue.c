@@ -57,7 +57,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         : ts.fm_subaudible_tone_gen_select < sizeof fm_subaudible_tone_table / sizeof fm_subaudible_tone_table[0]
         ? (uint16_t)(fm_subaudible_tone_table[ts.fm_subaudible_tone_gen_select] * 10.0f + 0.5f) : 0xFFFFu;
     in->cw_offset_mode = ts.cw_offset_mode;   /* the stock's 0x080454a8 inputs: ts+0x1f4, +0x1f5, +0x142, +0x120 */
-    in->cw_lsb = ts.cw_lsb ? 1u : 0u;
+    in->cw_lsb = 0u;   /* CW has no side (cw-r-cat): ts.cw_lsb never moves the carrier */
     in->tune = (ts.tune || txc_tune_keyup) ? 1u : 0u;
     in->cw_sidetone_hz = ts.cw_sidetone_freq;
     in->xtal_hz = SI5351_CLK0_HZ;   /* CLK0 is the crystal itself (si5351_plan.h) */
@@ -97,6 +97,12 @@ void Pmr171TxCarrier_TuneKeyUp(int on)
 {
     txc_tune_keyup = on != 0;
 }
+int Pmr171TxCarrier_TuneKeyingUp(void) { return txc_tune_keyup; }   /* band-drive-3: for txprotect's held key-up */
+
+int Pmr171TxCarrier_TuneKeyUpOn(void)
+{
+    return txc_tune_keyup;
+}
 
 _Static_assert(EEPROMCAL_TX_IF_MIN == TXC_TX_IF_MIN && EEPROMCAL_TX_IF_MAX == TXC_TX_IF_MAX, "the TX IF's range");
 /* bandpath-fix part 3: the TX carrier's offset from the dial (CW's shift modes), the filters' signal */
@@ -105,6 +111,31 @@ int32_t Pmr171TxCarrier_CwOffset(uint32_t hz)
     txc_in_t in;
     (void)txc_fill(&in, hz);
     return txc_cw_offset(&in);
+}
+
+/* fix-130-1: CW's receive offset and the screen's, from the offset mode, the side and the pitch */
+int32_t Pmr171TxCarrier_CwRxOffset(void)
+{
+    return txc_cw_rx_offset(ts.cw_offset_mode, ts.cw_lsb ? 1 : 0, ts.cw_sidetone_freq);
+}
+
+int32_t Pmr171TxCarrier_CwShownOffset(void)
+{
+    return txc_cw_shown_offset(ts.cw_offset_mode, ts.cw_lsb ? 1 : 0, ts.cw_sidetone_freq);
+}
+
+/* fix-130-4 (the owner's Q29): register 3, the handset's line out, for codec.c (txc_lineout_muted): 0 in TX by
+ * UHSDR's rule and in CW TX always, lov otherwise. Only the register: the DAC and the TX samples are untouched. */
+uint16_t Pmr171TxCarrier_LineOutReg(uint8_t txrx_mode, uint16_t lov)
+{
+    return txc_lineout_muted(txrx_mode == TRX_MODE_TX, (ts.flags1 & FLAGS1_MUTE_LINEOUT_TX) != 0,
+                             ts.iq_freq_mode != 0, ts.dmod_mode == DEMOD_CW) ? 0 : lov;
+}
+
+/* cw-fix: CW's TX baseband to its envelope on 0 Hz (txc_cw_envelope); TxProcessor_CW then shifts it as SSB */
+void Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n)
+{
+    txc_cw_envelope(i, q, n);
 }
 
 int Pmr171TxCarrier_IfRefused(uint32_t hz)
@@ -130,6 +161,10 @@ unsigned Pmr171TxCarrier_Refused(uint32_t hz)
     if (!txc_fill(&in, hz))
     {
         return 0x100u;
+    }
+    if (txc_cw_untranslated(&in))
+    {
+        return (unsigned)TXC_NK_IQ;   /* fix-130-3: CW with translation off: the carrier would be a pitch off the dial */
     }
     return (unsigned)txc_refused(&in);
 }
@@ -243,14 +278,19 @@ int Pmr171TxCarrier_Key(uint32_t hz)
 /* txc-fm-digi-2: a new forward reading (the meters glue, the UI loop): keyed FM from 28 MHz, one step of the
  * stock's loop on the power step set now, and 0x36 rewritten when its value changes (the stock's 0x08048c64).
  * A write that fails keeps P and 0x36 as they were, so the next reading tries again. */
-void Pmr171TxCarrier_Reading(float fwd_w)
+void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
 {
     if (!txc_keyed || !txc_fmpl_on)
     {
         return;
     }
-    /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1) */
-    const uint16_t p = txc_fmpl_held(txc_fmpl_p, RadioManagement_PowerStepSet(), RadioManagement_PowerStep(), fwd_w, 1);
+    /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1); pwr-watts: toward the power
+     * in watts, under the cap of the step pwrtab worked out for it (fix-66-2, review-protect finding 1) */
+    const uint8_t set = RadioManagement_PowerStepSet(), now = RadioManagement_PowerStep();
+    const uint16_t p = txc_fmpl_held_w(txc_fmpl_p, Pmr171EepromCal_LoopTargetW(txc_fmpl_target_w(set),
+                                                     txc_fmpl_target_w(TXC_FMPL_STEPS)),
+                                       Pmr171EepromCal_LoopCapStep(now < set ? now : set),
+                                       txc_fmpl_reading(fwd_w, fit_w, Pmr171EepromCal_LoopFit()), 1);   /* pwr-watts-up-2 */
     const int32_t v = txc_fm_pa36(txc_fmpl_lvl, p, txc_fmpl_b, txc_fmpl_itu);
     if (v < 0)
     {
@@ -343,4 +383,27 @@ void Pmr171TxCarrier_Abort(void (*rx_tune)(void))
     rx_tune();
     Pmr171TxCarrier_Unkey(1);
     (void)Pmr171TxSwitch_Run(ops, Pmr171TxSwitch_UnkeyOps(ops), 0);
+}
+
+/* fix-130-2 (Aram's review of #130): TxProcessor_CW's PMR-171 block, here so test_txc_glue compiles it. Off zero IF
+ * the CW envelope goes out on a carrier at the translate frequency, where FM and SSB's carrier go, whatever the
+ * pitch; CLK2 follows (txc_si_offset) and the carrier lands on the dial. The audio block keeps the tone at the pitch. */
+int32_t AudioDriver_GetTranslateFreq(void);                                      /* audio_driver.h */
+void FreqShift(float *i_buffer, float *q_buffer, size_t blockSize, int32_t shift);   /* freq_shift.h */
+static volatile int txc_cw_signal;   /* cw-meter: the CW generator's last block had the carrier on */
+
+int Pmr171TxCarrier_CwSignal(void)
+{
+    return txc_cw_signal;
+}
+
+void Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode)
+{
+    txc_cw_signal = signal_active != 0;
+    const int32_t translate_freq = AudioDriver_GetTranslateFreq();
+    if (signal_active && translate_freq != 0 && RadioManagement_IsTxAtZeroIF(dmod_mode, digital_mode) == false)
+    {
+        txc_cw_envelope(i, q, n);
+        FreqShift(i, q, n, translate_freq);
+    }
 }

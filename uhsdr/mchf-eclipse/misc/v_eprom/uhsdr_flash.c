@@ -258,6 +258,11 @@ uint32_t Pmr171Flash_EccCount(void)
 {
     return pmr171_ecc_seen;
 }
+
+/* review-358 M2: counted as each program or erase is issued, so a sector's hash over several passes sees one */
+static uint32_t pmr171_writes[4];   /* sectors 10-13 */
+static void pmr171_wrote(uint32_t sector) { if (sector - PAGE0_ID < 4u) { pmr171_writes[sector - PAGE0_ID]++; } }
+uint32_t Pmr171Flash_Writes(uint32_t sector) { return sector - PAGE0_ID < 4u ? pmr171_writes[sector - PAGE0_ID] : 0u; }
 #endif
 
 HAL_StatusTypeDef Flash_Erase(uint32_t sector)
@@ -292,6 +297,7 @@ flashEraseOp.Banks = FLASH_BANK_1;
 
 #if defined(PMR171_BOARD)
 Pmr171Fault_WdgKick();            /* a sector erase takes seconds: a full time-out each side */
+pmr171_wrote(sector);
 const HAL_StatusTypeDef hal = HAL_FLASHEx_Erase(&flashEraseOp, &sectorError);
 Pmr171Fault_WdgKick();
 return pmr171_flash_done(hal, hal != HAL_OK ? pFlash.ErrorCode : 0u, PMR171_ST_ERASE, PMR171_ST_ERASE_BUSY, sector);
@@ -399,13 +405,8 @@ static inline void pmr171_dcache_drop(uint32_t addr, uint32_t nfw)
 
 /* loads the first per words of each of nfw flash words from addr (any load reads the
  * whole flash word and checks its ECC) under one guard; false: one is unreadable */
-static bool pmr171_fw_read_n(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_t per)
+static bool pmr171_fw_load(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_t per)
 {
-    if (nfw == 0 || per > PMR171_FW_WORDS || addr < PMR171_PROBE_START || addr >= PMR171_PROBE_END
-        || (addr % PMR171_FW_BYTES) != 0 || nfw > (PMR171_PROBE_END - addr) / PMR171_FW_BYTES)
-    {
-        return false;
-    }
     (void)pmr171_flash_idle();                 /* review-pf2: bank 2 idle first, with interrupts on: under FAULTMASK a bank 2
                                                   read would hold every interrupt till an op ends (pf2-fix: erases are inline
                                                   again, so none should be running here; one SR2 read) */
@@ -438,6 +439,22 @@ static bool pmr171_fw_read_n(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_
     SCB->CFSR = SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk;
     __enable_fault_irq();
     return !bad;
+}
+
+static bool pmr171_fw_read_n(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_t per)
+{
+    if (nfw == 0 || per > PMR171_FW_WORDS || addr < PMR171_PROBE_START || addr >= PMR171_PROBE_END
+        || (addr % PMR171_FW_BYTES) != 0 || nfw > (PMR171_PROBE_END - addr) / PMR171_FW_BYTES)
+    {
+        return false;
+    }
+    return pmr171_fw_load(addr, nfw, out, per);
+}
+
+int Pmr171Flash_HashRead(uint32_t addr, uint32_t out[PMR171_FW_WORDS])
+{
+    return addr >= 0x08000000u && addr < 0x08200000u && (addr % PMR171_FW_BYTES) == 0
+           && pmr171_fw_load(addr, 1, out, PMR171_FW_WORDS);
 }
 
 static bool pmr171_fw_read(uint32_t addr, uint32_t out[PMR171_FW_WORDS], uint32_t n)
@@ -642,6 +659,7 @@ static HAL_StatusTypeDef Flash_Program(uint32_t toAddress, const uint32_t* words
     {
         return pmr171_flash_fail(PMR171_ST_PROGRAM, where, FLASH->SR2, 0u);
     }
+    pmr171_wrote((toAddress - FLASH_BANK1_BASE) / FLASH_SECTOR_SIZE);
     const HAL_StatusTypeDef hal = HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, toAddress, (uintptr_t)buf);
     pmr171_pg_off();
     const bool hal_eop = (pmr171_hal_sr2 & FLASH_SR_EOP) != 0;
@@ -753,9 +771,9 @@ int Pmr171Flash_Readable(uint32_t addr, uint32_t len)
 }
 
 /* pf2-fix: inline, as before parity-fix-2 (the background erase gained little and was undone).
- * No code is linked in bank 2, but sectors 8-9 hold const tables (fonts, menus, ConfigEntryInfo,
- * the JS8 word list) that the main loop reads nearly every pass, and a bank 2 read waits for the
- * erase (RM0433), so the loop would wait for most of it anyway. Interrupts run on throughout. */
+ * Sectors 8-9, in bank 2 too, hold const tables (fonts, menus, ConfigEntryInfo, the JS8 word list) and
+ * screen code (firmware/include/bank2.h) that the main loop uses nearly every pass, and a bank 2 read
+ * waits for the erase (RM0433), so the loop would wait for most of it anyway. Interrupts run on throughout. */
 int Pmr171Flash_ChanErase(uint32_t sector)
 {
     if (sector != 12 && sector != 13)
@@ -957,6 +975,19 @@ static bool pmr171_tab_get(uint8_t page, uint16_t virtAddress, uint16_t* value)
     }
     *value = pmr171_tab_val[id];
     return true;
+}
+
+void Pmr171Flash_StoreDiag(uint32_t w[PMR171_STORE_DIAG_WORDS])
+{
+    const uint16_t page = pmr171_valid_page();
+    for (uint32_t i = 0; i < 4u; i++)
+    {
+        w[i] = pmr171_store_state[i];
+    }
+    w[4] = (uint32_t)pmr171_page_state(PAGE0) | (uint32_t)pmr171_page_state(PAGE1) << 8 | (page == NO_VALID_PAGE ? 0xFFu : page) << 16;
+    w[5] = (page == NO_VALID_PAGE ? 0u : pmr171_next_free_slot((uint8_t)page) - PMR171_SLOT_FIRST)
+         | (PMR171_SLOTS - PMR171_SLOT_FIRST) << 16;
+    w[6] = Pmr171Flash_EccCount();
 }
 
 uint32_t Pmr171Flash_FreeSlots(void)

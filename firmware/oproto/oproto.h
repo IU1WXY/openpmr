@@ -58,6 +58,7 @@ enum oproto_type {
     OP_CRYPT_STATE = 0xA5,
     OP_HOP_STATE = 0xA4,
     OP_TIME_SET = 0xA6,
+    OP_TUNER_MEM = 0xA7, OP_TUNER_MEM_CLEAR = 0xAF,   /* tuner-link-mem */
     OP_TUNER_STATE = 0xA8,
     OP_NOISE_STATE = 0xA9,
     OP_SAT_LIST = 0xAA, OP_SAT_SET = 0xAB, OP_SAT_CLEAR = 0xAC, OP_SAT_CTL = 0xAD, OP_SAT_STATE = 0xAE,
@@ -66,7 +67,18 @@ enum oproto_type {
     OP_FW_UPDATE = 0xB6, OP_FW_UPDATE_STATE = 0xB7,
     OP_UPDATE_BEGIN = 0xB8, OP_UPDATE_STATE = 0xB9, OP_UPDATE_CHUNK = 0xBA, OP_UPDATE_ACK = 0xBB,
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
+    OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
 };
+
+/* diag-link (1.6). The first capability word is full, so a second one follows HELLO_ACK's release name.
+   DIAG_GET (0xD0) u8 section, u8 arg (the sector, 0-15, in section 3; else 0): reads only, no control, answered while
+   keyed but for section 3. DIAG (0xD1) u8 section, u8 arg, then u32 words (sections 0-2; a newer radio adds words at
+   the end) or the sector's SHA-256 (32 bytes), never its bytes. RESTART (0xD2, control, oproto_link_near) u8 how; the radio's
+   answer is the same type, then it restarts unless how is OPROTO_RESTART_NOT_SAVED. */
+#define OPROTO_CAP2_DIAG        (1u << 0)
+#define OPROTO_DIAG_MAX         1020u
+enum { OPROTO_DIAG_START = 0, OPROTO_DIAG_KEYUP = 1, OPROTO_DIAG_STORE = 2, OPROTO_DIAG_SECTOR = 3 };
+enum { OPROTO_RESTART_SAVE = 0, OPROTO_RESTART_UNSAVED = 1, OPROTO_RESTART_NOT_SAVED = 2 };   /* 2: only from the radio, the save failed: no restart */
 
 /* Satellites (1.3, cap bit 25), the sets held in RAM only. SAT_LIST (0xAA) asks (empty) or gives u8 n, then per
    slot u8 present, u32 catalogue number, u32 epoch (Unix s), u8 name_len, name. SAT_SET (0xAB, control) u8 slot,
@@ -127,17 +139,37 @@ enum oproto_sat_state { OPROTO_SAT_OFF = 0, OPROTO_SAT_TRACK = 1, OPROTO_SAT_HEL
 #define OPROTO_SAT_STATE_MAX    7u
 enum oproto_sat_src { OPROTO_SAT_SRC_NONE = 0, OPROTO_SAT_SRC_GPS = 1, OPROTO_SAT_SRC_APP = 2 };
 
+/* The tuner memory (tuner-link-mem, cap bit 23). TUNER_MEM (0xA7) asks (empty) or gives u8 n (24), then per slot
+   u8 flags (OPROTO_TUNER_MEM_*), u8 band (0-11), u8 side, u8 inductor bits, u8 capacitor bits, u32 Hz (0 carried
+   over: anywhere on its band), u16 SWR x100 it was stored at; an empty slot all 0. TUNER_MEM_CLEAR (0xAF, control)
+   u8 slot (0-23) or OPROTO_TUNER_MEM_ALL: answered with TUNER_MEM, or ERROR 7 with the reason as detail
+   (OPROTO_TUNER_CLR_*; tuner.h's TUN_CLR_*) */
+#define OPROTO_TUNER_MEM_SLOTS  24u
+#define OPROTO_TUNER_MEM_ALL    0xFFu
+#define OPROTO_TUNER_MEM_ROW    11u
+#define OPROTO_TUNER_MEM_STORED 0x01u
+#define OPROTO_TUNER_MEM_CARRIED 0x02u
+#define OPROTO_TUNER_CLR_TX     1u
+#define OPROTO_TUNER_CLR_TUNING 2u
+#define OPROTO_TUNER_CLR_NONE   3u
+struct oproto_tuner_slot { uint8_t flags, band, side, l_mask, c_mask; uint32_t hz; uint16_t swr_x100; };
 enum oproto_err {
     OPE_OK = 0, OPE_UNKNOWN_TYPE = 1, OPE_BAD_LENGTH = 2, OPE_BAD_VALUE = 3, OPE_LISTEN_ONLY = 4,
     OPE_HELLO_FIRST = 5, OPE_VERSION = 6, OPE_BUSY = 7, OPE_WRONG_SIDE = 8, OPE_TX_REFUSED = 9, OPE_NOT_STORED = 10,
     OPE_RX_ONLY = 14,
     OPE_LINK_REFUSED = 15,
 };
+/* ERROR details: 15 about RESTART, not from a client near the radio (oproto_link_near); 7 about DIAG_GET, the sector was written */
+enum { OPROTO_WHY_NOT_NEAR = 1, OPROTO_WHY_SECTOR_WRITTEN = 1 };
 
 enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
 enum oproto_ptt_reason { OPP_OK = 0, OPP_TX_CHECK = 1, OPP_LISTEN_ONLY = 2, OPP_LAPSED = 3,
                          OPP_OTHER_SOURCE = 4, OPP_LINK_CLOSED = 5, OPP_OPERATOR = 6 };
 enum oproto_link_kind { OPL_USB = 0, OPL_BT = 1, OPL_LAN = 2 };
+/* Somebody is near the radio: its own USB cable or Bluetooth, never a network link. The one rule for an action that can
+ * leave the radio needing hands (RESTART today). It knows the link, not who is behind it: what relays frames for
+ * somebody else (the app's hub, #269's RELAY) refuses theirs itself. */
+bool oproto_link_near(uint8_t kind);
 enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5, OPS_GPS = 6 };
 
 #define OPROTO_MODE_MAX         7u
@@ -167,7 +199,7 @@ enum oproto_tag {
 #define OPROTO_DCS_INVERT       0x8000u /* DCS: the code's octal value in bits 0-8, bit 15 inverted */
 #define OPROTO_CHAN_RANGES      4u
 #define OPROTO_CHAN_POWERS      8u
-#define OPROTO_CHAN_STEP_MAX    25u     /* POWER_STEP: 0 as the VFO, 1-25 */
+#define OPROTO_CHAN_STEP_MAX    30u     /* POWER_STEP: 0 as the VFO, 1-30 (steps-30-fix: was 1-25) */
 #define OPROTO_TONES            55u
 #define OPROTO_DCS_CODES        104u
 extern const uint16_t oproto_tones[OPROTO_TONES];     /* 0.1 Hz; CHAN_INFO's tone bitmap indexes it */
@@ -223,7 +255,9 @@ enum oproto_key {                       /* the key map's names (firmware/keys/ke
 #define OPROTO_TS_CLEAR         0x02u   /* clear the queue first; with no text, cancel the send */
 #define OPROTO_SCALE_DBM        0x01u   /* SPECTRUM scale: calibrated dBm (0: dB relative to full scale) */
 
-struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; int16_t rit_hz, xit_hz; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0 */
+struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; int16_t rit_hz, xit_hz; uint8_t step_top, step_fm_top; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0; step_top, step_fm_top
+ * (steps-30-fix): STATE only, the highest step the radio offers outside FM and in FM, sent after RIT and XIT
+ * when step_top is not 0; 0 from an older radio (a client takes 25) */
 
 /* One message. Text, names, points and samples point into the frame they came from. */
 struct oproto_msg {
@@ -231,7 +265,8 @@ struct oproto_msg {
     union {
         struct { uint8_t major, minor; uint16_t max_payload; uint8_t name_len; const uint8_t *name; } hello;
         struct { uint8_t major, minor; uint16_t max_payload; uint8_t model, variant; uint32_t caps; uint8_t access;
-                 uint8_t name_len; const uint8_t *name; } hello_ack;   /* name: the release name (1.3), NULL from an older radio */
+                 uint8_t name_len; const uint8_t *name;
+                 uint32_t caps2; } hello_ack;   /* name: the release name (1.3), NULL from an older radio; caps2: 0 from an older radio */
         struct { uint32_t token; uint8_t counts; uint32_t too_big, bad_crc, bad_len, idle_drops; } ping;  /* PING, PONG; counts: PONG's 1.2 tail */
         struct { uint8_t code, about_type, about_seq, detail; } error;
         struct { uint8_t want; } control;
@@ -299,6 +334,8 @@ struct oproto_msg {
         struct { bool ask; uint8_t n; struct { uint8_t present, name_len; uint32_t cat, epoch_s; const uint8_t *name; } slot[OPROTO_SAT_SLOTS]; } sat_list;   /* SAT_LIST (ask: a client's) */
         struct { uint8_t slot, name_len; const uint8_t *name, *l1, *l2; } sat_set;   /* SAT_SET: l1, l2 69 bytes each */
         struct { uint8_t slot; } sat_clear;   /* SAT_CLEAR */
+        struct { bool ask; uint8_t n; struct oproto_tuner_slot slot[OPROTO_TUNER_MEM_SLOTS]; } tuner_mem;   /* TUNER_MEM (ask: a client's) */
+        struct { uint8_t slot; } tuner_mem_clear;   /* TUNER_MEM_CLEAR */
         struct { uint8_t action, slot, pos; uint32_t down_hz, up_hz; int32_t lat_e7, lon_e7, alt_dm; } sat_ctl;   /* SAT_CTL */
         struct { uint8_t state, slot, time_src, pos_src; uint16_t az_x10; int16_t el_x10; int32_t rate_mms, rx_hz, tx_hz;
                  uint32_t down_hz, up_hz, rise_s, peak_s, set_s; uint8_t peak_el; } sat_state;   /* SAT_STATE */
@@ -314,6 +351,8 @@ struct oproto_msg {
         struct { uint32_t offset; uint16_t len; } flash_read;                           /* FLASH_READ */
         struct { uint32_t offset; uint16_t len; const uint8_t *data; } flash_data;      /* FLASH_DATA: len bytes */
         struct { bool has_size; uint32_t size; } upd_get;                               /* UPDATE_GET: the size optional */
+        struct { uint8_t section, arg; uint16_t len; const uint8_t *data; } diag;       /* DIAG_GET; DIAG: len bytes */
+        struct { uint8_t how; } restart;                                                /* RESTART: OPROTO_RESTART_* */
     } u;
 };
 
@@ -376,6 +415,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 /* CRYPT_STATE (0xA5, crypt cap bit 19) pushed when it changes, after HELLO and on taking control:
    u8 on, u8 slot (0-3), u16 key id, u8 last receive (OPROTO_CRYPT_RX_*: cryptdata.h's kinds),
    u16 its key id, u8 its OWN ID (sealed only), u32 failed tags, u32 replays dropped */
+#define OPROTO_STATE_MAX        21u   /* steps-30-fix-4: STATE's longest payload, with the step, RIT and XIT and the step tops */
 #define OPROTO_CRYPT_STATE_LEN  16u
 #define OPROTO_CRYPT_RX_MAX     6u   /* 0 none, 1 clear, 2 sealed, 3 unknown id, 4 failed tag, 5 replay, 6 clear dropped */
 /* Hopping (1.3, cap bit 20): HOP_STATE (0xA4) pushed when it changes, after HELLO and on taking control */
@@ -409,6 +449,7 @@ enum oproto_hop_time { OPROTO_HOP_TIME_NONE = 0, OPROTO_HOP_TIME_GPS = 1, OPROTO
 enum oproto_js8_send { OPROTO_JS8_STOP = 0, OPROTO_JS8_MSG = 1, OPROTO_JS8_HB = 2, OPROTO_JS8_CQ = 3, OPROTO_JS8_AUTO = 4 };
 #define OPROTO_JS8_AUTO_MAX     0x7Fu
 #define OPROTO_JS8_TX_AUTO      0x01u   /* JS8_TX flags: an automatic reply */
+#define OPROTO_JS8_TX_AUTO_SHIFT 1u     /* JS8_TX flags bits 1-7: the automatic reply bits held (js8-auto-bit) */
 enum oproto_js8_table { OPROTO_JS8_ACTIVITY = 0, OPROTO_JS8_HEARTBEATS = 1, OPROTO_JS8_INBOX = 2 };
 struct oproto_js8_row { uint8_t cmd, flags; int8_t snr; uint16_t hz; uint32_t age_s; uint8_t ncall, ntext; const char *call, *text; };
 /* one JS8_TABLE row into p: its bytes, 0 when it doesn't fit or a field is too long */
@@ -477,7 +518,7 @@ struct oproto_link {
     const struct oproto_handlers *h;
     void *ctx;
     uint8_t kind, model, variant, access, hello, client_minor, push_seq;
-    uint32_t caps;
+    uint32_t caps, caps2;               /* caps2: the second capability word, set after oproto_link_init; sent after the release name */
     uint16_t client_max;
     const char *release;                /* the firmware's release name for HELLO_ACK (1.3); NULL: the 1.2 layout */
     uint32_t too_big;                   /* messages dropped: bigger than this client's max payload; in PONG to a 1.2 client */

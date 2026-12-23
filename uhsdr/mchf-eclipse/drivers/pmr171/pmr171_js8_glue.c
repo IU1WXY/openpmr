@@ -58,7 +58,7 @@ static uint32_t op_ms;                      /* the operator's last JS8_SEND: the
 static struct js8_tx tx;
 static volatile uint8_t tx_audio;           /* 0 off, 1 keyed for a send: silence, 2 the samples */
 static volatile uint8_t tx_done;            /* the frame's samples are all out */
-static struct { uint8_t run, i, n, stop; uint16_t wd_min; char text[JS8_TEXT_LEN]; } pushed_tx;
+static struct { uint8_t run, i, n, stop, autob; uint16_t wd_min; char text[JS8_TEXT_LEN]; } pushed_tx;
 static void auto_reply(const char *reply, uint32_t now);
 #endif
 
@@ -317,6 +317,9 @@ static bool usb_dig(void)
     return J && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && ts.tx_audio_source == TX_AUDIO_DIG;
 }
 
+/* TX on, or a key-up waiting, whoever asked: a message started now is built once TX is off (js8_run_start) */
+static bool keyed_now(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req; }
+
 int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, uint16_t n)
 {
     if (action == OPROTO_JS8_STOP) { js8_run_stop(&RUN, JS8R_S_LINK); return 0; }
@@ -336,7 +339,7 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     memcpy(text, t, n);
     text[n] = 0;
     station(call, grid);
-    if (js8_run_start(&RUN, sub, action, call, grid, value, text, pmr171_ft8_wd, op_ms) != JS8R_OK) return OPE_BAD_VALUE;
+    if (js8_run_start(&RUN, sub, action, call, grid, value, text, pmr171_ft8_wd, op_ms, keyed_now()) != JS8R_OK) return OPE_BAD_VALUE;
     run_lsb = ts.dmod_mode == DEMOD_LSB;
     run_port = port;
     last_hz = value;
@@ -351,7 +354,7 @@ static void auto_reply(const char *reply, uint32_t now)
         || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return;
     char call[12], grid[5];
     station(call, grid);
-    if (js8_run_start(&RUN, sub, JS8R_TEXT, call, grid, last_hz, reply, pmr171_ft8_wd, op_ms) == JS8R_OK) { RUN.autoreply = 1; run_lsb = ts.dmod_mode == DEMOD_LSB; }
+    if (js8_run_start(&RUN, sub, JS8R_TEXT, call, grid, last_hz, reply, pmr171_ft8_wd, op_ms, keyed_now()) == JS8R_OK) { RUN.autoreply = 1; run_lsb = ts.dmod_mode == DEMOD_LSB; }
 }
 
 int Pmr171Js8_TxMsg(struct oproto_msg *m)
@@ -361,7 +364,7 @@ int Pmr171Js8_TxMsg(struct oproto_msg *m)
     m->u.js8_tx.frame = (uint8_t)(RUN.n ? RUN.i + 1u : 0u);
     m->u.js8_tx.frames = RUN.n;
     m->u.js8_tx.stop = RUN.stop;
-    m->u.js8_tx.flags = RUN.autoreply ? OPROTO_JS8_TX_AUTO : 0u;
+    m->u.js8_tx.flags = (uint8_t)((RUN.autoreply ? OPROTO_JS8_TX_AUTO : 0u) | ((unsigned)auto_bits << OPROTO_JS8_TX_AUTO_SHIFT));
     m->u.js8_tx.hz = RUN.hz;
     m->u.js8_tx.wd_s = (uint16_t)js8_run_wd_left(&RUN, HAL_GetTick());
     m->u.js8_tx.len = (uint16_t)slen(RUN.text, OPROTO_JS8_TEXT_MAX);
@@ -426,15 +429,15 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
         break;
     }
     if (js8_run_audio_free(&RUN, &in)) tx_audio = 0;
-    /* JS8_TX to the links when it changes (the watchdog by the minute) */
+    /* JS8_TX to the links when it changes (the watchdog by the minute, the automatic reply bits too) */
     const uint16_t wd_min = (uint16_t)((js8_run_wd_left(&RUN, now) + 59u) / 60u);
     if (pushed_tx.run != RUN.run || pushed_tx.i != RUN.i || pushed_tx.n != RUN.n || pushed_tx.stop != RUN.stop
-        || pushed_tx.wd_min != wd_min || strcmp(pushed_tx.text, RUN.text) != 0) {
+        || pushed_tx.autob != auto_bits || pushed_tx.wd_min != wd_min || strcmp(pushed_tx.text, RUN.text) != 0) {
         struct oproto_msg m;
         Pmr171Js8_TxMsg(&m);
         if (Pmr171Oproto_PushFt8(&m) != 0) {        /* -1: no link wants it; else wait for room */
             pushed_tx.run = RUN.run; pushed_tx.i = RUN.i; pushed_tx.n = RUN.n; pushed_tx.stop = RUN.stop;
-            pushed_tx.wd_min = wd_min;
+            pushed_tx.autob = auto_bits; pushed_tx.wd_min = wd_min;
             memcpy(pushed_tx.text, RUN.text, sizeof pushed_tx.text);
         }
     }

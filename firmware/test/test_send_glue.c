@@ -27,18 +27,21 @@ void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; ts.txrx_m
 bool CatDriver_CatPttActive(void) { return false; }
 int Pmr171Oproto_PttActive(void) { return 0; }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && in_ctl[port]; }
-int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { (void)m; return 1; }
+static int tx_pushes, push_flags, reply_flags;   /* JS8_TX to the links, and its flags in the last push and reply */
+int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
 int Pmr171Vox_Holding(void) { return 0; }
+static int keyer_hold;
+int Pmr171Keyer_Holding(void) { return keyer_hold; }
 static int crypt_on, crypt_refused;
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; if (!crypt_on) return 0; crypt_refused++; return 1; }
 
 /* the link's JS8_SEND, as pmr171_oproto_glue.c handles it */
 static struct { bool ft8_on; } ports[2], *P = ports;
 static void send_error(uint8_t e, uint8_t type, uint8_t seq) { (void)type; (void)seq; err = e; }
-__attribute__((unused)) static void reply_send(const struct oproto_msg *a, uint8_t seq) { (void)a; (void)seq; replied++; }
+__attribute__((unused)) static void reply_send(const struct oproto_msg *a, uint8_t seq) { (void)seq; replied++; if (a->type == OP_JS8_TX) reply_flags = a->u.js8_tx.flags; }
 static void dispatch(const struct oproto_msg *m, uint8_t seq)
 {
     switch (m->type) {
@@ -112,6 +115,16 @@ static void test_ft8(void)
     ts.tx_disable = 0;
     pass(45000);
     CHECK(requests == r0, "FT8: not retried after the refusal");
+
+    /* a voice keyer clip holds TX: FT8 counts it as another source and doesn't key over it */
+    keyer_hold = 1;
+    CHECK((Pmr171Ft8_Others() & 2u) != 0u, "a keyer clip is another source");
+    (void)ft8_cq();
+    pass(31000);
+    CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "FT8: nothing keys while a keyer clip holds TX");
+    keyer_hold = 0;
+    (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+    pass(10);
 
     pmr171_ft8_wd = 1;
     const uint32_t t0 = now_ms;
@@ -217,6 +230,16 @@ static void test_js8(void)
     CHECK(RUN.run == JS8R_IDLE, "no reply with the setting off");
     CHECK(js8_send(1, OPROTO_JS8_AUTO, OPROTO_JS8_AUTO_MAX + 1u, "") == OPE_BAD_VALUE, "bad automatic bits");
     CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "automatic replies on from link 1");
+    /* js8-auto-bit: JS8_TX flags bits 1-7 are the bits held, in the answer and pushed to every link as they change */
+    CHECK((reply_flags & 0xFE) == 0x02, "the answer reports SNR? on: flags %#x", reply_flags);
+    int p0 = tx_pushes;
+    pass(10);
+    CHECK(tx_pushes == p0 + 1 && (push_flags & 0xFE) == 0x02, "the change pushed: %d, flags %#x", tx_pushes - p0, push_flags);
+    p0 = tx_pushes;
+    pass(10);
+    CHECK(tx_pushes == p0, "pushed once, not again");
+    struct oproto_msg q;
+    CHECK(Pmr171Js8_TxMsg(&q) && (q.u.js8_tx.flags & 0xFE) == 0x02, "JS8_TX after HELLO reports them: %#x", q.u.js8_tx.flags);
     in_ctl[1] = 0;
     auto_reply("K1ABC SNR?", now_ms);
     CHECK(RUN.run == JS8R_IDLE, "no reply with the link down");
@@ -236,7 +259,98 @@ static void test_js8(void)
     pass(31000);
     CHECK(requests == r0, "the reply is not retried");
     in_ctl[1] = 1;
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, OPROTO_JS8_AUTO_MAX, "") == 0 && (reply_flags & 0xFE) == 0xFE, "all on reported: %#x", reply_flags);
+    CHECK((reply_flags & 0x01) == 0x01, "the automatic reply flag kept beside them: %#x", reply_flags);
+    p0 = tx_pushes;
     CHECK(js8_send(1, OPROTO_JS8_AUTO, 0, "") == 0 && auto_bits == 0, "automatic replies off");
+    CHECK((reply_flags & 0xFE) == 0, "off reported: %#x", reply_flags);
+    pass(10);
+    CHECK(tx_pushes == p0 + 1 && (push_flags & 0xFE) == 0, "off pushed: %d, flags %#x", tx_pushes - p0, push_flags);
+}
+
+/* review-352 M2: a JS8 message is never built while the radio is keyed (its word search would hold up the pass's SWR
+ * and TX timer checks). The Makefile links js8_build through here (--wrap) to count the builds and the keyed ones. */
+static int builds, keyed_builds;
+int __real_js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char *text, struct js8_air *out, int max);
+int __wrap_js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char *text, struct js8_air *out, int max);
+int __wrap_js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char *text, struct js8_air *out, int max)
+{
+    builds++;
+    if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req) keyed_builds++;
+    return __real_js8_build(s, mycall, mygrid, text, out, max);
+}
+static void js8_on_air(void)
+{
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL THIS IS A TEST OF JS8 FROM THE RADIO") == 0 && until_keyed(16000), "a JS8 message keyed");
+    pass(1000);
+    CHECK(RUN.run == JS8R_SENDING, "and on the air");
+    builds = keyed_builds = 0;
+}
+static void test_js8_replace(void)
+{
+    static const char second[] = "K1ABC HELLO THERE HOW ARE YOU TODAY";
+    struct js8_air want[JS8R_FRAMES];
+    pmr171_ft8_mode = 3;
+    pass(50);
+    const int n = __real_js8_build(JS8_NORMAL, "VE1ABC", "FN74", second, want, (int)JS8R_FRAMES);
+    CHECK(n >= 3, "the second message: %d frames", n);
+
+    js8_on_air();
+    int r0 = requests, o0 = offs;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1200, second) == 0, "a send over the one on the air taken");
+    CHECK(builds == 0, "not built in the command, the radio still keyed: %d", builds);
+    pass(10);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && offs == o0 + 1 && !Pmr171Js8_Keyed(), "the one on the air ends on the next pass");
+    pass(30);
+    CHECK(builds == 1 && keyed_builds == 0 && RUN.run == JS8R_WAIT, "built once, in RX: %d, keyed %d", builds, keyed_builds);
+    bool same = RUN.n == n && RUN.hz == 1200 && !strcmp(RUN.text, second);
+    for (int i = 0; i < n && same; i++) same = !strcmp(RUN.air[i].text, want[i].text) && RUN.air[i].i3 == want[i].i3;
+    CHECK(same, "the frames are the message's, %d of %d", RUN.n, n);
+    pass((n + 2) * 15000);
+    CHECK(requests == r0 + n && RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_DONE, "each frame sent once: %d of %d, stop %d", requests - r0, n, RUN.stop);
+
+    /* a heartbeat over a message */
+    js8_on_air();
+    r0 = requests;
+    CHECK(js8_send(0, OPROTO_JS8_HB, 1500, "") == 0, "a heartbeat over the one on the air taken");
+    pass(31000);
+    CHECK(requests == r0 + 1 && RUN.stop == JS8R_S_DONE && !strcmp(RUN.text, "HEARTBEAT FN74"), "the heartbeat sent once: %d, stop %d", requests - r0, RUN.stop);
+
+    /* stopped before it is built: unkeyed, never built, nothing keys */
+    js8_on_air();
+    r0 = requests;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, second) == 0 && js8_send(0, OPROTO_JS8_STOP, 0, "") == 0, "replaced, then stopped");
+    pass(10);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && RUN.stop == JS8R_S_LINK, "unkeyed at once, stop %d", RUN.stop);
+    pass(31000);
+    CHECK(requests == r0 && builds == 0, "nothing built or keyed after the stop: %d, %d", builds, requests - r0);
+
+    /* a text that doesn't build: the one on the air ends, a stop says so, nothing keys */
+    js8_on_air();
+    r0 = requests;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "\x01\x02") == 0, "a text that won't build, over the one on the air");
+    pass(31000);
+    CHECK(requests == r0 && keyed_builds == 0 && ts.txrx_mode == TRX_MODE_RX && RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_REFUSED,
+          "refused, nothing keyed: %d, stop %d", requests - r0, RUN.stop);
+
+    /* another's TX on (nothing of JS8's): not built until it ends */
+    builds = keyed_builds = 0;
+    ts.txrx_mode = TRX_MODE_TX;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, second) == 0, "a send while someone else's TX is on");
+    pass(500);
+    CHECK(builds == 0, "not built while that TX is on: %d", builds);
+    ts.txrx_mode = TRX_MODE_RX;
+    pass(30);
+    CHECK(builds == 1 && keyed_builds == 0 && RUN.n == n, "built once it ends: %d, keyed %d", builds, keyed_builds);
+    CHECK(js8_send(0, OPROTO_JS8_STOP, 0, "") == 0, "stopped");
+    pass(10);
+
+    /* from RX, as before: built in the command, a text that doesn't build refused there */
+    builds = 0;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "\x01\x02") == OPE_BAD_VALUE, "from RX a text that won't build: ERROR 3");
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, second) == 0 && RUN.n == n && builds == 2, "from RX built at once");
+    CHECK(js8_send(0, OPROTO_JS8_STOP, 0, "") == 0, "stopped");
+    pass(10);
 }
 #endif
 
@@ -331,6 +445,7 @@ int main(void)
     test_ft8();
     test_panel_ft8();
     test_js8();
+    test_js8_replace();
     test_crypt();
     test_lsb();
 #endif
