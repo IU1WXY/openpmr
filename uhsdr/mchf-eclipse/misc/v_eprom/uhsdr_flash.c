@@ -977,7 +977,7 @@ void Pmr171Flash_StoreDiag(uint32_t w[PMR171_STORE_DIAG_WORDS])
     {
         w[i] = pmr171_store_state[i];
     }
-    w[4] = (uint32_t)pmr171_page_state(PAGE0) | (uint32_t)pmr171_page_state(PAGE1) << 8 | (page & 0xFFu) << 16;
+    w[4] = (uint32_t)pmr171_page_state(PAGE0) | (uint32_t)pmr171_page_state(PAGE1) << 8 | (page == NO_VALID_PAGE ? 0xFFu : page) << 16;
     w[5] = (page == NO_VALID_PAGE ? 0u : pmr171_next_free_slot((uint8_t)page) - PMR171_SLOT_FIRST)
          | (PMR171_SLOTS - PMR171_SLOT_FIRST) << 16;
     w[6] = Pmr171Flash_EccCount();
