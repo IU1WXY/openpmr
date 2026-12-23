@@ -5400,8 +5400,8 @@ static bool UiDriver_SaveConfiguration()
 /* The settings as the power-off save writes them, for a restart that skips it (pmr171_fwupdate_glue.c). */
 bool UiDriver_SaveForRestart(void)
 {
-	bool ok = UiDriver_SaveConfiguration();
-	ok = UiConfiguration_SaveEepromValues() == 0 && ok;
+	UiDriver_SaveConfiguration();
+	bool ok = UiConfiguration_SaveEepromValues() == 0;   // the last full save tells: it writes what an earlier one lost
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 	Pmr171Chan_PowerOff();     // a channel save still waiting, and a waiting erase
 #endif
