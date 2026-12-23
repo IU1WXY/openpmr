@@ -17,6 +17,7 @@ uint16_t Pmr171ModeKey_BandNew(uint16_t dm, uint32_t hz);   /* ssb-band-side: Ba
 uint16_t Pmr171ModeKey_BandSide(unsigned h, uint16_t dm, uint32_t hz);   /* ssb-band-side: SideAt, voice SSB on the band's side */
 uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);   /* sideband-auto-2: as BandDemod, for mode h taken before */
 uint32_t Pmr171ModeKey_SsbSide(uint32_t hz);   /* sideband-auto-2: UHSDR's auto LSB/USB, from uk_sb_rows */
+void Pmr171ModeKey_DigiFlip(void);   /* sb-rtty: the DIGI side toggled, noted as the pick */
 unsigned Pmr171ModeKey_Now(void);     /* the uk_mode heard, UK_MODES for one not in the list */
 int Pmr171ModeKey_Set(unsigned mode); /* 0: refused (sending or tuning, as UHSDR's own MODE); 1 set;
                                         2 set, a digital mode with no usual frequency here: tuned as it was */

@@ -501,7 +501,8 @@ const uk_sb_row_t uk_sb_rows[] = {
     { SBM(LSB) | SBM(USB) | SBM(SSTV),   5250000u,    5450000u, 0 },   /* 60 m: USB, the plan's exception */
     { SBM(LSB) | SBM(USB) | SBM(SSTV),         0u,    9999999u, 1 },   /* below 10 MHz: LSB */
     { SBM(LSB) | SBM(USB) | SBM(SSTV),  10000000u, 0xFFFFFFFFu, 0 },   /* 10 MHz and up: USB */
-    { SBM(RTTY),                               0u, 0xFFFFFFFFu, 0 },   /* no fetched source settles it: USB, as before */
+    { SBM(RTTY),                         1800000u,   29999999u, 1 },   /* sb-rtty (the owner, 22 Dec 2026, Q100): LSB on 160 m to 10 m */
+    { SBM(RTTY),                               0u, 0xFFFFFFFFu, 0 },   /* and USB from 6 m up */
     { SBM(FT8) | SBM(FT4) | SBM(JS8) | SBM(WSPR) | SBM(OLIVIA) | SBM(PSK) | SBM(DIGI) | SBM(FDV)
       | SBM(NAVTEX) | SBM(DSC) | SBM(HELL) | SBM(WEFAX),     0u, 0xFFFFFFFFu, 0 },   /* data: USB */
 };

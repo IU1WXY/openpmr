@@ -3123,7 +3123,11 @@ uint32_t RadioManagement_NextAlternativeDemodMode(uint32_t loc_mode)
         }
         break;
     case DEMOD_DIGI:
+#ifdef PMR171_BOARD
+        Pmr171ModeKey_DigiFlip();   /* sb-rtty: the flip is the mode's pick (sb_mem) at once */
+#else
         ts.digi_lsb = !ts.digi_lsb;
+#endif
         break;
     case DEMOD_FM:
         // toggle between narrow and wide fm

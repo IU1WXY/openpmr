@@ -118,7 +118,7 @@ static int sb_now(unsigned h)
 
 /* sideband-free part 3: the side mode m starts on, set where UHSDR keeps it: the user's last pick, else
  * (sideband-auto) uk_sb_rows' side for the band, not noted as a pick; not UHSDR's side by frequency. The
- * demod's modes: Set's own. */
+ * demod's modes: Set's own. sb-rtty: RTTY's row is LSB on the HF bands. */
 static void sb_start(unsigned m, uint32_t hz)
 {
     const int k = uk_sb_kind(m);
@@ -141,6 +141,15 @@ void Pmr171ModeKey_DigiStart(void)
 #ifdef USE_FREEDV
     else if (ts.digital_mode == DigitalMode_FreeDV) sb_start(UK_MD_FDV, df.tune_new);
 #endif
+}
+
+/* sb-rtty: UHSDR's other-side toggle in DIGI (RadioManagement_NextAlternativeDemodMode: the SIDEBAND action,
+ * channel mode's MODE held): the side flips and is the mode's pick at once, so a band change, the A/B swap or
+ * a CAT mode set before the next look keeps it */
+void Pmr171ModeKey_DigiFlip(void)
+{
+    ts.digi_lsb = !ts.digi_lsb;
+    (void)Pmr171ModeKey_Now();
 }
 
 /* sb-poweroff: after the settings load (UiConfiguration_LoadEepromValues), the picks saved at power off back in
@@ -286,7 +295,7 @@ int Pmr171ModeKey_Set(unsigned m)
     }
     Pmr171Ft8_SetMode(uk_mode_523(m, last_ft, last_js));
     pmr171_decoder = uk_mode_dec(m, d.hz ? d.hz : hz);   /* 0 stops the one running */
-    sb_start(m, d.hz ? d.hz : hz);   /* sideband-auto-2: at the dial moved to; RTTY, PSK, plain DIGI, FreeDV: the user's last side, USB until the first pick; CW: its one side */
+    sb_start(m, d.hz ? d.hz : hz);   /* RTTY, PSK, plain DIGI, FreeDV: the user's last side, the recommended one until the first pick; CW: its one side */
     if (dm == DEMOD_DIGI)
     {
         if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig)
