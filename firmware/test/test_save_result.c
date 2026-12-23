@@ -94,6 +94,36 @@ static unsigned notes;
 __attribute__((unused)) static void UiDriver_ShowTxProtect(const char *txt) { (void)txt; (void)ui_note; notes++; }
 #include SR_AUTO_C                       /* ui_driver.c's autosave */
 
+/* Power off and the update's save (ui_driver.c), on the real save: the first off_bad runs lose a write */
+enum { Black, White, Blue, Blue2, Red, Green };
+struct sr_lay { struct { int x, y, w, h; } full; };
+static const struct sr_lay sr_lay;
+static struct { const struct sr_lay *Slayout; } sd = { &sr_lay };
+static unsigned off_bad, off_saves, off_said;
+static uint16_t off_save(void)
+{
+    off_saves++;
+    bad_all = off_bad ? HAL_ERROR : 0;
+    if (off_bad) off_bad--;
+    const uint16_t r = UiConfiguration_SaveEepromValues();
+    bad_all = 0;
+    return r;
+}
+static void UiLcdHy28_PrintTextCentered(int x, int y, int w, const char *t, int fg, int bg, int font)
+{
+    (void)x; (void)y; (void)w; (void)fg; (void)bg; (void)font;
+    if (strcmp(t, "Settings were not saved") == 0) off_said++;
+}
+static void UiSpectrum_Clear(void) { }
+static void Codec_MuteDAC(bool on) { (void)on; }
+static void Pmr171Tuner_PowerOff(void) { }
+__attribute__((unused)) static void off_delay(uint32_t ms) { (void)ms; }
+#define UiConfiguration_SaveEepromValues off_save
+#define HAL_Delay off_delay
+#include SR_OFF_C                        /* ui_driver.c's power off and SaveForRestart */
+#undef HAL_Delay
+#undef UiConfiguration_SaveEepromValues
+
 /* ---- the cases ---- */
 static void sr_values(uint16_t k)        /* every value a new one */
 {
@@ -277,6 +307,42 @@ static void case_year(void)
     CHECK((long)notes <= e);   /* only at a page's end, where the autosave has no room until a power-off save */
 }
 
+static uint32_t sr_u32(uint16_t hi, uint16_t lo)
+{
+    uint16_t h = 0, l = 0;
+    return Flash_ReadVariable(hi, &h) == 0 && Flash_ReadVariable(lo, &l) == 0 ? (uint32_t)h << 16 | l : 0xFFFFFFFFu;
+}
+/* review-next-image M3: a save ends a CAT band, and power off and the update save two or three times: the CAT frequency
+ * must never be stored as the VFO's own, nor as the one the radio starts on */
+static void case_cat_band(void)
+{
+    const uint32_t own = 7100000u, cat = 7074000u;
+    for (int off = 0; off < 2; off++) for (unsigned bad = 0; bad <= 2; bad++)
+    {
+        CHECK(sr_start());
+        const uint32_t start = sr_u32(EEPROM_FREQ_HIGH, EEPROM_FREQ_LOW);
+        vfo[VFO_A].band[1] = (VfoReg){ own, 2, 0 };
+        df.tune_new = cat; ts.dmod_mode = 4; ts.cat_band_index = 1;
+        off_bad = bad; off_saves = off_said = 0;
+        if (off) UiDriver_PowerDownCleanup(true); else UiDriver_SaveForRestart();
+        CHECK(off_saves == (bad ? 3u : 2u) && off_said == 0);
+        CHECK(vfo[VFO_A].band[1].dial_value == own && vfo[VFO_A].band[1].decod_mode == 2);
+        CHECK(sr_u32(EEPROM_BAND0_FREQ_HIGH_A + 1, EEPROM_BAND0_FREQ_LOW_A + 1) == own);
+        CHECK(sr_u32(EEPROM_FREQ_HIGH, EEPROM_FREQ_LOW) == start);
+
+        /* no CAT band: the dial is the VFO's own, and is stored */
+        CHECK(sr_start());
+        df.tune_new = cat; off_bad = bad;
+        if (off) UiDriver_PowerDownCleanup(true); else UiDriver_SaveForRestart();
+        CHECK(sr_u32(EEPROM_BAND0_FREQ_HIGH_A + 1, EEPROM_BAND0_FREQ_LOW_A + 1) == cat);
+        CHECK(sr_u32(EEPROM_FREQ_HIGH, EEPROM_FREQ_LOW) == cat && ts.cat_band_index == 255);
+    }
+    CHECK(sr_start());
+    ts.cat_band_index = 1; s_u16 = 77; off_bad = 3; off_said = 0;
+    UiDriver_PowerDownCleanup(true);
+    CHECK(off_said == 1);                /* every try failed: said */
+}
+
 static const struct { const char *name; void (*fn)(void); } sr_cases[] =
 {
     { "a save that works says so, and writes nothing twice", case_all_ok },
@@ -288,6 +354,7 @@ static const struct { const char *name; void (*fn)(void); } sr_cases[] =
     { "a value set back after a save that half landed is saved", case_set_back },
     { "no room for the autosave: told once, the power-off save works", case_no_room },
     { "a year with nothing wrong: no erase but the page fills", case_year },
+    { "power off and the update on a CAT band: the VFO keeps its own frequency", case_cat_band },
 };
 int main(void)
 {
