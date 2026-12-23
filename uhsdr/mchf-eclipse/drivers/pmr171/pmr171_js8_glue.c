@@ -49,6 +49,7 @@ static bool list_pending;
 static struct js8_msg q[JS8_QMSG];
 static int qn;
 static uint32_t q_lost;
+volatile pmr171_js8diag_t pmr171_js8diag __attribute__((used)) = { .magic = PMR171_JS8DIAG_MAGIC };
 #ifndef PMR171_RX_ONLY
 static struct js8_run RUN;
 static int run_port = -1, auto_port = -1;   /* the link that started the message; the one that set the automatic replies */
@@ -192,10 +193,28 @@ static void push_msg(void)
     memmove(q, q + 1, (size_t)qn * sizeof q[0]);
 }
 
+static void diag_tick(void)
+{
+    struct js8_stats s;
+    js8_stats(J, &s);
+    pmr171_js8diag.sub = sub;
+    pmr171_js8diag.slots = s.slots + s.missed_slots;
+    pmr171_js8diag.decoded = s.decoded_slots;
+    pmr171_js8diag.lost = s.lost_slots;
+    pmr171_js8diag.late = s.late_slots;
+    pmr171_js8diag.dropped = s.dropped_slots;
+    pmr171_js8diag.cut = s.cut_slots;
+    pmr171_js8diag.shorted = s.short_slots;
+    pmr171_js8diag.missed = s.missed_slots;
+    pmr171_js8diag.hurried = s.hurried_slots;
+    pmr171_js8diag.slice_max = slice_max;
+}
+
 void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
 {
     if (!J) return;
     js8_set_offset(J, off + drift);
+    diag_tick();
     t_now = (int64_t)now + off + drift;
     if (tx) js8_cut(J, (int64_t)now);              /* TX in a slot: it is dropped, not decoded short */
     if (list_pending) push_list();                  /* one push a pass: the list, then the messages */

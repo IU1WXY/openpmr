@@ -145,9 +145,13 @@ struct js8 {
     kiss_fftr_cfg fft;
     uint8_t *wf;                   /* nsteps x nbins, 0.5 dB a count */
     uint8_t *pre;                  /* npre x nbins, a ring: the next slot's rows while the last one decodes */
-    uint32_t fill, row, npre;
+    uint32_t row, npre;
     int state;
     int64_t cur_slot, poll_slot, ready_slot;
+    bool begun, run;      /* a slot has started; cur_slot has not ended */
+    int64_t t0_ms, slot_off;   /* cur_slot's start on the local clock, and the UTC offset it was found with */
+    uint32_t pos;         /* samples into cur_slot */
+    uint32_t silent;      /* its rows whose samples never came */
     bool decode_told;
     bool aside;           /* cur_slot fills into pre: the last slot is still READY */
     bool hurry;           /* its rows passed npre (period/12): the decode under way ends at its next slice */
@@ -163,16 +167,29 @@ struct js8 {
     int bp_it, bp_best;   /* its next pass, the fewest checks failed so far */
     int bp_last, bp_flat; /* the checks its last pass failed; the passes since that last fell */
     uint8_t cw[174];
-    bool cut;             /* TX cut cut_slot: what is left of it is dropped */
-    int64_t cut_slot;
+    bool cut;             /* TX at cut_ms (local): what is left of its slot is dropped */
+    int64_t cut_ms;
     struct js8_stats st;
 };
 
 void js8_cfg_default(struct js8_cfg *c, enum js8_sub s)
 {
     memset(c, 0, sizeof *c);
-    c->sub = s; c->f_min = 200; c->f_max = 3000; c->max_candidates = 60; c->ldpc_iters = 30; c->min_score = 8;
+    c->sub = s; c->f_min = 200; c->f_max = 3000; c->max_candidates = JS8_CANDS; c->ldpc_iters = 30; c->min_score = 8;
 }
+
+/* What js8_open takes, by the compiler's own sizes: a build in which a submode the radio opens doesn't fit its arena
+ * stops here (Ultra is the host's only). test_js8 checks it against what is taken. */
+#define UP8(n)              (((n) + 7u) & ~(size_t)7u)
+#define BINS(nfft, fos)     (3000u * (nfft) / JS8_RATE + 8u * (fos) - 200u * (nfft) / JS8_RATE)
+#define FFT_BYTES(nfft)     (3u * sizeof(void *) + 66u * sizeof(int) + sizeof(kiss_fft_cpx) * ((nfft) / 2u + (nfft) / 2u * 3u / 2u))   /* kiss_fftr.c */
+#define WANT(nsps, fos, ms) (UP8(sizeof(struct js8)) + UP8((nsps) * (fos) * sizeof(float)) + UP8(((nsps) * (fos) + 2u) * sizeof(float)) + \
+    UP8(FFT_BYTES((nsps) * (fos))) + UP8((ms) * 24u / (nsps) * BINS((nsps) * (fos), fos)) + UP8(JS8_CANDS * sizeof(struct cand)) + \
+    174u * 4u * sizeof(float) + UP8(87u * 7u * sizeof(float)) + UP8(JS8_MAX_DECODES * sizeof(struct js8_rx)) + (ms) * 24u / (nsps) / 12u * BINS((nsps) * (fos), fos))
+static const uint32_t want[JS8_NSUB] = { WANT(1920u, 2u, 15000u), WANT(1200u, 2u, 10000u), WANT(600u, 2u, 6000u), WANT(3840u, 1u, 30000u), WANT(384u, 2u, 4000u) };
+#define FITS(s) _Static_assert(s <= JS8_ARENA_BYTES - 2u * ARENA_GUARD_SIZE, "JS8 doesn't fit the mode arena")
+FITS(WANT(1920u, 2u, 15000u)); FITS(WANT(1200u, 2u, 10000u)); FITS(WANT(600u, 2u, 6000u)); FITS(WANT(3840u, 1u, 30000u));
+size_t js8_arena_want(enum js8_sub s) { return (unsigned)s < JS8_NSUB ? want[s] : 0u; }
 
 static void *take(struct js8 *e, size_t n, enum arena_rc *rc)
 {
@@ -219,12 +236,12 @@ struct js8 *js8_open(struct arena *a, const struct js8_cfg *c, enum arena_rc *rc
 enum arena_rc js8_close(struct js8 *e) { return arena_release(e->a, ARENA_JS8); }
 void js8_set_offset(struct js8 *e, int64_t offset_ms) { e->cfg.offset_ms = offset_ms; }
 
-/* As fx_engine.c's: a cut drops the slot TX keyed in and the one before it, no further back, so the slots that start
- * again near 0 at midnight (the UTC offset drops by a day) decode after a cut from before it. */
+/* As fx_engine.c's: a cut drops the slot TX keyed in and the one before it, no further back. By the local clock, which
+ * midnight doesn't move. */
 #define CUT_BACK 2
-static bool cut_covers(const struct js8 *e, int64_t slot)
+static bool cut_covers(const struct js8 *e, int64_t t0_ms)
 {
-    return e->cut && slot <= e->cut_slot && e->cut_slot - slot < CUT_BACK;
+    return e->cut && t0_ms <= e->cut_ms && e->cut_ms - t0_ms < CUT_BACK * (int64_t)e->si->period_ms;
 }
 
 /* A slot that starts while the last one waits for its decode (on the radio the decode runs into the next slot) fills
@@ -234,22 +251,48 @@ static bool cut_covers(const struct js8 *e, int64_t slot)
  * at its next slice with what it has (best first), so the slot is kept (js8-slots-3: on the radio a slot with frames
  * decoded 1.6-1.8 s into the next). Past the late rule (a main loop stalled) the slot is still dropped and counted. */
 static bool past_late(const struct js8 *e) { return (uint64_t)e->row * e->step * 10u > (uint64_t)e->si->period_ms * 12u; }
+static bool filling(const struct js8 *e) { return e->state == ST_FILL || e->aside; }
 
-static void begin_slot(struct js8 *e, int64_t slot, int64_t into_ms)
+/* the slot that fills is given up: the one that waits for its decode, if any, keeps its time */
+static void drop_filling(struct js8 *e)
 {
+    if (e->aside) e->aside = false; else e->state = ST_SKIP;
+    e->hurry = false;
+}
+
+/* The samples of a slot are counted from its start, as in fx_engine.c: the ring's times are to the millisecond, so only
+ * a sample's time this far from the count's means that samples are missing. */
+#define SLIP_MS 20
+
+/* the slot that the sample at local t_ms is in starts; or the samples to pass over, when it is one that ended already
+ * (the clock stepped back) */
+static uint32_t begin_slot(struct js8 *e, int64_t t_ms)
+{
+    const int64_t P = e->si->period_ms, utc = t_ms + e->cfg.offset_ms;
+    const int64_t slot = js8_slot_of(e->cfg.sub, utc + SLIP_MS), into = utc - slot * P, t0 = t_ms - into;
+    if (e->begun && slot == e->cur_slot) return (uint32_t)((P - into) * 12);
+    if (e->begun) {                           /* whole slots with no sample at all: TX, or a stall */
+        const int64_t k = (t0 - e->t0_ms + P / 2) / P - 1;
+        if (k > 0) e->st.missed_slots += (uint32_t)k;
+    }
     const bool busy = e->state == ST_READY;   /* the last one still waits: this one fills aside */
+    e->begun = e->run = true;
     e->cur_slot = slot;
+    e->t0_ms = t0;
+    e->slot_off = e->cfg.offset_ms;
+    e->pos = into > 0 ? (uint32_t)into * 12u : 0u;
+    e->row = e->pos / e->step;
+    e->silent = 0;
     e->st.slots++;
     e->aside = false;
     e->hurry = false;
-    if (cut_covers(e, slot)) { if (!busy) e->state = ST_SKIP; e->st.cut_slots++; return; }
+    if (cut_covers(e, t0)) { if (!busy) e->state = ST_SKIP; e->st.cut_slots++; return 0; }
     memset(e->hist, 0, e->nfft * sizeof(float));
-    e->fill = 0;
-    e->row = (uint32_t)(into_ms * 12 / e->step);
-    if (into_ms * 10 > e->si->period_ms || e->row >= e->nsteps) { if (!busy) e->state = ST_SKIP; e->st.late_slots++; return; }
-    if (busy) { e->aside = true; memset(e->pre, 0, (size_t)e->npre * e->nbins); return; }
+    if (into * 10 > P) { if (!busy) e->state = ST_SKIP; e->st.late_slots++; return 0; }
+    if (busy) { e->aside = true; memset(e->pre, 0, (size_t)e->npre * e->nbins); return 0; }
     memset(e->wf, 0, (size_t)e->row * e->nbins);
     e->state = ST_FILL;
+    return 0;
 }
 
 /* the decode ended: the slot filling aside moves to wf and fills on */
@@ -262,43 +305,85 @@ static void move_aside(struct js8 *e)
     e->state = ST_FILL;
 }
 
-static void do_row(struct js8 *e)
+/* the next row: the spectrum of hist, or silence for one whose samples never came */
+static void put_row(struct js8 *e, bool heard)
 {
-    if (e->aside && past_late(e)) { e->aside = false; e->hurry = false; e->st.dropped_slots++; return; }   /* the decode ran too long */
+    if (e->aside && past_late(e)) { drop_filling(e); e->st.dropped_slots++; return; }   /* the decode ran too long */
     if (e->aside && e->row >= e->npre) e->hurry = true;   /* the ring wraps from here: the decode ends at its next slice */
-    const float k = 6.28318531f / (float)e->nfft;
-    for (uint32_t i = 0; i < e->nfft; i++) e->buf[i] = e->hist[i] * (0.5f - 0.5f * cosf(k * (float)i));
-    kiss_fftr(e->fft, e->buf, (kiss_fft_cpx *)e->buf);   /* in place is safe: the input is read first */
-    const kiss_fft_cpx *X = (const kiss_fft_cpx *)e->buf;
     uint8_t *w = e->aside ? e->pre + (size_t)(e->row % e->npre) * e->nbins : e->wf + (size_t)e->row * e->nbins;
-    for (uint32_t b = 0; b < e->nbins; b++) {
-        const kiss_fft_cpx *z = &X[e->bin0 + b];
-        float db = 10.0f * log10f(z->r * z->r + z->i * z->i + 1e-12f);
-        int v = (int)(2.0f * db + 64.0f);
-        w[b] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+    if (heard) {
+        /* Hann over two symbols; over Slow's one symbol a flatter window, which keeps 0.3 dB more of the tone */
+        const float k = 6.28318531f / (float)e->nfft, h = e->si->fos == 1u ? 0.25f : 0.5f;
+        for (uint32_t i = 0; i < e->nfft; i++) e->buf[i] = e->hist[i] * (1.0f - h - h * cosf(k * (float)i));
+        kiss_fftr(e->fft, e->buf, (kiss_fft_cpx *)e->buf);   /* in place is safe: the input is read first */
+        const kiss_fft_cpx *X = (const kiss_fft_cpx *)e->buf;
+        for (uint32_t b = 0; b < e->nbins; b++) {
+            const kiss_fft_cpx *z = &X[e->bin0 + b];
+            float db = 10.0f * log10f(z->r * z->r + z->i * z->i + 1e-12f);
+            int v = (int)(2.0f * db + 64.0f);
+            w[b] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+        }
+    } else { memset(w, 0, e->nbins); e->silent++; }
+    if (++e->row < e->nsteps || e->aside) return;
+    if (e->silent * 10u > e->nsteps) { e->state = ST_SKIP; e->st.short_slots++; return; }   /* as the late rule: too little of it came */
+    e->state = ST_READY; e->ready_slot = e->cur_slot; e->decode_told = false;
+}
+
+/* row r's samples are in: at its own place, silence in any before it that never came (as fx_engine.c's subblock_done) */
+static void row_done(struct js8 *e, uint32_t r)
+{
+    while (filling(e) && e->row < r) put_row(e, false);
+    if (filling(e) && e->row == r) put_row(e, true);
+}
+
+static void end_slot(struct js8 *e)
+{
+    while (filling(e) && e->row < e->nsteps) put_row(e, false);
+    e->run = false;
+}
+
+/* the slot in hand against the time of the next sample. It keeps the UTC offset it started with, so a small step of the
+ * clock, or midnight (a day, whole slots), waits for the next slot and loses none; a clock that puts the slots
+ * elsewhere (over period/10, the late rule) gives this one up. */
+static void follow(struct js8 *e, int64_t t_ms)
+{
+    const int64_t P = e->si->period_ms;
+    if (e->cfg.offset_ms != e->slot_off) {
+        int64_t d = (e->cfg.offset_ms - e->slot_off) % P;
+        if (d < 0) d += P;
+        if (d > P / 2) d = P - d;
+        if (d * 10 > P) {
+            if (filling(e)) { drop_filling(e); e->st.short_slots++; }
+            e->run = false;
+            return;
+        }
     }
-    if (++e->row >= e->nsteps && !e->aside) { e->state = ST_READY; e->ready_slot = e->cur_slot; e->decode_told = false; }
+    const int64_t ms = t_ms - e->t0_ms, off = ms * 12 - (int64_t)e->pos;
+    if (off <= SLIP_MS * 12 && off >= -SLIP_MS * 12) return;
+    if (ms >= P || ms <= -P) end_slot(e);
+    else e->pos = ms > 0 ? (uint32_t)ms * 12u : 0u;
 }
 
 void js8_feed(struct js8 *e, const float *x, uint32_t n, int64_t t_ms)
 {
-    uint64_t done = 0;
-    while (n) {
-        int64_t utc = t_ms + e->cfg.offset_ms + (int64_t)(done * 1000u / JS8_RATE);
-        int64_t slot = js8_slot_of(e->cfg.sub, utc);
-        int64_t into = utc - slot * e->si->period_ms;
-        if (slot != e->cur_slot) begin_slot(e, slot, into);
-        uint32_t room = (uint32_t)((e->si->period_ms - into) * 12);
-        uint32_t m = room < n ? (room ? room : 1) : n;
-        for (uint32_t i = 0; i < m && (e->state == ST_FILL || e->aside); i++) {
-            e->hist[e->nfft - e->step + e->fill] = x[i];
-            if (++e->fill == e->step) {
-                do_row(e);
-                memmove(e->hist, e->hist + e->step, (e->nfft - e->step) * sizeof(float));
-                e->fill = 0;
-            }
+    const uint32_t N = e->si->period_ms * 12u;
+    if (e->run) follow(e, t_ms);
+    for (uint32_t i = 0; i < n;) {
+        if (!e->run) {
+            const uint32_t past = begin_slot(e, t_ms + (int64_t)(i / 12u));
+            if (past) { i += past; continue; }
         }
-        x += m; n -= m; done += m;
+        const uint32_t m = N - e->pos < n - i ? N - e->pos : n - i;
+        uint32_t j = 0;
+        for (; j < m && filling(e); j++) {
+            e->hist[e->nfft - e->step + e->pos % e->step] = x[i + j];
+            if (++e->pos % e->step) continue;
+            row_done(e, e->pos / e->step - 1u);
+            memmove(e->hist, e->hist + e->step, (e->nfft - e->step) * sizeof(float));
+        }
+        e->pos += m - j;
+        i += m;
+        if (e->pos >= N) end_slot(e);
     }
 }
 
@@ -315,12 +400,9 @@ static inline int wfv(const struct js8 *e, uint32_t row, uint32_t bin) { return 
 
 void js8_cut(struct js8 *e, int64_t t_ms)
 {
-    const int64_t s = js8_slot_of(e->cfg.sub, t_ms + e->cfg.offset_ms);
-    if ((e->state == ST_FILL || e->aside) && e->cur_slot <= s) {
-        if (e->aside) e->aside = false; else e->state = ST_SKIP;
-        e->st.cut_slots++;
-    }
-    if (!cut_covers(e, s)) { e->cut = true; e->cut_slot = s; }
+    if (filling(e)) { drop_filling(e); e->st.cut_slots++; }
+    e->cut = true;
+    e->cut_ms = t_ms;
 }
 
 static void bp_start(struct js8 *e) { memset(e->tov, 0, 174 * 3 * sizeof(float)); e->bp_it = 0; e->bp_best = e->bp_last = 87; e->bp_flat = 0; }
@@ -460,7 +542,7 @@ static int cand_frame(struct js8 *e, const struct cand *c, struct js8_rx *out)
             if (q == tones[k]) sig += v; else noise += v / 7.0;
         }
     double binw = (double)JS8_RATE / e->nfft;
-    double snr = sig > noise ? 10.0 * log10((sig - noise) / noise) + 10.0 * log10(1.5 * binw / 2500.0) : -30.0;
+    double snr = sig > noise ? 10.0 * log10((sig - noise) / noise) + 10.0 * log10((e->si->fos == 1u ? 1.056 : 1.5) * binw / 2500.0) : -30.0;   /* the window's noise bandwidth */
     out->snr = (int8_t)(snr < -30 ? -30 : snr > 40 ? 40 : lround(snr));
     out->hz = (uint16_t)lround((e->bin0 + c->b + (e->half & 2u ? 0.5 : 0.0)) * binw);
     double t0 = ((double)c->t - fos + (e->half & 1u ? 0.5 : 0.0)) * e->step / JS8_RATE;
@@ -493,7 +575,7 @@ static void search_rows(struct js8 *e, uint32_t t0, uint32_t t1)
 {
     const uint32_t fos = e->si->fos;
     const uint8_t (*cs)[7] = js8_costas[e->si->costas];
-    int nc = e->nc;
+    int nc = e->nc, lo = -1;          /* lo: the full list's lowest, -1 to be found again */
     for (uint32_t t = t0; t < t1; t++)
         for (uint32_t b = 0; b + 7u * fos < e->nbins; b++) {
             int score = 0;
@@ -507,14 +589,14 @@ static void search_rows(struct js8 *e, uint32_t t0, uint32_t t1)
                 }
             score /= 21;
             if (score < e->cfg.min_score) continue;
-            int lo = 0;
             if (nc >= e->cfg.max_candidates) {
-                for (int i = 1; i < nc; i++) if (e->cands[i].score < e->cands[lo].score) lo = i;
+                if (lo < 0) for (int i = lo = 0; i < nc; i++) if (e->cands[i].score < e->cands[lo].score) lo = i;
                 if (score <= e->cands[lo].score) continue;
             }
             if (sync_hits(e, t, b) < SYNC_MIN) continue;
             if (nc < e->cfg.max_candidates) { e->cands[nc++] = (struct cand){ (int16_t)score, (uint16_t)t, (uint16_t)b }; continue; }
             e->cands[lo] = (struct cand){ (int16_t)score, (uint16_t)t, (uint16_t)b };
+            lo = -1;
         }
     e->nc = nc;
 }
@@ -583,4 +665,10 @@ int js8_decode(struct js8 *e)
 }
 
 const struct js8_rx *js8_list(const struct js8 *e, int *n) { *n = e->nlist; return e->list; }
-void js8_stats(const struct js8 *e, struct js8_stats *s) { *s = e->st; s->arena_used = e->a->high_by[ARENA_JS8]; }
+void js8_stats(const struct js8 *e, struct js8_stats *s) 
+{
+    *s = e->st;
+    s->arena_used = e->a->high_by[ARENA_JS8];
+    /* by what is left over, so a slot that goes missing in a way nothing here counts still shows */
+    s->lost_slots = s->slots + s->missed_slots - s->decoded_slots - (e->state == ST_READY) - filling(e);
+}

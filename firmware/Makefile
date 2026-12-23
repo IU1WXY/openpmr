@@ -567,7 +567,7 @@ build/test_fxrun: $(ARN) $(FX) ft8/fx_run.c test/test_fxrun.c $(FTL_OBJ) $(FX_H)
 	$(CC) $(CFLAGS) $(filter %.c %.o,$^) -o $@ -lm
 $(JS8_TAB): ../tools/js8/gen_tables.py $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cpp $(JS8_DIR)/jsc_map.cpp | build
 	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@
-build/test_js8: $(ARN) $(JS8) $(JS8_TAB) test/test_js8.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
+build/test_js8: $(ARN) $(JS8) $(JS8_TAB) ft8/fx_ring.c test/test_js8.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $^ -o $@ -lm
 # the radio's word list, as its image builds it: the words of radio_words.txt, the grids by rule (test_js8_words pins it)
 build/js8_tables_radio.c: ../tools/js8/gen_tables.py ../tools/js8/radio_words.txt $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cpp $(JS8_DIR)/jsc_map.cpp | build

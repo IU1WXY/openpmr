@@ -190,6 +190,12 @@ static void test_js8(void)
     pass(10);
     CHECK(ts.txrx_mode == TRX_MODE_RX && offs == o0 + 1 && !Pmr171Js8_Keyed() && RUN.stop == JS8R_S_LINK,
           "a JS8 stop unkeys at once: mode %d offs %d stop %d", ts.txrx_mode, offs - o0, RUN.stop);
+    pass(50);                                       /* receiving again: the slot TX was in, from its samples */
+    static const float quiet[120];
+    for (int k = 0; k < 10; k++) { Pmr171Ft8_AudioTap(quiet, 120, 12000u); pass(10); }
+    CHECK(pmr171_js8diag.magic == PMR171_JS8DIAG_MAGIC && pmr171_js8diag.sub == 0 && pmr171_js8diag.cut >= 1 &&
+              pmr171_js8diag.slots - pmr171_js8diag.decoded - pmr171_js8diag.lost <= 2,
+          "JS8's slots for diag: %u, decoded %u, lost %u, cut %u", pmr171_js8diag.slots, pmr171_js8diag.decoded, pmr171_js8diag.lost, pmr171_js8diag.cut);
     r0 = requests;
     pass(31000);
     CHECK(requests == r0, "nothing keys after a JS8 stop");
