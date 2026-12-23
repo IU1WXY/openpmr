@@ -746,6 +746,11 @@ void Pmr171MainView_Popup(bool on)
     {
         const uint16_t top = text_top(m->vfo.y, m->vfo.h, 13, vfo_font);
         UiLcdHy28_DrawFullRect(m->vfo.x, top, Pmr171Font_Height(vfo_font), m->step_x - m->vfo.x, Black);
+        if (s_start && !tx_meter)   /* chan-draw-3: the S label too: a wide panel's frame cut "S9+50" */
+        {
+            const uint16_t r = m->vfo.x + m->vfo.w;
+            UiLcdHy28_DrawFullRect(s_start, text_top(m->vfo.y, m->vfo.h, 15, MV_F_VFOB), Pmr171Font_Height(MV_F_VFOB), r - s_start, Black);
+        }
     }
     if (on) { covers++; }
     popup = on;

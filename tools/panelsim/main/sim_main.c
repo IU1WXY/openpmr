@@ -225,7 +225,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "alfulist", "alfulistref", "pickft8", "pickwspr60", "chanlist", "chandial", "chanclose", "chansave", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "pickft8", "pickwspr60", "chanlist", "chandial", "chanclose", "chansave", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -996,7 +996,7 @@ static void al_scene(const char* s)
         if (strcmp(s, "alheld")) steps(150);
         return;
     }
-    if (!strcmp(s, "alself"))   /* the page closes by itself under a trip: the main view's note */
+    if (!strcmp(s, "alself"))   /* the page closes by itself under a trip: the main view's note, held there too */
     {
         al_open(s, "linked");
         sim_tripped = trip;
@@ -1005,6 +1005,22 @@ static void al_scene(const char* s)
         sim_link_bits[0] = 0;
         steps(30);
         al_main(s);
+        steps(300);
+        return;
+    }
+    if (!strncmp(s, "almain", 6))   /* chan-draw-3: on the main view. 1: held 6 s, a tune's end waiting under it, the spectrum started again; 2: a key; 3: the next key-up */
+    {
+        steps(100);
+        sim_tripped = trip;
+        steps(300);
+        if (!Pmr171UiKeys_PageNote("Tune done")) { fprintf(stderr, "%s: a 1 s note went over the trip\n", s); host_exit(2); }
+        UiSpectrum_Init();   /* as a layout's change or a picture's end does */
+        steps(300);
+        if (!Pmr171UiKeys_TripUp()) { fprintf(stderr, "%s: the trip did not hold\n", s); host_exit(2); }
+        if (!strcmp(s, "almain1")) return;
+        if (!strcmp(s, "almain2")) Pmr171UiKeys_AlertKey();
+        else { al_polls(20, 1); al_polls(1, 0); }
+        steps(200);   /* the tune's end has its 1 s now, then the spectrum */
         return;
     }
     if (!strncmp(s, "alfulist", 8))   /* the update's question over the channels list, a key, the list back whole */

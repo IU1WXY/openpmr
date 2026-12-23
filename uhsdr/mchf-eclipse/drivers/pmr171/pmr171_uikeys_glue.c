@@ -839,8 +839,11 @@ int Pmr171UiKeys_Uncovering(void) { return uc.part != UK_UC_NONE; }   /* int: ui
 /* chan-draw-2: a protection's trip, a refused key-up and "TX is on" show at once, whatever is open. The page draws
  * Pmr171UiKeys_AlertText() in its line (Apps pages, the linked view, a question and a panel the bottom 16 rows, the
  * channels list its last line, a mode's screen its message line) and has its own line back when that is NULL; what
- * shows and for how long is firmware/uikeys/alertline.h's. The page closed under a trip: the main screen's note. */
+ * shows and for how long is firmware/uikeys/alertline.h's. With no page up a trip or a refusal is the main screen's
+ * note over its spectrum, by the same rule (chan-draw-3; UiDriver_TripNote draws it). */
 static uk_alert_t al;
+static char al_raw[80];                   /* the text as given: the watt trip's two lines, for the main screen */
+static bool main_seen(void) { return !Pmr171MainView_Covered() && uc.part == UK_UC_NONE; }
 static char al_shown[UK_ALERT_MAX + 1];   /* as last put on the open page */
 static bool mode_page(void) { return st.panel == UK_P_NONE && Pmr171UiModes_Up() && !Pmr171UiApps_Up() && !Pmr171ChanUi_ListUp(); }
 const char *Pmr171UiKeys_AlertText(void)
@@ -861,29 +864,38 @@ static void alert_poll(void)
     else if (mode_page()) Pmr171UiModes_AlertDraw();
     else Pmr171MainView_SetKeyBar(bar_shown);   /* a panel: over its key line */
 }
-bool Pmr171UiKeys_Alert(const char *txt)
+void Pmr171UiKeys_Alert(const char *txt)
 {
-    if (!Pmr171MainView_Covered() && uc.part == UK_UC_NONE)
-        return false;
     char line[UK_ALERT_MAX + 1];
     const bool warn = strcmp(txt, TXPR_WATT_PASS_TEXT) == 0;   /* the one text given while keyed, again and again */
     txpr_one_line(txt, line, sizeof line);
-    if (uk_alert_note(&al, line, warn, HAL_GetTick()) && !warn)
-        UiDriver_LcdBlankingStartTimer();   /* a dark screen lights */
+    if (uk_alert_note(&al, line, warn, HAL_GetTick()))
+    {
+        snprintf(al_raw, sizeof al_raw, "%s", txt);
+        if (!warn)
+            UiDriver_LcdBlankingStartTimer();   /* a dark screen lights */
+    }
     alert_poll();
-    return true;
 }
 void Pmr171UiKeys_AlertKey(void) { uk_alert_key(&al, HAL_GetTick()); }
+int Pmr171UiKeys_MainAlert(const char **txt)
+{
+    *txt = al_raw;
+    return uk_alert_main(&al, main_seen());
+}
+int Pmr171UiKeys_TripUp(void) { return al.main; }
+void Pmr171UiKeys_SpectrumStarted(void) { uk_alert_wiped(&al); }
 
 /* chan-draw: the other red notes (a save refused, a tune's end) are the main screen's, over its spectrum. With a page
  * up they never draw there: they go in the page's own message line where it has one, else (a panel, the linked view,
- * a question, the main view coming back) wait for the main screen. */
+ * a question, the main view coming back) wait for the main screen; there they wait while a trip or a refusal is up. */
 static char note_raw[80], note_line[80];
 static bool note_held;
 static uint32_t note_ms;     /* 0: none given to a page */
 bool Pmr171UiKeys_PageNote(const char *txt)
 {
-    if (!Pmr171MainView_Covered() && uc.part == UK_UC_NONE)
+    const bool on_main = main_seen();
+    if (on_main && !al.on)
         return false;
     const uint32_t now = HAL_GetTick();
     if (note_ms != 0 && now - note_ms < UK_BAR_MS && strncmp(txt, note_raw, sizeof note_raw - 1) == 0)
@@ -893,7 +905,8 @@ bool Pmr171UiKeys_PageNote(const char *txt)
     for (char *p = note_line; *p; p++) if (*p == '\n') *p = ' ';   /* a page's line is one */
     note_ms = now ? now : 1u;
     note_held = false;
-    if (Pmr171UiApps_Up()) note_held = !Pmr171UiApps_Note(note_line);
+    if (on_main) note_held = true;
+    else if (Pmr171UiApps_Up()) note_held = !Pmr171UiApps_Note(note_line);
     else if (Pmr171ChanUi_ListUp()) Pmr171ChanUi_Note(note_line);
     else if (st.panel == UK_P_NONE && Pmr171UiModes_Up()) Pmr171UiModes_Note(note_line);
     else note_held = true;
@@ -903,10 +916,7 @@ const char *Pmr171UiKeys_HeldNote(void)
 {
     if (Pmr171MainView_Covered() || uc.part != UK_UC_NONE)
         return NULL;
-    const char *a = uk_alert_take(&al);   /* chan-draw-2: a trip first: a page that closed by itself under it */
-    if (a != NULL)
-        return a;
-    if (!note_held)
+    if (!note_held || al.on)   /* a trip or a refusal first */
         return NULL;
     note_held = false;
     note_ms = 0;

@@ -1918,6 +1918,10 @@ static void UiSpectrum_RedrawSpectrum()
  */
 void UiSpectrum_Init()
 {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    void Pmr171UiKeys_SpectrumStarted(void);
+    Pmr171UiKeys_SpectrumStarted();   // chan-draw-3: a trip's text held here is drawn again after it
+#endif
 
 #ifdef USE_EXPERIMENTAL_MULTIRES
     if (disp_resolution == RESOLUTION_480_320)
@@ -2197,12 +2201,13 @@ static void UiSpectrum_DrawFrequencyBar()
 bool Pmr171UiKeys_Covers(void);   // pmr171_uikeys_glue.c
 int Pmr171UiKeys_Uncovering(void);   // pmr171_uikeys_glue.c: a staged uncover (linked-off-2), the spectrum's init its last parts; int both sides (linked-off-3: _Bool here against UHSDR's int bool there was an LTO type warning)
 _Bool Pmr171UiModes_Up(void);     // pmr171_uimodes_glue.c (_Bool as its header: bool is int in UHSDR files)
+int Pmr171UiKeys_TripUp(void);    // pmr171_uikeys_glue.c: a trip's or a refusal's text is in the spectrum's place until a key
 #endif
 void UiSpectrum_Redraw()
 {
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     if (Pmr171UiKeys_Covers() || Pmr171UiKeys_Uncovering()) { return; }   // the band list is over the spectrum; or the main view is coming back
-    pmr171_data_only = Pmr171UiModes_Up() || Pmr171MainView_Covered();   // a mode's screen or the channels list (chan-draw): the data work runs (the small spectrum, the S-meter), no draws
+    pmr171_data_only = Pmr171UiModes_Up() || Pmr171MainView_Covered() || Pmr171UiKeys_TripUp();   // a mode's screen, the channels list (chan-draw) or a trip's text: the data work runs (the small spectrum, the S-meter), no draws
 #endif
 #ifdef PMR171_BOARD
     extern uint8_t Pmr171Dec_Covers(void);   // pmr171_dec_glue.h

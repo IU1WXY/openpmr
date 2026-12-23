@@ -1276,7 +1276,7 @@ static void test_sideband3(void)
 static void test_alertline(void)
 {
     uk_alert_t a = { 0 };
-    CHECK(uk_alert_text(&a, false) == NULL && uk_alert_take(&a) == NULL);
+    CHECK(uk_alert_text(&a, false) == NULL && uk_alert_main(&a, true) == UK_AM_NONE);
     CHECK(uk_alert_note(&a, "SWR TRIP", false, 1000));
     CHECK(!uk_alert_note(&a, "SWR TRIP", false, 1900));   /* the same again: not drawn again */
     uk_alert_tx(&a, false);
@@ -1296,8 +1296,8 @@ static void test_alertline(void)
     CHECK(strcmp(uk_alert_text(&a, false), "TX LOCK") == 0);
     uk_alert_tx(&a, false);
     CHECK(strcmp(uk_alert_text(&a, false), "TX LOCK") == 0);
-    CHECK(strcmp(uk_alert_take(&a), "TX LOCK") == 0 && uk_alert_take(&a) == NULL);   /* the main screen has it once */
     uk_alert_tx(&a, true);
+    CHECK(uk_alert_text(&a, true) == NULL);
     CHECK(uk_alert_note(&a, "PASS", true, 9300));
     uk_alert_tx(&a, false);
     CHECK(uk_alert_text(&a, false) == NULL);
@@ -1305,10 +1305,42 @@ static void test_alertline(void)
     uk_alert_key(&a, 0xFFFFFFFFu);                        /* the tick's wrap */
     CHECK(uk_alert_text(&a, false) == NULL);
 }
+/* chan-draw-3: the main screen holds the same text by the same rule: until a key or the next key-up, not 1 s */
+static void test_alert_main(void)
+{
+    uk_alert_t a = { 0 };
+    CHECK(uk_alert_main(&a, true) == UK_AM_NONE && !a.main);
+    uk_alert_note(&a, "SWR TRIP", false, 1000);
+    CHECK(uk_alert_main(&a, true) == UK_AM_DRAW && a.main);
+    int drawn = 0;
+    for (uint32_t t = 1010; t < 61000; t += 10) {         /* a minute: up, and not drawn again */
+        uk_alert_note(&a, "SWR TRIP", false, t);
+        uk_alert_tx(&a, false);
+        drawn += uk_alert_main(&a, true) != UK_AM_NONE;
+    }
+    CHECK(drawn == 0 && a.main && uk_alert_text(&a, true) != NULL);
+    uk_alert_wiped(&a);                                   /* a mode change starts the spectrum: again, once */
+    CHECK(uk_alert_main(&a, true) == UK_AM_DRAW && uk_alert_main(&a, true) == UK_AM_NONE);
+    CHECK(uk_alert_note(&a, "HIGH_TEMP", false, 61000) && uk_alert_main(&a, true) == UK_AM_DRAW);   /* another trip */
+    CHECK(uk_alert_main(&a, false) == UK_AM_GONE && !a.main && uk_alert_main(&a, false) == UK_AM_NONE);   /* a page opens: in its line */
+    CHECK(strcmp(uk_alert_text(&a, false), "HIGH_TEMP") == 0);
+    CHECK(uk_alert_main(&a, true) == UK_AM_DRAW);         /* it closed by itself: back here */
+    uk_alert_key(&a, 61000 + UK_ALERT_SEEN_MS);
+    CHECK(uk_alert_main(&a, true) == UK_AM_GONE && uk_alert_main(&a, true) == UK_AM_NONE && !a.main);
+    uk_alert_note(&a, "TX LOCK", false, 70000);
+    CHECK(uk_alert_main(&a, true) == UK_AM_DRAW);
+    uk_alert_tx(&a, true);                                /* the next key-up; the main screen has its own TX mark */
+    CHECK(uk_alert_main(&a, true) == UK_AM_GONE);
+    uk_alert_note(&a, "PASS", true, 70100);
+    CHECK(uk_alert_main(&a, true) == UK_AM_DRAW);
+    uk_alert_tx(&a, false);                               /* the keyed warning ends with the key-up */
+    CHECK(uk_alert_main(&a, true) == UK_AM_GONE);
+}
 
 int main(void)
 {
     test_alertline();
+    test_alert_main();
     test_step_default();
     bw_knob_tests();
     test_turn_taken();

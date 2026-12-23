@@ -289,8 +289,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         shown = 1;
         return txt;
     }
-    // vu-uncal: while an unknown V/UHF reading passes the watt protection, the warning stays up: drawn
-    // again before the note's 1 s hold ends (the main loop clears the note after this call)
+    // vu-uncal: while an unknown V/UHF reading passes the watt protection, the warning stays up: given
+    // again each 900 ms, drawn once and held to the key-up's end (firmware/uikeys/alertline.h)
     if (!out.watt_pass)
     {
         pass_shown = 0;

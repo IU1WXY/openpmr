@@ -28,7 +28,9 @@ static uint8_t shown_what;
 
 static int covered, list_up, mic_asks, drawn, asked, erased, lit, answerable, overlay;
 static const char *list_note;
+static int trip_up;
 static int Pmr171MainView_Covered(void) { return covered; }
+static int Pmr171UiKeys_TripUp(void) { return trip_up; }
 static int Pmr171ChanUi_ListUp(void) { return list_up; }
 static void Pmr171ChanUi_Note(const char *t) { list_note = t; }
 static bool Pmr171Bt_MicAsking(void) { return mic_asks; }
@@ -58,6 +60,10 @@ int main(void)
     for (uint16_t r = 0; r < 256; r++) { sstv_draw(&m, r, px, 320); wefax_draw(r, g, 1809); }
     CHECK(drawn == 0);
     covered = 0;
+    trip_up = 1;                       /* chan-draw-3: nor over a trip's text on the main screen */
+    for (uint16_t r = 0; r < 256; r++) { sstv_draw(&m, r, px, 320); wefax_draw(r, g, 1809); }
+    CHECK(drawn == 0);
+    trip_up = 0;
     sstv_draw(&m, 0, px, 320);
     CHECK(drawn == 4);
     wefax_draw(0, g, 1809);
