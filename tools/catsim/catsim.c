@@ -60,11 +60,16 @@ static txp_mode_t txp_mode(uint8_t m)
 }
 
 static void op_freq(uint32_t a, uint32_t b) { r.fa = a; r.fb = b; ev("FREQ %u %u", (unsigned)a, (unsigned)b); }
+/* the radio's own rule (cat_dispatch.c): CW-L sets CW, and WFM, PKT, DMR and anything past DMR keep the mode */
+static void set_mode(uint8_t v, uint8_t *m)
+{
+    struct cat_rsel s = {0};
+    if (cat_rsel_from_cat(v, &s)) *m = cat_rsel_to_cat(&s);
+}
 static void op_mode(uint8_t a, uint8_t b)
 {
-    /* the stub keeps the old mode for a value outside enum cat_mode */
-    if (a <= CAT_M_DMR) r.ma = a;
-    if (b <= CAT_M_DMR) r.mb = b;
+    set_mode(a, &r.ma);
+    set_mode(b, &r.mb);
     ev("MODE %u %u", a, b);
 }
 static void op_vfo(bool b)   { r.vfo_b = b; ev("VFO %d", b); }
