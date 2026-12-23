@@ -6,13 +6,15 @@
 #include <stdint.h>              /* no stdbool.h: UHSDR has its own bool */
 
 #define PTTSTOP_UP_MS    50u     /* the PTT let go this long, all of it, before a press counts again: contact bounce */
+#define PTTSTOP_HELD_MS  30u     /* a held PTT open for less is still held: the PTT handler's release, PTTPIN_RELEASE_TICKS of 10 ms */
 #define PTTSTOP_AFTER_MS 150u    /* a send just ended: a press this soon after was meant as its stop */
 
 /* The wired PTT (its interrupt) or the Bluetooth mic's: true when a send was on the air, between its frames or
  * waiting, or this same press already stopped one. The send has been told to end and the caller keys nothing.
  * false: nothing was being sent, the press keys as always. */
 _Bool Pmr171PttStop_Press(void);
-_Bool Pmr171PttStop_Taken(void);     /* such a press, until the PTT is let go and every send has ended */
+_Bool Pmr171PttStop_Taken(void);     /* such a press, until the PTT is let go, every send has ended and TX is off */
+const char *Pmr171PttStop_Note(void);   /* for the screen as long as that lasts, else NULL */
 _Bool Pmr171PttStop_Drops(void);     /* the PTT handler: a TX request now is the stopped send's (or VOX's): dropped */
 void  Pmr171PttStop_Tick(uint32_t ms);   /* the main loop, each pass, after the senders */
 

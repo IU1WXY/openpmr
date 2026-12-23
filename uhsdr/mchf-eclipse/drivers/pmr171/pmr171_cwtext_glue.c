@@ -577,7 +577,8 @@ _Bool Pmr171CwText_Sending(void)
 void Pmr171CwText_PttStop(void)
 {
     ptt_presses++;
-    const bool macro = macro_busy() && !dt_on && ct_state == CT_IDLE;
+    /* the app's unsent text (dt_state CT_IDLE) is in dt_q: what UHSDR's own queue holds is then the keyer button's */
+    const bool macro = macro_busy() && dt_state == CT_IDLE && ct_state == CT_IDLE;
     bc_on = 0;
     if (ct_inited && (ct_state != CT_IDLE || cwt_sending(&snd)))
         ct_cancel(true);

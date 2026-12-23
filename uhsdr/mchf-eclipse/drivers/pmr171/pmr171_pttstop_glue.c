@@ -6,7 +6,11 @@
  * Now the interrupt asks here first. While any sender has a send in hand the press is its stop: the whole send
  * ends, its TX request goes, and this press keys nothing. "Taken" lasts until the PTT has been up for
  * PTTSTOP_UP_MS and no send is left; meanwhile the PTT reads as up everywhere (Pmr171PttPin_Held), so the CW key
- * and the release poll don't see it, and the PTT handler drops any TX request but CAT's and a link's.
+ * and the release poll don't see it, and the PTT handler drops any TX request but CAT's and a link's, and asks TX
+ * off each pass until it is: a press inside the send's own key-up comes before TX is on.
+ *
+ * A held PTT whose contact opens for less than the PTT's release time is still the same press, not a stop: a picture
+ * goes out on a held PTT.
  *
  * CAT's and a link's PTT don't come here: they stop a send and take TX over, as before. So does a paddle in the
  * CW modes. A carrier (TUNE, the tuner, the SWR sweep) isn't a sender: each has its own PTT stop.
@@ -19,6 +23,7 @@
 _Bool Pmr171PttStop_Press(void) { return 0; }
 _Bool Pmr171PttStop_Taken(void) { return 0; }
 _Bool Pmr171PttStop_Drops(void) { return 0; }
+const char *Pmr171PttStop_Note(void) { return 0; }
 void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 #else
 #include "cat_driver.h"
@@ -30,6 +35,8 @@ static volatile uint8_t taken;
 static volatile uint32_t up_ms;          /* the PTT was last down, or pressed */
 static volatile uint32_t sent_ms;        /* a send was last in hand */
 static volatile uint8_t sent;            /* sent_ms holds one */
+static volatile uint8_t held;            /* the wired PTT, until the main loop has seen it up for its release time */
+static volatile uint32_t down_ms;        /* it was last seen down */
 
 static _Bool sending(void)
 {
@@ -42,7 +49,13 @@ static _Bool link_tx(void) { return CatDriver_CatPttActive() || Pmr171Oproto_Ptt
 _Bool Pmr171PttStop_Press(void)
 {
     const uint32_t now = HAL_GetTick();
-    if (!taken && !sending() && !(sent && now - sent_ms < PTTSTOP_AFTER_MS))
+    const _Bool down = Pmr171PttPin_Raw(PTTPIN_LINE_PTT);
+    const _Bool same = held && down;     /* the contact opened and closed: the press it was */
+    if (down) {
+        held = 1;
+        down_ms = now;
+    }
+    if (!taken && (same || (!sending() && !(sent && now - sent_ms < PTTSTOP_AFTER_MS))))
         return 0;
     up_ms = now;
     taken = 1;                           /* FT8, FT4, JS8 and APRS end at their next tick */
@@ -58,6 +71,7 @@ _Bool Pmr171PttStop_Press(void)
 
 _Bool Pmr171PttStop_Taken(void) { return taken != 0; }
 _Bool Pmr171PttStop_Drops(void) { return taken != 0 && !link_tx(); }
+const char *Pmr171PttStop_Note(void) { return taken ? "stopped: let go, then press to talk" : 0; }
 
 void Pmr171PttStop_Tick(uint32_t ms)
 {
@@ -67,14 +81,19 @@ void Pmr171PttStop_Tick(uint32_t ms)
         sent = 1;
     } else if (sent && ms - sent_ms >= PTTSTOP_AFTER_MS)
         sent = 0;
-    if (!taken)
-        return;
+    /* TUNE's carrier isn't the send's: it has its own PTT stop, which needs the next press */
+    const _Bool off = ts.txrx_mode != TRX_MODE_TX || ts.tune || link_tx();
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();                     /* a press between the check and the end is a new one */
-    if (Pmr171PttPin_Raw(PTTPIN_LINE_PTT))
+    if (Pmr171PttPin_Raw(PTTPIN_LINE_PTT)) {
+        down_ms = ms;
         up_ms = ms;
-    else if ((int32_t)(ms - up_ms) >= (int32_t)PTTSTOP_UP_MS && !on)
-        taken = 0;
+    } else {
+        if ((int32_t)(ms - down_ms) >= (int32_t)PTTSTOP_HELD_MS)
+            held = 0;
+        if ((int32_t)(ms - up_ms) >= (int32_t)PTTSTOP_UP_MS && !on && off)
+            taken = 0;
+    }
     __set_PRIMASK(primask);
 }
 #endif

@@ -2471,11 +2471,20 @@ void RadioManagement_HandlePttOnOff()
         {
             ts.ptt_req = false;
         }
+        // and its stop holds until TX is off: asked again each pass, so a press inside the send's own key-up ends it too
+        if (ts.txrx_mode == TRX_MODE_TX && Pmr171PttStop_Drops())
+        {
+            ts.tx_stop_req = true;
+        }
 #endif
         // we are asked to start TX
         if(ts.ptt_req)
         {
             bool held = false; // fix-104-1: the tuner holds the key-up: the request stays set
+#ifdef PMR171_BOARD
+            // a stop asked before this request is cancelled by it; one asked while the switch below runs came after it and stays
+            ts.tx_stop_req = false;
+#endif
             if(ts.txrx_mode == TRX_MODE_RX && (RadioManagement_IsTxDisabled() == false || ts.dmod_mode == DEMOD_CW || ts.cw_text_entry)) // FIXME cw_text_entry situation is not correctly processed
             {
 #ifdef PMR171_RX_ONLY
@@ -2511,13 +2520,25 @@ void RadioManagement_HandlePttOnOff()
             }
 #endif
 
-            // if we have a ptt request, all stop requests are cancelled
-            ts.tx_stop_req = false;
+#ifdef PMR171_BOARD
+            // RadioManagement_Request_TxOff clears the request, so one still set here is newer than any stop
+            const uint32_t primask = __get_PRIMASK();
+            __disable_irq();
+            if (ts.ptt_req)
+            {
+                ts.tx_stop_req = false;
+            }
             // the ptt request has been processed, unless the tuner holds it (fix-104-1)
             if (held == false)
             {
                 ts.ptt_req = false;
             }
+            __set_PRIMASK(primask);
+#else
+            // if we have a ptt request, all stop requests are cancelled
+            ts.tx_stop_req = false;
+            ts.ptt_req = false;
+#endif
         }
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
         else if (CatDriver_CatPttActive() == false
@@ -2527,7 +2548,11 @@ void RadioManagement_HandlePttOnOff()
 #endif
         {
             // When CAT driver "pressed" PTT skip auto return to RX
-        	if (ts.tx_stop_req == true && is_demod_psk() && Psk_Modulator_GetState() == PSK_MOD_ACTIVE)
+        	if (ts.tx_stop_req == true && is_demod_psk() && Psk_Modulator_GetState() == PSK_MOD_ACTIVE
+#ifdef PMR171_BOARD
+        	        && Pmr171PttStop_Drops() == false   // the operator's stop: TX off now, no postamble
+#endif
+        	   )
         	{
         		Psk_Modulator_SetState(PSK_MOD_POSTAMBLE);
         		ts.tx_stop_req = false;
