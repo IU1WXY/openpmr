@@ -575,6 +575,13 @@ static void UiDriver_DisplayMessageStop()
     else
 #endif
     {
+#ifdef PMR171_BOARD
+        // over one of our own screens (an app's page, a mode's screen) that screen comes back whole, not the scope
+        if (Pmr171UiApps_NoteGone() || Pmr171UiModes_NoteGone())
+        {
+            return;
+        }
+#endif
         UiSpectrum_Init();          // not in menu mode, redraw spectrum scope
     }
 }
