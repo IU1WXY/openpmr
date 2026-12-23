@@ -64,7 +64,7 @@ No phone or laptop needed. Built and tested on a computer, not yet tried on the 
 
 If T9 doesn't have a word it says "No word: MODE for letters". What it shows in brackets is then a wrong guess, and the radio won't send it. Press MODE and type that word in letters, or press ▶ if the guess is what you want. T9 offers it from then on, until you edit an A-CALL text or turn the radio off.
 
-For a short answer, pick the station's message and press MENU: SNR, HEARING, INFO, GRID, 73, AGN? and the eight A-CALL texts. INFO sends "PMR-171 OPENPMR" until you write your own: Settings › Modes, JS8 INFO text, 30 characters at most. An A-CALL text with {NR} is refused here.
+For a short answer, pick the station's message and press MENU: SNR, HEARING, INFO, GRID, 73, AGN? and the eight A-CALL texts. INFO sends "PMR-171 OPENPMR" until you write your own: Settings › Modes, JS8 INFO text, 30 characters at most. The automatic reply to INFO?, when it's on, sends your text too, and doesn't answer while you have none. The app's settings backup keeps it. An A-CALL text with {NR} is refused here.
 
 CQ and HB go out once each time you press, never by themselves. Hold the knob or MENU to go back a page. The text you were writing stays until it has gone out whole, you clear it (hold ◀) or the radio is turned off. JS8 reports run from -30 to +31, so an SNR outside that is refused.
 
