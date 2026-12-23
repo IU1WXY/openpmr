@@ -11,6 +11,9 @@ loud line), 3 refused before anything was sent, 4 skipped (a gate the firmware d
 
 --watch usb and both (X, T2 --paths link, T3 --case repeats): the key-up watched over the link, alone or beside the probe,
 keyed by link PTT in the watch's own session (see UsbWatch). There "probe" in a check's name means the watch in use.
+T2's link path is run as `T2 --paths link --watch both`; its cat and rig paths have the probe's watch alone.
+Not covered on --watch usb: Power in watts is read for the last time one pass before the PTT (about 0.1 s) and not while
+keyed. Watts turned on after that read end the key-up only by what they do: forward power over the step's limit.
 
 Every frame and command is checked on the bytes that go out (cat_guard, link_guard, raw_guard, rig_guard):
 the plan's never-sent commands (power off, model, region and calibration writes, channel writes and wipes (but R19's, to one channel it read as empty),
@@ -27,6 +30,7 @@ import argparse
 import contextlib
 import csv
 import fcntl
+import glob
 import hashlib
 import importlib.util
 import json
@@ -2392,7 +2396,8 @@ def row_T2(ctx):
         good = t_off(ctx, path, res)
         if path == "link":
             v = pr.get("unkey ms, PTT_STATE")
-            good &= bool(ctx.rec(path, "unkey under 300 ms, PTT_STATE", 300, v, v is not None and v < 300))
+            most = T_OFF_MS + T_PASS_MS * (ctx.a.watch == "both")    # there it is read only between the probe's passes
+            good &= bool(ctx.rec(path, f"unkey under {most} ms, PTT_STATE", most, v, v is not None and v < most))
         for what in T_WANT[path]:
             good &= bool(ctx.rec(path, what, 1, int(bool(pr.get(what))), bool(pr.get(what))))
         pg, w0 = post_key(ctx, w0, hold_ms=int(x_hold(a) * 1000), tol_ms=T_TOL_MS)
@@ -3301,6 +3306,8 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
             return {**res, "kind": "dry"}
         n0 = v["txl"][1]
         beside = Beside(during)                  # Aram's 4: a blocking during() never holds the watch
+        if ctx.a.watch == "both" and not ctx.x_keyups:
+            proof_drop(ctx)                      # before the first PTT: a run that is killed leaves no pass file either
         gap_mark(ctx, True)                      # "on": a crash while keyed waits --tot and the gap
         if on_usb(ctx):
             w.arm()                              # only here may the watch's session key
@@ -3704,10 +3711,25 @@ PROTECTED = (0, 14, 15)          # never written by our firmware: hashed on the 
 HASH_TRIES, HASH_S = 3, 5.0
 PROOF = "usbctl-watch-both-%s.json"                    # KEY_DIR: a passed --watch both run, by the ELF's SHA-256
 ALONE_S = 24 * 3600              # --usb-alone: that run is no older than this (the owner's brief, 23 Dec 2026)
-with open(os.path.abspath(__file__), "rb") as _f:
-    SELF_SHA = hashlib.sha256(_f.read()).hexdigest()   # this usbctl, as it runs
-# --watch both: how far a live value may be from the probe's reads of the last BOTH_NEAR_S. Chosen, not measured.
-BOTH_TOL, BOTH_NEAR_S = {"swr": 0.3, "fwd": 0.2, "pa": 1.0, "volts": 20}, 0.6
+KEY_FILES = (*(os.path.join(TOOLS, f) for f in ("usbctl/usbctl.py", "rx-trial.py", "radiolock.py", "stockaddrs.py",
+                                                "swd/run.py", "swd/txrows.py", "swd/steplimit.py")),
+             *sorted(glob.glob(os.path.join(TOOLS, "..", "pmr171", "pmr171", "*.py"))))   # this repository's code in a key-up
+
+
+def files_sha(files):
+    """One hash over these files' contents, in their order."""
+    h = hashlib.sha256()
+    for name in files:
+        with open(name, "rb") as f:
+            h.update(hashlib.sha256(f.read()).digest())
+    return h.hexdigest()
+
+
+SELF_SHA = files_sha(KEY_FILES)  # the runner, as it starts
+# --watch both: how far a live value may be from the probe's reads of the last BOTH_NEAR_S. Chosen, not measured,
+# but the PA's: in the radio's dry run of 23 Dec 2026, 09:57 UTC, the two were 1.00 C apart, all of the 1 C first allowed.
+# The PA's stop at X_PA_MAX_C takes the hotter of the two, so 2 C loosens no stop.
+BOTH_TOL, BOTH_NEAR_S = {"swr": 0.3, "fwd": 0.2, "pa": 2.0, "volts": 20}, 0.6
 BOTH_SAME = ("txrx", "step", "dial", "mode", "keyups", "reason", "limits", "record")
 
 
@@ -3817,7 +3839,9 @@ class UsbWatch:
                 self.ctx.rec("link", "PTT_STATE", "", f"on {p[0]} reason {p[1]} check {p[2]}", None)
                 if p[0]:
                     self.pr["keyed by PTT_STATE"] = True
-                elif "unkey sent" in self.pr:
+                elif "unkey sent" not in self.pr:
+                    self.pr.setdefault("refused", ptt_why(p))
+                else:
                     self.pr.setdefault("unkey ms, PTT_STATE", (self.clock() - self.pr["unkey sent"]) * 1000)
             elif m == T.ACCESS and p[:1] != b"\x02":
                 raise Stop("the radio was touched: control taken back while the runner watched")
@@ -3952,6 +3976,7 @@ def usb_path(ctx):
         w.pr = pr
         w.ptt(1)
         sent[0] = ctx.clock()
+    key.refused = lambda: pr.get("refused", "")
 
     def during(el, v, left):                         # after a pass that every rule passed: the keep-alive
         if ctx.clock() - sent[0] >= 0.25:
@@ -4081,6 +4106,7 @@ class BothWatch:
 
     def __init__(self, ctx, probe, usb, cmp, cap_s, clock):
         self.ctx, self.usb, self.cmp, self.clock, self.cap_s = ctx, usb, cmp, clock, cap_s
+        self.curve = ctx.probe.meter_curve()         # known by now (x_keyup), and read before the probe's watch opens
         self.p, self.u, self.last_p, self.same = probe.watch(cap_s, clock), None, None, {}
         cmp.start()
 
@@ -4104,7 +4130,7 @@ class BothWatch:
             tp, vp = self.p.next(WATCH_GAP_S)
         self._gap(tp)
         tu, vu = self.u.next(timeout)
-        if self.cmp.step(tp, vp, tu, vu):
+        if self.cmp.step(tp, vp, tu, vu, self.curve):
             hz, step = self.ctx.usb_want
             self.cmp.tops[ham_band(hz)] = max(step, self.cmp.tops.get(ham_band(hz), 0))
         return tu, self.merge(vp, vu)
@@ -4163,7 +4189,15 @@ class Compare:
     def start(self):
         self.near, self.since = [], {}
 
-    def step(self, tp, vp, tu, vu):
+    @staticmethod
+    def measured(vp, vu, curve):
+        """Whether this pass's SWR is one the radio worked out, by both records and the live watts: with too little forward
+        power it sends 1.00 or its last value (meters.c), and two of those agreeing prove nothing."""
+        p, u = vp["txl"], vu["txl"]
+        return bool(p[1] == u[1] and p[11] & u[11] & 1 and swr_read(p, curve) and swr_read(u, curve)
+                    and vp["fwd"] * 1000 * 100 > SWR_FWD_MIN_MW * record_scale(p, curve))
+
+    def step(self, tp, vp, tu, vu, curve):
         """One pass of each; whether it compared both the SWR and the watts of a key-up."""
         p, u = vp["txl"], vu["txl"]
         both = vp["txrx"] == vu["txrx"] == 1
@@ -4185,13 +4219,17 @@ class Compare:
         self.near = [q for q in self.near if tp - q[0] <= BOTH_NEAR_S] + [(tp, vp)]
         if not both and not (self.dry and vp["txrx"] == vu["txrx"] == 0):
             return False
-        live = set()
+        live, measured = set(), both and self.measured(vp, vu, curve)
         for k in BOTH_TOL if both else ("pa", "volts"):    # in receive neither SWR nor watts is a reading
             seen = [q[k] for _, q in self.near if q["txrx"] == vu["txrx"] and k in q and (k != "swr" or q[k] >= 1.0)]
             if k in vu and seen:
-                self.n[k] += 1
-                live.add(k)
                 apart = min(abs(vu[k] - x) for x in seen)
+                if k == "swr" and not measured and apart <= BOTH_TOL[k]:
+                    self.since.pop(k, None)          # no reading, so no comparison; two that differ still count against it
+                    continue
+                self.n[k] += 1
+                if k != "swr" or measured:
+                    live.add(k)
                 self.worst[k] = max(self.worst.get(k, 0.0), apart)
                 if apart > BOTH_TOL[k]:
                     self.longest[k] = max(self.longest[k], tu - self.since.setdefault(k, tu))
@@ -4282,6 +4320,10 @@ def elf_sha(ctx):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+def proof_path(sha):
+    return os.path.join(KEY_DIR, PROOF % sha[:16])
+
+
 def radio_id(hashes):
     """Which radio: its protected sectors' hashes as one (the boot sector and the unit's own data); the USB serial number
     is the same on every radio."""
@@ -4290,14 +4332,14 @@ def radio_id(hashes):
 
 def usb_gate(ctx):
     """keyed_gate's part for the USB watch, before anything is set: with no probe beside it, a key-up needs --usb-alone
-    and the file a passed --watch both run wrote for this very ELF and this usbctl, for the bands and steps asked."""
+    and the file a passed --watch both run wrote for this very ELF and this runner, for the bands and steps asked."""
     a = ctx.a
     if a.watch != "usb" or is_dry(ctx):
         return
     if not a.usb_alone:
         raise Refused("--watch usb keys with no probe watching: it needs --usb-alone, after a passed --watch both run")
     sha = elf_sha(ctx)
-    path = os.path.join(KEY_DIR, PROOF % sha[:16])
+    path = proof_path(sha)
     try:
         with open(path) as f:
             got = json.load(f)
@@ -4309,8 +4351,8 @@ def usb_gate(ctx):
         good = False
     if not good:
         raise Refused(f"--usb-alone: no passed --watch both run on this image ({path} is missing, another's or an older usbctl's)")
-    if got.get("usbctl_sha256") != SELF_SHA:
-        raise Refused("--usb-alone: usbctl.py has changed since the passed --watch both run: run --watch both again")
+    if got.get("runner_sha256") != SELF_SHA:
+        raise Refused("--usb-alone: usbctl.py or a file it uses has changed since the passed --watch both run: run --watch both again")
     ctx.alone, ctx.probe.curve = got, got["curve"]
     asked = [(a.hz, a.step)]
     if a.row == "X":
@@ -4319,6 +4361,9 @@ def usb_gate(ctx):
         asked = [(int(hz), a.max_step) for hz in hzs if str(hz).isdigit()]   # x_bands refuses the others
     for hz, step in asked:
         alone_check(ctx, hz, step)
+    if got.get("prot") != prot_defaults():           # read from the firmware's source, not from KEY_FILES
+        raise Refused("--usb-alone: a protection's default in the firmware's source has changed since the passed --watch both "
+                      "run: run --watch both again")
     ctx.rec("host", "a passed --watch both run on this image", "", f"{got.get('at')}, {got.get('row')}, {got['bands']}", True)
 
 
@@ -4382,18 +4427,34 @@ def usb_end(ctx, ok, figs):
     elif ok and same and tops:
         ctx.proof = {"bands": tops, "curve": ctx.probe.meter_curve()}
     elif ok and same:
-        ctx.notes.append("no file for --usb-alone: no pass compared the SWR and the watts by both sources")
+        ctx.notes.append("no file for --usb-alone: " + (
+            f"{SWR_BLIND} on {len(ctx.x_blind)} of {ctx.x_keyups} key-ups, and only a measured one is compared" if ctx.x_blind
+            else "no pass compared the SWR and the watts by both sources"))
     return ok and same, figs + ("" if same else "; THE TWO WATCHES DO NOT AGREE")
+
+
+def proof_drop(ctx):
+    """An earlier --watch both run's pass file taken away as this one is about to key: only a pass writes it again."""
+    path = proof_path(elf_sha(ctx))
+    if not os.path.lexists(path):
+        return
+    try:
+        live_only(path, ctx)
+        os.remove(path)
+    except (OSError, Refused) as e:
+        raise Refused(f"the earlier --watch both run's pass file could not be taken away, so nothing is keyed ({e}): {path}") from e
+    ctx.rec("host", "the earlier --watch both run's pass file taken away", "", path, None)
 
 
 def usb_proof(ctx):
     """The file --usb-alone needs, after a passed keyed --watch both run."""
     sha = elf_sha(ctx)
-    path = os.path.join(KEY_DIR, PROOF % sha[:16])
+    path = proof_path(sha)
     live_only(path, ctx)
     os.makedirs(KEY_DIR, exist_ok=True)
     with open(path + ".tmp", "w") as f:
-        json.dump({"passed": True, "elf_sha256": sha, "usbctl_sha256": SELF_SHA, "radio": radio_id(ctx.prot),
+        json.dump({"passed": True, "elf_sha256": sha, "runner_sha256": SELF_SHA, "radio": radio_id(ctx.prot),
+                   "prot": prot_defaults(),
                    "t": ctx.wall(), "row": ctx.a.row, **ctx.proof, "run": os.path.abspath(ctx.base),
                    "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ctx.wall()))}, f)
     os.replace(path + ".tmp", path)
@@ -5375,9 +5436,11 @@ def parser():
     ap.add_argument("--swr-blind-ok", default="", metavar="BANDS", help="X: comma list of bands whose steps may go up "
                     "with no SWR reading at the step below (the owner's word only)")
     ap.add_argument("--watch", choices=("probe", "usb", "both"), default="probe", help="X, T2 --paths link, T3 --case "
-                    "repeats: what watches a key-up: the probe, the link (UsbWatch), or both, compared field by field")
+                    "repeats: what watches a key-up: the probe, the link (UsbWatch), or both, compared field by field. "
+                    "T2 --paths link is run with both")
     ap.add_argument("--usb-alone", action="store_true", help="--watch usb may key: only on the bands, up to the steps and "
-                    "within 24 h of a passed --watch both run of the same ELF, radio and usbctl.py")
+                    "within 24 h of a passed --watch both run of the same ELF, radio and runner (usbctl.py and the files it "
+                    "loads). Power in watts is not read again once keyed")
     ap.add_argument("--gap-file", default=GAP_FILE, help="X, K1-K4: the last key-up's time, read by every keyed "
                     "row before its key-ups, so the gap holds across rows and runs")
     return ap

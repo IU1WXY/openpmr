@@ -8,6 +8,8 @@ import json
 import os
 import re
 import struct
+import subprocess
+import sys
 import types
 
 import pytest
@@ -147,7 +149,7 @@ def go(tmp_path):
             os.makedirs(U.KEY_DIR, exist_ok=True)
             with open(os.path.join(U.KEY_DIR, U.PROOF % sha[:16]), "w") as f:
                 got = {"passed": True, "curve": False, "elf_sha256": sha, "at": "then", "row": "X", "t": radio.clock(),
-                       "usbctl_sha256": U.SELF_SHA, "bands": {U.ham_band(7165000): 1},
+                       "runner_sha256": U.SELF_SHA, "bands": {U.ham_band(7165000): 1}, "prot": U.prot_defaults(),
                        "radio": U.radio_id({n: hashlib.sha256(radio.flash[n]).hexdigest() for n in U.PROTECTED}), **says}
                 json.dump({k: v for k, v in got.items() if v is not None}, f)
         usb = TUsb(radio, str(elf))
@@ -379,6 +381,15 @@ def test_two_watches_apart_fail_the_run_and_leave_no_file(go, kw, field):
     assert f"BOTH {field:7} DIFFER" in out or "disagree on record" in out, out
 
 
+@pytest.mark.parametrize("pa,want", [(32, 0), (33, 1)])
+def test_the_pa_may_be_2_c_apart(go, pa, want):
+    go.radio.pa = 30
+    go.radio.events.append(ev(1.0, usb_pa=pa))
+    go.radio.events.append(ev(2.5, usb_pa=30))
+    code, out = go("both")
+    assert ("BOTH pa      agree" in out) == (want == 0) and "2.0 allowed" in out, out
+
+
 def test_a_record_that_differs_after_the_key_up_stops(go):
     go.radio.usb["swr"] = 1.3                        # within the live value's tolerance: the record is held to be the same
     code, out = go("both")
@@ -498,26 +509,113 @@ def test_the_record_of_the_finished_key_up_is_held_too(go):
     assert code == 2 and "the record's TX frequency 7170000" in out, out
 
 
-def test_a_both_run_that_never_compared_the_swr_writes_no_file(go):
-    go.radio.swr, go.radio.fwd = 0.0, 0.01
+@pytest.mark.parametrize("fwd", [0.01, 0.04, 0.08])
+def test_a_both_run_that_never_measured_the_swr_writes_no_file(go, fwd):
+    """Too little forward power: the firmware sends SWR 1.00, not none (meters.c), and both sources read it."""
+    go.radio.swr, go.radio.fwd = 1.0, fwd
     code, out = go("both")
-    assert code == 0 and not proofs() and "no file for --usb-alone" in out, out
+    assert code == 0 and go.radio.keyups == 1 and not proofs() and "BOTH swr     -: never compared" in out, out
+    assert "no file for --usb-alone: SWR not measured (forward power too low) on 1 of 1 key-ups" in out, out
+
+
+def test_a_peak_alone_is_no_comparison(go):
+    """The record's peak is over the floor from a moment no pass of both saw: what they read live is the 1.00 of no power."""
+    r, words = go.radio, go.radio.words
+    r.swr, r.fwd = 1.0, 0.01
+    r.words = lambda src="usb": [100 if i == 4 else x for i, x in enumerate(words(src))]
+    code, out = go("both")
+    assert r.keyups == 1 and not proofs() and "no file for --usb-alone: no pass compared" in out, out
+
+
+ENDS = {"a trip": lambda r: r.events.append(ev(1.5, reason=2)), "low supply": lambda r: r.events.append(ev(1.0, mv=11400)),
+        "the watches apart": lambda r: r.events.append(ev(1.0, usb_mv=12500)),
+        "the record differs": lambda r: r.events.append(ev(1.0, usb_swr=1.3)), "refused": lambda r: setattr(r, "key", lambda src: False),
+        "stopped by hand": lambda r: r.events.append((1.0, B._interrupt))}
+
+
+@pytest.mark.parametrize("row,args", [("X", []), ("T2", ["--paths", "link", "--count", "1"])])
+@pytest.mark.parametrize("how", ENDS)
+def test_a_both_run_that_does_not_pass_leaves_no_file_of_an_earlier_one(go, how, row, args):
+    assert go("both")[0] == 0 and len(proofs()) == 1
+    go.radio.clock.now += 60
+    ENDS[how](go.radio)
+    code, out = go("both", *args, row=row)
+    assert code != 0 and not proofs() and not go.radio.tx, out
+
+
+def test_the_file_is_gone_before_the_first_key_up(go, monkeypatch):
+    """So a killed run leaves none; a dry run, or one refused before its key-up, leaves it as it was."""
+    assert go("both")[0] == 0
+    r, name, key, seen = go.radio, proofs(), go.radio.key, []
+    with open(os.path.join(U.KEY_DIR, name[0])) as f:
+        was = f.read()
+    r.clock.now += 60
+    assert go("both", "--dry", tx=False)[0] == 0 and proofs() == name
+    r.settings[169][0] = 1
+    assert go("both")[0] == 3 and proofs() == name
+    r.settings[169][0] = 0
+    with open(os.path.join(U.KEY_DIR, name[0])) as f:
+        assert f.read() == was
+    r.key = lambda src: (seen.append(proofs()), key(src))[1]
+    r.clock.now += 60
+    assert go("both")[0] == 0 and seen == [[]] and proofs() == name
+    monkeypatch.setattr(U.os, "remove", lambda p: 1 / 0 if "both" not in p else (_ for _ in ()).throw(OSError("read-only")))
+    r.clock.now += 60
+    ups = r.keyups
+    code, out = go("both")
+    assert code == 3 and "could not be taken away" in out and r.keyups == ups, out
+
+
+@pytest.mark.parametrize("watch", ["usb", "both"])
+def test_a_refused_ptt_ends_with_the_radio_s_reason(go, watch):
+    go.radio.key = lambda src: False
+    code, out = go(watch)
+    assert code == 2 and "refused by the TX check (PTT_STATE reason 1, check 51)" in out and go.radio.keyups == 0, out
+
+
+@pytest.mark.parametrize("ms,want", [(250, 0), (420, 1), (5000, 2)])
+def test_t2_on_both_judges_the_unkey_by_what_the_passes_allow(go, ms, want):
+    B.slow_unkey(go.radio, "link", ms)
+    go.radio.stuck = {"lapse"} if ms == 5000 else set()      # nor does the radio's own 1 s limit end that one
+    code, out = go("both", "--paths", "link", "--count", "1", row="T2")
+    assert code == want and not go.radio.tx and bool(proofs()) == (want == 0), out
+
+
+def test_the_file_s_hash_covers_every_file_the_run_loads(tmp_path):
+    root = os.path.realpath(os.path.join(U.TOOLS, ".."))
+    code = ("import sys, os; sys.path[:0] = sys.argv[1:3]; import usbctl, txrows, steplimit; "
+            "print('\\n'.join(os.path.realpath(m.__file__) for m in list(sys.modules.values()) if getattr(m, '__file__', None)))")
+    got = subprocess.run([sys.executable, "-I", "-c", code, os.path.join(U.TOOLS, "usbctl"), os.path.join(U.TOOLS, "swd")],
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, timeout=120).stdout.split("\n")
+    mine, have = {f for f in got if f.startswith(root + os.sep)}, {os.path.realpath(f) for f in U.KEY_FILES}
+    assert len(mine) > 6 and mine <= have, mine - have
+    for name in ("usbctl.py", "steplimit.py", "txrows.py", "run.py", "rx-trial.py", "oproto.py", "radiolock.py"):
+        assert name in {os.path.basename(f) for f in have}
+    files = [tmp_path / n for n in "abc"]
+    for f in files:
+        f.write_text("x")
+    one = U.files_sha(files)
+    for f in files:
+        f.write_text("y")
+        assert U.files_sha(files) != one
+        f.write_text("x")
+    assert U.files_sha(files) == one
 
 
 def test_the_file_says_what_was_proved(go):
     assert go("both", "--max-step", "2")[0] == 0
     with open(os.path.join(U.KEY_DIR, proofs()[0])) as f:
         got = json.load(f)
-    assert got["bands"] == {"7000000-7300000": 2} and got["usbctl_sha256"] == U.SELF_SHA
-    with open(U.__file__, "rb") as f:
-        assert U.SELF_SHA == hashlib.sha256(f.read()).hexdigest()
+    assert got["bands"] == {"7000000-7300000": 2} and got["runner_sha256"] == U.SELF_SHA
+    assert U.SELF_SHA == U.files_sha(U.KEY_FILES) and got["prot"] == U.prot_defaults()
     go.radio.clock.now += 60
     assert go(proof=False)[0] == 0 and go.radio.keyups == 3
 
 
 @pytest.mark.parametrize("args,says,why", [
     (["--max-step", "2"], {}, "up to step 1"), (["--bands", "20m=14200000"], {}, "did not compare SWR and watts on"),
-    ([], {"bands": {}}, "did not compare SWR and watts on"), ([], {"usbctl_sha256": "0" * 64}, "usbctl.py has changed"),
+    ([], {"bands": {}}, "did not compare SWR and watts on"), ([], {"runner_sha256": "0" * 64}, "a file it uses has changed"),
+    ([], {"prot": {"swr_trip": 1}}, "a protection's default"),
     ([], {"radio": "0" * 64}, "another radio"), ([], {"t": 1000.0 - 24 * 3600 - 60}, "24.0 h old"), ([], {"t": 5000.0}, "h old")])
 def test_usb_alone_keeps_to_what_was_proved(go, args, says, why):
     code, out = go("usb", *args, **says)
