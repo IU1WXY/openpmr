@@ -27,6 +27,7 @@ static struct { uint8_t dmod_mode, digital_mode; bool cw_text_entry, ptt_req; } 
 /* the checks, in the chain's order */
 enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_PRACTICE, S_CHAN, S_FAULT, S_IF, S_VU, S_FMHI, S_CPL,
           S_SWITCH, S_HOP, S_CRYPT, S_N };
+static bool fdv_ready = true;   /* flash-700d: FreeDV 700D's codebooks in */
 static const char *const st_name[S_N] = { "freq", "tx-disable", "bound", "bad mode", "protection", "policy",
     "CW practice", "channel TX off", "unkey fault", "TX IF", "VHF/UHF", "FM high", "coupling (59)", "switch", "hop", "crypt" };
 static bool on[S_N];
@@ -53,6 +54,7 @@ static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return !on[S_CP
 static int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return on[S_SWITCH] ? TXPR_TX_PATH_UNKNOWN : 0; }
 static int Pmr171Hop_TxRefuse(void) { return on[S_HOP]; }
 static int Pmr171Crypt_ClearRefuse(const char *why) { crypt_why = why; return on[S_CRYPT]; }
+static int Pmr171Fdv_Ready(void) { return fdv_ready; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
 static int Pmr171ChanUi_TxOff(void) { return on[S_CHAN]; }   /* chan-txoff: the channel in use has its TX row off, PTT kept */
@@ -140,6 +142,13 @@ int main(void)
     CHECK(run(S_CRYPT, -1, DEMOD_USB, &pa) && crypt_why == NULL);
     memset(on, 0, sizeof on); on[S_CRYPT] = true; ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_FreeDV;
     notes = 0; CHECK(!chain(7100000u, &pa) && crypt_why && strcmp(crypt_why, PMR171_CRYPT_NO_VOICE) == 0 && noted == TXR_CRYPT);
+    /* flash-700d: FreeDV without its codebooks never keys, crypt's reason first; no other mode asks */
+    memset(on, 0, sizeof on); fdv_ready = false; notes = drops = 0; ts.ptt_req = true;
+    CHECK(!chain(7100000u, &pa) && noted == TXR_BUSY && notes == 1 && !ts.ptt_req && drops == 1);
+    on[S_CRYPT] = true; CHECK(!chain(7100000u, &pa) && noted == TXR_CRYPT);
+    on[S_CRYPT] = false; ts.digital_mode = DigitalMode_RTTY; CHECK(chain(7100000u, &pa));
+    ts.digital_mode = DigitalMode_FreeDV; ts.dmod_mode = DEMOD_USB; CHECK(chain(7100000u, &pa));
+    ts.dmod_mode = DEMOD_DIGI; fdv_ready = true; CHECK(chain(7100000u, &pa));
     printf("txchain: %d checks alone, %d pairs, %d failed\n", S_N, pairs, fails);
     return fails != 0;
 }

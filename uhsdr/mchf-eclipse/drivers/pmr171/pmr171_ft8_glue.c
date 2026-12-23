@@ -30,6 +30,7 @@
 #include "pmr171_js8_glue.h"
 #include "pmr171_crypt_clear.h"
 #include "pmr171_dec_glue.h"
+#include "pmr171_fdv.h"
 #include "pmr171_olivia_glue.h"
 #include "pmr171_wspr_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 
@@ -485,6 +486,11 @@ void Pmr171Ft8_Tick(void)
         DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
         if (!a_ok) return;
     }
+#ifdef USE_FREEDV
+    static uint32_t fdv_gave;
+    Pmr171Fdv700_Tick(&A);                          /* first: 700D left this pass gives the arena to the mode after it */
+    if (fdv_gave != Pmr171Fdv700_Gave()) { fdv_gave = Pmr171Fdv700_Gave(); fail_mode = 0; }   /* one it refused: again */
+#endif
     clock_tick(now);
     const uint8_t want = pmr171_ft8_mode <= FT8_MODE_MAX ? pmr171_ft8_mode : 0u;
     const uint32_t rate = tap_seen ? tap_seen : FX_RATE;
