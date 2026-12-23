@@ -2,7 +2,9 @@
 """`pmr171 fw`: a fake radio that follows the writer's rules (docs/serial-update.md, the web fake in
 web/test/serial-update.test.js), over a fake port that goes away and comes back, on a fake clock."""
 import hashlib
+import pathlib
 import random
+import re
 import struct
 import zlib
 
@@ -448,6 +450,65 @@ def test_cli_model_mark(fake_cli, tmp_path, capsys, monkeypatch):
     answer("yes")
     assert cli.main(["fw", "update", str(img), "--no-backup"]) == 0 and len(asked) == 4
     assert cli.main(["fw", "update", str(img), "--no-backup", "--unmarked"]) == 0 and len(asked) == 4
+
+
+def laid(words, at=0x2A8):
+    b = bytearray(image())
+    struct.pack_into("<4I", b, at, *words)
+    return bytes(b)
+
+
+OLDER, NEWER = (0x08140000, 0x08180000, 0x08140000, 0x081C0000), (0x08180000, 0x081C0000, 0x08180000, 0x081C0000)
+
+
+def test_store_start_finds_the_layout_table_and_nothing_like_it():
+    assert fu.store_start(laid(OLDER)) == fu.store_start(laid(OLDER, 0x2B8)) == 0x08140000
+    assert fu.store_start(laid(NEWER)) == 0x08180000 and fu.store_start(image()) is None
+    for w in ((0x08140000, 0x08160000, 0x08140000, 0x08180000), (0x08140000, 0x08180000, 0x08120000, 0x081C0000),
+              (0x08140010, 0x08180000, 0x08140000, 0x081C0000), (0x08180000, 0x08180000, 0x08140000, 0x081C0000),
+              (0x08140000, 0x081C0000, 0x08180000, 0x081C0000)):
+        assert fu.store_start(laid(w)) is None, w
+    assert fu.store_start(laid(OLDER, 0x2AA)) is None and fu.store_start(laid(OLDER)[0x2A8:0x2B8]) == 0x08140000
+
+
+def test_the_older_store_words_are_the_apps():
+    js = (pathlib.Path(__file__).parents[2] / "web" / "fwimage.js").read_text()
+    fn = js[js.index("function storeAsk("):]
+    text = "".join(re.findall(r"'((?:[^'\\\n]|\\.)*)'", fn[fn.index("return 'This"):fn.index("?';") + 2])).replace("\\'", "'")
+    assert text == fu.store_ask(laid(OLDER), True) + " Write the older firmware?"
+
+
+def test_cli_asks_before_an_older_store_over_the_new_one(fake_cli, tmp_path, capsys, monkeypatch):
+    img, asked, reply = tmp_path / "fw.bin", [], []
+
+    def answer(q):
+        asked.append(q)
+        if reply[0] is None:
+            raise EOFError
+        return reply[0]
+    monkeypatch.setattr("builtins.input", answer)
+
+    def run(data, caps, *more):
+        img.write_bytes(data)
+        fake_cli["kw"] = {"caps": caps}
+        asked.clear()
+        code = cli.main(["fw", "update", str(img), "--no-backup", *more])
+        return code, capsys.readouterr(), written(fake_cli["radio"], data)
+    new = CAP_UPDATE | CAP_CHS2
+    for words in ("no", "", None):
+        reply[:] = [words]
+        code, r, wrote = run(laid(OLDER), new)
+        assert code == 1 and len(asked) == 1 and not wrote
+        assert "a TX lock set since then is off" in r.out and "nothing was written (--allow-older-image" in r.err
+        assert T.UPDATE_BEGIN not in [t for _, t in fake_cli["radio"].log]
+    reply[:] = ["yes"]
+    code, r, wrote = run(laid(OLDER), new)
+    assert code == 0 and len(asked) == 1 and wrote
+    code, r, wrote = run(laid(OLDER), new, "--allow-older-image")
+    assert code == 0 and not asked and wrote and "a TX lock set since then is off" in r.out
+    for data, caps in ((laid(NEWER), new), (image(), new), (laid(OLDER), CAP_UPDATE)):
+        code, r, wrote = run(data, caps)
+        assert code == 0 and not asked and wrote and "older" not in r.out, r.out
 
 
 def test_cli_update_refusal_words(fake_cli, tmp_path, capsys):

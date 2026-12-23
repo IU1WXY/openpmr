@@ -11,7 +11,7 @@ import struct
 import time
 
 from .oproto import (T, Err, Decoder, OprotoError, encode, decode_payload, CAP_UPDATE, UPD_READ_MAX, UPD_CHUNK_MIN,
-                     UPD_STATES, PAYLOAD_MAX)
+                     UPD_STATES, PAYLOAD_MAX, CAP_CHS2)
 
 FLASH, SECTOR = 0x08000000, 0x20000
 APP_BASE, APP_END = 0x08020000, 0x08140000          # sectors 1-9
@@ -99,6 +99,34 @@ def model_check(img: bytes, model: int) -> tuple:
         return "", ""
     names = " and the ".join(n for i, n in enumerate(MODELS) if word >> i & 1) or "no model"
     return f"This firmware is for the {names}, not for this radio ({MODELS[model] if 0 <= model < 8 else f'model {model}'}).", ""
+
+
+GUARD_END, STORE_NEW, STORE_OLD = 0x081C0000, 0x08180000, 0x08140000
+
+
+def store_start(img: bytes) -> int | None:
+    """Where an image keeps its settings, as fwimage.js storeStart: pmr171_flash_layout, four words just after the vectors.
+    STORE_NEW since the settings, keys and channels share sectors 12-13 (CHS2), below it before; None without the table."""
+    end, at = struct.pack("<I", GUARD_END), -1
+    while (at := img.find(end, at + 1)) >= 0:
+        if at < 12 or at % 4:
+            continue
+        a, b, lo = struct.unpack_from("<3I", img, at - 12)
+        if lo in (STORE_OLD, STORE_NEW) and lo <= a < b <= GUARD_END and not (a | b) % SECTOR:
+            return a
+    return None
+
+
+def store_ask(img: bytes, chs2: bool) -> str:
+    """What to ask before an image goes on a radio whose store is CHS2 (HELLO_ACK bit 30), as fwimage.js storeAsk; ""
+    for nothing."""
+    at = store_start(img) if chs2 else None
+    if at is None or at >= STORE_NEW:
+        return ""
+    return ("This firmware is older than the way this radio now keeps its settings and channels. It starts with the settings "
+            "and keys from the day the radio got the new store, so a TX lock set since then is off. It shows the channels from "
+            "that day, or none, and can't save any. Nothing is erased: today's settings, keys and channels stay on the radio, "
+            "and the next update to a newer version brings them back. What you change on the older version is dropped then.")
 
 
 def held_sectors(held: int) -> list:
@@ -333,6 +361,10 @@ class Updater:
         if no:
             raise UpdateError(no + " Nothing was written.", "refused")
         return ask
+
+    def check_older(self, link: Link) -> str:
+        """What to ask before an image from before the new store goes on a radio that has it, "" for nothing."""
+        return store_ask(self.job["image"], bool(link.radio.get("caps", 0) & CAP_CHS2))
 
     def resumable(self, link: Link) -> bool:
         """The radio's writer holds this image: carry on at its next offset, no UPDATE_BEGIN, no backup."""
