@@ -1390,7 +1390,7 @@ static uint16_t pmr171_finish_left(uint16_t* page)
     const uint8_t other = *page == PAGE0 ? PAGE1 : PAGE0;
     if (pmr171_page_state(*page) != PMR171_PG_VALID)   /* the copy: the old page is erased again */
     {
-        if (0)
+        if (pmr171_page_state(*page) != PMR171_PG_RECEIVE || pmr171_page_state(other) != PMR171_PG_VALID)
         {
             return NO_VALID_PAGE;              /* the old page's mark is gone: read only, the next start finishes it */
         }
