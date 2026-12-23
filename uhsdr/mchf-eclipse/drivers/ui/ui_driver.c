@@ -3239,8 +3239,8 @@ static void UiDriver_HoldNote(const char *txt)
 {
     static const char *was;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
-    bool Pmr171UiKeys_PanelNote(const char *s);   // review-364-3: on the key line while a panel is open, as ShowNote's
-    if (txt != NULL && Pmr171UiKeys_PanelNote(txt))
+    bool Pmr171UiKeys_PanelHold(const char *s);   // review-364-3: on the key line while a panel is open, as ShowNote's; review-next-image L2: another note's time runs out first there too
+    if (txt != NULL && Pmr171UiKeys_PanelHold(txt))
     {
         was = txt;
         return;

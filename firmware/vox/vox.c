@@ -92,6 +92,7 @@ static enum vox_act keyed(struct vox *v, const struct vox_in *in)
     const int tx = in->tx_on || in->pending;
     const int off = in->off_cmd || in->off_rx;
     if (in->tx_on) {
+        v->air = 1;
         v->sent = 1;
         v->sent_at = in->ms;
     }
@@ -101,7 +102,7 @@ static enum vox_act keyed(struct vox *v, const struct vox_in *in)
         v->locked = VOX_OPEN;
         return tx ? VOX_UNKEY : VOX_NONE;
     }
-    if (!off && !tx && (in->stopped || in->wait))
+    if (!off && !tx && !v->air && (in->stopped || in->wait))   /* one on the air was ended by a trip or the TX timer: an erase never ends TX */
         return VOX_NONE;                /* a flash erase dropped the key-up: no refusal, and sound that goes on keys after it */
     if (off || !tx) {                   /* a TX-off; refused, tripped, timed out: drop, lock until VOX off */
         v->locked = VOX_LOCK_ENDED;
@@ -176,6 +177,7 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, uint32_t packets, 
     }
     if (vox_heard(v) && in->usb_source && !in->pending && !in->wait) {
         v->keyed = 1;
+        v->air = 0;
         if (!v->running)
             v->since = in->ms;
         v->running = 1;

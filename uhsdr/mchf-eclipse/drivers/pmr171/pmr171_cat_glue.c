@@ -392,8 +392,7 @@ static void glue_set_ptt(bool tx)
         if (!cat_ptt_active)
             Pmr171Ptt_LinkPress();            /* CAT's PTT stops any automatic send first */
         if (RadioManagement_IsTxDisabled() == false) {
-            RadioManagement_Request_TxOnCat();   /* the stock's PTT source 2 (keyup-exp-2) */
-            cat_ptt_active = true;
+            cat_ptt_active = RadioManagement_Request_TxOnCat();   /* the stock's PTT source 2 (keyup-exp-2); a refused key-up holds nothing */
             cat_ptt_iface = ctx.active;
             cat_ptt_at = rx_out;              /* cat-unkey: the bytes taken up to this request */
         }

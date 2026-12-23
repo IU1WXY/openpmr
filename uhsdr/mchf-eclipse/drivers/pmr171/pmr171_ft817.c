@@ -27,11 +27,11 @@
 #endif
 /* cat-ptt-unplug: the driver's key-up goes through this name, so the link of the command
  * that made it is noted (Ft817Cat_TxOnCat below). */
-void Ft817Cat_TxOnCat(void);
+bool Ft817Cat_TxOnCat(void);
 #define RadioManagement_Request_TxOnCat  Ft817Cat_TxOnCat
 #include "../cat/cat_driver.c"
 #undef RadioManagement_Request_TxOnCat
-void RadioManagement_Request_TxOnCat(void);
+bool RadioManagement_Request_TxOnCat(void);
 
 /* cat-ptt-unplug: each byte in cat_buffer keeps the link it came on, and a key-up takes the
  * link of the last byte the driver took, the end of the command that keyed. A byte from
@@ -67,7 +67,7 @@ int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
     __set_PRIMASK(primask);
     return r;
 }
-void Ft817Cat_TxOnCat(void)
+bool Ft817Cat_TxOnCat(void)
 {
     /* the link of the command that keyed: a PTT-on while keyed doesn't move it, and a PTT-off
      * then a PTT-on in one pass of the driver's loop takes the PTT-on's (review-162) */
@@ -82,7 +82,7 @@ void Ft817Cat_TxOnCat(void)
         ft817_key_at = at;
     } else if (port == ft817_key_port)
         ft817_key_at = at;           /* cat-unkey: the same link asks again, after its newer bytes */
-    RadioManagement_Request_TxOnCat();
+    return RadioManagement_Request_TxOnCat();
 }
 uint8_t Ft817Cat_KeyPort(void)
 {

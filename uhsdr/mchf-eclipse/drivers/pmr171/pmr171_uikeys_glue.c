@@ -196,6 +196,13 @@ bool Pmr171UiKeys_PanelNote(const char* s)
     Pmr171UiKeys_Note(s);
     return true;
 }
+/* as PanelNote, for a note said again every 10 ms while its cause lasts: what else is on the line stays its own time */
+bool Pmr171UiKeys_PanelHold(const char* s)
+{
+    if (ready && st.panel != UK_P_NONE && s != NULL && st.msg != NULL && st.bar_ms != 0 && strcmp(st.msg, s) != 0)
+        return true;
+    return Pmr171UiKeys_PanelNote(s);
+}
 const char* Pmr171UiKeys_Notice(void) { return ready ? uk_notice(&st) : NULL; }   /* keys-ind */
 
 /* menus: channel mode's key line as last drawn, NULL for the main screen's; Poll follows it at RX only, as the

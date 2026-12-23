@@ -127,6 +127,10 @@ static void stops(void)
         packets(1500); stop(0);                      /* an erase while keyed: held */
         loop(5, 10);
         CHECK(ts.txrx_mode == TRX_MODE_TX && Pmr171Vox_Holding(), "a stop while keyed: held");
+        rx(); packets(1500); stop(s);                /* a trip or the TX timer, and an erase before the next tick: no drop (review-next-image L5) */
+        loop((int)s + 300, 10);
+        CHECK(requests == r0 + 3 && ts.txrx_mode == TRX_MODE_RX && Pmr171Vox_Locked(), "a trip in an erase's tick locks (%u)", (unsigned)s);
+        pmr171_vox_en = 0; loop(1, 10); pmr171_vox_en = 1;
         amp = 0; loop(100, 10);
     }
     for (int over = 0; over < 4; over++) {           /* overs that each start in a stop: all four go out */

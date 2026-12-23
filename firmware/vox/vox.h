@@ -70,6 +70,7 @@ struct vox {
     uint8_t started;   /* a tick has come: last and source are set */
     uint8_t source;    /* vox_in.usb_source at the last tick */
     uint8_t keyed;     /* VOX asked for TX and holds it */
+    uint8_t air;       /* and TX has been seen on since */
     uint8_t locked;    /* enum vox_lock */
     uint8_t sent;      /* sent_at is set: VOX's TX, less than VOX_STOP_MS before the last tick */
     uint8_t running;   /* since is set: VOX has keyed and no VOX_RUN_GAP of quiet came after */

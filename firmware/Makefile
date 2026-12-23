@@ -553,14 +553,23 @@ build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 
 # page-roll (review-366): the keys in a stop for a flash erase, over the fork's own text (test_stopkeys.c)
 SK_D = $(dir $(RM_SRC))..
-build/test_stopkeys: test/test_stopkeys.c $(RM_SRC) $(SK_D)/audio/cw/cw_gen.c $(SK_D)/pmr171/pmr171_pttpin_glue.c $(SK_D)/pmr171/pmr171_keys_glue.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c uitime/uitime.h | build
-	awk '/^const int32_t ptt_debounce_time/{print} /^(void|bool) RadioManagement_(TxStale|TxWait|Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOff|HandlePttOnOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{print} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/sk_rm.c
+build/test_stopkeys: test/test_stopkeys.c $(RM_SRC) $(RM_SRC:.c=.h) $(SK_D)/pmr171/pmr171_cat_glue.c $(SK_D)/pmr171/pmr171_ft817.c $(SK_D)/pmr171/pmr171_oproto_glue.c $(SK_D)/cat/cat_driver.c opctl/opctl.c $(SK_D)/audio/cw/cw_gen.c $(SK_D)/pmr171/pmr171_pttpin_glue.c $(SK_D)/pmr171/pmr171_keys_glue.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c uitime/uitime.h | build
+	awk '/^const int32_t ptt_debounce_time/{print} /^(void|bool) RadioManagement_(TxStale|TxWait|Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOnCat|Request_TxOff|Request_TxOffCmd|HandlePttOnOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE|^static bool tx_refused;/{print} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/sk_rm.c
+	awk '/^(void|bool) RadioManagement_Request_TxOnCat\(/{print} /^inline bool RadioManagement_IsTxDisabled\(\)/{p=1; sub(/^inline/, "static inline")} p{print} p&&/^}/{p=0}' $(RM_SRC:.c=.h) > build/sk_rmh.c
+	awk '/^    if \(txrx_mode != TRX_MODE_RX && RadioManagement_FmRefuse\(\)\)/{p=1} p{print} p&&/^    }/{exit}' $(RM_SRC) > build/sk_fm.c
+	awk '/^(void|bool) (Ft817Cat_TxOnCat|Ft817Cat_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(SK_D)/pmr171/pmr171_ft817.c > build/sk_ft.c
+	awk '/^(static )?(void|bool) (CatDriver_CatEnableTX|CatDriver_CatPttActive)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(SK_D)/cat/cat_driver.c > build/sk_drv.c
+	awk '/^(static void glue_set_ptt|void CatDriver_DropPtt|uhsdr_bool CatDriver_CatPttActive)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(SK_D)/pmr171/pmr171_cat_glue.c > build/sk_cat.c
+	awk '/^static void run\(uint8_t tx\)$$/{p=1} p{print} p&&/^}/{exit}' $(SK_D)/pmr171/pmr171_oproto_glue.c >> build/sk_cat.c
+	@test "$$(cat build/sk_rmh.c build/sk_fm.c build/sk_ft.c build/sk_drv.c build/sk_cat.c | grep -c '^}\|^    }$$')" -ge 9 || { echo "stop keys: CAT's text not found"; exit 1; }
 	mkdir -p build/stopkeys && for h in $(CWK_H); do : > build/stopkeys/$$h; done && cp $(SK_D)/audio/cw/cw_gen.c $(SK_D)/audio/cw/cw_gen.h build/stopkeys/   # whole, as test_cwkeep
 	awk '/^static pttpin_panel_t panel/{p=1} p{print} /^void Pmr171PttPin_Exti/{q=1} q&&/^}/{exit}' $(SK_D)/pmr171/pmr171_pttpin_glue.c > build/sk_pin.c
 	awk '/^static uint8_t km_knob_wait/{p=1} /^uint32_t Pmr171Keys_Scan/{exit} p{print}' $(SK_D)/pmr171/pmr171_keys_glue.c > build/sk_keys.c
 	awk '/^uint32_t Pmr171Keys_EncoderCount/{p=1} p{print} p&&/^}/{exit}' $(SK_D)/pmr171/pmr171_keys_glue.c > build/sk_enc.c
 	$(CC) $(CFLAGS) -Wno-sign-compare -DPMR171_BOARD -DPMR171_CAT -Ipttpin -Itxrefuse -Iuitime -Ikeys -DSK_RM_C='"$(abspath build/sk_rm.c)"' -Wno-unused-parameter -Ibuild/stopkeys -DSK_CW_C='"$(abspath build/stopkeys/cw_gen.c)"' \
-	  -DSK_PIN_C='"$(abspath build/sk_pin.c)"' -DSK_KEYS_C='"$(abspath build/sk_keys.c)"' -DSK_ENC_C='"$(abspath build/sk_enc.c)"' test/test_stopkeys.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c -lm -o $@
+	  -DSK_PIN_C='"$(abspath build/sk_pin.c)"' -DSK_KEYS_C='"$(abspath build/sk_keys.c)"' -DSK_ENC_C='"$(abspath build/sk_enc.c)"' \
+	  -DSK_RMH_C='"$(abspath build/sk_rmh.c)"' -DSK_FM_C='"$(abspath build/sk_fm.c)"' -DSK_FT_C='"$(abspath build/sk_ft.c)"' -DSK_DRV_C='"$(abspath build/sk_drv.c)"' -DSK_CAT_C='"$(abspath build/sk_cat.c)"' \
+	  test/test_stopkeys.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c opctl/opctl.c -lm -o $@
 
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
@@ -775,7 +784,7 @@ build/test_kissport: $(KPT) $(OPR) test/test_kissport.c | build
 # port_closed, cut out by test/glue_cut.awk (review-264b N5); -DUSBQ_AS_MASTER: no BYE ends the claim
 build/test_usbq: oproto/usbq.c oproto/usbq.h $(KPT) $(OPR) test/test_usbq.c test/glue_cut.awk $(OPG_SRC) $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) | build
 	awk -f test/glue_cut.awk -v re='^(#define CAT_BUFFER_SIZE|__IO (uint8_t|int32_t) cat_|static uint8_t CatDriver_InterfaceBufferHasData[(]|static int cat_buffer_remove[(]|int CatDriver_InterfaceBufferAddData[(])' $(CATDRV_SRC) > build/usbq_glue.c
-	awk -f test/glue_cut.awk -v re='^(static uint8_t ft817_(tag[[]|run[[]|key_port;)|static volatile uint32_t ft817_(put|fall)_n;|static volatile bool ft817_fell;|static uint32_t ft817_key_at;|static bool ft817_key_rts;|void Ft817Cat_(NoteFall|TxOnCat)[(]|bool Ft817Cat_(TakeFall|KeyRts)[(]|uint32_t Ft817Cat_KeyAt[(]|uint8_t Ft817Cat_KeyPort[(]|int Ft817Cat_AddDataOn[(]|uint32_t Ft817Cat_Room[(]|void Ft817Cat_DropPort[(]|void Ft817Cat_DropPtt[(])' $(FT817_SRC) >> build/usbq_glue.c
+	awk -f test/glue_cut.awk -v re='^(static uint8_t ft817_(tag[[]|run[[]|key_port;)|static volatile uint32_t ft817_(put|fall)_n;|static volatile bool ft817_fell;|static uint32_t ft817_key_at;|static bool ft817_key_rts;|(void|bool) Ft817Cat_(NoteFall|TxOnCat)[(]|bool Ft817Cat_(TakeFall|KeyRts)[(]|uint32_t Ft817Cat_KeyAt[(]|uint8_t Ft817Cat_KeyPort[(]|int Ft817Cat_AddDataOn[(]|uint32_t Ft817Cat_Room[(]|void Ft817Cat_DropPort[(]|void Ft817Cat_DropPtt[(])' $(FT817_SRC) >> build/usbq_glue.c
 	grep -E '^#define PMR171_CAT_IDLE_' $(CATG_SRC) >> build/usbq_glue.c
 	awk -f test/glue_cut.awk -v re='^(static volatile uint32_t (rx_in|cat_fall_at|usb_cat_n);|static volatile bool (cat_fell|usb_dtr);|static uint32_t (rx_out|cat_ptt_at|idle_n[^;]*);|static bool idle_was[[]|static enum cat_iface (cat|ft817)_ptt_iface;|static int (pmr_ring_put|ft817_put|cat_fall_take)[(]|static void (cat_take|usb_dropped|cat_dtr_gone|cat_tx_idle|ft817_service)[(]|void Pmr171Cat_Usb(Receive|Lines|Fall)[(]|int Pmr171Cat_Usb(LinkMay|HandOff)[(]|void Pmr171Cat_UsbLost[(])' $(CATG_SRC) >> build/usbq_glue.c
 	awk -f test/glue_cut.awk -v re='^(static (uint32_t|void|bool) (opq_lock|opq_unlock|opq_wants|opq_link|opq_cat|opq_cat_lost|opq_hold|opq_cut|opq_fall|kiss_rx|kiss_access|port_closed|link_closed|usb_pass)[(]|static const struct usbq_io opq_io|int Pmr171Oproto_Usb(Receive|Queued)[(]|void Pmr171Oproto_UsbLines[(])' $(OPG_SRC) >> build/usbq_glue.c

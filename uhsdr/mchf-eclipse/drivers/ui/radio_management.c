@@ -1639,6 +1639,9 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
     }
     if (txrx_mode != TRX_MODE_RX && RadioManagement_FmRefuse())
     {
+#ifdef PMR171_CAT
+        CatDriver_DropPtt(); // fix-366-4: as every refusal below
+#endif
         return; // broadcast FM open: whatever path asked, no TX
     }
     if (txrx_mode != TRX_MODE_RX && ts.txrx_mode == TRX_MODE_RX && RadioManagement_TunerHoldsKeyUp(tune_mode))
@@ -2457,12 +2460,16 @@ void RadioManagement_Request_TxOnLine()
 }
 
 // A key-up from CAT's PTT: the stock's PTT source 2 (0x08094ecc), so exp 1 bits 8-10 are not written
-void RadioManagement_Request_TxOnCat()
+// fix-366-4: false when it was refused: CAT's PTT then doesn't count as held, or a mic keyed next stays keyed after it is let go
+static bool tx_refused; // by Request_TxOn, on the main loop: an interrupt's request is only noted, never refused
+bool RadioManagement_Request_TxOnCat()
 {
+    tx_refused = false;
     RadioManagement_Request_TxOn();
 #ifdef PMR171_BOARD
     tx_by = ts.ptt_req ? TXSW_BY_CAT : TXSW_BY_OTHER;
 #endif
+    return tx_refused == false;
 }
 
 // A key-up from the dit or dah paddle: no PTT source write, the last key-up's kept (vu-exp2; the stock's 0x08095174)
@@ -2494,10 +2501,12 @@ void RadioManagement_Request_TxOn()
     if (RadioManagement_TxStale())
     {
         Pmr171TxRefuse_Note(TXR_BUSY); // page-roll: asked while the main loop stood still for an erase
+        tx_refused = true;
         return;
     }
 #endif
 #ifdef PMR171_RX_ONLY
+    tx_refused = true;
     if (__get_IPSR() == 0) // apps-review finding 2: MUSIC's route close writes the expander, never from an interrupt
     {
         (void)Pmr171Music_End(MU_END_TX); // MUSIC ends on any TX request, taken or not
@@ -2519,6 +2528,7 @@ void RadioManagement_Request_TxOn()
     // noted; SwitchTxRx, on the main loop, closes them (FmRefuse) before any TX switch write, as for every key-up.
     if (__get_IPSR() == 0 && RadioManagement_FmRefuse())
     {
+        tx_refused = true;
         return; // PTT, CAT, the link, CW keying: refused while broadcast FM is open
     }
 #endif

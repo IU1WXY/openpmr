@@ -56,7 +56,7 @@ static bool tx_disabled;
 static void Pmr171Ptt_LinkPress(void) { presses++; }
 #define Pmr171Ptt_Press Pmr171Ptt_LinkPress
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled; }
-static void RadioManagement_Request_TxOnCat(void) { tx_on++; }
+static bool RadioManagement_Request_TxOnCat(void) { tx_on++; return true; }
 __attribute__((unused)) static void RadioManagement_Request_TxOff(void) { tx_off++; }
 static void RadioManagement_Request_TxOffCmd(void) { tx_off++; tx_off_cmd++; }   /* the glue's: it locks VOX too */
 /* the driver's buffer, each byte with its link, as pmr171_ft817.c keeps them; its loop
@@ -99,7 +99,7 @@ static volatile uint32_t *rx_in_at(void)
 }
 #define CatDriver_InterfaceBufferAddData Ft817Cat_InterfaceBufferAddData
 #define CatDriver_CatPttActive           Ft817Cat_CatPttActive
-void Ft817Cat_TxOnCat(void);
+bool Ft817Cat_TxOnCat(void);
 #define RadioManagement_Request_TxOnCat  Ft817Cat_TxOnCat
 #ifndef PMR171_BOARD
 #define PMR171_BOARD                            /* the radio's build: its key-up stops the radio's own sends */
