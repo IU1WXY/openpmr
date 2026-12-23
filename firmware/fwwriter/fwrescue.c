@@ -49,6 +49,9 @@ const char *fwr_count(uint32_t left_s, char buf[FWR_COLS + 1u])
     return buf;
 }
 
+/* The stock's conversion with the unit's battery calibration at its nominal 100: the rescue doesn't read the serial
+ * EEPROM that holds it. On a unit with another calibration the true supply is (cal + 900) / 1000 of this reading's:
+ * close enough for the 11.0 V floor, the only use here. */
 uint16_t fwr_supply_mv(uint32_t count)
 {
     return count > 4095u ? 0u : (uint16_t)(count * 52500u / 4096u);
