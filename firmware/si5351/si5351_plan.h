@@ -12,7 +12,7 @@
 #define SI5351_PLAN_H
 #include <stdint.h>
 
-#define SI5351_PLAN_MAX   9
+#define SI5351_PLAN_MAX   8
 #define SI5351_FRAC_MAX   1048575u   /* c, 20 bits */
 #define SI5351_RX_REG3    0xFCu      /* CLK0, CLK1 enabled; CLK2 disabled */
 #define SI5351_TX_REG3    0xFAu      /* CLK0, CLK2 enabled; CLK1 disabled */
@@ -30,10 +30,11 @@ int si5351_frac(uint64_t num, uint64_t den, uint32_t *a, uint32_t *b, uint32_t *
  * range. */
 int si5351_rx_plan(uint32_t xtal_hz, si5351_plan_t *p);
 
-/* A start's writes: registers 2, 9 and 15 to 0 first (interrupt masks, the OEB pin's masks, both PLLs from the
- * crystal: their power-on values, which the receive state relies on and no reset of the processor brings back), then
- * the receive state with both PLLs reset, not PLL B alone. Only for a start: the return from a key-up sends the
- * receive state. Register 183, the crystal's load, is not written: it would move the frequency. */
+/* A start's writes: registers 9 and 15 to 0 first (the OEB pin's masks, both PLLs from the crystal: the receive state
+ * relies on them, and no reset of the processor brings them back), then the receive state with both PLLs reset, not
+ * PLL B alone. Only for a start: the return from a key-up sends the receive state. Never written: register 183, the
+ * crystal's load, which would move the frequency, and register 2, the interrupt masks, which nothing here uses: its
+ * bits 2-0 are reserved, and it read 0x02 on a radio, not 0. */
 int si5351_start_plan(uint32_t xtal_hz, si5351_plan_t *p);
 
 /* The transmit state: CLK2 at 4 x (tx_if_hz + offset_hz) by the stock's output rule

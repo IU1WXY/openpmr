@@ -93,7 +93,7 @@ int si5351_rx_plan(uint32_t xtal_hz, si5351_plan_t *p)
 
 int si5351_start_plan(uint32_t xtal_hz, si5351_plan_t *p)
 {
-    static const uint8_t rest[] = { 2, 9, 15 };
+    static const uint8_t rest[] = { 9, 15 };
     si5351_plan_t rx;
     p->n = 0;
     if (si5351_rx_plan(xtal_hz, &rx) != 0) return -1;
