@@ -349,6 +349,8 @@ int main(void)
         openings = h->openings;
         for (unsigned i = 0; i < FW_HANDOFF_HB; i++) hb[i] = h->hb[i];
         fpr_start(h);
+    } else if (!bad) {
+        fpr_update_pins(h);                          /* an update: the app left them so; held here again */
     }
     fpl_init();
     if (!rescue) {

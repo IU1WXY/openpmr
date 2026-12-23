@@ -6,7 +6,7 @@ Brief `docs/briefs/tuner-cw-carrier.md`. No radio, no TX.
 The stock's key helper saves the mode and the power level, sets CW, steps the level down once when it is FULL, keys, runs the tune step, then unkeys and restores (high for the code). Not clear from the doc, so not built from it:
 - which CW side (CW-U or CW-L) the stock sets: ours keeps the user's own CW side (`ts.cw_lsb`), USB-side by default;
 - whether the stock restores the filter: the doc says "the mode and power level"; ours restores the filter as the brief asks;
-- what "mode 4", where the stock refuses keying, is.
+- what "mode 4", where the stock refuses keying, is: SAM (V3.7.6, static, `docs/hardware-unknowns.md` row 7).
 - a power-off in the middle: the stock keeps its saved mode in RAM; what it saves at power-off is not traced.
 
 ## Done

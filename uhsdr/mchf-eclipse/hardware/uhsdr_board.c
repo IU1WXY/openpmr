@@ -16,6 +16,7 @@
 #ifdef PMR171_BOARD
 #include "pmr171_full_pins.h"
 #include "pmr171_fault.h"
+#include "pmr171_rxlines_glue.h"
 #include "pmr171_expander_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_pttpin_glue.h"
@@ -420,6 +421,9 @@ void Board_Powerdown()
 
     // disable all interrupts
     __disable_irq();
+#ifdef PMR171_BOARD
+    Pmr171RxLines_Hold();   // no word goes out from here on: the receive chip's lines at rest while the supply falls
+#endif
 
     // disable systick irq
     HAL_SuspendTick();

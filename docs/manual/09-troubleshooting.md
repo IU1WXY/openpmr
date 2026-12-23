@@ -2,7 +2,7 @@
 
 ## Known issues
 
-The full list for the 1.0 candidate is [docs/known-issues.md](../known-issues.md): 25 items in five groups (transmit and power, the tuner and keyed changes, channels, settings and the link, receive and modes, the apps), each with what to do and the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
+The full list for the 1.0 candidate is [docs/known-issues.md](../known-issues.md): 26 items in five groups (transmit and power, the tuner and keyed changes, channels, settings and the link, receive and modes, the apps), each with what to do and the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
 
 The ones most likely to catch you first:
 
