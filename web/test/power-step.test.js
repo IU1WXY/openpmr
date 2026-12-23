@@ -31,6 +31,35 @@ test('steps-30: the step goes to 30 over the link, red above 25 (steps-usb)', ()
   assert.equal(O.decodePayload(O.T.STATE_SET, p).power_step, 28);
 });
 
+test('powerWhy says why the step in use is over the one asked, and only then (review-364, medium 7)', () => {
+  const why = O.powerWhy({ power_step: 1 }, { power_step: 14 });
+  assert.match(why, /^Power step 14, not 1: .*tuner.*Low power/);
+  assert.equal(O.powerWhy({ power_step: 14 }, { power_step: 14 }), null);
+  assert.equal(O.powerWhy({ power_step: 30 }, { power_step: 25 }), null, 'held to the top, not raised');
+  assert.equal(O.powerWhy({ rx_hz: 7074000 }, { power_step: 14 }), null, 'no step asked');
+  assert.equal(O.powerWhy({ power_step: 1 }, { power_dw: 50 }), null, 'a radio not in steps');
+  assert.equal(O.powerWhy(null, null), null);
+});
+
+test('the page says it on its status line, and drops the line once a step is taken as asked', () => {
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  const src = app.match(/ {2}let powerSaid = '';\n {2}function sayPower[^]*?\n {2}}\n/)[0];
+  const status = { textContent: 'Connected.' };
+  const sayPower = new Function('O', 'ui', 'say', src + 'return sayPower;')(O, { status }, t => { status.textContent = t; });
+  sayPower({ rx_hz: 7074000 }, { power_step: 14 });
+  sayPower({ power_step: 14 }, { power_step: 14 });
+  assert.equal(status.textContent, 'Connected.');
+  sayPower({ power_step: 1 }, { power_step: 14 });
+  assert.match(status.textContent, /^Power step 14, not 1: /);
+  sayPower({ power_step: 1 }, { power_step: 1 });
+  assert.equal(status.textContent, 'Power step 1.');
+  status.textContent = 'Not connected.';
+  sayPower({ power_step: 2 }, { power_step: 2 });
+  assert.equal(status.textContent, 'Not connected.');
+  assert.match(app, /state = await session\.setState\(f\); showState\(\); sayPower\(f, state\);/);
+  assert.match(app, /window\.pmrRig = \{[^}]*sayPower,/);
+});
+
 test('STATE_SET bit 5 sends the step as one byte', () => {
   const p = O.encodePayload(O.T.STATE_SET, { mask: 0x20, power_step: 12 });
   assert.deepEqual(Array.from(p), [0x20, 12]);

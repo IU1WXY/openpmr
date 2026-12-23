@@ -347,6 +347,16 @@
     enableControls();
   }
   // Settings go one request at a time; a newer wish replaces an older one still waiting.
+  // fix-364b: the status line says why the radio runs at a higher power step than the page, or a program on the
+  // rigctld server, asked for; the next step taken as asked replaces that line.
+  let powerSaid = '';
+  function sayPower(asked, st) {
+    if (!asked || !(asked.power_step > 0)) return;
+    const why = O.powerWhy(asked, st);
+    if (why) say(why);
+    else if (powerSaid && ui.status.textContent === powerSaid) say('Power step ' + st.power_step + '.');
+    powerSaid = why || '';
+  }
   function setState(fields) {
     if (!control()) return;
     wanted = Object.assign(wanted || {}, fields);
@@ -355,7 +365,7 @@
     const go = async () => {
       while (wanted && session) {
         const f = wanted; wanted = null;
-        try { state = await session.setState(f); showState(); } catch (e) { say(e.message); }
+        try { state = await session.setState(f); showState(); sayPower(f, state); } catch (e) { say(e.message); }
       }
       busy = false;
     };
@@ -386,7 +396,7 @@
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
   // rigctl.js: other programs through the app's rigctld server, keyed through the same PTT path as the button
-  window.pmrRig = { session: () => session, control: () => !!control(),
+  window.pmrRig = { session: () => session, control: () => !!control(), sayPower,
     ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; } };
   window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
   ui.up.onclick = () => tune(1);
