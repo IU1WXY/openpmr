@@ -89,7 +89,6 @@ The tuner is off until you turn it on, and hasn't been tried on a radio. <!-- TX
 - The channels list (hold BAND) stays whole while it is open, and saves the frequency the radio is on now.
 - The stock firmware's empty channels are no longer copied in as channels when the radio imports them.
 - A radio that is always switched off at its supply, as in a truck, now keeps its settings. If a save fails, the radio tries again and says "Settings are not being saved".
-- The Reference level setting now moves the spectrum and waterfall. In test.11 it did nothing.
 - Holding A/B to copy the VFO no longer freezes the radio for 3 s.
 
 ### If the firmware crashes
@@ -101,8 +100,8 @@ If the firmware crashes three times in a row soon after starting, the radio open
 Most of this needs this build's app, not test.12's.
 
 - A new layout for windows wider than a phone: the radio's screen and front panel at the top, and pages for FT8 and FT4, JS8, the text modes, CW and pictures. One button stops whatever the radio is sending. <!-- TX -->
-- Your logger, WSJT-X, JS8Call or fldigi can use the radio through the app. Tick the rigctld server in Settings, then pick Hamlib's NET rigctl (model 2) on port 4532. It covers frequency, mode, PTT, power, SWR and the S-meter, and doesn't switch split or the VFO. [Set-up](../rigctld.md). <!-- TX -->
-- "Make an update stick" formats a USB stick and writes the firmware file to it. It hasn't been tried with a real stick.
+- Your logger, WSJT-X, JS8Call or fldigi can use the radio through the app. In its settings, tick "Let other programs on this computer use the radio", then pick Hamlib's NET rigctl (model 2) on port 4532 in the other program. It covers frequency, mode, PTT, power, SWR and the S-meter, and doesn't switch split or the VFO. [Set-up](../rigctld.md). <!-- TX -->
+- "Make an update stick", in the Linux desktop app, formats a USB stick and writes the firmware file to it. It hasn't been tried with a real stick.
 - Before you install OpenPMR for the first time, the web app can save a radio's stock settings and all 1000 channels to a file. It can also put the channels and region back later.
 - The app lists the tuner's saved matches and can clear them.
 - "Save a report for the developers" writes a small text file about the last crash, restart and transmission. It holds no callsign, position, keys or calibration, and nothing is sent.
@@ -115,6 +114,7 @@ Most of this needs this build's app, not test.12's.
 - A key-up from a program ends when the USB cable is pulled, when the program closes the port (if it drops DTR), or 120 s after the program's last command, if it was still sending commands 10 s or more into the key-up. Otherwise the TX timer ends it, so leave the timer on. <!-- TX -->
 - A key-up that was refused no longer leaves the radio believing the program holds PTT. Before, your next over with the mic could stay on after you let go. <!-- to confirm at release: the CAT PTT fix is in the image; else this goes to "Known not to work" --> <!-- TX -->
 - A frequency, band or mode set from the computer stops a running scan.
+- The reference level command (0x23) now moves the spectrum and waterfall. In test.11 it did nothing.
 - The command that reads and writes a channel (0x40 and 0x41) now has the transmit tone first, as the stock firmware does. Update the `pmr171` tool with the firmware. A channel that an older build wrote with two different tones has them swapped: write it again.
 - An FT-817 program can no longer change the mode or write settings while transmitting. <!-- TX -->
 
@@ -156,7 +156,7 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 - SSB is distorted at low power steps. <!-- TX -->
 - The KEYER app records and plays received audio, but can't send yet. <!-- TX -->
 - "Go back to the stock firmware" in the app refuses every file for now. Use the USB stick, below.
-- The app's SWR sweep page shows made-up data, because the radio can't send a sweep to it yet.
+- The app's SWR sweep page can show only a made-up sweep or one saved as a CSV file. The radio can't send it a sweep yet.
 - On a USB keyboard plugged into the radio, F1 transmits and F2 stops it. <!-- TX -->
 - If you press the mic's PTT just as FT8 or another send ends, the radio may transmit instead of only stopping. Letting go ends it. <!-- TX -->
 - PSK31, APRS and NAVTEX haven't decoded a real signal yet. Noise reduction hasn't been listened to, the S-meter hasn't been checked against a known signal, and some frequencies have birdies.
