@@ -1,10 +1,11 @@
 /* The serial update's writer: ITCM for code, vectors and constants, DTCM for data, buffers and
-   the stack. The first 4 KB of DTCM hold the handoff block (firmware/fwwriter/fw_handoff.h).
+   the stack. The first 4 KB of DTCM hold the handoff block (firmware/fwwriter/fw_handoff.h), the last
+   1 KB the words a reset must not lose (firmware/fwwriter/startcount.h): the stack starts below them.
    tools/check-pmr171-layout.sh checks every section stays in these two. */
 MEMORY
 {
     itcm (rx)  : ORIGIN = 0x00000000, LENGTH = 64K
-    dtcm (rw)  : ORIGIN = 0x20001000, LENGTH = 124K
+    dtcm (rw)  : ORIGIN = 0x20001000, LENGTH = 123K
 }
 ENTRY(fp_reset)
 _estack = ORIGIN(dtcm) + LENGTH(dtcm);

@@ -1008,6 +1008,7 @@ static void restart_poll(uint32_t now)
     if (r == DL_R_DROPPED) Pmr171Oproto_SendError(0, OPE_BUSY, OP_RESTART, dl_restart.seq);
     if (r != DL_R_GO) return;
     *(__IO uint32_t *)(SRAM2_BASE) = 0;     /* never the bootloader's 0x99: this restart comes back to the app */
+    Pmr171Fault_StartsClear();              /* asked for: not a start that failed */
     __DSB();
     SCB_CleanDCache();
     NVIC_SystemReset();

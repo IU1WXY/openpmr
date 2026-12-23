@@ -5,12 +5,24 @@
 
 #include <stdint.h>
 
-#define PMR171_FAULTS_CLOSE 3u   /* faults in a row before the boot is done: the channel store stays closed */
+/* Faults in a row before the boot is done: the channel store stays closed. 2, not 3 (boot-rescue): the start after
+ * SC_LIMIT unfinished ones opens the update writer, so a start-up a damaged store stops needs its try with the
+ * store closed before that, on the third. */
+#define PMR171_FAULTS_CLOSE 2u
+/* RCC_RSR: the supply came on (BORRSTF, PORRSTF); the start before ended with the power, not in a crash. */
+#define PMR171_RSR_POWER_ON (1u << 21 | 1u << 23)
 
 /* From the fault entries: watchdog (normal image), TX to RX, count, reset. */
 void Pmr171Fault_Reset(void) __attribute__((noreturn));
 /* Faults in a row before the boot was done (0 after a power-on). */
 uint32_t Pmr171Fault_BootFaults(void);
+/* boot-rescue (firmware/fwwriter/startcount.h): StartCount, once at each start, right after Pmr171Hb_Start, with
+ * RCC_RSR as main found it: counts this start as unfinished; 1 when the update writer is to open instead
+ * (Pmr171Rescue_Open). LoopRan, each main loop pass: the start has finished once the loop has run 30 s. StartsClear,
+ * before each restart or power-off somebody asked for, and each update: none of them is a crash. */
+int Pmr171Fault_StartCount(uint32_t rcc_rsr);
+void Pmr171Fault_LoopRan(uint32_t ms);
+void Pmr171Fault_StartsClear(void);
 /* The boot got through: the count starts over (unless the store was closed). */
 void Pmr171Fault_BootDone(void);
 /* diag-link, DIAG section 0: [0] faults in a row, before a start was done, that this start found; then the

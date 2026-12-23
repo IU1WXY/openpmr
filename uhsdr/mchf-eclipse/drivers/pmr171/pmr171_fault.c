@@ -11,6 +11,7 @@
  */
 #include "uhsdr_board.h"
 #include "pmr171_fault.h"
+#include "startcount.h"
 #include "pmr171_txprotect_glue.h"
 
 #define FAULT_WORDS ((volatile uint32_t *)0x2001FF00u)
@@ -64,6 +65,46 @@ static void count_set(uint32_t n)
     FAULT_WORDS[1] = n;
     FAULT_WORDS[2] = ~n;
     __DSB();
+}
+
+/* boot-rescue: the starts in a row that didn't finish (startcount.h). */
+#define START_WORDS ((volatile uint32_t *)SC_ADDR)
+static uint32_t loop_from;                /* the main loop's first pass, in ms */
+static uint8_t loop_seen;                 /* 0 no pass yet, 1 the run is timed, 2 the start has finished */
+
+static void starts_set(uint32_t v)
+{
+    START_WORDS[0] = SC_MAGIC;
+    START_WORDS[1] = v;
+    START_WORDS[2] = ~v;
+    __DSB();
+}
+
+int Pmr171Fault_StartCount(uint32_t rcc_rsr)
+{
+    const uint32_t m = guarded_read(&START_WORDS[0]), v = guarded_read(&START_WORDS[1]), c = guarded_read(&START_WORDS[2]);
+    int open;
+    starts_set(sc_start(sc_value(m, v, c), (rcc_rsr & PMR171_RSR_POWER_ON) != 0, &open));
+    return open;
+}
+
+void Pmr171Fault_StartsClear(void)
+{
+    starts_set(0);
+}
+
+void Pmr171Fault_LoopRan(uint32_t ms)
+{
+    if (loop_seen == 0)
+    {
+        loop_from = ms;
+        loop_seen = 1;
+    }
+    else if (loop_seen == 1 && ms - loop_from >= SC_RUN_MS)
+    {
+        loop_seen = 2;
+        starts_set(0);
+    }
 }
 
 /* A stacked frame word, or 0xFFFFFFFF when the frame is not in RAM (a bad stack). */
@@ -259,10 +300,35 @@ void Pmr171Hb_Start(void)
     __DSB();
 }
 
+#ifdef PMR171_CRASH_AT
+/* The crash test image only (tools/build-uhsdr.sh firmware-pmr171-crash): start-up ends at this stage, in a
+ * fault or, with PMR171_CRASH_HANG, a hang the watchdog ends. The layout check fails any other image that
+ * has this function. */
+_Static_assert((PMR171_CRASH_AT) >= PMR171_HB_STAGE_BUS && (PMR171_CRASH_AT) <= PMR171_HB_STAGE_STORE, "a stage before the main loop");
+void __attribute__((noinline, used)) Pmr171Crash_TestImage(uint32_t stage)
+{
+    if (stage != (PMR171_CRASH_AT))
+    {
+        return;
+    }
+#ifdef PMR171_CRASH_HANG
+    for (;;)
+    {
+        __NOP();
+    }
+#else
+    __asm__ volatile ("udf #0");
+#endif
+}
+#endif
+
 void Pmr171Hb_Stage(uint32_t stage)
 {
     HB_WORDS[1] = stage;
     __DSB();
+#ifdef PMR171_CRASH_AT
+    Pmr171Crash_TestImage(stage);
+#endif
     Pmr171Fault_WdgKick();
 }
 
@@ -270,6 +336,7 @@ void Pmr171Hb_Loop(void)
 {
     HB_WORDS[2] = HB_WORDS[2] + 1u;
     HB_WORDS[3] = HAL_GetTick();
+    Pmr171Fault_LoopRan(HB_WORDS[3]);
     stall_mark();
     Pmr171Fault_WdgKick();
 }

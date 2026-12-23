@@ -292,6 +292,32 @@ int fpu_send(const uint8_t *p, size_t n)
     return 0;
 }
 
+/* As the app's HAL_PCD_Init (usbd_conf.c: device, full speed, the internal PHY, no VBUS sensing); the clock is
+   on and the core reset (fwprog_rescue.c). */
+void fpu_core(void)
+{
+    uint32_t n;
+    PWR->CR3 |= PWR_CR3_USB33DEN;
+    for (n = 0; !(PWR->CR3 & PWR_CR3_USB33RDY) && n < 1000000u; n++) {}
+    GPIOA->AFR[1] = (GPIOA->AFR[1] & ~(0xFFu << 12)) | 0xAAu << 12;            /* PA11, PA12: AF10 */
+    GPIOA->OTYPER &= ~(3u << 11);
+    GPIOA->PUPDR &= ~(15u << 22);
+    GPIOA->MODER = (GPIOA->MODER & ~(15u << 22)) | 10u << 22;
+    G->GUSBCFG |= USB_OTG_GUSBCFG_PHYSEL;
+    for (n = 0; !(G->GRSTCTL & USB_OTG_GRSTCTL_AHBIDL) && n < 200000u; n++) {}
+    G->GRSTCTL |= USB_OTG_GRSTCTL_CSRST;
+    for (n = 0; (G->GRSTCTL & USB_OTG_GRSTCTL_CSRST) && n < 200000u; n++) {}
+    G->GCCFG = USB_OTG_GCCFG_PWRDWN;                                           /* the PHY on */
+    G->GUSBCFG = (G->GUSBCFG & ~(USB_OTG_GUSBCFG_FHMOD | USB_OTG_GUSBCFG_TRDT)) | USB_OTG_GUSBCFG_FDMOD
+                 | 6u << USB_OTG_GUSBCFG_TRDT_Pos;
+    fp_delay_ms(50);
+    DV->DCTL |= USB_OTG_DCTL_SDIS;
+    G->GOTGCTL |= USB_OTG_GOTGCTL_BVALOEN;
+    G->GOTGCTL |= USB_OTG_GOTGCTL_BVALOVAL;
+    *(volatile uint32_t *)(UB + USB_OTG_PCGCCTL_BASE) = 0;
+    DV->DCFG |= USB_OTG_DCFG_DSPD;                                             /* 3: full speed, the internal PHY */
+}
+
 void fpu_init(const fw_handoff_t *h)
 {
     uint32_t a;

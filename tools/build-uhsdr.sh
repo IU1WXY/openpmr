@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build stock upstream UHSDR for the OVI40 H7 target (STM32H743), with the
 # exact flags upstream CI used (uhsdr/.travis.yml), and print a summary.
-# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-boot]   (default: both)
+# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-boot]   (default: both)
 # firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
 # and -DPMR171_BOARD (the PMR-171 flash layout) and -DPMR171_TUNER_RELAYS (the tuner's relays driven,
 # pmr171_tuner_glue.c; the other images keep them held): first the flash guard's host test, then the build,
@@ -13,6 +13,10 @@
 # firmware-pmr171-protect: the test-only image of tx-plan 3 F, the receive-only image with
 # -DPMR171_PROTECT_FORCED (PA 71 degC, PA at PA TEMP LIMIT, 5.50 V, 18.01 V, model unset, one per press;
 # firmware/txprotect/txpforce.h), the receive-only image's checks (tx-protect device row 1).
+# firmware-pmr171-crash: the test-only image of boot-rescue: firmware-pmr171's flags, but start-up ends at stage
+# PMR171_CRASH_AT (pmr171_fault.h's PMR171_HB_STAGE_*, 0x11-0x18, default 0x14, audio) in a fault, or with
+# PMR171_CRASH_HANG=1 a hang the watchdog ends: the main loop, and so TX, is never reached. The
+# layout check fails every other target's image that has the crash in it.
 # firmware-pmr171-boot: the boot test image (-DPMR171_BOARD -DPMR171_BOOT_TEST, TX compiled
 # out), then the layout check with --no-flash-writes and tools/check-pmr171-pins.py on its ELF.
 # Full logs go to build/uhsdr-*.log (gitignored); only counts and errors print.
@@ -187,8 +191,8 @@ eepromtail() {  # check 2 must find a writer whose name the linker keeps only as
 }
 
 case $what in
-  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect) ;;
-  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect]"; exit 2 ;;
+  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash) ;;
+  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash]"; exit 2 ;;
 esac
 rc=0
 case $what in
@@ -251,6 +255,9 @@ case $what in
                      "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171-protect.elf" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171-protect.elf" &&
                      "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full --rx "$OUT/fw-i40h7-pmr171-protect.elf" || rc=1 ;;
+  firmware-pmr171-crash)  # boot-rescue: start-up that ends in a fault or a hang on purpose, before the main loop
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS -DPMR171_CRASH_AT=${PMR171_CRASH_AT:-0x14}${PMR171_CRASH_HANG:+ -DPMR171_CRASH_HANG}" firmware-pmr171-crash &&
+                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-crash.elf" --crash-test || rc=1 ;;
   firmware-pmr171-boot)
                    one firmware "$BOOTFLAGS" firmware-pmr171-boot &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-boot.elf" --no-flash-writes &&

@@ -10,7 +10,7 @@
 #define FW_HANDOFF_ADDR     0x20000000u      /* DTCM's base; the writer's own data starts at 0x20001000 */
 #define FW_HANDOFF_SPACE    0x1000u          /* bytes reserved for the block */
 #define FW_HANDOFF_MAGIC    0x4D50464Fu      /* "OFPM" */
-#define FW_HANDOFF_VERSION  1u
+#define FW_HANDOFF_VERSION  2u
 #define FW_HANDOFF_DESC_MAX 16u              /* descriptors handed over */
 #define FW_HANDOFF_DESC_BYTES 2048u
 
@@ -35,6 +35,8 @@ typedef struct {
     uint16_t chunk;                          /* UPDATE_BEGIN's chunk size */
     uint16_t battery_mv;                     /* the app's last battery reading; the writer doesn't measure */
     uint16_t floor_mv;                       /* the battery floor (0 refuses every BEGIN) */
+    uint8_t rescue, pad1[3];                 /* boot-rescue: 1, opened by the start-up code: no update to begin (image_* 0) */
+    uint32_t fault_pc;                       /* with rescue: where the last fault was, 0 not recorded */
     /* filled by Pmr171Update_Handoff */
     uint8_t n_desc, pad0;
     uint16_t desc_used;
@@ -48,5 +50,8 @@ _Static_assert(sizeof(fw_handoff_t) <= FW_HANDOFF_SPACE, "fw_handoff_t outgrew i
 
 /* The app's hook (the fork's pmr171_fwprog.c): never returns. */
 void Pmr171Update_Handoff(const fw_handoff_t *h);
+/* boot-rescue: the writer with no update, waiting on USB; from main() before HAL_Init, once
+ * Pmr171Fault_StartCount says so. Returns only when this image carries no writer. */
+void Pmr171Rescue_Open(void);
 
 #endif

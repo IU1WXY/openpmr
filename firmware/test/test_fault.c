@@ -52,9 +52,13 @@ static void t_count_stops(void)
     boot_done = false;
     words(98); fault(); CHECK(Pmr171Fault_BootFaults() == 99u);
     fault(); CHECK(Pmr171Fault_BootFaults() == 99u);                /* not 100, read as 0: the store stays shut */
-    words(2); boot_done = false; Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 0u);
+    /* boot-rescue: the store closes at 2, not 3 (pmr171_fault.h), so the counts either side moved with it */
+    CHECK(PMR171_FAULTS_CLOSE == 2u);
+    words(1); boot_done = false; Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 0u);
+    words(2); Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 2u);
     words(3); Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 3u);
-    boot_done = true; words(2); fault(); CHECK(Pmr171Fault_BootFaults() == 0u);   /* after the boot: cleared */
+    boot_done = true; words(1); fault(); CHECK(Pmr171Fault_BootFaults() == 0u);   /* after the boot: cleared */
+    boot_done = true; words(2); fault(); CHECK(Pmr171Fault_BootFaults() == 2u);   /* the store closed: it stays so */
     /* diag-link: the count this start found is kept for DIAG, then the fault record as the entries left it */
     uint32_t w[PMR171_FAULT_WORDS];
     for (unsigned i = 0; i < 7; i++) HB_WORDS[4 + i] = 0xA0u + i;
@@ -285,6 +289,52 @@ static void t_keyed_until_run(void)
     CHECK(she != NULL && sb != NULL && sb < she);
 }
 
+/* boot-rescue: the unfinished starts, counted at each start and cleared by the main loop's run or an asked-for reset. */
+#define SOFT  (1u << 24)
+#define IWDG  (1u << 26)
+#define POWER (1u << 23 | 1u << 21 | 1u << 22)
+static uint32_t starts(void) { return sc_value(START_WORDS[0], START_WORDS[1], START_WORDS[2]); }
+static int next_start(uint32_t rsr) { loop_seen = 0; loop_from = 0; boot_done = false; return Pmr171Fault_StartCount(rsr); }
+
+static void t_start_count(void)
+{
+    memset((void*)FAULT_WORDS, 0xA5, 32);                      /* random words: a normal start */
+    CHECK(next_start(SOFT) == 0 && starts() == 1u);
+    /* three crashes in start-up, by fault: the third start tries with the store closed, the fourth opens the writer */
+    memset((void*)FAULT_WORDS, 0, 32);
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_BootFaults() == 0u); fault();
+    CHECK(next_start(SOFT) == 0 && Pmr171Fault_BootFaults() < PMR171_FAULTS_CLOSE); fault();
+    CHECK(next_start(SOFT) == 0 && Pmr171Fault_BootFaults() >= PMR171_FAULTS_CLOSE); fault();
+    CHECK(next_start(SOFT) == 1 && Pmr171Fault_BootFaults() == 3u);
+    /* out of the writer: one normal start, then the writer again */
+    CHECK(next_start(POWER) == 0); fault();
+    CHECK(next_start(SOFT) == 1);
+    /* the same by hangs, which the watchdog ends with no fault path; a crash in the loop's first 30 s too */
+    memset((void*)FAULT_WORDS, 0, 32);
+    CHECK(next_start(POWER) == 0 && next_start(IWDG) == 0);
+    Pmr171Fault_BootDone(); Pmr171Fault_LoopRan(4000u); Pmr171Fault_LoopRan(4000u + SC_RUN_MS - 1u);
+    CHECK(next_start(IWDG) == 0 && starts() == 3u);
+    CHECK(next_start(IWDG) == 1);
+}
+
+static void t_start_finished(void)
+{
+    memset((void*)FAULT_WORDS, 0, 32);
+    CHECK(next_start(SOFT) == 0 && next_start(SOFT) == 0 && starts() == 2u);
+    Pmr171Fault_LoopRan(0xFFFFF000u);                           /* the tick may wrap in the run */
+    Pmr171Fault_LoopRan(0xFFFFF000u + SC_RUN_MS - 1u); CHECK(starts() == 2u);
+    Pmr171Fault_LoopRan(0xFFFFF000u + SC_RUN_MS); CHECK(starts() == 0u);
+    CHECK(SC_RUN_MS == 30000u);
+    START_WORDS[1] = 2u; START_WORDS[2] = ~2u;                  /* once a start: no store to the words each pass */
+    Pmr171Fault_LoopRan(0xFFFFF000u + 2u * SC_RUN_MS); CHECK(starts() == 2u);
+    /* restarts and power-offs asked for, updates, power cuts: any number, never the writer */
+    memset((void*)FAULT_WORDS, 0, 32);
+    for (int i = 0; i < 12; i++) { CHECK(next_start(SOFT) == 0); Pmr171Fault_StartsClear(); }
+    for (int i = 0; i < 12; i++) CHECK(next_start(POWER) == 0 && starts() == 1u);
+    CHECK((PMR171_RSR_POWER_ON & (SOFT | IWDG | 1u << 22)) == 0);   /* the pin flag is set at every reset */
+    memset((void*)FAULT_WORDS, 0, 32);
+}
+
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -301,6 +351,8 @@ int main(void)
     t_stall_mark_in_loop();
     t_wdg_keyed();
     t_keyed_until_run();
-    printf("fault: %s\n", fails ? "FAILED" : "10/10 tests passed");
+    t_start_count();
+    t_start_finished();
+    printf("fault: %s\n", fails ? "FAILED" : "12/12 tests passed");
     return fails ? 1 : 0;
 }

@@ -392,13 +392,16 @@ endif
 # tools/check-pmr171-layout.sh checks fwprog.elf (copied beside the image by tools/build-uhsdr.sh).
 FWPROG_DIR := drivers/pmr171/fwprog
 FWPROG_FW ?= ../../firmware
-FWPROG_SRC := $(FWPROG_DIR)/fwprog_main.c $(FWPROG_DIR)/fwprog_usb.c $(FWPROG_DIR)/fwprog_lcd.c \
+FWPROG_SRC := $(FWPROG_DIR)/fwprog_main.c $(FWPROG_DIR)/fwprog_usb.c $(FWPROG_DIR)/fwprog_lcd.c $(FWPROG_DIR)/fwprog_rescue.c \
+	$(FWPROG_FW)/fwwriter/fwrescue.c $(FWPROG_FW)/expander/expander.c $(FWPROG_FW)/softi2c/softi2c.c $(FWPROG_FW)/power/power_key.c \
 	$(FWPROG_FW)/fwwriter/fwwriter.c $(FWPROG_FW)/fwwriter/fwprog.c $(FWPROG_FW)/oproto/oproto.c
 FWPROG_CFLAGS := $(MACHFLAGS_H7) -std=gnu11 -Os -g -Wall -Wextra -ffreestanding -ffunction-sections -fdata-sections \
-	-fno-tree-loop-distribute-patterns -fno-common -I$(FWPROG_DIR) -I$(FWPROG_FW)/fwwriter -I$(FWPROG_FW)/oproto \
+	-fno-tree-loop-distribute-patterns -fno-common -I$(FWPROG_DIR) -Idrivers/pmr171 -I$(FWPROG_FW)/fwwriter -I$(FWPROG_FW)/oproto \
+	-I$(FWPROG_FW)/expander -I$(FWPROG_FW)/softi2c -I$(FWPROG_FW)/power \
 	-Ibasesw/ovi40-h7/Drivers/CMSIS/Device/ST/STM32H7xx/Include -Ibasesw/ovi40-h7/Drivers/CMSIS/Include
 $(FWPROG_DIR)/fwprog.elf: $(FWPROG_SRC) $(wildcard $(FWPROG_DIR)/*.h) $(FWPROG_DIR)/fwprog.ld $(FWPROG_FW)/fwwriter/fwwriter.h \
-	$(FWPROG_FW)/fwwriter/fwprog.h $(FWPROG_FW)/fwwriter/fw_handoff.h $(FWPROG_FW)/oproto/oproto.h
+	$(FWPROG_FW)/fwwriter/fwprog.h $(FWPROG_FW)/fwwriter/fw_handoff.h $(FWPROG_FW)/oproto/oproto.h \
+	$(FWPROG_FW)/fwwriter/fwrescue.h $(FWPROG_FW)/fwwriter/startcount.h drivers/pmr171/pmr171_panel_start.h
 	$(CC) $(FWPROG_CFLAGS) -nostdlib -Wl,--gc-sections -Wl,-T,$(FWPROG_DIR)/fwprog.ld -Wl,-Map,$(FWPROG_DIR)/fwprog.map $(FWPROG_SRC) -lgcc -o $@
 $(FWPROG_DIR)/fwprog.bin: $(FWPROG_DIR)/fwprog.elf
 	$(PREFIX)arm-none-eabi-objcopy -O binary $< $@
