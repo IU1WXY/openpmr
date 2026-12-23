@@ -509,7 +509,8 @@ build-fw/%.o: $(PMR171_FW)/%.c
 B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_link_ext|chanui_set_step|chansets_load
 # settings.c's code goes there too, by its own rule below (the same B2_TEXT), so it isn't in this list.
 # js8_compose.c: only its text and tables are in 8-9. Its code is in bank 1, at -Os (4,328 B against 5,808), for 8-9 are full.
-ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg
+# next-image: 8-9 were 6,768 B over with every branch in, so js8_msg.c's, aprsapp.c's and keyerapp.c's code is in bank 1 too.
+ROOM_B2_CODE := chanui/chanui chansets/chansets
 B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 	$(ECHO) "  [CC] $@ (no LTO, strings to .bank2_ro)"
