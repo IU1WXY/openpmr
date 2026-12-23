@@ -211,7 +211,26 @@ void meters_init(meters_t *m, uint8_t model, uint8_t variant)
 
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal)
 {
+    const bool fail = bat_count == METERS_READ_FAILED || temp_count == METERS_READ_FAILED;
+    m->adc1_hist = (uint8_t)(m->adc1_hist << 1 | (fail ? 1u : 0u));
+    if (fail) {
+        if (__builtin_popcount(m->adc1_hist) < (int)METERS_ADC1_FAIL_RUN)
+            return false;
+        /* meter-reads: a mostly failing sensor ends unknown (refused, the trip), never on the last good value,
+         * and its average starts again, so it comes back only from a stretch of mostly good pairs */
+        const bool news = !m->adc1_bad;
+        m->adc1_bad = true;
+        m->have_bat = m->have_temp = m->have_first = false;
+        m->temp_tried = true;
+        m->battery_10mv = 0;
+        m->bat_sum = 0;
+        m->temp_sum = 0;
+        m->bat_n = 0;
+        return news;
+    }
     m->bat_sum += bat_count;
+    m->bat_last = bat_count;
+    m->bat_reads++;
     m->temp_sum += temp_count;
     if (!m->temp_tried && m->bat_n + 1u == METERS_TEMP_FIRST) {
         /* the first reading early, so the fan rule starts within a second of start-up */
@@ -224,6 +243,7 @@ bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint
     m->have_bat = true;
     m->have_temp = meters_temp_c(m->b, m->temp_sum / (float)METERS_BAT_SAMPLES, &m->temp_c);
     m->temp_tried = true;
+    m->adc1_bad = false;
     m->bat_sum = 0;
     m->temp_sum = 0;
     m->bat_n = 0;
@@ -251,9 +271,39 @@ bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     return meters_feed_pwr_trip(m, fwd_count, rev_count, sensor_null, coupling, fwd_scale, fwd_scale);
 }
 
+void meters_pwr_restart(meters_t *m)
+{
+    m->fwd_sum = 0;
+    m->rev_sum = 0;
+    m->pwr_n = 0;
+    m->pwr_fail = 0;
+}
+
+void meters_key(meters_t *m, bool keyed)
+{
+    if (keyed != m->keyed) {
+        m->keyed = keyed;
+        meters_pwr_restart(m);
+    }
+}
+
+bool meters_pwr_failing(const meters_t *m)
+{
+    return m->pwr_bad;
+}
+
 bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                           uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale, uint16_t other_scale)
 {
+    if (fwd_count == METERS_READ_FAILED || rev_count == METERS_READ_FAILED) {
+        if (++m->pwr_fail >= METERS_PWR_FAIL_RUN) {
+            /* review-163 1: counted per window, so good reads in between can't end it: the scan's hold
+             * stays lifted until a full result, and the result holds only reads after the failures */
+            m->pwr_bad = true;
+            meters_pwr_restart(m);
+        }
+        return false;
+    }
     m->fwd_sum += fwd_count;
     m->rev_sum += rev_count;
     if (++m->pwr_n < METERS_PWR_SAMPLES)
@@ -268,13 +318,15 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         b = &nb;
     }
     meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, m->meter_scale, &m->pwr);
+    /* fm-10m: the FM loop takes 14.12 x F, never the scale's watts; pwr-watts-up-2: and, for power in watts, the
+     * curve's watts at x1 (meter-fit without the user's meter scale), NaN where the row has no curve */
+    meters_power_t ld;
     if (m->meter_scale == METERS_SCALE_DEFAULT)
-        m->loop_fwd_w = m->pwr.fwd_w;
-    else {
-        meters_power_t x1;         /* fm-10m: the FM loop takes 14.12 x F, never the scale's watts */
-        meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, &x1);
-        m->loop_fwd_w = x1.fwd_w;
-    }
+        ld = m->pwr;
+    else
+        meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, &ld);
+    m->loop_fwd_w = ld.fwd_w;
+    m->loop_fit_w = b->fwd_curve_a > 0.0f ? ld.shown_w : NAN;
     if (other_scale != fwd_scale)
         meters_power_scaled(b, fa, ra, sensor_null, coupling, other_scale, m->meter_scale, &m->pwr_other);
     else
@@ -292,9 +344,8 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);
     m->trip_fwd_x1_w = x1;
     m->have_pwr = true;
-    m->fwd_sum = 0;
-    m->rev_sum = 0;
-    m->pwr_n = 0;
+    m->pwr_bad = false;
+    meters_pwr_restart(m);
     return true;
 }
 
@@ -347,7 +398,9 @@ void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t
     const bool was = (r->flags & METERS_TXL_KEYED) != 0;
     if (keyed && !was) {
         const uint32_t n = r->keyups + 1u, rest = r->rest_next, now = r->now;
+        const uint32_t rx = r->rx_n ? r->rx_sum / r->rx_n : 0u;   /* pa-record: before the wipe */
         meters_txlast_init(r);
+        r->supply = rx;
         r->keyups = n;
         r->rest = rest;       /* txlast-raw: the rest level just before the key-up */
         r->rest_next = rest;
@@ -442,6 +495,25 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
         if (s > r->swr_x100)
             r->swr_x100 = s;
     }
+}
+
+void meters_txlast_supply(meters_txlast_t *r, uint32_t v)
+{
+    if (v > 0xFFFFu)
+        v = 0xFFFFu;
+    if (!(r->flags & METERS_TXL_KEYED)) {   /* receive: a mean of the reads, then a 1/16 running one */
+        if (r->rx_n < METERS_TXL_RX_READS) {
+            r->rx_sum += v;
+            r->rx_n++;
+        } else
+            r->rx_sum = r->rx_sum - r->rx_sum / METERS_TXL_RX_READS + v;
+        return;
+    }
+    const uint32_t lo = r->supply_lo & 0xFFFFu;
+    r->tx_sum += v;
+    r->tx_n++;
+    r->supply_lo = (r->tx_n == 1u || v < lo ? v : lo) | (r->tx_n < 0xFFFFu ? r->tx_n : 0xFFFFu) << 16;
+    r->supply = (r->supply & 0xFFFFu) | (r->tx_sum / r->tx_n) << 16;
 }
 
 void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr, bool heat)

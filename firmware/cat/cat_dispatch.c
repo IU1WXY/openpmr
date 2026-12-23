@@ -250,6 +250,8 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         if (dl >= 1 && d[0] == 0 && o->power_off) o->power_off();  /* power */
         return;
     case CAT_VFO_AB:                           /* 0x1B: 0 A / 1 B / 2 A=B;  */
+        if (dl >= 1 && !in_tx(c) && o->vfo_ab_busy && o->vfo_ab_busy(d[0]))
+            return;                            /* recall-keyed-17: refused, no reply, as a refused 0x40 */
         echo(c, fr);                           /* cat-fill-2: the echo first */
         if (dl >= 1 && d[0] == 2 && o->vfo_copy && !in_tx(c))   /* stock 0x08057ff0 */
             o->vfo_copy();
@@ -290,7 +292,9 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_ATU:            if (dl) level(c, h, clampi(d[0], 0, 2));   break;
     case CAT_SPAN:           if (dl) level(c, h, clampi(d[0], 0, 5));   break;
     case CAT_REF_LEVEL:      if (dl) level(c, h, clampi(d[0], 1, 20));  break;
-    case CAT_SPEC_RATE:      if (dl) level(c, h, clampi(d[0], 1, 31));  break;   /* 31 off (cat-fill-2) */
+    case CAT_SPEC_RATE:      /* 31 off (cat-fill-2); any other d0 the stock's clamp to 1-30 (r6-speed) */
+        if (dl) level(c, h, d[0] == 31 ? 31 : clampi(d[0], 1, 30));
+        break;
     case CAT_POWER_LEVEL:    if (dl) level(c, h, clampi(d[0], 0, 100)); break;
     case CAT_RIT:            /* 0x29: d0 - 60, as 0x2A (bw-cat-trace)       */
         if (dl) level(c, h, clampi(d[0], 0, 120) - 60);
