@@ -141,6 +141,12 @@ void CwGen_DropKept(void) { }
 bool CwGen_KeysKept(void) { return false; }
 bool CwGen_KeptMoved(void) { return false; }
 void CwGen_TxEnds(void) { }
+void CwGen_TxOff(void) { }
+/* fix-368-4: the end of an RTTY or PSK over: nothing is keyed in a scene */
+void CwGen_Over(cwgen_over_t at) { (void)at; }
+bool CwGen_TypedBusy(void) { return false; }
+bool CwGen_TypedNext(bool asked) { (void)asked; return false; }
+void CwGen_PaddleTap(bool dah_line) { (void)dah_line; }
 void CwGen_AbortSending(void) { }   /* the keyed move's unkey (#308): nothing is sending in a scene */
 void softdds_configRunIQ(float32_t freq[2], uint32_t samp_rate, uint8_t smooth) { (void)freq; (void)samp_rate; (void)smooth; sim_n_dds++; }
 void CwDecode_Filter_Set(void) { sim_n_cwdec++; }

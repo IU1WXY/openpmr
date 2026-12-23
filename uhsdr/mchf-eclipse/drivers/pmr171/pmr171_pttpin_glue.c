@@ -14,6 +14,7 @@
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_full_pins.h"
 #include "pmr171_pttpin_glue.h"
+#include "pmr171_pttstop_glue.h"
 
 static const pttpin_row_t *row;     /* NULL: no row, nothing set up, nothing read */
 
@@ -63,7 +64,7 @@ __attribute__((noinline)) void Pmr171PttPin_Init(void)   /* the pin check looks 
     row = r;
 }
 
-_Bool Pmr171PttPin_Held(pttpin_line_t line)
+_Bool Pmr171PttPin_Raw(pttpin_line_t line)
 {
     if (row == NULL || line > PTTPIN_LINE_DIT || !(up & (1u << line)))
         return false;                        /* an unset pin reads 0, which would be "held" */
@@ -75,6 +76,12 @@ _Bool Pmr171PttPin_Held(pttpin_line_t line)
     return port != NULL && p.pin < 16u && (port->IDR & (1u << p.pin)) == 0u;   /* active low */
 }
 
+/* a PTT press that stopped a send reads as up until it's let go: nothing keys on it */
+_Bool Pmr171PttPin_Held(pttpin_line_t line)
+{
+    return Pmr171PttPin_Raw(line) && !(line == PTTPIN_LINE_PTT && Pmr171PttStop_Taken());
+}
+
 void Pmr171PttPin_Exti(uint16_t gpio_pin)
 {
     const pttpin_line_t line = pttpin_line(row, gpio_pin);
@@ -83,12 +90,16 @@ void Pmr171PttPin_Exti(uint16_t gpio_pin)
         .straight = ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT,
         .rx_only = RadioManagement_IsTxDisabledBy(TX_DISABLE_RXMODE),
     };
-    const unsigned act = pttpin_edge(line, Pmr171PttPin_Held(line), &m);
+    const unsigned act = pttpin_edge(line, Pmr171PttPin_Raw(line), &m);
+    if (line == PTTPIN_LINE_PTT && (act & PTTPIN_DO_PRESS) && Pmr171PttStop_Press())
+        return;                              /* it stopped a send: no TX request, no CW element */
     if (act & PTTPIN_DO_PRESS)
         Pmr171Ptt_Press();                   /* stops any automatic send first */
     if (act & PTTPIN_DO_TX)
         (line == PTTPIN_LINE_PTT ? RadioManagement_Request_TxOnLine      /* vu-exp2: the paddle keeps */
                                  : RadioManagement_Request_TxOnPaddle)(); /* the last source; the TX checks run at the switch, before anything keys */
+    if (line != PTTPIN_LINE_PTT && (act & PTTPIN_DO_TX))
+        CwGen_PaddleTap(line == PTTPIN_LINE_DAH);   /* RTTY and PSK: a tap shorter than the key-up is sent too */
     if (act & PTTPIN_DO_DAH)
         CwGen_DahIRQ();
     if (act & PTTPIN_DO_DIT)

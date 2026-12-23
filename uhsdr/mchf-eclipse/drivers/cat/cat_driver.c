@@ -23,6 +23,8 @@
 #include "radio_management.h"
 #include "config_storage.h"
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#include "pmr171_cwtext_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_chanui_glue.h"   // review-251b R2: a CAT frequency names no channel
 #endif
 
@@ -48,6 +50,12 @@ static void CatDriver_CatEnableTX(bool enable)
 {
     if (enable)
     {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        if (cat_driver.cat_ptt_active == false)
+        {
+            Pmr171Ptt_LinkPress(); // fix-368-2: the FT-817 command's PTT, or RTS's, stops any automatic send first, as CAT's own does
+        }
+#endif
         if(RadioManagement_IsTxDisabled() == false)
         {
             RadioManagement_Request_TxOnCat();
@@ -555,6 +563,12 @@ bool CatDriver_Ft817_EEPROM_RW_Func(bool readEEPROM, uint16_t addr, uint8_t* dat
         case 0x55:
         {
             uint8_t vfo_selection = data_p[0] & 0x81;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (Pmr171PttStop_OnAir())
+            {
+                break;
+            }
+#endif
             if (
                     (vfo_selection == 0x81 && is_vfo_b() == false)
                     ||
@@ -791,7 +805,11 @@ bool CatDriver_BlockRecv(uint8_t num, uint8_t idx, uint8_t rpt, uint8_t* buf, si
 
     if (buf[0] == num  && (buf[len - 1]  == CatDriver_Clone_Checksum(&buf[1],len-2)))
     {
-        if (num == 8)
+        if (num == 8
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+                && Pmr171PttStop_OnAir() == false
+#endif
+           )
         {
             // we simply set the dial frequency here just for the show!
             ft817_memory_t* mem = (ft817_memory_t*)&buf[1];
@@ -1047,6 +1065,14 @@ static void CatDriver_HandleCommands()
         {
         case FT817_SET_FREQ:
         {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (Pmr171PttStop_OnAir())
+            {
+                resp[0] = 0xFF; // fix-368-4: NACK, as the mode's: not while TX or a carrier is up
+                bc = 1;
+                break;
+            }
+#endif
             ulong f = 0;
             ulong fdelta;
 
@@ -1145,7 +1171,11 @@ static void CatDriver_HandleCommands()
             resp[0] = 0; // ACK
             bc = 1;
 #ifdef PMR171_BOARD
-            if (ts.txrx_mode == TRX_MODE_TX)
+            if (ts.txrx_mode == TRX_MODE_TX
+#ifdef PMR171_CAT
+                    || Pmr171PttStop_OnAir()
+#endif
+               )
             {
                 // cat-mode-keyed: no mode change while keyed, as stock CAT, the link, Bluetooth, the Mode key and the menu
                 // (a keyed USB to AM skipped the AM power cap, to FM widened past the TX range check, to CW moved the LO)
@@ -1223,16 +1253,40 @@ static void CatDriver_HandleCommands()
             bc = 1;
             break;
         case FT817_TOGGLE_VFO:
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (Pmr171PttStop_OnAir())
+            {
+                resp[0] = 0xFF; // fix-368-4: NACK, as the mode's: not while TX or a carrier is up
+                bc = 1;
+                break;
+            }
+#endif
             UiAction_ToggleVfoAB();
             resp[0] = 0;
             bc = 1;
             break;
         case FT817_SPLIT_ON:
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (Pmr171PttStop_OnAir())
+            {
+                resp[0] = 0xFF; // fix-368-4: NACK, as the mode's: not while TX or a carrier is up
+                bc = 1;
+                break;
+            }
+#endif
             UiDriver_SetSplitMode(true);
             resp[0] = 0;
             bc = 1;
             break;
         case FT817_SPLIT_OFF:
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (Pmr171PttStop_OnAir())
+            {
+                resp[0] = 0xFF; // fix-368-4: NACK, as the mode's: not while TX or a carrier is up
+                bc = 1;
+                break;
+            }
+#endif
             UiDriver_SetSplitMode(false);
             resp[0] = 0;
             bc = 1;

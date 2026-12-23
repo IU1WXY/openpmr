@@ -25,7 +25,7 @@ enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
 enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE };
-enum { TX_DISABLE_RXMODE = 1, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW };
+enum { TX_DISABLE_RXMODE = 1, PSK_MOD_OFF, PSK_MOD_INACTIVE, PSK_MOD_PREAMBLE, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW, RTTY, BPSK };
 static struct {
     uint8_t txrx_mode, dmod_mode, cw_keyer_mode, cw_rx_delay, cw_keyer_speed, cw_keyer_weight, cw_paddle_reverse;
     volatile bool ptt_req, tx_stop_req;
@@ -40,6 +40,7 @@ static struct { uint32_t tune_new; } df = { 14050000u };
 static uint64_t blk;
 static bool in_irq;
 static uint8_t tx_by;
+static volatile bool line_tx;
 static uint32_t HAL_GetTick(void) { return (uint32_t)(blk * 2u / 3u); }
 static uint32_t __get_IPSR(void) { return in_irq; }
 static uint32_t __get_PRIMASK(void) { return 0; }
@@ -63,6 +64,17 @@ static bool Pmr171Aprs_Holding(void) { return false; }
 static int Pmr171Keyer_Holding(void) { return 0; }
 static bool is_demod_psk(void) { return false; }
 static bool is_demod_rtty(void) { return false; }
+/* #368: no send for a PTT to stop, no carrier, no app and no Bluetooth PTT here (test_pttover, test_pttkey) */
+static bool Pmr171PttStop_Drops(void) { return false; }
+static bool Pmr171PttStop_ProgramWaits(void) { return false; }
+static bool Pmr171PttStop_Carrier(void) { return false; }
+static bool Pmr171PttStop_Press(void) { return false; }
+static bool Pmr171PttStop_Taken(void) { return false; }
+static bool Pmr171Oproto_PttActive(void) { return false; }
+static bool Pmr171Bt_PttActive(void) { return false; }
+typedef int psk_modulator_t;
+static bool Rtty_Modulator_Sending(void) { return false; }
+static int DigiModes_TxBufferGetCurrentConsumer(void) { return CW; }
 static int Psk_Modulator_GetState(void) { return 0; }
 static void Psk_Modulator_SetState(int s) { (void)s; }
 static void Pmr171Ptt_Press(void) {}
@@ -92,6 +104,8 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode);
 static bool Board_PttDahLinePressed(void);
 static bool Board_DitLinePressed(void);
 static void Pmr171TxRefuse_Note(uint8_t r);
+_Bool Pmr171PttPin_Held(pttpin_line_t line);
+_Bool Pmr171PttPin_Raw(pttpin_line_t line);
 #include CW_SRC
 
 static void Pmr171TxRefuse_Note(uint8_t r) { (void)r; notes++; CwGen_AbortSending(); }
@@ -103,7 +117,6 @@ typedef struct { uint32_t IDR; } GPIO_TypeDef;
 static GPIO_TypeDef ports[9];
 static GPIO_TypeDef *port_of(uint8_t p) { return p < 9u ? &ports[p] : NULL; }
 static uint8_t up = 0xEu;
-_Bool Pmr171PttPin_Held(pttpin_line_t line);
 void Pmr171PttPin_Exti(uint16_t gpio_pin);
 #include KEEP_PIN
 static bool Board_PttDahLinePressed(void) { return Pmr171PttPin_Held(PTTPIN_LINE_PTT) || Pmr171PttPin_Held(PTTPIN_LINE_DAH); }
@@ -186,7 +199,7 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
     tuner_wait = false;
     if (mode == TRX_MODE_TX && refuse) { block(); CatDriver_DropPtt(); Pmr171TxRefuse_Note(TXR_TX_LOCK); return; }   /* some checks leave the request to HandlePttOnOff */
     if (mode == TRX_MODE_TX) { keyups++; tx_by = TXSW_BY_OTHER; }
-    if (mode == TRX_MODE_RX && ts.txrx_mode == TRX_MODE_TX) { CwGen_TxEnds(); unkey = true; unkey_end = (int)((U_ms - 3) * 1.5); }
+    if (mode == TRX_MODE_RX && ts.txrx_mode == TRX_MODE_TX) { CwGen_TxEnds(); CwGen_TxOff(); unkey = true; unkey_end = (int)((U_ms - 3) * 1.5); }
     for (double t = 0; t < (mode == TRX_MODE_TX ? S_ms : U_ms); t += 2.0 / 3.0) block();
     unkey = false;
     ts.txrx_mode = mode;
@@ -224,7 +237,7 @@ static double script(const char *txt, double dit, bool paddle)
     }
     return t;
 }
-static void tap(int l, double ms, double then)   /* the key-up runs inside run(): the hand goes by the clock */
+static void lone_tap(int l, double ms, double then)   /* the key-up runs inside run(): the hand goes by the clock */
 {
     nE = iE = 0;
     t0 = now();
@@ -323,7 +336,7 @@ static void taps(void)     /* a lone tap goes out and TX ends by itself; one no 
     for (uint8_t k = 0; k < 4; k++) for (int d = 0; d < 9; d += 8) for (int ms = 0; ms < 200; ms += ms < 10 ? 1 : 38) {
         snprintf(what, sizeof what, "a tap of %d ms, %s, delay %d", ms, kname[k], d);
         ready(k, 20, d);
-        if (ms) tap(1, ms, 1500); else { line(1, true); line(1, false); run(1500); }
+        if (ms) lone_tap(1, ms, 1500); else { line(1, true); line(1, false); run(1500); }
         CHECK(keyups == 1 && nair == (ms > 0) && ts.txrx_mode == TRX_MODE_RX && !keep.on);
         if (ms) CHECK((double)(tx_dn - last_c) * 2 / 3 < (d * 50 + 1) * 2.0 / 3.0 + (k == 2 ? 0 : 60) + 30);
         run(3000);
@@ -331,7 +344,7 @@ static void taps(void)     /* a lone tap goes out and TX ends by itself; one no 
     }
     snprintf(what, sizeof what, "a key held down");
     ready(CW_KEYER_MODE_STRAIGHT, 20, 8);
-    tap(1, 5000, 1500);
+    lone_tap(1, 5000, 1500);
     CHECK(nair == 1 && ntone == 1 && ts.txrx_mode == TRX_MODE_RX);
     CHECK(fabs((double)(air[0].b - air[0].a) * 2 / 3 - 5000) < 8);
     snprintf(what, sizeof what, "the dit paddle in straight key mode");
@@ -369,7 +382,7 @@ static void later(int want)   /* a CAT key-up some time on: only its own carrier
     run(100);
     CHECK(ts.txrx_mode == TRX_MODE_RX);
     const int k = keyups;
-    tap(1, 40, 1500);   /* and a fresh press sends its own element */
+    lone_tap(1, 40, 1500);   /* and a fresh press sends its own element */
     CHECK(keyups == k + 1 && nair == n + want && ts.txrx_mode == TRX_MODE_RX);
 }
 static void refused(void)
@@ -412,7 +425,7 @@ static void refused(void)
         CHECK(nair == n);
         ts.ptt_req = false;
         line(1, false); line(2, false); run(4);
-        if (again) tap(1, 60, -57);
+        if (again) lone_tap(1, 60, -57);
         RadioManagement_SwitchTxRx(TRX_MODE_RX, false);
         always = false;
         if (again) { run(1500); CHECK(ts.txrx_mode == TRX_MODE_RX && nair > n && air[nair - 1].over == 2 && (nair == n + 1 || (nair == n + 2 && air[n].over == 1)));
@@ -426,7 +439,7 @@ static void refused(void)
         line(1, true); run(30); line(1, false); run(170);
         RadioManagement_HandlePttOnOff();
         always = refuse = false;
-        tap(1, 60, 1500);
+        lone_tap(1, 60, 1500);
         CHECK(keyups == 1 && nair == 1 && !stuck() && !keep.on);
     }
     snprintf(what, sizeof what, "another asker's refusal in the operator's over");
@@ -587,7 +600,7 @@ static void left_on(void)
         ready(k, 20, 8);
         stop_at = now() + ms; hook = stop_hook;
         if (again) { t0 = now(); E[nE++] = (edge_t){ 0, 1, 1 }; E[nE++] = (edge_t){ 3, 1, 0 }; E[nE++] = (edge_t){ ms + 2, 1, 1 }; E[nE++] = (edge_t){ ms + 62, 1, 0 }; run(2000); }
-        else tap(1, 60, 2000);
+        else lone_tap(1, 60, 2000);
         hook = NULL; stop_at = 1e18;
         CHECK(!stuck() && !keep.on && (nair <= again || ms > 155));
         if (again && ms < 150) CHECK(nair == 1);   /* asked after the stop: it wins */
@@ -677,7 +690,7 @@ static void while_it_waits(void)
         snprintf(what, sizeof what, "%s, %s while the tuner holds it", kname[k], h == 0 ? "the band changed" : h == 1 ? "the VFO changed" : h == 2 ? "the band changed as the relays rest" : "another asker's refusal");
         ready(k, 20, 8);
         tuner_ms = now() + 400;
-        tap(1, 60, 100);
+        lone_tap(1, 60, 100);
         CHECK(keyups == 0 && CwGen_KeysKept());
         if (h == 0) ts.band = &bands[1];
         if (h == 1) vfo_b = true;
@@ -689,13 +702,13 @@ static void while_it_waits(void)
         if (h == 3) CHECK(nair == 1 && keyups == 1);
         else {
             CHECK(nair == 0 && keyups == 0 && notes == n + 1);
-            tap(1, 60, 1500);
+            lone_tap(1, 60, 1500);
             CHECK(nair == 1 && keyups == 1);
         }
     }
     snprintf(what, sizeof what, "a scan's stop puts another band on");
     ready(CW_KEYER_MODE_STRAIGHT, 20, 8);
-    scan_wait = true; tap(1, 60, 20); ts.band = &bands[1]; scan_wait = false; run(1500);
+    scan_wait = true; lone_tap(1, 60, 20); ts.band = &bands[1]; scan_wait = false; run(1500);
     CHECK(nair == 1 && keyups == 1 && notes == 0);
 }
 

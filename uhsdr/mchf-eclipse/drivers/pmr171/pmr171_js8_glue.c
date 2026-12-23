@@ -23,6 +23,7 @@
 #include "pmr171_oproto_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_js8_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_crypt_clear.h"
 #ifndef PMR171_RX_ONLY
 #include "js8_run.h"
@@ -373,6 +374,7 @@ int Pmr171Js8_TxMsg(struct oproto_msg *m)
 }
 
 bool Pmr171Js8_Keyed(void) { return js8_run_keyed(&RUN); }
+_Bool Pmr171Js8_Sending(void) { return RUN.run != JS8R_IDLE; }
 uint8_t Pmr171Js8_TxAudio(void) { return tx_audio == 2u && tx_done ? 1u : tx_audio; }
 uint32_t Pmr171Js8_TxFill(float *out, uint32_t n)
 {
@@ -399,7 +401,7 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
     const uint8_t o = Pmr171Ft8_Others();
     const struct js8_run_in in = {
         .utc_ms = (int64_t)now + off + drift, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req,
-        .audio_done = tx_done, .other = (o & 1u) != 0u,
+        .audio_done = tx_done, .ptt = Pmr171PttStop_Taken(), .other = (o & 1u) != 0u,
         .link_up = (uint8_t)Pmr171Oproto_InControl(RUN.autoreply ? auto_port : run_port), .other_tx = (o & 2u) != 0u,
     };
     uint32_t lead = 0;

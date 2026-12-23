@@ -824,6 +824,9 @@ void Rtty_Modulator_StartTX()
 	Rtty_Modulator_Code2Bits(RTTY_LETTER_CODE);
 }
 
+static volatile bool rtty_tx_char; // a character from the queue is going out, not the idle code
+bool Rtty_Modulator_Sending(void) { return rtty_tx_char; }
+
 const char rtty_test_string[] = " --- UHSDR FIRMWARE RTTY TX TEST DE DB4PLE --- ";
 
 int16_t Rtty_Modulator_GenSample()
@@ -850,7 +853,10 @@ int16_t Rtty_Modulator_GenSample()
 			    {
 			        if (current_ascii == 0x04 ) //EOT
 			        {
-			            RadioManagement_Request_TxOff();
+			            if (DigiModes_TxBufferHasDataFor(RTTY) == 0) // fix-368-4: another text after it goes out too
+			            {
+			                RadioManagement_Request_TxOff();
+			            }
 			        }
 			        else
 			        {
@@ -864,6 +870,7 @@ int16_t Rtty_Modulator_GenSample()
 			    }
 			}
 
+			rtty_tx_char = bitsFilled;
 			if (bitsFilled == false)
 			{
 				// IDLE

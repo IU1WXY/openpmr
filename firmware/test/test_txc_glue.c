@@ -5,6 +5,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+static inline void Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }   /* test_pttover has it */
 #include <string.h>
 #include "rfpath.h"
 #include GLUE_SRC

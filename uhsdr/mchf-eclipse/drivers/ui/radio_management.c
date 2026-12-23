@@ -21,6 +21,7 @@
 #ifdef PMR171_BOARD
 #include "txprotect.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #endif
 #ifdef PMR171_RX_ONLY
@@ -87,6 +88,7 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_bk4819_glue.h"
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
+#include "pmr171_bt_glue.h"
 #include "pmr171_vox_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_aprs_glue.h"
@@ -921,9 +923,11 @@ bool RadioManagement_Tune(bool tune)
 
 #ifdef PMR171_BOARD
             Pmr171TxCarrier_TuneKeyUp(1); // tune-fm28: the key-up checks know it's a tune (ts.tune is set from our return)
+            Pmr171PttStop_TuneKeyUp(1);   // fix-368-3: and a PTT press inside it stops the carrier, as one after it does
 #endif
             RadioManagement_SwitchTxRx(TRX_MODE_TX,true);
 #ifdef PMR171_BOARD
+            Pmr171PttStop_TuneKeyUp(0);
             Pmr171TxCarrier_TuneKeyUp(0);
 #endif
             // tune ON, this will also update the power to use our
@@ -1527,6 +1531,7 @@ bool RadioManagement_SwitchTxRx_Possible()
 }
 
 #ifdef PMR171_BOARD
+static volatile bool line_tx; // fix-368-2: TX is a PTT line's: in RTTY and PSK its letting go ends it (HandlePttOnOff)
 static volatile uint8_t tx_by; // who asked for the pending key-up (txsw_by_t): a line (tx-review-3 finding 5), CAT (keyup-exp-2), VOX (keyup-exp-3)
 // tune-arms-auto (Aram's review of #233, point 2): the last key-up's tx_by (TUNE for a tune's), latched at the switch
 // to TX and kept past the unkey: the tuner's auto trigger lets only LINE and PADDLE arm an auto tune
@@ -1830,6 +1835,12 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             ts.audio_dac_muting_buffer_count = 2; // wait at least 2 buffer cycles
             ts.audio_dac_muting_flag = true; // let the audio being muted initially as long as we need it
             RadioManagement_DisablePaBias(); // kill bias to mute the HF output quickly
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+            if (txrx_mode_final == TRX_MODE_RX)
+            {
+                CwGen_TxOff(); // fix-368-2: a text cut inside an element leaves nothing for the next over
+            }
+#endif
         }
 
         if(txrx_mode_final == TRX_MODE_TX)
@@ -2003,6 +2014,12 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
                 ts.audio_dac_muting_flag = false; // unmute audio output unless timed muting is active
             }
             ts.txrx_mode = txrx_mode_final;
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+            if (txrx_mode_final == TRX_MODE_RX)
+            {
+                CwGen_TxOff(); // fix-368-3: and what a held paddle typed while the switch ran
+            }
+#endif
         }
     }
     radioManagement_SwitchTxRx_running = false;
@@ -2375,6 +2392,7 @@ void RadioManagement_Request_TxOnLine()
     RadioManagement_Request_TxOn();
 #ifdef PMR171_BOARD
     tx_by = ts.ptt_req ? TXSW_BY_LINE : TXSW_BY_OTHER;
+    line_tx = line_tx || ts.ptt_req;
 #endif
 }
 
@@ -2393,6 +2411,10 @@ void RadioManagement_Request_TxOnPaddle()
     RadioManagement_Request_TxOn();
 #ifdef PMR171_BOARD
     tx_by = ts.ptt_req ? TXSW_BY_PADDLE : TXSW_BY_OTHER;
+    if (ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT)
+    {
+        line_tx = line_tx || ts.ptt_req; // no keyer to end RTTY's or PSK's TX: the key is a PTT there
+    }
 #endif
 }
 
@@ -2435,7 +2457,15 @@ void RadioManagement_Request_TxOn()
         return; // PTT, CAT, the link, CW keying: refused while broadcast FM is open
     }
 #endif
+#ifdef PMR171_BOARD
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq(); // the PTT's own request comes from its interrupt
+    line_tx = pttpin_line_tx(line_tx, ts.txrx_mode == TRX_MODE_TX, ts.ptt_req);
     ts.ptt_req = true;
+    __set_PRIMASK(primask);
+#else
+    ts.ptt_req = true;
+#endif
 #endif
 }
 
@@ -2455,6 +2485,39 @@ void RadioManagement_Request_TxOff()
 const int32_t ptt_debounce_time = 3; // n*10ms, delay for debouncing manually started TX (using the PTT button / input line)
 
 #define PTT_BREAK_IDLE (-1)
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+static volatile bool kbd_tx; // a USB keyboard's F1 is its PTT until F2: its text is typed at the hand's speed
+void RadioManagement_Request_TxOnKeyboard()
+{
+    RadioManagement_Request_TxOn();
+    kbd_tx = ts.ptt_req;
+}
+
+// fix-368-5: the keyboard was pulled out, or its port is off: nobody is left to press F2
+bool RadioManagement_KeyboardLetGo()
+{
+    const bool held = kbd_tx;
+    kbd_tx = false;
+    return held;
+}
+
+// fix-368-4: RTTY and PSK: what holds TX now, asked on every pass; when nothing does, the over ends. Lines, senders and the
+// queue as they are, never a flag that says who keyed: a request, a timer or a tap left behind holds nothing.
+// The closing tone after that is HandlePttOnOff's over_end. With interrupts off
+static bool RadioManagement_TypedTxHeld(void)
+{
+    return Board_PttDahLinePressed()                                                 // the mic's PTT, a straight key, the dah paddle
+            || kbd_tx
+            || CatDriver_CatPttActive()
+#ifdef PMR171_CAT
+            || Pmr171Oproto_PttActive() || Pmr171Bt_PttActive()
+            || Pmr171Vox_Holding() || Pmr171Ft8_Holding() || Pmr171Aprs_Holding() || Pmr171Keyer_Holding()
+#endif
+            || Pmr171PttStop_Carrier()                                               // a tune, the sweep
+            || CwGen_TypedBusy()                                                     // text not yet sent, a paddle down, an element, the break time
+            || (is_demod_rtty() && Rtty_Modulator_Sending());                        // PSK's last character ends before its closing tone
+}
+#endif
 void RadioManagement_HandlePttOnOff()
 {
     static int64_t ptt_break_timer = PTT_BREAK_IDLE;
@@ -2471,7 +2534,120 @@ void RadioManagement_HandlePttOnOff()
         if (ts.ptt_req && (Pmr171Tuner_CwHeld() || Pmr171SwrSweep_CwHeld()))
         {
             ts.ptt_req = false;   // the tune's CW carrier mode is set (till its end puts the user's back): refused, never CW at the user's power
+#ifdef PMR171_CAT
+            if (Pmr171PttStop_ProgramWaits() == false) // a program's PTT over that tune or sweep keys once it has ended
+            {
+                CatDriver_DropPtt(); // fix-368-3: the request and CAT's flag go together, as with every refusal
+            }
+#endif
         }
+        // ptt-stops-send: the operator's PTT is stopping a send: the send's own request, or VOX's, keys nothing
+        if (ts.ptt_req && Pmr171PttStop_Drops())
+        {
+            ts.ptt_req = false;
+        }
+        // and its stop holds until TX is off: asked again each pass, so a press inside the send's own key-up ends it too
+        if (ts.txrx_mode == TRX_MODE_TX && Pmr171PttStop_Drops())
+        {
+            ts.tx_stop_req = true;
+        }
+        // RTTY's or PSK's over ends: that holds until TX is off (fix-368-3). Once, here, for every reason (fix-368-4): a stop or
+        // the PTT let go, which drop what isn't sent, or nothing holds TX any more. What's keyed or asked from then on is the
+        // next over's
+        static bool over_end;
+#ifndef PMR171_RX_ONLY
+        static uint8_t over_by;  // who asked since, a bit each (txsw_by_t)
+        static bool over_ptt;    // the PTT is down since before the end: no new press
+        static bool next_asked;  // the next over is asked for
+        static int64_t line_break_timer = PTT_BREAK_IDLE, hold_break_timer = PTT_BREAK_IDLE;
+        const uint32_t over_primask = __get_PRIMASK();
+        __disable_irq();
+        const bool typed_mode = is_demod_rtty() || is_demod_psk();
+        if (ts.txrx_mode != TRX_MODE_TX)
+        {
+            over_end = false; // TX went off some other way
+            over_by = 0;
+            line_break_timer = hold_break_timer = PTT_BREAK_IDLE;
+            if (ts.ptt_req == false)
+            {
+                kbd_tx = false;
+                CwGen_Over(CWGEN_OVER_NONE);
+                if (next_asked)
+                {
+                    CwGen_TxOff(); // refused: its letters don't wait for some later over
+                    next_asked = false;
+                }
+            }
+        }
+        else if (typed_mode == false)
+        {
+            ts.tx_stop_req = ts.tx_stop_req || over_end;
+        }
+        else
+        {
+            const psk_modulator_t psk = is_demod_psk() ? Psk_Modulator_GetState() : PSK_MOD_ACTIVE;
+            const bool closing = psk == PSK_MOD_POSTAMBLE || psk == PSK_MOD_INACTIVE;
+            const bool cat = CatDriver_CatPttActive();
+            next_asked = false;
+            if (over_end == false)
+            {
+                const bool stop = ts.tx_stop_req && ts.ptt_req == false && cat == false && psk != PSK_MOD_OFF;
+                bool line_up = false, idle = false;
+#ifdef PMR171_CAT
+                const bool link = Pmr171Oproto_PttActive();
+#else
+                const bool link = false;
+#endif
+                line_up = pttpin_release(&line_break_timer, line_tx == false || ts.ptt_req || cat || link || Board_PttDahLinePressed(), ptt_clock);
+                idle = pttpin_release(&hold_break_timer, ts.ptt_req || RadioManagement_TypedTxHeld(), ptt_clock);
+                if (stop || line_up || idle || ((closing || psk == PSK_MOD_OFF) && cat == false))
+                {
+                    over_end = true;
+                    over_by = ts.ptt_req ? (uint8_t)(1u << tx_by) : 0; // asked since the text's end mark began the closing tone
+                    ts.ptt_req = false;
+                    over_ptt = Board_PttDahLinePressed();
+                    line_tx = false;
+                    kbd_tx = false;
+                    if (stop || line_up)
+                    {
+                        CwGen_TxOff();
+                    }
+                    CwGen_Over(CWGEN_OVER_ENDS);
+                    line_break_timer = hold_break_timer = PTT_BREAK_IDLE;
+                    ts.tx_stop_req = closing == false;
+                }
+            }
+            else
+            {
+                if (ts.ptt_req)
+                {
+                    over_by |= (uint8_t)(1u << tx_by);
+                    ts.ptt_req = false;
+                }
+                over_ptt = over_ptt && Board_PttDahLinePressed();
+                if (closing == false)
+                {
+                    ts.tx_stop_req = true;
+                    if (psk == PSK_MOD_OFF && Pmr171PttStop_Drops() == false && CwGen_TypedNext((over_by & ((1u << TXSW_BY_OTHER) | (1u << TXSW_BY_PADDLE))) != 0))
+                    {
+                        // the closing tone is over and more was keyed in it: the next over starts here, with no gap for the keyer
+                        Psk_Modulator_SetState(PSK_MOD_PREAMBLE);
+                        CwGen_Over(CWGEN_OVER_RUNS);
+                        ts.tx_stop_req = false;
+                        over_end = false;
+                        line_tx = (over_by & (1u << TXSW_BY_LINE)) && Board_PttDahLinePressed();
+                        over_by = 0;
+                    }
+                }
+                else if (ts.tx_stop_req) // a stop in the closing tone: off now, with what was keyed since
+                {
+                    CwGen_TxOff();
+                    over_by = 0;
+                }
+            }
+        }
+        __set_PRIMASK(over_primask);
+#endif
 #endif
         // we are asked to start TX
         if(ts.ptt_req)
@@ -2517,6 +2693,9 @@ void RadioManagement_HandlePttOnOff()
             else if (ts.txrx_mode == TRX_MODE_RX) // TX disabled outside CW: dropped here, before the TX switch's check
             {
                 Pmr171TxRefuse_Note(Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : TXR_TX_DISABLED);
+#ifdef PMR171_CAT
+                CatDriver_DropPtt(); // fix-368-3: as every refusal
+#endif
             }
             if (held == false && ts.txrx_mode == TRX_MODE_RX)
             {
@@ -2545,14 +2724,18 @@ void RadioManagement_HandlePttOnOff()
 #endif
         }
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
-        else if (CatDriver_CatPttActive() == false
-                 && ((Pmr171Vox_Holding() == false && Pmr171Ft8_Holding() == false && Pmr171Aprs_Holding() == false && Pmr171Keyer_Holding() == 0) || ts.tx_stop_req == true)) // VOX, a keyed FT8/FT4 or APRS send and a keyed voice keyer clip hold TX as CAT does
+        else if (over_end || (CatDriver_CatPttActive() == false
+                 && ((Pmr171Vox_Holding() == false && Pmr171Ft8_Holding() == false && Pmr171Aprs_Holding() == false && Pmr171Keyer_Holding() == 0) || ts.tx_stop_req == true))) // VOX, a keyed FT8/FT4 or APRS send and a keyed voice keyer clip hold TX as CAT does
 #else
         else if (CatDriver_CatPttActive() == false)
 #endif
         {
             // When CAT driver "pressed" PTT skip auto return to RX
-        	if (ts.tx_stop_req == true && is_demod_psk() && Psk_Modulator_GetState() == PSK_MOD_ACTIVE)
+        	if (ts.tx_stop_req == true && is_demod_psk() && Psk_Modulator_GetState() == PSK_MOD_ACTIVE
+#ifdef PMR171_BOARD
+        	        && Pmr171PttStop_Drops() == false   // the operator's stop: TX off now, no postamble
+#endif
+        	   )
         	{
         		Psk_Modulator_SetState(PSK_MOD_POSTAMBLE);
         		ts.tx_stop_req = false;
@@ -2570,8 +2753,64 @@ void RadioManagement_HandlePttOnOff()
                     // the stock's release: 3 ticks of our clock (10 ms each) after the release
                     if (pttpin_release(&ptt_break_timer, Board_PttDahLinePressed(), ptt_clock) || ts.tx_stop_req == true)
                     {
+#ifndef PMR171_RX_ONLY
+                        if (over_end && Pmr171PttStop_Drops() == false)
+                        {
+                            CwGen_Over(CWGEN_OVER_SWITCH); // what the hand keys while the switch runs is the next over's
+                        }
+#endif
                         RadioManagement_SwitchTxRx(TRX_MODE_RX,false);
                         ptt_break_timer = PTT_BREAK_IDLE;
+#ifndef PMR171_RX_ONLY
+                        if (over_end && ts.txrx_mode != TRX_MODE_TX) // the next over, through every check of a key-up
+                        {
+                            const uint32_t primask = __get_PRIMASK();
+                            __disable_irq();
+                            if (ts.ptt_req) // asked while the switch ran
+                            {
+                                over_by |= (uint8_t)(1u << tx_by);
+                                ts.ptt_req = false;
+                            }
+                            const bool other = (over_by & (1u << TXSW_BY_OTHER)) != 0;
+                            const bool line = Board_PttDahLinePressed();
+                            const bool more = CwGen_TypedNext(other);
+                            next_asked = true;
+                            if (CatDriver_CatPttActive())
+                            {
+                                RadioManagement_Request_TxOnCat();
+                            }
+                            else if (line && (over_by & (1u << TXSW_BY_LINE)))
+                            {
+                                RadioManagement_Request_TxOnLine();
+                            }
+                            else if (more || (line && over_ptt == false && (over_by & (1u << TXSW_BY_PADDLE))))
+                            {
+                                RadioManagement_Request_TxOnPaddle();
+                            }
+                            else if (other && (kbd_tx
+#ifdef PMR171_CAT
+                                    || Pmr171Oproto_PttActive() || Pmr171Bt_PttActive()
+#endif
+                                    ))
+                            {
+                                const bool kbd = kbd_tx;
+                                RadioManagement_Request_TxOn();
+                                kbd_tx = kbd;
+                            }
+                            else
+                            {
+                                next_asked = false;
+                            }
+                            CwGen_Over(CWGEN_OVER_RUNS);
+                            if (next_asked == false)
+                            {
+                                CwGen_TxOff(); // typed with no TX asked for
+                            }
+                            over_end = false;
+                            over_by = 0;
+                            __set_PRIMASK(primask);
+                        }
+#endif
                     }
 #else
                     // ... the PTT line is released ...

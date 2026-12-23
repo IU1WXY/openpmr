@@ -50,5 +50,6 @@ void Pmr171UiApps_UpdateNotice(void);        /* a link's update: the notice, its
 void Pmr171UiApps_UpdateNoticeSerial(void);  /* the serial update's notice: its own lines */
 void Pmr171UiApps_UpdateAskSerial(void);   /* the serial update's question: the same page, its own lines */
 void Pmr171UiApps_Restore(void);     /* the question gone: the screen under it again */
+_Bool Pmr171UiApps_NoteGone(void);   /* a note's second is up: the page under it drawn again; false: none is up */
 
 #endif

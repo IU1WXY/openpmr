@@ -11,6 +11,8 @@ static int fails;
 #define TRX_MODE_TX 1
 #define FLAGS1_CAT_IN_SANDBOX 0x0100
 static struct { uint32_t flags1; uint8_t txrx_mode; } ts;
+static int carrier;                 /* a tune or the sweep, between two of its key-ups */
+static int Pmr171PttStop_OnAir(void) { return ts.txrx_mode == TRX_MODE_TX || carrier; }
 static struct { uint32_t tune_new; } df;
 typedef struct { uint32_t dial_value; } VfoReg;
 static VfoReg other;
@@ -49,6 +51,10 @@ int main(void)
     glue_set_freq(7075000u, 7076000u);
     CHECK(tune_calls == 0 && notes == 1 && df.tune_new == 7074000u && other.dial_value == 7000000u);
     ts.txrx_mode = 0;
+    carrier = 1;                                            /* fix-368-4: nor during a tune or the sweep */
+    glue_set_freq(7075000u, 7076000u);
+    CHECK(tune_calls == 0 && notes == 1 && df.tune_new == 7074000u && other.dial_value == 7000000u);
+    carrier = 0;
 
     glue_set_freq(7074000u, 0);                             /* the same frequency: nothing */
     CHECK(tune_calls == 0 && notes == 1);

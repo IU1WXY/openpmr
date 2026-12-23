@@ -28,6 +28,7 @@
 #include "pmr171_vox_glue.h"
 #endif
 #include "pmr171_js8_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_crypt_clear.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_olivia_glue.h"
@@ -304,11 +305,12 @@ static bool other_holds(void)
     return CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Vox_Holding() || ts.tune || Pmr171Keyer_Holding();
 }
 
-/* TX or a key-up not ours: a panel key (any key stops a send), or another source */
+/* TX or a key-up not ours: a panel key or the PTT (either stops a send), or another source */
 static bool other_tx(void)
 {
-    return Pmr171Keys_Physical() != 0u || other_holds();
+    return Pmr171Keys_Physical() != 0u || Pmr171PttStop_Taken() || other_holds();
 }
+_Bool Pmr171Ft8_Sending(void) { return RUN.run != FXR_IDLE; }
 
 /* a send keyed, from its key-up until its unkey: the PTT handler holds TX on, as for VOX */
 bool Pmr171Ft8_Holding(void)
@@ -326,7 +328,7 @@ static void send_tick(uint32_t now, int64_t utc)
         fx_run_stop(&RUN, FXR_S_MODE);
     const struct fx_run_in in = {
         .utc_ms = utc, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req, .audio_done = tx_done,
-        .other = other_tx(), .link_up = (uint8_t)(run_port < 0 || Pmr171Oproto_InControl(run_port)), .decoding = dec_busy,
+        .ptt = Pmr171PttStop_Taken(), .other = other_tx(), .link_up = (uint8_t)(run_port < 0 || Pmr171Oproto_InControl(run_port)), .decoding = dec_busy,
         .other_tx = other_holds(),
     };
     uint32_t lead = 0;
