@@ -52,6 +52,25 @@ In open pull requests, not in any build. Each is described by what it does:
 - CW power that follows the pitch, with the carrier on the dial (#130). <!-- TX -->
 - An SWR sweep that reads each point on its own frequency, with return loss and the 2:1 and 1.5:1 bandwidths (#160, #166). <!-- TX -->
 
+## Writing a JS8 message on the radio
+
+No phone or laptop needed. Built and tested on a computer, not yet tried on the radio. Set your callsign first: Settings › Modes, FT8 station. <!-- TX -->
+
+1. Turn the knob to a message on the JS8 screen and press it. The list of who it goes to opens on that station. The knob moves to CQ, HB, @ALLCALL, free text, any station heard, or a group such as @JS8NET.
+2. Press again to write. The number keys type words by T9, 0 is a space, and a number held is the digit itself. The knob picks another word on the same keys and ▶ takes it. ◀ deletes, and ◀ held clears the text. The dot key puts in the last callsign heard, and pressed again the one before.
+3. The bottom line counts the frames, the seconds on the air and the characters left.
+4. Press the knob to send. It goes out in the next slot. MENU or PTT stops it at once, and so does any other key except the ones that move through the list. <!-- TX -->
+
+If T9 doesn't have a word it says "No word: MODE for letters". Press MODE and type that word in letters. T9 offers it from then on, until the radio is turned off.
+
+For a short answer, pick the station's message and press MENU: SNR, HEARING, INFO, GRID, 73, AGN? and the eight A-CALL texts. INFO sends "PMR-171 OPENPMR", and there is no setting for it yet. An A-CALL text with {NR} is refused here.
+
+CQ and HB go out once each time you press, never by themselves. Hold the knob or MENU to go back a page. The text you were writing stays until it has gone out whole or you clear it.
+
+TX lock, your TX range and every protection apply as they do for the microphone. When one of them stops a message, the bottom line says which. <!-- TX -->
+
+<!-- source: firmware/js8/js8_compose.c, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_js8_ui.c, pmr171_js8_glue.c -->
+
 ## Later
 
 Left out for now, with nothing built: ATAK output, a mesh dashboard and the JS8Call API bridge for JS8; Subspace decoding on the radio, and JTTY; MFSK, THOR and DominoEX; DMR, D-STAR, Fusion, P25 and NXDN; RDS on the broadcast FM screen; our own ARQ data modes with FreeDATA and a Winlink gateway. `docs/deferred-features.md` has each one with what brings it back.
