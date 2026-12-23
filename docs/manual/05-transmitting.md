@@ -99,9 +99,13 @@ A key-up that is refused says why, with a TX mark on the main screen. A refused 
 
 ## CW keying
 
-After you press the key, the radio takes about 0.16 seconds to get its carrier up. That figure is from the waits in the code, not from a measurement. What you key in that time is kept and sent once the carrier is there, so the whole transmission goes out about 0.16 seconds after your hand, with your own spacing. This holds for a straight key and for paddles. When you stop, the radio stays in transmit until your last element has gone out, then for the CW delay you set (CW, TX-to-RX delay). If the radio's tuner has to move a relay first, the transmission is late by that wait as well, up to about a second. <!-- TX -->
+After you press the key, the radio takes about 0.16 seconds to get its carrier up. That figure is from the waits in the code, not from a measurement. What you key in that time is kept and sent once the carrier is there. The whole transmission goes out about 0.16 seconds after your hand, every element whole, with your own spacing. This holds for a straight key and for paddles, and for a press while the radio returns to receive. <!-- TX -->
 
-When a key-up is refused, or a protection ends it, nothing you keyed is sent later. Press again. <!-- TX -->
+The CW delay you set (CW, TX-to-RX delay) counts from your last element, not from the radio's. The radio returns to receive when that delay is over and your last element has gone out. A space between words that is longer than both gives you receive between words. The space on the air can then differ from yours by up to about 0.03 seconds. <!-- TX -->
+
+If the radio's tuner has to move a relay first, the transmission is late by that wait as well: up to about 1.2 seconds in all, so the carrier can go on that long after your hand stops. After such a wait the CW delay counts from the last element sent, and the next space you leave can go out shorter by the relay's wait. If you change band or VFO during the wait, what you keyed is dropped. It is also dropped if the radio can't transmit within about 1.4 seconds. The screen then says "TX off: busy, press again". <!-- TX -->
+
+When a key-up is refused, or a protection or an app ends it, nothing you keyed before that is sent later. Press again. <!-- TX -->
 
 The radio makes no sidetone in CW for now. If you listen to yourself on a second receiver, you hear your keying 0.16 seconds late, and paddles are hard to time by that sound. A keyer with its own tone gets around it. All of this came after test.11 and has been tested on a computer, not yet on the radio. <!-- TX -->
 
