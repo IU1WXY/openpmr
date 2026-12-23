@@ -299,9 +299,25 @@ static void t_keyed_until_run(void)
 #define POWER (1u << 23 | 1u << 21 | 1u << 22)
 static uint32_t starts(void) { return sc_value(START_WORDS[0], START_WORDS[1], START_WORDS[2]); }
 static int next_start(uint32_t rsr) { loop_seen = 0; loop_from = 0; boot_done = false; return Pmr171Fault_StartCount(rsr); }
-static void words_clear(uint8_t with) { memset((void*)FAULT_WORDS, with, 64); }
+static void words_clear(uint8_t with) { memset((void*)FAULT_WORDS, with, 256); }   /* 0x2001FF00 to the DTCM's end */
 /* the writer leaves: its value stored, then a reset */
 static void writer(uint32_t state) { START_WORDS[1] = (starts() & ~0xFFu) | state; START_WORDS[2] = ~START_WORDS[1]; }
+
+/* fix-361-3: the count has its own place. A start, a fault, the 10 minutes and the board write the fault count's four
+ * words and the start count's five, and nothing else at the DTCM's top (0x2001FF10 to 0x2001FF3F are #349's and #353's). */
+static void t_only_own_words(void)
+{
+    volatile uint32_t *const w = (volatile uint32_t *)0x2001F000u;
+    for (unsigned i = 0; i < 1024u; i++) w[i] = 0xA5A50000u + i;
+    CHECK(next_start(POWER) == 0); fault(); CHECK(next_start(SOFT) == 0); Pmr171Fault_BoardSet(6u);
+    Pmr171Fault_LoopRan(1u); Pmr171Fault_LoopRan(1u + SC_RUN_MS); Pmr171Fault_StartsClear(); Pmr171Fault_BootDone();
+    for (unsigned i = 0; i < 1024u; i++) {
+        const uint32_t a = 0x2001F000u + 4u * i;
+        const bool own = (a >= 0x2001FF00u && a < 0x2001FF10u) || (a >= 0x2001FF40u && a < 0x2001FF54u);
+        CHECK((w[i] == 0xA5A50000u + i) == !own);
+    }
+    words_clear(0);
+}
 
 static void t_start_count(void)
 {
@@ -390,6 +406,7 @@ int main(void)
     if (m != (void*)0x2001F000u) { printf("fault: can't map 0x2001F000\n"); return 2; }
     void* h = mmap((void*)0x20000000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (h != (void*)0x20000000u) { printf("fault: can't map 0x20000000\n"); return 2; }
+    t_only_own_words();
     t_tx_off_first();
     t_count_stops();
     t_wdg_boot();
@@ -403,6 +420,6 @@ int main(void)
     t_start_count();
     t_late_crash();
     t_start_finished();
-    printf("fault: %s\n", fails ? "FAILED" : "13/13 tests passed");
+    printf("fault: %s\n", fails ? "FAILED" : "14/14 tests passed");
     return fails ? 1 : 0;
 }

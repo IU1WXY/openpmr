@@ -110,7 +110,48 @@ static void t_unreadable(void)
         if (i & 1) r[0] = SC_MAGIC;
         if (sc_value(r[0], r[1], r[2]) != 0) { CHECK(!"random words read as a count"); break; }
     }
-    CHECK(SC_ADDR >= SC_FAULT_ADDR + 16u && SC_ADDR + 4u * SC_WORDS <= 0x20020000u);
+}
+
+/* ---- keepram.h: the words at fixed addresses, against both linker scripts' regions ---- */
+static const struct { const char *name; uint32_t at, words; int kept; } kr[] = {
+#define KEPT 1
+#define FIXED 0
+#define ROW(n, at, words, kind) { #n, at, words, kind },
+    KEEPRAM(ROW)
+};
+static unsigned regions_clear(const char *path, int app)
+{
+    static char ld[65536];
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL); if (!f) return 0;
+    ld[fread(ld, 1, sizeof ld - 1, f)] = 0; fclose(f);
+    char *end = strchr(ld, '}');                        /* MEMORY { ... } comes first */
+    unsigned n = 0;
+    if (end) *end = 0;
+    for (char *p = ld; (p = strstr(p, "ORIGIN = ")) != NULL; n++) {
+        const uint32_t at = (uint32_t)strtoul(p + 9, &p, 0);
+        CHECK((p = strstr(p, "LENGTH = ")) != NULL); if (!p) return 0;
+        uint32_t len = (uint32_t)strtoul(p + 9, &p, 0);
+        if (*p == 'k' || *p == 'K') len *= 1024u;
+        for (size_t i = 0; i < sizeof kr / sizeof *kr; i++) {
+            const uint32_t to = kr[i].at + 4u * kr[i].words;
+            const int own = app && !kr[i].kept && at == kr[i].at && len <= 4u * kr[i].words;   /* a FIXED line may have a region */
+            const int past = !app && !kr[i].kept;                                               /* the writer may run over it */
+            if (at < to && kr[i].at < at + len && !own && !past) { CHECK(!"a linker region reaches a fixed word"); printf("  %s: %s\n", path, kr[i].name); }
+        }
+    }
+    return n;
+}
+static void t_keepram(void)
+{
+    CHECK(regions_clear(WRITER_DIR "/../../../linker/arm-gcc-link_h7_pmr171.ld", 1) >= 6u);
+    CHECK(regions_clear(WRITER_DIR "/fwprog.ld", 0) == 2u);
+    CHECK(SC_ADDR == 0x2001FF40u && SC_FAULT_ADDR == 0x2001FF00u);   /* the radio steps and docs name these */
+    for (size_t i = 0; i < sizeof kr / sizeof *kr; i++) {
+        CHECK(keepram_apart(kr[i].at) && keepram_apart(kr[i].at + 4u * kr[i].words - 1u) && kr[i].at % 16u == 0u);
+        CHECK(i == 0 || kr[i].at >= kr[i - 1].at + 4u * kr[i - 1].words);
+        if (strcmp(kr[i].name, "START") == 0) CHECK(kr[i].words == SC_WORDS && kr[i].kept);
+    }
 }
 
 /* ---- the words: each fits the row and every character has a glyph ---- */
@@ -304,7 +345,7 @@ int main(void)
     t_wait();
     t_pins();
     t_text();
-    t_unreadable();
+    t_unreadable(); t_keepram();
     t_rows();
     t_supply();
     t_writer();

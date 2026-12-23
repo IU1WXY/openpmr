@@ -949,7 +949,7 @@ scan-size: | build
 build/test_scan: $(SCN) test/test_scan.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 # copied first, so its quoted includes find the stubs and not the fork's own headers
-build/test_fault: test/test_fault.c $(wildcard test/fault_stub/*.h) fwwriter/startcount.h $(FAULT_SRC) | build
+build/test_fault: test/test_fault.c $(wildcard test/fault_stub/*.h) fwwriter/startcount.h fwwriter/keepram.h $(FAULT_SRC) | build
 	cp $(FAULT_SRC) build/fault_src.c
 	$(CC) $(CFLAGS) -Itest/fault_stub -Ifwwriter -I$(dir $(FAULT_SRC)) -DFAULT_SRC='"$(abspath build/fault_src.c)"' test/test_fault.c -o $@
 
@@ -1295,7 +1295,7 @@ run-fwrescue: build/test_fwrescue
 	timeout 300 ./build/test_fwrescue
 FWR_LCD ?= ../uhsdr/mchf-eclipse/drivers/pmr171/fwprog/fwprog_lcd.c
 build/test_fwrescue: $(FWW) fwwriter/fwprog.c fwwriter/fwrescue.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h fwwriter/fwrescue.h \
-		fwwriter/startcount.h fwwriter/fwrescue_pins.h txswitch/txswitch.c test/test_fwrescue.c | build
+		fwwriter/startcount.h fwwriter/keepram.h fwwriter/fwrescue_pins.h txswitch/txswitch.c test/test_fwrescue.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -Itxswitch -DLCD_SRC='"$(FWR_LCD)"' -DWRITER_DIR='"$(dir $(FWR_LCD))"' $(filter %.c,$^) -o $@
 
 # dspctl (dsp-fix): the DSP key's states behind the panel's on/off rows, and the NB's level when it comes on

@@ -11,10 +11,11 @@
  */
 #include "uhsdr_board.h"
 #include "pmr171_fault.h"
+#include "keepram.h"
 #include "startcount.h"
 #include "pmr171_txprotect_glue.h"
 
-#define FAULT_WORDS ((volatile uint32_t *)0x2001FF00u)
+#define FAULT_WORDS ((volatile uint32_t *)KEEPRAM_FAULT)   /* keepram.h: every such word */
 #define FAULT_MAGIC 0x464C5431u
 #define FAULT_MAX   99u           /* the count stops here: count_get reads 100 or more as no count */
 

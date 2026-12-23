@@ -401,7 +401,7 @@ FWPROG_CFLAGS := $(MACHFLAGS_H7) -std=gnu11 -Os -g -Wall -Wextra -ffreestanding 
 	-Ibasesw/ovi40-h7/Drivers/CMSIS/Device/ST/STM32H7xx/Include -Ibasesw/ovi40-h7/Drivers/CMSIS/Include
 $(FWPROG_DIR)/fwprog.elf: $(FWPROG_SRC) $(wildcard $(FWPROG_DIR)/*.h) $(FWPROG_DIR)/fwprog.ld $(FWPROG_FW)/fwwriter/fwwriter.h \
 	$(FWPROG_FW)/fwwriter/fwprog.h $(FWPROG_FW)/fwwriter/fw_handoff.h $(FWPROG_FW)/oproto/oproto.h \
-	$(FWPROG_FW)/fwwriter/fwrescue.h $(FWPROG_FW)/fwwriter/startcount.h drivers/pmr171/pmr171_panel_start.h
+	$(FWPROG_FW)/fwwriter/fwrescue.h $(FWPROG_FW)/fwwriter/startcount.h $(FWPROG_FW)/fwwriter/keepram.h drivers/pmr171/pmr171_panel_start.h
 	$(CC) $(FWPROG_CFLAGS) -nostdlib -Wl,--gc-sections -Wl,-T,$(FWPROG_DIR)/fwprog.ld -Wl,-Map,$(FWPROG_DIR)/fwprog.map $(FWPROG_SRC) -lgcc -o $@
 $(FWPROG_DIR)/fwprog.bin: $(FWPROG_DIR)/fwprog.elf
 	$(PREFIX)arm-none-eabi-objcopy -O binary $< $@

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* startcount: the starts in a row that ended in a crash (boot-rescue), and what the next start does.
  *
- * Five words in the DTCM beside the fault count, past the writer's stack (fwwriter's fwprog.ld ends
- * below them), so a reset, the bootloader, the app and the writer all leave them alone. A power-off
+ * Five words in the DTCM, with the fault count (keepram.h: who has which, and why a reset, the bootloader,
+ * the app and the writer all leave them alone). A power-off
  * normally loses them; words that don't check read as 0, a normal start.
  *
  * Every start stores itself before it does anything else. It counts only if it ends in a crash: a fault
@@ -15,10 +15,11 @@
 #ifndef STARTCOUNT_H
 #define STARTCOUNT_H
 #include <stdint.h>
+#include "keepram.h"
 
-#define SC_ADDR       0x2001FF10u    /* magic, value, ~value, the crash mark, the board (SC_BOARD) */
+#define SC_ADDR       KEEPRAM_START  /* magic, value, ~value, the crash mark, the board (SC_BOARD) */
 #define SC_WORDS      5u
-#define SC_FAULT_ADDR 0x2001FF00u    /* pmr171_fault.c's count of faults, the first three words */
+#define SC_FAULT_ADDR KEEPRAM_FAULT  /* pmr171_fault.c's count of faults, the first three words */
 #define SC_MAGIC      0x31545253u    /* "SRT1" in memory order */
 #define SC_CRASHED    0x48535243u    /* "CRSH": the fault path ended this start */
 #define SC_BOARD      0x42440000u    /* and the model id in the low byte: the last settings read said so */
