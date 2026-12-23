@@ -20,7 +20,10 @@ No false decode in either. At -20 dB WSJT-X reads our generator's signals at -20
 - While a decode waits, our FT8 and FT4 engine drops the next slot's audio (`subblock_done`). JS8 had the same fault and got a ring for it (js8-slots). The longest FT8 slice read on the radio is 8.5 ms (ft8-stall); a full 140-candidate slot takes 170 slices. The time of a whole decode on the radio: not known.
 - `wsprd` takes an ordered-statistics decode only for a call and grid it has decoded before, so WSPR gets a column with the calls known and one without.
 
+## Beside the merge check, by mistake
+My first FT8 table, a quick WSPR try, a build of `jt9` and a short what-if run overlapped check-405's first minutes, before I saw it. If that check fails on a time limit, this may be why.
+
 ## Next
-1. Held for a merge check since about 21:47 UTC. `~/.cache/tmp/dec-cmp-weak/dev/chain.sh` waits for it, builds the switched `jt9`, then runs every table, two cells at a time; the cells land in `~/.cache/tmp/dec-cmp-weak/w/results.jsonl` (`weak.py --work ~/.cache/tmp/dec-cmp-weak/w --show`). It can be started again: done cells are kept.
+1. No full table has run: merge check check-405 has run since 21:43 UTC and was still running at 23:50 UTC, with one more queued. `~/.cache/tmp/dec-cmp-weak/dev/chain.sh` waits for no check to run (12 hours at most), builds the switched `jt9`, then runs every table, two cells at a time; the cells land in `~/.cache/tmp/dec-cmp-weak/w/results.jsonl` (`weak.py --work ~/.cache/tmp/dec-cmp-weak/w --show`). It can be started again: done cells are kept.
 2. Then the what-if decoder (`dev/exp.py` there): what amplitude soft bits, half places, a one-symbol demodulator, 2 and 3 symbols, ordered statistics and subtraction each give ours.
 3. Then JS8 with `tools/js8/rx_truth.py --synth`: Normal again, Turbo, and Slow and Fast with fading.
