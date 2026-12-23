@@ -537,7 +537,8 @@ PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimo
 # keyed: one sent while the radio transmits, over JS8's own too, is built once TX is off (js8_run_start).
 PMR171_OS_FW += memmap/memmap mainview/mainview js8/js8_msg
 PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
-# flash-room-6: the spectrum and scope (drawn in receive only), the DSC and fax decoders (fed in receive only), the
+# flash-room-6: the spectrum and scope (drawn in receive only; UiSpectrum_Pmr171Bins and _Pmr171Scale, which CAT and
+# the app can ask for while keyed, stay at -O2 by their attribute), the DSC and fax decoders (fed in receive only), the
 # scan, the update screen and the USB host's enumeration. The rule for adding a file: no function of it may run in
 # an interrupt, in the key-up, unkey or TX protection code, or on each keyed main-loop pass before
 # Pmr171TxProtect_Tick, by calls or through pointers, read from the sources (the linked image hides inlined calls).
