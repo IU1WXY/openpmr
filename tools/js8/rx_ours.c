@@ -48,14 +48,17 @@ static int gen(char **v)
             double fm[8], fp[8], ph = 6.283185307 * uni();
             for (int m = 0; m < 8; m++) { fm[m] = 0.5 * fd * gauss(); fp[m] = 6.283185307 * uni(); }
             const int64_t at = (int64_t)s * P + (int64_t)((si->start_ms / 1000.0 + dt) * 12000.0);
+            double hr = 1.0, hi = 0.0;               /* the fading, a step every 5 ms */
             for (uint32_t i = 0; i < JS8_NN * (uint32_t)si->nsps; i++) {
                 ph += 6.283185307 * (hz + tone * tones[i / si->nsps]) / 12000.0;
                 if (at + i < 0 || at + i >= N) continue;
                 double re = 1.0, im = 0.0;
-                if (fd > 0.0) {
+                if (fd > 0.0 && i % 60u) { re = hr; im = hi; }
+                else if (fd > 0.0) {
                     re = im = 0.0;
                     for (int m = 0; m < 8; m++) { const double a = 6.283185307 * fm[m] * i / 12000.0 + fp[m]; re += cos(a); im += sin(a); }
                     re /= sqrt(8.0); im /= sqrt(8.0);
+                    hr = re; hi = im;
                 }
                 x[at + i] += (float)(amp * (re * cos(ph) - im * sin(ph)));
             }

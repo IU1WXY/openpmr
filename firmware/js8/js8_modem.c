@@ -160,6 +160,7 @@ struct js8 {
     int nc, di;           /* candidates found, the next one tried */
     bool cand_on;         /* candidate di's LDPC under way, split over slices */
     int bp_it, bp_best;   /* its next pass, the fewest checks failed so far */
+    int bp_last, bp_flat; /* the checks its last pass failed; the passes since that last fell */
     uint8_t cw[174];
     bool cut;             /* TX cut cut_slot: what is left of it is dropped */
     int64_t cut_slot;
@@ -321,10 +322,11 @@ void js8_cut(struct js8 *e, int64_t t_ms)
     if (!cut_covers(e, s)) { e->cut = true; e->cut_slot = s; }
 }
 
-static void bp_start(struct js8 *e) { memset(e->tov, 0, 174 * 3 * sizeof(float)); e->bp_it = 0; e->bp_best = 87; }
+static void bp_start(struct js8 *e) { memset(e->tov, 0, 174 * 3 * sizeof(float)); e->bp_it = 0; e->bp_best = e->bp_last = 87; e->bp_flat = 0; }
 
 /* sum-product over JS8's parity checks, up to passes passes (0: to the end) from where the last call stopped:
- * 0 when every check holds, JS8_DECODE_MORE for more, else the fewest checks failed */
+ * 0 when every check holds, JS8_DECODE_MORE for more, else the fewest checks failed. Noise stops early, as in JS8Call
+ * (bpdecode174): from pass 10 on, 5 passes with no fewer checks failed and more than 15 of them failing */
 static int bp_run(struct js8 *e, int passes)
 {
     float *tov = e->tov, *toc = e->toc;
@@ -339,7 +341,9 @@ static int bp_run(struct js8 *e, int passes)
         int bad = js8_ldpc_check(cw);
         if (bad == 0) return 0;
         if (bad < e->bp_best) e->bp_best = bad;
-        if (it == e->cfg.ldpc_iters) break;
+        e->bp_flat = bad < e->bp_last ? 0 : e->bp_flat + 1;
+        e->bp_last = bad;
+        if (it == e->cfg.ldpc_iters || (e->bp_flat >= 5 && it >= 10 && bad > 15)) break;
         for (int m = 0; m < 87; m++)
             for (int k = 0; k < js8_nm_n[m]; k++) {
                 int n = js8_nm[m][k];
@@ -419,6 +423,25 @@ static int cand_frame(struct js8 *e, const struct cand *c, struct js8_rx *out)
     return 0;
 }
 
+/* how many of the 21 Costas tones are the strongest of their symbol's 8: JS8Call tries no candidate below 7 (js8dec).
+ * A carrier or FT8 beside us scores well and has few, so it takes no place in the list and no LDPC passes */
+#define SYNC_MIN 7
+static int sync_hits(const struct js8 *e, uint32_t t, uint32_t b)
+{
+    const uint32_t fos = e->si->fos;
+    const uint8_t (*cs)[7] = js8_costas[e->si->costas];
+    int hits = 0;
+    for (int a = 0; a < 3; a++)
+        for (int k = 0; k < 7; k++) {
+            const uint32_t r = sym_row(t, 36 * a + k);
+            const int v = wfv(e, r, b + fos * cs[a][k]);
+            uint32_t q = 0;
+            while (q < 8 && wfv(e, r, b + fos * q) <= v) q++;
+            hits += q == 8;
+        }
+    return hits;
+}
+
 /* the candidate search over rows [t0, t1): the best max_candidates by Costas score */
 static void search_rows(struct js8 *e, uint32_t t0, uint32_t t1)
 {
@@ -438,10 +461,14 @@ static void search_rows(struct js8 *e, uint32_t t0, uint32_t t1)
                 }
             score /= 21;
             if (score < e->cfg.min_score) continue;
-            if (nc < e->cfg.max_candidates) { e->cands[nc++] = (struct cand){ (int16_t)score, (uint16_t)t, (uint16_t)b }; continue; }
             int lo = 0;
-            for (int i = 1; i < nc; i++) if (e->cands[i].score < e->cands[lo].score) lo = i;
-            if (score > e->cands[lo].score) e->cands[lo] = (struct cand){ (int16_t)score, (uint16_t)t, (uint16_t)b };
+            if (nc >= e->cfg.max_candidates) {
+                for (int i = 1; i < nc; i++) if (e->cands[i].score < e->cands[lo].score) lo = i;
+                if (score <= e->cands[lo].score) continue;
+            }
+            if (sync_hits(e, t, b) < SYNC_MIN) continue;
+            if (nc < e->cfg.max_candidates) { e->cands[nc++] = (struct cand){ (int16_t)score, (uint16_t)t, (uint16_t)b }; continue; }
+            e->cands[lo] = (struct cand){ (int16_t)score, (uint16_t)t, (uint16_t)b };
         }
     e->nc = nc;
 }
