@@ -43,7 +43,16 @@ Gap: that keyboard list is the stock's. It hasn't been checked on OpenPMR.
 
 ## Channel mode and the channel programmer
 
-Hold BAND to enter channel mode, where the knob picks a stored channel. Press MENU there to open the channel programmer, and turn the knob to a row to change it. The channels also show in the app's channel table.
+Hold BAND to open the channels list, turn the knob to a channel and press MENU to go to it. That is channel mode, where the knob picks a stored channel. Press MENU there to open the channel programmer, and turn the knob to a row to change it. Press A/B to go back to the VFO from anywhere in channel mode. The channels also show in the app's channel table.
+
+The line over the spectrum gives the channel's number and name. The key line at the bottom stays up in channel mode and says what each key does there:
+
+| Where | Keys |
+|---|---|
+| On a channel | Knob: another channel. ◀ or ▶: save the VFO to a channel. Hold ◀ or ▶: scan down or up. MENU: the channel programmer. |
+| Saving | Knob: which channel. MENU: save here, then the name. ◀: back. |
+| The name | Knob: the letter. ◀ ▶: move. MENU: save. |
+| Scanning | ◀: scan down. ▶: scan up. Any other key stops. |
 
 The TX row is on or off. It is on for every channel unless you turn it off: old channels, new channels and any channel saved from the VFO all start with TX on. With TX off, the channel line shows " TXOFF", and every key-up on that channel is refused: PTT, the mic, CAT and the app's PTT, and TUNE. The screen shows "TX off: set off for channel", and the radio's links report it as refusal 63. The tuner's own refusal on that channel (TUNE, or the automatic trigger) shows the same text. In the app's channel table the row is the "TX off" box.
 

@@ -40,6 +40,13 @@ The eleventh build for testers, not a release. TX Lock is on in this build when 
 
 ### Keys and knob
 
+- MENU opens the Apps grid with a press. Hold it on the main screen for a list of what every key does. Over a decoder's screen, holding MENU still opens the Apps grid.
+- In a panel the knob moves between rows, a press enters a row and turning then changes it. Hold to go back.
+- The Power panel (PA) also has SWR trip, TX timer, PA temp limit and the tuner's three settings.
+- Channel mode shows what its keys do on the bottom line all the time, and A/B goes back to the VFO from anywhere in it.
+- The front panel PTT key transmits while held. A short press of the power key shows the next meter. Holding `.` no longer sends a carrier: use TUNE. A key held while the radio starts does nothing until you let go and press it again.
+- The CW, RTTY, PSK, FT8, JS8 and FreeDV screens show the supply volts, the tuner sign T and a red TX while transmitting.
+- Built and tested on a computer, not yet on a radio.
 - R/X works: a short press steps off, RIT, XIT, off, and the strip shows "RIT +120" or "XIT -200". A long press opens the RIT and XIT panel, plus or minus 1200 Hz in 20 Hz steps. XIT moves the transmit frequency only, and every TX rule checks the moved frequency. The panel's Repeater offset rows drove nothing and are gone. Tried on the radio (radio-check-2 row 3, the short press). <!-- TX -->
 - SPLIT works: a short press turns split on or off (refused while sending). A long press opens the CTCSS panel: TX tone, RX tone and Tone burst. Tried on the radio (radio-check-2 rows 2 and 4, the press and the panels opening and closing).
 - The PA key's panel has six rows: Power step, Watt limit, HF watt limit, VHF/UHF watt limit, TX range and Tune power. Holding PA turns TX lock on or off, and while TX is off the main screen keeps "TX off: hold PA to turn TX on". Not tried on the radio. <!-- TX -->
