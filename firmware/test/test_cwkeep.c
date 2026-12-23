@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * cw-key-memory (review-366-3): no CW element is lost while the radio goes to transmit. The fork's own cw_gen.c, whole,
  * with radio_management.c's requests and HandlePttOnOff and pmr171_pttpin_glue.c's lines and interrupt, cut out by the
- * Makefile, under a scripted hand: audio blocks 1500 a second, the main loop's look every 10 ms, a key-up of 162 ms in
- * which the audio interrupt runs on (block() calls the keyer as audio_driver.c and tx_processor.c do). The measure is the
+ * Makefile, under a scripted hand: audio blocks 1500 a second, the main loop's look every 10 ms, a key-up of 152 ms in
+ * which the audio interrupt runs on and TX's first 10 ms muted (the TX mute default) (block() calls the keyer as audio_driver.c and tx_processor.c do). The measure is the
  * same hand on a radio that is always in TX: as many elements, each as long, shaped alike, and one lag for a whole over.
- * With arguments it prints the tables of docs/reports/cw-key-memory.md: "table MS" or "random MS TEXTS KEYER".
+ * With arguments it prints what review-366-3's simulation of master prints: "table MS" or "random MS TEXTS KEYER".
  */
 #include <math.h>
 #include <stdbool.h>
@@ -127,6 +127,8 @@ static el_t air[400], tone[400];           /* on the air, and in the audio block
 static int nair, ntone, keyups;
 static bool air_was, tone_was, to_tx;
 static uint64_t last_c, tx_dn, tx_up;
+static int muted;                          /* TX blocks still muted: ts.audio_dac_muting_buffer_count */
+#define MUTE_MS 10.0
 static void out(el_t *e, int *n, bool *was, bool on, const float *i, const float *q)
 {
     double s = 0, first = 0;
@@ -146,7 +148,7 @@ static void block(void)
         if (!CwGen_Keep(i, q, 32) && ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT && (ts.cw_text_entry || ts.dmod_mode == DEMOD_CW))
             (void)CwGen_Process(i, q, 32);
         to_tx = true;
-    } else if (to_tx) { to_tx = false; (void)CwGen_Keep(i, q, 32); }   /* TX's first block is muted */
+    } else if (to_tx || muted > 0) { to_tx = false; muted--; (void)CwGen_Keep(i, q, 32); }
     else if (ts.dmod_mode == DEMOD_CW) {
         on = CwGen_ProcessTx(i, q, side, 32);
         bool s = false;
@@ -158,7 +160,7 @@ static void block(void)
     if (on) last_c = blk;
     if (ts.txrx_mode == TRX_MODE_TX) tx_dn = blk;
 }
-static double S_ms = 162, U_ms = 15;
+static double S_ms = 152, U_ms = 15;
 static bool refuse, late;                  /* the key-up refused; the tuner's wait past its limit */
 static double tuner_ms;                    /* the tuner holds the key-up till then */
 static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
@@ -174,7 +176,7 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
     if (mode == TRX_MODE_TX) { keyups++; tx_by = TXSW_BY_OTHER; }
     for (double t = 0; t < (mode == TRX_MODE_TX ? S_ms : U_ms); t += 2.0 / 3.0) block();
     ts.txrx_mode = mode;
-    if (mode == TRX_MODE_TX) tx_up = blk;
+    if (mode == TRX_MODE_TX) { tx_up = blk; muted = (int)(MUTE_MS * 1.5); }
 }
 static bool always;                        /* the radio that is always in TX: no main loop */
 static void run(double ms)
@@ -222,6 +224,7 @@ static void ready(uint8_t keyer, int wpm, int delay)
     ts.txrx_mode = TRX_MODE_RX; ts.dmod_mode = DEMOD_CW; ts.cw_keyer_mode = keyer; ts.cw_rx_delay = (uint8_t)delay;
     ts.cw_keyer_speed = (uint8_t)wpm; ts.cw_keyer_weight = 100; ts.cw_sidetone_freq = 750; ts.samp_rate = 48000;
     ts.ptt_req = ts.tx_stop_req = ts.tune = ts.cw_text_entry = false;
+    muted = 0;
     cat_ptt = cat_key = scan_wait = tuner_wait = refuse = late = always = false;
     tuner_ms = 0; text_now = -1; nE = iE = meant = 0; sent[0] = 0;
     memset(&ps, 0, sizeof ps); memset(&keep, 0, sizeof keep);
@@ -258,7 +261,7 @@ static const char *const kname[] = { "iambic B", "iambic A", "straight", "ultima
 /* every element of the hand's on the air, as long and shaped alike, one lag an over, TX's end the CW delay after the last */
 static void same(const char *txt, uint8_t keyer, int wpm, int delay, double phase)
 {
-    snprintf(what, sizeof what, "%s, %s, %d wpm, delay %d, phase %.1f, key-up %.0f ms", txt, kname[keyer], wpm, delay, phase, S_ms);
+    snprintf(what, sizeof what, "%s, %s, %d wpm, delay %d, phase %.1f, key-up %.0f ms", txt, kname[keyer], wpm, delay, phase, S_ms + MUTE_MS);
     reference(txt, keyer, wpm, phase);
     ready(keyer, wpm, delay);
     const uint64_t b0 = blk;
@@ -269,7 +272,7 @@ static void same(const char *txt, uint8_t keyer, int wpm, int delay, double phas
         CHECK(air[k].b - air[k].a == ref[k].b - ref[k].a);
         CHECK(fabs(air[k].sum - ref[k].sum) <= 0.01 * ref[k].sum);
         const double lag = (double)((air[k].a - b0) - (ref[k].a - ref0));
-        CHECK(lag * 2 / 3 >= S_ms - 1 && lag * 2 / 3 <= S_ms + U_ms + 12);
+        CHECK(lag * 2 / 3 >= S_ms + MUTE_MS - 1 && lag * 2 / 3 <= S_ms + MUTE_MS + U_ms + 12);
         if (k && air[k].over == air[k - 1].over) CHECK(air[k].a - air[k - 1].a == ref[k].a - ref[k - 1].a);
     }
     const double tail = (double)(tx_dn - last_c) * 2 / 3, cw = (delay * 50 + 1) * 2.0 / 3.0 + (keyer == CW_KEYER_MODE_STRAIGHT ? 0 : ps.pause_time * 2.0 / 3.0);
@@ -286,7 +289,7 @@ static void texts(void)
     for (int ph = 0; ph < 20; ph++) for (uint8_t k = 0; k < 4; k++) same("TEST", k, 20, 0, ph / 2.0);
     static const double S[] = { 20, 176, 225, 400 };
     for (unsigned s = 0; s < 4; s++) for (uint8_t k = 0; k < 4; k++) { S_ms = S[s]; same("5NN TU", k, 25, 8, 3); same("E E", k, 25, 0, 3); }
-    S_ms = 162;
+    S_ms = 152;
     srand(366);
     for (int n = 0; n < 400; n++) {
         char x[16];
@@ -408,15 +411,18 @@ static void refused(void)
 static void holds(void)
 {
     static const char *const T[] = { "E", "TEST" };
-    for (uint8_t k = 0; k < 4; k++) for (int t = 0; t < 2; t++) for (int h = 0; h < 3; h++) {
+    for (uint8_t k = 0; k < 5; k++) for (int t = 0; t < 2; t++) for (int h = 0; h < 3; h++) {
+        const bool mic = k == 4;               /* the mic's PTT as a straight key: its tag alone lets a wait go with the line up */
+        const uint8_t m = mic ? CW_KEYER_MODE_STRAIGHT : k;
         const double ms = h == 0 ? 630 : h == 1 ? 1040 : 50;
-        snprintf(what, sizeof what, "%s, %s, held %.0f ms by %s", T[t], kname[k], ms, h == 2 ? "a scan" : "the tuner");
-        reference(T[t], k, 20, 0);
-        ready(k, 20, 8);
+        snprintf(what, sizeof what, "%s, %s%s, held %.0f ms by %s", T[t], kname[m], mic ? " on the mic's PTT" : "", ms, h == 2 ? "a scan" : "the tuner");
+        reference(T[t], m, 20, 0);
+        ready(m, 20, 8);
         if (h < 2) tuner_ms = now() + ms;
         scan_wait = h == 2;
-        t0 = now(); (void)script(T[t], 60, k != CW_KEYER_MODE_STRAIGHT);
-        run(50);
+        t0 = now(); (void)script(T[t], 60, m != CW_KEYER_MODE_STRAIGHT);
+        for (int e = 0; mic && e < nE; e++) E[e].l = 0;
+        run(90);
         scan_wait = false;
         run(ms + 3500);
         CHECK(nair == nref && keyups == 1 && ts.txrx_mode == TRX_MODE_RX);
@@ -511,7 +517,7 @@ static int randoms(int n, uint8_t keyer)
         const double ph = rand() % 10;
         ready(keyer, wpm, dl);
         key(x, wpm, ph);
-        printf("%d %d %d %d %.0f %d %d %.1f %s\n", meant, nair, whole(1200.0 / wpm), ts.txrx_mode == TRX_MODE_TX, (double)(tx_dn - last_c) * 2 / 3, wpm, dl, (double)(tx_up - 0u) * 0, x);
+        printf("%d %d %d %d %.0f %d %d %.1f %s\n", meant, nair, whole(1200.0 / wpm), ts.txrx_mode == TRX_MODE_TX, (double)(tx_dn - last_c) * 2 / 3, wpm, dl, 0.0, x);
     }
     return 0;
 }
@@ -521,7 +527,7 @@ int main(int c, char **v)
     for (int k = 0; k < 1024; k++) tab[k] = 32767.0f * (float)sin(k * 3.14159265358979 / 512.0);
     row = pttpin_row(PTTPIN_PMR171, PTTPIN_ANY_VARIANT);
     if (row == NULL) { printf("cw keep: no row\n"); return 1; }
-    if (c > 2) S_ms = atof(v[2]);
+    if (c > 2) S_ms = atof(v[2]) - MUTE_MS;
     if (c > 1 && strcmp(v[1], "table") == 0) return table();
     if (c > 4) return randoms(atoi(v[3]), (uint8_t)atoi(v[4]));
     texts();
