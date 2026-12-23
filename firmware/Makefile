@@ -609,7 +609,7 @@ FWUG_UI ?= $(dir $(OPG_SRC))../ui/ui_driver.c
 FWUG_T = $(if $(wildcard $(FWUG_SRC)),build/test_fwupdate_glue)
 test: $(FWUG_T)
 build/test_fwupdate_glue: test/test_fwupdate_glue.c $(FWUG_SRC) $(FWUG_UI) fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c | build
-	sed '/^#include "/d' $(FWUG_SRC) > build/fwupdate_glue.c
+	sed -e '/^#include "/d' -e '/^int Pmr171Update_Moment(/,/^}/d' $(FWUG_SRC) > build/fwupdate_glue.c   # Moment, the autosave's look, is not this test's
 	awk '/^bool UiDriver_SaveForRestart\(/{p=1} p{print} p&&/^}/{exit}' $(FWUG_UI) > build/fwupdate_save.c
 	$(CC) $(CFLAGS) -Ifwwriter -DGLUE='"$(abspath build/fwupdate_glue.c)"' -DUISAVE='"$(abspath build/fwupdate_save.c)"' -o $@ test/test_fwupdate_glue.c fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c
 

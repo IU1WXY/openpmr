@@ -48,9 +48,11 @@ static void Pmr171UiApps_UpdateGo(void) { }
 static void Pmr171UiApps_UpdateSaving(void) { put('b'); }
 static void Pmr171UiApps_UpdateSaved(int ok) { put(ok ? 'k' : 'f'); }
 static void Pmr171UiApps_Restore(void) { put('r'); }
+static void UiDriver_TellNotSaved(void) { }      /* page-roll: says on the screen that nothing was saved */
 static void __DSB(void) { }
 static void SCB_CleanDCache(void) { }
 static void NVIC_SystemReset(void) { put('R'); }
+static void Pmr171Fault_StartsClear(void) { }     /* boot-rescue: a restart asked for is no failed start */
 
 /* the store: UiConfiguration_SaveEepromValues refuses in TX, as the real one; bad saves fail first */
 static int bad;
