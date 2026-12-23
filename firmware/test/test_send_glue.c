@@ -28,7 +28,8 @@ bool CatDriver_CatPttActive(void) { return false; }
 int Pmr171Oproto_PttActive(void) { return 0; }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && in_ctl[port]; }
 static int tx_pushes, push_flags, reply_flags;   /* JS8_TX to the links, and its flags in the last push and reply */
-int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
+static char got_msg[200];   /* the last JS8_MSG's text */
+int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_JS8_MSG) { memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
@@ -414,7 +415,75 @@ static void test_crypt(void)
 }
 #endif
 
+/* the links and the screen are UTF-8, JS8's characters Latin-1: accents heard come out as UTF-8, whole ones only */
+static void test_js8_accents_heard(void)
+{
+    CHECK(J != NULL, "JS8 open");
+    memset(&q[0], 0, sizeof q[0]);
+    strcpy(q[0].text, "\xBFQUE? OL\xC9");
+    qn = 1;
+    push_msg();
+    CHECK(!strcmp(got_msg, "\u00BFQUE? OL\u00C9"), "JS8_MSG: '%s'", got_msg);
+    memset(q[0].text, 0xC9, JS8_TEXT_LEN - 1);
+    qn = 1;
+    push_msg();
+    CHECK(strlen(got_msg) == 158 && !memcmp(got_msg + 156, "\u00C9", 2), "159 accents: cut to %u bytes of whole characters", (unsigned)strlen(got_msg));
+
+    memset(&st.inbox[0], 0, sizeof st.inbox[0]);
+    strcpy(st.inbox[0].from, "K1ABC");
+    strcpy(st.inbox[0].text, "S\xC3O");
+    const int had = st.ninbox;
+    st.ninbox = 1;
+    uint8_t rows[300], n = 0;
+    uint16_t len = 0;
+    int at = 0;
+    (void)Pmr171Js8_TablePart(OPROTO_JS8_INBOX, &at, rows, sizeof rows, &n, &len);
+    CHECK(n == 1 && len > 5 && rows[len - 5] == 4 && !memcmp(rows + len - 4, "S\u00C3O", 4), "the inbox row, %u bytes", (unsigned)len);
+    st.ninbox = had;
+
+    struct js8_air a[16];
+    const int nf = js8_build(JS8_NORMAL, "K1ABC", "FN20", "\xBF OL\xC9", a, 16);
+    CHECK(nf == 1, "one frame: %d", nf);
+    memset(&list[0], 0, sizeof list[0]);
+    memcpy(list[0].text, a[0].text, sizeof a[0].text);
+    list[0].i3 = a[0].i3;
+    nlist = 1;
+    char l[40] = "";
+    CHECK(Pmr171Js8_Line(0, l, sizeof l) == 0 && strstr(l, "\u00BF OL\u00C9"), "the screen's line: '%s'", l);
+    nlist = 0;
+}
+
 #ifndef PMR171_RX_ONLY
+/* JS8_SEND's text is UTF-8: an accent JS8 has goes out as that character, in either case, and JS8_TX gives it back */
+static void test_js8_accents_sent(void)
+{
+    static const struct { const char *send, *air; } t[] = {
+        { "\u00BFQUE TAL?", "\xBFQUE TAL?" }, { "OL\u00C9", "OL\xC9" }, { "\u00A1ol\u00E9! \u00DE\u00FE", "\xA1OL\xC9! \xDE\xDE" } };
+    for (unsigned k = 0; k < sizeof t / sizeof t[0]; k++) {
+        CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, t[k].send) == 0, "'%s' taken", t[k].send);
+        char back[JS8_TEXT_LEN] = "";
+        for (int i = 0; i < RUN.n; i++) {
+            struct js8_frame f;
+            if (!js8_frame_unpack(&RUN.air[i], &f)) strcat(back, f.text);
+        }
+        CHECK(!strncmp(back, t[k].air, strlen(t[k].air)), "'%s' reads back from its frames: '%s'", t[k].send, back);
+        struct oproto_msg m;
+        Pmr171Js8_TxMsg(&m);
+        CHECK(m.u.js8_tx.len == strlen(t[k].send) && !memcmp(m.u.js8_tx.text, t[k].send, m.u.js8_tx.len), "JS8_TX gives '%s' back", t[k].send);
+        js8_send(0, OPROTO_JS8_STOP, 0, "");
+    }
+    static const char *const no[] = { "5 \u20AC", "OL\xC9", "OL\xC3", "\xC3(", "\u00D7", "\u00DF", "\u0141" };
+    for (unsigned k = 0; k < sizeof no / sizeof no[0]; k++)
+        CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, no[k]) == OPE_BAD_VALUE && RUN.run == JS8R_IDLE, "refused: '%s'", no[k]);
+    /* a refused send isn't the operator's: the automatic replies' watchdog runs on (review-356 L3) */
+    const uint32_t was = op_ms;
+    now_ms += 5000;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "\x01") == OPE_BAD_VALUE && js8_send(0, OPROTO_JS8_MSG, 1, "HI") == OPE_BAD_VALUE
+          && js8_send(0, OPROTO_JS8_AUTO, OPROTO_JS8_AUTO_MAX + 1u, "") == OPE_BAD_VALUE && op_ms == was, "refused sends leave the watchdog");
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "HI") == 0 && op_ms == now_ms, "a send taken restarts it");
+    js8_send(0, OPROTO_JS8_STOP, 0, "");
+}
+
 static uint8_t sv_ret;
 static unsigned sv_fills;
 /* review-26 finding 3: TUNE with an SSTV send armed renders none of it and leaves the tune tone's samples */
@@ -448,6 +517,7 @@ int main(void)
     CHECK(Pmr171Js8_IsOpen(), "JS8 receives");
     replied = 0;
     CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_RX_ONLY && replied == 0, "JS8_SEND: ERROR 14");
+    test_js8_accents_heard();
     CHECK(js8_send(0, OPROTO_JS8_STOP, 0, "") == OPE_RX_ONLY, "a JS8 stop: ERROR 14 too");
     CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_CQ, 0, 1500, station, 0) == OPE_RX_ONLY, "FT8_SEND: ERROR 14");
     pass(31000);
@@ -460,6 +530,8 @@ int main(void)
     test_panel_ft8();
     test_js8();
     test_js8_replace();
+    test_js8_accents_sent();
+    test_js8_accents_heard();
     test_crypt();
     test_lsb();
 #endif

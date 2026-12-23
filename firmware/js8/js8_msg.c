@@ -32,7 +32,9 @@ static int from_air(const struct js8_air *a, uint8_t bits[72])
     return 0;
 }
 static int an(char c) { const char *p = c ? strchr(js8_an, c) : NULL; return p ? (int)(p - js8_an) : -1; }
-static void upcase(char *d, const char *s, size_t max) { size_t i = 0; for (; s[i] && i + 1 < max; i++) d[i] = (char)toupper((unsigned char)s[i]); d[i] = 0; }
+/* JS8's characters are Latin-1, the accented capitals among them; a small accented letter goes as its capital */
+static int up(char c) { const uint8_t u = (uint8_t)c; return u >= 0xE0u && u <= 0xFEu && u != 0xF7u ? u - 0x20 : toupper(u); }
+static void upcase(char *d, const char *s, size_t max) { size_t i = 0; for (; s[i] && i + 1 < max; i++) d[i] = (char)up(s[i]); d[i] = 0; }
 
 /* ---- fields ---- */
 uint32_t js8_call_pack(const char *call, bool *portable)
@@ -357,11 +359,11 @@ int js8_huff_encode(const char *text, uint8_t *bits, int max, int *chars)
     int n = 0, c = 0;
     for (const char *p = text; *p; p++) {   /* JS8Call's packHuffMessage: no Huffman frame when any character has no code */
         int k = 0;
-        while (k < js8_nhuff && js8_huff[k].ch != toupper((unsigned char)*p)) k++;
+        while (k < js8_nhuff && js8_huff[k].ch != up(*p)) k++;
         if (k == js8_nhuff) return -1;
     }
     for (; text[c]; c++) {
-        int ch = toupper((unsigned char)text[c]), k = 0;
+        int ch = up(text[c]), k = 0;
         while (k < js8_nhuff && js8_huff[k].ch != ch) k++;
         if (n + js8_huff[k].len >= max + 1) break;   /* JS8Call keeps a bit for the pad */
         put(bits, &n, js8_huff[k].code, js8_huff[k].len);
@@ -620,10 +622,40 @@ int js8_text_check(enum js8_sub s, const char *text)
 {
     (void)s;   /* every character the Huffman code has is in the word list too (gen_tables.py checks it) */
     for (int i = 0; text[i]; i++) {
-        const uint8_t c = (uint8_t)toupper((unsigned char)text[i]);
+        const uint8_t c = (uint8_t)up(text[i]);
         if (!(js8_jsc_ok[c >> 3] >> (c & 7u) & 1u)) return i + 1;
     }
     return 0;
+}
+
+int js8_from_utf8(const uint8_t *in, size_t n, char *out, size_t max)
+{
+    size_t o = 0;
+    for (size_t i = 0; i < n; i++) {
+        uint8_t c = in[i];
+        if (c >= 0x80u) {   /* C2 and C3 start U+0080 to U+00FF; anything else is past Latin-1 or not UTF-8 */
+            if ((c != 0xC2u && c != 0xC3u) || i + 1u >= n || (in[i + 1u] & 0xC0u) != 0x80u) return -1;
+            c = (uint8_t)((c & 3u) << 6 | (in[++i] & 0x3Fu));
+        }
+        if (o + 1u >= max) return -1;
+        out[o++] = (char)c;
+    }
+    if (o >= max) return -1;
+    out[o] = 0;
+    return (int)o;
+}
+
+size_t js8_to_utf8(const char *in, char *out, size_t max)
+{
+    size_t o = 0;
+    for (; *in; in++) {
+        const uint8_t c = (uint8_t)*in;
+        if (o + (c < 0x80u ? 1u : 2u) >= max) break;
+        if (c >= 0x80u) out[o++] = (char)(0xC0u | c >> 6);
+        out[o++] = (char)(c < 0x80u ? c : 0x80u | (c & 0x3Fu));
+    }
+    if (max) out[o] = 0;
+    return o;
 }
 
 /* ---- a message to frames ---- */
