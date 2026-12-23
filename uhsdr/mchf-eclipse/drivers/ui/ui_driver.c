@@ -3065,12 +3065,12 @@ static void UiDriver_AutoSave(void)
     }
 }
 #define UI_NOTE_HOLD_MS 1000u
-#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
 #include "pmr171_uikeys_glue.h"
 #endif
 static void UiDriver_ShowTxProtect(const char *txt)
 {
-#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
     if (Pmr171UiKeys_PageNote(txt)) { return; }   // chan-draw: a list, panel or page is up: its own line, or later
 #endif
     UiDriver_DisplayMessageStart();
@@ -3095,7 +3095,7 @@ static void UiDriver_ShowTxProtect(const char *txt)
 // chan-draw-2: a protection's trip or a refused key-up: at once in the open page's line, else the main screen's note
 static void UiDriver_ShowTrip(const char *txt)
 {
-#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
     if (Pmr171UiKeys_Alert(txt)) { return; }
 #endif
     UiDriver_ShowTxProtect(txt);
@@ -8409,7 +8409,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            }
 	        }
 #endif
-#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
 	        {
 	            const char *held = Pmr171UiKeys_HeldNote();   // chan-draw: a note from under a panel or page, now closed
 	            if (held != NULL)

@@ -942,8 +942,8 @@ extern const char *sim_refused, *sim_tripped;
 static void al_open(const char* s, const char* page)
 {
     int up = 0;
-    if (!strcmp(page, "panel")) { steps(100); Pmr171UiKeys_OpenPanel(UK_P_PA); up = Pmr171UiKeys_Covers() && !Pmr171UiApps_Up(); }
-    else if (!strcmp(page, "linked")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; steps(150); up = Pmr171UiApps_Linked(); }
+    if (!strcmp(page, "panel")) { Pmr171UiKeys_OpenPanel(UK_P_PA); steps(20); up = Pmr171UiKeys_Covers() && !Pmr171UiApps_Up(); }
+    else if (!strcmp(page, "linked")) { pmr171_linked_view = 1; sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; steps(150); up = Pmr171UiApps_Linked(); }
     else if (!strcmp(page, "fu")) { uint8_t why = 0; steps(100); (void)Pmr171Update_Notice(&why); up = Pmr171UiApps_Up() && sim_fu_up(); }
     else if (!strcmp(page, "list")) { sim_chan = 1; steps(100); Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); steps(5); up = Pmr171ChanUi_ListUp(); }
     else if (!strcmp(page, "ft8")) { pmr171_ft8_mode = 1; steps(100); up = Pmr171UiModes_Up(); }
@@ -958,6 +958,18 @@ static void al_open(const char* s, const char* page)
     }
     if (!up) { fprintf(stderr, "%s: the page is not up\n", s); host_exit(2); }
     steps(50);
+}
+/* keyed or not for n passes: the key loop alone, as the PTT handler would unkey a TX no PTT holds */
+static void al_polls(int n, int tx)
+{
+    for (int i = 0; i < n; i++)
+    {
+        sim_ms += 10;
+        ts.sysclock++;
+        ts.txrx_mode = tx ? TRX_MODE_TX : TRX_MODE_RX;
+        Pmr171UiKeys_Poll();
+        if (sim_chan) Pmr171ChanUi_Tick();
+    }
 }
 static void al_want(const char* s, const char* want)
 {
@@ -977,7 +989,7 @@ static void al_scene(const char* s)
         if (!Pmr171UiKeys_PageNote("Tune done")) { fprintf(stderr, "%s: the note left for the main screen\n", s); host_exit(2); }
         steps(50);
         al_want(s, NULL);
-        Pmr171UiKeys_Event(false, KEY_LEFT);
+        Pmr171UiKeys_Event(false, KEY_MENU);   /* MENU closes a panel */
         steps(!strcmp(s, "alheld") ? 50 : 300);
         al_main(s);
         return;
@@ -1018,14 +1030,16 @@ static void al_scene(const char* s)
     steps(2);
     al_want(s, k == '1' || k == '2' ? line : NULL);
     steps(98);
-    if (k == '2' || k == '3') ts.txrx_mode = TRX_MODE_TX;
-    steps(20);
+    al_polls(20, k == '2' || k == '3');
     if (k == '2' || k == '3') al_want(s, "TX is on");
-    if (k == '2') { ts.txrx_mode = TRX_MODE_RX; steps(1); al_want(s, NULL); sim_refused = "TX lock is on"; }
+    al_polls(1, 0);
+    if (k == '2' || k == '3') al_want(s, NULL);
+    if (k == '2') sim_refused = "TX lock is on";
     steps(80);
     if (k == '2') { al_want(s, "TX lock is on"); Pmr171UiKeys_AlertKey(); }
     if (k == '1' && !strcmp(page, "list")) chan_quiet(s, 50, "after the trip's text"); else steps(50);
-    steps(100);
+    steps(80);
+    al_polls(20, k == '3');
     if (k == '1') al_want(s, line);
     if (k == '2') al_want(s, NULL);
 }
