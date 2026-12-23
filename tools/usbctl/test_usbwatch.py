@@ -1,10 +1,12 @@
 """Host tests for usbctl's --watch usb and both: a stand-in radio that answers DIAG, STATE and the TX_STATE and METERS
 pushes, each stop rule by each source, the link dying in each state, frozen values, the image and protected sectors'
 hashes, the comparison and the file --usb-alone needs."""
+import glob
 import hashlib
 import io
 import json
 import os
+import re
 import struct
 import types
 
@@ -73,7 +75,8 @@ class URadio(B.XRadio):
     def state(self):
         s = bytearray(super().state())
         s[0:4] = struct.pack("<I", self.usb.get("fa", self.fa))
-        s[9] = self.usb.get("state_tx", int(self.tx))
+        s[4:8] = struct.pack("<I", self.usb.get("tx_hz", self.fb if self.split else self.fa))
+        s[9] = self.usb.get("state_tx", int(self.tx)) | self.split << 1
         s[14] = self.usb.get("step", self.step)
         return bytes(s)
 
@@ -138,12 +141,15 @@ def go(tmp_path):
     elf = tmp_path / "fw.elf"
     elf.write_bytes(b"the elf")
 
-    def run(watch="usb", *argv, row="X", proof=True, alone=True, tx=True):
+    def run(watch="usb", *argv, row="X", proof=True, alone=True, tx=True, **says):
         if proof and watch == "usb":
             sha = hashlib.sha256(elf.read_bytes()).hexdigest()
             os.makedirs(U.KEY_DIR, exist_ok=True)
             with open(os.path.join(U.KEY_DIR, U.PROOF % sha[:16]), "w") as f:
-                json.dump({"passed": True, "curve": False, "elf_sha256": sha, "at": "then", "row": "X"}, f)
+                got = {"passed": True, "curve": False, "elf_sha256": sha, "at": "then", "row": "X", "t": radio.clock(),
+                       "usbctl_sha256": U.SELF_SHA, "bands": {U.ham_band(7165000): 1},
+                       "radio": U.radio_id({n: hashlib.sha256(radio.flash[n]).hexdigest() for n in U.PROTECTED}), **says}
+                json.dump({k: v for k, v in got.items() if v is not None}, f)
         usb = TUsb(radio, str(elf))
         out = io.StringIO()
         args = [row, "--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap"), "--elf",
@@ -167,7 +173,7 @@ def test_x_keys_by_the_watch_s_own_session(go, watch):
     code, out = go(watch)
     r = go.radio
     assert code == 0, out
-    assert r.keyups == 1 and not r.tx and not any(c[:2] == ["T", "1"] for c in r.rig_cmds)
+    assert r.keyups == 1 and not r.tx and not any(c[:2] == ["T", "1"] for c in r.rig_cmds) and not r.rig_shut
     assert 2900 <= r.keyed_ms <= 3600 and "USB watch while keyed" in out
     assert max(b - a for a, b in zip(r.ptt_log, r.ptt_log[1:])) < 0.5
     assert all(p[0] != 0xD2 for p in r.sent) and bool(proofs())
@@ -237,7 +243,11 @@ def test_the_link_dying_while_keyed(go, watch, how):
     r.events.append((1.5, lambda x: (setattr(x, how, True), at.append(x.clock()))))
     code, out = go(watch)
     assert code == 2 and "a failed USB read" in out, out
-    assert "CHECK THE RADIO NOW" in out                                   # it can't be read off
+    says = {("usb", "dead"): "nothing read whether TX is off: CHECK THE RADIO NOW",      # it can't be read off
+            ("usb", "mute"): "the link was lost, TX is off by CAT", ("both", "dead"): "USB and CAT were lost, TX is off by probe",
+            ("both", "mute"): "USB was lost, TX is off by probe and CAT"}[watch, how]
+    assert says in out and "TX ON" not in out, out                        # only a source that reads it on says ON
+    assert "THE RADIO'S SETTINGS ARE NOT AS FOUND" in out                 # only the link can put them back
     r.clock.now += 1.1
     r.tick()
     assert not r.tx and r.keyed_ms <= 1500 + (1300 if how == "dead" else 700), r.keyed_ms
@@ -351,12 +361,13 @@ def test_usb_alone_is_refused_until_a_both_run_on_this_image_passed(go):
     go.elf.write_bytes(b"another elf")
     assert go(proof=False)[0] == 3
     sha = hashlib.sha256(b"another elf").hexdigest()
-    for text in ("{", "[]", '{"passed": true}', json.dumps({"passed": False, "curve": True, "elf_sha256": sha}),
-                 json.dumps({"passed": True, "elf_sha256": sha}),
-                 json.dumps({"passed": True, "curve": True, "elf_sha256": "0" * 64})):
+    for text in ("{", "[]", '{"passed": true}'):
         with open(os.path.join(U.KEY_DIR, U.PROOF % sha[:16]), "w") as f:
             f.write(text)
         assert go(proof=False)[0] == 3
+    for says in ({"passed": False}, {"curve": None}, {"elf_sha256": "0" * 64}, {"t": None}, {"bands": None}, {"radio": None}):
+        code, out = go(**says)
+        assert code == 3 and "no passed --watch both run" in out, out
     assert r.keyups == 2
 
 
@@ -376,8 +387,22 @@ def test_a_record_that_differs_after_the_key_up_stops(go):
 
 def test_a_dry_run_keys_nothing(go):
     for watch in ("usb", "both"):
-        code, out = go(watch, "--dry", tx=False, proof=False)
-        assert code == 0 and "DRY X" in out and go.radio.keyups == 0 and not go.radio.ptt_log, out
+        for row, args in (("X", []), ("T2", ["--paths", "link", "--count", "1"]), ("T3", ["--case", "repeats"])):
+            code, out = go(watch, "--dry", *args, row=row, tx=False, proof=False)
+            assert code == 0 and f"DRY {row}" in out and go.radio.keyups == 0 and not go.radio.ptt_log, out
+            assert not go.radio.rig_shut and ["T", "0"] not in go.radio.rig_cmds    # the watch's session has the port
+        csvs = glob.glob(os.path.join(str(go.elf.parent), "run", "X-*.csv"))
+        assert any("not keyed, by the link" in open(f).read() for f in csvs)
+
+
+@pytest.mark.parametrize("watch", ["usb", "both"])
+@pytest.mark.parametrize("how", [lambda r: vars(r).update(keyups=1, txl_hz=7165000),
+                                 lambda r: vars(r).update(usb={"flags_x": 1}, txl_hz=7165000)])
+def test_a_dry_run_that_sees_a_key_up_is_refused(go, monkeypatch, watch, how):
+    real = U.x_pre
+    monkeypatch.setattr(U, "x_pre", lambda *a: (real(*a), how(go.radio))[0])
+    code, out = go(watch, "--dry", tx=False, proof=False)
+    assert code == 3 and ("dry: the radio keyed" in out or "dry: key-ups 0 -> 1" in out), out
 
 
 def test_the_meter_curve_the_probe_read_goes_with_the_file(go):
@@ -436,3 +461,125 @@ def test_a_port_that_takes_no_more_is_a_lost_link():
         assert U.time.monotonic() - t0 < 1.0
     finally:
         os.close(a), os.close(b)
+
+
+# --- review-375: the power row, the TX path, what the file allows, a source lost
+@pytest.mark.parametrize("watch", ["usb", "both"])
+def test_power_in_watts_refuses(go, watch):
+    go.radio.settings[U.POWER_WATTS] = [200, 0, 500]
+    code, out = go(watch)
+    assert code == 3 and "Power in watts" in out and go.radio.keyups == 0, out
+
+
+@pytest.mark.parametrize("watch", ["usb", "both"])
+@pytest.mark.parametrize("what", B.LATE)
+def test_a_tx_path_changed_late_never_keys(go, monkeypatch, watch, what):
+    B.late(monkeypatch, go.radio, what)
+    code, out = go(watch)
+    assert code == 3 and go.radio.keyups == 0 and ("now: " in out or "the TX path is not the row's" in out), out
+
+
+@pytest.mark.parametrize("watch", ["usb", "both"])
+@pytest.mark.parametrize("kw,says", [({"split": 1}, "split or VFO B on"), ({"xit": 500}, "XIT 500"),
+                                     ({"usb_tx_hz": 7170000}, "STATE's TX frequency 7170000"),
+                                     ({"txl_hz": 7170000}, "the record's TX frequency 7170000")])
+def test_the_tx_path_is_held_on_every_pass(go, watch, kw, says):
+    r = go.radio
+    r.events.append(ev(1.0, **kw))
+    code, out = go(watch)
+    assert code == 2 and "the TX path is not the row's 7165000 Hz" in out and says in out, out
+    assert not r.tx and r.keyed_ms <= 1000 + 350
+
+
+def test_the_record_of_the_finished_key_up_is_held_too(go):
+    r, unkey = go.radio, go.radio.unkey
+    r.unkey = lambda src, reason=0: (unkey(src, reason), r.keyups and setattr(r, "txl_hz", 7170000))[0]
+    code, out = go()
+    assert code == 2 and "the record's TX frequency 7170000" in out, out
+
+
+def test_a_both_run_that_never_compared_the_swr_writes_no_file(go):
+    go.radio.swr, go.radio.fwd = 0.0, 0.01
+    code, out = go("both")
+    assert code == 0 and not proofs() and "no file for --usb-alone" in out, out
+
+
+def test_the_file_says_what_was_proved(go):
+    assert go("both", "--max-step", "2")[0] == 0
+    with open(os.path.join(U.KEY_DIR, proofs()[0])) as f:
+        got = json.load(f)
+    assert got["bands"] == {"7000000-7300000": 2} and got["usbctl_sha256"] == U.SELF_SHA
+    with open(U.__file__, "rb") as f:
+        assert U.SELF_SHA == hashlib.sha256(f.read()).hexdigest()
+    go.radio.clock.now += 60
+    assert go(proof=False)[0] == 0 and go.radio.keyups == 3
+
+
+@pytest.mark.parametrize("args,says,why", [
+    (["--max-step", "2"], {}, "up to step 1"), (["--bands", "20m=14200000"], {}, "did not compare SWR and watts on"),
+    ([], {"bands": {}}, "did not compare SWR and watts on"), ([], {"usbctl_sha256": "0" * 64}, "usbctl.py has changed"),
+    ([], {"radio": "0" * 64}, "another radio"), ([], {"t": 1000.0 - 24 * 3600 - 60}, "24.0 h old"), ([], {"t": 5000.0}, "h old")])
+def test_usb_alone_keeps_to_what_was_proved(go, args, says, why):
+    code, out = go("usb", *args, **says)
+    assert code == 3 and why in out and go.radio.keyups == 0 and go.radio.step == 1, out
+
+
+def test_usb_alone_on_t2_keeps_to_the_step(go):
+    code, out = go("usb", "--paths", "link", "--count", "1", "--step", "12", row="T2")
+    assert code == 3 and "up to step 1" in out and go.radio.keyups == 0, out
+
+
+def test_the_24_hours_are_read_before_each_key_up(go, monkeypatch):
+    monkeypatch.setattr(U, "ALONE_S", 24 * 3600)
+    go.radio.events.append((1.0, lambda r: setattr(U, "ALONE_S", 10)))     # over while the first key-up runs
+    code, out = go("usb", "--paths", "link", "--count", "2", row="T2")
+    assert code == 2 and "h old" in out and go.radio.keyups == 1 and not go.radio.tx, out
+
+
+def test_the_probe_lost_while_keyed(go, monkeypatch):
+    r, nxt, read = go.radio, B.XWatch.next, B.XProbe.read
+
+    def lost(self, timeout):
+        if r.tx and r.clock() - r.since > 1.0:
+            raise U.Stop("a failed probe read: the probe's session ended")
+        return nxt(self, timeout)
+    monkeypatch.setattr(B.XWatch, "next", lost)
+    monkeypatch.setattr(B.XProbe, "read", lambda self, *a, **k: 1 // 0 if r.keyups else read(self, *a, **k))
+    code, out = go("both")
+    assert code == 2 and not r.tx and r.keyed_ms <= 1300 and not proofs()
+    assert "the probe was lost, TX is off by USB" in out and "TX ON" not in out and "CHECK THE RADIO" not in out, out
+    assert "put back as found" in out and (r.fa, r.ma) == (7074000, 1), out
+
+
+# --- the dry run's hold in receive: the watch's real rate, and where the two sources differ, for how long
+def test_a_dry_run_measures_the_watch(go):
+    code, out = go("both", "--dry", "--paths", "link", "--count", "1", row="T2", tx=False, proof=False)
+    held = [x for x in out.splitlines() if x.startswith("DRY T2: watch held 10.")]
+    assert code == 0 and len(held) == 1 and not go.radio.ptt_log and not proofs(), out
+    assert "both " in held[0] and "asked and answered over USB in" in held[0] and "the probe alone" in held[0]
+    assert "BOTH volts   agree" in out and "BOTH pa      agree" in out and "BOTH swr     -: never compared" in out
+    code, out = go("usb", "--dry", tx=False, proof=False)
+    assert code == 0 and "watch held 10." in out and "usb " in out and "the probe alone" not in out, out
+
+
+@pytest.mark.parametrize("kw,field", [({"mv": 12500}, "volts"), ({"pa": 34}, "pa"), ({"reason": 3}, "reason")])
+def test_a_dry_run_times_a_field_that_differs(go, monkeypatch, kw, field):
+    real = U.x_pre
+    monkeypatch.setattr(U, "x_pre", lambda *a: (real(*a), go.radio.usb.update(kw))[0])
+    code, out = go("both", "--dry", tx=False, proof=False)
+    line = next(x for x in out.splitlines() if x.startswith(f"BOTH {field:7} DIFFER"))
+    ms = int(re.search(r"for (\d+) ms", line).group(1))
+    assert code == 1 and ms > 9000 and "watch held 10." in out and "DO NOT AGREE" in out, out
+
+
+def test_a_dry_run_with_a_slow_answer_gives_its_figures_and_is_refused(go, monkeypatch):
+    real, n = U.UsbWatch.next, []
+
+    def slow(self, timeout):
+        n.append(1)
+        if len(n) == 20:
+            self.clock.now += 0.7
+        return real(self, timeout)
+    monkeypatch.setattr(U.UsbWatch, "next", slow)
+    code, out = go("usb", "--dry", tx=False, proof=False)
+    assert code == 3 and "dry: a failed usb read: 7" in out and "watch held 10." in out and "(longest 7" in out, out
