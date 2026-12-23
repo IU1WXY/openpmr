@@ -68,6 +68,8 @@ static bool ready = true;
 uint32_t Pmr171ModeKey_SsbSide(uint32_t hz);
 uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);
 uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz);
+uint16_t Pmr171ModeKey_BandSide(unsigned h, uint16_t dm, uint32_t hz);   /* ssb-band-side */
+uint16_t Pmr171ModeKey_BandNew(uint16_t dm, uint32_t hz);
 bool RadioManagement_ModeNeedsTranslation(uint8_t mode);   /* the real one, cut out by the Makefile */
 /* am-fm-translation: as the real setter (test_ft817mode runs that one) */
 static void RadioManagement_SetDemodMode(uint8_t d)
@@ -269,7 +271,7 @@ int main(void)
         vfo[VFO_A].band[0].digital_mode = DigitalMode_None;                                    /* left in USB */
         const uk_modes_t now2 = { ts.dmod_mode, ts.digital_mode };
         UiDriver_SelectBandMemory(VFO_A, 0);
-        CHECK(ts.dmod_mode == DEMOD_USB);
+        CHECK(ts.dmod_mode == DEMOD_LSB);   /* ssb-band-side: the band memory's voice USB on 40 m's side, LSB */
         ts.digi_lsb = 0;                                                                       /* a stale USB */
         band_modes(uk_move_modes(1, now2, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), true, false);
         CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1 && sb_mem[UK_MD_DIGI] == 2u);     /* DIGI's LSB kept */
@@ -451,13 +453,50 @@ int main(void)
     CHECK(ts.dmod_mode == DEMOD_USB && Pmr171ModeKey_Now() == UK_MD_SSTV);
     Pmr171UiKeys_TuneBand(3845000u);
     CHECK(ts.dmod_mode == DEMOD_USB && Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == 1u);
-    /* plain SSB keeps its own mode on a jump */
+    /* ssb-band-side (the owner's yes to #239's question 2, 22 Dec 2026): voice SSB lands on the band's recommended
+     * side (uk_sb_rows) on a band change and on a jump into another band (keypad, CAT, the link's STATE_SET), whatever
+     * side it left or the band memory holds; a hand pick holds within its band until the band changes */
     reset(UM_RG_ITU2, 14200000u);
     ts.band = &bands[1];
     CHECK(Pmr171ModeKey_Set(UK_MD_USB) == 1);
-    vfo[VFO_A].band[0].decod_mode = DEMOD_LSB;
-    Pmr171UiKeys_TuneBand(7150000u);
-    CHECK(ts.dmod_mode == DEMOD_USB && Pmr171ModeKey_Now() == UK_MD_USB);
+    vfo[VFO_A].band[0].decod_mode = DEMOD_USB;                                                  /* 40 m left in USB */
+    Pmr171UiKeys_TuneBand(7150000u);                                                            /* CAT, STATE_SET */
+    CHECK(ts.band == &bands[0] && ts.dmod_mode == DEMOD_LSB && Pmr171ModeKey_Now() == UK_MD_LSB);
+    CHECK(Pmr171ModeKey_Set(UK_MD_USB) == 1 && ts.dmod_mode == DEMOD_USB);                     /* the hand pick */
+    band_to(7074000u, true);                                                                    /* keypad, same band */
+    CHECK(df.tune_new == 7074000u && ts.dmod_mode == DEMOD_USB);
+    Pmr171UiKeys_TuneBand(7200000u);
+    CHECK(df.tune_new == 7200000u && ts.dmod_mode == DEMOD_USB && Pmr171ModeKey_Now() == UK_MD_USB);
+    vfo[VFO_A].band[1].decod_mode = DEMOD_LSB;                                                  /* 20 m left in LSB */
+    band_to(14200000u, true);                                                                   /* keypad, into 20 m */
+    CHECK(ts.band == &bands[1] && ts.dmod_mode == DEMOD_USB && Pmr171ModeKey_Now() == UK_MD_USB);
+    CHECK(Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.dmod_mode == DEMOD_LSB);                     /* LSB picked on 20 m */
+    band_to(7150000u, false);                                                                   /* the band list */
+    CHECK(ts.band == &bands[0] && ts.dmod_mode == DEMOD_LSB);
+    CHECK(vfo[VFO_A].band[1].decod_mode == DEMOD_LSB);                                          /* 20 m's memory: the pick */
+    UiDriver_SelectBandMemory(VFO_A, 1);                                                        /* a band key */
+    CHECK(ts.band == &bands[1] && ts.dmod_mode == DEMOD_USB);
+    ts.dmod_mode = DEMOD_LSB; vfo[VFO_A].band[1].decod_mode = DEMOD_LSB;                        /* picked again */
+    UiDriver_SelectBandMemory(VFO_A, 1);                                                        /* the band in use */
+    CHECK(ts.dmod_mode == DEMOD_LSB);
+    vfo[VFO_B].band[1].dial_value = 14250000u; vfo[VFO_B].band[1].decod_mode = DEMOD_LSB;
+    vfo[VFO_B].band[1].digital_mode = DigitalMode_None;
+    df.tune_old = df.tune_new;
+    RadioManagement_ToggleVfoAB();                                                              /* A/B: same band */
+    CHECK(df.tune_new == 14250000u && ts.dmod_mode == DEMOD_LSB);
+    /* digital modes keep #239's rule: FT8's LSB pick across a band change; CW stays CW */
+    reset(UM_RG_ITU2, 14074000u);
+    ts.band = &bands[1];
+    CHECK(Pmr171ModeKey_Set(UK_MD_FT8) == 1 && Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.dmod_mode == DEMOD_LSB);
+    vfo[VFO_A].band[0].dial_value = 7074000u; vfo[VFO_A].band[0].decod_mode = DEMOD_USB;
+    vfo[VFO_A].band[0].digital_mode = DigitalMode_None;
+    UiDriver_SelectBandMemory(VFO_A, 0);
+    CHECK(ts.dmod_mode == DEMOD_LSB && Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 2u);
+    reset(UM_RG_ITU2, 14200000u);
+    ts.band = &bands[1];
+    CHECK(Pmr171ModeKey_Set(UK_MD_CW) == 1 && ts.dmod_mode == DEMOD_CW);
+    band_to(7030000u, true);
+    CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
 
     /* finding 2: the A/B swap in FT8 to a VFO B last left in LSB: FT8's own USB, no pick; the user's LSB pick holds;
      * SSTV from 20 m to a VFO B dial on 80 m left in USB: the table's LSB, no pick */

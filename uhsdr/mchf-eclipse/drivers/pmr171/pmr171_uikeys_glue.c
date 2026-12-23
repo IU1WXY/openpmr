@@ -346,8 +346,9 @@ static void band_to(uint64_t hz, bool jump)
         {
             UiDriver_SelectBandMemory(v, nb->band_mode);
             uk_modes_t want = uk_move_modes(jump, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode });
-            if (jump)   /* sideband-auto-2 (review-239): SSTV and the like on their side at hz, not the one left */
-                want.mode = Pmr171ModeKey_SideAt(heard, want.mode, (uint32_t)hz);
+            if (jump)   /* sideband-auto-2 (review-239): SSTV and the like on their side at hz, not the one left;
+                         * ssb-band-side: voice SSB on the new band's recommended side */
+                want.mode = Pmr171ModeKey_BandSide(heard, want.mode, (uint32_t)hz);
             band_modes(want, jump, lsb);
         }
     }
