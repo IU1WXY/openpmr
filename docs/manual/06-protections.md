@@ -11,7 +11,7 @@ Every limit is in a table keyed by the radio's model and board variant. The PMR-
 | Protection | Acts when | Then | Screen text (links are told the text in brackets) |
 |---|---|---|---|
 | SWR trip | The SWR stays over your setting for 25 results in a row, or for 1250 ms of keyed time, weighted by the SWR over the setting squared (1 to 8 times), once at least 2 results in a row are over. A result under the setting, a tune or scan, and unkeyed time each fade the time by half of what passed. Setting 2 to 10, default 3. There is no off. | PA off, unkey, held until PTT is released. | VSWR-HIGH (TX off: SWR too high) |
-| TX timer | You've keyed longer than the setting, 40 to 60 s, or off. | PA off, unkey. | TOT-TIMER (TX off: TX timer ran out) |
+| TX timer | You've keyed longer than the setting, 40 to 60 s, or off. With it off, VOX still stops after 3 minutes of sending. | PA off, unkey. | TOT-TIMER (TX off: TX timer ran out) |
 | PA temperature | The PA reaches your PA temp limit (Settings › Transmit, 40 to 70 °C, default 70, never past the model's row). A key-up is refused from the limit until 6 °C under it. At 5 °C under the limit, the power drops to step 1 for the rest of the key-up. An unknown or out-of-range PA reading refuses a key-up and trips while keyed. | PA off, unkey, held until PTT is released. | HIGH_TEMP (TX off: PA too hot) |
 | Supply low | The supply reads 5.50 V or less. It clears from 5.52 V. Not seen to act: on a tester's radio it restarted at 5.6 V at the supply, while its own reading was about 6.0 V. | A key-up is refused. | LOW_VOLTAGE (TX off: battery low) |
 | Supply high | The supply reads 18.01 V or more on HF (below 100 MHz), 17.51 V or more on VHF and UHF. | A key-up is refused. | HIGH_VOLTAGE (TX off: supply too high) |
