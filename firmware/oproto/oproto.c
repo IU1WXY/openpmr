@@ -71,6 +71,9 @@ static const uint8_t *rrest(struct rd *r, uint16_t *len)
 /* the serial update's bounds (docs/serial-update.md §4): sizes and spans inside sectors 1-9, chunks of 32 to 992 by 32 */
 static bool upd_size_ok(uint32_t size) { return size >= 1u && size <= OPROTO_UPD_END; }
 static bool upd_chunk_ok(uint32_t c) { return c >= OPROTO_UPD_CHUNK_MIN && c <= OPROTO_UPD_CHUNK_MAX && c % OPROTO_UPD_ALIGN == 0u; }
+/* DIAG: the sector in section 3, nothing else yet; whole words, a hash of 32 bytes */
+static bool diag_arg_ok(uint8_t section, uint8_t arg) { return section < OPROTO_DIAG_SECTOR ? arg == 0u : section == OPROTO_DIAG_SECTOR && arg < 16u; }
+static bool diag_len_ok(uint8_t section, size_t n) { return section == OPROTO_DIAG_SECTOR ? n == 32u : n != 0u && n % 4u == 0u && n <= OPROTO_DIAG_MAX; }
 static bool upd_span_ok(uint32_t off, uint32_t len) { return off <= OPROTO_UPD_END && len <= OPROTO_UPD_END - off; }
 
 int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
@@ -89,6 +92,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         if (m->u.hello_ack.name) {      /* 1.3: the radio's release name */
             if (m->u.hello_ack.name_len > OPROTO_NAME_MAX) return -1;
             w8(&w, m->u.hello_ack.name_len); wbytes(&w, m->u.hello_ack.name, m->u.hello_ack.name_len);
+            if (m->u.hello_ack.caps2) w32(&w, m->u.hello_ack.caps2);
         }
         break;
     case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET: case OP_FW_UPDATE:
@@ -466,6 +470,18 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
             || !upd_span_ok(m->u.flash_data.offset, m->u.flash_data.len)) return -1;
         w32(&w, m->u.flash_data.offset); wbytes(&w, m->u.flash_data.data, m->u.flash_data.len);
         break;
+    case OP_DIAG_GET:
+        if (!diag_arg_ok(m->u.diag.section, m->u.diag.arg)) return -1;
+        w8(&w, m->u.diag.section); w8(&w, m->u.diag.arg);
+        break;
+    case OP_DIAG:
+        if (!m->u.diag.data || !diag_arg_ok(m->u.diag.section, m->u.diag.arg) || !diag_len_ok(m->u.diag.section, m->u.diag.len)) return -1;
+        w8(&w, m->u.diag.section); w8(&w, m->u.diag.arg); wbytes(&w, m->u.diag.data, m->u.diag.len);
+        break;
+    case OP_RESTART:
+        if (m->u.restart.how > OPROTO_RESTART_NOT_SAVED) return -1;
+        w8(&w, m->u.restart.how);
+        break;
     case OP_UPDATE_GET:
         if (m->u.upd_get.has_size) { if (!upd_size_ok(m->u.upd_get.size)) return -1; w32(&w, m->u.upd_get.size); }
         break;
@@ -503,6 +519,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
             if (m->u.hello_ack.name_len > OPROTO_NAME_MAX) return OPE_BAD_VALUE;
             m->u.hello_ack.name = rbytes(&r, m->u.hello_ack.name_len);
             FIXED_OK();
+            m->u.hello_ack.caps2 = r.n - r.i >= 4u ? r32(&r) : 0u;   /* absent from older radios */
         }
         break;
     case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET: case OP_FW_UPDATE:
@@ -1080,6 +1097,19 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.flash_data.data = rbytes(&r, m->u.flash_data.len);
         if (!upd_span_ok(m->u.flash_data.offset, m->u.flash_data.len)) return OPE_BAD_VALUE;
         break;
+    case OP_DIAG_GET:
+    case OP_DIAG:
+        if (type == OP_DIAG_GET ? n != 2u : n < 2u) return OPE_BAD_LENGTH;
+        m->u.diag.section = r8(&r); m->u.diag.arg = r8(&r); m->u.diag.len = (uint16_t)(n - 2u);
+        if (type == OP_DIAG && !diag_len_ok(m->u.diag.section, n - 2u)) return OPE_BAD_LENGTH;
+        if (!diag_arg_ok(m->u.diag.section, m->u.diag.arg)) return OPE_BAD_VALUE;
+        m->u.diag.data = n > 2u ? rbytes(&r, n - 2u) : NULL;
+        break;
+    case OP_RESTART:
+        if (n != 1u) return OPE_BAD_LENGTH;
+        m->u.restart.how = r8(&r);
+        if (m->u.restart.how > OPROTO_RESTART_NOT_SAVED) return OPE_BAD_VALUE;
+        break;
     case OP_UPDATE_GET:
         if (n != 0u && n != 4u) return OPE_BAD_LENGTH;
         if (n == 4u) {
@@ -1233,6 +1263,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL: case OP_TUNER_MEM_CLEAR:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
+    case OP_DIAG_GET:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_TX_STATE: case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
@@ -1243,10 +1274,10 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_SSTV_ROW: case OP_SSTV_TX:
     case OP_WEFAX_LINE: case OP_WEFAX_STATE: case OP_FW_UPDATE_STATE:
     case OP_UPDATE_STATE: case OP_UPDATE_ACK: case OP_FLASH_DATA:
-    case OP_CRYPT_STATE:
+    case OP_CRYPT_STATE: case OP_DIAG:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
-    case OP_KEY_LIST: case OP_SAT_LIST: case OP_TUNER_MEM:
+    case OP_KEY_LIST: case OP_SAT_LIST: case OP_TUNER_MEM: case OP_RESTART:
         return 3;
     default:
         return 0;
@@ -1262,7 +1293,8 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_JS8_CTL: case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_FW_UPDATE: case OP_TUNER_MEM_CLEAR:
-    case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ:   /* UPDATE_GET reads only */
+    case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ:   /* UPDATE_GET reads only, as DIAG_GET */
+    case OP_RESTART:
         return true;
     case OP_SAT_CTL:   /* a stop needs no control */
         return m->u.sat_ctl.action != 0;
@@ -1504,7 +1536,7 @@ static void link_ack(struct oproto_link *l, uint8_t seq)
     struct oproto_msg a = { .type = OP_HELLO_ACK };
     a.u.hello_ack.major = OPROTO_MAJOR; a.u.hello_ack.minor = OPROTO_MINOR;
     a.u.hello_ack.max_payload = OPROTO_PAYLOAD_MAX; a.u.hello_ack.model = l->model;
-    a.u.hello_ack.variant = l->variant; a.u.hello_ack.caps = l->caps; a.u.hello_ack.access = l->access;
+    a.u.hello_ack.variant = l->variant; a.u.hello_ack.caps = l->caps; a.u.hello_ack.caps2 = l->caps2; a.u.hello_ack.access = l->access;
     if (l->release) {
         size_t n = strlen(l->release);
         a.u.hello_ack.name_len = (uint8_t)(n > OPROTO_NAME_MAX ? OPROTO_NAME_MAX : n); a.u.hello_ack.name = (const uint8_t *)l->release;

@@ -399,13 +399,8 @@ static inline void pmr171_dcache_drop(uint32_t addr, uint32_t nfw)
 
 /* loads the first per words of each of nfw flash words from addr (any load reads the
  * whole flash word and checks its ECC) under one guard; false: one is unreadable */
-static bool pmr171_fw_read_n(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_t per)
+static bool pmr171_fw_load(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_t per)
 {
-    if (nfw == 0 || per > PMR171_FW_WORDS || addr < PMR171_PROBE_START || addr >= PMR171_PROBE_END
-        || (addr % PMR171_FW_BYTES) != 0 || nfw > (PMR171_PROBE_END - addr) / PMR171_FW_BYTES)
-    {
-        return false;
-    }
     (void)pmr171_flash_idle();                 /* review-pf2: bank 2 idle first, with interrupts on: under FAULTMASK a bank 2
                                                   read would hold every interrupt till an op ends (pf2-fix: erases are inline
                                                   again, so none should be running here; one SR2 read) */
@@ -438,6 +433,22 @@ static bool pmr171_fw_read_n(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_
     SCB->CFSR = SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk;
     __enable_fault_irq();
     return !bad;
+}
+
+static bool pmr171_fw_read_n(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_t per)
+{
+    if (nfw == 0 || per > PMR171_FW_WORDS || addr < PMR171_PROBE_START || addr >= PMR171_PROBE_END
+        || (addr % PMR171_FW_BYTES) != 0 || nfw > (PMR171_PROBE_END - addr) / PMR171_FW_BYTES)
+    {
+        return false;
+    }
+    return pmr171_fw_load(addr, nfw, out, per);
+}
+
+int Pmr171Flash_HashRead(uint32_t addr, uint32_t out[PMR171_FW_WORDS])
+{
+    return addr >= 0x08000000u && addr < 0x08200000u && (addr % PMR171_FW_BYTES) == 0
+           && pmr171_fw_load(addr, 1, out, PMR171_FW_WORDS);
 }
 
 static bool pmr171_fw_read(uint32_t addr, uint32_t out[PMR171_FW_WORDS], uint32_t n)
@@ -957,6 +968,19 @@ static bool pmr171_tab_get(uint8_t page, uint16_t virtAddress, uint16_t* value)
     }
     *value = pmr171_tab_val[id];
     return true;
+}
+
+void Pmr171Flash_StoreDiag(uint32_t w[PMR171_STORE_DIAG_WORDS])
+{
+    const uint16_t page = pmr171_valid_page();
+    for (uint32_t i = 0; i < 4u; i++)
+    {
+        w[i] = pmr171_store_state[i];
+    }
+    w[4] = (uint32_t)pmr171_page_state(PAGE0) | (uint32_t)pmr171_page_state(PAGE1) << 8 | (page & 0xFFu) << 16;
+    w[5] = (page == NO_VALID_PAGE ? 0u : pmr171_next_free_slot((uint8_t)page) - PMR171_SLOT_FIRST)
+         | (PMR171_SLOTS - PMR171_SLOT_FIRST) << 16;
+    w[6] = Pmr171Flash_EccCount();
 }
 
 uint32_t Pmr171Flash_FreeSlots(void)

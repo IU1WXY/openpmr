@@ -742,6 +742,25 @@ static long erases_all(void) { return erases[10] + erases[11] + erases[12] + era
 
 /* this unit's start (1 Dec 2026): both banks locked, sectors 10-11 blank, the HAL back before
  * the flash is done. Image J stopped after the receive mark with Flash_Init 1. */
+/* diag-link: the store's state for DIAG section 2, nothing written; and the sector hash's guarded read */
+static void case_store_diag(void)
+{
+    uint32_t w[PMR171_STORE_DIAG_WORDS], fw[PMR171_FW_WORDS];
+    memset(flash, 0xFF, WIN_SIZE);
+    Pmr171Flash_StoreDiag(w);
+    CHECK((w[4] & 0xFFFFu) == 0 && w[4] >> 16 == 0xFFu && w[5] == (4094u << 16));   /* both pages erased, no valid page */
+    CHECK(Flash_Init() == HAL_OK);
+    CHECK(Flash_UpdateVariable(7, 0x1234) == HAL_OK && Flash_UpdateVariable(8, 0x1234) == HAL_OK);
+    const uint32_t before = programs;
+    Pmr171Flash_StoreDiag(w);
+    CHECK(w[0] == pmr171_store_state[0] && w[1] == pmr171_store_state[1] && w[1] >> 16 == 2u && w[2] == 0 && w[3] == 0);
+    CHECK((w[4] & 0xFFu) == PMR171_PG_VALID && (w[4] >> 8 & 0xFFu) == PMR171_PG_ERASED && w[4] >> 16 == PAGE0);
+    CHECK((w[5] & 0xFFFFu) == 4094u - Pmr171Flash_FreeSlots() && (w[5] & 0xFFFFu) == 2u && w[5] >> 16 == 4094u);
+    CHECK(w[6] == Pmr171Flash_EccCount() && programs == before);
+    CHECK(Pmr171Flash_HashRead(WIN_BASE, fw) == 1 && !memcmp(fw, flash, FW));
+    CHECK(Pmr171Flash_HashRead(0x08200000u, fw) == 0 && Pmr171Flash_HashRead(0x07FFFFE0u, fw) == 0 && Pmr171Flash_HashRead(WIN_BASE + 4u, fw) == 0);
+}
+
 static void case_unit_start(void)
 {
     flash_blank();
@@ -1162,6 +1181,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },
     { "guard refuses sectors 0-9, 14, 15", case_guard },
+    { "the store's state for DIAG, and the sector hash's read", case_store_diag },
     { "probe: a double ECC error on the read", case_probe_double_ecc },
     { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
     { "the one-pass table against a scan a look-up; a save's words and slot reads", case_table_vs_scan },

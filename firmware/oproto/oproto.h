@@ -67,7 +67,18 @@ enum oproto_type {
     OP_FW_UPDATE = 0xB6, OP_FW_UPDATE_STATE = 0xB7,
     OP_UPDATE_BEGIN = 0xB8, OP_UPDATE_STATE = 0xB9, OP_UPDATE_CHUNK = 0xBA, OP_UPDATE_ACK = 0xBB,
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
+    OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
 };
+
+/* diag-link (1.6). The first capability word is full, so a second one follows HELLO_ACK's release name.
+   DIAG_GET (0xD0) u8 section, u8 arg (the sector, 0-15, in section 3; else 0): reads only, no control, answered while
+   keyed but for section 3. DIAG (0xD1) u8 section, u8 arg, then u32 words (sections 0-2; a newer radio adds words at
+   the end) or the sector's SHA-256 (32 bytes), never its bytes. RESTART (0xD2, control, USB only) u8 how; the radio's
+   answer is the same type, then it restarts unless how is OPROTO_RESTART_NOT_SAVED. */
+#define OPROTO_CAP2_DIAG        (1u << 0)
+#define OPROTO_DIAG_MAX         1020u
+enum { OPROTO_DIAG_START = 0, OPROTO_DIAG_KEYUP = 1, OPROTO_DIAG_STORE = 2, OPROTO_DIAG_SECTOR = 3 };
+enum { OPROTO_RESTART_SAVE = 0, OPROTO_RESTART_UNSAVED = 1, OPROTO_RESTART_NOT_SAVED = 2 };   /* 2: only from the radio, the save failed: no restart */
 
 /* Satellites (1.3, cap bit 25), the sets held in RAM only. SAT_LIST (0xAA) asks (empty) or gives u8 n, then per
    slot u8 present, u32 catalogue number, u32 epoch (Unix s), u8 name_len, name. SAT_SET (0xAB, control) u8 slot,
@@ -248,7 +259,8 @@ struct oproto_msg {
     union {
         struct { uint8_t major, minor; uint16_t max_payload; uint8_t name_len; const uint8_t *name; } hello;
         struct { uint8_t major, minor; uint16_t max_payload; uint8_t model, variant; uint32_t caps; uint8_t access;
-                 uint8_t name_len; const uint8_t *name; } hello_ack;   /* name: the release name (1.3), NULL from an older radio */
+                 uint8_t name_len; const uint8_t *name;
+                 uint32_t caps2; } hello_ack;   /* name: the release name (1.3), NULL from an older radio; caps2: 0 from an older radio */
         struct { uint32_t token; uint8_t counts; uint32_t too_big, bad_crc, bad_len, idle_drops; } ping;  /* PING, PONG; counts: PONG's 1.2 tail */
         struct { uint8_t code, about_type, about_seq, detail; } error;
         struct { uint8_t want; } control;
@@ -333,6 +345,8 @@ struct oproto_msg {
         struct { uint32_t offset; uint16_t len; } flash_read;                           /* FLASH_READ */
         struct { uint32_t offset; uint16_t len; const uint8_t *data; } flash_data;      /* FLASH_DATA: len bytes */
         struct { bool has_size; uint32_t size; } upd_get;                               /* UPDATE_GET: the size optional */
+        struct { uint8_t section, arg; uint16_t len; const uint8_t *data; } diag;       /* DIAG_GET; DIAG: len bytes */
+        struct { uint8_t how; } restart;                                                /* RESTART: OPROTO_RESTART_* */
     } u;
 };
 
@@ -498,7 +512,7 @@ struct oproto_link {
     const struct oproto_handlers *h;
     void *ctx;
     uint8_t kind, model, variant, access, hello, client_minor, push_seq;
-    uint32_t caps;
+    uint32_t caps, caps2;               /* caps2: the second capability word, set after oproto_link_init; sent after the release name */
     uint16_t client_max;
     const char *release;                /* the firmware's release name for HELLO_ACK (1.3); NULL: the 1.2 layout */
     uint32_t too_big;                   /* messages dropped: bigger than this client's max payload; in PONG to a 1.2 client */

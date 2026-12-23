@@ -129,6 +129,8 @@ def parse_hello_ack(p: bytes) -> dict:
     f = dict(zip(names, struct.unpack_from("<BBHBBIB", p)))
     if len(p) > 11:                                          # 1.3: the release name, n8 then its bytes
         f["release"] = bytes(p[12:12 + p[11]]).decode("utf-8", "replace")
+        if len(p) >= 16 + p[11]:                             # the second capability word, absent from older radios
+            f["caps2"] = struct.unpack_from("<I", p, 12 + p[11])[0]
     return f
 
 

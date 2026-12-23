@@ -55,6 +55,14 @@ static void t_count_stops(void)
     words(2); boot_done = false; Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 0u);
     words(3); Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 3u);
     boot_done = true; words(2); fault(); CHECK(Pmr171Fault_BootFaults() == 0u);   /* after the boot: cleared */
+    /* diag-link: the count this start found is kept for DIAG, then the fault record as the entries left it */
+    uint32_t w[PMR171_FAULT_WORDS];
+    for (unsigned i = 0; i < 7; i++) HB_WORDS[4 + i] = 0xA0u + i;
+    boot_done = false; words(2); Pmr171Fault_BootDone(); Pmr171Fault_Words(w);
+    CHECK(w[0] == 2u && w[1] == 0xA0u && w[2] == 0xA1u && w[7] == 0xA6u && PMR171_FAULT_WORDS == 8u);
+    boot_done = false; words(0); Pmr171Fault_BootDone(); Pmr171Fault_Words(w);
+    CHECK(w[0] == 0u);
+    for (unsigned i = 0; i < 7; i++) HB_WORDS[4 + i] = 0u;
 }
 
 /* The next boot: refreshes the IWDG with or without the mark (RCC_CSR not looked at), and

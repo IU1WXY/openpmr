@@ -85,6 +85,7 @@
     }
 
     has(cap) { return !!(this.radio && (this.radio.caps & cap)); }
+    has2(cap) { return !!(this.radio && (this.radio.caps2 & cap)); }   // HELLO_ACK's second word: 0 from an older radio
     nextSeq() { this.seq = (this.seq + 1) & 0xFF; return this.seq; }
     send(type, fields) {
       if (!this.connected) return -1;
