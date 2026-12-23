@@ -1020,11 +1020,11 @@ build/test_cwtext_glue: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h)
 build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) | build
 	cp $(CWG_SRC) build/cwg_src_rx.c
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src_rx.c)"' test/test_cwtext_glue.c $(CWT) -o $@
-build/test_restart_glue: test/test_restart_glue.c test/glue_cut.awk fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.h $(OPG_SRC) $(UIDRV_SRC) | build
-	awk -f test/glue_cut.awk -v re='^(static dl_(restart|hash)_t dl_|static uint8_t dl_hash_port|static BANK2_CODE (void|bool) (diag_env|tune_up|diag_hash_poll)[(]|static void (restart_(get|poll)|streams_off)[(])' $(OPG_SRC) > build/restart_fns.c
+build/test_restart_glue: test/test_restart_glue.c test/glue_cut.awk fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.c oproto/oproto.h $(OPG_SRC) $(UIDRV_SRC) | build
+	awk -f test/glue_cut.awk -v re='^(static dl_(restart|hash)_t dl_|static uint8_t dl_(hash|restart)_port|static BANK2_CODE (void|bool) (diag_env|tune_up|diag_hash_poll)[(]|static void (restart_(get|poll)|streams_off)[(])' $(OPG_SRC) > build/restart_fns.c
 	awk -f test/glue_cut.awk -v re='^bool UiDriver_SaveFor' $(UIDRV_SRC) > build/restart_save.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DPMR171_CAT -Ifwwriter -Iinclude -DGLUE='"$(abspath build/restart_fns.c)"' -DUISAVE='"$(abspath build/restart_save.c)"' \
-	  test/test_restart_glue.c fwupdate/diaglink.c fwwriter/fwwriter.c -o $@
+	  test/test_restart_glue.c fwupdate/diaglink.c fwwriter/fwwriter.c oproto/oproto.c -o $@
 
 build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
@@ -1441,7 +1441,7 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(UID_S
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/ckg_req.c
 	@test "$$(grep -c Pmr171ChanUi_KeyUpWait build/ckg_req.c)" = 1 || { echo "chanui keyed: the PTT request's text not found in $(RM_SRC)"; exit 1; }
 	awk '/^#define (QN|LIST_W) / ||/^static [^(]*;/ || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
-	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|SaveOwn|SwapAB|CopyAB|AbBusy))\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
+	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|Waiting|SaveOwn|SwapAB|CopyAB|AbBusy))\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
 	@L="$$(grep -rlE --include='*.[ch]' --exclude-dir=test --exclude-dir=build 'chanui\.h"|struct chanui|chanui_set_on' . ../uhsdr | grep -vE '(^|/)chanui/chanui\.[ch]$$' | xargs -r grep -HnE 'chanui_set_on\(|[.>]on[[:space:]]*([-+*/|&^]|<<|>>)?=([^=]|$$)')"; \
 	test "$$(printf '%s\n' "$$L" | grep -c .)" = 1 && printf '%s\n' "$$L" | grep -q 'pmr171_chanui_glue\.c:[0-9]*: *chanui_set_on(&cui, ' \
 	  && test "$$(awk '/^static void apply_named\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(CKG_SRC) | grep -c 'chanui_set_on(')" = 1 \

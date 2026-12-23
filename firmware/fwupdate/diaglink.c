@@ -31,9 +31,9 @@ BANK2_CODE int dl_hash_step(dl_hash_t *h, dl_read_fn read, int keyed, uint32_t w
 
 BANK2_CODE int dl_restart_ask(const dl_env_t *e, uint8_t how)
 {
-    if (!e->usb) return OPE_LINK_REFUSED;
+    if (!e->near) return OPE_LINK_REFUSED;
     if (how > OPROTO_RESTART_UNSAVED) return OPE_BAD_VALUE;
-    return e->keyed || e->pending || e->asking ? OPE_BUSY : 0;
+    return e->keyed || e->pending || e->asking || (e->moving && how == OPROTO_RESTART_SAVE) ? OPE_BUSY : 0;
 }
 
 BANK2_CODE void dl_restart_arm(dl_restart_t *r, uint32_t now_ms, uint8_t seq)
