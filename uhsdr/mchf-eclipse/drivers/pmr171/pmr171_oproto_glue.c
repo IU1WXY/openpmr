@@ -420,6 +420,7 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         send_error(OPE_BUSY, m->type, seq);  /* never while keyed: TX would move past the key-up's check */
         return false;
     }
+    if (mask & (OPROTO_SET_RX | OPROTO_SET_MODE)) Pmr171ChanUi_RemoteSet();
     if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta()) {
         Pmr171ChanUi_FreqMoved(df.tune_new, v->rx_hz - freq_delta());   /* chan-txoff (review-251b R1): only a real move */
         Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */

@@ -40,6 +40,9 @@ static int bc;
 /* what the two cut-outs call */
 static bool fmdev5k = true;
 static int set_mode_calls, display_calls, codec_calls, chain_calls;
+static int stops;   /* scan-remote-stop: a running scan ended first; its priority look goes back to CW's side here */
+static uint8_t stop_mode = 0xFF;
+static void Pmr171ChanUi_RemoteSet(void) { stops++; if (stop_mode != 0xFF) ts.dmod_mode = stop_mode; }
 static uint32_t RadioManagement_FmDevIs5khz(void) { return fmdev5k; }
 static void RadioManagement_FmDevSet5khz(bool on) { fmdev5k = on; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) { display_calls++; }
@@ -125,6 +128,16 @@ int main(void)
     reset(DEMOD_USB, TRX_MODE_RX);
     ft817_cmd(FT817_MODE_SET, 0x05);   /* no such mode: NACK, as before */
     CHECK(resp[0] == 0xFF && set_mode_calls == 0);
+
+    /* scan-remote-stop: a mode set ends a scan before it compares modes; keyed it doesn't */
+    reset(DEMOD_AM, TRX_MODE_RX);
+    stops = 0; stop_mode = DEMOD_USB;
+    ft817_cmd(FT817_MODE_SET, 0x04);
+    CHECK(stops == 1 && resp[0] == 0x00 && ts.dmod_mode == DEMOD_AM && set_mode_calls == 1);
+    stop_mode = 0xFF;
+    reset(DEMOD_USB, TRX_MODE_TX);
+    ft817_cmd(FT817_MODE_SET, 0x04);
+    CHECK(stops == 1);
 
     /* the guard in RadioManagement_SetDemodMode itself: keyed, no route changes the mode, turns
      * translation on, moves the dial or touches the audio chain */

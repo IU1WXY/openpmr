@@ -821,7 +821,7 @@ static void k_look_vfo(void)   /* rows 9 and 11 from the VFO: a look on 9 and th
     key_up();
     CHECK(!cui.scanning && went(EH, MOVE_HZ));
 }
-static void k_scan_cat_move(void)   /* review-260e 4 (the owner's call, as built): a CAT move in a scan is the scan's; a PTT
+static void k_scan_cat_move(void)   /* review-260e 4 (the owner's call, as built): an app's or the satellite's move in a scan is the scan's (one from the computer ends it: k_remote_freq); a PTT
                                        stop on 9 keys 9 in full, never the move's frequency with 9's settings */
 {
     setup2(true);
@@ -1441,8 +1441,125 @@ static void c_unkey_order(void)   /* unkey-order: a channel recalled keyed, the 
     CHECK(cui.on == CHANUI_ON_NONE && ts.power_level == 2);         /* the VFO's own after the RESTORE */
 }
 
+#ifndef CKG_OLD
+/* scan-remote-stop: what the computer sets ends a scan, as a key does. set: the CAT, FT-817 or link handler's order */
+static void r_freq(uint32_t hz) { Pmr171ChanUi_RemoteSet(); Pmr171ChanUi_FreqMoved(df.tune_new, hz); df.tune_new = hz; }
+static void r_mode(uint8_t m) { Pmr171ChanUi_RemoteSet(); ts.dmod_mode = m; }
+/* a case with more than one set-up: the glue as at power-on each time */
+static void fresh(bool chan) { cui_ready = 0; want.set = 0; own_kept = 0; real_scan = false; setup2(chan); }
+static void k_remote_freq(void)   /* a frequency: the scan over, the frequency kept, the VFO's tones and power, no channel */
+{
+    for (int chan = 0; chan < 2; chan++) {
+        fresh(chan);
+        mem_to(chan, 5, 9);
+        r_freq(14074000u);
+        CHECK(!cui.scanning && cui.state == CUI_VFO && Pmr171ChanUi_KeyUpWait());   /* a key-up waits for the apply */
+        for (int i = 0; i < 100; i++) tick();
+        CHECK(!cui.scanning && df.tune_new == 14074000u && cui.on == CHANUI_ON_NONE && !Pmr171ChanUi_KeyUpWait());
+        CHECK(!split_on && ts.fm_subaudible_tone_gen_select == 0 && ts.power_level == VFO_PWR);
+        key_up();
+        CHECK(keyed_on.n == 1 && keyed_on.hz == 14074000u && !keyed_on.txoff);
+        rx();
+    }
+}
+static void k_remote_same(void)   /* the frequency the scan is on: it ends there; a set and a key-up in one pass */
+{
+    fresh(false);
+    mem_to(false, 5, 9);
+    r_freq(146940000u);
+    tick();
+    CHECK(!cui.scanning && df.tune_new == 146940000u && cui.on == CHANUI_ON_NONE);
+    fresh(false);
+    mem_to(false, 5, 9);
+    r_freq(14074000u);
+    key_up();
+    CHECK(!cui.scanning && keyed_on.n == 1 && keyed_on.hz == 14074000u);
+}
+static void k_remote_mode(void)   /* a mode, then a frequency and a mode before the Tick: each as set */
+{
+    fresh(false);
+    mem_to(false, 5, 9);
+    r_mode(DEMOD_CW);
+    for (int i = 0; i < 100; i++) tick();
+    CHECK(!cui.scanning && ts.dmod_mode == DEMOD_CW && df.tune_new == 146940000u && cui.on == CHANUI_ON_NONE);
+    fresh(true);                                                    /* from channel mode: left, as by a frequency */
+    mem_to(true, 5, 9);
+    r_mode(DEMOD_CW);
+    tick(); tick();
+    CHECK(!cui.scanning && cui.state == CUI_VFO && ts.dmod_mode == DEMOD_CW && df.tune_new == 146940000u);
+    fresh(true);
+    mem_to(true, 5, 9);
+    r_freq(7074000u); r_mode(DEMOD_USB);
+    tick(); tick();
+    CHECK(!cui.scanning && ts.dmod_mode == DEMOD_USB && df.tune_new == 7074000u && cui.state == CUI_VFO);
+}
+static void k_remote_look(void)   /* in a band scan's priority look: back to the band first, never left on the channel */
+{
+    band_to_prio();
+    const uint32_t back = cui_scan.ret.hz;
+    r_mode(DEMOD_CW);
+    CHECK(df.tune_new == back);
+    tick(); tick();
+    CHECK(!cui.scanning && df.tune_new == back && ts.dmod_mode == DEMOD_CW && cui.on == CHANUI_ON_NONE);
+    band_to_prio();
+    r_freq(7100000u);
+    tick(); tick();
+    CHECK(!cui.scanning && df.tune_new == 7100000u && ts.dmod_mode == DEMOD_USB);   /* the band's mode, not the channel's */
+}
+static void k_remote_none(void)   /* no scan, or keyed: nothing */
+{
+    fresh(true);
+    const struct snap a = snap();
+    Pmr171ChanUi_RemoteSet(); tick();
+    CHECK(same(a, snap()) && !Pmr171ChanUi_KeyUpWait());
+    mem_to(true, 5, 9);
+    tx();
+    Pmr171ChanUi_RemoteSet();
+    CHECK(cui.scanning);                                            /* the key-up ends it at the Tick */
+    tick();
+    CHECK(!cui.scanning && want.how == W_FULL && want.ch == 9);
+    rx();
+}
+static void k_remote_vfo(void)   /* CAT 0x42 0: the scan over and the VFO's own back; the menu up: as a key's stop */
+{
+    for (int chan = 0; chan < 2; chan++) {
+        fresh(chan);
+        mem_to(chan, 5, 9);
+        Pmr171ChanUi_CatMode(0);
+        tick();
+        CHECK(!cui.scanning && cui.state == CUI_VFO && !Pmr171ChanUi_KeyUpWait());
+        CHECK(df.tune_new == VFO_HZ && ts.dmod_mode == DEMOD_FM && ts.power_level == VFO_PWR && cui.on == CHANUI_ON_NONE);
+        for (int i = 0; i < 100; i++) tick();
+        CHECK(!cui.scanning && df.tune_new == VFO_HZ);
+    }
+    fresh(false);
+    mem_to(false, 5, 9);
+    ts.menu_mode = 1;
+    Pmr171ChanUi_CatMode(0); tick();
+    ts.menu_mode = 0;
+    CHECK(!cui.scanning && cui.on == 9);
+    /* a band scan from the VFO: VFO mode already, so it stops where it is, as by a key */
+    band_to_prio();
+    const uint32_t back = cui_scan.ret.hz;
+    Pmr171ChanUi_CatMode(0); tick();
+    CHECK(!cui.scanning && df.tune_new == back && cui.on == CHANUI_ON_NONE);
+    /* channel mode asked in a scan: ignored, as before */
+    fresh(true);
+    mem_to(true, 5, 9);
+    Pmr171ChanUi_CatMode(1); tick();
+    CHECK(cui.scanning);
+}
+#endif
 int main(void)
 {
+#ifndef CKG_OLD
+    run("scan-remote-stop: a frequency set in a scan", k_remote_freq);
+    run("scan-remote-stop: the scan's own frequency; a set and a key-up", k_remote_same);
+    run("scan-remote-stop: a mode set in a scan", k_remote_mode);
+    run("scan-remote-stop: a set in a priority look", k_remote_look);
+    run("scan-remote-stop: no scan, and keyed", k_remote_none);
+    run("scan-remote-stop: CAT 0x42 0 in a scan", k_remote_vfo);
+#endif
     run("unkey order: the channel's step after the restore", c_unkey_order);
     run("keys and knob keyed", c_keys);
     run("key in the asked window", c_keys_asked);
@@ -1477,7 +1594,7 @@ int main(void)
     run("review-260e 3: BAND held and 0x42 after a VFO-mode stop", k_vfo_stop_saves);
     run("rows 9, 11: a look and return in channel mode", k_look_chan);
     run("rows 9, 11: a look and the band's return from the VFO", k_look_vfo);
-    run("review-260e 4: a CAT move in a scan, a PTT stop on 9", k_scan_cat_move);
+    run("review-260e 4: an app's move in a scan, a PTT stop on 9", k_scan_cat_move);
 #ifndef CKG_OLD
     run("row 12: 9 deleted in the VFO state", k_del_vfo);
 #endif

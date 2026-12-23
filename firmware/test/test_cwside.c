@@ -57,6 +57,7 @@ static bool RadioManagement_FmDevIs5khz(void) { return fm5; }
 static void RadioManagement_FmDevSet5khz(bool on) { fm5 = on; }
 static void RadioManagement_SetDemodMode(uint8_t m) { ts.dmod_mode = m; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) { }
+__attribute__((unused)) static void Pmr171ChanUi_RemoteSet(void) { }   /* scan-remote-stop: no scan here */
 
 #include RM_FRAG
 

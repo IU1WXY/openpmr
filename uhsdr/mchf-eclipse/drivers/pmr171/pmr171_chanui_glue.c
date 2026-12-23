@@ -649,6 +649,21 @@ static void scan_tick(void)
     }
 }
 
+/* scan-remote-stop: a frequency, band or mode set by the computer (CAT, the FT-817 set, the link) ends a running scan
+ * as a key does; called before the set reads the dial or the mode. A priority look goes back to the scan's own first.
+ * The set is the VFO's: no channel is named (HERE), channel mode is left. Keyed: nothing, the PTT ends it at the Tick */
+void Pmr171ChanUi_RemoteSet(void)
+{
+    if (!cui_ready || !cui.scanning || ts.txrx_mode == TRX_MODE_TX) return;
+    const struct scan_in in = { HAL_GetTick(), false, false, SCAN_KEY_STOP };
+    const struct scan_out o = scan_step(&cui_scan, &in);
+    if (o.retune) scan_retune(o.mem, o.mode, o.hz);
+    chanui_scan_state(&cui, false, o.stop, o.mem);
+    (void)chanui_freq_moved(&cui, 0, 1);   /* any move: to VFO mode */
+    want_put(W_HERE, CHANUI_ON_NONE, 0, W_NO_MODE);
+    cui_dirty = 1;
+}
+
 /* recall-keyed-8 (docs/reports/recall-keyed-design.md): the one place the settings a key-up uses are set, at RX, from
  * the last request: a channel in full, or none (on RESTORE the VFO's own; on HERE the frequency in effect or the
  * scan's, split off, the VFO's own tones and power). `on` is written only here. A writer that comes in meanwhile
@@ -739,6 +754,8 @@ void Pmr171ChanUi_Tick(void)
     chanui_set_scan(&cui, pmr171_scan_range, pmr171_scan_from, pmr171_scan_to);   /* SET's scan rows */
     chanui_power_steps(Pmr171EepromCal_PowerSteps() != 0);   /* power-steps-2: the power shown as steps */
     chanui_step_tops(Pmr171EepromCal_StepTop(0), Pmr171EepromCal_StepTop(1));   /* steps-30-fix: the programmer's tops */
+    const bool to_vfo = cui.scanning && cat_mode_req == 0;   /* scan-remote-stop: CAT 0x42 0 ends a scan, as a key does */
+    if (to_vfo) sc_key = SCAN_KEY_STOP;
     if (cui.scanning) scan_tick();      /* first: PTT stops the scan in the tick it shows up */
     /* TX with the list up: the list closes as LEFT closes it, so the TX screen draws. The TX
      * state is only read; the close's recall or VFO restore waits for RX. */
@@ -768,6 +785,7 @@ void Pmr171ChanUi_Tick(void)
             const enum chanui_act a = chanui_cat_mode(&cui, w);
             if (a == CUI_A_ENTER && from == CUI_VFO) list_vfo();   /* as BAND held does before the list */
             act(a);
+            if (to_vfo && a == CUI_A_NONE && want.how == W_FULL) act(CUI_A_LEAVE);   /* a channel scan from the VFO: its own back */
             if (a != CUI_A_NONE) cui_dirty = 1;
         }
     }

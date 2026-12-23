@@ -1069,6 +1069,7 @@ static void CatDriver_HandleCommands()
             }
             f *= 10;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171ChanUi_RemoteSet(); // scan-remote-stop: a running scan ends
             Pmr171ChanUi_FreqMoved(df.tune_new, f - fdelta); // review-251b R2
 #endif
             df.tune_new = f - fdelta;
@@ -1152,6 +1153,7 @@ static void CatDriver_HandleCommands()
                 resp[0] = 0xFF; // NACK
                 break;
             }
+            Pmr171ChanUi_RemoteSet(); // scan-remote-stop: a running scan ends
 #endif
 
             uint8_t new_mode = ts.dmod_mode;

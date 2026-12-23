@@ -44,6 +44,7 @@ void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back);   /*
                                                                            back: refused and the dial goes back (recall-follow-4) */
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz);   /* chan-txoff: a CAT, link, dial, band, mode-key or app set,
                                                                      the frequency before and after: a real move names no channel */
+void Pmr171ChanUi_RemoteSet(void);   /* a frequency, band or mode set by the computer, before it: a running scan ends */
 /* The main loop, every 10 ms: the queued keys, the scan step and its retune, the screen. */
 void Pmr171ChanUi_Tick(void);
 #endif

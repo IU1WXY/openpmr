@@ -45,9 +45,13 @@ static int RadioManagement_SetPowerStep(uint8_t st) { set_step = st; return 0; }
 static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; (void)l; }
 static void Pmr171UiKeys_TuneBand(uint32_t hz) { tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
 
-static int moved_calls;
+static int moved_calls, stops;
 static uint32_t moved_from, moved_to;
 static void Pmr171ChanUi_FreqMoved(uint32_t from, uint32_t to) { moved_calls++; moved_from = from; moved_to = to; }
+
+/* scan-remote-stop: a frequency or a mode ends a running scan first; its end may move the dial */
+static uint32_t stop_hz;
+static void Pmr171ChanUi_RemoteSet(void) { stops++; if (stop_hz) df.tune_new = stop_hz; }
 
 #include SETSTATE
 
@@ -88,6 +92,18 @@ int main(void)
         m.u.state_set.v.power_step = (uint8_t)s;
         CHECK(set_state(&m, (uint8_t)(4 + s)) && set_step == (int)s);
     }
+
+    stops = 0; stop_hz = 14100000u;                         /* scan-remote-stop */
+    m.u.state_set.mask = OPROTO_SET_RX;
+    CHECK(set_state(&m, 40) && stops == 1 && moved_from == 14100000u);
+    m.u.state_set.mask = OPROTO_SET_MODE;
+    CHECK(set_state(&m, 41) && stops == 2);
+    m.u.state_set.mask = OPROTO_SET_TX | OPROTO_SET_STEP | OPROTO_SET_FILTER;   /* neither: the scan goes on */
+    CHECK(set_state(&m, 42) && stops == 2);
+    m.u.state_set.mask = OPROTO_SET_RX;                     /* refused: nothing changed, the scan neither */
+    port0.ctl.busy = 1;
+    CHECK(!set_state(&m, 43) && stops == 2);
+    port0.ctl.busy = 0;
 
     printf("setstate glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
