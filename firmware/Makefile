@@ -1236,6 +1236,38 @@ build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h
 	cp $(OLG_SRC) build/olg_src.c
 	$(CC) $(CFLAGS) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
 
+# flash-700d: FreeDV 700D's codebooks packed against their plain tables (codebooknewamp1.c, not in the image), the
+# fork's own codec run from both, and the mode arena's hand-over; the codec built with the image's modes, its warnings
+# off (not ours). The last lines: 700D's turn at the arena is before the FT8 glue's own, and the image drops the plain file
+F7D  = ../uhsdr/mchf-eclipse/drivers
+F7D_C = $(filter-out %/codebooknewamp1.c,$(wildcard $(F7D)/freedv/*.c))
+F7D_O = $(patsubst $(F7D)/freedv/%.c,build/fdv700/%.o,$(F7D_C))
+F7D_DEF = -DPMR171_BOARD -DFREEDV_MODE_EN_DEFAULT=0 -DFREEDV_MODE_1600_EN=1 -DCODEC2_MODE_EN_DEFAULT=0 -DCODEC2_MODE_1300_EN=1 \
+	-DFREEDV_MODE_700D_EN=1 -DCODEC2_MODE_700C_EN=1
+F7D_T = $(if $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),build/test_fdv700 build/test_send_glue_fdv)
+# the FT8 glue's test again with FreeDV in the image: 700D and FT8, FT4 or JS8 taking turns at the arena
+build/test_send_glue_fdv: build/test_send_glue
+	$(CC) $(CFLAGS) -Wno-sign-compare -DUSE_FREEDV -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
+test: run-fdv700
+.PHONY: run-fdv700
+run-fdv700: $(F7D_T)
+	python3 -I ../tools/freedv/pack_newamp1.py --check
+	$(if $(F7D_T),timeout 120 ./build/test_fdv700,@echo "fdv700: skipped, no $(F7D)")
+	$(if $(F7D_T),timeout 120 ./build/test_send_glue_fdv,@echo "send glue with FreeDV: skipped, no $(F7D)")
+build/fdv700/%.o: $(F7D)/freedv/%.c $(wildcard $(F7D)/freedv/*.h) | build
+	@mkdir -p build/fdv700
+	$(CC) -std=gnu11 -O2 -w -D_GNU_SOURCE $(F7D_DEF) -I$(F7D)/freedv -c $< -o $@
+build/test_fdv700: test/test_fdv700.c $(wildcard test/fdv700_stub/*.h) $(F7D)/pmr171/pmr171_fdv700.c $(F7D)/pmr171/pmr171_fdv_cb.c \
+		$(wildcard $(F7D)/pmr171/pmr171_fdv*.h) $(F7D)/audio/freedv_uhsdr.c $(F7D)/pmr171/pmr171_ft8_glue.c $(F7D)/freedv/codebooknewamp1.c $(ARN) $(F7D_O) | build
+	awk '/^void FreeDv_HandleFreeDv\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/freedv_uhsdr.c | sed 's/FreeDv_HandleFreeDv()/FreeDv_HandleFreeDv(void)/' > build/f7d_handle.c
+	cp $(F7D)/pmr171/pmr171_fdv700.c build/f7d_fdv700.c
+	@awk '/^void Pmr171Ft8_Tick\(void\)/{p=1} p&&/Pmr171Fdv700_Tick\(&A\)/{t=NR} p&&/_start\(|ft8_open\(/&&!o{o=NR} p&&/^}/{exit} END{exit !(t&&o&&t<o)}' $(F7D)/pmr171/pmr171_ft8_glue.c \
+	  || { echo "fdv700: Pmr171Fdv700_Tick isn't before the FT8 glue's opens"; exit 1; }
+	@grep -q 'SRC := $$(filter-out drivers/freedv/codebooknewamp1.c,$$(SRC)) drivers/pmr171/pmr171_fdv_cb.c drivers/pmr171/pmr171_fdv700.c' $(F7D)/../Makefile \
+	  || { echo "fdv700: the image still builds the plain tables"; exit 1; }
+	$(CC) $(CFLAGS) $(F7D_DEF) -Itest/fdv700_stub -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DHANDLE_FN='"$(abspath build/f7d_handle.c)"' \
+	  test/test_fdv700.c build/f7d_fdv700.c $(F7D)/pmr171/pmr171_fdv_cb.c $(ARN) $(F7D_O) -lm -o $@
+
 # rsmp: the resampler between the decoders' tap and Olivia (olivia-glue); its own lines
 RSM      = rsmp/rsmp.c
 test: run-rsmp
@@ -1456,31 +1488,3 @@ build/test_banddrive: test/test_banddrive.c $(RM_SRC) $(UID_SRC) $(EEC) softi2c/
 		| sed -E 's|(ts\.tx_power_factor[[:space:]]*[-+*/]?=[^=][^;]*);|(\1, pf_wrote());|g' > build/bdrv_rm.c   # band-drive-2: each write seen
 	awk '/^void (UiDriver_HandlePowerLevelChange|UiDriver_DisplayBandForFreq|UiAction_ChangePowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/bdrv_uid.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DRM_FN='"$(abspath build/bdrv_rm.c)"' -DUID_FN='"$(abspath build/bdrv_uid.c)"' test/test_banddrive.c $(EEC) softi2c/softi2c.c -o $@
-
-# flash-700d: FreeDV 700D's codebooks packed against their plain tables (codebooknewamp1.c, not in the image), the
-# fork's own codec run from both, and the mode arena's hand-over; the codec built with the image's modes, its warnings
-# off (not ours). The last lines: 700D's turn at the arena is before the FT8 glue's own, and the image drops the plain file
-F7D  = ../uhsdr/mchf-eclipse/drivers
-F7D_C = $(filter-out %/codebooknewamp1.c,$(wildcard $(F7D)/freedv/*.c))
-F7D_O = $(patsubst $(F7D)/freedv/%.c,build/fdv700/%.o,$(F7D_C))
-F7D_DEF = -DPMR171_BOARD -DFREEDV_MODE_EN_DEFAULT=0 -DFREEDV_MODE_1600_EN=1 -DCODEC2_MODE_EN_DEFAULT=0 -DCODEC2_MODE_1300_EN=1 \
-	-DFREEDV_MODE_700D_EN=1 -DCODEC2_MODE_700C_EN=1
-F7D_T = $(if $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),build/test_fdv700)
-test: run-fdv700
-.PHONY: run-fdv700
-run-fdv700: $(F7D_T)
-	python3 -I ../tools/freedv/pack_newamp1.py --check
-	$(if $(F7D_T),timeout 120 ./build/test_fdv700,@echo "fdv700: skipped, no $(F7D)")
-build/fdv700/%.o: $(F7D)/freedv/%.c $(wildcard $(F7D)/freedv/*.h) | build
-	@mkdir -p build/fdv700
-	$(CC) -std=gnu11 -O2 -w -D_GNU_SOURCE $(F7D_DEF) -I$(F7D)/freedv -c $< -o $@
-build/test_fdv700: test/test_fdv700.c $(wildcard test/fdv700_stub/*.h) $(F7D)/pmr171/pmr171_fdv700.c $(F7D)/pmr171/pmr171_fdv_cb.c \
-		$(wildcard $(F7D)/pmr171/pmr171_fdv*.h) $(F7D)/audio/freedv_uhsdr.c $(F7D)/pmr171/pmr171_ft8_glue.c $(F7D)/freedv/codebooknewamp1.c $(ARN) $(F7D_O) | build
-	awk '/^void FreeDv_HandleFreeDv\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/freedv_uhsdr.c | sed 's/FreeDv_HandleFreeDv()/FreeDv_HandleFreeDv(void)/' > build/f7d_handle.c
-	cp $(F7D)/pmr171/pmr171_fdv700.c build/f7d_fdv700.c
-	@awk '/^void Pmr171Ft8_Tick\(void\)/{p=1} p&&/Pmr171Fdv700_Tick\(&A\)/{t=NR} p&&/_start\(|ft8_open\(/&&!o{o=NR} p&&/^}/{exit} END{exit !(t&&o&&t<o)}' $(F7D)/pmr171/pmr171_ft8_glue.c \
-	  || { echo "fdv700: Pmr171Fdv700_Tick isn't before the FT8 glue's opens"; exit 1; }
-	@grep -q 'SRC := $$(filter-out drivers/freedv/codebooknewamp1.c,$$(SRC)) drivers/pmr171/pmr171_fdv_cb.c drivers/pmr171/pmr171_fdv700.c' $(F7D)/../Makefile \
-	  || { echo "fdv700: the image still builds the plain tables"; exit 1; }
-	$(CC) $(CFLAGS) $(F7D_DEF) -Itest/fdv700_stub -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DHANDLE_FN='"$(abspath build/f7d_handle.c)"' \
-	  test/test_fdv700.c build/f7d_fdv700.c $(F7D)/pmr171/pmr171_fdv_cb.c $(ARN) $(F7D_O) -lm -o $@
