@@ -59,6 +59,8 @@ static void put(const char *s) { while (*s) dbuf[dhead++] = (uint8_t)*s++; }
 static int asks, keyups;
 static void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; asks++; }
 
+static int kept_drops;   /* what a key's over hasn't sent (test_cwkeep) */
+static void CwGen_DropKept(void) { kept_drops++; }
 #include CW_FRAG
 
 /* the keyed move (RadioManagement_ChangeFrequency's keyed block) and what it calls */

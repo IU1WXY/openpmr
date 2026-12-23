@@ -469,6 +469,27 @@ build/test_txmove: test/test_txmove.c build/txmove_frag.c | build
 	@test "$$(grep -c 'Pmr171ChanUi_TxOff()' build/txmove_frag.c)" = 1 || { echo "txmove: the keyed move's text not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -Itxpolicy -Itxrefuse -DFRAG='"$(abspath build/txmove_frag.c)"' test/test_txmove.c txrefuse/txrefuse.c -o $@
 
+# cw-key-memory: what is keyed while TX comes up goes out late, not lost: cw_gen.c whole, over empty headers, with
+# radio_management.c's requests and HandlePttOnOff and the key lines' glue cut out of the fork's text (test_cwkeep.c)
+CWK_D = $(dir $(RM_SRC))..
+CWK_T = $(if $(wildcard $(RM_SRC)),build/test_cwkeep)
+CWK_H = uhsdr_board.h radio_management.h softdds.h cat_driver.h ui_driver.h uhsdr_digi_buffer.h pmr171_cwtext_glue.h pmr171_txrefuse_glue.h pmr171_vox_glue.h arm_math.h
+test: run-cwkeep
+.PHONY: run-cwkeep
+run-cwkeep: $(CWK_T)
+	$(if $(CWK_T),timeout 120 ./build/test_cwkeep,@echo "cwkeep: skipped, no $(RM_SRC)")
+build/test_cwkeep: test/test_cwkeep.c $(RM_SRC) $(CWK_D)/audio/cw/cw_gen.c $(CWK_D)/audio/cw/cw_gen.h $(CWK_D)/audio/audio_driver.c $(CWK_D)/audio/tx_processor.c $(CWK_D)/pmr171/pmr171_pttpin_glue.c $(CWK_D)/pmr171/pmr171_txprotect_glue.c pttpin/pttpin.c txrefuse/txrefuse.c | build
+	mkdir -p build/cwkeep && for h in $(CWK_H); do : > build/cwkeep/$$h; done && cp $(CWK_D)/audio/cw/cw_gen.c $(CWK_D)/audio/cw/cw_gen.h build/cwkeep/
+	awk '/^const int32_t ptt_debounce_time/{print} /^void RadioManagement_(Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOff|HandlePttOnOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{print} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/cwkeep/rm.c
+	awk '/^_Bool Pmr171PttPin_Held/{p=1} p{print} /^void Pmr171PttPin_Exti/{q=1} q&&/^}/{exit}' $(CWK_D)/pmr171/pmr171_pttpin_glue.c > build/cwkeep/pin.c
+	@test "$$(grep -c 'CwGen_KeysKept' build/cwkeep/rm.c)" = 2 && test "$$(grep -c 'CwGen_KeyAsked' build/cwkeep/pin.c)" = 1 || { echo "cwkeep: the key-up's text not found"; exit 1; }
+	@test "$$(grep -A2 'if (txrx_mode_final == TRX_MODE_RX)' $(RM_SRC) | grep -c 'CwGen_TxEnds();')" = 1 || { echo "cwkeep: the switch to receive no longer tells the keyer"; exit 1; }
+	@test "$$(grep -c 'CwGen_Keep(adb.iq_buf' $(CWK_D)/audio/audio_driver.c)" = 1 && test "$$(grep -c 'CwGen_Keep(adb.iq_buf' $(CWK_D)/audio/tx_processor.c)" = 1 \
+	  && test "$$(grep -c 'signal_active = CwGen_ProcessTx(' $(CWK_D)/audio/tx_processor.c)" = 1 && test "$$(grep -c 'CwGen_DropKept();' $(CWK_D)/pmr171/pmr171_txprotect_glue.c)" = 1 \
+	  || { echo "cwkeep: the audio interrupt or the trip no longer calls the keyer as the test does"; exit 1; }
+	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-unused-parameter -Wno-old-style-declaration -DPMR171_BOARD -DPMR171_CAT -Ibuild/cwkeep -DCW_SRC='"$(abspath build/cwkeep/cw_gen.c)"' \
+	  -DKEEP_RM='"$(abspath build/cwkeep/rm.c)"' -DKEEP_PIN='"$(abspath build/cwkeep/pin.c)"' test/test_cwkeep.c pttpin/pttpin.c txrefuse/txrefuse.c -lm -o $@
+
 # fix-104-1: the key-up's wait for the tuner's relays (RadioManagement_TunerHoldsKeyUp) and the PTT request it
 # keeps (RadioManagement_HandlePttOnOff), cut out of radio_management.c's text and run over stubs
 PTTW_T = $(if $(wildcard $(RM_SRC)),build/test_pttwait)

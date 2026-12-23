@@ -65,6 +65,7 @@ bool Board_PttDahLinePressed(void) { return false; }
 bool CatDriver_CatPttActive(void) { return false; }
 bool CwGen_SenderBusy(void) { return false; }
 void CwGen_AbortSending(void) {}
+void CwGen_DropKept(void) {}
 bool expander_set_bit(stub_expanders_t *e, uint8_t chip, uint8_t bit, uint8_t on) { (void)e; (void)chip; (void)bit; (void)on; return true; }
 void Pmr171TxSwitch_PinsLow(void) {}
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }

@@ -134,6 +134,18 @@ The level is the sound's peak as a share of full scale: at 10, a peak over 10 % 
 
 Don't count on the computer's volume slider, or its mute. The radio offers the computer a USB volume control, and its value doesn't change what VOX hears or what is transmitted. On a computer that leaves the volume to that control, a notification keys the radio at full level however low the slider is. Which computers do that is not known, so try it in step 4 with the slider low. <!-- TX -->
 
+## CW keying
+
+After you press the key, the radio takes about 0.16 seconds to get its carrier up. That figure is from the waits in the code, not from a measurement. What you key in that time is kept and sent once the carrier is there. The whole transmission goes out about 0.16 seconds after your hand, every element whole, with your own spacing. This holds for a straight key and for paddles, and for a press while the radio returns to receive. <!-- TX -->
+
+The CW delay you set (CW, TX-to-RX delay) counts from your last element, not from the radio's. The radio returns to receive when that delay is over and your last element has gone out. A space between words that is longer than both gives you receive between words. The space on the air can then differ from yours by up to about 0.04 seconds. <!-- TX -->
+
+If the radio's tuner has to move a relay first, the transmission is late by that wait as well: up to about 1.2 seconds in all, so the carrier can go on that long after your hand stops. After such a wait the CW delay counts from the last element sent, and the next space you leave can go out shorter by the relay's wait. If you change band or VFO during the wait, what you keyed is dropped. It is also dropped if the radio can't transmit within about 1.4 seconds. The screen then says "TX off: busy, press again". <!-- TX -->
+
+When a key-up is refused, or a protection or an app ends it, nothing you keyed before that is sent later. Press again. <!-- TX -->
+
+The radio makes no sidetone in CW for now. If you listen to yourself on a second receiver, you hear your keying 0.16 seconds late, and paddles are hard to time by that sound. A keyer with its own tone gets around it. All of this came after test.11 and has been tested on a computer, not yet on the radio. <!-- TX -->
+
 ## The tune carrier
 
 Press PTT to stop anything the radio is sending by itself: FT8, FT4, JS8, Olivia, APRS, SSTV, CW, RTTY or PSK text, the CW beacon, A-CALL or a KEYER clip. It ends the whole send, also between two frames or calls. That press doesn't transmit, and while you hold it the screen says "stopped: let go, then press to talk". Let go, then press again to talk. A paddle in CW, and PTT from CAT or the app, stop the send and transmit at once. <!-- TX -->

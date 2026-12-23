@@ -165,11 +165,17 @@ STUB uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor *
  * KeyUpWait, with the settings recorded at the TX switch */
 enum { TXSW_BY_OTHER, TXSW_BY_LINE };
 enum { TXP_OK, TXP_REFUSED_TX_LOCK };
-enum { TXR_TX_LOCK = 1, TXR_TX_DISABLED };
+enum { TXR_TX_LOCK = 1, TXR_TX_DISABLED, TXR_BUSY };
 static uint8_t tx_by = TXSW_BY_OTHER;
 STUB bool RadioManagement_IsTxDisabled(void) { return false; }
 STUB bool Board_PttDahLinePressed(void) { return true; }
 STUB int Pmr171Tuner_KeyWaiting(void) { return 0; }
+STUB bool CwGen_KeysKept(void) { return false; }   /* test_cwkeep */
+STUB bool CwGen_KeptMoved(void) { return false; }
+STUB void CwGen_DropKept(void) { }
+STUB uint32_t __get_PRIMASK(void) { return 0; }
+STUB void __set_PRIMASK(uint32_t v) { (void)v; }
+STUB void __disable_irq(void) { }
 STUB int Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
 STUB void Pmr171TxRefuse_Note(int r) { (void)r; }
 static struct { int n; uint32_t hz, tx_vfo, tone; uint8_t mode, power; bool split, txoff; } keyed_on;

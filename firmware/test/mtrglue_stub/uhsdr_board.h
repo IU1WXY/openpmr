@@ -88,6 +88,7 @@ bool Board_PttDahLinePressed(void);
 bool CatDriver_CatPttActive(void);
 bool CwGen_SenderBusy(void);
 void CwGen_AbortSending(void);
+void CwGen_DropKept(void);
 
 typedef struct { int id; } stub_expanders_t;
 extern stub_expanders_t pmr171_expanders;
