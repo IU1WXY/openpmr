@@ -28,6 +28,8 @@ void AudioDriver_SetProcessingChain(uint8_t m, bool r) { (void)m; (void)r; }
 uint16_t AudioFilter_GetFilterModeFromDemodMode(uint8_t m) { (void)m; return 0; }
 bool AudioFilter_IsApplicableFilterPath(const uint16_t q, const uint16_t fm, const uint8_t p) { (void)q; (void)fm; (void)p; return true; }
 struct rfp_board pmr171_board = { TUN_PMR171, 2 };   /* the known PMR-171 row (rfp_board.c) */
+txsw_cal_t pmr171_txcal = { .ok = 1, .range = 0 };   /* fix-364: the power range the readings came from */
+uint8_t pmr171_watt_w = 50;
 uint8_t pmr171_tot_timer;
 static int split;
 static uint32_t rx_dial, tx_dial;           /* the RX VFO's and the TX VFO's dial */
@@ -298,6 +300,20 @@ int main(void)
     CHECK(pmr171_low_power == 0 && fl > 1 && Pmr171Tuner_PowerFloor() == fl, "Low power off: the floor is the band's tune step");
     pmr171_low_power = 1;
     CHECK(Pmr171Tuner_PowerFloor() == 0, "Low power on: no floor");
+    /* fix-364: Watt protection wins (40 m's step 14 gave 4.3 W); only the board variant and power range measured */
+    pmr171_low_power = 0;
+    for (unsigned w = 1; w <= 50; w++) {
+        pmr171_watt_w = (uint8_t)w; step_now = (uint8_t)(fl - 1u);
+        CHECK(Pmr171Tuner_PowerFloor() == (w * 10u >= tn.lay->tune_dw[tun_band(RadioManagement_GetTXDialFrequency())] ? fl : 0), "the limit wins");
+        CHECK(Pmr171Tuner_LowPowerNote() != NULL, "any limit: a step under the tuner's lowest, the note");
+    }
+    const uint8_t va = pmr171_board.a;
+    for (unsigned a = 0; a < 5; a++) for (unsigned r = 0; r < 3; r++) for (int ok = 0; ok < 2; ok++) {
+        pmr171_board.a = (uint8_t)a; pmr171_txcal.range = (uint8_t)r; pmr171_txcal.ok = ok;
+        CHECK((Pmr171Tuner_PowerFloor() != 0) == (a == 2 && r == 0 && ok) && (Pmr171Tuner_LowPowerNote() != NULL) == (a == 2 && r == 0 && ok),
+              "the floor on variant 2, range 0, read, only");
+    }
+    pmr171_board.a = va; pmr171_txcal.range = 0; pmr171_txcal.ok = 1;
     for (pmr171_low_power = 0; pmr171_low_power < 2; pmr171_low_power++) {
         step_now = (uint8_t)(fl - 1u);
         CHECK(Pmr171Tuner_LowPowerNote() != NULL, "a step under the floor: the note");
@@ -319,14 +335,14 @@ int main(void)
     step_kept = 6; step_now = 2;
     CHECK(raised_note() == NULL, "AM's step 2: nothing is raised");
     step_now = fl;
-    CHECK(raised_note() != NULL && raised_note() == NULL, "another kept step: said once");
-    step_kept = 5;
-    CHECK(raised_note() == NULL, "the first again: not said");
+    CHECK(raised_note() == NULL, "another kept step on the same band: said already");
+    raised_said = ~(1u << tun_band(RadioManagement_GetTXDialFrequency()));
+    CHECK(raised_note() != NULL && raised_note() == NULL, "said on every other band: said here once");
     step_kept = fl; raised_said = 0;
     CHECK(raised_note() == NULL, "at the floor: nothing to say");
     step_kept = 5; pmr171_low_power = 1;
     CHECK(raised_note() == NULL, "Low power on: not raised");
-    pmr171_low_power = 0; watts_on = 1; pmr171_pwr_w = 10; watts_floor = 42;
+    pmr171_low_power = 0; raised_said = 0; watts_on = 1; pmr171_pwr_w = 10; watts_floor = 42;
     rn = raised_note();
     CHECK(rn != NULL && !strcmp(rn, "Power 4.2 W: tuner's lowest") && raised_note() == NULL, "watts: the floor's watts, said once");
     watts_on = 0; pmr171_pwr_w = 0; step_now = 0; step_kept = 0; raised_said = 0;

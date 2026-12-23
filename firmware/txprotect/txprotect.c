@@ -555,6 +555,11 @@ int txpr_power_fresh(uint8_t *level, uint8_t *done, int steps)
     return 1;
 }
 
+_Bool txpr_power_safe(uint8_t level, uint8_t done, int steps)
+{
+    return steps && (done < 2u || level >= (done == 2u ? TXPR_STOCK_STEPS : TXPR_POWER_STEPS));
+}
+
 int txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int steps)
 {
     if (!steps || *done >= TXPR_MARK_STEPS)

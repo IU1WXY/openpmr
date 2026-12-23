@@ -20,7 +20,7 @@
 #include "radio_management.h"
 #ifdef PMR171_BOARD
 #include "txprotect.h"
-#include "tuner.h"   // tuner-floor: tun_floor_hold
+#include "tuner.h"   // tuner-floor: tun_floor_use
 #include "pmr171_tuner_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #endif
@@ -389,9 +389,11 @@ bool RadioManagement_SetPowerStep(uint8_t step)
         return false;
     }
     const uint8_t top = RadioManagement_PowerStepTop();   /* steps-30-fix (L3): 25 where 26-30 add no drive */
-    /* tuner-floor: no floor while a tune's own level or a protection's holds the step (PowerStepUse): kept as asked */
-    const uint8_t fl = Pmr171Tuner_PowerFloor();
-    const uint8_t st = tun_floor_hold(RadioManagement_PowerStepUse(1u) >= fl ? fl : 0u, top, RadioManagement_PowerStepSet(), step);
+    /* fix-364: kept as asked, the tuner's floor only on the step in use (PowerStepUse), so each band has its own. The step
+     * in use set back by a program that read it in STATE: the kept step under it stays */
+    const uint8_t set = RadioManagement_PowerStepSet();
+    uint8_t st = step < 1u ? 1u : top != 0u && step > top ? top : step;
+    if (set < st && RadioManagement_PowerStepUse(set) == st) st = set;
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - st));
     return true;
 #else
@@ -442,7 +444,9 @@ uint8_t RadioManagement_PowerStep(void)
 #ifdef PMR171_BOARD
     if (set != 0 && pmr171_step_now != 0)
     {
-        return pmr171_step_now < set ? pmr171_step_now : set;
+        /* fix-364: unkeyed, worked out for the TX band now: a split onto another band makes no SetPowerLevel call */
+        const uint8_t now = ts.txrx_mode == TRX_MODE_TX ? pmr171_step_now : RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());
+        return now < set ? now : set;
     }
 #endif
     return set;

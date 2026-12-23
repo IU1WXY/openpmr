@@ -528,24 +528,31 @@ static const char *save_record(void);
 
 uint8_t pmr171_low_power;   /* tuner-floor: EEPROM_PMR171_LOW_POWER, 0: the floor holds */
 
+/* fix-364: for this board's variant and power range (0xFF: not read, no floor) and a watt limit */
+static uint8_t floor_at(uint32_t hz, uint8_t watt_w)
+{
+    return tun_floor_step(tn.lay, pmr171_board.a, pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu, watt_w, hz);
+}
+
 uint8_t Pmr171Tuner_PowerFloor(void)
 {
-    return pmr171_low_power ? 0u : tun_floor_step(tn.lay, RadioManagement_GetTXDialFrequency());
+    /* fix-364: the user's Watt protection wins: no floor that goes over it, in steps, in watts or on a tune */
+    return pmr171_low_power ? 0u : floor_at(RadioManagement_GetTXDialFrequency(), pmr171_watt_w);
 }
 
 const char *Pmr171Tuner_LowPowerNote(void)
 {
     const uint32_t hz = RadioManagement_GetTXDialFrequency();
-    const uint8_t fl = tun_floor_step(tn.lay, hz);
+    const uint8_t fl = floor_at(hz, 0xFFu);   /* the tuner's lowest, also where Watt protection keeps it unused */
     if (fl != 0u && Pmr171EepromCal_PwrWOn(hz)) {   /* power in watts: the figure is the power, not the step */
         const uint16_t dw = Pmr171EepromCal_PwrWFloor(hz, fl);
-        return pmr171_low_power && pmr171_pwr_w < dw ? tun_floor_note(2u, 1u) : NULL;
+        return Pmr171Tuner_PowerFloor() == 0u && pmr171_pwr_w < dw ? tun_floor_note(2u, 1u) : NULL;
     }
     /* by the mode now, not the last key-up's step: AM in steps drives at step 2 whatever is set */
     return tun_floor_note(fl, RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet()));
 }
 
-/* tuner-floor: said once since the start for each kept step (bit 0: watts) the floor raises; NULL nothing to say */
+/* tuner-floor: said once a band (its bit, tun_band) since the start when the floor raises the power; NULL nothing to say */
 static uint32_t raised_said;
 static const char *raised_note(void)
 {
@@ -554,9 +561,9 @@ static const char *raised_note(void)
     const uint8_t fl = Pmr171Tuner_PowerFloor(), set = RadioManagement_PowerStepSet();
     const int w = fl != 0u && Pmr171EepromCal_PwrWOn(hz);
     const uint16_t dw = w ? Pmr171EepromCal_PwrWFloor(hz, fl) : 0u;
-    if (fl == 0u || (w ? pmr171_pwr_w >= dw : set == 0u || set >= fl || set > 31u || RadioManagement_PowerStepDrive(set) < fl))
+    if (fl == 0u || (w ? pmr171_pwr_w >= dw : set == 0u || set >= fl || RadioManagement_PowerStepDrive(set) < fl))
         return NULL;   /* AM in steps: held at step 2, nothing is raised */
-    const uint32_t bit = 1ul << (w ? 0u : set);
+    const uint32_t bit = 1ul << tun_band(hz);   /* a floor: a tuner band */
     if (raised_said & bit)
         return NULL;
     raised_said |= bit;

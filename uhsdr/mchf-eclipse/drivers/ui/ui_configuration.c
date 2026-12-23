@@ -1646,6 +1646,7 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         else
         {
             uint8_t lvl = ts.power_level, tune = ts.tune_power_level;   /* ts is volatile */
+            if (txpr_power_safe(lvl, pmr171_pwr_steps, steps)) { pmr171_low_power = 1; }   /* fix-364: step 1 is used, not the tuner's lowest */
             if (txpr_power_store_step(&lvl, &tune, &pmr171_pwr_steps, steps)) { ts.power_level = lvl; ts.tune_power_level = tune; }
         }
         ts.power_level = txpr_level_held(ts.power_level, steps);   /* tx-review-5 finding 5: a stored 25 is step 1 in steps */

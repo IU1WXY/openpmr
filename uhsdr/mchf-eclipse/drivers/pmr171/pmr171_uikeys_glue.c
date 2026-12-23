@@ -622,11 +622,12 @@ static bool panel_set(unsigned i)
     else if (r->src == UK_SRC_PWR)
     {   /* pa-panel: the link's STATE_SET setter, then what the radio took */
         const uint8_t ask = (uint8_t)st.val[st.panel][i];
-        (void)RadioManagement_SetPowerStep(ask);
+        const bool under = RadioManagement_PowerStepUse(ask) > ask;   /* fix-364: turned down at the tuner's lowest: */
+        (void)RadioManagement_SetPowerStep(under ? 1u : ask);         /* "the lowest" kept, each band's own */
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
         const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor */
         if (low != NULL) st.msg = low;
-        else if (ask < RadioManagement_PowerStepShown()) st.msg = "The tuner's lowest power here";
+        else if (under) st.msg = "Tuner's lowest; see Low power";
     }
     else if (r->src == UK_SRC_RXO)
     {   /* dead-keys: the offset, to 20 Hz; RIT heard at once, XIT at the next key-up (every TX check sees it) */

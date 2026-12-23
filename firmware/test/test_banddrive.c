@@ -11,7 +11,7 @@ uint8_t tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);
 uint8_t RadioManagement_PowerStepUse(uint8_t set);
 uint8_t RadioManagement_PowerStepDrive(uint8_t set);
 static struct { bool high_vswr_detected; } swrm;
-uint8_t tun_floor_hold(uint8_t floor, uint8_t top, uint8_t set, uint8_t ask);   /* tuner.h: its txprotect.h clashes with the stubs */
+/* tuner.h: its txprotect.h clashes with the stubs */
 #include "eepromcal.h"   /* steps-30-fix-5: the real step tops and step in effect */
 
 static int fails;
@@ -277,7 +277,7 @@ int main(void)
         const uint8_t top = RadioManagement_PowerStepTop();
         ts.power_level = PMR171_POWER_STEPS - 15;
         UiAction_ChangePowerLevel();
-        CHECK(ts.power_level == PMR171_POWER_STEPS - 14);
+        CHECK(ts.power_level == PMR171_POWER_STEPS - 1);   /* fix-364: "the lowest", each band's own */
         UiAction_ChangePowerLevel();
         CHECK(ts.power_level == PMR171_POWER_STEPS - top);
         ts.power_level = PMR171_POWER_STEPS - 8;

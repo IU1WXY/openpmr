@@ -106,22 +106,36 @@ int main(void)
     board(1, DEMOD_USB);
     CHECK(RadioManagement_PowerIsHigh());                 /* a 25-top board shows H at 25 */
     CHECK(RadioManagement_SetPowerStep(24) && !RadioManagement_PowerIsHigh());
-    /* tuner-floor: under the floor asked (the PA panel, the links, CAT): the floor kept and driven */
+    /* tuner-floor, fix-364: under the floor asked (a link, CAT): kept as asked, driven and shown at the floor of the band */
     board(2, DEMOD_USB);
     CHECK(RadioManagement_SetPowerStep(20));
     tun_floor = 14;
-    CHECK(RadioManagement_SetPowerStep(3) && RadioManagement_PowerStepSet() == 14 && pmr171_step_now == 14);
-    CHECK(RadioManagement_SetPowerStep(15) && RadioManagement_PowerStepSet() == 15 && pmr171_step_now == 15);
-    /* a kept 5 (the store, a channel, the VFO's own, a tune's end): driven and shown at 14, 5 still kept */
+    CHECK(RadioManagement_SetPowerStep(5) && RadioManagement_PowerStepSet() == 5 && pmr171_step_now == 14);
+    CHECK(RadioManagement_PowerStepShown() == 14 && RadioManagement_PowerStep() == 14 && !ts.power_modified);
+    CHECK(RadioManagement_SetPowerStep(3) && RadioManagement_PowerStepSet() == 3 && pmr171_step_now == 14);
+    tun_floor = 9;                                        /* the next band's own floor, never the last one's; shown before a key-up */
+    CHECK(RadioManagement_PowerStepUse(3) == 9 && RadioManagement_PowerStep() == 9 && RadioManagement_PowerStepShown() == 9);
+    CHECK(RadioManagement_SetPowerStep(3) && pmr171_step_now == 9);
+    tun_floor = 14;                                       /* a split onto the first band, no SetPowerLevel call: 14 at once */
+    CHECK(RadioManagement_PowerStep() == 14);
+    CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 3);    /* STATE's step put back: 3 still kept */
+    CHECK(RadioManagement_SetPowerStep(15) && RadioManagement_PowerStepSet() == 15 && pmr171_step_now == 15);   /* up from the step in use */
+    CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 14);   /* down to it: kept as 14 */
+    CHECK(RadioManagement_SetPowerStep(0) && RadioManagement_PowerStepSet() == 1);
     RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
-    CHECK(RadioManagement_PowerStepSet() == 5 && pmr171_step_now == 14 && RadioManagement_PowerStepShown() == 14 && RadioManagement_PowerStep() == 14);
-    CHECK(!ts.power_modified);
-    CHECK(RadioManagement_SetPowerStep(4) && RadioManagement_PowerStepSet() == 5 && pmr171_step_now == 14);   /* no change: 5 kept */
-    tun_floor = 0;                                        /* Low power on: 5 is back */
+    tun_floor = 0;                                        /* Low power on, or a Watt protection under the floor's watts: 5 */
+    CHECK(RadioManagement_PowerStep() == 5);
     RadioManagement_SetPowerLevel(&b40, (power_level_t)ts.power_level);
     CHECK(pmr171_step_now == 5 && RadioManagement_PowerStepShown() == 5);
-    tun_floor = 14;                                       /* the user's change: 14 asked is kept as 14 */
-    CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 14);
+    tun_floor = 14;
+    /* fix-364: a tune "as TX power" is the TX power in use, floor included; a tune's own level is not raised */
+    ts.txrx_mode = TRX_MODE_TX; tuning = 1; ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT;
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    CHECK(pmr171_step_now == 14 && RadioManagement_PowerStep() == 14);
+    tun_floor = 0;                                        /* the floor over the Watt protection: the step set */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    CHECK(pmr171_step_now == 5);
+    tun_floor = 14; tuning = 0; ts.txrx_mode = TRX_MODE_RX;
     /* a protection's level and a tune's own are never raised */
     RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
     ts.txrx_mode = TRX_MODE_TX;

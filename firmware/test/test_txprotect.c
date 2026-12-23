@@ -1690,6 +1690,17 @@ int main(void)
         CHECK(txpr_step_set(l, 1) == 1, "a failed read in a 1-25 store: step %u", txpr_step_set(l, 1));
     }
     CHECK(txpr_level_held(TXPR_LEVEL_NOT_READ, 0) < TXPR_OLD_LEVELS, "a failed read not in steps: a UHSDR level");
+    /* fix-364: a step 1 the load chose (Low power goes on, so it is used), never one the user set */
+    for (unsigned done = 0; done < 256; done++) for (unsigned l = 0; l < 256; l++) {
+        uint8_t lv = (uint8_t)l, t = TXPR_TUNE_AS_TX, d = (uint8_t)done;
+        const _Bool safe = txpr_power_safe(lv, d, 1);
+        (void)txpr_power_store_step(&lv, &t, &d, 1);
+        const unsigned top = done == 2 ? 25 : 30;
+        CHECK(safe == (done < 2 || l >= top) && (!safe || txpr_step_set(txpr_level_held(lv, 1), 1) == 1), "safe step: mark %u level %u", done, l);
+        CHECK(!txpr_power_safe((uint8_t)l, (uint8_t)done, 0), "not in steps");
+    }
+    CHECK(txpr_power_safe(TXPR_LEVEL_NOT_READ, TXPR_MARK_STEPS, 1) && !txpr_power_safe(29, TXPR_MARK_STEPS, 1) && !txpr_power_safe(24, 2, 1),
+          "not read: safe; the user's own step 1, this build's or a 1-25 build's: not");
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }
