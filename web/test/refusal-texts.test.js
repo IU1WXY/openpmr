@@ -59,6 +59,7 @@ test('refusal texts: the codes the open pull requests add have a text (63 #255, 
 });
 
 test('refusal texts: a code with no text shows its number', () => {
+  assert.match(O.txCheckText(75), /^FreeDV 700D is shut: turn off /);   // #382
   assert.equal(O.txCheckText(2), 'TX lock on');
   assert.equal(O.txCheckText(57), O.TX_CHECKS_MORE[57]);
   assert.equal(O.txCheckText(200), 'check 200');

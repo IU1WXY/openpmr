@@ -142,6 +142,8 @@ int main(void)
     /* dead-settings: CW practice on: 60, its own text */
     CHECK(txr_wire(TXR_PRACTICE) == 60 && !strcmp(txr_text(TXR_PRACTICE), "TX off: CW practice"));
     CHECK(txr_wire(TXR_CHAN_TX_OFF) == 64 && !strcmp(txr_text(TXR_CHAN_TX_OFF), "TX off: set off for channel") && txr_screen(TXR_CHAN_TX_OFF));
+    CHECK(txr_wire(TXR_FDV_SHUT) == 75 && !strcmp(txr_text(TXR_FDV_SHUT), "TX off: 700D shut, use 1600")
+          && txr_screen(TXR_FDV_SHUT));   /* flash-700d */
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
     /* cat-tx-idle: a quiet USB FT-817 CAT key-up: 69, its own text on the screen */

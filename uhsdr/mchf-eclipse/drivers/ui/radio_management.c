@@ -67,6 +67,7 @@
 #ifdef PMR171_BOARD
 #ifdef PMR171_CAT
 #include "pmr171_hop_glue.h"
+#include "pmr171_fdv.h"
 #include "pmr171_crypt_clear.h"
 #endif
 #include "pmr171_txrefuse_glue.h"
@@ -1860,6 +1861,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             CatDriver_DropPtt();
             why = TXR_CRYPT; // the reason in the strip
         }
+#ifdef USE_FREEDV
+        else if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV && !Pmr171Fdv_Ready()) // flash-700d: 700D without its codebooks; nothing keys
+        {
+            tx_ok = false;
+            ts.ptt_req = false;
+            CatDriver_DropPtt();
+            why = Pmr171Fdv700_Why() ? TXR_FDV_SHUT : TXR_BUSY; // shut, or the pass before it opens
+        }
+#endif
 #endif
         if (!tx_ok)
         {

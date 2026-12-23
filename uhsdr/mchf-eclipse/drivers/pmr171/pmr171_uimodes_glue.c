@@ -376,6 +376,8 @@ static void fdv_status(bool force)
     char b[40], sig[sizeof shown_stats];
     if (fdv_now.tx)
         snprintf(b, sizeof b, "TX  %s  mic", fdv_sub());
+    else if (fdv_now.shut)
+        snprintf(b, sizeof b, "%s can't open: %s", fdv_sub(), fdv_now.shut);
     else
         snprintf(b, sizeof b, "SNR %d dB  BER %u.%02u  %s", fdv_now.snr, fdv_now.ber_x100 / 100u, fdv_now.ber_x100 % 100u, fdv_sub());
     snprintf(sig, sizeof sig, "%u%u%s", (unsigned)fdv_now.sync, (unsigned)s.scroll, b);
