@@ -144,8 +144,10 @@ static void press(pttpin_line_t line, _Bool held, _Bool old)
     if (act & PTTPIN_DO_TX)
         (line == PTTPIN_LINE_PTT ? RadioManagement_Request_TxOnLine      /* vu-exp2: the paddle keeps */
                                  : RadioManagement_Request_TxOnPaddle)(); /* the last source; the TX checks run at the switch, before anything keys */
+#ifndef PMR171_RX_ONLY
     if (line != PTTPIN_LINE_PTT && (act & PTTPIN_DO_TX))
         CwGen_PaddleTap(line == PTTPIN_LINE_DAH);   /* RTTY and PSK: a tap shorter than the key-up is sent too */
+#endif
     if (act & PTTPIN_DO_DAH)
         CwGen_DahIRQ();
     if (act & PTTPIN_DO_DIT)

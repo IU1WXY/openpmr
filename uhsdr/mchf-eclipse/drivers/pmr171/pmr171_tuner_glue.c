@@ -1055,5 +1055,9 @@ void        Pmr171Tuner_LoadMatches(void) { }
 int         Pmr171Tuner_ClearMemory(int slot) { (void)slot; return 0; }
 int         Pmr171Tuner_ClearWhy(int slot) { (void)slot; return TUN_CLR_NO_TUNER; }
 int         Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s) { (void)k; memset(s, 0, sizeof *s); return 0; }
+uint8_t     pmr171_low_power;   /* kept for the settings store and the Low power row; no floor here */
+uint8_t     Pmr171Tuner_PowerFloor(void) { return 0; }
+const char *Pmr171Tuner_LowPowerNote(void) { return NULL; }
+void        Pmr171Tuner_RaisedSaid(void) { }
 
 #endif
