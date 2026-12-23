@@ -1908,6 +1908,11 @@ static void k_rt_b(void)   /* M2: a B the program set is kept; one read back is 
     (void)tell_b(vfo_other.dial_value);
     glue_set_freq(14076000u, 147120000u);
     CHECK(vfo_other.dial_value == 147120000u);
+    rs_fresh(true, false, false);                                   /* B set with split off, polled, then the VFO's own A */
+    glue_set_freq(146520000u, 14080000u);
+    (void)tell_b(vfo_other.dial_value);
+    glue_set_freq(OWN_HZ, 14080000u);
+    CHECK(cui.on == CHANUI_ON_NONE && vfo_other.dial_value == 14080000u);
 }
 static void rt_op(int o)
 {
@@ -1979,6 +1984,13 @@ static void k_rt_first(void)   /* M3: one set in a scan, then a frequency: on th
     CHECK(cui.on == CHANUI_ON_NONE && ts.power_level == 3 && !split_on);
     r_freq(14076000u);
     CHECK(ts.power_level == 3);
+    rs_fresh(false, true, false);                                   /* another channel recalled since: its power stays behind */
+    EXT[9][0] = CHANUI_EXT_VERSION; EXT[9][CHANUI_EXT_POWER] = 4u;
+    cat_power((power_level_t)4);
+    key(KEYS_EV_SHORT, KEY_UP); tick();
+    CHECK(cui.on == 9 && ts.power_level == 1);
+    r_freq(14076000u);
+    CHECK(cui.on == CHANUI_ON_NONE && ts.power_level == 3);
 }
 static void k_rt_back(void)   /* a poll, or what was read written back, ends no scan; a refused tone neither */
 {
