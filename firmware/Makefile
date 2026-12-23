@@ -498,6 +498,24 @@ build/test_cwstop: test/test_cwstop.c $(wildcard test/cwstop_stub/*.h) $(CWSTOP_
 	cp $(CWSTOP_DIGI) build/cwstop_digi.c
 	cp $(CWSTOP_TXT) build/cwstop_cwtext.c
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/cwstop_cwgen.c)"' -DCS_DIGI='"$(abspath build/cwstop_digi.c)"' -DCS_CWTEXT='"$(abspath build/cwstop_cwtext.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(CWSTOP_X) test/test_cwstop.c cwtext/cwtext.c -lm -o $@
+# fix-368-3: the end of an RTTY or PSK over and the PTT over a carrier, with the real modulators too
+PTTO_PSK ?= $(dir $(RM_SRC))../audio/psk.c
+PTTO_T = $(if $(wildcard $(PTTO_PSK)),build/test_pttover)
+run-pttstop: run-pttover
+.PHONY: run-pttover
+run-pttover: $(PTTO_T)
+	$(if $(PTTO_T),timeout 120 ./build/test_pttover,@echo "pttover: skipped, no $(PTTO_PSK)")
+build/test_pttover: test/test_pttover.c $(wildcard test/cwstop_stub/*.h test/pttover_stub/*.h) $(CWSTOP_CW) $(CWSTOP_DIGI) $(CWSTOP_TXT) $(PTTO_PSK) $(dir $(PTTO_PSK))rtty.c $(dir $(PTTS_SRC))pmr171_oproto_glue.c $(KEYUP) cwtext/cwtext.c pttpin/pttpin.c | build
+	cp $(CWSTOP_CW) build/pttover_cwgen.c
+	cp $(CWSTOP_DIGI) build/pttover_digi.c
+	cp $(CWSTOP_TXT) build/pttover_cwtext.c
+	{ echo "#include \"uhsdr_board.h\""; echo "#include \"arm_math.h\""; cat $(PTTO_PSK); } > build/pttover_psk.c
+	{ echo "#include \"arm_math.h\""; cat $(dir $(PTTO_PSK))rtty.c; } > build/pttover_rtty.c
+	awk '/^static void radio\(/{p=1;next} p&&/^[{]/{next} p{print} p&&/tx_req =/{exit}' $(dir $(PTTS_SRC))pmr171_oproto_glue.c > build/pttover_radio.c
+	@grep -q 'r->tx_req' build/pttover_radio.c || { echo "pttover: radio() not found in pmr171_oproto_glue.c"; exit 1; }
+	$(CC) $(CFLAGS) -O2 -DPMR171_BOARD -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Idecrx -c build/pttover_psk.c -o build/pttover_psk.o
+	$(CC) $(CFLAGS) -O2 -DPMR171_BOARD -DUSE_RTTY_PROCESSOR -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Idecrx -c build/pttover_rtty.c -o build/pttover_rtty.o
+	$(CC) $(CFLAGS) -O2 -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/pttover_cwgen.c)"' -DCS_DIGI='"$(abspath build/pttover_digi.c)"' -DCS_CWTEXT='"$(abspath build/pttover_cwtext.c)"' -DPO_RADIO='"$(abspath build/pttover_radio.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(PTTO_X) test/test_pttover.c build/pttover_psk.o build/pttover_rtty.o decrx/pskrx.c decrx/cwrx.c cwtext/cwtext.c -lm -o $@
 build/test_pttstop_glue: test/test_pttstop_glue.c $(wildcard test/pttstop_stub/*.h) $(PTTS_SRC) $(RM_SRC) $(PTTP) | build
 	awk '/ptt_req && Pmr171PttStop_Drops/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttstop_gate.c
 	@grep -q 'ptt_req = false' build/pttstop_gate.c || { echo "pttstop: the PTT handler's gate not found in $(RM_SRC)"; exit 1; }

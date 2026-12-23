@@ -69,6 +69,19 @@ static bool ky_tune(bool on);
 #define Pmr171Oproto_PttActive() 0
 #define Pmr171PttPin_Raw(line) ky_line
 #define PTTPIN_LINE_PTT 0
+#define Pmr171PttStop_TuneKeyUp ky_tune_keyup
+#define Pmr171PttStop_Program ky_program
+#define Pmr171PttStop_Carrier ky_carrier
+#define Pmr171PttStop_ProgramWaits ky_program_waits
+#define Pmr171Tuner_CwHeld() false
+#define Pmr171SwrSweep_CwHeld() false
+#define Pmr171TxRefuse_Note(x) ((void)0)
+#define CatDriver_DropPtt() ((void)(ky_cat = false))
+#define RadioManagement_Request_TxOnCat() ((void)(ts.ptt_req = true, ky_tx_by = 2))
+#define RadioManagement_Request_TxOnLine() ((void)(ts.ptt_req = true, line_tx = true, ky_tx_by = TXSW_BY_LINE))
+#define RadioManagement_Request_TxOnPaddle() ((void)(ts.ptt_req = true, ky_tx_by = TXSW_BY_PADDLE))
+#define Board_DitLinePressed() false
+static int ky_tx_by;
 #define Pmr171PttStop_Press ky_press
 #define Pmr171PttStop_Taken ky_taken
 #define Pmr171PttStop_Drops ky_drops
@@ -123,19 +136,17 @@ static void ky_psk_set(int s) { ky_psk = s; ky_post = now_ms; }
 
 #define tx_by ky_tx_by
 #define TXSW_BY_LINE 1
-static int ky_tx_by;
+#define TXSW_BY_PADDLE 3
+#define CwGen_TxOff() ((void)0)
 #define CwGen_KeysKept() false                             /* #373's kept CW keys: test_cwkeep and test_cwstop have them */
 #define CwGen_KeptMoved() false
 #define CwGen_DropKept() ((void)0)
 static volatile bool line_tx;                              /* as RadioManagement_Request_TxOn and TxOnLine keep it */
 #define RadioManagement_SwitchTxRx ky_switch
 #define RadioManagement_IsTxDisabled() false
-#define Pmr171Tuner_CwHeld() false
-#define Pmr171SwrSweep_CwHeld() false
 #define Pmr171ChanUi_KeyUpWait() false
 #define Pmr171Tuner_KeyWaiting() false
 #define Pmr171Vox_Holding() false
-#define Pmr171TxRefuse_Note(x) ((void)0)
 #define Board_PttDahLinePressed() (ky_line && !ky_taken())
 #define is_demod_rtty() (ky_mode == 1)
 #define is_demod_psk() (ky_mode == 2)
@@ -143,6 +154,7 @@ static volatile bool line_tx;                              /* as RadioManagement
 #define Psk_Modulator_SetState(s) ky_psk_set(s)
 #define PSK_MOD_ACTIVE KY_PSK_ON
 #define PSK_MOD_POSTAMBLE KY_PSK_POST
+#define PSK_MOD_INACTIVE KY_PSK_POST
 #define RadioManagement_HandlePttOnOff ky_handler
 #include KY_HANDLER
 

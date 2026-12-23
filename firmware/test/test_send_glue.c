@@ -558,10 +558,10 @@ static void test_key_ups(void)
 {
     ky_skip = 17;
     ky_steps("FT8", st_ft8, ft8_pass);
-    KY_CHECK(ft8_stop() == FXR_S_OTHER, "FT8 says a PTT stopped it, not a trip: %u", ft8_stop());
+    KY_CHECK(ft8_stop() == FXR_S_PTT, "FT8 says a PTT stopped it, not a trip: %u", ft8_stop());
     ky_steps("FT4", st_ft4, ft8_pass);
     ky_steps("JS8", st_js8, ft8_pass);
-    KY_CHECK(RUN.stop == JS8R_S_OTHER, "JS8 says a PTT stopped it, not a trip: %u", RUN.stop);
+    KY_CHECK(RUN.stop == JS8R_S_PTT, "JS8 says a PTT stopped it, not a trip: %u", RUN.stop);
     pmr171_ft8_mode = 0;
     pass(100);
 }

@@ -89,6 +89,13 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171Tuner_Busy() 0
 #define Pmr171SwrSweep_Running() 0
 #define RadioManagement_Tune(x) (x)
+#define Pmr171Tuner_CwHeld() false
+#define Pmr171SwrSweep_CwHeld() false
+#define Pmr171TxRefuse_Note(x) ((void)0)
+#define CatDriver_DropPtt() ((void)(cat_ptt = false))
+#define RadioManagement_Request_TxOnCat() RadioManagement_Request_TxOn()
+#define RadioManagement_Request_TxOnLine() RadioManagement_Request_TxOn()
+#define RadioManagement_Request_TxOnPaddle() RadioManagement_Request_TxOn()
 #define taken s_taken
 #define up_ms s_up
 #define sent_ms s_sentms
@@ -129,21 +136,20 @@ static int ups; static uint32_t t_tx;
 static void RadioManagement_SwitchTxRx(int m, bool tune) { (void)tune; if (m == TRX_MODE_RX) CS_TXENDS();  if (m == TRX_MODE_TX) { for (int i = 0; i < 16; i++) ms1(); ups++; t_tx = now_ms; } ts.txrx_mode = (uint8_t)m; }
 #define tx_by h_tx_by
 #define TXSW_BY_LINE 1
+#define TXSW_BY_PADDLE 3
 static int h_tx_by;
 #define RadioManagement_IsTxDisabled() false
-#define Pmr171Tuner_CwHeld() false
-#define Pmr171SwrSweep_CwHeld() false
 #define Pmr171ChanUi_KeyUpWait() false
 #define Pmr171Tuner_KeyWaiting() false
 #define Pmr171Vox_Holding() false
 #define Pmr171Ft8_Holding() false
 #define Pmr171Aprs_Holding() false
 #define Pmr171Keyer_Holding() 0
-#define Pmr171TxRefuse_Note(x) ((void)0)
 #define Psk_Modulator_GetState() 0
 #define Psk_Modulator_SetState(s) ((void)0)
 #define PSK_MOD_ACTIVE 1
 #define PSK_MOD_POSTAMBLE 2
+#define PSK_MOD_INACTIVE 3
 static volatile bool line_tx;
 #include KY_HANDLER
 static uint32_t h10;
