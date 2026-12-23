@@ -1560,6 +1560,8 @@ static void link_drop_ptt(struct oproto_link *l, uint8_t reason, bool tell)
     if (tell) link_ptt_state(l, -1, 0, reason, 0);
 }
 
+bool oproto_link_near(uint8_t kind) { return kind == OPL_USB || kind == OPL_BT; }
+
 static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t n)
 {
     struct oproto_link *l = ctx;
@@ -1616,9 +1618,9 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
         link_error(l, OPE_LINK_REFUSED, type, seq, 0);
         return;
     }
-    if (type == OP_RESTART && l->kind != OPL_USB) {   /* the cable's own client alone. A RESTART relayed over the cable for a
-                                                         guest (RELAY, #269) must be refused here too (review-358 M3) */
-        link_error(l, OPE_LINK_REFUSED, type, seq, OPROTO_WHY_OWN_CABLE);
+    if (type == OP_RESTART && !oproto_link_near(l->kind)) {   /* a RESTART relayed over a near link for a guest
+                                                                 (RELAY, #269) must be refused here too (review-358 M3) */
+        link_error(l, OPE_LINK_REFUSED, type, seq, OPROTO_WHY_NOT_NEAR);
         return;
     }
     if (type == OP_PTT) {

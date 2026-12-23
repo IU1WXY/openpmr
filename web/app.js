@@ -131,6 +131,8 @@
     const n = parseInt(window.prompt('Radios on USB:\n' + list + '\nConnect to which one?', '1'), 10);
     return ports[n - 1];
   }
+  let look = null, dropped = null; // fix-358-2: when this session's radio started, and the look and port of one whose link dropped
+  let cameBack = '';   // ' restarted and is' when the radio did while its link was down
   let lastPort = null; // the serial port last used (its USB ids and serial number), so the page finds it again after a restart
   // opts.quiet (a reconnect after a restart): no "Connecting" and no failure line; the failure is kept for why()
   async function connect(useDemo, port, opts = {}) {
@@ -189,7 +191,12 @@
         if (window.pmrViews) window.pmrViews.connected(session);
         if (demo && DEMO_STARTS_WITH_CONTROL) { demo.acceptNext = true; await session.askControl(); }
       });
-      say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.'
+      const s = session, port = transport.port || null;
+      look = app && !demo ? await R.startLook(s) : null;
+      if (session !== s) return;   // dropped meanwhile: closed() has said so
+      cameBack = dropped && look && (port === dropped.port || R.same(dropped.port, port)) && R.restarted(dropped.look, look) ? ' restarted and is' : '';
+      if (look) { look.port = port; dropped = null; }
+      say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.' + (cameBack && ' The radio restarted while the link was down.')
         : 'Connected to the radio\'s updater on the ' + transport.label + '. An update that was under way carries on. If the radio shows OPENPMR RESCUE, press Update the radio.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
@@ -240,7 +247,9 @@
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
     txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
-    const again = why === 'lost' && !hush && !demo && !!lastPort;   // app-replug: back by itself when the radio is back
+    const again = why === 'lost' && !hush && !demo && R.findable(lastPort);   // app-replug: back by itself when the radio is back
+    if (why === 'lost' && look) dropped = { look, port: look.port };
+    look = null;
     stopTicker();
     if (window.pmrFwNotice) window.pmrFwNotice.closed();
     ui.drops.textContent = ''; ui.drops.hidden = true;
@@ -255,15 +264,13 @@
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1;
     enableControls();
-    if (!hush) say(why !== 'lost' ? 'Disconnected.' : again
-      ? 'The link to the radio dropped. Transmit was stopped. It reconnects by itself when the radio is back, or press Connect; Disconnect stops that.'
-      : 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.');
+    if (!hush) say(why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again));
     if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
       const me = auto = { stopped: false };
       R.rejoin({ had, why, reconnect, last: lastPort, ports: listPorts, session: () => session,
         open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped })
         .then(r => {
-          if (r === 'asked') say('The radio is back. Control asked for again.');
+          if (r === 'asked') say('The radio' + (cameBack || ' is') + ' back. Control asked for again.');
           if (auto === me) auto = null;
           if (!session) ui.disconnect.hidden = true;
         });

@@ -22,10 +22,10 @@ class FakeClock:
 
 
 class Radio:
-    def __init__(self, clock, caps2=CAP2_DIAG, old=False, keyed=False, usb=True, save_ok=True, restarts=True, up=500, writes=0, ptt=False):
-        self.clock, self.caps2, self.old, self.keyed, self.usb = clock, caps2, old, keyed, usb
+    def __init__(self, clock, caps2=CAP2_DIAG, old=False, keyed=False, save_ok=True, restarts=True, up=500, writes=0, ptt=False, near=True, silent=False):
+        self.clock, self.caps2, self.old, self.keyed = clock, caps2, old, keyed
         self.save_ok, self.restarts = save_ok, restarts
-        self.writes, self.ptt = writes, ptt
+        self.writes, self.ptt, self.near, self.silent = writes, ptt, near, silent
         self.boot, self.away_till, self.out, self.dec, self.log = clock.now() - up, 0.0, bytearray(), Decoder(), []
         self.control = False
 
@@ -71,13 +71,14 @@ class Radio:
             elif t == T.RESTART and not self.old:
                 if not self.control:
                     self.error(Err.LISTEN_ONLY, t, seq)
-                elif not self.usb:
-                    self.error(Err.LINK_REFUSED, t, seq)
+                elif not self.near:
+                    self.error(Err.LINK_REFUSED, t, seq, 1)
                 elif self.keyed:
                     self.error(Err.BUSY, t, seq)
                 else:
                     how = 2 if f["how"] == 0 and not self.save_ok else f["how"]
-                    self.out += encode(T.RESTART, seq, {"how": how})
+                    if not self.silent:
+                        self.out += encode(T.RESTART, seq, {"how": how})
                     if self.ptt:
                         self.error(Err.BUSY, t, seq)
                     elif how != 2 and self.restarts:
@@ -98,11 +99,11 @@ class Radio:
         return d
 
 
-def make(**k):
+def make(bluetooth=False, **k):
     clock = FakeClock()
     r = Radio(clock, **k)
     said = []
-    return r, fu.Updater(r.open, said.append, clock), said
+    return r, fu.Updater(r.open, said.append, clock, bluetooth=bluetooth), said
 
 
 def test_diag_reads_with_no_control():
@@ -202,13 +203,59 @@ def test_restart_without_the_save():
     assert (T.RESTART, {"how": 1}) in r.log and any("not saved" in s for s in said)
 
 
+def test_restart_over_bluetooth_says_the_link_drops_with_it():
+    r, u, said = make(bluetooth=True)
+    boot = r.boot
+    assert diag.restart(u) < 60000 and r.boot > boot
+    assert any("Bluetooth link drops" in s and "Settings saved" in s for s in said)
+    r, u, said = make()
+    diag.restart(u)
+    assert not any("Bluetooth" in s for s in said)
+
+
+@pytest.mark.parametrize("save", [True, False])
+def test_a_restart_whose_answer_went_with_the_link_is_learned_from_the_drop(save):
+    r, u, said = make(bluetooth=True, silent=True)
+    boot = r.boot
+    assert diag.restart(u, save=save) < 60000 and r.boot > boot
+    assert not any("Settings saved" in s for s in said)       # only the radio's own answer says so
+    assert any("not known" in s for s in said) == save
+    r, u, _ = make(bluetooth=True, silent=True, restarts=False)
+    with pytest.raises(fu.UpdateError, match="didn't restart"):
+        diag.restart(u, save=save)
+
+
+def test_bluetooth_errors_are_a_lost_link():
+    import asyncio
+    import threading
+    from pmr171.transport import BleTransport
+
+    class Gone:
+        async def write_gatt_char(self, *a, **k):
+            raise RuntimeError("Not connected")     # bleak's own error is no OSError either
+
+        async def disconnect(self):
+            raise RuntimeError("Not connected")
+
+    loop = asyncio.new_event_loop()
+    th = threading.Thread(target=loop.run_forever, daemon=True)
+    th.start()
+    t = BleTransport(Gone(), {"write": "x"}, loop, th)
+    with pytest.raises(OSError, match="Not connected"):
+        t.write(b"x")
+    with pytest.raises(OSError):
+        t.close()
+    th.join(5)
+    assert not th.is_alive()
+
+
 def test_restart_that_never_happens_is_not_called_done():
     r, u, _ = make(restarts=False)
     with pytest.raises(fu.UpdateError, match="didn't restart"):
         diag.restart(u)
 
 
-@pytest.mark.parametrize("k, words", [({"keyed": True}, "transmitting"), ({"usb": False}, "USB cable"), ({"save_ok": False}, "--no-save")])
+@pytest.mark.parametrize("k, words", [({"keyed": True}, "transmitting"), ({"near": False}, "USB cable or Bluetooth"), ({"save_ok": False}, "--no-save")])
 def test_restart_refused(k, words):
     r, u, _ = make(**k)
     boot = r.boot
@@ -246,6 +293,8 @@ class _Stub:
 
 
 class _Updater:
+    bluetooth = False
+
     def __init__(self, *links):
         self.links, self.link, self.said = list(links), None, []
         self.clock = type("C", (), {"t": 0.0, "now": lambda s: s.t, "sleep": lambda s, x: setattr(s, "t", s.t + x)})()

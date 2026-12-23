@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The radio's insides over the open protocol (DIAG_GET, 0xD0) and a restart (RESTART, 0xD2): docs/protocol.md.
-Reads need no control; the restart needs it, and the USB cable."""
+Reads need no control; the restart needs it, and a link of its own near the radio: the USB cable or Bluetooth."""
 from __future__ import annotations
 
 import struct
@@ -31,7 +31,7 @@ PRIVATE = ("tx_hz", "dac", "factor_x1000", "scales", "counts", "rest", "first", 
 HASH_TRIES = 3            # a sector written during its hash (ERROR 7, detail 1): asked again
 OLD = "This radio's firmware doesn't have the reports yet: update it first."
 WORDS = {Err.BUSY: "the radio is transmitting, a key-up waits, or it is busy with another request",
-         Err.LINK_REFUSED: "only from a program on the USB cable itself", Err.LISTEN_ONLY: "the radio didn't give this link control"}
+         Err.LINK_REFUSED: "only from a program with its own link to the radio, by USB cable or Bluetooth", Err.LISTEN_ONLY: "the radio didn't give this link control"}
 
 
 def name_words(section: int, data: bytes) -> dict:
@@ -123,24 +123,36 @@ def _leave_rescue(u, link, back_s: float) -> int:
                       "pmr171 fw update.", "stopped")
 
 
-def restart(u, save: bool = True, back_s: float = 40.0) -> int:
-    """RESTART, then the radio seen again with a new uptime (ms), which is returned."""
+def restart(u, save: bool = True, back_s: float | None = None) -> int:
+    """RESTART, then the radio seen again with a new uptime (ms), which is returned. Over Bluetooth the answer can go
+    with the link: then the new uptime alone says it restarted."""
+    back_s = back_s or (90.0 if u.bluetooth else 40.0)        # finding a Bluetooth name takes 20 s a try
     link = u.link or u.connect(control=True)
     if link.release == UPDATER:
         return _leave_rescue(u, link, back_s)
     link = _link(u, control=True)
     before, t0 = _uptime(link), u.clock.now()
-    how = _ask(link, T.RESTART, {"how": RESTART_SAVE if save else RESTART_UNSAVED}, T.RESTART, 20.0)["how"]
+    try:
+        how = link.request(T.RESTART, {"how": RESTART_SAVE if save else RESTART_UNSAVED}, {T.RESTART}, 20.0)["how"]
+    except RadioError as e:
+        raise _refused(e) from None
+    except LinkLost:
+        how = None
     if how == RESTART_NOT_SAVED:
         raise UpdateError("The settings were not saved, so the radio did not restart. pmr171 restart --no-save restarts it "
                           "without them: what changed since the last save is lost.", "stopped")
     try:                                          # the reset comes 200 ms after the answer; a key-up before it drops it
-        link.wait_for((), 0.6, about={T.RESTART})
+        if how is not None:
+            link.wait_for((), 0.6, about={T.RESTART})
     except RadioError:
         raise UpdateError("A key-up came first, so the radio did not restart.", "stopped") from None
     except LinkLost:
         pass                                      # the port went away: the restart
-    u.say("Settings saved; the radio restarts." if how == RESTART_SAVE else "The radio restarts, settings not saved.")
+    if how is None:
+        u.say("No answer before the link dropped: looking whether the radio restarted.")
+    else:
+        u.say(("Settings saved; the radio restarts." if how == RESTART_SAVE else "The radio restarts, settings not saved.")
+              + (" The Bluetooth link drops with it; connecting again." if u.bluetooth else ""))
     u.drop()
     end = u.clock.now() + back_s
     while u.clock.now() < end:
@@ -150,11 +162,13 @@ def restart(u, save: bool = True, back_s: float = 40.0) -> int:
             since = (u.clock.now() - t0) * 1000
             up = _uptime(link)
             if up < since + before / 2:           # a new start, not older than t0; without one it is before + since or more
+                if how is None and save:
+                    u.say("The radio restarted. Whether it saved the settings first is not known: its answer never came.")
                 return up
         except OSError:
             pass
         u.drop()
-    raise UpdateError(f"The radio answered but didn't restart within {back_s:.0f} s.", "stopped")
+    raise UpdateError(f"The radio didn't restart, or didn't come back, within {back_s:.0f} s.", "stopped")
 
 
 def _uptime(link) -> int:
