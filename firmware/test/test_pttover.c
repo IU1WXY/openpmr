@@ -111,6 +111,7 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171Acall_Sending() 0
 #define Pmr171Sstv_Sending() 0
 #define Pmr171PttPin_Raw(l) line_ptt
+#define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() c_tuner
 #define Pmr171SwrSweep_Running() c_sweep
 #define RadioManagement_Tune(x) pr_tune(x)
@@ -191,7 +192,6 @@ static void RadioManagement_SwitchTxRx(int m, bool tune)
 #define Pmr171PttPin_Look() ((void)0)     /* page-roll's stop for an erase: test_stopkeys */
 #define RadioManagement_TxStale() false
 #define Pmr171Bt_MicKeyed() false
-#define Pmr171Bt_PttActive() false
 #include KY_HANDLER
 #undef RadioManagement_TxStale
 /* ui_driver.c's USB keyboard, cut out of it: one is plugged in or not, with one key down or none */
@@ -213,22 +213,13 @@ static uint32_t h10;
 static void prun(uint32_t ms, int L);
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL pttover: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
+/* the press is the radio's own, cut out of pmr171_pttpin_glue.c: its stop, its cancel, its TX request, its elements */
+#define RadioManagement_IsTxDisabledBy(by) false
+#include PO_PRESS
 static void edge(int line)
 {
-    const pttpin_mode_t m = { .cw_type = ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk(), .straight = ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT, .rx_only = false };
     if (line == PTTPIN_LINE_PTT) line_ptt = true; else if (line == PTTPIN_LINE_DAH) line_dah = true; else line_dit = true;
-    const unsigned act = pttpin_edge(line, true, &m);
-    if (line == PTTPIN_LINE_PTT && Pmr171PttStop_Press()) return;
-    if (act & PTTPIN_DO_PRESS) Pmr171Ptt_Press();
-    if (act & PTTPIN_DO_TX) { if (line == PTTPIN_LINE_PTT) TxOnLine(); else TxOnPaddle(); }
-#ifdef PO_NEXT
-    if (line != PTTPIN_LINE_PTT && (act & PTTPIN_DO_TX)) CwGen_PaddleTap(line == PTTPIN_LINE_DAH);
-#endif
-    if (act & PTTPIN_DO_DAH) CwGen_DahIRQ();
-    if (act & PTTPIN_DO_DIT) CwGen_DitIRQ();
-#ifdef CS_KEEP
-    if (act & PTTPIN_DO_TX) CwGen_KeyAsked();        /* pmr171_pttpin_glue.c */
-#endif
+    press((pttpin_line_t)line, true, false);
 }
 static void setup(uint8_t keyer)
 {
