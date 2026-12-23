@@ -257,7 +257,7 @@ int main(int argc, char **argv)
 /* ---- this build: open each ---- */
 static struct os_rec rec, base;
 static int shown;
-static long bad, bad_base, nrec, ncut, checked;
+static long bad, bad_base, nrec, ncut, checked, stopped, reset_whole;
 
 /* 0 the same; else says the first differences. set, chan: what may differ (being written at the cut) */
 static int differs(const struct os_dump *a, const struct os_dump *b, uint32_t set, uint32_t chan, const char *what)
@@ -292,6 +292,7 @@ static int old_kept(void)
 }
 static void say(const char *what) { bad++; if (shown++ < 40) printf("  %s: %s\n", rec.name, what); }
 
+static void f_reset(void) { (void)start(); sh->n = gs_reset(); }
 static void f_cutstart(void) { budget = g_k; (void)start(); }
 static void moves(long from, long step)
 {
@@ -334,6 +335,16 @@ int main(int argc, char **argv)
         if (child(f_dump)) { say("the start died"); continue; }
         static struct os_dump first;
         memcpy(&first, &sh->d, sizeof first);
+        if (strncmp(first.note, "STORE DAMAGED", 13) == 0)    /* a stop: what Reset store then brings back */
+        {
+            stopped++;
+            put_rec();
+            if (child(f_reset) || sh->n != 1 || child(f_dump)) { say("Reset store failed"); continue; }
+            if (!old_kept()) say("Reset store changed the old sectors");
+            if (differs(&rec.d, &sh->d, OS_NONE, OS_NONE, "after Reset store")) bad++;
+            else reset_whole++;
+            continue;
+        }
         bad += differs(&rec.d, &first, OS_NONE, OS_NONE, "against the older build");
         if (rec.base) base = rec;
         else if ((rec.set != OS_NONE || rec.chan != OS_NONE) && differs(&base.d, &first, rec.set, rec.chan, "against before the cut")) bad_base++;
@@ -345,6 +356,7 @@ int main(int argc, char **argv)
         if (step) moves(from, step);
     }
     if (!feof(stdin) || !nrec) bad++;
+    if (stopped) printf("%ld states stopped at STORE DAMAGED, TX OFF; %ld of them whole after Reset store\n", stopped, reset_whole);
     int ns = 0, nk = 0, nc = 0, ne = 0;                  /* so that nothing compared with nothing shows */
     for (uint32_t i = 0; i < OS_SETS; i++) ns += rec.d.has[i];
     for (int i = 0; i < 4; i++) nk += rec.d.keyst[i] == 1;
@@ -352,6 +364,6 @@ int main(int argc, char **argv)
     printf("the last: %d settings, %d keys, %d channels, %d exts\n", ns, nk, nc, ne);
     printf("oldstore: %ld states of %s, %ld cut moves, %ld comparisons: %ld bad, %ld lost something against before the cut\n",
            nrec, nrec ? strtok(rec.name, " ") : "nothing", ncut, checked, bad, bad_base);
-    return bad || bad_base ? 1 : 0;
+    return bad || bad_base || stopped ? 1 : 0;
 #endif
 }

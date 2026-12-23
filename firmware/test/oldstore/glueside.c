@@ -21,6 +21,7 @@ uint32_t Pmr171Fault_StoreFaults(void) { return 0; }
 void Pmr171Fault_StoreBegin(void) {}
 void Pmr171Fault_StoreEnd(void) {}
 void Pmr171Fault_StoreClear(void) {}
+int gs_reset(void) { return Pmr171Chan_ResetStore(); }
 #endif
 
 int gs_start(void)

@@ -36,4 +36,5 @@ struct os_rec {
 int  gs_start(void);                        /* 0: the channel store is open */
 int  gs_put(uint32_t ch, uint32_t salt, int ext);   /* ext 0 none, 1 the inline form, 2 all 16 bytes */
 void gs_dump(struct os_dump *d);
+int  gs_reset(void);                        /* this tree's Reset store: 1 done */
 #endif
