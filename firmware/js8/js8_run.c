@@ -24,8 +24,15 @@ bool js8_run_call_ok(const char *c)
     return digit && c[0] != '/' && c[n - 1] != '/';
 }
 
+/* the message's frames: how many, 0 or less when it doesn't build */
+static int build(uint8_t sub, uint8_t how, const char *call, const char *grid, const char *text, struct js8_air *air)
+{
+    if (how == JS8R_TEXT) return js8_build((enum js8_sub)sub, call, grid, text, air, (int)JS8R_FRAMES);
+    return js8_pack_heartbeat(call, grid, how == JS8R_CQ, 0, JS8_I3_FIRST | JS8_I3_LAST, &air[0]) ? -1 : 1;
+}
+
 int js8_run_start(struct js8_run *r, uint8_t sub, uint8_t how, const char *mycall, const char *mygrid,
-                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms)
+                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms, bool tx_on)
 {
     if (!mycall || !js8_run_call_ok(mycall)) return JS8R_E_CALL;
     if (!mygrid) mygrid = "";
@@ -33,20 +40,20 @@ int js8_run_start(struct js8_run *r, uint8_t sub, uint8_t how, const char *mycal
         || wd_min < JS8R_WD_MIN || wd_min > JS8R_WD_MAX || strlen(mygrid) > 4) return JS8R_E_VALUE;
     struct js8_air air[JS8R_FRAMES];
     char t[JS8_TEXT_LEN];
-    int n;
+    int n = 0;
+    const uint8_t keyed = r->run >= JS8R_KEYING || r->unkey;
     if (how == JS8R_TEXT) {
         if (!text || !text[0] || strlen(text) >= JS8_TEXT_LEN) return JS8R_E_VALUE;
-        n = js8_build((enum js8_sub)sub, mycall, mygrid, text, air, (int)JS8R_FRAMES);
         snprintf(t, sizeof t, "%s", text);
     } else {
-        n = js8_pack_heartbeat(mycall, mygrid, how == JS8R_CQ, 0, JS8_I3_FIRST | JS8_I3_LAST, &air[0]) ? -1 : 1;
         snprintf(t, sizeof t, "%s%s%s", how == JS8R_CQ ? "CQ CQ CQ" : "HEARTBEAT", mygrid[0] ? " " : "", mygrid);
     }
-    if (n <= 0) return JS8R_E_VALUE;
-    const uint8_t keyed = r->run >= JS8R_KEYING || r->unkey;
+    if (!keyed && !tx_on && (n = build(sub, how, mycall, mygrid, t, air)) <= 0) return JS8R_E_VALUE;
     js8_run_init(r);
     memcpy(r->air, air, (size_t)n * sizeof air[0]);
     memcpy(r->text, t, sizeof t);
+    snprintf(r->call, sizeof r->call, "%s", mycall);
+    snprintf(r->grid, sizeof r->grid, "%s", mygrid);
     r->n = (uint8_t)n;
     r->sub = sub;
     r->how = how;
@@ -94,6 +101,12 @@ static enum js8r_act tick(struct js8_run *r, const struct js8_run_in *in, uint32
             r->off_wait = 0;
         }
         if (in->tx_on || in->pending) return halt(r, JS8R_S_OTHER);
+        if (!r->n) {                      /* started while keyed: built here, TX off; its slot from the next pass */
+            const int n = build(r->sub, r->how, r->call, r->grid, r->text, r->air);
+            if (n <= 0) return halt(r, JS8R_S_REFUSED);
+            r->n = (uint8_t)n;
+            return JS8R_NONE;
+        }
         if (r->i > 0) {
             if (slot != r->slot + 1) return JS8R_NONE;
         } else {

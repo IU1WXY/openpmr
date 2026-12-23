@@ -34,6 +34,7 @@ struct js8_run {
     uint32_t wd_ms, last_cmd;  /* the local clock (ms) of the operator's last command */
     int64_t slot, slot_seen;   /* the slot of the frame being sent (or the last sent); the last slot asked about */
     char text[JS8_TEXT_LEN];   /* the message on the air, or the last sent */
+    char call[12], grid[5];    /* who sends it, for a message built after its start (n is 0 until then) */
 };
 struct js8_run_in {
     int64_t  utc_ms;      /* JS8's slot clock */
@@ -53,9 +54,12 @@ uint32_t js8_run_late_ms(uint8_t sub);
 bool js8_run_call_ok(const char *call);
 /* starts a message (JS8R_TEXT: text as js8_build takes it, "TO CMD [NUM] [TEXT]" directed, the rest data),
  * a heartbeat or a CQ; replaces what runs, unkeying first. JS8R_OK, JS8R_E_CALL with no valid callsign,
- * JS8R_E_VALUE for the rest (a submode, Hz or watchdog out of range, a text that doesn't build) */
+ * JS8R_E_VALUE for the rest (a submode, Hz or watchdog out of range, a text that doesn't build). Never builds a
+ * message while keyed (the text code's word search would hold up that pass's SWR and TX timer checks): with tx_on
+ * (the radio transmits or a key-up waits, whoever asked) or our own frame keyed, the tick builds it once TX is off,
+ * and a text that doesn't build then stops with JS8R_S_REFUSED */
 int js8_run_start(struct js8_run *r, uint8_t sub, uint8_t how, const char *mycall, const char *mygrid,
-                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms);
+                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms, bool tx_on);
 /* stops the message (why: enum js8r_stop); the next tick unkeys when it was keyed */
 void js8_run_stop(struct js8_run *r, uint8_t why);
 /* each pass: what to do now. JS8R_AUDIO: start js8_run_frame's samples with *lead_ms of silence first */
