@@ -562,7 +562,11 @@ def screen_row(args, rec, tmp):
     except sc.Refused as e:
         raise Refused(str(e))
     except sc.ResumeFailed as e:
-        print("\n*** %s ***\n" % e, file=sys.stderr, flush=True)
+        if bus.late:
+            raise RunError("%d resumes failed, then one at the close worked: the core runs, the read was given up"
+                           % sc.RESUME_TRIES)
+        with contextlib.suppress(OSError):             # a closed terminal: the record still gets it
+            print("\n*** %s ***\n" % e, file=sys.stderr, flush=True)
         raise RunError(str(e))
     except sc.RunError as e:
         raise RunError(str(e))
@@ -983,14 +987,17 @@ STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 @contextlib.contextmanager
 def stop_after(title, timeout):
-    """A stop signal in the block is kept until the block ends, then unwinds as on_stop does."""
+    """A stop signal in the block is kept until the block ends, then unwinds as on_stop does. It is kept
+    before anything is said: with the terminal or pipe closed the message fails, and an error raised here
+    would end openocd with the core halted (review-342-5 medium 1)."""
     got = []
 
     def keep(signum, frame):
-        if not got:
-            os.write(2, ("stop asked during %s: it halts the core, so run.py ends once openocd's session has "
-                         "(%d s at most)\n" % (title, timeout)).encode())
         got.append(signum)
+        if len(got) == 1:
+            with contextlib.suppress(OSError):
+                os.write(2, ("stop asked during %s: it halts the core, so run.py ends once openocd's session has "
+                             "(%d s at most)\n" % (title, timeout)).encode())
     held = [s for s in STOP_SIGNALS if signal.getsignal(s) is on_stop]
     for s in held:
         signal.signal(s, keep)

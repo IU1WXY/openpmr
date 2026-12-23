@@ -723,11 +723,15 @@ def parse_tcl(out, want):
 def parent_watch(pid):
     """Tcl run before openocd's init and after it: twice a second openocd looks whether the run that
     started it (pid) is still its parent. Once it isn't (a SIGKILL, which no cleanup outlives),
-    openocd resumes a halted core and ends, so it never keeps the probe."""
+    openocd resumes a halted core and ends, so it never keeps the probe. With run_touched set (OcdTcl.exec: a
+    write in this halt, so SPI2 or the panel's pins may not be as the firmware left them) it restarts the
+    radio instead, and resumes only if that leaves the core halted."""
     return ("proc run_ppid {} { set f [open /proc/self/stat]; set s [read $f]; close $f; lindex $s 3 }; "
-            "set run_pp [run_ppid]; "
+            "set run_pp [run_ppid]; set run_touched 0; "
+            "proc run_halted {} { expr {([lindex [read_memory 0x%08x 32 1] 0] & 0x%x) != 0} }; "
             "proc run_watch {} { if {[run_ppid] == $::run_pp && [file exists /proc/%d]} { after 500 run_watch; return }; "
-            "catch { if {[lindex [read_memory 0x%08x 32 1] 0] & 0x%x} { resume } }; shutdown }" % (pid, DHCSR, S_HALT),
+            "catch { if {[run_halted]} { if {$::run_touched} { catch { reset run } }; "
+            "if {[catch run_halted h] || $h} { resume } } }; shutdown }" % (DHCSR, S_HALT, pid),
             "run_watch")
 
 
@@ -736,7 +740,9 @@ class OcdTcl:
     a session of its own, so a stop sent to the run's process group (timeout, a closed terminal, Ctrl-C)
     leaves it there to resume the core (review-342-4 medium 1); close() or parent_watch ends it."""
     mine = False            # a halt of ours is under way: from the halt command to a resume read back
+    touched = False         # a write went out in this halt (run_touched in openocd: parent_watch)
     unresumed = None        # close()'s ResumeFailed
+    late = False            # close()'s own resume worked, after the halt's had failed or a stop came before it
 
     def __init__(self, exe, cfg, log_path, connect_s=15):
         s = socket.socket()
@@ -802,6 +808,9 @@ class OcdTcl:
         vals, part = [], []
         for op in ops + [None]:
             if part and (op is None or op[0] in ("x", "d") or len(part) == CHUNK):
+                if self.mine and not self.touched and any(o[0] == "w" for o in part):
+                    self.cmd("set run_touched 1")
+                    self.touched = True
                 vals += parse_tcl(self.cmd(tcl_script(part)), sum(1 for o in part if o[0] == "r"))
                 part = []
             if op is None:
@@ -826,7 +835,8 @@ class OcdTcl:
         return bool(self.exec([R(DHCSR)])[0] & S_HALT)
 
     def halt(self):
-        self.mine = True
+        self.cmd("set run_touched 0")
+        self.touched, self.mine = False, True
         self.cmd("halt")
         if not self.halted():
             raise RunError("the core did not halt")
@@ -845,6 +855,7 @@ class OcdTcl:
             if self.mine:
                 try:
                     resume_core(self)
+                    self.late = True
                 except ResumeFailed as e:
                     self.unresumed = e
             if self.p.poll() is None:

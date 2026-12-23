@@ -68,7 +68,7 @@ lane_fw() {  # firmware/build only (firmware/Makefile builds nothing next to its
 }
 lane_host() {
   out=$($py -I tools/txtick/check.py 2>&1); echo "txtick check rc=$?: $(echo "$out" | tail -1 | cut -c1-200)"; tm "txtick check"
-  tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >build/mc-swd-tests.log 2>&1; r=$?; echo "swd tests rc=$r"; failing $r build/mc-swd-tests.log; tm "swd tests"
+  tools/capped.sh env PMR171_MERGE_CHECK=1 python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >build/mc-swd-tests.log 2>&1; r=$?; echo "swd tests rc=$r"; failing $r build/mc-swd-tests.log; tm "swd tests"
   tools/capped.sh $py -I -m pytest -q -p no:cacheprovider tools/txtick >build/mc-txtick-tests.log 2>&1; r=$?; echo "txtick tests rc=$r"; failing $r build/mc-txtick-tests.log; tm "txtick tests"
   (cd pmr171 && ../tools/capped.sh $py -m pytest -q -o tmp_path_retention_policy=failed) >build/mc-pmr171-tests.log 2>&1; r=$?; echo "pmr171 tests rc=$r"; failing $r build/mc-pmr171-tests.log; tm "pmr171 tests"
   tools/capped.sh timeout 300 node --test web/test/ >build/mc-web-tests.log 2>&1; r=$?; echo "web tests rc=$r"; failing $r build/mc-web-tests.log; tm "web tests"
