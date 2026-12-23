@@ -33,6 +33,22 @@ __attribute__((noinline, used)) void (*Builder(void))(void) {   /* the pointer b
 #ifdef ADDR_DATA
 __attribute__((used)) void (*volatile const table[2])(void) = { Helper, Cold };
 #endif
+/* a callback table in a moved file: its read-only data goes to bank 2 with its code */
+#ifdef TABLE_COLD   /* of its own functions */
+B2 void (*volatile const cold_table[2])(void) = { Helper, Cold };
+#endif
+#ifdef TABLE_STORE   /* of a store writer in bank 1, called through the table */
+B2 void (*volatile const save_table[2])(void) = { Reader, Saver };
+B2T void ColdRow(void) { save_table[sink & 1](); sink++; }
+#endif
+#ifdef TABLE_READ   /* of functions that write nothing: allowed */
+B2 void (*volatile const read_table[2])(void) = { Reader, Reader };
+B2T void ColdRow(void) { read_table[sink & 1](); sink++; }
+#endif
+#ifdef STORE_LIT   /* a bank-2 function hands the writer on */
+void (*volatile save_hook)(void);
+B2T void ColdHook(void) { save_hook = Saver; }
+#endif
 #ifdef STORE_B2
 B2T void ColdSave(void) { Saver(); }
 #endif
