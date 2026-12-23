@@ -7,6 +7,7 @@
 #define PMR171_ACALL_GLUE_H
 #include <stdint.h>
 #include <stddef.h>
+#include "t9.h"
 
 #define PMR171_ACL_TEXT_IDS 16u   /* ids a slot's text takes, 2 characters an id, low byte first */
 extern uint8_t  pmr171_acl_mode, pmr171_acl_count, pmr171_acl_delay, pmr171_acl_on[8];
@@ -29,5 +30,9 @@ int     Pmr171Acall_Poll(int on_screen);
 /* The screen's lines: 0 mode, 1 count, 2 delay, 3-10 the slots, 11 the run's state. */
 #define PMR171_ACL_LINES 12u
 void    Pmr171Acall_Line(unsigned i, char *buf, size_t n);
+/* js8-keypad: slot's text (0-7) with its fields filled, for a JS8 message; NULL, or why it can't go. The entry is one,
+ * A-CALL's and the JS8 screen's: they are never on the screen together, and each copies its text out */
+const char *Pmr171Acall_Fill(unsigned slot, char *out, size_t n);
+extern t9_t pmr171_t9_entry;
 int     Pmr171Acall_Running(void);
 #endif

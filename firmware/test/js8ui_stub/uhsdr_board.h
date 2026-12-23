@@ -10,5 +10,6 @@ struct stub_ts { uint8_t txrx_mode; bool ptt_req; };
 extern struct stub_ts ts;
 struct stub_df { uint32_t tune_new; };
 extern struct stub_df df;
+uint32_t HAL_GetTick(void);
 void UiLcdHy28_DrawFullRect(uint16_t x, uint16_t y, uint16_t h, uint16_t w, uint16_t c);
 #endif

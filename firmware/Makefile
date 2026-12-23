@@ -155,7 +155,7 @@ CHRG_T = $(if $(wildcard $(CHUIG_SRC)),build/test_chanrecall_glue)
 CATPG_T = $(if $(wildcard $(CATG_SRC)),build/test_catptt_glue build/test_ft817mode)
 FT817_SRC ?= $(dir $(CATG_SRC))pmr171_ft817.c
 CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
-SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
+SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c txrefuse/txrefuse.c $(TXP) $(OPR))
 
 # A test binary or object is rebuilt when a header or source it read changes: its compile
 # also writes build/<output>.d (tools/ccdep.sh, the second preprocess-only run, since -MMD
@@ -1054,9 +1054,10 @@ build/test_kbdrx_glue: test/test_kbdrx_glue.c $(KBDG_SRC) $(dir $(KBDG_SRC))pmr1
 	$(CC) $(CFLAGS) -I$(dir $(KBDG_SRC)) -DKBDG_SRC='"$(abspath $(KBDG_SRC))"' test/test_kbdrx_glue.c -o $@
 # JS8's screen: no word is looked up while the radio transmits (review-356)
 JS8UI_SRC ?= $(dir $(FT8G_SRC))pmr171_js8_ui.c
-build/test_js8_ui: test/test_js8_ui.c $(wildcard test/js8ui_stub/*.h) $(JS8UI_SRC) uimodes/uimodes.c uikeys/uikeys.c mainview/mainview.c | build
+JS8UI_LIB = arena/arena.c sbflip/sbflip.c js8/js8_modem.c js8/js8_msg.c js8/js8_station.c build/js8_tables_radio.c $(JS8C_SRC) uimodes/uimodes.c uikeys/uikeys.c mainview/mainview.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o
+build/test_js8_ui: test/test_js8_ui.c $(wildcard test/js8ui_stub/*.h) $(JS8UI_SRC) $(JS8UI_LIB) js8/js8_compose.h | build
 	cp $(JS8UI_SRC) build/js8ui_src.c
-	$(CC) $(CFLAGS) -Itest/js8ui_stub -Ijs8 -Iarena -Iuimodes -Iuikeys -Imainview -I$(dir $(JS8UI_SRC)) -DUI_SRC='"$(abspath build/js8ui_src.c)"' test/test_js8_ui.c uimodes/uimodes.c uikeys/uikeys.c mainview/mainview.c -o $@ -lm
+	$(CC) $(CFLAGS) -Itest/js8ui_stub -Ijs8 -Iarena -Iuimodes -Iuikeys -Imainview -I$(FTL_DIR) -I$(dir $(JS8UI_SRC)) -DUI_SRC='"$(abspath build/js8ui_src.c)"' test/test_js8_ui.c $(JS8UI_LIB) -o $@ -lm
 test: build/test_js8_ui
 build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c

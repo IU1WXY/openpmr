@@ -26,6 +26,12 @@
 #include "pmr171_crypt_clear.h"
 #ifndef PMR171_RX_ONLY
 #include "js8_run.h"
+#include "uikeys.h"
+#include "txrefuse.h"
+#include "pmr171_txrefuse_glue.h"
+#include "pmr171_txprotect_glue.h"
+#include "pmr171_txpolicy_glue.h"
+int32_t Pmr171UiKeys_XitHz(void);   /* pmr171_uikeys_glue.c (dead-keys) */
 #endif
 
 #define JS8_ROWS 4u     /* search rows a slice (test_js8 test_sliced) */
@@ -56,6 +62,8 @@ static uint8_t auto_bits;                   /* JS8_SEND action 4: held until the
 static uint16_t last_hz = 1500u;            /* the last action 1-3's Hz: an automatic reply's */
 static uint32_t op_ms;                      /* the operator's last JS8_SEND: the watchdog of an automatic reply */
 static struct js8_tx tx;
+static bool panel;                          /* the message under way, or the last, was written on the radio */
+static uint32_t panel_txr, panel_trip;      /* the refusal and trip counts at its start: a later one is why it ended */
 static volatile uint8_t tx_audio;           /* 0 off, 1 keyed for a send: silence, 2 the samples */
 static volatile uint8_t tx_done;            /* the frame's samples are all out */
 static struct { uint8_t run, i, n, stop, autob; uint16_t wd_min; char text[JS8_TEXT_LEN]; } pushed_tx;
@@ -354,8 +362,57 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     op_ms = now;
     run_lsb = ts.dmod_mode == DEMOD_LSB;
     run_port = port;
+    panel = port < 0;
     last_hz = value;
     return 0;
+}
+
+void Pmr171Js8_Me(char call[12], char grid[5]) { station(call, grid); }
+
+const char *Pmr171Js8_PanelSend(uint8_t how, const char *text)
+{
+    char call[12], grid[5];
+    station(call, grid);
+    if (!js8_run_call_ok(call)) return "No callsign: Settings, FT8 station";
+    if (RUN.run != JS8R_IDLE || keyed_now()) return "Not while sending";
+    if (!usb_dig()) return "Needs USB or LSB with DIG audio";
+    if (RadioManagement_IsTxDisabled()) return "TX is off: TX lock";
+    const txp_result_t p = Pmr171TxPolicy_Check(txp_tx_hz(df.tune_new, Pmr171UiKeys_XitHz()), ts.dmod_mode);
+    if (p != TXP_OK) return txr_text(txr_from_txp(p));   /* now, not at the slot; the key-up asks again */
+    panel_txr = pmr171_txr_count;
+    panel_trip = pmr171_txpr_trip_count;
+    const int e = Pmr171Js8_Send(-1, how, last_hz, (const uint8_t *)text, (uint16_t)strlen(text));
+    return e == 0 ? NULL : e == OPE_TX_REFUSED ? "Not with Crypt on" : "JS8 can't send this text";
+}
+
+bool Pmr171Js8_PanelKey(unsigned key, bool is_long, bool on_screen)
+{
+    if (RUN.run == JS8R_IDLE) return false;
+    const bool own = panel && !RUN.autoreply;
+    const bool pick = on_screen && !is_long && (key == UK_TURN || key == UK_UD || key == UK_LR);
+    if (own ? pick : !(on_screen && key == UK_MENU && !is_long)) return false;
+    js8_run_stop(&RUN, JS8R_S_LINK);
+    return key != UK_PWR;               /* the power key stops it and still does its job */
+}
+
+bool Pmr171Js8_PanelEnd(const char **why)
+{
+    if (!panel || RUN.run != JS8R_IDLE) return false;
+    panel = false;
+    const char *t = NULL;
+    if (pmr171_txpr_trip_count != panel_trip) t = txr_text(txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last));
+    else if (pmr171_txr_count != panel_txr) t = txr_text((txr_reason_t)pmr171_txr_last);
+    switch (RUN.stop) {
+    case JS8R_S_DONE:     *why = NULL; break;
+    case JS8R_S_REFUSED:  *why = t && t[0] ? t : "TX refused"; break;
+    case JS8R_S_ENDED:    *why = t && t[0] ? t : "TX dropped"; break;
+    case JS8R_S_OTHER:    *why = "Stopped by PTT or a key"; break;
+    case JS8R_S_WATCHDOG: *why = "Stopped: the TX watchdog"; break;
+    case JS8R_S_LATE:     *why = "Stopped: missed its slot"; break;
+    case JS8R_S_MODE:     *why = "Stopped: the mode changed"; break;
+    default:              *why = "Stopped"; break;
+    }
+    return true;
 }
 
 /* a reply js8_station_heard made: only while the setting is on, the link that set it holds control, the operator's
@@ -366,7 +423,7 @@ static void auto_reply(const char *reply, uint32_t now)
         || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return;
     char call[12], grid[5];
     station(call, grid);
-    if (js8_run_start(&RUN, sub, JS8R_TEXT, call, grid, last_hz, reply, pmr171_ft8_wd, op_ms, keyed_now()) == JS8R_OK) { RUN.autoreply = 1; run_lsb = ts.dmod_mode == DEMOD_LSB; }
+    if (js8_run_start(&RUN, sub, JS8R_TEXT, call, grid, last_hz, reply, pmr171_ft8_wd, op_ms, keyed_now()) == JS8R_OK) { RUN.autoreply = 1; panel = false; run_lsb = ts.dmod_mode == DEMOD_LSB; }
 }
 
 int Pmr171Js8_TxMsg(struct oproto_msg *m)
@@ -413,7 +470,7 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
     const struct js8_run_in in = {
         .utc_ms = (int64_t)now + off + drift, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req,
         .audio_done = tx_done, .other = (o & 1u) != 0u,
-        .link_up = (uint8_t)Pmr171Oproto_InControl(RUN.autoreply ? auto_port : run_port), .other_tx = (o & 2u) != 0u,
+        .link_up = (uint8_t)((panel && !RUN.autoreply) || Pmr171Oproto_InControl(RUN.autoreply ? auto_port : run_port)), .other_tx = (o & 2u) != 0u,
     };
     uint32_t lead = 0;
     switch (js8_run_tick(&RUN, &in, &lead)) {

@@ -14,6 +14,8 @@ struct stub_ts {
     bool tune, ptt_req, tx_stop_req, rtc_present;
 };
 extern struct stub_ts ts;
+struct stub_df { uint32_t tune_new; };   /* the dial, for the TX range check */
+extern struct stub_df df;
 uint32_t HAL_GetTick(void);
 #define __DSB() do { } while (0)
 /* the registers the glue touches: RTC, RCC, the cycle counter */

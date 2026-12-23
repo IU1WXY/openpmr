@@ -17,6 +17,7 @@
 #include "mainview.h"                 /* and its text (mv_fmt_unmeasured) */
 #include "pmr171_fwupdate_glue.h"
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_js8_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_swrsweep_glue.h"
@@ -1076,6 +1077,12 @@ void Pmr171UiKeys_Poll(void)
             if (k == UK_ENC && !from_link)
                 pmr171_knobdiag.stop++;   /* enc-step */
             continue;   /* the key was the stop */
+        }
+        if (Pmr171Js8_PanelKey(k, l, Pmr171UiModes_Up() && !Pmr171UiApps_Up()))   /* js8-keypad: before the wake, a screen or a panel */
+        {
+            pressed = true;
+            st.msg = "JS8 send stopped";
+            continue;
         }
 #endif
         if (k == UK_ENC && !from_link)
