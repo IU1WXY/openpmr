@@ -4,7 +4,7 @@ Brief `docs/briefs/pa-study.md`. Static only: the SWD dump's app through `tools/
 ## 1. The stock's logic, per band
 - New here, the stock's own labels. Menu descriptors (16 bytes: parent, kind, number, id, label; label pointers at `0x080e522c`, `0x080e525c`, `0x080e526c`): 132 "CW PA Bias (If >0 )", 133 "PA Bias", 134 "PRE PA Bias". The menu switch `0x08040280` (cases 0-253) sends 133 to `0x08042780`: edits `ts+0x22` (`0x2405d3c2`) 0-70, marks it under 20, re-runs the channel 1 routine `0x08045590` on a change. 134 goes to `0x080427e4`: edits `ts+0x23` (`0x2405d3c3`) 0-50, marks it under 20, re-runs the HF channel 2 routine `0x08045f54`. Both are editable only keyed or tuning (`ts+0xaf` = 1 or `ts+0x5a`), as UHSDR's PA bias item (fork `ui_menu.c:2277`, max 115, mark under 20). High for the code; that the descriptor number is the case number: medium (UHSDR's design, and case 133 matches UHSDR's PA bias item).
 - So HF DAC1 channel 2 (PA5) follows the byte the stock names "PRE PA Bias". The name is the stock's; whether PA5 reaches a gate is not known.
-- "PA Bias" `ts+0x22`: the decoded channel 1 rule reads no `ts+0x22` (no `ldrb #0x22` in `0x08045000`-`0x08047800`; `0x08045590` reads `ts+0x27` only). Its reader and its loader: not traced. UHSDR loads its PA bias from id 7.
+- "PA Bias" `ts+0x22`: the decoded channel 1 rule reads no `ts+0x22` (no `ldrb #0x22` in `0x08045000`-`0x08047800`; `0x08045590` reads `ts+0x27` only). Its reader and its loader: not traced here. UHSDR loads its PA bias from id 7; V3.7.6 does too, sets it from PRE PA Bias at each range switch, and reads it only in menu 133 (`stock-376-pa-bias.md`).
 
 | Input | Where, from | Range |
 |---|---|---|
