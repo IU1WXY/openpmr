@@ -115,6 +115,7 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 | FM: squelch, deviation, TX tone, RX tone, tone burst | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | 12; factory; off |
 | FreeDV: submode, squelch | 1600, 700D; off, on | factory; off |
 | FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
+| JS8 INFO text (what INFO sends from the JS8 screen) | text, 30 characters | the radio's model and OPENPMR |
 | Olivia: pair, centre | 16 pairs; 500-2500 Hz | factory; 1500 Hz |
 | WeFax: lines a minute, IOC | 60, 90, 120, 240; 576, 288 | 120; 576 |
 | CW offset | TX, RX, shift | TX |
