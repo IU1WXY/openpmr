@@ -208,7 +208,7 @@ static void case_move_twice(void)
     s14[CALIB_CHANNEL_BASE + CALIB_CHANNEL_SIZE + 0x21] = CAT_M_DMR + 1u;      /* channel 1: no such mode */
     v1_id = 33; v1_val = 333;
     CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_ImportSkipped() == 1u);
-    const long all = n_prog;                         /* the move's writes, the header last */
+    const long all = n_prog - 1;                     /* the move's writes, the header last; the generation word after it */
     const long at[4] = { 0, 1, all / 2, all - 1 };
     CHECK(all > 70);
     for (unsigned i = 0; i < 8u; i++) {
@@ -227,7 +227,15 @@ static void case_move_twice(void)
         next_boot();                                 /* the next start: all in */
         CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetGet(33, &v) == 1 && v == 333);
     }
+    /* store-next-5: the generation word's write fails: the move is in all the same, no note, and none later */
+    memset((void*)(uintptr_t)WIN, 0xFF, 2u * CHANSTORE_SECTOR_SIZE);
+    next_boot();
+    n_prog = 0; fail_at[0] = all; fail_at[1] = -1;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Note() == NULL && n_prog == all + 1 && Pmr171Store_SetPut(33, 334) == 0);
+    next_boot();
     fail_at[0] = fail_at[1] = -1;
+    uint16_t w = 0;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Note() == NULL && Pmr171Store_SetGet(33, &w) == 1 && w == 334);
 }
 /* fix-123-1 1: not moved with no old store: no Reset store, a restart tries the move again */
 static void case_reset_not_moved(void)

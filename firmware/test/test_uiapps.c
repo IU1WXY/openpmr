@@ -1052,7 +1052,8 @@ static void test_rs_moved(void)
     CHECK(strstr(all, "Erases channels the earlier build") && strstr(all, "app's backup"), "Reset store's moved text: %s", all);
 }
 /* store-next-4: damaged with a good copy beside: the question says the good one is kept and only what was saved in the
- * damaged one goes, nothing of before the move; each offer has its own text, no line longer than the longest before */
+ * damaged one goes, nothing of before the move; each offer has its own text, no line over the 34
+ * characters the page has room for (store-next-5; panelsim draws each, rsask to rsask4) */
 static void test_rs_kept(void)
 {
     char all[160] = "";
@@ -1061,7 +1062,7 @@ static void test_rs_kept(void)
           && !strstr(all, "later changes"), "Reset store's text, a good copy kept: %s", all);
     CHECK(ua_rs_text(1) == ua_rs_lines && ua_rs_text(2) == ua_rs_other && ua_rs_text(3) == ua_rs_moved, "the other offers' texts");
     for (unsigned k = 1; k <= 4; k++)
-        for (unsigned i = 0; i < UA_RS_LINES; i++) CHECK(strlen(ua_rs_text(k)[i]) <= 36, "offer %u line %u: %s", k, i, ua_rs_text(k)[i]);
+        for (unsigned i = 0; i < UA_RS_LINES; i++) CHECK(strlen(ua_rs_text(k)[i]) <= 34, "offer %u line %u: %s", k, i, ua_rs_text(k)[i]);
 }
 int main(void)
 {
