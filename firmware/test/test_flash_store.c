@@ -17,8 +17,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include "flash_hal_stub.h"
-static uint32_t fl_ms;                          /* review-362 M3: the flash's own clock: 1 ms a tick look */
-uint32_t stub_tick(void) { return fl_ms++; }
+static uint32_t fl_us;                          /* review-362 M3: the flash's own clock: 1 us a look at SR2 */
+uint32_t stub_tick(void) { return fl_us / 1000u; }
 #include FLASH_SRC
 
 #define WIN_BASE   0x08140000u                 /* sector 10 */
@@ -218,6 +218,7 @@ uint32_t stub_cr2_read(void)
 static bool bank_stuck;
 uint32_t stub_sr2_read(void)
 {
+    fl_us++;
     if (bank_stuck) return stub_flash_regs.SR2 | FLASH_SR_BSY;
     uint32_t v = stub_flash_regs.SR2;
     run_end();
@@ -619,13 +620,13 @@ static void case_bank_stuck(void)
     flash_blank();
     CHECK(Flash_Init() == HAL_OK);
     for (uint16_t id = 0; id < 700; id++) put(id, id);
-    const uint32_t t0 = fl_ms;
+    const uint32_t t0 = stub_tick();
     bank_stuck = true;
     unsigned bad = 0;
     for (int save = 0; save < 3; save++)
         for (uint16_t id = 0; id < 700; id++) bad += Flash_UpdateVariable(id, (uint16_t)(id + 1u)) != HAL_OK;
-    printf("    a stuck bank: 3 saves of 700 values took %u ms of waits\n", (unsigned)(fl_ms - t0));
-    CHECK(bad == 2100u && fl_ms - t0 < 10000u);
+    printf("    a stuck bank: 3 saves of 700 values took %u ms of waits\n", (unsigned)(stub_tick() - t0));
+    CHECK(bad == 2100u && stub_tick() - t0 >= 3000u && stub_tick() - t0 < 10000u);
     bank_stuck = false;
     put(5, 0x1234);
     read_all();
