@@ -21,7 +21,7 @@
 
 ### The app
 
-- Connection has "Save a report for the developers": a small text file from the connected radio with its last restart, last crash, last transmission and settings memory, for you to attach to a bug report. It holds no calibration, callsign, position or keys, and the page sends it nowhere. `pmr171 diag` prints the same from the command line; only `pmr171 diag --full` adds your radio's calibration words and the exact transmit frequency. And `pmr171 restart` saves the settings and restarts the radio over USB. Not yet tried on a radio.
+- Connection has "Save a report for the developers": a small text file from the connected radio with its last restart, last crash, last transmission and settings memory, for you to attach to a bug report. It holds no calibration, callsign, position or keys, and the page sends it nowhere. `pmr171 diag` prints the same from the command line; only `pmr171 diag --full` adds your radio's calibration words and the exact transmit frequency. And `pmr171 restart` saves the settings and restarts the radio over USB or Bluetooth, never over a network. When the link comes back, the app says if the radio restarted meanwhile; when a Bluetooth link drops, it says what to press. Not yet tried on a radio.
 
 ### Digital modes
 
