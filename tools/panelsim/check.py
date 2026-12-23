@@ -664,6 +664,11 @@ def check_alerts(frames):
             continue
         for x in [x for x in (n[1], n[3]) if x in frames]:   # the list closes at a key-up
             r = rows(x, n[0])
+            if x == "alft83":        # a mode's screen shows its own TX in the strip while keyed
+                if not [y for y in r if y < 16]:
+                    print("alft83: no TX in the strip")
+                    bad += 1
+                r = [y for y in r if y >= 16]
             if not [y for y in r if y0 <= y < y1] or [y for y in r if not y0 <= y < y1]:
                 print(f"{x}: rows {r[:3]}..{r[-3:]} differ from the page alone, want some of {y0} to {y1 - 1} and no others")
                 bad += 1
