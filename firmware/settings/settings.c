@@ -334,6 +334,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists." },
     { 525, 4, ST_TEXT, ST_F_TX, A, 1, 0, 16, 1, "FT8 station", "", "none", NULL, NULL,   /* settings-move-8: 525-532 */
       "Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes." },
+    { 997, 4, ST_TEXT, 0, A, 1, 0, 30, 1, "JS8 INFO text", "", "factory", NULL, NULL,   /* js8-keypad: 997-1011 */
+      "What INFO sends from the JS8 screen, 30 characters at most. Empty: the radio's model and OPENPMR." },
     { 173, 4, ST_LIST, ST_F_TX, ST_M_NONE, 1, 0, 2, 1, "CW offset", "", "", o_cwoff, NULL,
       "TX: shows the TX frequency of a zero-beat signal. RX: the RX one at the sidetone. Shift: the LO shifts." },   /* menu-out-fix; fix-130-2: hidden, its 3 choices act alike (development/hidden-settings.md) */
     { ST_KEY_NONE + 31, 4, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "CW beacon", "", "", o_offon, NULL,

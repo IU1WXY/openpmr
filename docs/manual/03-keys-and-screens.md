@@ -79,6 +79,8 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row. Pr
 
 Each mode also has its own panel from MODE hold: SSB (AGC, Compressor, Mic gain), AM (AGC, Mic gain), FM (Squelch, Deviation, TX and RX tone, Mic gain), FreeDV (Submode, Squelch), DIGI (Sideband, AGC). The RTTY, PSK31, FT8, JS8 and WSPR panels have no settings of their own yet.
 
+On the JS8 screen a knob press writes a message and MENU opens ready answers ([chapter 7](07-modes-and-apps.md)). Hold MENU for the apps, as before. <!-- TX -->
+
 XIT moves the transmit frequency only, and every TX rule checks the moved frequency. <!-- TX -->
 
 The USB audio panel's rows drive nothing yet (README, What doesn't work yet). Whether that still holds for the USB/line in gain row is not known.

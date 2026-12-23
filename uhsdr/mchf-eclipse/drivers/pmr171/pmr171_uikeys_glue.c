@@ -41,6 +41,10 @@ _Static_assert((int)UK_FDV_SUB == (int)PMR171_FDV_SUB && (int)UK_FDV_SQL == (int
 #include <stdio.h>
 #include <string.h>
 
+#ifndef PMR171_RX_ONLY
+int Pmr171Js8_PanelKey(unsigned key, int is_long, int on_screen);   /* pmr171_js8_glue.h, which takes <stdbool.h>: this file has UHSDR's bool */
+#endif
+
 #define FONT_SMALL 4   /* 8x8, as the main view's */
 #define FONT_BIG   1   /* 16x24, the big frequency's */
 
@@ -1149,6 +1153,12 @@ void Pmr171UiKeys_Poll(void)
             if (k == UK_ENC && !from_link)
                 pmr171_knobdiag.stop++;   /* enc-step */
             continue;   /* the key was the stop */
+        }
+        if (Pmr171Js8_PanelKey(k, l, Pmr171UiModes_Up() && !Pmr171UiApps_Up()))   /* js8-keypad: before the wake, a screen or a panel */
+        {
+            pressed = true;
+            st.msg = "JS8 send stopped";
+            continue;
         }
 #endif
         if (k == UK_ENC && !from_link)

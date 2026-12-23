@@ -35,6 +35,10 @@ KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscree
 CAT_FILES = {"pmr171_uikeys_glue.c", "pmr171_uiapps_glue.c", "ui_spectrum.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
 FWUPDATE = [ROOT / "firmware/fwupdate/fwupdate.c", ROOT / "firmware/codec/spkvol.c"]  # dead-settings-3: spkvol for the glue's spkvol_hvol_load;  # the SET row's reason texts; the glue's restart is stubbed (stubs.c)
 TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c", ROOT / "firmware/swrsweep/swrsweep.c", ROOT / "firmware/tuner/tuner.c", ROOT / "firmware/txrefuse/txrefuse.c", ROOT / "firmware/pttpin/pttpin.c", ROOT / "firmware/txswitch/txswitch.c", ROOT / "firmware/pwrtab/pwrtab.c", ROOT / "firmware/eepromcal/eepromcal.c"]  # pwr-table: the power table rows (pwrtab.c reads eepromcal.c's band ids); the VSWR step at config load; the PTT release hold
+JS8 = [ROOT / "firmware/js8" / n for n in ("js8_compose.c", "js8_msg.c", "js8_modem.c", "js8_run.c", "js8_station.c")]  # js8-keypad: the messages written on the radio
+JS8_DIR = ROOT / "firmware/third_party/js8call"
+JS8_WORDS = ROOT / "tools/js8/radio_words.txt"
+JS8_TAB = OUT / "js8_tables_radio.c"   # the radio's own word list, made as its image makes it
 DSP = FORK / "basesw/ovi40-h7/Drivers/CMSIS/DSP/Source"
 DSP_SRC = ["TransformFunctions/arm_cfft_f32.c", "TransformFunctions/arm_cfft_radix8_f32.c",
            "TransformFunctions/arm_bitreversal2.S", "CommonTables/arm_common_tables.c",
@@ -61,7 +65,7 @@ WARN = ["-Wall", "-Wuninitialized", "-Wextra", "-Wno-unused-parameter", "-Wno-un
 # the fork's headers include uhsdr_mcu.h by a quoted name from their own folder, so
 # the stub (same include guard) goes in first and the fork's copy is then skipped
 PRE = ["-include", str(SIM / "stub" / "main" / "uhsdr_mcu.h")]
-NO_PRE = {"eepromcal.c"}  # pwr-table: portable cores with no HAL include, built as the firmware builds them: the header's PWR (the H7 power block) clashes with eepromcal.c's own
+NO_PRE = {"eepromcal.c", *(p.name for p in JS8), JS8_TAB.name}  # pwr-table: portable cores with no HAL include, built as the firmware builds them: the header's PWR (the H7 power block) clashes with eepromcal.c's own
 
 
 def dirs(mak, var):
@@ -76,7 +80,7 @@ def includes():
     # Every portable module the glue may include (their header names don't clash with the fork's).
     inc += ["-I" + str(d) for d in sorted((ROOT / "firmware").iterdir())
             if d.is_dir() and d.name not in ("third_party", "test") and any(d.glob("*.h"))]
-    inc += ["-I" + str(MONO), "-I" + str(MONO / "optional")]
+    inc += ["-I" + str(MONO), "-I" + str(MONO / "optional"), "-I" + str(ROOT / "firmware/third_party/ft8_lib")]
     inc += ["-I" + str(FORK / d) for d in dirs("include.mak", "SUBDIRS")]
     inc += ["-isystem" + str(FORK / d) for d in dirs("h7-include.mak", "HAL_SUBDIRS")]  # ST and ARM headers
     return inc
@@ -87,8 +91,13 @@ def build(relays=False):
     out = RELAY_OUT if relays else OUT
     out.mkdir(parents=True, exist_ok=True)
     inc = includes()
+    if not relays:
+        r = subprocess.run([sys.executable, "-I", str(ROOT / "tools/js8/gen_tables.py"), str(JS8_DIR), str(JS8_TAB), "--keep", str(JS8_WORDS)],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if r.returncode != 0:
+            return False, [], [], "js8 tables: " + r.stderr[-600:]
     objs, fork_w, own_w = [], [], []
-    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(SIM / "main" / "sim_lcd.c", "fork")] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + FWUPDATE + MAINVIEW + UIPORT + CHANUI + KEYS] + \
+    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(SIM / "main" / "sim_lcd.c", "fork")] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + FWUPDATE + MAINVIEW + UIPORT + CHANUI + KEYS + JS8 + [JS8_TAB]] + \
            [(DSP / s, "dsp") for s in DSP_SRC] + [(p, "own") for p in OWN_SRC]
     for src, kind in srcs:
         if relays and src.name not in RELAY_SRC:

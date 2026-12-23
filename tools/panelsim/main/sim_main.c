@@ -255,7 +255,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "cwstored", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "cwstored", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -685,6 +685,48 @@ static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of th
     }
 }
 extern int sim_fdv;   /* stubs.c: the FreeDV scenes' state */
+extern uint8_t sim_js8_run;
+extern const char *sim_js8_refuse;
+/* js8-keypad: a message written and sent on the radio, by its keys: the Q2DEF row picked, then what the scene names */
+static void js8_write(const char *s)
+{
+    static const char *const SCENE[] = { "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong" };
+    unsigned at = 0;
+    while (at < 11u && strcmp(s, SCENE[at])) at++;
+    if (at == 11u) return;
+    Pmr171UiModes_Key(UK_TURN, false, 1);
+    if (!strcmp(s, "js8ready"))
+    {
+        (void)Pmr171Acall_SetText(0, "TNX QSO 73 DE {CALL}");
+        Pmr171UiModes_Key(UK_MENU, false, 0);
+        Pmr171UiModes_Key(UK_TURN, false, 1);
+    }
+    else
+    {
+        Pmr171UiModes_Key(UK_ENC, false, 0);
+        if (!strcmp(s, "js8cq")) Pmr171UiModes_Key(UK_TURN, false, -6);   /* CQ, HB, @ALLCALL, free text, then two newer stations */
+        if (!strcmp(s, "js8free")) Pmr171UiModes_Key(UK_TURN, false, -3);   /* past two newer stations to free text */
+        if (strcmp(s, "js8to")) Pmr171UiModes_Key(UK_ENC, false, 0);
+        if (strcmp(s, "js8to") && strcmp(s, "js8cq"))
+            for (const char *k = !strcmp(s, "js8wrong") ? "4663092578" : "6263047026202680470347653"; *k; k++)   /* GOOD WALRUS, or */   /* NAME IS BOB ANT IS DIPOLE */
+            { Pmr171UiModes_Key(UK_NUM, false, *k - '0'); steps(3); }
+    }
+    if (!strcmp(s, "js8hz"))
+    {
+        Pmr171UiModes_Key(UK_AB, false, 0);
+        Pmr171UiModes_Key(UK_TURN, false, -3);
+    }
+    steps(60);   /* past the count's 250 ms */
+    if (at < 4u || at > 7u) return;
+    if (!strcmp(s, "js8refuse")) sim_js8_refuse = "TX lock is on";
+    Pmr171UiModes_Key(UK_ENC, false, 0);
+    steps(20);
+    if (at < 6u) return;
+    sim_js8_run = 3;
+    steps(100);
+    if (!strcmp(s, "js8stop")) Pmr171UiKeys_Event(false, KEY_MENU);
+    steps(30);
+}
 extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air, 2 for js8auto's automatic reply */
 extern const char *sim_js8_off;   /* scene.c: js8off's reason the automatic replies stopped */
 
@@ -1427,6 +1469,7 @@ static void ui_scene(const char* s)
     else
     {
         steps(100);
+        js8_write(s);
         if (!strcmp(s, "js8sel")) { Pmr171UiModes_Key(UK_TURN, false, 3); steps(20); }   /* the knob onto a row the list clips: shown in full on the bottom line */
         if (!strcmp(s, "wsprfull"))   /* a second slot on top of the first, then â¼ three times */
         {
@@ -1552,7 +1595,7 @@ void Pmr171MainView_SetDisplay(uint8_t d);   /* pmr171_mainview_glue.h */
 
 int main(int argc, char** argv)
 {
-    if (argc != 4) { fprintf(stderr, "usage: sim_main <scene> <stream> <manifest>\n"); return 2; }
+    if (argc != 4 && argc != 5) { fprintf(stderr, "usage: sim_main <scene> <stream> <manifest> [pttstop]\n"); return 2; }
     const char* scene = argv[1];
     const int lsbtr = strcmp(scene, "lsbtr") == 0;   /* LSB 7.108 with the -12 kHz translate: the spectrum edge labels count from the LO */
     const int lsb = strcmp(scene, "lsb") == 0 || lsbtr, battery = strcmp(scene, "battery") == 0;
@@ -1705,6 +1748,7 @@ int main(int argc, char** argv)
         }
     }
     if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
+    if (argc > 4) { extern int sim_ptt_note; sim_ptt_note = 1; steps(30); if (!strcmp(argv[4], "pttgone")) { sim_ptt_note = 0; steps(200); } }   /* the PTT stop's note up over the scene (scene.c) */
 #ifdef PMR171_TUNER_RELAYS
     if (rly)   /* relays-on-2: the real glue with its relays driven; each check fails the scene when its behaviour is undone */
     {

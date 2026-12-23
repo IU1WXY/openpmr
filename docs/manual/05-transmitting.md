@@ -181,7 +181,7 @@ Since test.11, built: the tuner's bypass and sides follow the stock's wanted pos
 | 2 m and 70 cm | refused with a reason; VHF and UHF TX come after the power meter work <!-- TX --> |
 | Transmitting while hopping | refused <!-- TX --> |
 | The tuner | relays untested; held off |
-| FT8 and FT4, JS8, WSPR, Olivia, A-CALL | built, not tried on air <!-- TX --> |
+| FT8 and FT4, JS8 (from the app or the radio's own keys), WSPR, Olivia, A-CALL | built, not tried on air <!-- TX --> |
 
 <!-- source: README.md, docs/public/release-notes-test11.md, docs/reports/power-run-16dec.md, docs/reports/tune-fm28.md, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_cat_glue.c -->
 

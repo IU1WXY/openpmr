@@ -192,7 +192,7 @@ static void bar_draw(void)
 {
     const mv_colours_t *c = C();
     msg_draw();
-    if (!bar_on && !pmr171_key_labels)
+    if (!bar_on && !pmr171_key_labels && !(s.home == UM_H_FT8 && Pmr171Js8Ui_On() && Pmr171Js8Ui_BarStays()))
     {
         rect(0, 224, W, 16, col(c->bg));
         return;
@@ -622,6 +622,20 @@ bool Pmr171UiModes_Key(unsigned key, bool is_long, int arg)
     if (s.home == UM_H_FDV) s.max_scroll = fdv.n > FDV_ROWS ? (uint8_t)(fdv.n - FDV_ROWS) : 0u;
     s.lines = Pmr171Js8Ui_On() ? (uint8_t)Pmr171Js8Ui_Lines() : Pmr171WsprUi_On() ? (uint8_t)Pmr171WsprUi_Lines() : ft_n;   /* WSPR: sel is the top row shown */
     s.knob_tunes = (uint8_t)(s.home == UM_H_FT8 && Pmr171WsprUi_On());
+#ifndef PMR171_RX_ONLY
+    if (s.home == UM_H_FT8 && Pmr171Js8Ui_On())   /* js8-keypad: writing and sending on the radio */
+    {
+        const char *m = NULL;
+        if (Pmr171Js8Ui_Key(key, is_long, arg, s.sel, s.sort, &m))
+        {
+            s.msg = m;
+            bar_on = true;
+            bar_ms = UK_BAR_MS;
+            bar_draw();
+            return false;
+        }
+    }
+#endif
     const uint8_t sort_was = s.sort, odd_was = s.odd;
     const um_out_t o = um_press(&s, key, is_long, arg);
     if (s.odd != odd_was && Pmr171Js8Ui_On()) { s.odd = odd_was; s.msg = "JS8 has no even or odd slots"; }   /* A/B: FT8's */
@@ -704,6 +718,7 @@ void Pmr171UiModes_Poll(bool home_free)
     if (m != mode_was || Pmr171Js8Ui_On() != js8_was || Pmr171WsprUi_On() != wspr_was)
     {
         mode_was = m;
+        if (js8_was && !Pmr171Js8Ui_On()) Pmr171Js8Ui_Closed();   /* an app or MODE turned JS8 off with a message being written */
         js8_was = Pmr171Js8Ui_On();
         wspr_was = Pmr171WsprUi_On();
         um_set_mode(&s, m);
@@ -781,6 +796,7 @@ void Pmr171UiModes_Poll(bool home_free)
     {
         const uint16_t ln = Pmr171Js8Ui_LineN();
         (void)Pmr171Js8Ui_Tick(s.sel, s.sort);
+        if (Pmr171Js8Ui_BarStale()) bar_draw();   /* js8-keypad: a message started, went on or ended */
         if (s.msg && Pmr171Js8Ui_LineN() != ln) msg_draw();   /* new decodes or a TX change redrew the line under a key's message: the message stays its time */
         return;
     }

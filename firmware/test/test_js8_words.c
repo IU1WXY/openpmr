@@ -6,6 +6,7 @@
  *   test_js8_words recv FRAMES      frames from another build decoded with this build's list
  *   test_js8_words build SUB LINES  each line as js8_build() makes it, for test/js8_hb_ref.sh
  *   test_js8_words                  the test: needs the radio's list; run from the firmware folder */
+static unsigned long n_scans;            /* passes over the list for a run of keys */
 static unsigned long n_codes, n_rows;   /* letter codes and rows of sixteen indices (js8_msg.c) */
 #define JSC_COUNT(what) (n_##what++)
 #include "js8_msg.c"
@@ -408,11 +409,42 @@ static void test_corpus(const struct corpus *p)
     fclose(f); fclose(g);
 }
 
+/* review-363 L9: a run of keys with no word looks for a longer one in the pass that found none, and finds the same */
+static void test_one_pass(void)
+{
+    static const char K[] = "2345678999";
+    unsigned none = 0, longer = 0, bad = 0;
+    for (unsigned r = 0; r < 4000u; r++) {
+        uint8_t key[15];
+        char a[1][16] = { "" }, b[16][16] = { "" }, x[16][16];
+        unsigned n = 1u + rnd(8u);
+        if (r % 2u) {                        /* a word's own keys, cut short and one more */
+            char w[JS8_JSC_WMAX + 1];
+            const char *s = all[held[rnd(nheld)]];
+            snprintf(w, sizeof w, "%s", s);
+            for (n = 0; w[n] && n < 9u && phone_key(w[n]); n++) key[n] = phone_key(w[n]);
+            if (n > 2u) n -= rnd(2u);
+            if (!n) continue;
+        } else for (unsigned i = 0; i < n; i++) key[i] = (uint8_t)(K[rnd(10u)] - '0');
+        n_scans = 0;
+        const unsigned e = js8_words_keys(key, n, x, 16u, false);
+        const unsigned s1 = js8_words_keys(key, n, a, 1u, true);
+        const unsigned long scans = n_scans;
+        const unsigned s2 = js8_words_keys(key, n, b, 16u, true);   /* sixteen: always its own pass */
+        if (e) continue;
+        none++;
+        longer += s1;
+        bad += scans != 1u || s1 != (s2 != 0u) || (s1 && strcmp(a[0], b[0]));
+    }
+    if (bad || none < 500u || longer < 50u) { fails++; printf("FAIL one pass: %u bad of %u with no word, %u of them longer\n", bad, none, longer); }
+}
+
 static int test(void)
 {
     CHECK(load_all() == FULL, "JS8Call's table didn't load");
     test_grids();
     test_words();
+    test_one_pass();
     test_js8call_reads();
     test_reads();
     for (unsigned k = 0; k < sizeof pins / sizeof pins[0]; k++) test_corpus(&pins[k]);

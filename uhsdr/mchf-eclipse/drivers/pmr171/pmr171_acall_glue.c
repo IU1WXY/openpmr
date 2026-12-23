@@ -34,7 +34,8 @@ static uint8_t at_mode, at_dig;
 static int at_band;
 static uint8_t last_phase, last_n, last_left;
 /* acall-2: a slot's text typed on the keypad (t9), opened by the right arrow on the slot; -1 none open */
-static t9_t ed;
+t9_t pmr171_t9_entry;   /* the JS8 screen's too (pmr171_js8_ui.c): never on the screen together, and each copies its text out */
+#define ed pmr171_t9_entry
 static int8_t ed_slot = -1;
 static volatile uint8_t ptt_stop;        /* the operator's PTT, from its interrupt: the calls end at the next poll */
 static uint16_t ed_seen;
@@ -266,6 +267,19 @@ int Pmr171Acall_Ui(int code, unsigned row)
         Pmr171Acall_Set(row, v);
     }
     return 0;
+}
+
+const char *Pmr171Acall_Fill(unsigned slot, char *out, size_t n)
+{
+    char t[2 * PMR171_ACL_TEXT_IDS + 1];
+    uint32_t ms;
+    bool nr;
+    Pmr171Acall_Text(slot, t, sizeof t);
+    if (!t[0]) return "That A-CALL text is empty";
+    if (strstr(t, "{NR}")) return "{NR} counts in A-CALL only";
+    if (strstr(t, "{UTC}") && !Pmr171Gps_UtcMs(&ms)) return "No UTC time yet: no GPS clock";
+    load();
+    return cwt_expand(t, &fl, out, n, &nr) < 0 ? "Too long for JS8" : NULL;
 }
 
 int Pmr171Acall_Running(void) { return acl_running(&run); }

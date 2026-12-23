@@ -299,6 +299,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     # and its grids by rule (docs/reports/js8-words-step1.md); the full list stays with the phone or laptop
     JS8_TAB = $(PMR171_FW)/build/radio/js8_tables.c
     SRC += drivers/pmr171/pmr171_js8_glue.c drivers/pmr171/pmr171_js8_ui.c $(PMR171_FW)/js8/js8_modem.c $(PMR171_FW)/js8/js8_msg.c $(PMR171_FW)/js8/js8_station.c $(JS8_TAB)
+    SRC += $(PMR171_FW)/js8/js8_compose.c   # js8-keypad: messages written on the radio; unreferenced in the receive-only image
     SRC += $(PMR171_FW)/js8/js8_run.c   # the send: unreferenced in the receive-only image, so dropped by --gc-sections
     INC_DIRS += -I$(PMR171_FW)/js8
 $(JS8_TAB): $(PMR171_FW)/../tools/js8/gen_tables.py $(PMR171_FW)/../tools/js8/radio_words.txt
@@ -506,6 +507,7 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # through the backend's pointers (review-352). The layout check's check 5 fails a build where either lands in 8-9.
 B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_link_ext|chanui_set_step|chansets_load
 # settings.c's code goes there too, by its own rule below (the same B2_TEXT), so it isn't in this list.
+# js8_compose.c: only its text and tables are in 8-9. Its code is in bank 1, at -Os (4,328 B against 5,808), for 8-9 are full.
 ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg
 B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
@@ -516,7 +518,7 @@ build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 # room: the app screens' text and tables to flash sectors 8-9, the same way: these files draw and edit screens
 # from the main loop only (layout check 5), so each is built without LTO and every .rodata* section renamed
 # into .bank2_ro (unused ones are still dropped by --gc-sections). js8_msg.c, the JS8 text and word list code, the same.
-ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod js8/js8_msg
+ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod js8/js8_msg js8/js8_compose
 $(patsubst %,build-fw/%.o,$(ROOM_B2)): build-fw/%.o: $(PMR171_FW)/%.c
 	$(ECHO) "  [CC] $@ (no LTO, read-only data to .bank2_ro)"
 	@mkdir -p $(dir $@)
@@ -539,7 +541,7 @@ PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimo
 # Also kept at -O2: t9.c, which grew at -Os (by 838 B). js8_msg.c grew too, under -flto; built without it
 # (ROOM_B2) it takes 7.7 KB at -Os against 10.4 KB. It makes and reads JS8's text. A message is never built while
 # keyed: one sent while the radio transmits, over JS8's own too, is built once TX is off (js8_run_start).
-PMR171_OS_FW += memmap/memmap mainview/mainview js8/js8_msg
+PMR171_OS_FW += memmap/memmap mainview/mainview js8/js8_msg js8/js8_compose
 PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
 $(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os
 endif

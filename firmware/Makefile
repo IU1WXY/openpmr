@@ -163,7 +163,7 @@ CHRG_T = $(if $(wildcard $(CHUIG_SRC)),build/test_chanrecall_glue)
 CATPG_T = $(if $(wildcard $(CATG_SRC)),build/test_catptt_glue build/test_ft817mode)
 FT817_SRC ?= $(dir $(CATG_SRC))pmr171_ft817.c
 CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
-SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR) txrefuse/txrefuse.c)
+SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR) txrefuse/txrefuse.c $(TXP))
 
 # A test binary or object is rebuilt when a header or source it read changes: its compile
 # also writes build/<output>.d (tools/ccdep.sh, the second preprocess-only run, since -MMD
@@ -275,6 +275,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 60 ./build/test_js8_words
 	timeout 30 ./build/test_js8_ui
 	timeout 30 ./build/test_js8run
+	timeout 30 ./build/test_js8_compose
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
 	$(if $(FAULT_T),timeout 60 ./build/test_fault,@echo "fault: skipped, no $(FAULT_SRC)")
@@ -683,6 +684,11 @@ build/test_js8_words: $(ARN) js8/js8_msg.c js8/js8.h js8/js8_msg.h js8/js8_table
 test: build/test_js8_words
 build/test_js8run: $(ARN) $(JS8) $(JS8_TAB) js8/js8_run.c js8/js8_run.h test/test_js8run.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $(filter %.c %.o,$^) -o $@ -lm
+# js8-keypad: messages written on the radio, every key in every state
+JS8C_SRC = js8/js8_compose.c js8/js8_run.c t9/t9.c t9/t9_words.c t9/t9_noen.c cwtext/ita2.c   # t9 as the radio links it
+build/test_js8_compose: $(ARN) js8/js8_modem.c js8/js8_msg.c js8/js8_station.c build/js8_tables_radio.c $(JS8C_SRC) js8/js8_compose.h js8/js8_run.h test/test_js8_compose.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
+	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $(filter %.c %.o,$^) -Wl,--wrap=js8_build -o $@ -lm
+test: build/test_js8_compose
 # JS8's decode table: ten slots of four signals a cell, each submode
 js8-table: build/test_js8
 	timeout 900 ./build/test_js8 --table
@@ -1201,9 +1207,10 @@ build/test_kbdrx_glue: test/test_kbdrx_glue.c $(KBDG_SRC) $(dir $(KBDG_SRC))pmr1
 	$(CC) $(CFLAGS) -I$(dir $(KBDG_SRC)) -DKBDG_SRC='"$(abspath $(KBDG_SRC))"' test/test_kbdrx_glue.c -o $@
 # JS8's screen: no word is looked up while the radio transmits (review-356)
 JS8UI_SRC ?= $(dir $(FT8G_SRC))pmr171_js8_ui.c
-build/test_js8_ui: test/test_js8_ui.c $(wildcard test/js8ui_stub/*.h) $(JS8UI_SRC) uimodes/uimodes.c uikeys/uikeys.c mainview/mainview.c | build
+JS8UI_LIB = arena/arena.c sbflip/sbflip.c js8/js8_modem.c js8/js8_msg.c js8/js8_station.c build/js8_tables_radio.c $(JS8C_SRC) uimodes/uimodes.c uikeys/uikeys.c mainview/mainview.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o
+build/test_js8_ui: test/test_js8_ui.c $(wildcard test/js8ui_stub/*.h) $(JS8UI_SRC) $(JS8UI_LIB) js8/js8_compose.h | build
 	cp $(JS8UI_SRC) build/js8ui_src.c
-	$(CC) $(CFLAGS) -Itest/js8ui_stub -Ijs8 -Iarena -Iuimodes -Iuikeys -Imainview -I$(dir $(JS8UI_SRC)) -DUI_SRC='"$(abspath build/js8ui_src.c)"' test/test_js8_ui.c uimodes/uimodes.c uikeys/uikeys.c mainview/mainview.c -o $@ -lm
+	$(CC) $(CFLAGS) -Itest/js8ui_stub -Ijs8 -Iarena -Iuimodes -Iuikeys -Imainview -I$(FTL_DIR) -I$(dir $(JS8UI_SRC)) -DUI_SRC='"$(abspath build/js8ui_src.c)"' test/test_js8_ui.c $(JS8UI_LIB) -o $@ -lm
 test: build/test_js8_ui
 build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c

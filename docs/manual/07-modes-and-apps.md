@@ -54,6 +54,26 @@ In open pull requests, not in any build. Each is described by what it does:
 - CW power that follows the pitch, with the carrier on the dial (#130). <!-- TX -->
 - An SWR sweep that reads each point on its own frequency, with return loss and the 2:1 and 1.5:1 bandwidths (#160, #166). <!-- TX -->
 
+## Writing a JS8 message on the radio
+
+No phone or laptop needed. Built and tested on a computer, not yet tried on the radio. Set your callsign first: Settings › Modes, FT8 station. <!-- TX -->
+
+1. Turn the knob to a message on the JS8 screen and press it. The list of who it goes to opens on that station. The knob moves to CQ, HB, @ALLCALL, free text, any station heard, or a group such as @JS8NET. The lit row is who it goes to.
+2. Press again to write. Free text goes to no one in particular, so the radio puts "DE" and your callsign in front, unless your callsign is in the text already. The screen shows it as it will go. The number keys type words by T9, 0 is a space, and a number held is the digit itself. The knob picks another word on the same keys and ▶ takes it. ◀ deletes, and ◀ held clears the text. The dot key puts in the last callsign heard, and pressed again the one before.
+3. The bottom line counts the frames, the seconds on the air and the characters left.
+4. The top line shows the audio offset, for example "A/B 1500 Hz". The radio picks one near 1500 Hz where it has heard nobody, or between 500 and 1000 Hz for HB. Press A/B to set your own: the knob moves it 10 Hz, ◀ and ▶ 50 Hz, MENU goes back to a clear one, and a knob press returns to the message. It turns amber when someone was heard there. An offset you set stays until MENU there or power-off.
+5. Press the knob to send. It goes out in the next slot. MENU or PTT stops it at once, and so does any other key; only turning the knob doesn't. The press that stops it does nothing else: it opens no page, and PTT doesn't transmit until you let go and press it again. <!-- TX -->
+
+If T9 doesn't have a word it says "No word: MODE for letters". What it shows in brackets is then a wrong guess, and the radio won't send it. Press MODE and type that word in letters, or press ▶ if the guess is what you want. T9 offers it from then on, until you edit an A-CALL text or turn the radio off.
+
+For a short answer, pick the station's message and press MENU: SNR, HEARING, INFO, GRID, 73, AGN? and the eight A-CALL texts. INFO sends "PMR-171 OPENPMR" until you write your own: Settings › Modes, JS8 INFO text, 30 characters at most. The automatic reply to INFO?, when it's on, sends your text too, and doesn't answer while you have none. The app's settings backup keeps it. An A-CALL text with {NR} is refused here.
+
+CQ and HB go out once each time you press, never by themselves. Hold the knob or MENU to go back a page. The text you were writing stays until it has gone out whole, you clear it (hold ◀) or the radio is turned off. JS8 reports run from -30 to +31, so an SNR outside that is refused.
+
+TX lock, your TX range and every protection apply as they do for the microphone. When one of them stops a message, the bottom line says which. <!-- TX -->
+
+<!-- source: firmware/js8/js8_compose.c, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_js8_ui.c, pmr171_js8_glue.c -->
+
 ## Later
 
 Left out for now, with nothing built: ATAK output, a mesh dashboard and the JS8Call API bridge for JS8; Subspace decoding on the radio, and JTTY; MFSK, THOR and DominoEX; DMR, D-STAR, Fusion, P25 and NXDN; RDS on the broadcast FM screen; our own ARQ data modes with FreeDATA and a Winlink gateway. `docs/deferred-features.md` has each one with what brings it back.

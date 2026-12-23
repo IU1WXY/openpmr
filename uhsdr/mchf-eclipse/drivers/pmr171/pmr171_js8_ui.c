@@ -1,6 +1,7 @@
 /* PMR-171: JS8's own screen (the mockup's vJs8): the strip with the submode and the
  * slot, the last slot's decodes, the stations heard and the messages to our call.
- * Receive only: nothing here keys. P171 Mono, the main view's colours. */
+ * js8-keypad: a message is written here too, over the decodes (js8/js8_compose), and goes out as a link's does
+ * (Pmr171Js8_PanelSend). P171 Mono, the main view's colours. */
 #include "uhsdr_board.h"
 #include "ui_driver.h"
 #include "ui_lcd_hy28.h"
@@ -13,6 +14,15 @@
 #include "pmr171_font.h"
 #include "mainview.h"
 #include "js8_station.h"
+#ifndef PMR171_RX_ONLY
+#include "js8_compose.h"
+#include "js8_run.h"
+#include "uikeys.h"
+#include "bank2.h"
+#include "rfp_board.h"
+#include "pmr171_acall_glue.h"
+#include "pmr171_rfpath_glue.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -26,7 +36,23 @@
 
 static const struct { const char *name; uint32_t ms; } SUB[4] = {
     { "Normal", 15000u }, { "Fast", 10000u }, { "Turbo", 6000u }, { "Slow", 30000u } };
+#ifdef PMR171_RX_ONLY
 static const um_pair_t bar[] = { { "knob", "pick" }, { "◀▶", "sort" }, { "MENU", "hold: apps" } };   /* receive only; the pairs as the main bar */
+#else
+/* the key to hold is named: on a line of its own word, "hold" after another key's reads as that key's */
+static const um_pair_t bar[] = { { "press", "write" }, { "MENU", "reply" }, { "hold MENU", "apps" } };
+static const um_pair_t bar_to[] = { { "knob", "pick" }, { "press", "write" }, { "hold MENU", "back" } };
+static const um_pair_t bar_edit[] = { { "press", "send" }, { "MENU", "reply" }, { "hold MENU", "back" } };
+static const um_pair_t bar_own[] = { { "press", "send" }, { "hold MENU", "back" } };   /* CQ and HB: nothing to type */
+static const um_pair_t bar_ready[] = { { "press", "send" }, { "MENU", "write" }, { "hold MENU", "back" } };
+static const um_pair_t bar_hz[] = { { "knob", "10 Hz" }, { "◀▶", "50" }, { "MENU", "auto" }, { "press", "back" } };
+#define BAR_OWN 5u                 /* after js8_compose.h's states */
+extern t9_t pmr171_t9_entry;       /* pmr171_acall_glue.c: the one keypad entry */
+static struct js8c wr;             /* the message being written */
+static bool wr_up;
+static const char *ended;          /* how the radio's own message ended, until the next key */
+static uint8_t bar_given = 0xFFu;  /* the key line last given out: bar_now's */
+#endif
 
 static char lt[MAXL][40];
 static um_ft8_line_t ln[MAXL];
@@ -285,6 +311,281 @@ static void side(void)
     if (nm == 0) (void)text(221, 147, "(none yet)", col(c->dim), bg, F11, 0, W - 223);
 }
 
+#ifndef PMR171_RX_ONLY
+/* js8-keypad: what the writing needs to know now. In bank 1: its address of a bank-2 function would break bank2.h's rule */
+static unsigned words(const uint8_t *seq, unsigned n, char (*out)[T9_WORD_MAX + 1], unsigned max, bool stem) { return js8c_words(seq, n, out, max, stem); }
+bool js8c_acall(unsigned slot, bool fill, char *out, size_t n, const char **why)
+{
+    *why = NULL;
+    if (!fill) { Pmr171Acall_Text(slot, out, n); return true; }
+    *why = Pmr171Acall_Fill(slot, out, n);
+    return *why == NULL;
+}
+static BANK2_CODE void wr_in(struct js8c_in *in)
+{
+    static char call[12], grid[5], model[32];   /* INFO's text: the operator's own, else "PMR-171 OPENPMR", in capitals as it goes on the air */
+    uint8_t r, f, n;
+    const char *t;
+    bool a;
+    if (!wr_up) { js8c_init(&wr, &pmr171_t9_entry, words); wr_up = true; }
+    Pmr171Js8_Me(call, grid);
+    in->st = Pmr171Js8_Station(NULL);
+    uint32_t g;
+    in->nrx = 0;
+    in->rx = Pmr171Js8_Decodes(&in->nrx, &g);
+    if (!in->rx) in->nrx = 0;
+    in->call = js8_run_call_ok(call) ? call : "";
+    in->grid = grid;
+    const char *const bn = rfp_board_name(&pmr171_board);
+    Pmr171Js8_InfoText(model, sizeof model);
+    if (!model[0]) snprintf(model, sizeof model, "%.20s%sOPENPMR", bn ? bn : "", bn ? " " : "");
+    in->model = model;
+    in->sub = (uint8_t)sub();
+    in->busy = keyed() || Pmr171Js8_TxView(&r, &f, &n, &t, &a);
+    in->wd_min = pmr171_ft8_wd;
+    in->ms = HAL_GetTick();
+}
+/* a row of the left pane, i from the top; pick: the picked one */
+static BANK2_CODE void wr_row(int i, const char *t, bool pick, uint16_t fg)
+{
+    const uint16_t bg = pick ? col(C()->amb) : col(C()->bg);
+    rect(0, 38 + i * 16, 216, 16, bg);
+    clip(4, 51 + i * 16, t, pick ? col(C()->bg) : fg, bg, pick ? F11B : F11, 210);
+}
+/* the pane's top line: who it goes to, and at its right the audio offset with the key that sets it, amber when someone
+ * was heard there */
+static uint16_t head_hz;
+static bool head_near;
+static BANK2_CODE void wr_head(const struct js8c_in *in)
+{
+    const mv_colours_t *c = C();
+    const uint16_t bg = col(c->bg);
+    char b[24];
+    int end = 212;
+    head_hz = wr.hz;
+    head_near = js8c_near(in, wr.hz) != NULL;
+    rect(0, 22, 216, 16, bg);
+    if (wr.state != JS8C_HZ)
+    {
+        snprintf(b, sizeof b, "%u Hz", (unsigned)wr.hz);
+        end -= Pmr171Font_Width(b, F11);
+        (void)text(end, 35, b, col(head_near ? c->amb : c->fg), bg, F11, 0, 212);
+        end -= Pmr171Font_Width("A/B ", F11);
+        (void)text(end, 35, "A/B", col(c->dim), bg, F11, 0, 212);
+    }
+    if (wr.state == JS8C_TO) snprintf(b, sizeof b, "Send it to");
+    else if (wr.state == JS8C_HZ) snprintf(b, sizeof b, "Audio offset");
+    else snprintf(b, sizeof b, "%s%s", wr.to[0] ? "To " : "Free text", wr.to);
+    clip(4, 35, b, col(c->dim), bg, F11, end - 8);
+}
+/* the audio offset's page */
+static BANK2_CODE void wr_hz(const struct js8c_in *in)
+{
+    const mv_colours_t *c = C();
+    const char *who = js8c_near(in, wr.hz);
+    char b[32];
+    for (int i = 0; i < (int)ROWS; i++)
+    {
+        b[0] = 0;
+        if (i == 0) snprintf(b, sizeof b, "%u Hz", (unsigned)wr.hz);
+        if (i == 1 && !who) snprintf(b, sizeof b, "Nobody heard there");
+        if (i == 1 && who) snprintf(b, sizeof b, "%s was heard there", who);
+        if (i == 3) snprintf(b, sizeof b, "knob 10 Hz  ◀▶ 50 Hz");
+        if (i == 4) snprintf(b, sizeof b, "MENU picks a clear one");
+        if (i == 5) snprintf(b, sizeof b, "press: back");
+        wr_row(i, b, i == 0, col(i == 1 && who ? c->amb : i == 1 ? c->fg : c->dim));
+    }
+}
+static BANK2_CODE void wr_edit(const struct js8c_in *in)
+{
+    const mv_colours_t *c = C();
+    const char *how[5] = { "", "", "", "", "" };
+    char b[JS8C_OUT];
+    uint8_t f = F11;
+    const char *why;
+    if (!strcmp(wr.to, "CQ") || !strcmp(wr.to, "HB"))
+    {
+        (void)js8c_text(&wr, in, b, sizeof b, &why);
+        how[1] = "Goes as it is, once.";
+    }
+    else
+    {
+        const char *p = t9_pending(wr.ed);
+        char fr[JS8_CALL_LEN + 4];
+        js8c_front(&wr, in, fr);             /* free text: "DE" and our callsign, as it goes */
+        snprintf(b, sizeof b, "%s%s%s%s%s_", fr, t9_text(wr.ed), *p ? "[" : "", p, *p ? "]" : "");
+        const t9_mode_t m = wr.ed->mode;
+        how[0] = m == T9_PREDICT ? "T9 words  MODE: letters" : m == T9_MULTITAP ? "Letters  MODE: digits" : "Digits  MODE: T9 words";
+        how[1] = m == T9_DIGITS ? "▶ space" : "0 space  hold: the digit";
+        how[2] = m == T9_PREDICT ? "knob other word  ▶ take" : m == T9_MULTITAP ? "▶ next letter, or space" : "";
+        how[3] = "◀ delete  hold: erase all";
+        how[4] = ". a call heard, or next";
+    }
+    um_span_t sp[8];
+    const unsigned n = um_wrap(b, 210, width_n, &f, sp, 8), shown = n > 8u ? 8u : n, from = shown > 5u ? shown - 5u : 0u;
+    for (unsigned i = 0; i < 5u; i++)
+    {
+        char r[72] = "";
+        if (from + i < shown) snprintf(r, sizeof r, "%.*s", (int)sp[from + i].n, b + sp[from + i].at);
+        wr_row((int)i, r, false, col(c->fg));
+    }
+    for (int i = 0; i < 5; i++) wr_row(5 + i, how[i], false, col(i == 0 ? c->amb : c->dim));
+}
+/* the left pane while a message is written: who, the text or the ready answers */
+static BANK2_CODE void wr_pane(void)
+{
+    const mv_colours_t *c = C();
+    struct js8c_in in;
+    char b[48];
+    wr_in(&in);
+    wr_head(&in);
+    if (wr.state == JS8C_HZ) { wr_hz(&in); return; }
+    if (wr.state == JS8C_EDIT) { wr_edit(&in); return; }
+    const bool to = wr.state == JS8C_TO;
+    const unsigned n = to ? js8c_to_n(&wr, &in) : JS8C_READY_N, at = to ? js8c_to_at(&wr, &in) : wr.ready;
+    const unsigned first = at >= ROWS ? at - (ROWS - 1u) : 0u;
+    for (unsigned i = 0; i < ROWS; i++)
+    {
+        const unsigned k = first + i;
+        b[0] = 0;
+        if (k < n && !to) js8c_ready_row(k, b, sizeof b);
+        if (k < n && !to && !b[0]) snprintf(b, sizeof b, "(A-CALL text %u: empty)", k - JS8C_ANSWERS + 1u);
+        if (k < n && to)
+        {
+            const struct js8_heard *h;
+            const char *w = js8c_to_row(&wr, &in, k, &h);
+            if (h) snprintf(b, sizeof b, "%-10s %3d dB %s", w, (int)h->snr, h->grid);
+            else snprintf(b, sizeof b, "%s", w[0] ? w : "Free text, to no one");
+        }
+        wr_row((int)i, b, k == at && k < n, col(c->fg));
+    }
+}
+/* the bottom line while a message is written: how long it takes, or why it can't go */
+static BANK2_CODE void wr_line(void)
+{
+    const mv_colours_t *c = C();
+    struct js8c_in in;
+    char m[JS8C_OUT], b[JS8C_OUT + 32u] = "";
+    const char *why = NULL;
+    wr_in(&in);
+    const bool own = !strcmp(wr.to, "CQ") || !strcmp(wr.to, "HB");
+    if (wr.state == JS8C_HZ)
+        snprintf(b, sizeof b, "The next message goes out at %u Hz", (unsigned)wr.hz);
+    else if (wr.state == JS8C_TO && !own)
+        snprintf(b, sizeof b, wr.draft[0] ? "Draft: %s" : "", wr.draft);
+    else if (!js8c_text(&wr, &in, m, sizeof m, &why) || wr.frames < 0)
+        snprintf(b, sizeof b, "%s", why ? why : "JS8 can't send this text");
+    else
+    {
+        char k[24] = "counting";
+        if (wr.frames > 0) snprintf(k, sizeof k, "%d frame%s, %u s", (int)wr.frames, wr.frames == 1 ? "" : "s", js8c_seconds(&in, (unsigned)wr.frames));
+        if (wr.state == JS8C_EDIT && !own) snprintf(b, sizeof b, "%s, %d characters left", k, t9_left(wr.ed));
+        else snprintf(b, sizeof b, "%s: %s", k, m);
+        const size_t to = strlen(wr.to);
+        if (wr.state == JS8C_READY && wr.frames > 0 && Pmr171Font_Width(b, F11B) > W - 8)   /* HEARING's stations: who it goes to is on the top line */
+            snprintf(b, sizeof b, "%u s: %s", js8c_seconds(&in, (unsigned)wr.frames), m + (to && strlen(m) > to ? to + 1u : 0u));
+    }
+    clip(4, 220, b, col(why || wr.frames < 0 ? c->amb : c->fg), col(c->panel), F11B, W - 8);
+}
+/* the callsign the row's frame came from, or "", and its dB: a later frame of a message has none in its text, so the frames
+ * joined before it are asked first, while the rows are the list last heard */
+static BANK2_CODE void sender(uint8_t sel, char *out, size_t n, int8_t *snr)
+{
+    out[0] = 0;
+    *snr = 0;
+    if (sel >= n_l) return;
+    const uint8_t i = idx[sel];
+    int k;
+    uint32_t g;
+    *snr = ln[i].snr;
+    const char *const f = Pmr171Js8_Decodes(&k, &g) && g == gen_l ? Pmr171Js8_From(i, snr) : NULL;
+    if (f) { snprintf(out, n, "%s", f); return; }
+    const char *t = ln[i].text, *e = strchr(t, ':');
+    if (e && (size_t)(e - t) < n) { memcpy(out, t, (size_t)(e - t)); out[e - t] = 0; }
+}
+void Pmr171Js8Ui_Closed(void) { if (wr_up) js8c_close(&wr); }
+BANK2_CODE bool Pmr171Js8Ui_Key(unsigned key, bool is_long, int arg, uint8_t sel, uint8_t sort, const char **msg)
+{
+    struct js8c_in in;
+    if (C() == NULL) return false;
+    wr_in(&in);
+    const bool was = wr.state != JS8C_LIST, had = ended != NULL;
+    ended = NULL;
+    if (!was)
+    {
+        if ((key != UK_ENC && key != UK_MENU) || is_long)
+        {
+            if (had) Pmr171Js8Ui_Line();
+            return false;
+        }
+        char from[JS8_CALL_LEN];
+        int8_t snr;
+        sender(sel, from, sizeof from, &snr);
+        js8c_open(&wr, &in, from, snr, key == UK_MENU);
+        *msg = wr.msg;
+    }
+    else
+    {
+        const enum js8c_act a = js8c_key(&wr, &in, key, is_long, arg);
+        if (a == JS8C_PASS) return false;
+        *msg = wr.msg;
+        if (a == JS8C_SEND)
+        {
+            char m[JS8C_OUT];
+            const uint8_t how = js8c_text(&wr, &in, m, sizeof m, msg);
+            if (how) *msg = Pmr171Js8_PanelSend(how, m, wr.hz);
+            if (how && *msg == NULL)       /* on its way: the decodes again, with the send on the strip and the line */
+            {
+                wr.sent = wr.state == JS8C_EDIT && how == JS8R_TEXT;
+                wr.state = JS8C_LIST;
+            }
+        }
+    }
+    if (wr.state != JS8C_LIST) wr_pane();
+    else if (was)
+    {
+        rect(0, 22, 216, 16, col(C()->bg));
+        (void)text(4, 35, " dB   Hz  text", col(C()->dim), col(C()->bg), F11, 0, 210);
+        load(sort);
+        list(sel);
+    }
+    Pmr171Js8Ui_Line();
+    return true;
+}
+/* the key line's number: the writing's state, or 0x80 up with a message under way and the frames left after this one */
+static uint8_t bar_now(void)
+{
+    uint8_t r, f, n;
+    const char *t;
+    bool a;
+    if (Pmr171Js8_TxView(&r, &f, &n, &t, &a)) return (uint8_t)(0x80u + (n > f ? (unsigned)n - f : 0u));
+    return wr.state == JS8C_EDIT && (!strcmp(wr.to, "CQ") || !strcmp(wr.to, "HB")) ? BAR_OWN : wr.state;
+}
+bool Pmr171Js8Ui_BarStays(void) { return bar_now() != JS8C_LIST; }
+bool Pmr171Js8Ui_BarStale(void) { return bar_now() != bar_given; }
+size_t Pmr171Js8Ui_Bar(const um_pair_t **p)
+{
+    static char left[12];
+    static const um_pair_t tx[] = { { "MENU", "stop" }, { "PTT", "stop" }, { "left", left } };
+#define BAR(b) (*p = (b), sizeof (b) / sizeof (b)[0])
+    bar_given = bar_now();
+    if (bar_given & 0x80u)
+    {
+        const unsigned n = bar_given & 0x7Fu;
+        snprintf(left, sizeof left, n == 1u ? "1 frame" : "%u frames", n);
+        return BAR(tx);
+    }
+    return bar_given == (uint8_t)JS8C_TO ? BAR(bar_to) : bar_given == JS8C_EDIT ? BAR(bar_edit) : bar_given == JS8C_READY ? BAR(bar_ready)
+         : bar_given == JS8C_HZ ? BAR(bar_hz) : bar_given == BAR_OWN ? BAR(bar_own) : BAR(bar);
+#undef BAR
+}
+#else
+void Pmr171Js8Ui_Closed(void) { }
+bool Pmr171Js8Ui_BarStays(void) { return false; }
+bool Pmr171Js8Ui_BarStale(void) { return false; }
+size_t Pmr171Js8Ui_Bar(const um_pair_t **p) { *p = bar; return sizeof bar / sizeof bar[0]; }
+#endif
+
 static uint16_t line_n;
 uint16_t Pmr171Js8Ui_LineN(void) { return line_n; }
 void Pmr171Js8Ui_Line(void)
@@ -300,9 +601,17 @@ void Pmr171Js8Ui_Line(void)
         char b[16];
         snprintf(b, sizeof b, "%s %u/%u", ar ? "AUTO" : "TX", (unsigned)fr, (unsigned)frs);
         const int x = text(4, 220, b, col(run >= 2u ? c->red : c->amb), col(c->panel), F11B, 0, W - 8) + 7;
-        (void)text(x, 220, on_air, col(c->fg), col(c->panel), F11B, 0, W - 4 - x);
+        clip(x, 220, on_air, col(c->fg), col(c->panel), F11B, W - 4 - x);   /* js8-keypad: one written here can be longer than the line */
         return;
     }
+#ifndef PMR171_RX_ONLY
+    if (wr.state != JS8C_LIST) { wr_line(); return; }
+    if (ended)
+    {
+        (void)text(4, 220, ended, col(c->amb), col(c->panel), F11B, 0, W - 8);
+        return;
+    }
+#endif
     if (sel_full[0])   /* the selected row, clipped in the list: its text in full, ending in a clip mark if longer still */
     {
         clip(4, 220, sel_full, col(c->fg), col(c->panel), F11B, W - 8);
@@ -319,7 +628,7 @@ void Pmr171Js8Ui_Line(void)
 #ifdef PMR171_RX_ONLY
     (void)text(4, 220, "Receive only: no heartbeat or replies", col(c->dim), col(c->panel), F11B, 0, W - 8);
 #else
-    (void)text(4, 220, "Sends from the phone or laptop", col(c->dim), col(c->panel), F11B, 0, W - 8);
+    (void)text(4, 220, "Hold MENU: apps. ◀▶: sort", col(c->dim), col(c->panel), F11B, 0, W - 8);
 #endif
 }
 void Pmr171Js8Ui_Draw(uint8_t sel, uint8_t sort)
@@ -331,10 +640,16 @@ void Pmr171Js8Ui_Draw(uint8_t sel, uint8_t sort)
     shown_tx = tx_key();
     strip(&sl, sort);
     progress(&sl);
-    (void)text(4, 35, " dB   Hz  text", col(c->dim), col(c->bg), F11, 0, 210);
     rect(216, 22, 1, 186, col(c->faint));
     load(sort);
-    list(sel);
+#ifndef PMR171_RX_ONLY
+    if (wr.state != JS8C_LIST) wr_pane();
+    else
+#endif
+    {
+        (void)text(4, 35, " dB   Hz  text", col(c->dim), col(c->bg), F11, 0, 210);
+        list(sel);
+    }
     side();
     Pmr171Js8Ui_Line();
 }
@@ -355,9 +670,29 @@ unsigned Pmr171Js8Ui_Tick(uint8_t sel, uint8_t sort)
     if (g != gen_l && !load_waits())
     {
         load(sort);
-        list(sel);
+#ifndef PMR171_RX_ONLY
+        if (wr.state != JS8C_LIST) { if (wr.state == JS8C_TO) wr_pane(); }   /* the stations heard moved */
+        else
+#endif
+            list(sel);
         side();
     }
+#ifndef PMR171_RX_ONLY
+    struct js8c_in in;
+    wr_in(&in);
+    if (js8c_tick(&wr, &in)) { if (wr.state == JS8C_EDIT) wr_pane(); Pmr171Js8Ui_Line(); }
+    if (wr.state != JS8C_LIST && (wr.hz != head_hz || (js8c_near(&in, wr.hz) != NULL) != head_near))   /* someone was heard there */
+    {
+        if (wr.state == JS8C_HZ) wr_pane(); else wr_head(&in);
+    }
+    const char *why;
+    if (Pmr171Js8_PanelEnd(&why))
+    {
+        if (!why && wr.sent) js8c_sent(&wr);   /* only a message sent whole takes its draft with it */
+        ended = why ? why : "Sent";
+        Pmr171Js8Ui_Line();
+    }
+#endif
     return n_l;
 }
 void Pmr171Js8Ui_List(uint8_t sel, uint8_t sort)
@@ -373,4 +708,3 @@ void Pmr171Js8Ui_List(uint8_t sel, uint8_t sort)
     list(sel);
 }
 unsigned Pmr171Js8Ui_Lines(void) { return n_l; }
-size_t Pmr171Js8Ui_Bar(const um_pair_t **p) { *p = bar; return sizeof bar / sizeof bar[0]; }
