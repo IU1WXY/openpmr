@@ -346,7 +346,7 @@
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
       events.onmessage = e => { if (e && e.kind === 'lost') this.lost(); };
-      this.closing = false;
+      this.closing = this.gone = false; this.sent = Promise.resolve();
       this.id = await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
     lost() {
@@ -356,11 +356,18 @@
     }
     write(bytes) {
       if (this.id === undefined || this.closing) return Promise.resolve();
-      return this.bridge.invoke('hub_write', { port: this.id, data: Array.from(bytes) }).catch(() => this.lost());
+      // One call at a time: the app may handle two that overlap in either order, and frames must reach the radio as sent
+      const data = Array.from(bytes);
+      this.sent = this.sent.then(() => this.gone ? null : this.bridge.invoke('hub_write', { port: this.id, data }))
+        .catch(() => { this.gone = true; this.lost(); });
+      return this.sent;
     }
     async close() {
       const first = !this.closing;
       this.closing = true;
+      if (first && this.id !== undefined && !this.gone) { // what was written before the close goes first; a stuck call holds it up 500 ms at most
+        let cap; await Promise.race([this.sent, new Promise(r => { cap = setTimeout(r, 500); })]); clearTimeout(cap); this.gone = true;
+      }
       if (first && this.id !== undefined) { try { await this.bridge.invoke('hub_close', { id: this.id }); } catch (e) { /* port gone */ } }
     }
   }
