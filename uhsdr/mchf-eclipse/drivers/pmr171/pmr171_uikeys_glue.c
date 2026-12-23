@@ -803,6 +803,13 @@ static void uncover_part(void)
 static void uncover_from(int clear, uint16_t x, uint16_t w)
 {
     list_drawn = -1;
+    if (Pmr171ChanUi_ListUp())   /* chan-draw: a page over the channels list closed (a mode's screen, the update's question): the list again, not the main view */
+    {
+        uc.part = UK_UC_NONE;
+        Pmr171MainView_Popup(false);   /* a panel's key line stops too; the list hides the main view again */
+        Pmr171ChanUi_Redraw();
+        return;
+    }
     if (clear) { Pmr171MainView_Hide(true); }   /* nothing of the main view draws under its clear */
     uc_x = x;
     uc_w = w;
@@ -826,6 +833,39 @@ static void uncover_flush(void)
 void Pmr171UiKeys_Uncover(void) { uncover(); }
 void Pmr171UiKeys_UncoverClear(uint16_t x, uint16_t w) { uncover_from(1, x, w); }
 int Pmr171UiKeys_Uncovering(void) { return uc.part != UK_UC_NONE; }   /* int: ui_spectrum.c declares it so */
+
+/* chan-draw: the red notes (a trip, a refused key-up, a save refused, a tune's end) are the main screen's, over its
+ * spectrum. With a page up they never draw there: they go in the page's own message line where it has one, so a trip
+ * is never silent, else (a panel, the linked view, a question, the main view coming back) wait for the main screen. */
+static char note_raw[80], note_line[80];
+static bool note_held;
+static uint32_t note_ms;     /* 0: none given to a page */
+bool Pmr171UiKeys_PageNote(const char *txt)
+{
+    if (!Pmr171MainView_Covered() && uc.part == UK_UC_NONE)
+        return false;
+    const uint32_t now = HAL_GetTick();
+    if (note_ms != 0 && now - note_ms < UK_BAR_MS && strncmp(txt, note_raw, sizeof note_raw - 1) == 0)
+        return true;   /* the same one again while it shows or waits */
+    snprintf(note_raw, sizeof note_raw, "%s", txt);
+    snprintf(note_line, sizeof note_line, "%s", txt);
+    for (char *p = note_line; *p; p++) if (*p == '\n') *p = ' ';   /* a page's line is one */
+    note_ms = now ? now : 1u;
+    note_held = false;
+    if (Pmr171UiApps_Up()) note_held = !Pmr171UiApps_Note(note_line);
+    else if (Pmr171ChanUi_ListUp()) Pmr171ChanUi_Note(note_line);
+    else if (st.panel == UK_P_NONE && Pmr171UiModes_Up()) Pmr171UiModes_Note(note_line);
+    else note_held = true;
+    return true;
+}
+const char *Pmr171UiKeys_HeldNote(void)
+{
+    if (!note_held || Pmr171MainView_Covered() || uc.part != UK_UC_NONE)
+        return NULL;
+    note_held = false;
+    note_ms = 0;
+    return note_raw;
+}
 
 
 #ifndef PMR171_RX_ONLY
@@ -1087,8 +1127,9 @@ void Pmr171UiKeys_Poll(void)
     nb_count_poll();
     pwr_poll();
     rx_follow_poll();
-    Pmr171UiApps_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active());
-    Pmr171UiModes_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active() && !Pmr171UiApps_Up());
+    const bool no_list = !Pmr171ChanUi_ListUp();   /* chan-draw: the channels list stays whole and keeps the keys: no page opens by itself over it */
+    Pmr171UiApps_Poll(no_list && !ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active());
+    Pmr171UiModes_Poll(no_list && !ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active() && !Pmr171UiApps_Up());
     if (Pmr171UiModes_Up())
         return;   /* its own key line */
     if (ts.menu_mode || !Pmr171MainView_Active() || Pmr171UiApps_Up())

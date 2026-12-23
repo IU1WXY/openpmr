@@ -15,6 +15,7 @@
 #include "uhsdr_board.h"
 #include "ui_driver.h"
 #include "ui_spectrum.h"
+#include "pmr171_chanui_glue.h"
 #include "ui_lcd_hy28.h"
 #include "radio_management.h"
 #include "pmr171_acall_glue.h"
@@ -224,7 +225,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "chanlist", "chandial", "chanclose", "chansave", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -657,6 +658,7 @@ extern int sim_fdv;   /* stubs.c: the FreeDV scenes' state */
 extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air, 2 for js8auto's automatic reply */
 
 /* the radio's loop with the key map: 10 ms a step, the scope fed as in the main scenes */
+static int sim_chan;
 static void steps(int n)
 {
     static int k;
@@ -669,6 +671,7 @@ static void steps(int n)
         ts.sysclock++;
         UiDriver_TaskHandler_MainTasks();
         Pmr171UiKeys_Poll();
+        if (sim_chan) Pmr171ChanUi_Tick();   /* chan-draw: as the main loop with PMR171_CAT */
     }
 }
 
@@ -882,8 +885,59 @@ static void model_scene(const char* s)
 }
 
 extern uint8_t pmr171_linked_view;
+/* chan-draw: the channels list over the main view, the spectrum fed. chanlist: open for 3 s; chandial: the link moves
+ * the dial, the mode and the decoder under it, and a note comes; chanclose: then LEFT, the main view back whole at the
+ * new dial; chansave: MENU, MENU saves the VFO in the empty slot, the line naming it. While the list is up and no key
+ * comes, nothing at all may go to the panel. */
+#include "keys.h"
+static void chan_quiet(const char* s, int n, const char* what)
+{
+    const size_t r0 = rec_len;
+    steps(n);
+    if (rec_len != r0) { fprintf(stderr, "%s: %u bytes drawn over the open list: %s\n", s, (unsigned)(rec_len - r0) / 2u, what); host_exit(2); }
+}
+static void chan_key(uint8_t code) { Pmr171ChanUi_KeyEvent(KEYS_EV_SHORT, code); steps(5); }
+static void chan_scene(const char* s)
+{
+    sim_chan = 1;
+    steps(100);
+    Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND);
+    steps(5);
+    if (!Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the list did not open\n", s); host_exit(2); }
+    chan_quiet(s, 300, "the spectrum running");
+    if (!strcmp(s, "chanlist")) return;
+    Pmr171ChanUi_FreqMoved(df.tune_new, 7132000);   /* as pmr171_oproto_glue.c's STATE_SET */
+    df.tune_new = 7132000;
+    UiDriver_FrequencyUpdateLOandDisplay(true);
+    pmr171_ft8_mode = 3;   /* JS8: its screen would open by itself on the main view */
+    chan_quiet(s, 200, "the link's dial and decoder");
+    UiSpectrum_Clear();
+    UiSpectrum_Init();
+    chan_quiet(s, 50, "the spectrum's own clear and start");
+    if (Pmr171UiModes_Up() || !Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the list lost the screen\n", s); host_exit(2); }
+    if (!strcmp(s, "chandial"))
+    {
+        if (!Pmr171UiKeys_PageNote("SWR trip")) { fprintf(stderr, "%s: the note left for the main screen\n", s); host_exit(2); }
+        steps(50);
+        return;
+    }
+    if (!strcmp(s, "chansave"))
+    {
+        extern uint32_t sim_chan_saved_hz;
+        chan_key(KEY_MENU);   /* the name */
+        chan_key(KEY_MENU);   /* done */
+        if (sim_chan_saved_hz != 7132000u) { fprintf(stderr, "%s: saved %u Hz, not the dial now\n", s, (unsigned)sim_chan_saved_hz); host_exit(2); }
+        return;
+    }
+    pmr171_ft8_mode = 0;
+    chan_key(KEY_LEFT);
+    if (Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: LEFT did not close the list\n", s); host_exit(2); }
+    steps(300);
+}
+
 static void ui_scene(const char* s)
 {
+    if (!strncmp(s, "chan", 4)) { chan_scene(s); return; }
     pmr171_linked_view = 1;   /* linked-off: the scenes as drawn with the linked view on (the setting's default is off now) */
     if (!strncmp(s, "model", 5)) { model_scene(s); return; }
     if (!strncmp(s, "prompt", 6)) { prompt_scene(s); return; }
@@ -1702,6 +1756,7 @@ int main(int argc, char** argv)
         area("modelkeys", 12, 128, 296, 74, 400);
         area("modelhint", 0, 214, 320, 20, 60);
     }
+    if (ui && !strcmp(ui, "chanclose")) { area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300); area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300); }   /* chan-draw */
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
     { const mv_layout_t* m = Pmr171MainView_Layout();   /* the main view's S-meter: no SM_IND in our layout (legacy-layouts) */

@@ -3065,8 +3065,14 @@ static void UiDriver_AutoSave(void)
     }
 }
 #define UI_NOTE_HOLD_MS 1000u
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#include "pmr171_uikeys_glue.h"
+#endif
 static void UiDriver_ShowTxProtect(const char *txt)
 {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    if (Pmr171UiKeys_PageNote(txt)) { return; }   // chan-draw: a list, panel or page is up: its own line, or later
+#endif
     UiDriver_DisplayMessageStart();
     const uint16_t scope_middle_y = sd.Slayout->full.h/2+sd.Slayout->full.y;
     const char *nl = strchr(txt, '\n');   // power-limit: the watt trip's message is two lines
@@ -8392,6 +8398,15 @@ void UiDriver_TaskHandler_MainTasks()
 	            if (note != NULL)
 	            {
 	                UiDriver_ShowTxProtect(note);
+	            }
+	        }
+#endif
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+	        {
+	            const char *held = Pmr171UiKeys_HeldNote();   // chan-draw: a note from under a panel or page, now closed
+	            if (held != NULL)
+	            {
+	                UiDriver_ShowTxProtect(held);
 	            }
 	        }
 #endif

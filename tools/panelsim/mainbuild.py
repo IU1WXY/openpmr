@@ -21,17 +21,17 @@ FORK_SRC = [
     "drivers/ui/ui_driver.c", "drivers/ui/lcd/ui_spectrum.c",   # ui_lcd_hy28.c: through main/sim_lcd.c
     "drivers/ui/lcd/ui_lcd_st7789.c", "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/ui/lcd/ui_lcd_layouts.c",
     "drivers/ui/ui_configuration.c", "drivers/ui/radio_management.c", "drivers/audio/audio_filter.c",
-    "drivers/pmr171/pmr171_txpolicy_glue.c", "drivers/pmr171/pmr171_mainview_glue.c", "drivers/pmr171/pmr171_scope_glue.c", "drivers/pmr171/pmr171_uikeys_glue.c", "drivers/pmr171/pmr171_uiapps_glue.c", "drivers/pmr171/pmr171_acall_glue.c", "drivers/pmr171/pmr171_swrsweep_glue.c", "drivers/pmr171/pmr171_tuner_glue.c", "drivers/pmr171/pmr171_uimodes_glue.c", "drivers/pmr171/pmr171_modekey_glue.c", "drivers/pmr171/pmr171_js8_ui.c", "drivers/pmr171/pmr171_wspr_ui.c", "drivers/pmr171/pmr171_font.c", "drivers/pmr171/pmr171_font_tables.c", "src/uhsdr_main.c", "drivers/ui/oscillator/osc_interface.c", "misc/uhsdr_math.c",
+    "drivers/pmr171/pmr171_txpolicy_glue.c", "drivers/pmr171/pmr171_mainview_glue.c", "drivers/pmr171/pmr171_scope_glue.c", "drivers/pmr171/pmr171_uikeys_glue.c", "drivers/pmr171/pmr171_chanui_glue.c", "drivers/pmr171/pmr171_uiapps_glue.c", "drivers/pmr171/pmr171_acall_glue.c", "drivers/pmr171/pmr171_swrsweep_glue.c", "drivers/pmr171/pmr171_tuner_glue.c", "drivers/pmr171/pmr171_uimodes_glue.c", "drivers/pmr171/pmr171_modekey_glue.c", "drivers/pmr171/pmr171_js8_ui.c", "drivers/pmr171/pmr171_wspr_ui.c", "drivers/pmr171/pmr171_font.c", "drivers/pmr171/pmr171_font_tables.c", "src/uhsdr_main.c", "drivers/ui/oscillator/osc_interface.c", "misc/uhsdr_math.c",
 ] + sorted(str(p.relative_to(FORK)) for p in (FORK / "drivers/audio/filters").glob("*.c"))
 TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txpolicy_plans.c"]
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c", ROOT / "firmware/scope/scope.c"]  # the main view's layout table
 TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c", ROOT / "firmware/rfpath/rfp_startup.c",  # the receive tuning limits
         ROOT / "firmware/rfpath/rfpath.c"]  # fix-133-8: the relay scenes' filter selection (stubs.c)
-UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("uikeys", "uiapps", "settings", "uimodes", "aprsapp", "fmapp", "musicapp", "keyerapp", "acall", "cwtext", "t9")] + [ROOT / "firmware/t9/t9_words.c", ROOT / "firmware/t9/t9_noen.c", ROOT / "firmware/cwtext/ita2.c"]  # the key map, apps and mode screens
+UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("chanui", "scan", "uikeys", "uiapps", "settings", "uimodes", "aprsapp", "fmapp", "musicapp", "keyerapp", "acall", "cwtext", "t9")] + [ROOT / "firmware/t9/t9_words.c", ROOT / "firmware/t9/t9_noen.c", ROOT / "firmware/cwtext/ita2.c"]  # the key map, apps and mode screens
 MONO = ROOT / "firmware/third_party/monocypher/src"
 KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscreen.c", ROOT / "firmware/crypt/crypt.c",
         MONO / "monocypher.c", MONO / "optional/monocypher-ed25519.c"]  # the Keys screen over a RAM store (scene.c)
-CAT_FILES = {"pmr171_uikeys_glue.c", "pmr171_uiapps_glue.c", "ui_spectrum.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
+CAT_FILES = {"pmr171_uikeys_glue.c", "pmr171_chanui_glue.c", "pmr171_uiapps_glue.c", "ui_spectrum.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
 FWUPDATE = [ROOT / "firmware/fwupdate/fwupdate.c", ROOT / "firmware/codec/spkvol.c"]  # dead-settings-3: spkvol for the glue's spkvol_hvol_load;  # the SET row's reason texts; the glue's restart is stubbed (stubs.c)
 TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c", ROOT / "firmware/swrsweep/swrsweep.c", ROOT / "firmware/tuner/tuner.c", ROOT / "firmware/txrefuse/txrefuse.c", ROOT / "firmware/pttpin/pttpin.c", ROOT / "firmware/txswitch/txswitch.c", ROOT / "firmware/pwrtab/pwrtab.c", ROOT / "firmware/eepromcal/eepromcal.c"]  # pwr-table: the power table rows (pwrtab.c reads eepromcal.c's band ids); the VSWR step at config load; the PTT release hold
 DSP = FORK / "basesw/ovi40-h7/Drivers/CMSIS/DSP/Source"

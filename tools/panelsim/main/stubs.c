@@ -384,10 +384,9 @@ uint8_t Pmr171EepromCal_StepInEffect(uint8_t step) { return step; }
 extern uint8_t pmr171_ft8_mode;
 void Pmr171Ft8_SetMode(uint8_t mode) { pmr171_ft8_mode = mode <= 8u ? mode : 0u; }
 
-/* The channel and scan glue isn't built here: its settings (ids 491, 554-560) and its key entry. */
+/* The channel and scan glue is built (chan-draw); its channels are in scene.c. */
 #include "pmr171_chanui_glue.h"
 volatile uint32_t pmr171_nb_pulses;    /* pmr171_nb.c, not built here: the DSP pop-up shows 0 pulses */
-uint8_t pmr171_scan_slevel = PMR171_SCAN_SLEVEL_DEFAULT;
 const char *Pmr171Sat_Tick(uint32_t ms) { (void)ms; return NULL; }   /* pmr171_sat_glue.c, not built here: no tracking on the panel */
 uint8_t Pmr171Sat_Count(void) { return 0; }   /* SAT LIST: no sets on the panel */
 void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
@@ -399,12 +398,6 @@ void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
     buf[k] = 0;
 }
 void Pmr171Sat_Pick(uint8_t row) { (void)row; }
-uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan_time = 5;
-uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
-void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }
-void Pmr171ChanUi_CatMode(uint8_t chan) { (void)chan; }
-int Pmr171ChanUi_TxOff(void) { return 0; }
-void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }
 /* pmr171_menu_glue.c: the mode panels' UHSDR rows (modes-set) */
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }

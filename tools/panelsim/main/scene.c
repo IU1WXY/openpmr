@@ -163,3 +163,41 @@ bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char 
     *run = 3; *frame = 2; *frames = 3; *text = "Q2DEF SNR -12 TNX FER CALL"; *autoreply = sim_js8_tx == 2;
     return true;
 }
+
+/* chan-draw: the channel store the real list reads: 34 channels in RAM, made-up names, the 35th on empty. */
+#include "channel_manager.h"
+static chan_record_t chan_ram[40];
+uint32_t sim_chan_saved_hz;   /* the last record written: its RX frequency */
+const chan_record_t *chan_get(uint16_t idx)
+{
+    static const chan_record_t empty;
+    static uint8_t made;
+    if (!made)
+    {
+        made = 1;
+        for (unsigned i = 0; i < 34; i++)
+        {
+            chan_ram[i].rx_hz = chan_ram[i].tx_hz = 145500000u + i * 12500u;
+            snprintf((char *)chan_ram[i].name, CHAN_NAME_LEN, "TEST %u", i + 1u);
+        }
+    }
+    return idx < 40 ? &chan_ram[idx] : &empty;
+}
+int chan_write_record(uint16_t idx, const chan_record_t *rec)
+{
+    if (idx >= 40) return -1;
+    (void)chan_get(0);
+    chan_ram[idx] = *rec;
+    sim_chan_saved_hz = rec->rx_hz;
+    return 0;
+}
+int chan_write_record_ext(uint16_t idx, const chan_record_t *rec, const uint8_t ext[CHAN_EXT_SIZE]) { (void)ext; return chan_write_record(idx, rec); }
+int chan_get_ext(uint16_t idx, uint8_t ext[CHAN_EXT_SIZE]) { (void)idx; memset(ext, 0, CHAN_EXT_SIZE); return 0; }
+int chan_set_ext(uint16_t idx, const uint8_t ext[CHAN_EXT_SIZE]) { (void)idx; (void)ext; return 0; }
+/* the list's marks and a recall ask these; the RAM channels have no tone or DCS, and no scene recalls one */
+#include "memmap.h"
+#include "oproto.h"
+#include "pmr171_vox_glue.h"
+const uint16_t oproto_dcs[OPROTO_DCS_CODES];
+uint16_t memmap_tone_dhz(uint32_t tone_idx) { (void)tone_idx; return 0; }
+uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }

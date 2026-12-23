@@ -723,6 +723,9 @@ static void UiSpectrum_CreateDrawArea()
 
 void UiSpectrum_Clear()
 {
+#ifdef PMR171_BOARD
+    if (Pmr171MainView_Covered() && !ts.powering_down) { ts.VirtualKeysShown_flag = false; return; }   // chan-draw: a list, panel or page is over it
+#endif
     UiLcdHy28_DrawFullRect(slayout.full.x, slayout.full.y, slayout.full.h, slayout.full.w, Black);
 #ifdef PMR171_BOARD
     UiLcdHy28_DrawFullRect(slayout.scope.x, slayout.scope.y, slayout.scope.h, slayout.scope.w, SCOPE_BG);
@@ -1951,6 +1954,7 @@ void UiSpectrum_Init()
     }
   */
 #ifdef PMR171_SCOPE_NEW
+    if (Pmr171MainView_Covered()) { (void)UiSpectrum_InitStart(); return; }   // chan-draw: the layout and the data alone; the uncover draws it
     Pmr171Scope_ClearRows(0, UiSpectrum_InitStart());   // linked-off-3: the parts a staged uncover steps a pass each
     Pmr171Scope_ClearEnd();
     UiSpectrum_InitEnd();
@@ -2198,7 +2202,7 @@ void UiSpectrum_Redraw()
 {
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     if (Pmr171UiKeys_Covers() || Pmr171UiKeys_Uncovering()) { return; }   // the band list is over the spectrum; or the main view is coming back
-    pmr171_data_only = Pmr171UiModes_Up();   // the text or FT8 screen: the data work runs (the small spectrum, the S-meter), no draws
+    pmr171_data_only = Pmr171UiModes_Up() || Pmr171MainView_Covered();   // a mode's screen or the channels list (chan-draw): the data work runs (the small spectrum, the S-meter), no draws
 #endif
 #ifdef PMR171_BOARD
     extern uint8_t Pmr171Dec_Covers(void);   // pmr171_dec_glue.h

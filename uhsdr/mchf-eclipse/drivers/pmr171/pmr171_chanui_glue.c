@@ -23,11 +23,13 @@
 #include "pmr171_vox_glue.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
+#include "pmr171_uimodes_glue.h"   /* chan-draw: a mode's screen closes under the list */
 #include "pmr171_font.h"
 #include "keys.h"
 #include "cat_proto.h"
 #include "chanui.h"
 #include "scan.h"
+#include <stdio.h>
 #include <string.h>
 
 uint8_t pmr171_scan_slevel = PMR171_SCAN_SLEVEL_DEFAULT;
@@ -287,7 +289,7 @@ int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
 #define LIST_W    320
 #define LIST_ROWS 14u
 #define LIST_Y0   18
-#define LIST_RH   14
+#define LIST_RH   14   /* the 13 px font's box is 14 rows: printed at the row's top, or the next row cuts its last (chan-draw) */
 #define LIST_SY   222
 
 static void list_rect(int x, int y, int w, int h, uint16_t c) { UiLcdHy28_DrawFullRect((uint16_t)x, (uint16_t)y, (uint16_t)h, (uint16_t)w, c); }
@@ -306,12 +308,12 @@ static void draw_list(const char *line, int cur)
         chanui_list_row(idx, &w);
         const uint16_t bg = sel ? White : Black, ink = sel ? Black : w.used ? White : Grey;
         list_rect(0, y, LIST_W, LIST_RH, bg);
-        Pmr171Font_PrintRight(34, y + 1, w.num, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(40, y + 1, w.name, ink, bg, P171_FONT_13);
+        Pmr171Font_PrintRight(34, y, w.num, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(40, y, w.name, ink, bg, P171_FONT_13);
         if (!w.used) continue;
-        Pmr171Font_PrintRight(214, y + 1, w.freq, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(222, y + 1, w.mode, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(266, y + 1, w.marks, sel ? Black : Yellow, bg, P171_FONT_13);
+        Pmr171Font_PrintRight(214, y, w.freq, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(222, y, w.mode, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(266, y, w.marks, sel ? Black : Yellow, bg, P171_FONT_13);
     }
     const int ye = LIST_Y0 + (int)LIST_ROWS * LIST_RH;
     list_rect(0, ye, LIST_W, 240 - ye, Black);
@@ -335,6 +337,19 @@ static void list_hide(void)                         /* the main view drawn again
     cui_label_shown = 0;
 }
 
+void Pmr171ChanUi_Redraw(void) { list_up = 1; Pmr171MainView_Hide(true); cui_dirty = 1; }
+void Pmr171ChanUi_Note(const char *msg) { cui_note = msg; cui_dirty = 1; }
+
+/* chan-draw: MENU in the list saved the VFO: the list's line names what was saved */
+static void saved_note(uint16_t idx)
+{
+    static char t[CHANUI_LINE + 1];
+    struct chanui_row w;
+    chanui_list_row(idx, &w);
+    snprintf(t, sizeof t, "Saved CH%s %s %s %s", w.num, w.name, w.freq, w.mode);
+    Pmr171ChanUi_Note(t);
+}
+
 static void draw(void)
 {
     char lab[9], line[CHANUI_LINE + 1];
@@ -342,7 +357,7 @@ static void draw(void)
     const uint8_t c = chanui_text(&cui, lab, line, &cur);
     if (cui_note) { strncpy(line, cui_note, CHANUI_LINE); line[CHANUI_LINE] = 0; cur = -1; cui_note = NULL; }
     if (chanui_in_list(&cui)) {
-        if (!list_up) { list_up = 1; Pmr171MainView_Hide(true); }
+        if (!list_up) { list_up = 1; Pmr171UiModes_Cover(); cui_dirty = 0; Pmr171MainView_Hide(true); }
         draw_list(line, cur);
         return;
     }
@@ -418,7 +433,7 @@ void Pmr171ChanUi_Tick(void)
     if (!tx && tx_held != CUI_A_NONE) { const enum chanui_act a = tx_held; tx_held = CUI_A_NONE; act(a); }
     if (moved_left) {                   /* review-251b R11: VFO mode at the new frequency, the list gone */
         moved_left = 0;
-        if (list_up) list_hide();
+        if (list_up) { list_hide(); cui_note = "The dial moved: the list closed"; }   /* chan-draw: and says so */
         cui_dirty = 1;
     }
     if (cat_mode_req != 0xFFu) {        /* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode */
@@ -441,7 +456,18 @@ void Pmr171ChanUi_Tick(void)
             read_vfo(&v);
             chanui_set_vfo(&cui, &v);
         }
-        act(chanui_key(&cui, k));
+        /* chan-draw: the list was opened, then a link, CAT or FT-817 moved the dial or the mode under it: a save takes
+         * the radio now, and going to a channel keeps the VFO as it is now */
+        else if (k == CUI_K_MENU && chanui_in_list(&cui) && !cui.scanning) {
+            if (cui.list_from == CUI_VFO) save_vfo();
+            else { struct chanui_vfo v; read_vfo(&v); chanui_set_vfo(&cui, &v); }
+        }
+        const bool saving = k == CUI_K_MENU && chanui_in_list(&cui)
+                            && ((cui.state == CUI_NAME && !cui.renaming) || (cui.state == CUI_CONFIRM && cui.confirm == CUI_I_SAVE));
+        const uint16_t to = cui.state == CUI_NAME ? cui.pick : cui.cur;
+        const enum chanui_act a = chanui_key(&cui, k);
+        act(a);
+        if (saving && a == CUI_A_DRAW && cui.state == CUI_LIST) saved_note(to);
     }
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }

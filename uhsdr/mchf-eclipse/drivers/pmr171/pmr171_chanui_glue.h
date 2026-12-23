@@ -24,6 +24,8 @@ void Pmr171ChanUi_CatMode(uint8_t chan);
 void Pmr171ChanUi_Turn(int32_t detents);
 /* 1 while MENU, LEFT, RIGHT and the encoder are channel mode's (or a scan runs). */
 int  Pmr171ChanUi_OwnsKeys(void);
+void Pmr171ChanUi_Redraw(void);     /* chan-draw: a page over the open list closed: the list drawn again */
+void Pmr171ChanUi_Note(const char *msg);   /* chan-draw: msg (kept by the caller) in the list's own line, until its next draw */
 int  Pmr171ChanUi_ListUp(void);     /* the channels list is up: only its keys act */
 int  Pmr171ChanUi_Scanning(void);   /* a scan runs: every key and the knob stop or skip it */
 /* chan-txoff: 1 while the channel in use has its TX row off: every key-up refused (TXR_CHAN_TX_OFF) */

@@ -719,6 +719,10 @@ void Pmr171MainView_DbmHz(int dbm) { s_dbmhz = (int16_t)dbm; }
 static uint8_t covers;   /* linked-off-2: each Hide or Popup on, so a staged uncover sees a screen open */
 void Pmr171MainView_Hide(bool on) { if (on) { covers++; } hidden = on; }
 unsigned Pmr171MainView_Covers(void) { return covers; }
+/* chan-draw: the one rule. While this is 1 nothing of the main screen draws: this file's parts, the spectrum and
+ * waterfall (ui_spectrum.c), an SSTV or WEFAX picture (pmr171_dec_glue.c) and the red notes (Pmr171UiKeys_PageNote).
+ * What changed under the page shows when it closes: the uncover draws the main view whole */
+int Pmr171MainView_Covered(void) { return hidden; }
 static uint8_t vfo_font = MV_F_VFO;   /* the VFO line's font as last drawn */
 void Pmr171MainView_Popup(bool on)
 {
