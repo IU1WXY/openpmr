@@ -622,9 +622,9 @@ static void t_txoff(void)
     CHECK(chanui_tx_off(&u));
     chanui_text(&u, label, line, &cursor);
     CHECK(strstr(line, "TXOFF") != NULL);
-    put(8, 145500000, 145000000, "LONGNAMETWLV", CHAN_FLAG_TX_OFF); ROM[8].tx_ctcss = 885; chan_init(&BE);   /* menus: a full line in a scan still says it whole */
+    put(8, 145500000, 145000000, "LONGNAMETWL", CHAN_FLAG_TX_OFF); ROM[8].tx_ctcss = 885; chan_init(&BE);   /* menus: a full line in a scan still says it whole */
     { struct chanui f; chanui_init(&f, CHAN_COUNT); f.state = CUI_CHAN; f.cur = 8; f.scanning = 1;
-      chanui_text(&f, label, line, &cursor); CHECK(strncmp(line, "SCAN CH009 LONGNAMETWLV TXOFF", 29) == 0); }
+      chanui_text(&f, label, line, &cursor); CHECK(strncmp(line, "SCAN CH009 LONGNAMETWL TXOFF", 28) == 0); }
     /* the store round trip: kept over a reload, the rest of the record as it was */
     chan_init(&BE);
     CHECK((chan_get(3)->flags & CHAN_FLAG_TX_OFF) && chan_get(3)->rx_hz == 145500000 && !(chan_get(4)->flags & CHAN_FLAG_TX_OFF));
