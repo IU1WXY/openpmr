@@ -445,6 +445,17 @@ function counted(r) {                                       // the page's reopen
   return n;
 }
 
+// what the page waited for from UPDATE_END on, in the ms it asked for: every sleep, and every timer that ran out. Not the
+// clock, so a busy machine, where the same steps take seconds longer, gives the same figure.
+function waits(r) {
+  const real = globalThis.setTimeout, w = { ms: 0, on: false }, { hold, sleep } = r.upd.o;
+  r.upd.o.hold = () => { w.on = true; if (hold) hold(); };
+  r.upd.o.sleep = ms => { if (w.on) w.ms += ms; return sleep(ms); };
+  globalThis.setTimeout = (f, ms, ...a) => { const on = w.on; return real(() => { if (on) w.ms += ms; f(...a); }, ms); };
+  w.end = () => { globalThis.setTimeout = real; };
+  return w;
+}
+
 test('a stock write: from UPDATE_END on no reopen and no HELLO; the link closed with no BYE; rejoin waits for Connect by hand', async () => {
   free();
   const r = await backedUp({ stock: true, bluetooth: true, known: STOCK_KNOWN, hold: R.hold || (() => {}) });
@@ -470,13 +481,14 @@ test('a stock write: from UPDATE_END on no reopen and no HELLO; the link closed 
 test('a stock write whose DONE is missed: no reopen of the port, the lost words at once, the mark kept', async () => {
   free();
   const r = await backedUp({ stock: true, missDone: true, known: STOCK_KNOWN, hold: R.hold || (() => {}), doneMs: 3000 });
-  const n = counted(r);
-  const at = Date.now();
-  await assert.rejects(r.upd.write(NEW, null, { release: 'the test stock', stock: true, model: 1 }), /leaves the port alone until you press Connect/);
+  const n = counted(r), w = waits(r);
+  try {
+    await assert.rejects(r.upd.write(NEW, null, { release: 'the test stock', stock: true, model: 1 }), /leaves the port alone until you press Connect/);
+  } finally { w.end(); }
   assert.equal((await r.store.getMark()).ended, true, 'the mark says the image was sent whole');
   await r.upd.load(); assert.ok(r.upd.stockWaiting(), '"The stock firmware started" is offered');
   assert.deepEqual(written(r), NEW);
-  assert.ok(Date.now() - at < 2500, 'no wait for the restart: nothing would answer');
+  assert.ok(w.on && w.ms < 2500, 'no wait for the restart: nothing would answer (waited ' + w.ms + ' ms)');
   assert.ok((R.isHeld && R.isHeld()));
   assert.equal(r.radio.toStock || 0, 0, 'no HELLO to the stock firmware');
   const mark = await r.store.getMark();
