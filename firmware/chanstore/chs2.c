@@ -325,6 +325,79 @@ static void index_store(struct chs2 *s)
     scan_log(s, s->active, 1u + rd16(h + 16), false);
 }
 
+/* store-next-3: where each channel's newest record (ext false) or ext is in CHS1 sector i, by the word its
+ * entry starts at (0 none), read as chanstore.c reads it. Returns the words that hold something but no
+ * entry that checks. */
+static uint32_t v1_index(const struct chs2 *s, int i, uint8_t layout, bool ext, uint16_t at[CHANSTORE_MAX_CHANNELS])
+{
+    const uint8_t *b = smap(s, i);
+    uint32_t bad = 0, w = 1;
+    memset(at, 0, CHANSTORE_MAX_CHANNELS * sizeof at[0]);
+    while (w < WORDS) {
+        const uint8_t *e = b + w * FW;
+        if (!rdok(s, i, w)) { bad++; w++; continue; }
+        if (blank(e, FW)) { w++; continue; }
+        uint32_t n = e[0] == TAG0 ? entry_words(s, e[1], true) : 1u;
+        const bool both = e[1] == T_V1_CHANX && layout == CHANSTORE_REC_LAYOUT && inline_room(s);
+        bool ok = e[0] == TAG0 && (both || e[1] == T_CHAN || e[1] == T_EXT) && w + n <= WORDS;
+        for (uint32_t k = 1; k < n && ok; k++)
+            ok = rdok(s, i, w + k);
+        const uint16_t c = rd16(e + 2);
+        if (!ok || rd32(e + n * FW - 4u) != chanstore_crc32(e, n * FW - 4u) || c >= s->model->channels)
+            bad++;
+        else if (both || (e[1] == T_EXT) == ext)
+            at[c] = (uint16_t)w;
+        w += n;
+    }
+    return bad;
+}
+static void v1_ext(const struct chs2 *s, const uint8_t *e, uint8_t x[CHANSTORE_EXT_SIZE])
+{
+    memset(x, 0, CHANSTORE_EXT_SIZE);
+    if (e[1] == T_EXT) {
+        memcpy(x, e + 4, CHANSTORE_EXT_SIZE);
+    } else {
+        x[0] = 1u;
+        memcpy(x + 2, e + 4 + s->model->rec_size, CHANSTORE_EXT_INLINE);
+    }
+}
+/* store-next-3: sector t holds entries under a header that doesn't check, the other sector a good CHS1 copy.
+ * True: t is an older build's copy (every word of it that holds something is a CHS1 entry that checks; a sector
+ * of ours never is, its base is no entry), and of what it holds the other sector has all the same but for one
+ * channel at most, its record, its ext or both. A channel it lacks is no difference: no build takes a channel out
+ * of a copy, so that sector's erase was cut part way, and only a sector out of use is erased. So a copy cut in the middle of its header, which chanstore.c writes last: the other sector is used.
+ * It writes that header before the save that asked for the copy, so a cut copy differs in nothing, and an old
+ * sector whose erase was cut differs in the saves made since, as a rule that one. What is lost in the worst case: one channel's newest
+ * save, the one made as the power went, when the sector passed over was the newer one after all (its header
+ * failed later, by a flash fault). Uses s->chan and s->ext, which index_store fills after it. */
+static bool v1_cut_copy(struct chs2 *s, int t)
+{
+    const int o = 1 - t;
+    int one = -1;
+    for (int ext = 0; ext < 2; ext++) {
+        if (v1_index(s, t, CHANSTORE_REC_LAYOUT, ext != 0, s->chan) != 0)
+            return false;
+        (void)v1_index(s, o, s->v1_layout[o], ext != 0, s->ext);
+        for (uint16_t c = 0; c < s->model->channels; c++) {
+            const uint8_t *a = smap(s, t) + (uint32_t)s->chan[c] * FW, *b = smap(s, o) + (uint32_t)s->ext[c] * FW;
+            bool same = !s->chan[c];              /* nothing there to lose */
+            if (!same && s->ext[c] && ext) {
+                uint8_t xa[CHANSTORE_EXT_SIZE], xb[CHANSTORE_EXT_SIZE];
+                v1_ext(s, a, xa);
+                v1_ext(s, b, xb);
+                same = memcmp(xa, xb, sizeof xa) == 0;
+            } else if (!same && s->ext[c]) {
+                same = memcmp(a + 4, b + 4, s->model->rec_size) == 0;
+            }
+            if (!same && one >= 0 && one != c)
+                return false;
+            if (!same)
+                one = c;
+        }
+    }
+    return true;
+}
+
 int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_a, unsigned sector_b, uint8_t model)
 {
     if (!s || !fl || !fl->map || !fl->program || !fl->erase)
@@ -352,6 +425,10 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
      * stays off) until the user picks Reset store. One older than a good copy is an old copy (an
      * erase cut part way, or a fault there) and is copied over as before. */
     for (int i = 0; i < 2; i++) {
+        if (k[i] == H_NOHDR && k[1 - i] == H_V1 && v1_cut_copy(s, i)) {
+            k[i] = H_NONE;                        /* store-next-3: an older build's cut copy, as one with no header */
+            s->passed = s->sector[i];
+        }
         if (k[i] == H_NOHDR)
             s->damaged = true;                    /* fix-6-2 1: its generation unknown: never taken as older */
         if (k[i] != H_DAMAGED)
@@ -394,6 +471,7 @@ bool chs2_blank(const struct chs2 *s) { return cur(s) < 0; }
 bool chs2_import_ok(const struct chs2 *s) { return cur(s) < 0 && !s->magic[0] && !s->magic[1]; }
 bool chs2_readonly(const struct chs2 *s) { return s->readonly; }
 bool chs2_damaged(const struct chs2 *s) { return s->damaged; }
+unsigned chs2_passed(const struct chs2 *s) { return s ? s->passed : 0u; }
 bool chs2_in_use(const struct chs2 *s) { return s && s->active >= 0; }
 unsigned chs2_lost(const struct chs2 *s) { return s ? s->lost : 0u; }
 int chs2_lost_set(const struct chs2 *s) { return s && s->lost == 1u ? s->lost_set : -1; }

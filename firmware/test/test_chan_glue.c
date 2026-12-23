@@ -249,6 +249,30 @@ static void case_reset_two_v1(void)
     CHECK(Pmr171Chan_ResetStore() == 1 && n_erase == 2 && erase_log[0] == CHANSTORE_SECTOR_B
           && erase_log[1] == CHANSTORE_SECTOR_A);
 }
+/* store-next-3: an older build's copy with a cut header beside the copy it was made from: the start moves
+ * the good one in with no note and the store open, and the serial diagnostics name the sector once */
+static void case_old_cut_copy(void)
+{
+    static struct chanstore c1;
+    chan_record_t r, back;
+    rec_fill(&r, 0x22); rec_fill(&back, 0);
+    CHECK(chanstore_open(&c1, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    CHECK(chanstore_put(&c1, 0, (const uint8_t*)&r, true) == CHS_OK);
+    uint8_t* sa = (uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_A * CHANSTORE_SECTOR_SIZE);
+    uint8_t* sb = (uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_B * CHANSTORE_SECTOR_SIZE);
+    uint8_t* from = sa[0] != 0xFF ? sa : sb;
+    uint8_t* to = from == sa ? sb : sa;
+    memcpy(to, from, CHANSTORE_SECTOR_SIZE);
+    memset(to + 16, 0xFF, 16);                       /* half its header landed */
+    const uint32_t cut = to == sa ? CHANSTORE_SECTOR_A : CHANSTORE_SECTOR_B;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Closed() == 0 && Pmr171Chan_ResetOffer() == 0);
+    CHECK(Pmr171Chan_Note() == NULL && chs2_in_use(&cs));
+    Pmr171Chan_Backend()->load(0, &back);
+    CHECK(!memcmp(&r, &back, sizeof r));
+    uint32_t sector, used, all;
+    Pmr171Store_Diag(&sector, &used, &all);
+    CHECK(sector == (cut | cut << 8));               /* the move wrote over the cut copy's sector */
+}
 /* fix-123-1 2: a save that completes the move ends the offer */
 static void case_reset_moved_then_saved(void)
 {
@@ -445,6 +469,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "fix-123-1 1: not moved: failed target first, test.11's channels kept", case_reset_moved_v1 },
     { "fix-123-1 2: a save after not moved ends the offer", case_reset_moved_then_saved },
     { "review of #123: two CHS1 copies, the one in use erased last", case_reset_two_v1 },
+    { "store-next-3: an older build's cut copy passed over, no note", case_old_cut_copy },
     { "fix-123-1 4: id 170 holds several settings: none named", case_lost_shared_id },
     { "store-asks 3: Reset store on another build's read-only store", case_reset_readonly },
 };

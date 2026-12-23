@@ -213,6 +213,10 @@ def lines(d: dict, full: bool = False) -> list:
             what = f"none in use; sector 10: {state[0]}, sector 11: {state[1]}"
         else:
             what = f"page 10: {state[0]}, page 11: {state[1]}; {st['slots_used']} of {st['slots_total']} slots used"
+        passed = st["pages"] >> 24
+        if passed in (12, 13):   # store-next-3: said by the one start that saw it
+            what += (f"; at this start sector {passed} held an older build's channel copy with a cut header, "
+                     "and the other sector's copy was used")
         out.append(f"store    : {what}, {st['last_save'] >> 16} saves, first error 0x{st['error']:08x}")
     for n, sec in d.items():
         out.append(f"section {n}: " + " ".join(f"{name}=0x{v:x}" if isinstance(v, int) else f"{name}={v}" for name, v in sec.items()))

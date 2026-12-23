@@ -1077,8 +1077,8 @@ int Pmr171Flash_V1Key(uint8_t slot, uint8_t rec[48])
     return pmr171_key_find((uint8_t)pmr171_v1_page, slot, pmr171_next_free_slot((uint8_t)pmr171_v1_page), rec) == 1 ? 1 : 0;
 }
 
-/* DIAG section 2: words 0-3 as they are; the old pages' states and the sector in use (12 or 13, 0xFF none);
- * the store's words used and all of them; the ECC count */
+/* DIAG section 2: words 0-3 as they are; the old pages' states and the sector in use (12 or 13, 0xFF none)
+ * with the one passed over at this start << 8 (Pmr171Store_Diag); the store's words used and all of them; the ECC count */
 void Pmr171Flash_StoreDiag(uint32_t w[PMR171_STORE_DIAG_WORDS])
 {
     for (uint32_t i = 0; i < 4u; i++)

@@ -982,6 +982,244 @@ static void t_lost_name(void)
         CHECK(chs2_lost(&st) == (f == 2 ? 2u : 1u) && chs2_lost_set(&st) == (f == 0 ? 1000 : -1));
     }
 }
+/* store-next-3: an older build's copy cut in the middle of its header, over entries that check */
+static uint32_t v1_end(int i)
+{
+    uint32_t w = NW;
+    while (w > 1 && fl[i][w * 32 - 1] == 0xFF && fl[i][w * 32 - 2] == 0xFF && fl[i][w * 32 - 3] == 0xFF && fl[i][w * 32 - 4] == 0xFF) w--;
+    return w;
+}
+static void v1_add(int i, uint8_t type, uint16_t ch, const uint8_t *p, unsigned n)
+{
+    const unsigned len = type == 2 ? 32 : 128;
+    uint8_t e[128] = { 0xA5, type, (uint8_t)ch, (uint8_t)(ch >> 8) };
+    memcpy(e + 4, p, n);
+    const uint32_t c = chanstore_crc32(e, len - 4), w = v1_end(i);
+    CHECK(w + len / 32 <= NW);
+    if (w + len / 32 > NW) return;
+    for (int k = 0; k < 4; k++) e[len - 4 + k] = (uint8_t)(c >> (8 * k));
+    memcpy(fl[i] + w * 32, e, len);
+}
+/* the word of channel ch's newest record entry in sector i, or of the one before it */
+static uint32_t v1_find(int i, uint16_t ch, bool before)
+{
+    uint32_t last = 0, prev = 0;
+    for (uint32_t w = 1; w + 4 <= NW; w++) {
+        const uint8_t *e = fl[i] + w * 32;
+        const uint32_t c = chanstore_crc32(e, 124);
+        if (e[0] == 0xA5 && (e[1] == 1 || e[1] == 3) && (e[2] | e[3] << 8) == ch && !memcmp(e + 124, &c, 4)) { prev = last; last = w; }
+    }
+    CHECK(last && (!before || prev));
+    return before ? prev : last;
+}
+/* channel ch's newest record there made another one */
+static const uint8_t *v1_other(int i, uint16_t ch)
+{
+    uint8_t *e = fl[i] + v1_find(i, ch, false) * 32;
+    e[20] ^= 0x10;
+    const uint32_t c = chanstore_crc32(e, 124);
+    memcpy(e + 124, &c, 4);
+    return e + 4;
+}
+/* chanstore.c's own copy, the power gone in its header: A is what the store held before the save that
+ * asked for the copy. Returns the cut copy's sector. */
+static int make_cut_header(uint8_t lay)
+{
+    static struct chanstore v1;
+    uint8_t r[REC], x[CHANSTORE_EXT_SIZE];
+    make_v1x(&A, lay);
+    for (uint32_t v = 100; ; v++) {
+        CHECK(chanstore_open(&v1, &F, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK);
+        const int from = v1.active;
+        const bool full = v1.next + 4u > NW;
+        rec_of(r, 5, v);
+        ext_in_of(x, 5, v);
+        save();
+        ops = 0;
+        CHECK((lay == 3 ? chanstore_put_both(&v1, 5, r, x, true) : chanstore_put(&v1, 5, r, true)) == CHS_OK);
+        if (!full) {
+            memcpy(A.rec[5], r, REC);
+            if (lay == 3) memcpy(A.ext[5], x, sizeof x);
+            continue;
+        }
+        CHECK(v1.active == 1 - from);
+        const long all = ops;                       /* the erase, the copy, the header, the save's 4 words */
+        restore();
+        CHECK(chanstore_open(&v1, &F, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK);
+        ops = 0;
+        cut_at = all - 5;
+        (void)(lay == 3 ? chanstore_put_both(&v1, 5, r, x, true) : chanstore_put(&v1, 5, r, true));
+        CHECK(dead == 1 && bad[1 - from][0] != 0 && bad[1 - from][1] == 0);
+        dead = 0;
+        cut_at = -1;
+        return 1 - from;
+    }
+}
+/* the start takes the other sector, says so, and the move brings all of A */
+static void passes(int t)
+{
+    boot();
+    CHECK(!chs2_damaged(&st) && !chs2_readonly(&st) && st.v1 == 1 - t && chs2_needs_migration(&st));
+    CHECK(chs2_passed(&st) == 12u + (unsigned)t && !chs2_import_ok(&st));
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK && matches(&st, &A) && chs2_passed(&st) == 12u + (unsigned)t);
+    boot();
+    CHECK(chs2_in_use(&st) && matches(&st, &A) && chs2_passed(&st) == 0);
+}
+/* the start stops, writes nothing; Reset store erases the sectors in m */
+static void stops(unsigned m)
+{
+    uint8_t (*was)[SEC] = malloc(sizeof fl);
+    memcpy(was, fl, sizeof fl);
+    boot();
+    CHECK(chs2_damaged(&st) && !chs2_needs_migration(&st) && chs2_passed(&st) == 0 && chs2_blank(&st));
+    CHECK(chs2_migrate(&st, &SRC, true) != CHS_OK);
+    (void)chs2_service(&st, true);
+    CHECK(memcmp(fl, was, sizeof fl) == 0);
+    CHECK(chs2_reset_sectors(&st) == m);
+    free(was);
+}
+static void reset_whole(int t)                       /* the user's Reset store, then the start */
+{
+    memset(fl[t], 0xFF, SEC);
+    memset(bad[t], 0, NW);
+    boot();
+    CHECK(!chs2_damaged(&st) && chs2_migrate(&st, &SRC, true) == CHS_OK && matches(&st, &A));
+}
+static void t_old_cut(void)
+{
+    static uint8_t cut[2][SEC], cut_bad[2][NW];
+    uint8_t r[REC], x[CHANSTORE_EXT_SIZE];
+#define AGAIN() (memcpy(fl, cut, sizeof fl), memcpy(bad, cut_bad, sizeof bad))
+    for (uint8_t lay = 2; lay <= 3; lay++) {
+        const int t = make_cut_header(lay), o = 1 - t;
+        for (uint8_t f = 1; f <= 2; f++) {           /* the header faults on read, or reads as half a header */
+            bad[t][0] = f;
+            memcpy(cut, fl, sizeof fl);
+            memcpy(cut_bad, bad, sizeof bad);
+            passes(t);                               /* no channel differs: what a cut leaves */
+            /* one channel, both its record and its ext: the other sector's are used, that save is lost */
+            AGAIN();
+            rec_of(r, 9, 77);
+            ext_of(x, 9, 77);
+            v1_add(t, 1, 9, r, REC);
+            v1_add(t, 2, 9, x, sizeof x);
+            passes(t);
+            /* a second one, by its record, then by its ext alone: stops */
+            AGAIN();
+            v1_add(t, 1, 9, r, REC);
+            v1_add(t, 1, 10, r, REC);
+            stops(1u << t);
+            reset_whole(t);
+            AGAIN();
+            v1_add(t, 1, 9, r, REC);
+            v1_add(t, 2, 60, x, sizeof x);
+            stops(1u << t);
+            AGAIN();
+            v1_add(t, 2, 9, x, sizeof x);
+            v1_add(t, 2, 60, x, sizeof x);
+            stops(1u << t);
+            /* the difference on the other side: one channel, then two */
+            AGAIN();
+            const uint8_t *const r9 = v1_other(o, 9);
+            boot();
+            CHECK(!chs2_damaged(&st) && st.v1 == o && !memcmp(chs2_get(&st, 9), r9, REC));
+            (void)v1_other(o, 10);
+            stops(1u << t);
+            AGAIN();
+            /* one the other sector lacks, then two (its entry made one of no channel, so read past) */
+            for (uint16_t ch = 9; ch <= 10; ch++) {
+                for (uint32_t w = 1; w + 4 <= NW; w++)
+                    if (fl[o][w * 32] == 0xA5 && fl[o][w * 32 + 2] == ch && fl[o][w * 32 + 3] == 0)
+                        fl[o][w * 32 + 2] ^= 0x80;
+                boot();
+                CHECK(chs2_damaged(&st) == (ch == 10) && (ch == 10 || (st.v1 == o && !chs2_get(&st, 9))));
+            }
+            /* one entry of the copy that doesn't check, or doesn't read: what it held isn't known, so it stops */
+            AGAIN();
+            fl[t][40 * 32 + 9] ^= 1;
+            stops(1u << t);
+            AGAIN();
+            bad[t][40] = 1;
+            stops(1u << t);
+            /* the same in the other sector's log (a save cut there): read past, as the older build does */
+            AGAIN();
+            fl[o][v1_find(o, 5, true) * 32 + 9] ^= 1;
+            passes(t);
+            /* an erase of that sector cut part way (the older build's next start, or our move), the header's
+             * half still there: what is left of it is the same as the other sector's; with two other channels
+             * in it, it stops, as it does when the erase ended inside an entry (one that does not check) */
+            AGAIN();
+            const uint32_t part = v1_find(t, 200, false) * 32;
+            memset(fl[t] + part, 0xFF, SEC - part);
+            passes(t);
+            AGAIN();
+            memset(fl[t] + part, 0xFF, SEC - part);
+            (void)v1_other(t, 9);
+            passes(t);
+            AGAIN();
+            memset(fl[t] + part, 0xFF, SEC - part);
+            (void)v1_other(t, 9);
+            (void)v1_other(t, 10);
+            stops(1u << t);
+            AGAIN();
+            memset(fl[t] + part + 64, 0xFF, SEC - part - 64);
+            stops(1u << t);
+            reset_whole(t);
+            /* the move from this state cut at its erase, at some of its writes, then a whole start */
+            for (long k = 0; k < 3600; k += k < 4 ? 1 : 397) {
+                AGAIN();
+                boot();
+                ops = 0;
+                cut_at = k;
+                (void)chs2_migrate(&st, &SRC, true);
+                CHECK(dead == 1);
+                boot();
+                CHECK(!chs2_damaged(&st) && chs2_migrate(&st, &SRC, true) == CHS_OK && matches(&st, &A));
+            }
+            /* the other sector blank: nothing to check the copy against, and it may hold the only channels */
+            AGAIN();
+            memset(fl[o], 0xFF, SEC);
+            memset(bad[o], 0, NW);
+            stops(3u);
+            /* the other sector's header gone as well: which is newer isn't known, and neither is whole */
+            AGAIN();
+            bad[o][0] = 1;
+            stops(3u);
+            /* another layout in the other sector: as before */
+            AGAIN();
+            fl[o][14] = 0x55;
+            const uint32_t c = chanstore_crc32(fl[o], 28);
+            for (int k = 0; k < 4; k++) fl[o][28 + k] = (uint8_t)(c >> (8 * k));
+            boot();
+            CHECK(chs2_readonly(&st) && chs2_damaged(&st) && chs2_passed(&st) == 0);
+            AGAIN();
+        }
+    }
+    /* our own copy keeps its rule: its header gone beside an older build's copy it differs from in nothing,
+     * in one channel, or in a setting only */
+    for (int n = 0; n < 3; n++) {
+        const uint16_t id = 1000, v = 0x1234;
+        make_v1x(&A, 3);
+        boot();
+        CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+        const int a = st.active;
+        rec_of(r, 9, 77);
+        CHECK(chs2_put(&st, 9, n == 1 ? r : A.rec[9], true) == CHS_OK);
+        if (n == 0) CHECK(chs2_put(&st, 9, r, true) == CHS_OK && chs2_put(&st, 9, A.rec[9], true) == CHS_OK);
+        if (n == 2) CHECK(chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+        bad[a][0] = 1;
+        stops(1u << a);
+    }
+    /* an older build's sector with its header gone beside our good copy: as before */
+    make_v1x(&A, 3);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    bad[1 - st.active][0] = 1;
+    stops(1u << (1 - st.active));
+    wipe();
+#undef AGAIN
+}
+
 static void fix62(void)
 {
     t_lost_name();
@@ -999,6 +1237,12 @@ int main(int argc, char **argv)
         t_damaged();
         CHECK(outside == 0);
         printf("chs2 damaged: %d checks, %d failed\n", checks, fails);
+        return fails != 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "oldcut") == 0) {    /* store-next-3's case alone */
+        t_old_cut();
+        CHECK(outside == 0);
+        printf("chs2 oldcut: %d checks, %d failed\n", checks, fails);
         return fails != 0;
     }
     if (argc > 1 && strcmp(argv[1], "fix62") == 0) {     /* fix-6-2's cases alone */
@@ -1020,6 +1264,7 @@ int main(int argc, char **argv)
     t_migrate_cuts();
     t_copy_cuts();
     fix62();
+    t_old_cut();
     CHECK(outside == 0);                 /* fix-6-2 6: no write or erase outside 12-13 in any case */
     printf("chs2: %d checks, %d failed\n", checks, fails);
     return fails != 0;

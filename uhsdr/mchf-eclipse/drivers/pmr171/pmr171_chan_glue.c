@@ -507,7 +507,7 @@ int Pmr171Store_Turn(void)
 void Pmr171Store_Diag(uint32_t *sector, uint32_t *used, uint32_t *all)
 {
     const int m = Pmr171Store_Up();
-    *sector = m ? cs.sector[cs.active] : 0xFFu;
+    *sector = (m ? cs.sector[cs.active] : 0xFFu) | (uint32_t)chs2_passed(&cs) << 8;   /* store-next-3 */
     *all = CHANSTORE_WORDS;
     *used = m ? CHANSTORE_WORDS - chs2_free_words(&cs) : 0u;
 }
