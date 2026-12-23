@@ -944,6 +944,69 @@ def check_vectors(lo, img, what):
                       "the image (0x%08x-0x%08x)" % (what, rv, lo, lo + len(img) - 1))
 
 
+# store-next-3: pmr171_flash_layout (uhsdr_flash.c) in an image, just after its vectors: the store's start and end, the
+# flash guard's start and end. The store starts at 0x08180000 since it moved to sectors 12-13 (CHS2), at 0x08140000 before.
+STORE_NEW_LO = FLASH_BASE + 12 * SECTOR
+
+
+def image_store(img):
+    """Where the image keeps its settings, from its layout table; None without one (stock, a boot test)."""
+    import struct
+    end = struct.pack("<I", STORE_W_HI)
+    at = img.find(end)
+    while at >= 0:
+        if at >= 12 and at % 4 == 0:
+            a, b, lo = struct.unpack_from("<3I", img, at - 12)
+            if lo in (STORE_LO, STORE_NEW_LO) and lo <= a < b <= STORE_W_HI and not (a | b) % SECTOR:
+                return a
+        at = img.find(end, at + 1)
+    return None
+
+
+def new_store_in(heads):
+    """The sectors (12, 13) whose first 32 bytes, in order, are the header of a store newer than layout 3."""
+    import struct
+    return [12 + i for i, h in enumerate(heads)
+            if h[:4] == struct.pack("<I", CHS_MAGIC) and struct.unpack_from("<I", h, 28)[0] == zlib.crc32(h[:28])
+            and h[14] not in CHS_LAYOUTS]
+
+
+OLDER = ("%s is an image from before the settings moved to sectors 12-13, and %s the new store (sector %s): it would start with "
+         "the settings and keys of the day of the move, and channels it can't save; what is changed on it is dropped at the next "
+         "newer image. ")
+OLDER_SO = ("Nothing written. Give it its own stores (--from the sectors10-13.bin saved before the move), or name "
+            "--allow-older-image")
+
+
+def older_reads(heads):
+    return ["init"] + ["dump_image %s 0x%08x 0x20" % (tcl_path(f), STORE_NEW_LO + i * SECTOR)
+                       for i, f in enumerate(heads)] + ["shutdown"]
+
+
+def check_older(ctx, rec):
+    """Before an older image is written: stops when the radio has the new store, or when that can't be read."""
+    cmds, err = older_reads(ctx["heads"]), None
+    check_ops("store-check", cmds)
+    try:
+        rc, out = openocd(cmds, 60, rec, "the store's headers")
+        err = first_error(out) if rc != 0 else None
+        heads = []
+        for f in ctx["heads"] if rc == 0 else ():
+            with open(f, "rb") as fh:
+                heads.append(fh.read())
+        if not err and [len(h) for h in heads] != [32, 32]:
+            err = "short read"
+    except (OSError, RunError) as e:
+        err = str(e)
+    if err:
+        raise Refused("%s is an image from before the settings moved to sectors 12-13, and whether the radio has the new "
+                      "store couldn't be read (%s). %s" % (ctx["elf"], err, OLDER_SO))
+    found = new_store_in(heads)
+    if found:
+        raise Refused(OLDER % (ctx["elf"], "the radio holds", " and ".join(map(str, found))) + OLDER_SO)
+    return "older image: the radio has no new store in sectors 12-13; going on"
+
+
 def elf_image(path):
     """The loadable bytes of a 32-bit ARM ELF as one span padded with 0xFF."""
     import struct
@@ -2323,6 +2386,8 @@ def prepare(args, tmp, dry_run):
         raise Refused("only save-store takes --span")
     if getattr(args, "allow_other_radio", False) and not getattr(args, "from_file", None):
         raise Refused("--allow-other-radio goes only with --from")
+    if getattr(args, "allow_older_image", False) and row != "flash-boot-test":
+        raise Refused("only flash-boot-test takes --allow-older-image")
     if getattr(args, "from_file", None) and row not in ("restore-store", "flash-boot-test"):
         raise Refused("only restore-store takes --from (and flash-boot-test: the stores, then its ELF)")
     if row in WRITE_ROWS and not args.write and not dry_run:
@@ -2613,10 +2678,23 @@ def prepare(args, tmp, dry_run):
     else:
         lo, img, segs = elf_image(args.elf)
         ctx["segs"] = segs
+        at, allow = image_store(img), getattr(args, "allow_older_image", False)
+        ctx["elf"], ctx["older"] = os.path.basename(args.elf), at is not None and at < STORE_NEW_LO
+        if ctx["older"] and not allow:         # store-next-3: over the new store only with the flag
+            if getattr(args, "from_file", None):
+                st = store_file(args.from_file)
+                found = new_store_in([st[n * SECTOR:n * SECTOR + 32] for n in (2, 3)])
+                if found:
+                    raise Refused(OLDER % (ctx["elf"], "the --from file holds", " and ".join(map(str, found))) + OLDER_SO)
+            else:
+                ctx["heads"] = [os.path.join(tmp, "head-%d.bin" % n) for n in (12, 13)]
+        if allow:
+            _BOOT_AGAIN["cmd"] = "flash-boot-test %s --allow-older-image --write" % args.elf
         if getattr(args, "from_file", None):   # one halted session: the saved stores, then the app
             parts = [(STORE_LO, store_file(args.from_file)), (lo, img)]
             ctx["stores"] = os.path.basename(args.from_file)
-            _BOOT_AGAIN["cmd"] = "flash-boot-test %s --from %s --write" % (args.elf, args.from_file)
+            _BOOT_AGAIN["cmd"] = "flash-boot-test %s --from %s%s --write" % (args.elf, args.from_file,
+                                                                              " --allow-older-image" if allow else "")
     if row != "restore-all" and not ctx.get("stores"):
         parts = [(lo, img)]
     if row in ("restore-app", "restore-all"):
@@ -4801,6 +4879,9 @@ def row_main(argv):
     ap.add_argument("--allow-other-radio", action="store_true",
                     help="restore-store, flash-boot-test --from: write a file saved from another radio, or "
                          "one with no FILE.unit record; it brings that radio's PA bias and meter trims")
+    ap.add_argument("--allow-older-image", action="store_true",
+                    help="flash-boot-test: write an image from before the settings moved to sectors 12-13 over the new "
+                         "store: it starts with the settings of the day of the move and can't save channels")
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
                     "field by field); address and size from the ELF. A word-aligned symbol reads as its words in hex; "
                     "a byte or unaligned one (at most %d words; more with --bytes) as the aligned words holding it, then its "
@@ -4878,6 +4959,8 @@ def row_main(argv):
             print("openocd " + " ".join(OPENOCD_CFG))
             print("guards: " + "; ".join(GUARD_CMDS))
             if args.row in WRITE_ROWS:
+                if ctx.get("heads"):
+                    print("an older image: refused if these find the new store: " + "; ".join(older_reads(ctx["heads"])))
                 print("reads before the write: " + "; ".join(WRITE_READS))
             print("row %s: %s" % (args.row, "; ".join(cmds) if cmds else "(guards only)"))
             if args.row == "iwdg-reset":
@@ -4920,6 +5003,10 @@ def row_main(argv):
                 check_ops(args.row, cmds)
                 code, s = run_watch(cmds, ctx, rec)
             elif args.row in WRITE_ROWS:
+                if ctx.get("heads"):
+                    summary.append(check_older(ctx, rec))
+                elif ctx.get("older") and args.allow_older_image:
+                    summary.append("older image: written over whatever store the radio has (--allow-older-image)")
                 code, s = run_write(args.row, cmds, ctx, rec)
             else:
                 check_ops(args.row, cmds)

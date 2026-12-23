@@ -3805,6 +3805,104 @@ def test_flash_boot_test_from_file(rig):
     assert s[0][1] == "reset halt" and sum(x.startswith("reset") for x in s[0]) == 2 and s[0][-2] == "reset run", s[0]
 
 
+# store-next-3: an image from before the settings moved to sectors 12-13 over the new store
+OLD_LAY = (0x08140000, 0x08180000, 0x08140000, 0x081C0000)
+NEW_LAY = (0x08180000, 0x081C0000, 0x08180000, 0x081C0000)
+
+
+def laid_elf(rig, lay, name="a.elf"):
+    return make_elf(rig.tmp / name, [(0x08020000, app_image(b"\1") + struct.pack("<4I", *lay))])
+
+
+def put_store(rig, s12, s13):
+    d = bytearray(rig.flash.read_bytes())
+    d[12 * SEC:14 * SEC] = s12 + s13
+    rig.flash.write_bytes(bytes(d))
+
+
+def wrote(rig):
+    return [c for s in rig.calls() for c in s if c.startswith("flash write_image")]
+
+
+def test_image_store_reads_the_layout_table():
+    r = load_run()
+    pad = app_image(b"\1")
+    assert r.image_store(pad) is None
+    assert r.image_store(pad + struct.pack("<4I", *OLD_LAY)) == 0x08140000
+    assert r.image_store(pad + struct.pack("<4I", *NEW_LAY)) == 0x08180000
+    assert r.image_store(pad + b"\0" + struct.pack("<4I", *OLD_LAY)) is None          # not on a word
+    for lay in ((0x08140000, 0x08160000, 0x08140000, 0x08180000), (0x08140000, 0x08180000, 0x08120000, 0x081C0000),
+                (0x08140010, 0x08180000, 0x08140000, 0x081C0000), (0x08180000, 0x08180000, 0x08140000, 0x081C0000)):
+        assert r.image_store(pad + struct.pack("<4I", *lay)) is None, lay
+    assert r.image_store(struct.pack("<I", 0x081C0000)) is None
+
+
+@pytest.mark.parametrize("s12,s13,named", [(CHS2, GOOD3, "12"), (GOOD3, CHS2, "13"), (CHS2, CHS2, "12 and 13"),
+                                           (chs2_sec(9, (0,), layout=0x84), BLANK, "12")],
+                         ids=["12", "13", "both", "later-layout"])
+def test_older_image_over_the_new_store_needs_its_flag(rig, s12, s13, named):
+    record_hash(rig)
+    put_store(rig, s12, s13)
+    before = rig.flash.read_bytes()
+    elf = laid_elf(rig, OLD_LAY)
+    p = rig.run("flash-boot-test", str(elf), "--write")
+    assert p.returncode == 2 and "the radio holds the new store (sector %s)" % named in p.stdout, p.stdout
+    assert "--allow-older-image" in p.stdout and "Nothing written" in p.stdout, p.stdout
+    assert rig.flash.read_bytes() == before and not wrote(rig)
+    p = rig.run("flash-boot-test", str(elf), "--allow-older-image", "--write")
+    assert p.returncode == 0 and "older image: written over whatever store the radio has" in p.stdout, p.stdout
+    got = rig.flash.read_bytes()
+    assert got[0x20000:0x20100] == app_image(b"\1") and got[10 * SEC:] == before[10 * SEC:]
+
+
+@pytest.mark.parametrize("lay,s12,s13", [(OLD_LAY, GOOD3, BLANK), (OLD_LAY, BLANK, BLANK), (OLD_LAY, torn(CHS2, 20), GOOD3),
+                                         (NEW_LAY, CHS2, GOOD3), (None, CHS2, GOOD3)],
+                         ids=["older-store", "blank", "torn-header", "newer-image", "no-table"])
+def test_other_images_and_stores_need_no_flag(rig, lay, s12, s13):
+    """An older image over an older store, a newer one over the new store, and one with no table."""
+    record_hash(rig)
+    put_store(rig, s12, s13)
+    elf = laid_elf(rig, lay) if lay else make_elf(rig.tmp / "a.elf", [(0x08020000, app_image(b"\1"))])
+    p = rig.run("flash-boot-test", str(elf), "--write")
+    assert p.returncode == 0, p.stdout
+    assert ("the radio has no new store" in p.stdout) == (lay == OLD_LAY), p.stdout
+
+
+def test_older_image_stops_when_the_store_cannot_be_read(rig):
+    record_hash(rig)
+    put_store(rig, CHS2, GOOD3)
+    rig.env["STANDIN_FAIL_AT"] = "dump_image"
+    p = rig.run("flash-boot-test", str(laid_elf(rig, OLD_LAY)), "--write")
+    assert p.returncode == 2 and "couldn't be read" in p.stdout and not wrote(rig), p.stdout
+
+
+def test_older_image_with_its_own_stores_needs_no_flag(rig):
+    """--from decides: the older stores go on with it; a file that holds the new store is refused before any call."""
+    record_hash(rig)
+    put_store(rig, CHS2, GOOD3)
+    elf = laid_elf(rig, OLD_LAY)
+    f = saved_stores(rig, pattern(9)[10 * SEC:12 * SEC] + GOOD3 + BLANK)
+    p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--write")
+    assert p.returncode == 0 and rig.flash.read_bytes()[12 * SEC:13 * SEC] == GOOD3, p.stdout
+    n = len(rig.calls())
+    data = pattern(9)[10 * SEC:12 * SEC] + GOOD3 + CHS2
+    f.write_bytes(data)
+    (f.parent / (f.name + ".sha256")).write_text("%s  %s\n" % (hashlib.sha256(data).hexdigest(), f.name))
+    p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--write")
+    assert p.returncode == 2 and "the --from file holds the new store (sector 13)" in p.stdout, p.stdout
+    assert len(rig.calls()) == n
+    p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--allow-older-image", "--write")
+    assert p.returncode == 0, p.stdout
+
+
+def test_older_image_flag_belongs_to_its_row_and_shows_dry(rig):
+    p = rig.run("restore-app", "--allow-older-image", "--write")
+    assert p.returncode == 2 and "only flash-boot-test takes --allow-older-image" in p.stdout and rig.calls() == [], p.stdout
+    record_hash(rig)
+    p = rig.run("flash-boot-test", str(laid_elf(rig, OLD_LAY)), "--dry-run")
+    assert p.returncode == 0 and "refused if these find the new store: init; dump_image" in p.stdout, p.stdout
+
+
 def test_flash_boot_test_from_file_refused_and_named(rig):
     record_hash(rig)
     elf = make_elf(rig.tmp / "a.elf", [(0x08020000, app_image(b"\1"))])
