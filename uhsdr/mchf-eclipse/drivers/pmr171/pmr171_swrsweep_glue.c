@@ -80,6 +80,9 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
         stop_req = true;
         return "Stopping the sweep";
     }
+    /* sweep-power-2 (review P2-6): a tune ends when a sweep starts, and between two of its key-ups the Tune power is its own:
+     * the sweep would keep that as the user's */
+    if (Pmr171Tuner_Busy() || Pmr171Tuner_Asked()) return "A tune is running: TUNE stops it";
     /* never keyed by VOX, a beacon or PTT: RadioManagement_Tune(true) in TX would skip the lowest power */
     sws_err_t e = sws_may_start(&sw, ts.txrx_mode == TRX_MODE_TX);
     if (e != SWS_OK)

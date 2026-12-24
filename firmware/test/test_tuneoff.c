@@ -399,11 +399,34 @@ static void sweep_swr(void)
     level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
 }
 
+/* sweep-power-2 (review P2-6): no sweep starts over a tune, at any moment of it: the tune goes on, and the Tune power
+ * setting is the user's after it */
+static void sweep_over_tune(void)
+{
+    for (int w = ASKED; w <= AUTO_KEYED; w++) {
+        char t[120];
+        clean(); start(w);
+        const char *said = Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        snprintf(t, sizeof t, "a sweep over %s: \"%s\"", when_name[w], said);
+        CHECK(!Pmr171SwrSweep_Running() && !strcmp(said, "A tune is running: TUNE stops it"), t);
+        mic = false;
+        unsigned n = 0;
+        UNTIL(ts.tune, 3000u);
+        while (carrier_now() && n++ < 60000u) pass();
+        for (int i = 0; i < 20; i++) pass();
+        snprintf(t, sizeof t, "%s went on to its end (%u passes), Tune power %u after it", when_name[w], n, (unsigned)ts.tune_power_level);
+        CHECK(!carrier_now() && end_res_now(NULL, NULL) != TUN_RES_STOP && ts.tune_power_level == 7 && ts.dmod_mode == DEMOD_USB, t);
+    }
+    clean();
+    CHECK(strcmp(Pmr171SwrSweep_Start(7000000u, 7200000u, false), "A tune is running: TUNE stops it") && Pmr171SwrSweep_Running(), "none runs: the sweep starts");
+}
+
 int main(void)
 {
     stops();
     sweep_power();
     sweep_swr();
+    sweep_over_tune();
     routine();
     mid_tick();
     printf("PTT off over a carrier: %d checks, %d failed\n", checks, failed);
