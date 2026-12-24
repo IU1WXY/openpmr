@@ -1,5 +1,13 @@
 # Changelog
 
+## Not released yet
+
+Changes since test.13. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only.
+
+### Transmit and protection
+
+- An FT-817 program can no longer change a calibration or the radio's model through its EEPROM write: the voltmeter calibration, which the supply check before transmitting reads, the low voltage limit, the dBm, clock and IQ calibrations, the RX filter model and Model check. The radio answers that it refused, and the screen says so the first time after power-on. The program can still read them, and it can still write the other settings it could write before.
+
 ## 1.0-beta1-test.13 - 2026-12-24
 
 The twelfth firmware build for testers, not a release: test.12 was the Linux app alone. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test13.md) first: low steps can give more power than in test.11, and going back to test.11 starts it from its defaults. Most of what is new in the app needs this build's app, not test.12's.
