@@ -633,6 +633,10 @@ uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi)
     const uint8_t a = keyup_step(lo, tun_tune_step(tn.lay, lo)), b = keyup_step(hi, tun_tune_step(tn.lay, hi));
     return a < b ? a : b;
 }
+uint8_t Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step)
+{
+    return setup() && step != 0u && floor_at(hz, 0xFFu) == step ? (uint8_t)((tn.lay->tune_dw[tun_band(hz)] + 5u) / 10u) : 0u;
+}
 /* fix-364d: the same key asked for by CAT, whose reply has no reason: only this refusal comes back, for the screen */
 const char *Pmr171Tuner_CatKey(int is_long)
 {
@@ -1090,6 +1094,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms) { (void)ms; return NULL; }
 int         Pmr171Tuner_Busy(void) { return 0; }
 int         Pmr171Tuner_Asked(void) { return 0; }
 uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 1; }
+uint8_t     Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0; }
 int         Pmr171Tuner_CwHeld(void) { return 0; }
 void        Pmr171Tuner_PowerOff(void) { }
 int         Pmr171Tuner_KeyGate(void) { return PMR171_TUNER_GO; }

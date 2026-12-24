@@ -112,8 +112,12 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     active = changed = true;
     if (top <= 1u)
         return live ? "Live sweep, lowest power: MENU stops" : "Sweeping, lowest power: MENU stops";
-    static char said[40];
-    snprintf(said, sizeof said, "%s, up to step %u: MENU stops", live ? "Live" : "Sweeping", (unsigned)top);
+    static char said[48];   /* 37 characters fit the line */
+    const unsigned w = Pmr171Tuner_SweepWatts(c.lo_hz, top);
+    if (w)
+        snprintf(said, sizeof said, "Up to %u W, SWR trip 10: MENU stops", w);
+    else
+        snprintf(said, sizeof said, "To step %u, SWR trip 10: MENU stops", (unsigned)top);
     return said;
 }
 

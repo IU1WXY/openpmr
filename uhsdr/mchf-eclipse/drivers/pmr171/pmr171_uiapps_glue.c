@@ -2177,6 +2177,26 @@ static void swr_bottom(void)
     }
 }
 
+/* the bottom line in full once a sweep has ended with nothing read, or by the SWR trip (sweep-power-2): 37 characters fit.
+ * NULL: another end, or it runs */
+static const char *swr_end_text(void)
+{
+    static char t[48];
+    const sws_t *w = swr_run();
+    const unsigned st = Pmr171SwrSweep_Step();
+    if (!w || sws_running(w))
+        return NULL;
+    if (w->stop == SWS_STOP_SWR)
+        sws_swr_end(w, t, sizeof t);
+    else if (sws_none_read(w) && st != 0u)
+        snprintf(t, sizeof t, "No SWR read at step %u, %s", st, band_name());
+    else if (sws_none_read(w))
+        snprintf(t, sizeof t, "No SWR read at lowest power, %s", band_name());
+    else
+        return NULL;
+    return t;
+}
+
 static void draw_swr(void)
 {
     const mv_colours_t *c = C();
@@ -2187,17 +2207,15 @@ static void draw_swr(void)
     const sws_t *w = swr_run();
     if (!w)
         snprintf(t, sizeof t, "no sweep yet, %s", band_name());
-    else if (sws_running(w) && st > 1u)
-        w->cfg.live ? snprintf(t, sizeof t, "live, step %u, %s, sweep %lu", st, band_name(), (unsigned long)w->sweeps + 1u)
-                    : snprintf(t, sizeof t, "sweeping, step %u, %s", st, band_name());
+    else if (sws_running(w) && st > 1u)   /* the first 16 characters fit beside the clock */
+        w->cfg.live ? snprintf(t, sizeof t, "live step %u #%lu", st, (unsigned long)w->sweeps + 1u)
+                    : snprintf(t, sizeof t, "step %u, %s", st, band_name());
     else if (sws_running(w))
         snprintf(t, sizeof t, w->cfg.live ? "live, %s, sweep %lu" : "sweeping, %s", band_name(), (unsigned long)w->sweeps + 1u);
-    else if (w->stop == SWS_STOP_SWR)
-        sws_swr_end(w, t, sizeof t);
-    else if (sws_none_read(w) && st != 0u)   /* said plainly: too little forward power, at the most it may use */
-        snprintf(t, sizeof t, "no SWR read at step %u, %s", st, band_name());
+    else if (sws_none_read(w) && st != 0u)   /* too little forward power, at the most it may use; in full: swr_end_text */
+        snprintf(t, sizeof t, "no SWR, step %u", st);
     else if (sws_none_read(w))
-        snprintf(t, sizeof t, "no SWR at lowest power, %s", band_name());
+        snprintf(t, sizeof t, "no SWR read");
     else if (w->stop == SWS_STOP_DONE)
         snprintf(t, sizeof t, "last sweep, %s", band_name());
     else
@@ -3186,7 +3204,17 @@ void Pmr171UiApps_Poll(bool home_free)
         banded(16, 208, hop_body);
     }
     if (Pmr171SwrSweep_TakeChanged() && up && s.view == UA_V_SWR)
+    {
         draw_swr();
+        const char *const end = swr_end_text();
+        if (end)
+        {
+            s.msg = end;
+            bottom_on = true;
+            bottom_ms = UK_BAR_MS;
+            bottom_keys();
+        }
+    }
     if (up && s.view == UA_V_LINKS && changed)
         draw_links();
     if (lv_stage.row >= 0)

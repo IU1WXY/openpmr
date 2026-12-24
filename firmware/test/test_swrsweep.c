@@ -53,6 +53,7 @@ typedef struct {
     int land_every, nt;   /* the retune lands only on every land_every-th tick (0, 1: at once) */
     int no_read;          /* no meter result ever comes */
     float up;             /* forward power times this per power step up; 0: the same at each */
+    int untold, unsettled, since;   /* raises the screen wasn't told of; averages started under a settle after one, or none started; ticks since one, 0 none waits */
     int rise, raises, jumps, top;   /* sws_out_t.rise as applied; raises seen, of more than one step, the highest */
     uint32_t deaf_lo, deaf_hi;      /* a stretch where the forward power is a quarter */
     sws_in_t in;          /* what the next tick gets besides the rig's state */
@@ -89,7 +90,12 @@ static sws_out_t tick(sws_t *s, rig_t *r)
     sws_out_t o;
     sws_tick(s, &in, &o);
     if (sws_running(s)) {
-        if (o.rise > r->rise) { r->raises++; r->jumps += o.rise > r->rise + 1; }
+        if (r->since) {
+            if (o.restart) { r->unsettled += r->since * (int)in.dt_ms < (int)s->cfg.settle_ms; r->since = 0; }
+            else if (o.rise > r->rise) r->unsettled++;   /* the step before was read with no average of its own */
+            else r->since++;
+        }
+        if (o.rise > r->rise) { r->since = 1; r->untold += !o.changed; r->raises++; r->jumps += o.rise > r->rise + 1; }
         if (o.rise < r->rise) r->jumps++;
         r->rise = o.rise;
         if (r->rise > r->top) r->top = r->rise;
@@ -749,6 +755,7 @@ static void test_rise(void)
         CHECK(r.raises == want[up] && r.top == want[up] && s.rise == want[up] && r.jumps == 0, "one step at a time, to the first that reads, kept: %d raises, top %d", r.raises, r.top);
         CHECK(r.keyed_ticks <= plain + want[up] * 4 + 1, "a raise costs a settle and one result: %d keyed ticks, %d without", r.keyed_ticks, plain);
         CHECK(r.asks == 1 && r.bad_scan == 0 && r.bad_power == 0 && !r.keyed, "one key-up, as before");
+        CHECK(r.untold == 0 && r.unsettled == 0, "each raise: the screen told, the next average after a settle (%d, %d not)", r.untold, r.unsettled);
     }
     /* the cap: never over it, every point tried, and the end says none read */
     for (int cap = 0; cap <= 13; cap++) {
