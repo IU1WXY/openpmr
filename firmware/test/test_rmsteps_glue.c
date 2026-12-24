@@ -88,6 +88,7 @@ static got_t key(uint8_t mode, uint8_t s, unsigned c)
     if (c == 1u) { held = lv1; stepped = 1; }                              /* the hot PA: step 1 */
     if (c == 2u) held = (int)PMR171_POWER_STEPS - 10;                      /* the duty's cap at 10 */
     if (c == 3u) { tuning = 1; ts.tune_power_level = lv = (uint8_t)(PMR171_POWER_STEPS - 6u); }   /* a tune at 6 */
+    if (c == 5u) { stepped = 1; lv = lv1; }                                /* cooled while keyed: still stepped down */
     if (c == 4u) { swrm.high_vswr_detected = true; lv = lv1; }             /* the SWR trip's step 1 */
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)lv);
     g = (got_t){ pmr171_step_now, pmr171_cap_now, RadioManagement_PowerStepDrive(s), RadioManagement_PowerStepUse(s),
@@ -102,7 +103,7 @@ static void test_am_level(void)
     for (range = 0; range <= 1u; range++)
         for (variant = 0; variant <= 3u; variant++)
             for (unsigned f = 0; f < 3u; f++)
-                for (unsigned c = 0; c <= 4u; c++)
+                for (unsigned c = 0; c <= 5u; c++)
                     for (uint8_t s = 1; s <= PMR171_POWER_STEPS; s++, n++) {
                         tun_floor = fl[f];
                         const got_t a = key(DEMOD_AM, s, c), u = key(DEMOD_USB, s, c);
@@ -114,8 +115,9 @@ static void test_am_level(void)
                         if (c == 2u) CHECK(a.now <= 10u && a.cap == 10u);
                         if (c == 3u) CHECK(a.now == 6u && a.cap == 6u);
                         if (c == 4u) CHECK(a.now == 1u);
+                        if (c == 5u) CHECK(a.now == 1u && a.cap == 1u);
                     }
-    CHECK(n == 2u * 4u * 3u * 5u * 30u);
+    CHECK(n == 2u * 4u * 3u * 6u * 30u);
     range = 0; variant = 2; tun_floor = 0;
     /* at one factor AM's peak (the carrier, 2 x its level on I and Q, and both sidebands at the ALC's knee) is under SSB's,
      * and its carrier a quarter of the peak's power (tx-power-b.md: 0.976, 1.037 and 0.499 of full scale) */
