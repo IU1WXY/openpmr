@@ -2,9 +2,23 @@
 
 ## Known issues
 
-The full list for test.13 is [docs/known-issues.md](../known-issues.md): 31 items in four groups (transmit and power; the tuner and keyed changes; channels, settings and the link; receive, modes and the apps), each with what to do and, where there is one, the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
+The full list for test.14 is [docs/known-issues.md](../known-issues.md): 33 items in five groups (transmit and power; the tuner and keyed changes; channels, settings and the link; receive, modes and the apps; what test.14 added), each with what to do and, where there is one, the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
 
-The ones most likely to catch you first:
+## The settings store's warnings
+
+From test.14. The radio shows these at start, in red. With the first four, TX stays off. Switch off and on before anything else. <!-- TX -->
+
+| What you see | What it means | What to do |
+|---|---|---|
+| "STORE DAMAGED, TX OFF" | The newest copy of the store failed its check. Nothing in it is used, moved or erased. | Reset store (a row in SET; a short RIGHT confirms, and the radio restarts). Its confirm says what is lost. Don't put an older build over it: that can erase what is in the store. <!-- TX --> |
+| "STORE CLOSED, TX OFF" / "SWITCH OFF AND ON" | The radio crashed on two starts in a row. | Switch off and on: nothing is lost. Reset store is for when it closes again, and it erases the key slots too. <!-- TX --> |
+| "STORE READ ONLY, TX OFF" | Another build wrote the store and this one can't write to it. | Install that build again to keep it. Reset store erases its channels, settings and keys. <!-- TX --> |
+| "STORE NOT MOVED, TX OFF: RESTART" | The move into the new store failed twice. The old copies are untouched. | Restart. If Reset store is offered, it erases the channels an earlier build saved (except what is in the app's backup) and keeps your settings and key slots. <!-- TX --> |
+| "SAVE LOST: OLDER VALUE USED" (once) | One saved change failed its check, so the value before it is used. TX stays on. | Check your TX lock, power limit and other settings. <!-- TX --> |
+
+After Reset store every key slot is usually empty, so a key you cleared doesn't come back: enter the ones you use again, and check your settings, TX lock and channels. <!-- TX -->
+
+## The ones most likely to catch you first
 
 | What you see | What to do | Item |
 |---|---|---|

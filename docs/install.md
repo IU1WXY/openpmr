@@ -35,6 +35,10 @@ Take the stick out after the update: with a stick in, turning the radio on insta
 
 Turn the radio off and on once before you use it. The first start sets up OpenPMR's own settings and copies the stock channels across once. If the radio then says "TX off: no calibration loaded", turn it off and on again (known issue 17 in [known-issues.md](known-issues.md)). TX lock is on when your radio has no setting saved. Settings › Transmit › TX lock turns it off.
 
+## Updating from test.13 or older
+
+The first start of test.14 moves your settings, key slots and channels into flash sectors 12-13 and keeps them. Don't switch the radio off during it; if the power is cut, the old copies are still whole and the next start tries again. Make a backup in the app first (Settings › Back up and Channels › Back up).
+
 ## Going back to stock
 
 1. Get the stock `FW-NEW.bin` for the version your radio ran before: it belongs to Guohetec and isn't here. If you don't have it, V3.7.6 is 1,134,380 bytes.
@@ -53,7 +57,7 @@ The app's "Go back to the stock firmware" (pull request #290) refuses every file
 | Stock channels, APRS, DMR, network settings (sector 14) | kept, only read: its channels copied into ours once | kept: a stock file stays below sector 14 |
 | Stock settings and calibration (serial EEPROM) | kept | kept, as the stock left them |
 
-Going back to a build before store-v3, then updating again, changes settings with no message on the radio. The older build starts from the settings and key slots in 10-11 as they were at the first store-v3 boot, so a TX lock set since is gone and a key cleared since is in its slot again, ready to use. When you update again, the store-v3 build goes on from its own copy in 12-13, so whatever you changed on the older build is dropped. Check the TX lock and your settings after each step. The web app says the same next to the radio's settings store, and asks before it writes an older build to such a radio. An update from a USB stick can't ask.
+Going back to a build before store-v3, then updating again, changes settings with no message on the radio. The older build starts from the settings and key slots in 10-11 as they were at the first store-v3 boot, so a TX lock set since is gone and a key cleared since is in its slot again, ready to use. When you update again, the store-v3 build goes on from its own copy in 12-13, so whatever you changed on the older build is dropped. The older build's channel list is the one from the day of the move and it can't save channels; once the newer build has copied its store over, the older one finds no channel list, though the channels stay in flash. Check the TX lock and your settings after each step. The web app says the same next to the radio's settings store, and asks before it writes an older build to such a radio. An update from a USB stick can't ask.
 
 A key slot you clear or change keeps its old bytes readable in flash for a while: in the store's log and its older copy in 12-13 until the store is next copied and the old sector erased, and in 10-11 until a later build reuses them. Anyone with the radio open and an SWD probe could read them.
 

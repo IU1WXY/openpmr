@@ -12,6 +12,8 @@ A change takes effect as you turn. It is saved about 10 s after the last change,
 
 A change is saved 10 seconds after you make it, while receiving. If you turn the radio off with its supply, as in a truck, wait 15 seconds after your last change.
 
+From test.14, settings, key slots and channels share one store in flash sectors 12-13, kept in two copies that take turns. Sectors 14 and 15 and the serial EEPROM are never written. [Chapter 9](09-troubleshooting.md) has what the store's warnings mean.
+
 Once in many hundreds of changes the radio has to make room for more. It does that as it starts: the start takes a second or two longer and shows "Tidying the settings: leave it on". If the supply is cut then, the next start finishes the job and no setting is lost. "Settings not tidied: tried again at the next start" means the settings memory gave an error: your settings are in use, but a change you make now may not be kept, so turn the radio off with the power key and on again.
 
 A radio left on for weeks may have to make room while in use. It waits until you have left the keys, the knob and the PTT alone for 30 seconds, and never does it during FT8, JS8, WSPR or another digital mode, a tune or a sweep. Then it shows "Saving settings", and the keys and the screen stop for a few seconds. A key or PTT you press in that time does nothing, even if you hold it: let go and press again. If 10 minutes pass without such a moment, it shows "Settings page full: turn the radio off with the power key and on" once. The power key saves your changes first; cutting the supply loses them. A program that keeps reading the radio over CAT, such as a logger, holds it off for an hour at most, or a day in DIGI, counted from the first change that found no room.

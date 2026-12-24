@@ -1,16 +1,17 @@
 # 10. What it doesn't do yet
 
-One list of what works in part, what is coming and what is for a later version, for 1.0-beta1-test.13. Each line points to the chapter that has the detail. The words are the ones in the [contents page](README.md): works in part, built, coming (an open pull request, not in any build) and later (planned or left out, nothing built).
+One list of what works in part, what is coming and what is for a later version, for 1.0-beta1-test.14. Each line points to the chapter that has the detail. The words are the ones in the [contents page](README.md): works in part, built, coming (an open pull request, not in any build) and later (planned or left out, nothing built).
 
 ## Works in part
 
 | Feature | What is missing |
 |---|---|
 | Power and the radio's power meter | The watts come from a curve measured on one radio, so yours may differ. Steps are not watts. SSB with voice, AM and DIGI haven't been measured at full power. ([5](05-transmitting.md)) |
+| AM transmit | Almost no power at any step: 0.5 mW, measured on a bench. The fix is in the next build. Steps 1 to 5 give very little on most bands. ([5](05-transmitting.md)) <!-- TX --> |
 | SWR reading | The radio's SWR reads high into a good load, and the scale doesn't change SWR. The SWR trip has been seen on 60 m at an SWR of 4, and on 40 and 20 m over 3. ([6](06-protections.md)) |
 | FM on 10 m from 28 MHz | About 15 W or more at any step. In any mode on 10 m, and in most modes on 6 m, weaker signals away from your frequency can go out too. ([5](05-transmitting.md)) |
 | Receive | The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. Some frequencies show birdies, and the waterfall shows marks while you tune. ([9](09-troubleshooting.md)) |
-| Settings app | Seen on a radio, with drawing faults on some screens. The rows new in test.13 are built, not seen. ([4](04-settings.md)) |
+| Settings app | Seen on a radio, with drawing faults on some screens. The rows new since test.11 are built, not seen. ([4](04-settings.md)) |
 | Digital modes | PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 have decoded real signals on the radio, receive only; sending them on the radio has not been tried, JS8 messages written on the radio's own keys included. Those keys type no accented letters, and the text INFO sends is yours to write in Settings, Modes. CW heard nothing in that run, and RTTY, PSK31 and APRS were not run. The JS8 word list stops at 15,600 words and the grid squares; any other word shows as "?". ([7](07-modes-and-apps.md)) |
 | The USB audio panel | Built, not tested with a PC. ([3](03-keys-and-screens.md)) |
 | Channels | A channel's power step can come back stale after an older build changes it. ([9](09-troubleshooting.md)) |
@@ -25,6 +26,8 @@ The radio's own tuner: from test.13 holding TUNE starts a tune, and the relays a
 
 Also new in test.13, tested on a computer: one power setting in watts, 80 m held to about 20 W at the top step, the KEYER app (it can't send yet), and power held down as the PA gets hot or after long sending. <!-- TX -->
 
+New in test.14, tested on a computer: the app's front panel keys, Tune, VFOs, scan, preamp and receive audio, the wider Stop, the store's warning screens and Reset store, the new FT8, FT4, JS8 and APRS decoders, and CAT 0x61 to 0x63. <!-- TX -->
+
 ## Coming: open pull requests
 
 Not in any build. The pull request's number is the source.
@@ -34,7 +37,6 @@ Not in any build. The pull request's number is the source.
 | FX.25 sent on packet, off by default (the code that receives FX.25 and IL2P is written, but the radio doesn't use it yet) | #182, #183, #186 |
 | FM on 10 m follows the power step | #318 |
 | Drive values for 2 m and 70 cm; transmitting there stays refused | #333 |
-| A new store for settings and channels (in the code for the next build) | #6, #123 |
 | Going back to the stock firmware from the app | #331 |
 | A USB keyboard's F1 and F2 as PA and BAND, as on the stock firmware | #387 |
 
