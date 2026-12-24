@@ -5,8 +5,7 @@ Branch `aprs-better` from master 4d5ba482d. Code: 414687eeb (filters, 9 slicers)
 ## What changed
 - `packet/afsk.c`: at 1200 baud and 12 kHz a band-pass (81 taps, 8 bits, both tones and 0.155 x baud past each) runs before the mixers, and a root-raised-cosine filter (25 taps, 2.4 bits, roll-off 0.5) replaces the low pass on each tone's I and Q. Nine slicers weigh the lower tone -6 to +6 dB in 1.5 dB steps.
 - Past the trial: behind the filters a slicer compares the two tones directly (no divide by their sum, no tracked levels), and reads the bit at mid-bit, between two samples.
-- `afsk_demod_packet` sets it up in the caller's fixed RAM. 300 baud and 48 kHz keep three slicers and the old low pass, and DSC is unchanged. `hdlc_multi` runs nine deframers and gives a frame once. The file has no CMSIS calls, so none were added.
-- No Dire Wolf code was copied. The band-pass's length and width are Dire Wolf's.
+- `afsk_demod_packet` sets it up in the caller's fixed RAM. 300 baud and 48 kHz keep three slicers and the old low pass, and DSC is unchanged. `hdlc_multi` runs nine deframers and gives a frame once. The file has no CMSIS calls, so none were added. No Dire Wolf code was copied. The band-pass's length and width are Dire Wolf's.
 
 ## Before, after and Dire Wolf 1.7
 Frames right of 100 at each level, the same 48 kHz audio for all four, through `decrx`. SNR in 2500 Hz; FM rows give the carrier over the noise in 10 kHz, through a model of the radio's FM demodulator ("none": sent flat, so the radio's de-emphasis leaves the high tone weak). `half` in dB, lower is better.
@@ -22,26 +21,17 @@ Frames right of 100 at each level, the same 48 kHz audio for all four, through `
 | level, clock 50 ppm (5, 6, 7, 8) | 0 / 5 / 33 / 74 | 14 / 60 / 93 / 99 | 2 / 20 / 60 / 76 | 5 / 31 / 76 / 91 | 7.4 / 5.8 / 6.8 / 6.4 |
 | level, tuned 20 Hz off (5, 6, 7, 8) | 0 / 4 / 29 / 77 | 9 / 57 / 86 / 100 | 1 / 22 / 48 / 80 | 2 / 28 / 63 / 91 | 7.4 / 5.9 / 7.1 / 6.6 |
 
-- Ahead of master at every level where any frame is heard, and of Dire Wolf as it ships too. Behind `-P A+` by one frame of 100 in three cells, all where both hear 98 or more (high tone down at 12 dB, up at 10 dB, FM flat at 10 dB).
-- Over FM the gain is small: near the threshold the discriminator's clicks decide, not the audio noise.
-- No wrong frame and no frame given twice, by any of the four, in these runs.
-- 100 frames and one noise seed a cell: a half point is good to about 0.1 dB. No fading rows. The `-P A+` lead over Dire Wolf's default is 0.1 to 1.0 dB here.
+- Never behind master or Dire Wolf as it ships at any level. Behind `-P A+` by one frame of 100 in three cells where both hear 98 or more (high tone down at 12 dB, up at 10 dB, FM flat at 10 dB). "none" for FM flat: already past half at 8 dB, the lowest level run.
+- No wrong frame and no frame given twice, by any of the four. Over FM with pre-emphasis the gain is 0.2 dB; why it is smaller there was not traced.
+- 100 frames a cell, so about 5 frames either way is chance (one sigma, near half). The four share each cell's sound, which makes their differences surer than that. No fading rows.
 
 ## The parts, on `bench_afsk` (100 frames a level, half point: level / high -6 dB / high +6 dB, SNR in 3 kHz)
-| | half |
-|---|---|
-| the trial's filters (roll-off 0.2, 2.8 bits) with the new slicer | 5.62 / 9.26 / 9.03 |
-| roll-off 0.5, 2.8 bits | 5.31 / 9.27 / 9.06 |
-| roll-off 0.5, 2.4 bits (kept) | 5.18 / 8.97 / 8.84 |
-| kept, but band-pass edge 0.13 x baud; 0.18 x baud | 5.24 / 9.27 / 9.15; 5.32 / 9.00 / 8.88 |
-| kept, but band-pass 7 bits | 5.31 / 9.12 / 9.05 |
-
+The trial's filters (roll-off 0.2, 2.8 bits) with the new slicer: 5.62 / 9.26 / 9.03. Roll-off 0.5: 5.31 / 9.27 / 9.06. Roll-off 0.5 and 2.4 bits, kept: 5.18 / 8.97 / 8.84. A band-pass edge of 0.13 or 0.18 x baud, or 7 bits, was worse than that in every column.
 At 150 frames a level the trial as it was gave 5.74 / 9.52 / 9.20, and with the new slicer 5.64 / 9.22 / 9.16. A clock gain of 0.12 in place of 0.25 gained up to 0.2 dB on uneven tones and was left out: it wasn't checked with a clock 1 % off.
 
 ## False frames
-- 30 minutes of white noise at 48 kHz through `decrx`: 0 frames, on master and here.
+- 30 minutes of white noise at 48 kHz through `decrx`: 0 frames, on master and here. FM hiss was not finished: too slow on a busy computer.
 - `bench_afsk noise` (30 minutes at 12 kHz, before the address check): 178 checksums tried on master, 289 with nine slicers, 0 passed on both. At 1 in 65,536 that is one false frame in about 113 hours of noise against 184, and `decrx` then drops those without a good address field.
-- 30 minutes of FM hiss: not run, too slow on a busy computer.
 - A weak frame heard wrong gives up to nine different tries. The tuning runs gave three wrong frames in several tens of thousands sent, none on the version kept.
 
 ## RAM, flash and time
@@ -56,8 +46,5 @@ At 150 frames a level the trial as it was gave 5.74 / 9.52 / 9.20, and with the 
 - Reed-Solomon would run in nine slicers at nearly the same sample. A block whose frame was already given can skip it.
 - A cheaper first step: FX.25 on the slicers at 0 and +-3 dB only.
 
-## Tests, on c32de7dfa
-`test_packet` 0 failed. Its new weak-signal cases give 98, 81 and 85 of 100; without the change they give 65, 8 and 16 and fail (they want 80, 50 and 60). `test_decrx` ok, `test_dsc` passed, `test_fx25` 255 and `test_il2p` 1,248 checks, 0 failed. `armsyn.sh` (ARM compiler, syntax only): 12 files, 0 errors. The firmware build is queued, not run here.
-
-## Left
-A receive test on the radio with its CPU load read, and fading, which wasn't run here.
+## Tests, on c32de7dfa, and what is left
+`test_packet` 0 failed. Its new weak-signal cases give 98, 81 and 85 of 100; without the change they give 65, 8 and 16 and fail (they want 80, 50 and 60). `test_decrx` ok, `test_dsc` passed, `test_fx25` 255 and `test_il2p` 1,248 checks, 0 failed. `armsyn.sh` (ARM compiler, syntax only): 12 files, 0 errors. The firmware build is queued, not run here. Left: a receive test on the radio with its CPU load read, and fading, which wasn't run here.
