@@ -220,6 +220,7 @@ void Pmr171Bt_Poll(void)
     }
     for (uint32_t n = 0; rx_tail != rx_head && n < 64u && !Pmr171Oproto_BtHold(); n++) {
         uint8_t c = rx_buf[rx_tail];          /* a byte at a time: our link's frames stop at the pass cap */
+        rx_buf[rx_tail] = 0;                  /* a KEY_SET's key doesn't stay here */
         rx_tail = (rx_tail + 1u) % BT_RX_SIZE;
         bt_rx(&bt, &c, 1, now);
     }

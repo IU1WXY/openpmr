@@ -148,6 +148,8 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
                         q->cat_wait = true;
                         break;
                     }
+                    for (uint32_t j = t; j != i; j = (j + 1u) % USBQ_RING)
+                        q->buf[j] = 0;
                     q->tail = i;
                     q->cat_wait = false;
                     q->cat_last = true;
@@ -156,6 +158,7 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
             }
         }
         const uint8_t b = q->buf[t];
+        q->buf[t] = 0;                      /* sec-fixes-1: a KEY_SET's key doesn't stay here */
         q->tail = (t + 1u) % USBQ_RING;
         if (gap && q->cat_last)             /* the bytes lost may be the CAT packet's tail */
             io->cat_lost(io->ctx);
@@ -243,10 +246,12 @@ void usbq_reset(struct usbq *q, const struct usbq_io *io)
                 break;
             q->closed[q->tail >> 3] &= (uint8_t)~BIT(q->tail);
             q->fell[q->tail >> 3] &= (uint8_t)~BIT(q->tail);
+            q->buf[q->tail] = 0;
         }
         q->renew = false;
     } else {
         q->tail = q->head;
+        memset((void *)q->buf, 0, sizeof q->buf);
         memset((void *)q->gap, 0, sizeof q->gap);
         memset((void *)q->closed, 0, sizeof q->closed);
         memset((void *)q->fell, 0, sizeof q->fell);

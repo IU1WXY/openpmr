@@ -88,7 +88,8 @@ static uint32_t panel_txr, panel_trip;      /* the refusal and trip counts at it
 static volatile uint8_t tx_audio;           /* 0 off, 1 keyed for a send: silence, 2 the samples */
 static volatile uint8_t tx_done;            /* the frame's samples are all out */
 static struct { uint8_t run, i, n, stop, autob; uint16_t wd_min; char text[JS8_TEXT_LEN]; } pushed_tx;
-static void auto_reply(const char *reply, uint32_t now);
+static struct js8_replied ar_sent;           /* whom the automatic replies answered in the last 5 minutes; kept over a new start of JS8 */
+static void heard_reply(const char *from, const char *reply, uint32_t now);
 #endif
 
 /* js8-keypad: INFO's text, the operator's own; empty: the model and OPENPMR (pmr171_js8_ui.c) */
@@ -299,7 +300,7 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         char reply[JS8_TEXT_LEN];
         const int ar = heard(&m, (int64_t)now + off, reply, sizeof reply);
 #ifndef PMR171_RX_ONLY
-        if (ar == 1 && reply[0]) auto_reply(reply, now);   /* one at most: the rest find it busy */
+        if (ar == 1 && reply[0]) heard_reply(m.from, reply, now);   /* one at most: the rest find it busy */
 #else
         (void)ar;
 #endif
@@ -583,14 +584,22 @@ static void ar_check(void)
     }
 }
 
-static void auto_reply(const char *reply, uint32_t now)
+static bool auto_reply(const char *reply, uint32_t now)   /* true: it started */
 {
     ar_check();
     if (!auto_bits || RUN.run != JS8R_IDLE || !usb_dig() || !Pmr171Oproto_InControl(auto_port)
-        || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return;
+        || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return false;
     char call[12], grid[5];
     station(call, grid);
-    if (js8_run_start(&RUN, sub, JS8R_TEXT, call, grid, last_hz, reply, pmr171_ft8_wd, op_ms, keyed_now()) == JS8R_OK) { RUN.autoreply = 1; panel = false; run_lsb = ts.dmod_mode == DEMOD_LSB; }
+    if (js8_run_start(&RUN, sub, JS8R_TEXT, call, grid, last_hz, reply, pmr171_ft8_wd, op_ms, keyed_now()) != JS8R_OK) return false;
+    RUN.autoreply = 1; panel = false; run_lsb = ts.dmod_mode == DEMOD_LSB;
+    return true;
+}
+
+/* the reply to a message heard from from: one a station in 5 minutes, counted when it starts */
+static void heard_reply(const char *from, const char *reply, uint32_t now)
+{
+    if (js8_reply_ok(&ar_sent, from, now) && auto_reply(reply, now)) js8_reply_sent(&ar_sent, from, now);
 }
 
 int Pmr171Js8_TxMsg(struct oproto_msg *m)

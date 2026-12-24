@@ -5667,7 +5667,10 @@ bool UiDriver_SaveForRestart(void)
 	Pmr171ChanUi_PowerOff();   // recall-keyed-8: never a channel's settings saved as the VFO's
 #endif
 	UiDriver_SaveConfiguration();
+	// restart-save-twice: each save ends a CAT band; put back, so running this again can't store its frequency as the VFO's own
+	const uint8_t cat_band = ts.cat_band_index;
 	bool ok = UiConfiguration_SaveEepromValues() == 0;   // the last full save tells: it writes what an earlier one lost
+	ts.cat_band_index = cat_band;
 #ifdef PMR171_BOARD
 	if (!ok)
 	{
@@ -6771,7 +6774,7 @@ void UiDriver_DoCrossCheck(int16_t cross[])
 	DrawCross(cross,clr_fg);
 
 	char txt_buf[40];
-	uchar datavalid = 0, samples = 0;
+	uchar datavalid = 0;
 
 	int16_t* xt_corr=&cross[2];
 	int16_t* yt_corr=&cross[3];
@@ -6796,9 +6799,8 @@ void UiDriver_DoCrossCheck(int16_t cross[])
 			else
 			{
 				clr_fg = Red;
-				snprintf(txt_buf,40,"Try (%d) BIG error: x = %+d / y = %+d",samples,ts.tp->hr_x-cross[0],ts.tp->hr_y-cross[1]);	//show misajustments
+				snprintf(txt_buf,40,"BIG error: x = %+d / y = %+d",ts.tp->hr_x-cross[0],ts.tp->hr_y-cross[1]);	//show misajustments
 			}*/
-			samples++;
 			UiLcdHy28_PrintTextCentered(2,70,MAX_X-4,txt_buf,clr_fg,clr_bg,0);
 
 			snprintf(txt_buf,40,"RAW: x = %+d / y = %+d",ts.tp->xraw,ts.tp->yraw);	//show misajustments

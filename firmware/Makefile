@@ -153,7 +153,7 @@ PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
 ATU      = tuner/tuner.c
 RSM      = rsmp/rsmp.c
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
-RFG_T = $(if $(wildcard $(OPG_SRC)),build/test_refuse_glue)   # ft8-stall-4: the keyed refusals at their sites
+RFG_T = $(if $(wildcard $(OPG_SRC)),build/test_refuse_glue build/test_linktxoff_glue build/test_linkburst_glue)   # ft8-stall-4: the keyed refusals at their sites
 # link-keyed-2: the link's streams (streams_poll) with the CDC ring's free count from the fork's usbd_cdc_if.c
 USBC_SRC ?= $(dir $(OPG_SRC))../usb/app/usbd_cdc_if.c
 STRG_T = $(if $(and $(wildcard $(OPG_SRC)),$(wildcard $(USBC_SRC))),build/test_streams_glue)
@@ -327,6 +327,8 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	$(if $(CKG_T),timeout 60 ./build/test_chanui_keyed,@echo "chanui keyed: skipped, no $(CKG_SRC)")
 	$(if $(LKG_T),timeout 60 ./build/test_linkkeys_glue,@echo "link keys glue: skipped, no $(OPG_SRC)")
 	$(if $(RFG_T),timeout 60 ./build/test_refuse_glue,@echo "refuse glue: skipped, no $(OPG_SRC)")
+	$(if $(RFG_T),timeout 60 ./build/test_linktxoff_glue,@echo "link TX off: skipped, no $(OPG_SRC)")
+	$(if $(RFG_T),timeout 60 ./build/test_linkburst_glue,@echo "link burst: skipped, no $(OPG_SRC)")
 	$(if $(STRG_T),timeout 60 ./build/test_streams_glue,@echo "streams glue: skipped, no $(OPG_SRC) or $(USBC_SRC)")
 	$(if $(CATFG_T),timeout 60 ./build/test_catfreq_glue,@echo "catfreq glue: skipped, no $(CATG_SRC)")
 	$(if $(CHRG_T),timeout 60 ./build/test_chanrecall_glue,@echo "chanrecall glue: skipped, no $(CHUIG_SRC)")
@@ -464,7 +466,9 @@ build/txchain_frag.c: $(RM_SRC) | build
 	awk -v f="$(abspath $(RM_SRC))" -f tools/txchain_cut.awk $< > $@
 build/test_txchain: test/test_txchain.c build/txchain_frag.c txrefuse/txrefuse.c | build
 	@test "$$(grep -c 'Pmr171TxRefuse_Note(why)' build/txchain_frag.c)" = 1 || { echo "txchain: the chain's text not found in $(RM_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/txchain_frag.c)"' test/test_txchain.c txrefuse/txrefuse.c -o $@
+	awk '/^void RadioManagement_SwitchTxRx\(/{p=1} p&&/^}/{exit} p&&/^ *(keyup_by|tx_by) = /' $(RM_SRC) > build/txchain_latch.c
+	@test "$$(grep -c . build/txchain_latch.c)" = 2 || { echo "txchain: the source's latch not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/txchain_frag.c)"' -DLATCH='"$(abspath build/txchain_latch.c)"' test/test_txchain.c txrefuse/txrefuse.c -o $@
 
 # cw-r-cat: CW has no side.  The FT-817 CAT mode set and read (cat_driver.c) and the CW sideband
 # and alternate-mode code (radio_management.c), cut out of their text, built with and without -DPMR171_BOARD
@@ -1226,7 +1230,7 @@ build/test_txp_glue: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TX
 build/test_vox_glue: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(USBA_SRC) $(VOX) $(BPL) $(OPG_SRC) $(OPR) $(dir $(VOXG_SRC))pmr171_uiapps_glue.c | build
 	cp $(VOXG_SRC) build/voxg_src.c
 	cp $(USBA_SRC) build/voxg_usb.c
-	awk '/^static void vox_stop\(/{p=1} p{print} p&&/^}/{p=0} /^static void on_msg\(/{q=1} q{print} q&&/^    switch/{print "    default: (void)now; break;\n    }\n}"; exit}' $(OPG_SRC) > build/voxg_on.c
+	awk '/^static (void vox_stop|bool link_stop)\(/{p=1} p{print} p&&/^}/{p=0} /^static void on_msg\(/{q=1} q{print} q&&/^    switch/{print "    default: (void)now; break;\n    }\n}"; exit}' $(OPG_SRC) > build/voxg_on.c
 	grep -A1 'if (e == ST_R_VOX ' $(dir $(VOXG_SRC))pmr171_uiapps_glue.c > build/voxg_row.c
 	$(CC) $(CFLAGS) -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src.c)"' -DUSB_SRC='"$(abspath build/voxg_usb.c)"' -DOPON_SRC='"$(abspath build/voxg_on.c)"' -DROW_SRC='"$(abspath build/voxg_row.c)"' test/test_vox_glue.c $(VOX) $(BPL) $(OPR) -o $@
 build/test_lmsnr: test/test_lmsnr.c test/nb_stub/arm_math.h $(LMSNR_SRC) $(dir $(NB_SRC))pmr171_lmsnr.h | build
@@ -1295,6 +1299,15 @@ build/test_refuse_glue: test/test_refuse_glue.c $(OPG_SRC) $(RFG_UK) $(RFG_UA) t
 	awk '/^    case ST_R_DECODER: +\/\* as ST_R_FT8/{p=1} /^    case ST_R_WEFAX_LPM:/{p=0} p' $(RFG_UA) > build/rfg_540.c
 	awk '/^    case UK_A_SET_FREQ:/{p=1} /^    case UK_A_LIST_ROW:/{p=0} p' $(RFG_UK) > build/rfg_keys.c
 	$(CC) $(CFLAGS) -DRFG_LINK='"$(abspath build/rfg_link.c)"' -DRFG_523='"$(abspath build/rfg_523.c)"' -DRFG_540='"$(abspath build/rfg_540.c)"' -DRFG_KEYS='"$(abspath build/rfg_keys.c)"' test/test_refuse_glue.c txrefuse/txrefuse.c -o $@
+# link-chan-txoff: the link's own key-up check on a channel with its TX off, cut out of the fork's file
+build/test_linktxoff_glue: test/test_linktxoff_glue.c $(OPG_SRC) $(OPC) $(OPR) txrefuse/txrefuse.c | build
+	awk '/^static uint8_t tx_protect\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/linktxoff_fn.c
+	$(CC) $(CFLAGS) -DPROTECT='"$(abspath build/linktxoff_fn.c)"' test/test_linktxoff_glue.c $(OPC) $(OPR) txrefuse/txrefuse.c -o $@
+# sec-fixes-1: many frames on one byte, past a pass's cap: the head of on_msg (its switch the test's own) and pass_begin
+build/test_linkburst_glue: test/test_linkburst_glue.c $(OPG_SRC) $(BTG_SRC) $(OPC) $(OPR) menuwalk/menuwalk.h $(KMS) keyslot/keymsg.h $(KSL) keyslot/keyslot.h $(CRY) crypt/crypt.h txrefuse/txrefuse.c $(MONO_OBJ) | build
+	awk '/^static (void|bool) (send_error_why|vox_stop|link_stop|link_busy|pass_begin)\(/{p=1} p{print} p&&/^}/{p=0} /^static void on_msg\(/{q=1} q&&/^    switch/{print "    took(l, seq, m, now);\n}"; q=0} q{print}' $(OPG_SRC) > build/linkburst_fns.c
+	awk '/^    for \(uint32_t n = 0; rx_tail/{p=1} p{print} p&&/^    }/{exit}' $(BTG_SRC) > build/linkburst_bt.c
+	$(CC) $(CFLAGS) -Imenuwalk -Ikeyslot -Icrypt $(MONO_INC) -DGLUE_FNS='"$(abspath build/linkburst_fns.c)"' -DBT_LOOP='"$(abspath build/linkburst_bt.c)"' $(filter-out $(OPG_SRC) $(BTG_SRC),$(filter %.c %.o,$^)) -o $@
 build/test_linkkeys_glue: test/test_linkkeys_glue.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_keys_glue.h $(OPR) keys/keys.c | build
 	awk '/^static (void|bool) (keydone_flush|keydone_due_now|link_keys_off|link_keys_hello|link_keys_poll|hold_runs|key_msg)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/linkkeys_fns.c
 	$(CC) $(CFLAGS) -I$(dir $(OPG_SRC)) -DGLUE_FNS='"$(abspath build/linkkeys_fns.c)"' test/test_linkkeys_glue.c $(OPR) keys/keys.c -o $@
@@ -1324,7 +1337,7 @@ build/test_ft817mode: test/test_ft817mode.c $(CATDRV_SRC) $(RM_SRC) | build
 
 build/test_chanrecall_glue: test/test_chanrecall_glue.c $(CHUIG_SRC) $(RMG_SRC) chanui/chanui.h scan/scan.h | build
 	awk '/^static (void (set_mode|set_mode_sides|set_mode_dig|set_cat_mode|recall_body|own_mode|scan_retune|scan_own_save))\(/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chanrecall_fns.c
-	awk '/^(uint32_t RadioManagement_SSB_AutoSideBand|bool RadioManagement_(IsApplicableDemodMode|ModeNeedsTranslation))\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/chanrecall_rm.c
+	awk '/^(uint32_t RadioManagement_SSB_AutoSideBand|uint32_t RadioManagement_Dial2TuneFrequency|bool RadioManagement_(IsApplicableDemodMode|ModeNeedsTranslation))\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/chanrecall_rm.c
 	$(CC) $(CFLAGS) -DCHUI_FNS='"$(abspath build/chanrecall_fns.c)"' -DRM_FNS='"$(abspath build/chanrecall_rm.c)"' test/test_chanrecall_glue.c -o $@
 
 build/test_kbdrx_glue: test/test_kbdrx_glue.c $(KBDG_SRC) $(dir $(KBDG_SRC))pmr171_kbdrx_glue.h | build

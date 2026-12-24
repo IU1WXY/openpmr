@@ -305,7 +305,7 @@ static void test_station(void)
     CHECK(js8_station_hb_due(&st, 0, &a) == 0 && js8_station_hb_due(&st, 3600000, &a) == 0, "no heartbeat while it's off");
     struct js8_msg m = { .from = "K1ABC", .to = "KN4CRD", .grid = "FN20", .cmd = js8_cmd_find(" SNR?"), .num = JS8_NO_NUM, .snr = -12, .hz = 900 };
     int r = js8_station_heard(&st, &m, 1000, reply, sizeof reply);
-    CHECK(r == 0 && st.ninbox == 1 && st.nact == 1 && !strcmp(st.act[0].grid, "FN20"), "SNR? heard, no reply while off");
+    CHECK(r == 0 && st.ninbox == 0 && st.nact == 1 && !strcmp(st.act[0].grid, "FN20"), "SNR? heard, no reply while off");
     st.set.autoreply = JS8_A_GRID;
     CHECK(js8_station_heard(&st, &m, 2000, reply, sizeof reply) == 0, "SNR off while GRID on");
     st.set.autoreply |= JS8_A_SNR;
@@ -319,15 +319,98 @@ static void test_station(void)
     js8_station_init(&st, "KN4CRD", "EM73");
     for (int i = 0; i < 60; i++) {
         struct js8_msg h = { .heartbeat = true, .cmd = -99, .num = JS8_NO_NUM };
+        snprintf(h.text, sizeof h.text, "MESSAGE %d", i);
         snprintf(h.from, sizeof h.from, "K%dAB%c", i % 10, 'A' + i / 10);
         snprintf(h.to, sizeof h.to, "%s", i < 20 ? "KN4CRD" : "");
         js8_station_heard(&st, &h, 10000 + i, reply, sizeof reply);
     }
-    CHECK(st.nact == JS8_ACT_N && st.nhb == JS8_HB_N && st.ninbox == JS8_INBOX_N && st.inbox_refused == 4, "full: %d %d %d %u", st.nact, st.nhb, st.ninbox, st.inbox_refused);
+    CHECK(st.nact == JS8_ACT_N && st.nhb == JS8_HB_N && st.ninbox == JS8_INBOX_N && st.inbox_dropped == 4, "full: %d %d %d %u", st.nact, st.nhb, st.ninbox, st.inbox_dropped);
     int stale = 0;
     for (int i = 0; i < st.nact; i++) if (st.act[i].last_ms < 10020) stale++;
     CHECK(stale == 0, "the stalest went first: %d left", stale);
-    CHECK(!strcmp(st.inbox[0].from, "K0ABA"), "the inbox keeps the oldest");
+    CHECK(!strcmp(st.inbox[0].from, "K4ABA") && !strcmp(st.inbox[0].text, "MESSAGE 4") && !strcmp(st.inbox[JS8_INBOX_N - 1].from, "K9ABB")
+          && !strcmp(st.inbox[JS8_INBOX_N - 1].text, "MESSAGE 19"), "the oldest messages went, the newest is last (%s, %s)", st.inbox[0].from, st.inbox[JS8_INBOX_N - 1].from);
+    /* a question the radio answers itself, or a heartbeat's report, takes no place, so it drops nothing */
+    static const char *const none[] = { " SNR?", "?", " GRID?", " INFO?", " STATUS?", " HEARING?", " HEARTBEAT SNR" };
+    for (unsigned i = 0; i < sizeof none / sizeof *none; i++) {
+        struct js8_msg c = { .from = "W1AW", .to = "KN4CRD", .cmd = js8_cmd_find(none[i]), .num = JS8_NO_NUM };
+        js8_station_heard(&st, &c, 20000, reply, sizeof reply);
+    }
+    CHECK(st.inbox_dropped == 4 && !strcmp(st.inbox[0].text, "MESSAGE 4"), "questions with no text: nothing dropped (%u)", st.inbox_dropped);
+    /* a short answer is for the operator, with no text too: each is kept */
+    static const char *const kept[] = { " YES", " NO", " 73", " RR", " QSL", " QSL?", " FB", " AGN?", " ACK", " SNR" };
+    struct js8_station ans;
+    js8_station_init(&ans, "KN4CRD", "EM73");
+    for (unsigned i = 0; i < sizeof kept / sizeof *kept; i++) {
+        struct js8_msg c = { .from = "W1AW", .to = "KN4CRD", .cmd = js8_cmd_find(kept[i]), .num = i == 9 ? -7 : JS8_NO_NUM };
+        CHECK(js8_cmd_name(c.cmd) != NULL, "a command: %s", kept[i]);
+        js8_station_heard(&ans, &c, 20000, reply, sizeof reply);
+        CHECK(ans.ninbox == (int)i + 1 && ans.inbox[i].cmd == c.cmd, "%s with no text is kept", kept[i]);
+    }
+    struct js8_msg t = { .from = "W1AW", .to = "KN4CRD", .cmd = js8_cmd_find(" MSG"), .num = JS8_NO_NUM, .text = "HELLO" };
+    js8_station_heard(&st, &t, 20000, reply, sizeof reply);
+    CHECK(st.ninbox == JS8_INBOX_N && st.inbox_dropped == 5 && !strcmp(st.inbox[0].text, "MESSAGE 5") && !strcmp(st.inbox[JS8_INBOX_N - 1].text, "HELLO")
+          && st.inbox[JS8_INBOX_N - 1].cmd == t.cmd, "MSG with text: kept, the oldest gone");
+}
+
+/* sec-fixes-1: whom the automatic replies answer, and whom HEARING names */
+static void test_reply_to(void)
+{
+    static const char *const no[] = { "@ALLCALL", "@HB", "@K1ABC", "KN4CRD", "KN4CRD/P", "VP9/KN4CRD", "HELLO", "SEND HELP", "K", "", "12345", "<....>", "K1 ABC" };
+    static const char *const yes[] = { "K1ABC", "K1ABC/P", "VP9/K1ABC", "DL0XYZ" };
+    static const char *const ask[] = { " SNR?", "?", " GRID?", " INFO?", " STATUS?", " HEARING?", " MSG", " QUERY MSGS" };
+    struct js8_station st; char reply[80];
+    js8_station_init(&st, "KN4CRD", "EM73");
+    st.set.autoreply = 0x7F;
+    strcpy(st.set.info, "INFO TEXT"); strcpy(st.set.status, "STATUS TEXT");
+    for (unsigned c = 0; c < sizeof ask / sizeof ask[0]; c++) {
+        struct js8_msg m = { .to = "KN4CRD", .cmd = js8_cmd_find(ask[c]), .num = JS8_NO_NUM, .snr = 5 };
+        CHECK(m.cmd != -99, "%s is a command", ask[c]);
+        for (unsigned i = 0; i < sizeof no / sizeof no[0]; i++) {
+            snprintf(m.from, sizeof m.from, "%s", no[i]);
+            CHECK(js8_station_heard(&st, &m, 1000, reply, sizeof reply) == 0, "no reply to '%s' asking%s", no[i], ask[c]);
+        }
+        for (unsigned i = 0; i < sizeof yes / sizeof yes[0]; i++) {
+            snprintf(m.from, sizeof m.from, "%s", yes[i]);
+            CHECK(js8_station_heard(&st, &m, 1000, reply, sizeof reply) == 1 && !strncmp(reply, yes[i], strlen(yes[i])), "a reply to %s asking%s", yes[i], ask[c]);
+        }
+    }
+    /* the names in a HEARING reply: heard first, the callsigns after them */
+    js8_station_init(&st, "KN4CRD", "EM73");
+    st.set.autoreply = JS8_A_HEARING;
+    struct js8_msg h = { .heartbeat = true, .cmd = -99, .num = JS8_NO_NUM };
+    for (unsigned i = 0; i < sizeof no / sizeof no[0]; i++) { snprintf(h.from, sizeof h.from, "%s", no[i]); js8_station_heard(&st, &h, 1000, reply, sizeof reply); }
+    struct js8_msg q = { .from = "W1AW", .to = "KN4CRD", .cmd = js8_cmd_find(" HEARING?"), .num = JS8_NO_NUM };
+    CHECK(js8_station_heard(&st, &q, 2000, reply, sizeof reply) == 1 && !strcmp(reply, "W1AW HEARING"), "nothing but words heard: none named ('%s')", reply);
+    for (unsigned i = 0; i < sizeof yes / sizeof yes[0]; i++) { snprintf(h.from, sizeof h.from, "%s", yes[i]); js8_station_heard(&st, &h, 1000, reply, sizeof reply); }
+    CHECK(js8_station_heard(&st, &q, 2000, reply, sizeof reply) == 1 && !strcmp(reply, "W1AW HEARING K1ABC K1ABC/P VP9/K1ABC"), "the first three callsigns named ('%s')", reply);
+}
+
+/* one automatic reply per station in 5 minutes; a full table refuses, and never forgets one early */
+static void test_reply_limit(void)
+{
+    static const uint32_t start[] = { 0, 1, 1000000u, 0xFFFFFFFFu - 100000u };   /* the last: the tick wraps on the way */
+    for (unsigned s = 0; s < sizeof start / sizeof start[0]; s++) {
+        struct js8_replied r;
+        memset(&r, 0, sizeof r);
+        const uint32_t t = start[s];
+        CHECK(js8_reply_ok(&r, "K1ABC", t) && js8_reply_ok(&r, "K1ABC", t + 1), "asked only: nothing counted");
+        js8_reply_sent(&r, "K1ABC", t);
+        CHECK(!js8_reply_ok(&r, "K1ABC", t) && !js8_reply_ok(&r, "K1ABC", t + 299999u) && js8_reply_ok(&r, "W1AW", t), "K1ABC waits, W1AW doesn't");
+        CHECK(js8_reply_ok(&r, "K1ABC", t + 300000u), "5 minutes on: answered again");
+        memset(&r, 0, sizeof r);
+        char c[JS8_CALL_LEN];
+        for (int i = 0; i < JS8_REPLIED_N; i++) {
+            snprintf(c, sizeof c, "K%dA%c", i % 10, 'A' + i);
+            CHECK(js8_reply_ok(&r, c, t + (uint32_t)i * 1000u), "%d in the table: room", i);
+            js8_reply_sent(&r, c, t + (uint32_t)i * 1000u);
+        }
+        const uint32_t full = t + JS8_REPLIED_N * 1000u;
+        CHECK(!js8_reply_ok(&r, "W1AW", full) && !js8_reply_ok(&r, "W1AW", t + 299999u), "full: a new station refused");
+        js8_reply_sent(&r, "W1AW", full);
+        for (int i = 0; i < JS8_REPLIED_N; i++) { snprintf(c, sizeof c, "K%dA%c", i % 10, 'A' + i); CHECK(!js8_reply_ok(&r, c, full), "full: %s still remembered", c); }
+        CHECK(js8_reply_ok(&r, "W1AW", t + 300000u), "the first one's 5 minutes over: room again");
+    }
 }
 
 static void table(void)
@@ -1035,6 +1118,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--timing")) { timing(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--slow")) { test_slow_decode(); printf("js8 slow decode: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_reply_to(); test_reply_limit(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--between")) { test_between_grid(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
@@ -1058,6 +1142,8 @@ int main(int argc, char **argv)
     test_heartbeat();
     test_over_air();
     test_station();
+    test_reply_to();
+    test_reply_limit();
     for (int s = 0; s < JS8_NSUB; s++) {
         printf("js8 arena %s: %zu B of %zu\n", js8_sub(s)->name, high[s], sizeof mem - 2u * ARENA_GUARD_SIZE);
         CHECK(high[s] == js8_arena_want((enum js8_sub)s), "arena %s: %zu B taken, %zu by the build's check", js8_sub(s)->name, high[s], js8_arena_want((enum js8_sub)s));
