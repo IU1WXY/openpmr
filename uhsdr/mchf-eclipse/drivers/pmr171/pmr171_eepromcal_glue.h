@@ -79,8 +79,6 @@ int Pmr171EepromCal_PwrWOn(uint32_t hz);
 const char *Pmr171EepromCal_PwrWNote(uint32_t hz);
 /* pwr-hold-20: the power in watts setting's refusal over the hold (pwrtab_hold_refused), NULL when taken */
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n);
-/* pwr-hold-20: AM's cap step from its hold am (pwrtab_am_hold_step): am in steps, 0 with power in watts */
-uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am);
 /* fix-66-4 (Q2): power in watts set and this band's table not measured: the step it keys at, else 0 */
 uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void);
 /* pwr-watts: the 28 MHz FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */

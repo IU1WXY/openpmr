@@ -332,6 +332,8 @@ static void band_modes(uk_modes_t want, bool jump, bool lsb)
     }
 }
 
+static bool mode_kept;   /* am-level: Pmr171UiKeys_TuneBandKeep's */
+
 static void band_go(uint64_t hz, bool jump)
 {
     if (hz < st.lo) hz = st.lo;
@@ -361,13 +363,14 @@ static void band_go(uint64_t hz, bool jump)
         {
             UiDriver_SelectBandMemory(v, nb->band_mode);
             uk_modes_t want = uk_move_modes(jump, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode });
-            if (jump)   /* sideband-auto-2 (review-239): SSTV and the like on their side at hz, not the one left;
-                         * ssb-band-side: voice SSB on the new band's recommended side */
+            const bool own = mode_kept && (heard == UK_MD_LSB || heard == UK_MD_USB);
+            if (jump && !own)   /* sideband-auto-2 (review-239): SSTV and the like on their side at hz, not the one left;
+                         * ssb-band-side: voice SSB on the new band's recommended side, but one a program just set */
                 want.mode = Pmr171ModeKey_BandSide(heard, want.mode, (uint32_t)hz);
             band_modes(want, jump, lsb);
         }
     }
-    if (ts.txrx_mode != TRX_MODE_TX && RadioManagement_IsGenericBand(RadioManagement_GetBand((uint32_t)hz))
+    if (ts.txrx_mode != TRX_MODE_TX && !mode_kept && RadioManagement_IsGenericBand(RadioManagement_GetBand((uint32_t)hz))
         && Pmr171UiKeys_BandMode((uint32_t)hz) == DEMOD_AM && Pmr171UiKeys_BandMode(was) != DEMOD_AM)
         RadioManagement_SetDemodMode(DEMOD_AM);
     tune_to(hz);
@@ -415,6 +418,14 @@ void Pmr171UiKeys_TuneBand(uint32_t hz)
 {
     if (!ready) { df.tune_new = hz; return; }   /* before the key line's start: as before */
     band_to(hz, true);   /* ft8-stall-4: timed inside */
+}
+
+/* am-level: the same for a frequency a program sets by CAT right after a mode (glue_set_freq): that mode holds */
+void Pmr171UiKeys_TuneBandKeep(uint32_t hz)
+{
+    mode_kept = true;
+    Pmr171UiKeys_TuneBand(hz);
+    mode_kept = false;
 }
 
 static void set_step(void)
