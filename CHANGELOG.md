@@ -14,6 +14,7 @@ Changes since test.13. Where a line doesn't say it was tried on the radio, no ra
 - A Stop also cancels, while they still wait in the app: VOX, KISS TNC or PTT by USB RTS being turned on, a beacon being turned on, an A-CALL key, and the rows of a settings restore that would let the radio transmit by itself. <!-- TX -->
 - CW: the button lets go when the link or control is lost, and sending again right after a Stop no longer brings a false "not confirmed". When the radio refuses the text, as it does outside CW mode, the button lets go too and the app says why. Before, it stayed at "Sending CW". <!-- TX -->
 - JS8's automatic replies go off in the radio when the link that turned them on loses control, gives it back or closes, and the app says so. <!-- TX -->
+- An FT-817 program can no longer change a calibration or the radio's model through its EEPROM write: the voltmeter calibration, which the supply check before transmitting reads, the low voltage limit, the dBm, clock and IQ calibrations, the RX filter model and Model check, or the FT8 TX watchdog. The radio answers that it refused, and the screen says so the first time after power-on. The program can still read them, and it can still write the other settings it could write before.
 
 ### The app
 
