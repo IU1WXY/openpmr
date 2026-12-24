@@ -5,7 +5,7 @@
 /* a second and a half's averages, a symbol at a time */
 #define Q_RATE 0.02f                    /* how clean the symbols are */
 #define Q_PRINT 0.73f                   /* noise averages 0.64; a signal at the edge of reading 0.75 */
-#define SURE 0.90f                      /* a strong signal's */
+#define SURE 0.90f                      /* a strong signal's; and how well its last few turns agree, squared: a short over is through before q says it */
 #define TIME_RATE 0.02f                 /* where the symbol's middle is */
 #define TURN_RATE 0.02f                 /* what the signal is off frequency */
 /* the end of an over: each symbol's turn (its part along none or a half) against its size, or the size of the symbols before
@@ -279,7 +279,7 @@ static void symbol(struct pskrx *d, float yi, float yq)
     /* far under a symbol's size, as after silence or at the very first, the steps below would take many seconds */
     if (mag > 1e6f * d->lev) d->lev = 0.25f * mag;
     /* a strong signal that fades fast is followed down, or its last characters are too small beside the costs */
-    d->lev += (d->n - d->born < 20u || (d->q > SURE && mag < d->lev) ? 0.4f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n != d->born ? 0.0f : mag)) - d->lev);
+    d->lev += (d->n - d->born < 20u || (mag < d->lev && (d->q > SURE || d->ui * d->ui + d->uq * d->uq > SURE * d->ue * d->ue)) ? 0.4f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n != d->born ? 0.0f : mag)) - d->lev);
     /* what the signal still turns a symbol, the data's half turns doubled away: a slow loop takes it out */
     d->ri += TURN_RATE * ((di * di - dq * dq) / mag - d->ri); d->rq += TURN_RATE * (2.0f * di * dq / mag - d->rq);
     d->ui += QUICK_RATE * ((di * di - dq * dq) / mag - d->ui); d->uq += QUICK_RATE * (2.0f * di * dq / mag - d->uq); d->ue += QUICK_RATE * (mag - d->ue);
