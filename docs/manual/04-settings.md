@@ -24,7 +24,7 @@ Amber settings are the ones that change what goes out: TX lock, TX range, region
 
 ## The same list in the app
 
-Connect the cable in the app and open Settings, then Read settings. It shows the same groups, names and help texts, from the radio's own list, with the same refusals. Back up saves every setting to a file, and Restore puts it back, including files from older builds. Restore changes the TX settings, turns VOX on and lowers the VOX level only with "Set the TX settings too" ticked.
+Connect the cable in the app and open Settings, then Read settings. It shows the same groups, names and help texts, from the radio's own list, with the same refusals. Back up saves every setting to a file, and Restore puts it back, including files from older builds. Restore lists each change first, with the value that will be set, and changes a TX setting only when you tick it. "Tick the other TX settings too" ticks them together, except the ones that let the radio transmit by itself or when a program asks, such as VOX, the beacons, KISS TNC and USB control: tick those one by one. A line whose words don't match its value is refused. A setting that an older build numbered otherwise (Tune power to test.12, Linked view and Tuning step to test.10) is left out and named when its number means something else now: set it by hand.
 
 <!-- source: docs/tester-guide.md -->
 
@@ -199,7 +199,7 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | What | Why |
 |---|---|
 | The SWR trip's off position | A trip that can be turned off protects nothing. The lowest setting is 2. |
-| PA bias, power sensor zero, coupling per band, low and high band bias reduce | Wrong values weaken a protection or raise the drive. The radio keeps whatever was saved or imported from your calibration. |
+| PA bias, power sensor zero, coupling per band, low and high band bias reduce | Wrong values weaken a protection or raise the drive. The radio keeps whatever was saved or imported from your calibration, and reads the coupling from the calibration chip at every start. |
 | Calibration editing | Wrong values spoil frequency, power readings or the drive. Shown read only in System. |
 | The stock's TX IF | It is your radio's own value, read at start-up. Missing or out of range, every key-up that uses it is refused ("TX IF not known"). |
 | UHSDR's five power levels (full, 5 W, 2 W, 1 W, 0.5 W) | Never measured on this radio. The power is a step from 1 to 30 instead. |

@@ -25,7 +25,7 @@ static void put(char c) { if (ln < sizeof lg - 1) { lg[ln++] = c; lg[ln] = 0; } 
 #define PMR171_BOARD
 #define PMR171_CAT
 #define __IO volatile
-static struct { uint8_t txrx_mode; bool ptt_req; uint32_t low_power_config; } ts;
+static struct { uint8_t txrx_mode, cat_band_index; bool ptt_req; uint32_t low_power_config; } ts;
 static struct { uint32_t voltage; } pwmt;
 static uint8_t pmr171_rfpath_model = 6;
 static uint32_t now, sram2;

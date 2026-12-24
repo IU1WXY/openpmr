@@ -91,7 +91,7 @@ static void TxOnLine(void) { RadioManagement_Request_TxOn(); h_tx_by = 1; line_t
 static void TxOnCat(void) { RadioManagement_Request_TxOn(); h_tx_by = 2; }
 static void TxOnPaddle(void) { RadioManagement_Request_TxOn(); h_tx_by = 3; if (ts.cw_keyer_mode == 2) line_tx = line_tx || ts.ptt_req; }
 void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; }
-int Pmr171Oproto_InControl(int p) { (void)p; return 1; }
+int Pmr171Oproto_InControl(int p) { return p >= 0 && p < 2; }   /* as the real one: no port (-1) holds nothing */
 int Pmr171Oproto_MenuPort(void) { return 0; }
 bool Pmr171Oproto_PttActive(void) { return false; }
 void Pmr171Ft8_StationText(char *b, size_t n) { snprintf(b, n, "Q9ABC FN84"); }

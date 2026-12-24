@@ -100,6 +100,8 @@ typedef struct {
     uint8_t need_rel;          /* an unkey the mic didn't ask for (a trip, a refusal, the time-out):
                                   a press keys nothing until a release frame, as opctl's need_off */
     uint8_t rel_n;             /* bytes of 04 00 01 seen, in any frame           */
+    uint8_t line_at[4];        /* bytes of each of the module's link lines seen, in any frame */
+    uint8_t ended;             /* one of them came: what the last device keyed ends (the glue clears it) */
     uint8_t mic_ok;            /* enum bt_mic_ok: the owner's answer this connection */
     uint8_t shown, refused;    /* the prompt drawn; a refusal's window open      */
     uint8_t split;             /* who holds the stream (btmod.c)                 */
@@ -111,6 +113,7 @@ typedef struct {
     char line[BT_LINE_MAX]; uint8_t line_n;
     uint32_t t_cmd, t_mic, t_key, tot_ms;
     uint32_t t_ask, t_shown, t_refused;
+    uint32_t t_now;            /* bt_rx's time, for a frame its decoder runs (bt_allowed) */
 } bt_t;
 
 /* Boot: the route out (off at boot), the probe starts at the next poll. */
@@ -142,6 +145,11 @@ void bt_mic_drop(bt_t *b);
 int  bt_mic_asking(const bt_t *b);
 void bt_mic_shown(bt_t *b, uint32_t now_ms);
 int  bt_mic_answer(bt_t *b, int allow, uint32_t press_ms, int hold, uint32_t now_ms);
+
+/* bt-cat-ask: the same accept, for a CAT or KISS frame from this connection that changes or sends something,
+ * asked by its decoder from inside bt_rx: 1 allowed; 0 not, and the prompt goes up as for the mic's press.
+ * The receive-only image asks too: such a frame can tune or switch off. */
+int  bt_allowed(bt_t *b);
 
 uint8_t bt_family(const bt_t *b);
 

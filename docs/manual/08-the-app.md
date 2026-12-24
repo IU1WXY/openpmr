@@ -30,7 +30,7 @@ Gap: the `.deb` and AppImage install steps aren't in the sources for this draft.
 
 ## Connect
 
-Press Connect radio, with control. The radio asks "Allow control?". From test.10, USB control is allowed by default on USB with no question. Bluetooth and other links still ask. Settings › Links › USB control, "Ask on the radio", brings the question back.
+Press Connect radio, with control. The radio asks "Allow control?". From test.10, USB control is allowed by default on USB with no question. Bluetooth and other links still ask. Settings › Links › USB control, "Ask on the radio", brings the question back. A CAT or KISS program on Bluetooth asks on the radio too, before it can change anything or transmit; it can read the radio without an answer.
 
 To try the app with no radio, press Try the demo. The demo radio is in the page and answers with made-up signals. Nothing goes on the air. Press Ask for control, then Allow on the demo radio's screen.
 

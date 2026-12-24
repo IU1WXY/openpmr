@@ -42,6 +42,7 @@
 #include "beacon.h"
 #include "pmr171_aprs_glue.h"
 #include "pmr171_pttstop_glue.h"
+#include "pmr171_bt_glue.h"          /* the owner's allow for a Bluetooth connection */
 #include "kissport.h"
 #include "txrefuse.h"
 #include "pmr171_txprotect_glue.h"   /* the trip count: a trip stops the beacon */
@@ -468,6 +469,7 @@ int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
     if (n < OPROTO_PACKET_MIN || n > sizeof kq || !ax25_decode(f, n, &d)) return OPE_BAD_VALUE;
     if (ts.dmod_mode != DEMOD_FM || !env_fm_path()) return OPE_TX_REFUSED;
     if (kiss_other_ctl(port)) return OPE_LISTEN_ONLY;
+    if (port == 1 && !Pmr171Bt_Allowed()) return OPE_LISTEN_ONLY;   /* bt-cat-ask: Bluetooth: asked on the radio first */
     if (kq_n) return OPE_BUSY;
     memcpy(kq, f, n);
     kq_n = n;
@@ -482,13 +484,16 @@ void Pmr171Aprs_KissClosed(int port)
     if (st != A_IDLE && why == W_KISS && link_port == port) { kiss_close_drops++; end(APRS_S_CLOSED); }
 }
 
-void Pmr171Aprs_KissAccess(const struct kiss_settings *s)
+/* 0 done with; 1 held: the caller keeps them and gives them again (bt-cat-ask) */
+int Pmr171Aprs_KissAccess(const struct kiss_settings *s)
 {
-    if (pmr171_kiss_tnc == 0u) return;          /* KISS commands act only with KISS TNC on (note 5) */
+    if (pmr171_kiss_tnc == 0u) return 0;        /* KISS commands act only with KISS TNC on (note 5) */
+    if (Pmr171Bt_KissHeld()) return 1;          /* bt-cat-ask: from Bluetooth with no allow: asked, nothing set */
     kiss_access_clamp(s, &acc);
     acc_pre = kiss_preamble_flags(&acc, APRS_BAUD);
     const unsigned t = (10u * acc.txtail * APRS_BAUD + 7999u) / 8000u;
     acc_tail = t > APRS_TAIL ? t : APRS_TAIL;
+    return 0;
 }
 
 /* the TX processor's FM branch, in the audio interrupt: while a send is keyed it replaces the samples */
@@ -516,7 +521,7 @@ int Pmr171Aprs_Holding(void) { return 0; }
 const char *Pmr171Aprs_BeaconStop(void) { return NULL; }
 void Pmr171Aprs_Stop(void) {}
 int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n) { (void)port; (void)f; (void)n; return OPE_TX_REFUSED; }
-void Pmr171Aprs_KissAccess(const struct kiss_settings *s) { (void)s; }
+int Pmr171Aprs_KissAccess(const struct kiss_settings *s) { (void)s; return 0; }
 void Pmr171Aprs_KissClosed(int port) { (void)port; }
 #endif
 

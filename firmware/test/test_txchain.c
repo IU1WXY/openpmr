@@ -71,6 +71,15 @@ static bool chain(uint32_t tune_new, bool *pa)
     return tx_ok;
 }
 
+/* review-345-adds: the key-up's source latched for auto tune before the steps clear the request's (SwitchTxRx's own lines) */
+enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE, TXSW_BY_TUNE };
+static uint8_t latch(uint8_t tx_by, bool tune_mode)
+{
+    uint8_t keyup_by = 99;
+#include LATCH
+    return tx_by == TXSW_BY_OTHER ? keyup_by : 98;
+}
+
 static uint8_t reason_of(int s)
 {
     switch (s) {
@@ -156,6 +165,8 @@ int main(void)
     on[S_CRYPT] = false; ts.digital_mode = DigitalMode_RTTY; CHECK(chain(7100000u, &pa));
     ts.digital_mode = DigitalMode_FreeDV; ts.dmod_mode = DEMOD_USB; CHECK(chain(7100000u, &pa));
     ts.dmod_mode = DEMOD_DIGI; fdv_ready = true; CHECK(chain(7100000u, &pa));
+    for (uint8_t by = TXSW_BY_OTHER; by <= TXSW_BY_PADDLE; by++)
+        CHECK(latch(by, false) == by && latch(by, true) == TXSW_BY_TUNE);
     printf("txchain: %d checks alone, %d pairs, %d failed\n", S_N, pairs, fails);
     return fails != 0;
 }

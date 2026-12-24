@@ -50,7 +50,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
   frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
   RX/TX IQ gain and phase per band (17-20, 139-142, 168, 300-301, 358, 414-425), TX
-  power per band at 5 W and full (97-131), SWR coupling per band group (91-96, 311-312),
+  power per band at 5 W and full (97-131), SWR coupling per band (56-58, 91-96, 311-312),
   RTC (382). The ids match upstream 2.12.2. The flash dump can't show the values: an
   SWD read of the RAM cache (`0x2405d994`, 0x49A bytes) or of the EEPROM can.
 - **Calibration read (ours, `firmware/eepromcal/`):** once, at boot, while our setting
@@ -78,7 +78,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   strobe PG11, status PH14, reset PI10. It detects the module on PI9 (an input, apps-trace).
   At a DMR key-up the stock's frequency-set routine hands the key to the DMR stack and skips
   the BK4819 tune; with DMR on it sets bit 10 of the expander object at `0x24000B3C`
-  (expander 5 if the objects are 12 bytes apart: medium). USART1 still carries a packet
+  (expander 7: the objects are 4 bytes apart). USART1 still carries a packet
   server's and debug replies (dmr-trace); PB9 and PB12's DMR role is not traced.
 - **DMR module, fitted on this unit** (owner's photos, 30 Nov 2026, kept locally): a
   shielded board of its own, soldered to the main board by its edge pads. On it: an
