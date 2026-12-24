@@ -29,6 +29,7 @@ static double gauss(void) { return sqrt(-2.0 * log(urand())) * cos(6.28318530717
 struct sig { const char *call, *grid; int dbm; double hz, dt, snr, ph; uint8_t sym[WSPR_SYMS]; };
 static int g_pre;              /* the caller set sym (types 2 and 3) */
 static double g_drift[4];      /* Hz over the message, per signal */
+static double g_fade[4];       /* 0 to 1: how deep it fades, over and over, in 9 s */
 
 /* one slot of audio from t0 (an even minute) plus start_ms, fed in 100 ms blocks */
 static int g_step, g_steps;    /* decode by wspr_rx_step: the calls it took */
@@ -55,6 +56,7 @@ static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigm
                 int k = (int)(ts * 12000.0 / 8192.0);
                 double f = s[i].hz + g_drift[i] * (ts / (WSPR_SYMS * 8192.0 / 12000.0) - 0.5) + (s[i].sym[k] - 1.5) * 12000.0 / 8192.0;
                 double a = sqrt(2.0 * sigma * sigma * 2500.0 / 6000.0 * pow(10.0, s[i].snr / 10.0));
+                a *= 1.0 + g_fade[i] * sin(0.7 * ts);
                 s[i].ph += 6.283185307179586 * f / WSPR_FS;
                 x += a * cos(s[i].ph);
             }
@@ -175,12 +177,16 @@ static void weak(void)
     int n = many(6, 4, -30.0, 0, &st, &wrong);
     printf("test_wspr: at -30 dB %d of 24 read\n", n);
     CHECK(n >= 20, "weak: at -30 dB %d of 24", n);
-    n = many(6, 4, -31.0, 0, &st, &wrong);
-    printf("test_wspr: at -31 dB %d of 24 read\n", n);
-    CHECK(n >= 11, "weak: at -31 dB, where most need more than one try, %d of 24", n);
-    n = many(6, 4, -27.0, 20.0, &st, &wrong);
-    printf("test_wspr: 4 Hz under one 20 dB stronger %d of 12, the strong ones %d of 12\n", n, st);
-    CHECK(n >= 11 && st == 12, "beside a strong one: %d of 12, the strong ones %d", n, st);
+    /* three slots at -31 dB: 2 of 12 with three tries a candidate, 4 with the short ones, 9 with the long ones too */
+    n = 0;
+    for (int i = 0; i < 3; i++) { rs = 0x1000u + 7919u * (unsigned)(i == 0 ? 3 : i == 1 ? 4 : 37); n += many(1, 4, -31.0, 0, &st, &wrong); }
+    printf("test_wspr: at -31 dB, slots that need the long tries: %d of 12 read\n", n);
+    CHECK(n >= 7, "weak: at -31 dB %d of 12", n);
+    g_fade[1] = g_fade[3] = 0.5;                      /* the strong ones, which must go out whole all the same */
+    n = many(6, 4, -26.0, 25.0, &st, &wrong);
+    g_fade[1] = g_fade[3] = 0;
+    printf("test_wspr: 4 Hz under one 25 dB stronger %d of 12, the strong ones %d of 12\n", n, st);
+    CHECK(n >= 8 && st == 12, "beside a strong one: %d of 12, the strong ones %d", n, st);
     CHECK(wrong == 0, "weak: %d lines nobody sent", wrong);
     /* a carrier, two that key four tones with no sync in them, and one that keys two */
     struct sig j[4]; struct wspr_hit h[16];

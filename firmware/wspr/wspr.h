@@ -25,12 +25,12 @@
 #define WSPR_MAX_CAND  32            /* spectral peaks tried a slot */
 #define WSPR_FANO_CYC  300           /* Fano cycles allowed a bit in a short try; ten times that in a long one */
 #define WSPR_PASSES    3             /* searches of the band, each after what the last read is taken out */
-#define WSPR_SLICES    900           /* calls of wspr_rx_step a slot at most: about 1.15 G instructions on a PC */
+#define WSPR_SLICES    1100           /* calls of wspr_rx_step a slot at most: about 1.15 G instructions on a PC */
 #define WSPR_DRIFT_MAX 4             /* Hz over the message, searched either way */
 /* wspr_rx_step's work a slice, so no slice runs long (about 3 ms on a PC) */
 #define WSPR_SLICE_FFT  12           /* 512-point spectra in the band search */
 #define WSPR_SLICE_COLS 110          /* coarse columns (a 32-point spectrum each, half a symbol apart) */
-#define WSPR_SLICE_FINE 3            /* fine sync trials, of 48 a candidate */
+#define WSPR_SLICE_FINE 2            /* fine sync trials, of 48 a candidate */
 #define WSPR_SLICE_FANO 25000u       /* Fano cycles */
 #define WSPR_CALL_MAX  10            /* a compound call: prefix/call or call/suffix */
 #define WSPR_CALLS_N   32            /* the call hash table's entries */
