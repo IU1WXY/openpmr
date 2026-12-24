@@ -675,6 +675,35 @@ static void m2_full(uint32_t t0, const char *at)
     CHECK(Q.tail == Q.head, "%s M2: the ring drains after", at);
 }
 
+/* sec-fixes-1: a byte taken, or dropped by a reset, doesn't stay in the ring (a KEY_SET's key) */
+static int ring_left(void) { int n = 0; for (unsigned i = 0; i < USBQ_RING; i++) n += Q.buf[i] != 0; return n; }
+static void wiped(void)
+{
+    uint8_t p[60];
+    memset(p, 0x5A, sizeof p);
+    for (int i = 0; i < 120; i++) {         /* over the ring's end three times */
+        if (i % 40 == 0) session(1000u);
+        (void)usb(p, sizeof p, 1001u);
+        CHECK(ring_left() == (int)sizeof p, "wipe %d: only what waits is there (%d)", i, ring_left());
+        pass(1001u);
+        CHECK(ring_left() == 0, "wipe %d: taken, %d bytes left", i, ring_left());
+    }
+    for (int renew = 0; renew < 2; renew++) {
+        session(1000u);
+        hold_on = true;
+        for (int i = 0; i < 20; i++) (void)usb(p, sizeof p, 1001u);
+        if (renew) { usbq_new(&opq); rts.hello = false; (void)usb(ptt_off, 5, 1002u); }
+        usbq_reset(&opq, &opq_io);
+        CHECK(ring_left() == (renew ? 1 : 0), "reset%s: %d bytes left", renew ? ", a new configuration" : "", ring_left());
+        hold_on = false;
+    }
+    session(1000u);                         /* behind a BYE, to the CAT */
+    memcpy(pk, bye, bn); memcpy(pk + bn, cat_get, sizeof cat_get);
+    (void)usb(pk, bn, 1001u); (void)usb(cat_get, sizeof cat_get, 1002u);
+    pass(1003u);
+    CHECK(ring_left() == 0, "behind a BYE: %d bytes left", ring_left());
+}
+
 int main(void)
 {
     struct oproto_msg m = { .type = OP_HELLO };
@@ -698,6 +727,9 @@ int main(void)
     m1_closed(1000u, "t=1000");
     m1_closed(0xFFFFFFF0u, "t~2^32");
     m2_full(1000u, "t=1000");
+#ifndef USBQ_AS_MASTER
+    wiped();
+#endif
     fall_5b(1000u, "t=1000");
     fall_5b(0xFFFFFFF0u, "t~2^32");
     fall_settle(1000u, "t=1000");

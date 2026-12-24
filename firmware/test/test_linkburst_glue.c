@@ -42,6 +42,18 @@ static void run(uint8_t tx);
 #include GLUE_FNS
 static void send_error(uint8_t code, uint8_t type, uint8_t seq) { send_error_why(code, type, seq, 0); }
 
+/* the Bluetooth port's ring, drained by its own loop (pmr171_bt_glue.c) */
+#define BT_RX_SIZE 512u
+static volatile uint8_t rx_buf[BT_RX_SIZE];
+static volatile uint32_t rx_head, rx_tail;
+static int bt;
+static int Pmr171Oproto_BtHold(void) { return set_port == &ports[1] || ports[1].work >= MW_PASS_FRAMES; }
+static void bt_rx(int *b, const uint8_t *c, size_t n, uint32_t now) { (void)b; P = &ports[1]; oproto_link_rx(&P->link, c, n, now); }
+static void bt_drain(uint32_t now)
+{
+#include BT_LOOP
+}
+
 /* ---- the radio ---- */
 static bool ptt_req;                        /* the TX request, as the main loop would take it */
 static int ons, offs;
@@ -277,6 +289,18 @@ int main(void)
             plain(); pass_begin();
         }
         CHECK(ran_n == 24 && ans_n == 0, "24 frames over 3 passes: all run (%d), no error (%d)", ran_n, ans_n);
+    }
+    /* a KEY_SET over Bluetooth: stored, and none of its bytes stay in the ring */
+    start(1);
+    for (uint8_t s = 0; s < KEYSLOT_COUNT * 3u; s++) {
+        add_t(OP_KEY_SET, (uint8_t)(10 + s), s % KEYSLOT_COUNT);
+        for (size_t i = 0; i < bn; i++) { rx_buf[rx_head] = B[i]; rx_head = (rx_head + 1u) % BT_RX_SIZE; }
+        bn = 0;
+        pass_begin(); bt_drain(0);
+        int left = 0;
+        for (unsigned i = 0; i < BT_RX_SIZE; i++) left += rx_buf[i] != 0;
+        CHECK(answer((uint8_t)(10 + s)) >= 0 && !memcmp(store[s % KEYSLOT_COUNT] + 16, masters[s % KEYSLOT_COUNT], 32), "KEY_SET %d over Bluetooth stored", s);
+        CHECK(left == 0, "KEY_SET %d over Bluetooth: %d bytes left in the ring", s, left);
     }
     printf("link burst: %d checks, %d failed\n", checks, fails);
     return fails != 0;

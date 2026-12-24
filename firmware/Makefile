@@ -1304,9 +1304,10 @@ build/test_linktxoff_glue: test/test_linktxoff_glue.c $(OPG_SRC) $(OPC) $(OPR) t
 	awk '/^static uint8_t tx_protect\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/linktxoff_fn.c
 	$(CC) $(CFLAGS) -DPROTECT='"$(abspath build/linktxoff_fn.c)"' test/test_linktxoff_glue.c $(OPC) $(OPR) txrefuse/txrefuse.c -o $@
 # sec-fixes-1: many frames on one byte, past a pass's cap: the head of on_msg (its switch the test's own) and pass_begin
-build/test_linkburst_glue: test/test_linkburst_glue.c $(OPG_SRC) $(OPC) $(OPR) menuwalk/menuwalk.h $(KMS) keyslot/keymsg.h $(KSL) keyslot/keyslot.h $(CRY) crypt/crypt.h txrefuse/txrefuse.c $(MONO_OBJ) | build
+build/test_linkburst_glue: test/test_linkburst_glue.c $(OPG_SRC) $(BTG_SRC) $(OPC) $(OPR) menuwalk/menuwalk.h $(KMS) keyslot/keymsg.h $(KSL) keyslot/keyslot.h $(CRY) crypt/crypt.h txrefuse/txrefuse.c $(MONO_OBJ) | build
 	awk '/^static (void|bool) (send_error_why|vox_stop|link_stop|link_busy|pass_begin)\(/{p=1} p{print} p&&/^}/{p=0} /^static void on_msg\(/{q=1} q&&/^    switch/{print "    took(l, seq, m, now);\n}"; q=0} q{print}' $(OPG_SRC) > build/linkburst_fns.c
-	$(CC) $(CFLAGS) -Imenuwalk -Ikeyslot -Icrypt $(MONO_INC) -DGLUE_FNS='"$(abspath build/linkburst_fns.c)"' $(filter-out $(OPG_SRC),$(filter %.c %.o,$^)) -o $@
+	awk '/^    for \(uint32_t n = 0; rx_tail/{p=1} p{print} p&&/^    }/{exit}' $(BTG_SRC) > build/linkburst_bt.c
+	$(CC) $(CFLAGS) -Imenuwalk -Ikeyslot -Icrypt $(MONO_INC) -DGLUE_FNS='"$(abspath build/linkburst_fns.c)"' -DBT_LOOP='"$(abspath build/linkburst_bt.c)"' $(filter-out $(OPG_SRC) $(BTG_SRC),$(filter %.c %.o,$^)) -o $@
 build/test_linkkeys_glue: test/test_linkkeys_glue.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_keys_glue.h $(OPR) keys/keys.c | build
 	awk '/^static (void|bool) (keydone_flush|keydone_due_now|link_keys_off|link_keys_hello|link_keys_poll|hold_runs|key_msg)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/linkkeys_fns.c
 	$(CC) $(CFLAGS) -I$(dir $(OPG_SRC)) -DGLUE_FNS='"$(abspath build/linkkeys_fns.c)"' test/test_linkkeys_glue.c $(OPR) keys/keys.c -o $@
