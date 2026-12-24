@@ -823,6 +823,23 @@ static void t_ft8(void)
           && oproto_type_from(OP_FT8_CLOCK) == 1, "ft8 sides");
 }
 
+static void t_tuner_ctl(void)
+{
+    uint8_t b[8];
+    int k;
+    struct oproto_msg m = { .type = OP_TUNER_CTL }, d;
+    CHECK(OP_TUNER_CTL == 0xD7 && OPROTO_CAP2_TUNE == 8u && oproto_type_from(OP_TUNER_CTL) == 1, "tuner ctl: 0xD7, bit 3 of the second word, client to radio");
+    m.u.tuner_ctl.action = 1;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_TUNER_CTL_LEN && b[0] == 1, "tuner ctl layout");
+    CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 1, &d) == OPE_OK && d.u.tuner_ctl.action == 1 && oproto_needs_control(&d), "tune start: control");
+    b[0] = 0; CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 1, &d) == OPE_OK && d.u.tuner_ctl.action == 0 && !oproto_needs_control(&d), "tune stop: no control");
+    b[0] = 2; CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 1, &d) == OPE_BAD_VALUE, "tuner ctl action 2");
+    b[0] = 1; CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 0, &d) == OPE_BAD_LENGTH, "tuner ctl short");
+    CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 2, &d) == OPE_OK, "tuner ctl: a later field is ignored");
+    CHECK(oproto_msg_encode(&m, b, 0) < 0, "tuner ctl: no room");
+}
+
 static void t_tuner_state(void)
 {
     uint8_t b[32];
@@ -1685,6 +1702,7 @@ int main(void)
     t_time_set();
     t_tuner_state();
     t_tuner_mem();
+    t_tuner_ctl();
     t_noise_state();
     t_scan_ctl();
     t_sat();

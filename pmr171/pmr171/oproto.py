@@ -71,6 +71,7 @@ CAP_SCAN = 1 << 22                                # SCAN_CTL, SCAN_STATE (ctl-sc
 CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
 CAP_CHS2 = 1 << 30                                # the store is CHS2 (store-v3-2)
 CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF (1.5)
+CAP2_TUNE = 1 << 3                                # TUNER_CTL (ctl-tune)
 CAP2_DIAG = 1 << 0                                # HELLO_ACK's second word: DIAG_GET, DIAG, RESTART
 DIAG_START, DIAG_KEYUP, DIAG_STORE, DIAG_SECTOR = 0, 1, 2, 3   # DIAG_GET's sections
 RESTART_SAVE, RESTART_UNSAVED, RESTART_NOT_SAVED = 0, 1, 2     # RESTART's how; 2 only from the radio: no restart
@@ -191,6 +192,7 @@ class T(enum.IntEnum):
     VFO_CTL = 0xA3                               # ctl-vfo
     TUNER_STATE = 0xA8
     NOISE_STATE = 0xA9
+    TUNER_CTL = 0xD7                             # ctl-tune
     SCAN_CTL = 0xD8                              # ctl-scan
     SCAN_STATE = 0xD9                            # ctl-scan
     SAT_LIST = 0xAA
@@ -315,6 +317,7 @@ _LAYOUT = {
     T.HOP_STATE: ("BBHBBQI", ("on", "rate", "n", "time", "synced", "slot", "refused"), None),
     T.CRYPT_STATE: ("BBHBHBII", ("on", "slot", "id", "last", "last_id", "last_own", "bad_tags", "replays"), None),
     T.TIME_SET: ("QH", ("utc_ms", "rtt_ms"), None),
+    T.TUNER_CTL: ("B", ("action",), None),   # ctl-tune: 0 stop, 1 start
     T.TUNER_STATE: ("BBHHB", ("state", "band", "swr_x100", "readings", "end"), None),
     T.NOISE_STATE: ("BBIHH", ("flags", "nr_type", "nb_pulses", "notch_hz", "notch_bw_hz"), None),
     T.SCAN_CTL: ("BBB", ("action", "kind", "dir"), None),   # 0 stop, 1 start, 2 skip; 0 as the keys, 1 band, 2 channels; 0 up, 1 down
@@ -596,6 +599,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.TUNER_STATE and (f["state"] > TUNER_STATE_MAX or f["end"] > TUNER_END_MAX
                                            or (f["band"] >= TUNER_BANDS and f["band"] != TUNER_BAND_NONE)))
            or (mtype == T.NOISE_STATE and (f["flags"] & ~NOISE_FLAGS or f["nr_type"] > NOISE_NR_MAX))
+           or (mtype == T.TUNER_CTL and f["action"] > 1)
            or (mtype == T.SCAN_CTL and (f["action"] > 2 or f["kind"] > 2 or f["dir"] > 1))
            or (mtype == T.SCAN_STATE and (f["state"] > 2 or f["kind"] > 1 or f["stop"] > 4 or f["flags"] & ~1))
            or (mtype == T.WEFAX_STATE and f["state"] > WEFAX_STATE_MAX)
@@ -756,7 +760,7 @@ def encode(mtype: int, seq: int, fields: dict | None = None) -> bytes:
 
 
 def needs_control(mtype: int, fields: dict) -> bool:
-    if mtype in (T.SAT_CTL, T.SSTV_SEND, T.SCAN_CTL):   # a stop needs no control
+    if mtype in (T.SAT_CTL, T.SSTV_SEND, T.SCAN_CTL, T.TUNER_CTL):   # a stop needs no control
         return fields.get("action", 0) != 0
     return mtype in CONTROL_TYPES or (mtype == T.PTT and fields.get("on", 0) != 0)
 

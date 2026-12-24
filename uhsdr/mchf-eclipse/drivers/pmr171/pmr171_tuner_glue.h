@@ -25,6 +25,10 @@ int         Pmr171Tuner_Present(void);
  * tuner on or off; either stops a running tune.  The text for the bottom line. */
 const char *Pmr171Tuner_Key(int is_long);
 const char *Pmr171Tuner_CatKey(int is_long);   /* the same from CAT: a text only when Watt protection refused the tune, else NULL */
+#define PMR171_TUNE_RADIO (-1)   /* ctl-tune: a tune's source: the radio itself (its key, CAT, auto tune); 0 and up, a link's port */
+#define PMR171_TUNE_ANY   (-2)
+int         Pmr171Tuner_LinkStart(int src);   /* a link's Tune: 0 taken, -1 no tuner, else ERROR code << 8 | detail */
+int         Pmr171Tuner_Stop(int src);        /* src's tune (or any), a start not yet taken up too: 1 stopped */
 int Pmr171Tuner_AutoArmed(void);   /* 1: auto tune armed (the tuner on, Auto tune at SWR not off): the strip's AT */
 /* The main loop's 10 ms tick, before txprotect's.  Returns a text to show once
  * (the end of a tune, in plain words), else NULL. */

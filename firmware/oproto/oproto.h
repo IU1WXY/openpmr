@@ -69,6 +69,7 @@ enum oproto_type {
     OP_FW_UPDATE = 0xB6, OP_FW_UPDATE_STATE = 0xB7,
     OP_UPDATE_BEGIN = 0xB8, OP_UPDATE_STATE = 0xB9, OP_UPDATE_CHUNK = 0xBA, OP_UPDATE_ACK = 0xBB,
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
+    OP_TUNER_CTL = 0xD7,   /* ctl-tune */
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
 };
 
@@ -335,6 +336,7 @@ struct oproto_msg {
         struct { uint64_t utc_ms; uint16_t rtt_ms; } time_set;   /* TIME_SET */
         struct { uint8_t answer, why; } fw_update;   /* FW_UPDATE_STATE (fwupdate.h fu_answer, fu_why) */
         struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
+        struct { uint8_t action; } tuner_ctl;   /* TUNER_CTL */
         struct { uint8_t flags, nr_type; uint32_t nb_pulses; uint16_t notch_hz, notch_bw_hz; } noise_state;   /* NOISE_STATE */
         struct { uint8_t action, kind, dir; } scan_ctl;   /* SCAN_CTL */
         struct { uint8_t state, kind, stop, flags; uint16_t mem; uint32_t hz; } scan_state;   /* SCAN_STATE */
@@ -441,6 +443,25 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNER_BANDS      12u
 #define OPROTO_TUNER_BAND_NONE  0xFFu
 #define OPROTO_TUNER_END_MAX    20u
+/* ctl-tune (bit 3 of the second capability word): TUNER_CTL (0xD7) u8 action, 0 stop (needs no control: any tune, a
+   start not yet taken up too), 1 start (control). The start is the radio's long TUNE press; it is answered with
+   TUNER_STATE as it stands, or refused at once with ERROR 7 and an OPROTO_TUNE_BUSY_* detail, or ERROR 9 whose detail
+   is PTT_STATE's code for the reason under OPROTO_TUNE_NO, else an OPROTO_TUNE_NO_*. TX lock is asked before all else. */
+#define OPROTO_CAP2_TUNE        (1u << 3)
+#define OPROTO_TUNER_CTL_LEN    1u
+#define OPROTO_TUNE_STOP        0u
+#define OPROTO_TUNE_START       1u
+#define OPROTO_TUNE_BUSY_SENDING 1u   /* on the air, or a key-up asked for on any route */
+#define OPROTO_TUNE_BUSY_SWEEP   2u   /* the SWR sweep runs */
+#define OPROTO_TUNE_BUSY_SCAN    3u   /* a scan runs */
+#define OPROTO_TUNE_BUSY_APPLY   4u   /* a channel, frequency or mode change is not applied yet */
+#define OPROTO_TUNE_NO           128u
+#define OPROTO_TUNE_NO_RELAYS    129u /* the relays' writes failed */
+#define OPROTO_TUNE_NO_UNTESTED  130u /* held off: relays untested on this board */
+#define OPROTO_TUNE_NO_RANGE     131u /* outside the tuner's range */
+#define OPROTO_TUNE_NO_FM_HI     132u /* FM from 28 MHz */
+#define OPROTO_TUNE_NO_WATTS     133u /* the tune's step is over the user's Watt protection */
+#define OPROTO_TUNE_NO_CFG       134u /* a tuner setting out of range */
 /* Noise tools (1.3, cap bit 24): NOISE_STATE (0xA9) pushed when it changes (the pulse count at most once
    a second), after HELLO and on taking control. u8 flags (OPROTO_NOISE_*), u8 NR type (0 spectral, 1 LMS),
    u32 NB pulses since start-up, u16 manual notch Hz, u16 its -3 dB width Hz */

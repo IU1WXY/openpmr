@@ -63,7 +63,7 @@
     JS8_LIST: 0x9A, JS8_MSG: 0x9B, JS8_TABLE: 0x9C, JS8_CTL: 0x9D, JS8_SEND: 0x9E, JS8_TX: 0x9F,
     KEY_LIST: 0xA0, KEY_SET: 0xA1, KEY_CLEAR: 0xA2,
     HOP_STATE: 0xA4, CRYPT_STATE: 0xA5,
-    TIME_SET: 0xA6, VFO_CTL: 0xA3,
+    TIME_SET: 0xA6, VFO_CTL: 0xA3, TUNER_CTL: 0xD7,
     TUNER_MEM: 0xA7, TUNER_MEM_CLEAR: 0xAF, TUNER_STATE: 0xA8, NOISE_STATE: 0xA9, SCAN_CTL: 0xD8, SCAN_STATE: 0xD9,   // ctl-scan
     SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
     SSTV_ROW: 0xB0, SSTV_SEND: 0xB1, SSTV_PUT: 0xB2, SSTV_TX: 0xB3, WEFAX_LINE: 0xB4, WEFAX_STATE: 0xB5,
@@ -86,7 +86,7 @@
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
     CRYPT: 1 << 19, HOP: 1 << 20, VFO: 1 << 21, SCAN: 1 << 22, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29, CHS2: 1 << 30 };
-  const Cap2 = { DIAG: 1 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART
+  const Cap2 = { DIAG: 1, TUNE: 8 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -256,6 +256,7 @@
       'year', 'month', 'day', 'utc_ms'], ['grid', 'rest', 8, true]],
     [T.JS8_CTL]: ['Bh', ['mode', 'offset_ms']],
     [T.TUNER_STATE]: ['BBHHB', ['state', 'band', 'swr_x100', 'readings', 'end']],   // band 255: none
+    [T.TUNER_CTL]: ['B', ['action']],   // ctl-tune: 0 stop (no control needed), 1 start, as the radio's long TUNE press
     [T.NOISE_STATE]: ['BBIHH', ['flags', 'nr_type', 'nb_pulses', 'notch_hz', 'notch_bw_hz']],   // noise.js reads it
     [T.SCAN_CTL]: ['BBB', ['action', 'kind', 'dir']],   // ctl-scan: 0 stop (no control needed), 1 start, 2 skip; kind 0 as the keys, 1 band, 2 channels; dir 0 up, 1 down
     [T.SCAN_STATE]: ['BBBBHI', ['state', 'kind', 'stop', 'flags', 'mem', 'hz']],
@@ -738,6 +739,7 @@
       || (type === T.JS8_CTL && (f.mode >= JS8_MODES.length || f.offset_ms < -JS8_OFFSET_MAX || f.offset_ms > JS8_OFFSET_MAX))
       || (type === T.VFO_CTL && vfoBad(f.action, f.value))
       || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)))
+      || (type === T.TUNER_CTL && f.action > 1)
       || (type === T.SCAN_CTL && (f.action > 2 || f.kind > 2 || f.dir > 1))
       || (type === T.SCAN_STATE && (f.state > 2 || f.kind > 1 || f.stop > 4 || (f.flags & ~1) !== 0));
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));
@@ -859,7 +861,7 @@
   }
   function encode(type, seq, fields) { return frame(type, seq, encodePayload(type, fields)); }
   function needsControl(type, fields) {
-    if (type === T.SCAN_CTL) return !!(fields && fields.action);   // ctl-scan: a stop needs no control
+    if (type === T.SCAN_CTL || type === T.TUNER_CTL) return !!(fields && fields.action);   // ctl-scan: a stop needs no control
     return CONTROL_TYPES.has(type) || (type === T.PTT && !!(fields && fields.on));
   }
 

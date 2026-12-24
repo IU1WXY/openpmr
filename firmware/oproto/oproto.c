@@ -359,6 +359,9 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w32(&w, (uint32_t)m->u.time_set.utc_ms); w32(&w, (uint32_t)(m->u.time_set.utc_ms >> 32));
         w16(&w, m->u.time_set.rtt_ms);
         break;
+    case OP_TUNER_CTL:
+        w8(&w, m->u.tuner_ctl.action);
+        break;
     case OP_TUNER_STATE:
         w8(&w, m->u.tuner_state.state); w8(&w, m->u.tuner_state.band);
         w16(&w, m->u.tuner_state.swr_x100); w16(&w, m->u.tuner_state.readings); w8(&w, m->u.tuner_state.end);
@@ -927,6 +930,11 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.time_set.rtt_ms = r16(&r);
         if (r.bad) return OPE_BAD_LENGTH;
         break;
+    case OP_TUNER_CTL:
+        m->u.tuner_ctl.action = r8(&r);
+        FIXED_OK();
+        if (m->u.tuner_ctl.action > OPROTO_TUNE_START) return OPE_BAD_VALUE;
+        break;
     case OP_TUNER_STATE:
         m->u.tuner_state.state = r8(&r); m->u.tuner_state.band = r8(&r);
         m->u.tuner_state.swr_x100 = r16(&r); m->u.tuner_state.readings = r16(&r); m->u.tuner_state.end = r8(&r);
@@ -1297,6 +1305,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL: case OP_TUNER_MEM_CLEAR: case OP_VFO_CTL: case OP_SCAN_CTL:
+    case OP_TUNER_CTL:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
     case OP_DIAG_GET:
@@ -1336,6 +1345,8 @@ bool oproto_needs_control(const struct oproto_msg *m)
         return m->u.sat_ctl.action != 0;
     case OP_SCAN_CTL:  /* ctl-scan: a stop needs no control */
         return m->u.scan_ctl.action != OPROTO_SCAN_STOP;
+    case OP_TUNER_CTL:   /* ctl-tune: a stop needs no control */
+        return m->u.tuner_ctl.action != OPROTO_TUNE_STOP;
     case OP_SSTV_PUT:
         return true;
     case OP_SSTV_SEND:   /* a stop needs no control */

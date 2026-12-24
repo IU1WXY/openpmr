@@ -7,6 +7,7 @@
 struct stub_df { uint32_t tune_new; };   /* the dial: the RX VFO's in RX, the TX VFO's in TX */
 extern struct stub_df df;
 bool RadioManagement_Tune(bool tune);
+bool RadioManagement_IsTxDisabled(void);
 void RadioManagement_SetDemodMode(uint8_t new_mode);
 uint8_t RadioManagement_PowerLevelMin(void);
 uint8_t RadioManagement_PowerStepSet(void);          /* power-steps-3 (master): 0, UHSDR levels */

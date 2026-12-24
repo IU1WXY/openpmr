@@ -427,6 +427,7 @@ def test_sat_sstv_round_trip():
 def test_sat_sstv_control_and_values():
     assert needs_control(T.SAT_SET, {}) and needs_control(T.SAT_CLEAR, {}) and needs_control(T.SSTV_PUT, {})
     assert needs_control(T.SAT_CTL, {"action": 1}) and not needs_control(T.SAT_CTL, {"action": 0})
+    assert needs_control(T.TUNER_CTL, {"action": 1}) and not needs_control(T.TUNER_CTL, {"action": 0})
     assert needs_control(T.SSTV_SEND, {"action": 1}) and not needs_control(T.SSTV_SEND, {"action": 0})
     bad = [(T.SAT_CLEAR, b"\x10"), (T.SSTV_SEND, b"\x02\x00"), (T.SSTV_TX, bytes((5, 0)) + bytes(6)),
            (T.SSTV_PUT, bytes((0, 4, 0, 0, 0, 0, 0, 0))), (T.SSTV_ROW, bytes((0, 0, 0xF0, 1, 0, 0, 0, 0))),
@@ -654,6 +655,8 @@ BAD_PAYLOAD_15 = [
     ("update_get_5", "bad_length", T.UPDATE_GET, bytes(5)),
     ("update_get_zero", "bad_value", T.UPDATE_GET, bytes(4)),
     ("update_get_past_9", "bad_value", T.UPDATE_GET, struct.pack("<I", UPD_END + 1)),
+    ("tuner_ctl_action", "bad_value", T.TUNER_CTL, bytes((2,))),
+    ("tuner_ctl_short", "bad_length", T.TUNER_CTL, b""),
     ("diag_get_short", "bad_length", T.DIAG_GET, bytes(1)),
     ("diag_get_section_4", "bad_value", T.DIAG_GET, bytes((4, 0))),
     ("diag_get_sector_16", "bad_value", T.DIAG_GET, bytes((3, 16))),
@@ -691,6 +694,7 @@ def test_update_messages():
 SPECS_SCAN = [
     ("scan_ctl", T.SCAN_CTL, 66, {"action": 1, "kind": 0, "dir": 1}),
     ("scan_state", T.SCAN_STATE, 0, {"state": 2, "kind": 1, "stop": 0, "flags": 1, "mem": 12, "hz": 145500000}),
+    ("tuner_ctl", T.TUNER_CTL, 68, {"action": 1}),   # ctl-tune, second word bit 3
 ]
 BAD_PAYLOAD_SCAN = [
     ("scan_ctl_action", "bad_value", T.SCAN_CTL, bytes((3, 0, 0))),

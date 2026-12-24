@@ -359,6 +359,18 @@ void Pmr171Oproto_SendError(int port, uint8_t code, uint8_t type, uint8_t seq)
     oproto_link_send(&ports[port].link, &e, seq);
 }
 
+/* ctl-tune: a start taken from this port, refused at the next tick (the radio changed in between): told as the answer
+   to its TUNER_CTL would have been */
+static uint8_t tune_seq[OP_PORTS];
+void Pmr171Oproto_TuneRefused(int port, int why)
+{
+    if (!inited || port < 0 || port >= OP_PORTS || !ports[port].link.hello) return;
+    struct op_port *const was = P;
+    P = &ports[port];
+    send_error_why((uint8_t)(why >> 8), OP_TUNER_CTL, tune_seq[port], (uint8_t)why);
+    P = was;
+}
+
 /* ---- state, through UHSDR's own fields and calls --------------------------- */
 static uint32_t freq_delta(void)
 {
@@ -1467,6 +1479,28 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     case OP_KEY:
         key_msg(l, seq, m, now);
         break;
+    case OP_TUNER_CTL: {                    /* ctl-tune: the radio's own long TUNE press; a stop from any link */
+#ifdef PMR171_RX_ONLY
+        send_error(OPE_RX_ONLY, m->type, seq);   /* no tune in this image; its capability bit is off */
+#else
+        if (m->u.tuner_ctl.action == OPROTO_TUNE_STOP)
+            (void)Pmr171Tuner_Stop(PMR171_TUNE_ANY);   /* a start not yet taken up too */
+        else {
+            const int no = Pmr171Tuner_LinkStart((int)(P - ports));
+            if (no < 0) { send_error(OPE_UNKNOWN_TYPE, m->type, seq); break; }   /* no tuner on this board */
+            if (no) { send_error_why((uint8_t)(no >> 8), m->type, seq, (uint8_t)no); break; }
+            tune_seq[P - ports] = seq;
+        }
+        struct oproto_msg a = { .type = OP_TUNER_STATE };
+        if (!Pmr171Tuner_State(&a.u.tuner_state.state, &a.u.tuner_state.band, &a.u.tuner_state.swr_x100,
+                               &a.u.tuner_state.readings, &a.u.tuner_state.end)) {
+            send_error(OPE_UNKNOWN_TYPE, m->type, seq);
+            break;
+        }
+        reply_send(&a, seq);                /* as it stands; the end follows as a push */
+#endif
+        break;
+    }
     case OP_FT8_CTL:                        /* the link lets these through only in control */
     case OP_FT8_CLOCK: {
         if (m->type == OP_FT8_CTL && txr_mode_busy(Pmr171TxRefuse_Keyed(), m->u.ft8.mode, pmr171_ft8_mode)) {
@@ -1889,7 +1923,16 @@ static void port_closed(struct op_port *p, uint32_t count)
         set_port = NULL;
         Pmr171Menu_SetCancel();
     }
+    (void)Pmr171Tuner_Stop((int)(p - ports));   /* ctl-tune: its tune goes, as its PTT */
     run(opctl_lines(&p->ctl, &p->link, count));   /* drops a keyed PTT, closes the link */
+}
+/* ctl-tune: a tune a link started ends when that link has no control (closed, taken back, given back, timed out), as
+   its PTT does; a tune from the radio's own key is no link's and runs on. */
+static void tune_owner_check(void)
+{
+    for (int i = 0; i < OP_PORTS; i++)
+        if (ports[i].ctl.access != OPA_CONTROL)
+            (void)Pmr171Tuner_Stop(i);
 }
 static void link_closed(void) { port_closed(&ports[0], op_lines); }
 
@@ -2015,6 +2058,7 @@ void Pmr171Oproto_Poll(int connected)
 {
     noise_poll();
     const bool hashing = upd_hash.busy;
+    tune_owner_check();
     scan_poll();
     upd_hash_poll();
     if (dl_hash.busy && !hashing) diag_hash_poll();   /* one hash's slice a poll, up to three a pass */
@@ -2026,6 +2070,9 @@ void Pmr171Oproto_Poll(int connected)
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
             ports[i].link.caps2 = OPROTO_CAP2_DIAG;
+#ifndef PMR171_RX_ONLY
+            if (Pmr171Tuner_Present()) ports[i].link.caps2 |= OPROTO_CAP2_TUNE;   /* ctl-tune */
+#endif
             opctl_init(&ports[i].ctl);
             opctl_share(&ports[i].ctl, port_ctl, OP_PORTS);
             kiss_port_init(&kp[i]);
