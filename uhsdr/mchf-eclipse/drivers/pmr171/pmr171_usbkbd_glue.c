@@ -54,12 +54,18 @@ static bool question(void)       /* one covers the screen: only a PTT or a paddl
 #endif
 }
 
-/* RTTY's and PSK's sender reads the queue. A channel or the other VFO can set the mode and leave another mode's: letters put
- * in for CW's in RTTY would key TX by themselves once CW is back */
+/* Whose sender reads the queue: a band's or a channel's recall sets the mode and leaves the last mode's (the mode keys and A/B
+ * set it). Then TAB would send nothing, and letters put in for CW's in RTTY would key TX by themselves once CW is back. In
+ * receive it is set here, the queue emptied first */
 static bool sender_reads(void)
 {
-    const uint32_t r = DigiModes_TxBufferGetCurrentConsumer();
-    return r == (uint32_t)(is_demod_rtty() ? RTTY : is_demod_psk() ? BPSK : CW);
+    const digi_buff_consumer_t want = is_demod_rtty() ? RTTY : is_demod_psk() ? BPSK : CW;
+    if (DigiModes_TxBufferGetCurrentConsumer() != (uint32_t)want && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req)
+    {
+        DigiModes_TxBufferReset();
+        (void)DigiModes_Set_BufferConsumer(want);
+    }
+    return DigiModes_TxBufferGetCurrentConsumer() == (uint32_t)want;
 }
 #define NOT_READ "Pick the mode again to send text"
 

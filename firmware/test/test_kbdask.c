@@ -43,8 +43,9 @@ static void Pmr171UiKeys_Char(char c) { (void)c; typed++; }
 static bool Pmr171Acall_Sending(void) { return false; }
 static bool is_demod_rtty(void) { return false; }
 static bool is_demod_psk(void) { return false; }
-enum { CW, RTTY, BPSK };
+typedef enum { CW, RTTY, BPSK } digi_buff_consumer_t;
 static uint32_t DigiModes_TxBufferGetCurrentConsumer(void) { return CW; }
+static int DigiModes_Set_BufferConsumer(digi_buff_consumer_t c) { return (int)c; }
 static uint8_t DigiModes_TxBufferHasData(void) { return 0; }
 static int DigiModes_TxBufferPutChar(uint8_t c, int who) { (void)c; (void)who; return 1; }
 static bool DigiModes_TxBufferBack(void) { return false; }

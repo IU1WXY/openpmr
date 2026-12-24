@@ -1284,11 +1284,21 @@ static void typed_gone(int mode)
     prun(100, 1); const int after = waits(); ts.dmod_mode = dm; ts.digital_mode = dg; prun(100, 1);
     CHECK(!after && !waits(), "%s, typed, then another mode: %d wait, back again %d", mn[mode], after, waits());
     if (mode == M_CW) return;
-    /* RTTY or PSK set by a channel, the queue still CW's: nothing goes in, TAB says so; CW again keys nothing by itself */
-    begin(mode, 0); plug(); active_consumer = CW; typing("CRT"); kbd_down(4); const char *const why = kb_note; kb.keys[0] = 0; prun(20, 1);
-    kbd_down(KEY_TAB); const char *const tab_why = kb_note; kb.keys[0] = 0; int keyed = 0; for (int i = 0; i < 50; i++) { prun(10, 1); keyed += tx() || ts.ptt_req; }
-    ts.dmod_mode = DEMOD_CW; for (int i = 0; i < 200; i++) { prun(10, 1); keyed += tx() || ts.ptt_req; }
-    CHECK(!keyed && why && strstr(why, "Pick the mode") && tab_why && strstr(tab_why, "Pick the mode"), "%s with CW's sender on the queue: keyed %d", mn[mode], keyed);
+    /* RTTY or PSK set by a band's or a channel's recall, the queue still CW's: CW again keys nothing by itself */
+    begin(mode, 0); plug(); active_consumer = CW; typing("CRT"); const uint8_t dm2 = ts.dmod_mode;
+    ts.dmod_mode = DEMOD_CW; int keyed = 0; for (int i = 0; i < 300; i++) { prun(10, 1); keyed += tx() || ts.ptt_req; }
+    CHECK(!keyed && !waits(), "%s with CW's sender on the queue, letters typed, CW again: keyed %d, %d wait", mn[mode], keyed, waits());
+    /* and TAB sends: in that mode, and in CW after it */
+    ts.dmod_mode = dm2; active_consumer = CW; sn = 0; typing("CRT"); kbd_key(KEY_TAB); prun(4000, 1); sbuf[sn] = 0;
+    CHECK(tx() && !strcmp(sbuf, "CRT"), "%s with CW's sender on the queue: TAB keys %d and sends \"%s\"", mn[mode], tx(), sbuf);
+    kbd_key(KEY_TAB); (void)off_after(5000, 1); prun(500, 1);
+    ts.dmod_mode = DEMOD_CW; prun(100, 1); typing("CRT"); kbd_key(KEY_TAB); prun(300, 1); const bool on = tx(); prun(3000, 1);
+    CHECK(on && !ukb.n && !DigiModes_TxBufferHasData(), "CW with %s's sender on the queue: TAB keys %d, letters left %d", mn[mode], on, ukb.n + DigiModes_TxBufferHasData());
+    kbd_key(KEY_TAB); (void)off_after(5000, 1);
+    /* on the air under the mic it can't be set: refused, in words */
+    begin(mode, 0); plug(); active_consumer = CW; ev(1, PTTPIN_LINE_PTT, 1); prun(500, 1); kbd_down(4); const char *const why = kb_note; kb.keys[0] = 0; prun(20, 1);
+    CHECK(tx() && why && strstr(why, "Pick the mode") && !DigiModes_TxBufferHasData(), "%s on the air with CW's sender on the queue: a letter is refused in words", mn[mode]);
+    ev(1, PTTPIN_LINE_PTT, 0); (void)off_after(5000, 1); active_consumer = mode == M_RTTY ? RTTY : BPSK;
 }
 /* every way TAB's over ends, at 196 points of it with letters still waiting: TX goes off, never on again by itself, and nothing
  * waits for a later over */
