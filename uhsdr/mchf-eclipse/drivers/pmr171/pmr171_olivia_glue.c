@@ -334,7 +334,6 @@ int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a)
     const bool tx = ts.txrx_mode == TRX_MODE_TX;
     ov_ahead();
     if (ov_on) {
-        const bool waits = ov_state != OV_RUN;   /* before TX coming up in this pass: Crypt may have come on since the last */
         if (ov_state == OV_WAIT && tx) ov_state = OV_RUN;
         const bool op = Board_PttDahLinePressed() || Board_DitLinePressed();
         const bool stop = !ov_mode_ok()                                  /* the mode, pair, centre or source changed */
@@ -345,7 +344,7 @@ int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a)
             || !Pmr171Oproto_InControl(ov_owner)                         /* session ended, control taken back */
             || (ov_state == OV_RUN && !tx && !ov_eot)                    /* TX dropped: a protection, the TX timer */
             || (ov_state == OV_WAIT && !tx && (int32_t)(now - ov_wait_ms) >= (int32_t)OV_WAIT_MS)    /* refused */
-            || (waits && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8));  /* Crypt came on before it was on the air */
+            || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8);             /* Crypt came on: waiting or on the air */
         if (stop) {
             ov_cancel(!op);
         } else if (ov_state == OV_RUN && !tx) {

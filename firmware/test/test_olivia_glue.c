@@ -190,7 +190,7 @@ static void case_take(void)
     CHECK(Pmr171Olivia_Open(&A, 12000) == OLIVIA_OK && A.owner == ARENA_OLIVIA);
 }
 
-/* sec-fixes-4: Crypt on refuses Olivia and Contestia as it does JS8 and FT8 free text; a send still waiting stops */
+/* sec-fixes-4: Crypt on refuses Olivia and Contestia as it does JS8 and FT8 free text; a send stops, waiting or on the air */
 static void case_crypt(void)
 {
     struct oproto_msg m;
@@ -221,8 +221,7 @@ static void case_crypt(void)
     crypt = 1; dropped(__LINE__, 1);                                              /* TX asked, not up */
     reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); (void)poll(&m);
     crypt = 1; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX; dropped(__LINE__, 1);   /* TX up in the same pass */
-    reset(); keyup("HELLO"); crypt = 1; (void)poll(&m);
-    CHECK(ov_on && ov_state == OV_RUN && toff == 0);                              /* on the air: it ends, as FT8's and JS8's frame */
+    reset(); keyup("HELLO"); crypt = 1; dropped(__LINE__, 1); CHECK(crypt_said == 1);   /* on the air: TX let go, as SSTV */
     reset();
 }
 
