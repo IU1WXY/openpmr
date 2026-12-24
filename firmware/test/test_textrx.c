@@ -521,14 +521,17 @@ int main(void)
     }
     /* many overs of 8 words: none comes twice, or after a later one */
     for (int b = 0; b < 5; b++) {
-        static const double bd[5] = { 31.25, 31.25, 31.25, 62.5, 125 }, of[5] = { 0, 2, 4, 4, 4 }; static const char T[] = "tley cota opth ulau rnoe ypoi sfnc wnrw"; int bad = 0; double lost = 0;
+        static const double bd[5] = { 31.25, 31.25, 31.25, 62.5, 125 }, of[5] = { 0, 2, 4, 4, 4 }; static const char T[] = "tley cota opth ulau rnoe ypoi sfnc wnrw"; int bad = 0, apart = 0; double lost = 0;
         psk_baud = bd[b]; psk_idle = 32;
         for (uint32_t k = 0; k < 60; k++) {
             rs = 3000u + 61u * k; const size_t p = (size_t)((5 + urand()) * FS), m = gen_psk(T, 1000 + of[b], 0), n = p + m + 36000;
             memmove(sig + p, sig, m * sizeof sig[0]); memset(sig, 0, p * sizeof sig[0]); memset(sig + p + m, 0, 36000 * sizeof sig[0]); add_noise(n, 10 + 3 * (b > 2) * (b - 2));
-            pskrx_init(&dec.psk, 1000, cb, NULL); pskrx_set_baud(&dec.psk, (float)psk_baud); run(D_PSK, n); bad += again(T); lost += (1 - score(T)) * (double)strlen(T) / 60;
+            pskrx_init(&dec.psk, 1000, cb, NULL); pskrx_set_baud(&dec.psk, (float)psk_baud);
+            const size_t c = p + (size_t)(100 / psk_baud * FS); ngot = 0; got[0] = 0; pskrx_feed(&dec.psk, sig, c); apart += !dec.psk.held;   /* a second of text at PSK31 */
+            pskrx_feed(&dec.psk, sig + c, n - c); bad += again(T); lost += (1 - score(T)) * (double)strlen(T) / 60;
         }
-        printf("PSK at %g baud, %g Hz off, 60 overs: %d words twice or out of order, %.2f letters lost an over\n", bd[b], of[b], bad, lost);
+        printf("PSK at %g baud, %g Hz off, 60 overs: %d words twice or out of order, %.2f letters lost an over; the search has not agreed yet in %d\n", bd[b], of[b], bad, lost, apart);
+        CHECK(apart <= 6, "the search does not agree with the decoder's timing in %d of 60", apart);
         CHECK(bad == 0 && lost <= 0.1, "%d words twice or out of order, %.2f letters lost", bad, lost);
     }
     psk_baud = 31.25; psk_idle = 48;

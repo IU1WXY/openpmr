@@ -77,8 +77,20 @@ int main(void)
         CHECK(u != NULL, "the next station is not read"); CHECK(u && u - (got + was) <= (how == 2 ? 4 : 1), "%d characters before it", u ? (int)(u - (got + was)) : -1);
         CHECK(how == 2 ? strstr(got, T[k]) != NULL : strstr(got, k ? "the quick brow" : "THE QUICK BRO") != NULL, "the first station's text");   /* the last second's, when the mode is left, is lost */
     }
+    /* a station heard for a moment, too short for the search to have it, then at once another: none of the first's letters after that */
+    for (int o = 0; o < 2; o++) for (int how = 1; how < 3; how++) {
+        size_t before = 0, unread = 0;
+        for (uint32_t r = 0; r < 16; r++) {
+            rs = 5u + 77u * r; len = 0; off = 0; quiet(12000 + 700 * r); psk(T[1]); len = 12000 + 700 * r + 48u * 384u + 15000u; const size_t a = len; off = o ? 20 : 0; quiet(1200 + 300 * r); psk(U[1]); quiet(24000);
+            ts.sysclock += 3000; hear(1, 0, a & ~(size_t)7); if (how == 1) ts.sysclock += 3000; else df.tune_new += 1000;
+            const size_t b = (a & ~(size_t)7) + 8; hear(1, b - 8, b); ngot = 0; got[0] = 0; hear(1, b, len);   /* the first's own last letters may come at the step */
+            const char *u = strstr(got, U[1]); if (u) before += (size_t)(u - got); else unread++;
+        }
+        printf("PSK31, a moment of one, %s, then one %g Hz off: %zu characters before it in 16 runs, %zu not read whole\n", how == 1 ? "another mode" : "the dial", (double)off, before, unread);
+        CHECK(before <= 16 && unread <= 1, "%zu characters before the next, %zu not read", before, unread);
+    }
     off = 0;
-    dial(1, 20, 20, 0.3f, true, 0.3, 1.5); dial(1, 8, 8, 1, true, 0.3, 1.5); dial(1, -8, 8, 1, true, 0.3, 1.5); dial(1, 5, 1, 1, true, 1, 1.5); dial(1, 10, 1, 1, true, 5, 2); dial(1, 20, 1, 1, false, 4, 2); dial(0, 10, 10, 0.5f, true, 0.1, 1.5);
+    dial(1, 20, 20, 0.3f, true, 0.3, 1.5); dial(1, 8, 8, 1, true, 0.3, 1.5); dial(1, -8, 8, 1, true, 0.3, 1.5); dial(1, 5, 1, 1, true, 1, 1.5); dial(1, 10, 1, 1, true, 5, 2); dial(1, 10, 1, 1, false, 3, 2); dial(1, 20, 1, 1, false, 4, 2); dial(0, 10, 10, 0.5f, true, 0.1, 1.5);
     printf("test_textglue: %d failed\n", fails);
     return fails != 0;
 }
