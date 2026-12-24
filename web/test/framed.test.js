@@ -1,6 +1,8 @@
 'use strict';
 // sec-fixes-3: the page inside another site's page. The first test reads the page's source; the second loads it in
-// headless Chromium from two addresses of this computer (skipped where there is no Chromium), framed and by itself.
+// headless Chromium from two addresses of this computer, framed and by itself. OPENPMR_CHROMIUM names the browser, as the
+// argument of tools/page-load.js does; with none found it fails, as that check does. Set but empty skips it: GitHub's
+// web tests run under an address-space cap that stops Chromium, so its own step runs this file (pr-checks.yml).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,7 +11,35 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const WEB = path.join(__dirname, '..'), html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
-const BROWSER = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find(p => fs.existsSync(p));
+const BROWSER = process.env.OPENPMR_CHROMIUM !== undefined ? process.env.OPENPMR_CHROMIUM
+  : ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find(p => fs.existsSync(p)) || '/usr/bin/chromium';
+
+// Starts the browser and runs use(its DevTools port). A browser that is missing, or ends at any time before use is done,
+// rejects at once with its last words; it and its profile are gone when this returns.
+async function withBrowser(browser, use) {
+  const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'framed-'));
+  const ch = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-features=IsolateOrigins,site-per-process',
+    '--disable-site-isolation-trials', '--user-data-dir=' + prof, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let err = '', timer;
+  const ended = new Promise((_, reject) => {
+    ch.once('error', e => reject(new Error('the browser did not start: ' + e.message)));
+    ch.once('close', (code, sig) => reject(new Error('the browser ended by itself (' + (sig || 'exit ' + code) + '): ' + (err.trim().split('\n').pop() || 'it said nothing'))));
+  });
+  const port = new Promise((resolve, reject) => {
+    ch.stderr.on('data', d => { err += d; const m = /DevTools listening on ws:\/\/[^:]+:(\d+)/.exec(err); if (m) resolve(m[1]); });
+    timer = setTimeout(() => reject(new Error('no DevTools port in 15 s')), 15000);
+  });
+  port.catch(() => {});
+  try { return await Promise.race([ended, port.then(p => { clearTimeout(timer); return use(p); })]); }
+  finally {
+    clearTimeout(timer);
+    if (ch.pid !== undefined && ch.exitCode === null && ch.signalCode === null) {   // still running: an exit is still to come
+      const gone = new Promise(r => ch.once('exit', r)), hard = setTimeout(() => ch.kill('SIGKILL'), 5000);
+      ch.kill(); await gone; clearTimeout(hard);
+    }
+    fs.rmSync(prof, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
 
 test('the framing check is the page\'s first script, in its head, before anything that can open a port', () => {
   const scripts = [...html.matchAll(/<script\b([^>]*)>/g)];
@@ -39,7 +69,20 @@ test('refuse() takes the ports away, stops the load and shows the page\'s own ad
   assert.equal(framed(w), false);
 });
 
-test('in Chromium: framed by another address it loads nothing and has no port; by itself it runs', { skip: BROWSER ? false : 'no Chromium here', timeout: 90000 }, async t => {
+test('a browser that ends at once, or is missing, fails the check in seconds and says why', { timeout: 20000 }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'framed-stub-')), stub = path.join(dir, 'browser');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(stub, '#!/bin/sh\necho "no sandbox here" >&2\nexit 1\n', { mode: 0o755 });
+  const never = () => assert.fail('there is no browser to use'), from = Date.now();
+  await assert.rejects(withBrowser(stub, never), /^Error: the browser ended by itself \(exit 1\): no sandbox here$/);
+  await assert.rejects(withBrowser(path.join(dir, 'none'), never), /^Error: the browser did not start: spawn .*none ENOENT$/);
+  // one that opens its port and then ends, while the check waits on it
+  fs.writeFileSync(stub, '#!/bin/sh\necho "DevTools listening on ws://127.0.0.1:9/x" >&2\nsleep 0.3\nkill -9 $$\n', { mode: 0o755 });
+  await assert.rejects(withBrowser(stub, () => new Promise(() => {})), /the browser ended by itself \(SIGKILL\)/);
+  assert.ok(Date.now() - from < 10000, 'in seconds');
+});
+
+test('in Chromium: framed by another address it loads nothing and has no port; by itself it runs', { skip: BROWSER ? false : 'OPENPMR_CHROMIUM is empty', timeout: 60000 }, async t => {
   const got = [];
   const ours = http.createServer((q, r) => {
     const f = path.join(WEB, path.basename(new URL(q.url, 'http://x').pathname) || 'index.html');
@@ -51,19 +94,11 @@ test('in Chromium: framed by another address it loads nothing and has no port; b
   const page = 'http://127.0.0.1:' + ours.address().port + '/index.html';
   const other = http.createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end('<iframe allow="serial; usb; bluetooth" src="' + page + '"></iframe>'));
   await new Promise(r => other.listen(0, '127.0.0.1', r));
-  const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'framed-'));
-  const ch = spawn(BROWSER, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-features=IsolateOrigins,site-per-process',
-    '--disable-site-isolation-trials', '--user-data-dir=' + prof, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  t.after(async () => {
-    const gone = new Promise(r => ch.once('exit', r)); ch.kill(); await gone;
-    ours.closeAllConnections(); other.closeAllConnections(); ours.close(); other.close();
-    fs.rmSync(prof, { recursive: true, force: true, maxRetries: 5 });
-  });
-  const port = await new Promise((resolve, reject) => {
-    let err = '';
-    ch.stderr.on('data', d => { err += d; const m = /DevTools listening on ws:\/\/[^:]+:(\d+)/.exec(err); if (m) resolve(m[1]); });
-    ch.once('error', reject);
-  });
+  t.after(() => { ours.closeAllConnections(); other.closeAllConnections(); ours.close(); other.close(); });
+  await withBrowser(BROWSER, port => check(port, { got, page, other }));
+});
+
+async function check(port, { got, page, other }) {
   const tab = (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find(x => x.type === 'page');
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise(r => { ws.onopen = r; });
@@ -93,4 +128,4 @@ test('in Chromium: framed by another address it loads nothing and has no port; b
   const top = await ask(contexts.find(c => c.origin === new URL(page).origin).id);
   assert.deepEqual([top[0], top[1]], [true, 'object'], 'by itself: the port and the app');
   assert.ok(top[3] > 70 && got.includes('app.js') && !/does not run inside/.test(top[2]));
-});
+}
