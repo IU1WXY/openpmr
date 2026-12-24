@@ -46,6 +46,8 @@ Changes since test.13. Where a line doesn't say it was tried on the radio, no ra
 - APRS and DSC channel 70 receive work with the squelch closed. Before, a packet too weak to open the squelch was never heard, and a stronger one lost its start while the squelch opened. The tone squelch no longer hides packets either. The speaker stays quiet as before. Tested on a computer only (`docs/reports/aprs-squelch.md`).
 - FM squelch 19 and 20 open on a strong clean signal. Before, FM was silent at both. An APRS beacon or a KISS frame now waits for a clear channel whatever the squelch is set to, off included, and waits for a packet too weak to open the squelch while APRS receive is on. Tested on a computer only (`docs/reports/squelch-top.md`).
 - APRS receive hears weaker packets: 1.3 to 1.9 dB weaker than before in white noise, whether the two tones arrive level or one is 6 dB weaker. On the same sound it was level with or ahead of Dire Wolf 1.7 as people run it, and never more than one frame of 100 behind at any level measured. Over a weak FM signal the gain is smaller. Tested on a computer only (`docs/reports/aprs-better.md`).
+- When the clock is put back while the radio sends a JS8 message, by GPS or the app, the rest of the message is not sent and the radio says "Stopped: missed its slot". Before, the rest went out late: 35 seconds after the part before it when the clock went back 20 seconds. Tested on a computer. <!-- TX -->
+- FT8 and FT4 CQ runs and JS8 messages go on when the radio has been on for 49.7 days, where its internal count of milliseconds starts again at 0. Before, that stopped them. Tested on a computer. <!-- TX -->
 
 ### The app
 
@@ -56,6 +58,7 @@ Changes since test.13. Where a line doesn't say it was tried on the radio, no ra
 - Listen in the app: the radio's receive audio over the USB cable, with the app's own volume and mute. It pauses while the app backs up the radio's flash, and says so.
 - When another program shares the app's link to the radio, what it sends, tunes or keys ends when it leaves. Any program may stop a send, a tune or a scan. <!-- TX -->
 - The app and `pmr171 fw update` ask before they write an older OpenPMR build over the new settings store (below).
+- A program that sets the mode and then a frequency on another band, through the app's rigctld server, keeps the mode it asked for. Before, USB then 7.150 MHz ended in LSB. Tested on a computer.
 
 ### Settings, key slots and channels
 - They now live together in flash sectors 12-13. The first start of this build moves them in once: the settings and key slots from sectors 10-11, which it only reads, and the channels from our older channel store or, on a radio coming from stock, from the stock's sector 14. Sectors 14 and 15 and the serial EEPROM are never written.

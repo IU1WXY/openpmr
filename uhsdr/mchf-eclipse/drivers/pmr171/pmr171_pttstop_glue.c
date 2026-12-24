@@ -40,7 +40,6 @@ _Bool Pmr171PttStop_PressSince(uint32_t up) { (void)up; return 0; }
 void  Pmr171PttStop_OtherKey(void) {}
 _Bool Pmr171PttStop_Taken(void) { return 0; }
 _Bool Pmr171PttStop_Drops(void) { return 0; }
-_Bool Pmr171PttStop_Sending(void) { return 0; }
 _Bool Pmr171PttStop_Tail(void) { return 0; }
 const char *Pmr171PttStop_Note(void) { return 0; }
 void  Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }
@@ -135,7 +134,6 @@ _Bool Pmr171PttStop_PressSince(uint32_t up)      /* the main loop, as the tick i
 }
 
 _Bool Pmr171PttStop_Taken(void) { return taken != 0; }
-_Bool Pmr171PttStop_Sending(void) { return sending(); }
 _Bool Pmr171PttStop_Tail(void) { return tail != TAIL_NONE; }
 _Bool Pmr171PttStop_Drops(void) { return taken != 0 && !link_tx(); }
 const char *Pmr171PttStop_Note(void) { return taken ? "stopped: let go, then press to talk" : 0; }

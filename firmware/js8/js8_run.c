@@ -99,7 +99,9 @@ static enum js8r_act tick(struct js8_run *r, const struct js8_run_in *in, uint32
     if (in->wait && !in->tx_on && !in->pending && r->run != JS8R_SENDING) r->held = 1;
     switch (r->run) {
     case JS8R_WAIT:
-        if (r->i > 0 && (slot > r->slot + 1 || (slot == r->slot + 1 && into > late))) {
+        /* a slot behind the last frame's: the clock was put back (at midnight UTC the slots count on). Its next slot would
+         * come round again only later, so the message would break */
+        if (r->i > 0 && (slot < r->slot || slot > r->slot + 1 || (slot == r->slot + 1 && into > late))) {
             if (!r->held) return halt(r, JS8R_S_LATE);   /* the next frame missed its slot: the message would break */
             r->i = 0;                     /* for a flash erase: the message again from its first frame */
         }
