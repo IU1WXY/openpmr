@@ -50,7 +50,15 @@ V3.7.7 is about 1.37 MB. It reaches flash sector 11 and erases OpenPMR's setting
 
 To go back to the last working OpenPMR, install its `FW-NEW.bin` by stick or by cable.
 
-Neither way touches the bootloader. Keep the stock file and a good stick where you can find them.
+After test.13, built and not tried on a radio yet: the app can go back over the cable, with no stick.
+
+1. In the app, connect, press "Update the radio" and let it back up. Open "Go back to the stock firmware".
+2. Save your OpenPMR channels and settings to files with the two buttons there, if you want them again. This way erases them from the radio, with your crypt keys, which no file holds. The stick leaves them.
+3. Pick the stock file. The app takes Guohetec's V3.7.2, V3.7.6 and V3.7.7 for the PMR-171 and refuses anything else.
+4. Press "Write the stock firmware". The radio asks on its own screen: press ▶ within 30 seconds. Any other key means no.
+5. Leave the cable and the battery in until the radio restarts. If the cable comes out, connect again and press "Continue the update". If the radio lost power and won't start, use the stick.
+
+No way back touches the bootloader. Keep the stock file and a good stick where you can find them.
 
 ### What each way keeps
 

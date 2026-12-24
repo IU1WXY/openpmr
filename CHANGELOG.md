@@ -2,6 +2,12 @@
 
 ## Not released yet
 
+### Going back to the stock firmware
+- The app can put Guohetec's own firmware back on a PMR-171 over the cable, with no USB stick: V3.7.2, V3.7.6 and V3.7.7, from your own copy of the file. It refuses any other file, and a file for another model. Not tried on a radio yet.
+- The radio asks on its own screen first, and only ▶ on it says yes. No answer in 30 seconds is no.
+- This way erases OpenPMR's channels, settings and keys from the radio. The page says so and has buttons to save the channels and settings to files first. The stock's own channels, settings and calibration are never written.
+- An update refused at the moment you answer the radio's question now gives the app the reason, such as transmitting. Before, the app could show no reason.
+
 ### Settings, key slots and channels
 - They now live together in flash sectors 12-13. The first start of this build moves them in once: the settings and key slots from sectors 10-11, which it only reads, and the channels from our older channel store or, on a radio coming from stock, from the stock's sector 14. Sectors 14 and 15 and the serial EEPROM are never written.
 - Going back to stock: use the stock release's own `FW-NEW.bin`. The stock firmware doesn't touch sectors 12-13, so your OpenPMR settings, key slots and channels are still there when you update to OpenPMR again. Channels you change on the stock firmware in between are not brought in: the import from the stock runs only while 12-13 hold no OpenPMR store.

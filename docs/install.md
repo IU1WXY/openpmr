@@ -41,7 +41,7 @@ Turn the radio off and on once before you use it. The first start sets up OpenPM
 2. Put it on the stick as `FW-NEW.bin` and follow "Steps" above.
 3. Your stock channels, settings and calibration stay as they were: OpenPMR never writes where the stock keeps them. V3.7.7 is about 1.37 MB and reaches sector 11, so it erases OpenPMR's settings, which start from defaults if you come back (see the table below).
 
-The app's "Go back to the stock firmware" (pull request #290) refuses every file for now, so use the stick. If the radio won't start at all, the SWD backup route is in the [README](../README.md#recovery-and-development-swd).
+From an OpenPMR build after test.13 the app can do it too, over the cable, with no stick: "Update the radio", then "Go back to the stock firmware". It takes Guohetec's V3.7.2, V3.7.6 and V3.7.7 files for the PMR-171 and refuses anything else. It erases OpenPMR's channels, settings and keys, which the stick leaves, and asks on the radio first. It hasn't been tried on a radio yet; the builds up to test.13 refuse every file, so use the stick with those. If the radio won't start at all, the SWD backup route is in the [README](../README.md#recovery-and-development-swd).
 
 ## What each way keeps
 
