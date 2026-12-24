@@ -406,8 +406,13 @@ static void t_lines(void)
         line(l[(j | 1) ^ 2]);
         frame(CAT_PTT, ZERO, 1); answer(1); frame(CAT_PTT, ZERO, 1);
         CHECK(keyed, "keyed on the other kind's connection");
+        kiss_closed = closed = 0;
         bytes(k, sizeof k); line(l[j]);
         CHECK(!keyed && bt.mic_ok != BT_MIC_ALLOWED, "line %d from the other kind ends the allow and the key-up", j);
+        CHECK(closed == 1 && kiss_closed == 1, "line %d from the other kind closes our session (%d) and the KISS send (%d)", j, closed, kiss_closed);
+        line(l[(j | 1) ^ 2]); line(l[j | 1]);              /* both there, no link flag to see the second one leave by */
+        line(l[j & 2]); closed = 0; line(l[(j & 2) ^ 2]);
+        CHECK(closed == 1, "both were there: the second DISCONNECTED (after line %d) closes our session (%d)", j & 2, closed);
     }
     /* a pause anywhere inside the line, alone or behind an open frame: 20 ms ends a text line, 500 ms a frame */
     static const uint32_t gap[] = { 5, 19, 20, 25, 499, 500, 600 };
