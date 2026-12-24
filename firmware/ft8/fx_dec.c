@@ -18,6 +18,7 @@
 #define MIXN  (12 * 20)              /* kept samples mixed at a time */
 #define TAPS2 5                      /* the second filter's length, in its own steps */
 #define NEAR_HZ 60.0f                /* a subtraction changes what is this close */
+#define NEAR4_HZ 250.0f              /* FT4: a strong one's spill in the map hides one further off */
 #define BANDS 8                      /* parts of a piece of the map, for the noise */
 #define JOINTS 6                     /* readings against the carrier */
 #define AMP_W 5                      /* quarter symbols each side in the carrier's smoothing */
@@ -392,7 +393,7 @@ COLD static bool chunk_cands(struct fxd *d)
             const int lag = d->blag[2 * j + k];
             const float hz = (float)(b + j) * half;
             /* a later pass: only where a subtraction or new audio can have changed what is heard */
-            if (d->pass && lag * d->hop + d->nn * d->n <= d->end0 && !changed(d, 0, d->ncut0, hz, hz + 2.0f * (float)d->nt * half, NEAR_HZ)) continue;
+            if (d->pass && lag * d->hop + d->nn * d->n <= d->end0 && !changed(d, 0, d->ncut0, hz, hz + 2.0f * (float)d->nt * half, d->c.ft4 ? NEAR4_HZ : NEAR_HZ)) continue;
             const int right = map_right(d, j, lag);
             if (d->best[2 * j + k] + 0.25f * (float)right < (d->c.ft4 ? 3.8f : 4.0f)) continue;
             add_cand(d, b + j, lag, right, d->best[2 * j + k]);
