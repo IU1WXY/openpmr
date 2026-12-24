@@ -1,6 +1,7 @@
 # Transmit power readings that the built-in watts table is made from (tools/watts/gen_table.py).
 # Published figures only; no radio's calibration is here. A row: set, band in metres, then watts at the set's steps.
 # "-" is no reading, or none above the meter's floor.
+# The power range is the radio's own setting (the stock's 5 W choice is 1, 20 W is 0). Each radio was read on one only.
 #
 # Set A: one PMR-171, board variant 2, power range 1, CW, 12.0 V, watts by a spectrum analyzer into a dummy load.
 #   Aram, 24 Dec 2026, issue #411. The 80 m readings have the 80 m drive cap in them.

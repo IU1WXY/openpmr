@@ -1,5 +1,6 @@
 /* wattstab: the built-in power table (wattstab.h). */
 #include "wattstab.h"
+#include <float.h>
 #include <math.h>
 #include <stddef.h>
 
@@ -18,6 +19,7 @@ typedef struct {
 #include "wattstab_data.h"
 
 /* The rows by model, board variant and power range: at 12.0 V and at 13.8 V (the same one twice: one supply). */
+#define V_REAL 9.0f             /* a supply figure under this isn't a real one: not known */
 #define V_LOW  12.0f
 #define V_HIGH 13.8f
 static const struct { uint8_t model, variant, range, row[2]; } boards[] = {
@@ -56,7 +58,7 @@ static int load(wattstab_key_t key, float volts, curve_t *c)
         c->w[r][n] = logf((float)b->top_cw / 100.0f);
         c->n[r] = n + 1u;
     }
-    c->t = !(volts > 0.0f) || volts > V_HIGH ? 1.0f : volts < V_LOW ? 0.0f : (volts - V_LOW) / (V_HIGH - V_LOW);
+    c->t = !(volts >= V_REAL) || volts > V_HIGH ? 1.0f : volts < V_LOW ? 0.0f : (volts - V_LOW) / (V_HIGH - V_LOW);
     return 1;
 }
 
@@ -101,7 +103,7 @@ wattstab_drive_t wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float vo
 {
     wattstab_drive_t d = { WATTSTAB_BADARG, 0.0f, 0.0f };
     curve_t c;
-    if ((unsigned)kind >= PWRTAB_KINDS || !(watts >= WATTSTAB_MIN_W))
+    if ((unsigned)kind >= PWRTAB_KINDS || !(watts >= WATTSTAB_MIN_W && watts <= FLT_MAX))
         return d;
     if (!load(key, volts, &c)) {
         d.st = WATTSTAB_NONE;
