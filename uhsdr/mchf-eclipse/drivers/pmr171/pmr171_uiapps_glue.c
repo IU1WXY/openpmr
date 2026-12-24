@@ -2746,6 +2746,7 @@ void Pmr171UiApps_UpdateGo(void)
         banded(0, 240, fu_go_draw);
 }
 
+static void ma_page_draw(void);
 /* The question gone: the screen under it again, as home() leaves the home screen. */
 void Pmr171UiApps_Restore(void)
 {
