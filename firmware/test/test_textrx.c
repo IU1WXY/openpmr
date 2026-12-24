@@ -719,7 +719,7 @@ int main(void)
             pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); whole += strstr(got, T[k % 6u]) != NULL;
         }
         printf("PSK31, a short over whose last letter fades, +20 dB: %d of 60 whole\n", whole);
-        CHECK(whole >= 12, "PSK31, a short over whose last letter fades: %d of 60", whole);
+        CHECK(whole >= 22, "PSK31, a short over whose last letter fades: %d of 60", whole);
     }
     /* a station heard for a moment that has ended is marked as read to its end, though the search seldom agreed with it */
     {

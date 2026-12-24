@@ -278,8 +278,8 @@ static void symbol(struct pskrx *d, float yi, float yq)
     }
     /* far under a symbol's size, as after silence or at the very first, the steps below would take many seconds */
     if (mag > 1e6f * d->lev) d->lev = 0.25f * mag;
-    /* a strong signal that fades fast is followed down, or its last characters are too small beside the costs */
-    d->lev += (d->n - d->born < 20u || (mag < d->lev && (d->q > SURE || d->ui * d->ui + d->uq * d->uq > SURE * d->ue * d->ue)) ? 0.4f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n != d->born ? 0.0f : mag)) - d->lev);
+    /* a strong signal that fades fast is followed down, or its last characters are too small beside the costs; faster in a short over, which q does not call strong yet */
+    d->lev += (d->n - d->born < 20u || (mag < d->lev && (d->q > SURE || d->ui * d->ui + d->uq * d->uq > SURE * d->ue * d->ue)) ? (d->q > SURE ? 0.4f : 0.8f) : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n != d->born ? 0.0f : mag)) - d->lev);
     /* what the signal still turns a symbol, the data's half turns doubled away: a slow loop takes it out */
     d->ri += TURN_RATE * ((di * di - dq * dq) / mag - d->ri); d->rq += TURN_RATE * (2.0f * di * dq / mag - d->rq);
     d->ui += QUICK_RATE * ((di * di - dq * dq) / mag - d->ui); d->uq += QUICK_RATE * (2.0f * di * dq / mag - d->uq); d->ue += QUICK_RATE * (mag - d->ue);
