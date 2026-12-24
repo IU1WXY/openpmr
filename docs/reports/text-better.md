@@ -51,7 +51,7 @@ Characters printed after the text of an over (long overs, 16 to 20 a cell, 7 s o
 - Short overs (5 characters): RTTY 0 to .2. PSK31 .1 to .2 when it stops or idles (old .2 to 1.2). **Over the old**: PSK31's short over that fades out, 1.1 to 1.8 (old 0 to .4); the long one that fades from +10 dB, .7 (old .1); and at -8 to -12 dB, where the old ones lost most of the text, up to about 1.
 - The last characters come out whole when the over stops or idles, +30 to 0 dB. Fading from +30 dB, .2 of a character is lost in RTTY (old .3) and .2 in PSK31 (old .1).
 - How: a running sum notices within about a character that the signal has gone, while the noise's characters still wait in the decoder. An RTTY character also has to gain more on an idle mark than noise does.
-- Cost, steady noise: RTTY none seen (.705 to .708 right at -10 dB), PSK31 none seen (.575 to .577 at -14 dB). In deep fading PSK31 loses 2 to 4 points (.643 to .605 at -4 dB, .709 to .670 at -2 dB); that is more than 0.3 dB there. RTTY gains 1 to 6 points in fading.
+- Cost, steady noise: RTTY none seen (.705 to .708 right at -10 dB), PSK31 none seen (.575 to .577 at -14 dB). In deep fading both lost much more: next section.
 - On an hour of noise (three runs of 20 minutes) PSK31 printed 26 characters now and 30 before; RTTY 0 now and 0 before.
 
 Longest audio block, instructions, counted as the review did; times are for the radio's 400 MHz, from two instructions a cycle (the core's most) to the review's plain model:
@@ -68,19 +68,37 @@ Longest audio block, instructions, counted as the review did; times are for the 
 - Before a transmission the waiting characters are printed at once, as master's decoders had printed them by then. When the mode is left instead they still wait, as the review found: not changed.
 - Tests, each seen failing first: 24 cells of ends for each mode, 5 bad samples for each decoder (3 of NAVTEX's 5 failed), the print before TX, and one for each of the review's four mutations, all caught now.
 
+## Deep fading (brief `text-better-3`)
+"e246ea5be" is the decoder of the section above, "now" 700bfb211. Computer only. Fading as before: the size goes from 1 to .06 and back 0.3 to 0.7 times a second; SNR against the unfaded signal.
+
+Why the text went missing, counted over 40 overs of 160 characters, PSK31 at -4 dB: .562 of the characters sent were printed, .119 were read right and then dropped after a fade taken for the over's end, .003 were dropped at the start, .315 were never read right (the same in 43cb164c6). Of the dropped, a third were sent with the signal under .3 of its full size, a third up to .55, and the rest after it was back: the squelch started again from under noise's level and took a second or two to open. A long over loses more because a new fade comes before the squelch is sure again: by quarters of the over, the loss against 43cb164c6 was .02 .08 .15 .15.
+
+- **Now**: what is read while the signal is in doubt waits. When the signal comes back it is printed; after 3 s without one it is dropped. RTTY the same.
+- **A second fault, in 43cb164c6 too**: the PSK31 decoder's measure of a symbol's size began at almost nothing and took up to about 16 s to settle, at the start and after digital silence, so each bit counted as fully sure until then. Fixed; it gives most of the gain over 43cb164c6. A decoder that has listened to noise for a while never had it, so on the radio that part shows only in the first seconds.
+- Characters from noise just before an over are left out as well.
+
+Share right, common / with extra characters as errors (40 overs a cell, PSK31; 60, RTTY):
+
+| | dB | master | 43cb164c6 | e246ea5be | now |
+|---|---|---|---|---|---|
+| PSK31, 80 characters | -4 | .239 / .239 | .632 / .555 | .585 / .546 | .696 / .628 |
+| | -2 | .378 / .377 | .714 / .624 | .668 / .628 | .755 / .691 |
+| PSK31, 160 characters | -4 | .282 / .281 | .672 / .610 | .573 / .552 | .702 / .637 |
+| | -2 | .381 / .379 | .735 / .674 | .655 / .626 | .755 / .691 |
+| RTTY, 80 characters | -4 | .220 / .219 | .494 / .426 | .365 / .358 | .496 / .454 |
+| | 0 | .434 / .433 | .667 / .577 | .551 / .543 | .661 / .626 |
+| RTTY, 160 characters | -4 | .225 / .224 | .496 / .444 | .367 / .361 | .493 / .454 |
+| | 0 | .438 / .437 | .669 / .615 | .551 / .545 | .662 / .631 |
+
+Next: the text after an over on 700bfb211, noise, the longest call and RAM; `~/.cache/tmp/text-better-3/fin.sh` runs them (`fin.log`), waiting for the radio's keyed runs; `why.sh` counts why longer overs lose more.
+
+- What the reader sees: in a fade the text stops and then comes in a burst. A PSK31 character comes 1.1 s after its last bit on average, as before; 1 to 3 in a hundred take over 1.5 s, the longest 2.3 s. At PSK63 and PSK125 the wait is counted in symbols, so 1.5 and 0.8 s: a longer fade there still loses text.
+- Two overs less than 3 s apart: the noise between them may be printed when the second starts.
+
 ## Against fldigi on the same files (brief `text-cmp-fldigi`): not finished
 - No figure of fldigi's yet. The driver (`fld.py`) stopped listening before fldigi's window had printed everything: on a busy computer the same RTTY file gave 238 characters once and 317 the next eight times, the 238 being the start of the 317. The comparison report's figures came through the same driver; whether they lost text is not known.
 - The driver now waits for the window. The run first plays one file twelve times and stops if the lengths differ by more than 2.
-- **The loss in deep fading grows with the over's length.** Same fading as the 2 to 4 points above, which come out again to the digit; computer only, our decoders only. New minus before has a standard error of .004 to .007:
-
-| PSK31, deep fading | dB | old | before | now | extras as errors: old | before | now |
-|---|---|---|---|---|---|---|---|
-| 80 characters an over, 40 overs | -4 | .251 | .657 | .604 | .245 | .570 | .569 |
-| | -2 | .394 | .720 | .676 | .388 | .632 | .637 |
-| 160 characters an over, 36 overs | -4 | .273 | .673 | .567 | .271 | .613 | .545 |
-| | -2 | .397 | .740 | .651 | .395 | .680 | .626 |
-
-So a long over loses 9 to 11 points of its text (5 to 7 with extra characters counted as errors), not 2 to 4. It is the length: one sentence sent twice loses 8 to 9, mixed text of 75 characters 5.
+- That run compares e246ea5be, the decoders before the change under "Deep fading".
 
 Next: `~/.cache/tmp/text-cmp-fldigi/all.sh` runs by itself between merge checks (`all.log`; it gives up after 6 hours a step). When `all.log` ends in "figures in result.txt", put `result.txt` here: the two SNRs a mode in place of the fldigi columns above, fldigi's column in this table, and the text after an over. If it ends in "exit 5", fldigi still prints the same file differently: no figures.
 
