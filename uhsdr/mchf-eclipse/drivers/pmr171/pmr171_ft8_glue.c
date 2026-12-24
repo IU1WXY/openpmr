@@ -595,7 +595,11 @@ void Pmr171Ft8_Tick(void)
         fx_feed(E, blk, got, t);
     }
     if (!tx && (fx_poll(E, (int64_t)now, NULL) & FX_EV_DECODE)) {
-        if (part_n >= 0 && fx_list_slot(E) != part_slot) part_n = -1;
+        if (fx_list_slot(E) != part_slot) {         /* another slot's decode: what a slow link hasn't had of the last list is gone */
+            part_slot = fx_list_slot(E);
+            part_n = -1;
+            list_pending = false;
+        }
 #ifndef PMR171_RX_ONLY
         dec_busy = part_n < 0;
 #endif
@@ -630,7 +634,6 @@ void Pmr171Ft8_Tick(void)
             else if (n > had) fx_run_rx_more(&RUN, fx_list_slot(E), l, n);
 #endif
             part_n = r >= 0 ? -1 : n;
-            part_slot = fx_list_slot(E);
         }
     }
     if (list_pending) push_part();

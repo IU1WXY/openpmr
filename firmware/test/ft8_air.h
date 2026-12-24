@@ -76,6 +76,7 @@ static int64_t air_open(int ft4)
 static struct { uint16_t slot; int n, last, parts; char text[80][FX_TEXT_LEN]; } air_told[4];   /* the latest first */
 static bool air_full;                                  /* no room on the link */
 static int air_room = -1;                              /* full after this many frames; -1 never */
+static int air_empty;                                  /* frames with no line in them */
 static int air_list(const struct oproto_msg *m)
 {
     if (air_full || !air_room) return 0;
@@ -86,6 +87,7 @@ static int air_list(const struct oproto_msg *m)
         air_told[0].slot = m->u.ft8_list.slot;
     }
     air_told[0].parts++;
+    air_empty += !m->u.ft8_list.n;
     air_told[0].last += (m->u.ft8_list.flags & OPROTO_FT8_LAST) != 0;
     size_t at = 0;
     for (int i = 0; i < m->u.ft8_list.n && air_told[0].n < 80; i++) {
@@ -175,14 +177,21 @@ static void test_ft8_lost_slot(void)
 static void test_ft8_slow_link(void)
 {
     static struct air_sig x[60];
+    int n; uint32_t gen;
     const int64_t s = air_open(0);
     air_many = 24; air_when = s; air_script = air_dozen;
     memset(air_told, 0, sizeof air_told);
     air_room = 1;
     air_until(s + 1, 0);
     CHECK(air_told[0].n > 5 && air_told[0].n < 24, "one frame of the list: %d lines", air_told[0].n);
-    air_until(s + 1, air_per() - 100u);
+    air_empty = 0;
+    air_until(s + 1, 13000);
+    stub_cycles = 4u * 480000u;                        /* a step a pass: room again just after the next decode has started */
+    while (Pmr171Ft8_Decodes(&n, &gen) && n) air_pass();
     air_room = -1;
+    for (int i = 0; i < 20; i++) air_pass();
+    CHECK(!air_empty && air_told[0].slot == (uint16_t)(s % 5760), "a list cut short sends nothing under the next slot's number: %d empty frames", air_empty);
+    stub_cycles = 0;
     air_until(s + 2, 1000);
     (void)air_dozen(s + 1, 0, x);
     air_told_once("after a list cut short", s + 1, 25);
