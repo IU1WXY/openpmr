@@ -95,6 +95,8 @@ impl Radio {
                     }
                     Some((t::STATE, self.state()))
                 }
+                t::TUNER_CTL if p.is_empty() => Some((t::ERROR, vec![2, f.ty, f.seq, 0])),   // no action in it
+                t::TUNER_CTL if p[0] != 0 && self.latched => Some((t::ERROR, vec![9, f.ty, f.seq, 2])),
                 t::TUNER_CTL => Some((t::TUNER_STATE, vec![if p[0] != 0 { 2 } else { 0 }, 3, 0, 0, 0, 0, if p[0] != 0 { 0 } else { 8 }])),
                 t::PTT if p[0] != 0 && self.latched => None,
                 t::PTT if p[0] != 0 => {
@@ -300,6 +302,56 @@ fn a_tune_ends_with_its_client_and_anyone_may_stop_it() {
     b.send(&hub, t::CONTROL, 3, &[0]);
     radio.serve(&hub);
     assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 3);
+}
+
+#[test]
+fn a_tune_ends_when_the_page_takes_the_lend_or_gives_control_back() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    a.send(&hub, t::CONTROL, 1, &[1]);
+    a.send(&hub, t::TUNER_CTL, 2, &[1]);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 0);
+    // The page takes the lend back: the guest's tune is stopped, once.
+    page.send(&hub, t::CONTROL, 3, &[1]);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 1);
+    hub.detach(a.id);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 1);
+    // The page's own tune, and its control given back.
+    page.send(&hub, t::TUNER_CTL, 4, &[1]);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 1);
+    page.send(&hub, t::CONTROL, 5, &[0]);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 2);
+}
+
+#[test]
+fn only_the_starters_own_refusal_forgets_whose_tune_it_is() {
+    let (_c, hub, mut radio, _page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    a.send(&hub, t::CONTROL, 1, &[1]);
+    a.send(&hub, t::TUNER_CTL, 2, &[1]);
+    // Another client, with no lend: a TUNER_CTL with no action passes as a stop, and the radio answers it with an ERROR.
+    let b = Got::attach(&hub, Role::Remote);
+    b.send(&hub, t::TUNER_CTL, 3, &[]);
+    radio.serve(&hub);
+    assert_eq!(b.last(t::ERROR).map(|f| (f.seq, f.payload[1])), Some((3, t::TUNER_CTL)));
+    assert_eq!(a.count(t::ERROR), 0);
+    hub.detach(a.id);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 1);
+    // A start the radio refuses is nobody's tune: its client's going sends no stop.
+    radio.latched = true;
+    b.send(&hub, t::CONTROL, 4, &[1]);
+    b.send(&hub, t::TUNER_CTL, 5, &[1]);
+    radio.serve(&hub);
+    assert_eq!(b.last(t::ERROR).map(|f| (f.seq, f.payload[0])), Some((5, 9)));
+    hub.detach(b.id);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 1);
 }
 
 #[test]

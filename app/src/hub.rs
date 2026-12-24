@@ -439,7 +439,13 @@ impl Inner {
                     }
                 }
             }
-            t::ERROR if f.payload.get(1) == Some(&t::TUNER_CTL) => self.tuned_by = None,
+            t::ERROR if f.payload.get(1) == Some(&t::TUNER_CTL) => {
+                // refused: the starter's own request only, another client's bad stop leaves the tune its owner
+                let to = self.routes.get(&f.seq).map(|r| r.0);
+                if to.is_some() && to == self.tuned_by.map(|(c, _)| c) {
+                    self.tuned_by = None;
+                }
+            }
             t::METERS => self.meters = Some((f.payload.clone(), now)),
             _ => {}
         }
