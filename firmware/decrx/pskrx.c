@@ -238,6 +238,7 @@ static uint32_t unread(const struct pskrx *d)
 /* the turns of the last few symbols agree with each other: a signal, near enough to the tuning (or a half turn from it) */
 static bool steady(const struct pskrx *d) { return d->live && d->ui * d->ui + d->uq * d->uq > QUICK_SURE * QUICK_SURE * d->ue * d->ue; }
 
+#define CARRIER 64u                     /* bits of one, 2 s at PSK31, more than an over ends with: a steady carrier is read, no station */
 static void symbol(struct pskrx *d, float yi, float yq)
 {
     const float di = yi * d->pi + yq * d->pq, dq = yq * d->pi - yi * d->pq, mag = sqrtf(di * di + dq * dq) + 1e-30f;
@@ -246,7 +247,7 @@ static void symbol(struct pskrx *d, float yi, float yq)
     /* has the signal gone? q takes 2 s to say so; this takes less than a character waits, so noise's are not printed */
     const float is = fabsf(di), share = is / mag;
     d->clean[d->n % PSKRX_CLEAN] = (uint8_t)(255.0f * share);
-    if (d->live && !d->over && d->gone <= 0.0f) { if (d->held) d->old = d->rd; }
+    if (d->live && !d->over && d->gone <= 0.0f) { if (d->held && d->crun < CARRIER) d->old = d->rd; }   /* what came while a steady carrier was read is gone back to */
     if (!d->live) {
         d->seen = fmaxf(0.0f, d->seen + share - START_LEVEL);
         if (d->seen <= 0.0f) d->from = d->n;
@@ -349,7 +350,8 @@ static void search(struct pskrx *d)
     const float hz = 0.5f * rate(d) / (float)PSKRX_FFT;           /* a bin, of the signal's own offset */
     int half = (int)(PSKRX_AFC_SPAN / hz + 0.5f);
     if (half > (int)PSKRX_BINS / 2 - 1) half = (int)PSKRX_BINS / 2 - 1;
-    if (part == ffts) { if (d->blocks < 3u) d->blocks++; d->bins = 0.0f; d->most = 0; }
+    /* from a steady carrier to a station at once: this block alone, not the carrier's lines in those before it */
+    if (part == ffts) { if (d->live && !d->over && d->crun >= CARRIER) d->blocks = 0; if (d->blocks < 3u) d->blocks++; d->bins = 0.0f; d->most = 0; }
     const float g = 1.0f / (float)d->blocks;
     int m = (int)((part - ffts) * LINES) - half, to = m + (int)LINES;
     float mean = d->bins; int top = d->most;
