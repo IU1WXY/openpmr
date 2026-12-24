@@ -107,6 +107,57 @@ static void night_js8_send(void)                        /* and one of ours */
     CHECK(requests - r0 == 3 && RUN.n == 3 && RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_DONE, "%s: a JS8 send over midnight: %d key-ups of %d, run %d stop %d",
           gps_utc ? "GPS" : "RTC", requests - r0, RUN.n, RUN.run, RUN.stop);
 }
+static void js8_back(uint32_t back)                     /* GPS puts the clock back between two frames of ours */
+{
+    gps_utc = 1;
+    night(3);
+    while (now_ms < mid + 30000u) pass(10);
+    CHECK(js8_long() == 0, "JS8 taken");
+    const int r0 = requests;
+    for (int t = 0; t < 60000 && RUN.i == 0; t += 10) pass(10);
+    pass(200);
+    CHECK(requests - r0 == 1 && RUN.i == 1 && RUN.run == JS8R_WAIT && ts.txrx_mode == TRX_MODE_RX, "between two frames");
+    gps_back = back;
+    pass(20);
+    CHECK(RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_LATE, "the clock %u ms back: stopped as late, run %d stop %d", back, RUN.run, RUN.stop);
+    pass(120000);
+    CHECK(requests - r0 == 1 && ts.txrx_mode == TRX_MODE_RX, "and nothing sent after it, %d", requests - r0);
+    gps_back = 0; pass(50); gps_utc = 0;                 /* right again before GPS goes: the RTC is slewed from its last time */
+}
+/* the tick starts again 49.7 days after power-on, in the middle of a CQ and of a JS8 message. src: 0 RTC, 1 GPS, 2 GPS
+ * gone just before it, the RTC there, 3 the link's time from before it (last: the glue keeps a link's time for good) */
+static void tick_wrap(int src, uint8_t mode)
+{
+    static const char *const by[4] = { "RTC", "GPS", "GPS gone", "link" };
+    pmr171_ft8_mode = 0; ts.rtc_present = false; gps_utc = 0; pass(50);
+    tick_hi = 0; now_ms = 0xFFFFFFFFu - 200000u;        /* 200 s before it: the RTC's 64 edges and more */
+    now_ms -= now_ms % 10u;
+    ts.rtc_present = src == 0 || src == 2; gps_utc = src == 1 || src == 2;
+    pass(3000);
+    if (src == 3) Pmr171Ft8_SetUtc((uint32_t)(true_ms() % DAY_MS));
+    pmr171_ft8_mode = mode; pass(50);
+    while (now_ms < 0xFFFFFFFFu - 40000u) pass(10);
+    CHECK(!tick_hi && (mode == 3 ? js8_long() : ft8_cq()) == 0, "%s, mode %d: taken", by[src], mode);
+    if (src == 2) gps_utc = 0;
+    const int r0 = requests;
+    uint8_t c; uint32_t utc, sl;
+    int off_by = 0;
+    for (int t = 0; t < 160000; t += 10) {
+        pass(10);
+        Pmr171Ft8_State(&c, &utc, &sl);
+        { const int d = (int)utc - (int)(true_ms() % DAY_MS); if (abs(d) > 20 && abs(d) < (int)DAY_MS - 20) off_by++; }
+    }
+    CHECK(tick_hi && !off_by, "%s, mode %d: the time of day is right past the wrap, %d wrong", by[src], mode, off_by);
+    if (mode == 3) CHECK(requests - r0 == 3 && RUN.stop == JS8R_S_DONE, "%s: a JS8 message over the tick's wrap: %d key-ups, stop %d", by[src], requests - r0, RUN.stop);
+    else CHECK(requests - r0 >= 5 && ft8_run() != FXR_IDLE, "%s, mode %d: a CQ goes on over the tick's wrap: %d key-ups, stop %d", by[src], mode, requests - r0, ft8_stop());
+    pmr171_ft8_mode = 0; pass(500);
+}
+static void test_tick_wrap(void)
+{
+    for (int src = 0; src < 4; src++)
+        for (uint8_t mode = 1; mode <= 3; mode++) tick_wrap(src, mode);
+    ts.rtc_present = false; gps_utc = 0;
+}
 #endif
 
 static void test_midnight(void)
@@ -122,6 +173,8 @@ static void test_midnight(void)
         night_js8_send();
     }
     gps_utc = 0;
+    js8_back(20000u);
+    js8_back(3600000u);
     in_ctl[0] = in[0]; in_ctl[1] = in[1];
 #endif
     for (int g = 0; g < 2; g++) {
@@ -133,4 +186,9 @@ static void test_midnight(void)
     gps_utc = 0;
     pmr171_ft8_mode = 0; pass(50);
     ts.rtc_present = false;
+#ifndef PMR171_RX_ONLY
+    in_ctl[0] = in_ctl[1] = 1;
+    test_tick_wrap();                                   /* the last of all: the tick's days are over */
+    in_ctl[0] = in[0]; in_ctl[1] = in[1];
+#endif
 }

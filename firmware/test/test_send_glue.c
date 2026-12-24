@@ -33,10 +33,12 @@ volatile uint32_t pmr171_txpr_trip_count, pmr171_txr_count;   /* trip-beacons: t
 volatile uint8_t pmr171_txpr_trip_last, pmr171_txr_last;
 /* the RTC, when ts.rtc_present says it runs: now_ms is UTC; rtc_n counts the seconds seen, as the glue does (midnight.h) */
 static uint32_t rtc_n;
+static uint64_t tick_hi;                  /* 2^32 once now_ms, the tick, has started again (midnight.h's test_tick_wrap) */
+static uint64_t true_ms(void) { return tick_hi + now_ms; }
 uint32_t HAL_GetTick(void)
 {
     static uint32_t last = UINT32_MAX;
-    const uint32_t s = now_ms / 1000u % 86400u, h = s / 3600u, m = s / 60u % 60u, c = s % 60u;
+    const uint32_t s = (uint32_t)(true_ms() / 1000u % 86400u), h = s / 3600u, m = s / 60u % 60u, c = s % 60u;
     if (!ts.rtc_present) return now_ms;
     if (last != UINT32_MAX && s != last) rtc_n++;
     last = s;
@@ -74,7 +76,15 @@ static int msg_pushes;
 int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_FT8_LIST) return air_list(m); if (m->type == OP_JS8_MSG && link_stuck) return 0; if (m->type == OP_JS8_MSG) { msg_pushes++; memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 static int gps_utc;                       /* GPS has the time: now_ms is UTC (midnight.h) */
-int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { if (!gps_utc) return 0; *utc_ms = now_ms % 86400000u; *at = now_ms; return 1; }
+static uint32_t gps_back;                 /* and it is this far behind */
+int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at)
+{
+    if (!gps_utc) return 0;
+    const uint32_t age = tick_hi || now_ms > 0xF0000000u ? (uint32_t)(true_ms() % 1000u) : 0u;   /* once a second there, as a real one */
+    *utc_ms = (uint32_t)((true_ms() - age - gps_back) % 86400000u);
+    *at = now_ms - age;
+    return 1;
+}
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
 int Pmr171Vox_Holding(void) { return 0; }
 static int keyer_hold;
@@ -138,6 +148,7 @@ static void pass(int ms)
             for (int i = 0; i < 480; i++) if (abs(a[i].l) > peak) peak = abs(a[i].l);
 #endif
         now_ms += 10;
+        if (now_ms < 10u) tick_hi += (uint64_t)1 << 32;
     }
 }
 
