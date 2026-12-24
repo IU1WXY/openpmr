@@ -7,7 +7,7 @@
 #include "uhsdr_board.h"
 #include "textrx.h"
 struct stub_ts ts; __typeof__(df) df; __typeof__(ads) ads;
-struct stub_num rtty_speeds[] = { { 45.45f } }, rtty_shifts[] = { { 170 } }, psk_speeds[] = { { 31.25f }, { 62.5f }, { 125 } };
+struct stub_num rtty_speeds[] = { { 45.45f }, { 50 } }, rtty_shifts[] = { { 170 }, { 200 } }, psk_speeds[] = { { 31.25f }, { 62.5f }, { 125 } };
 __typeof__(rtty_ctrl_config) rtty_ctrl_config, psk_ctrl_config;
 static char got[4096]; static size_t ngot; static int fails;
 void Board_RedLed(int s) { (void)s; }
@@ -84,6 +84,17 @@ int main(void)
         printf("PSK31, 100 Hz by the dial, the next %g Hz off: <%s>", (double)off, got); CHECK(strstr(got, "fox jumps ov") != NULL, "the last letters do not come at the step");
         hear(1, a + 8, len); printf(" then <%s>\n", got + was); const char *u = strstr(got + was, U[1]);
         CHECK(u && u - (got + was) <= 2, "%d characters before the next station", u ? (int)(u - (got + was)) : -1);
+    }
+    /* the speed changed, or RTTY's shift or sideband: the last letters come at once; after 5 s in another mode they are old, and don't */
+    for (int c = 0; c < 4; c++) for (int old = 0; old < 2; old++) {
+        const int k = c == 0; len = 0; off = 0; nt = t0 = 0; quiet(12000); if (k) psk(T[1]); else rtty(T[0]);
+        const size_t a = len & ~(size_t)7; quiet(1200); ts.sysclock += 3000; ngot = 0; got[0] = 0; hear(k, 0, a); const size_t was = ngot;
+        if (c == 0) psk_ctrl_config.speed_idx = 1; else if (c == 1) rtty_ctrl_config.speed_idx = 1; else if (c == 2) rtty_ctrl_config.shift_idx = 1; else ts.digi_lsb = !ts.digi_lsb;
+        if (old) ts.sysclock += 500;
+        hear(k, a, a + 8);
+        printf("%s, %s changed%s: %zu letters, then <%s>\n", k ? "PSK31" : "RTTY", c < 2 ? "the speed" : c == 2 ? "the shift" : "the sideband", old ? " in another mode" : "", was, got + was);
+        if (old) CHECK(ngot == was, "%zu old letters", ngot - was); else CHECK(ngot > was && strstr(got, k ? "fox jumps ov" : "FOX JUMPS OV") != NULL, "the last letters do not come: <%s>", got);
+        if (c == 0) psk_ctrl_config.speed_idx = 0; else if (c == 1) rtty_ctrl_config.speed_idx = 0; else if (c == 2) rtty_ctrl_config.shift_idx = 0; else ts.digi_lsb = !ts.digi_lsb;
     }
     /* a station heard for a moment, too short for the search to have it, then at once another: none of the first's letters after that */
     for (int o = 0; o < 2; o++) for (int how = 1; how < 3; how++) {

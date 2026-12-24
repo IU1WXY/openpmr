@@ -255,6 +255,18 @@ static void pair(const char *a, double fa, const char *b, double fb, double by, 
     const size_t n = (q + k > p + m ? q + k : p + m) + 36000; memcpy(sig, one, n * sizeof sig[0]); add_noise(n, snr);
     pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n);
 }
+/* PSK31: a station at fa sends a, and when a2 is given a2 gap s after it, beside another at fb, by times as strong: b over and over from
+ * the middle of a on, or a steady carrier all along when b is NULL. The first starts after 6 to 8 s of noise */
+static void beside(const char *a, const char *a2, double gap, double fa, const char *b, double fb, double by, double snr)
+{
+    static float all[NMAX / 4]; memset(all, 0, sizeof all);
+    const size_t p = (size_t)((6 + 2 * urand()) * FS), m = gen_psk(a, fa, 0); memcpy(all + p, sig, m * sizeof sig[0]); size_t end = p + m;
+    if (a2) { const size_t q = end + (size_t)(gap * FS), k = gen_psk(a2, fa, 0); memcpy(all + q, sig, k * sizeof sig[0]); end = q + k; }
+    const size_t n = end + 36000, from = b ? p + m / 2 : 0;
+    if (b) (void)gen_psk(b, fb, 0); else for (size_t i = 0; i < n; i++) sig[i] = (float)cos(6.283185307 * fb / FS * (double)i);
+    for (size_t i = from; i < n; i++) all[i] += (float)by * sig[i - from];
+    memcpy(sig, all, n * sizeof sig[0]); add_noise(n, snr); pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n);
+}
 int main(void)
 {
     static const char CQ[] = "CQ CQ DE VE1XYZ VE1XYZ K";
@@ -553,6 +565,17 @@ int main(void)
         for (uint32_t k = 0; k < 16; k++) { rs = 5000u + 71u * k; const double f = 1000 + 10 * urand() - 5; pair(NA, f, c < 4 ? NB : NULL, f + (k & 1 ? away[c] : -away[c]), 3.1623, -3 - 2 * urand(), 10); lost += (1 - score(NA)) * (double)strlen(NA) / 16; }
         printf("PSK31, a %s 10 dB stronger %g Hz away: %.2f of the first one's 39 letters lost\n", c < 4 ? "station" : "carrier", away[c], lost);
         CHECK(lost <= 3, "a stronger neighbour %g Hz away: %.2f letters lost", away[c], lost);
+    }
+    /* a weaker one beside the station on the dial, a station picked up in its pause or a carrier that was there first, is left for it */
+    for (int c = 0; c < 2; c++) {
+        static const char SECOND[] = "dqme bxke hwgz jvak", LONG[] = "BXGZ KQJV DMXQ ZKGB JVDQ XMBK GQZJ VKDX QBMJ ZXKV BJGQ DKXM VZQB KJDG XQMV ZBKJ GDXQ MVKB JZQX DGBK VMJQ"; double lost = 0; int none = 0;
+        for (uint32_t k = 0; k < 24; k++) {
+            rs = 5500u + 71u * k; const double f = 1000 + 6 * urand() - 3, far = c ? 40 : 45; beside(NA, c ? NULL : SECOND, 4, f, c ? NULL : LONG, f + (k & 1 ? far : -far), 0.31623, 10);
+            /* in the letters of both overs, for the second alone can be made up of the first one's */
+            char both[64]; snprintf(both, sizeof both, "%s %s", NA, SECOND); const double x = c ? (1 - score(NA)) * (double)strlen(NA) : (1 - score(both)) * (double)strlen(both); lost += x / 24; none += x > (c ? 30 : 12);
+        }
+        printf("PSK31, %s 10 dB weaker %d Hz away: %.2f letters lost, an over gone in %d runs of 24\n", c ? "a carrier" : "a station picked up in a pause of 4 s,", c ? 40 : 45, lost, none);
+        CHECK(lost <= (c ? 20 : 8) && none <= 6, "a weaker one beside it: %.2f letters lost, an over gone in %d of 24", lost, none);
     }
     /* outside the 50 Hz, where the 250 samples a second fold it back: not read */
     for (int c = 0; c < 4; c++) {
