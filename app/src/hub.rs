@@ -461,7 +461,13 @@ impl Inner {
                     }
                 }
             }
-            Some((id, seq, _)) if self.clients.contains_key(&id) => self.reply(id, f.ty, seq, &f.payload),
+            Some((id, seq, _)) if self.clients.contains_key(&id) => {
+                let mut p = f.payload;
+                if f.ty == t::ERROR && p.get(2) == Some(&f.seq) {
+                    p[2] = seq; // about_seq: the client's own number, as the frame's (the one payload with one inside)
+                }
+                self.reply(id, f.ty, seq, &p)
+            }
             Some(_) => {}
             None => self.to_all(&frame(f.ty, f.seq, &f.payload)),
         }

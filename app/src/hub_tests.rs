@@ -31,6 +31,8 @@ struct Radio {
     keyed: bool,
     /// A trip: PTT on is ignored until the test clears it.
     latched: bool,
+    /// A message type the radio refuses, and with which ERROR code.
+    refuse: Option<(u8, u8)>,
     last_ptt: u64,
     last_rx: u64,
     closed: bool,
@@ -50,6 +52,7 @@ impl Radio {
             access_on_hello,
             keyed: false,
             latched: false,
+            refuse: None,
             last_ptt: 0,
             last_rx: 0,
             closed: false,
@@ -85,6 +88,7 @@ impl Radio {
             self.last_rx = now;
             let p = &f.payload;
             let out: Option<(u8, Vec<u8>)> = match f.ty {
+                ty if self.refuse.map(|r| r.0) == Some(ty) => Some((t::ERROR, vec![self.refuse.map_or(0, |r| r.1), ty, f.seq, 1])),
                 t::HELLO => Some((t::HELLO_ACK, vec![1, 6, 0, 4, 1, 0, 4, 0, 0, 0, self.access_on_hello])),
                 t::CONTROL if p[0] != 0 => Some((t::ACCESS, vec![CONTROL, 1])),
                 t::CONTROL => Some((t::ACCESS, vec![LISTEN, REASON_GIVEN_BACK])),
@@ -442,6 +446,32 @@ fn replies_go_to_their_own_client_with_its_own_sequence() {
     let seqs: Vec<u8> = radio.seen.iter().filter(|(_, f)| f.ty == t::STATE_GET).map(|(_, f)| f.seq).collect();
     assert_eq!(seqs.len(), 2);
     assert_ne!(seqs[0], seqs[1]);
+}
+
+/// The radio's ERROR names the request by its sequence number inside too (about_seq): each client reads its own there,
+/// or the refusal shows as "did not answer".
+#[test]
+fn a_refusal_names_the_clients_own_request() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let other = Got::attach(&hub, Role::Local);
+    radio.refuse = Some((t::SET_VALUE, 3));
+    other.send(&hub, t::STATE_GET, 9, &[]);
+    page.send(&hub, t::SET_VALUE, 200, &[0x36, 0x42, 1, 0, 0, 0]);
+    other.send(&hub, t::SET_VALUE, 77, &[0x36, 0x42, 1, 0, 0, 0]);
+    radio.serve(&hub);
+    let e = |g: &Got| g.last(t::ERROR).map(|f| (f.seq, f.payload));
+    assert_eq!(e(&page), Some((200, vec![3, t::SET_VALUE, 200, 1])));
+    assert_eq!(e(&other), Some((77, vec![3, t::SET_VALUE, 77, 1])));
+    assert_eq!((page.count(t::ERROR), other.count(t::ERROR)), (1, 1));
+}
+
+#[test]
+fn rigctld_hears_the_radios_refusal_not_a_silence() {
+    let l = Live::new();
+    assert!(l.link.call(Op::State).is_ok());
+    lock(&l.radio).refuse = Some((t::SET_VALUE, 3));
+    let r = l.link.call(Op::SetSetting { item: 0x4236, value: 1 });
+    assert!(matches!(r, Err(LinkErr::Radio { code: 3 })), "not the radio's own code");
 }
 
 /// app-rx-audio: the sound's frames carry the radio's own sequence numbers, 50 a second; one that equals another
