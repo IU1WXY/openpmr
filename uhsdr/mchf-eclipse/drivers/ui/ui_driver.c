@@ -3057,6 +3057,7 @@ void UiDriver_ChangeTuningStep(uchar is_up)
 void Pmr171Cat_ServiceMid(void);   // pmr171_cat_glue.c (parity-fix-2)
 #include "uhsdr_flash.h"   // Pmr171Flash_FreeSlots (pf2-fix)
 #include "pmr171_keys_glue.h"
+#include "pmr171_usbkbd_glue.h"
 #include "pmr171_tuner_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_sat_glue.h"
@@ -7793,6 +7794,7 @@ static void UiAction_ToggleTuneMode()
 }
 #endif
 
+#if !defined(PMR171_BOARD) // usb-kbd: only a USB keyboard's F5-F7 reached these
 static void UiAction_PlayKeyerBtnN(int8_t n)
 {
 	uint8_t* pmacro;
@@ -7905,6 +7907,7 @@ static void UiAction_RecordKeyerBtn3()
 {
 	UiAction_RecordKeyerBtnN(KEYER_BUTTON_3);
 }
+#endif
 
 #if !defined(PMR171_BOARD) // legacy-keys: K1
 static void UiAction_ToggleBufferedTXMode()
@@ -8506,6 +8509,7 @@ void UiDriver_Callback_AudioISR()
 
 }
 
+#if !defined(PMR171_BOARD) // usb-kbd: the stock's keys, pmr171_usbkbd_glue.c
 static void UiDriver_HandleUSB_Keyboard()
 {
 #ifdef USE_USBKEYBOARD
@@ -8574,11 +8578,7 @@ static void UiDriver_HandleUSB_Keyboard()
                         UiDriver_TextMsgClear();
                       break;
                     case KEY_F1:
-#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-                      RadioManagement_Request_TxOnKeyboard();
-#else
                       RadioManagement_Request_TxOn();
-#endif
                       break;
                     case KEY_F2:
                       RadioManagement_Request_TxOff();
@@ -8613,7 +8613,6 @@ static void UiDriver_HandleUSB_Keyboard()
                             UiAction_PlayKeyerBtn3();
                         }
                         break;
-#if !defined(PMR171_BOARD) // legacy-keys: K1, the actions are out of the PMR-171 build
                     case KEY_F8:
                         if (k_pinfo->lshift)
                         {
@@ -8624,7 +8623,6 @@ static void UiDriver_HandleUSB_Keyboard()
                             UiAction_ToggleKeyerMode();
                         }
                       break;
-#endif
 
                     }
 
@@ -8646,14 +8644,9 @@ static void UiDriver_HandleUSB_Keyboard()
             memcpy( keys_buffer, k_pinfo->keys, sizeof(k_pinfo->keys));
         }
     }
-#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-    else if (RadioManagement_KeyboardLetGo())
-    {
-        RadioManagement_Request_TxOff();   // as KEY_F2
-    }
-#endif
 #endif // USE_USBKEYBOARD
 }
+#endif
 
 void UiDriver_TaskHandler_MainTasks()
 {
@@ -8852,7 +8845,17 @@ void UiDriver_TaskHandler_MainTasks()
 		    Codec_RestartI2S();
 		    ts.twinpeaks_tested = TWINPEAKS_WAIT;
 		}
+#ifdef PMR171_BOARD
+        {
+            const char *kn = Pmr171UsbKbd_Poll();   // a USB keyboard, with the stock's keys
+            if (kn != NULL)
+            {
+                UiDriver_ShowTxProtect(kn);
+            }
+        }
+#else
         UiDriver_HandleUSB_Keyboard();
+#endif
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 		Pmr171LinkDiag_Block(2u, df.tune_new, df.tune_old, HAL_GetTick() - lkd_t0);
 #endif

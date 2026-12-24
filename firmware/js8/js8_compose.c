@@ -347,10 +347,18 @@ static enum js8c_act edit_key(struct js8c *c, const struct js8c_in *in, unsigned
         if (had) changed(c, in);
         return JS8C_DONE;
     }
+    if (key == UK_CHAR && arg != '\b') {      /* usb-kbd: a USB keyboard's character, after what the keypad has pending */
+        const char s[2] = { arg >= 'a' && arg <= 'z' ? (char)(arg - 'a' + 'A') : (char)arg, '\0' };
+        if (c->noword) { c->msg = MSG_GUESS; return JS8C_DONE; }
+        if (!t9_put(e, s)) c->msg = t9_left(e) <= 0 ? "The message is full" : "JS8 has no such character";
+        keep(c);
+        changed(c, in);
+        return JS8C_DONE;
+    }
     if (key == UK_NUM && arg >= 0 && arg <= 9) k = arg;
     else if ((key == UK_TURN || key == UK_UD) && arg != 0) k = (key == UK_TURN) == (arg > 0) ? T9_KNEXT : T9_KPREV;
     else if (key == UK_LR && arg > 0) k = t9_pending(e)[0] ? T9_KACCEPT : T9_KSPACE;
-    else if (key == UK_LR && arg < 0) k = T9_KDEL;
+    else if ((key == UK_LR && arg < 0) || key == UK_CHAR) k = T9_KDEL;
     else if (key == UK_MODE && !is_long) k = T9_KMODE;
     if (k < 0) { c->msg = "That key does nothing here"; return JS8C_DONE; }
     if (k == T9_KMODE && c->noword) {        /* a word the list hasn't is typed whole in letters: the wrong guess goes first */

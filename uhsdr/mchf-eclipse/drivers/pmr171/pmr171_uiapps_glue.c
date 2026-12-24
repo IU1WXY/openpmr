@@ -670,6 +670,13 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         Pmr171Acall_Set(3u + (unsigned)Pmr171Acall_RowOn(row), v);
         return 0;
     }
+    if (Pmr171UiKeys_KbdNoTx()                       /* usb-kbd: nor does it arm what then transmits by itself; off and down it may */
+        && ((row == ST_R_BEACON_ON && v && !Pmr171CwBeacon_Running()) || (row == ST_R_APRS_INT && v && !pmr171_aprs_int)
+            || (row == ST_R_VOX && v && !pmr171_vox_en) || (row == ST_R_VOX_LEVEL && v && pmr171_vox_en && !pmr171_vox_threshold)))
+    {
+        refused = PMR171_KBD_NO_TX;
+        return 1;
+    }
     if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req)   /* on or asked for */
     {   /* VOX and its level: only arming it is refused, never off or down */
         const int arms = row == ST_R_VOX ? v && !pmr171_vox_en
@@ -2031,7 +2038,8 @@ static void ka_apply(int32_t arg)
     case KA_DO_LOOP:
         ka_note = NULL;
         Pmr171Keyer_LoopSet(ka_st.sends, ka_st.gap_ms);
-        rc = Pmr171Keyer_Send(ka_st.row, d == KA_DO_LOOP);
+        if (Pmr171UiKeys_KbdNoTx()) ka_note = PMR171_KBD_NO_TX;
+        else rc = Pmr171Keyer_Send(ka_st.row, d == KA_DO_LOOP);
         break;
     case KA_DO_REFUSE:  ka_note = ka_refuse_text(rf); break;
     default: break;
@@ -3022,7 +3030,8 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
 #ifndef PMR171_RX_ONLY
         if (o.tx && s.view == UA_V_SWR)   /* MENU: one sweep, DOT: live; either stops a running one */
         {
-            s.msg = Pmr171SwrSweep_Start(s.band_lo, s.band_hi, o.arg == 1);
+            s.msg = Pmr171UiKeys_KbdNoTx() && !Pmr171SwrSweep_Running() ? PMR171_KBD_NO_TX
+                  : Pmr171SwrSweep_Start(s.band_lo, s.band_hi, o.arg == 1);
             draw_swr();
             break;
         }
@@ -3220,6 +3229,20 @@ void Pmr171UiApps_Poll(bool home_free)
 void Pmr171UiApps_LocalTime(uint8_t* h, uint8_t* m)
 {
     st_local_hm(st_zone_q(pmr171_tz, pmr171_dst), h, m);
+}
+
+bool Pmr171UiApps_TextOpen(void)
+{
+    return Pmr171UiApps_Up() && !ma_q && (ua_text_open(&s) || (s.view == UA_V_KEYS && kscr.page == KS_ENTRY));
+}
+
+bool Pmr171UiApps_AcallKey(unsigned slot)
+{
+    if (!Pmr171UiApps_Up() || s.view == UA_V_LINKED)
+        return false;   /* the linked view closes on the key, which goes on, as the keypad's */
+    if (s.view == UA_V_ACALL && !s.acl_edit)
+        (void)Pmr171UiApps_Key(UK_NUM, false, (int)slot);
+    return true;
 }
 
 /* dead-keys: long 1-4 on the main screen: A-CALL opens as its tile does and starts the slot as its
