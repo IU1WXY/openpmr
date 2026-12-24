@@ -11,7 +11,7 @@ import zlib
 import pytest
 
 from pmr171 import cli, fwupdate as fu
-from pmr171.oproto import T, Err, Decoder, CAP_UPDATE, CAP_CHS2, encode, frame, decode_payload, UPD_END
+from pmr171.oproto import T, Err, Decoder, CAP_UPDATE, CAP_CHS2, CAP2_DIAG, CAP2_STORE, encode, frame, decode_payload, UPD_END
 
 SECTOR = fu.SECTOR
 
@@ -28,7 +28,8 @@ class FakeClock:
 
 
 class FakeRadio:
-    def __init__(self, clock, caps=CAP_UPDATE, held=(1,), refuse=0, press_s=1.0, max_payload=1024, accept=True):
+    def __init__(self, clock, caps=CAP_UPDATE, held=(1,), refuse=0, press_s=1.0, max_payload=1024, accept=True, caps2=0):
+        self.caps2 = caps2
         self.clock, self.caps, self.refuse, self.press_s, self.max_payload = clock, caps, refuse, press_s, max_payload
         self.accept = accept                                 # the operator's answer to CONTROL: True, False or None
         self.flash = bytearray(b"\xff" * UPD_END)
@@ -104,7 +105,7 @@ class FakeRadio:
         if m == T.HELLO:
             name = self.release.encode()
             self.reply(m + 1, seq, payload=struct.pack("<BBHBBIB", 1, 5, self.max_payload, 6, 0, self.caps, 1)
-                       + bytes([len(name)]) + name)
+                       + bytes([len(name)]) + name + (struct.pack("<I", self.caps2) if self.caps2 and self.mode != "writer" else b""))
         elif m == T.PING:
             self.reply(T.PONG, seq, {"token": f["token"]})
         elif self.mode == "writer" and m not in (T.UPDATE_GET, T.UPDATE_BEGIN, T.UPDATE_CHUNK,
@@ -474,8 +475,32 @@ def test_store_start_finds_the_layout_table_and_nothing_like_it():
 def test_the_older_store_words_are_the_apps():
     js = (pathlib.Path(__file__).parents[2] / "web" / "fwimage.js").read_text()
     fn = js[js.index("function storeAsk("):]
-    text = "".join(re.findall(r"'((?:[^'\\\n]|\\.)*)'", fn[fn.index("return 'This"):fn.index("?';") + 2])).replace("\\'", "'")
-    assert text == fu.store_ask(laid(OLDER), True) + " Write the older firmware?"
+    for state in ("shut", True):                             # the two questions, in the function's order
+        text = "".join(re.findall(r"'((?:[^'\\\n]|\\.)*)'", fn[fn.index("return 'This"):fn.index("?';") + 2])).replace("\\'", "'")
+        assert text == fu.store_ask(laid(OLDER), state) + " Write the older firmware?"
+        assert ("Nothing is erased" in text) == (state is True)
+        fn = fn[fn.index("?';") + 2:]
+
+
+def test_cli_asks_when_the_new_store_is_shut_or_the_updater_runs(fake_cli, tmp_path, capsys, monkeypatch):   # store-next-7
+    img, asked = tmp_path / "fw.bin", []
+    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or "no")
+    img.write_bytes(laid(OLDER))
+    assert CAP2_STORE == 1 << 4
+    fake_cli["kw"] = {"caps": CAP_UPDATE, "caps2": CAP2_DIAG | CAP2_STORE}
+    assert cli.main(["fw", "update", str(img), "--no-backup"]) == 1
+    out = capsys.readouterr().out
+    assert len(asked) == 1 and not written(fake_cli["radio"], laid(OLDER))
+    assert T.UPDATE_BEGIN not in [t for _, t in fake_cli["radio"].log]
+    assert "It may also erase the settings, keys and channels" in out and "Nothing is erased" not in out
+    img.write_bytes(laid(NEWER))
+    assert cli.main(["fw", "update", str(img), "--no-backup"]) == 0 and len(asked) == 1
+    img.write_bytes(laid(OLDER))
+    fake_cli["kw"] = {"caps": CAP_UPDATE, "caps2": CAP2_DIAG}
+    assert cli.main(["fw", "update", str(img), "--no-backup"]) == 0 and len(asked) == 1
+    assert fu.store_here({"caps": CAP_UPDATE, "release": fu.UPDATER}) == "shut"
+    assert fu.store_here({"caps": CAP_UPDATE | CAP_CHS2, "caps2": CAP2_STORE}) is True
+    assert fu.store_here({"caps": CAP_UPDATE, "release": "1.5.0"}) is False
 
 
 def test_cli_asks_before_an_older_store_over_the_new_one(fake_cli, tmp_path, capsys, monkeypatch):
