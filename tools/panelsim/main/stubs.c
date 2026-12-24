@@ -282,9 +282,9 @@ int32_t Pmr171TxCarrier_CwRxOffset(void) { return 0; }      /* fix-130-1: the re
 int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the screen shows the dial */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
-void Pmr171TxCarrier_TuneKeyUp(int on) { (void)on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
-int Pmr171TxCarrier_TuneKeyUpOn(void) { return 0; }   /* pwr-watts: no tune key-up under way in a scene */
-void Pmr171EepromCal_UseCoupling(void) { }   /* tx-vu-3 */
+static int tune_keyup;
+void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
+int Pmr171TxCarrier_TuneKeyUpOn(void) { return tune_keyup; }   /* pwr-watts: kept as the radio's (review-345-adds) */
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }        /* txc-fm-digi-2: the FM power loop */

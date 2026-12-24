@@ -199,7 +199,7 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | What | Why |
 |---|---|
 | The SWR trip's off position | A trip that can be turned off protects nothing. The lowest setting is 2. |
-| PA bias, power sensor zero, coupling per band, low and high band bias reduce | Wrong values weaken a protection or raise the drive. The radio keeps whatever was saved or imported from your calibration. |
+| PA bias, power sensor zero, coupling per band, low and high band bias reduce | Wrong values weaken a protection or raise the drive. The radio keeps whatever was saved or imported from your calibration, and reads the coupling from the calibration chip at every start. |
 | Calibration editing | Wrong values spoil frequency, power readings or the drive. Shown read only in System. |
 | The stock's TX IF | It is your radio's own value, read at start-up. Missing or out of range, every key-up that uses it is refused ("TX IF not known"). |
 | UHSDR's five power levels (full, 5 W, 2 W, 1 W, 0.5 W) | Never measured on this radio. The power is a step from 1 to 30 instead. |

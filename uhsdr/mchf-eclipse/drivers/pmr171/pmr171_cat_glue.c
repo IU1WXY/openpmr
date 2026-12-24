@@ -139,10 +139,12 @@ static volatile uint8_t ft817_port = CAT_IF_USB;
 struct pmr171_ft817_link pmr171_ft817_link;
 static int ft817_put(enum cat_iface port, uint8_t c, uint32_t at_ms)
 {
-    ft817_port = (uint8_t)port;
     if (port == CAT_IF_USB)
         usb_cat_n++;                   /* cat-tx-idle */
-    return Ft817Cat_AddDataOn(c, (uint8_t)port, at_ms);
+    const int r = Ft817Cat_AddDataOn(c, (uint8_t)port, at_ms);
+    if (r)                             /* a refused byte doesn't move the replies to its link */
+        ft817_port = (uint8_t)port;
+    return r;
 }
 /* fix-376: a PTT on that comes late never keys: over 1 s after its last byte came to the radio, or,
  * on USB, from before the port closed (DTR fell) or was configured anew. In CW a DTR that falls is the

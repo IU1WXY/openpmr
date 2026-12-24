@@ -50,7 +50,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
   frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
   RX/TX IQ gain and phase per band (17-20, 139-142, 168, 300-301, 358, 414-425), TX
-  power per band at 5 W and full (97-131), SWR coupling per band group (91-96, 311-312),
+  power per band at 5 W and full (97-131), SWR coupling per band (56-58, 91-96, 311-312),
   RTC (382). The ids match upstream 2.12.2. The flash dump can't show the values: an
   SWD read of the RAM cache (`0x2405d994`, 0x49A bytes) or of the EEPROM can.
 - **Calibration read (ours, `firmware/eepromcal/`):** once, at boot, while our setting
