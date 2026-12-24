@@ -62,5 +62,17 @@ At 150 frames a level the trial as it was gave 5.74 / 9.52 / 9.20, and with the 
 - Reed-Solomon would run in nine slicers at nearly the same sample. A block whose frame was already given can skip it.
 - A cheaper first step: FX.25 on the slicers at 0 and +-3 dB only.
 
-## Tests, on c32de7dfa, and what is left
-`test_packet` 0 failed. Its new weak-signal cases give 98, 81 and 85 of 100; without the change they give 65, 8 and 16 and fail (they want 80, 50 and 60). `test_decrx` ok, `test_dsc` passed, `test_fx25` 255 and `test_il2p` 1,248 checks, 0 failed. `armsyn.sh` (ARM compiler, syntax only): 12 files, 0 errors. The firmware build is queued, not run here. Left: a receive test on the radio with its CPU load read, and fading, which wasn't run here.
+## Tests and what is left
+On 0e758e96b: `test_packet` and `test_decrx`, 0 failed. Both now have weak frames with a fixed noise source, 100 a row, SNR in 3 kHz:
+
+| Row | as it is | no filters in `decrx.c` | six outer slicers at 0 dB | limit |
+|---|---|---|---|---|
+| `test_decrx`, level tones, 6 dB | 88 | 25 | 79 | 60 |
+| `test_decrx`, high tone 6 dB down, 9 dB | 64 | 5 | 51 | 35 |
+| `test_decrx`, high tone 12 dB down, 16 dB | 85 | 31 | 45 | 65 |
+| `test_packet`, high tone 12 dB down, 16 dB | 66 | 66 | 30 | 52 |
+| `test_packet`, low tone 12 dB down, 16 dB | 77 | 77 | 20 | 52 |
+
+`test_packet` calls the demodulator itself, so a fault in `decrx.c` can't show there. Without the filters `test_decrx` fails; with the six slicers at 0 dB both fail.
+
+On c32de7dfa: `test_packet` 0 failed. Its new weak-signal cases give 98, 81 and 85 of 100; without the change they give 65, 8 and 16 and fail (they want 80, 50 and 60). `test_decrx` ok, `test_dsc` passed, `test_fx25` 255 and `test_il2p` 1,248 checks, 0 failed. `armsyn.sh` (ARM compiler, syntax only): 12 files, 0 errors. The firmware build is queued, not run here. Left: a receive test on the radio with its CPU load read.
