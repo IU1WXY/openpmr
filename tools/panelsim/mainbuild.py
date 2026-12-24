@@ -148,9 +148,10 @@ def build_kbd():
             return False, warn, "compile %s:\n%s" % (src.name, "\n".join(r.stderr.splitlines()[:12]))
         objs.append(str(obj))
     elf = KBD_OUT / "sim_main.elf"
+    # the real files come first, so each wins over its stand-in in OUT (stubs.c, scene.c, chan.c)
     # OUT's objects by name: a file left there by an older build is not linked
-    main = [str(OUT / (pathlib.Path(s).name + ".o")) for s in [*FORK_SRC, "sim_lcd.c", *TXPOLICY, *TUNE, *TXPROTECT, *FWUPDATE, *MAINVIEW, *UIPORT, *KEYS, *DSP_SRC, *OWN_SRC]]
-    r = subprocess.run(["arm-none-eabi-gcc", *MACH, "-nostartfiles", "-Wl,--gc-sections", "-Wl,-Ttext-segment=0x10000", *["-Wl,--wrap=" + w for w in KBD_WRAP],
+    main = [str(OUT / (pathlib.Path(s).name + ".o")) for s in [*FORK_SRC, "sim_lcd.c", *TXPOLICY, *TUNE, *TXPROTECT, *FWUPDATE, *MAINVIEW, *UIPORT, *KEYS, *CHANUI, *JS8, JS8_TAB, "chan.c", *DSP_SRC, *OWN_SRC]]
+    r = subprocess.run(["arm-none-eabi-gcc", *MACH, "-nostartfiles", "-Wl,--gc-sections", "-Wl,-Ttext-segment=0x10000", "-Wl,--allow-multiple-definition", *["-Wl,--wrap=" + w for w in KBD_WRAP],
                         *objs, *main, "-o", str(elf), "-lm"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if r.returncode != 0:
         und = sorted(set(re.findall(r"undefined reference to `([^']+)'", r.stderr)))

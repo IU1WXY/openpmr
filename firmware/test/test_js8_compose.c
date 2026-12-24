@@ -249,6 +249,29 @@ static void test_edit(void)
 
 /* ten ordinary words the radio's list lacks: each is typed by a person who tries its keys first, is told, presses MODE
  * and types it in letters. No wrong letter is left behind, and the next time its keys give it */
+/* a USB keyboard's characters (UK_CHAR), after what the keypad has open; BACKSPACE; nothing of them sends */
+static void test_kbd(void)
+{
+    fresh();
+    js8c_open(&c, &in, "Q2DEF", -7, false);
+    CHECK(key(UK_ENC, false, 0) == JS8C_DONE && c.state == JS8C_EDIT, "press: the entry");
+    int sends = 0;
+    for (const char *p = "73 tu\b\b\bOM"; *p; p++) sends += key(UK_CHAR, false, *p) == JS8C_SEND;
+    CHECK(!strcmp(ed.text, "73OM") && !sends, "a USB keyboard: '%s', sends %d", ed.text, sends);
+    type("4663");
+    (void)key(UK_CHAR, false, 'K');
+    CHECK(!strncmp(ed.text, "73OM", 4) && strstr(ed.text, "GOOD") && ed.text[strlen(ed.text) - 1] == 'K', "after the keypad's word: '%s'", ed.text);
+    const size_t n = strlen(ed.text);
+    (void)key(UK_CHAR, false, '~');
+    CHECK(strlen(ed.text) == n && says("no such character"), "a character JS8 hasn't: '%s'", ed.text);
+    for (int i = 0; i < 400; i++) sends += key(UK_CHAR, false, 'E') == JS8C_SEND;
+    CHECK(says("full") && !sends, "the message is full at %u", (unsigned)strlen(ed.text));
+    in.busy = 1;
+    const size_t m = strlen(ed.text);
+    (void)key(UK_CHAR, false, '\b');
+    CHECK(strlen(ed.text) == m, "not while a message is sent");
+    CHECK(js8c_key(&c, &in, UK_MENU, false, 0) != JS8C_SEND, "ENTER is MENU: it doesn't send");
+}
 static void letters(const char *w)
 {
     static const char *const G[10] = { "", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ" };
@@ -719,6 +742,7 @@ int main(void)
     test_small();
     test_to();
     test_edit();
+    test_kbd();
     test_new_words();
     test_ready();
     if (fails == 0) test_every_key();

@@ -11,6 +11,7 @@
 #include "pmr171_js8_glue.h"
 #include "pmr171_js8_ui.h"
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_uikeys_glue.h"
 #include "pmr171_font.h"
 #include "pmr171_txrefuse_glue.h"
 #include "mainview.h"

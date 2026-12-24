@@ -131,6 +131,15 @@ void CatDriver_DropPtt(void);
 void CatDriver_DropPtt(void) { }
 bool CwGen_OverEnds(void) { return false; }
 uint8_t DigiModes_TxBufferHasData(void) { return 0; }
+/* no Bluetooth, no POWER key, no PTT line and no PTT key pressed here */
+int Pmr171Bt_PttActive(void);
+int Pmr171Bt_PttActive(void) { return 0; }
+int Pmr171Power_KeyDown(void);
+int Pmr171Power_KeyDown(void) { return 0; }
+_Bool Pmr171PttPin_Held(pttpin_line_t line);
+_Bool Pmr171PttPin_Held(pttpin_line_t line) { (void)line; return 0; }
+void Pmr171PttPin_Panel(_Bool down, uint16_t dt_ms);
+void Pmr171PttPin_Panel(_Bool down, uint16_t dt_ms) { (void)down; (void)dt_ms; }
 int Pmr171TxProtect_RestorePending(void);
 int Pmr171TxProtect_RestorePending(void) { return 0; }
 uint32_t Pmr171BandPull_Recall(uint32_t hz);
@@ -247,7 +256,7 @@ static int page_set(int p)
     uint32_t grid_is = main_is;
     if (Pmr171UiKeys_Covers()) { printf("  the main view is covered: apps %d, linked view %d, update %d, menu %d, note %s\n", (int)Pmr171UiApps_Up(), (int)Pmr171UiApps_Linked(), sim_fu_up(), (int)ts.menu_mode, Pmr171UiKeys_Message() ? Pmr171UiKeys_Message() : "-"); return -1; }
     if (p >= P_GRID && p <= P_APRS) {
-        Pmr171UiKeys_Event(true, KEY_MENU);
+        Pmr171UiKeys_Event(false, KEY_MENU);
         whole(50);
         grid_is = shown();
         if (!Pmr171UiApps_Up() || grid_is == main_is) return -1;
