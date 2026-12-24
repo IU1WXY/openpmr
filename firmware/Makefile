@@ -1363,14 +1363,16 @@ build/test_restart_glue: test/test_restart_glue.c oproto/oprxaudio.c oproto/oprx
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DPMR171_CAT -Ifwwriter -Iinclude -DGLUE='"$(abspath build/restart_fns.c)"' -DUISAVE='"$(abspath build/restart_save.c)"' \
 	  test/test_restart_glue.c fwupdate/diaglink.c fwwriter/fwwriter.c oproto/oproto.c oproto/oprxaudio.c -o $@
 
-build/test_undercover: test/test_undercover.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c $(foreach g,uiapps uikeys chanui keys,$(dir $(OPG_SRC))pmr171_$(g)_glue.c) uikeys/uikeys.h | build
+build/test_undercover: test/test_undercover.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c $(foreach g,uiapps uikeys chanui keys,$(dir $(OPG_SRC))pmr171_$(g)_glue.c) uikeys/uikeys.h fwupdate/fwupdate.c fwupdate/fwupdate.h | build
 	awk '/^static void (panel_poll|wefax_draw|sstv_draw)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c > build/undercover_fns.c
 	awk '/^static void uncover_from\(|^void Pmr171UiKeys_Yield\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(OPG_SRC))pmr171_uikeys_glue.c > build/undercover_ask.c
-	awk '/^void Pmr171UiApps_(UpdateAsk|Restore|Redraw)\(void\)/{p=1} p{print} p&&/^}/{p=0}' $(dir $(OPG_SRC))pmr171_uiapps_glue.c >> build/undercover_ask.c
+	awk '/^static void fu_page_draw\(void\)|^void Pmr171UiApps_(UpdateAsk|Restore|Redraw)\(void\)/{p=1} p{print} p&&/^}/{p=0}' $(dir $(OPG_SRC))pmr171_uiapps_glue.c >> build/undercover_ask.c
 	awk '/^#define CHAN_KEYS/{print} /^static unsigned key_screen\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(OPG_SRC))pmr171_keys_glue.c >> build/undercover_ask.c
 	sed -n 's/^    \(if (cui_dirty && ts.txrx_mode.*\)$$/static void list_tick(void) { \1 }/p' $(dir $(OPG_SRC))pmr171_chanui_glue.c >> build/undercover_ask.c
-	@for f in uncover_from Pmr171UiKeys_Yield Pmr171UiApps_UpdateAsk Pmr171UiApps_Restore Pmr171UiApps_Redraw key_screen list_tick; do grep -q "$$f(" build/undercover_ask.c || { echo "undercover: $$f not found"; exit 1; }; done
-	$(CC) $(CFLAGS) -Iuikeys -DFNS='"$(abspath build/undercover_fns.c)"' -DASK='"$(abspath build/undercover_ask.c)"' test/test_undercover.c -o $@
+	sed -n '/^int Pmr171Oproto_Holds(/p' $(OPG_SRC) >> build/undercover_ask.c
+	awk '/^int Pmr171Keys_Began\(/{p=1} p{print} p&&/^}/{p=0} /^    if \(km_state.active != km_active\)/{print "static void press_seen(uint32_t now) {"; q=1} q{print} q&&/^    }$$/{q=0; print "}"}' $(dir $(OPG_SRC))pmr171_keys_glue.c >> build/undercover_ask.c
+	@for f in fu_page_draw Pmr171Oproto_Holds Pmr171Keys_Began press_seen uncover_from Pmr171UiKeys_Yield Pmr171UiApps_UpdateAsk Pmr171UiApps_Restore Pmr171UiApps_Redraw key_screen list_tick; do grep -q "$$f(" build/undercover_ask.c || { echo "undercover: $$f not found"; exit 1; }; done
+	$(CC) $(CFLAGS) -Iuikeys -DFNS='"$(abspath build/undercover_fns.c)"' -DASK='"$(abspath build/undercover_ask.c)"' test/test_undercover.c fwupdate/fwupdate.c -o $@
 build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
 	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@

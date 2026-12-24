@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "uikeys.h"
+#include "fwupdate.h"
 
 static int checks, failed;
 #define CHECK(c) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -23,7 +24,7 @@ struct sstv_mode { uint16_t width, rows; };
 #define OP_PANEL_ROWS 42
 #define OP_PORTS 2
 enum { OPCTL_PROMPT_NONE, OPCTL_PROMPT_ASK };
-struct op_port { struct { int prompt; } ctl; };
+struct op_port { struct { int prompt; uint32_t lines; } ctl; };
 static struct op_port ports[OP_PORTS], *notice_port = &ports[0], *shown_port;
 static bool notice;
 static uint32_t notice_ms, panel_ms;
@@ -56,9 +57,7 @@ enum { ON_MAIN = 1, ON_ASK, ON_MODEL, ON_PAGE, ON_LIST };
 static int on, uncovers, scanning, owns;
 #define W 320
 #define TRX_MODE_TX 1
-#define FU_WHO_FMT "%s asks to"
 enum { UA_V_NONE, UA_V_LINKED, UA_V_SET };
-static const char fu_apps_who[] = "You asked to";
 static bool fu_up, fu_from_set, fu_serial, fu_note, fu_stock, rs_up, up, bottom_on;
 static uint8_t ma_q, cui_dirty;
 static uint32_t fu_ms, bottom_ms;
@@ -74,8 +73,26 @@ static void init_once(void) { }
 static void links_read(void) { }
 static const char *holder_name(void) { return "app"; }
 static unsigned fu_left_now(void) { return 30u; }
-static const void *C(void) { return &lay; }
-static void fu_page_draw(void) { on = ON_ASK; }
+typedef struct { uint16_t bg, fg, strip; } mv_colours_t;
+static const mv_colours_t cols;
+static const mv_colours_t *C(void) { return &cols; }
+#define col(c) (c)
+#define F11 0
+#define F17B 1
+#define FU_LEFT_Y 208
+static uint8_t fu_goes;
+static char page[512];                                  /* the page's lines in order */
+static int line_y, lines_ok, box_y;
+static void rect(int x, int y, int w, int h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; page[0] = 0; line_y = 0; lines_ok = 1; box_y = 0; }
+static void fu_centre(int base, const char *t, uint16_t fg, uint16_t bg, uint8_t f)
+{
+    (void)fg; (void)bg; (void)f;
+    lines_ok &= base >= line_y + 15;                     /* no line over the one before it */
+    line_y = base;
+    strncat(page, t, sizeof page - strlen(page) - 2u); strcat(page, "|");
+}
+static void fu_key_box(int y, const char *t, bool arrow, uint16_t fg, uint16_t bg) { (void)arrow; (void)fg; (void)bg; (void)t; if (!box_y) box_y = y; }
+static void fu_left_draw(void) { on = ON_ASK; }
 static void ma_page_draw(void) { on = ON_MODEL; }
 static void banded(int y, int h, void (*fn)(void)) { (void)y; (void)h; fn(); }
 static void bottom_keys(void) { }
@@ -90,6 +107,15 @@ static void Pmr171UiModes_Cover(void) { if (mode_up) { mode_up = 0; Pmr171UiKeys
 static int Pmr171ChanUi_Scanning(void) { return scanning; }
 static int Pmr171ChanUi_OwnsKeys(void) { return owns; }
 static unsigned Pmr171UiKeys_Who(uint32_t stable) { (void)stable; return UK_S_MAIN; }
+static uint32_t op_lines, bt_drops;
+static int in_control;
+static int Pmr171Oproto_InControl(int port) { (void)port; return in_control; }
+#define KEYS_NONE 0xFFu
+static struct { uint8_t active; } km_state = { KEYS_NONE };
+static const struct { uint16_t debounce_ms; } keys_default_timing = { 20 };
+static uint32_t km_began;
+static uint8_t km_began_code = KEYS_NONE, km_active = KEYS_NONE;
+int Pmr171Oproto_Holds(int port); int Pmr171Keys_Began(uint8_t code, uint32_t *ms);
 #define PMR171_CAT
 #define draw() (on = list_up ? ON_LIST : ON_PAGE)
 void Pmr171UiKeys_Yield(void); void Pmr171UiApps_UpdateAsk(void); void Pmr171UiApps_Restore(void); void Pmr171UiApps_Redraw(void);
@@ -154,6 +180,33 @@ static void the_question(void)
         CHECK(key_screen(0) == UK_S_MAIN);
     }
     update_up = scanning = owns = list_up = 0;
+
+    /* what the page says: what goes or stays, and in each case the version to take; no line on another or on the first key */
+    static const struct { uint8_t goes; const char *says; } q[] = { { FU_GOES_ALL, "Yes erases OpenPMR's channels,|settings and keys" },
+        { FU_GOES_NOTHING, "OpenPMR's channels, settings|and keys stay" }, { FU_GOES_SETTINGS, "This file erases OpenPMR's settings|and keys. Its channels stay" } };
+    for (unsigned i = 0; i < 3u; i++) {
+        fu_goes = q[i].goes; fu_serial = true;
+        ask();
+        CHECK(strstr(page, fu_stock_title) && strstr(page, "app") && strstr(page, q[i].says) && strstr(page, "|Use the version it had before.|"));
+        CHECK(lines_ok && line_y + 4 < box_y);
+        answered();
+    }
+
+    /* a press began when the key went down, a debounce time before it is seen, not when it is let go */
+    uint32_t ms = 0;
+    km_state.active = 9; press_seen(5000); press_seen(5400);
+    km_state.active = KEYS_NONE; press_seen(5600);
+    CHECK(Pmr171Keys_Began(9, &ms) && ms == 4980u && !Pmr171Keys_Began(8, &ms));
+
+    /* the link that asked holds the radio until its line drops, before the next pass has seen the drop too */
+    in_control = 1; op_lines = bt_drops = 3; ports[0].ctl.lines = ports[1].ctl.lines = 3;
+    CHECK(Pmr171Oproto_Holds(0) && Pmr171Oproto_Holds(1));
+    op_lines = 4;
+    CHECK(!Pmr171Oproto_Holds(0) && Pmr171Oproto_Holds(1));
+    bt_drops = 4;
+    CHECK(!Pmr171Oproto_Holds(1));
+    ports[0].ctl.lines = 4; in_control = 0;
+    CHECK(!Pmr171Oproto_Holds(0));
 }
 
 int main(void)
