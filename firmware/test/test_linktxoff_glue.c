@@ -41,7 +41,7 @@ static void h_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct op
     keyed += opctl_msg(&C, l, seq, m, &R, 0) == OPCTL_TX_ON;
 }
 static void h_drop(void *ctx, struct oproto_link *l, uint8_t reason) { (void)ctx; (void)l; (void)opctl_drop(&C, reason); }
-static const struct oproto_handlers H = { h_send, h_msg, h_drop, NULL };
+static const struct oproto_handlers H = { .send = h_send, .on_msg = h_msg, .on_ptt_drop = h_drop };
 static uint8_t policy(void *ctx, uint32_t hz) { (void)ctx; (void)hz; return 0; }
 
 static void send(uint8_t type)
