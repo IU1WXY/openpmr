@@ -26,7 +26,7 @@ char pskrx_varichar(uint16_t code)
 
 /* the matched filter: PSK31's pulse, a cos² two symbols long */
 static float TAP[PSKRX_TAPS];
-static uint8_t LEN[256];                /* each varicode's bits */
+static uint8_t LEN[256];                /* each varicode's bits, 12 at most, and 16 times its cost: 0 none, 1 printed, 2 other */
 
 static float rate(const struct pskrx *d) { return (float)TEXTRX_FS / (float)d->dec; }
 static void tune(struct pskrx *d, float f)
@@ -40,7 +40,7 @@ static void tune(struct pskrx *d, float f)
 
 void pskrx_set_freq(struct pskrx *d, float hz)
 {
-    d->f0 = hz; d->zn = 0; d->blocks = 0;
+    d->f0 = hz; d->zn = 0; d->work = 0; d->pwr = 0.0f; d->blocks = 0;
     tune(d, hz);
 }
 
@@ -50,7 +50,11 @@ void pskrx_init(struct pskrx *d, float hz, textrx_char_cb out, void *user)
     d->out = out; d->user = user;
     d->dec = PSKRX_DEC;
     pskrx_set_freq(d, hz);
-    if (TAP[0] == 0.0f) for (unsigned c = 0; c < 256u; c++) { uint8_t l = 0; for (uint16_t v = pskrx_varicode[c]; v; v >>= 1) l++; LEN[c] = l; }
+    if (TAP[0] == 0.0f) for (unsigned c = 0; c < 256u; c++) {
+        uint8_t l = (c >= 'a' && c <= 'z') || c == ' ' ? 0u : (c >= ' ' && c < 127) || c == '\n' || c == '\r' ? 16u : 32u;
+        for (uint16_t v = pskrx_varicode[c]; v; v >>= 1) l++;
+        LEN[c] = l;
+    }
     if (TAP[0] == 0.0f)
         for (unsigned n = 0; n < PSKRX_TAPS; n++) { const float s = sinf(3.14159265f * ((float)n + 0.5f) / (float)PSKRX_TAPS); TAP[n] = s * s; }
 }
@@ -70,42 +74,76 @@ bool pskrx_dcd(const struct pskrx *d) { return d->q > Q_PRINT; }
 
 /* What was sent. A bit is a symbol's turn: none a 1, a half turn a 0; a character is its varicode and "00". The path of
  * characters and idle bits that explains all the bits best is kept, as in RTTY: so a bit heard wrong is put right when
- * the character it makes does not exist, and a false "00" does not cut one in two. Characters come out LOOK_BACK bits late. */
-static void bits(struct pskrx *d, float x)
+ * the character it makes does not exist, and a false "00" does not cut one in two. Characters come out LOOK_BACK bits late.
+ * The work runs in the audio interrupt, so a bit's is spread over the six samples (at 8 a symbol) before the next bit can
+ * come: first the sums of every pattern of six bits, so a character costs two of them; then the characters; then the look back. */
+#define X(back) d->x[(n - (back)) & 15u]
+#define S(back) d->s[(n - (back)) % PSKRX_BACK]
+static void bit(struct pskrx *d, float x)
 {
-    const uint32_t n = d->n++;
-    #define X(back) d->x[(n - (back)) & 15u]
-    #define S(back) d->s[(n - (back)) % PSKRX_BACK]
+    const uint32_t n = d->n;
     X(0) = x;
     float top = S(1) - x - COST_IDLE; uint8_t how = 0;                /* an idle bit */
     /* a steady carrier, as at the end of a sending: dear to start, cheap to stay in */
     if (d->crun && d->crun < 250u && d->carr > S(1) - COST_CARRIER) { d->carr += x - 0.1f; d->crun++; } else { d->carr = S(1) - COST_CARRIER + x; d->crun = 1; }
     d->run[n % PSKRX_BACK] = d->crun;
     if (d->carr > top) { top = d->carr; how = 1; }
-    if (n >= 16u) for (unsigned c = 2; c < 256u; c++) {
-        const unsigned l = LEN[c];
-        float v = S(l + 2u) - X(0) - X(1);
-        uint16_t w = pskrx_varicode[c];
-        for (unsigned i = 2; i < l + 2u; i++, w >>= 1) v += w & 1u ? X(i) : -X(i);
-        v -= (c >= 'a' && c <= 'z') || c == ' ' ? 0.0f : (c >= ' ' && c < 127) || c == '\n' || c == '\r' ? COST_PRINTED : COST_OTHER;
-        if (v > top) { top = v; how = (uint8_t)c; }
+    d->top = top; d->best = how; d->step = 1;
+}
+
+/* the sums of every pattern of the six bits from X(from) back, a 1 (+) or a 0 (-), the last bit the pattern's lowest: all[w]
+ * with the zeros above the pattern's highest 1, high[w] without them */
+static void sums(const struct pskrx *d, uint32_t n, unsigned from, float all[64], float high[64])
+{
+    all[0] = high[0] = 0.0f;
+    for (unsigned k = 0; k < 6u; k++) {
+        const float x = X(from + k); const unsigned m = 1u << k;
+        for (unsigned w = 0; w < m; w++) { const float v = all[w]; high[m + w] = all[m + w] = v + x; all[w] = v - x; }
     }
-    S(0) = top; d->how[n % PSKRX_BACK] = how;
-    if (n % PSKRX_BACK == 0u) { for (unsigned i = 0; i < PSKRX_BACK; i++) d->s[i] -= top; d->carr -= top; }
-    if ((n & 3u) || n < 16u + LOOK_BACK) return;
-    const uint32_t old = n - LOOK_BACK;
+}
+
+/* back along the path from bit n, and out with the characters up to bit old */
+static void print(struct pskrx *d, uint32_t n, uint32_t old)
+{
     uint32_t p = n; char out[12]; unsigned k = 0;
     while ((int32_t)(p - d->done) > 0 && n - p < PSKRX_BACK - 16u) {
         const uint8_t c = d->how[p % PSKRX_BACK];
         if (c < 2u) { p -= c ? d->run[p % PSKRX_BACK] : 1u; continue; }
         if (p <= old && k < sizeof out) out[k++] = (char)c;
-        p -= LEN[c] + 2u;
+        p -= (LEN[c] & 15u) + 2u;
     }
     d->done = old;
     if (pskrx_dcd(d)) while (k) d->out(d->user, out[--k]);
-    #undef X
-    #undef S
 }
+
+static void bit_step(struct pskrx *d)
+{
+    const uint32_t n = d->n;
+    const unsigned st = d->step++;
+    if (st == 1u) { sums(d, n, 2, d->lo, d->low); return; }
+    if (st == 2u) { float all[64]; sums(d, n, 8, all, d->hi6); return; }
+    if (st < 6u) {
+        static const uint8_t from[4] = { 2, 87, 172, 0 };
+        static const float cost[3] = { 0.0f, COST_PRINTED, COST_OTHER };
+        const unsigned a = from[st - 3u], b = st == 5u ? 256u : from[st - 2u];
+        if (n < 16u) return;
+        const float last = X(0) + X(1); float top = d->top; uint8_t how = d->best;
+        for (unsigned c = a; c < b; c++) {
+            const unsigned l = LEN[c], w = pskrx_varicode[c];
+            const float v = S((l & 15u) + 2u) - last + (w < 64u ? d->low[w] : d->lo[w & 63u] + d->hi6[w >> 6]) - cost[l >> 4];
+            if (v > top) { top = v; how = (uint8_t)c; }
+        }
+        d->top = top; d->best = how;
+        return;
+    }
+    const float top = d->top;
+    S(0) = top; d->how[n % PSKRX_BACK] = d->best;
+    d->n++; d->step = 0;
+    if (n % PSKRX_BACK == 0u) { for (unsigned i = 0; i < PSKRX_BACK; i++) d->s[i] -= top; d->carr -= top; return; }
+    if ((n & 3u) == 2u && n >= 16u + LOOK_BACK) print(d, n, n - LOOK_BACK);
+}
+#undef X
+#undef S
 
 static void symbol(struct pskrx *d, float yi, float yq)
 {
@@ -121,56 +159,64 @@ static void symbol(struct pskrx *d, float yi, float yq)
         const float c = cosf(2.0f * by), s = sinf(2.0f * by), ri = d->ri;
         d->ri = ri * c + d->rq * s; d->rq = d->rq * c - ri * s;
     }
-    bits(d, fmaxf(-1.5f, fminf(1.5f, di / (d->lev + 1e-30f))));
+    bit(d, fmaxf(-1.5f, fminf(1.5f, di / (d->lev + 1e-30f))));
 }
 
-/* the squared signal has a line at twice the offset: BPSK's half turns go. One stage of the block's FFT a call, then its
- * lines, averaged over about 3 blocks; a line that stands out moves the tuning, unless what is being read is it */
+/* the squared signal has a line at twice the offset: BPSK's half turns go. While one block of it fills, the one before
+ * goes through an FFT, a part of a stage a call, then its lines, averaged over about 3 blocks; a line that stands out moves
+ * the tuning, unless what is being read is it */
+#define PART 16u                        /* butterflies a call; lines a call */
 static uint8_t rev(uint8_t b)
 {
     b = (uint8_t)(b >> 4 | b << 4); b = (uint8_t)((b & 0xCCu) >> 2 | (b & 0x33u) << 2);
     return (uint8_t)((b & 0xAAu) >> 1 | (b & 0x55u) << 1);
 }
+/* a part of the FFT, decimation in frequency: spans 128, 64 .. 1 */
+static void fft_part(float (*z)[2], unsigned part)
+{
+    const unsigned st = part / (128u / PART), h = 128u >> st, each = 1u << st, at = part % (128u / PART) * PART;
+    unsigned j = at >> st, g = at & (each - 1u);
+    const float w = -3.14159265f / (float)h, wc = cosf(w), ws = sinf(w);
+    float c = cosf(w * (float)j), s = sinf(w * (float)j);
+    for (unsigned k = 0; k < PART; k++) {
+        float *u = z[j + 2u * h * g], *v = u + 2u * h; const float r = u[0] - v[0], t = u[1] - v[1];
+        u[0] += v[0]; u[1] += v[1]; v[0] = r * c - t * s; v[1] = r * s + t * c;
+        if (++g < each) continue;
+        g = 0; j++;
+        const float n = c * wc - s * ws; s = s * wc + c * ws; c = n;
+    }
+}
 static void search(struct pskrx *d, float i, float q)
 {
     const float a = i * i - q * q, b = 2.0f * i * q;
-    if (d->zn < PSKRX_FFT) {
-        d->z[d->zn][0] = a * d->back.c - b * d->back.s; d->z[d->zn][1] = a * d->back.s + b * d->back.c;
-        d->zn++;
-        return;
-    }
-    const unsigned st = d->zn++ - PSKRX_FFT;
-    if (st < 8u) {                      /* decimation in frequency: spans 128, 64 .. 1 */
-        const unsigned h = 128u >> st; const float w = -3.14159265f / (float)h, wc = cosf(w), ws = sinf(w);
-        float c = 1.0f, s = 0.0f;
-        for (unsigned j = 0; j < h; j++) {
-            for (unsigned m = j; m < PSKRX_FFT; m += 2u * h) {
-                float *u = d->z[m], *v = d->z[m + h]; const float r = u[0] - v[0], t = u[1] - v[1];
-                u[0] += v[0]; u[1] += v[1]; v[0] = r * c - t * s; v[1] = r * s + t * c;
-            }
-            const float n = c * wc - s * ws; s = s * wc + c * ws; c = n;
-        }
-        return;
-    }
-    d->zn = 0;
+    float *in = d->z[d->fill][d->zn];
+    in[0] = a * d->back.c - b * d->back.s; in[1] = a * d->back.s + b * d->back.c;
+    d->pwr += a * a + b * b;
+    if (++d->zn >= PSKRX_FFT) { d->zn = 0; d->fill ^= 1u; d->all = d->pwr * (float)PSKRX_FFT + 1e-30f; d->pwr = 0.0f; d->work = 1; return; }
+    if (!d->work) return;
+    float (*z)[2] = d->z[d->fill ^ 1u];
+    const unsigned part = d->work++ - 1u, ffts = 8u * 128u / PART;
+    if (part < ffts) { fft_part(z, part); return; }
     const float hz = 0.5f * rate(d) / (float)PSKRX_FFT;           /* a bin, of the signal's own offset */
     int half = (int)(PSKRX_AFC_SPAN / hz + 0.5f);
     if (half > (int)PSKRX_BINS / 2 - 1) half = (int)PSKRX_BINS / 2 - 1;
-    if (d->blocks < 3u) d->blocks++;
+    if (part == ffts) { if (d->blocks < 3u) d->blocks++; d->sum = 0.0f; d->most = 0; }
     const float g = 1.0f / (float)d->blocks;
-    float all = 1e-30f;
-    for (unsigned m = 0; m < PSKRX_FFT; m++) all += d->z[m][0] * d->z[m][0] + d->z[m][1] * d->z[m][1];
-    #define Z(m) d->z[rev((uint8_t)(m))]
-    int top = 0; float mean = 0.0f;
-    for (int m = -half; m <= half; m++) {                         /* a Hann window, as sums of neighbours */
+    #define Z(m) z[rev((uint8_t)(m))]
+    int m = (int)((part - ffts) * PART) - half, to = m + (int)PART;
+    float mean = d->sum; int top = d->most;
+    for (; m < to && m <= half; m++) {                            /* a Hann window, as sums of neighbours */
         const float *z0 = Z(m), *z1 = Z(m - 1), *z2 = Z(m + 1);
         const float r = z0[0] - 0.5f * (z1[0] + z2[0]), t = z0[1] - 0.5f * (z1[1] + z2[1]);
         float *p = &d->pw[m + half];
-        *p += g * ((r * r + t * t) * (float)PSKRX_FFT / all - *p);
+        *p += g * ((r * r + t * t) * (float)PSKRX_FFT / d->all - *p);
         mean += *p;
         if (*p > d->pw[top + half]) top = m;
     }
     #undef Z
+    d->sum = mean; d->most = (int16_t)top;
+    if (m <= half) return;
+    d->work = 0;
     mean /= (float)(2 * half + 1);
     static const float over[4] = { 0, 10.0f, 6.0f, 4.5f };
     const float pk = d->pw[top + half];
@@ -189,6 +235,7 @@ static void search(struct pskrx *d, float i, float q)
 /* one sample at 250 Hz */
 static void slow(struct pskrx *d, float i, float q)
 {
+    if (d->step) bit_step(d);           /* done by the sixth sample after its bit: the next is not earlier */
     textrx_nco_step(&d->back);
     search(d, i, q);
     /* the matched filter */

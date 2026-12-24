@@ -83,7 +83,8 @@ struct rttyrx {
     float box[RTTYRX_TBIT][4], sum[4], fresh[4]; uint8_t tbit, bp;   /* each tone summed over the last bit */
     float mpk, spk, nf;                 /* the tones' levels and the floor */
     float hav, lav;                     /* the stronger and the weaker tone, averaged */
-    bool sq;                            /* squelch open */
+    bool sq, over;                      /* squelch open; shut because the signal ended */
+    float gone; uint32_t end;           /* how sure it is that the signal has gone; the tick it went at */
     float v[RTTYRX_RING], s[RTTYRX_RING];   /* mark (+) or space (-) of the bit ending at each tick; the best path's score to it */
     uint8_t rest[RTTYRX_RING];          /* the weaker tone over the stronger, 255 for equal */
     uint8_t how[RTTYRX_TRACE];          /* how the best path came to each tick: on a mark, or by a character (its code) */
@@ -93,6 +94,7 @@ struct rttyrx {
 };
 void rttyrx_init(struct rttyrx *d, const struct rttyrx_cfg *cfg, textrx_char_cb out, void *user);
 void rttyrx_feed(struct rttyrx *d, const float *x, size_t n);
+void rttyrx_flush(struct rttyrx *d);            /* print what still waits: before a transmission */
 char rttyrx_baudot(uint8_t code, bool figs);     /* the character, 0 for none (shifts, NUL) */
 /* reverse for the sideband: mark is the higher RF tone, so the higher audio tone in USB (UHSDR had no
  * reverse setting; a station sending reversed is read with reverse flipped) */
@@ -117,8 +119,9 @@ struct pskrx {
     float hi[PSKRX_TAPS], hq[PSKRX_TAPS]; uint8_t hp;   /* the matched filter's history */
     /* the search: the squared signal, turned back to the set frequency, a block at a time through an FFT */
     struct textrx_nco back;
-    float z[PSKRX_FFT][2], pw[PSKRX_BINS];   /* the block; each bin's share of the power, averaged over blocks */
-    uint16_t zn; uint8_t blocks;
+    float z[2][PSKRX_FFT][2], pw[PSKRX_BINS];   /* the block that fills, the one worked on; each bin's share of the power, averaged over blocks */
+    float pwr, all, sum;                /* the power that has come in, the worked block's; its bins' sum so far */
+    uint16_t zn; int16_t most; uint8_t blocks, fill, work;   /* the largest bin so far; the block that fills; the step of the work, 0 none */
     float ti, tq; uint8_t ph, slot, since;   /* timing: where in the symbol the energy peaks; the phase decided at */
     float pi, pq, lev;                  /* the last symbol; the symbols' size, squared */
     float ri, rq;                       /* the turn a symbol the signal still makes, doubled: what is left of the offset */
@@ -126,6 +129,8 @@ struct pskrx {
     float x[16], s[PSKRX_BACK];         /* the last bits, 1 (+) or 0 (-), as heard; the best path's score to each */
     uint8_t how[PSKRX_BACK];            /* the character that ends there on the best path, 0 an idle bit, 1 a steady carrier */
     uint8_t run[PSKRX_BACK], crun; float carr;   /* the steady carrier's bits up to each; its score */
+    /* the bit being worked on: the step, 0 none; the best way to end on it so far; the sums of six bits' patterns */
+    uint8_t step, best; float top, lo[64], low[64], hi6[64];
     uint32_t n, done;                   /* symbols so far; the last one printed up to */
 };
 void pskrx_init(struct pskrx *d, float hz, textrx_char_cb out, void *user);
