@@ -70,7 +70,10 @@ static void print(struct rttyrx *d, uint32_t n, uint32_t old)
     uint32_t p = n; uint8_t out[8]; unsigned k = 0;
     while ((int32_t)(p - d->done) > 0 && n - p < RTTYRX_TRACE - 1u) {
         const uint8_t w = d->how[p % RTTYRX_TRACE];
-        if (!(w & HOW_CHAR)) { p--; continue; }
+        if (!(w & HOW_CHAR)) {              /* a mark: the longest run of the walk, so a loop of its own */
+            for (p--; p != d->done && !(d->how[p % RTTYRX_TRACE] & HOW_CHAR); p--) ;
+            continue;
+        }
         /* the squelch then and now; at a signal's first characters it is open now only, and a clear one counts near its end */
         const bool then = (w & HOW_OPEN) != 0u;
         const bool near = d->over && (int32_t)(p - d->end) < (int32_t)(END_NEAR * d->tbit);
