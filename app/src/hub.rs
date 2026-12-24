@@ -332,6 +332,8 @@ struct Started {
     seq: u8,
     taken: bool,
     on: bool,
+    /// Its client's lend ended before the radio answered it, while another client's send of that kind ran.
+    over: bool,
     /// When it went.
     at: Instant,
 }
@@ -382,6 +384,12 @@ struct Inner {
 impl Inner {
     fn next_seq(&mut self) -> u8 {
         self.seq = self.seq.wrapping_add(1);
+        if self.own_stop == Some(self.seq) {
+            self.own_stop = None; // never answered, and the number is another request's now
+        }
+        if self.replies_seq == Some(self.seq) {
+            self.replies_seq = None;
+        }
         self.seq
     }
     fn to_radio(&mut self, ty: u8, seq: u8, payload: &[u8]) {
@@ -430,13 +438,28 @@ impl Inner {
     }
     /// The sends `id` started, or None every client's, are stopped. The radio takes the automatic replies' off only from
     /// a link in control, and it may be lost or refused: it stays due (`send_replies_off`).
+    /// A start not answered yet, over another client's run of that kind, waits for its answer: refused, that run stands.
     fn unsend(&mut self, id: Option<u32>, now: Instant) {
-        let (go, keep): (Vec<Started>, Vec<Started>) = std::mem::take(&mut self.sends).into_iter().partition(|s| id.map_or(true, |i| s.id == i));
+        let others: Vec<Kind> = self.sends.iter().filter(|s| s.taken && s.on && Some(s.id) != id).map(|s| s.what).collect();
+        for s in self.sends.iter_mut().filter(|s| Some(s.id) == id) {
+            s.over = !s.taken && others.contains(&s.what);
+        }
+        let (go, keep): (Vec<Started>, Vec<Started>) = std::mem::take(&mut self.sends).into_iter().partition(|s| id.map_or(true, |i| s.id == i && !s.over));
         self.sends = keep;
         let mut done = Vec::new();
         for s in go {
             if s.on && !done.contains(&s.what) {
                 done.push(s.what);
+                self.stop_send(s.what, now);
+            }
+        }
+    }
+    /// The starts `unsend` left to their answer, which hasn't come in its time: stopped, as they may run.
+    fn unsend_late(&mut self, now: Instant) {
+        let late = |s: &Started| s.over && now.saturating_duration_since(s.at) >= REPLY_WAIT;
+        while let Some(i) = self.sends.iter().position(late) {
+            let s = self.sends.remove(i);
+            if s.on {
                 self.stop_send(s.what, now);
             }
         }
@@ -475,7 +498,7 @@ impl Inner {
     /// A radio's frame about a client's send. Its answer to a start: that client's is the one now, whoever's ran before.
     /// A run over, by any frame since: nothing of it is left to stop. A refusal: the start before it still stands. A
     /// text's end is not told apart from its queue running empty while it still sounds, so it stays to be stopped.
-    fn send_seen(&mut self, f: &Frame) {
+    fn send_seen(&mut self, f: &Frame, now: Instant) {
         let first = f.payload.first().copied().unwrap_or(0);
         if f.ty == t::ERROR {
             let about = |s: &Started| s.seq == f.seq && f.payload.get(1) == Some(&s.what.stop().0);
@@ -504,7 +527,9 @@ impl Inner {
             if s.what == Kind::Js8Auto {
                 self.replies_due = false; // one set for the radio: what this client asked for replaced what was left on
             }
-            if s.on {
+            if s.on && s.over {
+                self.stop_send(s.what, now);
+            } else if s.on {
                 self.sends.push(s);
             }
         }
@@ -678,10 +703,13 @@ impl Inner {
             t::CONTROL => match role {
                 Role::Local => {
                     self.unkey();
-                    self.untune(id, now);
+                    if let Some((c, _)) = self.tuned_by {
+                        self.untune(c, now); // a guest's too: a CONTROL read in the same pass leaves the radio nothing to notice
+                    }
                     self.unsend(None, now); // a guest's too: the app's control ends for everyone
                     self.lend_over();
                     self.forward(id, &f, now);
+                    self.access = LISTEN; // so a CONTROL right after goes to the radio too, not answered from here
                 }
                 Role::Remote => {
                     if self.holder == Some(Holder::Remote(id)) {
@@ -753,14 +781,14 @@ impl Inner {
                 if let Some(what) = Kind::started(ty, &f.payload) {
                     let on = what != Kind::Js8Auto || f.payload.get(1) != Some(&0);
                     self.sends.retain(|s| s.taken || s.seq != seq); // a number come round: its answer was lost long ago
-                    self.sends.push(Started { id, what, seq, taken: false, on, at: now });
+                    self.sends.push(Started { id, what, seq, taken: false, on, over: false, at: now });
                 }
             }
         }
     }
 
     fn radio_frame(&mut self, f: Frame, now: Instant) {
-        self.send_seen(&f);
+        self.send_seen(&f, now);
         match f.ty {
             t::PING => {
                 self.to_radio(t::PONG, f.seq, &f.payload);
@@ -795,6 +823,11 @@ impl Inner {
                 if self.access == CONTROL {
                     self.replies_off(now);
                 }
+            }
+            // the answer to the page's give-back, which ended every lend as it went: one asked for since stands
+            t::ACCESS if self.access == LISTEN && f.payload[..] == [LISTEN, REASON_GIVEN_BACK] => {
+                self.to_all(&frame(f.ty, f.seq, &f.payload));
+                return;
             }
             t::ACCESS => {
                 self.access = f.payload.first().copied().unwrap_or(LISTEN);
@@ -972,6 +1005,7 @@ impl Hub {
         if g.keyed_by.is_some() && now.saturating_duration_since(g.ptt_at) >= PTT_LAPSE {
             g.unkey();
         }
+        g.unsend_late(now);
         if g.ack.is_some() && !g.closed && g.ping_at.map_or(true, |p| now.saturating_duration_since(p) >= PING_EVERY) {
             g.ping_at = Some(now);
             let token = (now.saturating_duration_since(g.born).as_millis() as u32).to_le_bytes();

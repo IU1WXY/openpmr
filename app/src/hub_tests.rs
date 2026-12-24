@@ -1513,3 +1513,62 @@ fn the_pages_streams_come_back_when_a_lend_ends() {
         }
     }
 }
+
+/// app-next-8, finding 7: a guest gone before its start is answered. The page's own run of that kind stands if the
+/// radio refuses the guest's; taken, or never answered, it is stopped.
+#[test]
+fn a_start_not_answered_when_its_guest_goes_is_stopped_only_once_it_may_run() {
+    let stop = vec![(t::FT8_SEND, vec![0u8, 0, 0, 0])];
+    for (refused, lost, want) in [(true, false, vec![]), (false, false, stop.clone()), (false, true, stop.clone())] {
+        let (c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+        page.send(&hub, t::FT8_SEND, 1, &[1, 0, 0xE8, 3]);
+        radio.serve(&hub);
+        let a = Got::attach(&hub, Role::Remote);
+        a.send(&hub, t::CONTROL, 1, &[1]);
+        hub.tick();
+        radio.serve(&hub);
+        // the page holds nothing here: a lend goes to a guest while nobody has it
+        a.send(&hub, t::FT8_SEND, 2, &[1, 0, 0xE8, 3]);
+        hub.detach(a.id);
+        if lost { lose(&radio); }
+        if refused { radio.refuse = Some((t::FT8_SEND, ERR_BUSY)); }
+        radio.seen.clear();
+        radio.serve(&hub);
+        radio.refuse = None;
+        radio.serve(&hub);
+        c.add(1000);
+        hub.tick();
+        radio.serve(&hub);
+        assert_eq!(ended(&mut radio), want, "refused {refused}, lost {lost}");
+    }
+}
+
+#[test]
+fn the_hubs_sound_stop_never_answered_doesnt_eat_a_later_answer() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    a.send(&hub, t::CONTROL, 1, &[1]);
+    a.send(&hub, t::SUBSCRIBE, 2, &[STREAM_AUDIO, 50, 0, 0]);
+    radio.serve(&hub);
+    hub.detach(a.id);
+    lose(&radio);
+    for _ in 0..255 { page.send(&hub, t::STATE_GET, 3, &[]); }
+    page.send(&hub, t::SUBSCRIBE, 4, &[STREAM_AUDIO, 50, 0, 0]);
+    radio.serve(&hub);
+    assert_eq!(told(&page), Some((4, 50)));
+}
+
+#[test]
+fn a_guests_tune_is_stopped_before_the_page_gives_control_back() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    a.send(&hub, t::CONTROL, 1, &[1]);
+    a.send(&hub, t::TUNER_CTL, 2, &[1]);
+    radio.serve(&hub);
+    radio.seen.clear();
+    page.send(&hub, t::CONTROL, 3, &[0]);
+    page.send(&hub, t::CONTROL, 4, &[1]);
+    radio.serve(&hub);
+    let went: Vec<(u8, u8)> = radio.seen.iter().map(|(_, f)| (f.ty, f.payload[0])).collect();
+    assert_eq!(went, vec![(t::TUNER_CTL, 0), (t::CONTROL, 0), (t::CONTROL, 1)]);
+}
