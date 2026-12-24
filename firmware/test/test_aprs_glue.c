@@ -66,6 +66,9 @@ uint32_t env_tot_ms(void) { return tot_ms; }
 void env_push(const uint8_t *f, uint16_t n) { pushes++; memcpy(pushed, f, n); pushed_n = n; }
 bool env_fm_path(void) { return fm_path != 0; }
 uint32_t env_freq(void) { return freq; }
+static int bt_ok = 1, bt_asks, kiss_bt;         /* bt-cat-ask: the owner's allow; a KISS byte from Bluetooth runs */
+int Pmr171Bt_Allowed(void) { bt_asks += !bt_ok; return bt_ok; }
+int Pmr171Bt_KissHeld(void) { return kiss_bt && !Pmr171Bt_Allowed(); }
 static int refusals, refused_port = -1, refused_seq = -1;
 void env_refused(int port, uint8_t seq) { refusals++; refused_port = port; refused_seq = seq; }
 /* what a reset leaves: the TX mark in RAM and the setting as saved. The save runs as UiDriver_AutoSave's does:
@@ -569,6 +572,35 @@ int main(void)
     pass(1000);
     CHECK(requests == r7 && kq_n == 0 && kiss_ctl_drops == 3, "control: taken before the key-up, dropped there");
     ctl_port = -1;
+
+    /* bt-cat-ask: a frame or a setting from Bluetooth waits for the owner's allow; USB's never does */
+    bt_ok = 0;
+    bt_asks = 0;
+    const uint16_t pre_was = acc_pre;
+    struct kiss_settings kb = { .txdelay = (uint8_t)(acc.txdelay == 20 ? 30 : 20), .persist = 63, .slottime = 10, .txtail = 0, .duplex = 0 };
+    const struct kiss_settings acc_was = acc;
+    kiss_bt = 1;
+    CHECK(Pmr171Aprs_KissAccess(&kb) == 1, "bluetooth: a KISS setting is held");
+    CHECK(bt_asks == 1 && acc_pre == pre_was && !memcmp(&acc, &acc_was, sizeof acc), "bluetooth: a KISS setting asks and sets nothing");
+    CHECK(Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == OPE_LISTEN_ONLY && kq_n == 0 && bt_asks == 2, "bluetooth: a KISS frame asks and queues nothing");
+    pmr171_kiss_tnc = 0;
+    CHECK(Pmr171Aprs_KissAccess(&kb) == 0, "bluetooth: KISS TNC off, a setting is dropped, not held");
+    CHECK(Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == OPE_TX_REFUSED && bt_asks == 2, "bluetooth: KISS TNC off, nothing to ask");
+    pmr171_kiss_tnc = 1;
+    kiss_bt = 0;
+    pass(1000);
+    CHECK(requests == r7, "bluetooth: nothing keyed");
+    busy = 1;
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && bt_asks == 2, "bluetooth: USB's frame is taken with no question");
+    Pmr171Aprs_KissClosed(0);
+    const uint32_t cd = kiss_close_drops;
+    kiss_close_drops = 0;
+    CHECK(cd == 1 && kq_n == 0, "bluetooth: USB's frame gone again");
+    bt_ok = 1;
+    kiss_bt = 1;
+    CHECK(Pmr171Aprs_KissAccess(&kb) == 0 && acc.txdelay == kb.txdelay, "bluetooth: allowed, the setting is taken");
+    CHECK(Pmr171Aprs_KissAccess(&acc_was) == 0 && !memcmp(&acc, &acc_was, sizeof acc) && acc_pre == pre_was, "bluetooth: and put back");
+    kiss_bt = 0;
 
     /* finding 2: a port closing (the glue's port_closed: DTR, USB gone, the idle drop, Bluetooth's
      * DISCONNECT) drops its queued frame and ends its send; another port's are left alone */

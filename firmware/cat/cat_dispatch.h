@@ -77,6 +77,10 @@ struct cat_radio_ops {
     void    (*hop_set)(uint8_t on);
     /* 0x25: the display to both (0), the spectrum only (1) or the waterfall only (2), the stock's Spectrum Type */
     void    (*spec_type)(uint8_t type);
+    /* bt-cat-ask: 1: the owner allowed this Bluetooth connection on the radio; 0: not (yet), and the radio
+     * asks unless it asks already or was just refused. NULL: never allowed. Only for what changes something. */
+    int     (*bt_allowed)(void);
+    int     (*tune_busy)(void);           /* 1: a tune runs, so any TUNE press only stops it; NULL: none runs */
     void    (*chan_mode)(uint8_t chan);   /* 0x42: 0 VFO mode, 1 channel mode (stock: the AF key's long press); never in TX */   /* 0x54: sets the region setting (-1 reads it), returns it; NULL: kept here only */
 };
 
@@ -212,6 +216,20 @@ enum cat_model { CAT_MODEL_PMR171 = 0, CAT_MODEL_TBR119, CAT_MODEL_Q900,
 /* 0x1D data byte -> stock band index for a board model, CAT_BAND_NONE when the
  * model has no such band. */
 uint8_t cat_band_from_wire(enum cat_model m, uint8_t n);
+
+/* bt-cat-ask: what each handler (0x00-0x67, after the stock's remap) does, so a frame from Bluetooth that
+ * changes, stores, keys, tunes or switches off waits for the owner's allow. A handler with no kind (0) counts
+ * as one that changes; test_btcat fails on it, and on a kind that says less than its handler does. */
+enum cat_kind {
+    CAT_K_NONE = 0,   /* not listed: a mistake, held as CAT_K_SET */
+    CAT_K_READ,       /* answers, changes nothing */
+    CAT_K_ECHO,       /* no handler here: the echo, or nothing */
+    CAT_K_GETSET,     /* d0 0 or no data reads, else sets */
+    CAT_K_SET,        /* changes, stores, keys or switches off */
+    CAT_K_TUNE,       /* the TUNE key: as SET, but a press that stops a tune always passes */
+    CAT_K_UNKEY       /* TX off: always passes */
+};
+enum cat_kind cat_kind_of(uint8_t handler);
 
 struct cat_ctx {
     const struct cat_radio_ops *ops;

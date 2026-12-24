@@ -22,7 +22,9 @@ static int checks, failed;
 struct stub_ts ts;
 struct stub_df df;
 /* the tune's CW carrier (#27): the mode set and given back, the filter path kept */
+#ifndef TUNEOFF   /* test_tuneoff.c takes this file with the PTT stop, the sweep and the PTT handler as they are */
 void RadioManagement_SetDemodMode(uint8_t m) { ts.dmod_mode = m; }
+#endif
 void UiDriver_UpdateDisplayAfterParamChange(void) {}
 void AudioDriver_SetProcessingChain(uint8_t m, bool r) { (void)m; (void)r; }
 uint16_t AudioFilter_GetFilterModeFromDemodMode(uint8_t m) { (void)m; return 0; }
@@ -43,6 +45,7 @@ uint32_t RadioManagement_GetTXDialFrequency(void)   /* as radio_management.c: in
 {
     return ts.txrx_mode != TRX_MODE_TX && split ? tx_dial : df.tune_new;
 }
+#ifndef TUNEOFF
 bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the TX VFO's dial (split) plus XIT */
 {
     if (on && refuse_n) { refuse_n--; refusals++; return false; }   /* refused: RX as it was */
@@ -51,6 +54,7 @@ bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the 
     if (on) { keyups++; keyed_hz = df.tune_new; }
     return on;
 }
+#endif
 uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
 static uint8_t step_kept;                                  /* tuner-floor: the kept step */
 uint8_t RadioManagement_PowerStepSet(void) { return step_kept; }   /* UHSDR levels: a tune at the lowest level, as before */
@@ -61,13 +65,20 @@ static int watts_on;                                       /* the band runs on w
 int Pmr171EepromCal_PwrWOn(uint32_t f) { (void)f; return watts_on; }
 static uint16_t watts_floor;
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t f, uint8_t fl) { (void)f; return fl ? watts_floor : 0u; }
+#ifndef TUNEOFF
 bool Board_PttDahLinePressed(void) { return false; }
+#endif
 static int mic_stop;   /* the PTT press that stopped a send (pmr171_pttstop_glue.c), whose line reads as up */
+#ifndef TUNEOFF
 _Bool Pmr171PttStop_Taken(void) { return mic_stop != 0; }
+_Bool Pmr171PttStop_ProgramStops(void) { return 0; }   /* a program's PTT off over a tune: test_tuneoff.c */
+#endif
 static int dit;   /* Aram's review of #233, point 1: the dit paddle's line */
 bool Board_DitLinePressed(void) { return dit != 0; }
 static int cat_ptt;   /* Aram's review of #233, point 4: CAT's PTT, a hold that can appear mid key-up */
+#ifndef TUNEOFF
 bool CatDriver_CatPttActive(void) { return cat_ptt != 0; }
+#endif
 static uint8_t keyup_by = TXSW_BY_LINE;   /* point 2: the tag radio_management.c latched at the key-up */
 uint8_t RadioManagement_KeyUpBy(void) { return keyup_by; }
 int32_t Pmr171UiKeys_XitHz(void) { return xit; }
@@ -83,8 +94,10 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
     return hz == refuse_hz ? TXP_REFUSED_TX_LOCK : TXP_OK;
 }
 int Pmr171TxProtect_KeyUp(void) { return TXPR_OK; }
+#ifndef TUNEOFF
 const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
 void Pmr171SwrSweep_PowerOff(void) { }
+#endif
 void Pmr171MainView_TunerIcon(void) { }
 int Pmr171Codec_BusFree(void) { return 1; }
 int Pmr171ChanUi_TxOff(void) { return 0; }   /* chan-txoff (#251): no channel with its TX off here */
@@ -609,6 +622,38 @@ int main(void)
     ts.txrx_mode = TRX_MODE_RX;
     for (unsigned i = 0; i < 200u; i++) tick();
     CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "that TX over: the ended tune doesn't come back");
+    /* review-app-next-1, finding 1: a start waits for its tick; a TX that comes up before that tick (a PTT, or
+     * UHSDR's own TUNE carrier) drops it, and the tune never keys by itself after that TX's unkey */
+    for (unsigned k = 0; k < 2u; k++) {
+        reset(0);
+        pmr171_tuner_on = 1;
+        tick();
+        (void)Pmr171Tuner_Key(1);
+        CHECK(start_req && !pend_start, "the TUNE key's start waits for its tick");
+        ts.txrx_mode = TRX_MODE_TX;
+        ts.tune = k != 0u;
+        now_ms += 10u;
+        const char *const said = Pmr171Tuner_Tick(now_ms);
+        CHECK(said && !strcmp(said, tun_result_text(TUN_RES_PTT)), "a TX before the start's tick: the PTT's message");
+        CHECK(!start_req && !Pmr171Tuner_Busy() && end_res_now(NULL, NULL) == TUN_RES_PTT, "a TX before the start's tick: the start dropped, ended as PTT");
+        for (unsigned i = 0; i < 300u; i++) tick();
+        CHECK(ts.txrx_mode == TRX_MODE_TX && ts.tune == (k != 0u), "that TX goes on as it was");
+        ts.txrx_mode = TRX_MODE_RX;
+        ts.tune = 0;
+        for (unsigned i = 0; i < 500u; i++) tick();
+        CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "that TX over: the tune doesn't key by itself");
+    }
+    /* auto tune's start has no such wait (its own tick starts it), and a TX that comes up while its relays are being
+     * set drops it the same way */
+    auto_reset(TXSW_BY_LINE);
+    auto_tx(3.0f, 6u);
+    CHECK(auto_unkey() && pend_start && !start_req && keyups == 0u, "auto tune's start pending after the unkey");
+    keyup_by = TXSW_BY_CAT;
+    auto_tx(3.0f, 300u);
+    CHECK(!Pmr171Tuner_Busy() && !ts.tune && ts.txrx_mode == TRX_MODE_TX, "a TX before auto tune's key-up: its start dropped");
+    ts.txrx_mode = TRX_MODE_RX;
+    for (unsigned i = 0; i < 500u; i++) tick();
+    CHECK(keyups == 0u && !Pmr171Tuner_Busy() && !auto_pend, "that TX over: auto tune doesn't key by itself");
     /* the dit paddle pressed in a tune's gap, before its CW is up: PTT */
     reset(0);
     pmr171_tuner_on = 1;

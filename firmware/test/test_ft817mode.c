@@ -164,6 +164,7 @@ int main(void)
     CHECK(bc == 1 && resp[0] == 0x00);
     CHECK(ts.dmod_mode == DEMOD_AM && set_mode_calls == 1 && display_calls == 1);
     reset(DEMOD_USB, TRX_MODE_RX);
+    ts.cw_lsb = true;   /* review-345-adds: the command clears it, not reset() */
     ft817_cmd(FT817_MODE_SET, 0x03);
     /* CW has no side on the PMR-171 (2550ff9c): CW-R is taken as CW */
     CHECK(resp[0] == 0x00 && ts.dmod_mode == DEMOD_CW && ts.cw_lsb == false);

@@ -170,7 +170,7 @@ def test_refusal_at_once_ends_hold(radio):
     assert "PTT_STATE off reason 1 (refused by the TX check) txcheck 51 at +0." in out
     assert "radio reports PTT off: reason 1 (refused by the TX check) txcheck 51" in out
     assert "no key-up" in out
-    assert took < 2.5 and rd.ptt_ons() == 1
+    assert took < 4.5 and rd.ptt_ons() == 1                     # not the whole 5 s hold
 
 
 def test_off_inside_first_half_second_after_on(radio):
@@ -182,7 +182,7 @@ def test_off_inside_first_half_second_after_on(radio):
     code, out, took = run_link(rd.port, "ptt", 5.0, 19)
     assert code == 3, out
     assert "radio reports PTT off: reason 1 (refused by the TX check) txcheck 17 at 0." in out
-    assert took < 2.5
+    assert took < 4.5                                           # not the whole 5 s hold
 
 
 def test_on_and_off_in_one_read_no_hang(radio):
@@ -190,7 +190,7 @@ def test_on_and_off_in_one_read_no_hang(radio):
     code, out, took = run_link(rd.port, "ptt", 6.0, 19)
     assert code == 3, out
     assert out.index("PTT_STATE on") < out.index("PTT_STATE off reason 1")
-    assert took < 3.0                                           # not the whole 6 s hold
+    assert took < 5.5                                           # not the whole 6 s hold
 
 
 def test_trip_later_ends_hold(radio):

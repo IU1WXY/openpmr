@@ -59,7 +59,7 @@ void UiDriver_TextMsgPutChar(char c) { (void)c; }
 void UiDriver_TextMsgClear(void) {}
 void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; }
-int Pmr171Oproto_InControl(int p) { (void)p; return 1; }
+int Pmr171Oproto_InControl(int p) { return p >= 0 && p < 2; }   /* as the real one: no port (-1) holds nothing */
 int Pmr171Oproto_MenuPort(void) { return 0; }
 bool Pmr171Oproto_PttActive(void) { return false; }
 void Pmr171Ft8_StationText(char *b, size_t n) { snprintf(b, n, "Q9ABC FN84"); }
@@ -90,6 +90,7 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171PttPin_Raw(l) line_ptt
 #define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() 0
+#define Pmr171Tuner_Asked() 0
 #define Pmr171SwrSweep_Running() 0
 #define RadioManagement_Tune(x) (x)
 #define Pmr171Tuner_CwHeld() false
@@ -253,6 +254,36 @@ int main(void)
         }
         CHECK(!bad, "%s, %s: the over isn't whole after %d of %d stops", row[i].name, wait ? "3 s on" : "at once", bad, tot);
         CHECK(!late && !again, "%s: TX on 100 ms after the stop %d, keyed again %d", row[i].name, late, again);
+    }
+    /* A-CALL's calls through the real keyer, three in a row: nothing A-CALL reads as the operator's comes of our own
+     * elements, the break-in delay or the TX's end, at its shortest and longest */
+    for (int k = 0; k < 2; k++) for (int w = 12; w <= 40; w += 28) for (int dl = 0; dl <= 50; dl += 50) {
+        setup(k ? CW_KEYER_MODE_STRAIGHT : CW_KEYER_MODE_IAM_B);
+        ts.cw_keyer_speed = (uint8_t)w; ts.cw_rx_delay = (uint8_t)dl; CwGen_Init();
+        const uint32_t p0 = Pmr171Ptt_Presses();
+        const int u0 = ups;
+        uint32_t len[3], tail = 0;
+        int seen = 0;
+        (void)Pmr171CwText_TakeDrop();
+        for (int c = 0; c < 3; c++) {
+            on_ms = 0;
+            const int rc = Pmr171CwText_Send(-1, 1, OPROTO_TS_NOW, (const uint8_t *)"CQ DE VE1XYZ K", 14);
+            CHECK(rc == 0, "A-CALL's call %d refused: %d", c, rc);
+            uint32_t end = 0;
+            for (const uint32_t t = now_ms; now_ms - t < 40000 && (Pmr171CwText_Busy() || ts.ptt_req || ts.txrx_mode == TRX_MODE_TX);) {
+                pass();
+                seen += Pmr171CwText_TakeDrop() || Pmr171Ptt_Presses() != p0 || Board_PttDahLinePressed() || Board_DitLinePressed();
+                if (Pmr171CwText_Busy()) end = now_ms;
+            }
+            tail = now_ms - end;
+            len[c] = on_ms;
+            run(2000);
+            seen += Pmr171CwText_TakeDrop() || Pmr171Ptt_Presses() != p0;
+        }
+        CHECK(seen == 0, "%d wpm, break-in %d, keyer %d: our own call read as a press or a drop, %d times", w, dl, k, seen);
+        CHECK(ups == u0 + 3 && ts.txrx_mode == TRX_MODE_RX && len[0] > 1000 && abs((int)(len[1] - len[0])) <= 20 && abs((int)(len[2] - len[0])) <= 20,
+              "%d wpm, break-in %d, keyer %d: %d key-ups, %u %u %u ms of CW", w, dl, k, ups - u0, (unsigned)len[0], (unsigned)len[1], (unsigned)len[2]);
+        CHECK(dl ? tail > 1600 : tail < 400, "%d wpm, break-in %d, keyer %d: TX held %u ms after the last element", w, dl, k, (unsigned)tail);
     }
     /* a program's PTT (CAT, the FT-817 driver, RTS) over each: the send ends, and TX is the program's */
     for (int macro = 0; macro < 2; macro++) {

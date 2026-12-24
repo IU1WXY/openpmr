@@ -40,6 +40,10 @@ int     Pmr171Bt_MicAsking(void);
 void    Pmr171Bt_MicShown(uint32_t now);
 int     Pmr171Bt_MicAnswer(int allow, uint32_t press_ms, int hold, uint32_t now);
 void    Pmr171Bt_MicDrop(void);
+/* bt-cat-ask: the same prompt and allow for CAT and KISS from Bluetooth. Allowed: 1 once the owner allowed this
+ * connection; else 0, and the radio asks. KissHeld: 1 while a KISS byte from Bluetooth runs without it. */
+int     Pmr171Bt_Allowed(void);
+int     Pmr171Bt_KissHeld(void);
 /* firmware/cat's A5 parser on CAT_IF_BT (pmr171_cat_glue.c): 1 while in a frame. */
 int     Pmr171Cat_BtFeed(uint8_t b);
 void    Pmr171Cat_BtGone(void);   /* the module's DISCONNECT: a CAT key-up on Bluetooth ends */
