@@ -212,9 +212,12 @@
     }
     const text = bits.map(b => b[0]).join('');
     // the radio stops at 159 bytes, after a whole character: an accented letter is two in UTF-8 (an older radio sent it
-    // as one byte that isn't UTF-8, read as U+FFFD)
+    // as one byte that isn't UTF-8, read as U+FFFD), and ends such a text on "..." (an older one doesn't)
     const says = heard => {
       const cut = heard.replace(/[\x80-\xff]/g, '**').length >= O.JS8_TEXT_MAX - 1;
+      return isText(heard, cut) || (cut && heard.endsWith('...') && isText(heard.slice(0, -3), true));
+    };
+    const isText = (heard, cut) => {
       let at = new Set([0]);
       for (const [, forms] of bits) {
         const next = new Set();

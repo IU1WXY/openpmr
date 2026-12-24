@@ -41,6 +41,16 @@ test('two frames that are not first ones, near each other in one slot, are kept 
   assert.equal(j.open.length, 0);
 });
 
+test("a message longer than the radio keeps ends on its mark, and the app shows it whole", () => {
+  const parts = [], n = words.n, at = [];
+  for (let i = 0; at.length < 40 && i < n; i++) if (/^[A-Z]{5}$/.test(words.word(i))) at.push(i);
+  for (const i of at) parts.push({ i, sep: true });
+  const text = at.map(i => words.word(i) + ' ').join('');   // 240 characters
+  for (const cut of [text.slice(0, 156) + '...', text.slice(0, 159)]) assert.equal(J.whole(parts, M(17, cut), words), text, cut.slice(-8));
+  assert.equal(J.whole(parts, M(17, text.slice(0, 120) + '...'), words), null, 'a mark where nothing was cut is not of these words');
+  assert.equal(J.whole(parts, M(17, text.slice(0, 150) + 'WRONG ...'), words), null, 'nor are other words');
+});
+
 // JS8Call's own frames and what it reads back (tools/js8/msg_ref.py)
 const CMD = { MSG: 9, 'MSG TO:': 10, QUERY: 11, 'QUERY CALL': 13, CMD: 24, INFO: 17, GRID: 15 };
 const checked = fs.readFileSync(path.join(__dirname, '../../firmware/test/data/js8_checked.txt'), 'utf8').trim().split('\n').map(l => l.split('|'));
