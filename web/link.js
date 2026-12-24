@@ -144,7 +144,7 @@
         const its = err ? f.about_type === x.type : x.replies.includes(fr.type) || fr.type === T.ACCESS;
         if (its && err && x.late && seq === x.seq) { x.refused = true; over.push(x); continue; }
         if (its && ((seq === x.seq && x.late && fr.type !== T.ACCESS) || x.offs.includes(seq))) x.answered = true;
-        if (gone || (fr.type === T.PONG && x.at < this.pingAt)) x.past = true;
+        if (gone || (fr.type === T.PONG && x.at < this.pingAt && f.token === (this.pingAt >>> 0))) x.past = true;
         if ((x.answered || (x.late && x.past)) && (x.brief || idleOf(x, fr.type, f))) over.push(x);
       }
       if (!over.length) return;

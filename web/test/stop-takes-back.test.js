@@ -508,3 +508,15 @@ for (const id of ['nbems', 'text', 'olivia']) test('hub, ' + id + ': sent again 
   h.report(id, false);
   assert.equal(h.sending(), false);
 });
+
+test('page, ft8: a PONG shows the radio has read past a late start only when its PING went out after the start', async () => {
+  const c = PAGES.ft8, p = await connect(c), s = p.w.s; let t = 10000;
+  s.now = () => t; s.pttTick();   // a PING before the start, answered late
+  t = 11000; s.replyMs = 5; c.press(p); await settle(); await wait(20); await settle();
+  t = 13000; s.pttTick();
+  const [before, after] = p.w.sent(T.PING).map(x => x.f.token);
+  p.w.push(T.PONG, { token: before }); p.w.push(...c.off); await settle();
+  assert.equal(p.hub.sending(), true);
+  p.w.push(T.PONG, { token: after }); p.w.push(...c.off); await settle();
+  assert.equal(p.hub.sending(), false);
+});
