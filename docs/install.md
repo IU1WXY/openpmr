@@ -57,9 +57,14 @@ Going back to a build before store-v3, then updating again, changes settings wit
 
 A key slot you clear or change keeps its old bytes readable in flash for a while: in the store's log and its older copy in 12-13 until the store is next copied and the old sector erased, and in 10-11 until a later build reuses them. Anyone with the radio open and an SWD probe could read them.
 
-The bootloader erases from sector 1 up to the sector holding the file's last byte, so a bigger file erases more. A file over 1,703,936 bytes would also erase sectors 14 and 15. `tools/make-update.py` refuses anything past sector 9.
+The bootloader erases from sector 1 up to the sector holding the file's last byte, so a bigger file erases more. A file over 1,703,936 bytes would also erase sectors 14 and 15. `tools/make-update.py` refuses anything past sector 11.
 
-Layout 11, the build after the one that brought in the combined store: the firmware may fill flash sectors 1-11, up to 1,441,792 bytes, and sectors 10-11 no longer hold settings. Install the release with the combined store (sectors 12-13) first and let it start once: it moves your settings and key slots into 12-13. A layout-11 build put straight onto a radio still on the older store starts with default settings and empty key slots (the channels still move over). By cable, the web app and `pmr171 fw` refuse that and say why, and they send an image past sector 9 only to a radio whose firmware reports that its writer takes sectors 1-11 (`docs/protocol.md`, bit 31). By USB stick nothing can check: restore the settings from the app's backup and type the keys again.
+Bigger firmware (flash layout 11): the firmware may fill flash sectors 1-11, up to 1,441,792 bytes. Releases up to 0.1.0-test.13 keep the settings and key slots in sectors 10-11; a later release moves them to sectors 12-13 the first time it starts. The release notes say when a file reaches past sector 9 (1,179,648 bytes), and which release to install first.
+
+- Coming from 0.1.0-test.13 or older: install the release that moves the settings, start it once, then install the bigger one. A file that ends in sector 9 moves them itself and needs no step between.
+- By cable, the web app and `pmr171 fw` refuse a bigger file while the radio's firmware can't write it or its settings haven't moved, and so does the radio.
+- By USB stick, the radio's own updater writes without looking. A bigger file put straight over 0.1.0-test.13 or older erases the settings and keys. The channels stay. The first start then shows "OLD SETTINGS AND KEYS LOST" and "TX LOCK OFF: RESTORE BACKUP": restore the settings from the app's backup, turn TX lock on again if you use it, and type the keys again. The app asks before it makes such a stick.
+- The app's other path, the chip's own USB updater, writes files up to the end of sector 9 only and reads back only that much, so it can't write a bigger firmware or put one back. Use the cable update or the stick.
 
 ## If it fails
 
