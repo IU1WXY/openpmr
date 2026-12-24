@@ -259,6 +259,23 @@ static void test_range(void)
         }
 }
 
+/* the first 96 KB of the arena have no data cache (the radio's DMA memory, pmr171_fdv700.c): what a candidate's steps
+ * read over and over lies after them */
+static void test_places(void)
+{
+    for (int m = 0; m < 2; m++) {
+        struct fx *const e = open_mode((enum fx_mode)m, 0, 0);
+        int seen = 0;
+        for (int b = 0; b < nblk; b++) {
+            if (blk[b].n != sizeof(struct fxd)) continue;
+            seen++;
+            CHECK(blk[b].at >= 96u * 1024u, "%s: the filter and tone tables at %zu", m ? "FT4" : "FT8", blk[b].at);
+        }
+        CHECK(seen == 1, "found");
+        shut(e);
+    }
+}
+
 int main(void)
 {
     CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK, "arena");
@@ -267,6 +284,7 @@ int main(void)
     test_give_up();
     test_hurry();
     test_range();
+    test_places();
     printf("test_fxdec: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

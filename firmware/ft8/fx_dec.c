@@ -112,10 +112,15 @@ COLD static void *take(struct taker *t, int bytes)
 COLD struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *c)
 {
     struct taker t = { a, owner, false };
+    /* the ring, read in order, goes where the cache is not (the arena's first 96 KB, pmr171_fdv700.c); the filters and the
+     * tone tables in struct fxd, the FFT and the rest after it */
+    const int blocks = c->ft4 ? 480 : 488;
+    int8_t *const ring = take(&t, blocks * FXD_BLOCK * 2);
     struct fxd *const d = take(&t, sizeof *d);
-    if (!d) return NULL;
+    if (!ring || !d) return NULL;
     memset(d, 0, sizeof *d);
     d->c = *c;
+    d->ring = ring; d->blocks = blocks;
     d->n = c->ft4 ? 144 : 480;
     d->nn = c->ft4 ? FT4_NN : FT8_NN;
     d->nt = c->ft4 ? 4 : 8;
@@ -132,12 +137,9 @@ COLD struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *
     const int wide = d->b1 - d->b0 + 1, chunks = c->ft4 ? 1 : 2;
     d->cols = (wide + chunks - 1) / chunks + 2 * (d->nt - 1);
     d->phase = 0; d->sign = 1;
-    /* tables and the FFT first is where the cache is not (pmr171_fdv700.c); the ring, read in order, goes there */
-    d->blocks = c->ft4 ? 480 : 488;
     size_t fl = 0;
     kiss_fft_alloc(d->n, 0, NULL, &fl);
     const int cf = (int)sizeof(struct cf), map = d->rows * d->cols;
-    d->ring = take(&t, d->blocks * FXD_BLOCK * 2);
     d->scale = take(&t, d->blocks * (int)sizeof(float));
     d->tw = take(&t, 2 * d->n * cf);
     d->pul = take(&t, d->n * (int)sizeof(int32_t));
