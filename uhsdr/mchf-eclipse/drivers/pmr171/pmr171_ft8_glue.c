@@ -37,7 +37,7 @@
 #include "pmr171_olivia_glue.h"
 #include "pmr171_wspr_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 
-#define FT8_SLICE   (4u * 480000u)   /* decode steps (fx_dec.c) go on this long a pass, CPU cycles: 4 ms, then the one under way ends */
+#define FT8_SLICE   (2u * 400000u)   /* decode steps (fx_dec.c) go on this long a pass, CPU cycles: 2 ms at 400 MHz, then the one under way ends */
 #define FT8_DRAIN   2048u       /* samples a pass at most: 170 ms at 12 kHz */
 #define FT8_PART    400u        /* FT8_LIST line bytes a frame */
 

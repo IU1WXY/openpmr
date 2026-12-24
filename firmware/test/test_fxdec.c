@@ -367,6 +367,36 @@ static void test_beside(void)
     }
 }
 
+/* a radio short of time in a crowded band: what the first pass has found is given while a reply still goes out in time, half
+ * of fx_run_late_ms into the next slot, and the rest of the list still comes */
+static void test_in_time(void)
+{
+    for (int m = 0; m < 2; m++) {
+        const uint32_t per = fx_period_ms((enum fx_mode)m);
+        struct fx *const e = open_mode((enum fx_mode)m, 0, 0);
+        clear_air();
+        for (int i = 0; i < 24; i++) {
+            char t[FX_TEXT_LEN];
+            snprintf(t, sizeof t, "CQ K1A%c%c FN42", 'A' + i / 26, 'A' + i % 26);
+            add_air((enum fx_mode)m, t, 300.0f + 95.0f * (float)i, (double)(i * 7 % 13));
+        }
+        int first = -1, when = -1, parts = 0, all = -1;
+        for (uint32_t t = 0; t < 2 * per - 2000 && all < 0; t += 20) {
+            static const float quiet[240];
+            const int64_t ms = 1000 * (int64_t)per + t;
+            fx_feed(e, t < per ? air + t * 12u : quiet, 240, ms);
+            for (int k = 0; k < (parts ? 8 : 3) && all < 0 && (fx_poll(e, ms, NULL) & FX_EV_DECODE); k++) {
+                const int r = fx_decode_step(e, 1);
+                if (r == FX_DECODE_PART) { parts++; when = (int)t - (int)per; (void)fx_list(e, &first); }
+                else if (r >= 0) all = r;
+            }
+        }
+        CHECK(parts == 1 && when > 0 && when < (int)per / 20 - 50, "%s: told once, in time for a reply: %d times, %d ms into the next slot", m ? "FT4" : "FT8", parts, when);
+        CHECK(first >= 8 && first < 24 && all == 24, "%s: part of the list (%d), and all of it later (%d)", m ? "FT4" : "FT8", first, all);
+        shut(e);
+    }
+}
+
 int main(void)
 {
     CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK, "arena");
@@ -378,6 +408,7 @@ int main(void)
     test_places();
     test_full();
     test_beside();
+    test_in_time();
     printf("test_fxdec: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

@@ -339,6 +339,8 @@ static int decode_steps(struct fx *e, int steps, bool whole)
     if (e->hold && !whole && !e->hurry && waits(e)) return FX_DECODE_MORE;
     e->hold = false;
     for (; steps > 0 && !e->hurry; steps--) {
+        /* a reply starts period / 20 into the slot at the latest it waits for the list: what there is, the strongest first */
+        if (e->cfg.parts && !e->part && !waits(e) && e->pos >= e->period / 25) { e->part = true; return FX_DECODE_PART; }
         const enum fxd_rc r = fxd_step(e->d);
         if (r == FXD_HIT) fxd_take(e->d, list_hit(e, fxd_hit(e->d)));
         else if (r == FXD_PASS) {

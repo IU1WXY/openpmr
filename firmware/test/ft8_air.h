@@ -199,6 +199,26 @@ static void test_ft8_slow_link(void)
     pmr171_ft8_mode = 0; pass(50);
 }
 
+/* how long the main loop is kept by one pass of the decode: steps of half a ms, 400,000 cycles a ms */
+static void test_ft8_slice(void)
+{
+    static struct air_sig x[60];
+    uint8_t clock;
+    uint32_t ms, cycles;
+    const int64_t s = air_open(0);
+    air_many = 12; air_when = s; air_script = air_dozen;
+    air_until(s, 13000);
+    stub_cycles = 200000u;
+    air_until(s + 1, 3000);
+    stub_cycles = 0;
+    (void)Pmr171Ft8_State(&clock, &ms, &cycles);
+    CHECK(cycles >= 400000u && cycles <= 1200000u, "a pass gives the decode 2 ms, and the step under way ends: %u cycles", (unsigned)cycles);
+    air_until(s + 2, 0);
+    (void)air_dozen(s, 0, x);
+    air_told_once("in short slices", s, 13);
+    pmr171_ft8_mode = 0; pass(50);
+}
+
 /* 55 stations in a slot, 50 Hz apart, one of them to us: five more than the list holds. The first time finds a line that
  * went; picked on the screen, the same slot keeps it */
 static int air_crowd(int64_t slot, int sends, struct air_sig *s)

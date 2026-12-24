@@ -1173,6 +1173,7 @@ int main(void)
     test_key_ups();
 #endif
     test_ft8_told();
+    test_ft8_slice();
     test_ft8_lost_slot();
     test_ft8_slow_link();
     test_ft8_full();
