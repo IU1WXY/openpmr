@@ -257,3 +257,73 @@ test('ERROR 17 has its own text, not only a code', () => {
   assert.equal(typeof O.ERRORS[17], 'string');
   assert.match(O.ERRORS[17], /too big/);
 });
+
+// The browser's AudioContext as far as its state goes: running, suspended from outside, closed for good
+function browser(f) {
+  const made = [];
+  f.p.env.context = () => {
+    const c = Object.assign({}, f.ctx, { state: 'suspended', to(s) { c.state = s; if (c.onstatechange) c.onstatechange(); },
+      resume: () => c.state === 'closed' ? Promise.reject(new Error('Cannot resume a closed AudioContext')) : Promise.resolve(c.to('running')),
+      suspend: () => c.state === 'closed' ? Promise.reject(new Error('Cannot suspend a closed AudioContext')) : Promise.resolve(c.to('suspended')) });
+    made.push(c);
+    return c;
+  };
+  return made;
+}
+
+test('the browser stopping the sound by itself is said, and its going on again; a pause of the radio\'s still shows', async () => {
+  const f = fakes(50), made = browser(f), notes = [];
+  await f.p.start(f.session);
+  f.p.onstate = (s, note) => notes.push([s, note]);
+  made[0].to('suspended');
+  f.handlers.audio({ counter: 1, format: 2, samples: new Uint8Array(4) });   // the radio sends on: that is no sound here
+  f.handlers.subscribed({ stream: O.Stream.AUDIO, rate: 50 });
+  made[0].to('interrupted');
+  assert.deepEqual([...new Set(notes.map(String))], ['on,' + A.SILENT]);
+  notes.length = 0;
+  made[0].to('running');
+  f.handlers.subscribed({ stream: O.Stream.AUDIO, rate: 0 });
+  made[0].to('suspended'); made[0].to('running');
+  assert.deepEqual(notes.map(n => n[1]), [A.PLAYING, A.PAUSED, A.SILENT, A.PAUSED]);
+  notes.length = 0;
+  await f.p.stop(f.session);
+  assert.deepEqual(notes, [['off', '']], 'its own Stop says nothing of the browser');
+  assert.match(A.SILENT, /Stop, then Play/);
+});
+
+test('a context the browser closed: the sound is said to have stopped, and the next Play makes a new one', async () => {
+  const f = fakes(50), made = browser(f), notes = [];
+  let nodes = 0;
+  f.p.env.node = () => { nodes++; return { port: { postMessage: m => f.posts.push({ m }) }, connect: g => g }; };
+  await f.p.start(f.session);
+  f.p.onstate = (s, note) => notes.push([s, note]);
+  made[0].to('closed');
+  assert.deepEqual(notes, [['on', A.SILENT]]);
+  await f.p.stop(f.session);
+  await f.p.start(f.session);
+  assert.deepEqual([made.length, nodes, notes[notes.length - 1]], [2, 2, ['on', A.PLAYING]]);
+  notes.length = 0;
+  made[0].to('closed');                                          // the old one's word is nobody's
+  assert.deepEqual(notes, []);
+  made[1].to('closed'); f.p.closed();                            // the link closing meets a closed context too
+  assert.equal(f.p.state, 'off');
+  await f.p.start(f.session);
+  assert.deepEqual([made.length, f.p.state], [3, 'on']);
+});
+
+// The test above presses Stop before the start has asked the radio; here the radio has been asked and has not answered
+test('Stop pressed while the radio has the start and has not answered it: the answer does not start the sound', async () => {
+  const f = fakes(50), states = [], h = held();
+  const sub = f.session.subscribe;
+  f.session.subscribe = (s, r) => { const sent = sub(s, r); return r ? h.p.then(() => sent) : sent; };
+  f.p.onstate = s => states.push(s);
+  const starting = f.p.start(f.session);
+  for (let i = 0; i < 50 && !f.subs.length; i++) await Promise.resolve();
+  assert.deepEqual([f.subs, f.p.state], [[[O.Stream.AUDIO, 1]], 'starting']);
+  await f.p.stop(f.session);
+  h.open(); await starting;
+  assert.deepEqual([states, f.subs], [['starting', 'off'], [[O.Stream.AUDIO, 1], [O.Stream.AUDIO, 0]]]);
+  const n = f.posts.length;
+  f.handlers.audio({ counter: 1, format: 2, samples: new Uint8Array(4) });
+  assert.equal(f.posts.length, n, 'and no frame plays');
+});
