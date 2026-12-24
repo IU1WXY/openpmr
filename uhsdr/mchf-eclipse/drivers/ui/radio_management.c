@@ -1630,6 +1630,34 @@ static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
 }
 #endif
 
+/**
+ * @brief waits till the audio interrupt has sent its muted blocks (two take up to 1.2 ms)
+ *
+ * mute-wait: only that interrupt counts them down. With the audio clock stopped the count stays, and the switch
+ * waited for good: to receive, the unkey's steps never ran. So 20 ms with no block sent (one takes 0.67 ms) end
+ * the wait. SysTick runs meanwhile: the switch is never made from an interrupt.
+ * @returns false if the audio clock has stopped
+ */
+static bool RadioManagement_MuteWait(void)
+{
+    uint32_t left = ts.audio_dac_muting_buffer_count;
+    uint32_t since = HAL_GetTick();
+    while (ts.audio_dac_muting_buffer_count > 0)
+    {
+        const uint32_t now = HAL_GetTick();
+        if (ts.audio_dac_muting_buffer_count != left)
+        {
+            left = ts.audio_dac_muting_buffer_count;
+            since = now;
+        }
+        else if (now - since > 20u)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 {
 #ifdef PMR171_BOARD
@@ -1927,12 +1955,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             // rerouting audio paths and causing all sorts of disruption including CLICKs and squeaks.
             Codec_PrepareTx(ts.txrx_mode); // 5ms
 
-            while (ts.audio_dac_muting_buffer_count >0)
-            {
-                // TODO: Find a better solution here
-                asm("nop"); // just wait a little for the silence to come out of the audio path
-                // this can take up to 1.2ms (time for processing two audio buffer dma requests
-            }
+            const bool muted = RadioManagement_MuteWait();
 
             // this is here to allow CW training
             // with ts.tx_disabled on nothing will be transmitted but you can hear the sidetone
@@ -1944,19 +1967,21 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
                 // receive: refused before PB1 or PA9 went high, unkeyed fully after; the reason shown.
                 const unsigned kn = Pmr171TxSwitch_KeyOps(txsw_ops, tune_mode ? TXSW_BY_TUNE : tx_by);
                 tx_by = TXSW_BY_OTHER;
-                if (txsw_key_failed(txsw_ops, kn, Pmr171TxSwitch_Run(txsw_ops, kn, 1)) != TXSW_KEY_DONE)
+                // mute-wait: no audio clock, no key-up: refused the same way, before the first step
+                if (!muted || txsw_key_failed(txsw_ops, kn, Pmr171TxSwitch_Run(txsw_ops, kn, 1)) != TXSW_KEY_DONE)
                 {
                     Pmr171TxSwitch_Run(txsw_ops, Pmr171TxSwitch_UnkeyOps(txsw_ops), 0);
                     ts.ptt_req = false;
 #ifdef PMR171_CAT
                     CatDriver_DropPtt();
 #endif
-                    Pmr171TxRefuse_Note(TXR_SWITCH_FAILED);
+                    Pmr171TxRefuse_Note(muted ? TXR_SWITCH_FAILED : TXR_NO_CLOCK);
                     txrx_mode_final = TRX_MODE_RX;
                 }
                 Board_RedLed(LED_STATE_ON); // TX
                 Board_GreenLed(LED_STATE_OFF);
 #else
+                (void)muted;
                 Board_RedLed(LED_STATE_ON); // TX
                 Board_GreenLed(LED_STATE_OFF);
                 Board_EnableTXSignalPath(true); // switch antenna to output and codec output to QSE mixer
@@ -2020,12 +2045,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         if (txrx_mode_final == TRX_MODE_RX)
         {
 
-            while (ts.audio_dac_muting_buffer_count >0)
-            {
-                // TODO: Find a better solution here
-                asm("nop"); // just wait a little for the silence to come out of the audio path
-                // this can take up to 1.2ms (time for processing two audio buffer dma requests
-            }
+            (void)RadioManagement_MuteWait(); // the audio clock stopped or not, the unkey's steps below run
 
             Board_EnableTXSignalPath(false); // switch antenna to input and codec output to lineout
 #ifdef PMR171_BOARD

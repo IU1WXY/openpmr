@@ -532,6 +532,18 @@ PTTW_T = $(if $(wildcard $(RM_SRC)),build/test_pttwait)
 test: run-pttwait
 run-pttwait: $(PTTW_T)
 	$(if $(PTTW_T),timeout 60 ./build/test_pttwait,@echo "pttwait: skipped, no $(RM_SRC)")
+# mute-wait: the TX switch's wait for the audio interrupt's muted blocks, cut out of radio_management.c; the only
+# loop on that count, so none is left without its limit
+MUTW_T = $(if $(wildcard $(RM_SRC)),build/test_mutewait)
+.PHONY: run-mutewait
+test: run-mutewait
+run-mutewait: $(MUTW_T)
+	$(if $(MUTW_T),timeout 60 ./build/test_mutewait,@echo "mutewait: skipped, no $(RM_SRC)")
+build/test_mutewait: test/test_mutewait.c $(RM_SRC) | build
+	@test "$$(grep -c 'while *(ts.audio_dac_muting_buffer_count' $(RM_SRC))" = 1 || { echo "mutewait: a wait for the muted blocks without RadioManagement_MuteWait's limit in $(RM_SRC)"; exit 1; }
+	awk '/^static bool RadioManagement_MuteWait\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/mutewait_fn.c
+	@test "$$(grep -c 'return false;' build/mutewait_fn.c)" = 1 || { echo "mutewait: RadioManagement_MuteWait not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DWAIT='"$(abspath build/mutewait_fn.c)"' test/test_mutewait.c -o $@
 # ptt-stops-send: the operator's PTT ends every automatic send (pmr171_pttstop_glue.c), with the wired PTT's glue and the PTT handler's gate
 .PHONY: run-pttstop
 run-pttstop: $(PTTS_T)
