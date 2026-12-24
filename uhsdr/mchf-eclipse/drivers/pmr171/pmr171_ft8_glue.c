@@ -603,7 +603,7 @@ void Pmr171Ft8_Tick(void)
         if (dc > slice_max) slice_max = dc;
         if (r >= 0 || r == FX_DECODE_PART) {
             int n;
-            const struct fx_decode *l = fx_list(E, &n);
+            (void)fx_list(E, &n);
             const int had = part_n < 0 ? 0 : part_n;    /* told after the first pass; the links get what is new */
             if (part_n < 0 || n > had) {
                 if (!list_pending) list_i = had;        /* else the first ones are still going out: on to the end */
@@ -614,7 +614,7 @@ void Pmr171Ft8_Tick(void)
             dec_busy = false;
             /* the sequencer takes the other side's slots; what a send held up until its slot was over comes too late for it */
             if (part_n < 0 || fx_slot_of(open_mode == 2u ? FX_FT4 : FX_FT8, (int64_t)now + off) <= fx_list_slot(E) + 1)
-                fx_run_rx(&RUN, fx_list_slot(E), l + had, n - had);
+                fx_run_rx(&RUN, fx_list_slot(E), fx_list(E, &n) + had, n - had);
 #endif
             part_n = r >= 0 ? -1 : n;
         }

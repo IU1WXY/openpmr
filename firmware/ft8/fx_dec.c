@@ -42,7 +42,7 @@ struct work {
     uint8_t tones[NNMAX];
 };
 
-enum { S_IDLE, S_MAP, S_SCAN, S_CAND, S_READ, S_SOFT, S_JOINT, S_OSD, S_WAIT, S_FIT, S_CUT };
+enum { S_IDLE, S_MAP, S_SCAN, S_PICK, S_CAND, S_READ, S_SOFT, S_JOINT, S_OSD, S_WAIT, S_FIT, S_CUT };
 
 struct fxd {
     struct fxd_cfg c;
@@ -381,11 +381,12 @@ COLD static void noise_floor(struct fxd *d)
     }
 }
 
-COLD static void chunk_cands(struct fxd *d)
+/* the places worth a look, among some of the columns. True when there are no more */
+COLD static bool chunk_cands(struct fxd *d)
 {
-    const int nf = d->cols - 2 * (d->nt - 1), b = first_bin(d);
+    const int nf = d->cols - 2 * (d->nt - 1), b = first_bin(d), stop = d->row + 100 < nf ? d->row + 100 : nf;
     const float half = (float)FXD_RATE / (float)(2 * d->n);
-    for (int j = 0; j < nf && b + j <= d->b1; j++)
+    for (int j = d->row; j < stop && b + j <= d->b1; j++)
         for (int k = 0; k < 2; k++) {
             if (d->best[2 * j + k] < d->c.min_score) continue;
             const int lag = d->blag[2 * j + k];
@@ -396,6 +397,8 @@ COLD static void chunk_cands(struct fxd *d)
             if (d->best[2 * j + k] + 0.25f * (float)right < (d->c.ft4 ? 3.8f : 4.0f)) continue;
             add_cand(d, b + j, lag, right, d->best[2 * j + k]);
         }
+    d->row = stop;
+    return stop == nf;
 }
 
 /* ---- one candidate ---- */
@@ -672,6 +675,7 @@ COLD static void joint(struct fxd *d, bool again)
         d->dt -= (m - d->m) / SPS;
         d->m = m;
         read_all(d, true);
+        return;
     }
     for (int k = 0; k < d->nn; k++) {
         struct cf a = { 0.0f, 0.0f };
@@ -892,9 +896,10 @@ COLD enum fxd_rc fxd_step(struct fxd *d)
         return FXD_MORE;
     case S_SCAN:
         for (int k = 0; k < 2 && d->lag <= d->lag1; k++) scan_lag(d, d->lag++);
-        if (d->lag <= d->lag1) return FXD_MORE;
-        chunk_cands(d);
-        noise_floor(d);
+        if (d->lag > d->lag1) { noise_floor(d); d->row = 0; d->state = S_PICK; }
+        return FXD_MORE;
+    case S_PICK:
+        if (!chunk_cands(d)) return FXD_MORE;
         d->row = 0;
         d->state = S_MAP;
         d->chunk++;
@@ -952,8 +957,9 @@ COLD enum fxd_rc fxd_step(struct fxd *d)
             (void)fx_code_bp(&w->code, w->chan, 3, w->cw, false);
         }
         joint(d, d->set == 0);
+        if (!d->set++) return FXD_MORE;
         if (fx_code_bp(&w->code, w->chan, 3, w->cw, true) && found(d, false) == FXD_HIT) return FXD_HIT;
-        if (++d->set < JOINTS) return FXD_MORE;
+        if (d->set <= JOINTS) return FXD_MORE;
         if (!d->c.osd || d->right < (d->c.ft4 ? 10 : 9)) return next_cand(d);
         d->state = S_OSD;
         d->set = 0;
