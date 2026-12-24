@@ -1142,6 +1142,8 @@ int main(void)
     test_key_ups();
 #endif
     test_ft8_told();
+    test_ft8_lost_slot();
+    test_ft8_slow_link();
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY
            "_rx",

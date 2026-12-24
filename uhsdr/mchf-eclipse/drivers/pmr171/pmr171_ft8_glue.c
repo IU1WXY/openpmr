@@ -74,6 +74,7 @@ static volatile uint32_t tap_rate, tap_seen;
 
 /* the list being sent, a part a pass */
 static int part_n = -1;                 /* decodes told after the first pass of the slot being decoded; -1 before it */
+static int64_t part_slot;               /* that slot: one given up for the next never says it ended */
 static bool list_pending;
 static int list_i;
 static uint32_t list_gen;   /* lists done: the FT8 screen redraws on a new one */
@@ -592,6 +593,7 @@ void Pmr171Ft8_Tick(void)
         fx_feed(E, blk, got, t);
     }
     if (!tx && (fx_poll(E, (int64_t)now, NULL) & FX_EV_DECODE)) {
+        if (part_n >= 0 && fx_list_slot(E) != part_slot) part_n = -1;
 #ifndef PMR171_RX_ONLY
         dec_busy = part_n < 0;
 #endif
@@ -606,7 +608,7 @@ void Pmr171Ft8_Tick(void)
             (void)fx_list(E, &n);
             const int had = part_n < 0 ? 0 : part_n;    /* told after the first pass; the links get what is new */
             if (part_n < 0 || n > had) {
-                if (!list_pending) list_i = had;        /* else the first ones are still going out: on to the end */
+                if (part_n < 0 || !list_pending) list_i = had;        /* else the first ones are still going out: on to the end */
                 list_pending = true;
                 list_gen++;
             }
@@ -618,6 +620,7 @@ void Pmr171Ft8_Tick(void)
             else if (n > had) fx_run_rx_more(&RUN, fx_list_slot(E), l, n);
 #endif
             part_n = r >= 0 ? -1 : n;
+            part_slot = fx_list_slot(E);
         }
     }
     if (list_pending) push_part();

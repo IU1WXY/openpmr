@@ -12,7 +12,7 @@
 
 #define ZONE 16384                                    /* the margin each side of a block */
 #define MOST 40
-static struct { uint8_t *p; size_t n; } blk[MOST];
+static struct { uint8_t *p; size_t n, at; } blk[MOST];    /* at: where the arena has it */
 static int nblk;
 static void *test_take(struct arena *a, uint8_t owner, size_t bytes, size_t align);
 static bool test_osd(struct fx_code *c, const float llr[FXC_N], int most, uint8_t cw[FXC_N], int *hard, float *dist);
@@ -28,7 +28,8 @@ static int fails, checks;
 static void drop_blocks(void) { while (nblk) free(blk[--nblk].p); }
 static void *test_take(struct arena *a, uint8_t owner, size_t bytes, size_t align)
 {
-    if (!arena_take(a, owner, bytes, align)) return NULL;     /* the radio's own room still counts */
+    uint8_t *const own = arena_take(a, owner, bytes, align);  /* the radio's own room still counts */
+    if (!own) return NULL;
 #ifdef __SANITIZE_ADDRESS__
     const size_t zone = 0;                                    /* the sanitizer has its own */
 #else
@@ -38,6 +39,7 @@ static void *test_take(struct arena *a, uint8_t owner, size_t bytes, size_t alig
     uint8_t *const p = malloc(bytes + 2 * zone);
     if (!p) abort();
     memset(p, 0xA5, bytes + 2 * zone);
+    blk[nblk].at = (size_t)(own - a->base);
     blk[nblk].p = p; blk[nblk++].n = bytes;
     return p + zone;
 }
@@ -225,6 +227,38 @@ static void test_hurry(void)
     }
 }
 
+/* any range the engine takes: FT4's search has room for 3000 Hz of it, and holds the range to that */
+static void test_range(void)
+{
+    static const uint16_t R[][2] = { { 0, 3000 }, { 200, 5000 }, { 0, 5000 }, { 1000, 5000 }, { 200, 3000 } };
+    for (int m = 0; m < 2; m++)
+        for (unsigned i = 0; i < sizeof R / sizeof *R; i++) {
+            if (m == FX_FT8 && R[i][1] > 3000) {       /* its map of the band has no room: refused, and the arena free again */
+                struct fx_cfg k;
+                enum arena_rc rc;
+                fx_cfg_default(&k, FX_FT8, 12000);
+                k.f_min = R[i][0]; k.f_max = R[i][1];
+                CHECK(!fx_open(&A, &k, &rc) && rc == ARENA_TOO_SMALL && A.owner == ARENA_FREE, "FT8 to %u Hz: refused", R[i][1]);
+                CHECK(outside() == 0, "nothing outside");
+                drop_blocks();
+                continue;
+            }
+            struct fx *const e = open_mode((enum fx_mode)m, R[i][0], R[i][1]);
+            clear_air();
+            add_air((enum fx_mode)m, "CQ K1ABC FN42", 1200.0f, 0.0);
+            add_air((enum fx_mode)m, "CQ W9XYZ EN37", 2800.0f, 0.0);
+            const int a = run_slot(e, (enum fx_mode)m, 1000, 0, fx_period_ms((enum fx_mode)m));
+            clear_air();
+            const int b = run_slot(e, (enum fx_mode)m, 1001, 0, 3000);
+            int n;
+            const struct fx_decode *const l = fx_list(e, &n);
+            int right = 0;
+            for (int k = 0; k < n; k++) right += (!strcmp(l[k].text, "CQ K1ABC FN42") && abs(l[k].hz - 1200) < 4) || (!strcmp(l[k].text, "CQ W9XYZ EN37") && abs(l[k].hz - 2800) < 4);
+            CHECK((a > b ? a : b) == 2 && right == 2, "%s, %u to %u Hz: %d lines, %d right", m ? "FT4" : "FT8", R[i][0], R[i][1], n, right);
+            shut(e);
+        }
+}
+
 int main(void)
 {
     CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK, "arena");
@@ -232,6 +266,7 @@ int main(void)
     test_osd_limits();
     test_give_up();
     test_hurry();
+    test_range();
     printf("test_fxdec: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

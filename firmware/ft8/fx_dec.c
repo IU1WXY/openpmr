@@ -123,6 +123,7 @@ COLD struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *
     const float half = (float)FXD_RATE / (float)(2 * d->n);               /* half a tone, Hz */
     d->b0 = (int)ceilf(c->f_min / half);
     d->b1 = (int)(c->f_max / half) - 2 * (d->nt - 1);                       /* the last lowest tone, in half tones */
+    if (d->b1 > d->b0 + 2 * (d->n - d->nt) + 1 && c->ft4) d->b1 = d->b0 + 2 * (d->n - d->nt) + 1;   /* scan_lag's room: out holds 2 n columns, FT4's in one piece */
     d->hop = d->n / 2;
     d->rows = (c->ft4 ? 22500 : 45000) / d->hop;
     d->len = (c->ft4 ? 22500 : 45000) - 2 * FXD_BLOCK;

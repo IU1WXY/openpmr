@@ -74,9 +74,11 @@ static int64_t air_open(int ft4)
 /* the lists as the links get them: the lines of each slot, by the number it goes by */
 static struct { uint16_t slot; int n, last, parts; char text[80][FX_TEXT_LEN]; } air_told[4];   /* the latest first */
 static bool air_full;                                  /* no room on the link */
+static int air_room = -1;                              /* full after this many frames; -1 never */
 static int air_list(const struct oproto_msg *m)
 {
-    if (air_full) return 0;
+    if (air_full || !air_room) return 0;
+    if (air_room > 0) air_room--;
     if (!air_told[0].parts || air_told[0].slot != m->u.ft8_list.slot) {
         memmove(air_told + 1, air_told, sizeof air_told - sizeof air_told[0]);
         memset(air_told, 0, sizeof air_told[0]);
@@ -103,19 +105,20 @@ static int air_told_of(int64_t slot, const char *text)     /* how often that slo
 }
 static int64_t air_when;
 static char air_texts[60][FX_TEXT_LEN];
-/* twelve stations, and one 16 dB under the first: the second pass's */
+/* twelve stations (or air_many), and one 16 dB under the first: the second pass's */
+static int air_many = 12;
 static int air_dozen(int64_t slot, int sends, struct air_sig *s)
 {
     (void)sends;
     if (slot < air_when) return 0;
-    const float step = air_ft4 ? 180.0f : 150.0f;
-    for (int i = 0; i < 12; i++) {
+    const float step = (air_ft4 ? 2160.0f : 1800.0f) / (float)air_many;
+    for (int i = 0; i < air_many; i++) {
         snprintf(air_texts[i], FX_TEXT_LEN, "CQ K%dA%c%c FN42", (int)(slot % 10), 'A' + (int)(slot / 10 % 26), 'A' + i);
         s[i] = (struct air_sig){ air_texts[i], 400.0f + step * (float)i, 500, 0.02f };
     }
-    snprintf(air_texts[12], FX_TEXT_LEN, "CQ W%dA%cZ EN37", (int)(slot % 10), 'A' + (int)(slot / 10 % 26));
-    s[12] = (struct air_sig){ air_texts[12], 400.0f + (air_ft4 ? 33.0f : 11.0f), 620, 0.02f / 6.3f };
-    return 13;
+    snprintf(air_texts[air_many], FX_TEXT_LEN, "CQ W%dA%cZ EN37", (int)(slot % 10), 'A' + (int)(slot / 10 % 26));
+    s[air_many] = (struct air_sig){ air_texts[air_many], 400.0f + (air_ft4 ? 33.0f : 11.0f), 620, 0.02f / 6.3f };
+    return air_many + 1;
 }
 static void air_told_once(const char *what, int64_t slot, int n)
 {
@@ -142,6 +145,47 @@ static void test_ft8_told(void)
             else CHECK(air_told_of(s, air_texts[12]) == 1, "the last line waits for room");
             CHECK(air_told[0].last >= 1, "and the end is said");
         }
+    pmr171_ft8_mode = 0; pass(50);
+}
+/* a slot whose decode is given up after its first lines were told (FT4, a slow main loop): the next slot's lines are all told */
+static void test_ft8_lost_slot(void)
+{
+    const int64_t s = air_open(1);
+    static struct air_sig x[60];
+    air_many = 24; air_when = s; air_script = air_dozen;
+    memset(air_told, 0, sizeof air_told);
+    air_until(s + 1, 0);
+    CHECK(air_told[0].n >= 20, "the first slot's first lines: %d", air_told[0].n);
+    stub_cycles = 4u * 480000u;                        /* a step a pass: not done when the next slot is in */
+    air_until(s + 1, 6000);
+    stub_cycles = 0;
+    air_until(s + 1, air_per() - 20u);
+    (void)air_dozen(s + 1, 0, x);
+    int first = 0;
+    for (int i = 0; i < 24; i++) first += air_told_of(s + 1, air_texts[i]) == 1;
+    CHECK(first >= 20, "after a lost slot the next one's first lines are told before it ends: %d of 24", first);
+    air_until(s + 2, 1000);
+    (void)air_dozen(s + 1, 0, x);
+    air_told_once("after a lost slot", s + 1, 24);
+    air_many = 12;
+    pmr171_ft8_mode = 0; pass(50);
+}
+/* a link with room for one frame of a long list until the next list is there: that one is told from its first line */
+static void test_ft8_slow_link(void)
+{
+    static struct air_sig x[60];
+    const int64_t s = air_open(0);
+    air_many = 24; air_when = s; air_script = air_dozen;
+    memset(air_told, 0, sizeof air_told);
+    air_room = 1;
+    air_until(s + 1, 0);
+    CHECK(air_told[0].n > 5 && air_told[0].n < 24, "one frame of the list: %d lines", air_told[0].n);
+    air_until(s + 1, air_per() - 100u);
+    air_room = -1;
+    air_until(s + 2, 1000);
+    (void)air_dozen(s + 1, 0, x);
+    air_told_once("after a list cut short", s + 1, 25);
+    air_many = 12;
     pmr171_ft8_mode = 0; pass(50);
 }
 
