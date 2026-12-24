@@ -12,6 +12,7 @@
 #include "txswitch.h"
 #include "fm_subaudible_tone_table.h"
 #include "txcarrier.h"
+#include "txrefuse.h"   /* spur-guard: txr_spur */
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
 
@@ -33,6 +34,22 @@ static int txc_fmpl_itu, txc_fill_itu;
 static int32_t txc_fmpl_36;
 static int txc_tune_keyup;   /* tune-fm28: RadioManagement_Tune's key-up under way (Pmr171TxCarrier_TuneKeyUp) */
 
+uint8_t pmr171_spur_tx;      /* spur-guard: EEPROM_PMR171_SPUR_TX, 0: 10 m and 6 m's IF path refused */
+
+static uint8_t txc_mode_of(uint8_t dmod_mode)
+{
+    switch (dmod_mode)
+    {
+    case DEMOD_USB:
+    case DEMOD_LSB: return TXC_SSB;
+    case DEMOD_AM:  return TXC_AM;
+    case DEMOD_FM:  return TXC_FM;
+    case DEMOD_CW:  return TXC_CW;
+    case DEMOD_DIGI: return TXC_DIGI;   /* txc-fm-digi: as SSB, the IF way */
+    default:        return TXC_OTHER;   /* SAM: UHSDR has no SAM TX (TXC_NK_MODE) */
+    }
+}
+
 /* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
  * at the stock's reset value; FM from 28 MHz's PA and bandwidth words not known. */
 static int txc_fill(txc_in_t *in, uint32_t hz)
@@ -40,16 +57,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     rfp_variant_t v;
     memset(in, 0, sizeof *in);
     in->dial_hz = hz;
-    switch (ts.dmod_mode)
-    {
-    case DEMOD_USB:
-    case DEMOD_LSB: in->mode = TXC_SSB; break;
-    case DEMOD_AM:  in->mode = TXC_AM;  break;
-    case DEMOD_FM:  in->mode = TXC_FM;  break;
-    case DEMOD_CW:  in->mode = TXC_CW;  break;
-    case DEMOD_DIGI: in->mode = TXC_DIGI; break;   /* txc-fm-digi: as SSB, the IF way */
-    default:        in->mode = TXC_OTHER; break;   /* SAM: UHSDR has no SAM TX (TXC_NK_MODE) */
-    }
+    in->mode = txc_mode_of(ts.dmod_mode);
     in->fm_5k = (ts.flags2 & FLAGS2_FM_MODE_DEVIATION_5KHZ) != 0;
     /* txc-cw-tone: the tone in 0.1 Hz from ours's table (the stock's, index for index); an index past it is
      * 0xFFFF, refused (TXC_NK_TONE) */
@@ -143,6 +151,19 @@ int Pmr171TxCarrier_IfRefused(uint32_t hz)
     txc_in_t in;
     (void)txc_fill(&in, hz);    /* the mode and the IF are set before anything that can fail */
     return !txc_fm_hi(&in) && !txc_if_ok(in.tx_if_hz);
+}
+
+/* spur-guard: the exciter's own test of the path (txc_fm_hi: no IF), in the mode the key-up would use */
+int Pmr171TxCarrier_SpurRefused(uint32_t hz, uint8_t dmod_mode)
+{
+    txc_in_t in;
+    if (pmr171_spur_tx != 0u)
+    {
+        return 0;
+    }
+    (void)txc_fill(&in, hz);    /* the frequency and the deviation are set before anything that can fail */
+    in.mode = txc_mode_of(dmod_mode);
+    return txr_spur(hz, !txc_fm_hi(&in));
 }
 
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz)

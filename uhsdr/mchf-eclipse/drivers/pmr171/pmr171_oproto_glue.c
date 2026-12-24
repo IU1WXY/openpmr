@@ -34,6 +34,7 @@
 #ifndef PMR171_RX_ONLY
 #include "dac.h"                 /* TX_STATE reads DAC1's two outputs back */
 #include "pmr171_txswitch_glue.h"
+#include "pmr171_txcarrier_glue.h"   /* spur-guard */
 #endif
 #include "pmr171_js8_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 #include "oproto.h"
@@ -408,6 +409,12 @@ static uint8_t tx_protect(void *ctx)
     if (why == 0 && !Pmr171ChanUi_KeyUpWait() && Pmr171ChanUi_TxOff()) {
         Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF);
         return txr_wire(TXR_CHAN_TX_OFF);
+    }
+    /* spur-guard: 10 m, or 6 m over the IF path: the same, at the frequency that would go out (split's, with XIT) */
+    if (why == 0 && !Pmr171ChanUi_KeyUpWait()
+        && Pmr171TxCarrier_SpurRefused(txp_tx_hz(RadioManagement_GetTXDialFrequency(), Pmr171UiKeys_XitHz()), ts.dmod_mode)) {
+        Pmr171TxRefuse_Note(TXR_SPUR);
+        return txr_wire(TXR_SPUR);
     }
     return (uint8_t)why;
 }

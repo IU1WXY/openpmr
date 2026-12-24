@@ -63,6 +63,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
+    [TXR_SPUR]            = { "TX off: stray signals, 10/6 m", 1 },   /* spur-guard */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 
@@ -101,6 +102,12 @@ uint8_t txr_wire(txr_reason_t r)
 int txr_screen(txr_reason_t r)
 {
     return ((unsigned)r < TXR_COUNT) ? tab[r].screen : 0;
+}
+
+int txr_spur(uint32_t tx_hz, int if_path)
+{
+    return (tx_hz >= TXR_SPUR_10M_LO_HZ && tx_hz <= TXR_SPUR_10M_HI_HZ) ||
+           (if_path && tx_hz >= TXR_SPUR_6M_LO_HZ && tx_hz <= TXR_SPUR_6M_HI_HZ);
 }
 
 int txr_keyed(const txr_keyed_t *k)
