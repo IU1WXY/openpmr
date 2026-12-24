@@ -50,7 +50,7 @@ static bool digi_rtty;   /* the radio in RTTY, for a keyer button's text there *
 bool is_demod_rtty(void) { return digi_rtty; }
 bool is_demod_psk(void) { return false; }
 #endif
-int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
+int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   /* as the real one: no port (-1, A-CALL's) holds nothing */
 /* the EXTI's PTT press, held for the moment interrupts are next on (its earliest landing in a section) */
 uint32_t stub_primask;
 static int press_armed;
