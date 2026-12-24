@@ -96,13 +96,14 @@ const LINK_READS: &[u8] = &[t::STATE, t::SETTING, t::PTT_STATE, t::ERROR];
 /// HubLink's queue: frames past it are dropped, so an idle client can't grow it (each request drains it first).
 const LINK_QUEUE: usize = 64;
 
-/// What a client without the lend may send: reads, and the session's own frames. PTT off too (`may_send`).
+/// What a client without the lend may send: reads, and the session's own frames. A stop too (`is_stop`).
 const READS: &[u8] = &[
     t::HELLO, t::BYE, t::PING, t::PONG, t::CONTROL, t::STATE_GET, t::SUBSCRIBE, t::SET_GET, t::MENU_READ, t::MEM_GET,
     t::CHAN_INFO_GET, t::CHAN_READ, t::LOG_GET, t::TEXT_STATE_GET, t::SET_DESC, t::UPDATE_GET,
 ];
 /// Messages whose first byte 0 is a stop: any client may send that, with no lend, as the radio takes it from any link.
-const STOPS: &[u8] = &[t::PTT, t::TUNER_CTL, t::SCAN_CTL];
+/// The radio's own list (`oproto_needs_control`): hub_tests.rs reads both.
+const STOPS: &[u8] = &[t::PTT, t::TUNER_CTL, t::SCAN_CTL, t::SAT_CTL, t::FT8_SEND, t::JS8_SEND, t::SSTV_SEND];
 /// JS8_SEND's action for the automatic replies, and TEXT_SEND's clear flag (docs/protocol.md).
 const JS8_AUTO: u8 = 4;
 const TEXT_CLEAR: u8 = 2;
@@ -111,6 +112,14 @@ const TEXT_CLEAR: u8 = 2;
 const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE];
 /// Radio frames every client gets whatever their sequence number. AUDIO goes to those who asked (`listens`).
 const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG];
+
+/// The frame only stops something: a first byte 0 of `STOPS`, or a text's plain clear for one of its four targets.
+fn is_stop(ty: u8, p: &[u8]) -> bool {
+    if ty == t::TEXT_SEND {
+        return matches!(p, [1..=4, TEXT_CLEAR]);
+    }
+    STOPS.contains(&ty) && p.first().copied().unwrap_or(0) == 0
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -608,7 +617,7 @@ impl Inner {
                 }
                 // DIAG_GET holds this unit's calibration words and exact TX frequency: the page's own read, a guest's only
                 // with the lend and the policy's yes (review-358-2 L10)
-                let read = READS.contains(&ty) || (ty == t::DIAG_GET && role == Role::Local) || (STOPS.contains(&ty) && f.payload.first().copied().unwrap_or(0) == 0);
+                let read = READS.contains(&ty) || (ty == t::DIAG_GET && role == Role::Local) || is_stop(ty, &f.payload);
                 if !read {
                     if let Some(code) = policy(role, ty, &f.payload) {
                         self.reply(id, t::ERROR, f.seq, &[code, ty, f.seq, 0]);

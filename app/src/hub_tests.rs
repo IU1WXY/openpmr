@@ -1058,3 +1058,83 @@ fn a_guests_automatic_replies_go_off_when_control_comes_back_to_somebody_else() 
     radio.serve(&hub);
     assert_eq!(ended(&mut radio), vec![]);
 }
+
+#[test]
+fn any_client_stops_a_guests_sends_with_no_lend() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(|role, _, _| (role == Role::Remote).then_some(3)));
+    let other = Got::attach(&hub, Role::Remote);
+    let stops: &[(u8, &[u8])] = &[
+        (t::PTT, &[0]), (t::TUNER_CTL, &[0]), (t::SCAN_CTL, &[0, 0, 0]), (t::SAT_CTL, &[0; 23]), (t::FT8_SEND, &[0, 0, 0, 0]),
+        (t::JS8_SEND, &[0, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::TEXT_SEND, &[1, 2]), (t::TEXT_SEND, &[4, 2]),
+    ];
+    lock(&hub.inner).holder = Some(Holder::Remote(99));   // some other guest has the lend
+    for c in [&page, &other] {
+        radio.seen.clear();
+        for (ty, p) in stops {
+            c.send(&hub, *ty, 7, p);
+        }
+        radio.serve(&hub);
+        let seen: Vec<(u8, &[u8])> = radio.seen.iter().map(|(_, f)| (f.ty, &f.payload[..])).collect();
+        assert_eq!((seen, c.count(t::ERROR)), (stops.to_vec(), 0));
+    }
+    // One bit off a stop, and it needs the lend: a text with it, another flag, a target the radio has not, the replies.
+    let near: &[(u8, &[u8])] = &[(t::TEXT_SEND, &[1, 2, b'E']), (t::TEXT_SEND, &[1, 3]), (t::TEXT_SEND, &[0, 2]), (t::TEXT_SEND, &[5, 2]), (t::TEXT_SEND, &[1]), (t::JS8_SEND, &[4, 0, 0])];
+    radio.seen.clear();
+    for (i, (ty, p)) in near.iter().enumerate() {
+        page.send(&hub, *ty, i as u8, p);
+        assert_eq!(error(&page), Some(vec![ERR_LISTEN_ONLY, *ty, i as u8, 0]));
+    }
+    radio.serve(&hub);
+    assert!(radio.seen.is_empty());
+}
+
+/// The hub's list of what needs no lend against the radio's own (`oproto_needs_control`, read from its source): the
+/// same stops on both sides, and no message the hub lets through as a read that the radio wants control for.
+#[test]
+fn the_stops_are_the_radios_own_list() {
+    let (c, h) = (include_str!("../../firmware/oproto/oproto.c"), include_str!("../../firmware/oproto/oproto.h"));
+    // A name's number in oproto.h: `NAME = 0x51` in an enum, or `#define NAME 0u`.
+    let number = |name: &str| -> u8 {
+        let at = h.match_indices(name).map(|(i, _)| i).find(|&i| {
+            let (b, a) = (h[..i].chars().last().unwrap_or(' '), h[i + name.len()..].chars().next().unwrap_or(' '));
+            !(b.is_alphanumeric() || b == '_' || a.is_alphanumeric() || a == '_') && {
+                let r = h[i + name.len()..].trim_start();
+                r.starts_with('=') || h[..i].ends_with("#define ")
+            }
+        });
+        let v = h[at.unwrap_or_else(|| panic!("no {name} in oproto.h")) + name.len()..].trim_start().trim_start_matches('=').trim_start();
+        let v: String = v.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        let v = v.trim_end_matches('u');
+        v.strip_prefix("0x").map_or_else(|| v.parse(), |x| u8::from_str_radix(x, 16)).unwrap_or_else(|_| panic!("{name}: {v}"))
+    };
+    let body = c.split("\nbool oproto_needs_control(").nth(1).and_then(|s| s.split("\n}\n").next()).expect("oproto_needs_control");
+    let (mut always, mut stops, mut cases) = (Vec::new(), Vec::new(), Vec::new());
+    for line in body.lines() {
+        let code = line.split("/*").next().unwrap_or("");
+        cases.extend(code.split("case ").skip(1).map(|s| s.split(':').next().unwrap_or("").trim().to_string()));
+        let Some(ret) = code.split("return ").nth(1).map(|r| r.trim().trim_end_matches(';')) else { continue };
+        let these = std::mem::take(&mut cases);
+        match ret {
+            "true" => always.extend(these.iter().map(|n| number(n))),
+            "false" => assert!(these.is_empty(), "a case that needs nothing: {these:?}"),
+            _ if these == ["OP_TEXT_SEND"] => {   // its own rule, in full: a change there is a change here
+                assert_eq!(ret, "!(m->u.text.flags == OPROTO_TS_CLEAR && m->u.text.len == 0 && m->u.text.source >= 1 && m->u.text.source <= 4)");
+                assert_eq!(number("OPROTO_TS_CLEAR"), 2);
+                stops.push(t::TEXT_SEND);
+            }
+            _ => {
+                let (what, stop) = ret.split_once(" != ").unwrap_or_else(|| panic!("a rule this test can't read: {ret}"));
+                assert!((what.ends_with(".action") || what.ends_with("ptt.on")) && these.len() == 1, "{ret}");
+                assert_eq!(if stop == "0" { 0 } else { number(stop) }, 0, "{ret}");
+                stops.push(number(&these[0]));
+            }
+        }
+    }
+    assert!(always.len() > 20 && stops.len() >= 8, "{} and {}", always.len(), stops.len());
+    for ty in 0..=255u8 {
+        let clear: &[u8] = if ty == t::TEXT_SEND { &[1, 2] } else { &[0, 0, 0] };
+        assert_eq!(is_stop(ty, clear), stops.contains(&ty), "type {ty:#04x}: a stop here, or on the radio, and not on the other");
+        assert!(!is_stop(ty, &[1, 0, 0]), "type {ty:#04x}: a start");
+        assert!(!(READS.contains(&ty) && (always.contains(&ty) || stops.contains(&ty))), "type {ty:#04x}: a read here, control on the radio");
+    }
+}
