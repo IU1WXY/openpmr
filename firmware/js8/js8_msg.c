@@ -1023,6 +1023,7 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
         b->cmd = f->cmd; b->num = f->num;
         break;
     default:
+        if (strlen(b->text) + strlen(f->text) >= JS8_TEXT_LEN) b->cut = true;
         cat(b->text, f->text);
     }
     if (!last) return 0;

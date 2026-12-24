@@ -616,6 +616,36 @@ static void test_station(void)
           && st.inbox[JS8_INBOX_N - 1].cmd == t.cmd, "MSG with text: kept, the oldest gone");
 }
 
+/* ACK says the message is here: never for one known to have a part missing */
+static void test_ack_whole(void)
+{
+    struct js8_station st;
+    char reply[80];
+    js8_station_init(&st, "KN4CRD", "EM73");
+    st.set.autoreply = JS8_A_ACK;
+    struct js8_msg m = { .from = "K1ABC", .to = "KN4CRD", .cmd = js8_cmd_find(" MSG"), .num = JS8_NO_NUM, .text = "MEET AT ...NINE", .lost = true };
+    CHECK(js8_station_heard(&st, &m, 1000, reply, sizeof reply) == 0 && st.ninbox == 1 && st.inbox[0].lost, "a message with a frame lost: kept, no ACK");
+    m.cmd = js8_cmd_find(" MSG TO:");
+    CHECK(js8_station_heard(&st, &m, 1000, reply, sizeof reply) == 0, "nor for MSG TO:");
+    m.cmd = js8_cmd_find(" MSG"); m.lost = false;
+    CHECK(js8_station_heard(&st, &m, 1000, reply, sizeof reply) == 1 && !strcmp(reply, "K1ABC ACK"), "a whole one: ACK");
+    /* longer than the radio keeps: every frame read, and its end is still not here */
+    struct js8_air fr[16], more[16];
+    struct js8_join j; js8_join_init(&j);
+    const int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", "KN4CRD MSG MEET AT THE CLUB AT NINE TONIGHT AND BRING THE RADIO", fr, 16);
+    const int n2 = js8_build(JS8_NORMAL, "K1ABC", "FN20", " MEET AT THE CLUB AT NINE TONIGHT AND BRING THE RADIO AND THE ANTENNA AND THE POWER SUPPLY AND THE BATTERY AND THE WATER AND THE FOOD AND THE TRUCK", more, 16);
+    int done = 0;
+    for (int i = 0; i < n + n2; i++) {
+        struct js8_air a = i < n ? fr[i] : more[i - n];
+        a.i3 = i == 0 ? JS8_I3_FIRST : i == n + n2 - 1 ? JS8_I3_LAST : 0;
+        struct js8_frame f;
+        CHECK(js8_frame_unpack(&a, &f) == 0, "frame %d unpacks", i);
+        done += js8_join_add(&j, &f, &(struct js8_rx){ .hz = 1500, .slot = 100 + i }, &m);
+    }
+    CHECK(n > 0 && n2 > 0 && done == 1 && m.cut && !m.lost && strlen(m.text) == JS8_TEXT_LEN - 1, "a long message: %d done, cut %d, %zu characters", done, m.cut, strlen(m.text));
+    CHECK(js8_station_heard(&st, &m, 1000, reply, sizeof reply) == 0, "a message longer than the inbox holds: no ACK");
+}
+
 /* sec-fixes-1: whom the automatic replies answer, and whom HEARING names */
 static void test_reply_to(void)
 {
@@ -1404,7 +1434,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--timing")) { timing(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--slow")) { test_slow_decode(); printf("js8 slow decode: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
-    if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_reply_to(); test_reply_limit(); test_reply_base(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_ack_whole(); test_reply_to(); test_reply_limit(); test_reply_base(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
@@ -1432,6 +1462,7 @@ int main(int argc, char **argv)
     test_join_places();
     test_over_air();
     test_station();
+    test_ack_whole();
     test_reply_to();
     test_reply_limit(); test_reply_base();
     for (int s = 0; s < JS8_NSUB; s++) {

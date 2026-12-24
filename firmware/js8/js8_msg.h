@@ -92,6 +92,7 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
 #define JS8_JOIN_GAP 3        /* the slots back that a message's last frame may be: two frames lost */
 struct js8_msg {
     char from[JS8_CALL_LEN], to[JS8_CALL_LEN], grid[5];
+    bool cut;                     /* longer than text holds: its end isn't here */
     uint8_t ago;                  /* given up on or pushed out: the slots since its last frame */
     int  cmd, num;
     bool heartbeat, cq, lost;     /* lost: a slot came without its frame */

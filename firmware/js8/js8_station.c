@@ -85,7 +85,7 @@ int js8_station_heard(struct js8_station *st, const struct js8_msg *m, int64_t t
             if (strcmp(st->act[i].call, m->from) && a_call(st, st->act[i].call)) { n += snprintf(reply + n, rmax - (size_t)n, " %s", st->act[i].call); k++; }
         return 1;
     }
-    if ((!strcmp(c, " MSG") || !strcmp(c, " MSG TO:")) && on(st, JS8_A_ACK))
+    if ((!strcmp(c, " MSG") || !strcmp(c, " MSG TO:")) && on(st, JS8_A_ACK) && !m->lost && !m->cut)   /* only what is all here */
         return snprintf(reply, rmax, "%s ACK", m->from), 1;
     if (!strcmp(c, " QUERY MSGS") && on(st, JS8_A_QUERY))
         return snprintf(reply, rmax, "%s NO", m->from), 1;   /* store and forward isn't built: nothing is held for others */
