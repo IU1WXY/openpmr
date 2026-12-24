@@ -799,6 +799,7 @@
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
     if (type === T.STATE && p.length >= size + 7) { out.step_top = p[size + 5]; out.step_fm_top = p[size + 6]; } // steps-30-fix: after RIT and XIT
+    if (type === T.STATE && p.length >= size + 5) { out.rit_hz = dv.getInt16(size + 1, true); out.xit_hz = dv.getInt16(size + 3, true); } // vfo-keep: an older radio leaves them out when both are 0
     if (type === T.STATE && p.length > size) out.power_step = p[size]; // 1.6 (power-steps): the step 1-30 (1-25 before steps-30), only from a radio in steps
     if (type === T.PONG && p.length > size) { // 1.2: the link's drop counts, all four or none
       if (p.length < size + 16) throw new OprotoError(Err.BAD_LENGTH, 'PONG: ' + p.length + ' bytes, ' + size + ' or ' + (size + 16));

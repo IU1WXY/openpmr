@@ -15,6 +15,17 @@ test('VFO_CTL is 0xA3, cap bit 21, control, u8 action and s16 value', () => {
   assert.throws(() => O.decodePayload(O.T.VFO_CTL, Uint8Array.from([0, 0])), e => e.code === O.Err.BAD_LENGTH);
 });
 
+test("STATE's RIT and XIT are read, as the radio sends them after the power step", () => {
+  const base = O.encodePayload(O.T.STATE, { rx_hz: 7100000, tx_hz: 7100060, mode: 1, flags: 0, filter_hz: 2400, power_dw: 0 });
+  const state = (...tail) => O.decodePayload(O.T.STATE, Uint8Array.from([...base, ...tail]));
+  for (const tops of [[], [30, 25]]) {
+    const m = state(0, 0xAC, 0xFE, 60, 0, ...tops);          // not in steps: 0, then -340 and +60 Hz
+    assert.equal(m.rit_hz, -340); assert.equal(m.xit_hz, 60);
+    assert.equal(V.view(m).rit, -340); assert.equal(V.view(m).xit, 60);
+  }
+  assert.equal(V.view(state()).xit, 0); assert.equal(V.view(state(12)).xit, 0);   // an older radio, or both off
+});
+
 test('the controls ask for what the radio keys do, offsets as the radio keeps them', () => {
   assert.deepEqual(V.request('swap'), { action: 0, value: 0 });
   assert.deepEqual(V.request('b'), { action: 2, value: 0 });

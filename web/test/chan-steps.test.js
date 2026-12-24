@@ -66,6 +66,7 @@ test('steps-30-fix: the pickers stop at the radio\'s top for the mode; an older 
   const st = { rx_hz: 7100000, tx_hz: 7100000, mode: 1, flags: 0, filter_hz: 2400, power_dw: 0, power_step: 28, step_top: 30, step_fm_top: 25 };
   const m = O.decodePayload(O.T.STATE, O.encodePayload(O.T.STATE, st));
   assert.equal(m.power_step, 28); assert.equal(m.step_top, 30); assert.equal(m.step_fm_top, 25);
+  assert.equal(m.rit_hz, 0); assert.equal(m.xit_hz, 0);
   assert.equal(O.stepTop(m, false), 30); assert.equal(O.stepTop(m, true), 25);
   const old = O.decodePayload(O.T.STATE, O.encodePayload(O.T.STATE, { ...st, step_top: 0 }));
   assert.equal(old.step_top, undefined); assert.equal(O.stepTop(old, false), 25);

@@ -59,6 +59,7 @@ Changes since test.13. Where a line doesn't say it was tried on the radio, no ra
 - A key slot you clear or change keeps its old bytes readable in flash for a while (`docs/install.md`).
 - When writing the store keeps failing, the radio stops trying after three failed copies, until the next start. Before, each save could erase the sector again and hold the radio up. Saves that still fit go in; the others are refused, as after three failed erases. Found by @aramder ([#414](https://github.com/picocryptfan/openpmr/pull/414)). Tested on a computer.
 - A settings restore sets Preamp before RF gain. Before, an RF gain over 48 could come back as 48 when the radio was on preamp B. Found by @aramder ([#414](https://github.com/picocryptfan/openpmr/pull/414)). Tested on a computer.
+- The app shows the radio's RIT and XIT offsets, and its R/X key turns the last offset back on. Before, it always read them as 0. Found during the review of [#414](https://github.com/picocryptfan/openpmr/pull/414). Tested on a computer.
 
 ## 1.0-beta1-test.13 - 2026-12-24
 
