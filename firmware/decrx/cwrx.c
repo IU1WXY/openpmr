@@ -58,6 +58,8 @@ static bool by_threshold(const struct cwrx *d) { return !d->noise || d->spike !=
 #define LOOK 4.0f                       /* dits looked at each way for the signal's size */
 #define LATER 8.0f                      /* dits a character waits; and at a station's start, before the speed is known: */
 #define LATER_NEW 16.0f
+#define LATER_ASK 600.0f                /* or this many steps, 1.2 s, if that is more: enough marks to tell another speed by */
+#define PAUSE 450.0f                    /* steps, .9 s: after a gap this long, and 10 dits, another station may be next */
 #define FITS_NEW 3.5f                   /* and how well it must fit then */
 #define FITS 3.0f                       /* how well a character fits, a dit: 4.5 at best; noise 2.3 in one of a hundred */
 #define DAH 0x8000u                     /* bm: a dah; WORD and CHAR in bg: the gap after a word, or a character */
@@ -74,7 +76,7 @@ __attribute__((noinline)) static void path_speed(struct cwrx *d, float dit)
 {
     d->u = dit / (float)d->m;
     /* as wide as the speed needs; a station off the pitch needs more, up to the threshold's 40 Hz */
-    const float w = fmaxf(FILTER / dit, fminf(0.5f * d->off, 40.0f) / (float)CWRX_STEP_HZ);
+    const float w = fmaxf(FILTER / dit, fminf(d->off, 40.0f) / (float)CWRX_STEP_HZ);
     d->fal = 1.0f - expf(-6.28318531f * w * 88.0f / (float)d->block);
 }
 __attribute__((noinline)) static void path_start(struct cwrx *d)
@@ -104,6 +106,7 @@ static float misfits(const struct cwrx *d, float u) { return fminf(misfit(d, u, 
 
 static void run_ended(struct cwrx *d, float l)
 {
+    if (l < 0.0f && !d->nrun) return;    /* the first of a station is a mark */
     d->len[d->prun] = l; d->prun = (uint8_t)((d->prun + 1u) % CWRX_RUNS);
     if (d->nrun < CWRX_RUNS) d->nrun++;
     if (d->nrun >= 6u) d->due = true;
@@ -129,9 +132,16 @@ static void path_again(struct cwrx *d, float dit)
     path_speed(d, dit); d->longer = 0.0f; d->lock = 0.0f;
 }
 /* one speed of the 36 from 50 to 5 WPM tried against the last marks and gaps, one of three weights a call. One that fits far
- * better than the path's is taken; while characters come out well, only when it is hard to believe otherwise */
+ * better than the path's is taken; before a station's first character, one that fits better; while characters come out well, only when
+ * it is hard to believe otherwise */
 static void speed_try(struct cwrx *d)
 {
+    /* the speed has moved with the characters: ticks of another length, or a long character is longer than what is kept */
+    if ((d->u > 15.0f || d->u < 7.0f) && ticks(dits(d)) != d->m) {
+        const float l = d->longer * (float)d->m, k = d->lock;
+        path_again(d, dits(d)); d->longer = l / (float)d->m; d->lock = k;
+        return;
+    }
     if (!d->scan) { if (!d->due) return; d->due = false; d->scan = 1u; d->tried = 12.0f; d->fit = 1e9f; d->fitu = dits(d); }
     const unsigned w = (d->scan - 1u) % 3u;
     const float c = misfit(d, d->tried, w ? (w == 1u ? 0.3f : -0.3f) * d->tried : 0.0f) + (w ? 1.0f : 0.0f);
@@ -141,7 +151,7 @@ static void speed_try(struct cwrx *d)
     d->scan = 0;
     const float now = dits(d), r = d->fitu / now;
     if ((r > 0.85f && r < 1.18f) || d->fit > 1.3f * (float)d->nrun) return;
-    if (misfits(d, now) - misfits(d, d->fitu) > (d->lock > 2.5f ? 25.0f : 8.0f)) path_again(d, d->fitu);
+    if (misfits(d, now) - misfits(d, d->fitu) > (d->lock > 2.5f ? 12.0f : d->lock < 0.5f ? 4.0f : 8.0f)) path_again(d, d->fitu);
 }
 
 /* back along the best path from tick t: the characters that can be printed are, and the speed and the weight follow their marks and
@@ -150,7 +160,9 @@ static void path_print(struct cwrx *d, uint32_t t, bool all)
 {
     uint8_t out[40]; unsigned no = 0;
     const bool new = !all && d->lock < 0.5f; const int32_t half = (int32_t)(0.5f * d->u);
-    const uint32_t wait = all ? 0u : (uint32_t)((new ? LATER_NEW : LATER) * d->u), least = t > CWRX_RING - 80u ? t - (CWRX_RING - 80u) : 0u;
+    /* a new station's wait is no longer than leaves room for its first character, 20 dits, in what is kept */
+    const float ask = fminf(LATER_ASK / (float)d->m, (float)(CWRX_RING - 80u) - 20.0f * d->u);
+    const uint32_t wait = all ? 0u : (uint32_t)(new ? fmaxf(LATER_NEW * d->u, ask) : LATER * d->u), least = t > CWRX_RING - 80u ? t - (CWRX_RING - 80u) : 0u;
     uint32_t at = t, end = 0, good = 0;  /* end: the character's last mark's, 0 when none is under way; good: the last one printed */
     uint8_t code = 0; bool gap = d->gp[AT(t)] > d->mk[AT(t)];
     float du = 0.0f, db = 0.0f, su = 0.0f, sb = 0.0f; unsigned n = 0, sn = 0;
@@ -366,6 +378,7 @@ static void step(struct cwrx *d, float i, float q)
         run_ended(d, d->mark ? (float)len : -(float)len);
         d->mark = d->raw; d->run = d->pend; d->pend = 0;
     }
+    if (!d->mark && (float)d->run > fmaxf(10.0f * dits(d), PAUSE)) { d->nrun = d->prun = d->scan = 0; d->due = false; d->lock = 0.0f; }
     if (!d->mark) {
         if (d->nel && (float)d->run >= 2.0f * d->dit) end_char(d);
         if (d->word && (float)d->run >= 5.0f * d->dit) { if (by_threshold(d)) d->out(d->user, ' '); d->word = false; }

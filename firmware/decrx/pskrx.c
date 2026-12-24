@@ -13,7 +13,7 @@
 #define END_LEVEL 0.85f
 #define END_RUN 2.0f
 #define END_SIZE 0.5f                   /* this much of the size of the symbols before, where the turn is unclear: a fade is no end */
-#define END_BITS 1u                     /* a character's last bits may come this long after it */
+#define END_BITS 4u                     /* a character's last bits may come this long after it */
 /* the dial turned, or a station that drifts: a quicker loop beside the slow one, over some 4 symbols, for a signal whose turns
  * agree with each other this well and that is this far off */
 #define QUICK_RATE 0.25f
@@ -279,7 +279,7 @@ static void symbol(struct pskrx *d, float yi, float yq)
     /* far under a symbol's size, as after silence or at the very first, the steps below would take many seconds */
     if (mag > 1e6f * d->lev) d->lev = 0.25f * mag;
     /* a strong signal that fades fast is followed down, or its last characters are too small beside the costs */
-    d->lev += (d->n - d->born < 20u || (d->q > SURE && mag < d->lev) ? 0.2f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n != d->born ? 0.0f : mag)) - d->lev);
+    d->lev += (d->n - d->born < 20u || (d->q > SURE && mag < d->lev) ? 0.4f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n != d->born ? 0.0f : mag)) - d->lev);
     /* what the signal still turns a symbol, the data's half turns doubled away: a slow loop takes it out */
     d->ri += TURN_RATE * ((di * di - dq * dq) / mag - d->ri); d->rq += TURN_RATE * (2.0f * di * dq / mag - d->rq);
     d->ui += QUICK_RATE * ((di * di - dq * dq) / mag - d->ui); d->uq += QUICK_RATE * (2.0f * di * dq / mag - d->uq); d->ue += QUICK_RATE * (mag - d->ue);
