@@ -1133,6 +1133,7 @@ static void chan_scene(const char* s)
  * trip, still there 3 s on; 2: the trip, the next key-up, a refusal, then a key: the page as in 0; 3: keyed to the end.
  * All 3.5 s long, so check.py compares them pixel by pixel (AL_PAGES). */
 extern const char *sim_refused, *sim_tripped;
+#include "pmr171_txrefuse_glue.h"   /* spur-guard: TXR_SPUR, Pmr171TxRefuse_Note */
 static void al_open(const char* s, const char* page)
 {
     int up = 0;
@@ -1190,13 +1191,12 @@ static void al_scene(const char* s)
         if (strcmp(s, "alheld")) steps(150);
         return;
     }
-    if (!strcmp(s, "alspur"))   /* spur-guard: a key-up on 10 m with the row off, through the fork's own key-up checks: the notice on the main view */
+    if (!strcmp(s, "alspur"))   /* spur-guard: the notice of a key-up refused on 10 m, on the main view; test_spur has the refusal (no RF path here, so the TX policy refuses first) */
     {
         steps(100);
         df.tune_new = 28400000;
         steps(100);
-        RadioManagement_SwitchTxRx(TRX_MODE_TX, false);
-        if (ts.txrx_mode != TRX_MODE_RX || sim_refused == NULL) { fprintf(stderr, "%s: 28.4 MHz was not refused\n", s); host_exit(2); }
+        Pmr171TxRefuse_Note(TXR_SPUR);
         steps(20);
         if (sim_refused != NULL) { fprintf(stderr, "%s: the notice was not taken\n", s); host_exit(2); }
         return;
