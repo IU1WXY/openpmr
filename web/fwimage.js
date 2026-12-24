@@ -31,6 +31,7 @@
   }
 
   // ---- the image: tools/make-update.py's checks, ported ----
+  // end: the image's limit, the end of sector 11 unless given; stock mode gives its model's (stockimage.js stockEnd)
   function checkImage(bytes, end) {
     end = end || APP_END_11;
     const img = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
