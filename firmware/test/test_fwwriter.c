@@ -3,7 +3,7 @@
  * test_flash_store.c's model: 16 sectors of 128 KB in two banks (0-7, 8-15) at their real
  * addresses, 32-byte words written once and erased to 0xFF, injected erase, program and
  * read-back failures, and a power cut after any number of erases and programs. Any erase or
- * program outside sectors 1-9 is counted as a violation. */
+ * program outside sectors 1-11 is counted as a violation. */
 #include "fwwriter.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +31,7 @@ static struct {
 static int f_erase(void *c, uint32_t s)
 {
     (void)c;
-    if (s < 1 || s > 9) { F.violations++; return -1; }
+    if (s < 1 || s > 11) { F.violations++; return -1; }
     if (F.dead) return -1;
     F.ops++;
     if (F.ops_left == 0) { F.dead = 1; memset(fl + s * SEC, 0xFF, SEC / 2); memset(wr + s * SEC / 32, 0, SEC / 64); return -1; }
@@ -48,7 +48,7 @@ static int f_program(void *c, uint32_t a, const uint8_t *w)
 {
     (void)c;
     uint32_t s = (a - FW_FLASH_BASE) / SEC;
-    if (a < FW_FLASH_BASE || a >= FW_FLASH_BASE + FSIZE || s < 1 || s > 9) { F.violations++; return -1; }
+    if (a < FW_FLASH_BASE || a >= FW_FLASH_BASE + FSIZE || s < 1 || s > 11) { F.violations++; return -1; }
     if (F.dead || (a & 31)) return -1;
     uint32_t i = a - FW_FLASH_BASE, n = i / 32;
     F.ops++;
@@ -84,14 +84,14 @@ static void f_changed(void *c) { (void)c; F.changes++; }
 
 static uint8_t pat(uint32_t i) { return (uint8_t)(0xA5 ^ (i * 7) ^ (i >> 9)); }
 
-/* sectors 0 and 10-15 hold a pattern; with old, sectors 1-5 and 8 hold an old image */
+/* sectors 0 and 12-15 hold a pattern; with old, sectors 1-5, 8 and 10 hold an old image */
 static uint8_t ref[FSIZE];
 static void reset_flash(int old)
 {
     if (!ref[0]) for (uint32_t i = 0; i < FSIZE; i++) ref[i] = pat(i);
     memset(fl, 0xFF, sizeof fl); memset(wr, 0, sizeof wr); memset(ecc, 0, sizeof ecc);
     for (uint32_t s = 0; s < 16; s++)
-        if (s == 0 || s >= 10 || (old && (s <= 5 || s == 8))) {
+        if (s == 0 || s >= 12 || (old && (s <= 5 || s == 8 || s == 10))) {
             memcpy(fl + s * SEC, ref + s * SEC, SEC);
             memset(wr + s * SEC / 32, 1, SEC / 32);
         }
@@ -99,7 +99,7 @@ static void reset_flash(int old)
 
 static int protected_intact(void)
 {
-    return !memcmp(fl, ref, SEC) && !memcmp(fl + 10 * SEC, ref + 10 * SEC, 6 * SEC);
+    return !memcmp(fl, ref, SEC) && !memcmp(fl + 12 * SEC, ref + 12 * SEC, 4 * SEC);
 }
 
 static uint8_t img[FW_IMAGE_MAX];
@@ -187,7 +187,7 @@ static int begin_run(uint32_t size, uint16_t chunk, uint8_t link, long drop, int
     return run(size, chunk, link, drop, poll);
 }
 
-/* 1-9 hold the image and 0xFF past it; 0 and 10-15 untouched; nothing outside 1-9 asked */
+/* 1-11 hold the image and 0xFF past it; 0 and 12-15 untouched; nothing outside 1-11 asked */
 static int image_ok(uint32_t size)
 {
     uint32_t base = FW_APP_BASE - FW_FLASH_BASE, padded = pad32(size);
@@ -243,24 +243,25 @@ static void test_hashes(void)
 
 static void test_guard(void)
 {
-    for (uint32_t s = 0; s < 16; s++) CHECK(fw_guard_sector(s) == (s >= 1 && s <= 9), "sector %u", s);
+    for (uint32_t s = 0; s < 16; s++) CHECK(fw_guard_sector(s) == (s >= 1 && s <= 11), "sector %u", s);
     CHECK(!fw_guard_sector(0xFFFFFFFFu), "sector -1");
-    CHECK(fw_guard_range(0x08020000u, 32) && fw_guard_range(0x0813FFE0u, 32) && fw_guard_range(0x08020000u, FW_IMAGE_MAX), "1-9 in");
+    CHECK(fw_guard_range(0x08020000u, 32) && fw_guard_range(0x0813FFE0u, 64) && fw_guard_range(0x08140000u, 32)
+          && fw_guard_range(0x0817FFE0u, 32) && fw_guard_range(0x08020000u, FW_IMAGE_MAX), "1-11 in");
     CHECK(!fw_guard_range(0x08000000u, 32) && !fw_guard_range(0x0801FFE0u, 64), "sector 0 out");
-    CHECK(!fw_guard_range(0x0813FFE0u, 64) && !fw_guard_range(0x08140000u, 32) && !fw_guard_range(0x081C0000u, 32), "10-15 out");
+    CHECK(!fw_guard_range(0x0817FFE0u, 64) && !fw_guard_range(0x08180000u, 32) && !fw_guard_range(0x081C0000u, 32), "12-15 out");
     CHECK(!fw_guard_range(0x1FF00000u, 32) && !fw_guard_range(0x52002000u, 32), "system memory, flash registers out");
     CHECK(!fw_guard_range(0xFFFFFFE0u, 64) && !fw_guard_range(0x08020000u, 0) && !fw_guard_range(0x08020000u, 0xFFFFFFFFu), "wrap, empty");
     setup(); reset_flash(0);
-    static const uint32_t bad_s[] = { 0, 10, 11, 12, 13, 14, 15, 16, 0xFFFFFFFFu };
+    static const uint32_t bad_s[] = { 0, 12, 13, 14, 15, 16, 31, 0x80000000u, 0xFFFFFFFFu };
     for (unsigned i = 0; i < sizeof bad_s / sizeof bad_s[0]; i++) CHECK(fw_flash_erase(&W, bad_s[i]) == -1, "erase %u refused", bad_s[i]);
-    static const uint32_t bad_a[] = { 0x08000000u, 0x0801FFE0u, 0x08140000u, 0x081C0000u, 0x081FFFE0u, 0x1FF00000u,
+    static const uint32_t bad_a[] = { 0x08000000u, 0x0801FFE0u, 0x08180000u, 0x081C0000u, 0x081FFFE0u, 0x1FF00000u,
                                       0x52002000u, 0x08020010u, 0xFFFFFFE0u };
     uint8_t wd[32] = { 0 };
     for (unsigned i = 0; i < sizeof bad_a / sizeof bad_a[0]; i++) CHECK(fw_flash_program(&W, bad_a[i], wd) == -1, "program %08x refused", bad_a[i]);
     CHECK(F.ops == 0 && F.violations == 0 && W.guard_refused == 18 && protected_intact(), "nothing reached the flash");
     uint8_t b[64];
     CHECK(fw_read(&W, FW_IMAGE_MAX - 16, b, 32) == -1 && fw_read(&W, FW_IMAGE_MAX, b, 1) == -1
-          && fw_read(&W, 0xFFFFFFF0u, b, 32) == -1 && fw_read(&W, 0, b, 0) == -1, "FLASH_READ outside 1-9 refused");
+          && fw_read(&W, 0xFFFFFFF0u, b, 32) == -1 && fw_read(&W, 0, b, 0) == -1, "FLASH_READ outside 1-11 refused");
 }
 
 static void test_refusals(void)
@@ -272,9 +273,9 @@ static void test_refusals(void)
     x = b; x.model = MODEL; x.variant = VARIANT; CHECK(fw_check_image(&x, MODEL, VARIANT) == 0, "model and variant stated");
     x = b; x.model = MODEL + 1; CHECK(fw_check_image(&x, MODEL, VARIANT) == FW_R_MODEL, "model mismatch");
     x = b; x.variant = VARIANT + 1; CHECK(fw_check_image(&x, MODEL, VARIANT) == FW_R_MODEL, "variant mismatch");
-    x = b; x.size = FW_IMAGE_MAX; CHECK(fw_check_image(&x, MODEL, VARIANT) == 0, "the end of sector 9");
-    x = b; x.size = FW_IMAGE_MAX + 1; CHECK(fw_check_image(&x, MODEL, VARIANT) == FW_R_IMAGE, "past sector 9");
-    x = b; x.size = 0x1E0000; CHECK(fw_check_image(&x, MODEL, VARIANT) == FW_R_IMAGE, "into sectors 10-15");
+    x = b; x.size = FW_IMAGE_MAX; CHECK(fw_check_image(&x, MODEL, VARIANT) == 0, "the end of sector 11");
+    x = b; x.size = FW_IMAGE_MAX + 1; CHECK(fw_check_image(&x, MODEL, VARIANT) == FW_R_IMAGE, "past sector 11");
+    x = b; x.size = 0x1E0000; CHECK(fw_check_image(&x, MODEL, VARIANT) == FW_R_IMAGE, "into sectors 12-15");
     x = b; x.size = 7; CHECK(fw_check_image(&x, MODEL, VARIANT) == FW_R_IMAGE, "too short");
     static const uint32_t sps[] = { 0x24000000u, 0x24100000u, 0x20020000u, 0xFFFFFFFFu, 0 };
     for (unsigned i = 0; i < 5; i++) { x = b; memcpy(x.first, &sps[i], 4); CHECK(fw_check_image(&x, MODEL, VARIANT) == FW_R_IMAGE, "sp %08x", sps[i]); }
@@ -291,7 +292,7 @@ static void test_refusals(void)
     CFG.floor_mv = 3300; fw_init(&W, &OPS, &CFG);
     CHECK(fw_begin(&W, FW_LINK_USB, &b, 3299) == FW_R_FLOOR && fw_begin(&W, FW_LINK_USB, &b, 0) == FW_R_FLOOR, "under the floor");
     x = b; x.model = MODEL + 1; CHECK(fw_begin(&W, FW_LINK_USB, &x, 3700) == FW_R_MODEL, "model refused at BEGIN");
-    x = b; x.size = FW_IMAGE_MAX + 32; CHECK(fw_begin(&W, FW_LINK_USB, &x, 3700) == FW_R_IMAGE, "past sector 9 at BEGIN");
+    x = b; x.size = FW_IMAGE_MAX + 32; CHECK(fw_begin(&W, FW_LINK_USB, &x, 3700) == FW_R_IMAGE, "past sector 11 at BEGIN");
     x = b; x.first[4] &= 0xFE; CHECK(fw_begin(&W, FW_LINK_USB, &x, 3700) == FW_R_IMAGE, "reset vector at BEGIN");
     x = b; x.first[3] = 0x20; CHECK(fw_begin(&W, FW_LINK_USB, &x, 3700) == FW_R_IMAGE, "stack pointer at BEGIN");
     for (unsigned set = 0; set < 256u; set++)                                /* fix-361-2: the models an image names */
@@ -352,12 +353,12 @@ static void test_whole(void)
         sha(img, pad32(v[i].size), want);
         CHECK(fw_hash(&W, pad32(v[i].size), h) == 0 && !memcmp(h, want, 32), "UPDATE_GET's hash (%u)", i);
     }
-    /* old image in 1-5 and 8, new in 1-2: erase 1, 2, then 3, 4, 5 and 8 (not blank), in that order */
+    /* old image in 1-5, 8 and 10, new in 1-2: erase 1, 2, then 3, 4, 5, 8 and 10 (not blank), in that order */
     setup(); reset_flash(1); make_image(131072 + 4001, 3);
     CHECK(begin_run(131072 + 4001, 992, FW_LINK_USB, -1, 1) == FW_S_DONE, "old image replaced");
-    CHECK(F.nseq == 6 && !memcmp(F.seq, "\1\2\3\4\5\10", 6), "erase list 1 2 3 4 5 8");
+    CHECK(F.nseq == 7 && !memcmp(F.seq, "\1\2\3\4\5\10\12", 7), "erase list 1 2 3 4 5 8 10");
     fw_status_t st; fw_status(&W, &st);
-    CHECK(st.held == 0x6 && st.erased == 6 && st.to_erase == 6 && st.reason == 0, "status held %03x", st.held);
+    CHECK(st.held == 0x6 && st.erased == 7 && st.to_erase == 7 && st.reason == 0, "status held %03x", st.held);
     uint8_t b[64];
     CHECK(fw_read(&W, 0, b, 64) == 0 && !memcmp(b, img, 64), "FLASH_READ");
 }
@@ -523,7 +524,8 @@ static void test_sha_mismatch(void)
 }
 
 /* a stock-sized image (the largest maker's file measured: 1,134,380 bytes, its last byte in sector 9), the model
- * stated: only sectors of 1-9 erased, sector 1 first; 0 and 10-15 (OpenPMR's store, the unit's own) untouched */
+ * stated: only sectors of 1-10 erased, sector 1 first; 10 (other bytes there) erased; 0 and
+ * 12-15 (OpenPMR's store, the unit's own) untouched */
 static void test_stock_size(void)
 {
     const uint32_t size = 1134380u;
@@ -532,18 +534,117 @@ static void test_stock_size(void)
     begin_for(&b, size, 992);
     b.model = MODEL;
     CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == 0, "stock-sized BEGIN with the model stated");
-    CHECK(run(size, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && image_ok(size), "stock-sized image written, 0 and 10-15 untouched");
+    CHECK(run(size, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && image_ok(size), "stock-sized image written, 0 and 12-15 untouched");
     int inside = F.nseq > 0 && F.seq[0] == 1;
-    for (int i = 0; i < F.nseq; i++) if (F.seq[i] < 1 || F.seq[i] > 9) inside = 0;
-    CHECK(inside, "erased sector 1 first and nothing outside 1-9 (%d erases)", F.nseq);
+    for (int i = 0; i < F.nseq; i++) if (F.seq[i] < 1 || F.seq[i] > 10) inside = 0;
+    CHECK(inside, "erased sector 1 first and nothing outside 1-10 (%d erases)", F.nseq);
     b.model = (uint8_t)(MODEL ^ 1);
     setup(); reset_flash(1);
     CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == FW_R_MODEL && F.nseq == 0 && protected_intact(),
           "another model's image refused, nothing erased");
 }
 
+/* layout-11: an older build's settings pages in sectors 10-11 (uhsdr_flash.c's marks), the CHS2 store in 12-13 */
+static void old_page(uint32_t s, uint32_t fill)
+{
+    static const uint32_t recv[8] = { 0x31373150u, 0x726F7473u, 0x76636572u, 1u, 0xCEC8CEAFu, 0x8D908B8Cu, 0x899C9A8Du, 0xFFFFFFFEu };
+    memset(fl + s * SEC, 0xFF, SEC);
+    memcpy(fl + s * SEC, recv, 32);
+    memset(fl + s * SEC + 32, (int)fill, 4096);                              /* settings, and a key slot's bytes */
+    memset(wr + s * SEC / 32, 1, 129);
+}
+static void chs2_head(uint32_t s)
+{
+    uint8_t *h = fl + s * SEC;
+    memset(h, 0x11, 32);
+    memcpy(h, "CHS1", 4); h[14] = 0x83;
+    const uint32_t c = fw_crc32(0, h, 28);
+    for (int i = 0; i < 4; i++) h[28 + i] = (uint8_t)(c >> 8 * i);
+}
+static uint8_t past9(uint32_t size)
+{
+    fw_begin_t b;
+    make_image(size, 57); begin_for(&b, size, 992);
+    return (uint8_t)fw_begin(&W, FW_LINK_USB, &b, 3700);
+}
+static void test_old_settings(void)
+{
+    static uint8_t was[2 * SEC], got[FW_CHUNK_MAX];
+    const uint32_t nine = 9 * SEC, ten = 9 * SEC + 1;
+    CHECK(FW_APP_END == 0x08180000u && FW_IMAGE_MAX == 1441792u, "the window is sectors 1-11");
+    for (uint32_t p = 10; p <= 11; p++)                                     /* the page in use: either sector */
+        for (int store = 0; store < 5; store++) {                           /* none; in 12; in 13; its CRC wrong; test.13's channels */
+            setup(); reset_flash(1); memset(fl + 10 * SEC, 0xFF, 4 * SEC); old_page(p, 0x5A);
+            if (store) chs2_head(store == 2 ? 13 : 12);
+            if (store == 3) fl[12 * SEC + 5] ^= 1;
+            W.cfg.store_in_use = 1;                                         /* the firmware that handed over says so */
+            if (store == 4) { fl[12 * SEC + 14] = 3; const uint32_t c = fw_crc32(0, fl + 12 * SEC, 28); memcpy(fl + 12 * SEC + 28, &c, 4); }
+            const int moved = store == 1 || store == 2;
+            CHECK(past9(ten) == (moved ? 0 : FW_R_IMAGE), "page in %u, store %d: an image over sector 10", p, store);
+            CHECK(past9(FW_IMAGE_MAX) == (moved ? 0 : FW_R_IMAGE), "page in %u, store %d: an image to the end of 11", p, store);
+            CHECK(F.ops == 0, "BEGIN alone erases nothing");
+        }
+    setup(); reset_flash(1); memset(fl + 10 * SEC, 0xFF, 4 * SEC);
+    CHECK(past9(FW_IMAGE_MAX) == 0, "no old page and no store (a radio from the stock firmware): goes on");
+
+    /* review 3 and 5: a good header proves nothing when no running firmware has the store in use, so a rescue refuses
+     * with a page there; a page's first word that can't be read counts as a page, unless the settings are known to have moved */
+    for (int k = 0; k < 16; k++) {
+        const int resc = k & 1, page = k >> 1 & 1, unread = k >> 2 & 1, store = k >> 3 & 1;
+        setup(); W.cfg.store_in_use = (uint8_t)!resc; reset_flash(1); memset(fl + 10 * SEC, 0xFF, 4 * SEC);
+        if (page) old_page(11, 0x5A);
+        if (store) chs2_head(12);
+        ecc[10 * SEC / 32] = (uint8_t)unread;
+        const int no = (page || unread) && !(store && !resc);
+        CHECK(past9(ten) == (no ? FW_R_IMAGE : 0) && F.ops == 0, "rescue %d, page %d, unread %d, header %d", resc, page, unread, store);
+        CHECK(past9(nine) == 0, "one in sector 9 always goes (%d)", k);
+    }
+    fw_config_t dflt; memset(&dflt, 0xFF, sizeof dflt); fw_config_default(&dflt, 7, 1);
+    CHECK(dflt.store_in_use == 0, "a writer told nothing refuses: the store is not in use");
+    /* review 11: a page whose first word is gone still holds keys: 10-11 read as blank until this writer erased them */
+    setup(); reset_flash(1); old_page(10, 0x5A); old_page(11, 0xA5);
+    memset(fl + 10 * SEC, 0, 32); memset(fl + 11 * SEC, 0xFF, 32);
+    int none = 1;
+    for (uint32_t off = nine; off < FW_IMAGE_MAX; off += 992) {
+        const uint32_t n = FW_IMAGE_MAX - off < 992 ? FW_IMAGE_MAX - off : 992;
+        CHECK(fw_read(&W, off, got, n) == 0, "FLASH_READ at %u", off);
+        for (uint32_t i = 0; i < n; i++) none &= got[i] == 0xFF;
+    }
+    CHECK(none, "nothing of a half-erased page is read out");
+
+    /* an image that ends in sector 9 leaves both pages as they are; read out, they are blank, and not held */
+    setup(); reset_flash(1); old_page(10, 0x5A); old_page(11, 0xA5);
+    memcpy(was, fl + 10 * SEC, sizeof was);
+    CHECK(past9(nine) == 0 && run(nine, 992, FW_LINK_USB, -1, 1) == FW_S_DONE, "an image to the end of sector 9 is written");
+    CHECK(!memcmp(fl + 10 * SEC, was, sizeof was) && protected_intact() && F.violations == 0, "the old settings pages stay");
+    fw_status_t st; fw_status(&W, &st);
+    CHECK(!(st.held & 0xC00u), "an old page isn't held (%x)", st.held);
+    int blank_all = 1, image = 1;
+    for (uint32_t off = nine - 480; off < FW_IMAGE_MAX; off += sizeof got) {
+        const uint32_t n = FW_IMAGE_MAX - off < sizeof got ? FW_IMAGE_MAX - off : (uint32_t)sizeof got;
+        CHECK(fw_read(&W, off, got, n) == 0, "FLASH_READ at %u", off);
+        for (uint32_t i = 0; i < n; i++) {
+            if (off + i < nine) image &= got[i] == img[off + i];
+            else blank_all &= got[i] == 0xFF;
+        }
+    }
+    CHECK(image && blank_all, "FLASH_READ gives the image and nothing of an old page");
+    uint8_t h1[32], h2[32];
+    CHECK(fw_hash(&W, FW_IMAGE_MAX, h1) == 0, "the hash over 1-11");
+    memset(fl + 10 * SEC, 0xFF, 2 * SEC);
+    CHECK(fw_hash(&W, FW_IMAGE_MAX, h2) == 0 && !memcmp(h1, h2, 32), "the hash tells nothing of an old page");
+
+    /* moved, and the image reaches sector 10: 10 is written, the page in 11 stays */
+    setup(); reset_flash(1); memset(fl + 10 * SEC, 0xFF, 4 * SEC); old_page(10, 1); old_page(11, 2); chs2_head(13);
+    W.cfg.store_in_use = 1;
+    CHECK(past9(ten) == 0 && run(ten, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && !memcmp(fl + SEC, img, pad32(ten)), "over sector 10 once moved");
+    CHECK(fl[11 * SEC + 40] == 2 && fl[11 * SEC] == 0x50, "the page in 11 stays");
+    CHECK(fw_read(&W, nine, got, 32) == 0 && got[0] == img[nine] && got[1] == 0xFF, "sector 10, written here, reads out as written");
+}
+
 int main(void)
 {
+    test_old_settings();
     test_hashes();
     test_guard();
     test_refusals();

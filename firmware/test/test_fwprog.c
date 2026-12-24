@@ -52,6 +52,47 @@ static void send_c(uint8_t link, const struct oproto_msg *m)
 #define IMG 70000u
 static uint8_t img[IMG + 32];
 
+/* layout-11 (review 2, 4): an image in sector 9 is handed over, then a later UPDATE_BEGIN brings one past it, over an old
+ * settings page and a good CHS2 header with nothing behind it. The writer goes by the hand-over, not by the header: at
+ * the start, part-way through the erase, with chunks written, on Bluetooth, and in a rescue; only a store the firmware
+ * had in use lets it over. */
+static void t_later_begin(const fw_ops_t *ops, fw_config_t cfg)
+{
+    static const uint32_t mark[8] = { 0x31373150u, 0x726F7473u, 0x76636572u, 1u, 0xCEC8CEAFu, 0x8D908B8Cu, 0x899C9A8Du, 0xFFFFFFFEu };
+    static uint8_t keep[16 * FW_SECTOR_SIZE];
+    uint8_t *p10 = flash + 10 * FW_SECTOR_SIZE, *h = flash + 12 * FW_SECTOR_SIZE;
+    memcpy(keep, flash, sizeof keep);
+    for (int k = 0; k < 2 * 5; k++) {
+        const int use = k & 1, when = k >> 1;            /* 0 at once; 1 in the erase; 2 receiving; 3 the link back; 4 a rescue */
+        struct oproto_msg m;
+        fw_begin_t b = { .size = IMG, .model = 7, .variant = 1, .chunk = 992 };
+        memset(flash, 0xFF, sizeof flash);
+        memset(flash + FW_SECTOR_SIZE, 0x5A, 9 * FW_SECTOR_SIZE);
+        memcpy(p10, mark, 32); memset(p10 + 64, 0x5A, 4096);
+        memset(h, 0x11, 32); memcpy(h, "CHS1", 4); h[14] = 0x83;
+        const uint32_t c = fw_crc32(0, h, 28); memcpy(h + 28, &c, 4);
+        memcpy(b.first, img, 32);
+        memset(got, 0, sizeof got); oproto_dec_init(&rx[0]); oproto_dec_init(&rx[1]);
+        cfg.store_in_use = (uint8_t)(use && when != 4);
+        fwp_init(&P, ops, &cfg, 3900, f_send, NULL);
+        if (when == 4) P.rescue = 1;
+        else CHECK(fwp_start(&P, FW_LINK_USB, &b) == 0);
+        memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.minor = 5; m.u.hello.max_payload = 1024;
+        send_c(FW_LINK_USB, &m);
+        for (int i = 0; i < (when == 1 ? 2 : when == 2 ? 100 : 0) && P.fw.state == FW_S_ERASING; i++) fw_poll(&P.fw);
+        if (when == 3) { fwp_link_lost(&P, FW_LINK_USB); send_c(FW_LINK_USB, &m); }
+        memset(&m, 0, sizeof m); m.type = OP_UPDATE_BEGIN;
+        m.u.upd_begin.size = 9u * FW_SECTOR_SIZE + 32u; m.u.upd_begin.model = 7; m.u.upd_begin.variant = 1; m.u.upd_begin.chunk = 992;
+        memcpy(m.u.upd_begin.first, img, 32);
+        send_c(FW_LINK_USB, &m);
+        const uint8_t st = got[0][OP_UPDATE_STATE].m.u.upd_state.state, why = got[0][OP_UPDATE_STATE].m.u.upd_state.reason;
+        for (int i = 0; i < 100 && P.fw.state == FW_S_ERASING; i++) fw_poll(&P.fw);
+        if (use && when != 4) CHECK(st == FW_S_ERASING && p10[0] == 0xFF);
+        else CHECK(st == FW_S_REFUSED && why == FW_R_IMAGE && !memcmp(p10, mark, 32) && p10[64] == 0x5A);
+    }
+    memcpy(flash, keep, sizeof flash);
+}
+
 int main(void)
 {
     fw_ops_t ops = { f_erase, f_prog, f_read, f_now, NULL, f_changed, NULL };
@@ -72,6 +113,8 @@ int main(void)
 
     fw_config_default(&cfg, 7, 1);
     cfg.floor_mv = 3300;
+    t_later_begin(&ops, cfg);
+    memset(got, 0, sizeof got); oproto_dec_init(&rx[0]); oproto_dec_init(&rx[1]); pushes = 0;
     fwp_init(&P, &ops, &cfg, 3900, f_send, NULL);
 
     b.size = IMG; b.model = 7; b.variant = 1; b.chunk = 992;
@@ -83,7 +126,7 @@ int main(void)
     memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.minor = 5; m.u.hello.max_payload = 1024;
     send_c(FW_LINK_USB, &m);
     CHECK(got[0][OP_HELLO_ACK].n == 1);
-    CHECK(got[0][OP_HELLO_ACK].m.u.hello_ack.caps == OPROTO_CAP_UPDATE);
+    CHECK(got[0][OP_HELLO_ACK].m.u.hello_ack.caps == (OPROTO_CAP_UPDATE | OPROTO_CAP_UPD11));
     CHECK(got[0][OP_HELLO_ACK].m.u.hello_ack.access == OPA_CONTROL);
     CHECK(got[0][OP_HELLO_ACK].m.u.hello_ack.model == 7 && got[0][OP_HELLO_ACK].m.u.hello_ack.variant == 1);
     CHECK(got[0][OP_HELLO_ACK].m.u.hello_ack.name_len == 7 && !memcmp(got[0][OP_HELLO_ACK].data, "updater", 7));
@@ -124,11 +167,11 @@ int main(void)
     }
     CHECK(acks_ok);
 
-    /* FLASH_READ inside 1-9 and outside */
+    /* FLASH_READ inside 1-11 and outside */
     memset(&m, 0, sizeof m); m.type = OP_FLASH_READ; m.u.flash_read.offset = 1024; m.u.flash_read.len = 64;
     send_c(FW_LINK_USB, &m);
     CHECK(got[0][OP_FLASH_DATA].n == 1 && got[0][OP_FLASH_DATA].m.u.flash_data.len == 64 && !memcmp(got[0][OP_FLASH_DATA].data, img + 1024, 64));
-    {   /* past sector 9: the codec refuses to frame it, and the core refuses it too */
+    {   /* past sector 11: the codec refuses to frame it, and the core refuses it too */
         uint8_t buf[64];
         m.u.flash_read.offset = FW_IMAGE_MAX - 32;
         CHECK(oproto_frame_msg(&m, 9, frame, sizeof frame) == 0);

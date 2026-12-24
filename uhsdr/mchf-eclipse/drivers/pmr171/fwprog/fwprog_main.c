@@ -372,6 +372,7 @@ int main(void)
     fw_config_default(&cfg, h->model, h->variant);
     cfg.floor_mv = h->floor_mv;
     cfg.takeover_links = h->takeover_links;
+    cfg.store_in_use = !rescue && h->store_in_use;   /* not known, or a rescue: no image over an old settings page */
     fwp_init(&P, &ops, &cfg, rescue ? fpr_supply_mv() : h->battery_mv, send_cb, NULL);
     P.rescue = rescue;
     P.offered_ms = fp_now_ms();

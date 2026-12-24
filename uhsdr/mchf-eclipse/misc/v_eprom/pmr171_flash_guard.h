@@ -2,8 +2,8 @@
  *
  * STM32H743, 2 MB in 16 sectors of 128 KB (bank 1: 0-7, bank 2: 8-15):
  *   sector 0       0x08000000  stock bootloader
- *   sectors 1-9    0x08020000  this firmware
- *   sectors 10-11  0x08140000  the old settings page: read once by the migration, never written
+ *   sectors 1-11   0x08020000  this firmware (layout-11). In 10-11, past its end, an older build's
+ *                              settings pages may still be: read once by the migration, never written
  *   sectors 12-13  0x08180000  the combined store (firmware/chanstore/chs2.h)
  *   sectors 14-15  0x081C0000  the unit's own config and calibration
  * Everything outside sectors 12-13 is refused. Plain C, no HAL and no bool

@@ -1659,9 +1659,10 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         reply_send(m, seq);                 /* the frame as it goes; PACKET again when it is sent */
         break;
     }
-    case OP_FLASH_READ: {                   /* the backup: sectors 1-9 only (the link checked the span too) */
+    case OP_FLASH_READ: {                   /* the backup: sectors 1-9, and 10-11 as far as the image goes (su_last) */
         if (!Pmr171Oproto_InControl((int)(P - ports))) { send_error(OPE_LISTEN_ONLY, m->type, seq); break; }
-        if (!fw_guard_range(FW_APP_BASE + m->u.flash_read.offset, m->u.flash_read.len)) { send_error(OPE_BAD_VALUE, m->type, seq); break; }
+        if (!fw_guard_range(FW_APP_BASE + m->u.flash_read.offset, m->u.flash_read.len)
+            || m->u.flash_read.offset + m->u.flash_read.len > su_last(Pmr171Flash_ImageEnd()) * FW_SECTOR_SIZE) { send_error(OPE_BAD_VALUE, m->type, seq); break; }
         struct oproto_msg a = { .type = OP_FLASH_DATA };
         a.u.flash_data.offset = m->u.flash_read.offset; a.u.flash_data.len = m->u.flash_read.len;
         a.u.flash_data.data = (const uint8_t *)(FW_APP_BASE + m->u.flash_read.offset);
@@ -1680,16 +1681,16 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         break;
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
         if (!m->u.upd_get.has_size) {       /* the notice up after a BEGIN: confirm, so the app waits on it */
-            static uint16_t held;           /* sectors 1-9 don't change while the app runs: read once */
+            static uint16_t held;           /* the image doesn't change while the app runs: read once */
             static bool held_read;
-            if (!held_read) { held = su_held((const uint8_t *)FW_APP_BASE, FW_SECTOR_SIZE); held_read = true; }
+            if (!held_read) { held = su_held((const uint8_t *)FW_APP_BASE, FW_SECTOR_SIZE, su_last(Pmr171Flash_ImageEnd())); held_read = true; }
             struct oproto_msg a = { .type = OP_UPDATE_STATE };
             a.u.upd_state.state = Pmr171Update_SerialUp() ? OPROTO_UPD_CONFIRM : OPROTO_UPD_IDLE;
             a.u.upd_state.held = held;      /* the backup reads these; 0 read as none held (6 Dec 2026) */
             oproto_link_send(&P->link, &a, seq);
             break;
         }
-        if (su_hash_start(&upd_hash, m->u.upd_get.size) != 0) { send_error(OPE_BAD_VALUE, m->type, seq); break; }
+        if (m->u.upd_get.size > su_last(Pmr171Flash_ImageEnd()) * FW_SECTOR_SIZE || su_hash_start(&upd_hash, m->u.upd_get.size) != 0) { send_error(OPE_BAD_VALUE, m->type, seq); break; }
         upd_hash_port = (int)(P - ports); upd_hash_seq = seq;   /* a later GET takes over a hash under way */
         upd_hash_poll();
         break;
@@ -1820,6 +1821,7 @@ static uint32_t link_caps(void *ctx, uint32_t caps)
 {
     struct op_port *p = ctx;                  /* link_ack reads caps2 after this call */
     p->link.caps2 = caps2_now();
+    caps |= OPROTO_CAP_UPD11;                 /* layout-11: this image's writer takes sectors 1-11 */
     return Pmr171Chan_IsChs2() ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2;
 }
 static const struct oproto_handlers handlers = { link_send, on_msg, on_ptt_drop, link_room, link_caps };

@@ -102,6 +102,7 @@ uint32_t Pmr171Flash_Erases(void);   /* erases since the start, sectors 12-13: e
 /* store-v2: the old settings page (sectors 10-11), read only, for the migration. V1Begin picks and reads the
  * pages once (1: settings there); V1Whole 0: a wait for the bank ran out since, so nothing is built on it. */
 int Pmr171Flash_V1Begin(void);
+uint32_t Pmr171Flash_ImageEnd(void);     /* the first address past this image in bank 2 */
 int Pmr171Flash_V1Whole(void);
 int Pmr171Flash_V1Setting(uint16_t id, uint16_t* value);   /* 1 found */
 int Pmr171Flash_V1Key(uint8_t slot, uint8_t rec[48]);       /* 1 present, 0 empty, -1 none */

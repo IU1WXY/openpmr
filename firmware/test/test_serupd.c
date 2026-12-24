@@ -64,7 +64,7 @@ int main(void)
     t_handoff();
     t_yes();
     for (unsigned i = 0; i < sizeof img; i++) img[i] = (uint8_t)(i * 7u + 3u);
-    /* a good image: SP inside the bootloader's window, the reset vector inside sector 1-9's span */
+    /* a good image: SP inside the bootloader's window, the reset vector inside sector 1-11's span */
     static uint8_t first[32];
     const uint32_t sp = FW_SP_LOW + 0x1000u, pc = FW_APP_BASE + 0x201u;
     memcpy(first, &sp, 4); memcpy(first + 4, &pc, 4);
@@ -101,7 +101,7 @@ int main(void)
     uint8_t want[32], got[32];
     fw_sha256_t s; fw_sha256_init(&s); fw_sha256_update(&s, img, 2999); fw_sha256_final(&s, want);
     CHECK(su_hash_step(&h, at, NULL, 64, got) == -1, "no hash running");
-    CHECK(su_hash_start(&h, FW_IMAGE_MAX + 1u) == -1 && !h.busy, "a size past sector 9");
+    CHECK(su_hash_start(&h, FW_IMAGE_MAX + 1u) == -1 && !h.busy, "a size past sector 11");
     CHECK(su_hash_start(&h, 2999) == 0 && h.busy, "start");
     int r, passes = 0; calls = 0;
     while ((r = su_hash_step(&h, at, NULL, 1000, got)) == 0) passes++;
@@ -110,12 +110,17 @@ int main(void)
     CHECK(su_hash_start(&h, 0) == 0 && su_hash_step(&h, at, NULL, 1000, got) == 1 && !memcmp(got, empty, 4), "size 0: the empty hash at once");
     CHECK(SU_HASH_STEP <= 16384u, "a pass hashes at most 16 KB");
 
-    /* held: sectors 1-9 that aren't blank, as the writer counts them */
-    static uint8_t sec[9 * 256];
+    /* held: sectors 1-11 that aren't blank, as the writer counts them */
+    static uint8_t sec[11 * 256];
     memset(sec, 0xFF, sizeof sec);
-    CHECK(su_held(sec, 256) == 0, "held: all blank");
+    CHECK(su_held(sec, 256, 11) == 0, "held: all blank");
     sec[0] = 0; sec[6 * 256 + 17] = 0x7F; sec[9 * 256 - 1] = 0xFE;
-    CHECK(su_held(sec, 256) == ((1u << 1) | (1u << 7) | (1u << 9)), "held: sectors 1, 7 and 9 (its last byte)");
+    CHECK(su_held(sec, 256, 11) == ((1u << 1) | (1u << 7) | (1u << 9)), "held: sectors 1, 7 and 9 (its last byte)");
+    sec[11 * 256 - 1] = 0x00;
+    CHECK(su_held(sec, 256, 11) == ((1u << 1) | (1u << 7) | (1u << 9) | (1u << 11)), "held: sector 11 (layout-11)");
+    CHECK(su_held(sec, 256, 9) == ((1u << 1) | (1u << 7) | (1u << 9)), "held: past the image's end not looked at");
+    CHECK(su_last(0x08100000u) == 9 && su_last(0x08140000u) == 9 && su_last(0x08140001u) == 10 && su_last(0x08160000u) == 10
+          && su_last(0x08160001u) == 11 && su_last(0x08180000u) == 11, "the last sector the image ends in");
 
     printf("test_serupd: %s (%d failing)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;

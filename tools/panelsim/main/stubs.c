@@ -314,6 +314,7 @@ float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.
 int sim_store_closed, sim_store_resets, sim_restarts;   /* sim_store_closed: Reset store's offer, 1-5 (store-next-7) */
 int Pmr171Chan_Closed(void) { return sim_store_closed == 1 || sim_store_closed >= 4; }   /* as the glue: 2 and 3 are open stores */
 int Pmr171Chan_ResetOffer(void) { return sim_store_closed; }   /* store-asks 3 */
+uint32_t Pmr171Flash_ImageEnd(void) { return 0x08130000u; }   /* layout-11: the image ends in sector 9 */
 int Pmr171Chan_IsChs2(void) { return 1; }   /* store-v3-2: HELLO_ACK bit 30 */
 int Pmr171Chan_NewStore(void) { return 1; }   /* store-next-7: its second word's bit 4 */
 int Pmr171Chan_ResetStore(void) { if (!sim_store_closed) return 0; sim_store_resets++; return 1; }
