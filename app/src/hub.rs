@@ -2,8 +2,8 @@
 //! server and later remote clients are its clients. It lends the radio's control to one holder at a time, passes PTT
 //! repeats through and sends PTT off when the keyed client goes or its repeats stop for 1 s, keeps the session open
 //! with its own PING every 2 s, and ends every client's control when the radio ends the app's (ACCESS reason 6). It
-//! adds no TX path: every frame it sends the radio is a client's, or PING, PONG, PTT off, a tune's stop, the receive
-//! audio's stop or BYE. It keeps who listens to the radio's receive audio: only they get its frames, and the last one's
+//! adds no TX path: every frame it sends the radio is a client's, or PING, PONG, PTT off, a tune's or a send's stop, the
+//! receive audio's stop or BYE. It keeps who listens to the radio's receive audio: only they get its frames, and the last one's
 //! going turns it off.
 
 use std::collections::{BTreeMap, HashMap};
@@ -41,6 +41,8 @@ pub mod t {
     pub const PTT_STATE: u8 = 0x31;
     pub const TX_STATE: u8 = 0x34;
     pub const SPECTRUM: u8 = 0x40;
+    pub const TEXT_SEND: u8 = 0x51;
+    pub const TEXT_STATE: u8 = 0x52;
     pub const TEXT_STATE_GET: u8 = 0x53;
     pub const AUDIO: u8 = 0x70;
     pub const MEM_GET: u8 = 0x60;
@@ -52,6 +54,13 @@ pub mod t {
     pub const SETTING: u8 = 0x84;
     pub const SET_VALUE: u8 = 0x86;
     pub const SET_DESC: u8 = 0x87;
+    pub const FT8_SEND: u8 = 0x96;
+    pub const FT8_TX: u8 = 0x97;
+    pub const JS8_SEND: u8 = 0x9E;
+    pub const JS8_TX: u8 = 0x9F;
+    pub const SAT_CTL: u8 = 0xAD;
+    pub const SSTV_SEND: u8 = 0xB1;
+    pub const SSTV_TX: u8 = 0xB3;
     pub const UPDATE_GET: u8 = 0xBF;
     pub const DIAG_GET: u8 = 0xD0;
     pub const TUNER_STATE: u8 = 0xA8;
@@ -94,6 +103,9 @@ const READS: &[u8] = &[
 ];
 /// Messages whose first byte 0 is a stop: any client may send that, with no lend, as the radio takes it from any link.
 const STOPS: &[u8] = &[t::PTT, t::TUNER_CTL, t::SCAN_CTL];
+/// JS8_SEND's action for the automatic replies, and TEXT_SEND's clear flag (docs/protocol.md).
+const JS8_AUTO: u8 = 4;
+const TEXT_CLEAR: u8 = 2;
 /// Answers that are also state for everyone: the asker gets its own sequence number back, every other client the frame
 /// too. A push whose sequence number happens to match an old request so still reaches every page (a tune's end).
 const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE];
@@ -241,6 +253,61 @@ struct Route {
     audio: bool,
 }
 
+/// What a client can start that goes on sending by itself; the text's with its target (CW, RTTY, PSK, Olivia).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Ft8,
+    Js8,
+    /// JS8's automatic replies: no run, but the radio answers others until they are off.
+    Js8Auto,
+    Sstv,
+    Text(u8),
+}
+
+impl Kind {
+    /// What a client's frame starts, None for a stop and for everything else.
+    fn started(ty: u8, p: &[u8]) -> Option<Kind> {
+        let first = p.first().copied().unwrap_or(0);
+        match ty {
+            t::FT8_SEND if first != 0 => Some(Kind::Ft8),
+            t::JS8_SEND if first == JS8_AUTO => Some(Kind::Js8Auto),
+            t::JS8_SEND if first != 0 => Some(Kind::Js8),
+            t::SSTV_SEND if first != 0 => Some(Kind::Sstv),
+            t::TEXT_SEND if p.get(1..) != Some(&[TEXT_CLEAR]) => Some(Kind::Text(first)),
+            _ => None,
+        }
+    }
+    fn stop(self) -> (u8, Vec<u8>) {
+        match self {
+            Kind::Ft8 => (t::FT8_SEND, vec![0, 0, 0, 0]),
+            Kind::Js8 => (t::JS8_SEND, vec![0, 0, 0]),
+            Kind::Js8Auto => (t::JS8_SEND, vec![JS8_AUTO, 0, 0]),
+            Kind::Sstv => (t::SSTV_SEND, vec![0, 0]),
+            Kind::Text(target) => (t::TEXT_SEND, vec![target, TEXT_CLEAR]),
+        }
+    }
+    /// The radio's message that answers it.
+    fn answer(self) -> u8 {
+        match self {
+            Kind::Ft8 => t::FT8_TX,
+            Kind::Js8 | Kind::Js8Auto => t::JS8_TX,
+            Kind::Sstv => t::SSTV_TX,
+            Kind::Text(_) => t::TEXT_STATE,
+        }
+    }
+}
+
+/// A send a client started: its request's number, whether the radio has taken it, and for the automatic replies
+/// whether it turned any on.
+#[derive(Clone, Copy)]
+struct Started {
+    id: u32,
+    what: Kind,
+    seq: u8,
+    taken: bool,
+    on: bool,
+}
+
 struct Inner {
     clients: BTreeMap<u32, Client>,
     next: u32,
@@ -253,6 +320,8 @@ struct Inner {
     keyed_by: Option<u32>,
     /// The client whose start the tune is, and whether the radio has said it runs: it ends with that client or its lend.
     tuned_by: Option<(u32, bool)>,
+    /// The sends that end with their client's lend.
+    sends: Vec<Started>,
     /// Who asked for the receive audio, each with the hub's number of its start while the radio has not answered it.
     listens: BTreeMap<u32, Option<u8>>,
     sound: Sound,
@@ -309,11 +378,66 @@ impl Inner {
             self.hub_send(t::PTT, &[0]);
         }
     }
-    /// `id` goes or gives its lend up: the tune it started is stopped. A tune of the radio's own or another client's runs on.
+    /// `id` goes or gives its lend up: the tune and the sends it started are stopped. The radio's own, or another client's, run on.
     fn untune(&mut self, id: u32) {
         if self.tuned_by.map(|(c, _)| c) == Some(id) {
             self.tuned_by = None;
             self.hub_send(t::TUNER_CTL, &[0]);
+        }
+        self.unsend(Some(id));
+    }
+    /// The sends `id` started, or None every client's, are stopped. The radio takes the automatic replies' off only from
+    /// a link in control, and keeps their bits when it ends a run itself: out of control they wait for `replies_off`.
+    fn unsend(&mut self, id: Option<u32>) {
+        let control = self.access == CONTROL;
+        let (go, keep): (Vec<Started>, Vec<Started>) = std::mem::take(&mut self.sends)
+            .into_iter()
+            .partition(|s| id.map_or(true, |i| s.id == i) && (control || s.what != Kind::Js8Auto));
+        self.sends = keep;
+        let mut done = Vec::new();
+        for s in go {
+            if s.on && !done.contains(&s.what) {
+                done.push(s.what);
+                let (ty, p) = s.what.stop();
+                self.hub_send(ty, &p);
+            }
+        }
+    }
+    /// The radio gives the app control: automatic replies a client without the lend turned on before go off.
+    fn replies_off(&mut self) {
+        let late: Vec<u32> = self.sends.iter().map(|s| s.id).filter(|&i| !self.lend(i)).collect();
+        for id in late {
+            self.unsend(Some(id));
+        }
+    }
+    /// A radio's frame about a client's send. Its answer to a start: that client's is the one now, whoever's ran before.
+    /// A run over, by any frame since: nothing of it is left to stop. A refusal: the start before it still stands. A
+    /// text's end is not told apart from its queue running empty while it still sounds, so it stays to be stopped.
+    fn send_seen(&mut self, f: &Frame) {
+        let first = f.payload.first().copied().unwrap_or(0);
+        if f.ty == t::ERROR {
+            let about = |s: &Started| s.seq == f.seq && f.payload.get(1) == Some(&s.what.stop().0);
+            if let Some(i) = self.sends.iter().rposition(about) {
+                self.sends.remove(i);
+            }
+            return;
+        }
+        let live = match f.ty {
+            t::FT8_TX | t::JS8_TX => first != 0,
+            t::SSTV_TX => first == 1 || first == 2,
+            t::TEXT_STATE => true,
+            _ => return,
+        };
+        let answered = |s: &Started| !s.taken && s.seq == f.seq && s.what.answer() == f.ty && (live || s.what == Kind::Js8Auto);
+        if let Some(mut s) = self.sends.iter().position(answered).map(|i| self.sends.remove(i)) {
+            self.sends.retain(|o| o.what != s.what);
+            s.taken = true;
+            if s.on {
+                self.sends.push(s);
+            }
+        }
+        if !live {
+            self.sends.retain(|s| !(s.taken && s.what != Kind::Js8Auto && s.what.answer() == f.ty));
         }
     }
     fn detach(&mut self, id: u32) {
@@ -462,6 +586,7 @@ impl Inner {
                 Role::Local => {
                     self.unkey();
                     self.untune(id);
+                    self.unsend(None); // a guest's too: the app's control ends for everyone
                     self.holder = None;
                     self.forward(id, &f, now);
                 }
@@ -509,12 +634,18 @@ impl Inner {
                 if ty == t::TUNER_CTL && !read && self.tuned_by.is_none() {
                     self.tuned_by = Some((id, false));
                 }
-                self.forward(id, &f, now);
+                let seq = self.forward(id, &f, now);
+                if let Some(what) = Kind::started(ty, &f.payload) {
+                    let on = what != Kind::Js8Auto || f.payload.get(1) != Some(&0);
+                    self.sends.retain(|s| s.taken || s.seq != seq); // a number come round: its answer was lost long ago
+                    self.sends.push(Started { id, what, seq, taken: false, on });
+                }
             }
         }
     }
 
     fn radio_frame(&mut self, f: Frame, now: Instant) {
+        self.send_seen(&f);
         match f.ty {
             t::PING => {
                 self.to_radio(t::PONG, f.seq, &f.payload);
@@ -531,6 +662,9 @@ impl Inner {
             t::HELLO_ACK => {
                 self.access = f.payload.get(10).copied().unwrap_or(LISTEN);
                 self.ack = Some(f.payload.clone());
+                if self.access == CONTROL {
+                    self.replies_off();
+                }
             }
             t::ACCESS => {
                 self.access = f.payload.first().copied().unwrap_or(LISTEN);
@@ -538,9 +672,11 @@ impl Inner {
                     // The radio ended the app's control (reason 6: its operator took it back): every client's ends.
                     self.holder = None;
                     self.keyed_by = None;
+                    self.sends.retain(|s| s.what == Kind::Js8Auto); // the radio ended the rest itself
                     self.to_all(&frame(f.ty, f.seq, &f.payload));
                     return;
                 }
+                self.replies_off();
             }
             t::PTT_STATE => {
                 self.on_air = f.payload.first().copied().unwrap_or(0) != 0;
@@ -627,6 +763,7 @@ impl Hub {
                 holder: None,
                 keyed_by: None,
                 tuned_by: None,
+                sends: Vec::new(),
                 listens: BTreeMap::new(),
                 sound: Sound::Off,
                 own_stop: None,
@@ -707,11 +844,15 @@ impl Hub {
         g.drop_gone();
     }
 
-    /// The page closed the link: PTT off if keyed, BYE, every client told, then the port let go.
+    /// The page closed the link: PTT off if keyed, a guest's sends stopped, BYE, every client told, then the port let go.
     pub fn close(&self) {
         {
             let mut g = lock(&self.inner);
             g.unkey();
+            let guests: Vec<u32> = g.clients.iter().filter(|(_, c)| c.role == Role::Remote).map(|(id, _)| *id).collect();
+            for id in guests {
+                g.unsend(Some(id)); // the BYE ends the runs, but a guest's automatic replies would stay on in the radio
+            }
             if g.ack.is_some() {
                 g.hub_send(t::BYE, &[]);
             }

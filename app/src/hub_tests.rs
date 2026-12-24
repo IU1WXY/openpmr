@@ -33,6 +33,9 @@ struct Radio {
     latched: bool,
     /// A message type the radio refuses, and with which ERROR code.
     refuse: Option<(u8, u8)>,
+    /// The JS8 run and the automatic reply bits it holds.
+    js8: u8,
+    auto: u8,
     last_ptt: u64,
     last_rx: u64,
     closed: bool,
@@ -53,6 +56,8 @@ impl Radio {
             keyed: false,
             latched: false,
             refuse: None,
+            js8: 0,
+            auto: 0,
             last_ptt: 0,
             last_rx: 0,
             closed: false,
@@ -102,6 +107,18 @@ impl Radio {
                 t::TUNER_CTL if p.is_empty() => Some((t::ERROR, vec![2, f.ty, f.seq, 0])),   // no action in it
                 t::TUNER_CTL if p[0] != 0 && self.latched => Some((t::ERROR, vec![9, f.ty, f.seq, 2])),
                 t::TUNER_CTL => Some((t::TUNER_STATE, vec![if p[0] != 0 { 2 } else { 0 }, 3, 0, 0, 0, 0, if p[0] != 0 { 0 } else { 8 }])),
+                // the sends: each answered with its state, run 1 (waiting for its slot, or armed) after a start
+                t::FT8_SEND => Some((t::FT8_TX, vec![(p[0] != 0) as u8, p[0], 0, 0, 0xE8, 3, 0, 0])),
+                t::JS8_SEND => {
+                    if p[0] == 4 {
+                        self.auto = p[1];
+                    } else {
+                        self.js8 = (p[0] != 0) as u8;
+                    }
+                    Some((t::JS8_TX, vec![self.js8, 0, 0, 0, self.auto << 1, 0xE8, 3, 0, 0]))
+                }
+                t::SSTV_SEND => Some((t::SSTV_TX, vec![if p[0] != 0 { 1 } else { 4 }, p[1], 0, 0, 0, 0, 0, 0])),
+                t::TEXT_SEND => Some((0x52, vec![p[0], 20, (p.len() - 2) as u8, 0, 200, 0])),
                 t::PTT if p[0] != 0 && self.latched => None,
                 t::PTT if p[0] != 0 => {
                     self.last_ptt = now;
@@ -912,4 +929,132 @@ fn an_idle_rigctld_link_queues_no_meters() {
         l.hub.from_radio(&frame(t::METERS, 0, &[0; 12]));
     }
     assert_eq!(lock(&l.link.mine).as_ref().unwrap().rx.try_iter().count(), 0);
+}
+
+/// Every send a client can start: FT8, a JS8 message, JS8's automatic replies, SSTV, CW and RTTY text.
+const SENDS: &[(u8, &[u8])] = &[
+    (t::FT8_SEND, &[1, 0, 0xE8, 3]),
+    (t::JS8_SEND, &[1, 0xE8, 3, b'H', b'I']),
+    (t::JS8_SEND, &[4, 0x7F, 0]),
+    (t::SSTV_SEND, &[1, 8]),
+    (t::TEXT_SEND, &[1, 1, b'C', b'Q']),
+    (t::TEXT_SEND, &[2, 1, b'C', b'Q']),
+];
+/// Their ends, sorted.
+fn ends() -> Vec<(u8, Vec<u8>)> {
+    let mut v: Vec<(u8, Vec<u8>)> = vec![
+        (t::FT8_SEND, vec![0, 0, 0, 0]),
+        (t::JS8_SEND, vec![0, 0, 0]),
+        (t::JS8_SEND, vec![4, 0, 0]),
+        (t::SSTV_SEND, vec![0, 0]),
+        (t::TEXT_SEND, vec![1, 2]),
+        (t::TEXT_SEND, vec![2, 2]),
+    ];
+    v.sort();
+    v
+}
+/// The ends of sends the radio saw since the last call, sorted.
+fn ended(radio: &mut Radio) -> Vec<(u8, Vec<u8>)> {
+    let mut v: Vec<(u8, Vec<u8>)> = radio.seen.drain(..).map(|(_, f)| (f.ty, f.payload)).filter(|(ty, p)| ends().contains(&(*ty, p.clone()))).collect();
+    v.sort();
+    v
+}
+fn start(g: &Got, hub: &Hub, radio: &mut Radio) {
+    g.send(hub, t::CONTROL, 1, &[1]);
+    for (i, (ty, p)) in SENDS.iter().enumerate() {
+        g.send(hub, *ty, 10 + i as u8, p);
+    }
+    radio.serve(hub);
+    assert_eq!((ended(radio), g.count(t::ERROR)), (vec![], 0));
+}
+
+#[test]
+fn a_guests_sends_end_with_its_lend_whichever_way_it_goes() {
+    for way in 0..5 {
+        let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+        let a = Got::attach(&hub, Role::Remote);
+        start(&a, &hub, &mut radio);
+        match way {
+            0 => hub.detach(a.id),
+            1 => page.send(&hub, t::CONTROL, 3, &[1]),
+            2 => a.send(&hub, t::CONTROL, 3, &[0]),
+            3 => page.send(&hub, t::CONTROL, 3, &[0]),
+            _ => hub.close(),
+        }
+        radio.serve(&hub);
+        assert_eq!(ended(&mut radio), ends(), "way {way}");
+        // Once: its going after that stops nothing more.
+        hub.detach(a.id);
+        radio.serve(&hub);
+        assert_eq!(ended(&mut radio), vec![], "way {way}, again");
+    }
+    // The page's own go with its control too, before the radio hears it is given back; closing the app's link ends them by its BYE.
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    start(&page, &hub, &mut radio);
+    page.send(&hub, t::CONTROL, 3, &[0]);
+    radio.serve(&hub);
+    assert_eq!(radio.seen.last().map(|(_, f)| f.ty), Some(t::CONTROL));
+    assert_eq!(ended(&mut radio), ends());
+}
+
+#[test]
+fn only_what_a_guest_started_and_still_runs_is_stopped() {
+    let ft8 = |seq: u8, run: u8| frame(t::FT8_TX, seq, &[run, 1, 0, 0, 0xE8, 3, 0, 0]);
+    let stop = vec![(t::FT8_SEND, vec![0u8, 0, 0, 0])];
+    let go = |then: &dyn Fn(&Got, &Got, &Hub, &mut Radio)| {
+        let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+        let a = Got::attach(&hub, Role::Remote);
+        then(&a, &page, &hub, &mut radio);
+        radio.serve(&hub);
+        radio.seen.clear();
+        hub.detach(a.id);
+        radio.serve(&hub);
+        ended(&mut radio)
+    };
+    let lend = |a: &Got, hub: &Hub| a.send(hub, t::CONTROL, 1, &[1]);
+    let cq = |a: &Got, hub: &Hub, seq: u8| a.send(hub, t::FT8_SEND, seq, &[1, 0, 0xE8, 3]);
+    // Its run ended by itself: whatever runs now is the radio's own.
+    assert_eq!(go(&|a, _, hub, radio| { lend(a, hub); cq(a, hub, 2); radio.serve(hub); hub.from_radio(&ft8(200, 0)); }), vec![]);
+    // The end of the run before, on its way while the start goes out, is not this run's.
+    assert_eq!(go(&|a, _, hub, _| { lend(a, hub); cq(a, hub, 2); hub.from_radio(&ft8(200, 0)); }), stop);
+    assert_eq!(go(&|a, _, hub, radio| { lend(a, hub); cq(a, hub, 2); radio.serve(hub); cq(a, hub, 3); hub.from_radio(&ft8(200, 0)); }), stop);
+    // An answer lost on the way: the run may be on.
+    assert_eq!(go(&|a, _, hub, radio| { lend(a, hub); cq(a, hub, 2); lock(&radio.q).clear(); }), stop);
+    // Refused: nothing of its own runs; a second start refused leaves the first running.
+    assert_eq!(go(&|a, _, hub, radio| { lend(a, hub); radio.refuse = Some((t::FT8_SEND, 9)); cq(a, hub, 2); radio.serve(hub); radio.refuse = None; }), vec![]);
+    assert_eq!(go(&|a, _, hub, radio| { lend(a, hub); cq(a, hub, 2); radio.serve(hub); radio.refuse = Some((t::FT8_SEND, 3)); cq(a, hub, 3); radio.serve(hub); radio.refuse = None; }), stop);
+    // The page's sends run on when a guest that started none goes, and when its own start was refused.
+    assert_eq!(go(&|a, page, hub, radio| { for (ty, p) in SENDS { page.send(hub, *ty, 9, p); } radio.serve(hub); lend(a, hub); }), vec![]);
+    // Automatic replies the guest turned off again stay off, with nothing more to send.
+    assert_eq!(go(&|a, _, hub, radio| { lend(a, hub); a.send(hub, t::JS8_SEND, 2, &[4, 1, 0]); radio.serve(hub); a.send(hub, t::JS8_SEND, 3, &[4, 0, 0]); }), vec![]);
+}
+
+/// The radio ends the runs itself when its operator takes control back, but keeps the automatic reply bits until it
+/// restarts: they would answer again under the next client's control.
+#[test]
+fn a_guests_automatic_replies_go_off_when_control_comes_back_to_somebody_else() {
+    let off = vec![(t::JS8_SEND, vec![4u8, 0, 0])];
+    for gone in [false, true] {
+        let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+        let a = Got::attach(&hub, Role::Remote);
+        start(&a, &hub, &mut radio);
+        hub.from_radio(&frame(t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK]));
+        if gone {
+            hub.detach(a.id);
+        }
+        radio.serve(&hub);
+        assert_eq!(ended(&mut radio), vec![], "nothing the radio would refuse for want of control");
+        page.send(&hub, t::CONTROL, 3, &[1]);
+        radio.serve(&hub);   // its answer, ACCESS, is what lets the hub send
+        radio.serve(&hub);
+        assert_eq!(ended(&mut radio), off, "gone {gone}");
+    }
+    // The page's own are its own: control taken back and granted again leaves them as they were.
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    start(&page, &hub, &mut radio);
+    hub.from_radio(&frame(t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK]));
+    page.send(&hub, t::CONTROL, 3, &[1]);
+    radio.serve(&hub);
+    radio.serve(&hub);
+    assert_eq!(ended(&mut radio), vec![]);
 }
