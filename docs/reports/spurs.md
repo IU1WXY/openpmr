@@ -37,4 +37,4 @@ IF path, 10 kHz RBW, order 5. The table is for CW; USB (1 kHz tone) and FM 5 kHz
 - On the direct path one line sits at the edge of the RBW: 13.990 is 10 kHz from 14.000 MHz (3 x 22 - 2 x 26 MHz, order 5, 2 % by chance). At order 6, 16.110 is 8 kHz from CLK2 + 2 x 26 MHz - 3 x LO (3 % by chance). One such match among 15 lines is weak evidence.
 - So the clocks in this plan don't explain these lines. What does is not known. A line at half the carrier that follows the dial fits a stage dividing by two.
 
-Tests: `python3 -I -m pytest -q tools/test_spurs.py`. No check script runs them yet.
+Tests: `python3 -I tools/test-spurs.py`; the merge check runs them with the other `tools/test-*.py`.

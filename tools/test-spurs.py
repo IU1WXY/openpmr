@@ -1,10 +1,11 @@
-"""Host tests for tools/spurs.py: python3 -I -m pytest -q tools/test_spurs.py"""
+"""Host tests for tools/spurs.py: python3 -I tools/test-spurs.py (the merge check runs every tools/test-*.py)"""
 import csv
 import importlib.util
 import io
 import itertools
 import os
 import random
+import sys
 
 import pytest
 
@@ -238,3 +239,7 @@ def test_bad_input_is_refused(args):
     with pytest.raises(SystemExit) as e:
         S.main(args)
     assert e.value.code == 2
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main(["-q", "-p", "no:cacheprovider", os.path.abspath(__file__)]))
