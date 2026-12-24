@@ -484,7 +484,7 @@ def test_write_runs_after_a_failed_read_session(rig):
     assert ("the read session before the write failed (Error: stand-in failure at "
             "mdw 0x20000000 11); going on to the write") in p.stdout, p.stdout
     assert "restore-app: stock app restored and verified" in p.stdout
-    assert len(rig.calls()) == 3 and rig.calls()[1] == WRITE_READS
+    assert len(write_calls(rig, "restore-app")) == 3 and write_calls(rig, "restore-app")[1] == WRITE_READS
     assert sector(rig.flash.read_bytes(), 1) == sector(pattern(0), 1)
 
 
