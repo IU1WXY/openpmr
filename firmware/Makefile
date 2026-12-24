@@ -576,6 +576,28 @@ build/test_txrxswitch: test/test_txrxswitch.c $(RM_SRC) $(TXRX_G).c $(TXRX_G).h 
 	sed '/^#include/d' $(TXRX_G).h > build/txrxswitch_glue.h
 	sed '/^#include/d' $(TXRX_G).c > build/txrxswitch_glue.c
 	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+# unknown-board (test row A9): the board check forced to unknown and real unknown boards, every TX source through the
+# requests, the tune and the TX switch as built, over the real policy glue. UNKB_SRC: every file that asks for TX and how;
+# the two counts: only the PTT handler and the tune switch to TX, only Request_TxOn sets the PTT request.
+UNKB_T = $(if $(wildcard $(RM_SRC)),build/test_unknown_board)
+UNKB_F = ../uhsdr/mchf-eclipse
+.PHONY: run-unknown-board
+test: run-unknown-board
+run-unknown-board: $(UNKB_T)
+	$(if $(UNKB_T),timeout 60 ./build/test_unknown_board,@echo "unknown board: skipped, no $(RM_SRC)")
+build/test_unknown_board: test/test_unknown_board.c test/unkboard_policy.c test/unkboard_forced.c test/unkboard.h test/test_txrxswitch.c $(wildcard test/txpglue_stub/*.h) $(RM_SRC) $(TXPG_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c rfpath/bandfollow.h FORCE_UNKB | build
+	awk '/^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/unkboard_rm.c
+	awk '/^static bool tx_refused;/{print} /^(void|bool) RadioManagement_(Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOnVox|TxOnKeyboard)|Tune)\([^;]*$$/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=7}' $(RM_SRC) > build/unkboard_ask.c
+	@test "$$(grep -rhoE --include=*.c 'SwitchTxRx\(TRX_MODE_TX' $(UNKB_F)/drivers $(UNKB_F)/src $(UNKB_F)/hardware | wc -l) $$(grep -cE 'SwitchTxRx\(TRX_MODE_TX' $(RM_SRC))" = "2 2" || { echo "unknown board: a new caller switches to TX: add it to the test"; exit 1; }
+	@test "$$(grep -rhoE --include=*.c --include=*.h 'ts\.ptt_req *= *(true|1)' $(UNKB_F)/drivers $(UNKB_F)/src $(UNKB_F)/hardware | wc -l) $$(grep -cE 'ts\.ptt_req *= *(true|1)' $(RM_SRC))" = "2 2" || { echo "unknown board: a new writer of the PTT request: add it to the test"; exit 1; }
+	grep -rnoE --include=*.c 'RadioManagement_Request_TxOn[A-Za-z]*' $(UNKB_F)/drivers $(UNKB_F)/src | grep -v '/radio_management\.c:' | sed -E 's|^.*/([^/:]+):[0-9]+:(.*)$$|SRC("\1", \2)|' | sort -u > build/unkboard_src.h
+	sed '/^#include/d' $(TXRX_G).h > build/unkboard_glue.h
+	sed '/^#include/d' $(TXRX_G).c > build/unkboard_glue.c
+	cp $(TXPG_SRC) build/unkboard_policy_src.c
+	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/unkboard_policy_src.c)"' -c test/unkboard_policy.c -o build/unkboard_policy.o
+	$(CC) $(CFLAGS) -Itest -Ipttpin -DTXRX_POLICY -DSWITCH='"$(abspath build/unkboard_rm.c)"' -DASK='"$(abspath build/unkboard_ask.c)"' -DSOURCES='"$(abspath build/unkboard_src.h)"' -DGLUEH='"$(abspath build/unkboard_glue.h)"' -DGLUE='"$(abspath build/unkboard_glue.c)"' test/test_unknown_board.c build/unkboard_policy.o test/unkboard_forced.c $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c -o $@ -lm
+.PHONY: FORCE_UNKB
+FORCE_UNKB:
 # ptt-stops-send: the operator's PTT ends every automatic send (pmr171_pttstop_glue.c), with the wired PTT's glue and the PTT handler's gate
 .PHONY: run-pttstop
 run-pttstop: $(PTTS_T)

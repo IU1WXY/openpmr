@@ -7193,6 +7193,9 @@ void UiDriver_StartUpScreenFinish()
 	if (ts.configstore_in_use == CONFIGSTORE_IN_USE_ERROR && ts.ee_init_stat != HAL_OK) { Pmr171_StartupSet(SU_STORE, "error", SU_RED); }
 #endif
 	Pmr171_StartupChecks();
+#ifdef PMR171_TEST_UNKNOWN_BOARD
+	Pmr171_StartupLine("Test image: board forced unknown", "", SU_AMB);   /* never a release (test row A9) */
+#endif
 #else
 	bool osc_present_problem = osc->isPresent() == false;
 

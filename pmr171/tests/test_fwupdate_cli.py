@@ -244,6 +244,12 @@ def test_image_checks():
     assert len(fu.check_image(image(1001))[1]) == 1024
 
 
+def test_unknown_board_test_image_refused():
+    """Test row A9's image (firmware-pmr171-unknown) installs by probe only: never sent as an update."""
+    ok, _, errs, _ = fu.check_image(image(4096) + b"PMR171 UNKNOWN BOARD TEST IMAGE\0")
+    assert not ok and errs == ["this is the unknown-board test image: receive only on every radio, never a release"]
+
+
 # ---- the whole update: the order, the window, the restart and its check ----
 def test_update_in_order():
     radio, u, said = setup(held=(1, 3))
