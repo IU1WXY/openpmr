@@ -614,6 +614,7 @@ static void t_hamlib(void)
 static int32_t cal_vals[11]; static int cal_sets; static uint8_t cal_last_id;
 static int32_t k_cal_get(uint8_t id) { return id < 11 ? cal_vals[id] : 0; }
 static void k_cal_set(uint8_t id, int32_t v) { cal_sets++; cal_last_id = id; if (id < 11) cal_vals[id] = v; }
+static void k_cal_set_clamp(uint8_t id, int32_t v) { (void)v; k_cal_set(id, 0); }   /* a hook that clamps */
 static uint8_t k_params(uint8_t out[30])
 {
     static const uint8_t pos[] = { CAT_P_SVOL, CAT_P_HVOL, CAT_P_MIC, CAT_P_CMP, CAT_P_BASS,
@@ -670,10 +671,10 @@ static void t_cw_cat(void)
     CHECK(w[CAT_P_KEY_MODE] == 2 && w[CAT_P_DELAY] == 9 && w[CAT_P_TRAINING] == 1
           && w[CAT_P_STF] == 75 && w[CAT_P_STG] == 7 && w[CAT_P_SPEED] == 22
           && w[CAT_P_DECODE] == 1 && w[CAT_P_THRESH] == 32 && w[CAT_P_33] == 1);
-    /* 0x55-0x64: get (d0 0) and set (d0 != 0) per id; 0x60, 0x61 carry + 100 */
+    /* 0x55-0x64: get (d0 0) and set (d0 != 0) per id; 0x60-0x62 carry + 100 */
     static const struct { uint8_t cmd, id; int off; } cal[] = {
         { 0x55, 8, 0 }, { 0x56, 1, 0 }, { 0x57, 9, 0 }, { 0x58, 2, 0 }, { 0x59, 4, 0 },
-        { 0x60, 3, 100 }, { 0x61, 7, 100 }, { 0x62, 5, 0 }, { 0x63, 6, 0 }, { 0x64, 10, 0 },
+        { 0x60, 3, 100 }, { 0x61, 7, 100 }, { 0x62, 5, 100 }, { 0x63, 6, 0 }, { 0x64, 10, 0 },
     };
     for (unsigned i = 0; i < sizeof cal / sizeof cal[0]; i++) {
         CHECK(cat_cal_id(cal[i].cmd) == cal[i].id && cat_cal_offset(cal[i].cmd) == cal[i].off);
@@ -684,6 +685,11 @@ static void t_cw_cat(void)
               && sent_data[0] == 1 && sent_data[1] == 150 && cal_sets == 1 && cal_last_id == cal[i].id
               && cal_vals[cal[i].id] == 150 - cal[i].off);
     }
+    /* a set replies with the byte sent, not the value the hook kept (as the stock) */
+    ops.cal_set = k_cal_set_clamp;
+    CHECK(send1(CAT_IF_USB, 0x63, D(1, 250)) == 1 && sent_data[0] == 1 && sent_data[1] == 250
+          && cal_vals[6] == 0);
+    ops.cal_set = k_cal_set;
     CHECK(cat_cal_id(0x5A) == -1 && cat_cal_id(0x54) == -1 && cat_cal_id(0x65) == -1);
     CHECK(send1(CAT_IF_USB, 0x5A, D(1, 2)) == 1 && is_echo());   /* not one: echo */
     ops.cal_get = NULL;

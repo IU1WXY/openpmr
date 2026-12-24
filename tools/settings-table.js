@@ -111,7 +111,7 @@ function generate(src, hdr) {
     if (depth === 1 && t === ',') { fields.push(field); field = []; } else field.push(t);
   }
   const text = f => f.every(t => t[0] === '"') ? f.map(str).join('') : f.join(' ') === 'NULL' ? null : (() => { throw new Error('settings-table: not a string: ' + f.join(' ')); })();
-  const groups = [], out = [], idOf = [], hioff = [], glue = [], tenths = [], rowAt = rowIndex(hdr);
+  const groups = [], out = [], idOf = [], hioff = [], glue = [], tenths = [], stored = [], rowAt = rowIndex(hdr);
   if (rowAt.ST_ROWS !== rows.length) throw new Error('settings-table: enum st_row has ' + rowAt.ST_ROWS + ' rows, st_table ' + rows.length);
   for (const [ri, f] of rows.entries()) {
     if (f.length !== 15) throw new Error('settings-table: a row of ' + f.length + ' fields: ' + f.flat().join(' ').slice(0, 80));
@@ -125,6 +125,7 @@ function generate(src, hdr) {
     if (!groups.includes(gid)) groups.push(gid);
     idOf[ri] = key >= 0x1000 ? key : 0x4000 + key;
     if (flags & 16) hioff.push(idOf[ri]);   // ST_F_HIOFF
+    if (flags & 4) stored.push(idOf[ri]);   // ST_F_STORED: nothing acts on it yet, drawn with " *" on the radio
     if (flags & 32) (/ watts$/.test(label) ? tenths : glue).push(idOf[ri]);   // ST_F_GLUE: st_row_text, pmr171_uiapps_glue.c
     out.push([key >= 0x1000 ? key : 0x4000 + key, gid, KIND[kind], 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0), label, lo, hi, step, mul, unit, zero, choices, help, flags & 8 ? 1 : 0]);
   }
@@ -134,8 +135,8 @@ function generate(src, hdr) {
   return '/* SPDX-License-Identifier: GPL-3.0-or-later\n * Made by tools/settings-table.js from firmware/settings/settings.c: do not edit. The settings table as the\n' +
     ' * PMR-171 lists it on the link. groups: [id, name]; rows: [id, group id, kind, MENU_ITEM flags, label, lo, hi, step,\n' +
     ' * mul, unit, zero text, choices or null, help, rev (1: shown as hi - stored)]. live: the rows whose range moves with the\n' +
-    ' * mode or the board (settings.c row_lo, row_hi), read again when the mode or the step tops change. hioff: number rows whose top shows the zero text too; tenths:\n * rows stored in 0.1 W and shown as "12.3 W"; glue: rows whose text the radio may make up as it goes. */\n(function (root) {\n  const api = {\n  groups: [\n' + lines.join('\n') +
-    '\n  ],\n  rows: [\n' + out.map(r => '    ' + JSON.stringify(r) + ',').join('\n') + '\n  ],\n  live: ' + JSON.stringify(live) + ',\n  hioff: ' + JSON.stringify(hioff) + ',\n  tenths: ' + JSON.stringify(tenths) + ',\n  glue: ' + JSON.stringify(glue) + ',\n  };\n' +
+    ' * mode or the board (settings.c row_lo, row_hi), read again when the mode or the step tops change. hioff: number rows whose top shows the zero text too; tenths:\n * rows stored in 0.1 W and shown as "12.3 W"; glue: rows whose text the radio may make up as it goes; stored: rows nothing acts on yet. */\n(function (root) {\n  const api = {\n  groups: [\n' + lines.join('\n') +
+    '\n  ],\n  rows: [\n' + out.map(r => '    ' + JSON.stringify(r) + ',').join('\n') + '\n  ],\n  live: ' + JSON.stringify(live) + ',\n  hioff: ' + JSON.stringify(hioff) + ',\n  tenths: ' + JSON.stringify(tenths) + ',\n  glue: ' + JSON.stringify(glue) + ',\n  stored: ' + JSON.stringify(stored) + ',\n  };\n' +
     '  root.OprotoSettingsTable = api;\n  if (typeof module !== \'undefined\' && module.exports) module.exports = api;\n})(typeof window !== \'undefined\' ? window : globalThis);\n';
 }
 // A checkout with CRLF line endings (Windows, core.autocrlf) reads the same as one with LF (#77 round 4).

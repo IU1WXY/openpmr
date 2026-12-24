@@ -848,6 +848,9 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
                                             0,
                                             1
                                            );
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        if(var_change) { Pmr171Cat_CalDrop(&ts.dbm_constant); }   // cat-cal-fields: the user's own value saves
+#endif
         snprintf(options, 32, "  %lddB", ts.dbm_constant);
         break;
 
@@ -2129,6 +2132,9 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
                                                POWER_VOLTMETER_CALIBRATE_DEFAULT,
                                                1
                                               );
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        if(var_change) { Pmr171Cat_CalDrop(&ts.voltmeter_calibrate); }   // cat-cal-fields: the user's own value saves
+#endif
         snprintf(options,32, "  %u", (unsigned int)ts.voltmeter_calibrate);
         break;
 
@@ -2188,6 +2194,9 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
         }
         if(var_change)
         {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171Cat_CalDrop(&ts.freq_cal);   // cat-cal-fields: the user's own value saves
+#endif
             osc->setPPM(((float32_t)ts.freq_cal)/10.0);
             // Update LO PPM (will automatically adjust frequency)
             // this is a little trick

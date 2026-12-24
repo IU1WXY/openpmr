@@ -160,6 +160,7 @@ static int32_t Pmr171UiKeys_XitHz(void) { return 0; }
 static uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 static int RadioManagement_ValidateFrequencyForTX(uint32_t hz) { (void)hz; return 0; }
 static bool RadioManagement_IsTxDisabled(void) { return tx_lock; }
+static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return 0; }   /* test_spur has it */
 static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (void)m; return tx_lock ? TXP_REFUSED_TX_LOCK : TXP_OK; }
 static int Pmr171TxProtect_KeyUp(void) { return 0; }
 static uint8_t pmr171_cw_practice;

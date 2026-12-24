@@ -26,7 +26,7 @@ This is the main screen's key table. Other screens use the same keys differently
 | DSP | The DSP panel. | Noise reduction and the notches off. Hold again to turn them back on as they were. |
 | PA | The Power panel. | TX lock on or off. <!-- TX --> |
 | PTT | Transmits while you hold it, as the mic's PTT does. Over anything the radio sends by itself it stops the send instead: see [chapter 5](05-transmitting.md). <!-- TX --> | |
-| TUNE | The radio's own tuner on or off. | Starts a tune, or recalls the band's stored match (builds after test.11; the relays are untested on a radio): see [chapter 5](05-transmitting.md). <!-- TX --> |
+| TUNE | The radio's own tuner on or off. | Starts a tune, or recalls the band's stored match (from test.13; it hasn't matched an antenna on a radio yet): see [chapter 5](05-transmitting.md). <!-- TX --> |
 | `.` | The DMR screen. DMR is groundwork only. | Nothing. TUNE gives a carrier. |
 | Power | Cycles the meter shown, on a channel too. | Powers the radio off. |
 
@@ -94,7 +94,7 @@ From the stock firmware's layout, and what OpenPMR adds:
 
 - The spectrum and waterfall, drawn by OpenPMR's own code. The filter's passband shows on the scope.
 - VFO A and B, the mode, the S-meter, and the one meter on the VFO line's right, chosen by the Power key: S units, dBm or supply volts.
-- A red power bar while you transmit, 0 to 25 W. Its reading is far too low until you set the Power meter scale (chapter 5). <!-- TX -->
+- A red power bar while you transmit, 0 to 25 W. Its reading comes from a curve measured on one PMR-171, so yours may differ (chapter 5). <!-- TX -->
 - The battery voltage, coloured by level. The clock, with seconds if you've turned them on (Settings › Position and time).
 - The T icon for the radio's own tuner: grey when off, white when on, green when matched, grey again when a tune failed. <!-- TX -->
 - A TX mark, and the reason when a key-up is refused (chapter 6). <!-- TX -->
@@ -129,6 +129,6 @@ Gap: the full list of tiles and their numbers is not in the sources for this dra
 
 State: every tile above is built and tested on a computer. None is recorded as seen on a radio, and the GPS app and its compass need a module that this project doesn't know the test radio has. The scope and waterfall tiles' own pictures work (seen on a radio).
 
-Coming, in draft pull requests and not in any build: a voice keyer, the KEYER app (pull requests #164, #165, #171 and #190: it records received audio into a RAM clip, plays it back through every TX check, with a 5 s minimum gap between plays). <!-- TX -->
+New in test.13: the KEYER app, a voice keyer (pull requests #164, #165, #171 and #190). It records received audio into a RAM clip and plays it back. Every clip is received audio for now, so SEND and LOOP refuse until mic recording or an upload exists. <!-- TX -->
 
 <!-- source: docs/tester-guide.md, README.md, docs/screen-plan.md, docs/settings-app.md §1, firmware/uikeys/uikeys.c (the Power panel), commit 1bcffc35 (A/B hold), pull requests #164, #165, #171, #190 -->

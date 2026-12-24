@@ -168,7 +168,8 @@ uint8_t cat_p_ref(uint8_t level);
 void    cat_clock_clamp(const uint8_t d[6], uint8_t t[6]);
 
 /* 0x55-0x59, 0x60-0x64 to the stock's calibration id (bw-cat-trace § 4), else -1.
- * 0x60 and 0x61 carry the value + 100 on the wire (cat_cal_offset). */
+ * 0x60, 0x61 and 0x62 carry the value + 100 on the wire (cat_cal_offset; 0x62:
+ * docs/reports/cat-cal-fields.md). */
 int     cat_cal_id(uint8_t cmd);
 int32_t cat_cal_offset(uint8_t cmd);
 
