@@ -447,6 +447,7 @@ const char *Pmr171Tuner_Key(int is_long)
     case TUN_KEY_START:
         if (tune_over(tx_hz()))   /* fix-364c: said at the press, nothing started */
             return tune_over(tx_hz());
+        Pmr171PttStop_NewCarrier();
         start_req = 1;   /* fix-133-14 (Aram's point 3): the power said, as auto_start */
         return level_for(tx_hz()) == RadioManagement_PowerLevelMin() ? "Tuning, lowest power: TUNE stops"
                                                                        : "Tuning at tune step: TUNE stops";

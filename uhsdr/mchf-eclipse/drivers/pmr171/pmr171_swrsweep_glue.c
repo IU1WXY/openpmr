@@ -99,6 +99,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     c.rise_max = (uint8_t)(top - 1u);
     const sws_port_t p = { check, select_of, NULL };
     (void)sws_cfg_fit(&c, &p);   /* to what the TX settings allow; nothing allowed: point 0 says why */
+    Pmr171PttStop_NewCarrier();
     e = sws_start(&sw, &c, &p);
     if (e != SWS_OK)
         return sws_err_text(e);

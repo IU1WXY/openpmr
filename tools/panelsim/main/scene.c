@@ -167,6 +167,7 @@ const char *Pmr171PttStop_Note(void) { return sim_ptt_note ? "stopped: let go, t
 _Bool Pmr171PttStop_Carrier(void) { return 0; }
 void Pmr171PttStop_ProgramOff(void) { }
 _Bool Pmr171PttStop_ProgramStops(void) { return 0; }
+void Pmr171PttStop_NewCarrier(void) { }
 /* the js8tx scene: a three-frame message from the link, its second frame keyed; js8auto: the same as an automatic reply */
 int sim_js8_tx;
 const char *sim_js8_off;   /* the js8off scene: why the automatic replies stopped */

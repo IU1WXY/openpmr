@@ -421,9 +421,38 @@ static void sweep_over_tune(void)
     CHECK(strcmp(Pmr171SwrSweep_Start(7000000u, 7200000u, false), "A tune is running: TUNE stops it") && Pmr171SwrSweep_Running(), "none runs: the sweep starts");
 }
 
+/* sweep-power-2 (review P1-1): TUNE, or a sweep, asked for in the very pass that ended the carrier before it isn't lost;
+ * a PTT off after that ends the new one */
+static void pressed_again(void)
+{
+    static const int from[4] = { KEYED, BETWEEN, SWEEP_KEYED, TUNE };
+    for (int f = 0; f < 4; f++) for (int sweep = 0; sweep < 2; sweep++) for (int again = 0; again < 2; again++) {
+        char t[140];
+        clean(); start(from[f]);
+        off(BY_APP);
+        unsigned n = 0;
+        while (carrier_now() && n++ < 5u) pass();
+        CHECK(!carrier_now(), "ended");
+        ups = 0;
+        if (sweep) (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        else (void)Pmr171Tuner_Key(1);
+        CHECK(carrier_now(), "asked for");
+        if (again) off(BY_APP);
+        for (int i = 0; i < 400 && !ups; i++) pass();
+        snprintf(t, sizeof t, "%s in the pass that ended %s%s: %u key-ups", sweep ? "a sweep" : "TUNE", when_name[from[f]], again ? ", then PTT off" : "", ups);
+        CHECK((ups != 0) == !again, t);
+    }
+    /* the press before that pass is a second stop, no start */
+    clean(); start(KEYED); ups = 0;
+    off(BY_APP); (void)Pmr171Tuner_Key(1);
+    for (int i = 0; i < 300; i++) pass();
+    CHECK(ups == 0 && !carrier_now(), "TUNE before the tune has ended: a stop");
+}
+
 int main(void)
 {
     stops();
+    pressed_again();
     sweep_power();
     sweep_swr();
     sweep_over_tune();

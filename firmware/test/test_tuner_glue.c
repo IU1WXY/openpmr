@@ -74,6 +74,7 @@ bool Board_PttDahLinePressed(void) { return false; }
 static int mic_stop;   /* the PTT press that stopped a send (pmr171_pttstop_glue.c), whose line reads as up */
 #ifndef TUNEOFF
 _Bool Pmr171PttStop_Taken(void) { return mic_stop != 0; }
+void Pmr171PttStop_NewCarrier(void) { }
 _Bool Pmr171PttStop_ProgramStops(void) { return 0; }   /* a program's PTT off over a tune: test_tuneoff.c */
 #endif
 static int dit;   /* Aram's review of #233, point 1: the dit paddle's line */
