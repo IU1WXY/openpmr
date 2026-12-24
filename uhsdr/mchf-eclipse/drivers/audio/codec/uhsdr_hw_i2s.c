@@ -228,14 +228,14 @@ void UhsdrHwI2s_Codec_StartDMA()
 
 #ifdef PMR171_BOARD
     // as the stock: the slave receiver first, then the master transmitter that clocks both
-    HAL_SAI_Receive_DMA(&hsai_BlockB2,(uint8_t*)dma.iq_buf.in,sizeof(dma.iq_buf.in)/sizeof(dma.iq_buf.in[0].l));
-    HAL_SAI_Transmit_DMA(&hsai_BlockA2,(uint8_t*)dma.iq_buf.out,sizeof(dma.iq_buf.out)/sizeof(dma.iq_buf.out[0].l));
+    HAL_SAI_Receive_DMA(&hsai_BlockB2,(uint8_t*)dma.iq_buf.in,sizeof(dma.iq_buf.in)/(sizeof(dma.iq_buf.in[0].l)));   // words, two a sample: the brackets say it's meant
+    HAL_SAI_Transmit_DMA(&hsai_BlockA2,(uint8_t*)dma.iq_buf.out,sizeof(dma.iq_buf.out)/(sizeof(dma.iq_buf.out[0].l)));
 #else
-    HAL_SAI_Receive_DMA(&hsai_BlockA1,(uint8_t*)dma.audio_buf.in,sizeof(dma.audio_buf.in)/sizeof(dma.audio_buf.in[0].l));
-    HAL_SAI_Transmit_DMA(&hsai_BlockB1,(uint8_t*)dma.audio_buf.out,sizeof(dma.audio_buf.out)/sizeof(dma.audio_buf.out[0].l));
+    HAL_SAI_Receive_DMA(&hsai_BlockA1,(uint8_t*)dma.audio_buf.in,sizeof(dma.audio_buf.in)/(sizeof(dma.audio_buf.in[0].l)));
+    HAL_SAI_Transmit_DMA(&hsai_BlockB1,(uint8_t*)dma.audio_buf.out,sizeof(dma.audio_buf.out)/(sizeof(dma.audio_buf.out[0].l)));
 
-    HAL_SAI_Receive_DMA(&hsai_BlockA2,(uint8_t*)dma.iq_buf.in,sizeof(dma.iq_buf.in)/sizeof(dma.iq_buf.in[0].l));
-    HAL_SAI_Transmit_DMA(&hsai_BlockB2,(uint8_t*)dma.iq_buf.out,sizeof(dma.iq_buf.out)/sizeof(dma.iq_buf.out[0].l));
+    HAL_SAI_Receive_DMA(&hsai_BlockA2,(uint8_t*)dma.iq_buf.in,sizeof(dma.iq_buf.in)/(sizeof(dma.iq_buf.in[0].l)));
+    HAL_SAI_Transmit_DMA(&hsai_BlockB2,(uint8_t*)dma.iq_buf.out,sizeof(dma.iq_buf.out)/(sizeof(dma.iq_buf.out[0].l)));
 #endif
 
 #endif

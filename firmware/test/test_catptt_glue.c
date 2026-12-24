@@ -1155,6 +1155,7 @@ int main(void)
             full += ft817_put(CAT_IF_USB, 0x00, now_ms);        /* a long burst fills the ring */
         CHECK(took == 5 && full == CAT_BUFFER_SIZE - 1);
         CHECK(ft817_put(CAT_IF_RS232, 0x00, now_ms) == 0);      /* refused: no room */
+        CHECK(ft817_port == CAT_IF_USB);                /* and the replies stay on USB (review-txr8-fixes) */
         CHECK(Ft817Cat_CmdPort() == CAT_IF_USB);
         (void)Pmr171Cat_EeWrite(0x10, 1, 0);            /* the driver's switch */
         CHECK(ee_calls == 1 && ee_granted);
@@ -1166,7 +1167,10 @@ int main(void)
         for (int k = 0; k < CAT_BUFFER_SIZE - 1; k++)
             full += ft817_put(CAT_IF_RS232, 0x00, now_ms) || ft817_put(CAT_IF_USB, 0x00, now_ms);   /* usb-rx-flow: the last 64 bytes are USB's */
         CHECK(took == 5 && full == CAT_BUFFER_SIZE - 1);
-        CHECK(ft817_put(CAT_IF_USB, 0x00, now_ms) == 0);
+        const uint8_t last = ft817_port;
+        CHECK(ft817_put(CAT_IF_USB, 0x00, now_ms) == 0 && ft817_port == last);
+        ft817_port = CAT_IF_RS232;
+        CHECK(ft817_put(CAT_IF_USB, 0x00, now_ms) == 0 && ft817_port == CAT_IF_RS232);
         CHECK(Ft817Cat_CmdPort() == CAT_IF_RS232);
         (void)Pmr171Cat_EeWrite(0x10, 1, 0);
         CHECK(ee_calls == 1 && !ee_granted);

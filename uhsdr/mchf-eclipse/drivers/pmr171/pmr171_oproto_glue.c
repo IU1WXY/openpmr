@@ -404,7 +404,14 @@ static uint8_t tx_policy(void *ctx, uint32_t hz)
 static uint8_t tx_protect(void *ctx)
 {
     (void)ctx;
-    return (uint8_t)Pmr171TxProtect_KeyUp();
+    const int why = Pmr171TxProtect_KeyUp();
+    /* link-chan-txoff: the channel in use has its TX off: the reply says so (64), and the screen as before. A scan or a
+     * change not applied yet names another channel, or none, by the key-up: left to the key-up's own check */
+    if (why == 0 && !Pmr171ChanUi_KeyUpWait() && Pmr171ChanUi_TxOff()) {
+        Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF);
+        return txr_wire(TXR_CHAN_TX_OFF);
+    }
+    return (uint8_t)why;
 }
 
 static void radio(struct opctl_radio *r)
