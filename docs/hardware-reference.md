@@ -157,9 +157,10 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   input and output by `0x0808f2a0` (read as one byte): not the keys, the DMR module's host
   port (dmr-1).
 - **Interrupt inputs** (stock): EXTI lines 2 (PC2), 4 (PD4, both edges), 5 (PB5, rising),
-  8 (PB8), 9 (PI9), 10 (PA10/PG10) and 12 (PG12; the stock also sets PG12 up as a
-  push-pull output its fan routine writes, `docs/pin-map.md` PG12 row and
-  `docs/reports/image-review.md` item 3, so line 12's port is a device check). Lines 2, 8 and 10 are the PTT and paddle
+  8 (PB8), 9 (PI9) and 10 (PG10: set up after PA10, so port G). The handler also asks about
+  line 12, but no pin 12 is set up as an interrupt and nothing else arms the line, so PG12 is
+  only the fan output (stock-376-rows-15-20-44-56 § 6, V3.7.6 static; `docs/pin-map.md` PG12 row,
+  `docs/reports/image-review.md` item 3). Lines 2, 8 and 10 are the PTT and paddle
   candidates (board-chips); PD4's is the encoder (below); PB5's resets a timer counter and
   sends a command: it restarts the frequency-hopping pattern (dmr-trace; a GPS
   one-pulse-per-second input is a guess). TIM4 is the hop timer, its update rate the hop
@@ -184,7 +185,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   code). Expected: BAND sets bit 3 (PB2 low), MENU bit 10, MODE bit 15, BW bit 4, AF bit 8,
   RF bit 0, PA bit 1, the D-pad bits 6, 7, 17, 18, digit d bit 19 + d. Unknown, to name:
   bits 2, 5, 9, 11, 12, 14, 16 (PC8), 29, 30 (the encoder push is PG9, above; digits 0
-  and 1 read as bits 19 and 20, 30 Nov 2026). Power: hold 3 s and see whether PC8 goes low.
+  and 1 read as bits 19 and 20, 30 Nov 2026). PC8 is the Power key (held 3 s on a radio, 30 Nov 2026: `docs/reports/rx-power-run.md` row 8), and in V3.7.6 its long press runs the power-off routine (stock-376-rows-15-20-44-56 § 1, static).
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the
@@ -265,8 +266,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   forward power and input 2 (PF9) reflected, read on UHSDR's mcHF bridge curve; inputs 7
   (PF8) and 10 (PC0) are the hand mic's keys. Every read is one software-started 12-bit
   conversion, 1.5-cycle sampling, no DMA. The power
-  button's path to PC13 is not traced; guess: PC8 (OVI40 `POWER_DOWN`, here an input) in
-  the polling function above. The manual's hold time is 3 s. Off is the MCU without power:
+  button is PC8 (OVI40 `POWER_DOWN`, here an input), read in the polling function above;
+  its long press ends in the cut, PC13 last (`docs/reports/power-trace.md` § 1). The manual's hold time is 3 s. Off is the MCU without power:
   the ST-Link does not power it, and SWD gets no answer from a radio the stock turned off
   (the owner, 30 Nov 2026). Ours driving PC13 low left the rail on (SWD answered 60 s after
   the release, `docs/reports/rx-power-run.md` B), so PC13 alone does not cut it. The
@@ -346,8 +347,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   key and a settings-reset routine store 45 000 000, so the default is 45 MHz (two anchors
   for the unit and range, one for the default). The mode offset (`0x08032fd4`) comes from
   settings `+0x1f8`: 1, 2, 3, 4 give +6, -6, +12, -12 kHz, anything else 0; it is left out
-  for two modes (`0x0804552c`). What `+0x1f8` names is not traced (synth-match). The flag `0x24016f8c` (set from three bytes at `0x2400dd04`) skips both Si5351
-  steps; what sets those bytes is not traced.
+  for two modes (`0x0804552c`). `+0x1f8` is store id 174, the RX/TX frequency translation (stock-376-rows-15-20-44-56 § 2; V3.7.6 static, name inferred). The flag `0x24016f8c` (set from three bytes at `0x2400dd04`) skips both Si5351
+  steps; those bytes are the CAT 0x49 FHSS block's +0 (on), +8 and +0x14 (stock-376-rows-15-20-44-56 § 3); who writes +8 and +0x14 is not traced.
 - **Si5351 output rule** (`0x08045188`, CLK2): the R divider is /64 up to 500 kHz and /8
   up to 4 MHz; above 270 MHz the output is a third of the asked value and above 810 MHz a
   fifth (so the 4x IF of a 200 MHz setting is asked as 266.7 MHz, a third of 800 MHz; the synth job's 160 MHz was wrong). The PLL is reset when
