@@ -511,7 +511,7 @@ static void l_msg(void *u, struct oproto_link *l, uint8_t seq, const struct opro
     to_old += seq == 9 && closed == 0;             /* 9: the new program's frames */
 }
 static void l_drop(void *u, struct oproto_link *l, uint8_t why) { (void)u; (void)l; (void)why; }
-static const struct oproto_handlers LH = { l_send, l_msg, l_drop, NULL };
+static const struct oproto_handlers LH = { l_send, l_msg, l_drop, NULL, NULL };
 static size_t ours(uint8_t *f, uint8_t type, uint8_t seq)
 {
     struct oproto_msg m;
