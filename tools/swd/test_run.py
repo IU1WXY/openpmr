@@ -3907,6 +3907,53 @@ def test_older_image_with_its_own_stores_needs_no_flag(rig):
     assert p.returncode == 0, p.stdout
 
 
+# layout-11: an image past sector 9 over the settings pages of an older build
+def big_elf(rig, sectors=9):
+    return make_elf(rig.tmp / "big.elf", [(0x08020000, app_image(b"\1") + struct.pack("<4I", *NEW_LAY)),
+                                          (0x08020000 + sectors * SEC - 64, bytes(range(96)))])
+
+
+@pytest.mark.parametrize("page", [10, 11])
+@pytest.mark.parametrize("s12,s13,ok", [(BLANK, BLANK, False), (GOOD3, BLANK, False), (torn(CHS2, 20), BLANK, False), (CHS2, GOOD3, True), (BLANK, CHS2, True)],
+                         ids=["blank", "test13", "torn", "12", "13"])
+def test_image_past_sector_9_never_over_settings_that_did_not_move(rig, page, s12, s13, ok):
+    record_hash(rig)
+    d = bytearray(rig.flash.read_bytes())
+    d[10 * SEC:12 * SEC] = b"\xff" * (2 * SEC)
+    mark = load_run().OLD_MARK
+    assert mark[:12] == b"P171storrecv"
+    d[page * SEC:page * SEC + 32] = mark
+    rig.flash.write_bytes(bytes(d))
+    put_store(rig, s12, s13)
+    before = rig.flash.read_bytes()
+    p = rig.run("flash-boot-test", str(big_elf(rig)), "--write")
+    if ok:
+        assert p.returncode == 0 and "no settings left to move" in p.stdout, p.stdout
+        assert rig.flash.read_bytes()[12 * SEC:] == before[12 * SEC:]
+    else:
+        assert p.returncode == 2 and "the radio has settings in sectors 10-11 that never moved" in p.stdout, p.stdout
+        assert rig.flash.read_bytes() == before and not wrote(rig)
+        f = saved_stores(rig, before[10 * SEC:14 * SEC])
+        p = rig.run("flash-boot-test", str(big_elf(rig)), "--from", str(f), "--write")
+        assert p.returncode == 2 and "the --from file has settings in sectors 10-11" in p.stdout and not wrote(rig), p.stdout
+        assert rig.run("flash-boot-test", str(big_elf(rig, 8)), "--write").returncode == 0       # ends in sector 9: goes on
+
+
+def test_image_past_sector_9_stops_when_the_sectors_cannot_be_read(rig):
+    record_hash(rig)
+    rig.env["STANDIN_FAIL_AT"] = "dump_image"
+    p = rig.run("flash-boot-test", str(big_elf(rig)), "--write")
+    assert p.returncode == 2 and "couldn't be read" in p.stdout and not wrote(rig), p.stdout
+
+
+def test_image_past_sector_9_with_moved_stores_writes_12_and_13_from_the_file(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[10 * SEC:12 * SEC] + CHS2 + BLANK)
+    p = rig.run("flash-boot-test", str(big_elf(rig)), "--from", str(f), "--write")
+    got = rig.flash.read_bytes()
+    assert p.returncode == 0 and got[12 * SEC:14 * SEC] == CHS2 + BLANK and got[10 * SEC:10 * SEC + 32] == bytes(range(64, 96)), p.stdout
+
+
 def test_older_image_flag_belongs_to_its_row_and_shows_dry(rig):
     p = rig.run("restore-app", "--allow-older-image", "--write")
     assert p.returncode == 2 and "only flash-boot-test takes --allow-older-image" in p.stdout and rig.calls() == [], p.stdout

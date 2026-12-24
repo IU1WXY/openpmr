@@ -979,6 +979,50 @@ OLDER_SO = ("Nothing written. Give it its own stores (--from the sectors10-13.bi
             "--allow-older-image")
 
 
+# layout-11: an image past sector 9 goes over the settings pages of an older build (uhsdr_flash.c's receive mark opens one)
+OLD_MARK = b"".join(w.to_bytes(4, "little") for w in (0x31373150, 0x726F7473, 0x76636572, 1, 0xCEC8CEAF, 0x8D908B8C, 0x899C9A8D,
+                                                       0xFFFFFFFE))
+OLD_KEPT = ("%s reaches sector %d, and %s settings in sectors 10-11 that never moved to the new store: it would erase the "
+            "only copy. Nothing written. Flash an image that ends in sector 9 first, and start it once")
+
+
+def unmoved(heads):
+    """Sectors 10-13's first 32 bytes: an older build's settings page is there and no new store."""
+    return OLD_MARK in heads[:2] and not new_store_in(heads[2:])
+
+
+def room_reads(heads):
+    return ["init"] + ["dump_image %s 0x%08x 0x20" % (tcl_path(f), STORE_LO + i * SECTOR) for i, f in enumerate(heads)] + ["shutdown"]
+
+
+def read_heads(row, cmds, files, rec, what):
+    """(the files' 32 bytes each, why they couldn't be read or None)"""
+    check_ops(row, cmds)
+    heads = []
+    try:
+        rc, out = openocd(cmds, 60, rec, what)
+        err = first_error(out) if rc != 0 else None
+        for f in files if rc == 0 else ():
+            with open(f, "rb") as fh:
+                heads.append(fh.read())
+        if not err and [len(h) for h in heads] != [32] * len(files):
+            err = "short read"
+    except (OSError, RunError) as e:
+        err = str(e)
+    return heads, err
+
+
+def check_room(ctx, rec):
+    """Before an image past sector 9 is written: stops when the radio's settings never moved, or that can't be read."""
+    heads, err = read_heads("store-check", room_reads(ctx["room"]), ctx["room"], rec, "sectors 10-13's first words")
+    if err:
+        raise Refused("%s reaches sector %d, and whether the radio still has settings there couldn't be read (%s). Nothing written"
+                      % (ctx["elf"], ctx["last"], err))
+    if unmoved(heads):
+        raise Refused(OLD_KEPT % (ctx["elf"], ctx["last"], "the radio has"))
+    return "the image reaches sector %d: no settings left to move in sectors 10-11; going on" % ctx["last"]
+
+
 def older_reads(heads):
     return ["init"] + ["dump_image %s 0x%08x 0x20" % (tcl_path(f), STORE_NEW_LO + i * SECTOR)
                        for i, f in enumerate(heads)] + ["shutdown"]
@@ -986,19 +1030,7 @@ def older_reads(heads):
 
 def check_older(ctx, rec):
     """Before an older image is written: stops when the radio has the new store, or when that can't be read."""
-    cmds, err = older_reads(ctx["heads"]), None
-    check_ops("store-check", cmds)
-    try:
-        rc, out = openocd(cmds, 60, rec, "the store's headers")
-        err = first_error(out) if rc != 0 else None
-        heads = []
-        for f in ctx["heads"] if rc == 0 else ():
-            with open(f, "rb") as fh:
-                heads.append(fh.read())
-        if not err and [len(h) for h in heads] != [32, 32]:
-            err = "short read"
-    except (OSError, RunError) as e:
-        err = str(e)
+    heads, err = read_heads("store-check", older_reads(ctx["heads"]), ctx["heads"], rec, "the store's headers")
     if err:
         raise Refused("%s is an image from before the settings moved to sectors 12-13, and whether the radio has the new "
                       "store couldn't be read (%s). %s" % (ctx["elf"], err, OLDER_SO))
@@ -2689,10 +2721,19 @@ def prepare(args, tmp, dry_run):
                     raise Refused(OLDER % (ctx["elf"], "the --from file holds", " and ".join(map(str, found))) + OLDER_SO)
             else:
                 ctx["heads"] = [os.path.join(tmp, "head-%d.bin" % n) for n in (12, 13)]
+        if lo + len(img) > APP_HI and not getattr(args, "from_file", None):
+            ctx["room"] = [os.path.join(tmp, "room-%d.bin" % n) for n in range(10, 14)]
+            ctx["last"] = (lo + len(img) - 1 - FLASH_BASE) // SECTOR
         if allow:
             _BOOT_AGAIN["cmd"] = "flash-boot-test %s --allow-older-image --write" % args.elf
         if getattr(args, "from_file", None):   # one halted session: the saved stores, then the app
-            parts = [(STORE_LO, store_file(args.from_file)), (lo, img)]
+            st = store_file(args.from_file)
+            if lo + len(img) > APP_HI:         # layout-11: the image is in 10-11 too: only the new store of the file is written
+                if unmoved([st[n * SECTOR:n * SECTOR + 32] for n in range(4)]):
+                    raise Refused(OLD_KEPT % (ctx["elf"], (lo + len(img) - 1 - FLASH_BASE) // SECTOR, "the --from file has"))
+                parts = [(STORE_NEW_LO, st[2 * SECTOR:]), (lo, img)]
+            else:
+                parts = [(STORE_LO, st), (lo, img)]
             ctx["stores"] = os.path.basename(args.from_file)
             _BOOT_AGAIN["cmd"] = "flash-boot-test %s --from %s%s --write" % (args.elf, args.from_file,
                                                                               " --allow-older-image" if allow else "")
@@ -4982,6 +5023,8 @@ def row_main(argv):
             if args.row in WRITE_ROWS:
                 if ctx.get("heads"):
                     print("an older image: refused if these find the new store: " + "; ".join(older_reads(ctx["heads"])))
+                if ctx.get("room"):
+                    print("an image past sector 9: refused if these find settings that never moved: " + "; ".join(room_reads(ctx["room"])))
                 print("reads before the write: " + "; ".join(WRITE_READS))
             print("row %s: %s" % (args.row, "; ".join(cmds) if cmds else "(guards only)"))
             if args.row == "iwdg-reset":
@@ -5024,6 +5067,8 @@ def row_main(argv):
                 check_ops(args.row, cmds)
                 code, s = run_watch(cmds, ctx, rec)
             elif args.row in WRITE_ROWS:
+                if ctx.get("room"):
+                    summary.append(check_room(ctx, rec))
                 if ctx.get("heads"):
                     summary.append(check_older(ctx, rec))
                 elif ctx.get("older") and args.allow_older_image:
