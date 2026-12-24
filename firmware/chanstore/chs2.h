@@ -131,6 +131,9 @@ bool chs2_keeps_ours(const struct chs2 *s);
  * is used: Reset store erases this one last. */
 unsigned chs2_used_sector(const struct chs2 *s);
 bool chs2_in_use(const struct chs2 *s);       /* a good CHS2 copy is the store (HELLO_ACK bit 30) */
+/* store-next-7: a sector holds a copy newer than CHS1, whole or not, or what it holds can't be told: an older build is asked
+ * about first. False: each sector is blank or an older build's. Reads only, and needs no open (HELLO_ACK's second word) */
+bool chs2_there(const struct chanstore_flash *fl, unsigned sector_a, unsigned sector_b);
 
 const uint8_t *chs2_get(const struct chs2 *s, uint16_t ch);
 /* The ext copied out (an inline one isn't 16 bytes in flash). True: found; false: none, ext zeroed. */

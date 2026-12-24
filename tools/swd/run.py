@@ -3778,7 +3778,9 @@ def chs2_scan(sec, model=CHS_MODEL):
         both = t == CHS2_CHANX or (t == CHS2_CHANI and room)
         ok = (e[0] == CHS_TAG and (both or CHS2_CHAN <= t <= CHS2_SET or t in (CHS2_GAP, CHS2_GEN)) and n == words_of(t)
               and struct.unpack_from("<I", e, k)[0] == zlib.crc32(e[:k]))
-        if not ok and gap < 0:      # fix-6-2 2: scan_log's run of words that didn't check
+        if not ok and w == 1 + bw and e[0] == CHS_TAG and t == CHS2_GEN:
+            pass                    # store-next-7: the generation word holds no save: none is lost with it
+        elif not ok and gap < 0:    # fix-6-2 2: scan_log's run of words that didn't check
             gap = w
         elif ok and gap >= 0:       # a cut tears only the last write, which the next save marks with a T_GAP
             lost += not (t == CHS2_GAP and w - gap <= a)

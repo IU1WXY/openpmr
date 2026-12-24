@@ -1491,6 +1491,171 @@ static void t_twice(void)
     wipe();
 }
 
+/* store-next-7 (review-store-next-6 B1): a copy's header lands and reports a failure. The old copy goes on taking saves, so
+ * the landed one must be gone, or be the one used: after a battery pull (no power-off save) every save is there */
+static int land;                                         /* 1: the next header lands and reports a failure; 2: the erase after it fails too, */
+static int land_erase;                                   /* 3: that erase is cut */
+static long land_seen;
+static int l_prog(void *c, unsigned sec, uint32_t off, const uint8_t w[32])
+{
+    const int r = f_prog(c, sec, off, w);
+    if (!land || off != 0) return r;
+    land_erase = land;
+    land = 0;
+    land_seen++;
+    return -1;
+}
+static int l_erase(void *c, unsigned sec)
+{
+    const int k = land_erase;
+    land_erase = 0;
+    if (k == 2) return -1;
+    if (k == 3) { ops = 0; cut_at = 0; }
+    return f_erase(c, sec);
+}
+static void t_landed(void)
+{
+    const struct chanstore_flash L = { NULL, f_map, l_prog, l_erase, f_read };
+    const uint16_t id = 9, i2 = 700, before = 5, v = 77, v2 = 78;
+    uint16_t g = 0;
+    long gone = 0, kept = 0, stops = 0;
+    stock_n = 100;
+    land_seen = 0;
+    for (int how = 1; how <= 2; how++)                   /* the erase after it works, or fails */
+        for (int by = 0; by < 3; by++) {                 /* a turn, an import, a full log */
+            make_v1(&A);
+            boot();
+            CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK && chs2_turn(&st, true) == CHS_OK);
+            CHECK(chs2_set_put(&st, &id, &before, 1, true) == CHS_OK);
+            const int o = st.active;
+            uint16_t n = 100;                            /* (a value that doesn't change writes nothing) */
+            for (; by == 2 && chs2_log_room(&st) > 0; n++) CHECK(chs2_set_put(&st, &id, &n, 1, true) == CHS_OK && st.active == o);
+            st.fl = &L;
+            land = how;
+            const int r = by == 0 ? chs2_turn(&st, true) : by == 1 ? chs2_rebuild(&st, stock_src, NULL, true) : chs2_set_put(&st, &id, &n, 1, true);
+            CHECK(!land && !land_erase && (r == CHS_OK) == (how == 2) && (st.active == o) == (how == 1));
+            CHECK(chs2_set_put(&st, &id, &v, 1, true) == CHS_OK && chs2_set_put(&st, &i2, &v2, 1, true) == CHS_OK);
+            boot();                                      /* the battery pulled */
+            const bool ok = !chs2_damaged(&st) && chs2_set_get(&st, id, &g) && g == v && chs2_set_get(&st, i2, &g) && g == v2;
+            gone += !ok;
+            kept += ok;
+        }
+    CHECK(kept == 6 && gone == 0);
+    /* the power cut in that erase: nothing was saved since, so the state is whole, or the start stops and Reset store
+     * erases only the landed copy, the old one kept whole */
+    for (int k = 0; k < E_KINDS; k++) {
+        make_v1(&A);
+        boot();
+        CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK && chs2_turn(&st, true) == CHS_OK);
+        const int o = st.active;
+        st.fl = &L;
+        land = 3;
+        cut_kind = k;
+        CHECK(chs2_turn(&st, true) != CHS_OK || k == E_NONE);
+        CHECK(dead == 1);
+        boot();
+        if (chs2_damaged(&st)) {
+            stops++;
+            CHECK(chs2_keeps_ours(&st) && chs2_reset_sectors(&st) == 1u << (1 - o));
+            memset(fl[1 - o], 0xFF, SEC);
+            memset(bad[1 - o], 0, NW);
+            boot();
+        }
+        CHECK(!chs2_damaged(&st) && matches(&st, &A));
+    }
+    cut_kind = E_FRONT;
+    printf("a header landed, reported failed: %ld cases, %ld with every save; its erase cut: %d kinds, %ld stop with the old copy whole\n",
+           kept + gone, kept, (int)E_KINDS, stops);
+    CHECK(land_seen == 6 + E_KINDS);
+    wipe();
+}
+
+/* store-next-7: the generation word: (a) one that fails its check says nothing of which copy is newer; (b) it is an entry, so an
+ * import whose header fails before any save stops the store; and one that fails is no lost save (L1) */
+static void t_gen_word_2(void)
+{
+    const uint16_t id = 9, v = 5, w = 6;
+    for (int f = 0; f < 3; f++) {
+        make_v1(&A);
+        boot();
+        CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK && chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+        const int o = st.active, t = 1 - o;
+        stock_n = 100;
+        CHECK((f == 1 ? chs2_rebuild(&st, stock_src, NULL, true) : chs2_turn(&st, true)) == CHS_OK && st.active == t);
+        const uint32_t gt = 1u + fl[t][16] + 256u * fl[t][17], go = 1u + fl[o][16] + 256u * fl[o][17];
+        CHECK(fl[t][gt * 32u + 1u] == 8 && fl[o][go * 32u + 1u] == 8);
+        if (f == 0) {                                    /* (a) the older copy's header gone, its word reads as a later one */
+            CHECK(chs2_set_put(&st, &id, &w, 1, true) == CHS_OK);
+            bad[o][0] = 1;
+            fl[o][go * 32u + 4u] ^= 0x40;
+            boot();
+            CHECK(!chs2_damaged(&st) && st.active == t && chs2_passed(&st) == 12u + (unsigned)o);
+        } else if (f == 1) {                             /* (b) */
+            bad[t][0] = 1;
+            boot();
+            CHECK(chs2_damaged(&st) && !chs2_in_use(&st) && chs2_reset_sectors(&st) == 1u << t && chs2_keeps_ours(&st));
+        } else {                                         /* L1: it fails under saves made before, which don't mark it */
+            CHECK(chs2_set_put(&st, &id, &w, 1, true) == CHS_OK && chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+            const uint32_t s1 = st.next - 2u;
+            fl[t][gt * 32u + 4u] ^= 0x40;
+            boot();
+            CHECK(!chs2_damaged(&st) && chs2_lost(&st) == 0);
+            fl[t][s1 * 32u + 6u] ^= 1;                   /* a save that fails is still told, */
+            boot();
+            CHECK(chs2_lost(&st) == 1);
+            fl[t][s1 * 32u + 1u] = 8;                    /* also when it reads as that type: only the log's first word is one */
+            boot();
+            CHECK(chs2_lost(&st) == 1);
+        }
+    }
+    wipe();
+}
+
+/* store-next-7 (M1): what the radio tells an update tool, from the sectors alone: false only for blank or CHS1 */
+static void t_there(void)
+{
+    #define THERE chs2_there(&F, 12, 13)
+    wipe();
+    CHECK(!THERE);
+    bad[1][0] = 1;                                       /* a first word that can't be read: not told, so asked */
+    CHECK(THERE);
+    make_v1(&A);
+    boot();
+    CHECK(!THERE && st.v1 >= 0 && !chs2_in_use(&st));
+    const int o = st.v1, t = 1 - o;
+    fl[o][5] ^= 1;                                       /* an older build's header that fails: not told */
+    CHECK(THERE);
+    fl[o][5] ^= 1;
+    CHECK(relayout2() >= 0 && !THERE);
+    make_v1(&A);
+    boot();
+    CHECK(st.v1 == o && chs2_migrate(&st, &SRC, true) == CHS_OK && st.active == t && THERE);
+    save();
+    fl[t][40u * 32u] ^= 1;                               /* our base fails its check: closed as damaged */
+    boot();
+    CHECK(chs2_damaged(&st) && THERE);
+    restore();
+    fl[t][5] ^= 1;                                       /* our header fails, the older build's store beside it: it would */
+    CHECK(THERE);                                        /* erase ours */
+    restore();
+    memset(fl[t], 0, 32);
+    CHECK(THERE);
+    restore();
+    bad[t][0] = 1;
+    CHECK(THERE);
+    restore();
+    fl[t][14] = 0x84;                                    /* a later layout, its header good */
+    const uint32_t c = chanstore_crc32(fl[t], 28);
+    memcpy(fl[t] + 28, &c, 4);
+    CHECK(THERE);
+    restore();
+    CHECK(chs2_turn(&st, true) != CHS_OK);               /* (st is the damaged one: nothing written) */
+    boot();
+    CHECK(chs2_turn(&st, true) == CHS_OK && THERE);      /* two of ours */
+    wipe();
+    #undef THERE
+}
+
 static void fix62(void)
 {
     t_lost_name();
@@ -1521,8 +1686,19 @@ int main(int argc, char **argv)
         t_erase_left();
         t_gen_word();
         t_twice();
+        t_landed();
+        t_gen_word_2();
+        t_there();
         CHECK(outside == 0);
         printf("chs2 eraseleft: %d checks, %d failed\n", checks, fails);
+        return fails != 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "next7") == 0) {     /* store-next-7's cases alone */
+        t_landed();
+        t_gen_word_2();
+        t_there();
+        CHECK(outside == 0);
+        printf("chs2 next7: %d checks, %d failed\n", checks, fails);
         return fails != 0;
     }
     if (argc > 1 && strcmp(argv[1], "fix62") == 0) {     /* fix-6-2's cases alone */
@@ -1549,6 +1725,9 @@ int main(int argc, char **argv)
     t_erase_left();
     t_gen_word();
     t_twice();
+    t_landed();
+    t_gen_word_2();
+    t_there();
     CHECK(outside == 0);                 /* fix-6-2 6: no write or erase outside 12-13 in any case */
     printf("chs2: %d checks, %d failed\n", checks, fails);
     return fails != 0;

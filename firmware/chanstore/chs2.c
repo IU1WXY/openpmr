@@ -240,6 +240,7 @@ static void scan_log(struct chs2 *s, int i, uint32_t w, bool v1)
     const uint8_t *b = smap(s, i);
     int32_t gap = -1;                     /* fix-6-2 2: the first word of a run that didn't check */
     int32_t gap_id = -1;                  /* store-asks 1: that run's setting id, when its first word reads as one */
+    const uint32_t first = w;
     s->next = (uint16_t)w;
     while (w < WORDS) {
         const uint8_t *e = b + w * FW;
@@ -263,7 +264,9 @@ static void scan_log(struct chs2 *s, int i, uint32_t w, bool v1)
         ok = ok && rd32(e + n * FW - 4u) == chanstore_crc32(e, n * FW - 4u);
         const uint16_t a = rd16(e + 2);
         const uint16_t at = (uint16_t)(w * (FW / 4u) + 1u);
-        if (!ok && gap < 0) {
+        if (!ok && !v1 && w == first && e[0] == TAG0 && e[1] == T_GEN) {
+            ;                             /* store-next-7: the generation word (put_gen) holds no save: none is lost with it */
+        } else if (!ok && gap < 0) {
             gap = (int32_t)w;
             gap_id = e[0] == TAG0 && e[1] == T_SET && e[2] == 1u && e[3] == 0u && rd16(e + 4) < CHS2_SETTINGS
                      ? (int32_t)rd16(e + 4) : -1;
@@ -507,6 +510,22 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
     return CHS_OK;
 }
 
+/* store-next-7: from each sector's first word alone, so it answers over a store that is closed or damaged too */
+bool chs2_there(const struct chanstore_flash *fl, unsigned sector_a, unsigned sector_b)
+{
+    for (int i = 0; i < 2; i++) {
+        const unsigned sec = i ? sector_b : sector_a;
+        if (fl->readable && !fl->readable(fl->ctx, sec, 0))
+            return true;                          /* can't be told */
+        const uint8_t *h = fl->map(fl->ctx, sec);
+        if (blank(h, FW))
+            continue;                             /* no copy: a header goes last */
+        if (rd32(h) != CHANSTORE_MAGIC || rd32(h + 28) != chanstore_crc32(h, 28)
+            || (h[14] != CHANSTORE_REC_LAYOUT && h[14] != CHANSTORE_REC_LAYOUT_2))
+            return true;                          /* ours, another new layout, or a header gone: can't be told */
+    }
+    return false;
+}
 bool chs2_needs_migration(const struct chs2 *s) { return s->active < 0 && !s->readonly; }
 bool chs2_blank(const struct chs2 *s) { return cur(s) < 0; }
 bool chs2_import_ok(const struct chs2 *s) { return cur(s) < 0 && !s->magic[0] && !s->magic[1]; }
@@ -785,8 +804,21 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
         wr32(h + 28, chanstore_crc32(h, 28));
         r = prog(s, t, 0, h);
     }
+    /* store-next-7: a header that reports a failure may have landed: t would then be the newer copy at the next start,
+     * and what is saved into the old one from now on gone. So t is erased at once. That erase failing too, a t that
+     * reads back whole is used from now on, as the next start would. What is left: a header that landed, reads
+     * as bad now and as good later, on a t whose erase fails. The power cut in this erase: nothing was saved since the
+     * copy, so the old one has everything; a t with its header left over a base partly gone stops the next start
+     * (STORE DAMAGED), and Reset store keeps the old copy. */
+    if (r != CHS_OK && erase(s, t) != CHS_OK) {
+        uint32_t g;
+        const bool m = s->magic[t];
+        if (header_kind(s, t, &g) == H_V2)
+            r = CHS_OK;
+        s->magic[t] = m;                          /* as the open found it: the next try's import depends on it */
+    }
     if (r != CHS_OK)
-        return r;                                 /* t stays dirty: never read, erased before reuse */
+        return r;                                 /* t erased, or still dirty and erased before reuse */
     /* the old copy is kept unerased until it is the target (store-v2-fix-3 3): one erase a copy, and
      * none at a boot that copies nothing; the v1 store is kept the same way (fix 3) */
     s->active = (int8_t)t;
