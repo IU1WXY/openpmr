@@ -19,31 +19,37 @@ struct lsp_codebook newamp1vq_cb[3] = {
 
 int Pmr171FdvCb_Unpack(float *out)
 {
-    static const uint32_t *const words[2] = { fdv_cb_words0, fdv_cb_words1 };
+    const uint32_t *p = fdv_cb_words;
     uint32_t sum = 0;
+    uint64_t acc = 0;
+    unsigned have = 0;
     for (unsigned t = 0; t < 2u; t++)
-    {
-        const uint32_t *p = words[t];
-        uint64_t acc = 0;
-        unsigned have = 0;
         for (unsigned m = 0; m < CB_M; m++)
+        {
+            int32_t v1 = 0, v2 = 0;                              /* the last value of the row and the one before it */
             for (unsigned k = 0; k < CB_K; k++)
             {
-                const unsigned w = fdv_cb_width[t][k];
-                if (have < w)
+                if (have < 32u)
                 {
                     acc |= (uint64_t)*p++ << have;
                     have += 32u;
                 }
-                const float v = (float)(fdv_cb_low[t][k] + (int32_t)((uint32_t)acc & ((1u << w) - 1u))) / 10000.0f;
-                acc >>= w;
-                have -= w;
+                /* Rice code (tools/freedv/pack_newamp1.py): q zeros and a one, then the low bits; 32 at most in all */
+                const unsigned low = fdv_cb_col[t][k].k, q = (unsigned)__builtin_ctz((uint32_t)acc);
+                const uint32_t u = q << low | ((uint32_t)(acc >> (q + 1u)) & ((1u << low) - 1u));
+                acc >>= q + 1u + low;
+                have -= q + 1u + low;
+                const int32_t n = fdv_cb_col[t][k].mid + ((fdv_cb_col[t][k].a * v1 + fdv_cb_col[t][k].b * v2) >> 5)
+                                + (int32_t)(u >> 1 ^ (0u - (u & 1u)));
+                v2 = v1;
+                v1 = n;
+                const float v = (float)n / 10000.0f;
                 uint32_t b;
                 memcpy(&b, &v, sizeof b);
                 sum = (sum << 1 | sum >> 31) ^ b;
                 *out++ = v;
             }
-    }
+        }
     return sum == FDV_CB_SUM;
 }
 
