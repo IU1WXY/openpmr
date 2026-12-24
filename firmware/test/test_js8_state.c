@@ -144,6 +144,39 @@ static void test_echoes(void)
     CHECK(most <= 10 && heard >= 50, "a slice of a full band: %d frames made again, %d of 56 heard", most, heard);
 }
 
+/* a candidate at the place of a frame already read is held against all of them, over as many slices as that takes, and the
+ * next one starts at the first of them again; so does a new slot, though the last one's decode was cut short in the middle */
+static void test_echo_starts(void)
+{
+    struct js8 *e = open_at(0, JS8_NORMAL);
+    const int L = (int)e->si->chan;
+    char t[28][13];
+    fill(JS8_NORMAL, 1.0f);
+    for (int i = 0; i < 28; i++) add(JS8_NORMAL, 8.0f, 350.0f + 47.0f * (float)i, t[i]);   /* each within reach of the next */
+    feed(e, 10, 0, js8_sub(JS8_NORMAL)->period_ms * 12u);
+    e->echo_i = 25;                      /* as a decode that never came to its end leaves it */
+    int r = js8_decode_step(e, 4, 1);
+    CHECK(r == JS8_DECODE_MORE && e->echo_i == 0, "a new slot starts at the first frame: %d", e->echo_i);
+    while (e->nlist < 20 && (r = js8_decode_step(e, 4, 1)) == JS8_DECODE_MORE) {}
+    CHECK(e->nlist == 20 && !e->taken, "%d read, the slot as it came", e->nlist);
+    int places = 0, sliced = 0, missed = 0, stale = 0;
+    for (int i = 0; i < e->di; i++) {
+        const struct cand *d = &e->cands[i];
+        if (d->score != INT16_MIN) continue;
+        for (int far = 0; far < 2; far++) {       /* at its place, and where its middle Costas tones lie on the first ones */
+            struct cand c = { 0 };
+            c.t = (int16_t)((((int)d->t - (int)BB_REACH(L)) * 2 + L / 2) / L + (far ? 72 : 0));
+            c.b = (int16_t)(((int)d->b - 8 + 2) / 4);
+            e->echo_i = 0;
+            int turns = 0, got;
+            do { e->echo_n = turns ? 0 : ECHO_MAX; got = bb_echo(e, &c); turns++; } while (got == JS8_DECODE_MORE && turns < 20);   /* the first slice has none left */
+            places++; sliced += turns > 1; missed += got != 1; stale += e->echo_i != 0;
+        }
+    }
+    printf("js8 state, held against the frames read: %d places, %d of them over more than one slice\n", places, sliced);
+    CHECK(places >= 40 && sliced >= 20 && !missed && !stale, "%d places, %d over more slices: %d not known, %d left the next candidate a late start", places, sliced, missed, stale);
+}
+
 /* digital silence inside a frame (a gap in the audio): its rows' scale is next to nothing, and the frame taken out of them
  * is far over 8 bits. The overflow checks stop the test */
 static void test_gap(void)
@@ -170,6 +203,7 @@ int main(void)
         test_slots_alike((enum js8_sub)s);
     }
     test_echoes();
+    test_echo_starts();
     test_gap();
     printf("test_js8_state: %d checks, %d failed\n", checks, fails);
     return fails != 0;
