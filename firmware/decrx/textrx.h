@@ -34,6 +34,9 @@ void textrx_nco_turn(struct textrx_nco *o);     /* the same, one copy in the fla
 #define CWRX_WPM_MIN 5u
 #define CWRX_WPM_MAX 50u
 #define CWRX_EL_MAX 7u                  /* elements a character, at most */
+#define CWRX_RING 512u                  /* ticks kept, 5 to 24 a dit: 2 s and more */
+#define CWRX_SUMS 256u                  /* the sound's sums, as far back as a dah reaches */
+#define CWRX_RUNS 24u                   /* marks and gaps kept to find the speed by */
 struct cwrx {
     textrx_char_cb out; void *user;
     struct textrx_nco nco;
@@ -50,6 +53,20 @@ struct cwrx {
     uint8_t block, spike; bool noise;   /* the old decoder's settings: see cwrx_settings */
     char el[CWRX_EL_MAX + 2]; uint8_t nel;   /* the character's elements so far, '.' and '-'; nel > CWRX_EL_MAX: too many */
     bool word;                          /* a character since the last word space */
+    float wide;                         /* alpha at 40 Hz (or the block's) */
+    float zi, zq, ti, tq, off;          /* the step before; how far a mark turns a step, summed; how far off the pitch that is, Hz */
+    /* the best path: see cwrx.c */
+    float f1i, f1q, f2i, f2q, fal;      /* its two low passes, as wide as the speed needs */
+    float sum, q; uint8_t m, mt, nq;    /* this tick's sum; the noise; steps a tick, those summed; ticks heard, to 100 */
+    float u, longer, lock;              /* a dit, in ticks; what a mark is longer by; how well the last characters fitted */
+    uint32_t wr, rd, done; uint8_t tr;  /* the next tick to hear, the next to work on, the end of the last character printed; ticks since the last look */
+    float wp; uint16_t wn;              /* the best path to a word's space under way, and its length */
+    uint8_t nrun, prun, scan; bool due; /* the runs kept, the next one's place; the speed being tried; new runs since */
+    float tried, fit, fitu;             /* that speed; the best one's misfit, and that one, steps a dit */
+    float len[CWRX_RUNS];               /* the last marks (+) and gaps (-), steps */
+    uint8_t cm[CWRX_RING], cg[CWRX_RING];   /* the character's elements so far at a mark's end, and at a gap's, as MORSE's */
+    uint16_t bm[CWRX_RING], bg[CWRX_RING];  /* how long that mark was, and that gap, and which */
+    float s[CWRX_SUMS], a[CWRX_RING], mk[CWRX_RING], gp[CWRX_RING];   /* what the sound says, summed; its size; the best path to a mark's end, and to a gap's */
 };
 void cwrx_init(struct cwrx *d, float pitch_hz, uint8_t wpm, textrx_char_cb out, void *user);
 void cwrx_set_pitch(struct cwrx *d, float pitch_hz);
@@ -62,6 +79,8 @@ void cwrx_set_pitch(struct cwrx *d, float pitch_hz);
 #define CWRX_SPIKE_SHORT 2u
 void cwrx_settings(struct cwrx *d, uint8_t block, bool noise, uint8_t spike);
 void cwrx_feed(struct cwrx *d, const float *x, size_t n);
+void cwrx_flush(struct cwrx *d);                /* print what still waits, up to a second of it: before a transmission */
+void cwrx_drop(struct cwrx *d);                 /* drop it: a pause */
 uint8_t cwrx_wpm(const struct cwrx *d);
 const char *cwrx_lookup(const char *elements);   /* the text for a run of '.' and '-', NULL when none */
 
