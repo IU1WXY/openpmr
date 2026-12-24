@@ -177,8 +177,7 @@ struct opctl { uint8_t access; uint32_t lines; };
 struct op_port {
     struct oproto_link link;
     struct opctl ctl;
-    bool settings_on, ft8_on, held_on;
-    struct oproto_msg held;
+    bool settings_on, ft8_on;
 };
 static struct op_port ports[OP_PORTS], *P = &ports[0], *set_port;
 static struct kiss_port kp[OP_PORTS];
@@ -500,6 +499,9 @@ static void bursts(void)
                 fill(r, size[s]);
                 wait_ms(hold[h]);
                 CHECK(run_out(20000), "%s %zu bytes, held %d ms: the port stopped (%zu of %zu)", name[r], size[s], hold[h], src_at, src_n);
+                int left = 0;                   /* sec-fixes-1: a packet taken doesn't stay in the port's own buffer */
+                for (unsigned i = 0; i < sizeof UserRxBufferFS; i++) left += UserRxBufferFS[i] != 0;
+                CHECK(left == 0, "%s %zu bytes: %d left in the packet buffer", name[r], size[s], left);
                 CHECK(all_there(r), "%s %zu bytes, held %d ms: %d of %d", name[r], size[s], hold[h], got(r), want);
                 CHECK(!doubles && !bad_state, "%s: asked for a packet twice or not set up (%d, %d)", name[r], doubles, bad_state);
             }
