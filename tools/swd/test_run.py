@@ -3954,7 +3954,7 @@ def test_image_past_sector_9_never_over_settings_that_did_not_move(rig, page, s1
         assert rig.run("flash-boot-test", str(big_elf(rig, 8)), "--write").returncode == 0       # ends in sector 9: goes on
 
 
-def unmoved_radio(rig, backup_blank):
+def unmoved_radio(rig, backup_blank, page=10, store=BLANK):
     """The backup (its sectors 10-11 blank or not) recorded, then a radio with an older build's page in 10 and no new store."""
     bk = bytearray(pattern(0))
     if backup_blank:
@@ -3964,7 +3964,8 @@ def unmoved_radio(rig, backup_blank):
     assert rig.run("verify-app").returncode == 0
     d = bytearray(pattern(0x5A))
     d[10 * SEC:14 * SEC] = b"\xff" * (4 * SEC)
-    d[10 * SEC:10 * SEC + 64] = load_run().OLD_MARK + b"settings and keys, the only copy"
+    d[page * SEC:page * SEC + 64] = load_run().OLD_MARK + b"settings and keys, the only copy"
+    d[12 * SEC:13 * SEC] = store
     rig.flash.write_bytes(bytes(d))
     return bytes(d)
 
@@ -3986,6 +3987,30 @@ def test_restore_app_never_over_settings_that_did_not_move(rig, blank):
     (f.parent / (f.name + ".sha256")).write_text("%s  %s\n" % (hashlib.sha256(data).hexdigest(), f.name))
     p = rig.run("restore-app", "--write", "--store-dir", str(f.parent.parent))
     assert p.returncode == 0 and "saved in %s: going on" % f in p.stdout, p.stdout
+    assert rig.flash.read_bytes()[SEC:12 * SEC] == rig.backup.read_bytes()[SEC:12 * SEC]
+
+
+@pytest.mark.parametrize("page", [10, 11])
+def test_plain_restore_app_leaves_the_page_of_a_radio_whose_settings_moved(rig, page):
+    was = unmoved_radio(rig, True, page, CHS2)
+    p = rig.run("restore-app", "--write")
+    got, bk = rig.flash.read_bytes(), rig.backup.read_bytes()
+    assert p.returncode == 0 and got[10 * SEC:] == was[10 * SEC:] and got[SEC:10 * SEC] == bk[SEC:10 * SEC], p.stdout
+    assert "left as they are, sectors 1-9 written only" in p.stdout and "no settings left to move" not in p.stdout, p.stdout
+    rig.env["STANDIN_FAIL_AT"] = "flash write_image"           # and one that fails names the restore that leaves it too
+    p = rig.run("restore-app", "--write")
+    assert p.returncode == 3 and "run restore-app --keep-10-11 --write" in p.stdout, p.stdout
+    assert rig.flash.read_bytes()[10 * SEC:] == was[10 * SEC:]
+
+
+def test_plain_restore_app_past_9_wants_a_copy_of_a_moved_radios_page(rig):
+    was = unmoved_radio(rig, False, 10, CHS2)
+    p = rig.run("restore-app", "--write")
+    assert p.returncode == 2 and "of the day the settings moved" in p.stdout and "save-store --span 10-13" in p.stdout, p.stdout
+    assert "never moved" not in p.stdout and rig.flash.read_bytes() == was and not wrote(rig)
+    f = saved_stores(rig, was[10 * SEC:14 * SEC])
+    p = rig.run("restore-app", "--write", "--store-dir", str(f.parent.parent))
+    assert p.returncode == 0 and "saved in %s: going on" % f in p.stdout and "starts on default settings after this" in p.stdout, p.stdout
     assert rig.flash.read_bytes()[SEC:12 * SEC] == rig.backup.read_bytes()[SEC:12 * SEC]
 
 

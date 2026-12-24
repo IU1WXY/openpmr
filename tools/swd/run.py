@@ -987,6 +987,12 @@ OLD_KEPT = ("%s reaches sector %d, and %s settings in sectors 10-11 that never m
             "only copy. Nothing written. ")
 OLD_FLASH = "Flash an image that ends in sector 9 first, and start it once"
 OLD_SAVE = "Save them first (save-store --span 10-13), then run restore-app --write again"
+OLD_LEFT = ("sectors 10-11 still hold the settings and keys of the day the settings moved to 12-13, all that %s or older reads, and "
+            "the backup has nothing for them: left as they are, sectors 1-9 written only") % "1.0-beta1-test.13"
+OLD_MOVED = ("%s reaches sector %d, and sectors 10-11 still hold the settings and keys of the day the settings moved to 12-13, all "
+             "that 1.0-beta1-test.13 or older reads. Nothing written. ")
+OLD_GONE = ("the settings and keys of the day of the move, in sectors 10-11, are saved in %s: going on. 1.0-beta1-test.13 or "
+            "older starts on default settings after this, until restore-store --from that file")
 OLD_KEEP = ". Or restore-app --keep-10-11 --write, which leaves sectors 10-11 as they are"
 
 
@@ -994,6 +1000,18 @@ def unmoved(secs):
     """Sectors 10-13 whole: an older build's settings page is there and no new store that can be used: a good header over a
     damaged copy (a power cut in an erase leaves one) is not a move."""
     return any(s[:32] == OLD_MARK for s in secs[:2]) and not any(chs_header(s)[0] == 3 for s in secs[2:])
+
+
+def page_there(secs):
+    return any(s[:32] == OLD_MARK for s in secs[:2])
+
+
+def leave_10_11(ctx):
+    """restore-app planned again over sectors 1-9 only; its write session is then ctx["cmds"]."""
+    img = b"".join(d for _, d, _, _ in ctx["chunks"])[:APP_HI - APP_LO]
+    ctx["chunks"] = plan_chunks([(APP_LO, img)], os.path.dirname(ctx["chunks"][0][2]))
+    ctx["cmds"] = write_cmds(ctx["chunks"])
+    _APP_RESTORE["cmd"] = "restore-app --keep-10-11 --write"
 
 
 def room_reads(files):
@@ -1033,7 +1051,8 @@ def read_heads(row, cmds, files, rec, what, size=32):
 
 def check_room(ctx, rec):
     """Before sectors 10-11 are written, by an image or by restore-app: stops when the radio's settings never moved, or
-    that can't be read. restore-app goes on once save-store has a copy of the very same sectors 10-11."""
+    that can't be read. restore-app goes on once save-store has a copy of the very same sectors 10-11. A page left there after
+    the move is an older build's only settings: restore-app leaves it, or, when the backup's app needs the room, wants the copy."""
     secs, err = read_heads("store-check", room_reads(ctx["room"]), ctx["room"], rec, "sectors 10-13", SECTOR)
     keep = OLD_KEEP if ctx.get("keep") else ""
     if err:
@@ -1046,6 +1065,14 @@ def check_room(ctx, rec):
         if not copy:
             raise Refused(OLD_KEPT % (ctx["elf"], ctx["last"], "the radio has") + OLD_SAVE + keep)
         return "the settings in sectors 10-11 never moved; saved in %s: going on" % copy
+    if "keep" in ctx and page_there(secs):
+        if ctx["keep"]:
+            leave_10_11(ctx)
+            return OLD_LEFT
+        copy = saved_copy(ctx["store_dir"], secs[0] + secs[1])
+        if not copy:
+            raise Refused(OLD_MOVED % (ctx["elf"], ctx["last"]) + OLD_SAVE)
+        return OLD_GONE % copy
     return "the image reaches sector %d: no settings left to move in sectors 10-11; going on" % ctx["last"]
 
 
@@ -2780,6 +2807,12 @@ def prepare(args, tmp, dry_run):
         parts = [(lo, img)]
     if row in ("restore-app", "restore-all"):
         check_vectors(APP_LO, dict(parts)[APP_LO], "the backup's app")
+    ctx["chunks"] = plan_chunks(parts, tmp, dry_run)
+    return write_cmds(ctx["chunks"]), ctx
+
+
+def plan_chunks(parts, tmp, dry_run=False):
+    """One (address, data, file to write, file read back) per part and flash bank, the files to write made."""
     chunks = []
     for i, (addr, data) in enumerate(x for a, b in parts for x in split_banks(a, b)):
         check_bound(addr, len(data))
@@ -2789,8 +2822,7 @@ def prepare(args, tmp, dry_run):
             with open(f, "wb") as fh:
                 fh.write(data)
         chunks.append((addr, data, f, rb))
-    ctx["chunks"] = chunks
-    return write_cmds(chunks), ctx
+    return chunks
 
 
 def decode_gpio(reads, rec, label):
@@ -5078,6 +5110,8 @@ def row_main(argv):
                     print("an older image: refused if these find the new store: " + "; ".join(older_reads(ctx["heads"])))
                 if ctx.get("room"):
                     print("sectors 10-11 written: refused if these find settings that never moved: " + "; ".join(room_reads(ctx["room"])))
+                    if ctx.get("keep"):
+                        print("sectors 10-11 left as they are if these find an older build's settings that did move")
                 print("reads before the write: " + "; ".join(WRITE_READS))
             print("row %s: %s" % (args.row, "; ".join(cmds) if cmds else "(guards only)"))
             if args.row == "iwdg-reset":
@@ -5122,6 +5156,7 @@ def row_main(argv):
             elif args.row in WRITE_ROWS:
                 if ctx.get("room"):
                     summary.append(check_room(ctx, rec))
+                    cmds = ctx.get("cmds", cmds)
                 if ctx.get("heads"):
                     summary.append(check_older(ctx, rec))
                 elif ctx.get("older") and args.allow_older_image:
