@@ -5,7 +5,8 @@
  * carrier's steps. The panel simulator can't see these: its step lists are empty.
  * Checked: an unkey with the clock stopped does what a healthy one does, in its order; a key-up with it stopped puts
  * no pin or DAC up, runs the unkey's steps, drops the PTT request and CAT's PTT and says why; the three refusals after Codec_PrepareTx (no clock, a
- * failed step, the band path) set the codec back to receive and ask for the volume again. */
+ * failed step, the band path) set the codec back to receive and ask for the volume again; one before it (TX lock) writes
+ * nothing at all. */
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -39,6 +40,11 @@ static void step(const char *f, ...)
 }
 static struct { int pb1, pa9; unsigned dac[3], tuner; uint16_t exp[16]; int guard, wdg, codec; } hw;
 
+/* the muted blocks left, and when, at the run's first write of an unkey's steps (DAC1 to 0): the wait is over by then */
+static uint32_t mute_left, mute_read;
+static bool mute_seen;
+static void mute_at(void);
+
 /* ---- the processor */
 typedef struct { int port; } GPIO_TypeDef;
 typedef struct { uint32_t Pin, Mode, Pull, Speed; } GPIO_InitTypeDef;
@@ -63,6 +69,7 @@ static int HAL_DAC_SetValue(DAC_HandleTypeDef *h, int ch, int al, uint32_t v)
 {
     (void)h; (void)al;
     hw.dac[ch == DAC_CHANNEL_1 ? 1 : 2] = v;
+    if (ch == DAC_CHANNEL_1 && v == 0u && !mute_seen) mute_at();
     step("DAC%d=%u ", ch == DAC_CHANNEL_1 ? 1 : 2, (unsigned)v);
     return HAL_OK;
 }
@@ -93,6 +100,7 @@ static struct { struct { uint32_t dial_value; } band[2]; } vfo[2];
 static bool radioManagement_SwitchTxRx_running;
 static int32_t radioManagement_xit_on_air;
 static uint8_t tx_by, keyup_by;
+static void mute_at(void) { mute_seen = true; mute_left = ts.audio_dac_muting_buffer_count; mute_read = reads; }
 static uint32_t HAL_GetTick(void)
 {
     if (++reads > 400000u) { printf("FAIL: the switch never ended\n"); exit(1); }
@@ -102,7 +110,7 @@ static uint32_t HAL_GetTick(void)
 
 /* ---- what can fail */
 static int fail_exp = -1;       /* the expander write that fails, from 0 */
-static bool path_wrong;
+static bool path_wrong, tx_lock;
 static int exp_n, drops, notes;
 static uint8_t noted;
 
@@ -151,8 +159,8 @@ static bool is_vfo_b(void) { return false; }
 static int32_t Pmr171UiKeys_XitHz(void) { return 0; }
 static uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 static int RadioManagement_ValidateFrequencyForTX(uint32_t hz) { (void)hz; return 0; }
-static bool RadioManagement_IsTxDisabled(void) { return false; }
-static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
+static bool RadioManagement_IsTxDisabled(void) { return tx_lock; }
+static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (void)m; return tx_lock ? TXP_REFUSED_TX_LOCK : TXP_OK; }
 static int Pmr171TxProtect_KeyUp(void) { return 0; }
 static uint8_t pmr171_cw_practice;
 static int Pmr171Fault_TxHeld(void) { return 0; }
@@ -200,9 +208,11 @@ static void run(uint8_t to, bool stop_clock, char *log)
     exp_n = drops = notes = 0; noted = 0;
     stopped = stop_clock;
     const uint32_t t0 = reads;
+    mute_seen = false; mute_left = mute_read = 0;
     tx_by = TXSW_BY_LINE;
     RadioManagement_SwitchTxRx(to, false);
     took = (reads - t0) / 4u;
+    mute_read = (mute_read - t0) / 4u;
     stopped = false;
     ts.audio_dac_muting_buffer_count = 0;
     if (log) snprintf(log, sizeof rec, "%s", rec);
@@ -226,6 +236,9 @@ static void one(uint32_t hz, uint8_t mode)
           "%u: the key-up's order: %s", hz, key);
     run(TRX_MODE_RX, false, unkey);
     CHECK(ts.txrx_mode == TRX_MODE_RX && tx_dead() && hw.codec == TRX_MODE_RX, "%u: unkeyed: %s", hz, unkey);
+    CHECK(mute_seen && mute_left == 0u, "%u: the unkey's pins and DACs after the muted blocks (%u left)", hz, mute_left);
+    CHECK(at(unkey, "carrier:rx0") < at(unkey, "freq:RX") && at(unkey, "freq:RX") < at(unkey, "carrier:rx1") && *at(unkey, "carrier:rx1"),
+          "%u: the Si5351's receive frequency before the change, the BK4819 after it: %s", hz, unkey);
     CHECK(at(unkey, "bias0") < at(unkey, "carrier:rx0") && at(unkey, "carrier:rx1") < at(unkey, "DAC1=0") && at(unkey, "DAC1=0") < at(unkey, "PB1=0")
           && at(unkey, "PB1=0") < at(unkey, "PA9=0") && at(unkey, "PA9=0") < at(unkey, "codec:RX") && *at(unkey, "codec:RX"), "%u: the unkey's order: %s", hz, unkey);
     /* its pins, DACs, expanders and waits: from the first DAC to the codec */
@@ -242,6 +255,7 @@ static void one(uint32_t hz, uint8_t mode)
     CHECK(ts.txrx_mode == TRX_MODE_RX && !strcmp(log, unkey), "%u: unkeyed with the clock stopped: %s\n  healthy: %s", hz, log, unkey);
     CHECK(!memcmp(&hw, &rest, sizeof hw) && !ts.audio_dac_muting_flag, "%u: the pins, DACs and expanders as after a healthy unkey", hz);
     CHECK(took >= 20u && took <= 25u, "%u: after the wait's limit (%u ms)", hz, took);
+    CHECK(mute_seen && mute_read >= 20u, "%u: the pins and DACs after that limit too (%u ms)", hz, mute_read);
 
     /* the three refusals after Codec_PrepareTx */
     enum { NO_CLOCK, STEP, PATH };
@@ -267,6 +281,15 @@ static void one(uint32_t hz, uint8_t mode)
         CHECK(hw.codec == TRX_MODE_RX, "%u, %s: the codec back to receive: %s", hz, name[k], log);
         CHECK(ts.rx_gain[RX_AUDIO_SPKR].value_old != ts.rx_gain[RX_AUDIO_SPKR].value, "%u, %s: the volume asked for again", hz, name[k]);
     }
+    /* TX lock: refused before Codec_PrepareTx, so the receiver plays on: no write to the codec, the volume as it was */
+    ts.rx_gain[RX_AUDIO_SPKR].value_old = ts.rx_gain[RX_AUDIO_SPKR].value;
+    tx_lock = true;
+    run(TRX_MODE_TX, false, log);
+    tx_lock = false;
+    CHECK(ts.txrx_mode == TRX_MODE_RX && notes == 1 && noted == txr_from_txp(TXP_REFUSED_TX_LOCK), "%u, TX lock: refused, %d notes, reason %u", hz, notes, noted);
+    CHECK(!strstr(log, "codec:"), "%u, TX lock: the codec not touched: %s", hz, log);
+    CHECK(ts.rx_gain[RX_AUDIO_SPKR].value_old == ts.rx_gain[RX_AUDIO_SPKR].value, "%u, TX lock: nor the volume", hz);
+    CHECK(tx_dead() && !strstr(log, "=1 ") && !strstr(log, "carrier:tx"), "%u, TX lock: nothing on: %s", hz, log);
     /* and the next key-up is a healthy one */
     ts.rx_gain[RX_AUDIO_SPKR].value_old = 12;
     run(TRX_MODE_TX, false, log);
