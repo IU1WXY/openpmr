@@ -1,7 +1,7 @@
 'use strict';
-// The app's joiner (js8.js, Joiner) against the radio's: fixtures/js8-joins.json holds made-up crowds, 3 to 5 stations a
-// few Hz apart in each submode, some with frames lost and some over midnight, with every message the radio's joiner makes
-// of them: `firmware/build/test_js8 --joins` writes it. And JS8Call's check characters, on JS8Call's own frames.
+// The app's joiner (js8.js, Joiner) against the radio's: fixtures/js8-joins.json holds 300 made-up crowds, 2 to 7 stations
+// a few Hz apart in each submode, with frames lost and some over midnight, and every message the radio's joiner makes of
+// them: `firmware/build/test_js8 --joins` writes it, and test_js8 fails when that joiner would make anything else. And JS8Call's check characters, on JS8Call's own frames.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,19 +9,21 @@ const path = require('node:path');
 const O = require('../oproto.js');
 const J = require('../js8.js');
 const words = J.wordList(require('../js8-words.js'));
-const crowds = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'js8-joins.json'), 'utf8'));
+const { frames, crowds } = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'js8-joins.json'), 'utf8'));
 
 const line = ([text, bits, hz, dt_cs]) => ({ snr: -5, text, bits, hz, dt_cs });
 const msg = (sub, [, slot, hz, lost, from, text, cmd]) => ({ sub, slot, hz, flags: lost ? O.Js8Flag.LOST : 0, snr: -5, cmd, num: 0, from, to: '', grid: '', text });
 
 test('the app finds the parts of every message the radio joins, and they say what the radio does', () => {
-  let found = 0, lost = 0, wrong = [];
+  let found = 0, lost = 0, twins = 0, wrong = [];
   for (const c of crowds) {
     const j = new J.Joiner(), key = m => m[1] + ' ' + m[2];
     c.slots.forEach(([slot, ...lines], i) => {
-      j.add({ sub: c.sub, slot, flags: O.FT8_LAST, lines: lines.map(line) });
+      j.add({ sub: c.sub, slot, flags: O.FT8_LAST, lines: lines.map(([f, hz, dt]) => line([...frames[f], hz, dt])) });
       for (const m of c.msgs.filter(x => x[0] === i)) {
         if (c.msgs.filter(x => key(x) === key(m)).length > 1) continue;   // two that nothing tells apart
+        // nor one beside another at its place that has no callsign, which the radio never tells: its own text stands
+        if (j.done.filter(o => o.slot === m[1] && o.from === m[2]).length > 1) { twins++; continue; }
         const f = msg(c.sub, m), parts = j.take(f), text = parts && J.whole(parts, f, words);
         if (text !== f.text) wrong.push([c.sub, m, text]);
         found++; lost += m[3];
@@ -29,7 +31,8 @@ test('the app finds the parts of every message the radio joins, and they say wha
     });
   }
   assert.deepEqual(wrong, []);
-  assert.ok(found >= 80 && lost >= 20, found + ' messages, ' + lost + ' of them marked lost');
+  assert.ok(twins <= 2, twins + ' beside one the radio never told');
+  assert.ok(found >= 1000 && lost >= 300, found + ' messages, ' + lost + ' of them marked lost');
 });
 
 test('two frames that are not first ones, near each other in one slot, are kept as lost and never throw', () => {
