@@ -423,6 +423,7 @@ static int dt_send(int port, uint8_t target, uint8_t flags, const uint8_t *text,
     }
     if (!dt_mode_ok(target) || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* the wrong mode for the target, TX lock, the TX range */
+    if (port >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_DIGI)) return OPE_TX_REFUSED;   /* Crypt on: the app's text; A-CALL's is port -1 */
     if (!dt_reader_ok(target)) return OPE_BUSY;   /* the radio records a keyer macro */
     if (dt_eot || len > DT_ROOM) return OPE_BUSY;
     uint8_t buf[DT_ROOM];
@@ -487,6 +488,8 @@ static int dt_poll(uint32_t now, struct oproto_msg *a)
             dt_state = CT_IDLE;
             dt_asked = 0;
             dt_eot = 0;
+        } else if (dt_owner >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_DIGI)) {   /* Crypt came on: held or going out */
+            dt_cancel(true);
         } else if (dt_state == CT_RUN && n == 0 && !dt_eot) {
             const uint32_t primask = __get_PRIMASK();
             __disable_irq();

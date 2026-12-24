@@ -613,6 +613,104 @@ static void case_crypt(void)
     CHECK(tx_off == off && aborts == ab && crypt_said == 0);
     cy_clean();
 }
+
+static void cd_clean(uint8_t tg)
+{
+    crypt = 0;
+    (void)dsend(0, tg, OPROTO_TS_CLEAR, "");
+    dt_reset(DigitalMode_RTTY); dt_run(100);
+    dt_reset(tg == 2 ? DigitalMode_RTTY : DigitalMode_BPSK); db_t = db_h; memset(dt_out, 0, sizeof dt_out);
+    crypt_said = 0; crypt_why = "";
+}
+/* sent on its own TX and going, some of it out */
+static void cd_up(int port, uint8_t tg, const char *s)
+{
+    CHECK(dsend(port, tg, OPROTO_TS_NOW, s) == 0);
+    dt_run(100);
+    CHECK(ts.txrx_mode == TRX_MODE_TX && dt_sent > 0u && dt_sent < strlen(s));
+}
+/* Crypt came on: the text gone with one word on the strip and the drop's push, and nothing more out or keyed after it */
+static void cd_dropped(int line, uint32_t on, uint32_t off)
+{
+    const int f0 = fails;
+    const uint32_t n = dt_sent;
+    struct oproto_msg a;
+    CHECK(Pmr171CwText_Poll(now_ms, &a) >= 0 && a.type == OP_TEXT_STATE);   /* the main loop's next pass */
+    CHECK(a.u.text_state.queued == 0 && a.u.text_state.room == DT_ROOM);
+    dt_run(3000);
+    CHECK(!dt_on && dt_queued() == 0 && dt_state == CT_IDLE && dt_sent == n);
+    CHECK(tx_on == on && tx_off == off && !ts.ptt_req && ts.txrx_mode == TRX_MODE_RX);
+    CHECK(crypt_said == 1 && !strcmp(crypt_why, "Crypt: no digi"));
+    if (fails != f0) printf("  (from line %d)\n", line);
+}
+
+/* sec-fixes-24: RTTY and PSK text from the app, as typed CW: refused with Crypt on, and one going stops when Crypt comes
+ * on. A-CALL's own text and the operator's keying stay as they are */
+static void case_crypt_digi(uint8_t tg)
+{
+    struct oproto_msg a;
+    uint32_t on, off;
+    /* refused, sent now or typed ahead; a stop is not */
+    cd_clean(tg); crypt = 1; on = tx_on;
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "CQ") == OPE_TX_REFUSED);
+    CHECK(dsend(0, tg, 0, "CQ") == OPE_TX_REFUSED);
+    CHECK(dsend(0, tg, OPROTO_TS_NOW | OPROTO_TS_CLEAR, "CQ") == OPE_TX_REFUSED);
+    CHECK(crypt_said == 3 && !strcmp(crypt_why, "Crypt: no digi"));
+    CHECK(dsend(0, tg, OPROTO_TS_CLEAR, "") == 0);
+    dt_run(500);
+    CHECK(tx_on == on && dt_sent == 0u && !dt_on && crypt_said == 3);
+    /* typed ahead, no send asked; then the send asked in the same pass */
+    for (int now = 0; now < 2; now++) {
+        cd_clean(tg); CHECK(dsend(0, tg, 0, "HELD") == 0); dt_run(700);
+        on = tx_on; off = tx_off; crypt = 1;
+        if (now) CHECK(dsend(0, tg, OPROTO_TS_NOW, "") == 0);
+        cd_dropped(__LINE__, on, off);
+    }
+    /* sent, before TX is asked */
+    cd_clean(tg); on = tx_on; off = tx_off;
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "CQ") == 0); crypt = 1;
+    cd_dropped(__LINE__, on, off);
+    /* TX asked, not up: the request goes */
+    cd_clean(tg); ml_ok = 0; off = tx_off;
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "CQ") == 0); dt_run(50);
+    CHECK(ts.ptt_req && dt_state == CT_WAIT);
+    on = tx_on; crypt = 1; cd_dropped(__LINE__, on, off + 1u);
+    /* on the air: TX let go, and text added meanwhile is refused (the review's "AFTER CRYPT ON") */
+    cd_clean(tg); cd_up(0, tg, "RYRYRYRYRYRYRYRYRYRY");
+    on = tx_on; off = tx_off; crypt = 1;
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "AFTER CRYPT ON") == OPE_TX_REFUSED); crypt_said = 0;
+    cd_dropped(__LINE__, on, off + 1u);
+    CHECK(!strchr(dt_out, 'A'));
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "AFTER") == OPE_TX_REFUSED);
+    /* text added before Crypt came on goes with the rest; Crypt off again, the next send goes */
+    cd_clean(tg); cd_up(0, tg, "RYRYRY"); CHECK(dsend(0, tg, OPROTO_TS_NOW, "ADDED") == 0);
+    on = tx_on; off = tx_off; crypt = 1; cd_dropped(__LINE__, on, off + 1u); CHECK(!strchr(dt_out, 'A'));
+    crypt = 0; dt_sent = 0; memset(dt_out, 0, sizeof dt_out);
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "CQ") == 0); dt_run(1000); CHECK(!strcmp(dt_out, "CQ") && !dt_on);
+    /* Crypt comes on as its last character's TX ends: it went out, no drop */
+    cd_clean(tg); CHECK(dsend(0, tg, OPROTO_TS_NOW, "CQ") == 0);
+    for (int i = 0; i < 100 && !ts.tx_stop_req; i++) dt_run(10);
+    CHECK(ts.tx_stop_req && dt_on && !strcmp(dt_out, "CQ"));
+    ts.tx_stop_req = false; ts.txrx_mode = TRX_MODE_RX; off = tx_off; crypt = 1;
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(!dt_on && !dt_drop && crypt_said == 0 && tx_off == off);
+    /* the operator's own PTT in the same pass: it keeps its TX */
+    cd_clean(tg); cd_up(0, tg, "RYRYRYRYRYRYRYRYRYRY"); off = tx_off; crypt = 1; op_line = 1; dt_run(100);
+    CHECK(!dt_on && tx_off == off && ts.txrx_mode == TRX_MODE_TX);
+    op_line = 0;
+
+    /* A-CALL (port -1), the same sender: taken with Crypt on, and Crypt coming on doesn't stop it here */
+    cd_clean(tg); crypt = 1; CHECK(dsend(-1, tg, OPROTO_TS_NOW, "CQ CQ") == 0); dt_run(1500);
+    CHECK(!strcmp(dt_out, "CQ CQ") && !dt_on && crypt_said == 0);
+    cd_clean(tg); cd_up(-1, tg, "CQ CQ CQ CQ"); crypt = 1;
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "APP") != 0);
+    dt_run(2000); CHECK(!strcmp(dt_out, "CQ CQ CQ CQ") && !dt_on && crypt_said == 0);
+    /* the operator's own over, with no app text in it */
+    cd_clean(tg); ts.txrx_mode = TRX_MODE_TX; op_line = 1; off = tx_off; crypt = 1; dt_run(500);
+    CHECK(tx_off == off && ts.txrx_mode == TRX_MODE_TX && crypt_said == 0);
+    op_line = 0;
+    cd_clean(tg);
+}
 #endif
 
 int main(void)
@@ -848,6 +946,9 @@ int main(void)
     rf_tests();
     case_olv_push();
     case_crypt();
+    case_crypt_digi(2);
+    case_crypt_digi(3);
+    cy_clean();
     test_key_ups();
 #else
     Pmr171Ptt_Press();
