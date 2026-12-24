@@ -175,7 +175,6 @@
   const serialPath = () => S.pathFor(session) === 'serial';
   const serialReady = () => !!upd && (serialPath() || (upd.waiting() && serialOpen()));
   const bluetooth = s => { const p = s && s.t && s.t.port, i = p && p.getInfo ? p.getInfo() : null; return !!i && !i.usbVendorId; };
-  const STUCK = 'The radio\'s updater refused the update that was waiting. ' + window.PmrImage.OTHER;
   const updSay = t => { $('upd-why').textContent = t; };
   const UPD_WORDS = {
     backup: 'Step 1 of 3. The page is backing up what is on the radio. The backup is kept in this browser and saved ' +
@@ -241,7 +240,7 @@
     reset(); updShow(true);
     if (upd.waiting()) {
       updStep = 'write';
-      updSay(upd.stuck() ? STUCK : 'An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: press "Continue the update".');
+      updSay(upd.refusedWords() || 'An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: press "Continue the update".');
       updDraw();
       return;
     }
@@ -415,7 +414,7 @@
       if (views.connected) views.connected(s);
       session = s; s.on('access', update);
       if (upd && upd.waiting() && !updBusy && s.radio && s.radio.release === S.UPDATER) {
-        updShow(true); updStep = 'write'; updSay(upd.stuck() ? STUCK : 'The radio is waiting for the rest of the update: press "Continue the update".');
+        updShow(true); updStep = 'write'; updSay(upd.refusedWords() || 'The radio is waiting for the rest of the update: press "Continue the update".');
       }
       update();
     },
@@ -466,7 +465,7 @@
     await drawKept();                                    // the kept backups survive a closed tab
     if (upd.waiting()) {
       updShow(true); updStep = 'write';
-      updSay(upd.stuck() ? STUCK : 'An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: connect it (Connect, at the ' +
+      updSay(upd.refusedWords() || 'An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: connect it (Connect, at the ' +
         'top of the page), then press "Continue the update".');
     } else if (flow.mark) {
       show(true); $('dfu-details').open = true; skipRestart = true;

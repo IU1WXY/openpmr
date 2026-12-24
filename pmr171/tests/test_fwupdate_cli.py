@@ -865,6 +865,12 @@ def test_words_after_failed_and_after_a_cut_with_the_erase():
     idle = {"state": fu.IDLE, "reason": 0, "size": 0}
     assert "may already be erased" in fu.stock_words(idle, True, False) and "Nothing changed" not in fu.stock_words(idle, True, False)
     assert "Nothing changed" in fu.stock_words(idle, False, False)
+    # after a cut with the erase asked for, an older layout's settings can come back: said before the start and after
+    old = "old settings and keys from an earlier"
+    assert old in fu.stock_ask(1000, True, True) and "TX lock as it was then" in fu.stock_ask(1000, True, True)
+    assert old not in fu.stock_ask(1000, False, True) + fu.stock_ask(1369200, False, False)
+    assert old in fu.stock_words(idle, True, False) and "gone or old" in fu.stock_words(idle, True, False)
+    assert old in fu.stock_words({**low, "reason": 7}, True, False) and old not in fu.stock_words(idle, False, False)
     for reason in (5, 6):
         assert "may already be erased" in fu.stock_words({**low, "reason": reason}, True, False)
         assert "may already be erased" not in fu.stock_words({**low, "reason": reason}, False, False)

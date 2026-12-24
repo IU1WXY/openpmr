@@ -729,6 +729,31 @@ static void test_stock_mode(void)
         CHECK(!whole || !memcmp(was + 9 * SEC, fl + 10 * SEC, (size_t)code * SEC), "kind %d, cut after %d: no half of OpenPMR behind a whole sector 1 (L1)", kind, cut);
     }
 
+    /* a page whose first word can't be read isn't known to be one: it waits for sector 1, as code does (L1) */
+    make_image(small, 94);
+    begin_for(&b, small, 992); b.model = FW_MODEL_PMR171; b.erase = 1;
+    setup_pmr171(); reset_flash(1); old_page(10, 0x5A); old_page(11, 0xA5); ecc[10 * SEC / 32] = 1;
+    CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3700) == 0 && W.erase_list[0] == 11 && W.erase_list[1] == 1 && W.erase_list[W.n_erase - 1] == 10,
+          "10 can't be read: 11, then 1, and 10 last (%u, %u, %u)", W.erase_list[0], W.erase_list[1], W.erase_list[W.n_erase - 1]);
+    CHECK(run(small, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && all_ff(10 * SEC, 12 * SEC), "and it is blank at the end");
+
+    /* nothing of 10-11 is given out in stock mode before the writer has erased it: a page holds key slots */
+    for (int erase = 0; erase < 2; erase++) {
+        uint8_t out[992], none_h[32], h[32];
+        begin_for(&b, small, 992); b.model = FW_MODEL_PMR171; b.erase = (uint8_t)erase;
+        setup_pmr171(); reset_flash(1);
+        CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3700) == 0 && fw_hash(&W, 11 * SEC, none_h) == 0, "stock BEGIN over blank 11, code in 10");
+        setup_pmr171(); reset_flash(1); old_page(10, 0x5A); old_page(11, 0xA5);
+        CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3700) == 0 && F.nseq == 0 && fw_hash(&W, 11 * SEC, h) == 0 && !memcmp(h, none_h, 32),
+              "erase %d: the hash of 1-11 says nothing of the pages", erase);
+        for (uint32_t s = 10; s <= 11; s++) {
+            memset(out, 0, sizeof out);
+            int ff = fw_read(&W, (s - 1) * SEC, out, sizeof out) == 0;
+            for (unsigned i = 0; i < sizeof out; i++) if (out[i] != 0xFF) ff = 0;
+            CHECK(ff && fl[s * SEC] != 0xFF, "erase %d: a page in sector %u reads as blank", erase, s);
+        }
+    }
+
     /* V3.7.7's size: to sector 11 */
     make_image(big, 95);
     begin_for(&b, big, 992); b.model = FW_MODEL_PMR171; b.erase = 1;

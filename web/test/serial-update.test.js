@@ -413,6 +413,12 @@ test('the stock question says which version to take, and claims nothing about wh
     assert.match(words, /Take the version your radio had before OpenPMR/);
   assert.match(S.stockAsk(small, false, true), /isn't known.*STORE MAY BE OLD/);
   assert.match(S.stockAsk(small, true, true), /the erase may not be complete/);
+  const old = /old settings and keys from an earlier (version|OpenPMR)[^.]*TX lock as it was then/;   // after a cut with the tick on
+  assert.match(S.stockAsk(small, true, true), old); assert.match(page, old);
+  assert.doesNotMatch(S.stockAsk(small, false, true) + S.stockAsk(new Uint8Array(1369200), false, false), old);
+  assert.match(S.stateWords({ state: S.ST.IDLE, reason: 0 }, true, true), old);
+  assert.doesNotMatch(S.stateWords({ state: S.ST.IDLE, reason: 0 }, true, false), old);
+  assert.match(S.stateWords({ state: S.ST.REFUSED, reason: 7 }, true, true), /old settings and keys from an earlier OpenPMR may be back/);
   assert.doesNotMatch(S.stockAsk(small, false, true) + page, /OpenPMR finds them/);
 });
 
@@ -596,7 +602,7 @@ test('after a ticked yes and a cut the page never says "Nothing was written": Co
   const file = image(3 * SECTOR + 992, 9), known = [{ model: 6, name: 'made-up stock', size: file.length, sha256: Buffer.from(hash(file)).toString('hex') }];
   const opts = { model: 6, stock: true, release: 'made-up stock', erase: true };
   const cut = r => Object.assign(r.radio, { mode: 'app', w: null, confirm: false });         // OpenPMR starts again: sector 1 was whole
-  const said = m => { assert.match(m, /may already be erased/); assert.match(m, /pick its file again/); assert.doesNotMatch(m, /Nothing (was written|changed)/); };
+  const said = m => { assert.match(m, /may already be erased/); assert.match(m, /old settings and keys .* may be back.*gone or old/); assert.match(m, /pick its file again/); assert.doesNotMatch(m, /Nothing (was written|changed)/); };
   const a = await backedUp({ model: 6, stock: true, known, dropAt: 1, stayDown: true });
   await assert.rejects(a.upd.write(file, null, opts), e => e.kind === 'waiting');
   cut(a); a.radio.down = false;
@@ -846,13 +852,14 @@ test('review 2, 5: a big update cut off before sector 10 was erased: refused by 
 test('review 2, 5: refused, then taken: the mark is an update on its way again, with the backup from before it', async () => {
   let no = true;
   const once = (r, fr) => { if (fr.type !== T.UPDATE_BEGIN || !no) return true;
-    no = false; r.out(r.t, T.UPDATE_STATE, Object.assign(r.state(), { state: 2, reason: 4 }), fr.seq); return false; };
+    no = false; r.out(r.t, T.UPDATE_STATE, Object.assign(r.state(), { state: 2, reason: 6 }), fr.seq); return false; };
   const r = rig({ hook: once, newRelease: 'OpenPMR 1.1', dropAt: 20, stayDown: true });
   r.radio.mode = 'writer';
   await r.store.setMark({ time: 1, backup: 42, path: 'serial', image: image(3 * SECTOR, 9), sha: hash(image(3 * SECTOR, 9)), size: 3 * SECTOR, model: 1, variant: 0, stock: false });
   await r.open();
-  await assert.rejects(r.upd.resume(), e => e.kind === 'refused' && /battery is too low/.test(e.message) && e.message.endsWith(I.OTHER));
+  await assert.rejects(r.upd.resume(), e => e.kind === 'refused' && /didn't pass the radio's checks/.test(e.message) && e.message.endsWith(I.ANOTHER) && !/smaller/.test(e.message));
   assert.ok(r.upd.stuck());
+  assert.match(r.upd.refusedWords(), /choose another release or a backup/);
   await assert.rejects(r.upd.write(NEW, null, { model: 1, variant: 0 }), e => e.kind === 'waiting');   // the cable goes part-way
   const m = await r.store.getMark();
   assert.ok(r.upd.waiting() && !r.upd.stuck() && m.backup === 42 && m.size === NEW.length, 'Continue the update, as after any lost link');
@@ -868,8 +875,58 @@ test('review 2, 5: refused, then taken: the mark is an update on its way again, 
   assert.ok(c.upd.waiting() && !c.upd.stuck() && !(await c.store.getMark()).refused);
   // from the radio's own firmware nothing waits
   const a = await backedUp({ refuse: 4 });
-  await assert.rejects(a.upd.write(NEW, null, { model: 1 }), e => e.kind === 'refused' && !e.message.includes(I.OTHER));
+  await assert.rejects(a.upd.write(NEW, null, { model: 1 }), e => e.kind === 'refused' && !/To go on now/.test(e.message));
   assert.ok(!a.upd.stuck() && !a.upd.waiting());
+});
+test('a low battery part-way through an update: one answer (leave it on, 12 V, Continue), the same on a page opened again', async () => {
+  const low = (r, fr) => { if (fr.type !== T.UPDATE_BEGIN) return true;
+    r.out(r.t, T.UPDATE_STATE, Object.assign(r.state(), { state: 2, reason: 4 }), fr.seq); return false; };
+  const big = image(9 * SECTOR + 4096, 3), caps = (O.Cap.UPDATE | O.Cap.UPD11) >>> 0;
+  const one = t => { assert.match(t, /battery (is|was) too low/); assert.match(t, /Leave the radio on and don't take its battery out/);
+    assert.match(t, /Connect 12 V power to its DC input \(not the charger jack\), then press "Continue the update"\.$/);
+    assert.doesNotMatch(t, /choose|smaller|To go on now|[Cc]harge it/); };
+  for (const img of [NEW, big]) {                           // a file past sector 9 too: its size isn't why
+    const r = rig({ caps, hook: low, newRelease: 'OpenPMR 1.1' });
+    r.radio.mode = 'writer';
+    await r.store.setMark({ time: 1, backup: 42, path: 'serial', image: img, sha: hash(img), size: img.length, model: 1, variant: 0, stock: false });
+    await r.open(); r.session().radio.caps = caps;
+    const p = pageRig(r), { $ } = p;
+    await p.until(() => /Continue the update/.test($('upd-why').textContent), 'the waiting update');
+    p.win.pmrViews.connected(r.session());
+    $('upd-continue').click();
+    await p.until(() => /The radio said no/.test($('upd-why').textContent) && !$('upd-continue').disabled, 'the refusal');
+    one($('upd-why').textContent);
+    assert.ok(!$('upd-continue').hidden && $('upd-write').hidden, 'Continue alone');
+    const again = pageRig(r);
+    await again.until(() => /refused the update/.test(again.$('upd-why').textContent), 'the words after a reload');
+    one(again.$('upd-why').textContent);
+    again.win.pmrViews.connected(r.session());
+    one(again.$('upd-why').textContent);
+    assert.ok(!again.$('upd-continue').hidden && again.$('upd-write').hidden, 'Continue alone after a reload');
+    r.radio.o.hook = null;
+    if (img !== NEW) continue;                              // the fake radio's flash ends at sector 9 here
+    again.$('upd-continue').click();
+    await again.until(() => /^Done\. The radio runs/.test(again.$('upd-why').textContent), 'the same file taken');
+    assert.equal(await r.store.getMark(), null);
+  }
+});
+test('L4: a stock write the updater refused is never "stuck": no other file offered, nothing noted in its mark', async () => {
+  const r = rig({ model: 6, stock: true }), mark = { time: 1, backup: 42, path: 'serial', image: NEW, sha: hash(NEW), size: NEW.length, model: 6, variant: 0xFF, stock: true, erase: false };
+  r.radio.mode = 'writer';
+  await r.store.setMark(Object.assign({}, mark));
+  await r.open(); await r.upd.load();
+  for (const why of ['size', 'file', 'battery', undefined]) {
+    const x = await r.upd.refusal(r.session(), 'No.', why);
+    assert.equal(x.message, 'No.');
+    assert.ok(!(await r.store.getMark()).refused && !r.upd.mark.refused, 'nothing noted: ' + why);
+    assert.ok(r.upd.waiting() && !r.upd.stuck());
+  }
+  for (const refused of ['size', 'file', 'battery']) {      // a mark that says so all the same
+    r.upd.mark = Object.assign({}, mark, { refused });
+    assert.ok(r.upd.waiting() && !r.upd.stuck() && !r.upd.refusedFile(NEW) && r.upd.refusedWords() === '', refused);
+    r.upd.mark.stock = false;
+    assert.equal(r.upd.stuck(), refused !== 'battery', 'an OpenPMR update: ' + refused);
+  }
 });
 test('review 2, 6 and 8: a picked file with only part of a firmware, or a stock one past sector 9, is refused with the reason', async () => {
   const r = await backedUp({ caps: (O.Cap.UPDATE | O.Cap.CHS2 | O.Cap.UPD11) >>> 0 }), p = pageRig(r);

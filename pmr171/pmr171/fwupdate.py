@@ -58,8 +58,9 @@ def reason_words(r: int) -> str:
 
 
 STICK = "the USB stick (FW-NEW.bin, see docs/install.md)"
-GONE = ("OpenPMR's channels, settings and keys on the radio may already be erased: look at them there, and load your saved "
-        "files if they are gone.")
+GONE = ("OpenPMR's channels, settings and keys on the radio may already be erased, or old settings and keys from an earlier "
+        "OpenPMR may be back, the TX lock as it was then too: look at them there, and load your saved files if they are gone "
+        "or old.")
 # the writer has the radio, and sector 1 may be blank: off, only the stick starts it
 KEEP_ON = "Leave the radio on and don't take its battery out: if it goes off now, it may start only from the USB stick."
 
@@ -90,8 +91,8 @@ def _stock_words(st: dict, erase: bool, updater: bool) -> str:
                 f"try again, or use {STICK}.")
     if st["state"] == REFUSED and st["reason"] == 7 and erase:
         return ("The radio's flash gave an error while it erased OpenPMR's settings and channels, so they may be gone. The "
-                "stock firmware wasn't written; OpenPMR still runs. Switch the radio off and on, then try again; if it "
-                "happens again, use the USB stick.")
+                "stock firmware wasn't written; OpenPMR still runs. Switch the radio off and on (old settings and keys "
+                "from an earlier OpenPMR may be back then), then try again; if it happens again, use the USB stick.")
     return state_words(st, updater)
 
 
@@ -176,7 +177,8 @@ def stock_ask(size: int, erase: bool, store: bool | str) -> str:
     """What goes and what stays, said before a stock file is written, as serial-update.js stockAsk."""
     if erase:
         what = ("OpenPMR's channels, settings and keys on the radio are erased. If the power goes before the radio says it is "
-                "done, the erase may not be complete.")
+                "done, the erase may not be complete: OpenPMR may then start with old settings and keys from an earlier version, "
+                "the TX lock as it was then too. Run the same command again to finish.")
     elif size > APP_END - APP_BASE and store is False:
         what = ("This file also covers the place where this radio keeps OpenPMR's settings and keys, so those are erased "
                 "without --erase-openpmr too: note your keys first. OpenPMR's channels stay on the radio.")

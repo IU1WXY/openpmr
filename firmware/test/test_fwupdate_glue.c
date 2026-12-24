@@ -283,6 +283,10 @@ int main(void)
         CHECK(Pmr171Update_SerialBegin(&img, 1, &why) == OPROTO_UPD_CONFIRM && !strcmp(lg, "q"), "stock: V3.7.7 with the store in 12-13: kept");
         (void)Pmr171Update_Key(99, 0, 0);
         img.size = 1134400u; memcpy(img.sha256, v376, 32);
+        new_store = 0; ln = 0; lg[0] = 0;   /* V3.7.6 ends in sector 9: the settings in 10-11 stay, so nothing says they go (L3) */
+        CHECK(Pmr171Update_SerialBegin(&img, 1, &why) == OPROTO_UPD_CONFIRM && !strcmp(lg, "q"), "stock: V3.7.6 with the settings still in 10-11: kept");
+        (void)Pmr171Update_Key(99, 0, 0);
+        new_store = 1;
         /* a press meant for something else is no yes: begun before the question, 299 ms after, 300 ms after */
         stock_begin(1); began = now - 1u;
         CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "q") && Pmr171Update_Up(), "stock: a press begun before the question: ignored, it stays");
