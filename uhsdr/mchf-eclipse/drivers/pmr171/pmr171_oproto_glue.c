@@ -29,12 +29,12 @@
 #include "pmr171_cat_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_txcarrier_glue.h"   /* spur-guard */
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_meters_glue.h"
 #ifndef PMR171_RX_ONLY
 #include "dac.h"                 /* TX_STATE reads DAC1's two outputs back */
 #include "pmr171_txswitch_glue.h"
-#include "pmr171_txcarrier_glue.h"   /* spur-guard */
 #endif
 #include "pmr171_js8_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 #include "oproto.h"
