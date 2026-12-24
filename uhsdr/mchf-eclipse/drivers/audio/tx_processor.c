@@ -194,7 +194,7 @@ static void TxProcessor_VoiceCompressor(audio_block_t a_block, int16_t blockSize
     static uint32_t alc_delay_inbuf = 0, alc_delay_outbuf;
 
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)   // pmr171_afx.c is in the CAT list
-    if (Pmr171Afx_UhsdrCompLevel(ts.tx_comp_level) > -1)   // held at 0 while our compressor is on
+    if (Pmr171Afx_UhsdrCompLevel(ts.tx_comp_level) > -1)   // 0 while our compressor is on and for OFF: the ALC always runs
 #else
     if (ts.tx_comp_level > -1)
 #endif

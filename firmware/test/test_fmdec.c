@@ -29,11 +29,12 @@ typedef unsigned long ulong_t;
 #define IQ_RX_NUM_TAPS 89
 enum { FM_HIGH, FM_LOW, FM_CTR };
 enum { DEMOD_FM = 1 };
+#define FM_SQUELCH_DEFAULT 12
 typedef struct { int a; float32_t b, sin, cos, r, buf[3]; } Goertzel;
 typedef struct { uint16_t numStages; float32_t *pState, *pkCoeffs, *pvCoeffs; } arm_iir_lattice_instance_f32;
 static struct { uint8_t iq_freq_mode, fm_sql_threshold; } ts;
 static struct {
-    struct { float sql_avg; bool squelched; float subaudible_tone_det_freq; bool subaudible_tone_detected; Goertzel goertzel[3]; } fm_conf;
+    struct { float sql_avg; bool squelched, carrier; float subaudible_tone_det_freq; bool subaudible_tone_detected; Goertzel goertzel[3]; } fm_conf;
 } ads;
 static struct { struct { float32_t i_buffer[AUDIO_BLOCK_SIZE], q_buffer[AUDIO_BLOCK_SIZE]; } iq_buf; float32_t a_buffer[2][AUDIO_BLOCK_SIZE]; } adb;
 static arm_iir_lattice_instance_f32 IIR_Squelch_HPF;
@@ -64,7 +65,10 @@ static struct decrx_ring R;
 static struct decrx D;
 static volatile bool tap_on, tap_fm;
 static volatile uint32_t tap_rate, seen_ssb, seen_fm;
-#include TAP               /* pmr171_dec_glue.c: the tap */
+static uint8_t open_mode;
+static uint32_t air_blocks;                             /* since the start: the clock */
+static uint32_t HAL_GetTick(void) { return (uint32_t)((uint64_t)air_blocks * AUDIO_BLOCK_SIZE * 1000u / AUDIO_SAMPLE_RATE); }
+#include TAP               /* pmr171_dec_glue.c: the tap, the packet decoder's lock */
 #include BUSY              /* pmr171_aprs_glue.c: env_busy */
 #include DEMOD             /* audio_driver.c: the FM demodulator */
 
@@ -83,6 +87,7 @@ static void fir(float *z, float *x)
     memmove(z, z + AUDIO_BLOCK_SIZE, (IQ_RX_NUM_TAPS - 1) * sizeof *z);
 }
 static float32_t sql_state[16];
+static bool ref_shut;                       /* the squelch as its rule has it */
 static void rx_init(uint8_t threshold, float tone)
 {
     memset(&ads, 0, sizeof ads);
@@ -92,7 +97,7 @@ static void rx_init(uint8_t threshold, float tone)
     memset(fir_q, 0, sizeof fir_q);
     ts.iq_freq_mode = 1;
     ts.fm_sql_threshold = threshold;
-    ads.fm_conf.squelched = true;
+    ads.fm_conf.squelched = ref_shut = true;
     IIR_Squelch_HPF = IIR_15k_hpf;
     IIR_Squelch_HPF.pState = sql_state;
     ads.fm_conf.subaudible_tone_det_freq = tone;
@@ -131,10 +136,12 @@ static void tick(void)
         decrx_feed(&D, blk, got);
     }
     feed_s += cpu() - t0;
+    dec_lock(HAL_GetTick());
 }
 static void dec_set(uint8_t mode)       /* 0: no decoder on */
 {
     tap_on = false;
+    open_mode = mode;
     if (!mode) return;
     if (!decrx_open(&D, mode, AUDIO_SAMPLE_RATE, NULL, NULL)) { CHECK(false, "decoder %u doesn't open", mode); return; }
     decrx_ring_init(&R);
@@ -165,10 +172,13 @@ static void air(const float *x, float dev, float cnr, float tone)
 struct got {
     int right, other;           /* frames as sent (once each), all else a decoder gave */
     uint64_t spk;               /* the speaker's sound, hashed to the bit */
-    uint64_t gate;              /* the squelch, the tone detector and env_busy, block by block, hashed */
+    uint64_t gate;              /* the squelch and the tone detector, block by block, hashed */
     double spk_sq;              /* the speaker's sound: its squares summed */
     unsigned leaks;             /* blocks with sound at the speaker while the squelch or the tone squelch is closed */
-    unsigned open, blocks, busy, busy_wrong;  /* blocks with the squelch open, all, env_busy on, env_busy not as the squelch */
+    unsigned open, blocks, busy;    /* blocks with the squelch open, all, env_busy on */
+    unsigned sql_wrong, missed; /* blocks with the squelch not as its rule has it; with it on and open, and env_busy off */
+    unsigned on_air, on_busy;   /* blocks from 150 ms after a carrier's start to its end; env_busy on in them */
+    unsigned run, busy_run;     /* env_busy on without a break, in blocks: now, the longest */
     double open_ms;             /* the carrier's start to the squelch opening, the longest; 0: never opened */
     float dec_rms;              /* the decoder's sound */
 };
@@ -183,16 +193,28 @@ static void step(float *spk)
     G.blocks++;
     G.open += !shut;
     G.busy += busy;
-    G.busy_wrong += busy != (ts.fm_sql_threshold != 0u && !shut);
+    G.missed += ts.fm_sql_threshold != 0u && !shut && !busy;
+    G.run = busy ? G.run + 1u : 0u;
+    if (G.run > G.busy_run) G.busy_run = G.run;
+    if (carrier_ms >= 150.0f) { G.on_air++; G.on_busy += busy; }
+    if (fm_data.count == 0u) {              /* the squelch looked: 1 to 18 as UHSDR has them, 19 and 20 open where 18 does */
+        const float level = 22.0f - fminf(fminf(ads.fm_conf.sql_avg, 0.175f) * 172.0f, 24.0f);
+        const int t = ts.fm_sql_threshold;
+        if (t == 0) ref_shut = false;
+        else if (ref_shut) ref_shut = level < (float)(t > 18 ? 21 : t + 3);
+        else ref_shut = level < (float)(t > 3 ? t - 3 : t);
+    }
+    G.sql_wrong += shut != ref_shut;
     if (was_shut && !shut && carrier_ms >= 0.0f && (double)carrier_ms > G.open_ms) G.open_ms = (double)carrier_ms;
     double sq = 0.0;
     for (int i = 0; i < AUDIO_BLOCK_SIZE; i++) sq += (double)(spk[i] * spk[i]);
     G.spk_sq += sq;
     if (ts.fm_sql_threshold && (shut || tone_shut) && sq > 0.0) G.leaks++;
     hash(&G.spk, spk, AUDIO_BLOCK_SIZE * sizeof *spk);
-    const uint8_t gate[3] = { shut, ads.fm_conf.subaudible_tone_detected, busy };
+    const uint8_t gate[2] = { shut, ads.fm_conf.subaudible_tone_detected };
     hash(&G.gate, gate, sizeof gate);
     if (carrier_ms >= 0.0f) carrier_ms += 1000.0f * AUDIO_BLOCK_SIZE / 48000.0f;
+    air_blocks++;
     if (tap_on && G.blocks % 8u == 0u) tick();
 }
 static void quiet(int blocks) { float spk[AUDIO_BLOCK_SIZE]; carrier_ms = -1.0f; while (blocks--) { air(NULL, 0.0f, -99.0f, 0.0f); step(spk); } }
@@ -242,6 +264,79 @@ static struct got packets(uint8_t mode, int n, float cnr, unsigned flags, uint8_
     return G;
 }
 
+/* n DSC all-ships safety calls (channel 16), each after a second with no carrier, sent with pre-emphasis: how many a decoder gives */
+static struct got dsc_calls(int n, float cnr, uint8_t threshold, uint64_t seed)
+{
+    static uint8_t bits[2048];
+    float x[AUDIO_BLOCK_SIZE], spk[AUDIO_BLOCK_SIZE];
+    memset(&G, 0, sizeof G);
+    rng = seed;
+    phase = tone_ph = 0.0f;
+    rx_init(threshold, 0.0f);
+    dec_set(DECRX_DSC_VHF);
+    for (int id = 0; id < n; id++) {
+        uint8_t c[17] = { DSC_ALL_SHIPS, DSC_ALL_SHIPS, DSC_CAT_SAFETY, 31, 60, 12, (uint8_t)(id % 100), 50, 100, 126, 90, 0, 16, DSC_EOS, 0, DSC_EOS, DSC_EOS };
+        int nb = 0;
+        c[14] = c[0];                       /* the check character: the format once, then all to the end */
+        for (int i = 2; i < 14; i++) c[14] ^= c[i];
+        for (; nb < 20; nb++) bits[nb] = !(nb & 1);     /* the dots */
+        for (int s = 0; s < 17 + 2 * 17; s++) {         /* each character twice, five apart, after the phasing */
+            const int k = (s - 12) / 2;
+            const uint16_t w = dsc_word(s & 1 ? (s <= 15 ? (uint8_t)(111 - (s - 1) / 2) : c[(s - 17) / 2]) : s <= 10 ? 125u : k < 17 ? c[k] : 127u);
+            for (int b = 9; b >= 0; b--) bits[nb++] = w >> b & 1;
+        }
+        const int total = nb * 40;                      /* 1200 baud */
+        double ph = 0.0;
+        carrier_ms = 0.0f;
+        for (int at = 0; at < total;) {
+            for (int i = 0; i < AUDIO_BLOCK_SIZE; i++, at++) {
+                const bool one = at < total && bits[at / 40];
+                ph += 6.283185307179586 * (one ? 1300.0 : 2100.0) / 48000.0;
+                x[i] = (float)sin(ph) * (one ? 1300.0f / 2100.0f : 1.0f);
+            }
+            air(x, 3000.0f, cnr, 0.0f);
+            step(spk);
+        }
+        quiet(1500);
+        bool right = false;
+        for (const struct decrx_rec *r; (r = decrx_peek(&D)) != NULL; decrx_pop(&D)) {
+            char want[11], line[DECRX_DSC_TEXT + 1];
+            snprintf(want, sizeof want, "316012%02d", id % 100);
+            memcpy(line, r->b + 1, r->b[0]);
+            line[r->b[0]] = 0;
+            if (r->kind == DECRX_K_DSC_CALL && strstr(line, want) && !right) right = true;
+            else G.other++;
+        }
+        G.right += right;
+    }
+    CHECK(R.overruns == 0u, "the ring overran: %u", (unsigned)R.overruns);
+    dec_set(0);
+    return G;
+}
+
+/* no decoder on: noise, a bare carrier for 3 s, noise */
+static void carrier(uint8_t threshold, float cnr, uint64_t seed, struct got *before, struct got *on, struct got *after)
+{
+    float spk[AUDIO_BLOCK_SIZE];
+    dec_set(0);
+    rng = seed;
+    phase = tone_ph = 0.0f;
+    rx_init(threshold, 0.0f);
+    memset(&G, 0, sizeof G);
+    quiet(3000);                            /* the average starts at no noise at all: a low squelch opens on it for a moment */
+    G.open = G.busy = 0u;
+    quiet(1500);
+    *before = G;
+    memset(&G, 0, sizeof G);
+    carrier_ms = 0.0f;
+    for (int b = 0; b < 4500; b++) { air(NULL, 0.0f, cnr, 0.0f); step(spk); }
+    *on = G;
+    quiet(1500);
+    memset(&G, 0, sizeof G);
+    quiet(1500);
+    *after = G;
+}
+
 /* noise with no carrier, the squelch at its default: what the decoder gives */
 static int hiss(uint8_t mode, unsigned seconds, uint64_t seed, double *ns)
 {
@@ -257,6 +352,9 @@ static int hiss(uint8_t mode, unsigned seconds, uint64_t seed, double *ns)
     }
     CHECK(R.overruns == 0u, "the ring overran: %u", (unsigned)R.overruns);
     CHECK(G.leaks == 0u && G.spk_sq == 0.0, "noise at the speaker with the squelch closed: %u blocks", G.leaks);
+    /* the packet decoder locks onto noise for moments: a beacon waits them out (it gives up its turn after 10 s) */
+    CHECK(mode == DECRX_APRS ? G.busy < G.blocks / 4u && G.busy_run < 300u : G.busy == 0u, "env_busy in noise: %u of %u blocks, %u in a row", G.busy, G.blocks, G.busy_run);
+    if (mode == DECRX_APRS) printf("  env_busy in noise, packet decoder on: %.1f %% of the time, %.0f ms at the longest\n", 100.0 * G.busy / G.blocks, G.busy_run / 1.5);
     if (ns) *ns = 1e9 * feed_s / (48000.0 * seconds);
     dec_set(0);
     return out;
@@ -324,13 +422,15 @@ int main(int argc, char **argv)
     /* packets too weak to open the squelch: at its default, 12, with the 6 kHz filter; at 20 with the default filter */
     static const struct { const char *name; const float *filter; float cnr; uint8_t thr; int least; } U[] = {
         { "6 kHz filter, squelch 12, 9 dB", iq_rx_am_6k_coeffs, 9.0f, 12, 13 },
-        { "3.6 kHz filter, squelch 20, 12 dB", iq_rx_am_3k6_coeffs, 12.0f, 20, 17 } };
+        { "3.6 kHz filter, squelch 20, 12 dB", iq_rx_am_3k6_coeffs, 12.0f, 20, 17 },
+        { "6 kHz filter, squelch 12, 6 dB", iq_rx_am_6k_coeffs, 6.0f, 12, 0 } };    /* too weak to decode, but on the air */
     struct got g;
     for (size_t i = 0; i < sizeof U / sizeof U[0]; i++) {
         rx_filter = U[i].filter;
         g = packets(DECRX_APRS, N, U[i].cnr, 24, U[i].thr, 0.0f, 0.0f, S);
         printf("  under the squelch, %s: %d of %d\n", U[i].name, g.right, N);
-        CHECK(g.open == 0u && g.busy == 0u, "%s: the squelch opened: %u blocks", U[i].name, g.open);
+        CHECK(g.open == 0u && g.sql_wrong == 0u, "%s: the squelch opened: %u blocks", U[i].name, g.open);
+        CHECK(g.on_air > 0u && g.on_busy == g.on_air, "%s: env_busy on for %u of the packets' %u blocks", U[i].name, g.on_busy, g.on_air);
         CHECK(g.right >= U[i].least && g.other == 0, "%s: %d of %d, %d wrong or twice", U[i].name, g.right, N, g.other);
         CHECK(g.spk_sq == 0.0, "%s: the speaker isn't silent with the squelch closed", U[i].name);
     }
@@ -339,7 +439,7 @@ int main(int argc, char **argv)
     /* one that opens it (its noise averaged and looked at every 200 blocks, 133 ms), with a 100 ms preamble */
     g = packets(DECRX_APRS, N, 30.0f, 15, 12, 0.0f, 0.0f, S);
     printf("  opens the squelch, 100 ms preamble: %d of %d, it opens up to %.0f ms after the carrier\n", g.right, N, g.open_ms);
-    CHECK(g.open > 0u && g.busy == g.open, "the squelch never opened, or env_busy missed it: %u, %u", g.open, g.busy);
+    CHECK(g.open > 0u && g.missed == 0u && g.on_busy == g.on_air, "the squelch never opened, or env_busy missed it: %u, %u, %u of %u", g.open, g.missed, g.on_busy, g.on_air);
     CHECK(g.right == N && g.other == 0, "a 100 ms preamble: %d of %d, %d wrong or twice", g.right, N, g.other);
     CHECK(g.spk_sq > 0.0 && g.leaks == 0u, "the speaker: sound %g, %u blocks through a closed squelch", g.spk_sq, g.leaks);
 
@@ -352,7 +452,51 @@ int main(int argc, char **argv)
     printf("  tone squelch, its tone sent: %d of %d\n", g.right, N);
     CHECK(g.right == N && g.spk_sq > 0.0, "tone squelch, its tone: %d of %d, sound %g", g.right, N, g.spk_sq);
 
-    /* a decoder on changes nothing else: the speaker's sound, the squelch, the tone detector and env_busy, to the bit */
+    /* the packet decoder's lock: held 50 ms past its last pass, none with another decoder or none on */
+    rx_init(12, 0.0f);
+    dec_set(DECRX_APRS);
+    D.u.pkt.m.s[0].dcd = 1.0f;
+    dec_lock(HAL_GetTick());
+    CHECK(env_busy(), "locked, and env_busy off");
+    D.u.pkt.m.s[0].dcd = 0.0f;
+    air_blocks += 60u;                      /* 40 ms */
+    dec_lock(HAL_GetTick());
+    CHECK(env_busy(), "the lock isn't held 40 ms");
+    air_blocks += 30u;
+    CHECK(!env_busy(), "the lock is held 60 ms");
+    dec_lock(HAL_GetTick());
+    CHECK(!lock_held, "the hold isn't let go");
+    D.u.pkt.m.s[0].dcd = 1.0f;
+    tap_on = false;
+    CHECK(!env_busy(), "locked with the decoder's sound off");
+    dec_set(0);
+    CHECK(!env_busy(), "locked with no decoder on");
+
+    /* DSC calls under the squelch (before aprs-squelch: none at any level) */
+    static const struct { float cnr; int least; uint64_t seed; } Q[] = { { 8.0f, 75, 0xABCDEF987ull }, { 10.0f, 99, 0xABCDEF989ull } };
+    for (size_t i = 0; i < sizeof Q / sizeof Q[0]; i++) {
+        g = dsc_calls(100, Q[i].cnr, 12, Q[i].seed);
+        printf("  DSC, squelch 12, %.0f dB: %d of 100\n", (double)Q[i].cnr, g.right);
+        CHECK(g.right >= Q[i].least && g.other == 0, "DSC, %.0f dB: %d of 100, %d wrong or twice", (double)Q[i].cnr, g.right, g.other);
+        CHECK(g.missed == 0u && g.sql_wrong == 0u, "DSC, %.0f dB: env_busy or the squelch", (double)Q[i].cnr);
+    }
+
+    /* squelch-top: every setting opens on a full-quieting carrier and shuts after it, by its rule; the check before a
+     * send sees the carrier at every setting, off too, and says the channel is clear without one */
+    for (uint8_t thr = 0; thr <= 20; thr++) for (int f = 0; f < 2; f++) {
+        struct got b, on, z;
+        rx_filter = f ? iq_rx_am_6k_coeffs : iq_rx_am_3k6_coeffs;
+        carrier(thr, 30.0f, S + thr, &b, &on, &z);
+        CHECK(on.open > 3000u && (thr == 0u || (b.open == 0u && z.open == 0u)), "squelch %u: open for %u blocks of noise, %u of 4500 of the carrier, %u after it", thr, b.open, on.open, z.open);
+        CHECK(b.sql_wrong + on.sql_wrong + z.sql_wrong == 0u, "squelch %u: not by its rule", thr);
+        CHECK(on.busy > 3000u && on.run == on.busy, "squelch %u: env_busy on for %u of 4500 blocks of a carrier, %u at its end", thr, on.busy, on.run);
+        CHECK(b.missed + on.missed + z.missed == 0u, "squelch %u: open, and env_busy off", thr);
+        CHECK(b.busy == 0u && z.busy == 0u, "squelch %u: env_busy on in noise: %u, %u", thr, b.busy, z.busy);
+    }
+    rx_filter = iq_rx_am_3k6_coeffs;
+
+    /* a decoder on changes nothing else: the speaker's sound, the squelch and the tone detector, to the bit. env_busy
+     * asks the packet decoder: never less than without it */
     static const struct { const char *name; float cnr, want, tone; uint8_t thr; } C[] = {
         { "weak", 11.0f, 0.0f, 0.0f, 12 }, { "strong", 30.0f, 0.0f, 0.0f, 12 }, { "near the threshold", 15.0f, 0.0f, 0.0f, 12 },
         { "tone wanted, none", 30.0f, 100.0f, 0.0f, 12 }, { "tone wanted, sent", 30.0f, 100.0f, 100.0f, 12 }, { "squelch off", 11.0f, 0.0f, 0.0f, 0 } };
@@ -361,8 +505,10 @@ int main(int argc, char **argv)
         const struct got on = packets(DECRX_APRS, 6, C[i].cnr, 40, C[i].thr, C[i].want, C[i].tone, S + i);
         const struct got dsc = packets(DECRX_DSC_VHF, 6, C[i].cnr, 40, C[i].thr, C[i].want, C[i].tone, S + i);
         CHECK(off.spk == on.spk && off.spk == dsc.spk, "%s: the speaker's sound isn't the same with a decoder on", C[i].name);
-        CHECK(off.gate == on.gate && off.gate == dsc.gate, "%s: the squelch, tone detector or env_busy isn't the same with a decoder on", C[i].name);
-        CHECK(!off.busy_wrong && !on.busy_wrong && !dsc.busy_wrong, "%s: env_busy isn't the squelch", C[i].name);
+        CHECK(off.gate == on.gate && off.gate == dsc.gate, "%s: the squelch or the tone detector isn't the same with a decoder on", C[i].name);
+        CHECK(!off.missed && !on.missed && !dsc.missed, "%s: the squelch open, and env_busy off", C[i].name);
+        CHECK(dsc.busy == off.busy && on.busy >= off.busy && on.on_busy == on.on_air, "%s: env_busy on for %u blocks with no decoder, %u DSC, %u packet; %u of %u on the air",
+              C[i].name, off.busy, dsc.busy, on.busy, on.on_busy, on.on_air);
         CHECK(on.dec_rms > 1.0f && dsc.dec_rms > 1.0f, "%s: a decoder got silence: %g %g", C[i].name, (double)on.dec_rms, (double)dsc.dec_rms);
         CHECK(dsc.other == 0, "%s: %d DSC calls from packets", C[i].name, dsc.other);
     }

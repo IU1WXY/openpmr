@@ -62,6 +62,13 @@ Most seen: 1,093 M instructions (crowded band 1,034 M, live 20 m 1,041 M; before
 - On `423d76e55`: `test_wspr` 122 passed, 0 failed, `test_wspr_glue` 11 passed, 0 failed. ARM syntax check: 163 files, 0 errors. The full host suite was not run; the firmware build is queued (`fw wspr-better`), its result not known.
 - The second lag search on its own has no test that fails without it.
 
+## Midnight, and a clock put back (24 Dec 2026)
+- **The 00:00 UTC slot:** the RTC's offset kept yesterday's day for up to 64 s, then dropped it in mid-window. The review's one line (take the drop at once) reads the slot, but the drop then falls inside every JS8 message over midnight: ours stopped after 1 frame of 3 and waited for its watchdog, a heard one came in two parts. GPS time did that already.
+- **Fix instead:** `clock_src` in `pmr171_ft8_glue.c` adds the days back, whichever clock it is, so the slots count on. `test/midnight.h` runs WSPR, FT8, FT4 and JS8 over midnight by RTC and by GPS. Without the fix, by RTC: WSPR's slot, one FT8 and one FT4 slot are lost and a CQ in either stops.
+- **A clock put back** 20 to 500 ms in mid-window: the window goes on (`WSPR_BACK_MS`). Lost audio of less than that in the same window is then not filled in.
+- **The 16 sample limit** has its test: 0.077 s off with it, a failure without.
+- On `84b1ba1fa`: `test_send_glue` 3954 checks, 0 failed, `test_send_glue_rx` 1010 checks, 0 failed, `test_send_glue_fdv` 3971 checks, 0 failed, `test_wspr` 128 passed, 0 failed, `test_wspr_glue` 11 passed, 0 failed. The firmware build is queued.
+
 ## Left
 - Radio: `pmr171_wspr_time` over a busy hour. `worst_ms` over 6,000 or `slice_worst_us` over 12,000 means this count is wrong; a smaller `WSPR_SLICES` or smaller slices settle it.
 - Behind wsprd: -31 dB, a fast wander, 6 Hz from one 30 dB stronger, and a crowded band.

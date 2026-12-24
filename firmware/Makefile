@@ -175,7 +175,7 @@ CHRG_T = $(if $(wildcard $(CHUIG_SRC)),build/test_chanrecall_glue)
 CATPG_T = $(if $(wildcard $(CATG_SRC)),build/test_catptt_glue build/test_ft817mode)
 FT817_SRC ?= $(dir $(CATG_SRC))pmr171_ft817.c
 CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
-SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR) txrefuse/txrefuse.c $(TXP))
+SENDG_LIB = $(sort $(ARN) $(WSPR) $(dir $(FT8G_SRC))pmr171_wspr_glue.c sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR) txrefuse/txrefuse.c $(TXP))
 
 # A test binary or object is rebuilt when a header or source it read changes: its compile
 # also writes build/<output>.d (tools/ccdep.sh, the second preprocess-only run, since -MMD
@@ -1390,7 +1390,7 @@ build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $
 build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src_rx.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
-build/test_send_glue: test/test_send_glue.c test/ft8_air.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
+build/test_send_glue: test/test_send_glue.c test/ft8_air.h test/midnight.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src.c
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
@@ -1433,7 +1433,8 @@ build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@
 build/test_rmsteps_glue: test/test_rmsteps_glue.c $(RMG_SRC) $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) tuner/tuner.h $(TXP) | build
 	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepShown|PowerStepUse|PowerStepDrive|PowerStep|PowerIsHigh|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/rmsteps_fns.c
-	$(CC) $(CFLAGS) -Ituner -DRMSTEPS='"$(abspath build/rmsteps_fns.c)"' test/test_rmsteps_glue.c $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) $(TXP) -o $@ -lm
+	grep -E '^#define[[:space:]]+(ALC_KNEE|SSB_GAIN_COMP|AM_GAIN_COMP|AM_CARRIER_LEVEL|AM_ALC_GAIN_CORRECTION)[[:space:]]' $(dir $(RMG_SRC))../audio/audio_driver.h > build/rmsteps_lvl.h
+	$(CC) $(CFLAGS) -Ituner -DRMSTEPS='"$(abspath build/rmsteps_fns.c)"' -DTXLVL='"$(abspath build/rmsteps_lvl.h)"' test/test_rmsteps_glue.c $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) $(TXP) -o $@ -lm
 
 build/hello_fns.c: $(OPG_SRC) | build
 	awk '/^static uint32_t (caps2_now|link_caps)\(/{p=1} p{print} p&&/^}/{p=0} /^static const struct oproto_handlers handlers = /{print}' $(OPG_SRC) > $@
@@ -1484,7 +1485,8 @@ build/test_streams_glue: test/test_streams_glue.c oproto/oprxaudio.c oproto/oprx
 	$(CC) $(CFLAGS) -DGLUE_FNS='"$(abspath build/streams_fns.c)"' -DGLUE_MSG='"$(abspath build/streams_msg.c)"' -DCDC_FREE='"$(abspath build/cdc_free_fn.c)"' test/test_streams_glue.c $(OPR) -o $@
 
 build/test_catfreq_glue: test/test_catfreq_glue.c $(CATG_SRC) | build
-	awk '/^static uint32_t b_told/ || /^static void glue_set_(freq|mode|band)\(/{p=1} p{print} p&&(/^}/||/^static uint32_t b_told/){p=0}' $(CATG_SRC) > build/catfreq_fn.c
+	@test "$$(awk '/^void CatDriver_HandleProtocol/{p=1} p{print} p&&/^}/{exit}' $(CATG_SRC) | grep -c 'cat_kept_now();')" = 1 || { echo "catfreq glue: the main loop doesn't look at the CAT mode's dial"; exit 1; }
+	awk '/^static uint32_t (b_told|cat_kept)/ || /^static (void glue_set_(freq|mode|band)|bool cat_kept_now)\(/{p=1} p{print} p&&(/^}/||/^static uint32_t (b_told|cat_kept)/){p=0}' $(CATG_SRC) > build/catfreq_fn.c
 	$(CC) $(CFLAGS) -DCATFREQ='"$(abspath build/catfreq_fn.c)"' test/test_catfreq_glue.c -o $@
 build/test_catptt_glue: test/test_catptt_glue.c $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) $(TXPRG_SRC) | build
 	awk '/^(static )?(void|int|bool|uint8_t|uint32_t) (CatDriver_CatEnableTX|CatDriver_InterfaceBufferHasData|cat_buffer_remove|CatDriver_InterfaceBufferAddData|CatDriver_CatPttActive)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > build/catptt_drv.c
@@ -1515,7 +1517,7 @@ build/test_js8_ui: test/test_js8_ui.c $(wildcard test/js8ui_stub/*.h) $(JS8UI_SR
 	cp $(JS8UI_SRC) build/js8ui_src.c
 	$(CC) $(CFLAGS) -Itest/js8ui_stub -Ijs8 -Iarena -Iuimodes -Iuikeys -Imainview -I$(FTL_DIR) -I$(dir $(JS8UI_SRC)) -DUI_SRC='"$(abspath build/js8ui_src.c)"' test/test_js8_ui.c $(JS8UI_LIB) -o $@ -lm
 test: build/test_js8_ui
-build/test_send_glue_rx: test/test_send_glue.c test/ft8_air.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
+build/test_send_glue_rx: test/test_send_glue.c test/ft8_air.h test/midnight.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c
 	cp $(JS8G_SRC) build/js8g_src_rx.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case_rx.c
@@ -1825,7 +1827,7 @@ run-fmdec: $(FMD_T)
 build/test_fmdec: test/test_fmdec.c test/glue_cut.awk $(FMD_SRC) $(DECRX) hell/font.inc | build
 	awk -f test/glue_cut.awk -v re='^(void AudioFilter_(CalcGoertzel|GoertzelInput)|float32_t AudioFilter_GoertzelEnergy)[(]' $(FMD_D)/audio/audio_filter.c > build/fmd_goertzel.c
 	(echo '#define IIR_15k_numStages 6'; echo '#define IIR_15k_hpf_numStages 6'; awk -f test/glue_cut.awk -v re='^const (float iq_rx_am_[36]k[06]?_coeffs|arm_iir_lattice_instance_f32 IIR_15k_hpf =[ \t]*$$)' $(FMD_FL)) > build/fmd_coeffs.c
-	awk -f test/glue_cut.awk -v re='^(void Pmr171Dec_AudioTap|uint8_t Pmr171Dec_FmOn)[(]' $(FMD_D)/pmr171/pmr171_dec_glue.c > build/fmd_tap.c
+	awk -f test/glue_cut.awk -v re='^(void Pmr171Dec_AudioTap[(]|uint8_t Pmr171Dec_(FmOn|PacketHeard)[(]|.define DEC_LOCK_HOLD_MS|static (uint32_t lock_at|bool lock_held);|static (bool dec_locked|void dec_lock)[(])' $(FMD_D)/pmr171/pmr171_dec_glue.c > build/fmd_tap.c
 	awk -f test/glue_cut.awk -v re='^static bool env_busy[(]' $(FMD_D)/pmr171/pmr171_aprs_glue.c > build/fmd_busy.c
 	awk '/^\/\/ FM Demodulator parameters/ { p = 1 } p { print } /AudioDriver_DemodFM[(]/ { d = 1 } p && d && /^}/ { exit }' $(FMD_AD) > build/fmd_demod.c
 	awk '/^ +case DEMOD_FM:/ { p = 1 } p { print } p && /break;/ { exit }' $(FMD_AD) > build/fmd_casefm.c
@@ -1833,6 +1835,26 @@ build/test_fmdec: test/test_fmdec.c test/glue_cut.awk $(FMD_SRC) $(DECRX) hell/f
 	awk '/^ +bool do_mute_output = / { print }' $(FMD_AD) > build/fmd_mute.c
 	for f in $(FMD_CUT); do test -s build/fmd_$$f.c || { echo "fmdec: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -DPMR171_CAT -DPMR171_BOARD $(foreach f,$(FMD_CUT),-D$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/fmd_$(f).c)"') test/test_fmdec.c $(DECRX) -o $@ -lm
+
+# txpeak: AM's peak drive never over SSB's at any compressor setting, OFF limited too (am-level-2); its own lines
+TXPK_D  ?= ../uhsdr/mchf-eclipse/drivers
+TXPK_TX  = $(TXPK_D)/audio/tx_processor.c
+TXPK_SRC = $(TXPK_TX) $(TXPK_D)/audio/audio_management.c $(TXPK_D)/audio/audio_driver.h $(TXPK_D)/audio/filters/iq_tx_filter.c $(TXPK_D)/audio/filters/iq_tx_filter.h $(TXPK_D)/pmr171/pmr171_afx.c
+TXPK_T   = $(if $(wildcard $(TXPK_TX)),build/test_txpeak)
+TXPK_CUT = levels taps uhsdrlevel comp code branch
+test: run-txpeak
+.PHONY: run-txpeak
+run-txpeak: $(TXPK_T)
+	$(if $(TXPK_T),timeout 300 ./build/test_txpeak,@echo "txpeak: skipped, no $(TXPK_TX)")
+build/test_txpeak: test/test_txpeak.c test/glue_cut.awk $(TXPK_SRC) $(AFX) audiofx/audiofx.h | build
+	grep -hE '^#define[[:space:]]+(ALC_|SSB_ALC_GAIN|SSB_GAIN_COMP|AM_|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_)' $(TXPK_D)/audio/audio_driver.h > build/txpk_levels.c
+	(grep -hE '^#define.*NUM_TAPS' $(TXPK_D)/audio/filters/iq_tx_filter.h; grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iq_tx_filter.c) > build/txpk_taps.c
+	awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(TXPK_D)/pmr171/pmr171_afx.c > build/txpk_uhsdrlevel.c
+	awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(TXPK_D)/audio/audio_management.c > build/txpk_comp.c
+	awk -f test/glue_cut.awk -v re='^static (void TxProcessor_(VoiceCompressor|PrepareVoice)|bool TxProcessor_(SSB|AM))[(]' $(TXPK_TX) > build/txpk_code.c
+	(echo 'if (0) {}'; awk '/^    else if\(is_ssb\(dmod_mode\)\)/ { p = 1 } /^    else if\(dmod_mode == DEMOD_FM\)/ { exit } p { print }' $(TXPK_TX)) > build/txpk_branch.c
+	for f in $(TXPK_CUT); do test $$(wc -l < build/txpk_$$f.c) -gt 1 || { echo "txpeak: nothing cut for $$f"; exit 1; }; done
+	$(CC) $(CFLAGS) -Iaudiofx -DPMR171_CAT -DPMR171_BOARD $(foreach f,$(TXPK_CUT),-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') test/test_txpeak.c $(AFX) -o $@ -lm
 
 # hop glue: a sync burst's tag checked with interrupts on, the clock's update with them off (sec-fixes-4); its own lines
 HOPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_hop_glue.c
@@ -2179,7 +2201,7 @@ UID_SRC ?= ../uhsdr/mchf-eclipse/drivers/ui/ui_driver.c
 # sb-digi: band_to's modes after the band memory (pmr171_uikeys_glue.c)
 UKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uikeys_glue.c
 build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_SRC) $(UID_SRC) $(UKG_SRC) $(UIM) $(UIK) | build
-	awk '/^(static void band_modes|static void band_go|static void band_to|void Pmr171UiKeys_TuneBand)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UKG_SRC) > build/mset_ukg.c
+	awk '/^static bool mode_kept;/{print} /^(static void band_modes|static void band_go|static void band_to|void Pmr171UiKeys_TuneBand(Keep)?)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UKG_SRC) > build/mset_ukg.c
 	awk '/^static void (set_mode|set_mode_sides|set_cat_mode)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chuig_fn.c
 	awk '/^(uint32_t RadioManagement_SSB_AutoSideBand|bool RadioManagement_(IsApplicableDemodMode|ModeNeedsTranslation)|uint32_t RadioManagement_NextNormalDemodMode|void RadioManagement_ToggleVfoAB|uint32_t RadioManagement_NextAlternativeDemodMode)\(.*\)( [{])?$$/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/mset_rm.c
 	awk '/^(static (int sb_now|int mk_set|void sb_start|uint8_t sb_set|void note|unsigned heard)|int Pmr171ModeKey_(Set|Back)|static unsigned heard_on|void Pmr171ModeKey_NotPick|unsigned Pmr171ModeKey_Now|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_DigiStart|void Pmr171ModeKey_DigiFlip|void Pmr171ModeKey_DecSide|static uint16_t voice_side|void Pmr171ModeKey_(Poll|OwnSave|OwnBack)|uint16_t Pmr171ModeKey_BandDemod|uint16_t Pmr171ModeKey_SideAt|uint32_t Pmr171ModeKey_SsbSide|uint16_t Pmr171ModeKey_BandSide|uint16_t Pmr171ModeKey_BandNew)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mset_fn.c
@@ -2198,7 +2220,7 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $
 	  || { echo "chanui keyed: the channel in use is written besides apply_named's chanui_set_on: $$L"; exit 1; }
 	$(CC) $(CFLAGS) -c -Dscan_step=scan_step_real $(SCN) -o build/ckg_scan.o
 	awk '/^static int (glue_chan_write|glue_vfo_ab_busy)\(/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/ckg_cat.c
-	awk '/^static uint32_t b_told/ || /^static (void (sandbox_note|glue_set_(freq|mode|band|split)|cat_(set_split|power))|uint32_t tell_b)\(/{p=1} p{print} p&&(/^}/||/^static uint32_t b_told/){p=0}' $(CATG_SRC) > build/ckg_catset.c
+	awk '/^static uint32_t (b_told|cat_kept)/ || /^static (void (sandbox_note|glue_set_(freq|mode|band|split)|cat_(set_split|power))|uint32_t tell_b|bool cat_kept_now)\(/{p=1} p{print} p&&(/^}/||/^static uint32_t (b_told|cat_kept)/){p=0}' $(CATG_SRC) > build/ckg_catset.c
 	awk '/case FT817_SPLIT_ON:/{p=1} /case FT817_PTT_OFF:/{exit} p{print}' $(dir $(CATG_SRC))../cat/cat_driver.c > build/ckg_ftsplit.c
 	awk '/^static int row_change\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(CATG_SRC))pmr171_menu_glue.c > build/ckg_row.c
 	awk '/^(void Pmr171TxProtect_RestoreNow|int Pmr171TxProtect_LevelTakes)\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(CATG_SRC))pmr171_txprotect_glue.c > build/ckg_restore.c

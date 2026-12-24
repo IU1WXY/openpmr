@@ -30,6 +30,7 @@ struct sig { const char *call, *grid; int dbm; double hz, dt, snr, ph; uint8_t s
 static int g_pre;              /* the caller set sym (types 2 and 3) */
 static double g_drift[4];      /* Hz over the message, per signal */
 static double g_bend[4];       /* Hz its drift goes and comes back, per signal: turning at the middle */
+static int g_back, g_back_ms;  /* the clock goes back this many ms at 50 s, for as long as this */
 static double g_fade[4];       /* 0 to 1: how deep it fades, over and over, in 9 s */
 
 /* one slot of audio from t0 (an even minute) plus start_ms, fed in 100 ms blocks */
@@ -63,7 +64,7 @@ static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigm
             }
             blk[j] = (float)x;
         }
-        if (wspr_rx_feed(&R, blk, 1200, t0 + n / 12) == WSPR_EV_FULL) {
+        if (wspr_rx_feed(&R, blk, 1200, t0 + n / 12 - (n >= 600000 && n < 600000 + 12L * g_back_ms ? g_back : 0)) == WSPR_EV_FULL) {
             clock_t c = clock();
             if (g_step) {
                 int nh; g_steps = 0; g_slice = 0;
@@ -171,6 +172,35 @@ static int many(int n, int ns, double snr, double near, int *strong, int *wrong)
 }
 
 /* weak signals, a weak one beside a strong one, what isn't WSPR, and the cap on a slot's work */
+/* four at -29 dB, one of which reads 0.18 s off when the time tries may go past 16 samples from where the search has it
+ * (the only one of 110 such slots over 0.12 s: review-wspr-2) */
+static void near_time(void)
+{
+    struct sig s[4]; struct wspr_hit h[16]; const struct wspr_hit *m;
+    double worst = 0;
+    int n = 0;
+    rs = 0x1000u + 7919u * 62u;
+    for (int i = 0; i < 4; i++) s[i] = (struct sig){ calls[i], grids[i], dbms[i], 1430.0 + 40.0 * i + 10.0 * urand(), -0.5 + urand(), -29.0, 0, {0} };
+    const int nh = run_slot(s, 4, (int64_t)WSPR_SLOT_MS * 30124, 0, 1.0, h, 16, NULL);
+    for (int i = 0; i < 4; i++) if (found(&s[i], h, nh, &m)) { n++; if (fabs(m->dt - s[i].dt) > worst) worst = fabs(m->dt - s[i].dt); }
+    printf("test_wspr: at -29 dB %d of 4, the times within %.3f s\n", n, worst);
+    CHECK(n == 4 && worst <= 0.12, "times: %d of 4, %.3f s off at most", n, worst);
+}
+
+/* the clock put back in mid-window: up to half a second the window goes on, for good or for a second only; more, it is given up */
+static void clock_back(void)
+{
+    static const struct { int back, ms, read; } T[] = { { 30, 999000, 1 }, { 30, 1000, 1 }, { 500, 999000, 1 }, { 600, 999000, 0 }, { 3000, 999000, 0 } };
+    for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
+        struct sig s = { "K1ABC", "FN42", 37, 1500.0, 0.2, -20.0, 0, {0} };
+        struct wspr_hit h[16];
+        g_back = T[i].back; g_back_ms = T[i].ms;
+        const int nh = run_slot(&s, 1, (int64_t)WSPR_SLOT_MS * (31000 + 2 * i), 0, 0.05, h, 16, NULL);
+        CHECK(T[i].read ? nh == 1 && found(&s, h, nh, NULL) && fabs(h[0].dt - 0.2) < 0.1 : nh == -2, "the clock %d ms back for %d ms: %d", T[i].back, T[i].ms, nh);
+    }
+    g_back = g_back_ms = 0;
+}
+
 static void weak(void)
 {
     int st, wrong = 0;
@@ -458,6 +488,8 @@ int main(int argc, char **argv)
         R.drift_max = WSPR_DRIFT_MAX; g_drift[0] = 0;
     }
     weak();
+    near_time();
+    clock_back();
     wspr_rx_close(&R);
     CHECK(arena_claim(&A, ARENA_FT8) == ARENA_OK && arena_release(&A, ARENA_FT8) == ARENA_OK, "released");
     static uint8_t small[200000];

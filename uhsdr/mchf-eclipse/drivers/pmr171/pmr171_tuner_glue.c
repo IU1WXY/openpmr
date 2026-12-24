@@ -562,7 +562,7 @@ const char *Pmr171Tuner_LowPowerNote(void)
         const uint16_t dw = Pmr171EepromCal_PwrWFloor(hz, fl);
         return Pmr171Tuner_PowerFloor() == 0u && pmr171_pwr_w < dw ? tun_floor_note(2u, 1u) : NULL;
     }
-    /* by the mode now, not the last key-up's step: AM in steps drives at step 2 whatever is set */
+    /* by the mode now, not the last key-up's step */
     return tun_floor_note(fl, RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet()));
 }
 
@@ -582,7 +582,7 @@ static const char *raised_note(void)
     const int w = fl != 0u && Pmr171EepromCal_PwrWOn(hz);
     const uint16_t dw = w ? Pmr171EepromCal_PwrWFloor(hz, fl) : 0u;
     if (fl == 0u || (w ? pmr171_pwr_w >= dw : set == 0u || set >= fl || RadioManagement_PowerStepDrive(set) < fl))
-        return NULL;   /* AM in steps: held at step 2, nothing is raised */
+        return NULL;
     const uint32_t bit = 1ul << tun_band(hz);   /* a floor: a tuner band */
     if (raised_said & bit)
         return NULL;
