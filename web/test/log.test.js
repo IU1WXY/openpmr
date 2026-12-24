@@ -194,6 +194,23 @@ test('a large ADIF file is read once, whatever is in it', () => {
   assert.deepEqual(p.refused.map(r => r.why), [4, 7, 10].map((n, i) => 'Line ' + (n + 1) + ': FREQ has no length.'), 'the lines are still right');
 });
 
+test('a file with no line ends, or with one far on, is read once too: 80,000 QSOs on one line', () => {
+  const one = i => good(i).replace('\n', ' '), bad = () => '<CALL:5>X1ABC <FREQ>7 <EOR> ';
+  for (const [name, text] of [['good records', many(4000, one).replace('\n', ' ')], ['bad ones', many(4000, bad).replace('\n', ' ')], ['one line end, last', many(4000, one).replace('\n', ' ') + '\n']]) {
+    const read = charsRead(() => L.parseAdif(text));
+    assert.ok(read < 4 * text.length, name + ': read ' + (read / text.length).toFixed(1) + ' times its size');
+  }
+  // the clock too, against the same records with line ends, so a busy or a slow machine tells the same
+  const cpu = text => {
+    const from = process.cpuUsage(), plan = L.importPlan(text, []);
+    assert.deepEqual([plan.add.length + plan.dup.length, plan.refused.length], [80000, 0]);
+    return process.cpuUsage(from).user / 1e6;
+  };
+  const lines = cpu(many(80000, good)), line = cpu(many(80000, one).replace('\n', ' '));
+  assert.ok(line < 3 * lines + 1, 'one line ' + line.toFixed(1) + ' s of CPU, with line ends ' + lines.toFixed(1) + ' s');
+  assert.deepEqual(L.parseAdif('x<EOH> ' + bad() + bad() + '\n' + bad()).refused.map(r => r.line), [1, 1, 2]);
+});
+
 test('an import looks a duplicate up, and still finds each one', () => {
   let looked = 0;
   const list = Array.from({ length: 3000 }, (_, i) => qso({ call: 'X' + (i % 10) + 'QQ' + String.fromCharCode(65 + i % 26), on: t0 + i * 3600000 }));

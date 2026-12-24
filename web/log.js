@@ -112,8 +112,10 @@
   const TAG_IN = /<(eor|eoh|[a-z][a-z0-9_]*:\d+(:[a-z])?)>/i;
   function parseAdif(text) {
     const out = { records: [], refused: [] };
-    let line = 1, seen = 0;   // counted on from the last place asked for: the whole file is gone through once
-    const lineAt = i => { for (let n; (n = text.indexOf('\n', seen)) >= 0 && n < i; seen = n + 1) line++; return line; };
+    // counted on from the last place asked for, the next line end kept: the whole file is gone through once, one with no
+    // line ends too
+    let line = 1, next = text.indexOf('\n');
+    const lineAt = i => { for (; next >= 0 && next < i; next = text.indexOf('\n', next + 1)) line++; return line; };
     let pos = 0;
     if (text[0] !== '<') { const h = text.search(/<eoh>/i); if (h >= 0) pos = h + 5; }
     let cur = null, bad = null;
@@ -134,7 +136,7 @@
       const len = m[2], start = TAG.lastIndex, end = start + +len;
       const v = text.slice(start, end), swallows = !(end <= text.length) || TAG_IN.test(v);
       // what follows the value up to the next tag, not looked for when the length is wrong already
-      const next = swallows ? 0 : text.indexOf('<', end), after = swallows ? '' : text.slice(end, next < 0 ? text.length : next);
+      const tag = swallows ? 0 : text.indexOf('<', end), after = swallows ? '' : text.slice(end, tag < 0 ? text.length : tag);
       const why = len === undefined || !/^\d+$/.test(len) ? 'has no length'
         : end > text.length ? 'says ' + len + ' characters, past the end of the file'
         : swallows || (/\S/.test(after) && v.includes('<')) ? 'says ' + len + ' characters, which runs into the next field'
