@@ -75,7 +75,7 @@ static void tune(struct pskrx *d, float f)
 }
 
 #define GO_BACK 640u                    /* samples the decoder goes back, at most: two of the search's blocks and half a second. More is only noise, and costs letters */
-#define TIME_NEAR 0.38f                 /* the cosine of 1.5 samples of 8 */
+#define TIME_NEAR 0.17f                 /* the cosine of 1.8 samples of 8: at 1.5 a block's noise passed for another station once in 800 short overs at 0 dB */
 #define TIME_CLEAR 0.12f                /* a block's own timing counts from this share of its power */
 #define SURE_TIME 0.85f                 /* symbols cleaner than this are read at the right place */
 #define FAR(from) (d->wr - (from) > GO_BACK ? d->wr - GO_BACK : (from))
@@ -439,7 +439,7 @@ void pskrx_flush(struct pskrx *d)
 }
 
 /* what still waits is dropped, and what was heard is not gone back to: another frequency, or a pause */
-void pskrx_drop(struct pskrx *d) { d->wn = 0; d->old = d->rd = d->wr; d->ph = (uint8_t)(d->rd & 7u); d->done = d->n; d->zn = 0; d->work = 0; d->blocks = 0; }
+void pskrx_drop(struct pskrx *d) { d->old = d->wr; afresh(d, d->wr); d->zn = 0; d->work = 0; d->blocks = 0; }
 
 /* the dial has moved: what is in doubt is dropped, and nothing before this is gone back to. A station being read is read on */
 void pskrx_moved(struct pskrx *d) { if (d->over) d->wn = 0; d->old = d->wr; }

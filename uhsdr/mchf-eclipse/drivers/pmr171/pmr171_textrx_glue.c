@@ -56,12 +56,14 @@ void Pmr171TextRx_Cw(float32_t * const src, int16_t blockSize)
     }
 }
 
-/* the dial has moved (1): a turn to centre a station, or to another one: only what is in doubt is dropped. No audio has come for a
- * while, in another mode or a transmission (2): what waits is of another station, and is dropped */
+/* the dial has moved a little (1), a turn to centre a station: only what is in doubt is dropped. It has moved further than the AFC
+ * reaches (3), to another station: the last letters come out, and the decoder starts afresh. No audio has come for a while, in
+ * another mode or a transmission (2): what waits is of another station, and is dropped */
+#define DIAL_NEAR 50u                    /* Hz, PSKRX_AFC_SPAN */
 static int elsewhere(void)
 {
     static uint32_t dial, when;
-    const int e = (uint32_t)(ts.sysclock - when) > 20u ? 2 : dial != df.tune_new;   /* 10 ms each */
+    const int e = (uint32_t)(ts.sysclock - when) > 20u ? 2 : dial == df.tune_new ? 0 : (uint32_t)(df.tune_new - dial + DIAL_NEAR) > 2u * DIAL_NEAR ? 3 : 1;   /* 10 ms each */
     dial = df.tune_new; when = ts.sysclock;
     return e;
 }
@@ -76,7 +78,8 @@ void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize)
         rttyrx_init(&rt, &c, rt_char, NULL); rt_cfg = c; rt_up = true;
     }
     const int e = elsewhere();
-    if (e == 2 || fed == FED_PSK) rttyrx_drop(&rt);
+    if (e == 3 && fed == FED_RTTY) rttyrx_flush(&rt);
+    if (e > 1 || fed == FED_PSK) rttyrx_drop(&rt);
     else if (e) rttyrx_moved(&rt);
     rttyrx_feed(&rt, src, (size_t)blockSize);
     fed = FED_RTTY;
@@ -88,7 +91,8 @@ void Pmr171TextRx_Psk(float32_t * const src, int16_t blockSize)
     const float baud = (float)psk_speeds[psk_ctrl_config.speed_idx < PSK_SPEED_NUM ? psk_ctrl_config.speed_idx : PSK_SPEED_31].value;
     if (!psk_up || baud != psk_baud) { pskrx_init(&psk, (float)PSK_OFFSET, psk_char, NULL); pskrx_set_baud(&psk, baud); psk_baud = baud; psk_up = true; }
     const int e = elsewhere();
-    if (e == 2 || fed == FED_RTTY) pskrx_drop(&psk);
+    if (e == 3 && fed == FED_PSK) pskrx_flush(&psk);
+    if (e > 1 || fed == FED_RTTY) pskrx_drop(&psk);
     else if (e) pskrx_moved(&psk);
     pskrx_feed(&psk, src, (size_t)blockSize);
     fed = FED_PSK;
