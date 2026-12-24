@@ -320,12 +320,12 @@ static void test_full(void)
 }
 
 /* a slot's first pass, all a reply can wait for: the lines in it, and the candidates it read */
-static int first_pass(struct fx *e, enum fx_mode m, uint32_t *cands)
+static int first_pass_of(struct fx *e, enum fx_mode m, int64_t slot, uint32_t *cands)
 {
     const uint32_t per = fx_period_ms(m);
     for (uint32_t t = 0; t < per; t += 20) {
-        fx_feed(e, air + t * 12u, 240, 1000 * (int64_t)per + t);
-        while (fx_poll(e, 1000 * (int64_t)per + t, NULL) & FX_EV_DECODE)
+        fx_feed(e, air + t * 12u, 240, slot * (int64_t)per + t);
+        while (fx_poll(e, slot * (int64_t)per + t, NULL) & FX_EV_DECODE)
             if (fx_decode_step(e, 1) == FX_DECODE_PART) {
                 struct fx_stats s;
                 int n;
@@ -336,6 +336,41 @@ static int first_pass(struct fx *e, enum fx_mode m, uint32_t *cands)
             }
     }
     return -1;
+}
+static int first_pass(struct fx *e, enum fx_mode m, uint32_t *cands) { return first_pass_of(e, m, 1000, cands); }
+static void crowd(enum fx_mode m)
+{
+    clear_air();
+    for (int i = 0; i < 24; i++) {
+        char t[FX_TEXT_LEN];
+        snprintf(t, sizeof t, "CQ K1A%c%c FN42", 'A' + i / 26, 'A' + i % 26);
+        add_air(m, t, 300.0f + 95.0f * (float)i, (double)(i * 7 % 13));
+    }
+}
+/* the few candidates with a poor look that the first pass reads are counted for each slot: two that overlap are both there
+ * after crowded slots too, as in an engine just opened */
+static void test_beside_later(void)
+{
+    uint32_t cands = 0;
+    for (int m = 0; m < 2; m++) {
+        struct fx *const e = open_mode((enum fx_mode)m, 0, 0);
+        int both = 0;
+        for (int i = 0; i < 24; i++) {
+            if (i < 4) crowd((enum fx_mode)m);
+            else {
+                clear_air();
+                lead = 380;
+                add_air((enum fx_mode)m, "VE1ABC K1ABC FN42", 600.0f + 90.0f * (float)i, 0.0);
+                lead = 500;
+                add_air((enum fx_mode)m, "CQ N0XYZ EN37", 600.0f + 90.0f * (float)i + (i & 1 ? 20.0f : 10.0f), 0.0);
+            }
+            const int n = first_pass_of(e, (enum fx_mode)m, 1000 + i, &cands);
+            both += i >= 4 && n == 2;
+        }
+        printf("  %s: %d of 20 pairs after crowded slots\n", m ? "FT4" : "FT8", both);
+        CHECK(both >= 17, "%s: after crowded slots, two that overlap both in the first pass: %d of 20", m ? "FT4" : "FT8", both);
+        shut(e);
+    }
 }
 /* two stations that overlap are both in the first pass, and it doesn't read all that a line taken out leaves behind */
 static void test_beside(void)
@@ -408,6 +443,7 @@ int main(void)
     test_places();
     test_full();
     test_beside();
+    test_beside_later();
     test_in_time();
     printf("test_fxdec: %d checks, %d failed\n", checks, fails);
     return fails != 0;

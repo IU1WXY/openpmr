@@ -1451,6 +1451,9 @@ int main(void)
     test_ft8_lost_slot();
     test_ft8_slow_link();
     test_ft8_full();
+#ifndef PMR171_RX_ONLY
+    test_ft8_busy();
+#endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY
            "_rx",

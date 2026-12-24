@@ -34,6 +34,20 @@ static void air_fill(int64_t slot)
         for (uint32_t i = 0; i < len; i++) air_x[i] += s[k].amp * air_one[i];
     }
 }
+#ifndef PMR171_RX_ONLY
+static void air_note(bool was, uint32_t at)            /* the pass at that time: what it keyed, if it did */
+{
+    if (was || ts.txrx_mode != TRX_MODE_TX) return;
+    struct oproto_msg m;
+    Pmr171Ft8_TxMsg(&m);
+    const char *const text = (const char *)m.u.ft8_tx.text, *const x = strrchr(text, ' ') + 1;
+    if (air_sends < 60) air_sent[air_sends] = !strncmp(text, "CQ ", 3) ? 'C' : !strcmp(x, "RR73") ? '7' : !strcmp(x, "73") ? '3' : x[0] == 'R' ? 'r' : x[0] == '-' || x[0] == '+' ? 'R' : 'G';
+    air_sent[++air_sends < 63 ? air_sends : 63] = 0;
+    if (air_last >= 0 && air_slot != air_last + 2) air_gaps++;
+    if (at % air_per() > air_per() / 10u) air_lates++;
+    air_last = air_slot;
+}
+#endif
 static void air_pass(void)                             /* 10 ms on the air, and a pass */
 {
     if (now_ms / air_per() != (uint64_t)air_slot) air_fill(air_slot = now_ms / air_per());
@@ -43,15 +57,34 @@ static void air_pass(void)                             /* 10 ms on the air, and 
 #endif
     pass(10);
 #ifndef PMR171_RX_ONLY
-    if (was || ts.txrx_mode != TRX_MODE_TX) return;
-    struct oproto_msg m;
-    Pmr171Ft8_TxMsg(&m);
-    const char *const text = (const char *)m.u.ft8_tx.text, *const x = strrchr(text, ' ') + 1;
-    if (air_sends < 60) air_sent[air_sends] = !strncmp(text, "CQ ", 3) ? 'C' : !strcmp(x, "RR73") ? '7' : !strcmp(x, "73") ? '3' : x[0] == 'R' ? 'r' : x[0] == '-' || x[0] == '+' ? 'R' : 'G';
-    air_sent[++air_sends < 63 ? air_sends : 63] = 0;
-    if (air_last >= 0 && air_slot != air_last + 2) air_gaps++;
-    if ((now_ms - 10u) % air_per() > air_per() / 10u) air_lates++;
-    air_last = air_slot;
+    air_note(was, now_ms - 10u);
+#endif
+}
+/* a main loop that takes `other` ms a pass beside the decode, and a decode step air_step cycles: a pass is as long as both, and
+ * the audio of that time waits for the next one */
+static uint32_t air_len, air_rest, air_longest;
+static void air_loaded(uint32_t other)
+{
+    static float x[1000 * 12];
+    uint32_t n = 0;
+    for (uint32_t t = now_ms - air_len; t != now_ms; t++, n += 12) {
+        if (t / air_per() != (uint64_t)air_slot) air_fill(air_slot = t / air_per());
+        memcpy(x + n, air_x + t % air_per() * 12u, 12 * sizeof *x);
+    }
+    for (uint32_t i = 0; i < n; i += 120) Pmr171Ft8_AudioTap(x + i, n - i < 120 ? n - i : 120, 12000);
+#ifndef PMR171_RX_ONLY
+    const bool was = ts.txrx_mode == TRX_MODE_TX;
+#endif
+    const uint32_t at = now_ms, c0 = stub_reg.CYCCNT;
+    pass(10);
+    air_rest += (stub_reg.CYCCNT - c0) / 400u;         /* us */
+    air_len = ts.txrx_mode == TRX_MODE_TX ? 10u : other + air_rest / 1000u;
+    if (air_len > air_longest) air_longest = air_len;
+    air_rest %= 1000u;
+    if (!air_len) air_len = 1u;
+    now_ms = at + air_len;
+#ifndef PMR171_RX_ONLY
+    air_note(was, at);
 #endif
 }
 static void air_until(int64_t slot, uint32_t into) { while (now_ms < (uint64_t)slot * air_per() + into) air_pass(); }
@@ -176,6 +209,29 @@ static void test_ft8_lost_slot(void)
 /* a link with room for one frame of a long list until the next list is there: that one is told from its first line */
 static void test_ft8_slow_link(void)
 {
+    /* the first lines still going out while later passes add to them: none twice, and no empty frame after them */
+    for (int ft4 = 0; ft4 < 2; ft4++) {
+        const int64_t s0 = air_open(ft4);
+        air_many = 24; air_when = s0; air_script = air_dozen;
+        memset(air_told, 0, sizeof air_told);
+        air_empty = 0;
+        air_room = 0;
+        const uint32_t end = ft4 ? 3000u : 5000u;
+        int n0 = 0; uint32_t g0;
+        while (!(Pmr171Ft8_Decodes(&n0, &g0) && n0 >= 24)) air_pass();
+        stub_cycles = 400000u;                         /* a step or two a pass */
+        while (now_ms < (uint64_t)(s0 + 1) * air_per() + end && Pmr171Ft8_Decodes(&n0, &g0) && n0 < 25) air_pass();
+        CHECK(n0 == 25 && !air_told[0].n, "%s: the later pass's line is in the list, none told: %d lines, %d told", ft4 ? "FT4" : "FT8", n0, air_told[0].n);
+        air_room = -1;
+        air_pass(); air_pass(); air_pass(); air_pass();
+        stub_cycles = 0;
+        air_until(s0 + 1, end);
+        static struct air_sig y[60];
+        (void)air_dozen(s0, 0, y);
+        air_told_once("the list grew while it went out", s0, 25);
+        CHECK(!air_empty, "%s: %d empty frames after it", ft4 ? "FT4" : "FT8", air_empty);
+        CHECK(air_told[0].last >= 1, "and its end is said");
+    }
     static struct air_sig x[60];
     int n; uint32_t gen;
     const int64_t s = air_open(0);
@@ -200,7 +256,7 @@ static void test_ft8_slow_link(void)
 }
 
 /* how long the main loop is kept by one pass of the decode: steps of half a ms, 400,000 cycles a ms */
-static void test_ft8_slice(void)
+static void test_ft8_slice(void)                       /* the rest of the main loop short, as on the FT8 screen: no longer slice */
 {
     static struct air_sig x[60];
     uint8_t clock;
@@ -208,8 +264,9 @@ static void test_ft8_slice(void)
     const int64_t s = air_open(0);
     air_many = 12; air_when = s; air_script = air_dozen;
     air_until(s, 13000);
-    stub_cycles = 200000u;
-    air_until(s + 1, 3000);
+    stub_cycles = 200000u; air_len = 10; air_rest = 0;
+    while (now_ms < (uint64_t)(s + 1) * air_per() + 3000u) air_loaded(0);
+    now_ms += 10u - now_ms % 10u;
     stub_cycles = 0;
     (void)Pmr171Ft8_State(&clock, &ms, &cycles);
     CHECK(cycles >= 400000u && cycles <= 1200000u, "a pass gives the decode 2 ms, and the step under way ends: %u cycles", (unsigned)cycles);
@@ -334,6 +391,52 @@ static void test_ft8_beside(void)
         /* FT4: one in some twenty such pairs shows no trace of the partner in the first search */
         CHECK(done >= (ft4 ? 11 : 12), "%s, a station close beside: %d of 12 contacts done with no send twice", ft4 ? "FT4" : "FT8", done);
     }
+}
+
+/* a partner among 24 stations */
+static int air_among(int64_t slot, int n, struct air_sig *s)
+{
+    if (!(slot & 1)) return 0;
+    const int k = air_dozen(slot, n, s);
+    if (!n) return k;
+    const char c = air_sent[n - 1];
+    s[k] = (struct air_sig){ c == 'C' ? "VE1ABC K1ABC FN42" : c == 'R' ? "VE1ABC K1ABC R-10" : "VE1ABC K1ABC 73", air_ft4 ? 2650.0f : 2400.0f, 440, air_p_amp };
+    return k + 1;
+}
+/* the first pass is done before a reply must go out, however long the rest of the main loop takes (2, 4 and 8 ms a pass), and one
+ * that can't be (a step takes twice as long) still gives what it has in time: no send twice. A step's 1.1 ms makes the first pass
+ * of 24 stations as long as counted for the radio, 1.4 s */
+#define AIR_STEP 440000u
+static void test_ft8_busy(void)
+{
+    static const struct { uint32_t other, step; } T[] = { { 2, AIR_STEP }, { 4, AIR_STEP }, { 8, AIR_STEP }, { 8, 2u * AIR_STEP } };
+    static struct air_sig x[60];
+    for (int ft4 = 0; ft4 < 2; ft4++)
+        for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
+            const int64_t s = air_open(ft4);
+            const char *const m = ft4 ? "FT4" : "FT8";
+            air_many = 24; air_when = s; air_script = air_among; air_p_amp = i == 3 ? 0.04f : 0.012f;
+            memset(air_told, 0, sizeof air_told);
+            CHECK(ft8_cq() == 0, "CQ taken");
+            stub_cycles = T[i].step; air_len = 10; air_rest = air_longest = 0;
+            int first = 0;
+            for (int64_t k = 1; k < 6; k += 2) {
+                while (now_ms < (uint64_t)(s + k + 1) * air_per() + air_per() / 20u) air_loaded(T[i].other);
+                (void)air_dozen(s + k, 0, x);
+                for (int j = 0; j < 24; j++) first += air_told_of(s + k, air_texts[j]) == 1;
+            }
+            while (now_ms < (uint64_t)(s + 7) * air_per()) air_loaded(T[i].other);
+            stub_cycles = 0;
+            printf("  %s, %u ms of other work, a step %u: sent %s, %d of 72 lines in time, longest pass %u ms\n", m, (unsigned)T[i].other, (unsigned)T[i].step, air_sent, first, (unsigned)air_longest);
+            CHECK(!strcmp(air_sent, "CR7") && !air_lates, "%s, %u ms of other work a pass: a contact with no send twice: %s, %d late", m, (unsigned)T[i].other, air_sent, air_lates);
+            CHECK(i == 3 || first >= 70, "%s, %u ms of other work a pass: the first lines in time for a reply: %d of 72", m, (unsigned)T[i].other, first);
+            CHECK(air_longest <= T[i].other + 16u + 3u * T[i].step / 400000u + 1u, "%s, %u ms of other work: the longest pass %u ms", m, (unsigned)T[i].other, (unsigned)air_longest);
+            if (ft8_run() != FXR_IDLE) (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+            now_ms += 10u - now_ms % 10u;
+            pass(1000);
+        }
+    air_many = 12;
+    pmr171_ft8_mode = 0; pass(50);
 }
 
 /* a caller 16 dB under another station: heard by the second pass, after the first lines were told */
