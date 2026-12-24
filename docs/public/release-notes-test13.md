@@ -57,7 +57,7 @@ Before your first key-up, turn on Low power, set a low step, and use a band your
 - The PA temperature limit is a setting, 40 to 70 °C, and starts at 70. As the PA gets within 20 °C of the limit the power is capped at step 20, then 15, then 10.
 - Long sending is limited over any 5 minutes. After about 2.5 minutes on the air the power is capped at step 10. After about 4 minutes the next key-up is refused until the radio has rested. These figures are cautious placeholders until the PA's heat has been measured.
 - The SWR trip and the watt limit now add up time over the limit across key-ups, so short key-ups into a bad load can trip too. High reflected power with no forward power also counts as a fault.
-- TUNE counts the same way: after 2 s in all into a bad SWR within 10 s, it trips. Short presses don't get around it.
+- Holding TUNE is different: a tune trips only over an SWR of 10, however often you repeat it. Its own time limit and the limit on long sending still end it. Don't repeat it into a bad load.
 - If the firmware stops for 1 s while transmitting, TX turns off and the radio restarts. Before, that could take about 32 s.
 - After a trip, a Bluetooth mic has to be let go before it can transmit again, as the wired one does.
 - The APRS beacon and JS8's automatic replies turn themselves off when one of their own transmissions trips or is refused.
