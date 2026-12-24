@@ -136,7 +136,9 @@ static void blanked(struct cwrx *d, float v)
     if (d->bn % (CWRX_BLANK_RUN / 2u) == 0u) { d->bt += d->bi * d->bi + d->bq * d->bq; d->bi = d->bq = 0.0f; }
     if (d->bn % CWRX_BLANK_RUN == 0u) {
         if (d->bt > 0.25f * (float)(CWRX_BLANK_RUN / 2u) * d->be || d->bn >= 13u * CWRX_BLANK_RUN) {   /* key: station */
-            d->lvl = fmaxf(d->lvl, 0.8f * sqrtf(d->be / (float)CWRX_BLANK_RUN));
+            const float now = 0.8f * sqrtf(d->be / (float)CWRX_BLANK_RUN);
+            if (now > 100.0f * d->lvl) d->warm = 0;               /* up from silence, not from noise: the floor is learned again */
+            d->lvl = fmaxf(d->lvl, now);
             d->blank = 0;
         }
         d->bt = d->be = 0.0f;

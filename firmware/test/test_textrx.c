@@ -185,6 +185,15 @@ int main(void)
             CHECK(a && b, "CW strong, +%.0f dB, %d WPM", hot[s], wpm);
         }
     }
+    /* silence first (a muted receiver: samples of exactly 0, or next to it), then a signal: read, not blanked for good */
+    for (int k = 0; k < 2; k++) {
+        rs = 68; size_t n = gen_cw(PAR, 20, 20, 700);
+        memmove(sig + 24000, sig, n * sizeof sig[0]); memset(sig, 0, 24000 * sizeof sig[0]); n += 24000; add_noise(n, 10);
+        for (size_t i = 0; i < 6000; i++) sig[i] = k ? 1e-6f * (float)(i & 1) : 0.0f;
+        cwrx_init(&dec.cw, 700, 20, cb, NULL); run(D_CW, n);
+        printf("CW after silence: \"%s\"\n", got);
+        CHECK(score(PAR) > 0.95, "CW after %s", k ? "near silence" : "silence");
+    }
     /* long crashes: 40 ms of noise 30 times the signal, twice a second, at +5 dB: none of it read as a mark */
     {
         double sum = 0; size_t extra = 0;
