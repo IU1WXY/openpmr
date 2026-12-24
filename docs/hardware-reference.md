@@ -199,9 +199,10 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
     In our firmware the CDC port carries both protocols, the stock CAT (A5 A5) and the open
     protocol (C3 5A, `docs/protocol.md`), sorted per packet (`docs/reports/oproto-usb.md`).
   - USB-A host: OTG_HS on its internal full-speed PHY, PB14/PB15 (AF12).
-- **Power:** battery only. A separate 5.5×2.5 mm DC barrel jack (16.8 V, 3 A, original
-  charger only) recharges the battery — neither it nor USB powers the radio directly
-  without a battery fitted.
+- **Power:** the battery, or the DC input: 9 to 18 V, 6 A for full power (the manual, p. 9-10,
+  `docs/stock-firmware.md`; the second maintainer's radio runs from a 12.0 V bench supply on it).
+  The separate 5.5x2.5 mm charging jack (16.8 V, 3 A, original charger only) recharges the
+  battery: neither it nor USB powers the radio without a battery fitted.
 - **Chips** (from the stock image, tool `tools/boardchips/`; report `docs/reports/board-chips.md`):
 
   | chip | bus | evidence | conf. | marking to look for |

@@ -1,6 +1,29 @@
-Test build 13, ready to post once the release is published (the download link works only then). The test.11 post is kept below.
+Test build 14, ready to post once the release is published (the download link works only then). The earlier posts are kept below.
 
 ---
+
+OpenPMR test build 14 is out for the Guohetec PMR-171.
+
+Read this before you update: make a backup in the app first. The first start moves your settings, key slots and channels to a new place on the chip and keeps them, so don't switch off during it. If you later go back to test 13 or older, you get your settings from before the move, TX lock included. 10 m and 6 m transmit stays off unless you allow it, as before.
+
+What it fixes: the app's Stop now ends most of what the app didn't start too, such as an A-CALL slot, an APRS packet, VOX or another program's send. JS8Call now keeps the messages you send it with MSG and QUERY.
+
+What it brings: the app's front panel keys work, and it has Tune, VFOs, split, RIT, XIT, scan, preamp and the radio's receive audio over USB. FT8, FT4, JS8 and APRS hear weaker stations, about 4 dB weaker in FT8 and 5 dB in FT4 on a fading signal, and JS8 Slow is now about 1 dB ahead of JS8Call on made-up signals. Those figures were measured on a computer, not on the air.
+
+Known: AM transmits almost no power for now (the fix is in the next build), and steps 1 to 5 give very little on most bands. The radio's own FT8, FT4, JS8, SSTV, Olivia and APRS sends also put out almost nothing, by my reading of the code. I found that just after this release and the fix is under way. Sending from a program on your computer through the radio's USB sound isn't affected. The release notes say what ran on a radio. 2 m and 70 cm TX are still refused.
+
+Thank you to Aram (@aramder) for the teardown, the bench measurements, the code reviews and the review that shaped the new settings store. Thank you to @IU1WXY for tracing the stock firmware, and for the CAT calibration commands.
+
+Test build. Keep your stock FW-NEW.bin.
+
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.14
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Earlier post, test build 13:
 
 OpenPMR test build 13 is out for the Guohetec PMR-171.
 
