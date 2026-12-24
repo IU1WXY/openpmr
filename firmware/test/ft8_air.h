@@ -189,6 +189,38 @@ static void test_ft8_slow_link(void)
     pmr171_ft8_mode = 0; pass(50);
 }
 
+/* 55 stations in a slot, 50 Hz apart, the last lines for us or picked and the weakest: the list keeps those */
+static int air_crowd(int64_t slot, int sends, struct air_sig *s)
+{
+    (void)sends;
+    if (slot != air_when) return 0;
+    for (int i = 0; i < 55; i++) {
+        snprintf(air_texts[i], FX_TEXT_LEN, i == 20 ? "VE1ABC K1ABC FN42" : "CQ K1A%c%c FN42", 'A' + i / 26, 'A' + i % 26);
+        s[i] = (struct air_sig){ air_texts[i], 210.0f + 50.0f * (float)i, 500, i == 20 || i == 33 ? 0.0015f : 0.006f + 0.0002f * (float)(i * 7 % 55) };
+    }
+    return 55;
+}
+static void test_ft8_full(void)
+{
+    const int64_t s = air_open(0);
+    air_when = s; air_script = air_crowd;
+    static char row[FX_TEXT_LEN];
+    snprintf(row, sizeof row, "CQ K1A%c%c FN42", 'A' + 33 / 26, 'A' + 33 % 26);
+    picked = row;
+    pmr171_ft8_station[0] = 'V' | 'E' << 8; pmr171_ft8_station[1] = '1' | 'A' << 8; pmr171_ft8_station[2] = 'B' | 'C' << 8;
+    memset(air_told, 0, sizeof air_told);
+    air_until(s + 1, 5000);
+    int n, there = 0, once = 0, more = 0, us = 0, pick = 0; uint32_t gen;
+    const struct fx_decode *const l = Pmr171Ft8_Decodes(&n, &gen);
+    for (int i = 0; i < n; i++) { there += air_told_of(s, l[i].text) == 1; us += !strcmp(l[i].text, air_texts[20]); pick += !strcmp(l[i].text, row); }
+    for (int i = 0; i < 55; i++) { once += air_told_of(s, air_texts[i]) == 1; more += air_told_of(s, air_texts[i]) > 1; }
+    CHECK(n == FX_MAX_DECODES && once > FX_MAX_DECODES, "more stations than lines: %d told, %d listed", once, n);
+    CHECK(there == n && !more, "each listed line told once: %d of %d, %d told twice", there, n, more);
+    CHECK(us == 1 && pick == 1, "the line to us (%d) and the picked one (%d) are listed", us, pick);
+    picked = NULL;
+    pmr171_ft8_mode = 0; pass(50);
+}
+
 #ifndef PMR171_RX_ONLY
 static int air_state(void) { struct oproto_msg m; Pmr171Ft8_TxMsg(&m); return m.u.ft8_tx.step; }
 static int air_say(struct air_sig *s, const char *text) { s[0] = (struct air_sig){ text, 1200.0f, 500, 0.01f }; return 1; }

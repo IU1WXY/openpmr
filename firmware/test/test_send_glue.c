@@ -54,6 +54,8 @@ int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && in_ctl[po
 static int tx_pushes, push_flags, reply_flags;   /* JS8_TX to the links, and its flags in the last push and reply */
 static char got_msg[200];   /* the last JS8_MSG's text */
 static int air_list(const struct oproto_msg *m);
+static const char *picked;                /* the FT8 screen's picked line */
+const char *Pmr171UiModes_Picked(void) { return picked; }
 int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_FT8_LIST) return air_list(m); if (m->type == OP_JS8_MSG) { memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
@@ -1144,6 +1146,7 @@ int main(void)
     test_ft8_told();
     test_ft8_lost_slot();
     test_ft8_slow_link();
+    test_ft8_full();
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY
            "_rx",

@@ -21,6 +21,7 @@
 #include "oproto.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_ft8_glue.h"
+#include "pmr171_uimodes_glue.h"
 #include "pmr171_gps_glue.h"
 #ifndef PMR171_RX_ONLY
 #include "audio_driver.h"
@@ -597,10 +598,18 @@ void Pmr171Ft8_Tick(void)
 #ifndef PMR171_RX_ONLY
         dec_busy = part_n < 0;
 #endif
+        char call[17];
+        Pmr171Ft8_StationText(call, sizeof call);
+        call[strcspn(call, " ")] = 0;
+        fx_keep(E, call, Pmr171UiModes_Picked());       /* a list that is full keeps these */
         const uint32_t c0 = DWT->CYCCNT;
         int r;
-        do r = fx_decode_step(E, 1);
-        while (r == FX_DECODE_MORE && DWT->CYCCNT - c0 < FT8_SLICE && (fx_poll(E, (int64_t)now, NULL) & FX_EV_DECODE));
+        do {
+            r = fx_decode_step(E, 1);
+            const int g = fx_list_gone(E);              /* the lines after it moved up */
+            if (g >= 0 && g < part_n) part_n--;
+            if (g >= 0 && g < list_i) list_i--;
+        } while (r == FX_DECODE_MORE && DWT->CYCCNT - c0 < FT8_SLICE && (fx_poll(E, (int64_t)now, NULL) & FX_EV_DECODE));
         const uint32_t dc = DWT->CYCCNT - c0;
         if (dc > slice_max) slice_max = dc;
         if (r >= 0 || r == FX_DECODE_PART) {

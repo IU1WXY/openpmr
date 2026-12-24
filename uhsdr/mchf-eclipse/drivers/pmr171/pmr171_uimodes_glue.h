@@ -21,6 +21,7 @@ void Pmr171UiModes_StripSig(char *b, size_t n);        /* screens-fix: what Stri
 void Pmr171UiModes_Redraw(void);                        /* screens-fix: the screen again whole, when up (after a note over it) */
 void Pmr171UiModes_Cover(void);              /* a list or panel opened over the screen: it closes until they do */
 void Pmr171UiModes_Note(const char *msg);    /* owner-asks: a note the mode's screen shows when it opens (dropped for a mode with none) */
+const char *Pmr171UiModes_Picked(void);      /* the FT8 screen's picked line, NULL with none: a full decode list keeps it */
 const char *Pmr171UiModes_Msg(void);         /* the screen's message line now, NULL for none (panelsim) */
 void Pmr171UiModes_Poll(_Bool home_free);     /* the main loop, from Pmr171UiKeys_Poll */
 #endif

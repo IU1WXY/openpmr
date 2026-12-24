@@ -49,7 +49,7 @@
 #define TEXT_TOP  112
 #define FT_ROWS   10u       /* tops 38 to 182, 16 px apart */
 #define SB 14               /* the strip's baseline: the strip 0 to 20, as the mockup's strip() */
-#define FT_MAX    48u
+#define FT_MAX    ((unsigned)FX_MAX_DECODES)   /* the decoder's whole list: a line to us may be its last */
 
 static um_state_t s;
 static um_text_t txt;
@@ -545,6 +545,7 @@ static void ft_load(void)
     s.lines = ft_n;
     s.sel = um_ft8_find(ft_l, ft_n, ft_idx, was, s.sel);
 }
+const char *Pmr171UiModes_Picked(void) { return up && s.home == UM_H_FT8 && s.sel < ft_n ? ft_l[ft_idx[s.sel]].text : NULL; }
 static void ft_row(unsigned i)
 {
     const mv_colours_t *c = C();

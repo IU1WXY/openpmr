@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * The FT8 and FT4 decoder's limits (firmware/ft8/fx_dec.c, taken in whole so its state can be read), under the slot engine:
- * nothing outside its blocks, the ordered statistics' limits, the give-up before the kept audio is written over, a TX's cut.
+ * The FT8 and FT4 decoder's limits (firmware/ft8/fx_dec.c and fx_engine.c, taken in whole so their state can be read):
+ * nothing outside its blocks, a full list, the ordered statistics' limits, the give-up before the kept audio is written over, a TX's cut.
  * Each block of the arena is a block of its own here, with a margin that is checked; the sanitizers' build
  * (test_fxdec_san) sees any access outside them. */
 #include "fx.h"
@@ -19,6 +19,7 @@ static bool test_osd(struct fx_code *c, const float llr[FXC_N], int most, uint8_
 #define arena_take  test_take
 #define fx_code_osd test_osd
 #include "fx_dec.c"
+#include "fx_engine.c"
 #undef arena_take
 #undef fx_code_osd
 
@@ -276,6 +277,47 @@ static void test_places(void)
     }
 }
 
+/* a decode of text at snr put into the list; what came of the line: 1 listed, 0 not */
+static int listed(const struct fx *e, const char *text) { int k = 0; for (int i = 0; i < e->nlist; i++) k += !strcmp(e->list[i].text, text); return k; }
+static void hit(struct fx *e, const char *text, float snr)
+{
+    struct fxd_hit h = { .hz = 1000.0f, .t = 0.5f, .snr = snr };
+    ftx_message_t m;
+    CHECK(ftx_message_encode(&m, NULL, text) == FTX_MESSAGE_RC_OK, "%s encodes", text);
+    memcpy(h.payload, m.payload, sizeof h.payload);
+    e->gone = -1;
+    CHECK(list_hit(e, &h) || listed(e, text), "%s: taken out of the audio", text);
+}
+static const char *caller(int i) { static char t[FX_TEXT_LEN]; snprintf(t, sizeof t, "CQ K%dA%c%c FN42", i / 260 % 10, 'A' + i / 26 % 26, 'A' + i % 26); return t; }
+/* a full list: the weakest line goes for a stronger one, never one to us or the picked one */
+static void test_full(void)
+{
+    struct fx *const e = open_mode(FX_FT8, 0, 0);
+    fx_keep(e, "VE1ABC", caller(3));
+    for (int i = 0; i < FX_MAX_DECODES; i++) hit(e, i == 7 ? "VE1ABC K1XYZ -20" : caller(i), i == 3 ? -23.0f : i == 7 ? -22.0f : i == 20 || i == 30 ? -15.0f : (float)(i % 20 - 10));
+    CHECK(e->nlist == FX_MAX_DECODES && e->gone == -1, "full: %d", e->nlist);
+    hit(e, caller(60), -16.0f);
+    CHECK(e->nlist == FX_MAX_DECODES && e->gone == -1 && !listed(e, caller(60)), "a weaker one stays out");
+    hit(e, caller(61), 5.0f);
+    CHECK(e->nlist == FX_MAX_DECODES && e->gone == 30 && !listed(e, caller(30)) && !strcmp(e->list[49].text, caller(61)) && !strcmp(e->list[30].text, caller(31)), "the weakest went, the last of two: place %d", e->gone);
+    hit(e, "VE1ABC K2XYZ -24", -24.0f);
+    CHECK(e->gone == 20 && listed(e, "VE1ABC K2XYZ -24") && !listed(e, caller(20)), "one to us goes in, however weak: place %d", e->gone);
+    hit(e, "VE1ABC K2XYZ -24", -24.0f);
+    CHECK(e->gone == -1 && listed(e, "VE1ABC K2XYZ -24") == 1, "once");
+    CHECK(listed(e, caller(3)) && listed(e, "VE1ABC K1XYZ -20"), "the picked one and the first to us are still there");
+    for (int i = 0; i < 60; i++) hit(e, caller(100 + i), 20.0f + (float)i * 0.4f);
+    CHECK(e->nlist == FX_MAX_DECODES && listed(e, caller(3)) && listed(e, "VE1ABC K1XYZ -20") && listed(e, "VE1ABC K2XYZ -24"), "and after 60 strong ones");
+    for (int i = 0; i < 60; i++) { char t[FX_TEXT_LEN]; snprintf(t, sizeof t, "VE1ABC K3A%c%c -10", 'A' + i / 26, 'A' + i % 26); hit(e, t, -10.0f); }
+    CHECK(e->nlist == FX_MAX_DECODES && listed(e, caller(3)) && listed(e, "VE1ABC K1XYZ -20"), "a list all to us: the ones there stay");
+    fx_keep(e, NULL, NULL);
+    hit(e, caller(200), 0.0f);
+    CHECK(e->nlist == FX_MAX_DECODES && e->gone >= 0 && listed(e, caller(200)), "no callsign set: the weakest goes");
+    int same = 0;
+    for (int i = 0; i < e->nlist; i++) { ftx_message_t m; struct fx_decode d; m = e->seen[i]; same += !fill_fields(&m, &d) && !strcmp(d.text, e->list[i].text); }
+    CHECK(same == FX_MAX_DECODES, "each line still beside its message: %d", same);
+    shut(e);
+}
+
 int main(void)
 {
     CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK, "arena");
@@ -285,6 +327,7 @@ int main(void)
     test_hurry();
     test_range();
     test_places();
+    test_full();
     printf("test_fxdec: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

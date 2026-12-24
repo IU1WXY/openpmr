@@ -103,6 +103,11 @@ int fx_decode(struct fx *e);
 #define FX_DECODE_MORE (-2)
 #define FX_DECODE_PART (-3)
 int fx_decode_step(struct fx *e, int steps);
+/* a full list (FX_MAX_DECODES) drops its weakest line for a stronger new one. Never dropped, and put in whatever their
+ * strength: a line sent to call, and the one whose text is picked (NULL or "": none) */
+void fx_keep(struct fx *e, const char *call, const char *picked);
+/* the place of the line the last fx_decode_step dropped, those after it now one place up; -1: none. Of one step a call */
+int fx_list_gone(const struct fx *e);
 /* the slot the list was heard in */
 int64_t fx_list_slot(const struct fx *e);
 /* a text as the decoder would list it (packed and unpacked by ft8_lib): to

@@ -65,7 +65,8 @@ struct fx {
     int64_t dec_slot;            /* the slot being decoded, and the list's */
     struct fx_decode *list;
     ftx_message_t *seen;         /* payloads of the list, to drop duplicates */
-    int nlist;
+    int nlist, gone;             /* gone: the place of the line this step dropped, or -1 */
+    char keep_call[FX_CALL_LEN], keep_text[FX_TEXT_LEN];
     bool cut;                    /* TX cut cut_slot: what is left of it is dropped */
     int64_t cut_slot;
     struct fx_hash *hash;
@@ -139,6 +140,7 @@ struct fx *fx_open(struct arena *a, const struct fx_cfg *c, enum arena_rc *rc)
     e->d = fxd_open(a, owner, &dc);
     if (!e->d) goto full;
     e->done_slot = e->dec_slot = INT64_MIN;
+    e->gone = -1;
     g_open = e;
     return e;
 full:
@@ -293,6 +295,14 @@ int fx_parse(const char *text, struct fx_decode *d)
     return fill_fields(&m, d);
 }
 
+/* a line a full list keeps: sent to our call (a hashed one is shown in brackets), or the picked one */
+static bool kept(const struct fx *e, const struct fx_decode *d)
+{
+    const size_t n = strlen(e->keep_call);
+    const char *const to = d->call_to + (d->call_to[0] == '<');
+    return (n && !strncmp(to, e->keep_call, n) && (!to[n] || to[n] == '>')) || (e->keep_text[0] && !strcmp(d->text, e->keep_text));
+}
+
 /* a decode from the audio: into the list unless it's there. True when it is to be taken out of the audio */
 static bool list_hit(struct fx *e, const struct fxd_hit *h)
 {
@@ -300,18 +310,29 @@ static bool list_hit(struct fx *e, const struct fxd_hit *h)
     ftx_message_t m;
     ftx_message_init(&m);
     memcpy(m.payload, h->payload, sizeof h->payload);
-    struct fx_decode *d = &e->list[e->nlist];
+    struct fx_decode x, *const d = &x;
     if (fill_fields(&m, d)) return false;
     d->hz = (uint16_t)(h->hz < 0.0f ? 0.0f : h->hz + 0.5f);
     d->dt_cs = (int16_t)lrintf((h->t - 0.5f) * 100.0f);
     d->snr = (int8_t)(h->snr < -30.0f ? -30 : h->snr > 49.0f ? 49 : lrintf(h->snr));
     d->slot = e->dec_slot;
+    if (e->nlist == FX_MAX_DECODES) {                        /* full: the weakest goes, if this one is stronger or must be in */
+        int w = -1;
+        for (int i = 0; i < e->nlist; i++) if (!kept(e, &e->list[i]) && (w < 0 || e->list[i].snr <= e->list[w].snr)) w = i;
+        if (w < 0 || (!kept(e, d) && d->snr <= e->list[w].snr)) return true;
+        e->nlist--;
+        memmove(&e->list[w], &e->list[w + 1], sizeof e->list[0] * (size_t)(e->nlist - w));
+        memmove(&e->seen[w], &e->seen[w + 1], sizeof e->seen[0] * (size_t)(e->nlist - w));
+        e->gone = w;
+    }
+    e->list[e->nlist] = *d;
     e->seen[e->nlist++] = m;
     return true;
 }
 
 static int decode_steps(struct fx *e, int steps, bool whole)
 {
+    e->gone = -1;
     if (!e->ready) return -1;
     g_open = e;
     if (!e->started) { e->started = true; e->nlist = 0; }
@@ -319,10 +340,8 @@ static int decode_steps(struct fx *e, int steps, bool whole)
     e->hold = false;
     for (; steps > 0 && !e->hurry; steps--) {
         const enum fxd_rc r = fxd_step(e->d);
-        if (r == FXD_HIT) {
-            fxd_take(e->d, list_hit(e, fxd_hit(e->d)));
-            if (e->nlist >= FX_MAX_DECODES) break;
-        } else if (r == FXD_PASS) {
+        if (r == FXD_HIT) fxd_take(e->d, list_hit(e, fxd_hit(e->d)));
+        else if (r == FXD_PASS) {
             e->hold = true;
             if (e->cfg.parts && !e->part) { e->part = true; return FX_DECODE_PART; }
             if (!whole && waits(e)) return FX_DECODE_MORE;
@@ -343,6 +362,14 @@ int fx_decode(struct fx *e)
     while ((r = decode_steps(e, 1 << 30, true)) == FX_DECODE_MORE || r == FX_DECODE_PART) {}
     return r;
 }
+
+void fx_keep(struct fx *e, const char *call, const char *picked)
+{
+    snprintf(e->keep_call, sizeof e->keep_call, "%s", call ? call : "");
+    snprintf(e->keep_text, sizeof e->keep_text, "%s", picked ? picked : "");
+}
+
+int fx_list_gone(const struct fx *e) { return e->gone; }
 
 int64_t fx_list_slot(const struct fx *e) { return e->dec_slot; }
 
