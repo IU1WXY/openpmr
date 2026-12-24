@@ -1,7 +1,8 @@
 /* usb-keyed: the main loop's call to the USB-A port's host (UiDriver_UsbHost, cut out of ui_driver.c by the Makefile)
  * over ST's own host core (usbh_core.c, usbh_ctlreq.c, usbh_ioreq.c, usbh_pipes.c as the radio builds them), with only
  * the port's hardware made up. Plugging anything in makes that core wait inside the main loop, so while the radio is
- * keyed nothing new may start there. */
+ * keyed nothing new may start there. Taking a pull never waits, and goes on while keyed: ST's core forgets a device that
+ * comes back before it. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -67,6 +68,46 @@ static void still(const char *what, int how)
     CHECK(bus == b && resets == r && hUsbHostHS.gState == g, "%s, keyed (%d): something started", what, how);
 }
 
+/* a pull, taken while keyed: one pass, no wait, nothing on the bus, and the port is idle for a device that comes back */
+static void taken(const char *what, int how)
+{
+    const uint32_t b = bus, r = resets;
+    CHECK(hUsbHostHS.gState == HOST_DEV_DISCONNECTED, "%s (%d): the interrupt", what, how);
+    const uint32_t w = pass();
+    CHECK(w == 0u && bus == b && resets == r, "%s, keyed (%d): waited %u ms", what, how, (unsigned)w);
+    CHECK(hUsbHostHS.gState == HOST_IDLE && !hUsbHostHS.device.is_connected, "%s, keyed (%d): the pull is taken", what, how);
+}
+
+/* drops and comes back in one over, from each of the core's steps: found again after the unkey, as in receive */
+static void replug(int how, int from)
+{
+    memset(&hUsbHostHS, 0, sizeof hUsbHostHS);
+    USBH_Init(&hUsbHostHS, user, HOST_HS);
+    USBH_RegisterClass(&hUsbHostHS, &kbd);
+    kbd_gone = 0;
+    USBH_LL_Connect(&hUsbHostHS);
+    if (from > 0) (void)pass();
+    if (from > 1) USBH_LL_Connect(&hUsbHostHS);   /* the interrupt after the reset */
+    if (from > 2) (void)pass();
+    if (from > 3) { hUsbHostHS.pActiveClass = &kbd; hUsbHostHS.gState = HOST_CLASS; }
+    key(how, 1);
+    (void)pass();
+    for (int n = 0; n < 2; n++) {                 /* a loose plug: twice in the over */
+        USBH_LL_Disconnect(&hUsbHostHS);
+        taken("dropped", how);
+        USBH_LL_Connect(&hUsbHostHS);
+        still("back in the same over", how);
+    }
+    CHECK(kbd_gone == (from > 3 ? 1u : 0u), "the keyboard let go once (%d, %d): %u", how, from, kbd_gone);
+    key(how, 0);
+    const uint32_t r = resets;
+    uint32_t w = pass();
+    CHECK(w == 300u && resets == r + 1u, "found again after the unkey (%d, %d): %u ms, %u resets", how, from, (unsigned)w, (unsigned)(resets - r));
+    USBH_LL_Connect(&hUsbHostHS);
+    w = pass();
+    CHECK(w == 100u && hUsbHostHS.gState == HOST_ENUMERATION, "and read (%d, %d): %u ms", how, from, (unsigned)w);
+}
+
 int main(void)
 {
     for (int how = 0; how < 3; how++) {
@@ -113,15 +154,19 @@ int main(void)
         /* pulled out and put back while keyed */
         kbd_gone = 0;
         USBH_LL_Disconnect(&hUsbHostHS);
-        still("pulled out", how);
+        taken("pulled out", how);
+        CHECK(kbd_gone == 1u, "the keyboard is let go");
+        still("empty again", how);
         key(how, 0);
-        CHECK(pass() == 0u && kbd_gone == 1u && hUsbHostHS.gState == HOST_IDLE, "in receive the pull is taken");
+        CHECK(pass() == 0u && kbd_gone == 1u && hUsbHostHS.gState == HOST_IDLE, "in receive the port is empty");
         key(how, 1);
         USBH_LL_Connect(&hUsbHostHS);
         still("put back", how);
         key(how, 0);
         resets = (uint32_t)how + 1u;
     }
+    for (int how = 0; how < 3; how++)
+        for (int from = 0; from < 5; from++) replug(how, from);
     printf("test_usbhost_keyed: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
