@@ -57,6 +57,9 @@ void Pmr171Dec_AudioTap(const float *x, uint16_t n, uint32_t rate, uint8_t fm)
     decrx_ring_push(&R, x, n);
 }
 
+/* the audio interrupt: 1 while a decoder takes the FM sound, which it gets from before the squelch (audio_driver.c) */
+uint8_t Pmr171Dec_FmOn(void) { return tap_on && tap_fm; }
+
 static void screen(void *user, char c)
 {
     (void)user;
