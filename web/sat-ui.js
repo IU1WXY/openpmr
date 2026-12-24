@@ -78,7 +78,7 @@
       navigator.geolocation.getCurrentPosition(p => ok(p.coords), () => ok(null), { timeout: 10000 });
     });
   }
-  let asked = null;   // the last Track, so Stop can take it back
+  let asked = null;   // the last Track: it waits up to 10 s for the position, and a Stop or a later Track pressed meanwhile replaces it
   async function stop() {
     if (!session) return;
     const was = asked; asked = null;
@@ -90,7 +90,7 @@
       up_hz: Math.round(Number($('sat-up').value) * 1e6) || 0, pos: 0, lat_e7: 0, lon_e7: 0, alt_dm: 0 };
     if (!f.down_hz) { say('A downlink frequency first.'); return; }
     const tag = asked = {}, s = session, c = await position();
-    if (tag.cancelled || s !== session) return;
+    if (tag !== asked || s !== session) return;
     if (c) Object.assign(f, { pos: 1, lat_e7: Math.round(c.latitude * 1e7), lon_e7: Math.round(c.longitude * 1e7), alt_dm: Math.round((c.altitude || 0) * 10) });
     try { drawState(await S.track(session, f, tag)); say(''); } catch (e) { if (!tag.cancelled) say(e.message); }
   }
