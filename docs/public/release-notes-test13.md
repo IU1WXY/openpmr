@@ -159,7 +159,9 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 - The second harmonic at step 25 was 43.9 to 50.6 dB below the carrier on the bands measured. <!-- TX -->
 - The watt limit, set at 21 W, tripped after about 1.3 s on 40 and 12 m at 13.8 V. <!-- TX -->
 - With the supply cut during a 13 W transmission, the radio came back in receive with its settings unchanged. <!-- TX -->
-- On 23 Dec 2026, on `master` as it was after batch 8, holding TUNE ran the long search on 40 and 20 m: the tuner's relays moved between 6 to 11 short key-ups in 4 to 5 s, with no trip (measured by @aramder). One more try on 20 m was stopped by the tester, whose limit saw 10 W forward. <!-- TX -->
+- On 23 Dec 2026, on `master` as it was after batch 8 with the new SWR calibration (#406), measured by @aramder: in FM at step 15 and 12.0 V, 8.4 W on 20 m and 8.3 W on 17 m, with the radio showing SWR 1.48. On 10 m it showed 1.39. <!-- TX -->
+- The same evening, CW on 30 m at step 25 and 14.8 V: 22.8 W, where it gave 11.5 to 12.9 W before. The second harmonic was 43.8 dB below the carrier (measured by @aramder). <!-- TX -->
+- The same evening, holding TUNE ran the long search on 40 and 20 m: the tuner's relays moved between 6 to 11 short key-ups in 4 to 5 s, with no trip. One more try on 20 m was stopped by the tester, whose limit saw 10 W forward. <!-- TX -->
 
 ## Never tried on a radio
 
