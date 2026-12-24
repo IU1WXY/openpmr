@@ -1103,7 +1103,7 @@ static void tab_mic(int mode)
                 prun(300, 1); first += !tx();
                 kbd_key(4); kbd_key(5); prun((uint32_t)at, 1);
                 if (!by_panel) { ev(1, PTTPIN_LINE_PTT, 0); ev(9, PTTPIN_LINE_PTT, 1); }
-                for (int i = 0; i < 60; i++) { prun(10, 1); open += !tx(); }
+                for (int i = 0; i < 60; i++) { prun(10, 1); open += !tx() || !RadioManagement_KeyboardHolds(); }
             }
             if (w == 2) { kbd_key(KEY_TAB); prun(30, 1); }
             ev(1, PTTPIN_LINE_PTT, 0); prun(2, 1);
