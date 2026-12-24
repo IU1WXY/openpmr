@@ -1894,15 +1894,16 @@ ROMT_TAPS = $(shell awk '$$2 ~ /^IQ_RX_NUM_TAPS(_HI|_LO)?$$/ && !/\/\// { printf
 run-romtab: build/test_romtab
 	./build/test_romtab
 	./build/test_romtab --emit | cmp - $(ROMT_D)/pmr171/pmr171_romtab_data.h
-build/romtab_plain.c: $(ROMT_D)/audio/filters/iq_rx_filter.c $(ROMT_D)/audio/filters/iq_rx_filter_am.c $(ROMT_D)/audio/audio_nr.c $(ROMT_D)/ui/lcd/ui_spectrum.c $(ROMT_N) $(ROMT_D)/pmr171/pmr171_romtab.h | build
+build/romtab_plain.c: $(ROMT_D)/audio/filters/iq_rx_filter.c $(ROMT_D)/audio/filters/iq_rx_filter_am.c $(ROMT_D)/audio/audio_nr.c $(ROMT_D)/ui/lcd/ui_spectrum.c $(ROMT_D)/freedv/rn.h $(ROMT_D)/freedv/hanning.h $(ROMT_N) $(ROMT_D)/pmr171/pmr171_romtab.h | build
 	{ echo "#include \"$(abspath $(ROMT_N))\""; echo "#include \"$(abspath $(filter %/arm_common_tables.c,$(H7SIN)))\""; echo "#define UHSDR_SPEC_ROM"; echo "#define _filters_h_"; \
 	  echo "#include \"$(abspath $(ROMT_D)/audio/filters/iq_rx_filter.c)\""; echo "#include \"$(abspath $(ROMT_D)/audio/filters/iq_rx_filter_am.c)\""; \
+	  echo "#define gt_alpha5_root gt_alpha5_root_plain"; echo "#define hanning hanning_plain"; echo "#include \"$(abspath $(ROMT_D)/freedv/rn.h)\""; echo "#include \"$(abspath $(ROMT_D)/freedv/hanning.h)\""; \
 	  awk '/const float32_t (SQRT_von_Hann_256|von_Hann_512 |von_Hann_1024 )/ && !/\/\/|extern/ { sub(/_256\[/, "_256_plain["); sub(/Hann_512 /, "Hann_512_plain "); sub(/Hann_1024 /, "Hann_1024_plain "); p = 1 } p { print } p && /};/ { p = 0 }' \
 	    $(ROMT_D)/audio/audio_nr.c $(ROMT_D)/ui/lcd/ui_spectrum.c; \
 	  echo "#include \"$(abspath $(ROMT_D)/pmr171/pmr171_romtab.h)\""; \
 	  echo "#define Y(name) const unsigned name##_n = sizeof name / 4;"; echo "#define X(name, n) Y(name)"; \
 	  echo "#define SQRT_von_Hann_256 SQRT_von_Hann_256_plain"; echo "#define von_Hann_512 von_Hann_512_plain"; echo "#define von_Hann_1024 von_Hann_1024_plain"; \
-	  echo "ROMTAB_MIRROR(X) ROMTAB_ODD(X) ROMTAB_MIRROR_B2(X) ROMTAB_REVERSED(X) ROMTAB_SINE(X)"; } > $@
+	  echo "ROMTAB_ALL(X)"; } > $@
 build/test_romtab: test/test_romtab.c build/romtab_plain.c $(ROMT_D)/pmr171/pmr171_romtab.c $(wildcard $(ROMT_D)/pmr171/pmr171_romtab*.h) $(filter %/arm_common_tables.c,$(H7SIN))
 	$(CC) -std=gnu11 -O1 -w -Wno-implicit-function-declaration $(ROMT_TAPS) -DARM_MATH_CM7 -D__FPU_PRESENT=1U -I$(H7DSP)/DSP/Include -I$(H7DSP)/Include -c build/romtab_plain.c -o build/romtab_plain.o
 	$(CC) $(CFLAGS) -I$(ROMT_D)/pmr171 test/test_romtab.c $(ROMT_D)/pmr171/pmr171_romtab.c build/romtab_plain.o -o $@

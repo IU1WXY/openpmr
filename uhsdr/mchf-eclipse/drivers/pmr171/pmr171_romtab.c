@@ -20,11 +20,7 @@ extern uint64_t _sromtab[], _eromtab[];
 
 /* the readers' const tables; the object is built without LTO, so only the names meet */
 #define X(name, n) uint32_t name[n] ROMTAB_RAM;
-ROMTAB_MIRROR(X)
-ROMTAB_ODD(X)
-ROMTAB_MIRROR_B2(X)
-ROMTAB_REVERSED(X)
-ROMTAB_SINE(X)
+ROMTAB_ALL(X)
 #undef X
 
 #include "pmr171_romtab_data.h"
@@ -65,6 +61,9 @@ static void build(void)
 #define X(name, n) { name, n, 1 },
         ROMTAB_ODD(X)
 #undef X
+#define X(name, n) { name, 1, 0 }, { name + 1, n - 1, 0 },
+        ROMTAB_MIRROR1(X)
+#undef X
 #define X(name, n) { name, n, 0 },
         ROMTAB_MIRROR_B2(X)
 #undef X
@@ -72,8 +71,8 @@ static void build(void)
     const uint32_t *from = romtab_half;
     for (size_t t = 0; t < sizeof mirror / sizeof mirror[0]; t++) {
         if (mirror[t].to == von_Hann_512) from = romtab_half_b2;       /* the first of ROMTAB_MIRROR_B2 */
-        for (uint32_t i = 0, k = mirror[t].n - 1u; i <= k; i++, k--) {
-            mirror[t].to[k] = mirror[t].odd ? *from ^ TOP : *from;
+        for (uint32_t i = 0; i < (mirror[t].n + 1u) / 2u; i++) {
+            mirror[t].to[mirror[t].n - 1u - i] = mirror[t].odd ? *from ^ TOP : *from;
             mirror[t].to[i] = *from++;                             /* last: the middle word keeps its sign */
         }
     }

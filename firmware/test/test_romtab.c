@@ -7,11 +7,7 @@
 
 /* the plain tables, seen as words: another file defines them as floats, as in the image */
 #define X(name, n) extern const uint32_t name##_plain[n]; extern uint32_t name[n]; extern const unsigned name##_plain_n;
-ROMTAB_MIRROR(X)
-ROMTAB_ODD(X)
-ROMTAB_MIRROR_B2(X)
-ROMTAB_REVERSED(X)
-ROMTAB_SINE(X)
+ROMTAB_ALL(X)
 #undef X
 
 static unsigned checks, failed;
@@ -26,7 +22,7 @@ extern uint32_t __start_romtab[], __stop_romtab[];
 static int in_table(const uint32_t *p)
 {
 #define X(name, n) if (p >= name && p < name + (n)) return 1;
-    ROMTAB_MIRROR(X) ROMTAB_ODD(X) ROMTAB_MIRROR_B2(X) ROMTAB_REVERSED(X) ROMTAB_SINE(X)
+    ROMTAB_ALL(X)
 #undef X
     return 0;
 }
@@ -41,6 +37,11 @@ static void emit(void)
     printf("static const uint32_t romtab_half[] = {\n");
 #define X(name, n) for (unsigned i = 0; i < ((n) + 1) / 2; i++) word(name##_plain[i]);
     ROMTAB_MIRROR(X) ROMTAB_ODD(X)
+#undef X
+#define X(name, n) for (unsigned i = 0; i <= (n) / 2; i++) word(name##_plain[i]);
+    ROMTAB_MIRROR1(X)
+#undef X
+#define X(name, n) for (unsigned i = 0; i < ((n) + 1) / 2; i++) word(name##_plain[i]);
     end();
     printf("static const uint32_t romtab_half_b2[] ROMTAB_B2 = {\n");
     ROMTAB_MIRROR_B2(X)
@@ -67,7 +68,7 @@ int main(int argc, char **argv)
     ok(dirty == 0, "memory between the tables was not cleared", "the clear");
 #define X(name, n) ok(name##_plain_n == (n), "the plain table has another length", #name); \
     for (unsigned i = 0; i < (n); i++) ok(name[i] == name##_plain[i], "a word differs", #name);
-    ROMTAB_MIRROR(X) ROMTAB_ODD(X) ROMTAB_MIRROR_B2(X) ROMTAB_REVERSED(X) ROMTAB_SINE(X)
+    ROMTAB_ALL(X)
 #undef X
     printf("romtab: %u checks, %u failed\n", checks, failed);
     return failed != 0;
