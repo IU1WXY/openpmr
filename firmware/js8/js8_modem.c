@@ -144,16 +144,15 @@ struct js8 {
     uint32_t nsps, step, nsteps;
     uint32_t spb;                  /* baseband samples a symbol, and the bytes of a row (half a symbol) */
     uint32_t bin0, nbase;          /* the lowest tone 0 searched, in tones; the places searched, half a tone apart */
-    int bt;                        /* the last candidate's place in its channel; then for its frame, once read: */
-    int32_t at;                    /* the baseband sample it starts at */
-    float f0;                      /* its tone 0, in tones */
-    uint32_t taken;                /* how much of it is out of the slot (bb_subtract) */
+    int bt;                        /* the last candidate's place in its channel */
+    struct frame { int32_t at; float f0; } *fine;   /* each read frame's first baseband sample; its tone 0, in tones */
+    uint32_t taken, was;           /* how much of them is out of the slot (bb_subtract); and before the last search */
     uint32_t hlen, nchan, batch;   /* hist, a channel, the start times scored in one go */
     float *hist;                   /* a row of audio and the filter's length before it */
     float *taps;                   /* that filter: its middle and one side, re im */
     kiss_fft_cfg fft;
-    uint8_t *wf;                   /* the slot, nsteps rows: samples of 8 bits, re im re im, 128 for none */
-    uint8_t *pre;                  /* npre rows, a ring: the next slot's rows while the last one decodes */
+    int8_t *wf;                    /* the slot, nsteps rows: samples of 8 bits, re im re im */
+    int8_t *pre;                   /* npre rows, a ring: the next slot's rows while the last one decodes */
     uint32_t row, npre;
     int state;
     int64_t cur_slot, poll_slot, ready_slot;
@@ -178,8 +177,8 @@ struct js8 {
     int nc, di;           /* candidates found, the next one tried */
     bool cand_on;         /* candidate di's LDPC under way, split over slices */
     uint8_t part, over;     /* the step it is at; the symbols its soft bits are taken over */
-    uint8_t pass;         /* 1: the second search, with the first one's frames taken out */
-    bool taking, ending;  /* candidate di's frame is being taken out; hurried: no second search */
+    uint8_t pass;         /* searches done, the frames they gave taken out: three at most */
+    bool ending;          /* hurried: no more searches */
     int bp_it, bp_best;   /* its next pass, the fewest checks failed so far */
     int bp_last, bp_flat; /* the checks its last pass failed; the passes since that last fell */
     uint8_t cw[174];
@@ -212,7 +211,7 @@ void js8_cfg_default(struct js8_cfg *c, enum js8_sub s)
     UP8(FFT_BYTES((nsps) / 4u)) + UP8((ms) * 24u / (nsps) * ((nsps) / 4u)) + UP8(((ms) * 24u / (nsps) + (ms) * 24u / (nsps) / 12u) * sizeof(float)) + \
     UP8(BB_WORK((nsps) / 4u, BB_NCHAN(chan)) * sizeof(float)) + UP8(BB_BATCH(nsps, (ms) * 24u / (nsps)) * BB_NBASE(nsps) * sizeof(uint16_t)) + \
     UP8(BB_SEG * ((nsps) / 4u / (chan)) * sizeof(float)) + 16u * (chan) * sizeof(float) + UP8(JS8_CANDS * sizeof(struct cand)) + \
-    174u * 4u * sizeof(float) + UP8(87u * 7u * sizeof(float)) + UP8(JS8_MAX_DECODES * sizeof(struct js8_rx)) + (ms) * 24u / (nsps) / 12u * ((nsps) / 4u))
+    174u * 4u * sizeof(float) + UP8(87u * 7u * sizeof(float)) + UP8(JS8_MAX_DECODES * sizeof(struct js8_rx)) + JS8_MAX_DECODES * sizeof(struct frame) + (ms) * 24u / (nsps) / 12u * ((nsps) / 4u))
 static const uint32_t want[JS8_NSUB] = { WANT(1920u, 16u, 15000u), WANT(1200u, 20u, 10000u), WANT(600u, 30u, 6000u), WANT(3840u, 16u, 30000u), WANT(384u, 16u, 4000u) };
 #define FITS(s) _Static_assert(s <= JS8_ARENA_BYTES - 2u * ARENA_GUARD_SIZE, "JS8 doesn't fit the mode arena")
 FITS(WANT(1920u, 16u, 15000u)); FITS(WANT(1200u, 20u, 10000u)); FITS(WANT(600u, 30u, 6000u)); FITS(WANT(3840u, 16u, 30000u));
@@ -255,7 +254,7 @@ struct js8 *js8_open(struct arena *a, const struct js8_cfg *c, enum arena_rc *rc
         !(e->rot = take(e, 16u * L * sizeof(float), rc)) ||
         !(e->cands = take(e, c->max_candidates * sizeof(struct cand), rc)) || !(e->llr = take(e, 174 * sizeof(float), rc)) ||
         !(e->tov = take(e, 174 * 3 * sizeof(float), rc)) || !(e->toc = take(e, 87 * 7 * sizeof(float), rc)) ||
-        !(e->list = take(e, JS8_MAX_DECODES * sizeof(struct js8_rx), rc)) ||
+        !(e->list = take(e, JS8_MAX_DECODES * sizeof(struct js8_rx), rc)) || !(e->fine = take(e, JS8_MAX_DECODES * sizeof(struct frame), rc)) ||
         !(e->pre = take(e, (size_t)e->npre * e->spb, rc))) {
         arena_release(a, ARENA_JS8);
         return NULL;
@@ -372,7 +371,7 @@ static void move_aside(struct js8 *e)
  * frame is read at its own time and frequency and not at the nearest of a grid. An audio frequency f is at f mod 3000 Hz:
  * the filter passes 200 to 3025 Hz, and what folds onto that is some 50 dB down.
  * bb_row: the audio in hist to a row, in place at its front (an output is written behind the audio that later ones read) */
-static void bb_row(struct js8 *e, uint8_t *w, float *scale)
+static void bb_row(struct js8 *e, int8_t *w, float *scale)
 {
     float *h = e->hist, peak = 1e-9f;
     const float *c = e->taps;
@@ -390,7 +389,7 @@ static void bb_row(struct js8 *e, uint8_t *w, float *scale)
         peak = fmaxf(peak, fmaxf(fabsf(re), fabsf(im)));
     }
     const float s = 127.0f / peak;
-    for (uint32_t j = 0; j < 2u * n; j++) w[j] = (uint8_t)(int)(h[j] * s + 128.5f);
+    for (uint32_t j = 0; j < 2u * n; j++) w[j] = (int8_t)(h[j] * s + (h[j] < 0.0f ? -0.5f : 0.5f));
     *scale = peak / 127.0f;
 }
 
@@ -564,10 +563,12 @@ static void bb_load(const struct js8 *e, int32_t i, uint32_t n, float *z)
         const uint32_t r = (uint32_t)i / H, at = (uint32_t)i % H;
         if (r >= e->nsteps) { memset(z, 0, 2u * n * sizeof *z); return; }
         const uint32_t m = H - at < n ? H - at : n;
-        const uint8_t *w = e->wf + (size_t)r * e->spb + 2u * at;
+        const int8_t *w = e->wf + (size_t)r * e->spb + 2u * at;
         const float s = e->scale[r];
-        for (uint32_t k = 0; k < 2u * m; k++) z[k] = ((float)w[k] - 128.0f) * s;
-        z += 2u * m; i += (int32_t)m; n -= m;
+        for (uint32_t k = m / 2u; k; k--, z += 4, w += 4) { z[0] = (float)w[0] * s; z[1] = (float)w[1] * s; z[2] = (float)w[2] * s; z[3] = (float)w[3] * s; }
+        if (m & 1u) { *z++ = (float)w[0] * s; *z++ = (float)w[1] * s; }
+        i += (int32_t)m;
+        n -= m;
     }
 }
 
@@ -611,7 +612,7 @@ static void bb_unit(struct js8 *e, uint32_t t0, uint32_t u)
         for (uint32_t b = 0; b < nb + 7u; b++) {
             k = k + 1u == N ? 0u : k + 1u;
             const float *zc = out + 2u * k;
-            const float re = zb[0] - (za[0] + zc[0]) / 6.0f, im = zb[1] - (za[1] + zc[1]) / 6.0f;
+            const float re = zb[0] - (za[0] + zc[0]) * (1.0f / 6.0f), im = zb[1] - (za[1] + zc[1]) * (1.0f / 6.0f);
             p[b] = re * re + im * im;
             za = zb;
             zb = zc;
@@ -667,27 +668,44 @@ static bool bb_search(struct js8 *e, uint32_t units)
     return e->srow >= bb_units(e);
 }
 
-/* samples [m0, m1) of a candidate's channel: its tones' middle mixed to zero, filtered to si->chan samples a symbol,
- * from BB_REACH of them before its start on */
+/* blocks [m0, m1) of a candidate's channel: its tones' middle mixed to zero, filtered to si->chan samples a symbol, from
+ * BB_REACH of them before its start on. A block of the slot is in BB_SEG of the channel's samples */
+#define BB_BLOCKS(e) ((e)->nchan + BB_SEG - 1u)
 static void bb_channel(struct js8 *e, const struct cand *c, uint32_t m0, uint32_t m1)
 {
-    const uint32_t L = e->si->chan, M = e->spb / L, turn = 2u * e->nsps / 4u;
+    const uint32_t L = e->si->chan, M = e->spb / L, turn = 2u * e->spb;
     const int32_t i0 = bb_start(e, c->t) - (int32_t)(BB_REACH(L) * M + (BB_SEG - 1u) * M / 2u);
     const uint32_t f = (2u * e->bin0 + c->b + 7u) % turn;      /* the middle, in half tones: f / turn cycles a sample */
-    float z[2 * 64];
+    float z[2 * 64], rot[2 * 64];
+    for (uint32_t k = 0; k < M; k++) { rot[2 * k] = 1.0f; rot[2 * k + 1] = 0.0f; }
+    bb_mix(rot, M, 0.0f, -(float)f / (float)turn);
+    float ph[2] = { 1.0f, 0.0f };                              /* the turn at a block's start */
+    bb_mix(ph, 1, -(float)((uint32_t)(i0 + (int32_t)(m0 * M + 8u * turn)) * f % turn) / (float)turn, 0.0f);
+    const float a = -2.0f * PI_F * (float)(M * f % turn) / (float)turn, dc = cosf(a), ds = sinf(a);
     for (uint32_t m = m0; m < m1; m++) {
-        const int32_t i = i0 + (int32_t)(m * M);
-        bb_load(e, i, M, z);
-        bb_mix(z, M, -(float)((uint32_t)(i + (int32_t)(8u * turn)) * f % turn) / (float)turn, -(float)f / (float)turn);
-        if (m < e->nchan) e->chan[2 * m] = e->chan[2 * m + 1] = 0.0f;
-        for (uint32_t s = 0; s < BB_SEG; s++) {      /* these samples are in as many outputs */
-            if (m < s || m - s >= e->nchan) continue;
-            const float *h = e->sel + s * M;
-            float re = 0.0f, im = 0.0f;
-            for (uint32_t k = 0; k < M; k++) { re += h[k] * z[2 * k]; im += h[k] * z[2 * k + 1]; }
-            e->chan[2 * (m - s)] += re;
-            e->chan[2 * (m - s) + 1] += im;
+        bb_load(e, i0 + (int32_t)(m * M), M, z);
+        for (uint32_t k = 0; k < 2u * M; k += 2u) {
+            const float re = z[k], im = z[k + 1];
+            z[k] = re * rot[k] - im * rot[k + 1];
+            z[k + 1] = re * rot[k + 1] + im * rot[k];
         }
+        if (m < e->nchan) e->chan[2 * m] = e->chan[2 * m + 1] = 0.0f;
+        for (uint32_t s = 0; s < BB_SEG; s++) {
+            if (m < s || m - s >= e->nchan) continue;
+            const float *h = e->sel + s * M, *x = z;
+            float re = 0.0f, im = 0.0f;
+            uint32_t k = M;
+            for (; k >= 4u; k -= 4u, h += 4, x += 8) {
+                re += h[0] * x[0]; im += h[0] * x[1]; re += h[1] * x[2]; im += h[1] * x[3];
+                re += h[2] * x[4]; im += h[2] * x[5]; re += h[3] * x[6]; im += h[3] * x[7];
+            }
+            for (; k; k--, h++, x += 2) { re += h[0] * x[0]; im += h[0] * x[1]; }
+            e->chan[2 * (m - s)] += re * ph[0] - im * ph[1];
+            e->chan[2 * (m - s) + 1] += re * ph[1] + im * ph[0];
+        }
+        const float p1 = ph[0] * dc - ph[1] * ds;
+        ph[1] = ph[0] * ds + ph[1] * dc;
+        ph[0] = p1;
     }
 }
 
@@ -706,27 +724,39 @@ static void bb_tone(const struct js8 *e, int at, int sym, int k, float z[2])
 }
 static float pwr(const float z[2]) { return z[0] * z[0] + z[1] * z[1]; }
 
-/* where the Costas tones fit best: BB_REACH channel samples either side, 3/8 of a tone either side. c gets it: t the
+/* where the Costas tones fit best: BB_REACH channel samples either side, half a tone either side. c gets it: t the
  * start in channel samples, a symbol and BB_REACH more than from the slot's start; b tone 0 in eighths, a tone more than
  * from bin0. Then the data symbols' tones there. false when they fit no better than noise's best (2.4 times the mean in
- * 139 places tried; frames read, 3.3 and up) */
+ * 44 to 59 places tried; frames read, 3.3 and up) */
 #define BB_FIT 2.6f
+struct place { float best; int t, f, at; };     /* at: the eighths of a tone that the channel is turned by */
+static void bb_look(struct js8 *e, struct place *p, int f, int t0, int t1, int step)
+{
+    const uint8_t (*cs)[7] = js8_costas[e->si->costas];
+    const int R = (int)BB_REACH(e->si->chan);
+    float z[2];
+    if (f != p->at) bb_mix(e->chan, e->nchan, 0.0f, (float)(p->at - f) * 0.125f / (float)e->si->chan);
+    p->at = f;
+    for (int t = t0 < 0 ? 0 : t0; t <= t1 && t <= 2 * R; t += step) {
+        float s = 0.0f;
+        for (int i = 0; i < 21; i++) { bb_tone(e, t, 36 * (i / 7) + i % 7, cs[i / 7][i % 7], z); s += pwr(z); }
+        if (s > p->best) { p->best = s; p->t = t; p->f = f; }
+    }
+}
+
 static bool bb_place(struct js8 *e, struct cand *c)
 {
     const int L = (int)e->si->chan, R = (int)BB_REACH(L);
     const uint8_t (*cs)[7] = js8_costas[e->si->costas];
-    const float eighth = -0.125f / (float)L;
-    float best = -1.0f, all = 1e-20f, z[2];
-    int bt = 0, bf = 0, hits = 0;
-    bb_mix(e->chan, e->nchan, 0.0f, -3.0f * eighth);
-    for (int f = -3; f <= 3; f++) {
-        for (int t = 0; t <= 2 * R; t++) {
-            float p = 0.0f;
-            for (int i = 0; i < 21; i++) { bb_tone(e, t, 36 * (i / 7) + i % 7, cs[i / 7][i % 7], z); p += pwr(z); }
-            if (p > best) { best = p; bt = t; bf = f; }
-        }
-        bb_mix(e->chan, e->nchan, 0.0f, (f < 3 ? 1.0f : (float)(bf - 3)) * eighth);
-    }
+    struct place at = { -1.0f, 0, 0, 0 };
+    for (int f = -3; f <= 3; f += 2) bb_look(e, &at, f, 0, 2 * R, 2);
+    const int f0 = at.f, t0 = at.t;
+    for (int f = 1; f >= -1; f--) bb_look(e, &at, f0 + f, t0 - 1, t0 + 1, 1);
+    bb_look(e, &at, at.f, 1, 0, 1);              /* no more places: the channel turned to the best */
+    const int bt = at.t, bf = at.f;
+    const float best = at.best;
+    float all = 1e-20f, z[2];
+    int hits = 0;
     c->t = (uint16_t)((int)c->t * L / 2 + bt);
     e->bt = bt;
     c->b = (uint16_t)(4 * (int)c->b + bf + 8);
@@ -750,19 +780,24 @@ static bool bb_place(struct js8 *e, struct cand *c)
  * doesn't. One symbol at a time is for a frame that fades fast */
 static void bb_llr(struct js8 *e, int n)
 {
-    const int nb = 3 * n;
+    const int nb = 3 * n, all = 1 << nb;
+    float *p = e->toc;                                /* every run of n tones: its power */
     for (int j = 0; j < 58; j += n) {
         const int j0 = j % 29 + n > 29 ? j / 29 * 29 + 29 - n : j;    /* each half's last run overlaps the one before */
-        const float *z = e->sym + 16 * j0;
-        float on[9] = { 0 }, off[9] = { 0 };
-        for (int v = 0; v < 1 << nb; v++) {
-            float y[2] = { 0.0f, 0.0f };
-            for (int q = 0; q < n; q++) { const float *x = z + 16 * q + 2 * (v >> (nb - 3 - 3 * q) & 7); y[0] += x[0]; y[1] += x[1]; }
-            const float p = pwr(y);
-            for (int i = 0; i < nb; i++) { float *m = v >> (nb - 1 - i) & 1 ? &on[i] : &off[i]; if (p > *m) *m = p; }
+        const float *z = e->sym + 16 * j0, *last = z + 16 * (n - 1);
+        for (int v = 0; v < all; v += 8) {
+            float re = 0.0f, im = 0.0f;
+            for (int q = 0; q < n - 1; q++) { const float *x = z + 16 * q + 2 * (v >> (nb - 3 - 3 * q) & 7); re += x[0]; im += x[1]; }
+            for (int k = 0; k < 8; k++) { const float a = re + last[2 * k], b = im + last[2 * k + 1]; p[v + k] = a * a + b * b; }
         }
-        for (int i = 0; i < nb; i++) e->llr[3 * j0 + i] = sqrtf(on[i]) - sqrtf(off[i]);
-        if (j0 != j) j = j0;
+        for (int i = 0; i < nb; i++) {
+            const int half = all >> (i + 1);
+            float on = 0.0f, off = 0.0f;
+            for (int v = 0; v < all; v += 2 * half)
+                for (int k = v; k < v + half; k++) { off = fmaxf(off, p[k]); on = fmaxf(on, p[k + half]); }
+            e->llr[3 * j0 + i] = sqrtf(on) - sqrtf(off);
+        }
+        j = j0;
     }
     llr_level(e);
 }
@@ -784,7 +819,7 @@ static void bb_report(const struct js8 *e, const struct cand *c, const uint8_t t
 
 /* the start and the frequency of a frame just read, finer than bb_place's, from all its symbols: what is left of it when
  * it is taken out is mostly their error */
-static void bb_refit(struct js8 *e, const struct cand *c, const uint8_t tones[JS8_NN])
+static void bb_refit(struct js8 *e, const struct cand *c, const uint8_t tones[JS8_NN], struct frame *fr)
 {
     const float L = (float)e->si->chan, M = (float)e->spb / L;
     const int R = (int)BB_REACH(e->si->chan);
@@ -801,51 +836,60 @@ static void bb_refit(struct js8 *e, const struct cand *c, const uint8_t tones[JS
     for (int i = 0; i < 3; i++) a[i] = sqrtf(a[i]);
     /* the amplitude falls in a straight line either side of the true start */
     if (e->bt > 0 && e->bt < 2 * R) d = (a[2] - a[0]) / (2.0f * (a[1] - fminf(a[0], a[2])) + 1e-20f);
-    e->at = (int32_t)lroundf(((float)c->t - (float)R + fmaxf(-0.5f, fminf(0.5f, d))) * M) - (int32_t)e->spb + BB_DELAY;
-    e->f0 = (float)e->bin0 + (float)c->b / 8.0f - 1.0f + atan2f(im, re) / (2.0f * PI_F);
+    fr->at = (int32_t)lroundf(((float)c->t - (float)R + fmaxf(-0.5f, fminf(0.5f, d))) * M) - (int32_t)e->spb + BB_DELAY;
+    fr->f0 = (float)e->bin0 + (float)c->b / 8.0f - 1.0f + atan2f(im, re) / (2.0f * PI_F);
 }
 
-/* the frame just read taken out of the slot, the next n of its 2 x 79 steps: each symbol's amplitude and phase, then
+/* the read frames taken out of the slot, the next n of their 2 x 79 steps each: every symbol's amplitude and phase, then
  * the frame made again with them (in a straight line from one symbol's middle to the next's) and subtracted. True when done */
-static bool bb_subtract(struct js8 *e, const uint8_t tones[JS8_NN], uint32_t n)
+static bool bb_subtract(struct js8 *e, uint32_t n)
 {
     float *am = e->tov, z[2 * 64];      /* the LDPC is done with it */
-    const uint32_t N = e->spb, M = 60u;
-    for (; n && e->taken < 2u * JS8_NN; n--, e->taken++) {
-        const bool out = e->taken >= JS8_NN;
+    const uint32_t N = e->spb, H = N / 2u;
+    uint8_t tones[JS8_NN];
+    for (int had = -1; n && e->taken < (uint32_t)e->nlist * 2u * JS8_NN; n--, e->taken++) {
+        const int who = (int)(e->taken / (2u * JS8_NN));
+        const struct frame *fr = &e->fine[who];
+        if (who != had) js8_encode(e->cfg.sub, e->list[who].text, e->list[who].i3, tones);
+        had = who;
+        const bool out = e->taken / JS8_NN & 1u;
         const uint32_t j = e->taken % JS8_NN;
-        const float f = (e->f0 + (float)tones[j]) / (float)N, ph = (float)j * (e->f0 - floorf(e->f0));
-        const float *b = am + 2u * j, *a = j ? b - 2 : b, *c = j + 1u < JS8_NN ? b + 2 : b;
+        const float f = (fr->f0 + (float)tones[j]) / (float)N, ph = (float)j * (fr->f0 - floorf(fr->f0));
+        const float *b = am + 2u * j;
         float re = 0.0f, im = 0.0f;
-        for (uint32_t k = 0; k < N; k += M) {
-            const uint32_t m = N - k < M ? N - k : M;
-            const int32_t i = e->at + (int32_t)(j * N + k);
-            const float turn = (float)k * f + ph;
+        for (uint32_t k = 0, m; k < N; k += m) {
+            const int32_t i = fr->at + (int32_t)(j * N + k);
+            const uint32_t half = k < H ? H - k : N - k, row = i < 0 ? (uint32_t)-i : H - (uint32_t)i % H;
+            m = half < 64u ? half : 64u;
+            if (m > row) m = row;
+            if (i < 0 || (uint32_t)i >= e->nsteps * H) continue;
+            const float turn = (float)k * f + ph, s = e->scale[(uint32_t)i / H];
+            int8_t *w = e->wf + 2u * (uint32_t)i;
             if (!out) {
                 bb_load(e, i, m, z);
                 bb_mix(z, m, -(turn - floorf(turn)), -f);
-                for (uint32_t q = 0; q < m; q++) { re += z[2 * q]; im += z[2 * q + 1]; }
+                for (uint32_t q = 0; q < 2u * m; q += 2u) { re += z[q]; im += z[q + 1]; }
                 continue;
             }
-            for (uint32_t q = 0; q < m; q++) {
-                const float x = ((float)(k + q) + 0.5f) / (float)N - 0.5f, *y = x < 0.0f ? a : c, w = fabsf(x);
-                z[2 * q] = b[0] + w * (y[0] - b[0]);
-                z[2 * q + 1] = b[1] + w * (y[1] - b[1]);
-            }
+            if (s <= 0.0f) continue;
+            const float *to = k < H ? (j ? b - 2 : b) : j + 1u < JS8_NN ? b + 2 : b, g = -1.0f / s;
+            const float x = fabsf(((float)k + 0.5f) / (float)N - 0.5f), dx = (k < H ? g : -g) / (float)N;
+            float r0 = (b[0] + x * (to[0] - b[0])) * g, r1 = (b[1] + x * (to[1] - b[1])) * g;
+            const float d0 = (b[0] - to[0]) * dx, d1 = (b[1] - to[1]) * dx;
+            for (uint32_t q = 0; q < 2u * m; q += 2u) { z[q] = r0; z[q + 1] = r1; r0 += d0; r1 += d1; }
             bb_mix(z, m, turn - floorf(turn), f);
-            const uint32_t H = N / 2u;
-            for (uint32_t q = 0; q < m; q++) {
-                const int32_t s = i + (int32_t)q;
-                if (s < 0 || (uint32_t)s >= e->nsteps * H || !(e->scale[(uint32_t)s / H] > 0.0f)) continue;
-                uint8_t *w = e->wf + 2u * (uint32_t)s;
-                const float g = 1.0f / e->scale[(uint32_t)s / H];
-                for (int v = 0; v < 2; v++) w[v] = (uint8_t)(int)fmaxf(0.0f, fminf(255.0f, (float)w[v] + 0.5f - z[2 * q + (uint32_t)v] * g));
+            for (uint32_t q = 0; q < 2u * m; q++) {
+                const int v = (int)((float)w[q] + z[q] + 256.5f) - 256;
+                w[q] = (int8_t)(v > 127 ? 127 : v < -127 ? -127 : v);
             }
         }
         if (!out) { am[2 * j] = re / (float)N; am[2 * j + 1] = im / (float)N; }
     }
-    return e->taken == 2u * JS8_NN;
+    return e->taken == (uint32_t)e->nlist * 2u * JS8_NN;
 }
+
+/* read candidate d's frame is out of the slot: what is at its place now may be another's */
+static bool bb_gone(const struct js8 *e, const struct cand *d) { return d->rx * 2u * JS8_NN < e->taken; }
 
 /* a place that a frame already read accounts for: within a symbol and a tone of it, or with 4 of its Costas tones where
  * that frame's own tones are. A strong frame scores beside itself, and each such place would cost a whole try */
@@ -856,9 +900,8 @@ static bool bb_echo(const struct js8 *e, const struct cand *c)
     for (int i = 0; i < e->di; i++) {
         const struct cand *d = &e->cands[i];
         const int dt = t - (int)d->t, db = b - (int)d->b;
-        if (d->score != INT16_MIN || abs(db) >= 64) continue;
+        if (d->score != INT16_MIN || abs(db) >= 64 || bb_gone(e, d)) continue;
         if (abs(dt) <= L && abs(db) <= 8) return true;
-        if (e->pass) continue;                       /* that frame is out of the slot by now */
         uint8_t tones[JS8_NN];
         js8_encode(e->cfg.sub, e->list[d->rx].text, e->list[d->rx].i3, tones);
         const int k0 = (db + 68) / 8 - 8;            /* the tones between them; the symbols, either way when it's half of one */
@@ -880,23 +923,23 @@ static bool bb_again(const struct js8 *e, const struct cand *c)
     for (int i = 0; i < e->di; i++) {
         const struct cand *d = &e->cands[i];
         const int dt = abs((int)d->t - (int)c->t), db = abs((int)d->b - (int)c->b);
-        if (d->score == INT16_MIN ? dt <= L && db <= 8 : dt <= 1 && db <= 1) return true;
+        if (d->score == INT16_MIN ? dt <= L && db <= 8 && !bb_gone(e, d) : dt <= 1 && db <= 1) return true;
     }
     return false;
 }
 
-/* The steps of candidate di, one a call when sliced: the channel (half of it at a time in Slow), its place, then its
+/* The steps of candidate di, one a call when sliced: the channel (a third of it at a time in Slow, all of it in Turbo, else half), its place, then its
  * LDPC with soft bits over 1, 2 and 3 symbols until one holds. JS8_DECODE_MORE for more, 1 for a frame in r, 0 for none */
 static int bb_try(struct js8 *e, struct js8_rx *r)
 {
     struct cand *c = &e->cands[e->di];
     const bool sliced = e->cfg.ldpc_slice != 0;
-    const uint32_t parts = e->spb > 480u ? 2u : 1u, all = e->nchan + BB_SEG - 1u;
+    const uint32_t parts = e->spb > 480u ? 3u : e->spb < 300u ? 1u : 2u;
     if (!e->cand_on) { e->cand_on = true; e->part = 0; }
     while (e->part < parts) {
-        bb_channel(e, c, all * e->part / parts, all * (e->part + 1u) / parts);
+        bb_channel(e, c, BB_BLOCKS(e) * e->part / parts, BB_BLOCKS(e) * (e->part + 1u) / parts);
         e->part++;
-        if (sliced && e->spb > 300u) return JS8_DECODE_MORE;
+        if (sliced) return JS8_DECODE_MORE;
     }
     if (e->part == parts) {
         if (!bb_place(e, c) || bb_again(e, c)) { e->cand_on = false; return 0; }
@@ -911,7 +954,7 @@ static int bb_try(struct js8 *e, struct js8_rx *r)
             uint8_t tones[JS8_NN];
             js8_encode(e->cfg.sub, r->text, r->i3, tones);
             bb_report(e, c, tones, r);
-            bb_refit(e, c, tones);
+            bb_refit(e, c, tones, &e->fine[e->nlist]);
             e->cand_on = false;
             return 1;
         }
@@ -924,10 +967,10 @@ static int bb_try(struct js8 *e, struct js8_rx *r)
 int js8_decode_step(struct js8 *e, uint32_t rows, int max_cand)
 {
     if (e->state != ST_READY) return -1;
-    if (e->hurry && e->dec_on) { e->hurry = false; e->st.hurried_slots++; e->srow = bb_units(e); e->cand_on = e->taking = false; e->di = e->nc; e->ending = true; }
-    if (!e->dec_on) { e->dec_on = true; e->hurry = false; e->srow = 0; e->nc = 0; e->di = 0; e->nlist = 0; e->cand_on = e->taking = e->ending = false; e->pass = 0; }
+    if (e->hurry && e->dec_on) { e->hurry = false; e->st.hurried_slots++; e->srow = bb_units(e); e->cand_on = false; e->di = e->nc; e->ending = true; }
+    if (!e->dec_on) { e->dec_on = true; e->hurry = false; e->srow = 0; e->nc = 0; e->di = 0; e->nlist = 0; e->cand_on = e->ending = false; e->pass = 0; e->taken = e->was = 0; }
     if (e->srow < bb_units(e)) {
-        if (!bb_search(e, rows > bb_units(e) ? rows : (rows * 720u + e->spb - 1u) / e->spb)) return JS8_DECODE_MORE;
+        if (!bb_search(e, rows > bb_units(e) ? rows : (rows * 600u + e->spb - 1u) / e->spb)) return JS8_DECODE_MORE;
         /* best first */
         for (int i = e->di + 1; i < e->nc; i++) {
             struct cand x = e->cands[i];
@@ -939,18 +982,10 @@ int js8_decode_step(struct js8 *e, uint32_t rows, int max_cand)
         return JS8_DECODE_MORE;
     }
     for (int k = 0; k < max_cand && e->di < e->nc && e->nlist < JS8_MAX_DECODES; k++, e->di++) {
-        while (!e->cand_on && !e->taking && e->di < e->nc && bb_echo(e, &e->cands[e->di])) { e->di++; e->st.near_skipped++; }
+        while (!e->cand_on && e->di < e->nc && bb_echo(e, &e->cands[e->di])) { e->di++; e->st.near_skipped++; }
         if (e->di >= e->nc) break;
         struct cand *c = &e->cands[e->di];
         struct js8_rx r;
-        if (e->taking) {
-            const struct js8_rx *l = &e->list[c->rx];
-            uint8_t tones[JS8_NN];
-            js8_encode(e->cfg.sub, l->text, l->i3, tones);
-            if (!bb_subtract(e, tones, e->cfg.ldpc_slice ? 33600u / e->spb : UINT32_MAX)) return JS8_DECODE_MORE;
-            e->taking = false;
-            continue;
-        }
         const int got = bb_try(e, &r);
         if (got == JS8_DECODE_MORE) return got;      /* this candidate goes on in the next slice */
         if (!got) continue;
@@ -958,19 +993,17 @@ int js8_decode_step(struct js8 *e, uint32_t rows, int max_cand)
         int i = 0;
         while (i < e->nlist && (strcmp(e->list[i].text, r.text) || e->list[i].i3 != r.i3)) i++;
         c->rx = (uint8_t)i;
-        if (i < e->nlist) continue;
-        e->list[e->nlist++] = r;
-        e->taking = true;                            /* it comes out of the slot before the next is tried */
-        e->taken = 0;
-        return JS8_DECODE_MORE;
+        if (i == e->nlist) e->list[e->nlist++] = r;
     }
     if (e->di < e->nc && e->nlist < JS8_MAX_DECODES) return JS8_DECODE_MORE;
-    if (!e->pass && e->nlist && e->nlist < JS8_MAX_DECODES && !e->ending) {    /* once more, for what they covered */
+    if (e->pass < 2u && e->nlist * 2u * JS8_NN > e->was && e->nlist < JS8_MAX_DECODES && !e->ending) {    /* again, for what these covered */
+        if (!bb_subtract(e, e->cfg.ldpc_slice ? 24000u / e->spb : UINT32_MAX)) return JS8_DECODE_MORE;
         int n = 0;
         for (int i = 0; i < e->nc; i++) if (e->cands[i].score == INT16_MIN) e->cands[n++] = e->cands[i];
         e->nc = e->di = n;
         e->srow = 0;
-        e->pass = 1;
+        e->pass++;
+        e->was = e->taken;
         return JS8_DECODE_MORE;
     }
     e->st.decoded_slots++;
