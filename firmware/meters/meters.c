@@ -223,6 +223,7 @@ bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint
         m->have_bat = m->have_temp = m->have_first = false;
         m->temp_tried = true;
         m->battery_10mv = 0;
+        m->bat_avg = 0;
         m->bat_sum = 0;
         m->temp_sum = 0;
         m->bat_n = 0;
@@ -239,7 +240,8 @@ bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint
     }
     if (++m->bat_n < METERS_BAT_SAMPLES)
         return false;
-    m->battery_10mv = meters_battery_10mv(m->b, m->bat_sum >> 5, cal);
+    m->bat_avg = m->bat_sum >> 5;
+    m->battery_10mv = meters_battery_10mv(m->b, m->bat_avg, cal);
     m->have_bat = true;
     m->have_temp = meters_temp_c(m->b, m->temp_sum / (float)METERS_BAT_SAMPLES, &m->temp_c);
     m->temp_tried = true;

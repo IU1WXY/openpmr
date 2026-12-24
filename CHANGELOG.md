@@ -1,5 +1,13 @@
 # Changelog
 
+## Not released yet
+
+Changes since test.13. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only.
+
+### Transmit and protection
+
+- CAT 0x61, 0x62 and 0x63 now read and set the radio's frequency, dBm and voltmeter calibration, within the limits of the Settings › System rows. A value a program sets lasts until you turn the radio off and is never saved, like the transmit power calibration. The voltmeter's changes the voltage shown, but the low and high voltage checks before a transmission and the battery check of a firmware update keep using your saved one. Frequency calibration is refused while transmitting, and no frequency follows it yet; one byte reaches only -10.0 to 15.5 ppm of its ±149.9. 0x62 carries the value + 100, as the stock does, and a set replies with the byte sent. Tested on a computer. By @IU1WXY ([#185](https://github.com/picocryptfan/openpmr/pull/185)). <!-- TX -->
+
 ## 1.0-beta1-test.13 - 2026-12-24
 
 The twelfth firmware build for testers, not a release: test.12 was the Linux app alone. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test13.md) first: low steps can give more power than in test.11, and going back to test.11 starts it from its defaults. Most of what is new in the app needs this build's app, not test.12's.
