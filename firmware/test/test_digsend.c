@@ -4,8 +4,10 @@
  * to the I and Q of the DAC, against the same tones as 16-bit samples through usbd_audio_if.c's own buffer. The Makefile
  * takes both from the fork (DSND_D), with the sample format, the levels, the filters' taps, the compressor's levels and
  * the glue's fills; only CMSIS-DSP, the settings and the generators no send uses are made here.
+ * And USB I/Q as the source sits where USB sound does, and nothing any source gives leaves over the drive (digiq).
  *   test_digsend        the tests
  *   test_digsend -v     and the table */
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -90,14 +92,16 @@ static void UsbdAudio_PutSample(int16_t s) { (void)s; }
 static void CwGen_Init(void) { }
 static bool CwGen_Keep(float32_t *i, float32_t *q, uint32_t n) { (void)i; (void)q; (void)n; return false; }
 static bool CwGen_Process(float32_t *i, float32_t *q, uint32_t n) { (void)i; (void)q; (void)n; return false; }
-static bool CwGen_ProcessTx(float32_t *i, float32_t *q, float32_t *a, uint32_t n) { (void)i; (void)q; (void)a; (void)n; return false; }
+static bool junk_on;               /* a generator gone wrong: every sample this */
+static float32_t junk;
+static bool CwGen_ProcessTx(float32_t *i, float32_t *q, float32_t *a, uint32_t n) { for (uint32_t k = 0; k < n; k++) i[k] = q[k] = a[k] = junk; return junk_on; }
 static void AudioManagement_CalcSubaudibleGenFreq(float32_t f) { (void)f; }
 static void AudioManagement_LoadToneBurstMode(void) { }
 void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
 bool Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);
 bool Pmr171Aprs_TxAudio(float32_t *a, uint16_t n) { (void)a; (void)n; return false; }
-int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n) { (void)a; (void)n; return 0; }
+int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n) { for (uint16_t k = 0; junk_on && k < n; k++) a[k] = junk; return junk_on; }
 #define pow10f(x) powf(10.0f, (x))
 
 /* the generators of RTTY and PSK: a tone at their int16 full scale (rtty.c's and psk.c's own level) */
@@ -289,7 +293,6 @@ static uint32_t engine(int s, float *f, uint32_t n)
 static float src[MAXN];            /* what an app would send for the same tones, amplitude 1 */
 static float I[2][MAXN], Q[2][MAXN], alc[2][MAXN / IQ_BLOCK_SIZE];   /* 0 ours, 1 USB audio's */
 static int len;                    /* samples of the send, or as much of it as is looked at */
-static double asked;               /* the most a run asked of the DAC, 1 its full scale */
 
 static void key_up(int16_t comp, uint8_t ours)
 {
@@ -326,7 +329,6 @@ static void run(int k, int mute)
             Q[k][b * IQ_BLOCK_SIZE + j] = (float)(dst[j].r / (65536.0 * 32768.0 * DRIVE));
         }
         alc[k][b] = ads.alc_val;
-        asked = fmax(asked, Math_absmax(adb.iq_buf.i_buffer, IQ_BLOCK_SIZE) / 2147483648.0);
     }
 }
 
@@ -479,14 +481,139 @@ static void others(void)
         }
     ts.tune = ts.dvmode = false;
     ts.digital_mode = DigitalMode_None;
-    if (verbose) {                     /* not a check: USB I/Q takes the 32-bit samples as they are (docs: this job's report) */
-        ts.tx_audio_source = TX_AUDIO_DIGIQ;
-        for (int i = 0; i < MAXN; i++) src[i] = 0.002f;       /* 60 dB under the computer's full scale */
-        asked = 0;
-        run(1, 0);
-        printf("USB I/Q at -60 dBFS: %.0f times the DAC's full scale asked\n", asked);
-        ts.tx_audio_source = TX_AUDIO_DIG;
+}
+
+/* --- USB I/Q as the source, and the ceiling over every source (digiq) --- */
+#define PLAY 14400
+static float left[PLAY], right[PLAY];                  /* the computer's two channels, 1 its full scale */
+static float held(float f) { return f > (float)TX_POWER_FACTOR_MAX_INTERNAL ? (float)TX_POWER_FACTOR_MAX_INTERNAL : f > 0 ? f : 0; }
+static int16_t pcm(float x) { return (int16_t)fmaxf(-32768, fminf(32767, roundf(x * 32768.0f))); }
+
+/* one key-up at a drive factor, the mic at the converter's full scale: I[1] and Q[1], 1 the DAC's. The most, from from */
+static double play(float factor, int from)
+{
+    static AudioSample_t mic[AUDIO_BLOCK_SIZE], side[AUDIO_BLOCK_SIZE];
+    IqSample_t dst[IQ_BLOCK_SIZE];
+    AudioSample_t none[1];
+    double top = 0;
+    int fed = 0;
+    for (int i = 0; i < AUDIO_BLOCK_SIZE; i++) mic[i].l = mic[i].r = i & 8 ? INT32_MAX : INT32_MIN;
+    ts.tx_power_factor = factor;
+    key_up(ts.tx_comp_level, 0);
+    out_buffer_head = out_buffer_tail = 0;
+    for (; audio_out_buffer_fill() <= USB_AUDIO_OUT_BUF_SIZE * 2 / 3 + 64; fed++) { audio_out_put_buffer(pcm(left[fed])); audio_out_put_buffer(pcm(right[fed])); }
+    UsbdAudio_FillTxBuffer(none, 0);
+    for (int at = 0; at < PLAY; at += IQ_BLOCK_SIZE) {
+        for (int j = 0; j < IQ_BLOCK_SIZE; j++, fed++) { audio_out_put_buffer(fed < PLAY ? pcm(left[fed]) : 0); audio_out_put_buffer(fed < PLAY ? pcm(right[fed]) : 0); }
+        TxProcessor_Run(mic, dst, side, IQ_BLOCK_SIZE, false);
+        for (int j = 0; j < IQ_BLOCK_SIZE; j++) {
+            I[1][at + j] = (float)(dst[j].l / 2147483648.0);
+            Q[1][at + j] = (float)(dst[j].r / 2147483648.0);
+            if (at + j >= from) top = fmax(top, hypot(I[1][at + j], Q[1][at + j]));
+        }
     }
+    ts.tx_power_factor = DRIVE;
+    return top;
+}
+
+static const struct { const char *what; uint8_t mode, digital; } modes[] = {   /* every one that takes USB I/Q */
+    { "USB", DEMOD_USB, 0 }, { "LSB", DEMOD_LSB, 0 }, { "AM", DEMOD_AM, 0 }, { "FM", DEMOD_FM, 0 }, { "RTTY", DEMOD_DIGI, DigitalMode_RTTY },
+    { "PSK", DEMOD_DIGI, DigitalMode_BPSK }, { "CW", DEMOD_CW, 0 },            /* and two that make their own */
+};
+static void mode_to(unsigned m) { ts.dmod_mode = modes[m].mode; ts.digital_mode = modes[m].digital; ts.dvmode = modes[m].digital != 0; }
+
+/* a tone as I and Q goes out sample for sample at the step's drive, in every mode, and at full scale within half a dB
+ * of the peak the same tone has as USB sound in SSB. A factor of 1 is held at the drive ceiling */
+static void usb_iq(void)
+{
+    static const float factor[] = { 0.1f, 0.5f, 1 }, level[] = { 1, 0.1f, 0.001f };
+    for (int f = 0; f < 3; f++) {
+        for (int i = 0; i < PLAY; i++) left[i] = right[i] = (float)sin(2 * M_PI * i / 48);
+        mode_to(0);
+        ts.tx_audio_source = TX_AUDIO_DIG;
+        ts.tx_comp_level = 2;
+        const double sound = play(factor[f], PLAY / 2);
+        ts.tx_audio_source = TX_AUDIO_DIGIQ;
+        for (unsigned m = 0; m < 5; m++)
+            for (int l = 0; l < 3; l++) {
+                double off = 0;
+                for (int i = 0; i < PLAY; i++) { left[i] = level[l] * (float)cos(2 * M_PI * i / 48); right[i] = level[l] * (float)sin(2 * M_PI * i / 48); }
+                mode_to(m);
+                const double iq = play(factor[f], 0), h = held(factor[f]);
+                for (int i = 0; i < PLAY; i++) off = fmax(off, hypot(I[1][i] - left[i] * h, Q[1][i] - right[i] * h));
+                CHECK(off < 5e-5 * h, "USB I/Q, %s, factor %.1f, level %.3f: %.5f off the computer's samples", modes[m].what, factor[f], level[l], off / h);
+                if (l) continue;
+                if (verbose) printf("USB I/Q in %-4s, factor %.1f: peak %.4f of the DAC's, USB sound in SSB %.4f, %+.2f dB\n", modes[m].what, factor[f], iq, sound, 20 * log10(iq / sound));
+                CHECK(fabs(20 * log10(iq / sound)) < 0.5, "USB I/Q, %s, factor %.1f: peak %.4f, USB sound's %.4f", modes[m].what, factor[f], iq, sound);
+            }
+    }
+}
+
+/* whatever a source gives, no sample over the step's drive: USB I/Q over it at all, the rest over the peak SSB speech
+ * has, and that peak goes through whole */
+static void ceiling(void)
+{
+    static const float factor[] = { 0.1f, 0.5f, 1, 50, INFINITY, NAN, -1 };
+    static const float bad[] = { NAN, INFINITY, -INFINITY, FLT_MAX, 1e30f, 1e15f, 1e6f };
+    uint32_t r = 1;
+    for (int f = 0; f < 7; f++) {
+        const double h = held(factor[f]), most = h * TX_PEAK_MAX * 1.00001;
+        for (unsigned m = 0; m < 7; m++) {
+            mode_to(m);
+            ts.tx_comp_level = 12;
+            for (int s = 0; s < 2; s++) {              /* both channels square at full scale, then noise */
+                for (int i = 0; i < PLAY; i++) {
+                    r = r * 1664525u + 1013904223u;
+                    left[i] = s ? (float)((int32_t)r / 2147483648.0) : i & 32 ? 1 : -1;
+                    r = r * 1664525u + 1013904223u;
+                    right[i] = s ? (float)((int32_t)r / 2147483648.0) : left[i];
+                }
+                for (uint8_t from = 0; from < TX_AUDIO_NUM; from++) {
+                    ts.tx_audio_source = from;
+                    ts.tx_mic_boost = 14;
+                    const double t = play(factor[f], 0), lim = from == TX_AUDIO_DIGIQ && m < 5 ? h * TX_PEAK_MAX_USB_IQ * 1.00001 : most;
+                    CHECK(t <= lim, "%s, source %u, factor %.1f, %s: %.3f of the DAC's, %.3f the most", modes[m].what, from, factor[f], s ? "noise" : "square", t, lim);
+                }
+            }
+            ts.tx_audio_source = TX_AUDIO_MIC;
+            junk_on = true;                            /* the keyer's clip or CW's generator gone wrong: NaN is silence, FM its carrier; RTTY and PSK have their own */
+            for (int b = 0; b < 7; b++) {
+                junk = bad[b];
+                const double t = play(factor[f], 0);
+                CHECK(t <= most && (b || t == 0 || (m >= 3 && m <= 5)), "%s, samples of %g, factor %.1f: %.3f of the DAC's, %.3f the most", modes[m].what, bad[b], factor[f], t, most);
+            }
+            junk_on = false;
+        }
+        mode_to(0);
+        ts.tune = true;
+        CHECK(play(factor[f], 0) <= most, "TUNE, factor %.1f", factor[f]);
+        ts.tune = false;
+    }
+    ts.tx_mic_boost = 0;
+
+    /* speech-like sound, two resonances in syllables, at full scale with the compressor at its hardest */
+    double z[4] = { 0 }, a, o, all = 0, wide = 0, top = 0;
+    len = 4 * 48000;
+    for (int k = 0; k < len; k++) {
+        double y = 0;
+        r = r * 1664525u + 1013904223u;
+        for (int j = 0; j < 2; j++) {
+            const double v = 0.04 * ((int32_t)r / 2147483648.0) + 1.98 * cos(2 * M_PI * (j ? 1500 : 500) / 48000) * z[2 * j] - 0.9801 * z[2 * j + 1];
+            z[2 * j + 1] = z[2 * j]; z[2 * j] = v; y += v;
+        }
+        y *= fmax(0, sin(2 * M_PI * 4 * k / 48000.0));
+        src[k] = (float)fmax(-1.9999, fmin(1.9999, y));       /* run() halves it */
+    }
+    mode_to(0);
+    ts.tx_audio_source = TX_AUDIO_DIG;
+    key_up(12, 0);
+    run(1, 0);
+    memset(psd, 0, sizeof psd);
+    for (int i = 9600; i < len; i++) top = fmax(top, hypot(I[1][i], Q[1][i]));
+    for (int i = 9600; i + W < len; i += W / 2) { window(1, i, 0, &a, &o); all += a; }
+    for (int i = 3500 * W / 48000; i <= W / 2; i++) wide += psd[i];
+    if (verbose) printf("speech in SSB, compressor 12: peak %.3f of the step's drive, %.1f dB past 3.5 kHz\n", top, 10 * log10(wide / all));
+    CHECK(top > 1.3 && 10 * log10(wide / all) < -75, "speech in SSB is cut: peak %.3f, %.1f dB past 3.5 kHz", top, 10 * log10(wide / all));
 }
 
 int main(int argc, char **argv)
@@ -536,6 +663,8 @@ int main(int argc, char **argv)
     ends();
     sources();
     others();
+    usb_iq();
+    ceiling();
     printf("digsend: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
