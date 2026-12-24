@@ -343,6 +343,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	drivers/pmr171/pmr171_sai.c \
 	drivers/pmr171/pmr171_keys_glue.c \
 	drivers/pmr171/pmr171_pll_glue.c \
+	drivers/pmr171/pmr171_rxlines_glue.c \
 	drivers/pmr171/pmr171_eepromcal_glue.c \
 	drivers/pmr171/pmr171_meters_glue.c \
 	drivers/pmr171/pmr171_txprotect_glue.c \

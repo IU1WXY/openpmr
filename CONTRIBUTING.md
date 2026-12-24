@@ -63,6 +63,16 @@ Everything reaches `master` through a pull request.
 3. Before merging, the checks (below) run once on the merge of `master` and the branch's head: the tree GitHub's merge commit puts on `master`. Merging `master` into the branch first is not needed: `tools/pr-check-prep.sh <number>` makes that merge locally, in a worktree of its own, without pushing anything, so an approval of the head still stands when `master` moves. Paste the checks' summary into the pull request. At merge time `tools/pr-merge.sh` works the merge out again from the current `master`, and needs a passing check record for that tree and, for each code-owned path the pull request changes, a code owner's approval of the head commit itself. It refuses when the head doesn't merge cleanly with `master`, or when the head and `master` both changed a code-owned path (`.github/CODEOWNERS`) since their merge base, because no review saw the merged file. Only then merge `master` into the branch (`git merge origin/master`; never rebase a pushed branch, which needs a force-push), push, and get a code owner's approval of that new head; a check record of the same tree still counts. Merging `master` in at other times still works.
 4. Merge with `tools/pr-merge.sh <number>`, never GitHub's merge button or a bare `gh pr merge`; it merges as a merge commit. Never squash or rebase-merge: the `master` ruleset allows only merge commits (`docs/working.md`, Pull requests and merges). Merge one pull request at a time. After a merge, other open pull requests need their checks run again on the merge with the new `master`, unless the new merge differs from the checked one only in docs-only files.
 
+### Credit
+
+Whoever did the work is named, by their GitHub login or the name they ask for:
+
+- The changelog line of a change by anyone but @picocryptfan ends with "By @login" and the pull request's number. The person merging adds it if it's missing.
+- A first merged contribution adds a row to the README's Contributors, and later ones keep it up to date.
+- The release notes' Thanks names everyone whose work is in that release.
+- A finding, a measurement or a bug report that a change rests on is credited where it is used, with a link to where it was posted.
+- Commits keep their author: a contributor's branch goes in as it is, by a merge commit.
+
 ### Who may merge
 
 - You may merge your own pull request when its checks pass and it touches nothing listed in [.github/CODEOWNERS](.github/CODEOWNERS).

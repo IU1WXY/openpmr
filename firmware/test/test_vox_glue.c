@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include GLUE_SRC
+#define Pmr171PttStop_ProgramOff() ((void)0)   /* a carrier's end by the app's PTT off: test_tuneoff */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #include USB_SRC
@@ -21,10 +22,12 @@
 #ifndef PMR171_RX_ONLY
 #include "oproto.h"
 
-struct op_port { struct oproto_link link; uint8_t work; bool held_on; uint8_t held_seq; struct oproto_msg held; };
+struct op_port { struct oproto_link link; uint8_t work; };
 static struct op_port port, *P = &port, *set_port;
 #define MW_PASS_FRAMES 4
 static void work_note(uint8_t type) { (void)type; }
+static int put_off;
+static void link_busy(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m) { (void)l; (void)seq; (void)m; put_off++; }
 #include OPON_SRC
 #include "settings.h"
 #endif
@@ -409,7 +412,7 @@ static void tx_off(int from)
     memset(&m, 0, sizeof m);
     m.type = from == 1 ? OP_PTT : OP_FT8_SEND;
     if (from == 2) m.u.ft8_send.action = OPROTO_FT8_STOP;
-    port.work = 0; port.held_on = false;
+    port.work = 0;
     if (from) on_msg(&port, &port.link, 1, &m);
     else Pmr171Vox_TxOffCmd();
 }
@@ -536,7 +539,7 @@ static void t_app_stop(void)
     m[n++].type = OP_HELLO;
     for (int i = 0; i < n; i++)
         for (int air = 0; air < 3; air++) {      /* nothing sent; the radio's own send; 3.5 s after VOX's over */
-            m_keyed = m_vox = 0; boot(); quiet(); port.work = 0; port.held_on = false;
+            m_keyed = m_vox = 0; boot(); quiet(); port.work = 0;
             if (air == 1) { tx(); amp = 0; loop(50, 10); }
             if (air == 2) { loud(20); quiet(); }
             on_msg(&port, &port.link, 1, &m[i]);
@@ -546,11 +549,11 @@ static void t_app_stop(void)
             else CHECK(asked() == 1 && on_air(), "message %d, on the air %d: no lock", i, air);
             pmr171_vox_en = 0; rx(); quiet(); pmr171_vox_en = 1;
         }
-    boot(); quiet(); loud(20); quiet(); port.work = MW_PASS_FRAMES; port.held_on = false;   /* over the pass's cap: it waits, and counts when it is taken */
+    boot(); quiet(); loud(20); quiet(); port.work = MW_PASS_FRAMES; put_off = 0;   /* over the pass's cap (sec-fixes-1): anything but a stop is refused and locks nothing; a stop counts at once */
+    on_msg(&port, &port.link, 1, &m[n - 2]); loop(1, 10);
+    CHECK(put_off == 1 && !Pmr171Vox_Locked(), "a message past the cap: refused, no lock");
     on_msg(&port, &port.link, 1, &m[0]); loop(1, 10);
-    CHECK(port.held_on && !Pmr171Vox_Locked(), "held for the next pass");
-    port.work = 0; port.held_on = false; on_msg(&port, &port.link, 1, &port.held); loop(1, 10);
-    CHECK(Pmr171Vox_Locked() == VOX_LOCK_ENDED, "then taken: locked");
+    CHECK(put_off == 1 && Pmr171Vox_Locked() == VOX_LOCK_ENDED, "a stop past the cap: locked at once");
     off_on(); quiet();
 }
 

@@ -391,3 +391,144 @@ test('every table group the radio sends is a page, past 0xD00C too; the UHSDR me
   const { changes } = st.plan([{ item: 0x4000 + 514, label: 'Sound / FM volume', value: 5, text: '5' }]);
   assert.equal(changes.length, 1);
 });
+
+// --- a settings file from someone else: the list shows what is sent, and what can transmit by itself has its own tick ---
+const AUTO_ROWS = ['VOX', 'VOX level', 'APRS beacon', 'KISS TNC', 'RS-232 CAT', 'USB control', 'PTT by USB RTS', 'CW beacon', 'Beacon mode', 'A-CALL count', 'CW practice'];
+async function demoSettings() {
+  const { radio, s } = await connected();
+  const st = new S.Settings();
+  await st.read(s);
+  await control(radio, s);
+  const row = label => st.items.find(i => i.label === label && st.inTable(i));
+  return { radio, s, st, row };
+}
+
+test('an import lists the value that will be sent, never the file\'s own words', async () => {
+  const { st, row } = await demoSettings();
+  const said = (label, value, text) => {
+    const i = row(label), p = st.plan([{ item: i.item, label: 'x', value, text }]);
+    return p.changes.length ? p.changes[0].after : p.refused.length ? 'refused' : p.missing.length ? 'missing' : 'none';
+  };
+  assert.equal(said('APRS beacon', 1, 'every hour or so'), '1 min', 'words this page can\'t read are not repeated');
+  assert.equal(said('KISS TNC', 1, undefined), 'on');
+  assert.equal(said('Screen sleep', 3, '30 s'), '30 s');
+  assert.equal(said('SWR trip', 9, '9:1'), '9:1');
+  assert.equal(said('TX timer', 61, 'off'), 'off');
+  assert.equal(said('TX range', 2, 'wide open'), 'wide open');
+  // a row with no choices or unit to read: its stored value, not the file's words
+  assert.equal(st.plan([{ item: 14, label: 'Receive / FM squelch', value: 4, text: 'gentle' }]).changes[0].after, 'stored value 4');
+});
+
+test('an import refuses a row whose words and value disagree', async () => {
+  const { s, st, row } = await demoSettings();
+  const bad = [['APRS beacon', 1, 'off'], ['KISS TNC', 1, 'off'], ['SWR trip', 10, '3:1'], ['TX timer', 61, '60 s'], ['TX timer', 50, 'off'],
+    ['Crypt', 1, 'Off'], ['TX range', 2, 'filters'], ['Screen sleep', 3, '3 s'], ['Watt protection', 50, '10 W'], ['Power in watts', 100, '5 W']];
+  const list = bad.map(([label, value, text]) => ({ item: row(label).item, label: 'x', value, text }));
+  const p = st.plan(list);
+  assert.deepEqual(p.refused.map(r => r.item), list.map(x => x.item));
+  assert.deepEqual([p.changes.length, p.missing.length], [0, 0]);
+  assert.equal((await st.restore(s, p, () => true)).done, 0);
+});
+
+test('a radio\'s own backup never disagrees with itself, on every row', async () => {
+  const { radio, s, st } = await demoSettings();
+  const file = JSON.parse(S.backup(st, s.radio)).settings;
+  for (const i of st.items) if (i.value && i.kind >= 1 && i.kind <= 3) i.value.value = i.value.value === i.value.min ? i.value.max : i.value.min;
+  for (const i of st.items) if (i.value && i.kind >= 1 && i.kind <= 3) i.value.text = radio.setting({ ...radio.menu.find(m => m.item === i.item), value: i.value.value }, 0).text;
+  const p = st.plan(file), rows = file.filter(x => x.kind !== 6);
+  assert.deepEqual(p.refused, []);
+  assert.ok(p.changes.length > 150, 'most rows are changes: ' + p.changes.length);
+  for (const c of p.changes.filter(c => !/^stored value/.test(c.after))) assert.equal(c.after, rows.find(x => x.item === c.item).text, c.label);
+});
+
+test('what can transmit by itself, or on another program\'s word, waits for its own tick', async () => {
+  const { radio, s, st, row } = await demoSettings();
+  const list = AUTO_ROWS.map(label => {
+    const i = row(label);
+    assert.ok(i, label + ' is in the table');
+    i.value = { ...i.value, value: label === 'CW practice' ? 1 : i.value.min };
+    if (label === 'VOX level') i.value.value = 0;
+    return { item: i.item, label: 'x', value: label === 'CW practice' ? 0 : label === 'A-CALL count' ? 9 : 1, text: '' };
+  });
+  const p = st.plan(list);
+  assert.deepEqual(p.changes.map(c => [c.label.split(' / ').pop(), c.tx, c.auto]), AUTO_ROWS.map(l => [l, true, true]));
+  const sent = [];
+  st.set = async (_, item) => { sent.push(item); };
+  let r = await st.restore(s, p, c => !!c.ticked);
+  assert.deepEqual([sent, r.skipped], [[], AUTO_ROWS.length], 'none ticked: none sent');
+  p.changes[2].ticked = true;
+  r = await st.restore(s, p, c => !!c.ticked);
+  assert.deepEqual([sent, r.skipped], [[row('APRS beacon').item], AUTO_ROWS.length - 1]);
+  // turning one off is never held up, a longer beacon interval neither
+  row('APRS beacon').value.value = 10; row('KISS TNC').value.value = 1;
+  const q = st.plan([{ item: row('APRS beacon').item, label: 'x', value: 0, text: 'off' }, { item: row('KISS TNC').item, label: 'x', value: 0, text: 'off' }]);
+  assert.deepEqual(q.changes.map(c => [c.tx, c.auto]), [[false, false], [false, false]]);
+  assert.deepEqual([30, 5].map(value => st.plan([{ item: row('APRS beacon').item, label: 'x', value, text: '' }]).changes[0].auto), [false, true]);
+});
+
+test('Crypt going off, or its key slot changing, waits for its own tick; Crypt coming on does not', async () => {
+  const { s, st, row } = await demoSettings();
+  const crypt = row('Crypt'), slot = row('Key slot'), c = value => ({ item: crypt.item, label: 'x', value, text: '' }), k = value => ({ item: slot.item, label: 'x', value, text: '' });
+  const plan = (on, at, list) => { crypt.value.value = on; slot.value.value = at; return st.plan(list); };
+  const of = p => p.changes.map(x => [x.item === crypt.item ? 'Crypt' : 'Key slot', x.tx, x.own, x.auto]);
+  assert.deepEqual(of(plan(1, 1, [c(0)])), [['Crypt', true, true, false]], 'off');
+  assert.deepEqual(of(plan(0, 1, [c(1)])), [['Crypt', false, false, false]], 'on: none');
+  for (const [now, to] of [[1, 2], [3, 1]]) for (const on of [0, 1]) assert.deepEqual(of(plan(on, now, [k(to)])), [['Key slot', true, true, false]], 'slot ' + now + ' to ' + to + ', Crypt ' + on);
+  assert.deepEqual(of(plan(0, 1, [c(1), k(2)])), [['Crypt', false, false, false], ['Key slot', true, true, false]], 'on with another slot: the slot\'s tick');
+  assert.deepEqual(of(plan(1, 1, [{ item: 0x141, label: 'Crypt and hop / Crypt key', value: 2, text: '2' }])), [['Key slot', true, true, false]], 'an old file\'s name for it');
+  assert.deepEqual(of(plan(1, 1, [c(1), k(1)])), [], 'as the radio has them');
+
+  const p = plan(1, 1, [c(0), k(2), { item: row('Key beep').item, label: 'x', value: row('Key beep').value.value ? 0 : 1, text: '' }]), sent = [];
+  st.set = async (_, item) => { sent.push(item); };
+  let r = await st.restore(s, p, x => !!x.ticked);
+  assert.deepEqual([sent, r.done, r.skipped, r.crypt], [[row('Key beep').item], 1, 2, ['Crypt', 'Key slot']], 'not ticked: not sent, and named');
+  assert.equal(S.restored(r), 'Set 1; not ticked, so not changed: Crypt, Key slot.');
+  sent.length = 0;
+  p.changes.find(x => x.item === crypt.item).ticked = true;
+  r = await st.restore(s, p, x => !!x.ticked);
+  assert.deepEqual([sent.includes(crypt.item), sent.includes(slot.item), r.crypt], [true, false, ['Key slot']]);
+});
+
+test('what a restore did, in one line', () => {
+  const r = { done: 4, skipped: 0, crypt: [], errors: [], held: [] };
+  assert.equal(S.restored(r), 'Set 4.');
+  assert.equal(S.restored({ ...r, skipped: 1 }), 'Set 4; left 1 TX setting as it was.');
+  assert.equal(S.restored({ ...r, skipped: 3, crypt: ['Crypt'], held: [{ label: 'a', text: '5' }], errors: [{ label: 'b', error: 'busy' }] }),
+    'Set 4; left 2 TX settings as they were; not ticked, so not changed: Crypt; the radio holds another value: a 5; refused: b (busy).');
+});
+
+test('TX audio from USB, with VOX on or coming on in the same file: the computer\'s sound keys the radio, so its own tick', async () => {
+  const { st, row } = await demoSettings();
+  const from = row('TX audio from'), vox = row('VOX'), src = value => ({ item: from.item, label: 'x', value, text: '' }), v = value => ({ item: vox.item, label: 'x', value, text: '' });
+  const auto = (now, on, list) => { from.value.value = now; vox.value.value = on; const c = st.plan(list).changes.find(x => x.item === from.item); return [c.tx, c.auto]; };
+  for (const usb of [3, 4]) for (const now of [0, 1, 2]) {
+    assert.deepEqual(auto(now, 1, [src(usb)]), [true, true], 'VOX on now');
+    assert.deepEqual(auto(now, 0, [src(usb), v(1)]), [true, true], 'VOX later in the file');
+    assert.deepEqual(auto(now, 0, [v(1), src(usb)]), [true, true], 'VOX earlier in the file');
+    assert.deepEqual(auto(now, 1, [v(0), src(usb)]), [true, true], 'VOX on now, off in the file: its own tick still');
+    assert.deepEqual(auto(now, 0, [src(usb), { item: 0x126, label: 'Base / VOX_EN', value: 1, text: 'ON' }]), [true, true], 'an old file\'s VOX');
+    assert.deepEqual(auto(now, 0, [src(usb)]), [true, false], 'VOX off: a TX setting like the others');
+    assert.deepEqual(auto(now, 0, [src(usb), v(0)]), [true, false]);
+  }
+  assert.deepEqual(auto(3, 1, [src(0)]), [true, false], 'away from USB');
+  assert.deepEqual(auto(0, 1, [src(2)]), [true, false], 'a line input: VOX doesn\'t hear it');
+});
+
+test('every row of the table that speaks of sending or keying is sorted: by itself, or not', () => {
+  // read one by one, 24 Dec 2026: none of these can start a transmission
+  const NOT = ['Key labels', 'Key light', 'Meter', 'TX carrier colour', 'TX meter', 'Knobs follow TX', 'Key beep', 'Beep pitch', 'Volume', 'TX bass', 'TX treble',
+    'TX EQ 500 Hz', 'TX EQ 1 kHz', 'TX EQ 2 kHz', 'SAM fade leveler', 'Keyer mode', 'Sidetone level', 'Mode', 'JS8 INFO text', 'Koch trainer', 'CW on Mode', 'Digital on Mode',
+    'USB to the PC', 'Crypt', 'Key slot', 'Hop', 'Hop pattern', 'A-CALL delay', 'Broadcast FM', 'Screen sleep', 'TX compressor', 'CW speed', 'Keyer weight', 'Satellite tracking'];
+  const kinds = new Set([1, 2, 3, 6]);
+  const left = Table.rows.filter(r => kinds.has(r[2]) && !(r[3] & 2) && /transmit|\bsend|\bsent\b|\bTX\b|\bkey|\bPTT\b|repl(y|ies)|control at once/i.test(r[4] + ' ' + r[12]))
+    .map(r => r[4]).filter(l => !AUTO_ROWS.includes(l) && !NOT.includes(l) && !/^Slot [1-8] (on|text)$/.test(l));
+  assert.deepEqual(left, [], 'a new row: can it make the radio transmit by itself? Then settings.js STARTS_TX and AUTO_ROWS, else NOT');
+});
+
+test('the import page: a tick of its own for each TX row, and no file word in the list', () => {
+  const ui = require('node:fs').readFileSync(require('node:path').join(__dirname, '../settings-ui.js'), 'utf8');
+  assert.match(ui, /c\.auto \? ' \(TX: can transmit by itself/);
+  assert.equal(ui.split('c.tx && !c.own').length, 3, '"Tick the other TX settings too" shows for, and ticks, only rows without a tick of their own');
+  assert.match(ui, /settings\.restore\(session, plan, c => !!c\.ticked\)/);
+  assert.match(ui, /\$\('set-plan-tx'\)\.checked = false/);
+});
