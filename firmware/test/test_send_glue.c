@@ -1252,7 +1252,7 @@ static void give_up(int n, const char *to, int ago)
         memset(&join.b[k], 0, sizeof join.b[k]);
         join.b[k].used = join.b[k].first = true;
         join.b[k].hz = (uint16_t)(400 + 70 * k);
-        join.b[k].last = js8_slot_of(JS8_NORMAL, (int64_t)now_ms) - ago;
+        join.b[k].last = js8_slot_of(JS8_NORMAL, t_now) - ago;
         snprintf(join.b[k].m.from, sizeof join.b[k].m.from, "K%d%cBC", k % 10, 'A' + k / 10);
         snprintf(join.b[k].m.to, sizeof join.b[k].m.to, "%s", to);
         snprintf(join.b[k].m.text, sizeof join.b[k].m.text, "HALF");
@@ -1352,6 +1352,30 @@ static void test_js8_heard_slots(void)
     link_stuck = false;
     hear(1);
     CHECK(msg_pushes == p4 + 6 && q_lost == l4 && !qn && st.ninbox == 6 && msgs == m4 + 6, "the link takes again: %d of 6 sent, %u lost, %d in the inbox", msg_pushes - p4, q_lost - l4, st.ninbox);
+    /* 30 under way and one more begins: the one pushed out for it is told, in the tables and to the links */
+    n_air = 1; cut_end = 0;
+    on_air[0].from = "K9NEW"; on_air[0].text = "VE1ABC MSG MEET AT THE CLUB AT NINE TONIGHT"; on_air[0].slot = 0; on_air[0].hz = 2600.0f;
+    js8_join_init(&join);
+    snprintf(join.me, sizeof join.me, "VE1ABC");
+    give_up(30, "VE1ABC", 0);
+    st.ninbox = 0;
+    const uint32_t m5 = msgs, l5 = q_lost;
+    const int p5 = msg_pushes;
+    hear(2);
+    CHECK(msgs == m5 + 1 && msg_pushes == p5 + 1 && q_lost == l5 && st.ninbox == 1 && st.inbox[0].lost && !strcmp(st.inbox[0].text, "HALF..."),
+          "a 31st begins: %u told, %d to the links, %d in the inbox, '%s'", msgs - m5, msg_pushes - p5, st.ninbox, st.ninbox ? st.inbox[0].text : "");
+    /* the link stuck again, all 30 given up on and waiting for it: new ones still have room, and none is told twice */
+    give_up(30, "VE1ABC", 6);
+    st.ninbox = 0;
+    link_stuck = true;
+    const uint32_t m6 = msgs;
+    hear(7);
+    CHECK(msgs == m6 + 31 && st.ninbox == JS8_INBOX_N && !strcmp(st.inbox[JS8_INBOX_N - 1].from, "K9NEW") && !st.inbox[JS8_INBOX_N - 1].lost,
+          "30 wait for a stuck link and a new one is sent: %u told, the last in the inbox '%s' '%s'", msgs - m6, st.inbox[st.ninbox - 1].from, st.inbox[st.ninbox - 1].text);
+    link_stuck = false;
+    js8_join_init(&join);
+    snprintf(join.me, sizeof join.me, "VE1ABC");
+    qn = 0;
     replies_a_decode();
     pmr171_ft8_mode = 0;
     pass(50);

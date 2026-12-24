@@ -724,9 +724,20 @@ static void test_inbox_lost(void)
     whole = 0;
     for (int i = 0; i < 13; i++) { snprintf(t, sizeof t, "WHOLE %d", i); whole += inbox_at(&st, t) >= 0; }
     CHECK(whole == 13 && st.ninbox == JS8_INBOX_N, "13 whole ones: %d left of them, %d in all", whole, st.ninbox);
+    /* a station with two there: its older one goes, not its newer nor the oldest one of all, another's */
+    inbox_put(&st, "W3GHI", "F...", true, 52);          /* E... goes: W3GHI's own */
+    CHECK(inbox_at(&st, "E...") < 0 && inbox_at(&st, "F...") >= 0, "W3GHI's own goes");
+    inbox_put(&st, "W3GHI", "G...", true, 53);
+    js8_station_init(&st, "KN4CRD", "EM73");
+    inbox_put(&st, "K2DEF", "A...", true, 0);
+    inbox_put(&st, "K1ABC", "B...", true, 1);
+    inbox_put(&st, "K1ABC", "C...", true, 2);
+    for (int i = 0; i < 13; i++) { snprintf(t, sizeof t, "WHOLE %d", i); inbox_put(&st, "W1AW", t, false, 3 + i); }
+    inbox_put(&st, "K1ABC", "D...", true, 50);
+    CHECK(inbox_at(&st, "B...") < 0 && inbox_at(&st, "A...") == 0 && inbox_at(&st, "C...") == 1 && inbox_at(&st, "D...") == JS8_INBOX_N - 1, "of a station's two the older goes");
     /* a whole one takes the oldest's place, as before */
     inbox_put(&st, "K1ABC", "WHOLE 13", false, 52);
-    CHECK(inbox_at(&st, "WHOLE 0") < 0 && inbox_at(&st, "WHOLE 13") == JS8_INBOX_N - 1, "a whole one takes the oldest's place");
+    CHECK(inbox_at(&st, "A...") < 0 && inbox_at(&st, "WHOLE 0") == 1 && inbox_at(&st, "WHOLE 13") == JS8_INBOX_N - 1, "a whole one takes the oldest's place");
 }
 
 /* a message given up on is told late: it doesn't set back when its station was last heard, nor its SNR and offset */
@@ -817,6 +828,17 @@ static void test_checked(bool show)
         js8_station_init(&st, "KN4CRD", "EM73");
         st.set.autoreply = JS8_A_ACK;
         CHECK(js8_station_heard(&st, &m, 1000, reply, sizeof reply) == (m.cmd == js8_cmd_find(" MSG") && !m.lost), "%s: ACK only when it isn't damaged", R[i].what);
+    }
+    /* a "?" in a frame before the last one: it can't be checked, so it isn't damaged either */
+    {
+        struct js8_join j; js8_join_init(&j);
+        struct js8_msg m;
+        const struct js8_frame f = { .kind = JS8_K_DIRECTED, .i3 = JS8_I3_FIRST, .from = "K1ABC", .to = "KN4CRD", .cmd = js8_cmd_find(" MSG"), .num = JS8_NO_NUM },
+            d = { .kind = JS8_K_DATA_JSC, .text = "MEET AT ? ", .blank = true, .cmd = -99, .num = JS8_NO_NUM }, e = { .kind = JS8_K_DATA_JSC, .i3 = JS8_I3_LAST, .text = "AT NINE 5KD", .cmd = -99, .num = JS8_NO_NUM };
+        int done = js8_join_add(&j, &f, &(struct js8_rx){ .hz = 1500, .slot = 100 }, &m);
+        done += js8_join_add(&j, &d, &(struct js8_rx){ .hz = 1500, .slot = 101 }, &m);
+        done += js8_join_add(&j, &e, &(struct js8_rx){ .hz = 1500, .slot = 102 }, &m);
+        CHECK(done == 1 && m.blank && !m.lost && !strcmp(m.text, "MEET AT ? AT NINE 5KD"), "a word not on the list in the middle: '%s', damaged %d", m.text, m.lost);
     }
     /* the longest text the radio takes still gets its three */
     struct js8_air a[24];
