@@ -432,8 +432,15 @@ static uint32_t tell_b(uint32_t hz)
 }
 
 /* am-level: the mode a program just set by CAT (0x0A) holds through the next frequency it sets (0x09), onto a new band too,
- * whose sideband (or the air band's AM) would else be picked. Not once the mode, the band or the VFO was changed since */
-static uint32_t cat_kept, cat_kept_band;   /* the demod + 1, 0 none, and the band it was set on */
+ * whose sideband (or the air band's AM) would else be picked. Not once the mode, the band, the VFO or the dial was changed
+ * since, even back again: looked at each pass of the main loop (am-level-2) */
+static uint32_t cat_kept, cat_kept_band, cat_kept_hz;   /* the demod + 1, 0 none, the band and the dial it was set on */
+static bool cat_kept_now(void)
+{
+    if (cat_kept != ts.dmod_mode + 1u || cat_kept_band != ts.band->band_mode || cat_kept_hz != df.tune_new)
+        cat_kept = 0;
+    return cat_kept != 0;
+}
 
 static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
 {
@@ -448,7 +455,7 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
         const uint32_t f = act - freq_delta();
         oth_chan = Pmr171ChanUi_RemoteSet(f);   /* scan-remote-stop: a running scan ends */
         if (f != df.tune_new) {
-            const bool keep = cat_kept == ts.dmod_mode + 1u && cat_kept_band == ts.band->band_mode;
+            const bool keep = cat_kept_now();
             cat_kept = 0;
             Pmr171ChanUi_FreqMoved(df.tune_new, f);   /* chan-txoff (review-251 F3): no channel's frequency */
             if (ts.flags1 & FLAGS1_CAT_IN_SANDBOX) {
@@ -504,6 +511,7 @@ static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
     if (ts.dmod_mode == Pmr171Cat_ModeDemod(s.mode) && (ts.dmod_mode != was || other_vfo()->decod_mode == oth_was)) {
         cat_kept = ts.dmod_mode + 1u;
         cat_kept_band = ts.band->band_mode;
+        cat_kept_hz = df.tune_new;   /* after the mode: CW's shift moves the dial */
     }
 }
 
@@ -1424,6 +1432,7 @@ void CatDriver_HandleProtocol(void)
     pass_ms = HAL_GetTick();
     Pmr171Pll_Poll();      /* a gain change held through TX */
     Pmr171Cat_Init();
+    (void)cat_kept_now();  /* a mode set by CAT holds no longer than the dial stays */
 #ifdef PMR171_BOARD
     Pmr171Chan_Poll();     /* a channel save that waited for TX to end */
     Pmr171Bt_Poll();       /* the Bluetooth module: probe, set-up, USART1 stream */

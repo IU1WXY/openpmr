@@ -79,6 +79,16 @@ static void test_mode_then_freq(void)
     CHECK(tune_calls == 1 && keeps == 0);
     FRESH(); glue_set_mode(77, 1); glue_set_freq(7150000u, 0);                       /* no mode of the radio's */
     CHECK(tune_calls == 1 && keeps == 0);
+    /* am-level-2: the dial or the band moved by hand since, and back: seen by the main loop's passes in between */
+    FRESH(); glue_set_mode(1, 1); (void)cat_kept_now(); (void)cat_kept_now(); glue_set_freq(7150000u, 0);
+    CHECK(keeps == 1);                                                               /* passes with no move */
+    FRESH(); glue_set_mode(1, 1); df.tune_new += 100u; (void)cat_kept_now(); df.tune_new -= 100u; glue_set_freq(7150000u, 0);
+    CHECK(tune_calls == 1 && keeps == 0);
+    FRESH(); glue_set_mode(1, 1); df.tune_new = 7100000u; band_now.band_mode = 1; (void)cat_kept_now();
+    df.tune_new = 14200000u; band_now.band_mode = 5; glue_set_freq(7150000u, 0);
+    CHECK(tune_calls == 1 && keeps == 0);
+    FRESH(); glue_set_mode(1, 1); df.tune_new += 100u; glue_set_freq(7150000u, 0);   /* moved in the same pass */
+    CHECK(tune_calls == 1 && keeps == 0);
 }
 
 int main(void)
