@@ -663,7 +663,7 @@ def test_stock_match_and_the_last_sector(listed):
     assert fu.stock_match(S377) == (6, "made-up V3.7.7", S377)
     assert fu.stock_match(S372 + b"\xff" * (9 * SECTOR - len(S372)))[1] == "made-up V3.7.2"     # a copy of sectors 1-9
     assert fu.stock_match(b"\0" * SECTOR + S372 + b"\xff" * (fu.DUMP - SECTOR - len(S372)))[2] == S372   # a whole flash read
-    assert fu.stock_match(S372[:-1]) is None and fu.stock_match(S372[:-1] + b"x") is None and fu.stock_match(image()) is None
+    assert fu.stock_match(S372[:-1]) is None and fu.stock_match(S372[:-1] + bytes([S372[-1] ^ 1])) is None and fu.stock_match(image()) is None
     assert not fu.check_image(S377)[0] and "past sector 9" in fu.check_image(S377)[2][0]
     assert fu.check_image(S377, fu.stock_end(6))[0] and fu.stock_end(6) == 0x08180000 and fu.stock_end(3) == fu.APP_END
     over = fu.check_image(stock_file(11 * SECTOR + 32), fu.stock_end(6))
