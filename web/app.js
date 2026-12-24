@@ -426,8 +426,13 @@
     if (!V || !session || !control()) return false;
     while (busy) await new Promise(r => setTimeout(r, 20));   // a frequency still going out belongs to the VFO it was tuned on
     if (!session || !control()) return false;
+    busy = true;   // and one tuned from here on waits for the answer: it is reckoned from a dial that may be the other VFO's
     let ok = false;
     try { state = await session.vfo(V.request(what, value)); ok = true; } catch (e) { say(e.message); }
+    busy = false;
+    if (what === 'swap' && wanted) delete wanted.rx_hz;
+    if (wanted && (!session || !control() || !Object.keys(wanted).length)) wanted = null;
+    if (wanted) setState({});
     showState(); showVfo(true);
     return ok;
   }

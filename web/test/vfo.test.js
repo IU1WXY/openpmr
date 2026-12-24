@@ -66,3 +66,68 @@ test('the demo radio takes VFO_CTL as the radio does: swap and back, copy, split
   r.keyed = true;
   assert.deepEqual([ask('swap')[0], got[0][1].code], [O.T.ERROR, O.Err.BUSY]);
 });
+
+// app.js's own setState, tune and vfo, cut out by name and run over the real Session, on a stand-in radio with two VFOs
+// that answers when told to
+function dial(opts) {
+  const fs = require('node:fs'), path = require('node:path'), L = require('../link.js');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const cut = head => { const i = src.indexOf('\n  ' + head); assert.ok(i > 0, head); return src.slice(i, src.indexOf('\n  }\n', i) + 5); };
+  const make = new Function('window', 'session', 'O', 'ui', 'state0', 'log', 'may', `
+    let state = state0, busy = false, wanted = null, stepDown = 0;
+    const control = () => may.on, showState = () => {}, showVfo = () => {}, sayPower = () => {}, say = t => log.push(t), fmtHz = h => String(h);
+    ${cut('function setState(fields)') + cut('function tune(dir)') + cut('async function vfo(what, value)')}
+    return { setState, tune, vfo, get state() { return state; }, get left() { return [busy, wanted]; } };`);
+  const r = { vfos: [14200000, 7100000], filter: 2400, cur: 0, held: [], seen: [], refuse: false };
+  const dec = new O.Decoder();
+  const st = () => ({ rx_hz: r.vfos[r.cur], tx_hz: r.vfos[r.cur], mode: 1, flags: r.cur ? 4 : 0, filter_hz: r.filter, power_dw: 50, power_step: 1, step_flags: 0, rit_hz: 0, xit_hz: 0 });
+  const s = new L.Session({ write(b) {
+    for (const fr of dec.feed(b, 0)) r.held.push(() => {
+      const f = O.decodePayload(fr.type, fr.payload);
+      r.seen.push(O.NAMES[fr.type]);
+      if (r.refuse && fr.type === O.T.VFO_CTL) { s.feed(O.encode(O.T.ERROR, fr.seq, { code: O.Err.BUSY, about_type: fr.type, about_seq: fr.seq, detail: 0 })); return; }
+      if (fr.type === O.T.VFO_CTL && f.action === 0) r.cur ^= 1;
+      if (fr.type === O.T.VFO_CTL && f.action === 3) r.vfos[r.cur ^ 1] = r.vfos[r.cur];
+      if (fr.type === O.T.STATE_SET) { if (f.rx_hz !== undefined) r.vfos[r.cur] = f.rx_hz; if (f.filter_hz !== undefined) r.filter = f.filter_hz; }
+      s.feed(O.encode(O.T.STATE, fr.seq, st()));
+    });
+    return Promise.resolve();
+  } });
+  s.connected = true; s.radio = { caps: 0xFFFFFFFF, caps2: 0 }; s.access = 2;
+  const log = [], may = { on: true }, ui = { step: { value: '1000' }, freq: { value: '' } };
+  const a = make({ OprotoVfo: V }, s, O, ui, st(), log, may);
+  const settle = () => new Promise(ok => setTimeout(ok, 30));   // past vfo()'s own 20 ms look at a frequency on its way
+  const answer = async () => { await settle(); while (r.held.length) { r.held.shift()(); await settle(); } };
+  return { a, r, log, may, settle, answer };
+}
+
+test('a tuning step right after A/B, before the radio has answered, never lands on the other VFO', async () => {
+  const d = dial();
+  const p = d.a.vfo('swap');
+  await d.settle();
+  d.a.tune(1); d.a.tune(1);                        // reckoned from VFO A's dial
+  d.a.setState({ filter_hz: 1800 });               // the filter is wished all the same
+  await d.answer(); assert.equal(await p, true);
+  await d.answer();
+  assert.deepEqual([d.r.vfos, d.r.filter, d.r.seen], [[14200000, 7100000], 1800, ['VFO_CTL', 'STATE_SET']]);
+  assert.deepEqual(d.a.left, [false, null]);
+  d.a.tune(1); await d.answer();                   // and from the answer on, B is tuned from B
+  assert.deepEqual(d.r.vfos, [14200000, 7101000]);
+});
+
+test('A=B, split and the offsets keep the VFO: a step made meanwhile goes out after them; a refusal or lost control leaves the dial free', async () => {
+  let d = dial(), p = d.a.vfo('copy');
+  await d.settle(); d.a.tune(1);
+  await d.answer(); await p; await d.answer();
+  assert.deepEqual([d.r.vfos, d.r.seen], [[14201000, 14200000], ['VFO_CTL', 'STATE_SET']]);
+  d = dial(); d.r.refuse = true; p = d.a.vfo('swap');
+  await d.settle(); d.a.tune(1);
+  await d.answer(); assert.equal(await p, false);
+  assert.deepEqual([d.log.length, d.a.left], [1, [false, null]]);
+  d.a.tune(1); await d.answer();
+  assert.deepEqual(d.r.vfos, [14201000, 7100000]);
+  d = dial(); p = d.a.vfo('split', true);
+  await d.settle(); d.a.tune(1); d.may.on = false;
+  await d.answer(); await p; await d.answer();
+  assert.deepEqual([d.r.seen, d.a.left], [['VFO_CTL'], [false, null]], 'control gone: nothing kept to go out later');
+});
