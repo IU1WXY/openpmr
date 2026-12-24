@@ -185,6 +185,7 @@ fn a_mode_set_holds_through_the_next_frequency() {
     assert_eq!(mode_after(&["F 7150000", "M USB 0"], same), "USB");
     // only the next one; the frequency it is on already is none
     assert_eq!(mode_after(&["M USB 0", "F 7150000", "F 3700000"], same), "LSB");
+    assert_eq!(mode_after(&["M USB 0", "F 14100000", "F 7150000"], same), "LSB");
     assert_eq!(mode_after(&["M USB 0", "F 14074000", "F 7150000"], same), "USB");
     // not once the mode, the band or the VFO was changed since; a dial turned within the band changes nothing
     assert_eq!(mode_after(&["M USB 0", "F 7150000"], |s| s.rx_hz = Some(14_250_000)), "USB");
