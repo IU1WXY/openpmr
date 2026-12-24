@@ -8,9 +8,11 @@ Branch `aprs-better` from master 4d5ba482d. Code: 414687eeb (filters, 9 slicers)
 - `afsk_demod_packet` sets it up in the caller's fixed RAM. 300 baud and 48 kHz keep three slicers and the old low pass, and DSC is unchanged. `hdlc_multi` runs nine deframers and gives a frame once. The file has no CMSIS calls, so none were added. No Dire Wolf code was copied. The band-pass's length and width are Dire Wolf's.
 
 ## Before, after and Dire Wolf 1.7
+Two Dire Wolf columns, both run with its test tool `atest`. "Dire Wolf, `A+`" is the program as people run it: with no profile set, Dire Wolf 1.7 starts a 1200 baud channel in `A+` (the review ran it and read its start-up line). "`atest`, one slicer" is the test tool with no profile given; the program itself does not start that way.
+
 Frames right of 100 at each level, the same 48 kHz audio for all four, through `decrx`. SNR in 2500 Hz; FM rows give the carrier over the noise in 10 kHz, through a model of the radio's FM demodulator ("none": sent flat, so the radio's de-emphasis leaves the high tone weak). `half` in dB, lower is better.
 
-| Condition (levels, dB) | before | after | Dire Wolf | `-P A+` | half point: before / after / Dire Wolf / `-P A+` |
+| Condition (levels, dB) | before | after | `atest`, one slicer | Dire Wolf, `A+` | half point: before / after / one slicer / `A+` |
 |---|---|---|---|---|---|
 | level tones (4, 5, 6, 7, 8) | 0 / 0 / 3 / 39 / 80 | 2 / 12 / 51 / 91 / 99 | 0 / 3 / 15 / 58 / 89 | 0 / 1 / 21 / 77 / 96 | 7.3 / 6.0 / 6.8 / 6.5 |
 | high tone 6 dB down (7, 8, 9, 10, 11, 12) | 0 / 3 / 23 / 52 / 85 / 90 | 4 / 40 / 77 / 94 / 100 / 99 | 0 / 9 / 38 / 63 / 93 / 97 | 2 / 18 / 61 / 86 / 100 / 100 | 9.9 / 8.3 / 9.5 / 8.7 |
@@ -21,7 +23,7 @@ Frames right of 100 at each level, the same 48 kHz audio for all four, through `
 | level, clock 50 ppm (5, 6, 7, 8) | 0 / 5 / 33 / 74 | 14 / 60 / 93 / 99 | 2 / 20 / 60 / 76 | 5 / 31 / 76 / 91 | 7.4 / 5.8 / 6.8 / 6.4 |
 | level, tuned 20 Hz off (5, 6, 7, 8) | 0 / 4 / 29 / 77 | 9 / 57 / 86 / 100 | 1 / 22 / 48 / 80 | 2 / 28 / 63 / 91 | 7.4 / 5.9 / 7.1 / 6.6 |
 
-- Never behind master or Dire Wolf as it ships at any level. Behind `-P A+` by one frame of 100 in three cells where both hear 98 or more (high tone down at 12 dB, up at 10 dB, FM flat at 10 dB). "none" for FM flat: already past half at 8 dB, the lowest level run.
+- Level with or ahead of Dire Wolf as people run it, except one frame of 100 behind in three cells where both hear 98 or more (high tone down at 12 dB, up at 10 dB, FM flat at 10 dB). Never behind master or the one-slicer run at any level. "none" for FM flat: already past half at 8 dB, the lowest level run.
 - No wrong frame and no frame given twice, by any of the four. Over FM with pre-emphasis the gain is 0.2 dB; why it is smaller there was not traced.
 - 100 frames a cell, so about 5 frames either way is chance (one sigma, near half). The four share each cell's sound, which makes their differences surer than that. No fading rows.
 
