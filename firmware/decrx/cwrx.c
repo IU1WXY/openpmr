@@ -161,9 +161,9 @@ static void path_print(struct cwrx *d, uint32_t t, bool all)
 {
     uint8_t out[40]; unsigned no = 0;
     const bool new = !all && d->lock < 0.5f; const int32_t half = (int32_t)(0.5f * d->u);
-    /* a new station's wait is no longer than leaves room for its first character, 20 dits, in what is kept */
-    const float ask = fminf(LATER_ASK / (float)d->m, (float)(CWRX_RING - 80u) - 20.0f * d->u);
-    const uint32_t wait = all ? 0u : (uint32_t)(new ? fmaxf(LATER_NEW * d->u, ask) : LATER * d->u), least = t > CWRX_RING - 80u ? t - (CWRX_RING - 80u) : 0u;
+    /* a new station's wait, all of it, is no longer than leaves room for its first character, 19 dits at most, in what is kept */
+    const float room = fmaxf(0.0f, (float)(CWRX_RING - 80u) - 21.0f * d->u), ask = fminf(fmaxf(LATER_NEW * d->u, LATER_ASK / (float)d->m), room);
+    const uint32_t wait = all ? 0u : (uint32_t)(new ? ask : LATER * d->u), least = t > CWRX_RING - 80u ? t - (CWRX_RING - 80u) : 0u;
     uint32_t at = t, end = 0, good = 0;  /* end: the character's last mark's, 0 when none is under way; good: the last one printed */
     uint8_t code = 0; bool gap = d->gp[AT(t)] > d->mk[AT(t)];
     float du = 0.0f, db = 0.0f, su = 0.0f, sb = 0.0f; unsigned n = 0, sn = 0;
@@ -214,7 +214,7 @@ __attribute__((noinline)) static float reach(const struct cwrx *d, const float *
     const unsigned by = u > 16.0f ? 2u : 1u; unsigned to = (unsigned)(hi * u + b); float best = NEVER;
     if (to > t) to = t;
     *how = 0;
-    for (unsigned k = (unsigned)(lo * u + b) + 1u; k <= to; k += by) {
+    for (unsigned k = (unsigned)fmaxf(0.0f, lo * u + b) + 1u; k <= to; k += by) {
         const float says = s - d->s[(t - k) % CWRX_SUMS]; float x = from[AT(t - k)] - cost(((float)k - b) * per, spread);
         x = mark ? x + says : x - says;
         if (ends) x -= ending(d, t - k);
@@ -277,7 +277,9 @@ static void path_in(struct cwrx *d, float i, float q)
     if (d->nq < 100u) d->nq++;
 }
 void cwrx_flush(struct cwrx *d) { if (d->rd > 1u) path_print(d, d->rd - 1u, true); cwrx_drop(d); }
-void cwrx_drop(struct cwrx *d) { path_start(d); d->mt = 0; d->sum = 0.0f; d->nel = 0; d->word = false; }
+/* the next station may be another, at another speed: this one's marks are forgotten, as after a pause */
+static void next_station(struct cwrx *d) { d->nrun = d->prun = d->scan = 0; d->due = false; d->lock = 0.0f; }
+void cwrx_drop(struct cwrx *d) { path_start(d); d->mt = 0; d->sum = 0.0f; d->nel = 0; d->word = false; next_station(d); }
 
 void cwrx_set_pitch(struct cwrx *d, float pitch_hz) { textrx_nco_set(&d->nco, pitch_hz, (float)TEXTRX_FS); }
 
@@ -379,7 +381,7 @@ static void step(struct cwrx *d, float i, float q)
         run_ended(d, d->mark ? (float)len : -(float)len);
         d->mark = d->raw; d->run = d->pend; d->pend = 0;
     }
-    if (!d->mark && (float)d->run > fmaxf(10.0f * dits(d), PAUSE)) { d->nrun = d->prun = d->scan = 0; d->due = false; d->lock = 0.0f; }
+    if (!d->mark && (float)d->run > fmaxf(10.0f * dits(d), PAUSE)) next_station(d);
     if (!d->mark) {
         if (d->nel && (float)d->run >= 2.0f * d->dit) end_char(d);
         if (d->word && (float)d->run >= 5.0f * d->dit) { if (by_threshold(d)) d->out(d->user, ' '); d->word = false; }
