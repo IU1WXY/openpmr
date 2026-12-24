@@ -301,6 +301,14 @@ static void plugged(void)
         }
         CHECK(!bad && next == n, "plugged in with %s down, the first report empty: %d: keys %d, the next press counts %d", h[i].name, n, bad, next);
     }
+    /* and with the main loop standing still for 700 ms before that report: no time gone by */
+    for (unsigned i = 0; i < sizeof h / sizeof *h; i++) {
+        start(); kb_in = false; pass(100); zero();
+        kb_in = true; pass(50); now_ms += 700; kb.keys[0] = h[i].u; kb.lalt = h[i].alt; pass(2500);
+        kb.keys[0] = kb.lalt = 0; pass(400); const int held = got_n;
+        zero(); kbd(h[i].u, h[i].alt, 100);
+        CHECK(!held && got_n == 1, "plugged in with %s down, the main loop still for 700 ms: keys %d, its next press %d", h[i].name, held, got_n);
+    }
     start(); kb_in = false; pass(100); text_is_open = true; zero(); kb.keys[0] = 4; kb_in = true; pass(600);
     CHECK(typed == 0, "plugged in with a letter down: %d typed", typed);
     kb.keys[0] = 0; pass(50); kb.keys[0] = 4; pass(50); kb.keys[0] = 0; pass(50); text_is_open = false;

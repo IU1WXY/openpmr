@@ -89,7 +89,7 @@ static void typed_keep(bool in)
         return;                  /* on the air the over's end drops them */
     }
 #if defined(PMR171_CAT) && !defined(PMR171_RX_ONLY)
-    if (Pmr171CwText_Busy())     /* a button's or a program's text is in the queue too */
+    if (Pmr171CwText_InQueue())  /* a button's or a program's text is in the queue too */
     {
         return;
     }
@@ -202,7 +202,7 @@ static void cw_text(void)
 }
 #endif
 
-static void escape(void)
+static void stop_any(void)       /* TAB's over, or any send; nothing when nothing sends */
 {
 #ifndef PMR171_RX_ONLY
     if (RadioManagement_KeyboardHolds())
@@ -214,6 +214,11 @@ static void escape(void)
         (void)stop_send();
     }
 #endif
+}
+
+static void escape(void)
+{
+    stop_any();
     ukb.n = 0;
     typed_in = 0;
     DigiModes_TxBufferReset();
@@ -236,7 +241,7 @@ static void back(void)           /* BACKSPACE: the last letter typed goes, unles
     else if (is_demod_rtty() || is_demod_psk())
     {
 #if defined(PMR171_CAT) && !defined(PMR171_RX_ONLY)
-        if (Pmr171CwText_Busy() == 0)   /* a text a button or a program sends: its letters, not the keyboard's */
+        if (Pmr171CwText_InQueue() == 0)   /* a text a button or a program sends: its letters, not the keyboard's */
 #endif
         {
             (void)DigiModes_TxBufferBack();
@@ -278,6 +283,17 @@ static const char *letter(char c)
     }
     return room ? NULL : "No room for more text";
 }
+
+/* The clock a report's age is counted by (UKB_SETTLE_MS): the main loop's passes, 10 ms each at most. While the loop stands
+ * still no report is read, so that time says nothing of when a key went down */
+static uint32_t loop_clock(void)
+{
+    static uint32_t last, clock;
+    const uint32_t now = HAL_GetTick(), gone = now - last;
+    last = now;
+    clock += gone < 10u ? gone : 10u;
+    return clock;
+}
 #endif
 
 const char *Pmr171UsbKbd_Poll(void)
@@ -299,23 +315,29 @@ const char *Pmr171UsbKbd_Poll(void)
         return NULL;
     }
     typed_keep(true);
+    const uint32_t now = loop_clock();
     HID_KEYBD_Info_TypeDef *k = USBH_HID_GetKeybdInfo(&hUsbHostHS);
     if (k != NULL)                             /* NULL: no new report */
     {
         uint8_t fresh[UKB_KEYS];
-        const unsigned n = ukb_report(&ukb, k->keys, fresh, HAL_GetTick());
+        const unsigned n = ukb_report(&ukb, k->keys, fresh, now);
         for (unsigned i = 0; i < n; i++)
         {
             const ukb_act_t a = ukb_key(k->keys[fresh[i]], k->lalt || k->ralt);
 #ifdef PMR171_CAT
-            /* the update's 5 s notice: any key cancels it, as any of the radio's does, and does nothing else; ESC still
-             * stops a send. The arrows get there through the key scan */
+            /* the update's 5 s notice: any key cancels it, as any of the radio's does. A send that began inside
+             * them is stopped by the same press of a key that stops one without it; nothing else is done. The arrows get
+             * there through the key scan */
             if (Pmr171Update_NoticeUp() && !(ukb.held && a.kind == UKB_NONE))
             {
                 (void)Pmr171Update_Key(UK_MENU, 0, 0);
                 if (a.kind == UKB_ESC)
                 {
                     escape();
+                }
+                else if (a.kind == UKB_TX || a.kind == UKB_KEY || a.kind == UKB_ACALL)
+                {
+                    stop_any();
                 }
                 break;
             }
