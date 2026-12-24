@@ -8,7 +8,7 @@ One list of what works in part, what is coming and what is for a later version, 
 |---|---|
 | Power and the radio's power meter | The watts come from a curve measured on one radio, so yours may differ. Steps are not watts. SSB with voice, AM and DIGI haven't been measured at full power. ([5](05-transmitting.md)) |
 | SWR reading | The radio's SWR reads high into a good load, and the scale doesn't change SWR. The SWR trip has been seen once, on 60 m at an SWR of 4. ([6](06-protections.md)) |
-| FM on 10 m from 28 MHz | About 15 W or more at any step, and below about 10 W a weaker signal at half your frequency can go out too. ([5](05-transmitting.md)) |
+| FM on 10 m from 28 MHz | About 15 W or more at any step. In any mode on 10 m, weaker signals far from your frequency can go out too. ([5](05-transmitting.md)) |
 | Receive | The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. Some frequencies show birdies, and the waterfall shows marks while you tune. ([9](09-troubleshooting.md)) |
 | Settings app | Seen on a radio, with drawing faults on some screens. The rows new in test.13 are built, not seen. ([4](04-settings.md)) |
 | Digital modes | PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 have decoded real signals on the radio, receive only; sending them on the radio has not been tried, JS8 messages written on the radio's own keys included. Those keys type no accented letters, and the text INFO sends is yours to write in Settings, Modes. CW heard nothing in that run, and RTTY, PSK31 and APRS were not run. The JS8 word list stops at 15,600 words and the grid squares; any other word shows as "?". ([7](07-modes-and-apps.md)) |
