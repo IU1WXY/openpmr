@@ -21,6 +21,7 @@
 #include "oproto.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_ft8_glue.h"
+#include "pmr171_uimodes_glue.h"
 #include "pmr171_gps_glue.h"
 #ifndef PMR171_RX_ONLY
 #include "audio_driver.h"
@@ -36,8 +37,7 @@
 #include "pmr171_olivia_glue.h"
 #include "pmr171_wspr_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 
-#define FT8_SLICE   1u          /* candidates a pass after the search: host 1.4 ms at most (test_ft8 test_sliced);
-                                   the search runs FX_SEARCH_ROWS rows a pass (test_search) */
+#define FT8_SLICE   (2u * 400000u)   /* decode steps (fx_dec.c) go on this long a pass, CPU cycles: 2 ms at 400 MHz, then the one under way ends */
 #define FT8_DRAIN   2048u       /* samples a pass at most: 170 ms at 12 kHz */
 #define FT8_PART    400u        /* FT8_LIST line bytes a frame */
 
@@ -74,6 +74,8 @@ static volatile bool tap_on;
 static volatile uint32_t tap_rate, tap_seen;
 
 /* the list being sent, a part a pass */
+static int part_n = -1;                 /* decodes told after the first pass of the slot being decoded; -1 before it */
+static int64_t part_slot;               /* that slot: one given up for the next never says it ended */
 static bool list_pending;
 static int list_i;
 static uint32_t list_gen;   /* lists done: the FT8 screen redraws on a new one */
@@ -400,6 +402,8 @@ static void ft8_open(uint8_t mode, uint32_t rate)
     struct fx_cfg c;
     enum arena_rc rc;
     fx_cfg_default(&c, mode == 2u ? FX_FT4 : FX_FT8, rate);
+    c.parts = true;                                 /* the first pass's list at once: a send waits for it, not for the rest */
+    part_n = -1;
     E = fx_open(&A, &c, &rc);
     if (!E) { fail_mode = mode; fail_rate = rate; return; }       /* not tried again until either changes */
     fail_mode = 0;
@@ -591,23 +595,45 @@ void Pmr171Ft8_Tick(void)
         fx_feed(E, blk, got, t);
     }
     if (!tx && (fx_poll(E, (int64_t)now, NULL) & FX_EV_DECODE)) {
+        if (fx_list_slot(E) != part_slot) {         /* another slot's decode: what a slow link hasn't had of the last list is gone */
+            part_slot = fx_list_slot(E);
+            part_n = -1;
+            list_pending = false;
+        }
 #ifndef PMR171_RX_ONLY
-        dec_busy = true;
+        dec_busy = part_n < 0;
 #endif
+        char call[17];
+        Pmr171Ft8_StationText(call, sizeof call);
+        call[strcspn(call, " ")] = 0;
+        fx_keep(E, call, Pmr171UiModes_Picked());       /* a list that is full keeps these */
         const uint32_t c0 = DWT->CYCCNT;
-        const int r = fx_decode_step(E, FT8_SLICE);
+        int r;
+        do {
+            r = fx_decode_step(E, 1);
+            const int g = fx_list_gone(E);              /* the lines after it moved up */
+            if (g >= 0 && g < part_n) part_n--;
+            if (g >= 0 && g < list_i) list_i--;
+        } while (r == FX_DECODE_MORE && DWT->CYCCNT - c0 < FT8_SLICE && (fx_poll(E, (int64_t)now, NULL) & FX_EV_DECODE));
         const uint32_t dc = DWT->CYCCNT - c0;
         if (dc > slice_max) slice_max = dc;
-        if (r >= 0) {
-            list_i = 0;
-            list_pending = true;
-            list_gen++;
+        if (r >= 0 || r == FX_DECODE_PART) {
+            int n;
+            (void)fx_list(E, &n);
+            const int had = part_n < 0 ? 0 : part_n;    /* told after the first pass; the links get what is new */
+            if (part_n < 0 || n > had) {
+                if (part_n < 0 || !list_pending) list_i = had;        /* else the first ones are still going out: on to the end */
+                list_pending = true;
+                list_gen++;
+            }
 #ifndef PMR171_RX_ONLY
             dec_busy = false;
-            int n;
-            const struct fx_decode *l = fx_list(E, &n);
-            fx_run_rx(&RUN, fx_list_slot(E), l, n);    /* the sequencer takes the other side's slots */
+            /* the sequencer takes the other side's slots, each once: the lines after the first ones only add to it */
+            const struct fx_decode *const l = fx_list(E, &n);
+            if (part_n < 0) fx_run_rx(&RUN, fx_list_slot(E), l, n);
+            else if (n > had) fx_run_rx_more(&RUN, fx_list_slot(E), l, n);
 #endif
+            part_n = r >= 0 ? -1 : n;
         }
     }
     if (list_pending) push_part();

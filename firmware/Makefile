@@ -57,8 +57,8 @@ CHS      = chanstore/chanstore.c chanstore/chanimport.c
 CST      = chansets/chansets.c
 ARN      = arena/arena.c
 WSPR     = wspr/wspr_enc.c wspr/wspr_rx.c
-FX       = ft8/fx_engine.c ft8/fx_tx.c ft8/fx_seq.c ft8/fx_ring.c ft8/fx_clock.c
-FX_H     = ft8/fx.h ft8/fx_msg.h ft8/fx_seq.h ft8/fx_ring.h ft8/fx_clock.h ft8/fx_search.h ft8/fx_run.h
+FX       = ft8/fx_engine.c ft8/fx_dec.c ft8/fx_code.c ft8/fx_tx.c ft8/fx_seq.c ft8/fx_ring.c ft8/fx_clock.c
+FX_H     = ft8/fx.h ft8/fx_msg.h ft8/fx_seq.h ft8/fx_ring.h ft8/fx_clock.h ft8/fx_dec.h ft8/fx_code.h ft8/fx_run.h
 JS8      = js8/js8_modem.c js8/js8_msg.c js8/js8_station.c
 # JS8Call (submodule, GPLv3): its tables generated into build/, nothing copied
 JS8_DIR  = third_party/js8call
@@ -288,6 +288,8 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	timeout 300 ./build/test_datac
 	timeout 300 ./build/test_wspr
 	timeout 300 ./build/test_ft8
+	timeout 120 ./build/test_fxdec
+	timeout 300 ./build/test_fxdec_san
 	timeout 120 ./build/test_sbflip
 	timeout 30 ./build/test_fxring
 	timeout 30 ./build/test_fxclock
@@ -312,7 +314,7 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	$(if $(APRSG_T),timeout 60 ./build/test_aprs_glue,@echo "aprs glue: skipped, no $(APRSG_SRC)")
 	$(if $(APRSG_T),timeout 60 ./build/test_aprs_glue_rx,@echo "aprs glue rx-only: skipped, no $(APRSG_SRC)")
 	$(if $(PTTS_T),timeout 60 ./build/test_pttstop_glue,@echo "pttstop: skipped, no $(PTTS_SRC)")
-	$(if $(SENDG_T),timeout 120 ./build/test_send_glue,@echo "send glue: skipped, no $(FT8G_SRC)")
+	$(if $(SENDG_T),timeout 300 ./build/test_send_glue,@echo "send glue: skipped, no $(FT8G_SRC)")
 	$(if $(SENDG_T),timeout 60 ./build/test_send_glue_rx,@echo "send glue rx-only: skipped, no $(FT8G_SRC)")
 	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue,@echo "cwtext glue: skipped, no $(CWG_SRC)")
 	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue_rx,@echo "cwtext glue rx-only: skipped, no $(CWG_SRC)")
@@ -723,10 +725,15 @@ ST_FORK = $(if $(wildcard $(ST_FONT)),-DST_FORK -I$(dir $(ST_FONT)) $(ST_FONT) $
 build/test_settings: settings/settings.c $(UIM) uikeys/uikeys.c test/test_settings.c | build
 	$(CC) $(CFLAGS) $(filter-out $(ST_FONT) %/pmr171_font_big.c,$^) $(ST_FORK) -o $@   # a second build has both from the dependency file
 
-build/test_uimodes: $(UIM) uikeys/uikeys.c test/test_uimodes.c | build
-	$(CC) $(CFLAGS) $^ -o $@
-build/test_uimodes_rxonly: $(UIM) uikeys/uikeys.c test/test_uimodes.c | build
-	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
+# the FT8 screen's list as the glue loads it
+FTLOAD = $(if $(wildcard $(FT8G_SRC)),build/uim_ftload.c)
+build/uim_ftload.c: $(dir $(FT8G_SRC))pmr171_uimodes_glue.c test/glue_cut.awk | build
+	grep '^#define FT_MAX' $< > $@
+	awk -f test/glue_cut.awk -v re='^static (void ft_load[(]|char ft_text|um_ft8_line_t ft_l|uint8_t ft_idx)' $< >> $@
+build/test_uimodes: $(UIM) uikeys/uikeys.c test/test_uimodes.c $(FTLOAD) | build
+	$(CC) $(CFLAGS) -DFTLOAD='"$(abspath build/uim_ftload.c)"' $(UIM) uikeys/uikeys.c test/test_uimodes.c -o $@
+build/test_uimodes_rxonly: $(UIM) uikeys/uikeys.c test/test_uimodes.c $(FTLOAD) | build
+	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -DFTLOAD='"$(abspath build/uim_ftload.c)"' $(UIM) uikeys/uikeys.c test/test_uimodes.c -o $@
 
 build/test_lights: $(LGT) test/test_lights.c | build
 	$(CC) $(CFLAGS) $^ -o $@
@@ -762,6 +769,13 @@ build/test_power: $(PWK) test/test_power.c | build
 build/test_fxclock: ft8/fx_clock.c test/test_fxclock.c ft8/fx_clock.h oproto/oproto.h | build
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@
 
+# the decoder with its state in reach; and again under the sanitizers
+FXDEC_SRC = $(ARN) $(filter-out ft8/fx_dec.c ft8/fx_engine.c,$(FX)) test/test_fxdec.c $(FTL_OBJ)
+build/test_fxdec: $(FXDEC_SRC) ft8/fx_dec.c ft8/fx_engine.c $(FX_H) | build
+	$(CC) $(CFLAGS) $(FXDEC_SRC) -o $@ -lm
+build/test_fxdec_san: $(FXDEC_SRC) ft8/fx_dec.c ft8/fx_engine.c $(FX_H) | build
+	$(CC) $(CFLAGS) -O1 -g -Wno-format-truncation -fsanitize=address,undefined -fno-sanitize-recover=all $(FXDEC_SRC) -o $@ -lm
+test: build/test_fxdec build/test_fxdec_san
 build/test_ft8: $(ARN) $(FX) test/test_ft8.c $(FTL_OBJ) $(FX_H) | build
 	$(CC) $(CFLAGS) $(filter %.c %.o,$^) -o $@ -lm
 
@@ -1259,7 +1273,7 @@ build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $
 build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src_rx.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
-build/test_send_glue: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
+build/test_send_glue: test/test_send_glue.c test/ft8_air.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src.c
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
@@ -1364,7 +1378,7 @@ build/test_js8_ui: test/test_js8_ui.c $(wildcard test/js8ui_stub/*.h) $(JS8UI_SR
 	cp $(JS8UI_SRC) build/js8ui_src.c
 	$(CC) $(CFLAGS) -Itest/js8ui_stub -Ijs8 -Iarena -Iuimodes -Iuikeys -Imainview -I$(FTL_DIR) -I$(dir $(JS8UI_SRC)) -DUI_SRC='"$(abspath build/js8ui_src.c)"' test/test_js8_ui.c $(JS8UI_LIB) -o $@ -lm
 test: build/test_js8_ui
-build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
+build/test_send_glue_rx: test/test_send_glue.c test/ft8_air.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c
 	cp $(JS8G_SRC) build/js8g_src_rx.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case_rx.c
