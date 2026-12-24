@@ -641,7 +641,7 @@ static void t_outside_read(void)
     OCHECK(strcmp(s, "SWR 6.0: no match, hold TUNE again") == 0 && out_miss == 1u, "0.2 W forward, SWR 6: a miss: %s", s);
     o_idle(); s = o_two(1.1f, 0.079f, 1.1f, 0.079f);
     OCHECK(strcmp(s, "Tune 5 W: SWR not read") == 0 && last_swr == 0u, "under 0.08 W: not read: %s", s);
-    CHECK(tun_out_swr_x100(NAN, 0.0f) == 0u && tun_out_swr_x100(1.0f, NAN) == 0u && tun_out_swr_x100(0.1f, 0.2f) == TUN_SWR_INF
+    CHECK(tun_out_swr_x100(NAN, 0.0f) == 0u && tun_out_swr_x100(1.0f, NAN) == 0u && tun_out_swr_x100(1.0f, INFINITY) == 0u && tun_out_swr_x100(0.1f, 0.2f) == TUN_SWR_INF
           && tun_swr_x100(0.24f, 0.0f) == TUN_SWR_INF && tun_swr_x100(0.25f, 0.0f) == 100u, "a failed reading: not read; the radio's own tune keeps its 0.25 W");
     /* B: the last reading judges it, whatever came before */
     o_idle(); out_miss = 1; s = o_two(6.0f, 0.3f, 1.2f, 0.24f);
