@@ -130,6 +130,32 @@ int main(void)
     cryptlink_config(&b, &cb);
     CHECK(cryptlink_recv(&b, fr, nc, o, sizeof o, &on, &kind) == CL_RX_DROP && kind == CD_RX_CLEAR_DROPPED, "sealed only: clear dropped");
     CHECK(cryptlink_recv(&b, fr, 3, o, sizeof o, &on, &kind) == CL_RX_DROP, "sealed only: a broken frame dropped");
+    /* sec-fixes-2: sealed only hands on nothing it didn't open with a held key */
+    CHECK(cryptlink_recv(&b, s, (size_t)ns, o, sizeof o, &on, &kind) == CL_RX_DROP && kind == CD_RX_UNKNOWN && on == 0u,
+          "sealed only: a key not held dropped");
+    const size_t np = mk(fr, "APZ171", "N0CALL-2", "WIDE1-1", "!4903.50N/07201.75W-a made-up position report");
+    CHECK(cryptlink_recv(&b, fr, np, o, sizeof o, &on, &kind) == CL_RX_DROP && on == 0u, "sealed only: a clear position report dropped");
+    for (unsigned v = 0; v < 256u; v++) {           /* whatever a clear text starts with, and however long */
+        for (size_t l = 1; l <= 256u; l += 15u) {
+            static uint8_t inf[AX25_INFO_MAX];
+            memset(inf, 'x', sizeof inf);
+            inf[0] = (uint8_t)v;
+            struct ax25_frame cl;
+            uint8_t cf8[400];
+            CHECK(ax25_ui(&cl, "CQ", "N0CALL-2", NULL, inf, l), "sweep: a frame");
+            const size_t cn = ax25_encode(&cl, cf8, sizeof cf8);
+            CHECK(cn && cryptlink_recv(&b, cf8, cn, o, sizeof o, &on, &kind) == CL_RX_DROP && on == 0u,
+                  "sealed only: a clear frame starting %02X, %u bytes, dropped", v, (unsigned)l);
+        }
+    }
+    (void)mk(fr, "CQ", "N0CALL-2", NULL, "clear one");
+    cf.slot = 1;
+    cryptlink_config(&a, &cf);
+    const int nh = cryptlink_send(&a, fr, nc, o, sizeof o);
+    CHECK(nh > 0 && cryptlink_recv(&b, o, (size_t)nh, o, sizeof o, &on, &kind) == CL_RX_PASS && kind == CD_RX_SEALED
+          && info_is(o, on, "clear one"), "sealed only: a held key's frame opened");
+    cf.slot = 3;
+    cryptlink_config(&a, &cf);
     b.keys.k[2].present = 1;                       /* glue-fix finding 8: Crypt off means all clear */
     s[ns - 1] ^= 1u;                               /* a held key, a failed tag */
     cb.on = 1;
