@@ -74,6 +74,7 @@ pub const LISTEN: u8 = 0;
 pub const CONTROL: u8 = 2;
 /// ACCESS reasons (oproto.js ACCESS_REASONS).
 pub const REASON_OTHER: u8 = 3;
+pub const REASON_DROPPED: u8 = 4;
 pub const REASON_GIVEN_BACK: u8 = 5;
 pub const REASON_TAKEN_BACK: u8 = 6;
 /// ERROR's listen-only code.
@@ -645,6 +646,17 @@ impl Inner {
                     }
                 }
                 if ty == t::HELLO {
+                    // The radio ends its session, control with it. What runs is stopped first: a CONTROL read in the
+                    // same pass would leave the radio nothing to notice. A guest that had the lend is told.
+                    self.unkey();
+                    if let Some((c, _)) = self.tuned_by {
+                        self.untune(c);
+                    }
+                    self.unsend(None);
+                    if let Some(Holder::Remote(r)) = self.holder.take() {
+                        self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_DROPPED]);
+                    }
+                    self.access = LISTEN;
                     self.listens.clear(); // the radio's session starts over, with every stream off
                     self.sound = Sound::Off;
                 }

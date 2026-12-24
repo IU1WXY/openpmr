@@ -1207,3 +1207,27 @@ fn a_guest_changes_the_radios_streams_only_with_the_lend_and_the_page_is_told() 
     radio.serve(&hub);
     assert_eq!((told(&page), page.count(t::ERROR)), (Some((12, 50)), 0));
 }
+
+#[test]
+fn a_new_session_on_the_radio_ends_a_guests_lend_and_tells_it() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    start(&a, &hub, &mut radio);
+    a.send(&hub, t::TUNER_CTL, 30, &[1]);
+    a.send(&hub, t::PTT, 31, &[1]);
+    radio.serve(&hub);
+    radio.access_on_hello = LISTEN;
+    page.send(&hub, t::HELLO, 2, &[1, 6, 0, 4, 0]);
+    assert_eq!(a.last(t::ACCESS).map(|f| f.payload), Some(vec![LISTEN, REASON_DROPPED]));
+    assert_eq!(hub.holder(), None);
+    // Asked before the radio's answer: the old session's control is not lent out again.
+    a.send(&hub, t::CONTROL, 32, &[1]);
+    assert_eq!(a.last(t::ACCESS).map(|f| f.payload), Some(vec![LISTEN, REASON_DROPPED]));
+    page.send(&hub, t::CONTROL, 3, &[1]);   // the page takes it over in the same moment
+    radio.serve(&hub);
+    let at = radio.seen.iter().position(|(_, f)| f.ty == t::HELLO).expect("a HELLO");
+    assert!(!radio.keyed && radio.seen[at..].iter().all(|(_, f)| !ends().contains(&(f.ty, f.payload.clone()))), "all stopped before the HELLO");
+    assert_eq!((radio.count(t::TUNER_CTL, Some(0)), radio.count(t::PTT, Some(0))), (1, 1));
+    assert_eq!(ended(&mut radio), ends());
+    assert!(hub.has_control(page.id) && !hub.has_control(a.id));
+}
