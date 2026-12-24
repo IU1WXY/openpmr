@@ -54,6 +54,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | TX mutes line out (TX): off, with translation off or in CW, the line out carries a TX channel; on mutes it | FLAGS1 (170), `bit MUTE_LINEOUT_TX` | off, on | off |
 | 4 Receive | Tuning step | CONFIG_PMR171_TUNE_STEP (`uikeys`' table) | 1 Hz to 1 MHz, 7 steps | 100 Hz |
 | | RF gain: the RF and IF panel's (ctl-rx) | `pmr171_rfg`, no store id of its own | 0-100 in 2; 0-48 with preamp B | 40 |
+| | Preamp: the RF and IF panel's Preamp A/B (preamp-row); B only limits RF gain | `pmr171_ab`, no store id of its own | A, B | A |
 | | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
 | | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
 | | NR strength; NR type; LMS gain | DSP_NR_STRENGTH; PMR171_NR_TYPE; PMR171_LMS_GAIN | UHSDR's; spectral, leaky LMS; 1 to max | store; spectral; store |
