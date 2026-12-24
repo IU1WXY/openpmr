@@ -74,12 +74,11 @@ static void tune(struct pskrx *d, float f)
     textrx_nco_set(&d->fwd, d->f0 - f, rate(d));
 }
 
-#define GO_BACK 896u                    /* samples the decoder goes back, at most */
-#define PAST 20u                        /* samples after a station's end, or what the filter still holds of it would set the timing of a weaker one */
+#define GO_BACK 640u                    /* samples the decoder goes back, at most: two of the search's blocks and half a second. More is only noise, and costs letters */
 #define TIME_NEAR 0.38f                 /* the cosine of 1.5 samples of 8 */
 #define TIME_CLEAR 0.12f                /* a block's own timing counts from this share of its power */
 #define SURE_TIME 0.85f                 /* symbols cleaner than this are read at the right place */
-#define FAR(from) (d->wr - (from) > GO_BACK ? d->wr - GO_BACK : (from) + PAST > d->wr ? d->wr : (from) + PAST)
+#define FAR(from) (d->wr - (from) > GO_BACK ? d->wr - GO_BACK : (from))
 /* a timing, its share of the power e over least, that is not the one read at */
 static bool other(const struct pskrx *d, float i, float q, float e, float least)
 {
