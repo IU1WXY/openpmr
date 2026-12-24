@@ -553,9 +553,10 @@ run-audiostall: $(AUS_T)
 	$(if $(AUS_T),timeout 60 ./build/test_audiostall,@echo "audiostall: skipped, no $(UIDRV_SRC)")
 build/test_audiostall: test/test_audiostall.c uitime/audiostall.h uitime/uitime.h $(UIDRV_SRC) $(AUSI_SRC) | build
 	awk '/^static void UiDriver_AudioStall\(void\)/{p=1} p{print} p&&/^}/{e=1;exit} END{exit !e}' $(UIDRV_SRC) > build/audiostall_ui.c || { echo "audiostall: UiDriver_AudioStall not found in $(UIDRV_SRC)"; exit 1; }
+	awk '/^static (bool UiDriver_SupplyLow|void UiDriver_AudioSave)\(void\)/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(UIDRV_SRC) > build/audiostall_save.c || { echo "audiostall: UiDriver_AudioSave not found in $(UIDRV_SRC)"; exit 1; }
 	@test "$$(grep -c '^[[:space:]]*UiDriver_AudioStall();' $(UIDRV_SRC))" = 1 || { echo "audiostall: not called once in $(UIDRV_SRC)"; exit 1; }
 	awk '/^void UhsdrHwI2s_Codec_RestartDMA\(void\)/{p=1} p{print} p&&/^}/{e=1;exit} END{exit !e}' $(AUSI_SRC) > build/audiostall_dma.c || { echo "audiostall: UhsdrHwI2s_Codec_RestartDMA not found in $(AUSI_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -DSTALL='"$(abspath build/audiostall_ui.c)"' -DDMA='"$(abspath build/audiostall_dma.c)"' test/test_audiostall.c -o $@
+	$(CC) $(CFLAGS) -DSTALL='"$(abspath build/audiostall_ui.c)"' -DDMA='"$(abspath build/audiostall_dma.c)"' -DSAVE='"$(abspath build/audiostall_save.c)"' test/test_audiostall.c -o $@
 # txrx-switch: the TX switch itself (tune-cat-stop's review, finding 2), cut out as it is built, over the whole of
 # pmr171_txswitch_glue.c and its header: every pin, DAC, expander, tuner, codec and carrier step, both ways
 TXRX_G ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txswitch_glue

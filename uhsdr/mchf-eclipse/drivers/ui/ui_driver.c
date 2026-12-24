@@ -3296,6 +3296,26 @@ static void UiDriver_HoldNote(const char *txt)
 uint32_t pmr171_audio_stall_restarts;
 static uitime_stall_t audio_stall;
 uint32_t pmr171_audio_dma_restarts;   // audio-comes-back: the stream started again in receive
+// the supply at the protection's low limit (5.50 V, txprotect.c), or under the user's low voltage shutdown with that on;
+// no reading yet is not low
+static bool UiDriver_SupplyLow(void)
+{
+    const uint32_t off_at = ((ts.low_power_config & LOW_POWER_THRESHOLD_MASK) + LOW_POWER_THRESHOLD_OFFSET) * 10u;
+    return pwmt.voltage != 0 && (pwmt.voltage <= 550u
+            || ((ts.low_power_config & LOW_POWER_ENABLE_MASK) == LOW_POWER_ENABLE && pwmt.voltage < off_at));
+}
+// audio-comes-back: before the restart, the save the link's RESTART makes, once: a TX lock just turned on stays on. A
+// tune or a sweep between two key-ups ends first, its mode and power not the user's. Restarted whether it saved or not
+static void UiDriver_AudioSave(void)
+{
+#if defined(PMR171_CAT)
+    if (!UiDriver_SupplyLow())
+    {
+        Pmr171Tuner_PowerOff();
+        (void)UiDriver_SaveForReset();   // a closed store: nothing written
+    }
+#endif
+}
 static void UiDriver_AudioStall(void)
 {
     static aus_t rx;        // in receive: the stream started again, then one restart of the radio (audiostall.h)
@@ -3305,7 +3325,8 @@ static void UiDriver_AudioStall(void)
         started = true;
         if (Pmr171Fault_AudioEnd() != 0)
         {
-            rx.armed = true;   // the clock may still not run: said then, without another restart
+            rx.armed = true;   // the clock may still not run: said then
+            rx.held = true;    // no other restart until it has run 10 minutes with no stop
             UiDriver_ShowTrip("Restarted: the audio had stopped");   // until a key
         }
     }
@@ -3325,6 +3346,7 @@ static void UiDriver_AudioStall(void)
         UhsdrHwI2s_Codec_RestartDMA();
         break;
     case AUS_RESTART:
+        UiDriver_AudioSave();
         Pmr171Fault_AudioRestart();   // no return
         break;
     case AUS_DEAD:
