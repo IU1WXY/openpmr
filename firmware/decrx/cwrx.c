@@ -20,7 +20,7 @@ static const struct { uint8_t el; char txt[2]; } MORSE[] = {
     { 0x5E, "'" }, { 0x78, ":" }, { 0x6A, ";" }, { 0x52, "\"" }, { 0x5A, "@" }, { 0x6B, "!" },
 };
 
-static const char *code_text(unsigned c)
+__attribute__((noinline)) static const char *code_text(unsigned c)
 {
     for (size_t i = 0; i < sizeof MORSE / sizeof MORSE[0]; i++) if (MORSE[i].el == c) return MORSE[i].txt;
     return c == 0x45u ? "<SK>" : c == 0x28u ? "<AS>" : NULL;
@@ -70,14 +70,14 @@ static bool by_threshold(const struct cwrx *d) { return !d->noise || d->spike !=
 #define NEVER -1e9f
 
 static float dits(const struct cwrx *d) { return d->u * (float)d->m; }      /* a dit, in steps */
-static void path_speed(struct cwrx *d, float dit)
+__attribute__((noinline)) static void path_speed(struct cwrx *d, float dit)
 {
     d->u = dit / (float)d->m;
     /* as wide as the speed needs; a station off the pitch needs more, up to the threshold's 40 Hz */
     const float w = fmaxf(FILTER / dit, fminf(0.5f * d->off, 40.0f) / (float)CWRX_STEP_HZ);
     d->fal = 1.0f - expf(-6.28318531f * w * 88.0f / (float)d->block);
 }
-static void path_start(struct cwrx *d)
+__attribute__((noinline)) static void path_start(struct cwrx *d)
 {
     for (unsigned k = 0; k < CWRX_RING; k++) d->mk[k] = d->gp[k] = NEVER;
     d->gp[0] = 0.0f; d->cg[0] = 1u; d->s[0] = 0.0f; d->wp = NEVER; d->wn = 0;
@@ -191,6 +191,25 @@ static void path_print(struct cwrx *d, uint32_t t, bool all)
     path_speed(d, u * (float)d->m);
 }
 
+/* what it costs that the elements up to tick t are a sign, or no character */
+static inline float ending(const struct cwrx *d, uint32_t t) { const unsigned f = d->bm[AT(t)]; return f & NONE ? NO_CHAR : f & SIGN ? 2.0f : 0.0f; }
+/* the best way to end a mark (from: gp) or a gap (mk) at tick t that is lo to hi dits long and should be n; ends: a character
+ * ended before it. *how: its ticks */
+__attribute__((noinline)) static float reach(const struct cwrx *d, const float *from, uint32_t t, float lo, float hi, float n, bool ends, unsigned *how)
+{
+    const bool mark = from == d->gp; const float u = d->u, b = mark ? d->longer : -d->longer, s = d->s[t % CWRX_SUMS], per = 1.0f / (n * u), spread = mark ? SPREAD : SPREAD_GAP;
+    const unsigned by = u > 16.0f ? 2u : 1u; unsigned to = (unsigned)(hi * u + b); float best = NEVER;
+    if (to > t) to = t;
+    *how = 0;
+    for (unsigned k = (unsigned)(lo * u + b) + 1u; k <= to; k += by) {
+        const float says = s - d->s[(t - k) % CWRX_SUMS]; float x = from[AT(t - k)] - cost(((float)k - b) * per, spread);
+        x = mark ? x + says : x - says;
+        if (ends) x -= ending(d, t - k);
+        if (x > best) { best = x; *how = k; }
+    }
+    return best;
+}
+
 /* the next tick, if what comes after it has been heard */
 static bool path_tick(struct cwrx *d)
 {
@@ -204,24 +223,21 @@ static bool path_tick(struct cwrx *d)
     float v = (y - 0.5f * logf(1.0f + 4.0f * y) - 0.5f * r * r) * SAYS / u;  /* a mark or noise: ln I0(y) - r r / 2 */
     v = 0.5f * fmaxf(-SAYS_MOST / u, fminf(SAYS_MOST / u, v));
     const float s = d->s[t % CWRX_SUMS] = d->s[(t - 1u) % CWRX_SUMS] + v;
-    const unsigned most = t < 250u ? t : 250u, by = u > 16.0f ? 2u : 1u;
-    #define EACH(lo, hi, b) for (unsigned k = (unsigned)(lo * u + b) + 1u; k <= (unsigned)(hi * u + b) && k <= most; k += by)
     /* a mark ends here */
-    const float b = d->longer, one = 1.0f / u, three = 1.0f / (3.0f * u); float best = NEVER; unsigned how = 0;
-    EACH(0.4f, 1.9f, b) { const float x = d->gp[AT(t - k)] + s - d->s[(t - k) % CWRX_SUMS] - cost(((float)k - b) * one, SPREAD); if (x > best) { best = x; how = k; } }
-    EACH(1.6f, 5.0f, b) { const float x = d->gp[AT(t - k)] + s - d->s[(t - k) % CWRX_SUMS] - cost(((float)k - b) * three, SPREAD); if (x > best) { best = x; how = k | DAH; } }
+    unsigned how = 0, k = 0; float best = reach(d, d->gp, t, 0.4f, 1.9f, 1.0f, false, &how);
+    float x = reach(d, d->gp, t, 1.6f, 5.0f, 3.0f, false, &k);
+    if (x > best) { best = x; how = k | DAH; }
     const uint8_t c = d->cg[AT(t - (how & LONG))]; const uint8_t code = c == 0u || c >= 64u ? 0u : (uint8_t)(c << 1 | (how & DAH ? 1u : 0u));
     const int sort = code_sort(code);
     d->mk[T] = best; d->cm[T] = code; d->bm[T] = (uint16_t)(how | (sort == 0 ? 0u : sort == 1 ? SIGN : NONE));
     /* a gap ends here: in a character, after one, or after a word, that one as long as it likes */
-    best = NEVER; how = 0; uint8_t next = 1u;
-    #define BEFORE(k) (d->mk[AT(t - (k))] - s + d->s[(t - (k)) % CWRX_SUMS])
-    #define ENDS(k) (d->bm[AT(t - (k))] & NONE ? NO_CHAR : d->bm[AT(t - (k))] & SIGN ? 2.0f : 0.0f)
-    EACH(0.3f, 2.0f, -b) { const float x = BEFORE(k) - cost(((float)k + b) * one, SPREAD_GAP); if (x > best) { best = x; how = k; next = d->cm[AT(t - k)]; } }
-    EACH(1.5f, 5.0f, -b) { const float x = BEFORE(k) - cost(((float)k + b) * three, SPREAD_GAP) - 0.7f - ENDS(k); if (x > best) { best = x; how = k | CHAR; next = 1u; } }
+    best = reach(d, d->mk, t, 0.3f, 2.0f, 1.0f, false, &how);
+    uint8_t next = d->cm[AT(t - how)];
+    x = reach(d, d->mk, t, 1.5f, 5.0f, 3.0f, true, &k) - 0.7f;
+    if (x > best) { best = x; how = k | CHAR; next = 1u; }
     const unsigned w = (unsigned)(5.0f * u);
     d->wp -= v; if (d->wn < 0x3000u) d->wn++;
-    if (w <= most) { const float x = BEFORE(w) - 1.5f - ENDS(w); if (x > d->wp) { d->wp = x; d->wn = (uint16_t)w; } }
+    if (w <= t) { x = d->mk[AT(t - w)] - s + d->s[(t - w) % CWRX_SUMS] - 1.5f - ending(d, t - w); if (x > d->wp) { d->wp = x; d->wn = (uint16_t)w; } }
     if (d->wp > best) { best = d->wp; how = d->wn | WORD; next = 1u; }
     d->gp[T] = best; d->bg[T] = (uint16_t)how; d->cg[T] = next;
     if (T == 0u) {                       /* the sums start again near 0 */

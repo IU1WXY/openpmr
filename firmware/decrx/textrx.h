@@ -164,6 +164,7 @@ struct pskrx {
     /* the turn's share of the size, averaged; how sure it is that the signal has gone, or is back; the least size that says so;
      * q at the end, twice; the shares since it was seen, summed, and as far as back0; the timing and power since then */
     float part, gone, seen, was, qend, q0, sum, sum0, fi, fq, fe; uint32_t born, from, end, sure, zone, back0; bool live, over, held;   /* the symbol the decoder began at, those a signal started and went at, the one to print up to, where its end was seen, and where it may have come back; there is one; it may have gone; the search saw it where it is read */
+    bool tone;                          /* it was a steady carrier: a birdie, most likely */
     uint8_t w0, wn;                     /* the ring of characters that wait: the first, and how many */
     uint8_t crun; float carr;           /* the steady carrier's bits so far; its score */
     /* the bit being worked on: the step, 0 none; the best way to end on it so far; the sums of six bits' patterns */

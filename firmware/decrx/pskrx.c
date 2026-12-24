@@ -93,7 +93,7 @@ static void afresh(struct pskrx *d, uint32_t at)
     d->ti = d->tq = d->pi = d->pq = d->lev = d->ri = d->rq = d->ui = d->uq = d->ue = 0.0f;
     memset(d->hi, 0, sizeof d->hi); memset(d->hq, 0, sizeof d->hq);
     d->q = 0.64f;                       /* as in noise, so a short first over opens it in time */
-    d->gone = d->seen = 0.0f; d->live = d->over = d->held = false; d->wn = 0;
+    d->gone = d->seen = 0.0f; d->live = d->over = d->held = d->tone = false; d->wn = 0;
     d->born = d->from = d->done = d->end = d->sure = d->n;
 }
 
@@ -247,7 +247,7 @@ static void symbol(struct pskrx *d, float yi, float yq)
     /* has the signal gone? q takes 2 s to say so; this takes less than a character waits, so noise's are not printed */
     const float is = fabsf(di), share = is / mag;
     d->clean[d->n % PSKRX_CLEAN] = (uint8_t)(255.0f * share);
-    if (d->live && !d->over && d->gone <= 0.0f) { if (d->held && d->crun < CARRIER) d->old = d->rd; }   /* what came while a steady carrier was read is gone back to */
+    if (d->live && !d->over && d->gone <= 0.0f) { if (d->crun >= CARRIER) d->tone = true; if (d->held && !d->tone) d->old = d->rd; }   /* what came while a steady carrier was read is gone back to */
     if (!d->live) {
         d->seen = fmaxf(0.0f, d->seen + share - START_LEVEL);
         if (d->seen <= 0.0f) d->from = d->n;
@@ -351,7 +351,7 @@ static void search(struct pskrx *d)
     int half = (int)(PSKRX_AFC_SPAN / hz + 0.5f);
     if (half > (int)PSKRX_BINS / 2 - 1) half = (int)PSKRX_BINS / 2 - 1;
     /* from a steady carrier to a station at once: this block alone, not the carrier's lines in those before it */
-    if (part == ffts) { if (d->live && !d->over && d->crun >= CARRIER) d->blocks = 0; if (d->blocks < 3u) d->blocks++; d->bins = 0.0f; d->most = 0; }
+    if (part == ffts) { if (d->live && !d->over && d->tone) d->blocks = 0; if (d->blocks < 3u) d->blocks++; d->bins = 0.0f; d->most = 0; }
     const float g = 1.0f / (float)d->blocks;
     int m = (int)((part - ffts) * LINES) - half, to = m + (int)LINES;
     float mean = d->bins; int top = d->most;
@@ -379,7 +379,7 @@ static void search(struct pskrx *d)
          * is 7.5 samples late: half a sample early, of 8 */
         const float c = 0.92387953f, g = 0.38268343f;
         if (other(d, d->bi * c + d->bq * g, d->bq * c - d->bi * g, d->be, TIME_CLEAR)) { if (here && (!reads || (d->q < SURE_TIME && d->n - d->born > PSKRX_BACK))) { d->old = unread(d); out_with(d, d->n - 1u); afresh(d, FAR(d->old)); } }
-        else if (reads) d->held = true;
+        else if (reads) { d->held = true; if (d->crun < 32u) d->tone = false; }    /* it sends now */
         return;
     }
     int at = (int)lrintf((d->f - d->f0) / hz);
