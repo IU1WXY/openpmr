@@ -71,18 +71,24 @@ struct rttyrx_cfg {
     bool reverse;                       /* mark and space the other way (LSB, or a station sending reversed) */
     bool usos;                          /* back to letters after a space */
 };
+#define RTTYRX_TBIT 12u                 /* ticks a bit, at most: 11 at 45.45 baud, 10 at 50 (500 Hz) */
+#define RTTYRX_RING 128u                /* ticks kept to weigh a character: over 7.5 bits */
+#define RTTYRX_TRACE 512u               /* ticks kept to look back over: about 5 characters */
 struct rttyrx {
     textrx_char_cb out; void *user;
     struct rttyrx_cfg cfg;
     struct textrx_nco nco, tone;        /* to the centre; the half shift at 1500 Hz */
     float ai, aq; uint8_t k;
-    float f[8], alpha;                  /* mark and space, two one-pole low passes each, complex */
+    float t[4]; uint8_t dec, dk;        /* this tick's sums of mark and space, complex; 1500 Hz samples a tick */
+    float box[RTTYRX_TBIT][4], sum[4], fresh[4]; uint8_t tbit, bp;   /* each tone summed over the last bit */
     float mpk, spk, nf;                 /* the tones' levels and the floor */
     float hav, lav;                     /* the stronger and the weaker tone, averaged */
     bool sq;                            /* squelch open */
-    float spb, pos, acc;                /* samples a bit, where the character is, the bit's sum */
-    uint8_t st, bit, code;              /* hunting / in a character; the bit (0 start, 1-5 data, 6 stop) */
-    uint16_t markrun;                   /* samples of mark in a row */
+    float v[RTTYRX_RING], s[RTTYRX_RING];   /* mark (+) or space (-) of the bit ending at each tick; the best path's score to it */
+    uint8_t rest[RTTYRX_RING];          /* the weaker tone over the stronger, 255 for equal */
+    uint8_t how[RTTYRX_TRACE];          /* how the best path came to each tick: on a mark, or by a character (its code) */
+    uint8_t at[8];                      /* ticks from a character's end back to the end of each of its bits; [7] its start */
+    uint32_t n, done;                   /* ticks so far; the last one printed up to */
     bool figs;
 };
 void rttyrx_init(struct rttyrx *d, const struct rttyrx_cfg *cfg, textrx_char_cb out, void *user);

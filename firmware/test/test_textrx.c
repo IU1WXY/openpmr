@@ -285,6 +285,14 @@ int main(void)
         rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, 240000);
         printf("RTTY, 20 s of noise: %zu characters\n", ngot);
         CHECK(ngot <= 10, "RTTY noise %zu", ngot);
+        /* weak: the bits summed whole, and one bad start bit not losing the characters after it (0.73 and 0.24 before) */
+        double w[2] = { 0, 0 };
+        for (uint32_t k = 0; k < 16; k++) {
+            rs = 300u + k; size_t n = gen_rtty(RT, 45.45, 170, false, true); memset(sig + n, 0, 12000 * sizeof sig[0]); n += 12000; add_noise(n, k & 1 ? -9 : -7);
+            rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, n); w[k & 1] += score(RT) / 8;
+        }
+        printf("RTTY at -7 and -9 dB, means of 8: %.2f %.2f\n", w[0], w[1]);
+        CHECK(w[0] > 0.85 && w[1] > 0.7, "RTTY weak %.2f %.2f", w[0], w[1]);
     }
 
     /* PSK31 */

@@ -77,6 +77,7 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 
 ### Digital modes
 
+- The RTTY decoder reads weaker signals: it listens to each bit whole, and works out where the characters are from all of the signal, so one bad start bit no longer spoils the letters after it. In noise it now needs about 2.5 dB less than before. Text comes out about 0.4 seconds later. Tested on a computer, not on the radio.
 - The CW decoder reads a strong station that comes up after a quiet spell. Before, its guard against static crashes took such a station for a crash and cut it out: about 15 dB over the noise it read well, at 25 dB and up almost nothing. A decoder started while the audio was silent could stay deaf for the same reason; it now starts reading when the sound comes. Crashes are cut as before. Tested on a computer, not on the radio.
 - Picking a mode, voice modes and CW included, after the FT8 app moved the frequency now keeps the frequency you are on, and the screen says so once: "stays on 7.074.000". Before, the radio went back to where it was before FT8. Holding MENU to leave FT8 for the apps still puts the old mode and frequency back. Tested on a computer, not on a radio.
 - JS8 Fast and Turbo no longer lose about 4 slots in 10, and on a full band JS8 finds the weak stations that strong ones kept out of its list. In a computer model of the radio's timing, an hour of each speed lost no slot, and with 30 stations on Normal all 30 were found, where 23 were before. Not tried on the radio.
