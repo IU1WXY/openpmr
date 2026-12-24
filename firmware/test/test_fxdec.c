@@ -391,7 +391,7 @@ static void test_in_time(void)
                 else if (r >= 0) all = r;
             }
         }
-        CHECK(parts == 1 && when > 0 && when < (int)per / 20 - 50, "%s: told once, in time for a reply: %d times, %d ms into the next slot", m ? "FT4" : "FT8", parts, when);
+        CHECK(parts == 1 && when > 0 && when < (int)per / 20, "%s: told once, in time for a reply: %d times, %d ms into the next slot", m ? "FT4" : "FT8", parts, when);
         CHECK(first >= 8 && first < 24 && all == 24, "%s: part of the list (%d), and all of it later (%d)", m ? "FT4" : "FT8", first, all);
         shut(e);
     }

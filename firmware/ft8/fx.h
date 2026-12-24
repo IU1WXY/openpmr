@@ -97,8 +97,8 @@ int fx_decode(struct fx *e);
 /* The same in steps of a few ms, for a main loop that can't wait: FX_DECODE_MORE while work is left, then the
  * list's length as fx_decode gives it; -1 when no slot waits. A slot is ready 1.3 s before it ends (FT4 1.5 s): the
  * strongest are read first, and the passes after the first wait for the slot's end (fx_poll gives no FX_EV_DECODE
- * meanwhile). With cfg.parts FX_DECODE_PART comes once, when the first pass is done, or a 25th of a slot into the
- * next one if it still isn't (a reply can wait no longer): the list so far, in the order it keeps; more may be added at its end. The next slot's audio comes in all the while; a decode not ended when that slot
+ * meanwhile). With cfg.parts FX_DECODE_PART comes once, when the first pass is done, or 30 ms before a 20th of the
+ * next slot if it still isn't (a reply waits no longer): the list so far, in the order it keeps; more may be added at its end. The next slot's audio comes in all the while; a decode not ended when that slot
  * is ready is given up and counted (lost_slots). */
 #define FX_DECODE_MORE (-2)
 #define FX_DECODE_PART (-3)
