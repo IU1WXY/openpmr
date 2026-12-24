@@ -41,18 +41,36 @@ static wattstab_key_t key_of(const wattset_in_t *in, uint8_t slot)
     return (wattstab_key_t){ in->model, in->variant, in->range, slot };
 }
 
-/* The user's table on slot is empty, and the built-in one has the band. */
-static int on_table(const wattset_in_t *in, uint8_t slot)
+/* Watts set by this build, and the user's table on slot empty or none there. */
+static int no_own(const wattset_in_t *in, uint8_t slot)
 {
     if (!in->built || in->set_dw == 0u || !in->t || !in->tab)
         return 0;
     const pwrtab_model_t *m = pwrtab_model(in->model, in->variant);
     const int r = pwrtab_row(m, slot);
     if (r < 0 || (unsigned)r >= PWRTAB_ROWS || pwrtab_watts_top_dw(in->model, in->variant, slot) == 0u)
-        return 0;
+        return 1;
     pwrtab_slot_t c;
     pwrtab_check(m, in->variant, in->tab[r], &c);
-    return c.st == PWRTAB_UNMEASURED && wattstab_watts(key_of(in, slot), PWRTAB_K_CW, in->volts, 1.0f) >= 0.0f;
+    return c.st == PWRTAB_UNMEASURED;
+}
+
+static int built_has(const wattset_in_t *in, uint8_t slot)
+{
+    return pwrtab_row(pwrtab_model(in->model, in->variant), slot) >= 0
+           && pwrtab_watts_top_dw(in->model, in->variant, slot) != 0u
+           && wattstab_watts(key_of(in, slot), PWRTAB_K_CW, in->volts, 1.0f) >= 0.0f;
+}
+
+/* The user's table on slot is empty, and the built-in one has the band. */
+static int on_table(const wattset_in_t *in, uint8_t slot)
+{
+    return no_own(in, slot) && built_has(in, slot);
+}
+
+int wattset_on_step(const wattset_in_t *in)
+{
+    return no_own(in, in->slot) && !built_has(in, in->slot);
 }
 
 int wattset_on_table(const wattset_in_t *in)
@@ -66,6 +84,16 @@ static uint16_t most_dw(const wattset_in_t *in)
     const uint16_t h = pwrtab_hold_dw(pwrtab_model(in->model, in->variant), PWRTAB_CURRENT_READ);
     uint16_t m = h != 0u && h < WATTSET_MAX_DW ? h : WATTSET_MAX_DW;
     return in->limit_dw != 0u && in->limit_dw < m ? in->limit_dw : m;
+}
+
+uint16_t wattset_floor_dw(const wattset_in_t *in, uint8_t pos)
+{
+    if (pos == 0u || (float)pos > WATTSTAB_POS_MAX || !wattset_on_table(in))
+        return 0u;
+    if ((float)pos > wattstab_drive(key_of(in, in->slot), in->kind, in->volts, 1000.0f).pos)
+        return 0u;      /* over the band's top: more drive than any figure's */
+    const float w = ceilf(wattstab_watts(key_of(in, in->slot), in->kind, in->volts, (float)pos) * 10.0f - 0.001f);
+    return w > (float)most_dw(in) ? 0u : w < 1.0f ? 1u : (uint16_t)w;
 }
 
 /* The built-in table's position on slot, raised to the tuner's floor where the limits allow the floor's watts. */

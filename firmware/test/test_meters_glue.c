@@ -323,6 +323,39 @@ static void t_volt_cal(void)
     CHECK(supply_run(1380, 100, &v) == TXPR_OK, "13.8 V: refused");
 }
 
+/* watts-power: the volts a key-up's drive is worked out with: read in receive only, the highest of the last 10 s of it */
+static uint16_t bat_count(uint32_t v10)
+{
+    uint16_t k = 1;
+    while (k < 4095u && meters_battery_10mv(bd(), k, 100) < v10) k++;
+    return k;
+}
+static float volts_run(int tx, uint32_t v10, unsigned s)
+{
+    ts.txrx_mode = tx ? TRX_MODE_TX : TRX_MODE_RX;
+    cnt[0][bd()->in.battery_ch] = bat_count(v10);
+    for (unsigned i = 0; i < s * 100u; i++) { now_ms += 10u; (void)Pmr171Meters_Tick(now_ms); }
+    ts.txrx_mode = TRX_MODE_RX;
+    return Pmr171Meters_RxVolts();
+}
+#define VNEAR(a, b) ((a) > (b) - 0.05f && (a) < (b) + 0.05f)
+static void t_rx_volts(void)
+{
+    ts.voltmeter_calibrate = 100;
+    volt_saved = 100;
+    float v = volts_run(0, 1320, 20);
+    CHECK(VNEAR(v, 13.2f), "20 s of receive at 13.2 V: %.2f", (double)v);
+    v = volts_run(1, 1150, 60);
+    CHECK(VNEAR(v, 13.2f), "a minute keyed at 11.5 V: %.2f", (double)v);
+    v = volts_run(0, 1190, 6);
+    CHECK(VNEAR(v, 13.2f), "6 s after it, still low: %.2f", (double)v);
+    v = volts_run(0, 1240, 20);
+    CHECK(VNEAR(v, 12.4f), "20 s later: %.2f", (double)v);
+    v = volts_run(0, 850, 20);
+    CHECK(v == 0.0f, "under 9 V: %.2f", (double)v);
+    good_adc1();
+}
+
 int main(void)
 {
     CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
@@ -338,6 +371,7 @@ int main(void)
     t_volt_cal();
     t_scan_lift();
     t_out_trip();
+    t_rx_volts();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

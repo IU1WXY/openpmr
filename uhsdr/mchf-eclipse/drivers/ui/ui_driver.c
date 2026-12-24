@@ -7551,6 +7551,7 @@ void UiAction_ChangePowerLevel()
     incr_wrap_uint8(&pl,first,last);   // power-steps: the PMR-171's 30 steps
 #ifdef PMR171_BOARD
     if (pl == last) pl = RadioManagement_PowerLevelMin();   // fix-364: "the lowest" kept, each band's own
+    Pmr171EepromCal_StepForm();   // watts-power: a step set last wins over watts
 #endif
 	UiDriver_HandlePowerLevelChange(ts.band_effective, pl);
 

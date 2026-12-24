@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "wattset.h"
+#include "rxvolts.h"
 
 static int failures;
 #define CHECKF(c, ...) do { if (!(c)) { if (failures++ < 20) { printf("FAIL %s:%d: %s: ", __FILE__, __LINE__, #c); \
@@ -230,14 +231,67 @@ static void test_knob(void)
     CHECK(wattset_next(&i, 1) == 0u);
 }
 
+/* rxvolts: the supply for the drive, only ever read high */
+static float run(rxvolts_t *r, uint32_t *ms, unsigned tenths, int rx, uint32_t v)
+{
+    for (unsigned k = 1; k <= tenths; k++, *ms += 100u)     /* an average each 2.5 s, as the meters make them */
+        rxvolts_tick(r, *ms, rx, k % 25u ? 0u : v);
+    return rxvolts_get(r);
+}
+static void test_rxvolts(void)
+{
+    static rxvolts_t r;
+    uint32_t ms = 0xFFFFF000u;                              /* over the clock's wrap */
+    CHECK(rxvolts_get(&r) == 0.0f && run(&r, &ms, 25, 1, 899) == 0.0f);     /* none yet, none believed */
+    CHECK(run(&r, &ms, 25, 1, 1380) == 13.8f);
+    CHECK(run(&r, &ms, 25, 1, 1290) == 13.8f);                              /* the highest, not the last */
+    CHECK(run(&r, &ms, 600, 0, 1150) == 13.8f);                             /* a minute keyed: neither read nor aged */
+    CHECK(run(&r, &ms, 25, 1, 1190) == 13.8f);                              /* still low after the unkey */
+    CHECK(run(&r, &ms, 150, 1, 1290) == 12.9f);                             /* 15 s of receive later: the supply now */
+    static rxvolts_t q;
+    ms = 0;
+    (void)run(&q, &ms, 20, 1, 0);
+    (void)run(&q, &ms, 3, 0, 0);
+    rxvolts_tick(&q, ms, 1, 1150);                          /* an average part keyed is dropped, the next is not */
+    CHECK(rxvolts_get(&q) == 0.0f);
+    rxvolts_tick(&q, ms + 80u, 1, 1210);
+    CHECK(rxvolts_get(&q) == 12.1f);
+    rxvolts_tick(&q, ms + 60000u, 1, 0);                    /* a minute with no tick: nothing left */
+    CHECK(rxvolts_get(&q) == 0.0f);
+}
+
+/* a step's figure: never under what the step gives, none over the limits */
+static void test_floor_dw(void)
+{
+    for (unsigned range = 0; range < 2u; range++)
+        for (unsigned slot = 0; slot < WATTSTAB_BANDS; slot++) {
+            wattset_in_t w = in(range, slot, PWRTAB_K_CW);
+            w.set_dw = 50; w.built = 1u; w.volts = 12.5f;
+            for (uint8_t s = 1; s <= 25u; s++) {
+                const float g = wattstab_watts((wattstab_key_t){ w.model, w.variant, (uint8_t)range, (uint8_t)slot }, PWRTAB_K_CW, 12.5f, s);
+                const uint16_t dw = wattset_floor_dw(&w, s);
+                const float tp = wattstab_drive((wattstab_key_t){ w.model, w.variant, (uint8_t)range, (uint8_t)slot }, PWRTAB_K_CW, 12.5f, 1000.0f).pos;
+                CHECK(g > 20.0f || s > tp ? dw == 0u : dw >= 1u && dw / 10.0f >= g - 0.001f && dw / 10.0f < g + 0.1001f);
+                w.limit_dw = 40;
+                CHECK(wattset_floor_dw(&w, s) == (dw > 40u ? 0u : dw));
+                w.limit_dw = 0;
+            }
+            CHECK(wattset_floor_dw(&w, 0) == 0u && wattset_floor_dw(&w, 26) == 0u);
+            w.range = 0xFFu;                                /* the calibration not read */
+            CHECK(wattset_floor_dw(&w, 10) == 0u && !wattset_on_table(&w));
+        }
+}
+
 int main(void)
 {
+    test_rxvolts();
     fill();
     test_as_before();
     test_watts();
     test_other_tables();
     test_store_and_channel();
     test_knob();
+    test_floor_dw();
     printf("wattset: %d failures\n", failures);
     return failures != 0;
 }

@@ -946,11 +946,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     /* group 3, as UHSDR's menu set them (settings-move-2) */
     case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off; the TX protection reads it */
     case ST_R_PWR_W:                                       /* pwr-watts: 0 steps, else 1-50 W; the factor again */
-        if (v != 0 && v < 10) { refused = "1 W at least, or steps"; return 1; }
-        if ((refused = Pmr171EepromCal_PwrWHoldRefused((uint16_t)v, hold_note, sizeof hold_note)) != NULL) return 1;   /* pwr-hold-20 */
-        if ((refused = txpr_pwr_w_refused((uint16_t)v, pmr171_watt_w, q10_note, sizeof q10_note)) != NULL) return 1;   /* Q10 */
-        pmr171_pwr_w = (uint16_t)v;
-        RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
+        if ((refused = Pmr171EepromCal_SetPwrW((uint16_t)v, hold_note, sizeof hold_note)) != NULL) return 1;   /* watts-power: the one setter */
         break;
     case ST_R_LOW_POWER:                                   /* tuner-floor: the kept step, or raised to the floor again */
         pmr171_low_power = v != 0;

@@ -407,6 +407,7 @@ bool RadioManagement_SetPowerStep(uint8_t step)
     const uint8_t set = RadioManagement_PowerStepSet();
     uint8_t st = step < 1u ? 1u : top != 0u && step > top ? top : step;
     if (set < st && RadioManagement_PowerStepUse(set) == st) st = set;
+    Pmr171EepromCal_StepForm();   /* watts-power: a step set last wins over watts */
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - st));
     return true;
 #else

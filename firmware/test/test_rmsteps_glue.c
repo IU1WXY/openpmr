@@ -51,6 +51,8 @@ static bool Pmr171TxProtect_Stepped(void) { return stepped != 0; }
 static int steps_on = 1;
 static uint8_t model = EEPROMCAL_MODEL_PMR171, variant = 2, range = 0;
 static const pa_power_levels_info_t *RadioManagement_PowerLevels(void) { return steps_on ? &pmr171_step_levelsInfo : &mchf_power_levelsInfo; }
+static int step_forms;   /* watts-power: a step set last clears the watts; a level never does */
+static void Pmr171EepromCal_StepForm(void) { step_forms++; }
 static uint8_t Pmr171EepromCal_StepTop(int fm) { return eepromcal_step_top(model, variant, fm); }
 static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st, int fm) { return eepromcal_step_in_effect(st, model, range, variant, fm); }
 static bool RadioManagement_SetBandPowerFactor(const BandInfo *b, int32_t p) { (void)b; (void)p; return false; }

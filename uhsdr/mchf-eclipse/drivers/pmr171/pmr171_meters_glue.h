@@ -19,6 +19,9 @@ int Pmr171Meters_Tick(uint32_t ms);
 /* The same reading for the checks (TX protection, firmware update): by the saved voltmeter calibration, while
  * pwmt.voltage, the one shown, follows CAT 0x63's too. In 10 mV, 0 before the first reading. */
 uint32_t Pmr171Meters_Supply10mv(void);
+/* watts-power: the supply a key-up's drive is worked out with, in volts: the highest average read wholly in receive over
+ * the last 10 s of receiving; 0 none (the 13.8 V row) */
+float Pmr171Meters_RxVolts(void);
 /* RadioManagement_UpdatePowerAndVSWR on this board: the swrm readings. */
 int Pmr171Meters_UpdatePowerAndVSWR(void);
 /* meter-reads: forward or reflected reads failing in a row (meters_pwr_failing) */

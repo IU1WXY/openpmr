@@ -48,9 +48,15 @@ typedef struct {
 
 /* 1 when the band runs on the built-in table. */
 int wattset_on_table(const wattset_in_t *in);
+/* 1 when watts set by this build have neither table on the band: it runs on the step kept beside them. */
+int wattset_on_step(const wattset_in_t *in);
 /* The drive factor: 1 and *f, or 0 refused and *f 0. d: as pwrtab_tx_factor_held's; st PWRTAB_MAX: the band can't give
  * the figure, top_dw is what it gives. */
 int wattset_tx_factor(const wattset_in_t *in, float *f, pwrtab_drive_t *d);
+
+/* What position pos gives on the built-in table, 0.1 W rounded up, 0.1 W at least: a step whose figure isn't over dw
+ * never drives more than dw. 0: no built-in table here, a position over the band's top, or over the hold or the watt protection. */
+uint16_t wattset_floor_dw(const wattset_in_t *in, uint8_t pos);
 
 /* The step kept beside dw: on every band, in every mode, by the built-in table at either supply and by a filled user
  * table, its drive is at or under the figure's. At least 1. range past 1: under it on both ranges (a channel's, which

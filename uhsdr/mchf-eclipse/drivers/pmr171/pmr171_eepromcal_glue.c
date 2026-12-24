@@ -16,6 +16,8 @@
 #include "pmr171_tuner_glue.h"      /* tuner-floor */
 #include "pmr171_txprotect_glue.h"  /* pmr171_watt_w */
 #include "txprotect.h"
+#include "pmr171_meters_glue.h"     /* watts-power: Pmr171Meters_RxVolts */
+#include "wattset.h"
 #include "radio_management.h"
 
 volatile uint8_t pmr171_eepromcal_result = PMR171_EEPROMCAL_NOT_RUN;
@@ -168,6 +170,17 @@ static pwrtab_kind_t tx_kind(void)
          : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI : fm ? PWRTAB_K_FM : PWRTAB_K_STEADY;
 }
 
+/* watts-power: what wattset works a slot's drive out from: the power set, the supply read in receive, the watt protection.
+ * A calibration not read is no power range (0xFF): the built-in table answers none */
+static wattset_in_t wset_in(uint8_t mid, uint8_t bi, uint8_t other, pwrtab_kind_t kind)
+{
+    const pwrtab_model_t *m = pwrtab_model(mid, pmr171_board.a);
+    return (wattset_in_t){ .model = mid, .variant = pmr171_board.a, .range = pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu,
+        .slot = bi, .other = other, .kind = kind, .t = &pmr171_hfp, .tab = (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab,
+        .volts = Pmr171Meters_RxVolts(), .set_dw = m != NULL && m->store_first == EEPROM_PMR171_PWRTAB ? pmr171_pwr_w : 0u,
+        .built = pmr171_pwr_built, .limit_dw = (uint16_t)(pmr171_watt_w * 10u) };
+}
+
 /* tuner-floor: the tuner's lowest step floor in watts (0.1 W, tx_kind's figure) by the band's points; 0 none: no points,
  * no watts on this band, or a figure the watt protection or the model's hold would refuse as a setting */
 static uint16_t floor_dw(uint8_t mid, uint8_t bi, pwrtab_kind_t kind, uint8_t floor)
@@ -177,6 +190,9 @@ static uint16_t floor_dw(uint8_t mid, uint8_t bi, pwrtab_kind_t kind, uint8_t fl
     const int r = pwrtab_row(m, bi);
     if (floor == 0u || r < 0 || m->store_first != EEPROM_PMR171_PWRTAB)
         return 0u;
+    const wattset_in_t in = wset_in(mid, bi, EEPROMCAL_NO_BAND, kind);
+    if (wattset_on_table(&in))
+        return wattset_floor_dw(&in, floor);    /* watts-power: by the built-in table, the same limits */
     const uint16_t dw = pwrtab_floor_dw(mid, pmr171_board.a, bi, pmr171_pwrtab[r], kind, floor);
     return dw == 0u || pwrtab_watts_set(mid, pmr171_board.a, bi, dw) != dw || txpr_pwr_w_refused(dw, pmr171_watt_w, buf, sizeof buf)
            || pwrtab_hold_refused(m, PWRTAB_CURRENT_READ, dw, buf, sizeof buf) ? 0u : dw;
@@ -220,7 +236,17 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     /* tuner-floor: a lower step asked for by a protection wins. sweep-power-3: a tune or a sweep on a step of its own is
      * raised as a key-up is, in steps too, and that step (never over a protection's) still holds the factor below */
     const bool own_step = RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT;
-    if (set != 0u && (cap == 0u || own_step))
+    /* watts-power: on the built-in table a tune or a sweep on a step of its own runs in positions, as in steps; the tuner's
+     * floor is a position too */
+    wattset_in_t in = wset_in(pmr171_board.model, bi, other, kind);
+    const bool built = wattset_on_table(&in) != 0;
+    if (wattset_on_step(&in)) set = 0u;     /* no table on this band: the step kept beside the watts */
+    else if (built)
+    {
+        if (own_step) set = 0u;
+        else if (cap == 0u) in.floor = Pmr171Tuner_PowerFloor();
+    }
+    else if (set != 0u && (cap == 0u || own_step))
     {
         const uint16_t fl = floor_dw(known ? pmr171_board.model : pmr171_rfpath_model, bi, kind, Pmr171Tuner_PowerFloor());
         if (fl > set) set = fl;
@@ -228,10 +254,20 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     *set_out = set;
     float f = 0;
     /* pwr-hold-20: held to the model's hold (20 W) until a supply current reading exists */
-    if (!pmr171_txcal.ok || !pwrtab_tx_factor_held(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
-                                                   (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, other, kind,
-                                                   set, step, cap, PWRTAB_CURRENT_READ, &f, d))
+    in.set_dw = set;
+    in.step = step;
+    in.cap = cap;
+    if (!pmr171_txcal.ok)
         return -1;
+    if (!wattset_tx_factor(&in, &f, d))
+    {
+        if (!built || set == 0u)
+            return -1;
+        in.set_dw = 0u;                 /* watts-power: the built-in table failed: the step kept beside the watts */
+        *set_out = 0;
+        if (!wattset_tx_factor(&in, &f, d))
+            return -1;
+    }
     if (pf)
         *pf = f;
     return 1;
@@ -256,12 +292,82 @@ static uint16_t pwr_set_at(uint32_t hz)
     if (m == NULL || m->store_first != EEPROM_PMR171_PWRTAB)
         return 0u;
     uint8_t other;
-    return pwrtab_watts_set(mid, pmr171_board.a, Pmr171EepromCal_TxBandIndex(hz, &other), pmr171_pwr_w);
+    const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
+    const wattset_in_t in = wset_in(mid, bi, EEPROMCAL_NO_BAND, PWRTAB_K_CW);
+    return wattset_on_step(&in) ? 0u : pwrtab_watts_set(mid, pmr171_board.a, bi, pmr171_pwr_w);   /* watts-power */
 }
 
 int Pmr171EepromCal_PwrWOn(uint32_t hz)
 {
     return pwr_set_at(hz) != 0u;
+}
+
+/* watts-power: 1 when the power is watts and hz's band runs on the built-in table */
+static int built_at(uint32_t hz)
+{
+    uint8_t other;
+    if (!pmr171_pwr_built || pwr_set_at(hz) == 0u)
+        return 0;
+    const wattset_in_t in = wset_in(rfp_board_known(&pmr171_board) ? pmr171_board.model : pmr171_rfpath_model,
+                                    Pmr171EepromCal_TxBandIndex(hz, &other), EEPROMCAL_NO_BAND, PWRTAB_K_CW);
+    return wattset_on_table(&in);
+}
+
+_Static_assert(PMR171_PWR_W_STORE_MAX == WATTSET_STORE_MAX, "watts-power: the store's row takes the mark and the figure");
+
+static void pwr_form(uint16_t dw, int built)
+{
+    pmr171_pwr_store = wattset_pack(dw, built);
+    pmr171_pwr_w = wattset_unpack(pmr171_pwr_store, &pmr171_pwr_built);
+}
+
+void Pmr171EepromCal_PwrStoreRead(void)
+{
+    pmr171_pwr_w = wattset_unpack(pmr171_pwr_store, &pmr171_pwr_built);
+}
+
+/* A tune, the tuner or a sweep on a step of its own: its end puts the level from before it back */
+static bool own_level(void)
+{
+    return RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT;
+}
+
+void Pmr171EepromCal_StepForm(void)
+{
+    if (!own_level())                   /* there the step set is lost at its end, as before: the watts stay */
+        pwr_form(0u, 0);
+}
+
+const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n)
+{
+    const int known = rfp_board_known(&pmr171_board);
+    const uint8_t mid = known ? pmr171_board.model : pmr171_rfpath_model;
+    const pwrtab_model_t *m = pwrtab_model(mid, pmr171_board.a);
+    const uint8_t range = pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu;   /* not read: the step is under dw on both ranges */
+    uint8_t under = 0u;                 /* the step beside the figure; 0: no built-in table on this board */
+    const char *no;
+    if (dw != 0u && dw <= WATTSET_MAX_DW && known && m != NULL && m->store_first == EEPROM_PMR171_PWRTAB
+            && (!pmr171_txcal.ok || range <= 1u))
+        under = wattset_step_under(mid, pmr171_board.a, range, &pmr171_hfp,
+                                   (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, dw);
+    if (dw != 0u && dw < 10u && under == 0u)
+        return "1 W at least, or steps";
+    if ((no = Pmr171EepromCal_PwrWHoldRefused(dw, buf, n)) != NULL)         /* pwr-hold-20 */
+        return no;
+    if ((no = txpr_pwr_w_refused(dw, pmr171_watt_w, buf, n)) != NULL)       /* Q10 */
+        return no;
+    if (under != 0u)
+    {
+        if (wattset_fm10_refused(ts.dmod_mode == DEMOD_FM, RadioManagement_GetTXDialFrequency(), dw))
+            return WATTSET_FM10_NOTE;
+        if (own_level())
+            return "Stop the tune first";   /* its end would put the old step back, not the one beside dw */
+        Pmr171TxProtect_RestoreNow();       /* nor a step-down's restore still to come */
+    }
+    pwr_form(dw, under != 0u);
+    RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new),
+                                  under != 0u ? (power_level_t)(PMR171_POWER_STEPS - under) : ts.power_level);
+    return NULL;
 }
 
 const char *Pmr171EepromCal_PwrWNote(uint32_t hz)
@@ -300,7 +406,7 @@ const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n)
 int Pmr171EepromCal_PwrTableBad(uint32_t hz)
 {
     const uint16_t set = pwr_set_at(hz);   /* fix-66-8: steps on a band with top 0: no table read */
-    if (set == 0u)
+    if (set == 0u || built_at(hz))         /* watts-power: nor on the built-in table */
         return 0;
     const int known = rfp_board_known(&pmr171_board);
     const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
@@ -318,7 +424,16 @@ int Pmr171EepromCal_PwrTableBad(uint32_t hz)
 
 int Pmr171EepromCal_PwrWBad(uint32_t hz)
 {
-    return pmr171_pwr_w != 0u && pmr171_pwr_w < 10u && pwr_set_at(hz) != 0u;   /* fix-66-8: not on a band with top 0 */
+    if (pmr171_pwr_w == 0u || pwr_set_at(hz) == 0u)   /* fix-66-8: not on a band with top 0; watts-power: nor one on the step */
+        return 0;
+    if (pmr171_pwr_built)
+    {
+        if (!own_level() && wattset_fm10_refused(ts.dmod_mode == DEMOD_FM, hz, pmr171_pwr_w))
+            return 2;                   /* watts-power: a figure set on another band or in another mode */
+        if (built_at(hz))
+            return 0;                   /* the built-in table takes 0.1 W up */
+    }
+    return pmr171_pwr_w < 10u;
 }
 
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w)

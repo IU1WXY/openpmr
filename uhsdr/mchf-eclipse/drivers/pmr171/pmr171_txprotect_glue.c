@@ -358,9 +358,11 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     {
         const char *txt = txpr_text(pending);
         int tb;
-        if (pending == TXPR_BAD_SETTING && Pmr171EepromCal_PwrWBad(RadioManagement_GetTXDialFrequency()))
+        int wb;
+        if (pending == TXPR_BAD_SETTING && (wb = Pmr171EepromCal_PwrWBad(RadioManagement_GetTXDialFrequency())) != 0)
         {
-            txt = "NO TX: POWER IN WATTS UNDER 1 W\nSET 1-50 W OR STEPS";   // review-66 note 6: names the setting
+            txt = wb == 2 ? "NO TX: 10 m FM: 15 W ONLY\nSET 15-20 W OR STEPS"   // watts-power: wattset.h's WATTSET_FM10_NOTE
+                          : "NO TX: POWER IN WATTS UNDER 1 W\nSET 1-50 W OR STEPS";   // review-66 note 6: names the setting
         }
         else if (pending == TXPR_BAD_SETTING && (tb = Pmr171EepromCal_PwrTableBad(RadioManagement_GetTXDialFrequency())) != 0)
         {

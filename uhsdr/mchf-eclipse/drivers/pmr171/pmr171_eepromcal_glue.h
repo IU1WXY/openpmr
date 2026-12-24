@@ -61,6 +61,17 @@ uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point);
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf);   /* power-steps: our step 1-25 */
 /* pwr-watts: the power setting in watts, 0.1 W; 0 steps (off: the step alone, as before) */
 extern uint16_t pmr171_pwr_w;
+/* watts-power: the power is watts or a step, whichever was set last. pmr171_pwr_built: 1, watts set by this build (the
+ * built-in table where the user's own is empty, the step at or under them kept in ts.power_level); 0 with watts an older
+ * build set. pmr171_pwr_store: both as id 989 holds them (wattset_pack). Only the calls below write the three. */
+extern uint8_t pmr171_pwr_built;
+extern uint16_t pmr171_pwr_store;
+void Pmr171EepromCal_PwrStoreRead(void);    /* after a settings load: the two from pmr171_pwr_store */
+/* The one setter for watts, 0.1 W, 0 steps (the step in use stays): NULL taken, else why not (buf may hold it) */
+const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n);
+/* A step is about to be set by the user, a program or a link (RadioManagement_SetPowerStep, the power key): steps from
+ * now on. Never from RadioManagement_SetPowerLevel, which the protections, a tune and a band change call. */
+void Pmr171EepromCal_StepForm(void);
 /* tuner-floor: the watts (0.1 W) of the tuner's step floor at hz in the mode now, by the band's points; 0 none, or steps there */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor);
 /* tune-outside: step's power as a tune's carrier at hz by the radio's own power table, 0.1 W, in steps too; 0 no points */
@@ -71,7 +82,7 @@ int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);
 /* review-66 note 6: 1 when the power in watts holds 0.1-0.9 W (only a restore can store it) and hz is on the
  * HF path that reads it: the key-up is refused, with a message naming the setting (fails safe: read as
  * steps, it would key at the hidden step, up to step 25). */
-int Pmr171EepromCal_PwrWBad(uint32_t hz);
+int Pmr171EepromCal_PwrWBad(uint32_t hz);   /* watts-power: 2, watts under 15 W for FM on 10 m (WATTSET_FM10_NOTE) */
 /* review of 0c30e230 on #66, blocking 1: power in watts set, hz on the HF path and its band's power table refused
  * (pwrtab_tx_refused): its pwrtab_status_t (PWRTAB_FALLING, ...), and the key-up is refused naming the table; else 0 */
 int Pmr171EepromCal_PwrTableBad(uint32_t hz);

@@ -91,6 +91,8 @@ static int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, floa
     return 1;
 }
 static bool RadioManagement_Tuning(void) { return false; }
+static int step_forms;   /* watts-power: a step set last clears the watts; a level never does */
+static void Pmr171EepromCal_StepForm(void) { step_forms++; }
 static uint8_t txpr_level_held(uint8_t level, bool steps_on) { (void)steps_on; return level; }
 /* steps-30-fix-5: the glue's two (pmr171_eepromcal_glue.c) over the real eepromcal, a PMR-171 on board variant
  * bd_variant with its cal read, range 0 */
@@ -265,7 +267,9 @@ int main(void)
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 25));   /* 15. a recall, step 25 */
     CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
     ts.band_effective = &b20;
+    CHECK(step_forms == 1);                                                 /* step 13's setter alone, no level */
     UiAction_ChangePowerLevel();                                            /* 16. the power key: 1 wraps to 25 */
+    CHECK(step_forms == 2);
     CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
     /* 16b. tuner-floor: the power key goes round between the top and the tuner's lowest step, 14 here; a kept step
      * under it is in use as 14, so the next press goes round to the top */

@@ -17,6 +17,7 @@
 #include "pmr171_eepromcal_glue.h"
 #include "meters.h"
 #include "eepromcal.h"
+#include "rxvolts.h"
 #include "dac.h"   /* tx-meter: the drive at the forward peak */
 
 static meters_t meters;
@@ -80,6 +81,13 @@ uint32_t Pmr171Meters_Supply10mv(void)
     return Pmr171Meters_State()->battery_10mv;
 }
 
+static rxvolts_t rx_volts;   /* watts-power */
+
+float Pmr171Meters_RxVolts(void)
+{
+    return rxvolts_get(&rx_volts);
+}
+
 int Pmr171Meters_Tick(uint32_t ms)
 {
     meters_t *m = Pmr171Meters_State();
@@ -90,6 +98,7 @@ int Pmr171Meters_Tick(uint32_t ms)
         reads_seen = m->bat_reads;
         meters_txlast_supply(&pmr171_txlast, meters_battery_10mv(m->b, m->bat_last, cal));
     }
+    rxvolts_tick(&rx_volts, ms, ts.txrx_mode == TRX_MODE_RX, avg ? m->battery_10mv : 0u);
     if (!avg)
         return false;
     const uint32_t shown = meters_battery_10mv(m->b, m->bat_avg, (uint16_t)ts.voltmeter_calibrate);

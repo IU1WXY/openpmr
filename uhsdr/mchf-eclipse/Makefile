@@ -383,6 +383,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/pwrtab/pwrtab.c \
 	$(PMR171_FW)/wattstab/wattstab.c \
 	$(PMR171_FW)/wattset/wattset.c \
+	$(PMR171_FW)/wattset/rxvolts.c \
 	$(PMR171_FW)/pttpin/pttpin.c \
 	$(PMR171_FW)/txswitch/txswitch.c \
 	$(PMR171_FW)/txcarrier/txcarrier.c \
