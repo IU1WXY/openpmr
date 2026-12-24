@@ -97,9 +97,9 @@ Gap: which pages were checked on a real radio, beyond connecting, control, setti
 
 ## Coming
 
-In open pull requests, not in any build:
+Not in test.13, and in the code for the next build:
 
-- A refused client too small for a receive-audio frame, and the audio pausing during a flash backup (#96).
+- The receive audio pausing while the app backs up the radio's flash, and a program too small for a receive-audio frame being refused (#96).
 
 New in test.13: the app reconnects by itself when you plug the radio back in (#95), and the front panel answers the main button only, drawn from a table by model and variant (#99, #81).
 

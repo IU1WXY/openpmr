@@ -7,7 +7,7 @@ One list of what works in part, what is coming and what is for a later version, 
 | Feature | What is missing |
 |---|---|
 | Power and the radio's power meter | The watts come from a curve measured on one radio, so yours may differ. Steps are not watts. SSB with voice, AM and DIGI haven't been measured at full power. ([5](05-transmitting.md)) |
-| SWR reading | The radio's SWR reads high into a good load, and the scale doesn't change SWR. The SWR trip has been seen once, on 60 m at an SWR of 4. ([6](06-protections.md)) |
+| SWR reading | The radio's SWR reads high into a good load, and the scale doesn't change SWR. The SWR trip has been seen on 60 m at an SWR of 4, and on 40 and 20 m over 3. ([6](06-protections.md)) |
 | FM on 10 m from 28 MHz | About 15 W or more at any step. In any mode on 10 m, and in most modes on 6 m, weaker signals away from your frequency can go out too. ([5](05-transmitting.md)) |
 | Receive | The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. Some frequencies show birdies, and the waterfall shows marks while you tune. ([9](09-troubleshooting.md)) |
 | Settings app | Seen on a radio, with drawing faults on some screens. The rows new in test.13 are built, not seen. ([4](04-settings.md)) |
@@ -34,7 +34,7 @@ Not in any build. The pull request's number is the source.
 | FX.25 sent on packet, off by default (the code that receives FX.25 and IL2P is written, but the radio doesn't use it yet) | #182, #183, #186 |
 | FM on 10 m follows the power step | #318 |
 | Drive values for 2 m and 70 cm; transmitting there stays refused | #333 |
-| A new store for settings and channels | #6, #123 |
+| A new store for settings and channels (in the code for the next build) | #6, #123 |
 | Going back to the stock firmware from the app | #331 |
 | A USB keyboard's F1 and F2 as PA and BAND, as on the stock firmware | #387 |
 

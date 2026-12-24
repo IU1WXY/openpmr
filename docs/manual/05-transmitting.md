@@ -67,9 +67,9 @@ Don't go above what your antenna and your meter are rated for. <!-- TX -->
 
 On test.11 a high scale had a side effect: it also lowered the floors under which the radio treats its readings as noise, so at low steps noise can read as a high SWR and trip the SWR protection, even into a good load. test.13 fixes it (pull request #30), built, not seen on a radio. <!-- TX -->
 
-Known: the radio's SWR reads high into a good load, and on test.11 it showed none where an outside tuner's meter read 1.9. The scale doesn't change SWR. Don't rely on the radio's SWR trip yet. In test.11, CW gave about 10 W where FM gave 23 to 25 W at the same step; test.13's CW has about the same power as FM (pull request #130). <!-- TX -->
+Known: the radio's SWR reads high into a good load, and on test.11 it showed none where an outside tuner's meter read 1.9. The scale doesn't change SWR. Don't rely on the radio's SWR trip yet, though it has been seen to act: on 40 and 20 m at an SWR over 3 (24 Dec 2026). In test.11, CW gave about 10 W where FM gave 23 to 25 W at the same step; test.13's CW has about the same power as FM (pull request #130). <!-- TX -->
 
-New in test.13: the shown forward watts come from a curve measured on one PMR-171 (#198), and the power average restarts at each key-up (#163). Why the reflected reading has an offset on HF is still open (issue #150). <!-- TX -->
+New in test.13: the shown forward watts come from a curve measured on one PMR-171 (#198), and the power average restarts at each key-up (#163). The reflected reading has a fixed offset on HF, from what its detector reads at rest ([study](../reports/reflected-offset.md), #150). It isn't corrected yet. <!-- TX -->
 
 <!-- source: README.md, docs/public/release-notes-test11.md -->
 
@@ -174,6 +174,8 @@ New in test.13, built: the tuner's bypass and sides follow the stock's wanted po
 
 <!-- source: docs/tester-guide.md, README.md -->
 
+With an outside automatic tuner, a band it hasn't matched yet may take two key-ups. The radio's SWR trip ends the first one while the tuner is still looking, after about 0.3 s on 20 m. Key again. On one radio on 24 Dec 2026, 40 and 20 m took two key-ups and 17 m took one. <!-- TX -->
+
 ## The SWR sweep's power
 
 The sweep starts at the lowest power step. Where a point has too little power for an SWR, the sweep goes up one step at a time until it reads, and keeps that step for the rest of the sweep. On the bands with a tune step it can go up to that step (8 on 160 m, 9 on 80 m, 14 on 40 and 20 m, 13 on 17 m). On the radio it was measured on that is 4 to 6 W: about 5 W on 160, 80 and 20 m, 4 W on 40 m and 6 W on 17 m. On the other bands, and where a tune would go over your Watt protection, it stays at the lowest step. <!-- TX -->
@@ -194,6 +196,7 @@ If it ends with "No SWR read at step 5, 40m", nothing gave enough power for a re
 | CW | about 10 W at step 25 on an earlier build on 15 Dec 2026; with the change in test.13, 16.7, 18.7 and 15.1 W on 80, 40 and 20 m on a second radio <!-- TX --> |
 | SSB at full power | measured on a second test radio on 20 Dec 2026: 11.5 to 19.1 W at step 25 on nine HF bands at 12.0 V, USB with a tone; whether it goes out on the right sideband isn't checked on a receiver <!-- TX --> |
 | FM and CW at step 25, 160 m to 10 m | works on a build after test.11 (16 Dec 2026), by an outside meter through an outside tuner: FM 14 to 27 W, CW 4 to 22 W. On 30 m and 15 m the tuner couldn't tune for CW, so those two CW readings may not be the radio's output <!-- TX --> |
+| FM at about 5 W for 3 s through an outside automatic tuner | works on test.13 (24 Dec 2026), by the radio's own meter: 2.9 W on 40 m at step 14, 5.4 W on 20 m at step 14, 5.3 W on 17 m at step 13. On 40 and 20 m the SWR trip ended the first key-up <!-- TX --> |
 | The sub-tone on 10 m from 28 MHz, DIGI | built, not checked <!-- TX --> |
 | 2 m and 70 cm | refused with a reason; VHF and UHF TX come after the power meter work <!-- TX --> |
 | Transmitting while hopping | refused <!-- TX --> |
