@@ -514,7 +514,7 @@ fn a_guest_joins_the_sound_but_starts_it_only_with_the_lend_and_never_stops_the_
     guest.send(&hub, t::SUBSCRIBE, 1, HEAR);
     radio.serve(&hub);
     assert_eq!(error(&guest), Some(vec![ERR_LISTEN_ONLY, t::SUBSCRIBE, 1, 0]));
-    assert_eq!(asked(&radio), vec![]);
+    assert_eq!(asked(&radio), Vec::<u8>::new());
     page.send(&hub, t::SUBSCRIBE, 2, HEAR);
     radio.serve(&hub);
     guest.send(&hub, t::SUBSCRIBE, 3, HUSH);   // it never listened
