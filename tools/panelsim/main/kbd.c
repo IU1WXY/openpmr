@@ -256,7 +256,7 @@ static int page_set(int p)
     uint32_t grid_is = main_is;
     if (Pmr171UiKeys_Covers()) { printf("  the main view is covered: apps %d, linked view %d, update %d, menu %d, note %s\n", (int)Pmr171UiApps_Up(), (int)Pmr171UiApps_Linked(), sim_fu_up(), (int)ts.menu_mode, Pmr171UiKeys_Message() ? Pmr171UiKeys_Message() : "-"); return -1; }
     if (p >= P_GRID && p <= P_APRS) {
-        Pmr171UiKeys_Event(false, KEY_MENU);
+        Pmr171UiKeys_Event(Pmr171UiModes_Up(), KEY_MENU);   /* over a mode's own screen the grid is MENU held (uk_over_mode) */
         whole(50);
         grid_is = shown();
         if (!Pmr171UiApps_Up() || grid_is == main_is) return -1;
@@ -272,9 +272,9 @@ static int page_set(int p)
         if (!set_row(ST_R_FT8_STATION)) return -1;
         app(UK_ENC, 0); app(UK_TURN, 22); app(UK_LR, 1); pass(2);
         break;
-    case P_BEACON: if (!set_row(ST_R_BEACON_ON)) return -1; break;
-    case P_VOX:    if (!set_row(ST_R_VOX)) return -1; break;
-    case P_APRS:   if (!set_row(ST_R_APRS_INT)) return -1; break;
+    case P_BEACON: if (!set_row(ST_R_BEACON_ON)) return -1; app(UK_ENC, 0); break;
+    case P_VOX:    if (!set_row(ST_R_VOX)) return -1; app(UK_ENC, 0); break;
+    case P_APRS:   if (!set_row(ST_R_APRS_INT)) return -1; app(UK_ENC, 0); break;
     case P_PASS:
         app(UK_TURN, tile(UA_K_KEYS)); app(UK_ENC, 0); app(UK_ENC, 0); app(UK_UD, -1); app(UK_NUM, 8); app(UK_NUM, 7);
         break;
@@ -324,7 +324,7 @@ static const kk_t kk[] = {
     { 0, U_TAB, 0xFF, 0, "TAB" }, { M_ALT, U_F1, KEY_DIGIT0 + 1, 1, "ALT+F1" }, { M_ALT, U_F1 + 1, KEY_DIGIT0 + 2, 1, "ALT+F2" },
     { M_ALT, U_F1 + 2, KEY_DIGIT0 + 3, 1, "ALT+F3" }, { M_ALT, U_F1 + 3, KEY_DIGIT0 + 4, 1, "ALT+F4" }, { M_ALT, U_F1 + 4, 0xFF, 1, "ALT+F5" },
 };
-enum { KK = sizeof kk / sizeof *kk, KK_TAB = 21, KK_F5 = 4, KK_RIGHT = 12, KK_LEFT = 13, SETTLE = 100 };
+enum { KK = sizeof kk / sizeof *kk, KK_TAB = 21, KK_F5 = 4, KK_RIGHT = 12, KK_LEFT = 13, SETTLE = 300 };
 typedef struct { uint32_t shown, asks, by[A_N], set; int start; } res_t;   /* set: the settings the arrows can change, and the link's question answered */
 
 static void kbd_press(const kk_t *q) { report(q->mod, q->use, 0); pass(6); report(0, 0, 0); }
@@ -379,6 +379,11 @@ static void one(int front, int k, int c, int q, res_t *r)       /* q -1: no key,
     (void)k; (void)c;
     if (q >= 0) { if (front) front_press(&kk[q]); else kbd_press(&kk[q]); }
     pass(SETTLE - (front ? 0 : q >= 0 ? 6 : 0));
+    if (!front && q > KK_TAB && bc == C_RX && bk == K_CW && asked() == 0) {
+        char l[80] = "";
+        for (unsigned i = 0; i < 4; i++) { Pmr171Acall_Line(i, l, sizeof l); printf("  %s: A-CALL says \"%s\"\n", kk[q].name, l); }
+        (void)fflush(stdout);
+    }
     r->shown = shown();
     r->set = (uint32_t)pmr171_vox_en | (uint32_t)pmr171_aprs_int << 8 | (uint32_t)sim_pk_calls << 16;
     r->start = 1;
@@ -404,7 +409,8 @@ static void keys_of(sum_t *s)
         if (q > KK_TAB && bc == C_RX) s->alt += a.asks != 0;
         if (q > KK_TAB && bc == C_RX && (bp == P_ACALL || bp == P_MAIN)) check((a.asks != 0) == (bk == K_CW || bk == K_CWSTRAIGHT), "A-CALL's own key", bp, bk, bc, kk[q].name, &a);
         if (bp == P_VOX || bp == P_APRS || bp == P_ASK) {
-            if (q == KK_RIGHT && bc == C_RX) check(a.set != still.set, "RIGHT changed nothing: the row proves nothing", bp, bk, bc, kk[q].name, &a);
+            if (q == KK_RIGHT && bc == C_RX && bp == P_ASK) check(a.set != still.set, "RIGHT changed nothing: the row proves nothing", bp, bk, bc, kk[q].name, &a);
+            if (q == KK_RIGHT && bp != P_ASK) check(a.set == still.set && a.shown != still.shown, "it armed a send, or no word of why not", bp, bk, bc, kk[q].name, &a);
         }
         if (!has || (tx && apps) || (text && kk[q].code >= KEY_DIGIT0)) continue;
         forked(one, 1, bk, bc, q, &b);
@@ -413,6 +419,7 @@ static void keys_of(sum_t *s)
         if (bc == C_RX && ((bp == P_MAIN && bk == K_FT8 && menu) || (bp == P_VSWR && menu) || (bp == P_BEACON && q == KK_RIGHT)))
             check(b.asks != 0, "the radio's own key starts nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
         if (tx) check(a.asks == b.asks && a.shown == b.shown, "not as the front's digit held", bp, bk, bc, kk[q].name, &a);
+        else if (q == KK_RIGHT && (bp == P_VOX || bp == P_APRS)) check(b.set != still.set, "the radio's own key arms nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
         else if (b.asks == 0) check(a.shown == b.shown && a.set == b.set, "not as the front key", bp, bk, bc, kk[q].name, &a);
         else check(a.shown != b.shown && a.shown != still.shown, "no word of why not", bp, bk, bc, kk[q].name, &a);
     }
