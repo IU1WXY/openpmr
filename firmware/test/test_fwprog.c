@@ -83,7 +83,7 @@ int main(void)
     memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.minor = 5; m.u.hello.max_payload = 1024;
     send_c(FW_LINK_USB, &m);
     CHECK(got[0][OP_HELLO_ACK].n == 1);
-    CHECK(got[0][OP_HELLO_ACK].m.u.hello_ack.caps == OPROTO_CAP_UPDATE);
+    CHECK(got[0][OP_HELLO_ACK].m.u.hello_ack.caps == (OPROTO_CAP_UPDATE | OPROTO_CAP_UPD11));
     CHECK(got[0][OP_HELLO_ACK].m.u.hello_ack.access == OPA_CONTROL);
     CHECK(got[0][OP_HELLO_ACK].m.u.hello_ack.model == 7 && got[0][OP_HELLO_ACK].m.u.hello_ack.variant == 1);
     CHECK(got[0][OP_HELLO_ACK].m.u.hello_ack.name_len == 7 && !memcmp(got[0][OP_HELLO_ACK].data, "updater", 7));
@@ -124,11 +124,11 @@ int main(void)
     }
     CHECK(acks_ok);
 
-    /* FLASH_READ inside 1-9 and outside */
+    /* FLASH_READ inside 1-11 and outside */
     memset(&m, 0, sizeof m); m.type = OP_FLASH_READ; m.u.flash_read.offset = 1024; m.u.flash_read.len = 64;
     send_c(FW_LINK_USB, &m);
     CHECK(got[0][OP_FLASH_DATA].n == 1 && got[0][OP_FLASH_DATA].m.u.flash_data.len == 64 && !memcmp(got[0][OP_FLASH_DATA].data, img + 1024, 64));
-    {   /* past sector 9: the codec refuses to frame it, and the core refuses it too */
+    {   /* past sector 11: the codec refuses to frame it, and the core refuses it too */
         uint8_t buf[64];
         m.u.flash_read.offset = FW_IMAGE_MAX - 32;
         CHECK(oproto_frame_msg(&m, 9, frame, sizeof frame) == 0);

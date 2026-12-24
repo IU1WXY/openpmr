@@ -3,7 +3,7 @@
  * test_flash_store.c's model: 16 sectors of 128 KB in two banks (0-7, 8-15) at their real
  * addresses, 32-byte words written once and erased to 0xFF, injected erase, program and
  * read-back failures, and a power cut after any number of erases and programs. Any erase or
- * program outside sectors 1-9 is counted as a violation. */
+ * program outside sectors 1-11 is counted as a violation. */
 #include "fwwriter.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -524,7 +524,8 @@ static void test_sha_mismatch(void)
 }
 
 /* a stock-sized image (the largest maker's file measured: 1,134,380 bytes, its last byte in sector 9), the model
- * stated: only sectors of 1-9 erased, sector 1 first; 0 and 10-15 (OpenPMR's store, the unit's own) untouched */
+ * stated: only sectors of 1-10 erased, sector 1 first; 10 (other bytes there) erased; 0 and
+ * 12-15 (OpenPMR's store, the unit's own) untouched */
 static void test_stock_size(void)
 {
     const uint32_t size = 1134380u;
@@ -533,26 +534,89 @@ static void test_stock_size(void)
     begin_for(&b, size, 992);
     b.model = MODEL;
     CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == 0, "stock-sized BEGIN with the model stated");
-    CHECK(run(size, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && image_ok(size), "stock-sized image written, 0 and 10-15 untouched");
+    CHECK(run(size, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && image_ok(size), "stock-sized image written, 0 and 12-15 untouched");
     int inside = F.nseq > 0 && F.seq[0] == 1;
-    for (int i = 0; i < F.nseq; i++) if (F.seq[i] < 1 || F.seq[i] > 9) inside = 0;
-    CHECK(inside, "erased sector 1 first and nothing outside 1-9 (%d erases)", F.nseq);
+    for (int i = 0; i < F.nseq; i++) if (F.seq[i] < 1 || F.seq[i] > 10) inside = 0;
+    CHECK(inside, "erased sector 1 first and nothing outside 1-10 (%d erases)", F.nseq);
     b.model = (uint8_t)(MODEL ^ 1);
     setup(); reset_flash(1);
     CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == FW_R_MODEL && F.nseq == 0 && protected_intact(),
           "another model's image refused, nothing erased");
 }
 
-/* layout-11-2: the tag the apps look for, and the window bit 31 stands for */
-static void test_layout_tag(void)
+/* layout-11: an older build's settings pages in sectors 10-11 (uhsdr_flash.c's marks), the CHS2 store in 12-13 */
+static void old_page(uint32_t s, uint32_t fill)
 {
-    CHECK(strcmp(fw_layout_tag, "OpenPMR flash layout 11") == 0, "the layout tag the apps look for");
+    static const uint32_t recv[8] = { 0x31373150u, 0x726F7473u, 0x76636572u, 1u, 0xCEC8CEAFu, 0x8D908B8Cu, 0x899C9A8Du, 0xFFFFFFFEu };
+    memset(fl + s * SEC, 0xFF, SEC);
+    memcpy(fl + s * SEC, recv, 32);
+    memset(fl + s * SEC + 32, (int)fill, 4096);                              /* settings, and a key slot's bytes */
+    memset(wr + s * SEC / 32, 1, 129);
+}
+static void chs2_head(uint32_t s)
+{
+    uint8_t *h = fl + s * SEC;
+    memset(h, 0x11, 32);
+    memcpy(h, "CHS1", 4); h[14] = 0x83;
+    const uint32_t c = fw_crc32(0, h, 28);
+    for (int i = 0; i < 4; i++) h[28 + i] = (uint8_t)(c >> 8 * i);
+}
+static uint8_t past9(uint32_t size)
+{
+    fw_begin_t b;
+    make_image(size, 57); begin_for(&b, size, 992);
+    return (uint8_t)fw_begin(&W, FW_LINK_USB, &b, 3700);
+}
+static void test_old_settings(void)
+{
+    static uint8_t was[2 * SEC], got[FW_CHUNK_MAX];
+    const uint32_t nine = 9 * SEC, ten = 9 * SEC + 1;
     CHECK(FW_APP_END == 0x08180000u && FW_IMAGE_MAX == 1441792u, "the window is sectors 1-11");
+    for (uint32_t p = 10; p <= 11; p++)                                     /* the page in use: either sector */
+        for (int store = 0; store < 5; store++) {                           /* none; in 12; in 13; its CRC wrong; test.13's channels */
+            setup(); reset_flash(1); memset(fl + 10 * SEC, 0xFF, 4 * SEC); old_page(p, 0x5A);
+            if (store) chs2_head(store == 2 ? 13 : 12);
+            if (store == 3) fl[12 * SEC + 5] ^= 1;
+            if (store == 4) { fl[12 * SEC + 14] = 3; const uint32_t c = fw_crc32(0, fl + 12 * SEC, 28); memcpy(fl + 12 * SEC + 28, &c, 4); }
+            const int moved = store == 1 || store == 2;
+            CHECK(past9(ten) == (moved ? 0 : FW_R_IMAGE), "page in %u, store %d: an image over sector 10", p, store);
+            CHECK(past9(FW_IMAGE_MAX) == (moved ? 0 : FW_R_IMAGE), "page in %u, store %d: an image to the end of 11", p, store);
+            CHECK(F.ops == 0, "BEGIN alone erases nothing");
+        }
+    setup(); reset_flash(1); memset(fl + 10 * SEC, 0xFF, 4 * SEC);
+    CHECK(past9(FW_IMAGE_MAX) == 0, "no old page and no store (a radio from the stock firmware): goes on");
+
+    /* an image that ends in sector 9 leaves both pages as they are; read out, they are blank, and not held */
+    setup(); reset_flash(1); old_page(10, 0x5A); old_page(11, 0xA5);
+    memcpy(was, fl + 10 * SEC, sizeof was);
+    CHECK(past9(nine) == 0 && run(nine, 992, FW_LINK_USB, -1, 1) == FW_S_DONE, "an image to the end of sector 9 is written");
+    CHECK(!memcmp(fl + 10 * SEC, was, sizeof was) && protected_intact() && F.violations == 0, "the old settings pages stay");
+    fw_status_t st; fw_status(&W, &st);
+    CHECK(!(st.held & 0xC00u), "an old page isn't held (%x)", st.held);
+    int blank_all = 1, image = 1;
+    for (uint32_t off = nine - 480; off < FW_IMAGE_MAX; off += sizeof got) {
+        const uint32_t n = FW_IMAGE_MAX - off < sizeof got ? FW_IMAGE_MAX - off : (uint32_t)sizeof got;
+        CHECK(fw_read(&W, off, got, n) == 0, "FLASH_READ at %u", off);
+        for (uint32_t i = 0; i < n; i++) {
+            if (off + i < nine) image &= got[i] == img[off + i];
+            else blank_all &= got[i] == 0xFF;
+        }
+    }
+    CHECK(image && blank_all, "FLASH_READ gives the image and nothing of an old page");
+    uint8_t h1[32], h2[32];
+    CHECK(fw_hash(&W, FW_IMAGE_MAX, h1) == 0, "the hash over 1-11");
+    memset(fl + 10 * SEC, 0xFF, 2 * SEC);
+    CHECK(fw_hash(&W, FW_IMAGE_MAX, h2) == 0 && !memcmp(h1, h2, 32), "the hash tells nothing of an old page");
+
+    /* moved, and the image reaches sector 10: 10 is written, the page in 11 stays */
+    setup(); reset_flash(1); memset(fl + 10 * SEC, 0xFF, 4 * SEC); old_page(10, 1); old_page(11, 2); chs2_head(13);
+    CHECK(past9(ten) == 0 && run(ten, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && !memcmp(fl + SEC, img, pad32(ten)), "over sector 10 once moved");
+    CHECK(fl[11 * SEC + 40] == 2 && fl[11 * SEC] == 0x50, "the page in 11 stays");
 }
 
 int main(void)
 {
-    test_layout_tag();
+    test_old_settings();
     test_hashes();
     test_guard();
     test_refusals();

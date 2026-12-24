@@ -31,6 +31,7 @@
 #include "pmr171_hop_glue.h"   /* the HFSS app: Pmr171Hop_Screen, _Ui */
 #include "pmr171_chanui_glue.h"
 #include "pmr171_chan_glue.h"   /* store-v2-fix-4: Reset store */
+#include "uhsdr_flash.h"        /* layout-11: Pmr171Flash_ImageEnd */
 #include "pmr171_lights_glue.h"
 #include "pmr171_cat_glue.h"   /* pmr171_hvol */
 #include "pmr171_afx.h"
@@ -2922,7 +2923,7 @@ static void rs_page_draw(void)
     const uint16_t bg = col(c->bg), fg = col(c->fg);
     rect(0, 0, W, FU_LEFT_Y, bg);
     fu_centre(30, ua_rs_title, fg, bg, F17B);
-    const char *const *ln = ua_rs_text(s.store_closed);
+    const char *const *ln = ua_rs_text(s.store_closed, Pmr171Flash_ImageEnd() > 0x08140000u);
     for (unsigned i = 0; i < UA_RS_LINES; i++) { fu_centre(62 + 20 * (int)i, ln[i], fg, bg, F11); }
     fu_key_box(128, ua_rs_yes, true, fg, col(c->strip));
     fu_key_box(168, fu_no, false, fg, col(c->strip));

@@ -266,8 +266,16 @@ static const char *const ua_rs_damaged[UA_RS_LINES] = {   /* store-next-7: off a
     "to before the move: later changes,",
     "channels not in app's backup lost.",
 };
-const char *const *ua_rs_text(unsigned offer)
+static const char *const ua_rs_gone[UA_RS_LINES] = {   /* layout-11: the image is where the settings from before the move were */
+    "Erases settings, keys, channels.",
+    "Starts on defaults, TX lock off.",
+    "Then restore the app's backup.",
+};
+/* over: the image reaches sector 10, so there is nothing from before the move to go back to */
+const char *const *ua_rs_text(unsigned offer, int over)
 {
+    if (over && offer != 2u && offer != 4u)
+        return ua_rs_gone;
     return offer == 5u ? ua_rs_damaged : offer == 2u ? ua_rs_other : offer == 3u ? ua_rs_moved : offer == 4u ? ua_rs_kept : ua_rs_lines;
 }
 const char ua_rs_yes[] = "Yes, reset";

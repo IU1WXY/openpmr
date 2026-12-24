@@ -34,6 +34,7 @@
 #include "uikeys.h"
 #include "fwupdate.h"
 #include "serupd.h"
+#include "uhsdr_flash.h"
 #include "oproto.h"
 #include "pmr171_rfpath_glue.h"
 #include "meters.h"
@@ -172,12 +173,24 @@ uint8_t Pmr171Update_Notice(uint8_t *why)
     return a;
 }
 
+/* layout-11: fw_room_why's reads, a flash word at a time through the store's guarded read (a torn word reads as unreadable) */
+static int room_read(void *x, uint32_t a, uint8_t *d, uint32_t n)
+{
+    uint32_t w[8];
+    (void)x;
+    if (n != sizeof w || !Pmr171Flash_HashRead(a, w)) return -1;
+    memcpy(d, w, sizeof w);
+    return 0;
+}
+
 uint8_t Pmr171Update_SerialBegin(const void *img, int port, uint8_t *why)
 {
     const fw_begin_t *b = img;
     fu_env_t e;
     env(&e);
     uint8_t w = su_begin_why(&e, b, pmr171_rfpath_model, 0, battery_mv());
+    const fw_ops_t room = { .read = room_read };
+    if (w == FW_R_NONE) w = fw_room_why(&room, b->size);   /* the writer asks again */
     if (w == FW_R_NONE && fu_notice(&fu, &e, HAL_GetTick(), &w) == FU_OK)
     {
         su_up = 1; su_port = port; su_img = *b;

@@ -21,11 +21,11 @@
 #define FW_APP_BASE     0x08020000u          /* sector 1: offsets count from here */
 #define FW_APP_END      0x08180000u          /* exclusive: the end of sector 11 (layout-11) */
 #define FW_IMAGE_MAX    (FW_APP_END - FW_APP_BASE)   /* 1,441,792 bytes */
-/* layout-11-2: in every image this writer is built into; the apps (web/fwimage.js, pmr171 fwupdate.py) look for it.
- * Such an image keeps settings and keys only in CHS2 (no v1 settings reader), so it goes only to a radio that
- * reports CHS2 (HELLO_ACK bit 30); the glue reads it when it sets bit 31, which keeps it in the image. */
-#define FW_LAYOUT_TAG   "OpenPMR flash layout 11"
-extern const char fw_layout_tag[];
+/* layout-11: the older builds (to 0.1.0-test.13) kept settings and keys in pages in sectors 10-11, and the move to the
+ * store in 12-13 leaves them there. A sector that starts with their mark holds no image: it is never read out (the key
+ * slots are in it), and an image that doesn't reach it leaves it as it is. An image that does is refused while no
+ * CHS2 store is in 12-13: the settings and keys never moved, and this would erase the only copy. */
+#define FW_OLD_LO       0x08140000u          /* sector 10 */
 #define FW_WORD         32u                  /* one flash word */
 #define FW_CHUNK_MAX    992u
 #define FW_SP_LOW       0x24000000u          /* the bootloader's stack check, strictly inside */
@@ -82,7 +82,7 @@ typedef struct {                   /* UPDATE_STATE */
     uint32_t next, size;
     uint8_t sha256[32];
     uint8_t erased, to_erase;
-    uint16_t held;                 /* bit n: sector n of 1-11 isn't blank */
+    uint16_t held;                 /* bit n: sector n of 1-11 isn't blank (an old settings page counts as blank) */
     uint8_t flash_sector;          /* with FW_R_FLASH: the sector for "Flash error in sector N" */
 } fw_status_t;
 
@@ -98,6 +98,10 @@ uint32_t fw_crc32(uint32_t crc, const void *p, size_t n);     /* IEEE (zlib's); 
  * FW_R_IMAGE. For the app's BEGIN too. An image with no mark passes: the client has asked the person. */
 uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant);
 
+int fw_old_page(const fw_ops_t *ops, uint32_t sector);        /* 1: 10 or 11, and an older build's settings page is there */
+/* May an image of size bytes go over sectors 10-11: 0, or FW_R_IMAGE. Reads one flash word at a time. */
+uint8_t fw_room_why(const fw_ops_t *ops, uint32_t size);
+
 typedef struct {
     fw_ops_t ops;
     fw_config_t cfg;
@@ -106,7 +110,7 @@ typedef struct {
     uint16_t held;
     uint8_t state, reason, owner, link_up, flash_sector, have0;
     uint8_t erase_list[11], n_erase, n_erased, bad_tries, sha_tries;
-    uint8_t flash_errs[10];
+    uint8_t flash_errs[12];        /* by sector, 1-11 */
     uint8_t chunk0[FW_CHUNK_MAX];  /* the first chunk, held until the vectors */
 } fw_t;
 
@@ -124,7 +128,8 @@ int fw_hello(fw_t *w, uint8_t link);
 void fw_link_lost(fw_t *w, uint8_t link);
 void fw_poll(fw_t *w);             /* one erase step, the idle time-out, the watchdog */
 void fw_status(const fw_t *w, fw_status_t *st);
-/* FLASH_READ (0, or -1 outside sectors 1-11: ERROR 3) and UPDATE_GET's hash of size bytes */
+/* FLASH_READ (0, or -1 outside sectors 1-11: ERROR 3) and UPDATE_GET's hash of size bytes; an old settings page reads
+ * as blank */
 int fw_read(fw_t *w, uint32_t offset, uint8_t *dst, uint32_t len);
 int fw_hash(fw_t *w, uint32_t size, uint8_t out[32]);
 /* The only way to the flash's erase and program: guarded, -1 when refused. */

@@ -84,6 +84,7 @@ SECTIONS
 		*(.bank2_text*)
 		. = ALIGN(4);
 	} > rom2
+	_ebank2 = ADDR(.bank2_text) + SIZEOF(.bank2_text);   /* the image's end in bank 2: past it, sectors 10-11 may hold old settings */
 	
 	/* _sidata is where the startup code copies .data from: .data's own load address in bank 1,
 	   not the location counter, which after .bank2_ro points past the end of sector 8.

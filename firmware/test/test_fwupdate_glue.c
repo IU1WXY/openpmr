@@ -69,6 +69,17 @@ static int Pmr171Chan_PowerOff(void) { put('c'); return 1; }
 /* the save ends a tune and a recalled channel first once #358 is in */
 __attribute__((unused)) static void Pmr171Tuner_PowerOff(void) { }
 __attribute__((unused)) static void Pmr171ChanUi_PowerOff(void) { }
+/* layout-11: sectors 10-13's first words, for an image that goes over 10-11 */
+static int old_page, store, room_reads;
+int Pmr171Flash_HashRead(uint32_t a, uint32_t w[8])
+{
+    static const uint32_t recv[8] = { 0x31373150u, 0x726F7473u, 0x76636572u, 1u, 0xCEC8CEAFu, 0x8D908B8Cu, 0x899C9A8Du, 0xFFFFFFFEu };
+    room_reads++;
+    memset(w, 0xFF, 32);
+    if (a == 0x08160000u && old_page) memcpy(w, recv, 32);
+    if (a == 0x08180000u && store) { uint8_t h[32] = "CHS1"; h[14] = 0x83; const uint32_t c = fw_crc32(0, h, 28); memcpy(h + 28, &c, 4); memcpy(w, h, 32); }
+    return a % 32u == 0 && a >= 0x08140000u && a < 0x081C0000u;
+}
 #include UISAVE
 #include GLUE
 
@@ -123,6 +134,15 @@ int main(void)
     CHECK(!strcmp(lg, "r") && told_why == FW_R_FLOOR, "under the supply floor at the notice's end: refused, nothing saved");
     begin(0);
     CHECK(Pmr171Update_Key(99, 0, 0) && !strcmp(lg, "r") && told_state == OPROTO_UPD_IDLE, "a key in the notice: cancelled, nothing saved");
+    /* layout-11: settings in 10-11 that never moved to the new store: an image over them is refused before any notice */
+    CHECK(room_reads == 0, "an image that ends in sector 9 asks nothing");
+    for (int k = 0; k < 4; k++) {
+        uint8_t why = 99;
+        old_page = k & 1; store = k >> 1; img.size = 9u * FW_SECTOR_SIZE + 32u; lg[0] = 0; ln = 0;
+        const uint8_t st = Pmr171Update_SerialBegin(&img, 0, &why);
+        if (k == 1) CHECK(st == OPROTO_UPD_REFUSED && why == FW_R_IMAGE && !Pmr171Update_Up() && !lg[0], "old settings, no new store: refused, reason 6");
+        else { CHECK(st == OPROTO_UPD_CONFIRM && why == FW_R_NONE, "no old page, or a new store too: the notice"); Pmr171Update_Key(99, 0, 0); }
+    }
     printf("test_fwupdate_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

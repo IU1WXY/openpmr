@@ -373,7 +373,7 @@ static void t_link(void)
     sent_frames();
     CHECK(S.n == 2 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_UNKNOWN_TYPE && S.pay[0][1] == 0x7F && S.pay[0][2] == 42 && S.seq[0] == 42, "unknown type");
     CHECK(S.pay[1][0] == OPE_WRONG_SIDE, "radio message to the radio");
-    /* the serial update's types reach the glue: UPDATE_GET reads only; FLASH_READ needs control and a span in 1-9 */
+    /* the serial update's types reach the glue: UPDATE_GET reads only; FLASH_READ needs control and a span in 1-11 */
     {
         const int before = A.msgs;
         memset(&m, 0, sizeof m); m.type = OP_UPDATE_GET;
@@ -394,7 +394,7 @@ static void t_link(void)
         oproto_link_rx(&l, f, n, 0);
         sent_frames();
         CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_BAD_VALUE && S.pay[0][1] == OP_FLASH_READ && S.seq[0] == 46,
-              "FLASH_READ: past sector 9, ERROR 3");
+              "FLASH_READ: past sector 11, ERROR 3");
         /* DIAG_GET reads only; RESTART needs control */
         memset(&m, 0, sizeof m); m.type = OP_DIAG_GET; m.u.diag.section = 3; m.u.diag.arg = 15;
         client(&l, &m, 47, 0);
@@ -1266,7 +1266,7 @@ static void t_update(void)
     memset(&m, 0, sizeof m); m.type = OP_UPDATE_CHUNK; m.u.upd_chunk.offset = OPROTO_UPD_END - 992u; m.u.upd_chunk.len = 992; m.u.upd_chunk.data = data;
     int k = oproto_msg_encode(&m, b, sizeof b);
     CHECK(k == 1000 && oproto_msg_decode(OP_UPDATE_CHUNK, b, (size_t)k, &d) == OPE_OK && d.u.upd_chunk.len == 992, "UPDATE_CHUNK: 992 bytes at the end of sector 9");
-    m.u.upd_chunk.offset += 32u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_CHUNK: past sector 9");
+    m.u.upd_chunk.offset += 32u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_CHUNK: past sector 11");
     memset(&m, 0, sizeof m); m.type = OP_FLASH_READ; m.u.flash_read.len = (uint16_t)OPROTO_UPD_READ_MAX;
     CHECK(oproto_msg_encode(&m, b, sizeof b) == 6, "FLASH_READ: 1020 bytes");
     m.u.flash_read.len++; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "FLASH_READ: 1021 refused");

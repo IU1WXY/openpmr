@@ -3,7 +3,6 @@
 #include "fwwriter.h"
 #include <string.h>
 
-const char fw_layout_tag[] = FW_LAYOUT_TAG;
 
 /* ---- the update guard: sectors 1-11 only (layout-11: the store is in 12-13) ---- */
 int fw_guard_sector(uint32_t sector) { return sector >= 1 && sector <= 11; }
@@ -125,6 +124,46 @@ static void set_state(fw_t *w, uint8_t s) { w->state = s; changed(w); }
 static uint32_t sector_of(uint32_t addr) { return (addr - FW_FLASH_BASE) / FW_SECTOR_SIZE; }
 static int rd(fw_t *w, uint32_t a, uint8_t *d, uint32_t n) { return w->ops.read(w->ops.ctx, a, d, n) ? -1 : 0; }
 
+int fw_old_page(const fw_ops_t *ops, uint32_t sector)
+{
+    static const uint32_t mark[8] = {        /* uhsdr_flash.c's pmr171_mark_receive: flash word 0 of a page in use */
+        0x31373150u, 0x726F7473u, 0x76636572u, 0x00000001u, 0xCEC8CEAFu, 0x8D908B8Cu, 0x899C9A8Du, 0xFFFFFFFEu };
+    uint8_t b[FW_WORD];
+    if ((sector != 10u && sector != 11u) || ops->read(ops->ctx, FW_FLASH_BASE + sector * FW_SECTOR_SIZE, b, FW_WORD)) return 0;
+    for (unsigned i = 0; i < 8u; i++) if (le32(b + 4u * i) != mark[i]) return 0;
+    return 1;
+}
+
+/* a good CHS2 header (firmware/chanstore/chs2.h) in sector 12 or 13: it is written last, so the move is whole */
+static int moved(const fw_ops_t *ops)
+{
+    for (uint32_t s = 12; s <= 13u; s++) {
+        uint8_t b[FW_WORD];
+        if (!ops->read(ops->ctx, FW_FLASH_BASE + s * FW_SECTOR_SIZE, b, FW_WORD) && le32(b) == 0x31534843u && b[14] == 0x83u
+            && le32(b + 28) == fw_crc32(0, b, 28)) return 1;
+    }
+    return 0;
+}
+
+uint8_t fw_room_why(const fw_ops_t *ops, uint32_t size)
+{
+    if (size <= FW_OLD_LO - FW_APP_BASE || moved(ops)) return FW_R_NONE;
+    return fw_old_page(ops, 10) || fw_old_page(ops, 11) ? FW_R_IMAGE : FW_R_NONE;
+}
+
+/* the image's bytes: an old settings page reads as blank */
+static int rd_image(fw_t *w, uint32_t a, uint8_t *d, uint32_t n)
+{
+    while (n) {
+        uint32_t s = sector_of(a), m = FW_FLASH_BASE + (s + 1u) * FW_SECTOR_SIZE - a;
+        if (m > n) m = n;
+        if (fw_old_page(&w->ops, s)) memset(d, 0xFF, m);
+        else if (rd(w, a, d, m)) return -1;
+        a += m; d += m; n -= m;
+    }
+    return 0;
+}
+
 int fw_flash_erase(fw_t *w, uint32_t sector)
 {
     if (!fw_guard_sector(sector)) { w->guard_refused++; return -1; }
@@ -179,14 +218,15 @@ static int erase_checked(fw_t *w, uint32_t s)
     return 0;
 }
 
-/* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-11 not blank */
+/* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-11 not blank; an older
+ * build's settings page past the image's end stays: moved or not, it is the copy an older build or Reset store reads */
 static void plan_erase(fw_t *w)
 {
     uint32_t last = sector_of(FW_APP_BASE + w->padded - 1);
     w->n_erase = w->n_erased = 0;
     w->held = 0;
     for (uint32_t s = 1; s <= 11; s++) {
-        int b = blank(w, s);
+        int b = blank(w, s) || (s > last && fw_old_page(&w->ops, s));
         if (!b) w->held |= (uint16_t)(1u << s);
         if (s <= last || !b) w->erase_list[w->n_erase++] = (uint8_t)s;
     }
@@ -266,6 +306,7 @@ int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv)
     if (!may_drive(w, link)) return FW_BUSY;
     if (!w->cfg.floor_mv || battery_mv < w->cfg.floor_mv) return FW_R_FLOOR;
     uint8_t r = fw_check_image(b, w->cfg.model, w->cfg.variant);
+    if (!r) r = fw_room_why(&w->ops, b->size);
     if (r) return r;
     w->img = *b;
     w->padded = (b->size + FW_WORD - 1) & ~(FW_WORD - 1);
@@ -395,7 +436,7 @@ void fw_status(const fw_t *w, fw_status_t *st)
 int fw_read(fw_t *w, uint32_t offset, uint8_t *dst, uint32_t len)
 {
     if (offset >= FW_IMAGE_MAX || !fw_guard_range(FW_APP_BASE + offset, len)) return -1;
-    return rd(w, FW_APP_BASE + offset, dst, len);
+    return rd_image(w, FW_APP_BASE + offset, dst, len);
 }
 
 int fw_hash(fw_t *w, uint32_t size, uint8_t out[32])
@@ -406,7 +447,7 @@ int fw_hash(fw_t *w, uint32_t size, uint8_t out[32])
     fw_sha256_init(&s);
     for (uint32_t off = 0; off < size;) {
         uint32_t n = size - off < sizeof b ? size - off : (uint32_t)sizeof b;
-        if (rd(w, FW_APP_BASE + off, b, n)) return -1;
+        if (rd_image(w, FW_APP_BASE + off, b, n)) return -1;
         fw_sha256_update(&s, b, n);
         off += n;
         if (!(off & 0xFFF)) kick(w);

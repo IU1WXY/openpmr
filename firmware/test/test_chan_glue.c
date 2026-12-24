@@ -39,6 +39,8 @@ int Pmr171Flash_ChanReadable(uint32_t addr) { return Pmr171Flash_Readable(addr, 
 static uint32_t stuck_n, stuck_step;   /* the bank's waits that ran out: one more at each look when stuck_step is 1 */
 static uint16_t v1_id = 0xFFFF, v1_val;
 static int v1_part;
+static uint32_t image_end = 0x08130000u;       /* the image's end in bank 2 */
+uint32_t Pmr171Flash_ImageEnd(void) { return image_end; }
 int Pmr171Flash_V1Begin(void) { return v1_id != 0xFFFF; }
 int Pmr171Flash_V1Whole(void) { return !v1_part; }
 uint32_t Pmr171Flash_Stuck(void) { return stuck_n += stuck_step; }
@@ -261,6 +263,28 @@ static void moved_v1(void)
     prog_fail = 1;
     CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 0 && cs.v1 >= 0 && cs.active < 0);
     prog_fail = 0;
+}
+/* layout-11: a USB stick put an image that fills sector 10 straight over test.13: its channels move, its settings are gone,
+ * and the start says so, once. No note where the settings came over, the image ends before 10, or no OpenPMR was there. */
+static void case_old_settings_lost(void)
+{
+    static struct chanstore c1;
+    chan_record_t r;
+    rec_fill(&r, 0x11);
+    for (int k = 0; k < 4; k++)
+    {
+        memset((void*)(uintptr_t)WIN, 0xFF, 2u * CHANSTORE_SECTOR_SIZE);
+        next_boot();
+        v1_id = k == 1 ? 33 : 0xFFFF; v1_val = 333; image_end = k == 2 ? 0x08140000u : 0x08140001u;
+        CHECK(chanstore_open(&c1, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+        CHECK(k == 3 || chanstore_put(&c1, 0, (const uint8_t*)&r, true) == CHS_OK);
+        CHECK(Pmr171Store_Open() == 0 && (chs2_get(&cs, 0) != NULL) == (k != 3));
+        const char* n = Pmr171Chan_Note();
+        CHECK(k == 0 ? n && strcmp(n, "OLD SETTINGS AND KEYS LOST\nTX LOCK OFF: RESTORE BACKUP") == 0 : n == NULL);
+        next_boot();
+        CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Note() == NULL);          /* the next start: nothing */
+    }
+    image_end = 0x08130000u;
 }
 /* fix-123-1 1: its own confirm (offer 3); the failed target erased first, and a failed erase stops
  * with test.11's channels whole */
@@ -584,6 +608,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "fix-123-1 2: a save after not moved ends the offer", case_reset_moved_then_saved },
     { "review of #123: two CHS1 copies, the one in use erased last", case_reset_two_v1 },
     { "store-next-3: an older build's cut copy passed over, no note", case_old_cut_copy },
+    { "layout-11: old settings gone under the image: said once", case_old_settings_lost },
     { "fix-123-1 4: id 170 holds several settings: none named", case_lost_shared_id },
     { "store-asks 3: Reset store on another build's read-only store", case_reset_readonly },
 };

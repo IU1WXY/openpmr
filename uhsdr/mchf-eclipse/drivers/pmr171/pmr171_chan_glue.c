@@ -101,10 +101,12 @@ static bool import_stock(void)
     return ok;
 }
 
-/* store-v2: the migration's sources, read only (uhsdr_flash.c, sectors 10-11) */
+/* store-v2: the migration's sources, read only (uhsdr_flash.c, sectors 10-11). layout-11: the image may fill 10-11;
+ * a page in a sector it reaches reads as absent, so an image that ends in sector 9 still moves the old settings. */
 static bool v1_setting(void *c, uint16_t id, uint16_t *v) { (void)c; return Pmr171Flash_V1Setting(id, v) == 1; }
 static int v1_key(void *c, uint8_t slot, uint8_t rec[48]) { (void)c; return Pmr171Flash_V1Key(slot, rec); }
 static struct chanimport mig_im;
+#define OLD_PAGES 0x08140000u                    /* sector 10: the older builds' settings pages, 10 and 11 */
 /* store-next (review-366 L4): what the move copied is all there was: no wait for the bank ran out while it read */
 static bool v1_whole(void *c) { (void)c; return Pmr171Flash_V1Whole() != 0; }
 static struct chs2_v1 mig_src = { NULL, v1_setting, v1_key, NULL, &mig_im, v1_whole };
@@ -174,7 +176,7 @@ static void chan_move(void)
 {
     if (move_due) {
         move_due = false;
-        (void)Pmr171Flash_V1Begin();
+        const bool had = Pmr171Flash_V1Begin() != 0;
         first_start = chs2_import_ok(&cs);        /* only when neither sector holds our magic */
         if (first_start && import_ready()) {
             const rfp_tune_limits_t t = Pmr171Tune_Limits();
@@ -188,6 +190,10 @@ static void chan_move(void)
         }
         if (r != CHS_OK)
             note = "STORE NOT MOVED, TX OFF: RESTART";   /* the old stores stay whole: the next boot tries again */
+        /* layout-11: an earlier OpenPMR's channels, no settings page, and this image over sector 10: a USB stick put it
+         * straight over a release from before the new store. Said once, at the start that moves the channels. */
+        else if (!had && !first_start && Pmr171Flash_ImageEnd() > OLD_PAGES)
+            note = "OLD SETTINGS AND KEYS LOST\nTX LOCK OFF: RESTORE BACKUP";
         import_skipped = mig_im.skipped;
     }
     (void)chs2_service(&cs, may_erase());   /* boot: an erase left from the last session */

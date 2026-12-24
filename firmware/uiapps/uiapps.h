@@ -161,7 +161,7 @@ extern const char ua_rs_title[], ua_rs_yes[], ua_rs_refused[], ua_rs_going[];
 extern const char *const ua_rs_lines[UA_RS_LINES];
 extern const char *const ua_rs_other[UA_RS_LINES];   /* store-asks 3: store_closed 2, another build's store */
 extern const char *const ua_rs_moved[UA_RS_LINES];   /* fix-123-1 1: store_closed 3, not moved */
-const char *const *ua_rs_text(unsigned offer);      /* store-next-4: the question's lines for store_closed */
+const char *const *ua_rs_text(unsigned offer, int over);      /* store-next-4: the question's lines for store_closed */
 /* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
 int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);
