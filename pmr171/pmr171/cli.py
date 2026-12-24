@@ -209,6 +209,8 @@ def cmd_fw(a):
         resume = u.resumable(link)
         if resume:
             print("the radio's writer holds this image: carrying on at its next offset, no backup")
+        elif u.failed(link):
+            print("the radio's writer stopped part-way through this image: writing it again from the start, no backup")
         elif not (_fw_model_sure(u.check_model(link), a.unmarked) and _fw_older_sure(u.check_older(link), a.allow_older_image)
                   and _fw_stock_sure(u, link, a)):
             return 1

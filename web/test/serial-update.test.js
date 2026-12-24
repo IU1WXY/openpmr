@@ -365,11 +365,49 @@ test('the image doesn\'t arrive whole: the writer\'s failure in plain words, the
   assert.ok(await r.store.getMark());
 });
 
+test('after the writer failed, Continue begins the same file again: an OpenPMR image and a stock one', async () => {
+  const file = image(3 * SECTOR + 992, 9), known = [{ model: 6, name: 'made-up stock', size: file.length, sha256: Buffer.from(hash(file)).toString('hex') }];
+  for (const [r, img, opts] of [[await backedUp({ damage: true }), NEW, null],
+    [await backedUp({ model: 6, stock: true, known, damage: true }), file, { model: 6, stock: true, release: 'made-up stock' }]]) {
+    await assert.rejects(r.upd.write(img, null, opts), e => e.kind === 'stopped' && /Press "Continue the update" to write it again/.test(e.message));
+    const n = r.radio.begins;
+    r.radio.o.damage = false;
+    await r.upd.resume();
+    assert.equal(r.radio.begins, n + 1, 'UPDATE_BEGIN sent once more');
+    assert.equal(await r.store.getMark(), null);
+  }
+});
+
 test('a new firmware without UPDATE_GET: the writer\'s own check stands', async () => {
   const r = await backedUp({ oldApp: true });
   const out = await r.upd.write(NEW);
   assert.equal(out.checked, 'radio');
   assert.equal(await r.store.getMark(), null);
+});
+
+// "Write the stock firmware" pressed, its handler cut from dfu-ui.js: what the question is asked with and what is written
+test('the stock button: the tick as it stands goes into the question and the write; a no writes nothing', async () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../dfu-ui.js'), 'utf8');
+  const cut = src.match(/\$\('upd-stock-write'\)\.addEventListener\('click', (\(\) => \{[\s\S]*?\n  \})\);/);
+  assert.ok(cut, 'the handler is found');
+  for (const erase of [false, true]) for (const yes of [true, false]) {
+    const asked = [], wrote = [], stockFw = { image: new Uint8Array(8), model: 6, variant: 255, name: 'made-up stock' };
+    const press = new Function('stockFw', '$', 'S', 'session', 'window', 'updRun', 'updWrite', 'upd', 'onStep', 'return ' + cut[1])(stockFw,
+      id => { assert.equal(id, 'upd-stock-erase'); return { checked: erase }; }, { stockAsk: (i, e) => { asked.push(e); return 'q'; }, storeHere: () => true },
+      {}, { confirm: () => yes }, f => f(), f => f(), { write: (img, step, o) => wrote.push(o) }, null);
+    press();
+    assert.deepEqual(asked, [erase]);
+    assert.deepEqual(wrote, yes ? [{ model: 6, variant: 255, release: 'made-up stock', stock: true, erase }] : []);
+  }
+});
+
+test('the stock question says which version to take, and claims nothing about what a stock version does to OpenPMR\'s store', () => {
+  const small = new Uint8Array(1000), page = require('node:fs').readFileSync(require('node:path').join(__dirname, '../index.html'), 'utf8');
+  for (const words of [S.stockAsk(small, false, true), S.stockAsk(small, true, true), S.stockAsk(new Uint8Array(1369200), false, false), page])
+    assert.match(words, /Take the version your radio had before OpenPMR/);
+  assert.match(S.stockAsk(small, false, true), /isn't known.*STORE MAY BE OLD/);
+  assert.match(S.stockAsk(small, true, true), /the erase may not be complete/);
+  assert.doesNotMatch(S.stockAsk(small, false, true) + page, /OpenPMR finds them/);
 });
 
 // The page as app.js and dfu-ui.js run it in the app, over its own bridge (no navigator.serial): the radio found again

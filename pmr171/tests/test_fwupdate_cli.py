@@ -372,6 +372,17 @@ def test_writer_check_failed_stops():
     assert e.value.kind == "stopped"
 
 
+def test_after_the_writer_failed_the_same_command_begins_again():
+    radio, u, _ = setup()
+    radio.corrupt = True
+    with pytest.raises(fu.UpdateError, match="stopped"):
+        run_update(u, image())
+    radio.corrupt, radio.begin = False, None
+    link = u.link or u.connect()
+    assert u.failed(link) and not u.resumable(link)
+    assert u.write(u.resumable(link))["matches"] and radio.begin is not None and written(radio, image())
+
+
 def test_bad_image_refused_before_the_radio():
     radio, u, _ = setup()
     with pytest.raises(fu.UpdateError, match="can't be written"):

@@ -13,6 +13,7 @@
   const CHUNK = 992, WINDOW = { usb: 16, bluetooth: 4 }, TRIES = 5, UPDATER = 'updater';
   const ST = { IDLE: 0, CONFIRM: 1, REFUSED: 2, ERASING: 3, RECEIVING: 4, CHECKING: 5, VECTORS: 6, DONE: 7, FAILED: 8, WAITING: 9 };
   const WRITER = new Set([ST.ERASING, ST.RECEIVING, ST.CHECKING, ST.VECTORS, ST.DONE, ST.FAILED, ST.WAITING]);
+  const HOLDS = new Set([...WRITER].filter(s => s !== ST.FAILED));   // it can carry on; after FAILED it takes only a new UPDATE_BEGIN
 
   // UPDATE_STATE's reasons (fu_why's codes, then the writer's), as the user reads them
   const REASON = {
@@ -48,7 +49,8 @@
       'said yes. Nothing changed. Start OpenPMR and try again, or write the stock file with the USB stick (FW-NEW.bin, ' +
       'see the install guide).';
     if (f.state === ST.REFUSED) return 'The radio said no: ' + reasonWords(f.reason) + '.';
-    if (f.state === ST.FAILED) return 'The update stopped: ' + reasonWords(f.reason) + '.';
+    if (f.state === ST.FAILED) return 'The update stopped: ' + reasonWords(f.reason) + '. Press "Continue the update" ' +
+      'to write it again from the start; if it stops again, use the USB stick (FW-NEW.bin, see the install guide).';
     if (f.state === ST.IDLE) return 'The update was cancelled on the radio. Nothing changed.';
     return 'The radio is ' + (O.UPD_STATES[f.state] || 'in state ' + f.state) + '.';
   }
@@ -58,15 +60,19 @@
     return erase ? 'all' : image.length > SIZE && store === false ? 'settings' : '';
   }
   // what the page asks before the write (store: storeHere's answer)
+  const VERSION = 'Take the version your radio had before OpenPMR: one owner\'s radio lost VHF/UHF power and saved settings ' +
+    'after moving between stock versions.';
   function stockAsk(image, erase, store) {
     const goes = stockGoes(image, erase, store);
     return 'Write the stock firmware to the radio? It replaces OpenPMR. ' + (goes === 'all' ? 'OpenPMR\'s channels, settings ' +
-      'and keys on the radio are erased: save the ones you want first, with the buttons above.' : goes ? 'This file also covers ' +
+      'and keys on the radio are erased: save the ones you want first, with the buttons above. If the power goes before the ' +
+      'radio says it is done, the erase may not be complete.' : goes ? 'This file also covers ' +
       'the place where this radio keeps OpenPMR\'s settings and keys, so those are erased even with the box off: save the ' +
       'settings first, with the button above, and note your keys. OpenPMR\'s channels stay on the radio.' : 'OpenPMR\'s ' +
-      'channels, settings and keys stay on the radio, and OpenPMR finds them if you put it back. Someone with a debug probe ' +
-      'can read them, the keys too: if you are selling or lending the radio, press Cancel and tick the box first.') +
-      ' The stock\'s own channels, settings and calibration stay as they are. The radio asks for a yes on its own screen, ' +
+      'channels, settings and keys stay on the radio. Whether a stock version writes over them isn\'t known: save them to files ' +
+      'first, with the buttons above. If you put OpenPMR back and it can tell that part of them is gone, it says "STORE MAY BE ' +
+      'OLD" or "STORE DAMAGED" when it starts. Someone with a debug probe can read them, the keys too: if you are selling or lending the radio, press Cancel and tick the box first.') +
+      ' The stock\'s own channels, settings and calibration stay as they are. ' + VERSION + ' The radio asks for a yes on its own screen, ' +
       'checks the whole file, then restarts into the stock firmware. This page can\'t write to the stock firmware, so the ' +
       'way back to OpenPMR is the USB stick (see the install guide).';
   }
@@ -284,7 +290,7 @@
       await this.begin(await this.link(), progress);
       return this.drive(progress);
     }
-    // "Continue the update": the same image, at the radio's next offset when its writer holds it, else begun again
+    // "Continue the update": the same image, at the radio's next offset when its writer holds it, else (it failed, or holds none) begun again
     async resume(progress) {
       await this.load();
       if (!this.waiting()) throw new UpdateError('No update is waiting to carry on.', 'refused');
@@ -297,7 +303,7 @@
       this.needState = false;
       await this.ask(s);
       const st = this.st;
-      if (!(st && WRITER.has(st.state) && st.size === this.job.size && same(st.sha256, this.job.sha))) await this.begin(s, progress);
+      if (!(st && HOLDS.has(st.state) && st.size === this.job.size && same(st.sha256, this.job.sha))) await this.begin(s, progress);
       return this.drive(progress);
     }
     // data bytes a chunk: 992, or less when the radio's HELLO_ACK gives a smaller payload (a multiple of 32)

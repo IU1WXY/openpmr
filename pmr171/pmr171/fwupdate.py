@@ -141,15 +141,18 @@ def stock_match(data: bytes) -> tuple | None:
 def stock_ask(size: int, erase: bool, store: bool | str) -> str:
     """What goes and what stays, said before a stock file is written, as serial-update.js stockAsk."""
     if erase:
-        what = "OpenPMR's channels, settings and keys on the radio are erased."
+        what = ("OpenPMR's channels, settings and keys on the radio are erased. If the power goes before the radio says it is "
+                "done, the erase may not be complete.")
     elif size > APP_END - APP_BASE and store is False:
         what = ("This file also covers the place where this radio keeps OpenPMR's settings and keys, so those are erased "
                 "without --erase-openpmr too: note your keys first. OpenPMR's channels stay on the radio.")
     else:
-        what = ("OpenPMR's channels, settings and keys stay on the radio, and OpenPMR finds them if you put it back. "
-                "Someone with a debug probe can read them, the keys too: if you are selling or lending the radio, erase them.")
+        what = ("OpenPMR's channels, settings and keys stay on the radio. Whether a stock version writes over them isn't known: "
+                "save them first. If you put OpenPMR back and it can tell that part of them is gone, it says \"STORE MAY BE OLD\" "
+                "or \"STORE DAMAGED\" when it starts. Someone with a debug probe can read them, the keys too: if you are selling or lending the radio, erase them.")
     return ("This writes the stock firmware over OpenPMR. " + what + " The stock's own channels, settings and calibration "
-            "stay as they are. The way back to OpenPMR is the USB stick (docs/install.md).")
+            "stay as they are. Take the version your radio had before OpenPMR: one owner's radio lost VHF/UHF power and saved "
+            "settings after moving between stock versions. The way back to OpenPMR is the USB stick (docs/install.md).")
 
 
 STOCK_LOST = ("The link went before the radio said the stock firmware was written. If the radio now starts the stock "
@@ -465,10 +468,18 @@ class Updater:
             return ""                                        # stock_ask says what stays
         return store_ask(self.job["image"], store_here(link.radio))
 
+    def _held(self, link: Link) -> int | None:
+        """The writer's state when the file it has is this one, else None."""
+        st = self.state(link)
+        return st["state"] if st["state"] in WRITER and st["size"] == self.job["size"] and st["sha256"] == self.job["sha"] else None
+
     def resumable(self, link: Link) -> bool:
         """The radio's writer holds this image: carry on at its next offset, no UPDATE_BEGIN, no backup."""
-        st = self.state(link)
-        return st["state"] in WRITER and st["size"] == self.job["size"] and st["sha256"] == self.job["sha"]
+        return self._held(link) not in (None, FAILED)
+
+    def failed(self, link: Link) -> bool:
+        """The radio's writer gave up on this image: it takes it again only after a new UPDATE_BEGIN."""
+        return self._held(link) == FAILED
 
     def write(self, resume: bool = False) -> dict:
         self.ended, self.need_begin, self.shown, self.odd_end = False, not resume, None, 0.0
