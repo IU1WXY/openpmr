@@ -177,11 +177,12 @@ static void weak(void)
     int n = many(6, 4, -30.0, 0, &st, &wrong);
     printf("test_wspr: at -30 dB %d of 24 read\n", n);
     CHECK(n >= 20, "weak: at -30 dB %d of 24", n);
-    /* three slots at -31 dB: 2 of 12 with three tries a candidate, 4 with the short ones, 9 with the long ones too */
+    /* four slots at -31 dB: 3 of 16 with three tries a candidate, 4 with every short one, 8 with the long ones too */
+    static const uint8_t hard[4] = { 1, 9, 28, 39 };
     n = 0;
-    for (int i = 0; i < 3; i++) { rs = 0x1000u + 7919u * (unsigned)(i == 0 ? 3 : i == 1 ? 4 : 37); n += many(1, 4, -31.0, 0, &st, &wrong); }
-    printf("test_wspr: at -31 dB, slots that need the long tries: %d of 12 read\n", n);
-    CHECK(n >= 7, "weak: at -31 dB %d of 12", n);
+    for (int i = 0; i < 4; i++) { rs = 0x1000u + 7919u * (unsigned)hard[i]; n += many(1, 4, -31.0, 0, &st, &wrong); }
+    printf("test_wspr: at -31 dB, slots that need the long tries: %d of 16 read\n", n);
+    CHECK(n >= 7, "weak: at -31 dB %d of 16", n);
     g_fade[1] = g_fade[3] = 0.5;                      /* the strong ones, which must go out whole all the same */
     n = many(6, 4, -26.0, 25.0, &st, &wrong);
     g_fade[1] = g_fade[3] = 0;

@@ -314,21 +314,23 @@ static int peaks(struct wspr_rx *r, struct dec *d)
     return nc;
 }
 
-/* fine trial p of NPROBE, in the order the search goes. By the sync symbols: 17 lags +-128 by 16,
- * 9 frequencies +-0.6 Hz, 6 drifts +-0.75 Hz, 2 lags +-8. By every symbol, three at a time, which
- * places it closer: 9 frequencies +-0.16 Hz, 5 drifts +-0.5 Hz; f0 and dr keep what the sync said. */
+/* fine trial p of NPROBE, in the order the search goes. By the sync symbols: 9 lags +-128 by 32,
+ * 9 frequencies +-0.6 Hz, 6 drifts +-0.75 Hz, 8 lags +-64 by 16, 2 lags +-8. By every symbol, three
+ * at a time, which places it closer: 9 frequencies +-0.16 Hz, 5 drifts +-0.5 Hz; f0 and dr keep
+ * what the sync said. */
 #define NPROBE 48
 static void probe(struct wspr_rx *r, struct dec *d, int p)
 {
     __typeof__(r->q) *q = &r->q;
     int l = q->bl; float x = q->bf, y = q->bdr, v;
-    if (p == 17 || p == 34) q->f0 = x;
-    if (p == 26 || p == 34) q->dr = y;
-    if (p == 32) q->lag = l;
+    if (p == 9 || p == 34) q->f0 = x;
+    if (p == 18 || p == 34) q->dr = y;
+    if (p == 24 || p == 32) q->lag = l;
     if (p == 34) q->bs = -1e30f;
-    if (p < 17) l = q->lag - 128 + 16 * p;
-    else if (p < 26) x = q->f0 + 0.15f * (float)(p - 21);
-    else if (p < 32) y = q->dr + 0.25f * (float)(p < 29 ? p - 29 : p - 28);
+    if (p < 9) l = q->lag + 32 * (p - 4);
+    else if (p < 18) x = q->f0 + 0.15f * (float)(p - 13);
+    else if (p < 24) y = q->dr + 0.25f * (float)(p < 21 ? p - 21 : p - 20);
+    else if (p < 32) l = q->lag + 16 * (p < 28 ? p - 28 : p - 27);
     else if (p < 34) l = q->lag + (p == 32 ? -8 : 8);
     else if (p < 43) x = q->f0 + 0.04f * (float)(p - 38);
     else y = q->dr + 0.25f * (float)(p - 45);
@@ -342,7 +344,8 @@ static void probe(struct wspr_rx *r, struct dec *d, int p)
  * the band, the rest in the last. */
 enum { ONES = 1, THREES = 2, FIRST = 4 };                 /* one by one, three together, at the sync's frequency and drift */
 static const int8_t tries[][3] = { { 0, ONES | THREES, 1 }, { -1, THREES, 1 }, { 2, ONES | THREES, 1 },
-    { 1, THREES, 1 }, { -2, THREES, 1 }, { 0, ONES, 1 }, { 0, ONES | THREES | FIRST, 10 }, { -2, ONES | THREES, 10 }, { 2, ONES | THREES, 10 } };
+    { 1, THREES, 1 }, { -2, THREES, 1 }, { 0, ONES, 1 }, { -4, THREES, 1 }, { 3, THREES, 1 },
+    { 0, ONES | THREES | FIRST, 10 }, { -2, ONES | THREES, 10 }, { 2, ONES | THREES, 10 } };
 #define NTRY ((int)(sizeof tries / sizeof *tries))
 
 /* steps 4 to 7 for candidate r->c, a slice a call; 1 when it's done. New hits counted in r->fresh. */
