@@ -6,7 +6,7 @@
 //! receive audio's stop or BYE. It keeps who listens to the radio's receive audio: only they get its frames, and the last one's
 //! going turns it off.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
@@ -359,6 +359,9 @@ struct Inner {
     replies_due: bool,
     /// The number of the last off the hub sent for them.
     replies_seq: Option<u8>,
+    /// The page's last SUBSCRIBE of each stream, and the streams a guest has changed since.
+    streams: BTreeMap<u8, Vec<u8>>,
+    changed: BTreeSet<u8>,
     /// Who asked for the receive audio, each with the hub's number of its start while the radio has not answered it.
     listens: BTreeMap<u32, Option<u8>>,
     sound: Sound,
@@ -509,6 +512,14 @@ impl Inner {
             self.sends.retain(|s| !(s.taken && s.what != Kind::Js8Auto && s.what.answer() == f.ty));
         }
     }
+    /// A lend is over: the streams its guest changed go back to what the page asked for, or off.
+    fn lend_over(&mut self) {
+        self.holder = None;
+        for s in std::mem::take(&mut self.changed) {
+            let p = self.streams.get(&s).cloned().unwrap_or_else(|| vec![s, 0, 0, 0]);
+            self.hub_send(t::SUBSCRIBE, &p);
+        }
+    }
     fn detach(&mut self, id: u32, now: Instant) {
         if self.clients.remove(&id).is_some() {
             self.end_session(id, now);
@@ -522,7 +533,7 @@ impl Inner {
         self.untune(id, now);
         self.unlisten(id, now);
         if self.holder == Some(Holder::Remote(id)) {
-            self.holder = None;
+            self.lend_over();
         }
     }
     /// `id` goes, or its session ends: the last listener's going turns the radio's audio off.
@@ -650,6 +661,7 @@ impl Inner {
                             self.unkey();
                         }
                         self.untune(r, now);
+                        self.lend_over();
                         self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_OTHER]);
                     }
                 }
@@ -668,7 +680,7 @@ impl Inner {
                     self.unkey();
                     self.untune(id, now);
                     self.unsend(None, now); // a guest's too: the app's control ends for everyone
-                    self.holder = None;
+                    self.lend_over();
                     self.forward(id, &f, now);
                 }
                 Role::Remote => {
@@ -677,7 +689,7 @@ impl Inner {
                             self.unkey();
                         }
                         self.untune(id, now);
-                        self.holder = None;
+                        self.lend_over();
                     }
                     self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_GIVEN_BACK]);
                 }
@@ -720,8 +732,19 @@ impl Inner {
                         self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_DROPPED]);
                     }
                     self.access = LISTEN;
+                    self.streams.clear();
+                    self.changed.clear();
                     self.listens.clear(); // the radio's session starts over, with every stream off
                     self.sound = Sound::Off;
+                }
+                if ty == t::SUBSCRIBE {
+                    let stream = f.payload.first().copied().unwrap_or(0);
+                    if role == Role::Local {
+                        self.changed.remove(&stream);
+                        self.streams.insert(stream, f.payload.clone());
+                    } else {
+                        self.changed.insert(stream);
+                    }
                 }
                 if ty == t::TUNER_CTL && !read && self.tuned_by.is_none() {
                     self.tuned_by = Some((id, false));
@@ -777,7 +800,7 @@ impl Inner {
                 self.access = f.payload.first().copied().unwrap_or(LISTEN);
                 if self.access != CONTROL {
                     // The radio ended the app's control (reason 6: its operator took it back): every client's ends.
-                    self.holder = None;
+                    self.lend_over();
                     self.keyed_by = None;
                     self.sends.retain(|s| s.what == Kind::Js8Auto); // the radio ended the rest itself
                     self.to_all(&frame(f.ty, f.seq, &f.payload));
@@ -873,6 +896,8 @@ impl Hub {
                 sends: Vec::new(),
                 replies_due: false,
                 replies_seq: None,
+                streams: BTreeMap::new(),
+                changed: BTreeSet::new(),
                 listens: BTreeMap::new(),
                 sound: Sound::Off,
                 own_stop: None,

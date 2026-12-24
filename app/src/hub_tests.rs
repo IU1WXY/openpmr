@@ -1481,3 +1481,35 @@ fn every_settings_row_that_can_start_a_transmission_is_on_the_guests_list() {
     assert!(rows > 250, "{rows} rows read");
     assert_eq!(found, list);
 }
+
+/// app-next-8, finding 5: what a guest did to the radio's streams ends with its lend, whichever way that ends.
+#[test]
+fn the_pages_streams_come_back_when_a_lend_ends() {
+    let ends: [&dyn Fn(&Got, &Got, &Hub); 5] = [
+        &|a, _, hub| hub.detach(a.id),
+        &|a, _, hub| a.send(hub, t::CONTROL, 9, &[0]),
+        &|_, page, hub| page.send(hub, t::CONTROL, 9, &[1]),
+        &|_, page, hub| page.send(hub, t::CONTROL, 9, &[0]),
+        &|_, _, hub| hub.from_radio(&frame(t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK])),
+    ];
+    for (i, end) in ends.iter().enumerate() {
+        for touches in [true, false] {
+            let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+            page.send(&hub, t::SUBSCRIBE, 1, &[1, 10, 0, 0]);
+            page.send(&hub, t::SUBSCRIBE, 2, &[2, 5, 0, 0]);
+            let a = Got::attach(&hub, Role::Remote);
+            a.send(&hub, t::CONTROL, 1, &[1]);
+            if touches {
+                a.send(&hub, t::SUBSCRIBE, 3, &[2, 0, 0, 0]);
+                a.send(&hub, t::SUBSCRIBE, 4, &[3, 20, 0, 2]);
+            }
+            radio.serve(&hub);
+            radio.seen.clear();
+            end(&a, &page, &hub);
+            radio.serve(&hub);
+            let subs: Vec<Vec<u8>> = radio.seen.iter().filter(|(_, f)| f.ty == t::SUBSCRIBE).map(|(_, f)| f.payload.clone()).collect();
+            let want = if touches { vec![vec![2, 5, 0, 0], vec![3, 0, 0, 0]] } else { vec![] };
+            assert_eq!(subs, want, "end {i}, touches {touches}");
+        }
+    }
+}
