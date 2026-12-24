@@ -89,6 +89,26 @@ test('every refusal in words, and the button is free again', () => {
   assert.equal(r.c.error({ code: 7, detail: 1, about_type: O.T.SCAN_CTL, about_seq: 1 }), false, "another message's");
 });
 
+test('a start refused after its answer: the reason stays when the TUNER_STATE behind it comes', () => {
+  // the relays failed while they were being set (end 8, stopped); a scan started since (end 1, the last tune's own)
+  for (const [code, detail, end, want] of [[9, 129, 8, /Not tuning: the tuner's relays failed/], [7, 3, 1, /Not tuning: a scan is running/]]) {
+    const r = rig();
+    r.c.press(); const q = r.seq();
+    r.c.state(TS(2), q);
+    r.c.error({ code, detail, about_type: O.T.TUNER_CTL, about_seq: q });
+    r.c.state(TS(0, end), 90);
+    assert.match(r.last(), want);
+    assert.equal(r.hub.sending(), false);
+    assert.equal(r.c.busy(), false);
+    r.c.press(); r.c.state(TS(2), r.seq()); r.c.state(TS(0, 1), 91);
+    assert.match(r.last(), /The tune ended: Matched/, 'the next tune says its own end');
+  }
+  const r = rig();   // an ERROR about another TUNER_CTL than the start: the tune is still this page's to end
+  r.c.press(); r.c.state(TS(2), r.seq());
+  r.c.error({ code: 7, detail: 0, about_type: O.T.TUNER_CTL, about_seq: r.seq() + 1 });
+  assert.equal(r.c.leave(), true);
+});
+
 test('no answer: a stop goes out and the page says to look at the radio', () => {
   const r = rig();
   r.c.press();

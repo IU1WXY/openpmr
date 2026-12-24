@@ -98,6 +98,7 @@
   class Control {
     constructor(session, o) {
       this.s = session; this.hub = o.hub; this.say = o.say; this.asked = null; this.tuning = false; this.mine = false;
+      this.start = -1;   // the last start's sequence: a late refusal carries it too
       this.timer = 'timer' in o ? o.timer : setTimeout;
     }
     can() { const O = root.Oproto || require('./oproto.js'); return this.s.connected && this.s.has2(O.Cap2.TUNE); }
@@ -110,6 +111,7 @@
       const seq = this.send(1);
       if (seq < 0) { this.say('Not connected.'); return false; }
       const asked = this.asked = { seq };
+      this.start = seq;
       this.mine = true;
       this.hub.report('tune', true);
       this.say('Tune sent.');
@@ -154,10 +156,10 @@
       if (this.asked && f.about_seq === this.asked.seq) {
         this.asked = null; this.mine = false;
         if (!this.tuning) this.hub.drop('tune');
-      }
+      } else if (f.about_seq === this.start) this.mine = false;   // refused after its answer: the TUNER_STATE behind it says no other end
       return true;
     }
-    closed() { this.asked = null; this.tuning = this.mine = false; this.hub.drop('tune'); this.hub.noSource('tune'); }
+    closed() { this.asked = null; this.start = -1; this.tuning = this.mine = false; this.hub.drop('tune'); this.hub.noSource('tune'); }
   }
   const api = { BUSY, NO, refusal, ANSWER_MS, Control, STATES, BANDS, ENDS, FAILED, LABELS, T_TEXT, endText, bandText, swrText, Tracker, find, setOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
