@@ -15,7 +15,7 @@
  * split, so no relay switches while keyed.  Power: the lowest step, asked for
  * before the key-up and checked every keyed tick.  A point whose forward power
  * is under the reading limit is read again a step higher, up to rise_max steps
- * (the glue: the tuner's tune step, never over the operator's own); the step
+ * (the glue: the tuner's tune step, never over the step a key-up would use now); the step
  * stays for the rest of the sweep (sweep-power; Aram, #407).  The SWR trip is off only
  * while keyed at the lowest step (out.swr_scan, rise 0); over it the trip acts by the tune's rule and ends
  * the sweep (sweep-power-2), as every other protection does at any step.

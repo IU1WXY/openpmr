@@ -91,8 +91,6 @@ _Bool Pmr171PttPin_Held(pttpin_line_t line) { (void)line; return 0; }
 /* the sweep's neighbours */
 void Pmr171Meters_PwrRestart(void) { }
 void Pmr171ChanUi_FreqMoved(uint32_t from, uint32_t to) { (void)from; (void)to; }
-static int held_level;                   /* a hot PA's, 0 none */
-int Pmr171TxProtect_LevelHeld(void) { return held_level; }
 static BandInfo band_now;
 const BandInfo *RadioManagement_GetBand(uint32_t f) { band_now.hz = f; return &band_now; }
 static unsigned sets, sets_rx;
@@ -323,22 +321,26 @@ static void mid_tick(void)
 }
 
 /* sweep-power (Aram, #407): 10 mW at the lowest step reads no SWR: up a step at a time, never over the tune step or the
- * operator's own, the user's levels back at the end; what the screen says */
+ * step a key-up would use now, the user's levels back at the end; what the screen says */
 static void sweep_power(void)
 {
     const uint8_t t40 = tun_tune_step(tn.lay, 7100000u);
-    const struct { uint8_t own, watt; float up; int held; uint8_t top; bool reads; const char *said; } c[] = {
-        { 25, 50, 1.4f, 0,  11,  true,  "Sweeping, up to step 14: MENU stops" },   /* 0.01 W times 1.4 a step: 0.25 W at step 11 */
-        { 25, 50, 1.1f, 0,  t40, false, "Sweeping, up to step 14: MENU stops" },
-        { 6,  50, 1.4f, 0,  6,   false, "Sweeping, up to step 6: MENU stops" },    /* the operator's own */
-        { 1,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops" },
-        { 25, 4,  1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops" },    /* Watt protection under the tune's 4.3 W */
-        { 25, 50, 1.4f, 20, 5,   false, "Sweeping, up to step 14: MENU stops" },   /* a hot PA held at step 5 */
-        { 0,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops" },    /* not in steps */
+    const struct { uint8_t own, watt; float up; int held; uint8_t top; bool reads; const char *said; bool low; uint16_t dw; } c[] = {
+        { 25, 50, 1.4f, 0,  11,  true,  "Sweeping, up to step 14: MENU stops", 0, 0 },   /* 0.01 W times 1.4 a step: 0.25 W at step 11 */
+        { 25, 50, 1.1f, 0,  t40, false, "Sweeping, up to step 14: MENU stops", 0, 0 },
+        { 5,  50, 1.4f, 0,  11,  true,  "Sweeping, up to step 14: MENU stops", 0, 0 },   /* a fresh radio's step 5: Low power off, the tuner's lowest */
+        { 6,  50, 1.4f, 0,  6,   false, "Sweeping, up to step 6: MENU stops", 1, 0 },    /* the operator's own, Low power on */
+        { 1,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 1, 0 },
+        { 25, 4,  1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* Watt protection under the tune's 4.3 W */
+        { 25, 50, 1.4f, 20, 5,   false, "Sweeping, up to step 5: MENU stops", 0, 0 },    /* a hot PA held at step 5 */
+        { 0,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* not in steps */
+        { 25, 50, 1.4f, 0,  7,   false, "Sweeping, up to step 7: MENU stops", 1, 11 },   /* 1.1 W set, the kept step higher */
+        { 3,  50, 1.4f, 0,  11,  true,  "Sweeping, up to step 14: MENU stops", 1, 100 }, /* 10 W set, the kept step lower */
     };
     for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
         clean();
         level_min = 24; step_kept = c[i].own; pmr171_watt_w = c[i].watt; held_level = c[i].held;
+        pmr171_low_power = c[i].low; pmr171_pwr_w = c[i].dw; watts_on = c[i].dw != 0u; watts_max = c[i].dw ? 25 : 0;
         ts.tune_power_level = 7; ts.power_level = (uint8_t)(c[i].own ? 25 - c[i].own : 2);
         const uint8_t user = ts.power_level;
         watts = 0.01f; a_step = c[i].up; load_swr = 1.5f; top_level = 24; sets = sets_rx = 0;
@@ -363,6 +365,7 @@ static void sweep_power(void)
         }
     }
     level_min = 0; step_kept = 0; pmr171_watt_w = 50; held_level = 0; watts = a_step = 1.0f;
+    pmr171_low_power = 0; pmr171_pwr_w = 0; watts_on = 0; watts_max = 0;
 }
 
 /* sweep-power-2 (review P2-1): over the lowest step SWR over 10 ends the sweep, its points kept; at it, never */

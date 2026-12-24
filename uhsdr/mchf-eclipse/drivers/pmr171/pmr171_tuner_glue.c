@@ -539,12 +539,11 @@ static uint8_t floor_at(uint32_t hz, uint8_t watt_w)
     return tun_floor_step(tn.lay, pmr171_board.a, pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu, watt_w, hz);
 }
 
-uint8_t Pmr171Tuner_PowerFloor(void)
-{
-    /* fix-364: the user's Watt protection wins: no floor that goes over it, in steps, in watts or on the DOT carrier; the
-     * tuner's own tune has its own check (tune_over) */
-    return pmr171_low_power ? 0u : floor_at(RadioManagement_GetTXDialFrequency(), pmr171_watt_w);
-}
+/* fix-364: the user's Watt protection wins: no floor that goes over it, in steps, in watts or on the DOT carrier; the
+ * tuner's own tune has its own check (tune_over) */
+static uint8_t floor_on(uint32_t hz) { return pmr171_low_power ? 0u : floor_at(hz, pmr171_watt_w); }
+
+uint8_t Pmr171Tuner_PowerFloor(void) { return floor_on(RadioManagement_GetTXDialFrequency()); }
 
 const char *Pmr171Tuner_LowPowerNote(void)
 {
@@ -604,13 +603,34 @@ static const char *tune_over(uint32_t hz)
     snprintf(over_text, sizeof over_text, "Tune needs %u W: see Watt protection", (unsigned)w);
     return over_text;
 }
+/* sweep-power-2: the step a normal key-up at hz would use now, at most top (1 or more). In steps RadioManagement_PowerStepUse's
+ * rule, the tuner's floor at hz's own band. In watts the highest step whose watts aren't over those set, raised to the
+ * floor's; a band with no points runs on the step. Then the level the PA temperature or the duty cap holds. */
+static uint8_t keyup_step(uint32_t hz, uint8_t top)
+{
+    const uint8_t fl = floor_on(hz);
+    uint8_t st = tun_floor_use(fl, RadioManagement_PowerStepSet(), 0u);
+    if (Pmr171EepromCal_PwrWOn(hz)) {
+        const uint16_t f = Pmr171EepromCal_PwrWFloor(hz, fl), dw = f > pmr171_pwr_w ? f : pmr171_pwr_w;
+        for (uint8_t k = top; k != 0u; k--) {
+            const uint16_t w = Pmr171EepromCal_PwrWFloor(hz, k);   /* 0: refused as a setting, or no points */
+            if (w == 0u)
+                continue;
+            st = k;
+            if (w <= dw)
+                break;
+        }
+    }
+    const int held = Pmr171TxProtect_LevelHeld();
+    st = tun_floor_use(0u, st, held > 0 && held < (int)PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - held) : 0u);
+    return st < top ? st : top;
+}
 uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi)
 {
-    const uint8_t own = RadioManagement_PowerStepSet();
-    if (!setup() || own == 0u || tune_over(lo) || tune_over(hi))
+    if (!setup() || RadioManagement_PowerStepSet() == 0u || tune_over(lo) || tune_over(hi))
         return 1;
-    const uint8_t a = tun_tune_step(tn.lay, lo), b = tun_tune_step(tn.lay, hi), st = a < b ? a : b;
-    return own < st ? own : st;
+    const uint8_t a = keyup_step(lo, tun_tune_step(tn.lay, lo)), b = keyup_step(hi, tun_tune_step(tn.lay, hi));
+    return a < b ? a : b;
 }
 /* fix-364d: the same key asked for by CAT, whose reply has no reason: only this refusal comes back, for the screen */
 const char *Pmr171Tuner_CatKey(int is_long)

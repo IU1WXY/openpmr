@@ -3,7 +3,7 @@
  * RadioManagement_Tune (the TX policy's key-up check and txprotect, as any
  * key-up) at the lowest power step.  While a point's forward power is too low
  * for an SWR the engine asks for a step more, keyed (sweep-power): up to the
- * tuner's tune step, never over the operator's own; each point is asked of the TX policy before it
+ * tuner's tune step, never over the step a key-up would use now; each point is asked of the TX policy before it
  * is tuned; txprotect's scan flag is set only while the sweep is keyed. Over the lowest step the SWR trip
  * acts as in a tune, over 10:1 for 25 results in a row, and ends the sweep (Pmr171SwrSweep_Raised).
  * As the stock's key helper (0x08057234, the tune's too): each key-up in CW, the
