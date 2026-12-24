@@ -112,6 +112,46 @@ static bool held_tx;             /* TAB held TX at the last pass */
 static bool with_mic;            /* TAB came with the PTT held in CW: the over ends as that is let go, as RTTY's and PSK's do */
 static int64_t mic_up = PTTPIN_IDLE;
 
+/* TAB starts an over and ends it. One that ends by itself (a program's text sent or stalled, a program's TX off, a trip, the TX
+ * timer, the mic's PTT let go) can do so just before the TAB meant to end it, and that TAB must not start another. So for
+ * OVER_JUST_MS after TX has gone off TAB starts nothing, and the screen says why. The figure: until a pause is longer than the
+ * keyer's own between two words, 7 dits of 1200 ms / wpm, the hand can't tell the end from a pause; 1 s is that pause at 8.4 wpm,
+ * and longer than it at any faster speed. After the keyboard's own stop the next TAB starts an over at once, as before.
+ * Counted in the loop's own clock: a TAB pressed while the loop stands still is read late */
+#define OVER_JUST_MS 1000u
+#define OVER_JUST    "TAB: sending had just ended"
+static bool ran;                 /* something TAB would have stopped was on the air, or waits for TX, up to ran_ms */
+static uint32_t ran_ms;
+static bool kbd_ended;             /* the keyboard stopped it: what is still on the air of it isn't one that ended by itself */
+
+static void over_watch(uint32_t now)
+{
+    if (kbd_ended && (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || Pmr171PttStop_Taken()))
+    {
+        return;
+    }
+    kbd_ended = false;
+    if ((RadioManagement_KeyboardHolds() || Pmr171PttStop_Sending()) && (ran || ts.txrx_mode == TRX_MODE_TX || ts.ptt_req))
+    {
+        ran = true;
+        ran_ms = now;
+    }
+    else if (ran && (CwGen_OverEnds() || Pmr171PttStop_Tail()))   /* its closing tone, or CW's break */
+    {
+        ran_ms = now;
+    }
+    else if (now - ran_ms >= OVER_JUST_MS)
+    {
+        ran = false;
+    }
+}
+
+static void ended_by_kbd(void)
+{
+    kbd_ended = true;
+    ran = false;
+}
+
 static void over_end(void)       /* the keyboard lets go: what isn't sent goes; RTTY and PSK end with their closing tone */
 {
     (void)RadioManagement_KeyboardLetGo();
@@ -133,21 +173,37 @@ static bool stop_send(void)      /* the operator's stop, as the mic's PTT gives 
     return was;
 }
 
+static bool tab_is_stop(void)      /* TAB now is a stop, not a start */
+{
+    return RadioManagement_KeyboardHolds()
+        || (!text_open() && (ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk()) && !CwGen_OverEnds() && Pmr171PttStop_Sending());
+}
+
 static const char *tab(void)
 {
     const bool cw = ts.dmod_mode == DEMOD_CW;
     if (RadioManagement_KeyboardHolds())
     {
         over_end();
+        ended_by_kbd();
         return NULL;
     }
     if (text_open() || !(cw || is_demod_rtty() || is_demod_psk()))
     {
         return ts.txrx_mode == TRX_MODE_TX ? NULL : text_open() ? "TAB: close this entry first" : "TAB sends text in CW, RTTY and PSK";
     }
-    if (CwGen_OverEnds() == false && stop_send())   /* in an over's closing tone TAB asks for the next over */
+    const bool just = ran && (CwGen_OverEnds() || !Pmr171PttStop_Sending());
+    if (CwGen_OverEnds() == false && stop_send())   /* in the closing tone of an over the keyboard ended TAB asks for the next */
     {
-        return NULL;
+        if (!just)
+        {
+            ended_by_kbd();
+        }
+        return just ? OVER_JUST : NULL;
+    }
+    if (just)
+    {
+        return OVER_JUST;
     }
     if (cw && ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT)
     {
@@ -162,6 +218,7 @@ static const char *tab(void)
         return NOT_READ;
     }
     RadioManagement_Request_TxOnKeyboard();
+    kbd_ended = false;
     with_mic = cw && Pmr171PttPin_Raw(PTTPIN_LINE_PTT);
     mic_up = PTTPIN_IDLE;
     return NULL;
@@ -205,13 +262,15 @@ static void cw_text(void)
 static void stop_any(void)       /* TAB's over, or any send; nothing when nothing sends */
 {
 #ifndef PMR171_RX_ONLY
+    const bool live = Pmr171PttStop_Sending();
     if (RadioManagement_KeyboardHolds())
     {
         over_end();
+        ended_by_kbd();
     }
-    else
+    else if (stop_send() && live)
     {
-        (void)stop_send();
+        ended_by_kbd();
     }
 #endif
 }
@@ -300,6 +359,10 @@ const char *Pmr171UsbKbd_Poll(void)
 {
     const char *note = NULL;
 #ifdef USE_USBKEYBOARD
+    const uint32_t now = loop_clock();
+#ifndef PMR171_RX_ONLY
+    over_watch(now);
+#endif
     if (USBH_HID_GetDeviceType(&hUsbHostHS) != HID_KEYBOARD)
     {
         cut |= ukb.held;
@@ -309,39 +372,60 @@ const char *Pmr171UsbKbd_Poll(void)
         if (RadioManagement_KeyboardHolds())   /* pulled out, or its port is off: nobody is left to press TAB */
         {
             over_end();
+            ended_by_kbd();
         }
         cw_text();
 #endif
         return NULL;
     }
     typed_keep(true);
-    const uint32_t now = loop_clock();
     HID_KEYBD_Info_TypeDef *k = USBH_HID_GetKeybdInfo(&hUsbHostHS);
     if (k != NULL)                             /* NULL: no new report */
     {
         uint8_t fresh[UKB_KEYS];
-        const unsigned n = ukb_report(&ukb, k->keys, fresh, now);
+        unsigned n = ukb_report(&ukb, k->keys, fresh, now);
+        /* Several keys can go down in one report, whose order says nothing of which came first. So a stop counts first, and
+         * then nothing else in that report is done: a letter or a TAB beside it would wait for the next over, or start it */
+        uint32_t kinds = 0;
+        for (unsigned i = 0; i < n; i++)
+        {
+            kinds |= 1ul << ukb_key(k->keys[fresh[i]], k->lalt || k->ralt).kind;
+        }
+#define HAS(kind) ((kinds & (1ul << (kind))) != 0)
+#ifdef PMR171_CAT
+        /* the update's 5 s notice: any key cancels it, as any of the radio's does. A send that began inside
+         * them is stopped by the same press of a key that stops one without it; nothing else is done. The arrows get
+         * there through the key scan */
+        if (Pmr171Update_NoticeUp() && (kinds & ~(ukb.held ? 1ul << UKB_NONE : 0ul)) != 0)
+        {
+            (void)Pmr171Update_Key(UK_MENU, 0, 0);
+            if (HAS(UKB_ESC))
+            {
+                escape();
+            }
+            else if (HAS(UKB_TX) || HAS(UKB_KEY) || HAS(UKB_ACALL))
+            {
+                stop_any();
+            }
+            n = 0;
+        }
+#endif
+        if (n != 0 && HAS(UKB_ESC))
+        {
+            escape();
+            n = 0;
+        }
+#ifndef PMR171_RX_ONLY
+        else if (n != 0 && HAS(UKB_TX) && tab_is_stop())
+        {
+            note = tab();
+            n = 0;
+        }
+#endif
+#undef HAS
         for (unsigned i = 0; i < n; i++)
         {
             const ukb_act_t a = ukb_key(k->keys[fresh[i]], k->lalt || k->ralt);
-#ifdef PMR171_CAT
-            /* the update's 5 s notice: any key cancels it, as any of the radio's does. A send that began inside
-             * them is stopped by the same press of a key that stops one without it; nothing else is done. The arrows get
-             * there through the key scan */
-            if (Pmr171Update_NoticeUp() && !(ukb.held && a.kind == UKB_NONE))
-            {
-                (void)Pmr171Update_Key(UK_MENU, 0, 0);
-                if (a.kind == UKB_ESC)
-                {
-                    escape();
-                }
-                else if (a.kind == UKB_TX || a.kind == UKB_KEY || a.kind == UKB_ACALL)
-                {
-                    stop_any();
-                }
-                break;
-            }
-#endif
             switch (a.kind)
             {
             case UKB_ACALL:
@@ -357,7 +441,6 @@ const char *Pmr171UsbKbd_Poll(void)
 #ifndef PMR171_RX_ONLY
             case UKB_TX: note = tab(); break;
 #endif
-            case UKB_ESC: escape(); break;
             case UKB_BACK: back(); break;
             case UKB_TEXT:
             {
