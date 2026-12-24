@@ -1,5 +1,13 @@
 # Changelog
 
+## Not released yet
+
+Changes since test.13. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only.
+
+### Transmit and protection
+
+- CAT 0x61, 0x62 and 0x63 now read and set the radio's frequency, dBm and voltmeter calibration, within the limits of the Settings › System rows. A value a program sets lasts until you turn the radio off and is never saved, like the transmit power calibration. The voltmeter's changes the voltage shown, but the low and high voltage checks before a transmission and the battery check of a firmware update keep using your saved one. Frequency calibration is refused while transmitting, and no frequency follows it yet; one byte reaches only -10.0 to 15.5 ppm of its ±149.9. 0x62 carries the value + 100, as the stock does, and a set replies with the byte sent. Tested on a computer. By @IU1WXY ([#185](https://github.com/picocryptfan/openpmr/pull/185)). <!-- TX -->
+
 ## 1.0-beta1-test.13 - 2026-12-24
 
 The twelfth firmware build for testers, not a release: test.12 was the Linux app alone. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test13.md) first: low steps can give more power than in test.11, and going back to test.11 starts it from its defaults. Most of what is new in the app needs this build's app, not test.12's.
@@ -139,10 +147,6 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 - The last key-up's record (`run.py diag`) keeps the forward and reflected detectors' counts at rest, first, steady and now (record id TXL3, 20 words); words 0 to 14 are where they were. Not tried on the radio.
 - The PMR-171's screens, menus and link code build at -Os, which gives about 46 KB more room in flash bank 1.
 - The firmware source is now in this repository under `uhsdr/`, and the daily release and source archive come from one repository.
-
-### The app
-
-- CAT 0x61, 0x62 and 0x63 now read and set the radio's frequency, dBm and voltmeter calibration (the Settings › System rows, with their limits). 0x62 carries the value + 100, as the stock does, and a set replies with the byte sent. A value set this way is saved, like a change on the Settings page. Frequency calibration is refused while transmitting, as on the Settings page, and no frequency follows it yet; one byte reaches only -10.0 to 15.5 ppm of its ±149.9. Voltmeter calibration also scales the battery reading the TX protection uses. Not tried on the radio. <!-- TX -->
 
 ## 1.0-beta1-test.11 - 2026-12-15
 
