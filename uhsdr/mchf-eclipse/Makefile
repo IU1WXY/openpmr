@@ -574,6 +574,7 @@ PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
 PMR171_OS_FW += dsc/dsc wefax/wefax_rx scan/scan
 PMR171_OS_FW += ft8/fx_dec ft8/fx_code   # their loops take 1.4 % more instructions so (counted on a PC), in the main loop only
 PMR171_OS_FW += wspr/wspr_rx   # WSPR's receiver: Pmr171Ft8_Tick feeds and runs it in receive only (its wtx), a slice a pass
+PMR171_OS_FW += scope/scope    # the scope's sums and columns: called by pmr171_scope_glue.c alone, at -Os already
 PMR171_OS_DRV += scope_glue fwupdate_glue
 PMR171_OS_OBJ := drivers/ui/lcd/ui_spectrum.o $(patsubst %.c,%.o,$(filter %/usbh_ctlreq.c,$(SRC) $(HAL_SRC)))
 $(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)) $(PMR171_OS_OBJ): EXTRA_CFLAGS += -Os
