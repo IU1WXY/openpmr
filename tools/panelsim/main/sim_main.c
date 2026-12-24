@@ -33,6 +33,7 @@
 #include "uimodes.h"
 #include "pmr171_font.h"
 #include "pmr171_swrsweep_glue.h"
+#include "pmr171_eepromcal_glue.h"   /* pmr171_txcal: the sweep's watts */
 #include "pmr171_fwupdate_glue.h"
 #include "audio_filter.h"
 #include "spi.h"

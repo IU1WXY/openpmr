@@ -481,6 +481,11 @@ static void pressed_again(void)
         snprintf(t, sizeof t, "%s in the pass that ended %s%s: %u key-ups", sweep ? "a sweep" : "TUNE", when_name[from[f]], again ? ", then PTT off" : "", ups);
         CHECK((ups != 0) == !again, t);
     }
+    /* TUNE, a PTT off, TUNE, all before the tuner's tick: the stop still stands */
+    clean(); start(ASKED);
+    off(BY_APP); (void)Pmr171Tuner_Key(1);
+    for (int i = 0; i < 300; i++) pass();
+    CHECK(ups == 0 && !carrier_now(), "TUNE while a stop is at work: nothing keyed");
     /* the press before that pass is a second stop, no start */
     clean(); start(KEYED); ups = 0;
     off(BY_APP); (void)Pmr171Tuner_Key(1);

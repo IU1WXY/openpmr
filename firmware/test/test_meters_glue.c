@@ -73,6 +73,7 @@ bool expander_set_bit(stub_expanders_t *e, uint8_t chip, uint8_t bit, uint8_t on
 void Pmr171TxSwitch_PinsLow(void) {}
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
 int Pmr171SwrSweep_Scan(void) { return sweep_scan; }
+int Pmr171SwrSweep_Raised(void) { return sweep_scan > 1; }   /* 2: keyed over the lowest step */
 void Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int Pmr171Tuner_SwrHeld(void) { return tuner_held; }
 void Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
@@ -212,6 +213,7 @@ static void t_scan_lift(void)
     good_adc1();
     ts.vswr_protection_threshold = 3;
     for (unsigned i = 0; i < 300u; i++) tick();   /* 10 ms ticks, a read each 80 ms: 32 battery and NTC reads, both known */
+    CHECK(scan_run(2, 0) < 1000u, "the sweep over the lowest step, the power reads failing: unkeyed");
     int16_t c = 0;
     CHECK(Pmr171Meters_PaTempC(&c) && pwmt.voltage >= 1300u, "temperature %d and battery %u known", c, (unsigned)pwmt.voltage);
     const unsigned most = TXPR_SWR_STALL_MS / 10u + METERS_PWR_FAIL_RUN + 1u;
