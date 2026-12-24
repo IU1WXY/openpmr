@@ -28,10 +28,10 @@ typedef struct { float32_t i_buffer[IQ_BLOCK_SIZE], q_buffer[IQ_BLOCK_SIZE]; } i
 #include "build/audio_bits.h"      /* AudioSample_t, out of the fork's audio_driver.h */
 typedef struct { const float32_t *i, *q; const int num_taps; } IQ_FilterDescriptor;
 typedef struct { unsigned n, at; const float32_t *c; float32_t st[256]; } arm_fir_instance_f32;
-enum { DEMOD_USB, DEMOD_LSB, DEMOD_AM };
-enum { TX_AUDIO_MIC, TX_AUDIO_DIG };
-#define FLAGS1_SSB_TX_FILTER_DISABLE 1u
-#define FLAGS1_AM_TX_FILTER_DISABLE 2u
+enum { DEMOD_USB, DEMOD_LSB, DEMOD_AM = 3 };
+enum { TX_AUDIO_MIC, TX_AUDIO_DIG = 3 };
+#define FLAGS1_SSB_TX_FILTER_DISABLE 0x40u
+#define FLAGS1_AM_TX_FILTER_DISABLE 0x08u
 static struct {
     uint8_t tune, tx_audio_source, iq_freq_mode;
     uint32_t flags1;

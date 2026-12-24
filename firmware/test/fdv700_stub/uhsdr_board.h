@@ -8,7 +8,7 @@
 enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX };
 enum { DigitalMode_None = 0, DigitalMode_FreeDV, DigitalMode_RTTY, DigitalMode_BPSK };
-struct stub_ts { uint8_t dmod_mode, digital_mode, txrx_mode; bool ptt_req, tx_stop_req, tune; };
+struct stub_ts { uint8_t dmod_mode, digital_mode, txrx_mode; uint8_t tune; bool ptt_req, tx_stop_req; };
 extern struct stub_ts ts;
 struct stub_dwt { uint32_t CYCCNT; };
 extern struct stub_dwt stub_dwt;
