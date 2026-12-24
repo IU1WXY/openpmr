@@ -90,6 +90,8 @@ pub const WHY_NOT_NEAR: u8 = 1;
 pub const PING_EVERY: Duration = Duration::from_millis(2000);
 pub const PTT_LAPSE: Duration = Duration::from_millis(1000);
 pub const PTT_REPEAT: Duration = Duration::from_millis(250);
+/// Sound still coming in for nobody: its stop goes out again, this long after the last one.
+const HUSH_AGAIN: Duration = Duration::from_millis(1000);
 const ROUTE_AGE: Duration = Duration::from_secs(5);
 const REPLY_WAIT: Duration = Duration::from_millis(1000);
 /// What HubLink waits for; the rest (METERS, SPECTRUM, PONG) never reaches its queue.
@@ -338,6 +340,8 @@ struct Inner {
     sound: Sound,
     /// The hub's own stop, not answered yet: its answer is nobody's.
     own_stop: Option<u8>,
+    /// When the last stop of the receive audio went out, the hub's or a client's, or sound for nobody first came.
+    hushed_at: Option<Instant>,
     ptt_at: Instant,
     on_air: bool,
     ping_at: Option<Instant>,
@@ -451,30 +455,34 @@ impl Inner {
             self.sends.retain(|s| !(s.taken && s.what != Kind::Js8Auto && s.what.answer() == f.ty));
         }
     }
-    fn detach(&mut self, id: u32) {
+    fn detach(&mut self, id: u32, now: Instant) {
         if self.clients.remove(&id).is_some() {
-            self.end_session(id);
+            self.end_session(id, now);
         }
     }
     /// `id` goes, or says BYE and stays: its key-up, tune, sends and listening end, and a remote's hold.
-    fn end_session(&mut self, id: u32) {
+    fn end_session(&mut self, id: u32, now: Instant) {
         if self.keyed_by == Some(id) {
             self.unkey();
         }
         self.untune(id);
-        self.unlisten(id);
+        self.unlisten(id, now);
         if self.holder == Some(Holder::Remote(id)) {
             self.holder = None;
         }
     }
     /// `id` goes, or its session ends: the last listener's going turns the radio's audio off.
-    fn unlisten(&mut self, id: u32) {
+    fn unlisten(&mut self, id: u32, now: Instant) {
         if self.listens.remove(&id).is_some() && self.listens.is_empty() {
             self.sound = Sound::Off;
-            let s = self.next_seq();
-            self.own_stop = Some(s);
-            self.to_radio(t::SUBSCRIBE, s, &[STREAM_AUDIO, 0, 0, 0]);
+            self.hush(now);
         }
+    }
+    fn hush(&mut self, now: Instant) {
+        let s = self.next_seq();
+        self.own_stop = Some(s);
+        self.hushed_at = Some(now);
+        self.to_radio(t::SUBSCRIBE, s, &[STREAM_AUDIO, 0, 0, 0]);
     }
     /// SUBSCRIBE to the receive audio. A stop is the client's own; the radio sees it when nobody else listens. A start
     /// reaches the radio only when it isn't sending: a second SUBSCRIBE would empty its ring and cut the others' sound.
@@ -484,6 +492,7 @@ impl Inner {
             self.listens.remove(&id);
             if self.listens.is_empty() {
                 self.sound = Sound::Off;
+                self.hushed_at = Some(now);
                 self.forward(id, f, now);
             } else {
                 self.reply(id, t::SUBSCRIBED, f.seq, &[STREAM_AUDIO, 0, 0, 0]);
@@ -536,9 +545,9 @@ impl Inner {
             self.deliver(id, Delivery::Bytes(bytes.clone()));
         }
     }
-    fn drop_gone(&mut self) {
+    fn drop_gone(&mut self, now: Instant) {
         while let Some(id) = self.gone.pop() {
-            self.detach(id);
+            self.detach(id, now);
         }
     }
     /// A client's frame to the radio, under the hub's own sequence number, which it returns.
@@ -557,11 +566,11 @@ impl Inner {
         };
         match f.ty {
             t::PING => self.reply(id, t::PONG, f.seq, &f.payload),
-            t::BYE => self.end_session(id),
+            t::BYE => self.end_session(id, now),
             t::PONG => {}
             t::SUBSCRIBE if f.payload.first() == Some(&STREAM_AUDIO) => self.listen(id, role, &f, now, policy),
             t::HELLO if role == Role::Remote && self.ack.is_some() => {
-                self.unlisten(id); // a new session of its own: it asks again
+                self.unlisten(id, now); // a new session of its own: it asks again
                 let mut ack = self.ack.clone().unwrap_or_default();
                 if ack.len() > 10 {
                     ack[10] = if self.lend(id) && self.access == CONTROL { CONTROL } else { LISTEN };
@@ -681,7 +690,15 @@ impl Inner {
                 return;
             }
             t::AUDIO => {
+                // Nobody listens and the radio sends on: it refused the last stop (a damaged frame that held many).
+                if self.listens.is_empty() && self.ack.is_some() && now.saturating_duration_since(*self.hushed_at.get_or_insert(now)) >= HUSH_AGAIN {
+                    self.hush(now);
+                }
                 self.to_listeners(&f);
+                return;
+            }
+            t::ERROR if self.own_stop == Some(f.seq) && f.payload.get(1) == Some(&t::SUBSCRIBE) => {
+                self.own_stop = None; // the hub asked: nobody's to hear, and the next frame of sound asks again
                 return;
             }
             t::SUBSCRIBED if f.payload.first() == Some(&STREAM_AUDIO) => {
@@ -737,7 +754,7 @@ impl Inner {
                     Some(id) if self.sound == Sound::Off => {
                         self.listens.remove(&id);
                     }
-                    Some(id) => self.unlisten(id), // the radio had taken another's start, whose client stopped since
+                    Some(id) => self.unlisten(id, now), // the radio had taken another's start, whose client stopped since
                     None => {}
                 }
             }
@@ -796,6 +813,7 @@ impl Hub {
                 listens: BTreeMap::new(),
                 sound: Sound::Off,
                 own_stop: None,
+                hushed_at: None,
                 ptt_at: now,
                 on_air: false,
                 ping_at: None,
@@ -824,9 +842,10 @@ impl Hub {
 
     /// A client goes: PTT off at once if it was keyed, and a remote's hold ends.
     pub fn detach(&self, id: u32) {
+        let now = (self.clock)();
         let mut g = lock(&self.inner);
-        g.detach(id);
-        g.drop_gone();
+        g.detach(id, now);
+        g.drop_gone(now);
     }
 
     pub fn has_client(&self, id: u32) -> bool { lock(&self.inner).clients.contains_key(&id) }
@@ -842,7 +861,7 @@ impl Hub {
         for f in frames {
             g.client_frame(id, f, now, &self.policy);
         }
-        g.drop_gone();
+        g.drop_gone(now);
         true
     }
 
@@ -854,7 +873,7 @@ impl Hub {
         for f in frames {
             g.radio_frame(f, now);
         }
-        g.drop_gone();
+        g.drop_gone(now);
     }
 
     /// Every 50 ms or so: PING every 2 s once the session is open, PTT off when the keyed client's repeats stop.
@@ -870,7 +889,7 @@ impl Hub {
             let token = (now.saturating_duration_since(g.born).as_millis() as u32).to_le_bytes();
             g.hub_send(t::PING, &token);
         }
-        g.drop_gone();
+        g.drop_gone(now);
     }
 
     /// The page closed the link: PTT off if keyed, a guest's sends stopped, BYE, every client told, then the port let go.
@@ -906,7 +925,7 @@ impl Hub {
         for id in ids {
             g.deliver(id, Delivery::Lost(why.clone()));
         }
-        g.drop_gone();
+        g.drop_gone((self.clock)());
     }
 
     pub fn session_open(&self) -> bool {
@@ -928,7 +947,7 @@ impl Hub {
             return false;
         }
         g.client_frame(id, Frame { ty: t::PTT, seq: 0, payload: vec![1] }, now, &self.policy);
-        g.drop_gone();
+        g.drop_gone(now);
         g.keyed_by == Some(id)
     }
     pub fn holder(&self) -> Option<Holder> { lock(&self.inner).holder }

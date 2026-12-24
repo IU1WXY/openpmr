@@ -1231,3 +1231,51 @@ fn a_new_session_on_the_radio_ends_a_guests_lend_and_tells_it() {
     assert_eq!(ended(&mut radio), ends());
     assert!(hub.has_control(page.id) && !hub.has_control(a.id));
 }
+
+#[test]
+fn sound_that_goes_on_for_nobody_is_stopped_again_once_a_second() {
+    let (clock, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let guest = Got::attach(&hub, Role::Remote);
+    page.send(&hub, t::SUBSCRIBE, 1, HEAR);
+    radio.serve(&hub);
+    guest.send(&hub, t::SUBSCRIBE, 1, HEAR);
+    page.send(&hub, t::SUBSCRIBE, 2, HUSH);
+    radio.refuse = Some((t::SUBSCRIBE, ERR_BUSY));
+    hub.detach(guest.id);   // the last one's going: the hub's own stop, which the radio refuses
+    radio.serve(&hub);
+    assert_eq!(asked(&radio), vec![1, 0]);
+    sound(&hub);            // frames already on their way: too soon to say it again
+    radio.serve(&hub);
+    assert_eq!(asked(&radio), vec![1, 0]);
+    for n in 1..4usize {
+        clock.add(1000);
+        hub.tick();
+        radio.serve(&hub);
+        assert_eq!(asked(&radio).len(), 1 + n, "nothing comes in: nothing to stop");
+        sound(&hub);
+        sound(&hub);
+        radio.serve(&hub);
+        assert_eq!(asked(&radio).len(), 2 + n, "one stop for 512 frames");
+        assert_eq!(asked(&radio).last(), Some(&0));
+        assert_eq!(page.count(t::ERROR), 0, "the hub asked, not the page");
+    }
+    // The page's own stop refused: the same. Taken, the frames end, and a later start hears nothing of the hub's stops.
+    radio.refuse = None;
+    page.send(&hub, t::SUBSCRIBE, 3, HEAR);
+    radio.serve(&hub);
+    clock.add(5000);
+    sound(&hub);
+    radio.refuse = Some((t::SUBSCRIBE, ERR_BUSY));
+    page.send(&hub, t::SUBSCRIBE, 4, HUSH);
+    radio.serve(&hub);
+    radio.refuse = None;
+    let n = asked(&radio).len();
+    sound(&hub);
+    clock.add(1000);
+    sound(&hub);
+    page.send(&hub, t::SUBSCRIBE, 5, HEAR);
+    let before = page.count(t::SUBSCRIBED);
+    radio.serve(&hub);
+    assert_eq!(asked(&radio)[n..], [0, 1]);
+    assert_eq!((told(&page), page.count(t::SUBSCRIBED) - before), (Some((5, 50)), 1));
+}
