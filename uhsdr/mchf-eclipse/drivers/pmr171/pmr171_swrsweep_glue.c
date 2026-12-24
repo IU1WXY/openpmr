@@ -59,7 +59,7 @@ static txp_result_t check(void *ctx, uint32_t hz)
 {
     (void)ctx;
     const txp_result_t r = Pmr171TxPolicy_CheckTx(hz, DEMOD_CW, NULL);   /* the mode it keys in */
-    return r == TXP_OK && Pmr171TxCarrier_SpurRefused(hz, DEMOD_CW) ? TXP_REFUSED_TX_LOCK : r;   /* spur-guard: Start says why */
+    return r == TXP_OK && Pmr171TxCarrier_SpurRefused(hz) ? TXP_REFUSED_TX_LOCK : r;   /* spur-guard: Start says why */
 }
 
 static _Bool select_of(void *ctx, uint32_t hz, txp_sel_t *sel)
@@ -93,7 +93,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
         return sws_err_text(e);
     const sws_port_t p = { check, select_of, NULL };
     (void)sws_cfg_fit(&c, &p);   /* to what the TX settings allow; nothing allowed: point 0 says why */
-    if (Pmr171TxPolicy_CheckTx(c.lo_hz, DEMOD_CW, NULL) == TXP_OK && Pmr171TxCarrier_SpurRefused(c.lo_hz, DEMOD_CW)) {
+    if (Pmr171TxPolicy_CheckTx(c.lo_hz, DEMOD_CW, NULL) == TXP_OK && Pmr171TxCarrier_SpurRefused(c.lo_hz)) {
         Pmr171TxRefuse_Note(TXR_SPUR);   /* spur-guard: nothing of the range allowed */
         return txr_text(TXR_SPUR);
     }

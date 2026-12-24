@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * spur-guard: no TX from 28.0 to 29.7 MHz, nor from 50.0 to 54.0 MHz over the IF path, with the "10 m and 6 m TX"
+ * spur-guard: no TX from 28.0 to 29.7 MHz, nor from 50.0 to 54.0 MHz, in any mode, with the "10 m and 6 m TX"
  * row off. The fork's own text, cut out by the Makefile: every Request_TxOn* (the PTT lines, the paddle, CAT with RTS
  * and DTR, VOX, a keyboard, and the one the links, Bluetooth and the apps' sends use), the main loop's request, the
- * tune, and SwitchTxRx from split and XIT to the refusal's note, over the whole tx-carrier glue, so the path is the
- * exciter's own (txc_fm_hi). The Makefile checks that nothing else in the fork switches to TX.
+ * tune, and SwitchTxRx from split and XIT to the refusal's note, over the whole tx-carrier glue. The Makefile
+ * checks that nothing else in the fork switches to TX, and that the store's row starts off.
  */
 #include <stdbool.h>
 #include <stdio.h>
@@ -160,17 +160,16 @@ int main(void)
     static const struct { uint32_t hz; int in; } edge[] = {
         { 27999000u, 0 }, { 27999999u, 0 }, { 28000000u, 1 }, { 29700000u, 1 }, { 29700001u, 0 }, { 29701000u, 0 },
         { 49999000u, 0 }, { 50000000u, 1 }, { 54000000u, 1 }, { 54001000u, 0 }, { 24950000u, 0 }, { 14200000u, 0 } };
-    static const struct { uint8_t mode; bool wide; int direct; const char *nm; } md[] = {
-        { DEMOD_USB, 0, 0, "USB" }, { DEMOD_LSB, 0, 0, "LSB" }, { DEMOD_CW, 0, 0, "CW" }, { DEMOD_AM, 0, 0, "AM" },
-        { DEMOD_DIGI, 0, 0, "DIGI" }, { DEMOD_FM, 1, 0, "FM 5 kHz" }, { DEMOD_FM, 0, 1, "FM 2.5 kHz" } };
+    static const struct { uint8_t mode; bool wide; const char *nm; } md[] = {
+        { DEMOD_USB, 0, "USB" }, { DEMOD_LSB, 0, "LSB" }, { DEMOD_CW, 0, "CW" }, { DEMOD_AM, 0, "AM" },
+        { DEMOD_DIGI, 0, "DIGI" }, { DEMOD_FM, 1, "FM 5 kHz" }, { DEMOD_FM, 0, "FM 2.5 kHz" } };
     CHECK(pmr171_spur_tx == 0, "the row is off by default");
     for (unsigned m = 0; m < sizeof md / sizeof md[0]; m++)
         for (unsigned i = 0; i < sizeof edge / sizeof edge[0]; i++)
             for (int on = 0; on < 2; on++) {
                 set(md[m].mode, md[m].wide);
                 pmr171_spur_tx = (uint8_t)on;
-                const bool six = edge[i].hz > 40000000u;
-                const int want = on || !edge[i].in || (six && md[m].direct);
+                const int want = on || !edge[i].in;
                 const int got = key_by(by_line, edge[i].hz);
                 CHECK(got == want, "%s at %lu Hz, row %s: %d, want %d", md[m].nm, (unsigned long)edge[i].hz, on ? "on" : "off", got, want);
             }
@@ -178,11 +177,8 @@ int main(void)
 
     /* the board variant not read yet: refused all the same */
     set(DEMOD_USB, 0); var_ok = 0;
-    CHECK(Pmr171TxCarrier_SpurRefused(50100000u, DEMOD_USB) && !Pmr171TxCarrier_SpurRefused(14200000u, DEMOD_USB), "variant not read");
+    CHECK(Pmr171TxCarrier_SpurRefused(50100000u) && !Pmr171TxCarrier_SpurRefused(14200000u), "variant not read");
     var_ok = 1;
-    /* a tune's or a sweep's carrier is CW, whatever mode is set */
-    set(DEMOD_FM, 0);
-    CHECK(Pmr171TxCarrier_SpurRefused(50100000u, DEMOD_CW) && !Pmr171TxCarrier_SpurRefused(50100000u, DEMOD_FM), "FM set, a CW carrier on 6 m");
 
     /* split: the TX VFO's frequency, either way round, on either VFO */
     for (int b = 0; b < 2; b++) {

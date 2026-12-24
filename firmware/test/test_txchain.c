@@ -46,7 +46,7 @@ static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m)
          : on[S_POLICY] ? TXP_REFUSED_TX_LOCK : TXP_OK;
 }
 static int Pmr171TxProtect_KeyUp(void) { protect_asked++; return on[S_PROTECT] ? TXPR_VSWR_HIGH : TXPR_OK; }
-static int Pmr171TxCarrier_SpurRefused(uint32_t hz, uint8_t m) { (void)hz; (void)m; return on[S_SPUR]; }   /* test_spur has it */
+static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return on[S_SPUR]; }   /* test_spur has it */
 static int Pmr171TxCarrier_Faulted(void) { return on[S_FAULT]; }
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return on[S_IF]; }
 static int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return on[S_VU]; }

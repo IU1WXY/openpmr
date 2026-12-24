@@ -284,7 +284,7 @@ int32_t Pmr171TxCarrier_CwRxOffset(void) { return 0; }      /* fix-130-1: the re
 int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the screen shows the dial */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 uint8_t pmr171_spur_tx;   /* spur-guard: off, as the radio's default */
-int Pmr171TxCarrier_SpurRefused(uint32_t hz, uint8_t dmod_mode) { return !pmr171_spur_tx && txr_spur(hz, dmod_mode != DEMOD_FM || RadioManagement_FmDevIs5khz()); }
+int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return !pmr171_spur_tx && txr_spur(hz); }
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
 static int tune_keyup;
 void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */

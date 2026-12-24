@@ -354,7 +354,7 @@ static txp_result_t check(void *ctx, uint32_t hz)
                                                    stops the engine, the reason is chan_off's */
     const txp_result_t r = Pmr171TxPolicy_CheckTx(hz, DEMOD_CW, NULL);   /* the carrier's mode, set only at the key-up */
     if (r != TXP_OK) return r;
-    spur_off = Pmr171TxCarrier_SpurRefused(hz, DEMOD_CW) != 0;
+    spur_off = Pmr171TxCarrier_SpurRefused(hz) != 0;
     return spur_off ? TXP_REFUSED_TX_LOCK : TXP_OK;   /* as chan_off: the reason is spur_off's */
 }
 

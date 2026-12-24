@@ -22,7 +22,7 @@ static bool Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return sw_ref; }
 static bool Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return car_ref; }
 static int Pmr171ChanUi_TxOff(void) { return chan_off; }
 static uint32_t spur_hz;   /* spur-guard: 10 m from here, the row off */
-static int Pmr171TxCarrier_SpurRefused(uint32_t hz, uint8_t m) { (void)m; return spur_hz != 0 && hz >= spur_hz; }
+static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return spur_hz != 0 && hz >= spur_hz; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void CwGen_DropKept(void) { }
 static void CwGen_AbortSending(void) { }

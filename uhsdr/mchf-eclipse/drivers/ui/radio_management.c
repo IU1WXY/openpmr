@@ -1176,8 +1176,8 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // chan-txoff (review-251 F1): a channel step while keyed (the knob or a link's turn) onto a
         // channel whose TX row is off unkeys; the step stands, so RX comes back on that channel
         const bool chan_off = txp == TXP_OK && !off_band && Pmr171ChanUi_TxOff();
-        // spur-guard: a keyed move into 10 m, or 6 m over the IF path, with the row off unkeys too
-        const bool spur = txp == TXP_OK && !off_band && !chan_off && Pmr171TxCarrier_SpurRefused(dial_freq, ts.dmod_mode);
+        // spur-guard: a keyed move into 10 m or 6 m with the row off unkeys too
+        const bool spur = txp == TXP_OK && !off_band && !chan_off && Pmr171TxCarrier_SpurRefused(dial_freq);
         if (txp != TXP_OK || off_band || chan_off || spur)
         {
             // recall-follow-2: a channel's keyed move applies nothing; RX does. recall-follow-4 (#277): the channel is
@@ -1798,7 +1798,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tx_ok = false;
             why = TXR_CHAN_TX_OFF;
         }
-        else if (Pmr171TxCarrier_SpurRefused(tune_new, ts.dmod_mode)) // spur-guard: 10 m, or 6 m over the IF path, with the row off
+        else if (Pmr171TxCarrier_SpurRefused(tune_new)) // spur-guard: 10 m or 6 m, with the row off
         {
             tx_ok = false;
             ts.ptt_req = false;

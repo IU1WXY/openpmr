@@ -104,10 +104,10 @@ int txr_screen(txr_reason_t r)
     return ((unsigned)r < TXR_COUNT) ? tab[r].screen : 0;
 }
 
-int txr_spur(uint32_t tx_hz, int if_path)
+int txr_spur(uint32_t tx_hz)
 {
     return (tx_hz >= TXR_SPUR_10M_LO_HZ && tx_hz <= TXR_SPUR_10M_HI_HZ) ||
-           (if_path && tx_hz >= TXR_SPUR_6M_LO_HZ && tx_hz <= TXR_SPUR_6M_HI_HZ);
+           (tx_hz >= TXR_SPUR_6M_LO_HZ && tx_hz <= TXR_SPUR_6M_HI_HZ);
 }
 
 int txr_keyed(const txr_keyed_t *k)
