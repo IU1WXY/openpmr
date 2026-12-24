@@ -173,6 +173,12 @@ Since test.11, built: the tuner's bypass and sides follow the stock's wanted pos
 
 <!-- source: docs/tester-guide.md, README.md -->
 
+## The SWR sweep's power
+
+The sweep starts at the lowest power step. Where a point reads under 0.25 W forward, too little for an SWR, the sweep goes up one step at a time until it reads, and keeps that step for the rest of the sweep. It never goes over the band's tune step (8 on 160 m, 9 on 80 m, 14 on 40 and 20 m, 13 on 17 m) or over your own power step. On the other bands, and where a tune would go over your Watt protection, it stays at the lowest step. The screen shows the step ("sweeping, step 6, 40 m"). <!-- TX -->
+
+If it ends with "no SWR read at step 5, 40 m", nothing gave enough power for a reading. When 5 is your own power step, raise that and sweep again. The sweep going up in steps is tested on a computer, not yet on a radio. <!-- TX -->
+
 ## What has been tried
 
 | What | State |
