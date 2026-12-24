@@ -759,6 +759,16 @@ test('review 2, 5: refused, then taken: the mark is an update on its way again, 
   await assert.rejects(r.upd.write(NEW, null, { model: 1, variant: 0 }), e => e.kind === 'waiting');   // the cable goes part-way
   const m = await r.store.getMark();
   assert.ok(r.upd.waiting() && !r.upd.stuck() && m.backup === 42 && m.size === NEW.length, 'Continue the update, as after any lost link');
+  // the same file, taken the second time
+  no = true;
+  const c = rig({ hook: once, dropAt: 20, stayDown: true });
+  c.radio.mode = 'writer';
+  await c.store.setMark({ time: 1, backup: 42, path: 'serial', image: NEW, sha: hash(NEW), size: NEW.length, model: 1, variant: 0, stock: false });
+  await c.open();
+  await assert.rejects(c.upd.resume(), e => e.kind === 'refused');
+  assert.ok(c.upd.stuck());
+  await assert.rejects(c.upd.resume(), e => e.kind === 'waiting');
+  assert.ok(c.upd.waiting() && !c.upd.stuck() && !(await c.store.getMark()).refused);
   // from the radio's own firmware nothing waits
   const a = await backedUp({ refuse: 4 });
   await assert.rejects(a.upd.write(NEW, null, { model: 1 }), e => e.kind === 'refused' && !e.message.includes(I.OTHER));
