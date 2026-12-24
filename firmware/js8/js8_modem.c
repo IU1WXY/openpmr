@@ -175,6 +175,7 @@ struct js8 {
     bool dec_on;          /* a sliced decode under way */
     uint32_t srow;        /* its next search row */
     int nc, di;           /* candidates found, the next one tried */
+    int echo_i, echo_n;   /* the next frame read that candidate di is held against; the frames made again for it in this slice */
     bool cand_on;         /* candidate di's LDPC under way, split over slices */
     uint8_t part, over;     /* the step it is at; the symbols its soft bits are taken over */
     uint8_t pass;         /* searches done, the frames they gave taken out: three at most */
@@ -881,8 +882,8 @@ static bool bb_subtract(struct js8 *e, uint32_t n)
             for (uint32_t q = 0; q < 2u * m; q += 2u) { z[q] = r0; z[q + 1] = r1; r0 += d0; r1 += d1; }
             bb_mix(z, m, turn - floorf(turn), f);
             for (uint32_t q = 0; q < 2u * m; q++) {
-                const int v = (int)((float)w[q] + z[q] + 256.5f) - 256;
-                w[q] = (int8_t)(v > 127 ? 127 : v < -127 ? -127 : v);
+                /* held to 8 bits first: a row of digital silence has next to no scale, and an int can't hold z there */
+                w[q] = (int8_t)((int)(fmaxf(-127.0f, fminf(127.0f, (float)w[q] + z[q])) + 256.5f) - 256);
             }
         }
         if (!out) { am[2 * j] = re / (float)N; am[2 * j + 1] = im / (float)N; }
@@ -894,16 +895,20 @@ static bool bb_subtract(struct js8 *e, uint32_t n)
 static bool bb_gone(const struct js8 *e, const struct cand *d) { return d->rx * 2u * JS8_NN < e->taken; }
 
 /* a place that a frame already read accounts for: within a symbol and a tone of it, or with 4 of its Costas tones where
- * that frame's own tones are. A strong frame scores beside itself, and each such place would cost a whole try */
-static bool bb_echo(const struct js8 *e, const struct cand *c)
+ * that frame's own tones are. A strong frame scores beside itself, and each such place would cost a whole try. 1 it does,
+ * 0 none does, JS8_DECODE_MORE: a slice makes ECHO_MAX frames again at most, and the next goes on from echo_i */
+#define ECHO_MAX 8
+static int bb_echo(struct js8 *e, const struct cand *c)
 {
     const int L = (int)e->si->chan, t = (int)c->t * L / 2 + (int)BB_REACH(L), b = 4 * (int)c->b + 8;
     const uint8_t (*cs)[7] = js8_costas[e->si->costas];
-    for (int i = 0; i < e->di; i++) {
+    for (int i = e->echo_i; i < e->di; i++) {
         const struct cand *d = &e->cands[i];
         const int dt = t - (int)d->t, db = b - (int)d->b;
         if (d->score != INT16_MIN || abs(db) >= 64 || bb_gone(e, d)) continue;
-        if (abs(dt) <= L && abs(db) <= 8) return true;
+        if (abs(dt) <= L && abs(db) <= 8) { e->echo_i = 0; return 1; }
+        if (e->cfg.ldpc_slice && e->echo_n == ECHO_MAX) { e->echo_i = i; return JS8_DECODE_MORE; }
+        e->echo_n++;
         uint8_t tones[JS8_NN];
         js8_encode(e->cfg.sub, e->list[d->rx].text, e->list[d->rx].i3, tones);
         const int k0 = (db + 68) / 8 - 8;            /* the tones between them; the symbols, either way when it's half of one */
@@ -913,9 +918,10 @@ static bool bb_echo(const struct js8 *e, const struct cand *c)
             const int sym = 36 * (q / 7) + q % 7, k = cs[q / 7][q % 7] + k0, x0 = sym + s0, x1 = sym + s1;
             same += (x0 >= 0 && x0 < JS8_NN && tones[x0] == k) || (x1 >= 0 && x1 < JS8_NN && tones[x1] == k);
         }
-        if (same >= 4) return true;
+        if (same >= 4) { e->echo_i = 0; return 1; }
     }
-    return false;
+    e->echo_i = 0;
+    return 0;
 }
 
 /* a candidate moved to where one tried before it was: that frame again, or the place that one failed from */
@@ -969,8 +975,9 @@ static int bb_try(struct js8 *e, struct js8_rx *r)
 int js8_decode_step(struct js8 *e, uint32_t rows, int max_cand)
 {
     if (e->state != ST_READY) return -1;
+    e->echo_n = 0;
     if (e->hurry && e->dec_on) { e->hurry = false; e->st.hurried_slots++; e->srow = bb_units(e); e->cand_on = false; e->di = e->nc; e->ending = true; }
-    if (!e->dec_on) { e->dec_on = true; e->hurry = false; e->srow = 0; e->nc = 0; e->di = 0; e->nlist = 0; e->cand_on = e->ending = false; e->pass = 0; e->taken = e->was = 0; }
+    if (!e->dec_on) { e->dec_on = true; e->hurry = false; e->srow = 0; e->nc = 0; e->di = 0; e->nlist = 0; e->cand_on = e->ending = false; e->pass = 0; e->taken = e->was = 0; e->echo_i = 0; }
     if (e->srow < bb_units(e)) {
         if (!bb_search(e, rows > bb_units(e) ? rows : (rows * 600u + e->spb - 1u) / e->spb)) return JS8_DECODE_MORE;
         /* best first */
@@ -984,7 +991,11 @@ int js8_decode_step(struct js8 *e, uint32_t rows, int max_cand)
         return JS8_DECODE_MORE;
     }
     for (int k = 0; k < max_cand && e->di < e->nc && e->nlist < JS8_MAX_DECODES; k++, e->di++) {
-        while (!e->cand_on && e->di < e->nc && bb_echo(e, &e->cands[e->di])) { e->di++; e->st.near_skipped++; }
+        for (int echo = 1; !e->cand_on && e->di < e->nc && (echo = bb_echo(e, &e->cands[e->di])) != 0;) {
+            if (echo == JS8_DECODE_MORE) return echo;
+            e->di++;
+            e->st.near_skipped++;
+        }
         if (e->di >= e->nc) break;
         struct cand *c = &e->cands[e->di];
         struct js8_rx r;

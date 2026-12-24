@@ -295,6 +295,7 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	timeout 60 ./build/test_js8_words
 	timeout 30 ./build/test_js8_ui
 	timeout 30 ./build/test_js8run
+	timeout 120 ./build/test_js8_state
 	timeout 30 ./build/test_js8_compose
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
@@ -770,6 +771,10 @@ build/js8_tables_radio.c: ../tools/js8/gen_tables.py ../tools/js8/radio_words.tx
 build/test_js8_words: $(ARN) js8/js8_msg.c js8/js8.h js8/js8_msg.h js8/js8_tables.h build/js8_tables_radio.c test/test_js8_words.c test/data/js8_corpus.txt test/data/js8_corpus_full.txt test/data/js8_ham_lines.txt test/data/js8_ham_lines_full.txt $(JS8_DIR)/jsc_map.cpp | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 $(filter build/js8_tables_radio.c test/test_js8_words.c,$^) -o $@ -lm
 test: build/test_js8_words
+# from inside js8_modem.c, with the overflow checks and a call at every function's start (it counts frames made again)
+build/test_js8_state: $(ARN) js8/js8_modem.c js8/js8.h js8/js8_tables.h sbflip/sbflip.c $(JS8_TAB) test/test_js8_state.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
+	$(CC) $(CFLAGS) -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all -finstrument-functions -Iarena -Ijs8 -Isbflip -I$(FTL_DIR) $(filter-out js8/%,$(filter %.c %.o,$^)) -o $@ -lm
+test: build/test_js8_state
 build/test_js8run: $(ARN) $(JS8) $(JS8_TAB) js8/js8_run.c js8/js8_run.h test/test_js8run.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $(filter %.c %.o,$^) -o $@ -lm
 # js8-keypad: messages written on the radio, every key in every state
