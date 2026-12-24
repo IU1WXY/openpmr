@@ -180,12 +180,12 @@ static void ms1(void)
     if (lev > 0.05) { on_ms++; }
     energy += lev;
 }
-static int ups; static uint32_t t_tx;
+static int ups, denied; static uint32_t t_tx;    /* denied: key-ups asked for and refused */
 static void RadioManagement_SwitchTxRx(int m, bool tune)
 {
     /* a refusal only leaves TX off, as the TX range's, the protection's, CW practice's and a channel's TX off do: what was
      * asked, and CAT's PTT, are the handler's to drop (cat-ptt-refused) */
-    if (m == TRX_MODE_TX && !tune && deny) return;
+    if (m == TRX_MODE_TX && !tune && deny) { denied++; return; }
     if (m == TRX_MODE_RX) { CS_TXENDS(); if (ts.txrx_mode == TRX_MODE_TX) for (int i = 0; i < rx_ms; i++) ms1(); }
     if (m == TRX_MODE_TX) { for (int i = 0; i < tx_ms; i++) ms1(); ups++; t_tx = now_ms; if (is_demod_psk()) (void)Psk_Modulator_SetState(PSK_MOD_PREAMBLE); }
     else (void)Psk_Modulator_SetState(PSK_MOD_INACTIVE);
@@ -1119,6 +1119,31 @@ static void tab_mic(int mode)
         CHECK(!first && !open && !stays && !again && !left && !next, "%s, keyer %d, TAB with %s held, %s: %d: not on %d, off while held %d, left on %d, on again %d, text left %d, the next TAB's over short %d (longest %d ms)", mn[mode], key, by_panel ? "the panel's PTT" : "the mic", how[w], n, first, open, stays, again, left, next, longest);
     }
 }
+/* CW: TAB just after a paddle's element, at each point of its key-up, its over and its end: TAB's over holds, and TAB ends it.
+ * TAB refused by a check with text waiting asks once, and its letters ask for nothing more */
+static void tab_paddle(void)
+{
+    static const uint8_t keyers[] = { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_ULTIMATE };
+    int n = 0, held = 0, ends = 0, first = -1;
+    for (int k = 0; k < 3; k++) for (int tm = 16; tm <= 424; tm += 136) for (int at = 1; at < 900; at += 13, n++) {
+        begin(M_CW, keyers[k]); kb_in = true; prun(50, 1); tx_ms = tm;
+        ev(1, PTTPIN_LINE_DAH, 1); ev(41, PTTPIN_LINE_DAH, 0);
+        prun((uint32_t)at, 1); kbd_key(KEY_TAB); prun(2500, 1);
+        const bool on = tx() && RadioManagement_KeyboardHolds();
+        held += on; if (!on && first < 0) first = tm * 1000 + at;
+        if (on) kbd_key(KEY_TAB);
+        ends += off_after(1000, 1) >= 0;
+    }
+    tx_ms = 16;
+    CHECK(held == n && ends == n, "CW, TAB after a paddle's element: %d: its over held in %d, ended by TAB in %d (first not: key-up %d ms, at %d ms)", n, held, ends, first / 1000, first % 1000);
+    int asks = 0; n = 0;
+    for (int at = 0; at < 200; at += 7, n++) {
+        begin(M_CW, CW_KEYER_MODE_IAM_B); kb_in = true; prun(50 + (uint32_t)at, 1);
+        for (int i = 0; i < 6; i++) kbd_key(4);
+        deny = true; denied = 0; kbd_key(KEY_TAB); prun(1000, 1); asks += denied; deny = false;
+    }
+    CHECK(asks == n, "CW, TAB refused with text waiting: %d key-ups asked for by %d TABs", asks, n);
+}
 /* plugged in, or back after a break in its own over, with TAB down: no TX until TAB is let go and pressed */
 static void tab_plugged(int mode)
 {
@@ -1241,6 +1266,7 @@ static void groups_next(int g, bool all)
         CHECK(f_kind[0] > 50 && f_kind[1] > 50 && f_kind[2] > 50 && f_kind[3] > 50, "random runs %d to %d: TAB %d, refusals %d, trips in TX %d, the panel's PTT pressed %d", from, to - 1, f_kind[0], f_kind[1], f_kind[2], f_kind[3]);
         if (g == 0) for (int m = M_RTTY; m <= M_PSK; m++) { tab_gone(m); tab_stays(m); }
         if (g == 0) { tab_cw(); for (int m = M_CW; m <= M_PSK; m++) { tab_keys(m); tab_refused(m); tab_lock_timer(m); tab_back(m); alt_in_tx(m); if (m != M_CW) tab_stops(m); } }
+        if (g == 1) tab_paddle();
         if (g == 1) for (int m = M_CW; m <= M_PSK; m++) { esc_stops(m); tab_plugged(m); kbd_between(m); tab_mic(m); by_panel = true; tab_mic(m); by_panel = false; }
         if (g == 0) for (int m = M_USB; m < M_CW; m++) voice_keys(m);
         if (g == 0) { begin(M_USB, 0); kb_in = true; prun(50, 1); kbd_key(KEY_TAB); prun(500, 1); CHECK(!tx() && !ts.ptt_req && kb_note && strstr(kb_note, "CW, RTTY and PSK"), "USB: TAB keys nothing, and says where it does"); }
