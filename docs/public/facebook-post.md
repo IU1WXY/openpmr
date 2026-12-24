@@ -10,7 +10,7 @@ What it fixes: the power meter now reads from a measured curve (on one PMR-171, 
 
 What it brings: you can write and send JS8 on the radio alone, use your logger or WSJT-X through the app, and use VOX with sound from the computer. The app has a new layout for wide windows. Holding TUNE now works the radio's own tuner. It hasn't matched an antenna yet, so leave TUNE alone if you use an external one.
 
-Leave 10 m and 6 m alone for now, except into a dummy load: the radio can send weaker signals there, away from your frequency, and FM on 10 m puts out about 15 W or more at any step. Much of this build is tested on a computer only, and the release notes say what ran on a radio. 2 m and 70 cm TX are still refused.
+This build doesn't transmit on 10 m or 6 m unless you turn that on in the settings, for a dummy load or tests: the radio can send weaker signals there, away from your frequency, and FM on 10 m puts out about 15 W or more at any step. Much of this build is tested on a computer only, and the release notes say what ran on a radio. 2 m and 70 cm TX are still refused.
 
 Thank you to Aram (@aramder) for the teardown, the bench measurements, the code reviews, and the watts and SWR on screen, FT8 and JS8 after midnight and the channel tone order. Thank you to @IU1WXY for tracing the stock firmware, and for the CAT reference level, the FM tone burst, the parameter report and the SWR calibration on five bands.
 
