@@ -24,6 +24,7 @@ static float par(int i, float v) { static float x[16]; static int n; if (!n) { n
 #define MIXN  (12 * 20)              /* kept samples mixed at a time */
 #define TAPS2 5                      /* the second filter's length, in its own steps */
 #define NEAR_HZ 60.0f                /* a subtraction changes what is this close */
+#define BANDS 8                      /* parts of a piece of the map, for the noise */
 #define AMP_W 5                      /* quarter symbols each side in the carrier's smoothing */
 
 struct cf { float r, i; };
@@ -77,6 +78,7 @@ struct fxd {
     float *line;
     float cut_lo[64], cut_hi[64];    /* what was subtracted in the pass before and in this one, Hz */
     int ncut0, ncut;
+    float floor[2 * BANDS];          /* the noise of a tone and symbol, along the band */
     int a0;                          /* the candidate's start, in kept samples */
     float noise;                     /* a tone's noise power, one symbol */
     int right, from;
@@ -410,6 +412,25 @@ static void add_cand(struct fxd *d, int bin, int lag, int right, float score)
     d->nc++;
 }
 
+/* the noise along the band: a tenth of the map's powers lie under 0.105 of its mean, a crowded band's too */
+static void noise_floor(struct fxd *d)
+{
+    const int wide = d->cols / BANDS;
+    for (int b = 0; b < BANDS; b++) {
+        uint16_t *const n = (uint16_t *)(void *)d->out;
+        memset(n, 0, 256 * sizeof *n);
+        int all = 0, at = 0, sum = 0;
+        for (int r = 0; r < d->rows; r++) {
+            const uint8_t *p = d->map + (size_t)r * (size_t)d->cols + b * wide;
+            for (int j = 0; j < wide; j += 2) n[p[j]]++;
+        }
+        n[0] = 0;                                                        /* silence isn't noise */
+        for (int i = 0; i < 256; i++) all += n[i];
+        while (at < 255 && (sum += n[at]) * 10 < all) at++;
+        d->floor[d->chunk * BANDS + b] = power_of((uint8_t)at) / (0.10536f * (float)(d->dec * d->dec));
+    }
+}
+
 static void chunk_cands(struct fxd *d)
 {
     const int nf = d->cols - 2 * (d->nt - 1), b = first_bin(d);
@@ -422,7 +443,7 @@ static void chunk_cands(struct fxd *d)
             /* a later pass: only where a subtraction or new audio can have changed what is heard */
             if (d->pass && lag * d->hop + d->nn * d->n <= d->end0 && !changed(d, 0, d->ncut0, hz, hz + 2.0f * (float)d->nt * half, NEAR_HZ)) continue;
             const int right = map_right(d, j, lag);
-            if (d->best[2 * j + k] + 0.25f * (float)right < par(11, d->c.ft4 ? 3.0f : 4.0f)) continue;
+            if (d->best[2 * j + k] + 0.25f * (float)right < par(11, d->c.ft4 ? 3.5f : 4.0f)) continue;
             add_cand(d, b + j, lag, right, d->best[2 * j + k]);
         }
 }
@@ -532,9 +553,12 @@ static bool place(struct fxd *d)
     struct work *const w = d->w;
     float v[11], best = -1.0f;
     int at = MARG * SPS, i0 = 0;
-    for (int i = 0; i < 7; i++) { v[i] = sync_power(d, at + 2 * i - 6, NULL); if (v[i] > best) { best = v[i]; i0 = i; } }
-    at += 2 * i0 - 6;
     const float st = d->c.ft4 ? 0.06f : 0.08f;
+    for (int i = 0; i < 7; i++) {                                        /* time and frequency at once: FT4's four long tones lose all by one alone */
+        (void)sync_power(d, at + 2 * i - 6, w->part);
+        for (int j = -2; j <= 2; j++) { const float p = sync_moved(d, w->part, (float)(2 * j) * st); if (p > best) { best = p; i0 = i; } }
+    }
+    at += 2 * i0 - 6;
     for (int half = 0; half < 2; half++) {                               /* the frequency, then the time again, then both finer */
         (void)sync_power(d, at, w->part);
         best = -1.0f;
@@ -766,6 +790,9 @@ static bool settle(struct fxd *d, bool osd)
     }
     d->dt = bt;
     d->df += bf;
+    const int nf = d->cols - 2 * (d->nt - 1), from = d->cand[d->ci].bin - d->b0;
+    const float fl = d->floor[from / nf * BANDS + (from % nf) * BANDS / d->cols] * (float)d->nn;
+    if (n > fl && fl > 0.0f) n = fl;                                     /* a strong frame's own spill isn't noise */
     const float tone_hz = (float)FXD_RATE / (float)d->n, r = n > 0.0f ? (s - n) / n : 0.0f;
     d->hit.hz = ((float)d->cand[d->ci].bin * 0.5f + d->df) * tone_hz;
     d->hit.t = ((float)d->a0 + (d->m - MARG * SPS + d->dt * SPS) * (float)d->dec) / FXD_RATE;
@@ -934,6 +961,7 @@ enum fxd_rc fxd_step(struct fxd *d)
         for (int k = 0; k < 20 && d->lag <= d->lag1; k++) scan_lag(d, d->lag++);
         if (d->lag <= d->lag1) return FXD_MORE;
         chunk_cands(d);
+        noise_floor(d);
         d->row = 0;
         d->state = S_MAP;
         d->chunk++;
