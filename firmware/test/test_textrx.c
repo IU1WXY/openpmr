@@ -369,6 +369,49 @@ int main(void)
             CHECK(lost <= S[c].most, "CW %s: %.2f letters lost", S[c].what, lost);
         }
     }
+    /* overs that begin with a long letter, each after a pause: the wait for a new station's speed must not outlast what is kept. A
+     * first over goes from w1 to w2, then six at w2; the first words not read whole, the mean of 8 runs */
+    {
+        static const char *const O[6] = { "0900 UTC TEST", "JO2AA DE SAM", "9Y4D UR 5NN", "1908 KC NOW", "YJ0CA TU 73", "QQ5X AGN PSE" };
+        static const double V[6][2] = { { 41, 41 }, { 44, 44 }, { 47, 47 }, { 26, 22.5 }, { 24, 20.5 }, { 20, 14.5 } };
+        for (int c = 0; c < 6; c++) {
+            double lost = 0;
+            for (uint32_t k = 0; k < 8; k++) {
+                rs = 8900u + 89u * k + 7u * (uint32_t)c; cwrx_init(&dec.cw, 700, 25, cb, NULL);
+                cw_slows = true; size_t n = gen_cw("CQ CQ DE VE1ABC NAME HR IS ANN ES RIG RUNS 5W K", V[c][0], V[c][1], 700); cw_slows = false; add_noise(n, 10); run(D_CW, n);
+                for (unsigned o = 0; o < 6; o++) {
+                    const char *t = O[(o + k) % 6u]; char w[8]; sscanf(t, "%7s", w); n = gen_cw(t, V[c][1], V[c][1], 700);
+                    const size_t more = (size_t)(urand() * FS); memset(sig + n, 0, more * sizeof sig[0]); n += more; add_noise(n, 10); run(D_CW, n);
+                    lost += strstr(got, w) ? 0 : 1.0 / 8; if (getenv("TEXTRX_V")) printf("  \"%s\" <%s>\n", t, got);
+                }
+            }
+            printf("CW a long letter first, %g WPM after %g: %.2f of 6 first words lost\n", V[c][1], V[c][0], lost);
+            CHECK(lost <= 0.5, "CW a long letter first, %g WPM after %g: %.2f lost", V[c][1], V[c][0], lost);
+        }
+    }
+    /* two stations at two speeds in turn, our own transmission between: what waits is printed before it and what was heard is
+     * forgotten, and .3 to .5 s are heard on each side of it. The letters lost, the mean of 8 runs of 8 overs */
+    {
+        static const char *const O[4] = { "9Y4D 1030 TU", "JO2AA 100W 73", "0900 OH2BH K", "1908 QRP WX 0C" };
+        static const double V[3][2] = { { 27, 15 }, { 24, 14 }, { 31, 17 } }; static char sent[256], heard[1024];
+        for (int c = 0; c < 3; c++) {
+            double lost = 0;
+            for (uint32_t k = 0; k < 8; k++) {
+                rs = 9700u + 83u * k + 11u * (uint32_t)c; cwrx_init(&dec.cw, 700, 25, cb, NULL); sent[0] = heard[0] = 0;
+                for (unsigned o = 0; o < 8; o++) {
+                    const char *t = O[(o + k) % 4u]; size_t n = gen_cw(t, V[c][o & 1u], V[c][o & 1u], 700), from = (size_t)(urand() * 0.2 * FS);
+                    if (!o) from = 0;       /* gen_cw: .5 s before it, 1 s after */
+                    n -= 12000 - (size_t)((0.3 + 0.2 * urand()) * FS); add_noise(n, 10);
+                    memmove(sig, sig + from, (n - from) * sizeof sig[0]); run(D_CW, n - from);
+                    cwrx_flush(&dec.cw); cwrx_drop(&dec.cw); strcat(sent, o ? " " : ""); strcat(sent, t); if (ngot > 100) got[100] = 0; strcat(heard, got); strcat(heard, " ");
+                }
+                strcpy(got, heard); ngot = strlen(got); lost += (1 - score(sent)) * (double)strlen(sent) / 8;
+                if (getenv("TEXTRX_V")) printf("  \"%s\"\n", got);
+            }
+            printf("CW %g and %g WPM in turn, our transmission between: %.2f letters lost of %zu\n", V[c][0], V[c][1], lost, strlen(sent));
+            CHECK(lost <= 1, "CW %g and %g WPM, our transmission between: %.2f lost", V[c][0], V[c][1], lost);
+        }
+    }
     /* weak signals, deep fading, uneven and slow sending, a station beside it: the best path against the threshold it replaced, whose
      * figures are in the comment of each. 4 runs of 70 characters */
     {
@@ -663,6 +706,20 @@ int main(void)
         }
         printf("PSK31, a short over that fades at its end, +30 dB: %.3f read\n", read);
         CHECK(read >= 0.95, "PSK31, a short over that fades: %.3f read", read);
+    }
+    /* and one that falls 40 dB in its last second with no carrier after it, so that its last letter is the weakest: 8 of 60 whole
+     * before its size was followed down from the first letters on */
+    {
+        static const char *const T[6] = { "k", "tu 73", "de w1aw", "pse k", "qsl?", "ve3xyz" }; int whole = 0;
+        for (uint32_t k = 0; k < 60; k++) {
+            rs = 154750u + 7919u * k; for (int j = 0; j < 9; j++) urand();
+            size_t n = gen_psk(T[k % 6u], 992 + 16 * urand(), 1.5 + urand()) - 48u * 384u;
+            for (size_t j = 0; j < 12000; j++) sig[n - 12000 + j] *= (float)pow(10, -2.0 * (double)j / 12000);
+            memset(sig + n, 0, 36000 * sizeof sig[0]); n += 36000; add_noise(n, 20);
+            pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); whole += strstr(got, T[k % 6u]) != NULL;
+        }
+        printf("PSK31, a short over whose last letter fades, +20 dB: %d of 60 whole\n", whole);
+        CHECK(whole >= 12, "PSK31, a short over whose last letter fades: %d of 60", whole);
     }
     /* a station heard for a moment that has ended is marked as read to its end, though the search seldom agreed with it */
     {
