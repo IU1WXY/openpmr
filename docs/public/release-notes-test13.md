@@ -151,6 +151,13 @@ On my radio, transmitting on 23 Dec 2026, in FM at step 1 with Low power on: <!-
 - The TX timer, set to 40 s, ended a key-up after 40.1 s. <!-- TX -->
 - The radio showed about 10 mW, too little for an SWR reading. So this says nothing about power or how the signal sounds. <!-- TX -->
 
+On my radio, transmitting on 24 Dec 2026, an image with all of this build's changes but the last fixes: <!-- TX -->
+
+- 14 key-ups of 3 s in FM at step 1 on 160, 80, 40, 30, 20, 17, 15 and 12 m, from the app's link, CAT and Hamlib. Each one started and ended when told to, and with TX lock on all three were refused. <!-- TX -->
+- A short CW text at step 1 on 40 and 10 m took 3.63 s to send, as worked out. <!-- TX -->
+- FM at step 8 on 160 m for 3 s, about 5 W going by the 16 Dec table below: SWR 2.33, no trip. <!-- TX -->
+- At step 11 on 40, 20 and 17 m my antenna wasn't matched: the radio read an SWR over 3, and my test script ended each key-up within 0.22 s, before the radio's own SWR trip acted. <!-- TX -->
+
 On my radio, transmitting in FM on 16 Dec 2026: the power at each step on 160, 80, 40, 20 and 17 m, against an outside meter ([the table](../reports/power-steps-16dec.md)). The SWR trip stopped a tune on 12 m. <!-- TX -->
 
 On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15](https://github.com/picocryptfan/openpmr/issues/15), [#130](https://github.com/picocryptfan/openpmr/pull/130), [#199](https://github.com/picocryptfan/openpmr/pull/199)): <!-- TX -->
@@ -182,6 +189,7 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 - The radio's SWR reads high into a good load: 1.3 to 2.6 into 50 ohm on a second radio ([#150](https://github.com/picocryptfan/openpmr/issues/150)). On test.11 it showed nothing where an outside meter read 1.9. Trust an outside meter. <!-- TX -->
 - The watts come from one radio's curve, so yours may differ. On 17 m at step 21 an outside meter showed a 33 W spike that the radio's meter missed. <!-- TX -->
 - At full power on 13.8 V or more, the 20 W limit can trip in normal use. Lower the step or raise the limit. <!-- TX -->
+- On 10 m the radio can also send a weaker signal at half your frequency, on 14.25 MHz when you're on 28.5. At 12.0 V it was 28 dB below the carrier in CW at 5.6 W and 36 dB below in FM with the wide deviation (5 kHz) at 6.1 W, and in that FM it was still there at 0.8 W. In USB with a steady tone it was 52 dB below at 6.3 W. From about 10 W up it was gone: CW and USB from step 15, FM from step 18. Voice in SSB hasn't been measured. FM on 40 and 20 m and CW on 15 m were clean. Measured by @aramder. <!-- TX -->
 - SSB is distorted at low power steps. <!-- TX -->
 - JS8Call drops a message this build sends with JS8's MSG command, because the check letters at the message's end are missing. That comes from JS8Call's own code, not from trying it on the air. It is fixed for the next build. <!-- TX -->
 - The KEYER app records and plays received audio, but can't send yet. <!-- TX -->

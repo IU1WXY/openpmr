@@ -1,6 +1,8 @@
 # Changelog
 
-## Not released yet
+## 1.0-beta1-test.13 - 2026-12-24
+
+The twelfth firmware build for testers, not a release: test.12 was the Linux app alone. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test13.md) first: low steps can give more power than in test.11, and going back to test.11 starts it from its defaults. Most of what is new in the app needs this build's app, not test.12's.
 
 Changes since test.11. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only.
 
@@ -118,7 +120,7 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 
 ### The app
 
-- Stop for FT8 and FT4 goes out at once, as the other stops do. Before, it waited for the answers to the commands sent before it, up to a second each. Tested on a computer. <!-- TX -->
+- Stop for FT8 and FT4 goes out at once, as the other stops do. Before, it waited for the answers to the commands sent before it, up to a second each. Stop also cancels every send that is still waiting behind other commands in the app, in every mode the app sends: before, such a send could go out after the Stop. The transmit button is a stop from the moment you press send, not only once the radio answers. Tested on a computer. <!-- TX -->
 - The app doesn't run inside another site's page. It opens no port there and shows a link to open it by itself. Tested in Chromium on a computer.
 - Importing a large ADIF log takes time in step with its size, where a long one used to freeze the page. A file over 20 MB (about 70,000 QSOs) is refused with a message: export it in parts. Tested on a computer.
 - When the link to the app loses bytes, a command that still arrives whole is done exactly as it was sent or answered as busy, and a stop among those runs at once. On a good link a stop sent behind other commands waits its turn: the radio takes up to eight commands in each pass of its main loop. A Crypt key is reported as stored only after the radio has read it back, and it no longer stays in the radio's receive buffers. Tested on a computer. <!-- TX -->
