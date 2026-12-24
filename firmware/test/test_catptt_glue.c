@@ -148,16 +148,23 @@ int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt);
 uint8_t Ft817Cat_CmdPort(void);
 #define ST_M_PMR171 1u
 static int usb_grant = 1, ee_calls, ee_granted;
+/* ft817-supply: the refusal said on the screen, once; slot 178 stands for a row mw_ee_write never sets */
+#define MW_ERR_BAD 3
+static int ee_notes, ui_ready;
+static const char *ui_msg;
+static const char *mw_ee_note(unsigned model, uint16_t slot) { (void)model; return slot == 178 ? "refused" : NULL; }
+static void Pmr171UiKeys_Note(const char *s) { ee_notes++; if (ui_ready) ui_msg = s; }
+static const char *Pmr171UiKeys_Message(void) { return ui_msg; }
 static int Pmr171Oproto_UsbGrantNow(void) { return usb_grant; }
 static int Pmr171Oproto_PttActive(void) { return 0; }
 static int Pmr171UiApps_RowSetLink(unsigned row, int32_t v) { (void)row; (void)v; return 0; }
 static int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool granted,
                        int (*set)(unsigned, int32_t))
 {
-    (void)model; (void)slot; (void)raw; (void)keyed; (void)set;
+    (void)model; (void)raw; (void)keyed; (void)set;
     ee_calls++;
     ee_granted = granted;
-    return granted ? 0 : -1;
+    return !granted ? -1 : slot == 178 || slot == 97 ? MW_ERR_BAD : 0;
 }
 
 /* the driver's command loop: whole 5-byte commands; PTT-on (08) and PTT-off (88) call
@@ -1174,6 +1181,26 @@ int main(void)
         CHECK(Ft817Cat_CmdPort() == CAT_IF_RS232);
         (void)Pmr171Cat_EeWrite(0x10, 1, 0);
         CHECK(ee_calls == 1 && !ee_granted);
+        reset();
+    }
+    /* 8b. ft817-supply: a refused calibration is said on the screen once until power-off, and refused each time; one
+     * before the screen is up is said by the next. Nothing is said for a write taken, a slot with no row or no grant */
+    {
+        uint8_t b;
+        reset(); usb_grant = 1; ee_notes = 0; ui_msg = NULL; ui_ready = 0;
+        ee_put(CAT_IF_USB);
+        for (int k = 0; k < 5; k++)
+            CHECK(cat_buffer_remove(&b));
+        CHECK(Ft817Cat_CmdPort() == CAT_IF_USB);
+        CHECK(Pmr171Cat_EeWrite(177, 5, 0) == 0 && Pmr171Cat_EeWrite(97, 1, 0) != 0 && ee_notes == 0);
+        usb_grant = 0;
+        CHECK(Pmr171Cat_EeWrite(178, 1, 0) != 0 && ee_notes == 0);
+        usb_grant = 1;
+        CHECK(Pmr171Cat_EeWrite(178, 1, 0) != 0 && ee_notes == 1 && ui_msg == NULL);
+        ui_ready = 1;
+        CHECK(Pmr171Cat_EeWrite(178, 1, 0) != 0 && ee_notes == 2 && ui_msg != NULL);
+        for (int k = 0; k < 5; k++)
+            CHECK(Pmr171Cat_EeWrite(178, 1, 0) != 0 && ee_notes == 2);
         reset();
     }
 

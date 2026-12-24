@@ -55,18 +55,21 @@ enum oproto_type {
     OP_GPS = 0x99,
     OP_JS8_LIST = 0x9A, OP_JS8_MSG = 0x9B, OP_JS8_TABLE = 0x9C, OP_JS8_CTL = 0x9D, OP_JS8_SEND = 0x9E, OP_JS8_TX = 0x9F,
     OP_KEY_LIST = 0xA0, OP_KEY_SET = 0xA1, OP_KEY_CLEAR = 0xA2,
+    OP_VFO_CTL = 0xA3,   /* ctl-vfo */
     OP_CRYPT_STATE = 0xA5,
     OP_HOP_STATE = 0xA4,
     OP_TIME_SET = 0xA6,
     OP_TUNER_MEM = 0xA7, OP_TUNER_MEM_CLEAR = 0xAF,   /* tuner-link-mem */
     OP_TUNER_STATE = 0xA8,
     OP_NOISE_STATE = 0xA9,
+    OP_SCAN_CTL = 0xD8, OP_SCAN_STATE = 0xD9,   /* ctl-scan */
     OP_SAT_LIST = 0xAA, OP_SAT_SET = 0xAB, OP_SAT_CLEAR = 0xAC, OP_SAT_CTL = 0xAD, OP_SAT_STATE = 0xAE,
     OP_SSTV_ROW = 0xB0, OP_SSTV_SEND = 0xB1, OP_SSTV_PUT = 0xB2, OP_SSTV_TX = 0xB3,
     OP_WEFAX_LINE = 0xB4, OP_WEFAX_STATE = 0xB5,
     OP_FW_UPDATE = 0xB6, OP_FW_UPDATE_STATE = 0xB7,
     OP_UPDATE_BEGIN = 0xB8, OP_UPDATE_STATE = 0xB9, OP_UPDATE_CHUNK = 0xBA, OP_UPDATE_ACK = 0xBB,
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
+    OP_TUNER_CTL = 0xD7,   /* ctl-tune */
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
 };
 
@@ -164,6 +167,7 @@ enum oproto_err {
     OPE_HELLO_FIRST = 5, OPE_VERSION = 6, OPE_BUSY = 7, OPE_WRONG_SIDE = 8, OPE_TX_REFUSED = 9, OPE_NOT_STORED = 10,
     OPE_RX_ONLY = 14,
     OPE_LINK_REFUSED = 15,
+    OPE_TOO_BIG = 17,                   /* the stream's messages pass the client's max payload (rxaudio-followups) */
 };
 /* ERROR details: 15 about RESTART, not from a client near the radio (oproto_link_near); 7 about DIAG_GET, the sector was written */
 enum { OPROTO_WHY_NOT_NEAR = 1, OPROTO_WHY_SECTOR_WRITTEN = 1 };
@@ -337,13 +341,17 @@ struct oproto_msg {
         struct { uint64_t utc_ms; uint16_t rtt_ms; } time_set;   /* TIME_SET */
         struct { uint8_t answer, why; } fw_update;   /* FW_UPDATE_STATE (fwupdate.h fu_answer, fu_why) */
         struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
+        struct { uint8_t action; } tuner_ctl;   /* TUNER_CTL */
         struct { uint8_t flags, nr_type; uint32_t nb_pulses; uint16_t notch_hz, notch_bw_hz; } noise_state;   /* NOISE_STATE */
+        struct { uint8_t action, kind, dir; } scan_ctl;   /* SCAN_CTL */
+        struct { uint8_t state, kind, stop, flags; uint16_t mem; uint32_t hz; } scan_state;   /* SCAN_STATE */
         struct { bool ask; uint8_t n; struct { uint8_t present, name_len; uint32_t cat, epoch_s; const uint8_t *name; } slot[OPROTO_SAT_SLOTS]; } sat_list;   /* SAT_LIST (ask: a client's) */
         struct { uint8_t slot, name_len; const uint8_t *name, *l1, *l2; } sat_set;   /* SAT_SET: l1, l2 69 bytes each */
         struct { uint8_t slot; } sat_clear;   /* SAT_CLEAR */
         struct { bool ask; uint8_t n; struct oproto_tuner_slot slot[OPROTO_TUNER_MEM_SLOTS]; } tuner_mem;   /* TUNER_MEM (ask: a client's) */
         struct { uint8_t slot; } tuner_mem_clear;   /* TUNER_MEM_CLEAR */
         struct { uint8_t action, slot, pos; uint32_t down_hz, up_hz; int32_t lat_e7, lon_e7, alt_dm; } sat_ctl;   /* SAT_CTL */
+        struct { uint8_t action; int16_t value; } vfo_ctl;   /* VFO_CTL (ctl-vfo) */
         struct { uint8_t state, slot, time_src, pos_src; uint16_t az_x10; int16_t el_x10; int32_t rate_mms, rx_hz, tx_hz;
                  uint32_t down_hz, up_hz, rise_s, peak_s, set_s; uint8_t peak_el; } sat_state;   /* SAT_STATE */
         struct { uint8_t pic, mode; uint16_t row, x0, n; const uint8_t *px; } sstv_row;   /* SSTV_ROW, SSTV_PUT: n pixels, 2n bytes */
@@ -440,11 +448,56 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNER_BANDS      12u
 #define OPROTO_TUNER_BAND_NONE  0xFFu
 #define OPROTO_TUNER_END_MAX    20u
+/* ctl-tune (bit 3 of the second capability word): TUNER_CTL (0xD7) u8 action, 0 stop (needs no control: any tune, a
+   start not yet taken up too), 1 start (control). The start is the radio's long TUNE press; it is answered with
+   TUNER_STATE as it stands, or refused at once with ERROR 7 and an OPROTO_TUNE_BUSY_* detail, or ERROR 9 whose detail
+   is PTT_STATE's code for the reason under OPROTO_TUNE_NO, else an OPROTO_TUNE_NO_*. TX lock is asked before all else. */
+#define OPROTO_CAP2_TUNE        (1u << 3)
+#define OPROTO_TUNER_CTL_LEN    1u
+#define OPROTO_TUNE_STOP        0u
+#define OPROTO_TUNE_START       1u
+#define OPROTO_TUNE_BUSY_SENDING 1u   /* on the air, or a key-up asked for on any route */
+#define OPROTO_TUNE_BUSY_SWEEP   2u   /* the SWR sweep runs */
+#define OPROTO_TUNE_BUSY_SCAN    3u   /* a scan runs */
+#define OPROTO_TUNE_BUSY_APPLY   4u   /* a channel, frequency or mode change is not applied yet */
+#define OPROTO_TUNE_NO           128u
+#define OPROTO_TUNE_NO_RELAYS    129u /* the relays' writes failed */
+#define OPROTO_TUNE_NO_UNTESTED  130u /* held off: relays untested on this board */
+#define OPROTO_TUNE_NO_RANGE     131u /* outside the tuner's range */
+#define OPROTO_TUNE_NO_FM_HI     132u /* FM from 28 MHz */
+#define OPROTO_TUNE_NO_WATTS     133u /* the tune's step is over the user's Watt protection */
+#define OPROTO_TUNE_NO_CFG       134u /* a tuner setting out of range */
 /* Noise tools (1.3, cap bit 24): NOISE_STATE (0xA9) pushed when it changes (the pulse count at most once
    a second), after HELLO and on taking control. u8 flags (OPROTO_NOISE_*), u8 NR type (0 spectral, 1 LMS),
    u32 NB pulses since start-up, u16 manual notch Hz, u16 its -3 dB width Hz */
 #define OPROTO_CAP_NOISE        (1u << 24)
 #define OPROTO_NOISE_STATE_LEN  10u
+/* ctl-vfo (cap bit 21): VFO_CTL (0xA3, control) u8 action, s16 value: the radio's own VFO keys over the link.
+   0 A/B (the A/B key: the other VFO active), 1 VFO A, 2 VFO B (the A/B key when the other is active), 3 A=B (A/B held:
+   the active VFO's frequency and mode into the other), 4 split (value 0 off, 1 on: the SPLIT key's setter), 5 RIT and
+   6 XIT (value Hz, -1200 to 1200, to the nearest 20, 0 off: R/X's offsets, as CAT sets them). Answered by STATE as set;
+   ERROR 7 while TX is on or asked for, as STATE_SET's frequencies; the value of actions 0-3 is not read */
+#define OPROTO_CAP_VFO          (1u << 21)
+#define OPROTO_VFO_CTL_LEN      3u
+enum { OPROTO_VFO_SWAP = 0, OPROTO_VFO_A = 1, OPROTO_VFO_B = 2, OPROTO_VFO_COPY = 3, OPROTO_VFO_SPLIT = 4,
+       OPROTO_VFO_RIT = 5, OPROTO_VFO_XIT = 6, OPROTO_VFO_ACTION_MAX = 6 };
+#define OPROTO_VFO_OFFSET_MAX   1200   /* RIT and XIT, Hz: uikeys.h UK_RX_MAX_HZ */
+int oproto_vfo_ctl_check(uint8_t action, int16_t value);   /* 0: VFO_CTL's action and value hold */
+/* Scans (ctl-scan, cap bit 22). SCAN_CTL (0xD8, control but a stop)
+   u8 action (0 stop, 1 start, 2 skip), u8 kind (0 as the keys, 1 the band, 2 the channels), u8 dir (0 up, 1 down):
+   the radio acts as its own scan keys (chanui_link_scan). SCAN_STATE (0xD9) pushed on a change: u8 state (0 idle,
+   1 scanning, 2 held on a signal), u8 kind (0 band, 1 channels), u8 stop (why the last scan ended: scan.h's
+   enum scan_stop), u8 flags (bit 0 on the priority channel), u16 channel (0xFFFF none), u32 Hz. */
+#define OPROTO_CAP_SCAN         (1u << 22)
+#define OPROTO_SCAN_CTL_LEN     3u
+#define OPROTO_SCAN_STATE_LEN   10u
+#define OPROTO_SCAN_STOP        0u
+#define OPROTO_SCAN_START       1u
+#define OPROTO_SCAN_SKIP        2u
+#define OPROTO_SCAN_KEYS        0u
+#define OPROTO_SCAN_BAND        1u
+#define OPROTO_SCAN_CHANNELS    2u
+#define OPROTO_SCAN_STOP_MAX    4u
 #define OPROTO_NOISE_NR         0x01u
 #define OPROTO_NOISE_NB         0x02u
 #define OPROTO_NOISE_AUTO_NOTCH 0x04u

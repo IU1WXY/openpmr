@@ -10,6 +10,7 @@ void fx_run_init(struct fx_run *r)
 {
     memset(r, 0, sizeof *r);
     r->slot_seen = -1;
+    r->rx_slot = INT64_MIN;
 }
 
 uint32_t fx_run_late_ms(uint8_t mode) { return fx_period_ms((enum fx_mode)mode) / 10u; }
@@ -91,7 +92,16 @@ static enum fxr_act halt(struct fx_run *r, uint8_t why)
 
 void fx_run_rx(struct fx_run *r, int64_t slot, const struct fx_decode *list, int n)
 {
-    if (r->run != FXR_IDLE && r->how != FXR_TEXT && fx_parity(slot) != r->parity) fx_seq_rx(&r->seq, list, n);
+    if (r->run == FXR_IDLE || r->how == FXR_TEXT || fx_parity(slot) == r->parity) return;
+    if (r->run == FXR_WAIT) { r->seq0 = r->seq; r->rx_slot = slot; }
+    fx_seq_rx(&r->seq, list, n);
+}
+
+void fx_run_rx_more(struct fx_run *r, int64_t slot, const struct fx_decode *list, int n)
+{
+    if (r->run != FXR_WAIT || r->rx_slot != slot) return;
+    r->seq = r->seq0;
+    fx_seq_rx(&r->seq, list, n);
 }
 
 static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t *lead_ms)
@@ -117,6 +127,7 @@ static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
         if (in->wait) return FXR_NONE;    /* this slot if it still allows it after the stop, else the next */
         r->slot_seen = slot;
         r->seq0 = r->seq;
+        r->rx_slot = INT64_MIN;
         r->held = 0;
         if (r->how != FXR_TEXT && !fx_seq_tx(&r->seq, slot, r->text)) {
             if (r->seq.state < FXS_CQ || r->seq.state > FXS_73) return halt(r, FXR_S_DONE);

@@ -315,3 +315,217 @@ test('app.js: the one stop reaches the session, and a press while a start waits 
   assert.equal(h.current(), null);
   return done();
 });
+
+// --- a start the radio has not answered in time ----------------------------------------------------------------
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const said = (c, k) => c[k] || PAGES.text[k];   // NBEMS's text is PSK's to the radio
+// the start goes out and nothing answers it within the reply time (cut to 5 ms here)
+async function late(c) {
+  const p = await connect(c);
+  p.w.s.replyMs = 5; c.press(p); await settle(); await wait(20); await settle();
+  p.w.s.replyMs = 5000; p.start = p.w.sent(c.type, c.start)[0]; p.hub.take();
+  return p;
+}
+for (const [name, c] of Object.entries(PAGES)) {
+  test('page, ' + name + ': a start not answered in time is still stopped, and a slow radio has the stop after it', async () => {
+    const p = await late(c);
+    assert.ok(p.start, 'the start is on the wire');
+    assert.match(p.hub.label(), /^Sending .*\. Stop$/);
+    p.hub.stop();
+    const stops = p.w.sent(c.type, c.stop);
+    assert.equal(stops.length, 1);
+    assert.ok(p.w.out.indexOf(stops[0]) > p.w.out.indexOf(p.start));
+    p.w.push(...said(c, 'on'), p.start.seq); await settle();   // the radio was only slow
+    assert.equal(p.hub.sending(), true, 'not ended yet');
+    p.w.push(...said(c, 'off'), stops[0].seq); await settle();
+    assert.equal(p.hub.sending(), false);
+    assert.match(p.hub.take(), /^Stopped /);
+  });
+  test('page, ' + name + ': the start\'s answer lost and the radio keyed, the button is its stop, not "Keyed elsewhere"', async () => {
+    const p = await late(c);
+    p.hub.keyed();
+    assert.match(p.hub.label(), /^Sending .*\. Stop$/);
+    p.hub.stop();
+    assert.equal(p.w.sent(c.type, c.stop).length, 1);
+  });
+  test('page, ' + name + ': a late start ends with the radio\'s own word: refused, or idle once it has read past it', async () => {
+    let p = await late(c);
+    p.w.error(p.start); await settle();
+    assert.equal(p.hub.sending(), false, 'refused');
+    p = await late(c);
+    p.w.push(...said(c, 'off')); await settle();
+    assert.equal(p.hub.sending(), true, 'an idle report from before the radio read the start proves nothing');
+    const done = p.w.slow(); await done();   // a later command answered: the start was read, or lost
+    p.w.push(...said(c, 'off')); await settle();
+    assert.equal(p.hub.sending(), false, 'idle after it');
+    p = await late(c);
+    p.w.s.lost('lost'); await settle();
+    assert.equal(p.hub.sending(), false, 'the link gone');
+  });
+}
+
+test('page, text: an RTTY start not answered in time is cleared as RTTY though the radio is in PSK by then', async () => {
+  const c = PAGES.text, p = await connect(c);
+  p.w.push(T.TEXT_STATE, { target: 3, queued: 0, room: 0, wpm: 0 }); p.w.push(T.TEXT_STATE, room(2)); await settle();
+  p.w.s.replyMs = 5; c.press(p); await settle(); await wait(20); await settle();
+  assert.equal(p.w.sent(c.type, c.start)[0].f.target, 2);
+  p.w.push(T.TEXT_STATE, { target: 2, queued: 0, room: 0, wpm: 0 }); p.w.push(T.TEXT_STATE, room(3)); await settle();
+  p.hub.stop();
+  assert.ok(p.w.sent(c.type, c.stop).some(x => x.f.target === 2));
+});
+
+// --- a Stop before the start's answer ----------------------------------------------------------------------------
+const oneRead = (w, list) => { const b = list.map(([type, f, seq]) => O.encode(type, seq || 0, f)); w.s.feed(Uint8Array.from(b.flatMap(x => [...x]))); };
+for (const name of ['ft8', 'js8', 'sstv', 'text', 'olivia']) {
+  const c = PAGES[name];
+  test('page, ' + name + ': start, Stop, both answers in one read: nothing shows as sending', async () => {
+    const p = await connect(c);
+    c.press(p); await settle(); p.hub.stop(); p.hub.take();
+    oneRead(p.w, [[...said(c, 'on'), p.w.sent(c.type, c.start)[0].seq], [...said(c, 'off'), p.w.sent(c.type, c.stop)[0].seq]]); await settle();
+    assert.equal(p.hub.sending(), false);
+    assert.equal(p.hub.label(), 'Hold to transmit');
+    assert.equal(p.hub.take(), 'Stopped ' + c.name + '.');
+    if (c.why) assert.doesNotMatch(p.$(c.why).textContent, /^Sending/);
+    assert.equal(p.hub.expire(Infinity).length, 0);
+  });
+  test('page, ' + name + ': start, Stop, start, the first refused: its stop is confirmed, and the new send runs', async () => {
+    const p = await connect(c);
+    c.press(p); await settle(); p.hub.stop(); c.press(p); await settle(); p.hub.take();
+    p.w.error(p.w.sent(c.type, c.start)[0]); await settle();
+    assert.equal(p.hub.take(), 'Stopped ' + c.name + '.');
+    p.w.push(...said(c, 'off'), p.w.sent(c.type, c.stop)[0].seq); await settle();
+    p.w.push(...said(c, 'on'), p.w.sent(c.type, c.start)[1].seq); await settle();
+    assert.equal(p.hub.label(), 'Sending ' + c.name + '. Stop');
+    assert.equal(p.hub.expire(Infinity).length, 0);
+  });
+}
+for (const [name, c] of Object.entries(PAGES)) test('page, ' + name + ': a second Stop is sent again until the first is confirmed, after "not confirmed" too', async () => {
+  const p = await connect(c), n = () => p.w.sent(c.type, c.stop).length;
+  c.press(p); await settle(); p.hub.stop(); p.hub.stop();
+  assert.equal(n(), 2);
+  assert.ok(p.hub.expire(Infinity).length > 0);
+  assert.match(p.hub.take(), /not confirmed: check the radio/);
+  p.hub.stop();
+  assert.equal(n(), 3);
+  p.w.push(...said(c, 'on'), p.w.sent(c.type, c.start)[0].seq); await settle(); p.hub.take();
+  p.hub.stop();
+  assert.equal(n(), 4, 'the start answered, its stops not');
+  p.w.push(...said(c, 'off'), p.w.sent(c.type, c.stop)[3].seq); await settle();
+  assert.equal(p.hub.sending(), false);
+  p.hub.stop();
+  assert.equal(n(), 4, 'nothing left to stop');
+});
+test('page, JS8 automatic replies: on, Stop, both answers in one read: AUTO shows off', async () => {
+  const p = await connect(PAGES.js8), auto = v => p.w.sent(T.JS8_SEND, f => f.action === 4 && !!f.value === v)[0];
+  p.$('js8-auto').checked = true; p.$('js8-auto').onchange(); await settle(); p.w.error = () => {}; p.hub.stop();
+  oneRead(p.w, [[T.JS8_TX, tx(0, { flags: 0xFE }), auto(true).seq], [T.JS8_TX, tx(0), auto(false).seq]]); await settle();
+  assert.equal(p.$('js8-auto').checked, false);
+  assert.equal(p.$('js8-autoflag').hidden, true);
+});
+
+// --- what transmits without a send of the page's own ---------------------------------------------------------------
+const rows = (st, list) => { for (const [item, value] of list) st.byId.set(item, { item, kind: 2, label: 'x', value: { item, value, min: 0, max: 60, text: '' } }); return st; };
+const BEACON = 0x101F, APRS = 0x4220, VOX = 0x41FA, KISS = 0x4224, RTS = 0x4199;
+test('a settings restore: after a Stop the rows that make the radio transmit by itself stay as they are, the rest go', async () => {
+  const { Settings } = require('../settings.js');
+  const w = link(), hub = new Hub({ timer: null }), st = rows(new Settings(), [[0x1000, 0], [0x1001, 0], [APRS, 0], [VOX, 1], [0x1002, 0]]);
+  hub.link = () => w.s;
+  const change = (item, value, more) => Object.assign({ item, value, label: 'r' + item }, more);
+  const p = st.restore(w.s, { changes: [change(0x1000, 3), change(APRS, 5, { tx: true }), change(0x1001, 4), change(VOX, 2, { tx: true, auto: true }), change(0x1002, 5)] }, true);
+  await settle(); hub.stop();
+  for (let i = 0; i < 5; i++) { const x = w.out[w.out.length - 1]; w.push(T.SETTING, { item: x.f.item, flags: 0, value: x.f.value, min: 0, max: 60, text: '' }, x.seq); await settle(); }
+  const r = await p;
+  assert.deepEqual(w.sent(T.SET_VALUE).map(x => x.f.item), [0x1000, 0x1001, 0x1002]);
+  assert.equal(r.done, 3);
+  assert.deepEqual(r.errors.map(e => e.label), ['r' + APRS, 'r' + VOX]);
+  for (const e of r.errors) assert.match(e.error, BACK);
+});
+
+for (const item of [APRS, BEACON]) test((item === APRS ? 'the APRS beacon at another interval' : 'the CW beacon on, the page thinking it is on already') + ', waiting as the Stop switches the beacon off: taken back too', async () => {
+  const { Settings } = require('../settings.js');
+  const w = link(), done = w.slow(), hub = new Hub({ timer: null }), st = rows(new Settings(), [[item, 5]]);
+  hub.link = () => w.s;
+  st.set(w.s, item, 10).catch(() => {});
+  hub.stop(); await done();
+  assert.equal(w.sent(T.SET_VALUE).length, 0);
+});
+
+test('VOX, KISS TNC and PTT by RTS: on is taken back by a Stop, off is not', async () => {
+  const { Settings } = require('../settings.js');
+  for (const item of [VOX, KISS, RTS]) for (const on of [1, 0]) {
+    const w = link(), done = w.slow(), hub = new Hub({ timer: null }), st = rows(new Settings(), [[item, on ? 0 : 1]]);
+    hub.link = () => w.s;
+    st.set(w.s, item, on).catch(() => {});
+    const r = hub.stop(); await done();
+    assert.equal(w.sent(T.SET_VALUE).length, on ? 0 : 1, item + ' ' + on);
+    if (on) assert.match(hub.take(), /^Cancelled before it was sent: (VOX|KISS TNC|PTT by USB RTS)\.$/, JSON.stringify(r));
+  }
+});
+
+test('the front panel\'s keys 1 to 8, which send an A-CALL slot on its screen: a waiting press or hold is taken back; a release and the other keys go', async () => {
+  const { Panel } = require('../settings.js');
+  const A = O.KeyAction;
+  for (const [name, action, go] of [['1', A.PRESS, 0], ['8', A.PRESS, 0], ['3', A.HOLD, 0], ['3', A.RELEASE, 1], ['9', A.PRESS, 1], ['0', A.PRESS, 1], ['MODE', A.PRESS, 1]]) {
+    const w = link(), done = w.slow(), hub = new Hub({ timer: null }), panel = new Panel(w.s);
+    hub.link = () => w.s;
+    panel.send(name, action).catch(() => {});
+    hub.stop(); await done();
+    assert.equal(w.sent(T.KEY).length, go, name + ' ' + action);
+  }
+  const w = link(), hub = new Hub({ timer: null }), panel = new Panel(w.s);
+  hub.link = () => w.s;
+  panel.press('1').catch(() => {}); await settle();
+  assert.deepEqual(hub.stop().cannot, [], 'on the wire it is a digit as often as a call: no false alarm');
+});
+
+test('a beacon that is on, switched off and on again: a Stop takes the on back, the off goes', async () => {
+  const { Settings } = require('../settings.js');
+  for (const item of [BEACON, APRS]) for (const how of ['set', 'step']) {
+    const w = link(), done = w.slow(), hub = new Hub({ timer: null }), st = rows(new Settings(), [[item, 1]]);
+    hub.link = () => w.s;
+    const ask = on => st[how](w.s, item, how === 'set' ? on : on || -1).catch(() => {});
+    ask(0); ask(1);
+    hub.stop(); w.refuse = true; await done(); await settle();   // each answered, so nothing is left waiting its turn
+    assert.deepEqual(w.sent(how === 'set' ? T.SET_VALUE : T.SET_STEP).map(x => (how === 'set' ? x.f.value : x.f.steps)), [how === 'set' ? 0 : -1]);
+  }
+});
+
+test('page, NBEMS: all of it given, the radio still holds the last piece: the button is its stop, and a Stop clears it', async () => {
+  const c = PAGES.nbems, p = await connect(c), hold = (queued, seq) => p.w.push(T.TEXT_STATE, { target: 3, queued, room: 126 - queued, wpm: 0 }, seq);
+  c.press(p); await settle();
+  for (let n = 0; n < p.w.sent(c.type, c.start).length; n++) { hold(p.w.sent(c.type, c.start)[n].f.text.length, p.w.sent(c.type, c.start)[n].seq); await settle(); hold(40); await settle(); }
+  assert.match(p.$('nbems-why').textContent, /^All \d+ characters given/);
+  assert.equal(p.hub.label(), 'Sending NBEMS. Stop');
+  p.hub.stop();
+  assert.equal(p.w.sent(c.type, c.stop).length, 1);
+  assert.match(p.hub.take(), /^Stop sent to NBEMS/);
+  hold(0, p.w.sent(c.type, c.stop)[0].seq); await settle();
+  assert.equal(p.hub.take(), 'Stopped NBEMS.');
+  assert.equal(p.hub.sending(), false);
+  hold(20); await settle();
+  assert.equal(p.hub.sending(), false, 'text queued later by another is not the form');
+});
+
+for (const id of ['nbems', 'text', 'olivia']) test('hub, ' + id + ': sent again while the end of the one before waits for the radio to unkey: the unkey does not end it', () => {
+  const h = new Hub({ timer: null });
+  h.source(id, () => true);
+  h.report(id, true); h.keyed(); h.stop(); h.report(id, false);
+  assert.equal(h.sending(), true, 'on until the radio unkeys');
+  h.report(id, true); h.unkeyed();
+  assert.equal(h.sending(), true);
+  assert.equal(h.expire(Infinity).length, 0, 'the first one\'s stop is done');
+  h.report(id, false);
+  assert.equal(h.sending(), false);
+});
+
+test('page, ft8: a PONG shows the radio has read past a late start only when its PING went out after the start', async () => {
+  const c = PAGES.ft8, p = await connect(c), s = p.w.s; let t = 10000;
+  s.now = () => t; s.pttTick();   // a PING before the start, answered late
+  t = 11000; s.replyMs = 5; c.press(p); await settle(); await wait(20); await settle();
+  t = 13000; s.pttTick();
+  const [before, after] = p.w.sent(T.PING).map(x => x.f.token);
+  p.w.push(T.PONG, { token: before }); p.w.push(...c.off); await settle();
+  assert.equal(p.hub.sending(), true);
+  p.w.push(T.PONG, { token: after }); p.w.push(...c.off); await settle();
+  assert.equal(p.hub.sending(), false);
+});

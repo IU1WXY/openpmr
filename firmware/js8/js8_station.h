@@ -27,7 +27,7 @@ struct js8_station {
     struct js8_heard act[JS8_ACT_N]; int nact;
     struct js8_heard hb[JS8_HB_N];   int nhb;
     struct js8_mail inbox[JS8_INBOX_N]; int ninbox;
-    uint32_t inbox_dropped;          /* full: the oldest message goes, counted here */
+    uint32_t inbox_dropped;          /* full: the oldest goes, or for a message with a part missing the oldest such one; counted here */
     int64_t last_hb_ms;
 };
 void js8_station_init(struct js8_station *st, const char *mycall, const char *mygrid);

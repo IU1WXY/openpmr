@@ -26,6 +26,7 @@ void  Pmr171PttStop_TuneKeyUp(_Bool on);   /* RadioManagement_Tune, round its ke
 void  Pmr171PttStop_Program(void);   /* a program's PTT, CAT's or a link's, before its TX request: it stops a carrier */
 void  Pmr171PttStop_ProgramOff(void);   /* tune-cat-stop: a program's PTT off (RadioManagement_Request_TxOffCmd, RTS, the app's):
                                         * it ends a carrier, as TUNE does; with none, nothing. Any context */
+void  Pmr171PttStop_NewCarrier(void);    /* a tune or a sweep is about to be asked for: a stop whose carrier has ended isn't for it */
 _Bool Pmr171PttStop_ProgramStops(void);  /* that stop, until the carrier has ended: the tuner's and the sweep's ticks */
 _Bool Pmr171PttStop_Carrier(void);   /* a carrier is on, or its tune or sweep runs */
 _Bool Pmr171PttStop_OnAir(void);     /* TX, a carrier, or its tune or sweep between two: no program or app moves the dial, the

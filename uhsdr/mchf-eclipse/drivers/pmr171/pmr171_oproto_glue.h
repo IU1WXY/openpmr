@@ -31,6 +31,8 @@ void Pmr171Oproto_UsbLines(uint16_t wValue);
 CdcVcp_CtrlLines_t *Pmr171Oproto_RtsLines(void);
 /* Main loop, from CatDriver_HandleProtocol: connected is the USB device state. */
 void Pmr171Oproto_Poll(int connected);
+/* app-rx-audio: the audio interrupt's line-level block (48 kHz, before the speaker volume), copied for stream 5 */
+void Pmr171Oproto_RxAudioTap(const float *x, unsigned n);
 void Pmr171Oproto_PassStart(void);   /* review-pf2b: a main-loop pass begins; the poll's per-pass caps reset at its next call */
 /* The link holds a key request (counted as CAT PTT, as the watchdogs expect). */
 int  Pmr171Oproto_PttActive(void);
@@ -72,6 +74,7 @@ struct oproto_msg;
 int  Pmr171Oproto_PushAll(const struct oproto_msg *m);
 int  Pmr171Oproto_PushFt8(const struct oproto_msg *m);
 int  Pmr171Oproto_PushDecode(const struct oproto_msg *m);
+void Pmr171Oproto_TuneRefused(int port, int why);   /* a link's tune refused after its answer: why as Pmr171Tuner_LinkStart's */
 void Pmr171Oproto_SendError(int port, uint8_t code, uint8_t type, uint8_t seq);   /* ERROR on a port with a session */   /* DECODE: as PushFt8 */
 int  Pmr171Oproto_PushSat(void);    /* SAT_STATE to every session: -1 none, else whether each took it */
 

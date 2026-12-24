@@ -31,6 +31,48 @@ static int send_slot(struct fx_run *r, int64_t k)
     return ok;
 }
 
+/* a slot's list in two parts: the second is taken only while nothing was sent since the first, and as if both were one */
+static void t_more(void)
+{
+    static const uint8_t cq_max[] = { 0, 1 };
+    struct fx_decode l[2];
+    CHECK(fx_parse("CQ W9XYZ EN37", &l[0]) == 0 && fx_parse("K1ABC VE1ABC FN74", &l[1]) == 0, "lines");
+    for (int i = 0; i < 2; i++) {
+        struct fx_run r, whole;
+        struct fx_seq_cfg c = cfg;
+        c.cq_max = cq_max[i];                 /* 1: the first lines end the run, their answer is in the rest */
+        fx_run_init(&r);
+        CHECK(fx_run_start(&r, &c, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_OK && send_slot(&r, 2), "CQ");
+        whole = r;
+        fx_run_rx(&whole, 3, l, 2);
+        fx_run_rx(&r, 3, l, 1);
+        CHECK(r.seq.state == (cq_max[i] ? FXS_GAVE_UP : FXS_CQ), "no answer yet: %d", r.seq.state);
+        fx_run_rx_more(&r, 1, l, 2);
+        CHECK(r.seq.state != FXS_REPORT, "another slot's lines: not taken");
+        fx_run_rx_more(&r, 3, l, 2);
+        CHECK(r.seq.state == FXS_REPORT && !strcmp(r.seq.tx, whole.seq.tx) && r.seq.misses == whole.seq.misses, "the late answer");
+        CHECK(send_slot(&r, 4) && !strcmp(r.text, whole.seq.tx), "sent: %s", r.text);
+        for (int k = 5; k < 11; k += 2) {     /* silence, in two parts each time: a miss each, not two */
+            fx_run_rx(&r, k, l, 0);
+            fx_run_rx_more(&r, k, l, 1);
+            CHECK(r.seq.misses == (k - 3) / 2 && r.seq.state == FXS_REPORT, "slot %d: %d misses", k, r.seq.misses);
+            CHECK(send_slot(&r, k + 1), "the report again");
+            const struct fx_seq was = r.seq;
+            fx_run_rx_more(&r, k, l, 2);
+            CHECK(!memcmp(&was, &r.seq, sizeof was), "after our own send: nothing");
+        }
+        fx_run_rx(&r, 11, l, 0);
+        CHECK(r.seq.state == FXS_GAVE_UP, "four reports, then the end");
+        fx_run_rx(&r, 11, l, 0);
+        CHECK(fx_run_start(&r, &c, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_OK, "another CQ");
+        fx_run_rx_more(&r, 11, l, 2);
+        CHECK(r.seq.state == FXS_CQ && !strncmp(r.seq.tx, "CQ ", 3) && r.wd_ms, "a run started since: nothing");
+        fx_run_stop(&r, FXR_S_LINK);
+        fx_run_rx_more(&r, 11, l, 2);
+        CHECK(r.run == FXR_IDLE, "nor one stopped");
+    }
+}
+
 static int keys_in(struct fx_run *r, int64_t from, int slots)
 {
     int keys = 0;
@@ -271,6 +313,7 @@ int main(void)
 {
     test_stop_73();
     t_values();
+    t_more();
     t_cq();
     t_stops();
     t_watchdog();

@@ -68,6 +68,7 @@ int  Pmr171Js8_SetInfo(const char *t);
 #include "pmr171_crypt_glue.h"  /* pmr171_crypt_*, Pmr171Crypt_KeysChanged */
 #include "pmr171_hop_glue.h"    /* pmr171_hop_*, Pmr171Hop_Changed, _Note */
 #include "pmr171_tuner_glue.h"  /* pmr171_tuner_*, the state */
+#include "pmr171_txcarrier_glue.h"   /* spur-guard: pmr171_spur_tx */
 #include "pmr171_bt_glue.h"
 #include "cw_gen.h"
 #include "cw_decoder.h"
@@ -463,6 +464,7 @@ static int32_t row_get(void *ctx, unsigned row)
         return row == ST_R_PT_STEP ? (int32_t)(v >> PWRTAB_STEP_SHIFT) : (int32_t)(v & PWRTAB_DW_MASK);
     }
     case ST_R_LOW_POWER: return pmr171_low_power;
+    case ST_R_SPUR_TX:   return pmr171_spur_tx;
     case ST_R_TUNE_PWR:  return ts.tune_power_level;
     case ST_R_MIC_SRC:   return ts.tx_audio_source;
     case ST_R_MIC_GAIN:  return ts.tx_gain[TX_AUDIO_MIC];
@@ -942,6 +944,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         pmr171_low_power = v != 0;
         RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
         break;
+    case ST_R_SPUR_TX:   pmr171_spur_tx = v != 0; break;    /* spur-guard: every key-up reads it */
     case ST_R_WATT:                                        /* watt-protect: the TX protection reads it, 1-50 W, every band */
         if ((refused = txpr_watt_refused((uint8_t)v, pmr171_pwr_w, q10_note, sizeof q10_note)) != NULL) return 1;   /* Q10 */
         pmr171_watt_w = (uint8_t)v;
@@ -2178,17 +2181,44 @@ static void swr_bottom(void)
     }
 }
 
+/* the bottom line in full once a sweep has ended (sweep-power-2, sweep-power-4): 37 characters fit. NULL: it runs */
+static const char *swr_end_text(void)
+{
+    static char t[48];
+    const sws_t *w = swr_run();
+    const unsigned st = Pmr171SwrSweep_Step();
+    if (!w || sws_running(w))
+        return NULL;
+    if (w->stop == SWS_STOP_SWR)
+        sws_swr_end(w, t, sizeof t);
+    else if (sws_none_read(w) && st != 0u)
+        snprintf(t, sizeof t, "No SWR read at step %u, %s", st, band_name());
+    else if (sws_none_read(w))
+        snprintf(t, sizeof t, "No SWR read at lowest power, %s", band_name());
+    else
+        return Pmr171SwrSweep_EndText();
+    return t;
+}
+
 static void draw_swr(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
-    char t[32];
+    char t[40];
+    const unsigned st = Pmr171SwrSweep_Step();   /* sweep-power: the power it uses, over the lowest */
     swr_band();
     const sws_t *w = swr_run();
     if (!w)
         snprintf(t, sizeof t, "no sweep yet, %s", band_name());
+    else if (sws_running(w) && st > 1u)   /* the first 16 characters fit beside the clock */
+        w->cfg.live ? snprintf(t, sizeof t, "live step %u #%lu", st, (unsigned long)w->sweeps + 1u)
+                    : snprintf(t, sizeof t, "step %u, %s", st, band_name());
     else if (sws_running(w))
         snprintf(t, sizeof t, w->cfg.live ? "live, %s, sweep %lu" : "sweeping, %s", band_name(), (unsigned long)w->sweeps + 1u);
+    else if (sws_none_read(w) && st != 0u)   /* too little forward power, at the most it may use; in full: swr_end_text */
+        snprintf(t, sizeof t, "no SWR, step %u", st);
+    else if (sws_none_read(w))
+        snprintf(t, sizeof t, "no SWR read");
     else if (w->stop == SWS_STOP_DONE)
         snprintf(t, sizeof t, "last sweep, %s", band_name());
     else
@@ -3289,7 +3319,17 @@ void Pmr171UiApps_Poll(bool home_free)
         banded(16, 208, hop_body);
     }
     if (Pmr171SwrSweep_TakeChanged() && up && s.view == UA_V_SWR)
+    {
         draw_swr();
+        const char *const end = swr_end_text();
+        if (end)
+        {
+            s.msg = end;
+            bottom_on = true;
+            bottom_ms = UK_BAR_MS;
+            bottom_keys();
+        }
+    }
     if (up && s.view == UA_V_LINKS && changed)
         draw_links();
     if (lv_stage.row >= 0)

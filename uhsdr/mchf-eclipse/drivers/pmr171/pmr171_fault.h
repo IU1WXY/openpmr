@@ -23,7 +23,7 @@ uint32_t Pmr171Fault_BootFaults(void);
  * is to open instead (Pmr171Rescue_Open). LoopRan, each main loop pass: the start has finished once the loop has
  * run 10 minutes, and a crash after that counts from 1. StartsClear, before each restart or power-off somebody
  * asked for, and each update: none of them is a crash. */
-int Pmr171Fault_StartCount(uint32_t rcc_rsr);
+int Pmr171Fault_StartCount(uint32_t rcc_rsr) __attribute__((noinline));   /* its call stays in the image: tools/check-romtab.py */
 void Pmr171Fault_LoopRan(uint32_t ms);
 void Pmr171Fault_StartsClear(void);
 /* 1: the rescue started the radio by itself, with nobody there: no key-up until this start has finished. */
@@ -31,6 +31,14 @@ int Pmr171Fault_TxHeld(void);
 /* How the start before ended (DIAG section 0's last word): anything else, a fault, the watchdog, or the rescue in between. */
 enum { PMR171_END_OTHER = 0, PMR171_END_FAULT = 1, PMR171_END_WATCHDOG = 2, PMR171_END_RESCUE = 3 };
 uint32_t Pmr171Fault_LastEnd(void);
+/* audio-comes-back: the audio clock still stopped in receive once its DMA was started again (UiDriver_AudioStall): one
+ * restart, by the fault path (TX off first) and counted as a crash. AudioMayRestart: 1 unless this start followed a
+ * crash and hasn't finished (LoopRan's 10 minutes); audiostall.h also holds it back after such a restart until the
+ * clock has run 10 minutes with no stop, so such restarts never follow each other in a loop. AudioEnd: the
+ * start before ended that way, for the screen; LastEnd says a fault, with no fault record of its own. */
+void Pmr171Fault_AudioRestart(void) __attribute__((noreturn));
+int Pmr171Fault_AudioMayRestart(void);
+int Pmr171Fault_AudioEnd(void);
 uint32_t Pmr171Fault_Openings(void);          /* the rescues in a row, this one too */
 /* The model the settings gave, kept over resets for a rescue, which reads no settings; none: not known since power-on. */
 void Pmr171Fault_BoardSet(uint8_t model);

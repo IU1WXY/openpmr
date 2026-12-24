@@ -19,7 +19,7 @@
     $('set-read').disabled = !(on && session.has(O.Cap.SETTINGS));
     $('set-search').disabled = $('set-backup').disabled = !settings;
     $('set-restore').disabled = !(settings && on);
-    for (const b of panelKeys()) if (!b.dataset.none && !b.dataset.ptt) b.disabled = !keys;   // PTT follows #ptt
+    for (const b of panelKeys()) if (!b.dataset.none && !b.dataset.ptt) b.disabled = b.dataset.vfo ? !on : !keys;   // PTT follows #ptt
   }
   function row(i, label) {   // label: the radio page's name for it, the menu's shown on hover
     const tr = el('tr', { className: i.on ? '' : 'dim', title: i.on ? '' : 'Not in use in this mode or band' });
@@ -243,6 +243,15 @@
       b.dataset.key = name; b.dataset.ptt = '1';
       window.pmrPtt.bind(b); mirrorPtt(b);
       return b;
+    }
+    if (S.VFO_KEYS[name] && window.pmrVfo && session && session.has(O.Cap.VFO)) {   // no KEY id: VFO_CTL does what the key does
+      const b = el('button', { type: 'button', disabled: true, title: S.VFO_KEYS[name] }, S.keyLabel(name));
+      b.dataset.key = name; b.dataset.vfo = '1';
+      b.addEventListener('click', async () => {
+        if (!control()) { pnSay('Ask for control first: the keys change the radio.'); return; }
+        pnSay(await window.pmrVfo(name) ? 'Pressed ' + S.keyLabel(name) + '.' : 'The radio refused ' + S.keyLabel(name) + '.');
+      });
+      return withCaption(b, name, radio);
     }
     if (!S.keyLinked(name)) {   // drawn as on the radio, but the link has no id for it: does nothing
       const b = el('button', { type: 'button', className: 'pn-none', title: S.keyNote(name) }, S.keyLabel(name));

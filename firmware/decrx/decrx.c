@@ -157,8 +157,9 @@ bool decrx_open(struct decrx *d, uint8_t mode, uint32_t tap_rate, decrx_text_cb 
     case DECRX_DSC_HF: { struct dsc_cfg c; dsc_cfg_hf(&c, (float)d->fs); return dsc_init(&d->u.dsc, &c, decrx_dsc_call, d); }
     case DECRX_DSC_VHF: { struct dsc_cfg c; dsc_cfg_vhf(&c, (float)d->fs); return dsc_init(&d->u.dsc, &c, decrx_dsc_call, d); }
     case DECRX_APRS: { struct afsk_cfg c; afsk_cfg_bell202(&c, (float)d->fs);
-        hdlc_multi_init(&d->u.pkt.h, AFSK_SLICERS, (uint32_t)(HDLC_MULTI_BITS * c.fs / c.baud), decrx_packet_frame, d);
-        return afsk_demod_init(&d->u.pkt.m, &c) && afsk_demod_slicers(&d->u.pkt.m, AFSK_SLICERS); }
+        const unsigned k = afsk_demod_packet(&d->u.pkt.m, &d->u.pkt.f, &c);
+        hdlc_multi_init(&d->u.pkt.h, k, (uint32_t)(HDLC_MULTI_BITS * c.fs / c.baud), decrx_packet_frame, d);
+        return k > 0u; }
     default: { struct hell_cfg c; hell_cfg_default(&c, (float)d->fs); return hell_rx_init(&d->u.hell, &c, NULL, 0, decrx_hell_col, d); }
     }
 }
