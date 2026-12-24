@@ -1288,16 +1288,17 @@ static void typed_gone(int mode)
 }
 /* every way TAB's over ends, at 196 points of it with letters still waiting: TX goes off, never on again by itself, and nothing
  * waits for a later over */
-enum { W_CMD, W_IRQ, W_PROG, W_MIC, W_PANEL, W_HELD, W_TRIP, W_TIMER, W_LOCK, W_LATE, W_PULL, W_ESC, W_TAB, W_N };
-static const char *const endn[W_N] = { "a program's TX off", "a program's TX off from its interrupt", "a program's PTT on, then off", "the mic's PTT", "the panel's PTT", "the PTT held as TAB came let go",
+enum { W_CMD, W_IRQ, W_PROG, W_REKEY, W_MIC, W_PANEL, W_HELD, W_TRIP, W_TIMER, W_LOCK, W_LATE, W_PULL, W_ESC, W_TAB, W_N };
+static const char *const endn[W_N] = { "a program's TX off", "a program's TX off from its interrupt", "a program's PTT on, then off", "a program's TX off with its PTT on right after, then off", "the mic's PTT", "the panel's PTT", "the PTT held as TAB came let go",
     "a trip", "the TX timer", "the TX lock turned on", "a refusal whose switch must wait", "pulled out", "ESC", "TAB" };
 static void w_cmd(void) { RadioManagement_Request_TxOffCmd(); }
+static void w_rekey(void) { RadioManagement_Request_TxOffCmd(); cat_on(); }
 static void w_late(void) { ts.ptt_req = false; CwGen_AbortSending(); ts.tx_stop_req = true; }   /* RadioManagement_Pmr171TxRecheck's last branch */
 int guard_timer(int keyed, int asked);
 void guard_timer_start(void);
 static void ends(int mode, int w)
 {
-    int n = 0, early = 0, stays = 0, again = 0, left = 0, longest = 0;
+    int n = 0, early = 0, stays = 0, slow = 0, again = 0, left = 0, longest = 0;
     for (; n < 196; n++) {
         const int at = 60 + n * (mode == M_CW ? 13 : 41);
         begin(mode, mode == M_CW ? CW_KEYER_MODE_IAM_B : 0); plug();
@@ -1315,8 +1316,10 @@ static void ends(int mode, int w)
         }
         switch (w) {
         case W_CMD: between = w_cmd; break;
-        case W_IRQ: ev(1 + (uint32_t)n % 10, LINE_TXOFF, 1); break;
+        case W_IRQ: ev(1 + (uint32_t)n % 29, LINE_TXOFF, 1); prun(29, 29); break;      /* the main loop far behind it: the sender runs on meanwhile */
         case W_PROG: cat_on(); prun(25, 1); cat_off(); break;
+        case W_REKEY:                              /* the over from there on is the program's: none of the keyboard's letters go out in it */
+            between = w_rekey; prun(300, 1); early += !tx() || (mode == M_CW && (RadioManagement_KeyboardHolds() || waits())); cat_off(); break;
         case W_MIC: ev(1, PTTPIN_LINE_PTT, 1); ev(80, PTTPIN_LINE_PTT, 0); break;
         case W_PANEL: ev(1, LINE_PANEL, 1); ev(150, LINE_PANEL, 0); break;
         case W_HELD: ev(1, PTTPIN_LINE_PTT, 0); break;
@@ -1331,11 +1334,12 @@ static void ends(int mode, int w)
         prun(20, 1);
         const int off = off_after(4000, 1), u = ups;
         stays += off < 0; if (off > longest) longest = off;
+        slow += mode == M_CW && off > 100;            /* CW has no closing tone: a stop is off at once, not at the next pause */
         for (int i = 0; i < 150; i++) { prun(10, 1); again += tx() || ups != u; if (i == 50) { deny = false; txp_now = TXP_OK; } }
         left += waits() || ts.ptt_req || RadioManagement_KeyboardHolds();
         between = NULL;
     }
-    CHECK(!early && !stays && !again && !left, "%s, TAB's over ended by %s: %d: not on before %d, left on %d, on again by itself %d, something left %d (off in %d ms at most)", mn[mode], endn[w], n, early, stays, again, left, longest);
+    CHECK(!early && !stays && !slow && !again && !left, "%s, TAB's over ended by %s: %d: not on, or not the program's, before %d, left on %d, off late %d, on again by itself %d, something left %d (off in %d ms at most)", mn[mode], endn[w], n, early, stays, slow, again, left, longest);
 }
 /* TAB refused with letters waiting, and what refused it gone d ms later: nothing keys by itself */
 static void refused_later(void)
