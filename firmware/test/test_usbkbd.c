@@ -148,10 +148,11 @@ static void wired(void)
     }
 }
 
+static uint32_t clk = 5000;            /* 600 ms from one report to the next, unless a row moves it back */
 static unsigned rep(ukb_t *k, uint8_t a, uint8_t b, uint8_t *f)
 {
     const uint8_t r[UKB_KEYS] = { a, b, 0, 0, 0, 0 };
-    return ukb_report(k, r, f);
+    return ukb_report(k, r, f, clk += 600u);
 }
 
 static void reports(void)
@@ -161,15 +162,26 @@ static void reports(void)
     uint8_t f[UKB_KEYS];
     /* the first report after a reset says what is held already: no press, no arrow, until each is let go */
     ukb_reset(&k);
-    CHECK(ukb_report(&k, roll, f) == 0 && rep(&k, 0x2B, 0x4F, f) == 0 && k.held == 0, "keys down as it is plugged in: held %lx", (unsigned long)k.held);
+    CHECK(ukb_report(&k, roll, f, clk) == 0 && rep(&k, 0x2B, 0x4F, f) == 0 && k.held == 0, "keys down as it is plugged in: held %lx", (unsigned long)k.held);
     CHECK(rep(&k, 0x2B, 0x4F, f) == 0 && rep(&k, 4, 0x4F, f) == 1 && f[0] == 0 && k.held == 0, "a key over them is a press, they are still none: held %lx", (unsigned long)k.held);
     CHECK(rep(&k, 0x51, 0x4F, f) == 1 && k.held == 1ul << KEY_DOWN, "nor with another arrow: held %lx", (unsigned long)k.held);
     CHECK(rep(&k, 0, 0, f) == 0 && rep(&k, 0x2B, 0x4F, f) == 2 && k.held == 1ul << KEY_RIGHT, "let go, their next press counts: held %lx", (unsigned long)k.held);
+    /* the first one empty, the held keys in the next, up to UKB_SETTLE_MS later: held already, too */
+    for (uint32_t gap = 0; gap <= UKB_SETTLE_MS; gap += 50) {
+        static const uint8_t none[UKB_KEYS] = { 0 }, two[UKB_KEYS] = { 0x2B, 0x4F };
+        ukb_reset(&k);
+        const uint32_t t = 0xFFFFFF00u + gap;   /* and over the clock's wrap */
+        (void)ukb_report(&k, none, f, t);
+        const unsigned n = ukb_report(&k, two, f, t + gap), late = ukb_report(&k, two, f, t + 5000u);
+        const uint32_t held = k.held;
+        CHECK(gap < UKB_SETTLE_MS ? n == 0 && late == 0 && held == 0 : n == 2 && held != 0, "TAB and RIGHT %lu ms after an empty first report: %u and %u presses, held %lx", (unsigned long)gap, n, late, (unsigned long)held);
+        CHECK(ukb_report(&k, none, f, t + 5100u) == 0 && ukb_report(&k, two, f, t + 5200u) == 2 && k.held == 1ul << KEY_RIGHT, "let go and pressed again they count");
+    }
     ukb_reset(&k);
     (void)rep(&k, 0, 0, f);
     CHECK(rep(&k, 0x2B, 0, f) == 1 && f[0] == 0 && rep(&k, 0x2B, 0, f) == 0, "a held key is one press");
     CHECK(rep(&k, 4, 0x2B, f) == 1 && f[0] == 0 && rep(&k, 0x2B, 0, f) == 0, "a second key, in either place");
-    CHECK(ukb_report(&k, roll, f) == 0 && rep(&k, 0x2B, 0, f) == 0, "a rollover report changes nothing");
+    CHECK(ukb_report(&k, roll, f, clk) == 0 && rep(&k, 0x2B, 0, f) == 0, "a rollover report changes nothing");
     CHECK(rep(&k, 0, 0, f) == 0 && rep(&k, 0x2B, 0, f) == 1, "let go and pressed again");
     (void)rep(&k, 0x52, 0x50, f);
     CHECK(k.held == (1ul << KEY_UP | 1ul << KEY_LEFT), "arrows held: %lx", (unsigned long)k.held);

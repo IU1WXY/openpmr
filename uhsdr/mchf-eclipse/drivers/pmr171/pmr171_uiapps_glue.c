@@ -2865,6 +2865,7 @@ static void ft8_back(bool apps)
         UiDriver_FrequencyUpdateLOandDisplay(true);
     }
 }
+bool Pmr171UiApps_Question(void) { return fu_up || ma_q || rs_up; }   /* usb-kbd: the update's (or its notice), the model's, Reset store's */
 bool Pmr171UiApps_Up(void) { return up || fu_up || ma_q || rs_up; }   /* store-v3: the model question and Reset store's */
 /* screens-fix: after a note over it; the update's question and the model's too (review-next-image L1) */
 void Pmr171UiApps_Redraw(void)

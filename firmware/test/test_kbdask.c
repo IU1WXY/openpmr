@@ -43,12 +43,18 @@ static void Pmr171UiKeys_Char(char c) { (void)c; typed++; }
 static bool Pmr171Acall_Sending(void) { return false; }
 static bool is_demod_rtty(void) { return false; }
 static bool is_demod_psk(void) { return false; }
+enum { CW, RTTY, BPSK };
+static uint32_t DigiModes_TxBufferGetCurrentConsumer(void) { return CW; }
+static uint8_t DigiModes_TxBufferHasData(void) { return 0; }
 static int DigiModes_TxBufferPutChar(uint8_t c, int who) { (void)c; (void)who; return 1; }
 static bool DigiModes_TxBufferBack(void) { return false; }
 static void DigiModes_TxBufferReset(void) {}
 static void UiDriver_TextMsgPutChar(char c) { (void)c; }
 static void UiDriver_TextMsgClear(void) {}
 enum { KeyBoard };
+bool Pmr171UiApps_Question(void);                      /* the real one, below, by the flags ask() sets */
+static int Pmr171Update_NoticeUp(void);
+static int Pmr171Update_Key(unsigned k, int l, int a);
 #define USE_USBKEYBOARD
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
@@ -59,17 +65,19 @@ uint32_t Pmr171UsbKbd_Cut(void);
 #undef PMR171_RX_ONLY
 
 /* ---- the questions ---- */
-enum { Q_NONE, Q_UPDATE, Q_RESET, Q_LINK, Q_MIC, Q_N };
+enum { Q_NONE, Q_UPDATE, Q_RESET, Q_LINK, Q_MIC, Q_N, Q_NOTICE = Q_N };   /* the notice: the update's 5 s one, which any key cancels */
 static const char *const qn[Q_N] = { "no question", "the update", "Reset store", "an app asking for control", "the Bluetooth mic" };
 static int q_up, yes, no;
 static uint32_t q_ms;
-static int Pmr171Update_Up(void) { return q_up == Q_UPDATE; }
+static bool fu_up, rs_up;
+static int Pmr171Update_Up(void) { return q_up == Q_UPDATE || q_up == Q_NOTICE; }
+static int Pmr171Update_NoticeUp(void) { return q_up == Q_NOTICE; }
 static bool Pmr171UiApps_ResetStoreUp(void) { return q_up == Q_RESET; }
-static void answer(bool y) { if (y) yes++; else no++; q_up = Q_NONE; }
+static void answer(bool y) { if (y) yes++; else no++; q_up = Q_NONE; fu_up = rs_up = false; }
 static int Pmr171Update_Key(unsigned k, int l, int a)
 {
-    if (q_up != Q_UPDATE) return 0;
-    answer(k == UK_LR && !l && a > 0);
+    if (!Pmr171Update_Up()) return 0;
+    answer(q_up == Q_UPDATE && k == UK_LR && !l && a > 0);          /* fwupdate.c fu_key: the notice has no yes */
     return 1;
 }
 static bool inited = true;
@@ -140,7 +148,7 @@ static void Pmr171UiKeys_Event(bool held, uint8_t code) { event(held, code); }
 /* ---- the update's page and what takes typed text, from pmr171_uiapps_glue.c ---- */
 static struct { ua_state_t s; } ap;
 static struct { uint8_t page; } kscr;
-static bool up, fu_up, rs_up;
+static bool up;
 static uint8_t ma_q;
 bool Pmr171UiApps_Up(void);
 bool Pmr171UiApps_TextOpen(void);
@@ -153,9 +161,9 @@ static void zero(void) { yes = no = got_n = got_kbd = got_long = typed = 0; }
 static void start(void)
 {
     q_up = Q_NONE; front = 0; kb_in = false; dbl_codes = 0; memset(&kb, 0, sizeof kb); pass(200);
-    kb_in = true; pass(200); zero();
+    kb_in = true; pass(600); zero(); fu_up = rs_up = false;
 }
-static void ask(int q) { q_up = q; q_ms = now_ms; zero(); }
+static void ask(int q) { q_up = q; q_ms = now_ms; fu_up = q == Q_UPDATE || q == Q_NOTICE; rs_up = q == Q_RESET; zero(); }
 static void kbd(uint8_t u, uint8_t alt, int ms) { kb.keys[0] = u; kb.lalt = alt; pass(ms); kb.keys[0] = kb.lalt = 0; pass(400); }
 static void panel(unsigned code, int ms) { front = 1ul << code; pass(ms); front = 0; pass(400); }
 
@@ -191,6 +199,29 @@ static void questions(void)
     }
 }
 
+/* the update's 5 s notice: any key of a keyboard cancels it, as any of the radio's does, once, and does nothing on the screen below */
+static void notice(void)
+{
+    static const int hold[] = { 60, 700 };
+    int n = 0, ended = 0, more = 0, first = -1;
+    for (int alt = 0; alt < 2; alt++) for (unsigned u = 4; u < 0xE0; u++) for (unsigned h = 0; h < 2; h++, n++) {
+        start(); text_is_open = u & 1u; ask(Q_NOTICE); pass(500);
+        kbd((uint8_t)u, (uint8_t)alt, hold[h]);
+        const bool ok = no == 1 && !yes && q_up == Q_NONE;
+        ended += ok; if (!ok && first < 0) first = (int)u;
+        more += got_n + typed;
+    }
+    text_is_open = false;
+    CHECK(ended == n && !more, "the update's notice: %d keyboard keys: cancelled by %d (first not: usage 0x%02X), keys that did more %d", n, ended, first, more);
+    static const uint8_t own[] = { KEY_LEFT, KEY_RIGHT, KEY_MENU, KEY_PA };
+    for (unsigned i = 0; i < sizeof own; i++) { start(); ask(Q_NOTICE); pass(500); panel(own[i], 100); CHECK(no == 1 && !yes, "the update's notice: the radio's own key %u cancels it", own[i]); }
+    start(); kb.keys[0] = U_UP; kb.keys[1] = 5; pass(900); ask(Q_NOTICE); pass(5); kb.keys[1] = 0; pass(5);
+    CHECK(!yes, "the update's notice, keys down since before it: no yes");
+    start(); kb_in = false; pass(100); ask(Q_NOTICE); kb.keys[0] = 4; kb_in = true; pass(1000);
+    CHECK(!yes && !no && q_up == Q_NOTICE, "the update's notice: a keyboard plugged in with a key down is no key pressed");
+    kb.keys[0] = 0; pass(50); start();
+}
+
 /* what the link code and the way back to the stock ask about a press (Pmr171Keys_FromPanel): the latest RIGHT's, whoever's */
 static void whose(void)
 {
@@ -224,7 +255,7 @@ static void pulled(void)
         const int was = got_n;
         kb_in = false; pass(2000);
         bad += got_n != was; left += Pmr171UsbKbd_Held() != 0;
-        kb.keys[0] = 0; kb_in = true; pass(100); dbl_codes = 0; zero();
+        kb.keys[0] = 0; kb_in = true; pass(600); dbl_codes = 0; zero();
         kbd(ar[i], 0, 100); back += got_n == 1 && got_long == 0;
     }
     CHECK(!bad && !left, "pulled out with an arrow down: %d: a press given after %d, still held %d", n, bad, left);
@@ -258,7 +289,18 @@ static void plugged(void)
         kbd(h[i].u, h[i].alt, 100);
         CHECK(!held && !go && got_n == 1 && got_kbd == 1, "plugged in with %s down%s: %d keys while down, %d let go, %d after its next press", h[i].name, roll ? ", after too many keys" : "", held, go, got_n);
     }
-    start(); kb_in = false; pass(100); text_is_open = true; zero(); kb.keys[0] = 4; kb_in = true; pass(500);
+    /* the first report empty, the held key named in a later one, up to half a second on */
+    for (unsigned i = 0; i < sizeof h / sizeof *h; i++) {
+        int bad = 0, next = 0, n = 0;
+        for (int gap = 10; gap < (int)UKB_SETTLE_MS; gap += 40, n++) {
+            start(); kb_in = false; pass(100); zero();
+            kb_in = true; pass(gap); kb.keys[0] = h[i].u; kb.lalt = h[i].alt; pass(2500);
+            kb.keys[0] = kb.lalt = 0; pass(400); bad += got_n;
+            zero(); kbd(h[i].u, h[i].alt, 100); next += got_n == 1;
+        }
+        CHECK(!bad && next == n, "plugged in with %s down, the first report empty: %d: keys %d, the next press counts %d", h[i].name, n, bad, next);
+    }
+    start(); kb_in = false; pass(100); text_is_open = true; zero(); kb.keys[0] = 4; kb_in = true; pass(600);
     CHECK(typed == 0, "plugged in with a letter down: %d typed", typed);
     kb.keys[0] = 0; pass(50); kb.keys[0] = 4; pass(50); kb.keys[0] = 0; pass(50); text_is_open = false;
     CHECK(typed == 1, "and its next press types it (%d)", typed);
@@ -267,6 +309,12 @@ static void plugged(void)
 /* letters go to no entry that a question covers */
 static void covered(void)
 {
+    for (int q = 0; q < 4; q++) {
+        start(); text_is_open = true; fu_up = q == 1; ma_q = q == 2; rs_up = q == 3; zero();
+        kbd(4, 0, 50); kbd(U_BACK, 0, 50);
+        CHECK(Pmr171UiApps_Question() == (q != 0) && typed == (q ? 0 : 2), "a letter and BACKSPACE %s: %d taken", q == 0 ? "in an open entry" : q == 1 ? "under the update's question" : q == 2 ? "under the model's" : "under Reset store's", typed);
+        fu_up = rs_up = false; ma_q = 0; text_is_open = false;
+    }
     for (int e = 0; e < 2; e++) {
         ua_init(&ap.s);
         up = true; fu_up = rs_up = false; ma_q = 0; kscr.page = 0;
@@ -283,6 +331,7 @@ int main(void)
     keys_init(&km_state); keys_held_init(&km_held);
     now_ms = km_last_tick = 1000;
     questions();
+    notice();
     whose();
     pulled();
     plugged();

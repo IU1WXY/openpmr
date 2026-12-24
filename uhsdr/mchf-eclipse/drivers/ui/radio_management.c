@@ -2614,6 +2614,20 @@ void RadioManagement_Request_TxOn()
 #endif
 }
 
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+static volatile bool kbd_tx; // below: a USB keyboard's TAB holds TX
+// usb-kbd: any stop ends TAB's over in CW, whoever asks (CAT, a link, FT-817), with its letters: the CW sender asks for TX
+// again for a letter left in its queue, in receive too, and a request newer than the stop cancels it
+static void RadioManagement_KeyboardStop()
+{
+    if (kbd_tx && ts.dmod_mode == DEMOD_CW)
+    {
+        kbd_tx = false;
+        CwGen_AbortSending();
+    }
+}
+#endif
+
 /**
  * Call this to switch off transmit as soon as possible
  * Please note, this is an asynchronous request, there may be a delay until TX is switched off!
@@ -2621,6 +2635,9 @@ void RadioManagement_Request_TxOn()
 void RadioManagement_Request_TxOff()
 {
 
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+    RadioManagement_KeyboardStop();
+#endif
     // we have to do both here to handle a potential race condition if
     // the CAT code deasserts RTS before we actually switched to TX.
     ts.ptt_req = false;

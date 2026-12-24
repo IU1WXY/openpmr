@@ -48,20 +48,25 @@ char ukb_letter(uint8_t c) { return c >= 0x20 && c <= 0x7E ? (char)c : '\0'; }
 
 void ukb_reset(ukb_t *k) { memset(k, 0, sizeof *k); }
 
-unsigned ukb_report(ukb_t *k, const uint8_t keys[UKB_KEYS], uint8_t fresh[UKB_KEYS])
+unsigned ukb_report(ukb_t *k, const uint8_t keys[UKB_KEYS], uint8_t fresh[UKB_KEYS], uint32_t now)
 {
     unsigned n = 0;
     if (memchr(keys, U_ROLLOVER, UKB_KEYS))
         return 0;
+    if (k->seen == 0) {
+        k->seen = 1;
+        k->since = now;
+    } else if (k->seen == 1 && now - k->since >= UKB_SETTLE_MS)
+        k->seen = 2;
+    const int counts = k->seen == 2;
     uint32_t down = 0;
     for (unsigned i = 0; i < UKB_KEYS; i++) {
         down |= arrow(keys[i]);
-        if (k->seen && keys[i] && !memchr(k->prev, keys[i], UKB_KEYS))
+        if (counts && keys[i] && !memchr(k->prev, keys[i], UKB_KEYS))
             fresh[n++] = (uint8_t)i;
     }
-    k->old = k->seen ? k->old & down : down;
+    k->old = counts ? k->old & down : down;
     k->held = down & ~k->old;
-    k->seen = 1;
     memcpy(k->prev, keys, UKB_KEYS);
     return n;
 }

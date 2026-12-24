@@ -1340,7 +1340,7 @@ void Pmr171UiKeys_Poll(void)
             continue;   /* a link's key queued before the update's question came up: dropped */
         if (from_link && Pmr171UiApps_ResetStoreUp())
             continue;   /* store-v2-fix-5 2: Reset store's question takes only the radio's own keys */
-        if ((kbd_now || slot != 0u) && (Pmr171Update_Up() || Pmr171UiApps_ResetStoreUp()) && !(k == UK_LR && !l && a < 0))
+        if ((kbd_now || slot != 0u) && ((Pmr171Update_Up() && !Pmr171Update_NoticeUp()) || Pmr171UiApps_ResetStoreUp()) && !(k == UK_LR && !l && a < 0))
             continue;   /* nor a USB keyboard's, but for its LEFT, a no: the yes is the radio's own key's */
         if (Pmr171Update_Key(k, l, a))
             continue;   /* the firmware update's confirm takes every key: its own restarts, any other cancels */

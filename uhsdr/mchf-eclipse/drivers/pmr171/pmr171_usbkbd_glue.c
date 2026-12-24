@@ -13,7 +13,10 @@
 #include "usbh_hid_keybd.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_pttpin_glue.h"
+#include "uikeys.h"
 #include "pmr171_uikeys_glue.h"
+#include "pmr171_uiapps_glue.h"
+#include "pmr171_fwupdate_glue.h"
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_acall_glue.h"
 #include "pmr171_usbkbd_glue.h"
@@ -40,6 +43,53 @@ static bool text_open(void)      /* an input screen that takes text is up: the l
 #else
     return false;
 #endif
+}
+
+static bool question(void)       /* one covers the screen: only a PTT or a paddle keys TX, and nothing typed is kept */
+{
+#ifdef PMR171_CAT
+    return Pmr171UiApps_Question();
+#else
+    return false;
+#endif
+}
+
+/* RTTY's and PSK's sender reads the queue. A channel or the other VFO can set the mode and leave another mode's: letters put
+ * in for CW's in RTTY would key TX by themselves once CW is back */
+static bool sender_reads(void)
+{
+    const uint32_t r = DigiModes_TxBufferGetCurrentConsumer();
+    return r == (uint32_t)(is_demod_rtty() ? RTTY : is_demod_psk() ? BPSK : CW);
+}
+#define NOT_READ "Pick the mode again to send text"
+
+static uint8_t typed_in;         /* the mode of RTTY or PSK letters typed here that wait in the send queue; 0: none do */
+static uint8_t typed_mode(void) { return is_demod_rtty() ? 1u : is_demod_psk() ? 2u : 0u; }
+
+/* those letters outlive neither the keyboard nor the mode */
+static void typed_keep(bool in)
+{
+    if (typed_in == 0)
+    {
+        return;
+    }
+    if (DigiModes_TxBufferHasData() == 0)
+    {
+        typed_in = 0;
+        return;
+    }
+    if ((in && typed_mode() == typed_in) || ts.txrx_mode == TRX_MODE_TX || ts.ptt_req)
+    {
+        return;                  /* on the air the over's end drops them */
+    }
+#if defined(PMR171_CAT) && !defined(PMR171_RX_ONLY)
+    if (Pmr171CwText_Busy())     /* a button's or a program's text is in the queue too */
+    {
+        return;
+    }
+#endif
+    DigiModes_TxBufferReset();
+    typed_in = 0;
 }
 
 static void text_put(char c)
@@ -97,6 +147,14 @@ static const char *tab(void)
     {
         return "TAB: no CW text with a straight key";   /* the text sender runs with a keyer only */
     }
+    if (question())
+    {
+        return NULL;
+    }
+    if (!sender_reads())
+    {
+        return NOT_READ;
+    }
     RadioManagement_Request_TxOnKeyboard();
     with_mic = cw && Pmr171PttPin_Raw(PTTPIN_LINE_PTT);
     mic_up = PTTPIN_IDLE;
@@ -124,9 +182,16 @@ static void cw_text(void)
         ukb.n = 0;
         return;
     }
-    while (holds && ukb.n && ts.txrx_mode == TRX_MODE_TX && !ts.tx_stop_req && !Pmr171PttStop_Taken() && DigiModes_TxBufferHasData() < 2)
+    for (bool more = true; more && ukb.n; )
     {
-        (void)DigiModes_TxBufferPutChar((uint8_t)ukb_next(&ukb), KeyBoard);
+        const uint32_t primask = __get_PRIMASK();
+        __disable_irq();         /* a stop from an interrupt comes before the look or after the letter, and then takes it too */
+        more = RadioManagement_KeyboardHolds() && ts.txrx_mode == TRX_MODE_TX && !ts.tx_stop_req && !Pmr171PttStop_Taken() && DigiModes_TxBufferHasData() < 2;
+        if (more)
+        {
+            (void)DigiModes_TxBufferPutChar((uint8_t)ukb_next(&ukb), KeyBoard);
+        }
+        __set_PRIMASK(primask);
     }
 }
 #endif
@@ -144,11 +209,16 @@ static void escape(void)
     }
 #endif
     ukb.n = 0;
+    typed_in = 0;
     DigiModes_TxBufferReset();
 }
 
 static void back(void)           /* BACKSPACE: the last letter typed goes, unless it is sent */
 {
+    if (question())
+    {
+        return;
+    }
     if (text_open())
     {
         text_put('\b');
@@ -175,7 +245,7 @@ static void back(void)           /* BACKSPACE: the last letter typed goes, unles
 static const char *letter(char c)
 {
     int room = 1;
-    if (c == '\0')
+    if (c == '\0' || question())
     {
         return NULL;
     }
@@ -189,7 +259,12 @@ static const char *letter(char c)
     }
     else if (is_demod_rtty() || is_demod_psk())
     {
+        if (!sender_reads())
+        {
+            return NOT_READ;
+        }
         room = DigiModes_TxBufferPutChar((uint8_t)c, KeyBoard);
+        typed_in = typed_mode();
     }
     else
     {
@@ -207,6 +282,7 @@ const char *Pmr171UsbKbd_Poll(void)
     {
         cut |= ukb.held;
         ukb_reset(&ukb);
+        typed_keep(false);
 #ifndef PMR171_RX_ONLY
         if (RadioManagement_KeyboardHolds())   /* pulled out, or its port is off: nobody is left to press TAB */
         {
@@ -216,14 +292,28 @@ const char *Pmr171UsbKbd_Poll(void)
 #endif
         return NULL;
     }
+    typed_keep(true);
     HID_KEYBD_Info_TypeDef *k = USBH_HID_GetKeybdInfo(&hUsbHostHS);
     if (k != NULL)                             /* NULL: no new report */
     {
         uint8_t fresh[UKB_KEYS];
-        const unsigned n = ukb_report(&ukb, k->keys, fresh);
+        const unsigned n = ukb_report(&ukb, k->keys, fresh, HAL_GetTick());
         for (unsigned i = 0; i < n; i++)
         {
             const ukb_act_t a = ukb_key(k->keys[fresh[i]], k->lalt || k->ralt);
+#ifdef PMR171_CAT
+            /* the update's 5 s notice: any key cancels it, as any of the radio's does, and does nothing else; ESC still
+             * stops a send. The arrows get there through the key scan */
+            if (Pmr171Update_NoticeUp() && !(ukb.held && a.kind == UKB_NONE))
+            {
+                (void)Pmr171Update_Key(UK_MENU, 0, 0);
+                if (a.kind == UKB_ESC)
+                {
+                    escape();
+                }
+                break;
+            }
+#endif
             switch (a.kind)
             {
             case UKB_ACALL:
