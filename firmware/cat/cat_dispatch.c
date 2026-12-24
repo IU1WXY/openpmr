@@ -449,16 +449,18 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         break;
 
     /* 0x55-0x59, 0x60-0x64 (0x08058970, 0x08058a36): d0 0 gets, else sets d1
-     * (0x60, 0x61: d1 - 100); reply (d0 != 0), the value (0x60, 0x61: + 100) */
+     * (0x60-0x62: d1 - 100); reply (d0 != 0), then on a get the value (0x60-0x62:
+     * + 100), on a set the byte sent, not the clamped value (as the stock) */
     case 0x55: case 0x56: case 0x57: case 0x58: case 0x59:
     case 0x60: case 0x61: case 0x62: case 0x63: case 0x64: {
         const int id = cat_cal_id(h);
         if (id < 0 || !dl || !o->cal_get) return;
         const int32_t off = cat_cal_offset(h);
-        if (d[0] && dl >= 2 && o->cal_set)
+        const bool set = d[0] && dl >= 2 && o->cal_set;
+        if (set)
             o->cal_set((uint8_t)id, (int32_t)d[1] - off);
         uint8_t r[2] = { (uint8_t)(d[0] != 0),
-                         (uint8_t)clampi(o->cal_get((uint8_t)id) + off, 0, 255) };
+                         set ? d[1] : (uint8_t)clampi(o->cal_get((uint8_t)id) + off, 0, 255) };
         reply(c, h, r, 2);
         return;
     }
@@ -605,7 +607,7 @@ int cat_cal_id(uint8_t cmd)
 
 int32_t cat_cal_offset(uint8_t cmd)
 {
-    return (cmd == 0x60 || cmd == 0x61) ? 100 : 0;
+    return (cmd >= 0x60 && cmd <= 0x62) ? 100 : 0;
 }
 
 void cat_rx(struct cat_ctx *c, enum cat_iface iface,

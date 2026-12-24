@@ -26,7 +26,7 @@ Press MODE for the Modes list. Picking a mode turns its decoder on and tunes to 
 | Olivia, Contestia | built: receive on the radio, and sending text from the app, tested on a computer. Not yet seen decoding a real signal on the radio. |
 | Hellschreiber, DSC, SSTV, WeFax | built. The modes list has them. |
 | NAVTEX | in part. Built; a decode did not show when chosen from a client. |
-| APRS, KISS TNC (1200 baud) | in part. The APRS tile is receive only. A decode did not show when APRS was chosen from a client on 10 Dec 2026. Mic-E, object, item and weather positions show as "no position". Since test.11 the packet receiver measures each tone's amplitude with its own detector and runs three slicers at once (level, and the lower tone weighted +3 dB and -3 dB, to undo the audio's twist), and a frame the slicers decode twice shows once (pull request #187, tested on a computer only). KISS TNC stays on over a restart, so a program left running on the computer keys the radio again with its next frame. <!-- TX --> |
+| APRS, KISS TNC (1200 baud) | in part. The APRS tile is receive only. A decode did not show when APRS was chosen from a client on 10 Dec 2026. Mic-E, object, item and weather positions show as "no position". From test.13 the packet receiver measures each tone's amplitude with its own detector and runs three slicers at once (level, and the lower tone weighted +3 dB and -3 dB, to undo the audio's twist), and a frame the slicers decode twice shows once (pull request #187, tested on a computer only). KISS TNC stays on over a restart, so a program left running on the computer keys the radio again with its next frame. <!-- TX --> |
 | FreeDV | built. |
 | DMR | later. Groundwork only, tested on a computer; the screen says "TX off: DMR TX not traced yet". |
 | WFM | not a mode. The broadcast FM receiver is the RADIO app. |
@@ -49,10 +49,7 @@ The scope and waterfall are OpenPMR's own code. Some frequencies show birdies, a
 
 In open pull requests, not in any build. Each is described by what it does:
 
-- FX.25 and IL2P received on packet: the code is written (pull requests #170, #179 to #182), but the radio doesn't use it yet. FX.25 on send for APRS and KISS, off by default, is built (#183; [chapter 10](10-what-it-doesnt-do-yet.md)). <!-- TX -->
-- A voice keyer that records received audio into a RAM clip and plays it back through every TX check, with a KEYER app (#164, #165, #171, #190). <!-- TX -->
-- CW power that follows the pitch, with the carrier on the dial (#130). <!-- TX -->
-- An SWR sweep that reads each point on its own frequency, with return loss and the 2:1 and 1.5:1 bandwidths (#160, #166). <!-- TX -->
+- FX.25 and IL2P received on packet: the code is written (pull requests #170 and #179 to #182), but the radio doesn't use it yet. FX.25 on send for APRS and KISS, off by default, is built in an open pull request (#183; [chapter 10](10-what-it-doesnt-do-yet.md)). <!-- TX -->
 
 ## Writing a JS8 message on the radio
 

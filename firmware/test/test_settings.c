@@ -81,6 +81,22 @@ static void test_table(void)
     CHECK(st_find(0xFFFFu) < 0, "no such key");
 }
 
+/* preamp-row: A and B beside RF gain, a row for the link and the app with no store id of its own */
+static void test_preamp(void)
+{
+    char t[48];
+    const int r = st_find(ST_KEY_NONE + 62);
+    CHECK(r > 0 && strcmp(st_table[r].label, "Preamp") == 0, "0x1000 + 62 is Preamp");
+    if (r <= 0)
+        return;
+    CHECK(st_table[r - 1].key == ST_KEY_NONE + 59 && st_table[r].group == st_table[r - 1].group, "beside RF gain");
+    CHECK(st_table[r].kind == ST_LIST && st_choices((unsigned)r) == 2 && st_table[r].flags == 0, "a list of two, not a TX row");
+    st_text((unsigned)r, 0, t, sizeof t);
+    CHECK(!strcmp(t, "A"), "0 is A: %s", t);
+    st_text((unsigned)r, 1, t, sizeof t);
+    CHECK(!strcmp(t, "B"), "1 is B: %s", t);
+}
+
 static void test_text(void)
 {
     char t[48];
@@ -919,6 +935,7 @@ int main(void)
     test_desc();
     test_table();
     test_text();
+    test_preamp();
     test_tx();
     test_text_kind();
     test_model_name();

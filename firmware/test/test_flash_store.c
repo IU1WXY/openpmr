@@ -1539,7 +1539,7 @@ static void case_first_failure_kept(void)
     CHECK(Flash_Init() != HAL_OK && erases[12] == 2 && erases_all() == 2 && programs == 2 && in_store(0));
     const uint32_t want = PMR171_ST_REISSUE | where_of(0) | 15u << 26;
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
-    CHECK(Flash_UpdateVariable(7, 1) != HAL_OK && programs == 4 && erases_all() == 2);   /* a save retries the migration's copy: one second issue, no erase (12 erased this boot) */
+    CHECK(Flash_UpdateVariable(7, 1) != HAL_OK && programs == 4 && erases_all() == 3);   /* a save retries the migration's copy: one second issue; its header's program fails, so chs2.c erases that copy at once */
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
 }
 

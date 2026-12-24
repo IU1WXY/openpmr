@@ -153,6 +153,35 @@ int main(void)
     cal_hold_view(&big, false);
     CHECK(extra[0] == 9);
 
+    /* cat-cal-fields: CAT 0x61-0x63's fields are 32-bit, and set through their Settings row, which lets go of the
+     * hold as the user's own set does; then cal_hold_keep32 holds the new value over the one a save would write */
+    static volatile int32_t w = -1499;
+    static volatile uint32_t volt = 100;
+    cal_hold g = { .n = 0 };
+    CHECK(cal_hold_saved(&g, &w) == -1499);
+#define ROW_SET(c, v) (*(c) = (v), cal_hold_drop(&g, (c)))
+#define HOST_SET(c, v) do { const int32_t s_ = cal_hold_saved(&g, (c)); ROW_SET(c, v); CHECK(cal_hold_keep32(&g, (c), s_)); } while (0)
+    HOST_SET(&w, 155);
+    CHECK(w == 155 && cal_hold_saved(&g, &w) == -1499);
+    HOST_SET(&w, -100);                                /* a second one keeps the first stored value, all 32 bits */
+    HOST_SET(&volt, 200);
+    CHECK(w == -100 && cal_hold_saved(&g, &w) == -1499 && cal_hold_saved(&g, &volt) == 100);
+    cal_hold_view(&g, true);
+    CHECK(w == -1499 && volt == 100 && cal_hold_saved(&g, &volt) == 100);
+    cal_hold_view(&g, false);
+    CHECK(w == -100 && volt == 200);
+    ROW_SET(&volt, 200);                               /* the user sets the host's own value: it saves now */
+    CHECK(cal_hold_saved(&g, &volt) == 200);
+    cal_hold_view(&g, true);
+    CHECK(volt == 200 && w == -1499);
+    cal_hold_view(&g, false);
+    HOST_SET(&volt, 0);
+    volt = 120;                                        /* changed by a path that doesn't let go */
+    CHECK(cal_hold_saved(&g, &volt) == 120);
+    static volatile int32_t late = 7;
+    late = 9;
+    CHECK(!cal_hold_keep32(&big, &late, 7) && late == 7);   /* full: the saved value stays */
+
     /* the firmware's wiring */
     const char *U = "../uhsdr/mchf-eclipse/drivers/";
     char p[256];
@@ -170,10 +199,12 @@ int main(void)
     static const char *const off[] = { "UiConfiguration_WriteConfigEntries()" };
     CHECK(body_has(cfg, "uint16_t UiConfiguration_SaveEepromValues(", off, 1));   /* power-off save */
     /* #326: every load and "load defaults" sets pwr_adj through ReadConfigEntryData (its table's two
-     * rows are the only pwr_adj in the file), and that lets the cell go of the hold */
+     * rows are the only pwr_adj in the file), and that lets the cell go of the hold; after the switch, so
+     * for every type (cat-cal-fields: the 32-bit ones too) */
     static const char *const rd[] = { "case ConfigEntry_UInt8:", "UiReadSettingEEPROM_UInt8(ced_ptr->id,ced_ptr->val_ptr,",
-                                      "Pmr171Cat_CalDrop(ced_ptr->val_ptr)", "break;" };
-    CHECK(body_has(cfg, "void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, bool load_default)", rd, 4));
+                                      "case ConfigEntry_UInt32_16:", "case ConfigEntry_Int32_16:", "\n    }\n",
+                                      "Pmr171Cat_CalDrop(ced_ptr->val_ptr)" };
+    CHECK(body_has(cfg, "void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, bool load_default)", rd, 6));
     static const char *const re[] = { "UiConfiguration_ReadConfigEntryData(&ConfigEntryInfo[idx], d)" };
     CHECK(body_has(cfg, "static void __attribute__ ((noinline)) UiConfiguration_ReadConfigEntries(bool load_default", re, 1));
     int npwr = 0;
@@ -183,12 +214,28 @@ int main(void)
     char *glue = slurp(p);
     static const char *const cs[] = { "if (id == 1)", "cal_hold_set(&pmr171_cal_hold,", "&ts.pwr_adj[" };
     CHECK(body_has(glue, "static void glue_cal_set(uint8_t id, int32_t v)", cs, 3));
+    static const char *const c3[] = { "cal_hold_saved(&pmr171_cal_hold, cell)", "if (Pmr171UiApps_RowSetLink(cal_row(id), v) == 0)",
+                                      "cal_hold_keep32(&pmr171_cal_hold, cell, saved)" };
+    CHECK(body_has(glue, "static void glue_cal_set(uint8_t id, int32_t v)", c3, 3));
     CHECK(strstr(glue, "ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =") == NULL);
+    /* the supply check, the update's battery check and the last key-up's supply take this one: the saved value, never the live one */
+    CHECK(strstr(glue, "uint16_t Pmr171Cat_VoltCalSaved(void) { return (uint16_t)cal_hold_saved(&pmr171_cal_hold, &ts.voltmeter_calibrate); }") != NULL);
+    static const char *const cc[] = { "id == 5 ? (volatile void *)&ts.dbm_constant", "id == 6 ? (volatile void *)&ts.voltmeter_calibrate",
+                                      ": (volatile void *)&ts.freq_cal;" };
+    CHECK(body_has(glue, "static volatile void *cal_cell(uint8_t id)", cc, 3));
     snprintf(p, sizeof p, "%sui/menu/ui_menu.c", U);
     char *menu = slurp(p);
     static const char *const mn[] = { "if(tchange)", "Pmr171Cat_CalDrop(adj_ptr)", "RadioManagement_SetPowerLevel(band, pa_level)" };
     CHECK(body_has(menu, "bool __attribute__ ((noinline)) UiDriverMenuBandPowerAdjust(", mn, 3));
-    free(cfg); free(glue); free(menu);
+    CHECK(strstr(menu, "Pmr171Cat_CalDrop(&ts.dbm_constant)") && strstr(menu, "Pmr171Cat_CalDrop(&ts.voltmeter_calibrate)")
+          && strstr(menu, "Pmr171Cat_CalDrop(&ts.freq_cal)"));
+    snprintf(p, sizeof p, "%spmr171/pmr171_uiapps_glue.c", U);
+    char *ua = slurp(p);
+    static const char *const us[] = { "case ST_R_FREQ_CAL:", "ts.freq_cal = v;", "Pmr171Cat_CalDrop(&ts.freq_cal)",
+                                      "case ST_R_DBM_CAL:   ts.dbm_constant = v; Pmr171Cat_CalDrop(&ts.dbm_constant)",
+                                      "case ST_R_VOLT_CAL:  ts.voltmeter_calibrate = (uint32_t)v; Pmr171Cat_CalDrop(&ts.voltmeter_calibrate)" };
+    CHECK(body_has(ua, "static int row_set(void *ctx, unsigned row, int32_t v)", us, 5));
+    free(cfg); free(glue); free(menu); free(ua);
 
     printf("calhold: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;

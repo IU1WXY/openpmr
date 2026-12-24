@@ -1543,6 +1543,27 @@ build/test_heldnote: test/test_heldnote.c $(UKG_SRC) uikeys/uikeys.h | build
 	@test "$$(grep -c '^}' build/heldnote_fn.c)" = 2 || { echo "heldnote: the two functions not found in $(UKG_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DHELD_FN='"$(abspath build/heldnote_fn.c)"' test/test_heldnote.c -o $@
 
+# preamp-row: the Preamp row, the RF and IF panel and CAT 0x17 are one value: the glues' own text, cut out
+PREG_CAT ?= $(CATG_SRC)
+PREG_UA  ?= $(dir $(CATG_SRC))pmr171_uiapps_glue.c
+PREG_UK  ?= $(dir $(CATG_SRC))pmr171_uikeys_glue.c
+PREG_T = $(if $(wildcard $(CATG_SRC)),build/test_preamp_glue)
+test: run-preamp-glue
+.PHONY: run-preamp-glue
+run-preamp-glue: $(PREG_T)
+	$(if $(PREG_T),timeout 60 ./build/test_preamp_glue,@echo "preamp glue: skipped, no $(CATG_SRC)")
+PREG_C = test/test_preamp_glue.c settings/settings.c $(UIM) uikeys/uikeys.c $(RXP)
+build/test_preamp_glue: $(PREG_C) $(PREG_CAT) $(PREG_UA) $(PREG_UK) settings/settings.h rxpanel/rxpanel.h uikeys/uikeys.h | build
+	awk '/^static void glue_rx_ctl\(/{f=1} f&&/^    case RXP_RFG:/{p=1} f&&/^    case RXP_IFG:/{exit} p' $(PREG_CAT) > build/preg_ctl.c
+	awk '/^int32_t Pmr171Cat_RxGet\(/{f=1} f&&/^    case RXP_(RFG|AMP):/{print} f&&/^}/{exit}' $(PREG_CAT) > build/preg_get.c
+	awk '/^static void glue_set_level\(/{p=1} p&&/^    cwp_ctl_t w;/{print "}"; exit} p' $(PREG_CAT) > build/preg_cat.c
+	awk '/^void Pmr171Cat_RxSet\(/{p=1} p{print} p&&/^}/{exit}' $(PREG_CAT) | sed 's/^void Pmr171Cat_RxSet/static &/' >> build/preg_cat.c
+	grep -E '^    case ST_R_(RF_GAIN|PREAMP): +return ' $(PREG_UA) > build/preg_rowget.c
+	grep -E '^    case ST_R_(RF_GAIN|PREAMP): +Pmr171Cat_RxSet' $(PREG_UA) > build/preg_rowset.c
+	awk '/^static void rx_rows_poll\(/{p=1} p{print} p&&/^}/{exit}' $(PREG_UA) > build/preg_page.c
+	awk '/^static void rx_follow_poll\(/{p=1} p{print} p&&/^}/{exit}' $(PREG_UK) > build/preg_follow.c
+	$(CC) $(CFLAGS) $(foreach d,CTL_CASES:ctl GET_CASES:get CAT_FNS:cat ROW_GET:rowget ROW_SET:rowset PAGE_FN:page FOLLOW_FN:follow,-D$(word 1,$(subst :, ,$(d)))='"$(abspath build/preg_$(word 2,$(subst :, ,$(d))).c)"') $(PREG_C) -o $@
+
 TUNG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXPRG_SRC)),$(wildcard $(MTRG_SRC))),build/test_tune_glue)
 test: run-tune-glue
 run-tune-glue: $(TUNG_T)
