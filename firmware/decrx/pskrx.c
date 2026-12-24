@@ -230,6 +230,12 @@ static void out_with(struct pskrx *d, uint32_t old)
     do print(d, d->n - 1u, old); while (d->wn && (int16_t)(d->wat[d->w0] - (uint16_t)d->sure) <= 0);
 }
 
+/* from where a station may be read: what an over's end has passed was printed, and is not read again */
+static uint32_t unread(const struct pskrx *d)
+{
+    const uint32_t end = d->rd - PSKRX_SPS * (d->n - d->end);
+    return d->live && d->over && (int32_t)(end - d->old) > 0 ? end : d->old;
+}
 /* the turns of the last few symbols agree with each other: a signal, near enough to the tuning (or a half turn from it) */
 static bool steady(const struct pskrx *d) { return d->live && d->ui * d->ui + d->uq * d->uq > QUICK_SURE * QUICK_SURE * d->ue * d->ue; }
 
@@ -268,7 +274,7 @@ static void symbol(struct pskrx *d, float yi, float yq)
                 out_with(d, d->end + END_BITS); d->wn = 0; d->from = d->back0;
             }
             d->over = false; d->gone = 0.0f; d->end = d->n; d->q = fmaxf(d->q, 0.8f); }
-        else if (d->n - d->end > BACK_WAIT) { d->over = d->live = d->held = false; d->wn = 0; d->from = d->back0; d->ti = d->tq = 0.0f; d->lev = fminf(d->lev, d->ue); }   /* its timing and size are not the next one's */
+        else if (d->n - d->end > BACK_WAIT) { if (d->q0 > SURE_TIME) d->old = unread(d); d->over = d->live = d->held = false; d->wn = 0; d->from = d->back0; d->ti = d->tq = 0.0f; d->lev = fminf(d->lev, d->ue); }   /* its timing and size are not the next one's */
     }
     /* far under a symbol's size, as after silence or at the very first, the steps below would take many seconds */
     if (mag > 1e6f * d->lev) d->lev = 0.25f * mag;
@@ -319,12 +325,6 @@ static void fft_part(float (*z)[2], unsigned part)
         if (++g == each) { g = 0; j++; }
     }
 }
-/* from where a station may be read: what an over's end has passed was printed, and is not read again */
-static uint32_t unread(const struct pskrx *d)
-{
-    const uint32_t end = d->rd - PSKRX_SPS * (d->n - d->end);
-    return d->live && d->over && (int32_t)(end - d->old) > 0 ? end : d->old;
-}
 static void search(struct pskrx *d)
 {
     float (*z)[2] = d->z;
@@ -372,9 +372,9 @@ static void search(struct pskrx *d)
     const bool here = (r * r + t * t) * (float)PSKRX_FFT > HERE * mean * (d->all + 1e-30f);
     if (fabsf(f - d->f) < (d->live || !here ? 5.0f : NEAR) * hz) {                            /* the loop in symbol() has it */
         /* unless another station's symbols fall between the last one's: this block's timing against the decoder's, whose filter
-         * is 7.5 samples late */
+         * is 7.5 samples late: half a sample early, of 8 */
         const float c = 0.92387953f, g = 0.38268343f;
-        if (other(d, d->bi * c - d->bq * g, d->bq * c + d->bi * g, d->be, TIME_CLEAR)) { if (here && (!reads || (d->q < SURE_TIME && d->n - d->born > PSKRX_BACK))) { const uint32_t from = unread(d); out_with(d, d->n - 1u); afresh(d, FAR(from)); } }
+        if (other(d, d->bi * c + d->bq * g, d->bq * c - d->bi * g, d->be, TIME_CLEAR)) { if (here && (!reads || (d->q < SURE_TIME && d->n - d->born > PSKRX_BACK))) { d->old = unread(d); out_with(d, d->n - 1u); afresh(d, FAR(d->old)); } }
         else if (reads) d->held = true;
         return;
     }
@@ -387,10 +387,10 @@ static void search(struct pskrx *d)
     /* the averages still have the line where the dial had it: the loops are closer. Only one in this block, a half turn off, is right */
     if (steady(d) && (near || !here)) return;
     if (reads && d->held && near) { tune(d, f); d->ri = d->rq = d->ui = d->uq = 0.0f; return; }
-    const uint32_t from = near ? unread(d) : d->old;
+    if (near) d->old = unread(d);
     if (d->held && here) out_with(d, d->n - 1u);                                  /* the last letters of the station before */
     tune(d, f);
-    if (here) afresh(d, FAR(from)); else d->ri = d->rq = d->ui = d->uq = 0.0f;                    /* key: afc */
+    if (here) afresh(d, FAR(d->old)); else d->ri = d->rq = d->ui = d->uq = 0.0f;                    /* key: afc */
 }
 
 /* the next sample of the ring, 250 a second */
