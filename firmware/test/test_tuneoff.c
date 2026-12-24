@@ -147,6 +147,7 @@ void RadioManagement_SetDemodMode(uint8_t m)
 /* ---- the main loop's pass, in ui_driver.c's order: 10 ms */
 static float load_swr = 3.0f, watts = 1.0f, a_step = 1.0f;   /* forward power at the lowest step, and times this a step up */
 static uint8_t top_level;            /* the most power keyed: the lowest level */
+static unsigned over_n;              /* results in a row over 10:1 over the sweep's lowest step (test_tune_glue has the real rule) */
 static void pass(void)
 {
     now_ms += 10u;
@@ -163,6 +164,9 @@ static void pass(void)
     }
     Pmr171SwrSweep_Tick(now_ms);
     (void)Pmr171Tuner_Tick(now_ms);
+    latched = TXPR_OK;                                  /* RX for a tick: released */
+    over_n = Pmr171SwrSweep_Raised() && load_swr > 10.0f ? over_n + 1u : 0u;
+    if (over_n >= 25u) { latched = TXPR_VSWR_HIGH; ts.tune = RadioManagement_Tune(false); over_n = 0; }
 }
 
 /* ---- the program's paths */
@@ -361,10 +365,42 @@ static void sweep_power(void)
     level_min = 0; step_kept = 0; pmr171_watt_w = 50; held_level = 0; watts = a_step = 1.0f;
 }
 
+/* sweep-power-2 (review P2-1): over the lowest step SWR over 10 ends the sweep, its points kept; at it, never */
+static void sweep_swr(void)
+{
+    for (int up = 0; up < 2; up++) {
+        clean();
+        level_min = 24; step_kept = 25; ts.power_level = 0; ts.tune_power_level = 7;
+        watts = up ? 0.01f : 1.0f; a_step = 1.4f; load_swr = 1.5f; top_level = 24;
+        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        const sws_t *w = Pmr171SwrSweep_State();
+        UNTIL(w->idx == 30, 3000u);
+        CHECK(!!Pmr171SwrSweep_Raised() == !!up, "over the lowest step or not");
+        (void)Pmr171SwrSweep_TakeChanged();
+        load_swr = 99.0f;
+        unsigned n = 0;
+        while (Pmr171SwrSweep_Running() && n++ < 3000u) pass();
+        char t[96], s[40];
+        snprintf(t, sizeof t, "SWR 99 from point 30, step %u: stop %d after %u passes", 25u - top_level, (int)w->stop, n);
+        CHECK(w->stop == (up ? SWS_STOP_SWR : SWS_STOP_DONE) && w->best_swr == 150u, t);
+        if (up) {
+            CHECK(n <= 27u && Pmr171SwrSweep_TakeChanged(), "within 26 results, the screen told");
+            CHECK(w->swr[29] == 150u && w->swr[58] == SWS_UNREAD, "the points before it kept");
+            sws_swr_end(w, s, sizeof s);
+            CHECK(!strncmp(s, "SWR over 10 at 7.1", 18) && !strcmp(s + 20, ": sweep ended"), s);
+        }
+        for (int i = 0; i < 100; i++) pass();
+        CHECK(ts.txrx_mode == TRX_MODE_RX && ups == 1 && ts.power_level == 0 && ts.tune_power_level == 7 && df.tune_new == rx_dial
+              && ts.dmod_mode == DEMOD_USB && !Pmr171SwrSweep_Raised(), "RX, the user's levels, dial and mode back, nothing keyed after");
+    }
+    level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
+}
+
 int main(void)
 {
     stops();
     sweep_power();
+    sweep_swr();
     routine();
     mid_tick();
     printf("PTT off over a carrier: %d checks, %d failed\n", checks, failed);

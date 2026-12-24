@@ -4,6 +4,7 @@
  */
 #include "swrsweep.h"
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 enum { PH_IDLE = 0, PH_TUNE, PH_KEY, PH_LAND, PH_SETTLE, PH_DWELL };
@@ -244,6 +245,14 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         stop(s, SWS_STOP_PROTECT, o);
         return;
     }
+    /* sweep-power-2: over the lowest step the SWR trip acts (over 10:1, 25 results in a row, as in a tune) and ends the
+     * sweep, what was swept kept. At the lowest step there is none, and a latch from before the start changes nothing */
+    if (in->tripped == TXPR_VSWR_HIGH && keyed_phase && s->rise != 0u)
+    {
+        s->tripped = in->tripped;
+        stop(s, SWS_STOP_SWR, o);
+        return;
+    }
     if (keyed_phase)
     {
         const uint8_t tot = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_MAX
@@ -362,9 +371,15 @@ const char *sws_stop_text(sws_stop_t r)
     static const char *const t[SWS_STOP_COUNT] = {
         "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
         "TX refused", "TOT", "Power changed", "TX dropped",
-        "Retune failed", "No meter reading",
+        "Retune failed", "No meter reading", "SWR over 10",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
+}
+
+void sws_swr_end(const sws_t *s, char *t, size_t n)
+{
+    const uint32_t hz = sws_freq(s, s->idx);
+    snprintf(t, n, "SWR over 10 at %lu.%03lu: sweep ended", (unsigned long)(hz / 1000000u), (unsigned long)(hz / 1000u % 1000u));
 }
 
 sws_cw_t sws_cw_step(const sws_t *s, uint8_t *cw, _Bool key_up, _Bool tx)

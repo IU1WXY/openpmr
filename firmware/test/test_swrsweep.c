@@ -789,6 +789,30 @@ static void test_rise(void)
         static const sws_stop_t want[4] = { SWS_STOP_KEY, SWS_STOP_PTT, SWS_STOP_PROTECT, SWS_STOP_POWER };
         CHECK(!sws_running(&s) && !o.key && s.stop == want[k], "stop %d between two steps: ends at once (%d)", k, s.stop);
     }
+    /* sweep-power-2: over the lowest step the SWR trip ends it, what was swept kept; at the lowest step no trip comes, and
+     * one still latched from before changes nothing */
+    for (int up = 0; up < 2; up++) {
+        rig_reset(&r); r.res_hz = 14150000u; r.fwd = up ? 0.01f : 0.4f; r.up = 1.5f;
+        c.points = 36;
+        sws_init(&s); sws_start(&s, &c, &p);
+        while (sws_running(&s) && s.idx < 20) tick(&s, &r);
+        CHECK(sws_running(&s) && r.rise == (up ? 8 : 0), "at step %d", r.rise + 1);
+        r.in.tripped = TXPR_VSWR_HIGH;
+        if (up) r.keyed = 0;                 /* txprotect unkeyed it */
+        const sws_out_t o = tick(&s, &r);
+        if (!up) {
+            CHECK(sws_running(&s) && o.key, "the lowest step: goes on");
+            run_until_idle(&s, &r, 100000);
+            CHECK(s.stop == SWS_STOP_DONE && unread_of(&s) == 0, "to its last point (stop %d)", s.stop);
+            continue;
+        }
+        char t[40];
+        sws_swr_end(&s, t, sizeof t);
+        CHECK(!sws_running(&s) && !o.key && o.changed && s.stop == SWS_STOP_SWR && s.tripped == TXPR_VSWR_HIGH, "the SWR trip ends it (stop %d)", s.stop);
+        CHECK(unread_of(&s) == 16 && s.best_idx == 15 && s.best_swr == 120 && !sws_none_read(&s), "the 20 points before it stay, the best too (%d unread)", unread_of(&s));
+        CHECK(!strcmp(t, "SWR over 10 at 14.200: sweep ended"), "says %s", t);
+    }
+    c.points = SWS_POINTS_DEFAULT;
     CHECK(!strstr(sws_stop_text(SWS_STOP_POWER), "lowest"), "the power needn't be the lowest: %s", sws_stop_text(SWS_STOP_POWER));
 }
 

@@ -4,7 +4,8 @@
  * key-up) at the lowest power step.  While a point's forward power is too low
  * for an SWR the engine asks for a step more, keyed (sweep-power): up to the
  * tuner's tune step, never over the operator's own; each point is asked of the TX policy before it
- * is tuned; txprotect's scan flag is set only while the sweep is keyed.
+ * is tuned; txprotect's scan flag is set only while the sweep is keyed. Over the lowest step the SWR trip
+ * acts as in a tune, over 10:1 for 25 results in a row, and ends the sweep (Pmr171SwrSweep_Raised).
  * As the stock's key helper (0x08057234, the tune's too): each key-up in CW, the
  * user's mode kept and put back once the sweep has ended and the radio is out of
  * TX (sws_cw_step), so the HF strobe is held low as at any CW key-up; PTT is
@@ -197,6 +198,8 @@ int Pmr171SwrSweep_Running(void) { return active; }
 
 int Pmr171SwrSweep_Scan(void) { return scan; }
 
+int Pmr171SwrSweep_Raised(void) { return scan && step_now > 1u; }
+
 int Pmr171SwrSweep_CwHeld(void) { return cw; }
 
 uint8_t Pmr171SwrSweep_Step(void) { return step_now; }
@@ -232,6 +235,7 @@ void         Pmr171SwrSweep_Tick(uint32_t ms) { (void)ms; }
 void         Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int          Pmr171SwrSweep_Running(void) { return 0; }
 int          Pmr171SwrSweep_Scan(void) { return 0; }
+int          Pmr171SwrSweep_Raised(void) { return 0; }
 int          Pmr171SwrSweep_CwHeld(void) { return 0; }
 uint8_t      Pmr171SwrSweep_Step(void) { return 0; }
 void         Pmr171SwrSweep_PowerOff(void) { }

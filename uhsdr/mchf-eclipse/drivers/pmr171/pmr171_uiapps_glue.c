@@ -2192,6 +2192,8 @@ static void draw_swr(void)
                     : snprintf(t, sizeof t, "sweeping, step %u, %s", st, band_name());
     else if (sws_running(w))
         snprintf(t, sizeof t, w->cfg.live ? "live, %s, sweep %lu" : "sweeping, %s", band_name(), (unsigned long)w->sweeps + 1u);
+    else if (w->stop == SWS_STOP_SWR)
+        sws_swr_end(w, t, sizeof t);
     else if (sws_none_read(w) && st > 1u)   /* said plainly: too little forward power, at the most it may use */
         snprintf(t, sizeof t, "no SWR read at step %u, %s", st, band_name());
     else if (sws_none_read(w))

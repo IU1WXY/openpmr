@@ -17,11 +17,13 @@
  * is under the reading limit is read again a step higher, up to rise_max steps
  * (the glue: the tuner's tune step, never over the operator's own); the step
  * stays for the rest of the sweep (sweep-power; Aram, #407).  The SWR trip is off only
- * while keyed (out.swr_scan); every other protection stops the sweep.
+ * while keyed at the lowest step (out.swr_scan, rise 0); over it the trip acts by the tune's rule and ends
+ * the sweep (sweep-power-2), as every other protection does at any step.
  */
 #ifndef PMR171_SWRSWEEP_H
 #define PMR171_SWRSWEEP_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "txpolicy.h"
 #include "txprotect.h"
@@ -72,6 +74,7 @@ typedef enum {
     SWS_STOP_UNKEYED,     /* the radio left TX while the sweep was keyed, or in.hold past SWS_HOLD_MAX_MS */
     SWS_STOP_RETUNE,      /* the radio didn't land on a point within SWS_TUNE_TICKS_MAX ticks */
     SWS_STOP_NO_READ,     /* a point had no fresh meter result within SWS_READ_TICKS_MAX ticks */
+    SWS_STOP_SWR,         /* over the lowest step: the SWR trip, by the tune's rule (sws_swr_end) */
     SWS_STOP_COUNT
 } sws_stop_t;
 
@@ -182,5 +185,7 @@ sws_cw_t    sws_cw_step(const sws_t *s, uint8_t *cw, _Bool key_up, _Bool tx);
 uint16_t    sws_marker_swr(const sws_t *s);
 const char *sws_err_text(sws_err_t e);
 const char *sws_stop_text(sws_stop_t r);
+/* a sweep the SWR trip ended (SWS_STOP_SWR), with the point it was on: "SWR over 10 at 7.180: sweep ended" */
+void        sws_swr_end(const sws_t *s, char *t, size_t n);
 
 #endif

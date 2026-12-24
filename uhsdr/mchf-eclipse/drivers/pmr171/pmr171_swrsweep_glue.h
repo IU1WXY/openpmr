@@ -16,6 +16,7 @@ void         Pmr171SwrSweep_Tick(uint32_t ms);       /* the main loop, before tx
 void         Pmr171SwrSweep_Reading(float fwd_w, float rev_w);
 int          Pmr171SwrSweep_Running(void);           /* a sweep in hand, its gaps too */
 int          Pmr171SwrSweep_Scan(void);              /* txprotect's scan flag: keyed by the sweep */
+int          Pmr171SwrSweep_Raised(void);            /* keyed by the sweep over the lowest power step: the SWR trip acts, by the tune's rule */
 /* 1 while the sweep's carrier mode (CW) is set, from its first key-up to the user's mode back: PTT is
  * refused (RadioManagement_HandlePttOnOff) and FT8's restore waits. */
 uint8_t      Pmr171SwrSweep_Step(void);   /* the power step the last sweep used, or the one that runs uses now; 0 not in steps */

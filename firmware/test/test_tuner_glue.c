@@ -94,7 +94,8 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
     chk_n++;
     return hz == refuse_hz ? TXP_REFUSED_TX_LOCK : TXP_OK;
 }
-int Pmr171TxProtect_KeyUp(void) { return TXPR_OK; }
+static int latched;   /* txprotect's latch: test_tuneoff */
+int Pmr171TxProtect_KeyUp(void) { return latched; }
 #ifndef TUNEOFF
 const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
 void Pmr171SwrSweep_PowerOff(void) { }
