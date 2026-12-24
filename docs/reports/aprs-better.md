@@ -25,7 +25,20 @@ Frames right of 100 at each level, the same 48 kHz audio for all four, through `
 
 - Level with or ahead of Dire Wolf as people run it, except one frame of 100 behind in three cells where both hear 98 or more (high tone down at 12 dB, up at 10 dB, FM flat at 10 dB). Never behind master or the one-slicer run at any level. "none" for FM flat: already past half at 8 dB, the lowest level run.
 - No wrong frame and no frame given twice, by any of the four. Over FM with pre-emphasis the gain is 0.2 dB; why it is smaller there was not traced.
-- 100 frames a cell, so about 5 frames either way is chance (one sigma, near half). The four share each cell's sound, which makes their differences surer than that. No fading rows.
+- 100 frames a cell, so about 5 frames either way is chance (one sigma, near half). The four share each cell's sound, which makes their differences surer than that.
+
+### FM and fading: the review's run
+Frames right of 200, from the review of f5515fa1d with its own FM receiver model at 48 kHz, through `decrx`. Dire Wolf wasn't in this run. The level is the carrier over the noise in 12.5 kHz, with hiss between frames, so it doesn't compare with the FM rows above. The fading rows are sent flat and de-emphasised.
+
+| Condition (levels, dB) | before | after |
+|---|---|---|
+| de-emphasised, sent flat (6, 7, 8) | 0 / 5 / 60 | 9 / 93 / 170 |
+| no de-emphasis, sent flat (6, 7, 8) | 0 / 5 / 61 | 15 / 116 / 186 |
+| pre-emphasis 6 dB, de-emphasised (6, 7, 8) | 0 / 8 / 66 | 0 / 27 / 119 |
+| fading at 2 Hz (12, 18, 24) | 57 / 123 / 163 | 74 / 146 / 173 |
+| fading at 10 Hz (12, 18, 24) | 2 / 35 / 99 | 6 / 61 / 137 |
+
+At 5 dB neither heard any in the first three rows. No wrong frame and none twice.
 
 ## The parts, on `bench_afsk` (100 frames a level, half point: level / high -6 dB / high +6 dB, SNR in 3 kHz)
 The trial's filters (roll-off 0.2, 2.8 bits) with the new slicer: 5.62 / 9.26 / 9.03. Roll-off 0.5: 5.31 / 9.27 / 9.06. Roll-off 0.5 and 2.4 bits, kept: 5.18 / 8.97 / 8.84. A band-pass edge of 0.13 or 0.18 x baud, or 7 bits, was worse than that in every column.
