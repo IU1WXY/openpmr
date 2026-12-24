@@ -81,6 +81,7 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 
 ### Digital modes
 
+- The status strip adds "age ?" to a sealed message when the radio couldn't check how old it is, because one of the two radios had no GPS or app time. Such a message could be an old one sent again. Tested on a computer.
 - With "Crypt receive" on "sealed only", the APRS lists, KISS programs and the app now get only the messages the radio opened with one of its own keys. Before, some clear messages, and messages sealed with a key the radio doesn't have, got through. "Clear and sealed" works as before. Tested on a computer.
 - Picking a mode, voice modes and CW included, after the FT8 app moved the frequency now keeps the frequency you are on, and the screen says so once: "stays on 7.074.000". Before, the radio went back to where it was before FT8. Holding MENU to leave FT8 for the apps still puts the old mode and frequency back. Tested on a computer, not on a radio.
 - JS8 Fast and Turbo no longer lose about 4 slots in 10, and on a full band JS8 finds the weak stations that strong ones kept out of its list. In a computer model of the radio's timing, an hour of each speed lost no slot, and with 30 stations on Normal all 30 were found, where 23 were before. Not tried on the radio.

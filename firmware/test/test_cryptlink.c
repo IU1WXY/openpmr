@@ -172,6 +172,26 @@ int main(void)
 
     CHECK(cryptlink_minutes(1767225600000ull) == 1u && cryptlink_minutes(1767225600000ull + 120000u) == 2u
           && cryptlink_minutes(1767225599999ull) == 0u, "minutes since the hop epoch");
+    /* sec-fixes-2: a sealed frame's age is checked only when both radios have the time, and the state says when not */
+    {
+        struct cryptlink_state u;
+        b.keys.k[2].present = 1;
+        const uint64_t t = 1767225600000ull + 7200000u;
+        for (int v = 0; v < 4; v++) {
+            cryptlink_clock(&a, v & 1, t);
+            cryptlink_clock(&b, v >> 1, t);
+            const int nu = cryptlink_send(&a, fr, nc, s, sizeof s);
+            CHECK(nu > 0 && cryptlink_recv(&b, s, (size_t)nu, o, sizeof o, &on, &kind) == CL_RX_PASS && kind == CD_RX_SEALED, "age: opened (%d)", v);
+            cryptlink_state(&b, &u);
+            CHECK(u.last == CD_RX_SEALED && u.last_undated == (v != 3), "age: sender's clock %d, ours %d: %u", v & 1, v >> 1, u.last_undated);
+        }
+        cryptlink_clock(&a, 0, t);
+        const int nr = cryptlink_send(&a, fr, nc, s, sizeof s);
+        CHECK(cryptlink_recv(&b, s, (size_t)nr, o, sizeof o, &on, &kind) == CL_RX_PASS, "age: one more with no send time");
+        CHECK(cryptlink_recv(&b, s, (size_t)nr, o, sizeof o, &on, &kind) == CL_RX_DROP && kind == CD_RX_REPLAY, "age: again, a replay");
+        cryptlink_state(&b, &u);
+        CHECK(u.last_undated == 0u, "age: only on a frame that was opened");
+    }
     cryptlink_clock(&a, 0, 1767225600000ull + 3600000u);
     CHECK(a.tx.now_min == 0u && a.rx.now_min == 0u, "no trusted time: 0, the window alone");
     cryptlink_clock(&a, 1, 1767225600000ull + 3600000u);
@@ -195,10 +215,14 @@ int main(void)
     CHECK(a.cfg.slot == 1u && a.cfg.own == 1u, "slot 0 and OWN 0 fall back to the defaults");
 
     {
-        struct cryptlink_state w = { 1, 2, 0x3F2A, 2, 0x3F2A, 12, 0, 0 };
-        char lk[16], rl[40];
+        struct cryptlink_state w = { .on = 1, .slot = 2, .id = 0x3F2A, .last = 2, .last_id = 0x3F2A, .last_own = 12 };
+        char lk[16], rl[48];
         cryptlink_words(&w, lk, sizeof lk, rl, sizeof rl);
         CHECK(!strcmp(lk, "Crypt 3F2A") && !strcmp(rl, "sealed 3F2A, OWN 12"), "words: the lock and a sealed receive");
+        w.last_undated = 1; w.last_own = 255; w.bad_tags = 2;
+        cryptlink_words(&w, lk, sizeof lk, rl, sizeof rl);
+        CHECK(!strcmp(rl, "sealed 3F2A, OWN 255, age ?, 2 failed tags"), "words: its age not checked: %s", rl);
+        w.last_undated = 0; w.last_own = 12; w.bad_tags = 0;
         w.last = 3; w.last_id = 0x00AB; w.bad_tags = 2;
         cryptlink_words(&w, lk, sizeof lk, rl, sizeof rl);
         CHECK(!strcmp(rl, "key 00AB not held, 2 failed tags"), "words: key not held and the failed tags");

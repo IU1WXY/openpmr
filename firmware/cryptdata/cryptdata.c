@@ -102,6 +102,7 @@ int cryptdata_open(struct cryptdata_rx *rx, const struct cryptdata_keys *ks,
     int kind;
     memset(out, 0, sizeof *out);
     rx->last_own = 0;
+    rx->last_undated = 0;
     if (len < CRYPTDATA_OVERHEAD + CRYPTDATA_PT_HDR || len > CRYPTDATA_FRAME_MAX ||
         (frame[0] >> 4) != CRYPTDATA_VERSION || addr_len > CRYPTDATA_AD_ADDR) {
         kind = rx->sealed_only ? CD_RX_CLEAR_DROPPED : CD_RX_CLEAR;
@@ -175,6 +176,7 @@ int cryptdata_open(struct cryptdata_rx *rx, const struct cryptdata_keys *ks,
             w->used++;
     }
     kind = CD_RX_SEALED;
+    rx->last_undated = !rx->now_min || !sent;
     out->slot = k->slot;
     out->own = rx->last_own = pt[0];
     out->target = pt[1];

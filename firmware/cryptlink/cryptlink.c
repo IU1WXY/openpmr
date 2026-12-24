@@ -138,10 +138,10 @@ void cryptlink_words(const struct cryptlink_state *s, char *lock, size_t nl, cha
 {
     if (nl) { if (s->on) { snprintf(lock, nl, "Crypt %04X", (unsigned)s->id); } else { lock[0] = 0; } }
     if (!nr) { return; }
-    char last[24];
+    char last[32];
     switch (s->last) {
     case 1: snprintf(last, sizeof last, "clear"); break;
-    case 2: snprintf(last, sizeof last, "sealed %04X, OWN %u", (unsigned)s->last_id, (unsigned)s->last_own); break;
+    case 2: snprintf(last, sizeof last, "sealed %04X, OWN %u%s", (unsigned)s->last_id, (unsigned)s->last_own, s->last_undated ? ", age ?" : ""); break;
     case 3: snprintf(last, sizeof last, "key %04X not held", (unsigned)s->last_id); break;
     case 4: snprintf(last, sizeof last, "failed tag"); break;
     case 5: snprintf(last, sizeof last, "replay dropped"); break;
@@ -165,4 +165,5 @@ void cryptlink_state(const struct cryptlink *c, struct cryptlink_state *s)
     s->last_own = c->rx.last_own;
     s->bad_tags = c->rx.bad_tags;
     s->replays = c->rx.replays;
+    s->last_undated = c->rx.last_undated;
 }

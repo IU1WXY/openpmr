@@ -50,10 +50,11 @@ int  cryptlink_send(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *ou
 int  cryptlink_recv(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *out, size_t max,
                     size_t *outn, uint8_t *kind);
 /* CRYPT_STATE's fields. */
-struct cryptlink_state { uint8_t on, slot; uint16_t id; uint8_t last; uint16_t last_id; uint8_t last_own; uint32_t bad_tags, replays; };
+struct cryptlink_state { uint8_t on, slot; uint16_t id; uint8_t last; uint16_t last_id; uint8_t last_own; uint32_t bad_tags, replays;
+                         uint8_t last_undated; /* on the strip only, not in CRYPT_STATE */ };
 void cryptlink_state(const struct cryptlink *c, struct cryptlink_state *s);
 /* The status strip's words. lock: "Crypt 3F2A" with Crypt on, else "". rx: the last receive ("sealed 3F2A, OWN 12",
- * "key 3F2A not held", "failed tag", "replay dropped", "clear dropped", "clear") and the failed tags when above 0
+ * with ", age ?" when its age couldn't be checked, as one of the two radios had no trusted time; "key 3F2A not held", "failed tag", "replay dropped", "clear dropped", "clear") and the failed tags when above 0
  * ("2 failed tags"), else "". Each cut to fit its buffer. */
 void cryptlink_words(const struct cryptlink_state *s, char *lock, size_t nl, char *rx, size_t nr);
 /* The selected slot's key id, 0 when it holds none. */
