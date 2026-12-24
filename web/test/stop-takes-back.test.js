@@ -373,3 +373,52 @@ test('page, text: an RTTY start not answered in time is cleared as RTTY though t
   p.hub.stop();
   assert.ok(p.w.sent(c.type, c.stop).some(x => x.f.target === 2));
 });
+
+// --- a Stop before the start's answer ----------------------------------------------------------------------------
+const oneRead = (w, list) => { const b = list.map(([type, f, seq]) => O.encode(type, seq || 0, f)); w.s.feed(Uint8Array.from(b.flatMap(x => [...x]))); };
+for (const name of ['ft8', 'js8', 'sstv', 'text', 'olivia']) {
+  const c = PAGES[name];
+  test('page, ' + name + ': start, Stop, both answers in one read: nothing shows as sending', async () => {
+    const p = await connect(c);
+    c.press(p); await settle(); p.hub.stop(); p.hub.take();
+    oneRead(p.w, [[...said(c, 'on'), p.w.sent(c.type, c.start)[0].seq], [...said(c, 'off'), p.w.sent(c.type, c.stop)[0].seq]]); await settle();
+    assert.equal(p.hub.sending(), false);
+    assert.equal(p.hub.label(), 'Hold to transmit');
+    assert.equal(p.hub.take(), 'Stopped ' + c.name + '.');
+    if (c.why) assert.doesNotMatch(p.$(c.why).textContent, /^Sending/);
+    assert.equal(p.hub.expire(Infinity).length, 0);
+  });
+  test('page, ' + name + ': start, Stop, start, the first refused: its stop is confirmed, and the new send runs', async () => {
+    const p = await connect(c);
+    c.press(p); await settle(); p.hub.stop(); c.press(p); await settle(); p.hub.take();
+    p.w.error(p.w.sent(c.type, c.start)[0]); await settle();
+    assert.equal(p.hub.take(), 'Stopped ' + c.name + '.');
+    p.w.push(...said(c, 'off'), p.w.sent(c.type, c.stop)[0].seq); await settle();
+    p.w.push(...said(c, 'on'), p.w.sent(c.type, c.start)[1].seq); await settle();
+    assert.equal(p.hub.label(), 'Sending ' + c.name + '. Stop');
+    assert.equal(p.hub.expire(Infinity).length, 0);
+  });
+}
+for (const [name, c] of Object.entries(PAGES)) test('page, ' + name + ': a second Stop is sent again until the first is confirmed, after "not confirmed" too', async () => {
+  const p = await connect(c), n = () => p.w.sent(c.type, c.stop).length;
+  c.press(p); await settle(); p.hub.stop(); p.hub.stop();
+  assert.equal(n(), 2);
+  assert.ok(p.hub.expire(Infinity).length > 0);
+  assert.match(p.hub.take(), /not confirmed: check the radio/);
+  p.hub.stop();
+  assert.equal(n(), 3);
+  p.w.push(...said(c, 'on'), p.w.sent(c.type, c.start)[0].seq); await settle(); p.hub.take();
+  p.hub.stop();
+  assert.equal(n(), 4, 'the start answered, its stops not');
+  p.w.push(...said(c, 'off'), p.w.sent(c.type, c.stop)[3].seq); await settle();
+  assert.equal(p.hub.sending(), false);
+  p.hub.stop();
+  assert.equal(n(), 4, 'nothing left to stop');
+});
+test('page, JS8 automatic replies: on, Stop, both answers in one read: AUTO shows off', async () => {
+  const p = await connect(PAGES.js8), auto = v => p.w.sent(T.JS8_SEND, f => f.action === 4 && !!f.value === v)[0];
+  p.$('js8-auto').checked = true; p.$('js8-auto').onchange(); await settle(); p.w.error = () => {}; p.hub.stop();
+  oneRead(p.w, [[T.JS8_TX, tx(0, { flags: 0xFE }), auto(true).seq], [T.JS8_TX, tx(0), auto(false).seq]]); await settle();
+  assert.equal(p.$('js8-auto').checked, false);
+  assert.equal(p.$('js8-autoflag').hidden, true);
+});

@@ -30,8 +30,10 @@
     const target = tx.mode, text = $('kbd-text').value;
     if (!target || tx.why({ connected: true, textSend: true, control: control() })) { kbdShow(); return; }
     if (!text && !now) return;
+    const s = session, stops = s.stops;
     try {
-      const a = await session.request(O.T.TEXT_SEND, { target, flags: now ? O.TS.NOW : 0, text }, [O.T.TEXT_STATE]);
+      const a = await s.request(O.T.TEXT_SEND, { target, flags: now ? O.TS.NOW : 0, text }, [O.T.TEXT_STATE]);
+      if (s.stops !== stops) return;   // a Stop since: this answer is older than it, which cleared the text
       if (text) { tx.add(target, text); $('kbd-text').value = ''; }
       tx.state(a);
       if (now) kbdLive = true;

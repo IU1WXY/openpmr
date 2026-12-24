@@ -45,8 +45,10 @@
     if (txWhy()) { txShow(); return; }
     if (tx.busy()) { txSay(tx.busy()); return; }
     if (!text) return;
+    const s = session, stops = s.stops;
     try {
-      const a = await session.request(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.NOW, text }, [O.T.TEXT_STATE]);
+      const a = await s.request(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.NOW, text }, [O.T.TEXT_STATE]);
+      if (s.stops !== stops) return;   // a Stop since: this answer is older than it, which cleared the text
       tx.add(V.TARGET, text); $('olivia-text').value = '';
       tx.state(a);
       txSay('Sending in ' + V.pairName(Number($('olivia-pair').value)) + '.');

@@ -55,8 +55,9 @@
       if (e && (e.refused || e.ended) && !this.on.has(e.id)) this.confirmEarly(e.id);
       this.fns.forEach(f => f(this));
     }
+    // confirmed once every start its stop followed has ended; one pressed after the Stop is a new send
     confirmEarly(id) {
-      if (this.stopping || !this.early.has(id) || this.starts().some(x => x.id === id)) return false;
+      if (this.stopping || !this.early.has(id) || this.starts().some(x => x.id === id && x.stopped)) return false;
       this.early.delete(id); this.asked.delete(id);
       this.said = 'Stopped ' + NAMES[id] + '.';
       return true;
@@ -170,7 +171,7 @@
       const t = now === undefined ? Date.now() : now, late = [];
       for (const [id, at] of [...this.asked]) {
         if (!this.on.has(id) && !this.early.has(id)) { this.asked.delete(id); continue; }
-        if (t - at >= CONFIRM_MS) { this.asked.delete(id); if (!this.starts().some(x => x.id === id)) this.early.delete(id); late.push(id); }
+        if (t - at >= CONFIRM_MS) { this.asked.delete(id); if (!this.starts().some(x => x.id === id && x.stopped)) this.early.delete(id); late.push(id); }
       }
       if (!late.length) return late;
       this.said = 'Stop sent to ' + late.map(i => NAMES[i]).join(', ') + ', not confirmed: check the radio.';
