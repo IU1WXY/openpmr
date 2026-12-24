@@ -1696,6 +1696,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
     txsw_op_t txsw_ops[TXSW_MAX_OPS]; // the stock's TX switching steps (firmware/txswitch)
     uint32_t rx_dial = df.tune_new; // bandpath-fix part 3: the dial a refused key-up leaves (in split, the RX VFO's)
     const int keyed_before = ts.txrx_mode == TRX_MODE_TX;
+    bool codec_tx = false; // refused-codec: Codec_PrepareTx has muted the speaker and set the inputs for TX
 #endif
 
     // ts.last_tuning = 0;                  // prevents transmitting on wrong frequency during "RX bk phases"
@@ -1954,6 +1955,9 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             // This is necessary since U3 is switched the instant that we do so,
             // rerouting audio paths and causing all sorts of disruption including CLICKs and squeaks.
             Codec_PrepareTx(ts.txrx_mode); // 5ms
+#ifdef PMR171_BOARD
+            codec_tx = true;
+#endif
 
             const bool muted = RadioManagement_MuteWait();
 
@@ -2113,6 +2117,14 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             }
 #endif
         }
+#ifdef PMR171_BOARD
+        else if (codec_tx && txrx_mode_final == TRX_MODE_RX)
+        {   // refused-codec: refused after Codec_PrepareTx (no audio clock, a switch step, the band path): the mode never
+            // left receive, so nothing else sets the codec back, or the volume (the UI's, on a TX to RX change only)
+            Codec_SwitchTxRxMode(TRX_MODE_RX);
+            ts.rx_gain[RX_AUDIO_SPKR].value_old = 0; // force the volume's update, as at the start
+        }
+#endif
     }
     radioManagement_SwitchTxRx_running = false;
 }

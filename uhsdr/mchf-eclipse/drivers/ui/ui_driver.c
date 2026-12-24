@@ -3054,6 +3054,9 @@ void UiDriver_ChangeTuningStep(uchar is_up)
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_fwupdate_glue.h"   /* page-roll: Pmr171Update_Moment */
 #include "uitime.h"
+#include "audiostall.h"
+#include "pmr171_fault.h"
+#include "uhsdr_hw_i2s.h"
 void Pmr171Cat_ServiceMid(void);   // pmr171_cat_glue.c (parity-fix-2)
 #include "uhsdr_flash.h"   // Pmr171Flash_FreeSlots (pf2-fix)
 #include "pmr171_keys_glue.h"
@@ -3292,6 +3295,45 @@ static void UiDriver_HoldNote(const char *txt)
 // audio path restarted through the codec's restart and its retry; read by the symbol row
 uint32_t pmr171_audio_stall_restarts;
 static uitime_stall_t audio_stall;
+uint32_t pmr171_audio_dma_restarts;   // audio-comes-back: the stream started again in receive
+static void UiDriver_AudioStall(void)
+{
+    static aus_t rx;        // in receive: the stream started again, then one restart of the radio (audiostall.h)
+    static bool started;
+    if (!started)
+    {
+        started = true;
+        if (Pmr171Fault_AudioEnd() != 0)
+        {
+            rx.armed = true;   // the clock may still not run: said then, without another restart
+            UiDriver_ShowTrip("Restarted: the audio had stopped");   // until a key
+        }
+    }
+    if (ts.powering_down)
+    {
+        return;
+    }
+    if (uitime_stall(&audio_stall, HAL_GetTick(), ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))   // tune-fix: timed at the read
+    {
+        pmr171_audio_stall_restarts++;
+        Codec_RestartI2S();   // tried again from the 10 ms block if the bus is busy
+    }
+    switch (aus_step(&rx, HAL_GetTick(), ts.sysclock, ts.txrx_mode != TRX_MODE_TX, Pmr171Fault_AudioMayRestart() != 0))
+    {
+    case AUS_DMA:
+        pmr171_audio_dma_restarts++;
+        UhsdrHwI2s_Codec_RestartDMA();
+        break;
+    case AUS_RESTART:
+        Pmr171Fault_AudioRestart();   // no return
+        break;
+    case AUS_DEAD:
+        UiDriver_ShowTrip("No audio: turn the radio off and on");
+        break;
+    default:
+        break;
+    }
+}
 #endif
 
 static void UiDriver_ShowTxErrorMessages()
@@ -8780,12 +8822,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            }
 	        }
 #endif
-	        if (!ts.powering_down
-	            && uitime_stall(&audio_stall, HAL_GetTick(), ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))   // tune-fix: timed at the read
-	        {
-	            pmr171_audio_stall_restarts++;
-	            Codec_RestartI2S();   // tried again from the 10 ms block if the bus is busy
-	        }
+	        UiDriver_AudioStall();
 	    }
 	}
 #endif

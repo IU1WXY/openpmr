@@ -544,6 +544,31 @@ build/test_mutewait: test/test_mutewait.c $(RM_SRC) | build
 	awk '/^static bool RadioManagement_MuteWait\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/mutewait_fn.c
 	@test "$$(grep -c 'return false;' build/mutewait_fn.c)" = 1 || { echo "mutewait: RadioManagement_MuteWait not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DWAIT='"$(abspath build/mutewait_fn.c)"' test/test_mutewait.c -o $@
+# audio-comes-back: the audio clock stopped in receive, UiDriver_AudioStall and the DMA's restart cut out of the fork
+AUSI_SRC ?= $(dir $(UIDRV_SRC))../audio/codec/uhsdr_hw_i2s.c
+AUS_T = $(if $(wildcard $(UIDRV_SRC)),build/test_audiostall)
+.PHONY: run-audiostall
+test: run-audiostall
+run-audiostall: $(AUS_T)
+	$(if $(AUS_T),timeout 60 ./build/test_audiostall,@echo "audiostall: skipped, no $(UIDRV_SRC)")
+build/test_audiostall: test/test_audiostall.c uitime/audiostall.h uitime/uitime.h $(UIDRV_SRC) $(AUSI_SRC) | build
+	awk '/^static void UiDriver_AudioStall\(void\)/{p=1} p{print} p&&/^}/{e=1;exit} END{exit !e}' $(UIDRV_SRC) > build/audiostall_ui.c || { echo "audiostall: UiDriver_AudioStall not found in $(UIDRV_SRC)"; exit 1; }
+	@test "$$(grep -c '^[[:space:]]*UiDriver_AudioStall();' $(UIDRV_SRC))" = 1 || { echo "audiostall: not called once in $(UIDRV_SRC)"; exit 1; }
+	awk '/^void UhsdrHwI2s_Codec_RestartDMA\(void\)/{p=1} p{print} p&&/^}/{e=1;exit} END{exit !e}' $(AUSI_SRC) > build/audiostall_dma.c || { echo "audiostall: UhsdrHwI2s_Codec_RestartDMA not found in $(AUSI_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DSTALL='"$(abspath build/audiostall_ui.c)"' -DDMA='"$(abspath build/audiostall_dma.c)"' test/test_audiostall.c -o $@
+# txrx-switch: the TX switch itself (tune-cat-stop's review, finding 2), cut out as it is built, over the whole of
+# pmr171_txswitch_glue.c and its header: every pin, DAC, expander, tuner, codec and carrier step, both ways
+TXRX_G ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txswitch_glue
+TXRX_T = $(if $(wildcard $(RM_SRC)),build/test_txrxswitch)
+.PHONY: run-txrxswitch
+test: run-txrxswitch
+run-txrxswitch: $(TXRX_T)
+	$(if $(TXRX_T),timeout 60 ./build/test_txrxswitch,@echo "txrxswitch: skipped, no $(RM_SRC)")
+build/test_txrxswitch: test/test_txrxswitch.c $(RM_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(TXP) txrefuse/txrefuse.c rfpath/bandfollow.h | build
+	awk '/^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/txrxswitch_rm.c || { echo "txrxswitch: the TX switch not found in $(RM_SRC)"; exit 1; }
+	sed '/^#include/d' $(TXRX_G).h > build/txrxswitch_glue.h
+	sed '/^#include/d' $(TXRX_G).c > build/txrxswitch_glue.c
+	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 # ptt-stops-send: the operator's PTT ends every automatic send (pmr171_pttstop_glue.c), with the wired PTT's glue and the PTT handler's gate
 .PHONY: run-pttstop
 run-pttstop: $(PTTS_T)

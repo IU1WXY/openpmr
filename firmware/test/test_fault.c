@@ -515,6 +515,35 @@ static void t_start_finished(void)
     words_clear(0);
 }
 
+/* audio-comes-back: a restart for a stopped audio clock: TX off first, counted as a crash, told to the next start only,
+ * and none again until that start has finished */
+static void audio(void)
+{
+    nev = 0; ev[0] = 0; stub_iwdg.KR = 0;
+    if (!setjmp(jb)) Pmr171Fault_AudioRestart();
+    audio_restart = 0;                                         /* the reset */
+}
+static void t_audio_restart(void)
+{
+    words_clear(0);
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_AudioMayRestart() && !Pmr171Fault_AudioEnd());
+    Pmr171Fault_BootDone();
+    audio();
+    CHECK(strchr(ev, 't') && strchr(ev, 'r') && strchr(ev, 't') < strchr(ev, 'r') && stub_iwdg.KR == 0xAAAAu);
+    CHECK(next_start(SOFT) == 0 && starts() == 2u && Pmr171Fault_AudioEnd() && Pmr171Fault_LastEnd() == PMR171_END_FAULT);
+    CHECK(!Pmr171Fault_AudioMayRestart() && !Pmr171Fault_TxHeld() && Pmr171Fault_BootFaults() == 0u);   /* never twice in a row */
+    Pmr171Fault_LoopRan(5u); Pmr171Fault_LoopRan(4u + SC_RUN_MS);
+    CHECK(!Pmr171Fault_AudioMayRestart());
+    Pmr171Fault_LoopRan(5u + SC_RUN_MS);
+    CHECK(Pmr171Fault_AudioMayRestart() && Pmr171Fault_AudioEnd());   /* the start has finished */
+    CHECK(next_start(SOFT) == 0 && !Pmr171Fault_AudioEnd() && Pmr171Fault_LastEnd() == PMR171_END_OTHER);   /* one start's */
+    /* after a fault: no restart for the audio; told apart from it */
+    fault(); CHECK(next_start(SOFT) == 0 && !Pmr171Fault_AudioEnd() && !Pmr171Fault_AudioMayRestart());
+    /* turned off and on after it: nothing said, and one restart allowed again */
+    audio(); CHECK(next_start(POWER) == 0 && !Pmr171Fault_AudioEnd() && Pmr171Fault_AudioMayRestart());
+    words_clear(0);
+}
+
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -537,6 +566,7 @@ int main(void)
     t_start_count();
     t_late_crash();
     t_start_finished();
-    printf("fault: %s\n", fails ? "FAILED" : "16/16 tests passed");
+    t_audio_restart();
+    printf("fault: %s\n", fails ? "FAILED" : "17/17 tests passed");
     return fails ? 1 : 0;
 }

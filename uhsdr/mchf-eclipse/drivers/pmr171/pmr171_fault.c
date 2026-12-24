@@ -131,6 +131,8 @@ static uint32_t loop_from;                /* the main loop's first pass, in ms *
 static uint8_t loop_seen;                 /* 0 no pass yet, 1 the run is timed, 2 the start has finished */
 static uint8_t tx_held;                   /* the rescue started the radio by itself: no TX until this start has finished */
 static uint8_t last_end;                  /* how the start before ended: PMR171_END_* */
+static uint8_t audio_end;                 /* it ended in a restart for a stopped audio clock */
+static uint8_t audio_restart;             /* this one does: Pmr171Fault_AudioRestart */
 
 static void starts_set(uint32_t v)
 {
@@ -152,8 +154,9 @@ int Pmr171Fault_StartCount(uint32_t rcc_rsr)
     }
     else
     {
-        last_end = mark == SC_CRASHED ? PMR171_END_FAULT : (rcc_rsr & PMR171_RSR_WATCHDOG) != 0 ? PMR171_END_WATCHDOG : PMR171_END_OTHER;
+        last_end = mark == SC_CRASHED || mark == SC_AUDIO ? PMR171_END_FAULT : (rcc_rsr & PMR171_RSR_WATCHDOG) != 0 ? PMR171_END_WATCHDOG : PMR171_END_OTHER;
     }
+    audio_end = last_end == PMR171_END_FAULT && mark == SC_AUDIO;
     starts_set(sc_start(was, last_end != PMR171_END_OTHER, &n));
     if ((was & 0xFFu) >= SC_RETRY)
     {
@@ -193,6 +196,23 @@ int Pmr171Fault_TxHeld(void)
 uint32_t Pmr171Fault_LastEnd(void)
 {
     return last_end;
+}
+
+int Pmr171Fault_AudioEnd(void)
+{
+    return audio_end;
+}
+
+int Pmr171Fault_AudioMayRestart(void)
+{
+    /* 1: this start followed no crash; 0: the main loop has run its 10 minutes. Written by StartCount: readable */
+    return (sc_value(START_WORDS[0], START_WORDS[1], START_WORDS[2]) & 0xFFu) <= 1u;
+}
+
+void Pmr171Fault_AudioRestart(void)
+{
+    audio_restart = 1;
+    Pmr171Fault_Reset();
 }
 
 uint32_t Pmr171Fault_Openings(void)
@@ -316,7 +336,7 @@ void Pmr171Fault_Reset(void)
 #endif
     const uint32_t n = count_get();
     count_set(!boot_done ? (n < FAULT_MAX ? n + 1u : n) : n >= PMR171_FAULTS_CLOSE ? n : 0u);
-    START_WORDS[3] = SC_CRASHED;          /* this start ended in a fault; a lock-up before here ends in the watchdog, which counts too */
+    START_WORDS[3] = audio_restart ? SC_AUDIO : SC_CRASHED;   /* this start ended in a fault; a lock-up before here ends in the watchdog, which counts too */
     __DSB();
     NVIC_SystemReset();
     for (;;)                              /* the reset is pending; never return to the fault */

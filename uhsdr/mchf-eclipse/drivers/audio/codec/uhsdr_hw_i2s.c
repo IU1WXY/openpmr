@@ -242,6 +242,20 @@ void UhsdrHwI2s_Codec_StartDMA()
 }
 
 
+#ifdef PMR171_BOARD
+/* audio-comes-back: the stream stopped and started again, from the main loop in receive (UiDriver_AudioStall).
+ * The slave receiver first: a block stops at the end of its frame, which it reaches only while the master clocks.
+ * Then the SAI's reset: a block that never stopped would keep StartDMA's set-up from being written. */
+void UhsdrHwI2s_Codec_RestartDMA(void)
+{
+    HAL_SAI_DMAStop(&hsai_BlockB2);
+    HAL_SAI_DMAStop(&hsai_BlockA2);
+    __HAL_RCC_SAI2_FORCE_RESET();
+    __HAL_RCC_SAI2_RELEASE_RESET();
+    UhsdrHwI2s_Codec_StartDMA();
+}
+#endif
+
 void UhsdrHwI2s_Codec_StopDMA(void)
 {
 #ifdef UI_BRD_MCHF
