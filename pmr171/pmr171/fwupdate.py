@@ -54,10 +54,23 @@ def reason_words(r: int) -> str:
 
 
 STICK = "the USB stick (FW-NEW.bin, see docs/install.md)"
+GONE = ("OpenPMR's channels, settings and keys on the radio may already be erased: look at them there, and load your saved "
+        "files if they are gone.")
+# the writer has the radio, and sector 1 may be blank: off, only the stick starts it
+KEEP_ON = "Leave the radio on and don't take its battery out: if it goes off now, it may start only from the USB stick."
 
 
 def stock_words(st: dict, erase: bool, updater: bool) -> str:
     """state_words for a write of the stock firmware, as serial-update.js stateWords; updater: the radio's writer answered."""
+    w = _stock_words(st, erase, updater)
+    # the radio may have erased the store in a try before this one, which the power cut short
+    return w + " If an earlier try stopped part-way, " + GONE if erase and "Nothing changed" in w else w
+
+
+def _stock_words(st: dict, erase: bool, updater: bool) -> str:
+    if st["state"] == IDLE and erase:
+        return ("The radio isn't writing the stock firmware. If you said no on its screen, nothing changed. If you said yes "
+                f"and it then lost power, {GONE} To go back to the stock firmware, run the same command again.")
     if st["state"] == IDLE:
         return "The write was cancelled on the radio. Nothing changed."
     if st["state"] == REFUSED and st["reason"] == 5:
@@ -75,14 +88,18 @@ def stock_words(st: dict, erase: bool, updater: bool) -> str:
         return ("The radio's flash gave an error while it erased OpenPMR's settings and channels, so they may be gone. The "
                 "stock firmware wasn't written; OpenPMR still runs. Switch the radio off and on, then try again; if it "
                 "happens again, use the USB stick.")
-    return state_words(st)
+    return state_words(st, updater)
 
 
-def state_words(st: dict) -> str:
+def state_words(st: dict, updater: bool = False) -> str:
+    if st["state"] == REFUSED and updater and st["reason"] == 4:
+        return ("The radio said no: its battery is too low to write again. " + KEEP_ON + " Connect 12 V power to its DC "
+                "input (not the charger jack), then run the same command again.")
     if st["state"] == REFUSED:
         return "The radio said no: " + reason_words(st["reason"]) + "."
     if st["state"] == FAILED:
-        return "The update stopped: " + reason_words(st["reason"]) + "."
+        return ("The update stopped: " + reason_words(st["reason"]) + ". " + KEEP_ON + " Run the same command again to "
+                "write it again from the start.")
     return "The radio is " + UPD_STATES[st["state"]] + "."
 
 
@@ -518,7 +535,8 @@ class Updater:
 
     def words(self, link: Link, st: dict) -> str:
         j = self.job
-        return stock_words(st, j["erase"], link.release == UPDATER) if j["stock"] else state_words(st)
+        updater = link.release == UPDATER
+        return stock_words(st, j["erase"], updater) if j["stock"] else state_words(st, updater)
 
     def stock_done(self) -> dict:
         """The writer said done: it hashed the whole image, and the stock firmware has no open protocol to ask."""

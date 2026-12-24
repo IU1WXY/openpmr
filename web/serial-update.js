@@ -29,9 +29,18 @@
     10: 'this is a stock firmware file, which the radio takes only through "Go back to the stock firmware"',
   };
   const reasonWords = r => REASON[r] || 'for a reason this page doesn\'t know (' + r + ')';
+  const GONE = 'OpenPMR\'s channels, settings and keys on the radio may already be erased: look at them there, and load ' +
+    'your saved files if they are gone.';
+  // the writer has the radio, and sector 1 may be blank: off, only the stick starts it
+  const KEEP_ON = 'Leave the radio on and don\'t take its battery out: if it goes off now, it may start only from the USB stick.';
   // stock: the write was stock mode's; erase: with OpenPMR's store to go too, whose refusal with reason 7 comes after that
   // erase began; updater: the radio's writer answered, not its firmware
   function stateWords(f, stock, erase, updater) {
+    const w = plainWords(f, stock, erase, updater);
+    // the radio may have erased the store in a try before this one, which the power cut short
+    return stock && erase && w.includes('Nothing changed') ? w + ' If an earlier try stopped part-way, ' + GONE : w;
+  }
+  function plainWords(f, stock, erase, updater) {
     if (f.state === ST.REFUSED && !f.reason) return 'The radio said no, with no reason given: another question may be ' +
       'up on its screen, or this firmware has no writer for an update over the link. Nothing changed.';
     if (f.state === ST.REFUSED && stock && erase && f.reason === 7) return 'The radio\'s flash gave an error while it erased ' +
@@ -48,9 +57,14 @@
       'stock release, or it is in its updater, which takes a stock file only after the radio itself asked you and you ' +
       'said yes. Nothing changed. Start OpenPMR and try again, or write the stock file with the USB stick (FW-NEW.bin, ' +
       'see the install guide).';
+    if (f.state === ST.REFUSED && updater && f.reason === 4) return 'The radio said no: its battery is too low to write ' +
+      'again. ' + KEEP_ON + ' Connect 12 V power to its DC input (not the charger jack), then press "Continue the update".';
     if (f.state === ST.REFUSED) return 'The radio said no: ' + reasonWords(f.reason) + '.';
-    if (f.state === ST.FAILED) return 'The update stopped: ' + reasonWords(f.reason) + '. Press "Continue the update" ' +
+    if (f.state === ST.FAILED) return 'The update stopped: ' + reasonWords(f.reason) + '. ' + KEEP_ON + ' Press "Continue the update" ' +
       'to write it again from the start; if it stops again, use the USB stick (FW-NEW.bin, see the install guide).';
+    if (f.state === ST.IDLE && stock && erase) return 'The radio isn\'t writing the stock firmware. If you said no on its ' +
+      'screen, nothing changed. If you said yes and it then lost power, ' + GONE + ' To go back to the stock firmware, pick ' +
+      'its file again.';
     if (f.state === ST.IDLE) return 'The update was cancelled on the radio. Nothing changed.';
     return 'The radio is ' + (O.UPD_STATES[f.state] || 'in state ' + f.state) + '.';
   }
@@ -80,8 +94,9 @@
     'stock firmware, it is done: the radio checks the whole image before it restarts. If it switches off at power-on, ' +
     'write the stock file with the USB stick (FW-NEW.bin, see the install guide). The page leaves the port alone until ' +
     'you press Connect. Once the stock firmware has started, press "The stock firmware started" to clear this.';
-  const STALE = 'The radio runs OpenPMR with no update on the way, so the stock firmware write that didn\'t finish was ' +
-    'dropped. Nothing was written. To go back to the stock firmware, pick its file again.';
+  const stale = erase => 'The radio runs OpenPMR with no update on the way, so the stock firmware write that didn\'t finish was ' +
+    'dropped. ' + (erase ? 'You had asked for the erase: ' + GONE : 'Nothing was written.') + ' To go back to the stock ' +
+    'firmware, pick its file again.';
   const WAITING = 'The link to the radio was lost. The radio is waiting with what it has: connect again (Connect, at the ' +
     'top of the page), then press "Continue the update".';
 
@@ -299,7 +314,7 @@
       this.ended = false;
       await this.markEnded(false);
       const s = await this.link();
-      if (m.stock && await this.dropStale(s)) throw new UpdateError(STALE, 'refused');
+      if (m.stock && await this.dropStale(s)) throw new UpdateError(stale(m.erase), 'refused');
       this.needState = false;
       await this.ask(s);
       const st = this.st;
@@ -388,7 +403,9 @@
             await this.o.sleep(1500);
             if (s.connected && !this.fresh.has(s) && !this.stockEnded()) await this.rehello(s);   // a link that stayed up (Bluetooth)
             continue;
-          case ST.FAILED: throw new UpdateError(stateWords(st), 'stopped');
+          case ST.FAILED:
+            await this.markEnded(false);                        // not written: "Continue the update", never "The stock firmware started"
+            throw new UpdateError(stateWords(st), 'stopped');
           default: break;
         }
         await this.poll(s);

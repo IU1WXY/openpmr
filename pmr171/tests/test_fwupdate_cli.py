@@ -761,6 +761,22 @@ def test_cli_stock_refusals(listed, fake_cli, tmp_path, capsys, monkeypatch):
     assert "cancelled on the radio" in fu.stock_words({**st, "state": fu.IDLE}, False, False)
 
 
+def test_words_after_failed_and_after_a_cut_with_the_erase():
+    st = {"state": fu.FAILED, "reason": 8, "size": 0}
+    for f in (fu.state_words(st), fu.stock_words(st, True, True)):
+        assert "Leave the radio on and don't take its battery out" in f and "Run the same command again" in f
+    low = {"state": fu.REFUSED, "reason": 4, "size": 0}
+    for f in (fu.state_words(low, True), fu.stock_words(low, False, True)):
+        assert "12 V power to its DC input (not the charger jack)" in f and "Leave the radio on" in f and "harge it" not in f
+    assert "Charge it" in fu.state_words(low, False)
+    idle = {"state": fu.IDLE, "reason": 0, "size": 0}
+    assert "may already be erased" in fu.stock_words(idle, True, False) and "Nothing changed" not in fu.stock_words(idle, True, False)
+    assert "Nothing changed" in fu.stock_words(idle, False, False)
+    for reason in (5, 6):
+        assert "may already be erased" in fu.stock_words({**low, "reason": reason}, True, False)
+        assert "may already be erased" not in fu.stock_words({**low, "reason": reason}, False, False)
+
+
 def test_the_updater_refuses_a_stock_file_it_never_held(listed):
     radio, u, _ = setup()
     radio.mode, radio.release, radio.refuse, radio.held_size = "writer", fu.UPDATER, 6, 1127552

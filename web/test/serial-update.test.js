@@ -566,6 +566,44 @@ test('a stock write whose DONE is missed: no reopen of the port, the lost words 
   free();
 });
 
+test('after FAILED: leave the radio on; a battery too low then says 12 V to the DC input, never to charge it, and the file is kept', async () => {
+  const file = image(3 * SECTOR + 992, 9), known = [{ model: 6, name: 'made-up stock', size: file.length, sha256: Buffer.from(hash(file)).toString('hex') }];
+  for (const [r, img, opts] of [[await backedUp({ damage: true }), NEW, null],
+    [await backedUp({ model: 6, stock: true, known, damage: true }), file, { model: 6, stock: true, release: 'made-up stock' }]]) {
+    await assert.rejects(r.upd.write(img, null, opts), e => /Leave the radio on and don't take its battery out/.test(e.message));
+    assert.ok(r.upd.waiting() && !r.upd.stockWaiting(), 'FAILED after the whole file: no "The stock firmware started"');
+    r.radio.o.hook = (radio, fr) => {
+      if (fr.type !== O.T.UPDATE_BEGIN) return true;
+      radio.out(radio.t, O.T.UPDATE_STATE, Object.assign(radio.state(), { state: 2, reason: 4 }), fr.seq);
+      return false;
+    };
+    await assert.rejects(r.upd.resume(), e => e.kind === 'refused' && /Leave the radio on/.test(e.message) &&
+      /12 V power to its DC input \(not the charger jack\), then press "Continue the update"/.test(e.message) && !/[Cc]harge it/.test(e.message));
+    assert.ok(r.upd.waiting(), 'the file kept');
+    r.radio.o.hook = null; r.radio.o.damage = false;
+    await r.upd.resume();
+    assert.equal(await r.store.getMark(), null);
+  }
+});
+
+test('after a ticked yes and a cut the page never says "Nothing was written": Continue, and the link back by itself', async () => {
+  const file = image(3 * SECTOR + 992, 9), known = [{ model: 6, name: 'made-up stock', size: file.length, sha256: Buffer.from(hash(file)).toString('hex') }];
+  const opts = { model: 6, stock: true, release: 'made-up stock', erase: true };
+  const cut = r => Object.assign(r.radio, { mode: 'app', w: null, confirm: false });         // OpenPMR starts again: sector 1 was whole
+  const said = m => { assert.match(m, /may already be erased/); assert.match(m, /pick its file again/); assert.doesNotMatch(m, /Nothing (was written|changed)/); };
+  const a = await backedUp({ model: 6, stock: true, known, dropAt: 1, stayDown: true });
+  await assert.rejects(a.upd.write(file, null, opts), e => e.kind === 'waiting');
+  cut(a); a.radio.down = false;
+  await a.open();
+  await assert.rejects(a.upd.resume(), e => { said(e.message); return true; });
+  const b = await backedUp({ model: 6, stock: true, known, press: false });
+  b.radio.o.hook = (radio, fr) => {                                 // the yes, 12-13 erased, the power gone before the writer
+    if (fr.type === O.T.UPDATE_BEGIN) setTimeout(() => { cut(b); radio.drop(); }, 5);
+    return true;
+  };
+  await assert.rejects(b.upd.write(file, null, opts), e => { said(e.message); return true; });
+});
+
 test('a stale stock mark: OpenPMR back on the radio by stick, Continue drops the mark and writes nothing; Back up works again', async () => {
   free();
   const r = await backedUp({ stock: true, missDone: true, known: STOCK_KNOWN, hold: R.hold || (() => {}), doneMs: 3000 });
@@ -705,6 +743,10 @@ test('refusal words: reason 0 says nothing changed; a refusal 7 says the store m
   assert.match(U.stateWords({ state: U.ST.REFUSED, reason: 0 }), /Nothing changed/);
   assert.match(U.stateWords({ state: U.ST.REFUSED, reason: 7 }, true, true), /settings and channels .* may be gone/);
   assert.doesNotMatch(U.stateWords({ state: U.ST.REFUSED, reason: 7 }, true, false), /may be gone/);
+  for (const reason of [0, 5, 6]) {                               // a try before this one may have erased it
+    assert.match(U.stateWords({ state: U.ST.REFUSED, reason }, true, true), /If an earlier try stopped part-way, .*may already be erased/);
+    assert.doesNotMatch(U.stateWords({ state: U.ST.REFUSED, reason }, true, false), /may already be erased/);
+  }
   // 6 from the updater while it holds another file: OpenPMR may be gone, so never "Start OpenPMR" or "Nothing changed"
   const held = U.stateWords({ state: U.ST.REFUSED, reason: 6, size: 1127552 }, true, false, true);
   assert.match(held, /part-way through another file/); assert.match(held, /Pick that file again/); assert.match(held, /USB stick/);
