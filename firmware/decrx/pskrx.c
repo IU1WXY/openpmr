@@ -7,6 +7,15 @@
 #define Q_PRINT 0.73f                   /* noise averages 0.64; a signal at the edge of reading 0.75 */
 #define TIME_RATE 0.02f                 /* where the symbol's middle is */
 #define TURN_RATE 0.02f                 /* what the signal is off frequency */
+/* the end of an over: each symbol's turn (its part along none or a half) against its size, or the size of the symbols before
+ * when that is more; summed as far as it runs under END_LEVEL of that share's own average; at END_RUN the signal has gone */
+#define END_LEVEL 0.85f
+#define END_RUN 2.0f
+#define END_SIZE 0.5f                   /* this much of the size of the symbols before, where the turn is unclear: a fade is no end */
+#define END_BITS 1u                     /* a character's last bits may come this long after it */
+#define END_WAIT 40u                    /* symbols: longer than a character waits */
+#define END_OPEN 0.76f
+#define END_AGAIN 0.62f                 /* q then starts from here, under noise's own */
 /* the best path: how late it is read, and what a rarer thing costs, in clear bits */
 #define LOOK_BACK 32u                   /* bits: 1 s at PSK31 */
 #define COST_PRINTED 0.4f               /* a capital, a figure or a sign against a small letter or a space */
@@ -48,6 +57,7 @@ void pskrx_init(struct pskrx *d, float hz, textrx_char_cb out, void *user)
 {
     memset(d, 0, sizeof *d);
     d->out = out; d->user = user;
+    d->q = 0.64f;                       /* as in noise, so a short first over opens it in time */
     d->dec = PSKRX_DEC;
     pskrx_set_freq(d, hz);
     if (TAP[0] == 0.0f) for (unsigned c = 0; c < 256u; c++) {
@@ -109,11 +119,11 @@ static void print(struct pskrx *d, uint32_t n, uint32_t old)
     while ((int32_t)(p - d->done) > 0 && n - p < PSKRX_BACK - 16u) {
         const uint8_t c = d->how[p % PSKRX_BACK];
         if (c < 2u) { p -= c ? d->run[p % PSKRX_BACK] : 1u; continue; }
-        if (p <= old && k < sizeof out) out[k++] = (char)c;
+        if (p <= old && k < sizeof out && (d->over ? (int32_t)(p - d->end) <= (int32_t)END_BITS : pskrx_dcd(d))) out[k++] = (char)c;
         p -= (LEN[c] & 15u) + 2u;
     }
     d->done = old;
-    if (pskrx_dcd(d)) while (k) d->out(d->user, out[--k]);
+    while (k) d->out(d->user, out[--k]);
 }
 
 static void bit_step(struct pskrx *d)
@@ -150,6 +160,18 @@ static void symbol(struct pskrx *d, float yi, float yq)
     const float di = yi * d->pi + yq * d->pq, dq = yq * d->pi - yi * d->pq, mag = sqrtf(di * di + dq * dq) + 1e-30f;
     d->pi = yi; d->pq = yq;
     d->q += Q_RATE * (fabsf(di) / mag - d->q);
+    /* has the signal gone? q takes 2 s to say so; this takes less than a character waits, so noise's are not printed */
+    if (!pskrx_dcd(d)) { if (d->gone > 0.0f) d->over = true; d->gone = 0.0f; d->part = 0.85f; if (!d->over) d->end = d->n; }
+    /* q wavers about its limit after a short over: what came after the end stays unprinted until a signal is sure */
+    else if (d->over && (d->n - d->end < END_WAIT || d->q < END_OPEN)) d->gone = 0.0f;
+    else {
+        const float is = fabsf(di), part = is / (is > 0.9f * mag ? mag : fmaxf(mag, END_SIZE * d->lev + 1e-30f));
+        d->over = false;
+        d->gone += END_LEVEL * d->part - part;
+        d->part += Q_RATE * (part - d->part);
+        if (d->gone <= 0.0f) { d->gone = 0.0f; d->end = d->n; }
+        else if (d->gone > END_RUN) { d->over = true; d->q = END_AGAIN; d->gone = 0.0f; }
+    }
     d->lev += (d->n < 20u ? 0.2f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n ? 0.0f : mag)) - d->lev);
     /* what the signal still turns a symbol, the data's half turns doubled away: a slow loop takes it out */
     d->ri += TURN_RATE * ((di * di - dq * dq) / mag - d->ri); d->rq += TURN_RATE * (2.0f * di * dq / mag - d->rq);

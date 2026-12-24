@@ -126,6 +126,7 @@ struct pskrx {
     float pi, pq, lev;                  /* the last symbol; the symbols' size, squared */
     float ri, rq;                       /* the turn a symbol the signal still makes, doubled: what is left of the offset */
     float q;                            /* how clean the symbols are: 1 clean, 0.64 noise */
+    float part, gone; uint32_t end; bool over;   /* the turn's share of the size, averaged; how sure it is that the signal has gone; the symbol it went at; it has */
     float x[16], s[PSKRX_BACK];         /* the last bits, 1 (+) or 0 (-), as heard; the best path's score to each */
     uint8_t how[PSKRX_BACK];            /* the character that ends there on the best path, 0 an idle bit, 1 a steady carrier */
     uint8_t run[PSKRX_BACK], crun; float carr;   /* the steady carrier's bits up to each; its score */

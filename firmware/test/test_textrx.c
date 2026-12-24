@@ -338,7 +338,7 @@ int main(void)
         rs = 31u + (uint32_t)s; size_t n = gen_psk(PS, 1000, 0.3); add_noise(n, steps[s] - 5);
         pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); r[s] = score(PS);
     }
-    //ends(D_PSK, "PSK31", "cq test de ve1xyz pse k", "ve1xy", -4, 1.0);
+    ends(D_PSK, "PSK31", "cq test de ve1xyz pse k", "ve1xy", -4, 1.0);
     printf("PSK31 (5 dB lower)  %5.2f %5.2f %5.2f %5.2f %5.2f %5.2f  (%.0f ns a sample)\n", r[0], r[1], r[2], r[3], r[4], r[5], ns_per_sample);
     CHECK(r[0] > 0.99 && r[1] > 0.99 && r[2] > 0.95, "PSK31 at +5, 0, -5 dB");
     /* AFC: 30 Hz off either way; the symbol timing: a start at each of the 8 phases of the 250 Hz grid */
