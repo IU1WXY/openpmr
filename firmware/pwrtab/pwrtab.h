@@ -167,7 +167,7 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
 int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
                      const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
                      pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, float *f, pwrtab_drive_t *out);
-/* pwr-watts: the FM loop's target from 28 MHz, in watts: the carrier the table gives for the setting
+/* pwr-watts: the direct-FM loop's target (from txsw_fm_hi_hz, 30 MHz on the PMR-171), in watts: the carrier the table gives for the setting
  * (the setting, or the slot's top past it), never above max_w (the stock's own target at step 25).
  * step_w (the stock's step x 20 / 25) when PWR-W is off (set_dw 0), or d not measured or refused. */
 /* review-66 finding 1: as pwrtab_tx_factor, with cap_step a lower level asked for (0 none): the PA
@@ -181,7 +181,7 @@ int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
 /* With d->lower (a lower level asked for), never above step_w either. #66 round 7: with power in watts and the
  * table refused (PWRTAB_FALLING, NOFACTOR, BADARG: a bad point saved while keyed), 0 W (the loop lowers), never step_w. */
 float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w);
-/* fix-66-2 (review-protect finding 1): the 28 MHz FM loop's cap step. step_cap (the lower of the step set and the
+/* fix-66-2 (review-protect finding 1): the direct-FM loop's cap step. step_cap (the lower of the step set and the
  * step in effect) where pwrtab_loop_target_w gives step_w; with power in watts, the drive's step rounded up, at most
  * the slot's top, at least 1, and with d->lower never above step_cap. #66 round 7: with power in watts and the table
  * refused, 1 (the lowest), never step_cap. */

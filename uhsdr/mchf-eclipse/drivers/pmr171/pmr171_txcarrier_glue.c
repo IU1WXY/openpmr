@@ -25,7 +25,7 @@ static uint32_t txc_key_hz;
 static uint8_t txc_key_fm_hi;   /* fix-318: the key-up's FM path, direct (txc_fm_hi) or the IF */
 _Static_assert(TXSW_FM_HI_DEFAULT == TXC_FM_HI_HZ, "fix-318: one default direct-FM edge");
 static txc_seq_t txc_seq;
-/* txc-fm-digi-2: the stock's power loop for FM from 28 MHz (txc_fmpl_step): P, the keyed band's level and 0x36's
+/* txc-fm-digi-2: the stock's power loop for FM on the direct path (txc_fmpl_step): P, the keyed band's level and 0x36's
  * bits, and 0x36 as last written; the last txc_fill's level and bits, copied at a key-up */
 static uint8_t txc_fmpl_on;
 static uint16_t txc_fmpl_p;
@@ -77,7 +77,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         return 0;
     }
     in->code_swap = v.a == 2 || v.a == 3;
-    /* txc-fm-digi: FM from 28 MHz, 0x36 as the stock's 0x0805f2e8 at key-up: the band's level (0x0804591c's index)
+    /* txc-fm-digi: FM on the direct path, 0x36 as the stock's 0x0805f2e8 at key-up: the band's level (0x0804591c's index)
      * x +0x2e0; in tune that value wasn't read, so refused. txc-fm-digi-2: +0x2e0 at key-up is ours's TXC_FMPL_START
      * (the stock's 100), then the power loop trims it per reading (Pmr171TxCarrier_Reading) */
     if (txc_fm_hi(in) && !in->tune)
@@ -97,7 +97,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
 }
 
 /* tune-fm28 (#133 review): set over RadioManagement_Tune's key-up, before ts.tune is set from its return: the
- * key-up checks then know it's a tune, so FM from 28 MHz is refused as one and every tune-only rule holds */
+ * key-up checks then know it's a tune, so FM on the direct path is refused as one and every tune-only rule holds */
 void Pmr171TxCarrier_TuneKeyUp(int on)
 {
     txc_tune_keyup = on != 0;
@@ -287,7 +287,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     return r;
 }
 
-/* txc-fm-digi-2: a new forward reading (the meters glue, the UI loop): keyed FM from 28 MHz, one step of the
+/* txc-fm-digi-2: a new forward reading (the meters glue, the UI loop): keyed FM on the direct path, one step of the
  * stock's loop on the power step set now, and 0x36 rewritten when its value changes (the stock's 0x08048c64).
  * A write that fails keeps P and 0x36 as they were, so the next reading tries again. */
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)

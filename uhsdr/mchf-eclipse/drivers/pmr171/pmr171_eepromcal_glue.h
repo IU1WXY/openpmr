@@ -88,9 +88,9 @@ const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n);
 uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am);
 /* fix-66-4 (Q2): power in watts set and this band's table not measured: the step it keys at, else 0 */
 uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void);
-/* pwr-watts: the 28 MHz FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */
+/* pwr-watts: the direct-FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);
-/* fix-66-2: the 28 MHz FM loop's cap step, pwrtab_loop_cap_step on the last drive worked out */
+/* fix-66-2: the direct-FM loop's cap step, pwrtab_loop_cap_step on the last drive worked out */
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap);
 /* pwr-watts-up-2: 1 when the loop's target is the table's watts (pwrtab_loop_fit): the loop reads meter-fit's watts */
 int Pmr171EepromCal_LoopFit(void);
