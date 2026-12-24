@@ -898,14 +898,14 @@ decoders-size: | build
 # the modem's decode table, 500 frames a cell (a few minutes)
 packet-table: build/test_packet
 	timeout 900 ./build/test_packet --table
-# the demodulator's sensitivity at 12 kHz, not in the suite (about 30 s)
+# the demodulator's sensitivity at 12 kHz, not in the suite (a few minutes; "build/bench_afsk noise" counts false frames)
 build/bench_afsk: packet/afsk.c packet/ax25.c packet/aprs.c test/bench_afsk.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 afsk-bench: build/bench_afsk
-	timeout 600 ./build/bench_afsk
+	timeout 1800 ./build/bench_afsk
 # the module on the M7 at -Os, and one receive channel's RAM
 packet-size: | build
-	printf '#include "afsk.h"\n#include "ax25.h"\nstruct afsk_demod pk_dm; struct hdlc_rx pk_hr;\n' > build/pk_ram.c
+	printf '#include "afsk.h"\n#include "ax25.h"\nstruct afsk_demod pk_dm; struct afsk_fir pk_fir; struct hdlc_multi pk_hm;\n' > build/pk_ram.c
 	for f in $(PKT) build/pk_ram.c; do arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard \
 	  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -Ipacket -c $$f -o build/$$(basename $$f .c).arm.o || exit 1; done
 	arm-none-eabi-size -t $(addprefix build/,$(addsuffix .arm.o,$(basename $(notdir $(PKT))))) build/pk_ram.arm.o
