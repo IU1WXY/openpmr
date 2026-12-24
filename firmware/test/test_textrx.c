@@ -245,6 +245,16 @@ static void two(int kind, double f, double snr, double snr2, double gap, int run
         r[0] += x / runs; r[1] += y / runs; r[2] += ((double)ngot - (double)strlen(a) - (double)strlen(b) + x + y) / runs;
     }
 }
+/* PSK31: two stations in one signal. b is NULL for a carrier of 20 s; the second is by times as strong. Noise 5 s before, 3 s after; heard at 1000 Hz */
+static void pair(const char *a, double fa, const char *b, double fb, double by, double gap, double snr)
+{
+    static float one[NMAX / 4]; const size_t p = (size_t)((5 + urand()) * FS), m = gen_psk(a, fa, 0); memset(one, 0, sizeof one); memcpy(one + p, sig, m * sizeof sig[0]);
+    const size_t q = p + (gap < 0 ? 0 : m) + (size_t)(fabs(gap) * FS); size_t k = 240000;     /* gap under 0: that long after the first one's start */
+    if (b) k = gen_psk(b, fb, 0); else for (size_t i = 0; i < k; i++) sig[i] = (float)cos(6.283185307 * fb / FS * (double)i);
+    for (size_t i = 0; i < k; i++) one[q + i] += (float)by * sig[i];
+    const size_t n = (q + k > p + m ? q + k : p + m) + 36000; memcpy(sig, one, n * sizeof sig[0]); add_noise(n, snr);
+    pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n);
+}
 int main(void)
 {
     static const char CQ[] = "CQ CQ DE VE1XYZ VE1XYZ K";
@@ -535,6 +545,40 @@ int main(void)
         CHECK(bad == 0 && lost <= 0.1, "%d words twice or out of order, %.2f letters lost", bad, lost);
     }
     psk_baud = 31.25; psk_idle = 48;
+    /* a stronger station beside the one being read, or a carrier: the first is read to its end */
+    psk_baud = 31.25; psk_idle = 32;
+    static const char NA[] = "tley cota opth ulau rnoe ypoi sfnc wnrw", NB[] = "BXGZ KQJV DMXQ ZKGB JVDQ XMBK GQZJ VKDX QBMJ";
+    for (int c = 0; c < 5; c++) {
+        static const double away[5] = { 40, 60, 80, 100, 50 }; double lost = 0;
+        for (uint32_t k = 0; k < 16; k++) { rs = 5000u + 71u * k; const double f = 1000 + 10 * urand() - 5; pair(NA, f, c < 4 ? NB : NULL, f + (k & 1 ? away[c] : -away[c]), 3.1623, -3 - 2 * urand(), 10); lost += (1 - score(NA)) * (double)strlen(NA) / 16; }
+        printf("PSK31, a %s 10 dB stronger %g Hz away: %.2f of the first one's 39 letters lost\n", c < 4 ? "station" : "carrier", away[c], lost);
+        CHECK(lost <= 3, "a stronger neighbour %g Hz away: %.2f letters lost", away[c], lost);
+    }
+    /* outside the 50 Hz, where the 250 samples a second fold it back: not read */
+    for (int c = 0; c < 4; c++) {
+        static const double away[4] = { 200, 220, 280, 300 }; double heard = 0;
+        for (uint32_t k = 0; k < 8; k++) { rs = 5100u + 71u * k; pair(NA, 1000 + (k & 1 ? away[c] : -away[c]), "", 1000, 0, 0, 20); heard += score(NA) * (double)strlen(NA) / 8; }
+        printf("PSK31 at +20 dB, %g Hz off: %.2f of its 39 letters printed\n", away[c], heard);
+        CHECK(heard <= (c == 3 ? 8 : 4), "a station %g Hz off: %.2f letters printed", away[c], heard);
+    }
+    /* two short overs up to 20 Hz apart, the second within 1.5 s */
+    {
+        double lost = 0;
+        for (uint32_t k = 0; k < 200; k++) { rs = 5200u + 71u * k; const double f = 1000 + 20 * urand() - 10; const char *const a = k & 1 ? "tley cota" : "opth", *const b = k & 2 ? "ulau rnoe" : "ypoi sfnc wnrw"; char both[32]; snprintf(both, sizeof both, "%s %s", a, b); pair(a, f, b, f + 40 * urand() - 20, 1, 0.1 + 1.4 * urand(), 10); lost += (1 - score(both)) * (double)strlen(both) / 200; }
+        printf("PSK31, two short overs near each other: %.2f letters lost\n", lost);
+        CHECK(lost <= 2.05, "two short overs near each other: %.2f letters lost", lost);
+    }
+    /* a station heard for a moment that has ended is marked as read to its end, though the search seldom agreed with it */
+    {
+        int back = 0, ended = 0; psk_idle = 24;
+        for (uint32_t k = 0; k < 60; k++) {
+            rs = 5400u + 71u * k; const size_t p = 72000 + (size_t)(12000 * urand()), m = gen_psk("opth", 1000, 0) - 46u * 384u, n = p + m + 36000; memmove(sig + p, sig, m * sizeof sig[0]); memset(sig, 0, p * sizeof sig[0]); memset(sig + p + m, 0, 36000 * sizeof sig[0]); add_noise(n, 10);
+            pskrx_init(&dec.psk, 1000, cb, NULL); bool was = false;
+            for (size_t i = 0; i < n; i += 8) { pskrx_feed(&dec.psk, sig + i, 8); if (was && !dec.psk.live) { ended++; back += (int32_t)(dec.psk.rd - dec.psk.old) > (int32_t)(PSKRX_SPS * 73u); } was = dec.psk.live && dec.psk.over; }
+        }
+        psk_idle = 32; printf("PSK31, a moment of a station: could be read again from before its end %d times in %d\n", back, ended);
+        CHECK(ended >= 50 && back <= 8, "a short over could be read again %d times in %d", back, ended);
+    }
     /* dips: what waits is printed in its place, there is room for all of it, and a flush leaves none of it */
     for (int kind = D_RTTY; kind <= D_PSK; kind++) for (int f = 0; f < 2; f++) {
         static const char RL[] = "THE TEN TEAS SEEN AT TEA TIME ARE TEN SEATS TO EASE THE TEAM INTO THE TENT AT SEA", PL[] = "the ten teas seen at tea time are ten seats to ease the team into the tent at sea"; unsigned most, kept[2];

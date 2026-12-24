@@ -77,6 +77,14 @@ int main(void)
         CHECK(u != NULL, "the next station is not read"); CHECK(u && u - (got + was) <= (how == 2 ? 4 : 1), "%d characters before it", u ? (int)(u - (got + was)) : -1);
         CHECK(how == 2 ? strstr(got, T[k]) != NULL : strstr(got, k ? "the quick brow" : "THE QUICK BRO") != NULL, "the first station's text");   /* the last second's, when the mode is left, is lost */
     }
+    /* a step of 100 Hz, past the AFC's reach, in the middle of a text: its last letters come at once, then the next station's */
+    for (int o = 0; o < 2; o++) {
+        len = 0; off = 0; quiet(12000); psk(T[1]); const size_t a = len & ~(size_t)7; off = o ? 20 : 0; quiet(12000); psk(U[1]); quiet(48000);
+        ts.sysclock += 3000; ngot = 0; got[0] = 0; hear(1, 0, a); df.tune_new += 100; hear(1, a, a + 8); const size_t was = ngot;
+        printf("PSK31, 100 Hz by the dial, the next %g Hz off: <%s>", (double)off, got); CHECK(strstr(got, "fox jumps ov") != NULL, "the last letters do not come at the step");
+        hear(1, a + 8, len); printf(" then <%s>\n", got + was); const char *u = strstr(got + was, U[1]);
+        CHECK(u && u - (got + was) <= 2, "%d characters before the next station", u ? (int)(u - (got + was)) : -1);
+    }
     /* a station heard for a moment, too short for the search to have it, then at once another: none of the first's letters after that */
     for (int o = 0; o < 2; o++) for (int how = 1; how < 3; how++) {
         size_t before = 0, unread = 0;
