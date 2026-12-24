@@ -43,3 +43,4 @@ Half the frames, interpolated: Slow -21.4 before, -23.4 now, JS8Call -22.2; Norm
 - Radio: `slice_max`, and Slow on the air beside JS8Call. The 23 Dec recordings are no longer on this computer, so the new engine has only heard made-up signals.
 - The reported SNR in Normal is now that of the mix in 2500 Hz (-15 for -15, where it said -18); JS8Call's scale still differs.
 - Firmware build: queued (`fw js8-slow`), result not known.
+- **Second job (js8-slow-2), running record:** sec-fixes-1 merged (33a9b140f); one reply a decode (5bff89493); frames joined by offset and time (the commit before this one). Next: the review's smaller ones (echo loop, overflow, blank "to", 400 MHz), tests for its three mutations, the gain table again.
