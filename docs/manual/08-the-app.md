@@ -7,7 +7,7 @@ There is one app page, `web/`, and it comes two ways: opened in your browser fro
 | Web app, in Chrome, Chromium or Edge | built. Its start-up error in test.10 was fixed in test.11. Whether test.11's web app was run on a radio is not known. The pages are tested against the demo radio and in a stand-in page. |
 | Web app in Firefox 151 or later | built; untested |
 | Desktop app on Linux (`.deb`, AppImage) | works. Connecting, the "allow control?" question and control were seen on a radio, and so was the update from it (6 and 7 Dec 2026). Its other pages are built, not seen. |
-| Desktop app on Windows | later. The build isn't scheduled, and the Windows start script has not been tried. |
+| Desktop app on Windows (`-setup.exe`, `.msi`) | to try. Built by GitHub from the same source and not signed, so expect a warning from Windows. Not tried on Windows yet, and neither is the Windows start script. |
 | Desktop app on Mac | later. Last priority; nothing is built or signed. |
 | Safari, iPhone, iPad, Firefox on Android | later. These browsers have no Web Serial. The plan is for them to reach the radio through a LAN page the radio serves, which is not built. |
 | Android app | later |
@@ -40,7 +40,7 @@ Connect radio works only on a radio running OpenPMR. With the stock firmware the
 
 ## Back up the stock radio
 
-Since test.11, built (pull request #161): the page can read a radio still on the stock firmware, over its USB-C port, into a backup file. It reads the model, the region, 30 audio, receive and CW settings, and all 1000 channels (frequencies, modes, tones, the first 12 letters of each name and the DMR fields). It only reads. Before you start, turn SET › TX-EN off on the radio, and any setting that lets the serial port's RTS line key PTT: opening a port can raise RTS for a moment, and the page sets RTS low as soon as the port opens. Open a saved backup from the same section. Whether this has been tried on a stock radio is not known.
+New in test.13, built (pull request #161): the page can read a radio still on the stock firmware, over its USB-C port, into a backup file. It reads the model, the region, 30 audio, receive and CW settings, and all 1000 channels (frequencies, modes, tones, the first 12 letters of each name and the DMR fields). It only reads. Before you start, turn SET › TX-EN off on the radio, and any setting that lets the serial port's RTS line key PTT: opening a port can raise RTS for a moment, and the page sets RTS low as soon as the port opens. Open a saved backup from the same section. Whether this has been tried on a stock radio is not known.
 
 Writing a backup back to a stock radio is later: planned, not built.
 
@@ -77,7 +77,7 @@ After an update, the app can show one "did not answer HELLO" line before it conn
 
 Keys in the web page: Space held transmits; the up and down arrows tune one step; left and right make the step smaller or larger; M and F pick the next mode and filter; G types a frequency (7.074 is MHz, 7074 is kHz); C asks for control; Esc stops whatever is sending, from any box. Space keys only while no button, key, link or box has focus. <!-- TX -->
 
-The transmit button names what is sending and is its one stop: Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms the stop; when it doesn't within 3 s, the page says the stop was not confirmed. Olivia, RTTY and PSK stay on the button until the radio stops keying their text. The CW stop clears the radio's keyer with or without control. <!-- TX -->
+The transmit button names what is sending and is its one stop: Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms the stop; when it doesn't within 3 s, the page says the stop was not confirmed. It stops what you send from the app: a beacon, VOX or A-CALL already sending is stopped with PTT on the radio, and so is a send the radio took over a second to answer. Olivia, RTTY and PSK stay on the button until the radio stops keying their text. The CW stop clears the radio's keyer with or without control. <!-- TX -->
 
 Not released yet: when something this page didn't start has the radio transmitting, the button says "Keyed elsewhere. Stop". Its Stop ends an A-CALL slot, an APRS packet, VOX, and text another program or link is sending. In A-CALL's pause between two calls the button says "Hold to transmit": press Esc to end it. With VOX on, a Stop while the radio transmits, or just after VOX sent, locks VOX until you turn it off and on again. A Stop can't end the radio's own PTT or a CW beacon that wasn't started from the app. If the radio stays keyed, the page says "Still keyed: stop it at the radio": stop it there. <!-- TX -->
 
@@ -99,11 +99,11 @@ Gap: which pages were checked on a real radio, beyond connecting, control, setti
 
 In open pull requests, not in any build:
 
-- The app reconnecting by itself after a replug (pull request #95), and the front panel's main button only, with pointer capture and a let-go when the panel is hidden (#99).
-- The front panel drawn from a table by model and variant (#81).
 - A refused client too small for a receive-audio frame, and the audio pausing during a flash backup (#96).
 
-<!-- source: pull requests #81, #95, #96, #99 -->
+New in test.13: the app reconnects by itself when you plug the radio back in (#95), and the front panel answers the main button only, drawn from a table by model and variant (#99, #81).
+
+<!-- source: pull requests #81, #95, #96, #99, CHANGELOG.md -->
 
 ## Save a report for the developers
 

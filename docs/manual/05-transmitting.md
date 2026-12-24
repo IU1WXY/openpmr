@@ -46,30 +46,30 @@ Gap: the outer limits of Wide open ("TX off: outside wide open") aren't given in
 
 Steps 26 to 30 go past the stock's full drive. Where the board's drive table allows it, each step above 25 adds drive by the same rule as the steps below it, and step 30 is 1.2 times step 25's drive. On a band where step 25 is already at the table's cap they add nothing. On the other board variants the radio holds the step at 25 and the screen shows "PA H 25 (30)" with the power marked modified. Which of these your radio does is not known from the code alone. The SWR trip, the watt protection, the PA temperature limit, the TX timer, TX lock and TX range read no step, so they hold at 26 to 30 as at any other. The stock's CAT apps set power with command 0x28 (0 to 100), and that reaches steps 1 to 25 only, so an app can't put the radio in the red steps by mistake; set 26 to 30 on the radio or in the OpenPMR app. They have been measured on one radio only, on 40 m and 20 m, with an FM carrier at 13.8 V, before FM was held at 25: 23.3 W on 40 m and 18.9 W on 20 m at step 30, against 20.0 and 18.1 W at step 25, with every harmonic at least 45 dB below the carrier. On other bands, and in the modes that have these steps now, they are untested. They wait on a harmonics check before 1.0. <!-- TX -->
 
-Power range 1 now runs to step 25, the stock's full drive, as range 0 does (merged after test.11, in the CHANGELOG's "Not released yet" section). Before, a radio on range 1 stopped rising at step 12. Read this before you update: a range 1 radio left at step 13 to 25, a channel stored with such a step, or a tune set to "as TX power" gets the higher power at the first key-up. On 16 Dec 2026, FM into a tuned antenna on a test radio, the watt meter read 1.8 W at step 12 and 23 W at step 25 on 40 m, and 2 W and 22 W on 20 m (`docs/reports/power-steps-16dec.md`). Before your first key-up after this update, set the power step low, and use a load and a supply good for full power. Not tried on the radio. <!-- TX -->
+Power range 1 now runs to step 25, the stock's full drive, as range 0 does (new in test.13). Before, a radio on range 1 stopped rising at step 12. Read this before you update: a range 1 radio left at step 13 to 25, a channel stored with such a step, or a tune set to "as TX power" gets the higher power at the first key-up. On 16 Dec 2026, FM into a tuned antenna on a test radio, the watt meter read 1.8 W at step 12 and 23 W at step 25 on 40 m, and 2 W and 22 W on 20 m (`docs/reports/power-steps-16dec.md`). Before your first key-up after this update, set the power step low, and use a load and a supply good for full power. Not tried on the radio. <!-- TX -->
 
-Since test.11: a per-unit power table that turns a figure in watts into a drive step (pull request #53), built. Coming, in open pull requests and not in any build: one power setting in watts, from that table (pull request #66), and 80 m held to about 20 W at the top step (pull request #50). <!-- TX -->
+New in test.13: a per-unit power table that turns a figure in watts into a drive step (pull request #53), one power setting in watts from that table (pull request #66), and 80 m held to about 20 W at the top step (pull request #50). <!-- TX -->
 
 <!-- source: development/hidden-settings.md, docs/public/release-notes-test11.md, README.md, pull request #53 -->
 
 ## Power meter scale
 
-On 15 Dec 2026, FM on 40 m at step 25 put 23 to 25 W into an antenna by an outside meter while the radio's own meter read about 1 W. The radio's meter reads far low. The watt limit does not wait for the scale: it takes the larger of the shown watts and 14.12 times the unscaled reading (the stock firmware's own factor), so at 100 % it already acts near the limit you set, even though the shown watts stay low. A scale set too high can make it act sooner, never later (`firmware/meters/meters.h`, `METERS_LIMIT_X100`; the code notes that the factor has not been measured on the PMR-171). A tester reported that on 40 m a 21 W limit tripped at about 22 W. The scale never changes the SWR, so it doesn't change the SWR trip. What it fixes is the radio's own power reading. <!-- TX -->
+The watts the radio shows come from a curve measured on one PMR-171, where they were within -5 to +6 % of an outside meter from 1 W up, on nine bands. It isn't checked on a second radio, so yours may differ. In test.11 the reading was far too low: 23 to 25 W on an outside meter showed as about 1 W. A scale you set for test.11 isn't kept, because it would multiply the new curve. The watt limit takes the larger of the shown watts and 14.12 times the stock's own reading (the stock firmware's own factor), so a scale set too high can make it act sooner, never later (`firmware/meters/meters.h`, `METERS_LIMIT_X100`). The scale never changes the SWR, so it doesn't change the SWR trip. <!-- TX -->
 
-Power meter scale (Settings › Transmit) runs 50 to 5000 % and starts at 100. It scales the forward and reflected power the radio shows, and the shown watts the watt limit also reads. The SWR is the same at any scale. To set it, you need an outside wattmeter between the radio and the antenna:
+Power meter scale (Settings › Transmit) runs 50 to 5000 % and starts at 100. It is a trim on that curve: leave it at 100 unless an outside meter tells you otherwise. It scales the power the radio shows, and the shown watts the watt limit also reads. To set it, you need an outside wattmeter between the radio and the antenna:
 
 1. On 40 m, in FM, with TX lock off and Low power on (Settings › Transmit), key up for 3 s at steps 5, 10, 15 and 25. Note the outside watts and the radio's reading each time.
 2. Divide the outside watts by the radio's reading at each step.
-3. If the four agree within 10 %, set Power meter scale to their mean times 100, to the nearest 10. 23 W against 1.0 W gives 2300.
+3. If the four agree within 10 %, set Power meter scale to their mean times 100, to the nearest 10. 11.0 W against 10.0 W gives 110.
 4. If they don't agree, leave it at 100 and report the pairs.
 
 Don't go above what your antenna and your meter are rated for. <!-- TX -->
 
-On test.11 a high scale has a side effect: it also lowers the floors under which the radio treats its readings as noise, so at low steps noise can read as a high SWR and trip the SWR protection, even into a good load. The fix, pull request #30, is merged since test.11 and built, not seen on a radio. <!-- TX -->
+On test.11 a high scale had a side effect: it also lowered the floors under which the radio treats its readings as noise, so at low steps noise can read as a high SWR and trip the SWR protection, even into a good load. test.13 fixes it (pull request #30), built, not seen on a radio. <!-- TX -->
 
-Known: the radio showed no SWR where an outside tuner's meter read 1.9, and the scale doesn't change SWR. Don't rely on the radio's SWR trip yet. CW gave about 10 W where FM gave 23 to 25 W at the same step. The cause isn't found. <!-- TX -->
+Known: the radio's SWR reads high into a good load, and on test.11 it showed none where an outside tuner's meter read 1.9. The scale doesn't change SWR. Don't rely on the radio's SWR trip yet. In test.11, CW gave about 10 W where FM gave 23 to 25 W at the same step; test.13's CW has about the same power as FM (pull request #130). <!-- TX -->
 
-Coming, in open pull requests and not in any build: the HF correction curve for the forward meter (#107), the power average restarting at each key-up (#163), the shown forward watts worked from counts on a bench fit (#198), and a report on where the reflected offset on HF comes from (#150). <!-- TX -->
+New in test.13: the shown forward watts come from a curve measured on one PMR-171 (#198), and the power average restarts at each key-up (#163). Why the reflected reading has an offset on HF is still open (issue #150). <!-- TX -->
 
 <!-- source: README.md, docs/public/release-notes-test11.md -->
 
@@ -77,11 +77,10 @@ Coming, in open pull requests and not in any build: the HF correction curve for 
 
 Never key up without an antenna or a dummy load connected. A dummy load rated for the power is the safest load for your first test. Use an antenna matched for the band, a clear frequency, and be ready to stop. <!-- TX -->
 
-On test.11: <!-- TX -->
+On test.13: <!-- TX -->
 
-- Don't key FM on 10 m from 28 MHz up. There a low step can put out far more than it asks: step 1 gave 21 W on 10 m FM on 16 Dec 2026, on a build after test.11 without the fix (`docs/reports/power-steps-16dec.md`), and 14.7 W on 28.500 MHz FM on 20 Dec 2026 (the test.12 release notes). Both are in issue #15. Pull request #36, merged since test.11, fixes it only in part: the power loop stops at the step's share of the band's level, but a key-up still starts at the loop's lowest level, and on a tester's radio that gave more than 6.5 W at step 1 from the first cycle. Until that is fixed too, expect several watts at any step on FM from 28 MHz; from the code, 6 m FM starts the same way. <!-- TX -->
-- A recalled channel can come up in another mode than the one saved. Check the mode on the screen before you transmit on a channel. It is fixed since test.11 (#98), not in that build: a channel comes back in its own saved mode. <!-- TX -->
-- On test.11 a tune on FM from 28 MHz keys as plain FM, whichever tune it is: the tune carrier, the SWR sweep or the tuner. Pull request #191, merged since test.11 and not in that build, refuses every such tune ("TX off: FM >28 MHz not known"); it is tested on a computer. <!-- TX -->
+- FM on 10 m from 28 MHz puts out about 15 W or more at any step, and in any mode there the radio can also send weaker signals far from your frequency ([known issues](../known-issues.md), 4). On 6 m it sends some too. Test.13 refuses TX on both unless you allow it: see TX range and region, above. <!-- TX -->
+- The radio's own tuner refuses a tune in FM at 2.5 kHz deviation from 28 MHz. <!-- TX -->
 - Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 
 1. In the PA key's Power panel turn Low power on and set the power step to 1, set Tune power (Settings › Transmit) to step 1 (not "as TX power"), and switch the TX timer on at 40 to 60 s. Then turn TX lock off. Step 1 is not low power in FM on 10 m: on a second test radio 10 m FM gave about 14.5 W at step 5 with the FM power loop already at its lowest level, and steps 1 and 2 use that same level, so a first 10 m FM key-up can be about 15 W: have an antenna and a meter ready for that. <!-- TX -->
@@ -169,9 +168,9 @@ Holding `.` no longer sends a carrier. Holding TUNE starts a tune, which does: s
 
 ## The radio's own tuner
 
-A short press of TUNE switches the tuner on and off ("Tuner on", "Tuner off"). The T icon shows the state. Holding TUNE, in builds after test.11, recalls the band's stored match if there is one (no carrier); otherwise it starts a tune at the band's tune step, or at the lowest power step when the band has none, and says which ("Tuning at tune step: TUNE stops" or "Tuning, lowest power: TUNE stops"). Any press of TUNE stops a tune, and so does PTT off from a program or the app. With the tuner on, Auto tune at SWR, once set, starts a tune the same way after a TX that reads above that SWR, and says "Auto tune at tune step: TUNE stops" or "Auto tune, lowest power: TUNE stops". On 23 Dec 2026 a long search moved the relays on a second radio, into a 50 ohm load on 40 and 20 m (measured by @aramder). It hasn't matched an antenna yet, so on HF use an external tuner or a band your antenna already matches. Builds up to test.11 hold the tune off and say "Tune held off: relays untested". <!-- TX -->
+A short press of TUNE switches the tuner on and off ("Tuner on", "Tuner off"). The T icon shows the state. Holding TUNE, from test.13, recalls the band's stored match if there is one (no carrier); otherwise it starts a tune at the band's tune step, or at the lowest power step when the band has none, and says which ("Tuning at tune step: TUNE stops" or "Tuning, lowest power: TUNE stops"). Any press of TUNE stops a tune, and so does PTT off from a program or the app. With the tuner on, Auto tune at SWR, once set, starts a tune the same way after a TX that reads above that SWR, and says "Auto tune at tune step: TUNE stops" or "Auto tune, lowest power: TUNE stops". On 23 Dec 2026 a long search moved the relays on a second radio, into a 50 ohm load on 40 and 20 m (measured by @aramder). It hasn't matched an antenna yet, so on HF use an external tuner or a band your antenna already matches. Builds up to test.11 hold the tune off and say "Tune held off: relays untested". <!-- TX -->
 
-Since test.11, built: the tuner's bypass and sides follow the stock's wanted positions, not its latched copy (pull request #124); the relays driven in the radio's image (#113, in #133); tuning at the band's tune step (#133), by the TX frequency, with no key-up while a relay moves (#104, in #175); a tune's time stop keeping its best set (#138); auto tune starting only from a reading of at least 0.25 W forward (#135) and from SWR readings that stay high, not from one (#168); auto tune at SWR 2.0 by default, so a short TUNE press arms it, and never after a transmission keyed by CAT, the app, a digital mode or the beacon (a computer on the mic jack, keyed by its PTT line, counts as you), and the strip shows AT instead of T while auto tune is armed (#233); and the saved matches listed and cleared over the link (#115). <!-- TX -->
+New in test.13, built: the tuner's bypass and sides follow the stock's wanted positions, not its latched copy (pull request #124); the relays driven in the radio's image (#113, in #133); tuning at the band's tune step (#133), by the TX frequency, with no key-up while a relay moves (#104, in #175); a tune's time stop keeping its best set (#138); auto tune starting only from a reading of at least 0.25 W forward (#135) and from SWR readings that stay high, not from one (#168); auto tune at SWR 2.0 by default, so a short TUNE press arms it, and never after a transmission keyed by CAT, the app, a digital mode or the beacon (a computer on the mic jack, keyed by its PTT line, counts as you), and the strip shows AT instead of T while auto tune is armed (#233); and the saved matches listed and cleared over the link (#115). <!-- TX -->
 
 <!-- source: docs/tester-guide.md, README.md -->
 
@@ -192,13 +191,13 @@ If it ends with "No SWR read at step 5, 40m", nothing gave enough power for a re
 | What | State |
 |---|---|
 | FM and USB on 40 m | works, by the radio's own meter in test.9 (9 Dec 2026), and FM at step 25 on 15 Dec 2026 |
-| CW | about 10 W at step 25 on an earlier build on 15 Dec 2026; test.11 no longer refuses CW key-ups and puts the carrier where the stock firmware does, not yet seen <!-- TX --> |
+| CW | about 10 W at step 25 on an earlier build on 15 Dec 2026; with the change in test.13, 16.7, 18.7 and 15.1 W on 80, 40 and 20 m on a second radio <!-- TX --> |
 | SSB at full power | measured on a second test radio on 20 Dec 2026: 11.5 to 19.1 W at step 25 on nine HF bands at 12.0 V, USB with a tone; whether it goes out on the right sideband isn't checked on a receiver <!-- TX --> |
 | FM and CW at step 25, 160 m to 10 m | works on a build after test.11 (16 Dec 2026), by an outside meter through an outside tuner: FM 14 to 27 W, CW 4 to 22 W. On 30 m and 15 m the tuner couldn't tune for CW, so those two CW readings may not be the radio's output <!-- TX --> |
 | The sub-tone on 10 m from 28 MHz, DIGI | built, not checked <!-- TX --> |
 | 2 m and 70 cm | refused with a reason; VHF and UHF TX come after the power meter work <!-- TX --> |
 | Transmitting while hopping | refused <!-- TX --> |
-| The tuner | built, relays driven in builds after test.11; no relay seen to move on a radio |
+| The tuner | built; its relays have moved on one radio, into a load, and it hasn't matched an antenna yet |
 | FT8 and FT4, JS8 (from the app or the radio's own keys), WSPR, Olivia, A-CALL | built, not tried on air <!-- TX --> |
 
 <!-- source: README.md, docs/public/release-notes-test11.md, docs/reports/power-run-16dec.md, docs/reports/tune-fm28.md, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_cat_glue.c -->
@@ -211,12 +210,12 @@ If it ends with "No SWR read at step 5, 40m", nothing gave enough power for a re
 | Custom regions | later |
 | Power as steps 1 to 25 | works in part: seen on 40 m FM, and SSB by step on nine HF bands on a second test radio; steps aren't watts |
 | Power steps 26 to 30 | measured on 40 m and 20 m with a carrier; other bands and modes not tried on a radio <!-- TX --> |
-| Power in watts | coming (#66) |
-| Power meter scale | built; the radio's own meter still reads far low until you set it |
+| Power in watts | built, for bands whose power table you have filled in; not tried on a radio |
+| Power meter scale | built; the watts come from a curve measured on one PMR-171, within -5 to +6 % of an outside meter there from 1 W up, and yours may differ |
 | FM and CW on every HF ham band, 160 m to 10 m | works in part, 16 Dec 2026, by an outside meter; CW on 30 m and 15 m unclear |
 | AM, DIGI at full power | built, not measured |
 | VHF and UHF TX | not yet: refused with a reason, after the power meter work |
-| The radio's own tuner | built, not tried: relays driven, none seen to move on a radio |
+| The radio's own tuner | built; its relays have moved on one radio, into a load, and it hasn't matched an antenna yet |
 | The tune carrier | built |
 | Transmitting while hopping | not yet: refused |
 | A-CALL, FT8 CQ, PTT by RTS | built |

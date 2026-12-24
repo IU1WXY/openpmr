@@ -810,6 +810,7 @@ void Pmr171Keyer_PlayStop(void) {}
 void Pmr171Keyer_Stop(void) {}
 int Pmr171Keyer_Send(unsigned slot, unsigned loop) { (void)slot; (void)loop; return KEYER_EBAD; }
 uint8_t Pmr171Bt_Family(void) { pmr171_bt_music_vol = 9; return 2; }
+void Pmr171Cat_CalDrop(const volatile void *cell) { (void)cell; }   /* cat-cal-fields: no CAT here, so no value held */
 void Pmr171Cat_SetSplit(int on) { (void)on; }   /* dead-keys: the SPLIT key calls it (pmr171_cat_glue.c); a no-op here, no scene presses SPLIT */
 
 uint16_t pmr171_meter_scale = 100;   /* tx-meter */

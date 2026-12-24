@@ -16,6 +16,9 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch);
 /* The battery and NTC reads on the meters' cadence (meters_tick: every 80 ms), called each
  * main-loop tick with HAL_GetTick() before the TX protection's: pwmt.voltage in 10 mV; true when it changed. */
 int Pmr171Meters_Tick(uint32_t ms);
+/* The same reading for the checks (TX protection, firmware update): by the saved voltmeter calibration, while
+ * pwmt.voltage, the one shown, follows CAT 0x63's too. In 10 mV, 0 before the first reading. */
+uint32_t Pmr171Meters_Supply10mv(void);
 /* RadioManagement_UpdatePowerAndVSWR on this board: the swrm readings. */
 int Pmr171Meters_UpdatePowerAndVSWR(void);
 /* meter-reads: forward or reflected reads failing in a row (meters_pwr_failing) */
