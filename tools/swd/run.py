@@ -277,6 +277,7 @@ SPANS = {"14": (0x08000000 + 14 * 0x20000, 0x20000, "sector14.bin", "sector 14",
          "10-13": (STORE_LO, STORE_W_HI - STORE_LO, "sectors10-13.bin", "sectors 10-13", "s10-13")}
 # restore-store: what it writes, and the command a failure names (--from sets both)
 _STORE_RESTORE = {"cmd": "restore-store --write", "what": "stock stores (sectors 10-13) restored"}
+_APP_RESTORE = {"cmd": "restore-app --write"}   # with --keep-10-11: names the flag
 _BOOT_AGAIN = {"cmd": "flash-boot-test ELF --write"}   # with --from: names the file
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
@@ -2737,6 +2738,7 @@ def prepare(args, tmp, dry_run):
             if not ctx["keep"]:
                 raise Refused("the backup's app goes on into sectors 10-11: --keep-10-11 would leave only part of it")
             img = img[:APP_HI - APP_LO]
+            _APP_RESTORE["cmd"] = "restore-app --keep-10-11 --write"
         else:                                  # layout-11: 10-11 may hold the only copy of an older build's settings
             ctx["room"] = [os.path.join(tmp, "room-%d.bin" % n) for n in range(10, 14)]
     elif row == "restore-store":  # the config and channel stores our image writes
@@ -4597,7 +4599,8 @@ POWER_CYCLE = ("power the radio off and on now: the IWDG a fault started keeps r
 
 def again(row):
     return (_BOOT_AGAIN["cmd"] if row == "flash-boot-test" else
-            _STORE_RESTORE["cmd"] if row == "restore-store" else row + " --write")
+            _STORE_RESTORE["cmd"] if row == "restore-store" else
+            _APP_RESTORE["cmd"] if row == "restore-app" else row + " --write")
 
 
 def app_in_9(backup):
@@ -4619,9 +4622,9 @@ def restores(chunks, backup=None):
 
 
 def todo(row, chunks, backup=None):
-    """The restores to name after a failure: restore-all redoes itself."""
+    """The restores to name after a failure: restore-all and restore-app redo themselves."""
     secs, t = restores(chunks, backup)
-    return secs, (["restore-all --write"] if row == "restore-all" else t)
+    return secs, ([again(row)] if row in ("restore-all", "restore-app") else t)
 
 
 def landed(ctx, out):

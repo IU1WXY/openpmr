@@ -3998,6 +3998,20 @@ def test_restore_app_keeps_10_and_11_when_told(rig):
     assert p.returncode == 2 and "only restore-app takes --keep-10-11" in p.stdout, p.stdout
 
 
+@pytest.mark.parametrize("flag", [[], ["--keep-10-11"]], ids=["whole", "keep"])
+@pytest.mark.parametrize("fail", ["flash write_image", "watchdog"])
+def test_a_failed_restore_app_names_itself(rig, flag, fail):
+    was = unmoved_radio(rig, True)
+    if not flag:                       # nothing to keep: the whole restore goes on, and its first part fails
+        rig.flash.write_bytes(was[:10 * SEC] + 2 * BLANK + was[12 * SEC:])
+    if fail == "watchdog":
+        rig.mem["words"][RSR] = 0x04000000
+    else:
+        rig.env["STANDIN_FAIL_AT"] = fail
+    p = rig.run("restore-app", "--write", *flag)
+    assert p.returncode == 3 and "run " + " ".join(["restore-app"] + flag + ["--write"]) in p.stdout, p.stdout
+
+
 def test_restore_app_keep_refused_when_the_backup_goes_past_9(rig):
     was = unmoved_radio(rig, False)
     p = rig.run("restore-app", "--keep-10-11", "--write")
