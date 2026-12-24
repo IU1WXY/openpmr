@@ -110,6 +110,17 @@
     return (m.length ? ' Left out: ' + names(m) + (one ? '. This setting has' : '. These settings have') + ' moved since this file was saved; set ' + (one ? 'it' : 'them') + ' by hand.' : '') +
       (plan.refused.length ? ' Refused, as the file says one thing and holds another: ' + names(plan.refused) + '. Don\'t trust a file that does this.' : '');
   }
+  // What a restore did, for the page. A Crypt row left out for want of its tick is named.
+  function restored(r) {
+    const n = r.skipped - r.crypt.length;
+    return 'Set ' + r.done + (n ? '; left ' + n + (n === 1 ? ' TX setting as it was' : ' TX settings as they were') : '') +
+      (r.crypt.length ? '; not ticked, so not changed: ' + r.crypt.join(', ') : '') +
+      (r.held.length ? '; the radio holds another value: ' + r.held.map(x => x.label + ' ' + x.text).join(', ') : '') +
+      (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.';
+  }
+  // Crypt going off, or its key slot changing (by the radio's label): the next transmission would go out in clear, or
+  // under another key. Crypt coming on is neither.
+  const CRYPT = new Map([['crypt', (v, now) => !v && !!now], ['key slot', (v, now) => v !== now], ['crypt key', (v, now) => v !== now]]);
   // The settings that let the radio transmit by itself or on another program's word, by the radio's label: whether a
   // change from now to v lets it do so, or do so more often. Most have no TX flag, so that turning them off is never
   // held up while transmitting (settings.c). JS8's automatic replies are not a setting: the JS8 view turns them on.
@@ -360,12 +371,14 @@
     // beacon on or more often. It is taken as a TX setting, with a tick of its own.
     // vox: VOX is on, or the file turns it on.
     startsTx(i, value, vox) { const f = STARTS_TX.get(String(i.label).toLowerCase()); return !!f && f(value, i.value.value, vox); }
+    changesCrypt(i, value) { const f = CRYPT.get(String(i.label).toLowerCase()); return !!f && f(value, i.value.value); }
     voxIn(list) {
       const isVox = i => !!i && ['vox', 'vox_en'].includes(String(i.label).toLowerCase());
       return this.items.some(i => isVox(i) && i.value && !!i.value.value) || list.some(s0 => { const s = this.alias(s0); return isVox(this.match(s)) && Number(s.value) !== 0; });
     }
-    // What a restore would change: [{ item, label, before, after, tx, auto, restart }], after the value that is sent as
-    // the radio words it, never the file's words; auto, one that can transmit by itself; items this radio lacks in
+    // What a restore would change: [{ item, label, before, after, tx, own, auto, crypt, restart }], after the value that is
+    // sent as the radio words it, never the file's words; tx, one that waits for a tick; own, for a tick of its own: auto,
+    // one that can transmit by itself, or crypt, Crypt going off or changing its key; items this radio lacks in
     // missing; rows numbered otherwise in the file's version in moved; rows whose words and value disagree in refused.
     // A version 1 setting whose UHSDR item went with the table, as the table's row (V1); else as it came.
     // By its old name even when a row has the same one now: Hop start was in Hz there, and is in kHz.
@@ -382,7 +395,7 @@
         if (!i || !valued(i) || !i.value || texted(i) !== (s.kind === 6)) { missing.push(s); continue; }
         if (texted(i)) {
           const now = rowText(i), text = String(s.text || '');
-          if (now !== text) out.push({ item: i.item, label: this.path(i), before: now || 'empty', after: text || 'empty', settext: text, tx: i.tx, auto: false, restart: i.restart });
+          if (now !== text) out.push({ item: i.item, label: this.path(i), before: now || 'empty', after: text || 'empty', settext: text, tx: i.tx, own: false, auto: false, crypt: false, restart: i.restart });
           continue;
         }
         const n = typeof s.value === 'string' && s.value.trim() !== '' ? Number(s.value) : s.value;
@@ -397,17 +410,17 @@
         const lo = i.value.min, hi = i.value.max, v = n < lo ? lo : n > hi ? hi : n;
         const to = v === n ? null : i.kind === 1 && i.desc && i.desc.choices && i.desc.choices[v - lo] !== undefined ? i.desc.choices[v - lo] : String(numberOf(i, v));
         if (to !== null) clamped.push({ item: i.item, label: this.path(i), saved: String(numberOf(i, n)), to, change: i.value.value !== v });
-        const auto = this.startsTx(i, v, vox), after = wordsOf(i, v);
-        if (i.value.value !== v) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + v : after, value: v, clamped: to, tx: i.tx || auto, auto, restart: i.restart });
+        const auto = this.startsTx(i, v, vox), crypt = this.changesCrypt(i, v), own = auto || crypt, after = wordsOf(i, v);
+        if (i.value.value !== v) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + v : after, value: v, clamped: to, tx: i.tx || own, own, auto, crypt, restart: i.restart });
       }
       return { changes: out, missing, clamped, refused, moved };
     }
-    // Sets each change; TX-related ones only when withTx, or withTx(change) when it is a function. Returns { done, skipped, errors: [{ label, error }],
-    // held: [{ label, text }] }: held, a value the radio took as another (the range moved since the plan), and what it holds.
+    // Sets each change; TX-related ones only when withTx, or withTx(change) when it is a function. Returns { done, skipped, crypt, errors: [{ label, error }],
+    // held: [{ label, text }] }: crypt, the names of the Crypt rows among the skipped; held, a value the radio took as another (the range moved since the plan), and what it holds.
     async restore(session, plan, withTx) {
-      const r = { done: 0, skipped: 0, errors: [], held: [] };
+      const r = { done: 0, skipped: 0, crypt: [], errors: [], held: [] };
       for (const c of plan.changes) {
-        if (c.tx && !(typeof withTx === 'function' ? withTx(c) : withTx)) { r.skipped++; continue; }
+        if (c.tx && !(typeof withTx === 'function' ? withTx(c) : withTx)) { r.skipped++; if (c.crypt) r.crypt.push(String(c.label).split(' / ').pop()); continue; }
         try {
           const i = await (c.settext === undefined ? this.set(session, c.item, c.value) : this.setText(session, c.item, c.settext));
           if (c.settext === undefined && i && i.value && i.value.value !== c.value) r.held.push({ label: c.label, text: i.value.text }); else r.done++;
@@ -592,7 +605,7 @@
     follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
   }
 
-  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut };
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, restored };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

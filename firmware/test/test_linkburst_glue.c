@@ -50,6 +50,7 @@ static struct { uint8_t link, ended; } bt = { .link = 1 };   /* btmod: a serial 
 static uint8_t link_was = 1;
 static int Pmr171Oproto_BtHold(void) { return set_port == &ports[1] || ports[1].work >= MW_PASS_FRAMES; }
 static void bt_rx(void *b, const uint8_t *c, size_t n, uint32_t now) { (void)b; P = &ports[1]; oproto_link_rx(&P->link, c, n, now); }
+static void line_check(void) { }
 static void bt_drain(uint32_t now)
 {
 #include BT_LOOP

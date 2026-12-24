@@ -164,6 +164,14 @@ void bt_link_lost(bt_t *b)
     bt_mic_drop(b);
 }
 
+void bt_line_error(bt_t *b) { b->near = BT_NEAR_BYTES; }
+
+void bt_line_broken(bt_t *b)
+{
+    bt_mic_drop(b);
+    b->ended = 1;              /* the link flag stays: the module may well still be connected */
+}
+
 int bt_mic_asking(const bt_t *b) { return b->mic_ok == BT_MIC_ASKED; }
 
 void bt_mic_shown(bt_t *b, uint32_t now)
@@ -459,10 +467,29 @@ static int link_line(uint8_t *at, const char *s, uint8_t c)
     return 1;
 }
 
+/* 1 when the bytes so far end in s with one byte of it wrong or missing */
+static int near_line(const uint8_t *last, const char *s)
+{
+    const int n = (int)strlen(s);
+    int k = 0, m;              /* from the end: k bytes right, then the odd one */
+    while (k < n && last[-k] == (uint8_t)s[n - 1 - k])
+        k++;
+    for (m = k + 1; m < n && last[-m] == (uint8_t)s[n - 1 - m]; m++) ;
+    if (m >= n)
+        return 1;              /* one wrong */
+    for (m = k; m < n - 1 && last[-m] == (uint8_t)s[n - 2 - m]; m++) ;
+    return k > 0 && m == n - 1;    /* one missing; the last one missing is one wrong, at the byte behind it */
+}
+
 static void link_scan(bt_t *b, uint8_t c)
 {
+    const unsigned top = sizeof b->tail - 1u;
+    memmove(b->tail, b->tail + 1, top);
+    b->tail[top] = c;
+    const int near = b->near && b->near--;
     for (unsigned i = 0; i < sizeof link_lines / sizeof link_lines[0]; i++)
-        if (link_line(&b->line_at[i], link_lines[i].s, c)) {
+        if (link_line(&b->line_at[i], link_lines[i].s, c) || (near && near_line(&b->tail[top], link_lines[i].s))) {
+            memset(b->tail, 0, sizeof b->tail);
             bt_mic_drop(b);
             b->link = link_lines[i].link;
             b->ended = 1;

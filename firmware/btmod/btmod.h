@@ -43,6 +43,7 @@ enum bt_family {
 #define BT_MIC_PROMPT_MS 60000u /* an unanswered prompt refuses                  */
 #define BT_MIC_GUARD_MS  300u   /* a key press must begin this long after the drawing */
 #define BT_MIC_REFUSE_MS 10000u /* after a refusal, presses are dropped this long */
+#define BT_NEAR_BYTES    600u   /* after an error on the line: the glue's ring (512) and a link line, whole */
 #define BT_TX_WAIT_MS    500u   /* a key-up not seen in TX by then was refused   */
 enum bt_mic_ok { BT_MIC_ASK = 0, BT_MIC_ASKED, BT_MIC_ALLOWED };
 
@@ -101,6 +102,8 @@ typedef struct {
                                   a press keys nothing until a release frame, as opctl's need_off */
     uint8_t rel_n;             /* bytes of 04 00 01 seen, in any frame           */
     uint8_t line_at[4];        /* bytes of each of the module's link lines seen, in any frame */
+    uint8_t tail[17];          /* the last bytes, as long as the longest of those lines */
+    uint16_t near;             /* bytes left in which a line with one byte wrong or lost is one too */
     uint8_t ended;             /* one of them came: what the last device keyed ends (the glue clears it) */
     uint8_t mic_ok;            /* enum bt_mic_ok: the owner's answer this connection */
     uint8_t shown, refused;    /* the prompt drawn; a refusal's window open      */
@@ -134,6 +137,12 @@ void bt_set_music_volume(bt_t *b, uint8_t v);
 int  bt_music(bt_t *b, int open);
 /* The link dropped (the glue's own sign, a line error or the port closing). */
 void bt_link_lost(bt_t *b);
+/* The UART flagged a byte (a framing error or noise), told before that byte's bt_rx. One such byte ends nothing by
+ * itself: a good link has them too. But it may have hit the module's link line, so for BT_NEAR_BYTES a line with one
+ * byte wrong or lost ends the allow as the whole line does. */
+void bt_line_error(bt_t *b);
+/* Bytes went missing uncounted, or errors came together: the link line may have been among them, so it counts as read. */
+void bt_line_broken(bt_t *b);
 
 /* The mic PTT ends and needs the owner's accept again (our protocol's Bluetooth
  * port closed by the 5 s silence rule, a new connection). */

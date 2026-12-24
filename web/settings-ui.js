@@ -174,11 +174,11 @@
     const list = $('set-plan-list');
     list.textContent = '';
     $('set-plan-tx').checked = false;   // ticked for the last file, not for this one
-    const others = plan.changes.some(c => c.tx && !c.auto);
+    const others = plan.changes.some(c => c.tx && !c.own);
     $('set-plan-tx').parentNode.hidden = !others;
     for (const c of plan.changes) {   // sec-fixes-3: a TX row has its own box, empty until ticked
       const text = c.label + ': ' + c.before + ' to ' + c.after + (c.clamped !== null && c.clamped !== undefined ? ' (moved into the radio\'s range)' : '') +
-        (c.auto ? ' (TX: can transmit by itself, or when a program asks)' : c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '');
+        (c.auto ? ' (TX: can transmit by itself, or when a program asks)' : c.crypt ? (c.value ? ' (another key for Crypt and Hop)' : ' (you will send in the clear)') : c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '');
       const li = el('li', {}, c.tx ? undefined : text);
       if (c.tx) {
         const box = el('input', { type: 'checkbox' }), lab = el('label', {}, undefined);
@@ -195,16 +195,14 @@
     $('set-plan-go').disabled = !plan.changes.length;
     $('set-plan').hidden = false;
   });
-  // every other TX row at once; one that can transmit by itself is ticked by its own box only
-  $('set-plan-tx').addEventListener('change', () => { for (const c of plan ? plan.changes : []) if (c.tx && !c.auto) { c.ticked = c.box.checked = $('set-plan-tx').checked; } });
+  // every other TX row at once; one that can transmit by itself, or turns Crypt off or changes its key, is ticked by its own box only
+  $('set-plan-tx').addEventListener('change', () => { for (const c of plan ? plan.changes : []) if (c.tx && !c.own) { c.ticked = c.box.checked = $('set-plan-tx').checked; } });
   $('set-plan-cancel').addEventListener('click', () => { $('set-plan').hidden = true; plan = null; say('Nothing was changed.'); });
   $('set-plan-go').addEventListener('click', async () => {
     if (!control()) { say('Ask for control first: a restore changes settings.'); return; }
     const r = await settings.restore(session, plan, c => !!c.ticked);
     $('set-plan').hidden = true; draw(); filter();
-    say('Set ' + r.done + (r.skipped ? '; left ' + r.skipped + ' TX settings as they were' : '') +
-      (r.held.length ? '; the radio holds another value: ' + r.held.map(x => x.label + ' ' + x.text).join(', ') : '') +
-      (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.');
+    say(S.restored(r));
   });
 
   // The front panel. A click presses the key; holding the button half a second holds it until let go. Each button
