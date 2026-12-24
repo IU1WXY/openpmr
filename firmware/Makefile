@@ -1885,7 +1885,27 @@ H7SIN_O = $(patsubst %.c,build/h7sin/%.o,$(notdir $(H7SIN)))
 FDV_SRC = $(sort $(shell grep -ho 'drivers/freedv/[A-Za-z0-9_]*\.c' $(UMCHF)/files.mak))
 FDV_O   = $(patsubst drivers/freedv/%.c,build/fdv/%.o,$(FDV_SRC))
 FDV_DEF = -DFREEDV_MODE_EN_DEFAULT=0 -DFREEDV_MODE_1600_EN=1 -DFREEDV_MODE_700D_EN=1 -DCODEC2_MODE_EN_DEFAULT=0 -DCODEC2_MODE_1300_EN=1 -DCODEC2_MODE_700C_EN=1
-test: run-armsin run-fdv
+test: run-armsin run-fdv run-romtab
+# flash-room: the tables the image builds at start against their plain sources, and the generated halves up to date
+ROMT_D    = $(UMCHF)/drivers
+ROMT_N    = $(ROMT_D)/pmr171/pmr171_romtab_names.h
+ROMT_TAPS = $(shell awk '$$2 ~ /^IQ_RX_NUM_TAPS(_HI|_LO)?$$/ && !/\/\// { printf "-D%s=%s ", $$2, $$3 }' $(ROMT_D)/audio/filters/filters.h)
+.PHONY: run-romtab
+run-romtab: build/test_romtab
+	./build/test_romtab
+	./build/test_romtab --emit | cmp - $(ROMT_D)/pmr171/pmr171_romtab_data.h
+build/romtab_plain.c: $(ROMT_D)/audio/filters/iq_rx_filter.c $(ROMT_D)/audio/filters/iq_rx_filter_am.c $(ROMT_D)/audio/audio_nr.c $(ROMT_D)/ui/lcd/ui_spectrum.c $(ROMT_N) $(ROMT_D)/pmr171/pmr171_romtab.h | build
+	{ echo "#include \"$(abspath $(ROMT_N))\""; echo "#include \"$(abspath $(filter %/arm_common_tables.c,$(H7SIN)))\""; echo "#define UHSDR_SPEC_ROM"; echo "#define _filters_h_"; \
+	  echo "#include \"$(abspath $(ROMT_D)/audio/filters/iq_rx_filter.c)\""; echo "#include \"$(abspath $(ROMT_D)/audio/filters/iq_rx_filter_am.c)\""; \
+	  awk '/const float32_t (SQRT_von_Hann_256|von_Hann_512 |von_Hann_1024 )/ && !/\/\/|extern/ { sub(/_256\[/, "_256_plain["); sub(/Hann_512 /, "Hann_512_plain "); sub(/Hann_1024 /, "Hann_1024_plain "); p = 1 } p { print } p && /};/ { p = 0 }' \
+	    $(ROMT_D)/audio/audio_nr.c $(ROMT_D)/ui/lcd/ui_spectrum.c; \
+	  echo "#include \"$(abspath $(ROMT_D)/pmr171/pmr171_romtab.h)\""; \
+	  echo "#define Y(name) const unsigned name##_n = sizeof name / 4;"; echo "#define X(name, n) Y(name)"; \
+	  echo "#define SQRT_von_Hann_256 SQRT_von_Hann_256_plain"; echo "#define von_Hann_512 von_Hann_512_plain"; echo "#define von_Hann_1024 von_Hann_1024_plain"; \
+	  echo "ROMTAB_MIRROR(X) ROMTAB_ODD(X) ROMTAB_MIRROR_B2(X) ROMTAB_REVERSED(X) ROMTAB_SINE(X)"; } > $@
+build/test_romtab: test/test_romtab.c build/romtab_plain.c $(ROMT_D)/pmr171/pmr171_romtab.c $(wildcard $(ROMT_D)/pmr171/pmr171_romtab*.h) $(filter %/arm_common_tables.c,$(H7SIN))
+	$(CC) -std=gnu11 -O1 -w -Wno-implicit-function-declaration $(ROMT_TAPS) -DARM_MATH_CM7 -D__FPU_PRESENT=1U -I$(H7DSP)/DSP/Include -I$(H7DSP)/Include -c build/romtab_plain.c -o build/romtab_plain.o
+	$(CC) $(CFLAGS) -I$(ROMT_D)/pmr171 test/test_romtab.c $(ROMT_D)/pmr171/pmr171_romtab.c build/romtab_plain.o -o $@
 .PHONY: run-armsin run-fdv
 run-armsin: build/test_armsin
 	timeout 60 ./build/test_armsin

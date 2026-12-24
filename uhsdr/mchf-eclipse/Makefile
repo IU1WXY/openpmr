@@ -293,6 +293,8 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     SRC += drivers/pmr171/pmr171_ft8_glue.c $(PMR171_FW)/sbflip/sbflip.c $(PMR171_FW)/arena/arena.c $(PMR171_FW)/ft8/fx_engine.c $(PMR171_FW)/ft8/fx_dec.c $(PMR171_FW)/ft8/fx_code.c $(PMR171_FW)/ft8/fx_ring.c $(PMR171_FW)/ft8/fx_clock.c
     SRC += drivers/pmr171/pmr171_wspr_glue.c drivers/pmr171/pmr171_wspr_ui.c $(PMR171_FW)/wspr/wspr_enc.c $(PMR171_FW)/wspr/wspr_rx.c   # WSPR receive, id 523's mode 7
     SRC += drivers/pmr171/pmr171_olivia_glue.c $(PMR171_FW)/olivia/ol_core.c $(PMR171_FW)/olivia/ol_rx.c $(PMR171_FW)/olivia/ol_tx.c $(PMR171_FW)/rsmp/rsmp.c   # Olivia and Contestia receive, id 523's mode 8; ol_tx.c unreferenced, dropped by --gc-sections
+    SRC += drivers/pmr171/pmr171_romtab.c   # tables built in ITCM at start (flash-room); the rules below drop their plain ones
+    COMPILEFLAGS += -DPMR171_ROMTAB
     SRC := $(filter-out drivers/freedv/codebooknewamp1.c,$(SRC)) drivers/pmr171/pmr171_fdv_cb.c drivers/pmr171/pmr171_fdv700.c   # FreeDV 700D's codebooks packed (tools/freedv/pack_newamp1.py), in the mode arena while it is on
     SRC += $(PMR171_FW)/ft8/fx_tx.c $(PMR171_FW)/ft8/fx_seq.c $(PMR171_FW)/ft8/fx_run.c   # the send: unreferenced in the receive-only image, so dropped by --gc-sections
     # ft8_lib: objects in build-ftl/ (the submodule tree stays clean), its own warnings off (not ours to fix)
@@ -515,6 +517,12 @@ B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_tur
 # js8_compose.c: only its text and tables are in 8-9. Its code is in bank 1, at -Os (4,328 B against 5,808), for 8-9 are full.
 ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg
 B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
+# flash-room: tables that repeat themselves are held once and built in ITCM at start (drivers/pmr171/pmr171_romtab.h).
+# Their own sources are built under other names, which nothing reads; pmr171_romtab.c without LTO, so its RAM
+# tables meet the readers' const ones by name only.
+ROMTAB_PLAIN := drivers/audio/filters/iq_rx_filter.o drivers/audio/filters/iq_rx_filter_am.o $(patsubst %.c,%.o,$(filter %/arm_common_tables.c,$(DSPLIB_SRC)))
+$(ROMTAB_PLAIN): CFLAGS += -include $(CURDIR)/drivers/pmr171/pmr171_romtab_names.h
+drivers/pmr171/pmr171_romtab.o: CFLAGS += -fno-lto -Os
 build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 	$(ECHO) "  [CC] $@ (no LTO, strings to .bank2_ro)"
 	@mkdir -p $(dir $@)
