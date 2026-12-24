@@ -169,6 +169,8 @@ int main(void)
                         unk_range(range);
                         df.tune_new = hz[f];
                         ts.dmod_mode = mine[m];
+                        /* what the link's PTT, JS8, the keyer, the tuner and the sweep ask before their request */
+                        CHECK(Pmr171TxPolicy_Check(hz[f], glue_mode(mine[m])) == TXP_REFUSED_BOARD_UNKNOWN, "%s: the policy", board[b].name);
                         refused(board[b].name, i, log);
                         presses++;
                         /* the forced one first: every real unknown board leaves the same record */

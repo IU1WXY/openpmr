@@ -23,6 +23,7 @@ int unk_start(int forced, const rfp_board_inputs_t *in, uint8_t answer);
 void unk_range(int range);                     /* 0 regional, 1 filters, 2 wide open; TX lock off */
 void unk_receive(void);                        /* the receive filters: the same on an unknown board */
 txp_result_t Pmr171TxPolicy_KeyUp(uint32_t dial_freq, uint8_t dmod_mode);
+txp_result_t Pmr171TxPolicy_Check(uint32_t dial_freq, uint8_t dmod_mode);
 int Pmr171TxPolicy_FreqOk(uint32_t dial_freq, uint8_t dmod_mode);
 int unk_mode(int usb0_cw1_fm2_digi3);          /* the policy glue's own number for the mode */
 #endif
