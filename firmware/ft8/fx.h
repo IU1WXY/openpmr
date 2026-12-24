@@ -53,7 +53,7 @@ struct fx_cfg {
     uint16_t max_candidates;
     uint8_t  ldpc_iters;
     uint8_t  min_score;      /* the Costas tones' power over the others', in tenths */
-    uint8_t  symbols;        /* soft bits over 1 symbol, and with 2 and 3 also over 3 (FT4: 4) and 2 together */
+    uint8_t  symbols;        /* 1: soft bits from one symbol at a time; 2: over 3 (FT4: 4) together too */
     uint8_t  osd;            /* ordered statistics after belief propagation: 0 off, else the order (2 at most) */
     uint8_t  passes;         /* 1: nothing is taken out of the audio */
     bool     parts;          /* fx_decode_step says FX_DECODE_PART after the first pass */

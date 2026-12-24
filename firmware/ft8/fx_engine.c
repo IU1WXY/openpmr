@@ -37,10 +37,10 @@ void fx_cfg_default(struct fx_cfg *c, enum fx_mode m, uint32_t in_rate)
     c->in_rate = in_rate;
     c->f_min = 200;
     c->f_max = 3000;
-    c->max_candidates = 250;
+    c->max_candidates = 160;
     c->ldpc_iters = 20;
     c->min_score = 17;
-    c->symbols = 3;
+    c->symbols = 2;
     c->osd = 2;
     c->passes = 4;
 }

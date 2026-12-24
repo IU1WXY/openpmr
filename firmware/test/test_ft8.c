@@ -327,7 +327,7 @@ static void test_under(void)
             float hz[2] = { 1200.0f, 1200.0f + (m ? 33.0f : 11.0f) }; int lead[2] = { 500, 620 };
             uint32_t len = make_slot((enum fx_mode)m, 12000, MSG, hz, lead, 1, 6);
             memcpy(strong, buf, sizeof(float) * len);
-            (void)make_slot((enum fx_mode)m, 12000, MSG + 1, hz + 1, lead + 1, 1, getenv("WK") ? atof(getenv("WK")) : -13);
+            (void)make_slot((enum fx_mode)m, 12000, MSG + 1, hz + 1, lead + 1, 1, -13);
             for (uint32_t i = 0; i < len; i++) buf[i] += strong[i];
             feed(e, len, 12000, 700 * (int64_t)fx_period_ms((enum fx_mode)m));
             const int n = fx_decode(e);

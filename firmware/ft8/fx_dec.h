@@ -2,9 +2,10 @@
  * The FT8 and FT4 decoder: the slot's audio is kept (complex, 3000 a second, 8 bits a part with a scale every 40 ms) and
  * each signal is read from it at its own time and frequency, then taken out of it so the ones under it show.
  *
- * The method is WSJT-X's (GPLv3, K1JT, K9AN, G4WJS and others): the search by the Costas tones a quarter symbol and half
- * a tone apart, the fine search, soft bits over 1, 2 and 3 (FT4: 1, 2 and 4) symbols together, ordered statistics after
- * belief propagation, and subtraction with more passes. The code is ours, laid out for the radio: a fixed working set in
+ * The method is WSJT-X's (GPLv3, K1JT, K9AN, G4WJS and others): the search by the Costas tones, a fine search of each
+ * candidate, soft bits over several symbols together, ordered statistics after belief propagation, and subtraction with
+ * more passes. One step is ours: as the code finds which tones are likely, they show the carrier's phase, so the frame is
+ * placed again and its bits read again against that carrier. The code is ours too, laid out for the radio: a fixed working set in
  * the mode arena and a bounded piece of work a call. docs/reports/ft8-better.md has what each step gives and costs. */
 #ifndef FX_DEC_H
 #define FX_DEC_H

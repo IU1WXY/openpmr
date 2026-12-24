@@ -36,7 +36,7 @@
 #include "pmr171_olivia_glue.h"
 #include "pmr171_wspr_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 
-#define FT8_SLICE   1u          /* decode steps a pass (fx_dec.c): a few ms each */
+#define FT8_SLICE   (4u * 480000u)   /* decode steps (fx_dec.c) go on this long a pass, CPU cycles: 4 ms, then the one under way ends */
 #define FT8_DRAIN   2048u       /* samples a pass at most: 170 ms at 12 kHz */
 #define FT8_PART    400u        /* FT8_LIST line bytes a frame */
 
@@ -596,7 +596,9 @@ void Pmr171Ft8_Tick(void)
         dec_busy = part_n < 0;
 #endif
         const uint32_t c0 = DWT->CYCCNT;
-        const int r = fx_decode_step(E, FT8_SLICE);
+        int r;
+        do r = fx_decode_step(E, 1);
+        while (r == FX_DECODE_MORE && DWT->CYCCNT - c0 < FT8_SLICE && (fx_poll(E, (int64_t)now, NULL) & FX_EV_DECODE));
         const uint32_t dc = DWT->CYCCNT - c0;
         if (dc > slice_max) slice_max = dc;
         if (r >= 0 || r == FX_DECODE_PART) {
