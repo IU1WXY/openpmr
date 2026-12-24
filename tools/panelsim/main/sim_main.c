@@ -691,10 +691,11 @@ static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of th
 }
 /* sweep-power-2: MENU in the VSWR app: what a sweep says at its start; then ended by the SWR trip two steps up at point 40, or
  * with too little power at every point, as its glue leaves it for the app's tick */
+static float sim_sweep_w;   /* over 0: a reading each step, 50 mW under step 3 and this from it on (steps) */
 static void sim_sweep_meter(void)
 {
-    const float f = Pmr171SwrSweep_Step() < 3u ? 0.05f : 0.5f;
-    Pmr171SwrSweep_Reading(f, f * 0.01f);
+    const float f = Pmr171SwrSweep_Step() < 3u ? 0.05f : sim_sweep_w;
+    Pmr171SwrSweep_Reading(f, f * 0.01f * (float)(1 + (int)(sim_ms / 100u) % 4));
 }
 static void sim_sweep_ends(const char* s)
 {
@@ -702,20 +703,33 @@ static void sim_sweep_ends(const char* s)
     pmr171_txcal.ok = 1; pmr171_txcal.range = 0;
     extern int sim_power_steps, sim_rfp_tables;
     sim_power_steps = sim_rfp_tables = 1;   /* in steps, the filter tables known: else the start is refused */
-    if (!strcmp(s, "vswrstep"))
+    const _Bool none = !strcmp(s, "vswrnone");
+    if (!strcmp(s, "vswrstep") || none)
         ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS;   /* TX Lock off, as in the tune's scenes: else the first point is refused */
     Pmr171UiApps_Key(UK_MENU, false, 0);
     if (!strcmp(s, "vswrup"))   /* TX Lock is on in the simulator: the first point is refused, and both lines say so */
         return;
     if (!strcmp(s, "vswrstep"))   /* the glue's own sweep through the radio's loop and its TX switch: 50 mW until step 3, then enough */
     {
-        for (int i = 0; i < 600 && Pmr171SwrSweep_Running() && Pmr171SwrSweep_Step() < 3u; i++) { sim_sweep_meter(); steps(1); }
-        for (int i = 0; i < 20; i++) { sim_sweep_meter(); steps(1); }
+        sim_sweep_w = 0.5f;   /* read on in every step from here, so the sweep still runs in the picture */
+        for (int i = 0; i < 600 && Pmr171SwrSweep_Running() && Pmr171SwrSweep_Step() < 3u; i++) steps(1);
+        steps(20);
         if (!Pmr171SwrSweep_Running() || Pmr171SwrSweep_Step() != 3u || ts.txrx_mode != TRX_MODE_TX)
         {
             const char* const end = Pmr171SwrSweep_EndText();
             fprintf(stderr, "vswrstep: no sweep keyed at step 3: step %u, mode %u, %s\n", Pmr171SwrSweep_Step(), ts.txrx_mode, end ? end : "running"); host_exit(2);
         }
+        return;
+    }
+    if (none)   /* the glue's own sweep too: 50 mW at every point, to its last one at the highest step it may use */
+    {
+        sim_sweep_w = 0.05f;
+        for (int i = 0; i < 20000 && Pmr171SwrSweep_Running(); i++) steps(1);
+        const sws_t* const e = Pmr171SwrSweep_State();
+        if (e->stop != SWS_STOP_DONE || !sws_none_read(e) || Pmr171SwrSweep_Step() < 2u)
+        { fprintf(stderr, "vswrnone: stop %d at step %u\n", (int)e->stop, Pmr171SwrSweep_Step()); host_exit(2); }
+        sim_sweep_w = 0.0f;
+        steps(5);
         return;
     }
     sws_t* w = (sws_t*)Pmr171SwrSweep_State();
@@ -727,13 +741,12 @@ static void sim_sweep_ends(const char* s)
     if (sws_start(w, &c, &p) != SWS_OK)
         return;
     _Bool keyed = 0;
-    const _Bool none = !strcmp(s, "vswrnone");
     uint32_t hz = c.lo_hz;
     for (int i = 0; i < 20000 && sws_running(w); i++)
     {
-        const float f = none ? 0.05f : w->rise < 2u ? 0.1f : 0.5f;
+        const float f = w->rise < 2u ? 0.1f : 0.5f;
         const sws_in_t in = { .dt_ms = 5, .keyed = keyed, .power_is_lowest = 1, .tot_s = 61, .reading = keyed, .fwd_w = f, .rev_w = f * 0.01f * (float)(w->idx + 4u),
-                              .tuned_hz = hz, .tripped = w->idx >= 40u && !none ? TXPR_VSWR_HIGH : TXPR_OK };
+                              .tuned_hz = hz, .tripped = w->idx >= 40u ? TXPR_VSWR_HIGH : TXPR_OK };
         sws_out_t o;
         sws_tick(w, &in, &o);
         if (o.freq_hz)
@@ -796,6 +809,7 @@ static void steps(int n)
     static int k;
     for (int i = 0; i < n; i++, k++)
     {
+        if (sim_sweep_w > 0.0f) sim_sweep_meter();
         sim_ms += 10;
         if (k % FEED == 0) { feed_spectrum(200 + k / FEED); }
         if (ts.scope_scheduler) { ts.scope_scheduler--; }
@@ -1591,7 +1605,7 @@ static void ui_scene(const char* s)
         pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, 2 };   /* as in the sweep's scenes: else refused before the switch */
         pmr171_txcal.ok = 1; pmr171_txcal.range = 0;
         sim_power_steps = sim_rfp_tables = 1;
-        for (int k = 0; k < 2; k++)
+        for (int k = 1; k >= 0; k--)
         {
             ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS;
             sim_audio_stopped = k == 0;
@@ -1600,7 +1614,7 @@ static void ui_scene(const char* s)
             RadioManagement_SwitchTxRx(TRX_MODE_TX, false);
             if (ts.txrx_mode != (k ? TRX_MODE_TX : TRX_MODE_RX) || sim_txr != (k ? 0 : TXR_NO_CLOCK) || sim_ms - t0 > 50u)
             { fprintf(stderr, "txnoaudio: key-up %d: mode %u, refused %u, %u ms\n", k, ts.txrx_mode, sim_txr, (unsigned)(sim_ms - t0)); host_exit(2); }
-            if (k == 0) continue;
+            if (k == 0) { sim_refused = txr_text((txr_reason_t)sim_txr); break; }
             sim_audio_stopped = 1;
             t0 = sim_ms;
             RadioManagement_SwitchTxRx(TRX_MODE_RX, false);
