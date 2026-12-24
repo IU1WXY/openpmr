@@ -712,6 +712,14 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         tun_auto_hold(&tn);
         auto_pend = 0;
     }
+    if (tx && start_req) {   /* review-app-next-1, finding 1: a TX came up before the start's tick (no tune runs while
+                              * start_req is set, so it isn't the tune's): dropped, else the tune would key after its unkey */
+        start_req = 0;
+        end_res = TUN_RES_PTT;
+        change_n++;
+        if (!say)
+            say = tun_result_text(TUN_RES_PTT);
+    }
     if (pend_start) {   /* every relay to a known position (bypass), then the search */
         if (stop_req || rly.failed != TUN_RLY_OK || other_tx) {
             pend_start = stop_req = 0;
