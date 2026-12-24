@@ -4,7 +4,8 @@
  * stand-ins, with the CDC ring's free count (CDC_Tx_Free) taken out of usbd_cdc_if.c.
  * A full CDC ring (the host not reading) holds STATE and TX_STATE back, the ring is never
  * overrun, and both go once it drains; two ports taking METERS both get TX_STATE at 5 Hz while
- * keyed (before ede6ecc5 one shared timer starved the port polled second). */
+ * keyed (before ede6ecc5 one shared timer starved the port polled second).  on_msg's SUBSCRIBE and
+ * FLASH_READ are taken out too: which port starts, stops and pauses the receive audio. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -81,6 +82,7 @@ static void UiSpectrum_Pmr171Scale(int16_t *f, uint8_t *s) { *f = 0; *s = 0; }
 static int sent[OP_PORTS][256];
 static int overruns;
 static uint32_t last_state_rx;
+static int last_type, type_before, last_sub_rate, last_err;   /* the last two frames' types, SUBSCRIBED's rate, ERROR's code */
 static int t_link_send(struct oproto_link *l, const struct oproto_msg *m, int seq)
 {
     static uint8_t buf[OPROTO_PAYLOAD_MAX];
@@ -95,11 +97,49 @@ static int t_link_send(struct oproto_link *l, const struct oproto_msg *m, int se
         CDC_Tx_PtrIn = (CDC_Tx_PtrIn + n) % APP_TX_DATA_SIZE;
     }
     sent[port][m->type]++;
+    type_before = last_type; last_type = m->type;
+    if (m->type == OP_SUBSCRIBED) last_sub_rate = m->u.sub.rate;
+    if (m->type == OP_ERROR) last_err = m->u.error.code;
     if (m->type == OP_STATE) last_state_rx = m->u.state.rx_hz;
     return 0;
 }
 #define oproto_link_send t_link_send
+static int t_link_offer(struct oproto_link *l, const struct oproto_msg *m, int seq) { return t_link_send(l, m, seq) == 0 ? OPL_SENT : OPL_NOT_SENT; }
+#define oproto_link_offer t_link_offer
+#include "oprxaudio.c"                      /* app-rx-audio: the real tap and pump, on this send */
+static struct oprxa rxa;
 #include GLUE_FNS
+
+/* ---- on_msg's SUBSCRIBE and FLASH_READ, as the glue has them ---- */
+static uint8_t flash[4096];
+#define FW_APP_BASE ((uintptr_t)flash)
+static uint32_t tick;
+static uint32_t HAL_GetTick(void) { return tick; }
+static bool Pmr171Oproto_InControl(int port) { (void)port; return true; }
+static bool fw_guard_range(uintptr_t at, uint32_t n) { return at + n <= FW_APP_BASE + sizeof flash; }
+static void send_error(uint8_t code, uint8_t type, uint8_t seq)
+{
+    struct oproto_msg e = { .type = OP_ERROR };
+    e.u.error.code = code; e.u.error.about_type = type; e.u.error.about_seq = seq;
+    oproto_link_send(&P->link, &e, seq);
+}
+static void reply_send(const struct oproto_msg *m, uint8_t seq) { oproto_link_send(&P->link, m, seq); }
+static void on_msg(int port, const struct oproto_msg *m, uint32_t now)
+{
+    P = &ports[port]; tick = now;
+    struct oproto_link *l = &P->link;
+    const uint8_t seq = 9;
+    switch (m->type) {
+#include GLUE_MSG
+    default: CHECK(false, "on_msg: SUBSCRIBE and FLASH_READ only"); break;
+    }
+}
+static void sub_audio(int port, uint8_t rate, uint32_t now)
+{
+    struct oproto_msg m = { .type = OP_SUBSCRIBE };
+    m.u.sub.stream = OPS_AUDIO; m.u.sub.rate = rate;
+    on_msg(port, &m, now);
+}
 
 static void reset(void)
 {
@@ -178,8 +218,92 @@ static void test_two_ports(void)
     CHECK(sent[0][OP_METERS] > 0 && sent[1][OP_METERS] > 0, "METERS goes on in receive");
 }
 
+/* app-rx-audio: 50 frames a second to a host that reads; one that doesn't never loses the replies' room; a
+ * backup's pause is told when it ends */
+static void test_rxaudio(void)
+{
+    static float blk[480];                  /* 10 ms at 48 kHz */
+    uint32_t now = 5000;
+    reset();
+    memset(&rxa, 0, sizeof rxa);
+    ports[0].sub[OPS_AUDIO].rate = OPRXA_RATE;
+    oprxa_set(&rxa, true);
+    for (uint32_t end = now + 1000; now < end; now += 10) {
+        oprxa_tap(&rxa, blk, 480);
+        pass(now);
+        CDC_Tx_PtrOut = CDC_Tx_PtrIn;       /* the host reads */
+    }
+    CHECK(sent[0][OP_AUDIO] == 50 && rxa.busy == 0 && rxa.full == 0, "50 sound frames in a second");
+    CHECK(sent[1][OP_AUDIO] == 0, "none on Bluetooth");
+    for (uint32_t end = now + 1000; now < end; now += 10) {
+        oprxa_tap(&rxa, blk, 480);
+        pass(now);
+    }
+    CHECK(CDC_Tx_Free() >= OP_RESERVE && rxa.full > 0 && overruns == 0, "a host not reading: frames dropped, the replies' room kept");
+    CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+    for (uint32_t end = now + 50; now < end; now += 10) { pass(now); CDC_Tx_PtrOut = CDC_Tx_PtrIn; }
+    rxa.full = 0;
+    const int before = sent[0][OP_AUDIO];
+    for (int s = 0; s < 5; s++) {           /* a main-loop pass of 140 ms once a second, the host reading all along */
+        for (int k = 0; k < 14; k++) oprxa_tap(&rxa, blk, 480);
+        now += 140;
+        for (int k = 0; k < 86; k++) {
+            pass(now);
+            CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+            now += 10;
+            oprxa_tap(&rxa, blk, 480);
+        }
+        pass(now);
+        CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+    }
+    CHECK(sent[0][OP_AUDIO] - before == 250 && rxa.full == 0 && rxa.busy == 0, "long passes: all 250 frames of 5 s reach the host");
+    const int told = sent[0][OP_SUBSCRIBED], n = sent[0][OP_AUDIO];
+    CHECK(oprxa_hold(&rxa, now), "a backup read pauses it");
+    for (uint32_t end = now + 990; now < end; now += 10) { oprxa_tap(&rxa, blk, 480); pass(now); }
+    CHECK(sent[0][OP_AUDIO] == n && sent[0][OP_SUBSCRIBED] == told, "nothing sent during the pause");
+    for (uint32_t end = now + 100; now < end; now += 10) { oprxa_tap(&rxa, blk, 480); pass(now); CDC_Tx_PtrOut = CDC_Tx_PtrIn; }
+    CHECK(sent[0][OP_SUBSCRIBED] == told + 1 && sent[0][OP_AUDIO] > n, "1 s after the last read it goes on, and says so");
+}
+
+/* The cable's SUBSCRIBE and backup work the sound; Bluetooth's never touch it. */
+static void test_audio_msgs(void)
+{
+    reset();
+    memset(&rxa, 0, sizeof rxa);
+    ports[0].link.kind = OPL_USB; ports[1].link.kind = OPL_BT;
+    ports[0].link.client_max = ports[1].link.client_max = 1024u;
+    sub_audio(1, 1, 1000);
+    CHECK(sent[1][OP_SUBSCRIBED] == 1 && last_sub_rate == 0 && !rxa.on, "Bluetooth asks: rate 0, no sound started");
+    sub_audio(0, 1, 1000);
+    CHECK(sent[0][OP_SUBSCRIBED] == 1 && last_sub_rate == OPRXA_RATE && rxa.on, "the cable asks: rate 50, the tap runs");
+    sub_audio(1, 1, 1100);
+    CHECK(last_sub_rate == 0 && rxa.on, "Bluetooth asks while the cable listens: rate 0, the cable's goes on");
+    sub_audio(1, 0, 1200);
+    CHECK(rxa.on, "Bluetooth's stop leaves the cable's sound");
+    struct oproto_msg f = { .type = OP_FLASH_READ };
+    f.u.flash_read.offset = 0; f.u.flash_read.len = 64;
+    on_msg(1, &f, 1300);
+    CHECK(sent[1][OP_FLASH_DATA] == 1 && rxa.on && sent[0][OP_SUBSCRIBED] == 1, "a backup over Bluetooth doesn't pause the cable's sound");
+    on_msg(0, &f, 1400);
+    CHECK(!rxa.on && rxa.held, "a backup over the cable pauses it");
+    CHECK(sent[0][OP_SUBSCRIBED] == 2 && last_sub_rate == 0, "and says so: SUBSCRIBED rate 0");
+    CHECK(type_before == OP_SUBSCRIBED && last_type == OP_FLASH_DATA, "before its FLASH_DATA");
+    on_msg(0, &f, 1500);
+    CHECK(sent[0][OP_SUBSCRIBED] == 2 && sent[0][OP_FLASH_DATA] == 2, "told once");
+    sub_audio(0, 1, 1600);
+    CHECK(sent[0][OP_ERROR] == 1 && last_err == OPE_BUSY && !rxa.on, "a SUBSCRIBE during it: ERROR 7");
+    pass(2499);
+    CHECK(!rxa.on, "999 ms after the last read: still paused");
+    pass(2500);
+    CHECK(rxa.on && sent[0][OP_SUBSCRIBED] == 3 && last_sub_rate == OPRXA_RATE, "1 s after it: on again, and said so");
+    sub_audio(0, 0, 3000);
+    CHECK(!rxa.on && last_sub_rate == 0, "the cable's stop ends it");
+}
+
 int main(void)
 {
+    test_rxaudio();
+    test_audio_msgs();
     test_full_ring();
     test_two_ports();
     if (fails) { printf("streams glue: %d FAILED\n", fails); return 1; }

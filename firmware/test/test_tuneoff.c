@@ -46,7 +46,7 @@ static bool is_demod_rtty(void) { return false; }
 static bool CatDriver_PTTKeyPressed(void) { return rts; }
 static bool mic;
 bool Board_PttDahLinePressed(void) { return mic; }
-static bool RadioManagement_IsTxDisabled(void) { return tx_lock; }
+bool RadioManagement_IsTxDisabled(void) { return tx_lock; }
 #define Psk_Modulator_GetState() PSK_MOD_OFF
 #define Psk_Modulator_SetState(s) ((void)(s))
 #define Pmr171TxPolicy_Check(hz, m) ((void)(hz), (void)(m), TXP_OK)

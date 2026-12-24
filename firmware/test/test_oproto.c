@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "oproto.h"
+#include "oprxaudio.h"
 
 #ifndef VECTORS
 #define VECTORS "oproto/vectors.json"
@@ -822,6 +823,23 @@ static void t_ft8(void)
           && oproto_type_from(OP_FT8_CLOCK) == 1, "ft8 sides");
 }
 
+static void t_tuner_ctl(void)
+{
+    uint8_t b[8];
+    int k;
+    struct oproto_msg m = { .type = OP_TUNER_CTL }, d;
+    CHECK(OP_TUNER_CTL == 0xD7 && OPROTO_CAP2_TUNE == 8u && oproto_type_from(OP_TUNER_CTL) == 1, "tuner ctl: 0xD7, bit 3 of the second word, client to radio");
+    m.u.tuner_ctl.action = 1;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_TUNER_CTL_LEN && b[0] == 1, "tuner ctl layout");
+    CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 1, &d) == OPE_OK && d.u.tuner_ctl.action == 1 && oproto_needs_control(&d), "tune start: control");
+    b[0] = 0; CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 1, &d) == OPE_OK && d.u.tuner_ctl.action == 0 && !oproto_needs_control(&d), "tune stop: no control");
+    b[0] = 2; CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 1, &d) == OPE_BAD_VALUE, "tuner ctl action 2");
+    b[0] = 1; CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 0, &d) == OPE_BAD_LENGTH, "tuner ctl short");
+    CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 2, &d) == OPE_OK, "tuner ctl: a later field is ignored");
+    CHECK(oproto_msg_encode(&m, b, 0) < 0, "tuner ctl: no room");
+}
+
 static void t_tuner_state(void)
 {
     uint8_t b[32];
@@ -977,6 +995,36 @@ static void t_sat(void)
     b[0] = 8; CHECK(oproto_msg_decode(OP_SAT_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat state 8");
     b[0] = 1; b[4] = 0x10; CHECK(oproto_msg_decode(OP_SAT_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat az 3600");
     b[4] = 0; b[40] = 91; CHECK(oproto_msg_decode(OP_SAT_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat peak el 91");
+}
+
+static void t_scan_ctl(void)   /* ctl-scan (cap bit 22) */
+{
+    uint8_t b[16];
+    struct oproto_msg m, d;
+    memset(&m, 0, sizeof m);
+    CHECK(OP_SCAN_CTL == 0xD8 && OP_SCAN_STATE == 0xD9 && OPROTO_CAP_SCAN == (1u << 22), "scan: 0xD8, 0xD9, bit 22");
+    CHECK(oproto_type_from(OP_SCAN_CTL) == 1 && oproto_type_from(OP_SCAN_STATE) == 2, "scan: client to radio, radio to client");
+    m.type = OP_SCAN_CTL; m.u.scan_ctl.action = OPROTO_SCAN_START; m.u.scan_ctl.kind = OPROTO_SCAN_BAND; m.u.scan_ctl.dir = 1;
+    int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_SCAN_CTL_LEN && b[0] == 1 && b[1] == 1 && b[2] == 1, "scan ctl layout");
+    CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_OK && d.u.scan_ctl.kind == 1 && d.u.scan_ctl.dir == 1 && oproto_needs_control(&d), "scan start: control");
+    b[0] = 2; CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_OK && oproto_needs_control(&d), "scan skip: control");
+    b[0] = 0; CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_OK && !oproto_needs_control(&d), "scan stop: no control");
+    b[0] = 3; CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_BAD_VALUE, "scan ctl: action 3");
+    b[0] = 1; b[1] = 3; CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_BAD_VALUE, "scan ctl: kind 3");
+    b[1] = 0; b[2] = 2; CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_BAD_VALUE, "scan ctl: dir 2");
+    CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 2, &d) == OPE_BAD_LENGTH, "scan ctl: short");
+    memset(&m, 0, sizeof m);
+    m.type = OP_SCAN_STATE; m.u.scan_state.state = 2; m.u.scan_state.kind = 1; m.u.scan_state.flags = 1;
+    m.u.scan_state.mem = 12; m.u.scan_state.hz = 145500000u;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_SCAN_STATE_LEN && b[0] == 2 && b[1] == 1 && b[2] == 0 && b[3] == 1 && b[4] == 12 && b[5] == 0
+          && b[6] == 0x60 && b[7] == 0x27 && b[8] == 0xAC && b[9] == 0x08, "scan state layout");
+    CHECK(oproto_msg_decode(OP_SCAN_STATE, b, (uint16_t)k, &d) == OPE_OK && d.u.scan_state.hz == 145500000u && d.u.scan_state.mem == 12
+          && !oproto_needs_control(&d), "scan state round trip");
+    b[2] = 5; CHECK(oproto_msg_decode(OP_SCAN_STATE, b, (uint16_t)k, &d) == OPE_BAD_VALUE, "scan state: stop 5");
+    b[2] = 0; b[3] = 2; CHECK(oproto_msg_decode(OP_SCAN_STATE, b, (uint16_t)k, &d) == OPE_BAD_VALUE, "scan state: flag bit 1");
+    CHECK(oproto_msg_encode(&m, b, OPROTO_SCAN_STATE_LEN - 1u) < 0, "scan state: no room");
 }
 
 static void t_noise_state(void)
@@ -1530,15 +1578,205 @@ static void t_restart_link(void)
     }
 }
 
+/* app-rx-audio: AUDIO format 2 on stream 5 (oprxaudio.h) */
+struct ra_ring { uint8_t b[2048]; size_t n; };   /* the CDC ring's size */
+static struct ra_ring RA;
+static void ra_send(void *ctx, const uint8_t *f, size_t n)
+{
+    struct ra_ring *r = ctx;
+    if (r->n + n <= sizeof r->b) { memcpy(r->b + r->n, f, n); r->n += n; }
+}
+static size_t ra_room(void *ctx) { const struct ra_ring *r = ctx; return sizeof r->b - r->n; }
+static const struct oproto_handlers RAH = { ra_send, pg_nomsg, pg_nodrop, ra_room, NULL };
+struct ra_seen { int frames, bad; uint16_t first, last; int16_t s0, s1; };
+static void ra_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t len)
+{
+    struct ra_seen *s = ctx;
+    struct oproto_msg m;
+    (void)seq;
+    if (type != OP_AUDIO || oproto_msg_decode(type, p, len, &m) != OPE_OK || m.u.audio.format != 2
+        || m.u.audio.len != OPRXA_FRAME_BYTES) { s->bad++; return; }
+    if (!s->frames) s->first = m.u.audio.counter;
+    s->last = m.u.audio.counter;
+    s->s0 = (int16_t)(m.u.audio.samples[0] | m.u.audio.samples[1] << 8);
+    s->s1 = (int16_t)(m.u.audio.samples[2] | m.u.audio.samples[3] << 8);
+    s->frames++;
+}
+static void ra_read(struct ra_seen *s)
+{
+    struct oproto_dec d;
+    oproto_dec_init(&d);
+    for (size_t i = 0; i < RA.n; i++) oproto_dec_feed(&d, RA.b[i], 0, ra_frame, s);
+    RA.n = 0;
+}
+static void t_rxaudio(void)
+{
+    static struct oprxa a;
+    struct oproto_link l;
+    struct ra_seen s;
+    float blk[32];                           /* one audio interrupt's block: 32 at 48 kHz */
+    memset(&a, 0, sizeof a); memset(&RA, 0, sizeof RA); memset(&s, 0, sizeof s);
+    oproto_link_init(&l, OPL_USB, 1, 0, 0, &RAH, &RA);
+    l.hello = 1;
+    CHECK(OPRXA_WIRE == 491u, "AUDIO frame: 491 bytes on the wire (%u)", (unsigned)OPRXA_WIRE);
+    /* off: the tap does nothing */
+    for (int i = 0; i < 32; i++) blk[i] = 1000.0f;
+    for (int k = 0; k < 100; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == 0 && a.counter == 0 && a.fill == 0, "tap off: nothing kept");
+    /* on: four 48 kHz samples average into one; 30 blocks are one 20 ms frame */
+    oprxa_set(&a, true);
+    for (int i = 0; i < 32; i++) blk[i] = (i & 3) == 3 ? 4000.0f : 0.0f;   /* average 1000 */
+    for (int k = 0; k < 29; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == 0 && a.fill == 232, "29 blocks: 232 samples, no frame yet (%u)", a.fill);
+    oprxa_tap(&a, blk, 32);
+    CHECK(a.head == 1 && a.fill == 0 && a.counter == 1, "30 blocks: one whole frame");
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 4) == 1, "pump: the frame sent");
+    ra_read(&s);
+    CHECK(s.frames == 1 && s.bad == 0 && s.first == 0 && s.s0 == 1000 && s.s1 == 1000, "frame: format 2, counter 0, average 1000 (%d %d %d)", s.frames, s.bad, s.s0);
+    /* clipping to 16 bits, both ways, little-endian */
+    for (int i = 0; i < 32; i++) blk[i] = (i & 4) ? -40000.0f : 40000.0f;
+    for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    oprxa_pump(&a, &l, ra_room(&RA), 256, 4); ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 1 && s.s0 == 32767 && s.s1 == -32768, "clip: 32767 and -32768 (%d %d)", s.s0, s.s1);
+    /* the link busy: the frames wait for the next poll, none dropped */
+    for (int k = 0; k < 90; k++) oprxa_tap(&a, blk, 32);
+    CHECK((uint8_t)(a.head - a.tail) == 3, "three frames waiting");
+    CHECK(oprxa_pump(&a, &l, OPRXA_WIRE + 255u, 256, 4) == 0 && a.busy == 0 && (uint8_t)(a.head - a.tail) == 3 && RA.n == 0,
+          "busy: room short of a frame and the reserve, all three wait (%u)", (unsigned)(uint8_t)(a.head - a.tail));
+    for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    oprxa_pump(&a, &l, OPRXA_WIRE + 256u, 256, 4); ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 2, "after the wait: counter 2, no gap (%u)", s.first);
+    /* room for one frame and the reserve: the oldest goes, the newer ones wait */
+    memset(&s, 0, sizeof s);
+    CHECK(oprxa_pump(&a, &l, OPRXA_WIRE + 256u + 100u, 256, 4) == 1 && (uint8_t)(a.head - a.tail) == 2, "room for one: one sent, two wait");
+    ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 3 && a.busy == 0, "the oldest frame went first (%u)", s.first);
+    memset(&s, 0, sizeof s);
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 2, "room again: both go");
+    ra_read(&s);
+    CHECK(s.frames == 2 && s.first == 4 && s.last == 5, "counters 4 and 5, no gap");
+    /* a main-loop pass of 100 ms: the port's 2048 bytes take 3 of the 5 frames, the next poll the rest */
+    for (int k = 0; k < 30 * 5; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 3, "a long pass: 3 frames fit");
+    ra_read(&s);
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 2, "the next poll: the other 2");
+    ra_read(&s);
+    CHECK(s.frames == 5 && s.first == 6 && s.last == 10 && a.busy == 0 && a.full == 0, "a long pass loses nothing (%d frames, %u to %u)", s.frames, s.first, s.last);
+    /* the main loop late: the ring holds 7 frames, the rest are lost and counted */
+    for (int k = 0; k < 30 * 10; k++) oprxa_tap(&a, blk, 32);
+    CHECK((uint8_t)(a.head - a.tail) == OPRXA_SLOTS - 1u && a.full == 3, "ring full: 7 kept, 3 lost (%u %u)", (unsigned)(uint8_t)(a.head - a.tail), (unsigned)a.full);
+    memset(&s, 0, sizeof s);
+    for (int k = 0; k < 4; k++) { oprxa_pump(&a, &l, ra_room(&RA), 256, 8); ra_read(&s); }
+    CHECK(s.frames == 7 && s.bad == 0 && s.first == 11 && s.last == 17, "pump: the 7 kept, 11 to 17 (%d: %u %u)", s.frames, s.first, s.last);
+    /* a client that stops reading: the 7 oldest wait, the tap drops the rest, and a gap tells it when it reads again */
+    a.full = 0;
+    for (int k = 0; k < 30 * 50; k++) { oprxa_tap(&a, blk, 32); (void)oprxa_pump(&a, &l, 256, 256, 8); }
+    CHECK((uint8_t)(a.head - a.tail) == 7 && a.full == 43 && a.busy == 0, "a second unread: 7 kept, 43 lost (%u)", (unsigned)a.full);
+    memset(&s, 0, sizeof s);
+    for (int k = 0; k < 4; k++) { oprxa_pump(&a, &l, ra_room(&RA), 256, 8); ra_read(&s); }
+    CHECK(s.frames == 7 && s.first == 21 && s.last == 27, "it reads again: the 7 from before first (%u to %u)", s.first, s.last);
+    for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    oprxa_pump(&a, &l, ra_room(&RA), 256, 8); ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 71, "then the newest, after a gap of 43 (%u)", s.first);
+    /* a frame over the client's max payload can never go: dropped and counted, not kept in the way */
+    l.client_max = 64;
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 0 && a.busy == 2 && a.head == a.tail && RA.n == 0, "too big for the client: dropped (%u)", (unsigned)a.busy);
+    l.client_max = OPROTO_PAYLOAD_MAX;
+    /* off again: a BYE or a closed port */
+    oprxa_set(&a, false);
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == a.tail && oprxa_pump(&a, &l, ra_room(&RA), 256, 4) == 0, "off: nothing made, nothing sent");
+    /* the cap bit and SUBSCRIBED's rate by link */
+    CHECK(oprxa_caps(OPL_USB) == (1u << 8) && oprxa_caps(OPL_LAN) == (1u << 8) && oprxa_caps(OPL_BT) == 0, "cap bit 8: USB and LAN, not Bluetooth");
+    CHECK(oprxa_sub_rate(OPL_USB, 1) == 50 && oprxa_sub_rate(OPL_USB, 0) == 0 && oprxa_sub_rate(OPL_BT, 30) == 0, "SUBSCRIBED: 50 frames a second on USB, 0 on Bluetooth");
+    /* the codec: format 2 framed and read back; an unknown format refused */
+    struct oproto_msg m, b;
+    uint8_t f[OPROTO_FRAME_MAX], pay[8] = { 1, 0, 3, 1, 2 };
+    memset(&m, 0, sizeof m);
+    m.type = OP_AUDIO; m.u.audio.counter = 0xFFFF; m.u.audio.format = 2; m.u.audio.len = OPRXA_FRAME_BYTES; m.u.audio.samples = a.buf[0];
+    CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == OPRXA_WIRE, "format 2 framed: 491 bytes");
+    CHECK(oproto_msg_decode(OP_AUDIO, pay, 5, &b) == OPE_BAD_VALUE, "format 3 refused");
+    pay[2] = 2;
+    CHECK(oproto_msg_decode(OP_AUDIO, pay, 5, &b) == OPE_OK && b.u.audio.counter == 1 && b.u.audio.len == 2, "format 2 read");
+}
+
+/* rxaudio-followups: a client too small for a frame is refused with a reason; a flash backup pauses the stream */
+static void t_rxaudio_hold(void)
+{
+    static struct oprxa a;
+    float blk[32];
+    uint8_t r = 9;
+    for (int i = 0; i < 32; i++) blk[i] = 1000.0f;
+    memset(&a, 0, sizeof a);
+    /* the client's max payload against AUDIO's 483 bytes */
+    CHECK(oprxa_subscribe(&a, OPL_USB, OPROTO_CLIENT_MIN, 1, &r) == OPE_TOO_BIG && r == 0, "max payload 64: refused, ERROR 17, not a silent rate (%u)", r);
+    CHECK(oprxa_subscribe(&a, OPL_USB, OPRXA_PAYLOAD - 1u, 1, &r) == OPE_TOO_BIG && r == 0, "max payload 482: refused");
+    CHECK(oprxa_subscribe(&a, OPL_USB, OPRXA_PAYLOAD, 1, &r) == OPE_OK && r == OPRXA_RATE, "max payload 483: rate 50 (%u)", r);
+    CHECK(oprxa_subscribe(&a, OPL_USB, OPROTO_CLIENT_MIN, 0, &r) == OPE_OK && r == 0, "a stop is never refused");
+    CHECK(oprxa_subscribe(&a, OPL_BT, 1024, 1, &r) == OPE_OK && r == 0, "Bluetooth: rate 0 as before");
+    /* a backup read while sending: paused at once, the waiting frames dropped, the client told */
+    oprxa_set(&a, true);
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    CHECK((uint8_t)(a.head - a.tail) == 2, "two frames waiting");
+    CHECK(oprxa_hold(&a, 100) && !a.on && a.head == a.tail, "first read: paused, the ring emptied, told");
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == a.tail, "held: the tap makes nothing");
+    CHECK(!oprxa_hold(&a, 600), "the next read: still held, told once");
+    CHECK(!oprxa_hold_poll(&a, 599) && a.held && !a.on, "a poll whose time is 1 ms older than the last read's: still held, no wrap");
+    CHECK(oprxa_subscribe(&a, OPL_USB, 1024, 1, &r) == OPE_BUSY && r == 0, "a SUBSCRIBE during the backup: ERROR 7, busy");
+    oprxa_set(&a, true);
+    CHECK(!a.on, "a SUBSCRIBE that got through waits for the hold's end");
+    CHECK(!oprxa_hold_poll(&a, 1599), "999 ms after the last read: still held");
+    CHECK(oprxa_hold_poll(&a, 1600) && a.on && a.head == a.tail, "1000 ms after: sending again, told");
+    CHECK(!oprxa_hold_poll(&a, 5000), "told once");
+    const uint16_t c = a.counter;
+    for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
+    CHECK((uint8_t)(a.head - a.tail) == 1 && a.num[a.tail % OPRXA_SLOTS] == c, "frames again, the counter goes on (%u)", c);
+    /* not subscribed: a backup holds a later SUBSCRIBE off, and nobody is told */
+    oprxa_set(&a, false);
+    CHECK(!oprxa_hold(&a, 6000), "not sending: nothing to tell");
+    CHECK(oprxa_subscribe(&a, OPL_USB, 1024, 1, &r) == OPE_BUSY, "SUBSCRIBE during it: busy");
+    CHECK(!oprxa_hold_poll(&a, 7000) && !a.on && !a.held, "the hold ends; not subscribed, nothing sent, nobody told");
+    CHECK(oprxa_subscribe(&a, OPL_USB, 1024, 1, &r) == OPE_OK && r == OPRXA_RATE, "after it: rate 50");
+}
+
+/* ctl-vfo: VFO_CTL, u8 action and s16 value, control, checked as the radio checks it */
+static void t_vfo_ctl(void)
+{
+    struct oproto_msg m, d;
+    uint8_t b[16];
+    CHECK(OP_VFO_CTL == 0xA3 && OPROTO_CAP_VFO == (1u << 21) && oproto_type_from(OP_VFO_CTL) == 1, "vfo ctl: 0xA3, bit 21, client to radio");
+    memset(&m, 0, sizeof m); m.type = OP_VFO_CTL; m.u.vfo_ctl.action = OPROTO_VFO_RIT; m.u.vfo_ctl.value = -340;
+    int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_VFO_CTL_LEN && b[0] == 5 && b[1] == 0xAC && b[2] == 0xFE, "vfo ctl layout");
+    CHECK(oproto_msg_decode(OP_VFO_CTL, b, (size_t)k, &d) == OPE_OK && d.u.vfo_ctl.action == OPROTO_VFO_RIT && d.u.vfo_ctl.value == -340, "vfo ctl decode");
+    CHECK(oproto_needs_control(&d), "vfo ctl needs control");
+    CHECK(oproto_msg_decode(OP_VFO_CTL, b, 2u, &d) == OPE_BAD_LENGTH, "vfo ctl short");
+    b[0] = 7; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_BAD_VALUE, "vfo ctl action 7");
+    b[0] = OPROTO_VFO_SPLIT; b[1] = 2; b[2] = 0; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_BAD_VALUE, "vfo split 2");
+    b[1] = 1; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_OK && d.u.vfo_ctl.value == 1, "vfo split on");
+    b[0] = OPROTO_VFO_XIT; b[1] = 0xC4; b[2] = 0x04; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_BAD_VALUE, "vfo xit 1220");
+    b[1] = 0x50; b[2] = 0xFB; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_OK && d.u.vfo_ctl.value == -1200, "vfo xit -1200");
+    b[0] = OPROTO_VFO_COPY; b[1] = 0xFF; b[2] = 0x7F; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_OK, "vfo copy: its value not read");
+}
+
 int main(void)
 {
     t_keydone();
     t_restart_link();
     t_pager();
+    t_rxaudio();
+    t_rxaudio_hold();
     test_settab();
     t_sstv();
     t_wefax();
     t_update();
+    t_vfo_ctl();
     t_keys();
     t_messages();
     t_ft8();
@@ -1555,7 +1793,9 @@ int main(void)
     t_time_set();
     t_tuner_state();
     t_tuner_mem();
+    t_tuner_ctl();
     t_noise_state();
+    t_scan_ctl();
     t_sat();
     t_diag();
     t_vectors();
