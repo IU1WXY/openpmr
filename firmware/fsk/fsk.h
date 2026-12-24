@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171 open firmware: a two-tone FSK bit demodulator for weak narrow-shift
- * signals (NavTex, HF DSC: 100 baud, 170 Hz). packet/afsk.c's discriminator
+ * signals (HF DSC: 100 baud, 170 Hz; NavTex used it until it got its own). packet/afsk.c's discriminator
  * has an FM threshold: below about +3 dB in its 200 Hz band it falls apart,
  * which is -6 dB in 3 kHz. Here each tone is mixed to 0 Hz and low-passed
  * (4th order Butterworth at 0.7 x baud), and the bit is the sign of the

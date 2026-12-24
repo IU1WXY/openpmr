@@ -77,6 +77,7 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 
 ### Digital modes
 
+- The NAVTEX decoder reads weaker signals: it adds the strengths of both copies of each character in place of picking the one that looks right, and holds its place in the message through noise. In noise it now needs about 2.5 dB less than before. When a station goes away it prints three asterisks and stops. Tested on a computer, not on the radio.
 - The RTTY decoder reads weaker signals: it listens to each bit whole, and works out where the characters are from all of the signal, so one bad start bit no longer spoils the letters after it. In noise it now needs about 2.5 dB less than before. Text comes out about 0.4 seconds later. Tested on a computer, not on the radio.
 - The CW decoder reads a strong station that comes up after a quiet spell. Before, its guard against static crashes took such a station for a crash and cut it out: about 15 dB over the noise it read well, at 25 dB and up almost nothing. A decoder started while the audio was silent could stay deaf for the same reason; it now starts reading when the sound comes. Crashes are cut as before. Tested on a computer, not on the radio.
 - Picking a mode, voice modes and CW included, after the FT8 app moved the frequency now keeps the frequency you are on, and the screen says so once: "stays on 7.074.000". Before, the radio went back to where it was before FT8. Holding MENU to leave FT8 for the apps still puts the old mode and frequency back. Tested on a computer, not on a radio.

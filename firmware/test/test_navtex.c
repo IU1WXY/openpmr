@@ -168,6 +168,20 @@ int main(int argc, char **argv)
         if (snr[i] == 0) CHECK(r > 0.99f, "0 dB: %.3f", r);
         if (snr[i] == -15) CHECK(r < 0.9f, "-15 dB still %.3f: the point of failure is lower", r);
     }
+    /* weak: both copies' strengths added */
+    {
+        int comp; float r = cell(-8.0f, 8, &comp);
+        printf("  -8 dB, 8 messages: %.1f %%, whole %d\n", 100.0f * r, comp);
+        CHECK(r > 0.85f, "-8 dB: %.3f", r);
+    }
+    /* noise for 10 minutes: hardly a character */
+    {
+        struct navtex_cfg c; struct navtex_rx r; int n = 0;
+        navtex_cfg_default(&c, FS); memset(&g, 0, sizeof g); navtex_init(&r, &c, cb, &g);
+        for (int k = 0; k < 10; k++) { for (size_t i = 0; i < MAXS; i++) buf[i] = 0.3f * gauss(); navtex_feed(&r, buf, MAXS); n += g.na; g.na = 0; }
+        printf("  10 minutes of noise: %d characters\n", n);
+        CHECK(n <= 5, "noise printed %d", n);
+    }
     printf("navtex: %s\n", fails ? "FAILED" : "all passed");
     return fails != 0;
 }
