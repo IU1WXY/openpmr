@@ -75,7 +75,18 @@ static int Pmr171Aprs_KissAccess(const struct kiss_settings *s)
     kiss_set++;
     return 0;
 }
-static struct { int unused; } ports[2];
+struct op_port { char client[8]; };
+static struct op_port ports[2];
+/* the question's drawing */
+enum { Black, White, Yellow, P171_FONT_13, OPROTO_NAME_MAX = 32 };
+static const struct { struct { uint16_t x, y, w; } full; } layout;
+static const struct { __typeof__(&layout) Slayout; } sd = { &layout };
+static char shown[128];
+static void Pmr171Font_PrintCentered(uint16_t x, uint16_t y, uint16_t w, const char *s, uint16_t c, uint16_t b, int f)
+{
+    (void)x; (void)y; (void)w; (void)c; (void)b; (void)f;
+    snprintf(shown + strlen(shown), sizeof shown - strlen(shown), "%s|", s);
+}
 static struct kiss_port kp[2];
 static const int inited = 1;
 static uint32_t kiss_refused;
@@ -239,6 +250,14 @@ static void t_kiss(void)
     bt_mic_drop(&bt); Pmr171Bt_Poll();
     CHECK(kiss_closed == 1, "the end of the allow ends its send");
     CHECK(!Pmr171Bt_KissHeld() && !bt_mic_asking(&bt), "and USB's KISS neither waits nor asks");
+}
+
+/* the one question's words say what a yes gives: the mic, CAT and KISS alike */
+static void t_words(void)
+{
+    shown[0] = 0;
+    panel_draw(3, true, &ports[1]);
+    CHECK(!strcmp(shown, "Allow this Bluetooth device|to control and transmit?|RIGHT: allow   LEFT: refuse|"), "the question reads: %s", shown);
 }
 
 /* its settings (TX delay, slot time): what came before the allow applies after it, sent again or not */
@@ -435,7 +454,7 @@ static void t_ft817(void)
 
 int main(void)
 {
-    t_ask(); t_refuse(); t_kiss(); t_kiss_settings(); t_lines(); t_stop(); t_other_ports(); t_kinds(); t_ft817();
+    t_ask(); t_words(); t_refuse(); t_kiss(); t_kiss_settings(); t_lines(); t_stop(); t_other_ports(); t_kinds(); t_ft817();
     printf("btcat: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
