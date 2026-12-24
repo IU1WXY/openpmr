@@ -17,7 +17,10 @@
  *
  * The packet receiver at 1200 baud (afsk_demod_packet) puts a band-pass ahead of
  * the mixers and takes a root-raised-cosine filter for the low pass, as the note's
- * author does in Dire Wolf; the filter lengths are Dire Wolf's, the code is not.
+ * author does in Dire Wolf; the band-pass has Dire Wolf's length and width, the
+ * rest was tuned here and no code was copied. Behind them the slicer's threshold is
+ * the two tones equal after its weight, with no levels tracked, and it reads the bit
+ * at mid-bit between two samples.
  *
  * Several slicers can share the one pair of tone detectors, each with its own
  * weight on the lower tone (9 with the filters, -6 to +6 dB in steps of 1.5 dB;
@@ -63,7 +66,7 @@ struct afsk_slicer {
  * Butterworth section. Up to 10 samples a bit (1200 baud at 12 kHz); the caller's
  * RAM. The histories run forward and move back every AFSK_FIR_RUN samples. */
 #define AFSK_BP_MAX  81
-#define AFSK_RRC_MAX 29
+#define AFSK_RRC_MAX 25
 #define AFSK_FIR_RUN 16
 struct afsk_fir {
     float bp[AFSK_BP_MAX], rrc[AFSK_RRC_MAX];                /* both symmetric */

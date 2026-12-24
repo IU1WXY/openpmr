@@ -88,19 +88,12 @@ bool afsk_demod_slicers(struct afsk_demod *d, unsigned n)
 }
 
 /* the band-pass: both tones and BP_EDGE of the baud rate past each, cut off
- * square after BP_BITS bits. The tone low pass: a root-raised cosine */
-#ifndef BP_BITS
-#define BP_BITS 8.0f
-#endif
-#ifndef BP_EDGE
-#define BP_EDGE 0.155f
-#endif
-#ifndef RRC_BITS
-#define RRC_BITS 2.8f
-#endif
-#ifndef RRC_ROLL
-#define RRC_ROLL 0.2f
-#endif
+ * square after BP_BITS bits. The tone low pass: a root-raised cosine. The best of
+ * the values tried in bench_afsk.c (docs/reports/aprs-better.md) */
+#define BP_BITS  8.0f
+#define BP_EDGE  0.155f
+#define RRC_BITS 2.4f
+#define RRC_ROLL 0.5f
 
 static float rrc_at(float t, float a)                   /* t in bits */
 {
@@ -157,8 +150,15 @@ static void tones_fir(struct afsk_demod *d, float x, float *a)
     const int nb = f->nbp, nr = f->nrrc, at = f->at;
     f->x[at + nb - 1] = x;
     const float *h = f->x + at;
-    float y = 0.0f;
-    for (int k = 0; k < nb; k++) y += f->bp[k] * h[k];
+    /* four sums side by side: a multiply-add's result is not ready for the next one's sum */
+    float y0 = 0.0f, y1 = 0.0f, y2 = 0.0f, y3 = 0.0f;
+    int j = 0;
+    for (; j + 4 <= nb; j += 4) {
+        y0 += f->bp[j] * h[j];         y1 += f->bp[j + 1] * h[j + 1];
+        y2 += f->bp[j + 2] * h[j + 2]; y3 += f->bp[j + 3] * h[j + 3];
+    }
+    for (; j < nb; j++) y0 += f->bp[j] * h[j];
+    const float y = (y0 + y1) + (y2 + y3);
     float (*z)[4] = f->iq + at, s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
     z[nr - 1][0] = y * d->osc_re[0]; z[nr - 1][1] = y * d->osc_im[0];
     z[nr - 1][2] = y * d->osc_re[1]; z[nr - 1][3] = y * d->osc_im[1];
@@ -192,8 +192,45 @@ static inline void tones(struct afsk_demod *d, float x, float *a)
     a[0] = tone(d, 0, x); a[1] = tone(d, 1, x);
 }
 
+/* a level change, ago of a bit before this sample: the clock follows it */
+static inline void edge(const struct afsk_demod *d, struct afsk_slicer *s, float ago)
+{
+    float t = s->phase - ago;
+    float err = t - floorf(t + 0.5f);                   /* transitions belong at phase 0 */
+    s->phase -= d->gain * err;
+    s->dcd += ((fabsf(err) < 0.2f ? 1.0f : 0.0f) - s->dcd) * (1.0f / 16.0f);
+}
+
+/* behind the filters, with a slicer for every 1.5 dB of twist, the threshold can stay
+ * at equal tones: no levels to track and no divide a sample. The bit is read at
+ * mid-bit, between this sample and the last (a sample is a tenth of a bit) */
+static int slice_fir(const struct afsk_demod *d, struct afsk_slicer *s, float a0, float a1)
+{
+    const float v = a1 - s->g * a0, was = s->prev;
+    const uint8_t lvl = v > 0.0f;                       /* 1 on the higher tone */
+    int out = -1;
+    s->prev = v;
+    s->phase += d->step;
+    if (lvl != s->level) {                              /* v and was differ in sign, so v / (v - was) is 0 to 1 */
+        edge(d, s, v != was ? d->step * v / (v - was) : 0.0f);
+        s->level = lvl;
+    }
+    if (!s->sampled && s->phase >= 0.5f) {
+        float back = (s->phase - 0.5f) / d->step;       /* over 1 when the clock was just moved on */
+        if (back > 1.0f) back = 1.0f;
+        const uint8_t bit = v - back * (v - was) > 0.0f;
+        s->sampled = 1;
+        s->dcd -= s->dcd * (1.0f / 256.0f);
+        out = bit == s->bit_level;                      /* NRZI: no change is a 1 */
+        s->bit_level = bit;
+    }
+    if (s->phase >= 1.0f) { s->phase -= 1.0f; s->sampled = 0; }
+    return out;
+}
+
 static int slice(const struct afsk_demod *d, struct afsk_slicer *s, float a0, float a1)
 {
+    if (d->fir) return slice_fir(d, s, a0, a1);
     a0 *= s->g;
     float den = a0 + a1;
     /* the difference over the sum: -1 to 1 whatever the level; twist only
@@ -210,10 +247,7 @@ static int slice(const struct afsk_demod *d, struct afsk_slicer *s, float a0, fl
         if (dv != 0.0f) frac = (thr - s->prev) / dv;
         if (frac < 0.0f) frac = 0.0f;
         if (frac > 1.0f) frac = 1.0f;
-        float t = s->phase - (1.0f - frac) * d->step;
-        float err = t - floorf(t + 0.5f);               /* transitions belong at phase 0 */
-        s->phase -= d->gain * err;
-        s->dcd += ((fabsf(err) < 0.2f ? 1.0f : 0.0f) - s->dcd) * (1.0f / 16.0f);
+        edge(d, s, (1.0f - frac) * d->step);
         s->level = lvl;
     }
     s->prev = v;

@@ -5,7 +5,9 @@
  * radio's packet rate (12 kHz: FM audio at 48 kHz decimated by 4 in decrx,
  * DECRX_FS_SSB). Prints frames decoded of N a cell, duplicates and false
  * frames. Not in the test suite: make afsk-bench. Arguments: frames a cell
- * (default 400), sample rate (default 12000). The noise is the same on every
+ * (default 400), sample rate (default 12000); or "noise" and minutes of noise
+ * alone (default 30): checksums tried, passed, and passed with a good address
+ * field, which is what decrx hands on. The noise is the same on every
  * run, so two builds of the demodulator compare frame for frame.
  */
 #include <math.h>
@@ -113,8 +115,32 @@ static int run_cell(float fs, enum cond c, float snr_db, int nframes, struct got
 static const float SNR[] = { 20.0f, 16.0f, 14.0f, 12.0f, 10.0f, 9.0f, 8.0f, 7.0f, 6.0f, 5.0f, 4.0f, 3.0f, 2.0f };
 #define NSNR (sizeof SNR / sizeof SNR[0])
 
+/* noise alone: every checksum tried is one chance in 65536 of a false frame */
+static void on_noise(void *ctx, const uint8_t *p, size_t n)
+{
+    static struct ax25_frame f;
+    unsigned *g = ctx;
+    g[0]++;
+    if (ax25_decode(p, n, &f)) g[1]++;
+}
+
+static int run_noise(float fs, double minutes)
+{
+    struct afsk_cfg cfg; afsk_cfg_bell202(&cfg, fs);
+    static struct afsk_demod d; static struct hdlc_multi h;
+    unsigned g[2] = { 0, 0 }, tries = 0;
+    rng = 0x9E3779B97F4A7C15ull; have = 0;
+    rx_init(&d, &h, &cfg, on_noise, g);
+    for (size_t i = 0, n = (size_t)(minutes * 60.0 * (double)fs); i < n; i++) rx_feed(&d, &h, 0.3f * gauss());
+    for (unsigned k = 0; k < h.n; k++) tries += h.h[k].frames + h.h[k].bad_fcs;
+    printf("%.0f minutes of noise at %.0f Hz, %u slicers: %u checksums tried, %u passed, %u with a good address field\n",
+           minutes, (double)fs, (unsigned)h.n, tries, g[0], g[1]);
+    return g[1] != 0u;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && strcmp(argv[1], "noise") == 0) return run_noise(12000.0f, argc > 2 ? atof(argv[2]) : 30.0);
     int n = argc > 1 ? atoi(argv[1]) : 400;
     float fs = argc > 2 ? (float)atof(argv[2]) : 12000.0f;
     if (n < 1 || n > NMAX || fs < 4800.0f) { fprintf(stderr, "usage: bench_afsk [frames 1..%d] [fs]\n", NMAX); return 2; }
