@@ -9,6 +9,7 @@
 #include "fwupdate.h"
 #include "serupd.h"
 #include "oproto.h"
+#include "opctl.h"
 #include "rfpath.h"
 #include "rfp_board.h"
 
@@ -16,7 +17,7 @@ static int fails;
 #define CHECK(c, what) do { if (!(c)) { printf("FAIL: %s (log %s, told %d/%d)\n", what, lg, told_state, told_why); fails++; } } while (0)
 
 /* what happened, in order: b the save's clear screen, s a full save, c the channel flush, k and f the save's result on
- * screen, H the hand-off, r the screen put back; the way to the stock: q its question, g the page while the store is
+ * screen, H the hand-off, r the screen put back; the way to the stock: q its question (Q: the store goes too), g the page while the store is
  * erased, E the store's erase */
 static char lg[32];
 static unsigned ln;
@@ -41,13 +42,22 @@ static int link_ptt, writer = 1, told_state, told_why, told_port, tells;
 static int Pmr171Oproto_PttActive(void) { return link_ptt; }
 static void Pmr171Oproto_UpdateState(int port, uint8_t s, uint8_t w) { told_port = port; told_state = s; told_why = w; tells++; }
 int Pmr171Update_HasWriter(void) { return writer; }
-static int handed_tx = -1, handed_stock;
-void Pmr171Update_Handoff(const fw_handoff_t *h) { handed_tx = ts.txrx_mode; handed_stock = h->stock; if (h->image_size == 4096u || h->stock) put('H'); }
+static int handed_tx = -1, handed_stock, handed_erase;
+void Pmr171Update_Handoff(const fw_handoff_t *h) { handed_tx = ts.txrx_mode; handed_stock = h->stock; handed_erase = h->erase; if (h->image_size == 4096u || h->stock) put('H'); }
 static void UiDriver_LcdBlankingStartTimer(void) { }
 static void Pmr171UiApps_UpdateAsk(void) { }
 static void Pmr171UiApps_UpdateNotice(void) { }
 static void Pmr171UiApps_UpdateNoticeSerial(void) { }
-static void Pmr171UiApps_UpdateAskStock(void) { put('q'); }
+static void Pmr171UiApps_UpdateAskStock(int erase) { put(erase ? 'Q' : 'q'); }
+static int new_store = 1, holds = 1, panel = 1;
+static uint32_t began;
+#define KEY_RIGHT 9
+static int Pmr171Chan_NewStore(void) { return new_store; }
+static int Pmr171Oproto_Holds(int port) { (void)port; return holds; }
+__attribute__((unused)) static int Pmr171Oproto_InControl(int port) { (void)port; return holds; }
+__attribute__((unused)) static int Pmr171Keys_FromPanel(uint8_t code) { return code == KEY_RIGHT && panel; }
+static int Pmr171Keys_Began(uint8_t code, uint32_t *ms) { *ms = began; return code == KEY_RIGHT; }
+static int Pmr171UiApps_ResetStoreUp(void) { return 0; }
 static void Pmr171UiApps_UpdateStockGo(void) { put('g'); }
 static int erase_bad;
 static int Pmr171Chan_EraseForStock(void) { put('E'); return erase_bad ? -1 : 0; }
@@ -94,12 +104,39 @@ static void begin(int port)
     CHECK(!lg[0] && Pmr171Update_Up(), "the notice: nothing before its 5 s");
 }
 static void end(void) { now += 1u; Pmr171Update_Poll(); }
+/* the lines the glue is reached through: the key queue's (pmr171_uikeys_glue.c) and UPDATE_BEGIN's case (pmr171_oproto_glue.c) */
+static void queue_key(unsigned k, int l, int a, bool from_link)
+{
+    do {
+#include KEYCASE
+    } while (0);
+}
+static struct op_port { int x; } ports[2], *P;
+static int sent_error, sent_state;
+__attribute__((unused)) static void send_error(uint8_t code, uint8_t type, uint8_t seq) { (void)type; (void)seq; sent_error = code; }
+static void upd_state_to(int port, uint8_t seq, uint8_t st, uint8_t w, uint32_t size, const uint8_t *sha) { (void)port; (void)seq; (void)w; (void)size; (void)sha; sent_state = st; }
+static void begin_msg(int port)
+{
+    static struct oproto_msg msg;
+    const struct oproto_msg *m = &msg;
+    const uint8_t seq = 1;
+    msg.type = OP_UPDATE_BEGIN; msg.u.upd_begin.size = 1134400u; msg.u.upd_begin.model = 6; msg.u.upd_begin.variant = 0xFF; msg.u.upd_begin.chunk = 992;
+    msg.u.upd_begin.flags = OPROTO_UPD_FLAG_STOCK | OPROTO_UPD_FLAG_ERASE;
+    memcpy(msg.u.upd_begin.sha256, img.sha256, 32); memcpy(msg.u.upd_begin.first, img.first, 32);
+    P = &ports[port]; sent_error = 0; sent_state = -1;
+    switch (m->type) {
+#include BEGINCASE
+    default: break;
+    }
+}
+/* the radio's own ▶, begun once the question could be read */
+static int yes(void) { began = now + 300u; return Pmr171Update_Key(UK_LR, 0, 1); }
 static void stock_begin(int port)
 {
     uint8_t why = 99;
     memset(&ts, 0, sizeof ts); lg[0] = 0; ln = 0; link_ptt = 0; writer = 1; bad = 0; key_in_save = key_in_delay = 0; erase_bad = 0;
     tells = told_state = told_why = 0; told_port = -1; handed_tx = -1; handed_stock = 0; pwmt.voltage = 1500; now += 100000u;
-    CHECK(Pmr171Update_SerialBegin(&img, port, &why) == OPROTO_UPD_CONFIRM && why == FW_R_NONE && !strcmp(lg, "q"), "stock BEGIN: the question");
+    CHECK(Pmr171Update_SerialBegin(&img, port, &why) == OPROTO_UPD_CONFIRM && why == FW_R_NONE && !strcmp(lg, img.erase ? "Q" : "q"), "stock BEGIN: the question");
 }
 
 int main(void)
@@ -145,28 +182,31 @@ int main(void)
         static const uint8_t v376[32] = { 0x6e, 0xc1, 0x0f, 0x71, 0xd1, 0x3e, 0x7a, 0xca, 0x1e, 0x2c, 0xf4, 0xc2, 0x43, 0x73, 0x63, 0x71, 0xbb, 0x24, 0x47, 0xae, 0xe7, 0x10, 0x13, 0x44, 0x5a, 0xc9, 0xa5, 0x15, 0x6e, 0xaf, 0x92, 0x09 };
         const fw_begin_t ours = img;
         uint8_t why = 99;
-        img.size = 1134400u; img.model = 6; img.stock = 1; memcpy(img.sha256, v376, 32);
+        static const uint8_t v377[32] = { 0xe6, 0xe4, 0x85, 0x4f, 0x59, 0x39, 0x47, 0x39, 0x63, 0x22, 0x0f, 0xf7, 0x81, 0xbc, 0x40, 0x8e,
+            0x25, 0x0f, 0x4a, 0xcd, 0x41, 0x8c, 0xa4, 0xf1, 0xf8, 0xda, 0x00, 0x9e, 0xb4, 0x43, 0x9b, 0x8a };
+        img.size = 1134400u; img.model = 6; img.stock = 1; img.erase = 1; memcpy(img.sha256, v376, 32);
         pmr171_board_in = (rfp_board_inputs_t){ RFP_OK, 2u, 0u, 6u };
         stock_begin(1);
-        CHECK(Pmr171Update_Key(99, 0, 0) && !strcmp(lg, "qr") && told_state == OPROTO_UPD_IDLE, "stock: another key is no, nothing erased");
+        CHECK(Pmr171Update_Key(99, 0, 0) && !strcmp(lg, "Qr") && told_state == OPROTO_UPD_IDLE, "stock: another key is no, nothing erased");
         stock_begin(1);
-        CHECK(Pmr171Update_Key(UK_LR, 1, 1) && !strcmp(lg, "qr") && told_state == OPROTO_UPD_IDLE, "stock: a long press is no");
+        began = now + 300u;
+        CHECK(Pmr171Update_Key(UK_LR, 1, 1) && !strcmp(lg, "Qr") && told_state == OPROTO_UPD_IDLE, "stock: a long press is no");
         stock_begin(1);
-        CHECK(Pmr171Update_Key(UK_LR, 0, -1) && !strcmp(lg, "qr") && told_state == OPROTO_UPD_IDLE, "stock: the other arrow is no");
+        CHECK(Pmr171Update_Key(UK_LR, 0, -1) && !strcmp(lg, "Qr") && told_state == OPROTO_UPD_IDLE, "stock: the other arrow is no");
         stock_begin(0); now += FU_NOTICE_MS * 2u; Pmr171Update_Poll();
-        CHECK(!strcmp(lg, "q") && Pmr171Update_Up(), "stock: it never goes ahead by itself");
+        CHECK(!strcmp(lg, "Q") && Pmr171Update_Up(), "stock: it never goes ahead by itself");
         now += FU_TIMEOUT_MS; Pmr171Update_Poll();
-        CHECK(!strcmp(lg, "qr") && told_state == OPROTO_UPD_IDLE && !Pmr171Update_Up(), "stock: no answer is no");
+        CHECK(!strcmp(lg, "Qr") && told_state == OPROTO_UPD_IDLE && !Pmr171Update_Up(), "stock: no answer is no");
         stock_begin(1);
-        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qgEHr") && handed_stock == 1, "stock: yes on the radio: said, the store erased, no save, the hand-off");
+        CHECK(yes() && !strcmp(lg, "QgEHr") && handed_stock == 1, "stock: yes on the radio: said, the store erased, no save, the hand-off");
         stock_begin(1); erase_bad = 1;
-        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qgEr") && told_state == OPROTO_UPD_REFUSED && told_why == FW_R_FLASH, "stock: a failed erase: no hand-off, told (7)");
+        CHECK(yes() && !strcmp(lg, "QgEr") && told_state == OPROTO_UPD_REFUSED && told_why == FW_R_FLASH, "stock: a failed erase: no hand-off, told (7)");
         stock_begin(1); pwmt.voltage = SU_FLOOR_MV / 10u - 1u;
-        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qgr") && told_why == FW_R_FLOOR, "stock: under the floor at the yes: nothing erased");
+        CHECK(yes() && !strcmp(lg, "Qgr") && told_why == FW_R_FLOOR, "stock: under the floor at the yes: nothing erased");
         stock_begin(1); ts.txrx_mode = TRX_MODE_TX;
-        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qr") && told_why == FW_R_TX, "stock: keyed at the yes: nothing erased");
+        CHECK(yes() && !strcmp(lg, "Qr") && told_why == FW_R_TX, "stock: keyed at the yes: nothing erased");
         stock_begin(1); writer = 0;
-        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qgr") && told_state == OPROTO_UPD_REFUSED, "stock: no writer: nothing erased");
+        CHECK(yes() && !strcmp(lg, "Qgr") && told_state == OPROTO_UPD_REFUSED, "stock: no writer: nothing erased");
         writer = 1; lg[0] = 0; ln = 0;
         img.sha256[0] ^= 1u;
         CHECK(Pmr171Update_SerialBegin(&img, 0, &why) == OPROTO_UPD_REFUSED && why == FW_R_IMAGE && !lg[0], "stock: a file not on the list: no question");
@@ -174,6 +214,58 @@ int main(void)
         pmr171_stock_saved_model = 7;
         CHECK(Pmr171Update_SerialBegin(&img, 0, &why) == OPROTO_UPD_REFUSED && why == FW_R_MODEL && !lg[0], "stock: a radio that reads as another model: no question");
         pmr171_stock_saved_model = 6;
+        memcpy(img.sha256, v376, 32); img.size = 1134400u; writer = 1; ts.txrx_mode = TRX_MODE_RX; pwmt.voltage = 1500; erase_bad = 0;
+        /* the store kept, the default: its own words, the save first, nothing erased */
+        img.erase = 0; bad = 0;
+        stock_begin(1);
+        CHECK(yes() && !strcmp(lg, "qbssckHr") && handed_stock == 1 && handed_erase == 0, "stock, store kept: saved first, nothing erased, the hand-off");
+        /* a file into 10-11 on a radio whose store never moved from there: the question says it goes */
+        img.erase = 0; new_store = 0;
+        img.size = 1369200u; memcpy(img.sha256, v377, 32); ln = 0; lg[0] = 0;
+        CHECK(Pmr171Update_SerialBegin(&img, 1, &why) == OPROTO_UPD_CONFIRM && !strcmp(lg, "Q"), "stock: V3.7.7 over a store still in 10-11: said");
+        (void)Pmr171Update_Key(99, 0, 0);
+        new_store = 1; ln = 0; lg[0] = 0;
+        CHECK(Pmr171Update_SerialBegin(&img, 1, &why) == OPROTO_UPD_CONFIRM && !strcmp(lg, "q"), "stock: V3.7.7 with the store in 12-13: kept");
+        (void)Pmr171Update_Key(99, 0, 0);
+        img.size = 1134400u; memcpy(img.sha256, v376, 32);
+        /* a press meant for something else is no yes: begun before the question, 299 ms after, 300 ms after */
+        stock_begin(1); began = now - 1u;
+        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "q") && Pmr171Update_Up(), "stock: a press begun before the question: ignored, it stays");
+        CHECK(Pmr171Update_Key(UK_LR, 1, 1) && !strcmp(lg, "q") && Pmr171Update_Up(), "stock: held since before the question: ignored too");
+        began = now + 299u;
+        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "q") && Pmr171Update_Up(), "stock: begun 299 ms after: ignored");
+        began = now + 300u; panel = 0;
+        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "q") && Pmr171Update_Up(), "stock: not the radio's own key: ignored");
+        panel = 1;
+        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qbssckHr"), "stock: begun 300 ms after: yes");
+        /* a link's key queued before the question, through the key queue's own lines */
+        stock_begin(1); began = now + 300u;
+        queue_key(UK_LR, 0, 1, true); queue_key(99, 0, 0, true);
+        CHECK(!strcmp(lg, "q") && Pmr171Update_Up() && !tells, "stock: a queued link key neither answers nor cancels");
+        queue_key(99, 0, 0, false);
+        CHECK(!strcmp(lg, "qr") && !Pmr171Update_Up(), "stock: the radio's own key does");
+        /* the link that asked: closed, or out of control, takes the question with it */
+        stock_begin(1); Pmr171Update_LinkGone(0);
+        CHECK(!strcmp(lg, "q") && Pmr171Update_Up(), "stock: the other link closing changes nothing");
+        Pmr171Update_LinkGone(1);
+        CHECK(!strcmp(lg, "qr") && !Pmr171Update_Up() && !tells, "stock: its own link closed: gone, unanswered");
+        CHECK(!Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qr"), "stock: a yes after that is a plain key");
+        stock_begin(1); holds = 0; Pmr171Update_Poll();
+        CHECK(!strcmp(lg, "qr") && !Pmr171Update_Up() && told_state == OPROTO_UPD_IDLE, "stock: control lost: gone at the next pass");
+        holds = 1; stock_begin(1); holds = 0;
+        CHECK(yes() && !strcmp(lg, "qr") && handed_tx == -1, "stock: control lost as the yes came: nothing saved, erased or handed off");
+        holds = 1;
+        /* the ordinary update's notice goes with its link too */
+        img.stock = 0; img.size = 4096u; ln = 0; lg[0] = 0;
+        CHECK(Pmr171Update_SerialBegin(&img, 1, &why) == OPROTO_UPD_CONFIRM, "notice up");
+        Pmr171Update_LinkGone(1); now += FU_NOTICE_MS * 2u; Pmr171Update_Poll();
+        CHECK(!strcmp(lg, "r") && !Pmr171Update_Up(), "notice: its link closed: no update by itself");
+        /* BEGIN's own case: only from a link in control */
+        holds = 0; begin_msg(1);
+        CHECK(sent_error == OPE_LISTEN_ONLY && sent_state < 0 && !Pmr171Update_Up(), "BEGIN without control: ERROR 4, no question");
+        holds = 1; begin_msg(1);
+        CHECK(sent_error == 0 && sent_state == OPROTO_UPD_CONFIRM && su_img.stock == 1 && su_img.erase == 1, "BEGIN in control: the question, its flags carried");
+        (void)Pmr171Update_Key(99, 0, 0);
         img = ours;
     }
     printf("test_fwupdate_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);

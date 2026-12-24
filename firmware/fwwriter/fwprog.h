@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include "fwwriter.h"
 #include "oproto.h"
+#include "fw_handoff.h"
 
 #define FWP_RELEASE "updater"
 
@@ -27,6 +28,7 @@ typedef struct {
     uint32_t offered_ms;           /* the last UPDATE_BEGIN taken up, refused or not: the rescue's count runs from it */
     uint32_t rescue_wait_ms;       /* in a rescue: that count's length, for UPDATE_STATE's next; 0: none */
     uint8_t stock_ok;              /* the handoff was a stock one: a link's stock BEGIN may name this file again */
+    uint8_t stock_erase;           /* the handoff's erase flag, the radio's yes: a link's BEGIN can't change it */
     uint32_t stock_size;
     uint8_t stock_sha[32];
     uint8_t out[OPROTO_FRAME_MAX];
@@ -39,9 +41,15 @@ int fwp_start(fwp_t *p, uint8_t link, const fw_begin_t *b);   /* fw_begin's resu
 /* A stock handoff's start: fw_begin_stock's result. From then on a link's BEGIN with the stock flag is taken only
  * for the same size and SHA-256 (the file the running firmware checked); any other stock BEGIN is refused (6). */
 int fwp_start_stock(fwp_t *p, uint8_t link, const fw_begin_t *b);
+/* The handoff's update begun: fwp_start, or with its stock flag fwp_start_stock for a file the list knows (the
+ * running firmware checked it too), else FW_R_IMAGE and nothing starts. */
+int fwp_start_handoff(fwp_t *p, const fw_handoff_t *h);
 void fwp_rx(fwp_t *p, uint8_t link, const uint8_t *data, size_t n, uint32_t now_ms);
 void fwp_push_state(fwp_t *p);     /* UPDATE_STATE to every link that said HELLO */
 void fwp_link_lost(fwp_t *p, uint8_t link);
+/* The writer's screen, line 0 (where "do not remove the battery" stands) and 1: what to do when it waits for the app
+ * or has failed; 26 characters at most, NULL to leave the line as it is. */
+const char *fwp_hint(uint8_t state, int line);
 int fwp_done(const fwp_t *p);      /* the update checked out: send, wait, mark, reset */
 
 #endif

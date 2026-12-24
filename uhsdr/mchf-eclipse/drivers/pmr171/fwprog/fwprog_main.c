@@ -290,6 +290,11 @@ static void show(void)
     default: put_s(o, "READY"); break;
     }
     fpl_line(3, line, st.state == FW_S_FAILED ? 0xF800u : 0xFFFFu);
+    if (st.state != shown_state) {                /* what to do about it */
+        const char *a = fwp_hint(st.state, 0);
+        fpl_line(5, a ? a : "DO NOT REMOVE THE BATTERY", 0xFFE0u);
+        fpl_line(6, fwp_hint(st.state, 1), 0xFFE0u);
+    }
     if (st.state != shown_state && st.state == FW_S_ERASING) fpl_bar(st.erased, st.to_erase ? st.to_erase : 1u);
     else if (st.state == FW_S_ERASING) fpl_bar(st.erased, st.to_erase ? st.to_erase : 1u);
     else if (st.state == FW_S_RECEIVING) fpl_bar(st.next, st.size ? st.size : 1u);
@@ -378,16 +383,7 @@ int main(void)
     P.rescue = rescue;
     P.offered_ms = fp_now_ms();
     P.rescue_wait_ms = rescue ? fwr_left_s(openings, 0) * 1000u : 0u;
-    b.size = h->image_size;
-    memcpy(b.sha256, h->sha256, 32);
-    b.model = h->image_model;
-    b.variant = h->image_variant;
-    b.chunk = h->chunk;
-    memcpy(b.first, h->first, 32);
-    b.stock = h->stock ? 1u : 0u;
-    /* a stock handoff only for a file the list knows (the app checked it too): else nothing starts */
-    if (!rescue)
-        (void)(!b.stock ? fwp_start(&P, h->link, &b) : fw_stock_known(&b, h->model) ? fwp_start_stock(&P, h->link, &b) : FW_R_IMAGE);
+    if (!rescue) (void)fwp_start_handoff(&P, h);
 
     for (;;) {
         size_t n;

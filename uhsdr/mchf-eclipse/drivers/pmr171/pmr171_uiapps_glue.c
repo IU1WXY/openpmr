@@ -2544,7 +2544,7 @@ static void home(void)
  * and the mode screens hold, as under the Apps grid) and only its seconds line changes. ▶ says yes,
  * any other key no, 30 s no (pmr171_fwupdate_glue.c); the screen under it comes back whole. */
 static bool fu_up, fu_from_set, fu_serial, fu_note;   /* fu_note: the notice, not the question */
-static bool fu_stock;   /* the question is for the way back to the stock firmware */
+static bool fu_stock, fu_erase;   /* the question is for the way back to the stock firmware; OpenPMR's store goes too */
 static uint32_t fu_ms;
 static unsigned fu_secs;
 static char fu_who[48];
@@ -2601,7 +2601,7 @@ static void fu_page_draw(void)
     if (fu_stock)
     {
         fu_centre(52, fu_who, fg, bg, F11);
-        for (unsigned i = 0; i < FU_STOCK_LINES; i++) { fu_centre(71 + 19 * (int)i, fu_stock_lines[i], fg, bg, F11); }
+        for (unsigned i = 0; i < FU_STOCK_LINES; i++) { fu_centre(71 + 19 * (int)i, (fu_erase ? fu_stock_lines : fu_stock_keep_lines)[i], fg, bg, F11); }
     }
     else
     {
@@ -2661,9 +2661,10 @@ void Pmr171UiApps_UpdateAskSerial(void)
 }
 
 /* back to the stock firmware (stock-back): the question, then what happens on Yes */
-void Pmr171UiApps_UpdateAskStock(void)
+void Pmr171UiApps_UpdateAskStock(int erase)
 {
     fu_stock = true;
+    fu_erase = erase != 0;
     Pmr171UiApps_UpdateAskSerial();
 }
 

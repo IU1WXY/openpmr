@@ -1152,10 +1152,11 @@ UPD_READ_MAX = PAYLOAD_MAX - 4
 UPD_BEGIN_LEN, UPD_STATE_LEN = 72, 46
 UPD_STOCK_END = 0x160000                         # 1,441,792 bytes: the end of sector 11, stock mode's ceiling
 UPD_FLAG_STOCK = 0x01                            # UPDATE_BEGIN's flags byte (sent only when set): the maker's firmware
+UPD_FLAG_ERASE = 0x02                            # only with it: OpenPMR's channels, settings and keys erased too
 UPD_STATES = ("idle", "confirm up", "refused", "erasing", "receiving", "checking", "vectors", "done", "failed", "waiting")
 UPD_REASONS = ("none", "transmitting", "a TX request waits", "battery under the warning level",
                "battery under the floor", "model", "image checks", "flash error", "SHA-256",
-               "settings not saved")
+               "settings not saved", "a stock file without the stock flag")
 UPD_ACKS = ("OK", "bad CRC", "not the next offset", "flash error")
 _UPD_TYPES = {T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ, T.FLASH_DATA,
               T.UPDATE_GET}
@@ -1183,7 +1184,7 @@ def _upd_decode(mtype: T, p: bytes) -> dict:
     if mtype == T.UPDATE_BEGIN:
         flags = p[UPD_BEGIN_LEN] if len(p) == UPD_BEGIN_LEN + 1 else 0
         length(len(p) == UPD_BEGIN_LEN or (len(p) == UPD_BEGIN_LEN + 1 and flags != 0))   # no flag: 72 bytes
-        value(flags in (0, UPD_FLAG_STOCK), f"flags {flags}")
+        value(flags in (0, UPD_FLAG_STOCK, UPD_FLAG_STOCK | UPD_FLAG_ERASE), f"flags {flags}")
         size, sha, model, variant, chunk, first = struct.unpack(_UPD_BEGIN, p[:UPD_BEGIN_LEN])
         value(1 <= size <= (UPD_STOCK_END if flags else UPD_END), f"size {size}")
         value(_upd_chunk_ok(chunk), f"chunk {chunk}")

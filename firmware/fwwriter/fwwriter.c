@@ -225,8 +225,8 @@ static int erase_checked(fw_t *w, uint32_t s)
 }
 
 /* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-9 not blank; in stock
-   mode up to the row's stock_last. The old settings page (10-11) in that reach goes on the list whatever it
-   holds: the running firmware's guard never erases it, so it is this writer's */
+   mode up to the row's stock_last. The old settings page (10-11) in that reach is left alone past the image's end,
+   so OpenPMR finds its store as it was; with BEGIN's erase flag it goes on the list whatever it holds */
 static void plan_erase(fw_t *w)
 {
     uint32_t last = sector_of(FW_APP_BASE + w->padded - 1), top = w->stock ? stock_last(w->stock) : 9u;
@@ -235,7 +235,7 @@ static void plan_erase(fw_t *w)
     for (uint32_t s = 1; s <= top; s++) {
         int b = blank(w, s), store = w->stock && s >= w->stock->store_first && s <= w->stock->store_last;
         if (!b) w->held |= (uint16_t)(1u << s);
-        if (s <= last || !b || store) w->erase_list[w->n_erase++] = (uint8_t)s;
+        if (s <= last || (store ? w->img.erase != 0 : !b)) w->erase_list[w->n_erase++] = (uint8_t)s;
     }
 }
 
@@ -476,14 +476,19 @@ static const fw_known_t known[] = {
           0x25, 0x0f, 0x4a, 0xcd, 0x41, 0x8c, 0xa4, 0xf1, 0xf8, 0xda, 0x00, 0x9e, 0xb4, 0x43, 0x9b, 0x8a }, "PMR-171 V3.7.7" },   /* 1,369,200 bytes, to sector 11 */
 };
 
-const fw_known_t *fw_stock_known(const fw_begin_t *b, uint8_t model)
+const fw_known_t *fw_stock_listed(const fw_begin_t *b)
 {
-    if (!b || b->size == 0u || b->size > 0xFFFFFFE0u || b->model != model) return NULL;
+    if (!b || b->size == 0u || b->size > 0xFFFFFFE0u) return NULL;
     const uint32_t padded = (b->size + 31u) & ~31u;
     for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
-        if (known[i].model == model && known[i].size == padded && !memcmp(known[i].sha256, b->sha256, 32))
-            return &known[i];
+        if (known[i].size == padded && !memcmp(known[i].sha256, b->sha256, 32)) return &known[i];
     return NULL;
+}
+
+const fw_known_t *fw_stock_known(const fw_begin_t *b, uint8_t model)
+{
+    const fw_known_t *k = fw_stock_listed(b);
+    return k && k->model == model && b->model == model ? k : NULL;
 }
 
 #define HW_TOP (FW_FLASH_BASE + 12u * FW_SECTOR_SIZE)   /* sector 12: the channel store, then the unit's own 14-15 */

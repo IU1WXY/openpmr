@@ -18,8 +18,9 @@
 /* BEGIN's refusal, as UPDATE_STATE's reason (fw_reason's codes): the image checks (model 5, image 6),
  * then fu_why (TX 1, a send waiting 2, the low-battery warning 3), then the floor (4); 0 when the confirm may go up. */
 uint8_t su_begin_why(const fu_env_t *e, const fw_begin_t *b, uint8_t model, uint8_t variant, uint32_t battery_mv);
-/* With b->stock the image checks are fw_check_stock's and the file must be a known one (fw_stock_known): else 6. */
-/* Stock mode's store erase, on the notice's end before the handoff: the BEGIN's checks again (the stock flag,
+/* With b->stock the image checks are fw_check_stock's and the file must be a known one (fw_stock_known): else 6.
+ * Without it, a file on that list is refused (10), whatever model it states: it goes only after the radio's own yes. */
+/* Stock mode's store erase, only with b->erase, on the radio's yes before the handoff: the BEGIN's checks again (the stock flag,
  * fw_check_stock, a known file), then one erase of the store's sectors past the stock's reach (bit n: sector n; 12 and
  * 13 on the PMR-171). The old settings page, 10-11, lies inside that reach: the writer erases it. 0 when erased;
  * FW_R_IMAGE (nothing erased) or FW_R_FLASH (an erase failed: the store may be part gone, and is closed). */
@@ -38,7 +39,7 @@ uint8_t su_model(const fw_begin_t *b, uint8_t setting, int board_known, uint8_t 
 /* The confirm's Yes, up to the handoff. Every refusal that can still come is checked before stock mode's store
  * erase, so the store is erased only when the handoff follows: a writer in this image (writer nonzero, else
  * SU_R_NO_WRITER), then the floor on battery_mv, the one reading the writer is handed (else FW_R_FLOOR), then in
- * stock mode su_stock_erase (FW_R_IMAGE: nothing erased; FW_R_FLASH: an erase failed, part of the store may be
+ * stock mode the file's own checks, and with b->erase su_stock_erase (FW_R_IMAGE: nothing erased; FW_R_FLASH: an erase failed, part of the store may be
  * gone). FW_R_NONE: h is filled (su_handoff_fill, the same reading) and the handoff goes. */
 uint8_t su_go(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
               uint32_t battery_mv, int writer, int (*erase)(void *ctx, uint32_t sectors), void *ctx);
@@ -61,8 +62,8 @@ uint16_t su_held(const uint8_t *sector1, uint32_t sector_size);
 /* The confirm's Yes on the serial update, after the floor (docs/serial-update.md §1; radio-296-2 row 5: a frequency
  * set 80 s before an update was lost). An OpenPMR image: save once (the power-off save: the settings, a waiting
  * channel save and erase), then handoff, which starts the writer, whose first erase is the update's first; the writer
- * erases sectors 1-9 only, so what save wrote stays. Stock mode (stock nonzero) skips the save: su_go
- * has just erased the store (sectors 12-13). A failed save doesn't stop the update: save returns nothing, and the store then holds
+ * erases sectors 1-9 only, so what save wrote stays. Stock mode saves too when the store is
+ * kept; erased nonzero skips the save: su_go has just erased the store (sectors 12-13). A failed save doesn't stop the update: save returns nothing, and the store then holds
  * what it held before the save; saved hears how it went (the screen shows it). ready first: zero when this image
  * carries no writer, so the handoff can't go: nothing is saved or handed off (the update refused). */
 typedef struct {
@@ -72,8 +73,8 @@ typedef struct {
     void (*handoff)(void *ctx);
     void *ctx;
 } su_yes_hooks_t;
-void su_yes(int stock, const su_yes_hooks_t *k);
-/* The confirm's Yes as the glue runs it (Pmr171Update_SerialGo): su_go, then on FW_R_NONE su_yes with b->stock.
+void su_yes(int erased, const su_yes_hooks_t *k);
+/* The confirm's Yes as the glue runs it (Pmr171Update_SerialGo): su_go, then on FW_R_NONE su_yes, told whether the store was erased.
  * Returns su_go's refusal (nothing saved or handed off), or FW_R_NONE once su_yes returns. */
 uint8_t su_serial_go(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
                      uint32_t battery_mv, int writer, int (*erase)(void *ctx, uint32_t sectors), void *ctx,

@@ -38,6 +38,9 @@
 #include "fwupdate.h"
 #include "serupd.h"
 #include "oproto.h"
+#include "opctl.h"
+#include "keys.h"
+#include "pmr171_keys_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "meters.h"
 #if defined(PMR171_CAT)
@@ -48,6 +51,17 @@ static fu_t fu;
 static uint8_t su_up;        /* the confirm up is the serial update's */
 static int su_port;
 static fw_begin_t su_img;
+static uint32_t su_shown_ms; /* the stock question drawn */
+
+/* the link that asked is still there and in control: else its question or notice goes away, unanswered */
+static int su_asker(void)
+{
+#if defined(PMR171_CAT)
+    return Pmr171Oproto_Holds(su_port);
+#else
+    return 1;
+#endif
+}
 
 static uint32_t battery_mv(void) { return (uint32_t)pwmt.voltage * 10u; }
 
@@ -94,15 +108,15 @@ static void go_saved(void *x, int ok)
 static void go_handoff(void *x) { Pmr171Update_Handoff(x); }
 
 /* The confirm's Yes: su_go's checks (a writer in this image, the floor on one battery reading), then in stock mode
- * OpenPMR's store (12-13) erased; then su_yes: the power-off save (none in stock mode: it would write the store
- * back after the erase), then the writer (pmr171_fwprog.c). Port 0 is USB, 1 Bluetooth. Returns only when a check
+ * OpenPMR's store (12-13) erased when BEGIN asked; then su_yes: the power-off save (none after an erase: it would
+ * write the store back), then the writer (pmr171_fwprog.c). Port 0 is USB, 1 Bluetooth. Returns only when a check
  * refused: the reason, or 0 (no writer in this image: nothing changed, refused with no reason). */
 uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port)
 {
     static fw_handoff_t h;   /* 2 KB and more: not on the stack */
     const fw_begin_t *img = b;
     const su_yes_hooks_t k = { go_ready, go_save, go_saved, go_handoff, &h };
-    if (img->stock) Pmr171UiApps_UpdateStockGo();   /* the erase holds the main loop for seconds: said first */
+    if (img->stock && img->erase) Pmr171UiApps_UpdateStockGo();   /* the erase holds the main loop for seconds: said first */
     const uint8_t r = su_serial_go(&h, img, port == 1 ? FW_LINK_BT : FW_LINK_USB, su_model_for(img), 0, battery_mv(),
                                    Pmr171Update_HasWriter(), store_erase, NULL, &k);
     return r == SU_R_NO_WRITER ? FW_R_NONE : r;   /* FW_R_NONE not reached: su_go found the writer */
@@ -203,13 +217,17 @@ uint8_t Pmr171Update_SerialBegin(const void *img, int port, uint8_t *why)
     fu_env_t e;
     env(&e);
     uint8_t w = su_begin_why(&e, b, su_model_for(b), 0, battery_mv());
-    /* back to the stock: OpenPMR's channels and settings go, so the radio asks, and only ▶ on it says yes; an
-     * OpenPMR image keeps the notice, which goes ahead by itself */
+    /* back to the stock: the radio asks, and only ▶ on it says yes; an OpenPMR image keeps the notice, which goes
+     * ahead by itself */
     if (w == FW_R_NONE && (b->stock ? fu_request(&fu, &e, HAL_GetTick(), &w) : fu_notice(&fu, &e, HAL_GetTick(), &w)) == FU_OK)
     {
         su_up = 1; su_port = port; su_img = *b;
         UiDriver_LcdBlankingStartTimer();
-        if (b->stock) Pmr171UiApps_UpdateAskStock();
+        if (b->stock)
+        {   /* a file that reaches 10-11 takes the store too on a radio whose store never moved to 12-13: said so */
+            Pmr171UiApps_UpdateAskStock(b->erase || (b->size > FW_IMAGE_MAX && !Pmr171Chan_NewStore()));
+            su_shown_ms = HAL_GetTick();
+        }
         else Pmr171UiApps_UpdateNoticeSerial();
         *why = FW_R_NONE;
         return OPROTO_UPD_CONFIRM;
@@ -241,12 +259,43 @@ static void fu_finish(uint8_t k, uint8_t why)
     Pmr171UiApps_Restore();
 }
 
+/* the serial update's question or notice taken down, unanswered */
+static void su_cancel(void)
+{
+    su_up = 0;
+    fu.up = 0;
+    Pmr171UiApps_Restore();
+}
+
+/* port closed (cable out, the app gone, BYE's or Bluetooth's end): what it asked for goes with it */
+void Pmr171Update_LinkGone(int port)
+{
+    if (su_up && fu.up && port == su_port) su_cancel();
+}
+
+/* the stock question's ▶ counts as the control prompt's does: the radio's own, begun OPCTL_KEY_GUARD_MS or later after
+ * it was drawn. One begun before that was meant for something else: ignored, the question stays */
+static int stock_stray(unsigned key, int arg)
+{
+    uint32_t began;
+    if (!su_up || !su_img.stock || key != UK_LR || arg <= 0) return 0;
+    return !Pmr171Keys_FromPanel(KEY_RIGHT) || !Pmr171Keys_Began(KEY_RIGHT, &began) || !opctl_press_counts(began, su_shown_ms);
+}
+
 /* A key on the radio while the question or the notice is up (a link's keys never get here while
  * it is: fu_local_only). The notice: any key cancels. */
 int Pmr171Update_Key(unsigned key, int is_long, int arg)
 {
     if (!fu.up)
         return false;
+    if (su_up && !su_asker())
+    {
+        su_cancel();
+        su_tell(OPROTO_UPD_IDLE, FW_R_NONE);
+        return true;
+    }
+    if (stock_stray(key, arg))
+        return true;
     fu_env_t e;
     env(&e);
     uint8_t why = FW_R_NONE;
@@ -264,6 +313,12 @@ int Pmr171Update_Up(void)
 
 void Pmr171Update_Poll(void)
 {
+    if (fu.up && su_up && !su_asker())
+    {
+        su_cancel();
+        su_tell(OPROTO_UPD_IDLE, FW_R_NONE);   /* a link that only lost control hears it */
+        return;
+    }
     if (fu.up)
         UiDriver_LcdBlankingStartTimer();   /* the screen stays lit while the question is up */
     if (fu.up && fu.notice)   /* the notice's 5 s: then it goes ahead as on Yes */

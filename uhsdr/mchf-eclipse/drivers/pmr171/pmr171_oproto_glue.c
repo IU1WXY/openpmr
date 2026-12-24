@@ -263,6 +263,8 @@ int Pmr171Oproto_MenuPort(void) { return menu_port; }
 static int text_port = -1;   /* mode-row-push: the port whose SET_TEXT runs now */
 int Pmr171Oproto_AskPort(void) { return menu_port >= 0 ? menu_port : text_port; }
 int Pmr171Oproto_InControl(int port) { return inited && port >= 0 && port < OP_PORTS && ports[port].link.hello && ports[port].ctl.access == OPA_CONTROL; }
+/* in control now, and no line drop seen that the next pass has yet to act on */
+int Pmr171Oproto_Holds(int port) { return Pmr171Oproto_InControl(port) && ports[port].ctl.lines == (port == 0 ? op_lines : bt_drops); }
 int Pmr171Oproto_PortClaimed(void)  { return rts.hello; }
 int Pmr171Oproto_UsbGrantNow(void)  { return inited && opctl_grant_now(&ports[0].ctl, HAL_GetTick()); }
 
@@ -1507,6 +1509,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         b.model = m->u.upd_begin.model; b.variant = m->u.upd_begin.variant; b.chunk = m->u.upd_begin.chunk;
         memcpy(b.first, m->u.upd_begin.first, 32);
         b.stock = (m->u.upd_begin.flags & OPROTO_UPD_FLAG_STOCK) ? 1u : 0u;
+        b.erase = (m->u.upd_begin.flags & OPROTO_UPD_FLAG_ERASE) ? 1u : 0u;
         uint8_t why = 0;
         const uint8_t st = Pmr171Update_SerialBegin(&b, (int)(P - ports), &why);
         upd_state_to((int)(P - ports), seq, st, why, 0, NULL);
@@ -1761,6 +1764,7 @@ static void port_closed(struct op_port *p, uint32_t count)
         Pmr171Menu_SetCancel();
     }
     run(opctl_lines(&p->ctl, &p->link, count));   /* drops a keyed PTT, closes the link */
+    Pmr171Update_LinkGone((int)(p - ports));   /* the question or notice it asked for goes with it, unanswered */
 }
 static void link_closed(void) { port_closed(&ports[0], op_lines); }
 

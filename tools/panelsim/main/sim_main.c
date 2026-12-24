@@ -963,7 +963,7 @@ static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV stat
 int sim_fu_up(void);   /* stubs.c */
 int sim_fu_gone(void);
 void sim_su_begin(void);
-void sim_su_stock(void);
+void sim_su_stock(int erase);
 /* apps-fix: a SET group's place in the list by its name (A-CALL and Broadcast FM came after System) */
 static int sim_group(const char* name)
 {
@@ -979,7 +979,7 @@ static void fu_scene(const char* s)
     if (strstr(s, "stock"))   /* stock-back: the question, up past the notice's 5 s; then the page while the store is erased */
     {
         const uint16_t lost = pmr171_text_lost;
-        sim_su_stock();
+        sim_su_stock(strstr(s, "erase") != NULL || strstr(s, "go") != NULL);
         if (!sim_fu_up()) { fprintf(stderr, "%s: the stock question is not up\n", s); host_exit(2); }
         if (!strstr(s, "ref")) steps(600);
         if (!sim_fu_up() || sim_fu_gone()) { fprintf(stderr, "%s: the stock question went by itself\n", s); host_exit(2); }

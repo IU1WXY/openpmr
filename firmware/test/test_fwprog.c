@@ -85,7 +85,7 @@ static void t_stock(const fw_ops_t *ops)
     cfg.floor_mv = 3300;
     fwp_init(&P, ops, &cfg, 3900, f_send, NULL);
     memset(&b, 0, sizeof b);
-    b.size = STK; b.model = FW_MODEL_PMR171; b.variant = FW_NOT_STATED; b.chunk = 992; b.stock = 1;
+    b.size = STK; b.model = FW_MODEL_PMR171; b.variant = FW_NOT_STATED; b.chunk = 992; b.stock = 1; b.erase = 1;
     fw_sha256_init(&s); fw_sha256_update(&s, stk, STK); fw_sha256_final(&s, b.sha256);
     memcpy(b.first, stk, 32);
 
@@ -100,6 +100,32 @@ static void t_stock(const fw_ops_t *ops)
     send_c(FW_LINK_USB, &m);
     CHECK(got[0][OP_UPDATE_STATE].m.u.upd_state.state == FW_S_REFUSED && got[0][OP_UPDATE_STATE].m.u.upd_state.reason == FW_R_IMAGE);
     CHECK(P.fw.state == FW_S_IDLE && all(FW_SECTOR_SIZE, FW_SECTOR_SIZE, 0x5A));
+
+    /* a listed file without the stock flag: refused (10), nothing begun */
+    static const uint8_t v376[32] = { 0x6e, 0xc1, 0x0f, 0x71, 0xd1, 0x3e, 0x7a, 0xca, 0x1e, 0x2c, 0xf4, 0xc2, 0x43, 0x73, 0x63, 0x71,
+        0xbb, 0x24, 0x47, 0xae, 0xe7, 0x10, 0x13, 0x44, 0x5a, 0xc9, 0xa5, 0x15, 0x6e, 0xaf, 0x92, 0x09 };
+    struct oproto_msg u = m;
+    u.u.upd_begin.size = 1134380u; memcpy(u.u.upd_begin.sha256, v376, 32); u.u.upd_begin.flags = 0;
+    send_c(FW_LINK_USB, &u);
+    CHECK(got[0][OP_UPDATE_STATE].m.u.upd_state.reason == FW_R_STOCK && P.fw.state == FW_S_IDLE);
+    /* the hand-off's own start: its stock and erase flags reach the writer; a file not on the list starts nothing */
+    static fw_handoff_t h;
+    static fwp_t save;
+    save = P;
+    h.link = FW_LINK_USB; h.model = FW_MODEL_PMR171; h.image_model = FW_MODEL_PMR171; h.image_variant = FW_NOT_STATED; h.chunk = 992;
+    h.image_size = 1134380u; memcpy(h.sha256, v376, 32); memcpy(h.first, stk, 32); h.stock = 1; h.erase = 1;
+    CHECK(fwp_start_handoff(&P, &h) == 0 && P.fw.stock != NULL && P.fw.img.erase == 1u && P.stock_ok);
+    P = save; h.erase = 0;
+    CHECK(fwp_start_handoff(&P, &h) == 0 && P.fw.stock != NULL && P.fw.img.erase == 0u);
+    P = save; h.sha256[0] ^= 1u;
+    CHECK(fwp_start_handoff(&P, &h) == FW_R_IMAGE && P.fw.state == FW_S_IDLE);
+    P = save; h.stock = 0; h.erase = 1;
+    CHECK(fwp_start_handoff(&P, &h) == 0 && P.fw.stock == NULL && P.fw.img.erase == 0u);
+    P = save;
+    /* the screen's hints: 26 characters at most, on a wait and a failure only */
+    for (uint8_t st = FW_S_IDLE; st <= FW_S_WAITING; st++)
+        for (int l = 0; l < 2; l++) CHECK(!fwp_hint(st, l) || strlen(fwp_hint(st, l)) <= 26u);
+    CHECK(strstr(fwp_hint(FW_S_FAILED, 0), "APP") && strstr(fwp_hint(FW_S_FAILED, 1), "STICK") && strstr(fwp_hint(FW_S_WAITING, 1), "SAME FILE") && !fwp_hint(FW_S_WAITING, 0));
 
     /* the stock handoff: the reach is 1-11, never 0 or 12-15 */
     CHECK(fwp_start_stock(&P, FW_LINK_USB, &b) == 0);
@@ -132,7 +158,7 @@ static void t_stock(const fw_ops_t *ops)
     memcpy(m.u.upd_begin.first, b.first, 32); m.u.upd_begin.flags = OPROTO_UPD_FLAG_STOCK;
     send_c(FW_LINK_USB, &m);
     CHECK(got[0][OP_UPDATE_STATE].m.u.upd_state.state != FW_S_REFUSED);
-    CHECK(P.fw.stock != NULL);
+    CHECK(P.fw.stock != NULL && P.fw.img.erase == 1u);                    /* the radio's yes, not the link's flags */
     for (int i = 0; i < 100 && P.fw.state == FW_S_ERASING; i++) fw_poll(&P.fw);
     CHECK(P.fw.state == FW_S_RECEIVING);
     stk_chunks(P.fw.next, STK);

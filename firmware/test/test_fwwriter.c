@@ -596,7 +596,7 @@ static void test_stock_mode(void)
     reach = 11;
     /* a stock file that ends in 9: the store's 10-11 erased before any chunk is taken, 12-15 untouched */
     make_image(small, 94);
-    begin_for(&b, small, 992); b.model = FW_MODEL_PMR171;
+    begin_for(&b, small, 992); b.model = FW_MODEL_PMR171; b.erase = 1;
     setup_pmr171(); reset_flash(1);
     CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3700) == 0, "stock BEGIN, a file to sector 9");
     for (int i = 0; i < 100 && W.state == FW_S_ERASING; i++) fw_poll(&W);
@@ -609,7 +609,7 @@ static void test_stock_mode(void)
 
     /* V3.7.7's size: to sector 11 */
     make_image(big, 95);
-    begin_for(&b, big, 992); b.model = FW_MODEL_PMR171;
+    begin_for(&b, big, 992); b.model = FW_MODEL_PMR171; b.erase = 1;
     setup_pmr171(); reset_flash(1);
     CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3700) == 0, "stock BEGIN, a V3.7.7-sized file");
     CHECK(run(big, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && !memcmp(fl + base, img, pad32(big)) &&
@@ -621,6 +621,18 @@ static void test_stock_mode(void)
           "0 and 12-15 untouched");
     CHECK(fw_flash_erase(&W, 12) == -1 && fw_flash_erase(&W, 0) == -1 && W.guard_refused == 2 && intact(0) && intact(12),
           "stock mode: the writer's own erase of 0 or 12 refused");
+
+    /* the store kept: 10-11 left as they were by a file that ends in 9, taken only by one that reaches them */
+    make_image(small, 97);
+    begin_for(&b, small, 992); b.model = FW_MODEL_PMR171;
+    setup_pmr171(); reset_flash(1);
+    CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3700) == 0 && run(small, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && !memcmp(fl + base, img, pad32(small))
+          && intact(10) && intact(11) && intact(12) && intact(13) && F.violations == 0, "store kept: a file to sector 9 leaves 10-13 as they were");
+    make_image(big, 98);
+    begin_for(&b, big, 992); b.model = FW_MODEL_PMR171;
+    setup_pmr171(); reset_flash(1);
+    CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3700) == 0 && run(big, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && !memcmp(fl + base, img, pad32(big))
+          && intact(12) && intact(13) && F.violations == 0, "store kept: a file to sector 11 is written whole, 12-13 as they were");
 
     /* a new OpenPMR BEGIN on the same writer drops stock mode */
     make_image(small, 96);

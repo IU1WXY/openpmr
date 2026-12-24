@@ -296,11 +296,11 @@
   const UPD_BASE = 0x08020000, UPD_END = 0x120000, UPD_ALIGN = 32, UPD_CHUNK_MIN = 32, UPD_CHUNK_MAX = 992;
   const UPD_READ_MAX = PAYLOAD_MAX - 4, UPD_BEGIN_LEN = 72, UPD_STATE_LEN = 46;
   // UPDATE_BEGIN's flags byte, sent only when set: the maker's firmware, which may reach the end of sector 11
-  const UPD_FLAG_STOCK = 0x01, UPD_STOCK_END = 0x160000;
+  const UPD_FLAG_STOCK = 0x01, UPD_FLAG_ERASE = 0x02, UPD_STOCK_END = 0x160000;
   const UPD_STATES = ['idle', 'confirm up', 'refused', 'erasing', 'receiving', 'checking', 'vectors', 'done', 'failed', 'waiting'];
   const UPD_REASONS = ['none', 'transmitting', 'a TX request waits', 'battery under the warning level',
     'battery under the floor', 'model', 'image checks', 'flash error', 'SHA-256',
-    'settings not saved'];
+    'settings not saved', 'a stock file without the stock flag'];
   const UPD_ACKS = ['OK', 'bad CRC', 'not the next offset', 'flash error'];
   const UPD_TYPES = new Set([T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ,
     T.FLASH_DATA, T.UPDATE_GET]);
@@ -321,7 +321,7 @@
       case T.UPDATE_BEGIN: {
         const flags = p.length === UPD_BEGIN_LEN + 1 ? p[UPD_BEGIN_LEN] : 0;
         length(p.length === UPD_BEGIN_LEN || (p.length === UPD_BEGIN_LEN + 1 && flags !== 0));   // no flag: 72 bytes
-        value(flags === 0 || flags === UPD_FLAG_STOCK, 'flags ' + flags);
+        value(flags === 0 || (flags & ~UPD_FLAG_ERASE) === UPD_FLAG_STOCK, 'flags ' + flags);
         const f = { size: u32(0), sha256: p.slice(4, 36), model: p[36], variant: p[37], chunk: dv.getUint16(38, true), first: p.slice(40, 72) };
         value(f.size >= 1 && f.size <= (flags ? UPD_STOCK_END : UPD_END), 'size ' + f.size);
         value(updChunkOk(f.chunk), 'chunk ' + f.chunk);
@@ -974,7 +974,7 @@
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, POWER_STEP_MAX, POWER_STEP_STOCK, powerStepRed, powerWhy, stepLowest, stepStock, STEP_TOP_OLD, stepTop, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM,
-    UPD_BASE, UPD_END, UPD_FLAG_STOCK, UPD_STOCK_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };
+    UPD_BASE, UPD_END, UPD_FLAG_STOCK, UPD_FLAG_ERASE, UPD_STOCK_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };
   root.Oproto = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -20,6 +20,7 @@ uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port);
  * own keys answer it then, never a link's (fwupdate.h fu_local_only). */
 int     Pmr171Update_Up(void);
 int     Pmr171Update_SerialUp(void);   /* a link's UPDATE_BEGIN notice is up: UPDATE_GET says confirm */
+void Pmr171Update_LinkGone(int port);   /* the port closed: the question or notice it asked for goes, unanswered */
 void    Pmr171Update_Poll(void);   /* the confirm's 30 s, the notice's 5 s */
 uint8_t Pmr171Update_Notice(uint8_t *why);   /* a link's FW_UPDATE: the notice, fu_answer, the reason in *why */
 /* The restart itself: refuses (returns the reason) while TX is on or asked for, or on a low

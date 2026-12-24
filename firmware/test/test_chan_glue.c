@@ -297,6 +297,28 @@ static void case_erase_for_stock(void)
     CHECK(!Pmr171Store_Up() && Pmr171Store_SetPutN(&id, &v, 1) != 0 && Pmr171Chan_PowerOff() == 1 && n_prog == 0);
     for (uint32_t i = 0; i < CHANSTORE_SECTOR_SIZE; i++) if (p[i] != 0xFF) { CHECK(0); break; }
 }
+/* going back with the store kept, then OpenPMR again: sectors 12-13 as they were left, the stock's channels in 14
+ * changed meanwhile and something else in the old settings page. The start finds its settings and channel as saved,
+ * takes nothing from either and erases nothing. */
+static void case_back_from_stock(void)
+{
+    chan_record_t r;
+    rec_fill(&r, 0x33);
+    const uint16_t id = 63, v = 6;
+    uint16_t w = 0;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPutN(&id, &v, 1) == 0);
+    CHECK(wait_save(5, &r) == 0 && Pmr171Chan_PowerOff() == 1 && n_waiting == 0);      /* the yes's save */
+    static uint8_t was[2u * CHANSTORE_SECTOR_SIZE];
+    const uint8_t* const s12 = (const uint8_t*)(uintptr_t)WIN;
+    memcpy(was, s12, sizeof was);
+    uint8_t* s14 = (uint8_t*)(uintptr_t)CALIB_STORE_ADDR;
+    const uint32_t hz = 145500000u;
+    s14[0] = 1; memcpy(s14 + CALIB_CHANNEL_BASE + 0x18, &hz, 4);
+    v1_id = 63; v1_val = 999;
+    next_boot(); n_erase = 0; n_prog = 0;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Note() == NULL && Pmr171Chan_NewStore() == 1);
+    CHECK(Pmr171Store_SetGet(63, &w) == 1 && w == 6 && chs2_get(&cs, 5) && !chs2_get(&cs, 0) && n_erase == 0 && n_prog == 0 && !memcmp(was, s12, sizeof was));
+}
 /* review of #123: two good CHS1 copies (test.11 failed to erase its older one) and the move fails. Both
  * sectors are good, but only the newer copy is in use: the older one, the move's target, is erased first,
  * and a failed erase there stops with the newer channels whole. The newer copy is in sector 12, so
@@ -604,6 +626,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "fix-123-1 2: a save after not moved ends the offer", case_reset_moved_then_saved },
     { "review of #123: two CHS1 copies, the one in use erased last", case_reset_two_v1 },
     { "back to the stock: the store erased, the copy in use last, then closed", case_erase_for_stock },
+    { "back from the stock with the store kept: found as it was", case_back_from_stock },
     { "store-next-3: an older build's cut copy passed over, no note", case_old_cut_copy },
     { "fix-123-1 4: id 170 holds several settings: none named", case_lost_shared_id },
     { "store-asks 3: Reset store on another build's read-only store", case_reset_readonly },

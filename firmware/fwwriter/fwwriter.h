@@ -38,8 +38,8 @@
 
 /* A model's flash, keyed by its model id as the receive filters are. stock_last: the last sector the
    maker's firmware for the model may reach (9 to FW_STOCK_CEIL; a row outside that reaches nothing).
-   store_first-store_last: OpenPMR's settings and channel store; stock mode erases the part of it inside
-   its reach before the write. */
+   store_first-store_last: OpenPMR's settings and channel store; stock mode leaves the part of it inside its
+   reach alone unless the file reaches it or BEGIN asked for the erase. */
 typedef struct { uint8_t model, stock_last, store_first, store_last; } fw_layout_t;
 const fw_layout_t *fw_layout(uint8_t model);      /* NULL: a model with no row */
 /* The stock guard: nonzero only for sectors 1 to the row's stock_last, and for [addr, addr + len) wholly inside. */
@@ -52,7 +52,8 @@ enum fw_state { FW_S_IDLE = 0, FW_S_CONFIRM = 1, FW_S_REFUSED = 2, FW_S_ERASING 
                 FW_S_CHECKING = 5, FW_S_VECTORS = 6, FW_S_DONE = 7, FW_S_FAILED = 8, FW_S_WAITING = 9 };
 enum fw_reason { FW_R_NONE = 0, FW_R_TX = 1, FW_R_TX_PENDING = 2, FW_R_BATTERY = 3, FW_R_FLOOR = 4,
                  FW_R_MODEL = 5, FW_R_IMAGE = 6, FW_R_FLASH = 7, FW_R_SHA = 8,
-                 FW_R_NOT_SAVED = 9 /* the app's, with the confirm's state: the update goes on */ };
+                 FW_R_NOT_SAVED = 9 /* the app's, with the confirm's state: the update goes on */,
+                 FW_R_STOCK = 10 /* a listed stock file in a BEGIN without the stock flag */ };
 /* UPDATE_ACK's status */
 enum fw_ack_status { FW_A_OK = 0, FW_A_CRC = 1, FW_A_OFFSET = 2, FW_A_FLASH = 3 };
 
@@ -87,6 +88,7 @@ typedef struct {                   /* UPDATE_BEGIN */
     uint16_t chunk;                /* data bytes a chunk: a multiple of 32, 32 to 992 */
     uint8_t first[32];             /* the image's first 32 bytes */
     uint8_t stock;                 /* the flags byte's stock bit: the maker's firmware (su_begin_why, fwp_start_stock) */
+    uint8_t erase;                 /* its erase bit, stock mode only: OpenPMR's store goes too; 0: it is kept */
 } fw_begin_t;
 
 typedef struct {                   /* UPDATE_STATE */
@@ -116,6 +118,8 @@ uint8_t fw_check_stock(const fw_begin_t *b, uint8_t model, uint8_t variant);
 typedef struct { uint8_t model; uint32_t size; uint8_t sha256[32]; const char *name; } fw_known_t;
 /* The entry a BEGIN names (its size rounded up to 32, its SHA-256, its model this radio's); NULL: not a known file. */
 const fw_known_t *fw_stock_known(const fw_begin_t *b, uint8_t model);
+/* The entry with this size and SHA-256 whatever model the BEGIN states: such a file goes only with the stock flag. */
+const fw_known_t *fw_stock_listed(const fw_begin_t *b);
 
 typedef struct {
     fw_ops_t ops;
@@ -134,7 +138,7 @@ void fw_init(fw_t *w, const fw_ops_t *ops, const fw_config_t *cfg);
 /* UPDATE_BEGIN: 0 (erasing begins), a reason (refused; nothing changed), or FW_BUSY. A new BEGIN
  * on the update's link starts again. battery_mv: the reading the app handed over (0: none). */
 int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv);
-/* The same in stock mode: fw_check_stock's checks, the stock guard, and the store's sectors in reach erased. */
+/* The same in stock mode: fw_check_stock's checks, the stock guard, and with b->erase the store's sectors in reach erased. */
 int fw_begin_stock(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv);
 /* UPDATE_CHUNK: 0 with *ack filled, or FW_BUSY. */
 int fw_chunk(fw_t *w, uint8_t link, uint32_t offset, uint32_t crc, const uint8_t *data, uint32_t len,

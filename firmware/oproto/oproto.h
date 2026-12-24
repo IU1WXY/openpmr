@@ -124,6 +124,7 @@ enum { OPROTO_WEFAX_WAITING = 0, OPROTO_WEFAX_PHASING = 1, OPROTO_WEFAX_RECEIVIN
 #define OPROTO_UPD_BEGIN_LEN    72u
 #define OPROTO_UPD_BEGIN_STOCK_LEN 73u        /* with the flags byte, sent only when a flag is set */
 #define OPROTO_UPD_FLAG_STOCK   0x01u         /* UPDATE_BEGIN's flags: the maker's firmware, a known file */
+#define OPROTO_UPD_FLAG_ERASE   0x02u         /* only with the stock flag: OpenPMR's channels, settings and keys erased too */
 #define OPROTO_UPD_STOCK_END    0x00160000u   /* 1,441,792 bytes: the end of sector 11, stock mode's ceiling */
 #define OPROTO_UPD_STATE_LEN    46u
 enum { OPROTO_UPD_IDLE = 0, OPROTO_UPD_CONFIRM = 1, OPROTO_UPD_REFUSED = 2, OPROTO_UPD_ERASING = 3, OPROTO_UPD_RECEIVING = 4,
@@ -131,7 +132,7 @@ enum { OPROTO_UPD_IDLE = 0, OPROTO_UPD_CONFIRM = 1, OPROTO_UPD_REFUSED = 2, OPRO
 /* reasons: fu_why's codes (0-3), then the update's own */
 enum { OPROTO_UPD_WHY_NONE = 0, OPROTO_UPD_WHY_TX = 1, OPROTO_UPD_WHY_TX_REQ = 2, OPROTO_UPD_WHY_BATTERY = 3,
        OPROTO_UPD_WHY_FLOOR = 4, OPROTO_UPD_WHY_MODEL = 5, OPROTO_UPD_WHY_IMAGE = 6, OPROTO_UPD_WHY_FLASH = 7, OPROTO_UPD_WHY_SHA = 8,
-       OPROTO_UPD_WHY_NOT_SAVED = 9 };
+       OPROTO_UPD_WHY_NOT_SAVED = 9, OPROTO_UPD_WHY_STOCK = 10 };
 enum { OPROTO_UPD_ACK_OK = 0, OPROTO_UPD_ACK_CRC = 1, OPROTO_UPD_ACK_ORDER = 2, OPROTO_UPD_ACK_FLASH = 3 };
 #define OPROTO_SAT_SLOTS        16u
 #define OPROTO_SAT_ALL          0xFFu

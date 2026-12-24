@@ -46,8 +46,9 @@ typedef struct {
                                              /*   none for a board firmware/spipll/rxlines.h doesn't know */
     struct { uint8_t port, pin; } rx_pins[FW_HANDOFF_PINS];   /* port 0 = A */
     struct { uint8_t port, pin, high, pad; } lo_lines[FW_HANDOFF_LO_LINES];
-    uint8_t stock;                           /* 1: UPDATE_BEGIN's stock flag, a known file, our store (12-13) erased */
-    uint8_t pad1[3];
+    uint8_t stock;                           /* 1: UPDATE_BEGIN's stock flag, a known file, the radio's yes given */
+    uint8_t erase;                           /* with stock: OpenPMR's store goes too (12-13 erased already, 10-11 by the writer) */
+    uint8_t pad1[2];
     uint32_t fault_pc;                       /* with rescue: where the last fault was, 0 not recorded */
     uint32_t hb[FW_HANDOFF_HB];              /* with rescue: the app's heartbeat and fault record, which this block covers: */
                                              /*   the writer puts them back when it leaves */

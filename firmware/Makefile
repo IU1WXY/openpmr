@@ -675,10 +675,15 @@ FWUG_SRC ?= $(dir $(OPG_SRC))pmr171_fwupdate_glue.c
 FWUG_UI ?= $(dir $(OPG_SRC))../ui/ui_driver.c
 FWUG_T = $(if $(wildcard $(FWUG_SRC)),build/test_fwupdate_glue)
 test: $(FWUG_T)
-build/test_fwupdate_glue: test/test_fwupdate_glue.c $(FWUG_SRC) $(FWUG_UI) fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c | build
+build/test_fwupdate_glue: test/test_fwupdate_glue.c $(FWUG_SRC) $(FWUG_UI) $(OPG_SRC) $(dir $(OPG_SRC))pmr171_uikeys_glue.c opctl/opctl.h fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c | build
 	sed -e '/^#include "/d' -e '/^int Pmr171Update_Moment(/,/^}/d' $(FWUG_SRC) > build/fwupdate_glue.c   # Moment, the autosave's look, is not this test's
 	awk '/^bool UiDriver_SaveForRestart\(/{p=1} p{print} p&&/^}/{exit}' $(FWUG_UI) > build/fwupdate_save.c
-	$(CC) $(CFLAGS) -Ifwwriter -DGLUE='"$(abspath build/fwupdate_glue.c)"' -DUISAVE='"$(abspath build/fwupdate_save.c)"' -o $@ test/test_fwupdate_glue.c fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c
+	awk '/pmr171_knobdiag.acted\+\+/{p=1;next} p{print} p&&/^            continue;.*the firmware update.s confirm/{exit}' $(dir $(OPG_SRC))pmr171_uikeys_glue.c > build/fwupdate_key.c
+	@grep -q 'Pmr171Update_Key(k, l, a)' build/fwupdate_key.c || { echo "fwupdate glue: the key queue's lines not found"; exit 1; }
+	awk '/^    case OP_UPDATE_BEGIN:/{p=1} p{print} p&&/^    }$$/{exit}' $(OPG_SRC) > build/fwupdate_begin.c
+	@grep -q 'Pmr171Update_SerialBegin' build/fwupdate_begin.c || { echo "fwupdate glue: UPDATE_BEGIN's case not found"; exit 1; }
+	@awk '/^static void port_closed\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) | grep -q 'Pmr171Update_LinkGone(' || { echo "fwupdate glue: a closed port must take its question with it"; exit 1; }
+	$(CC) $(CFLAGS) -Ifwwriter -DGLUE='"$(abspath build/fwupdate_glue.c)"' -DUISAVE='"$(abspath build/fwupdate_save.c)"' -DKEYCASE='"$(abspath build/fwupdate_key.c)"' -DBEGINCASE='"$(abspath build/fwupdate_begin.c)"' -o $@ test/test_fwupdate_glue.c fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c
 
 build/test_oproto: $(OPR) oproto/oproto.h test/test_oproto.c oproto/vectors.json | build
 	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) test/test_oproto.c -o $@

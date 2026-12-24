@@ -81,7 +81,7 @@ static void t_stock(void)
     fw_begin_t b, x;
     memset(&b, 0, sizeof b);
     memcpy(b.first, &sp, 4); memcpy(b.first + 4, &pc, 4);
-    b.size = 1369200u; b.model = 6; b.variant = FW_NOT_STATED; b.chunk = 992; b.stock = 1; memcpy(b.sha256, v377, 32);
+    b.size = 1369200u; b.model = 6; b.variant = FW_NOT_STATED; b.chunk = 992; b.stock = 1; b.erase = 1; memcpy(b.sha256, v377, 32);
     stock_b = b;
     CHECK(su_begin_why(&ok, &b, 6, 0, 15000) == 0, "stock: V3.7.7 by its size and SHA-256 passes");
     x = b; x.size = 1369216u;
@@ -91,7 +91,9 @@ static void t_stock(void)
     x = b; x.size = 1369248u;
     CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_IMAGE, "stock: another size is refused (6)");
     x = b; x.stock = 0;
-    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_IMAGE, "the V3.7.7 BEGIN without the stock flag: past sector 9 (6)");
+    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_STOCK, "V3.7.7 without the stock flag: refused as a stock file (10)");
+    x.model = 9; CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_STOCK, "the same, naming another model (10)");
+    x.model = FW_NOT_STATED; CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_STOCK, "the same, naming none (10)");
     x = b; x.model = FW_NOT_STATED;
     CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_MODEL, "stock: the model not stated is refused (5)");
     CHECK(su_begin_why(&ok, &b, 7, 0, 15000) == FW_R_MODEL, "stock: a radio with no layout row is refused (5)");
@@ -99,7 +101,7 @@ static void t_stock(void)
     CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == 0, "stock: V3.7.6");
     CHECK(fw_stock_known(&x, 6) && fw_stock_known(&x, 6)->size == 1134400u, "known: V3.7.6's padded size");
     x.stock = 0;
-    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == 0, "V3.7.6 without the flag: the OpenPMR checks, as before");
+    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_STOCK, "V3.7.6 without the flag: refused as a stock file (10)");
     CHECK(su_begin_why(&ok, &b, 6, 0, SU_FLOOR_MV - 1) == FW_R_FLOOR, "stock: the floor holds (4)");
     CHECK(su_begin_why(&txing, &b, 6, 0, 15000) == FW_R_TX, "stock: TX refuses (1)");
     su_handoff_fill(&h, &b, FW_LINK_USB, 6, 0, 15000);
@@ -274,7 +276,12 @@ static void t_go_yes(void)
     memset(ylog, 0, sizeof ylog); ylen = 0; y_writer = 1; y_fail = 0; er_n = 0;
     CHECK(su_serial_go(&h, &stock_b, FW_LINK_USB, 6, 0, 15000, 1, er, NULL, &k) == 0 && er_n == 2 && !strcmp(ylog, "H"),
           "serial go, stock: the store erased, no save, the handoff");
-    memset(ylog, 0, sizeof ylog); ylen = 0; er_n = 0; x.stock = 0;
+    memset(ylog, 0, sizeof ylog); ylen = 0; er_n = 0; x.erase = 0;
+    CHECK(su_serial_go(&h, &x, FW_LINK_USB, 6, 0, 15000, 1, er, NULL, &k) == 0 && er_n == 0 && !strcmp(ylog, "SkH") && h.stock == 1u && h.erase == 0u,
+          "serial go, stock with the store kept: one save, nothing erased, the handoff says so");
+    memset(ylog, 0, sizeof ylog); ylen = 0; x.sha256[0] ^= 1u;
+    CHECK(su_serial_go(&h, &x, FW_LINK_USB, 6, 0, 15000, 1, er, NULL, &k) == FW_R_IMAGE && !ylog[0], "serial go, store kept, a file not on the list: refused at the yes too");
+    memset(ylog, 0, sizeof ylog); ylen = 0; er_n = 0; x = stock_b; x.stock = 0;
     CHECK(su_serial_go(&h, &x, FW_LINK_USB, 6, 0, 15000, 1, er, NULL, &k) == 0 && er_n == 0 && !strcmp(ylog, "SkH"),
           "serial go, OpenPMR image: nothing erased, one save, the handoff");
     memset(ylog, 0, sizeof ylog); ylen = 0; er_n = 0;
