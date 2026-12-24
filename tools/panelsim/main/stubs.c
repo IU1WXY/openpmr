@@ -571,6 +571,7 @@ static int sim_fu_went;   /* notices that went ahead (no restart here) */
 int sim_fu_up(void) { return sim_fu.up; }
 int sim_fu_gone(void) { return sim_fu_went; }
 int Pmr171Update_Up(void) { return fu_local_only(&sim_fu); }   /* a link's keys refused while it is up */
+int Pmr171Update_NoticeUp(void) { return sim_fu.up && sim_fu.notice; }
 /* The serial update's BEGIN as the glue runs it with every check passing: the same question, its own lines. */
 void sim_su_begin(void)
 {
@@ -814,3 +815,6 @@ void Pmr171Cat_CalDrop(const volatile void *cell) { (void)cell; }   /* cat-cal-f
 void Pmr171Cat_SetSplit(int on) { (void)on; }   /* dead-keys: the SPLIT key calls it (pmr171_cat_glue.c); a no-op here, no scene presses SPLIT */
 
 uint16_t pmr171_meter_scale = 100;   /* tx-meter */
+/* usb-kbd: no USB keyboard in a scene; the usbkbd run has the real one (kbd.c) */
+#include "pmr171_usbkbd_glue.h"
+const char *Pmr171UsbKbd_Poll(void) { return NULL; }

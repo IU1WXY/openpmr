@@ -36,7 +36,6 @@ Not in any build. The pull request's number is the source.
 | Drive values for 2 m and 70 cm; transmitting there stays refused | #333 |
 | A new store for settings and channels (in the code for the next build) | #6, #123 |
 | Going back to the stock firmware from the app | #331 |
-| A USB keyboard's F1 and F2 as PA and BAND, as on the stock firmware | #387 |
 
 <!-- TX -->
 

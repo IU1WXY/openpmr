@@ -384,6 +384,16 @@ build/test_fmapp: fmapp/fmapp.c settings/settings.c $(FMC) $(EXP) $(EEC) test/te
 build/test_rfpath: $(EXP) $(RFP) test/test_rfpath.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
+# usb-kbd: a USB keyboard's keys, and the text entries it types into
+UKB_T = $(sort $(filter %.c %.o,$(KEY) $(KSC) keyslot/keyslot.c $(CRY) $(UIA) $(UIK) $(MONO_OBJ) $(T9) cwtext/ita2.c rxpanel/rxpanel.c rxpanel/cwpanel.c))
+# and the questions only the radio's own keys answer, over the glue's own text
+UKA_D = ../uhsdr/mchf-eclipse/drivers/pmr171
+UKA_T = $(if $(wildcard $(UKA_D)/pmr171_usbkbd_glue.c),build/test_kbdask)
+test: run-usbkbd
+.PHONY: run-usbkbd
+run-usbkbd: build/test_usbkbd $(UKA_T)
+	./build/test_usbkbd
+	$(if $(UKA_T),timeout 60 ./build/test_kbdask,@echo "kbdask: skipped, no $(UKA_D)")
 build/test_keys: $(KEY) test/test_keys.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -525,7 +535,7 @@ run-cwkeep: $(CWK_T)
 	$(if $(CWK_T),timeout 120 ./build/test_cwkeep,@echo "cwkeep: skipped, no $(RM_SRC)")
 build/test_cwkeep: test/test_cwkeep.c $(RM_SRC) $(CWK_D)/audio/cw/cw_gen.c $(CWK_D)/audio/cw/cw_gen.h $(CWK_D)/audio/audio_driver.c $(CWK_D)/audio/tx_processor.c $(CWK_D)/pmr171/pmr171_pttpin_glue.c $(CWK_D)/pmr171/pmr171_txprotect_glue.c pttpin/pttpin.c txrefuse/txrefuse.c | build
 	mkdir -p build/cwkeep && for h in $(CWK_H); do : > build/cwkeep/$$h; done && cp $(CWK_D)/audio/cw/cw_gen.c $(CWK_D)/audio/cw/cw_gen.h build/cwkeep/
-	awk '/^const int32_t ptt_debounce_time/||(!h&&/^static bool tx_refused;/){print} /^(void|bool) RadioManagement_(Request_TxOn|Request_TxOnLine|Request_TxOnCat|Request_TxOnPaddle|Request_TxOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/cwkeep/rm.c
+	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static bool tx_refused;/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_TxOn|Request_TxOnLine|Request_TxOnCat|Request_TxOnPaddle|Request_TxOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/cwkeep/rm.c
 	awk '/^static pttpin_panel_t panel/{p=1} p{print} /^void Pmr171PttPin_Exti/{q=1} q&&/^}/{exit}' $(CWK_D)/pmr171/pmr171_pttpin_glue.c > build/cwkeep/pin.c
 	@test "$$(grep -c 'CwGen_KeysKept' build/cwkeep/rm.c)" = 2 && test "$$(grep -c 'CwGen_KeyAsked' build/cwkeep/pin.c)" = 1 || { echo "cwkeep: the key-up's text not found"; exit 1; }
 	@test "$$(grep -A2 'if (txrx_mode_final == TRX_MODE_RX)' $(RM_SRC) | grep -c 'CwGen_TxEnds();')" = 1 || { echo "cwkeep: the switch to receive no longer tells the keyer"; exit 1; }
@@ -640,7 +650,9 @@ run-pttstop: run-pttover
 .PHONY: run-pttover
 run-pttover: $(PTTO_T)
 	$(if $(PTTO_T),timeout 300 ./build/test_pttover,@echo "pttover: skipped, no $(PTTO_PSK)")
-build/test_pttover: test/test_pttover.c $(dir $(PTTS_SRC))pmr171_pttpin_glue.c $(wildcard test/cwstop_stub/*.h test/pttover_stub/*.h) $(CWSTOP_CW) $(CWSTOP_DIGI) $(CWSTOP_TXT) $(PTTO_PSK) $(dir $(PTTO_PSK))rtty.c $(dir $(PTTS_SRC))pmr171_oproto_glue.c $(dir $(RM_SRC))ui_driver.c $(KEYUP) cwtext/cwtext.c pttpin/pttpin.c | build
+# the keyboard's rows ask the real TX lock and TX timer
+PTTO_G = test/pttover_guard.c $(TXP) $(BRD) $(TXPR) $(MTR) $(EXP) $(EEC)
+build/test_pttover: $(PTTO_G) test/test_pttover.c $(dir $(PTTS_SRC))pmr171_pttpin_glue.c $(wildcard test/cwstop_stub/*.h test/pttover_stub/*.h) $(CWSTOP_CW) $(CWSTOP_DIGI) $(CWSTOP_TXT) $(PTTO_PSK) $(dir $(PTTO_PSK))rtty.c $(dir $(PTTS_SRC))pmr171_oproto_glue.c $(dir $(PTTS_SRC))pmr171_usbkbd_glue.c keys/usbkbd.c keys/usbkbd.h $(KEYUP) cwtext/cwtext.c pttpin/pttpin.c | build
 	cp $(CWSTOP_CW) build/pttover_cwgen.c
 	cp $(CWSTOP_DIGI) build/pttover_digi.c
 	cp $(CWSTOP_TXT) build/pttover_cwtext.c
@@ -650,11 +662,13 @@ build/test_pttover: test/test_pttover.c $(dir $(PTTS_SRC))pmr171_pttpin_glue.c $
 	@grep -q 'r->tx_req' build/pttover_radio.c || { echo "pttover: radio() not found in pmr171_oproto_glue.c"; exit 1; }
 	awk '/^static void press[(]/{p=1} p{print} p&&/^}/{exit}' $(dir $(PTTS_SRC))pmr171_pttpin_glue.c > build/pttover_press.c
 	@grep -q 'Pmr171PttStop_Press()' build/pttover_press.c || { echo "pttover: press() with its stop not found in pmr171_pttpin_glue.c"; exit 1; }
-	awk '/^static void UiDriver_HandleUSB_Keyboard/{p=1} p{print} p&&/^}/{exit}' $(dir $(RM_SRC))ui_driver.c > build/pttover_kbd.c
-	@grep -q 'case KEY_F2' build/pttover_kbd.c || { echo "pttover: the USB keyboard's keys not found in ui_driver.c"; exit 1; }
+	sed '/^#include/d;/^extern USBH/d' $(dir $(PTTS_SRC))pmr171_usbkbd_glue.c > build/pttover_kbd.c
+	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^(static )?void RadioManagement_(Pmr171TxRecheck|KeyboardStop|Request_TxOff|Request_TxOffCmd)[(]/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/pttover_txoff.c
+	@test $$(grep -c '^void RadioManagement_\(Pmr171TxRecheck\|Request_TxOff\|Request_TxOffCmd\)(' build/pttover_txoff.c) = 3 || { echo "pttover: the TX off requests or the TX recheck not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -O2 -DPMR171_BOARD -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Idecrx -c build/pttover_psk.c -o build/pttover_psk.o
 	$(CC) $(CFLAGS) -O2 -DPMR171_BOARD -DUSE_RTTY_PROCESSOR -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Idecrx -c build/pttover_rtty.c -o build/pttover_rtty.o
-	$(CC) $(CFLAGS) -O2 -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/pttover_cwgen.c)"' -DCS_DIGI='"$(abspath build/pttover_digi.c)"' -DCS_CWTEXT='"$(abspath build/pttover_cwtext.c)"' -DPO_RADIO='"$(abspath build/pttover_radio.c)"' -DPO_PRESS='"$(abspath build/pttover_press.c)"' -DPO_KBD='"$(abspath build/pttover_kbd.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(if $(shell grep -l CwGen_PaddleTap $(CWSTOP_CW)),-DPO_NEXT) $(PTTO_X) test/test_pttover.c build/pttover_psk.o build/pttover_rtty.o decrx/pskrx.c decrx/cwrx.c cwtext/cwtext.c -lm -o $@
+	$(CC) $(CFLAGS) -O2 -r $(PTTO_G) -o build/pttover_guard.o
+	$(CC) $(CFLAGS) -O2 -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/pttover_cwgen.c)"' -DCS_DIGI='"$(abspath build/pttover_digi.c)"' -DCS_CWTEXT='"$(abspath build/pttover_cwtext.c)"' -DPO_RADIO='"$(abspath build/pttover_radio.c)"' -DPO_PRESS='"$(abspath build/pttover_press.c)"' -DPO_KBD='"$(abspath build/pttover_kbd.c)"' -DPO_TXOFF='"$(abspath build/pttover_txoff.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(if $(shell grep -l CwGen_PaddleTap $(CWSTOP_CW)),-DPO_NEXT) $(PTTO_X) test/test_pttover.c build/pttover_psk.o build/pttover_rtty.o build/pttover_guard.o decrx/pskrx.c decrx/cwrx.c cwtext/cwtext.c keys/usbkbd.c -lm -o $@
 build/test_pttstop_glue: test/test_pttstop_glue.c $(wildcard test/pttstop_stub/*.h) $(PTTS_SRC) $(dir $(PTTS_SRC))pmr171_keys_glue.c $(dir $(PTTS_SRC))pmr171_pttpin_glue.c $(RM_SRC) $(PTTP) | build
 	grep '^uint32_t Pmr171Keys_Physical(void) {' $(dir $(PTTS_SRC))pmr171_keys_glue.c > build/pttstop_phys.c
 	awk '/ptt_req && Pmr171PttStop_Drops/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttstop_gate.c
@@ -671,7 +685,7 @@ build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 # page-roll (review-366): the keys in a stop for a flash erase, over the fork's own text (test_stopkeys.c)
 SK_D = $(dir $(RM_SRC))..
 build/test_stopkeys: test/test_stopkeys.c $(RM_SRC) $(RM_SRC:.c=.h) $(SK_D)/pmr171/pmr171_cat_glue.c $(SK_D)/pmr171/pmr171_ft817.c $(SK_D)/pmr171/pmr171_oproto_glue.c $(SK_D)/cat/cat_driver.c opctl/opctl.c $(SK_D)/audio/cw/cw_gen.c $(SK_D)/pmr171/pmr171_pttpin_glue.c $(SK_D)/pmr171/pmr171_keys_glue.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c uitime/uitime.h | build
-	awk '/^const int32_t ptt_debounce_time/{print} /^(void|bool) RadioManagement_(TxStale|TxWait|Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOnCat|Request_TxOff|Request_TxOffCmd)\([^;]*$$/{p=1} (!h&&/^static bool tx_refused;/){print} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/sk_rm.c
+	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/{print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|TxStale|TxWait|Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOnCat|Request_TxOff|Request_TxOffCmd)\([^;]*$$/{p=1} (!h&&/^static bool tx_refused;/){print} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/sk_rm.c
 	awk '/^(void|bool) RadioManagement_Request_TxOnCat\(/{print} /^inline bool RadioManagement_IsTxDisabled\(\)/{p=1; sub(/^inline/, "static inline")} p{print} p&&/^}/{p=0}' $(RM_SRC:.c=.h) > build/sk_rmh.c
 	awk '/^    if \(txrx_mode != TRX_MODE_RX && RadioManagement_FmRefuse\(\)\)/{p=1} p{print} p&&/^    }/{exit}' $(RM_SRC) > build/sk_fm.c
 	awk '/^(void|bool) (Ft817Cat_TxOnCat|Ft817Cat_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(SK_D)/pmr171/pmr171_ft817.c > build/sk_ft.c
@@ -696,7 +710,7 @@ test: run-pttrefuse
 run-pttrefuse: $(PTTR_T)
 	$(if $(PTTR_T),timeout 60 ./build/test_pttrefuse,@echo "pttrefuse: skipped, no $(RM_SRC)")
 build/test_pttrefuse: test/test_pttrefuse.c $(RM_SRC) $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) pttpin/pttpin.c txrefuse/txrefuse.c | build
-	awk '/^const int32_t ptt_debounce_time/||(!h&&/^static bool tx_refused;/){print} /^(void|bool) RadioManagement_Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/pttrefuse_rm.c
+	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static bool tx_refused;/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd))\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/pttrefuse_rm.c
 	sed -n 's/^\(\(void\|bool\) RadioManagement_[A-Za-z_]*\)([^;]*)$$/\1(void);/p' build/pttrefuse_rm.c > build/pttrefuse_rm.h
 	awk '/^(static )?(void|bool) (CatDriver_CatEnableTX|CatDriver_PttOnCommand|CatDriver_CatPttActive|CatDriver_PTTKeyChangedState)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > build/pttrefuse_drv.c
 	{ echo "static void rts_poll(void) {"; awk '/handle emulated serial PTT Pin/{p=1} p&&/^#endif/{exit} p{print}' $(CATDRV_SRC); echo "}"; } >> build/pttrefuse_drv.c
@@ -1316,6 +1330,16 @@ build/test_cwtext: $(CWT) test/test_cwtext.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_acall: acall/acall.c $(CWT) test/test_acall.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+build/test_usbkbd: $(UKB_T) keys/usbkbd.c keys/usbkbd.h test/test_usbkbd.c $(wildcard $(dir $(PTTS_SRC))pmr171_*ui*.c $(dir $(PTTS_SRC))pmr171_keys_glue.c) | build
+	$(CC) $(CFLAGS) -DGLUE_DIR='"$(abspath $(dir $(PTTS_SRC)))"' -Ikeyscreen -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$(filter-out %_glue.c %_ui.c,$^)) -o $@
+build/test_kbdask: $(UKB_T) keys/usbkbd.c keys/usbkbd.h test/test_kbdask.c $(foreach g,usbkbd keys uikeys uiapps oproto,$(UKA_D)/pmr171_$(g)_glue.c) $(UKA_D)/pmr171_keys_glue.h opctl/opctl.h | build
+	sed '/^#include/d;/^extern USBH/d' $(UKA_D)/pmr171_usbkbd_glue.c > build/kbdask_kbd.c
+	awk '/^static unsigned key_screen[(]/{k=1} k{print} k&&/^}/{k=0} /^static keys_state_t km_state;/{p=1} /^(void Pmr171Keys_Init|int Pmr171Keys_MenuHeldAtStart|static uint32_t swd_key)[(]/{s=1} p&&!s{print} s&&/^}/{s=0} /^uint32_t Pmr171Keys_Scan/{q=1} q&&/^}/{exit}' $(UKA_D)/pmr171_keys_glue.c > build/kbdask_scan.c
+	awk '/^static struct [{] uint8_t key, is_long;/{p=1} p{print} /^void Pmr171UiKeys_FromLink/{q=1} q&&/^}/{exit}' $(UKA_D)/pmr171_uikeys_glue.c > build/kbdask_queue.c
+	awk '/^    while [(]qt != qh[)]/{p=1} p{print} /Pmr171Oproto_Asking[(][)] &&/{q=1} q&&/^#endif/{exit}' $(UKA_D)/pmr171_uikeys_glue.c > build/kbdask_loop.c
+	awk '/^int Pmr171Oproto_PanelKey[(]int allow[)]/{p=1} p{print} p&&/^}/{exit}' $(UKA_D)/pmr171_oproto_glue.c > build/kbdask_panelkey.c
+	awk '/^bool Pmr171UiApps_(Up|Question)[(]void[)]/{print} /^bool Pmr171UiApps_TextOpen[(]void[)]/{p=1} p{print} p&&/^}/{exit}' $(UKA_D)/pmr171_uiapps_glue.c > build/kbdask_text.c
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-parameter -I$(UKA_D) -Iopctl -Ikeyscreen -Ikeyslot -Icrypt $(MONO_INC) -DKA_KBD='"$(abspath build/kbdask_kbd.c)"' -DKA_SCAN='"$(abspath build/kbdask_scan.c)"' -DKA_QUEUE='"$(abspath build/kbdask_queue.c)"' -DKA_LOOP='"$(abspath build/kbdask_loop.c)"' -DKA_PANELKEY='"$(abspath build/kbdask_panelkey.c)"' -DKA_TEXT='"$(abspath build/kbdask_text.c)"' $(filter %.c %.o,$(filter-out %_glue.c,$^)) -o $@
 build/test_t9: $(T9) cwtext/ita2.c test/test_t9.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 # typed CW and the ITA2 encoder on the M7 at -Os, and one sender's state
@@ -1528,7 +1552,7 @@ build/test_tuneoff: test/test_tuneoff.c test/test_tuner_glue.c $(wildcard test/t
 	cp $(TUNG_SRC) build/toff_tuner.c
 	cp $(SWSG_SRC) build/toff_sweep.c
 	cp $(PTTS_SRC) build/toff_stop.c
-	awk '/^const int32_t ptt_debounce_time/||(!h&&/^static bool tx_refused;/){print} /^(void|bool) RadioManagement_Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/toff_rm.c
+	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static bool tx_refused;/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd))\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/toff_rm.c
 	sed -n 's/^\(\(void\|bool\) RadioManagement_[A-Za-z_]*\)([^;]*)$$/\1(void);/p' build/toff_rm.c > build/toff_rm.h
 	awk '/^(static )?(void|bool) (CatDriver_CatEnableTX|CatDriver_PttOnCommand|CatDriver_CatPttActive|CatDriver_PTTKeyChangedState)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > build/toff_drv.c
 	{ echo "static void rts_poll(void) {"; awk '/handle emulated serial PTT Pin/{p=1} p&&/^#endif/{exit} p{print}' $(CATDRV_SRC); echo "}"; } >> build/toff_drv.c

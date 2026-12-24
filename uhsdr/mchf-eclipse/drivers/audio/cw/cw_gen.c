@@ -147,6 +147,11 @@ static void   CwGen_BreakOver(void);
 #else
 #define KEEP_VOX    false
 #endif
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+#define KEEP_KBD    RadioManagement_KeyboardHolds()   /* usb-kbd: a USB keyboard's TAB, until TAB again */
+#else
+#define KEEP_KBD    false
+#endif
 static struct
 {
     uint16_t      env[KEEP_N];
@@ -1197,7 +1202,7 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 static void CwGen_BreakOver(void)
 {
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-    if (is_demod_rtty() || is_demod_psk())
+    if (is_demod_rtty() || is_demod_psk() || KEEP_KBD) // usb-kbd: a USB keyboard's CW over lasts until TAB
     {
         return;
     }
@@ -1359,7 +1364,7 @@ bool CwGen_Keep( float32_t *i_buffer, float32_t *q_buffer, uint32_t blockSize )
 static void CwGen_Net(bool on)
 {
     if (on || keep.waiting != 0 || ts.tx_stop_req || ps.key_timer != 0 || ps.cw_state != CW_IDLE || ps.break_timer != 0
-            || ps.sending_char != 0 || CW_TEXT_HOLD || CatDriver_CatPttActive() || KEEP_VOX || Board_PttDahLinePressed()
+            || ps.sending_char != 0 || CW_TEXT_HOLD || CatDriver_CatPttActive() || KEEP_VOX || KEEP_KBD || Board_PttDahLinePressed()
             || (ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT && Board_DitLinePressed()))
     {
         keep.idle = 0;
@@ -1411,7 +1416,7 @@ bool CwGen_ProcessTx( float32_t *i_buffer, float32_t *q_buffer, float32_t *side,
     CwGen_Net(keep.sending);
     if ((e & KEEP_EDGE) == 0)
     {
-        if (keep.over && keep.waiting == 0 && ts.tx_stop_req == false && CW_TEXT_HOLD == false && CatDriver_CatPttActive() == false
+        if (keep.over && keep.waiting == 0 && ts.tx_stop_req == false && CW_TEXT_HOLD == false && CatDriver_CatPttActive() == false && KEEP_KBD == false
                 && (keep.hand - keep.air < KEEP_LATE || keep.quiet > CwGen_GetBreakTime()))
         {
             keep.own = true;
@@ -1549,6 +1554,11 @@ void CwGen_Over(cwgen_over_t at)
     {
         tap = 0; // in receive with no TX asked for: that key-up was refused or let go
     }
+}
+
+bool CwGen_OverEnds(void)
+{
+    return over_ends;
 }
 
 /* Something keyed or queued isn't sent yet, a paddle is down, or the break time after the last element runs */

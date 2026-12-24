@@ -229,6 +229,7 @@ int Pmr171Update_Key(unsigned key, int is_long, int arg)
 }
 
 int Pmr171Update_SerialUp(void) { return su_up; }
+int Pmr171Update_NoticeUp(void) { return fu.up && fu.notice; }
 
 int Pmr171Update_Up(void)
 {

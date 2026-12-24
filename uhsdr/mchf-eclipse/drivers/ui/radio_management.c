@@ -2614,6 +2614,20 @@ void RadioManagement_Request_TxOn()
 #endif
 }
 
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+static volatile bool kbd_tx; // below: a USB keyboard's TAB holds TX
+// usb-kbd: any stop ends TAB's over in CW, whoever asks (CAT, a link, FT-817), with its letters: the CW sender asks for TX
+// again for a letter left in its queue, in receive too, and a request newer than the stop cancels it
+static void RadioManagement_KeyboardStop()
+{
+    if (kbd_tx && ts.dmod_mode == DEMOD_CW)
+    {
+        kbd_tx = false;
+        CwGen_AbortSending();
+    }
+}
+#endif
+
 /**
  * Call this to switch off transmit as soon as possible
  * Please note, this is an asynchronous request, there may be a delay until TX is switched off!
@@ -2621,6 +2635,9 @@ void RadioManagement_Request_TxOn()
 void RadioManagement_Request_TxOff()
 {
 
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+    RadioManagement_KeyboardStop();
+#endif
     // we have to do both here to handle a potential race condition if
     // the CAT code deasserts RTS before we actually switched to TX.
     ts.ptt_req = false;
@@ -2682,14 +2699,19 @@ const int32_t ptt_debounce_time = 3; // n*10ms, delay for debouncing manually st
 
 #define PTT_BREAK_IDLE (-1)
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-static volatile bool kbd_tx; // a USB keyboard's F1 is its PTT until F2: its text is typed at the hand's speed
+static volatile bool kbd_tx; // a USB keyboard's TAB is its PTT until TAB again: its text is typed at the hand's speed
 void RadioManagement_Request_TxOnKeyboard()
 {
     RadioManagement_Request_TxOn();
     kbd_tx = ts.ptt_req;
 }
 
-// fix-368-5: the keyboard was pulled out, or its port is off: nobody is left to press F2
+bool RadioManagement_KeyboardHolds()
+{
+    return kbd_tx;
+}
+
+// fix-368-5: TAB again, or the keyboard was pulled out or its port is off: nobody is left to press it
 bool RadioManagement_KeyboardLetGo()
 {
     const bool held = kbd_tx;

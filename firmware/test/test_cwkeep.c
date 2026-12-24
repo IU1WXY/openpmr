@@ -107,6 +107,7 @@ static bool Board_DitLinePressed(void);
 static void Pmr171TxRefuse_Note(uint8_t r);
 _Bool Pmr171PttPin_Held(pttpin_line_t line);
 _Bool Pmr171PttPin_Raw(pttpin_line_t line);
+bool RadioManagement_KeyboardHolds();   /* usb-kbd: a USB keyboard's TAB holds TX: radio_management.c's own, below */
 #include CW_SRC
 
 static void Pmr171TxRefuse_Note(uint8_t r) { (void)r; notes++; CwGen_AbortSending(); }

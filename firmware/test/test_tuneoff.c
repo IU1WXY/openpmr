@@ -61,6 +61,7 @@ bool RadioManagement_IsTxDisabled(void) { return tx_lock; }
 #define CwGen_TypedBusy() false
 #define Rtty_Modulator_Sending() false
 #define CwGen_Over(x) ((void)(x))
+#define CwGen_AbortSending() ((void)0)
 #define CwGen_TxOff() ((void)0)
 #define CwGen_TypedNext(x) ((void)(x), false)
 #define CwGen_KeysKept() false
