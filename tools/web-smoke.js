@@ -108,6 +108,9 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   // off a phone the keys are drawn around the screen (#face), on a phone in the Front panel view (#pn-keys)
   await js(`document.querySelector('#pn-keys [data-key=BW], #face [data-key=BW]').click(); document.activeElement.blur()`); await until("/^Pressed BW/.test(document.getElementById('pn-why').textContent)");
   check('a front panel key reaches the radio', /^Pressed BW/.test(await text('#pn-why')), await text('#pn-why'));
+  await js(`document.querySelector('#pn-keys [data-key=NR], #face [data-key=NR]').click()`); await until("document.getElementById('dsp-nr').checked");
+  check('the front panel\'s NR key turns NR on, and the DSP panel shows it', (await js("document.getElementById('dsp-nr').checked")) === true && /^NR on/.test(await text('#pn-why')), await text('#pn-why'));
+  await js(`document.querySelector('#pn-keys [data-key=NR], #face [data-key=NR]').click(); document.activeElement.blur()`); await until("!document.getElementById('dsp-nr').checked");
   check('the FT8 panel shows for the demo radio', (await js("document.getElementById('ft8').hidden")) === false, await js("typeof window.OprotoFt8 + ' ' + Object.keys(window.pmrViews || {}) + ' ' + String(window.pmrViews && window.pmrViews.connected).slice(0, 80)"));
   await js("const m = document.getElementById('ft8-mode'); m.value = '2'; m.dispatchEvent(new Event('change'))");
   await js("document.getElementById('ft8-clock').click(); document.activeElement.blur()");

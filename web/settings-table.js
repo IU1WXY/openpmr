@@ -3,7 +3,7 @@
  * PMR-171 lists it on the link. groups: [id, name]; rows: [id, group id, kind, MENU_ITEM flags, label, lo, hi, step,
  * mul, unit, zero text, choices or null, help, rev (1: shown as hi - stored)]. live: the rows whose range moves with the
  * mode or the board (settings.c row_lo, row_hi), read again when the mode or the step tops change. hioff: number rows whose top shows the zero text too; tenths:
- * rows stored in 0.1 W and shown as "12.3 W"; glue: rows whose text the radio may make up as it goes. */
+ * rows stored in 0.1 W and shown as "12.3 W"; glue: rows whose text the radio may make up as it goes; stored: rows nothing acts on yet. */
 (function (root) {
   const api = {
   groups: [
@@ -305,6 +305,7 @@
   hioff: [16821,16393],
   tenths: [17373,4153],
   glue: [16463,4116],
+  stored: [16935],
   };
   root.OprotoSettingsTable = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

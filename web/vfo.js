@@ -35,7 +35,23 @@
     if (v.xit) out.push('XIT ' + signed(v.xit));
     return out.join(', ');
   }
-  const api = { A, OFFSET_MAX, OFFSET_STEP, view, offset, request, summary };
+  // The front panel's R/X key. The radio's steps off, RIT, XIT, off and keeps both offsets (firmware/uikeys/uikeys.c
+  // uk_rx_next), but STATE reads 0 for one that is off, so the offsets last seen on are kept here. An offset not known is
+  // passed over: at 0 it moves nothing, and VFO_CTL can't pick it.
+  class RxKey {
+    constructor() { this.clear(); }
+    clear() { this.rit = 0; this.xit = 0; }
+    see(s) { const v = view(s); if (v.rit) this.rit = v.rit; if (v.xit) this.xit = v.xit; }
+    typed(what, hz) { if (!offset(hz)) this[what] = 0; }   // set to 0 in its box: the radio's own is 0 now too
+    next(s) {   // { what, value } to ask for, or null with no offset to turn on
+      const v = view(s);
+      if (v.rit) return this.xit ? { what: 'xit', value: this.xit } : { what: 'rit', value: 0 };
+      if (v.xit) return { what: 'xit', value: 0 };
+      return this.rit ? { what: 'rit', value: this.rit } : this.xit ? { what: 'xit', value: this.xit } : null;
+    }
+  }
+  function rxText(s) { const v = view(s); return v.rit ? 'RIT ' + signed(v.rit) : v.xit ? 'XIT ' + signed(v.xit) : 'RIT and XIT off'; }
+  const api = { RxKey, rxText, A, OFFSET_MAX, OFFSET_STEP, view, offset, request, summary };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OprotoVfo = api;
 })(typeof window !== 'undefined' ? window : globalThis);
