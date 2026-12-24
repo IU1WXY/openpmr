@@ -185,7 +185,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   code). Expected: BAND sets bit 3 (PB2 low), MENU bit 10, MODE bit 15, BW bit 4, AF bit 8,
   RF bit 0, PA bit 1, the D-pad bits 6, 7, 17, 18, digit d bit 19 + d. Unknown, to name:
   bits 2, 5, 9, 11, 12, 14, 16 (PC8), 29, 30 (the encoder push is PG9, above; digits 0
-  and 1 read as bits 19 and 20, 30 Nov 2026). Power: hold 3 s and see whether PC8 goes low. In V3.7.6 code 16's long press runs the power-off routine (stock-376-rows-15-20-44-56 § 1, static).
+  and 1 read as bits 19 and 20, 30 Nov 2026). PC8 is the Power key (held 3 s on a radio, 30 Nov 2026: `docs/reports/rx-power-run.md` row 8), and in V3.7.6 its long press runs the power-off routine (stock-376-rows-15-20-44-56 § 1, static).
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the
@@ -266,8 +266,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   forward power and input 2 (PF9) reflected, read on UHSDR's mcHF bridge curve; inputs 7
   (PF8) and 10 (PC0) are the hand mic's keys. Every read is one software-started 12-bit
   conversion, 1.5-cycle sampling, no DMA. The power
-  button's path to PC13 is not traced; guess: PC8 (OVI40 `POWER_DOWN`, here an input) in
-  the polling function above. The manual's hold time is 3 s. Off is the MCU without power:
+  button is PC8 (OVI40 `POWER_DOWN`, here an input), read in the polling function above;
+  its long press ends in the cut, PC13 last (`docs/reports/power-trace.md` § 1). The manual's hold time is 3 s. Off is the MCU without power:
   the ST-Link does not power it, and SWD gets no answer from a radio the stock turned off
   (the owner, 30 Nov 2026). Ours driving PC13 low left the rail on (SWD answered 60 s after
   the release, `docs/reports/rx-power-run.md` B), so PC13 alone does not cut it. The

@@ -114,7 +114,7 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PC4 | af-pp AF11 | 08065828 | - | Ethernet RMII RXD0 | AF11 with the other RMII pins, one setup function | one | differs (OVI40: BUTTON_STEPM) |
 | PC5 | af-pp AF11 | 08065828 | - | Ethernet RMII RXD1 | AF11 with the other RMII pins, one setup function | one | differs (OVI40: BUTTON_STEPP) |
 | PC7 | out-pp | 0808f1ce | - | output, use not traced | - | guess | differs (OVI40: FREQ_ENC_CH2) |
-| PC8 | in | 0806cbb2 | - | key, own pin, low = pressed (code 16): the Power key, its long press runs the power-off routine (stock-376-rows-15-20-44-56 § 1, V3.7.6 static) | read in the scan 0x0806dcfc (keys) | guess | same |
+| PC8 | in | 0806cbb2 | - | key, own pin, low = pressed (code 16): the Power key, its long press runs the power-off routine (stock-376-rows-15-20-44-56 § 1, V3.7.6 static); seen on a radio, 30 Nov 2026 (`rx-power-run.md` row 8) | read in the scan 0x0806dcfc (keys) | high | same |
 | PC9 | af-pp AF0; out-pp; in | 0802f932 0808f11c 0808f2cc +1 | 0808f2d8 | SCT3258 host port D0 when DMR runs (the same byte routines, GPIOH address minus 0x1400); other set-ups also present (MCO2) | dmr-1 | high | differs (OVI40: IQ_CLOCK_DIV4_SIG) |
 | PC10 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SCT3258 host port D1 when DMR runs, as PC9; also set up as SPI3_SCK | dmr-1; `__FILE__` spi.c | high | same |
 | PC11 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SCT3258 host port D2 when DMR runs, as PC9; also set up as SPI3_MISO | dmr-1; `__FILE__` spi.c | high | same |
