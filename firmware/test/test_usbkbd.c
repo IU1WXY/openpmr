@@ -126,6 +126,28 @@ static void starts(void)
     }
 }
 
+/* the poll is called where the main loop runs, and what turns on a beacon or VOX asks whose key it is before it does */
+static void wired(void)
+{
+    static const struct { const char *file, *what; } w[] = {
+        { "../ui/ui_driver.c", "const char *kn = Pmr171UsbKbd_Poll();" },
+        { "pmr171_uiapps_glue.c", "if (Pmr171UiKeys_KbdNoTx()                       /* usb-kbd: nor does it arm" },
+        { "pmr171_uiapps_glue.c", "&& ((row == ST_R_BEACON_ON && v && !Pmr171CwBeacon_Running()) || (row == ST_R_APRS_INT && v && !pmr171_aprs_int)" },
+        { "pmr171_uiapps_glue.c", "|| (row == ST_R_VOX && v && !pmr171_vox_en) || (row == ST_R_VOX_LEVEL && v && pmr171_vox_en && !pmr171_vox_threshold)))" },
+    };
+    for (unsigned i = 0; i < sizeof w / sizeof *w; i++) {
+        char p[200], l[2000];
+        int n = 0;
+        snprintf(p, sizeof p, "%s/%s", GLUE_DIR, w[i].file);
+        FILE *f = fopen(p, "r");
+        CHECK(f != NULL, "%s not found", p);
+        if (f == NULL) continue;
+        while (fgets(l, sizeof l, f)) { const char *h = strstr(l, w[i].what), *c = strstr(l, "//"); n += h != NULL && (c == NULL || h < c); }
+        fclose(f);
+        CHECK(n == 1, "%s: \"%s\" found %d times", w[i].file, w[i].what, n);
+    }
+}
+
 static unsigned rep(ukb_t *k, uint8_t a, uint8_t b, uint8_t *f)
 {
     const uint8_t r[UKB_KEYS] = { a, b, 0, 0, 0, 0 };
@@ -137,7 +159,14 @@ static void reports(void)
     static const uint8_t roll[UKB_KEYS] = { 1, 1, 1, 1, 1, 1 };
     ukb_t k;
     uint8_t f[UKB_KEYS];
+    /* the first report after a reset says what is held already: no press, no arrow, until each is let go */
     ukb_reset(&k);
+    CHECK(ukb_report(&k, roll, f) == 0 && rep(&k, 0x2B, 0x4F, f) == 0 && k.held == 0, "keys down as it is plugged in: held %lx", (unsigned long)k.held);
+    CHECK(rep(&k, 0x2B, 0x4F, f) == 0 && rep(&k, 4, 0x4F, f) == 1 && f[0] == 0 && k.held == 0, "a key over them is a press, they are still none: held %lx", (unsigned long)k.held);
+    CHECK(rep(&k, 0x51, 0x4F, f) == 1 && k.held == 1ul << KEY_DOWN, "nor with another arrow: held %lx", (unsigned long)k.held);
+    CHECK(rep(&k, 0, 0, f) == 0 && rep(&k, 0x2B, 0x4F, f) == 2 && k.held == 1ul << KEY_RIGHT, "let go, their next press counts: held %lx", (unsigned long)k.held);
+    ukb_reset(&k);
+    (void)rep(&k, 0, 0, f);
     CHECK(rep(&k, 0x2B, 0, f) == 1 && f[0] == 0 && rep(&k, 0x2B, 0, f) == 0, "a held key is one press");
     CHECK(rep(&k, 4, 0x2B, f) == 1 && f[0] == 0 && rep(&k, 0x2B, 0, f) == 0, "a second key, in either place");
     CHECK(ukb_report(&k, roll, f) == 0 && rep(&k, 0x2B, 0, f) == 0, "a rollover report changes nothing");
@@ -259,6 +288,7 @@ int main(void)
     map();
     walk();
     starts();
+    wired();
     reports();
     arrows();
     entries();

@@ -7,5 +7,6 @@
 
 const char *Pmr171UsbKbd_Poll(void);        /* the main loop, every 10 ms: the keyboard's report; a note to show, or NULL */
 uint32_t Pmr171UsbKbd_Held(void);           /* the arrows held, for the key scan, as the panel's own */
+uint32_t Pmr171UsbKbd_Cut(void);            /* the arrows that were down as it was pulled out, once: no press comes of them */
 int Pmr171UsbKbd_Take(ukb_act_t *a);        /* the next front key or A-CALL, for the key scan; 0 none */
 #endif

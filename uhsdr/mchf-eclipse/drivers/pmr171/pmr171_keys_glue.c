@@ -104,7 +104,11 @@ int32_t  Pmr171Oproto_LinkTurn(void);
  * first, a slow switch to receive could put that press past the stop's time, and it would key */
 uint32_t Pmr171Keys_Physical(void) { return km_phys & ~(1ul << KEY_PTT); }
 _Bool Pmr171Keys_AnyDown(void) { return km_phys != 0u; }
-int Pmr171Keys_FromPanel(uint8_t code) { return keys_from_panel(&km_state, code); }
+static uint32_t km_kbd;           /* the arrows whose latest press was a USB keyboard's, marked as it began */
+int Pmr171Keys_FromPanel(uint8_t code)
+{
+    return keys_from_panel(&km_state, code) && !(code == KEY_RIGHT && (km_kbd >> KEY_RIGHT & 1u));
+}
 static uint32_t km_began;                           /* when km_began_code's latest press began */
 static uint8_t km_began_code = KEYS_NONE, km_active = KEYS_NONE;
 int Pmr171Keys_Began(uint8_t code, uint32_t *ms)
@@ -280,6 +284,13 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     if (km_state.stable & ~was_stable)
         Pmr171UiKeys_AlertKey();       /* chan-draw-2 */
+    const uint32_t began = km_state.stable & ~was_stable;
+    km_kbd = (km_kbd & ~began) | (Pmr171UsbKbd_Held() & began);
+    static uint32_t cut;               /* a USB keyboard's arrows, down as it was pulled out: let go is no press */
+    cut |= Pmr171UsbKbd_Cut() & km_kbd;
+    if (ev.code < 32u && (cut >> ev.code & 1u))
+        ev = (keys_event_t){ KEYS_EV_NONE, KEYS_NONE };
+    cut &= km_state.stable;
 #endif
     if (km_enc_ready)
     {

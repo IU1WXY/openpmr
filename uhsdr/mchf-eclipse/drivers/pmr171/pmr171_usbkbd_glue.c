@@ -12,6 +12,7 @@
 #include "usbh_core.h"
 #include "usbh_hid_keybd.h"
 #include "pmr171_pttstop_glue.h"
+#include "pmr171_pttpin_glue.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_acall_glue.h"
@@ -23,6 +24,13 @@ extern USBH_HandleTypeDef hUsbHostHS;
 static ukb_t ukb;
 uint32_t Pmr171UsbKbd_Held(void) { return ukb.held; }
 int Pmr171UsbKbd_Take(ukb_act_t *a) { return ukb_take(&ukb, a); }
+static uint32_t cut;
+uint32_t Pmr171UsbKbd_Cut(void)
+{
+    const uint32_t c = cut;
+    cut = 0;
+    return c;
+}
 
 #ifdef USE_USBKEYBOARD
 static bool text_open(void)      /* an input screen that takes text is up: the letters are its */
@@ -45,6 +53,8 @@ static void text_put(char c)
 
 #ifndef PMR171_RX_ONLY
 static bool held_tx;             /* TAB held TX at the last pass */
+static bool with_mic;            /* TAB came with the PTT held in CW: the over ends as that is let go, as RTTY's and PSK's do */
+static int64_t mic_up = PTTPIN_IDLE;
 
 static void over_end(void)       /* the keyboard lets go: what isn't sent goes; RTTY and PSK end with their closing tone */
 {
@@ -88,6 +98,8 @@ static const char *tab(void)
         return "TAB: no CW text with a straight key";   /* the text sender runs with a keyer only */
     }
     RadioManagement_Request_TxOnKeyboard();
+    with_mic = cw && Pmr171PttPin_Raw(PTTPIN_LINE_PTT);
+    mic_up = PTTPIN_IDLE;
     return NULL;
 }
 
@@ -95,6 +107,10 @@ static const char *tab(void)
  * to it two at a time, only while TAB holds TX; however that ends, the rest goes */
 static void cw_text(void)
 {
+    if (with_mic && RadioManagement_KeyboardHolds() && pttpin_release(&mic_up, Pmr171PttPin_Raw(PTTPIN_LINE_PTT), HAL_GetTick() / 10u))
+    {
+        over_end();
+    }
     const bool holds = RadioManagement_KeyboardHolds();
     const bool cw = ts.dmod_mode == DEMOD_CW;
     if (held_tx && !holds && cw)
@@ -189,6 +205,7 @@ const char *Pmr171UsbKbd_Poll(void)
 #ifdef USE_USBKEYBOARD
     if (USBH_HID_GetDeviceType(&hUsbHostHS) != HID_KEYBOARD)
     {
+        cut |= ukb.held;
         ukb_reset(&ukb);
 #ifndef PMR171_RX_ONLY
         if (RadioManagement_KeyboardHolds())   /* pulled out, or its port is off: nobody is left to press TAB */

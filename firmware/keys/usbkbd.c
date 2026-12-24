@@ -53,12 +53,15 @@ unsigned ukb_report(ukb_t *k, const uint8_t keys[UKB_KEYS], uint8_t fresh[UKB_KE
     unsigned n = 0;
     if (memchr(keys, U_ROLLOVER, UKB_KEYS))
         return 0;
-    k->held = 0;
+    uint32_t down = 0;
     for (unsigned i = 0; i < UKB_KEYS; i++) {
-        k->held |= arrow(keys[i]);
-        if (keys[i] && !memchr(k->prev, keys[i], UKB_KEYS))
+        down |= arrow(keys[i]);
+        if (k->seen && keys[i] && !memchr(k->prev, keys[i], UKB_KEYS))
             fresh[n++] = (uint8_t)i;
     }
+    k->old = k->seen ? k->old & down : down;
+    k->held = down & ~k->old;
+    k->seen = 1;
     memcpy(k->prev, keys, UKB_KEYS);
     return n;
 }

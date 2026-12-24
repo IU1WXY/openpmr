@@ -3354,7 +3354,7 @@ void Pmr171UiApps_LocalTime(uint8_t* h, uint8_t* m)
 
 bool Pmr171UiApps_TextOpen(void)
 {
-    return Pmr171UiApps_Up() && !ma_q && (ua_text_open(&s) || (s.view == UA_V_KEYS && kscr.page == KS_ENTRY));
+    return Pmr171UiApps_Up() && !ma_q && !fu_up && (ua_text_open(&s) || (s.view == UA_V_KEYS && kscr.page == KS_ENTRY));
 }
 
 bool Pmr171UiApps_AcallKey(unsigned slot)

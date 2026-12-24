@@ -26,14 +26,18 @@ char ukb_letter(uint8_t c);
 typedef struct {
     uint8_t prev[UKB_KEYS];      /* the last report */
     uint8_t qh, qt, n;
+    uint8_t seen;                /* a report came since the reset: the first is the driver's own question, what is held already */
     uint32_t held;               /* the arrows held down, as front key bits */
+    uint32_t old;                /* arrows down since that first report: none until they are let go */
     ukb_act_t q[UKB_Q];          /* front keys and A-CALLs for the key scan */
     char text[UKB_TEXT_MAX];     /* CW letters that wait for TAB */
 } ukb_t;
 
 void ukb_reset(ukb_t *k);        /* the keyboard is gone: nothing it did waits */
 /* A report: the indexes of the keys that went down since the last one into fresh; returns how many. A
- * keyboard with too many keys down reports 1 in every place: that says nothing, and the last one stands. */
+ * keyboard with too many keys down reports 1 in every place: that says nothing, and the last one stands.
+ * What the first report after a reset has down (plugged in, or the radio switched on, with a key held) is no press
+ * until it is let go. */
 unsigned ukb_report(ukb_t *k, const uint8_t keys[UKB_KEYS], uint8_t fresh[UKB_KEYS]);
 int ukb_put(ukb_t *k, ukb_act_t a);    /* 0: full, the key is dropped */
 int ukb_take(ukb_t *k, ukb_act_t *a);  /* 0: none */

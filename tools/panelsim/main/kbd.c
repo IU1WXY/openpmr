@@ -167,10 +167,15 @@ const uint16_t oproto_dcs[OPROTO_DCS_CODES];
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch) { return adc == 3u ? 0xFFFFu : 0u; }   /* no meter; ADC3: no key of the hand mic down (0 is one held for good, and the key scan then follows no other) */
 
+/* the link's question, with the real one's look at whose press it was (pmr171_oproto_glue.c) */
+int __real_Pmr171Oproto_PanelKey(int allow);
+int __wrap_Pmr171Oproto_PanelKey(int allow) { return Pmr171Keys_FromPanel(allow ? KEY_RIGHT : KEY_LEFT) ? __real_Pmr171Oproto_PanelKey(allow) : 0; }
+
 /* ---- the keyboard ---- */
 enum { M_ALT = 0x04, M_SHIFT = 0x02, U_ENTER = 0x28, U_ESC, U_BACK, U_TAB, U_CAPS = 0x39, U_F1 = 0x3A, U_RIGHT = 0x4F, U_LEFT, U_DOWN, U_UP };
 static USBH_ClassTypeDef cls;
 static HID_HandleTypeDef hid;
+static void report(uint8_t mod, uint8_t a, uint8_t b);
 static void plug(int in)
 {
     if (!in) { hUsbHostHS.gState = HOST_IDLE; return; }
@@ -180,6 +185,7 @@ static void plug(int in)
     hid.length = 8;                               /* the endpoint's packet, as usbh_hid.c sets it */
     (void)USBH_HID_KeybdInit(&hUsbHostHS);
     hUsbHostHS.gState = HOST_CLASS;
+    report(0, 0, 0);                              /* the driver asks for one as it starts */
 }
 /* a report: the controller fills pData with its 8 bytes, then usbh_hid.c queues hid.length of them */
 static void report(uint8_t mod, uint8_t a, uint8_t b)
@@ -441,7 +447,7 @@ static void keys_of(sum_t *s)
         if (q > KK_TAB && bc == C_RX) s->alt += a.asks != 0;
         if (q > KK_TAB && bc == C_RX && (bp == P_ACALL || bp == P_MAIN)) check((a.asks != 0) == (bk == K_CW || bk == K_CWSTRAIGHT), "A-CALL's own key", bp, bk, bc, kk[q].name, &a);
         if (bp == P_VOX || bp == P_APRS || bp == P_ASK) {
-            if (q == KK_RIGHT && bc == C_RX && bp == P_ASK) check(a.set != still.set, "RIGHT changed nothing: the row proves nothing", bp, bk, bc, kk[q].name, &a);
+            if (q == KK_RIGHT && bc == C_RX && bp == P_ASK) check(a.set == still.set, "a keyboard's RIGHT said yes", bp, bk, bc, kk[q].name, &a);
             if (q == KK_RIGHT && bp != P_ASK && bc == C_RX) check(a.set == still.set && a.shown != still.shown, "it armed a send, or no word of why not", bp, bk, bc, kk[q].name, &a);
         }
         if (!has || (tx && apps) || (text && kk[q].code >= KEY_DIGIT0)) continue;
@@ -450,6 +456,15 @@ static void keys_of(sum_t *s)
         /* the radio's own key does start these: the row above has something to refuse */
         if (bc == C_RX && ((bp == P_MAIN && bk == K_FT8 && menu) || (bp == P_VSWR && menu) || (bp == P_BEACON && q == KK_RIGHT)))
             check(b.asks != 0, "the radio's own key starts nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
+        if (q == KK_RIGHT && bp == P_ASK) {        /* only the radio's own key says yes to a question */
+            check(bc != C_RX || b.set != still.set, "the radio's own RIGHT says nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
+            continue;
+        }
+        if (bp == P_UPDATE && q != KK_LEFT) {
+            check(a.shown == still.shown, "it changed the update's question", bp, bk, bc, kk[q].name, &a);
+            if (q == KK_RIGHT && bc == C_RX) check(b.shown != still.shown, "the radio's own RIGHT does nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
+            continue;
+        }
         if (tx) check(bc != C_RX || (a.asks == b.asks && a.shown == b.shown), "not as the front's digit held", bp, bk, bc, kk[q].name, &a);
         else if (b.asks != 0 || arms(&b, &still)) {   /* the front key sends, or arms what sends later: the keyboard's is refused, in words */
             s->no++;
