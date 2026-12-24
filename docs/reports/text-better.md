@@ -69,15 +69,17 @@ Longest audio block, instructions, counted as the review did; times are for the 
 - Tests, each seen failing first: 24 cells of ends for each mode, 5 bad samples for each decoder (3 of NAVTEX's 5 failed), the print before TX, and one for each of the review's four mutations, all caught now.
 
 ## Deep fading (brief `text-better-3`)
-"e246ea5be" is the decoder of the section above, "now" 700bfb211. Computer only. Fading as before: the size goes from 1 to .06 and back 0.3 to 0.7 times a second; SNR against the unfaded signal.
+"e246ea5be" is the decoder of the section above, "now" 4fee569c0. Computer only. Fading as before: the size goes from 1 to .06 and back 0.3 to 0.7 times a second; SNR against the unfaded signal.
 
-Why the text went missing, counted over 40 overs of 160 characters, PSK31 at -4 dB: .562 of the characters sent were printed, .119 were read right and then dropped after a fade taken for the over's end, .003 were dropped at the start, .315 were never read right (the same in 43cb164c6). Of the dropped, a third were sent with the signal under .3 of its full size, a third up to .55, and the rest after it was back: the squelch started again from under noise's level and took a second or two to open. A long over loses more because a new fade comes before the squelch is sure again: by quarters of the over, the loss against 43cb164c6 was .02 .08 .15 .15.
+Why the text went missing, counted over 40 overs of 160 characters, PSK31 at -4 dB: .562 of the characters sent were printed, .119 were read right and then dropped after a fade taken for the over's end, .003 were dropped at the start, .315 were never read right (the same in 43cb164c6). Of the dropped .119, .041 were sent with the signal under .3 of its full size, .044 up to .55 and .034 over that, when it was back: the squelch started again from under noise's level and by its averaging needs at least 0.9 s of clean signal to open. At -2 dB: .092 dropped, .001 at the start, .261 never read right.
+
+Why longer overs lose more: with 80 characters .092 were dropped, with 160 .119. By quarters of the long over the loss against 43cb164c6 was .02 .08 .15 .15: 43cb164c6 reads better as the over goes on (.61 to .70) and e246ea5be does not (.59 to .55). The cause is the second fault below. The test for the end weighs each symbol's size, and until that measure settled it took fewer fades for an end. Share dropped at 40, 80, 160 and 240 characters an over: .074 .092 .119 .131 as it was, .184 .164 .160 .156 with the measure right from the start. So e246ea5be on a radio that has listened for a while drops about .16 whatever the length.
 
 - **Now**: what is read while the signal is in doubt waits. When the signal comes back it is printed; after 3 s without one it is dropped. RTTY the same.
 - **A second fault, in 43cb164c6 too**: the PSK31 decoder's measure of a symbol's size began at almost nothing and took up to about 16 s to settle, at the start and after digital silence, so each bit counted as fully sure until then. Fixed; it gives most of the gain over 43cb164c6. A decoder that has listened to noise for a while never had it, so on the radio that part shows only in the first seconds.
-- Characters from noise just before an over are left out as well.
+- Characters from noise just before an over are mostly left out as well (.3 an over on a strong signal, 3 before). On a weak one (-8 dB) a stray space or two still comes before the text.
 
-Share right, common / with extra characters as errors (40 overs a cell, PSK31; 60, RTTY):
+Share right, common / with extra characters as errors (40 to 60 overs a cell):
 
 | | dB | master | 43cb164c6 | e246ea5be | now |
 |---|---|---|---|---|---|
@@ -85,12 +87,33 @@ Share right, common / with extra characters as errors (40 overs a cell, PSK31; 6
 | | -2 | .378 / .377 | .714 / .624 | .668 / .628 | .755 / .691 |
 | PSK31, 160 characters | -4 | .282 / .281 | .672 / .610 | .573 / .552 | .702 / .637 |
 | | -2 | .381 / .379 | .735 / .674 | .655 / .626 | .755 / .691 |
+| the report's own overs, 80 | -4 | .272 / .271 | .659 / .571 | .604 / .569 | .696 / .627 |
+| | -2 | .396 / .393 | .721 / .631 | .676 / .637 | .760 / .696 |
+| the same, 160 | -4 | .274 / .273 | .681 / .622 | .567 / .545 | .703 / .646 |
+| | -2 | .389 / .387 | .742 / .675 | .651 / .626 | .761 / .709 |
 | RTTY, 80 characters | -4 | .220 / .219 | .494 / .426 | .365 / .358 | .496 / .454 |
 | | 0 | .434 / .433 | .667 / .577 | .551 / .543 | .661 / .626 |
 | RTTY, 160 characters | -4 | .225 / .224 | .496 / .444 | .367 / .361 | .493 / .454 |
 | | 0 | .438 / .437 | .669 / .615 | .551 / .545 | .662 / .631 |
 
-Next: the text after an over on 700bfb211, noise, the longest call and RAM; `~/.cache/tmp/text-better-3/fin.sh` runs them (`fin.log`), waiting for the radio's keyed runs; `why.sh` counts why longer overs lose more.
+(e246ea5be on "the report's own overs" is from the run before, 36 to 40 overs, partly other seeds.) RTTY stays within .8 of a point of 43cb164c6, PSK31 is over it everywhere. Steady noise, PSK31 at -11, -13, -14, -15, -16 dB: .911 .721 .575 .411 .214 in 43cb164c6, .954 .801 .642 .423 .174 now: 4 points down at -16.
+
+Characters after the text of an over, as counted before, at +30, +10, 0, -8, -12 dB (60 to 100 overs each):
+
+| PSK31 | master | now | now, by time |
+|---|---|---|---|
+| short, stops | .75 .75 .69 .23 0 | .03 .05 .03 .13 .33 | .03 .05 .03 .02 .07 |
+| short, idles | .86 .84 .84 .11 .05 | .02 .02 .02 .02 .57 | .02 .02 .02 .02 .03 |
+| short, fades out | .55 .07 .03 .01 0 | .13 .15 0 .10 .25 | .03 .02 .02 .02 .17 |
+| long, stops | .77 .70 .66 .10 .08 | .02 0 .03 .10 .10 | .02 0 .03 .03 .07 |
+| long, idles | .81 .82 .75 .09 .05 | 0 0 0 0 .42 | 0 0 0 0 .05 |
+| long, fades out | .51 .06 0 0 0 | 0 .15 0 .03 0 | 0 0 .02 .02 .02 |
+
+- "By time" counts only characters whose last bit lies after the signal's end; master's own are .10 to .86 there. By it now is better than master in every case but the short over fading out at -12 dB (.17 against .11). By the old count it is over master at -8 and -12 dB and when fading from +10 dB: that count also takes in the over's last letters read wrong, and at -8 to -12 dB master printed little of the text at all.
+- RTTY after an over is as in e246ea5be within .07 (0 to .06 from +30 to 0 dB).
+- An hour of noise: PSK31 8 characters (26 before), RTTY 0. PSK125, 20 minutes: 16.
+- Worse than before: a 5-letter PSK31 over that fades out from +30 dB loses .9 of a letter (.2 in e246ea5be, .1 in master); a long one .3, as before.
+- Longest audio block, instructions: PSK125 2,524 (limit 2,526, 1.5 times the old 1,684; 2,418 before), RTTY 2,200, the same with a signal that fades, returns and ends. No room is left there. RAM: PSK31 +152 bytes, RTTY +32.
 
 - What the reader sees: in a fade the text stops and then comes in a burst. A PSK31 character comes 1.1 s after its last bit on average, as before; 1 to 3 in a hundred take over 1.5 s, the longest 2.3 s. At PSK63 and PSK125 the wait is counted in symbols, so 1.5 and 0.8 s: a longer fade there still loses text.
 - Two overs less than 3 s apart: the noise between them may be printed when the second starts.
@@ -103,6 +126,8 @@ Next: the text after an over on 700bfb211, noise, the longest call and RAM; `~/.
 Next: `~/.cache/tmp/text-cmp-fldigi/all.sh` runs by itself between merge checks (`all.log`; it gives up after 6 hours a step). When `all.log` ends in "figures in result.txt", put `result.txt` here: the two SNRs a mode in place of the fldigi columns above, fldigi's column in this table, and the text after an over. If it ends in "exit 5", fldigi still prints the same file differently: no figures.
 
 ## Tests
+`test_textrx` now sends 12 overs of about 160 characters through the deep fading: PSK31 at -2 dB .776 (limit .72, e246ea5be .673), RTTY at 0 dB .683 (limit .63, e246ea5be .572); its 48 cells of text after an over are as they were. About 14 s in all on a busy computer. On 4fee569c0 `test_textrx` and `test_decrx` pass; ARM syntax check 0 errors in 6 files.
+
 Cases added that fail on the old decoders: strong CW, CW after silence, RTTY at -7 and -9 dB (.73 .24 before, .92 .76 now), NAVTEX at -8 dB in 3 kHz (.39, .92) and on 10 minutes of noise, PSK31 at -11 dB on frequency and 45 Hz off (.26 .02, .87 .82). RTTY and PSK31 after silence are guards. `test_textrx`, `test_navtex`, `test_decrx` and `test_dsc` pass; the ARM syntax check finds 0 errors on both branches. No firmware was built.
 
 ## Left
