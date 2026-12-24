@@ -265,9 +265,73 @@ static void t_aprs_low(void)
     }
 }
 
+/* a fixed noise source */
+static uint64_t wrng;
+static float wunif(void)
+{
+    wrng ^= wrng << 13; wrng ^= wrng >> 7; wrng ^= wrng << 17;
+    return ((float)(uint32_t)(wrng >> 40) + 0.5f) * (1.0f / 16777216.0f);
+}
+
+/* 100 made-up frames at 48 kHz in white noise, each tone at its level, through the decoder as the radio
+ * opens it: how many come out right; *bad counts wrong ones and copies */
+static int aprs_weak(float lo, float hi, float snr_db, int *bad)
+{
+    static struct decrx d;
+    static struct ax25_frame f;
+    static struct afsk_mod m;
+    static uint8_t lv[(HDLC_TX_BITS(AX25_FRAME_MAX, 40, 4) + 7u) / 8u];
+    static float blk[480];
+    struct afsk_cfg c;
+    const float sigma = sqrtf(0.5f / powf(10.0f, snr_db / 10.0f) * 24000.0f / 3000.0f);
+    int ok = 0;
+    wrng = 0x9E3779B97F4A7C15ull;
+    *bad = 0;
+    CHECK(decrx_open(&d, DECRX_APRS, 48000, NULL, NULL), "aprs weak open");
+    afsk_cfg_bell202(&c, 48000.0f);
+    afsk_mod_init(&m, &c, 1.0f);
+    afsk_mod_twist(&m, lo, hi);
+    for (int i = 0; i < 100; i++) {
+        char info[48];
+        uint8_t fb[AX25_FRAME_MAX];
+        snprintf(info, sizeof info, "!4903.50N/07201.75W-Test %06d", i);
+        CHECK(ax25_ui(&f, "APZ171", "N0CALL-9", "WIDE1-1,WIDE2-1", (const uint8_t *)info, strlen(info)), "aprs weak ui");
+        const size_t n = ax25_encode(&f, fb, sizeof fb);
+        afsk_mod_start(&m, lv, hdlc_tx_build(fb, n, 24, 2, lv, sizeof lv * 8u));
+        int quiet = 0, right = 0;
+        for (size_t k; (k = afsk_mod_render(&m, blk, 480)) > 0 || quiet++ < 8;) {
+            if (!k) { memset(blk, 0, sizeof blk); k = 480; }
+            for (size_t j = 0; j < k; j++)
+                blk[j] += sigma * sqrtf(-2.0f * logf(wunif())) * cosf(6.2831853f * wunif());
+            decrx_feed(&d, blk, k);
+        }
+        for (const struct decrx_rec *r; (r = decrx_peek(&d)) != NULL; decrx_pop(&d)) {
+            if (r->decoder == DECRX_DEC_PACKET && r->len == 2u + n && memcmp(r->b + 2, fb, n) == 0 && !right) right = 1;
+            else ++*bad;
+        }
+        ok += right;
+    }
+    return ok;
+}
+
+/* 88, 64 and 85 of 100; without the packet filters the first two get 25 and 5, and with the six outer
+ * slicers at 0 dB the last gets 45 */
+static void t_aprs_weak(void)
+{
+    static const struct { const char *name; float lo, hi, snr; int least; } W[] = {
+        { "level tones", 1.0f, 1.0f, 6.0f, 60 }, { "high tone 6 dB down", 1.0f, 0.5f, 9.0f, 35 },
+        { "high tone 12 dB down", 1.0f, 0.25f, 16.0f, 65 } };
+    for (size_t i = 0; i < sizeof W / sizeof W[0]; i++) {
+        int bad, ok = aprs_weak(W[i].lo, W[i].hi, W[i].snr, &bad);
+        printf("  aprs weak, %s at %.0f dB: %d/100\n", W[i].name, (double)W[i].snr, ok);
+        CHECK(ok >= W[i].least && bad == 0, "aprs weak, %s: %d of 100, want %d; %d wrong or twice", W[i].name, ok, W[i].least, bad);
+    }
+}
+
 int main(void)
 {
     t_aprs();
+    t_aprs_weak();
     t_aprs_low();
     test_ring();
     test_half();

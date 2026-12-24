@@ -247,6 +247,8 @@ static void mk_cfg(const struct prof *p, struct afsk_cfg *c)
 static float sbuf[1 << 16];
 static uint8_t lvb[HDLC_TX_BITS(AX25_FRAME_MAX, 64, 4) / 8 + 1];
 
+static float twist = 0.5f;                             /* the weak tone's level in the twist conditions: 6 dB down */
+
 /* nframes through the channel: frames intact, false frames */
 static void rx_feed(struct afsk_demod *d, struct hdlc_multi *h, float x)
 {
@@ -309,8 +311,8 @@ static int run_cell(const struct prof *p, enum cond c, float snr_db, int nframes
     memset(&g, 0, sizeof g);
     g.want = nframes;
     rx_init(&d, &h, &rc, on_frame, &g); afsk_mod_init(&m, &tc, 1.0f);
-    if (c == C_TWIST_HI) afsk_mod_twist(&m, 1.0f, 0.5f);   /* de-emphasised: the high tone 6 dB down */
-    if (c == C_TWIST_LO) afsk_mod_twist(&m, 0.5f, 1.0f);   /* pre-emphasised */
+    if (c == C_TWIST_HI) afsk_mod_twist(&m, 1.0f, twist);  /* de-emphasised: the high tone down */
+    if (c == C_TWIST_LO) afsk_mod_twist(&m, twist, 1.0f);  /* pre-emphasised */
     float sigma = snr_db > 90.0f ? 0.0f : sqrtf(0.5f / powf(10.0f, snr_db / 10.0f) * (p->fs * 0.5f) / 3000.0f);
     for (int k = 0; k < nframes; k++) {
         char info[80];
@@ -339,18 +341,22 @@ static int run_cell(const struct prof *p, enum cond c, float snr_db, int nframes
     return ok;
 }
 
-/* weak 1200 Bd frames at the radio's rate, level and with 6 dB of twist: three
- * slicers without the filters get 65, 8 and 16 of 100 */
+/* weak 1200 Bd frames at the radio's rate, level and with 6 and 12 dB of twist: 98,
+ * 81, 85, 74 and 78 of 100. Three slicers without the filters get 65, 8 and 16 in
+ * the first three; the six outer slicers at 0 dB get 31 and 23 in the last two */
 static void test_weak(const struct prof *p)
 {
-    static const struct { enum cond c; float snr; int least; } W[] = {
-        { C_FLAT, 7.0f, 80 }, { C_TWIST_HI, 10.0f, 50 }, { C_TWIST_LO, 10.0f, 60 } };
+    static const struct { enum cond c; float snr, weak; int least; } W[] = {
+        { C_FLAT, 7.0f, 0.5f, 80 }, { C_TWIST_HI, 10.0f, 0.5f, 50 }, { C_TWIST_LO, 10.0f, 0.5f, 60 },
+        { C_TWIST_HI, 16.0f, 0.25f, 52 }, { C_TWIST_LO, 16.0f, 0.25f, 52 } };
     for (size_t i = 0; i < sizeof W / sizeof W[0]; i++) {
         rng = 0x9E3779B97F4A7C15ull + i;
+        twist = W[i].weak;
         int bad = 0, ok = run_cell(p, W[i].c, W[i].snr, 100, &bad);
-        printf("  %s %s at %.0f dB: %d/100\n", p->name, cond_name[W[i].c], (double)W[i].snr, ok);
+        printf("  %s %s (weak tone at %.2f) at %.0f dB: %d/100\n", p->name, cond_name[W[i].c], (double)W[i].weak, (double)W[i].snr, ok);
         CHECK(ok >= W[i].least && bad == 0, "weak %s: %d of 100, want %d; %d false or twice", cond_name[W[i].c], ok, W[i].least, bad);
     }
+    twist = 0.5f;
     rng = 0x9E3779B97F4A7C15ull;
 }
 
