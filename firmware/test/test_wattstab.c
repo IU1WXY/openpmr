@@ -67,18 +67,19 @@ static void test_keyups(const char *path)
         fclose(f);
 }
 
-/* The readings of range 1 themselves, from 0.2 W up, within 0.6 dB: at 12.0 V and at 13.8 V. */
+/* The readings themselves. Range 1 from 0.2 W up, within 0.6 dB: at 12.0 V and at 13.8 V. Range 0 from 1 W up (whole
+ * watts over 10): the table never gives a drive less than was read there, and on 160 and 80 m, its own, it is within 0.8 dB. */
 static void test_readings(const char *path)
 {
     FILE *f = fopen(path, "r");
     char line[256];
     float steps[32];
-    unsigned ns = 0, used = 0;
+    unsigned ns = 0, used = 0, own = 0;
     CHECK(f != NULL);
     while (f && fgets(line, sizeof line, f)) {
         int head = !strncmp(line, "steps ", 6);
         char *s = strtok(head ? line + 6 : line, " \n");
-        if (!s || (s[0] != 'A' && s[0] != 'B'))
+        if (!s || s[0] < 'A' || s[0] > 'C')
             continue;
         unsigned b = head ? 0 : band_of(atoi(strtok(NULL, " \n")));
         unsigned i = 0;
@@ -86,7 +87,13 @@ static void test_readings(const char *path)
             float w = strtof(t, NULL);
             if (head) {
                 steps[i] = w;
-            } else if (w >= 0.2f) {
+            } else if (s[0] == 'C' && w >= 1.0f) {
+                float got = b == 1u ? wattstab_watts(key(0, b), PWRTAB_K_CW, 12.0f, steps[i] * 0.875f / EEPROMCAL_CAP_80M)
+                                    : wattstab_watts(key(0, b), PWRTAB_K_FM, 12.0f, steps[i]);
+                own++;
+                CHECKF(db(got, w) >= -0.8f && (b > 1u || db(got, w) <= 0.8f), "C %d m step %.0f: %.2f W, the table %.2f",
+                       metres[b], (double)steps[i], (double)w, (double)got);
+            } else if (s[0] != 'C' && w >= 0.2f) {
                 float got = wattstab_watts(key(1, b), PWRTAB_K_CW, s[0] == 'A' ? 12.0f : 13.8f, steps[i]);
                 used++;
                 CHECKF(fabsf(db(w, got)) <= 0.6f, "%c %d m step %.0f: %.2f W, the table %.2f", s[0], metres[b],
@@ -95,7 +102,7 @@ static void test_readings(const char *path)
         }
         ns += head;
     }
-    CHECK(ns == 2u && used == 85u);
+    CHECK(ns == 3u && used == 85u && own == 85u);
     if (f)
         fclose(f);
 }
