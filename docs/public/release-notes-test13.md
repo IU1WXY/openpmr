@@ -103,7 +103,7 @@ If the firmware crashes three times in a row soon after starting, the radio open
 
 Most of this needs this build's app, not test.12's.
 
-- A new layout for windows wider than a phone: the radio's screen and front panel at the top, and pages for FT8 and FT4, JS8, the text modes, CW and pictures. One button stops whatever the radio is sending.
+- A new layout for windows wider than a phone: the radio's screen and front panel at the top, and pages for FT8 and FT4, JS8, the text modes, CW and pictures. One button stops what you send from the app.
 - Your logger, WSJT-X, JS8Call or fldigi can use the radio through the app. In its settings, tick "Let other programs on this computer use the radio", then pick Hamlib's NET rigctl (model 2) on port 4532 in the other program. It covers frequency, mode, PTT, power, SWR and the S-meter, and doesn't switch split or the VFO. [Set-up](../rigctld.md).
 - "Make an update stick", in the Linux desktop app, formats a USB stick and writes the firmware file to it. It asks before it formats. It hasn't been tried with a real stick.
 - Before you install OpenPMR for the first time, the web app can save a radio's stock settings and all 1000 channels to a file. It can also put the channels and region back later.
@@ -192,6 +192,7 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 - "Go back to the stock firmware" in the app refuses every file for now. Use the USB stick, below.
 - The app's SWR sweep page can show only a made-up sweep or one saved as a CSV file. The radio can't send it a sweep yet.
 - On a USB keyboard plugged into the radio, F1 transmits and F2 stops it.
+- In the app, the transmit button stops what you send from the app. If the radio takes over a second to answer a send, the button can go back to "Hold to transmit" while the radio still sends it. The app can't stop a beacon, VOX or A-CALL that is already sending. Press PTT on the radio to stop any of these.
 - If you press the mic's PTT just as FT8 or another send ends, the radio may transmit instead of only stopping. Letting go ends it.
 - PSK31, APRS and NAVTEX haven't decoded a real signal yet. Noise reduction hasn't been listened to, the S-meter hasn't been checked against a known signal, and some frequencies have birdies.
 - A turn of the knob from the app failed once, and the app can lose control while it sends a key press.

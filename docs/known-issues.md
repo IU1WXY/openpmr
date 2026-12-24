@@ -44,3 +44,4 @@ If you meet something that isn't here, [Report a problem](../README.md#report-a-
 27. JS8Call drops a message this build sends with JS8's MSG command, because the check letters at the message's end are missing. That comes from JS8Call's own code, not from trying it on the air. It is fixed for the next build.
 28. If you press the mic's PTT just as FT8 or another send ends, the radio may transmit instead of only stopping. Letting go ends it.
 29. On a USB keyboard plugged into the radio, F1 transmits and F2 stops it.
+30. In the app, the transmit button stops what you send from the app. If the radio takes over a second to answer a send, the button can go back to "Hold to transmit" while the radio still sends it. The app can't stop a beacon, VOX or A-CALL that is already sending. Press PTT on the radio to stop any of these. The first part is fixed for the next build.
