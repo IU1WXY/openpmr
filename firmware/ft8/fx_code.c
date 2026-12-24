@@ -80,7 +80,7 @@ static float weigh(const struct fx_code *c, const uint32_t e[6], float most)
     return d;
 }
 
-bool fx_code_osd(struct fx_code *c, const float llr[FXC_N], int order, int most, uint8_t cw[FXC_N], int *hard, float *dist)
+__attribute__((cold)) bool fx_code_osd(struct fx_code *c, const float llr[FXC_N], int order, int most, uint8_t cw[FXC_N], int *hard, float *dist)
 {
     uint8_t *const ord = c->ord;
     /* best first: a shell sort, no recursion and no room */

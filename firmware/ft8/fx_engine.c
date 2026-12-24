@@ -10,7 +10,6 @@
 #include "fx_msg.h"
 #include "fx_dec.h"
 
-#define PI_F    3.14159265358979f
 #define FIR_MAX 49
 #define HASH_N  64
 #define KEPT_LATE 23                        /* the kept audio runs 23 of its samples behind the feed: the filter's middle */
@@ -124,19 +123,11 @@ struct fx *fx_open(struct arena *a, const struct fx_cfg *c, enum arena_rc *rc)
     e->period = (int32_t)(fx_period_ms(c->mode) * (FX_RATE / 1000u));
     e->early = (int32_t)((c->mode == FX_FT4 ? EARLY_FT4 : EARLY_FT8) * (FX_RATE / 1000u));
 
-    /* the feed: a Blackman-windowed low pass at 6 kHz, then every d-th sample */
+    /* the feed: a low pass at 5 kHz, down by 8 kHz (3 kHz is all the decoder keeps), then every d-th sample */
     e->dec = (int)d;
     e->ntaps = d == 1 ? 1 : 12 * (int)d + 1;
     if (d == 1) e->taps[0] = 1.0f;
-    else {
-        float fc = 6000.0f / c->in_rate, sum = 0.0f, mid = (e->ntaps - 1) / 2.0f;
-        for (int i = 0; i < e->ntaps; i++) {
-            float x = i - mid, s = x == 0.0f ? 2.0f * fc : sinf(2.0f * PI_F * fc * x) / (PI_F * x);
-            float w = 0.42f - 0.5f * cosf(2.0f * PI_F * i / (e->ntaps - 1)) + 0.08f * cosf(4.0f * PI_F * i / (e->ntaps - 1));
-            e->taps[i] = s * w; sum += e->taps[i];
-        }
-        for (int i = 0; i < e->ntaps; i++) e->taps[i] /= sum;
-    }
+    else fxd_lowpass(e->taps, e->ntaps, 5000.0f / (float)c->in_rate);
 
     const struct fxd_cfg dc = { .ft4 = c->mode == FX_FT4, .f_min = c->f_min, .f_max = c->f_max, .cands = c->max_candidates,
                                 .min_score = 0.1f * (float)c->min_score, .iters = c->ldpc_iters, .symbols = c->symbols, .osd = c->osd,
@@ -185,7 +176,7 @@ static void slot_in(struct fx *e)
     e->ready = true;
     e->started = e->hold = e->part = e->hurry = false;
     e->dec_slot = e->cur_slot;
-    fxd_start(e->d, fxd_now(e->d) - e->pos / 4 + KEPT_LATE);
+    fxd_start(e->d, e->pos / 4 - KEPT_LATE);
 }
 
 static void push12(struct fx *e, float y)
@@ -204,7 +195,7 @@ void fx_feed(struct fx *e, const float *x, uint32_t n, int64_t t_ms)
     int64_t got = slot * e->period + tpos, want = e->cur_slot * e->period + e->pos;
     if (!e->synced || got - want > FX_RATE / 50 || want - got > FX_RATE / 50) {   /* off by 20 ms: follow the clock */
         if (e->synced) e->st.resyncs++;
-        if (e->synced && got > want) fxd_gap(e->d, (got - want) / 4);              /* what was missed is silence */
+        if (e->synced && got > want) fxd_gap(e->d, got - want > (1 << 22) ? 1 << 20 : (int)(got - want) / 4);              /* what was missed is silence */
         if (!e->synced || slot != e->cur_slot || (got > want && e->pos - e->first < (int32_t)FX_RATE)) e->first = tpos;   /* no audio of this slot to speak of yet */
         e->synced = true; e->cur_slot = slot; e->pos = tpos;
     }

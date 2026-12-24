@@ -33,20 +33,21 @@ struct fxd_hit {
 struct fxd;
 struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *c);
 
-/* the audio: one sample at 12 kHz. fxd_now: the next kept sample's number, which only grows */
-void    fxd_put(struct fxd *d, float x);
-int64_t fxd_now(const struct fxd *d);
-void    fxd_gap(struct fxd *d, int64_t n);          /* n kept samples missing: silence */
-int     fxd_kept(const struct fxd *d);              /* how many samples back the audio reaches */
+/* the audio: one sample at 12 kHz; and n samples at FXD_RATE that never came: silence */
+void fxd_put(struct fxd *d, float x);
+void fxd_gap(struct fxd *d, int n);
 
-/* a decode of the slot that started at sample s0, in steps of a few ms each */
+/* a decode of the slot that started ago kept samples back, in steps of a few ms each */
 enum fxd_rc { FXD_MORE, FXD_HIT, FXD_PASS, FXD_DONE };
-void fxd_start(struct fxd *d, int64_t s0);
+void fxd_start(struct fxd *d, int ago);
 /* FXD_HIT: d's hit is a decode; fxd_take says whether to take it out of the audio. FXD_PASS: a pass over the band ended
  * and another follows. FXD_DONE: nothing left, or the audio is about to be written over */
 enum fxd_rc fxd_step(struct fxd *d);
 const struct fxd_hit *fxd_hit(const struct fxd *d);
 void fxd_take(struct fxd *d, bool subtract);
+
+/* a low pass of n taps (Hamming), its edge at cut of the sample rate, unity gain */
+void fxd_lowpass(float *h, int n, float cut);
 
 struct fxd_count { uint32_t cands, synced, bp, osd, subtracted; };
 void fxd_counts(const struct fxd *d, struct fxd_count *c);

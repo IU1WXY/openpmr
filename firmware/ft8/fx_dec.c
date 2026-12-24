@@ -5,6 +5,7 @@
 #include <string.h>
 #include "ft8/constants.h"
 #include "ft8/encode.h"
+#include "fft/kiss_fft.h"
 #include "fx_code.h"
 
 #ifdef FXD_TUNE
@@ -16,6 +17,8 @@ static float par(int i, float v) { static float x[16]; static int n; if (!n) { n
 #define DBG(...) do {} while (0)
 #define par(i, v) (v)
 #endif
+#define APART __attribute__((noinline))
+#define COLD  __attribute__((cold, noinline))    /* made for size: run once a slot, a candidate or a decode, no loop over samples */
 #define PI_F  3.14159265358979f
 #define FIR1  192                    /* 12 kHz to 3 kHz: flat to 1500 Hz off the middle, down from 1700 */
 #define SPS   24                     /* samples a symbol of one candidate */
@@ -41,6 +44,7 @@ struct work {
     struct cf mean[NNMAX];
     struct cf part[21][4];
     float sure[NNMAX];
+    float p[NNMAX][8];               /* each symbol's tones, how likely */
     struct fx_code code;
     uint8_t cw[FXC_N];
     uint8_t tones[NNMAX];
@@ -59,18 +63,19 @@ struct fxd {
     int8_t *ring;
     float *scale;
     struct cf fill[FXD_BLOCK];
-    int64_t at;
+    int32_t at;                      /* samples kept so far; taken back by whole rings now and then */
     /* tables */
     struct cf *tw;                   /* a turn in 2 n steps */
     int32_t *pul;                    /* the next symbol's share of the frequency, over a symbol: a tone in turns of 2^32 a sample */
     float fir2[TAPS2 * 20];
     struct cf ref[8][SPS];
     struct cf *in, *out;
+    kiss_fft_cfg fft;
     uint8_t *map;
     struct work *w;
     struct cand *cand;
     /* the decode */
-    int64_t s0;
+    int32_t s0;                      /* the slot's start in them */
     int state, pass, chunk, row, lag, nc, ci, set;
     int end0;                        /* how much audio the last pass had */
     float *best;                     /* per column of the map: two best scores and their lags */
@@ -92,9 +97,20 @@ static inline struct cf mul(struct cf a, struct cf b) { return (struct cf){ a.r 
 static inline float pw(struct cf a) { return a.r * a.r + a.i * a.i; }
 static inline struct cf turn(float t) { return (struct cf){ cosf(2.0f * PI_F * t), sinf(2.0f * PI_F * t) }; }
 
+COLD void fxd_lowpass(float *h, int n, float cut)
+{
+    float sum = 0.0f;
+    for (int i = 0; i < n; i++) {
+        const float x = (float)i - 0.5f * (float)(n - 1), w = 0.54f - 0.46f * cosf(2.0f * PI_F * (float)i / (float)(n - 1));
+        h[i] = (x == 0.0f ? 2.0f * cut : sinf(2.0f * PI_F * cut * x) / (PI_F * x)) * w;
+        sum += h[i];
+    }
+    for (int i = 0; i < n; i++) h[i] /= sum;
+}
+
 #define TAKE(p, bytes, al) do { (p) = arena_take(a, owner, (size_t)(bytes), (al)); if (!(p)) return NULL; } while (0)
 
-struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *c)
+COLD struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *c)
 {
     struct fxd *d;
     TAKE(d, sizeof *d, 8);
@@ -116,16 +132,12 @@ struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *c)
     d->cols = (wide + chunks - 1) / chunks + 2 * (d->nt - 1);
     d->phase = 0; d->sign = 1;
 
-    float sum = 0.0f, h[FIR1];
-    for (int i = 0; i < FIR1; i++) {
-        const float x = (float)i - 0.5f * (FIR1 - 1), w = 0.54f - 0.46f * cosf(2.0f * PI_F * (float)i / (FIR1 - 1));
-        h[i] = sinf(PI_F * x * (3200.0f / 12000.0f)) / (PI_F * x) * w;
-        sum += h[i];
-    }
+    float h[FIR1];
+    fxd_lowpass(h, FIR1, 1600.0f / 12000.0f);
     for (int i = 0; i < FIR1; i++) {                                      /* tap i meets the sample FIR1-1-i back */
         const struct cf z = turn((float)((FIR1 - 1 - i) & 7) / 8.0f);
-        d->tc[i] = h[i] / sum * z.r;
-        d->ts[i] = h[i] / sum * z.i;
+        d->tc[i] = h[i] * z.r;
+        d->ts[i] = h[i] * z.i;
     }
     /* tables and the FFT first is where the cache is not (pmr171_fdv700.c); the ring, read in order, goes there */
     d->blocks = c->ft4 ? 480 : 488;
@@ -140,18 +152,16 @@ struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *c)
         const float u = (float)i / (float)d->n - 1.5f;
         d->pul[i] = (int32_t)(0.5f * (erff(k * (u + 0.5f) / 2.0f) - erff(k * (u - 0.5f) / 2.0f)) * 4294967296.0f / (float)d->n);
     }
-    const int L = TAPS2 * d->dec;
-    sum = 0.0f;
-    for (int i = 0; i < L; i++) {
-        const float x = (float)i - 0.5f * (float)(L - 1), w = 0.54f - 0.46f * cosf(2.0f * PI_F * (float)i / (float)(L - 1));
-        d->fir2[i] = (x == 0.0f ? 1.0f / (float)d->dec : sinf(PI_F * x / (float)d->dec) / (PI_F * x)) * w;
-        sum += d->fir2[i];
-    }
-    for (int i = 0; i < L; i++) d->fir2[i] /= sum;
+    fxd_lowpass(d->fir2, TAPS2 * d->dec, 0.5f / (float)d->dec);
     for (int t = 0; t < d->nt; t++)
         for (int i = 0; i < SPS; i++) d->ref[t][i] = turn(-((float)t - 0.5f * (float)(d->nt - 1)) * ((float)i + 0.5f) / SPS);
     TAKE(d->in, sizeof(struct cf) * (size_t)d->n, 8);
     TAKE(d->out, sizeof(struct cf) * (size_t)d->n, 8);
+    size_t fl = 0;
+    void *fw;
+    kiss_fft_alloc(d->n, 0, NULL, &fl);
+    TAKE(fw, fl, 8);
+    d->fft = kiss_fft_alloc(d->n, 0, fw, &fl);
     TAKE(d->cand, sizeof(struct cand) * c->cands, 4);
     TAKE(d->best, sizeof(float) * 2u * (size_t)d->cols, 4);
     TAKE(d->line, sizeof(float) * (size_t)(d->cols + 16), 4);
@@ -164,12 +174,10 @@ struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *c)
 
 /* ---- the kept audio ---- */
 
-int64_t fxd_now(const struct fxd *d) { return d->at; }
-int fxd_kept(const struct fxd *d) { return (d->blocks - 1) * FXD_BLOCK; }
 const struct fxd_hit *fxd_hit(const struct fxd *d) { return &d->hit; }
 void fxd_counts(const struct fxd *d, struct fxd_count *c) { *c = d->cnt; }
 
-static void store(struct fxd *d, int b, const struct cf *x)
+COLD static void store(struct fxd *d, int b, const struct cf *x)
 {
     float m = 0.0f;
     for (int i = 0; i < FXD_BLOCK; i++) {
@@ -190,7 +198,7 @@ static void store(struct fxd *d, int b, const struct cf *x)
 static void keep(struct fxd *d, struct cf y)
 {
     d->fill[d->at % FXD_BLOCK] = y;
-    if (++d->at % FXD_BLOCK == 0) store(d, (int)((d->at / FXD_BLOCK - 1) % d->blocks), d->fill);
+    if (++d->at % FXD_BLOCK == 0) store(d, (d->at / FXD_BLOCK - 1) % d->blocks, d->fill);
 }
 
 void fxd_put(struct fxd *d, float x)
@@ -206,30 +214,31 @@ void fxd_put(struct fxd *d, float x)
     keep(d, (struct cf){ r * (float)d->sign, i * (float)d->sign });
 }
 
-void fxd_gap(struct fxd *d, int64_t n)
+COLD void fxd_gap(struct fxd *d, int n)
 {
-    const int64_t all = (int64_t)d->blocks * FXD_BLOCK;
-    if (n > all) { d->at += (n - all) / FXD_BLOCK * FXD_BLOCK; n = all + (n - all) % FXD_BLOCK; }
+    const int all = d->blocks * FXD_BLOCK;
+    if (n > all) n = all + n % FXD_BLOCK;                                /* nothing older is kept anyway */
     for (; n > 0; n--) keep(d, (struct cf){ 0.0f, 0.0f });
 }
 
 /* n samples from at (from the slot's start); what isn't there is silence. k: turned as they come, k half tones down,
  * the first by ph (both below 2 n) */
-static void get(const struct fxd *d, int at, int n, struct cf *o, uint32_t ph, uint32_t k)
+COLD static void get(const struct fxd *d, int at, int n, struct cf *o, uint32_t ph, uint32_t k)
 {
     const uint32_t two = 2u * (uint32_t)d->n;
-    int64_t s = d->s0 + at;
-    const int64_t end = d->at / FXD_BLOCK * FXD_BLOCK, start = end - (int64_t)d->blocks * FXD_BLOCK;
+    int s = d->s0 + at;
+    const int end = d->at / FXD_BLOCK * FXD_BLOCK, start = end - d->blocks * FXD_BLOCK;
     while (n > 0) {
-        int m = FXD_BLOCK - (int)(((s % FXD_BLOCK) + FXD_BLOCK) % FXD_BLOCK);
+        const bool none = s < 0 || at < 0 || s < start || s >= end;
+        int m = s < 0 ? -s : FXD_BLOCK - s % FXD_BLOCK;
         if (m > n) m = n;
-        if (s < 0 || at < 0 || s < start || s >= end) {
+        if (none) {
             if (at < 0 && m > -at) m = -at;
             for (int i = 0; i < m; i++) o[i] = (struct cf){ 0.0f, 0.0f };
         } else {
-            const int b = (int)((s / FXD_BLOCK) % d->blocks);
+            const int b = s / FXD_BLOCK % d->blocks;
             const float g = d->scale[b];
-            const int8_t *p = d->ring + ((size_t)b * FXD_BLOCK + (size_t)(s % FXD_BLOCK)) * 2u;
+            const int8_t *p = d->ring + (b * FXD_BLOCK + s % FXD_BLOCK) * 2;
             uint32_t j = ph;
             if (!k) for (int i = 0; i < m; i++) o[i] = (struct cf){ g * (float)p[2 * i], g * (float)p[2 * i + 1] };
             else for (int i = 0; i < m; i++) {
@@ -262,73 +271,15 @@ static inline float power_of(uint8_t c)
 
 static int first_bin(const struct fxd *d) { return d->b0 + d->chunk * (d->cols - 2 * (d->nt - 1)); }
 
-static inline struct cf add(struct cf a, struct cf b) { return (struct cf){ a.r + b.r, a.i + b.i }; }
-static inline struct cf sub(struct cf a, struct cf b) { return (struct cf){ a.r - b.r, a.i - b.i }; }
-
-/* one pass of a self-sorting transform: len points left to do in s interleaved ones, by radix r */
-static inline __attribute__((always_inline)) void pass(const struct cf *tw, int s, int len, int r, const struct cf *restrict x, struct cf *restrict y)
-{
-    const int m = len / r, st = 2 * s;                                   /* tw turns once in 2 n */
-    for (int p = 0; p < m; p++) {
-        const struct cf w1 = tw[p * st], w2 = tw[2 * p * st], w3 = r > 3 ? tw[3 * p * st] : w1, w4 = r > 4 ? tw[4 * p * st] : w1;
-        const struct cf *a = x + s * p;
-        struct cf *o = y + s * r * p;
-        const int h = s * m;
-        for (int q = 0; q < s; q++, a++, o++) {
-            if (r == 4) {
-                const struct cf e = add(a[0], a[2 * h]), f = sub(a[0], a[2 * h]), g = add(a[h], a[3 * h]), k = sub(a[h], a[3 * h]);
-                o[0] = add(e, g);
-                o[s] = mul((struct cf){ f.r + k.i, f.i - k.r }, w1);
-                o[2 * s] = mul(sub(e, g), w2);
-                o[3 * s] = mul((struct cf){ f.r - k.i, f.i + k.r }, w3);
-            } else if (r == 2) {
-                o[0] = add(a[0], a[h]);
-                o[s] = mul(sub(a[0], a[h]), w1);
-            } else if (r == 3) {
-                const struct cf e = add(a[h], a[2 * h]), k = sub(a[h], a[2 * h]), f = { a[0].r - 0.5f * e.r, a[0].i - 0.5f * e.i };
-                const struct cf g = { 0.8660254f * k.i, -0.8660254f * k.r };
-                o[0] = add(a[0], e);
-                o[s] = mul(add(f, g), w1);
-                o[2 * s] = mul(sub(f, g), w2);
-            } else {
-                const struct cf e = add(a[h], a[4 * h]), f = add(a[2 * h], a[3 * h]), g = sub(a[h], a[4 * h]), k = sub(a[2 * h], a[3 * h]);
-                const struct cf u = { a[0].r + 0.309017f * e.r - 0.809017f * f.r, a[0].i + 0.309017f * e.i - 0.809017f * f.i };
-                const struct cf v = { a[0].r - 0.809017f * e.r + 0.309017f * f.r, a[0].i - 0.809017f * e.i + 0.309017f * f.i };
-                const struct cf c = { 0.9510565f * g.i + 0.5877853f * k.i, -0.9510565f * g.r - 0.5877853f * k.r };
-                const struct cf z = { 0.5877853f * g.i - 0.9510565f * k.i, -0.5877853f * g.r + 0.9510565f * k.r };
-                o[0] = add(a[0], add(e, f));
-                o[s] = mul(add(u, c), w1);
-                o[2 * s] = mul(add(v, z), w2);
-                o[3 * s] = mul(sub(v, z), w3);
-                o[4 * s] = mul(sub(u, c), w4);
-            }
-        }
-    }
-}
-
-/* the spectrum of x's n samples, in x or y, whichever it says */
-static struct cf *transform(const struct fxd *d, struct cf *x, struct cf *y)
-{
-    const uint8_t *f = (const uint8_t *)(d->n == 480 ? "\5\3\2\4\4" : "\3\3\4\4");
-    for (int s = 1, len = d->n; *f; f++) {
-        if (*f == 4) pass(d->tw, s, len, 4, x, y);
-        else if (*f == 5) pass(d->tw, s, len, 5, x, y);
-        else if (*f == 3) pass(d->tw, s, len, 3, x, y);
-        else pass(d->tw, s, len, 2, x, y);
-        s *= *f; len /= *f;
-        struct cf *const t = x; x = y; y = t;
-    }
-    return x;
-}
-
 /* a row: the tones' powers over one symbol from row half symbols on. A place half way between two tones is read from the
  * two beside it, which stand opposite there: 0.9 dB under a transform of its own, for none of its time */
-static void map_row(struct fxd *d, int row)
+APART static void map_row(struct fxd *d, int row)
 {
     const int n = d->n, bin = first_bin(d);
     uint8_t *o = d->map + (size_t)row * (size_t)d->cols;
     get(d, row * d->hop, n, d->in, 0u, 0u);
-    const struct cf *const f = transform(d, d->in, d->out);
+    kiss_fft(d->fft, (const kiss_fft_cpx *)(const void *)d->in, (kiss_fft_cpx *)(void *)d->out);
+    const struct cf *const f = d->out;
     for (int j = 0; j < d->cols; j++) {
         const int k = (bin + j + n) % (2 * n), i = k >> 1;               /* from the middle, 1500 Hz: n half tones */
         struct cf a = f[i];
@@ -347,7 +298,7 @@ static int sync_tone(const struct fxd *d, int s)
 }
 
 /* one start time over the chunk: the Costas tones' power against the other tones' */
-static void scan_lag(struct fxd *d, int lag)
+APART static void scan_lag(struct fxd *d, int lag)
 {
     float *const all = (float *)(void *)d->out, *const line = d->line, *const t = d->line + 16;
     const int nf = d->cols - 2 * (d->nt - 1);
@@ -381,7 +332,7 @@ static bool changed(const struct fxd *d, int i0, int i1, float lo, float hi, flo
 }
 
 /* how many Costas tones are the strongest of their symbol in the map: a frame shows most, noise two or three */
-static int map_right(const struct fxd *d, int j, int lag)
+APART static int map_right(const struct fxd *d, int j, int lag)
 {
     int right = 0;
     for (int s = 0; s < d->nn; s++) {
@@ -395,7 +346,7 @@ static int map_right(const struct fxd *d, int j, int lag)
     return right;
 }
 
-static void add_cand(struct fxd *d, int bin, int lag, int right, float score)
+COLD static void add_cand(struct fxd *d, int bin, int lag, int right, float score)
 {
     int i = d->nc;
     for (int j = 0; j < d->nc; j++) {
@@ -413,7 +364,7 @@ static void add_cand(struct fxd *d, int bin, int lag, int right, float score)
 }
 
 /* the noise along the band: a tenth of the map's powers lie under 0.105 of its mean, a crowded band's too */
-static void noise_floor(struct fxd *d)
+COLD static void noise_floor(struct fxd *d)
 {
     const int wide = d->cols / BANDS;
     for (int b = 0; b < BANDS; b++) {
@@ -431,7 +382,7 @@ static void noise_floor(struct fxd *d)
     }
 }
 
-static void chunk_cands(struct fxd *d)
+COLD static void chunk_cands(struct fxd *d)
 {
     const int nf = d->cols - 2 * (d->nt - 1), b = first_bin(d);
     const float half = (float)FXD_RATE / (float)(2 * d->n);
@@ -548,7 +499,7 @@ static float vertex(float a, float b, float c)        /* where a parabola throug
 }
 
 /* the fine place, from the Costas symbols alone. False when it isn't a frame */
-static bool place(struct fxd *d)
+COLD static bool place(struct fxd *d)
 {
     struct work *const w = d->w;
     float v[11], best = -1.0f;
@@ -597,19 +548,20 @@ static bool place(struct fxd *d)
 /* every tone of every symbol, phases as from the frame's start */
 static void read_all(struct fxd *d)
 {
-    struct cf rot[SPS], y[SPS];
+    struct cf rot[SPS], y[SPS], slope[8];
     rotor(rot, d->df);
+    for (int t = 0; t < d->nt; t++) slope[t] = turn(((float)t - 0.5f * (float)(d->nt - 1)) * d->dt);
     for (int k = 0; k < d->nn; k++) {
         const struct cf z = turn(-d->df * (float)k + ((k & 1) ? 0.5f : 0.0f)), *x = d->w->cd + (int)d->m + k * SPS;
         for (int i = 0; i < SPS; i++) y[i] = mul(x[i], rot[i]);
-        for (int t = 0; t < d->nt; t++) d->w->cs[k][t] = mul(tone(d, y, t), z);
+        for (int t = 0; t < d->nt; t++) d->w->cs[k][t] = mul(mul(tone(d, y, t), slope[t]), z);
     }
 }
 
 static int data_symbol(const struct fxd *d, int k) { return d->c.ft4 ? k + (k < 29 ? 5 : k < 58 ? 9 : 13) : k + (k < 29 ? 7 : 14); }
 
 /* soft bits over g symbols together: the strongest reading with the bit a one less the strongest with it a zero */
-static void soft(const struct fxd *d, int g, float llr[FXC_N])
+COLD static void soft(const struct fxd *d, int g, float llr[FXC_N])
 {
     const int bits = d->c.ft4 ? 2 : 3, data = d->c.ft4 ? 87 : 58, nt = d->nt;
     const uint8_t *gray = d->c.ft4 ? kFT4_Gray_map : kFT8_Gray_map;
@@ -653,7 +605,7 @@ static void soft(const struct fxd *d, int g, float llr[FXC_N])
     for (int i = 0; i < FXC_N; i++) llr[i] *= f;
 }
 
-/* the known tones' power, eight symbols added at a time, were the frame tt symbols later and ff tones higher */
+/* the likely tones' power, eight symbols added at a time, were the frame tt symbols later and ff tones higher */
 static float lined_up(const struct fxd *d, float tt, float ff)
 {
     struct cf slope[8], z = { 1.0f, 0.0f }, g = { 0.0f, 0.0f };
@@ -661,8 +613,14 @@ static float lined_up(const struct fxd *d, float tt, float ff)
     float p = 0.0f;
     for (int t = 0; t < d->nt; t++) slope[t] = turn(((float)t - 0.5f * (float)(d->nt - 1)) * tt);
     for (int k = 0; k < d->nn; k++) {
-        const int t = d->w->tones[k];
-        const struct cf y = mul(mul(d->w->cs[k][t], slope[t]), z);
+        struct cf y = { 0.0f, 0.0f };
+        for (int t = 0; t < d->nt; t++) {
+            const float q = d->w->p[k][t];
+            if (q < 0.05f) continue;
+            const struct cf x = mul(d->w->cs[k][t], slope[t]);
+            y.r += q * x.r; y.i += q * x.i;
+        }
+        y = mul(y, z);
         g.r += y.r; g.i += y.i;
         z = mul(z, st);
         if (k % 8 == 7 || k == d->nn - 1) { p += pw(g); g = (struct cf){ 0.0f, 0.0f }; }
@@ -670,8 +628,26 @@ static float lined_up(const struct fxd *d, float tt, float ff)
     return p;
 }
 
+/* the start and the frequency from the phases of the likely tones: to a tenth of a sample when they are known */
+COLD static void line_up(struct fxd *d, bool known)
+{
+    static const float wide[] = { 0.03f, 0.02f, 0.01f, 0.006f }, fine[] = { 0.012f, 0.006f, 0.004f, 0.0015f };
+    const float *step = known ? fine : wide;
+    float at[2] = { 0.0f, 0.0f };                                        /* frequency, time */
+    for (int q = 0; q < 4; q++) {
+        float best = -1.0f, to = 0.0f;
+        for (int a = -6; a <= 6; a++) {
+            const float x = (float)a * step[q], p = lined_up(d, at[1] + (q & 1 ? x : 0.0f), at[0] + (q & 1 ? 0.0f : x));
+            if (p > best) { best = p; to = x; }
+        }
+        at[q & 1] += to;
+    }
+    d->df += at[0];
+    d->dt += at[1];
+}
+
 /* a tone's noise power, from the quieter tones of each symbol: no neighbour, no spill */
-static float noise_of(const struct fxd *d)
+COLD static float noise_of(const struct fxd *d)
 {
     float n = 0.0f;
     const int low = d->nt / 2;
@@ -686,7 +662,7 @@ static float noise_of(const struct fxd *d)
     return n / ((float)(d->nn * low) * (d->nt == 8 ? 0.4304f : 0.5833f));
 }
 
-static inline float ex(float x)                 /* e to the x, 2 % */
+APART static float ex(float x)                 /* e to the x, 2 % */
 {
     if (x < -80.0f) x = -80.0f;
     if (x > 80.0f) x = 80.0f;
@@ -697,7 +673,7 @@ static inline float ex(float x)                 /* e to the x, 2 % */
 /* The bits again, each symbol read against the carrier the others show: what the code says of the others gives their
  * tones' likely share, the Costas tones are known, and the carrier near a symbol is the mean of those tones. As sure as
  * that carrier is, the symbol is read coherently; with nothing known it is the plain power reading. */
-static void joint(struct fxd *d)
+COLD static void joint(struct fxd *d, bool again)
 {
     struct work *const w = d->w;
     const int bits = d->c.ft4 ? 2 : 3, data = d->c.ft4 ? 87 : 58, nt = d->nt, W = d->c.ft4 ? 8 : 4;
@@ -705,8 +681,7 @@ static void joint(struct fxd *d)
     const float n0 = d->noise > 1e-20f ? d->noise : 1e-20f;
     for (int k = 0; k < d->nn; k++) {
         const int c = sync_tone(d, k);
-        w->mean[k] = c >= 0 ? w->cs[k][c] : (struct cf){ 0.0f, 0.0f };
-        w->sure[k] = c >= 0 ? 1.0f : 0.0f;
+        for (int t = 0; t < nt; t++) w->p[k][t] = t == c;
     }
     for (int k = 0; k < data; k++) {
         const int s = data_symbol(d, k);
@@ -718,14 +693,25 @@ static void joint(struct fxd *d)
             p[v] = ex(e > 60.0f ? 60.0f : e);
             sum += p[v];
         }
+        for (int v = 0; v < nt; v++) w->p[s][gray[v]] = p[v] / sum;
+    }
+    if (again) {                                                         /* all the symbols now place the frame, not the Costas tones alone */
+        line_up(d, false);
+        const float to = floorf(d->dt * SPS + 0.5f), last = (float)((d->nn + 2 * MARG) * SPS - d->nn * SPS);
+        const float m = d->m + to < 0.0f ? 0.0f : d->m + to > last ? last : d->m + to;
+        d->dt -= (m - d->m) / SPS;
+        d->m = m;
+        read_all(d);
+    }
+    for (int k = 0; k < d->nn; k++) {
         struct cf a = { 0.0f, 0.0f };
         float q = 0.0f;
-        for (int v = 0; v < nt; v++) {
-            const float x = p[v] / sum;
-            a.r += x * w->cs[s][gray[v]].r; a.i += x * w->cs[s][gray[v]].i;
+        for (int t = 0; t < nt; t++) {
+            const float x = w->p[k][t];
+            a.r += x * w->cs[k][t].r; a.i += x * w->cs[k][t].i;
             q += x * x;
         }
-        w->mean[s] = a; w->sure[s] = q;
+        w->mean[k] = a; w->sure[k] = q;
     }
     for (int k = 0; k < data; k++) {
         const int s = data_symbol(d, k);
@@ -757,8 +743,9 @@ static void joint(struct fxd *d)
     }
 }
 
+
 /* the message is known: its tones, SNR, and the start and frequency to a small part of a symbol, from the phases */
-static bool settle(struct fxd *d, bool osd)
+COLD static bool settle(struct fxd *d, bool osd)
 {
     struct work *const w = d->w;
     if (!fx_code_payload(w->cw, d->hit.payload)) return false;
@@ -766,30 +753,10 @@ static bool settle(struct fxd *d, bool osd)
         for (int i = 0; i < 10; i++) d->hit.payload[i] ^= kFT4_XOR_sequence[i];
         ft4_encode(d->hit.payload, w->tones);
     } else ft8_encode(d->hit.payload, w->tones);
-    float s = 0.0f, n = 0.0f;
-    for (int k = 0; k < d->nn; k++) {
-        float lo[3] = { 1e30f, 1e30f, 1e30f };                           /* the quietest others: no neighbour, no spill */
-        for (int t = 0; t < d->nt; t++) {
-            const float p = pw(w->cs[k][t]);
-            if (t == w->tones[k]) { s += p; continue; }
-            if (p < lo[0]) { lo[2] = lo[1]; lo[1] = lo[0]; lo[0] = p; }
-            else if (p < lo[1]) { lo[2] = lo[1]; lo[1] = p; }
-            else if (p < lo[2]) lo[2] = p;
-        }
-        n += d->nt == 8 ? (lo[0] + lo[1] + lo[2]) / (3.0f * 0.3206f) : lo[0] * 3.0f;
-    }
-    float bt = d->dt, bf = 0.0f;
-    static const float step[] = { 0.012f, 0.006f, 0.004f, 0.0015f };     /* frequency, time, and both again finer */
-    for (int q = 0; q < 4; q++) {
-        float best = -1.0f, at = 0.0f;
-        for (int a = -6; a <= 6; a++) {
-            const float p = lined_up(d, bt + (q & 1 ? (float)a * step[q] : 0.0f), bf + (q & 1 ? 0.0f : (float)a * step[q]));
-            if (p > best) { best = p; at = (float)a * step[q]; }
-        }
-        if (q & 1) bt += at; else bf += at;
-    }
-    d->dt = bt;
-    d->df += bf;
+    float s = 0.0f, n = noise_of(d) * (float)d->nn;
+    for (int k = 0; k < d->nn; k++) s += pw(w->cs[k][w->tones[k]]);
+    for (int k = 0; k < d->nn; k++) for (int t = 0; t < d->nt; t++) w->p[k][t] = t == w->tones[k];
+    line_up(d, true);
     const int nf = d->cols - 2 * (d->nt - 1), from = d->cand[d->ci].bin - d->b0;
     const float fl = d->floor[from / nf * BANDS + (from % nf) * BANDS / d->cols] * (float)d->nn;
     if (n > fl && fl > 0.0f) n = fl;                                     /* a strong frame's own spill isn't noise */
@@ -835,7 +802,7 @@ static struct wave wave_start(const struct fxd *d)
 static int frame_at(const struct fxd *d) { return d->a0 + (int)lrintf((d->m - MARG * SPS + d->dt * SPS) * (float)d->dec); }
 
 /* the carrier's size and phase, a quarter symbol at a time, smoothed */
-static void fit(struct fxd *d)
+APART static void fit(struct fxd *d)
 {
     struct work *const w = d->w;
     struct wave v = wave_start(d);
@@ -868,21 +835,20 @@ static void fit(struct fxd *d)
 }
 
 /* the wave taken out of the audio, a third of the frame a call. True when it's all out */
-static bool cut(struct fxd *d)
+COLD static bool cut(struct fxd *d)
 {
     struct work *const w = d->w;
     const int q = d->n / 4, len = d->nn * d->n, stop = d->from + len / 3 + 1;
-    const int64_t s0 = d->s0 + frame_at(d), end = d->at / FXD_BLOCK * FXD_BLOCK, start = end - (int64_t)(d->blocks - 1) * FXD_BLOCK;
+    const int s0 = d->s0 + frame_at(d), end = d->at / FXD_BLOCK * FXD_BLOCK, start = end - (d->blocks - 1) * FXD_BLOCK;
     struct cf *const x = w->mix, *const y = w->mix + FXD_BLOCK;
     int i = d->from;
     while (i < len && i < stop) {
-        const int64_t s = s0 + i, b = (s < 0 ? s - FXD_BLOCK + 1 : s) / FXD_BLOCK;
-        const int o = (int)(s - b * FXD_BLOCK);
+        const int s = s0 + i, b = (s < 0 ? s - FXD_BLOCK + 1 : s) / FXD_BLOCK, o = s - b * FXD_BLOCK;
         int n = FXD_BLOCK - o;
         if (n > len - i) n = len - i;
         wave(d, &d->wv, y, n);
         if (b * FXD_BLOCK >= d->s0 && b * FXD_BLOCK >= start && s < end) {
-            get(d, (int)(b * FXD_BLOCK - d->s0), FXD_BLOCK, x, 0u, 0u);
+            get(d, b * FXD_BLOCK - d->s0, FXD_BLOCK, x, 0u, 0u);
             for (int j = 0; j < n; ) {
                 const int h = i + j + q / 2, p = h / q, r = h - p * q, m = q - r < n - j ? q - r : n - j;
                 const struct cf st = { (w->amp[p + 1].r - w->amp[p].r) / (float)q, (w->amp[p + 1].i - w->amp[p].i) / (float)q };
@@ -894,7 +860,7 @@ static bool cut(struct fxd *d)
                 }
                 j += m;
             }
-            store(d, (int)(b % d->blocks), x);
+            store(d, b % d->blocks, x);
         }
         i += n;
     }
@@ -909,10 +875,12 @@ static bool cut(struct fxd *d)
 
 static void search_from(struct fxd *d) { d->state = S_MAP; d->chunk = 0; d->row = 0; d->nc = 0; }
 
-void fxd_start(struct fxd *d, int64_t s0)
+COLD void fxd_start(struct fxd *d, int ago)
 {
     DBG("S\n");
-    d->s0 = s0;
+    const int all = d->blocks * FXD_BLOCK;
+    if (d->at > 0x20000000) d->at = d->at % all + 2 * all;               /* two days on: the same places in the ring */
+    d->s0 = d->at - ago;
     d->pass = 0;
     d->ncut = d->ncut0 = 0;
     d->end0 = 0;
@@ -929,7 +897,7 @@ void fxd_take(struct fxd *d, bool subtract)
 
 static enum fxd_rc next_cand(struct fxd *d) { d->ci++; d->state = S_CAND; return FXD_MORE; }
 
-static enum fxd_rc found(struct fxd *d, bool osd)
+COLD static enum fxd_rc found(struct fxd *d, bool osd)
 {
     if (!settle(d, osd)) return FXD_MORE;
     if (osd) d->cnt.osd++; else d->cnt.bp++;
@@ -943,11 +911,11 @@ static enum fxd_rc step(struct fxd *d);
 enum fxd_rc fxd_step(struct fxd *d) { const enum fxd_rc r = step(d); fxd_dbg_state = d->state; return r; }
 static enum fxd_rc step(struct fxd *d)
 #else
-enum fxd_rc fxd_step(struct fxd *d)
+COLD enum fxd_rc fxd_step(struct fxd *d)
 #endif
 {
     if (d->state == S_IDLE) return FXD_DONE;
-    if (d->at - d->s0 > (int64_t)(d->blocks - 4) * FXD_BLOCK) { d->state = S_IDLE; return FXD_DONE; }
+    if (d->at - d->s0 > (d->blocks - 4) * FXD_BLOCK) { d->state = S_IDLE; return FXD_DONE; }
     struct work *const w = d->w;
     switch (d->state) {
     case S_MAP:
@@ -968,7 +936,7 @@ enum fxd_rc fxd_step(struct fxd *d)
         if (first_bin(d) <= d->b1) return FXD_MORE;
         d->state = S_CAND;
         d->ci = 0;
-        d->end0 = (int)(d->at / FXD_BLOCK * FXD_BLOCK - d->s0);          /* the next pass looks at what this one lacked */
+        d->end0 = d->at / FXD_BLOCK * FXD_BLOCK - d->s0;          /* the next pass looks at what this one lacked */
         d->ncut0 = d->ncut = 0;
         return FXD_MORE;
     case S_CAND: {
@@ -1033,7 +1001,7 @@ enum fxd_rc fxd_step(struct fxd *d)
             (void)fx_code_bp(&w->code, w->chan, 3, w->cw, false);
         }
         for (int k = 0; k < 3; k++) {
-            joint(d);
+            joint(d, d->set < (int)par(9, 6) && d->set % 3 == 0);
             if (fx_code_bp(&w->code, w->chan, 3, w->cw, true) && found(d, false) == FXD_HIT) return FXD_HIT;
             if (++d->set >= par(6, 6)) {
                 if (!d->c.osd || d->right < par(8, d->c.ft4 ? 10 : 9)) return next_cand(d);
