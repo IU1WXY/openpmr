@@ -87,7 +87,7 @@
   // A backup row from a version that numbered it otherwise: the words are that version's for the value, not this radio's.
   // Tune power's 0 as "25" is both that and endWords, so the file tells: newer, one with a row those versions lack.
   function movedSince(i, v, text, newer) {
-    const said = low(text), was = MOVED.get(i.item), is = listWords(i, v), r = ROWS.get(i.item);
+    const said = low(text), was = MOVED.get(i.item), is = listWords(i, v), r = (mulOf(i.item), ROWS.get(i.item));   // mulOf fills ROWS
     if (!was || !said || (is !== null && said === low(is)) || (newer && endWords(i, v, said))) return false;
     return was.some(w => w[v] === said) || (!!r && low(r[11][v - r[5]]) === said);   // or an older radio, and this version's file
   }
@@ -238,10 +238,10 @@
           this.boundAt = key;
           for (const i of this.items) {
             if (!this.inTable(i) || (i.kind !== 1 && i.kind !== 2) || !liveOf(i.item)) continue;
-            this.apply(await session.request(T.SET_GET, { item: i.item }, [T.SETTING]));
-            const b = i.value ? [i.value.min, i.value.max].join('/') : '';
+            const s = await session.request(T.SET_GET, { item: i.item }, [T.SETTING]), b = [s.min, s.max].join('/');
+            if (b !== i.bound && i.kind === 1) await this.desc(session, i);   // its choices first, then the range they are for
+            this.apply(s);
             if (b === i.bound) continue;
-            if (i.kind === 1) await this.desc(session, i);
             i.bound = b;   // after its choices: one lost reply, and the next pass reads them again
             moved.set(i.item, i);
           }
@@ -388,7 +388,7 @@
         const n = typeof s.value === 'string' && s.value.trim() !== '' ? Number(s.value) : s.value;
         if (typeof n !== 'number' || !Number.isFinite(n)) { missing.push(s); continue; }
         // the words of a version 1 row that went to another row with its value turned round (V1) are not this row's
-        if (movedSince(i, n, s.text, newer)) { moved.push({ item: i.item, label: this.path(i) }); continue; }
+        if ((s !== s0 && i.item === TUNE_POWER) || movedSince(i, n, s.text, newer)) { moved.push({ item: i.item, label: this.path(i) }); continue; }
         if (s === s0 || s.value === s0.value) if (disagrees(i, n, s.text, s !== s0)) { refused.push({ item: i.item, label: this.path(i) }); continue; }
         if (n === i.value.value) continue;   // as the radio stores it, out of the mode's live range or not (Tune power's 0 in FM)
         if (i.item === TX_TIMER && n > i.value.max) { missing.push(s); continue; }   // its top is "off": never turned off by a clamp
