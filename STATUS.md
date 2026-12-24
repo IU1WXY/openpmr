@@ -24,27 +24,29 @@ Lessons every session needs (one line each; add, don't remove):
 - Stock flash use (from the SWD backup): sector 0 bootloader, 1-9 app (`0x08020000`-`0x08133480`), 10-13 erased, 14-15 config and calibration (`0x081C0000` on). Our firmware never erases or writes sectors 0, 14 or 15.
 - The stock app is linked at `0x08020000` behind Guohetec's own bootloader; upstream UHSDR H7 links at `0x08060000`. Anything flashed must match the bootloader actually on the radio.
 
-Last pull request merged: #415
+Last pull request merged: #418
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (24 Dec 2026 13:26 UTC)
+## Pick up here (24 Dec 2026 22:53 UTC)
 
-My last message: 24 Dec 2026 about 12:09 UTC ("So what's left for 1.0?": answered from `reviews/release-audit-5.md`). Before it: about 12:01 UTC (what @IU1WXY's emulator is for), about 11:52 UTC (a 3 s key-up first so my tuner can match), 11:51 UTC ("Yes to all.": Q143 to Q147). Older ones: `docs/reports/status-done-2026-12-23.md` and the session's own notes.
+My last message: 24 Dec 2026 about 22:25 UTC (how the laptop is doing, and whether it runs as much as it can). Before it, about 22:15 UTC: "Do what you think is best. And yes to all" (yes: a setting "Hold TUNE", the radio's tuner by default, or an outside tuner), and about 21:50 UTC "Yes to all" (publish batch 10 as test.14; Q148). Older ones: `docs/reports/status-done-2026-12-24.md` and the session's own notes.
 
-- **test.13 is out** (24 Dec 12:42Z, my yes): tag `v1.0-beta1-test.13` on dba2f4bf, 10 m and 6 m TX off until a setting allows it, two Windows installers marked unsigned and untried. Files `~/Work/rc/1.0-beta1-test.13-guard/`.
-- **#415 is merged** (13:20Z, 69ca89b9): #404, #185 and #413 with it. #410 (the emulator) merges once @IU1WXY's five changes are in and its checks pass (Q147, yes).
-- **batch-10** (#414, branch `batch-10`): settings store, full app control, `tune-cat-stop`, FT-817 supply, decoders, the app's front-panel keys and Preamp row, docs. The store's run on the radio passed (`store-run/run-3.log`: 209 settings, 35 channels, key slots, sectors 10-11 as they were). The decoders' run is on (`decoders-run/run-2.log`). Next: its merge check, then merge; #6 and #123 close with it; then ask me about a next test release.
-- **Radio**: on batch-10's image (b13ca2b6) since 12:59Z, TX lock on, hearing. Way back: `store-run back`, or `radio-next/test13-dba2f4bf7.elf`.
-- **Own TX tests** (24 Dec, `own-tx-3/RESULTS.md`): 28.4 MHz refused by link, CAT and CAT's TUNE (76). With 3 s for my outboard tuner: 20 m matched on the second try (SWR 3.1 to 1.4), 40 m on the second (1.5 to 1.7), 17 m on the first (1.4), and the test key-up after each passed: 5.4 W, 2.9 W and 5.3 W by the radio's own meter. 80 m at step 9 read 0.6 W where my meter read 5 W on 16 Dec: which is right isn't known; my meter settles it.
+- **test.14 is out** (24 Dec 22:51Z, my yes about 21:50Z): tag `v1.0-beta1-test.14` on ed6d3dd9 (#418, approved by @aramder's agents). Files `~/Work/rc/1.0-beta1-test.14/`. The exact file ran on my radio, receive only (`store-run/run-14.log`).
+- **Radio**: on test.14's own file, TX lock on, receiving. Last own TX tests: `own-tx-3/RESULTS.md`.
+- **Batch 11** (branch and worktree `batch-11`): merged in it, each after its review: `unknown-board`, `wspr-better`, `usbkbd-up`, `aprs-squelch`, `squelch-top`, `am-level`, `layout-11-up` (its switch `PAST_9` off), `js8-back`. Still to come: `text-better` (52c47fe2, in review), `packet-dev` with `dig-send`, `tune-outside` (its review findings being mended), then the full host tests, a review of the merged tree, a run on the radio, and the pull request with #300's four answers.
+- **Batch 12**: `stock-back-12` (going back to the stock beside layout 11): reviewed, safe through 7,779 modelled power cuts; a wording fix and flash room first.
+- **Power steps**: design page `~/.local/state/openpmr/reviews/step-table-design.md`, from @aramder's bench tables in #411; question 151 below. Our 80 m tuner row (step 9) predates the 80 m drive cap and needs a new reading.
+- **Running jobs**: `dig-send` (our own FT8, FT4, JS8, SSTV and Olivia sends key TX with almost no audio, in test.13 and test.14 too: `reviews/packet-dev.md`), `tune-outside-2`, `review-text-9`. At most 6, a memory check before each start. Next: a TX review of `packet-dev` and `dig-send` together, flash room for batch 11 (bank 1 is about 23 KB under its floor), `aprs-flat`.
 - **10 m and 6 m** (@aramder's bench, #411): stray signals at fractions of the carrier on 10 m; on 6 m the IF at 49.950 MHz, 24.6 dB down; close-in pairs a few kHz either side on 6 m and 20 m, cause not known (the bench tries 12.0 against 13.8 V). 6 m narrow FM power climbing at step 10: fix on `fm-direct-power` (ca22f467, on top of #318), bench rows by @aramder.
-- **Batch 11, after their reviews**: `text-better` (5f8b90dd: its full scenes run), `wspr-better` (68ff81ee: in review, built), `stock-back` (75ffd9a2: in second review), `usbkbd-up` (two blockers being fixed). Together they go under the 65,536 B floor in bank 1: `layout-11-up` (9a2a9513) makes the room, for the release after the new store; its review is next.
-- **fldigi's figures**: the fixed comparison runs by itself (`~/.cache/tmp/text-cmp-fldigi/chain.log`, then `result.txt`).
-- **Computer power setting** (me, 24 Dec 04:43Z): back on `power-saver` since 13:21Z, test.13 being out.
+- **The crashes of 24 Dec** (11:51, 11:55 and 16:35 Halifax): a broken copy of `web/fwimage.js` in a mutation run made a web test print a whole firmware; over 2 GB in 2 s, then all memory. Test mended (020fccaff). Every command is now held to 5 GB by `~/.local/bin/claude-job-cap` (GUIDE, Builds and shared machines).
+- **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; I use it from the Claude app. When it stops, `openpmr-chat-keep.timer` starts it again within about 2 minutes (at most 3 times an hour, log `~/.local/state/openpmr/chat-keep/log`; `touch` `off` beside it keeps it stopped). Never start this conversation a second time beside it. The older entries were taken off the list on 24 Dec; their conversations and files are in `~/.local/state/openpmr/old-chats/`.
+- **Computer power setting**: always `performance` on the charger (me, 24 Dec: "The computer never needs to be on power saver"); set back at 13:32Z.
+- **Facebook write-up for test.13** (asked 24 Dec about 13:32Z): `~/.local/state/openpmr/fb-post-test13.txt`; I post it myself; then `docs/public/facebook-post.md` gets the text as posted.
 - **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-5.md`. Open pull requests: `reviews/pr-survey-24dec.md`.
 
 ## Waiting on me
-- **Question (148)** (24 Dec 12:59Z): with the radio's own tuner off, holding TUNE sends about 5 W for up to 3 s for an outside tuner, the SWR trip waiting those 3 s but still acting over SWR 10? Rec yes. Silent: holding TUNE keeps working the own tuner only.
+- **Question (151)** (24 Dec): shall the power steps change so each adds about the same: 12 about 1 W, 20 about 5 W on every HF band, 25 full as now, and everything saved keeps its exact power until I next set it? Rec yes. Silent: the steps stay as they are.
 - **Question (134)**: #318 (10 m FM follows the power step) in, once a 10 m FM key-up at steps 1, 5 and 25 is measured? At the sitting. Silent: out.
 - At the radio, one sitting, in order: `~/.local/state/openpmr/sitting-*.md` (the sitting sheet) (T4 is done, 23 Dec; #296's rows 6 to 9, #361's rescue steps, the USB watch's key-up, 700D, CW, VOX, JS8, #306, #213; does PTT give only the TX lock message).
 - Not on that sheet, still owed at the radio:
@@ -64,6 +66,7 @@ My last message: 24 Dec 2026 about 12:09 UTC ("So what's left for 1.0?": answere
 - Optional, two scratch folders' worth a permission check kept: `! rm -rf [agent folder]/jobs/sr4` and `! rm -rf [agent folder]/jobs/8d7d82b5/tmp/{sf-mut,sf-build,ks-mut}`.
 
 ## Decisions in force
+- (24 Dec) "The computer never needs to be on power saver."
 - (23 Dec) "Phone app will be 1.3".
 - (23 Dec) SAFETY: no `tx-row` or `steptable` on an image with #364's floor until their low-step part is written (a tool that asks for step 1 could drive at up to step 14, about 4 W). `usbctl` checks the Low power row on every pass and is reviewed (#367).
 - (23 Dec) Small questions go in `~/.local/state/openpmr/feedback-questions.md` for a brainstorm or sitting; important ones at once: "don't be afraid to store questions for feedback . but you don't need to tell me every time".

@@ -93,7 +93,7 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 [ -z "$ar" ] || bad "in the mode arena $(hex $AR_LO)-$(hex $((AR_HI - 1))): ${ar% }"
 # 5. flash sectors 8-11 (bank 2, 0x08100000-0x0817ffff) hold read-only tables (.bank2_ro in the
 # linker script) and main-loop-only code (.bank2_text, BANK2_CODE in firmware/include/bank2.h):
-# no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff) and 4 KB in sectors 8-9 (8-11 with PAST_9), and no bank-2 read,
+# no other code there, at least B1_MIN_FREE free in bank 1 (0x08020000-0x080fffff) and 4 KB in sectors 8-9 (8-11 with PAST_9), and no bank-2 read,
 # no bank-2 function and no store write (Flash_Erase, Flash_Program, the HAL's erase and program)
 # reachable from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler, and the HAL's DMA
 # callbacks, *_DMA*Cplt and *_DMA*Error, which the DMA handler calls through pointers: the audio
@@ -115,7 +115,10 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # without it), a pointer built otherwise (movw and
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
 CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
-B2_LO=$((0x08100000)) B2_HI=$((0x08180000)) B1_MIN_FREE=65536 B2_MIN_FREE=4096
+B2_LO=$((0x08100000)) B2_HI=$((0x08180000)) B2_MIN_FREE=4096
+# Bank 1's floor is room for the next round of merges (docs/flash-design.md, 5). It was 64 KB. It is 24 KB for one release, the last that ends in
+# sector 9: the one after it opens sectors 10-11 (256 KB, PAST_9 below), and tables and main-loop code move there. Back to 65536 with PAST_9=1.
+B1_MIN_FREE=24576
 # layout-11: the image ends in sector 9 until a release whose writer takes sectors 1-11 is out: no older radio can write a
 # longer one over the cable, and by USB stick a longer one erases the settings a release up to 1.0-beta1-test.13 keeps in 10-11
 # (docs/reports/layout-11.md). PAST_9=1 here, when the owner decides it, opens sectors 10-11 and the 4 KB floor moves there.
