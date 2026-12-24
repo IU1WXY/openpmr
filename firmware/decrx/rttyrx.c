@@ -4,7 +4,7 @@
 #include "textrx.h"
 /* the squelch: averages over 0.7 s, open over the first ratio, shut under the second (noise alone: about 1.8) */
 #define SQ_RATE 0.003f
-#define SQ_OPEN 2.1f
+#define SQ_OPEN 2.2f
 #define SQ_SHUT 1.98f
 /* a character's own bits, the weaker tone over the stronger in 255ths: it needs the first with the squelch open, the
  * second where the squelch has only just opened or is about to shut */
