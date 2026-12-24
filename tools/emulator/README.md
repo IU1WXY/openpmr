@@ -10,7 +10,7 @@ Use it to look at a menu, try an app or show someone a screen without having a r
 
 You need Python 3.8 or later, Renode (1.17.1 is the version we tried) and a firmware `.elf`. On Windows, Renode runs inside WSL, so install it there; the rest works from Windows.
 
-1. Download Renode's Linux portable build from its [releases page](https://github.com/renode/renode/releases) and unpack it into `~/renode`. If you keep it somewhere else, put it on the PATH or point `RENODE` at the program.
+1. Download Renode's Linux portable build from its [releases page](https://github.com/renode/renode/releases) and unpack it into `~/renode`. If you keep it somewhere else, point `RENODE` at the program, or on Linux put it on the PATH. On Windows, set `RENODE` in Windows and give the full path inside WSL, such as `/opt/renode/renode`: what you set in `.bashrc` isn't read here.
 2. Build the firmware: `tools/build-uhsdr.sh firmware-pmr171`.
 3. Start it with `python3 tools/emulator/emu.py`. On Windows, double-click `emu.cmd`.
 

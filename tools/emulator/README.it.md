@@ -10,7 +10,7 @@ Serve per guardare un menu, provare un'app o far vedere una schermata a qualcuno
 
 Ti servono Python 3.8 o più recente, Renode (noi abbiamo provato la 1.17.1) e un firmware `.elf`. Su Windows Renode gira dentro WSL, quindi va installato lì; tutto il resto si usa da Windows.
 
-1. Scarica la versione portable di Renode per Linux dalla [pagina delle release](https://github.com/renode/renode/releases) ed estraila in `~/renode`. Se la tieni altrove, mettila nel PATH oppure indica il programma con la variabile `RENODE`.
+1. Scarica la versione portable di Renode per Linux dalla [pagina delle release](https://github.com/renode/renode/releases) ed estraila in `~/renode`. Se la tieni altrove, indica il programma con la variabile `RENODE`, oppure su Linux mettila nel PATH. Su Windows `RENODE` va impostata in Windows, con il percorso completo dentro WSL, per esempio `/opt/renode/renode`: quello che scrivi in `.bashrc` qui non viene letto.
 2. Compila il firmware: `tools/build-uhsdr.sh firmware-pmr171`.
 3. Avvia con `python3 tools/emulator/emu.py`. Su Windows basta un doppio clic su `emu.cmd`.
 
