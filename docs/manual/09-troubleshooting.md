@@ -6,7 +6,7 @@ The full list for test.14 is [docs/known-issues.md](../known-issues.md): 33 item
 
 ## The settings store's warnings
 
-From test.14. The radio shows these at start, in red. With the first four, TX stays off. Switch off and on before anything else. <!-- TX -->
+From test.14. The radio shows these at start. With the first four, TX stays off. Switch off and on before anything else. <!-- TX -->
 
 | What you see | What it means | What to do |
 |---|---|---|

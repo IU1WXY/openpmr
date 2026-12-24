@@ -41,7 +41,7 @@ test.11 can't read test.13's or this build's settings and starts from its defaul
 
 - They now live together in flash sectors 12 and 13, in two copies that take turns. Sectors 14 and 15 and the serial EEPROM, which hold the stock firmware's data and your radio's calibration, are never written.
 - When the store fills, it copies itself to the other sector, which takes about 1 to 4 s by my estimate (not measured). The radio does it at a start, or in receive after 30 seconds without a key or a transmission, and says so.
-- If something is wrong with the store, the radio says so in red and keeps TX off: "STORE DAMAGED", "STORE CLOSED", "STORE READ ONLY" or "STORE NOT MOVED". Switch off and on first. The [manual's troubleshooting chapter](../manual/09-troubleshooting.md) has what each one means and what Reset store erases. <!-- TX -->
+- If something is wrong with the store, the radio says so and keeps TX off: "STORE DAMAGED", "STORE CLOSED", "STORE READ ONLY" or "STORE NOT MOVED". Switch off and on first. The [manual's troubleshooting chapter](../manual/09-troubleshooting.md) has what each one means and what Reset store erases. <!-- TX -->
 - "SAVE LOST: OLDER VALUE USED" means one saved change failed its check, so the value from before it is used. Check your TX lock, power limit and other settings. <!-- TX -->
 - A key slot you clear or change keeps its old bytes readable in flash for a while ([install notes](../install.md)).
 
