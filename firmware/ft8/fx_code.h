@@ -18,6 +18,7 @@ struct fx_code {                     /* working room, about 5.6 KB, no state kep
     uint32_t g[FXC_K][6];            /* the generator, columns best first */
     float   nib[44][16];             /* what a wrong set of four bits costs */
     uint8_t ord[FXC_N], piv[FXC_K];
+    int     bad;                     /* checks the last pass of belief propagation left wrong */
 };
 
 /* llr: positive is a one. cw gets the bits. True when every check holds. passes is a limit: noise stops early.

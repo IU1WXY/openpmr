@@ -62,6 +62,7 @@ bool fx_code_bp(struct fx_code *c, const float llr[FXC_N], int passes, uint8_t c
             for (int i = 0; i < FXC_N; i++) cw[i] = c->l[i] > 0.0f;
             return true;
         }
+        c->bad = bad;
         if (bad < best) { best = bad; stuck = 0; }
         else if (++stuck >= 4 && it >= 7 && bad > 12) break;
     }
