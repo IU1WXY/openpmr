@@ -101,6 +101,7 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 | Setting | Values | Default |
 |---|---|---|
 | Tuning step | 1 Hz, 10 Hz, 50 Hz, 100 Hz, 1 kHz, 10 kHz, 100 kHz, 1 MHz (8 steps; test.11 starts at 100 Hz and adds 50 Hz) | 100 Hz |
+| RF gain; preamp | 0-100 in 2, or 0-48 with preamp B; A, B | 54; A |
 | AGC; AGC hang; AGC slope | very long, long, slow, medium, fast, off; off, on; 0-200 | slow; off; 70 |
 | AGC decay (very long, long, slow, medium, fast); AGC hang decay | 100-5000 ms in 10 | 4000, 2000, 500, 250, 50 ms; 500 ms |
 | AGC threshold | -20 to 120 dB | 5 dB |
@@ -112,6 +113,8 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 | Receive filter model | 0-7, not set | the board's (6 on the PMR-171) |
 | SAM lock range; step response; PLL bandwidth; fade leveler | 50-8000 Hz in 10; 1-100; 15-1000 Hz in 5; off, on | 2500 Hz; 65; 250 Hz; on |
 | Dynamic tuning; smooth tuning | off, on | off; off |
+
+Preamp is the RF and IF panel's Preamp A/B: the panel, the app and CAT 0x17 set the same value, and it is kept over a power-off with RF gain. In this firmware all B does is keep RF gain at 48 or less. Back on A, RF gain stays where B left it until you turn it up. State: the row is built, not tried on a radio.
 
 ### 5 Modes
 
