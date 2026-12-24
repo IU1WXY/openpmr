@@ -730,7 +730,7 @@ size_t js8_to_utf8(const char *in, char *out, size_t max)
 }
 
 /* ---- the check characters ---- */
-/* CRC-16 Kermit in base 41, as varicode.cpp's checksum16 and pack16bits (v2.3.1, lines 479 and 722) */
+/* CRC-16 Kermit in base 41, as varicode.cpp's checksum16 and pack16bits (v2.3.1, lines 479 and 725) */
 static uint16_t kermit(uint16_t c, uint8_t b)
 {
     c ^= b;
