@@ -52,7 +52,8 @@
     // new one's, so the stop is no longer waited for
     again(id) { if (this.asked.delete(id)) { this.early.delete(id); this.said = 'Stop sent to ' + NAMES[id] + '. Sending the new text.'; this.fns.forEach(f => f(this)); } }
     listen(fn) { this.fns.push(fn); return this; }
-    // also(fn): run on every one stop, whatever sends (JS8's automatic replies, which key the radio later, go off)
+    // also(fn): run on every one stop, whatever sends (JS8's automatic replies, which key the radio later, go off).
+    // fn(ends): ends is true when the page knew of something this stop ends or cancels
     also(fn) { (this.alls = this.alls || []).push(fn); return this; }
     starts() { const s = this.link && this.link(); return (s && s.starts) || []; }
     // the session's starts changed. A start the radio refused, or ended, after its stop went out has nothing left to stop.
@@ -133,6 +134,8 @@
     stop(now) {
       const t = now === undefined ? Date.now() : now;
       const s = this.link && this.link();
+      const key = !!(s && s.keyJustSent && s.keyJustSent());
+      const ends = this.radioKeyed || this.sending() || this.starts().length > 0 || key || !!(s && s.keep && s.keep.held);   // held: PTT asked for
       const out = { stopped: [], sent: [], cannot: [], failed: [] }, back = s && s.takeBack ? s.takeBack() : [];
       if (back.length) out.back = back;
       // the starts on the wire, answered in time or not; stopped: a stop of this press went out after it
@@ -158,9 +161,9 @@
           else out.stopped.push(id);
         }
         const any = this.stops.get('remote');   // what else may key the radio, beside the page's own
-        if (any && !ids.includes('remote') && (this.radioKeyed || (s && s.keyJustSent && s.keyJustSent()))) try { out.any = any() === true; } catch (e) { out.any = false; }
+        if (any && !ids.includes('remote') && (this.radioKeyed || key)) try { out.any = any() === true; } catch (e) { out.any = false; }
       } finally { this.stopping = false; }
-      for (const fn of this.alls || []) try { fn(); } catch (e) { /* its own line says why */ }
+      for (const fn of this.alls || []) try { fn(ends); } catch (e) { /* its own line says why */ }
       this.said = out.failed.join() === 'remote' ? 'No stop went out: stop it at the radio.' : out.failed.length ? 'The stop of ' + names(out.failed) + ' failed: stop it at the radio.'
         : out.cannot.length ? 'The page has no stop for ' + names(out.cannot) + ': stop it at the radio.'
           : out.sent.join() === 'remote' ? 'Stop sent, waiting for the radio to stop transmitting.' : out.sent.length ? 'Stop sent to ' + names(out.sent) + ', waiting for the radio.'

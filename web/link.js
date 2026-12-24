@@ -396,7 +396,7 @@
     // Text for the radio's CW keyer (target 1), RTTY (2) or PSK (3). Needs control, as PTT does.
     textSend(text, target) {
       if (!this.connected || !this.has(O.Cap.TEXT_SEND) || this.access !== O.Access.CONTROL) return false;
-      this.send(T.TEXT_SEND, { target: target || 1, flags: 1, text });
+      this.textSeq = this.send(T.TEXT_SEND, { target: target || 1, flags: 1, text });   // its refusal comes as an 'error'
       return true;
     }
 

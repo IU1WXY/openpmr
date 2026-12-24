@@ -172,6 +172,7 @@
       .on('crypt', showSecure)
       .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
+      .on('error', cwRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('close', ({ why }) => closed(why));
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
@@ -604,21 +605,27 @@
   txHub.link = () => session;   // stop-takes-back: a start still waiting in the session's queue counts, and the stop takes it back
   txHub.source('remote', () => !!(session && session.connected) && session.stopAny());   // what this page didn't start
   function oneStop() { stopLine = stopNote = ''; stopNo++; txHub.stop(); releasePtt(); }
-  // A Stop switches the APRS beacon's setting off, as it does JS8's automatic replies: nothing goes out by itself after
-  // it. Asked and switched off in one go, so a slow radio does both; the page says so when it was on, or may be.
+  // Every Stop sends the text clear for target 1 too: a CW beacon just switched on, or A-CALL in its pause between two
+  // calls, keys the radio next and shows the page nothing yet. It leaves queued RTTY, PSK and Olivia text alone.
+  txHub.also(() => { if (session && session.connected && session.has(O.Cap.TEXT_SEND) && !txHub.radioKeyed) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }); });
+  // A Stop that ends or cancels something switches the APRS beacon's setting off, as it does JS8's automatic replies:
+  // nothing goes out by itself after it. Esc with nothing sending, waiting or keyed changes no setting. Asked and switched
+  // off in one go, so a slow radio does both; the page says how often it was on.
   const APRS_BEACON = 0x4220;
-  txHub.also(() => {
+  txHub.also(ends => {
     const s = session, n = stopNo, ctl = control();
-    if (!s || !s.connected || !s.has(O.Cap.SETTINGS)) return;
-    const ask = (type, f, more = 3) => s.requestNow(type, f, [O.T.SETTING]).then(r => ({ value: r.value }), e => {   // busy: past what the radio reads in one pass
+    if (!ends || !s || !s.connected || !s.has(O.Cap.SETTINGS)) return;
+    const ask = (type, f, more = 3) => s.requestNow(type, f, [O.T.SETTING]).then(r => ({ value: r.value, again: more < 3 }), e => {   // busy: past what the radio reads in one pass
       const busy = e.code === O.Err.BUSY;
       return busy && more && n === stopNo ? ask(type, f, more - 1) : { refused: e.code !== undefined && !busy, lost: busy || e.code === undefined };
     });
     Promise.all([ask(O.T.SET_GET, { item: APRS_BEACON }), ctl ? ask(O.T.SET_VALUE, { item: APRS_BEACON, value: 0 }) : { refused: true }]).then(([was, off]) => {
-      if (session !== s || !s.connected || n !== stopNo || was.refused || was.value === 0) return;   // refused: no such setting on this radio
-      if (off.value === 0) stopNote = 'The APRS beacon\'s setting is off now too.';
+      if (session !== s || !s.connected || n !== stopNo || was.refused) return;   // refused: no such setting on this radio
+      if (was.value === 0 && !(was.again && off.value === 0)) return;   // off already; asked again, it may read the off just sent
+      const every = was.value ? 'every ' + (was.value === 1 ? 'minute' : was.value + ' minutes') : '';
+      if (off.value === 0) stopNote = every ? 'APRS beacon off, it was ' + every + '.' : 'The APRS beacon is off.';
       else if (was.lost) stopNote = 'The radio did not answer: check that its APRS beacon is off.';
-      else stopNote = ctl ? 'The APRS beacon is still on: switch it off on the radio.' : 'The APRS beacon is still on: ask for control and stop again, or switch it off on the radio.';
+      else stopNote = 'The APRS beacon is still on, ' + every + ': ' + (ctl ? '' : 'ask for control and switch it off in Settings, or ') + 'switch it off on the radio.';
       stopSay(stopLine);
     });
   });
@@ -976,6 +983,11 @@
     txHub.report('cw', !!(cwSender.queued || cwSender.sending(now)));
   }
   function cwStop() { cwSender.lost(); cwShowQueue(); }
+  function cwRefused(f) {   // the last word this page sent for the keyer, refused: the rest is not sent, and the button lets go
+    if (!session || f.about_type !== O.T.TEXT_SEND || f.code !== O.Err.TX_REFUSED || f.about_seq !== session.textSeq) return;
+    cwStop();
+    cwSay('The radio refused: it is not in CW, or TX lock or the TX range stops it here.');
+  }
   window.pmrCwQueue = cwQueue;   // the contest panel sends its exchange through the same queue
   function cwQueue(text) {
     if (!control()) { cwSay('Ask for control first: sending CW transmits.'); return false; }

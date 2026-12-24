@@ -26,6 +26,7 @@ const APP = new vm.Script(`(function () {
         .on('access', f => { if (f.access !== O.Access.CONTROL) { releasePtt(); cwStop(); } showPttButton(); })
         .on('ptt', showPtt)
         .on('starts', e => txHub.changed(e))
+        .on('error', cwRefused)
         .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
         .on('close', () => {
           txHub.lost(); for (const id of ['ptt', 'tune']) txHub.report(id, false); txHub.unkeyed();
@@ -351,23 +352,73 @@ test('a Stop in the second after the panel\'s key 1, before the radio shows it k
   // and after a key the radio was slow to answer
   R.deafTill = w.clock.now() + 1700; w.press.acall(); await w.go(1500); w.app.esc(); await w.go(2000);
   assert.equal(R.S.acall, undefined); assert.equal(R.tx, null);
-  w.log.length = 0; w.app.esc(); assert.deepEqual(w.log.filter(e => e.type === 'PTT' || e.type === 'TEXT_SEND'), [], 'with the radio idle and no key pressed, nothing of the sort goes');
+  w.log.length = 0; w.app.esc();
+  assert.deepEqual(w.log.filter(e => e.type === 'PTT' || e.type === 'TEXT_SEND').map(e => [e.type, e.stop]), [['TEXT_SEND', '1']], 'with the radio idle and no key pressed, only the text clear goes, for what the page can\'t see');
   noKeyUp(w);
 }));
 
-test('a Stop switches the APRS beacon off and says so; without control it says the beacon is still on', () => on('psk', async (w, R) => {
-  w.app.esc(); await w.go(200); assert.equal(w.line(), '', 'off already: nothing said');
-  w.press.aprs(); await w.go(500); assert.equal(R.values[0x4220], 5);
-  w.app.esc(); await w.go(10000);
-  assert.equal(R.values[0x4220], 0); assert.equal(R.tx, null); assert.equal(w.line(), 'The APRS beacon\'s setting is off now too.');
-  R.values[0x4220] = 5; w.press.psk(); await w.go(500); w.app.esc(); await w.go(200);
-  assert.equal(w.line(), 'Stop sent to RTTY or PSK, waiting for the radio. The APRS beacon\'s setting is off now too.');
-  await w.go(1500); assert.equal(w.line(), 'Stopped RTTY or PSK. The APRS beacon\'s setting is off now too.');
+// the radio sends by itself soon, and shows the page nothing of it yet: every Stop carries the text clear for target 1
+for (const port of ['A', 'B']) test('the CW beacon ' + (port === 'A' ? 'switched on here' : 'of another link') + ', a Stop before the radio shows it' + (port === 'A' ? ' (seed 5454) ends it' : ' is refused, and the button is its stop once it is on the air'), () => on('cw', async (w, R) => {
+  if (port === 'A') { w.press.beacon(); for (let i = 0; i < 6 && !(R.S.beacon && !w.s.starts.length); i++) { R.step(8); await R.deliver(false); } } else { R.S.beacon = { k: 'beacon', id: 99, port: 'B', n: 5, last: w.clock.now() }; }
+  assert.ok(R.S.beacon && !R.tx); assert.equal(w.label(), 'Hold to transmit');
+  w.app.esc(); await w.go(3000);
+  if (port === 'A') { assert.equal(R.S.beacon, undefined); assert.equal(R.tx, null); assert.equal(w.label(), 'Hold to transmit'); }
+  else { assert.ok(R.S.beacon); assert.equal(w.label(), 'Keyed elsewhere. Stop'); }
+  noKeyUp(w);
+}));
+
+test('A-CALL in its pause between two calls: Esc ends it, and no next call goes out', () => on('cw', async (w, R) => {
+  R.screen = true; w.press.acall(); await w.go(20000, () => R.S.acall && !R.tx && R.S.acall.last > w.clock.now() + 1000); await w.go(1500);
+  assert.ok(R.S.acall && !R.tx, 'in its pause'); assert.equal(w.label(), 'Hold to transmit');
+  w.app.esc(); await w.go(8000);
+  assert.equal(R.S.acall, undefined); assert.equal(R.tx, null);
+  noKeyUp(w);
+}));
+
+test('CW pressed outside CW: the radio refuses it, the button lets go and the page says why', () => on('psk', async (w, R) => {
+  w.press.cw(); await w.go(1000);
+  assert.equal(w.label(), 'Hold to transmit'); assert.equal(R.tx, null);
+  assert.equal(w.$('cw-why').textContent, 'The radio refused: it is not in CW, or TX lock or the TX range stops it here.');
+  R.setMode('cw'); w.press.cw(); await w.go(1500); assert.equal(w.label(), 'Sending CW. Stop', 'and in CW it sends');
+  // another text's refusal, or an older word's, leaves this one alone
+  w.push([w.T.ERROR, { code: w.O.Err.TX_REFUSED, about_type: w.T.TEXT_SEND, about_seq: (w.s.textSeq + 100) & 255, detail: 0 }]); await w.go(100);
+  assert.equal(w.label(), 'Sending CW. Stop');
+  assert.match(app, /\.on\('error', cwRefused\)/, 'the page listens');
+}));
+
+test('a Stop that ends or cancels something switches the APRS beacon off, and says how often it was', () => on('psk', async (w, R) => {
+  const OFF5 = 'APRS beacon off, it was every 5 minutes.';
+  w.press.psk(); await w.go(500); w.app.button(); await w.go(200); assert.equal(w.line(), 'Stop sent to RTTY or PSK, waiting for the radio.', 'off already: nothing said');
+  await w.go(1500);
+  R.values[0x4220] = 5; w.press.psk(); await w.go(500); w.app.button(); await w.go(200);
+  assert.equal(R.values[0x4220], 0); assert.equal(w.line(), 'Stop sent to RTTY or PSK, waiting for the radio. ' + OFF5);
+  await w.go(1500); assert.equal(w.line(), 'Stopped RTTY or PSK. ' + OFF5);
   w.press.psk(); await w.go(5000); assert.equal(w.line(), 'Sending RTTY or PSK ended.', 'the note was the last Stop\'s');
-  let n = 0; w.rnd = () => (n++ < 4 ? 0 : 1); R.refuse = 0.5; R.values[0x4220] = 5; w.app.esc(); await w.go(500); R.refuse = 0;   // each busy twice
-  assert.equal(R.values[0x4220], 0); assert.equal(w.line(), 'The APRS beacon\'s setting is off now too.');
-  R.values[0x4220] = 5; w.s.giveControl(); await w.go(200); w.app.esc(); await w.go(200);
-  assert.equal(R.values[0x4220], 5); assert.match(w.line(), /The APRS beacon is still on: ask for control and stop again, or switch it off on the radio\./);
+  // Esc: a send of the page's own runs, or still waits for the radio
+  R.values[0x4220] = 1; w.press.psk(); await w.go(500); w.app.esc(); await w.go(1700); assert.equal(R.values[0x4220], 0); assert.equal(w.line(), 'Stopped RTTY or PSK. APRS beacon off, it was every minute.');
+  R.values[0x4220] = 5; w.press.slow(); w.press.psk(); await w.settle(); w.app.esc(); await w.go(500); assert.equal(R.values[0x4220], 0); assert.equal(w.line(), 'Cancelled before it was sent: RTTY or PSK. ' + OFF5);
+  // Esc while the radio is keyed by the beacon's own packet
+  w.press.aprs(); await w.go(10000, () => R.tx && R.tx.by === 'aprs'); await w.go(400); w.app.esc(); await w.go(1700);
+  assert.equal(R.values[0x4220], 0); assert.equal(R.tx, null); assert.equal(w.line(), 'Stopped: the radio no longer transmits. ' + OFF5);
+  // Esc while PTT is asked for and not answered yet
+  R.values[0x4220] = 5; w.s.pttOn(); w.app.esc(); await w.go(300); assert.equal(R.values[0x4220], 0);
+  // a busy radio: each busy twice
+  let n = 0; await w.go(1500); w.press.psk(); await w.go(500); w.rnd = () => (n++ < 4 ? 0 : 1); R.refuse = 0.5; R.values[0x4220] = 5; w.app.esc(); await w.go(500); R.refuse = 0;
+  assert.equal(R.values[0x4220], 0); assert.match(w.line(), /APRS beacon off, it was every 5 minutes\.$/);
+  // busy for the question only: the off went first, so how often is not known
+  await w.go(1500); w.press.psk(); await w.go(500); n = 0; w.rnd = () => (n++ < 1 ? 0 : 1); R.refuse = 0.5; R.values[0x4220] = 5; w.app.esc(); await w.go(500); R.refuse = 0;
+  assert.equal(R.values[0x4220], 0); assert.match(w.line(), /The APRS beacon is off\.$/);
+  // without control
+  await w.go(1500); R.values[0x4220] = 5; w.s.giveControl(); await w.go(200); R.send('B', 3, 1, 60); await w.go(1000); w.app.esc(); await w.go(200);
+  assert.equal(R.values[0x4220], 5); assert.match(w.line(), /The APRS beacon is still on, every 5 minutes: ask for control and switch it off in Settings, or switch it off on the radio\.$/);
+}));
+
+test('Esc with nothing sending, waiting or keyed changes no setting: the APRS beacon stays as it is', () => on('psk', async (w, R) => {
+  R.values[0x4220] = 10; await w.go(3000);
+  const seen = []; const handle = R.handle; R.handle = x => { seen.push([w.O.NAMES[x.type], x.f.item, x.f.value]); handle(x); };
+  w.app.esc(); await w.go(1000);
+  assert.equal(R.values[0x4220], 10); assert.deepEqual(seen.filter(x => x[0].startsWith('SET_')), []); assert.equal(w.line(), '');
+  w.press.aprs(); await w.go(500); w.app.esc(); await w.go(500); assert.equal(R.values[0x4220], 5, 'just switched on, no packet yet: nothing sends');
 }));
 
 test('CW: the link or control gone, the button lets go; with no link a Stop does not say it was sent', () => on('cw', async (w, R) => {
@@ -426,13 +477,12 @@ async function order(seed, bad) {
   };
   const calm = () => now() >= R.deafTill && !R.inbox.length && w.s.connected && !R.lose && !R.loseIn;
   // as the clock runs: on the air for 1.5 s with no stop on the button, or the page's own
-  // send called "keyed elsewhere"; idle for 6 s with one (but for CW: a word the
-  // radio refused, out of CW, still counts as queued on the page until a Stop); a send older than a Stop still held 2 s
-  // after the radio could read it
+  // send called "keyed elsewhere"; idle for 6 s with one; a send older than a Stop still held 2 s after the radio could
+  // read it
   w.watch = () => {
     const c = w.hub.current();
     if (R.tx && calm() && !(c && (c.stoppable || c.id === 'ptt') && !(c.id === 'remote' && ['ft8', 'js8', 'dt', 'ol', 'cw'].includes(R.tx.by) && R.tx.port === 'A'))) { if (bare === null) bare = now(); if (now() - bare === 1500) bad('on the air by ' + R.tx.by + ' (' + R.tx.port + '), the button says "' + w.label() + '"'); } else bare = null;
-    if (!R.tx && !R.live().length && calm() && w.hub.sending()) { if (idle === null) idle = now(); if (now() - idle === 6000 && !lossy && w.hub.current().id !== 'cw') bad('shows ' + w.label() + ', the radio is idle'); } else idle = null;
+    if (!R.tx && !R.live().length && calm() && w.hub.sending()) { if (idle === null) idle = now(); if (now() - idle === 6000 && !lossy) bad('shows ' + w.label() + ', the radio is idle'); } else idle = null;
     left = left.filter(s => {
       if (!calm()) { s.at = now(); return true; }
       if (now() - s.at < 2000) return true;
@@ -440,14 +490,19 @@ async function order(seed, bad) {
       return false;
     });
   };
-  // what a Stop must end: all the radio holds, but for what it had not yet shown (TX_STATE) of another link's, and a CW
-  // beacon it calls busy; A-CALL's pause between two calls shows nothing either
-  const mustEnd = () => R.live().filter(s => mine(s) || w.hub.radioKeyed || (s.k === 'acall' && w.s.keyJustSent && w.s.keyJustSent())).map(s => s.id);
+  // what a Stop must end: all the radio holds, but for what it had not yet shown (TX_STATE) of another link's PSK, RTTY or
+  // Olivia, and another link's CW beacon, which it calls busy. A-CALL's pause between two calls shows nothing, and ends too
+  const mustEnd = () => R.live().filter(s => mine(s) || w.hub.radioKeyed || s.k === 'acall' || s.k === 'cw').map(s => s.id);
+  // whether the page knows of something this Stop ends: then the APRS beacon goes off with it, else nothing is set
+  const ends = () => w.hub.radioKeyed || w.hub.sending() || w.s.starts.length > 0;
+  const idles = () => !R.tx && !R.live().length && !ends() && !w.s.keyJustSent() && !w.s.keep.held;
   const mine = s => s.port === 'A';
   const stop = async how => {
     stops++; check();
-    const live = open(), ids = mustEnd(), label = w.label(), from = w.log.length;
+    const live = open(), ids = mustEnd(), label = w.label(), from = w.log.length, idle = idles(), end = ends(), had = R.inbox.length, set = () => R.inbox.slice(had).some(x => x.type === w.T.SET_VALUE && x.f.item === 0x4220 && !x.f.value);
     if (how < 0.5 && w.hub.sending()) w.app.button(); else w.app.esc();
+    if (idle && set()) bad('a Stop with nothing to end switched the APRS beacon off');
+    if (end && w.s.access === w.O.Access.CONTROL && !set()) bad('a Stop left the APRS beacon as it was');
     mark('a Stop', from);
     const sent = w.log.slice(from).filter(e => e.k === 'frame' && e.stop).map(e => e.stop);
     for (const k of live) if (!sent.includes(k) && !(k === '2' && sent.includes('3'))) bad('a Stop sent no stop for ' + k);
@@ -495,11 +550,11 @@ async function order(seed, bad) {
   if (w.reqs.some(q => !q.end && now() - q.t > 2000)) bad('a request never ended');   // a form's pieces go on
   if (last) for (const q of w.reqs) if (q.start && q.end === 'back' && q.op > Math.max(last.op, w.soft === undefined ? -1 : w.soft)) bad('a start pressed after the last Stop was taken back: ' + q.start);
   // one more Stop, answered, always ends at an idle radio and an idle button, and nothing goes out by itself after it
-  const ids = mustEnd();
+  const ids = mustEnd(), end = ends();
   w.app.esc(); await quiet(2500);
   for (const s of R.live()) if (ids.includes(s.id)) bad('the radio sends after the last Stop: ' + s.k);
   if (w.hub.sending() && !R.tx) bad('still shows ' + w.label() + ' after the last Stop');
-  if (R.control && (R.values[0x4220] || R.auto)) bad('the last Stop left ' + (R.auto ? 'automatic replies' : 'the APRS beacon') + ' on');
+  if (R.control && ((end && R.values[0x4220]) || R.auto)) bad('the last Stop left ' + (R.auto ? 'automatic replies' : 'the APRS beacon') + ' on');
   return stops;
 }
 
