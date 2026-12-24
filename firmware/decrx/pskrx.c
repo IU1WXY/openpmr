@@ -384,7 +384,8 @@ static void search(struct pskrx *d)
     if (at > half) at = half;
     if (at < -half) at = -half;
     if (pskrx_dcd(d) && d->pw[at + half] > 0.5f * pk) return;
-    if (reads && d->held && d->q > SURE_TIME && fabsf(f - d->f) > 0.75f * rate(d) / (float)PSKRX_SPS) return;   /* it reads well: a stronger one beside it is not followed */
+    /* it reads well: a stronger one beside it, farther from the dial, is not followed; from a steady carrier it goes to any */
+    if (reads && d->held && d->crun < 32u && d->q > SURE_TIME && fabsf(f - d->f) > 0.75f * rate(d) / (float)PSKRX_SPS && fabsf(f - d->f0) > fabsf(d->f - d->f0)) return;
     /* a signal 15.6 Hz off reads as a clean one, its bits the other way, until the search has seen it: gone back over whole */
     const bool near = fabsf(f - d->f) < 0.25f * rate(d) / (float)PSKRX_SPS;       /* under a quarter turn a symbol: its bits were read right */
     /* the averages still have the line where the dial had it: the loops are closer. Only one in this block, a half turn off, is right */
