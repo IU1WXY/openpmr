@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * The AFSK demodulator's sensitivity: 1200 Bd APRS frames through white noise
- * at a range of levels, flat and with 6 dB of twist either way, decoded at the
+ * at a range of levels, flat, with 6 dB of twist either way, both tones 20 Hz
+ * high or low, and the sender's clock 50 or 100 ppm off, decoded at the
  * radio's packet rate (12 kHz: FM audio at 48 kHz decimated by 4 in decrx,
  * DECRX_FS_SSB). Prints frames decoded of N a cell, duplicates and false
  * frames. Not in the test suite: make afsk-bench. Arguments: frames a cell
@@ -48,8 +49,9 @@ static void on_frame(void *ctx, const uint8_t *p, size_t n)
     else g->bad++;
 }
 
-enum cond { C_FLAT, C_TWIST_HI, C_TWIST_LO, C_N };
-static const char *cond_name[C_N] = { "flat", "high tone -6 dB (de-emphasis)", "high tone +6 dB (pre-emphasis)" };
+enum cond { C_FLAT, C_TWIST_HI, C_TWIST_LO, C_OFF_UP, C_OFF_DN, C_CLK50, C_CLK100, C_N };
+static const char *cond_name[C_N] = { "flat", "high tone -6 dB (de-emphasis)", "high tone +6 dB (pre-emphasis)",
+    "tones +20 Hz", "tones -20 Hz", "clock +50 ppm", "clock +100 ppm" };
 
 static float sbuf[1 << 14];
 static uint8_t lvb[HDLC_TX_BITS(AX25_FRAME_MAX, 64, 4) / 8 + 1];
@@ -63,8 +65,8 @@ static void rx_feed(struct afsk_demod *d, struct hdlc_multi *h, float x)
 
 static void rx_init(struct afsk_demod *d, struct hdlc_multi *h, const struct afsk_cfg *c, hdlc_frame_cb cb, void *ctx)
 {
-    afsk_demod_init(d, c); afsk_demod_slicers(d, AFSK_SLICERS);
-    hdlc_multi_init(h, AFSK_SLICERS, (uint32_t)(HDLC_MULTI_BITS * c->fs / c->baud), cb, ctx);
+    static struct afsk_fir f;
+    hdlc_multi_init(h, afsk_demod_packet(d, &f, c), (uint32_t)(HDLC_MULTI_BITS * c->fs / c->baud), cb, ctx);
 }
 
 static int run_cell(float fs, enum cond c, float snr_db, int nframes, struct got *g)
@@ -73,7 +75,11 @@ static int run_cell(float fs, enum cond c, float snr_db, int nframes, struct got
     struct afsk_demod d; struct afsk_mod m; struct hdlc_multi h;
     memset(g, 0, sizeof *g); g->want = nframes;
     rng = 0x9E3779B97F4A7C15ull ^ ((uint64_t)c << 40) ^ (uint64_t)(int)(snr_db * 10.0f); have = 0;
-    rx_init(&d, &h, &cfg, on_frame, g); afsk_mod_init(&m, &cfg, 1.0f);
+    rx_init(&d, &h, &cfg, on_frame, g);
+    float hz = c == C_OFF_UP ? 20.0f : c == C_OFF_DN ? -20.0f : 0.0f;
+    float ppm = c == C_CLK50 ? 50.0f : c == C_CLK100 ? 100.0f : 0.0f, k1 = 1.0f + ppm * 1e-6f;
+    cfg.mark_hz = (cfg.mark_hz + hz) * k1; cfg.space_hz = (cfg.space_hz + hz) * k1; cfg.baud *= k1;
+    afsk_mod_init(&m, &cfg, 1.0f);
     if (c == C_TWIST_HI) afsk_mod_twist(&m, 1.0f, 0.5f);
     if (c == C_TWIST_LO) afsk_mod_twist(&m, 0.5f, 1.0f);
     /* SNR in 3 kHz, for a tone of amplitude 1 (power 0.5) */
@@ -114,20 +120,24 @@ int main(int argc, char **argv)
     if (n < 1 || n > NMAX || fs < 4800.0f) { fprintf(stderr, "usage: bench_afsk [frames 1..%d] [fs]\n", NMAX); return 2; }
     printf("1200 Bd at %.0f Hz, %d frames a cell, SNR in 3 kHz\n| condition |", (double)fs, n);
     for (size_t s = 0; s < NSNR; s++) printf(" %.0f dB |", (double)SNR[s]);
-    printf(" total |\n|---|");
-    for (size_t s = 0; s <= NSNR; s++) printf("---|");
+    printf(" total | half |\n|---|");
+    for (size_t s = 0; s <= NSNR + 1; s++) printf("---|");
     printf("\n");
     int dups = 0, bads = 0;
     for (int c = 0; c < C_N; c++) {
-        int tot = 0;
+        int tot = 0, last = n;
+        float half = 0.0f;                  /* where half are right, between two levels */
         printf("| %s |", cond_name[c]);
         for (size_t s = 0; s < NSNR; s++) {
             static struct got g;
             int ok = run_cell(fs, (enum cond)c, SNR[s], n, &g);
             tot += ok; dups += g.dup; bads += g.bad;
             printf(" %d |", ok);
+            if (half == 0.0f && s && 2 * ok < n)
+                half = SNR[s] + (SNR[s - 1] - SNR[s]) * (0.5f * (float)n - (float)ok) / (float)(last - ok);
+            last = ok;
         }
-        printf(" %d |\n", tot);
+        printf(" %d | %.2f |\n", tot, (double)half);
         fflush(stdout);
     }
     printf("duplicates %d, false frames %d\n", dups, bads);

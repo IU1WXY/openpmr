@@ -257,8 +257,8 @@ static void rx_feed(struct afsk_demod *d, struct hdlc_multi *h, float x)
 
 static void rx_init(struct afsk_demod *d, struct hdlc_multi *h, const struct afsk_cfg *c, hdlc_frame_cb cb, void *ctx)
 {
-    afsk_demod_init(d, c); afsk_demod_slicers(d, AFSK_SLICERS);
-    hdlc_multi_init(h, AFSK_SLICERS, (uint32_t)(HDLC_MULTI_BITS * c->fs / c->baud), cb, ctx);
+    static struct afsk_fir f;
+    hdlc_multi_init(h, afsk_demod_packet(d, &f, c), (uint32_t)(HDLC_MULTI_BITS * c->fs / c->baud), cb, ctx);
 }
 
 /* three deframers given one frame a few bits apart: one delivery; the frame
@@ -339,6 +339,21 @@ static int run_cell(const struct prof *p, enum cond c, float snr_db, int nframes
     return ok;
 }
 
+/* weak 1200 Bd frames at the radio's rate, level and with 6 dB of twist: three
+ * slicers without the filters get 65, 8 and 16 of 100 */
+static void test_weak(const struct prof *p)
+{
+    static const struct { enum cond c; float snr; int least; } W[] = {
+        { C_FLAT, 7.0f, 80 }, { C_TWIST_HI, 10.0f, 50 }, { C_TWIST_LO, 10.0f, 60 } };
+    for (size_t i = 0; i < sizeof W / sizeof W[0]; i++) {
+        rng = 0x9E3779B97F4A7C15ull + i;
+        int bad = 0, ok = run_cell(p, W[i].c, W[i].snr, 100, &bad);
+        printf("  %s %s at %.0f dB: %d/100\n", p->name, cond_name[W[i].c], (double)W[i].snr, ok);
+        CHECK(ok >= W[i].least && bad == 0, "weak %s: %d of 100, want %d; %d false or twice", cond_name[W[i].c], ok, W[i].least, bad);
+    }
+    rng = 0x9E3779B97F4A7C15ull;
+}
+
 /* seconds of noise (kind 0), silence (1) or random AFSK (2): FCS passes */
 static int run_garbage(const struct prof *p, int kind, double seconds)
 {
@@ -406,6 +421,7 @@ int main(int argc, char **argv)
     test_aprs();
     printf("packet units: %d failed\n", fails);
 
+    test_weak(&P[0]);
     /* clean channel, every condition: every frame */
     for (size_t pi = 0; pi < 4; pi++)
         for (int c = 0; c < C_N; c++) {

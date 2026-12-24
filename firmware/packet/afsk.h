@@ -15,8 +15,13 @@
  * offset tone pair moves both) and a bit clock (a phase accumulator nudged at
  * each transition) samples mid-bit. Output: NRZI-decoded data bits for the HDLC deframer.
  *
+ * The packet receiver at 1200 baud (afsk_demod_packet) puts a band-pass ahead of
+ * the mixers and takes a root-raised-cosine filter for the low pass, as the note's
+ * author does in Dire Wolf; the filter lengths are Dire Wolf's, the code is not.
+ *
  * Several slicers can share the one pair of tone detectors, each with its own
- * weight on the lower tone (level, lower tone +3 dB, -3 dB), its own tracked
+ * weight on the lower tone (9 with the filters, -6 to +6 dB in steps of 1.5 dB;
+ * 3 without, level and +-3 dB), its own tracked
  * levels and its own bit clock; each feeds its own deframer, and the
  * deframers' copies of one frame are dropped (hdlc_multi in ax25.h). The
  * slicer whose weight undoes the audio's twist sees the tones level.
@@ -43,10 +48,8 @@ struct afsk_cfg {
 void afsk_cfg_bell202(struct afsk_cfg *c, float fs);   /* 1200 baud, 1200/2200 Hz */
 void afsk_cfg_hf300(struct afsk_cfg *c, float fs);     /* 300 baud, 1600/1800 Hz */
 
-#define AFSK_SLICERS_MAX 3
-#ifndef AFSK_SLICERS
-#define AFSK_SLICERS AFSK_SLICERS_MAX       /* how many the packet receiver runs */
-#endif
+#define AFSK_SLICERS_MAX 9                  /* what the packet receiver runs with the filters below */
+#define AFSK_SLICERS_PLAIN 3                /* and without them */
 
 struct afsk_slicer {
     float g;                                /* weight on the lower tone */
@@ -55,11 +58,26 @@ struct afsk_slicer {
     uint8_t level, bit_level, sampled;
 };
 
+/* the packet receiver's filters: a band-pass over both tones before the mixers,
+ * and a root-raised-cosine low pass on each mixer's I and Q in place of the
+ * Butterworth section. Up to 10 samples a bit (1200 baud at 12 kHz); the caller's
+ * RAM. The histories run forward and move back every AFSK_FIR_RUN samples. */
+#define AFSK_BP_MAX  81
+#define AFSK_RRC_MAX 29
+#define AFSK_FIR_RUN 16
+struct afsk_fir {
+    float bp[AFSK_BP_MAX], rrc[AFSK_RRC_MAX];                /* both symmetric */
+    float x[AFSK_BP_MAX + AFSK_FIR_RUN - 1];
+    float iq[AFSK_RRC_MAX + AFSK_FIR_RUN - 1][4];            /* lower tone I, Q, higher tone I, Q */
+    uint8_t nbp, nrrc, at;
+};
+
 struct afsk_demod {
     float rot_re[2], rot_im[2];             /* tone mixers: [0] the lower tone, [1] the higher */
     float osc_re[2], osc_im[2];
     float lp[5], z[2][2][2];                /* tone low pass; z[tone][I/Q] */
     float step, gain;                       /* bit clock */
+    struct afsk_fir *fir;                   /* NULL: the Butterworth low pass */
     uint8_t n;                              /* slicers in use, 1 after init */
     struct afsk_slicer s[AFSK_SLICERS_MAX];
 };
@@ -67,6 +85,10 @@ struct afsk_demod {
 bool afsk_demod_init(struct afsk_demod *d, const struct afsk_cfg *c);
 /* use n slicers (1 to AFSK_SLICERS_MAX) */
 bool afsk_demod_slicers(struct afsk_demod *d, unsigned n);
+/* init for the packet receiver: the filters in f and AFSK_SLICERS_MAX slicers, or
+ * AFSK_SLICERS_PLAIN and no filters where a bit is longer than they hold (or f is
+ * NULL). f stays the demodulator's. The slicers in use, or 0 on a bad cfg */
+unsigned afsk_demod_packet(struct afsk_demod *d, struct afsk_fir *f, const struct afsk_cfg *c);
 /* one audio sample in; -1, or slicer 0's data bit (0 or 1) after NRZI */
 int  afsk_demod_feed(struct afsk_demod *d, float x);
 /* one audio sample in; bits[k] is -1 or slicer k's data bit; returns n */

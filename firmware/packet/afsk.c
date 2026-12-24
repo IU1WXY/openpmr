@@ -51,16 +51,12 @@ static bool cfg_ok(const struct afsk_cfg *c)
            top < 0.45f * c->fs;
 }
 
-/* the slicers' weights on the lower tone: level, then +3 dB (the lower tone
- * weak, pre-emphasised audio) and -3 dB (de-emphasised audio); +6 and -6 dB
- * lost clean frames with 6 dB of twist (docs/reports/afsk-sens.md) */
-#ifndef AFSK_G1
-#define AFSK_G1 1.41421356f
-#endif
-#ifndef AFSK_G2
-#define AFSK_G2 0.70710678f
-#endif
-static const float slicer_g[AFSK_SLICERS_MAX] = { 1.0f, AFSK_G1, AFSK_G2 };
+/* the slicers' weights on the lower tone, above 1 for a weak lower tone (pre-
+ * emphasised audio). The first three, level and +-3 dB, run without the filters:
+ * there +-6 dB in their place lost clean frames (docs/reports/afsk-sens.md). All
+ * nine run with them (docs/reports/aprs-better.md) */
+static const float slicer_g[AFSK_SLICERS_MAX] = { 1.0f, 1.41421356f, 0.70710678f,
+    1.18850223f, 0.84139514f, 1.67880402f, 0.59566214f, 2.0f, 0.5f };
 
 bool afsk_demod_init(struct afsk_demod *d, const struct afsk_cfg *c)
 {
@@ -91,17 +87,109 @@ bool afsk_demod_slicers(struct afsk_demod *d, unsigned n)
     return true;
 }
 
-/* one tone's amplitude: mixed to 0 Hz, low-passed, |I + jQ| */
-static inline float tone(struct afsk_demod *d, int t, float x)
+/* the band-pass: both tones and BP_EDGE of the baud rate past each, cut off
+ * square after BP_BITS bits. The tone low pass: a root-raised cosine */
+#ifndef BP_BITS
+#define BP_BITS 8.0f
+#endif
+#ifndef BP_EDGE
+#define BP_EDGE 0.155f
+#endif
+#ifndef RRC_BITS
+#define RRC_BITS 2.8f
+#endif
+#ifndef RRC_ROLL
+#define RRC_ROLL 0.2f
+#endif
+
+static float rrc_at(float t, float a)                   /* t in bits */
 {
-    float i = x * d->osc_re[t], q = x * d->osc_im[t];
+    float u = 4.0f * a * t;
+    if (fabsf(t) < 1e-4f) return 1.0f - a + 4.0f * a / PK_PI;
+    if (fabsf(fabsf(u) - 1.0f) < 1e-3f)
+        return a * 0.70710678f * ((1.0f + 2.0f / PK_PI) * sinf(PK_PI / (4.0f * a)) +
+                                  (1.0f - 2.0f / PK_PI) * cosf(PK_PI / (4.0f * a)));
+    return (sinf(PK_PI * t * (1.0f - a)) + u * cosf(PK_PI * t * (1.0f + a))) / (PK_PI * t * (1.0f - u * u));
+}
+
+static bool fir_design(struct afsk_fir *f, const struct afsk_cfg *c)
+{
+    float sps = c->fs / c->baud;
+    int nb = (int)(BP_BITS * sps + 0.01f) | 1, nr = (int)(RRC_BITS * sps + 0.01f) | 1;
+    if (sps > 64.0f || nb > AFSK_BP_MAX || nr > AFSK_RRC_MAX) return false;
+    memset(f, 0, sizeof *f);
+    f->nbp = (uint8_t)nb; f->nrrc = (uint8_t)nr;
+    float lo = fminf(c->mark_hz, c->space_hz) - BP_EDGE * c->baud, hi = fmaxf(c->mark_hz, c->space_hz) + BP_EDGE * c->baud;
+    float mid = PK_PI * (lo + hi) / c->fs, half = PK_PI * (hi - lo) / c->fs, sum = 0.0f;
+    for (int i = 0; i < nb; i++) {                      /* a low pass of half the width, moved up to mid */
+        float k = (float)(i - nb / 2), v = i == nb / 2 ? half : sinf(half * k) / k;
+        f->bp[i] = v * cosf(mid * k);
+        sum += f->bp[i] * cosf(mid * k);
+    }
+    for (int i = 0; i < nb; i++) f->bp[i] /= sum;
+    sum = 0.0f;
+    for (int i = 0; i < nr; i++) sum += f->rrc[i] = rrc_at((float)(i - nr / 2) / sps, RRC_ROLL);
+    for (int i = 0; i < nr; i++) f->rrc[i] /= sum;
+    return true;
+}
+
+unsigned afsk_demod_packet(struct afsk_demod *d, struct afsk_fir *f, const struct afsk_cfg *c)
+{
+    if (!afsk_demod_init(d, c)) return 0;
+    d->n = AFSK_SLICERS_PLAIN;
+    if (f && fir_design(f, c)) { d->fir = f; d->n = AFSK_SLICERS_MAX; }
+    return d->n;
+}
+
+/* the next value of a tone's mixer */
+static inline void osc_step(struct afsk_demod *d, int t)
+{
     float re = d->osc_re[t] * d->rot_re[t] - d->osc_im[t] * d->rot_im[t];
     float im = d->osc_re[t] * d->rot_im[t] + d->osc_im[t] * d->rot_re[t];
     float g = 1.5f - 0.5f * (re * re + im * im);      /* keeps the phasor on the unit circle */
     d->osc_re[t] = re * g; d->osc_im[t] = im * g;
+}
+
+/* both tones' amplitudes through the filters */
+static void tones_fir(struct afsk_demod *d, float x, float *a)
+{
+    struct afsk_fir *f = d->fir;
+    const int nb = f->nbp, nr = f->nrrc, at = f->at;
+    f->x[at + nb - 1] = x;
+    const float *h = f->x + at;
+    float y = 0.0f;
+    for (int k = 0; k < nb; k++) y += f->bp[k] * h[k];
+    float (*z)[4] = f->iq + at, s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+    z[nr - 1][0] = y * d->osc_re[0]; z[nr - 1][1] = y * d->osc_im[0];
+    z[nr - 1][2] = y * d->osc_re[1]; z[nr - 1][3] = y * d->osc_im[1];
+    osc_step(d, 0); osc_step(d, 1);
+    for (int k = 0; k < nr; k++) {
+        const float c = f->rrc[k];
+        s0 += c * z[k][0]; s1 += c * z[k][1]; s2 += c * z[k][2]; s3 += c * z[k][3];
+    }
+    a[0] = sqrtf(s0 * s0 + s1 * s1);
+    a[1] = sqrtf(s2 * s2 + s3 * s3);
+    if (++f->at == AFSK_FIR_RUN) {
+        memmove(f->x, f->x + AFSK_FIR_RUN, (size_t)(nb - 1) * sizeof f->x[0]);
+        memmove(f->iq, f->iq + AFSK_FIR_RUN, (size_t)(nr - 1) * sizeof f->iq[0]);
+        f->at = 0;
+    }
+}
+
+/* one tone's amplitude: mixed to 0 Hz, low-passed, |I + jQ| */
+static inline float tone(struct afsk_demod *d, int t, float x)
+{
+    float i = x * d->osc_re[t], q = x * d->osc_im[t];
+    osc_step(d, t);
     i = bq(d->lp, d->z[t][0], i);
     q = bq(d->lp, d->z[t][1], q);
     return sqrtf(i * i + q * q);
+}
+
+static inline void tones(struct afsk_demod *d, float x, float *a)
+{
+    if (d->fir) { tones_fir(d, x, a); return; }
+    a[0] = tone(d, 0, x); a[1] = tone(d, 1, x);
 }
 
 static int slice(const struct afsk_demod *d, struct afsk_slicer *s, float a0, float a1)
@@ -160,14 +248,16 @@ static int slice(const struct afsk_demod *d, struct afsk_slicer *s, float a0, fl
 
 int afsk_demod_feed(struct afsk_demod *d, float x)
 {
-    float a0 = tone(d, 0, x), a1 = tone(d, 1, x);
-    return slice(d, &d->s[0], a0, a1);
+    float a[2];
+    tones(d, x, a);
+    return slice(d, &d->s[0], a[0], a[1]);
 }
 
 unsigned afsk_demod_feed_n(struct afsk_demod *d, float x, int *bits)
 {
-    float a0 = tone(d, 0, x), a1 = tone(d, 1, x);
-    for (unsigned k = 0; k < d->n; k++) bits[k] = slice(d, &d->s[k], a0, a1);
+    float a[2];
+    tones(d, x, a);
+    for (unsigned k = 0; k < d->n; k++) bits[k] = slice(d, &d->s[k], a[0], a[1]);
     return d->n;
 }
 
