@@ -206,11 +206,12 @@ test('page, NBEMS: a form sent again after a Stop is whole, whatever the first o
   const first = p.w.sent(c.type, c.start)[0];
   p.hub.stop(); c.press(p); await settle();
   p.w.push(T.TEXT_STATE, { target: 3, queued: 126, room: 0, wpm: 0 }, first.seq); await settle();   // the first piece's late answer
-  const again = p.w.sent(c.type, c.start)[1];
-  assert.equal(again.f.text, first.f.text);
-  p.w.push(T.TEXT_STATE, { target: 3, queued: 0, room: 126, wpm: 0 }, again.seq); await settle();
-  assert.match(p.w.sent(c.type, c.start)[2].f.text, /./);
-  assert.notEqual(p.w.sent(c.type, c.start)[2].f.text, first.f.text, 'the second form goes on where it was');
+  p.w.push(T.ACCESS, { access: O.Access.CONTROL, reason: 0 });   // the page draws its count again
+  assert.match(p.$('nbems-why').textContent, /^Sending: 0 of 159 /);
+  for (let n = 1; p.w.sent(c.type, c.start)[n]; n++) { p.w.push(T.TEXT_STATE, room(3), p.w.sent(c.type, c.start)[n].seq); await settle(); }
+  const all = p.$('nbems-preview').textContent;
+  assert.ok(all.length > 126, 'more than one piece');
+  assert.equal(p.w.sent(c.type, c.start).slice(1).map(x => x.f.text).join(''), all);
 });
 
 test('page, SSTV: a refusal of the picture stopped first does not drop the one armed after it', async () => {
@@ -219,6 +220,33 @@ test('page, SSTV: a refusal of the picture stopped first does not drop the one a
   p.w.error(p.w.sent(c.type, c.start)[0]); await settle();
   p.w.push(T.SSTV_TX, c.on[1], p.w.sent(c.type, c.start)[1].seq); await settle();
   assert.ok(p.w.sent(T.SSTV_PUT).length > 0, 'its rows go out');
+});
+
+test('page, NBEMS: one Stop is one clear, though its text goes by the RTTY and PSK target', async () => {
+  const c = PAGES.nbems, p = await connect(c);
+  c.press(p); await settle();
+  const r = p.hub.stop();
+  assert.equal(p.w.sent(c.type, c.stop).length, 1);
+  assert.equal([...r.sent, ...r.stopped, ...r.failed].join(), 'nbems');
+});
+
+test('page, NBEMS: a piece taken back as control is given back reads as stopped', async () => {
+  const c = PAGES.nbems, p = await connect(c), done = p.w.slow();
+  c.press(p); await settle(); p.w.s.giveControl(); await settle();
+  assert.match(p.$('nbems-why').textContent, c.says);
+  await done();
+  assert.equal(p.w.sent(c.type, c.start).length, 0);
+});
+
+test('page, JS8: an idle report from before the start does not confirm its stop', async () => {
+  const c = PAGES.js8, p = await connect(c);
+  c.press(p); await settle(); p.hub.stop(); p.hub.take();
+  p.w.push(c.off[0], c.off[1]); await settle();   // sent before the radio read the start
+  assert.equal(p.hub.take(), '');
+  p.w.push(c.on[0], c.on[1], p.w.sent(c.type, c.start)[0].seq); await settle();
+  assert.equal(p.hub.sending(), true);
+  p.w.push(c.off[0], c.off[1]); await settle();
+  assert.equal(p.hub.take(), 'Stopped JS8.');
 });
 
 test('page, NBEMS: control lost ends the form; control again does not go on with it', async () => {
