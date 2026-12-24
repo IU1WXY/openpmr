@@ -1875,6 +1875,23 @@ build/test_smeter_loop: test/test_smeter_loop.c $(UID_SRC) | build
 	awk '/\/\/ find corresponding signal level/{p=1} p{print} p&&/nothing to do here/{q=1} q&&/^[ \t]*}[ \t]*$$/{exit}' $(UID_SRC) > build/smeter_loop.c
 	$(CC) $(CFLAGS) -DSMT_TAB='"$(abspath build/smeter_tab.c)"' -DSMT_LOOP='"$(abspath build/smeter_loop.c)"' test/test_smeter_loop.c -o $@
 
+# usb-keyed: the main loop's call to the USB-A port's host, cut from ui_driver.c, over ST's own host core
+USBHK_LIB = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Middlewares/ST/STM32_USB_Host_Library/Core)
+USBHK_CONF = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Inc/usbh_conf.h)
+USBHK_SRC = $(addprefix $(USBHK_LIB)/Src/,usbh_core.c usbh_ctlreq.c usbh_ioreq.c usbh_pipes.c)
+USBHK_T = $(if $(wildcard $(UID_SRC)),build/test_usbhost_keyed)
+test: run-usbhostkeyed
+.PHONY: run-usbhostkeyed
+run-usbhostkeyed: $(USBHK_T)
+	$(if $(USBHK_T),timeout 60 ./build/test_usbhost_keyed,@echo "usb host keyed: skipped, no $(UID_SRC)")
+build/test_usbhost_keyed: test/test_usbhost_keyed.c $(UID_SRC) $(USBHK_SRC) $(USBHK_CONF) | build
+	@mkdir -p build/usbhk
+	sed -e '/#include "stm32h7xx/d' -e '1i #include <stdint.h>' $(USBHK_CONF) > build/usbhk/usbh_conf.h
+	awk '/^static void UiDriver_UsbHost[(]void[)]$$/{p=1} p{print} p&&/^}/{exit}' $(UID_SRC) > build/usbhk/call.c
+	@grep -q 'MX_USB_HOST_Process()' build/usbhk/call.c || { echo "usb host keyed: UiDriver_UsbHost not found in ui_driver.c"; exit 1; }
+	@test "$$(grep -c 'MX_USB_HOST_Process();' $(UID_SRC))" = 1 || { echo "usb host keyed: another call to the host in ui_driver.c"; exit 1; }
+	$(CC) $(CFLAGS) -DPMR171_BOARD -D__IO=volatile -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough -Ibuild/usbhk -isystem $(USBHK_LIB)/Inc -DUSBHK_C='"$(abspath build/usbhk/call.c)"' test/test_usbhost_keyed.c $(USBHK_SRC) -o $@
+
 # small-fixes-1: Pmr171Nor_Snapshot's CFG1 put back, cut from the NOR glue, on a stubbed SPI2
 NORG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nor_glue.c
 NORSNAP_T = $(if $(wildcard $(NORG_SRC)),build/test_nor_snap)
