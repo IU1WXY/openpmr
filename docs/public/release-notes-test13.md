@@ -86,6 +86,7 @@ The tuner is off until you turn it on, and hasn't been tried on a radio. <!-- TX
 - The CW decoder reads strong stations. Before, one that came up after a quiet spell could be cut out as if it were static.
 - With Crypt on, the radio refuses CW, RTTY, PSK and Olivia text typed in the app, because it would go out unencrypted. <!-- TX -->
 - JS8's automatic replies go only to stations with a callsign, at most once in 5 minutes each. <!-- TX -->
+- A-CALL now sends in RTTY and PSK31 too. Any key, the paddle, PTT or an app's Stop ends the whole run. <!-- TX -->
 - FreeDV 1600 receives properly. Before, about a fifth of the bits came out wrong at any signal strength.
 
 ### Channels, settings and receive
@@ -165,6 +166,7 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 - The front panel's PTT key, PTT stopping a send, and the late CW keying. <!-- TX -->
 - VOX, power in watts, steps 26 to 30, the limits on heat and long sending, and TX off for a channel. <!-- TX -->
 - Sending JS8, from the radio or the app. <!-- TX -->
+- A-CALL in RTTY and PSK31, and the question for a program on Bluetooth. <!-- TX -->
 - Voice in SSB, listened to on another receiver. <!-- TX -->
 - The app's new layout, its server for other programs, and putting stock channels back.
 
