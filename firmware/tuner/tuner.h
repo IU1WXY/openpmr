@@ -267,6 +267,10 @@ uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-powe
 #define TUN_OUT_DW      50u
 #define TUN_OUT_MS      3000u    /* the carrier, at most (TXPR_OUT_HOLD_MS) */
 #define TUN_OUT_GAP_MS  2000u    /* before another */
+/* tune-outside-3: forward from here up gives this carrier an SWR: the meter's own floor (METERS_SWR_FWD_MIN_W), not
+ * TUN_MIN_CALC_W: about 5 W reads as little as 0.27 W on the stock's scale (40 m, 24 Dec 2026). Safe: this SWR only judges
+ * the match, the count of tries and the words. The trips take the meters' own SWR, and the radio's own tune its own floor */
+#define TUN_OUT_MIN_W   0.08f
 #define TUN_OUT_TRIES   3u       /* tune-outside-2: this many in a row without a match, whoever asked for them, */
 #define TUN_OUT_REST_MS 30000u   /* and the next waits this long; a match clears the count, and so does this long without one */
 /* the step measured for about 5 W on hz's band, and its power, 0.1 W: only on the board variant and power range it was read
@@ -315,6 +319,7 @@ uint32_t     tun_pattern(const tun_layout_t *lay, uint8_t side, uint8_t l_mask, 
 _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
 uint16_t     tun_swr_x100(float fwd_w, float rev_w);
+uint16_t     tun_out_swr_x100(float fwd_w, float rev_w);   /* the same from TUN_OUT_MIN_W up; 0 not read */
 const char  *tun_result_text(tun_result_t r);
 /* fix-133-12: a tune's end in words: "Bypassed: <reason>" when it ended with the relays at bypass (the
  * reason's own ": bypassed" dropped), else the reason's text.  Writes buf (n bytes) and returns it. */

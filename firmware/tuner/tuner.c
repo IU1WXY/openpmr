@@ -268,12 +268,22 @@ _Bool tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side, uint8_
     return 1;
 }
 
-uint16_t tun_swr_x100(float fwd_w, float rev_w)
+static uint16_t swr_ratio(float fwd_w, float rev_w)
 {
-    if (fwd_w < TUN_MIN_CALC_W || rev_w >= fwd_w) return TUN_SWR_INF;
+    if (rev_w >= fwd_w) return TUN_SWR_INF;
     if (rev_w < 0) rev_w = 0;
     float g = sqrtf(rev_w / fwd_w), s = (1.0f + g) / (1.0f - g) * 100.0f;
     return s >= 65000.0f ? (uint16_t)65000u : (uint16_t)(s + 0.5f);
+}
+
+uint16_t tun_swr_x100(float fwd_w, float rev_w)
+{
+    return fwd_w < TUN_MIN_CALC_W ? TUN_SWR_INF : swr_ratio(fwd_w, rev_w);
+}
+
+uint16_t tun_out_swr_x100(float fwd_w, float rev_w)
+{
+    return isfinite(fwd_w) && isfinite(rev_w) && fwd_w >= TUN_OUT_MIN_W ? swr_ratio(fwd_w, rev_w) : 0u;
 }
 
 /* Coarse level k of a bank of count combinations: 0, then geometric. */

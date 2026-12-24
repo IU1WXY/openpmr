@@ -325,6 +325,7 @@ static void t_volt_cal(void)
 
 int main(void)
 {
+    CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
     ts.voltmeter_calibrate = 100;
     swrm.sensor_null = 100;
     ts.power_level = 20;

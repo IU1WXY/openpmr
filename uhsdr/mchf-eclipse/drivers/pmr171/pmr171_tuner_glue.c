@@ -707,7 +707,7 @@ static const char *start_tune(uint32_t hz)
  * RadioManagement_Tune with every check of a tune; the SWR trip acts over 10 for those 3 s (txprotect's tune_out).
  * SysTick puts the TX pins and the bias low at 3 s (Pmr171Tuner_OutTick1ms); the tick below then unkeys. */
 _Static_assert(TUN_OUT_MS == TXPR_OUT_HOLD_MS, "the carrier's time and the raised trip's");
-static uint16_t out_swr, out_dw;           /* the last SWR read x 100, and the last watts read, 0.1 W; 0 none */
+static uint16_t out_swr, out_dw;           /* the carrier's last reading: SWR x 100, and watts, 0.1 W; 0 not read */
 static uint8_t  out_step_n, out_miss;      /* out_miss: carriers in a row that ended without a match */
 static uint32_t out_ask_ms, out_end_ms, out_hz;
 static char     out_text[64];
@@ -817,8 +817,8 @@ static uint16_t out_good(void)
 static void out_end(tun_result_t r)
 {
     if (out_st == OUT_KEYED) {
-        if (r != TUN_RES_UNKEYED)   /* keyed: a try, however it ended */
-            out_miss = out_swr != 0u && out_swr <= out_good() ? 0u : out_miss < TUN_OUT_TRIES ? (uint8_t)(out_miss + 1u) : out_miss;
+        if (r != TUN_RES_UNKEYED && out_swr != 0u)   /* keyed, and its SWR read: a try, however it ended */
+            out_miss = out_swr <= out_good() ? 0u : out_miss < TUN_OUT_TRIES ? (uint8_t)(out_miss + 1u) : out_miss;
         if (ts.tune)
             ts.tune = RadioManagement_Tune(false);
         ts.tune_power_level = saved_level;
@@ -926,17 +926,20 @@ static const char *out_tick(uint32_t ms, uint32_t hz, int tx, int keyed, int oth
         change_n++;
         return NULL;
     }
-    if (rd_new)
+    /* tune-outside-3: the last reading counts, one with no SWR in it too. Not after the carrier's end (a trip, or SysTick's
+     * cut before this pass): too little forward there says nothing about the match */
+    const _Bool done = HAL_GetTick() - out_cut_ms >= TUN_OUT_MS, on = keyed && !done;
+    if (rd_new && on)
         out_dw = !(rd_shown > 0.0f) ? 0u : rd_shown < 99.0f ? (uint16_t)(rd_shown * 10.0f + 0.5f) : 990u;
-    if (rd_new && rd_fwd >= TUN_MIN_CALC_W)   /* under it, or not a number: no SWR */
-        out_swr = last_swr = tun_swr_x100(rd_fwd, rd_rev);
+    const uint16_t swr = rd_new ? tun_out_swr_x100(rd_fwd, rd_rev) : 0u;
+    if (rd_new && (on || swr != 0u))
+        out_swr = last_swr = swr;
     if (!out_hz)
         out_hz = hz;
     if (!keyed) {   /* a trip, TX lock or the timer unkeyed it: the reason is theirs to show */
         out_end(TUN_RES_PROTECT);
         return NULL;
     }
-    const _Bool done = HAL_GetTick() - out_cut_ms >= TUN_OUT_MS;
     if (!done && !stop_req && !let_go && !ptt && hz == out_hz && !pmr171_tuner_on)
         return NULL;
     out_end(ptt ? TUN_RES_PTT : done ? TUN_RES_NONE : TUN_RES_STOP);
