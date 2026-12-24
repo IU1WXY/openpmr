@@ -12,6 +12,8 @@ static int fails;
 
 #define FS 12000.0
 #define FAR_MOST 0.1
+#define FADE_PSK 0.72
+#define FADE_RTTY 0.63
 #define PSK_TAIL 28                     /* of the bits gen_psk sends after the text */
 #define NMAX 3000000u
 static float sig[NMAX];
@@ -163,6 +165,22 @@ static double after(int kind, const char *t, double snr, int how, double *whole)
         run(kind, n);
         const char *q = NULL, *z = got; while ((z = strstr(z, t + l - 3))) q = z++;
         *whole += q ? 0.125 : 0; sum += (double)(q ? strlen(q + 3) : ngot > l ? ngot - l : 0) / 8;
+    }
+    return sum;
+}
+/* overs through a deep fading: the size goes from 1 to .06 and back 0.3 to 0.7 times a second. The share right, the mean of the runs; snr against the unfaded */
+static double fading(int kind, const char *t, double snr, int runs)
+{
+    double sum = 0;
+    for (int k = 0; k < runs; k++) {
+        rs = 500u + 41u * (uint32_t)k;
+        size_t n = kind == D_RTTY ? gen_rtty(t, 45.45, 170, false, true) : gen_psk(t, 1000, 0.3);
+        const double f0 = 0.3 + 0.4 * urand(), p = 6.28 * urand(), f1 = 0.1 + 0.3 * urand();
+        for (size_t i = 0; i < n; i++) sig[i] *= (float)((0.55 + 0.45 * sin(6.2832 * f0 * (double)i / FS + p)) * (0.8 + 0.2 * sin(6.2832 * f1 * (double)i / FS)));
+        memset(sig + n, 0, 48000 * sizeof sig[0]); n += 48000; add_noise(n, snr);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        run(kind, n); sum += score(t) / runs;
     }
     return sum;
 }
@@ -433,6 +451,15 @@ int main(void)
             printf("varicode against UHSDR's: %d codes, %d differ\n", seen, bad);
             CHECK(seen == 256 && bad == 0, "varicode: all 256 as UHSDR's");
         }
+    }
+    /* what is read in a fade waits, and is printed when the signal comes back */
+    {
+        static const char PL[] = "the radio here is running fine today with ten watts into a long wire up about thirty feet and the band seems open to the west name is sam weather cold with rain";
+        static const char RL[] = "THE RADIO HERE IS RUNNING FINE TODAY WITH TEN WATTS INTO A LONG WIRE UP ABOUT THIRTY FEET AND THE BAND SEEMS OPEN TO THE WEST NAME IS SAM WEATHER COLD WITH RAIN";
+        const double p = fading(D_PSK, PL, -2, 12), q = fading(D_RTTY, RL, 0, 12);
+        printf("deep fading: PSK31 at -2 dB %.3f, RTTY at 0 dB %.3f\n", p, q);
+        CHECK(p > FADE_PSK, "PSK31 in deep fading %.3f", p);
+        CHECK(q > FADE_RTTY, "RTTY in deep fading %.3f", q);
     }
     /* a sample that is no sound, or a second far over any level, never stops a decoder for good: 5 s later it reads */
     for (int kind = D_RTTY; kind <= D_PSK; kind++) for (int bad = 0; bad < 5; bad++) {

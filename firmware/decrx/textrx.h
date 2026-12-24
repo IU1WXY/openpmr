@@ -76,6 +76,7 @@ struct rttyrx_cfg {
 };
 #define RTTYRX_TBIT 12u                 /* ticks a bit, at most: 11 at 45.45 baud, 10 at 50 (500 Hz) */
 #define RTTYRX_RING 128u                /* ticks kept to weigh a character: over 7.5 bits */
+#define RTTYRX_WAIT 24u                 /* characters that may wait for a signal in doubt: over 3 s of them */
 #define RTTYRX_TRACE 512u               /* ticks kept to look back over: about 5 characters */
 struct rttyrx {
     textrx_char_cb out; void *user;
@@ -86,8 +87,9 @@ struct rttyrx {
     float box[RTTYRX_TBIT][4], sum[4], fresh[4]; uint8_t tbit, bp;   /* each tone summed over the last bit */
     float mpk, spk, nf;                 /* the tones' levels and the floor */
     float hav, lav;                     /* the stronger and the weaker tone, averaged */
-    bool sq, over;                      /* squelch open; shut because the signal ended */
-    float gone; uint32_t end;           /* how sure it is that the signal has gone; the tick it went at */
+    bool sq, over, doubt;               /* squelch open; the signal ended; or it may have been a fade */
+    float gone, seen; uint32_t end;     /* how sure it is that the signal has gone, or is back; the tick it went at */
+    uint8_t wait[RTTYRX_WAIT], wn;      /* the characters read since, while that is in doubt */
     float v[RTTYRX_RING], s[RTTYRX_RING];   /* mark (+) or space (-) of the bit ending at each tick; the best path's score to it */
     uint8_t rest[RTTYRX_RING];          /* the weaker tone over the stronger, 255 for equal */
     uint8_t how[RTTYRX_TRACE];          /* how the best path came to each tick: on a mark, or by a character (its code) */
@@ -114,6 +116,8 @@ bool rttytx_high(bool mark, bool lsb);
 #define PSKRX_FFT 256u                  /* the search's block: 1 s at PSK31 */
 #define PSKRX_BINS 206u                 /* its bins kept: 50 Hz each way */
 #define PSKRX_BACK 128u                 /* symbols kept to look back over */
+#define PSKRX_CLEAN 64u                 /* symbols whose cleanness is kept: a character's, when it is read */
+#define PSKRX_WAIT 24u                  /* characters that may wait for a signal in doubt: 3 bits each at the least, 64 bits */
 struct pskrx {
     textrx_char_cb out; void *user;
     float f0, f;                        /* the set frequency, the one the AFC holds */
@@ -129,7 +133,10 @@ struct pskrx {
     float pi, pq, lev;                  /* the last symbol; the symbols' size, squared */
     float ri, rq;                       /* the turn a symbol the signal still makes, doubled: what is left of the offset */
     float q;                            /* how clean the symbols are: 1 clean, 0.64 noise */
-    float part, gone; uint32_t end; bool over;   /* the turn's share of the size, averaged; how sure it is that the signal has gone; the symbol it went at; it has */
+    /* the turn's share of the size, averaged; how sure it is that the signal has gone, or is back; the least size that says so */
+    float part, gone, seen, was; uint32_t from, end, sure; bool live, over;   /* the symbols a signal started and went at, the one to print up to; there is one; it may have gone */
+    uint8_t clean[PSKRX_CLEAN];         /* each symbol's turn along none or a half, 255 all of it */
+    uint8_t wait[PSKRX_WAIT], w0, wn; uint16_t wat[PSKRX_WAIT];   /* the characters that wait, a ring; the bit each ended at */
     float x[16], s[PSKRX_BACK];         /* the last bits, 1 (+) or 0 (-), as heard; the best path's score to each */
     uint8_t how[PSKRX_BACK];            /* the character that ends there on the best path, 0 an idle bit, 1 a steady carrier */
     uint8_t run[PSKRX_BACK], crun; float carr;   /* the steady carrier's bits up to each; its score */

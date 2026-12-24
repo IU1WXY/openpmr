@@ -5,6 +5,7 @@
 /* a second and a half's averages, a symbol at a time */
 #define Q_RATE 0.02f                    /* how clean the symbols are */
 #define Q_PRINT 0.73f                   /* noise averages 0.64; a signal at the edge of reading 0.75 */
+#define SURE 0.93f                      /* a strong signal's */
 #define TIME_RATE 0.02f                 /* where the symbol's middle is */
 #define TURN_RATE 0.02f                 /* what the signal is off frequency */
 /* the end of an over: each symbol's turn (its part along none or a half) against its size, or the size of the symbols before
@@ -13,15 +14,25 @@
 #define END_RUN 2.0f
 #define END_SIZE 0.5f                   /* this much of the size of the symbols before, where the turn is unclear: a fade is no end */
 #define END_BITS 1u                     /* a character's last bits may come this long after it */
-#define END_WAIT 40u                    /* symbols: longer than a character waits */
-#define END_OPEN 0.76f
 #define END_AGAIN 0.62f                 /* q then starts from here, under noise's own */
+#define END_CLEAR 0.9f                  /* a character about the end is printed at once when its bits are this clean, */
+#define END_GOOD 0.5f                   /* or this share of a full bit's size */
+/* or was it a fade? What is read after the end waits; the turns' share of the size, summed as far as it runs over BACK_LEVEL,
+ * says at BACK_RUN that the signal is back (or q does, for another station), and it is printed. If not it is dropped */
+#define BACK_LEVEL 0.77f
+#define BACK_RUN 2.0f
+#define BACK_SIZE 0.15f                 /* a symbol under this share of the size before the end is no sign of it */
+#define BACK_OPEN 0.76f
+#define BACK_WAIT 96u                   /* symbols after the end: 3 s at PSK31 */
+#define START_LEVEL 0.85f               /* where a signal started, by the same sum: a character from before it is noise's */
+#define RELEASE 4u                      /* characters printed in one go: as many as four symbols can bring, and more */
 /* the best path: how late it is read, and what a rarer thing costs, in clear bits */
 #define LOOK_BACK 32u                   /* bits: 1 s at PSK31 */
 #define COST_PRINTED 0.4f               /* a capital, a figure or a sign against a small letter or a space */
 #define COST_OTHER 2.5f                 /* a control character or one over 126 */
 #define COST_IDLE 0.2f                  /* an idle bit */
 #define COST_CARRIER 5.0f               /* the start of a steady carrier */
+#define COST_AFTER 1.0f                 /* a character straight out of one, with no 00 between: the carrier's end read as p */
 
 const uint16_t pskrx_varicode[256] = {
 #include "varicode.inc"
@@ -114,18 +125,32 @@ static void sums(const struct pskrx *d, uint32_t n, unsigned from, float all[64]
     }
 }
 
-/* back along the path from bit n, and out with the characters up to bit old */
+/* back along the path from bit n: the characters up to bit old join those that wait; out with the ones the signal was there for */
 static void print(struct pskrx *d, uint32_t n, uint32_t old)
 {
-    uint32_t p = n; char out[12]; unsigned k = 0;
+    uint32_t p = n; uint8_t c[12]; uint32_t at[12]; unsigned k = 0;
     while ((int32_t)(p - d->done) > 0 && n - p < PSKRX_BACK - 16u) {
-        const uint8_t c = d->how[p % PSKRX_BACK];
-        if (c < 2u) { p -= c ? d->run[p % PSKRX_BACK] : 1u; continue; }
-        if (p <= old && k < sizeof out && (d->over ? (int32_t)(p - d->end) <= (int32_t)END_BITS : pskrx_dcd(d))) out[k++] = (char)c;
-        p -= (LEN[c] & 15u) + 2u;
+        const uint8_t h = d->how[p % PSKRX_BACK];
+        if (h < 2u) { p -= h ? d->run[p % PSKRX_BACK] : 1u; continue; }
+        if (p <= old && k < sizeof c) { at[k] = p; c[k++] = h; }
+        p -= (LEN[h] & 15u) + 2u;
     }
     d->done = old;
-    while (k) d->out(d->user, out[--k]);
+    if (!d->over) d->sure = d->end + END_BITS;
+    while (k) {
+        const uint32_t e = at[--k], l = (LEN[c[k]] & 15u) + 2u; const bool in = (int32_t)(e - d->end) <= (int32_t)END_BITS;
+        if ((!d->live && !in) || (int32_t)(e + 2u - l - d->from) <= 0) continue;
+        if (d->over && in) {
+            unsigned clean = 0; for (uint32_t b = e - l + 1u; b != e + 1u; b++) clean += d->clean[b % PSKRX_CLEAN];
+            if ((float)clean > 255.0f * END_CLEAR * (float)l || d->s[e % PSKRX_BACK] - d->s[(e - l) % PSKRX_BACK] > END_GOOD * (float)l) d->sure = e;
+        }
+        if (d->wn >= PSKRX_WAIT) continue;
+        const unsigned w = (d->w0 + d->wn++) % PSKRX_WAIT; d->wait[w] = c[k]; d->wat[w] = (uint16_t)e;
+    }
+    for (unsigned i = 0; i < RELEASE && d->wn && (int16_t)(d->wat[d->w0] - (uint16_t)d->sure) <= 0; i++) {
+        const char o = (char)d->wait[d->w0]; d->w0 = (uint8_t)((d->w0 + 1u) % PSKRX_WAIT); d->wn--;
+        d->out(d->user, o);
+    }
 }
 
 static void bit_step(struct pskrx *d)
@@ -139,7 +164,7 @@ static void bit_step(struct pskrx *d)
         if (n < 16u) return;
         /* what a character starts from, by its length and cost: LEN's index */
         const float last = X(0) + X(1); float start[48];
-        for (unsigned l = 0; l < 13u; l++) for (unsigned k = 0; k < 3u; k++) start[l + 16u * k] = S(l + 2u) - last - cost[k];
+        for (unsigned l = 0; l < 13u; l++) for (unsigned k = 0; k < 3u; k++) start[l + 16u * k] = S(l + 2u) - last - cost[k] - (d->how[(n - l - 2u) % PSKRX_BACK] == 1u ? COST_AFTER : 0.0f);
         float top = d->top; uint8_t how = d->best;
         for (unsigned c = a; c < b; c++) {
             const unsigned w = pskrx_varicode[c];
@@ -164,18 +189,27 @@ static void symbol(struct pskrx *d, float yi, float yq)
     d->pi = yi; d->pq = yq;
     d->q += Q_RATE * (fabsf(di) / mag - d->q);
     /* has the signal gone? q takes 2 s to say so; this takes less than a character waits, so noise's are not printed */
-    if (!pskrx_dcd(d)) { if (d->gone > 0.0f) d->over = true; d->gone = 0.0f; d->part = 0.85f; if (!d->over) d->end = d->n; }
-    /* q wavers about its limit after a short over: what came after the end stays unprinted until a signal is sure */
-    else if (d->over && (d->n - d->end < END_WAIT || d->q < END_OPEN)) d->gone = 0.0f;
-    else {
-        const float is = fabsf(di), part = is / (is > 0.9f * mag ? mag : fmaxf(mag, END_SIZE * d->lev + 1e-30f));
-        d->over = false;
+    const float is = fabsf(di), share = is / mag;
+    d->clean[d->n % PSKRX_CLEAN] = (uint8_t)(255.0f * share);
+    if (!d->live) {
+        d->seen = fmaxf(0.0f, d->seen + share - START_LEVEL);
+        if (d->seen <= 0.0f) d->from = d->n;
+        if (pskrx_dcd(d)) { d->live = true; d->end = d->n; d->gone = 0.0f; d->part = 0.85f; }
+    } else if (!d->over) {
+        const float part = share > 0.9f ? share : is / fmaxf(mag, END_SIZE * d->lev + 1e-30f);
         d->gone += END_LEVEL * d->part - part;
         d->part += Q_RATE * (part - d->part);
         if (d->gone <= 0.0f) { d->gone = 0.0f; d->end = d->n; }
-        else if (d->gone > END_RUN) { d->over = true; d->q = END_AGAIN; d->gone = 0.0f; }
+        else if (d->gone > END_RUN || !pskrx_dcd(d)) { d->over = true; d->q = fminf(d->q, END_AGAIN); d->was = BACK_SIZE * d->lev; d->seen = 0.0f; }
+    } else {
+        d->seen = fmaxf(0.0f, d->seen + (mag > d->was ? share : 0.0f) - BACK_LEVEL);
+        if (d->seen > BACK_RUN || d->q > BACK_OPEN) { d->over = false; d->gone = 0.0f; d->end = d->n; d->q = fmaxf(d->q, 0.8f); }
+        else if (d->n - d->end > BACK_WAIT) { d->over = d->live = false; d->wn = 0; d->seen = 0.0f; d->from = d->n; }
     }
-    d->lev += (d->n < 20u ? 0.2f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n ? 0.0f : mag)) - d->lev);
+    /* far under a symbol's size, as after silence or at the very first, the steps below would take many seconds */
+    if (mag > 1e6f * d->lev) d->lev = 0.25f * mag;
+    /* a strong signal that fades fast is followed down, or its last characters are too small beside the costs */
+    d->lev += (d->n < 20u || (d->q > SURE && mag < d->lev) ? 0.2f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n ? 0.0f : mag)) - d->lev);
     /* what the signal still turns a symbol, the data's half turns doubled away: a slow loop takes it out */
     d->ri += TURN_RATE * ((di * di - dq * dq) / mag - d->ri); d->rq += TURN_RATE * (2.0f * di * dq / mag - d->rq);
     if ((d->n & 7u) == 0u) {
@@ -287,7 +321,8 @@ static void slow(struct pskrx *d, float i, float q)
 /* what still waits, printed at once: before a transmission */
 void pskrx_flush(struct pskrx *d)
 {
-    if (d->n > 16u + LOOK_BACK) print(d, d->n - 1u, d->n - 1u);
+    if (d->n > 16u + LOOK_BACK) { print(d, d->n - 1u, d->n - 1u); while (d->wn && (int16_t)(d->wat[d->w0] - (uint16_t)d->sure) <= 0) print(d, d->n - 1u, d->n - 1u); }
+    d->wn = 0;
 }
 
 void pskrx_feed(struct pskrx *d, const float *x, size_t n)
