@@ -114,6 +114,7 @@ struct js8_join {
     struct {
         bool used, first, dim;    /* first: its first frame was read; dim: not told apart from another any more, */
         bool ended, over;         /* and a last frame came for one of them, or for all */
+        bool kept;                /* no longer used, and given by js8_join_kept: its message waits for js8_join_late */
         uint8_t undo;             /* its text's length before its last frame */
         uint16_t hz; int16_t dt;  /* where its last frame was */
         int64_t last;
@@ -125,8 +126,10 @@ void js8_join_init(struct js8_join *j);
  * frame has been added, before the next */
 const char *js8_join_from(const struct js8_join *j, uint16_t hz, int64_t slot, int8_t *snr);
 /* 1 with *m filled when a message is complete, else 0. 2: every place was taken and *m is the message pushed out for this
- * frame, marked lost: say so, then add the same frame again */
+ * frame, marked lost: say so, then add the same frame again. 3: as 2, but js8_join_kept has given it already */
 int  js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8_rx *rx, struct js8_msg *m);
 /* with slot's frames all added, asked again while it gives one: 1 with *m a message whose last frame never came or wasn't told apart, marked lost */
 int  js8_join_late(struct js8_join *j, int64_t slot, struct js8_msg *m);
+/* the same messages, each given once here before js8_join_late takes it: until then it stays in its place, out of the joining */
+int  js8_join_kept(struct js8_join *j, int64_t slot, struct js8_msg *m);
 #endif

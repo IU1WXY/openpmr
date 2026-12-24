@@ -149,8 +149,8 @@ static void gave_up(const struct js8_msg *m, int64_t utc)
     char no[JS8_TEXT_LEN];
     (void)heard(m, utc - m->ago * (int64_t)js8_sub((enum js8_sub)sub)->period_ms, no, sizeof no);
     msgs++;
-    if (qn < JS8_QMSG) q[qn++] = *m; else q_lost++;
 }
+static void to_links(const struct js8_msg *m) { if (qn < JS8_QMSG) q[qn++] = *m; else q_lost++; }
 
 bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
 {
@@ -312,9 +312,10 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
     if (!tx && (js8_poll(J, (int64_t)now, NULL) & JS8_EV_DECODE)) busy = true;
     struct js8_msg m;
     if (busy) late = false;                         /* the next slot's frames come: it asks again at its end */
+    while (late && !tx && js8_join_kept(&join, late_slot, &m)) gave_up(&m, (int64_t)now + off);   /* the inbox first, whatever the links take */
     while (late && !tx && qn < JS8_QMSG) {          /* as many as there is room for: a pass sends one */
         late = js8_join_late(&join, late_slot, &m);
-        if (late) gave_up(&m, (int64_t)now + off);
+        if (late) to_links(&m);
     }
     if (tx || !busy) return;                        /* no decode slice while TX is on or on its way */
     const uint32_t c0 = DWT->CYCCNT;
@@ -335,7 +336,10 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         w->call[0] = 0;
         if (js8_frame_unpack(&a, &f) != 0) continue;
         int whole;
-        while ((whole = js8_join_add(&join, &f, &l[nread], &m)) == 2) gave_up(&m, (int64_t)now + off);   /* pushed out for this frame */
+        while ((whole = js8_join_add(&join, &f, &l[nread], &m)) >= 2) {   /* pushed out for this frame; 3: it is in the inbox already */
+            if (whole == 2) gave_up(&m, (int64_t)now + off);
+            to_links(&m);
+        }
         const char *const who = js8_join_from(&join, l[nread].hz, l[nread].slot, &w->snr);   /* now: the join moves on before the list does */
         if (who) snprintf(w->call, sizeof w->call, "%s", who);
         if (whole <= 0) continue;
@@ -347,7 +351,7 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         (void)ar;
 #endif
         msgs++;
-        if (qn < JS8_QMSG) q[qn++] = m; else q_lost++;
+        to_links(&m);
     }
     if (busy) return;
     late = true;                                    /* the next passes tell what this slot gave up on */

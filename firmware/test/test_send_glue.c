@@ -54,7 +54,9 @@ int Pmr171Oproto_PttActive(void) { return 0; }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && in_ctl[port]; }
 static int tx_pushes, push_flags, reply_flags;   /* JS8_TX to the links, and its flags in the last push and reply */
 static char got_msg[200];   /* the last JS8_MSG's text */
-int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_JS8_MSG) { memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
+static bool link_stuck;     /* a link that is open but takes no JS8_MSG */
+static int msg_pushes;
+int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_JS8_MSG && link_stuck) return 0; if (m->type == OP_JS8_MSG) { msg_pushes++; memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
@@ -1243,6 +1245,19 @@ static void rows_keep(int slot, int ms)
     }
     g0 = g;
 }
+/* n messages under way, their last frames ago slots back */
+static void give_up(int n, const char *to, int ago)
+{
+    for (int k = 0; k < n; k++) {
+        memset(&join.b[k], 0, sizeof join.b[k]);
+        join.b[k].used = join.b[k].first = true;
+        join.b[k].hz = (uint16_t)(400 + 70 * k);
+        join.b[k].last = js8_slot_of(JS8_NORMAL, (int64_t)now_ms) - ago;
+        snprintf(join.b[k].m.from, sizeof join.b[k].m.from, "K%d%cBC", k % 10, 'A' + k / 10);
+        snprintf(join.b[k].m.to, sizeof join.b[k].m.to, "%s", to);
+        snprintf(join.b[k].m.text, sizeof join.b[k].m.text, "HALF");
+    }
+}
 static void test_js8_heard_slots(void)
 {
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tx_disable = 0; keys = 0; mic = 0; crypt_on = 0;
@@ -1318,17 +1333,25 @@ static void test_js8_heard_slots(void)
     js8_send(1, OPROTO_JS8_AUTO, 0, "");
     const uint32_t m3 = msgs, l3 = q_lost;
     hear(1);
-    for (int k = 0; k < 10; k++) {
-        join.b[k].used = join.b[k].first = true;
-        join.b[k].hz = (uint16_t)(400 + 100 * k);
-        join.b[k].last = js8_slot_of(JS8_NORMAL, (int64_t)now_ms) - 6;
-        snprintf(join.b[k].m.from, sizeof join.b[k].m.from, "K%dABC", k);
-        snprintf(join.b[k].m.to, sizeof join.b[k].m.to, "W1XYZ");
-        snprintf(join.b[k].m.text, sizeof join.b[k].m.text, "HALF");
-    }
+    give_up(10, "W1XYZ", 6);
     hear(2);
     CHECK(msgs == m3 + 10 && q_lost == l3 && !qn, "ten given up on at once: %u told, %u of them never sent to a link, %d waiting", msgs - m3, q_lost - l3, qn);
     CHECK(!strcmp(join.me, "VE1ABC"), "the joiner knows our callsign: '%s'", join.me);
+    /* a link that is open but takes nothing: what was given up on is in the radio's own inbox all the same, once, and
+     * goes to the link when it takes again */
+    st.ninbox = 0;
+    link_stuck = true;
+    hear(1);
+    const uint32_t m4 = msgs, l4 = q_lost;
+    const int p4 = msg_pushes;
+    give_up(6, "VE1ABC", 6);
+    hear(2);
+    CHECK(st.ninbox == 6 && msgs == m4 + 6, "the link stuck: %d of 6 in the inbox, %u told", st.ninbox, msgs - m4);
+    hear(2);
+    CHECK(st.ninbox == 6 && msgs == m4 + 6 && msg_pushes == p4, "still stuck: %d in the inbox, %u told", st.ninbox, msgs - m4);
+    link_stuck = false;
+    hear(1);
+    CHECK(msg_pushes == p4 + 6 && q_lost == l4 && !qn && st.ninbox == 6 && msgs == m4 + 6, "the link takes again: %d of 6 sent, %u lost, %d in the inbox", msg_pushes - p4, q_lost - l4, st.ninbox);
     replies_a_decode();
     pmr171_ft8_mode = 0;
     pass(50);

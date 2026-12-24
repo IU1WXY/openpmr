@@ -1021,9 +1021,16 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
     int k = first ? -1 : join_find(j, rx, last);
     if (k == -2) return 0;
     const bool more = k >= 0;                   /* of a message under way */
-    for (int i = 0; i < JS8_JOINS && k < 0; i++) if (!j->b[i].used) k = i;
+    for (int i = 0; i < JS8_JOINS && k < 0; i++) if (!j->b[i].used && !j->b[i].kept) k = i;
     if (k < 0 && !(first && last)) {            /* full, and a message of one frame needs no place */
-        /* the one silent for longest makes room, one to us only when all are; a frame without a name takes no name's */
+        /* one that only waits to be taken makes room, else the one silent for longest, one to us only when all are; a
+         * frame without a name takes no name's */
+        for (int i = 0; i < JS8_JOINS && first; i++) {
+            if (!j->b[i].kept) continue;
+            j->b[i].kept = false;
+            *m = j->b[i].m;
+            return 3;
+        }
         for (int i = 0; i < JS8_JOINS; i++) {
             if (!first && j->b[i].m.from[0]) continue;
             const bool us = j->me[0] && !strcmp(j->b[i].m.to, j->me), best = k >= 0 && j->me[0] && !strcmp(j->b[k].m.to, j->me);
@@ -1083,12 +1090,29 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
     return 1;
 }
 
-int js8_join_late(struct js8_join *j, int64_t slot, struct js8_msg *m)
+/* js8_join_late's, and the place it was in, or -1 */
+static int join_late(struct js8_join *j, int64_t slot, struct js8_msg *m)
 {
     for (int i = 0; i < JS8_JOINS; i++) {
         if (!j->b[i].used || (!j->b[i].over && slot - j->b[i].last <= JS8_JOIN_GAP && j->b[i].last <= slot)) continue;
         join_out(j, i, slot, m);
-        if (m->from[0] && m->from[0] != '<') return 1;
+        if (m->from[0] && m->from[0] != '<') return i;
     }
-    return 0;
+    return -1;
+}
+
+int js8_join_late(struct js8_join *j, int64_t slot, struct js8_msg *m)
+{
+    for (int i = 0; i < JS8_JOINS; i++)
+        if (j->b[i].kept) { j->b[i].kept = false; *m = j->b[i].m; return 1; }
+    return join_late(j, slot, m) >= 0;
+}
+
+int js8_join_kept(struct js8_join *j, int64_t slot, struct js8_msg *m)
+{
+    const int i = join_late(j, slot, m);
+    if (i < 0) return 0;
+    j->b[i].m = *m;
+    j->b[i].kept = true;
+    return 1;
 }
