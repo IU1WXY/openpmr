@@ -580,11 +580,11 @@ int main(void)
     struct kiss_settings kb = { .txdelay = (uint8_t)(acc.txdelay == 20 ? 30 : 20), .persist = 63, .slottime = 10, .txtail = 0, .duplex = 0 };
     const struct kiss_settings acc_was = acc;
     kiss_bt = 1;
-    Pmr171Aprs_KissAccess(&kb);
+    CHECK(Pmr171Aprs_KissAccess(&kb) == 1, "bluetooth: a KISS setting is held");
     CHECK(bt_asks == 1 && acc_pre == pre_was && !memcmp(&acc, &acc_was, sizeof acc), "bluetooth: a KISS setting asks and sets nothing");
     CHECK(Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == OPE_LISTEN_ONLY && kq_n == 0 && bt_asks == 2, "bluetooth: a KISS frame asks and queues nothing");
     pmr171_kiss_tnc = 0;
-    Pmr171Aprs_KissAccess(&kb);
+    CHECK(Pmr171Aprs_KissAccess(&kb) == 0, "bluetooth: KISS TNC off, a setting is dropped, not held");
     CHECK(Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == OPE_TX_REFUSED && bt_asks == 2, "bluetooth: KISS TNC off, nothing to ask");
     pmr171_kiss_tnc = 1;
     kiss_bt = 0;
@@ -597,6 +597,10 @@ int main(void)
     kiss_close_drops = 0;
     CHECK(cd == 1 && kq_n == 0, "bluetooth: USB's frame gone again");
     bt_ok = 1;
+    kiss_bt = 1;
+    CHECK(Pmr171Aprs_KissAccess(&kb) == 0 && acc.txdelay == kb.txdelay, "bluetooth: allowed, the setting is taken");
+    CHECK(Pmr171Aprs_KissAccess(&acc_was) == 0 && !memcmp(&acc, &acc_was, sizeof acc) && acc_pre == pre_was, "bluetooth: and put back");
+    kiss_bt = 0;
 
     /* finding 2: a port closing (the glue's port_closed: DTR, USB gone, the idle drop, Bluetooth's
      * DISCONNECT) drops its queued frame and ends its send; another port's are left alone */

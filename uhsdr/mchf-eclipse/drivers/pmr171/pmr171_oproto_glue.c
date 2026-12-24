@@ -145,8 +145,8 @@ static void kiss_rx(void *ctx, const uint8_t *f, size_t n)
 static void kiss_access(struct kiss_port *k)
 {
     if (!k->set_new) return;
-    k->set_new = false;
-    Pmr171Aprs_KissAccess(&k->seen);
+    if (Pmr171Aprs_KissAccess(&k->seen) == 0)
+        k->set_new = false;                /* else held at the question: again at the next byte (bt-cat-ask) */
 }
 
 /* ---- USB interrupt ---------------------------------------------------- */

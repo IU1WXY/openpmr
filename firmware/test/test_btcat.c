@@ -68,11 +68,12 @@ static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
     kiss_sent += port == 1;
     return 0;
 }
-static void Pmr171Aprs_KissAccess(const struct kiss_settings *s)
+static int Pmr171Aprs_KissAccess(const struct kiss_settings *s)
 {
-    if (Pmr171Bt_KissHeld()) return;
+    if (Pmr171Bt_KissHeld()) return 1;
     kiss_got = *s;
     kiss_set++;
+    return 0;
 }
 static struct { int unused; } ports[2];
 static struct kiss_port kp[2];
@@ -238,6 +239,32 @@ static void t_kiss(void)
     bt_mic_drop(&bt); Pmr171Bt_Poll();
     CHECK(kiss_closed == 1, "the end of the allow ends its send");
     CHECK(!Pmr171Bt_KissHeld() && !bt_mic_asking(&bt), "and USB's KISS neither waits nor asks");
+}
+
+/* its settings (TX delay, slot time): what came before the allow applies after it, sent again or not */
+static void t_kiss_settings(void)
+{
+    static const uint8_t set[] = { 0xC0, 0x01, 35, 0xC0, 0xC0, 0x03, 7, 0xC0 }, data[] = { 0xC0, 0x00, 0x11, 0x22, 0xC0 };
+    for (int again = 0; again < 2; again++) {
+        fresh();
+        kiss_set = kiss_sent = 0;
+        bytes(set, sizeof set);
+        CHECK(kiss_set == 0 && bt_mic_asking(&bt), "KISS settings with no allow: not set, and the radio asks");
+        answer(1);
+        CHECK(kiss_set == 0, "the allow itself runs nothing");
+        if (again) bytes(set, sizeof set);
+        else bytes(data, 1);               /* the next frame's first byte: before anything of it is sent */
+        CHECK(kiss_set == 1 && kiss_got.txdelay == 35 && kiss_got.slottime == 7, "allowed, %s: set once (%d), TX delay %d",
+              again ? "the same settings sent again" : "a data frame begins", kiss_set, kiss_got.txdelay);
+        bytes(data, sizeof data);
+        CHECK(kiss_set == 1 && kiss_sent == 1, "and not again (%d)", kiss_set);
+    }
+    fresh();
+    kiss_set = 0;
+    bytes(set, sizeof set);
+    answer(0);
+    bytes(set, sizeof set);
+    CHECK(kiss_set == 0 && !bt_mic_asking(&bt), "refused: not set, and no question again");
 }
 
 /* The module's two lines as read on the radio (24 Dec 2026), after whatever a device that is gone left open: each
@@ -408,7 +435,7 @@ static void t_ft817(void)
 
 int main(void)
 {
-    t_ask(); t_refuse(); t_kiss(); t_lines(); t_stop(); t_other_ports(); t_kinds(); t_ft817();
+    t_ask(); t_refuse(); t_kiss(); t_kiss_settings(); t_lines(); t_stop(); t_other_ports(); t_kinds(); t_ft817();
     printf("btcat: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
