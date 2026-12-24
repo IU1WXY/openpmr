@@ -113,6 +113,7 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 
 ### The app
 
+- Stop for FT8 and FT4 goes out at once, as the other stops do. Before, it waited for the answers to the commands sent before it, up to a second each. Tested on a computer. <!-- TX -->
 - The app doesn't run inside another site's page. It opens no port there and shows a link to open it by itself. Tested in Chromium on a computer.
 - Importing a large ADIF log takes time in step with its size, where a long one used to freeze the page. A file over 20 MB (about 70,000 QSOs) is refused with a message: export it in parts. Tested on a computer.
 - When the link to the app loses bytes, a command that still arrives whole is done exactly as it was sent or answered as busy, and a stop among those runs at once. On a good link a stop sent behind other commands waits its turn: the radio takes up to eight commands in each pass of its main loop. A Crypt key is reported as stored only after the radio has read it back, and it no longer stays in the radio's receive buffers. Tested on a computer. <!-- TX -->
