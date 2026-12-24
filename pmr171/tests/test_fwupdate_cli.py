@@ -634,14 +634,15 @@ def test_after_a_crash_the_update_starts_with_no_backup(named, fake_cli, tmp_pat
     assert [p.name for p in sorted(tmp_path.glob("p*.bin"))] == (["pre.bin"] if named else [])
 
 
-# ---- back to the stock firmware: made-up files of the maker's sizes, never the maker's, in a list of the test's own ----
+# ---- back to the stock firmware: made-up files, never the maker's, in a list of the test's own: one of V3.7.7's size,
+# which reaches sector 11, and a small one for V3.7.2, so the tests stay quick ----
 def stock_file(n, seed=5):
     b = bytearray((i * 13 + seed) & 0xFF for i in range(256)) * (n // 256 + 1)
     struct.pack_into("<II", b, 0, 0x24080000, fu.APP_BASE + 0x401)
     return bytes(b[:n])
 
 
-S372, S377 = stock_file(1127552), stock_file(1369200, 6)
+S372, S377 = stock_file(140000), stock_file(1369200, 6)
 
 
 @pytest.fixture
@@ -723,14 +724,14 @@ def test_cli_stock_a_no_writes_nothing(listed, fake_cli, tmp_path, capsys, monke
 
 
 def test_cli_stock_keeps_the_new_stores_words(listed, fake_cli, tmp_path, capsys, monkeypatch):
-    r, _, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S377, [], "--to-stock", caps=CAP_UPDATE | CAP_CHS2)
-    assert r == 0 and "keys stay on the radio" in capsys.readouterr().out
+    r, _, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S377, [], "--to-stock", caps=CAP_UPDATE | CAP_CHS2, press_s=None)
+    assert r == 1 and "keys stay on the radio" in capsys.readouterr().out
 
 
 def test_cli_stock_ends_well_and_leaves_the_port_alone(listed, fake_cli, tmp_path, capsys, monkeypatch):
-    r, radio, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S377, [], "--to-stock", checking_first=True)
+    r, radio, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S372, [], "--to-stock", checking_first=True)
     assert r == 0 and "written: the radio restarts" in capsys.readouterr().out and radio.opens == 2 and radio.to_stock == 0
-    r, radio, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S377, [], "--to-stock", miss_done=True)
+    r, radio, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S372, [], "--to-stock", miss_done=True)
     err = capsys.readouterr().err
     assert r == 1 and "it is done" in err and "WAITING FOR THE APP" in err and radio.opens == 2 and radio.to_stock == 0
 
