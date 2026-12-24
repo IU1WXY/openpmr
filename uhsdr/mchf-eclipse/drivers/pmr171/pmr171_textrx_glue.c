@@ -56,6 +56,16 @@ void Pmr171TextRx_Cw(float32_t * const src, int16_t blockSize)
     }
 }
 
+/* what waits in the decoders is of another station, and is dropped, when the dial has moved (1; its last letters first) or no
+ * audio has come for a while, in another mode or a transmission (2) */
+static int elsewhere(void)
+{
+    static uint32_t dial, when;
+    const int e = (uint32_t)(ts.sysclock - when) > 20u ? 2 : dial != df.tune_new;   /* 10 ms each */
+    dial = df.tune_new; when = ts.sysclock;
+    return e;
+}
+
 /* RTTY: the menu's speed and shift; mark is the higher RF tone, so the higher audio tone in USB and the lower in LSB */
 void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize)
 {
@@ -65,6 +75,9 @@ void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize)
     if (!rt_up || c.baud != rt_cfg.baud || c.shift != rt_cfg.shift || c.reverse != rt_cfg.reverse) {
         rttyrx_init(&rt, &c, rt_char, NULL); rt_cfg = c; rt_up = true;
     }
+    const int e = elsewhere();
+    if (e == 1 && fed == FED_RTTY) rttyrx_flush(&rt);
+    if (e || fed == FED_PSK) rttyrx_drop(&rt);
     rttyrx_feed(&rt, src, (size_t)blockSize);
     fed = FED_RTTY;
 }
@@ -74,6 +87,9 @@ void Pmr171TextRx_Psk(float32_t * const src, int16_t blockSize)
 {
     const float baud = (float)psk_speeds[psk_ctrl_config.speed_idx < PSK_SPEED_NUM ? psk_ctrl_config.speed_idx : PSK_SPEED_31].value;
     if (!psk_up || baud != psk_baud) { pskrx_init(&psk, (float)PSK_OFFSET, psk_char, NULL); pskrx_set_baud(&psk, baud); psk_baud = baud; psk_up = true; }
+    const int e = elsewhere();
+    if (e == 1 && fed == FED_PSK) pskrx_flush(&psk);
+    if (e || fed == FED_RTTY) pskrx_drop(&psk);
     pskrx_feed(&psk, src, (size_t)blockSize);
     fed = FED_PSK;
 }
