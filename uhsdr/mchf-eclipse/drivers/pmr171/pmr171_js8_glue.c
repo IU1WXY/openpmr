@@ -62,6 +62,8 @@ struct sender { char call[JS8_CALL_LEN]; int8_t snr; };
 static struct sender by[JS8_MAX_DECODES], by_next[JS8_MAX_DECODES];   /* who sent each frame of list, and of the decode under way */
 static int nread;                   /* frames of the decode under way already acted on */
 static bool busy;                   /* a slot's decode under way */
+static bool late;                   /* messages given up on may still wait to be told, as of late_slot */
+static int64_t late_slot;
 static uint32_t gen, msgs, slice_max;
 static uint32_t dec_k, acc_n;       /* the tap's rate over 12 kHz, samples summed */
 static float acc, blk[256];
@@ -141,6 +143,15 @@ static int heard(const struct js8_msg *m, int64_t t_ms, char *reply, size_t n)
     return js8_station_heard(&st, m, t_ms, reply, n);
 }
 
+/* a message whose rest never came, or pushed out for another's: kept and told, dated by its last frame, and never answered */
+static void gave_up(const struct js8_msg *m, int64_t utc)
+{
+    char no[JS8_TEXT_LEN];
+    (void)heard(m, utc - m->ago * (int64_t)js8_sub((enum js8_sub)sub)->period_ms, no, sizeof no);
+    msgs++;
+    if (qn < JS8_QMSG) q[qn++] = *m; else q_lost++;
+}
+
 bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
 {
     if (J || mode < JS8_MODE_FIRST || mode > JS8_MODE_FIRST + 3u || rate < JS8_RATE || rate % JS8_RATE) return false;
@@ -154,7 +165,7 @@ bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
     acc = 0.0f;
     acc_n = 0;
     nlist = nread = 0;
-    busy = false;
+    busy = late = false;
     slice_max = 0;
     sub = (uint8_t)(mode - JS8_MODE_FIRST);
     list_pending = false;
@@ -166,6 +177,7 @@ bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
     char *g = strchr(t, ' ');
     if (g) *g++ = 0;
     js8_station_init(&st, t, g ? g : "");
+    snprintf(join.me, sizeof join.me, "%s", st.mycall);
 #ifndef PMR171_RX_ONLY
     st.set.autoreply = auto_bits;
 #endif
@@ -177,7 +189,7 @@ void Pmr171Js8_Close(void)
     if (J) js8_close(J);
     J = NULL;
     nlist = nread = 0;
-    busy = false;
+    busy = late = false;
 }
 
 bool Pmr171Js8_IsOpen(void) { return J != NULL; }
@@ -298,6 +310,12 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
     if (list_pending) push_list();                  /* one push a pass: the list, then the messages */
     else if (qn) push_msg();
     if (!tx && (js8_poll(J, (int64_t)now, NULL) & JS8_EV_DECODE)) busy = true;
+    struct js8_msg m;
+    if (busy) late = false;                         /* the next slot's frames come: it asks again at its end */
+    while (late && !tx && qn < JS8_QMSG) {          /* as many as there is room for: a pass sends one */
+        late = js8_join_late(&join, late_slot, &m);
+        if (late) gave_up(&m, (int64_t)now + off);
+    }
     if (tx || !busy) return;                        /* no decode slice while TX is on or on its way */
     const uint32_t c0 = DWT->CYCCNT;
     const int r = js8_decode_step(J, JS8_ROWS, JS8_CAND);
@@ -313,11 +331,11 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         memcpy(a.text, l[nread].text, sizeof a.text);
         a.i3 = l[nread].i3;
         struct js8_frame f;
-        struct js8_msg m;
         struct sender *const w = &by_next[nread];
         w->call[0] = 0;
         if (js8_frame_unpack(&a, &f) != 0) continue;
-        const int whole = js8_join_add(&join, &f, &l[nread], &m);
+        int whole;
+        while ((whole = js8_join_add(&join, &f, &l[nread], &m)) == 2) gave_up(&m, (int64_t)now + off);   /* pushed out for this frame */
         const char *const who = js8_join_from(&join, l[nread].hz, l[nread].slot, &w->snr);   /* now: the join moves on before the list does */
         if (who) snprintf(w->call, sizeof w->call, "%s", who);
         if (whole <= 0) continue;
@@ -332,13 +350,8 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         if (qn < JS8_QMSG) q[qn++] = m; else q_lost++;
     }
     if (busy) return;
-    struct js8_msg m;
-    while (js8_join_late(&join, js8_slot_of((enum js8_sub)sub, t_now) - 1, &m)) {   /* the rest of it never came: kept, never answered */
-        char no[JS8_TEXT_LEN];
-        (void)heard(&m, (int64_t)now + off - (JS8_JOIN_GAP + 1) * (int64_t)js8_sub((enum js8_sub)sub)->period_ms, no, sizeof no);
-        msgs++;
-        if (qn < JS8_QMSG) q[qn++] = m; else q_lost++;
-    }
+    late = true;                                    /* the next passes tell what this slot gave up on */
+    late_slot = js8_slot_of((enum js8_sub)sub, t_now) - 1;
     nread = 0;
     nlist = n;
     memcpy(list, l, (size_t)n * sizeof *l);

@@ -395,6 +395,140 @@ static void test_near_stations(void)
     }
 }
 
+/* The joiner's places. Frames straight to the joiner, as a slot's list hands them over */
+static struct { char call[JS8_CALL_LEN], text[JS8_TEXT_LEN]; struct js8_frame f[16]; int n, slot; double hz; } cr[33];
+static void cr_set(int k, const char *call, const char *text, int slot, double hz)
+{
+    struct js8_air a[16];
+    snprintf(cr[k].call, sizeof cr[k].call, "%s", call);
+    snprintf(cr[k].text, sizeof cr[k].text, "%s", text);
+    cr[k].slot = slot; cr[k].hz = hz;
+    cr[k].n = js8_build(JS8_NORMAL, call, "FN20", text, a, 16);
+    for (int i = 0; i < cr[k].n; i++) CHECK(js8_frame_unpack(&a[i], &cr[k].f[i]) == 0, "frame %d unpacks", i);
+}
+struct cr_got { int whole, lost, wrong, silent, gone, near; };
+/* n stations, every frame read (up to err Hz off): what came of their messages; near: stations with another within 12 Hz */
+static struct cr_got cr_run(int n, const char *me, double err)
+{
+    struct cr_got g = { 0 };
+    struct js8_join j; js8_join_init(&j);
+    snprintf(j.me, sizeof j.me, "%s", me);
+    int had[33] = { 0 }, last = 0;
+    for (int k = 0; k < n; k++) {
+        if (cr[k].slot + cr[k].n > last) last = cr[k].slot + cr[k].n;
+        bool near = false;
+        for (int q = 0; q < n; q++) near |= q != k && fabs(cr[q].hz - cr[k].hz) < 12.0;
+        g.near += near;
+    }
+    for (int s = 0; s < last + 6; s++) {
+        struct js8_msg m;
+        for (int o = 0; o <= n; o++) {
+            const int k = s & 1 ? o : n - 1 - o, i = o < n ? s - cr[k].slot : 0;       /* the best first: the order changes */
+            const struct js8_rx rx = { .hz = o < n ? (uint16_t)lround(cr[k].hz + err * ((rnd() % 2001) / 1000.0 - 1.0)) : 0, .slot = 700 + s, .snr = -5 };
+            if (o < n && (i < 0 || i >= cr[k].n)) continue;
+            for (int r; (r = o < n ? js8_join_add(&j, &cr[k].f[i], &rx, &m) : js8_join_late(&j, 700 + s, &m)) > 0;) {
+                for (int q = 0; q < n; q++) {
+                    if (strcmp(m.from, cr[q].call)) continue;
+                    const char *const own = strstr(cr[q].text, " MSG ") ? strstr(cr[q].text, " MSG ") + 5 : cr[q].text;
+                    had[q]++;
+                    if (!words_of(m.text, own)) g.wrong++;
+                    if (m.lost) g.lost++; else if (strcmp(m.text, own)) g.silent++; else g.whole++;
+                }
+                if (o < n && r == 1) break;
+            }
+        }
+    }
+    for (int k = 0; k < n; k++) g.gone += !had[k];
+    return g;
+}
+static void test_join_places(void)
+{
+    static const char *const W[8] = { "MEET AT THE CLUB AT NINE TONIGHT 7134 6051", "STAY AWAY FROM THE ROAD TODAY", "WATER IS LOW AT THE NORTH CAMP", "BRING THE TRUCK 1945 28",
+        "SNOW ON THE HILL ROAD AND RAIN AT THE LAKE", "SOLAR POWER IS READY", "ANTENNA IS DOWN 5150 CALL AT NOON", "THE BRIDGE IS CLOSED" };
+    char call[JS8_CALL_LEN], text[JS8_TEXT_LEN];
+    struct cr_got g;
+    /* the review's rows: 8 at once 200 Hz apart, then a heartbeat in their second slot, then a ninth 3 Hz from one */
+    for (int k = 0; k < 8; k++) {
+        snprintf(call, sizeof call, "K%dA%cC", k, 'A' + k);
+        cr_set(k, call, "VE1ABC MSG MEET AT THE CLUB AT NINE TONIGHT 7134 6051", 0, 600.0 + 200.0 * k);
+    }
+    g = cr_run(8, "VE1ABC", 0.0);
+    CHECK(g.whole == 8, "8 at once: %d whole", g.whole);
+    cr_set(8, "K9HBT", "HEARTBEAT FN20", 1, 2500.0);
+    g = cr_run(9, "VE1ABC", 0.0);
+    CHECK(g.whole == 9 && !g.gone, "8 at once and a heartbeat: %d whole, %d gone without a word", g.whole, g.gone);
+    cr_set(8, "K9ABC", "VE1ABC MSG STAY AWAY FROM THE ROAD TODAY", 2, 2003.0);
+    g = cr_run(9, "VE1ABC", 0.0);
+    CHECK(g.whole >= 7 && !g.wrong && !g.silent && !g.gone, "a ninth 3 Hz from one: %d whole, %d another's words, %d not marked, %d gone", g.whole, g.wrong, g.silent, g.gone);
+    /* 25 stations at once, at random offsets from 250 to 2700 Hz, each starting in one of three slots */
+    int sent = 0, whole = 0, near = 0, wrong = 0, gone = 0;
+    for (int k = 0; k < 25; k++) {
+        snprintf(call, sizeof call, "K%d%cAB", k % 10, 'A' + k);
+        snprintf(text, sizeof text, "VE1ABC MSG %s", W[k % 8]);
+        cr_set(k, call, text, 0, 0.0);
+    }
+    for (int q = 0; q < 100; q++) {
+        for (int k = 0; k < 25; k++) { cr[k].slot = (int)(rnd() % 3); cr[k].hz = 250.0 + (rnd() % 24500) / 10.0; }
+        g = cr_run(25, "VE1ABC", 1.0);
+        sent += 25; whole += g.whole; near += g.near; wrong += g.wrong + g.silent; gone += g.gone;
+    }
+    printf("js8 25 stations at once, every frame read: %d of %d messages whole, %d stations with another within 12 Hz, %d wrong or not marked, %d gone\n", whole, sent, near, wrong, gone);
+    CHECK(!wrong && !gone && whole >= sent - near, "25 at once: %d of %d whole (%d near another), %d wrong or not marked, %d gone", whole, sent, near, wrong, gone);
+
+    /* all places taken: 30 messages, the first and oldest to us, and a 31st begins. The oldest to someone else makes room, told as lost */
+    struct js8_join j;
+    struct js8_msg m;
+    for (int all = 0; all < 2; all++) {
+        js8_join_init(&j);
+        snprintf(j.me, sizeof j.me, "VE1ABC");
+        for (int k = 0; k < 31; k++) {
+            snprintf(call, sizeof call, "K%d%cAB", k % 10, 'A' + k % 26);
+            if (k > 25) call[3] = 'C';
+            snprintf(text, sizeof text, "%s MSG %s", k == 0 || all ? "VE1ABC" : "W1XYZ", W[k % 8]);
+            cr_set(k, call, text, 0, 300.0 + 70.0 * k);
+        }
+        int r = 0;
+        for (int k = 0; k < 30; k++) {
+            const struct js8_rx a = { .hz = (uint16_t)cr[k].hz, .slot = 700 + (k > 1), .snr = -5 }, b = { .hz = (uint16_t)cr[k].hz, .slot = 701 + (k > 1), .snr = -5 };
+            r += js8_join_add(&j, &cr[k].f[0], &a, &m);
+            if (k == 2) r += js8_join_add(&j, &cr[k].f[1], &b, &m);
+        }
+        CHECK(r == 0, "30 under way: nothing told yet (%d)", r);
+        /* a message of one frame needs no place */
+        struct js8_air hb;
+        struct js8_frame f;
+        CHECK(!js8_pack_heartbeat("K9HBT", "FN20", false, 0, JS8_I3_FIRST | JS8_I3_LAST, &hb) && !js8_frame_unpack(&hb, &f), "a heartbeat");
+        const struct js8_rx one = { .hz = 2650, .slot = 702, .snr = -5 };
+        CHECK(js8_join_add(&j, &f, &one, &m) == 1 && !strcmp(m.from, "K9HBT") && m.heartbeat && !m.lost, "a heartbeat with all places taken: told at once");
+        /* nor does a frame without a name take one from a message that has one */
+        const struct js8_rx no = { .hz = 2700, .slot = 702, .snr = -5 };
+        CHECK(js8_join_add(&j, &cr[3].f[1], &no, &m) == 0, "a frame without a name");
+        const struct js8_rx new = { .hz = (uint16_t)cr[30].hz, .slot = 702, .snr = -5 };
+        r = js8_join_add(&j, &cr[30].f[0], &new, &m);
+        const int out = all ? 0 : 1;
+        CHECK(r == 2 && !strcmp(m.from, cr[out].call) && m.lost && m.ago == 2, "the 31st, %s to us: %d, '%s' pushed out, lost %d, %d slots ago", all ? "all" : "the oldest", r, r ? m.from : "", r ? m.lost : 0, r ? m.ago : 0);
+        CHECK(js8_join_add(&j, &cr[30].f[0], &new, &m) == 0, "then it has its place");
+        whole = 0;
+        for (int i = 1; i < 16; i++)
+            for (int k = 0; k < 31; k++) {
+                const struct js8_rx x = { .hz = (uint16_t)cr[k].hz, .slot = 700 + i + (k > 1) + (k == 30), .snr = -5 };
+                if (k == out || i >= cr[k].n || (k == 2 && i == 1)) continue;
+                if (js8_join_add(&j, &cr[k].f[i], &x, &m) != 1) continue;
+                whole += !strcmp(m.from, cr[k].call) && !strcmp(m.text, strstr(cr[k].text, " MSG ") + 5) && !m.lost;
+            }
+        CHECK(whole == 30, "the other 30 go on: %d whole", whole);
+    }
+
+    /* a station whose last frame was missed begins another message at the same place: the frames after go to the new one */
+    js8_join_init(&j);
+    cr_set(0, "K1ABC", "VE1ABC MSG MEET AT THE CLUB AT NINE TONIGHT 7134 6051", 0, 1000.0);
+    cr_set(1, "K1ABC", "VE1ABC MSG STAY AWAY FROM THE ROAD TODAY", 0, 1000.0);
+    int told = 0;
+    for (int s = 0; s < cr[0].n - 1; s++) told += js8_join_add(&j, &cr[0].f[s], &(struct js8_rx){ .hz = 1000, .slot = 700 + s }, &m);
+    for (int s = 0; s < cr[1].n; s++) told += js8_join_add(&j, &cr[1].f[s], &(struct js8_rx){ .hz = 1000, .slot = 700 + cr[0].n + s }, &m);
+    CHECK(told == 1 && !m.lost && !strcmp(m.text, "STAY AWAY FROM THE ROAD TODAY"), "the message begun after one without its end: %d told, '%s' lost %d", told, told ? m.text : "", told ? m.lost : 0);
+}
+
 static void test_over_air(void)
 {
     /* a message over the modem, frame by frame, 12 dB under the noise */
@@ -1272,6 +1406,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_reply_to(); test_reply_limit(); test_reply_base(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--between")) { test_between_grid(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--near")) { test_near_stations(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
@@ -1294,6 +1429,7 @@ int main(int argc, char **argv)
     test_first_word();
     test_heartbeat();
     test_near_stations();
+    test_join_places();
     test_over_air();
     test_station();
     test_reply_to();

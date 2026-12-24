@@ -1314,6 +1314,21 @@ static void test_js8_heard_slots(void)
           "a message without its end: inbox +%d, '%s' '%s' lost %d", st.ninbox - in2, b->from, b->text, b->lost);
     CHECK((int64_t)now_ms - b->t_ms > 60000 && n_rep == 0, "it is dated %d s ago, %d replies", (int)((now_ms - b->t_ms) / 1000), n_rep);
     cut_end = 0;
+    /* ten messages without their ends at once: every one goes to the links, though four wait at most */
+    js8_send(1, OPROTO_JS8_AUTO, 0, "");
+    const uint32_t m3 = msgs, l3 = q_lost;
+    hear(1);
+    for (int k = 0; k < 10; k++) {
+        join.b[k].used = join.b[k].first = true;
+        join.b[k].hz = (uint16_t)(400 + 100 * k);
+        join.b[k].last = js8_slot_of(JS8_NORMAL, (int64_t)now_ms) - 6;
+        snprintf(join.b[k].m.from, sizeof join.b[k].m.from, "K%dABC", k);
+        snprintf(join.b[k].m.to, sizeof join.b[k].m.to, "W1XYZ");
+        snprintf(join.b[k].m.text, sizeof join.b[k].m.text, "HALF");
+    }
+    hear(2);
+    CHECK(msgs == m3 + 10 && q_lost == l3 && !qn, "ten given up on at once: %u told, %u of them never sent to a link, %d waiting", msgs - m3, q_lost - l3, qn);
+    CHECK(!strcmp(join.me, "VE1ABC"), "the joiner knows our callsign: '%s'", join.me);
     replies_a_decode();
     pmr171_ft8_mode = 0;
     pass(50);

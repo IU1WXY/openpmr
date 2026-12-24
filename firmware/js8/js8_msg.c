@@ -882,6 +882,7 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
 }
 
 /* ---- joining ---- */
+_Static_assert(JS8_JOINS == JS8_MAX_DECODES, "a place for every frame of a slot");
 void js8_join_init(struct js8_join *j) { memset(j, 0, sizeof *j); }
 
 static void cat(char *d, const char *s) { size_t L = strlen(d); snprintf(d + L, JS8_TEXT_LEN - L, "%s", s); }
@@ -954,36 +955,49 @@ static int join_find(struct js8_join *j, const struct js8_rx *rx, bool last)
     return k;
 }
 
+/* message i ends without its last frame: out of its place and into *m, marked lost */
+static void join_out(struct js8_join *j, int i, int64_t slot, struct js8_msg *m)
+{
+    const int64_t ago = slot - j->b[i].last;
+    j->b[i].used = false;
+    if (!j->b[i].dim) cat(j->b[i].m.text, "...");
+    *m = j->b[i].m;
+    m->lost = true;
+    m->ago = (uint8_t)(ago < 0 ? 0 : ago > 255 ? 255 : ago);
+}
+
 int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8_rx *rx, struct js8_msg *m)
 {
-    const bool first = (f->i3 & JS8_I3_FIRST) != 0;
-    int k = first ? -1 : join_find(j, rx, (f->i3 & JS8_I3_LAST) != 0);
+    const bool first = (f->i3 & JS8_I3_FIRST) != 0, last = (f->i3 & JS8_I3_LAST) != 0;
+    int k = first ? -1 : join_find(j, rx, last);
     if (k == -2) return 0;
-    if (k < 0) {
-        /* a free place, else the one silent for longest, one without a name first; a frame without a name takes no name's */
-        for (int i = 0; i < JS8_JOINS && k < 0; i++) if (!j->b[i].used) k = i;
-        if (k < 0) {
-            k = 0;
-            for (int i = 1; i < JS8_JOINS; i++) {
-                const bool a = j->b[i].m.from[0] != 0, b = j->b[k].m.from[0] != 0;
-                if (a != b ? b : j->b[i].last < j->b[k].last) k = i;
-            }
-            if (!first && j->b[k].m.from[0]) return 0;
+    const bool more = k >= 0;                   /* of a message under way */
+    for (int i = 0; i < JS8_JOINS && k < 0; i++) if (!j->b[i].used) k = i;
+    if (k < 0 && !(first && last)) {            /* full, and a message of one frame needs no place */
+        /* the one silent for longest makes room, one to us only when all are; a frame without a name takes no name's */
+        for (int i = 0; i < JS8_JOINS; i++) {
+            if (!first && j->b[i].m.from[0]) continue;
+            const bool us = j->me[0] && !strcmp(j->b[i].m.to, j->me), best = k >= 0 && j->me[0] && !strcmp(j->b[k].m.to, j->me);
+            if (k < 0 || (us != best ? best : j->b[i].last < j->b[k].last)) k = i;
         }
-        memset(&j->b[k], 0, sizeof j->b[k]);
-        j->b[k].used = true; j->b[k].first = first;
-        struct js8_msg *b = &j->b[k].m;
+        if (k < 0) return 0;
+        join_out(j, k, rx->slot, m);
+        return 2;
+    }
+    struct js8_msg *const b = k >= 0 ? &j->b[k].m : m;
+    if (!more) {
+        if (k >= 0) { memset(&j->b[k], 0, sizeof j->b[k]); j->b[k].used = true; j->b[k].first = first; }
+        else memset(m, 0, sizeof *m);
         b->cmd = -99; b->num = JS8_NO_NUM; b->hz = rx->hz; b->snr = rx->snr; b->slot = rx->slot;
         b->lost = !first;
     } else {
-        j->b[k].undo = (uint8_t)strlen(j->b[k].m.text);
+        j->b[k].undo = (uint8_t)strlen(b->text);
         if (rx->slot != j->b[k].last + 1) {
-            j->b[k].m.lost = true;
-            cat(j->b[k].m.text, "...");
+            b->lost = true;
+            cat(b->text, "...");
         }
     }
-    j->b[k].last = rx->slot; j->b[k].hz = rx->hz; j->b[k].dt = rx->dt_cs;
-    struct js8_msg *b = &j->b[k].m;
+    if (k >= 0) { j->b[k].last = rx->slot; j->b[k].hz = rx->hz; j->b[k].dt = rx->dt_cs; }
     switch (f->kind) {
     case JS8_K_HEARTBEAT:
         snprintf(b->from, sizeof b->from, "%s", f->call); snprintf(b->grid, sizeof b->grid, "%s", f->grid);
@@ -1011,9 +1025,8 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
     default:
         cat(b->text, f->text);
     }
-    if (!(f->i3 & JS8_I3_LAST)) return 0;
-    *m = *b;
-    j->b[k].used = false;
+    if (!last) return 0;
+    if (k >= 0) { *m = *b; j->b[k].used = false; }
     return 1;
 }
 
@@ -1021,12 +1034,8 @@ int js8_join_late(struct js8_join *j, int64_t slot, struct js8_msg *m)
 {
     for (int i = 0; i < JS8_JOINS; i++) {
         if (!j->b[i].used || (!j->b[i].over && slot - j->b[i].last <= JS8_JOIN_GAP && j->b[i].last <= slot)) continue;
-        j->b[i].used = false;
-        if (!j->b[i].m.from[0] || j->b[i].m.from[0] == '<') continue;
-        if (!j->b[i].dim) cat(j->b[i].m.text, "...");
-        *m = j->b[i].m;
-        m->lost = true;
-        return 1;
+        join_out(j, i, slot, m);
+        if (m->from[0] && m->from[0] != '<') return 1;
     }
     return 0;
 }
