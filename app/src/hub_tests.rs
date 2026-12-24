@@ -1167,3 +1167,21 @@ fn a_guests_bye_ends_all_it_did_and_it_may_start_again() {
     radio.serve(&hub);
     assert_eq!((hub.holder(), ended(&mut radio)), (Some(Holder::Remote(b.id)), vec![]));
 }
+
+#[test]
+fn the_policy_says_who_may_take_control() {
+    for access in [CONTROL, LISTEN] {
+        let policy: Policy = Box::new(|role, ty, p| (role == Role::Remote && (ty != t::CONTROL || p.first() != Some(&0))).then_some(3));
+        let (_c, hub, mut radio, page) = setup(access, policy);
+        let a = Got::attach(&hub, Role::Remote);
+        a.send(&hub, t::CONTROL, 5, &[1]);
+        radio.serve(&hub);
+        assert_eq!((error(&a), a.count(t::ACCESS)), (Some(vec![3, t::CONTROL, 5, 0]), 0));
+        assert_eq!((radio.count(t::CONTROL, None), hub.holder()), (0, None));
+        a.send(&hub, t::CONTROL, 6, &[0]);   // giving back what it has not got asks nobody
+        assert_eq!(a.last(t::ACCESS).map(|f| f.payload), Some(vec![LISTEN, REASON_GIVEN_BACK]));
+        page.send(&hub, t::STATE_SET, 7, &[1, 1, 0, 0, 0]);
+        radio.serve(&hub);
+        assert_eq!((page.count(t::ERROR), radio.count(t::STATE_SET, None)), (0, 1));
+    }
+}

@@ -567,6 +567,10 @@ impl Inner {
                 self.reply(id, t::HELLO_ACK, f.seq, &ack);
             }
             t::CONTROL if f.payload.first().copied().unwrap_or(0) != 0 => {
+                if let Some(code) = policy(role, f.ty, &f.payload) {
+                    self.reply(id, t::ERROR, f.seq, &[code, f.ty, f.seq, 0]);
+                    return;
+                }
                 let free = match role {
                     Role::Local => true,
                     Role::Remote => self.holder.is_none() || self.holder == Some(Holder::Remote(id)),
