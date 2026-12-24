@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // What the PMR-171 has around its STM32H743. run.sh loads this on top of Renode's own stm32h7.repl.
 spi1: SPI.H7Spi @ sysbus 0x40013000
     IRQ -> nvic@35

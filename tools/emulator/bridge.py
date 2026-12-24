@@ -31,6 +31,7 @@ def read():
 
 
 threading.Thread(target=read, daemon=True).start()
+give_up = time.monotonic() + 120      # it takes about 20 s
 while True:
     try:
         panel = socket.create_connection(("127.0.0.1", port))
@@ -38,6 +39,12 @@ while True:
     except OSError:
         # Renode stays at its prompt after an error, so look for one
         if renode.poll() is not None or any(e in log.read_bytes() for e in (b"Errors during", b"There was an error")):
+            stop(1)
+        if time.monotonic() > give_up:
+            renode.kill()
+            renode.wait()
+            with open(log, "ab") as f:
+                f.write(b"\nRenode did not start the radio within two minutes, so it was stopped.\n")
             stop(1)
         time.sleep(.3)
 

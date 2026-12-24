@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")"
 out=../../build/emulator
 renode=${RENODE:-$(command -v renode || echo "$HOME/renode/renode")}
-[ -x "$renode" ] || { echo "Renode not found: put it on the PATH or set RENODE (tools/emulator/README.md)"; exit 1; }
+[ -x "$renode" ] || { echo "Renode not found at $renode: tools/emulator/README.md says where it can be"; exit 1; }
 root=
 for d in "$(dirname "$(readlink -f "$renode")")" /opt/renode; do
   if [ -f "$d/platforms/cpus/stm32h7.repl" ]; then root=$d; break; fi

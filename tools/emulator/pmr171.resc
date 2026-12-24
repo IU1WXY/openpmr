@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The emulated PMR-171. run.sh starts it from this folder, so every path here is relative to it.
 include @models/H7Spi.cs
 include @models/H7Dma.cs

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The soft I2C bus, its chips, the keys and the knob on a bare STM32H743, without firmware. See README.md.
 include @models/SoftI2CBus.cs
 include @models/Pmr171Keys.cs

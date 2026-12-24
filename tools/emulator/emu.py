@@ -5,7 +5,7 @@
     python3 tools/emulator/emu.py [firmware.elf] [--no-browser]     (on Windows: python, or double-click emu.cmd)
 
 Without a file it takes build/uhsdr/fw-i40h7-pmr171.elf. On Linux it runs Renode directly, on Windows in WSL
-(EMU_WSL names the distribution, else the default one). README.md says what is emulated and what is not.
+(EMU_WSL names the distribution, else the default one; RENODE is passed on to it). README.md says what is emulated and what is not.
 """
 import http.server, locale, os, pathlib, shutil, signal, subprocess, sys, threading, time, webbrowser
 
@@ -23,7 +23,9 @@ class Pipe:
 
     def __init__(self, bridge):
         self.lock = threading.Lock()
-        self.p = subprocess.Popen(LINUX + ["python3", bridge], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        # Windows' own variables don't reach WSL by themselves
+        env = ["env", "RENODE=" + os.environ["RENODE"]] if WINDOWS and os.environ.get("RENODE") else []
+        self.p = subprocess.Popen(LINUX + env + ["python3", bridge], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
     def get(self, path):
         with self.lock:
@@ -63,8 +65,19 @@ def main(then=None):
         sys.exit(say(f"Port {PORT} is already in use. Is the emulator open in another window?",
                      f"La porta {PORT} è occupata. L'emulatore è già aperto in un'altra finestra?"))
     OUT.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(elf, OUT / "fw.elf")
-    here = (subprocess.check_output(LINUX + ["wslpath", "-a", ROOT.as_posix()], text=True).strip() if WINDOWS else str(ROOT))
+    try:
+        shutil.copyfile(elf, OUT / "fw.elf")
+    except shutil.SameFileError:
+        pass   # already in place
+    (OUT / "emulator.log").write_bytes(b"")
+    here = str(ROOT)
+    if WINDOWS:
+        try:
+            here = subprocess.check_output(LINUX + ["wslpath", "-a", ROOT.as_posix()], text=True).strip()
+            subprocess.check_call(LINUX + ["python3", "-c", ""])
+        except (OSError, subprocess.CalledProcessError):
+            sys.exit(say("This needs WSL, with a Linux distribution and python3 in it: see tools/emulator/README.md.",
+                         "Serve WSL, con una distribuzione Linux e python3 al suo interno: vedi tools/emulator/README.it.md."))
     pipe = Pipe(f"{here}/tools/emulator/bridge.py")
 
     class Handler(http.server.BaseHTTPRequestHandler):
