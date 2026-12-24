@@ -205,7 +205,7 @@ static int opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count) {
 static bool rtsrule_lines(void *r, bool dtr, bool rtsl, uint32_t now) { (void)r; (void)rtsl; (void)now; if (!dtr) rts.hello = false; return false; }
 static bool rtsrule_idle(void *r, uint32_t rx, uint32_t now) { (void)r; return rts.hello && now - rx >= 5000u; }
 static void rtsrule_close(void *r) { (void)r; rts.hello = false; }
-#define Pmr171Aprs_KissAccess(s) ((void)(s))
+#define Pmr171Aprs_KissAccess(s) ((void)(s), 0)
 #define run(x) ((void)(x))
 #include "usbrx_link.c"
 #ifdef USBRX_OLD                            /* before: nobody waits for room */

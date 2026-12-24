@@ -145,8 +145,8 @@ static void kiss_rx(void *ctx, const uint8_t *f, size_t n)
 static void kiss_access(struct kiss_port *k)
 {
     if (!k->set_new) return;
-    k->set_new = false;
-    Pmr171Aprs_KissAccess(&k->seen);
+    if (Pmr171Aprs_KissAccess(&k->seen) == 0)
+        k->set_new = false;                /* else held at the question: again at the next byte (bt-cat-ask) */
 }
 
 /* ---- USB interrupt ---------------------------------------------------- */
@@ -524,9 +524,9 @@ static void panel_draw(uint8_t what, bool show, const struct op_port *p)
     const uint16_t fg = show ? Yellow : Black;
 /* each line centred over the scope in our font (legacy-fonts; UHSDR's 8x12 bold before), on black */
 #define PANEL_LINE(dy, s, c) Pmr171Font_PrintCentered(x, (uint16_t)(y + (dy)), w, (s), (c), Black, P171_FONT_13)
-    if (what == 3) {                        /* the Bluetooth mic's first PTT this connection */
-        PANEL_LINE(0, "Allow the Bluetooth mic", fg);
-        PANEL_LINE(14, "to transmit?", fg);
+    if (what == 3) {                        /* a Bluetooth connection's first mic PTT, CAT set or KISS frame */
+        PANEL_LINE(0, "Allow this Bluetooth device", fg);
+        PANEL_LINE(14, "to control and transmit?", fg);
         PANEL_LINE(28, "RIGHT: allow   LEFT: refuse", show ? White : Black);
     } else if (what == 1) {
         strcpy(line, "Allow ");
