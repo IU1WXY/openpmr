@@ -147,6 +147,71 @@ static void speed(void)
     R.passes = 2; R.cand_max = WSPR_MAX_CAND; R.drift_max = WSPR_DRIFT_MAX; R.fano_cyc = WSPR_FANO_CYC;
 }
 
+/* n slots of ns signals at snr, 45 Hz apart or, near set, 90 Hz apart with one near dB stronger 4 Hz above each:
+ * how many of the weak ones are read, and of the strong ones; other lines counted in *wrong */
+static int many(int n, int ns, double snr, double near, int *strong, int *wrong)
+{
+    static int64_t t = (int64_t)WSPR_SLOT_MS * 20000;
+    int got = 0; *strong = 0;
+    for (int sl = 0; sl < n; sl++, t += 2 * WSPR_SLOT_MS) {
+        struct sig s[4]; struct wspr_hit h[16]; int right = 0;
+        for (int i = 0; i < ns; i++) {
+            const int c = (sl * ns + i) % 8, up = near > 0 && i % 2;
+            s[i] = (struct sig){ calls[c], grids[c], dbms[c], 1415.0 + 45.0 * i + 20.0 * urand(), -0.5 + 1.5 * urand(), snr, 0, {0} };
+            if (up) { s[i].hz = s[i - 1].hz + 4.0; s[i].snr = snr + near; s[i].dt = s[i - 1].dt - 0.1 + 0.2 * urand(); }
+        }
+        const int nh = run_slot(s, ns, t, 0, 0.05, h, 16, NULL);
+        for (int i = 0; i < ns; i++) if (found(&s[i], h, nh, NULL)) { right++; if (near > 0 && i % 2) ++*strong; else got++; }
+        *wrong += nh - right;
+    }
+    return got;
+}
+
+/* weak signals, a weak one beside a strong one, what isn't WSPR, and the cap on a slot's work */
+static void weak(void)
+{
+    int st, wrong = 0;
+    rs = 0x77aau;
+    int n = many(6, 4, -30.0, 0, &st, &wrong);
+    printf("test_wspr: at -30 dB %d of 24 read\n", n);
+    CHECK(n >= 20, "weak: at -30 dB %d of 24", n);
+    n = many(6, 4, -31.0, 0, &st, &wrong);
+    printf("test_wspr: at -31 dB %d of 24 read\n", n);
+    CHECK(n >= 11, "weak: at -31 dB, where most need more than one try, %d of 24", n);
+    n = many(6, 4, -27.0, 20.0, &st, &wrong);
+    printf("test_wspr: 4 Hz under one 20 dB stronger %d of 12, the strong ones %d of 12\n", n, st);
+    CHECK(n >= 11 && st == 12, "beside a strong one: %d of 12, the strong ones %d", n, st);
+    CHECK(wrong == 0, "weak: %d lines nobody sent", wrong);
+    /* a carrier, two that key four tones with no sync in them, and one that keys two */
+    struct sig j[4]; struct wspr_hit h[16];
+    int most = 0, lines = 0;
+    g_pre = 1;
+    for (int sl = 0; sl < 4; sl++) {
+        for (int i = 0; i < 4; i++) {
+            j[i] = (struct sig){ "", "", 0, 1412.0 + 45.0 * i + 20.0 * urand(), 0.0, -12.0 + 5.0 * i, 0, {0} };
+            for (int k = 0; k < WSPR_SYMS; k++) j[i].sym[k] = (uint8_t)(i == 0 ? 1 : i == 3 ? 3.0 * (urand() > 0.5) : 4.0 * urand() * 0.9999);
+        }
+        g_step = 1;
+        lines += run_slot(j, 4, (int64_t)WSPR_SLOT_MS * (21000 + 2 * sl), 0, 0.05, h, 16, NULL);
+        g_step = 0;
+        if (g_steps > most) most = g_steps;
+    }
+    g_pre = 0;
+    printf("test_wspr: signals that aren't WSPR: %d calls at most\n", most);
+    CHECK(lines == 0, "not WSPR: %d lines", lines);
+    CHECK(most <= WSPR_SLICES + 1, "a slot's work: %d calls, over %d", most, WSPR_SLICES);
+    /* the cap: a slot cut short ends at it, the strongest signal read, and the next slot is whole again */
+    static struct sig s4[4] = { { "K1ABC", "FN42", 37, 1450, 0.2, -12, 0, {0} }, { "VE1XYZ", "FN74", 30, 1490, -0.3, -24, 0, {0} },
+                                { "G4ABC", "IO91", 23, 1530, 0.8, -25, 0, {0} }, { "JA1AB", "PM95", 10, 1570, 1.1, -26, 0, {0} } };
+    g_step = 1; R.slices = 70;
+    n = run_slot(s4, 4, (int64_t)WSPR_SLOT_MS * 22000, 0, 0.05, h, 16, NULL);
+    CHECK(g_steps <= 71 && n >= 1 && n < 4 && found(&s4[0], h, n, NULL), "cut short at 70 calls: %d calls, %d lines", g_steps, n);
+    R.slices = WSPR_SLICES;
+    n = run_slot(s4, 4, (int64_t)WSPR_SLOT_MS * 22002, 0, 0.05, h, 16, NULL);
+    CHECK(n == 4, "the slot after it: %d of 4", n);
+    g_step = 0;
+}
+
 int main(int argc, char **argv)
 {
     uint8_t sym[WSPR_SYMS], data[11], back[11];
@@ -329,7 +394,7 @@ int main(int argc, char **argv)
                                     { "G4ABC", "IO91", 23, 1530, 0.8, -20, 0, {0} }, { "JA1AB", "PM95", 10, 1570, 1.1, -26, 0, {0} } };
         struct wspr_hit h1[16], h2[16];
         const int64_t t0 = (int64_t)WSPR_SLOT_MS * 9000;
-        R.passes = 2; rs = 0x1357u; g_step = 0;
+        R.passes = WSPR_PASSES; rs = 0x1357u; g_step = 0;
         int n1 = run_slot(ss, 4, t0, 0, 1.0, h1, 16, NULL);
         rs = 0x1357u; g_step = 1;
         int n2 = run_slot(ss, 4, t0 + 2 * WSPR_SLOT_MS, 0, 1.0, h2, 16, NULL);
@@ -351,17 +416,18 @@ int main(int argc, char **argv)
                                     { "G4ABC", "IO91", 23, 1530, 0.8, -20, 0, {0} }, { "JA1AB", "PM95", 10, 1570, 1.1, -26, 0, {0} } };
         struct wspr_hit hh[16]; const struct wspr_hit *mm = NULL;
         const int64_t t1 = (int64_t)WSPR_SLOT_MS * 9100;
-        CHECK(R.cand_max == WSPR_MAX_CAND && R.drift_max == WSPR_DRIFT_MAX && R.fano_cyc == WSPR_FANO_CYC && R.passes == 2, "speed: defaults");
+        CHECK(R.cand_max == WSPR_MAX_CAND && R.drift_max == WSPR_DRIFT_MAX && R.fano_cyc == WSPR_FANO_CYC && R.passes == WSPR_PASSES && R.slices == WSPR_SLICES, "speed: defaults");
         R.passes = 1; R.cand_max = 1; rs = 0x1357u;
         int n = run_slot(s4, 4, t1, 0, 1.0, hh, 16, NULL);
         CHECK(R.cand == 1 && n == 1, "speed: 1 candidate a pass: %u tried, %d hits", R.cand, n);
+        for (int i = 0; i < 4; i++) s4[i].snr -= 4;           /* weak enough that Fano has to look back */
         R.cand_max = WSPR_MAX_CAND; rs = 0x1357u;
         n = run_slot(s4, 4, t1 + 2 * WSPR_SLOT_MS, 0, 1.0, hh, 16, NULL);
         uint32_t ok = R.fano_ok, tried = R.cand;
         R.fano_cyc = 1; rs = 0x1357u;
         n = run_slot(s4, 4, t1 + 4 * WSPR_SLOT_MS, 0, 1.0, hh, 16, NULL);
         CHECK(ok == 4 && R.cand == tried && R.fano_ok < ok, "speed: 1 Fano cycle a bit: %u decoded, %u at 3000", R.fano_ok, ok);
-        R.fano_cyc = WSPR_FANO_CYC; R.passes = 2;
+        R.fano_cyc = WSPR_FANO_CYC; R.passes = WSPR_PASSES;
         struct sig dsig = { "W9XX", "EN52", 0, 1520.0, 0.3, -22.0, 0, {0} };
         g_drift[0] = 4.0;
         n = run_slot(&dsig, 1, t1 + 6 * WSPR_SLOT_MS, 0, 0.05, hh, 16, NULL);
@@ -372,6 +438,7 @@ int main(int argc, char **argv)
         CHECK(f4 && (!f0 || fabsf(mm->drift) <= 0.75f), "speed: drift 0 Hz finds no 4 Hz drift (default %d; at 0: found %d, %+.2f Hz)", f4, f0, f0 ? mm->drift : 0.0f);
         R.drift_max = WSPR_DRIFT_MAX; g_drift[0] = 0;
     }
+    weak();
     wspr_rx_close(&R);
     CHECK(arena_claim(&A, ARENA_FT8) == ARENA_OK && arena_release(&A, ARENA_FT8) == ARENA_OK, "released");
     static uint8_t small[200000];

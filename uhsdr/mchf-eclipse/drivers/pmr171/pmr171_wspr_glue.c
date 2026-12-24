@@ -76,6 +76,9 @@ void Pmr171Wspr_Run(bool tx)
 {
     if (!w_open || tx || W.state != WSPR_RX_FULL) return;
     if (!dec_on) { dec_on = true; dec_t0 = HAL_GetTick(); dec_cyc = 0; slice_cyc = 0; }
+    /* half a second into the next slot, before its stations start: the list ends with what is read,
+     * so a slow decode never costs that slot */
+    if (HAL_GetTick() - dec_t0 > WSPR_SLOT_MS - WSPR_WIN_MS + 500u) W.spent = W.slices;
     const uint32_t c0 = DWT->CYCCNT;
     const int r = wspr_rx_step(&W, work, (int)WSPR_HITS);
     const uint32_t dc = DWT->CYCCNT - c0;
