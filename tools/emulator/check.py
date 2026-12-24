@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Starts the firmware in the emulator and checks the picture, the knob and a key, in about a minute.
+"""Starts the firmware in the emulator and checks the picture, the knob and the keys, in about a minute.
 
     python3 tools/emulator/check.py [firmware.elf]
 """
@@ -20,15 +20,28 @@ freq = lambda f: part(f, 24, 52, 0, 175)      # the big frequency digits
 title = lambda f: part(f, 57, 70, 24, 200)    # where a menu's title bar comes up
 
 
+def clock():
+    return float(get("/stat").split()[0])
+
+
+def wait(seconds):
+    """Seconds of the radio's own time: it falls behind when the computer is busy."""
+    end, give_up = clock() + seconds, time.time() + 30
+    while clock() < end:
+        if time.time() > give_up:
+            raise SystemExit("the radio's clock has stopped")
+        time.sleep(.05)
+
+
 def tap(key):
-    get(f"/key?{key}=1"); time.sleep(.15); get(f"/key?{key}=0"); time.sleep(1.2)
+    get(f"/key?{key}=1"); wait(.15); get(f"/key?{key}=0"); wait(1)
 
 
 def settled():
     """The picture once the frequency has stood still for a second: turns queue up."""
     a = get("/frame")
     for _ in range(20):
-        time.sleep(1)
+        wait(1)
         a, b = get("/frame"), a
         if freq(a) == freq(b):
             return a
@@ -36,14 +49,13 @@ def settled():
 
 
 def check():
-    get("/stat", 90)                              # answers once Renode has compiled the models and started
+    get("/stat", 180)                             # answers once Renode has compiled the models and started
     t = time.time()
     for _ in range(30):
         a = get("/frame")
     print("frame: %.0f ms" % ((time.time() - t) / 30 * 1000))
     assert len(a) == 153600, "no picture"
-    end = time.time() + 45                        # the start-up screen ignores the knob, so try until it works
-    while time.time() < end:
+    while clock() < 60:                           # the start-up screen ignores the knob, so try until it works
         a = settled()
         get("/turn?5"); b = settled()
         get("/turn?-5"); c = settled()
@@ -57,7 +69,11 @@ def check():
     assert changed > .6, "MODE opened no menu (%.2f)" % changed
     tap("MODE")
     assert title(get("/frame")) != title(c), "MODE did not close the menu"
-    print("ok: picture, knob both ways, MODE menu opens and closes")
+    for _ in range(40):                           # keys and knob against the running firmware: this once froze it
+        for key in ("UP", "DOWN", "LEFT", "RIGHT"):
+            get(f"/key?{key}=1"); get("/turn?1"); get(f"/key?{key}=0"); get("/turn?-1")
+    wait(1)
+    print("ok: picture, knob both ways, MODE menu opens and closes, 160 quick key presses")
 
 
 emu.main(check)

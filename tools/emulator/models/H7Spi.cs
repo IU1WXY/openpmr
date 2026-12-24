@@ -22,13 +22,10 @@ namespace Antmicro.Renode.Peripherals.SPI
 
         public override void Reset()
         {
-            lock(sync)
-            {
-                Array.Clear(regs, 0, regs.Length);
-                regs[Cfg1 / 4] = 0x00070007;
-                Stop();
-                Update();
-            }
+            Array.Clear(regs, 0, regs.Length);
+            regs[Cfg1 / 4] = 0x00070007;
+            Stop();
+            Update();
         }
 
         public uint ReadDoubleWord(long offset) { return Read(offset, 4); }
@@ -43,75 +40,69 @@ namespace Antmicro.Renode.Peripherals.SPI
 
         private uint Read(long offset, int width)
         {
-            lock(sync)
+            if(offset >= RxDr && offset < RxDr + 4)
             {
-                if(offset >= RxDr && offset < RxDr + 4)
+                uint v = 0;
+                for(var i = 0; i < width && rx.Count > 0; i++)
                 {
-                    uint v = 0;
-                    for(var i = 0; i < width && rx.Count > 0; i++)
-                    {
-                        v |= (uint)rx.Dequeue() << (8 * i);
-                    }
-                    Update();
-                    return v;
+                    v |= (uint)rx.Dequeue() << (8 * i);
                 }
-                var word = (offset & ~3L) == Sr ? Status() : (offset < Size ? regs[offset / 4] : 0);
-                return word >> (int)(8 * (offset & 3));
+                Update();
+                return v;
             }
+            var word = (offset & ~3L) == Sr ? Status() : (offset < Size ? regs[offset / 4] : 0);
+            return word >> (int)(8 * (offset & 3));
         }
 
         private void Write(long offset, uint value, int width)
         {
-            lock(sync)
+            if(offset >= TxDr && offset < TxDr + 4)
             {
-                if(offset >= TxDr && offset < TxDr + 4)
+                for(var i = 0; i < width; i++)
                 {
-                    for(var i = 0; i < width; i++)
+                    tx.Enqueue((byte)(value >> (8 * i)));
+                }
+                Pump();
+                Update();
+                return;
+            }
+            if(width != 4)   // sub-word register write: merge
+            {
+                var shift = (int)(8 * (offset & 3));
+                var mask = (width == 1 ? 0xFFu : 0xFFFFu) << shift;
+                value = (regs[offset / 4] & ~mask) | ((value << shift) & mask);
+                offset &= ~3L;
+            }
+            switch(offset)
+            {
+            case Sr:
+                break;
+            case Ifcr:
+                if((value & Eot) != 0) { eot = false; }
+                break;
+            case Cr1:
+                var was = regs[Cr1 / 4];
+                regs[Cr1 / 4] = value;
+                if((value & Spe) == 0)
+                {
+                    regs[Cr1 / 4] &= ~CStart;
+                    Stop();
+                }
+                else
+                {
+                    if((value & CStart) != 0 && (was & CStart) == 0)
                     {
-                        tx.Enqueue((byte)(value >> (8 * i)));
+                        sent = 0;
+                        eot = false;
                     }
                     Pump();
-                    Update();
-                    return;
                 }
-                if(width != 4)   // sub-word register write: merge
-                {
-                    var shift = (int)(8 * (offset & 3));
-                    var mask = (width == 1 ? 0xFFu : 0xFFFFu) << shift;
-                    value = (regs[offset / 4] & ~mask) | ((value << shift) & mask);
-                    offset &= ~3L;
-                }
-                switch(offset)
-                {
-                case Sr:
-                    break;
-                case Ifcr:
-                    if((value & Eot) != 0) { eot = false; }
-                    break;
-                case Cr1:
-                    var was = regs[Cr1 / 4];
-                    regs[Cr1 / 4] = value;
-                    if((value & Spe) == 0)
-                    {
-                        regs[Cr1 / 4] &= ~CStart;
-                        Stop();
-                    }
-                    else
-                    {
-                        if((value & CStart) != 0 && (was & CStart) == 0)
-                        {
-                            sent = 0;
-                            eot = false;
-                        }
-                        Pump();
-                    }
-                    break;
-                default:
-                    if(offset < Size) { regs[offset / 4] = value; }
-                    break;
-                }
-                Update();
+                break;
+            default:
+                if(offset < Size) { regs[offset / 4] = value; }
+                break;
             }
+            Update();
         }
 
         private void Pump()
@@ -120,7 +111,6 @@ namespace Antmicro.Renode.Peripherals.SPI
             var tsize = regs[Cr2 / 4] & 0xFFFF;
             while((regs[Cr1 / 4] & (Spe | CStart)) == (Spe | CStart) && tx.Count >= bytes)
             {
-                var f = new byte[bytes];
                 for(var i = 0; i < bytes; i++) { f[i] = tx.Dequeue(); }
                 for(var i = bytes - 1; i >= 0; i--)   // most significant byte goes out first
                 {
@@ -128,7 +118,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                 }
                 if(((regs[Cfg2 / 4] >> 17) & 3) != 1 && rx.Count + bytes <= FifoBytes)   // COMM 1 = transmit only
                 {
-                    foreach(var b in f) { rx.Enqueue(b); }
+                    for(var i = 0; i < bytes; i++) { rx.Enqueue(f[i]); }
                 }
                 sent++;
                 if(tsize != 0 && sent >= tsize)
@@ -164,13 +154,17 @@ namespace Antmicro.Renode.Peripherals.SPI
             eot = false;
         }
 
-        private void Update() { IRQ.Set(regs[Ier / 4] != 0 && (Status() & regs[Ier / 4] & 0x3FF) != 0); }
+        private void Update()
+        {
+            var on = regs[Ier / 4] != 0 && (Status() & regs[Ier / 4] & 0x3FF) != 0;
+            if(on != IRQ.IsSet) { IRQ.Set(on); }
+        }
 
         private int FrameBytes => (int)((regs[Cfg1 / 4] & 0x1F) / 8 + 1);
 
         private bool eot;
         private uint sent;
-        private readonly object sync = new object();
+        private readonly byte[] f = new byte[4];
         private readonly uint[] regs = new uint[0x100];
         private readonly Queue<byte> tx = new Queue<byte>();
         private readonly Queue<byte> rx = new Queue<byte>();

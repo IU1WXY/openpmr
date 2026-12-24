@@ -22,7 +22,10 @@ using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Miscellaneous
 {
-    // a 4-byte dummy region on sysbus only so the monitor can name it (reads 0)
+    // Moving a pin takes the GPIO ports' locks, and the firmware's own pin writes come back into Scan with
+    // those locks held. So nothing here may run beside the CPU: while the machine runs, call it through
+    // machine.ScheduleAction (Pmr171Web does). A lock of our own deadlocked the emulator.
+    // The 4-byte region on sysbus is a dummy, only there so the monitor can name it (reads 0).
     public class Pmr171Keys : IDoubleWordPeripheral
     {
         public Pmr171Keys(IMachine machine, STM32_GPIOPort gpioB, STM32_GPIOPort gpioC, STM32_GPIOPort gpioD,
@@ -69,6 +72,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public string Keys => string.Join(" ", Matrix.Keys.Concat(direct.Keys));
 
+        public bool Has(string name) => Matrix.ContainsKey(name) || direct.ContainsKey(name);
+
         public void Press(string name) { Set(name, true); }
         public void Release(string name) { Set(name, false); }
 
@@ -76,72 +81,48 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         // a few scans, and a busy screen makes scans rare), so that a quick click is never lost.
         public void ReleaseWhenSeen(string name)
         {
-            lock(keyLock)
-            {
-                if(pressedAt.TryGetValue(name.ToUpperInvariant(), out var at) && Scans - at < ScansToTake) releasing.Add(name.ToUpperInvariant());
-                else Release(name);
-            }
+            if(pressedAt.TryGetValue(name, out var at) && Scans - at < ScansToTake) releasing.Add(name);
+            else Release(name);
         }
 
         // whole passes of the key scan so far
         public long Scans { get; private set; }
 
-        // press now, release after ms of virtual time
-        public void Tap(string name, int ms = 300)
-        {
-            Press(name);
-            machine.ScheduleAction(TimeInterval.FromMilliseconds((ulong)ms), _ => Release(name));
-        }
-
         // detents > 0 clockwise; each of the 4 states of a detent held msPerState of virtual time.
         // Calls add up, so quick wheel moves queue instead of overlapping (the firmware polls at 1 kHz).
         public void Turn(int detents, int msPerState = 5)
         {
-            lock(turnLock)
-            {
-                var idle = steps == 0;
-                steps += 4 * detents;
-                if(idle && steps != 0) ScheduleStep(msPerState);
-            }
+            steps += 4 * detents;
+            if(!turning && steps != 0) ScheduleStep(msPerState);
         }
 
         private void ScheduleStep(int ms)
         {
+            turning = true;
             machine.ScheduleAction(TimeInterval.FromMilliseconds((ulong)ms), _ =>
             {
-                lock(turnLock)
-                {
-                    if(steps == 0) return;   // turned back meanwhile
-                    var dir = Math.Sign(steps);
-                    steps -= dir;
-                    encState = (encState + dir) & 3;
-                    SetEncoder();
-                    if(steps != 0) ScheduleStep(ms);
-                }
+                turning = false;
+                if(steps == 0) return;   // turned back meanwhile
+                var dir = Math.Sign(steps);
+                steps -= dir;
+                encState = (encState + dir) & 3;
+                SetEncoder();
+                if(steps != 0) ScheduleStep(ms);
             });
         }
 
         private void Set(string name, bool down)
         {
-            name = name.ToUpperInvariant();
-            lock(keyLock)
+            if(!Has(name))
             {
-                releasing.Remove(name);
-                if(down) pressedAt[name] = Scans;
-                SetLocked(name, down);
+                throw new RecoverableException($"no key {name}; keys: {Keys}");
             }
-        }
-
-        private void SetLocked(string name, bool down)
-        {
+            releasing.Remove(name);
+            if(down) pressedAt[name] = Scans;
             if(direct.TryGetValue(name, out var d))
             {
                 d.Item1.OnGPIO(d.Item2, !down);
                 return;
-            }
-            if(!Matrix.ContainsKey(name))
-            {
-                throw new RecoverableException($"no key {name}; keys: {Keys}");
             }
             if(down) pressed.Add(name); else pressed.Remove(name);
             Scan();
@@ -157,11 +138,6 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         // a read line is low when a pressed key joins it to a line the MCU drives low
         private void Scan()
-        {
-            lock(keyLock) ScanLocked();
-        }
-
-        private void ScanLocked()
         {
             if(scanning) return;
             scanning = true;
@@ -208,9 +184,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly HashSet<string> pressed = new HashSet<string>();
         private int encState;
         private int steps;
-        private readonly object turnLock = new object();
-        private bool scanning, firstDriven;
-        private readonly object keyLock = new object();
+        private bool turning, scanning, firstDriven;
         private readonly HashSet<string> releasing = new HashSet<string>();
         private readonly Dictionary<string, long> pressedAt = new Dictionary<string, long>();
         private const int ScansToTake = 5;

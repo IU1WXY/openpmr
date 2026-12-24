@@ -10,6 +10,11 @@ mach create "pmr171"
 machine LoadPlatformDescription @../../build/emulator/stm32h7.repl
 machine LoadPlatformDescription @pmr171.repl
 machine PyDevFromFile @adc12.py 0x40022000 0x400 True "adc12"
+# No SAI model: its data moves by DMA alone. The HAL waits up to a second at each start for a FIFO level.
+sysbus Tag <0x40015814 4> "SAI1A_SR" 0x20000
+sysbus Tag <0x40015834 4> "SAI1B_SR" 0x20000
+sysbus Tag <0x40015C14 4> "SAI2A_SR" 0x20000
+sysbus Tag <0x40015C34 4> "SAI2B_SR" 0x20000
 sysbus LoadELF @../../build/emulator/fw.elf
 logLevel 3
 # These three keep it at real time on a desktop PC. The real core does up to 400 million instructions a
@@ -19,5 +24,5 @@ logLevel 3
 emulation SetGlobalQuantum "0.001"
 sysbus.cpu PerformanceInMips 50
 sysbus.dma2 SampleRate 24000
-sysbus.web Start 17110
+sysbus.web Start $port
 start

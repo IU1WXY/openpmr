@@ -16,32 +16,14 @@ PORT = 1710
 WINDOWS = os.name == "nt"
 ITALIAN = (locale.getlocale()[0] or "").lower().startswith("it")
 LINUX = (["wsl"] + (["-d", os.environ["EMU_WSL"]] if "EMU_WSL" in os.environ else []) + ["-e"]) if WINDOWS else []
-# Requests reach the emulator through this pipe and not over its port: with WSL's mirrored networking
-# Windows' firewall blocks the port. Waits for the port, then stdin -> socket and socket -> stdout.
-RELAY = """
-import os,socket,threading,time
-while 1:
-    try: s=socket.create_connection(('127.0.0.1',17110)); break
-    except OSError: time.sleep(.3)
-def up():
-    while 1:
-        d=os.read(0,4096)
-        if not d: os._exit(0)
-        s.sendall(d)
-threading.Thread(target=up,daemon=True).start()
-while 1:
-    d=s.recv(65536)
-    if not d: break
-    while d: d=d[os.write(1,d):]
-"""
 
 
 class Pipe:
-    """One keep-alive HTTP connection to the emulator."""
+    """One keep-alive HTTP connection to the emulator, through bridge.py."""
 
-    def __init__(self):
+    def __init__(self, bridge):
         self.lock = threading.Lock()
-        self.p = subprocess.Popen(LINUX + ["python3", "-c", RELAY], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.p = subprocess.Popen(LINUX + ["python3", bridge], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
     def get(self, path):
         with self.lock:
@@ -83,10 +65,7 @@ def main(then=None):
     OUT.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(elf, OUT / "fw.elf")
     here = (subprocess.check_output(LINUX + ["wslpath", "-a", ROOT.as_posix()], text=True).strip() if WINDOWS else str(ROOT))
-    log = open(OUT / "emulator.log", "wb")
-    emu = subprocess.Popen(LINUX + ["sh", f"{here}/tools/emulator/run.sh"],
-                           stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
-    pipe = Pipe()
+    pipe = Pipe(f"{here}/tools/emulator/bridge.py")
 
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -121,15 +100,20 @@ def main(then=None):
                   f"La radio è su http://localhost:{PORT}. Per spegnerla chiudi questa finestra o premi Ctrl+C."), flush=True)
         if "--no-browser" not in sys.argv:
             webbrowser.open(f"http://localhost:{PORT}")
-        while emu.poll() is None:
+        while pipe.p.poll() is None:
             time.sleep(0.5)
-        sys.exit(say(f"The emulator stopped by itself. The reason should be at the end of {log.name}",
-                     f"L'emulatore si è fermato da solo. Il motivo dovrebbe essere in fondo a {log.name}"))
+        log = OUT / "emulator.log"
+        last = "\n".join("  " + l for l in log.read_text("utf-8", "replace").replace("\0", "").splitlines()[-4:])
+        sys.exit(say(f"The emulator stopped by itself. The end of {log}:\n{last}",
+                     f"L'emulatore si è fermato da solo. Le ultime righe di {log}:\n{last}"))
     except KeyboardInterrupt:
         pass
     finally:
-        for p in (emu, pipe.p):
-            p.kill()
+        try:
+            pipe.p.stdin.close()      # bridge.py then stops Renode
+            pipe.p.wait(5)
+        except (OSError, subprocess.TimeoutExpired):
+            pipe.p.kill()
 
 
 if __name__ == "__main__":

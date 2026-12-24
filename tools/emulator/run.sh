@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Usage: tools/emulator/run.sh [SCRIPT.resc]   (Linux or WSL; emu.py calls it)
-# Starts Renode on pmr171.resc, or on the script given. The firmware is build/emulator/fw.elf.
+# Usage: tools/emulator/run.sh [SCRIPT.resc [PORT]]   (Linux or WSL; bridge.py calls it)
+# Starts Renode on pmr171.resc, or on the script given; the panel answers on PORT. The firmware is build/emulator/fw.elf.
 # Renode is $RENODE, else renode on the PATH, else ~/renode/renode.
 set -eu
 cd "$(dirname "$0")"
@@ -19,8 +19,12 @@ mkdir -p "$out"
 sed -e 's/DMA\.STM32DMA @/DMA.H7Dma @/' -e 's/SPI\.STM32H7_SPI @/SPI.H7Spi @/' \
     -e 's/Miscellaneous\.DWT @/Miscellaneous.FastDwt @/' -e '/^dwt:/,/^$/{/frequency:/d}' \
     -e '/DMARecieve -> /d' -e '/^adcM1S2:/,/^$/d' \
-    -e 's/^rcc: .*/&\n    hseFrequency: 16000000/' "$root/platforms/cpus/stm32h7.repl" > "$out/stm32h7.repl"
+    -e 's/^rcc: .*/&\n    hseFrequency: 16000000/' "$root/platforms/cpus/stm32h7.repl" > "$out/h7.$$"
 for m in H7Dma H7Spi FastDwt hseFrequency; do
-  grep -q "$m" "$out/stm32h7.repl" || { echo "$m did not go into stm32h7.repl: another Renode version?"; exit 1; }
+  grep -q "$m" "$out/h7.$$" || { echo "$m did not go into stm32h7.repl: another Renode version?"; exit 1; }
 done
-exec "$renode" --disable-gui --console --plain -e "include @${1:-pmr171.resc}"
+mv "$out/h7.$$" "$out/stm32h7.repl"   # whole at once, for another copy reading it
+# Renode asks for .NET's server garbage collector: a thread on every core, three times the CPU time in all, and
+# a crawl as soon as the computer has other work
+export DOTNET_gcServer=0
+exec "$renode" --disable-gui --console --plain -e "\$port=${2:-17110}; include @${1:-pmr171.resc}"

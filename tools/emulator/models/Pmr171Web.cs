@@ -12,6 +12,7 @@ using System.Threading;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.Video;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Miscellaneous
 {
@@ -71,11 +72,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                         switch(parts[0])
                         {
                         case "/frame": body = lcd.Frame565(); break;
-                        case "/turn": keys.Turn(Math.Max(-50, Math.Min(50, int.Parse(arg)))); break;
+                        case "/turn":
+                            var detents = Math.Max(-50, Math.Min(50, int.Parse(arg)));
+                            OnRadio(() => keys.Turn(detents));
+                            break;
                         case "/key":
                             var at = arg.LastIndexOf('=');
-                            if(arg.Substring(at + 1) == "1") { keys.Press(arg.Substring(0, at)); }
-                            else { keys.ReleaseWhenSeen(arg.Substring(0, at)); }
+                            var name = arg.Substring(0, at);
+                            if(!keys.Has(name)) { throw new ArgumentException($"no key {name}; keys: {keys.Keys}"); }
+                            if(arg.Substring(at + 1) == "1") { OnRadio(() => keys.Press(name)); }
+                            else { OnRadio(() => keys.ReleaseWhenSeen(name)); }
                             break;
                         case "/stat": body = Encoding.ASCII.GetBytes($"{machine.ElapsedVirtualTime.TimeElapsed.TotalSeconds:F3} {keys.Scans}"); break;
                         default: status = "404 Not Found"; break;
@@ -92,6 +98,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 }
             }
         }
+
+        // in the emulated radio's own time, between two slices of the CPU (see Pmr171Keys)
+        private void OnRadio(Action a) { machine.ScheduleAction(TimeInterval.Empty, _ => a()); }
 
         private readonly IMachine machine;
         private TcpListener listener;
