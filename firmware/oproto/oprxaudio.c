@@ -93,25 +93,25 @@ unsigned oprxa_pump(struct oprxa *a, struct oproto_link *l, size_t room, size_t 
 {
     unsigned sent = 0;
     while (max-- && a->tail != a->head) {
+        if (room < OPRXA_WIRE + keep)
+            break;                      /* it waits for the next poll; with the ring full the tap drops */
         OPRXA_BARRIER();
         const uint8_t slot = a->tail % OPRXA_SLOTS;
-        if (room >= OPRXA_WIRE + keep) {
-            struct oproto_msg m;
-            memset(&m, 0, sizeof m);
-            m.type = OP_AUDIO;
-            m.u.audio.counter = a->num[slot];
-            m.u.audio.format = OPRXA_FORMAT;
-            m.u.audio.len = OPRXA_FRAME_BYTES;
-            m.u.audio.samples = a->buf[slot];
-            if (oproto_link_offer(l, &m, -1) == OPL_SENT) {
-                sent++;
-                room -= OPRXA_WIRE;
-            } else {
-                a->busy++;
-                room = 0;
-            }
+        struct oproto_msg m;
+        memset(&m, 0, sizeof m);
+        m.type = OP_AUDIO;
+        m.u.audio.counter = a->num[slot];
+        m.u.audio.format = OPRXA_FORMAT;
+        m.u.audio.len = OPRXA_FRAME_BYTES;
+        m.u.audio.samples = a->buf[slot];
+        const int r = oproto_link_offer(l, &m, -1);
+        if (r == OPL_NOT_SENT)
+            break;
+        if (r == OPL_SENT) {
+            sent++;
+            room -= OPRXA_WIRE;
         } else {
-            a->busy++;                  /* skipped, never queued: the next frame is newer */
+            a->busy++;                  /* over the client's max payload: it can never go */
         }
         OPRXA_BARRIER();
         a->tail++;

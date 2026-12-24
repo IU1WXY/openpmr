@@ -203,8 +203,24 @@ static void test_rxaudio(void)
         oprxa_tap(&rxa, blk, 480);
         pass(now);
     }
-    CHECK(CDC_Tx_Free() >= OP_RESERVE && rxa.busy > 0 && overruns == 0, "a host not reading: frames dropped, the replies' room kept");
+    CHECK(CDC_Tx_Free() >= OP_RESERVE && rxa.full > 0 && overruns == 0, "a host not reading: frames dropped, the replies' room kept");
     CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+    for (uint32_t end = now + 50; now < end; now += 10) { pass(now); CDC_Tx_PtrOut = CDC_Tx_PtrIn; }
+    rxa.full = 0;
+    const int before = sent[0][OP_AUDIO];
+    for (int s = 0; s < 5; s++) {           /* a main-loop pass of 140 ms once a second, the host reading all along */
+        for (int k = 0; k < 14; k++) oprxa_tap(&rxa, blk, 480);
+        now += 140;
+        for (int k = 0; k < 86; k++) {
+            pass(now);
+            CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+            now += 10;
+            oprxa_tap(&rxa, blk, 480);
+        }
+        pass(now);
+        CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+    }
+    CHECK(sent[0][OP_AUDIO] - before == 250 && rxa.full == 0 && rxa.busy == 0, "long passes: all 250 frames of 5 s reach the host");
     const int told = sent[0][OP_SUBSCRIBED], n = sent[0][OP_AUDIO];
     CHECK(oprxa_hold(&rxa, now), "a backup read pauses it");
     for (uint32_t end = now + 990; now < end; now += 10) { oprxa_tap(&rxa, blk, 480); pass(now); }

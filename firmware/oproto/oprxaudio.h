@@ -2,8 +2,11 @@
  * 240 samples, 20 ms a frame; docs/protocol.md section 3).  The audio interrupt hands its 48 kHz
  * line-level block to oprxa_tap (after demodulation, AGC and the EQ, before the speaker volume);
  * the tap keeps every fourth sample's average and fills whole frames in a ring.  The main loop
- * sends them with oprxa_pump: a frame that doesn't fit the link's room goes, counted, never
- * queued, and the frame counter still counts it, so the client sees the gap.  One writer (the
+ * sends them with oprxa_pump: a frame that doesn't fit the link's room waits for the next poll.
+ * The ring full (a pass over 140 ms, or a client not reading), the newest frames are lost, and the
+ * frame counter still counts them, so the client sees the gap.  While the client reads, a frame is
+ * at most 140 ms old when it goes to the port; to one that stopped reading, the 7 that waited go
+ * first, as old as its stop, then the gap and the newest.  One writer (the
  * interrupt) and one reader (the main loop), no lock: head moves only in oprxa_tap, tail only in
  * oprxa_pump and oprxa_set. */
 #ifndef OPRXAUDIO_H
@@ -36,8 +39,8 @@ struct oprxa {
     uint8_t phase;                      /* input samples in acc */
     float acc;
     uint16_t counter;                   /* frames made, sent or dropped */
-    uint32_t full;                      /* frames dropped: the ring was full (the main loop was late) */
-    uint32_t busy;                      /* frames dropped: the link had no room */
+    uint32_t full;                      /* frames dropped: the ring was full (the main loop late, or the client not reading) */
+    uint32_t busy;                      /* frames dropped: over the client's max payload */
     uint32_t sent;
 };
 
@@ -47,7 +50,7 @@ void oprxa_set(struct oprxa *a, bool on);
 /* The audio interrupt: n samples at 48 kHz, line level (full scale 32768).  Does nothing while off. */
 void oprxa_tap(struct oprxa *a, const float *x, unsigned n);
 /* Main loop: sends up to max whole frames on l, each only when room (the port's free bytes) leaves
- * keep for replies; the rest of those frames are dropped and counted.  Returns the frames sent. */
+ * keep for replies; the rest wait for the next call.  Returns the frames sent. */
 unsigned oprxa_pump(struct oprxa *a, struct oproto_link *l, size_t room, size_t keep, unsigned max);
 /* The capability bit for a link of this kind: USB and LAN carry the stream, Bluetooth doesn't
  * (11 520 B/s, under the stream's 24 550). */

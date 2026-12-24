@@ -1515,7 +1515,7 @@ static void t_restart_link(void)
 }
 
 /* app-rx-audio: AUDIO format 2 on stream 5 (oprxaudio.h) */
-struct ra_ring { uint8_t b[4096]; size_t n; };
+struct ra_ring { uint8_t b[2048]; size_t n; };   /* the CDC ring's size */
 static struct ra_ring RA;
 static void ra_send(void *ctx, const uint8_t *f, size_t n)
 {
@@ -1575,28 +1575,54 @@ static void t_rxaudio(void)
     memset(&s, 0, sizeof s);
     oprxa_pump(&a, &l, ra_room(&RA), 256, 4); ra_read(&s);
     CHECK(s.frames == 1 && s.first == 1 && s.s0 == 32767 && s.s1 == -32768, "clip: 32767 and -32768 (%d %d)", s.s0, s.s1);
-    /* the link busy: frames dropped, never queued, the counter still counts them */
+    /* the link busy: the frames wait for the next poll, none dropped */
     for (int k = 0; k < 90; k++) oprxa_tap(&a, blk, 32);
     CHECK((uint8_t)(a.head - a.tail) == 3, "three frames waiting");
-    CHECK(oprxa_pump(&a, &l, OPRXA_WIRE + 255u, 256, 4) == 0 && a.busy == 3 && a.tail == a.head && RA.n == 0,
-          "busy: room short of a frame and the reserve, all three dropped (%u)", (unsigned)a.busy);
+    CHECK(oprxa_pump(&a, &l, OPRXA_WIRE + 255u, 256, 4) == 0 && a.busy == 0 && (uint8_t)(a.head - a.tail) == 3 && RA.n == 0,
+          "busy: room short of a frame and the reserve, all three wait (%u)", (unsigned)(uint8_t)(a.head - a.tail));
     for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
     memset(&s, 0, sizeof s);
     oprxa_pump(&a, &l, OPRXA_WIRE + 256u, 256, 4); ra_read(&s);
-    CHECK(s.frames == 1 && s.first == 5, "after the drop: counter 5, a gap of 3 the client sees (%u)", s.first);
-    /* room for one frame and the reserve: the older goes, the newer is dropped */
-    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    CHECK(s.frames == 1 && s.first == 2, "after the wait: counter 2, no gap (%u)", s.first);
+    /* room for one frame and the reserve: the oldest goes, the newer ones wait */
     memset(&s, 0, sizeof s);
-    CHECK(oprxa_pump(&a, &l, OPRXA_WIRE + 256u + 100u, 256, 4) == 1 && a.tail == a.head, "room for one: one sent, one dropped");
+    CHECK(oprxa_pump(&a, &l, OPRXA_WIRE + 256u + 100u, 256, 4) == 1 && (uint8_t)(a.head - a.tail) == 2, "room for one: one sent, two wait");
     ra_read(&s);
-    CHECK(s.frames == 1 && s.first == 6 && a.busy == 4, "the older frame went first");
+    CHECK(s.frames == 1 && s.first == 3 && a.busy == 0, "the oldest frame went first (%u)", s.first);
+    memset(&s, 0, sizeof s);
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 2, "room again: both go");
+    ra_read(&s);
+    CHECK(s.frames == 2 && s.first == 4 && s.last == 5, "counters 4 and 5, no gap");
+    /* a main-loop pass of 100 ms: the port's 2048 bytes take 3 of the 5 frames, the next poll the rest */
+    for (int k = 0; k < 30 * 5; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 3, "a long pass: 3 frames fit");
+    ra_read(&s);
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 2, "the next poll: the other 2");
+    ra_read(&s);
+    CHECK(s.frames == 5 && s.first == 6 && s.last == 10 && a.busy == 0 && a.full == 0, "a long pass loses nothing (%d frames, %u to %u)", s.frames, s.first, s.last);
     /* the main loop late: the ring holds 7 frames, the rest are lost and counted */
     for (int k = 0; k < 30 * 10; k++) oprxa_tap(&a, blk, 32);
     CHECK((uint8_t)(a.head - a.tail) == OPRXA_SLOTS - 1u && a.full == 3, "ring full: 7 kept, 3 lost (%u %u)", (unsigned)(uint8_t)(a.head - a.tail), (unsigned)a.full);
     memset(&s, 0, sizeof s);
-    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 7, "pump: the 7 kept");
-    ra_read(&s);
-    CHECK(s.frames == 7 && s.bad == 0 && s.first == 8 && s.last == 14, "kept frames 8 to 14 (%u %u)", s.first, s.last);
+    for (int k = 0; k < 4; k++) { oprxa_pump(&a, &l, ra_room(&RA), 256, 8); ra_read(&s); }
+    CHECK(s.frames == 7 && s.bad == 0 && s.first == 11 && s.last == 17, "pump: the 7 kept, 11 to 17 (%d: %u %u)", s.frames, s.first, s.last);
+    /* a client that stops reading: the 7 oldest wait, the tap drops the rest, and a gap tells it when it reads again */
+    a.full = 0;
+    for (int k = 0; k < 30 * 50; k++) { oprxa_tap(&a, blk, 32); (void)oprxa_pump(&a, &l, 256, 256, 8); }
+    CHECK((uint8_t)(a.head - a.tail) == 7 && a.full == 43 && a.busy == 0, "a second unread: 7 kept, 43 lost (%u)", (unsigned)a.full);
+    memset(&s, 0, sizeof s);
+    for (int k = 0; k < 4; k++) { oprxa_pump(&a, &l, ra_room(&RA), 256, 8); ra_read(&s); }
+    CHECK(s.frames == 7 && s.first == 21 && s.last == 27, "it reads again: the 7 from before first (%u to %u)", s.first, s.last);
+    for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    oprxa_pump(&a, &l, ra_room(&RA), 256, 8); ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 71, "then the newest, after a gap of 43 (%u)", s.first);
+    /* a frame over the client's max payload can never go: dropped and counted, not kept in the way */
+    l.client_max = 64;
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 0 && a.busy == 2 && a.head == a.tail && RA.n == 0, "too big for the client: dropped (%u)", (unsigned)a.busy);
+    l.client_max = OPROTO_PAYLOAD_MAX;
     /* off again: a BYE or a closed port */
     oprxa_set(&a, false);
     for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
