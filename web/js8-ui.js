@@ -272,7 +272,7 @@
       const r = await J.setAuto(session, on);
       if (on && !J.autoBits(r)) autoKnown = false; // its answer carries no bits: a radio before js8-auto-bit
       showTx(r); if (autoKnown !== true) autoBox(on);
-      say($('js8-auto').checked ? 'Automatic replies on until the radio restarts: AUTO shows above.' : 'Automatic replies off.');
+      say($('js8-auto').checked ? 'Automatic replies on while the app has control: AUTO shows above. They go off when you give control back or the link closes.' : 'Automatic replies off.');
     } catch (e) { autoBox(!on); sayTx(e.message); }
   };
   $('js8-hz').onchange = () => marks();

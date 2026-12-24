@@ -202,7 +202,7 @@
   // Stop: sent at once, waits on nothing and needs no control; the state comes back as a 'js8tx' event.
   // The sequence number, or -1 when not connected.
   function stop(s) { return s.send(T.JS8_SEND, { action: Js8Send.STOP, value: 0, text: '' }); }
-  // automatic replies to others' queries: all on or all off, held by the radio until it restarts (off then). Off goes at
+  // automatic replies to others' queries: all on or all off, held by the radio while this link has control (off after). Off goes at
   // once, and takes back an on still waiting its turn.
   const autoTags = new WeakMap();
   function setAuto(s, on) {
