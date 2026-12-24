@@ -527,7 +527,8 @@ static void sweep_over_tune(void)
 static void pressed_again(void)
 {
     static const int from[4] = { KEYED, BETWEEN, SWEEP_KEYED, TUNE };
-    for (int f = 0; f < 4; f++) for (int sweep = 0; sweep < 2; sweep++) for (int again = 0; again < 2; again++) {
+    for (int f = 0; f < 4; f++) for (int how = 0; how < 3; how++) for (int again = 0; again < 2; again++) {
+        static const char *const name[3] = { "TUNE", "a sweep", "a link's Tune" };
         char t[140];
         clean(); start(from[f]);
         off(BY_APP);
@@ -535,12 +536,13 @@ static void pressed_again(void)
         while (carrier_now() && n++ < 5u) pass();
         CHECK(!carrier_now(), "ended");
         ups = 0;
-        if (sweep) (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        if (how == 1) (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        else if (how == 2) CHECK(Pmr171Tuner_LinkStart(0) == 0, "a link's Tune is taken");
         else (void)Pmr171Tuner_Key(1);
         CHECK(carrier_now(), "asked for");
         if (again) off(BY_APP);
         for (int i = 0; i < 400 && !ups; i++) pass();
-        snprintf(t, sizeof t, "%s in the pass that ended %s%s: %u key-ups", sweep ? "a sweep" : "TUNE", when_name[from[f]], again ? ", then PTT off" : "", ups);
+        snprintf(t, sizeof t, "%s in the pass that ended %s%s: %u key-ups", name[how], when_name[from[f]], again ? ", then PTT off" : "", ups);
         CHECK((ups != 0) == !again, t);
     }
     /* TUNE, a PTT off, TUNE, all before the tuner's tick: the stop still stands */

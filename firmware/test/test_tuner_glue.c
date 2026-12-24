@@ -387,6 +387,12 @@ static void t_link(void)
     CHECK(Pmr171Tuner_LinkStart(0) == 0 && start_req && Pmr171Tuner_Stop(0) == 1, "5 W: taken");
     pmr171_watt_w = watt_w; step_kept = 0;
     ticks(5);
+    spur_row = 0;   /* spur-guard: 10 m and 6 m not allowed: its own reason, not TX lock's */
+    df.tune_new = rx_dial = 28400000u; ticks(2);
+    CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, txr_wire(TXR_SPUR)) && idle(), "10 m not allowed: a link's Tune is refused as such");
+    spur_row = 1;
+    CHECK(Pmr171Tuner_LinkStart(0) == 0 && Pmr171Tuner_Stop(0) == 1, "allowed: taken");
+    ticks(5);
     df.tune_new = rx_dial = 145000000u; ticks(2);
     CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, OPROTO_TUNE_NO_RANGE) && idle(), "outside the tuner's range");
     reset(0);
