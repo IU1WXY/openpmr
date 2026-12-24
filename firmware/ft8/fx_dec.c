@@ -135,7 +135,7 @@ struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *c)
     TAKE(d->tw, sizeof(struct cf) * (size_t)(2 * d->n), 8);
     for (int i = 0; i < 2 * d->n; i++) d->tw[i] = turn(-(float)i / (float)(2 * d->n));
     TAKE(d->pul, sizeof(int32_t) * (size_t)d->n, 4);
-    const float k = 2.0f * PI_F * (c->ft4 ? 1.0f : 2.0f) / sqrtf(logf(2.0f));
+    const float k = 2.0f * PI_F * (c->ft4 ? 1.0f : 2.0f) * sqrtf(2.0f / logf(2.0f));
     for (int i = 0; i < d->n; i++) {
         const float u = (float)i / (float)d->n - 1.5f;
         d->pul[i] = (int32_t)(0.5f * (erff(k * (u + 0.5f) / 2.0f) - erff(k * (u - 0.5f) / 2.0f)) * 4294967296.0f / (float)d->n);
@@ -247,16 +247,16 @@ static void get(const struct fxd *d, int at, int n, struct cf *o, uint32_t ph, u
 
 /* ---- the search ---- */
 
-/* a power in a byte: 8 steps an octave, 32 octaves */
+/* a power in a byte: 8 steps an octave from 2^-16 to 2^16; a full tone is 2^16 */
 static inline uint8_t code_of(float p)
 {
     union { float f; uint32_t u; } a = { .f = p };
-    const int v = (int)(a.u >> 20) - (103 << 3);
+    const int v = (int)(a.u >> 20) - (111 << 3);
     return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
 }
 static inline float power_of(uint8_t c)
 {
-    union { uint32_t u; float f; } a = { .u = ((uint32_t)c + (103u << 3)) << 20 | 1u << 19 };
+    union { uint32_t u; float f; } a = { .u = ((uint32_t)c + (111u << 3)) << 20 | 1u << 19 };
     return a.f;
 }
 
@@ -1036,7 +1036,7 @@ enum fxd_rc fxd_step(struct fxd *d)
             joint(d);
             if (fx_code_bp(&w->code, w->chan, 3, w->cw, true) && found(d, false) == FXD_HIT) return FXD_HIT;
             if (++d->set >= par(6, 6)) {
-                if (!d->c.osd || w->code.bad > par(8, 99)) return next_cand(d);
+                if (!d->c.osd || d->right < par(8, d->c.ft4 ? 10 : 9)) return next_cand(d);
                 d->state = S_OSD;
                 d->set = 0;
                 return FXD_MORE;

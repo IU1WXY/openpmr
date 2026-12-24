@@ -94,7 +94,7 @@ struct par { double T, bt, spacing, ppm, drift, spread, delay; };
 static void add(float *x, long N, const struct par *q, const uint8_t *tones, int nn, double hz, double at, double snr)
 {
     const double amp = NOISE * sqrt(2.0 * pow(10.0, snr / 10.0) * 2500.0 / 6000.0), dur = nn * q->T;
-    const double e = 1.0 + q->ppm * 1e-6, dr = q->drift * (2.0 * uni() - 1.0), k = PI2 * q->bt / sqrt(log(2.0));
+    const double e = 1.0 + q->ppm * 1e-6, dr = q->drift * (2.0 * uni() - 1.0), k = PI2 * q->bt * sqrt(2.0 / log(2.0));
     const long n = (long)(dur / e * RATE), d = lrint(q->delay * RATE / 1000.0);
     const int two = q->spread > 0.0;
     double *pr = malloc(sizeof(double) * (size_t)(n + 1)), ph = PI2 * uni();
