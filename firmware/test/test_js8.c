@@ -852,6 +852,55 @@ static void test_checked(bool show)
     CHECK(n > 0 && done == 1 && !m.lost && !strncmp(m.text, "THE THE", 7) && strlen(m.text) >= strlen(t) - 12, "%zu characters: %d frames, '%s' damaged %d", strlen(t), n, m.text, m.lost);
 }
 
+/* Two stations 3 Hz apart send us a MSG each, from the joiner to the automatic ACK, with their frames as the engine gives
+ * them: within 1 Hz and 30 ms of the truth, the weaker one's (and now and then the stronger one's) not read. Whatever is
+ * joined of them, an ACK goes only for a text that one of them sent, whole. Its name can be the other's: when all that
+ * was read of one is its first frame and all but the first of the other, no check covers the name, in JS8Call neither */
+static void test_ack_near(void)
+{
+    const uint64_t keep = rs;
+    static const char *const W[4] = { "MEET AT THE CLUB AT NINE TONIGHT", "STAY AWAY FROM THE ROAD TODAY", "BRING THE TRUCK 1945 28", "SOLAR POWER IS READY AT THE LAKE" };
+    int acks = 0, wrong = 0, other = 0, kept = 0, mixed = 0, late = 0;
+    rs = 0x1234567890ABCDEFull;
+    for (int q = 0; q < 4000; q++) {
+        struct js8_join j; js8_join_init(&j);
+        struct js8_station st;
+        char text[2][JS8_TEXT_LEN], reply[80];
+        js8_station_init(&st, "VE1ABC", "FN84");
+        st.set.autoreply = JS8_A_ACK;
+        for (int k = 0; k < 2; k++) {
+            snprintf(text[k], sizeof text[k], "VE1ABC MSG %s", W[rnd() % 4]);
+            cr_set(k, k ? "K2DEF" : "K1ABC", text[k], k ? (int)(rnd() % 6) : 0, 1000.0 + 3.0 * k);
+        }
+        for (int s = 0; s < 20; s++) {
+            struct js8_msg m;
+            for (int o = 0; o < 3; o++) {
+                const int k = s & 1 ? o : 1 - o, i = o < 2 ? s - cr[k].slot : 0;
+                int r;
+                if (o < 2) {
+                    if (i < 0 || i >= cr[k].n || rnd() % 100 < (k ? 40u : 10u)) continue;
+                    const struct js8_rx x = { .hz = (uint16_t)(cr[k].hz + (double)(rnd() % 3) - 1.0), .dt_cs = (int16_t)((int)(rnd() % 7) - 3), .slot = 700 + s, .snr = -5 };
+                    r = js8_join_add(&j, &cr[k].f[i], &x, &m);
+                } else r = js8_join_late(&j, 700 + s, &m);
+                if (r != 1) continue;
+                const int by = !strcmp(m.from, "K2DEF");
+                const bool own = m.from[0] && !strcmp(m.text, strstr(text[by], " MSG ") + 5);
+                const int a = js8_station_heard(&st, &m, 1000, reply, sizeof reply);
+                acks += a; late += a && o == 2;
+                const bool his = !strcmp(m.text, strstr(text[!by], " MSG ") + 5);
+                other += a && !own && his;
+                wrong += a && ((!own && !his) || strncmp(reply, by ? "K2DEF ACK" : "K1ABC ACK", 10));
+                kept += m.lost;
+                mixed += !m.cut && !strstr(m.text, "...") && !own;
+            }
+        }
+    }
+    printf("js8 two stations 3 Hz apart, 4000 times: %d ACKs, %d of them for a text nobody sent, %d for the other's; %d marked, %d of those with no gap and still not what was sent\n", acks, wrong, other, kept, mixed);
+    CHECK(acks > 1000 && !wrong && !late && other * 200 < acks, "3 Hz apart: %d ACKs, %d for a text nobody sent, %d for the other's, %d for one given up on", acks, wrong, other, late);
+    CHECK(kept > 1000 && mixed > 20, "3 Hz apart: %d marked, %d joined of both without a gap", kept, mixed);
+    rs = keep;
+}
+
 /* the frames of made-up crowds and what this joiner makes of them, for the app's joiner: web/test/fixtures/js8-joins.json */
 static void joins_json(void)
 {
@@ -1685,7 +1734,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_ack_whole(); test_reply_whole(); test_inbox_lost(); test_heard_late(); test_reply_to(); test_reply_limit(); test_reply_base(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
-    if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); test_checked(false); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); test_checked(false); test_ack_near(); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--checked")) { test_checked(true); return 0; }   /* our frames, for msg_ref read */
     if (argc > 1 && !strcmp(argv[1], "--joins")) { joins_json(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
@@ -1713,6 +1762,7 @@ int main(int argc, char **argv)
     test_join_places();
     test_over_air();
     test_checked(false);
+    test_ack_near();
     test_station();
     test_ack_whole();
     test_reply_whole();

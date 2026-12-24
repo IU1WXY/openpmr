@@ -1364,10 +1364,15 @@ static void test_js8_heard_slots(void)
     hear(2);
     CHECK(msgs == m5 + 1 && msg_pushes == p5 + 1 && q_lost == l5 && st.ninbox == 1 && st.inbox[0].lost && !strcmp(st.inbox[0].text, "HALF..."),
           "a 31st begins: %u told, %d to the links, %d in the inbox, '%s'", msgs - m5, msg_pushes - p5, st.ninbox, st.ninbox ? st.inbox[0].text : "");
-    /* the link stuck again, all 30 given up on and waiting for it: new ones still have room, and none is told twice */
+    /* the link stuck again with four waiting for it, and 30 more given up on: a new one still has room, and none is told twice */
+    link_stuck = true;
+    n_air = 0;
+    give_up(4, "VE1ABC", 6);
+    hear(1);
+    CHECK(qn == JS8_QMSG, "the link stuck: %d wait for it", qn);
+    n_air = 1;
     give_up(30, "VE1ABC", 6);
     st.ninbox = 0;
-    link_stuck = true;
     const uint32_t m6 = msgs;
     hear(7);
     CHECK(msgs == m6 + 31 && st.ninbox == JS8_INBOX_N && !strcmp(st.inbox[JS8_INBOX_N - 1].from, "K9NEW") && !st.inbox[JS8_INBOX_N - 1].lost,
