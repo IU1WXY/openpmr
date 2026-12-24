@@ -116,9 +116,14 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
 B2_LO=$((0x08100000)) B2_HI=$((0x08180000)) B1_MIN_FREE=65536 B2_MIN_FREE=4096
 # layout-11: the image ends in sector 9 until a release whose writer takes sectors 1-11 is out: no older radio can write a
-# longer one over the cable, and by USB stick a longer one erases the settings a release up to 0.1.0-test.13 keeps in 10-11
+# longer one over the cable, and by USB stick a longer one erases the settings a release up to 1.0-beta1-test.13 keeps in 10-11
 # (docs/reports/layout-11.md). PAST_9=1 here, when the owner decides it, opens sectors 10-11 and the 4 KB floor moves there.
-PAST_9=${BANK2_PAST_9:-0} B2_END=$B2_HI; [ "$PAST_9" = 1 ] || B2_END=$((0x08140000))
+# BANK2_PAST_9 in the environment is for the negative tests, and a line says so when it opened them.
+PAST_9=0
+if [ "$PAST_9" != 1 ] && [ "${BANK2_PAST_9:-0}" = 1 ]; then
+  PAST_9=1; echo "layout: sectors 10-11 opened by BANK2_PAST_9=1 in the environment, not by PAST_9: no build to release"
+fi
+B2_END=$B2_HI; [ "$PAST_9" = 1 ] || B2_END=$((0x08140000))
 end1=$APP_LO end2=$B2_LO b2=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
@@ -131,6 +136,11 @@ echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sector
   bad "$((B2_LO - end1)) B free in bank 1 (image ends at $(hex $end1)), under $B1_MIN_FREE"
 [ $((B2_END - end2)) -ge $B2_MIN_FREE ] ||
   bad "$((B2_END - end2)) B free in bank 2 up to $(hex $((B2_END - 1))) (the image ends at $(hex $end2)), under $B2_MIN_FREE"
+# the firmware reads the old settings pages, and answers FLASH_READ, by _ebank2 (the linker script): it must be the real end,
+# or a section linked after .bank2_text would be taken for a page's room
+eb2=$($NM "$elf" | awk '$3 == "_ebank2" { print $1 }')
+if [ -z "$eb2" ]; then bad "no _ebank2: the firmware can't tell where its image ends"
+elif [ $((0x$eb2)) -ne $end2 ]; then bad "_ebank2 is $(hex $((0x$eb2))), but the image ends at $(hex $end2)"; fi
 code=$($OBJDUMP -h "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
   function h(s,  i, n, c) { n = 0; s = tolower(s)
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }

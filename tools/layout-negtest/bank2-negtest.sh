@@ -15,11 +15,16 @@ one() {
   local d=${1%%@*} past=0 want=$2 not=$3 allow=${4:-$tmp/allow-none.txt} e="$tmp/${1#-}.elf" out
   [ "$d" = "$1" ] || past=1                       # CASE@10: sectors 10-11 open (PAST_9)
   [ "$d" = - ] && d= e="$tmp/plus.elf"
-  $CC -mcpu=cortex-m7 -mthumb -O2 -nostdlib -nostartfiles ${d:+-D$d} "$here/bank2.c" -o "$e" \
+  $CC -mcpu=cortex-m7 -mthumb -O2 -nostdlib -nostartfiles ${d:+-D$d} "$here/bank2.c" -o "$e" ${EB2:+-Wl,--defsym=_ebank2=$EB2} \
     -Wl,-e,Reset_Handler -Wl,-Ttext=0x08020000 -Wl,-Tbss=0x24000000 -Wl,-Tdata=0x24010000 \
     -Wl,--section-start=.bank2_ro.t=0x08100000 -Wl,--section-start=.bank2_code=0x08110000 -Wl,--section-start=.bank2_text=0x08120000 \
     -Wl,--section-start=.s10=0x08140000 -Wl,--section-start=.s12=0x08180000 2>"$tmp/cc.txt" || { echo "FAIL ${d:-positive}: no ELF: $(head -2 "$tmp/cc.txt")"; fails=$((fails + 1)); return; }
   out=$(BANK2_PAST_9=$past BANK2_ALLOW=$allow "$chk" "$e" 2>&1)
+  if grep -q 'opened by BANK2_PAST_9=1 in the environment' <<<"$out"; then [ $past = 1 ]; else [ $past = 0 ]; fi ||
+    { echo "FAIL ${d:-positive}: the line about BANK2_PAST_9"; fails=$((fails + 1)); return; }
+  if [ -z "${EB2:-}" ] && [ "$want" = - ] && ! grep -q "layout FAIL: no _ebank2" <<<"$out"; then
+    echo "FAIL ${d:-positive}: no word on a missing _ebank2"; fails=$((fails + 1)); return
+  fi
   if [ "$want" != - ] && ! grep -q -- "layout FAIL: .*$want" <<<"$out"; then
     echo "FAIL ${d:-positive}: no \"$want\""; fails=$((fails + 1)); return
   fi
@@ -29,6 +34,12 @@ one() {
   [ "$want" = - ] && want="no check 5 or sector FAIL"; echo "ok ${d:-positive} ($want)"
 }
 one - - "bank 2|bank-2|interrupt|free in bank 1|free in bank 2|section .* outside"
+# _ebank2: the end the firmware takes for its own (EB2) against the real one, that of .bank2_text here, then of .s10
+end=$(arm-none-eabi-objdump -h "$tmp/plus.elf" | awk '$2 == ".bank2_text" { print $3 }')
+end=$(printf '0x%08x' $((0x08120000 + 0x$end)))
+EB2=$end one - - "_ebank2"
+EB2=0x08120000 one - "_ebank2 is 0x08120000, but the image ends at $end" "interrupt"
+EB2=$end one SECTOR10@10 "_ebank2 is $end, but the image ends at 0x08140010" "interrupt"
 one ISR_READ "a bank-2 read reachable from an interrupt: TIM2_IRQHandler > Reader" "store write"
 one ISR_PTR "an interrupt reaches bank 2 through a pointer: PendSV_Handler, by book, which holds the address of tab" "reachable|store|address taken"
 one ISR_PTR2 "an interrupt reaches bank 2 through a pointer: PendSV_Handler, by cur2, by set2, which holds the address of tab" "reachable|store|address taken"
@@ -68,5 +79,5 @@ writers=$(awk '/^[a-z].*\(/ && !/;[ \t]*$/ { f = $0; sub(/\(.*/, "", f); sub(/.*
 missing=$(for w in $writers; do case "|$list|" in *"|$w|"*) ;; *) echo "$w" ;; esac; done | tr '\n' ' ')
 if [ "$(wc -w <<<"$writers")" -ge 5 ] && [ -z "$missing" ]; then echo "ok CHAN_STORE (the channel manager's $(wc -w <<<"$writers") writers)"
 else echo "FAIL CHAN_STORE: writers found:" $writers "; not in the check: $missing"; fails=$((fails + 1)); fi
-[ $fails -eq 0 ] && echo "bank2 negtest: 33 of 33 ok" || echo "bank2 negtest: $fails of 33 FAILED"
+[ $fails -eq 0 ] && echo "bank2 negtest: 36 of 36 ok" || echo "bank2 negtest: $fails of 36 FAILED"
 exit $((fails > 0))
