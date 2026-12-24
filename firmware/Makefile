@@ -695,12 +695,12 @@ build/test_btmod_rx: $(BTM) $(KPT) test/test_btmod.c | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
 
 # bt-cat-ask: CAT from Bluetooth through btmod, the glue's own hand-over and allow, and the real dispatcher
-build/test_btcat: test/test_btcat.c test/glue_cut.awk $(BTM) $(CORE) $(KPT) $(BTG_SRC) $(dir $(BTG_SRC))pmr171_cat_glue.c $(dir $(BTG_SRC))pmr171_oproto_glue.c | build
-	awk -f test/glue_cut.awk -v re='^(static uint8_t kiss_feeding;|(static int feed_(cat|kiss)|int Pmr171Bt_(Allowed|KissHeld)|static void allow_poll|void Pmr171Bt_Poll)[(])' $(BTG_SRC) > build/btcat_cut.c
+build/test_btcat: test/test_btcat.c test/glue_cut.awk $(BTM) $(CORE) $(KPT) $(OPR) $(BTG_SRC) $(dir $(BTG_SRC))pmr171_cat_glue.c $(dir $(BTG_SRC))pmr171_oproto_glue.c | build
+	awk -f test/glue_cut.awk -v re='^(static uint8_t kiss_feeding;|(static int feed_(cat|kiss|oproto)|int Pmr171Bt_(Allowed|KissHeld)|static void allow_poll|void Pmr171Bt_Poll)[(])' $(BTG_SRC) > build/btcat_cut.c
 	awk -f test/glue_cut.awk -v re='^int Pmr171Cat_BtFeed[(]' $(dir $(BTG_SRC))pmr171_cat_glue.c >> build/btcat_cut.c
-	awk -f test/glue_cut.awk -v re='^(static void (kiss_(rx|access)|panel_draw)|int Pmr171Oproto_BtKiss)[(]' $(dir $(BTG_SRC))pmr171_oproto_glue.c >> build/btcat_cut.c
+	awk -f test/glue_cut.awk -v re='^(static void (kiss_(rx|access)|panel_draw|bt_pass)|int Pmr171Oproto_Bt(Kiss|Feed)|void Pmr171Oproto_Bt(Closed|KissDrop))[(]' $(dir $(BTG_SRC))pmr171_oproto_glue.c >> build/btcat_cut.c
 	grep -E '^    [.](bt_allowed|tune_busy) ' $(dir $(BTG_SRC))pmr171_cat_glue.c > build/btcat_ops.c
-	$(CC) $(CFLAGS) -DBTCAT_CUT='"$(abspath build/btcat_cut.c)"' -DBTCAT_OPS='"$(abspath build/btcat_ops.c)"' test/test_btcat.c $(BTM) $(CORE) $(KPT) -o $@
+	$(CC) $(CFLAGS) -DBTCAT_CUT='"$(abspath build/btcat_cut.c)"' -DBTCAT_OPS='"$(abspath build/btcat_ops.c)"' test/test_btcat.c $(BTM) $(CORE) $(KPT) $(OPR) -o $@
 
 build/test_rtsrule: $(RTSR) $(TXP) $(BRD) $(TXPR) $(MTR) test/test_rtsrule.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm

@@ -242,7 +242,8 @@ void Pmr171Bt_Poll(void)
         if (keyed)
             bt_link_lost(&bt);
     }
-    for (uint32_t n = 0; rx_tail != rx_head && n < 64u && !Pmr171Oproto_BtHold(); n++) {
+    /* the bytes behind a line that closes our session wait a pass, for the close: they are the next device's */
+    for (uint32_t n = 0; rx_tail != rx_head && n < 64u && !bt.ended && (bt.link || !link_was) && !Pmr171Oproto_BtHold(); n++) {
         uint8_t c = rx_buf[rx_tail];          /* a byte at a time: our link's frames stop at the pass cap */
         rx_buf[rx_tail] = 0;                  /* a KEY_SET's key doesn't stay here */
         rx_tail = (rx_tail + 1u) % BT_RX_SIZE;
@@ -255,6 +256,8 @@ void Pmr171Bt_Poll(void)
         Pmr171Cat_BtGone();                   /* and a CAT key-up that came on Bluetooth */
     }
     link_was = bt.link;
+    if (bt.refused)
+        Pmr171Oproto_BtKissDrop();            /* until the next question */
     allow_poll();
 }
 
