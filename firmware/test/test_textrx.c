@@ -73,6 +73,8 @@ static size_t cw_tone(size_t n, double secs, bool on, double f, double *ph)
     }
     return n;
 }
+static double cw_uneven;                /* each mark and gap longer or shorter by up to twice this share */
+static double cw_len(double secs) { return cw_uneven > 0 ? secs * (1 + cw_uneven * fmax(-2, fmin(2, gauss()))) : secs; }
 /* text at wpm; from wpm2 on, after half the text */
 static size_t gen_cw(const char *t, double wpm, double wpm2, double f)
 {
@@ -80,9 +82,9 @@ static size_t gen_cw(const char *t, double wpm, double wpm2, double f)
     const size_t len = strlen(t);
     for (size_t i = 0; i < len; i++) {
         const double dit = 1.2 / (i < len / 2 ? wpm : wpm2);
-        if (t[i] == ' ') { n = cw_tone(n, 4 * dit, false, f, &ph); continue; }
+        if (t[i] == ' ') { n = cw_tone(n, cw_len(4 * dit), false, f, &ph); continue; }
         const char *p = t[i] >= 'A' && t[i] <= 'Z' ? CWA[t[i] - 'A'] : CWD[t[i] - '0'];
-        for (; *p; p++) { n = cw_tone(n, *p == '.' ? dit : 3 * dit, true, f, &ph); n = cw_tone(n, dit, false, f, &ph); }
+        for (; *p; p++) { n = cw_tone(n, cw_len(*p == '.' ? dit : 3 * dit), true, f, &ph); n = cw_tone(n, cw_len(dit), false, f, &ph); }
         n = cw_tone(n, 2 * dit, false, f, &ph);
     }
     return cw_tone(n, 1.0, false, f, &ph);
@@ -339,6 +341,37 @@ int main(void)
         printf("CW, 20 s of noise: %zu characters\n", ngot);
         CHECK(ngot <= 10, "CW noise %zu", ngot);
     }
+    /* weak signals, deep fading, uneven and slow sending, a station beside it: the best path against the threshold it replaced, whose
+     * figures are in the comment of each. 4 runs of 70 characters */
+    {
+        static const char T[] = "THE RIG HERE RUNS TEN WATTS INTO A LONG WIRE NAME IS SAM UR 599 599 QTH HALIFAX K";
+        static const struct { const char *what; double wpm, snr, jit, beside; bool fade; double least; } C[7] = {
+            { "at -4 dB", 20, -4, 0, 0, false, 0.93 }, { "at -3 dB, 12 WPM", 12, -3, 0, 0, false, 0.98 }, { "at -2 dB, 35 WPM", 35, -2, 0, 0, false, 0.96 },
+            { "fading, +6 dB", 20, 6, 0, 0, true, 0.70 }, { "fading, 0 dB", 20, 0, 0, 0, true, 0.57 },
+            { "20 % uneven, +10 dB", 20, 10, 0.2, 0, false, 0.96 }, { "a station 150 Hz away 6 dB stronger, +10 dB", 20, 10, 0, 2, false, 0.98 } };
+        static float one[NMAX / 4];
+        for (int c = 0; c < 7; c++) {
+            double sum = 0;
+            for (uint32_t k = 0; k < 4; k++) {
+                rs = 6000u + 71u * k; cw_uneven = C[c].jit; size_t n = gen_cw(T, C[c].wpm, C[c].wpm, 700); cw_uneven = 0;
+                if (C[c].fade) { const double f0 = 0.3 + 0.4 * urand(), p = 6.28 * urand(); for (size_t i = 0; i < n; i++) sig[i] *= (float)(0.55 + 0.45 * sin(6.2832 * f0 * (double)i / FS + p)); }
+                if (C[c].beside > 0) { memcpy(one, sig, n * sizeof sig[0]); const size_t m = gen_cw("BEAM UP AT TEN METERS HR WX COLD ES WINDY TODAY OM HW CPY BK TO U NOW", 23, 23, k & 1 ? 850 : 550); for (size_t i = m; i < n; i++) sig[i] = 0; for (size_t i = 0; i < n; i++) sig[i] = one[i] + (float)C[c].beside * sig[i]; }
+                memset(sig + n, 0, 12000 * sizeof sig[0]); n += 12000; add_noise(n, C[c].snr);
+                cwrx_init(&dec.cw, 700, 25, cb, NULL); run(D_CW, n); sum += score(T) / 4;
+            }
+            printf("CW %s: %.3f\n", C[c].what, sum);
+            CHECK(sum >= C[c].least, "CW %s: %.3f", C[c].what, sum);
+        }
+    }
+    /* before a transmission: the last letter comes out at once, once, and nothing after a pause */
+    {
+        rs = 78; const size_t n = gen_cw(PAR, 20, 20, 700); add_noise(n, 10); cwrx_init(&dec.cw, 700, 20, cb, NULL);
+        run(D_CW, n - 12000 + 3600); const size_t was = ngot; cwrx_flush(&dec.cw); const double s = score(PAR); const size_t now = ngot; cwrx_flush(&dec.cw);
+        printf("CW 0.3 s after the last letter: %zu characters, %zu with the flush\n", was, now);
+        CHECK(s > 0.99 && now > was && ngot == now, "CW flush: \"%s\"", got);
+        cwrx_init(&dec.cw, 700, 20, cb, NULL); run(D_CW, n - 12000 + 3600); const size_t had = ngot; cwrx_drop(&dec.cw); cwrx_flush(&dec.cw);
+        CHECK(ngot == had, "CW drop: %zu more", ngot - had);
+    }
     /* the pitch each way: right, and 300 Hz off (nothing) */
     {
         rs = 3; size_t n = gen_cw(CQ, 20, 20, 600); add_noise(n, 5);
@@ -575,7 +608,7 @@ int main(void)
             char both[64]; snprintf(both, sizeof both, "%s %s", NA, SECOND); const double x = c ? (1 - score(NA)) * (double)strlen(NA) : (1 - score(both)) * (double)strlen(both); lost += x / 24; none += x > (c ? 30 : 12);
         }
         printf("PSK31, %s 10 dB weaker %d Hz away: %.2f letters lost, an over gone in %d runs of 24\n", c ? "a carrier" : "a station picked up in a pause of 4 s,", c ? 40 : 45, lost, none);
-        CHECK(lost <= (c ? 20 : 8) && none <= 6, "a weaker one beside it: %.2f letters lost, an over gone in %d of 24", lost, none);
+        CHECK(lost <= (c ? 4 : 8) && none <= (c ? 0 : 6), "a weaker one beside it: %.2f letters lost, an over gone in %d of 24", lost, none);
     }
     /* outside the 50 Hz, where the 250 samples a second fold it back: not read */
     for (int c = 0; c < 4; c++) {
