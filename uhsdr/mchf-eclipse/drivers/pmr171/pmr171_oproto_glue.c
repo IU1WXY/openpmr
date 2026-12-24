@@ -565,7 +565,7 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
    in split or with XIT is checked later by RadioManagement_SwitchTxRx on the frequency it keys, as any key-up.
    false: refused with an ERROR, nothing changed.  ctl-vfo-2: A=B is also refused whenever the A=B key's own test
    refuses it (a tune, CAT, Bluetooth or another port's PTT, VOX holding), so the app never hears done for no copy */
-bool UiDriver_AbCopyKeyed(void);   /* ui_driver.c */
+int UiDriver_AbCopyKeyed(void);   /* ui_driver.c: its bool is an int (uhsdr_types.h), and this file has <stdbool.h> by now */
 static int16_t vfo_steps(int16_t hz)   /* to UHSDR's 20 Hz steps, the nearest, as uikeys.c uk_rx_hz */
 {
     return (int16_t)(hz >= 0 ? (hz + 10) / 20 : -((-hz + 10) / 20));
