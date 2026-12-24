@@ -88,6 +88,8 @@ int Pmr171EepromCal_PwrWBad(uint32_t hz);   /* watts-power: 2, watts under 15 W 
 int Pmr171EepromCal_PwrTableBad(uint32_t hz);
 /* fix-66-8: 1 when power in watts drives at hz (set, the HF path, the band's watts top not 0), else 0: the steps */
 int Pmr171EepromCal_PwrWOn(uint32_t hz);
+/* watts-power: 1 when that is by the built-in table: any figure from 0.1 W, no tuner's lowest step under it */
+int Pmr171EepromCal_PwrWBuilt(uint32_t hz);
 /* fix-66-8: the power in watts setting's help where watts mode isn't used on hz's band yet, else NULL */
 const char *Pmr171EepromCal_PwrWNote(uint32_t hz);
 /* pwr-hold-20: the power in watts setting's refusal over the hold (pwrtab_hold_refused), NULL when taken */

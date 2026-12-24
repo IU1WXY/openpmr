@@ -42,7 +42,6 @@ typedef struct {
     uint8_t built;                  /* set_dw was set by this build */
     uint8_t step;                   /* the saved step, or the one beside set_dw */
     uint8_t cap;                    /* a lower step asked for by a protection, 0 none */
-    uint8_t floor;                  /* the tuner's lowest step, 0 none: built-in watts under it are raised to it */
     uint16_t limit_dw;              /* the watt protection, 0 none: built-in watts never ask for more */
 } wattset_in_t;
 
@@ -56,7 +55,7 @@ int wattset_tx_factor(const wattset_in_t *in, float *f, pwrtab_drive_t *d);
 
 /* What position pos gives on the built-in table, 0.1 W rounded up, 0.1 W at least: a step whose figure isn't over dw
  * never drives more than dw. 0: no built-in table here, a position over the band's top, or over the hold or the watt protection. */
-uint16_t wattset_floor_dw(const wattset_in_t *in, uint8_t pos);
+uint16_t wattset_step_dw(const wattset_in_t *in, uint8_t pos);
 
 /* The step kept beside dw: on every band, in every mode, by the built-in table at either supply and by a filled user
  * table, its drive is at or under the figure's. At least 1. range past 1: under it on both ranges (a channel's, which

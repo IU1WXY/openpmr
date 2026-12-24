@@ -436,6 +436,7 @@ extern uint16_t pmr171_pwr_w;
 const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n) { (void)buf; (void)n; pmr171_pwr_w = dw; return NULL; }   /* watts-power: taken */
 void Pmr171EepromCal_StepForm(void) { pmr171_pwr_w = 0; }
 void Pmr171EepromCal_PwrStoreRead(void) { }
+int Pmr171EepromCal_PwrWBuilt(uint32_t hz) { (void)hz; return 0; }
 int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }   /* tuner-floor: power in steps here */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor) { (void)hz; (void)floor; return 0; }
 

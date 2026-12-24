@@ -564,7 +564,7 @@ static uint8_t floor_at(uint32_t hz, uint8_t watt_w)
 
 /* fix-364: the user's Watt protection wins: no floor that goes over it, in steps, in watts or on the DOT carrier; the
  * tuner's own tune has its own check (tune_over) */
-static uint8_t floor_on(uint32_t hz) { return pmr171_low_power ? 0u : floor_at(hz, pmr171_watt_w); }
+static uint8_t floor_on(uint32_t hz) { return pmr171_low_power || Pmr171EepromCal_PwrWBuilt(hz) ? 0u : floor_at(hz, pmr171_watt_w); }   /* watts-power: watts by the built-in table are keyed as set */
 
 uint8_t Pmr171Tuner_PowerFloor(void) { return floor_on(RadioManagement_GetTXDialFrequency()); }
 

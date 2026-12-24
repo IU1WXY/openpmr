@@ -86,7 +86,7 @@ static uint16_t most_dw(const wattset_in_t *in)
     return in->limit_dw != 0u && in->limit_dw < m ? in->limit_dw : m;
 }
 
-uint16_t wattset_floor_dw(const wattset_in_t *in, uint8_t pos)
+uint16_t wattset_step_dw(const wattset_in_t *in, uint8_t pos)
 {
     if (pos == 0u || (float)pos > WATTSTAB_POS_MAX || !wattset_on_table(in))
         return 0u;
@@ -96,19 +96,11 @@ uint16_t wattset_floor_dw(const wattset_in_t *in, uint8_t pos)
     return w > (float)most_dw(in) ? 0u : w < 1.0f ? 1u : (uint16_t)w;
 }
 
-/* The built-in table's position on slot, raised to the tuner's floor where the limits allow the floor's watts. */
+/* The built-in table's position on slot for the figure set, never raised: 0.1 W is 0.1 W (question 152). */
 static wattstab_drive_t position(const wattset_in_t *in, uint8_t slot, uint16_t most)
 {
     const uint16_t dw = in->set_dw > most ? most : in->set_dw;
-    wattstab_drive_t w = wattstab_drive(key_of(in, slot), in->kind, in->volts, (float)dw / 10.0f);
-    if (in->floor != 0u && in->floor <= 25u && w.pos < (float)in->floor) {
-        const float fw = wattstab_watts(key_of(in, slot), in->kind, in->volts, (float)in->floor);
-        if (fw <= (float)most / 10.0f) {
-            w.pos = (float)in->floor;
-            w.watts = fw;
-        }
-    }
-    return w;
+    return wattstab_drive(key_of(in, slot), in->kind, in->volts, (float)dw / 10.0f);
 }
 
 static int refused(pwrtab_drive_t *d, float *f)

@@ -53,7 +53,6 @@ static void test_as_before(void)
                         i.step = (uint8_t)(c / 4u % 31u);
                         i.set_dw = sets[c / 124u];
                         i.cap = c % 3u ? 0u : (uint8_t)(c % 26u);
-                        i.floor = 12u;          /* the glue's own there: nothing of it here */
                         i.built = i.set_dw == 0u;
                         float a = -1.0f, b = -2.0f;
                         pwrtab_drive_t d, e;
@@ -103,8 +102,6 @@ static void test_watts(void)
                         i.cap = 0u;
                         i.limit_dw = 40u;
                         CHECK(wattset_tx_factor(&i, &f, &d) && d.peak_dw <= 40.01f);
-                        i.floor = 25u;          /* over the protection: not raised past it */
-                        CHECK(wattset_tx_factor(&i, &g, &d) && (g == f || d.peak_dw <= 40.01f));
                     }
                     wattset_in_t a = in(rg, sl, PWRTAB_K_AM);
                     a.built = 1u;
@@ -116,9 +113,6 @@ static void test_watts(void)
                     a.set_dw = 500u;            /* over the hold: the hold's */
                     float h;
                     CHECK(wattset_tx_factor(&a, &f, &d) && d.held && (a.set_dw = 200u, wattset_tx_factor(&a, &h, &d)) && f == h);
-                    a.set_dw = 1u;              /* the tuner's floor: raised to that step */
-                    a.floor = 11u;
-                    CHECK(wattset_tx_factor(&a, &f, &d) && d.step >= 11.0f);
                 }
 }
 
@@ -261,7 +255,7 @@ static void test_rxvolts(void)
 }
 
 /* a step's figure: never under what the step gives, none over the limits */
-static void test_floor_dw(void)
+static void test_step_dw(void)
 {
     for (unsigned range = 0; range < 2u; range++)
         for (unsigned slot = 0; slot < WATTSTAB_BANDS; slot++) {
@@ -269,16 +263,16 @@ static void test_floor_dw(void)
             w.set_dw = 50; w.built = 1u; w.volts = 12.5f;
             for (uint8_t s = 1; s <= 25u; s++) {
                 const float g = wattstab_watts((wattstab_key_t){ w.model, w.variant, (uint8_t)range, (uint8_t)slot }, PWRTAB_K_CW, 12.5f, s);
-                const uint16_t dw = wattset_floor_dw(&w, s);
+                const uint16_t dw = wattset_step_dw(&w, s);
                 const float tp = wattstab_drive((wattstab_key_t){ w.model, w.variant, (uint8_t)range, (uint8_t)slot }, PWRTAB_K_CW, 12.5f, 1000.0f).pos;
                 CHECK(g > 20.0f || s > tp ? dw == 0u : dw >= 1u && dw / 10.0f >= g - 0.001f && dw / 10.0f < g + 0.1001f);
                 w.limit_dw = 40;
-                CHECK(wattset_floor_dw(&w, s) == (dw > 40u ? 0u : dw));
+                CHECK(wattset_step_dw(&w, s) == (dw > 40u ? 0u : dw));
                 w.limit_dw = 0;
             }
-            CHECK(wattset_floor_dw(&w, 0) == 0u && wattset_floor_dw(&w, 26) == 0u);
+            CHECK(wattset_step_dw(&w, 0) == 0u && wattset_step_dw(&w, 26) == 0u);
             w.range = 0xFFu;                                /* the calibration not read */
-            CHECK(wattset_floor_dw(&w, 10) == 0u && !wattset_on_table(&w));
+            CHECK(wattset_step_dw(&w, 10) == 0u && !wattset_on_table(&w));
         }
 }
 
@@ -291,7 +285,7 @@ int main(void)
     test_other_tables();
     test_store_and_channel();
     test_knob();
-    test_floor_dw();
+    test_step_dw();
     printf("wattset: %d failures\n", failures);
     return failures != 0;
 }

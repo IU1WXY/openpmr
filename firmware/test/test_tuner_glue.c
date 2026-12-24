@@ -66,6 +66,7 @@ uint8_t RadioManagement_PowerStepDrive(uint8_t set) { (void)set; return step_now
 uint16_t pmr171_pwr_w;                                     /* power in watts, 0 steps */
 static int watts_on;                                       /* the band runs on watts */
 int Pmr171EepromCal_PwrWOn(uint32_t f) { (void)f; return watts_on; }
+int Pmr171EepromCal_PwrWBuilt(uint32_t f) { (void)f; return 0; }   /* watts-power: by the user's own table here */
 static uint16_t watts_floor;
 static uint8_t watts_max;                                  /* a table for test_tuneoff and the sweep's cap: a step's watts (0.1 W), 0 over this step; 0 no table */
 static uint16_t step_dw(uint8_t st) { return st > watts_max ? 0u : st < 7u ? 10u : (uint16_t)((st * st * 22u + 99u) / 100u); }   /* from 1 W; step 14 4.4 W */
