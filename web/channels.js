@@ -306,11 +306,12 @@
     return a;
   }
   // What a write changes in where and how a channel transmits, each old value beside the new one: 'TX 146.340 MHz to
-  // 147.540 MHz; TX off yes to no'. A new channel says all it has; '' when nothing of it differs.
+  // 147.540 MHz; TX off yes to no'. A new channel says all it has; '' when nothing of it differs. A field CHAN_INFO
+  // doesn't list is one the radio drops (docs/protocol.md): said beside it.
   function changeText(before, after, info) {
     if (!inUse(after)) return '';
     const had = inUse(before), out = [], watts = v => (info && info.power_dw && info.power_dw[v] !== undefined ? info.power_dw[v] / 10 + ' W' : 'level ' + v);
-    const bit = b => v => (v & b ? 'yes' : 'no');
+    const bit = b => v => (v & b ? 'yes' : 'no'), kept = k => !info || info.fields === undefined || !!(info.fields & (1 << O.TAG_OF[k]));
     for (const [name, k, say, none] of [['TX', 'tx_hz', v => M.mhz(v) + ' MHz'], ['TX tone', 'tx_tone', tone, 'none'], ['RX tone', 'rx_tone', tone, 'none'],
       ['TX DCS', 'tx_dcs', dcs, 'none'], ['RX DCS', 'rx_dcs', dcs, 'none'], ['power step', 'power_step', v => v ? String(v) : 'as the VFO'], ['power', 'power', watts],
       ['TX off', 'flags', bit(O.CF_TX_OFF)], ['skip', 'flags', bit(O.CF_SKIP)], ['DMR own id', 'dmr_own', String], ['DMR call id', 'dmr_call', String],
@@ -318,7 +319,7 @@
       const at = c => (k === 'tx_hz' ? c.tx_hz || c.rx_hz : c[k]);
       if (at(after) === undefined) continue;
       const now = say(at(after)) || none, old = had ? (at(before) === undefined ? (k === 'flags' ? 'no' : none || 'not set') : say(at(before)) || none) : null;
-      if (had ? old !== now : k === 'tx_hz' || (now !== none && now !== 'no')) out.push(name + ' ' + (had ? old + ' to ' : '') + now);
+      if (had ? old !== now : k === 'tx_hz' || (now !== none && now !== 'no')) out.push(name + ' ' + (had ? old + ' to ' : '') + now + (kept(k) ? '' : ', which this radio doesn\'t keep'));
     }
     const hex = v => (v ? O.toHex(Uint8Array.from(v)) : '');
     if (after.raw && hex(after.raw) !== (had ? hex(before.raw) : '') || (after.extra && hex(after.extra) !== (had ? hex(before.extra) : ''))) out.push('other settings of the channel, which this page can\'t name');

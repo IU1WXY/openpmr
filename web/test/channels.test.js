@@ -118,7 +118,7 @@ test('a 1.0 radio still works through MEM', async () => {
 
 // --- a channel backup from someone else: checked as a CSV is, and its list says where each channel transmits ---
 const RPTR = { index: 5, rx_hz: 146940000, tx_hz: 146340000, mode: 5, rx_tone: 0, tx_tone: 1000, rx_dcs: 0, tx_dcs: 0, name: 'Rptr', power_step: 5, flags: O.CF_TX_OFF };
-const INFO = { count: 10, name_len: 12, raw_len: 4, fields: 1 << O.TAG_OF.power_step, power_dw: [] };
+const INFO = { count: 10, name_len: 12, raw_len: 4, fields: Object.keys(O.TAGS).map(Number).filter(t => t < 32).reduce((a, t) => (a | (1 << t)) >>> 0, 0), power_dw: [] };   // a radio that keeps every tag
 const slots = c => Array.from({ length: 10 }, (_, i) => (i === c.index ? { ...c } : { index: i, rx_hz: 0 }));
 const planOf = (chans, work, info = INFO) => {
   const body = JSON.stringify(chans);
@@ -138,6 +138,16 @@ test('the list of a restore shows TX, tones, power step and TX off beside the ol
   // the radio's own bytes hold more than this page can name: said, not hidden
   const raw = planOf([{ ...RPTR, raw: '01020304' }]);
   assert.match(C.changeText(raw[0].before, raw[0].after, INFO), /other settings/);
+});
+
+test('a DCS code or a step that the radio does not keep per channel (CHAN_INFO leaves it out) is said to be so', () => {
+  const without = (...ks) => ({ ...INFO, fields: ks.reduce((f, k) => (f & ~(1 << O.TAG_OF[k])) >>> 0, INFO.fields) }), pmr = without('tx_dcs', 'rx_dcs', 'power');
+  const add = planOf([{ ...RPTR, index: 7, tx_dcs: 0o23 }], slots({ index: 0, rx_hz: 0 }), pmr);
+  const line = C.changeText(add[0].before, add[0].after, pmr);
+  assert.match(line, /TX DCS D023N, which this radio doesn't keep/);
+  assert.doesNotMatch(line, /RX DCS|(MHz|100\.0|yes), which/, 'only what it doesn\'t keep');
+  const old = planOf([{ ...RPTR, power_step: 25 }], undefined, without('power_step'));
+  assert.match(C.changeText(old[0].before, old[0].after, without('power_step')), /power step 5 to 25, which this radio doesn't keep/);
 });
 
 test('a field left out of a backup, or tucked into extra, is shown as what the radio will hold', () => {
