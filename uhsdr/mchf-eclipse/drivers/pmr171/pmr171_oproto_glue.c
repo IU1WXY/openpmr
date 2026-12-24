@@ -1128,6 +1128,8 @@ static void streams_off(void)
     memset(P->sub, 0, sizeof P->sub);
     P->gps_once = false;
     if (dl_hash_port == (uint8_t)(P - ports)) dl_hash.busy = 0;
+    (void)Pmr171Tuner_Stop((int)(P - ports));   /* ctl-tune: its tune goes, as its PTT; here, as a HELLO and a CONTROL
+                                                 * read in one poll leave tune_owner_check nothing to see */
 }
 
 /* diag-link: the radio's insides and a restart over the link (docs/protocol.md, DIAG_GET and RESTART) */
@@ -1925,11 +1927,11 @@ static void port_closed(struct op_port *p, uint32_t count)
         set_port = NULL;
         Pmr171Menu_SetCancel();
     }
-    (void)Pmr171Tuner_Stop((int)(p - ports));   /* ctl-tune: its tune goes, as its PTT */
     run(opctl_lines(&p->ctl, &p->link, count));   /* drops a keyed PTT, closes the link */
 }
-/* ctl-tune: a tune a link started ends when that link has no control (closed, taken back, given back, timed out), as
-   its PTT does; a tune from the radio's own key is no link's and runs on. */
+/* ctl-tune: a tune a link started ends when that link has no control (closed, taken back, given back), as its PTT does;
+   a tune from the radio's own key is no link's and runs on. The PTT's keep-alive is not asked: a client that hangs with
+   its port open keeps its control, and its tune runs to the tune's own time limit. */
 static void tune_owner_check(void)
 {
     for (int i = 0; i < OP_PORTS; i++)
