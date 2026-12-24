@@ -103,9 +103,9 @@
   for (const id of ['nbems-call', 'nbems-name']) $(id).addEventListener('input', preview);
   $('nbems-send').onclick = send;
   window.pmrTxStop.source('nbems', () => {   // the one stop: drops what isn't given yet and clears what the radio still holds
-    if (!feed.stop()) return true;
-    const sent = !!(session && session.connected) && session.send(O.T.TEXT_SEND, { target: feed.target, flags: O.TS.CLEAR, text: '' }) >= 0;
-    finished();
+    const more = feed.stop();   // false once the radio's queue is empty: it still keys the last characters and the ending
+    const sent = !!(session && session.connected) && session.send(O.T.TEXT_SEND, { target: feed.target || 3, flags: O.TS.CLEAR, text: '' }) >= 0;
+    if (more) finished(); else say('Stopped at the end of the form.');
     return sent;   // false: the radio's queue was not cleared
   });
   drawFields(); drawGot();

@@ -58,8 +58,8 @@
   $('olivia-form').addEventListener('submit', e => { e.preventDefault(); txSend(); });
   $('olivia-text').addEventListener('input', air);
   $('olivia-pair').addEventListener('change', air);
-  window.pmrTxStop.source('olivia', () => {   // the one stop: any link may send it, control or not
-    if (!session || !tx.mode || session.send(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.CLEAR, text: '' }) < 0) return false;
+  window.pmrTxStop.source('olivia', () => {   // the one stop: any link may send it, control or not, whatever the page knows of the radio's mode
+    if (!session || session.send(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.CLEAR, text: '' }) < 0) return false;
     tx.clear(); txShow(); txSay('Stopped: the radio ends the burst; the rest is not sent.');
     return true;
   });
