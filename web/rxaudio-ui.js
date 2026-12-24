@@ -13,9 +13,7 @@
   player.volume = Number.isFinite(saved) && localStorage.getItem('pmr-rx-volume') !== null ? saved : 70;
   $('rxa-vol').value = player.volume; $('rxa-vol-out').value = player.volume + ' %';
   player.onstate = (state, note) => {
-    const on = state !== 'off';
-    $('rxa-play').textContent = on ? 'Stop' : 'Play';
-    $('rxa-play').setAttribute('aria-pressed', on ? 'true' : 'false');
+    $('rxa-play').textContent = state !== 'off' ? 'Stop' : 'Play';   // the name says it: no aria-pressed beside it
     $('rxa-note').textContent = note;
   };
   $('rxa-play').addEventListener('click', () => {

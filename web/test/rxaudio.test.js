@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const O = require('../oproto.js');
 const A = require('../rxaudio.js');
 const W = require('../rxaudio-worklet.js');
@@ -137,7 +139,12 @@ test('the radio pausing the sound for a backup shows it, and its going on clears
   f.handlers.subscribed({ stream: O.Stream.SPECTRUM, rate: 0 });
   f.handlers.subscribed({ stream: O.Stream.AUDIO, rate: 0 });
   f.handlers.subscribed({ stream: O.Stream.AUDIO, rate: 50 });
-  assert.deepEqual(notes, [['on', A.PAUSED], ['on', '']]);
+  assert.deepEqual(notes, [['on', A.PAUSED], ['on', A.PLAYING]]);
+  // the push that says it goes on can miss this page: a frame says it too, once
+  f.handlers.subscribed({ stream: O.Stream.AUDIO, rate: 0 });
+  notes.length = 0;
+  for (let c = 1; c < 4; c++) f.handlers.audio({ counter: c, format: 2, samples: new Uint8Array(4) });
+  assert.deepEqual(notes, [['on', A.PLAYING]]);
   await f.p.stop(f.session); notes.length = 0;
   f.handlers.subscribed({ stream: O.Stream.AUDIO, rate: 0 });
   assert.deepEqual(notes, [], 'stopped: nothing to say');
@@ -193,6 +200,57 @@ test('the link closing during the start leaves it off without an error note', as
   f.session.subscribe = () => Promise.reject(new Error('link closed'));
   h.open(); await a;
   assert.equal(f.p.state, 'off'); assert.deepEqual(notes, [['starting', 'Starting...'], ['off', '']]);
+});
+
+test('the link closing while it plays suspends the sound and empties the player, so the next Play starts with nothing old', async () => {
+  const f = fakes(50);
+  await f.p.start(f.session);
+  f.handlers.audio({ counter: 1, format: 2, samples: new Uint8Array(4) });
+  const n = f.posts.length;
+  f.p.closed();
+  assert.equal(f.p.state, 'off'); assert.equal(f.ctx.suspended, 1, 'the context does not run on');
+  assert.deepEqual(f.posts.slice(n).map(p => p.m), [{ reset: true }]);
+  f.p.closed();
+  assert.equal(f.ctx.suspended, 1, 'off already: nothing more');
+});
+
+test('no answer to the start, or a refusal: off with the reason, the radio told to stop, the context suspended', async () => {
+  for (const connected of [true, false]) {
+    const f = fakes(50), states = [];
+    f.p.onstate = (s, note) => states.push([s, note]);
+    const sub = f.session.subscribe;
+    f.session.subscribe = (s, r) => { const sent = sub(s, r); return r ? Promise.reject(new Error('The radio did not answer.')) : sent; };
+    f.session.connected = connected;
+    await f.p.start(f.session);
+    assert.deepEqual(states[states.length - 1], ['off', 'The radio did not answer.']);
+    assert.deepEqual(f.subs, connected ? [[O.Stream.AUDIO, 1], [O.Stream.AUDIO, 0]] : [[O.Stream.AUDIO, 1]]);
+    assert.equal(f.ctx.suspended, 1);
+  }
+  const f = fakes(50);   // the player's file did not load: the radio was never asked
+  f.ctx.audioWorklet.addModule = () => Promise.reject(new Error('no file'));
+  await f.p.start(f.session);
+  assert.equal(f.p.state, 'off'); assert.deepEqual(f.subs, []); assert.equal(f.ctx.suspended, 1);
+});
+
+test('a screen reader hears what it does: a note while it plays, and a button whose name changes, never "Stop, pressed"', async () => {
+  const f = fakes(50), notes = [];
+  f.p.onstate = (s, note) => notes.push([s, note]);
+  await f.p.start(f.session);
+  assert.deepEqual(notes[notes.length - 1], ['on', 'Playing what the radio hears.']);
+  const read = n => fs.readFileSync(path.join(__dirname, '..', n), 'utf8');
+  assert.match(read('index.html'), /id="rxa-play"/);
+  assert.doesNotMatch(read('index.html').match(/<button[^>]*id="rxa-play"[^>]*>/)[0], /aria-pressed/);
+  // the section itself on a stand-in page
+  const els = {}, el = id => els[id] = els[id] || { id, on: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(k, fn) { this.on[k] = fn; } };
+  let player = null;
+  const R = Object.assign({}, A, { Player: class { constructor() { player = this; this.state = 'off'; } } });
+  const win = { Oproto: O, OprotoRxAudio: R, isSecureContext: true };
+  new Function('window', 'document', 'localStorage', read('rxaudio-ui.js'))(win, { getElementById: el }, { getItem: () => null, setItem() {} });
+  player.onstate('on', A.PLAYING);
+  assert.equal(els['rxa-play'].textContent, 'Stop'); assert.equal(els['rxa-note'].textContent, A.PLAYING);
+  player.onstate('off', '');
+  assert.equal(els['rxa-play'].textContent, 'Play');
+  assert.deepEqual(els['rxa-play'].attrs, {});
 });
 
 test('ERROR 17 has its own text, not only a code', () => {
