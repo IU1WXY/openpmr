@@ -545,14 +545,14 @@ static void test_slow_decode(void)
     }
 }
 
-/* Frames halfway between the spectrogram's rows and bins (half a symbol by half a tone; Slow a whole tone), the worst
+/* Frames halfway between the places that the search tries (half a symbol by half a tone), the worst
  * place: found as well as JS8Call finds them (tools/js8/rx_truth.py). And frames among steady carriers, which score as
  * Costas arrays do but are none: they must not fill the candidate list. */
 static int between_grid(enum js8_sub s, float snr, int slots, int carriers)
 {
     const struct js8_sub_info *si = js8_sub(s);
     const uint32_t N = si->period_ms * 12u;
-    const float tone = 12000.0f / si->nsps, binw = tone / si->fos;
+    const float tone = 12000.0f / si->nsps, binw = tone / 2.0f;
     const float amp = sqrtf(2.0f * powf(10.0f, snr / 10.0f) * 2500.0f / 6000.0f);
     int got = 0;
     for (int k = 0; k < slots; k++) {
@@ -596,12 +596,67 @@ static void test_between_grid(void)
     const uint64_t keep = rs;       /* the tests after this one keep their noise */
     static const struct { enum js8_sub s; float snr; int slots, carriers, least; } c[] = {
         { JS8_NORMAL, -18.0f, 10, 0, 34 }, { JS8_FAST, -16.0f, 10, 0, 34 }, { JS8_TURBO, -13.0f, 10, 0, 34 },
-        { JS8_SLOW, -20.0f, 5, 0, 17 }, { JS8_NORMAL, -14.0f, 5, 40, 17 },
+        { JS8_SLOW, -20.0f, 5, 0, 20 }, { JS8_SLOW, -22.0f, 5, 0, 15 }, { JS8_NORMAL, -14.0f, 5, 40, 17 },
     };
     for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
         const int got = between_grid(c[i].s, c[i].snr, c[i].slots, c[i].carriers);
         printf("js8 between the grid %s %.0f dB, %d carriers: %d of %d\n", js8_sub(c[i].s)->name, (double)c[i].snr, c[i].carriers, got, 4 * c[i].slots);
         CHECK(got >= c[i].least, "between the grid %s: %d", js8_sub(c[i].s)->name, got);
+    }
+    rs = keep;
+}
+
+/* two frames in one slot, the weak one db_apart tones above the strong one (0 Hz apart is tone 0 on tone 0): slots in
+ * which the weak one is read. A strong frame has to come out of the slot before one under it can be read, and one far
+ * away in frequency must not cost a weak one anything (the slot is kept in 8 bits) */
+static int two_frames(enum js8_sub s, float strong, float weak, float tones_up, int slots, int *first, int *bad)
+{
+    static uint8_t mem2[256 * 1024] __attribute__((aligned(8)));
+    const struct js8_sub_info *si = js8_sub(s);
+    const uint32_t N = si->period_ms * 12u;
+    int got = 0;
+    *first = *bad = 0;
+    for (int k = 0; k < slots; k++) {
+        char t[2][13];
+        for (uint32_t i = 0; i < N; i++) slot_buf[i] = gauss();
+        for (int q = 0; q < 2; q++) {
+            const float amp = sqrtf(2.0f * powf(10.0f, (q ? weak : strong) / 10.0f) * 2500.0f / 6000.0f);
+            struct js8_tx x;
+            rtext(t[q]);
+            js8_tx_prepare(&x, s, t[q], 0, 700.0f + (float)(rnd() % 50) + (q ? tones_up * 12000.0f / si->nsps : 0.0f), 12000, si->start_ms + rnd() % 200);
+            static float b[4096];
+            uint32_t o = 0, n;
+            while ((n = js8_tx_fill(&x, b, 4096)) > 0) { for (uint32_t i = 0; i < n && o + i < N; i++) slot_buf[o + i] += amp * b[i]; o += n; }
+        }
+        struct arena a;
+        struct js8_cfg c;
+        arena_init(&a, mem2, sizeof mem2);
+        js8_cfg_default(&c, s);
+        struct js8 *e = js8_open(&a, &c, NULL);
+        for (uint32_t i = 0; i < N; i += 1200) js8_feed(e, slot_buf + i, N - i < 1200 ? N - i : 1200, 10 * (int64_t)si->period_ms + i / 12);
+        int n = 0;
+        js8_decode(e);
+        const struct js8_rx *l = js8_list(e, &n);
+        for (int i = 0; i < n; i++) { if (!strcmp(l[i].text, t[1])) got++; else if (!strcmp(l[i].text, t[0])) ++*first; else ++*bad; }
+        js8_close(e);
+    }
+    return got;
+}
+
+static void test_two_frames(void)
+{
+    const uint64_t keep = rs;
+    static const struct { enum js8_sub s; float strong, weak, up; int slots, least; } c[] = {
+        { JS8_NORMAL, 0.0f, -13.0f, 3.0f, 8, 7 }, { JS8_FAST, 0.0f, -11.0f, 3.0f, 8, 7 }, { JS8_TURBO, 0.0f, -8.0f, 3.0f, 8, 7 },
+        { JS8_SLOW, -5.0f, -16.0f, 3.0f, 5, 4 },
+        { JS8_NORMAL, 20.0f, -16.0f, 80.0f, 5, 5 }, { JS8_SLOW, 20.0f, -19.0f, 80.0f, 5, 5 },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        int first, bad;
+        const int got = two_frames(c[i].s, c[i].strong, c[i].weak, c[i].up, c[i].slots, &first, &bad);
+        printf("js8 two frames %s, %.0f dB and %.0f dB %.0f tones up: the weak one read in %d of %d slots, the strong one in %d, wrong %d\n",
+               js8_sub(c[i].s)->name, (double)c[i].strong, (double)c[i].weak, (double)c[i].up, got, c[i].slots, first, bad);
+        CHECK(got >= c[i].least && first == c[i].slots && bad == 0, "two frames %s %.0f tones up: %d, %d, wrong %d", js8_sub(c[i].s)->name, (double)c[i].up, got, first, bad);
     }
     rs = keep;
 }
@@ -983,12 +1038,14 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--between")) { test_between_grid(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--two")) { test_two_frames(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--loop")) { test_radio_loop(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); for (int s = 0; s < JS8_NSUB; s++) printf("arena %s: %zu B\n", js8_sub(s)->name, high[s]); return 0; }
     test_code();
     test_modem();
     test_sliced();
     test_between_grid();
+    test_two_frames();
     test_back_to_back();
     test_slow_decode();
     test_radio_loop();

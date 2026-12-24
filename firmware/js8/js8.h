@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * JS8: the modem (8-FSK, 79 symbols, LDPC (174,87), CRC-12) for each
- * submode, its slot clock, the spectrogram and decode list, and the send
+ * submode, its slot clock, the slot's baseband and decode list, and the send
  * samples. Portable C11, no allocation: the working set is laid out in the
  * mode arena (firmware/arena) by js8_open. The air format is JS8Call's
  * (third_party/js8call); its tables are generated at build time. The module
@@ -27,7 +27,7 @@ struct js8_sub_info {
     uint16_t period_ms;   /* the slot */
     uint16_t start_ms;    /* the send starts this far into the slot */
     uint8_t  costas;      /* 0 original (all three alike), 1 modified */
-    uint8_t  fos;         /* spectrogram bins a tone */
+    uint8_t  chan;        /* samples a symbol a candidate is mixed down to: even, and a divisor of nsps / 4 */
 };
 const struct js8_sub_info *js8_sub(enum js8_sub s);
 int64_t js8_slot_of(enum js8_sub s, int64_t utc_ms);
@@ -52,7 +52,7 @@ struct js8_cfg {
     uint16_t f_min, f_max;    /* audio range searched, Hz */
     uint16_t max_candidates;
     uint8_t  ldpc_iters;
-    int16_t  min_score;
+    int16_t  min_score;       /* of a place's Costas tones: noise gives 21, a clean frame 168 */
     uint8_t  ldpc_slice;      /* LDPC passes a js8_decode_step slice at most (0: a candidate's all at once) */
 };
 void js8_cfg_default(struct js8_cfg *c, enum js8_sub s);
@@ -80,7 +80,7 @@ enum { JS8_EV_SLOT = 1, JS8_EV_DECODE = 2 };
 int  js8_poll(struct js8 *e, int64_t t_ms, int64_t *slot);
 int  js8_decode(struct js8 *e);   /* the count, or -1 with nothing waiting */
 /* the same in slices for a main loop that can't wait: each call searches up to
- * rows spectrogram rows, then, the search done, tries up to max_cand candidates.
+ * rows rows' worth of start times and symbols, then, the search done, tries up to max_cand candidates.
  * JS8_DECODE_MORE while work is left, then what js8_decode gives */
 #define JS8_DECODE_MORE (-2)
 int  js8_decode_step(struct js8 *e, uint32_t rows, int max_cand);
