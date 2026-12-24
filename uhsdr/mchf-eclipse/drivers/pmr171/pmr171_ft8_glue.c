@@ -48,7 +48,9 @@ uint16_t pmr171_ft8_station[8];
 static uint8_t pushed_mode = 0xFFu;     /* FT8_STATE pushed when the mode changes, the menu's too */
 #ifndef PMR171_RX_ONLY
 static bool run_lsb;                    /* sideband-free: the send's sideband, a flip stops it */
-#define FT8_TX_LEVEL 16384.0f           /* the send's peak, int16 full scale -6 dB, as USB audio at -6 dBFS */
+/* the send's peak, 6 dB under the sample's full scale, as USB audio at -6 dBFS (I2S_Int16_2_AudioSample);
+ * dig-send: without the scale the 32-bit samples were 96 dB under it */
+#define FT8_TX_LEVEL (16384.0f * AUDIO_BIT_SCALE_UP)
 static struct fx_run RUN;
 static int run_port = -1;               /* the link port that started it; -1 the panel */
 static uint8_t panel_on;                /* a run the panel started, its end not yet told */
@@ -295,7 +297,8 @@ void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
     if (!tx_audio && !js && !sv && !ov) return;
     struct fx_tx *const t = tx_buf;
     uint16_t i = 0;
-    if (ts.txrx_mode == TRX_MODE_TX && (sv ? sv == 2u : ov ? ov == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
+    /* dig-send: silence on USB I/Q (the source changed, the main loop has yet to stop the send): it takes no audio */
+    if (ts.txrx_mode == TRX_MODE_TX && ts.tx_audio_source == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
         float f[32];
         while (i < n) {
             const uint32_t k = n - i < 32u ? n - i : 32u;

@@ -25,7 +25,7 @@ typedef float float32_t;
 #define FULL 32768.0
 typedef float32_t audio_block_t[AUDIO_BLOCK_SIZE];
 typedef struct { float32_t i_buffer[IQ_BLOCK_SIZE], q_buffer[IQ_BLOCK_SIZE]; } iq_buffer_t;
-typedef struct { int32_t l, r; } AudioSample_t;
+#include "build/audio_bits.h"      /* AudioSample_t, out of the fork's audio_driver.h */
 typedef struct { const float32_t *i, *q; const int num_taps; } IQ_FilterDescriptor;
 typedef struct { unsigned n, at; const float32_t *c; float32_t st[256]; } arm_fir_instance_f32;
 enum { DEMOD_USB, DEMOD_LSB, DEMOD_AM };
