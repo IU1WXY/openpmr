@@ -1157,6 +1157,8 @@ class XWatch:
             if el is not None and el >= ev[0]:
                 r.events.remove(ev)
                 ev[1](r)
+        if r.clock() >= getattr(r, "swr_said_at", float("inf")):   # the record's reason, later than TX off
+            r.reason, r.swr_said_at = 1, float("inf")
         if r.bad_read and r.tx:
             raise U.Stop("a failed probe read: openocd reported an error or a word was missing")
         w = [0x54584C33, r.keyups, r.txl_hz, r.keyed_ms, int(r.fwd * 1000), 0, int(r.swr * 100)] + [0] * 8
@@ -1287,6 +1289,17 @@ def test_x_swr_trip_retries_then_keys(xrig, tmp_path):
     assert [r["tries"] for r in rows] == ["1", "2", "3"] and rows[2]["stop"] == ""
     assert rows[0]["stop"].startswith("the radio's SWR trip in the first second; keying again") and rows[0]["reason"] == "1"
     assert radio.key_at[1] - radio.key_at[0] < 30 and radio.keyups == 3
+
+
+@pytest.mark.parametrize("late,ends", [(0.2, "the radio's SWR trip in the first second; keying again"), (3.0, "the radio unkeyed by itself")])
+def test_x_reads_on_for_a_trip_recorded_late(xrig, tmp_path, late, ends):
+    """24 Dec 2026, 20 m: the probe read TX off a pass before the radio's record gave the SWR trip as the reason."""
+    radio, run = xrig
+    radio.events.append((0.3, lambda r: (r.unkey("swr"), setattr(r, "swr_said_at", r.clock() + late))))
+    code, out = run()
+    rows = x_keyups(tmp_path)
+    assert rows[0]["stop"].startswith(ends), (code, rows[0]["stop"])
+    assert not radio.tx and (radio.keyups == 2 if late < 1 else code == 2 and radio.keyups == 1)
 
 
 def test_x_says_when_its_own_swr_limit_ended_the_keyup(xrig, tmp_path):
