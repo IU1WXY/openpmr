@@ -12,13 +12,14 @@ fails=0
 # case <define or -> <expected FAIL text or -> <texts that must be absent, |-separated> [allowlist]
 printf '# empty\n' >"$tmp/allow-none.txt"; printf 'Cold   # the test\n' >"$tmp/allow-cold.txt"
 one() {
-  local d=$1 want=$2 not=$3 allow=${4:-$tmp/allow-none.txt} e="$tmp/${1#-}.elf" out
+  local d=${1%%@*} past=0 want=$2 not=$3 allow=${4:-$tmp/allow-none.txt} e="$tmp/${1#-}.elf" out
+  [ "$d" = "$1" ] || past=1                       # CASE@10: sectors 10-11 open (PAST_9)
   [ "$d" = - ] && d= e="$tmp/plus.elf"
   $CC -mcpu=cortex-m7 -mthumb -O2 -nostdlib -nostartfiles ${d:+-D$d} "$here/bank2.c" -o "$e" \
     -Wl,-e,Reset_Handler -Wl,-Ttext=0x08020000 -Wl,-Tbss=0x24000000 -Wl,-Tdata=0x24010000 \
     -Wl,--section-start=.bank2_ro.t=0x08100000 -Wl,--section-start=.bank2_code=0x08110000 -Wl,--section-start=.bank2_text=0x08120000 \
     -Wl,--section-start=.s10=0x08140000 -Wl,--section-start=.s12=0x08180000 2>"$tmp/cc.txt" || { echo "FAIL ${d:-positive}: no ELF: $(head -2 "$tmp/cc.txt")"; fails=$((fails + 1)); return; }
-  out=$(BANK2_ALLOW=$allow "$chk" "$e" 2>&1)
+  out=$(BANK2_PAST_9=$past BANK2_ALLOW=$allow "$chk" "$e" 2>&1)
   if [ "$want" != - ] && ! grep -q -- "layout FAIL: .*$want" <<<"$out"; then
     echo "FAIL ${d:-positive}: no \"$want\""; fails=$((fails + 1)); return
   fi
@@ -27,15 +28,22 @@ one() {
   fi
   [ "$want" = - ] && want="no check 5 or sector FAIL"; echo "ok ${d:-positive} ($want)"
 }
-one - - "bank 2|bank-2|interrupt|free in bank 1|free in sectors|section .* outside"
+one - - "bank 2|bank-2|interrupt|free in bank 1|free in bank 2|section .* outside"
 one ISR_READ "a bank-2 read reachable from an interrupt: TIM2_IRQHandler > Reader" "store write"
+one ISR_PTR "an interrupt reaches bank 2 through a pointer: PendSV_Handler, by book, which holds the address of tab" "reachable|store|address taken"
+one ISR_PTR2 "an interrupt reaches bank 2 through a pointer: PendSV_Handler, by cur2, by set2, which holds the address of tab" "reachable|store|address taken"
+one ISR_FPTR "an interrupt reaches bank 2 through a pointer: PendSV_Handler > (step) Reader, which reads tab" "reachable|store|address taken"
+one ISR_FWRITE "an interrupt reaches bank 2 through a pointer: PendSV_Handler > (step) Saver > Flash_Erase: a store write" "reachable|address taken"
+one MAIN_PTR - "bank 2|bank-2|interrupt"
 one ISR_WRITE "a store write reachable from an interrupt: EXTI0_IRQHandler > Saver > Flash_Erase" "bank-2 read"
 one CODE_B2 "code in bank 2 (sectors 8-11): .bank2_code In_Bank2" "interrupt"
-one SECTOR10 - "section .* outside|interrupt"
+one SECTOR10@10 - "section .* outside|interrupt|B free in bank 2"
+one SECTOR10 "B free in bank 2 up to 0x0813ffff (the image ends at 0x08140010), under 4096" "section .* outside|interrupt"
 one SECTOR12 "section .s12 0x08180000-0x0818000f outside" "interrupt"
 one BIG "B free in bank 1 (image ends at 0x080f" "interrupt|bank 2"
-one B2_BIG "B free in sectors 8-11 (they end at 0x0817f" "interrupt|free in bank 1"
-one B2_ROOM - "free in sectors 8-11|interrupt|free in bank 1"
+one B2_BIG@10 "B free in bank 2 up to 0x0817ffff (the image ends at 0x0817f" "interrupt|free in bank 1"
+one B2_ROOM@10 - "free in bank 2|interrupt|free in bank 1"
+one B2_ROOM "B free in bank 2 up to 0x0813ffff" "interrupt|free in bank 1"
 one ISR_CODE "bank-2 code reachable from an interrupt: TIM3_IRQHandler > Helper > Cold" "store|address"
 one ISR_DMA "bank-2 code reachable from an interrupt: SAI_DMARxHalfCplt > Helper > Cold" "store|address"
 one ADDR_CODE "address taken off allow-none.txt: Cold in Hooker" "interrupt|store"
@@ -60,5 +68,5 @@ writers=$(awk '/^[a-z].*\(/ && !/;[ \t]*$/ { f = $0; sub(/\(.*/, "", f); sub(/.*
 missing=$(for w in $writers; do case "|$list|" in *"|$w|"*) ;; *) echo "$w" ;; esac; done | tr '\n' ' ')
 if [ "$(wc -w <<<"$writers")" -ge 5 ] && [ -z "$missing" ]; then echo "ok CHAN_STORE (the channel manager's $(wc -w <<<"$writers") writers)"
 else echo "FAIL CHAN_STORE: writers found:" $writers "; not in the check: $missing"; fails=$((fails + 1)); fi
-[ $fails -eq 0 ] && echo "bank2 negtest: 26 of 26 ok" || echo "bank2 negtest: $fails of 26 FAILED"
+[ $fails -eq 0 ] && echo "bank2 negtest: 33 of 33 ok" || echo "bank2 negtest: $fails of 33 FAILED"
 exit $((fails > 0))

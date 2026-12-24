@@ -83,6 +83,29 @@ __attribute__((noinline)) static void SAI_DMARxHalfCplt(void) { Helper(); }
 static void (*volatile half)(void) = SAI_DMARxHalfCplt;
 void DMA1_Stream0_IRQHandler(void) { half(); sink++; }
 #endif
+#ifdef ISR_PTR   /* a table in bank 2 read through a pointer in RAM, as the codec's codebooks would be */
+static const unsigned *volatile book = tab;
+void PendSV_Handler(void) { sink = book[sink & 63]; }
+#endif
+#ifdef ISR_PTR2   /* the same one object further: a pointer to a constant that holds the pointer */
+static const struct { unsigned n; const unsigned *t; } set2 = { 64, tab };
+static const void *volatile cur2 = &set2;
+void PendSV_Handler(void) { sink = ((const unsigned *const *)cur2)[1][sink & 63]; }
+#endif
+#ifdef ISR_FPTR   /* a bank-1 function called through a table, which reads bank 2 */
+static void (*volatile step[2])(void) = { Reader, Reader };
+void PendSV_Handler(void) { step[sink & 1](); sink++; }
+#endif
+#ifdef ISR_FWRITE   /* and one that writes the store */
+static void (*volatile step[2])(void) = { Saver, Saver };
+void PendSV_Handler(void) { step[sink & 1](); sink++; }
+#endif
+#ifdef MAIN_PTR   /* the pointer beside a handler that doesn't name it: allowed */
+static const unsigned *volatile book = tab;
+static const unsigned mine[4] = { 1, 2, 3, 4 };
+__attribute__((noinline, used)) void MainBook(void) { sink = book[sink & 63]; }
+void PendSV_Handler(void) { sink = mine[sink & 3]; }
+#endif
 #ifdef ISR_WRITE
 void EXTI0_IRQHandler(void) { Saver(); }
 #endif

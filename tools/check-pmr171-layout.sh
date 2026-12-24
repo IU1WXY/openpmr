@@ -92,7 +92,7 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 [ -z "$ar" ] || bad "in the mode arena $(hex $AR_LO)-$(hex $((AR_HI - 1))): ${ar% }"
 # 5. flash sectors 8-11 (bank 2, 0x08100000-0x0817ffff) hold read-only tables (.bank2_ro in the
 # linker script) and main-loop-only code (.bank2_text, BANK2_CODE in firmware/include/bank2.h):
-# no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff) and 4 KB in sectors 8-11, and no bank-2 read,
+# no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff) and 4 KB in sectors 8-9 (8-11 with PAST_9), and no bank-2 read,
 # no bank-2 function and no store write (Flash_Erase, Flash_Program, the HAL's erase and program)
 # reachable from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler, and the HAL's DMA
 # callbacks, *_DMA*Cplt and *_DMA*Error, which the DMA handler calls through pointers: the audio
@@ -108,23 +108,29 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # source) count as store writes for a bank-2 caller; its reads (chan_get) don't. chanui_tx_off, which
 # the TX check asks, is not in bank 2 and reaches no bank-2 function. A function that reaches a store
 # write may not have its address in bank 2 either (a callback table among a moved file's read-only data,
-# or a pointer a bank-2 function builds): bank-2 code could call it there. Misses other calls through a
+# or a pointer a bank-2 function builds): bank-2 code could call it there. An interrupt that gets to bank 2 through a pointer in an
+# object is found by tools/check-bank2ptr.py, run here too. Misses other calls through a
 # pointer (a callback table in RAM, a pointer a caller passes in), a CHAN_STORE function inlined into a bank-2 one (LTO: chanui.c and chansets.c are built
 # without it), a pointer built otherwise (movw and
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
 CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
-B2_LO=$((0x08100000)) B2_HI=$((0x08180000)) B1_MIN_FREE=65536 B2_MIN_FREE=4096 end1=$APP_LO end2=$B2_LO b2=0
+B2_LO=$((0x08100000)) B2_HI=$((0x08180000)) B1_MIN_FREE=65536 B2_MIN_FREE=4096
+# layout-11: the image ends in sector 9 until a release whose writer takes sectors 1-11 is out: no older radio can write a
+# longer one over the cable, and by USB stick a longer one erases the settings a release up to 0.1.0-test.13 keeps in 10-11
+# (docs/reports/layout-11.md). PAST_9=1 here, when the owner decides it, opens sectors 10-11 and the 4 KB floor moves there.
+PAST_9=${BANK2_PAST_9:-0} B2_END=$B2_HI; [ "$PAST_9" = 1 ] || B2_END=$((0x08140000))
+end1=$APP_LO end2=$B2_LO b2=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
   if [ "$lma" -lt $B2_LO ]; then [ $((lma + size)) -gt $end1 ] && end1=$((lma + size))
   elif [ "$lma" -lt $B2_HI ]; then b2=$((b2 + size)); [ $((lma + size)) -gt $end2 ] && end2=$((lma + size)); fi
 done < <($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; size = $3; lma = $5; next }
                                    /LOAD/ && name != "" { print name, size, lma; name = "" }')
-echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-11 $b2 B, $((B2_HI - end2)) B free"
+echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-$(((B2_END - 0x08000000) / 0x20000 - 1)) $b2 B, $((B2_END - end2)) B free"
 [ $((B2_LO - end1)) -ge $B1_MIN_FREE ] ||
   bad "$((B2_LO - end1)) B free in bank 1 (image ends at $(hex $end1)), under $B1_MIN_FREE"
-[ $((B2_HI - end2)) -ge $B2_MIN_FREE ] ||
-  bad "$((B2_HI - end2)) B free in sectors 8-11 (they end at $(hex $end2)), under $B2_MIN_FREE"
+[ $((B2_END - end2)) -ge $B2_MIN_FREE ] ||
+  bad "$((B2_END - end2)) B free in bank 2 up to $(hex $((B2_END - 1))) (the image ends at $(hex $end2)), under $B2_MIN_FREE"
 code=$($OBJDUMP -h "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
   function h(s,  i, n, c) { n = 0; s = tolower(s)
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
@@ -166,6 +172,10 @@ done < <($OBJDUMP -d --no-show-raw-insn "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
       for (j = 1; j <= m; j++) if (!(c[j] in seen)) { seen[c[j]] = 1; via[c[j]] = via[g] ">" ((c[j] in nm) ? nm[c[j]] : c[j]); q[n++] = c[j] }
     }
   }' | sort -u | sed 's/^bank-2-read/a bank-2 read/; s/^bank-2-code/bank-2 code/; s/^store-write/a store write/' | head -20)
+# the same through a pointer in an object a handler names, as the image first sets it (check-bank2ptr.py says what it misses)
+ptr=$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-bank2ptr.py" "$elf"); rc=$?
+while read -r text; do [ -z "$text" ] || bad "an interrupt reaches bank 2 through a pointer: $text"; done <<<"$ptr"
+[ $rc -eq 0 ] || [ $rc -eq 3 ] || bad "check-bank2ptr.py did not run (exit $rc)"
 allow=${BANK2_ALLOW:-$(dirname "${BASH_SOURCE[0]}")/bank2-addr-allow.txt}
 [ -r "$allow" ] || bad "no bank-2 address allowlist $allow"
 while IFS=$'\t' read -r what text; do
