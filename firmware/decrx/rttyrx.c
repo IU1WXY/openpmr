@@ -6,6 +6,15 @@
 #define SQ_RATE 0.003f
 #define SQ_OPEN 2.2f
 #define SQ_SHUT 1.98f
+#define COST_CHAR 2.0f                  /* what a character costs beside an idle mark, in clear bits */
+/* the end of an over: the stronger tone against the weaker's average (or 1.5 times the weaker now, when that is less: a
+ * fade of a clean signal is no end), summed as far as it runs under END_LEVEL; this many bits' worth, and the signal has gone */
+#define END_BITS 3u                     /* a character that ends this many bits after the end was under way at it */
+#define END_LEVEL 2.1f
+#define END_RUN 4.0f
+#define END_K 1.5f
+#define END_NEAR 40u                    /* bits after the end in which a clear character is still printed: a signal that fades out */
+#define END_AGAIN 1.4f                  /* the squelch then starts from this ratio, under noise's own */
 /* a character's own bits, the weaker tone over the stronger in 255ths: it needs the first with the squelch open, the
  * second where the squelch has only just opened or is about to shut */
 #define REST_MAX 128u
@@ -55,6 +64,22 @@ static void character(struct rttyrx *d, uint8_t code)
 #define HOW_CHAR 0x20u
 #define HOW_OPEN 0x40u                  /* the squelch was open */
 #define HOW_CLEAR 0x80u                 /* its seven bits are clear by themselves: the weaker tone little beside the stronger */
+/* back along the path from tick n, and out with the characters up to tick old */
+static void print(struct rttyrx *d, uint32_t n, uint32_t old)
+{
+    uint32_t p = n; uint8_t out[8]; unsigned k = 0;
+    while ((int32_t)(p - d->done) > 0 && n - p < RTTYRX_TRACE - 1u) {
+        const uint8_t w = d->how[p % RTTYRX_TRACE];
+        if (!(w & HOW_CHAR)) { p--; continue; }
+        /* the squelch then and now; at a signal's first characters it is open now only, and a clear one counts near its end */
+        const bool then = (w & HOW_OPEN) != 0u;
+        const bool near = d->over && (int32_t)(p - d->end) < (int32_t)(END_NEAR * d->tbit);
+        if (p <= old && k < sizeof out && ((then && (d->sq || d->over)) || ((then || d->sq || near) && (w & HOW_CLEAR)))) out[k++] = w & 0x1Fu;
+        p -= d->at[7];
+    }
+    while (k) character(d, out[--k]);
+    d->done = old;
+}
 static void tick(struct rttyrx *d, float v, float rest)
 {
     const uint32_t n = d->n++;
@@ -65,34 +90,45 @@ static void tick(struct rttyrx *d, float v, float rest)
     const float mark = S(1) + V(0);
     const unsigned h = d->tbit / 2u;
     float c = V(h + d->at[0]) - V(h + d->at[6]);                  /* stop, start */
+    float size = fabsf(V(h + d->at[0])) + fabsf(V(h + d->at[6]));
     uint8_t code = 0; unsigned r = 0;
     for (unsigned b = 0; b < 7u; b++) r += d->rest[(n - h - d->at[b]) % RTTYRX_RING];
     for (unsigned b = 1; b <= 5u; b++) {
         const float x = V(h + d->at[6u - b]);
         if (x > 0.0f) code |= (uint8_t)(1u << (b - 1u));
-        c += fabsf(x);
+        c += fabsf(x); size += fabsf(x);
     }
+    /* a character must gain on a mark all through, or an idle mark's noise makes some: a shift to letters has one space (the
+     * start bit) to gain by, the others two at the least. In a fade the bits are small, and so is the cost */
+    c -= (code == B_LTRS ? 0.5f : 1.0f) * COST_CHAR * fminf(1.0f, size * (1.0f / 7.0f));
     const float chr = S(d->at[7]) + (float)d->tbit * c;
     const bool is = chr > mark && n >= 9u * d->tbit;
     d->s[n % RTTYRX_RING] = is ? chr : mark;
     d->how[n % RTTYRX_TRACE] = (uint8_t)((is ? HOW_CHAR | code : 0u) | (d->sq && r < 7u * REST_MAX ? HOW_OPEN : 0u) | (r < 7u * REST_CLEAR ? HOW_CLEAR : 0u));
     if (n % RTTYRX_RING == 0u) { const float g = d->s[0]; for (unsigned i = 0; i < RTTYRX_RING; i++) d->s[i] -= g; }
-    /* once a bit: back along the path, and out with what is old enough */
-    if (n % d->tbit || n < 6u * d->at[7]) return;
-    const uint32_t old = n - (5u * d->at[7] / 2u);
-    uint32_t p = n; uint8_t out[8]; unsigned k = 0;
-    while ((int32_t)(p - d->done) > 0 && n - p < RTTYRX_TRACE - 1u) {
-        const uint8_t w = d->how[p % RTTYRX_TRACE];
-        if (!(w & HOW_CHAR)) { p--; continue; }
-        /* the squelch then and now; at a signal's first and last characters it is open at one of them only */
-        const bool then = (w & HOW_OPEN) != 0u;
-        if (p <= old && k < sizeof out && ((then && d->sq) || ((then || d->sq) && (w & HOW_CLEAR)))) out[k++] = w & 0x1Fu;
-        p -= d->at[7];
-    }
-    while (k) character(d, out[--k]);
-    d->done = old;
+    if (n % d->tbit == 0u && n >= 6u * d->at[7]) print(d, n, n - (5u * d->at[7] / 2u));   /* once a bit */
     #undef V
     #undef S
+}
+
+/* has the signal gone? The averages take seconds to say so, the longer the louder it was; this takes about a character, so
+ * what the noise after it made is still waiting, and is not printed. The characters before it are */
+static void ended(struct rttyrx *d, float hi, float lo)
+{
+    if (!d->sq) { d->gone = 0.0f; if (!d->over) d->end = d->n; return; }
+    d->over = false;
+    const float ref = fminf(d->lav, END_K * lo);
+    d->gone += END_LEVEL - (hi < 2.0f * END_LEVEL * ref ? hi / ref : 2.0f * END_LEVEL);
+    if (d->gone <= 0.0f) { d->gone = 0.0f; d->end = d->n; return; }
+    if (d->gone < END_RUN * (float)d->tbit) return;
+    for (uint32_t p = d->end + END_BITS * d->tbit; (int32_t)(d->n - p) > 0; p++) d->how[p % RTTYRX_TRACE] &= (uint8_t)~HOW_OPEN;
+    d->sq = false; d->over = true; d->hav = END_AGAIN * d->lav;
+}
+
+/* what still waits, printed at once: before a transmission */
+void rttyrx_flush(struct rttyrx *d)
+{
+    if (d->n > 6u * d->at[7]) print(d, d->n - 1u, d->n - 1u);
 }
 
 void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
@@ -129,6 +165,7 @@ void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
         d->hav += SQ_RATE * (fmaxf(m, sp) - d->hav);
         d->lav += SQ_RATE * (fminf(m, sp) - d->lav);
         d->sq = d->hav > (d->sq ? SQ_SHUT : SQ_OPEN) * d->lav;            /* key: squelch */
+        ended(d, fmaxf(m, sp), fminf(m, sp));
         /* each tone against its own level, so a fade of one tone moves no threshold */
         const float f = 2.0f * d->nf + 1e-30f;                    /* a tone with nothing on it is not blown up to the other's level */
         tick(d, m / fmaxf(d->mpk, fmaxf(f, ATC_LEAST * d->spk)) - sp / fmaxf(d->spk, fmaxf(f, ATC_LEAST * d->mpk)), fminf(m, sp) / (fmaxf(m, sp) + 1e-30f));   /* key: atc */

@@ -140,6 +140,41 @@ static size_t gen_psk(const char *t, double f, double t0)
     return n;
 }
 
+/* an over, then 6 s of noise: how many characters come after its last three, the mean of 8 runs. how: 0 it stops at once, 1 an
+ * idle mark or a steady carrier of 1 s first, 2 the last second falls by 40 dB. *whole: the share of runs with those three printed */
+static double after(int kind, const char *t, double snr, int how, double *whole)
+{
+    const size_t l = strlen(t); double sum = 0; *whole = 0;
+    for (uint32_t k = 0; k < 8; k++) {
+        static float tone[12000]; rs = 900u + 37u * k;
+        size_t n = kind == D_RTTY ? gen_rtty(t, 45.45, 170, false, true) : gen_psk(t, 1000, 0.3);
+        if (kind == D_RTTY) {               /* as far as the last character's stop bit: the generator adds three shifts */
+            n -= (size_t)(22.6 * FS / 45.45); size_t z = n; while (sig[z - 1] < 0 || sig[z] < 0 || sig[z - 1] > sig[z]) z--;
+            const double p0 = asin(fmin(1, sig[z])); for (size_t i = 0; i < 12000; i++) tone[i] = (float)sin(p0 + 6.283185307 * 915 / FS * (double)(i + 1));
+            n = z + 1;
+        } else for (size_t i = 0; i < 12000; i++) tone[i] = (float)sin(6.283185307 * 1000 / FS * (double)(n + i));
+        if (how == 1) { memcpy(sig + n, tone, sizeof tone); n += 12000; }
+        if (how == 2) for (size_t i = 0; i < 12000; i++) sig[n - 12000 + i] *= (float)pow(10, -2.0 * (double)i / 12000);
+        memset(sig + n, 0, 72000 * sizeof sig[0]); n += 72000; add_noise(n, snr);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        run(kind, n);
+        const char *q = NULL, *z = got; while ((z = strstr(z, t + l - 3))) q = z++;
+        *whole += q ? 0.125 : 0; sum += (double)(q ? strlen(q + 3) : ngot > l ? ngot - l : 0) / 8;
+    }
+    return sum;
+}
+static void ends(int kind, const char *name, const char *lng, const char *shrt, double weak, double most)
+{
+    const double lv[4] = { 30, 10, 0, weak };
+    for (int t = 0; t < 2; t++) for (int how = 0; how < 3; how++) for (int s = 0; s < 4; s++) {
+        double w; const double x = after(kind, t ? shrt : lng, lv[s], how, &w);
+        printf("%s, %s over, %s, %+.0f dB: %.1f characters after it, its last three printed %.2f\n", name, t ? "short" : "long", how == 0 ? "stops" : how == 1 ? "idles" : "fades", lv[s], x, w);
+        CHECK(x <= (how == 2 && most < 1.0 ? 1.0 : most), "%s: %.1f characters after an over", name, x);   /* faded: some may be the last of the text, read wrong */
+        if (how != 2) CHECK(w >= (s == 3 ? 0.6 : 0.99), "%s: the end of the over lost, %.2f", name, w);
+    }
+}
+
 int main(void)
 {
     static const char CQ[] = "CQ CQ DE VE1XYZ VE1XYZ K";
@@ -295,12 +330,15 @@ int main(void)
         CHECK(w[0] > 0.85 && w[1] > 0.7, "RTTY weak %.2f %.2f", w[0], w[1]);
     }
 
+    ends(D_RTTY, "RTTY", "CQ TEST DE VE1XYZ PSE K", "VEXYZ", -4, 0.5);
+
     /* PSK31 */
     static const char PS[] = "cq cq de ve1xyz pse k";
     for (int s = 0; s < 6; s++) {
         rs = 31u + (uint32_t)s; size_t n = gen_psk(PS, 1000, 0.3); add_noise(n, steps[s] - 5);
         pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); r[s] = score(PS);
     }
+    //ends(D_PSK, "PSK31", "cq test de ve1xyz pse k", "ve1xy", -4, 1.0);
     printf("PSK31 (5 dB lower)  %5.2f %5.2f %5.2f %5.2f %5.2f %5.2f  (%.0f ns a sample)\n", r[0], r[1], r[2], r[3], r[4], r[5], ns_per_sample);
     CHECK(r[0] > 0.99 && r[1] > 0.99 && r[2] > 0.95, "PSK31 at +5, 0, -5 dB");
     /* AFC: 30 Hz off either way; the symbol timing: a start at each of the 8 phases of the 250 Hz grid */
