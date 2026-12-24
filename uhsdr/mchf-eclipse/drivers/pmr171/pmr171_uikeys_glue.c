@@ -1023,7 +1023,10 @@ void Pmr171UiKeys_Alert(const char *txt)
 {
     char line[UK_ALERT_MAX + 1];
     const bool warn = strcmp(txt, TXPR_WATT_PASS_TEXT) == 0 || strcmp(txt, TXPR_HOT_MIN_TEXT) == 0;   /* the texts given while keyed, again and again */
-    txpr_one_line(txt, line, sizeof line);
+    if (strcmp(txt, UK_ALERT_LOST) == 0)
+        snprintf(line, sizeof line, "%s", UK_ALERT_LOST_LINE);
+    else
+        txpr_one_line(txt, line, sizeof line);
     if (uk_alert_note(&al, line, warn, HAL_GetTick()))
     {
         snprintf(al_raw, sizeof al_raw, "%s", txt);

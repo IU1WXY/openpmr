@@ -12,6 +12,10 @@
 #include <unistd.h>
 #include "uhsdr_board.h"
 #include GLUE_SRC
+static char shown[16];
+static void UiDriver_ShowTrip(const char* s) { (void)s; strcpy(shown, "until a key"); }
+static void UiDriver_ShowNote(const char* s) { (void)s; strcpy(shown, "a second"); }
+#include NOTESRC      /* UiDriver_StoreNote, cut from ui_driver.c */
 
 #define WIN 0x08180000u                      /* sectors 12-14 */
 #define WIN_SIZE (3u * CHANSTORE_SECTOR_SIZE)
@@ -264,8 +268,9 @@ static void moved_v1(void)
     CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 0 && cs.v1 >= 0 && cs.active < 0);
     prog_fail = 0;
 }
-/* layout-11: a USB stick put an image that fills sector 10 straight over test.13: its channels move, its settings are gone,
- * and the start says so, once. No note where the settings came over, the image ends before 10, or no OpenPMR was there. */
+/* layout-11: something was written over test.13's settings (a bigger file by USB stick, ours or the stock's): its channels
+ * move, its settings are gone, and the start says so, once, whatever this image's size (k 0 and 2). No note where the
+ * settings came over, or no OpenPMR was there. */
 static void case_old_settings_lost(void)
 {
     static struct chanstore c1;
@@ -280,7 +285,12 @@ static void case_old_settings_lost(void)
         CHECK(k == 3 || chanstore_put(&c1, 0, (const uint8_t*)&r, true) == CHS_OK);
         CHECK(Pmr171Store_Open() == 0 && (chs2_get(&cs, 0) != NULL) == (k != 3));
         const char* n = Pmr171Chan_Note();
-        CHECK(k == 0 ? n && strcmp(n, "OLD SETTINGS AND KEYS LOST\nTX LOCK OFF: RESTORE BACKUP") == 0 : n == NULL);
+        CHECK(k == 0 || k == 2 ? n && strcmp(n, UK_ALERT_LOST) == 0 : n == NULL);
+        shown[0] = 0;
+        if (n) UiDriver_StoreNote(n);
+        CHECK(!strcmp(shown, n ? "until a key" : ""));                       /* the others: a second */
+        UiDriver_StoreNote("CH NOT SAVED");
+        CHECK(!strcmp(shown, "a second"));
         next_boot();
         CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Note() == NULL);          /* the next start: nothing */
     }
@@ -337,6 +347,7 @@ static void case_old_cut_copy(void)
     static struct chanstore c1;
     chan_record_t r, back;
     rec_fill(&r, 0x22); rec_fill(&back, 0);
+    v1_id = 33; v1_val = 333;                        /* and its settings page, as every such build has: without one the start says they are lost */
     CHECK(chanstore_open(&c1, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
     CHECK(chanstore_put(&c1, 0, (const uint8_t*)&r, true) == CHS_OK);
     uint8_t* sa = (uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_A * CHANSTORE_SECTOR_SIZE);

@@ -21,6 +21,7 @@
 #include "calib.h"
 #include "cat_proto.h"
 #include "pmr171_tune_glue.h"
+#include "alertline.h"        /* layout-11: UK_ALERT_LOST */
 #include "pmr171_fault.h"
 #include "settings.h"          /* store-asks 1: a lost setting's row name */
 #include <string.h>
@@ -106,7 +107,6 @@ static bool import_stock(void)
 static bool v1_setting(void *c, uint16_t id, uint16_t *v) { (void)c; return Pmr171Flash_V1Setting(id, v) == 1; }
 static int v1_key(void *c, uint8_t slot, uint8_t rec[48]) { (void)c; return Pmr171Flash_V1Key(slot, rec); }
 static struct chanimport mig_im;
-#define OLD_PAGES 0x08140000u                    /* sector 10: the older builds' settings pages, 10 and 11 */
 /* store-next (review-366 L4): what the move copied is all there was: no wait for the bank ran out while it read */
 static bool v1_whole(void *c) { (void)c; return Pmr171Flash_V1Whole() != 0; }
 static struct chs2_v1 mig_src = { NULL, v1_setting, v1_key, NULL, &mig_im, v1_whole };
@@ -190,10 +190,11 @@ static void chan_move(void)
         }
         if (r != CHS_OK)
             note = "STORE NOT MOVED, TX OFF: RESTART";   /* the old stores stay whole: the next boot tries again */
-        /* layout-11: an earlier OpenPMR's channels, no settings page, and this image over sector 10: a USB stick put it
-         * straight over a release from before the new store. Said once, at the start that moves the channels. */
-        else if (!had && !first_start && Pmr171Flash_ImageEnd() > OLD_PAGES)
-            note = "OLD SETTINGS AND KEYS LOST\nTX LOCK OFF: RESTORE BACKUP";
+        /* layout-11: an earlier OpenPMR's channels and no settings page: those releases always have one, so something
+         * was written over it (a USB stick with a bigger file, ours or the stock's). Said once, at the start that moves
+         * the channels, whatever this image's size: until a key (UiDriver_StoreNote). */
+        else if (!had && !first_start)
+            note = UK_ALERT_LOST;
         import_skipped = mig_im.skipped;
     }
     (void)chs2_service(&cs, may_erase());   /* boot: an erase left from the last session */

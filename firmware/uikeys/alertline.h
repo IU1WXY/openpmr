@@ -19,6 +19,10 @@
 #define UK_ALERT_SEEN_MS 300u
 #define UK_ALERT_MAX 47u          /* the longest text */
 #define UK_ALERT_TX "TX is on"
+/* layout-11: no trip, but up as long as one: the store's note when the older build's settings were gone at the move
+ * (pmr171_chan_glue.c). Two lines on the main screen, UK_ALERT_LOST_LINE in a page's line */
+#define UK_ALERT_LOST "SETTINGS, KEYS LOST\nCHECK TX LOCK, USE BACKUP"
+#define UK_ALERT_LOST_LINE "SETTINGS, KEYS LOST: CHECK TX LOCK, USE BACKUP"
 
 typedef struct {
     char text[UK_ALERT_MAX + 1];

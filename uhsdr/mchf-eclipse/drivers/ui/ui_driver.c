@@ -3256,6 +3256,20 @@ static void UiDriver_ShowTrip(const char *txt)
     UiDriver_ShowTxProtect(txt);
 #endif
 }
+#ifdef PMR171_CAT
+// the channel store's note: a second; that settings were lost at the move (layout-11) until a key, as a trip
+static void UiDriver_StoreNote(const char *note)
+{
+    if (strcmp(note, UK_ALERT_LOST) == 0)
+    {
+        UiDriver_ShowTrip(note);
+    }
+    else
+    {
+        UiDriver_ShowNote(note);
+    }
+}
+#endif
 #if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
 // chan-draw-3: the main screen's part of it, each pass: drawn once, again after the spectrum was started under it
 static void UiDriver_TripNote(void)
@@ -8816,7 +8830,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *note = Pmr171Chan_Note();   // a save refused, the store read only or closed
 	            if (note != NULL)
 	            {
-	                UiDriver_ShowNote(note);
+	                UiDriver_StoreNote(note);
 	            }
 	        }
 #endif

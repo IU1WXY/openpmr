@@ -268,7 +268,7 @@ static const char *const ua_rs_damaged[UA_RS_LINES] = {   /* store-next-7: off a
 };
 static const char *const ua_rs_gone[UA_RS_LINES] = {   /* layout-11: the image is where the settings from before the move were */
     "Erases settings, keys, channels.",
-    "Starts on defaults, TX lock off.",
+    "Starts on defaults. Check TX lock.",
     "Then restore the app's backup.",
 };
 /* over: the image reaches sector 10, so there is nothing from before the move to go back to */
