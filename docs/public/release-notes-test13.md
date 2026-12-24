@@ -183,6 +183,7 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 - The watts come from one radio's curve, so yours may differ. On 17 m at step 21 an outside meter showed a 33 W spike that the radio's meter missed. <!-- TX -->
 - At full power on 13.8 V or more, the 20 W limit can trip in normal use. Lower the step or raise the limit. <!-- TX -->
 - SSB is distorted at low power steps. <!-- TX -->
+- JS8Call drops a message this build sends with JS8's MSG command, because the check letters at the message's end are missing. That comes from JS8Call's own code, not from trying it on the air. It is fixed for the next build. <!-- TX -->
 - The KEYER app records and plays received audio, but can't send yet. <!-- TX -->
 - "Go back to the stock firmware" in the app refuses every file for now. Use the USB stick, below.
 - The app's SWR sweep page can show only a made-up sweep or one saved as a CSV file. The radio can't send it a sweep yet.
