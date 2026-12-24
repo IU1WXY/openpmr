@@ -38,6 +38,7 @@ pub mod t {
     pub const SUBSCRIBE: u8 = 0x24;
     pub const SUBSCRIBED: u8 = 0x25;
     pub const PTT: u8 = 0x30;
+    pub const KEY: u8 = 0x32;
     pub const PTT_STATE: u8 = 0x31;
     pub const TX_STATE: u8 = 0x34;
     pub const SPECTRUM: u8 = 0x40;
@@ -52,6 +53,7 @@ pub mod t {
     pub const MENU_READ: u8 = 0x80;
     pub const SET_GET: u8 = 0x83;
     pub const SETTING: u8 = 0x84;
+    pub const SET_STEP: u8 = 0x85;
     pub const SET_VALUE: u8 = 0x86;
     pub const SET_DESC: u8 = 0x87;
     pub const FT8_SEND: u8 = 0x96;
@@ -238,7 +240,18 @@ pub type Policy = Box<dyn Fn(Role, u8, &[u8]) -> Option<u8> + Send + Sync>;
 pub type Writer = Box<dyn FnMut(&[u8]) -> bool + Send>;
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
-/// Today's policy: nothing is refused by role.
+/// The settings rows that make the radio transmit by itself, or let something else key it, after the lend that turned
+/// them on is over: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS. hub_tests.rs reads the settings table for them.
+pub const STARTS_TX: &[u16] = &[4127, 16928, 16932, 16890, 16793];
+/// The policy: a guest presses none of the radio's keys (they reach every menu, and start sends that belong to no link)
+/// and sets none of `STARTS_TX`, on or off: those are the page's.
+pub fn guests(role: Role, ty: u8, p: &[u8]) -> Option<u8> {
+    let row = || matches!(p, [lo, hi, ..] if STARTS_TX.contains(&u16::from_le_bytes([*lo, *hi])));
+    let no = role == Role::Remote && (ty == t::KEY || (matches!(ty, t::SET_VALUE | t::SET_STEP) && row()));
+    no.then_some(ERR_LINK_REFUSED)
+}
+/// Nothing is refused by role (the tests).
+#[cfg(test)]
 pub fn allow_all(_: Role, _: u8, _: &[u8]) -> Option<u8> { None }
 
 struct Client {
@@ -1255,7 +1268,7 @@ pub async fn hub_open(
             p.write_all(b).and_then(|_| p.flush()).is_ok()
         }),
         Arc::new(Instant::now),
-        Box::new(allow_all),
+        Box::new(guests),
     );
     let stop = Arc::new(AtomicBool::new(false));
     {

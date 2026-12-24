@@ -1420,3 +1420,64 @@ fn old_replies_go_off_when_a_new_session_starts_in_control_and_the_pages_own_are
     radio.serve(&hub);
     assert_eq!(ended(&mut radio), vec![], "sent whole: nothing to stop");
 }
+
+/// app-next-8, finding 2: a guest presses no key and switches on nothing that transmits by itself. The page may.
+#[test]
+fn a_guest_presses_no_key_and_switches_on_nothing_that_sends_by_itself() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(guests));
+    let a = Got::attach(&hub, Role::Remote);
+    a.send(&hub, t::CONTROL, 1, &[1]);
+    let mut tries: Vec<(u8, Vec<u8>)> = vec![(t::KEY, vec![5, 1])];
+    for row in STARTS_TX {
+        let [lo, hi] = row.to_le_bytes();
+        tries.push((t::SET_VALUE, vec![lo, hi, 1, 0, 0, 0]));
+        tries.push((t::SET_STEP, vec![lo, hi, 1]));
+    }
+    radio.serve(&hub);
+    radio.seen.clear();
+    for (i, (ty, p)) in tries.iter().enumerate() {
+        a.send(&hub, *ty, 20 + i as u8, p);
+        assert_eq!(error(&a), Some(vec![ERR_LINK_REFUSED, *ty, 20 + i as u8, 0]), "{ty:#x} {p:?}");
+    }
+    radio.serve(&hub);
+    assert!(radio.seen.is_empty());
+    a.send(&hub, t::SET_VALUE, 60, &[0xF1, 0x41, 1, 0, 0, 0]);   // the brightness
+    radio.serve(&hub);
+    assert_eq!(radio.seen.len(), 1);
+    page.send(&hub, t::CONTROL, 60, &[1]);
+    for (ty, p) in &tries {
+        page.send(&hub, *ty, 61, p);
+    }
+    radio.serve(&hub);
+    assert_eq!(radio.seen.len(), 1 + tries.len());
+}
+
+/// The rows come from the settings table: each on/off or number row whose own words say it sends or keys is on the
+/// list or named here with the reason it starts nothing, so a new one can't be missed.
+#[test]
+fn every_settings_row_that_can_start_a_transmission_is_on_the_guests_list() {
+    const NOT: &[(u16, &str)] = &[
+        (17046, "the beacon's mode: the CW beacon row starts it"),
+        (17047, "the beacon's dot length"),
+        (16930, "the APRS beacon's path"),
+        (16931, "the APRS beacon's symbol"),
+        (16951, "a tune after somebody's own key-up, never by itself"),
+    ];
+    const WORDS: &[&str] = &["beacon", "keys tx", "keys the transmitter", "on the air", "transmits by"];
+    let table = include_str!("../../web/settings-table.js");
+    let (mut found, mut rows) = (Vec::new(), 0);
+    for l in table.lines().map(str::trim).filter(|l| l.starts_with('[')) {
+        let mut n = l[1..].splitn(5, ',');
+        let (Some(Ok(id)), Some(Ok(_)), Some(Ok(kind))) = (n.next().map(str::parse::<u16>), n.next().map(str::parse::<u16>), n.next().map(str::parse::<u8>)) else { continue };
+        rows += 1;
+        let low = l.to_lowercase();
+        if (1..=3).contains(&kind) && WORDS.iter().any(|w| low.contains(w)) && !NOT.iter().any(|(r, _)| *r == id) {
+            found.push(id);
+        }
+    }
+    found.sort();
+    let mut list = STARTS_TX.to_vec();
+    list.sort();
+    assert!(rows > 250, "{rows} rows read");
+    assert_eq!(found, list);
+}
