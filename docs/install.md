@@ -48,7 +48,7 @@ The app's "Go back to the stock firmware" (pull request #290) refuses every file
 | | Our firmware, installed over stock | Stock, installed over ours |
 |---|---|---|
 | Firmware in sectors 1 up to the file's size | replaced | replaced |
-| Our older settings (flash sectors 10-11), used by builds before store-v3 | start from defaults: our first boot erases whatever is there, stock code included | erased by a stock file of about 1.37 MB (V3.7.7), which reaches sector 11; a 1,134,380-byte one (V3.7.6) ends in sector 9 and leaves them |
+| Our older settings (flash sectors 10-11), used by builds before store-v3 | start from defaults: nothing is written there since the settings moved to 12-13, and stock code left there stays until a bigger firmware covers it | erased by a stock file of about 1.37 MB (V3.7.7), which reaches sector 11; a 1,134,380-byte one (V3.7.6) ends in sector 9 and leaves them |
 | Our settings, key slots and channels (flash sectors 12-13, store-v3 on) | the first boot of a store-v3 build moves the settings and key slots in from 10-11 (only read) and the channels from our older store or the stock's sector 14, once | kept: a stock file stays below sector 12; the stock doesn't read them |
 | Stock channels, APRS, DMR, network settings (sector 14) | kept, only read: its channels copied into ours once | kept: a stock file stays below sector 14 |
 | Stock settings and calibration (serial EEPROM) | kept | kept, as the stock left them |
@@ -59,11 +59,11 @@ A key slot you clear or change keeps its old bytes readable in flash for a while
 
 The bootloader erases from sector 1 up to the sector holding the file's last byte, so a bigger file erases more. A file over 1,703,936 bytes would also erase sectors 14 and 15. `tools/make-update.py` refuses anything past sector 11.
 
-Bigger firmware (flash layout 11): the firmware may fill flash sectors 1-11, up to 1,441,792 bytes. Releases up to 0.1.0-test.13 keep the settings and key slots in sectors 10-11; a later release moves them to sectors 12-13 the first time it starts. The release notes say when a file reaches past sector 9 (1,179,648 bytes), and which release to install first.
+Bigger firmware (flash layout 11): the firmware may fill flash sectors 1-11, up to 1,441,792 bytes. Releases up to 1.0-beta1-test.13 keep the settings and key slots in sectors 10-11; a later release moves them to sectors 12-13 the first time it starts. The release notes say when a file reaches past sector 9 (1,179,648 bytes), and which release to install first.
 
-- Coming from 0.1.0-test.13 or older: install the release that moves the settings, start it once, then install the bigger one. A file that ends in sector 9 moves them itself and needs no step between.
-- By cable, the web app and `pmr171 fw` refuse a bigger file while the radio's firmware can't write it or its settings haven't moved, and so does the radio.
-- By USB stick, the radio's own updater writes without looking. A bigger file put straight over 0.1.0-test.13 or older erases the settings and keys. The channels stay. The first start then shows "OLD SETTINGS AND KEYS LOST" and "TX LOCK OFF: RESTORE BACKUP": restore the settings from the app's backup, turn TX lock on again if you use it, and type the keys again. The app asks before it makes such a stick.
+- Coming from 1.0-beta1-test.13 or older: install the release that moves the settings, start it once, then install the bigger one. A file that ends in sector 9 moves them itself and needs no step between.
+- By cable, the web app and `pmr171 fw` refuse a bigger file while the radio's firmware can't write it or its new settings store isn't in use, and the radio refuses while old settings are there and the store isn't in use. In its updater after a failed start, the radio refuses a bigger file whenever old settings are still in sectors 10-11, moved or not: write one that ends in sector 9 and start it once.
+- By USB stick, the radio's own updater writes without looking. A bigger file put straight over 1.0-beta1-test.13 or older erases the settings and keys. The channels stay. The first start of a release that moves the settings then shows "SETTINGS, KEYS LOST" and "CHECK TX LOCK, USE BACKUP" until you press a key: check that TX lock is as you want it, restore the settings from the app's backup, and type the keys again. A stock file past sector 9 (V3.7.7) in between does the same. The app asks before it makes such a stick.
 - The app's other path, the chip's own USB updater, writes files up to the end of sector 9 only and reads back only that much, so it can't write a bigger firmware or put one back. Use the cable update or the stick.
 
 ## If it fails
