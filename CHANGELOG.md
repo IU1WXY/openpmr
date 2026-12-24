@@ -42,6 +42,7 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 
 ### Tuner
 
+- A tune no longer starts by itself after a transmission. If you press PTT right after holding TUNE, before the tune has begun, the tune is dropped and the screen says "PTT pressed". Before, it could wait for the end of that transmission and then key the radio. Tested on a computer. <!-- TX -->
 - The stock firmware's short tuner search is the default: bypass is read first and kept unless a set reads lower, then each inductor alone, then capacitors from the largest down, stopping within the VSWR-TUNER setting plus the stock's 5 % margin. A Tuner search setting (Settings › Transmit) keeps the longer search as a choice. Not tried on the radio. <!-- TX -->
 - A tune never keeps or recalls a match worse than 95 % of the SWR trip, waits for a fresh SWR reading after each relay move (no reading ends the tune), and keys only after the relays have moved. A tune that runs out of time ends at its own time limit and keeps its best set (or bypasses): the time the relays take to move now counts in the tune's time and its keyed time, so it can only end sooner. Not tried on the radio. <!-- TX -->
 - The tuner's bypass and sides use the stock's wanted relay positions. Before, the first tick after start-up would have moved all 20 relays the wrong way. Not tried on the radio. <!-- TX -->
