@@ -87,7 +87,21 @@ const prof = fs.mkdtempSync(path.join(base, 'lc-profile-'));
 const ch = spawn(browser, ['--headless=new', '--disable-gpu', '--disable-background-timer-throttling', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
   '--user-data-dir=' + prof, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// What Chromium said last on its error output, without the addresses of a crash's stack and registers, and without what it
+// says in any container that has no system bus: a FATAL line got lost among those (24 Dec 2026)
+let chErr = '';
+ch.stderr.on('data', d => { chErr = (chErr + d).slice(-20000); });
+const NOISE = /^\s*(#\d+ 0x|(r\d+|[a-z]{2,3}): [0-9a-f]{8,}|\[end of stack trace\])|:ERROR:(dbus\/|google_apis\/gcm\/|third_party\/crashpad\/)/;
+const lastWords = () => chErr.split('\n').filter(l => l.trim() && !NOISE.test(l)).slice(-12);
 let finished = false, at = 'the page\'s start';
+const browserFail = line => {   /* the browser failed, not the page: its last lines go first; a moment for the last of them to arrive */
+  if (finished) return;
+  setTimeout(() => {
+    if (finished) return;
+    for (const l of lastWords()) console.log(layoutJobs.BROWSER_SAID + l.slice(0, 300));
+    finish(1, line);
+  }, 300);
+};
 const finish = (code, line) => {   /* the profile goes once Chromium has exited */
   if (finished) return;
   finished = true;
@@ -99,8 +113,8 @@ const finish = (code, line) => {   /* the profile goes once Chromium has exited 
   ch.kill();
 };
 // A browser that ends by itself leaves every call unanswered, and Node would then end with code 0 and no summary
-ch.once('exit', (code, sig) => finish(1, 'layout: FAIL chromium ended by itself (' + (sig || 'code ' + code) + ') at ' + at));
-for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => finish(1, 'layout: FAIL stopped by ' + s + ' at ' + at));
+ch.once('exit', (code, sig) => browserFail('layout: FAIL chromium ended by itself (' + (sig || 'code ' + code) + ') at ' + at));
+for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => browserFail('layout: FAIL stopped by ' + s + ' at ' + at));
 
 const MEASURE = `(() => {
   const de = document.documentElement, out = [];
@@ -283,10 +297,13 @@ const SHEET = (n, step) => `(() => {
     if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
     if (m.method === 'Runtime.exceptionThrown') errs.push(((m.params.exceptionDetails.exception || {}).description || m.params.exceptionDetails.text).split('\n')[0]);
     if (m.method === 'Page.loadEventFired' && loaded) loaded();
+    // the page's own process ended and the browser lives on: every call after it would go unanswered
+    if (m.method === 'Inspector.targetCrashed') browserFail('layout: FAIL the page\'s process crashed at ' + at);
   };
   const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   const evaluate = async expr => ((await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result || {}).result || {};
   const shot = async name => fs.writeFileSync(path.join(shots, name), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
+  await send('Inspector.enable');
   await send('Runtime.enable');
   await send('Page.enable');
   const load = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error('no load event in 45 s')), 45000); });
@@ -354,4 +371,4 @@ const SHEET = (n, step) => `(() => {
   if (errs.length) return finish(1, 'layout: FAIL script error: ' + errs[0].slice(0, 160));
   if (resultFile) fs.writeFileSync(resultFile, JSON.stringify({ cases, views, fails }));
   finish(...report(fails, cases.length, views.length));
-})().catch(e => finish(1, 'layout: FAIL ' + e.message));
+})().catch(e => browserFail('layout: FAIL ' + e.message));
