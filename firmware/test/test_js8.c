@@ -330,12 +330,23 @@ static void test_station(void)
     CHECK(stale == 0, "the stalest went first: %d left", stale);
     CHECK(!strcmp(st.inbox[0].from, "K4ABA") && !strcmp(st.inbox[0].text, "MESSAGE 4") && !strcmp(st.inbox[JS8_INBOX_N - 1].from, "K9ABB")
           && !strcmp(st.inbox[JS8_INBOX_N - 1].text, "MESSAGE 19"), "the oldest messages went, the newest is last (%s, %s)", st.inbox[0].from, st.inbox[JS8_INBOX_N - 1].from);
-    /* a command with no text takes no place, so it drops nothing; one with text does */
-    for (int i = 0; i < js8_ncmds; i++) {
-        struct js8_msg c = { .from = "W1AW", .to = "KN4CRD", .cmd = js8_cmds[i].value, .num = JS8_NO_NUM };
+    /* a question the radio answers itself, or a heartbeat's report, takes no place, so it drops nothing */
+    static const char *const none[] = { " SNR?", "?", " GRID?", " INFO?", " STATUS?", " HEARING?", " HEARTBEAT SNR" };
+    for (unsigned i = 0; i < sizeof none / sizeof *none; i++) {
+        struct js8_msg c = { .from = "W1AW", .to = "KN4CRD", .cmd = js8_cmd_find(none[i]), .num = JS8_NO_NUM };
         js8_station_heard(&st, &c, 20000, reply, sizeof reply);
     }
-    CHECK(st.inbox_dropped == 4 && !strcmp(st.inbox[0].text, "MESSAGE 4"), "commands with no text: nothing dropped (%u)", st.inbox_dropped);
+    CHECK(st.inbox_dropped == 4 && !strcmp(st.inbox[0].text, "MESSAGE 4"), "questions with no text: nothing dropped (%u)", st.inbox_dropped);
+    /* a short answer is for the operator, with no text too: each is kept */
+    static const char *const kept[] = { " YES", " NO", " 73", " RR", " QSL", " QSL?", " FB", " AGN?", " ACK", " SNR" };
+    struct js8_station ans;
+    js8_station_init(&ans, "KN4CRD", "EM73");
+    for (unsigned i = 0; i < sizeof kept / sizeof *kept; i++) {
+        struct js8_msg c = { .from = "W1AW", .to = "KN4CRD", .cmd = js8_cmd_find(kept[i]), .num = i == 9 ? -7 : JS8_NO_NUM };
+        CHECK(js8_cmd_name(c.cmd) != NULL, "a command: %s", kept[i]);
+        js8_station_heard(&ans, &c, 20000, reply, sizeof reply);
+        CHECK(ans.ninbox == (int)i + 1 && ans.inbox[i].cmd == c.cmd, "%s with no text is kept", kept[i]);
+    }
     struct js8_msg t = { .from = "W1AW", .to = "KN4CRD", .cmd = js8_cmd_find(" MSG"), .num = JS8_NO_NUM, .text = "HELLO" };
     js8_station_heard(&st, &t, 20000, reply, sizeof reply);
     CHECK(st.ninbox == JS8_INBOX_N && st.inbox_dropped == 5 && !strcmp(st.inbox[0].text, "MESSAGE 5") && !strcmp(st.inbox[JS8_INBOX_N - 1].text, "HELLO")
