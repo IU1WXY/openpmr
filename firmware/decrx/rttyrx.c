@@ -19,7 +19,10 @@
  * runs over BACK_LEVEL: this many bits' worth, and the signal is back, so it is printed; if it stays away it is dropped */
 #define BACK_LEVEL 2.6f
 #define BACK_RUN 6.0f
-#define BACK_WAIT 140u                  /* bits after the end: 3 s at 45 baud */
+/* after a station this clear (the tones' averages), a ratio under GAP_LEVEL on average until it is back is the wait for the next one */
+#define GAP_AFTER 5.0f
+#define GAP_LEVEL 2.6f
+#define BACK_WAIT 90u                   /* bits after the end: 2 s at 45 baud */
 /* a character's own bits, the weaker tone over the stronger in 255ths: it needs the first with the squelch open, the
  * second where the squelch has only just opened or is about to shut */
 #define REST_MAX 128u
@@ -85,7 +88,7 @@ static void print(struct rttyrx *d, uint32_t n, uint32_t old)
         const bool then = (w & HOW_OPEN) != 0u;
         const int32_t past = (int32_t)(p - d->end);
         const bool near = d->over && past < (int32_t)(END_NEAR * d->tbit);
-        if (p <= old && k < sizeof out && ((then && (d->sq || d->over)) || ((then || d->sq || near) && (w & HOW_CLEAR))))
+        if (p <= old && k < sizeof out && (int32_t)(p - d->at[7] + d->tbit - d->from) >= 0 && ((then && (d->sq || d->over)) || ((then || d->sq || near) && (w & HOW_CLEAR))))
             out[k++] = (uint8_t)((w & 0x1Fu) | (d->over && past >= (int32_t)(END_BITS * d->tbit) && !(near && (w & HOW_CLEAR)) ? HOW_WAITS : 0u));
         p -= d->at[7];
     }
@@ -96,7 +99,7 @@ static void print(struct rttyrx *d, uint32_t n, uint32_t old)
         if (!(c & HOW_WAITS)) character(d, c);
         else if (d->wn < RTTYRX_WAIT) d->wait[d->wn++] = c & 0x1Fu;
     }
-    d->done = old;
+    if ((int32_t)(old - d->done) > 0) d->done = old;              /* a flush has printed further than this already */
 }
 static void tick(struct rttyrx *d, float v, float rest)
 {
@@ -134,8 +137,14 @@ static void tick(struct rttyrx *d, float v, float rest)
 static void ended(struct rttyrx *d, float hi, float lo)
 {
     if (d->over && d->doubt) {
-        d->seen = fmaxf(0.0f, d->seen + fminf(hi / (d->lav + 1e-30f), 2.0f * BACK_LEVEL) - BACK_LEVEL);
-        if (d->seen > BACK_RUN * (float)d->tbit) { release(d); d->over = d->doubt = false; d->sq = true; d->gone = 0.0f; d->end = d->n; d->hav = fmaxf(d->hav, SQ_OPEN * d->lav); }
+        const float r = fminf(hi / (d->lav + 1e-30f), 2.0f * BACK_LEVEL);
+        d->seen = fmaxf(0.0f, d->seen + r - BACK_LEVEL); d->way += r;
+        if (d->seen <= 0.0f) { d->back0 = d->n; d->way0 = d->way; }
+        if (d->seen > BACK_RUN * (float)d->tbit) {
+            if (d->r0 > GAP_AFTER && d->way0 < GAP_LEVEL * (float)(d->back0 - d->zone)) {
+                print(d, d->n - 1u, d->end + END_BITS * d->tbit); d->wn = 0; d->from = d->back0;
+            }
+            release(d); d->over = d->doubt = false; d->sq = true; d->gone = 0.0f; d->end = d->n; d->hav = fmaxf(d->hav, SQ_OPEN * d->lav); }
         else if (d->n - d->end > BACK_WAIT * d->tbit) { d->doubt = false; d->wn = 0; d->sq = false; d->hav = fminf(d->hav, END_AGAIN * d->lav);
             for (uint32_t p = d->n - RTTYRX_TRACE + 1u; p != d->n; p++) d->how[p % RTTYRX_TRACE] &= (uint8_t)~(HOW_OPEN | HOW_CLEAR); }
         return;
@@ -144,9 +153,9 @@ static void ended(struct rttyrx *d, float hi, float lo)
     d->over = false;
     const float ref = fminf(d->lav, END_K * lo);
     d->gone += END_LEVEL - (hi < 2.0f * END_LEVEL * ref ? hi / ref : 2.0f * END_LEVEL);
-    if (d->gone <= 0.0f) { d->gone = 0.0f; d->end = d->n; return; }
+    if (d->gone <= 0.0f) { d->gone = 0.0f; d->end = d->n; d->r0 = d->hav / (d->lav + 1e-30f); return; }
     if (d->gone < END_RUN * (float)d->tbit) return;
-    d->over = d->doubt = true; d->seen = 0.0f;
+    d->over = d->doubt = true; d->seen = d->way = d->way0 = 0.0f; d->zone = d->back0 = d->n;
 }
 
 /* what still waits, printed at once: before a transmission */
@@ -155,6 +164,9 @@ void rttyrx_flush(struct rttyrx *d)
     if (d->n > 6u * d->at[7]) print(d, d->n - 1u, d->n - 1u);
     d->wn = 0;
 }
+
+/* what still waits is dropped: another frequency, or a pause */
+void rttyrx_drop(struct rttyrx *d) { d->wn = 0; d->done = d->n; }
 
 void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
 {
