@@ -78,7 +78,7 @@ What it and a second harness measured on the computer on 23 Dec 2026, on the eng
 - **Fast:** ours found more than JS8Call's (102 of 150 at -17 dB, against 59), so there JS8Call is a comparison, not the truth.
 - **False frames:** none, from either, in an hour of noise.
 
-Since js8-slow (24 Dec 2026) the engine keeps the slot's complex baseband and reads each frame at its own time and frequency. Half the frames are then found at -23.4 dB on Slow (JS8Call -22.2, the engine before -21.4) and at -20.0 dB on Normal (JS8Call -19.6, before -19.5), 50 frames a point. It also takes out the frames it has read and searches again, twice at most, so on a full band it reads frames that lie under others. `docs/reports/js8-slow.md` has the table.
+Since js8-slow (24 Dec 2026) the engine keeps the slot's complex baseband and reads each frame at its own time and frequency. Half the frames are then found at about -23.3 dB on Slow (JS8Call -22.2, the engine before -21.4) and at -20.0 dB on Normal (JS8Call -19.6, before -19.5), 50 frames a point. It also takes out the frames it has read and searches again, twice at most, so on a full band it reads frames that lie under others. `docs/reports/js8-slow.md` has the table.
 
 ### Slots lost, and a full band
 The radio stamps its audio to the millisecond, and Fast and Turbo have a row for every sample of their slot. A slot that began a millisecond into its first block never filled, so about 4 slots in 10 were lost, and no counter showed it. The engine now counts samples from the slot's start and puts each row at its own time, as FT8 and FT4 do. Samples that never came are silence, and a slot missing more than a tenth of them is given up. A slot keeps the clock it started with, so a small clock step or midnight loses none.

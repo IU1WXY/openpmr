@@ -5,7 +5,7 @@ Branch `js8-slow` from 4d5ba482d. Computer only: no radio, no firmware build. Al
 - `firmware/js8/js8_modem.c`: the slot is kept as complex baseband (3 kHz, 8 bits each way, a scale per half symbol) in place of a spectrogram. The search scores the Costas tones on a grid of half a symbol by half a tone. Each candidate is mixed down, moved to the time and frequency its Costas tones fit best, and its symbols read there. The LDPC tries soft bits over 1, then 2, then 3 symbols (a steady frame's phase holds over them).
 - Frames read are taken out of the slot and it is searched again, twice at most, while a search finds something.
 - The next slot has more room while a decode runs: 3.8 s of Slow (2.5 before), three quarters of the others' slots (a twelfth before).
-- `pmr171_js8_glue.c`: a message, and an automatic answer, goes on as soon as its frame is read; the later searches would else have held an answer back. No host test covers that path.
+- `pmr171_js8_glue.c`: a message, and an automatic answer, goes on as soon as its frame is read; the later searches would else have held an answer back.
 - `tools/js8/rx_ours.c gen`: a range of SNRs (`LO:HI`) and frames at random frequencies (a count below 0).
 ## Frames found of 50, one seed; decode slices every 8 ms of audio (before / now / JS8Call)
 | dB in 2500 Hz | -24 | -23 | -22 | -21 | -20 | -19 |
@@ -26,13 +26,13 @@ Half the frames, interpolated: Slow -21.4 before, -23.4 now, JS8Call -22.2; Norm
 **Noise, 30 minutes of each submode:** 0 false frames, before and now; candidates 584 -> 335 in Slow, 1216 -> 327 in Normal.
 ## RAM and time
 - Arena, of 262,128 B on the computer: Normal 261,840 -> 221,312, Fast 176,112 -> 166,240, Turbo 107,056 -> 127,352, Slow 260,224 -> 261,680 (448 left). A build that doesn't fit stops, as before. Code: 7,994 -> about 12,500 B (one file, -O2).
-- Processor time, **not measured on the radio**: instructions in the inner loops as gcc builds them for the M7, times their turns, at one a cycle and 480 MHz; cache misses not counted, tanhf and atanhf taken as 90 and 110.
+- Processor time, **not measured on the radio**: instructions in the inner loops as gcc builds them for the M7, times their turns, at one a cycle and the radio's 400 MHz (`ovi40-h7/Src/main.c`; first counted at 480); cache misses not counted, tanhf and atanhf taken as 90 and 110.
 
 | ms | noise | 4 frames | 25 frames and 25 failed tries | time to the next slot's end |
 |---|---|---|---|---|
-| Slow | 270 | 650 | 2000 | 30,000 (cut at 3,800) |
-| Normal | 100 | 260 | 1200 | 15,000 |
-- Longest slice by the same count: 3.0 ms (a third of a Slow candidate's channel), beside 2.9 ms for the 8 LDPC passes that a slice already ran. `slice_max` in the radio's JS8 diagnostics settles it.
+| Slow | 320 | 780 | 2400 | 30,000 (cut at 3,800) |
+| Normal | 120 | 310 | 1440 | 15,000 |
+- Longest slice by the same count: 4.7 ms (the last LDPC passes with the soft bits over 3 symbols), 3.6 for a third of a Slow candidate's channel, 3.5 for 8 LDPC passes; an audio row in the same pass adds 1.6 in Slow. In instructions on the computer the longest is 2.7 million, 3.8 before (both from the review). `slice_max` in the radio's JS8 diagnostics settles it.
 - Slices a slot (one a main-loop pass), before -> now: Slow 46 -> 120 on noise, 54 -> 235 with one frame, 78 -> 285 with four; Normal 47 -> 45, 36 -> 70, 54 -> 134. So the finished list comes later, though each message comes when it is read.
 ## Tests
 - At 157868f98: test_js8 727 checks (its corpus tests among them), test_js8run 107, test_js8_compose 166,034, test_js8_ui 91, test_send_glue 1,178, test_send_glue_rx 15: 0 failed.
@@ -43,4 +43,16 @@ Half the frames, interpolated: Slow -21.4 before, -23.4 now, JS8Call -22.2; Norm
 - Radio: `slice_max`, and Slow on the air beside JS8Call. The 23 Dec recordings are no longer on this computer, so the new engine has only heard made-up signals.
 - The reported SNR in Normal is now that of the mix in 2500 Hz (-15 for -15, where it said -18); JS8Call's scale still differs.
 - Firmware build: queued (`fw js8-slow`), result not known.
-- **Second job (js8-slow-2), running record:** sec-fixes-1 merged (33a9b140f); one reply a decode (5bff89493); frames joined by offset and time (the commit before this one). Next: the review's smaller ones (echo loop, overflow, blank "to", 400 MHz), tests for its three mutations, the gain table again.
+## Second job (js8-slow-2): the review's faults
+Each test was seen failing first. `sec-fixes-1` is merged in (33a9b140f, no conflict), so its one reply a station in 5 minutes is on in every row.
+- **One automatic reply a decode** (5bff89493): none from a slot that already started one, none when TX has been on since that slot ended (ours, the operator's, CAT's), and none more than a twelfth into the next slot, where the old engine's decode ended. So a query read later than that is heard but not answered. Before: 2 replies in 6 of the test's rows, the second a slot late.
+- **Frames joined by offset and time** (d9e1cba46): a frame goes to a message only when that is the one message waiting within 5 Hz (Fast 6, Turbo 8) and 150 ms. When two wait, neither gets it: both are kept as they are and marked lost. The limits come from the engine's own error near its limit, measured on 680 made-up frames: 1.0 Hz at most in Normal and Slow, 1.4 in Fast, 2.2 in Turbo, 29 ms. The rest is room for a radio that drifts (2 Hz a slot) and for the sender's timing, which was not measured.
+  - 2 and 3 stations 0 to 15 Hz apart, in step or 2 slots apart, drifting past each other, or one starting as the other ends: 0 messages with another's words (the old joiner: thousands), 0 unmarked, 0 gone. Whole from 8 Hz apart in Normal and 14 in Turbo, and at any distance with clocks 0.3 s apart.
+  - **Left:** with a fifth of all frames lost, two stations within 7 Hz of each other and 150 ms, 3 to 5 messages in 100 still hold the other's words, about 1 in 100 unmarked. In every one the first frame of the other station was lost, and the frames after it carry no callsign. From 8 Hz, or with other clocks: 0.
+  - New: a message whose last frame never came goes to the inbox and the links after 4 slots, marked lost, and is never answered. A frame without a name no longer pushes out a message that has one.
+  - A message on the air over UTC midnight, or while the radio's clock steps over 150 ms, is cut there and marked lost.
+- **Smaller ones** (f019acea4, c23d57ac4): a slice makes at most 8 read frames again (19 before, in a full band); no overflow in a row of digital silence; the list's rows keep their sender while the next slot decodes (188 wrong answers before, in one row of the test). RAM: 780 B more for those names, 72 B for the joiner.
+- **The review's mutations:** the new `test_js8_state` looks inside the engine and fails on each of the three, in all four submodes. Its fourth, the glue's count, fails in `test_send_glue`.
+- **Gain table again, on c23d57ac4** (the same audio through 7c68c4d0a and the final engine, 8 ms a slice, seeds 1 and 77): no cell changed. Slow, of 50: -24 dB 4 and 9, -23 dB 28 and 38, -22 dB 47 and 49, -21 dB and up 50. So Slow's half point is about -23.3 dB. Slow fading 1 Hz (seed 1): 7, 34 and 50 at -21, -19 and -17 dB. Crowded: Normal 96 and 96 of 100, Slow 79 and 76 of 80, Fast 59 and 60 of 60. 0 false.
+- **Tests on c23d57ac4:** test_js8 72,842 checks, test_js8_state 49, test_send_glue 1,244, test_send_glue_rx 15, test_js8run 107, test_js8_ui 91, test_js8_compose 166,034: 0 failed. The other branch: test_oproto, test_usbq, test_keymsg, test_txchain, test_linkburst_glue, test_linktxoff_glue, test_chanrecall_glue, test_catptt_glue, test_chanui_keyed, test_ft817mode, test_fwupdate_glue, test_restart_save, test_usbrx_glue, test_vox_glue and test_js8_words: all pass. ARM compiler, syntax only, on the 7 files changed since the merge: 0 errors.
+- No firmware build was made or queued for this job.
