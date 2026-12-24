@@ -500,6 +500,7 @@ static void AudioDriver_FM_Rx_Init(fm_conf_t* fm)
     // RX
     fm->sql_avg = 0;         // init FM squelch averaging
     fm->squelched = true;    // TRUE if FM receiver audio is to be squelched, we start squelched.
+    fm->carrier = false;
 
     fm->subaudible_tone_detected = false; // TRUE if subaudible tone has been detected
     AudioManagement_CalcSubaudibleDetFreq(fm_subaudible_tone_table[ts.fm_subaudible_tone_det_select]);        // RX load/set current FM subaudible tone settings for detection
@@ -1466,6 +1467,7 @@ static void AudioDriver_RxProcessor_Bpsk(float32_t * const src, int16_t blockSiz
 //
 #define FM_RX_SQL_SMOOTHING 0.005           // Smoothing factor for IIR squelch noise averaging
 #define FM_SQUELCH_HYSTERESIS   3           // Hysteresis for FM squelch
+#define FM_SQUELCH_OPEN_TOP     21          // what opens the squelch at 18 and up: the reading ends at 22, which only a signal with no noise at all gives
 #define FM_SQUELCH_PROC_DECIMATION  ((uint32_t)(1/FM_RX_SQL_SMOOTHING))     // Number of times we go through the FM demod algorithm before we do a squelch calculation
 
 
@@ -1493,6 +1495,18 @@ typedef struct
 } demod_fm_data_t;
 
 demod_fm_data_t fm_data;
+
+/* squelch-top: the squelch's next state from the noise reading (22: none, down to -2) and a setting of 1 to FM_SQUELCH_MAX */
+static bool AudioDriver_FmSquelch(bool squelched, uint8_t setting, float32_t reading)
+{
+    if (squelched)
+    {
+        const int open = setting + FM_SQUELCH_HYSTERESIS;
+        return !(reading >= (float32_t)(open < FM_SQUELCH_OPEN_TOP ? open : FM_SQUELCH_OPEN_TOP));
+    }
+    // a setting no higher than the hysteresis closes at itself
+    return reading < (float32_t)(setting > FM_SQUELCH_HYSTERESIS ? setting - FM_SQUELCH_HYSTERESIS : setting);
+}
 
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 /* aprs-squelch: an FM decoder's sound (packet, DSC channel 70). The same de-emphasised sound through the same high-pass
@@ -1623,31 +1637,9 @@ static void AudioDriver_FmDecSound(const float32_t* a, float32_t* out, const uin
 			}
 			else
 			{
-			    if (ads.fm_conf.squelched == true)	 	// are we squelched?
-			    {
-			        if (scaled_sql_avg >= (float) (ts.fm_sql_threshold + FM_SQUELCH_HYSTERESIS))	// yes - is average above threshold plus hysteresis?
-			        {
-			            ads.fm_conf.squelched = false;		//  yes, open the squelch
-			        }
-			    }
-			    else	 	// is the squelch open (e.g. passing audio)?
-			    {
-			        if (ts.fm_sql_threshold > FM_SQUELCH_HYSTERESIS)// is setting higher than hysteresis?
-			        {
-			            if (scaled_sql_avg < (float) (ts.fm_sql_threshold - FM_SQUELCH_HYSTERESIS))// yes - is average below threshold minus hysteresis?
-			            {
-			                ads.fm_conf.squelched = true;	// yes, close the squelch
-			            }
-			        }
-			        else	 // setting is lower than hysteresis so we can't use it!
-			        {
-			            if (scaled_sql_avg < (float) ts.fm_sql_threshold)// yes - is average below threshold?
-			            {
-			                ads.fm_conf.squelched = true;	// yes, close the squelch
-			            }
-			        }
-			    }
+			    ads.fm_conf.squelched = AudioDriver_FmSquelch(ads.fm_conf.squelched, ts.fm_sql_threshold, scaled_sql_avg);
 			}
+			ads.fm_conf.carrier = !AudioDriver_FmSquelch(!ads.fm_conf.carrier, FM_SQUELCH_DEFAULT, scaled_sql_avg);
 		}
 
 		//
