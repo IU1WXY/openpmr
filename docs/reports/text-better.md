@@ -110,7 +110,7 @@ Characters after the text of an over, as counted before, at +30, +10, 0, -8, -12
 | long, fades out | .51 .06 0 0 0 | 0 .15 0 .03 0 | 0 0 .02 .02 .02 |
 
 - "By time" counts only characters whose last bit lies after the signal's end; master's own are .10 to .86 there. By it now is better than master in every case but the short over fading out at -12 dB (.17 against .11). By the old count it is over master at -8 and -12 dB and when fading from +10 dB: that count also takes in the over's last letters read wrong, and at -8 to -12 dB master printed little of the text at all.
-- RTTY after an over is as in e246ea5be within .07 (0 to .06 from +30 to 0 dB).
+- RTTY after an over is as in e246ea5be within .07 (0 to .08 from +30 to 0 dB).
 - An hour of noise: PSK31 8 characters (26 before), RTTY 0. PSK125, 20 minutes: 16.
 - Worse than before: a 5-letter PSK31 over that fades out from +30 dB loses .9 of a letter (.2 in e246ea5be, .1 in master); a long one .3, as before.
 - Longest audio block, instructions: PSK125 2,524 (limit 2,526, 1.5 times the old 1,684; 2,418 before), RTTY 2,200, the same with a signal that fades, returns and ends. No room is left there. RAM: PSK31 +152 bytes, RTTY +32.
