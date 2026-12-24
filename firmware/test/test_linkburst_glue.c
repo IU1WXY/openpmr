@@ -46,9 +46,11 @@ static void send_error(uint8_t code, uint8_t type, uint8_t seq) { send_error_why
 #define BT_RX_SIZE 512u
 static volatile uint8_t rx_buf[BT_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;
-static int bt;
+static struct { uint8_t link, ended; } bt = { .link = 1 };   /* btmod: a serial link is up; ended: its close was read */
+static uint8_t link_was = 1;
 static int Pmr171Oproto_BtHold(void) { return set_port == &ports[1] || ports[1].work >= MW_PASS_FRAMES; }
-static void bt_rx(int *b, const uint8_t *c, size_t n, uint32_t now) { (void)b; P = &ports[1]; oproto_link_rx(&P->link, c, n, now); }
+static void bt_rx(void *b, const uint8_t *c, size_t n, uint32_t now) { (void)b; P = &ports[1]; oproto_link_rx(&P->link, c, n, now); }
+static void line_check(void) { }
 static void bt_drain(uint32_t now)
 {
 #include BT_LOOP

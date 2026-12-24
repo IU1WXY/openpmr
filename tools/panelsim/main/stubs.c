@@ -271,6 +271,7 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf: taken as HF */
 unsigned Pmr171TxSwitch_KeyOps(void *ops, int by) { (void)ops; (void)by; return 0; }
 unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
+int Pmr171TxSwitch_Keyed(void) { return 0; }   /* usb-keyed: ui_driver.c asks it before the USB host's step */
 void Pmr171TxSwitch_Ran(void) {}   /* stall guard: txswitch_glue.h's inline Run calls it; the tuner glue includes that header */
 unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
 int Pmr171TxSwitch_Other(const void *o) { (void)o; return 0; }   /* 0: done (tx-fix-2) */
@@ -285,7 +286,6 @@ int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu:
 static int tune_keyup;
 void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
 int Pmr171TxCarrier_TuneKeyUpOn(void) { return tune_keyup; }   /* pwr-watts: kept as the radio's (review-345-adds) */
-void Pmr171EepromCal_UseCoupling(void) { }   /* tx-vu-3 */
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }        /* txc-fm-digi-2: the FM power loop */

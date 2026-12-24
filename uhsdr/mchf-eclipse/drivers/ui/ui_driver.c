@@ -8378,6 +8378,29 @@ bool UiDriver_TimerExpireAndRewind(SysClockTimers sct,uint32_t now, uint32_t div
 #include "usbh_core.h"
 #include "usbh_hid_keybd.h"
 extern USBH_HandleTypeDef hUsbHostHS;
+
+#ifdef PMR171_BOARD
+#include "pmr171_txrefuse_glue.h"
+#include "pmr171_txswitch_glue.h"
+#endif
+
+// usb-keyed: ST's host waits inside its own steps, and the main loop with it: 300 ms when anything is plugged in (200 ms and
+// the port's reset, 100 ms), 100 ms more once the reset is over, 2 ms in the reading. An unkey would be late by that, and the
+// SWR check would find no fresh reading. So while keyed, or while an unkey isn't done, no step runs: a plug is taken after it.
+// Two steps go on, as neither waits: a keyboard already in use, whose F2 ends the over its F1 began, and a pull. ST's host
+// takes a new plug only once the pull is done, so a device that drops and comes back in one over would stay dead. A key-up
+// can't fall inside a wait begun in receive, as the main loop alone keys this radio: it comes after the wait.
+static void UiDriver_UsbHost(void)
+{
+#ifdef PMR171_BOARD
+    if (hUsbHostHS.gState != HOST_CLASS && hUsbHostHS.gState != HOST_DEV_DISCONNECTED
+        && (Pmr171TxRefuse_Keyed() || Pmr171TxSwitch_Keyed() || ts.tx_stop_req))
+    {
+        return;
+    }
+#endif
+    MX_USB_HOST_Process();
+}
 #endif
 
 /**
@@ -8772,7 +8795,7 @@ void UiDriver_TaskHandler_MainTasks()
 	// END CALLED AS OFTEN AS POSSIBLE
 
 #ifdef USE_USBHOST
-    MX_USB_HOST_Process();
+    UiDriver_UsbHost();
 #endif // USE_USBHOST
 
 	// BELOW ALL CALLING IS BASED ON SYSCLOCK 10ms clock

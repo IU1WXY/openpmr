@@ -302,8 +302,14 @@ static void dec_close(void)
     open_mode = 0;
 }
 
+/* the packet record already sent as KISS: once, however long the links wait */
+static const struct decrx_rec *kissed;
+/* the packet record opened (Crypt receive, the Target ID filter): once, so a wait isn't a replay */
+static const struct decrx_rec *opened;
+
 static void dec_open(uint8_t mode, uint32_t rate)
 {
+    kissed = opened = NULL;      /* the queue starts empty: its first record may be where a waiting one was */
     const bool ok = mode == DECRX_SSTV ? sstv_open(rate) : mode == DECRX_WEFAX ? wefax_open(rate) : decrx_open(&D, mode, rate, screen, NULL);
     if (!ok) { fail_mode = mode; fail_rate = rate; fail_cfg = wefax_cfg(); return; }   /* not tried again until either changes */
     fail_mode = 0;
@@ -315,10 +321,6 @@ static void dec_open(uint8_t mode, uint32_t rate)
     UiDriver_TextMsgClear();
 }
 
-/* the packet record already sent as KISS: once, however long the links wait */
-static const struct decrx_rec *kissed;
-/* the packet record opened (Crypt receive, the Target ID filter): once, so a wait isn't a replay */
-static const struct decrx_rec *opened;
 static uint8_t ob[328];                     /* OPROTO_PACKET_MAX */
 static uint16_t obn;
 static int opass;

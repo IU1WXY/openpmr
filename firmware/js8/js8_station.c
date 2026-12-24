@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "js8_station.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -91,13 +92,36 @@ int js8_station_heard(struct js8_station *st, const struct js8_msg *m, int64_t t
     return 0;
 }
 
+/* The station behind a callsign however it signs: of the parts between slashes, the longest that has a digit and ends in
+ * a letter (K1ABC in VE3/K1ABC and K1ABC/P). None, or a sign no callsign has ("<....>"): the string as it is. */
+static void base_call(const char *call, char out[JS8_CALL_LEN])
+{
+    size_t at = 0, len = 0;
+    for (size_t i = 0;;) {
+        size_t n = 0;
+        bool digit = false, ok = true;
+        for (; call[i + n] && call[i + n] != '/'; n++) {
+            const unsigned char c = (unsigned char)call[i + n];
+            digit = digit || isdigit(c);
+            ok = ok && isalnum(c);
+        }
+        if (ok && digit && isalpha((unsigned char)call[i + n - 1]) && n > len) { at = i; len = n; }
+        i += n;
+        if (!call[i++]) break;
+    }
+    if (len) snprintf(out, JS8_CALL_LEN, "%.*s", (int)len, call + at);
+    else snprintf(out, JS8_CALL_LEN, "%s", call);
+}
+
 bool js8_reply_ok(struct js8_replied *r, const char *call, uint32_t ms)
 {
+    char base[JS8_CALL_LEN];
+    base_call(call, base);
     bool room = false;
     for (int i = 0; i < JS8_REPLIED_N; i++) {
         if (r->b[i].call[0] && ms - r->b[i].ms >= JS8_REPLIED_MS) r->b[i].call[0] = 0;
         if (!r->b[i].call[0]) room = true;
-        else if (!strcmp(r->b[i].call, call)) return false;
+        else if (!strcmp(r->b[i].call, base)) return false;
     }
     return room;
 }
@@ -106,7 +130,7 @@ void js8_reply_sent(struct js8_replied *r, const char *call, uint32_t ms)
 {
     for (int i = 0; i < JS8_REPLIED_N; i++) {
         if (r->b[i].call[0]) continue;
-        snprintf(r->b[i].call, sizeof r->b[i].call, "%s", call);
+        base_call(call, r->b[i].call);
         r->b[i].ms = ms;
         return;
     }
