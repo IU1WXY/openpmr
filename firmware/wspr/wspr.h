@@ -30,7 +30,7 @@
 /* wspr_rx_step's work a slice, so no slice runs long (about 3 ms on a PC) */
 #define WSPR_SLICE_FFT  12           /* 512-point spectra in the band search */
 #define WSPR_SLICE_COLS 110          /* coarse columns (a 32-point spectrum each, half a symbol apart) */
-#define WSPR_SLICE_FINE 2            /* fine sync trials, of 48 a candidate */
+#define WSPR_SLICE_FINE 2            /* fine sync trials, of 48 or 54 a candidate */
 #define WSPR_SLICE_FANO 25000u       /* Fano cycles */
 #define WSPR_CALL_MAX  10            /* a compound call: prefix/call or call/suffix */
 #define WSPR_CALLS_N   32            /* the call hash table's entries */
@@ -128,6 +128,7 @@ struct wspr_rx {
         uint8_t ph, probe, ntry;
         int8_t dof;           /* the blocks: their offset (lag mod 16), -1 none yet */
         float f0, dr, bf, bdr, bs;
+        float b0, bb;         /* how far its drift turns back, Hz: by the coarse search, the best */
         float rf, rdr;        /* the blocks' reference frequency and drift */
         int32_t lag, bl, rl;  /* rl: the blocks' reference lag */
         struct wspr_fano_st fano;

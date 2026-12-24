@@ -29,6 +29,7 @@ static double gauss(void) { return sqrt(-2.0 * log(urand())) * cos(6.28318530717
 struct sig { const char *call, *grid; int dbm; double hz, dt, snr, ph; uint8_t sym[WSPR_SYMS]; };
 static int g_pre;              /* the caller set sym (types 2 and 3) */
 static double g_drift[4];      /* Hz over the message, per signal */
+static double g_bend[4];       /* Hz its drift goes and comes back, per signal: turning at the middle */
 static double g_fade[4];       /* 0 to 1: how deep it fades, over and over, in 9 s */
 
 /* one slot of audio from t0 (an even minute) plus start_ms, fed in 100 ms blocks */
@@ -54,7 +55,7 @@ static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigm
                 double ts = t - 1.0 - s[i].dt;
                 if (ts < 0 || ts >= WSPR_SYMS * 8192.0 / 12000.0) continue;
                 int k = (int)(ts * 12000.0 / 8192.0);
-                double f = s[i].hz + g_drift[i] * (ts / (WSPR_SYMS * 8192.0 / 12000.0) - 0.5) + (s[i].sym[k] - 1.5) * 12000.0 / 8192.0;
+                double u = ts / (WSPR_SYMS * 8192.0 / 12000.0) - 0.5, f = s[i].hz + g_drift[i] * u + g_bend[i] * (2.0 * fabs(u) - 0.5) + (s[i].sym[k] - 1.5) * 12000.0 / 8192.0;
                 double a = sqrt(2.0 * sigma * sigma * 2500.0 / 6000.0 * pow(10.0, s[i].snr / 10.0));
                 a *= 1.0 + g_fade[i] * sin(0.7 * ts);
                 s[i].ph += 6.283185307179586 * f / WSPR_FS;
@@ -183,6 +184,11 @@ static void weak(void)
     for (int i = 0; i < 4; i++) { rs = 0x1000u + 7919u * (unsigned)hard[i]; n += many(1, 4, -31.0, 0, &st, &wrong); }
     printf("test_wspr: at -31 dB, slots that need the long tries: %d of 16 read\n", n);
     CHECK(n >= 7, "weak: at -31 dB %d of 16", n);
+    for (int i = 0; i < 4; i++) g_bend[i] = i % 2 ? 2.0 : -1.5;   /* a drift that turns back */
+    n = many(4, 4, -27.0, 0, &st, &wrong);
+    for (int i = 0; i < 4; i++) g_bend[i] = 0;
+    printf("test_wspr: a drift that turns back, 1.5 and 2 Hz, %d of 16\n", n);
+    CHECK(n >= 15, "a drift that turns back: %d of 16", n);
     g_fade[1] = g_fade[3] = 0.5;                      /* the strong ones, which must go out whole all the same */
     n = many(6, 4, -26.0, 25.0, &st, &wrong);
     g_fade[1] = g_fade[3] = 0;
@@ -430,10 +436,11 @@ int main(int argc, char **argv)
         for (int i = 0; i < 4; i++) s4[i].snr -= 4;           /* weak enough that Fano has to look back */
         R.cand_max = WSPR_MAX_CAND; rs = 0x1357u;
         n = run_slot(s4, 4, t1 + 2 * WSPR_SLOT_MS, 0, 1.0, hh, 16, NULL);
-        uint32_t ok = R.fano_ok, tried = R.cand;
+        uint32_t ok = R.fano_ok, tried = R.cand, cyc = R.most[3];
         R.fano_cyc = 1; rs = 0x1357u;
         n = run_slot(s4, 4, t1 + 4 * WSPR_SLOT_MS, 0, 1.0, hh, 16, NULL);
-        CHECK(ok == 4 && R.cand == tried && R.fano_ok < ok, "speed: 1 Fano cycle a bit: %u decoded, %u at 3000", R.fano_ok, ok);
+        /* the work itself, as how many are read hangs on the noise: the long tries take ten times the setting, one cycle to see it's up */
+        CHECK(ok == 4 && R.cand == tried && cyc > 10 * WSPR_NBITS + 1 && R.most[3] <= 10 * WSPR_NBITS + 1, "speed: 1 Fano cycle a bit: %u cycles a call at most, %u at %u; %u and %u read", R.most[3], cyc, WSPR_FANO_CYC, R.fano_ok, ok);
         R.fano_cyc = WSPR_FANO_CYC; R.passes = WSPR_PASSES;
         struct sig dsig = { "W9XX", "EN52", 0, 1520.0, 0.3, -22.0, 0, {0} };
         g_drift[0] = 4.0;

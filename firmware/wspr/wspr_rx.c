@@ -149,6 +149,9 @@ static int dof(int lag) { return ((lag % DEC) + DEC) % DEC; }
 /* radians a sample in symbol k */
 static float turn(float f0, float drift, int k) { return 2.0f * PI_F / WSPR_BB_FS * (f0 + 0.5f * drift * ((float)k - 81.0f) / 81.0f); }
 
+/* a drift that turns back, as Hz from its lowest to its highest: a parabola over the message, 0 on average */
+static float curve(int k) { float u = ((float)k - 81.0f) / 81.0f; return u * u - 1.0f / 3.0f; }
+
 static void dbuild(struct wspr_rx *r, struct dec *d, float f0, float drift, int lag)
 {
     __typeof__(r->q) *q = &r->q;
@@ -172,11 +175,11 @@ static void dbuild(struct wspr_rx *r, struct dec *d, float f0, float drift, int 
     q->dof = (int8_t)o; q->rf = f0; q->rdr = drift; q->rl = lag;
 }
 
-/* the sync metric at f0 (baseband Hz at the middle symbol), drift (Hz over the message)
- * and lag (samples from the window's start), on the blocks, built again when lag is off
+/* the sync metric at f0 (baseband Hz at the middle symbol), drift (Hz over the message),
+ * bend (Hz, curve) and lag (samples from the window's start), on the blocks, built again when lag is off
  * their offset. z, when given, gets each symbol's four tones, complex, turned so that a
  * steady signal keeps its phase from one symbol to the next. */
-static float dtrial(struct wspr_rx *r, struct dec *d, float f0, float drift, int lag, float *z)
+static float dtrial(struct wspr_rx *r, struct dec *d, float f0, float drift, float bend, int lag, float *z)
 {
     __typeof__(r->q) *q = &r->q;
     if (q->dof != dof(lag)) dbuild(r, d, f0, drift, lag);
@@ -185,7 +188,7 @@ static float dtrial(struct wspr_rx *r, struct dec *d, float f0, float drift, int
     for (int k = 0; k < WSPR_SYMS; k++) {
         int b = lag + k * WSPR_SYM_LEN;
         if (b < 0 || b + WSPR_SYM_LEN > WSPR_WIN_N) continue;
-        float df = f0 - q->rf + 0.5f / 81.0f * (drift * ((float)k - 81.0f) - q->rdr * ((float)k + sh - 81.0f));
+        float df = f0 - q->rf + 0.5f / 81.0f * (drift * ((float)k - 81.0f) - q->rdr * ((float)k + sh - 81.0f)) + bend * curve(k);
         float p = 2.0f * PI_F * df * DEC / WSPR_BB_FS, dc = cosf(p), ds = -sinf(p), zr = tr, zi = ti;
         float re[4] = { 0 }, im[4] = { 0 }, a[4];
         const float *x = d->D + 2 * ((b - q->dof) / DEC);
@@ -244,7 +247,7 @@ static float known(struct wspr_rx *r, const uint8_t *sym, int lag, float *c, int
 {
     float ph = 0, sum = 0;
     for (int k = 0; k < WSPR_SYMS; k++) {
-        float st = turn(r->q.bf, r->q.bdr, k) + 2.0f * PI_F * ((float)sym[k] - 1.5f) / WSPR_SYM_LEN;
+        float st = turn(r->q.bf + r->q.bb * curve(k), r->q.bdr, k) + 2.0f * PI_F * ((float)sym[k] - 1.5f) / WSPR_SYM_LEN;
         if (sym_in(lag, k)) {
             int16_t *x = r->iq + 2 * (lag + k * WSPR_SYM_LEN);
             float zr = cosf(ph), zi = sinf(ph), dc = cosf(st), ds = sinf(st), ar = 0, ai = 0, m = 0;
@@ -316,13 +319,16 @@ static int peaks(struct wspr_rx *r, struct dec *d)
 
 /* fine trial p of NPROBE, in the order the search goes. By the sync symbols: 9 lags +-128 by 32,
  * 9 frequencies +-0.6 Hz, 6 drifts +-0.75 Hz, 8 lags +-64 by 16, 2 lags +-8. By every symbol, three
- * at a time, which places it closer: 9 frequencies +-0.16 Hz, 5 drifts +-0.5 Hz; f0 and dr keep
- * what the sync said. */
-#define NPROBE 48
+ * at a time, which places it closer: 9 frequencies +-0.16 Hz, 5 drifts +-0.5 Hz, and 6 bends +-1.05 Hz,
+ * where one was seen and in the last search; f0, dr and b0 keep what the sync said. A bend from none
+ * has to be clearly better: noise fits a little better with one. */
+#define NPROBE 54
+#define NBPROBE 6
+#define BEND_EDGE 0.99f
 static void probe(struct wspr_rx *r, struct dec *d, int p)
 {
     __typeof__(r->q) *q = &r->q;
-    int l = q->bl; float x = q->bf, y = q->bdr, v;
+    int l = q->bl; float x = q->bf, y = q->bdr, b = q->bb, v;
     if (p == 9 || p == 34) q->f0 = x;
     if (p == 18 || p == 34) q->dr = y;
     if (p == 24 || p == 32) q->lag = l;
@@ -333,19 +339,21 @@ static void probe(struct wspr_rx *r, struct dec *d, int p)
     else if (p < 32) l = q->lag + 16 * (p < 28 ? p - 28 : p - 27);
     else if (p < 34) l = q->lag + (p == 32 ? -8 : 8);
     else if (p < 43) x = q->f0 + 0.04f * (float)(p - 38);
-    else y = q->dr + 0.25f * (float)(p - 45);
-    v = dtrial(r, d, x, y, l, p < 34 ? NULL : d->spg);
+    else if (p < 48) y = q->dr + 0.25f * (float)(p - 45);
+    else b = q->b0 + 0.35f * (float)(p < 51 ? p - 51 : p - 50);
+    v = dtrial(r, d, x, y, b, l, p < 34 ? NULL : d->spg);
     if (p >= 34) v = soft(d->spg, 3, d->fs, d->tmp);
-    if (v > q->bs) { q->bs = v; q->bl = l; q->bf = x; q->bdr = y; }
+    if (p >= 48 && q->b0 == 0) v *= BEND_EDGE;
+    if (v > q->bs) { q->bs = v; q->bl = l; q->bf = x; q->bdr = y; q->bb = b; }
 }
 
 /* the tries at a candidate's message, until Fano reads one: the lag in blocks from the best; how its
  * symbols are read; and how long Fano may look, in WSPR_FANO_CYC. The first three in every search of
  * the band, the rest in the last. */
-enum { ONES = 1, THREES = 2, FIRST = 4 };                 /* one by one, three together, at the sync's frequency and drift */
+enum { ONES = 1, THREES = 2, FIRST = 4 };                 /* one by one, three together, at the sync's frequency, drift and bend */
 static const int8_t tries[][3] = { { 0, ONES | THREES, 1 }, { -1, THREES, 1 }, { 2, ONES | THREES, 1 },
     { 1, THREES, 1 }, { -2, THREES, 1 }, { 0, ONES, 1 }, { -4, THREES, 1 }, { 3, THREES, 1 },
-    { 0, ONES | THREES | FIRST, 10 }, { -2, ONES | THREES, 10 }, { 2, ONES | THREES, 10 } };
+    { 0, ONES | FIRST, 10 }, { 0, ONES | THREES | FIRST, 10 }, { -2, ONES | THREES, 10 }, { 2, ONES | THREES, 10 } };
 #define NTRY ((int)(sizeof tries / sizeof *tries))
 
 /* steps 4 to 7 for candidate r->c, a slice a call; 1 when it's done. New hits counted in r->fresh. */
@@ -372,12 +380,15 @@ static int cand_step(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, in
         if (s1 == NSTEP) { q->ph = 1; q->probe = 0; q->bs = -1e30f; }
         return 0;
     }
-    if (q->ph == 1) {                                     /* the best bin, step and drift, two drifts a call */
+    if (q->ph == 1) {                                     /* the best bin, step and drift, straight or turning back, two drifts a call */
         int8_t off[WSPR_SYMS];
         int dm = r->drift_max < WSPR_DRIFT_MAX ? r->drift_max : WSPR_DRIFT_MAX;
-        for (int i = 0; i < 2 && q->probe <= 2 * dm; i++, q->probe++) {
-            int dr = q->probe - dm;
-            for (int k = 0; k < WSPR_SYMS; k++) off[k] = (int8_t)lrintf(((float)k - 81.0f) / 81.0f * (float)dr / (2.0f * DF));
+        static const float bends[] = { 1.5f, -1.5f, 2.5f, -2.5f };
+        int np = 2 * dm + (dm ? (int)(sizeof bends / sizeof *bends) : 0);
+        for (int i = 0; i < 2 && q->probe <= np; i++, q->probe++) {
+            int dr = q->probe <= 2 * dm ? q->probe - dm : 0;
+            float b = q->probe <= 2 * dm ? 0 : bends[q->probe - 2 * dm - 1];
+            for (int k = 0; k < WSPR_SYMS; k++) off[k] = (int8_t)lrintf(((float)k - 81.0f) / 81.0f * (float)dr / (2.0f * DF) + b * curve(k) / DF);
             for (int fr = -2; fr <= 2; fr++)
                 for (int k0 = -10; k0 < 22; k0++) {
                     float ss = 0, pw = 0;
@@ -389,26 +400,26 @@ static int cand_step(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, in
                         ss += wspr_sync[k] ? v : -v; pw += p0 + p1 + p2 + p3;
                     }
                     float sy = pw > 0 ? ss / pw : 0;
-                    if (sy > q->bs) { q->bs = sy; q->bf = (float)(cb + fr - 256) * DF; q->bdr = (float)dr; q->bl = (k0 + 1) * 128; }
+                    if (sy > q->bs) { q->bs = sy; q->bb = b; q->bf = (float)(cb + fr - 256) * DF; q->bdr = (float)dr; q->bl = (k0 + 1) * 128; }
                 }
         }
-        if (q->probe <= 2 * dm) return 0;
+        if (q->probe <= np) return 0;
         if (q->bs < MINSYNC) return 1;
-        q->lag = q->bl; q->bs = -1e30f; q->probe = 0; q->dof = -1; q->ph = 2;
+        q->lag = q->bl; q->b0 = q->bb; q->bs = -1e30f; q->probe = 0; q->dof = -1; q->ph = 2;
         return 0;
     }
-    if (q->ph == 2) {                                     /* 5. fine: lag, frequency, drift */
-        int p0 = q->probe, p1 = p0 + WSPR_SLICE_FINE < NPROBE ? p0 + WSPR_SLICE_FINE : NPROBE;
+    if (q->ph == 2) {                                     /* 5. fine: lag, frequency, drift, bend */
+        int np = r->deep || q->b0 != 0 ? NPROBE : NPROBE - NBPROBE, p0 = q->probe, p1 = p0 + WSPR_SLICE_FINE < np ? p0 + WSPR_SLICE_FINE : np;
         for (int p = p0; p < p1; p++) probe(r, d, p);
         work(r, 2, (uint32_t)(p1 - p0));
         q->probe = (uint8_t)p1;
-        if (p1 == NPROBE) { q->ph = 3; q->ntry = 0; }
+        if (p1 == np) { q->ph = 3; q->ntry = 0; }
         return 0;
     }
     const int8_t *t = tries[q->ntry];
     if (q->ph == 3) {                                     /* 6. a try: soft symbols, deinterleaved, scaled to rms 50 */
         int first = t[1] & FIRST;
-        dtrial(r, d, first ? q->f0 : q->bf, first ? q->dr : q->bdr, q->bl + DEC * t[0], d->spg);
+        dtrial(r, d, first ? q->f0 : q->bf, first ? q->dr : q->bdr, first ? q->b0 : q->bb, q->bl + DEC * t[0], d->spg);
         memset(d->fs, 0, WSPR_SYMS * sizeof(float));
         if (t[1] & ONES) soft(d->spg, 1, d->fs, d->tmp);
         if (t[1] & THREES) soft(d->spg, 3, d->fs, d->tmp);
@@ -438,7 +449,8 @@ static int cand_step(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, in
     if (wspr_unpack_msg(data, &msg) < 0) return 1;
     /* 7. out of the window, so the next candidates and the next pass see past it. First its lag, to a
      * sample, or its symbols' edges stay behind: the match falls evenly to both sides of the right
-     * one, so three lags place it. f0 and dr hold the outer two, done with above. A part a call. */
+     * one, so three lags place it, a block away at most: with little between them the fit can point anywhere.
+     * f0 and dr hold the outer two, done with above. A part a call. */
     uint8_t sym[WSPR_SYMS];
     wspr_symbols(data, sym);
     int p = q->probe++;
@@ -447,7 +459,7 @@ static int cand_step(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, in
     else if (p == 1) q->dr = m;
     else if (p == 2) {
         float s = m - (q->f0 < q->dr ? q->f0 : q->dr), e = s > 0 ? 0.5f * DEC * (q->dr - q->f0) / s : 0;
-        q->bl += (int32_t)lrintf(e);
+        q->bl += (int32_t)lrintf(e > DEC ? DEC : e < -DEC ? -DEC : e);
     }
     if (p < 4) return 0;
     struct wspr_hit h; memset(&h, 0, sizeof h);
