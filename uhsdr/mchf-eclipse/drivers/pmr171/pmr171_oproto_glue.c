@@ -12,6 +12,7 @@
 #include "pmr171_oproto_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_fwupdate_glue.h"
+#include "pmr171_chan_glue.h"      /* store-v3-2: Pmr171Chan_IsChs2, HELLO_ACK bit 30 */
 #include "pmr171_nb.h"
 #include "pmr171_lmsnr.h"
 #include "pmr171_notch.h"
@@ -1613,7 +1614,15 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     }
 }
 
-static const struct oproto_handlers handlers = { link_send, on_msg, on_ptt_drop, link_room };
+/* store-v3-fix-3 (store-v3-review note 5): bit 30 as the store is at each HELLO, so a migration a later
+ * save completes shows without a restart */
+static uint32_t link_caps(void *ctx, uint32_t caps)
+{
+    struct op_port *p = ctx;                  /* link_ack reads caps2 after this call */
+    p->link.caps2 = OPROTO_CAP2_DIAG | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
+    return Pmr171Chan_IsChs2() ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2;
+}
+static const struct oproto_handlers handlers = { link_send, on_msg, on_ptt_drop, link_room, link_caps };
 
 /* ---- streams ------------------------------------------------------------------ */
 static bool due(uint8_t s, uint32_t now)

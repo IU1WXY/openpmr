@@ -35,6 +35,9 @@ uint32_t Pmr171Fault_Openings(void);          /* the rescues in a row, this one 
 /* The model the settings gave, kept over resets for a rescue, which reads no settings; none: not known since power-on. */
 void Pmr171Fault_BoardSet(uint8_t model);
 uint8_t Pmr171Fault_Board(uint8_t none);
+/* The same count, for the store (pmr171_chan_glue.c). store-asks 2: at PMR171_FAULTS_CLOSE
+ * the store stays closed; a boot that gets through clears it below that, Reset store clears it. */
+uint32_t Pmr171Fault_Count(void);
 /* The boot got through: the count starts over (unless the store was closed). */
 void Pmr171Fault_BootDone(void);
 /* A word kept in the DTCM across a reset (a fault, the stall guard, the watchdog), not across a loss of
@@ -56,6 +59,12 @@ int Pmr171Fault_VoxLockAtReset(void);
  * heartbeat's fault record: marker (0xFA17FA17 or 0), PC, LR, CFSR, HFSR, BFAR, IPSR. */
 #define PMR171_FAULT_WORDS 8u
 void Pmr171Fault_Words(uint32_t w[PMR171_FAULT_WORDS]);
+/* store-v2-fix 1: faults that hit inside the store's own boot code (StoreBegin to StoreEnd) before
+ * the boot was done; a boot that gets through clears it. The store stays closed at PMR171_FAULTS_CLOSE. */
+uint32_t Pmr171Fault_StoreFaults(void);
+void Pmr171Fault_StoreBegin(void);
+void Pmr171Fault_StoreClear(void);   /* Reset store: the store's fault count to 0 */
+void Pmr171Fault_StoreEnd(void);
 /* The IWDG a fault started is stopped by the system reset that follows (device check 5 Dec 2026,
  * tools/swd/iwdg-survive.tcl; an earlier note here said the opposite):
  * WdgBoot, from Pmr171Hb_Start, refreshes it and, with the fault path's mark in the DTCM,

@@ -85,7 +85,7 @@ class FakeRadio {
       case T.HELLO:
         this.hellos++;
         say(T.HELLO_ACK, { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: O.PAYLOAD_MAX, model: 1, variant: 0,
-          caps: writer ? O.Cap.UPDATE : this.caps, access: O.Access.CONTROL, release: writer ? 'updater' : this.release });
+          caps: writer ? O.Cap.UPDATE : this.caps, access: O.Access.CONTROL, release: writer ? 'updater' : this.release, caps2: writer ? 0 : this.o.caps2 });
         if (writer) this.push();
         return;
       case T.FLASH_READ:
@@ -194,6 +194,22 @@ test('the path: the radio\'s writer with bit 28, else the ROM updater; dfu.js st
   assert.equal(S.pathFor(b.session()), 'rom');
   assert.equal(S.pathFor(null), 'rom');
   for (const k of ['checkImage', 'backupVerdict', 'planBackups', 'pruneBackups', 'memoryStore', 'openStore', 'backupName']) assert.equal(D[k], I[k], k);
+});
+
+test('store-v3-2: HELLO_ACK bit 30 names the CHS2 store; without it the older layout; no words with no radio', async () => {
+  const a = rig({ caps: O.Cap.UPDATE | O.Cap.CHS2 }), b = rig();
+  await a.open(); await b.open();
+  assert.equal(O.Cap.CHS2, 1 << 30);
+  assert.match(S.storeWords(a.session()), /^Settings store: CHS2 /);
+  assert.match(S.storeWords(b.session()), /older layout/);
+  assert.equal(S.storeWords(null), '');
+});
+
+test('fix-6-1 4: both store lines warn that going back and updating again changes settings', async () => {
+  const a = rig({ caps: O.Cap.UPDATE | O.Cap.CHS2 }), b = rig();
+  await a.open(); await b.open();
+  assert.match(S.storeWords(a.session()), /older build .* TX lock set since is gone.* dropped at the next update/);
+  assert.match(S.storeWords(b.session()), /run a CHS2 build before.* drops changes made since.* TX lock/);
 });
 
 test('backup: FLASH_READ sector by sector, the blank sectors skipped, a startable verdict, kept and pruned', async () => {
@@ -554,6 +570,55 @@ test('another model\'s image is refused, one with no mark waits for a yes', asyn
   await r.upd.write(marked(0), null, { sure: true });
   assert.notEqual(r.radio.begins, begins);
 });
+// store-next-3: an image from before the new store on a radio that has it
+const laid = (words, at = 0x2A8) => { const b = NEW.slice(), dv = new DataView(b.buffer); words.forEach((w, i) => dv.setUint32(at + 4 * i, w, true)); return b; };
+const OLDER = [0x08140000, 0x08180000, 0x08140000, 0x081C0000], NEWER = [0x08180000, 0x081C0000, 0x08180000, 0x081C0000];
+test('storeStart: the layout table where a build has it, and nothing that only looks like it', () => {
+  assert.equal(I.storeStart(laid(OLDER)), 0x08140000);
+  assert.equal(I.storeStart(laid(OLDER, 0x2B8)), 0x08140000);
+  assert.equal(I.storeStart(laid(NEWER)), 0x08180000);
+  assert.equal(I.storeStart(NEW), null);
+  for (const w of [[0x08140000, 0x08160000, 0x08140000, 0x08180000], [0x08140000, 0x08180000, 0x08120000, 0x081C0000],
+    [0x08140010, 0x08180000, 0x08140000, 0x081C0000], [0x08180000, 0x08180000, 0x08140000, 0x081C0000],
+    [0x08140000, 0x081C0000, 0x08180000, 0x081C0000]]) assert.equal(I.storeStart(laid(w)), null, w.map(x => x.toString(16)).join());
+  assert.equal(I.storeStart(new Uint8Array(12)), null);
+  assert.equal(I.storeStart(laid(OLDER, 0x2A8).subarray(0x2A8, 0x2B8)), 0x08140000);
+});
+test('an image from before the new store waits for a yes on a radio that has it, and only there', async () => {
+  assert.equal(I.storeAsk(laid(OLDER), false), '');
+  assert.equal(I.storeAsk(laid(NEWER), true), '');
+  assert.equal(I.storeAsk(NEW, true), '');
+  assert.match(I.storeAsk(laid(OLDER), true), /older .* TX lock set since then is off.* channels .* can't save any.* Nothing is erased.* dropped then/);
+  const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 }), begins = r.radio.begins;
+  await assert.rejects(r.upd.write(laid(OLDER), null, { sure: true }), e => e.kind === 'refused' && /Nothing is erased.* Nothing was written\.$/.test(e.message));
+  assert.equal(r.radio.begins, begins, 'nothing was sent');
+  assert.equal(r.upd.waiting(), false);
+  await r.upd.write(laid(OLDER), null, { older: true });
+  assert.equal(r.radio.begins, begins + 1);
+  const n = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 }), o = await backedUp();
+  await n.upd.write(laid(NEWER));                           // a newer image: not asked
+  await o.upd.write(laid(OLDER));                           // a radio with the older store: not asked
+});
+
+test('store-next-7: the new store closed or damaged (second word, bit 4), or the updater: asked too, and no "Nothing is erased"', async () => {
+  assert.equal(O.Cap2.STORE, 1 << 4);
+  const ask = I.storeAsk(laid(OLDER), 'shut');
+  assert.match(ask, /closed or damaged, or the radio is in its updater.* TX lock set since is off.* may also erase the settings, keys and channels/);
+  assert.doesNotMatch(ask, /Nothing is erased/);
+  assert.equal(I.storeAsk(laid(NEWER), 'shut') + I.storeAsk(NEW, 'shut'), '');
+  const r = await backedUp({ caps: O.Cap.UPDATE, caps2: O.Cap2.DIAG | O.Cap2.STORE }), begins = r.radio.begins;
+  assert.equal(S.storeHere(r.session()), 'shut');
+  await assert.rejects(r.upd.write(laid(OLDER), null, { sure: true }), e => e.kind === 'refused' && /may also erase.* Nothing was written\.$/.test(e.message));
+  assert.equal(r.radio.begins, begins, 'nothing was sent');
+  await r.upd.write(laid(OLDER), null, { older: true });
+  assert.equal(r.radio.begins, begins + 1);
+  const at = (caps, caps2, release) => S.storeHere({ connected: true, radio: { caps, caps2, release }, has(c) { return !!(caps & c); } });
+  assert.equal(at(O.Cap.UPDATE | O.Cap.CHS2, O.Cap2.STORE, '1'), true);
+  assert.equal(at(O.Cap.UPDATE, undefined, 'updater'), 'shut');
+  assert.equal(at(O.Cap.UPDATE, O.Cap2.DIAG, '1'), false);
+  assert.equal(S.storeHere(null), false);
+});
+
 test('modelCheck: every set against every model', () => {
   for (let set = 0; set < 256; set++) for (let m = 0; m < 8; m++) {
     const c = I.modelCheck(marked(0x4D504F00 + set), m);

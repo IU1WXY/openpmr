@@ -190,6 +190,7 @@
     const steps = ['backup', 'write', 'done'], k = steps.indexOf(updStep), waiting = upd.waiting();
     for (const n of $('upd-steps').children) { const i = steps.indexOf(n.dataset.step); n.className = i < k ? 'done' : i === k ? 'now' : ''; }
     $('upd-say').textContent = UPD_WORDS[updStep];
+    $('upd-store').textContent = S.storeWords(session);
     const w = $('upd-write'), c = $('upd-continue');
     const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
       !linked() ? 'The page needs control of the radio first: take control at the top of the page.' :
@@ -253,7 +254,9 @@
   $('upd-backup').addEventListener('click', () => updRun(updBackup));
   $('upd-write').addEventListener('click', () => {
     if (!modelSure(fw.img, session && session.radio ? session.radio.model : undefined, updSay)) return;
-    updRun(() => updWrite(() => upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant, sure: true })));
+    const older = window.PmrImage.storeAsk(fw.img, S.storeHere(session));
+    if (older && !window.confirm(older)) return;
+    updRun(() => updWrite(() => upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant, sure: true, older: !!older })));
   });
   $('upd-continue').addEventListener('click', () => updRun(() => updWrite(() => upd.resume(onStep))));
   $('upd-close').addEventListener('click', () => { updShow(false); updSay(''); });
@@ -341,7 +344,10 @@
 
   $('dfu-backup').addEventListener('click', () => run(backup));
 
-  $('dfu-write').addEventListener('click', () => { if (!modelSure(fw.img, lastModel, say)) return; writing = true; run(async () => {
+  $('dfu-write').addEventListener('click', () => { if (!modelSure(fw.img, lastModel, say)) return;
+    const older = window.PmrImage.storeAsk(fw.img, 'shut');   // the ROM's updater can't say what the store is
+    if (older && !window.confirm(older)) return;
+    writing = true; run(async () => {
     recover(null);
     const names = { erase: 'Erasing', write: 'Writing', verify: 'Checking', vectors: 'Writing the start of the firmware' };
     try {

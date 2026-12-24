@@ -222,6 +222,7 @@
     [17019,53258,1,1,"Hop time",0,2,1,1,"","",["auto","GPS only","bursts only"],"What keeps the hop in time: auto, GPS only, or the bursts only.",0],
     [17020,53258,2,1,"Hop hold",5,300,5,1," s","",null,"The hop clock's hold, 5 to 300 s.",0],
     [4098,53259,5,1,"Firmware update",0,0,1,1,"","",["press the knob"],"Restarts the radio into its USB updater, after a confirm, for an update from the web app.",0],
+    [4146,53259,5,1,"Reset store",0,0,1,1,"","",["press the knob"],"Shown when the store can't be used. Switch off and on first; else this erases it after a confirm.",0],
     [17055,53259,1,3,"Model check",0,3,1,1,"","",["not asked","PMR-171","TX at own risk","receive only"],"The answer when the saved model names another radio. A radio whose saved model matches is never asked.",0],
     [4105,53259,5,1,"Import channels",0,0,1,1,"","",["press the knob"],"The stock firmware's channels again, replacing every channel stored now. Press twice. Not in TX.",0],
     [4106,53259,5,1,"Load channel sets",0,0,1,1,"","",["press the knob"],"Writes the region's CB, marine, 2 m, 70 cm, MURS and FRS/GMRS channels over 801-1000. Press twice.",0],

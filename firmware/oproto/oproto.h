@@ -76,6 +76,7 @@ enum oproto_type {
    the end) or the sector's SHA-256 (32 bytes), never its bytes. RESTART (0xD2, control, oproto_link_near) u8 how; the radio's
    answer is the same type, then it restarts unless how is OPROTO_RESTART_NOT_SAVED. */
 #define OPROTO_CAP2_DIAG        (1u << 0)
+#define OPROTO_CAP2_STORE       (1u << 4)   /* store-next-7: sectors 12-13 hold the new store, open or not (chs2_there): ask before an older build */
 #define OPROTO_DIAG_MAX         1020u
 enum { OPROTO_DIAG_START = 0, OPROTO_DIAG_KEYUP = 1, OPROTO_DIAG_STORE = 2, OPROTO_DIAG_SECTOR = 3 };
 enum { OPROTO_RESTART_SAVE = 0, OPROTO_RESTART_UNSAVED = 1, OPROTO_RESTART_NOT_SAVED = 2 };   /* 2: only from the radio, the save failed: no restart */
@@ -235,6 +236,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap);
 #define OPROTO_LABEL_MAX        32u         /* a menu label or a setting's value text */
 enum oproto_menu_kind { OPMK_GROUP = 0, OPMK_LIST = 1, OPMK_NUMBER = 2, OPMK_ONOFF = 3, OPMK_INFO = 4, OPMK_ACTION = 5, OPMK_TEXT = 6 };
 #define OPROTO_MENU_KIND_MAX    6u
+#define OPROTO_CAP_CHS2         (1u << 30)  /* store-v3-2: the store is CHS2 (chs2_in_use); an image past sector 9 only to a radio with it */
 #define OPROTO_CAP_SETTAB       (1u << 29)  /* the settings table: ids stable, MENU_READ starts with it; SET_DESC, SET_TEXT */
 #define OPROTO_UNIT_MAX         8u          /* SET_DESC_R: a unit */
 #define OPROTO_MF_ON            0x01u   /* MENU_ITEM flags: the menu shows it now */
@@ -515,6 +517,9 @@ struct oproto_handlers {
     /* bytes the port takes now (link-fix); NULL: no limit. A frame that doesn't fit isn't sent, and
      * oproto_link_send and oproto_link_offer say so (OPL_NOT_SENT), so nothing is dropped unseen. */
     size_t (*room)(void *ctx);
+    /* store-v3-fix-3: the caps for this HELLO_ACK from the link's own (bits that follow the radio's
+     * state, as OPROTO_CAP_CHS2 after a migration); NULL: the link's caps */
+    uint32_t (*caps)(void *ctx, uint32_t caps);
 };
 struct oproto_link {
     struct oproto_dec dec;

@@ -63,6 +63,22 @@
     } catch (e) { return false; }
   }
   function pathFor(s) { return s && s.connected && s.has(O.Cap.UPDATE) ? 'serial' : 'rom'; }
+  // store-v3-2: HELLO_ACK bit 30, the radio's store is CHS2 (an image past sector 9 is to go only to such a radio).
+  function storeWords(s) {
+    if (!s || !s.connected || !s.radio) return '';
+    // fix-6-1 4: going back to an older build and updating again changes settings with no message on the radio
+    return s.has(O.Cap.CHS2) ? 'Settings store: CHS2 (settings, key slots and channels in sectors 12 and 13).'
+        + ' An older build put on this radio starts from the settings as they were at the first update to CHS2,'
+        + ' so a TX lock set since is gone, and what is changed on it is dropped at the next update. Check the TX lock and settings after each.'
+      : 'Settings store: the older layout (the radio doesn\'t report CHS2).'
+        + ' If this radio has run a CHS2 build before, updating brings back the settings saved on it and drops changes made since. Check the TX lock and settings after.';
+  }
+  // What storeAsk is to ask about: true the new store is in use; 'shut' it is there, closed or damaged, or the radio can't
+  // say (its updater runs); false the older layout.
+  function storeHere(s) {
+    if (!s || !s.connected || !s.radio) return false;
+    return s.has(O.Cap.CHS2) ? true : ((s.radio.caps2 & O.Cap2.STORE) || s.radio.release === UPDATER) ? 'shut' : false;
+  }
   // Whether the radio answers FLASH_READ (bit 28, or tried once): then the backup needs no ROM updater.
   const readable = new WeakMap();
   async function canRead(s) {
@@ -196,7 +212,7 @@
 
     // ---- write: the mark, UPDATE_BEGIN, the radio's 5 s notice, the chunks, UPDATE_END, the restart and its check ----
     // img: checkImage's padded image. opts: model, variant (0xFF when not stated), release (the name the new
-    // firmware should report). progress({ step: confirm, erase, write, check or restart, done, total }).
+    // firmware should report), sure and older (the person said yes to modelCheck's and storeAsk's question). progress({ step: confirm, erase, write, check or restart, done, total }).
     async write(img, progress, opts) {
       opts = opts || {};
       if (!this.o.store) throw new UpdateError('This browser\'s storage isn\'t open yet.', 'refused');
@@ -216,6 +232,9 @@
         const m = I.modelCheck(image, radio ? radio.model : undefined);
         if (m.no) throw new UpdateError(m.no + ' Nothing was written.', 'refused');
         if (m.ask && !opts.sure && (radio || !m.models)) throw new UpdateError(m.ask + ' Nothing was written.', 'refused');
+        // store-next-3: an image from before CHS2 on a radio that has it
+        const older = I.storeAsk(image, storeHere(s0));
+        if (older && !opts.older) throw new UpdateError(older + ' Nothing was written.', 'refused');
       }
       this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock };
       this.mark = Object.assign({ time: this.now(), backup: this.backupId, path: 'serial' }, this.job);
@@ -414,7 +433,7 @@
     }
   }
 
-  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, crashed, pathFor, canRead, SerialUpdate };
+  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, crashed, pathFor, storeWords, storeHere, canRead, SerialUpdate };
   root.PmrSerial = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
