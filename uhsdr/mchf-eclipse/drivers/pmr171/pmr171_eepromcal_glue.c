@@ -286,11 +286,6 @@ const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n)
                                                                : NULL;
 }
 
-uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am)
-{
-    return pwrtab_am_hold_step(pmr171_pwr_w, am);
-}
-
 int Pmr171EepromCal_PwrTableBad(uint32_t hz)
 {
     const uint16_t set = pwr_set_at(hz);   /* fix-66-8: steps on a band with top 0: no table read */

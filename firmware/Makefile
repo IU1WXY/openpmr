@@ -1421,7 +1421,8 @@ build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@
 build/test_rmsteps_glue: test/test_rmsteps_glue.c $(RMG_SRC) $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) tuner/tuner.h $(TXP) | build
 	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepShown|PowerStepUse|PowerStepDrive|PowerStep|PowerIsHigh|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/rmsteps_fns.c
-	$(CC) $(CFLAGS) -Ituner -DRMSTEPS='"$(abspath build/rmsteps_fns.c)"' test/test_rmsteps_glue.c $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) $(TXP) -o $@ -lm
+	grep -E '^#define[[:space:]]+(ALC_KNEE|SSB_GAIN_COMP|AM_GAIN_COMP|AM_CARRIER_LEVEL|AM_ALC_GAIN_CORRECTION)[[:space:]]' $(dir $(RMG_SRC))../audio/audio_driver.h > build/rmsteps_lvl.h
+	$(CC) $(CFLAGS) -Ituner -DRMSTEPS='"$(abspath build/rmsteps_fns.c)"' -DTXLVL='"$(abspath build/rmsteps_lvl.h)"' test/test_rmsteps_glue.c $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) $(TXP) -o $@ -lm
 
 build/hello_fns.c: $(OPG_SRC) | build
 	awk '/^static uint32_t (caps2_now|link_caps)\(/{p=1} p{print} p&&/^}/{p=0} /^static const struct oproto_handlers handlers = /{print}' $(OPG_SRC) > $@
@@ -1472,7 +1473,7 @@ build/test_streams_glue: test/test_streams_glue.c oproto/oprxaudio.c oproto/oprx
 	$(CC) $(CFLAGS) -DGLUE_FNS='"$(abspath build/streams_fns.c)"' -DGLUE_MSG='"$(abspath build/streams_msg.c)"' -DCDC_FREE='"$(abspath build/cdc_free_fn.c)"' test/test_streams_glue.c $(OPR) -o $@
 
 build/test_catfreq_glue: test/test_catfreq_glue.c $(CATG_SRC) | build
-	awk '/^static uint32_t b_told/ || /^static void glue_set_(freq|mode|band)\(/{p=1} p{print} p&&(/^}/||/^static uint32_t b_told/){p=0}' $(CATG_SRC) > build/catfreq_fn.c
+	awk '/^static uint32_t (b_told|cat_kept)/ || /^static void glue_set_(freq|mode|band)\(/{p=1} p{print} p&&(/^}/||/^static uint32_t (b_told|cat_kept)/){p=0}' $(CATG_SRC) > build/catfreq_fn.c
 	$(CC) $(CFLAGS) -DCATFREQ='"$(abspath build/catfreq_fn.c)"' test/test_catfreq_glue.c -o $@
 build/test_catptt_glue: test/test_catptt_glue.c $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) $(TXPRG_SRC) | build
 	awk '/^(static )?(void|int|bool|uint8_t|uint32_t) (CatDriver_CatEnableTX|CatDriver_InterfaceBufferHasData|cat_buffer_remove|CatDriver_InterfaceBufferAddData|CatDriver_CatPttActive)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > build/catptt_drv.c
@@ -2152,7 +2153,7 @@ UID_SRC ?= ../uhsdr/mchf-eclipse/drivers/ui/ui_driver.c
 # sb-digi: band_to's modes after the band memory (pmr171_uikeys_glue.c)
 UKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uikeys_glue.c
 build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_SRC) $(UID_SRC) $(UKG_SRC) $(UIM) $(UIK) | build
-	awk '/^(static void band_modes|static void band_go|static void band_to|void Pmr171UiKeys_TuneBand)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UKG_SRC) > build/mset_ukg.c
+	awk '/^static bool mode_kept;/{print} /^(static void band_modes|static void band_go|static void band_to|void Pmr171UiKeys_TuneBand(Keep)?)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UKG_SRC) > build/mset_ukg.c
 	awk '/^static void (set_mode|set_mode_sides|set_cat_mode)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chuig_fn.c
 	awk '/^(uint32_t RadioManagement_SSB_AutoSideBand|bool RadioManagement_(IsApplicableDemodMode|ModeNeedsTranslation)|uint32_t RadioManagement_NextNormalDemodMode|void RadioManagement_ToggleVfoAB|uint32_t RadioManagement_NextAlternativeDemodMode)\(.*\)( [{])?$$/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/mset_rm.c
 	awk '/^(static (int sb_now|int mk_set|void sb_start|uint8_t sb_set|void note|unsigned heard)|int Pmr171ModeKey_(Set|Back)|static unsigned heard_on|void Pmr171ModeKey_NotPick|unsigned Pmr171ModeKey_Now|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_DigiStart|void Pmr171ModeKey_DigiFlip|void Pmr171ModeKey_DecSide|static uint16_t voice_side|void Pmr171ModeKey_(Poll|OwnSave|OwnBack)|uint16_t Pmr171ModeKey_BandDemod|uint16_t Pmr171ModeKey_SideAt|uint32_t Pmr171ModeKey_SsbSide|uint16_t Pmr171ModeKey_BandSide|uint16_t Pmr171ModeKey_BandNew)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mset_fn.c
@@ -2171,7 +2172,7 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $
 	  || { echo "chanui keyed: the channel in use is written besides apply_named's chanui_set_on: $$L"; exit 1; }
 	$(CC) $(CFLAGS) -c -Dscan_step=scan_step_real $(SCN) -o build/ckg_scan.o
 	awk '/^static int (glue_chan_write|glue_vfo_ab_busy)\(/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/ckg_cat.c
-	awk '/^static uint32_t b_told/ || /^static (void (sandbox_note|glue_set_(freq|mode|band|split)|cat_(set_split|power))|uint32_t tell_b)\(/{p=1} p{print} p&&(/^}/||/^static uint32_t b_told/){p=0}' $(CATG_SRC) > build/ckg_catset.c
+	awk '/^static uint32_t (b_told|cat_kept)/ || /^static (void (sandbox_note|glue_set_(freq|mode|band|split)|cat_(set_split|power))|uint32_t tell_b)\(/{p=1} p{print} p&&(/^}/||/^static uint32_t (b_told|cat_kept)/){p=0}' $(CATG_SRC) > build/ckg_catset.c
 	awk '/case FT817_SPLIT_ON:/{p=1} /case FT817_PTT_OFF:/{exit} p{print}' $(dir $(CATG_SRC))../cat/cat_driver.c > build/ckg_ftsplit.c
 	awk '/^static int row_change\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(CATG_SRC))pmr171_menu_glue.c > build/ckg_row.c
 	awk '/^(void Pmr171TxProtect_RestoreNow|int Pmr171TxProtect_LevelTakes)\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(CATG_SRC))pmr171_txprotect_glue.c > build/ckg_restore.c

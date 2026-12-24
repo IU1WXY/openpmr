@@ -12,7 +12,7 @@ static const pwrtab_model_t models[] = {
      * digital modes and TUNE peak at 1.037 against FM's 0.875 at one factor (docs/reports/tx-power-b.md,
      * the figure EEPROMCAL_CAP_80M uses), so they take 0.875 / 1.037 of the table's drive, the set figure
      * then their peak, taking power as the square of the drive: from tx-power-b, not measured on air here.
-     * AM: FM's, read at a quarter of the set peak (its hold at step 2 is lifted with power in watts, pwrtab_am_hold_step).
+     * AM: FM's, read at a quarter of the set peak. In steps it runs on the step set, as every mode (am-level).
      * CW: 0.875 until cw-drive-2 measures it (review of 0c30e230 on #66): tx-power-b gives CW 1.000 against
      * FM's 0.875 at one factor, so FM's drive would give CW about 26 W at 20 W set (calculated, power as the
      * square of the drive); 0.875 keeps it at or under the set figure. power-watts.md §1 measured CW under it
@@ -609,11 +609,6 @@ int pwrtab_tx_factor_held(uint8_t model, uint8_t variant, const eepromcal_hfp_t 
             && hd.measured && (hd.st == PWRTAB_OK || hd.st == PWRTAB_MAX))
         out->hold_step = hd.step;
     return r;
-}
-
-uint8_t pwrtab_am_hold_step(uint16_t set_dw, uint8_t am_step)
-{
-    return set_dw == 0u ? am_step : 0u;
 }
 
 pwrtab_status_t pwrtab_tx_refused(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
