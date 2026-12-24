@@ -194,6 +194,13 @@ static uint32_t swd_key(uint16_t dt_ms)
 
 static uint8_t km_link_scan;   /* review-fixes-2: PMR171_LINK_*, as the last scan left them */
 uint8_t Pmr171Keys_LinkScan(void) { return km_link_scan; }
+/* tune-outside: a link's press isn't held by a hand; another key down with it reads as TUNE let go */
+int Pmr171Keys_TuneHeld(void)
+{
+    int a = 0;
+    const uint8_t k = km_state.active;
+    return k != KEYS_NONE && keys_from_panel(&km_state, k) && uk_key_of_code(k, &a) == UK_TUNE;
+}
 
 static uint8_t km_knob_wait;   /* fix-359-2: the knob held since power-on (keys_tap_held0) */
 

@@ -57,6 +57,7 @@ static uint32_t last_tick;
 static struct { uint8_t key, is_long; int8_t arg; uint8_t link, kbd, row, slot; } q[8];   /* link: the press was a link's; row, slot: Pmr171UiKeys_Kbd */
 static uint8_t kbd_row, kbd_slot;
 static bool kbd_key, kbd_now;   /* the key going in, and the one a screen has, is a USB keyboard's */
+static bool key_hand;   /* tune-outside: the press apply() works on is a hand's on the radio, so its let-go is seen */
 static bool uk_link;   /* is_long: 0 short, 1 long, 2 double */
 static uint8_t qh, qt, last_act = 0xffu;   /* last_act: enc-step part 2, the act apply() gave */
 static mv_key_t bar[4];
@@ -1258,7 +1259,9 @@ static void apply(unsigned key, uint8_t kind, int arg, uint8_t row, uint8_t slot
     case UK_A_METER:       Pmr171MainView_NextMeter(); break;
     case UK_A_POWER_OFF:   break;   /* keys-fix: the power glue switches off at 3 s; nothing before */
     case UK_A_TUNER:       st.msg = Pmr171Tuner_Key(0); break;   /* TUNE: the tuner on or off, or stops a tune */
-    case UK_A_TUNE_TX:     st.msg = Pmr171Tuner_Key(1); break;   /* long TUNE: a tune (the stock's), or stops one */
+    case UK_A_TUNE_TX:     /* long TUNE: a tune (the stock's), or stops one; tune-outside: or the outside tuner's carrier */
+        st.msg = Pmr171Tuner_Key(key_hand ? PMR171_TUNE_KEY_HELD : PMR171_TUNE_KEY_LINK);
+        break;
 #ifndef PMR171_RX_ONLY
     case UK_A_AUTOCALL:    /* long 1-4 (the stock's): A-CALL's slot through A-CALL's own start, its TX check and its reasons */
         if (o.arg >= 1 && o.arg <= 4)
@@ -1382,6 +1385,7 @@ void Pmr171UiKeys_Poll(void)
             continue;   /* a link's accept, refusal or take-back: the link code checks the press */
 #endif
         last_act = 0xffu;
+        key_hand = !from_link && !kbd_now;   /* tune-outside */
         apply(over_mode ? uk_over_mode(k, l) : k, kind, a, row, slot);   /* menus: a mode's screen: MENU held is the Apps grid */
         kp_time(kp_was, kp_t0);
         if (k == UK_ENC && !from_link)   /* enc-step part 2: what the press did and the step it left */

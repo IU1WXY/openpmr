@@ -63,6 +63,8 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf);   /* power-s
 extern uint16_t pmr171_pwr_w;
 /* tuner-floor: the watts (0.1 W) of the tuner's step floor at hz in the mode now, by the band's points; 0 none, or steps there */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor);
+/* tune-outside: step's power as a tune's carrier at hz by the radio's own power table, 0.1 W, in steps too; 0 no points */
+uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step);
 /* pwr-watts: as Pmr171EepromCal_HfFactor, the factor for the key-up: with pmr171_pwr_w set, the band's
  * power table's drive for it (pwrtab_tx_factor), the mode from ts.dmod_mode; a band not measured, step. */
 int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);   /* cap: a lower step asked for, 0 none (review-66) */

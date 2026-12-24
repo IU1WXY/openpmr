@@ -78,6 +78,8 @@ int Pmr171SwrSweep_Scan(void) { return sweep_scan; }
 int Pmr171SwrSweep_Raised(void) { return sweep_scan > 1; }   /* 2: keyed over the lowest step */
 void Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int Pmr171Tuner_SwrHeld(void) { return tuner_held; }
+static int out_carrier;
+int Pmr171Tuner_OutCarrier(void) { return out_carrier; }
 void Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int Pmr171Tuner_TrimApplies(int keyed) { (void)keyed; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }
@@ -227,6 +229,40 @@ static void t_scan_lift(void)
     }
 }
 
+/* tune-outside-2: SWR 9 for 2 s, the trip set at 3: how many unkeys, by whether the TX is a TUNE carrier and whether the
+ * tuner says it is the outside tuner's */
+static unsigned swr9_run(int tune, int carrier)
+{
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tune = false; out_carrier = 0;
+    sweep_scan = tuner_held = 0;   /* t_scan_lift's */
+    set_pwr(300, 30);
+    for (unsigned i = 0; i < 100u; i++) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }
+    CHECK(Pmr171TxProtect_KeyUp() == TXPR_OK, "tune %d carrier %d: key-up refused", tune, carrier);
+    ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = !tune; ts.tune = tune != 0; out_carrier = carrier;
+    Pmr171TxProtect_DriveOn();
+    const unsigned u0 = unkeys;
+    float s = 0.0f;
+    for (uint16_t rev = 100; rev < 300u && !(s >= 8.5f && s <= 9.5f); rev++) {   /* the reflected count that reads about 9 */
+        set_pwr(300, rev);
+        for (unsigned i = 0; i < 1u; i++) tick();
+        s = Pmr171Meters_State()->trip_swr;
+    }
+    CHECK(s >= 8.5f && s <= 9.5f, "SWR about 9 read: %.1f", (double)s);
+    for (unsigned i = 0; i < 200u; i++) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }
+    const unsigned n = unkeys - u0;
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tune = false; out_carrier = 0;
+    return n;
+}
+static void t_out_trip(void)
+{
+    ts.vswr_protection_threshold = 3;
+    CHECK(swr9_run(0, 0) != 0u, "a normal TX: SWR 9 trips");
+    CHECK(swr9_run(1, 1) == 0u, "the outside tuner's carrier: SWR 9 for 2 s doesn't trip");
+    CHECK(swr9_run(0, 0) != 0u, "a normal TX after it: SWR 9 trips");
+    CHECK(swr9_run(1, 0) != 0u, "another TUNE carrier: SWR 9 trips");
+    CHECK(swr9_run(0, 1) != 0u, "another TX up while the tuner still says its carrier: SWR 9 trips");
+}
+
 /* fix-406: reflected takes the coupling factor of the TX dial, forward none of it */
 static void t_coupling(void)
 {
@@ -289,6 +325,7 @@ static void t_volt_cal(void)
 
 int main(void)
 {
+    CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
     ts.voltmeter_calibrate = 100;
     swrm.sensor_null = 100;
     ts.power_level = 20;
@@ -300,6 +337,7 @@ int main(void)
     t_coupling();
     t_volt_cal();
     t_scan_lift();
+    t_out_trip();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

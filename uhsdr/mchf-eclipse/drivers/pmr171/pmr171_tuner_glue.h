@@ -24,6 +24,13 @@ int         Pmr171Tuner_Present(void);
 /* The TUNE key: long starts a tune (the stock's long TUNE), short switches the
  * tuner on or off; either stops a running tune.  The text for the bottom line. */
 const char *Pmr171Tuner_Key(int is_long);
+/* tune-outside: is_long from the radio's own key, whose let-go ends the carrier, and from a link's key press, which has
+ * none; both take the "Hold TUNE" row. 1 (CAT) never does */
+#define PMR171_TUNE_KEY_HELD 2
+#define PMR171_TUNE_KEY_LINK 3
+extern uint8_t pmr171_tune_hold;       /* EEPROM_PMR171_TUNE_HOLD: 0 the radio's tuner, 1 an outside one, its own tuner off */
+int         Pmr171Tuner_OutCarrier(void);   /* 1 while the outside tuner's carrier is keyed or being keyed */
+void        Pmr171Tuner_OutTick1ms(void);   /* SysTick: that carrier off at 3 s */
 const char *Pmr171Tuner_CatKey(int is_long);   /* the same from CAT: a text only when Watt protection refused the tune, else NULL */
 #define PMR171_TUNE_RADIO (-1)   /* ctl-tune: a tune's source: the radio itself (its key, CAT, auto tune); 0 and up, a link's port */
 #define PMR171_TUNE_ANY   (-2)

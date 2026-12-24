@@ -27,7 +27,6 @@ typedef bool uhsdr_bool;
 typedef int psk_modulator_t;
 enum { CWGEN_OVER_NONE, CWGEN_OVER_RUNS, CWGEN_OVER_ENDS, CWGEN_OVER_SWITCH };
 enum { CW_KEYER_MODE_STRAIGHT = 2 };
-static struct { float fwd_pwr, vswr_dampened; } swrm = { 5.0f, 1.2f };
 static struct { enum cat_iface active; } ctx;
 static struct { bool cat_ptt_active; } cat_driver;
 static bool cat_ptt_active, rts, tx_lock, link_ptt;
