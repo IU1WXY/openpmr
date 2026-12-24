@@ -825,7 +825,7 @@ COLD static bool cut(struct fxd *d)
         int n = FXD_BLOCK - o;
         if (n > len - i) n = len - i;
         wave(d, &d->wv, y, n);
-        if (b * FXD_BLOCK >= d->s0 && b * FXD_BLOCK >= start && s < end) {
+        if (b >= 0 && b * FXD_BLOCK >= d->s0 && b * FXD_BLOCK >= start && s < end) {     /* s0 is below 0 when the mode opened inside its first slot */
             get(d, b * FXD_BLOCK - d->s0, FXD_BLOCK, x, 0u, 0u);
             for (int j = 0; j < n; ) {
                 const int h = i + j + q / 2, p = h / q, r = h - p * q, m = q - r < n - j ? q - r : n - j;

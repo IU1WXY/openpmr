@@ -288,6 +288,8 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	timeout 300 ./build/test_datac
 	timeout 300 ./build/test_wspr
 	timeout 300 ./build/test_ft8
+	timeout 120 ./build/test_fxdec
+	timeout 300 ./build/test_fxdec_san
 	timeout 120 ./build/test_sbflip
 	timeout 30 ./build/test_fxring
 	timeout 30 ./build/test_fxclock
@@ -762,6 +764,13 @@ build/test_power: $(PWK) test/test_power.c | build
 build/test_fxclock: ft8/fx_clock.c test/test_fxclock.c ft8/fx_clock.h oproto/oproto.h | build
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@
 
+# the decoder with its state in reach; and again under the sanitizers
+FXDEC_SRC = $(ARN) $(filter-out ft8/fx_dec.c,$(FX)) test/test_fxdec.c $(FTL_OBJ)
+build/test_fxdec: $(FXDEC_SRC) ft8/fx_dec.c $(FX_H) | build
+	$(CC) $(CFLAGS) $(FXDEC_SRC) -o $@ -lm
+build/test_fxdec_san: $(FXDEC_SRC) ft8/fx_dec.c $(FX_H) | build
+	$(CC) $(CFLAGS) -O1 -g -Wno-format-truncation -fsanitize=address,undefined -fno-sanitize-recover=all $(FXDEC_SRC) -o $@ -lm
+test: build/test_fxdec build/test_fxdec_san
 build/test_ft8: $(ARN) $(FX) test/test_ft8.c $(FTL_OBJ) $(FX_H) | build
 	$(CC) $(CFLAGS) $(filter %.c %.o,$^) -o $@ -lm
 

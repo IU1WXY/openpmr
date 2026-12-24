@@ -1,0 +1,237 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * The FT8 and FT4 decoder's limits (firmware/ft8/fx_dec.c, taken in whole so its state can be read), under the slot engine:
+ * nothing outside its blocks, the ordered statistics' limits, the give-up before the kept audio is written over, a TX's cut.
+ * Each block of the arena is a block of its own here, with a margin that is checked; the sanitizers' build
+ * (test_fxdec_san) sees any access outside them. */
+#include "fx.h"
+#include "fx_code.h"
+#include "ft8/message.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define ZONE 16384                                    /* the margin each side of a block */
+#define MOST 40
+static struct { uint8_t *p; size_t n; } blk[MOST];
+static int nblk;
+static void *test_take(struct arena *a, uint8_t owner, size_t bytes, size_t align);
+static bool test_osd(struct fx_code *c, const float llr[FXC_N], int most, uint8_t cw[FXC_N], int *hard, float *dist);
+#define arena_take  test_take
+#define fx_code_osd test_osd
+#include "fx_dec.c"
+#undef arena_take
+#undef fx_code_osd
+
+static int fails, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static void drop_blocks(void) { while (nblk) free(blk[--nblk].p); }
+static void *test_take(struct arena *a, uint8_t owner, size_t bytes, size_t align)
+{
+    if (!arena_take(a, owner, bytes, align)) return NULL;     /* the radio's own room still counts */
+#ifdef __SANITIZE_ADDRESS__
+    const size_t zone = 0;                                    /* the sanitizer has its own */
+#else
+    const size_t zone = ZONE;
+#endif
+    if (nblk == MOST) abort();
+    uint8_t *const p = malloc(bytes + 2 * zone);
+    if (!p) abort();
+    memset(p, 0xA5, bytes + 2 * zone);
+    blk[nblk].p = p; blk[nblk++].n = bytes;
+    return p + zone;
+}
+static int outside(void)                              /* bytes of the margins written over */
+{
+    int bad = 0;
+#ifndef __SANITIZE_ADDRESS__
+    for (int b = 0; b < nblk; b++)
+        for (size_t i = 0; i < ZONE; i++) bad += (blk[b].p[i] != 0xA5) + (blk[b].p[ZONE + blk[b].n + i] != 0xA5);
+#endif
+    return bad;
+}
+
+/* the ordered statistics: the real ones, or the answer a test wants */
+static struct { bool on; int hard; float dist; uint8_t cw[FXC_N]; } osd_says;
+static bool test_osd(struct fx_code *c, const float llr[FXC_N], int most, uint8_t cw[FXC_N], int *hard, float *dist)
+{
+    if (!osd_says.on) return fx_code_osd(c, llr, most, cw, hard, dist);
+    memcpy(cw, osd_says.cw, FXC_N);
+    *hard = osd_says.hard; *dist = osd_says.dist;
+    return true;
+}
+
+static uint64_t mem[256 * 1024 / 8];
+static struct arena A;
+static uint64_t rs = 88172645463325252ull;
+static double uni(void) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return ((double)(rs >> 11) + 0.5) / 9007199254740992.0; }
+static double gauss(void) { return sqrt(-2.0 * log(uni())) * cos(6.283185307179586 * uni()); }
+
+/* a slot at 12 kHz: noise, and the texts at snr dB */
+static float air[15 * 12000], one[15 * 12000];
+static void clear_air(void) { for (int i = 0; i < 15 * 12000; i++) air[i] = (float)(0.02 * gauss()); }
+static void add_air(enum fx_mode m, const char *text, float hz, double snr)
+{
+    static struct fx_tx t;
+    const uint32_t n = fx_period_ms(m) * 12u;
+    CHECK(fx_tx_prepare(&t, m, text, hz, 12000, 500) == 0, "%s encodes", text);
+    memset(one, 0, sizeof one);
+    fx_tx_fill(&t, one, n);
+    const float amp = (float)(0.02 * sqrt(2.0 * pow(10.0, snr / 10.0) * 2500.0 / 6000.0));
+    for (uint32_t i = 0; i < n; i++) air[i] += amp * one[i];
+}
+
+static struct fx *open_mode(enum fx_mode m, uint16_t f_min, uint16_t f_max)
+{
+    struct fx_cfg k;
+    enum arena_rc rc;
+    fx_cfg_default(&k, m, 12000);
+    k.parts = true;
+    if (f_max) { k.f_min = f_min; k.f_max = f_max; }
+    struct fx *const e = fx_open(&A, &k, &rc);
+    CHECK(e != NULL, "open");
+    if (!e) exit(1);
+    return e;
+}
+static void shut(struct fx *e)
+{
+    CHECK(outside() == 0, "%d bytes outside the decoder's blocks", outside());
+    CHECK(fx_close(e) == ARENA_OK, "the arena's guards");
+    drop_blocks();
+}
+
+/* the slot's audio from a ms on, each decode run as far as it goes. The lines of the decodes that ended */
+static int run_slot(struct fx *e, enum fx_mode m, int64_t slot, uint32_t from, uint32_t to)
+{
+    int got = -1;
+    for (uint32_t t = from; t < to; t += 20) {
+        const int64_t ms = slot * (int64_t)fx_period_ms(m) + t;
+        fx_feed(e, air + t * 12u, 240, ms);
+        while (fx_poll(e, ms, NULL) & FX_EV_DECODE) { const int r = fx_decode_step(e, 1); if (r >= 0) { got = r; break; } }
+    }
+    return got;
+}
+
+/* the mode turned on inside a slot, its station heard and taken out of the audio: what the station sent before that isn't
+ * there, and the subtraction writes nothing for it */
+static void test_open_late(void)
+{
+    static const int range[2][2] = { { 600, 1450 }, { 700, 1400 } };
+    for (int m = 0; m < 2; m++)
+        for (int at = range[m][0]; at <= range[m][1]; at += 50) {
+            clear_air();
+            add_air((enum fx_mode)m, "CQ K1ABC FN42", 1200.0f, 0.0);
+            struct fx *const e = open_mode((enum fx_mode)m, 0, 0);
+            const int early = run_slot(e, (enum fx_mode)m, 1000, (uint32_t)at / 20u * 20u, fx_period_ms((enum fx_mode)m));
+            clear_air();
+            const int late = run_slot(e, (enum fx_mode)m, 1001, 0, 3000);
+            struct fx_stats st;
+            fx_stats(e, &st);
+            int n;
+            const struct fx_decode *const l = fx_list(e, &n);
+            CHECK((early > late ? early : late) == 1 && n == 1 && !strcmp(l[0].text, "CQ K1ABC FN42"), "%s on at %d ms: %d lines", m ? "FT4" : "FT8", at, n);
+            CHECK(st.subtracted >= 1, "%s on at %d ms: subtracted", m ? "FT4" : "FT8", at);
+            CHECK(outside() == 0, "%s on at %d ms: %d bytes outside", m ? "FT4" : "FT8", at, outside());
+            shut(e);
+        }
+}
+
+static struct fxd *decoder(bool ft4)
+{
+    const struct fxd_cfg c = { .ft4 = ft4, .f_min = 200, .f_max = 3000, .cands = 160, .min_score = 1.7f, .iters = 20, .osd = 1, .passes = 4 };
+    CHECK(arena_claim(&A, ft4 ? ARENA_FT4 : ARENA_FT8) == ARENA_OK, "claim");
+    struct fxd *const d = fxd_open(&A, ft4 ? ARENA_FT4 : ARENA_FT8, &c);
+    CHECK(d != NULL, "the decoder opens");
+    if (!d) exit(1);
+    return d;
+}
+static void decoder_off(bool ft4)
+{
+    CHECK(outside() == 0, "%d bytes outside the decoder's blocks", outside());
+    CHECK(arena_release(&A, ft4 ? ARENA_FT4 : ARENA_FT8) == ARENA_OK, "the arena's guards");
+    drop_blocks();
+}
+
+/* a word from the ordered statistics is a decode only when few of its bits differ from what was heard, and little of
+ * the weight; a wrong word meets the CRC one time in 16384, so without these limits noise gives lines */
+static void test_osd_limits(void)
+{
+    static const struct { int hard; float dist; bool hit; } T[] = {
+        { 36, 0.054f, true }, { 0, 0.0f, true }, { 37, 0.010f, false }, { 10, 0.056f, false }, { 60, 0.200f, false } };
+    for (int ft4 = 0; ft4 < 2; ft4++) {
+        struct fxd *const d = decoder(ft4);
+        ftx_message_t msg;
+        CHECK(ftx_message_encode(&msg, NULL, "CQ K1ABC FN42") == FTX_MESSAGE_RC_OK, "encodes");
+        uint8_t tones[NNMAX];                           /* the word's bits, from its tones; FT4's payload stays scrambled */
+        if (ft4) ft4_encode(msg.payload, tones); else ft8_encode(msg.payload, tones);
+        const int bits = ft4 ? 2 : 3;
+        const uint8_t *const gray = ft4 ? kFT4_Gray_map : kFT8_Gray_map;
+        for (int i = 0; i < FXC_N; i++) {
+            int v = 0;
+            while (gray[v] != tones[data_symbol(d, i / bits)]) v++;
+            osd_says.cw[i] = (uint8_t)(v >> (bits - 1 - i % bits) & 1);
+        }
+        for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
+            fxd_start(d, 0);
+            memset(d->w, 0, sizeof *d->w);
+            d->cand[0] = (struct cand){ (int16_t)(d->b0 + 10), 0, 16, 5.0f };
+            d->nc = 1; d->ci = 0; d->set = 0; d->m = MARG * SPS; d->state = S_OSD;
+            osd_says.on = true; osd_says.hard = T[i].hard; osd_says.dist = T[i].dist;
+            bool hit = false;
+            for (int k = 0; k < 3 && d->state == S_OSD; k++) hit |= fxd_step(d) == FXD_HIT;
+            CHECK(hit == T[i].hit, "%s: %d bits and %.3f of the weight wrong: %s", ft4 ? "FT4" : "FT8", T[i].hard, (double)T[i].dist, hit ? "listed" : "refused");
+            if (hit) CHECK(!memcmp(d->hit.payload, msg.payload, 9), "its message");
+            osd_says.on = false;
+        }
+        decoder_off(ft4);
+    }
+}
+
+/* a decode that takes too long ends before the audio under it is written over */
+static void test_give_up(void)
+{
+    for (int ft4 = 0; ft4 < 2; ft4++) {
+        struct fxd *const d = decoder(ft4);
+        const int in = ft4 ? 6000 : 13700, all = d->blocks * FXD_BLOCK;
+        clear_air();
+        for (int i = 0; i < in * 12; i++) fxd_put(d, air[i]);
+        fxd_start(d, in * 3);
+        for (int i = 0; i < 30; i++) CHECK(fxd_step(d) == FXD_MORE, "under way");
+        while (d->at - d->s0 < all - 4 * FXD_BLOCK) fxd_put(d, 0.0f);
+        CHECK(fxd_step(d) == FXD_MORE, "its audio is all there: it goes on");
+        while (d->at - d->s0 < all - 2 * FXD_BLOCK) fxd_put(d, 0.0f);
+        CHECK(fxd_step(d) == FXD_DONE, "%s: the first of its audio is about to go: given up", ft4 ? "FT4" : "FT8");
+        CHECK(fxd_step(d) == FXD_DONE, "and stays so");
+        decoder_off(ft4);
+    }
+}
+
+/* TX comes while a slot is decoded: the next step gives the list as far as it got, and does no more */
+static void test_hurry(void)
+{
+    for (int m = 0; m < 2; m++) {
+        struct fx *const e = open_mode((enum fx_mode)m, 0, 0);
+        const int64_t per = fx_period_ms((enum fx_mode)m), end = 1001 * per;
+        clear_air();
+        add_air((enum fx_mode)m, "CQ K1ABC FN42", 1200.0f, 0.0);
+        for (uint32_t t = 0; t < per; t += 20) fx_feed(e, air + t * 12u, 240, 1000 * per + t);
+        CHECK(fx_poll(e, end, NULL) & FX_EV_DECODE, "a slot waits");
+        for (int i = 0; i < 3; i++) CHECK(fx_decode_step(e, 1) == FX_DECODE_MORE, "under way");
+        fx_cut(e, end);
+        CHECK(fx_poll(e, end + 10, NULL) & FX_EV_DECODE, "its list is asked for");
+        CHECK(fx_decode_step(e, 1) >= 0, "%s: TX: the list at once", m ? "FT4" : "FT8");
+        CHECK(!(fx_poll(e, end + 20, NULL) & FX_EV_DECODE) && fx_decode_step(e, 1) == -1, "nothing left of it");
+        shut(e);
+    }
+}
+
+int main(void)
+{
+    CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK, "arena");
+    test_open_late();
+    test_osd_limits();
+    test_give_up();
+    test_hurry();
+    printf("test_fxdec: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}
