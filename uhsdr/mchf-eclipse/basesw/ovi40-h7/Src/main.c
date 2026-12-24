@@ -58,6 +58,9 @@
 #ifdef PMR171_CAT
 void Pmr171Rescue_Open(void);   /* pmr171_fwprog.c */
 #endif
+#ifdef PMR171_ROMTAB
+#include "pmr171_romtab.h"
+#endif
 #endif
 #include "stm32h7xx_hal.h"
 #include "adc.h"
@@ -146,6 +149,10 @@ int main(void)
   {
     Pmr171Rescue_Open(); /* 3 starts in a row didn't finish: the update writer, before the clocks and HAL_Init */
   }
+#endif
+#ifdef PMR171_ROMTAB
+  Pmr171RomTab_Start(); /* the constant tables in ITCM: after the count, so a fault in here is a start that didn't
+                         * finish; nothing above reads one (tools/check-romtab.py fails a build where it does) */
 #endif
 #endif
   HAL_Init();

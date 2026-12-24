@@ -318,6 +318,10 @@ elif [ -n "$blob" ]; then
   fi
 fi
 
+# 8. the constant tables kept in RAM (.romtab): main builds them, after the start is counted, and nothing reads one
+# sooner (tools/check-romtab.py says how it looks; silent for an image without them)
+while read -r l; do bad "$l"; done < <(python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-romtab.py" "$elf" 2>&1 || [ $? -eq 3 ] || echo "the tables in RAM: tools/check-romtab.py failed")
+
 if [ $fail -eq 0 ]; then
   echo "layout ok: $n sections in $(hex $APP_LO)-$(hex $((APP_HI - 1))), reset $(hex "${vec[1]}"), store $(hex "${L[0]}")-$(hex $((L[1] - 1))), guard $(hex "${L[2]}")-$(hex $((L[3] - 1)))"
 fi

@@ -180,7 +180,7 @@ SECTIONS
 		_efxarena = .;
 	}>fxarena
 
-	/* PMR-171: constant tables pmr171_romtab.c builds before main, in ITCM, which no DMA reaches. The first
+	/* PMR-171: constant tables pmr171_romtab.c builds at start (main calls it), in ITCM, which no DMA reaches. The first
 	 * 16 KB stay out of it, so a write through a null pointer to a structure misses the tables. Neither
 	 * loaded nor cleared by the start-up code. */
 	.romtab (NOLOAD) : {

@@ -21,6 +21,16 @@ static void ok(int good, const char *what, const char *name)
     if (!good) { failed++; printf("FAIL: %s: %s\n", name, what); }
 }
 
+/* the tables' memory, end to end: 89 and 199 words on 8-byte addresses leave a word free after each */
+extern uint32_t __start_romtab[], __stop_romtab[];
+static int in_table(const uint32_t *p)
+{
+#define X(name, n) if (p >= name && p < name + (n)) return 1;
+    ROMTAB_MIRROR(X) ROMTAB_ODD(X) ROMTAB_MIRROR_B2(X) ROMTAB_REVERSED(X) ROMTAB_SINE(X)
+#undef X
+    return 0;
+}
+
 static unsigned col;
 static void word(uint32_t v) { printf("%s0x%08Xu,%s", col % 10 ? " " : "    ", (unsigned)v, col % 10 == 9 ? "\n" : ""); col++; }
 static void end(void) { printf("%s};\n", col % 10 ? "\n" : ""); col = 0; }
@@ -47,10 +57,14 @@ static void emit(void)
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "--emit")) { emit(); return 0; }
-#define X(name, n) memset(name, 0xA5, sizeof name);
-    ROMTAB_MIRROR(X) ROMTAB_ODD(X) ROMTAB_MIRROR_B2(X) ROMTAB_REVERSED(X) ROMTAB_SINE(X)
-#undef X
-    Pmr171RomTab_Build();
+    memset(__start_romtab, 0xA5, (size_t)((char *)__stop_romtab - (char *)__start_romtab));
+    Pmr171RomTab_Start();
+    /* cleared from end to end first: ITCM's error-correcting bits are unset after power-on (the store's width is
+     * tools/check-romtab.py's to see, in the image) */
+    unsigned gaps = 0, dirty = 0;
+    for (const uint32_t *p = __start_romtab; p < __stop_romtab; p++) if (!in_table(p)) { gaps++; dirty += *p != 0; }
+    ok(gaps >= 19, "no free words between the tables to look at", "the clear");
+    ok(dirty == 0, "memory between the tables was not cleared", "the clear");
 #define X(name, n) ok(name##_plain_n == (n), "the plain table has another length", #name); \
     for (unsigned i = 0; i < (n); i++) ok(name[i] == name##_plain[i], "a word differs", #name);
     ROMTAB_MIRROR(X) ROMTAB_ODD(X) ROMTAB_MIRROR_B2(X) ROMTAB_REVERSED(X) ROMTAB_SINE(X)

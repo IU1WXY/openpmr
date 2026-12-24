@@ -11,9 +11,12 @@
 #define ROMTAB_RAM __attribute__((section(".romtab"), aligned(8)))
 #define ROMTAB_B2 __attribute__((section(".bank2_ro.romtab")))
 #else
-#define ROMTAB_RAM
+#define ROMTAB_RAM __attribute__((section("romtab"), aligned(8)))   /* the linker names its ends, as the radio's script does */
 #define ROMTAB_B2
+#define _sromtab __start_romtab
+#define _eromtab __stop_romtab
 #endif
+extern uint64_t _sromtab[], _eromtab[];
 
 /* the readers' const tables; the object is built without LTO, so only the names meet */
 #define X(name, n) uint32_t name[n] ROMTAB_RAM;
@@ -53,7 +56,7 @@ static void reversed(uint32_t *to, const uint32_t *from, uint32_t n)
     for (uint32_t i = 0; i < n; i++) to[i] = from[n - 1u - i];
 }
 
-void Pmr171RomTab_Build(void)
+static void build(void)
 {
     static const struct { uint32_t *to; uint16_t n, odd; } mirror[] = {
 #define X(name, n) { name, n, 0 },
@@ -89,14 +92,12 @@ void Pmr171RomTab_Build(void)
     sinTable_f32[512] = TOP;                                     /* the plain table ends in minus zero */
 }
 
-#ifdef __arm__
-/* Before main (__libc_init_array): nothing can read a table sooner. ITCM's error-correcting bits are not set after
- * power-on, so it is first cleared in its own width, 64 bits. */
-static void __attribute__((constructor, used)) romtab_start(void)
+/* ITCM's error-correcting bits are not set after power-on, so it is first cleared in its own width, 64 bits. */
+void Pmr171RomTab_Start(void)
 {
-    extern uint64_t _sromtab[], _eromtab[];
     for (volatile uint64_t *p = _sromtab; p < (volatile uint64_t *)_eromtab; p++) *p = 0;
-    Pmr171RomTab_Build();
+    build();
+#ifdef __arm__
     __asm__ volatile ("dsb" : : : "memory");
-}
 #endif
+}

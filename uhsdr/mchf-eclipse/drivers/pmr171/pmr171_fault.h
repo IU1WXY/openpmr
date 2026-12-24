@@ -23,7 +23,7 @@ uint32_t Pmr171Fault_BootFaults(void);
  * is to open instead (Pmr171Rescue_Open). LoopRan, each main loop pass: the start has finished once the loop has
  * run 10 minutes, and a crash after that counts from 1. StartsClear, before each restart or power-off somebody
  * asked for, and each update: none of them is a crash. */
-int Pmr171Fault_StartCount(uint32_t rcc_rsr);
+int Pmr171Fault_StartCount(uint32_t rcc_rsr) __attribute__((noinline));   /* its call stays in the image: tools/check-romtab.py */
 void Pmr171Fault_LoopRan(uint32_t ms);
 void Pmr171Fault_StartsClear(void);
 /* 1: the rescue started the radio by itself, with nobody there: no key-up until this start has finished. */
