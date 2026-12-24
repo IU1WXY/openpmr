@@ -299,7 +299,6 @@ static void mid_tick(void)
     }
 }
 
-_Bool RadioManagement_KeyboardHolds(void) { return 0; }   /* usb-kbd: no USB keyboard here */
 int main(void)
 {
     stops();
