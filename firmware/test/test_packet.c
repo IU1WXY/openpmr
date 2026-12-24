@@ -342,8 +342,8 @@ static int run_cell(const struct prof *p, enum cond c, float snr_db, int nframes
 }
 
 /* weak 1200 Bd frames at the radio's rate, level and with 6 and 12 dB of twist: 98,
- * 81, 85, 74 and 78 of 100. Three slicers without the filters get 65, 8 and 16 in
- * the first three; the six outer slicers at 0 dB get 31 and 23 in the last two */
+ * 81, 85, 66 and 77 of 100. Three slicers without the filters get 65, 8 and 16 in
+ * the first three; the six outer slicers at 0 dB get 30 and 20 in the last two */
 static void test_weak(const struct prof *p)
 {
     static const struct { enum cond c; float snr, weak; int least; } W[] = {
