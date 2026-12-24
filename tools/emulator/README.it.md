@@ -32,7 +32,7 @@ All'avvio la radio si lamenta della EEPROM seriale e della temperatura del final
 
 Due tasti del pannello portano il nome di quello che fanno qui, NR e TUNER, perché non sappiamo cosa c'è scritto sulla radio (nel codice sono `C11` e `C14`).
 
-Se tieni premuto POWER per tre secondi il firmware salva le impostazioni e si ferma, ma qui nessuno toglie la corrente e l'immagine resta sullo schermo. Per riaccendere la radio riavvia l'emulatore. Ogni avvio riparte da zero: le impostazioni non vengono conservate.
+La pressione lunga scatta dopo un secondo e mezzo: tieni premuto il tasto per circa due secondi, di più se il computer è occupato. Se tieni premuto POWER per tre secondi il firmware salva le impostazioni e si ferma, ma qui nessuno toglie la corrente e l'immagine resta sullo schermo. Per riaccendere la radio riavvia l'emulatore. Ogni avvio riparte da zero: le impostazioni non vengono conservate.
 
 Per stare al passo con l'orologio su un normale PC, il processore simulato va a 50 milioni di istruzioni al secondo (quello vero arriva a 400) e i blocchi audio arrivano a metà velocità. Quello che il firmware cronometra contando i blocchi audio dura quindi il doppio. Se il computer è occupato in altro, la radio rallenta tutta insieme e per il resto funziona come prima. I valori si cambiano in fondo a `pmr171.resc`.
 

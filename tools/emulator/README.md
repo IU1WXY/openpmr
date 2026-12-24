@@ -32,7 +32,7 @@ The start-up screen complains about the serial EEPROM and the PA temperature. Th
 
 Two keys on the panel are labelled by what they do here, NR and TUNER, because their printed names aren't known (`C11` and `C14` in the code).
 
-Hold POWER for three seconds and the firmware saves its settings and stops, but nothing cuts the power here, so the picture stays. Start the emulator again to switch the radio back on. Each start is a fresh one: settings aren't kept.
+A long press starts at one and a half seconds, so hold a key for about two; on a busy computer, hold it longer. Hold POWER for three seconds and the firmware saves its settings and stops, but nothing cuts the power here, so the picture stays. Start the emulator again to switch the radio back on. Each start is a fresh one: settings aren't kept.
 
 To keep up with the clock on a desktop PC, the emulated processor runs at 50 million instructions a second (the real one manages up to 400) and audio blocks arrive at half their normal rate. Anything the firmware times by counting audio blocks therefore takes twice as long. If the computer is busy with other work, the whole radio slows down but nothing else changes. The settings are at the end of `pmr171.resc`.
 
