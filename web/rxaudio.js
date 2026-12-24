@@ -66,7 +66,8 @@
         if (asked) await this.hush(session);      // no answer: the radio may have taken it and send on
       }
     }
-    async hush(session) { if (session && session.connected) { try { await session.subscribe(O.Stream.AUDIO, 0, 0); } catch (e) { /* the link closed */ } } }
+    // now: ahead of every request that waits, for a start the radio has answered; else behind that start, in its turn
+    async hush(session, now) { if (session && session.connected) { try { await session.subscribe(O.Stream.AUDIO, 0, 0, !!now); } catch (e) { /* the link closed */ } } }
     frame(f) {
       if (this.state !== 'on' || !this.node) return;
       if (this.paused) { this.paused = false; this.set('on', this.note()); }   // the push that it goes on can miss this page
@@ -78,11 +79,12 @@
     told(f) { if (this.state === 'on' && f.stream === O.Stream.AUDIO) { this.paused = !f.rate; this.set('on', this.note()); } }
     async stop(session) {
       if (this.state === 'off') return;
+      const answered = this.state === 'on';
       this.gen++;
       this.set('off', '');
       if (this.node) this.node.port.postMessage({ reset: true });
       this.suspend();
-      await this.hush(session);
+      await this.hush(session, answered);
     }
     closed() {
       this.gen++;

@@ -38,6 +38,7 @@
       this.seq = 0;
       this.pending = null;
       this.queue = Promise.resolve();
+      this.aside = new Map();   // requestNow's, by sequence number
       this.connected = false;
       this.radio = null;
       this.access = O.Access.LISTEN;
@@ -117,6 +118,24 @@
       this.queue = p.catch(() => {});
       return p;
     }
+    // A stop: sent at once, ahead of every request that waits, and settled as a request is, by its own number. The
+    // caller cancels a start of its own still waiting (opts.tag), which would go out after it.
+    requestNow(type, fields, replies) {
+      if (!this.connected) return Promise.reject(new Error('Not connected.'));
+      return new Promise((resolve, reject) => {
+        const seq = this.nextSeq();
+        const end = (fn, v) => { clearTimeout(timer); this.aside.delete(seq); fn(v); };
+        const timer = setTimeout(() => end(reject, new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + this.replyMs + ' ms.')), this.replyMs);
+        this.aside.set(seq, { type, replies, resolve: v => end(resolve, v), reject: e => end(reject, e) });
+        this.t.write(O.encode(type, seq, fields));
+      });
+    }
+    refusal(type, f) {
+      const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
+      e.detail = f.detail;
+      return e;
+    }
+    dropAside(why) { for (const a of [...this.aside.values()]) a.reject(new Error(why)); }
     settle(ok, value) {
       const p = this.pending;
       this.pending = null;
@@ -128,6 +147,9 @@
       for (const fr of this.dec.feed(bytes, this.now())) {
         let f;
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
+        const a = this.aside.get(fr.seq);
+        if (a && a.replies.includes(fr.type)) a.resolve(f);
+        else if (a && fr.type === T.ERROR && f.about_seq === fr.seq && f.about_type === a.type) { a.reject(this.refusal(a.type, f)); continue; }
         const p = this.pending;
         if (p && p.item === fr.type && fr.seq === p.seq) {
           p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, p.ms); continue;
@@ -139,9 +161,7 @@
           if (fr.type === T.SETTING) this.emit('setting', f);
         }
         else if (p && fr.type === T.ERROR && f.about_seq === p.seq && f.about_type === p.type) {
-          const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[p.type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
-          e.detail = f.detail;
-          this.settle(false, e);
+          this.settle(false, this.refusal(p.type, f));
           continue;
         }
         this.dispatch(fr, f);
@@ -224,13 +244,20 @@
     }
 
     getState() { return this.request(T.STATE_GET, {}, [T.STATE]); }
-    // ctl-scan: action 0 stop, 1 start, 2 skip; kind 0 as the radio's keys, 1 band, 2 channels; down for down
-    scanCtl(action, kind = 0, down = false) { return this.request(T.SCAN_CTL, { action, kind, dir: down ? 1 : 0 }, [T.SCAN_STATE]); }
+    // ctl-scan: action 0 stop, 1 start, 2 skip; kind 0 as the radio's keys, 1 band, 2 channels; down for down. A stop goes
+    // at once, and takes back a start or skip still waiting its turn.
+    scanCtl(action, kind = 0, down = false) {
+      const f = { action, kind, dir: down ? 1 : 0 };
+      if (this.scanTag) this.scanTag.cancelled = action === 0;
+      if (action === 0) return this.requestNow(T.SCAN_CTL, f, [T.SCAN_STATE]);
+      this.scanTag = {};
+      return this.request(T.SCAN_CTL, f, [T.SCAN_STATE], null, { tag: this.scanTag });
+    }
     setState(fields) { return this.request(T.STATE_SET, fields, [T.STATE]); }
     vfo(fields) { return this.request(T.VFO_CTL, fields, [T.STATE]); }   // ctl-vfo: A/B, A=B, split, RIT, XIT
-    subscribe(stream, rate, points) {
+    subscribe(stream, rate, points, now) {   // now: a stop, ahead of what waits
       if (stream === O.Stream.SPECTRUM) this.lastFrame = null;
-      return this.request(T.SUBSCRIBE, { stream, rate, points: points || 0 }, [T.SUBSCRIBED]);
+      return this[now ? 'requestNow' : 'request'](T.SUBSCRIBE, { stream, rate, points: points || 0 }, [T.SUBSCRIBED]);
     }
     askControl() { return this.send(T.CONTROL, { want: 1 }); }
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
@@ -273,6 +300,7 @@
       if (!(o && o.bye === false)) this.send(T.BYE, {});
       this.connected = false;
       if (this.pending) this.settle(false, new Error('Closed.'));
+      this.dropAside('Closed.');
       try { await this.t.close(); } finally { this.emit('close', { why: 'closed' }); }
     }
     lost(why) {
@@ -280,6 +308,7 @@
       this.connected = false;
       this.keep.drop();
       if (this.pending) this.settle(false, new Error('The link dropped.'));
+      this.dropAside('The link dropped.');
       this.emit('close', { why: why || 'lost' });
     }
   }

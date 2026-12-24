@@ -78,14 +78,21 @@
       navigator.geolocation.getCurrentPosition(p => ok(p.coords), () => ok(null), { timeout: 10000 });
     });
   }
-  async function track(on) {
-    if (on && !ctl()) { say('Ask for control first: tracking retunes the radio.'); return; }
-    const f = { action: on ? 1 : 0, slot: Number($('sat-pick').value) || 0, down_hz: Math.round(Number($('sat-down').value) * 1e6) || 0,
+  let asked = null;   // the last Track, so Stop can take it back
+  async function stop() {
+    if (!session) return;
+    const was = asked; asked = null;
+    try { drawState(await S.stop(session, was)); say(''); } catch (e) { say(e.message); }
+  }
+  async function track() {
+    if (!ctl()) { say('Ask for control first: tracking retunes the radio.'); return; }
+    const f = { slot: Number($('sat-pick').value) || 0, down_hz: Math.round(Number($('sat-down').value) * 1e6) || 0,
       up_hz: Math.round(Number($('sat-up').value) * 1e6) || 0, pos: 0, lat_e7: 0, lon_e7: 0, alt_dm: 0 };
-    if (on && !f.down_hz) { say('A downlink frequency first.'); return; }
-    const c = on ? await position() : null;
+    if (!f.down_hz) { say('A downlink frequency first.'); return; }
+    const tag = asked = {}, s = session, c = await position();
+    if (tag.cancelled || s !== session) return;
     if (c) Object.assign(f, { pos: 1, lat_e7: Math.round(c.latitude * 1e7), lon_e7: Math.round(c.longitude * 1e7), alt_dm: Math.round((c.altitude || 0) * 10) });
-    try { drawState(await session.request(O.T.SAT_CTL, f, [O.T.SAT_STATE])); say(''); } catch (e) { say(e.message); }
+    try { drawState(await S.track(session, f, tag)); say(''); } catch (e) { if (!tag.cancelled) say(e.message); }
   }
   $('sat-send').addEventListener('click', () => sendAll($('sat-tle').value));
   $('sat-fetch').addEventListener('click', fetchGroup);
@@ -100,8 +107,8 @@
     if (!ctl()) { say('Ask for control first.'); return; }
     try { list = S.listParse((await session.request(O.T.SAT_CLEAR, { slot: S.ALL }, [O.T.SAT_LIST])).raw) || []; drawList(); } catch (e) { say(e.message); }
   });
-  $('sat-start').addEventListener('click', () => track(true));
-  $('sat-stop').addEventListener('click', () => track(false));
+  $('sat-start').addEventListener('click', track);
+  $('sat-stop').addEventListener('click', stop);
 
   const views = window.pmrViews || {};
   window.pmrViews = Object.assign({}, views, {
