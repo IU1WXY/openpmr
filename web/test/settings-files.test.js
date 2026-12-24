@@ -137,3 +137,46 @@ test('the words for what a restore leaves out: a moved row is never blamed on th
   assert.equal(S.leftOut(st.plan([])), '');
   assert.match(require('node:fs').readFileSync(require.resolve('../settings-ui.js'), 'utf8'), /\+= S\.leftOut\(plan\)/);
 });
+
+// Tune power on a radio as this version words it, n its range's end; desc held back until the test lets it go
+function tunePower(max) {
+  const r = Table.rows.find(x => x[4] === 'Tune power'), words = r[11], st = new S.Settings(), min = max === 25 ? 5 : 0;
+  const i = { item: r[0], parent: r[1], kind: 1, label: 'Tune power', tx: true, bound: min + '/30', desc: { choices: words.slice(min), unit: '', step: 1, help: '' }, value: { item: r[0], min, max: 30, value: 29, text: words[29] } };
+  st.items = [{ kind: 0, item: r[1], parent: 0, label: 'Transmit' }, i];
+  st.byId = new Map(st.items.map(x => [x.item, x]));
+  return { st, i, words, item: r[0] };
+}
+
+test('the old menu\'s TUNE POWER LEVEL is left out as moved: its steps would set more power than the file says', () => {
+  const { st } = tunePower(30);
+  for (const [value, text] of [[0, 'FULL'], [1, '5W'], [2, '2W'], [3, '1W'], [4, '0.5W'], [5, ' as TX PWR']]) {
+    const p = st.plan([{ item: 0x123, label: 'PMR-171 / TUNE POWER LEVEL', value, text }]);
+    assert.deepEqual([p.changes.length, p.moved.length, p.refused.length], [0, 1, 0], text);
+  }
+});
+
+test('Tune power never shows a lower power than it sends while its choices are on their way after FM to SSB', async () => {
+  const { st, i, words, item } = tunePower(25);
+  let go;
+  const gate = new Promise(done => { go = done; });
+  st.boundAt = 'fm';
+  st.desc = async (_, x) => { await gate; x.desc = { ...x.desc, choices: words.slice() }; };
+  const pass = st.rebound({ request: async (t, m) => ({ item: m.item, min: 0, max: 30, value: 29, text: words[29] }) }, { mode: 1, step_top: 30, step_fm_top: 25 });
+  await new Promise(done => setImmediate(done));
+  const seen = v => { const p = st.plan([{ item, label: 'x', value: v, text: words[v] }]); return p.changes.map(c => [c.after, words[c.value]]); };
+  for (let v = 5; v < 29; v++) for (const [shown, sent] of seen(v)) assert.equal(shown, sent, 'on the way, ' + v);
+  go();
+  await pass;
+  assert.deepEqual([i.value.min, i.desc.choices.length], [0, words.length]);
+  for (let v = 0; v < 29; v++) assert.deepEqual(seen(v), [[words[v], words[v]]], 'after it, ' + v);
+});
+
+test('a backup planned before any row was worded works too', () => {
+  const file = require.resolve('../settings.js'), had = require.cache[file];
+  delete require.cache[file];
+  try {
+    const Fresh = require('../settings.js'), { item, st } = tunePower(30), one = new Fresh.Settings();
+    one.items = st.items; one.byId = st.byId;
+    assert.equal(one.plan([{ item, label: 'x', value: 6, text: '24' }]).refused.length, 0);
+  } finally { require.cache[file] = had; }
+});
