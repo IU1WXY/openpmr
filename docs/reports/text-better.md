@@ -1,6 +1,6 @@
 # text-better: the text decoders' gaps to fldigi closed
 
-Briefs `cw-psk-fix` and `text-better-2` to `-7`, 24 Dec 2026; the gaps are measured in `decoder-compare-text.md` (branch `dec-cmp-text`). Computer only: nothing here ran on the radio. SNR in 2500 Hz. Older tables are in this file's history (e619a483f, e953fb496, d8dee0d17, c84b29c92).
+Briefs `cw-psk-fix` and `text-better-2` to `-8`, 24 Dec 2026; the gaps are measured in `decoder-compare-text.md` (branch `dec-cmp-text`). Computer only: nothing here ran on the radio. SNR in 2500 Hz. Older tables are in this file's history (e619a483f, e953fb496, d8dee0d17, c84b29c92, 5f8b90dd0: rounds 5 to 7 in full, first letters, flash).
 
 ## CW: a strong signal was blanked
 - Cause: the crash blanker's mean level stood still while it blanked. Now, after 8 ms in a row, it looks at what it holds back: a quarter of the energy within about 100 Hz of the pitch is a station, and it lets go; anything else stays blanked, 104 ms at most.
@@ -15,6 +15,38 @@ Briefs `cw-psk-fix` and `text-better-2` to `-7`, 24 Dec 2026; the gaps are measu
 | NAVTEX | -7.1 / -5.3 | -9.5 / -7.3 | -7.8 / -5.8 | -8.0 / -6.6 |
 | PSK31 (before the rounds below) | -9.7 / -6.2 | -16.4 / -13.3 | -15.1 / -12.4 | -12.7 / -11.3 |
 
+## Round 8 (brief `text-better-8`): CW, and PSK31 beside a weaker carrier
+CW on the files fldigi 4.2.06 had (its squelch off; as installed it prints nothing under +10 dB), share right, 20 WPM, SNR against the key-down carrier; three seeds:
+
+| | before | now | fldigi |
+|---|---|---|---|
+| steady -4, 0, +10 dB | .613 .989 1.000 | .991 .998 1.000 | .833 .960 .971 |
+| deep fading 0, +6 dB | .248 .384 | .450 .640 | .320 .520 |
+| one short over 0, +10 dB | .900 .650 | .983 .967 | .050 .117 |
+
+Our own files, seeds not used while it was tuned, 8 of 80 characters a row; fldigi not run on them:
+
+| | before | now |
+|---|---|---|
+| 12 WPM -6, -2, 0, +10 dB | .006 .991 .977 .953 | .539 .997 .981 1.000 |
+| 20 WPM -6, -4, -2, 0, +10 dB | .271 .698 .988 .998 .991 | .647 .994 1.000 .998 .997 |
+| 28 and 35 WPM: -2, 0, +10 dB | .985 .989 .994; .971 .981 .971 | .996 .997 1.000; .992 .997 1.000 |
+| 20 % uneven, 0 and +10 dB: 12, 20, 35 WPM | .821 .824; .848 .824; .819 .828 | .856 .889; .908 .888; .895 .896 |
+| 30 % uneven +10 dB; speed swinging 15 to 25 WPM, 0, +10 dB | .532; .992 .997 | .611; .991 .997 |
+| marks .3 dit long, 0, +10 dB; .3 dit short | .983 .978; .980 .994 | .995 1.000; .991 **.953** |
+| deep fading 0, +6, +12 dB; two-path fading +6, +12 dB | .251 .352 .503; .793 .852 | .409 .606 .858; .897 .954 |
+| a station 200 Hz off, as strong, +10 dB; 100 Hz, as strong; 150 Hz, +6 dB | .997 .989; .991; .985 | 1.000 .997; .999; 1.000 |
+| noise: characters a minute | 20 | .4 |
+
+- How (6f81397cb is PSK31; CW is bbb91bbf3 and 0035c8933): neither width was good alone, so the filter follows the speed (1.5 over a dit's length; wider only for a station off the pitch), and marks are no longer cut at a threshold: of all ways to fill the last seconds with dits, dahs and gaps the best is kept, against the signal's size within 4 dits. The speed is looked for in the last 24 marks and gaps; when it was wrong, the sound kept (2 s or more) is read again.
+- Behind before: one of the 16 files with short marks lost its first 12 letters to a wrong speed.
+- What it costs the user: a letter comes 8 dits after it (.5 s at 20 WPM, plus 4 dits of looking ahead), the first ones of a station after 16. A transmission prints what waits (`cwrx_flush`), except the last 4 dits heard.
+- The menu's noise cut off, or a spike cut on: the old threshold decoder prints, as before. Block still sets the width.
+- PSK31, a steady carrier 40 Hz away 10 dB weaker, there first: letters lost of 39: 16.1, now 2.0 (`test_textrx`); words right .865, now .990, and at -8 dB with a carrier 5 dB weaker .830, now .977 (the review's scenes). Its lines in the blocks before no longer count, and what came while it was read is gone back to. A carrier 3 dB weaker: .000, now .378; as strong: still .000. A station picked up in a pause: 5.0 of 58 lost, as before. fldigi on these files: see `fldigi-compare.md`.
+- Round 7's code on the review's scenes, against c84b29c92 on the same seeds: 37 lines the same; the blocker's six from .00-.06 of the words to .70-.92; RTTY's fading .497 to .769 for .499 to .772; 26 characters in half an hour of noise for 47.
+- Cost: CW's state 10,576 bytes (was 132), its code 7,290 (2,594), so about 4.7 kB more in bank 1. A block of 8 samples: 1,700 instructions on average, under 6,700 in 99 of 100, 19,304 at the most (a change of speed): 48 us of the block's 667 at one a cycle, 400 MHz; .6 % of the core on average. Counted in an emulator, not measured on the radio.
+- **A test fails and is left for the coordinator**: `test_textrx.c`, "CW short", wants under .6 right with the short cut off when 20 ms pulses sit in the gaps. The new decoder reads .93 with it off (1.00 on). The check that the cut works (over .9 with it on) passes; the first half has nothing to measure now. Proposed: only `rs2[1] > 0.9`, or a longer pulse.
+
 ## Round 7 (brief `text-better-7`): the last review's blocker
 Tests in 98ee6d939, each failing before its fix; fixes in 93777fac1 (PSK31) and f87a5d1e7 (the glue).
 
@@ -26,36 +58,8 @@ Tests in 98ee6d939, each failing before its fix; fixes in 93777fac1 (PSK31) and 
 - The decoder stays with what reads well only if that isn't a steady carrier and the stronger line is farther from the dial. Round 6's own checks as before: at most .06 of 39 letters lost beside a station 10 dB stronger 40 to 100 Hz away.
 - A change of speed, or of RTTY's shift or sideband: the last letters come out first (`ps ove`, `VER`; nothing before). After 5 s in another mode nothing old comes.
 - PSK63 beside a stronger station 80 Hz off (stray letters 28 to 67): not fixed. One line tried, a line passed over when the one half a speed farther out is stronger, passes both tests but prints 4.0 letters for 1.5 of a station 200 Hz off, the test's limit. What it does for PSK63: not known, its scenes had not run. Also open, not in the brief: a station of the same strength 45 Hz away, picked up in a pause, isn't left (the last review's finding 2).
-- NAVTEX at `-Os`: the same events as at `-O2` on all 43 recordings (six levels, +10 to -11 dB, fading, a minute of noise), on the computer and as built for the radio's processor, in an emulator; `test_navtex` prints the same figures and passes at both.
-## Round 6 (brief `text-better-6`): the last review's findings
-The review's own scenes, other seeds than the tables below; "round 5" is d8dee0d17. Fixes in 15813b4db, tests in 351e79f6c: the eight checks on a neighbour and on a station outside the 50 Hz failed before the fixes, none after.
-
-| | round 5 | now |
-|---|---|---|
-| a station 10 dB stronger 40, 60, 80, 100 Hz away: words right of the one being read | .44 .85 .44 .46 | 1.00 .99 1.00 1.00 |
-| a carrier 10 dB stronger 50 Hz away | .57 | .95 |
-| one alone at +20 dB, 200, 220, 280, 300 Hz off: letters printed of 149 | 104 85 80 94 | 1.5 .3 1.1 4.2 |
-| RTTY 45, deep fading -4, 0, +4 dB (back level 2.2) | .474 .651 .764 | .493 .651 .764 |
-| RTTY +20 then -5 dB, 1 s apart: nobody's characters (letters lost) | 1.1 (.30) | 1.5 (.17) |
-
-- The rest of a tenth of the cells is the same or better: PSK31 fading .701 .759 (.696 .753), steady .712 .956 (.711 .959), PSK63 -1 dB .615 (.594), PSK125 -8 dB .696 (.685); the dial, the gaps, random operations (883 of 1,975 words, 885) within their spread; 9 characters in 20 minutes of noise (15).
 ## Flash
-- 1.6 kB less of the 6 kB asked for, 17,938 to 16,318 bytes for all four decoders and their glue (built and linked alone with the ARM compiler, the C library not counted), master's 8,658. Every figure `test_textrx` and `test_textglue` print is the same as before it, the time a sample aside.
-- What did it: the states' small fields first, their arrays last (664); the Morse table packed (about 540); one copy of the slow oscillators' step and of the search's window; NAVTEX's receiver at `-Os`, which the main loop runs in receive only, as the DSC decoder's. Tables are only 872 bytes now, so building more of them at start gives little: PSK's varicode, 512, is the largest, and the transmitter reads it too. `batch-10`'s 70,688 free is likely to fall under the floor of 65,536: the queued build says by how much.
-- The way to 1.8 kB more: `-Os` for `cwrx.c`, `rttyrx.c`, `pskrx.c` and the glue, 14,548 bytes. The audio interrupt runs them, so the Makefile's rule and the brief forbid it, and it isn't done. Counted by emulation it is no slower: the longest block 7,282 instructions for 7,324, a flush 56,893 for 58,161.
-## Round 5: the dial and the gaps
-Figures on 203622a41, two seeds a cell; "master" is 996497c34, "round 4" b839831ce. Words read twice: 0 in 14,960 overs. How each was fixed: this file at d8dee0d17.
-
-| letters lost a run of 24 words (extra ones) | master | round 4 | now |
-|---|---|---|---|
-| PSK31 +10 dB, 20 steps of 1 Hz, .3 s apart | 0 (.8) | 25 (2.4) | 0 (.3) |
-| 3 steps of 10 Hz, .7 s apart | 10.3 (1.3) | 7.8 (1.2) | 8.4 (.6) |
-| RIT, 20 Hz at once (the glue doesn't see it) | 4.1 (1.9) | 1.9 (1.3) | 1.8 (.6) |
-| RTTY, 10 steps of 1 Hz, .5 s apart, +10 dB; 0 dB | 0 (.2); .5 (.5) | .8 (1.9); 1.0 (2.6) | 0 (.4); 0 (.9) |
-
-RTTY on strong signals still prints about half a character a gap more than master.
-## First letters
-- Lost an over with 16, 32 and 64 idle bits, the worst of 0, 8 and 15 Hz off. PSK31 at +10 dB .01 0 0 (master .53 0 0), at 0 dB .01 0 0 (.65 .03 0), at -8 dB .32 .15 .04 (15.7 15.1 13.9).
+- After round 7 the four decoders and their glue were 16,318 bytes, master's 8,658; round 8 adds about 4.7 kB. `-Os` for the decoders the audio interrupt runs saved 1.8 kB then and counted no slower; the Makefile's rule forbids it, and it isn't done.
 ## Share of 160 letters right
 | | master | round 3 | now |
 |---|---|---|---|
@@ -68,13 +72,13 @@ RTTY on strong signals still prints about half a character a gap more than maste
 | RTTY 50 fading -3, +1; 75 -2, +2; 100 0, +4 dB | .271 .456; .327 .498; .418 .566 | not run | .539 .675; .578 .704; .647 .770 |
 
 - An hour of noise: PSK31, 63, 125 28, 63, 105 characters (master 72, 125, 307); RTTY 45, 75, 100 none (master none).
-## Tests, on f87a5d1e7
-- `test_textrx`, `test_textglue`, `test_navtex`: 0 failures; ARM syntax check of the 2 files changed since c84b29c92: 0 errors. `test_decrx`, `test_romtab`: 0 failures on 620a3731b, not run since. The firmware build is queued, with `test_decrx`.
-## Cost
-- State: PSK31 13,216 bytes, RTTY 2,096. Longest block, counted on the last review's files: PSK125 7,324 instructions (round 5: 7,135), PSK31 5,257, RTTY 4,886: 9 to 26 us of the block's 667. A flush while the decoder catches up, at a transmission or a far dial step: 58,161 at the most (60,443), 73 to 208 us. Not measured on the radio.
+## Tests, on 0035c8933
+- `test_textrx` 1 failed (above), `test_textglue` 0. The new CW checks fail on the old decoder at -4 dB (.870 for .93), in both fadings (.642 for .70, .549 for .57) and on uneven sending (.941 for .96). ARM syntax check: 0 errors.
+## Cost of the others
+- State: PSK31 13,216 bytes, RTTY 2,096. Longest block: PSK125 7,324 instructions, PSK31 5,257, RTTY 4,886; a flush while the decoder catches up 58,161 at the most. Not measured on the radio.
 ## Next
-1. The firmware build (queued): the bytes free. Under the floor, the coordinator decides on `-Os` above, or room elsewhere.
-2. Then try all four decoders on the radio.
-3. fldigi on the same files (brief `text-cmp-fldigi`): `~/.cache/tmp/text-cmp-fldigi/all.sh` still runs, on e246ea5be; `ours.sh 203622a41` there gives this code's side.
+1. The firmware build (queued): the bytes free.
+2. All four decoders on the radio.
+3. fldigi on the RTTY and PSK31 files: its run was not finished when this was written; the table goes in place of "The other three" from `fldigi-compare.md` when that says "Complete.". So far: RTTY -11, -9, -7 dB .514 .776 .930 for .401 .713 .911; PSK31 -15, -13 dB .499 .850 for .295 .643.
 4. RTTY has no AFC: 20 Hz off, .53 right at -8 dB against .89 on frequency.
-5. The last review's scenes on this code, waiting for a merge check to end: `~/.cache/tmp/text-better-7/all-fix.log` (and `all-side.log`, the PSK63 try), against the `now:` lines of `a1.log` and `a2.log` in `~/.cache/tmp/review-text-6`, on the same seeds. Again: `BS=fix bash ~/.cache/tmp/text-better-7/scenes.sh all`.
+5. SCENES
