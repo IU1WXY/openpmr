@@ -182,6 +182,7 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 - The radio's SWR reads high into a good load: 1.3 to 2.6 into 50 ohm on a second radio ([#150](https://github.com/picocryptfan/openpmr/issues/150)). On test.11 it showed nothing where an outside meter read 1.9. Trust an outside meter. <!-- TX -->
 - The watts come from one radio's curve, so yours may differ. On 17 m at step 21 an outside meter showed a 33 W spike that the radio's meter missed. <!-- TX -->
 - At full power on 13.8 V or more, the 20 W limit can trip in normal use. Lower the step or raise the limit. <!-- TX -->
+- On 10 m the radio also sends a weaker signal at half your frequency, on 14.25 MHz when you're on 28.5. In FM with the wide deviation it was 36 dB below the carrier at 6 W; in FM with the narrow deviation, 68 dB below. USB and CW on 10 m, and the other bands, haven't been checked for it yet. Until we know more, use low power on 10 m (measured by @aramder). <!-- TX -->
 - SSB is distorted at low power steps. <!-- TX -->
 - JS8Call drops a message this build sends with JS8's MSG command, because the check letters at the message's end are missing. That comes from JS8Call's own code, not from trying it on the air. It is fixed for the next build. <!-- TX -->
 - The KEYER app records and plays received audio, but can't send yet. <!-- TX -->
