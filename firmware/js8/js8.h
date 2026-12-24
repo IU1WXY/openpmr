@@ -85,7 +85,7 @@ int  js8_decode(struct js8 *e);   /* the count, or -1 with nothing waiting */
 #define JS8_DECODE_MORE (-2)
 int  js8_decode_step(struct js8 *e, uint32_t rows, int max_cand);
 const struct js8_rx *js8_list(const struct js8 *e, int *n);
-/* hurried_slots: decodes ended early, the next slot's rows past period/12; near_skipped: candidates next to a decoded frame.
+/* hurried_slots: decodes ended early, no more room for the next slot's rows; near_skipped: candidates next to a decoded frame.
  * lost_slots: every slot of the clock's that gave no list, whatever the cause: late, dropped (the last decode ran on), cut (TX),
  * short (samples missing, or the clock moved), missed (no sample at all) */
 struct js8_stats { uint32_t slots, decoded_slots, late_slots, dropped_slots, candidates, cut_slots; size_t arena_used; uint32_t hurried_slots, near_skipped, short_slots, missed_slots, lost_slots; };

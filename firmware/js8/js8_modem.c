@@ -162,7 +162,7 @@ struct js8 {
     uint32_t silent;      /* its rows whose samples never came */
     bool decode_told;
     bool aside;           /* cur_slot fills into pre: the last slot is still READY */
-    bool hurry;           /* its rows passed npre (period/12): the decode under way ends at its next slice */
+    bool hurry;           /* its rows passed npre: the decode under way ends at its next slice */
     struct cand *cands;
     float *scale;         /* a count of each row of wf, then of pre; 0 for silence */
     float *work;          /* the search's spectra; or a candidate's channel (chan) and its data symbols' tones (sym) */
@@ -204,14 +204,16 @@ void js8_cfg_default(struct js8_cfg *c, enum js8_sub s)
 #define BB_STARTS(nsteps) ((nsteps) - 2u * JS8_NN + 3u)     /* the start times searched, half a symbol apart */
 #define BB_BATCH(nsps, nsteps) ((nsps) > 1920u ? 4u : (BB_STARTS(nsteps) + 1u) / 2u)    /* those scored in one go, every second: a
                               symbol's spectrum serves up to seven of them, but Slow has no room for more */
+#define BB_PRE(nsps, nsteps) ((nsps) > 1920u ? 24u : (nsteps) * 3u / 4u)     /* the next slot's rows kept aside: 3.8 s of
+                              Slow's 30, all there is room for; of the others three quarters */
 #define BB_NBASE(nsps)    (2u * (3000u * (nsps) / JS8_RATE - 200u * (nsps) / JS8_RATE + 1u))
 #define BB_WORK(spb, n)   (4u * (spb) > 2u * (n) + 58u * 16u ? 4u * (spb) : 2u * (n) + 58u * 16u)
 #define FFT_BYTES(n)      (66u * sizeof(int) + (n) * sizeof(kiss_fft_cpx))   /* kiss_fft.c */
 #define WANT(nsps, chan, ms) (UP8(sizeof(struct js8)) + UP8(((nsps) / 2u + BB_TAPS - 1u) * sizeof(float)) + (BB_TAPS + 1u) * sizeof(float) + \
-    UP8(FFT_BYTES((nsps) / 4u)) + UP8((ms) * 24u / (nsps) * ((nsps) / 4u)) + UP8(((ms) * 24u / (nsps) + (ms) * 24u / (nsps) / 12u) * sizeof(float)) + \
+    UP8(FFT_BYTES((nsps) / 4u)) + UP8((ms) * 24u / (nsps) * ((nsps) / 4u)) + UP8(((ms) * 24u / (nsps) + BB_PRE(nsps, (ms) * 24u / (nsps))) * sizeof(float)) + \
     UP8(BB_WORK((nsps) / 4u, BB_NCHAN(chan)) * sizeof(float)) + UP8(BB_BATCH(nsps, (ms) * 24u / (nsps)) * BB_NBASE(nsps) * sizeof(uint16_t)) + \
     UP8(BB_SEG * ((nsps) / 4u / (chan)) * sizeof(float)) + 16u * (chan) * sizeof(float) + UP8(JS8_CANDS * sizeof(struct cand)) + \
-    174u * 4u * sizeof(float) + UP8(87u * 7u * sizeof(float)) + UP8(JS8_MAX_DECODES * sizeof(struct js8_rx)) + JS8_MAX_DECODES * sizeof(struct frame) + (ms) * 24u / (nsps) / 12u * ((nsps) / 4u))
+    174u * 4u * sizeof(float) + UP8(87u * 7u * sizeof(float)) + UP8(JS8_MAX_DECODES * sizeof(struct js8_rx)) + JS8_MAX_DECODES * sizeof(struct frame) + BB_PRE(nsps, (ms) * 24u / (nsps)) * ((nsps) / 4u))
 static const uint32_t want[JS8_NSUB] = { WANT(1920u, 16u, 15000u), WANT(1200u, 20u, 10000u), WANT(600u, 30u, 6000u), WANT(3840u, 16u, 30000u), WANT(384u, 16u, 4000u) };
 #define FITS(s) _Static_assert(s <= JS8_ARENA_BYTES - 2u * ARENA_GUARD_SIZE, "JS8 doesn't fit the mode arena")
 FITS(WANT(1920u, 16u, 15000u)); FITS(WANT(1200u, 20u, 10000u)); FITS(WANT(600u, 30u, 6000u)); FITS(WANT(3840u, 16u, 30000u));
@@ -237,7 +239,7 @@ struct js8 *js8_open(struct arena *a, const struct js8_cfg *c, enum arena_rc *rc
     e->a = a; e->cfg = *c; e->si = &subs[c->sub];
     e->nsps = e->si->nsps; e->step = e->nsps / 2; e->spb = e->nsps / 4;
     e->nsteps = (uint32_t)((uint64_t)e->si->period_ms * 12u / e->step);
-    e->npre = e->nsteps / 12u;     /* period/12 aside: Slow, the longest, has no room for more */
+    e->npre = BB_PRE(e->nsps, e->nsteps);
     const uint32_t L = e->si->chan;
     e->bin0 = (uint32_t)c->f_min * e->nsps / JS8_RATE;
     e->nbase = 2u * ((uint32_t)c->f_max * e->nsps / JS8_RATE - e->bin0 + 1u);
@@ -304,12 +306,12 @@ static bool cut_covers(const struct js8 *e, int64_t t0_ms)
 }
 
 /* A slot that starts while the last one waits for its decode (on the radio the decode runs into the next slot) fills
- * aside, its rows in the ring pre; when the decode ends they move to wf and it fills on. Past npre rows the ring keeps
- * the latest, and the first rows move over as zeros: before the late rule (period/10) at most period/60 of them, no
- * longer than the sub-mode's start delay, before its frames start. From npre rows (period/12) the decode under way ends
- * at its next slice with what it has (best first), so the slot is kept (js8-slots-3: on the radio a slot with frames
- * decoded 1.6-1.8 s into the next). Past the late rule (a main loop stalled) the slot is still dropped and counted. */
-static bool past_late(const struct js8 *e) { return (uint64_t)e->row * e->step * 10u > (uint64_t)e->si->period_ms * 12u; }
+ * aside, its rows in the ring pre; when the decode ends they move to wf and it fills on. From npre rows on the decode
+ * under way ends at its next slice with what it has (best first), so the slot is kept (js8-slots-3: on the radio a slot
+ * with frames decoded 1.6-1.8 s into the next). Past them the ring keeps the latest, and the first rows move over as
+ * silence: before the late rule at most period/60 of them, no longer than the sub-mode's start delay, before its frames
+ * start. Past the late rule (a main loop stalled) the slot is dropped and counted. */
+static bool past_late(const struct js8 *e) { return e->row >= e->npre + e->nsteps / 60u; }
 static bool filling(const struct js8 *e) { return e->state == ST_FILL || e->aside; }
 
 /* the slot that fills is given up: the one that waits for its decode, if any, keeps its time */
@@ -403,7 +405,7 @@ static void put_row(struct js8 *e, bool heard)
     if (heard) bb_row(e, (e->aside ? e->pre : e->wf) + (size_t)r * e->spb, sc);
     else { *sc = 0.0f; e->silent++; }
     if (++e->row < e->nsteps || e->aside) return;
-    if (e->silent * 10u > e->nsteps) { e->state = ST_SKIP; e->st.short_slots++; return; }   /* as the late rule: too little of it came */
+    if (e->silent * 10u > e->nsteps) { e->state = ST_SKIP; e->st.short_slots++; return; }   /* too little of it came */
     e->state = ST_READY; e->ready_slot = e->cur_slot; e->decode_told = false;
 }
 
@@ -422,7 +424,7 @@ static void end_slot(struct js8 *e)
 
 /* the slot in hand against the time of the next sample. It keeps the UTC offset it started with, so a small step of the
  * clock, or midnight (a day, whole slots), waits for the next slot and loses none; a clock that puts the slots
- * elsewhere (over period/10, the late rule) gives this one up. */
+ * elsewhere (over period/10, as a slot begun late) gives this one up. */
 static void follow(struct js8 *e, int64_t t_ms)
 {
     const int64_t P = e->si->period_ms;

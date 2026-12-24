@@ -419,16 +419,16 @@ static int alone(enum js8_sub s, int64_t slot, char tx[][13], int *nsl)
 }
 
 /* Slots 10-13 back to back, 4 frames each, every decode ending a set time into the next slot (on the radio the
- * decode runs past the slot's end, sliced). Ending before period/12, the next slot's rows wait aside and it decodes
- * whole; before period/10 (the late rule), with its first rows zeroed, before the frames start; later, it is lost and
+ * decode runs past the slot's end, sliced). Ending while there is room for the next slot's rows (3.8 s of Slow, three
+ * quarters of the others' slots), they wait aside and it decodes whole; past the late rule after that it is lost and
  * counted. Each slot decoded must give what it gives alone. Before the fix every second slot was dropped (decode-check-2: 20 of 40 slots on the air). */
 static void test_back_to_back(void)
 {
     for (int s = JS8_NORMAL; s <= JS8_SLOW; s++) {
         const struct js8_sub_info *si = js8_sub((enum js8_sub)s);
         const uint32_t N = si->period_ms * 12u, P = si->period_ms;
-        const uint32_t lag[3] = { P / 20, P / 11, P / 8 };   /* ms into the next slot the decode ends */
-        for (int k = 0; k < 3; k++) {
+        const uint32_t lag[4] = { P / 20, P / 11, P / 8, s == JS8_SLOW ? P * 3 / 20 : P * 4 / 5 };   /* ms into the next slot the decode ends */
+        for (int k = 0; k < 4; k++) {
             struct arena a;
             arena_init(&a, mem, sizeof mem);
             struct js8_cfg c;
@@ -464,7 +464,7 @@ static void test_back_to_back(void)
             struct js8_stats st;
             js8_stats(e, &st);
             if (st.arena_used > high[s]) high[s] = st.arena_used;
-            if (k < 2)
+            if (k < 3)
                 CHECK(got[0] == solo[0] && got[1] == solo[1] && got[2] == solo[2] && got[3] == solo[3] && st.dropped_slots == 0 && st.late_slots == 0,
                       "back to back %s, decode %u ms into the next slot: decodes %d/%d/%d/%d (alone %d/%d/%d/%d), dropped %u, late %u",
                       si->name, lag[k], got[0], got[1], got[2], got[3], solo[0], solo[1], solo[2], solo[3], st.dropped_slots, st.late_slots);
