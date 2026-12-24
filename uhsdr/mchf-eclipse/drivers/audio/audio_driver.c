@@ -1493,6 +1493,23 @@ typedef struct
 
 demod_fm_data_t fm_data;
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+/* aprs-squelch: an FM decoder's sound (packet, DSC channel 70). The same de-emphasised sound through the same high-pass
+ * as the speaker's below, but never muted by the squelch or the tone squelch. Its filter's state is its own, so what the
+ * speaker, the headphones and the links get is the same to the bit with a decoder on or off. */
+static float32_t fm_dec_buf[AUDIO_BLOCK_SIZE];
+static void AudioDriver_FmDecSound(const float32_t* a, float32_t* out, const uint16_t blockSize)
+{
+    static float32_t prev_a, prev_b;
+    for (uint16_t i = 0; i < blockSize; i++)
+    {
+        prev_b = (float32_t)FM_RX_HPF_ALPHA * (prev_b + a[i] - prev_a);
+        prev_a = a[i];
+        out[i] = prev_b;
+    }
+}
+#endif
+
 /**
  * FM Demodulator, runs at IQ_SAMPLE_RATE and outputs at same rate, does subtone detection
  *
@@ -1501,10 +1518,11 @@ demod_fm_data_t fm_data;
  * @param i_buffer
  * @param q_buffer
  * @param a_buffer
+ * @param dec_buffer the sound before the squelch and the tone squelch, for a decoder; NULL: none is on
  * @param blockSize
  * @return
  */
- static bool AudioDriver_DemodFM(const float32_t* i_buffer, const float32_t* q_buffer, float32_t* a_buffer, const int16_t blockSize)
+ static bool AudioDriver_DemodFM(const float32_t* i_buffer, const float32_t* q_buffer, float32_t* a_buffer, float32_t* dec_buffer, const int16_t blockSize)
 {
 	float32_t goertzel_buf[blockSize], squelch_buf[blockSize];
 
@@ -1552,6 +1570,15 @@ demod_fm_data_t fm_data;
 			fm_data.q_prev = q_buffer[i];// save "previous" value of each channel to allow detection of the change of angle in next go-around
 			fm_data.i_prev = i_buffer[i];
 		}
+
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		if (dec_buffer != NULL)
+		{
+			AudioDriver_FmDecSound(goertzel_buf, dec_buffer, blockSize);
+		}
+#else
+		(void)dec_buffer;
+#endif
 
 		// *** Squelch Processing ***
 		arm_iir_lattice_f32(&IIR_Squelch_HPF, squelch_buf, squelch_buf,
@@ -2719,6 +2746,7 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
 
             const uint16_t blockSizeIQ = use_decimatedIQ? blockSizeDecim: blockSize;
             const uint32_t sampleRateIQ = use_decimatedIQ? ads.decimated_freq: IQ_SAMPLE_RATE;
+            float32_t* fm_dec = NULL;   // FM: where a decoder's sound goes, NULL with none on
 
             // in some case we decimate the IQ before passing to demodulator, in some don't
             // in any case, we do audio filtering on decimated data
@@ -2760,7 +2788,10 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
                     AudioDriver_DemodSAM(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, adb.a_buffer, blockSizeIQ, sampleRateIQ); // lowpass filtering, decimation, and SAM demodulation
                     break;
                 case DEMOD_FM:
-                    signal_active = AudioDriver_DemodFM(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, adb.a_buffer[0], blockSize);
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+                    fm_dec = (Pmr171Dec_FmOn() && ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF) ? fm_dec_buf : NULL;   // DemodFM does nothing without the conversion
+#endif
+                    signal_active = AudioDriver_DemodFM(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, adb.a_buffer[0], fm_dec, blockSize);
                     break;
 #ifdef USE_TWO_CHANNEL_AUDIO
                 case DEMOD_IQ:  // leave I & Q as they are!
@@ -2829,7 +2860,11 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
                         adb.a_buffer[1],
                         blockSize);  // apply fixed amount of audio gain scaling to make the audio levels correct along with AGC
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
-                Pmr171Dec_AudioTap(adb.a_buffer[1], blockSize, AUDIO_SAMPLE_RATE, 1u);   // DSC channel 70: the FM audio before AGC, a copy only
+                if (fm_dec != NULL)
+                {
+                    arm_scale_f32(fm_dec, RadioManagement_FmDevIs5khz() ? FM_RX_SCALING_5K : FM_RX_SCALING_2K5, fm_dec, blockSize);
+                }
+                Pmr171Dec_AudioTap(fm_dec != NULL ? fm_dec : adb.a_buffer[1], blockSize, AUDIO_SAMPLE_RATE, 1u);   // packet, DSC channel 70: the FM audio before the squelch and AGC, a copy only
 #endif
                 AudioAgc_RunAgcWdsp(blockSize, adb.a_buffer, false); // FM is not using stereo
             }

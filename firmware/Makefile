@@ -1737,6 +1737,29 @@ build/test_dec_glue: test/test_dec_glue.c test/glue_cut.awk $(DECG_SRC) $(DECRX)
 	awk -f test/glue_cut.awk -v re='^static (void (dec_close|dec_open|push_rec)[(]|const struct decrx_rec [*](kissed|opened);|uint8_t ob[[]|uint16_t obn;|int opass;)' $(DECG_SRC) > build/dec_fns.c
 	$(CC) $(CFLAGS) -DDECFNS='"$(abspath build/dec_fns.c)"' test/test_dec_glue.c $(DECRX) $(OPR) $(ARN) -o $@ -lm
 
+# fmdec: an FM decoder's sound from before the squelch and the tone squelch, the speaker's as it was (aprs-squelch); its own lines
+FMD_D   ?= ../uhsdr/mchf-eclipse/drivers
+FMD_AD   = $(FMD_D)/audio/audio_driver.c
+FMD_FL   = $(FMD_D)/audio/filters/iq_rx_filter_am.c $(FMD_D)/audio/filters/iir_15k_hpf_fm_squelch.c
+FMD_SRC  = $(FMD_AD) $(FMD_D)/audio/audio_filter.c $(FMD_FL) $(FMD_D)/pmr171/pmr171_dec_glue.c $(FMD_D)/pmr171/pmr171_aprs_glue.c
+FMD_T    = $(if $(wildcard $(FMD_AD)),build/test_fmdec)
+FMD_CUT  = goertzel coeffs tap busy demod casefm fmtap mute
+test: run-fmdec
+.PHONY: run-fmdec
+run-fmdec: $(FMD_T)
+	$(if $(FMD_T),timeout 300 ./build/test_fmdec,@echo "fmdec: skipped, no $(FMD_AD)")
+build/test_fmdec: test/test_fmdec.c test/glue_cut.awk $(FMD_SRC) $(DECRX) hell/font.inc | build
+	awk -f test/glue_cut.awk -v re='^(void AudioFilter_(CalcGoertzel|GoertzelInput)|float32_t AudioFilter_GoertzelEnergy)[(]' $(FMD_D)/audio/audio_filter.c > build/fmd_goertzel.c
+	(echo '#define IIR_15k_numStages 6'; echo '#define IIR_15k_hpf_numStages 6'; awk -f test/glue_cut.awk -v re='^const (float iq_rx_am_[36]k[06]?_coeffs|arm_iir_lattice_instance_f32 IIR_15k_hpf =[ \t]*$$)' $(FMD_FL)) > build/fmd_coeffs.c
+	awk -f test/glue_cut.awk -v re='^(void Pmr171Dec_AudioTap|uint8_t Pmr171Dec_FmOn)[(]' $(FMD_D)/pmr171/pmr171_dec_glue.c > build/fmd_tap.c
+	awk -f test/glue_cut.awk -v re='^static bool env_busy[(]' $(FMD_D)/pmr171/pmr171_aprs_glue.c > build/fmd_busy.c
+	awk '/^\/\/ FM Demodulator parameters/ { p = 1 } p { print } /AudioDriver_DemodFM[(]/ { d = 1 } p && d && /^}/ { exit }' $(FMD_AD) > build/fmd_demod.c
+	awk '/^ +case DEMOD_FM:/ { p = 1 } p { print } p && /break;/ { exit }' $(FMD_AD) > build/fmd_casefm.c
+	awk '/it is FM - we don.t do any decimation/ { p = 1 } /AudioAgc_RunAgcWdsp/ && p { exit } p { print }' $(FMD_AD) > build/fmd_fmtap.c
+	awk '/^ +bool do_mute_output = / { print }' $(FMD_AD) > build/fmd_mute.c
+	for f in $(FMD_CUT); do test -s build/fmd_$$f.c || { echo "fmdec: nothing cut for $$f"; exit 1; }; done
+	$(CC) $(CFLAGS) -DPMR171_CAT -DPMR171_BOARD $(foreach f,$(FMD_CUT),-D$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/fmd_$(f).c)"') test/test_fmdec.c $(DECRX) -o $@ -lm
+
 # hop glue: a sync burst's tag checked with interrupts on, the clock's update with them off (sec-fixes-4); its own lines
 HOPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_hop_glue.c
 HOPG_T = $(if $(wildcard $(HOPG_SRC)),build/test_hop_glue)
