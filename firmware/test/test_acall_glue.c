@@ -249,6 +249,40 @@ int main(void)
         for (int i = 0; i < 300; i++) { now_ms += 100; (void)Pmr171Acall_Poll(1); }
         CHECK(sends == s0 + 1);
     }
+    /* aram-407-fw: between two calls nothing of the run's goes out. What the sender has then is an app's: the run ends
+     * and that send goes on, whatever ends the run; a run ended during its own call still unkeys it */
+    for (int m = 0; m < 3; m++)                             /* CW, RTTY, PSK31 */
+        for (int why = 0; why < 6; why++)
+            for (int mid = 0; mid < 2; mid++) {
+                const unsigned s0 = sends, c0 = clears;
+                Pmr171Acall_Set(0, m); Pmr171Acall_Set(1, 3); Pmr171Acall_Set(2, 5);
+                ts.dmod_mode = m == 0 ? DEMOD_CW : DEMOD_DIGI;
+                df.tune_new = 7030000u;
+                ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; drop = 0;
+                Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+                CHECK(sends == s0 + 1 && Pmr171Acall_Sending());
+                for (int i = 0; i < 10; i++) { now_ms += 100; ts.txrx_mode = TRX_MODE_TX; (void)Pmr171Acall_Poll(1); (void)Pmr171CwText_Busy(); }   /* the sender sees its TX */
+                if (!mid) {
+                    ts.txrx_mode = TRX_MODE_RX;
+                    for (int i = 0; i < 10; i++) { now_ms += 100; (void)Pmr171Acall_Poll(1); }
+                    CHECK(run.phase == ACL_P_WAIT && !holds);
+                    holds = 1; on_air = 0;                  /* the app's text is queued, and asks for TX */
+                }
+                if (why == 0) Pmr171Acall_Ui(UA_ACL_KEY, 0);                                    /* a key on the screen */
+                else if (why == 1) (void)Pmr171Acall_Poll(0);                                   /* the screen left */
+                else if (why == 2) { ts.ptt_req = true; if (mid) Pmr171Acall_PttStop(); (void)Pmr171Acall_Poll(1); }   /* its TX seen */
+                else if (why == 3) { df.tune_new = 14030000u; (void)Pmr171Acall_Poll(1); }      /* the band */
+                else if (why == 4) { drop = 1; (void)Pmr171Acall_Poll(1); }                     /* an app's Stop, then its send */
+                else { pmr171_txr_last = TXR_TX_LOCK; pmr171_txr_count++; (void)Pmr171Acall_Poll(1); }
+                CHECK(!Pmr171Acall_Sending());
+                CHECK(clears == c0 + (mid ? 1u : 0u) && holds == !mid);
+                if (clears != c0 + (mid ? 1u : 0u)) printf("  mode %d, end %d, %s\n", m, why, mid ? "in a call" : "between calls");
+                holds = on_air = 0;
+                ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; drop = 0;
+            }
+    Pmr171Acall_Set(0, 0);
+    ts.dmod_mode = DEMOD_CW;
+    df.tune_new = 7030000u;
     test_key_ups();
     printf("test_acall_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;

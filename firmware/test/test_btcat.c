@@ -102,8 +102,17 @@ static const int inited = 1;
 static uint32_t kiss_refused;
 #define BT_RX_SIZE 512u
 static volatile uint8_t rx_buf[BT_RX_SIZE];
-static volatile uint32_t rx_head, rx_tail, line_errors;
-static uint32_t errors_seen;
+static volatile uint32_t rx_head, rx_tail, line_errors, line_broken, err_ms;
+static uint32_t errors_seen, broken_seen;
+/* USART1 as its interrupt handler reads it */
+#define BT_TX_SIZE 1024u
+#define BT_ERR_PAIR_MS 20u
+enum { USART_ISR_PE = 1, USART_ISR_FE = 2, USART_ISR_NE = 4, USART_ISR_ORE = 8, USART_ISR_RXNE = 32, USART_ISR_TXE = 128,
+       USART_CR1_TXEIE = 128, BT_ERR_ICR = 15 };
+static struct { uint32_t ISR, ICR, RDR, TDR, CR1; } usart1;
+#define USART1 (&usart1)
+static volatile uint8_t tx_buf[BT_TX_SIZE];
+static volatile uint32_t tx_head, tx_tail;
 static uint8_t vol_now = 5, mic_now = 5, music_vol_now = 15, link_was;
 static uint8_t pmr171_bt_vol = 5, pmr171_bt_mic = 5, pmr171_bt_music_vol = 15;
 static const uint8_t pmr171_tot_timer = 0, pmr171_rfpath_model = 6;
@@ -170,6 +179,13 @@ static void put(const uint8_t *b, size_t n)        /* as the interrupt puts them
     }
 }
 static void run(void) { do pass(); while (rx_tail != rx_head); }
+/* a byte through the radio's own interrupt handler, with the errors the UART flagged on it */
+static void isr(uint8_t c, uint32_t err)
+{
+    usart1.ISR = USART_ISR_RXNE | err;
+    usart1.RDR = c;
+    USART1_IRQHandler();
+}
 static void bytes(const uint8_t *b, size_t n) { put(b, n); run(); }   /* then the main loop's passes */
 static void line(const char *s) { bytes((const uint8_t *)s, strlen(s)); }
 /* one frame: how many replies came; hits counts what it changed */
@@ -642,6 +658,86 @@ static void t_kinds(void)
     }
 }
 
+/* aram-407-fw: errors on the module's serial line. One alone ends nothing but the mic's key-up; the module's link line
+ * with one byte wrong or lost is still read; two together, or a full ring, end the allow and what it let on the air */
+static void keyed_up(const char *l, int m)
+{
+    static const uint8_t press[] = { 4, 0, 0 };
+    fresh();
+    line(l);
+    frame(CAT_SET_FREQ, F, 8); answer(1);
+    if (m == 1) bytes(press, 3);
+    else if (m == 0) frame(CAT_PTT, ZERO, 1);
+    CHECK(bt.mic_ok == BT_MIC_ALLOWED && keyed == (m == 0) && mic_on == (m == 1), "allowed, keyed by %d", m);
+    now += 1000;
+    pass();
+    kiss_closed = closed = 0;
+}
+#define ENDED (bt.mic_ok != BT_MIC_ALLOWED && !keyed && !mic_on && closed == 1 && kiss_closed == 1)
+static void t_errors(void)
+{
+    static const char *const l[] = { "+BLE_DISCONNECTED", "+BLE_CONNECTED", "+SPP_DISCONNECTED", "+SPP_CONNECTED" };
+    static const uint8_t a5l[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x60, 0x09 }, k[] = { 0xC0, 0x00, 0x11, 0x22 };
+    static const uint32_t flag[] = { USART_ISR_FE, USART_ISR_NE };
+    for (int j = 0; j < 4; j++)
+        for (size_t at = 0; at < strlen(l[j]); at++)
+            for (int how = 0; how < 3; how++)              /* a wrong byte, a wrong 0xFF, the byte lost with the next one flagged */
+                for (int o = 0; o < 3; o++)                /* behind nothing, a CAT frame's head, a KISS frame's */
+                    for (int m = 0; m < 3; m++) {          /* keyed by CAT, not keyed; every byte in a pass of its own */
+                        keyed_up(l[j | 1], m == 1 ? 2 : 0);
+                        if (o) bytes(o == 1 ? a5l : k, o == 1 ? sizeof a5l : sizeof k);
+                        char s[24];
+                        const int n = snprintf(s, sizeof s, "%s\r\n", l[j]);
+                        for (int i = 0; i < n; i++) {
+                            if (how == 2 && i == (int)at) continue;
+                            const int bad = i == (int)at + (how == 2);
+                            isr((uint8_t)(bad && how == 0 ? s[i] ^ 0x10 : bad && how == 1 ? 0xFF : s[i]), bad ? flag[at & 1] : 0);
+                            if (m == 2) pass();
+                        }
+                        run();
+                        /* closed twice when the wrong byte also ends a text line that says DISCONNECT */
+                        CHECK(bt.mic_ok != BT_MIC_ALLOWED && !keyed && closed >= 1 && kiss_closed == 1 && bt.link == (j & 1), "%s with byte %u %s (behind %d, keyed %d): allowed %d, CAT key-up %d, closed %d, KISS %d, link %d",
+                              l[j], (unsigned)at, how == 2 ? "lost" : "wrong", o, m, bt.mic_ok == BT_MIC_ALLOWED, keyed, closed, kiss_closed, bt.link);
+                    }
+    /* a good link with a noise byte now and then: nothing ends, keyed or not, and no question comes back */
+    for (int m = 0; m < 3; m += 2) {
+        keyed_up(l[1], m);
+        for (int i = 0; i < 2000; i++) {
+            isr(i & 1 ? 0xFF : 'x', flag[i >> 1 & 1]);
+            now += BT_ERR_PAIR_MS; pass();
+            if (i % 50 == 0) { now += 600; pass(); CHECK(frame(CAT_STATUS, NULL, 0) == 1, "status still answered"); }
+        }
+        CHECK(bt.mic_ok == BT_MIC_ALLOWED && keyed == (m == 0) && bt.link && !closed && !kiss_closed,
+              "2000 single errors, keyed by %d: allowed %d, keyed %d, closed %d", m, bt.mic_ok == BT_MIC_ALLOWED, keyed, closed);
+        now += 600; pass();
+        CHECK(frame(CAT_SET_FREQ, F, 8) == 1, "and the program still sets the radio");
+    }
+    /* the mic's own key-up ends at one: its release has no check sum, and may be the byte that was hit */
+    keyed_up(l[1], 1);
+    isr(0xFF, USART_ISR_FE); run();
+    CHECK(!mic_on, "one error ends the mic's key-up");
+    /* two together: a line no one can read */
+    for (int m = 0; m < 3; m++)
+        for (uint32_t gap = 0; gap <= BT_ERR_PAIR_MS; gap++) {
+            keyed_up(l[1], m == 1 ? 2 : m);
+            isr(0xFF, USART_ISR_FE);
+            if (gap & 1) pass();
+            now += gap;
+            isr(0xFF, USART_ISR_NE); run();
+            if (gap < BT_ERR_PAIR_MS) CHECK(ENDED, "two errors %u ms apart, keyed by %d: allowed %d, keyed %d, closed %d", (unsigned)gap, m, bt.mic_ok == BT_MIC_ALLOWED, keyed, closed);
+            else CHECK(bt.mic_ok == BT_MIC_ALLOWED && !closed, "two errors %u ms apart are two single ones", (unsigned)gap);
+        }
+    /* a full ring: what was lost isn't known, so it may have been the line; one byte short of full loses nothing */
+    for (int m = 0; m < 3; m += 2)
+        for (unsigned n = BT_RX_SIZE - 1u; n <= BT_RX_SIZE + 40u; n += 1u + (n >= BT_RX_SIZE) * 39u) {
+            keyed_up(l[1], m);
+            for (unsigned i = 0; i < n; i++) isr('x', 0);
+            run();
+            if (n < BT_RX_SIZE) CHECK(bt.mic_ok == BT_MIC_ALLOWED && keyed == (m == 0) && !closed, "%u bytes fit: nothing ends", n);
+            else CHECK(ENDED, "%u bytes in a ring for %u, keyed by %d: allowed %d, keyed %d, closed %d", n, BT_RX_SIZE - 1u, m, bt.mic_ok == BT_MIC_ALLOWED, keyed, closed);
+        }
+}
+
 /* FT-817 bytes have no way in from Bluetooth: btmod drops them, so there is nothing to hold */
 static void t_ft817(void)
 {
@@ -656,7 +752,7 @@ static void t_ft817(void)
 
 int main(void)
 {
-    t_ask(); t_words(); t_refuse(); t_kiss(); t_kiss_settings(); t_kiss_left(); t_lines(); t_behind(); t_stop(); t_other_ports(); t_kinds(); t_ft817();
+    t_ask(); t_words(); t_refuse(); t_kiss(); t_kiss_settings(); t_kiss_left(); t_lines(); t_behind(); t_stop(); t_other_ports(); t_kinds(); t_ft817(); t_errors();
     printf("btcat: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

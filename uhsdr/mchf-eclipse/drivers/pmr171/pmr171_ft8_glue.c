@@ -343,7 +343,8 @@ static void send_tick(uint32_t now, int64_t utc)
         tx_done = 0;
         tx_buf = NULL;
         tx_audio = 1;                               /* silence, not the PC's audio, while keyed for a send */
-        if (!RadioManagement_IsTxDisabled())        /* as CAT TX; otherwise no TX shows and fx_run stops, refused */
+        if (!RadioManagement_IsTxDisabled()         /* as CAT TX; otherwise no TX shows and fx_run stops, refused */
+            && !(RUN.how == FXR_TEXT && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)))   /* Crypt turned on since */
             RadioManagement_Request_TxOn();         /* the TX check again in RadioManagement_SwitchTxRx */
         break;
     case FXR_AUDIO: {

@@ -151,7 +151,8 @@ static void unkey(void)
 
 static void stop(enum acl_end why)
 {
-    if (acl_stop(&run, why) == ACL_A_STOP) unkey();
+    const bool ours = run.phase == ACL_P_SEND;   /* between calls what the sender has is an app's: it goes on */
+    if (acl_stop(&run, why) == ACL_A_STOP && ours) unkey();
 }
 
 /* r->text through the TEXT screen's sender, after the TX policy check */
