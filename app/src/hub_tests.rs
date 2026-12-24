@@ -95,6 +95,7 @@ impl Radio {
                     }
                     Some((t::STATE, self.state()))
                 }
+                t::TUNER_CTL => Some((t::TUNER_STATE, vec![if p[0] != 0 { 2 } else { 0 }, 3, 0, 0, 0, 0, if p[0] != 0 { 0 } else { 8 }])),
                 t::PTT if p[0] != 0 && self.latched => None,
                 t::PTT if p[0] != 0 => {
                     self.last_ptt = now;
@@ -261,6 +262,44 @@ fn ptt_repeats_pass_through_and_stopped_repeats_unkey_at_1000_ms() {
     radio.serve(&hub);
     assert_eq!(radio.count(t::PTT, Some(0)), 1);
     assert!(!radio.keyed);
+}
+
+#[test]
+fn a_tune_ends_with_its_client_and_anyone_may_stop_it() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    // With no lend: a start is refused in the hub, a stop (and a scan's) goes through.
+    a.send(&hub, t::TUNER_CTL, 1, &[1]);
+    a.send(&hub, t::TUNER_CTL, 2, &[0]);
+    a.send(&hub, t::SCAN_CTL, 3, &[0, 0, 0]);
+    a.send(&hub, t::SCAN_CTL, 4, &[1, 0, 0]);
+    radio.serve(&hub);
+    assert_eq!((radio.count(t::TUNER_CTL, Some(1)), radio.count(t::TUNER_CTL, Some(0))), (0, 1));
+    assert_eq!((radio.count(t::SCAN_CTL, Some(1)), radio.count(t::SCAN_CTL, Some(0))), (0, 1));
+    // The holder's tune: the asker's answer has its own sequence, and the page hears it too.
+    a.send(&hub, t::CONTROL, 5, &[1]);
+    a.send(&hub, t::TUNER_CTL, 6, &[1]);
+    radio.serve(&hub);
+    let own = a.last(t::TUNER_STATE).expect("an answer");
+    assert_eq!((own.seq, own.payload[0]), (6, 2));
+    assert_eq!(page.last(t::TUNER_STATE).map(|f| f.payload[0]), Some(2));
+    // Gone: its tune is stopped, once.
+    hub.detach(a.id);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 2);
+    assert_eq!(page.last(t::TUNER_STATE).map(|f| f.payload[0]), Some(0));
+    // A lend given back stops it too; a client that started none stops none.
+    let b = Got::attach(&hub, Role::Remote);
+    b.send(&hub, t::CONTROL, 1, &[1]);
+    b.send(&hub, t::TUNER_CTL, 2, &[1]);
+    radio.serve(&hub);
+    let c = Got::attach(&hub, Role::Remote);
+    hub.detach(c.id);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 2);
+    b.send(&hub, t::CONTROL, 3, &[0]);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::TUNER_CTL, Some(0)), 3);
 }
 
 #[test]

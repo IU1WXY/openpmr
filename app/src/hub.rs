@@ -51,6 +51,10 @@ pub mod t {
     pub const SET_DESC: u8 = 0x87;
     pub const UPDATE_GET: u8 = 0xBF;
     pub const DIAG_GET: u8 = 0xD0;
+    pub const TUNER_STATE: u8 = 0xA8;
+    pub const TUNER_CTL: u8 = 0xD7;
+    pub const SCAN_CTL: u8 = 0xD8;
+    pub const SCAN_STATE: u8 = 0xD9;
     pub const RESTART: u8 = 0xD2;
 }
 
@@ -81,6 +85,11 @@ const READS: &[u8] = &[
     t::HELLO, t::BYE, t::PING, t::PONG, t::CONTROL, t::STATE_GET, t::SUBSCRIBE, t::SET_GET, t::MENU_READ, t::MEM_GET,
     t::CHAN_INFO_GET, t::CHAN_READ, t::LOG_GET, t::TEXT_STATE_GET, t::SET_DESC, t::UPDATE_GET,
 ];
+/// Messages whose first byte 0 is a stop: any client may send that, with no lend, as the radio takes it from any link.
+const STOPS: &[u8] = &[t::PTT, t::TUNER_CTL, t::SCAN_CTL];
+/// Answers that are also state for everyone: the asker gets its own sequence number back, every other client the frame
+/// too. A push whose sequence number happens to match an old request so still reaches every page (a tune's end).
+const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE];
 /// Radio frames every client gets whatever their sequence number.
 const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG, t::AUDIO];
 
@@ -216,6 +225,8 @@ struct Inner {
     access: u8,
     holder: Option<Holder>,
     keyed_by: Option<u32>,
+    /// The client whose start the tune is, and whether the radio has said it runs: it ends with that client or its lend.
+    tuned_by: Option<(u32, bool)>,
     ptt_at: Instant,
     on_air: bool,
     ping_at: Option<Instant>,
@@ -267,6 +278,13 @@ impl Inner {
             self.hub_send(t::PTT, &[0]);
         }
     }
+    /// `id` goes or gives its lend up: the tune it started is stopped. A tune of the radio's own or another client's runs on.
+    fn untune(&mut self, id: u32) {
+        if self.tuned_by.map(|(c, _)| c) == Some(id) {
+            self.tuned_by = None;
+            self.hub_send(t::TUNER_CTL, &[0]);
+        }
+    }
     fn detach(&mut self, id: u32) {
         if self.clients.remove(&id).is_none() {
             return;
@@ -274,6 +292,7 @@ impl Inner {
         if self.keyed_by == Some(id) {
             self.unkey();
         }
+        self.untune(id);
         if self.holder == Some(Holder::Remote(id)) {
             self.holder = None;
         }
@@ -318,6 +337,7 @@ impl Inner {
                         if self.keyed_by == Some(r) {
                             self.unkey();
                         }
+                        self.untune(r);
                         self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_OTHER]);
                     }
                 }
@@ -334,6 +354,7 @@ impl Inner {
             t::CONTROL => match role {
                 Role::Local => {
                     self.unkey();
+                    self.untune(id);
                     self.holder = None;
                     self.forward(id, &f, now);
                 }
@@ -342,6 +363,7 @@ impl Inner {
                         if self.keyed_by == Some(id) {
                             self.unkey();
                         }
+                        self.untune(id);
                         self.holder = None;
                     }
                     self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_GIVEN_BACK]);
@@ -354,7 +376,7 @@ impl Inner {
                 }
                 // DIAG_GET holds this unit's calibration words and exact TX frequency: the page's own read, a guest's only
                 // with the lend and the policy's yes (review-358-2 L10)
-                let read = READS.contains(&ty) || (ty == t::DIAG_GET && role == Role::Local) || (ty == t::PTT && f.payload.first().copied().unwrap_or(0) == 0);
+                let read = READS.contains(&ty) || (ty == t::DIAG_GET && role == Role::Local) || (STOPS.contains(&ty) && f.payload.first().copied().unwrap_or(0) == 0);
                 if !read {
                     if let Some(code) = policy(role, ty, &f.payload) {
                         self.reply(id, t::ERROR, f.seq, &[code, ty, f.seq, 0]);
@@ -372,6 +394,9 @@ impl Inner {
                     } else {
                         self.keyed_by = None;
                     }
+                }
+                if ty == t::TUNER_CTL && !read && self.tuned_by.is_none() {
+                    self.tuned_by = Some((id, false));
                 }
                 self.forward(id, &f, now);
             }
@@ -404,11 +429,32 @@ impl Inner {
                     self.keyed_by = None;
                 }
             }
+            t::TUNER_STATE => {
+                if let Some((c, ran)) = self.tuned_by {
+                    let answer = self.routes.get(&f.seq).map(|r| r.0) == Some(c);
+                    if f.payload.first() == Some(&2) {
+                        self.tuned_by = Some((c, true));
+                    } else if ran || answer {
+                        self.tuned_by = None; // ended, or a stored match: no tune ran
+                    }
+                }
+            }
+            t::ERROR if f.payload.get(1) == Some(&t::TUNER_CTL) => self.tuned_by = None,
             t::METERS => self.meters = Some((f.payload.clone(), now)),
             _ => {}
         }
         let routed = if TO_ALL.contains(&f.ty) { None } else { self.routes.get(&f.seq).copied() };
         match routed {
+            Some((id, seq, _)) if ANSWER_ALL.contains(&f.ty) => {
+                let bytes = frame(f.ty, f.seq, &f.payload);
+                for c in self.clients.keys().copied().collect::<Vec<_>>() {
+                    if c == id {
+                        self.reply(c, f.ty, seq, &f.payload);
+                    } else {
+                        self.deliver(c, Delivery::Bytes(bytes.clone()));
+                    }
+                }
+            }
             Some((id, seq, _)) if self.clients.contains_key(&id) => self.reply(id, f.ty, seq, &f.payload),
             Some(_) => {}
             None => self.to_all(&frame(f.ty, f.seq, &f.payload)),
@@ -438,6 +484,7 @@ impl Hub {
                 access: LISTEN,
                 holder: None,
                 keyed_by: None,
+                tuned_by: None,
                 ptt_at: now,
                 on_air: false,
                 ping_at: None,
