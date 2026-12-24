@@ -16,4 +16,5 @@ uint32_t RadioManagement_GetTXDialFrequency(void);   /* as radio_management.c: t
 bool RadioManagement_Request_TxOnCat(void);          /* pmr171_pttstop_glue.c, test_tuneoff */
 void RadioManagement_Request_TxOff(void);
 uint8_t RadioManagement_KeyUpBy(void);               /* Aram's review of #233, point 2: the key-up's txsw_by_t */
+_Bool RadioManagement_KeyboardHolds(void);   /* usb-kbd: a USB keyboard's TAB holds TX */
 #endif
