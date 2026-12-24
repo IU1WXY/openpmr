@@ -11,7 +11,21 @@ Branch `aprs-better` from master 4d5ba482d. Code: 414687eeb (filters, 9 slicers)
 ## Before, after and Dire Wolf 1.7
 Frames right of 100 at each level, the same 48 kHz audio for all four, through `decrx`. SNR in 2500 Hz; FM rows give the carrier over the noise in 10 kHz, through a model of the radio's FM demodulator ("none": sent flat, so the radio's de-emphasis leaves the high tone weak). `half` in dB, lower is better.
 
-TABLE
+| Condition (levels, dB) | before | after | Dire Wolf | `-P A+` | half point: before / after / Dire Wolf / `-P A+` |
+|---|---|---|---|---|---|
+| level tones (4, 5, 6, 7, 8) | 0 / 0 / 3 / 39 / 80 | 2 / 12 / 51 / 91 / 99 | 0 / 3 / 15 / 58 / 89 | 0 / 1 / 21 / 77 / 96 | 7.3 / 6.0 / 6.8 / 6.5 |
+| high tone 6 dB down (7, 8, 9, 10, 11, 12) | 0 / 3 / 23 / 52 / 85 / 90 | 4 / 40 / 77 / 94 / 100 / 99 | 0 / 9 / 38 / 63 / 93 / 97 | 2 / 18 / 61 / 86 / 100 / 100 | 9.9 / 8.3 / 9.5 / 8.7 |
+| high tone 6 dB up (7, 8, 9, 10, 11, 12) | 2 / 11 / 40 / 67 / 93 / 97 | 31 / 67 / 91 / 98 / 100 / 100 | 9 / 33 / 68 / 89 / 97 / 98 | 17 / 55 / 87 / 99 / 100 / 100 | 9.4 / 7.5 / 8.5 / 7.9 |
+| level, clock 100 ppm (5, 6, 7, 8) | 0 / 3 / 34 / 68 | 16 / 58 / 88 / 99 | 0 / 21 / 60 / 86 | 1 / 25 / 70 / 95 | 7.5 / 5.8 / 6.7 / 6.6 |
+| FM, pre-emphasis (CNR) (7, 8, 9, 10) | 2 / 11 / 62 / 95 | 4 / 19 / 72 / 99 | 3 / 5 / 58 / 96 | 3 / 14 / 68 / 98 | 8.8 / 8.6 / 8.8 / 8.7 |
+| FM, none (CNR) (8, 9, 10, 11) | 7 / 36 / 87 / 100 | 56 / 92 / 99 / 100 | 39 / 72 / 93 / 100 | 50 / 92 / 100 / 100 | 9.3 / none / 8.3 / none |
+| level, clock 50 ppm (5, 6, 7, 8) | 0 / 5 / 33 / 74 | 14 / 60 / 93 / 99 | 2 / 20 / 60 / 76 | 5 / 31 / 76 / 91 | 7.4 / 5.8 / 6.8 / 6.4 |
+| level, tuned 20 Hz off (5, 6, 7, 8) | 0 / 4 / 29 / 77 | 9 / 57 / 86 / 100 | 1 / 22 / 48 / 80 | 2 / 28 / 63 / 91 | 7.4 / 5.9 / 7.1 / 6.6 |
+
+- Ahead of master at every level where any frame is heard, and of Dire Wolf as it ships too. Behind `-P A+` by one frame of 100 in three cells, all where both hear 98 or more (high tone down at 12 dB, up at 10 dB, FM flat at 10 dB).
+- Over FM the gain is small: near the threshold the discriminator's clicks decide, not the audio noise.
+- No wrong frame and no frame given twice, by any of the four, in these runs.
+- 100 frames and one noise seed a cell: a half point is good to about 0.1 dB. No fading rows. The `-P A+` lead over Dire Wolf's default is 0.1 to 1.0 dB here.
 
 ## The parts, on `bench_afsk` (100 frames a level, half point: level / high -6 dB / high +6 dB, SNR in 3 kHz)
 | | half |
@@ -25,7 +39,10 @@ TABLE
 At 150 frames a level the trial as it was gave 5.74 / 9.52 / 9.20, and with the new slicer 5.64 / 9.22 / 9.16. A clock gain of 0.12 in place of 0.25 gained up to 0.2 dB on uneven tones and was left out: it wasn't checked with a clock 1 % off.
 
 ## False frames
-NOISE
+- 30 minutes of white noise at 48 kHz through `decrx`: 0 frames, on master and here.
+- `bench_afsk noise` (30 minutes at 12 kHz, before the address check): 178 checksums tried on master, 289 with nine slicers, 0 passed on both. At 1 in 65,536 that is one false frame in about 113 hours of noise against 184, and `decrx` then drops those without a good address field.
+- 30 minutes of FM hiss: not run, too slow on a busy computer.
+- A weak frame heard wrong gives up to nine different tries. The tuning runs gave three wrong frames in several tens of thousands sent, none on the version kept.
 
 ## RAM, flash and time
 - RAM: the packet decoder goes from 1,244 to 4,932 bytes (demodulator 352, filters 1,452, nine deframers 3,128), and `struct decrx` from 4,456 to 8,144. It is `.bss` in AXI SRAM (`ram`, 0x24000000), where check-405's map leaves about 132 KB above `.bss` for the stack and all else.
