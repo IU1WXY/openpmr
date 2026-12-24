@@ -135,9 +135,25 @@ def _fw_model_sure(ask, unmarked):
     return yes
 
 
+def _fw_older_sure(ask, allowed):
+    """An image from before the new store, on a radio that has it: written only after a yes, or with --allow-older-image."""
+    if not ask:
+        return True
+    print(ask)
+    if allowed:
+        return True
+    try:
+        yes = input("Write the older firmware? Type yes to write it: ").strip().lower() in ("y", "yes")
+    except EOFError:
+        yes = False
+    if not yes:
+        print("stopped: nothing was written (--allow-older-image skips this question)", file=sys.stderr)
+    return yes
+
+
 def cmd_fw(a):
     from .fwupdate import UpdateError, UPDATER, held_sectors, reason_words
-    from .oproto import UPD_STATES, CAP_UPDATE
+    from .oproto import UPD_STATES, CAP_UPDATE, CAP_CHS2
     u = _fw_updater(a)
     try:
         if a.fw == "backup":
@@ -146,6 +162,7 @@ def cmd_fw(a):
             radio, st = u.status(a.hash)
             print(f"firmware : {radio.get('release') or '(no name)'}, serial update "
                   f"{'yes' if radio.get('caps', 0) & CAP_UPDATE else 'no (bit 28 unset)'}")
+            print(f"store    : {'CHS2' if radio.get('caps', 0) & CAP_CHS2 else 'older layout (bit 30 unset)'}")
             if radio.get("release") == UPDATER and st["state"] == 0 and st["next"]:
                 print(f"state    : in rescue: update it, or it tries to start in {st['next']} s (`pmr171 restart`: now)")
             else:
@@ -162,7 +179,7 @@ def cmd_fw(a):
         resume = u.resumable(link)
         if resume:
             print("the radio's writer holds this image: carrying on at its next offset, no backup")
-        elif not _fw_model_sure(u.check_model(link), a.unmarked):
+        elif not (_fw_model_sure(u.check_model(link), a.unmarked) and _fw_older_sure(u.check_older(link), a.allow_older_image)):
             return 1
         elif not a.no_backup and link.release != UPDATER:
             from .diag import crashed
@@ -229,6 +246,8 @@ def main(argv=None):
     u.add_argument("file")
     u.add_argument("--no-backup", action="store_true", help="skip the backup before writing")
     u.add_argument("--unmarked", action="store_true", help="write a file that doesn't say which model it is for, without asking")
+    u.add_argument("--allow-older-image", action="store_true",
+                   help="write firmware from before the settings and channels moved, on a radio that has them there, without asking")
     u.add_argument("--backup", metavar="FILE", help="where the backup goes")
     u.add_argument("--release", help="the release name the new firmware should report")
     s = fws.add_parser("status", parents=[force], help="the update state, its reason and the held sectors")

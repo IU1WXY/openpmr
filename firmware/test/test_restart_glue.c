@@ -83,6 +83,10 @@ static uint32_t Pmr171Flash_Writes(uint32_t sector) { (void)sector; return write
 static int Pmr171Flash_HashRead(uint32_t a, uint32_t w[8]) { memset(w, (int)(a >> 5), 32); return 1; }
 
 static void UiDriver_TellNotSaved(void) { }      /* 3 s to read it (#366); test_save_result has the real one */
+#include "oprxaudio.h"
+static struct oprxa rxa;                          /* streams_off stops the receive audio's tap */
+static int tune_port = -1, tune_stops;            /* streams_off stops the tune its port started */
+static int Pmr171Tuner_Stop(int src) { tune_port = src; tune_stops++; return 0; }
 #include UISAVE
 #include GLUE
 
@@ -147,7 +151,14 @@ static void t_hash(void)
 {
     fresh(); ports[0].link.hello = ports[1].link.hello = true;
     CHECK(dl_hash_start(&dl_hash, 12, 0, writes) == 0, "hash: starts"); dl_hash_port = 1; dl_hash_seq = 7;
+    oprxa_set(&rxa, true);
+    P = &ports[1]; dl_hash_port = 0; streams_off(); dl_hash_port = 1; tune_stops = 0;
+    CHECK(rxa.on, "sound: Bluetooth's session ending leaves the cable's");
     P = &ports[0]; streams_off(); CHECK(dl_hash.busy, "hash: the other port's session leaves it");
+    CHECK(!rxa.on && !rxa.want, "sound: the cable's session ending stops the tap");
+    CHECK(tune_stops == 1 && tune_port == 0, "tune: a session's end (a new HELLO too, CONTROL behind it or not) stops its own port's");
+    P = &ports[1]; dl_hash_port = 0; streams_off(); dl_hash_port = 1; P = &ports[0];
+    CHECK(tune_stops == 2 && tune_port == 1, "tune: the other port's, by its own number");
     for (int i = 0; i < 40 && dl_hash.busy; i++) diag_hash_poll();
     CHECK(out.n == 1 && out.type == OP_DIAG && out.port == 1 && out.seq == 7, "hash: answered to its port");
     fresh(); (void)dl_hash_start(&dl_hash, 12, 0, writes); diag_hash_poll();

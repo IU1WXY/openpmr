@@ -22,7 +22,7 @@ esac
 [ -r "$elf" ] || { echo "layout: cannot read $elf"; exit 2; }
 OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
 command -v $OBJDUMP >/dev/null || { echo "layout: $OBJDUMP not found"; exit 2; }
-APP_LO=$((0x08020000)) APP_HI=$((0x08140000)) CFG_LO=$((0x08140000)) CFG_HI=$((0x081C0000))
+APP_LO=$((0x08020000)) APP_HI=$((0x08140000)) CFG_LO=$((0x08180000)) CFG_HI=$((0x081C0000))
 fail=0
 bad() { echo "layout FAIL: $*"; fail=1; }
 hex() { printf '0x%08x' "$1"; }
@@ -261,9 +261,9 @@ else
     bad "pmr171_flash_layout unreadable"
   else
     { [ "${L[0]}" -ge $CFG_LO ] && [ "${L[1]}" -le $CFG_HI ] && [ "${L[0]}" -lt "${L[1]}" ]; } ||
-      bad "config store $(hex "${L[0]}")-$(hex $((L[1] - 1))) outside sectors 10-13"
+      bad "config store $(hex "${L[0]}")-$(hex $((L[1] - 1))) outside sectors 12-13"
     { [ "${L[2]}" -eq $CFG_LO ] && [ "${L[3]}" -eq $CFG_HI ]; } ||
-      bad "flash guard window $(hex "${L[2]}")-$(hex $((L[3] - 1))) is not sectors 10-13"
+      bad "flash guard window $(hex "${L[2]}")-$(hex $((L[3] - 1))) is not sectors 12-13"
   fi
 fi
 
@@ -317,6 +317,10 @@ elif [ -n "$blob" ]; then
     rm -f "$wbin" "$wbin.b2"
   fi
 fi
+
+# 8. the constant tables kept in RAM (.romtab): main builds them, after the start is counted, and nothing reads one
+# sooner (tools/check-romtab.py says how it looks; silent for an image without them)
+while read -r l; do bad "$l"; done < <(python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-romtab.py" "$elf" 2>&1 || [ $? -eq 3 ] || echo "the tables in RAM: tools/check-romtab.py failed")
 
 if [ $fail -eq 0 ]; then
   echo "layout ok: $n sections in $(hex $APP_LO)-$(hex $((APP_HI - 1))), reset $(hex "${vec[1]}"), store $(hex "${L[0]}")-$(hex $((L[1] - 1))), guard $(hex "${L[2]}")-$(hex $((L[3] - 1)))"

@@ -451,12 +451,32 @@ static int test(void)
     return fails;
 }
 
+/* a frame says when a "?" is a word this list doesn't hold, and not the sender's own */
+static int test_blank(void)
+{
+    uint32_t i = 0;
+    char w[JS8_JSC_WMAX + 1];
+    while (i < JS8_JSC_FULL && jsc_text(i, w)) i++;
+    int bad = i == JS8_JSC_FULL;
+    for (int k = 0; k < 2 && !bad; k++) {
+        uint8_t b[72] = { 1, 1 };
+        struct js8_air a;
+        struct js8_frame f;
+        const int n = jsc_word(k ? i : 27u, false, b, 2, 72);
+        pad(b, n);
+        to_air(b, JS8_I3_LAST, &a);
+        bad = js8_frame_unpack(&a, &f) || strcmp(f.text, "?") || f.blank != (k == 1);
+        if (bad) printf("blank %d: '%s' %d\n", k, f.text, f.blank);
+    }
+    return bad;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "send")) { send(argv[2]); return 0; }
     if (argc == 3 && !strcmp(argv[1], "recv")) { recv(argv[2]); return 0; }
     if (argc == 4 && !strcmp(argv[1], "build")) { build(atoi(argv[2]), argv[3]); return 0; }
-    int f = test();
+    int f = test() + test_blank();
     printf(f ? "js8 words: %d FAILED\n" : "js8 words: OK\n", f);
     return f != 0;
 }

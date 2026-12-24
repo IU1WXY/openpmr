@@ -148,6 +148,7 @@ test('Auto replies are off by default and AUTO shows only while on', async () =>
   assert.equal(p.radio.js8.auto, 0, 'the radio too');
   p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();
   assert.equal(p.$('js8-autoflag').hidden, false); assert.ok(p.radio.js8.auto > 0);
+  assert.match(p.$('js8-why').textContent, /none while the app has no control\. With test\.13's firmware they are on again when control comes back/);
   p.$('js8-auto').checked = false; await p.$('js8-auto').onchange(); await flush();
   assert.equal(p.$('js8-autoflag').hidden, true); assert.equal(p.radio.js8.auto, 0);
   p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();
@@ -238,6 +239,7 @@ const wordsPage = () => {
   };
   p.open = v => { p.document.body.dataset.view = v; say('js8ctl', { mode: 1, offset_ms: 0 }); };   // it ticks, as the page does 4 times a second
   p.texts = () => items(p, 'js8-traffic').map(txt);
+  p.say = say;
   p.scripts = p.document.head.children;
   return p;
 };
@@ -253,6 +255,28 @@ test('the word list loads when the JS8 page first opens; messages already there 
   assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND']);
   p.hear(11);
   assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND', 'GOOD EVENING FROM NEWFOUNDLAND']);
+});
+test('a message that comes before the list with its last frame reads whole once that list is here', () => {
+  const p = wordsPage(), say = p.say;
+  p.open('digital/js8'); p.window.OprotoJs8Words = WORDS; p.scripts[0].onload();
+  say('js8msg', msg({ sub: 0, slot: 10, hz: 1000, text: 'GOOD EVENING FROM ?' }));
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM ?'], 'the radio says it as soon as it is read');
+  say('js8list', { slot: 10, sub: 0, flags: O.FT8_LAST, lines: [FRAME] });
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND']);
+});
+test('a message the app finds damaged is marked and offers to ask again, though the radio could not check it', () => {
+  const p = wordsPage();
+  p.open('digital/js8'); p.window.OprotoJs8Words = WORDS; p.scripts[0].onload();
+  const hear = (slot, cmd) => {
+    [[1, 'Vk64E+GGOqa0'], [2, FRAME.text]].forEach(([bits, text], i) => p.say('js8list', { slot: slot + i, sub: 0, flags: O.FT8_LAST, lines: [Object.assign({}, FRAME, { bits, text })] }));
+    p.say('js8msg', msg({ sub: 0, slot, hz: 1000, cmd, from: 'K1ABC', text: 'GOOD EVENING FROM ?' }));
+  };
+  hear(20, 17);   // INFO has no check characters
+  hear(30, 9);    // MSG: its last three aren't those of its text
+  const [info, mail] = items(p, 'js8-traffic');
+  assert.ok(!has(info, 'lost') && !/damaged/.test(info.textContent), info.textContent);
+  assert.ok(has(mail, 'lost') && /Incomplete or damaged/.test(mail.textContent) && /Ask again/.test(mail.textContent), mail.textContent);
+  assert.match(mail.textContent, /FROM NEWFOUNDLAND/);
 });
 test('the word list loading never puts an older SITREP\'s status over a newer one\'s', () => {
   const p = wordsPage(), status = () => { const st = heardRows(p)[0].children[4]; return [st.children[0].className, st.children[1]]; };

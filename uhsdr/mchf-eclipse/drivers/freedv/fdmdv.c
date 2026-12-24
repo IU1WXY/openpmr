@@ -42,12 +42,21 @@
 #include "fdmdv_internal.h"
 #include "codec2_fdmdv.h"
 #include "comp_prim.h"
+#ifdef PMR171_ROMTAB   /* these two are built at start from their halves (pmr171_romtab.h): the plain ones are dropped by the linker */
+extern const float gt_alpha5_root[960], hanning[640];
+#define gt_alpha5_root gt_alpha5_root_plain
+#define hanning hanning_plain
+#endif
 #include "rn.h"
 #include "rxdec_coeff.h"
 #include "test_bits.h"
 #include "pilot_coeff.h"
 #include "codec2_fft.h"
 #include "hanning.h"
+#ifdef PMR171_ROMTAB
+#undef gt_alpha5_root
+#undef hanning
+#endif
 #include "os.h"
 #include "machdep.h"
 

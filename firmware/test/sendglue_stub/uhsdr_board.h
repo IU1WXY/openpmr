@@ -30,7 +30,8 @@ extern struct stub_reg stub_reg;
 #define RTC (&stub_reg)
 #define RCC (&stub_reg)
 #define CoreDebug (&stub_reg)
-#define DWT (&stub_reg)
+extern uint32_t stub_cycles;             /* CPU cycles between two looks at the cycle counter: how long a decode step takes */
+#define DWT (stub_reg.CYCCNT += stub_cycles, &stub_reg)
 #define CoreDebug_DEMCR_TRCENA_Msk (1u << 24)
 #define DWT_CTRL_CYCCNTENA_Msk     1u
 #endif

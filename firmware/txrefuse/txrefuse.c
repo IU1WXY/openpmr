@@ -2,7 +2,8 @@
  * PMR-171 open firmware: the key-up refusal reasons' table (txrefuse.h). */
 #include "txrefuse.h"
 
-_Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXP_REFUSED_NO_CALIB + 1 == TXP_RESULT_COUNT,
+_Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXR_STORE == (int)TXP_REFUSED_STORE
+               && TXP_REFUSED_STORE + 1 == TXP_RESULT_COUNT,
                "the TX policy's reasons are txr's first, in the same numbers");
 _Static_assert(TXR_WATT_HIGH - TXR_VSWR_HIGH + 2 == (int)TXPR_PA_DUTY && TXPR_PA_DUTY + 1 == TXPR_REASON_COUNT,
                "every TX protection reason has its txr reason (pa-derate: TXPR_PA_DUTY's is TXR_PA_DUTY)");
@@ -25,6 +26,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_RX_ONLY]         = { "TX off: receive-only firmware", 1 },
     [TXR_BOARD_UNKNOWN]   = { "TX off: model not known", 1 },
     [TXR_NO_CALIB]        = { "TX off: no calibration loaded", 1 },
+    [TXR_STORE]           = { "TX off: store", 1 },
     [TXR_VSWR_HIGH]       = { "TX off: SWR too high", 0 },
     [TXR_TOT]             = { "TX off: TX timer ran out", 0 },
     [TXR_HIGH_TEMP]       = { "TX off: PA too hot", 0 },
@@ -63,6 +65,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
+    [TXR_SPUR]            = { "TX off: stray signals, 10/6 m", 1 },   /* spur-guard */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 
@@ -87,9 +90,7 @@ uint8_t txr_wire(txr_reason_t r)
 {
     if (r <= TXR_NONE || r >= TXR_COUNT)
         return 0;
-    if (!tab[r].text)
-        return 0;   /* a gap, a code another branch holds */
-    if (r <= TXR_NO_CALIB)
+    if (r <= TXR_STORE)
         return (uint8_t)r;
     if (!tab[r].text)
         return 0;   /* fix-328: a gap, a code another branch holds */
@@ -101,6 +102,12 @@ uint8_t txr_wire(txr_reason_t r)
 int txr_screen(txr_reason_t r)
 {
     return ((unsigned)r < TXR_COUNT) ? tab[r].screen : 0;
+}
+
+int txr_spur(uint32_t tx_hz)
+{
+    return (tx_hz >= TXR_SPUR_10M_LO_HZ && tx_hz <= TXR_SPUR_10M_HI_HZ) ||
+           (tx_hz >= TXR_SPUR_6M_LO_HZ && tx_hz <= TXR_SPUR_6M_HI_HZ);
 }
 
 int txr_keyed(const txr_keyed_t *k)

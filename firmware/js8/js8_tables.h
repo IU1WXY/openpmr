@@ -21,7 +21,7 @@ extern const uint8_t js8_nm[87][7];        /* the bits of each check */
 extern const uint8_t js8_costas[2][3][7];  /* [original, modified][start, middle, end] */
 extern const char js8_a64[];               /* the air alphabet: 6 bits a character */
 extern const char js8_an[];                /* callsign and grid alphabet */
-enum { JS8_CF_AUTO = 1, JS8_CF_BUFFERED = 2, JS8_CF_SNR = 4 };
+enum { JS8_CF_AUTO = 1, JS8_CF_BUFFERED = 2, JS8_CF_SNR = 4, JS8_CF_SUM = 8 };   /* SUM: its text ends on three check characters */
 struct js8_cmd { const char *key; int value; uint8_t flags; };
 extern const struct js8_cmd js8_cmds[];
 extern const int js8_ncmds;

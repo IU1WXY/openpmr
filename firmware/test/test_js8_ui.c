@@ -232,6 +232,22 @@ static void test_write(void)
     later();
 }
 
+/* the inbox pane says which message has a part missing or wrong, though no "..." is in its text */
+static void test_damaged(void)
+{
+    static struct js8_station st;
+    memset(&st, 0, sizeof st);
+    strcpy(st.mycall, "Q9YOU");
+    for (int i = 0; i < 2; i++) { strcpy(st.inbox[i].from, i ? "Q1ABC" : "Q2DEF"); strcpy(st.inbox[i].text, "MEET AT NINE"); st.inbox[i].cmd = 9; }
+    st.inbox[1].lost = true;
+    st.ninbox = 2;
+    stp = &st;
+    ndec = 0; gen++;
+    later();
+    CHECK(SEEN("Q1ABC (damaged)|MEET AT NINE|") && SEEN("|Q2DEF|MEET AT NINE|"), "the damaged one is marked: '%s'", drawn);
+    stp = NULL;
+}
+
 /* js8-keypad-3: whose row it is, the offset, free text with our callsign, HEARING whole, JS8 closed under the editor */
 static void test_three(void)
 {
@@ -352,6 +368,7 @@ int main(void)
     test_info_and_long();
     wr.ready = 0;
     test_three();
+    test_damaged();
     gen = 0;
     clear();
     Pmr171Js8Ui_Draw(0, 0);

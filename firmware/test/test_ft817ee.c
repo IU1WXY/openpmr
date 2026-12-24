@@ -69,6 +69,9 @@ int main(void)
     CHECK(glue_calls == 1 && glue_slot == 169 && glue_value == 1 && glue_ptt == 0 && store_writes == 0 && store[169] == 0x1234);
     glue_ret = 4;   /* MW_ERR_BAD or MW_ERR_BUSY: refused */
     CHECK(run(FT817_EEPROM_WRITE, 0x80, 97, 0x32, 0x00) == 1 && resp[0] == 0xFF && glue_calls == 1 && glue_slot == 97 && store_writes == 0);
+    store[178] = 103;   /* ft817-supply: a refused voltmeter calibration: NACK, kept, and the read still gives it */
+    CHECK(run(FT817_EEPROM_WRITE, 0x80, 178, 0xC8, 0x00) == 1 && resp[0] == 0xFF && glue_slot == 178 && glue_value == 200);
+    CHECK(run(FT817_EEPROM_READ, 0x80, 178, 0, 0) == 2 && resp[0] == 103 && resp[1] == 0 && glue_calls == 0);
     cat_driver.cat_ptt_active = true;   /* the FT-817 driver's own PTT reaches the glue's keyed rule */
     CHECK(run(FT817_EEPROM_WRITE, 0x80, 169, 0x00, 0x00) == 1 && resp[0] == 0xFF && glue_ptt == 1 && store_writes == 0);
     cat_driver.cat_ptt_active = false;

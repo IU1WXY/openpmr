@@ -1376,7 +1376,8 @@ void UiAction_CopyVfoABQuiet(void)
 static void UiDriver_ShowTxProtect(const char *txt);   // the message line; the main loop clears it after 1 s (a trip's: UiDriver_ShowTrip)
 /* ab-copy-keyed: keyed or tuning, by any route.  The same test as Pmr171TxRefuse_Keyed
  * (pmr171_txrefuse_glue.c on #176's branch): swap this for it once that is on master. */
-static bool UiDriver_AbCopyKeyed(void)
+bool UiDriver_AbCopyKeyed(void);   /* ctl-vfo-2: also the link's A=B (pmr171_oproto_glue.c, vfo_ctl) */
+bool UiDriver_AbCopyKeyed(void)
 {
 	if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ts.tune)
 	{
@@ -3054,6 +3055,9 @@ void UiDriver_ChangeTuningStep(uchar is_up)
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_fwupdate_glue.h"   /* page-roll: Pmr171Update_Moment */
 #include "uitime.h"
+#include "audiostall.h"
+#include "pmr171_fault.h"
+#include "uhsdr_hw_i2s.h"
 void Pmr171Cat_ServiceMid(void);   // pmr171_cat_glue.c (parity-fix-2)
 #include "uhsdr_flash.h"   // Pmr171Flash_FreeSlots (pf2-fix)
 #include "pmr171_keys_glue.h"
@@ -3078,11 +3082,10 @@ static uitime_note_t ui_note;
 // parity-fix-2: the settings saved once they have stood 10 s unchanged, in RX only, so a pulled
 // battery or a crash keeps them. Looked at every 500 ms; a save writes only the values that
 // differ from the store (Flash_UpdateVariable). Word: [0] saves done, [1] saves failed,
-// [2] saves skipped (pf2-fix): the save might start a page transfer (an erase, over a second), so it
+// [2] saves skipped (pf2-fix): the save would copy the store into its other sector (an erase, over a second), so it
 // waits for a quiet moment (page-roll, uitime_roll_*), looked at again after 60 s too. store-autosave: with
-// fewer free slots than MAX_VAR_ADDR, a first pass counts the values that differ from the store and
-// writes nothing; the save is skipped only when they and a margin don't fit, not for the last
-// MAX_VAR_ADDR slots of each page's life (994 of 4094 since EEPROM_FIRST_UNUSED reached 995).
+// room for fewer than MAX_VAR_ADDR settings, a first pass counts the values that differ from the store and
+// writes nothing; the save is skipped only when they and a margin don't fit the log's free words.
 // The decision is Pmr171Flash_AutoSave (uhsdr_flash.c, tested in test_flash_store).
 volatile uint32_t pmr171_autosave[3] __attribute__((used));   // indexed by pmr171_autosave_t
 // fix-340: the count pass. The save copies the dial and mode into the active band's memory before
@@ -3293,6 +3296,67 @@ static void UiDriver_HoldNote(const char *txt)
 // audio path restarted through the codec's restart and its retry; read by the symbol row
 uint32_t pmr171_audio_stall_restarts;
 static uitime_stall_t audio_stall;
+uint32_t pmr171_audio_dma_restarts;   // audio-comes-back: the stream started again in receive
+// the supply at the protection's low limit (5.50 V, txprotect.c), or under the user's low voltage shutdown with that on;
+// no reading yet is not low
+static bool UiDriver_SupplyLow(void)
+{
+    const uint32_t off_at = ((ts.low_power_config & LOW_POWER_THRESHOLD_MASK) + LOW_POWER_THRESHOLD_OFFSET) * 10u;
+    return pwmt.voltage != 0 && (pwmt.voltage <= 550u
+            || ((ts.low_power_config & LOW_POWER_ENABLE_MASK) == LOW_POWER_ENABLE && pwmt.voltage < off_at));
+}
+// audio-comes-back: before the restart, the save the link's RESTART makes, once: a TX lock just turned on stays on. A
+// tune or a sweep between two key-ups ends first, its mode and power not the user's. Restarted whether it saved or not
+static void UiDriver_AudioSave(void)
+{
+#if defined(PMR171_CAT)
+    if (!UiDriver_SupplyLow())
+    {
+        Pmr171Tuner_PowerOff();
+        (void)UiDriver_SaveForReset();   // a closed store: nothing written
+    }
+#endif
+}
+static void UiDriver_AudioStall(void)
+{
+    static aus_t rx;        // in receive: the stream started again, then one restart of the radio (audiostall.h)
+    static bool started;
+    if (!started)
+    {
+        started = true;
+        if (Pmr171Fault_AudioEnd() != 0)
+        {
+            rx.armed = true;   // the clock may still not run: said then
+            rx.held = true;    // no other restart until it has run 10 minutes with no stop
+            UiDriver_ShowTrip("Restarted: the audio had stopped");   // until a key
+        }
+    }
+    if (ts.powering_down)
+    {
+        return;
+    }
+    if (uitime_stall(&audio_stall, HAL_GetTick(), ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))   // tune-fix: timed at the read
+    {
+        pmr171_audio_stall_restarts++;
+        Codec_RestartI2S();   // tried again from the 10 ms block if the bus is busy
+    }
+    switch (aus_step(&rx, HAL_GetTick(), ts.sysclock, ts.txrx_mode != TRX_MODE_TX, Pmr171Fault_AudioMayRestart() != 0))
+    {
+    case AUS_DMA:
+        pmr171_audio_dma_restarts++;
+        UhsdrHwI2s_Codec_RestartDMA();
+        break;
+    case AUS_RESTART:
+        UiDriver_AudioSave();
+        Pmr171Fault_AudioRestart();   // no return
+        break;
+    case AUS_DEAD:
+        UiDriver_ShowTrip("No audio: turn the radio off and on");
+        break;
+    default:
+        break;
+    }
+}
 #endif
 
 static void UiDriver_ShowTxErrorMessages()
@@ -8773,12 +8837,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            }
 	        }
 #endif
-	        if (!ts.powering_down
-	            && uitime_stall(&audio_stall, HAL_GetTick(), ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))   // tune-fix: timed at the read
-	        {
-	            pmr171_audio_stall_restarts++;
-	            Codec_RestartI2S();   // tried again from the 10 ms block if the bus is busy
-	        }
+	        UiDriver_AudioStall();
 	    }
 	}
 #endif

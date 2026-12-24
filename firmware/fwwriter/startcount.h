@@ -22,6 +22,7 @@
 #define SC_FAULT_ADDR KEEPRAM_FAULT  /* pmr171_fault.c's count of faults, the first three words */
 #define SC_MAGIC      0x31545253u    /* "SRT1" in memory order */
 #define SC_CRASHED    0x48535243u    /* "CRSH": the fault path ended this start */
+#define SC_AUDIO      0x44554153u    /* "SAUD": as SC_CRASHED, a restart for a stopped audio clock (pmr171_fault.c) */
 #define SC_BOARD      0x42440000u    /* and the model id in the low byte: the last settings read said so */
 #define SC_LIMIT      3u             /* crashed starts in a row: the next one opens the writer */
 #define SC_RETRY      4u             /* the writer was open: one normal start, then as after SC_LIMIT */
