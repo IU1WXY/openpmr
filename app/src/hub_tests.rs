@@ -1185,3 +1185,25 @@ fn the_policy_says_who_may_take_control() {
         assert_eq!((page.count(t::ERROR), radio.count(t::STATE_SET, None)), (0, 1));
     }
 }
+
+#[test]
+fn a_guest_changes_the_radios_streams_only_with_the_lend_and_the_page_is_told() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    for stream in [1u8, 2, 3, 4, 6] {
+        a.send(&hub, t::SUBSCRIBE, stream, &[stream, 0, 0, 0]);
+        assert_eq!(error(&a), Some(vec![ERR_LISTEN_ONLY, t::SUBSCRIBE, stream, 0]));
+    }
+    a.send(&hub, t::SUBSCRIBE, 9, &[]);   // no stream in it: the radio's to refuse, but not from here
+    radio.serve(&hub);
+    assert_eq!((asked(&radio), a.count(t::ERROR)), (vec![], 6));
+    a.send(&hub, t::CONTROL, 10, &[1]);
+    a.send(&hub, t::SUBSCRIBE, 11, &[2, 0, 0, 0]);
+    radio.serve(&hub);
+    assert_eq!(told(&a), Some((11, 0)));
+    assert_eq!(page.last(t::SUBSCRIBED).map(|f| f.payload), Some(vec![2, 0, 0, 0]));
+    // The page's own go out whoever holds the lend.
+    page.send(&hub, t::SUBSCRIBE, 12, &[2, 10, 0, 0]);
+    radio.serve(&hub);
+    assert_eq!((told(&page), page.count(t::ERROR)), (Some((12, 50)), 0));
+}

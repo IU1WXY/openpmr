@@ -98,7 +98,7 @@ const LINK_QUEUE: usize = 64;
 
 /// What a client without the lend may send: reads, and the session's own frames. A stop too (`is_stop`).
 const READS: &[u8] = &[
-    t::HELLO, t::BYE, t::PING, t::PONG, t::CONTROL, t::STATE_GET, t::SUBSCRIBE, t::SET_GET, t::MENU_READ, t::MEM_GET,
+    t::HELLO, t::BYE, t::PING, t::PONG, t::CONTROL, t::STATE_GET, t::SET_GET, t::MENU_READ, t::MEM_GET,
     t::CHAN_INFO_GET, t::CHAN_READ, t::LOG_GET, t::TEXT_STATE_GET, t::SET_DESC, t::UPDATE_GET,
 ];
 /// Messages whose first byte 0 is a stop: any client may send that, with no lend, as the radio takes it from any link.
@@ -108,8 +108,9 @@ const STOPS: &[u8] = &[t::PTT, t::TUNER_CTL, t::SCAN_CTL, t::SAT_CTL, t::FT8_SEN
 const JS8_AUTO: u8 = 4;
 const TEXT_CLEAR: u8 = 2;
 /// Answers that are also state for everyone: the asker gets its own sequence number back, every other client the frame
-/// too. A push whose sequence number happens to match an old request so still reaches every page (a tune's end).
-const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE];
+/// too. A push whose sequence number happens to match an old request so still reaches every page (a tune's end). A
+/// SUBSCRIBED here is any stream's but the receive audio, which `subscribed` answers.
+const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE, t::SUBSCRIBED];
 /// Radio frames every client gets whatever their sequence number. AUDIO goes to those who asked (`listens`).
 const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG];
 
@@ -623,8 +624,8 @@ impl Inner {
                     return;
                 }
                 // DIAG_GET holds this unit's calibration words and exact TX frequency: the page's own read, a guest's only
-                // with the lend and the policy's yes (review-358-2 L10)
-                let read = READS.contains(&ty) || (ty == t::DIAG_GET && role == Role::Local) || is_stop(ty, &f.payload);
+                // with the lend and the policy's yes (review-358-2 L10). The streams are the radio's one set for every client.
+                let read = READS.contains(&ty) || (matches!(ty, t::DIAG_GET | t::SUBSCRIBE) && role == Role::Local) || is_stop(ty, &f.payload);
                 if !read {
                     if let Some(code) = policy(role, ty, &f.payload) {
                         self.reply(id, t::ERROR, f.seq, &[code, ty, f.seq, 0]);
