@@ -73,7 +73,8 @@ typedef enum {
     SWS_STOP_POWER,       /* the power is not the one asked for */
     SWS_STOP_UNKEYED,     /* the radio left TX while the sweep was keyed, or in.hold past SWS_HOLD_MAX_MS */
     SWS_STOP_RETUNE,      /* the radio didn't land on a point within SWS_TUNE_TICKS_MAX ticks */
-    SWS_STOP_NO_READ,     /* a point had no fresh meter result within SWS_READ_TICKS_MAX ticks */
+    SWS_STOP_NO_READ,     /* a point had no fresh meter result within SWS_READ_TICKS_MAX ticks; or a live sweep's
+                           * whole pass, at the highest step it may use, had no point with enough power for an SWR */
     SWS_STOP_SWR,         /* over the lowest step: the SWR trip, by the tune's rule (sws_swr_end) */
     SWS_STOP_COUNT
 } sws_stop_t;
@@ -169,7 +170,7 @@ sws_err_t   sws_may_start(const sws_t *s, _Bool tx);
 void        sws_halt(sws_t *s);
 void        sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *out);
 _Bool       sws_running(const sws_t *s);
-_Bool       sws_none_read(const sws_t *s);   /* a sweep ran to its last point and no point gave an SWR: too little forward power */
+_Bool       sws_none_read(const sws_t *s);   /* a sweep ran to its last point and no point gave an SWR: too little forward power; not SWS_STOP_NO_READ's, which says so itself */
 uint32_t    sws_freq(const sws_t *s, uint16_t i);
 uint16_t    sws_swr_x100(float fwd_w, float rev_w);   /* UHSDR's formula, x100 */
 void        sws_marker_move(sws_t *s, int delta);

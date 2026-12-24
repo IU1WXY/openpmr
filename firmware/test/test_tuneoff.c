@@ -404,14 +404,15 @@ static void sweep_power(void)
 /* sweep-power-2 (review P2-1): over the lowest step SWR over 10 ends the sweep, its points kept; at it, never */
 static void sweep_swr(void)
 {
-    for (int up = 0; up < 2; up++) {
+    for (int up = 0; up < 3; up++) {   /* 2: at step 2, the first over the lowest */
         clean();
         level_min = 24; step_kept = 25; ts.power_level = 0; ts.tune_power_level = 7;
-        watts = up ? 0.01f : 1.0f; a_step = 1.4f; load_swr = 1.5f; top_level = 24;
+        watts = up == 2 ? 0.2f : up ? 0.01f : 1.0f; a_step = 1.4f; load_swr = 1.5f; top_level = 24;
         (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
         const sws_t *w = Pmr171SwrSweep_State();
         UNTIL(w->idx == 30, 3000u);
         CHECK(!!Pmr171SwrSweep_Raised() == !!up, "over the lowest step or not");
+        CHECK(up != 2 || Pmr171SwrSweep_Step() == 2, "at step 2");
         (void)Pmr171SwrSweep_TakeChanged();
         load_swr = 99.0f;
         unsigned n = 0;
@@ -436,7 +437,7 @@ static void sweep_swr(void)
  * at the first point, at a later one or at the key-up; a refusal from before the sweep isn't taken for its own */
 static void sweep_ends(void)
 {
-    enum { LOCKED, LOCKED_LATER, KEYUP, HOT, DROPPED, MIC, MENU, WHOLE };
+    enum { LOCKED, LOCKED_LATER, KEYUP, HOT, DROPPED, MIC, MENU, WHOLE, NOTHING };
     static const struct { int how; sws_stop_t stop; const char *said; } c[] = {
         { LOCKED,       SWS_STOP_POLICY,  "TX lock is on" },
         { LOCKED_LATER, SWS_STOP_POLICY,  "TX lock is on" },
@@ -445,6 +446,7 @@ static void sweep_ends(void)
         { DROPPED,      SWS_STOP_UNKEYED, "TX dropped: sweep ended" },
         { MIC,          SWS_STOP_PTT,     "Stopped by PTT: sweep ended" },
         { MENU,         SWS_STOP_KEY,     "Sweep stopped" },
+        { NOTHING, SWS_STOP_NO_READ, "No meter reading: sweep ended" },   /* sweep-power-6: live, 0 W */
         { WHOLE,        SWS_STOP_DONE,    "Sweep done" },
     };
     for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
@@ -457,6 +459,7 @@ static void sweep_ends(void)
         const char *said = Pmr171SwrSweep_Start(7000000u, 7200000u, how != WHOLE);
         CHECK(!strcmp(said, "Up to 4 W, SWR trip 10: MENU stops") && !Pmr171SwrSweep_EndText(), said);
         const sws_t *w = Pmr171SwrSweep_State();
+        if (how == NOTHING) watts = 0.0f;
         if (how != LOCKED && how != KEYUP) UNTIL(w->idx == 5, 300u);
         CHECK(!Pmr171SwrSweep_EndText() == !!sws_running(w), "no end while it runs");
         if (how == LOCKED_LATER) refuse_every = true;

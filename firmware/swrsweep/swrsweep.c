@@ -118,7 +118,7 @@ void sws_init(sws_t *s)
 }
 
 _Bool sws_running(const sws_t *s) { return s->phase != PH_IDLE; }
-_Bool sws_none_read(const sws_t *s) { return !sws_running(s) && s->sweeps != 0 && s->best_swr == SWS_UNREAD; }
+_Bool sws_none_read(const sws_t *s) { return !sws_running(s) && s->stop != SWS_STOP_NO_READ && s->sweeps != 0 && s->best_swr == SWS_UNREAD; }
 
 uint32_t sws_freq(const sws_t *s, uint16_t i)
 {
@@ -334,6 +334,9 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
             s->sweeps++;
             best_update(s);
             if (!s->cfg.live) { stop(s, SWS_STOP_DONE, o); return; }
+            /* sweep-power-6: a whole pass and no point read, the step as high as it may go: nothing to repeat, and
+             * under the reading limit no SWR trip would end it */
+            if (s->best_swr == SWS_UNREAD) { stop(s, SWS_STOP_NO_READ, o); return; }
             s->idx = 0;
         }
         if (tune(s, o)) s->phase = PH_LAND;

@@ -773,6 +773,18 @@ static void test_rise(void)
     rig_reset(&r); r.res_hz = 14150000u; r.fwd = 0.01f; r.up = 1.5f;
     rise_run(&s, &r, &pc, 13, 1);
     CHECK(sws_running(&s) && s.sweeps > 3 && r.raises == 8 && r.jumps == 0, "live: %u sweeps, %d raises", (unsigned)s.sweeps, r.raises);
+    /* sweep-power-6: live and nothing read in a whole pass at the most it may use (0 W, the meter failing, the lowest
+     * step only, the power held): ended and unkeyed, and it says so */
+    for (int k = 0; k < 4; k++) {
+        rig_reset(&r); r.res_hz = 14150000u; r.fwd = k == 1 ? NAN : 0.0f; r.up = 1.5f; r.in.no_rise = k == 3;
+        rise_run(&s, &r, &pc, k == 2 ? 0 : 13, 1);
+        CHECK(!sws_running(&s) && !r.keyed && s.stop == SWS_STOP_NO_READ && s.sweeps == 1 && s.rise == (k == 0 ? 13 : 0) && !sws_none_read(&s),
+              "live, nothing read (%d): stop %d after %u passes, step %d", k, s.stop, (unsigned)s.sweeps, s.rise + 1);
+    }
+    /* one point of the pass read: it goes on */
+    rig_reset(&r); r.res_hz = 14150000u; r.fwd = 0.3f; r.up = 1.0f; r.deaf_lo = 14005000u; r.deaf_hi = 14400000u;
+    rise_run(&s, &r, &pc, 0, 1);
+    CHECK(sws_running(&s) && s.sweeps > 1 && unread_of(&s) == 35, "live, one point read: goes on (%d unread)", unread_of(&s));
     /* a meter that fails, or a protection that holds the power: no step up */
     rig_reset(&r); r.res_hz = 14150000u; r.fwd = NAN; r.up = 1.5f;
     rise_run(&s, &r, &pc, 13, 0);
@@ -798,12 +810,12 @@ static void test_rise(void)
     }
     /* sweep-power-2: over the lowest step the SWR trip ends it, what was swept kept; at the lowest step no trip comes, and
      * one still latched from before changes nothing */
-    for (int up = 0; up < 2; up++) {
-        rig_reset(&r); r.res_hz = 14150000u; r.fwd = up ? 0.01f : 0.4f; r.up = 1.5f;
+    for (int up = 0; up < 3; up++) {   /* 2: at step 2, the first over the lowest */
+        rig_reset(&r); r.res_hz = 14150000u; r.fwd = up == 2 ? 0.2f : up ? 0.01f : 0.4f; r.up = 1.5f;
         c.points = 36;
         sws_init(&s); sws_start(&s, &c, &p);
         while (sws_running(&s) && s.idx < 20) tick(&s, &r);
-        CHECK(sws_running(&s) && r.rise == (up ? 8 : 0), "at step %d", r.rise + 1);
+        CHECK(sws_running(&s) && r.rise == (up == 2 ? 1 : up ? 8 : 0), "at step %d", r.rise + 1);
         r.in.tripped = TXPR_VSWR_HIGH;
         if (up) r.keyed = 0;                 /* txprotect unkeyed it */
         const sws_out_t o = tick(&s, &r);
