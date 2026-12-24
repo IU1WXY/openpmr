@@ -151,7 +151,11 @@ static void t_hash(void)
 {
     fresh(); ports[0].link.hello = ports[1].link.hello = true;
     CHECK(dl_hash_start(&dl_hash, 12, 0, writes) == 0, "hash: starts"); dl_hash_port = 1; dl_hash_seq = 7;
+    oprxa_set(&rxa, true);
+    P = &ports[1]; dl_hash_port = 0; streams_off(); dl_hash_port = 1; tune_stops = 0;
+    CHECK(rxa.on, "sound: Bluetooth's session ending leaves the cable's");
     P = &ports[0]; streams_off(); CHECK(dl_hash.busy, "hash: the other port's session leaves it");
+    CHECK(!rxa.on && !rxa.want, "sound: the cable's session ending stops the tap");
     CHECK(tune_stops == 1 && tune_port == 0, "tune: a session's end (a new HELLO too, CONTROL behind it or not) stops its own port's");
     P = &ports[1]; dl_hash_port = 0; streams_off(); dl_hash_port = 1; P = &ports[0];
     CHECK(tune_stops == 2 && tune_port == 1, "tune: the other port's, by its own number");
