@@ -1263,6 +1263,10 @@ static void questions(int mode)
         k_alt = (uint8_t)alt; kbd_down(us[i]); prun(300, 1); kb.keys[0] = 0; k_alt = 0; prun(100, 1);
         ends += n_ends == 1; tx_by_it += tx() || ts.ptt_req; kept += waits() || Pmr171UsbKbd_Take(&a);
     }
+    begin(mode, key); plug();                /* ESC stops a program's text under it as well */
+    (void)Pmr171CwText_Send(0, mode == M_CW ? 1 : mode == M_RTTY ? 2 : 3, OPROTO_TS_NOW, (const uint8_t *)"TEST TEST TEST TEST TEST TEST TEST", 34); prun(900, 1);
+    const bool sends = tx(); q_on = n_on = true; kbd_key(KEY_ESCAPE); const int e = off_after(2000, 1);
+    CHECK(sends && !n_on && e >= 0, "%s, the update's notice over a program's text: ESC ends the notice %d and the text (%d ms)", mn[mode], !n_on, e);
     CHECK(ends == n && !tx_by_it && !kept, "%s, the update's notice: %d keys: ended by %d, TX by %d, something kept from %d", mn[mode], n, ends, tx_by_it, kept);
 }
 /* letters typed in receive don't outlive the keyboard or the mode, and never wait where another mode's sender reads them */
