@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const O = require('../oproto.js');
 const U = require('../tuner.js');
 const { Hub } = require('../txstop.js');
@@ -158,4 +159,59 @@ test('the page has one place that starts a tune, the button\'s own click, and a 
   const html = read('index.html');
   assert.match(html, /id="tun-go" disabled/);
   assert.match(html, /id="tun-ctl" hidden/);
+});
+
+// tuner-ui.js and txstop.js themselves on a stand-in page and session
+async function page(caps2) {
+  const target = o => { const on = {}; return Object.assign(o, { addEventListener(t, f) { (on[t] = on[t] || []).push(f); },
+    fire(t, e) { (on[t] || []).forEach(f => f(Object.assign({ preventDefault() {}, stopPropagation() {} }, e))); } }); };
+  const byId = {}, sent = [], fns = {};
+  const document = target({ hidden: false, getElementById: id => byId[id] || (byId[id] = target({ textContent: '', dataset: {}, hidden: false, disabled: false, checked: false })) });
+  const window = target({ Oproto: O, OprotoTuner: U });
+  const ctx = vm.createContext({ window, document, setTimeout: () => ({ unref() {} }), clearTimeout() {} });
+  for (const f of ['txstop.js', 'tuner-ui.js']) vm.runInContext(read(f), ctx);
+  let seq = 40;
+  const s = { connected: true, access: O.Access.CONTROL, has: () => true, has2: c => !!(caps2 & c), tuner: null, tunerSeq: -1,
+    on(t, f) { fns[t] = f; }, send(type, f) { sent.push([type, f.action]); return ++seq; }, request: () => Promise.reject(new Error('no menu here')) };
+  await window.pmrViews.connected(s);
+  // Esc as app.js wires it: the keys of txstop.js on the one stop
+  window.PmrTxStop.keys(document, byId['tun-go'], { stop: () => window.pmrTxStop.stop(), stopFirst() {} });
+  return { $: document.getElementById, document, window, sent, state(f, q) { s.tunerSeq = q; fns.tuner(f); }, tune() { this.$('tun-go').fire('click'); this.state(TS(2), seq); } };
+}
+
+test('hiding or closing the page stops the tune it started, and only that one', async () => {
+  const p = await page(O.Cap2.TUNE);
+  p.tune();
+  assert.deepEqual(p.sent, [START]);
+  p.document.fire('visibilitychange');
+  assert.deepEqual(p.sent, [START], 'shown again: nothing sent');
+  p.document.hidden = true;
+  p.document.fire('visibilitychange');
+  assert.deepEqual(p.sent, [START, STOP], 'hidden');
+  p.document.hidden = false;
+  p.state(TS(0, 8), 200);
+  p.tune();
+  p.window.fire('pagehide');
+  assert.deepEqual(p.sent, [START, STOP, START, STOP], 'closed');
+  const q = await page(O.Cap2.TUNE);
+  q.state(TS(2), 7);   // the radio's own key, or another client
+  q.document.hidden = true;
+  q.document.fire('visibilitychange');
+  q.window.fire('pagehide');
+  assert.deepEqual(q.sent, []);
+});
+
+test('Esc, the one Stop and the section\'s own Stop end a tune, on a radio that takes TUNER_CTL', async () => {
+  for (const stop of [p => p.document.fire('keydown', { key: 'Escape' }), p => p.window.pmrTxStop.stop(), p => p.$('tun-stop').fire('click')]) {
+    const p = await page(O.Cap2.TUNE);
+    p.state(TS(2), 7);   // whoever started it
+    assert.equal(p.window.pmrTxStop.label(), 'Tuning. Stop');
+    stop(p);
+    assert.deepEqual(p.sent, [STOP]);
+  }
+  const old = await page(0);
+  old.state(TS(2), 7);
+  assert.equal(old.window.pmrTxStop.label(), 'Tuning. Stop at the radio');
+  old.document.fire('keydown', { key: 'Escape' });
+  assert.deepEqual(old.sent, []);
 });
