@@ -263,6 +263,20 @@ test('a message that comes before the list with its last frame reads whole once 
   say('js8list', { slot: 10, sub: 0, flags: O.FT8_LAST, lines: [FRAME] });
   assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND']);
 });
+test('a message the app finds damaged is marked and offers to ask again, though the radio could not check it', () => {
+  const p = wordsPage();
+  p.open('digital/js8'); p.window.OprotoJs8Words = WORDS; p.scripts[0].onload();
+  const hear = (slot, cmd) => {
+    [[1, 'Vk64E+GGOqa0'], [2, FRAME.text]].forEach(([bits, text], i) => p.say('js8list', { slot: slot + i, sub: 0, flags: O.FT8_LAST, lines: [Object.assign({}, FRAME, { bits, text })] }));
+    p.say('js8msg', msg({ sub: 0, slot, hz: 1000, cmd, from: 'K1ABC', text: 'GOOD EVENING FROM ?' }));
+  };
+  hear(20, 17);   // INFO has no check characters
+  hear(30, 9);    // MSG: its last three aren't those of its text
+  const [info, mail] = items(p, 'js8-traffic');
+  assert.ok(!has(info, 'lost') && !/damaged/.test(info.textContent), info.textContent);
+  assert.ok(has(mail, 'lost') && /Incomplete or damaged/.test(mail.textContent) && /Ask again/.test(mail.textContent), mail.textContent);
+  assert.match(mail.textContent, /FROM NEWFOUNDLAND/);
+});
 test('the word list loading never puts an older SITREP\'s status over a newer one\'s', () => {
   const p = wordsPage(), status = () => { const st = heardRows(p)[0].children[4]; return [st.children[0].className, st.children[1]]; };
   p.open('digital/ft8');
