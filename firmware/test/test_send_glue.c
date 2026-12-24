@@ -1151,6 +1151,7 @@ int main(void)
     test_ft8();
     test_panel_ft8();
     test_ft8_contacts();
+    test_ft8_beside();
     test_ft8_late_line();
     test_js8();
     test_js8_replace();

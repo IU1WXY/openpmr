@@ -72,12 +72,13 @@ static double gauss(void) { return sqrt(-2.0 * log(uni())) * cos(6.2831853071795
 
 /* a slot at 12 kHz: noise, and the texts at snr dB */
 static float air[15 * 12000], one[15 * 12000];
+static uint32_t lead = 500;            /* ms into the slot */
 static void clear_air(void) { for (int i = 0; i < 15 * 12000; i++) air[i] = (float)(0.02 * gauss()); }
 static void add_air(enum fx_mode m, const char *text, float hz, double snr)
 {
     static struct fx_tx t;
     const uint32_t n = fx_period_ms(m) * 12u;
-    CHECK(fx_tx_prepare(&t, m, text, hz, 12000, 500) == 0, "%s encodes", text);
+    CHECK(fx_tx_prepare(&t, m, text, hz, 12000, lead) == 0, "%s encodes", text);
     memset(one, 0, sizeof one);
     fx_tx_fill(&t, one, n);
     const float amp = (float)(0.02 * sqrt(2.0 * pow(10.0, snr / 10.0) * 2500.0 / 6000.0));
@@ -318,6 +319,54 @@ static void test_full(void)
     shut(e);
 }
 
+/* a slot's first pass, all a reply can wait for: the lines in it, and the candidates it read */
+static int first_pass(struct fx *e, enum fx_mode m, uint32_t *cands)
+{
+    const uint32_t per = fx_period_ms(m);
+    for (uint32_t t = 0; t < per; t += 20) {
+        fx_feed(e, air + t * 12u, 240, 1000 * (int64_t)per + t);
+        while (fx_poll(e, 1000 * (int64_t)per + t, NULL) & FX_EV_DECODE)
+            if (fx_decode_step(e, 1) == FX_DECODE_PART) {
+                struct fx_stats s;
+                int n;
+                fx_stats(e, &s);
+                *cands = s.cands;
+                (void)fx_list(e, &n);
+                return n;
+            }
+    }
+    return -1;
+}
+/* two stations that overlap are both in the first pass, and it doesn't read all that a line taken out leaves behind */
+static void test_beside(void)
+{
+    uint32_t cands = 0;
+    for (int m = 0; m < 2; m++) {
+        int both = 0, n;
+        for (int i = 0; i < 8; i++) {
+            struct fx *const e = open_mode((enum fx_mode)m, 0, 0);
+            clear_air();
+            lead = 380;
+            add_air((enum fx_mode)m, "VE1ABC K1ABC FN42", 700.0f + 200.0f * (float)i, 0.0);
+            lead = 500;
+            add_air((enum fx_mode)m, "CQ N0XYZ EN37", 700.0f + 200.0f * (float)i + (i & 1 ? 30.0f : 20.0f), i & 1 ? 3.0 : 0.0);
+            both += first_pass(e, (enum fx_mode)m, &cands) == 2;
+            shut(e);
+        }
+        CHECK(both >= 7, "%s: two that overlap, both in the first pass: %d of 8", m ? "FT4" : "FT8", both);
+        struct fx *const e = open_mode((enum fx_mode)m, 0, 0);
+        clear_air();
+        for (int i = 0; i < 24; i++) {
+            char t[FX_TEXT_LEN];
+            snprintf(t, sizeof t, "CQ K1A%c%c FN42", 'A' + i / 26, 'A' + i % 26);
+            add_air((enum fx_mode)m, t, 300.0f + 95.0f * (float)i, (double)(i * 7 % 13));
+        }
+        n = first_pass(e, (enum fx_mode)m, &cands);
+        CHECK(n == 24 && cands <= 60, "%s, 24 stations: %d in the first pass, %u candidates read", m ? "FT4" : "FT8", n, (unsigned)cands);
+        shut(e);
+    }
+}
+
 int main(void)
 {
     CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK, "arena");
@@ -328,6 +377,7 @@ int main(void)
     test_range();
     test_places();
     test_full();
+    test_beside();
     printf("test_fxdec: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

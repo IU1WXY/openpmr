@@ -19,6 +19,8 @@
 #define TAPS2 5                      /* the second filter's length, in its own steps */
 #define NEAR_HZ 60.0f                /* a subtraction changes what is this close */
 #define NEAR4_HZ 250.0f              /* FT4: a strong one's spill in the map hides one further off */
+#define BESIDE 8                     /* of 21 (FT4: 16) Costas tones the strongest in the map: read in the first pass, a line taken out over it or not */
+#define FEW   16                     /* and this many others, less one for each line taken out */
 #define BANDS 8                      /* parts of a piece of the map, for the noise */
 #define JOINTS 6                     /* readings against the carrier */
 #define AMP_W 5                      /* quarter symbols each side in the carrier's smoothing */
@@ -76,6 +78,7 @@ struct fxd {
     float *line;
     float cut_lo[64], cut_hi[64];    /* what was subtracted in the pass before and in this one, Hz */
     int ncut0, ncut;
+    int low;                         /* candidates with fewer right than BESIDE read after a subtraction, in the first pass */
     float floor[2 * BANDS];          /* the noise of a tone and symbol, along the band */
     int a0;                          /* the candidate's start, in kept samples */
     float noise;                     /* a tone's noise power, one symbol */
@@ -911,7 +914,7 @@ COLD enum fxd_rc fxd_step(struct fxd *d)
         d->state = S_CAND;
         d->ci = 0;
         d->end0 = d->at / FXD_BLOCK * FXD_BLOCK - d->s0;          /* the next pass looks at what this one lacked */
-        d->ncut0 = d->ncut = 0;
+        d->ncut0 = d->ncut = d->low = 0;
         return FXD_MORE;
     case S_CAND: {
         if (d->ci >= d->nc) {
@@ -922,8 +925,11 @@ COLD enum fxd_rc fxd_step(struct fxd *d)
         }
         const struct cand *c = &d->cand[d->ci];
         const float tone_hz = (float)FXD_RATE / (float)d->n, lo = 0.5f * (float)c->bin * tone_hz;
-        /* the audio here is not what the search saw any more: the next pass looks again */
-        if (d->pass + 1 < d->c.passes && changed(d, 0, d->ncut, lo, lo + (float)d->nt * tone_hz, 0.0f)) return next_cand(d);
+        /* the audio here is not what the search saw any more: the next pass looks again. Our reply waits for the first one
+         * alone, so that one reads it now: all where enough Costas tones stood out, as a station's do close beside the one
+         * taken out, and in a quiet band the strongest few others. Most of the rest are what that one left behind */
+        if (d->pass + 1 < d->c.passes && changed(d, 0, d->ncut, lo, lo + (float)d->nt * tone_hz, 0.0f)
+            && (d->pass || (c->right < BESIDE && d->low++ >= FEW - d->ncut))) return next_cand(d);
         d->cnt.cands++;
         d->a0 = c->lag * d->hop;
         memset(w->cd, 0, sizeof w->cd);

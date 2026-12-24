@@ -281,6 +281,41 @@ static void test_ft8_contacts(void)
         }
 }
 
+/* a partner with another station sending close beside, in their slots: only the first pass's lines are in time for our next
+ * send, so it must hear both. Our CQ, their grid, our report, R-10, our RR73, 73: no send twice */
+static float air_by_hz, air_by_amp, air_p_hz, air_p_amp;
+static int air_beside(int64_t slot, int n, struct air_sig *s)
+{
+    if (!(slot & 1) || !n) return 0;
+    const char c = air_sent[n - 1];
+    s[0] = (struct air_sig){ c == 'C' ? "VE1ABC K1ABC FN42" : c == 'R' ? "VE1ABC K1ABC R-10" : "VE1ABC K1ABC 73", air_p_hz, 440, air_p_amp };
+    s[1] = (struct air_sig){ "CQ N0XYZ EN37", air_p_hz + air_by_hz, 560, air_p_amp * air_by_amp };
+    return 2;
+}
+static void test_ft8_beside(void)
+{
+    static const struct { float hz, amp; const char *name; } T[] = { { 20.0f, 1.0f, "20 Hz beside, as strong" }, { 30.0f, 1.41f, "30 Hz beside, 3 dB stronger" } };
+    for (int ft4 = 0; ft4 < 2; ft4++) {
+        int done = 0;
+        for (unsigned i = 0; i < sizeof T / sizeof *T; i++)
+            for (int k = 0; k < 6; k++) {
+                air_rs = 88172645463325252ull + (uint64_t)k;
+                const int64_t s = air_open(ft4);
+                air_by_hz = T[i].hz; air_by_amp = T[i].amp; air_p_hz = 1410.0f + 53.0f * (float)k; air_p_amp = 0.004f + 0.001f * (float)k;
+                air_script = air_beside;
+                CHECK(ft8_cq() == 0, "CQ taken");
+                air_until(s + 7, 0);
+                const bool ok = !strcmp(air_sent, "CR7") && air_state() == FXS_DONE && !air_lates;
+                if (!ok) printf("  %s, a station %s, contact %d: sent %s\n", ft4 ? "FT4" : "FT8", T[i].name, k, air_sent);
+                done += ok;
+                if (ft8_run() != FXR_IDLE) (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+                pass(1000);
+            }
+        /* FT4: one in some twenty such pairs shows no trace of the partner in the first search */
+        CHECK(done >= (ft4 ? 11 : 12), "%s, a station close beside: %d of 12 contacts done with no send twice", ft4 ? "FT4" : "FT8", done);
+    }
+}
+
 /* a caller 16 dB under another station: heard by the second pass, after the first lines were told */
 static int air_under(int64_t slot, int n, struct air_sig *s)
 {
