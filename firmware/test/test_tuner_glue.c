@@ -718,6 +718,38 @@ int main(void)
     ts.txrx_mode = TRX_MODE_RX;
     for (unsigned i = 0; i < 200u; i++) tick();
     CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "that TX over: the ended tune doesn't come back");
+    /* review-app-next-1, finding 1: a start waits for its tick; a TX that comes up before that tick (a PTT, or
+     * UHSDR's own TUNE carrier) drops it, and the tune never keys by itself after that TX's unkey */
+    for (unsigned k = 0; k < 2u; k++) {
+        reset(0);
+        pmr171_tuner_on = 1;
+        tick();
+        (void)Pmr171Tuner_Key(1);
+        CHECK(start_req && !pend_start, "the TUNE key's start waits for its tick");
+        ts.txrx_mode = TRX_MODE_TX;
+        ts.tune = k != 0u;
+        now_ms += 10u;
+        const char *const said = Pmr171Tuner_Tick(now_ms);
+        CHECK(said && !strcmp(said, tun_result_text(TUN_RES_PTT)), "a TX before the start's tick: the PTT's message");
+        CHECK(!start_req && !Pmr171Tuner_Busy() && end_res_now(NULL, NULL) == TUN_RES_PTT, "a TX before the start's tick: the start dropped, ended as PTT");
+        for (unsigned i = 0; i < 300u; i++) tick();
+        CHECK(ts.txrx_mode == TRX_MODE_TX && ts.tune == (k != 0u), "that TX goes on as it was");
+        ts.txrx_mode = TRX_MODE_RX;
+        ts.tune = 0;
+        for (unsigned i = 0; i < 500u; i++) tick();
+        CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "that TX over: the tune doesn't key by itself");
+    }
+    /* auto tune's start has no such wait (its own tick starts it), and a TX that comes up while its relays are being
+     * set drops it the same way */
+    auto_reset(TXSW_BY_LINE);
+    auto_tx(3.0f, 6u);
+    CHECK(auto_unkey() && pend_start && !start_req && keyups == 0u, "auto tune's start pending after the unkey");
+    keyup_by = TXSW_BY_CAT;
+    auto_tx(3.0f, 300u);
+    CHECK(!Pmr171Tuner_Busy() && !ts.tune && ts.txrx_mode == TRX_MODE_TX, "a TX before auto tune's key-up: its start dropped");
+    ts.txrx_mode = TRX_MODE_RX;
+    for (unsigned i = 0; i < 500u; i++) tick();
+    CHECK(keyups == 0u && !Pmr171Tuner_Busy() && !auto_pend, "that TX over: auto tune doesn't key by itself");
     /* the dit paddle pressed in a tune's gap, before its CW is up: PTT */
     reset(0);
     pmr171_tuner_on = 1;
