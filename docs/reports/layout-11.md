@@ -11,7 +11,7 @@ Releases to 1.0-beta1-test.13 keep settings and key slots in sectors 10-11. "Nev
 | Path | What happens with an image past sector 9 |
 |---|---|
 | The running firmware (`Pmr171Update_SerialBegin`) | Refused (reason 6) while a page is there, or can't be read, and the firmware doesn't have the new store in use: `fw_room_why` |
-| The radio's writer, handed over by the firmware | The same, by the store's header. A writer from before this branch stops at sector 9 by itself |
+| The radio's writer, handed over by the firmware | The same, for every UPDATE_BEGIN: the firmware says in the hand-off block whether its store is in use, and the writer looks at the header too. A writer from before this branch stops at sector 9 by itself |
 | Its rescue updater | Refused whenever a page is there or can't be read, moved or not: no firmware has looked at the store. An image in sector 9 always goes |
 | Web and desktop app, `pmr171 fw update` | Refused without HELLO_ACK bit 31 (writer takes 1-11), and without bit 30 (new store in use); nothing is sent. The updater has no bit 30: there the radio's own look decides |
 | App, "make a stick" | Asks first |
@@ -19,7 +19,7 @@ Releases to 1.0-beta1-test.13 keep settings and key slots in sectors 10-11. "Nev
 | The stock's own updater, from a stick | Can't check. The first start that moves the channels says, until a key: "SETTINGS, KEYS LOST / CHECK TX LOCK, USE BACKUP" |
 | The chip's USB updater (`dfu.js`) | Stops at sector 9, as before |
 | `run.py flash-boot-test` | Refuses, also for a `--from` file whose settings never moved |
-| `run.py restore-app` | Refuses, until `save-store --span 10-13` has a copy of the same 10-11. `--keep-10-11` writes 1-9 only |
+| `run.py restore-app` | Refuses, until `save-store --span 10-13` has a copy of the same 10-11. `--keep-10-11` writes 1-9 only. Settings that moved: an old page in 10-11 is left there, or needs the copy first when the backup goes on into 10 |
 
 The migration reads the old pages again (#300 had dropped it): a page counts only in a sector the image doesn't reach (`_ebank2` in the linker script). So an image that ends in sector 9 still moves them. #300's layout tag is gone: the size decides.
 
@@ -40,9 +40,9 @@ The release notes must say, for the first image past sector 9: a radio on 1.0-be
 - First to move once 10-11 open: `fdv_cb_words` (43,624 B), the packed FreeDV 700D codebooks, read only by the main loop, which unpacks them into RAM. By subtraction, not a build: bank 1 114,312 B free, sectors 8-11 226,760 B.
 
 ## Tests
-- On the content of 400fe9cb9: `test_fwwriter` 8,872 checks, `test_fwprog` 203, `test_fwrescue` 753, `test_uikeys` 13,665, `test_uiapps` 68,865, `test_fwupdate_glue`, `test_serupd`, `test_streams_glue`, `test_oproto`: 0 failed. `test_chan_glue` 31/31, `test_flash_store` 55/55. Layout negative tests 36/36, make-update 16/16, release-files 12/12, the app's update tests 77, `pmr171` update and protocol tests 76, the stick tool's 20 (compiled on their own with a finished check's libraries, not through `cargo test`).
-- `test_run.py`: the restore, image, write-failure and session-count tests pass. The whole file has not been run to its end: a first run at 640658ff6 showed one failure in its first quarter, a fourth test that counts sessions, corrected in 400fe9cb9, and was stopped for it.
-- Before the review, at 9a2a95135 (its report has the detail): flash written by test.12's and batch 7's own code moved with 0 bad, `node --test web/test/*.test.js` 826 pass, the firmware built.
+- On 020fccaff: `test_fwwriter` 8,873 checks, `test_fwprog` 368, `test_fwrescue` 756, `test_helloack_glue` and its receive-only build 80 each, `test_uiapps` 68,865, `test_cplload_glue` 5,558, `test_fwupdate_glue`, `test_serupd`, `test_oproto`, `test_restart_glue`: 0 failed. `test_chan_glue` 35/35, `test_fault` 22/22, `test_flash_store` 55/55. The app's update, stick and stock tests 137, `pmr171` update and protocol tests 79, the restore and write tests of `test_run.py` 92 of its 478. The ARM syntax check since 89e582922: 0 errors.
+- The firmware built with the content of 3e2656654 before it was committed (the queue lists it as 263e31066 with 17 files changed): text 1,099,816 B. The build of the head is in the queue.
+- The whole of `test_run.py`: 475 passed at 89e582922, not run whole since. Before the second review's fixes: layout negative tests 36/36, make-update 16/16, release-files 12/12, the stick tool's 20.
 
 ## A radio must still show
 1. This build by stick over test.13: settings, keys and channels moved.
@@ -70,5 +70,19 @@ Different from the review's words:
 - 11 needed one more change: a copy of 1-11 read in the updater would have passed as startable with 10-11 blank. `backupVerdict` now says no when sector 9 is full to its end and 10-11 are blank. `pmr171 fw backup` gives no such verdict.
 - Tests changed: `test_chan_glue`'s "an older build's cut copy" had channels and no settings page, which no release leaves, so the new note came up; the page was added. Four `test_run.py` tests count sessions, and `restore-app` has one more; it is checked and left out of the count. No assertion was dropped.
 
+## The second review's fixes (24 Dec)
+89e582922 was reviewed. The fixes were undone one piece at a time, 23 pieces, and a test failed for each. `PAST_9` stays off.
+- 1 (2af85a0e8, 844d6741f): plain `restore-app` on a radio whose settings moved leaves the old page in 10-11 and says so, so 1.0-beta1-test.13 still starts with it. When the backup itself goes past sector 9, it stops until `save-store` has a copy, then says that such a build starts on defaults until `restore-store --from` that copy.
+- 2 (9a6d65c30): the app and `pmr171` write a backup with nothing in 10-11 as 1-9 (1,179,648 bytes). Both sizes are read.
+- 3 (263e31066): `batch-10-next` (cf399f547) merged, three conflicts, both capability words kept; `test_helloack_glue` checks bit 31.
+- 4 (3e2656654): the writer had taken "not a rescue" for "the store is in use". The hand-off block now carries `store_in_use`, read after the save, whatever the image; the default is no. `test_fwprog` sends the second BEGIN at the start, in the erase, while receiving, after a lost link and in a rescue.
+- 5 (9a6d65c30, d08e85fe7): an update the updater refuses is marked so, also after a reload, and the page then takes another file beside "Continue the update". The backup from before the first write stays the one to keep.
+- 6 (9a6d65c30): a picked copy with only part of a firmware is refused, in the app and in `pmr171 fw update`. One whose last 32 bytes of sector 9 happen to be 0xFF can't be told from a whole one.
+- 8 (9a6d65c30): the app's ordinary update refuses a file past sector 9 with no model mark, as the stock V3.7.7 file, and names the page "Go back to the stock firmware". A smaller unmarked file is asked about, as before.
+
+Tests changed: "the backup reads sectors 1-11" in `serial-update.test.js` now has data in sector 10 and a second case with none, since the size with none is what changed. 020fccaff compares firmware bytes without printing them.
+
+Not done, outside this job: findings 7, 9, 10 and 11; `pmr171 fw update` still only asks about the stock V3.7.7 file; `make-update.py` takes a partial 1-9 copy; erasing 10-11 right after sector 1, which would shorten finding 5's window.
+
 ## Next
-Three steps wait for a free machine and run by themselves, `~/.cache/tmp/layout-11-fix/runs.txt`: the ARM syntax check, the whole of `test_run.py`, then the `fw` line in the build queue. Not run: `cargo test` as a whole, the panel simulator. Then the next review, on 0e0b71d8a..HEAD.
+The queued build, then the next review, on 89e582922..HEAD.
