@@ -23,8 +23,12 @@
 #define BACK_RUN 2.0f
 #define BACK_SIZE 0.15f                 /* a symbol under this share of the size before the end is no sign of it */
 #define BACK_OPEN 0.76f
-#define BACK_WAIT 96u                   /* symbols after the end: 3 s at PSK31 */
-#define START_LEVEL 0.85f               /* where a signal started, by the same sum: a character from before it is noise's */
+#define BACK_RATE 0.005f                /* its timing, a sample at a time: 25 symbols */
+#define BACK_WAIT 64u                   /* symbols after the end: 2 s at PSK31 */
+/* after a station this clean, shares under GAP_LEVEL on average until it is back are the wait for the next one, not a fade */
+#define GAP_AFTER 0.95f
+#define GAP_LEVEL 0.80f
+#define START_LEVEL 0.80f               /* where a signal started, by the same sum: a character from before it is noise's */
 #define RELEASE 4u                      /* characters printed in one go: as many as four symbols can bring, and more */
 /* the best path: how late it is read, and what a rarer thing costs, in clear bits */
 #define LOOK_BACK 32u                   /* bits: 1 s at PSK31 */
@@ -49,6 +53,7 @@ static float TAP[PSKRX_TAPS];
 static float TURN[PSKRX_FFT / 2u][2];   /* the FFT's turns: cos and -sin of half a circle's 128 parts */
 static uint8_t LEN[256];                /* each varicode's bits, 12 at most, and 16 times its cost: 0 none, 1 printed, 2 other */
 
+static const float C8[8] = { 1.0f, 0.70710678f, 0.0f, -0.70710678f, -1.0f, -0.70710678f, 0.0f, 0.70710678f };   /* an eighth of a turn a step */
 static float rate(const struct pskrx *d) { return (float)TEXTRX_FS / (float)d->dec; }
 static void tune(struct pskrx *d, float f)
 {
@@ -56,20 +61,45 @@ static void tune(struct pskrx *d, float f)
     if (f < d->f0 - PSKRX_AFC_SPAN) f = d->f0 - PSKRX_AFC_SPAN;
     d->f = f;
     textrx_nco_set(&d->nco, f, (float)TEXTRX_FS);
-    textrx_nco_set(&d->back, 2.0f * (f - d->f0), rate(d));
+    textrx_nco_set(&d->back, f - d->f0, rate(d));
+    textrx_nco_set(&d->fwd, d->f0 - f, rate(d));
+}
+
+#define GO_BACK 896u                    /* samples the decoder goes back, at most */
+#define PAST 20u                        /* samples after a station's end, or what the filter still holds of it would set the timing of a weaker one */
+#define TIME_NEAR 0.38f                 /* the cosine of 1.5 samples of 8 */
+#define TIME_CLEAR 0.12f                /* a block's own timing counts from this share of its power */
+#define SURE_TIME 0.85f                 /* symbols cleaner than this are read at the right place */
+#define FAR(from) (d->wr - (from) > GO_BACK ? d->wr - GO_BACK : (from) + PAST > d->wr ? d->wr : (from) + PAST)
+/* a timing, its share of the power e over least, that is not the one read at */
+static bool other(const struct pskrx *d, float i, float q, float e, float least)
+{
+    const float m = sqrtf(i * i + q * q);
+    return m > least * e && i * C8[d->slot] + q * C8[(d->slot + 6u) & 7u] < TIME_NEAR * m;
+}
+
+/* the decoder starts afresh at sample at of the ring: what it held of the signal before is forgotten */
+static void afresh(struct pskrx *d, uint32_t at)
+{
+    d->rd = at; d->ph = (uint8_t)(at & 7u); d->since = 0; d->step = 0;
+    d->ti = d->tq = d->pi = d->pq = d->lev = d->ri = d->rq = 0.0f;
+    memset(d->hi, 0, sizeof d->hi); memset(d->hq, 0, sizeof d->hq);
+    d->q = 0.64f;                       /* as in noise, so a short first over opens it in time */
+    d->gone = d->seen = 0.0f; d->live = d->over = d->held = false; d->wn = 0;
+    d->born = d->from = d->done = d->end = d->sure = d->n;
 }
 
 void pskrx_set_freq(struct pskrx *d, float hz)
 {
-    d->f0 = hz; d->zn = 0; d->work = 0; d->pwr = 0.0f; d->blocks = 0;
+    d->f0 = hz; d->zn = 0; d->work = 0; d->blocks = 0;
     tune(d, hz);
+    d->old = d->zat = d->wr; afresh(d, d->wr);
 }
 
 void pskrx_init(struct pskrx *d, float hz, textrx_char_cb out, void *user)
 {
     memset(d, 0, sizeof *d);
     d->out = out; d->user = user;
-    d->q = 0.64f;                       /* as in noise, so a short first over opens it in time */
     d->dec = PSKRX_DEC;
     pskrx_set_freq(d, hz);
     if (TAP[0] == 0.0f) for (unsigned c = 0; c < 256u; c++) {
@@ -135,7 +165,7 @@ static void print(struct pskrx *d, uint32_t n, uint32_t old)
         if (p <= old && k < sizeof c) { at[k] = p; c[k++] = h; }
         p -= (LEN[h] & 15u) + 2u;
     }
-    d->done = old;
+    if ((int32_t)(old - d->done) > 0) d->done = old;              /* a flush has printed further than this already */
     if (!d->over) d->sure = d->end + END_BITS;
     while (k) {
         const uint32_t e = at[--k], l = (LEN[c[k]] & 15u) + 2u; const bool in = (int32_t)(e - d->end) <= (int32_t)END_BITS;
@@ -183,6 +213,14 @@ static void bit_step(struct pskrx *d)
 #undef X
 #undef S
 
+/* the characters the signal was there for, up to bit old, printed now */
+static void out_with(struct pskrx *d, uint32_t old)
+{
+    if (d->n <= 16u + LOOK_BACK) return;
+    if ((int32_t)(old - d->n) >= 0) old = d->n - 1u;
+    do print(d, d->n - 1u, old); while (d->wn && (int16_t)(d->wat[d->w0] - (uint16_t)d->sure) <= 0);
+}
+
 static void symbol(struct pskrx *d, float yi, float yq)
 {
     const float di = yi * d->pi + yq * d->pq, dq = yq * d->pi - yi * d->pq, mag = sqrtf(di * di + dq * dq) + 1e-30f;
@@ -191,6 +229,7 @@ static void symbol(struct pskrx *d, float yi, float yq)
     /* has the signal gone? q takes 2 s to say so; this takes less than a character waits, so noise's are not printed */
     const float is = fabsf(di), share = is / mag;
     d->clean[d->n % PSKRX_CLEAN] = (uint8_t)(255.0f * share);
+    if (d->live && !d->over && d->gone <= 0.0f) { if (d->held) d->old = d->rd; }
     if (!d->live) {
         d->seen = fmaxf(0.0f, d->seen + share - START_LEVEL);
         if (d->seen <= 0.0f) d->from = d->n;
@@ -199,17 +238,30 @@ static void symbol(struct pskrx *d, float yi, float yq)
         const float part = share > 0.9f ? share : is / fmaxf(mag, END_SIZE * d->lev + 1e-30f);
         d->gone += END_LEVEL * d->part - part;
         d->part += Q_RATE * (part - d->part);
-        if (d->gone <= 0.0f) { d->gone = 0.0f; d->end = d->n; }
-        else if (d->gone > END_RUN || !pskrx_dcd(d)) { d->over = true; d->q = fminf(d->q, END_AGAIN); d->was = BACK_SIZE * d->lev; d->seen = 0.0f; }
+        if (d->gone <= 0.0f) { d->gone = 0.0f; d->end = d->n; d->qend = d->q; }
+        else if (d->gone > END_RUN || !pskrx_dcd(d)) { d->over = true; d->q0 = d->qend; d->q = fminf(d->q, END_AGAIN); d->was = BACK_SIZE * d->lev; d->seen = d->sum = d->sum0 = d->fi = d->fq = d->fe = 0.0f; d->back0 = d->zone = d->n; }
     } else {
         d->seen = fmaxf(0.0f, d->seen + (mag > d->was ? share : 0.0f) - BACK_LEVEL);
-        if (d->seen > BACK_RUN || d->q > BACK_OPEN) { d->over = false; d->gone = 0.0f; d->end = d->n; d->q = fmaxf(d->q, 0.8f); }
-        else if (d->n - d->end > BACK_WAIT) { d->over = d->live = false; d->wn = 0; d->seen = 0.0f; d->from = d->n; }
+        d->sum += share;
+        if (d->n - d->zone < 4u) d->fi = d->fq = d->fe = 0.0f;    /* the filter still holds the last one */
+        if (d->seen <= 0.0f) { d->back0 = d->n; d->sum0 = d->sum; }
+        if (d->seen > BACK_RUN || d->q > BACK_OPEN) {
+            /* a clean station does not come back half clear, or with its symbols elsewhere: this is another, read from the end on */
+            if ((d->q0 > GAP_AFTER && d->seen <= BACK_RUN) || (d->held && other(d, d->fi, d->fq, d->fe, TIME_CLEAR))) {
+                const uint32_t at = d->rd - PSKRX_SPS * (d->n - d->end);
+                out_with(d, d->end + END_BITS); afresh(d, FAR(at));
+                return;
+            }
+            if (d->q0 > GAP_AFTER && d->sum0 < GAP_LEVEL * (float)(d->back0 - d->zone)) {   /* the last letters of the one before, then the next one's from its start */
+                out_with(d, d->end + END_BITS); d->wn = 0; d->from = d->back0;
+            }
+            d->over = false; d->gone = 0.0f; d->end = d->n; d->q = fmaxf(d->q, 0.8f); }
+        else if (d->n - d->end > BACK_WAIT) { d->over = d->live = d->held = false; d->wn = 0; d->from = d->back0; }
     }
     /* far under a symbol's size, as after silence or at the very first, the steps below would take many seconds */
     if (mag > 1e6f * d->lev) d->lev = 0.25f * mag;
     /* a strong signal that fades fast is followed down, or its last characters are too small beside the costs */
-    d->lev += (d->n < 20u || (d->q > SURE && mag < d->lev) ? 0.2f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n ? 0.0f : mag)) - d->lev);
+    d->lev += (d->n - d->born < 20u || (d->q > SURE && mag < d->lev) ? 0.2f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n != d->born ? 0.0f : mag)) - d->lev);
     /* what the signal still turns a symbol, the data's half turns doubled away: a slow loop takes it out */
     d->ri += TURN_RATE * ((di * di - dq * dq) / mag - d->ri); d->rq += TURN_RATE * (2.0f * di * dq / mag - d->rq);
     if ((d->n & 7u) == 0u) {
@@ -226,6 +278,9 @@ static void symbol(struct pskrx *d, float yi, float yq)
  * the tuning, unless what is being read is it */
 #define PART 32u                        /* butterflies a call */
 #define LINES 16u                       /* lines a call */
+#define NEAR 1.5f                       /* bins from the line at which a signal not read yet is tuned to afresh */
+#define HERE 3.0f                       /* a block's own line, over the mean */
+#define LOADS 64u                       /* samples a call */
 static uint8_t rev(uint8_t b)
 {
     b = (uint8_t)(b >> 4 | b << 4); b = (uint8_t)((b & 0xCCu) >> 2 | (b & 0x33u) << 2);
@@ -243,35 +298,38 @@ static void fft_part(float (*z)[2], unsigned part)
         if (++g == each) { g = 0; j++; }
     }
 }
-static void search(struct pskrx *d, float i, float q)
+static void search(struct pskrx *d)
 {
-    const float a = i * i - q * q, b = 2.0f * i * q;
-    float *in = d->z[d->fill][d->zn];
-    in[0] = a * d->back.c - b * d->back.s; in[1] = a * d->back.s + b * d->back.c;
-    d->pwr += a * a + b * b;
-    if (++d->zn >= PSKRX_FFT) { d->zn = 0; d->fill ^= 1u; d->all = d->pwr * (float)PSKRX_FFT + 1e-30f; d->pwr = 0.0f; d->work = 1; return; }
-    if (!d->work || d->step) return;                              /* a step of the characters is enough for one call */
-    float (*z)[2] = d->z[d->fill ^ 1u];
-    const unsigned part = d->work++ - 1u, ffts = 8u * 128u / PART;
+    float (*z)[2] = d->z;
+    if (d->work <= PSKRX_FFT / LOADS) {                           /* the block out of the ring, squared, and its timing */
+        if (d->work == 1u) d->all = d->bi = d->bq = d->be = 0.0f;
+        const uint32_t at = (d->work++ - 1u) * LOADS;
+        for (uint32_t k = at; k < at + LOADS; k++) {
+            const uint32_t n = d->zat + k; const float i = d->r[n % PSKRX_RING][0], q = d->r[n % PSKRX_RING][1];
+            const float a = i * i - q * q, b = 2.0f * i * q, e = i * i + q * q;
+            z[k][0] = a; z[k][1] = b; d->all += (float)PSKRX_FFT * e * e; d->be += e; d->bi += e * C8[n & 7u]; d->bq += e * C8[(n + 6u) & 7u];
+        }
+        return;
+    }
+    const unsigned part = d->work++ - 1u - PSKRX_FFT / LOADS, ffts = 8u * 128u / PART;
     if (part < ffts) { fft_part(z, part); return; }
     const float hz = 0.5f * rate(d) / (float)PSKRX_FFT;           /* a bin, of the signal's own offset */
     int half = (int)(PSKRX_AFC_SPAN / hz + 0.5f);
     if (half > (int)PSKRX_BINS / 2 - 1) half = (int)PSKRX_BINS / 2 - 1;
-    if (part == ffts) { if (d->blocks < 3u) d->blocks++; d->sum = 0.0f; d->most = 0; }
+    if (part == ffts) { if (d->blocks < 3u) d->blocks++; d->bins = 0.0f; d->most = 0; }
     const float g = 1.0f / (float)d->blocks;
     #define Z(m) z[rev((uint8_t)(m))]
     int m = (int)((part - ffts) * LINES) - half, to = m + (int)LINES;
-    float mean = d->sum; int top = d->most;
+    float mean = d->bins; int top = d->most;
     for (; m < to && m <= half; m++) {                            /* a Hann window, as sums of neighbours */
         const float *z0 = Z(m), *z1 = Z(m - 1), *z2 = Z(m + 1);
         const float r = z0[0] - 0.5f * (z1[0] + z2[0]), t = z0[1] - 0.5f * (z1[1] + z2[1]);
         float *p = &d->pw[m + half];
-        *p += g * ((r * r + t * t) * (float)PSKRX_FFT / d->all - *p);
+        *p += g * ((r * r + t * t) * (float)PSKRX_FFT / (d->all + 1e-30f) - *p);
         mean += *p;
         if (*p > d->pw[top + half]) top = m;
     }
-    #undef Z
-    d->sum = mean; d->most = (int16_t)top;
+    d->bins = mean; d->most = (int16_t)top;
     if (m <= half) return;
     d->work = 0;
     mean /= (float)(2 * half + 1);
@@ -281,20 +339,35 @@ static void search(struct pskrx *d, float i, float q)
     float f = (float)top;
     if (top > -half && top < half) { const float l = d->pw[top + half - 1], u = d->pw[top + half + 1]; f += 0.5f * (l - u) / (l - 2.0f * pk + u - 1e-30f); }
     f = d->f0 + f * hz;
-    if (fabsf(f - d->f) < 5.0f * hz) return;                      /* the loop in symbol() has it */
+    const bool reads = d->live && !d->over;
+    /* the line is in this block too, not only in those before it */
+    const float *z0 = Z(top), *z1 = Z(top - 1), *z2 = Z(top + 1), r = z0[0] - 0.5f * (z1[0] + z2[0]), t = z0[1] - 0.5f * (z1[1] + z2[1]);
+    const bool here = (r * r + t * t) * (float)PSKRX_FFT > HERE * mean * (d->all + 1e-30f);
+    if (fabsf(f - d->f) < (d->live || !here ? 5.0f : NEAR) * hz) {                            /* the loop in symbol() has it */
+        /* unless another station's symbols fall between the last one's: this block's timing against the decoder's, whose filter
+         * is 7.5 samples late */
+        const float c = 0.92387953f, g = 0.38268343f;
+        if (other(d, d->bi * c - d->bq * g, d->bq * c + d->bi * g, d->be, TIME_CLEAR)) { if (here && (!reads || (d->q < SURE_TIME && d->n - d->born > PSKRX_BACK))) { out_with(d, d->n - 1u); afresh(d, FAR(d->old)); } }
+        else if (reads) d->held = true;
+        return;
+    }
     int at = (int)lrintf((d->f - d->f0) / hz);
     if (at > half) at = half;
     if (at < -half) at = -half;
     if (pskrx_dcd(d) && d->pw[at + half] > 0.5f * pk) return;
-    tune(d, f); d->ri = d->rq = 0.0f;                             /* key: afc */
+    /* a signal 15.6 Hz off reads as a clean one, its bits the other way, until the search has seen it: gone back over whole */
+    if (d->held && here) out_with(d, d->n - 1u);                                  /* the last letters of the station before */
+    tune(d, f);
+    if (here) afresh(d, FAR(d->old)); else d->ri = d->rq = 0.0f;                                  /* key: afc */
 }
 
-/* one sample at 250 Hz */
-static void slow(struct pskrx *d, float i, float q)
+/* the next sample of the ring, 250 a second */
+static void slow(struct pskrx *d)
 {
     if (d->step) bit_step(d);           /* done by the sixth sample after its bit: the next is not earlier */
-    textrx_nco_step(&d->back);
-    search(d, i, q);
+    const float ri = d->r[d->rd % PSKRX_RING][0], rq = d->r[d->rd % PSKRX_RING][1], i = ri * d->fwd.c - rq * d->fwd.s, q = ri * d->fwd.s + rq * d->fwd.c;
+    d->rd++;
+    textrx_nco_step(&d->fwd);
     /* the matched filter */
     d->hi[d->hp] = i; d->hq[d->hp] = q;
     d->hp = (uint8_t)((d->hp + 1u) % PSKRX_TAPS);
@@ -304,9 +377,9 @@ static void slow(struct pskrx *d, float i, float q)
         yi += TAP[n] * d->hi[k]; yq += TAP[n] * d->hq[k];
     }
     /* timing: the symbol's middle is where the energy peaks (PSK31 dips to nothing at a turn), averaged over about a second */
-    static const float C8[8] = { 1.0f, 0.70710678f, 0.0f, -0.70710678f, -1.0f, -0.70710678f, 0.0f, 0.70710678f };
     const float e = yi * yi + yq * yq;
     d->ti += TIME_RATE / 8.0f * (e * C8[d->ph] - d->ti); d->tq += TIME_RATE / 8.0f * (e * C8[(d->ph + 6u) & 7u] - d->tq);
+    if (d->over) { d->fi += BACK_RATE * (e * C8[d->ph] - d->fi); d->fq += BACK_RATE * (e * C8[(d->ph + 6u) & 7u] - d->fq); d->fe += BACK_RATE * (e - d->fe); }
     if (d->since < 255u) d->since++;
     if (d->ph == d->slot && d->since >= 6u) {
         symbol(d, yi, yq);
@@ -318,12 +391,24 @@ static void slow(struct pskrx *d, float i, float q)
     d->ph = (uint8_t)((d->ph + 1u) % PSKRX_SPS);
 }
 
+/* a turn of the work, every 8 samples of 12 kHz: a part of the search, and the decoder's next samples. One is due every sixth
+ * turn at PSK31; one a turn when it has gone back, so it catches up in under a second */
+static void turn(struct pskrx *d)
+{
+    if (d->work) search(d);
+    for (unsigned k = 0; k < 1u + 12u / d->dec && d->rd != d->wr; k++) slow(d);
+}
+
 /* what still waits, printed at once: before a transmission */
 void pskrx_flush(struct pskrx *d)
 {
-    if (d->n > 16u + LOOK_BACK) { print(d, d->n - 1u, d->n - 1u); while (d->wn && (int16_t)(d->wat[d->w0] - (uint16_t)d->sure) <= 0) print(d, d->n - 1u, d->n - 1u); }
+    for (unsigned k = 0; k < 5u * PSKRX_SPS && d->rd != d->wr; k++) slow(d);
+    out_with(d, d->n - 1u);
     d->wn = 0;
 }
+
+/* what still waits is dropped, and what was heard is not gone back to: another frequency, or a pause */
+void pskrx_drop(struct pskrx *d) { d->wn = 0; d->old = d->rd = d->wr; d->done = d->n; d->zn = 0; d->work = 0; d->blocks = 0; }
 
 void pskrx_feed(struct pskrx *d, const float *x, size_t n)
 {
@@ -331,6 +416,13 @@ void pskrx_feed(struct pskrx *d, const float *x, size_t n)
         const float a = textrx_sane(x[j]);
         d->ai += a * d->nco.c; d->aq -= a * d->nco.s;
         textrx_nco_step(&d->nco);
-        if (++d->k >= d->dec) { slow(d, d->ai, d->aq); d->ai = d->aq = 0.0f; d->k = 0; }
+        if (++d->k >= d->dec) {
+            float *r = d->r[d->wr++ % PSKRX_RING];
+            r[0] = d->ai * d->back.c - d->aq * d->back.s; r[1] = d->ai * d->back.s + d->aq * d->back.c;
+            textrx_nco_step(&d->back);
+            d->ai = d->aq = 0.0f; d->k = 0;
+            if (++d->zn >= PSKRX_FFT) { d->zn = 0; d->zat = d->wr - PSKRX_FFT; d->work = 1; }
+        }
+        if (++d->tk >= 8u) { d->tk = 0; turn(d); }
     }
 }

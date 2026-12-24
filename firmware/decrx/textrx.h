@@ -12,8 +12,8 @@
 #include <stdint.h>
 
 #define TEXTRX_FS 12000u                /* the audio rate each decoder takes */
-/* a sample no sound makes (not a number, infinite, or over 1e7, whose square's square no longer fits) counts as silence: one would stay in the sums for good */
-static inline float textrx_sane(float x) { return fabsf(x) < 1e7f ? x : 0.0f; }
+/* a sample no sound makes (not a number, infinite, or over 1e6, whose square's square no longer fits) counts as silence: one would stay in the sums for good */
+static inline float textrx_sane(float x) { return fabsf(x) < 1e6f ? x : 0.0f; }
 typedef void (*textrx_char_cb)(void *user, char c);
 
 /* a complex oscillator: a unit phasor turned a step each sample, its length put back every 64 */
@@ -89,6 +89,7 @@ struct rttyrx {
     float hav, lav;                     /* the stronger and the weaker tone, averaged */
     bool sq, over, doubt;               /* squelch open; the signal ended; or it may have been a fade */
     float gone, seen; uint32_t end;     /* how sure it is that the signal has gone, or is back; the tick it went at */
+    float r0, way, way0; uint32_t zone, back0, from;   /* how clear the signal was at its end; the tones' ratio since that was seen, summed, and as far as back0, where it may have come back; none printed that began before from */
     uint8_t wait[RTTYRX_WAIT], wn;      /* the characters read since, while that is in doubt */
     float v[RTTYRX_RING], s[RTTYRX_RING];   /* mark (+) or space (-) of the bit ending at each tick; the best path's score to it */
     uint8_t rest[RTTYRX_RING];          /* the weaker tone over the stronger, 255 for equal */
@@ -100,6 +101,7 @@ struct rttyrx {
 void rttyrx_init(struct rttyrx *d, const struct rttyrx_cfg *cfg, textrx_char_cb out, void *user);
 void rttyrx_feed(struct rttyrx *d, const float *x, size_t n);
 void rttyrx_flush(struct rttyrx *d);            /* print what still waits: before a transmission */
+void rttyrx_drop(struct rttyrx *d);             /* drop it: another frequency, or a pause */
 char rttyrx_baudot(uint8_t code, bool figs);     /* the character, 0 for none (shifts, NUL) */
 /* reverse for the sideband: mark is the higher RF tone, so the higher audio tone in USB (UHSDR had no
  * reverse setting; a station sending reversed is read with reverse flipped) */
@@ -115,6 +117,7 @@ bool rttytx_high(bool mark, bool lsb);
 #define PSKRX_AFC_SPAN 50.0f
 #define PSKRX_FFT 256u                  /* the search's block: 1 s at PSK31 */
 #define PSKRX_BINS 206u                 /* its bins kept: 50 Hz each way */
+#define PSKRX_RING 1024u                /* samples kept to go back over, 8 a symbol: 4.1 s at PSK31 */
 #define PSKRX_BACK 128u                 /* symbols kept to look back over */
 #define PSKRX_CLEAN 64u                 /* symbols whose cleanness is kept: a character's, when it is read */
 #define PSKRX_WAIT 24u                  /* characters that may wait for a signal in doubt: 3 bits each at the least, 64 bits */
@@ -122,19 +125,22 @@ struct pskrx {
     textrx_char_cb out; void *user;
     float f0, f;                        /* the set frequency, the one the AFC holds */
     struct textrx_nco nco;
-    float ai, aq; uint8_t k, dec;       /* dec: 12 kHz samples to one of the 8 a symbol */
+    float ai, aq; uint8_t k, dec, tk;   /* dec: 12 kHz samples to one of the 8 a symbol; tk: to the next turn of the work */
+    /* those samples, turned back to the set frequency, and the decoder's place in them: it goes back when a signal is found */
+    struct textrx_nco back, fwd;
+    float r[PSKRX_RING][2]; uint32_t wr, rd, old;   /* written, decoded; where the last station that the search saw too was heard last */
     float hi[PSKRX_TAPS], hq[PSKRX_TAPS]; uint8_t hp;   /* the matched filter's history */
     /* the search: the squared signal, turned back to the set frequency, a block at a time through an FFT */
-    struct textrx_nco back;
-    float z[2][PSKRX_FFT][2], pw[PSKRX_BINS];   /* the block that fills, the one worked on; each bin's share of the power, averaged over blocks */
-    float pwr, all, sum;                /* the power that has come in, the worked block's; its bins' sum so far */
-    uint16_t zn; int16_t most; uint8_t blocks, fill, work;   /* the largest bin so far; the block that fills; the step of the work, 0 none */
+    float z[PSKRX_FFT][2], pw[PSKRX_BINS];   /* the block worked on; each bin's share of the power, averaged over blocks */
+    float all, bins, bi, bq, be;         /* the block's power, squared; its bins' sum so far; its own timing, and power */
+    uint32_t zat; uint16_t zn; int16_t most; uint8_t blocks, work;   /* where the block starts; samples since; the largest bin so far; the step of the work, 0 none */
     float ti, tq; uint8_t ph, slot, since;   /* timing: where in the symbol the energy peaks; the phase decided at */
     float pi, pq, lev;                  /* the last symbol; the symbols' size, squared */
     float ri, rq;                       /* the turn a symbol the signal still makes, doubled: what is left of the offset */
     float q;                            /* how clean the symbols are: 1 clean, 0.64 noise */
-    /* the turn's share of the size, averaged; how sure it is that the signal has gone, or is back; the least size that says so */
-    float part, gone, seen, was; uint32_t from, end, sure; bool live, over;   /* the symbols a signal started and went at, the one to print up to; there is one; it may have gone */
+    /* the turn's share of the size, averaged; how sure it is that the signal has gone, or is back; the least size that says so;
+     * q at the end, twice; the shares since it was seen, summed, and as far as back0; the timing and power since then */
+    float part, gone, seen, was, qend, q0, sum, sum0, fi, fq, fe; uint32_t born, from, end, sure, zone, back0; bool live, over, held;   /* the symbol the decoder began at, those a signal started and went at, the one to print up to, where its end was seen, and where it may have come back; there is one; it may have gone; the search saw it where it is read */
     uint8_t clean[PSKRX_CLEAN];         /* each symbol's turn along none or a half, 255 all of it */
     uint8_t wait[PSKRX_WAIT], w0, wn; uint16_t wat[PSKRX_WAIT];   /* the characters that wait, a ring; the bit each ended at */
     float x[16], s[PSKRX_BACK];         /* the last bits, 1 (+) or 0 (-), as heard; the best path's score to each */
@@ -149,6 +155,7 @@ void pskrx_set_freq(struct pskrx *d, float hz);
 void pskrx_set_baud(struct pskrx *d, float baud);    /* 31.25 (at init), 62.5 or 125 */
 void pskrx_feed(struct pskrx *d, const float *x, size_t n);
 void pskrx_flush(struct pskrx *d);              /* print what still waits: before a transmission */
+void pskrx_drop(struct pskrx *d);               /* drop it: another frequency, or a pause */
 float pskrx_freq(const struct pskrx *d);
 bool pskrx_dcd(const struct pskrx *d);
 extern const uint16_t pskrx_varicode[256];      /* G3PLX varicode, characters 0-255, MSB first, no trailing zeros */
