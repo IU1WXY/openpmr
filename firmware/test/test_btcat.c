@@ -409,6 +409,26 @@ static void t_lines(void)
         bytes(k, sizeof k); line(l[j]);
         CHECK(!keyed && bt.mic_ok != BT_MIC_ALLOWED, "line %d from the other kind ends the allow and the key-up", j);
     }
+    /* a pause anywhere inside the line, alone or behind an open frame: 20 ms ends a text line, 500 ms a frame */
+    static const uint32_t gap[] = { 5, 19, 20, 25, 499, 500, 600 };
+    for (unsigned i = 0; i < sizeof o / sizeof o[0]; i++)
+        for (int j = 0; j < 4; j++)
+            for (size_t at = 1; at < strlen(l[j]) - 2; at++)
+                for (unsigned g = 0; g < sizeof gap / sizeof gap[0]; g++) {
+                    fresh();
+                    line(l[j | 1]);
+                    frame(CAT_PTT, ZERO, 1); answer(1); frame(CAT_PTT, ZERO, 1);
+                    bytes(o[i].p, o[i].n);
+                    kiss_closed = closed = 0;
+                    bytes((const uint8_t *)l[j], at);
+                    now += gap[g]; pass();
+                    line(l[j] + at);
+                    CHECK(bt.mic_ok != BT_MIC_ALLOWED && !keyed && closed >= 1 && kiss_closed == 1,
+                          "%s, then line %d with %u ms after %u bytes: allowed %d, keyed %d, closed %d", o[i].what, j, (unsigned)gap[g], (unsigned)at,
+                          bt.mic_ok == BT_MIC_ALLOWED, keyed, closed);
+                    now += 25; pass();
+                    CHECK(bt.link == (j & 1), "%s, then line %d with %u ms after %u bytes: the link flag %d", o[i].what, j, (unsigned)gap[g], (unsigned)at, bt.link);
+                }
     /* a hands-free (audio) connection prints nothing: nothing changes */
     fresh();
     line("+SPP_CONNECTED\r\n");

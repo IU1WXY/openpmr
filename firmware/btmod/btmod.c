@@ -279,6 +279,8 @@ static void ready_issue(bt_t *b, uint32_t now)
     }
 }
 
+static void line_done(bt_t *b);
+
 void bt_poll(bt_t *b, uint32_t now)
 {
     if (b->keyed && now - b->t_key >= b->tot_ms)
@@ -297,7 +299,7 @@ void bt_poll(bt_t *b, uint32_t now)
     else if ((b->split == SP_OPROTO || b->split == SP_CAT) && now - b->t_mic >= FRAME_IDLE_MS)
         b->split = SP_IDLE;
     else if (b->split == SP_LINE && now - b->t_mic >= LINE_IDLE_MS)
-        bt_rx(b, (const uint8_t *)"\n", 1, now);
+        line_done(b);          /* the text only: link_scan's place in a line stays */
 
     if (b->sub & WAITING) {
         const int timed_out = now - b->t_cmd >= BT_REPLY_MS;
@@ -464,6 +466,7 @@ static void link_scan(bt_t *b, uint8_t c)
             bt_mic_drop(b);
             b->link = link_lines[i].link;
             b->ended = 1;
+            b->line_n = 0;     /* read: after a pause in it, line_done would take "CONNECTED" out of a DISCONNECTED */
         }
 }
 
