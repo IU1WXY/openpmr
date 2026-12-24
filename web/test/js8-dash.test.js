@@ -238,6 +238,7 @@ const wordsPage = () => {
   };
   p.open = v => { p.document.body.dataset.view = v; say('js8ctl', { mode: 1, offset_ms: 0 }); };   // it ticks, as the page does 4 times a second
   p.texts = () => items(p, 'js8-traffic').map(txt);
+  p.say = say;
   p.scripts = p.document.head.children;
   return p;
 };
@@ -253,6 +254,14 @@ test('the word list loads when the JS8 page first opens; messages already there 
   assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND']);
   p.hear(11);
   assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND', 'GOOD EVENING FROM NEWFOUNDLAND']);
+});
+test('a message that comes before the list with its last frame reads whole once that list is here', () => {
+  const p = wordsPage(), say = p.say;
+  p.open('digital/js8'); p.window.OprotoJs8Words = WORDS; p.scripts[0].onload();
+  say('js8msg', msg({ sub: 0, slot: 10, hz: 1000, text: 'GOOD EVENING FROM ?' }));
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM ?'], 'the radio says it as soon as it is read');
+  say('js8list', { slot: 10, sub: 0, flags: O.FT8_LAST, lines: [FRAME] });
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND']);
 });
 test('the word list loading never puts an older SITREP\'s status over a newer one\'s', () => {
   const p = wordsPage(), status = () => { const st = heardRows(p)[0].children[4]; return [st.children[0].className, st.children[1]]; };

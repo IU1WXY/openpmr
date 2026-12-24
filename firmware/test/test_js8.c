@@ -791,6 +791,49 @@ static void test_checked(bool show)
     CHECK(n > 0 && done == 1 && !m.lost && !strncmp(m.text, "THE THE", 7) && strlen(m.text) >= strlen(t) - 12, "%zu characters: %d frames, '%s' damaged %d", strlen(t), n, m.text, m.lost);
 }
 
+/* the frames of made-up crowds and what this joiner makes of them, for the app's joiner: web/test/fixtures/js8-joins.json */
+static void joins_json(void)
+{
+    static const char *const W[4] = { "MEET AT THE CLUB AT NINE", "STAY AWAY FROM THE ROAD TODAY", "BRING THE TRUCK 1945 28", "SOLAR POWER IS READY" };
+    static const char *const how[4] = { "VE1ABC MSG", "VE1ABC INFO", "@ALLCALL MSG", "VE1ABC" };
+    printf("[");
+    for (int q = 0; q < 24; q++) {
+        const enum js8_sub sub = (enum js8_sub)(q % 4);
+        const int per = 86400000 / (int)js8_sub(sub)->period_ms, base = q % 5 ? 700 : per - 3, n = 3 + q % 3;
+        struct js8_join j; js8_join_init(&j); j.sub = (uint8_t)sub;
+        static struct { struct js8_air a[16]; int n, slot, hz, dt, drift; } s[6];
+        for (int k = 0; k < n; k++) {
+            char call[JS8_CALL_LEN], text[JS8_TEXT_LEN];
+            snprintf(call, sizeof call, "K%dA%cC", k, 'A' + q);
+            snprintf(text, sizeof text, "%s %s", how[rnd() % 4], W[rnd() % 4]);
+            s[k].n = js8_build(sub, call, "FN20", text, s[k].a, 16);
+            s[k].slot = (int)(rnd() % 3); s[k].hz = k && rnd() % 3 ? s[k - 1].hz + 3 + (int)(rnd() % 8) : 400 + (int)(rnd() % 2200);
+            s[k].dt = rnd() % 4 ? 0 : 20; s[k].drift = (int)(rnd() % 3) - 1;
+        }
+        char msgs[6000]; size_t L = 0;
+        struct js8_msg m;
+        printf("%s\n{\"sub\":%d,\"slots\":[", q ? "," : "", sub);
+        for (int i = 0; i < 20; i++) {
+            printf("%s[%d", i ? "," : "", (base + i) % per);
+            for (int o = 0; o < 2 * n; o++) {
+                const int k = i & 1 ? o % n : n - 1 - o % n, f = i - s[k].slot;
+                if (o < n && f >= 0 && f < s[k].n && rnd() % 100 >= (q & 1 ? 15u : 0u)) {
+                    const struct js8_rx x = { .hz = (uint16_t)(s[k].hz + s[k].drift * f), .dt_cs = (int16_t)(s[k].dt + (int)(rnd() % 5) - 2), .slot = base + i, .snr = -5 };
+                    struct js8_frame fr;
+                    if (js8_frame_unpack(&s[k].a[f], &fr)) continue;
+                    printf(",[\"%s\",%d,%d,%d]", s[k].a[f].text, s[k].a[f].i3, x.hz, x.dt_cs);
+                    if (js8_join_add(&j, &fr, &x, &m) != 1) continue;
+                } else if (o < n || !js8_join_late(&j, base + i, &m)) continue;
+                L += (size_t)snprintf(msgs + L, sizeof msgs - L, "%s[%d,%d,%d,%d,\"%s\",\"%s\",%d]", L ? "," : "", i, (int)(m.slot % per), m.hz, m.lost, m.from, m.text, m.cmd < 0 ? 255 : m.cmd);
+            }
+            printf("]");
+        }
+        printf("],\"msgs\":[%s]}", msgs);
+        msgs[0] = 0;
+    }
+    printf("]\n");
+}
+
 /* sec-fixes-1: whom the automatic replies answer, and whom HEARING names */
 static void test_reply_to(void)
 {
@@ -1583,6 +1626,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); test_checked(false); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--checked")) { test_checked(true); return 0; }   /* our frames, for msg_ref read */
+    if (argc > 1 && !strcmp(argv[1], "--joins")) { joins_json(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--between")) { test_between_grid(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--near")) { test_near_stations(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
