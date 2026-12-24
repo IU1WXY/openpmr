@@ -110,14 +110,14 @@ void pskrx_init(struct pskrx *d, float hz, textrx_char_cb out, void *user)
     d->out = out; d->user = user;
     d->dec = PSKRX_DEC;
     pskrx_set_freq(d, hz);
-    if (TAP[0] == 0.0f) for (unsigned c = 0; c < 256u; c++) {
+    if (TAP[0] != 0.0f) return;                                   /* the tables, once */
+    for (unsigned c = 0; c < 256u; c++) {
         uint8_t l = (c >= 'a' && c <= 'z') || c == ' ' ? 0u : (c >= ' ' && c < 127) || c == '\n' || c == '\r' ? 16u : 32u;
         for (uint16_t v = pskrx_varicode[c]; v; v >>= 1) l++;
         LEN[c] = l;
     }
-    if (TAP[0] == 0.0f) for (unsigned k = 0; k < PSKRX_FFT / 2u; k++) { const float a = 3.14159265f * 2.0f / (float)PSKRX_FFT * (float)k; TURN[k][0] = cosf(a); TURN[k][1] = -sinf(a); }
-    if (TAP[0] == 0.0f)
-        for (unsigned n = 0; n < PSKRX_TAPS; n++) { const float s = sinf(3.14159265f * ((float)n + 0.5f) / (float)PSKRX_TAPS); TAP[n] = s * s; }
+    for (unsigned k = 0; k < PSKRX_FFT / 2u; k++) { const float a = 3.14159265f * 2.0f / (float)PSKRX_FFT * (float)k; TURN[k][0] = cosf(a); TURN[k][1] = -sinf(a); }
+    for (unsigned n = 0; n < PSKRX_TAPS; n++) { const float s = sinf(3.14159265f * ((float)n + 0.5f) / (float)PSKRX_TAPS); TAP[n] = s * s; }
 }
 
 void pskrx_set_baud(struct pskrx *d, float baud)
@@ -324,6 +324,13 @@ static void fft_part(float (*z)[2], unsigned part)
         if (++g == each) { g = 0; j++; }
     }
 }
+/* a line's power, through a Hann window, as sums of neighbours */
+__attribute__((noinline)) static float line(float (*z)[2], int m)
+{
+    const float *z0 = z[rev((uint8_t)m)], *z1 = z[rev((uint8_t)(m - 1))], *z2 = z[rev((uint8_t)(m + 1))];
+    const float r = z0[0] - 0.5f * (z1[0] + z2[0]), t = z0[1] - 0.5f * (z1[1] + z2[1]);
+    return r * r + t * t;
+}
 static void search(struct pskrx *d)
 {
     float (*z)[2] = d->z;
@@ -344,14 +351,11 @@ static void search(struct pskrx *d)
     if (half > (int)PSKRX_BINS / 2 - 1) half = (int)PSKRX_BINS / 2 - 1;
     if (part == ffts) { if (d->blocks < 3u) d->blocks++; d->bins = 0.0f; d->most = 0; }
     const float g = 1.0f / (float)d->blocks;
-    #define Z(m) z[rev((uint8_t)(m))]
     int m = (int)((part - ffts) * LINES) - half, to = m + (int)LINES;
     float mean = d->bins; int top = d->most;
-    for (; m < to && m <= half; m++) {                            /* a Hann window, as sums of neighbours */
-        const float *z0 = Z(m), *z1 = Z(m - 1), *z2 = Z(m + 1);
-        const float r = z0[0] - 0.5f * (z1[0] + z2[0]), t = z0[1] - 0.5f * (z1[1] + z2[1]);
+    for (; m < to && m <= half; m++) {
         float *p = &d->pw[m + half];
-        *p += g * ((r * r + t * t) * (float)PSKRX_FFT / (d->all + 1e-30f) - *p);
+        *p += g * (line(z, m) * (float)PSKRX_FFT / (d->all + 1e-30f) - *p);
         mean += *p;
         if (*p > d->pw[top + half]) top = m;
     }
@@ -367,8 +371,7 @@ static void search(struct pskrx *d)
     f = d->f0 + f * hz;
     const bool reads = d->live && !d->over;
     /* the line is in this block too, not only in those before it */
-    const float *z0 = Z(top), *z1 = Z(top - 1), *z2 = Z(top + 1), r = z0[0] - 0.5f * (z1[0] + z2[0]), t = z0[1] - 0.5f * (z1[1] + z2[1]);
-    const bool here = (r * r + t * t) * (float)PSKRX_FFT > HERE * mean * (d->all + 1e-30f);
+    const bool here = line(z, top) * (float)PSKRX_FFT > HERE * mean * (d->all + 1e-30f);
     if (fabsf(f - d->f) < (d->live || !here ? 5.0f : NEAR) * hz) {                            /* the loop in symbol() has it */
         /* unless another station's symbols fall between the last one's: this block's timing against the decoder's, whose filter
          * is 7.5 samples late: half a sample early, of 8 */
@@ -399,7 +402,7 @@ static void slow(struct pskrx *d)
     if (d->step) bit_step(d);           /* done by the sixth sample after its bit: the next is not earlier */
     const float ri = d->r[d->rd % PSKRX_RING][0], rq = d->r[d->rd % PSKRX_RING][1], i = ri * d->fwd.c - rq * d->fwd.s, q = ri * d->fwd.s + rq * d->fwd.c;
     d->rd++;
-    textrx_nco_step(&d->fwd);
+    textrx_nco_turn(&d->fwd);
     /* the matched filter */
     d->hi[d->hp] = i; d->hq[d->hp] = q;
     d->hp = (uint8_t)((d->hp + 1u) % PSKRX_TAPS);
@@ -458,7 +461,7 @@ void pskrx_feed(struct pskrx *d, const float *x, size_t n)
         if (++d->k >= d->dec) {
             float *r = d->r[d->wr++ % PSKRX_RING];
             r[0] = d->ai * d->back.c - d->aq * d->back.s; r[1] = d->ai * d->back.s + d->aq * d->back.c;
-            textrx_nco_step(&d->back);
+            textrx_nco_turn(&d->back);
             d->ai = d->ni; d->aq = d->nq; d->ni = d->nq = 0.0f; d->k = 0;
             if (++d->zn >= PSKRX_FFT) { d->zn = 0; d->zat = d->wr - PSKRX_FFT; d->work = 1; }
         }

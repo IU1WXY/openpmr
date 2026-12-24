@@ -181,7 +181,7 @@ void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
         d->k = 0;
         const float i = d->ai, q = d->aq, c = d->tone.c, s = d->tone.s;
         d->ai = d->aq = 0.0f;
-        textrx_nco_step(&d->tone);
+        textrx_nco_turn(&d->tone);
         d->t[0] += i * c - q * s; d->t[1] += i * s + q * c;       /* mark: up from -shift/2 */
         d->t[2] += i * c + q * s; d->t[3] += q * c - i * s;       /* space: down from +shift/2 */
         if (++d->dk < d->dec) continue;

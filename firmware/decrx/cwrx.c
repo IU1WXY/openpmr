@@ -10,24 +10,25 @@ void textrx_nco_set(struct textrx_nco *o, float hz, float fs)
     if (o->c == 0.0f && o->s == 0.0f) { o->c = 1.0f; o->s = 0.0f; }
 }
 
-static const struct { char el[8]; char txt[5]; } MORSE[] = {
-    {".-", "A"}, {"-...", "B"}, {"-.-.", "C"}, {"-..", "D"}, {".", "E"}, {"..-.", "F"}, {"--.", "G"},
-    {"....", "H"}, {"..", "I"}, {".---", "J"}, {"-.-", "K"}, {".-..", "L"}, {"--", "M"}, {"-.", "N"},
-    {"---", "O"}, {".--.", "P"}, {"--.-", "Q"}, {".-.", "R"}, {"...", "S"}, {"-", "T"}, {"..-", "U"},
-    {"...-", "V"}, {".--", "W"}, {"-..-", "X"}, {"-.--", "Y"}, {"--..", "Z"},
-    {"-----", "0"}, {".----", "1"}, {"..---", "2"}, {"...--", "3"}, {"....-", "4"},
-    {".....", "5"}, {"-....", "6"}, {"--...", "7"}, {"---..", "8"}, {"----.", "9"},
-    {".-.-.-", "."}, {"--..--", ","}, {"..--..", "?"}, {"-..-.", "/"}, {"-...-", "="}, {".-.-.", "+"},
-    {"-....-", "-"}, {"-.--.", "("}, {"-.--.-", ")"}, {".----.", "'"}, {"---...", ":"}, {"-.-.-.", ";"},
-    {".-..-.", "\""}, {".--.-.", "@"}, {"-.-.--", "!"}, {"...-.-", "<SK>"}, {".-...", "<AS>"},
+/* a character's elements as bits: a 1, then 0 for '.', 1 for '-', the first sent the highest */
+static const struct { uint8_t el; char txt[2]; } MORSE[] = {
+    { 0x05, "A" }, { 0x18, "B" }, { 0x1A, "C" }, { 0x0C, "D" }, { 0x02, "E" }, { 0x12, "F" }, { 0x0E, "G" }, { 0x10, "H" }, { 0x04, "I" },
+    { 0x17, "J" }, { 0x0D, "K" }, { 0x14, "L" }, { 0x07, "M" }, { 0x06, "N" }, { 0x0F, "O" }, { 0x16, "P" }, { 0x1D, "Q" }, { 0x0A, "R" },
+    { 0x08, "S" }, { 0x03, "T" }, { 0x09, "U" }, { 0x11, "V" }, { 0x0B, "W" }, { 0x19, "X" }, { 0x1B, "Y" }, { 0x1C, "Z" }, { 0x3F, "0" },
+    { 0x2F, "1" }, { 0x27, "2" }, { 0x23, "3" }, { 0x21, "4" }, { 0x20, "5" }, { 0x30, "6" }, { 0x38, "7" }, { 0x3C, "8" }, { 0x3E, "9" },
+    { 0x55, "." }, { 0x73, "," }, { 0x4C, "?" }, { 0x32, "/" }, { 0x31, "=" }, { 0x2A, "+" }, { 0x61, "-" }, { 0x36, "(" }, { 0x6D, ")" },
+    { 0x5E, "'" }, { 0x78, ":" }, { 0x6A, ";" }, { 0x52, "\"" }, { 0x5A, "@" }, { 0x6B, "!" },
 };
 
 const char *cwrx_lookup(const char *el)
 {
-    for (size_t i = 0; i < sizeof MORSE / sizeof MORSE[0]; i++)
-        if (strcmp(MORSE[i].el, el) == 0) return MORSE[i].txt;
-    return NULL;
+    unsigned c = 1;
+    for (; *el; el++) { if (c > 127u) return NULL; c = c << 1 | (*el == '-'); }
+    for (size_t i = 0; i < sizeof MORSE / sizeof MORSE[0]; i++) if (MORSE[i].el == c) return MORSE[i].txt;
+    return c == 0x45u ? "<SK>" : c == 0x28u ? "<AS>" : NULL;
 }
+
+__attribute__((noinline)) void textrx_nco_turn(struct textrx_nco *o) { textrx_nco_step(o); }
 
 void cwrx_set_pitch(struct cwrx *d, float pitch_hz) { textrx_nco_set(&d->nco, pitch_hz, (float)TEXTRX_FS); }
 
