@@ -1,6 +1,6 @@
 # OpenPMR 1.0-beta1-test.13
 
-Open firmware for the Guohetec PMR-171, with a companion app that controls and updates the radio over its USB-C cable (Linux today). This is a test build. The last firmware was test.11: test.12 was the Linux app alone, so these notes list what changed in the radio since test.11. [CHANGELOG.md](../../CHANGELOG.md) has the longer list, and [the manual](../manual/README.md) explains the screens and settings.
+Open firmware for the Guohetec PMR-171, with a companion app that controls and updates the radio over its USB-C cable (Linux, and Windows to try). This is a test build. The last firmware was test.11: test.12 was the Linux app alone, so these notes list what changed in the radio since test.11. [CHANGELOG.md](../../CHANGELOG.md) has the longer list, and [the manual](../manual/README.md) explains the screens and settings.
 
 Much of this has been tested on a computer only. "Tried on a radio" below lists what has been seen on one.
 
@@ -8,6 +8,7 @@ It runs on the PMR-171 only. The TBR-119 and Q900 don't have their tables yet.
 
 ## Read this before you update
 
+- Update from test.11 or test.12: there, any Bluetooth device in range can control the radio without pairing. Until you update, keep TX lock on, which stops it from transmitting.
 - Write your settings down first. If you go back to test.11 later, expect it to start from its defaults, because this build stores more settings than test.11 can read. That comes from the code, not from trying it.
 - Low steps can give more power than before. On 160, 80, 40, 20 and 17 m the radio no longer goes below the lowest step its own tuner can work with: step 8 on 160 m, 9 on 80 m, 14 on 40 and 20 m, 13 on 17 m. Those gave 4.3 to 6.3 W on my meter on 16 Dec 2026. If you had step 5 set, you now transmit at the higher one. To go down to step 1 again, turn on Low power (press PA for the Power panel, or Settings › Transmit). This applies to a PMR-171 with board variant 2 on power range 0, the one I measured. If the Power panel offers steps up to 30 outside FM, yours is variant 2. Other radios still go down to step 1.
 - Power range 1 now reaches full power. Before, it stopped rising at step 12. A step from 13 to 25 that you set on such a radio, or saved in a channel, gives far more at the first key-up: in FM on 40 m my outside meter read 1.8 W at step 12 and 23 W at step 25.
@@ -105,6 +106,7 @@ Most of this needs this build's app, not test.12's.
 
 - A new layout for windows wider than a phone: the radio's screen and front panel at the top, and pages for FT8 and FT4, JS8, the text modes, CW and pictures. One button stops what you send from the app.
 - Your logger, WSJT-X, JS8Call or fldigi can use the radio through the app. In its settings, tick "Let other programs on this computer use the radio", then pick Hamlib's NET rigctl (model 2) on port 4532 in the other program. It covers frequency, mode, PTT, power, SWR and the S-meter, and doesn't switch split or the VFO. [Set-up](../rigctld.md).
+- Windows installers (`OpenPMR_0.1.0_x64-setup.exe`, or the `.msi`), made by GitHub from the same source. They aren't signed, so expect a warning from Windows. Nobody has tried them on Windows yet: tell me what you see.
 - "Make an update stick", in the Linux desktop app, formats a USB stick and writes the firmware file to it. It asks before it formats. It hasn't been tried with a real stick.
 - Before you install OpenPMR for the first time, the web app can save a radio's stock settings and all 1000 channels to a file. It can also put the channels and region back later.
 - The app lists the tuner's saved matches and can clear them.
@@ -136,14 +138,19 @@ Most of this needs this build's app, not test.12's.
 On my radio, receive only, this exact build, 24 Dec 2026:
 
 - It went on over the USB cable in 40 s, restarted and kept its settings.
-- FT8 decoded 52 messages on 40 m in 5 minutes before dawn, and none on 20 m.
-- JS8 decoded one message on 40 m in 25 minutes. JS8Call's own decoder, given 20 of those minutes as recorded from the radio, found the same one and no other.
+- Around dawn, FT8 decoded 85 messages on 40 m and 6 on 20 m, in 5 minutes each. JS8 heard none on 40 m in 5 minutes.
 - Control over USB passed every check, by CAT, the app's link and Hamlib: 126 frequencies set and read back, every mode, VFO and split, power step, levels, RIT and XIT, 600 commands sent fast, bad frames, and 10 minutes of meter readings with no gap over 0.6 s.
 - The sideband was right for each band and mode, set by a program or by hand, and a side picked by hand was still there after a restart. The channel list opened and closed, also with the dial moved under it.
 - The receiver still heard normally after all of it.
 
+On my radio, transmitting, this exact build, 24 Dec 2026:
+
+- On 28.4 MHz, with TX lock off and the 10 m and 6 m setting off, nothing keyed: not from the app's link, and not by CAT, its TUNE command included. I haven't tried 6 m on the radio. That refusal is tested on a computer only.
+- One key-up of 3 s in FM on 40 m, at step 1 with Low power on, started and ended when told to.
+
 On my radio, receive only, earlier builds:
 
+- 24 Dec 2026, this build before the 10 m and 6 m setting went in: the same checks passed. JS8 decoded one message on 40 m in 25 minutes. JS8Call's own decoder, given 20 of those minutes as recorded from the radio, found the same one and no other.
 - 23 Dec 2026, an image with all of this build's changes: it installed and kept its settings over a restart. In 5 minutes each, FT8 decoded 421 messages on 20 m and 287 on 40 m. JS8 decoded 6 messages on 40 m in 5 minutes. Control over USB passed every check, by CAT, the app's link and Hamlib: frequency, mode, VFO and split, power step, levels, RIT and XIT, bad frames, and 10 minutes of meter readings with no gap over 0.6 s.
 - 23 Dec 2026, an image from the day before: after deliberate crashes it opened its updater by itself and took new firmware over USB.
 - 22 Dec 2026, builds before that: channels came back in their saved modes. FT8 decoded 107 messages on 40 m in just over 2 minutes. JS8 decoded 10 messages in 10 minutes and listed 36 of 39 slots.

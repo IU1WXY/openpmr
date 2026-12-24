@@ -7,7 +7,7 @@ There is one app page, `web/`, and it comes two ways: opened in your browser fro
 | Web app, in Chrome, Chromium or Edge | built. Its start-up error in test.10 was fixed in test.11. Whether test.11's web app was run on a radio is not known. The pages are tested against the demo radio and in a stand-in page. |
 | Web app in Firefox 151 or later | built; untested |
 | Desktop app on Linux (`.deb`, AppImage) | works. Connecting, the "allow control?" question and control were seen on a radio, and so was the update from it (6 and 7 Dec 2026). Its other pages are built, not seen. |
-| Desktop app on Windows | later. The build isn't scheduled, and the Windows start script has not been tried. |
+| Desktop app on Windows (`-setup.exe`, `.msi`) | to try. Built by GitHub from the same source and not signed, so expect a warning from Windows. Not tried on Windows yet, and neither is the Windows start script. |
 | Desktop app on Mac | later. Last priority; nothing is built or signed. |
 | Safari, iPhone, iPad, Firefox on Android | later. These browsers have no Web Serial. The plan is for them to reach the radio through a LAN page the radio serves, which is not built. |
 | Android app | later |
