@@ -220,7 +220,7 @@ test('backup: FLASH_READ sector by sector, the blank sectors skipped, a startabl
   const saved = [];
   r.upd.o.save = rec => saved.push(rec);
   const rec = await r.upd.backup();
-  assert.deepEqual(rec.bytes, r.radio.flash);
+  assert.ok(Buffer.compare(rec.bytes, r.radio.flash) === 0, 'the same bytes');
   assert.ok(rec.bootable);
   assert.equal(saved.length, 1);
   assert.ok(r.radio.reads.every(off => off < 4 * SECTOR), 'only sectors 1-4 read');
@@ -233,7 +233,7 @@ test('backup with bit 28 when the running app says no sector is held: all 9 read
   await r.open();
   r.radio.held = () => 0;
   const rec = await r.upd.backup();
-  assert.deepEqual(rec.bytes, r.radio.flash);
+  assert.ok(Buffer.compare(rec.bytes, r.radio.flash) === 0, 'the same bytes');
   assert.ok(Math.max(...r.radio.reads) >= 8 * SECTOR, 'sector 9 read too');
 });
 
@@ -242,7 +242,7 @@ test('backup without bit 28: FLASH_READ answered, so no ROM updater; all 9 secto
   await r.open();
   assert.equal(await S.canRead(r.session()), true);
   const rec = await r.upd.backup();
-  assert.deepEqual(rec.bytes, r.radio.flash);
+  assert.ok(Buffer.compare(rec.bytes, r.radio.flash) === 0, 'the same bytes');
   assert.ok(Math.max(...r.radio.reads) >= 8 * SECTOR);
   const old = rig({ caps: 0, noRead: true });
   await old.open();
@@ -266,7 +266,7 @@ test('write over USB: the confirm, a window of 16, chunks in order, vectors last
   const r = await backedUp({ newRelease: 'OpenPMR 1.1' });
   const steps = new Set();
   const out = await r.upd.write(NEW, p => steps.add(p.step), { release: 'OpenPMR 1.1' });
-  assert.deepEqual(written(r), NEW);
+  assert.ok(Buffer.compare(written(r), NEW) === 0, 'the flash as wanted');
   assert.equal(out.release, 'OpenPMR 1.1'); assert.ok(out.matches); assert.equal(out.checked, 'page');
   assert.ok(r.radio.maxInflight > 4 && r.radio.maxInflight <= 16, 'window ' + r.radio.maxInflight);
   assert.deepEqual(r.radio.offsets, r.radio.offsets.slice().sort((a, b) => a - b));
@@ -279,7 +279,7 @@ test('write over USB: the confirm, a window of 16, chunks in order, vectors last
 test('write over Bluetooth: a window of 4, the link stays up, HELLO again to the writer and to the new firmware', async () => {
   const r = await backedUp({ bluetooth: true });
   const out = await r.upd.write(NEW, null, {});
-  assert.deepEqual(written(r), NEW);
+  assert.ok(Buffer.compare(written(r), NEW) === 0, 'the flash as wanted');
   assert.ok(r.radio.maxInflight <= 4 && r.radio.maxInflight >= 2, 'window ' + r.radio.maxInflight);
   assert.ok(r.radio.hellos >= 3);
   assert.equal(out.release, 'OpenPMR 1.1');
@@ -294,7 +294,7 @@ test('a bad CRC and a lost chunk: the radio\'s next offset sent again, the image
     return n !== 40;                                        // lost on the way
   } });
   await r.upd.write(NEW);
-  assert.deepEqual(written(r), NEW);
+  assert.ok(Buffer.compare(written(r), NEW) === 0, 'the flash as wanted');
   assert.ok(r.radio.acks.includes(1) && r.radio.acks.includes(2));
 });
 
@@ -302,7 +302,7 @@ test('a flash error: sent again from the sector\'s start', async () => {
   let once = true;
   const r = await backedUp({ flashError: (radio, f) => f.offset >= SECTOR + 4096 && once && !(once = false) });
   await r.upd.write(NEW);
-  assert.deepEqual(written(r), NEW);
+  assert.ok(Buffer.compare(written(r), NEW) === 0, 'the flash as wanted');
   assert.ok(r.radio.acks.includes(3));
 });
 
@@ -322,7 +322,7 @@ test('a lost link mid-write: the radio waits; Continue resumes at its next offse
   await page.load();
   assert.ok(page.waiting());
   await page.resume();
-  assert.deepEqual(written(r), NEW);
+  assert.ok(Buffer.compare(written(r), NEW) === 0, 'the flash as wanted');
   assert.equal(Math.min(...r.radio.offsets.slice(sentBefore)), at, 'nothing before the radio\'s next offset sent again');
   assert.equal(r.radio.begins, 1);
   assert.equal(await r.store.getMark(), null);
@@ -333,7 +333,7 @@ test('refusals in plain words, nothing changed, the mark gone', async () => {
     const r = await backedUp({ refuse: why });
     const before = r.radio.flash.slice();
     await assert.rejects(r.upd.write(NEW), e => e.kind === 'refused' && words.test(e.message));
-    assert.deepEqual(r.radio.flash, before);
+    assert.ok(Buffer.compare(r.radio.flash, before) === 0, 'the flash as wanted');
     assert.equal(await r.store.getMark(), null);
   }
   const c = await backedUp({ cancel: true });
@@ -390,7 +390,7 @@ test('the cable hand-over in the app: the port gone 1.5 s, back as the writer (b
   await r.upd.backup();
   const steps = [];
   const out = await r.upd.write(NEW, p => steps.push(p.step), { release: 'OpenPMR 1.1' });
-  assert.deepEqual(written(r), NEW);
+  assert.ok(Buffer.compare(written(r), NEW) === 0, 'the flash as wanted');
   assert.equal(out.release, 'OpenPMR 1.1'); assert.ok(out.matches); assert.equal(out.checked, 'page');
   assert.deepEqual(r.startUps, ['OpenPMR 1.0', 'OpenPMR 1.1'], 'no start-up requests to the writer');
   assert.ok(r.opened.every(p => p === '/dev/ttyACM0'), 'the radio found by its serial number: ' + r.opened);
@@ -416,7 +416,7 @@ test('back to the stock firmware: the writer\'s done ends it; the stock firmware
   const r = await backedUp({ stock: true, known: STOCK_KNOWN });
   const steps = new Set();
   const out = await r.upd.write(NEW, p => steps.add(p.step), { model: 0xFF, variant: 0xFF, release: 'the test stock', stock: true });
-  assert.deepEqual(written(r), NEW);
+  assert.ok(Buffer.compare(written(r), NEW) === 0, 'the flash as wanted');
   assert.equal(out.stock, true); assert.equal(out.checked, 'radio'); assert.equal(out.release, 'the test stock');
   assert.ok(steps.has('write') && !steps.has('restart'));
   assert.equal(await r.store.getMark(), null);
@@ -478,7 +478,7 @@ test('a stock write: from UPDATE_END on no reopen and no HELLO; the link closed 
   const r = await backedUp({ stock: true, bluetooth: true, known: STOCK_KNOWN, hold: R.hold || (() => {}) });
   const n = counted(r);
   const out = await r.upd.write(NEW, null, { release: 'the test stock', stock: true, model: 1 });
-  assert.equal(out.stock, true); assert.deepEqual(written(r), NEW);
+  assert.equal(out.stock, true); assert.ok(Buffer.compare(written(r), NEW) === 0, 'the flash as wanted');
   assert.ok((R.isHeld && R.isHeld()), 'the port is held from the stock job\'s UPDATE_END');
   assert.equal(r.session().connected, false, 'the link that stayed up (Bluetooth) is closed');
   assert.equal(r.radio.byes || 0, 0, 'no BYE: it would reach the stock firmware');
@@ -504,7 +504,7 @@ test('a stock write whose DONE is missed: no reopen of the port, the lost words 
   } finally { w.end(); }
   assert.equal((await r.store.getMark()).ended, true, 'the mark says the image was sent whole');
   await r.upd.load(); assert.ok(r.upd.stockWaiting(), '"The stock firmware started" is offered');
-  assert.deepEqual(written(r), NEW);
+  assert.ok(Buffer.compare(written(r), NEW) === 0, 'the flash as wanted');
   assert.ok(w.on && w.ms < 2500, 'no wait for the restart: nothing would answer (waited ' + w.ms + ' ms)');
   assert.ok((R.isHeld && R.isHeld()));
   assert.equal(r.radio.toStock || 0, 0, 'no HELLO to the stock firmware');
@@ -694,7 +694,7 @@ test('layout-11-2: the backup reads sectors 1-11 from a radio with bit 31, 1-9 f
   // review 2, 2: nothing in 10-11, so the size every release and make-update.py read
   const b = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 | O.Cap.UPD11 }), rb = (await b.store.all()).pop();
   assert.equal(rb.bytes.length, 9 * SECTOR); assert.ok(rb.bootable);
-  assert.deepEqual(rb.bytes, b.radio.flash.slice(0, 9 * SECTOR));
+  assert.ok(Buffer.compare(rb.bytes, b.radio.flash.slice(0, 9 * SECTOR)) === 0, 'the same bytes');
   const o = await backedUp();
   const ro = await o.store.all();
   assert.equal(ro[ro.length - 1].bytes.length, 9 * SECTOR);
@@ -785,7 +785,7 @@ test('review 2, 6 and 8: a picked file with only part of a firmware, or a stock 
     await p.pick('ok.bin', NEW);
     assert.equal(p.win.pmrFirmware.chosen().label, 'ok.bin');
     await p.pick(name, b);
-    assert.equal(p.win.pmrFirmware.chosen(), null, name);
+    assert.ok(p.win.pmrFirmware.chosen() === null, name);   // equal() would print the whole firmware on a failure: over 25 GB
     assert.match(p.text('dfu-fw'), why);
   }
   await p.pick('big.bin', big);
