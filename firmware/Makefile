@@ -1563,6 +1563,17 @@ build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h
 	cp $(OLG_SRC) build/olg_src.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
 
+# A-CALL's own glue on the real text sender: three calls in CW, RTTY and PSK31, the starts and the stops (acall-digi); its own lines
+AGX_T = $(if $(and $(wildcard $(AGL_SRC)),$(wildcard $(CWG_SRC))),build/test_acall_text)
+test: run-acall-text
+.PHONY: run-acall-text
+run-acall-text: $(AGX_T)
+	$(if $(AGX_T),timeout 60 ./build/test_acall_text,@echo "acall text: skipped, no $(AGL_SRC)")
+build/test_acall_text: test/test_acall_text.c $(wildcard test/acallglue_stub/*.h test/cwglue_stub/*.h) $(AGL_SRC) $(CWG_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) | build
+	cp $(AGL_SRC) build/agx_acall.c
+	cp $(CWG_SRC) build/agx_cwtext.c
+	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agx_acall.c)"' -DCWG_SRC='"$(abspath build/agx_cwtext.c)"' test/test_acall_text.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@
+
 # dec glue: a packet's way from the decoder's queue to the links, over a close and an open (sec-fixes-4); its own lines
 DECPG_T = $(if $(wildcard $(DECG_SRC)),build/test_dec_glue)
 test: run-dec-glue

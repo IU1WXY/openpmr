@@ -33,6 +33,9 @@ static uint32_t txr_at, trip_at, drawn_ms;
 static uint8_t at_mode, at_dig;
 static int at_band;
 static uint8_t last_phase, last_n, last_left;
+#ifndef PMR171_RX_ONLY
+static uint8_t sent_to = 1;              /* the text sender's target the run's text went to: the Mode row can change meanwhile */
+#endif
 /* acall-2: a slot's text typed on the keypad (t9), opened by the right arrow on the slot; -1 none open */
 t9_t pmr171_t9_entry;   /* the JS8 screen's too (pmr171_js8_ui.c): never on the screen together, and each copies its text out */
 #define ed pmr171_t9_entry
@@ -140,7 +143,7 @@ static void unkey(void)
 #ifndef PMR171_RX_ONLY
     Pmr171CwText_Cancel();
     static const uint8_t none = 0;
-    (void)Pmr171CwText_Send(-1, (uint8_t)(cfg.mode == ACL_CW ? 1u : cfg.mode == ACL_RTTY ? 2u : 3u), OPROTO_TS_CLEAR, &none, 0);
+    (void)Pmr171CwText_Send(-1, sent_to, OPROTO_TS_CLEAR, &none, 0);
 #endif
 }
 
@@ -175,6 +178,7 @@ static void send(void)
         note = "The sender is busy";
         return;
     }
+    sent_to = target;
     (void)acl_sent(&run, 0, &fl);
     serial = fl.serial;
     txr_at = pmr171_txr_count;
