@@ -112,8 +112,16 @@ static void RadioManagement_SwitchTxRx(uint8_t m, bool tune)
     if (m == TRX_MODE_TX && ts.txrx_mode != TRX_MODE_TX) ups++;
     ts.txrx_mode = m;
 }
+volatile uint32_t pmr171_txr_count;
+volatile uint8_t pmr171_txr_last;
+static uint8_t keyup_why;       /* the key-up refused for this, noted as Pmr171TxRefuse_Note keeps it */
 bool RadioManagement_Tune(bool on)
 {
+    if (on && keyup_why) {
+        pmr171_txr_last = keyup_why;
+        pmr171_txr_count++;
+        return false;
+    }
     if (on) {
         user_level = ts.power_level;
         ts.power_level = ts.tune_power_level;
@@ -424,6 +432,50 @@ static void sweep_swr(void)
     level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
 }
 
+/* sweep-power-4: once a sweep has ended the bottom line says why, never the start's "MENU stops": a refusal by its reason,
+ * at the first point, at a later one or at the key-up; a refusal from before the sweep isn't taken for its own */
+static void sweep_ends(void)
+{
+    enum { LOCKED, LOCKED_LATER, KEYUP, HOT, DROPPED, MIC, MENU, WHOLE };
+    static const struct { int how; sws_stop_t stop; const char *said; } c[] = {
+        { LOCKED,       SWS_STOP_POLICY,  "TX lock is on" },
+        { LOCKED_LATER, SWS_STOP_POLICY,  "TX lock is on" },
+        { KEYUP,        SWS_STOP_UNKEYED, "TX off: no TX while hopping" },
+        { HOT,          SWS_STOP_PROTECT, "TX off: PA too hot" },
+        { DROPPED,      SWS_STOP_UNKEYED, "TX dropped: sweep ended" },
+        { MIC,          SWS_STOP_PTT,     "Stopped by PTT: sweep ended" },
+        { MENU,         SWS_STOP_KEY,     "Sweep stopped" },
+        { WHOLE,        SWS_STOP_DONE,    "Sweep done" },
+    };
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+        const int how = c[i].how;
+        clean();
+        level_min = 24; step_kept = 25; ts.power_level = 0; watts = 1.0f; a_step = 1.4f; load_swr = 1.5f;
+        pmr171_txr_last = TXR_CRYPT; pmr171_txr_count++;            /* an older refusal */
+        refuse_every = how == LOCKED;
+        keyup_why = how == KEYUP ? TXR_HOP : TXR_NONE;
+        const char *said = Pmr171SwrSweep_Start(7000000u, 7200000u, how != WHOLE);
+        CHECK(!strcmp(said, "Up to 4 W, SWR trip 10: MENU stops") && !Pmr171SwrSweep_EndText(), said);
+        const sws_t *w = Pmr171SwrSweep_State();
+        if (how != LOCKED && how != KEYUP) UNTIL(w->idx == 5, 300u);
+        CHECK(!Pmr171SwrSweep_EndText() == !!sws_running(w), "no end while it runs");
+        if (how == LOCKED_LATER) refuse_every = true;
+        if (how == HOT) latched = TXPR_HIGH_TEMP;
+        if (how == DROPPED) ts.tune = RadioManagement_Tune(false);
+        if (how == MIC) mic = true;
+        if (how == MENU) (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        unsigned n = 0;
+        while (Pmr171SwrSweep_Running() && n++ < 3000u) pass();
+        refuse_every = mic = false; keyup_why = TXR_NONE;
+        const char *const end = Pmr171SwrSweep_EndText();
+        char t[120];
+        snprintf(t, sizeof t, "sweep end %u: stop %d, \"%s\"", i, (int)w->stop, end ? end : "(none)");
+        CHECK(w->stop == c[i].stop && end && !strcmp(end, c[i].said) && strlen(end) <= 37u, t);
+        for (int k = 0; k < 20; k++) pass();
+    }
+    level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
+}
+
 /* the power-off in the middle of a sweep, a step or more up: the user's levels, dial and mode are what's saved */
 static void sweep_power_off(void)
 {
@@ -499,6 +551,7 @@ int main(void)
     pressed_again();
     sweep_power();
     sweep_swr();
+    sweep_ends();
     sweep_over_tune();
     sweep_power_off();
     routine();

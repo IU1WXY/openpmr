@@ -2177,8 +2177,7 @@ static void swr_bottom(void)
     }
 }
 
-/* the bottom line in full once a sweep has ended with nothing read, or by the SWR trip (sweep-power-2): 37 characters fit.
- * NULL: another end, or it runs */
+/* the bottom line in full once a sweep has ended (sweep-power-2, sweep-power-4): 37 characters fit. NULL: it runs */
 static const char *swr_end_text(void)
 {
     static char t[48];
@@ -2193,7 +2192,7 @@ static const char *swr_end_text(void)
     else if (sws_none_read(w))
         snprintf(t, sizeof t, "No SWR read at lowest power, %s", band_name());
     else
-        return NULL;
+        return Pmr171SwrSweep_EndText();
     return t;
 }
 

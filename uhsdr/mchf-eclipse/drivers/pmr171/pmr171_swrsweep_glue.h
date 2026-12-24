@@ -24,5 +24,6 @@ int          Pmr171SwrSweep_CwHeld(void);
 void         Pmr171SwrSweep_PowerOff(void);          /* before the power-off save: unkeyed, the mode back */
 _Bool        Pmr171SwrSweep_TakeChanged(void);
 const sws_t *Pmr171SwrSweep_State(void);             /* NULL in the receive image */
+const char  *Pmr171SwrSweep_EndText(void);           /* the bottom line once a sweep has ended: why; NULL while it runs, or with none run */
 
 #endif

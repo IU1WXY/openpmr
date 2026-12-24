@@ -38,6 +38,7 @@ static uint32_t rx_dial, tx_dial;           /* the RX VFO's and the TX VFO's dia
 static int32_t xit, cw_off;                 /* R/X's XIT; the CW carrier's offset from the dial (0 outside CW) */
 static uint32_t chk_hz, chk_all, refuse_hz; /* the last TX check's frequency; every check's (1: they differ); the one TX Lock refuses */
 static unsigned chk_n, keyups;
+static bool refuse_every;             /* TX Lock on: every check refused (test_tuneoff) */
 static unsigned refuse_n, refusals;   /* refusal-ends-tune: key-ups to refuse, as the TX switch does; refused so far */
 static uint32_t keyed_hz;
 
@@ -95,7 +96,7 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
     chk_all = chk_n == 0u || chk_all == hz ? hz : 1u;
     chk_hz = hz;
     chk_n++;
-    return hz == refuse_hz ? TXP_REFUSED_TX_LOCK : TXP_OK;
+    return refuse_every || hz == refuse_hz ? TXP_REFUSED_TX_LOCK : TXP_OK;
 }
 static int latched;   /* txprotect's latch: test_tuneoff */
 int Pmr171TxProtect_KeyUp(void) { return latched; }

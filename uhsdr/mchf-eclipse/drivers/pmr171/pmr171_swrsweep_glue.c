@@ -25,6 +25,7 @@
 #include "pmr171_tuner_glue.h"
 #include "pmr171_chanui_glue.h"   // review-251b R2: a frequency set names no channel
 #include "pmr171_meters_glue.h"
+#include "pmr171_txrefuse_glue.h"
 
 #ifndef PMR171_RX_ONLY
 static sws_t sw;
@@ -34,6 +35,7 @@ static volatile float rd_fwd, rd_rev;
 static uint8_t saved_level, level;   /* the user's tune level; the sweep's own now */
 static uint8_t step_now;             /* its power step, 0 not in steps */
 static uint32_t saved_freq, last_ms;
+static uint32_t refusals;           /* refusals noted before the sweep's key-up: one more since is why it ended */
 static uint8_t cw;          /* 1 while the carrier's CW is set (sws_cw_step) */
 static tun_modekeep_t mk;   /* the user's mode meanwhile */
 
@@ -109,6 +111,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     step_now = RadioManagement_PowerStepSet() != 0u ? 1u : 0u;
     ts.tune_power_level = level;
     last_ms = HAL_GetTick();
+    refusals = pmr171_txr_count;
     active = changed = true;
     if (top <= 1u)
         return live ? "Live sweep, lowest power: MENU stops" : "Sweeping, lowest power: MENU stops";
@@ -179,6 +182,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
     if (o.key && !keyed) {
         if (sws_cw_step(&sw, &cw, true, ts.txrx_mode == TRX_MODE_TX) == SWS_CW_SET)
             mode_cw();   /* CW and the key-up in one tick, as the tune's */
+        refusals = pmr171_txr_count;
         if (!Pmr171PttStop_ProgramStops())   /* a program's PTT off just now: the next tick ends the sweep, unkeyed */
             ts.tune = RadioManagement_Tune(true);
     }
@@ -236,6 +240,28 @@ _Bool Pmr171SwrSweep_TakeChanged(void)
 
 const sws_t *Pmr171SwrSweep_State(void) { return &sw; }
 
+/* sweep-power-4: the start's "MENU stops" never stays under a sweep that has ended: a refusal or a protection by its reason */
+const char *Pmr171SwrSweep_EndText(void)
+{
+    static char t[48];   /* 37 characters fit the line */
+    if (sws_running(&sw))
+        return NULL;
+    switch (sw.stop) {
+    case SWS_STOP_NONE:    return NULL;
+    case SWS_STOP_DONE:    return sws_stop_text(sw.stop);
+    case SWS_STOP_KEY:     return "Sweep stopped";
+    case SWS_STOP_POLICY:  return txr_text(txr_from_txp(sw.refused));
+    case SWS_STOP_PROTECT: return txr_text(txr_from_txpr(sw.tripped));
+    case SWS_STOP_UNKEYED:
+        if (pmr171_txr_count != refusals)
+            return txr_text((txr_reason_t)pmr171_txr_last);
+        break;
+    default: break;
+    }
+    snprintf(t, sizeof t, "%s: sweep ended", sws_stop_text(sw.stop));
+    return t;
+}
+
 #else
 
 const char  *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live) { (void)lo; (void)hi; (void)live; return "The sweep transmits: off in this receive-only image"; }
@@ -249,5 +275,6 @@ uint8_t      Pmr171SwrSweep_Step(void) { return 0; }
 void         Pmr171SwrSweep_PowerOff(void) { }
 _Bool        Pmr171SwrSweep_TakeChanged(void) { return 0; }
 const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
+const char  *Pmr171SwrSweep_EndText(void) { return NULL; }
 
 #endif
