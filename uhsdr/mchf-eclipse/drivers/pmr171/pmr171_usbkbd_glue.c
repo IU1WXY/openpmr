@@ -13,6 +13,7 @@
 #include "usbh_hid_keybd.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_uikeys_glue.h"
+#include "pmr171_cwtext_glue.h"
 #include "pmr171_usbkbd_glue.h"
 
 #ifdef PMR171_BOARD
@@ -73,9 +74,9 @@ static const char *tab(void)
         over_end();
         return NULL;
     }
-    if (!(cw || is_demod_rtty() || is_demod_psk()) || text_open())
+    if (text_open() || !(cw || is_demod_rtty() || is_demod_psk()))
     {
-        return NULL;
+        return ts.txrx_mode == TRX_MODE_TX ? NULL : text_open() ? "TAB: close this entry first" : "TAB sends text in CW, RTTY and PSK";
     }
     if (CwGen_OverEnds() == false && stop_send())   /* in an over's closing tone TAB asks for the next over */
     {
@@ -129,11 +130,37 @@ static void escape(void)
     DigiModes_TxBufferReset();
 }
 
-static void letter(char c)
+static void back(void)           /* BACKSPACE: the last letter typed goes, unless it is sent */
 {
+    if (text_open())
+    {
+        text_put('\b');
+    }
+    else if (ts.dmod_mode == DEMOD_CW)
+    {
+        ukb.n -= ukb.n != 0;     /* the letters that wait for TAB, or for the keyer */
+    }
+    else if (is_demod_rtty() || is_demod_psk())
+    {
+#if defined(PMR171_CAT) && !defined(PMR171_RX_ONLY)
+        if (Pmr171CwText_Busy() == 0)   /* a text a button or a program sends: its letters, not the keyboard's */
+#endif
+        {
+            (void)DigiModes_TxBufferBack();
+        }
+    }
+    else
+    {
+        UiDriver_TextMsgClear();
+    }
+}
+
+static const char *letter(char c)
+{
+    int room = 1;
     if (c == '\0')
     {
-        return;
+        return NULL;
     }
     if (text_open())
     {
@@ -141,16 +168,17 @@ static void letter(char c)
     }
     else if (ts.dmod_mode == DEMOD_CW)
     {
-        (void)ukb_wait(&ukb, c);
+        room = ukb_wait(&ukb, c);
     }
     else if (is_demod_rtty() || is_demod_psk())
     {
-        DigiModes_TxBufferPutChar((uint8_t)c, KeyBoard);
+        room = DigiModes_TxBufferPutChar((uint8_t)c, KeyBoard);
     }
     else
     {
         UiDriver_TextMsgPutChar(c);
     }
+    return room ? NULL : "No room for more text";
 }
 #endif
 
@@ -185,8 +213,13 @@ const char *Pmr171UsbKbd_Poll(void)
             case UKB_TX: note = tab(); break;
 #endif
             case UKB_ESC: escape(); break;
-            case UKB_BACK: if (text_open()) text_put('\b'); else UiDriver_TextMsgClear(); break;
-            case UKB_TEXT: letter(ukb_letter(USBH_HID_GetASCIICode(k, fresh[i]))); break;
+            case UKB_BACK: back(); break;
+            case UKB_TEXT:
+            {
+                const char *full = letter(ukb_letter(USBH_HID_GetASCIICode(k, fresh[i])));
+                note = full != NULL ? full : note;
+                break;
+            }
             default: break;
             }
         }

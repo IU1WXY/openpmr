@@ -41,6 +41,8 @@
 #include "pmr171_uimodes_glue.h"
 #include "pmr171_chanui_glue.h"
 #include "pmr171_acall_glue.h"
+#include "pmr171_rfpath_glue.h"
+#include "rfp_board.h"
 #include "pmr171_meters_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_fwupdate_glue.h"
@@ -56,6 +58,7 @@ int sim_fu_up(void);
 void sim_su_begin(void);
 int sim_kbd_run(const char *what);
 extern int sim_prompt, sim_pk_calls;   /* scene.c: a link asks for control; the keys its question was given */
+extern int sim_rfp_tables;             /* stubs.c: the filter choice answers from the radio's own table */
 extern uint8_t pmr171_vox_en, pmr171_aprs_int;
 
 /* ---- the panel, as the bytes draw it ---- */
@@ -81,6 +84,15 @@ static uint32_t shown(void)
     uint32_t h = 2166136261u;
     for (unsigned i = 0; i < 76800u; i++) h = (h ^ fb[i]) * 16777619u;
     return h;
+}
+
+/* ---- the words of a refusal, drawn ---- */
+static uint32_t said;
+uint16_t __real_Pmr171Font_Print(uint16_t x, uint16_t y, const char *s, uint16_t fg, uint16_t bg, uint8_t font);
+uint16_t __wrap_Pmr171Font_Print(uint16_t x, uint16_t y, const char *s, uint16_t fg, uint16_t bg, uint8_t font)
+{
+    if (strstr(s, "Only the radio's own keys")) said++;   /* PMR171_KBD_NO_TX; a narrow line may cut its end */
+    return __real_Pmr171Font_Print(x, y, s, fg, bg, font);
 }
 
 /* ---- what asks for TX ---- */
@@ -131,6 +143,7 @@ void CatDriver_DropPtt(void);
 void CatDriver_DropPtt(void) { }
 bool CwGen_OverEnds(void) { return false; }
 uint8_t DigiModes_TxBufferHasData(void) { return 0; }
+bool DigiModes_TxBufferBack(void) { return false; }
 /* no Bluetooth, no POWER key, no PTT line and no PTT key pressed here */
 int Pmr171Bt_PttActive(void);
 int Pmr171Bt_PttActive(void) { return 0; }
@@ -325,7 +338,7 @@ static const kk_t kk[] = {
     { M_ALT, U_F1 + 2, KEY_DIGIT0 + 3, 1, "ALT+F3" }, { M_ALT, U_F1 + 3, KEY_DIGIT0 + 4, 1, "ALT+F4" }, { M_ALT, U_F1 + 4, 0xFF, 1, "ALT+F5" },
 };
 enum { KK = sizeof kk / sizeof *kk, KK_TAB = 21, KK_F5 = 4, KK_RIGHT = 12, KK_LEFT = 13, SETTLE = 300 };
-typedef struct { uint32_t shown, asks, by[A_N], set; int start; } res_t;   /* set: the settings the arrows can change, and the link's question answered */
+typedef struct { uint32_t shown, asks, by[A_N], set, said; int start; } res_t;   /* set: the settings the arrows can change, and the link's question answered */
 
 static void kbd_press(const kk_t *q) { report(q->mod, q->use, 0); pass(6); report(0, 0, 0); }
 static void front_press(const kk_t *q)
@@ -372,21 +385,27 @@ static void check(int ok, const char *what, int p, int k, int c, const char *key
 }
 
 /* the row's base state, made once in a fork of its own; the keys run in forks of that one */
-typedef struct { int32_t checks, fails, start; uint32_t rows, tab, alt, moved; } sum_t;   /* moved: the keys (their place in kk[]) that changed the screen */
+typedef struct { int32_t checks, fails, start; uint32_t rows, tab, alt, moved, no; } sum_t;   /* moved: the keys (their place in kk[]) that changed the screen */
 static int bp, bk, bc;
 static void one(int front, int k, int c, int q, res_t *r)       /* q -1: no key, the same time */
 {
     (void)k; (void)c;
+    said = 0;
     if (q >= 0) { if (front) front_press(&kk[q]); else kbd_press(&kk[q]); }
     pass(SETTLE - (front ? 0 : q >= 0 ? 6 : 0));
-    if (!front && q > KK_TAB && bc == C_RX && bk == K_CW && asked() == 0) {
+    if (!front && q > KK_TAB && bc == C_RX && bk == K_CW && (bp == P_MAIN || bp == P_ACALL) && asked() == 0) {
         char l[80] = "";
-        for (unsigned i = 0; i < 4; i++) { Pmr171Acall_Line(i, l, sizeof l); printf("  %s: A-CALL says \"%s\"\n", kk[q].name, l); }
+        Pmr171Acall_Line(11, l, sizeof l); printf("  %s: A-CALL says \"%s\"\n", kk[q].name, l);
         (void)fflush(stdout);
     }
     r->shown = shown();
     r->set = (uint32_t)pmr171_vox_en | (uint32_t)pmr171_aprs_int << 8 | (uint32_t)sim_pk_calls << 16;
+    r->said = said;
     r->start = 1;
+}
+static int arms(const res_t *b, const res_t *still)      /* VOX or the APRS beacon went from off to on */
+{
+    return ((b->set & 0xFFu) && !(still->set & 0xFFu)) || ((b->set & 0xFF00u) && !(still->set & 0xFF00u));
 }
 static void keys_of(sum_t *s)
 {
@@ -419,9 +438,12 @@ static void keys_of(sum_t *s)
         if (bc == C_RX && ((bp == P_MAIN && bk == K_FT8 && menu) || (bp == P_VSWR && menu) || (bp == P_BEACON && q == KK_RIGHT)))
             check(b.asks != 0, "the radio's own key starts nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
         if (tx) check(a.asks == b.asks && a.shown == b.shown, "not as the front's digit held", bp, bk, bc, kk[q].name, &a);
-        else if (q == KK_RIGHT && (bp == P_VOX || bp == P_APRS)) check(b.set != still.set, "the radio's own key arms nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
-        else if (b.asks == 0) check(a.shown == b.shown && a.set == b.set, "not as the front key", bp, bk, bc, kk[q].name, &a);
-        else check(a.shown != b.shown && a.shown != still.shown, "no word of why not", bp, bk, bc, kk[q].name, &a);
+        else if (b.asks != 0 || arms(&b, &still)) {   /* the front key sends, or arms what sends later: the keyboard's is refused, in words */
+            s->no++;
+            check(a.set == still.set && a.said && !b.said, "not refused, or no word of why not", bp, bk, bc, kk[q].name, &a);
+        }
+        else if (q == KK_RIGHT && (bp == P_VOX || bp == P_APRS)) check(0, "the radio's own key arms nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
+        else check(a.shown == b.shown && a.set == b.set && !a.said, "not as the front key", bp, bk, bc, kk[q].name, &a);
     }
 }
 
@@ -453,7 +475,7 @@ static void rows(int p, int k, int c, sum_t *t)
     host_sys(114, pid, (long)&st, 0, 0, 0, 0);
     if (g != (long)sizeof s) { printf("usbkbd: a page's run died (%s, %s, %s): stopped here\n", page_name[p], mode_name[k], ctx_name[c]); fflush(stdout); host_exit(3); }
     if (g != (long)sizeof s || s.start < 0) check(0, g != (long)sizeof s ? "the page's run died" : "the page did not open", p, k, c, "-", NULL);
-    t->moved |= s.moved; t->rows += s.rows; t->tab += s.tab; t->alt += s.alt; t->start += s.start == 1;
+    t->moved |= s.moved; t->rows += s.rows; t->tab += s.tab; t->alt += s.alt; t->no += s.no; t->start += s.start == 1;
     checks += s.checks; fails += s.fails;
 }
 
@@ -540,8 +562,17 @@ static void edges(int only)
 /* ---- any key, anywhere, in any order ---- */
 static uint32_t rs;
 static uint32_t rnd(uint32_t n) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs % n; }
-typedef struct { uint32_t presses, tab, alt, other, tab_n, alt_n, tx; } ran_t;
+typedef struct { uint32_t presses, tab, alt, other, tab_n, alt_n, tx, lock_n, lock_tx; } ran_t;   /* lock_n: asked with TX lock on */
+_Static_assert(sizeof(ran_t) <= sizeof asks, "it goes back in asks' place");
 static ran_t rn;
+static void lock_set(int on)
+{
+    if (on) {
+        if (ts.txrx_mode == TRX_MODE_TX) { report(0, U_ESC, 0); pass(4); report(0, 0, 0); RadioManagement_Request_TxOff(); pass(20); }
+        ts.tx_disable |= TX_DISABLE_ALWAYS;
+    }
+    else ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS;
+}
 static void random_run(int p, int k, int c, int seed, res_t *r)
 {
     static const uint8_t front[] = { U_F1, U_F1 + 1, U_F1 + 2, U_F1 + 3, U_F1 + 4, U_F1 + 5, U_F1 + 6, U_F1 + 7, U_F1 + 8, U_F1 + 9, U_ENTER, 0x58, U_RIGHT, U_LEFT, U_DOWN, U_UP, U_RIGHT, U_DOWN };
@@ -553,6 +584,8 @@ static void random_run(int p, int k, int c, int seed, res_t *r)
     ptt_runs = 1;
     sim_spi_none = 1;                      /* nothing here looks at the panel */
     rs = 0x9E3779B9u * (uint32_t)(seed + 1) | 1u;
+    int lock = seed & 1;
+    lock_set(lock);
     for (int i = 0; i < c; i++) {
         const uint32_t w = rnd(100), before = asked();
         uint8_t mod = 0, a, b = 0;
@@ -578,9 +611,11 @@ static void random_run(int p, int k, int c, int seed, res_t *r)
             if (Pmr171Acall_Sending()) rn.alt += got;       /* ALT+F's A-CALL sends its next in time */
             else { rn.other += got; if (r->start == 1) r->start = 1000 + a; }
         }
-        rn.tx += ts.txrx_mode == TRX_MODE_TX;
-        if (!rnd(200)) { mode_set((int)rnd(K_N)); }
-        ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS;
+        if (lock) { rn.lock_n += got; rn.lock_tx += ts.txrx_mode == TRX_MODE_TX; }
+        else rn.tx += ts.txrx_mode == TRX_MODE_TX;
+        if (!rnd(100)) { mode_set((int)rnd(K_N)); }
+        if (!rnd(60)) lock = !lock;
+        lock_set(lock);            /* a key can change the setting too */
     }
     memcpy(&r->by[0], &rn, sizeof rn);
     memset(asks, 0, sizeof asks);
@@ -601,6 +636,9 @@ int sim_kbd_run(const char *what)          /* "rows=1,edges=1,presses=100000,wid
     (void)Pmr171Keys_Scan(&raw);
     plug(1);
     for (unsigned i = 0; i < 5; i++) (void)Pmr171Acall_SetText(i, "CQ CQ DE TEST K");
+    pmr171_acl_on[4] = 1;                                                              /* off in a fresh store: ALT+F5 would only say so */
+    pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a };      /* no expanders here to read it from: an unknown radio refuses every key-up */
+    sim_rfp_tables = 1;                                                                /* and its filters */
     ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS;
     const unsigned long boot = pmr171_keylog.count;
     whole(300);
@@ -627,7 +665,7 @@ int sim_kbd_run(const char *what)          /* "rows=1,edges=1,presses=100000,wid
                         rows(p, k, c, &t);
         for (int q = 0; q < KK && !quick && from == C_RX && only < 0 && kind < 0; q++)      /* every key the stock has a job for does something somewhere */
             if (q < KK_TAB && kk[q].use != U_ESC && kk[q].use != U_CAPS) check((t.moved >> q & 1u) != 0, "changed the screen nowhere", P_N - 1, K_N - 1, C_RX, kk[q].name, NULL);
-        printf("usbkbd rows: %lu keys pressed in %ld places; TAB asked in %lu, ALT+F1-F5 in %lu\n", (unsigned long)t.rows, (long)t.start, (unsigned long)t.tab, (unsigned long)t.alt);
+        printf("usbkbd rows: %lu keys pressed in %ld places; TAB asked in %lu, ALT+F1-F5 in %lu; refused what the front key starts or arms %lu\n", (unsigned long)t.rows, (long)t.start, (unsigned long)t.tab, (unsigned long)t.alt, (unsigned long)t.no);
     }
     if (arg_of(what, "edges=", 1)) edges(arg_of(what, "epage=", -1));
     const int presses = arg_of(what, "presses=", 100000), each = 500;
@@ -635,19 +673,19 @@ int sim_kbd_run(const char *what)          /* "rows=1,edges=1,presses=100000,wid
     memset(&all, 0, sizeof all);
     for (int s = 0; s < presses / each; s++) {
         res_t r;
-        const int at = arg_of(what, "seed=", 0) * (presses / each) + s, p = at % P_N, k = (at / P_N + at) % K_N;
+        const int at = arg_of(what, "seed=", 0) * (presses / each) + s, p = at % P_N, k = (at / P_N + at % P_N) % K_N;
         forked(random_run, p, k, each, at, &r);
         ran_t m;
         memcpy(&m, r.by, sizeof m);
         if (r.start == 0) { all.presses += 0; continue; }
         if (r.start < 0 || m.presses != (uint32_t)each) { memset(r.by, 0, sizeof r.by); check(0, "a random run died", p, k, C_RX, "-", &r); continue; }
-        all.presses += m.presses; all.tab += m.tab; all.alt += m.alt; all.other += m.other; all.tab_n += m.tab_n; all.alt_n += m.alt_n; all.tx += m.tx;
+        all.presses += m.presses; all.tab += m.tab; all.alt += m.alt; all.other += m.other; all.tab_n += m.tab_n; all.alt_n += m.alt_n; all.tx += m.tx; all.lock_n += m.lock_n; all.lock_tx += m.lock_tx;
         if (m.other) { char nm[32]; snprintf(nm, sizeof nm, "usage 0x%02X first", r.start - 1000); memset(r.by, 0, sizeof r.by); check(0, "random keys: a key-up asked for", p, k, C_RX, nm, &r); }
     }
     if (presses) {
-        printf("usbkbd random: seed %d, %lu presses, TX asked %lu times: by %lu TABs %lu, by %lu ALT+F1-F5s %lu, by any other key %lu; TX on after %lu\n", arg_of(what, "seed=", 0), (unsigned long)all.presses,
-               (unsigned long)(all.tab + all.alt + all.other), (unsigned long)all.tab_n, (unsigned long)all.tab, (unsigned long)all.alt_n, (unsigned long)all.alt, (unsigned long)all.other, (unsigned long)all.tx);
-        check(all.other == 0 && all.tab > 0 && all.alt > 0 && all.presses >= (uint32_t)presses * 9 / 10, "the random runs' count", P_MAIN, K_USB, C_RX, "-", NULL);
+        printf("usbkbd random: seed %d, %lu presses, TX asked %lu times: by %lu TABs %lu, by %lu ALT+F1-F5s %lu, by any other key %lu; TX on after %lu; with TX lock on asked %lu, TX on after %lu\n", arg_of(what, "seed=", 0), (unsigned long)all.presses,
+               (unsigned long)(all.tab + all.alt + all.other), (unsigned long)all.tab_n, (unsigned long)all.tab, (unsigned long)all.alt_n, (unsigned long)all.alt, (unsigned long)all.other, (unsigned long)all.tx, (unsigned long)all.lock_n, (unsigned long)all.lock_tx);
+        check(all.other == 0 && all.tx > 0 && all.lock_n > 0 && all.lock_tx == 0 && all.tab > 0 && all.alt > 0 && all.presses >= (uint32_t)presses * 9 / 10, "the random runs' count", P_MAIN, K_USB, C_RX, "-", NULL);
     }
     printf("usbkbd: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

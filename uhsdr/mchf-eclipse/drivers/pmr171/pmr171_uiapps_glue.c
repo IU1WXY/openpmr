@@ -3242,6 +3242,8 @@ bool Pmr171UiApps_AcallKey(unsigned slot)
         return false;   /* the linked view closes on the key, which goes on, as the keypad's */
     if (s.view == UA_V_ACALL && !s.acl_edit)
         (void)Pmr171UiApps_Key(UK_NUM, false, (int)slot);
+    else
+        (void)Pmr171UiApps_Note("Leave this screen first for A-CALL");
     return true;
 }
 

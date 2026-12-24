@@ -73,7 +73,7 @@ KBD_SRC = [FORK / "drivers/pmr171" / n for n in ("pmr171_keys_glue.c", "pmr171_u
           [ROOT / "firmware" / n for n in ("keys/keys.c", "keys/keys_map.c", "keys/usbkbd.c", "chanui/chanui.c", "scan/scan.c", "channel/channel_manager.c", "memmap/memmap.c")] + \
           [SIM / "main" / "kbd.c"]
 # every way a key can ask for TX, counted in kbd.c (a stand-in counts its own)
-KBD_WRAP = ["RadioManagement_Request_TxOn", "RadioManagement_Request_TxOnKeyboard", "RadioManagement_Request_TxOnCat", "RadioManagement_Tune", "Pmr171SwrSweep_Start", "Pmr171Tuner_Busy"]
+KBD_WRAP = ["RadioManagement_Request_TxOn", "RadioManagement_Request_TxOnKeyboard", "RadioManagement_Request_TxOnCat", "RadioManagement_Tune", "Pmr171SwrSweep_Start", "Pmr171Tuner_Busy", "Pmr171Font_Print"]
 
 
 def dirs(mak, var):
