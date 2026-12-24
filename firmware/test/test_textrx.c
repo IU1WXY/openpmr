@@ -195,6 +195,37 @@ static void ends(int kind, const char *name, const char *lng, const char *shrt, 
     }
 }
 
+/* the words of t, all different, that came out a second time, or after one sent later */
+static int again(const char *t)
+{
+    char w[32][16]; int n = 0, k = 0, newest = -1, bad = 0; bool seen[32] = { false }; static char g[4096]; strcpy(g, got);
+    for (const char *p = t; *p; p++) if (*p == ' ') { w[n++][k] = 0; k = 0; } else w[n][k++] = *p;
+    w[n++][k] = 0;
+    for (char *p = strtok(g, " "); p; p = strtok(NULL, " ")) for (int i = 0; i < n; i++) if (!strcmp(p, w[i])) { bad += seen[i] || i < newest; seen[i] = true; if (i > newest) newest = i; }
+    return bad;
+}
+/* a text through dips of db for secs, 2.5 to 4.5 s apart: letters lost a run; *most the characters that waited, at the most; with
+ * flushes, one 1.5 s after each dip begins: *kept those that waited before one, and still did after it */
+static double dips(int kind, const char *t, double snr, double db, double secs, int runs, bool flush, unsigned *most, unsigned *kept)
+{
+    double lost = 0; *most = 0; kept[0] = kept[1] = 0;
+    for (int k = 0; k < runs; k++) {
+        static size_t at[64]; unsigned na = 0; rs = 700u + 29u * (uint32_t)k;
+        size_t n = kind == D_RTTY ? gen_rtty(t, 45.45, 170, false, true) : gen_psk(t, 1000, 0.3);
+        for (size_t p = (size_t)((4 + 2 * urand()) * FS); p + (size_t)(secs * FS) < n && na < 64; p += (size_t)((secs + 2.5 + 2 * urand()) * FS)) { at[na++] = p; for (size_t i = 0; i < (size_t)(secs * FS); i++) sig[p + i] *= (float)pow(10, -db / 20); }
+        memset(sig + n, 0, 48000 * sizeof sig[0]); n += 48000; add_noise(n, snr);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        ngot = 0; got[0] = 0; unsigned a = 0;
+        for (size_t i = 0; i + 48 <= n; i += 48) {
+            if (kind == D_RTTY) rttyrx_feed(&dec.rt, sig + i, 48); else pskrx_feed(&dec.psk, sig + i, 48);
+            const unsigned wn = kind == D_RTTY ? dec.rt.wn : dec.psk.wn; if (wn > *most) *most = wn;
+            if (flush && a < na && i >= at[a] + 18000) { a++; kept[0] += wn; if (kind == D_RTTY) rttyrx_flush(&dec.rt); else pskrx_flush(&dec.psk); kept[1] += kind == D_RTTY ? dec.rt.wn : dec.psk.wn; }
+        }
+        lost += (1 - score(t)) * (double)strlen(t) / runs;
+    }
+    return lost;
+}
 /* two overs with noise between and 6 s of it before, the second at snr2: letters of the first and the second not read, and characters that are nobody's, a run */
 static void two(int kind, double f, double snr, double snr2, double gap, int runs, double r[3])
 {
@@ -209,7 +240,8 @@ static void two(int kind, double f, double snr, double snr2, double gap, int run
         n = p + q; memset(sig + n, 0, 36000 * sizeof sig[0]); n += 36000; add_noise(n, snr);
         const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
         if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else { pskrx_init(&dec.psk, 1000, cb, NULL); pskrx_set_baud(&dec.psk, (float)psk_baud); }
-        run(kind, n); const double x = (1 - score(a)) * (double)strlen(a), y = (1 - score(b)) * (double)strlen(b);
+        run(kind, n); char both[64]; snprintf(both, sizeof both, "%s %s", a, b); CHECK(again(both) == 0, "a word twice or out of order: <%s>", got);
+        const double x = (1 - score(a)) * (double)strlen(a), y = (1 - score(b)) * (double)strlen(b);
         r[0] += x / runs; r[1] += y / runs; r[2] += ((double)ngot - (double)strlen(a) - (double)strlen(b) + x + y) / runs;
     }
 }
@@ -477,16 +509,40 @@ int main(void)
         for (int k = 0; k < (b == 3 ? 1 : 3); k++) {
             two(kind, 1000 + 7.5 * k, 10 + up, 10 + up, 2.5, 20, r);
             printf("%s, %g Hz off, two overs 2.5 s apart: lost %.2f and %.2f, nobody's %.2f\n", nm[b], 7.5 * k, r[0], r[1], r[2]);
-            CHECK(r[0] <= 0.1 && r[1] <= 0.1, "%s: letters lost, %.2f and %.2f", nm[b], r[0], r[1]); CHECK(r[2] <= 2, "%s: %.2f characters of noise", nm[b], r[2]);
+            CHECK(r[0] <= 0.1 && r[1] <= 0.1, "%s: letters lost, %.2f and %.2f", nm[b], r[0], r[1]); CHECK(r[2] <= 1.5, "%s: %.2f characters of noise", nm[b], r[2]);
         }
         two(kind, 1000, 10 + up, 10 + up, 1, 20, r); printf("%s, 1 s apart: lost %.2f and %.2f, nobody's %.2f\n", nm[b], r[0], r[1], r[2]);
-        CHECK(r[2] <= 2, "%s, 1 s apart: %.2f characters of noise", nm[b], r[2]);
+        CHECK(r[2] <= 1.5, "%s, 1 s apart: %.2f characters of noise", nm[b], r[2]);
         for (int g = 0; g < 3; g++) {
             two(kind, 1000, 20 + up, up, 1 + g, 20, r); printf("%s, 20 dB weaker %d s later: lost %.2f and %.2f, nobody's %.2f\n", nm[b], 1 + g, r[0], r[1], r[2]);
             CHECK(r[0] <= 0.2 && r[1] <= 0.5, "%s, the weak answer: lost %.2f and %.2f", nm[b], r[0], r[1]);
+            CHECK(r[2] <= 1.5, "%s, the weak answer: %.2f characters that are nobody's", nm[b], r[2]);
         }
     }
+    /* many overs of 8 words: none comes twice, or after a later one */
+    for (int b = 0; b < 5; b++) {
+        static const double bd[5] = { 31.25, 31.25, 31.25, 62.5, 125 }, of[5] = { 0, 2, 4, 4, 4 }; static const char T[] = "tley cota opth ulau rnoe ypoi sfnc wnrw"; int bad = 0; double lost = 0;
+        psk_baud = bd[b]; psk_idle = 32;
+        for (uint32_t k = 0; k < 60; k++) {
+            rs = 3000u + 61u * k; const size_t p = (size_t)((5 + urand()) * FS), m = gen_psk(T, 1000 + of[b], 0), n = p + m + 36000;
+            memmove(sig + p, sig, m * sizeof sig[0]); memset(sig, 0, p * sizeof sig[0]); memset(sig + p + m, 0, 36000 * sizeof sig[0]); add_noise(n, 10 + 3 * (b > 2) * (b - 2));
+            pskrx_init(&dec.psk, 1000, cb, NULL); pskrx_set_baud(&dec.psk, (float)psk_baud); run(D_PSK, n); bad += again(T); lost += (1 - score(T)) * (double)strlen(T) / 60;
+        }
+        printf("PSK at %g baud, %g Hz off, 60 overs: %d words twice or out of order, %.2f letters lost an over\n", bd[b], of[b], bad, lost);
+        CHECK(bad == 0 && lost <= 0.1, "%d words twice or out of order, %.2f letters lost", bad, lost);
+    }
     psk_baud = 31.25; psk_idle = 48;
+    /* dips: what waits is printed in its place, there is room for all of it, and a flush leaves none of it */
+    for (int kind = D_RTTY; kind <= D_PSK; kind++) for (int f = 0; f < 2; f++) {
+        static const char RL[] = "THE TEN TEAS SEEN AT TEA TIME ARE TEN SEATS TO EASE THE TEAM INTO THE TENT AT SEA", PL[] = "the ten teas seen at tea time are ten seats to ease the team into the tent at sea"; unsigned most, kept[2];
+        const double l = dips(kind, kind == D_RTTY ? RL : PL, kind == D_RTTY ? f ? 10 : 2 : -7, kind == D_RTTY && f ? 20 : 6, 1.6, 40, f, &most, kept);
+        printf("%s, dips%s: %.2f letters lost, %u waited at the most, %u at a flush, %u after it\n", kind == D_RTTY ? "RTTY" : "PSK31", f ? ", flushes" : "", l, most, kept[0], kept[1]);
+        CHECK(most < (kind == D_RTTY ? RTTYRX_WAIT : PSKRX_WAIT), "no room for all that wait: %u", most); CHECK(!f || (kept[0] > 0 && kept[1] == 0), "%u of %u still wait after a flush", kept[1], kept[0]);
+    }
+    {   /* a clear letter does not come out before those that wait: 3.20 lost, 3.43 when it does */
+        unsigned most, kept[2]; const double l = dips(D_RTTY, "ANTENNA IS UP TWENTY METRES AND WE HAVE SNOW HERE THIS MORNING MY RIG RUNS FORTY WATTS", 10, 18, 1, 40, false, &most, kept);
+        printf("RTTY, dips of 18 dB: %.2f letters lost\n", l); CHECK(l < 3.3, "%.2f letters lost in the dips", l);
+    }
     /* a flush in the middle of a text: nothing comes a second time. A steady square wave as large as any sample taken: 5 s later it reads */
     for (int kind = D_RTTY; kind <= D_PSK; kind++) {
         static const char RL[] = "CQ TEST DE VE1XYZ PSE K", PL[] = "cq test de ve1xyz pse k"; const char *t = kind == D_RTTY ? RL : PL; size_t twice = 0;
