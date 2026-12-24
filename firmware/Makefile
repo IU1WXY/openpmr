@@ -1569,6 +1569,27 @@ build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h
 	cp $(OLG_SRC) build/olg_src.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
 
+# dec glue: a packet's way from the decoder's queue to the links, over a close and an open (sec-fixes-4); its own lines
+DECPG_T = $(if $(wildcard $(DECG_SRC)),build/test_dec_glue)
+test: run-dec-glue
+.PHONY: run-dec-glue
+run-dec-glue: $(DECPG_T)
+	$(if $(DECPG_T),timeout 60 ./build/test_dec_glue,@echo "dec glue: skipped, no $(DECG_SRC)")
+build/test_dec_glue: test/test_dec_glue.c test/glue_cut.awk $(DECG_SRC) $(DECRX) $(OPR) $(ARN) hell/font.inc | build
+	awk -f test/glue_cut.awk -v re='^static (void (dec_close|dec_open|push_rec)[(]|const struct decrx_rec [*](kissed|opened);|uint8_t ob[[]|uint16_t obn;|int opass;)' $(DECG_SRC) > build/dec_fns.c
+	$(CC) $(CFLAGS) -DDECFNS='"$(abspath build/dec_fns.c)"' test/test_dec_glue.c $(DECRX) $(OPR) $(ARN) -o $@ -lm
+
+# hop glue: a sync burst's tag checked with interrupts on, the clock's update with them off (sec-fixes-4); its own lines
+HOPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_hop_glue.c
+HOPG_T = $(if $(wildcard $(HOPG_SRC)),build/test_hop_glue)
+test: run-hop-glue
+.PHONY: run-hop-glue
+run-hop-glue: $(HOPG_T)
+	$(if $(HOPG_T),timeout 60 ./build/test_hop_glue,@echo "hop glue: skipped, no $(HOPG_SRC)")
+build/test_hop_glue: test/test_hop_glue.c test/glue_cut.awk $(HOPG_SRC) $(HSY) hop/hopsync.h $(HOP) hop/hop.h hop/hoprun.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) $(MONO_OBJ) | build
+	awk -f test/glue_cut.awk -v re='^void Pmr171Hop_FrameRx[(]' $(HOPG_SRC) > build/hop_fns.c
+	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) -DHOPFNS='"$(abspath build/hop_fns.c)"' $(filter-out $(HSY) $(HOPG_SRC),$(filter %.c %.o,$^)) -o $@
+
 # flash-700d: FreeDV 700D's codebooks packed against their plain tables (codebooknewamp1.c, not in the image), the
 # fork's own codec run from both, and the mode arena's hand-over; the codec built with the image's modes, its warnings
 # off (not ours). The last lines: 700D's turn at the arena is before the FT8 glue's own, and the image drops the plain file
@@ -1880,6 +1901,23 @@ build/test_smeter_loop: test/test_smeter_loop.c $(UID_SRC) | build
 	awk '/^#define[ \t]+S_Meter_Cal_Size/{print} /^const float S_Meter_Cal_dbm\[/{p=1} p{print} p&&/^};/{p=0}' $(UID_SRC) > build/smeter_tab.c
 	awk '/\/\/ find corresponding signal level/{p=1} p{print} p&&/nothing to do here/{q=1} q&&/^[ \t]*}[ \t]*$$/{exit}' $(UID_SRC) > build/smeter_loop.c
 	$(CC) $(CFLAGS) -DSMT_TAB='"$(abspath build/smeter_tab.c)"' -DSMT_LOOP='"$(abspath build/smeter_loop.c)"' test/test_smeter_loop.c -o $@
+
+# usb-keyed: the main loop's call to the USB-A port's host, cut from ui_driver.c, over ST's own host core
+USBHK_LIB = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Middlewares/ST/STM32_USB_Host_Library/Core)
+USBHK_CONF = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Inc/usbh_conf.h)
+USBHK_SRC = $(addprefix $(USBHK_LIB)/Src/,usbh_core.c usbh_ctlreq.c usbh_ioreq.c usbh_pipes.c)
+USBHK_T = $(if $(wildcard $(UID_SRC)),build/test_usbhost_keyed)
+test: run-usbhostkeyed
+.PHONY: run-usbhostkeyed
+run-usbhostkeyed: $(USBHK_T)
+	$(if $(USBHK_T),timeout 60 ./build/test_usbhost_keyed,@echo "usb host keyed: skipped, no $(UID_SRC)")
+build/test_usbhost_keyed: test/test_usbhost_keyed.c $(UID_SRC) $(USBHK_SRC) $(USBHK_CONF) | build
+	@mkdir -p build/usbhk
+	sed -e '/#include "stm32h7xx/d' -e '1i #include <stdint.h>' $(USBHK_CONF) > build/usbhk/usbh_conf.h
+	awk '/^static void UiDriver_UsbHost[(]void[)]$$/{p=1} p{print} p&&/^}/{exit}' $(UID_SRC) > build/usbhk/call.c
+	@grep -q 'MX_USB_HOST_Process()' build/usbhk/call.c || { echo "usb host keyed: UiDriver_UsbHost not found in ui_driver.c"; exit 1; }
+	@test "$$(grep -c 'MX_USB_HOST_Process();' $(UID_SRC))" = 1 || { echo "usb host keyed: another call to the host in ui_driver.c"; exit 1; }
+	$(CC) $(CFLAGS) -DPMR171_BOARD -D__IO=volatile -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough -Ibuild/usbhk -isystem $(USBHK_LIB)/Inc -DUSBHK_C='"$(abspath build/usbhk/call.c)"' test/test_usbhost_keyed.c $(USBHK_SRC) -o $@
 
 # small-fixes-1: Pmr171Nor_Snapshot's CFG1 put back, cut from the NOR glue, on a stubbed SPI2
 NORG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nor_glue.c

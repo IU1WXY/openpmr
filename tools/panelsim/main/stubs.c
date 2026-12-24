@@ -271,6 +271,7 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf: taken as HF */
 unsigned Pmr171TxSwitch_KeyOps(void *ops, int by) { (void)ops; (void)by; return 0; }
 unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
+int Pmr171TxSwitch_Keyed(void) { return 0; }   /* usb-keyed: ui_driver.c asks it before the USB host's step */
 void Pmr171TxSwitch_Ran(void) {}   /* stall guard: txswitch_glue.h's inline Run calls it; the tuner glue includes that header */
 unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
 int Pmr171TxSwitch_Other(const void *o) { (void)o; return 0; }   /* 0: done (tx-fix-2) */

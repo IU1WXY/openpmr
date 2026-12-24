@@ -25,6 +25,7 @@ uint8_t pmr171_cw_beacon_dot = PMR171_CW_BEACON_DOT_DEFAULT;
 #include "pmr171_olivia_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_keyer_glue.h"
+#include "pmr171_crypt_clear.h"
 
 #define CT_TARGET   1u      /* TEXT_SEND's CW keyer */
 #define CT_WAIT_MS  1500u   /* no TX this long after asking: the TX check refused it, the queue goes */
@@ -35,6 +36,7 @@ static struct cwt_sender snd;        /* the interrupt steps it; the main loop ch
 static volatile uint8_t ct_state;
 static uint8_t ct_held;              /* text queued without "send now" waits for one */
 static int ct_owner = -1;            /* the port whose text it is */
+static uint8_t ct_app;               /* text from a link is in it, not A-CALL's or the beacon's alone: Crypt stops it */
 static uint32_t ct_wait_ms, ct_push_ms;
 static uint8_t ct_had;               /* the last push saw text: one more when the queue empties */
 static uint8_t ct_inited;
@@ -85,7 +87,7 @@ static void ct_release(bool drop)
     __set_PRIMASK(primask);
 }
 
-static void ct_cancel(bool drop)
+static void ct_end(bool drop, bool keyer)
 {
     if (!ct_inited) return;
     const uint32_t primask = __get_PRIMASK();
@@ -94,9 +96,10 @@ static void ct_cancel(bool drop)
     ct_state = CT_IDLE;            /* the next block's tick sees no key: the falling edge starts */
     ct_held = 0;
     __set_PRIMASK(primask);
-    CwGen_AbortSending();
+    if (keyer) CwGen_AbortSending();
     ct_release(drop);
 }
+static void ct_cancel(bool drop) { ct_end(drop, true); }
 
 void Pmr171CwText_Cancel(void) { ct_cancel(true); }
 
@@ -153,6 +156,7 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
     }
     if (ts.dmod_mode != DEMOD_CW || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* as a hand key would be: TX lock, TX range, the mode */
+    if (port >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: the app's text; A-CALL's is port -1 */
     if (len > CWT_QUEUE) return OPE_BUSY;
     char buf[CWT_QUEUE + 1];
     for (uint16_t i = 0; i < len; i++)
@@ -165,6 +169,8 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
     __set_PRIMASK(primask);
     if (!ok) return OPE_BUSY;        /* all of it or nothing */
     ct_owner = port;
+    if (port >= 0) ct_app = 1;
+    else if (!was) ct_app = 0;
     if (flags & OPROTO_TS_NOW) ct_held = 0;
     else if (!was) ct_held = 1;      /* type-ahead: it waits for a send now */
     return 0;
@@ -243,6 +249,8 @@ static int ct_poll(uint32_t now, struct oproto_msg *a)
         if (stop) {
             ct_cancel(!op);
             bc_on = 0;
+        } else if (ct_app && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) {   /* Crypt came on: held or going out */
+            ct_end(true, !DigiModes_TxBufferHasData() && !CwGen_SenderBusy());   /* a keyer memory's text isn't ours */
         } else if (ct_state == CT_IDLE && !ct_held) {
             struct cwt_cfg c;
             ct_cfg(&c);
@@ -310,6 +318,7 @@ static const char *bc_start(bool next)
     if (ok) {
         ct_owner = owner;
         bc_on = 1;
+        ct_app = 0;
         ct_held = 0;
     }
     __set_PRIMASK(primask);
@@ -414,6 +423,7 @@ static int dt_send(int port, uint8_t target, uint8_t flags, const uint8_t *text,
     }
     if (!dt_mode_ok(target) || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* the wrong mode for the target, TX lock, the TX range */
+    if (port >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_DIGI)) return OPE_TX_REFUSED;   /* Crypt on: the app's text; A-CALL's is port -1 */
     if (!dt_reader_ok(target)) return OPE_BUSY;   /* the radio records a keyer macro */
     if (dt_eot || len > DT_ROOM) return OPE_BUSY;
     uint8_t buf[DT_ROOM];
@@ -478,6 +488,8 @@ static int dt_poll(uint32_t now, struct oproto_msg *a)
             dt_state = CT_IDLE;
             dt_asked = 0;
             dt_eot = 0;
+        } else if (dt_owner >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_DIGI)) {   /* Crypt came on: held or going out */
+            dt_cancel(true);
         } else if (dt_state == CT_RUN && n == 0 && !dt_eot) {
             const uint32_t primask = __get_PRIMASK();
             __disable_irq();
