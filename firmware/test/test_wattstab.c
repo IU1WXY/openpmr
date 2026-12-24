@@ -1,0 +1,229 @@
+/* Host tests for firmware/wattstab: the built-in power table, against the readings it is made from
+ * (tools/watts/readings.txt) and the 78 key-ups of 20 Dec 2026 it isn't (tools/watts/keyups-20dec.txt). */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "wattstab.h"
+
+static int failures;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
+#define CHECKF(c, ...) do { if (!(c)) { if (failures++ < 20) { printf("FAIL %s:%d: %s: ", __FILE__, __LINE__, #c); \
+                                         printf(__VA_ARGS__); printf("\n"); } } } while (0)
+
+#define P6 EEPROMCAL_MODEL_PMR171
+static const int metres[WATTSTAB_BANDS] = { 160, 80, 60, 40, 30, 20, 17, 15, 12, 10 };
+static const pwrtab_kind_t kinds[] = { PWRTAB_K_STEADY, PWRTAB_K_SSB, PWRTAB_K_AM, PWRTAB_K_CW, PWRTAB_K_DIGI,
+                                       PWRTAB_K_TUNE, PWRTAB_K_FM, PWRTAB_K_FM_TUNE };
+static const float supplies[] = { 0.0f, 11.0f, 12.0f, 12.6f, 13.3f, 13.8f, 14.5f };
+#define N(a) (sizeof (a) / sizeof (a)[0])
+
+static wattstab_key_t key(unsigned range, unsigned band)
+{
+    return (wattstab_key_t){ P6, 2u, (uint8_t)range, (uint8_t)band };
+}
+static float db(float a, float b) { return 10.0f * log10f(a / b); }
+
+static unsigned band_of(int m)
+{
+    unsigned b = 0;
+    while (b < WATTSTAB_BANDS && metres[b] != m)
+        b++;
+    return b;
+}
+
+/* Every band, range, supply and mode. */
+#define EACH for (unsigned r = 0; r < 2u; r++) for (unsigned b = 0; b < WATTSTAB_BANDS; b++) \
+             for (unsigned v = 0; v < N(supplies); v++) for (unsigned k = 0; k < N(kinds); k++)
+#define AT "range %u band %u supply %.1f kind %u at %.1f", r, b, (double)supplies[v], k, (double)w
+
+static void test_keyups(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    char line[128], mode[8];
+    unsigned rows = 0, used = 0;
+    CHECK(f != NULL);
+    while (f && fgets(line, sizeof line, f)) {
+        float mhz, step, w;
+        if (line[0] == '#' || sscanf(line, "%f %7s %f %f", &mhz, mode, &step, &w) != 4)
+            continue;
+        static const float top[WATTSTAB_BANDS] = { 2, 4, 6, 8, 11, 15, 19, 22, 25, 30 };
+        unsigned b = 0;
+        while (mhz > top[b])
+            b++;
+        rows++;
+        if (w < 1.0f)
+            continue;
+        used++;
+        int fm = !strcmp(mode, "FM");
+        float got = wattstab_watts(key(1, b), fm ? PWRTAB_K_FM : PWRTAB_K_SSB, 12.0f, step);
+        if (b == 1u)    /* that image had no 80 m cap: the same step drove harder, some past CW's 25, where the table holds */
+            got = wattstab_watts(key(1, b), PWRTAB_K_CW, 12.0f, step * (fm ? 0.875f : 1.037f) / EEPROMCAL_CAP_80M);
+        CHECKF(fabsf(db(w, got)) <= 1.0f, "%.3f MHz %s step %.0f: %.2f W, the table %.2f", (double)mhz, mode,
+               (double)step, (double)w, (double)got);
+    }
+    CHECK(rows == 78u && used == 73u);
+    if (f)
+        fclose(f);
+}
+
+/* The readings of range 1 themselves, from 0.2 W up, within 0.6 dB: at 12.0 V and at 13.8 V. */
+static void test_readings(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    char line[256];
+    float steps[32];
+    unsigned ns = 0, used = 0;
+    CHECK(f != NULL);
+    while (f && fgets(line, sizeof line, f)) {
+        int head = !strncmp(line, "steps ", 6);
+        char *s = strtok(head ? line + 6 : line, " \n");
+        if (!s || (s[0] != 'A' && s[0] != 'B'))
+            continue;
+        unsigned b = head ? 0 : band_of(atoi(strtok(NULL, " \n")));
+        unsigned i = 0;
+        for (char *t; i < N(steps) && (t = strtok(NULL, " \n")); i++) {
+            float w = strtof(t, NULL);
+            if (head) {
+                steps[i] = w;
+            } else if (w >= 0.2f) {
+                float got = wattstab_watts(key(1, b), PWRTAB_K_CW, s[0] == 'A' ? 12.0f : 13.8f, steps[i]);
+                used++;
+                CHECKF(fabsf(db(w, got)) <= 0.6f, "%c %d m step %.0f: %.2f W, the table %.2f", s[0], metres[b],
+                       (double)steps[i], (double)w, (double)got);
+            }
+        }
+        ns += head;
+    }
+    CHECK(ns == 2u && used == 85u);
+    if (f)
+        fclose(f);
+}
+
+static void test_rising(void)
+{
+    EACH {
+        float last = 0.0f, got = 0.0f;
+        for (int i = 1; i <= 300; i++) {
+            float w = (float)i / 10.0f;
+            wattstab_drive_t d = wattstab_drive(key(r, b), kinds[k], supplies[v], w);
+            CHECKF(d.pos <= 25.0f && d.pos > 0.0f, AT);
+            CHECKF(d.st == WATTSTAB_OK ? d.pos > last && d.watts == w : d.st == WATTSTAB_MAX && d.pos >= last && d.watts < w, AT);
+            last = d.pos;
+        }
+        for (int i = 1; i <= 300; i++) {
+            float w = (float)i / 10.0f, y = wattstab_watts(key(r, b), kinds[k], supplies[v], w);
+            CHECKF(y >= got, AT);
+            got = y;
+        }
+    }
+}
+
+static void test_there_and_back(void)
+{
+    EACH
+        for (float w = 0.1f; w < 30.0f; w *= 1.013f) {
+            wattstab_drive_t d = wattstab_drive(key(r, b), kinds[k], supplies[v], w);
+            float y = wattstab_watts(key(r, b), kinds[k], supplies[v], d.pos);
+            CHECKF(y > 0.0f && fabsf(db(y, d.watts)) < 0.1f, AT);
+        }
+}
+
+/* One figure is one peak in every mode: the mode's level times its position is the same drive. */
+static void test_modes(void)
+{
+    for (unsigned r = 0; r < 2u; r++)
+        for (unsigned b = 0; b < WATTSTAB_BANDS; b++)
+            for (float w = 0.1f; w <= 10.0f; w += 0.3f) {
+                float cw = wattstab_drive(key(r, b), PWRTAB_K_CW, 12.0f, w).pos;
+                float ssb = wattstab_drive(key(r, b), PWRTAB_K_SSB, 12.0f, w).pos;
+                float am = wattstab_drive(key(r, b), PWRTAB_K_AM, 12.0f, w).pos;
+                float fm = wattstab_drive(key(r, b), PWRTAB_K_FM, 12.0f, w).pos;
+                CHECKF(fabsf(am * 0.976f - ssb * 1.037f) < 1e-3f, "AM's peak, range %u band %u %.1f W", r, b, (double)w);
+                CHECKF(fabsf(cw - ssb * 1.037f) < 1e-3f, "SSB, range %u band %u %.1f W", r, b, (double)w);
+                CHECKF(fabsf(cw - fm * 0.875f) < 1e-3f, "FM, range %u band %u %.1f W", r, b, (double)w);
+                CHECK(wattstab_drive(key(r, b), PWRTAB_K_DIGI, 12.0f, w).pos == ssb);
+                CHECK(wattstab_drive(key(r, b), PWRTAB_K_TUNE, 12.0f, w).pos == ssb);
+                CHECK(wattstab_drive(key(r, b), PWRTAB_K_FM_TUNE, 12.0f, w).pos == ssb);
+                CHECK(wattstab_drive(key(r, b), PWRTAB_K_STEADY, 12.0f, w).pos == fm);
+            }
+}
+
+static void none(unsigned model, unsigned variant, unsigned range, unsigned band)
+{
+    wattstab_key_t q = { (uint8_t)model, (uint8_t)variant, (uint8_t)range, (uint8_t)band };
+    wattstab_drive_t d = wattstab_drive(q, PWRTAB_K_CW, 12.0f, 5.0f);
+    CHECKF(d.st == WATTSTAB_NONE && d.pos == 0.0f && d.watts == 0.0f && wattstab_watts(q, PWRTAB_K_CW, 12.0f, 10.0f) == -1.0f,
+           "model %u variant %u range %u band %u", model, variant, range, band);
+}
+static void test_none(void)
+{
+    for (unsigned x = 0; x < 256u; x++) {
+        if (x != P6)
+            none(x, 2u, 1u, 3u);
+        if (x != 2u)
+            none(P6, x, 1u, 3u), none(P6, x, 0u, 3u);
+        if (x > 1u)
+            none(P6, 2u, x, 3u);
+        if (x >= WATTSTAB_BANDS)
+            none(P6, 2u, 1u, x), none(P6, 2u, 0u, x);
+    }
+    static const float bad[] = { 0.0f, 0.05f, -5.0f, NAN };
+    for (unsigned i = 0; i < N(bad); i++) {
+        wattstab_drive_t d = wattstab_drive(key(1, 3), PWRTAB_K_CW, 12.0f, bad[i]);
+        CHECK(d.st == WATTSTAB_BADARG && d.pos == 0.0f && d.watts == 0.0f);
+    }
+    CHECK(wattstab_drive(key(1, 3), PWRTAB_KINDS, 12.0f, 5.0f).st == WATTSTAB_BADARG);
+    CHECK(wattstab_watts(key(1, 3), PWRTAB_KINDS, 12.0f, 5.0f) == -1.0f && wattstab_watts(key(1, 3), PWRTAB_K_CW, 12.0f, NAN) == -1.0f);
+    CHECK(wattstab_watts(key(1, 3), PWRTAB_K_CW, 12.0f, 0.0f) == 0.0f && wattstab_watts(key(1, 3), PWRTAB_K_CW, 12.0f, 6.0f) == 0.0f);
+}
+
+/* The band's top follows the supply, and what isn't known takes the 13.8 V row. */
+static void test_supply(void)
+{
+    static const float t120[] = { 11.32f, 14.37f, 18.58f, 18.58f, 16.71f, 15.01f, 17.68f, 17.04f, 18.63f, 15.82f };
+    static const float t138[] = { 13.37f, 17.07f, 21.74f, 21.74f, 20.72f, 18.21f, 21.05f, 21.31f, 22.36f, 18.81f };
+    for (unsigned b = 0; b < WATTSTAB_BANDS; b++) {
+        wattstab_drive_t lo = wattstab_drive(key(1, b), PWRTAB_K_CW, 12.0f, 30.0f);
+        wattstab_drive_t mid = wattstab_drive(key(1, b), PWRTAB_K_CW, 12.9f, 30.0f);
+        wattstab_drive_t hi = wattstab_drive(key(1, b), PWRTAB_K_CW, 13.8f, 30.0f);
+        CHECK(lo.st == WATTSTAB_MAX && mid.st == WATTSTAB_MAX && hi.st == WATTSTAB_MAX);
+        CHECK(fabsf(lo.pos - 25.0f) < 1e-3f && fabsf(hi.pos - 25.0f) < 1e-3f);
+        CHECKF(fabsf(lo.watts - t120[b]) < 0.01f && fabsf(hi.watts - t138[b]) < 0.01f, "%d m: %.2f %.2f", metres[b],
+               (double)lo.watts, (double)hi.watts);
+        CHECK(fabsf(mid.watts - sqrtf(t120[b] * t138[b])) < 0.01f);
+        /* 10 W asked at 13.8 V: less drive than at 12.0 V, and in FM the most is under CW's */
+        CHECK(wattstab_drive(key(1, b), PWRTAB_K_CW, 13.8f, 10.0f).pos < wattstab_drive(key(1, b), PWRTAB_K_CW, 12.0f, 10.0f).pos);
+        CHECK(wattstab_drive(key(1, b), PWRTAB_K_FM, 12.0f, 30.0f).watts < lo.watts);
+        for (unsigned r = 0; r < 2u; r++) {
+            float at138 = wattstab_drive(key(r, b), PWRTAB_K_CW, 13.8f, 10.0f).pos;
+            CHECK(wattstab_drive(key(r, b), PWRTAB_K_CW, 0.0f, 10.0f).pos == at138);
+            CHECK(wattstab_drive(key(r, b), PWRTAB_K_CW, NAN, 10.0f).pos == at138);
+            CHECK(wattstab_drive(key(r, b), PWRTAB_K_CW, 15.0f, 10.0f).pos == at138);
+        }
+        CHECK(wattstab_drive(key(1, b), PWRTAB_K_CW, 9.0f, 10.0f).pos == wattstab_drive(key(1, b), PWRTAB_K_CW, 12.0f, 10.0f).pos);
+        /* range 0 never asks for more drive than range 1 at 12.0 V, and 60 m never more than 80 or 40 m */
+        for (float w = 0.1f; w <= 11.0f; w += 0.1f) {
+            CHECKF(wattstab_drive(key(0, b), PWRTAB_K_CW, 12.0f, w).pos <= wattstab_drive(key(1, b), PWRTAB_K_CW, 12.0f, w).pos + 1e-3f,
+                   "range 0 %d m %.1f W", metres[b], (double)w);
+        }
+    }
+    for (unsigned r = 0; r < 2u; r++)
+        for (float w = 0.1f; w <= 14.0f; w += 0.1f)
+            for (unsigned b = 1; b <= 3u; b += 2u)
+                CHECKF(wattstab_drive(key(r, 2), PWRTAB_K_CW, 12.0f, w).pos <= wattstab_drive(key(r, b), PWRTAB_K_CW, 12.0f, w).pos * 1.03f,
+                       "60 m range %u %.1f W", r, (double)w);
+}
+
+int main(int argc, char **argv)
+{
+    test_keyups(argc > 1 ? argv[1] : "../tools/watts/keyups-20dec.txt");
+    test_readings(argc > 2 ? argv[2] : "../tools/watts/readings.txt");
+    test_rising();
+    test_there_and_back();
+    test_modes();
+    test_none();
+    test_supply();
+    printf("wattstab: %s (%d failures)\n", failures ? "FAIL" : "all pass", failures);
+    return failures != 0;
+}
