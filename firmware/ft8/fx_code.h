@@ -20,8 +20,9 @@ struct fx_code {                     /* working room, about 5.6 KB, no state kep
     uint8_t ord[FXC_N], piv[FXC_K];
 };
 
-/* llr: positive is a one. cw gets the bits. True when every check holds. passes is a limit: noise stops early */
-bool fx_code_bp(struct fx_code *c, const float llr[FXC_N], int passes, uint8_t cw[FXC_N]);
+/* llr: positive is a one. cw gets the bits. True when every check holds. passes is a limit: noise stops early.
+ * on: the checks' messages of the last call are kept, for the same frame's bits read again with what they said */
+bool fx_code_bp(struct fx_code *c, const float llr[FXC_N], int passes, uint8_t cw[FXC_N], bool on);
 
 /* the nearest codeword found when up to order (1 or 2) of the best bits are wrong; most tries for the second order.
  * *hard: the bits that differ from llr's signs; *dist: their weight as a share of all the weight */

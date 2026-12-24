@@ -8,6 +8,15 @@
 #include "fft/kiss_fft.h"
 #include "fx_code.h"
 
+#ifdef FXD_TUNE
+#include <stdlib.h>
+static float par(int i, float v) { static float x[16]; static int n; if (!n) { n = 1; for (int k = 0; k < 16; k++) { char e[4] = { 'X', (char)('A' + k), 0 }; const char *g = getenv(e); x[k] = g ? (float)atof(g) : 1e9f; } } return x[i] == 1e9f ? v : x[i]; }
+#include <stdio.h>
+#define DBG(...) do { if (par(15, 0) > 0) fprintf(stderr, __VA_ARGS__); } while (0)
+#else
+#define DBG(...) do {} while (0)
+#define par(i, v) (v)
+#endif
 #define PI_F  3.14159265358979f
 #define FIR1  192                    /* 12 kHz to 3 kHz: flat to 1500 Hz off the middle, down from 1700 */
 #define SPS   24                     /* samples a symbol of one candidate */
@@ -27,13 +36,15 @@ struct work {
     struct cf mix[TAPS2 * 20 + MIXN];
     struct cf cs[NNMAX][8];
     struct cf amp[NNMAX * 4 + 2];
-    float llr[3][FXC_N], mixed[FXC_N];
+    float llr[4][FXC_N], mixed[FXC_N], post[FXC_N], chan[FXC_N];
+    struct cf mean[NNMAX];
+    float sure[NNMAX];
     struct fx_code code;
     uint8_t cw[FXC_N];
     uint8_t tones[NNMAX];
 };
 
-enum { S_IDLE, S_MAP, S_SCAN, S_CAND, S_READ, S_SOFT, S_OSD, S_WAIT, S_FIT, S_CUT };
+enum { S_IDLE, S_MAP, S_SCAN, S_CAND, S_READ, S_SOFT, S_JOINT, S_OSD, S_WAIT, S_FIT, S_CUT };
 
 struct fxd {
     struct fxd_cfg c;
@@ -66,6 +77,7 @@ struct fxd {
     float cut_lo[64], cut_hi[64];    /* what was subtracted in the pass before and in this one, Hz */
     int ncut0, ncut;
     int a0;                          /* the candidate's start, in kept samples */
+    float noise;                     /* a tone's noise power, one symbol */
     float m, df, dt;                 /* its fine place: samples at SPS, tones, symbols */
     struct fxd_hit hit;
     struct fxd_count cnt;
@@ -423,7 +435,8 @@ static bool place(struct fxd *d)
         for (int t = 0; t < d->nt; t++) { const float q = pw(tone(d, at + k * SPS, t, rot)); if (q > p) { p = q; top = t; } }
         right += top == w;
     }
-    return right >= (d->c.ft4 ? 8 : 7);
+    DBG("C\t%.2f\t%.3f\t%d\t%.2f\t%d\n", (double)(((float)d->cand[d->ci].bin * 0.5f + d->df) * FXD_RATE / (float)d->n), (double)(((float)d->a0 + (d->m - MARG * SPS + d->dt * SPS) * (float)d->dec) / FXD_RATE - 0.5f), right, (double)d->cand[d->ci].score, d->pass);
+    return right >= par(3, d->c.ft4 ? 8 : 7);
 }
 
 /* every tone of every symbol, phases as from the frame's start */
@@ -482,6 +495,93 @@ static void soft(const struct fxd *d, int g, float llr[FXC_N])
     }
     const float var = (sq - sum * sum / FXC_N) / FXC_N, f = var > 0.0f ? 2.83f / sqrtf(var) : 0.0f;
     for (int i = 0; i < FXC_N; i++) llr[i] *= f;
+}
+
+/* a tone's noise power, from the quieter tones of each symbol: no neighbour, no spill */
+static float noise_of(const struct fxd *d)
+{
+    float n = 0.0f;
+    const int low = d->nt / 2;
+    for (int k = 0; k < d->nn; k++) {
+        float p[4] = { 1e30f, 1e30f, 1e30f, 1e30f };
+        for (int t = 0; t < d->nt; t++) {
+            float x = pw(d->w->cs[k][t]);
+            for (int j = 0; j < low; j++) if (x < p[j]) { const float y = p[j]; p[j] = x; x = y; }
+        }
+        for (int j = 0; j < low; j++) n += p[j];
+    }
+    return n / ((float)(d->nn * low) * (d->nt == 8 ? 0.4304f : 0.5833f));
+}
+
+static inline float ex(float x)                 /* e to the x, 2 % */
+{
+    if (x < -80.0f) x = -80.0f;
+    if (x > 80.0f) x = 80.0f;
+    union { int32_t i; float f; } a = { .i = (int32_t)(12102203.0f * x) + 1064986823 };
+    return a.f;
+}
+
+/* The bits again, each symbol read against the carrier the others show: what the code says of the others gives their
+ * tones' likely share, the Costas tones are known, and the carrier near a symbol is the mean of those tones. As sure as
+ * that carrier is, the symbol is read coherently; with nothing known it is the plain power reading. */
+static void joint(struct fxd *d)
+{
+    struct work *const w = d->w;
+    const int bits = d->c.ft4 ? 2 : 3, data = d->c.ft4 ? 87 : 58, nt = d->nt, W = (int)par(11, d->c.ft4 ? 8 : 4);
+    const uint8_t *gray = d->c.ft4 ? kFT4_Gray_map : kFT8_Gray_map;
+    const float n0 = d->noise > 1e-20f ? d->noise : 1e-20f;
+    for (int k = 0; k < d->nn; k++) {
+        const int c = sync_tone(d, k);
+        w->mean[k] = c >= 0 ? w->cs[k][c] : (struct cf){ 0.0f, 0.0f };
+        w->sure[k] = c >= 0 ? 1.0f : 0.0f;
+    }
+    for (int k = 0; k < data; k++) {
+        const int s = data_symbol(d, k);
+        const float *l = w->code.l + k * bits;
+        float p[8], sum = 0.0f;
+        for (int v = 0; v < nt; v++) {
+            float e = 0.0f;
+            for (int b = 0; b < bits; b++) if (v >> (bits - 1 - b) & 1) e += l[b];
+            p[v] = ex(e > 60.0f ? 60.0f : e);
+            sum += p[v];
+        }
+        struct cf a = { 0.0f, 0.0f };
+        float q = 0.0f;
+        for (int v = 0; v < nt; v++) {
+            const float x = p[v] / sum;
+            a.r += x * w->cs[s][gray[v]].r; a.i += x * w->cs[s][gray[v]].i;
+            q += x * x;
+        }
+        w->mean[s] = a; w->sure[s] = q;
+    }
+    for (int k = 0; k < data; k++) {
+        const int s = data_symbol(d, k);
+        struct cf a = { 0.0f, 0.0f };
+        float q = 0.0f, q2 = 0.0f;
+        for (int j = -W; j <= W; j++) {
+            if (!j || s + j < 0 || s + j >= d->nn) continue;
+            const float c = 1.0f - (float)(j < 0 ? -j : j) / (float)(W + 1);
+            a.r += c * w->mean[s + j].r; a.i += c * w->mean[s + j].i;
+            q += c * w->sure[s + j]; q2 += c * c * w->sure[s + j];
+        }
+        if (q < 1e-6f) q = 1e-6f;
+        a.r /= q; a.i /= q;
+        const float v0 = n0 * q2 / (q * q) + par(12, 0.0f) * n0, g = 1.0f / (n0 + v0);
+        float *l = w->chan + k * bits, e[3], m[8], top = -1e30f;
+        for (int b = 0; b < bits; b++) e[b] = w->code.l[k * bits + b] - l[b];     /* what the code alone says of it */
+        for (int v = 0; v < nt; v++) {
+            const struct cf z = w->cs[s][gray[v]], y = { z.r - a.r, z.i - a.i };
+            m[v] = pw(z) / n0 - pw(y) * g;
+            for (int b = 0; b < bits; b++) if (v >> (bits - 1 - b) & 1) m[v] += par(13, 1) * e[b];
+            if (m[v] > top) top = m[v];
+        }
+        for (int v = 0; v < nt; v++) m[v] = ex(m[v] - top);
+        for (int b = 0; b < bits; b++) {
+            float one = 1e-9f, zero = 1e-9f;
+            for (int v = 0; v < nt; v++) if (v >> (bits - 1 - b) & 1) one += m[v]; else zero += m[v];
+            l[b] = par(14, 1) * logf(one / zero) - par(13, 1) * e[b];
+        }
+    }
 }
 
 /* the message is known: its tones, SNR, and the start and frequency to a small part of a symbol, from the phases */
@@ -625,6 +725,7 @@ static void search_from(struct fxd *d) { d->state = S_MAP; d->chunk = 0; d->row 
 
 void fxd_start(struct fxd *d, int64_t s0)
 {
+    DBG("S\n");
     d->s0 = s0;
     d->pass = 0;
     d->ncut = d->ncut0 = 0;
@@ -702,23 +803,54 @@ enum fxd_rc fxd_step(struct fxd *d)
         return FXD_MORE;
     case S_SOFT: {
         /* one symbol, then three (FT4: four), then two */
-        const int g = d->set == 0 ? 1 : d->set == 1 ? (d->c.ft4 ? 4 : 3) : 2;
-        soft(d, g, w->llr[d->set]);
-        const bool ok = fx_code_bp(&w->code, w->llr[d->set], d->c.iters, w->cw);
-        if (!d->set) memset(w->mixed, 0, sizeof w->mixed);
-        for (int i = 0; i < FXC_N; i++) w->mixed[i] += w->llr[d->set][i];
+        if (d->set < 3) {
+            const int g = d->set == 0 ? 1 : d->set == 1 ? (d->c.ft4 ? 4 : 3) : 2;
+            soft(d, g, w->llr[d->set]);
+            if (!d->set) { memset(w->mixed, 0, sizeof w->mixed); memset(w->post, 0, sizeof w->post); }
+            const float k = d->set == 0 ? par(8, 1) : d->set == 1 ? par(9, 1) : par(10, 1);
+            for (int i = 0; i < FXC_N; i++) w->mixed[i] += k * w->llr[d->set][i];
+        } else memcpy(w->llr[3], w->mixed, sizeof w->mixed);
+        if (d->set == 3) for (int i = 0; i < FXC_N; i++) w->llr[3][i] /= par(8, 1) + par(9, 1) + par(10, 1);
+        if (par(5, 1) != 1) for (int i = 0; i < FXC_N; i++) w->llr[d->set][i] *= par(5, 1);
+        const bool ok = fx_code_bp(&w->code, w->llr[d->set], d->c.iters, w->cw, false);
+        for (int i = 0; i < FXC_N; i++) w->post[i] += w->code.sum[i];
         if (ok && found(d, false) == FXD_HIT) return FXD_HIT;
-        if (++d->set < (d->c.symbols < 3 ? d->c.symbols : 3)) return FXD_MORE;
+        if (++d->set < (d->c.symbols < 3 ? d->c.symbols : par(7, 3))) return FXD_MORE;
+        d->state = S_JOINT;
+        d->set = 0;
+        if (par(6, 6) > 0) return FXD_MORE;
         if (!d->c.osd) return next_cand(d);
         d->state = S_OSD;
-        d->set = 0;
+        return FXD_MORE;
+    }
+    case S_JOINT: {
+        if (!d->set) {
+            for (int i = 0; i < FXC_N; i++) w->chan[i] = w->mixed[i] / (float)(d->c.symbols > 3 ? 3 : d->c.symbols);
+            d->noise = noise_of(d);
+            (void)fx_code_bp(&w->code, w->chan, 3, w->cw, false);
+        }
+        for (int k = 0; k < 3; k++) {
+            joint(d);
+            if (fx_code_bp(&w->code, w->chan, 3, w->cw, true) && found(d, false) == FXD_HIT) return FXD_HIT;
+            if (++d->set >= par(6, 6)) {
+                if (!d->c.osd) return next_cand(d);
+                d->state = S_OSD;
+                d->set = 0;
+                return FXD_MORE;
+            }
+        }
         return FXD_MORE;
     }
     case S_OSD: {
         int hard;
         float dist;
-        const float *l = d->c.symbols == 1 ? w->llr[0] : w->mixed;
-        if (fx_code_osd(&w->code, l, d->c.osd, 4000, w->cw, &hard, &dist) && hard <= 36 && dist < 0.09f && found(d, true) == FXD_HIT) return FXD_HIT;
+        const int src = (int)par(0, 0);
+        const float *l = d->c.symbols == 1 ? w->llr[0] : src == 0 ? w->mixed : src == 1 ? w->post : src == 5 ? w->llr[d->set] : src == 6 ? w->chan : src == 7 ? w->code.sum : src == 8 ? w->code.l : w->llr[src - 2];
+#ifdef FXD_TUNE
+        if (par(15, 0) > 0) { uint8_t pl[10]; fx_code_osd(&w->code, l, d->c.osd, (int)par(4, 4000), w->cw, &hard, &dist); DBG("O\t%d\t%.4f\t%d\n", hard, (double)dist, fx_code_payload(w->cw, pl)); }
+#endif
+        if (fx_code_osd(&w->code, l, d->c.osd, (int)par(4, 4000), w->cw, &hard, &dist) && hard <= par(2, 36) && dist < par(1, 0.09f) && found(d, true) == FXD_HIT) return FXD_HIT;
+        if (src == 5 && ++d->set < 3) return FXD_MORE;
         return next_cand(d);
     }
     case S_FIT:

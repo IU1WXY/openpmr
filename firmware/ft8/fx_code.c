@@ -26,10 +26,11 @@ static inline float ath(float t)             /* 2 atanh(t) = ln((1+t)/(1-t)) */
     return (float)e * 0.69314718f + (-1.49278f + (2.11263f + (-0.729104f + 0.10969f * m) * m) * m);
 }
 
-bool fx_code_bp(struct fx_code *c, const float llr[FXC_N], int passes, uint8_t cw[FXC_N])
+bool fx_code_bp(struct fx_code *c, const float llr[FXC_N], int passes, uint8_t cw[FXC_N], bool on)
 {
     memcpy(c->l, llr, sizeof c->l);
-    memset(c->r, 0, sizeof c->r);
+    if (!on) memset(c->r, 0, sizeof c->r);
+    else for (int m = 0; m < FXC_M; m++) for (int j = 0; j < kFTX_LDPC_Num_rows[m]; j++) c->l[kFTX_LDPC_Nm[m][j] - 1] += c->r[m][j];
     memset(c->sum, 0, sizeof c->sum);
     int best = FXC_M, stuck = 0;
     for (int it = 0; it < passes; it++) {
