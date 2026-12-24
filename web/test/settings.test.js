@@ -466,6 +466,37 @@ test('what can transmit by itself, or on another program\'s word, waits for its 
   assert.deepEqual([30, 5].map(value => st.plan([{ item: row('APRS beacon').item, label: 'x', value, text: '' }]).changes[0].auto), [false, true]);
 });
 
+test('Crypt going off, or its key slot changing, waits for its own tick; Crypt coming on does not', async () => {
+  const { s, st, row } = await demoSettings();
+  const crypt = row('Crypt'), slot = row('Key slot'), c = value => ({ item: crypt.item, label: 'x', value, text: '' }), k = value => ({ item: slot.item, label: 'x', value, text: '' });
+  const plan = (on, at, list) => { crypt.value.value = on; slot.value.value = at; return st.plan(list); };
+  const of = p => p.changes.map(x => [x.item === crypt.item ? 'Crypt' : 'Key slot', x.tx, x.own, x.auto]);
+  assert.deepEqual(of(plan(1, 1, [c(0)])), [['Crypt', true, true, false]], 'off');
+  assert.deepEqual(of(plan(0, 1, [c(1)])), [['Crypt', false, false, false]], 'on: none');
+  for (const [now, to] of [[1, 2], [3, 1]]) for (const on of [0, 1]) assert.deepEqual(of(plan(on, now, [k(to)])), [['Key slot', true, true, false]], 'slot ' + now + ' to ' + to + ', Crypt ' + on);
+  assert.deepEqual(of(plan(0, 1, [c(1), k(2)])), [['Crypt', false, false, false], ['Key slot', true, true, false]], 'on with another slot: the slot\'s tick');
+  assert.deepEqual(of(plan(1, 1, [{ item: 0x141, label: 'Crypt and hop / Crypt key', value: 2, text: '2' }])), [['Key slot', true, true, false]], 'an old file\'s name for it');
+  assert.deepEqual(of(plan(1, 1, [c(1), k(1)])), [], 'as the radio has them');
+
+  const p = plan(1, 1, [c(0), k(2), { item: row('Key beep').item, label: 'x', value: row('Key beep').value.value ? 0 : 1, text: '' }]), sent = [];
+  st.set = async (_, item) => { sent.push(item); };
+  let r = await st.restore(s, p, x => !!x.ticked);
+  assert.deepEqual([sent, r.done, r.skipped, r.crypt], [[row('Key beep').item], 1, 2, ['Crypt', 'Key slot']], 'not ticked: not sent, and named');
+  assert.equal(S.restored(r), 'Set 1; not ticked, so not changed: Crypt, Key slot.');
+  sent.length = 0;
+  p.changes.find(x => x.item === crypt.item).ticked = true;
+  r = await st.restore(s, p, x => !!x.ticked);
+  assert.deepEqual([sent.includes(crypt.item), sent.includes(slot.item), r.crypt], [true, false, ['Key slot']]);
+});
+
+test('what a restore did, in one line', () => {
+  const r = { done: 4, skipped: 0, crypt: [], errors: [], held: [] };
+  assert.equal(S.restored(r), 'Set 4.');
+  assert.equal(S.restored({ ...r, skipped: 1 }), 'Set 4; left 1 TX setting as it was.');
+  assert.equal(S.restored({ ...r, skipped: 3, crypt: ['Crypt'], held: [{ label: 'a', text: '5' }], errors: [{ label: 'b', error: 'busy' }] }),
+    'Set 4; left 2 TX settings as they were; not ticked, so not changed: Crypt; the radio holds another value: a 5; refused: b (busy).');
+});
+
 test('TX audio from USB, with VOX on or coming on in the same file: the computer\'s sound keys the radio, so its own tick', async () => {
   const { st, row } = await demoSettings();
   const from = row('TX audio from'), vox = row('VOX'), src = value => ({ item: from.item, label: 'x', value, text: '' }), v = value => ({ item: vox.item, label: 'x', value, text: '' });
@@ -497,6 +528,7 @@ test('every row of the table that speaks of sending or keying is sorted: by itse
 test('the import page: a tick of its own for each TX row, and no file word in the list', () => {
   const ui = require('node:fs').readFileSync(require('node:path').join(__dirname, '../settings-ui.js'), 'utf8');
   assert.match(ui, /c\.auto \? ' \(TX: can transmit by itself/);
+  assert.equal(ui.split('c.tx && !c.own').length, 3, '"Tick the other TX settings too" shows for, and ticks, only rows without a tick of their own');
   assert.match(ui, /settings\.restore\(session, plan, c => !!c\.ticked\)/);
   assert.match(ui, /\$\('set-plan-tx'\)\.checked = false/);
 });
