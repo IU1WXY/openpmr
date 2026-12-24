@@ -5,7 +5,7 @@
 /* a second and a half's averages, a symbol at a time */
 #define Q_RATE 0.02f                    /* how clean the symbols are */
 #define Q_PRINT 0.73f                   /* noise averages 0.64; a signal at the edge of reading 0.75 */
-#define SURE 0.93f                      /* a strong signal's */
+#define SURE 0.90f                      /* a strong signal's */
 #define TIME_RATE 0.02f                 /* where the symbol's middle is */
 #define TURN_RATE 0.02f                 /* what the signal is off frequency */
 /* the end of an over: each symbol's turn (its part along none or a half) against its size, or the size of the symbols before
