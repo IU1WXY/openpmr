@@ -2667,6 +2667,7 @@ DMOD_CW = 2                      # and CW (txrows.py CW)
 DMOD_NAMES = {DMOD_FM: "FM", DMOD_CW: "CW"}
 X_SWR_MAX, X_PA_MAX_C, X_MV_MIN = 3.0, 50, 11500
 X_TRY_S, X_RETRY_WAIT_S, X_TRIES = 1.0, 2.0, 3     # an SWR trip this soon: an outboard tuner may be matching
+X_LATE_S = 0.5                   # TX read off with no reason yet: the radio's record is read this long for one
 X_UNKEY_S = 1.0                  # the probe must read TX off this soon after `T 0` is sent
 X_KEY_MAX_S = 5.0                # TX off by this long after the key-up is sent, every latency included (x_hold)
 X_SETTLE_S = 0.5                 # txlast read this long after TX off for a late trip reason (the firmware's
@@ -3473,8 +3474,8 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
         keyed, t_key = True, ctx.clock()
         ctx.x_keyups += 1
         key()
-        seen_on = False
-        while ctx.clock() - t_key < hold:
+        seen_on, t_off = False, None
+        while ctx.clock() - t_key < hold or t_off is not None:
             t, v = w.next(gap)           # a later pass is a failed read anyway: the cap stays in time
             if t - last > gap:
                 raise Stop(f"a failed {ctx.a.watch} read: {(t - last) * 1000:.0f} ms between reads")
@@ -3507,7 +3508,13 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
                 if ends:
                     res["ended_ms"] = (t - t_key) * 1000
                     break
+                # 24 Dec 2026, 20 m: a pass read TX off before the record said "the SWR trip acted": read on for it
+                t_off = t if t_off is None else t_off
+                if t - t_off < X_LATE_S:
+                    continue
                 raise Stop("the radio unkeyed by itself (no trip recorded)")
+            if t_off is not None:
+                raise Stop("the radio unkeyed by itself and keyed again")
             if ends and not seen_on and this and v["txrx"] == 0 and not txl[11] & 1:
                 res["ended_ms"] = (t - t_key) * 1000          # keyed and ended between two passes
                 break
