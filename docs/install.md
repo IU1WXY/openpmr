@@ -41,7 +41,7 @@ Turn the radio off and on once before you use it. The first start sets up OpenPM
 2. Put it on the stick as `FW-NEW.bin` and follow "Steps" above.
 3. Your stock channels, settings and calibration stay as they were: OpenPMR never writes where the stock keeps them. V3.7.7 is about 1.37 MB and reaches sector 11, so it erases OpenPMR's settings, which start from defaults if you come back (see the table below).
 
-The app's "Go back to the stock firmware" (pull request #290) refuses every file for now, so use the stick. If the radio won't start at all, the SWD backup route is in the [README](../README.md#recovery-and-development-swd).
+The app's "Go back to the stock firmware" (pull request #290) refuses every file for now, so use the stick. The app's ordinary update refuses the stock V3.7.7 file too. If the radio won't start at all, the SWD backup route is in the [README](../README.md#recovery-and-development-swd).
 
 ## What each way keeps
 
@@ -64,7 +64,7 @@ The bootloader erases from sector 1 up to the sector holding the file's last byt
 Bigger firmware (flash layout 11): the firmware may fill flash sectors 1-11, up to 1,441,792 bytes. Releases up to 1.0-beta1-test.13 keep the settings and key slots in sectors 10-11; a later release moves them to sectors 12-13 the first time it starts. The release notes say when a file reaches past sector 9 (1,179,648 bytes), and which release to install first.
 
 - Coming from 1.0-beta1-test.13 or older: install the release that moves the settings, start it once, then install the bigger one. A file that ends in sector 9 moves them itself and needs no step between.
-- By cable, the web app and `pmr171 fw` refuse a bigger file while the radio's firmware can't write it or its new settings store isn't in use, and the radio refuses while old settings are there and the store isn't in use. In its updater after a failed start, the radio refuses a bigger file whenever old settings are still in sectors 10-11, moved or not: write one that ends in sector 9 and start it once.
+- By cable, the web app and `pmr171 fw` refuse a bigger file while the radio's firmware can't write it or its new settings store isn't in use, and the radio refuses while old settings are there and the store isn't in use. In its updater after a failed start, the radio refuses a bigger file whenever old settings are still in sectors 10-11, moved or not: write one that ends in sector 9 and start it once. If a bigger update was cut off early, the app then lets you choose a smaller release or your backup under "Firmware to write".
 - By USB stick, the radio's own updater writes without looking. A bigger file put straight over 1.0-beta1-test.13 or older erases the settings and keys. The channels stay. The first start of a release that moves the settings then shows "SETTINGS, KEYS LOST" and "CHECK TX LOCK, USE BACKUP" until you press a key: check that TX lock is as you want it, restore the settings from the app's backup, and type the keys again. A stock file past sector 9 (V3.7.7) in between does the same. The app asks before it makes such a stick.
 - The app's other path, the chip's own USB updater, writes files up to the end of sector 9 only and reads back only that much, so it can't write a bigger firmware or put one back. Use the cable update or the stick.
 
