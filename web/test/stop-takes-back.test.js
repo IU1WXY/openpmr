@@ -422,3 +422,77 @@ test('page, JS8 automatic replies: on, Stop, both answers in one read: AUTO show
   assert.equal(p.$('js8-auto').checked, false);
   assert.equal(p.$('js8-autoflag').hidden, true);
 });
+
+// --- what transmits without a send of the page's own ---------------------------------------------------------------
+const rows = (st, list) => { for (const [item, value] of list) st.byId.set(item, { item, kind: 2, label: 'x', value: { item, value, min: 0, max: 60, text: '' } }); return st; };
+const BEACON = 0x101F, APRS = 0x4220, VOX = 0x41FA, KISS = 0x4224, RTS = 0x4199;
+test('a settings restore: after a Stop the rows that make the radio transmit by itself stay as they are, the rest go', async () => {
+  const { Settings } = require('../settings.js');
+  const w = link(), hub = new Hub({ timer: null }), st = rows(new Settings(), [[0x1000, 0], [0x1001, 0], [APRS, 0], [VOX, 1], [0x1002, 0]]);
+  hub.link = () => w.s;
+  const change = (item, value, more) => Object.assign({ item, value, label: 'r' + item }, more);
+  const p = st.restore(w.s, { changes: [change(0x1000, 3), change(APRS, 5, { tx: true }), change(0x1001, 4), change(VOX, 2, { tx: true, auto: true }), change(0x1002, 5)] }, true);
+  await settle(); hub.stop();
+  for (let i = 0; i < 5; i++) { const x = w.out[w.out.length - 1]; w.push(T.SETTING, { item: x.f.item, flags: 0, value: x.f.value, min: 0, max: 60, text: '' }, x.seq); await settle(); }
+  const r = await p;
+  assert.deepEqual(w.sent(T.SET_VALUE).map(x => x.f.item), [0x1000, 0x1001, 0x1002]);
+  assert.equal(r.done, 3);
+  assert.deepEqual(r.errors.map(e => e.label), ['r' + APRS, 'r' + VOX]);
+  for (const e of r.errors) assert.match(e.error, BACK);
+});
+
+test('VOX, KISS TNC and PTT by RTS: on is taken back by a Stop, off is not', async () => {
+  const { Settings } = require('../settings.js');
+  for (const item of [VOX, KISS, RTS]) for (const on of [1, 0]) {
+    const w = link(), done = w.slow(), hub = new Hub({ timer: null }), st = rows(new Settings(), [[item, on ? 0 : 1]]);
+    hub.link = () => w.s;
+    st.set(w.s, item, on).catch(() => {});
+    const r = hub.stop(); await done();
+    assert.equal(w.sent(T.SET_VALUE).length, on ? 0 : 1, item + ' ' + on);
+    if (on) assert.match(hub.take(), /^Cancelled before it was sent: (VOX|KISS TNC|PTT by USB RTS)\.$/, JSON.stringify(r));
+  }
+});
+
+test('the front panel\'s keys 1 to 8, which send an A-CALL slot on its screen: a waiting press or hold is taken back; a release and the other keys go', async () => {
+  const { Panel } = require('../settings.js');
+  const A = O.KeyAction;
+  for (const [name, action, go] of [['1', A.PRESS, 0], ['8', A.PRESS, 0], ['3', A.HOLD, 0], ['3', A.RELEASE, 1], ['9', A.PRESS, 1], ['0', A.PRESS, 1], ['MODE', A.PRESS, 1]]) {
+    const w = link(), done = w.slow(), hub = new Hub({ timer: null }), panel = new Panel(w.s);
+    hub.link = () => w.s;
+    panel.send(name, action).catch(() => {});
+    hub.stop(); await done();
+    assert.equal(w.sent(T.KEY).length, go, name + ' ' + action);
+  }
+  const w = link(), hub = new Hub({ timer: null }), panel = new Panel(w.s);
+  hub.link = () => w.s;
+  panel.press('1').catch(() => {}); await settle();
+  assert.deepEqual(hub.stop().cannot, [], 'on the wire it is a digit as often as a call: no false alarm');
+});
+
+test('a beacon that is on, switched off and on again: a Stop takes the on back, the off goes', async () => {
+  const { Settings } = require('../settings.js');
+  for (const item of [BEACON, APRS]) for (const how of ['set', 'step']) {
+    const w = link(), done = w.slow(), hub = new Hub({ timer: null }), st = rows(new Settings(), [[item, 1]]);
+    hub.link = () => w.s;
+    const ask = on => st[how](w.s, item, how === 'set' ? on : on || -1).catch(() => {});
+    ask(0); ask(1);
+    hub.stop(); w.refuse = true; await done(); await settle();   // each answered, so nothing is left waiting its turn
+    assert.deepEqual(w.sent(how === 'set' ? T.SET_VALUE : T.SET_STEP).map(x => (how === 'set' ? x.f.value : x.f.steps)), [how === 'set' ? 0 : -1]);
+  }
+});
+
+test('page, NBEMS: all of it given, the radio still holds the last piece: the button is its stop, and a Stop clears it', async () => {
+  const c = PAGES.nbems, p = await connect(c), hold = (queued, seq) => p.w.push(T.TEXT_STATE, { target: 3, queued, room: 126 - queued, wpm: 0 }, seq);
+  c.press(p); await settle();
+  for (let n = 0; n < p.w.sent(c.type, c.start).length; n++) { hold(p.w.sent(c.type, c.start)[n].f.text.length, p.w.sent(c.type, c.start)[n].seq); await settle(); hold(40); await settle(); }
+  assert.match(p.$('nbems-why').textContent, /^All \d+ characters given/);
+  assert.equal(p.hub.label(), 'Sending NBEMS. Stop');
+  p.hub.stop();
+  assert.equal(p.w.sent(c.type, c.stop).length, 1);
+  assert.match(p.hub.take(), /^Stop sent to NBEMS/);
+  hold(0, p.w.sent(c.type, c.stop)[0].seq); await settle();
+  assert.equal(p.hub.take(), 'Stopped NBEMS.');
+  assert.equal(p.hub.sending(), false);
+  hold(20); await settle();
+  assert.equal(p.hub.sending(), false, 'text queued later by another is not the form');
+});

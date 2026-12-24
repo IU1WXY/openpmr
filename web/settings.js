@@ -184,7 +184,7 @@
     return { item: f.item, from: f.from, count: f.count, step: f.step, unit, help, names };
   }
   class Settings {
-    constructor() { this.items = []; this.byId = new Map(); }
+    constructor() { this.items = []; this.byId = new Map(); this.offs = new Map(); }
     // The id of the "UHSDR menu" group, 0 when the radio sends none (kept for the items list it was found in)
     uhsdr() {
       if (this.uhsdrOf !== this.items) {
@@ -261,12 +261,19 @@
       return [...moved.values()];
     }
     apply(s) { const i = this.byId.get(s.item); if (i) i.value = s; return i || null; }
-    // stop-takes-back: a beacon switched on from off sends by itself, so the one stop takes the change back while it waits
-    beacon(item, on) {
-      const i = this.byId.get(item);
-      return on && BEACONS.has(item) && i && i.value && i.value.value === 0 ? { start: 'beacon' } : undefined;
+    // stop-takes-back: a row of STARTERS switched on from off lets the radio transmit by itself, so the one stop takes the
+    // change back while it waits. Off by the value read, or by an off asked for and not answered yet (offs).
+    starts(item, on) {
+      const id = STARTERS.get(item), i = this.byId.get(item);
+      return on && id && (this.offs.has(item) || !(i && i.value && i.value.value)) ? { start: id } : undefined;
     }
-    step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING], undefined, this.beacon(item, steps > 0)).then(s => this.apply(s), setWhy); }
+    ask(session, type, fields, on) {
+      const item = fields.item, p = session.request(type, fields, [T.SETTING], undefined, this.starts(item, on)).then(s => this.apply(s), setWhy);
+      if (on || !STARTERS.has(item)) return p;
+      this.offs.set(item, (this.offs.get(item) || 0) + 1);
+      return p.finally(() => { const n = this.offs.get(item) - 1; if (n) this.offs.set(item, n); else this.offs.delete(item); });
+    }
+    step(session, item, steps) { return this.ask(session, T.SET_STEP, { item, steps }, steps > 0); }
     // An action row (kind 5, link-fix): a step runs it, or the radio asks first (SETTING flag ASK, its text
     // what the action does, such as Import channels replacing every channel); confirm(text) decides, and
     // a second step within 15 s runs it. Null when not confirmed.
@@ -284,7 +291,7 @@
       if (i.kind === 6) return v.text;
       return String(i.kind === 2 ? shownValue(i, v.value) : i.kind === 1 ? Math.min(v.max, Math.max(v.min, v.value)) : v.value);
     }
-    set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING], undefined, this.beacon(item, !!value)).then(s => this.apply(s), setWhy); }
+    set(session, item, value) { return this.ask(session, T.SET_VALUE, { item, value }, !!value); }
     // The control a row gets (A-9): a list row with its choices a select (each option's value min + its index), a
     // number row a stepper with a field to type in, on/off and a list without choices the step buttons, an action row
     // Run, a text row its field, an info row none. A TX row's select and typed value wait for its Set button (a closed
@@ -422,10 +429,12 @@
     }
     // Sets each change; TX-related ones only when withTx, or withTx(change) when it is a function. Returns { done, skipped, crypt, errors: [{ label, error }],
     // held: [{ label, text }] }: crypt, the names of the Crypt rows among the skipped; held, a value the radio took as another (the range moved since the plan), and what it holds.
+    // After a Stop the rest goes on, but for the rows that let the radio transmit by itself: those are among the errors.
     async restore(session, plan, withTx) {
-      const r = { done: 0, skipped: 0, crypt: [], errors: [], held: [] };
+      const r = { done: 0, skipped: 0, crypt: [], errors: [], held: [] }, stopped = () => (session ? session.stops : 0), stops = stopped();
       for (const c of plan.changes) {
         if (c.tx && !(typeof withTx === 'function' ? withTx(c) : withTx)) { r.skipped++; if (c.crypt) r.crypt.push(String(c.label).split(' / ').pop()); continue; }
+        if (stopped() !== stops && (c.auto || this.starts(c.item, c.value))) { r.errors.push({ label: c.label, error: 'Cancelled before it was sent.' }); continue; }
         try {
           const i = await (c.settext === undefined ? this.set(session, c.item, c.value) : this.setText(session, c.item, c.settext));
           if (c.settext === undefined && i && i.value && i.value.value !== c.value) r.held.push({ label: c.label, text: i.value.text }); else r.done++;
@@ -436,7 +445,9 @@
   }
   // fix-66-4 (Q10): ERROR 3's detail on SET_VALUE and SET_STEP, the reason a power row was refused (protocol.md §5)
   const SET_WHY = { 1: 'the power in watts is over the watt protection', 2: 'the watt protection is under the power in watts' };
-  const BEACONS = new Set([0x101F, 0x4220]);   // CW beacon and APRS beacon (settings-table.js)
+  // the rows that make the radio transmit by itself or on a program's word (settings-table.js), by the one stop's names:
+  // CW beacon, APRS beacon, VOX, KISS TNC, PTT by USB RTS
+  const STARTERS = new Map([[0x101F, 'beacon'], [0x4220, 'beacon'], [0x41FA, 'vox'], [0x4224, 'kiss'], [0x4199, 'rts']]);
   function setWhy(e) { if (e && e.code === 3 && SET_WHY[e.detail]) e.why = SET_WHY[e.detail]; throw e; }
   // The mouse wheel over a number field with focus would change it: never (A-9). Returns whether it was stopped.
   function wheelGuard(ev, active) {

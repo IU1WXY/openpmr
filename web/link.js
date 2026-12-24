@@ -32,9 +32,13 @@
     if (type === T.JS8_SEND && f.action === 4) return f.value ? { id: 'js8', shown: false, apart: true } : null;   // automatic replies
     if (type === T.JS8_SEND && f.action !== 0) return { id: 'js8', shown: true, off: { action: 0, value: 0, text: '' } };
     if (type === T.TEXT_SEND && (f.text || f.flags & O.TS.NOW)) return { id: TEXT_IDS[f.target], shown: !!(f.flags & O.TS.NOW), target: f.target, off: { target: f.target, flags: O.TS.CLEAR, text: '' } };
+    if (isCallKey(type, f)) return { id: 'key', shown: false, apart: true };
     if (type === T.SSTV_SEND && f.action !== 0) return { id: 'sstv', shown: true, off: { action: 0, mode: 0 } };
     return null;
   }
+  // A press or hold of the front panel's 1 to 8 sends that slot on the radio's A-CALL screen. The page can't see which
+  // screen is up, so one still waiting is taken back, and one on the wire is not counted: elsewhere it is a digit.
+  const isCallKey = (type, f) => type === T.KEY && f.key >= 1 && f.key <= 8 && (f.action === O.KeyAction.PRESS || f.action === O.KeyAction.HOLD);
   // whether a frame says the radio sends nothing of this start's kind
   function idleOf(x, type, f) {
     if (!x.replies.includes(type)) return false;
