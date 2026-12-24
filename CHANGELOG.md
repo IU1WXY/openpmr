@@ -1,8 +1,8 @@
 # Changelog
 
-## Not released yet
+## 1.0-beta1-test.14 - 2026-12-24
 
-Changes since test.13. Where a line doesn't say it was tried on the radio, no radio test is recorded here.
+TX Lock is on by default in this build, as in every test build. Changes since test.13. Where a line doesn't say it was tried on the radio, no radio test is recorded here.
 
 ### Transmit and protection
 
