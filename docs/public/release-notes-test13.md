@@ -64,6 +64,7 @@ Before your first key-up, turn on Low power, set a low step, and use a band your
 - After a trip, a Bluetooth mic has to be let go before it can transmit again, as the wired one does. <!-- TX -->
 - The APRS beacon and JS8's automatic replies turn themselves off when one of their own transmissions trips or is refused. <!-- TX -->
 - A false "no SWR reading" trip at the start of a key-up, seen on 17 m, is fixed. <!-- TX -->
+- The SWR reading on 60, 30, 17, 12 and 10 m uses that band's own calibration from your radio. Before, it used a neighbouring band's, so the reading and the SWR trip could be off. If your radio's own value for one of these bands is missing, that band doesn't transmit and the radio says why. By @IU1WXY. <!-- TX -->
 
 ### The radio's own tuner
 
@@ -82,6 +83,9 @@ The tuner is off until you turn it on, and hasn't been tried on a radio. <!-- TX
 - Each mode starts on its usual sideband: voice and SSTV on LSB below 10 MHz (USB on 60 m) and on USB above, RTTY on LSB from 160 m to 10 m and on USB from 6 m up, and the other digital modes on USB. In voice, a band change puts you on the new band's side. You can pick either side in every mode. For a digital mode your pick is kept, after you turn the radio off too. <!-- TX -->
 - If you pick another mode after FT8 moved the dial, the radio stays on that frequency and says so. Before, it jumped back.
 - FT8, FT4 and JS8 keep receiving after midnight UTC.
+- The CW decoder reads strong stations. Before, one that came up after a quiet spell could be cut out as if it were static.
+- With Crypt on, the radio refuses CW, RTTY, PSK and Olivia text typed in the app, because it would go out unencrypted. <!-- TX -->
+- JS8's automatic replies go only to stations with a callsign, at most once in 5 minutes each. <!-- TX -->
 - FreeDV 1600 receives properly. Before, about a fifth of the bits came out wrong at any signal strength.
 
 ### Channels, settings and receive
@@ -106,11 +110,18 @@ Most of this needs this build's app, not test.12's.
 - Before you install OpenPMR for the first time, the web app can save a radio's stock settings and all 1000 channels to a file. It can also put the channels and region back later.
 - The app lists the tuner's saved matches and can clear them.
 - "Save a report for the developers" writes a small text file about the last crash, restart and transmission. It holds no callsign, position, keys or calibration, and nothing is sent.
+- When you load a settings file, the app leaves out rows whose words and values disagree, and asks for a separate tick before it turns on anything that can transmit by itself. A setting that has moved since the file was saved is left for you to set by hand. <!-- TX -->
 - The app reconnects by itself when you plug the radio back in, and says in words why a key-up was refused.
 - Once a day at most, the app asks GitHub whether there is newer firmware. This is on by default. Turn it off in Radio › Update.
 
 ### Programs that control the radio by CAT
 
+- A program on Bluetooth can't control the radio or transmit until you allow it on the radio: RIGHT allows, LEFT refuses. This has been tested on a computer only. <!-- TX -->
+- The command that made the radio ask isn't carried out and gets no answer, so the program may show a time-out. Send it again after you allow it.
+- One yes covers a Bluetooth mic, a CAT program and a packet (KISS) program. The companion app has its own question, so you may be asked twice. <!-- TX -->
+- Each new connection asks again, also after you walk out of range and back. After a no, or 60 s without an answer, the radio doesn't ask for 10 s.
+- If a second Bluetooth device connects or leaves, the yes ends, and so does anything being sent over Bluetooth. <!-- TX -->
+- Writing to a channel past 999 gets no answer, on USB and the serial port too. Before, it overwrote channel 999.
 - Data sent quickly over USB is no longer dropped. Before, a PTT off could be lost that way. <!-- TX -->
 - A key-up from a program ends when the USB cable is pulled, when the program closes the port (if it drops DTR), or 120 s after the program's last command, if it was still sending commands 10 s or more into the key-up. Otherwise the TX timer ends it, so leave the timer on. <!-- TX -->
 - A key-up that was refused no longer leaves the radio believing the program holds PTT. Before, your next over with the mic could stay on after you let go. <!-- TX -->
@@ -227,6 +238,6 @@ Send a photo of the screen, what you did and what happened, the firmware name fr
 ## Thanks
 
 - Aram ([@aramder](https://github.com/aramder)): the [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/), the bench measurements on a second radio, the code reviews, and in this build the watts and SWR shown while transmitting, FT8 and JS8 after midnight and the channel tone order.
-- [@IU1WXY](https://github.com/IU1WXY): tracing the stock firmware, and in this build the CAT reference level, the FM tone burst and the parameter report.
+- [@IU1WXY](https://github.com/IU1WXY): tracing the stock firmware, and in this build the CAT reference level, the FM tone burst, the parameter report and the SWR calibration on five bands.
 
 GPLv3 or later ([LICENSE](../../LICENSE)). The firmware's source is in this repository under `uhsdr/`.
