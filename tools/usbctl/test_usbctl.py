@@ -1285,8 +1285,18 @@ def test_x_swr_trip_retries_then_keys(xrig, tmp_path):
     assert code == 0, out
     rows = x_keyups(tmp_path)
     assert [r["tries"] for r in rows] == ["1", "2", "3"] and rows[2]["stop"] == ""
-    assert "keying again" in rows[0]["stop"] and rows[0]["reason"] == "1"
+    assert rows[0]["stop"].startswith("the radio's SWR trip in the first second; keying again") and rows[0]["reason"] == "1"
     assert radio.key_at[1] - radio.key_at[0] < 30 and radio.keyups == 3
+
+
+def test_x_says_when_its_own_swr_limit_ended_the_keyup(xrig, tmp_path):
+    """24 Dec 2026: the row said the radio had tripped, but its record said "no trip": this script's limit came first."""
+    radio, run = xrig
+    radio.swr = 5.0
+    code, out = run()
+    rows = x_keyups(tmp_path)
+    assert rows[0]["stop"].startswith("SWR 5.00, over this script's limit of 3, in the first second"), (code, out)
+    assert rows[0]["reason"] == "0" and "the radio's SWR trip" not in out
 
 
 def test_x_no_match_goes_to_next_band_after_the_gap(xrig, tmp_path):
