@@ -542,6 +542,24 @@ fn a_guest_joins_the_sound_but_starts_it_only_with_the_lend_and_never_stops_the_
 }
 
 #[test]
+fn the_page_starts_the_sound_while_a_guest_holds_the_lend_and_the_guest_keeps_it() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let (guest, other) = (Got::attach(&hub, Role::Remote), Got::attach(&hub, Role::Remote));
+    guest.send(&hub, t::CONTROL, 1, &[1]);
+    radio.serve(&hub);
+    assert_eq!(hub.holder(), Some(Holder::Remote(guest.id)));
+    other.send(&hub, t::SUBSCRIBE, 2, HEAR);   // a guest without the lend still can't start it
+    assert_eq!(error(&other), Some(vec![ERR_LISTEN_ONLY, t::SUBSCRIBE, 2, 0]));
+    page.send(&hub, t::SUBSCRIBE, 3, HEAR);
+    radio.serve(&hub);
+    assert_eq!((told(&page), error(&page), asked(&radio)), (Some((3, 50)), None, vec![1]));
+    assert_eq!(hub.holder(), Some(Holder::Remote(guest.id)));   // listening takes nothing from the guest
+    other.send(&hub, t::SUBSCRIBE, 4, HEAR);
+    sound(&hub);
+    assert_eq!((page.count(t::AUDIO), other.count(t::AUDIO), guest.count(t::AUDIO)), (256, 256, 0));
+}
+
+#[test]
 fn the_last_listeners_going_turns_the_sound_off() {
     for way in 0..4 {
         let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));

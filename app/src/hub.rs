@@ -339,8 +339,8 @@ impl Inner {
         }
     }
     /// SUBSCRIBE to the receive audio. A stop is the client's own; the radio sees it when nobody else listens. A start
-    /// reaches the radio, and needs the lend, only when it isn't sending: joining costs it nothing, and a second
-    /// SUBSCRIBE would empty its ring and cut the others' sound.
+    /// reaches the radio only when it isn't sending: a second SUBSCRIBE would empty its ring and cut the others' sound.
+    /// The app's own page may always start it, as listening costs nobody anything; a remote client needs the lend.
     fn listen(&mut self, id: u32, role: Role, f: &Frame, now: Instant, policy: &Policy) {
         if f.payload.get(1).copied().unwrap_or(0) == 0 {
             self.listens.remove(&id);
@@ -354,7 +354,7 @@ impl Inner {
         }
         let refused = policy(role, f.ty, &f.payload).or(match self.sound {
             Sound::Paused => Some(ERR_BUSY),
-            Sound::Off if !self.lend(id) => Some(ERR_LISTEN_ONLY),
+            Sound::Off if role == Role::Remote && !self.lend(id) => Some(ERR_LISTEN_ONLY),
             _ => None,
         });
         if let Some(code) = refused {
