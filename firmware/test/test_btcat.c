@@ -58,11 +58,12 @@ int Pmr171Bt_Allowed(void);
 int Pmr171Bt_KissHeld(void);
 void Pmr171Bt_Poll(void);
 /* the APRS glue's two entries, as test_aprs_glue pins them: held, or taken */
-static int kiss_sent, kiss_set;
+static int kiss_sent, kiss_set, kiss_len;      /* kiss_len: the last frame's, taken or not */
 static struct kiss_settings kiss_got;
 static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
 {
-    (void)f; (void)n;
+    (void)f;
+    kiss_len = n;
     if (Pmr171Bt_KissHeld()) return -1;
     kiss_sent += port == 1;
     return 0;
@@ -95,7 +96,7 @@ static const struct cat_radio_ops ops = {
     .set_freq = o_freq, .set_mode = o_mode, .set_ptt = o_ptt, .select_vfo = o_flag, .set_split = o_flag, .set_band = o_u8,
     .set_level = o_level, .chan_read = o_chan_read, .chan_write = o_chan_write, .fill_status = o_status,
     .fill_params = o_params, .fill_meter = o_meter, .spectrum_read = o_spectrum, .chan_summary = o_summary,
-    .power_off = o_off, .in_tx = o_in_tx, .tick = o_tick, .now_ms = NULL, .cal_get = o_cal_get, .cal_set = o_cal_set,
+    .power_off = o_off, .in_tx = o_in_tx, .tick = o_tick, .now_ms = HAL_GetTick, .cal_get = o_cal_get, .cal_set = o_cal_set,
     .vfo_copy = o_void, .vfo_ab_busy = o_vfo_busy, .set_clock = o_clock, .region = o_region, .hop_set = o_u8,
     .spec_type = o_u8, .chan_mode = o_u8,
 #include BTCAT_OPS          /* the CAT glue's own .bt_allowed and .tune_busy lines */
@@ -106,9 +107,16 @@ static void f_baud(void *u, uint32_t b) { (void)u; (void)b; }
 static int f_route(void *u, unsigned e, uint16_t m, uint16_t v) { (void)u; (void)e; (void)m; (void)v; return 0; }
 static int f_check(void *u) { (void)u; return 0; }
 static void f_ptt(void *u, int on) { (void)u; mic_on = on; }
-static int f_none(void *u, uint8_t b) { (void)u; (void)b; return 0; }
+static int op_left;                /* our protocol's frame: 200 bytes from its C3 */
+static int f_op(void *u, uint8_t b)
+{
+    (void)u;
+    if (op_left) op_left--;
+    else if (b == 0xC3u) op_left = 200;
+    return op_left > 0;
+}
 static int f_intx(void *u) { (void)u; return mic_on; }
-static const bt_ops_t bops = { f_send, f_baud, f_route, f_check, f_ptt, f_none, feed_cat, NULL, f_intx, feed_kiss };
+static const bt_ops_t bops = { f_send, f_baud, f_route, f_check, f_ptt, f_op, feed_cat, NULL, f_intx, feed_kiss };
 
 static void on_send(enum cat_iface i, const uint8_t *f, size_t n) { (void)i; (void)n; replies++; reply_cmd = f[5]; }
 
@@ -117,7 +125,7 @@ static void fresh(void)
     bt_init(&bt, &bops, bt_model_for(6, 1), 5, 5, 15, 0);
     cat_ctx_init(&ctx, &ops, on_send);
     kiss_port_init(&kp[1]);
-    keyed = tuning = mic_on = 0;
+    keyed = tuning = mic_on = op_left = 0;
     now += 1000;
     Pmr171Bt_Poll();
 }
@@ -232,6 +240,68 @@ static void t_kiss(void)
     CHECK(!Pmr171Bt_KissHeld() && !bt_mic_asking(&bt), "and USB's KISS neither waits nor asks");
 }
 
+/* The module's two lines as read on the radio (24 Dec 2026), after whatever a device that is gone left open: each
+ * one ends the allow and what came over Bluetooth keyed, by CAT, the mic, KISS or our own link */
+static void t_lines(void)
+{
+    static const uint8_t a5l[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x60, 0x09 }, a5s[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x0C, 0x09 };
+    static const uint8_t c3[] = { 0xC3, 0x5A }, k[] = { 0xC0, 0x00, 0x11, 0x22 }, mic[] = { 0x04, 0x00 }, txt[] = { 'x' };
+    static const uint8_t part[] = { '+', 'B', 'L', 'E', '_', 'D', 'I', 'S', '+', 'B', 'L', 'E', '_', 'C', 'O', 'N' };
+    static uint8_t text70[70];
+    static const uint8_t press[] = { 4, 0, 0 };
+    memset(text70, 'x', sizeof text70);
+    const struct { const char *what; const uint8_t *p; size_t n; } o[] = {
+        { "nothing", a5l, 0 }, { "a CAT frame of 96", a5l, sizeof a5l }, { "a CAT frame of 12", a5s, sizeof a5s },
+        { "our link's frame", c3, sizeof c3 }, { "a KISS frame", k, sizeof k }, { "half a mic frame", mic, sizeof mic },
+        { "one text byte", txt, 1 }, { "70 text bytes", text70, sizeof text70 }, { "parts of both lines", part, sizeof part } };
+    static const char *const l[] = { "+BLE_DISCONNECTED\r\n", "+BLE_CONNECTED\r\n" };
+    for (unsigned i = 0; i < sizeof o / sizeof o[0]; i++)
+        for (int j = 0; j < 2; j++)
+            for (int m = 0; m < 2; m++) {
+                fresh();
+                line("+BLE_CONNECTED\r\n");
+                frame(CAT_SET_FREQ, F, 8); answer(1);
+                if (m) bytes(press, 3); else frame(CAT_PTT, ZERO, 1);
+                CHECK((m ? mic_on : keyed) && bt.link, "keyed on the allow");
+                bytes(o[i].p, o[i].n);
+                kiss_closed = closed = 0;
+                now += 20;
+                line(l[j]);
+                CHECK(bt.mic_ok != BT_MIC_ALLOWED && !keyed && !mic_on && bt.link == j,
+                      "%s, then %.*s: allowed %d, CAT key-up %d, mic's %d, link %d", o[i].what, (int)strlen(l[j]) - 2, l[j],
+                      bt.mic_ok == BT_MIC_ALLOWED, keyed, mic_on, bt.link);
+                CHECK(kiss_closed == 1 && closed == 1, "%s, line %d: the KISS send (%d) and our link's session (%d) end, once", o[i].what, j, kiss_closed, closed);
+                now += 600;
+                Pmr171Bt_Poll();
+                CHECK(frame(CAT_PTT, ZERO, 1) == 0 && !keyed && (o[i].p == c3 || bt_mic_asking(&bt)), "%s, line %d: the next device's key-up asks", o[i].what, j);
+            }
+    /* both lines in one pass of the main loop */
+    fresh();
+    line("+BLE_CONNECTED\r\n");
+    frame(CAT_PTT, ZERO, 1); answer(1); frame(CAT_PTT, ZERO, 1);
+    CHECK(keyed, "keyed again");
+    closed = 0;
+    line("+BLE_DISCONNECTED\r\n+BLE_CONNECTED\r\n");
+    CHECK(!keyed && closed == 1 && bt.link && bt.mic_ok == BT_MIC_ASK, "gone and back in one pass: the key-up and our link's session end");
+    /* the bytes stay whose they are: a KISS frame with the words in it comes through whole, and later frames too */
+    static const char in[] = "\xC0" "\0" "to +BLE_CONNECTED and on" "\xC0";
+    fresh();
+    bt.mic_ok = BT_MIC_ALLOWED;
+    kiss_len = 0;
+    bytes((const uint8_t *)in, sizeof in - 1);
+    CHECK(kiss_len == 24 && bt.split == 0, "the KISS frame whole (%d of 24)", kiss_len);
+    fresh();
+    line("+BLE_CONNECTED\r\nOK\r\n");
+    CHECK(frame(CAT_STATUS, NULL, 0) == 1, "a read after the line is answered");
+    static const char *const no[] = { "+BLE_CONNECTE\r\n", "+BLE CONNECTED\r\n" };
+    for (unsigned i = 0; i < 2; i++) {     /* inside a frame only the exact words count */
+        fresh();
+        bt.mic_ok = BT_MIC_ALLOWED;
+        bytes(k, sizeof k); line(no[i]);
+        CHECK(bt.mic_ok == BT_MIC_ALLOWED, "%s inside a frame ends nothing", no[i]);
+    }
+}
+
 /* TX off and the press that stops a tune are never held */
 static void t_stop(void)
 {
@@ -291,7 +361,7 @@ static void t_kinds(void)
     void (*const *slot)(void) = (void (*const *)(void))(const void *)&ops;
     int null = 0;
     for (size_t i = 0; i < sizeof ops / sizeof *slot; i++) null += slot[i] == NULL;
-    CHECK(null == 1, "%d empty operations (now_ms alone): give this test a counter for the new one", null);
+    CHECK(null == 0, "%d empty operations: give this test a counter for the new one", null);
 
     static int did[256];                   /* the handler changed something, allowed */
     uint8_t d[40] = { 0 };
@@ -338,7 +408,7 @@ static void t_ft817(void)
 
 int main(void)
 {
-    t_ask(); t_refuse(); t_kiss(); t_stop(); t_other_ports(); t_kinds(); t_ft817();
+    t_ask(); t_refuse(); t_kiss(); t_lines(); t_stop(); t_other_ports(); t_kinds(); t_ft817();
     printf("btcat: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

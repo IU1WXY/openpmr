@@ -100,6 +100,8 @@ typedef struct {
     uint8_t need_rel;          /* an unkey the mic didn't ask for (a trip, a refusal, the time-out):
                                   a press keys nothing until a release frame, as opctl's need_off */
     uint8_t rel_n;             /* bytes of 04 00 01 seen, in any frame           */
+    uint8_t con_n, dis_n;      /* bytes of the module's two link lines seen, in any frame */
+    uint8_t ended;             /* one of them came: what the last device keyed ends (the glue clears it) */
     uint8_t mic_ok;            /* enum bt_mic_ok: the owner's answer this connection */
     uint8_t shown, refused;    /* the prompt drawn; a refusal's window open      */
     uint8_t split;             /* who holds the stream (btmod.c)                 */

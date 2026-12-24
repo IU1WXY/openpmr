@@ -345,7 +345,7 @@ static void line_done(bt_t *b)
     b->line[b->line_n] = '\0';
     b->line_n = 0;
     b->split = SP_IDLE;
-    if (strstr(b->line, "DISCONNECT"))   /* the module's link lines (guess for B's) */
+    if (strstr(b->line, "DISCONNECT"))   /* Bluetooth LE's are link_scan's; this looser match is for classic's, not known */
         bt_link_lost(b);
     else if (strstr(b->line, "CONNECT")) {
         bt_mic_drop(b);        /* a new connection: a new sender, asked again */
@@ -435,6 +435,36 @@ static void rel_scan(bt_t *b, uint8_t c)
     }
 }
 
+/* bt-cat-ask: the module's two link lines (read from the radio, 24 Dec 2026) are looked for in every byte too, so
+ * no frame a device left unfinished and no long text hides them. Either one ends the allow and what came over
+ * Bluetooth keyed. The bytes still go to the frame they are in. A device that sends the words can only end its own
+ * allow. '+' is nowhere else in either line, so one count each is enough. */
+static int link_line(uint8_t *at, const char *s, uint8_t c)
+{
+    if (c == (uint8_t)s[0])
+        *at = 1;
+    else if (*at && c == (uint8_t)s[*at])
+        ++*at;
+    else
+        *at = 0;
+    if (!*at || s[*at])
+        return 0;
+    *at = 0;
+    return 1;
+}
+
+static void link_scan(bt_t *b, uint8_t c)
+{
+    if (link_line(&b->dis_n, "+BLE_DISCONNECTED", c)) {
+        bt_link_lost(b);
+        b->ended = 1;
+    } else if (link_line(&b->con_n, "+BLE_CONNECTED", c)) {
+        bt_mic_drop(b);
+        b->link = 1;
+        b->ended = 1;
+    }
+}
+
 void bt_rx(bt_t *b, const uint8_t *buf, uint32_t n, uint32_t now)
 {
     b->t_now = now;
@@ -443,6 +473,7 @@ void bt_rx(bt_t *b, const uint8_t *buf, uint32_t n, uint32_t now)
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t c = buf[i];
         rel_scan(b, c);
+        link_scan(b, c);
         switch (b->split) {
         case SP_OPROTO:
             if (!b->ops->feed_oproto(b->ops->u, c))
