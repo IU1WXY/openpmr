@@ -37,7 +37,7 @@
 #include "tx_processor.h"
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
 void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);   // pmr171_ft8_glue.c
-void Pmr171Aprs_TxAudio(AudioSample_t *a, uint16_t n);  // pmr171_aprs_glue.c
+bool Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);     // pmr171_aprs_glue.c
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);     // pmr171_keyer_glue.c
 #endif
 #include "fm_subaudible_tone_table.h"
@@ -74,6 +74,7 @@ static float32_t   __MCHF_SPECIALMEM audio_delay_buffer    [AUDIO_DELAY_BUFSIZE]
 void TxProcessor_PrepareRun()
 {
     arm_fill_f32(0, audio_delay_buffer, AUDIO_DELAY_BUFSIZE);
+    ads.alc_val = 1;    // here, not in the main loop (ui_driver.c): late there, it let spikes through on audio already running
 }
 
 /**
@@ -555,7 +556,7 @@ static bool TxProcessor_SSB(audio_block_t a_block, iq_buffer_t* iq_buf_p, const 
 #define FM_SUBAUDIBLE_TONE_AMPLITUDE_SCALING    0.00045 // Scaling factor for subaudible tone modulation - not pre-emphasized -to produce approx +/- 300 Hz deviation in 2.5kHz mode
 
 
-#define FM_TONE_BURST_AMPLITUDE_SCALING (FM_MOD_SCALING/4266.0) // scale tone modulation (which is NOT pre-emphasized) for approx. 2/3rds of system modulation
+#define FM_TONE_BURST_AMPLITUDE_SCALING (FM_MOD_SCALING/4266.0) // scale tone modulation (which is NOT pre-emphasized) for approx. 2/3rds of system modulation; fm_mod_mult comes once, with the audio's
 
 #define FM_ALC_GAIN_CORRECTION  0.95
 
@@ -599,7 +600,7 @@ static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint
     // do tone  generation using the NCO (a.k.a. DDS) method.  This is used for tone burst ("whistle-up") generation, summing the result in "a".
     if(ads.fm_conf.tone_burst_active)                // generate tone burst only if it is enabled
     {
-        softdds_addSingleTone(&ads.fm_conf.tone_burst_dds, a_blocks[1], blockSize, FM_TONE_BURST_AMPLITUDE_SCALING * fm_mod_mult);
+        softdds_addSingleTone(&ads.fm_conf.tone_burst_dds, a_blocks[1], blockSize, FM_TONE_BURST_AMPLITUDE_SCALING);
     }
 
     // do audio frequency modulation using the NCO (a.k.a. DDS) method, carrier at selected shift.
@@ -1088,9 +1089,18 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
         if (iq_freq_mode)
         {
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-            Pmr171Aprs_TxAudio(src, blockSize);   // an APRS send replaces the audio, whatever the source
+            // own packet replaces the audio, whatever the source: its level sets the deviation (APRS_TX_LEVEL), so only
+            // the TX filter runs on it, not the source's gain, the EQ, the compressors or the ALC
+            if (!tune && Pmr171Aprs_TxAudio(adb.a_buffer[0], blockSize))
+            {
+                ads.peak_audio = Math_absmax(adb.a_buffer[0], blockSize);
+                TxProcessor_FilterAudio(true, false, adb.a_buffer[0], adb.a_buffer[0], blockSize);
+            }
+            else
 #endif
-            TxProcessor_PrepareVoice(adb.a_buffer[0], src, blockSize, FM_ALC_GAIN_CORRECTION, true);
+            {
+                TxProcessor_PrepareVoice(adb.a_buffer[0], src, blockSize, FM_ALC_GAIN_CORRECTION, true);
+            }
             signal_active = TxProcessor_FM(adb.a_buffer, &adb.iq_buf, blockSize, AudioDriver_GetTranslateFreq());
             iq_gain_comp = FM_MOD_AMPLITUDE_SCALING;
         }

@@ -1844,6 +1844,34 @@ build/test_txpeak: test/test_txpeak.c test/glue_cut.awk $(TXPK_SRC) $(AFX) audio
 	for f in $(TXPK_CUT); do test $$(wc -l < build/txpk_$$f.c) -gt 1 || { echo "txpeak: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -Iaudiofx -DPMR171_CAT -DPMR171_BOARD $(foreach f,$(TXPK_CUT),-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') test/test_txpeak.c $(AFX) -o $@ -lm
 
+# fmdev: FM's deviation on TX, own packet at the code's level and voice as it was (packet-dev); its own lines
+FMDV_D  ?= ../uhsdr/mchf-eclipse/drivers
+FMDV_TX  = $(FMDV_D)/audio/tx_processor.c
+FMDV_GL  = $(FMDV_D)/pmr171/pmr171_aprs_glue.c
+FMDV_CFG = $(FMDV_D)/../hardware/uhsdr_board_config.h
+FMDV_UI  = $(FMDV_D)/ui/ui_driver.c
+FMDV_SRC = $(FMDV_TX) $(FMDV_GL) $(FMDV_CFG) $(FMDV_UI) $(FMDV_D)/audio/audio_management.c $(FMDV_D)/audio/audio_driver.h $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c $(FMDV_D)/pmr171/pmr171_afx.c $(wildcard $(FMDV_D)/audio/softdds/*.[ch])
+FMDV_T   = $(if $(wildcard $(FMDV_TX)),build/test_fmdev)
+FMDV_CUT = bits dds levels taps uhsdrlevel comp glue code branch
+FMDV_LIB = packet/afsk.c packet/ax25.c packet/aprs.c $(AFX)
+test: run-fmdev
+.PHONY: run-fmdev
+run-fmdev: $(FMDV_T)
+	$(if $(FMDV_T),timeout 300 ./build/test_fmdev,@echo "fmdev: skipped, no $(FMDV_TX)")
+build/test_fmdev: test/test_fmdev.c test/glue_cut.awk $(FMDV_SRC) $(FMDV_LIB) packet/afsk.h packet/ax25.h audiofx/audiofx.h | build
+	@! grep -nE 'ads\.alc_val[[:space:]]*=[^=]' $(FMDV_UI) || { echo "fmdev: the main loop sets the ALC, which starts in TxProcessor_PrepareRun"; exit 1; }
+	(grep -E '^#define USE_32_(IQ|AUDIO)_BITS' $(FMDV_CFG); awk '/^#if  *defined\(USE_32_IQ_BITS\)/ { p = 1 } p { print } /^} AudioSample_t;/ { exit }' $(FMDV_D)/audio/audio_driver.h; awk '/^#ifdef USE_32_AUDIO_BITS/ { p = 1 } p { print } /^#define AUDIO_BIT_SCALE_UP/ { exit }' $(FMDV_D)/audio/audio_driver.h; echo '#define I2S_correctHalfWord(a) (a)') > build/fmdv_bits.c
+	(grep -v '^#include' $(FMDV_D)/audio/softdds/dds_table.c; grep '^#define SOFTDDS_ACC_SHIFT' $(FMDV_D)/audio/softdds/softdds.h; awk -f test/glue_cut.awk -v re='^inline (uint32_t|int16_t) softdds_' $(FMDV_D)/audio/softdds/softdds.h | sed 's/^inline/static &/'; awk -f test/glue_cut.awk -v re='^(uint32_t softdds_stepForSampleRate|void softdds_(setFreqDDS|addSingleTone))[(]' $(FMDV_D)/audio/softdds/softdds.c | sed -E 's/^(uint32_t|void)/static &/') > build/fmdv_dds.c
+	grep -hE '^#define[[:space:]]+(ALC_|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_|LINE_IN_GAIN_RESCALE|MIC_GAIN_RESCALE)' $(FMDV_D)/audio/audio_driver.h > build/fmdv_levels.c
+	grep -v '^#include' $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c > build/fmdv_taps.c
+	awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(FMDV_D)/pmr171/pmr171_afx.c > build/fmdv_uhsdrlevel.c
+	awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(FMDV_D)/audio/audio_management.c > build/fmdv_comp.c
+	(grep '^#define APRS_TX_LEVEL' $(FMDV_GL); awk -f test/glue_cut.awk -v re='^(void|bool) Pmr171Aprs_TxAudio[(]' $(FMDV_GL)) > build/fmdv_glue.c
+	(grep -E '^#define[[:space:]]+FM_' $(FMDV_TX); awk -f test/glue_cut.awk -v re='^(static )?(void TxProcessor_(PrepareRun|VoiceCompressor|AudioBufferFill|FilterAudio|PrepareVoice)|bool TxProcessor_FM)[(]' $(FMDV_TX)) > build/fmdv_code.c
+	(echo 'if (0) {}'; awk '/^    else if\(dmod_mode == DEMOD_FM\)/ { p = 1; print "    else"; next } p { print } p && /^    }$$/ { exit }' $(FMDV_TX)) > build/fmdv_branch.c
+	for f in $(FMDV_CUT); do test $$(wc -l < build/fmdv_$$f.c) -gt 1 || { echo "fmdev: nothing cut for $$f"; exit 1; }; done
+	$(CC) $(CFLAGS) -Iaudiofx -DPMR171_CAT -DPMR171_BOARD -DFMDV_MOD_INIT="$$(grep -oE 'afsk_mod_init\(&M, &c, [A-Z0-9_.f]+\)' $(FMDV_GL))" $(foreach f,$(FMDV_CUT),-DFMDV_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/fmdv_$(f).c)"') test/test_fmdev.c $(FMDV_LIB) -o $@ -lm
+
 # hop glue: a sync burst's tag checked with interrupts on, the clock's update with them off (sec-fixes-4); its own lines
 HOPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_hop_glue.c
 HOPG_T = $(if $(wildcard $(HOPG_SRC)),build/test_hop_glue)
