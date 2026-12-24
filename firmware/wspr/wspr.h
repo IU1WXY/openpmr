@@ -22,6 +22,7 @@
 #define WSPR_WIN_N     (WSPR_WIN_MS / 1000 * WSPR_BB_FS)  /* 42750 samples */
 #define WSPR_LATE_MS   1500          /* audio starting later than this skips the slot */
 #define WSPR_JUMP_MS   20            /* a time step over this is a jump */
+#define WSPR_BACK_MS   500           /* a window goes on when the clock goes back by up to this: its audio has no gap */
 #define WSPR_MAX_CAND  32            /* spectral peaks tried a slot */
 #define WSPR_FANO_CYC  300           /* Fano cycles allowed a bit in a short try; ten times that in a long one */
 #define WSPR_PASSES    3             /* searches of the band, each after what the last read is taken out */
