@@ -19,6 +19,7 @@ import sys
 APP_BASE = 0x08020000
 APP_END = 0x08140000          # end of sector 9; sectors 10-15 are never ours to erase by stick
 CRASH_MARK = b"PMR171 CRASH TEST IMAGE"   # firmware-pmr171-crash only (pmr171_fault.c)
+UNKNOWN_MARK = b"PMR171 UNKNOWN BOARD TEST IMAGE"   # firmware-pmr171-unknown only (firmware/rfpath/rfp_board.c)
 SECTOR = 0x20000              # 128 KB sectors, sector 0 at 0x08000000
 FLASH_WORD = 32
 SP_LOW, SP_HIGH = 0x24000000, 0x24100000   # the bootloader's range; we require strictly inside it
@@ -30,6 +31,8 @@ def check(img):
     errs = []
     if CRASH_MARK in img:
         errs.append("this is the crash test image: it stops at start-up on purpose")
+    if UNKNOWN_MARK in img:
+        errs.append("this is the unknown-board test image: receive only on every radio, never a release")
     if len(img) < 8:
         return img, ["image too short for a vector table (%d bytes)" % len(img)]
     sp, reset = struct.unpack_from("<II", img, 0)

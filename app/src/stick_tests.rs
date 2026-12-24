@@ -47,6 +47,9 @@ fn update_file_pads_and_refuses_as_make_update_py() {
     let f = update_file(&firmware(300_010, 1)).unwrap();
     assert_eq!(f.len(), 300_032);
     assert!(f[300_010..].iter().all(|&b| b == 0xFF));
+    let mut unknown = firmware(4096, 1);
+    unknown[2001..2001 + UNKNOWN_MARK.len()].copy_from_slice(UNKNOWN_MARK);
+    assert!(update_file(&unknown).unwrap_err()[0].contains("unknown-board test image"));
     let mut bad = firmware(1024, 1);
     bad[3] = 0x20; // sp 0x20080000
     assert!(update_file(&bad).unwrap_err()[0].contains("stack pointer"));

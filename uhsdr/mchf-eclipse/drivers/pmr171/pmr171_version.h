@@ -1,6 +1,7 @@
 /* The firmware's name on the start-up screen, in the menu's Firmware row and in HELLO_ACK: the release name
  * tools/release-version.sh writes into pmr171_release.h, or, in a build with no release set ("dev"), "dev-"
- * and the fork's commit from the Makefile (plain "dev" when the build had no git at hand). */
+ * and the fork's commit from the Makefile (plain "dev" when the build had no git at hand). The unknown-board test
+ * image (-DPMR171_TEST_UNKNOWN_BOARD) never takes a release's name: "unknown-board-" and the commit. */
 #ifndef PMR171_VERSION_H
 #define PMR171_VERSION_H
 #ifdef PMR171_BOARD
@@ -11,6 +12,9 @@
 #endif
 static inline const char *Pmr171_FirmwareName(void)
 {
+#ifdef PMR171_TEST_UNKNOWN_BOARD
+    return PMR171_FORK_COMMIT[0] ? "unknown-board-" PMR171_FORK_COMMIT : "unknown-board-test";
+#endif
     if (strcmp(PMR171_RELEASE_NAME, "dev") != 0 || !PMR171_FORK_COMMIT[0]) { return PMR171_RELEASE_NAME; }
     return "dev-" PMR171_FORK_COMMIT;
 }

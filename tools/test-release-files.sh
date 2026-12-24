@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test of tools/release-files.sh under $CLAUDE_JOB_DIR/tmp/rt-files: 2 passes, 7 refusals, and a refusal writing nothing.
+# Test of tools/release-files.sh under $CLAUDE_JOB_DIR/tmp/rt-files: 2 passes, 8 refusals, and a refusal writing nothing.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 T="${CLAUDE_JOB_DIR:?}/tmp/rt-files"; rm -rf "${T:?}"; mkdir -p "$T"
@@ -16,5 +16,6 @@ mk f; cp "$T/f/source/pmr171-open-source-"*.tar.gz "$T/f/source/pmr171-uhsdr-012
 mk d; head -c 1179649 /dev/zero > "$T/d/FW-NEW.bin"; "$S" "$T/d" >/dev/null 2>&1 && ck no "oversize" || ck ok
 [ ! -e "$T/d/out" ] && ck ok || ck no "refusal left out/"
 "$S" "$ROOT/rt-inside-repo" >/dev/null 2>&1 && ck no "inside repo accepted" || ck ok
+mk g; printf 'PMR171 UNKNOWN BOARD TEST IMAGE\0' >> "$T/g/FW-NEW.bin"; "$S" "$T/g" 2>&1 | grep -q 'unknown-board test image' && [ ! -e "$T/g/out" ] && ck ok || ck no "the unknown-board test image accepted"
 mk e; head -c 1179648 /dev/zero > "$T/e/FW-NEW.bin"; "$S" "$T/e" >/dev/null 2>&1 && ck ok || ck no "1179648 refused"
 echo "release-files tests: $pass passed, $fail failed"; rm -rf "${T:?}"; [ "$fail" = 0 ]

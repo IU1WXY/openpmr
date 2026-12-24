@@ -92,6 +92,7 @@ static struct {
     bool cw_text_entry, ptt_req, audio_dac_muting_flag;
     volatile uint32_t audio_dac_muting_buffer_count;
     uint32_t txrx_switch_audio_muting_timing, audio_processor_input_mute_counter;
+    uint8_t tune_power_level, power_temp, cw_keyer_mode;
     const BandInfo *band;
     struct { uint8_t value, value_old, active_value; } rx_gain[2];
 } ts = { .band = &band_any, .dmod_mode = DEMOD_USB };
@@ -158,15 +159,19 @@ static bool is_splitmode(void) { return false; }
 static bool is_vfo_b(void) { return false; }
 static int32_t Pmr171UiKeys_XitHz(void) { return 0; }
 static uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
+#ifndef TXRX_POLICY   /* test_unknown_board.c: the real policy over the real board check */
 static int RadioManagement_ValidateFrequencyForTX(uint32_t hz) { (void)hz; return 0; }
+#endif
 static bool RadioManagement_IsTxDisabled(void) { return tx_lock; }
-static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return 0; }   /* test_spur has it */
+#ifndef TXRX_POLICY
 static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (void)m; return tx_lock ? TXP_REFUSED_TX_LOCK : TXP_OK; }
+#endif
 static int Pmr171TxProtect_KeyUp(void) { return 0; }
 static uint8_t pmr171_cw_practice;
 static int Pmr171Fault_TxHeld(void) { return 0; }
 static int Pmr171ChanUi_TxOff(void) { return 0; }
 static int Pmr171TxCarrier_Faulted(void) { return 0; }
+static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return 0; }   /* test_spur has it */
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }
@@ -201,6 +206,7 @@ static void Pmr171TxProtect_DriveOn(void) { step("watch "); }
 
 #include SWITCH
 
+#ifndef TXRX_POLICY
 /* ---- one run */
 static uint32_t took;
 static void run(uint8_t to, bool stop_clock, char *log)
@@ -316,3 +322,4 @@ int main(void)
     printf("txrxswitch: %d checks, %d failed, %u of %u frequencies refused\n", checks, fails, vu, (unsigned)(sizeof hz / sizeof hz[0]));
     return fails != 0;
 }
+#endif

@@ -43,6 +43,7 @@ def main():
             ("too big", image(0x120001), 1, lambda o: o is None),
             ("stock size", image(1370000), 1, lambda o: o is None),
             ("empty", b"", 1, lambda o: o is None),
+            ("unknown-board test image", good + b"PMR171 UNKNOWN BOARD TEST IMAGE\0", 1, lambda o: o is None),
         ]
         for name, img, want, ok in cases:
             code, out, err = run(tmp, name.replace(" ", "-"), img)

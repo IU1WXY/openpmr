@@ -11,13 +11,14 @@
 # HAL_FLASH_Program/HAL_FLASHEx_Erase.
 # Usage: tools/check-pmr171-layout.sh <elf> [--no-flash-writes]
 set -u
-elf=${1:?usage: $0 <elf> [--no-flash-writes|--crash-test]}
-noflash=0 crash=0
+elf=${1:?usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test]}
+noflash=0 crash=0 unknown=0
 case ${2:-} in
   '') ;;
   --no-flash-writes) noflash=1 ;;
   --crash-test) crash=1 ;;
-  *) echo "usage: $0 <elf> [--no-flash-writes|--crash-test]"; exit 2 ;;
+  --unknown-board-test) unknown=1 ;;
+  *) echo "usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test]"; exit 2 ;;
 esac
 [ -r "$elf" ] || { echo "layout: cannot read $elf"; exit 2; }
 OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
@@ -277,6 +278,10 @@ fi
 crashfn=$($NM "$elf" | awk '$3 ~ /^Pmr171Crash_TestImage/ { print $3 }')
 [ -z "$crashfn" ] || [ $crash -eq 1 ] || bad "a crash test image (Pmr171Crash_TestImage): never a release"
 [ -n "$crashfn" ] || [ $crash -eq 0 ] || bad "--crash-test, but the image has no Pmr171Crash_TestImage"
+# test row A9: an image whose board check is forced to unknown is only ever the unknown-board test image
+unkfn=$($NM "$elf" | awk '$3 ~ /^Pmr171UnknownBoard_TestImage/ { print $3 }')
+[ -z "$unkfn" ] || [ $unknown -eq 1 ] || bad "an unknown-board test image (Pmr171UnknownBoard_TestImage): never a release"
+[ -n "$unkfn" ] || [ $unknown -eq 0 ] || bad "--unknown-board-test, but the image has no Pmr171UnknownBoard_TestImage"
 blob=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob" { print $1 }')
 blobend=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob_end" { print $1 }')
 if [ $noflash -eq 1 ]; then

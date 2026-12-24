@@ -200,6 +200,8 @@ test('a bad image is refused before anything is erased, with make-update.py\'s r
     await assert.rejects(dfu.write(img), e => why.test(e.message) && e.phase === 'none' && /Nothing on the radio/.test(e.state));
     assert.equal(ops(rom, 'erase').length, 0);
   }
+  const unk = image(4096); unk.set(Buffer.from('PMR171 UNKNOWN BOARD TEST IMAGE'), 2001);   // test row A9's image
+  assert.deepEqual(D.checkImage(unk).errs, ['this is the unknown-board test image: receive only on every radio, never a release']);
   const ok = D.checkImage(image(1000));
   assert.ok(ok.ok); assert.equal(ok.padded.length, 1024); assert.equal(ok.padded[1000], 0xFF);
   assert.equal(D.checkImage(image(0x08140000 - 0x08020000)).ok, true);

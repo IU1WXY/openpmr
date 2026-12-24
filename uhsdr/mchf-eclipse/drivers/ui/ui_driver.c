@@ -6936,10 +6936,10 @@ static void Pmr171_StartupStrip(const char* state, uint16_t clr, bool model)
 {
     /* model: the board found at start-up (rfp_board), never the saved setting; the setting is loaded by now */
     const char* name = model ? rfp_board_name(&pmr171_board) : NULL;
-    if (model && name == NULL && !startUpError)
+    if (model && name == NULL)   /* the warning takes the strip: it and "Starting up" don't fit side by side */
     {
-        state = "Unknown board: receive only";   /* the warning takes the strip: it and "Starting up" don't fit side by side */
-        clr = SU_AMB;
+        state = startUpError ? "Unknown board: any key goes on" : "Unknown board: receive only";   /* red rows below, and the hold for a key: "RX only" goes at the right */
+        if (!startUpError) { clr = SU_AMB; }   /* red with problems, as before */
     }
     UiLcdHy28_DrawFullRect(0, 0, 16, 320, SU_STRIP);
     const uint16_t x = Pmr171Font_Print(4, 0, state, clr, SU_STRIP, P171_FONT_14);   /* the 16 rows of the strip, 0-15 */
@@ -6949,7 +6949,7 @@ static void Pmr171_StartupStrip(const char* state, uint16_t clr, bool model)
     }
     else if (model && startUpError && x + 8 + Pmr171Font_Width("RX only", P171_FONT_14) <= 316)
     {
-        Pmr171Font_PrintRight(316, 0, "RX only", SU_AMB, SU_STRIP, P171_FONT_14);   /* unknown board, problems below */
+        Pmr171Font_PrintRight(316, 0, "RX only", SU_AMB, SU_STRIP, P171_FONT_14);   /* with problems in the rows below */
     }
 }
 #define SU_TEXT_W 288   /* a row's text, x 16 to 304 */
@@ -7193,6 +7193,9 @@ void UiDriver_StartUpScreenFinish()
 	if (ts.configstore_in_use == CONFIGSTORE_IN_USE_ERROR && ts.ee_init_stat != HAL_OK) { Pmr171_StartupSet(SU_STORE, "error", SU_RED); }
 #endif
 	Pmr171_StartupChecks();
+#ifdef PMR171_TEST_UNKNOWN_BOARD
+	Pmr171_StartupLine("Test image: board forced unknown", "", SU_AMB);   /* never a release (test row A9) */
+#endif
 #else
 	bool osc_present_problem = osc->isPresent() == false;
 
