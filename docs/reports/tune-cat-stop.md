@@ -21,30 +21,37 @@ Programs that send PTT off by themselves:
 
 ## 2. The sweep reads an SWR
 
-Rule, in `firmware/swrsweep`: the first point starts at the lowest step. A point whose averaged forward power is under 0.25 W is settled and averaged again one step up, keyed, until it reads or the cap is reached; the step stays for the rest of the sweep (live: from sweep to sweep). A failed reading (NaN), or a level held for a hot PA, never raises it. `Pmr171Tuner_SweepStep` gives the cap: the lower of the band's tune step and the operator's own step, and step 1 where a tune would go over the Watt protection, where no tune step is measured, or not in steps.
+Each point starts from the step the sweep is on, first the lowest. A point whose averaged forward power is too low for an SWR is read again a step up, keyed, until it reads or the cap is reached; the step stays for the rest of the sweep. The reading limit, 0.25 on the stock's own scale, is about 3.5 W on the air. After its review (24 Dec) this changed, each with its test failing first:
 
-The most a sweep then transmits, by the step table (`firmware/tuner/tuner.c`; watts by the owner's meter, board variant 2, power range 0):
+| Review | Now | Commit |
+|---|---|---|
+| P2-1 | Over step 1 the SWR trip acts by the tune's rule: over 10:1, 25 results in a row. The sweep's points stay; the bottom line says "SWR over 10 at 7.180: sweep ended". At step 1 no trip, as before. `txprotect.c` is unchanged: its inputs name a raised sweep as a tune | `f7cd9abca` |
+| P2-2, P2-3 | The cap is the step a key-up would use now on the sweep's band, never over the tune step: the tuner's floor, Low power, power in watts (the highest step not over them), a level held for a hot PA or the duty cap | `8981808e9` |
+| P2-6 | A sweep is refused while a tune runs or is asked for: "A tune is running: TUNE stops it" | `9b42bf378` |
+| P1-1 | TUNE or a sweep asked for in the pass that ended the carrier before it runs; a PTT off after that still ends it | `f294beae6` |
+| P2-4 | The start says "Up to 4 W, SWR trip 10: MENU stops", or "To step 6, SWR trip 10: ..." where the watts aren't known. Changelog and manual give the watts and the trip | `d761429e6`, `c7f5baf2f` |
 
-160 m step 8, 5.2 W; 80 m step 9, 5.0 W; 40 m step 14, 4.3 W; 20 m step 14, 5.4 W; 17 m step 13, 6.3 W; every other band step 1, its watts not in the table.
-On power range 1 (Aram's radio) the watts at these steps are not known; a sweep there settles it. On the bands with step 1 as the cap, his sweep still can't read: that needs tune steps measured on range 1.
-Choice to confirm: "never above the operator's own power setting" is taken as the step they set, also when Low power is off and the radio would transmit at the tuner's floor. A step set under the tune step then ends in "no SWR read at step 5, 40 m".
-Time: a raise costs a settle and one averaged result, about 70 ms at 10 ms passes, so at most 13 raises, about 0.9 s, on a sweep of about 4.7 s (from the figures in `sweep-settle.md`, not measured). TOT counts it.
-The SWR trip is off while the sweep is keyed, as before, now at up to the tune step's power.
-Texts: "Sweeping, up to step 14: MENU stops", "sweeping, step 6, 40 m", "no SWR read at step 14, 40 m", "no SWR at lowest power, 30 m", and "Power changed" for "Power not lowest". How they fit the strip beside the clock isn't checked: the simulator wasn't run.
+**P1-2 is left as it is.** The radio can't tell a routine PTT off from one that means "off the air": a guard program that sees a bad SWR in the operator's over sends the same one, and the auto tune due after that over would key. So the PTT off still drops it.
+
+The strip has room for 16 characters beside the clock (14 px font, 8.375 px each), so it holds the short form ("step 14, 40 m", "no SWR, step 14") and the bottom line (37 characters) the full one, the step named.
+
+The most a sweep can use, board variant 2, power range 0 (the owner's meter): 160 m step 8, 5.2 W; 80 m step 9, 5.0 W; 40 m step 14, 4.3 W; 20 m step 14, 5.4 W; 17 m step 13, 6.3 W; every other band the lowest step only, its watts not in the table. Less with Low power on and a lower step or watts set, a hot PA, or the duty cap. On another variant or range: the same steps at most, never over the operator's own; the watts aren't known.
+
+Still open:
+- **Power in watts under the tuner's lowest, Low power off.** The cap is the tune step, but the drive isn't raised: `tx_factor` in `pmr171_eepromcal_glue.c` raises the set watts to the floor only with no lower step asked for (`cap == 0u`), and a sweep always asks for one. Set to 1 W, a sweep then stays at about 1 W and ends with no SWR read. By the same line the tuner's own tune is held to 1 W. Read in the code, not run; no change made, as it raises a tune's power too.
+- **@aramder's radio is power range 1**, where the tuner's floor doesn't apply: his sweep goes up to his own step only, so it needs a step at or over the tune step.
 
 ## Tests
 
-- `test_tuneoff` (new, 789 checks): the three glue files whole, the program's paths and the PTT handler cut from the fork's text. Part 1: 11 moments by 8 paths, 3 s after each, the user's mode, dial and tune level back, the next tune still starts; 276 of 716 checks failed on the base. Part 2: seven sweeps through the glue.
-- `test_swrsweep` (910): 25 checks fail with the rule taken out.
-- `test_tuner_glue` (2922): the cap for every own step and Watt protection limit.
+- Part 1: 276 of 716 checks of `test_tuneoff` failed on the base.
+- Now: `test_tuneoff` 1032, `test_swrsweep` 920, `test_tuner_glue` 11881, `test_tune_glue` and `test_meters_glue`, 0 failed. The trip runs over the real `txprotect.c` in `test_tune_glue`: SWR 99 or 10.1 trips at the 25th result, 10.0 never, step 1 never.
+- 39 host tests that use the changed files: 38 passed on `c7f5baf2f`; `test_meters_glue` didn't link there (a stub) and passes from `9ca46f7c9`, which changes tests and the simulator only.
+- The review's nine uncaught mutations: eight now caught. The ninth (raising past level 0) can't be reached. Eleven new ones, on the new rules, all caught.
+- `armsyn.sh` normal, dev and rx on `c7f5baf2f`: 162 files each, 0 errors.
+- Panel simulator on `9ca46f7c9`: 219 of 219 scenes pass. **The new scenes `vswrup`, `vswrtrip` and `vswrnone` don't show the new texts yet:** the simulator refuses their sweep ("Crosses a filter edge"). The new texts are not seen on a screen; that they fit is worked out from the font's width.
 
-Commits: part 1 `2f69fc689` (code, tests) and `bbf468840` (docs), usable without part 2 (`16855c43a`, `79be2bc0d`).
+## Next
 
-Checks on `79be2bc0d`: 59 of 59 host tests that use the changed files, the brief's among them; `touched.sh` 30 of 31 (`test_vfoctl_glue` has no rule in the Makefile, nor on the base); `armsyn.sh` normal, dev and rx, 162 files each, 0 errors. Part 1 alone (`bbf468840`): `armsyn.sh` normal, 161 files, 0 errors; its host tests ran on the same text before the commit.
-
-## For the radio
-
-1. 40 m, own step 25: a sweep; read the step it settles at and the watts. Then own step 5: the end text.
-2. During a tune and a sweep: `rigctl` PTT off (`T 0`); no key-up for 3 s.
-
-Not done: a firmware build, the simulator, any radio run.
+1. With no merge check running: `~/Work/.venv/bin/python ~/.cache/tmp/sweep-power-2/three.py` sets the filter tables and power steps in `sim_sweep_ends` (`tools/panelsim/main/sim_main.c`) and runs those three scenes. Look at the pictures in `build/panelsim/`, then commit that file. Whether this is enough for the start to be accepted isn't known.
+2. A firmware build: none has run on this branch's part 2.
+3. On the radio: 40 m, own step 5, Low power off: a sweep reads, the start says 4 W. Low power on: "No SWR read at step 5, 40 m". During a tune and a sweep: `rigctl` PTT off (`T 0`), no key-up for 3 s.
