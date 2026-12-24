@@ -1,27 +1,22 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * The slot engine, the feed, the spectrogram and the decode list: see fx.h.
- * The spectrogram is the layout ft8_lib's decoder reads (ftx_waterfall_t:
- * a byte per bin, 0.5 dB steps from -120 dB, [block][time sub][freq sub][bin],
- * two of each), built here in the arena with ft8_lib's kiss_fftr on a
- * caller-given work area. */
+ * The slot engine, the feed and the decode list: see fx.h. The audio of the
+ * last 19 s is kept by the decoder (fx_dec.h), so a slot is decoded while the
+ * next one comes in. */
 #include "fx.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include "ft8/constants.h"
-#include "ft8/decode.h"
-#include "ft8/encode.h"
 #include "ft8/message.h"
 #include "fx_msg.h"
-#include "fft/kiss_fftr.h"
-#include "fx_search.h"
+#include "fx_dec.h"
 
 #define PI_F    3.14159265358979f
-#define OSR     2
 #define FIR_MAX 49
 #define HASH_N  64
-#define FX_SNR_CAL_FT8 5.5f
-#define FX_SNR_CAL_FT4 4.5f
+#define KEPT_LATE 23                        /* the kept audio runs 23 of its samples behind the feed: the filter's middle */
+/* a decode starts here in its slot: every frame up to 0.5 s late (FT4 0.4 s) is in; the second pass waits for the rest */
+#define EARLY_FT8 13700u
+#define EARLY_FT4 6000u
 
 uint32_t fx_period_ms(enum fx_mode m) { return m == FX_FT4 ? 7500u : 15000u; }
 
@@ -43,10 +38,12 @@ void fx_cfg_default(struct fx_cfg *c, enum fx_mode m, uint32_t in_rate)
     c->in_rate = in_rate;
     c->f_min = 200;
     c->f_max = 3000;
-    c->max_candidates = 140;
-    c->ldpc_iters = 25;
-    c->min_score = 10;
-    c->search_rows = FX_SEARCH_ROWS;
+    c->max_candidates = 250;
+    c->ldpc_iters = 20;
+    c->min_score = 17;
+    c->symbols = 3;
+    c->osd = 2;
+    c->passes = 3;
 }
 
 struct fx_hash { char call[12]; uint32_t n22; };
@@ -55,35 +52,22 @@ struct fx {
     struct arena *a;
     struct fx_cfg cfg;
     uint8_t owner;
-    /* geometry at 12 kHz */
-    int block, sub, nfft, min_bin, nbins, max_blocks;
-    int32_t period;              /* samples a slot */
-    float symbol_period;
+    int32_t period, early;       /* samples a slot; the ones its decode starts with */
     /* the feed to 12 kHz */
     int dec, ntaps, hpos, phase;
     float taps[FIR_MAX], hist[FIR_MAX];
     /* the stream */
     bool synced;
     int64_t cur_slot;
-    int32_t pos;                 /* 12 kHz samples into cur_slot */
-    /* the spectrogram */
-    float *frame;                /* the last nfft samples, a ring: fpos is the oldest */
-    int fpos;
-    float *timedata;             /* the windowed frame, in freq's room: kiss_fftr reads it all first */
-    kiss_fft_cpx *freq;
-    kiss_fftr_cfg fft;
-    ftx_waterfall_t wf;
-    int wsub, first_sub;
-    int64_t fill_slot, done_slot;
-    bool filling, ready;
+    int32_t pos, first;          /* 12 kHz samples into cur_slot; where its audio began */
+    int64_t done_slot;           /* the last slot whose audio was taken */
     /* the decoder */
-    ftx_candidate_t *cand;
+    struct fxd *d;
+    bool ready, started, hold, part, hurry;
+    int64_t dec_slot;            /* the slot being decoded, and the list's */
     struct fx_decode *list;
     ftx_message_t *seen;         /* payloads of the list, to drop duplicates */
     int nlist;
-    int dec_nc, dec_i;           /* the sliced decode: candidates found, next to try */
-    bool dec_found;
-    struct fx_search search;     /* the candidate search, in slices */
     bool cut;                    /* TX cut cut_slot: what is left of it is dropped */
     int64_t cut_slot;
     struct fx_hash *hash;
@@ -137,14 +121,8 @@ struct fx *fx_open(struct arena *a, const struct fx_cfg *c, enum arena_rc *rc)
     TAKE(e, sizeof *e, 8);
     memset(e, 0, sizeof *e);
     e->a = a; e->cfg = *c; e->owner = owner;
-    e->symbol_period = c->mode == FX_FT4 ? FT4_SYMBOL_PERIOD : FT8_SYMBOL_PERIOD;
-    e->block = (int)(FX_RATE * e->symbol_period + 0.5f);
-    e->sub = e->block / OSR;
-    e->nfft = e->block * OSR;
     e->period = (int32_t)(fx_period_ms(c->mode) * (FX_RATE / 1000u));
-    e->max_blocks = (int)(fx_period_ms(c->mode) / 1000.0f / e->symbol_period);
-    e->min_bin = (int)(c->f_min * e->symbol_period);
-    e->nbins = (int)(c->f_max * e->symbol_period) + 1 - e->min_bin;
+    e->early = (int32_t)((c->mode == FX_FT4 ? EARLY_FT4 : EARLY_FT8) * (FX_RATE / 1000u));
 
     /* the feed: a Blackman-windowed low pass at 6 kHz, then every d-th sample */
     e->dec = (int)d;
@@ -160,31 +138,17 @@ struct fx *fx_open(struct arena *a, const struct fx_cfg *c, enum arena_rc *rc)
         for (int i = 0; i < e->ntaps; i++) e->taps[i] /= sum;
     }
 
-    TAKE(e->frame, sizeof(float) * e->nfft, 8);
-    memset(e->frame, 0, sizeof(float) * e->nfft);
-    TAKE(e->freq, sizeof(kiss_fft_cpx) * (e->nfft / 2 + 1), 8);
-    e->timedata = (float *)e->freq;
-    size_t fl = 0;
-    kiss_fftr_alloc(e->nfft, 0, NULL, &fl);
-    void *fw;
-    TAKE(fw, fl, 8);
-    e->fft = kiss_fftr_alloc(e->nfft, 0, fw, &fl);
-    if (!e->fft) goto full;
-
-    e->wf.max_blocks = e->max_blocks;
-    e->wf.num_bins = e->nbins;
-    e->wf.time_osr = OSR;
-    e->wf.freq_osr = OSR;
-    e->wf.block_stride = OSR * OSR * e->nbins;
-    e->wf.protocol = c->mode == FX_FT4 ? FTX_PROTOCOL_FT4 : FTX_PROTOCOL_FT8;
-    TAKE(e->wf.mag, (size_t)e->max_blocks * e->wf.block_stride, 4);
-    TAKE(e->cand, sizeof(ftx_candidate_t) * c->max_candidates, 4);
+    const struct fxd_cfg dc = { .ft4 = c->mode == FX_FT4, .f_min = c->f_min, .f_max = c->f_max, .cands = c->max_candidates,
+                                .min_score = 0.1f * (float)c->min_score, .iters = c->ldpc_iters, .symbols = c->symbols, .osd = c->osd,
+                                .passes = c->passes };
     TAKE(e->list, sizeof(struct fx_decode) * FX_MAX_DECODES, 8);
     TAKE(e->seen, sizeof(ftx_message_t) * FX_MAX_DECODES, 4);
     TAKE(e->hash, sizeof(struct fx_hash) * HASH_N, 4);
     memset(e->hash, 0, sizeof(struct fx_hash) * HASH_N);
     TAKE(e->tx, sizeof(struct fx_tx), 4);
-    e->fill_slot = e->done_slot = INT64_MIN;
+    e->d = fxd_open(a, owner, &dc);
+    if (!e->d) goto full;
+    e->done_slot = e->dec_slot = INT64_MIN;
     g_open = e;
     return e;
 full:
@@ -201,36 +165,6 @@ enum arena_rc fx_close(struct fx *e)
 
 void fx_set_offset(struct fx *e, int64_t offset_ms) { e->cfg.offset_ms = offset_ms; }
 
-/* the frame's spectrum into the spectrogram's next subblock; a missed
- * subblock (fft false) reads as silence */
-static void spectro_step(struct fx *e, bool fft)
-{
-    int blk = e->wsub / OSR, ts = e->wsub % OSR;
-    uint8_t *row = e->wf.mag + (size_t)blk * e->wf.block_stride + (size_t)ts * OSR * e->nbins;
-    if (!fft) {
-        memset(row, 0, (size_t)OSR * e->nbins);
-        e->wsub++;
-        if (ts == OSR - 1) e->wf.num_blocks = blk + 1;
-        return;
-    }
-    /* Hann, scaled so a full-scale tone reads 0 dB; made as it's used, no table */
-    const float norm = 2.0f / e->nfft, dw = PI_F / e->nfft;
-    for (int i = 0, j = e->fpos; i < e->nfft; i++, j = j + 1 == e->nfft ? 0 : j + 1) {
-        float h = sinf(dw * i);
-        e->timedata[i] = norm * h * h * e->frame[j];
-    }
-    kiss_fftr(e->fft, e->timedata, e->freq);
-    for (int fs = 0; fs < OSR; fs++)
-        for (int b = 0; b < e->nbins; b++) {
-            const kiss_fft_cpx *X = &e->freq[(e->min_bin + b) * OSR + fs];
-            float db = 10.0f * log10f(1e-12f + X->r * X->r + X->i * X->i);
-            int v = (int)(2.0f * db + 240.0f);
-            *row++ = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
-        }
-    e->wsub++;
-    if (ts == OSR - 1) e->wf.num_blocks = blk + 1;
-}
-
 /* A cut drops the slot TX keyed in, and the one before it when the audio is still a little behind the clock. It
  * doesn't reach further back: at midnight the UTC offset drops by a day and the slots start again near 0, far below
  * a cut from before it, and those must decode. */
@@ -240,35 +174,26 @@ static bool cut_covers(const struct fx *e, int64_t slot)
     return e->cut && slot <= e->cut_slot && e->cut_slot - slot < CUT_BACK;
 }
 
-/* subblock k of cur_slot (k counted from the slot's start) is in subbuf */
-static void subblock_done(struct fx *e, int k)
+/* cur_slot's audio is in as far as a decode needs to start */
+static void slot_in(struct fx *e)
 {
-    if (e->done_slot == e->cur_slot) return;
     if (cut_covers(e, e->cur_slot)) return;                  /* TX cut this slot: not decoded late */
-    if (e->ready) { e->st.lost_subblocks++; return; }        /* the last slot still waits for its decode */
-    if (!e->filling || e->fill_slot != e->cur_slot) {
-        e->filling = true; e->fill_slot = e->cur_slot;
-        e->wsub = 0; e->first_sub = k; e->wf.num_blocks = 0;
-    }
-    if (k < e->wsub) return;
-    while (e->wsub < k && e->wf.num_blocks < e->max_blocks) spectro_step(e, false);
-    if (e->wf.num_blocks < e->max_blocks) spectro_step(e, true);
-    if (e->wf.num_blocks >= e->max_blocks) {
-        e->filling = false; e->done_slot = e->cur_slot; e->st.slots++;
-        if ((int64_t)e->first_sub * e->sub * 1000 / FX_RATE <= FX_LATE_MS) e->ready = true;
-        else e->st.late_slots++;
-    }
+    e->done_slot = e->cur_slot;
+    e->st.slots++;
+    if ((int64_t)e->first * 1000 / FX_RATE > FX_LATE_MS) { e->st.late_slots++; return; }
+    if (e->ready) e->st.lost_slots++;                        /* a whole slot long nobody ran the last one's decode to its end */
+    e->ready = true;
+    e->started = e->hold = e->part = e->hurry = false;
+    e->dec_slot = e->cur_slot;
+    fxd_start(e->d, fxd_now(e->d) - e->pos / 4 + KEPT_LATE);
 }
 
 static void push12(struct fx *e, float y)
 {
-    e->frame[e->fpos] = y;
-    e->fpos = e->fpos + 1 == e->nfft ? 0 : e->fpos + 1;
+    fxd_put(e->d, y);
     e->pos++;
-    if (e->pos % e->sub == 0) subblock_done(e, e->pos / e->sub - 1);
-    if (e->pos >= e->period) {
-        e->pos = 0; e->cur_slot++;
-    }
+    if (e->pos >= e->early && e->done_slot != e->cur_slot) slot_in(e);
+    if (e->pos >= e->period) { e->pos = 0; e->first = 0; e->cur_slot++; }
 }
 
 void fx_feed(struct fx *e, const float *x, uint32_t n, int64_t t_ms)
@@ -279,6 +204,8 @@ void fx_feed(struct fx *e, const float *x, uint32_t n, int64_t t_ms)
     int64_t got = slot * e->period + tpos, want = e->cur_slot * e->period + e->pos;
     if (!e->synced || got - want > FX_RATE / 50 || want - got > FX_RATE / 50) {   /* off by 20 ms: follow the clock */
         if (e->synced) e->st.resyncs++;
+        if (e->synced && got > want) fxd_gap(e->d, (got - want) / 4);              /* what was missed is silence */
+        if (!e->synced || slot != e->cur_slot) e->first = tpos;
         e->synced = true; e->cur_slot = slot; e->pos = tpos;
     }
     for (uint32_t i = 0; i < n; i++) {
@@ -296,9 +223,13 @@ void fx_feed(struct fx *e, const float *x, uint32_t n, int64_t t_ms)
 void fx_cut(struct fx *e, int64_t t_ms)
 {
     const int64_t s = fx_slot_of(e->cfg.mode, t_ms + e->cfg.offset_ms);
-    if (e->filling) { e->filling = false; e->st.cut_slots++; }
+    if (e->synced && e->pos > e->first && e->done_slot != e->cur_slot && !cut_covers(e, e->cur_slot)) e->st.cut_slots++;
+    if (e->ready && e->started) e->hurry = true;             /* its list as far as it got */
     if (!cut_covers(e, s)) { e->cut = true; e->cut_slot = s; }
 }
+
+/* between passes: the slot's end is still to come */
+static bool waits(const struct fx *e) { return e->cur_slot == e->dec_slot && e->pos < e->period; }
 
 int fx_poll(struct fx *e, int64_t t_ms, int64_t *slot)
 {
@@ -306,7 +237,8 @@ int fx_poll(struct fx *e, int64_t t_ms, int64_t *slot)
     int64_t s = fx_slot_of(e->cfg.mode, t_ms + e->cfg.offset_ms);
     if (!e->poll_started || s != e->poll_slot) { e->poll_started = true; e->poll_slot = s; ev |= FX_EV_SLOT; }
     if (slot) *slot = s;
-    if (e->ready) ev |= FX_EV_DECODE;
+    if (e->hold && !waits(e)) e->hold = false;
+    if (e->ready && (!e->hold || e->hurry)) ev |= FX_EV_DECODE;
     return ev;
 }
 
@@ -345,41 +277,6 @@ static void classify(struct fx_decode *d)
     else if (x[0] == 'R' && is_report(x + 1, &d->report)) d->kind = FX_K_RREPORT;
 }
 
-/* signal over noise from the decoded tones: the power in each symbol's tone
- * bin against the mean of the other tone bins, scaled to 2500 Hz */
-static int8_t estimate_snr(const struct fx *e, const ftx_candidate_t *c, const ftx_message_t *m)
-{
-    uint8_t tones[FT4_NN];
-    int nn, ntone;
-    if (e->cfg.mode == FX_FT4) { ft4_encode(m->payload, tones); nn = FT4_NN; ntone = 4; }
-    else { ft8_encode(m->payload, tones); nn = FT8_NN; ntone = 8; }
-    float s = 0.0f, n = 0.0f;
-    int used = 0;
-    for (int k = 0; k < nn; k++) {
-        int blk = c->time_offset + k;
-        if (blk < 0 || blk >= e->wf.num_blocks) continue;
-        if (c->freq_offset < 0 || c->freq_offset + ntone > e->nbins) continue;
-        const uint8_t *row = e->wf.mag + (size_t)blk * e->wf.block_stride
-            + ((size_t)c->time_sub * OSR + c->freq_sub) * e->nbins + c->freq_offset;
-        float off = 0.0f;
-        for (int t = 0; t < ntone; t++) {
-            float p = powf(10.0f, (row[t] * 0.5f - 120.0f) / 10.0f);
-            if (t == tones[k]) s += p; else off += p;
-        }
-        n += off / (ntone - 1);
-        used++;
-    }
-    if (!used || n <= 0.0f) return -30;
-    /* the noise bandwidth of a bin: Hann's 1.5 bins of 1/(OSR T) */
-    float enbw = 1.5f / (OSR * e->symbol_period);
-    float r = (s - n) / n;
-    /* the frame spans two symbols, so a tone's bin holds part of its power:
-     * a constant from the host tests' table puts it back */
-    float cal = e->cfg.mode == FX_FT4 ? FX_SNR_CAL_FT4 : FX_SNR_CAL_FT8;
-    float db = r > 0.0f ? 10.0f * log10f(r * enbw / 2500.0f) + cal : -30.0f;
-    return (int8_t)(db < -30.0f ? -30 : db > 49.0f ? 49 : lrintf(db));
-}
-
 /* the list line's fields from a message */
 static int fill_fields(const ftx_message_t *m, struct fx_decode *d)
 {
@@ -406,56 +303,58 @@ int fx_parse(const char *text, struct fx_decode *d)
     return fill_fields(&m, d);
 }
 
-int fx_decode_step(struct fx *e, int max_cand)
+/* a decode from the audio: into the list unless it's there. True when it is to be taken out of the audio */
+static bool list_hit(struct fx *e, const struct fxd_hit *h)
+{
+    for (int j = 0; j < e->nlist; j++) if (!memcmp(e->seen[j].payload, h->payload, sizeof h->payload)) return false;
+    ftx_message_t m;
+    ftx_message_init(&m);
+    memcpy(m.payload, h->payload, sizeof h->payload);
+    struct fx_decode *d = &e->list[e->nlist];
+    if (fill_fields(&m, d)) return false;
+    d->hz = (uint16_t)(h->hz < 0.0f ? 0.0f : h->hz + 0.5f);
+    d->dt_cs = (int16_t)lrintf((h->t - 0.5f) * 100.0f);
+    d->snr = (int8_t)(h->snr < -30.0f ? -30 : h->snr > 49.0f ? 49 : lrintf(h->snr));
+    d->slot = e->dec_slot;
+    e->seen[e->nlist++] = m;
+    return true;
+}
+
+static int decode_steps(struct fx *e, int steps, bool whole)
 {
     if (!e->ready) return -1;
     g_open = e;
-    if (!e->dec_found) {                     /* the first slices: the candidate search alone, cfg.search_rows rows each */
-        if (!e->search.started) fx_search_init(&e->search);
-        const int nc = fx_search_step(&e->search, &e->wf, e->cfg.max_candidates, e->cand, e->cfg.min_score,
-                                      e->cfg.search_rows ? e->cfg.search_rows : FX_SEARCH_ROWS);
-        if (nc < 0) return FX_DECODE_MORE;
-        e->search.started = false;
-        e->dec_nc = nc;
-        e->dec_i = 0;
-        e->nlist = 0;
-        e->dec_found = true;
-        return FX_DECODE_MORE;
+    if (!e->started) { e->started = true; e->nlist = 0; }
+    if (e->hold && !whole && !e->hurry && waits(e)) return FX_DECODE_MORE;
+    e->hold = false;
+    for (; steps > 0 && !e->hurry; steps--) {
+        const enum fxd_rc r = fxd_step(e->d);
+        if (r == FXD_HIT) {
+            fxd_take(e->d, list_hit(e, fxd_hit(e->d)));
+            if (e->nlist >= FX_MAX_DECODES) break;
+        } else if (r == FXD_PASS) {
+            e->hold = true;
+            if (e->cfg.parts && !e->part) { e->part = true; return FX_DECODE_PART; }
+            if (!whole && waits(e)) return FX_DECODE_MORE;
+        } else if (r == FXD_DONE) break;
     }
-    for (int k = 0; k < max_cand && e->dec_i < e->dec_nc && e->nlist < FX_MAX_DECODES; k++, e->dec_i++) {
-        const ftx_candidate_t *c = &e->cand[e->dec_i];
-        ftx_message_t m;
-        ftx_decode_status_t st;
-        if (!ftx_decode_candidate(&e->wf, c, e->cfg.ldpc_iters, &m, &st)) continue;
-        bool dup = false;
-        for (int j = 0; j < e->nlist && !dup; j++) dup = memcmp(e->seen[j].payload, m.payload, sizeof m.payload) == 0;
-        if (dup) continue;
-        struct fx_decode *d = &e->list[e->nlist];
-        if (fill_fields(&m, d)) continue;
-        float hz = (e->min_bin + c->freq_offset + (float)c->freq_sub / OSR) / e->symbol_period;
-        /* a subblock's frame ends a symbol past its centre: one symbol back */
-        float t = (c->time_offset + (float)c->time_sub / OSR - 1.0f) * e->symbol_period;
-        d->hz = (uint16_t)(hz + 0.5f);
-        d->dt_cs = (int16_t)lrintf((t - 0.5f) * 100.0f);
-        d->snr = estimate_snr(e, c, &m);
-        d->slot = e->done_slot;
-        e->seen[e->nlist++] = m;
-    }
-    if (e->dec_i < e->dec_nc && e->nlist < FX_MAX_DECODES) return FX_DECODE_MORE;
-    e->dec_found = false;
+    if (steps == 0) return FX_DECODE_MORE;
     e->ready = false;
+    e->hurry = false;
     e->st.decoded_slots++;
     return e->nlist;
 }
 
+int fx_decode_step(struct fx *e, int steps) { return decode_steps(e, steps, false); }
+
 int fx_decode(struct fx *e)
 {
     int r;
-    while ((r = fx_decode_step(e, 1 << 30)) == FX_DECODE_MORE) {}
+    while ((r = decode_steps(e, 1 << 30, true)) == FX_DECODE_MORE || r == FX_DECODE_PART) {}
     return r;
 }
 
-int64_t fx_list_slot(const struct fx *e) { return e->done_slot; }
+int64_t fx_list_slot(const struct fx *e) { return e->dec_slot; }
 
 const struct fx_decode *fx_list(const struct fx *e, int *n) { *n = e->nlist; return e->list; }
 struct fx_tx *fx_txbuf(struct fx *e) { return e->tx; }
@@ -464,112 +363,7 @@ void fx_stats(const struct fx *e, struct fx_stats *s)
 {
     *s = e->st;
     s->arena_used = e->a->used;
-}
-
-/* ---- the candidate search in slices (fx_search.h): ft8_lib's decode.c, MIT, Karlis Goba ---- */
-
-static const WF_ELEM_T *cand_mag(const ftx_waterfall_t *wf, const ftx_candidate_t *c)
-{
-    int off = c->time_offset;
-    off = off * wf->time_osr + c->time_sub;
-    off = off * wf->freq_osr + c->freq_sub;
-    off = off * wf->num_bins + c->freq_offset;
-    return wf->mag + off;
-}
-
-static int sync_ft8(const ftx_waterfall_t *wf, const ftx_candidate_t *c)
-{
-    int score = 0, num = 0;
-    const WF_ELEM_T *mag = cand_mag(wf, c);
-    for (int m = 0; m < FT8_NUM_SYNC; ++m) {
-        for (int k = 0; k < FT8_LENGTH_SYNC; ++k) {
-            const int block = FT8_SYNC_OFFSET * m + k, abs_b = c->time_offset + block;
-            if (abs_b < 0) continue;
-            if (abs_b >= wf->num_blocks) break;
-            const WF_ELEM_T *p = mag + block * wf->block_stride;
-            const int sm = kFT8_Costas_pattern[k];
-            if (sm > 0) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm - 1]); ++num; }
-            if (sm < 7) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm + 1]); ++num; }
-            if (k > 0 && abs_b > 0) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm - wf->block_stride]); ++num; }
-            if (k + 1 < FT8_LENGTH_SYNC && abs_b + 1 < wf->num_blocks) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm + wf->block_stride]); ++num; }
-        }
-    }
-    return num > 0 ? score / num : score;
-}
-
-static int sync_ft4(const ftx_waterfall_t *wf, const ftx_candidate_t *c)
-{
-    int score = 0, num = 0;
-    const WF_ELEM_T *mag = cand_mag(wf, c);
-    for (int m = 0; m < FT4_NUM_SYNC; ++m) {
-        for (int k = 0; k < FT4_LENGTH_SYNC; ++k) {
-            const int block = 1 + FT4_SYNC_OFFSET * m + k, abs_b = c->time_offset + block;
-            if (abs_b < 0) continue;
-            if (abs_b >= wf->num_blocks) break;
-            const WF_ELEM_T *p = mag + block * wf->block_stride;
-            const int sm = kFT4_Costas_pattern[m][k];
-            if (sm > 0) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm - 1]); ++num; }
-            if (sm < 3) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm + 1]); ++num; }
-            if (k > 0 && abs_b > 0) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm - wf->block_stride]); ++num; }
-            if (k + 1 < FT4_LENGTH_SYNC && abs_b + 1 < wf->num_blocks) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm + wf->block_stride]); ++num; }
-        }
-    }
-    return num > 0 ? score / num : score;
-}
-
-static void heap_down(ftx_candidate_t h[], int n)
-{
-    int cur = 0;
-    for (;;) {
-        const int l = 2 * cur + 1, r = l + 1;
-        int s = cur;
-        if (l < n && h[l].score < h[s].score) s = l;
-        if (r < n && h[r].score < h[s].score) s = r;
-        if (s == cur) break;
-        const ftx_candidate_t t = h[s]; h[s] = h[cur]; h[cur] = t;
-        cur = s;
-    }
-}
-
-static void heap_up(ftx_candidate_t h[], int n)
-{
-    int cur = n - 1;
-    while (cur > 0) {
-        const int par = (cur - 1) / 2;
-        if (!(h[cur].score < h[par].score)) break;
-        const ftx_candidate_t t = h[par]; h[par] = h[cur]; h[cur] = t;
-        cur = par;
-    }
-}
-
-void fx_search_init(struct fx_search *s)
-{
-    s->ts = 0; s->fs = 0; s->to = -10; s->n = 0; s->started = true;
-}
-
-int fx_search_step(struct fx_search *s, const ftx_waterfall_t *wf, int max_cand, ftx_candidate_t heap[],
-                   int min_score, int rows)
-{
-    const bool ft4 = wf->protocol == FTX_PROTOCOL_FT4;
-    const int tones = ft4 ? 4 : 8;
-    ftx_candidate_t c;
-    for (; rows > 0 && s->ts < wf->time_osr; rows--) {
-        c.time_sub = (uint8_t)s->ts; c.freq_sub = (uint8_t)s->fs; c.time_offset = (int16_t)s->to;
-        for (c.freq_offset = 0; c.freq_offset + tones - 1 < wf->num_bins; ++c.freq_offset) {
-            c.score = (int16_t)(ft4 ? sync_ft4(wf, &c) : sync_ft8(wf, &c));
-            if (c.score < min_score) continue;
-            if (s->n == max_cand && c.score > heap[0].score) { --s->n; heap[0] = heap[s->n]; heap_down(heap, s->n); }
-            if (s->n < max_cand) { heap[s->n++] = c; heap_up(heap, s->n); }
-        }
-        if (++s->to < 20) continue;                   /* ftx_find_candidates' order: time_offset innermost of the three */
-        s->to = -10;
-        if (++s->fs < wf->freq_osr) continue;
-        s->fs = 0; s->ts++;
-    }
-    if (s->ts < wf->time_osr) return -1;
-    for (int left = s->n; left > 1; ) {              /* the heap sorted, best first */
-        const ftx_candidate_t t = heap[left - 1]; heap[left - 1] = heap[0]; heap[0] = t;
-        heap_down(heap, --left);
-    }
-    return s->n;
+    struct fxd_count c;
+    fxd_counts(e->d, &c);
+    s->cands = c.cands; s->synced = c.synced; s->bp = c.bp; s->osd = c.osd; s->subtracted = c.subtracted;
 }

@@ -57,8 +57,8 @@ CHS      = chanstore/chanstore.c chanstore/chanimport.c
 CST      = chansets/chansets.c
 ARN      = arena/arena.c
 WSPR     = wspr/wspr_enc.c wspr/wspr_rx.c
-FX       = ft8/fx_engine.c ft8/fx_tx.c ft8/fx_seq.c ft8/fx_ring.c ft8/fx_clock.c
-FX_H     = ft8/fx.h ft8/fx_msg.h ft8/fx_seq.h ft8/fx_ring.h ft8/fx_clock.h ft8/fx_search.h ft8/fx_run.h
+FX       = ft8/fx_engine.c ft8/fx_dec.c ft8/fx_code.c ft8/fx_tx.c ft8/fx_seq.c ft8/fx_ring.c ft8/fx_clock.c
+FX_H     = ft8/fx.h ft8/fx_msg.h ft8/fx_seq.h ft8/fx_ring.h ft8/fx_clock.h ft8/fx_dec.h ft8/fx_code.h ft8/fx_run.h
 JS8      = js8/js8_modem.c js8/js8_msg.c js8/js8_station.c
 # JS8Call (submodule, GPLv3): its tables generated into build/, nothing copied
 JS8_DIR  = third_party/js8call

@@ -77,8 +77,8 @@ VARIANTS = {
 
 def build(work):
     """our generator and decoder, from the working tree; True when either came out different (old cells of ours no longer hold)"""
-    src = ['arena/arena.c', 'ft8/fx_engine.c', 'ft8/fx_tx.c', 'ft8/fx_ring.c', 'sbflip/sbflip.c', 'wspr/wspr_enc.c', 'wspr/wspr_rx.c']
-    lib = ['ft8/%s.c' % n for n in 'constants crc decode encode ldpc message text'.split()] + ['fft/kiss_fft.c', 'fft/kiss_fftr.c']
+    src = ['arena/arena.c', 'ft8/fx_engine.c', 'ft8/fx_dec.c', 'ft8/fx_code.c', 'ft8/fx_tx.c', 'ft8/fx_ring.c', 'sbflip/sbflip.c', 'wspr/wspr_enc.c', 'wspr/wspr_rx.c']
+    lib = ['ft8/%s.c' % n for n in 'constants crc encode message text'.split()] + ['fft/kiss_fft.c', 'fft/kiss_fftr.c']
     for p in ('gen', 'ours'):
         subprocess.run(['cc', '-std=gnu11', '-O2', '-w', *('-I' + os.path.join(FW, d) for d in 'arena ft8 wspr sbflip'.split()), '-I' + LIB,
                         os.path.join(HERE, 'weak_%s.c' % p), *(os.path.join(FW, s) for s in src), *(os.path.join(LIB, s) for s in lib),

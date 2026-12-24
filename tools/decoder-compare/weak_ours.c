@@ -3,7 +3,7 @@
  * feeds them: 12 kHz, the level stage, the 256 KiB arena, one decode slice a main-loop pass (pmr171_ft8_glue.c, pmr171_wspr_glue.c).
  *   weak_ours MODE SLICE_MS FILE.wav ...     (the files in slot order, each a whole slot)
  * SLICE_MS: how long each slice takes, so audio goes on arriving meanwhile; 0: no time at all.
- * A line a decode: slot, Hz, dt, SNR, text. On stderr: slots decoded, late, subblocks lost, slices, the most slices a slot. */
+ * A line a decode: slot, Hz, dt, SNR, text. On stderr: slots decoded, late, slots lost, slices, the most slices a slot. */
 #include "arena.h"
 #include "fx.h"
 #include "fx_ring.h"
@@ -32,6 +32,12 @@ int main(int c, char **v)
         struct fx_cfg k;
         enum arena_rc rc;
         fx_cfg_default(&k, ft4 ? FX_FT4 : FX_FT8, 12000);
+        const char *set = getenv("FX_SET");                   /* fewer steps: symbols osd passes score*10 iterations candidates */
+        unsigned q[6];
+        if (set && sscanf(set, "%u %u %u %u %u %u", q, q + 1, q + 2, q + 3, q + 4, q + 5) == 6) {
+            k.symbols = (uint8_t)q[0]; k.osd = (uint8_t)q[1]; k.passes = (uint8_t)q[2];
+            k.min_score = (uint8_t)q[3]; k.ldpc_iters = (uint8_t)q[4]; k.max_candidates = (uint16_t)q[5];
+        }
         e = fx_open(&a, &k, &rc);
         if (!e) return 1;
     }
@@ -63,7 +69,7 @@ int main(int c, char **v)
                 if (fx_poll(e, ms, NULL) & FX_EV_DECODE) busy = 1;
             }
             credit = busy ? credit + 20.0 : 0.0;
-            while (busy && (slice <= 0.0 || credit >= slice)) {
+            while (busy && (wspr || (fx_poll(e, ms, NULL) & FX_EV_DECODE)) && (slice <= 0.0 || credit >= slice)) {
                 credit -= slice;
                 now++; slices++;
                 const int r = wspr ? wspr_rx_step(&w, hits, 64) : fx_decode_step(e, 1);
@@ -84,7 +90,8 @@ int main(int c, char **v)
     }
     struct fx_stats st = { 0 };
     if (e) fx_stats(e, &st);
-    fprintf(stderr, "decoded %ld late %u lost %u slices %ld most %ld arena %zu\n", done, st.late_slots, wspr ? (unsigned)lost : st.lost_subblocks, slices, most, a.used);
+    fprintf(stderr, "decoded %ld late %u lost %u slices %ld most %ld arena %zu\n", done, st.late_slots, wspr ? (unsigned)lost : st.lost_slots, slices, most, a.used);
+    if (e) fprintf(stderr, "cands %u synced %u bp %u osd %u out %u\n", st.cands, st.synced, st.bp, st.osd, st.subtracted);
     free(pcm);
     return 0;
 }
