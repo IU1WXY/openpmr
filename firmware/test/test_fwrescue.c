@@ -322,6 +322,14 @@ static void t_writer(void)
     m = b; m.u.upd_begin.model = TXSW_PMR171; m.u.upd_begin.size = 4;                  /* this radio's model isn't refused as another */
     tell(&m);
     CHECK(last[OP_UPDATE_STATE].u.upd_state.reason == FW_R_IMAGE);
+    /* layout-11, review 3: a good new-store header says nothing of the copy behind it, and here no firmware has looked */
+    static uint8_t was12[32];
+    memcpy(was12, flash + 12u * FW_SECTOR_SIZE, 32);
+    memset(flash + 12u * FW_SECTOR_SIZE, 0x11, 32); memcpy(flash + 12u * FW_SECTOR_SIZE, "CHS1", 4); flash[12u * FW_SECTOR_SIZE + 14u] = 0x83;
+    { const uint32_t c = fw_crc32(0, flash + 12u * FW_SECTOR_SIZE, 28); memcpy(flash + 12u * FW_SECTOR_SIZE + 28u, &c, 4); }
+    m = b; m.u.upd_begin.size = 9u * FW_SECTOR_SIZE + 1u; tell(&m);
+    CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_REFUSED && last[OP_UPDATE_STATE].u.upd_state.reason == FW_R_IMAGE && P.fw.state == FW_S_IDLE);
+    memcpy(flash + 12u * FW_SECTOR_SIZE, was12, 32);
     m = b; m.u.upd_begin.first[3] = 0x20;                                             /* not an image */
     tell(&m);
     CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_REFUSED && last[OP_UPDATE_STATE].u.upd_state.reason == FW_R_IMAGE);

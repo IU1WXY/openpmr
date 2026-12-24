@@ -142,6 +142,7 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
         b.variant = m.u.upd_begin.variant;
         b.chunk = m.u.upd_begin.chunk;
         memcpy(b.first, m.u.upd_begin.first, 32);
+        p->fw.cfg.rescue = p->rescue;
         rc = fw_begin(&p->fw, link, &b, p->battery_mv);
         if (rc == FW_BUSY) break;
         p->offered_ms = p->now_ms;

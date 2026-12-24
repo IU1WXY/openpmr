@@ -34,6 +34,7 @@
 #include "uikeys.h"
 #include "fwupdate.h"
 #include "serupd.h"
+#include "pmr171_chan_glue.h"   /* layout-11: Pmr171Chan_IsChs2 */
 #include "uhsdr_flash.h"
 #include "oproto.h"
 #include "pmr171_rfpath_glue.h"
@@ -191,7 +192,7 @@ uint8_t Pmr171Update_SerialBegin(const void *img, int port, uint8_t *why)
     env(&e);
     uint8_t w = su_begin_why(&e, b, pmr171_rfpath_model, 0, battery_mv());
     const fw_ops_t room = { .read = room_read };
-    if (w == FW_R_NONE) w = fw_room_why(&room, b->size);   /* the writer asks again */
+    if (w == FW_R_NONE) w = fw_room_why(&room, b->size, Pmr171Chan_IsChs2());   /* the writer looks at the header again */
     if (w == FW_R_NONE && fu_notice(&fu, &e, HAL_GetTick(), &w) == FU_OK)
     {
         su_up = 1; su_port = port; su_img = *b;

@@ -586,6 +586,29 @@ static void test_old_settings(void)
     setup(); reset_flash(1); memset(fl + 10 * SEC, 0xFF, 4 * SEC);
     CHECK(past9(FW_IMAGE_MAX) == 0, "no old page and no store (a radio from the stock firmware): goes on");
 
+    /* review 3 and 5: a good header proves nothing when no running firmware has the store in use, so a rescue refuses
+     * with a page there; a page's first word that can't be read counts as a page, unless the settings are known to have moved */
+    for (int k = 0; k < 16; k++) {
+        const int resc = k & 1, page = k >> 1 & 1, unread = k >> 2 & 1, store = k >> 3 & 1;
+        setup(); W.cfg.rescue = (uint8_t)resc; reset_flash(1); memset(fl + 10 * SEC, 0xFF, 4 * SEC);
+        if (page) old_page(11, 0x5A);
+        if (store) chs2_head(12);
+        ecc[10 * SEC / 32] = (uint8_t)unread;
+        const int no = (page || unread) && !(store && !resc);
+        CHECK(past9(ten) == (no ? FW_R_IMAGE : 0) && F.ops == 0, "rescue %d, page %d, unread %d, header %d", resc, page, unread, store);
+        CHECK(past9(nine) == 0, "one in sector 9 always goes (%d)", k);
+    }
+    /* review 11: a page whose first word is gone still holds keys: 10-11 read as blank until this writer erased them */
+    setup(); reset_flash(1); old_page(10, 0x5A); old_page(11, 0xA5);
+    memset(fl + 10 * SEC, 0, 32); memset(fl + 11 * SEC, 0xFF, 32);
+    int none = 1;
+    for (uint32_t off = nine; off < FW_IMAGE_MAX; off += 992) {
+        const uint32_t n = FW_IMAGE_MAX - off < 992 ? FW_IMAGE_MAX - off : 992;
+        CHECK(fw_read(&W, off, got, n) == 0, "FLASH_READ at %u", off);
+        for (uint32_t i = 0; i < n; i++) none &= got[i] == 0xFF;
+    }
+    CHECK(none, "nothing of a half-erased page is read out");
+
     /* an image that ends in sector 9 leaves both pages as they are; read out, they are blank, and not held */
     setup(); reset_flash(1); old_page(10, 0x5A); old_page(11, 0xA5);
     memcpy(was, fl + 10 * SEC, sizeof was);
@@ -612,6 +635,7 @@ static void test_old_settings(void)
     setup(); reset_flash(1); memset(fl + 10 * SEC, 0xFF, 4 * SEC); old_page(10, 1); old_page(11, 2); chs2_head(13);
     CHECK(past9(ten) == 0 && run(ten, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && !memcmp(fl + SEC, img, pad32(ten)), "over sector 10 once moved");
     CHECK(fl[11 * SEC + 40] == 2 && fl[11 * SEC] == 0x50, "the page in 11 stays");
+    CHECK(fw_read(&W, nine, got, 32) == 0 && got[0] == img[nine] && got[1] == 0xFF, "sector 10, written here, reads out as written");
 }
 
 int main(void)

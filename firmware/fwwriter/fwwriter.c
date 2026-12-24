@@ -124,17 +124,22 @@ static void set_state(fw_t *w, uint8_t s) { w->state = s; changed(w); }
 static uint32_t sector_of(uint32_t addr) { return (addr - FW_FLASH_BASE) / FW_SECTOR_SIZE; }
 static int rd(fw_t *w, uint32_t a, uint8_t *d, uint32_t n) { return w->ops.read(w->ops.ctx, a, d, n) ? -1 : 0; }
 
-int fw_old_page(const fw_ops_t *ops, uint32_t sector)
+/* 1: the mark is there; 0: not; -1: it can't be read, so it isn't known */
+static int page_look(const fw_ops_t *ops, uint32_t sector)
 {
     static const uint32_t mark[8] = {        /* uhsdr_flash.c's pmr171_mark_receive: flash word 0 of a page in use */
         0x31373150u, 0x726F7473u, 0x76636572u, 0x00000001u, 0xCEC8CEAFu, 0x8D908B8Cu, 0x899C9A8Du, 0xFFFFFFFEu };
     uint8_t b[FW_WORD];
-    if ((sector != 10u && sector != 11u) || ops->read(ops->ctx, FW_FLASH_BASE + sector * FW_SECTOR_SIZE, b, FW_WORD)) return 0;
+    if (sector != 10u && sector != 11u) return 0;
+    if (ops->read(ops->ctx, FW_FLASH_BASE + sector * FW_SECTOR_SIZE, b, FW_WORD)) return -1;
     for (unsigned i = 0; i < 8u; i++) if (le32(b + 4u * i) != mark[i]) return 0;
     return 1;
 }
 
-/* a good CHS2 header (firmware/chanstore/chs2.h) in sector 12 or 13: it is written last, so the move is whole */
+int fw_old_page(const fw_ops_t *ops, uint32_t sector) { return page_look(ops, sector) > 0; }
+
+/* a good CHS2 header (firmware/chanstore/chs2.h) in sector 12 or 13. It says nothing of the copy behind it (a power cut
+ * in an erase can leave one over a damaged copy), so it counts only with the firmware's word that the store is in use */
 static int moved(const fw_ops_t *ops)
 {
     for (uint32_t s = 12; s <= 13u; s++) {
@@ -145,19 +150,20 @@ static int moved(const fw_ops_t *ops)
     return 0;
 }
 
-uint8_t fw_room_why(const fw_ops_t *ops, uint32_t size)
+uint8_t fw_room_why(const fw_ops_t *ops, uint32_t size, int in_use)
 {
-    if (size <= FW_OLD_LO - FW_APP_BASE || moved(ops)) return FW_R_NONE;
-    return fw_old_page(ops, 10) || fw_old_page(ops, 11) ? FW_R_IMAGE : FW_R_NONE;
+    if (size <= FW_OLD_LO - FW_APP_BASE || (in_use && moved(ops))) return FW_R_NONE;
+    return page_look(ops, 10) || page_look(ops, 11) ? FW_R_IMAGE : FW_R_NONE;   /* one that can't be read counts as there */
 }
 
-/* the image's bytes: an old settings page reads as blank */
+/* the image's bytes: sectors 10-11 read as blank until this writer has erased them, so nothing of an old settings page is
+ * given out, its key slots neither, whole or half erased */
 static int rd_image(fw_t *w, uint32_t a, uint8_t *d, uint32_t n)
 {
     while (n) {
         uint32_t s = sector_of(a), m = FW_FLASH_BASE + (s + 1u) * FW_SECTOR_SIZE - a;
         if (m > n) m = n;
-        if (fw_old_page(&w->ops, s)) memset(d, 0xFF, m);
+        if (s >= sector_of(FW_OLD_LO) && !(w->ours >> s & 1u)) memset(d, 0xFF, m);
         else if (rd(w, a, d, m)) return -1;
         a += m; d += m; n -= m;
     }
@@ -215,6 +221,7 @@ static int erase_checked(fw_t *w, uint32_t s)
 {
     if (fw_flash_erase(w, s) || !blank(w, s)) return -1;
     w->held &= (uint16_t)~(1u << s);
+    w->ours |= (uint16_t)(1u << s);
     return 0;
 }
 
@@ -306,7 +313,7 @@ int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv)
     if (!may_drive(w, link)) return FW_BUSY;
     if (!w->cfg.floor_mv || battery_mv < w->cfg.floor_mv) return FW_R_FLOOR;
     uint8_t r = fw_check_image(b, w->cfg.model, w->cfg.variant);
-    if (!r) r = fw_room_why(&w->ops, b->size);
+    if (!r) r = fw_room_why(&w->ops, b->size, !w->cfg.rescue);
     if (r) return r;
     w->img = *b;
     w->padded = (b->size + FW_WORD - 1) & ~(FW_WORD - 1);
