@@ -41,7 +41,9 @@ Changes since test.13. Where a line doesn't say it was tried on the radio, no ra
 ### Going back to the stock firmware
 - The app can put Guohetec's own firmware back on a PMR-171 over the cable, with no USB stick: V3.7.2, V3.7.6 and V3.7.7, from your own copy of the file. It refuses any other file, and a file for another model. Not tried on a radio yet.
 - The radio asks on its own screen first, and only ▶ on it says yes. No answer in 30 seconds is no.
-- This way erases OpenPMR's channels, settings and keys from the radio. The page says so and has buttons to save the channels and settings to files first. The stock's own channels, settings and calibration are never written.
+- OpenPMR's channels, settings and keys stay on the radio, and OpenPMR finds them if you put it back. Someone with a debug probe can read them there, the keys too, so before you sell or lend the radio tick "Also erase OpenPMR's channels, settings and keys". V3.7.7 is a bigger file: on a radio that still keeps OpenPMR's settings in their older place (flash sectors 10-11) it erases the settings and keys either way, and the app and the radio say so first. The stock's own channels, settings and calibration are never written.
+- `pmr171 fw update` does the same from a computer without the app: it knows the three stock files, says what goes and what stays, offers the erase and asks before it writes. The radio asks too. `--to-stock` skips the computer's questions, and `--erase-openpmr` erases.
+- If a write is cut off and you then pick another stock file, the app says the radio is part-way through the first one. Before, it told you to start OpenPMR, which was already gone.
 - An update refused at the moment you answer the radio's question now gives the app the reason, such as transmitting. Before, the app could show no reason.
 
 ### Settings, key slots and channels
