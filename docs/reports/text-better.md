@@ -1,6 +1,6 @@
 # text-better: the text decoders' gaps to fldigi closed
 
-Briefs `cw-psk-fix` and `text-better-2` to `-9`, 24 Dec 2026; the gaps are measured in `decoder-compare-text.md` (branch `dec-cmp-text`). Computer only: nothing here ran on the radio. SNR in 2500 Hz. Older tables are in this file's history (e619a483f, e953fb496, d8dee0d17, c84b29c92, 5f8b90dd0, 553241e6d: rounds 5 to 8 in full, the crash blanker, first letters, flash, PSK63 and 125).
+Briefs `cw-psk-fix` and `text-better-2` to `-10`, 24 Dec 2026; the gaps are measured in `decoder-compare-text.md` (branch `dec-cmp-text`). Computer only: nothing here ran on the radio. SNR in 2500 Hz. Older tables are in this file's history (e619a483f, e953fb496, d8dee0d17, c84b29c92, 5f8b90dd0, 553241e6d: rounds 5 to 8 in full, the crash blanker, first letters, flash, PSK63 and 125).
 ## RTTY and PSK31 against fldigi 4.2.06, on the same files
 From `fldigi-compare`: share right (1 less the edits over the characters sent), white noise, both on the right frequency, our own test sender. "Now" is round 7's code (5f8b90dd0); fldigi with the squelch off, then as installed (on, at 30; in brackets, three plays where they differ). Three seeds: steady 600 characters each, fading 15 texts of 160, an over 10 times and then 7 s of noise ("fade": its last second falls 40 dB). Last: characters printed in that noise, in the columns' order.
 
@@ -27,6 +27,15 @@ From `fldigi-compare`: share right (1 less the edits over the characters sent), 
 | PSK31 one over, long cut -10 dB | 0.375 | 0.956 | 0.567 | 0.965 | +0.378 to +0.398 | 0.1, 0.4, 30.9, 1.2 |
 
 Ahead of fldigi with its squelch off in every row. As installed it leads three rows, all by under .01: PSK31's two long overs and the short fade at 0 dB. The short fade is behind test.13 here: see round 9. NAVTEX, 50 % / 90 % right: before -7.1 / -5.3 dB, now -9.5 / -7.3, fldigi -7.8 / -5.8 (squelch off; other text and noise, so good to about .5 dB).
+## Round 10 (brief `text-better-10`): the last two CW losses, and PSK31's fading end
+"Before" is 52c47fe23. Scenes and seeds of this round's own, all in `test_textrx`; each check fails without its fix (run with that one line put back).
+- A long first letter after a pause (d1af31139): the wait for a new station's speed, all of it, now leaves room for 21 dits in what is kept. First words not read whole, of 6, mean of 8 runs, at 41, 44, 47, 22.5, 20.5, 14.5 WPM (the last three after drifting from 26, 24 and 20): before 4.12, 2.88, 1.00, 3.00, 4.50, 3.00, now 0 in all six.
+- A station at another speed after our own transmission (d1af31139): `cwrx_drop` forgets the marks and the speed's hold, as a pause does. Letters lost of 109, 8 overs in turn: 27 and 15 WPM 2.62, now 0; 24 and 14 WPM 1.12, now .25; 31 and 17 WPM 3.37, now 0.
+- `reach`: a length under 0 is 0 before it is made unsigned, and so is the new wait. On the computer that skips one try the radio never made.
+- The 42 CW rows again, before and now on the same files: mean .8944 and .8947; the worst row .005 down (20 % uneven at 12 WPM, +10 dB, .896 to .891), the best .011 up; noise the same.
+- PSK31, a short over whose last second falls 40 dB with no carrier after it (cdd4c4aa5, 094f50466): its size is followed down when its last few turns agree, not only once `q` calls it strong, which a short over never reaches. Whole of 60, test.13, before, now: +30 dB 60, 58, 58; +20 dB 26, 10, **20**; +15 dB 12, 0, **2**. On other files with the test's own sender +20 dB 8, now 19. Fresh seeds; steady -14 to -11 dB, the cuts at -8 and -10 dB and 5 minutes of noise the same to .001; deep fading at -4, 0, +6 dB .691 .821 .922, now .699 .820 .922.
+- Still behind test.13 there. A faster fall (.8 at any `q`) and 5 bits after the end gave 38 of 60 at +20 dB, but broke four checks for characters printed after an over (1.5 to 1.6 for 1.0 to 1.5 allowed), so it was not taken. The stray characters after a fade over the closing carrier (2.7 at +20 dB) are as before; that faster fall brought them to .4.
+- Tests: `test_textrx` and `test_textglue` 0 failed on 094f50466. The merge with `batch-11` was tested after this was written: see the hand-back.
 ## Round 9 (brief `text-better-9`): the review's losses against the old decoder
 "Before" is 50a8a71b5's threshold decoder, "round 8" 553241e6d, "now" cc0c741cd. Letters lost an over (two speeds: of 4 overs), mean of 16 files (off the pitch 12), +10 dB unless said, the review's scenes and seeds. test.13's CW decoder was run on these too: the same as "before" in every row with a *. Behind "before" in bold.
 
@@ -54,19 +63,7 @@ CW against fldigi 4.2.06 on files not used in tuning (seeds 51 to 53, 17 files e
 | deep fading 0, +6 dB | .202 .379 | .455 .644 | .316 .502 | .000 .000 | +.111 to +.192; +.131 to +.155 |
 | one short over 0, +10 dB | .767 .917 | 1.000 1.000 | .083 .067 | .000 .000 | +.900 to +.950; +.900 to +.950 |
 
-Our own files, seeds 451 to 458, made after the last change; 8 of 80 characters a row; fldigi not run on them:
-
-| | before | round 8 | now |
-|---|---|---|---|
-| 12 WPM -6, -2, 0, +10 dB | .023 .969 .972 .940 | .450 .943 1.000 .995 | **.300** .954 .988 .983 |
-| 20 WPM -6, -4, -2, 0, +10 dB | .223 .707 .986 .995 .994 | .591 .980 .989 1.000 1.000 | .615 .966 .997 1.000 1.000 |
-| 28 and 35 WPM: -2, 0, +10 dB | .988 .994 .991; .965 .991 .991 | .997 .995 1.000; .986 .998 1.000 | .997 .995 1.000; .988 .995 1.000 |
-| 20 % uneven, 0 and +10 dB: 12, 20, 35 WPM | .821 .787; .836 .856; .820 .789 | .865 .873; .925 .937; .922 .895 | .891 .896; .931 .925; .922 .898 |
-| 30 % uneven +10 dB; speed swinging 15 to 25 WPM, 0, +10 dB | .570; .977 .980 | .659; .959 .981 | .636; .991 .998 |
-| marks .3 dit long, 0, +10 dB; .3 dit short | .983 .995; .936 1.000 | .989 1.000; .934 .997 | .998 1.000; .979 1.000 |
-| deep fading 0, +6, +12 dB; at 12 WPM, +3 dB | .233 .335 .526; .027 | .439 .634 .882; .355 | .453 .645 .863; .309 |
-| a station 200 Hz off, as strong, +10 dB; 100 Hz, as strong | .995 .958; .992 | .998 .972; 1.000 | 1.000 .985; 1.000 |
-| mean of all 42 rows; noise, characters a minute | .811; 9.9 | .895; .3 | .894; .3 |
+Our own 42 rows (seeds 451 to 458, 8 of 80 characters a row), before, round 8 and round 9: this file at 52c47fe23. Their mean: .811, .895, .894.
 - How (6f81397cb is PSK31; CW is bbb91bbf3 and 0035c8933): neither width was good alone, so the filter follows the speed (1.5 over a dit's length; wider only for a station off the pitch), and marks are no longer cut at a threshold: of all ways to fill the last seconds with dits, dahs and gaps the best is kept, against the signal's size within 4 dits. The speed is looked for in the last 24 marks and gaps; when it was wrong, the sound kept (2 s or more) is read again.
 - What it costs the user: a letter comes 8 dits after it (.5 s at 20 WPM, plus 4 dits of looking ahead), the first ones of a station after 16 or 1.2 s. A transmission prints what waits (`cwrx_flush`), except the last 4 dits heard. With the menu's noise cut off, or a spike cut on, the old threshold decoder prints, as before. Block still sets the width.
 - PSK31, a steady carrier 40 Hz away 10 dB weaker, there first: letters lost of 39: 16.1, now 2.0 (`test_textrx`); words right .865, now .990, and at -8 dB with a carrier 5 dB weaker .830, now .977 (the review's scenes). Its lines in the blocks before no longer count, and what came while it was read is gone back to. A carrier 3 dB weaker: .000, now .378; as strong: still .000. A station picked up in a pause: 5.0 of 58 lost, as before. fldigi on these files: see `fldigi-compare.md`.
@@ -77,4 +74,4 @@ Our own files, seeds 451 to 458, made after the last change; 8 of 80 characters 
 ## Next
 1. The firmware build (queued): the bytes free.
 2. All four decoders on the radio. RTTY has no AFC: 20 Hz off, .53 right at -8 dB against .89 on frequency.
-3. Not done, from the review's "Smaller": a length under 0 made unsigned (`reach` in `cwrx.c`), one sample that is not a number stops CW until a restart, and `cwrx_wpm` can show over 50.
+3. Not done, from the review's "Smaller": one sample that is not a number stops CW until a restart, and `cwrx_wpm` can show over 50.
