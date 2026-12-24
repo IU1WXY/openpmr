@@ -1,0 +1,23 @@
+# The emulated PMR-171. run.sh starts it from this folder, so every path here is relative to it.
+include @models/H7Spi.cs
+include @models/H7Dma.cs
+include @models/FastDwt.cs
+include @models/ST7789.cs
+include @models/SoftI2CBus.cs
+include @models/Pmr171Keys.cs
+include @models/Pmr171Web.cs
+mach create "pmr171"
+machine LoadPlatformDescription @../../build/emulator/stm32h7.repl
+machine LoadPlatformDescription @pmr171.repl
+machine PyDevFromFile @adc12.py 0x40022000 0x400 True "adc12"
+sysbus LoadELF @../../build/emulator/fw.elf
+logLevel 3
+# These three keep it at real time on a desktop PC. The real core does up to 400 million instructions a
+# second, this gives 50, and the audio stream at half rate leaves the screen enough of them, so what the
+# firmware times by audio blocks takes twice as long. For right audio timing: 60 and 48000, about 1.2
+# times slower than real time on the PC this was written on.
+emulation SetGlobalQuantum "0.001"
+sysbus.cpu PerformanceInMips 50
+sysbus.dma2 SampleRate 24000
+sysbus.web Start 17110
+start
