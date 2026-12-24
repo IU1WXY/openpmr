@@ -561,7 +561,9 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
 
 /* ctl-vfo: VFO_CTL through the code the radio's own keys run: A/B (UK_A_SWAP_AB), A=B (A/B held,
    UK_A_COPY_AB), SPLIT (UK_A_SPLIT: CAT's setter) and R/X's RIT and XIT (CAT's setters, 20 Hz steps). Each moves
-   the RX or TX frequency, so none while keyed or a key-up is asked (ERROR 7), as STATE_SET's frequencies. A key-up
+   the RX or TX frequency, so none while keyed or a key-up is asked on any route (ERROR 7), as a scan's start, nor with
+   a send in hand between two key-ups (typed CW, a beacon, FT8 before its slot): its next one keys on the dial, split
+   and XIT of that moment, and RIT picked turns XIT off. A key-up
    in split or with XIT is checked later by RadioManagement_SwitchTxRx on the frequency it keys, as any key-up.
    false: refused with an ERROR, nothing changed.  ctl-vfo-2: A=B is also refused whenever the A=B key's own test
    refuses it (a tune, CAT, Bluetooth or another port's PTT, VOX holding), so the app never hears done for no copy */
@@ -575,7 +577,7 @@ static bool vfo_ctl(const struct oproto_msg *m, uint8_t seq)
 {
     struct opctl_radio r;
     radio(&r);
-    if (!opctl_may_retune(&P->ctl, &r)) {
+    if (!opctl_may_retune(&P->ctl, &r) || Pmr171TxRefuse_Keyed() || Pmr171PttStop_Sending()) {
         send_error(OPE_BUSY, m->type, seq);
         return false;
     }
