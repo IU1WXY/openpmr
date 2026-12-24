@@ -73,8 +73,8 @@ int main(void)
         return 1;
     }
     memset(flash, 0xFF, FLASH_LEN);
-    mode("OpenPMR image", &W, 9);
-    mode("no context", NULL, 9);
+    mode("OpenPMR image", &W, 11);
+    mode("no context", NULL, 11);
     W.stock = fw_layout(FW_MODEL_PMR171);
     CHECK(W.stock != NULL, "the PMR-171's row");
     mode("stock, PMR-171", &W, 11);
