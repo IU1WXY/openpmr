@@ -286,26 +286,26 @@ static void t_kiss_settings(void)
     CHECK(kiss_set == 0 && !bt_mic_asking(&bt), "refused: not set, and no question again");
 }
 
-/* The module's two lines as read on the radio (24 Dec 2026), after whatever a device that is gone left open: each
+/* The module's four lines (Bluetooth LE's, classic's) as read on the radio (24 Dec 2026), after whatever a device that is gone left open: each
  * one ends the allow and what came over Bluetooth keyed, by CAT, the mic, KISS or our own link */
 static void t_lines(void)
 {
     static const uint8_t a5l[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x60, 0x09 }, a5s[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x0C, 0x09 };
     static const uint8_t c3[] = { 0xC3, 0x5A }, k[] = { 0xC0, 0x00, 0x11, 0x22 }, mic[] = { 0x04, 0x00 }, txt[] = { 'x' };
-    static const uint8_t part[] = { '+', 'B', 'L', 'E', '_', 'D', 'I', 'S', '+', 'B', 'L', 'E', '_', 'C', 'O', 'N' };
+    static const uint8_t part[] = { '+', 'B', 'L', 'E', '_', 'D', 'I', 'S', '+', 'S', 'P', 'P', '_', 'C', 'O', 'N' };
     static uint8_t text70[70];
     static const uint8_t press[] = { 4, 0, 0 };
     memset(text70, 'x', sizeof text70);
     const struct { const char *what; const uint8_t *p; size_t n; } o[] = {
         { "nothing", a5l, 0 }, { "a CAT frame of 96", a5l, sizeof a5l }, { "a CAT frame of 12", a5s, sizeof a5s },
         { "our link's frame", c3, sizeof c3 }, { "a KISS frame", k, sizeof k }, { "half a mic frame", mic, sizeof mic },
-        { "one text byte", txt, 1 }, { "70 text bytes", text70, sizeof text70 }, { "parts of both lines", part, sizeof part } };
-    static const char *const l[] = { "+BLE_DISCONNECTED\r\n", "+BLE_CONNECTED\r\n" };
+        { "one text byte", txt, 1 }, { "70 text bytes", text70, sizeof text70 }, { "parts of two lines", part, sizeof part } };
+    static const char *const l[] = { "+BLE_DISCONNECTED\r\n", "+BLE_CONNECTED\r\n", "+SPP_DISCONNECTED\r\n", "+SPP_CONNECTED\r\n" };
     for (unsigned i = 0; i < sizeof o / sizeof o[0]; i++)
-        for (int j = 0; j < 2; j++)
+        for (int j = 0; j < 4; j++)
             for (int m = 0; m < 2; m++) {
                 fresh();
-                line("+BLE_CONNECTED\r\n");
+                line(l[j | 1]);            /* the same kind's connection */
                 frame(CAT_SET_FREQ, F, 8); answer(1);
                 if (m) bytes(press, 3); else frame(CAT_PTT, ZERO, 1);
                 CHECK((m ? mic_on : keyed) && bt.link, "keyed on the allow");
@@ -313,7 +313,7 @@ static void t_lines(void)
                 kiss_closed = closed = 0;
                 now += 20;
                 line(l[j]);
-                CHECK(bt.mic_ok != BT_MIC_ALLOWED && !keyed && !mic_on && bt.link == j,
+                CHECK(bt.mic_ok != BT_MIC_ALLOWED && !keyed && !mic_on && bt.link == (j & 1),
                       "%s, then %.*s: allowed %d, CAT key-up %d, mic's %d, link %d", o[i].what, (int)strlen(l[j]) - 2, l[j],
                       bt.mic_ok == BT_MIC_ALLOWED, keyed, mic_on, bt.link);
                 CHECK(kiss_closed == 1 && closed == 1, "%s, line %d: the KISS send (%d) and our link's session (%d) end, once", o[i].what, j, kiss_closed, closed);
@@ -321,6 +321,21 @@ static void t_lines(void)
                 Pmr171Bt_Poll();
                 CHECK(frame(CAT_PTT, ZERO, 1) == 0 && !keyed && (o[i].p == c3 || bt_mic_asking(&bt)), "%s, line %d: the next device's key-up asks", o[i].what, j);
             }
+    /* one kind's line while the other is connected: the safe side, the allow ends */
+    for (int j = 0; j < 4; j++) {
+        fresh();
+        line(l[(j | 1) ^ 2]);
+        frame(CAT_PTT, ZERO, 1); answer(1); frame(CAT_PTT, ZERO, 1);
+        CHECK(keyed, "keyed on the other kind's connection");
+        bytes(k, sizeof k); line(l[j]);
+        CHECK(!keyed && bt.mic_ok != BT_MIC_ALLOWED, "line %d from the other kind ends the allow and the key-up", j);
+    }
+    /* a hands-free (audio) connection prints nothing: nothing changes */
+    fresh();
+    line("+SPP_CONNECTED\r\n");
+    frame(CAT_SET_FREQ, F, 8); answer(1);
+    now += 3600000; Pmr171Bt_Poll();
+    CHECK(bt.mic_ok == BT_MIC_ALLOWED && bt.link, "no line: the allow and the link stay");
     /* both lines in one pass of the main loop */
     fresh();
     line("+BLE_CONNECTED\r\n");
@@ -339,8 +354,8 @@ static void t_lines(void)
     fresh();
     line("+BLE_CONNECTED\r\nOK\r\n");
     CHECK(frame(CAT_STATUS, NULL, 0) == 1, "a read after the line is answered");
-    static const char *const no[] = { "+BLE_CONNECTE\r\n", "+BLE CONNECTED\r\n" };
-    for (unsigned i = 0; i < 2; i++) {     /* inside a frame only the exact words count */
+    static const char *const no[] = { "+BLE_CONNECTE\r\n", "+BLE CONNECTED\r\n", "+SPP_CONNECTE\r\n", "+SPP_BLE_CONNECTED\r\n" };
+    for (unsigned i = 0; i < sizeof no / sizeof no[0]; i++) {     /* inside a frame only the exact words count */
         fresh();
         bt.mic_ok = BT_MIC_ALLOWED;
         bytes(k, sizeof k); line(no[i]);
