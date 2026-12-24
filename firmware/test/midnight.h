@@ -125,7 +125,7 @@ static void js8_back(uint32_t back)                     /* GPS puts the clock ba
     gps_back = 0; pass(50); gps_utc = 0;                 /* right again before GPS goes: the RTC is slewed from its last time */
 }
 /* the tick starts again 49.7 days after power-on, in the middle of a CQ and of a JS8 message. src: 0 RTC, 1 GPS, 2 GPS
- * gone just before it, the RTC there, 3 the link's time from before it (last: the glue keeps a link's time for good) */
+ * gone just before it, the RTC half a second off it, 3 the link's time from before it (last: the glue keeps a link's time for good) */
 static void tick_wrap(int src, uint8_t mode)
 {
     static const char *const by[4] = { "RTC", "GPS", "GPS gone", "link" };
@@ -133,6 +133,7 @@ static void tick_wrap(int src, uint8_t mode)
     tick_hi = 0; now_ms = 0xFFFFFFFFu - 200000u;        /* 200 s before it: the RTC's 64 edges and more */
     now_ms -= now_ms % 10u;
     ts.rtc_present = src == 0 || src == 2; gps_utc = src == 1 || src == 2;
+    gps_back = src == 2 ? 500u : 0u;
     pass(3000);
     if (src == 3) Pmr171Ft8_SetUtc((uint32_t)(true_ms() % DAY_MS));
     pmr171_ft8_mode = mode; pass(50);
@@ -145,7 +146,7 @@ static void tick_wrap(int src, uint8_t mode)
     for (int t = 0; t < 160000; t += 10) {
         pass(10);
         Pmr171Ft8_State(&c, &utc, &sl);
-        { const int d = (int)utc - (int)(true_ms() % DAY_MS); if (abs(d) > 20 && abs(d) < (int)DAY_MS - 20) off_by++; }
+        { const int d = (int)utc - (int)((true_ms() - gps_back) % DAY_MS); if (abs(d) > 20 && abs(d) < (int)DAY_MS - 20) off_by++; }
     }
     CHECK(tick_hi && !off_by, "%s, mode %d: the time of day is right past the wrap, %d wrong", by[src], mode, off_by);
     if (mode == 3) CHECK(requests - r0 == 3 && RUN.stop == JS8R_S_DONE, "%s: a JS8 message over the tick's wrap: %d key-ups, stop %d", by[src], requests - r0, RUN.stop);
@@ -156,7 +157,7 @@ static void test_tick_wrap(void)
 {
     for (int src = 0; src < 4; src++)
         for (uint8_t mode = 1; mode <= 3; mode++) tick_wrap(src, mode);
-    ts.rtc_present = false; gps_utc = 0;
+    ts.rtc_present = false; gps_utc = 0; gps_back = 0;
 }
 #endif
 
