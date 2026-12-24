@@ -429,9 +429,12 @@ static struct cr_got cr_run(int n, const char *me, double err)
             for (int r; (r = o < n ? js8_join_add(&j, &cr[k].f[i], &rx, &m) : js8_join_late(&j, 700 + s, &m)) > 0;) {
                 for (int q = 0; q < n; q++) {
                     if (strcmp(m.from, cr[q].call)) continue;
-                    const char *const own = strstr(cr[q].text, " MSG ") ? strstr(cr[q].text, " MSG ") + 5 : cr[q].text;
+                    const char *const msg = strstr(cr[q].text, " MSG "), *const own = msg ? msg + 5 : cr[q].text;
+                    char sent[JS8_TEXT_LEN + 4], sum[4];
+                    js8_check(own, true, sum);
+                    snprintf(sent, sizeof sent, "%s%s%s", own, msg ? " " : "", msg ? sum : "");   /* one with a part missing keeps its check characters */
                     had[q]++;
-                    if (!words_of(m.text, own)) g.wrong++;
+                    if (!words_of(m.text, sent)) g.wrong++;
                     if (m.lost) g.lost++; else if (strcmp(m.text, own)) g.silent++; else g.whole++;
                 }
                 if (o < n && r == 1) break;
@@ -701,6 +704,91 @@ static void test_heard_late(void)
     /* the clock set back by hours: heard now is heard now */
     js8_station_heard(&st, &m, 1000, reply, sizeof reply);
     CHECK(st.act[0].last_ms == 1000, "the clock set back: %lld", (long long)st.act[0].last_ms);
+}
+
+/* MSG, MSG TO:, QUERY, QUERY CALL, QUERY MSGS and CMD end on JS8Call's three check characters. test/data/js8_checked.txt:
+ * texts, the frames JS8Call's own code makes of them and what it reads back (tools/js8/msg_ref.py) */
+static void test_checked(bool show)
+{
+    FILE *c = fopen("test/data/js8_checked.txt", "r");
+    char ln[600];
+    int n_lines = 0, same = 0, read = 0;
+    CHECK(c != NULL, "no js8_checked.txt");
+    while (c && fgets(ln, sizeof ln, c)) {
+        char *p = ln, *fl[6];
+        for (int i = 0; i < 6; i++) { fl[i] = p; p += strcspn(p, "|\n"); if (*p) *p++ = 0; }
+        const enum js8_sub sub = fl[0][0] == '4' ? JS8_SLOW : (enum js8_sub)atoi(fl[0]);
+        char text[JS8_TEXT_LEN], want[600] = "", got[JS8_TEXT_LEN] = "", out[2 * JS8_TEXT_LEN];
+        CHECK(js8_from_utf8((const uint8_t *)fl[2], strlen(fl[2]), text, sizeof text) >= 0, "%s", fl[2]);
+        struct js8_air a[16], fr[16];
+        const int n = js8_build(sub, fl[1], "FN20", text, a, 16);
+        size_t L = 0;
+        for (int i = 0; i < n; i++) L += (size_t)snprintf(want + L, sizeof want - L, "%s%s:%d", i ? " " : "", a[i].text, a[i].i3);
+        n_lines++;
+        if (show) { printf("%s|%s|%s|%s\n", fl[0], fl[1], fl[2], want); continue; }
+        same += !strcmp(want, fl[3]);
+        if (strcmp(want, fl[3])) printf("  '%s': ours %s, JS8Call %s\n", fl[2], want, fl[3]);
+        /* JS8Call's own frames, by our joiner */
+        int k = 0, done = 0;
+        struct js8_join j; js8_join_init(&j);
+        struct js8_msg m = { .text = "" };
+        for (char *w = strtok(fl[3], " "); w && k < 16; w = strtok(NULL, " "), k++) {
+            struct js8_frame f;
+            snprintf(fr[k].text, sizeof fr[k].text, "%.12s", w); fr[k].i3 = (uint8_t)atoi(w + 13);
+            CHECK(js8_frame_unpack(&fr[k], &f) == 0, "'%s' frame %d", fl[2], k);
+            done += js8_join_add(&j, &f, &(struct js8_rx){ .hz = 1500, .slot = 100 + k }, &m);
+        }
+        snprintf(got, sizeof got, "%s", done == 1 ? m.text : "");
+        js8_to_utf8(got, out, sizeof out);
+        const char *cmd = js8_cmd_name(m.cmd);
+        const bool ok = done == 1 && !m.lost && !strcmp(out, fl[5]) && !strcmp(cmd ? cmd : "", fl[4]) && !strcmp(m.from, fl[1]);
+        read += ok;
+        if (!ok) printf("  JS8Call's '%s': read as '%s' '%s', lost %d, for '%s' '%s'\n", fl[2], cmd ? cmd : "", out, m.lost, fl[4], fl[5]);
+    }
+    if (c) fclose(c);
+    if (show) return;
+    CHECK(n_lines == 25 && same == n_lines, "sent: %d of %d texts frame for frame as JS8Call", same, n_lines);
+    CHECK(read == n_lines, "read: %d of JS8Call's %d as it reads them", read, n_lines);
+
+    /* right, wrong, none, a letter past ASCII as JS8Call on Windows sums it, a word not on the list, and a command that has none */
+    static const struct { const char *what, *cmd, *text, *shown; bool lost, blank; } R[] = {
+        { "right", " MSG", "7134 6051 6-K", "7134 6051", false, false },
+        { "a wrong character in the text", " MSG", "7134 6052 5KD", "7134 6052 5KD", true, false },
+        { "a wrong one of the three", " MSG", "7134 6051 6-L", "7134 6051 6-L", true, false },
+        { "none", " MSG", "7134 6051", "7134 6051", true, false },
+        { "shorter than three", " CMD", "ON", "ON", true, false },
+        { "a word that isn't on the radio's list", " MSG", "MEET AT ? 5KD", "MEET AT ? 5KD", false, true },
+        { "UTF-8, as JS8Call on Linux and macOS", " MSG", "CAF\xC9 @U", "CAF\xC9", false, false },
+        { "one byte a letter, as JS8Call on Windows", " MSG", "CAF\xC9 @L", "CAF\xC9", false, false },
+        { "INFO has none", " INFO", "7134 6051", "7134 6051", false, false },
+        { "nor has free text", " ", "7134 6051 6-K", "7134 6051 6-K", false, false },
+    };
+    for (size_t i = 0; i < sizeof R / sizeof *R; i++) {
+        struct js8_join j; js8_join_init(&j);
+        struct js8_msg m;
+        struct js8_frame f = { .kind = JS8_K_DIRECTED, .i3 = JS8_I3_FIRST, .from = "K1ABC", .to = "KN4CRD", .cmd = js8_cmd_find(R[i].cmd), .num = JS8_NO_NUM };
+        struct js8_frame d = { .kind = JS8_K_DATA_JSC, .i3 = JS8_I3_LAST, .blank = R[i].blank, .cmd = -99, .num = JS8_NO_NUM };
+        snprintf(d.text, sizeof d.text, "%s", R[i].text);
+        char *at = strchr(d.text, '@');
+        if (at) { const bool u = at[1] == 'U'; at[-1] = 0; js8_check(d.text, u, at); at[-1] = ' '; }
+        CHECK(js8_join_add(&j, &f, &(struct js8_rx){ .hz = 1500, .slot = 100 }, &m) == 0 && js8_join_add(&j, &d, &(struct js8_rx){ .hz = 1500, .slot = 101 }, &m) == 1, "%s: joined", R[i].what);
+        CHECK(m.lost == R[i].lost && !strcmp(m.text, R[i].shown), "%s: '%s', damaged %d", R[i].what, m.text, m.lost);
+        struct js8_station st;
+        char reply[80];
+        js8_station_init(&st, "KN4CRD", "EM73");
+        st.set.autoreply = JS8_A_ACK;
+        CHECK(js8_station_heard(&st, &m, 1000, reply, sizeof reply) == (m.cmd == js8_cmd_find(" MSG") && !m.lost), "%s: ACK only when it isn't damaged", R[i].what);
+    }
+    /* the longest text the radio takes still gets its three */
+    struct js8_air a[24];
+    char t[JS8_TEXT_LEN + 1] = "KN4CRD MSG ";
+    while (strlen(t) + 5 < JS8_TEXT_LEN) strcat(t, "THE ");
+    const int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", t, a, 24);
+    struct js8_join j; js8_join_init(&j);
+    struct js8_msg m = { .text = "" };
+    int done = 0;
+    for (int i = 0; i < n; i++) { struct js8_frame f; js8_frame_unpack(&a[i], &f); done += js8_join_add(&j, &f, &(struct js8_rx){ .hz = 1500, .slot = 100 + i }, &m); }
+    CHECK(n > 0 && done == 1 && !m.lost && !strncmp(m.text, "THE THE", 7) && strlen(m.text) >= strlen(t) - 12, "%zu characters: %d frames, '%s' damaged %d", strlen(t), n, m.text, m.lost);
 }
 
 /* sec-fixes-1: whom the automatic replies answer, and whom HEARING names */
@@ -1493,7 +1581,8 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_ack_whole(); test_inbox_lost(); test_heard_late(); test_reply_to(); test_reply_limit(); test_reply_base(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
-    if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); test_checked(false); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--checked")) { test_checked(true); return 0; }   /* our frames, for msg_ref read */
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--between")) { test_between_grid(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--near")) { test_near_stations(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
@@ -1518,6 +1607,7 @@ int main(int argc, char **argv)
     test_near_stations();
     test_join_places();
     test_over_air();
+    test_checked(false);
     test_station();
     test_ack_whole();
     test_inbox_lost();

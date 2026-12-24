@@ -288,6 +288,7 @@ int js8_pack_data(enum js8_sub s, const char *text, uint8_t i3, struct js8_air *
     return jc;
 }
 
+static int jsc_decode(const uint8_t *bits, int n, char *out, int max, bool *blank);
 int js8_frame_unpack(const struct js8_air *a, struct js8_frame *f)
 {
     uint8_t bits[72];
@@ -296,12 +297,12 @@ int js8_frame_unpack(const struct js8_air *a, struct js8_frame *f)
     if (from_air(a, bits)) return -1;
     if (a->i3 & JS8_I3_DATA) {
         f->kind = JS8_K_FAST_DATA;
-        return js8_jsc_decode(bits, unpad(bits), f->text, sizeof f->text) < 0 ? -1 : 0;
+        return jsc_decode(bits, unpad(bits), f->text, sizeof f->text, &f->blank) < 0 ? -1 : 0;
     }
     if (bits[0]) {
         int n = unpad(bits) - 2;
         f->kind = bits[1] ? JS8_K_DATA_JSC : JS8_K_DATA;
-        int r = bits[1] ? js8_jsc_decode(bits + 2, n, f->text, sizeof f->text) : js8_huff_decode(bits + 2, n, f->text, sizeof f->text);
+        int r = bits[1] ? jsc_decode(bits + 2, n, f->text, sizeof f->text, &f->blank) : js8_huff_decode(bits + 2, n, f->text, sizeof f->text);
         return r < 0 ? -1 : 0;
     }
     int p = 0;
@@ -598,7 +599,7 @@ int js8_jsc_encode(const char *text, uint8_t *bits, int max, int *chars)
     return n;
 }
 
-int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max)
+static int jsc_decode(const uint8_t *bits, int n, char *out, int max, bool *blank)
 {
     uint32_t base[8] = { 0 };
     for (int k = 1, m = JSC_S; k < 8; k++, m *= JSC_C) base[k] = base[k - 1] + (uint32_t)m;
@@ -613,7 +614,7 @@ int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max)
         uint32_t idx = j * JSC_S + b + base[k];
         if (idx >= JS8_JSC_FULL) return -1;
         char w[JS8_JSC_WMAX + 1] = "?";   /* a word this list doesn't hold */
-        jsc_text(idx, w);
+        if (!jsc_text(idx, w)) *blank = true;
         size_t L = strlen(w);
         if (o + (int)L + 2 > max) return -1;
         memcpy(out + o, w, L); o += (int)L;
@@ -623,6 +624,7 @@ int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max)
     out[o] = 0;
     return o;
 }
+int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max) { bool blank; return jsc_decode(bits, n, out, max, &blank); }
 
 bool js8_word_known(const char *w)
 {
@@ -725,6 +727,26 @@ size_t js8_to_utf8(const char *in, char *out, size_t max)
     }
     if (max) out[o] = 0;
     return o;
+}
+
+/* ---- the check characters ---- */
+/* CRC-16 Kermit in base 41, as varicode.cpp's checksum16 and pack16bits (v2.3.1, lines 479 and 722) */
+static uint16_t kermit(uint16_t c, uint8_t b)
+{
+    c ^= b;
+    for (int i = 0; i < 8; i++) c = (uint16_t)(c & 1u ? c >> 1 ^ 0x8408u : c >> 1);
+    return c;
+}
+void js8_check(const char *text, bool utf8, char out[4])
+{
+    static const char set[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./?";
+    uint16_t c = 0;
+    for (; *text; text++) {
+        const uint8_t u = (uint8_t)*text;
+        if (utf8 && u >= 0x80u) { c = kermit(c, 0xC0u | u >> 6); c = kermit(c, 0x80u | (u & 0x3Fu)); }
+        else c = kermit(c, u);
+    }
+    out[0] = set[c / (41u * 41u)]; out[1] = set[c / 41u % 41u]; out[2] = set[c % 41u]; out[3] = 0;
 }
 
 /* ---- a message to frames ---- */
@@ -833,8 +855,8 @@ unsigned js8_text_look(enum js8_sub s, const char *mycall, const char *text)
 
 int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char *text, struct js8_air *out, int max)
 {
-    char t[JS8_TEXT_LEN + 1], me[JS8_CALL_LEN], to[JS8_CALL_LEN];
-    upcase(t, text, sizeof t);
+    char t[JS8_TEXT_LEN + 1 + 4], me[JS8_CALL_LEN], to[JS8_CALL_LEN];   /* 4: a space and the check characters */
+    upcase(t, text, JS8_TEXT_LEN + 1);
     upcase(me, mycall, sizeof me);
     int nf = 0;
     const char *rest = t;
@@ -873,6 +895,11 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
             } else if (js8_pack_directed(me, to, cmd, num, 0, &out[nf++])) return -1;
             rest = after;
             while (*rest == ' ') rest++;
+            if (*rest && (cmd_flags(cmd) & JS8_CF_SUM)) {   /* JS8Call drops a message without them (mainwindow.cpp 8487-8516) */
+                char *const end = t + strlen(t);
+                js8_check(rest, true, end + 1);
+                *end = ' ';
+            }
         }
     }
     if (!nf) return -1;
@@ -966,6 +993,28 @@ static void join_out(struct js8_join *j, int i, int64_t slot, struct js8_msg *m)
     m->ago = (uint8_t)(ago < 0 ? 0 : ago > 255 ? 255 : ago);
 }
 
+/* The check characters at the end of a whole message whose command has them: right, they come off the text; wrong or
+ * missing, it is marked as damaged and stays as heard, them too. With a word this list doesn't hold, or its end cut off, it
+ * can't be checked: it stays as heard and isn't marked */
+static void join_check(struct js8_msg *b)
+{
+    if (b->lost || b->cut || b->blank || !(cmd_flags(b->cmd) & JS8_CF_SUM)) return;
+    char *t = b->text + b->at, had[4], u[4], w[4];
+    while (spc(*t)) t++;
+    size_t n = strlen(t);
+    while (n && spc(t[n - 1])) n--;
+    if (!n) return;                             /* a command alone has none */
+    if (n > 4 && t[n - 4] == ' ') {
+        memcpy(had, t + n - 3, 3); had[3] = 0;
+        t[n - 4] = 0;
+        js8_check(t, true, u);
+        js8_check(t, false, w);
+        if (!strcmp(had, u) || !strcmp(had, w)) return;
+        t[n - 4] = ' ';
+    }
+    b->lost = true;
+}
+
 int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8_rx *rx, struct js8_msg *m)
 {
     const bool first = (f->i3 & JS8_I3_FIRST) != 0, last = (f->i3 & JS8_I3_LAST) != 0;
@@ -1024,9 +1073,12 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
         break;
     default:
         if (strlen(b->text) + strlen(f->text) >= JS8_TEXT_LEN) b->cut = true;
+        b->blank = b->blank || f->blank;
         cat(b->text, f->text);
     }
+    if (f->cmd != -99) b->at = (uint8_t)strlen(b->text);
     if (!last) return 0;
+    join_check(b);
     if (k >= 0) { *m = *b; j->b[k].used = false; }
     return 1;
 }

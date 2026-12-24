@@ -28,6 +28,7 @@ struct js8_frame {
     bool cq;                      /* a heartbeat that's a CQ */
     uint8_t hb;                   /* its CQ or HB text number */
     char text[64];                /* data: the text this frame carries */
+    bool blank;                   /* a "?" in it stands for a word this list doesn't hold */
 };
 #define JS8_NO_NUM (-99)
 
@@ -58,6 +59,9 @@ int js8_huff_encode(const char *text, uint8_t *bits, int max, int *chars);
 int js8_huff_decode(const uint8_t *bits, int n, char *out, int max);
 int js8_jsc_encode(const char *text, uint8_t *bits, int max, int *chars);
 int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max);
+/* JS8Call's three check characters of a text, over its UTF-8 bytes or one byte a character (JS8Call sums the bytes of the
+ * computer's own encoding: UTF-8 on Linux and macOS, Windows' code page there) */
+void js8_check(const char *text, bool utf8, char out[4]);
 /* 0 when every character of text has a code in the submode's data frames;
  * else the first position that hasn't, plus one. One look-up a character */
 int js8_text_check(enum js8_sub s, const char *text);
@@ -93,13 +97,15 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
 struct js8_msg {
     char from[JS8_CALL_LEN], to[JS8_CALL_LEN], grid[5];
     bool cut;                     /* longer than text holds: its end isn't here */
+    bool blank;                   /* a "?" in it stands for a word this list doesn't hold */
     uint8_t ago;                  /* given up on or pushed out: the slots since its last frame */
     int  cmd, num;
-    bool heartbeat, cq, lost;     /* lost: a slot came without its frame */
+    bool heartbeat, cq, lost;     /* lost: a slot came without its frame, or its check characters are wrong */
     uint8_t hb;                   /* a heartbeat's CQ or HB number: js8_cqs[hb] or js8_hbs[hb] */
     char text[JS8_TEXT_LEN];
     uint16_t hz;
     int8_t snr;
+    uint8_t at;                   /* where the command's own text starts */
     int64_t slot;
 };
 struct js8_join {
