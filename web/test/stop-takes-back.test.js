@@ -441,6 +441,15 @@ test('a settings restore: after a Stop the rows that make the radio transmit by 
   for (const e of r.errors) assert.match(e.error, BACK);
 });
 
+for (const item of [APRS, BEACON]) test((item === APRS ? 'the APRS beacon at another interval' : 'the CW beacon on, the page thinking it is on already') + ', waiting as the Stop switches the beacon off: taken back too', async () => {
+  const { Settings } = require('../settings.js');
+  const w = link(), done = w.slow(), hub = new Hub({ timer: null }), st = rows(new Settings(), [[item, 5]]);
+  hub.link = () => w.s;
+  st.set(w.s, item, 10).catch(() => {});
+  hub.stop(); await done();
+  assert.equal(w.sent(T.SET_VALUE).length, 0);
+});
+
 test('VOX, KISS TNC and PTT by RTS: on is taken back by a Stop, off is not', async () => {
   const { Settings } = require('../settings.js');
   for (const item of [VOX, KISS, RTS]) for (const on of [1, 0]) {

@@ -149,7 +149,7 @@
       }
       if (!over.length) return;
       this.starts = this.starts.filter(x => !over.includes(x));
-      for (const x of over) this.emit('starts', { id: x.id, refused: !!x.refused, ended: !x.brief });
+      for (const x of over) this.emit('starts', { id: x.id, refused: !!x.refused, ended: !x.brief, stopped: x.stopped });
     }
 
     // stop-takes-back: every start still waiting in the queue, of one source or of all, is never sent: its promise ends
@@ -193,6 +193,7 @@
         this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [], ms, tag, start };
         if (tag) tag.sent = true;
         if (start) Object.assign(start, { sent: true, seq, at: this.now() });
+        if (start && start.id === 'key') this.keyAt = Infinity;   // until its answer, or none in time
         this.t.write(O.encode(type, seq, fields));
       });
       const p = this.queue.then(run, run);
@@ -202,6 +203,7 @@
         start.reject = reject;
         this.starts.push(start);
         const end = e => {
+          if (start.id === 'key' && start.sent) this.keyAt = this.now();
           if (start.back || !this.starts.includes(start)) return;
           const refused = !!(e && e.code !== undefined);
           if (!refused && this.connected && !start.apart && (start.late || (start.answered && start.stopped && !start.brief))) { this.emit('starts', {}); return; }
@@ -245,7 +247,7 @@
         let f;
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
         const a = this.aside.get(fr.seq);
-        if (a && a.replies.includes(fr.type)) a.resolve(f);
+        if (a && a.replies.includes(fr.type)) { a.resolve(f); if (fr.type === T.SETTING) this.emit('setting', f); }   // as a request's below
         else if (a && fr.type === T.ERROR && f.about_seq === fr.seq && f.about_type === a.type) { a.reject(this.refusal(a.type, f)); continue; }
         const p = this.pending;
         if (p && p.item === fr.type && fr.seq === p.seq) {
@@ -361,6 +363,15 @@
     pttOff() { return this.keep.release(); }
     // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
     pttStop() { return this.pttOff() || (this.connected && this.has(O.Cap.PTT) && this.send(T.PTT, { on: 0 }) >= 0); }
+    // The stops any link may send for what this page didn't start: PTT off ends an APRS frame, VOX's TX and a tune; the
+    // text clears end any link's text, the CW beacon and A-CALL's run (3 is RTTY too). Never a key-up. True when one went.
+    stopAny() {
+      let sent = !!this.pttStop();
+      if (this.connected && this.has(O.Cap.TEXT_SEND)) for (const target of [1, 3, 4]) sent = this.send(T.TEXT_SEND, { target, flags: O.TS.CLEAR, text: '' }) >= 0 || sent;
+      return sent;
+    }
+    // A key 1 to 8 went to the radio and may have started an A-CALL slot no TX_STATE shows yet: until 1 s after its answer
+    keyJustSent() { return this.keyAt !== undefined && this.now() - this.keyAt < 1000; }
     // Also the keep-alive: the radio closes a session with no frame for 5 s, so an idle page pings every 2 s.
     pttTick() {
       const now = this.now();

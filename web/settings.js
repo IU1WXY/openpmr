@@ -262,10 +262,11 @@
     }
     apply(s) { const i = this.byId.get(s.item); if (i) i.value = s; return i || null; }
     // stop-takes-back: a row of STARTERS switched on from off lets the radio transmit by itself, so the one stop takes the
-    // change back while it waits. Off by the value read, or by an off asked for and not answered yet (offs).
+    // change back while it waits. Off by the value read, or by an off asked for and not answered yet (offs). A
+    // beacon's on always counts: the Stop's own off goes ahead of the queue, and what waits would switch it on again.
     starts(item, on) {
       const id = STARTERS.get(item), i = this.byId.get(item);
-      return on && id && (this.offs.has(item) || !(i && i.value && i.value.value)) ? { start: id } : undefined;
+      return on && id && (id === 'beacon' || this.offs.has(item) || !(i && i.value && i.value.value)) ? { start: id } : undefined;
     }
     ask(session, type, fields, on) {
       const item = fields.item, p = session.request(type, fields, [T.SETTING], undefined, this.starts(item, on)).then(s => this.apply(s), setWhy);

@@ -592,12 +592,36 @@
     ui.ptt.textContent = txHub.label();
     if (on) ui.ptt.disabled = false;
     else if (session) ui.ptt.disabled = !(control() && session.has(O.Cap.PTT));
+    if (on && !txHub.asked.size) stopNote = '';   // a new send: the note was the last Stop's
     const said = txHub.take();
-    if (said) ui['ptt-why'].textContent = said;
+    if (said) stopSay(said);
   }
+  // The Stop's own line, and what it did to the APRS beacon after it: PTT off's answer doesn't write over them (showPtt)
+  let stopLine = '', stopNote = '', stopNo = 0;
+  const stopShown = () => [stopLine, stopNote].filter(Boolean).join(' ');
+  function stopSay(line) { stopLine = line; ui['ptt-why'].textContent = stopShown(); }
   txHub.listen(showPttButton).source('ptt', () => { releasePtt(); return true; });
   txHub.link = () => session;   // stop-takes-back: a start still waiting in the session's queue counts, and the stop takes it back
-  function oneStop() { txHub.stop(); releasePtt(); }
+  txHub.source('remote', () => !!(session && session.connected) && session.stopAny());   // what this page didn't start
+  function oneStop() { stopLine = stopNote = ''; stopNo++; txHub.stop(); releasePtt(); }
+  // A Stop switches the APRS beacon's setting off, as it does JS8's automatic replies: nothing goes out by itself after
+  // it. Asked and switched off in one go, so a slow radio does both; the page says so when it was on, or may be.
+  const APRS_BEACON = 0x4220;
+  txHub.also(() => {
+    const s = session, n = stopNo, ctl = control();
+    if (!s || !s.connected || !s.has(O.Cap.SETTINGS)) return;
+    const ask = (type, f, more = 3) => s.requestNow(type, f, [O.T.SETTING]).then(r => ({ value: r.value }), e => {   // busy: past what the radio reads in one pass
+      const busy = e.code === O.Err.BUSY;
+      return busy && more && n === stopNo ? ask(type, f, more - 1) : { refused: e.code !== undefined && !busy, lost: busy || e.code === undefined };
+    });
+    Promise.all([ask(O.T.SET_GET, { item: APRS_BEACON }), ctl ? ask(O.T.SET_VALUE, { item: APRS_BEACON, value: 0 }) : { refused: true }]).then(([was, off]) => {
+      if (session !== s || !s.connected || n !== stopNo || was.refused || was.value === 0) return;   // refused: no such setting on this radio
+      if (off.value === 0) stopNote = 'The APRS beacon\'s setting is off now too.';
+      else if (was.lost) stopNote = 'The radio did not answer: check that its APRS beacon is off.';
+      else stopNote = ctl ? 'The APRS beacon is still on: switch it off on the radio.' : 'The APRS beacon is still on: ask for control and stop again, or switch it off on the radio.';
+      stopSay(stopLine);
+    });
+  });
   // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
   // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.
   function stopFirst() { cwShowQueue(); const c = txHub.current(); if (!c || c.id === 'ptt') return false; oneStop(); return true; }
@@ -605,6 +629,7 @@
     pttClient = false;
     if (!control() || !session.pttOn()) return;
     startTicker();
+    stopLine = stopNote = '';
     ui['ptt-why'].textContent = 'Asking the radio to transmit...';
   }
   let pttHeld = null;   // the PTT key held now and its pointer ({ b, id }), until let go
@@ -617,7 +642,7 @@
   function showPtt(p) {
     txHub.report('ptt', !!p.on);
     if (p.on) ui['ptt-why'].textContent = 'On the air at ' + (state ? fmtHz(state.tx_hz) : '') + '.';
-    else {
+    else if (p.reason || !stopShown() || ui['ptt-why'].textContent !== stopShown()) {
       ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + O.txCheckText(p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
@@ -950,12 +975,13 @@
     $('cw-queue').textContent = cwSender.queued || (cwSender.sending(now) ? 'the radio is sending the last word' : 'empty');
     txHub.report('cw', !!(cwSender.queued || cwSender.sending(now)));
   }
-  function cwStop() { cwSender.clear(); cwShowQueue(); }
+  function cwStop() { cwSender.lost(); cwShowQueue(); }
   window.pmrCwQueue = cwQueue;   // the contest panel sends its exchange through the same queue
   function cwQueue(text) {
     if (!control()) { cwSay('Ask for control first: sending CW transmits.'); return false; }
     if (!session.has(O.Cap.TEXT_SEND)) { cwSay('This radio takes no text to send.'); return false; }
     if (!cwSender.add(text)) return false;
+    txHub.again('cw');
     cwSender.tick(performance.now());
     if (!cwTimer) cwTimer = setInterval(() => {
       const now = performance.now();
@@ -981,7 +1007,8 @@
     if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); }
   });
   txHub.source('cw', () => {   // the one stop: clears the queue, and the radio's too
-    const n = cwSender.clear(), cancel = !!(session && session.connected && session.has(O.Cap.TEXT_STATE));   // no control needed
+    if (!session || !session.connected) { cwStop(); return false; }
+    const n = cwSender.clear(), cancel = session.has(O.Cap.TEXT_STATE);   // no control needed
     const sent = !cancel || session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) >= 0; // the radio drops what it holds too
     cwShowQueue();
     cwSay(!sent ? 'The radio did not take the clear: stop it at the radio.' : cancel ? 'Cleared, and the radio stopped sending.'

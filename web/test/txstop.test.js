@@ -59,7 +59,7 @@ test('no send ends silently: an end the stop did not ask for leaves a line namin
   assert.deepEqual(seen, ['Sending SSTV. Stop', 'Hold to transmit'], 'every change reaches the button');
 });
 
-test('the tune and a radio keyed elsewhere show, and the stop says the page cannot end them', () => {
+test('the tune and a radio keyed elsewhere show; with no stop handed over the stop says the page cannot end them', () => {
   const { h, called } = hubWith();
   h.report('tune', true, null, 0);
   assert.equal(h.label(), 'Tuning. Stop at the radio');
@@ -76,8 +76,25 @@ test('the tune and a radio keyed elsewhere show, and the stop says the page cann
   assert.equal(h.keyed(3002), false);
   h.stop(3003);
   assert.deepEqual(called, ['ft8']);
-  assert.throws(() => h.source('remote', () => {}), /no such source/);   // the tune takes one on a radio with TUNER_CTL (tuner-ctl.test.js)
+  assert.throws(() => h.source('vox', () => {}), /no such source/);   // the tune takes one on a radio with TUNER_CTL (tuner-ctl.test.js)
   assert.throws(() => h.report('wspr', true), /no such source/);
+});
+
+test('keyed elsewhere has a stop: it goes with every stop while the radio is keyed, says what came of it, and never when idle', () => {
+  const { h, called } = hubWith();
+  h.source('remote', () => { called.push('remote'); return true; });
+  h.stop(0); assert.deepEqual(called, [], 'idle: nothing');
+  assert.equal(h.keyed(3000), true);
+  assert.equal(h.label(), 'Keyed elsewhere. Stop'); assert.equal(h.current().stoppable, true);
+  assert.deepEqual(h.stop(3001).sent, ['remote']);
+  assert.equal(h.take(), 'Stop sent, waiting for the radio to stop transmitting.');
+  assert.deepEqual(h.expire(6001), ['remote']); assert.equal(h.take(), 'Still keyed: stop it at the radio.');
+  h.stop(6002); h.take(); h.unkeyed(6500);
+  assert.equal(h.take(), 'Stopped: the radio no longer transmits.'); assert.equal(h.sending(), false);
+  called.length = 0; h.report('ft8', true, null, 9000); h.keyed(9001); h.stop(9002);
+  assert.deepEqual(called, ['ft8', 'remote'], 'beside the page\'s own stop');
+  const none = new Hub({ timer: null }).source('remote', () => false);
+  none.keyed(20000); assert.deepEqual(none.stop(20001).failed, ['remote']); assert.equal(none.take(), 'No stop went out: stop it at the radio.');
 });
 
 test('a stop that throws is reported as failed, and the others still stop', () => {
@@ -181,7 +198,7 @@ test('the per-mode stop buttons are gone; the bar\'s button is the one stop, by 
   assert.ok(html.indexOf('src="txstop.js"') > 0 && html.indexOf('src="txstop.js"') < html.indexOf('src="app.js"'));
   assert.match(app, /PmrTxStop\.keys\(document, ui\.ptt, \{ stop: oneStop, stopFirst \}\)/);
   assert.match(app, /'pointerdown', e => \{ if \(e\.button !== 0\) return; if \(stopFirst\(\)\)/);
-  assert.match(app, /function oneStop\(\) \{ txHub\.stop\(\); releasePtt\(\); \}/);
+  assert.match(app, /function oneStop\(\) \{ stopLine = stopNote = ''; stopNo\+\+; txHub\.stop\(\); releasePtt\(\); \}/);
   assert.equal((app.match(/=== 'Escape'/g) || []).length, 1, 'only the frequency box\'s own, to leave the box: the page\'s Esc is txstop.keys');
   // each sender hands its stop to the hub and reports there; none keeps a stop of its own
   const wired = { 'ft8-ui.js': ['ft8'], 'js8-ui.js': ['js8'], 'sstv-ui.js': ['sstv'], 'olivia-ui.js': ['olivia'], 'decoders-ui.js': ['text'],
@@ -332,6 +349,6 @@ test('Olivia and RTTY/PSK stay on while the radio still keys their text, until i
 // #276 review item 5: the CW stop clears the radio's queue with or without control
 test('the CW stop sends the radio\'s clear without control', () => {
   const app = read('app.js');
-  assert.match(app, /cancel = !!\(session && session\.connected && session\.has\(O\.Cap\.TEXT_STATE\)\)/);
+  assert.match(app, /if \(!session \|\| !session\.connected\) \{ cwStop\(\); return false; \}\n    const n = cwSender\.clear\(\), cancel = session\.has\(O\.Cap\.TEXT_STATE\);/);
   assert.doesNotMatch(app, /cancel = control\(\) &&/);
 });
