@@ -292,7 +292,8 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	timeout 300 ./build/test_wspr
 	timeout 300 ./build/test_ft8
 	timeout 120 ./build/test_fxdec
-	timeout 300 ./build/test_fxdec_san
+	@if [ "$$(ulimit -v)" = unlimited ]; then $(MAKE) -s run-fxdec-san; \
+	else echo "test_fxdec_san: not run under an address-space limit; make run-fxdec-san runs it"; fi
 	timeout 120 ./build/test_sbflip
 	timeout 30 ./build/test_fxring
 	timeout 30 ./build/test_fxclock
@@ -821,6 +822,10 @@ build/test_fxdec: $(FXDEC_SRC) ft8/fx_dec.c ft8/fx_engine.c $(FX_H) | build
 build/test_fxdec_san: $(FXDEC_SRC) ft8/fx_dec.c ft8/fx_engine.c $(FX_H) | build
 	$(CC) $(CFLAGS) -O1 -g -Wno-format-truncation -fsanitize=address,undefined -fno-sanitize-recover=all $(FXDEC_SRC) -o $@ -lm
 test: build/test_fxdec build/test_fxdec_san
+# The sanitizers reserve terabytes of address space, so this can't start under ulimit -v (tools/capped.sh in a CI container).
+.PHONY: run-fxdec-san
+run-fxdec-san: build/test_fxdec_san
+	timeout 300 ./build/test_fxdec_san
 build/test_ft8: $(ARN) $(FX) test/test_ft8.c $(FTL_OBJ) $(FX_H) | build
 	$(CC) $(CFLAGS) $(filter %.c %.o,$^) -o $@ -lm
 
