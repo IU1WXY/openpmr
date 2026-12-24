@@ -50,6 +50,7 @@
 #ifdef PMR171_BOARD
 void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize);
 void Pmr171TextRx_Psk(float32_t * const src, int16_t blockSize);
+void Pmr171TextRx_End(void);
 void Pmr171Keyer_RxAudio(const float *a, uint16_t n, int muted, float gain);   // pmr171_keyer_glue.c
 int Pmr171Keyer_SpkAudio(float *a, uint16_t n, float gain);                   // pmr171_keyer_glue.c
 #endif
@@ -3061,6 +3062,9 @@ void AudioDriver_I2SCallback(AudioSample_t *audio, IqSample_t *iq, AudioSample_t
         if (to_tx)
         {
             TxProcessor_PrepareRun(); // last actions before we go live
+#ifdef PMR171_BOARD
+            Pmr171TextRx_End();       // the received characters that still wait
+#endif
         }
         if((to_tx) || (ts.audio_processor_input_mute_counter > 0) || ts.audio_dac_muting_flag || PMR171_HOP_MUTE || ts.audio_dac_muting_buffer_count > 0)	 	// the first time back to TX, or TX audio muting timer still active - clear the buffers to reduce the "crash"
         {

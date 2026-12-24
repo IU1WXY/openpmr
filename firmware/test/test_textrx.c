@@ -11,6 +11,7 @@ static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 #define FS 12000.0
+#define PSK_TAIL 28                     /* of the bits gen_psk sends after the text */
 #define NMAX 3000000u
 static float sig[NMAX];
 static char got[4096]; static size_t ngot;
@@ -444,6 +445,18 @@ int main(void)
         if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
         run(kind, n); const double w = score(kind == D_RTTY ? RL : PL);
         CHECK(w > (bad == 4 ? 0.85 : 0.95), "%s after bad sample %d: %.2f \"%s\"", kind == D_RTTY ? "RTTY" : "PSK31", bad, w, got);
+    }
+    /* a transmission starts as the text ends: what still waits is printed then, and once only */
+    for (int kind = D_RTTY; kind <= D_PSK; kind++) {
+        static const char RL[] = "CQ TEST DE VE1XYZ PSE K", PL[] = "cq test de ve1xyz pse k";
+        const char *t = kind == D_RTTY ? RL : PL; rs = 95;
+        size_t n = kind == D_RTTY ? gen_rtty(t, 45.45, 170, false, true) - (size_t)(21 * FS / 45.45) : gen_psk(t, 1000, 0.3) - (size_t)(PSK_TAIL * FS / 31.25); add_noise(n, 10);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        run(kind, n); const size_t before = ngot;
+        for (int k = 0; k < 2; k++) { if (kind == D_RTTY) rttyrx_flush(&dec.rt); else pskrx_flush(&dec.psk); }
+        printf("before TX: %zu characters waited, \"%s\"\n", ngot - before, got);
+        CHECK(ngot > before && strstr(got, t + strlen(t) - 5) && strlen(strstr(got, t + strlen(t) - 5)) == 5, "%s before TX: \"%s\"", kind == D_RTTY ? "RTTY" : "PSK31", got);
     }
     /* CW: the old decoder's settings */
     {

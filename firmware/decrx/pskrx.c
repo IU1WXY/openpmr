@@ -283,6 +283,12 @@ static void slow(struct pskrx *d, float i, float q)
     d->ph = (uint8_t)((d->ph + 1u) % PSKRX_SPS);
 }
 
+/* what still waits, printed at once: before a transmission */
+void pskrx_flush(struct pskrx *d)
+{
+    if (d->n > 16u + LOOK_BACK) print(d, d->n - 1u, d->n - 1u);
+}
+
 void pskrx_feed(struct pskrx *d, const float *x, size_t n)
 {
     for (size_t j = 0; j < n; j++) {

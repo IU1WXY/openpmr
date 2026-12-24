@@ -31,6 +31,7 @@ static bool cw_up, psk_up;
 static float psk_baud;
 static struct rttyrx_cfg rt_cfg;
 static bool rt_up;
+static enum { FED_NONE, FED_RTTY, FED_PSK } fed;   /* the decoder that had the last audio */
 
 static void put(uint8_t src, char c) { Pmr171KbdRx_Char(src, c); UiDriver_TextMsgPutChar(c); }
 static void cw_char(void *u, char c) { (void)u; if (ts.cw_decoder_enable && ts.dmod_mode == DEMOD_CW) put(KBDRX_CW, c); }
@@ -65,6 +66,7 @@ void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize)
         rttyrx_init(&rt, &c, rt_char, NULL); rt_cfg = c; rt_up = true;
     }
     rttyrx_feed(&rt, src, (size_t)blockSize);
+    fed = FED_RTTY;
 }
 
 /* PSK31, PSK63 and PSK125 (the menu's speed) at UHSDR's 500 Hz, the AFC within 50 Hz of it */
@@ -73,4 +75,14 @@ void Pmr171TextRx_Psk(float32_t * const src, int16_t blockSize)
     const float baud = (float)psk_speeds[psk_ctrl_config.speed_idx < PSK_SPEED_NUM ? psk_ctrl_config.speed_idx : PSK_SPEED_31].value;
     if (!psk_up || baud != psk_baud) { pskrx_init(&psk, (float)PSK_OFFSET, psk_char, NULL); pskrx_set_baud(&psk, baud); psk_baud = baud; psk_up = true; }
     pskrx_feed(&psk, src, (size_t)blockSize);
+    fed = FED_PSK;
+}
+
+/* receive has stopped for a transmission (the audio interrupt, its first block): RTTY's and PSK31's last characters wait up to
+ * a second in the decoder, and are printed now, not after the transmission */
+void Pmr171TextRx_End(void)
+{
+    if (fed == FED_RTTY) rttyrx_flush(&rt);
+    if (fed == FED_PSK) pskrx_flush(&psk);
+    fed = FED_NONE;
 }

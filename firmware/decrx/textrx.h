@@ -141,6 +141,7 @@ void pskrx_init(struct pskrx *d, float hz, textrx_char_cb out, void *user);
 void pskrx_set_freq(struct pskrx *d, float hz);
 void pskrx_set_baud(struct pskrx *d, float baud);    /* 31.25 (at init), 62.5 or 125 */
 void pskrx_feed(struct pskrx *d, const float *x, size_t n);
+void pskrx_flush(struct pskrx *d);              /* print what still waits: before a transmission */
 float pskrx_freq(const struct pskrx *d);
 bool pskrx_dcd(const struct pskrx *d);
 extern const uint16_t pskrx_varicode[256];      /* G3PLX varicode, characters 0-255, MSB first, no trailing zeros */
