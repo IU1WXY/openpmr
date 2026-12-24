@@ -496,3 +496,15 @@ test('page, NBEMS: all of it given, the radio still holds the last piece: the bu
   hold(20); await settle();
   assert.equal(p.hub.sending(), false, 'text queued later by another is not the form');
 });
+
+for (const id of ['nbems', 'text', 'olivia']) test('hub, ' + id + ': sent again while the end of the one before waits for the radio to unkey: the unkey does not end it', () => {
+  const h = new Hub({ timer: null });
+  h.source(id, () => true);
+  h.report(id, true); h.keyed(); h.stop(); h.report(id, false);
+  assert.equal(h.sending(), true, 'on until the radio unkeys');
+  h.report(id, true); h.unkeyed();
+  assert.equal(h.sending(), true);
+  assert.equal(h.expire(Infinity).length, 0, 'the first one\'s stop is done');
+  h.report(id, false);
+  assert.equal(h.sending(), false);
+});

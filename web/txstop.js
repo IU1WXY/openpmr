@@ -68,10 +68,11 @@
       if (!(id in NAMES)) throw new Error('no such source: ' + id);
       const was = this.on.get(id);
       if (on) {
+        if (this.held.delete(id)) this.asked.delete(id);   // its end had come and waited for the unkey: this is a new send
         if (was && (!name || was.name === name)) return false;
         this.on.set(id, { name: name || (was && was.name) || NAMES[id], seq: was ? was.seq : ++this.seq });
         if (id !== 'remote') this.on.delete('remote');
-        this.dropped.delete(id); this.held.delete(id);
+        this.dropped.delete(id);
       } else {
         if (!was) { if (this.confirmEarly(id)) this.fns.forEach(f => f(this)); return false; }
         if (TAIL.has(id) && this.radioKeyed) { this.held.add(id); return false; }   // on until the radio unkeys
