@@ -58,6 +58,7 @@ static struct js8_join join;
 static struct js8_station st;
 static struct js8_rx list[JS8_MAX_DECODES];
 static int nlist;
+static int nread;                   /* frames of the decode under way already acted on */
 static bool busy;                   /* a slot's decode under way */
 static uint32_t gen, msgs, slice_max;
 static uint32_t dec_k, acc_n;       /* the tap's rate over 12 kHz, samples summed */
@@ -137,7 +138,7 @@ bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
     dec_k = rate / JS8_RATE;
     acc = 0.0f;
     acc_n = 0;
-    nlist = 0;
+    nlist = nread = 0;
     busy = false;
     slice_max = 0;
     sub = (uint8_t)(mode - JS8_MODE_FIRST);
@@ -159,7 +160,7 @@ void Pmr171Js8_Close(void)
 {
     if (J) js8_close(J);
     J = NULL;
-    nlist = 0;
+    nlist = nread = 0;
     busy = false;
 }
 
@@ -283,22 +284,18 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
     const int r = js8_decode_step(J, JS8_ROWS, JS8_CAND);
     const uint32_t dc = DWT->CYCCNT - c0;
     if (dc > slice_max) slice_max = dc;
-    if (r == JS8_DECODE_MORE) return;
-    busy = false;
-    if (r < 0) return;
+    if (r != JS8_DECODE_MORE) busy = false;
+    if (!busy && r < 0) { nread = 0; return; }
     int n;
     const struct js8_rx *l = js8_list(J, &n);
-    nlist = n;
-    memcpy(list, l, (size_t)n * sizeof *l);
-    gen++;
-    list_pending = true;
-    for (int i = 0; i < n; i++) {
+    /* each frame as it is found: the searches after the first go on for a while, and an answer has a slot to catch */
+    for (; nread < n; nread++) {
         struct js8_air a;
-        memcpy(a.text, l[i].text, sizeof a.text);
-        a.i3 = l[i].i3;
+        memcpy(a.text, l[nread].text, sizeof a.text);
+        a.i3 = l[nread].i3;
         struct js8_frame f;
         struct js8_msg m;
-        if (js8_frame_unpack(&a, &f) != 0 || js8_join_add(&join, &f, &l[i], &m) <= 0) continue;
+        if (js8_frame_unpack(&a, &f) != 0 || js8_join_add(&join, &f, &l[nread], &m) <= 0) continue;
         char reply[JS8_TEXT_LEN];
         const int ar = heard(&m, (int64_t)now + off, reply, sizeof reply);
 #ifndef PMR171_RX_ONLY
@@ -309,6 +306,12 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         msgs++;
         if (qn < JS8_QMSG) q[qn++] = m; else q_lost++;
     }
+    if (busy) return;
+    nread = 0;
+    nlist = n;
+    memcpy(list, l, (size_t)n * sizeof *l);
+    gen++;
+    list_pending = true;
 }
 
 const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *g)
