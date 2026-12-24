@@ -106,6 +106,29 @@ test('a start still waiting its turn never goes out after the stop that overtook
   }
 });
 
+// app-next-8 (review-app-next-4 finding 4): two starts waiting, not only the last one, and a second start doesn't bring
+// the first back.
+test('a stop takes back every start still waiting, in any order of presses', async () => {
+  const track = s => Sat.track(s, { slot: 1, down_hz: 145900000, up_hz: 0, pos: 0, lat_e7: 0, lon_e7: 0, alt_dm: 0 });
+  for (const [name, on, off] of [['JS8 replies', s => J.setAuto(s, true), s => J.setAuto(s, false)],
+    ['scan', s => s.scanCtl(1), s => s.scanCtl(0)], ['satellite', track, s => Sat.stop(s)]]) {
+    for (const presses of ['110', '1010', '10110', '1100']) {
+      const { s, sent } = link();
+      quiet(s.request(T.SET_GET, { item: 1 }, [T.SETTING]));
+      await turn();
+      for (const p of presses) quiet((p === '1' ? on : off)(s));
+      for (let i = 0; i < 8; i++) {   // the radio answers each request in its turn
+        const f = s.pending && sent.find(x => x.seq === s.pending.seq);
+        if (f) s.feed(O.encode(T.ERROR, f.seq, { code: O.Err.BUSY, about_type: f.type, about_seq: f.seq, detail: 0 }));
+        await turn(); await turn();
+      }
+      const went = sent.slice(1).map(f => (f.p[0] === 4 ? f.p[1] : f.p[0]) ? 'on' : 'off');
+      assert.deepEqual(went, [...presses].filter(p => p === '0').map(() => 'off'), name + ' ' + presses);
+      s.lost('gone');
+    }
+  }
+});
+
 test('the sound\'s Stop before the radio has answered the start keeps its turn: ahead of that start, the radio would send on', async () => {
   const { s, sent, types } = link();
   const ctx = { currentTime: 0, resume: async () => {}, suspend: async () => {}, audioWorklet: { addModule: async () => {} }, destination: {},
@@ -127,6 +150,6 @@ test('the sound\'s Stop before the radio has answered the start keeps its turn: 
 test('the page\'s satellite Stop is the one that goes at once', () => {
   const ui = fs.readFileSync(path.join(__dirname, '../sat-ui.js'), 'utf8');
   assert.match(ui, /\$\('sat-stop'\)\.addEventListener\('click', stop\);/);
-  assert.match(ui, /S\.stop\(session, was\)/);
+  assert.match(ui, /S\.stop\(session\)/);
   assert.doesNotMatch(ui, /request\(O\.T\.SAT_CTL/);
 });

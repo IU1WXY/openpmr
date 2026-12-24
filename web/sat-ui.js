@@ -81,8 +81,8 @@
   let asked = null;   // the last Track: it waits up to 10 s for the position, and a Stop or a later Track pressed meanwhile replaces it
   async function stop() {
     if (!session) return;
-    const was = asked; asked = null;
-    try { drawState(await S.stop(session, was)); say(''); } catch (e) { say(e.message); }
+    asked = null;
+    try { drawState(await S.stop(session)); say(''); } catch (e) { say(e.message); }
   }
   async function track() {
     if (!ctl()) { say('Ask for control first: tracking retunes the radio.'); return; }

@@ -60,6 +60,7 @@
       this.pending = null;
       this.queue = Promise.resolve();
       this.aside = new Map();   // requestNow's, by sequence number
+      this.waits = new Set();   // the requests of a group (opts.group) not sent yet, each { group, tag }
       this.starts = []; // stop-takes-back: the starts asked for and not answered yet, waiting (not sent) or on the wire
       this.stops = 0; // how often everything was taken back: a page that reads before it starts compares it
       this.connected = false;
@@ -138,11 +139,15 @@
     // item: a type answered many times before the reply (CHAN before CHAN_END); then it settles { items, end }.
     // opts.ms: this request's reply time instead of the 1 s. opts.tag: an object of the caller's; its request goes
     // out only while tag.cancelled is unset, sets tag.sent when it goes, and is this.pending.tag while unanswered.
+    // opts.group: a name for the starts one stop takes back while they wait (requestNow's group).
     // opts.start: the source it starts, when the message alone doesn't tell; every start is kept in this.starts.
     request(type, fields, replies, item, opts) {
-      const ms = (opts && opts.ms) || this.replyMs, tag = opts && opts.tag;
+      const ms = (opts && opts.ms) || this.replyMs, group = opts && opts.group, tag = (opts && opts.tag) || (group ? {} : undefined);
+      const wait = group ? { group, tag } : null;
+      if (wait) this.waits.add(wait);
       const start = opts && opts.start ? { id: opts.start, shown: false } : startOf(type, fields);
       const run = () => new Promise((resolve, reject) => {
+        this.waits.delete(wait);
         if (start && start.back) { resolve(null); return; }   // its own promise has ended already
         if (tag && tag.cancelled) { reject(new Error('Cancelled before it was sent.')); return; }
         if (!this.connected) { reject(new Error('Not connected.')); return; }
@@ -172,9 +177,10 @@
         this.emit('starts', {});
       });
     }
-    // A stop: sent at once, ahead of every request that waits, and settled as a request is, by its own number. The
-    // caller cancels a start of its own still waiting (opts.tag), which would go out after it.
-    requestNow(type, fields, replies) {
+    // A stop: sent at once, ahead of every request that waits, and settled as a request is, by its own number. Every
+    // start of its group still waiting is cancelled, as it would go out after it.
+    requestNow(type, fields, replies, group) {
+      for (const w of this.waits) if (group && w.group === group) w.tag.cancelled = true;
       if (!this.connected) return Promise.reject(new Error('Not connected.'));
       return new Promise((resolve, reject) => {
         const seq = this.nextSeq();
@@ -299,13 +305,11 @@
 
     getState() { return this.request(T.STATE_GET, {}, [T.STATE]); }
     // ctl-scan: action 0 stop, 1 start, 2 skip; kind 0 as the radio's keys, 1 band, 2 channels; down for down. A stop goes
-    // at once, and takes back a start or skip still waiting its turn.
+    // at once, and takes back every start and skip still waiting.
     scanCtl(action, kind = 0, down = false) {
       const f = { action, kind, dir: down ? 1 : 0 };
-      if (this.scanTag) this.scanTag.cancelled = action === 0;
-      if (action === 0) return this.requestNow(T.SCAN_CTL, f, [T.SCAN_STATE]);
-      this.scanTag = {};
-      return this.request(T.SCAN_CTL, f, [T.SCAN_STATE], null, { tag: this.scanTag });
+      if (action === 0) return this.requestNow(T.SCAN_CTL, f, [T.SCAN_STATE], 'scan');
+      return this.request(T.SCAN_CTL, f, [T.SCAN_STATE], null, { group: 'scan' });
     }
     setState(fields) { return this.request(T.STATE_SET, fields, [T.STATE]); }
     vfo(fields) { return this.request(T.VFO_CTL, fields, [T.STATE]); }   // ctl-vfo: A/B, A=B, split, RIT, XIT
