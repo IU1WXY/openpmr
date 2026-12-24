@@ -93,7 +93,7 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | SSB TX filter; AM TX filter | off, on | on |
 | TX mutes line out | off, on | off |
 
-The Power meter scale and PA temp limit rows are not in the design. Power meter scale is test.11's. Watt protection (one row, always on) and PA temp limit came after test.11 (pull requests #61 and #48). The PA key's Power panel has the Power step, Watt protection, TX range and Tune power rows. The Transmit page also holds the power table's rows: Power table band (0 to 16, the drive's band index) and Power table point (1 to 6) pick one of a band's six measured points, and Point step (0 to 25, empty: the point isn't used) and Point watts (the forward power an outside meter read at that step on FM) show or set it. Arming VOX is refused while transmitting. Turning it off or down never is. <!-- TX -->
+The Power meter scale and PA temp limit rows are not in the design. Power meter scale is test.11's. Watt protection (one row, always on) and PA temp limit are new in test.13 (pull requests #61 and #48). The PA key's Power panel has the Power step, Watt protection, TX range and Tune power rows. The Transmit page also holds the power table's rows: Power table band (0 to 16, the drive's band index) and Power table point (1 to 6) pick one of a band's six measured points, and Point step (0 to 25, empty: the point isn't used) and Point watts (the forward power an outside meter read at that step on FM) show or set it. Arming VOX is refused while transmitting. Turning it off or down never is. <!-- TX -->
 
 ### 4 Receive
 
@@ -164,7 +164,7 @@ A TX power calibration set from a computer over CAT (the stock commands 0x55 to 
 
 ### 9 Radio
 
-Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or SWR 1.5 to 8.0; 2.0 by default in builds after test.11), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below the next row's voltage) and Low voltage at (3.0 to 15.6 V, the voltage the cutoff acts at). Until Low voltage cutoff is on, nothing here protects the battery. Coming: pull request #135 makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one, and #233 makes Auto tune at SWR 2.0 by default, so a short TUNE press that turns the tuner on also arms auto tune, as on the stock firmware; a transmission keyed by CAT, the app, a digital mode, the computer's audio, a text sender or the beacon never starts one. They are drafts, not in any build.
+Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or SWR 1.5 to 8.0; 2.0 by default from test.13), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below the next row's voltage) and Low voltage at (3.0 to 15.6 V, the voltage the cutoff acts at). Until Low voltage cutoff is on, nothing here protects the battery. Coming: pull request #135 makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one, and #233 makes Auto tune at SWR 2.0 by default, so a short TUNE press that turns the tuner on also arms auto tune, as on the stock firmware; a transmission keyed by CAT, the app, a digital mode, the computer's audio, a text sender or the beacon never starts one. They are drafts, not in any build.
 
 ### 10 Crypt and hopping
 
@@ -211,6 +211,6 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | CW threshold, 3 Goertzel, Digital decoding, Text decoder | On no page: the row's model mask is 0 (`ST_M_NONE` in `firmware/settings/settings.c`), kept only for its store id. For the first two, OpenPMR's own CW decoder sets its threshold from the noise. |
 | Settings backup and restore, FT817 clone, EEPROM reset | Test aids or EEPROM writers. Our firmware never writes the serial EEPROM. The app's backup file does the job. |
 
-Since test.11: the PA temperature limit is a setting, Settings › Transmit › PA temp limit (pull request #48: 40 to 70 °C, default 70). Coming: pull request #188 would hide the Freq. calibration row until it works. It is a draft, not in any build.
+New in test.13: the PA temperature limit is a setting, Settings › Transmit › PA temp limit (pull request #48: 40 to 70 °C, default 70), and the Freq. calibration row is hidden until it works (#188).
 
 <!-- source: development/hidden-settings.md, docs/settings-app.md §1, firmware/settings/settings.c, CHANGELOG.md, pull requests #48, #61, #135, #188 -->

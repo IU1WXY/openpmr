@@ -40,7 +40,7 @@ Connect radio works only on a radio running OpenPMR. With the stock firmware the
 
 ## Back up the stock radio
 
-Since test.11, built (pull request #161): the page can read a radio still on the stock firmware, over its USB-C port, into a backup file. It reads the model, the region, 30 audio, receive and CW settings, and all 1000 channels (frequencies, modes, tones, the first 12 letters of each name and the DMR fields). It only reads. Before you start, turn SET › TX-EN off on the radio, and any setting that lets the serial port's RTS line key PTT: opening a port can raise RTS for a moment, and the page sets RTS low as soon as the port opens. Open a saved backup from the same section. Whether this has been tried on a stock radio is not known.
+New in test.13, built (pull request #161): the page can read a radio still on the stock firmware, over its USB-C port, into a backup file. It reads the model, the region, 30 audio, receive and CW settings, and all 1000 channels (frequencies, modes, tones, the first 12 letters of each name and the DMR fields). It only reads. Before you start, turn SET › TX-EN off on the radio, and any setting that lets the serial port's RTS line key PTT: opening a port can raise RTS for a moment, and the page sets RTS low as soon as the port opens. Open a saved backup from the same section. Whether this has been tried on a stock radio is not known.
 
 Writing a backup back to a stock radio is later: planned, not built.
 
@@ -95,11 +95,11 @@ Gap: which pages were checked on a real radio, beyond connecting, control, setti
 
 In open pull requests, not in any build:
 
-- The app reconnecting by itself after a replug (pull request #95), and the front panel's main button only, with pointer capture and a let-go when the panel is hidden (#99).
-- The front panel drawn from a table by model and variant (#81).
 - A refused client too small for a receive-audio frame, and the audio pausing during a flash backup (#96).
 
-<!-- source: pull requests #81, #95, #96, #99 -->
+New in test.13: the app reconnects by itself when you plug the radio back in (#95), and the front panel answers the main button only, drawn from a table by model and variant (#99, #81).
+
+<!-- source: pull requests #81, #95, #96, #99, CHANGELOG.md -->
 
 ## Save a report for the developers
 
