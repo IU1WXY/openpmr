@@ -20,7 +20,7 @@ Not traced (budget). The rx-dsp finding stands: MODE long press toggles the 5 kH
 ## 3. CAT 0x28-0x37 (all echo the request unless said), high unless marked
 - 28 TX power (TX side): with power range `ts+0x128` = 1, `0x24017014+0x2de` = clamp(d0/10, 0, 10); with range 0 and the TX check `0x0804ee70` clear, `+0x2df` = clamp(d0/5, 0, 20); then the power label ("%u W") redraws. Medium on the units.
 - 29 RIT: `ts+4` (s16) = clamp(d0, 0, 120) - 60; on flag `ts+0xba` = (value != 0); `ts+0x282` = 1. 2A XIT: the same on `ts+6`. UHSDR's RIT/XIT values.
-- 2C (TX side): when d0 equals the power range `ts+0x128`, the lock `ts+0x5d` is clear and the TX check passes, calls `0x08056c1c` (guess: toggles the range). Medium.
+- 2C (TX side): when d0 equals the power range `ts+0x128`, the lock `ts+0x5d` is clear and the TX check passes, calls `0x08056c1c` (guess: toggles the range). Medium. V3.7.6: that call is the power range toggle, which also swaps the PRE PA Bias values (`stock-376-pa-bias`, static).
 - 2D meter (cat-fix). 2E: the parameter block, below. 2F-37: the CW_SET panel:
 - 2F KEY MODE: clamp(d0, 0, 2): 0 -> `ts+0x11a` = 1, `+0x11c` = 0 (AUTO-L); 1 -> 1, 1 (AUTO-R); 2 -> 2, 0 (KEY). BUG is on the panel only. UHSDR keyer mode (1 iambic A, 2 straight) and paddle reverse (medium).
 - 30 STG (sidetone gain): `ts+0x21` = clamp(d0, 0, 15). 31 STF: `ts+0x120` (u32) = clamp(10 d0, 400, 2000) Hz, UHSDR's sidetone frequency.

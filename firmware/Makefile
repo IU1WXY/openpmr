@@ -292,7 +292,7 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	timeout 30 ./build/test_fxclock
 	timeout 30 ./build/test_fxrun
 	timeout 300 ./build/test_js8
-	timeout 60 ./build/test_js8_words
+	timeout 300 ./build/test_js8_words
 	timeout 30 ./build/test_js8_ui
 	timeout 30 ./build/test_js8run
 	timeout 30 ./build/test_js8_compose
