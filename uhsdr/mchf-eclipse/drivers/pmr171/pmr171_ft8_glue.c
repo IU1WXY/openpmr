@@ -612,9 +612,10 @@ void Pmr171Ft8_Tick(void)
             }
 #ifndef PMR171_RX_ONLY
             dec_busy = false;
-            /* the sequencer takes the other side's slots; what a send held up until its slot was over comes too late for it */
-            if (part_n < 0 || fx_slot_of(open_mode == 2u ? FX_FT4 : FX_FT8, (int64_t)now + off) <= fx_list_slot(E) + 1)
-                fx_run_rx(&RUN, fx_list_slot(E), fx_list(E, &n) + had, n - had);
+            /* the sequencer takes the other side's slots, each once: the lines after the first ones only add to it */
+            const struct fx_decode *const l = fx_list(E, &n);
+            if (part_n < 0) fx_run_rx(&RUN, fx_list_slot(E), l, n);
+            else if (n > had) fx_run_rx_more(&RUN, fx_list_slot(E), l, n);
 #endif
             part_n = r >= 0 ? -1 : n;
         }

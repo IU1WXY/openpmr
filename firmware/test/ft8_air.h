@@ -1,0 +1,225 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * The FT8 glue with something to hear: made slots through its audio tap, its own engine, decoder and sequencer, part of
+ * test_send_glue.c (the receive-only build has the lists' part of it). */
+#include <math.h>
+#include "fx.h"
+
+struct air_sig { const char *text; float hz; uint32_t lead_ms; float amp; };
+static int air_ft4;
+static int64_t air_slot = -1;
+static float air_x[15 * 12000], air_one[15 * 12000];
+/* what is heard in a slot: up to 60 signals into s, how many. sends: what we have sent since the case began */
+static int (*air_script)(int64_t slot, int sends, struct air_sig *s);
+static char air_sent[64];                              /* a letter a send: C a CQ, G a grid, R a report, r an R-report, 7 RR73, 3 73 */
+static int air_sends, air_gaps, air_lates;             /* sends that skipped a slot of ours; that keyed later than fx_run_late_ms */
+static int64_t air_last;
+static uint64_t air_rs = 88172645463325252ull;
+static double air_uni(void) { air_rs ^= air_rs << 13; air_rs ^= air_rs >> 7; air_rs ^= air_rs << 17; return ((double)(air_rs >> 11) + 0.5) / 9007199254740992.0; }
+static uint32_t air_per(void) { return air_ft4 ? 7500u : 15000u; }
+static void air_fill(int64_t slot)
+{
+    static struct air_sig s[60];
+    static struct fx_tx t;
+    const uint32_t len = air_per() * 12u;
+    const int n = air_script ? air_script(slot, air_sends, s) : 0;
+    memset(air_x, 0, sizeof air_x);
+#ifndef AIR_NOISE                                      /* a slot nobody sends in: noise too, slower */
+    if (n)
+#endif
+        for (uint32_t i = 0; i < len; i++) air_x[i] = (float)(0.001 * sqrt(-2.0 * log(air_uni())) * cos(6.283185307179586 * air_uni()));
+    for (int k = 0; k < n; k++) {
+        CHECK(fx_tx_prepare(&t, air_ft4 ? FX_FT4 : FX_FT8, s[k].text, s[k].hz, 12000, s[k].lead_ms) == 0, "%s encodes", s[k].text);
+        memset(air_one, 0, sizeof air_one);
+        fx_tx_fill(&t, air_one, len);
+        for (uint32_t i = 0; i < len; i++) air_x[i] += s[k].amp * air_one[i];
+    }
+}
+static void air_pass(void)                             /* 10 ms on the air, and a pass */
+{
+    if (now_ms / air_per() != (uint64_t)air_slot) air_fill(air_slot = now_ms / air_per());
+    Pmr171Ft8_AudioTap(air_x + now_ms % air_per() * 12u, 120, 12000);
+#ifndef PMR171_RX_ONLY
+    const bool was = ts.txrx_mode == TRX_MODE_TX;
+#endif
+    pass(10);
+#ifndef PMR171_RX_ONLY
+    if (was || ts.txrx_mode != TRX_MODE_TX) return;
+    struct oproto_msg m;
+    Pmr171Ft8_TxMsg(&m);
+    const char *const text = (const char *)m.u.ft8_tx.text, *const x = strrchr(text, ' ') + 1;
+    if (air_sends < 60) air_sent[air_sends] = !strncmp(text, "CQ ", 3) ? 'C' : !strcmp(x, "RR73") ? '7' : !strcmp(x, "73") ? '3' : x[0] == 'R' ? 'r' : x[0] == '-' || x[0] == '+' ? 'R' : 'G';
+    air_sent[++air_sends < 63 ? air_sends : 63] = 0;
+    if (air_last >= 0 && air_slot != air_last + 2) air_gaps++;
+    if ((now_ms - 10u) % air_per() > air_per() / 10u) air_lates++;
+    air_last = air_slot;
+#endif
+}
+static void air_until(int64_t slot, uint32_t into) { while (now_ms < (uint64_t)slot * air_per() + into) air_pass(); }
+/* the mode anew, silence up to the next even slot's start: that slot */
+static int64_t air_open(int ft4)
+{
+    air_script = NULL;
+    ts.dmod_mode = DEMOD_USB;
+    ts.tx_audio_source = TX_AUDIO_DIG;
+    pmr171_ft8_mode = 0; pass(50);
+    air_ft4 = ft4; air_slot = -1;
+    Pmr171Ft8_AudioTap(air_x, 0, 12000);
+    pmr171_ft8_mode = ft4 ? 2 : 1; pass(50);
+    const int64_t s = now_ms / air_per() / 2u * 2 + 2;
+    air_until(s, 0);
+    air_sends = air_gaps = air_lates = 0; air_sent[0] = 0; air_last = -1;
+    return s;
+}
+
+/* the lists as the links get them: the lines of each slot, by the number it goes by */
+static struct { uint16_t slot; int n, last, parts; char text[80][FX_TEXT_LEN]; } air_told[4];   /* the latest first */
+static bool air_full;                                  /* no room on the link */
+static int air_list(const struct oproto_msg *m)
+{
+    if (air_full) return 0;
+    if (!air_told[0].parts || air_told[0].slot != m->u.ft8_list.slot) {
+        memmove(air_told + 1, air_told, sizeof air_told - sizeof air_told[0]);
+        memset(air_told, 0, sizeof air_told[0]);
+        air_told[0].slot = m->u.ft8_list.slot;
+    }
+    air_told[0].parts++;
+    air_told[0].last += (m->u.ft8_list.flags & OPROTO_FT8_LAST) != 0;
+    size_t at = 0;
+    for (int i = 0; i < m->u.ft8_list.n && air_told[0].n < 80; i++) {
+        struct oproto_ft8_line l;
+        const int w = oproto_ft8_line_get(m->u.ft8_list.lines + at, m->u.ft8_list.len - at, &l);
+        CHECK(w > 0, "a line reads");
+        if (w <= 0) break;
+        at += (size_t)w;
+        snprintf(air_told[0].text[air_told[0].n++], FX_TEXT_LEN, "%.*s", l.len, l.text);
+    }
+    return 1;
+}
+static int air_told_of(int64_t slot, const char *text)     /* how often that slot's lists had it */
+{
+    int k = 0;
+    for (int i = 0; i < 4; i++) for (int j = 0; j < air_told[i].n; j++) k += air_told[i].slot == slot && !strcmp(air_told[i].text[j], text);
+    return k;
+}
+static int64_t air_when;
+static char air_texts[60][FX_TEXT_LEN];
+/* twelve stations, and one 16 dB under the first: the second pass's */
+static int air_dozen(int64_t slot, int sends, struct air_sig *s)
+{
+    (void)sends;
+    if (slot < air_when) return 0;
+    const float step = air_ft4 ? 180.0f : 150.0f;
+    for (int i = 0; i < 12; i++) {
+        snprintf(air_texts[i], FX_TEXT_LEN, "CQ K%dA%c%c FN42", (int)(slot % 10), 'A' + (int)(slot / 10 % 26), 'A' + i);
+        s[i] = (struct air_sig){ air_texts[i], 400.0f + step * (float)i, 500, 0.02f };
+    }
+    snprintf(air_texts[12], FX_TEXT_LEN, "CQ W%dA%cZ EN37", (int)(slot % 10), 'A' + (int)(slot / 10 % 26));
+    s[12] = (struct air_sig){ air_texts[12], 400.0f + (air_ft4 ? 33.0f : 11.0f), 620, 0.02f / 6.3f };
+    return 13;
+}
+static void air_told_once(const char *what, int64_t slot, int n)
+{
+    int right = 0;
+    for (int i = 0; i < n; i++) right += air_told_of(slot, air_texts[i]) == 1;
+    CHECK(right == n, "%s, %s: slot %lld: %d of %d lines told once", air_ft4 ? "FT4" : "FT8", what, (long long)slot, right, n);
+}
+static void test_ft8_told(void)
+{
+    for (int ft4 = 0; ft4 < 2; ft4++)
+        for (int full = 0; full < 2; full++) {         /* full: the link has no room until the whole list is in */
+            const int64_t s = air_open(ft4);
+            air_when = s; air_script = air_dozen;
+            memset(air_told, 0, sizeof air_told);
+            air_until(s, air_per() - 20u);
+            CHECK(full || (air_told_of(s, air_texts[0]) == 1 && !air_told_of(s, air_texts[12])), "the first lines before the slot ends");
+            air_full = full;
+            if (full) memset(air_told, 0, sizeof air_told);
+            air_until(s + 1, 1000);
+            air_full = false;
+            air_pass(); air_pass(); air_pass(); air_pass();
+            air_script(s, 0, (struct air_sig[13]){ { 0 } });   /* that slot's texts again */
+            if (!full) air_told_once("told in two parts", s, 13);
+            else CHECK(air_told_of(s, air_texts[12]) == 1, "the last line waits for room");
+            CHECK(air_told[0].last >= 1, "and the end is said");
+        }
+    pmr171_ft8_mode = 0; pass(50);
+}
+
+#ifndef PMR171_RX_ONLY
+static int air_state(void) { struct oproto_msg m; Pmr171Ft8_TxMsg(&m); return m.u.ft8_tx.step; }
+static int air_say(struct air_sig *s, const char *text) { s[0] = (struct air_sig){ text, 1200.0f, 500, 0.01f }; return 1; }
+/* the last of the panel's five CQs is answered, once */
+static int air_fifth(int64_t slot, int n, struct air_sig *s) { return (slot & 1) && n == 5 ? air_say(s, "VE1ABC K1ABC FN42") : 0; }
+/* an answer, then nothing */
+static int air_silent(int64_t slot, int n, struct air_sig *s) { return (slot & 1) && n == 1 ? air_say(s, "VE1ABC K1ABC FN42") : 0; }
+/* they send R-10 a second time: they missed our RR73 */
+static int air_again(int64_t slot, int n, struct air_sig *s)
+{
+    return !(slot & 1) || !n ? 0 : air_say(s, n == 1 ? "VE1ABC K1ABC FN42" : n < 4 ? "VE1ABC K1ABC R-10" : "VE1ABC K1ABC 73");
+}
+/* their R-10 comes only after our third report */
+static int air_third(int64_t slot, int n, struct air_sig *s)
+{
+    return !(slot & 1) || (n != 1 && n != 4) ? 0 : air_say(s, n == 1 ? "VE1ABC K1ABC FN42" : "VE1ABC K1ABC R-10");
+}
+/* a contact of ours, a slot at a time: each step is sent as often as with the whole list told at once */
+static void test_ft8_contacts(void)
+{
+    static const struct { const char *name; int (*script)(int64_t, int, struct air_sig *); int port; int slots; const char *sent; int end; } T[] = {
+        { "only the panel's fifth CQ is answered", air_fifth, -1, 21, "CCCCCRRRR", FXS_STOPPED },
+        { "an answer, then silence", air_silent, 0, 13, "CRRRR", FXS_STOPPED },
+        { "R-10 again: they missed our RR73", air_again, 0, 11, "CR77", FXS_DONE },
+        { "R-10 only after our third report", air_third, 0, 13, "CRRR7", FXS_DONE } };
+    for (int ft4 = 0; ft4 < 2; ft4++)
+        for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
+            const int64_t s = air_open(ft4);
+            air_script = T[i].script;
+            CHECK(Pmr171Ft8_Send(T[i].port, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0) == 0, "CQ taken");
+            air_until(s + T[i].slots, 0);
+            CHECK(!strcmp(air_sent, T[i].sent), "%s, %s: sent %s, wanted %s", ft4 ? "FT4" : "FT8", T[i].name, air_sent, T[i].sent);
+            CHECK(ft8_run() == FXR_IDLE && ft8_stop() == FXR_S_DONE && air_state() == T[i].end, "%s, %s: ended: run %d stop %d step %d", ft4 ? "FT4" : "FT8", T[i].name, ft8_run(), ft8_stop(), air_state());
+            CHECK(!air_gaps && !air_lates, "%s, %s: each slot of ours (%d not), in time (%d not)", ft4 ? "FT4" : "FT8", T[i].name, air_gaps, air_lates);
+        }
+}
+
+/* a caller 16 dB under another station: heard by the second pass, after the first lines were told */
+static int air_under(int64_t slot, int n, struct air_sig *s)
+{
+    (void)n;
+    if (slot != air_when) return 0;
+    s[0] = (struct air_sig){ "CQ W9XYZ EN37", 1200.0f, 500, 0.02f };
+    s[1] = (struct air_sig){ "VE1ABC K1ABC FN42", 1200.0f + (air_ft4 ? 33.0f : 11.0f), 620, 0.02f / 6.3f };
+    return 2;
+}
+static void test_ft8_late_line(void)
+{
+    for (int ft4 = 0; ft4 < 2; ft4++) {
+        const char *const m = ft4 ? "FT4" : "FT8";
+        int64_t s = air_open(ft4);                     /* our slot held up by a flash erase: the line comes before our key-up */
+        air_script = air_under; air_when = s + 1;
+        CHECK(ft8_cq() == 0, "CQ taken");
+        air_until(s + 2, 0);
+        CHECK(!strcmp(air_sent, "C") && air_state() == FXS_CQ, "%s: the first lines have no answer: %s step %d", m, air_sent, air_state());
+        stop_for(10, ft4 ? 500 : 1000);
+        air_until(s + 3, 0);
+        CHECK(!strcmp(air_sent, "CR") && !air_lates, "%s: the late line is answered in the same slot, in time: %s, %d late", m, air_sent, air_lates);
+        CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0) == 0, "stop");
+        pass(1000);
+
+        s = air_open(ft4);                             /* a run started since the first lines: what came before it isn't its answer */
+        air_script = air_under; air_when = s + 1;
+        air_until(s + 1, air_per() - 10u);
+        stub_cycles = 4u * 480000u / 8u;               /* 8 steps a pass from here: the second pass takes a while */
+        air_until(s + 2, 20);
+        CHECK(ft8_cq() == 0, "CQ taken");
+        stop_for(10, air_per());
+        air_until(s + 2, air_per() * 3u / 4u);
+        stub_cycles = 0;
+        int n; uint32_t gen;
+        CHECK(Pmr171Ft8_Decodes(&n, &gen) && n == 2, "%s: the hidden line came: %d lines", m, n);
+        CHECK(air_state() == FXS_CQ && ft8_run() == FXR_WAIT, "%s: the new CQ stands: step %d run %d", m, air_state(), ft8_run());
+        CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0) == 0, "stop");
+        pass(1000);
+    }
+}
+#endif

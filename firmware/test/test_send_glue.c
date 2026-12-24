@@ -22,6 +22,7 @@ _Bool ky_taken(void);
 #endif
 struct stub_ts ts;
 struct stub_reg stub_reg;
+uint32_t stub_cycles;
 static uint32_t now_ms = 1000;
 static int fails, checks, requests, offs, keys, in_ctl[2] = { 1, 1 }, err, replied;
 static int peak __attribute__((unused));   /* the TX audio's peak while TX is on */
@@ -52,7 +53,8 @@ int Pmr171Oproto_PttActive(void) { return 0; }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && in_ctl[port]; }
 static int tx_pushes, push_flags, reply_flags;   /* JS8_TX to the links, and its flags in the last push and reply */
 static char got_msg[200];   /* the last JS8_MSG's text */
-int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_JS8_MSG) { memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
+static int air_list(const struct oproto_msg *m);
+int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_FT8_LIST) return air_list(m); if (m->type == OP_JS8_MSG) { memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
@@ -1085,6 +1087,8 @@ static void test_panel_js8(void)
 }
 #endif
 
+#include "ft8_air.h"
+
 int main(void)
 {
 #ifndef PMR171_RX_ONLY
@@ -1116,6 +1120,8 @@ int main(void)
     CHECK(Pmr171Ft8_SetStation(station, sizeof station - 1) == 0, "station set");
     test_ft8();
     test_panel_ft8();
+    test_ft8_contacts();
+    test_ft8_late_line();
     test_js8();
     test_js8_replace();
     test_panel_js8();
@@ -1135,6 +1141,7 @@ int main(void)
 #ifndef PMR171_RX_ONLY
     test_key_ups();
 #endif
+    test_ft8_told();
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY
            "_rx",
