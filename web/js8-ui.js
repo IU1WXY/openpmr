@@ -278,7 +278,7 @@
       if (on && s.stops !== stops) return;   // a Stop since: this answer is older than it, which turned them off
       if (on && !J.autoBits(r)) autoKnown = false; // its answer carries no bits: a radio before js8-auto-bit
       showTx(r); if (autoKnown !== true) autoBox(on);
-      say($('js8-auto').checked ? 'Automatic replies on while the app has control: AUTO shows above. They go off when you give control back or the link closes.' : 'Automatic replies off.');
+      say($('js8-auto').checked ? 'Automatic replies on: AUTO shows above. The radio sends none while the app has no control. With test.13\'s firmware they are on again when control comes back, so switch them off here when you are done.' : 'Automatic replies off.');
     } catch (e) { autoBox(!on); sayTx(e.message); }
   };
   $('js8-hz').onchange = () => marks();
