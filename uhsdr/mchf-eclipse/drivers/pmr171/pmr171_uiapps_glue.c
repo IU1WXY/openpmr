@@ -2544,6 +2544,7 @@ static void home(void)
  * and the mode screens hold, as under the Apps grid) and only its seconds line changes. ▶ says yes,
  * any other key no, 30 s no (pmr171_fwupdate_glue.c); the screen under it comes back whole. */
 static bool fu_up, fu_from_set, fu_serial, fu_note;   /* fu_note: the notice, not the question */
+static bool fu_stock;   /* the question is for the way back to the stock firmware */
 static uint32_t fu_ms;
 static unsigned fu_secs;
 static char fu_who[48];
@@ -2596,10 +2597,18 @@ static void fu_page_draw(void)
         fu_left_draw();
         return;
     }
-    fu_centre(30, fu_title, fg, bg, F17B);
-    fu_centre(64, fu_who, fg, bg, F11);
-    for (unsigned i = 0; i < FU_LINES; i++) { fu_centre(84 + 20 * (int)i, l[i], fg, bg, F11); }
-    fu_key_box(128, fu_yes, true, fg, col(c->strip));
+    fu_centre(30, fu_stock ? fu_stock_title : fu_title, fg, bg, F17B);
+    if (fu_stock)
+    {
+        fu_centre(52, fu_who, fg, bg, F11);
+        for (unsigned i = 0; i < FU_STOCK_LINES; i++) { fu_centre(71 + 19 * (int)i, fu_stock_lines[i], fg, bg, F11); }
+    }
+    else
+    {
+        fu_centre(64, fu_who, fg, bg, F11);
+        for (unsigned i = 0; i < FU_LINES; i++) { fu_centre(84 + 20 * (int)i, l[i], fg, bg, F11); }
+    }
+    fu_key_box(128, fu_stock ? fu_stock_yes : fu_yes, true, fg, col(c->strip));
     fu_key_box(168, fu_no, false, fg, col(c->strip));
     fu_left_draw();
 }
@@ -2651,6 +2660,28 @@ void Pmr171UiApps_UpdateAskSerial(void)
     Pmr171UiApps_UpdateAsk();
 }
 
+/* back to the stock firmware (stock-back): the question, then what happens on Yes */
+void Pmr171UiApps_UpdateAskStock(void)
+{
+    fu_stock = true;
+    Pmr171UiApps_UpdateAskSerial();
+}
+
+static void fu_stock_go_draw(void)
+{
+    const mv_colours_t *c = C();
+    const uint16_t bg = col(c->bg), fg = col(c->fg);
+    rect(0, 0, W, 240, bg);
+    fu_centre(40, fu_stock_go_title, fg, bg, F17B);
+    for (unsigned i = 0; i < FU_STOCK_LINES; i++) { fu_centre(84 + 24 * (int)i, fu_stock_go_lines[i], fg, bg, F11); }
+}
+
+void Pmr171UiApps_UpdateStockGo(void)
+{
+    if (C() != NULL)
+        banded(0, 240, fu_stock_go_draw);
+}
+
 static int fu_save_ok;
 static void fu_blank_draw(void) { rect(0, 0, W, 240, col(C()->bg)); }
 static void fu_saved_draw(void)
@@ -2686,7 +2717,7 @@ void Pmr171UiApps_Restore(void)
 {
     rs_up = false;   /* store-v2-fix-5 4: no question outlives a redraw of its page; a RIGHT then edits */
     fu_up = false;
-    fu_serial = false;
+    fu_stock = false; fu_serial = false;
     fu_note = false;
     if (up)
     {

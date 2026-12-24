@@ -667,18 +667,18 @@ build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 build/test_diaglink: fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.h test/test_diaglink.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -Iinclude -o $@ fwupdate/diaglink.c fwwriter/fwwriter.c test/test_diaglink.c
 
-build/test_serupd: fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c | build
-	$(CC) $(CFLAGS) -Ifwwriter -o $@ fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c
+build/test_serupd: fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c $(EEC) softi2c/softi2c.c test/test_serupd.c | build
+	$(CC) $(CFLAGS) -Ifwwriter -o $@ fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c $(EEC) softi2c/softi2c.c test/test_serupd.c
 
 # the serial update's glue and the save it runs, on stubs; its own line here keeps the test list above as it was
 FWUG_SRC ?= $(dir $(OPG_SRC))pmr171_fwupdate_glue.c
 FWUG_UI ?= $(dir $(OPG_SRC))../ui/ui_driver.c
 FWUG_T = $(if $(wildcard $(FWUG_SRC)),build/test_fwupdate_glue)
 test: $(FWUG_T)
-build/test_fwupdate_glue: test/test_fwupdate_glue.c $(FWUG_SRC) $(FWUG_UI) fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c | build
+build/test_fwupdate_glue: test/test_fwupdate_glue.c $(FWUG_SRC) $(FWUG_UI) fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c | build
 	sed -e '/^#include "/d' -e '/^int Pmr171Update_Moment(/,/^}/d' $(FWUG_SRC) > build/fwupdate_glue.c   # Moment, the autosave's look, is not this test's
 	awk '/^bool UiDriver_SaveForRestart\(/{p=1} p{print} p&&/^}/{exit}' $(FWUG_UI) > build/fwupdate_save.c
-	$(CC) $(CFLAGS) -Ifwwriter -DGLUE='"$(abspath build/fwupdate_glue.c)"' -DUISAVE='"$(abspath build/fwupdate_save.c)"' -o $@ test/test_fwupdate_glue.c fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c
+	$(CC) $(CFLAGS) -Ifwwriter -DGLUE='"$(abspath build/fwupdate_glue.c)"' -DUISAVE='"$(abspath build/fwupdate_save.c)"' -o $@ test/test_fwupdate_glue.c fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c
 
 build/test_oproto: $(OPR) oproto/oproto.h test/test_oproto.c oproto/vectors.json | build
 	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) test/test_oproto.c -o $@
@@ -1713,6 +1713,18 @@ run-fwprog: build/test_fwprog
 	timeout 300 ./build/test_fwprog
 build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c | build
 	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
+
+# the writer program's own flash driver, cut from fwprog_main.c: never sectors 0 or 12-15, in any mode. The program's I2C
+# goes through expander.c alone (the grep), which addresses only the expanders: never the serial EEPROM
+test: run-fwprog-flash
+.PHONY: run-fwprog-flash
+FWPF_DIR ?= $(dir $(OPG_SRC))fwprog
+run-fwprog-flash: $(if $(wildcard $(FWPF_DIR)/fwprog_main.c),build/test_fwprog_flash)
+	$(if $(wildcard $(FWPF_DIR)/fwprog_main.c),timeout 60 ./build/test_fwprog_flash,@echo "fwprog's flash driver: skipped, no $(FWPF_DIR)")
+build/test_fwprog_flash: test/test_fwprog_flash.c $(FWPF_DIR)/fwprog_main.c $(FWW) fwwriter/fwwriter.h | build
+	! grep -nE 'softi2c_(write|read)|[Ee]eprom|EEPROM' $(FWPF_DIR)/*.c $(FWPF_DIR)/*.h
+	awk '/^\/\* ---- the flash driver/{p=1} /^static int fw_flash_hw_read/{exit} p{print}' $(FWPF_DIR)/fwprog_main.c > build/fwprog_flash.c
+	$(CC) $(CFLAGS) -Wno-int-to-pointer-cast -Ifwwriter -DDRIVER='"$(abspath build/fwprog_flash.c)"' $(FWW) test/test_fwprog_flash.c -o $@
 
 # rxlines (rx-lines): the receive chip's lines at rest from our first step, and in each path that ends in a stop or a wait
 test: run-rxlines

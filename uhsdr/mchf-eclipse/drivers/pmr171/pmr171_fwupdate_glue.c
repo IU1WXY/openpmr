@@ -10,6 +10,8 @@
 #include "pmr171_uiapps_glue.h"   /* before the portable headers: their <stdbool.h> would change its bool */
 #include "radio_management.h"
 #include "pmr171_rfpath_glue.h"
+#include "rfp_board.h"
+#include "pmr171_expander_glue.h"   /* pmr171_board_in: start-up's board inputs */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_tuner_glue.h"
@@ -20,6 +22,7 @@
 #include "pmr171_keyer_glue.h"
 #include "pmr171_aprs_glue.h"
 #include "pmr171_hop_glue.h"
+#include "pmr171_chan_glue.h"
 #if defined(PMR171_CAT)
 #include "pmr171_chanui_glue.h"
 #include "pmr171_cwtext_glue.h"
@@ -48,6 +51,13 @@ static fw_begin_t su_img;
 
 static uint32_t battery_mv(void) { return (uint32_t)pwmt.voltage * 10u; }
 
+/* stock mode's erase: only sectors 12 and 13, through the store's own code and the running firmware's guard */
+static int store_erase(void *ctx, uint32_t sectors)
+{
+    (void)ctx;
+    return sectors == (3u << 12) ? Pmr171Chan_EraseForStock() : -1;
+}
+
 /* UPDATE_STATE pushed to the link that asked: the confirm closed, or refused on Yes */
 static void su_tell(uint8_t state, uint8_t why)
 {
@@ -56,6 +66,18 @@ static void su_tell(uint8_t state, uint8_t why)
 #else
     (void)state; (void)why;
 #endif
+}
+
+/* The model a BEGIN is checked against: the setting for an OpenPMR image; in stock mode the board's own, only
+ * from a saved model read (by the import's blank-type rule, pmr171_stock_saved_model) and matching
+ * (rfp_board_saved_match), never from the start-up question's answer */
+static uint8_t su_model_for(const fw_begin_t *b)
+{
+    rfp_board_t m;
+    rfp_board_inputs_t in = pmr171_board_in;
+    in.saved_model = pmr171_stock_saved_model;
+    const int read = rfp_board_saved_match(&in, &m);
+    return su_model(b, pmr171_rfpath_model, read, m.model);
 }
 
 static int go_ready(void *x) { (void)x; return Pmr171Update_HasWriter(); }
@@ -71,16 +93,19 @@ static void go_saved(void *x, int ok)
 }
 static void go_handoff(void *x) { Pmr171Update_Handoff(x); }
 
-/* The confirm's Yes: the writer's block from the BEGIN, then su_yes: the power-off save, then the writer
- * (pmr171_fwprog.c). Port 0 is USB, 1 Bluetooth. Returns only when this image carries no writer: refused, no
- * reason to give. This image's BEGIN has no stock mode (#331 adds it: its stock flag goes in su_yes's first). */
+/* The confirm's Yes: su_go's checks (a writer in this image, the floor on one battery reading), then in stock mode
+ * OpenPMR's store (12-13) erased; then su_yes: the power-off save (none in stock mode: it would write the store
+ * back after the erase), then the writer (pmr171_fwprog.c). Port 0 is USB, 1 Bluetooth. Returns only when a check
+ * refused: the reason, or 0 (no writer in this image: nothing changed, refused with no reason). */
 uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port)
 {
     static fw_handoff_t h;   /* 2 KB and more: not on the stack */
-    su_handoff_fill(&h, b, port == 1 ? FW_LINK_BT : FW_LINK_USB, pmr171_rfpath_model, 0, battery_mv());
+    const fw_begin_t *img = b;
     const su_yes_hooks_t k = { go_ready, go_save, go_saved, go_handoff, &h };
-    su_yes(0, &k);
-    return FW_R_NONE;
+    if (img->stock) Pmr171UiApps_UpdateStockGo();   /* the erase holds the main loop for seconds: said first */
+    const uint8_t r = su_serial_go(&h, img, port == 1 ? FW_LINK_BT : FW_LINK_USB, su_model_for(img), 0, battery_mv(),
+                                   Pmr171Update_HasWriter(), store_erase, NULL, &k);
+    return r == SU_R_NO_WRITER ? FW_R_NONE : r;   /* FW_R_NONE not reached: su_go found the writer */
 }
 
 static void env(fu_env_t *e)
@@ -177,12 +202,15 @@ uint8_t Pmr171Update_SerialBegin(const void *img, int port, uint8_t *why)
     const fw_begin_t *b = img;
     fu_env_t e;
     env(&e);
-    uint8_t w = su_begin_why(&e, b, pmr171_rfpath_model, 0, battery_mv());
-    if (w == FW_R_NONE && fu_notice(&fu, &e, HAL_GetTick(), &w) == FU_OK)
+    uint8_t w = su_begin_why(&e, b, su_model_for(b), 0, battery_mv());
+    /* back to the stock: OpenPMR's channels and settings go, so the radio asks, and only ▶ on it says yes; an
+     * OpenPMR image keeps the notice, which goes ahead by itself */
+    if (w == FW_R_NONE && (b->stock ? fu_request(&fu, &e, HAL_GetTick(), &w) : fu_notice(&fu, &e, HAL_GetTick(), &w)) == FU_OK)
     {
         su_up = 1; su_port = port; su_img = *b;
         UiDriver_LcdBlankingStartTimer();
-        Pmr171UiApps_UpdateNoticeSerial();
+        if (b->stock) Pmr171UiApps_UpdateAskStock();
+        else Pmr171UiApps_UpdateNoticeSerial();
         *why = FW_R_NONE;
         return OPROTO_UPD_CONFIRM;
     }
@@ -198,8 +226,8 @@ static void fu_finish(uint8_t k, uint8_t why)
     su_up = 0;
     if (serial)
     {
-        if (k == FU_K_GO)   /* the floor again, then the writer: no return when it goes */
-            why = battery_mv() < SU_FLOOR_MV ? FW_R_FLOOR : Pmr171Update_SerialGo(&su_img, (uint8_t)su_port);
+        if (k == FU_K_GO)   /* the floor again (su_go), then the writer: no return when it goes */
+            why = Pmr171Update_SerialGo(&su_img, (uint8_t)su_port);
         Pmr171UiApps_Restore();
         su_tell(k == FU_K_CANCEL ? OPROTO_UPD_IDLE : OPROTO_UPD_REFUSED, k == FU_K_CANCEL ? FW_R_NONE : why);
         return;
@@ -221,9 +249,9 @@ int Pmr171Update_Key(unsigned key, int is_long, int arg)
         return false;
     fu_env_t e;
     env(&e);
-    uint8_t why;
-    why = FW_R_NONE;
-    fu_finish(fu_key(&fu, key == UK_LR && !is_long && arg > 0, &e, &why), why);
+    uint8_t why = FW_R_NONE;
+    const uint8_t k = fu_key(&fu, key == UK_LR && !is_long && arg > 0, &e, &why);   /* before why is read */
+    fu_finish(k, why);
     return true;
 }
 

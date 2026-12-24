@@ -9,12 +9,15 @@
 #include "fwupdate.h"
 #include "serupd.h"
 #include "oproto.h"
+#include "rfpath.h"
+#include "rfp_board.h"
 
 static int fails;
 #define CHECK(c, what) do { if (!(c)) { printf("FAIL: %s (log %s, told %d/%d)\n", what, lg, told_state, told_why); fails++; } } while (0)
 
 /* what happened, in order: b the save's clear screen, s a full save, c the channel flush, k and f the save's result on
- * screen, H the hand-off, r the screen put back */
+ * screen, H the hand-off, r the screen put back; the way to the stock: q its question, g the page while the store is
+ * erased, E the store's erase */
 static char lg[32];
 static unsigned ln;
 static void put(char c) { if (ln < sizeof lg - 1) { lg[ln++] = c; lg[ln] = 0; } }
@@ -38,12 +41,18 @@ static int link_ptt, writer = 1, told_state, told_why, told_port, tells;
 static int Pmr171Oproto_PttActive(void) { return link_ptt; }
 static void Pmr171Oproto_UpdateState(int port, uint8_t s, uint8_t w) { told_port = port; told_state = s; told_why = w; tells++; }
 int Pmr171Update_HasWriter(void) { return writer; }
-static int handed_tx = -1;
-void Pmr171Update_Handoff(const fw_handoff_t *h) { handed_tx = ts.txrx_mode; if (h->image_size == 4096u) put('H'); }
+static int handed_tx = -1, handed_stock;
+void Pmr171Update_Handoff(const fw_handoff_t *h) { handed_tx = ts.txrx_mode; handed_stock = h->stock; if (h->image_size == 4096u || h->stock) put('H'); }
 static void UiDriver_LcdBlankingStartTimer(void) { }
 static void Pmr171UiApps_UpdateAsk(void) { }
 static void Pmr171UiApps_UpdateNotice(void) { }
 static void Pmr171UiApps_UpdateNoticeSerial(void) { }
+static void Pmr171UiApps_UpdateAskStock(void) { put('q'); }
+static void Pmr171UiApps_UpdateStockGo(void) { put('g'); }
+static int erase_bad;
+static int Pmr171Chan_EraseForStock(void) { put('E'); return erase_bad ? -1 : 0; }
+static rfp_board_inputs_t pmr171_board_in;
+static uint8_t pmr171_stock_saved_model = 6;
 static void Pmr171UiApps_UpdateGo(void) { }
 static void Pmr171UiApps_UpdateSaving(void) { put('b'); }
 static void Pmr171UiApps_UpdateSaved(int ok) { put(ok ? 'k' : 'f'); }
@@ -85,6 +94,13 @@ static void begin(int port)
     CHECK(!lg[0] && Pmr171Update_Up(), "the notice: nothing before its 5 s");
 }
 static void end(void) { now += 1u; Pmr171Update_Poll(); }
+static void stock_begin(int port)
+{
+    uint8_t why = 99;
+    memset(&ts, 0, sizeof ts); lg[0] = 0; ln = 0; link_ptt = 0; writer = 1; bad = 0; key_in_save = key_in_delay = 0; erase_bad = 0;
+    tells = told_state = told_why = 0; told_port = -1; handed_tx = -1; handed_stock = 0; pwmt.voltage = 1500; now += 100000u;
+    CHECK(Pmr171Update_SerialBegin(&img, port, &why) == OPROTO_UPD_CONFIRM && why == FW_R_NONE && !strcmp(lg, "q"), "stock BEGIN: the question");
+}
 
 int main(void)
 {
@@ -123,6 +139,43 @@ int main(void)
     CHECK(!strcmp(lg, "r") && told_why == FW_R_FLOOR, "under the supply floor at the notice's end: refused, nothing saved");
     begin(0);
     CHECK(Pmr171Update_Key(99, 0, 0) && !strcmp(lg, "r") && told_state == OPROTO_UPD_IDLE, "a key in the notice: cancelled, nothing saved");
+
+    /* back to the stock firmware: V3.7.6 by its padded size and SHA-256, its other fields made up */
+    {
+        static const uint8_t v376[32] = { 0x6e, 0xc1, 0x0f, 0x71, 0xd1, 0x3e, 0x7a, 0xca, 0x1e, 0x2c, 0xf4, 0xc2, 0x43, 0x73, 0x63, 0x71, 0xbb, 0x24, 0x47, 0xae, 0xe7, 0x10, 0x13, 0x44, 0x5a, 0xc9, 0xa5, 0x15, 0x6e, 0xaf, 0x92, 0x09 };
+        const fw_begin_t ours = img;
+        uint8_t why = 99;
+        img.size = 1134400u; img.model = 6; img.stock = 1; memcpy(img.sha256, v376, 32);
+        pmr171_board_in = (rfp_board_inputs_t){ RFP_OK, 2u, 0u, 6u };
+        stock_begin(1);
+        CHECK(Pmr171Update_Key(99, 0, 0) && !strcmp(lg, "qr") && told_state == OPROTO_UPD_IDLE, "stock: another key is no, nothing erased");
+        stock_begin(1);
+        CHECK(Pmr171Update_Key(UK_LR, 1, 1) && !strcmp(lg, "qr") && told_state == OPROTO_UPD_IDLE, "stock: a long press is no");
+        stock_begin(1);
+        CHECK(Pmr171Update_Key(UK_LR, 0, -1) && !strcmp(lg, "qr") && told_state == OPROTO_UPD_IDLE, "stock: the other arrow is no");
+        stock_begin(0); now += FU_NOTICE_MS * 2u; Pmr171Update_Poll();
+        CHECK(!strcmp(lg, "q") && Pmr171Update_Up(), "stock: it never goes ahead by itself");
+        now += FU_TIMEOUT_MS; Pmr171Update_Poll();
+        CHECK(!strcmp(lg, "qr") && told_state == OPROTO_UPD_IDLE && !Pmr171Update_Up(), "stock: no answer is no");
+        stock_begin(1);
+        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qgEHr") && handed_stock == 1, "stock: yes on the radio: said, the store erased, no save, the hand-off");
+        stock_begin(1); erase_bad = 1;
+        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qgEr") && told_state == OPROTO_UPD_REFUSED && told_why == FW_R_FLASH, "stock: a failed erase: no hand-off, told (7)");
+        stock_begin(1); pwmt.voltage = SU_FLOOR_MV / 10u - 1u;
+        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qgr") && told_why == FW_R_FLOOR, "stock: under the floor at the yes: nothing erased");
+        stock_begin(1); ts.txrx_mode = TRX_MODE_TX;
+        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qr") && told_why == FW_R_TX, "stock: keyed at the yes: nothing erased");
+        stock_begin(1); writer = 0;
+        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qgr") && told_state == OPROTO_UPD_REFUSED, "stock: no writer: nothing erased");
+        writer = 1; lg[0] = 0; ln = 0;
+        img.sha256[0] ^= 1u;
+        CHECK(Pmr171Update_SerialBegin(&img, 0, &why) == OPROTO_UPD_REFUSED && why == FW_R_IMAGE && !lg[0], "stock: a file not on the list: no question");
+        img.sha256[0] ^= 1u;
+        pmr171_stock_saved_model = 7;
+        CHECK(Pmr171Update_SerialBegin(&img, 0, &why) == OPROTO_UPD_REFUSED && why == FW_R_MODEL && !lg[0], "stock: a radio that reads as another model: no question");
+        pmr171_stock_saved_model = 6;
+        img = ours;
+    }
     printf("test_fwupdate_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

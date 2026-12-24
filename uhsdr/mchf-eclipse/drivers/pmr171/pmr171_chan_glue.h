@@ -20,6 +20,7 @@ int Pmr171Chan_NewStore(void);     /* store-next-7: 1 sectors 12-13 hold the new
 int Pmr171Chan_Closed(void);       /* 1: store faults at boot (PMR171_FAULTS_CLOSE), not opened (STORE CLOSED, TX OFF) */
 void Pmr171Chan_Restart(void);   /* store-v2-fix-4: the restart after Reset store (NVIC_SystemReset) */
 int Pmr171Chan_ResetStore(void);   /* closed, another build's store or not moved: sectors 12-13 erased for a migration at the restart; 1 done */
+int Pmr171Chan_EraseForStock(void);   /* back to the stock: sectors 12-13 erased, the copy in use last, the store closed; 0 done */
 int Pmr171Chan_ResetOffer(void);   /* store-asks 3: 0 no Reset store, 1 closed, 2 another build's store (READ ONLY, TX OFF), 3 not moved with the earlier build's channels, 4 closed: damaged, the good copy beside it kept, 5 damaged with none of ours beside it */
 
 /* A note for the screen once (a save refused, the store read only or closed), else NULL. */

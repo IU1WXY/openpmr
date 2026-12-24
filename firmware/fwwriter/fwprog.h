@@ -26,6 +26,9 @@ typedef struct {
     uint8_t restart;               /* in a rescue with nothing begun, a client asked for a normal start and was answered */
     uint32_t offered_ms;           /* the last UPDATE_BEGIN taken up, refused or not: the rescue's count runs from it */
     uint32_t rescue_wait_ms;       /* in a rescue: that count's length, for UPDATE_STATE's next; 0: none */
+    uint8_t stock_ok;              /* the handoff was a stock one: a link's stock BEGIN may name this file again */
+    uint32_t stock_size;
+    uint8_t stock_sha[32];
     uint8_t out[OPROTO_FRAME_MAX];
 } fwp_t;
 
@@ -33,6 +36,9 @@ typedef struct {
 void fwp_init(fwp_t *p, const fw_ops_t *ops, const fw_config_t *cfg, uint16_t battery_mv,
               fwp_send_fn send, void *ctx);
 int fwp_start(fwp_t *p, uint8_t link, const fw_begin_t *b);   /* fw_begin's result */
+/* A stock handoff's start: fw_begin_stock's result. From then on a link's BEGIN with the stock flag is taken only
+ * for the same size and SHA-256 (the file the running firmware checked); any other stock BEGIN is refused (6). */
+int fwp_start_stock(fwp_t *p, uint8_t link, const fw_begin_t *b);
 void fwp_rx(fwp_t *p, uint8_t link, const uint8_t *data, size_t n, uint32_t now_ms);
 void fwp_push_state(fwp_t *p);     /* UPDATE_STATE to every link that said HELLO */
 void fwp_link_lost(fwp_t *p, uint8_t link);

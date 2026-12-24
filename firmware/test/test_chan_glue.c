@@ -277,6 +277,26 @@ static void case_reset_moved_v1(void)
     erase_fail = 0; n_erase = 0;
     CHECK(Pmr171Chan_ResetStore() == 1 && n_erase == 2 && erase_log[0] == tgt && erase_log[1] == old && cleared == 1);
 }
+/* stock-back: the copy in use goes last, so a failed erase of the other leaves it whole; the store is closed after
+ * either, so no save lands in an erased sector */
+static void case_erase_for_stock(void)
+{
+    const uint16_t id = 63, v = 6;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPutN(&id, &v, 1) == 0);
+    CHECK(Pmr171Store_Turn() == 0);              /* the other sector now holds the copy in use */
+    const unsigned used = chs2_used_sector(&cs);
+    CHECK(used == 1u || used == 2u);
+    const unsigned last = used == 1u ? CHANSTORE_SECTOR_A : CHANSTORE_SECTOR_B, first = used == 1u ? CHANSTORE_SECTOR_B : CHANSTORE_SECTOR_A;
+    const uint8_t* p = (const uint8_t*)(uintptr_t)(0x08000000u + last * CHANSTORE_SECTOR_SIZE);
+    erase_fail = 1u << first; n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() != 0 && n_erase == 1 && erase_log[0] == first && p[0] != 0xFF);
+    CHECK(!Pmr171Store_Up() && Pmr171Store_SetPutN(&id, &v, 1) != 0);
+    erase_fail = 0; n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() == 0 && n_erase == 2 && erase_log[0] == first && erase_log[1] == last);
+    n_prog = 0;
+    CHECK(!Pmr171Store_Up() && Pmr171Store_SetPutN(&id, &v, 1) != 0 && Pmr171Chan_PowerOff() == 1 && n_prog == 0);
+    for (uint32_t i = 0; i < CHANSTORE_SECTOR_SIZE; i++) if (p[i] != 0xFF) { CHECK(0); break; }
+}
 /* review of #123: two good CHS1 copies (test.11 failed to erase its older one) and the move fails. Both
  * sectors are good, but only the newer copy is in use: the older one, the move's target, is erased first,
  * and a failed erase there stops with the newer channels whole. The newer copy is in sector 12, so
@@ -583,6 +603,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "fix-123-1 1: not moved: failed target first, test.11's channels kept", case_reset_moved_v1 },
     { "fix-123-1 2: a save after not moved ends the offer", case_reset_moved_then_saved },
     { "review of #123: two CHS1 copies, the one in use erased last", case_reset_two_v1 },
+    { "back to the stock: the store erased, the copy in use last, then closed", case_erase_for_stock },
     { "store-next-3: an older build's cut copy passed over, no note", case_old_cut_copy },
     { "fix-123-1 4: id 170 holds several settings: none named", case_lost_shared_id },
     { "store-asks 3: Reset store on another build's read-only store", case_reset_readonly },

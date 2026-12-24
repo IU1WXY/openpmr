@@ -270,6 +270,22 @@ int Pmr171Chan_ResetStore(void)
     return 1;
 }
 
+/* Back to the stock firmware, after the radio's own yes: sectors 12 and 13 erased, the copy in use last, so a cut
+ * or an erase that fails before it leaves the store whole. Then the store is closed for this start whatever the
+ * erase said, so nothing is saved into a blank or half-erased sector while OpenPMR still runs. 0 done, -1 refused
+ * (in TX) or an erase failed. */
+int Pmr171Chan_EraseForStock(void)
+{
+    if (!may_erase())
+        return -1;
+    const unsigned keep = cs_open || cs_closed ? chs2_used_sector(&cs) & 3u : 0u;
+    n_waiting = 0;
+    const int r = erase_sectors(3u & ~keep) != 0 || erase_sectors(keep) != 0 ? -1 : 0;
+    cs_open = false;
+    note = "STORE ERASED FOR THE STOCK\nSWITCH OFF AND ON";
+    return r;
+}
+
 void Pmr171Chan_Restart(void)
 {
     NVIC_SystemReset();
