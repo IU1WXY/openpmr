@@ -1572,3 +1572,16 @@ fn a_guests_tune_is_stopped_before_the_page_gives_control_back() {
     let went: Vec<(u8, u8)> = radio.seen.iter().map(|(_, f)| (f.ty, f.payload[0])).collect();
     assert_eq!(went, vec![(t::TUNER_CTL, 0), (t::CONTROL, 0), (t::CONTROL, 1)]);
 }
+
+/// The page takes control while a guest's request for it is on its way: the grant is the page's, and the guest hears no.
+#[test]
+fn a_guest_whose_grant_crosses_the_pages_take_is_told_it_has_none() {
+    let (_c, hub, mut radio, page) = setup(LISTEN, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    a.send(&hub, t::CONTROL, 5, &[1]);
+    page.send(&hub, t::CONTROL, 6, &[1]);
+    radio.serve(&hub);
+    assert_eq!(a.last(t::ACCESS).map(|f| (f.seq, f.payload)), Some((5, vec![LISTEN, REASON_OTHER])));
+    assert_eq!(page.last(t::ACCESS).map(|f| (f.seq, f.payload[0])), Some((6, CONTROL)));
+    assert!(!hub.has_control(a.id) && hub.has_control(page.id));
+}

@@ -892,6 +892,9 @@ impl Inner {
             }
             Some(Route { id, seq, .. }) if self.clients.contains_key(&id) => {
                 let mut p = f.payload;
+                if f.ty == t::ACCESS && p.first() == Some(&CONTROL) && !self.lend(id) {
+                    p = vec![LISTEN, REASON_OTHER]; // the page took it while this guest's request was on its way
+                }
                 if f.ty == t::ERROR && p.get(2) == Some(&f.seq) {
                     p[2] = seq; // about_seq: the client's own number, as the frame's (the one payload with one inside)
                 }
