@@ -96,6 +96,9 @@ static void t_text(void)
     const char *back = strstr(a, "SCB->CCR &= ~SCB_CCR_BFHFNMIGN_Msk;"), *bad = strstr(a, "bad = (FL_SR(bank) & SR_DBECC) | (SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk);");
     const char *on = strstr(a, "__enable_fault_irq();");
     CHECK(off && ign && cp && back && bad && on && off < ign && ign < cp && cp < back && back < bad && bad < on && on < z);
+    /* layout-11: the store is in use only by the word of the firmware that handed over, for every BEGIN (review 2, 4) */
+    const char *cfg = strstr(m, "fw_config_default(&cfg, h->model, h->variant);"), *use = strstr(m, "cfg.store_in_use = !rescue && h->store_in_use;");
+    CHECK(cfg && use && cfg < use && use < strstr(m, "fwp_init(&P, &ops, &cfg,"));
     /* the pins first, before the clocks; and no TX line named in the writer but through the table's list */
     const char *s = strstr(r, "void fpr_start(const fw_handoff_t *h)\n{\n    rx_pins(h);\n    clocks();\n");
     CHECK(s != NULL && strstr(s, "expander_start") > s);
@@ -263,6 +266,8 @@ static void t_writer(void)
     memset(img + IMG, 0xFF, 32);
     memcpy(img, "\x00\x00\x08\x24\x01\x02\x02\x08", 8);              /* SP 0x24080000, reset 0x08020201 */
     for (uint32_t i = 0; i < sizeof flash; i++) flash[i] = (uint8_t)(i * 7u);   /* the image that crashes */
+    for (uint32_t s = 10; s < 12u; s++)                             /* layout-11: test.13's settings pages, never moved */
+        memcpy(flash + s * FW_SECTOR_SIZE, (const uint32_t[8]){ 0x31373150u, 0x726F7473u, 0x76636572u, 1u, 0xCEC8CEAFu, 0x8D908B8Cu, 0x899C9A8Du, 0xFFFFFFFEu }, 32);
     memcpy(was, flash, sizeof flash);
     oproto_dec_init(&rx);
     fw_config_default(&cfg, TXSW_PMR171, 0);
@@ -285,7 +290,7 @@ static void t_writer(void)
 
     memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.minor = 5; m.u.hello.max_payload = 1024;
     tell(&m);
-    CHECK(got[OP_HELLO_ACK] == 1 && last[OP_HELLO_ACK].u.hello_ack.access == OPA_CONTROL && last[OP_HELLO_ACK].u.hello_ack.caps == OPROTO_CAP_UPDATE);
+    CHECK(got[OP_HELLO_ACK] == 1 && last[OP_HELLO_ACK].u.hello_ack.access == OPA_CONTROL && last[OP_HELLO_ACK].u.hello_ack.caps == (OPROTO_CAP_UPDATE | OPROTO_CAP_UPD11));
     CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_IDLE && fwr_may_switch_off(P.fw.state));
     CHECK(last[OP_UPDATE_STATE].u.upd_state.next == 0);                              /* no wait set: no count */
     /* review-361-2 M1: a page that is open, its pings, looks and reads don't hold the rescue; an offered image does */
@@ -320,6 +325,14 @@ static void t_writer(void)
     m = b; m.u.upd_begin.model = TXSW_PMR171; m.u.upd_begin.size = 4;                  /* this radio's model isn't refused as another */
     tell(&m);
     CHECK(last[OP_UPDATE_STATE].u.upd_state.reason == FW_R_IMAGE);
+    /* layout-11, review 3: a good new-store header says nothing of the copy behind it, and here no firmware has looked */
+    static uint8_t was12[32];
+    memcpy(was12, flash + 12u * FW_SECTOR_SIZE, 32);
+    memset(flash + 12u * FW_SECTOR_SIZE, 0x11, 32); memcpy(flash + 12u * FW_SECTOR_SIZE, "CHS1", 4); flash[12u * FW_SECTOR_SIZE + 14u] = 0x83;
+    { const uint32_t c = fw_crc32(0, flash + 12u * FW_SECTOR_SIZE, 28); memcpy(flash + 12u * FW_SECTOR_SIZE + 28u, &c, 4); }
+    m = b; m.u.upd_begin.size = 9u * FW_SECTOR_SIZE + 1u; tell(&m);
+    CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_REFUSED && last[OP_UPDATE_STATE].u.upd_state.reason == FW_R_IMAGE && P.fw.state == FW_S_IDLE);
+    memcpy(flash + 12u * FW_SECTOR_SIZE, was12, 32);
     m = b; m.u.upd_begin.first[3] = 0x20;                                             /* not an image */
     tell(&m);
     CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_REFUSED && last[OP_UPDATE_STATE].u.upd_state.reason == FW_R_IMAGE);
@@ -332,6 +345,8 @@ static void t_writer(void)
     memset(&m, 0, sizeof m); m.type = OP_UPDATE_END; tell(&m);
     CHECK(got[OP_ERROR] == 2 && writes == 0 && memcmp(flash, was, sizeof flash) == 0 && P.fw.state == FW_S_IDLE);
 
+    m = b; m.u.upd_begin.size = 9u * FW_SECTOR_SIZE + 1u; tell(&m);                    /* over sector 10: the settings there never moved */
+    CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_REFUSED && last[OP_UPDATE_STATE].u.upd_state.reason == FW_R_IMAGE && writes == 0);
     tell(&b);                                                                          /* a valid image */
     CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_ERASING && !fwr_may_switch_off(P.fw.state));
     for (int i = 0; i < 20; i++) fw_poll(&P.fw);

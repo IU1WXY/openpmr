@@ -72,6 +72,10 @@ void Pmr171Fault_Words(uint32_t w[PMR171_FAULT_WORDS]);
 uint32_t Pmr171Fault_StoreFaults(void);
 void Pmr171Fault_StoreBegin(void);
 void Pmr171Fault_StoreClear(void);   /* Reset store: the store's fault count to 0 */
+/* Reset store's word to the start after it: the move leaves the key slots in sectors 10-11 where they are, since one of
+ * them may have been cleared since the first move.  Kept through the restart, not through a power-off. */
+void Pmr171Fault_NoKeysSet(int on);
+int Pmr171Fault_NoKeys(void);
 void Pmr171Fault_StoreEnd(void);
 /* The IWDG a fault started is stopped by the system reset that follows (device check 5 Dec 2026,
  * tools/swd/iwdg-survive.tcl; an earlier note here said the opposite):

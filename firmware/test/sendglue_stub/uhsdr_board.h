@@ -27,6 +27,7 @@ uint32_t HAL_GetTick(void);
 /* the registers the glue touches: RTC, RCC, the cycle counter */
 struct stub_reg { volatile uint32_t TR, DR, AHB2ENR, DEMCR, LAR, CTRL, CYCCNT; };
 extern struct stub_reg stub_reg;
+extern uint32_t SystemCoreClock;          /* the WSPR glue times its decode by it */
 #define RTC (&stub_reg)
 #define RCC (&stub_reg)
 #define CoreDebug (&stub_reg)

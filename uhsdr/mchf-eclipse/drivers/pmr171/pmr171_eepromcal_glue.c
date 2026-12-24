@@ -189,6 +189,17 @@ uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor)
                                                 Pmr171EepromCal_TxBandIndex(hz, &other), tx_kind(), floor) : 0u;
 }
 
+uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step)
+{
+    uint8_t other;
+    const uint8_t mid = rfp_board_known(&pmr171_board) ? pmr171_board.model : pmr171_rfpath_model;
+    const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
+    const pwrtab_model_t *m = pwrtab_model(mid, pmr171_board.a);
+    const int r = pwrtab_row(m, bi);
+    return step == 0u || r < 0 || m->store_first != EEPROM_PMR171_PWRTAB ? 0u
+         : pwrtab_floor_dw(mid, pmr171_board.a, bi, pmr171_pwrtab[r], PWRTAB_K_TUNE, step);
+}
+
 static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_drive_t *d, uint16_t *set_out)
 {
     const int known = rfp_board_known(&pmr171_board);
@@ -284,11 +295,6 @@ const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n)
     const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
     return m != NULL && m->store_first == EEPROM_PMR171_PWRTAB ? pwrtab_hold_refused(m, PWRTAB_CURRENT_READ, dw, buf, n)
                                                                : NULL;
-}
-
-uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am)
-{
-    return pwrtab_am_hold_step(pmr171_pwr_w, am);
 }
 
 int Pmr171EepromCal_PwrTableBad(uint32_t hz)

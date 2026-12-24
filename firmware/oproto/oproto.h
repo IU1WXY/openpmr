@@ -115,11 +115,11 @@ enum { OPROTO_SSTV_IDLE = 0, OPROTO_SSTV_ARMED = 1, OPROTO_SSTV_SENDING = 2, OPR
 #define OPROTO_WEFAX_W          1809u
 enum { OPROTO_WEFAX_WAITING = 0, OPROTO_WEFAX_PHASING = 1, OPROTO_WEFAX_RECEIVING = 2, OPROTO_WEFAX_STOPPED = 3 };
 /* Serial update (cap bit 28, 1.5; docs/serial-update.md §4, docs/protocol.md §3). Offsets count from 0x08020000
-   (sector 1); sectors 1-9 end at OPROTO_UPD_END. Each payload has an exact length: a short or long one is ERROR 2.
+   (sector 1); sectors 1-11 end at OPROTO_UPD_END. Each payload has an exact length: a short or long one is ERROR 2.
    oproto_link decodes them and checks control; the app's glue answers them (pmr171_oproto_glue.c). */
 #define OPROTO_CAP_UPDATE       (1u << 28)
 #define OPROTO_UPD_BASE         0x08020000u
-#define OPROTO_UPD_END          0x00120000u   /* 1,179,648 bytes: the end of sector 9 */
+#define OPROTO_UPD_END          0x00160000u   /* 1,441,792 bytes: the end of sector 11 (layout-11) */
 #define OPROTO_UPD_ALIGN        32u           /* a flash word */
 #define OPROTO_UPD_CHUNK_MIN    32u
 #define OPROTO_UPD_CHUNK_MAX    992u          /* a 1008-byte frame */
@@ -241,6 +241,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap);
 enum oproto_menu_kind { OPMK_GROUP = 0, OPMK_LIST = 1, OPMK_NUMBER = 2, OPMK_ONOFF = 3, OPMK_INFO = 4, OPMK_ACTION = 5, OPMK_TEXT = 6 };
 #define OPROTO_MENU_KIND_MAX    6u
 #define OPROTO_CAP_CHS2         (1u << 30)  /* store-v3-2: the store is CHS2 (chs2_in_use); an image past sector 9 only to a radio with it */
+#define OPROTO_CAP_UPD11        (1u << 31)  /* layout-11-2: the writer and FLASH_READ take sectors 1-11; an image past sector 9 only to a radio with it */
 #define OPROTO_CAP_SETTAB       (1u << 29)  /* the settings table: ids stable, MENU_READ starts with it; SET_DESC, SET_TEXT */
 #define OPROTO_UNIT_MAX         8u          /* SET_DESC_R: a unit */
 #define OPROTO_MF_ON            0x01u   /* MENU_ITEM flags: the menu shows it now */
@@ -452,10 +453,12 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNER_CTL_LEN    1u
 #define OPROTO_TUNE_STOP        0u
 #define OPROTO_TUNE_START       1u
-#define OPROTO_TUNE_BUSY_SENDING 1u   /* on the air, or a key-up asked for on any route */
+#define OPROTO_TUNE_BUSY_SENDING 1u   /* on the air, a key-up asked for on any route, or another's tune */
 #define OPROTO_TUNE_BUSY_SWEEP   2u   /* the SWR sweep runs */
 #define OPROTO_TUNE_BUSY_SCAN    3u   /* a scan runs */
 #define OPROTO_TUNE_BUSY_APPLY   4u   /* a channel, frequency or mode change is not applied yet */
+#define OPROTO_TUNE_BUSY_GAP     5u   /* tune-outside-2: under 2 s after the last carrier for an outside tuner */
+#define OPROTO_TUNE_BUSY_REST    6u   /* under 30 s after three of them in a row without a match */
 #define OPROTO_TUNE_NO           128u
 #define OPROTO_TUNE_NO_RELAYS    129u /* the relays' writes failed */
 #define OPROTO_TUNE_NO_UNTESTED  130u /* held off: relays untested on this board */
@@ -463,6 +466,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNE_NO_FM_HI     132u /* FM from 28 MHz */
 #define OPROTO_TUNE_NO_WATTS     133u /* the tune's step is over the user's Watt protection */
 #define OPROTO_TUNE_NO_CFG       134u /* a tuner setting out of range */
+#define OPROTO_TUNE_NO_STEP      135u /* tune-outside-2: no step known for about 5 W on this band */
 /* Noise tools (1.3, cap bit 24): NOISE_STATE (0xA9) pushed when it changes (the pulse count at most once
    a second), after HELLO and on taking control. u8 flags (OPROTO_NOISE_*), u8 NR type (0 spectral, 1 LMS),
    u32 NB pulses since start-up, u16 manual notch Hz, u16 its -3 dB width Hz */

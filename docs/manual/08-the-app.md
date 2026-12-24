@@ -51,6 +51,11 @@ Writing a backup back to a stock radio is later: planned, not built.
 Each line is built unless it says otherwise.
 
 - Control strip: the dial, Mode, Sideband, Filter, Power, the meters and Hold to transmit in one strip, at the top on a laptop and at the bottom on a phone. Control from the desktop app was seen on a radio. <!-- TX -->
+- Tune and Stop in the tuner section (from test.14): Tune does what holding TUNE on the radio does, so it transmits unless a stored match fits. Leaving the page ends a tune it started. <!-- TX -->
+- VFO controls in the frequency box (from test.14): A/B, A=B, Split, and RIT and XIT up to 1200 Hz each way.
+- Scan (from test.14): this band or the channels, up or down, with Skip and Stop.
+- Listen (from test.14): the radio's receive audio over the USB cable, with the app's own volume and mute. It pauses while the app backs up the radio's flash, and says so.
+- When another program shares the app's link, what it sends, tunes or keys ends when it leaves (from test.14). <!-- TX -->
 - Preamp, A or B, beside RF gain under Receive. B keeps RF gain at 48 or less, and the app then shows the radio's new RF gain. The list appears only when the radio's firmware has the Preamp setting. Built, tested in the demo, not seen on a radio.
 - Spectrum and waterfall, DSP, and a front panel that mirrors the radio's keys. R/X, NR, DSP and the point work from the app: R/X steps RIT, XIT and off at the offsets last on, and opens the RIT and XIT boxes when there is none yet; NR turns noise reduction on or off; DSP opens the DSP panel, and held turns the DSP off and back on; the point types in the app's frequency box, not in an entry begun with the digit keys. Turning XIT or RIT off from the app sets its offset on the radio to 0; the app keeps the offset until it disconnects. Power is drawn but off, because only the button on the radio turns it on again. BAND, MODE, BW, AF, RF, PA, MENU and the digits open something only the radio's own screen shows. Built, tested in the demo, not seen on a radio. A hold on keys 1 to 4 on the app's front panel starts an A-CALL slot, which can transmit. <!-- TX -->
 - Settings: Read settings shows the radio's own list, with the same refusals. CW keyer, Clear tuner memory, Firmware update and Track satellite have a link to the app's own page in place of Run, and Reset store is on the radio only. A row marked "does nothing yet" is kept by the radio, but nothing uses it yet. Back up and Restore. The watt protection has no off in the app either.
@@ -58,7 +63,7 @@ Each line is built unless it says otherwise.
 - Channels: read the radio's channels, edit one, move one, export CSV and import one. Memories read and edit.
 - CW: the decoder's text, a send box with message buttons, and the Koch trainer, which needs no radio. Sending needs control.
 - FT8 and FT4: a dashboard after WSJT-X's main window: the radio line, Band activity, RX frequency, an audio waterfall, and a Send box with Tx1 to Tx6, Next and Now, Auto sequence and Enable TX (standard and nonstandard messages, no free text from the page). A tap on a decode fills in the DX, the messages and the RX offset, and sends nothing, with Auto sequence on or off: Enable TX or a Now sends. The page never sends on its own. <!-- TX -->
-- JS8: a dashboard with the stations heard and their status colours, traffic by group and #tag, the band's frames, a send box with heartbeat, CQ, SNR?, check-in, SITREP and position lines, and an audio waterfall. Words the radio shows as "?" read whole here, if the app was connected when the message came in; the Inbox tab shows the radio's own text. A message with a lost frame has Ask again (AGN?): it fills in the call and AGN?, and Send sends it. Automatic replies are off until you turn them on. The radio sends none while the app has no control. Not released yet: they go off when you give control back, the radio takes it, or the link closes. With test.13's firmware they are on again when control comes back, so switch them off when you are done. <!-- TX -->
+- JS8: a dashboard with the stations heard and their status colours, traffic by group and #tag, the band's frames, a send box with heartbeat, CQ, SNR?, check-in, SITREP and position lines, and an audio waterfall. Words the radio shows as "?" read whole here, if the app was connected when the message came in; the Inbox tab shows the radio's own text. A message with a lost frame has Ask again (AGN?): it fills in the call and AGN?, and Send sends it. Automatic replies are off until you turn them on. The radio sends none while the app has no control. From test.14 they go off when you give control back, the radio takes it, or the link closes. With test.13's firmware they are on again when control comes back, so switch them off there when you are done. <!-- TX -->
 - Text modes: RTTY, PSK, Olivia, Contestia, NBEMS, NavTex, DSC, Hell and APRS on one page, with a switch for the mode, the text with the newest at the foot, a send line with macros (they fill the line; you press Send), and the APRS station list.
 - SSTV pictures and weather fax views.
 - NBEMS forms: ICS-213, radiogram and plain-text forms in flmsg's file format, sent through the radio's PSK sender. Not yet tried against flmsg itself. <!-- TX -->
@@ -78,11 +83,11 @@ After an update, the app can show one "did not answer HELLO" line before it conn
 
 Keys in the web page: Space held transmits; the up and down arrows tune one step; left and right make the step smaller or larger; M and F pick the next mode and filter; G types a frequency (7.074 is MHz, 7074 is kHz); C asks for control; Esc stops whatever is sending, from any box. Space keys only while no button, key, link or box has focus. <!-- TX -->
 
-The transmit button names what is sending and is its one stop: Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms the stop; when it doesn't within 3 s, the page says the stop was not confirmed. It stops what you send from the app: a beacon, VOX or A-CALL already sending is stopped with PTT on the radio, and so is a send the radio took over a second to answer. Olivia, RTTY and PSK stay on the button until the radio stops keying their text. The CW stop clears the radio's keyer with or without control. <!-- TX -->
+The transmit button names what is sending and is its one stop: Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms the stop; when it doesn't within 3 s, the page says the stop was not confirmed. Olivia, RTTY and PSK stay on the button until the radio stops keying their text. The CW stop clears the radio's keyer with or without control. <!-- TX -->
 
-Not released yet: when something this page didn't start has the radio transmitting, the button says "Keyed elsewhere. Stop". Its Stop ends an A-CALL slot, an APRS packet, VOX, and text another program or link is sending. In A-CALL's pause between two calls the button says "Hold to transmit": press Esc to end it. With VOX on, a Stop while the radio transmits, or just after VOX sent, locks VOX until you turn it off and on again. A Stop can't end the radio's own PTT or a CW beacon that wasn't started from the app. If the radio stays keyed, the page says "Still keyed: stop it at the radio": stop it there. <!-- TX -->
+From test.14, when something this page didn't start has the radio transmitting, the button says "Keyed elsewhere. Stop". Its Stop ends an A-CALL slot, an APRS packet, VOX, and text another program or link is sending. In A-CALL's pause between two calls the button says "Hold to transmit": press Esc to end it. With VOX on, a Stop while the radio transmits, or just after VOX sent, locks VOX until you turn it off and on again. A Stop can't end the radio's own PTT or a CW beacon that wasn't started from the app. If the radio stays keyed, the page says "Still keyed: stop it at the radio": stop it there. <!-- TX -->
 
-Not released yet: a Stop that ends or cancels something, by the button or Esc, also switches the APRS beacon off, so it doesn't transmit by itself afterwards. The page says how often it was on ("APRS beacon off, it was every 10 minutes"): set it again in Settings when you want it. Esc with nothing sending, waiting or keyed leaves the beacon as it is. Every Stop, Esc too, switches JS8's automatic replies off. Without control the page can't switch the beacon off, and says that it is still on. A Stop also works on a send the radio took more than a second to answer. <!-- TX -->
+From test.14, a Stop that ends or cancels something, by the button or Esc, also switches the APRS beacon off, so it doesn't transmit by itself afterwards. The page says how often it was on ("APRS beacon off, it was every 10 minutes"): set it again in Settings when you want it. Esc with nothing sending, waiting or keyed leaves the beacon as it is. Every Stop, Esc too, switches JS8's automatic replies off. Without control the page can't switch the beacon off, and says that it is still on. A Stop also works on a send the radio took more than a second to answer. <!-- TX -->
 
 Gap: which pages were checked on a real radio, beyond connecting, control, settings read and the update, is not in the sources.
 
@@ -96,11 +101,9 @@ Gap: which pages were checked on a real radio, beyond connecting, control, setti
 
 <!-- source: web/README.md -->
 
-## Coming
+## Earlier changes
 
-Not in test.13, and in the code for the next build:
-
-- The receive audio pausing while the app backs up the radio's flash, and a program too small for a receive-audio frame being refused (#96).
+New in test.14: a program too small for a receive-audio frame is refused (#96).
 
 New in test.13: the app reconnects by itself when you plug the radio back in (#95), and the front panel answers the main button only, drawn from a table by model and variant (#99, #81).
 

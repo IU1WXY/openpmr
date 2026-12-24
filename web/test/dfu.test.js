@@ -193,13 +193,15 @@ test('a bad image is refused before anything is erased, with make-update.py\'s r
     [image(0x08140000 - 0x08020000 + 1), /past sector 9/],
   ];
   for (const [img, why] of cases) {
-    assert.match(D.checkImage(img).errs.join(';'), why);
+    assert.match(D.checkImage(img, 0x08140000).errs.join(';'), why);   // layout-11-2: the ROM updater path's end, sector 9
     const rom = new MockRom();
     const dfu = await connect(rom);
     await dfu.takeBackup();
     await assert.rejects(dfu.write(img), e => why.test(e.message) && e.phase === 'none' && /Nothing on the radio/.test(e.state));
     assert.equal(ops(rom, 'erase').length, 0);
   }
+  const unk = image(4096); unk.set(Buffer.from('PMR171 UNKNOWN BOARD TEST IMAGE'), 2001);   // test row A9's image
+  assert.deepEqual(D.checkImage(unk).errs, ['this is the unknown-board test image: receive only on every radio, never a release']);
   const ok = D.checkImage(image(1000));
   assert.ok(ok.ok); assert.equal(ok.padded.length, 1024); assert.equal(ok.padded[1000], 0xFF);
   assert.equal(D.checkImage(image(0x08140000 - 0x08020000)).ok, true);
@@ -708,6 +710,14 @@ test('flow: the steps come in order, one main button each', () => {
   assert.equal(at({ done: true }).step, 'done'); assert.equal(at({ done: true }).main, null);
 });
 
+test('layout-11: a file past sector 9 is turned away before the radio restarts into this updater, and before the write', () => {
+  const fw = n => ({ fw: { ok: true, label: 'big', img: new Uint8Array(n) } }), nine = D.APP_END - D.APP_BASE;
+  assert.equal(at(fw(nine)).ask.disabled, false);
+  assert.match(at(fw(nine + 32)).ask.why, /too big for this updater/);
+  assert.equal(at(Object.assign({ serialOpen: false, dfu: backedUp }, fw(nine))).write.disabled, false);
+  assert.match(at(Object.assign({ serialOpen: false, dfu: backedUp }, fw(nine + 32))).write.why, /too big for this updater/);
+});
+
 test('flow: no step before the one it needs; every shut button says why, in plain words', () => {
   const vs = { start: at({}), noLink: at({ serialOpen: false, linked: false }), noControl: at({ linked: false }), asked: at({ asked: true }),
     connect: at({ asked: true, serialOpen: false }), backup: at({ serialOpen: false, dfu: connected }),
@@ -786,7 +796,7 @@ test('flow: no updater known: the search gives up at its cap; leaving without wr
 
 test('flow: a write that didn\'t finish: the kept backup stands in, no new backup, no leaving, and writing again clears it', async () => {
   const rom = updater(), store = D.memoryStore();
-  const b = image(D.APP_END - D.APP_BASE);
+  const b = image(D.APP_END - D.APP_BASE).fill(0xFF, D.APP_END - D.APP_BASE - 32);   // layout-11: data to the very end reads as cut off
   const id = await store.add(Object.assign({ time: 1, name: 'b.bin', bytes: b, serial: null }, D.backupVerdict(b)));
   await store.setMark({ time: 2, serial: null, backup: id });
   const f = flowWith(fakeUsb([rom]), store);

@@ -30,14 +30,17 @@ void su_handoff_fill(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t
 /* UPDATE_GET's hash of size bytes from FW_APP_BASE. at() gives len readable bytes at an offset. */
 typedef const uint8_t *(*su_at_fn)(void *ctx, uint32_t offset, uint32_t len);
 typedef struct { fw_sha256_t s; uint32_t size, done; uint8_t busy; } su_hash_t;
-/* UPDATE_GET's held bits from the running app: bit n (1-9) set when sector n isn't all 0xFF. sector1
+/* The last sector the running app may read out or call held: 9, or the one of 10 and 11 its image ends in (end: the first
+ * address past it). Past the image an older build's settings and key slots may be there, some of it unreadable (ECC). */
+uint32_t su_last(uint32_t end);
+/* UPDATE_GET's held bits from the running app: bit n (1 to last, 9 to 11: su_last) set when sector n isn't all 0xFF. sector1
  * points at sector 1, the others follow at sector_size steps (FW_SECTOR_SIZE on the radio). */
-uint16_t su_held(const uint8_t *sector1, uint32_t sector_size);
+uint16_t su_held(const uint8_t *sector1, uint32_t sector_size, uint32_t last);
 
 /* The confirm's Yes on the serial update, after the floor (docs/serial-update.md §1; radio-296-2 row 5: a frequency
  * set 80 s before an update was lost). An OpenPMR image: save once (the power-off save: the settings, a waiting
  * channel save and erase), then handoff, which starts the writer, whose first erase is the update's first; the writer
- * erases sectors 1-9 only, so what save wrote stays. Stock mode (stock nonzero) skips the save: the stock
+ * erases sectors 1-11 only, so what save wrote stays. Stock mode (stock nonzero) skips the save: the stock
  * doesn't read the store (sectors 12-13), which stays as last saved. A failed save doesn't stop the update: save returns nothing, and the store then holds
  * what it held before the save; saved hears how it went (the screen shows it). ready first: zero when this image
  * carries no writer, so the handoff can't go: nothing is saved or handed off (the update refused). */
@@ -49,7 +52,7 @@ typedef struct {
     void *ctx;
 } su_yes_hooks_t;
 void su_yes(int stock, const su_yes_hooks_t *k);
-int su_hash_start(su_hash_t *h, uint32_t size);   /* 0, or -1 for a size past sector 9 (nothing starts) */
+int su_hash_start(su_hash_t *h, uint32_t size);   /* 0, or -1 for a size past sector 11 (nothing starts) */
 /* Up to budget bytes: 1 when done (out holds the hash, busy cleared), 0 more to do, -1 none running. */
 int su_hash_step(su_hash_t *h, su_at_fn at, void *ctx, uint32_t budget, uint8_t out[32]);
 

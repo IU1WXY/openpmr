@@ -3,11 +3,11 @@ OUTPUT_FORMAT ("elf32-littlearm", "elf32-bigarm", "elf32-littlearm")
 MEMORY
 {
 	/* PMR-171: the stock bootloader (sector 0) jumps to 0x08020000; the app may use
-	   sectors 1-9 only. 10-13 hold the config store, 14-15 the unit's calibration.
-	   rom: sectors 1-7 (bank 1), code and the rest. rom2: sectors 8-9 (bank 2), the large
+	   sectors 1-11 only (layout-11). 12-13 hold the store, 14-15 the unit's calibration.
+	   rom: sectors 1-7 (bank 1), code and the rest. rom2: sectors 8-11 (bank 2), the large
 	   read-only tables in .bank2_ro and the main-loop-only code in .bank2_text (below). */
 	rom  (rx)  : ORIGIN = 0x08020000, LENGTH = 896k
-	rom2 (rx)  : ORIGIN = 0x08100000, LENGTH = 256k
+	rom2 (rx)  : ORIGIN = 0x08100000, LENGTH = 512k
 	ram  (rwx) : ORIGIN = 0x24000000, LENGTH = 512k
 	sram1 (rw)  : ORIGIN = 0x30000000, LENGTH = 32k
 	fxarena (rw) : ORIGIN = 0x30008000, LENGTH = 256k  /* SRAM1 from 32k, SRAM2, SRAM3: the mode arena alone */
@@ -62,10 +62,10 @@ SECTIONS
 	__exidx_end = .;
 	__etext = .;
 
-	/* Flash sectors 8-9 (bank 2): large read-only tables marked .bank2_ro (the JS8 word list,
+	/* Flash sectors 8-11 (bank 2): large read-only tables marked .bank2_ro (the JS8 word list,
 	   firmware/js8/js8_tables.h JS8_BANK2), then main-loop-only code in .bank2_text
-	   (firmware/include/bank2.h BANK2_CODE). Bank 2 also holds the stores (sectors 10-13,
-	   not cacheable; 8-9 are cacheable and executable: MPU_Config); a bank-2 erase or program
+	   (firmware/include/bank2.h BANK2_CODE). Bank 2 also holds the store (sectors 12-13,
+	   not cacheable; 8-11 are cacheable and executable: MPU_Config); a bank-2 erase or program
 	   stalls every read and fetch of bank 2 until it ends. Rule: data and code here are read
 	   and run only from the main loop, never from an interrupt, and so never while the store
 	   erases or programs, which also runs only in the main loop. tools/check-pmr171-layout.sh
@@ -84,6 +84,7 @@ SECTIONS
 		*(.bank2_text*)
 		. = ALIGN(4);
 	} > rom2
+	_ebank2 = ADDR(.bank2_text) + SIZEOF(.bank2_text);   /* the image's end in bank 2: past it, sectors 10-11 may hold old settings */
 	
 	/* _sidata is where the startup code copies .data from: .data's own load address in bank 1,
 	   not the location counter, which after .bank2_ro points past the end of sector 8.

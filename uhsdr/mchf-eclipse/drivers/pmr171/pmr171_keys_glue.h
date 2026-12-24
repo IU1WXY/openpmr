@@ -14,7 +14,9 @@ void Pmr171Keys_Drop(void);   /* page-roll: after a stop: what is down or was le
 uint32_t Pmr171Keys_Scan(uint32_t *raw);
 uint32_t Pmr171Keys_Physical(void);   /* the last scan's panel keys, without the link's and the PTT key */
 _Bool Pmr171Keys_AnyDown(void);       /* the same with the PTT key: the start-up screen's "any key" */
-int Pmr171Keys_FromPanel(uint8_t code); /* the key's latest press was the panel's (marked as it began) */
+/* the key's latest press was the panel's (marked as it began). A USB keyboard's arrows count as the panel's, but not its
+ * RIGHT: that one says yes, and every question that asks here takes a yes from the radio's own key only */
+int Pmr171Keys_FromPanel(uint8_t code);
 int Pmr171Keys_Began(uint8_t code, uint32_t *ms); /* when the key's latest press began; 0 when none is on record */
 /* The main tuning encoder: set up PD4/PD5 and EXTI 4; the edge handler; the count
  * UHSDR reads in place of its dial timer's (0 to ENCODER_RANGE, wrapping). */
@@ -27,6 +29,7 @@ void Pmr171Keys_DialDone(int lo_written); /* dial-own: after the dial's read; ti
 #define PMR171_LINK_BUSY 1u   /* a link key down, or its event not yet given (a release's debounce, a double's wait) */
 #define PMR171_LINK_LONG 2u   /* the link's held key has given its long */
 uint8_t  Pmr171Keys_LinkScan(void);
+int      Pmr171Keys_TuneHeld(void);   /* tune-outside: 1 while the radio's own TUNE is held down */
 int32_t  Pmr171Keys_LinkSteps(void);       /* link-keys: the link's turns for the dial, taken */
 int32_t  Pmr171Keys_LinkStepsLeft(void);   /* and not yet taken */
 

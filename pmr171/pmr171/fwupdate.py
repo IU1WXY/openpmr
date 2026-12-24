@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026  PMR-171 open-firmware project
-"""The serial update from the command line: back up sectors 1-9, write an image through the radio's writer, read the
+"""The serial update from the command line: back up its sectors, write an image through the radio's writer, read the
 update state (docs/serial-update.md). It follows the app's rules in web/serial-update.js and web/fwimage.js: the same
 image checks, the window of chunks, the resends at the ACK's next offset, the resume after a lost link and the check
 after the restart. No clock or port of its own: both come in, so the tests drive it with a fake radio."""
@@ -11,18 +11,22 @@ import struct
 import time
 
 from .oproto import (T, Err, Decoder, OprotoError, encode, decode_payload, CAP_UPDATE, UPD_READ_MAX, UPD_CHUNK_MIN,
-                     UPD_STATES, PAYLOAD_MAX, CAP_CHS2, CAP2_STORE)
+                     UPD_STATES, PAYLOAD_MAX, CAP_CHS2, CAP_UPD11, CAP2_STORE)
 
 FLASH, SECTOR = 0x08000000, 0x20000
 APP_BASE, APP_END = 0x08020000, 0x08140000          # sectors 1-9
+APP_END_11 = 0x08180000                              # sectors 1-11: a radio that reports bit 31 (layout-11-2)
 FLASH_WORD = 32
 SP_LOW, SP_HIGH = 0x24000000, 0x24100000             # the bootloader's stack check, strictly inside
 BOOT_MAX = 0x1E0000
+UNKNOWN_MARK = b"PMR171 UNKNOWN BOARD TEST IMAGE"    # tools/make-update.py's: a test image, never sent
 ALL = 0x3FE                                          # UPDATE_STATE held: bit n is sector n
+ALL_11 = 0xFFE                                       # the same over sectors 1-11
 CHUNK, WINDOW, TRIES, UPDATER = 992, {"usb": 16, "bluetooth": 4}, 5, "updater"
 IDLE, CONFIRM, REFUSED, ERASING, RECEIVING, CHECKING, VECTORS, DONE, FAILED, WAITING = range(10)
 WRITER = {ERASING, RECEIVING, CHECKING, VECTORS, DONE, FAILED, WAITING}
 
+BAD_IMAGE = 6   # UPDATE_STATE's reason: the image checks
 NOT_SAVED = 9   # UPDATE_STATE's reason with the confirm's state: the save before the writer failed
 REASON = {
     1: "it is transmitting. Stop transmitting, then try again",
@@ -60,7 +64,18 @@ def state_words(st: dict) -> str:
     return "The radio is " + UPD_STATES[st["state"]] + "."
 
 
-def check_image(data: bytes) -> tuple:
+def part_only(b: bytes) -> str:
+    """Why a copy of sectors 1-9 or 1-11 holds only the first part of a firmware past sector 9, as fwimage.js partOnly: its
+    sector 9 is full to the end, and sector 10 isn't in it or is blank. "" for any other file."""
+    nine, wide = APP_END - APP_BASE, len(b) == APP_END_11 - APP_BASE
+    if (len(b) != nine and not wide) or not b[nine - FLASH_WORD:nine].strip(b"\xff"):
+        return ""
+    if not wide:
+        return "the firmware goes on past sector 9, so this is only part of it"
+    return "" if b[nine:].strip(b"\xff") else "the firmware goes on past sector 9, and the radio gave sectors 10-11 as blank"
+
+
+def check_image(data: bytes, end: int = APP_END_11) -> tuple:
     """(ok, padded image, errors, info), as fwimage.js checkImage: padded to a flash word, a blank tail cut."""
     img = bytes(data)
     errs, info = [], {"size": len(img)}
@@ -72,6 +87,8 @@ def check_image(data: bytes) -> tuple:
     used = len(padded.rstrip(b"\xff"))
     keep = min(len(padded), max(SECTOR, -(-used // SECTOR) * SECTOR))
     info["blank_tail"] = len(padded) - keep
+    if UNKNOWN_MARK in img:
+        errs.append("this is the unknown-board test image: receive only on every radio, never a release")
     if not SP_LOW < sp < SP_HIGH:
         errs.append(f"stack pointer 0x{sp:08X} outside 0x{SP_LOW:08X}-0x{SP_HIGH:08X}")
     top = APP_BASE + min(len(img), keep)
@@ -79,8 +96,9 @@ def check_image(data: bytes) -> tuple:
         errs.append(f"reset vector 0x{reset:08X} is not a Thumb address")
     elif not APP_BASE <= (reset & ~1) < top:
         errs.append(f"reset vector 0x{reset:08X} outside the image (0x{APP_BASE:08X}-0x{top:08X})")
-    if APP_BASE + len(padded) > APP_END or len(padded) > BOOT_MAX:
-        errs.append(f"image of {len(padded)} bytes ends at 0x{APP_BASE + len(padded):08X}, past sector 9 (0x{APP_END:08X})")
+    if APP_BASE + len(padded) > end or len(padded) > BOOT_MAX:
+        errs.append(f"image of {len(padded)} bytes ends at 0x{APP_BASE + len(padded):08X}, "
+                    f"past sector {(end - FLASH) // SECTOR - 1} (0x{end:08X})")
     info["last_sector"] = (APP_BASE + max(keep, 1) - 1 - FLASH) // SECTOR
     return not errs, padded[:keep], errs, info
 
@@ -135,17 +153,43 @@ def store_ask(img: bytes, chs2: bool | str) -> str:
         return (
             "This firmware is older than the way OpenPMR now keeps its settings and channels, and this radio's store isn't open: "
             "it is closed or damaged, or the radio is in its updater. The older firmware may start with the settings and keys from "
-            "the day the radio got the new store; then a TX lock set since is off. It may also erase the settings, keys and channels "
+            "the day the radio got the new store, so check TX lock after it. It may also erase the settings, keys and channels "
             "saved since that day. To be safe, stop here, switch the radio off and on, and connect again: once its store is open, "
             "an older version erases nothing.")
     return ("This firmware is older than the way this radio now keeps its settings and channels. It starts with the settings "
-            "and keys from the day the radio got the new store, so a TX lock set since then is off. It shows the channels from "
+            "and keys from the day the radio got the new store, or with default settings and no keys if a bigger firmware has been "
+            "on the radio since, so check TX lock after it. It shows the channels from "
             "that day, or none, and can't save any. Nothing is erased: today's settings, keys and channels stay on the radio, "
             "and the next update to a newer version brings them back. What you change on the older version is dropped then.")
 
 
 def held_sectors(held: int) -> list:
-    return [n for n in range(1, 10) if held & (1 << n)]
+    return [n for n in range(1, 12) if held & (1 << n)]
+
+
+def past_9(size: int) -> bool:
+    """The image reaches sector 10, where releases to 1.0-beta1-test.13 kept the settings and keys."""
+    return APP_BASE + size > APP_END
+
+
+def radio_refusal(img: bytes, radio: dict) -> str:
+    """Why this checked image can't go on this radio, or "" (layout-11): past sector 9 only with bit 31 (its writer takes
+    sectors 1-11) and bit 30 (its settings have moved out of 10-11). The updater has no bit 30: it looks for itself."""
+    caps = radio.get("caps", 0)
+    if not past_9(len(img)):
+        return ""
+    if not caps & CAP_UPD11:
+        return ("This firmware is too big for the one on the radio to write. "
+                "Put a release on the radio first that can write bigger ones (the release notes name it), start it once, then write this one")
+    if radio.get("release") != UPDATER and not caps & CAP_CHS2:
+        return ("This firmware goes where the radio may still keep its settings and keys: its new settings store isn't in use. "
+                "Switch the radio off and on, then connect again. "
+                "If its screen still says the store is closed, damaged or not moved, use Reset store in its settings first")
+    return ""
+
+
+KEPT = ("The radio said no: the radio still keeps settings and keys from 1.0-beta1-test.13 or older where this firmware goes. "
+        "Put a smaller release on it first (the release notes name it), start it once, then write this one.")
 
 
 ASK_ON_RADIO = ("On the radio: press ▶ (RIGHT) to let this computer control it, or ◀ (LEFT) to say no. "
@@ -330,19 +374,24 @@ class Updater:
         self.check_cap(link)
         return link.radio, self.state(link, size)
 
-    # ---- back up: sectors 1-9 over FLASH_READ, the blank ones skipped and left 0xFF ----
+    # ---- back up: sectors 1-9 (1-11 with bit 31) over FLASH_READ, the blank ones skipped and left 0xFF ----
     def backup(self) -> tuple:
         link = self.link or self.connect()
-        held = (self.state(link)["held"] & ALL if self.check_cap(link) else ALL) or ALL   # none held from an app: all
+        wide = bool(link.radio.get("caps", 0) & CAP_UPD11)   # layout-11-2: sectors 1-11 from a radio with bit 31
+        mask = ALL_11 if wide else ALL
+        held = (self.state(link)["held"] & mask if self.check_cap(link) else mask) or mask   # none held from an app: all
         if link.release == UPDATER:
             raise UpdateError("The radio's writer is running, so its flash is part-written: no backup now.", "refused")
         most = min(UPD_READ_MAX, link.radio.get("max_payload", PAYLOAD_MAX) - 4)
-        buf = bytearray(b"\xff" * (APP_END - APP_BASE))
+        buf = bytearray(b"\xff" * ((APP_END_11 if wide else APP_END) - APP_BASE))
         for n in held_sectors(held):
             for off in range((n - 1) * SECTOR, n * SECTOR, most):
                 ln = min(most, n * SECTOR - off)
                 buf[off:off + ln] = self.read(link, off, ln)
-        return bytes(buf), held_sectors(held)
+        secs, nine = held_sectors(held), APP_END - APP_BASE
+        if not buf[nine:].strip(b"\xff"):                    # nothing in 10-11: the size every release reads
+            buf, secs = buf[:nine], [n for n in secs if n <= 9]
+        return bytes(buf), secs
 
     def read(self, link: Link, offset: int, length: int) -> bytes:
         for t in range(1, 4):
@@ -365,6 +414,9 @@ class Updater:
 
     def prepare(self, image: bytes, release: str | None = None) -> dict:
         ok, img, errs, _ = check_image(image)
+        part = part_only(bytes(image)) if ok else ""         # a copy may hold only part of a firmware
+        if part:
+            ok, errs = False, [part]
         if not ok:
             raise UpdateError("This firmware can't be written: " + "; ".join(errs) + ".", "refused")
         self.job = {"image": img, "sha": hashlib.sha256(img).digest(), "size": len(img), "release": release}
@@ -416,6 +468,9 @@ class Updater:
     def begin(self, link: Link) -> None:
         self.check_model(link)
         j = self.job
+        why = radio_refusal(j["image"], link.radio)
+        if why:
+            raise UpdateError(why + ". Nothing was written.", "refused")
         try:
             st = link.request(T.UPDATE_BEGIN, {"size": j["size"], "sha256": j["sha"], "model": 0xFF, "variant": 0xFF,
                                                "chunk": self.chunk(link), "first": j["image"][:32]}, {T.UPDATE_STATE})
@@ -423,6 +478,8 @@ class Updater:
             raise UpdateError(f"The radio didn't take the update: {e}.", "refused") from None
         self.need_begin = False
         self.confirm_end = self.clock.now() + self.confirm_s
+        if st["state"] == REFUSED and st["reason"] == BAD_IMAGE and past_9(j["size"]):
+            raise UpdateError(KEPT, "refused")        # check_image passed, so it is the radio's look at sectors 10-11
         if st["state"] in (REFUSED, IDLE):
             raise UpdateError(state_words(st), "refused")
 

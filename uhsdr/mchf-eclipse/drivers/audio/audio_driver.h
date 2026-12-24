@@ -161,6 +161,7 @@ typedef struct
 {
     float       sql_avg;         // averaged squelch level (for FM)
     bool        squelched;       // TRUE if FM receiver audio is to be squelched
+    bool        carrier;         // TRUE while the noise reading is that of a signal, whatever the squelch is set to: it follows FM_SQUELCH_DEFAULT
 
     float       subaudible_tone_gen_freq;    // frequency, in Hz, of currently-selected subaudible tone for generation
     soft_dds_t  subaudible_tone_dds;

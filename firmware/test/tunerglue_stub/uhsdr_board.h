@@ -24,6 +24,9 @@ bool Board_DitLinePressed(void);
  * PB1 and PA9), which the board header brings in through the HAL: declared only, never written here */
 typedef struct { volatile uint32_t ODR; } GPIO_TypeDef;
 uint32_t HAL_GetTick(void);
+typedef struct { float fwd_pwr, vswr_dampened; } SWRMeter;   /* radio_management.h's, what the glue reads */
+extern SWRMeter swrm;
+void Board_SetPaBiasValue(uint16_t v);
 static inline uint32_t __get_PRIMASK(void) { return 0; }
 static inline void __set_PRIMASK(uint32_t x) { (void)x; }
 static inline void __disable_irq(void) { }

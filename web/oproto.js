@@ -85,7 +85,7 @@
     'FT4', 'Olivia', 'NavTex', 'DSC', 'Feld Hell', 'APRS', 'SSTV', 'WeFax'];
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
-    CRYPT: 1 << 19, HOP: 1 << 20, VFO: 1 << 21, SCAN: 1 << 22, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29, CHS2: 1 << 30 };
+    CRYPT: 1 << 19, HOP: 1 << 20, VFO: 1 << 21, SCAN: 1 << 22, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29, CHS2: 1 << 30, UPD11: 2 ** 31 };
   const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
@@ -302,7 +302,7 @@
 
   // The serial update (1.5, cap bit 28; docs/serial-update.md §4). Offsets count from 0x08020000 (sector 1). Each
   // payload has an exact length, so a short or long one is refused, as firmware/oproto and pmr171/oproto.py do.
-  const UPD_BASE = 0x08020000, UPD_END = 0x120000, UPD_ALIGN = 32, UPD_CHUNK_MIN = 32, UPD_CHUNK_MAX = 992;
+  const UPD_BASE = 0x08020000, UPD_END = 0x160000, UPD_ALIGN = 32, UPD_CHUNK_MIN = 32, UPD_CHUNK_MAX = 992;
   const UPD_READ_MAX = PAYLOAD_MAX - 4, UPD_BEGIN_LEN = 72, UPD_STATE_LEN = 46;
   const UPD_STATES = ['idle', 'confirm up', 'refused', 'erasing', 'receiving', 'checking', 'vectors', 'done', 'failed', 'waiting'];
   const UPD_REASONS = ['none', 'transmitting', 'a TX request waits', 'battery under the warning level',
@@ -322,7 +322,7 @@
     const dv = new DataView(p.buffer, p.byteOffset, p.byteLength), name = NAMES[type], u32 = at => dv.getUint32(at, true);
     const length = ok => { if (!ok) throw new OprotoError(Err.BAD_LENGTH, name + ': ' + p.length + ' bytes'); };
     const value = (ok, what) => { if (!ok) throw new OprotoError(Err.BAD_VALUE, name + ': ' + what); };
-    const span = (off, n) => value(off <= UPD_END && n <= UPD_END - off, n + ' bytes at 0x' + off.toString(16) + ' leave sectors 1-9');
+    const span = (off, n) => value(off <= UPD_END && n <= UPD_END - off, n + ' bytes at 0x' + off.toString(16) + ' leave sectors 1-11');
     switch (type) {
       case T.UPDATE_BEGIN: {
         length(p.length === UPD_BEGIN_LEN);
@@ -799,6 +799,7 @@
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
     if (type === T.STATE && p.length >= size + 7) { out.step_top = p[size + 5]; out.step_fm_top = p[size + 6]; } // steps-30-fix: after RIT and XIT
+    if (type === T.STATE && p.length >= size + 5) { out.rit_hz = dv.getInt16(size + 1, true); out.xit_hz = dv.getInt16(size + 3, true); } // vfo-keep: an older radio leaves them out when both are 0
     if (type === T.STATE && p.length > size) out.power_step = p[size]; // 1.6 (power-steps): the step 1-30 (1-25 before steps-30), only from a radio in steps
     if (type === T.PONG && p.length > size) { // 1.2: the link's drop counts, all four or none
       if (p.length < size + 16) throw new OprotoError(Err.BAD_LENGTH, 'PONG: ' + p.length + ' bytes, ' + size + ' or ' + (size + 16));

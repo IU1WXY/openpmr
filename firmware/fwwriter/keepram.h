@@ -32,7 +32,8 @@
     X(KYM,   0x2001FF20u, 3u, KEPT)   /* pmr171_fault.c: a transmission was running (#353) */ \
     X(VXM,   0x2001FF30u, 3u, KEPT)   /* pmr171_fault.c: VOX locked until it is turned off (#353) */ \
     X(START, 0x2001FF40u, 5u, KEPT)   /* startcount.h: the starts in a row that ended in a crash */ \
-    X(STORE, 0x2001FF60u, 3u, KEPT)   /* pmr171_fault.c: the store's own code running, and the faults inside it (#6) */
+    X(STORE, 0x2001FF60u, 3u, KEPT)   /* pmr171_fault.c: the store's own code running, and the faults inside it (#6) */ \
+    X(NOKEYS, 0x2001FF70u, 3u, KEPT)   /* pmr171_fault.c: Reset store ran: the restart's move leaves the old key slots (#414) */
 
 /* KEEPRAM_FAULT, KEEPRAM_START, ...: the addresses. */
 #define KEEPRAM_NAME(n, at, words, kind) KEEPRAM_##n = (at),

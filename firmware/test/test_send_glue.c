@@ -31,7 +31,20 @@ static int peak __attribute__((unused));   /* the TX audio's peak while TX is on
 
 volatile uint32_t pmr171_txpr_trip_count, pmr171_txr_count;   /* trip-beacons: the protection's trips and the refusals noted */
 volatile uint8_t pmr171_txpr_trip_last, pmr171_txr_last;
-uint32_t HAL_GetTick(void) { return now_ms; }
+/* the RTC, when ts.rtc_present says it runs: now_ms is UTC; rtc_n counts the seconds seen, as the glue does (midnight.h) */
+static uint32_t rtc_n;
+static uint64_t tick_hi;                  /* 2^32 once now_ms, the tick, has started again (midnight.h's test_tick_wrap) */
+static uint64_t true_ms(void) { return tick_hi + now_ms; }
+uint32_t HAL_GetTick(void)
+{
+    static uint32_t last = UINT32_MAX;
+    const uint32_t s = (uint32_t)(true_ms() / 1000u % 86400u), h = s / 3600u, m = s / 60u % 60u, c = s % 60u;
+    if (!ts.rtc_present) return now_ms;
+    if (last != UINT32_MAX && s != last) rtc_n++;
+    last = s;
+    stub_reg.TR = (h / 10u) << 20 | (h % 10u) << 16 | (m / 10u) << 12 | (m % 10u) << 8 | (c / 10u) << 4 | c % 10u;
+    return now_ms;
+}
 /* fix-366-3: a flash erase held the main loop for ms: the requests asked before its end are dropped, and for `settle` ms
  * more none is taken (radio_management.c's TxStale and TxWait; test_stopkeys has their own text) */
 static uint32_t erases, settle_t0, settle;
@@ -62,7 +75,16 @@ static bool link_stuck;     /* a link that is open but takes no JS8_MSG */
 static int msg_pushes;
 int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_FT8_LIST) return air_list(m); if (m->type == OP_JS8_MSG && link_stuck) return 0; if (m->type == OP_JS8_MSG) { msg_pushes++; memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
-int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
+static int gps_utc;                       /* GPS has the time: now_ms is UTC (midnight.h) */
+static uint32_t gps_back;                 /* and it is this far behind */
+int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at)
+{
+    if (!gps_utc) return 0;
+    const uint32_t age = tick_hi || now_ms > 0xF0000000u ? (uint32_t)(true_ms() % 1000u) : 0u;   /* once a second there, as a real one */
+    *utc_ms = (uint32_t)((true_ms() - age - gps_back) % 86400000u);
+    *at = now_ms - age;
+    return 1;
+}
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
 int Pmr171Vox_Holding(void) { return 0; }
 static int keyer_hold;
@@ -126,6 +148,7 @@ static void pass(int ms)
             for (int i = 0; i < 480; i++) if (abs(a[i].l) > peak) peak = abs(a[i].l);
 #endif
         now_ms += 10;
+        if (now_ms < 10u) tick_hi += (uint64_t)1 << 32;
     }
 }
 
@@ -1399,6 +1422,7 @@ static void test_js8_heard_slots(void)
 }
 #endif
 
+#include "midnight.h"
 int main(void)
 {
 #ifndef PMR171_RX_ONLY
@@ -1461,6 +1485,7 @@ int main(void)
 #ifndef PMR171_RX_ONLY
     test_ft8_busy();
 #endif
+    test_midnight();                                    /* last: from here on the RTC is the clock */
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY
            "_rx",
@@ -1471,13 +1496,8 @@ int main(void)
     return fails != 0;
 }
 
-/* WSPR (pmr171_wspr_glue.c, id 523's mode 7): not opened in these tests */
-#include "pmr171_wspr_glue.h"
-bool Pmr171Wspr_Open(struct arena *a, uint32_t rate) { (void)a; (void)rate; return false; }
-void Pmr171Wspr_Close(void) {}
-bool Pmr171Wspr_IsOpen(void) { return false; }
-void Pmr171Wspr_Feed(const float *x, uint32_t n, int64_t utc_ms) { (void)x; (void)n; (void)utc_ms; }
-void Pmr171Wspr_Run(bool tx) { (void)tx; }
+/* WSPR (id 523's mode 7) is the real pmr171_wspr_glue.c, for midnight.h */
+uint32_t SystemCoreClock = 400000000u;
 
 #ifdef USE_FREEDV
 /* flash-700d: FreeDV 700D's turn at the arena (pmr171_fdv700.c's rules; test_fdv700.c has the real one) */

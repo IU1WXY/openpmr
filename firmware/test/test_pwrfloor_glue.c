@@ -73,7 +73,6 @@ static const pa_power_levels_info_t pmr171_step_levelsInfo = { step_levels, PMR1
 static const pa_power_levels_info_t *RadioManagement_PowerLevels(void) { return &pmr171_step_levelsInfo; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS - 1u; }
 static uint8_t pmr171_step_now, pmr171_cap_now;
-static uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { return pwrtab_am_hold_step(pmr171_pwr_w, am); }
 static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st, int fm) { return eepromcal_step_in_effect(st, EEPROMCAL_MODEL_PMR171, pmr171_txcal.range, pmr171_board.a, fm); }
 static bool RadioManagement_SetBandPowerFactor(const BandInfo *b, int32_t p)   /* its PMR-171 HF line */
 {

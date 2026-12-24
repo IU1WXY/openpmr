@@ -314,6 +314,7 @@ float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.
 int sim_store_closed, sim_store_resets, sim_restarts;   /* sim_store_closed: Reset store's offer, 1-5 (store-next-7) */
 int Pmr171Chan_Closed(void) { return sim_store_closed == 1 || sim_store_closed >= 4; }   /* as the glue: 2 and 3 are open stores */
 int Pmr171Chan_ResetOffer(void) { return sim_store_closed; }   /* store-asks 3 */
+uint32_t Pmr171Flash_ImageEnd(void) { return 0x08130000u; }   /* layout-11: the image ends in sector 9 */
 int Pmr171Chan_IsChs2(void) { return 1; }   /* store-v3-2: HELLO_ACK bit 30 */
 int Pmr171Chan_NewStore(void) { return 1; }   /* store-next-7: its second word's bit 4 */
 int Pmr171Chan_ResetStore(void) { if (!sim_store_closed) return 0; sim_store_resets++; return 1; }
@@ -433,7 +434,6 @@ const char *Pmr171EepromCal_PwrWNote(uint32_t hz) { (void)hz; return NULL; }   /
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n) { (void)dw; (void)buf; (void)n; return NULL; }   /* pwr-hold-20: taken */
 int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }   /* tuner-floor: power in steps here */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor) { (void)hz; (void)floor; return 0; }
-uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { return am; }   /* pwr-hold-20: as pwrtab_am_hold_step with power in watts off */
 
 /* The MODE key sets FT8, JS8 or WSPR (id 523) through the FT8 glue, which panelsim doesn't build: the
  * glue's own store, so a pick from the mode list turns the decoder off here as on the radio. */
@@ -571,6 +571,7 @@ static int sim_fu_went;   /* notices that went ahead (no restart here) */
 int sim_fu_up(void) { return sim_fu.up; }
 int sim_fu_gone(void) { return sim_fu_went; }
 int Pmr171Update_Up(void) { return fu_local_only(&sim_fu); }   /* a link's keys refused while it is up */
+int Pmr171Update_NoticeUp(void) { return sim_fu.up && sim_fu.notice; }
 /* The serial update's BEGIN as the glue runs it with every check passing: the same question, its own lines. */
 void sim_su_begin(void)
 {
@@ -769,6 +770,7 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
 { (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
 void Pmr171CwText_Cancel(void) { }
 int Pmr171CwText_Busy(void) { return 0; }
+int Pmr171CwText_InQueue(void) { return 0; }
 void Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }   /* fix-368-3: no PTT in a scene */
 /* page-roll: RadioManagement_TxStale: no flash erase holds a scene up, so nothing is dropped */
 uint32_t Pmr171Flash_Erases(void) { return 0u; }
@@ -814,3 +816,6 @@ void Pmr171Cat_CalDrop(const volatile void *cell) { (void)cell; }   /* cat-cal-f
 void Pmr171Cat_SetSplit(int on) { (void)on; }   /* dead-keys: the SPLIT key calls it (pmr171_cat_glue.c); a no-op here, no scene presses SPLIT */
 
 uint16_t pmr171_meter_scale = 100;   /* tx-meter */
+/* usb-kbd: no USB keyboard in a scene; the usbkbd run has the real one (kbd.c) */
+#include "pmr171_usbkbd_glue.h"
+const char *Pmr171UsbKbd_Poll(void) { return NULL; }

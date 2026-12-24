@@ -29,7 +29,8 @@ void Pmr171Afx_TxEq(float32_t *buf, unsigned n);
  * change, from the main loop; its block in the interrupt, after the TX EQ
  * and before UHSDR's ALC.  While it is on, UHSDR's own compression level is
  * held at 0, its gentlest (post-filter gain 1, the slowest ALC decay), so the
- * ALC is the last-ditch limiter only; while it is off, nothing changes. */
+ * ALC is the last-ditch limiter only; with ours off, UHSDR's OFF is held at 0
+ * too (am-level-2). */
 void Pmr171Afx_SetComp(void);
 void Pmr171Afx_TxComp(float32_t *buf, unsigned n);
 int16_t Pmr171Afx_UhsdrCompLevel(int16_t level);
