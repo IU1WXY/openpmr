@@ -3077,7 +3077,7 @@ def x_set(ctx, hz, step, new_band, mode="FM"):
         ctx.rig("F", hz, "M", mode, 0)
         o = ctx.rig("f", "m")
         for what, want, got in (("frequency, Hamlib f", hz, int(o[0])), ("mode, Hamlib m", mode, o[1])):
-            if not ctx.rec("rig", what, want, got, want == got):
+            if not ctx.rec("rig", what, want, got, want == got or (want, got) == ("CW", "CWR")):   # CW has no side: the radio names it CWR (cat_dispatch.c)
                 bad.append(f"{what} {got}")
     if on_usb(ctx):
         with ctx.link() as k:                # CAT 0x28 needs the power range, which USB doesn't give

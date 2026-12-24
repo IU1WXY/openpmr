@@ -1122,6 +1122,7 @@ class XRadio(FakeRadio):
                 self.fa, i = int(args[i + 1]), i + 2
             elif c == "M":
                 self.ma, i = U.RIG_MODES[args[i + 1]], i + 3
+                self.ma = 2 if self.ma == 3 else self.ma   # CW has no side: the radio names it CWR (cat_dispatch.c)
             elif c == "f":
                 out, i = out + [str(self.fa)], i + 1
             elif c == "m":
@@ -1713,7 +1714,7 @@ class KRadio(XRadio):
         if m == U.TEXT_SEND and not text:
             self.cleared += 1
             self.unkey("cw")
-        elif text and self.ma == 3 and self.key("cw"):
+        elif text and self.ma in (2, 3) and self.key("cw"):
             self.texts.append(text)
             self.events.append(((U.cw_units(text) + 3) * fw_unit(self.wpm) + self.break_s(),    # the last letter gap
                                 lambda r: r.unkey("cw")))                                   # (cwtext.c:139) keys
@@ -1742,7 +1743,7 @@ class KWatch(XWatch):
             else:
                 r.late_reason = (r.late_reason[0], r.late_reason[1] - 1)
         t, v = super().next(timeout)
-        if self.r.ma == 3:
+        if self.r.ma in (2, 3):
             v["mode"] = U.DMOD_CW
         st = getattr(r, "tune_step", 1) if r.tx and r.src == "tune" else getattr(r, "pre_tune_step", 1)
         if st is not None:
@@ -1798,7 +1799,7 @@ def test_k_rows_pass_with_only_their_frames(krig, row):
     if row == "K4":
         (text,) = radio.texts
         on = (U.cw_units(text) + 3) * fw_unit(radio.wpm) + radio.break_s()
-        assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.key_ma == [3] and radio.txl_hz == 7030000
+        assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.key_ma == [2] and radio.txl_hz == 7030000
 
 
 GUARDS = [(None, ["--no-tx"]), ({169: 1}, []), ({426: 0}, []), ({433: 0}, []), (None, ["--bands", "40m=7300000"]),
