@@ -30,11 +30,15 @@ The start-up screen complains about the serial EEPROM and the PA temperature. Th
 | BK4819, NOR flash, GPS, USB, Bluetooth, network | missing |
 | Headphone audio, transmitting | missing |
 
-To keep up with the clock on a desktop PC, the emulated processor runs at 50 million instructions a second (the real one manages up to 400) and audio blocks arrive at half their normal rate. Anything the firmware times by counting audio blocks therefore takes twice as long. The settings are at the end of `pmr171.resc`.
+Two keys on the panel are labelled by what they do here, NR and TUNER, because their printed names aren't known (`C11` and `C14` in the code).
+
+Hold POWER for three seconds and the firmware saves its settings and stops, but nothing cuts the power here, so the picture stays. Start the emulator again to switch the radio back on. Each start is a fresh one: settings aren't kept.
+
+To keep up with the clock on a desktop PC, the emulated processor runs at 50 million instructions a second (the real one manages up to 400) and audio blocks arrive at half their normal rate. Anything the firmware times by counting audio blocks therefore takes twice as long. If the computer is busy with other work, the whole radio slows down but nothing else changes. The settings are at the end of `pmr171.resc`.
 
 ## Checks
 
-- `python3 tools/emulator/check.py` starts the firmware, turns the knob both ways and opens and closes the MODE menu. It takes about a minute.
+- `python3 tools/emulator/check.py` starts the firmware, turns the knob both ways, opens and closes the MODE menu and hammers the keys. It takes about a minute.
 - `tools/emulator/run.sh selftest.resc` tests the I2C bus, the keys and the knob without any firmware. Look for `SELFTEST PASS`.
 
 If something goes wrong, `build/emulator/emulator.log` has Renode's messages.
@@ -44,6 +48,7 @@ If something goes wrong, `build/emulator/emulator.log` has Renode's messages.
 | File | What it does |
 |---|---|
 | `emu.py`, `emu.cmd`, `panel.html` | start everything and serve the front panel |
+| `bridge.py` | runs Renode and carries the page's requests to it |
 | `run.sh` | adapts Renode's STM32H7 description and starts Renode |
 | `pmr171.resc`, `pmr171.repl` | the radio: which parts there are and how they're wired |
 | `models/H7Spi.cs`, `H7Dma.cs`, `FastDwt.cs` | replace three Renode models that stopped the firmware or slowed it down; each file says why |

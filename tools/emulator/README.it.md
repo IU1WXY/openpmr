@@ -30,11 +30,15 @@ All'avvio la radio si lamenta della EEPROM seriale e della temperatura del final
 | BK4819, flash NOR, GPS, USB, Bluetooth, rete | assenti |
 | Audio in cuffia, trasmissione | assenti |
 
-Per stare al passo con l'orologio su un normale PC, il processore simulato va a 50 milioni di istruzioni al secondo (quello vero arriva a 400) e i blocchi audio arrivano a metà velocità. Quello che il firmware cronometra contando i blocchi audio dura quindi il doppio. I valori si cambiano in fondo a `pmr171.resc`.
+Due tasti del pannello portano il nome di quello che fanno qui, NR e TUNER, perché non sappiamo cosa c'è scritto sulla radio (nel codice sono `C11` e `C14`).
+
+Se tieni premuto POWER per tre secondi il firmware salva le impostazioni e si ferma, ma qui nessuno toglie la corrente e l'immagine resta sullo schermo. Per riaccendere la radio riavvia l'emulatore. Ogni avvio riparte da zero: le impostazioni non vengono conservate.
+
+Per stare al passo con l'orologio su un normale PC, il processore simulato va a 50 milioni di istruzioni al secondo (quello vero arriva a 400) e i blocchi audio arrivano a metà velocità. Quello che il firmware cronometra contando i blocchi audio dura quindi il doppio. Se il computer è occupato in altro, la radio rallenta tutta insieme e per il resto funziona come prima. I valori si cambiano in fondo a `pmr171.resc`.
 
 ## Controlli
 
-- `python3 tools/emulator/check.py` avvia il firmware, gira la manopola nei due sensi, apre e chiude il menu MODE. Ci mette circa un minuto.
+- `python3 tools/emulator/check.py` avvia il firmware, gira la manopola nei due sensi, apre e chiude il menu MODE e preme i tasti a raffica. Ci mette circa un minuto.
 - `tools/emulator/run.sh selftest.resc` prova il bus I2C, i tasti e la manopola senza firmware. Deve comparire `SELFTEST PASS`.
 
 Se qualcosa non va, i messaggi di Renode sono in `build/emulator/emulator.log`.
