@@ -7,6 +7,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include GLUE_SRC
 #include CAPS
 #ifndef PMR171_RX_ONLY
@@ -22,6 +23,7 @@ _Bool ky_taken(void);
 #endif
 struct stub_ts ts;
 struct stub_reg stub_reg;
+uint32_t stub_cycles;
 static uint32_t now_ms = 1000;
 static int fails, checks, requests, offs, keys, in_ctl[2] = { 1, 1 }, err, replied;
 static int peak __attribute__((unused));   /* the TX audio's peak while TX is on */
@@ -47,12 +49,18 @@ void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0) { (void)max; (void)
 void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0) { (void)max; (void)t0; *calls += 1u; }   /* ft8-stall-5: the ft8 glue times its switch here */
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; if (ky_on) ts.tx_stop_req = true; else ts.txrx_mode = TRX_MODE_RX; }
-bool CatDriver_CatPttActive(void) { return false; }
+static bool cat_ptt;
+bool CatDriver_CatPttActive(void) { return cat_ptt; }
 int Pmr171Oproto_PttActive(void) { return 0; }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && in_ctl[port]; }
 static int tx_pushes, push_flags, reply_flags;   /* JS8_TX to the links, and its flags in the last push and reply */
 static char got_msg[200];   /* the last JS8_MSG's text */
-int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_JS8_MSG) { memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
+static int air_list(const struct oproto_msg *m);
+static const char *picked;                /* the FT8 screen's picked line */
+const char *Pmr171UiModes_Picked(void) { return picked; }
+static bool link_stuck;     /* a link that is open but takes no JS8_MSG */
+static int msg_pushes;
+int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_FT8_LIST) return air_list(m); if (m->type == OP_JS8_MSG && link_stuck) return 0; if (m->type == OP_JS8_MSG) { msg_pushes++; memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
@@ -1120,6 +1128,277 @@ static void test_panel_js8(void)
 }
 #endif
 
+#include "ft8_air.h"
+#ifndef PMR171_RX_ONLY
+/* slots of audio through the tap, the engine and the glue, as the radio's loop runs them (a slice a pass
+ * of 10 ms). Frames are on the air in the slot they name; every automatic reply that keys is noted with its slot */
+static struct { const char *from, *text; int slot; float hz, db; } on_air[4];
+static int n_air, n_rep, n_msgs0;
+static void (*during)(int slot, int ms);        /* what else happens, asked before each pass */
+static int cut_end;                             /* frames missing from the first message's end */
+static int stall = 1;                           /* blocks of 10 ms a pass: a slower main loop reads a frame later */
+static struct { char text[JS8_TEXT_LEN]; int slot, ms; } rep[8];
+static float air_noise(void)
+{
+    static uint32_t s = 2463534242u;
+    float v = 0.0f;
+    for (int i = 0; i < 12; i++) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; v += (float)s / 4294967296.0f; }
+    return v - 6.0f;
+}
+static void hear(int slots)
+{
+    static float x[15000 * 12];
+    struct js8_air a[4][16];
+    int nf[4];
+    n_rep = 0;
+    for (int k = 0; k < n_air; k++) nf[k] = js8_build(JS8_NORMAL, on_air[k].from, "FN20", on_air[k].text, a[k], 16) - (k ? 0 : cut_end);
+    while (t_now % 15000 != 14990) { float b[120]; for (int i = 0; i < 120; i++) b[i] = 100.0f * air_noise(); Pmr171Ft8_AudioTap(b, 120, 12000); pass(10); }
+    n_msgs0 = (int)msgs;
+    int was = requests;
+    for (int s = 0; s < slots; s++) {
+        for (int i = 0; i < 15000 * 12; i++) x[i] = 100.0f * air_noise();
+        for (int k = 0; k < n_air; k++) {
+            const int f = s - on_air[k].slot;
+            if (f < 0 || f >= nf[k]) continue;
+            static struct js8_tx t;
+            static float b[15000 * 12];
+            js8_tx_prepare(&t, JS8_NORMAL, a[k][f].text, a[k][f].i3, on_air[k].hz, 12000, 500);
+            const uint32_t n = js8_tx_fill(&t, b, 15000 * 12);
+            const float g = 100.0f * sqrtf(2.0f * powf(10.0f, on_air[k].db / 10.0f) * 2500.0f / 6000.0f);
+            for (uint32_t i = 0; i < n; i++) x[i] += g * b[i];
+        }
+        for (int m = 0; m < 1500; m++) {
+            now_ms += 9;                    /* the block's last sample is now's */
+            Pmr171Ft8_AudioTap(x + 120 * m, 120, 12000);
+            now_ms -= 9;
+            if (during) during(s, m * 10);
+            if (m % stall) now_ms += 10; else pass(10);
+            if (requests != was && n_rep < 8) { snprintf(rep[n_rep].text, sizeof rep[0].text, "%s", RUN.text); rep[n_rep].slot = s; rep[n_rep++].ms = m * 10; was = requests; }
+        }
+    }
+}
+/* TX by the operator or by CAT for 400 ms as the decode starts, before a frame of it is read; the replies turned off then,
+ * or off and on once one has started; the operator's heartbeat waiting for that slot */
+static uint32_t msgs_tx;                        /* messages joined while TX was on */
+static void tx_for(int slot, int ms, bool *on)
+{
+    static uint32_t m0;
+    if (slot == 1 && ms == 50) { *on = true; m0 = msgs; }
+    if (slot == 1 && ms == 450) { *on = false; msgs_tx += msgs - m0; }
+}
+static void op_tx(int slot, int ms) { bool on = ts.txrx_mode == TRX_MODE_TX; tx_for(slot, ms, &on); if (slot == 1 && ms <= 450) ts.txrx_mode = on ? TRX_MODE_TX : TRX_MODE_RX; }
+static void cat_tx(int slot, int ms) { tx_for(slot, ms, &cat_ptt); }
+static void op_tx_later(int slot, int ms) { if (slot == 0 && ms == 14980) ts.txrx_mode = TRX_MODE_TX; if (slot == 1 && ms == 30) ts.txrx_mode = TRX_MODE_RX; }
+static void go_off(int slot, int ms) { if (slot == 1 && ms == 50) js8_send(1, OPROTO_JS8_AUTO, 0, ""); }
+static void stop_one(int slot, int ms)          /* the first reply stopped by the link before it keys: the next query isn't answered for it */
+{
+    static uint32_t s0;
+    (void)ms;
+    if (slot == 0) s0 = 1;
+    if (slot == 1 && s0 && RUN.autoreply && RUN.run != JS8R_IDLE) { s0 = 0; js8_send(1, OPROTO_JS8_STOP, 0, ""); js8_send(1, OPROTO_JS8_AUTO, 0, ""); js8_send(1, OPROTO_JS8_AUTO, 1, ""); }
+}
+static void heartbeat(int slot, int ms) { if (slot == 0 && ms == 8000) CHECK(js8_send(1, OPROTO_JS8_HB, 1500, "") == 0, "a heartbeat waits for the next slot"); }
+static void replies_a_decode(void)
+{
+    static const struct { const char *what; void (*during)(int, int); int stall, replies, own; } R[] = {
+        { "three queries in a slot", NULL, 1, 1, 0 },
+        { "the operator's TX before they are read", op_tx, 1, 0, 0 },
+        { "CAT's TX before they are read", cat_tx, 1, 0, 0 },
+        { "TX over the slot's end", op_tx_later, 1, 0, 0 },
+        { "the replies off before they are read", go_off, 1, 0, 0 },
+        { "the first reply stopped before it keys, the replies off and on", stop_one, 1, 0, 0 },
+        { "the operator's heartbeat in that slot", heartbeat, 1, 0, 1 },
+        { "a main loop so slow that they are read late", NULL, 8, 0, 0 },
+    };
+    static char call[3][8];
+    for (unsigned r = 0; r < sizeof R / sizeof *R; r++) {
+        memset(&ar_sent, 0, sizeof ar_sent);        /* its limit a station is on, and has none of these */
+        js8_send(1, OPROTO_JS8_AUTO, 0x01, "");
+        n_air = 3;
+        for (int k = 0; k < 3; k++) {
+            snprintf(call[k], sizeof call[k], "K%u%cAB", r, 'A' + k);
+            on_air[k].from = call[k]; on_air[k].text = "VE1ABC SNR?"; on_air[k].slot = 0; on_air[k].hz = 700.0f + 500.0f * (float)k; on_air[k].db = -4.0f - 4.0f * (float)k;
+        }
+        msgs_tx = 0;
+        during = R[r].during; stall = R[r].stall;
+        hear(4);
+        during = NULL; stall = 1;
+        const int heard = (int)msgs - n_msgs0;
+        int own = 0, late = 0, autos = 0;
+        for (int i = 0; i < n_rep; i++) {
+            const bool a = strstr(rep[i].text, " SNR ") != NULL;
+            if (a) autos++; else own++;
+            /* the engine before this one ended every decode a twelfth into the next slot */
+            late += a && (rep[i].slot != 1 || rep[i].ms > 1500);
+        }
+        CHECK(heard == 3 || R[r].during == op_tx_later, "%s: %d of 3 heard", R[r].what, heard);
+        CHECK(!msgs_tx, "%s: %u read while TX was on", R[r].what, msgs_tx);
+        CHECK(autos == R[r].replies && own == R[r].own && !late, "%s: %d automatic replies, %d wanted; %d of the operator's; %d late", R[r].what, autos, R[r].replies, own, late);
+        CHECK(RUN.run == JS8R_IDLE && ts.txrx_mode == TRX_MODE_RX, "%s: nothing left waiting", R[r].what);
+    }
+    memset(&ar_sent, 0, sizeof ar_sent);
+}
+/* the rows of the list last heard keep their sender while the next slot decodes, though the join has moved on by then */
+static int rows_n, rows_k, rows_bad, rows_named;
+static char rows_by[JS8_MAX_DECODES][JS8_CALL_LEN];
+static void rows_keep(int slot, int ms)
+{
+    static uint32_t g0;
+    uint32_t g;
+    int n;
+    int8_t snr;
+    (void)slot; (void)ms;
+    (void)Pmr171Js8_Decodes(&n, &g);
+    if (g != g0) rows_k++;
+    for (int i = 0; i < n; i++) {
+        const char *const w = Pmr171Js8_From(i, &snr);
+        if (g != g0) { snprintf(rows_by[i], sizeof rows_by[i], "%.11s", w ? w : ""); rows_named += !strcmp(rows_by[i], "K1ABC") || !strcmp(rows_by[i], "K2DEF"); rows_n++; }
+        else rows_bad += strcmp(rows_by[i], w ? w : "") != 0;
+    }
+    g0 = g;
+}
+/* n messages under way, their last frames ago slots back */
+static void give_up(int n, const char *to, int ago)
+{
+    for (int k = 0; k < n; k++) {
+        memset(&join.b[k], 0, sizeof join.b[k]);
+        join.b[k].used = join.b[k].first = true;
+        join.b[k].hz = (uint16_t)(400 + 70 * k);
+        join.b[k].last = js8_slot_of(JS8_NORMAL, t_now) - ago;
+        snprintf(join.b[k].m.from, sizeof join.b[k].m.from, "K%d%cBC", k % 10, 'A' + k / 10);
+        snprintf(join.b[k].m.to, sizeof join.b[k].m.to, "%s", to);
+        snprintf(join.b[k].m.text, sizeof join.b[k].m.text, "HALF");
+    }
+}
+static void test_js8_heard_slots(void)
+{
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tx_disable = 0; keys = 0; mic = 0; crypt_on = 0;
+    ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_DIG;
+    pmr171_ft8_mode = 0;
+    pass(50);
+    pmr171_ft8_mode = 3;
+    pass(50);
+    memset(&ar_sent, 0, sizeof ar_sent);
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0, "replies on");
+    /* one query: one reply */
+    on_air[0].from = "K1ABC"; on_air[0].text = "VE1ABC SNR?"; on_air[0].slot = 0; on_air[0].hz = 1000.0f; on_air[0].db = -5.0f;
+    n_air = 1;
+    hear(4);
+    for (int i = 0; i < n_rep; i++) printf("one query: reply %d '%s' in slot %d at %d ms\n", i, rep[i].text, rep[i].slot, rep[i].ms);
+    CHECK(n_rep == 1 && !strncmp(rep[0].text, "K1ABC SNR", 9) && msgs - (uint32_t)n_msgs0 == 1u, "one query: %d replies, %d messages", n_rep, (int)msgs - n_msgs0);
+    /* two stations ask in one slot: one reply at most, as the loop's own words have it */
+    js8_send(1, OPROTO_JS8_AUTO, 0x01, "");
+    on_air[0].from = "K3GHI";                   /* two not yet answered (sec-fixes-1: each once in 5 minutes) */
+    on_air[1].from = "K2DEF"; on_air[1].text = "VE1ABC SNR?"; on_air[1].slot = 0; on_air[1].hz = 1800.0f; on_air[1].db = -12.0f;
+    n_air = 2;
+    hear(5);
+    for (int i = 0; i < n_rep; i++) printf("two queries: reply %d '%s' in slot %d at %d ms\n", i, rep[i].text, rep[i].slot, rep[i].ms);
+    CHECK(msgs - (uint32_t)n_msgs0 == 2u, "two queries in a slot: %d messages", (int)msgs - n_msgs0);
+    CHECK(n_rep == 1, "two queries in a slot: %d replies, one at most", n_rep);
+    /* a message of several frames, and another station's heartbeat 8 Hz up, under its first frame */
+    js8_send(1, OPROTO_JS8_AUTO, 0, "");
+    on_air[0].from = "K1ABC"; on_air[0].text = "VE1ABC MSG MEET AT THE CLUB"; on_air[0].db = 3.0f;
+    for (int two = 0; two < 2; two++) {
+        on_air[1].text = "@ALLCALL GRID?"; on_air[1].hz = 1008.0f; on_air[1].db = -5.0f;
+        n_air = 1 + two;
+        const int in0 = st.ninbox;
+        hear(5);
+        const struct js8_mail *b = &st.inbox[st.ninbox - 1];
+        printf("a message%s: %d joined, inbox +%d '%s' '%s' lost %d\n", two ? " over another's" : " alone", (int)msgs - n_msgs0, st.ninbox - in0,
+               st.ninbox > in0 ? b->from : "-", st.ninbox > in0 ? b->text : "-", st.ninbox > in0 ? b->lost : 0);
+        CHECK(st.ninbox == in0 + 1 && !strcmp(b->from, "K1ABC") && !b->lost, "the message%s reaches the inbox whole", two ? " over another's frame" : "");
+    }
+    /* two messages of several frames, 8 Hz apart: neither station's words under the other's name */
+    on_air[1].text = "VE1ABC MSG STAY AWAY FROM IT"; on_air[1].db = -5.0f;
+    n_air = 2;
+    const int in1 = st.ninbox;
+    hear(5);
+    for (int i = in1; i < st.ninbox; i++) {
+        const struct js8_mail *b = &st.inbox[i];
+        const char *const own = !strcmp(b->from, "K1ABC") ? on_air[0].text + 11 : on_air[1].text + 11;
+        printf("two messages 8 Hz apart: '%s' '%s' lost %d\n", b->from, b->text, b->lost);
+        CHECK(b->lost || !strcmp(b->text, own), "'%s' under %s, who sent '%s'", b->text, b->from, own);
+    }
+    CHECK(st.ninbox == in1 + 2, "two messages 8 Hz apart: %d of 2 reached the inbox", st.ninbox - in1);
+    during = rows_keep;
+    on_air[1].hz = 1600.0f;
+    hear(5);
+    during = NULL;
+    CHECK(rows_n >= 4 && rows_named == rows_n && !rows_bad, "the list's senders: %d rows in %d lists, %d named, %d times another before the next list", rows_n, rows_k, rows_named, rows_bad);
+    /* its last frame never came: kept as what was heard, marked lost, dated by its last frame, and never answered */
+    js8_send(1, OPROTO_JS8_AUTO, OPROTO_JS8_AUTO_MAX, "");
+    memset(&ar_sent, 0, sizeof ar_sent);
+    n_air = 1; cut_end = 1;
+    on_air[0].text = "VE1ABC MSG MEET AT THE CLUB AT NINE TONIGHT";
+    const int in2 = st.ninbox;
+    const uint32_t m2 = msgs;
+    hear(3);
+    CHECK(st.ninbox == in2 && msgs == m2, "a message without its end: not given up on in 3 slots");
+    n_air = 0;
+    hear(5);
+    const struct js8_mail *b = &st.inbox[st.ninbox - 1];
+    CHECK(st.ninbox == in2 + 1 && msgs == m2 + 1 && !strcmp(b->from, "K1ABC") && b->lost && !strncmp(b->text, "MEET", 4) && strstr(b->text, "..."),
+          "a message without its end: inbox +%d, '%s' '%s' lost %d", st.ninbox - in2, b->from, b->text, b->lost);
+    CHECK((int64_t)now_ms - b->t_ms > 60000 && n_rep == 0, "it is dated %d s ago, %d replies", (int)((now_ms - b->t_ms) / 1000), n_rep);
+    cut_end = 0;
+    /* ten messages without their ends at once: every one goes to the links, though four wait at most */
+    js8_send(1, OPROTO_JS8_AUTO, 0, "");
+    const uint32_t m3 = msgs, l3 = q_lost;
+    hear(1);
+    give_up(10, "W1XYZ", 6);
+    hear(2);
+    CHECK(msgs == m3 + 10 && q_lost == l3 && !qn, "ten given up on at once: %u told, %u of them never sent to a link, %d waiting", msgs - m3, q_lost - l3, qn);
+    CHECK(!strcmp(join.me, "VE1ABC"), "the joiner knows our callsign: '%s'", join.me);
+    /* a link that is open but takes nothing: what was given up on is in the radio's own inbox all the same, once, and
+     * goes to the link when it takes again */
+    st.ninbox = 0;
+    link_stuck = true;
+    hear(1);
+    const uint32_t m4 = msgs, l4 = q_lost;
+    const int p4 = msg_pushes;
+    give_up(6, "VE1ABC", 6);
+    hear(2);
+    CHECK(st.ninbox == 6 && msgs == m4 + 6, "the link stuck: %d of 6 in the inbox, %u told", st.ninbox, msgs - m4);
+    hear(2);
+    CHECK(st.ninbox == 6 && msgs == m4 + 6 && msg_pushes == p4, "still stuck: %d in the inbox, %u told", st.ninbox, msgs - m4);
+    link_stuck = false;
+    hear(1);
+    CHECK(msg_pushes == p4 + 6 && q_lost == l4 && !qn && st.ninbox == 6 && msgs == m4 + 6, "the link takes again: %d of 6 sent, %u lost, %d in the inbox", msg_pushes - p4, q_lost - l4, st.ninbox);
+    /* 30 under way and one more begins: the one pushed out for it is told, in the tables and to the links */
+    n_air = 1; cut_end = 0;
+    on_air[0].from = "K9NEW"; on_air[0].text = "VE1ABC MSG MEET AT THE CLUB AT NINE TONIGHT"; on_air[0].slot = 0; on_air[0].hz = 2600.0f;
+    js8_join_init(&join);
+    snprintf(join.me, sizeof join.me, "VE1ABC");
+    give_up(30, "VE1ABC", 0);
+    st.ninbox = 0;
+    const uint32_t m5 = msgs, l5 = q_lost;
+    const int p5 = msg_pushes;
+    hear(2);
+    CHECK(msgs == m5 + 1 && msg_pushes == p5 + 1 && q_lost == l5 && st.ninbox == 1 && st.inbox[0].lost && !strcmp(st.inbox[0].text, "HALF..."),
+          "a 31st begins: %u told, %d to the links, %d in the inbox, '%s'", msgs - m5, msg_pushes - p5, st.ninbox, st.ninbox ? st.inbox[0].text : "");
+    /* the link stuck again with four waiting for it, and 30 more given up on: a new one still has room, and none is told twice */
+    link_stuck = true;
+    n_air = 0;
+    give_up(4, "VE1ABC", 6);
+    hear(1);
+    CHECK(qn == JS8_QMSG, "the link stuck: %d wait for it", qn);
+    n_air = 1;
+    give_up(30, "VE1ABC", 6);
+    st.ninbox = 0;
+    const uint32_t m6 = msgs;
+    hear(7);
+    CHECK(msgs == m6 + 31 && st.ninbox == JS8_INBOX_N && !strcmp(st.inbox[JS8_INBOX_N - 1].from, "K9NEW") && !st.inbox[JS8_INBOX_N - 1].lost,
+          "30 wait for a stuck link and a new one is sent: %u told, the last in the inbox '%s' '%s'", msgs - m6, st.inbox[st.ninbox - 1].from, st.inbox[st.ninbox - 1].text);
+    link_stuck = false;
+    js8_join_init(&join);
+    snprintf(join.me, sizeof join.me, "VE1ABC");
+    qn = 0;
+    replies_a_decode();
+    pmr171_ft8_mode = 0;
+    pass(50);
+}
+#endif
+
 int main(void)
 {
 #ifndef PMR171_RX_ONLY
@@ -1151,6 +1430,9 @@ int main(void)
     CHECK(Pmr171Ft8_SetStation(station, sizeof station - 1) == 0, "station set");
     test_ft8();
     test_panel_ft8();
+    test_ft8_contacts();
+    test_ft8_beside();
+    test_ft8_late_line();
     test_js8();
     test_js8_replace();
     test_panel_js8();
@@ -1166,9 +1448,18 @@ int main(void)
     ptt_stops("JS8", js8_long, js8_running);
     ptt_stops_reply();
     replies_limited();
+    test_js8_heard_slots();
 #endif
 #ifndef PMR171_RX_ONLY
     test_key_ups();
+#endif
+    test_ft8_told();
+    test_ft8_slice();
+    test_ft8_lost_slot();
+    test_ft8_slow_link();
+    test_ft8_full();
+#ifndef PMR171_RX_ONLY
+    test_ft8_busy();
 #endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY

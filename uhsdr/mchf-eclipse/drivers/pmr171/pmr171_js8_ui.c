@@ -352,7 +352,8 @@ static void side(void)
         um_span_t sp[MSG_ROWS];
         const unsigned nt = um_wrap(t, W - 223, width_n, &f, sp, MSG_ROWS);
         if (i > 0 && row + 1u + nt > MSG_ROWS) break;   /* an older message shows whole or not at all */
-        (void)text(221, 147 + (int)row++ * 16, m->from, col(c->amb), bg, F11B, 0, W - 223);
+        snprintf(b, sizeof b, "%s%s", m->from, m->lost ? " (damaged)" : "");
+        (void)text(221, 147 + (int)row++ * 16, b, col(c->amb), bg, F11B, 0, W - 223);
         for (unsigned r = 0; r < nt && row < MSG_ROWS; r++, row++)
         {
             char b2[72];

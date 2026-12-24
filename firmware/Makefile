@@ -57,8 +57,8 @@ CHS      = chanstore/chanstore.c chanstore/chanimport.c chanstore/chs2.c
 CST      = chansets/chansets.c
 ARN      = arena/arena.c
 WSPR     = wspr/wspr_enc.c wspr/wspr_rx.c
-FX       = ft8/fx_engine.c ft8/fx_tx.c ft8/fx_seq.c ft8/fx_ring.c ft8/fx_clock.c
-FX_H     = ft8/fx.h ft8/fx_msg.h ft8/fx_seq.h ft8/fx_ring.h ft8/fx_clock.h ft8/fx_search.h ft8/fx_run.h
+FX       = ft8/fx_engine.c ft8/fx_dec.c ft8/fx_code.c ft8/fx_tx.c ft8/fx_seq.c ft8/fx_ring.c ft8/fx_clock.c
+FX_H     = ft8/fx.h ft8/fx_msg.h ft8/fx_seq.h ft8/fx_ring.h ft8/fx_clock.h ft8/fx_dec.h ft8/fx_code.h ft8/fx_run.h
 JS8      = js8/js8_modem.c js8/js8_msg.c js8/js8_station.c
 # JS8Call (submodule, GPLv3): its tables generated into build/, nothing copied
 JS8_DIR  = third_party/js8call
@@ -290,6 +290,8 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	timeout 300 ./build/test_datac
 	timeout 300 ./build/test_wspr
 	timeout 300 ./build/test_ft8
+	timeout 120 ./build/test_fxdec
+	timeout 300 ./build/test_fxdec_san
 	timeout 120 ./build/test_sbflip
 	timeout 30 ./build/test_fxring
 	timeout 30 ./build/test_fxclock
@@ -298,6 +300,7 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	timeout 300 ./build/test_js8_words
 	timeout 30 ./build/test_js8_ui
 	timeout 30 ./build/test_js8run
+	timeout 120 ./build/test_js8_state
 	timeout 30 ./build/test_js8_compose
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
@@ -314,7 +317,7 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	$(if $(APRSG_T),timeout 60 ./build/test_aprs_glue,@echo "aprs glue: skipped, no $(APRSG_SRC)")
 	$(if $(APRSG_T),timeout 60 ./build/test_aprs_glue_rx,@echo "aprs glue rx-only: skipped, no $(APRSG_SRC)")
 	$(if $(PTTS_T),timeout 60 ./build/test_pttstop_glue,@echo "pttstop: skipped, no $(PTTS_SRC)")
-	$(if $(SENDG_T),timeout 120 ./build/test_send_glue,@echo "send glue: skipped, no $(FT8G_SRC)")
+	$(if $(SENDG_T),timeout 300 ./build/test_send_glue,@echo "send glue: skipped, no $(FT8G_SRC)")
 	$(if $(SENDG_T),timeout 60 ./build/test_send_glue_rx,@echo "send glue rx-only: skipped, no $(FT8G_SRC)")
 	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue,@echo "cwtext glue: skipped, no $(CWG_SRC)")
 	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue_rx,@echo "cwtext glue rx-only: skipped, no $(CWG_SRC)")
@@ -764,10 +767,15 @@ ST_FORK = $(if $(wildcard $(ST_FONT)),-DST_FORK -I$(dir $(ST_FONT)) $(ST_FONT) $
 build/test_settings: settings/settings.c $(UIM) uikeys/uikeys.c test/test_settings.c | build
 	$(CC) $(CFLAGS) $(filter-out $(ST_FONT) %/pmr171_font_big.c,$^) $(ST_FORK) -o $@   # a second build has both from the dependency file
 
-build/test_uimodes: $(UIM) uikeys/uikeys.c test/test_uimodes.c | build
-	$(CC) $(CFLAGS) $^ -o $@
-build/test_uimodes_rxonly: $(UIM) uikeys/uikeys.c test/test_uimodes.c | build
-	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
+# the FT8 screen's list as the glue loads it
+FTLOAD = $(if $(wildcard $(FT8G_SRC)),build/uim_ftload.c)
+build/uim_ftload.c: $(dir $(FT8G_SRC))pmr171_uimodes_glue.c test/glue_cut.awk | build
+	grep '^#define FT_MAX' $< > $@
+	awk -f test/glue_cut.awk -v re='^static (void ft_load[(]|char ft_text|um_ft8_line_t ft_l|uint8_t ft_idx)' $< >> $@
+build/test_uimodes: $(UIM) uikeys/uikeys.c test/test_uimodes.c $(FTLOAD) | build
+	$(CC) $(CFLAGS) -DFTLOAD='"$(abspath build/uim_ftload.c)"' $(UIM) uikeys/uikeys.c test/test_uimodes.c -o $@
+build/test_uimodes_rxonly: $(UIM) uikeys/uikeys.c test/test_uimodes.c $(FTLOAD) | build
+	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -DFTLOAD='"$(abspath build/uim_ftload.c)"' $(UIM) uikeys/uikeys.c test/test_uimodes.c -o $@
 
 build/test_lights: $(LGT) test/test_lights.c | build
 	$(CC) $(CFLAGS) $^ -o $@
@@ -803,6 +811,13 @@ build/test_power: $(PWK) test/test_power.c | build
 build/test_fxclock: ft8/fx_clock.c test/test_fxclock.c ft8/fx_clock.h oproto/oproto.h | build
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@
 
+# the decoder with its state in reach; and again under the sanitizers
+FXDEC_SRC = $(ARN) $(filter-out ft8/fx_dec.c ft8/fx_engine.c,$(FX)) test/test_fxdec.c $(FTL_OBJ)
+build/test_fxdec: $(FXDEC_SRC) ft8/fx_dec.c ft8/fx_engine.c $(FX_H) | build
+	$(CC) $(CFLAGS) $(FXDEC_SRC) -o $@ -lm
+build/test_fxdec_san: $(FXDEC_SRC) ft8/fx_dec.c ft8/fx_engine.c $(FX_H) | build
+	$(CC) $(CFLAGS) -O1 -g -Wno-format-truncation -fsanitize=address,undefined -fno-sanitize-recover=all $(FXDEC_SRC) -o $@ -lm
+test: build/test_fxdec build/test_fxdec_san
 build/test_ft8: $(ARN) $(FX) test/test_ft8.c $(FTL_OBJ) $(FX_H) | build
 	$(CC) $(CFLAGS) $(filter %.c %.o,$^) -o $@ -lm
 
@@ -821,6 +836,10 @@ build/js8_tables_radio.c: ../tools/js8/gen_tables.py ../tools/js8/radio_words.tx
 build/test_js8_words: $(ARN) js8/js8_msg.c js8/js8.h js8/js8_msg.h js8/js8_tables.h build/js8_tables_radio.c test/test_js8_words.c test/data/js8_corpus.txt test/data/js8_corpus_full.txt test/data/js8_ham_lines.txt test/data/js8_ham_lines_full.txt $(JS8_DIR)/jsc_map.cpp | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 $(filter build/js8_tables_radio.c test/test_js8_words.c,$^) -o $@ -lm
 test: build/test_js8_words
+# from inside js8_modem.c, with the overflow checks and a call at every function's start (it counts frames made again)
+build/test_js8_state: $(ARN) js8/js8_modem.c js8/js8.h js8/js8_tables.h sbflip/sbflip.c $(JS8_TAB) test/test_js8_state.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
+	$(CC) $(CFLAGS) -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all -finstrument-functions -Iarena -Ijs8 -Isbflip -I$(FTL_DIR) $(filter-out js8/%,$(filter %.c %.o,$^)) -o $@ -lm
+test: build/test_js8_state
 build/test_js8run: $(ARN) $(JS8) $(JS8_TAB) js8/js8_run.c js8/js8_run.h test/test_js8run.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $(filter %.c %.o,$^) -o $@ -lm
 # js8-keypad: messages written on the radio, every key in every state
@@ -953,14 +972,14 @@ decoders-size: | build
 # the modem's decode table, 500 frames a cell (a few minutes)
 packet-table: build/test_packet
 	timeout 900 ./build/test_packet --table
-# the demodulator's sensitivity at 12 kHz, not in the suite (about 30 s)
+# the demodulator's sensitivity at 12 kHz, not in the suite (a few minutes; "build/bench_afsk noise" counts false frames)
 build/bench_afsk: packet/afsk.c packet/ax25.c packet/aprs.c test/bench_afsk.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 afsk-bench: build/bench_afsk
-	timeout 600 ./build/bench_afsk
+	timeout 1800 ./build/bench_afsk
 # the module on the M7 at -Os, and one receive channel's RAM
 packet-size: | build
-	printf '#include "afsk.h"\n#include "ax25.h"\nstruct afsk_demod pk_dm; struct hdlc_rx pk_hr;\n' > build/pk_ram.c
+	printf '#include "afsk.h"\n#include "ax25.h"\nstruct afsk_demod pk_dm; struct afsk_fir pk_fir; struct hdlc_multi pk_hm;\n' > build/pk_ram.c
 	for f in $(PKT) build/pk_ram.c; do arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard \
 	  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -Ipacket -c $$f -o build/$$(basename $$f .c).arm.o || exit 1; done
 	arm-none-eabi-size -t $(addprefix build/,$(addsuffix .arm.o,$(basename $(notdir $(PKT))))) build/pk_ram.arm.o
@@ -1311,7 +1330,7 @@ build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $
 build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src_rx.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
-build/test_send_glue: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
+build/test_send_glue: test/test_send_glue.c test/ft8_air.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src.c
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
@@ -1423,7 +1442,7 @@ build/test_js8_ui: test/test_js8_ui.c $(wildcard test/js8ui_stub/*.h) $(JS8UI_SR
 	cp $(JS8UI_SRC) build/js8ui_src.c
 	$(CC) $(CFLAGS) -Itest/js8ui_stub -Ijs8 -Iarena -Iuimodes -Iuikeys -Imainview -I$(FTL_DIR) -I$(dir $(JS8UI_SRC)) -DUI_SRC='"$(abspath build/js8ui_src.c)"' test/test_js8_ui.c $(JS8UI_LIB) -o $@ -lm
 test: build/test_js8_ui
-build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
+build/test_send_glue_rx: test/test_send_glue.c test/ft8_air.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c
 	cp $(JS8G_SRC) build/js8g_src_rx.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case_rx.c
@@ -1944,7 +1963,28 @@ H7SIN_O = $(patsubst %.c,build/h7sin/%.o,$(notdir $(H7SIN)))
 FDV_SRC = $(sort $(shell grep -ho 'drivers/freedv/[A-Za-z0-9_]*\.c' $(UMCHF)/files.mak))
 FDV_O   = $(patsubst drivers/freedv/%.c,build/fdv/%.o,$(FDV_SRC))
 FDV_DEF = -DFREEDV_MODE_EN_DEFAULT=0 -DFREEDV_MODE_1600_EN=1 -DFREEDV_MODE_700D_EN=1 -DCODEC2_MODE_EN_DEFAULT=0 -DCODEC2_MODE_1300_EN=1 -DCODEC2_MODE_700C_EN=1
-test: run-armsin run-fdv
+test: run-armsin run-fdv run-romtab
+# flash-room: the tables the image builds at start against their plain sources, and the generated halves up to date
+ROMT_D    = $(UMCHF)/drivers
+ROMT_N    = $(ROMT_D)/pmr171/pmr171_romtab_names.h
+ROMT_TAPS = $(shell awk '$$2 ~ /^IQ_RX_NUM_TAPS(_HI|_LO)?$$/ && !/\/\// { printf "-D%s=%s ", $$2, $$3 }' $(ROMT_D)/audio/filters/filters.h)
+.PHONY: run-romtab
+run-romtab: build/test_romtab
+	./build/test_romtab
+	./build/test_romtab --emit | cmp - $(ROMT_D)/pmr171/pmr171_romtab_data.h
+build/romtab_plain.c: $(ROMT_D)/audio/filters/iq_rx_filter.c $(ROMT_D)/audio/filters/iq_rx_filter_am.c $(ROMT_D)/audio/audio_nr.c $(ROMT_D)/ui/lcd/ui_spectrum.c $(ROMT_D)/freedv/rn.h $(ROMT_D)/freedv/hanning.h $(ROMT_N) $(ROMT_D)/pmr171/pmr171_romtab.h | build
+	{ echo "#include \"$(abspath $(ROMT_N))\""; echo "#include \"$(abspath $(filter %/arm_common_tables.c,$(H7SIN)))\""; echo "#define UHSDR_SPEC_ROM"; echo "#define _filters_h_"; \
+	  echo "#include \"$(abspath $(ROMT_D)/audio/filters/iq_rx_filter.c)\""; echo "#include \"$(abspath $(ROMT_D)/audio/filters/iq_rx_filter_am.c)\""; \
+	  echo "#define gt_alpha5_root gt_alpha5_root_plain"; echo "#define hanning hanning_plain"; echo "#include \"$(abspath $(ROMT_D)/freedv/rn.h)\""; echo "#include \"$(abspath $(ROMT_D)/freedv/hanning.h)\""; \
+	  awk '/const float32_t (SQRT_von_Hann_256|von_Hann_512 |von_Hann_1024 )/ && !/\/\/|extern/ { sub(/_256\[/, "_256_plain["); sub(/Hann_512 /, "Hann_512_plain "); sub(/Hann_1024 /, "Hann_1024_plain "); p = 1 } p { print } p && /};/ { p = 0 }' \
+	    $(ROMT_D)/audio/audio_nr.c $(ROMT_D)/ui/lcd/ui_spectrum.c; \
+	  echo "#include \"$(abspath $(ROMT_D)/pmr171/pmr171_romtab.h)\""; \
+	  echo "#define Y(name) const unsigned name##_n = sizeof name / 4;"; echo "#define X(name, n) Y(name)"; \
+	  echo "#define SQRT_von_Hann_256 SQRT_von_Hann_256_plain"; echo "#define von_Hann_512 von_Hann_512_plain"; echo "#define von_Hann_1024 von_Hann_1024_plain"; \
+	  echo "ROMTAB_ALL(X)"; } > $@
+build/test_romtab: test/test_romtab.c build/romtab_plain.c $(ROMT_D)/pmr171/pmr171_romtab.c $(wildcard $(ROMT_D)/pmr171/pmr171_romtab*.h) $(filter %/arm_common_tables.c,$(H7SIN))
+	$(CC) -std=gnu11 -O1 -w -Wno-implicit-function-declaration $(ROMT_TAPS) -DARM_MATH_CM7 -D__FPU_PRESENT=1U -I$(H7DSP)/DSP/Include -I$(H7DSP)/Include -c build/romtab_plain.c -o build/romtab_plain.o
+	$(CC) $(CFLAGS) -I$(ROMT_D)/pmr171 test/test_romtab.c $(ROMT_D)/pmr171/pmr171_romtab.c build/romtab_plain.o -o $@
 .PHONY: run-armsin run-fdv
 run-armsin: build/test_armsin
 	timeout 60 ./build/test_armsin
