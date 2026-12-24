@@ -16,7 +16,7 @@ It runs on the PMR-171 only. The TBR-119 and Q900 don't have their tables yet.
 - FM on 10 m from 28 MHz puts out about 15 W or more at any step. A second radio gave 14.7 W at step 1 and 16.9 W at step 25, and one other reading was 21 W at step 1. Use an antenna and a supply good for that, and check the SWR in USB first, where the steps work. <!-- TX -->
 - The watt limit can't be turned off any more. There is one limit for every band, 1 to 50 W, and it starts at 20 W (Settings › Transmit › Watt protection). <!-- TX -->
 - The Power meter scale you set for test.11 isn't kept. The meter has a new curve, and the scale starts again at 100 %. Leave it there unless an outside meter tells you otherwise. <!-- TX -->
-- Holding TUNE now transmits and works the radio's own tuner. test.11 refused it. No tuner relay has moved on a radio with this firmware yet, so leave TUNE alone if you use an external tuner. <!-- TX -->
+- Holding TUNE now transmits and works the radio's own tuner. test.11 refused it. Its relays have moved on one radio, into a 50 ohm load. It hasn't matched an antenna yet, so leave TUNE alone if you use an external tuner. <!-- TX -->
 - TX lock is on if your radio has no TX lock setting saved. Hold PA to turn it off or on. <!-- TX -->
 
 Before your first key-up, turn on Low power, set a low step, and use a band your antenna is matched on. <!-- TX -->
@@ -159,10 +159,11 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 - The second harmonic at step 25 was 43.9 to 50.6 dB below the carrier on the bands measured. <!-- TX -->
 - The watt limit, set at 21 W, tripped after about 1.3 s on 40 and 12 m at 13.8 V. <!-- TX -->
 - With the supply cut during a 13 W transmission, the radio came back in receive with its settings unchanged. <!-- TX -->
+- On 23 Dec 2026, on `master` as it was after batch 8, holding TUNE ran the long search on 40 and 20 m: the tuner's relays moved between 6 to 11 short key-ups in 4 to 5 s, with no trip (measured by @aramder). One more try on 20 m was stopped by the tester, whose limit saw 10 W forward. <!-- TX -->
 
 ## Never tried on a radio
 
-- The radio's own tuner and auto tune. <!-- TX -->
+- The radio's own tuner matching an antenna, and auto tune. <!-- TX -->
 - The front panel's PTT key, PTT stopping a send, and the late CW keying. <!-- TX -->
 - VOX, power in watts, steps 26 to 30 in the modes that have them now, the limits on heat and long sending, and TX off for a channel. <!-- TX -->
 - Sending JS8, from the radio or the app. <!-- TX -->
