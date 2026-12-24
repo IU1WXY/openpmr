@@ -98,6 +98,7 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 ### The app
 
 - JS8 messages show every word. The radio holds part of JS8Call's word list and shows "?" for the rest; the app now reads the same frames with the whole list, which loads when the JS8 page first opens. A message whose frames the app didn't get, and the radio's inbox, still show the radio's text. Tested on a computer, not yet with a radio.
+- The cable update page refuses a USB device whose description of its own memory makes no sense, instead of hanging. Tested on a computer.
 - "Make an update stick" asks before it formats, in a window of the app's own that the page can't answer for you. Not tried with a real stick.
 - Tune power in the app shows the steps the radio takes in the mode it is in. A saved value outside them is set to the nearest one, and the app says so.
 - The web app can back up a radio on the stock firmware before the first install: over USB-C it reads the model, region, settings and all 1000 channels into a checked file, and opens a saved file to show what it holds. It sends reads only, for a radio still on the stock firmware, with TX-EN off. Tried against a stock radio on Windows by a tester on 19 Dec 2026, which showed the RTS fault below.
