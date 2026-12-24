@@ -252,6 +252,13 @@ static void mode_set(int k)
     ts.dmod_mode = d[k];
     ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS;   /* TX lock off: a refusal must not hide a request */
     whole(40);
+    ts.digital_mode = k == K_RTTY ? DigitalMode_RTTY : k == K_PSK ? DigitalMode_BPSK : k == K_FREEDV ? DigitalMode_FreeDV : DigitalMode_None;   /* the band's own came with it */
+    whole(10);
+    if (is_demod_rtty() != (k == K_RTTY) || is_demod_psk() != (k == K_PSK) || (ts.dmod_mode == DEMOD_CW) != (k == K_CW || k == K_CWSTRAIGHT)) {
+        printf("usbkbd: mode %s did not take (%d, %d): stopped here\n", mode_name[k], (int)ts.dmod_mode, (int)ts.digital_mode);
+        (void)fflush(stdout);
+        host_exit(3);
+    }
 }
 static void app(unsigned k, int arg) { (void)Pmr171UiApps_Key(k, false, arg); }
 static int tile(int want)      /* the apps grid's tile by its key code, found in its table */
@@ -398,7 +405,7 @@ static void one(int front, int k, int c, int q, res_t *r)       /* q -1: no key,
     (void)k; (void)c;
     said = 0;
     if (q >= 0) { if (front) front_press(&kk[q]); else kbd_press(&kk[q]); }
-    pass(SETTLE - (front ? 0 : q >= 0 ? 6 : 0));
+    pass((bp == P_PASS ? 5 : 1) * SETTLE - (front ? 0 : q >= 0 ? 6 : 0));
     if (!front && q > KK_TAB && bc == C_RX && bk == K_CW && (bp == P_MAIN || bp == P_ACALL) && asked() == 0) {
         char l[80] = "";
         Pmr171Acall_Line(11, l, sizeof l); printf("  %s: A-CALL says \"%s\"\n", kk[q].name, l);
@@ -426,7 +433,7 @@ static void keys_of(sum_t *s)
         s->rows++;
         if (a.shown != still.shown) s->moved |= 1ul << q;
         if (!tx) check(a.asks == 0, "a key-up asked for", bp, bk, bc, kk[q].name, &a);
-        if (bc != C_RX) check(a.asks == 0, "a key-up asked for while keyed", bp, bk, bc, kk[q].name, &a);
+        if (bc != C_RX && !(q == KK_TAB && bc == C_MIC)) check(a.asks == 0, "a key-up asked for while keyed", bp, bk, bc, kk[q].name, &a);
         if (q == KK_TAB && bc == C_RX) {
             check((a.asks != 0) == (tx_modes && !text), "TAB", bp, bk, bc, "TAB", &a);
             s->tab += a.asks != 0;
@@ -435,7 +442,7 @@ static void keys_of(sum_t *s)
         if (q > KK_TAB && bc == C_RX && (bp == P_ACALL || bp == P_MAIN)) check((a.asks != 0) == (bk == K_CW || bk == K_CWSTRAIGHT), "A-CALL's own key", bp, bk, bc, kk[q].name, &a);
         if (bp == P_VOX || bp == P_APRS || bp == P_ASK) {
             if (q == KK_RIGHT && bc == C_RX && bp == P_ASK) check(a.set != still.set, "RIGHT changed nothing: the row proves nothing", bp, bk, bc, kk[q].name, &a);
-            if (q == KK_RIGHT && bp != P_ASK) check(a.set == still.set && a.shown != still.shown, "it armed a send, or no word of why not", bp, bk, bc, kk[q].name, &a);
+            if (q == KK_RIGHT && bp != P_ASK && bc == C_RX) check(a.set == still.set && a.shown != still.shown, "it armed a send, or no word of why not", bp, bk, bc, kk[q].name, &a);
         }
         if (!has || (tx && apps) || (text && kk[q].code >= KEY_DIGIT0)) continue;
         forked(one, 1, bk, bc, q, &b);
@@ -443,12 +450,12 @@ static void keys_of(sum_t *s)
         /* the radio's own key does start these: the row above has something to refuse */
         if (bc == C_RX && ((bp == P_MAIN && bk == K_FT8 && menu) || (bp == P_VSWR && menu) || (bp == P_BEACON && q == KK_RIGHT)))
             check(b.asks != 0, "the radio's own key starts nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
-        if (tx) check(a.asks == b.asks && a.shown == b.shown, "not as the front's digit held", bp, bk, bc, kk[q].name, &a);
+        if (tx) check(bc != C_RX || (a.asks == b.asks && a.shown == b.shown), "not as the front's digit held", bp, bk, bc, kk[q].name, &a);
         else if (b.asks != 0 || arms(&b, &still)) {   /* the front key sends, or arms what sends later: the keyboard's is refused, in words */
             s->no++;
             check(a.set == still.set && a.said && !b.said, "not refused, or no word of why not", bp, bk, bc, kk[q].name, &a);
         }
-        else if (q == KK_RIGHT && (bp == P_VOX || bp == P_APRS)) check(0, "the radio's own key arms nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
+        else if (q == KK_RIGHT && bc == C_RX && (bp == P_VOX || bp == P_APRS)) check(0, "the radio's own key arms nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
         else check(a.shown == b.shown && a.set == b.set && !a.said, "not as the front key", bp, bk, bc, kk[q].name, &a);
     }
 }

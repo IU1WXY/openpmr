@@ -14,6 +14,7 @@
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_cwtext_glue.h"
+#include "pmr171_acall_glue.h"
 #include "pmr171_usbkbd_glue.h"
 
 #ifdef PMR171_BOARD
@@ -208,7 +209,16 @@ const char *Pmr171UsbKbd_Poll(void)
             const ukb_act_t a = ukb_key(k->keys[fresh[i]], k->lalt || k->ralt);
             switch (a.kind)
             {
-            case UKB_KEY: case UKB_ACALL: (void)ukb_put(&ukb, a); break;
+            case UKB_ACALL:
+                /* a new A-CALL would put its text into an over, TUNE or a tune; a running one is ended by any key */
+                if ((ts.txrx_mode == TRX_MODE_TX || ts.ptt_req) && !Pmr171Acall_Sending())
+                {
+                    note = "A-CALL: not while sending";
+                    break;
+                }
+                (void)ukb_put(&ukb, a);
+                break;
+            case UKB_KEY: (void)ukb_put(&ukb, a); break;
 #ifndef PMR171_RX_ONLY
             case UKB_TX: note = tab(); break;
 #endif

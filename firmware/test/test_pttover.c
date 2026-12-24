@@ -1027,6 +1027,20 @@ static void tab_lock_timer(int mode)
     kbd_key(KEY_TAB); (void)off_after(5000, 1);
     CHECK(why == 1 && on >= 3990 && on <= 4010 && !late && again, "%s, TX timer: ended by %d after %d ms, on again by itself %d, the next TAB keyed %d", mn[mode], why, on * 10, late, again);
 }
+/* ALT+F1-F5: an A-CALL starts in receive only, never into an over; the screen says so */
+static void alt_in_tx(int mode)
+{
+    ukb_act_t a;
+    begin(mode, mode == M_CW ? CW_KEYER_MODE_IAM_B : 0); kb_in = true; prun(50, 1);
+    while (Pmr171UsbKbd_Take(&a)) { }
+    k_alt = 1; kbd_key(KEY_F1);
+    const bool rx = Pmr171UsbKbd_Take(&a) && a.kind == UKB_ACALL && a.code == 1;
+    k_alt = 0; ev(1, PTTPIN_LINE_PTT, 1); prun(300, 1); const bool on = tx();
+    k_alt = 1; kbd_key(KEY_F1); k_alt = 0;
+    const bool none = !Pmr171UsbKbd_Take(&a);
+    ev(1, PTTPIN_LINE_PTT, 0); (void)off_after(5000, 1);
+    CHECK(rx && on && none && kb_note && strstr(kb_note, "not while sending"), "%s, ALT+F1: in receive %d, in the mic's over (%d) refused %d", mn[mode], rx, on, none);
+}
 /* BACKSPACE takes back the last letter that is not sent, in the three modes alike; more of them than letters do no harm */
 static void tab_back(int mode)
 {
@@ -1131,7 +1145,7 @@ static void groups_next(int g, bool all)
         CHECK(!f_stuck && !f_eaten && !f_stays, "random runs %d to %d: TX left on after %d, the next press keyed nothing %d, its TX left on %d (first: run %d)", from, to - 1, f_stuck, f_eaten, f_stays, f_first);
         CHECK(f_kind[0] > 50 && f_kind[1] > 50 && f_kind[2] > 50 && f_kind[3] > 50, "random runs %d to %d: TAB %d, refusals %d, trips in TX %d, the panel's PTT pressed %d", from, to - 1, f_kind[0], f_kind[1], f_kind[2], f_kind[3]);
         if (g == 0) for (int m = M_RTTY; m <= M_PSK; m++) { tab_gone(m); tab_stays(m); }
-        if (g == 0) { tab_cw(); for (int m = M_CW; m <= M_PSK; m++) { tab_keys(m); tab_refused(m); tab_lock_timer(m); tab_back(m); if (m != M_CW) tab_stops(m); } }
+        if (g == 0) { tab_cw(); for (int m = M_CW; m <= M_PSK; m++) { tab_keys(m); tab_refused(m); tab_lock_timer(m); tab_back(m); alt_in_tx(m); if (m != M_CW) tab_stops(m); } }
         if (g == 0) for (int m = M_USB; m < M_CW; m++) voice_keys(m);
         if (g == 0) { begin(M_USB, 0); kb_in = true; prun(50, 1); kbd_key(KEY_TAB); prun(500, 1); CHECK(!tx() && !ts.ptt_req && kb_note && strstr(kb_note, "CW, RTTY and PSK"), "USB: TAB keys nothing, and says where it does"); }
         for (int m = M_RTTY; m <= M_PSK; m++) for (int p = 0; p <= 300; p += 300) {
