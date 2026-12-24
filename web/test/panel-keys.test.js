@@ -23,10 +23,21 @@ const RADIO = { model: 6, variant: 0 };
 test('R/X steps RIT, XIT, off at the offsets the radio last showed, as its own key does', () => {
   const k = new V.RxKey();
   assert.equal(k.next({ flags: 0, rit_hz: 0, xit_hz: 0 }), null, 'no offset known: nothing to turn on');
-  k.see({ rit_hz: 100, xit_hz: 0 }); k.see({ rit_hz: 0, xit_hz: -40 }); k.see({ rit_hz: 0, xit_hz: 0 });
+  k.see({ rit_hz: 100, xit_hz: 0 }); k.see({ rit_hz: 0, xit_hz: -40 });
+  k.mine = true; k.see({ rit_hz: 0, xit_hz: 0 }); k.mine = false;   // turned off by this page
   assert.deepEqual(k.next({ rit_hz: 0, xit_hz: 0 }), { what: 'rit', value: 100 });
   assert.deepEqual(k.next({ rit_hz: 100, xit_hz: 0 }), { what: 'xit', value: -40 });
   assert.deepEqual(k.next({ rit_hz: 0, xit_hz: -40 }), { what: 'xit', value: 0 });
+});
+
+// Aram's review of #414: XIT moves TX, so the app never brings back one the operator zeroed at the radio
+test('an XIT the radio shows at 0 with no change of this page is forgotten; RIT, which moves no TX, is kept', () => {
+  const k = new V.RxKey();
+  k.see({ rit_hz: 100 }); k.see({ xit_hz: 1200 }); k.see({});
+  assert.deepEqual(k.next({}), { what: 'rit', value: 100 });
+  assert.deepEqual(k.next({ rit_hz: 100 }), { what: 'rit', value: 0 }, 'not on to the old XIT');
+  k.see({ xit_hz: 60 }); k.see({ rit_hz: 100 });       // RIT picked at the radio
+  assert.deepEqual(k.next({ rit_hz: 100 }), { what: 'rit', value: 0 });
 });
 
 test('R/X passes over an offset that is not known, and one typed as 0 is forgotten', () => {
@@ -58,7 +69,7 @@ test('the page\'s R/X press asks VFO_CTL for each step and says what STATE then 
   const make = new Function('window', 'rxKey', 'vfo', 'rxBoxes', 'ui', 'get', src.slice(i, src.indexOf('\n  }\n', i) + 5).replace(/\bstate\b/g, 'get()') + 'return rxPress;');
   let st = { rit_hz: 0, xit_hz: 0 }, refuse = false, opened = 0;
   const k = new V.RxKey(), asked = [];
-  const press = make({ OprotoVfo: V }, k, async (what, value) => { asked.push([what, value]); if (refuse) return false; st = { rit_hz: 0, xit_hz: 0, [what + '_hz']: value }; k.see(st); return true; },
+  const press = make({ OprotoVfo: V }, k, async (what, value) => { asked.push([what, value]); if (refuse) return false; st = { rit_hz: 0, xit_hz: 0, [what + '_hz']: value }; k.mine = true; k.see(st); k.mine = false; return true; },
     () => { opened++; }, { status: { textContent: 'busy' } }, () => st);
   assert.match(await press(), /^No RIT or XIT offset yet/); assert.equal(opened, 1); assert.deepEqual(asked, []);
   k.see({ rit_hz: 100 }); k.see({ xit_hz: -40 });
