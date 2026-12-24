@@ -45,6 +45,12 @@ int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its re
 int         Pmr171Tuner_CwHeld(void);
 /* Before the power-off save: a running tune ends and the user's mode, held while the carrier is in
  * CW, goes back, so the save and the next start-up have it. */
+/* sweep-power: the highest power step (1-25) an SWR sweep from lo to hi may go up to: the band's tune step, never over the
+ * step a normal key-up there would use now (Low power, power in watts and a held level counted); 1, the lowest only: no tune step measured there, not in steps, or a tune is over the Watt protection */
+uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi);
+/* the whole watts the owner's meter read at that step on hz's band; 0 not known: another step than the tune's, or another
+ * board variant or power range than the one measured */
+uint8_t     Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step);
 int         Pmr171Tuner_Asked(void);   /* a tune asked for (TUNE, CAT) or due after this over (auto tune), not begun */
 void        Pmr171Tuner_PowerOff(void);
 #ifndef PMR171_RX_ONLY

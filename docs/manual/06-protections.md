@@ -34,6 +34,19 @@ Every protection trip ends an A-CALL run (a refused key-up and the TX timer end 
 
 <!-- source: firmware/txprotect/txprotect.c, firmware/txprotect/txprotect.h, firmware/txrefuse/txrefuse.c, README.md, docs/public/release-notes-test11.md -->
 
+## If the audio stops in receive
+
+If the audio clock stops while you receive, the radio starts its audio again after a second. If the clock stays stopped for another second, or stops again after three such starts, the radio saves your settings and restarts itself once. Tested on a computer, not yet on a radio.
+
+| Screen text | What it means |
+|---|---|
+| Restarted: the audio had stopped | The radio restarted itself to bring the audio back. If you hear the receiver, there is nothing to do. |
+| No audio: turn the radio off and on | Starting the audio again didn't help, and the radio won't restart itself again for it. Turn it off with the power key, which saves your settings, and on again. |
+
+It restarts itself for this again only once the audio has run for 10 minutes without a stop, and not in the first 10 minutes after a crash. With the supply at 5.50 V or less, or under your Low voltage cutoff when that is on, it restarts without saving: changes since the last save are lost.
+
+<!-- source: firmware/uitime/audiostall.h, uhsdr/mchf-eclipse/drivers/ui/ui_driver.c (UiDriver_AudioStall, UiDriver_AudioSave) -->
+
 ## Key-up refusals from your TX settings
 
 | Screen text | What it means |

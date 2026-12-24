@@ -38,6 +38,7 @@ static uint32_t rx_dial, tx_dial;           /* the RX VFO's and the TX VFO's dia
 static int32_t xit, cw_off;                 /* R/X's XIT; the CW carrier's offset from the dial (0 outside CW) */
 static uint32_t chk_hz, chk_all, refuse_hz; /* the last TX check's frequency; every check's (1: they differ); the one TX Lock refuses */
 static unsigned chk_n, keyups;
+static bool refuse_every;             /* TX Lock on: every check refused (test_tuneoff) */
 static unsigned refuse_n, refusals;   /* refusal-ends-tune: key-ups to refuse, as the TX switch does; refused so far */
 static uint32_t keyed_hz;
 
@@ -55,7 +56,8 @@ bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the 
     return on;
 }
 #endif
-uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
+static uint8_t level_min;                                  /* 24 in steps */
+uint8_t RadioManagement_PowerLevelMin(void) { return level_min; }
 static uint8_t step_kept;                                  /* tuner-floor: the kept step */
 uint8_t RadioManagement_PowerStepSet(void) { return step_kept; }   /* UHSDR levels: a tune at the lowest level, as before */
 static uint8_t step_now;                                   /* tuner-floor: the step in effect, 0 not in steps */
@@ -64,13 +66,16 @@ uint16_t pmr171_pwr_w;                                     /* power in watts, 0 
 static int watts_on;                                       /* the band runs on watts */
 int Pmr171EepromCal_PwrWOn(uint32_t f) { (void)f; return watts_on; }
 static uint16_t watts_floor;
-uint16_t Pmr171EepromCal_PwrWFloor(uint32_t f, uint8_t fl) { (void)f; return fl ? watts_floor : 0u; }
+static uint8_t watts_max;                                  /* a table for test_tuneoff and the sweep's cap: a step's watts (0.1 W), 0 over this step; 0 no table */
+static uint16_t step_dw(uint8_t st) { return st > watts_max ? 0u : st < 7u ? 10u : (uint16_t)((st * st * 22u + 99u) / 100u); }   /* from 1 W; step 14 4.4 W */
+uint16_t Pmr171EepromCal_PwrWFloor(uint32_t f, uint8_t fl) { (void)f; return !fl ? 0u : watts_max ? step_dw(fl) : watts_floor; }
 #ifndef TUNEOFF
 bool Board_PttDahLinePressed(void) { return false; }
 #endif
 static int mic_stop;   /* the PTT press that stopped a send (pmr171_pttstop_glue.c), whose line reads as up */
 #ifndef TUNEOFF
 _Bool Pmr171PttStop_Taken(void) { return mic_stop != 0; }
+void Pmr171PttStop_NewCarrier(void) { }
 _Bool Pmr171PttStop_ProgramStops(void) { return 0; }   /* a program's PTT off over a tune: test_tuneoff.c */
 #endif
 static int dit;   /* Aram's review of #233, point 1: the dit paddle's line */
@@ -93,11 +98,14 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
     chk_all = chk_n == 0u || chk_all == hz ? hz : 1u;
     chk_hz = hz;
     chk_n++;
-    return hz == refuse_hz ? TXP_REFUSED_TX_LOCK : TXP_OK;
+    return refuse_every || hz == refuse_hz ? TXP_REFUSED_TX_LOCK : TXP_OK;
 }
+static int latched;   /* txprotect's latch: test_tuneoff */
 static int hold;   /* ctl-tune: what the key-up's protection answers (an SWR trip's hold) */
-int Pmr171TxProtect_KeyUp(void) { return hold; }
+int Pmr171TxProtect_KeyUp(void) { return hold ? hold : latched; }
 static int tx_off, keyed_any, late_n, late_port, late_why, pushes;   /* ctl-tune: TX disabled; keyed on any route; the late refusals */
+static int held_level;                   /* a hot PA's or the duty cap's, 0 none */
+int Pmr171TxProtect_LevelHeld(void) { return held_level; }
 #ifndef TUNEOFF
 bool RadioManagement_IsTxDisabled(void) { return tx_off != 0; }
 #endif
@@ -483,6 +491,53 @@ int main(void)
         pmr171_pwr_w = 0; step_now = fl;
         CHECK(Pmr171Tuner_LowPowerNote() == NULL, "at the floor: none");
     }
+    /* sweep-power-2 (review P2-2, P2-3): the SWR sweep's highest step: the step a key-up would use now, never over the tune
+     * step: Low power off, the tuner's floor (the tune step, on the radio measured); on, the operator's own; the lowest only
+     * with no tune step measured, a tune over the Watt protection, or not in steps */
+    for (unsigned rg = 0; rg < 2; rg++) for (unsigned low = 0; low < 2; low++) for (unsigned own = 0; own <= 25; own++) for (unsigned w = 1; w <= 50; w++) {
+        pmr171_txcal.range = (uint8_t)rg; pmr171_low_power = (uint8_t)low;
+        step_kept = (uint8_t)own; pmr171_watt_w = (uint8_t)w;
+        const uint8_t t40 = tun_tune_step(tn.lay, 7100000u), t30 = tun_tune_step(tn.lay, 10120000u);
+        const int over = w * 10u < tn.lay->tune_dw[b40];
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (own == 0 || over ? 1 : own < t40 && (low || rg) ? own : t40), "40 m: the sweep's highest step");
+        CHECK(t30 == 1 && Pmr171Tuner_SweepStep(10100000u, 10150000u) == 1, "30 m, no tune step: the lowest only");
+    }
+    pmr171_txcal.range = 0; pmr171_low_power = 1; pmr171_watt_w = 50; step_kept = 25;
+    /* two ends on two bands: the lower tune step, whichever end; the Watt protection at either */
+    const uint8_t t80 = tun_tune_step(tn.lay, 3600000u), t20 = tun_tune_step(tn.lay, 14200000u), t17 = tun_tune_step(tn.lay, 18100000u);
+    CHECK(t80 == 9 && t17 == 13 && t20 == 14, "80, 17 and 20 m's steps");
+    CHECK(Pmr171Tuner_SweepStep(3600000u, 7100000u) == t80 && Pmr171Tuner_SweepStep(14200000u, 18100000u) == t17, "the lower of the two ends'");
+    pmr171_watt_w = 5;   /* 40 m's 4.3 W fits, 20 m's 5.4 and 80 m's 5.0: over, and just not */
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 14 && Pmr171Tuner_SweepStep(7100000u, 14200000u) == 1, "over the Watt protection at the upper end: the lowest");
+    pmr171_watt_w = 4;
+    CHECK(Pmr171Tuner_SweepStep(7100000u, 10120000u) == 1, "at the lower end: the lowest");
+    pmr171_watt_w = 50;
+    /* a level the PA temperature or the duty cap holds: level 20 is step 5 here, 24 the lowest, 0 none */
+    for (pmr171_low_power = 0; pmr171_low_power < 2; pmr171_low_power++) {
+        held_level = 20; step_kept = 25;
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 5, "held at step 5");
+        step_kept = 3;
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (pmr171_low_power ? 3 : 5), "held at step 5, own 3");
+        held_level = 24; step_kept = 25;
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 1, "held at the lowest");
+        held_level = 0;
+    }
+    /* power in watts: the step of those watts, whatever the kept one, rounded down */
+    watts_on = 1; watts_max = 25;
+    for (unsigned own = 1; own <= 25; own += 12) for (unsigned dw = 10; dw <= 200; dw++) {
+        step_kept = (uint8_t)own; pmr171_pwr_w = (uint16_t)dw; pmr171_low_power = 1;
+        const uint8_t st = Pmr171Tuner_SweepStep(7000000u, 7200000u);
+        CHECK(st >= 1 && st <= 14 && step_dw(st) <= dw && (st == 14 || step_dw((uint8_t)(st + 1u)) > dw), "watts, Low power on: the highest step not over them");
+        pmr171_low_power = 0;
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 14, "watts, Low power off: the tuner's lowest");
+    }
+    pmr171_low_power = 1; pmr171_pwr_w = 5; step_kept = 25;
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 1, "0.5 W, under every step's: the lowest");
+    watts_max = 8; pmr171_pwr_w = 200;
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 8, "steps past 8 refused as a setting: 8");
+    watts_max = 0; watts_floor = 0; step_kept = 6;
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 6, "a band with no points runs on the kept step");
+    watts_on = 0; pmr171_pwr_w = 0; pmr171_low_power = 0; step_kept = 0;
     /* a kept step the floor raises: said once for each */
     pmr171_low_power = 0; step_kept = 5; raised_said = 0;
     const char *rn = raised_note();

@@ -535,6 +535,44 @@ PTTW_T = $(if $(wildcard $(RM_SRC)),build/test_pttwait)
 test: run-pttwait
 run-pttwait: $(PTTW_T)
 	$(if $(PTTW_T),timeout 60 ./build/test_pttwait,@echo "pttwait: skipped, no $(RM_SRC)")
+# mute-wait: the TX switch's wait for the audio interrupt's muted blocks, cut out of radio_management.c; the only
+# loop on that count, so none is left without its limit
+MUTW_T = $(if $(wildcard $(RM_SRC)),build/test_mutewait)
+.PHONY: run-mutewait
+test: run-mutewait
+run-mutewait: $(MUTW_T)
+	$(if $(MUTW_T),timeout 60 ./build/test_mutewait,@echo "mutewait: skipped, no $(RM_SRC)")
+build/test_mutewait: test/test_mutewait.c $(RM_SRC) | build
+	@test "$$(grep -c 'while *(ts.audio_dac_muting_buffer_count' $(RM_SRC))" = 1 || { echo "mutewait: a wait for the muted blocks without RadioManagement_MuteWait's limit in $(RM_SRC)"; exit 1; }
+	awk '/^static bool RadioManagement_MuteWait\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/mutewait_fn.c
+	@test "$$(grep -c 'return false;' build/mutewait_fn.c)" = 1 || { echo "mutewait: RadioManagement_MuteWait not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DWAIT='"$(abspath build/mutewait_fn.c)"' test/test_mutewait.c -o $@
+# audio-comes-back: the audio clock stopped in receive, UiDriver_AudioStall and the DMA's restart cut out of the fork
+AUSI_SRC ?= $(dir $(UIDRV_SRC))../audio/codec/uhsdr_hw_i2s.c
+AUS_T = $(if $(wildcard $(UIDRV_SRC)),build/test_audiostall)
+.PHONY: run-audiostall
+test: run-audiostall
+run-audiostall: $(AUS_T)
+	$(if $(AUS_T),timeout 60 ./build/test_audiostall,@echo "audiostall: skipped, no $(UIDRV_SRC)")
+build/test_audiostall: test/test_audiostall.c uitime/audiostall.h uitime/uitime.h $(UIDRV_SRC) $(AUSI_SRC) | build
+	awk '/^static void UiDriver_AudioStall\(void\)/{p=1} p{print} p&&/^}/{e=1;exit} END{exit !e}' $(UIDRV_SRC) > build/audiostall_ui.c || { echo "audiostall: UiDriver_AudioStall not found in $(UIDRV_SRC)"; exit 1; }
+	awk '/^static (bool UiDriver_SupplyLow|void UiDriver_AudioSave)\(void\)/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(UIDRV_SRC) > build/audiostall_save.c || { echo "audiostall: UiDriver_AudioSave not found in $(UIDRV_SRC)"; exit 1; }
+	@test "$$(grep -c '^[[:space:]]*UiDriver_AudioStall();' $(UIDRV_SRC))" = 1 || { echo "audiostall: not called once in $(UIDRV_SRC)"; exit 1; }
+	awk '/^void UhsdrHwI2s_Codec_RestartDMA\(void\)/{p=1} p{print} p&&/^}/{e=1;exit} END{exit !e}' $(AUSI_SRC) > build/audiostall_dma.c || { echo "audiostall: UhsdrHwI2s_Codec_RestartDMA not found in $(AUSI_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DSTALL='"$(abspath build/audiostall_ui.c)"' -DDMA='"$(abspath build/audiostall_dma.c)"' -DSAVE='"$(abspath build/audiostall_save.c)"' test/test_audiostall.c -o $@
+# txrx-switch: the TX switch itself (tune-cat-stop's review, finding 2), cut out as it is built, over the whole of
+# pmr171_txswitch_glue.c and its header: every pin, DAC, expander, tuner, codec and carrier step, both ways
+TXRX_G ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txswitch_glue
+TXRX_T = $(if $(wildcard $(RM_SRC)),build/test_txrxswitch)
+.PHONY: run-txrxswitch
+test: run-txrxswitch
+run-txrxswitch: $(TXRX_T)
+	$(if $(TXRX_T),timeout 60 ./build/test_txrxswitch,@echo "txrxswitch: skipped, no $(RM_SRC)")
+build/test_txrxswitch: test/test_txrxswitch.c $(RM_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(TXP) txrefuse/txrefuse.c rfpath/bandfollow.h | build
+	awk '/^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/txrxswitch_rm.c || { echo "txrxswitch: the TX switch not found in $(RM_SRC)"; exit 1; }
+	sed '/^#include/d' $(TXRX_G).h > build/txrxswitch_glue.h
+	sed '/^#include/d' $(TXRX_G).c > build/txrxswitch_glue.c
+	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 # ptt-stops-send: the operator's PTT ends every automatic send (pmr171_pttstop_glue.c), with the wired PTT's glue and the PTT handler's gate
 .PHONY: run-pttstop
 run-pttstop: $(PTTS_T)
@@ -1315,9 +1353,11 @@ build/test_vfoctl_glue: test/test_vfoctl_glue.c $(OPG_SRC) $(OPR) $(OPC) $(TXP) 
 	awk '/^static (uint32_t keyup_hz|void fill_state|void radio|int16_t vfo_steps|bool vfo_ctl)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/vfoctl_fns.c
 	$(CC) $(CFLAGS) -DVFOCTL='"$(abspath build/vfoctl_fns.c)"' test/test_vfoctl_glue.c $(OPR) $(OPC) $(TXP) -o $@
 
-build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) | build
-	awk '/^(static )?(int|uint16_t|pwrtab_kind_t) (tx_kind|floor_dw|pwr_set_at|Pmr171EepromCal_PwrWFloor|Pmr171EepromCal_PwrWOn)\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
-	$(CC) $(CFLAGS) -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' test/test_pwrfloor_glue.c $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) -o $@ -lm
+build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(RMG_SRC) $(TUNG_SRC) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) tuner/tuner.h | build
+	awk '/^(static )?(int|uint16_t|pwrtab_kind_t) (tx_kind|floor_dw|pwr_set_at|tx_factor|Pmr171EepromCal_PwrWFloor|Pmr171EepromCal_PwrWOn|Pmr171EepromCal_TxFactor)\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
+	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|PowerStepUse|PowerStepDrive|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/wfloor_rm.c
+	awk '/^#else/&&n{exit} /^(static )?(uint8_t|const char \*) ?\*?(floor_at|floor_on|level_for|tune_over|keyup_step|Pmr171Tuner_PowerFloor|Pmr171Tuner_LowPowerNote|Pmr171Tuner_SweepStep)\([^;]*$$|^(static )?uint8_t (floor_on|Pmr171Tuner_PowerFloor)\(/{p=1;n++} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(TUNG_SRC) > build/wfloor_tun.c
+	$(CC) $(CFLAGS) -Ituner -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' -DRMSTEPS='"$(abspath build/wfloor_rm.c)"' -DTUNFNS='"$(abspath build/wfloor_tun.c)"' test/test_pwrfloor_glue.c $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) -o $@ -lm
 
 # fix-406: the start-up's import and TX load, cut out of the fork's file
 build/test_cplload_glue: test/test_cplload_glue.c $(ECG_SRC) $(ECG_SRC:.c=.h) $(EXP) $(EEC) $(TXSW) | build
