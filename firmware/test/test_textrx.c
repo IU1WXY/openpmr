@@ -11,6 +11,7 @@ static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 #define FS 12000.0
+#define FAR_MOST 0.1
 #define PSK_TAIL 28                     /* of the bits gen_psk sends after the text */
 #define NMAX 3000000u
 static float sig[NMAX];
@@ -457,6 +458,34 @@ int main(void)
         for (int k = 0; k < 2; k++) { if (kind == D_RTTY) rttyrx_flush(&dec.rt); else pskrx_flush(&dec.psk); }
         printf("before TX: %zu characters waited, \"%s\"\n", ngot - before, got);
         CHECK(ngot > before && strstr(got, t + strlen(t) - 5) && strlen(strstr(got, t + strlen(t) - 5)) == 5, "%s before TX: \"%s\"", kind == D_RTTY ? "RTTY" : "PSK31", got);
+    }
+    /* noise that opens RTTY's squelch for a moment: a character is printed only when it is open still */
+    {
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        static const uint32_t seed[3] = { 107, 112, 133 };        /* noise that does so in its first second */
+        for (int k = 0; k < 3; k++) {
+            rs = seed[k]; memset(sig, 0, 60000 * sizeof sig[0]); add_noise(60000, 0);
+            rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, 60000);
+            CHECK(ngot == 0, "RTTY, noise that opens the squelch: %zu", ngot);
+        }
+    }
+    /* a PSK31 station being read is kept when one as strong comes up 45 Hz away */
+    {
+        static const char P1[] = "the radio here is running fine today with ten watts into a long wire", P2[] = "weather cold rain wind north and the antenna is a dipole up thirty feet";
+        static float one[400000]; rs = 97;
+        const size_t n = gen_psk(P1, 1000, 0.3); memcpy(one, sig, n * sizeof one[0]);
+        const size_t m = gen_psk(P2, 1045, 0.3), h = n / 3;
+        memmove(sig + h, sig, (n - h < m ? n - h : m) * sizeof sig[0]); memset(sig, 0, h * sizeof sig[0]);
+        for (size_t i = 0; i < n; i++) sig[i] = 1.2f * sig[i] + one[i];
+        add_noise(n, 10); pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n);
+        printf("PSK31, a second station 45 Hz up: %.2f, held at %.1f Hz\n", score(P1), pskrx_freq(&dec.psk));
+        CHECK(score(P1) > 0.95 && fabs(pskrx_freq(&dec.psk) - 1000) < 3, "PSK31 left its station: \"%s\" %.1f Hz", got, pskrx_freq(&dec.psk));
+        /* 2 Hz off is the slow loop's alone (the search leaves it): it settles, with no swing past the signal */
+        double far = 0, last = 0; const size_t k = gen_psk(P1, 1002, 0.3); add_noise(k, 20);
+        pskrx_init(&dec.psk, 1000, cb, NULL);
+        for (size_t i = 0; i + 6000 < k; i += 6000) { pskrx_feed(&dec.psk, sig + i, 6000); const double e = pskrx_freq(&dec.psk) - 1002; if (e > far) far = e; last = e; }
+        printf("PSK31 2 Hz off: at most %.2f Hz past it, %.2f at the end\n", far, last);
+        CHECK(far < FAR_MOST && fabs(last) < 0.3, "PSK31 slow loop: %.2f past, %.2f at the end", far, last);
     }
     /* CW: the old decoder's settings */
     {

@@ -27,6 +27,7 @@ static float gauss(void)
 #define FS 12000.0f
 #define MAXS (12000 * 60)
 static float buf[MAXS];
+#define STARS 6
 static uint8_t slots[8192];
 
 /* the message as transmitted: phasing, the text with DX and RX copies, phasing */
@@ -182,7 +183,13 @@ int main(int argc, char **argv)
         printf("  10 minutes of noise: %d characters\n", n);
         CHECK(n <= 5, "noise printed %d", n);
     }
-    printf("navtex: %s\n", fails ? "FAILED" : "all passed");
+    /* a character whose choice is close prints '*', not a letter that may be wrong */
+    {
+        static char msg[512]; int stars = 0; snprintf(msg, sizeof msg, "ZCZC FA01%sNNNN\r\n", body);
+        for (int i = 0; i < 20; i++) { static struct got g; run(&g, gen(msg, 30, 0, 0, sqrtf(1.0f / powf(10.0f, -0.20f)))); for (int j = 0; j < g.na; j++) stars += g.all[j] == '*'; }
+        printf("  20 messages at -2 dB: %d characters marked\n", stars);
+        CHECK(stars >= STARS, "close calls marked: %d", stars);
+    }
     /* a sample that is no sound, or a second far over any level, never stops it for good */
     for (int bad = 0; bad < 5; bad++) {
         static struct got g; const size_t n = gen(body, 20, 4, 0, 0.1f); const size_t q = 60000;
@@ -191,5 +198,6 @@ int main(int argc, char **argv)
         run(&g, n + q);
         if (!strstr(g.all, "GALE WARNING")) { fails++; printf("FAIL NAVTEX after bad sample %d\n", bad); }
     }
+    printf("navtex: %s\n", fails ? "FAILED" : "all passed");
     return fails != 0;
 }
