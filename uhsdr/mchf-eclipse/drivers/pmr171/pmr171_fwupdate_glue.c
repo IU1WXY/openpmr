@@ -96,7 +96,16 @@ static uint8_t su_model_for(const fw_begin_t *b)
 
 static int go_ready(void *x) { (void)x; return Pmr171Update_HasWriter(); }
 /* the power-off save, its text on a clear screen, not over the notice */
-static int go_save(void *x) { (void)x; Pmr171UiApps_UpdateSaving(); return UiDriver_SaveForRestart() ? 0 : 1; }
+static int go_save(void *x)
+{
+    (void)x;
+    Pmr171UiApps_UpdateSaving();
+    if (!UiDriver_SaveForRestart()) return 1;
+    /* to the stock with the store kept: both its sectors hold all of it, so if that firmware writes over one, the other
+     * is as new and OpenPMR can tell (chs2_alone). A copy that fails leaves the saved one in use */
+    if (su_img.stock) (void)Pmr171Store_Turn();
+    return 0;
+}
 /* the save's result on screen; a failed one told to the link too (it goes out during the second) */
 static void go_saved(void *x, int ok)
 {

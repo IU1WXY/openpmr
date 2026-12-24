@@ -640,6 +640,12 @@ static void panel_poll(uint32_t now)
     const bool mic = !asking && Pmr171Bt_MicAsking();   /* a port's prompt first */
     const uint8_t want = asking ? 1 : mic ? 3 : notice ? 2 : 0;
     static bool told;
+    if (Pmr171Update_Up())   /* stock-back-4: the update's question or notice has the screen and the keys: this one waits, and its
+                              * answer counts from when it is drawn after it */
+    {
+        if (shown_what) { shown_what = 0; Pmr171Scope_Overlay(0, 0); }
+        return;
+    }
     if (Pmr171ChanUi_ListUp())   /* chan-draw: the channels list has the keys, so no question draws over it: its line says one waits */
     {
         if ((want == 1 || want == 3) && !told) { UiDriver_LcdBlankingStartTimer(); Pmr171ChanUi_Note("A link asks to transmit: close the list"); }

@@ -170,6 +170,57 @@ static void t_stock(const fw_ops_t *ops)
     CHECK(all(0, FW_SECTOR_SIZE, 0x5A) && all(12u * FW_SECTOR_SIZE, 4u * FW_SECTOR_SIZE, 0x5A));   /* 0 and 12-15 untouched */
 }
 
+/* the writer's screen, cut from fwprog_main.c with its two text helpers: which lines it draws for a state */
+static struct { uint8_t state; uint32_t next; } scr = { 0xFF, 0xFFFFFFFFu };
+#define shown_state scr.state
+#define shown_next scr.next
+static uint32_t shown_ms;
+static uint8_t rescue, rescue_page;
+static char lines[8][40];
+static void fpl_line(int row, const char *t, uint16_t colour) { (void)colour; snprintf(lines[row], sizeof lines[row], "%s", t ? t : ""); }
+static void fpl_bar(uint32_t a, uint32_t b) { (void)a; (void)b; }
+static uint32_t fp_now_ms(void) { return now; }
+static void show_rescue(uint8_t st) { (void)st; }
+#include SHOW
+static void t_screen(void)
+{
+    P.fw.state = FW_S_RECEIVING; now += 1000u; show();
+    CHECK(!strcmp(lines[5], "DO NOT REMOVE THE BATTERY") && !lines[6][0]);
+    P.fw.state = FW_S_FAILED; P.fw.reason = FW_R_FLASH; P.fw.flash_sector = 7; now += 1000u; show();
+    CHECK(!strcmp(lines[3], "FAILED: FLASH SECTOR 7") && !strcmp(lines[5], "TRY AGAIN IN THE APP") && !strcmp(lines[6], "OR USE THE USB STICK"));
+    P.fw.state = FW_S_WAITING; now += 1000u; show();
+    CHECK(!strcmp(lines[3], "WAITING FOR THE APP") && !strcmp(lines[5], "DO NOT REMOVE THE BATTERY") && !strcmp(lines[6], "PICK THE SAME FILE IN IT"));
+}
+
+/* a file begun again after FAILED: the battery is read then, not taken from the hand-off; no reading leaves the last one */
+static uint16_t volts;
+static uint16_t f_supply(void *c) { (void)c; return volts; }
+static void t_supply(const fw_ops_t *ops)
+{
+    fw_config_t cfg;
+    fw_begin_t b;
+    fw_sha256_t s;
+    struct oproto_msg m;
+    fw_config_default(&cfg, 7, 1);
+    cfg.floor_mv = 3300;
+    fwp_init(&P, ops, &cfg, 3900, f_send, NULL);
+    P.supply = f_supply;
+    memset(&b, 0, sizeof b);
+    b.size = IMG; b.model = 7; b.variant = 1; b.chunk = 992;
+    fw_sha256_init(&s); fw_sha256_update(&s, img, (IMG + 31u) & ~31u); fw_sha256_final(&s, b.sha256);
+    memcpy(b.first, img, 32);
+    CHECK(fwp_start(&P, FW_LINK_USB, &b) == 0);
+    memset(&m, 0, sizeof m); m.type = OP_UPDATE_BEGIN; m.u.upd_begin.size = IMG; memcpy(m.u.upd_begin.sha256, b.sha256, 32);
+    m.u.upd_begin.model = 7; m.u.upd_begin.variant = 1; m.u.upd_begin.chunk = 992; memcpy(m.u.upd_begin.first, b.first, 32);
+    const struct { uint16_t mv; int ok; } at[] = { { 3299, 0 }, { 0, 0 }, { 3300, 1 }, { 0, 1 } };
+    for (unsigned i = 0; i < sizeof at / sizeof at[0]; i++) {
+        P.fw.state = FW_S_FAILED; volts = at[i].mv;
+        send_c(FW_LINK_USB, &m);
+        const uint8_t st = got[0][OP_UPDATE_STATE].m.u.upd_state.state, why = got[0][OP_UPDATE_STATE].m.u.upd_state.reason;
+        CHECK(at[i].ok ? st == FW_S_ERASING && P.fw.state == FW_S_ERASING : st == FW_S_REFUSED && why == FW_R_FLOOR && P.fw.state == FW_S_FAILED);
+    }
+}
+
 int main(void)
 {
     fw_ops_t ops = { f_erase, f_prog, f_read, f_now, NULL, f_changed, NULL };
@@ -275,6 +326,8 @@ int main(void)
     CHECK(got[1][OP_UPDATE_STATE].n == before);
 
     t_stock(&ops);
+    t_supply(&ops);
+    t_screen();
     printf("test_fwprog: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

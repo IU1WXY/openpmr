@@ -45,7 +45,7 @@ int Pmr171Store_KeyPut(uint8_t slot, const uint8_t rec[48]); /* rec NULL or rec[
 uint32_t Pmr171Store_SetRoom(void);                          /* settings a save fits with no erase; 0 no store or read only */
 int Pmr171Store_Up(void);                                    /* 1: our copy is open and in use */
 int Pmr171Store_MoveDue(void);                               /* opens it, reads only; 1: Store_Open will move the old stores in */
-int Pmr171Store_StartFull(void);                             /* 1: too few free log words for the day */
+int Pmr171Store_StartFull(void);                             /* 1: too few free log words for the day, or no second copy */
 int Pmr171Store_Turn(void);                                  /* copies the store into its other sector; 0 done */
 void Pmr171Store_Diag(uint32_t *sector, uint32_t *used, uint32_t *all);   /* 12 or 13 (0xFF none), words used, all words */
 

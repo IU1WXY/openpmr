@@ -4,7 +4,7 @@
  * Portable C, no registers. The fork's writer program supplies the flash
  * (erase one sector, program one 32-byte flash word, read), a millisecond
  * clock, the watchdog refresh and the frames; this core holds the state
- * machine: BEGIN's checks, the erase list (sector 1 first), chunks in order
+ * machine: BEGIN's checks, the erase list (sector 1 first; the store's 10-11 before it when a stock BEGIN asks for its erase), chunks in order
  * with their CRC-32, written by words and read back before the ACK, the first
  * chunk held in RAM, SHA-256 over the image, the held chunk's other words,
  * word 0 (stack pointer and reset vector) last, and the whole image hashed

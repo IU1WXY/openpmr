@@ -168,6 +168,8 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
         return;
     case OP_UPDATE_BEGIN: {
         fw_begin_t b;
+        const uint16_t mv = p->supply ? p->supply(p->ctx) : 0u;   /* a file begun again long after the hand-off's reading */
+        if (mv) p->battery_mv = mv;
         b.size = m.u.upd_begin.size;
         memcpy(b.sha256, m.u.upd_begin.sha256, 32);
         b.model = m.u.upd_begin.model;

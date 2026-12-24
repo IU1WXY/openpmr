@@ -215,6 +215,7 @@ static void t_stock(void)
     memset(&h, 0, sizeof h);
     CHECK(su_go(&h, &b, FW_LINK_BT, 6, 0, SU_FLOOR_MV, 1, er, NULL) == 0 && er_n == 2 && er_list[0] == 12 && er_list[1] == 13,
           "go: all checks pass, the store erased");
+    CHECK(h.erase == 1u, "go: the handoff carries the erase, so the writer takes 10-11");
     CHECK(h.stock == 1u && h.battery_mv == SU_FLOOR_MV && h.floor_mv == SU_FLOOR_MV && h.link == FW_LINK_BT,
           "go: the handoff carries the reading that passed the floor");
     {   /* the writer's own start checks, on what the handoff carries: none can refuse now */

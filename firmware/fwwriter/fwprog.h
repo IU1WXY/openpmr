@@ -21,6 +21,7 @@ typedef struct {
     void *ctx;
     uint32_t now_ms;
     uint16_t battery_mv;
+    uint16_t (*supply)(void *ctx); /* read again at each BEGIN from a link; 0, no reading: the last one stands. NULL: none */
     uint8_t hello[2];              /* the link has said HELLO since its last BYE: it gets the pushes */
     uint8_t seq[2];                /* the last request's seq on each link */
     uint8_t rescue;                /* boot-rescue: opened by the start-up code; set after fwp_init */

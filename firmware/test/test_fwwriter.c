@@ -607,6 +607,21 @@ static void test_stock_mode(void)
     CHECK(intact(0) && intact(12) && intact(13) && intact(14) && intact(15) && F.violations == 0 && W.guard_refused == 0,
           "0 and 12-15 untouched, nothing refused");
 
+    /* the power gone in or after each erase (review 2, finding 3): while 10-11 are on the way OpenPMR is whole; from sector 1
+     * on nothing of the old page is left */
+    static uint8_t was[9 * SEC];
+    for (int cut = 0; cut <= 11; cut++) {
+        make_image(small, 94);
+        begin_for(&b, small, 992); b.model = FW_MODEL_PMR171; b.erase = 1;
+        setup_pmr171(); reset_flash(1);
+        memcpy(was, fl + SEC, sizeof was);
+        (void)fw_begin_stock(&W, FW_LINK_USB, &b, 3700);
+        for (int i = 0; i < 100 && F.nseq < cut && W.state == FW_S_ERASING; i++) fw_poll(&W);
+        const int whole = !memcmp(was, fl + SEC, sizeof was);
+        CHECK(F.nseq == cut && whole == (cut <= 2) && (cut < 2 || all_ff(10 * SEC, 12 * SEC)) && intact(12) && intact(13),
+              "cut after %d erases: OpenPMR whole, or the old page gone", cut);
+    }
+
     /* V3.7.7's size: to sector 11 */
     make_image(big, 95);
     begin_for(&b, big, 992); b.model = FW_MODEL_PMR171; b.erase = 1;
@@ -614,9 +629,10 @@ static void test_stock_mode(void)
     CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3700) == 0, "stock BEGIN, a V3.7.7-sized file");
     CHECK(run(big, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && !memcmp(fl + base, img, pad32(big)) &&
           all_ff(base + pad32(big), 12 * SEC), "V3.7.7-sized image written to sector 11");
-    int order = F.nseq > 0 && F.seq[0] == 1, e10 = 0, e11 = 0;
+    int order = F.nseq > 2 && F.seq[0] == 10 && F.seq[1] == 11 && F.seq[2] == 1, e10 = 0, e11 = 0;
     for (int i = 0; i < F.nseq; i++) { if (F.seq[i] < 1 || F.seq[i] > 11) order = 0; e10 |= F.seq[i] == 10; e11 |= F.seq[i] == 11; }
-    CHECK(order && e10 && e11, "sector 1 erased first, 10 and 11 erased, nothing outside 1-11 (%d erases)", F.nseq);
+    CHECK(order && e10 && e11, "10 and 11 erased first, then sector 1, nothing outside 1-11 (%d erases)", F.nseq);
+    CHECK(F.nseq == 11 && e10 + e11 == 2, "each sector once");
     CHECK(intact(0) && intact(12) && intact(13) && intact(14) && intact(15) && F.violations == 0 && W.guard_refused == 0,
           "0 and 12-15 untouched");
     CHECK(fw_flash_erase(&W, 12) == -1 && fw_flash_erase(&W, 0) == -1 && W.guard_refused == 2 && intact(0) && intact(12),

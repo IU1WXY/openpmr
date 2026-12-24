@@ -226,17 +226,24 @@ static int erase_checked(fw_t *w, uint32_t s)
 
 /* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-9 not blank; in stock
    mode up to the row's stock_last. The old settings page (10-11) in that reach is left alone past the image's end,
-   so OpenPMR finds its store as it was; with BEGIN's erase flag it goes on the list whatever it holds */
+   so OpenPMR finds its store as it was; with BEGIN's erase flag it goes first, whatever it holds: OpenPMR is still
+   whole then, so a power cut there leaves a radio that starts, never one with the stock on it and the old page left */
 static void plan_erase(fw_t *w)
 {
     uint32_t last = sector_of(FW_APP_BASE + w->padded - 1), top = w->stock ? stock_last(w->stock) : 9u;
     w->n_erase = w->n_erased = 0;
     w->held = 0;
-    for (uint32_t s = 1; s <= top; s++) {
-        int b = blank(w, s), store = w->stock && s >= w->stock->store_first && s <= w->stock->store_last;
-        if (!b) w->held |= (uint16_t)(1u << s);
-        if (s <= last || (store ? w->img.erase != 0 : !b)) w->erase_list[w->n_erase++] = (uint8_t)s;
-    }
+    for (int first = w->stock && w->img.erase ? 1 : 0; first >= 0; first--)
+        for (uint32_t s = 1; s <= top; s++) {
+            int store = w->stock && s >= w->stock->store_first && s <= w->stock->store_last, asked = store && w->img.erase;
+            if (first) {
+                if (asked) w->erase_list[w->n_erase++] = (uint8_t)s;
+                continue;
+            }
+            int b = blank(w, s);
+            if (!b) w->held |= (uint16_t)(1u << s);
+            if (!asked && (s <= last || (!store && !b))) w->erase_list[w->n_erase++] = (uint8_t)s;
+        }
 }
 
 static void erase_step(fw_t *w)

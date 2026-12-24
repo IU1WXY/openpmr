@@ -60,13 +60,17 @@ static int Pmr171Keys_Began(uint8_t code, uint32_t *ms) { *ms = began; return co
 static int Pmr171UiApps_ResetStoreUp(void) { return 0; }
 static void Pmr171UiApps_UpdateStockGo(void) { put('g'); }
 static int erase_bad;
+static int turn_bad;
+static int Pmr171Store_Turn(void) { put('t'); return turn_bad ? -1 : 0; }   /* the store copied into its other sector */
 static int Pmr171Chan_EraseForStock(void) { put('E'); return erase_bad ? -1 : 0; }
 static rfp_board_inputs_t pmr171_board_in;
 static uint8_t pmr171_stock_saved_model = 6;
 static void Pmr171UiApps_UpdateGo(void) { }
 static void Pmr171UiApps_UpdateSaving(void) { put('b'); }
 static void Pmr171UiApps_UpdateSaved(int ok) { put(ok ? 'k' : 'f'); }
-static void Pmr171UiApps_Restore(void) { put('r'); }
+static int up_at_restore;   /* the screen under it may draw only once the question is down */
+int Pmr171Update_Up(void);
+static void Pmr171UiApps_Restore(void) { up_at_restore |= Pmr171Update_Up(); put('r'); }
 static void UiDriver_TellNotSaved(void) { }      /* page-roll: says on the screen that nothing was saved */
 static void __DSB(void) { }
 static void SCB_CleanDCache(void) { }
@@ -135,7 +139,7 @@ static void stock_begin(int port)
 {
     uint8_t why = 99;
     memset(&ts, 0, sizeof ts); lg[0] = 0; ln = 0; link_ptt = 0; writer = 1; bad = 0; key_in_save = key_in_delay = 0; erase_bad = 0;
-    tells = told_state = told_why = 0; told_port = -1; handed_tx = -1; handed_stock = 0; pwmt.voltage = 1500; now += 100000u;
+    tells = told_state = told_why = 0; told_port = -1; handed_tx = -1; handed_stock = 0; handed_erase = -1; pwmt.voltage = 1500; now += 100000u;
     CHECK(Pmr171Update_SerialBegin(&img, port, &why) == OPROTO_UPD_CONFIRM && why == FW_R_NONE && !strcmp(lg, img.erase ? "Q" : "q"), "stock BEGIN: the question");
 }
 
@@ -198,7 +202,7 @@ int main(void)
         now += FU_TIMEOUT_MS; Pmr171Update_Poll();
         CHECK(!strcmp(lg, "Qr") && told_state == OPROTO_UPD_IDLE && !Pmr171Update_Up(), "stock: no answer is no");
         stock_begin(1);
-        CHECK(yes() && !strcmp(lg, "QgEHr") && handed_stock == 1, "stock: yes on the radio: said, the store erased, no save, the hand-off");
+        CHECK(yes() && !strcmp(lg, "QgEHr") && handed_stock == 1 && handed_erase == 1, "stock: yes on the radio: said, the store erased, no save, the hand-off with the erase");
         stock_begin(1); erase_bad = 1;
         CHECK(yes() && !strcmp(lg, "QgEr") && told_state == OPROTO_UPD_REFUSED && told_why == FW_R_FLASH, "stock: a failed erase: no hand-off, told (7)");
         stock_begin(1); pwmt.voltage = SU_FLOOR_MV / 10u - 1u;
@@ -218,7 +222,11 @@ int main(void)
         /* the store kept, the default: its own words, the save first, nothing erased */
         img.erase = 0; bad = 0;
         stock_begin(1);
-        CHECK(yes() && !strcmp(lg, "qbssckHr") && handed_stock == 1 && handed_erase == 0, "stock, store kept: saved first, nothing erased, the hand-off");
+        CHECK(yes() && !strcmp(lg, "qbssctkHr") && handed_stock == 1 && handed_erase == 0, "stock, store kept: saved, then in both sectors, nothing erased, the hand-off");
+        turn_bad = 1; stock_begin(0);
+        CHECK(yes() && !strcmp(lg, "qbssctkHr") && handed_stock == 1, "stock, store kept: no second copy: the saved one is there, it goes on");
+        turn_bad = 0; stock_begin(0); bad = 2;
+        CHECK(yes() && !strcmp(lg, "qbsscfHr"), "stock, store kept: nothing saved: no copy of it either");
         /* a file into 10-11 on a radio whose store never moved from there: the question says it goes */
         img.erase = 0; new_store = 0;
         img.size = 1369200u; memcpy(img.sha256, v377, 32); ln = 0; lg[0] = 0;
@@ -237,7 +245,7 @@ int main(void)
         began = now + 300u; panel = 0;
         CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "q") && Pmr171Update_Up(), "stock: not the radio's own key: ignored");
         panel = 1;
-        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qbssckHr"), "stock: begun 300 ms after: yes");
+        CHECK(Pmr171Update_Key(UK_LR, 0, 1) && !strcmp(lg, "qbssctkHr"), "stock: begun 300 ms after: yes");
         /* a link's key queued before the question, through the key queue's own lines */
         stock_begin(1); began = now + 300u;
         queue_key(UK_LR, 0, 1, true); queue_key(99, 0, 0, true);
@@ -268,6 +276,7 @@ int main(void)
         (void)Pmr171Update_Key(99, 0, 0);
         img = ours;
     }
+    CHECK(!up_at_restore, "the question is down before the screen under it draws again");
     printf("test_fwupdate_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

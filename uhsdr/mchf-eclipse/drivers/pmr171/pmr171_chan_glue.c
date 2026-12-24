@@ -166,6 +166,8 @@ static void chan_look(void)
         note = chs2_in_use(&cs) ? "CH STORE READ ONLY" : "STORE READ ONLY, TX OFF";   /* no settings: TX off */
     else if (chs2_lost(&cs))                     /* fix-6-2 2: a save in the log failed its check: shown once, */
         note = lost_note();                      /* TX stays on; the next copy keeps the older value */
+    else if (chs2_alone(&cs) == 2u)              /* stock-back-4: the start then makes the second copy again, so it is said once */
+        note = "STORE MAY BE OLD: CHECK SETTINGS";
     move_due = chs2_needs_migration(&cs);
 }
 
@@ -528,7 +530,7 @@ int Pmr171Store_MoveDue(void)
 }
 int Pmr171Store_StartFull(void)
 {
-    return Pmr171Store_Up() && !chs2_readonly(&cs) && chs2_start_full(&cs) ? 1 : 0;
+    return Pmr171Store_Up() && !chs2_readonly(&cs) && (chs2_start_full(&cs) || chs2_alone(&cs)) ? 1 : 0;
 }
 int Pmr171Store_Turn(void)
 {

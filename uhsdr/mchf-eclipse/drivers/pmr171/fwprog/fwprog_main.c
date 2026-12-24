@@ -181,6 +181,7 @@ static uint32_t shown_next = 0xFFFFFFFFu, shown_ms;
 static uint32_t op_now(void *ctx) { (void)ctx; return fp_now_ms(); }
 static void op_kick(void *ctx) { (void)ctx; fp_kick(); }
 static void op_changed(void *ctx) { (void)ctx; fwp_push_state(&P); }
+static uint16_t supply_cb(void *ctx) { (void)ctx; return fpr_supply_mv(); }
 static void send_cb(void *ctx, uint8_t link, const uint8_t *p, size_t n)
 {
     (void)ctx;
@@ -340,7 +341,6 @@ int main(void)
     const fw_handoff_t *h = (const fw_handoff_t *)FW_HANDOFF_ADDR;
     fw_ops_t ops = { 0 };
     fw_config_t cfg;
-    fw_begin_t b;
     uint32_t resets;
 
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -383,7 +383,11 @@ int main(void)
     P.rescue = rescue;
     P.offered_ms = fp_now_ms();
     P.rescue_wait_ms = rescue ? fwr_left_s(openings, 0) * 1000u : 0u;
-    if (!rescue) (void)fwp_start_handoff(&P, h);
+    if (!rescue) {
+        fpr_update_adc();
+        P.supply = supply_cb;   /* a rescue reads it once a second itself (rescue_tick) */
+        (void)fwp_start_handoff(&P, h);
+    }
 
     for (;;) {
         size_t n;

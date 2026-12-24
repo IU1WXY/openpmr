@@ -2632,8 +2632,8 @@ static void fu_page_draw(void)
     if (fu_stock)
     {
         const char *const *n = fu_goes == FU_GOES_ALL ? fu_stock_lines : fu_goes == FU_GOES_SETTINGS ? fu_stock_file_lines : fu_stock_keep_lines;
-        fu_centre(52, fu_who, fg, bg, F11);
-        for (unsigned i = 0; i < FU_STOCK_LINES; i++) { fu_centre(71 + 19 * (int)i, n[i], fg, bg, F11); }
+        fu_centre(49, fu_who, fg, bg, F11);
+        for (unsigned i = 0; i < FU_STOCK_LINES; i++) { fu_centre(66 + 16 * (int)i, n[i], fg, bg, F11); }
     }
     else
     {
@@ -2666,6 +2666,7 @@ void Pmr171UiApps_UpdateAsk(void)
         snprintf(fu_who, sizeof fu_who, "%s", fu_apps_who);
     else
         snprintf(fu_who, sizeof fu_who, FU_WHO_FMT, h ? h : "computer");
+    Pmr171UiKeys_Yield();
     fu_up = true;
     fu_ms = HAL_GetTick();
     fu_secs = fu_left_now();
@@ -2706,7 +2707,7 @@ static void fu_stock_go_draw(void)
     const uint16_t bg = col(c->bg), fg = col(c->fg);
     rect(0, 0, W, 240, bg);
     fu_centre(40, fu_stock_go_title, fg, bg, F17B);
-    for (unsigned i = 0; i < FU_STOCK_LINES; i++) { fu_centre(84 + 24 * (int)i, fu_stock_go_lines[i], fg, bg, F11); }
+    for (unsigned i = 0; i < FU_STOCK_GO_LINES; i++) { fu_centre(84 + 24 * (int)i, fu_stock_go_lines[i], fg, bg, F11); }
 }
 
 void Pmr171UiApps_UpdateStockGo(void)
@@ -2752,6 +2753,12 @@ void Pmr171UiApps_Restore(void)
     fu_up = false;
     fu_stock = false; fu_serial = false;
     fu_note = false;
+    if (ma_q)   /* stock-back-4: the model question was under it, and has the keys again */
+    {
+        if (C() != NULL)
+            banded(0, 240, ma_page_draw);
+        return;
+    }
     if (up)
     {
         draw();
@@ -2898,7 +2905,7 @@ void Pmr171UiApps_Redraw(void)
     if (fu_up || ma_q)
     {
         if (C() != NULL)
-            banded(0, 240, ma_q ? ma_page_draw : fu_page_draw);
+            banded(0, 240, fu_up ? fu_page_draw : ma_page_draw);   /* the update's lies over the model's, and has the keys */
     }
     else if (up)
         Pmr171UiApps_Restore();                 /* the page and its key line */
