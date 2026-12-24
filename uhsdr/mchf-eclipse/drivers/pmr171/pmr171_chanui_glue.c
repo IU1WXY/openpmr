@@ -648,6 +648,9 @@ static void scan_retune(uint16_t mem, uint8_t mode, uint32_t hz)
     if (sc_mem || mem != SCAN_NO_MEM) set_cat_mode(mode);   /* a channel's mode: a band scan's priority channel too */
     else set_mode_dig(sc_own.dmod, sc_own.cw_lsb, sc_own.digi_lsb, sc_own.digital);   /* #108: the band scan's own */
     df.tune_new = hz;                                /* again: the CW shift (#108) */
+    /* scan-same-freq (review-339-4 low 1): the mode can turn Freq. translation on with the dial where it was: asked
+     * for here, the main loop (STATE_UPDATE_FREQUENCY) moves the oscillator; it looked only at a dial that moved */
+    ts.tune_freq_req = RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX);
     Pmr171ModeKey_NotPick(mem);
 }
 

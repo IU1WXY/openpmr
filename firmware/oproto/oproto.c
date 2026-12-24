@@ -1388,17 +1388,21 @@ static int dec_check(const struct oproto_dec *d, uint16_t *total)
     return D_FRAME;
 }
 
+/* sec-fixes-1: what a frame leaves behind is zeroed however it ends (it may hold a KEY_SET's key): past n, buf is 0 */
 static void dec_drop(struct oproto_dec *d, uint16_t k)
 {
-    if (k >= d->n) { d->n = 0; return; }
-    memmove(d->buf, d->buf + k, (size_t)(d->n - k));
-    d->n = (uint16_t)(d->n - k);
+    const uint16_t left = k >= d->n ? 0u : (uint16_t)(d->n - k);
+    if (left) memmove(d->buf, d->buf + k, left);
+    memset(d->buf + left, 0, (size_t)(d->n - left));
+    d->n = left;
 }
+
+void oproto_dec_cut(struct oproto_dec *d) { dec_drop(d, d->n); }
 
 unsigned oproto_dec_feed(struct oproto_dec *d, uint8_t b, uint32_t now_ms, oproto_frame_fn fn, void *ctx)
 {
     unsigned got = 0;
-    if (d->n && (int32_t)(now_ms - d->last_ms) >= (int32_t)OPROTO_IDLE_MS) { d->n = 0; d->idle_drops++; }   /* signed: a later stamp is not old */
+    if (d->n && (int32_t)(now_ms - d->last_ms) >= (int32_t)OPROTO_IDLE_MS) { oproto_dec_cut(d); d->idle_drops++; }   /* signed: a later stamp is not old */
     d->last_ms = now_ms;
     if (d->n == 0 && b != OPROTO_SYNC0) { d->skipped++; return 0; }
     d->buf[d->n++] = b;

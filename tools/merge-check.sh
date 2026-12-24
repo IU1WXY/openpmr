@@ -56,7 +56,9 @@ lane_elf() {  # reads the builds' ELFs: runs after lane_builds
   elf=$(ls build/uhsdr/*pmr171-boot*.elf 2>/dev/null | head -1)
   $py -I tools/check-pmr171-pins.py "$elf" >build/mc-pins-boot.log 2>&1; r=$?; echo "pin check on $elf rc=$r (want 0)"; failing $r build/mc-pins-boot.log
   $py -I tools/check-pmr171-pins.py --full --rx build/uhsdr/fw-i40h7-pmr171-rx.elf >build/mc-pins-rx.log 2>&1; r=$?; echo "pin check on fw-i40h7-pmr171-rx.elf rc=$r (want 0)"; failing $r build/mc-pins-rx.log
-  $py -I tools/check-pmr171-pins.py build/uhsdr/fw-i40h7.elf >build/mc-pins-neg.log 2>&1; echo "pin check on fw-i40h7.elf rc=$? (want non-zero)"
+  # a missing or unreadable ELF also gives a non-zero exit: only the check's own "pins FAIL" lines count as its failing
+  $py -I tools/check-pmr171-pins.py build/uhsdr/fw-i40h7.elf >build/mc-pins-neg.log 2>&1; r=$?; w=; [ $r -eq 0 ] || grep -q '^pins FAIL' build/mc-pins-neg.log || { r=0; w=": no pins FAIL line, the ELF was not judged"; }
+  echo "pin check on fw-i40h7.elf rc=$r (want non-zero)$w"
   ff=; fr=0; for e in fw-i40h7-pmr171 fw-i40h7-pmr171-rx; do  # rc=1 when the layout check or its awk fails or finds no bank 1 line
     o=$(tools/check-pmr171-layout.sh build/uhsdr/$e.elf 2>/dev/null) || fr=1
     s=$(printf '%s\n' "$o" | awk -v e=$e '/^layout: bank 1/ { b2 = 262144 - $12; printf "%s bank 1 %d, sectors 8-9 %d, total %d; ", e, $7, b2, $7 + b2 }') && [ -n "$s" ] || fr=1; ff=$ff$s
@@ -100,7 +102,9 @@ jr=0; for f in $lanes; do cat "$L/$f.txt" || jr=1; done  # a failed join (a full
 echo "lanes rc=$((r1 + r2 + r3 + r4 + r5 + r6)) (want 0: builds $r1, elf $r2, panelsim $r3, host $r4, fw $r5, cargo $r6)"
 echo "lanes joined rc=$jr (want 0)"
 tm "lanes gathered"
-echo "fx_tx symbols in the rx image rc=$(arm-none-eabi-nm build/uhsdr/fw-i40h7-pmr171-rx.elf 2>/dev/null | grep -c fx_tx_) (want 0)"
+# no ELF, or one nm reads no symbols from, is a failure, never a count of 0
+if s=$(arm-none-eabi-nm build/uhsdr/fw-i40h7-pmr171-rx.elf 2>/dev/null) && [ -n "$s" ]; then r=$(printf '%s\n' "$s" | grep -c fx_tx_) w=; else r=1 w=": no symbols read from fw-i40h7-pmr171-rx.elf"; fi
+echo "fx_tx symbols in the rx image rc=$r (want 0)$w"
 echo "uhsdr dirty after $(gcount --short -- uhsdr) (want 0)"
 echo "head moved rc=$([ "$(git rev-parse HEAD)" = "$c0" ] && echo 0 || echo 1) (want 0)"
 echo "tracked files changed at end $(gcount --porcelain --untracked-files=no) (want 0)"

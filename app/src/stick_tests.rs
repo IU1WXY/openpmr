@@ -79,6 +79,53 @@ fn fat32_image_gets_the_file_and_reads_back_the_same() {
     }
 }
 
+/// An image that counts its reads, and gives up long before a runaway chain has been followed.
+struct Counted(File, usize);
+impl Read for Counted {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        self.1 += 1;
+        self.0.read(b)
+    }
+}
+impl Seek for Counted {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.0.seek(to)
+    }
+}
+
+#[test]
+fn a_folder_or_file_chain_stops_at_fat32s_own_limits() {
+    let i = img("chains", 40);
+    mkfs(&i.0, &["-F", "32", "-s", "1", "-I"]);
+    let mut f = open(&i.0);
+    let v = find_volume(&mut f).unwrap();
+    // FAT32: a folder of 65,536 entries of 32 bytes, a file of 4 GiB less a byte
+    assert_eq!((v.clusters(ROOT_MAX), v.clusters(FILE_MAX)), (4096, 8_388_608));
+    let looped = |r: Result<Vec<u32>, Problem>| matches!(r, Err(Problem::Damaged(_)));
+    // the root folder's chain points at itself, then runs in a ring
+    for ring in [1u32, 7] {
+        for c in 0..ring {
+            v.set(&mut f, v.root_clus + c, v.root_clus + (c + 1) % ring).unwrap();
+        }
+        let mut n = Counted(open(&i.0), 0);
+        assert!(matches!(v.lookup(&mut n, &NAME83), Err(Problem::Damaged(_))));
+        assert!(n.1 <= 4200, "a ring of {ring}: {} reads", n.1);
+        assert!(matches!(read_file(&mut f, &v), Err(Problem::Damaged(_))));
+    }
+    // a chain with no loop: the longest folder FAT32 allows is taken, one cluster more is refused
+    for (len, ok) in [(4096u32, true), (4097, false)] {
+        for c in 0..len {
+            v.set(&mut f, v.root_clus + c, if c + 1 == len { 0x0FFF_FFFF } else { v.root_clus + c + 1 }).unwrap();
+        }
+        assert_eq!(v.root_blocks(&mut f).is_ok(), ok, "a root folder of {len} clusters");
+    }
+    // the same for a file: a limit of its own, and never more clusters than the volume has
+    assert_eq!(v.chain(&mut f, v.root_clus, 4097).unwrap().len(), 4097);
+    assert!(looped(v.chain(&mut f, v.root_clus, 4096)));
+    v.set(&mut f, v.root_clus, v.root_clus).unwrap();
+    assert!(looped(v.chain(&mut f, v.root_clus, v.clusters(FILE_MAX))));
+}
+
 #[test]
 fn fat16_and_a_dos_partition_get_the_file() {
     let i = img("fat16", 16);

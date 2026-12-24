@@ -147,7 +147,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
-The full list for the 1.0 candidate is [docs/known-issues.md](docs/known-issues.md): 25 items, each with what to do and the pull request that fixes it. The list below is the one written for test.11 and earlier; where the two disagree, known-issues.md is the newer.
+The full list for the 1.0 candidate is [docs/known-issues.md](docs/known-issues.md): 26 items, each with what to do and the pull request that fixes it. The list below is the one written for test.11 and earlier; where the two disagree, known-issues.md is the newer.
 
 - Power per step (16 Dec 2026, FM, outside meter): steps 1 to 6 gave no power on 40, 20 and 17 m, power flattens above step 20, and 17 m step 21 read 33 W falling to 20 W. On 10 m FM one report had step 1 give 21 W; on a second test radio step 1 gave 14.7 W, the same as step 5, so the step cap on master doesn't lower it. <!-- TX -->
 - The radio's power meter reads far below the real output: 23 to 25 W read as about 1 W on 40 m (15 Dec 2026). The watt limit takes the larger of the shown watts and 14.12 times the unscaled reading, so it works at a scale of 100 %, and the scale never changes the SWR. The scale fixes the radio's own power reading. To set it, key 40 m FM for 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide the outside watts by the radio's reading at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100 (23 W against 1.0 W gives 2300). If they don't agree, leave it at 100 and report the pairs. [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md) has the steps. Builds after test.11 read forward power from a curve measured on one PMR-171 (not yet checked on a second), and the scale becomes a trim on that curve: a scale set in test.11 isn't kept, and it starts at 100. <!-- TX -->
@@ -192,9 +192,18 @@ Send:
 
 Send it as a GitHub issue on this repository, post it in the OpenPMR group on Facebook, or join the SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
 
-## Thanks
+## Contributors
 
-Thank you to Aram (aramder) for the public [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/). Aram named the main chips and signal paths on the board, which filled several gaps in our hardware notes. Aram also shared transmit findings from his own radio on 15 Dec 2026: the debug link kept alive through a key-up, the HF power transistors, the expander roles and the stock's CW offsets (`docs/reports/fw-re-intake.md`).
+OpenPMR is built by the people below. Each change in the [changelog](CHANGELOG.md) that came from one of them says so.
+
+| Who | What they've done |
+|---|---|
+| Aram, [@aramder](https://github.com/aramder), co-maintainer | The public [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/), which named the main chips and signal paths on the board. Bench measurements on a second radio: power, SWR, harmonics, supply current and the stock's CAT protocol. The watts and SWR shown while transmitting, FT8 and JS8 receive after midnight, the CAT channel tone order, the processor load counters, J-Link support in the debug tools, the contributing rules, and many code reviews. |
+| [@IU1WXY](https://github.com/IU1WXY) | Traced much of the stock firmware V3.7.6: CAT 0x45, 0x49 and 0x66, the channel record, the step attenuator, the second BK4819, the microphone's keys, the PA bias and the DMR relay bits. Made the CAT reference level (0x23) and FM tone burst (0x26) work, and named the tones and span in the parameter report (0x2E). |
+
+If you sent a fix, a finding or a test report and want your name here, say so in an issue.
+
+The transmit findings Aram shared on 15 Dec 2026 are in `docs/reports/fw-re-intake.md`: the debug link kept alive through a key-up, the HF power transistors, the expander roles and the stock's CW offsets.
 
 JS8 is built on [JS8Call](https://github.com/js8call/js8call) (© 2018 Jordan Sherer, GPLv3 or later): the radio uses its message formats and part of its word list, and the app carries the whole list.
 

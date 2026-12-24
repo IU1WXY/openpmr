@@ -178,6 +178,8 @@ static void k_reset(void)
     k.tx_hz = 14074000u;
 }
 
+static int bt_yes(void) { return 1; }          /* bt-cat-ask: the owner allowed the Bluetooth connection */
+
 static void t_echo(void)
 {
     k_reset();
@@ -306,7 +308,14 @@ static void t_badcrc_port(void)
     /* each reply goes out on its own frame's interface */
     CHECK(send1(CAT_IF_USB, CAT_MODEL_INFO, NULL, 0) == 1 && sent_if == CAT_IF_USB);
     CHECK(send1(CAT_IF_RS232, CAT_MODEL_INFO, NULL, 0) == 1 && sent_if == CAT_IF_RS232);
+    CHECK(send1(CAT_IF_BT, CAT_SPK_VOL, D(3)) == 0);   /* bt-cat-ask: a set from Bluetooth needs the owner's allow (test_btcat) */
+    CHECK(send1(CAT_IF_BLE, CAT_SPK_VOL, D(3)) == 0);
+    const struct cat_radio_ops *const was = kc.ops;
+    struct cat_radio_ops allowed = *was;
+    allowed.bt_allowed = bt_yes;
+    kc.ops = &allowed;
     CHECK(send1(CAT_IF_BT, CAT_SPK_VOL, D(3)) == 1 && sent_if == CAT_IF_BT && is_echo());
+    kc.ops = was;
     CHECK(send1(CAT_IF_USB, CAT_STATUS, NULL, 0) == 1 && sent_if == CAT_IF_USB);
 }
 
@@ -343,6 +352,11 @@ static void t_channel_refused(void)
     const int refused_replies = send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32);
     be_refuse = 0;
     CHECK(refused_replies == 0);
+    /* a number past 999 is refused with no reply, never written over channel 999 (bt-cat-ask) */
+    CHECK(chan_write_wire(CHAN_COUNT, w) == -1 && chan_write_wire(0xFFFF, w) == -1 && !memcmp(&store_cell, &was, sizeof was));
+    w[0] = CHAN_COUNT >> 8; w[1] = CHAN_COUNT & 0xFF;
+    CHECK(send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32) == 0 && !memcmp(&store_cell, &was, sizeof was));
+    w[0] = 0; w[1] = 42;
     CHECK(send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32) == 1 && is_echo());
 }
 
@@ -886,7 +900,7 @@ static void t_cat_fill(void)
     cat_status_encode(&s, o);
     CHECK(o[22] == (0x80 | 0x15) && o[23] == ((2 << 6) | 0x3F) && o[14] == 120 && o[16] == 0);
 
-    struct cat_ctl_set m[2];
+    struct cat_ctl_set m[3];
     CHECK(cat_ctl_map(CAT_COMPRESSION, 0, m) == 1 && m[0].ctl == CAT_CTL_COMP && m[0].v == -1);
     CHECK(cat_ctl_map(CAT_COMPRESSION, 14, m) == 1 && m[0].v == 13);
     CHECK(cat_ctl_map(CAT_FILTER, 40, m) == 1 && m[0].ctl == CAT_CTL_FILTER && m[0].v == 40);
@@ -923,8 +937,9 @@ static void t_cat_fill(void)
     CHECK(cat_ctl_map(CAT_XIT, -7, m) == 1 && m[0].ctl == CAT_CTL_XIT && m[0].v == -7);
     CHECK(cat_ctl_map(CAT_ATU, 1, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_ATU, 2, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 1);
-    CHECK(cat_ctl_map(CAT_CTCSS, 5 | (7 << 8) | (1 << 16), m) == 2 && m[0].ctl == CAT_CTL_TONE_TX
-          && m[0].v == 5 && m[1].ctl == CAT_CTL_TONE_RX && m[1].v == 7);
+    CHECK(cat_ctl_map(CAT_CTCSS, 5 | (7 << 8) | (1 << 16), m) == 3 && m[0].ctl == CAT_CTL_TONE_TX
+          && m[0].v == 5 && m[1].ctl == CAT_CTL_TONE_RX && m[1].v == 7
+          && m[2].ctl == CAT_CTL_TONE_BURST && m[2].v == 1);
     CHECK(cat_ctl_map(CAT_REF_LEVEL, 5, m) == 0);
 
     static struct cat_radio_ops fo;

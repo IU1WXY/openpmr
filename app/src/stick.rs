@@ -12,6 +12,9 @@ use std::io::{Read, Seek, SeekFrom, Write};
 /// The bootloader's file, as a FAT short name: `FW-NEW.BIN` (FatFs without long names; case is ignored).
 pub const NAME83: [u8; 11] = *b"FW-NEW  BIN";
 const SS: u64 = 512;
+/// FAT32's own limits: a folder has at most 65,536 entries of 32 bytes, a file one byte less than 4 GiB.
+const ROOT_MAX: u64 = 65_536 * 32;
+const FILE_MAX: u64 = u32::MAX as u64;
 
 // tools/make-update.py's checks, the same numbers
 const APP_BASE: u32 = 0x0802_0000;
@@ -526,12 +529,17 @@ impl Volume {
         }
         Ok(())
     }
-    fn chain<D: Read + Seek>(&self, d: &mut D, first: u32) -> Result<Vec<u32>, Problem> {
+    /// The clusters `bytes` take.
+    fn clusters(&self, bytes: u64) -> usize {
+        bytes.div_ceil(self.cbytes()) as usize
+    }
+    /// A cluster chain of at most `max` clusters: the stick may be made up, so a loop or an endless chain stops there.
+    fn chain<D: Read + Seek>(&self, d: &mut D, first: u32, max: usize) -> Result<Vec<u32>, Problem> {
         let mut out = Vec::new();
         let mut c = first;
         while self.valid(c) {
-            if out.len() > self.nclst as usize {
-                return Err(Problem::Damaged("a cluster chain loops".into()));
+            if out.len() >= max.min(self.nclst as usize) {
+                return Err(Problem::Damaged("a cluster chain loops or is too long".into()));
             }
             out.push(c);
             c = self.get(d, c)?;
@@ -546,7 +554,7 @@ impl Volume {
         if self.fat == Fat::Fat16 {
             return Ok(vec![(self.root_start, (self.root_ents * 32) as usize)]);
         }
-        Ok(self.chain(d, self.root_clus)?.into_iter().map(|c| (self.coff(c), self.cbytes() as usize)).collect())
+        Ok(self.chain(d, self.root_clus, self.clusters(ROOT_MAX))?.into_iter().map(|c| (self.coff(c), self.cbytes() as usize)).collect())
     }
     /// The root entry named `name` (offset, first cluster, size, attributes) and the first free slot.
     #[allow(clippy::type_complexity)]
@@ -650,7 +658,7 @@ pub fn write_file<D: Read + Write + Seek>(d: &mut D, v: &Volume, data: &[u8], no
     e[28..32].copy_from_slice(&(data.len() as u32).to_le_bytes());
     write_at(d, slot, &e)?;
     if let Some((_, old_first, ..)) = old {
-        for c in v.chain(d, old_first)? {
+        for c in v.chain(d, old_first, v.clusters(FILE_MAX))? {
             v.set(d, c, 0)?;
         }
     }
@@ -674,7 +682,7 @@ pub fn read_file<D: Read + Seek>(d: &mut D, v: &Volume) -> Result<Vec<u8>, Probl
         return Err(Problem::Full("FW-NEW.BIN on the stick is a folder.".into()));
     }
     let mut out = Vec::with_capacity(size as usize);
-    for c in v.chain(d, first)? {
+    for c in v.chain(d, first, v.clusters(FILE_MAX))? {
         let want = (size as usize - out.len()).min(v.cbytes() as usize);
         if want == 0 {
             break;

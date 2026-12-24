@@ -15,6 +15,7 @@
 #include "pmr171_oproto_glue.h"
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_pttstop_glue.h"
+#include "pmr171_aprs_glue.h"
 
 #ifndef USART_CR1_RXNEIE
 #define USART_CR1_RXNEIE USART_CR1_RXNEIE_RXFNEIE
@@ -189,7 +190,30 @@ static void ptt(void *u, int on)
 /* Our protocol: the oproto glue's Bluetooth port, with its own decoder. */
 static int feed_oproto(void *u, uint8_t b) { (void)u; return Pmr171Oproto_BtFeed(b); }
 static int feed_cat(void *u, uint8_t b) { (void)u; return Pmr171Cat_BtFeed(b); }
-static int feed_kiss(void *u, uint8_t b) { (void)u; return Pmr171Oproto_BtKiss(b); }
+static uint8_t kiss_feeding;                      /* the KISS decoder runs on a byte from Bluetooth */
+static int feed_kiss(void *u, uint8_t b)
+{
+    (void)u;
+    kiss_feeding = 1;
+    const int r = Pmr171Oproto_BtKiss(b);
+    kiss_feeding = 0;
+    return r;
+}
+/* bt-cat-ask: the owner's allow for this connection, asked for when there is none (btmod.h) */
+int Pmr171Bt_Allowed(void) { return started && bt_allowed(&bt); }
+int Pmr171Bt_KissHeld(void) { return kiss_feeding && !Pmr171Bt_Allowed(); }
+
+/* The allow's end ends what it let on the air, as it ends the mic's key-up: a CAT key-up, a KISS send */
+static void allow_poll(void)
+{
+    static uint8_t was;
+    const uint8_t ok = bt.mic_ok == BT_MIC_ALLOWED;
+    if (was && !ok) {
+        Pmr171Cat_BtGone();
+        Pmr171Aprs_KissClosed(1);
+    }
+    was = ok;
+}
 
 /* TX, or the radio holds the key-up's request (the tuner's relays, a scan's stop: fix-104-1 keeps ts.ptt_req):
  * a hold is not a refusal, so the mic's press stays keyed through it and sets no block (txr8-lows L2). */
@@ -218,17 +242,23 @@ void Pmr171Bt_Poll(void)
         if (keyed)
             bt_link_lost(&bt);
     }
-    for (uint32_t n = 0; rx_tail != rx_head && n < 64u && !Pmr171Oproto_BtHold(); n++) {
+    /* the bytes behind a line that closes our session wait a pass, for the close: they are the next device's */
+    for (uint32_t n = 0; rx_tail != rx_head && n < 64u && !bt.ended && (bt.link || !link_was) && !Pmr171Oproto_BtHold(); n++) {
         uint8_t c = rx_buf[rx_tail];          /* a byte at a time: our link's frames stop at the pass cap */
+        rx_buf[rx_tail] = 0;                  /* a KEY_SET's key doesn't stay here */
         rx_tail = (rx_tail + 1u) % BT_RX_SIZE;
         bt_rx(&bt, &c, 1, now);
     }
     bt_poll(&bt, now);
-    if (link_was && !bt.link) {
-        Pmr171Oproto_BtClosed();              /* the module's DISCONNECT: our session there ends */
+    if ((link_was && !bt.link) || bt.ended) {
+        bt.ended = 0;
+        Pmr171Oproto_BtClosed();              /* the module's DISCONNECT, or a new connection: our session there ends */
         Pmr171Cat_BtGone();                   /* and a CAT key-up that came on Bluetooth */
     }
     link_was = bt.link;
+    if (bt.refused)
+        Pmr171Oproto_BtKissDrop();            /* until the next question */
+    allow_poll();
 }
 
 uint8_t Pmr171Bt_Family(void) { return bt_family(&bt); }

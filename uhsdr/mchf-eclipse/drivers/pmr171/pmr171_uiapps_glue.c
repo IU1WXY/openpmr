@@ -1460,7 +1460,7 @@ static void draw_links(void)
     if (b & UA_L_ASKING)
         sec(80, 64, "Bluetooth", "A phone asks for control.", amb, "Check it is yours,", "then press \xe2\x96\xb6 to accept, \xe2\x97\x80 to refuse.");
     else if (links.mic_asking)
-        sec(80, 64, "Bluetooth", "The Bluetooth mic asks to transmit.", amb, "Press \xe2\x96\xb6 to allow, \xe2\x97\x80 to refuse.", NULL);
+        sec(80, 64, "Bluetooth", "A Bluetooth device asks for control.", amb, "Press \xe2\x96\xb6 to allow, \xe2\x97\x80 to refuse.", NULL);
     else
         sec(80, 64, "Bluetooth", (b & UA_L_CONTROL) ? "Phone: connected, in control" : (b & UA_L_UP) ? "Phone: connected" : "Phone: not connected",
             (b & UA_L_UP) ? fg : dim, NULL, NULL);

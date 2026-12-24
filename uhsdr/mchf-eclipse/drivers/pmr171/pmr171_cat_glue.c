@@ -139,10 +139,12 @@ static volatile uint8_t ft817_port = CAT_IF_USB;
 struct pmr171_ft817_link pmr171_ft817_link;
 static int ft817_put(enum cat_iface port, uint8_t c, uint32_t at_ms)
 {
-    ft817_port = (uint8_t)port;
     if (port == CAT_IF_USB)
         usb_cat_n++;                   /* cat-tx-idle */
-    return Ft817Cat_AddDataOn(c, (uint8_t)port, at_ms);
+    const int r = Ft817Cat_AddDataOn(c, (uint8_t)port, at_ms);
+    if (r)                             /* a refused byte doesn't move the replies to its link */
+        ft817_port = (uint8_t)port;
+    return r;
 }
 /* fix-376: a PTT on that comes late never keys: over 1 s after its last byte came to the radio, or,
  * on USB, from before the port closed (DTR fell) or was configured anew. In CW a DTR that falls is the
@@ -763,6 +765,7 @@ static void glue_ctl(uint8_t ctl, int32_t v)
     case CAT_CTL_NB:      Pmr171Menu_ModeSet(UK_MENU_NB_ON, v); break;    /* the NB key's on or off */
     case CAT_CTL_TONE_TX: Pmr171Menu_ModeSet(UK_MENU_TONE_TX, v); break;  /* the menu's tones: its TX check */
     case CAT_CTL_TONE_RX: Pmr171Menu_ModeSet(UK_MENU_TONE_RX, v); break;
+    case CAT_CTL_TONE_BURST: Pmr171UiApps_RowSet(ST_R_FM_BURST, v); break; /* Settings' row: 0-2, refused in TX */
     case CAT_CTL_SPEC_SPEED: Pmr171UiApps_RowSet(ST_R_SPEC_SPEED, v); break;   /* Settings' row, kept in 0-30 */
     case CAT_CTL_XIT:     Pmr171UiKeys_SetXit((int16_t)v); break;         /* R/X's XIT, read at the next key-up */
     case CAT_CTL_TUNE:    Pmr171UiKeys_Note(Pmr171Tuner_CatKey((int)v)); break;   /* the TUNE key, short or long: its own TX path; refused by Watt protection, the key's note */
@@ -884,7 +887,7 @@ static void glue_set_level(uint8_t cmd, int32_t v)
         scope_set_floor((float)pmr171_ref_level);
         break;
     default: {
-        struct cat_ctl_set m[2];
+        struct cat_ctl_set m[3];
         const uint8_t n = cat_ctl_map(cmd, v, m);
         for (uint8_t i = 0; i < n; i++)
             glue_ctl(m[i].ctl, m[i].v);
@@ -1079,6 +1082,10 @@ static const struct cat_radio_ops glue_ops = {
     .chan_mode     = Pmr171ChanUi_CatMode,   /* 0x42 */
     .hop_set       = Pmr171Hop_Cat,          /* 0x49 */
     .power_off   = glue_power_off,
+#ifdef PMR171_BOARD
+    .bt_allowed  = Pmr171Bt_Allowed,         /* bt-cat-ask: the mic's prompt */
+    .tune_busy   = Pmr171Tuner_Busy,
+#endif
     .in_tx       = glue_in_tx,
     .tick        = glue_tick,
     .now_ms      = HAL_GetTick,          /* the parsers' idle drop */

@@ -12,6 +12,7 @@
 #define FW_HANDOFF_MAGIC    0x4D50464Fu      /* "OFPM" */
 #define FW_HANDOFF_VERSION  3u               /* 3: the rescue; #331's stock flag, 2 on its branch, joins it at the merge */
 #define FW_HANDOFF_PINS     4u               /* the two PTT lines, the PA's bias and drive */
+#define FW_HANDOFF_LO_LINES 3u               /* the receive chip's select, clock and data */
 #define FW_HANDOFF_HB       11u              /* pmr171_fault.h's words at the same address */
 #define FW_HANDOFF_DESC_MAX 16u              /* descriptors handed over */
 #define FW_HANDOFF_DESC_BYTES 2048u
@@ -40,8 +41,11 @@ typedef struct {
     uint8_t rescue;                          /* boot-rescue: 1, opened by the start-up code: no update to begin (image_* 0) */
     uint8_t openings;                        /* with rescue: how many in a row this is, 1 to SC_OPENINGS */
     uint8_t n_rx_pins;                       /* with rescue: the TX lines the writer holds low, from its first step; */
-    uint8_t pad1;                            /*   none for a board the TX table doesn't know */
+                                             /*   none for a board the TX table doesn't know */
+    uint8_t n_lo_lines;                      /* the receive chip's lines, held from the writer's first step, rescue or not; */
+                                             /*   none for a board firmware/spipll/rxlines.h doesn't know */
     struct { uint8_t port, pin; } rx_pins[FW_HANDOFF_PINS];   /* port 0 = A */
+    struct { uint8_t port, pin, high, pad; } lo_lines[FW_HANDOFF_LO_LINES];
     uint32_t fault_pc;                       /* with rescue: where the last fault was, 0 not recorded */
     uint32_t hb[FW_HANDOFF_HB];              /* with rescue: the app's heartbeat and fault record, which this block covers: */
                                              /*   the writer puts them back when it leaves */

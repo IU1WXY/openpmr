@@ -146,18 +146,23 @@ static void spi2_start(void)
 
 /* TX off before anything else: the PTT lines and the PA's bias and drive low, as in receive. Which pins, the app's
    TX table says, by model and board (fwrescue_pins.h); for a board it doesn't know none, and they stay as the reset
-   leaves them: inputs. The DACs have no clock since the reset. */
+   leaves them: inputs. The DACs have no clock since the reset. Then the receive chip's lines at rest (rxlines.h), the
+   select first: left floating for minutes, they may leave a wrong word in the chip. */
+static void hold(uint8_t p, uint8_t n, int high)
+{
+    if (p > 8u || n > 15u) return;
+    RCC->AHB4ENR |= 1u << p;
+    (void)RCC->AHB4ENR;
+    __DSB();
+    out((GPIO_TypeDef *)(GPIOA_BASE + 0x400u * p), n, high);
+}
 static void rx_pins(const fw_handoff_t *h)
 {
-    for (unsigned i = 0; i < h->n_rx_pins && i < FW_HANDOFF_PINS; i++) {
-        const uint8_t p = h->rx_pins[i].port, n = h->rx_pins[i].pin;
-        if (p > 8u || n > 15u) continue;
-        RCC->AHB4ENR |= 1u << p;
-        (void)RCC->AHB4ENR;
-        __DSB();
-        out((GPIO_TypeDef *)(GPIOA_BASE + 0x400u * p), n, 0);
-    }
+    for (unsigned i = 0; i < h->n_rx_pins && i < FW_HANDOFF_PINS; i++) hold(h->rx_pins[i].port, h->rx_pins[i].pin, 0);
+    for (unsigned i = 0; i < h->n_lo_lines && i < FW_HANDOFF_LO_LINES; i++)
+        hold(h->lo_lines[i].port, h->lo_lines[i].pin, h->lo_lines[i].high);
 }
+void fpr_update_pins(const fw_handoff_t *h) { rx_pins(h); }
 
 /* The Bluetooth module on USART1, 115200 8N1 from the bus's 64 MHz: heard only if the firmware had set the module up
    since the radio was turned on (btmod's 115200). */

@@ -60,6 +60,7 @@ int  Pmr171Oproto_BtKiss(uint8_t b);
 void Pmr171Oproto_KissOut(const uint8_t *frame, uint16_t len);
 /* Bluetooth: the module's link dropped; the port's session ends as USB's does on close. */
 void Pmr171Oproto_BtClosed(void);
+void Pmr171Oproto_BtKissDrop(void);   /* the device was refused: its held KISS settings go */
 /* The keyboard: 1 when the accept prompt took this UHSDR button. */
 int  Pmr171Oproto_Key(uint32_t button);
 int  Pmr171Oproto_LinkState(int port, const char **client);   /* 1 a session, 2 in control, 4 asking (port 0 USB, 1 Bluetooth) */

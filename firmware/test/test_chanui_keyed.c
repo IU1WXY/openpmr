@@ -36,7 +36,7 @@ typedef struct { uint32_t tune, size; uint8_t band_mode; } BandInfo;
 static BandInfo band0 = { .band_mode = 1 };   /* the VFO's band: slot 1 */
 static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, tune_power_level, fm_sql_threshold, digital_mode, cat_band_index; uint32_t flags1;
                 bool cw_lsb, tune, cw_text_entry, tx_stop_req, digi_lsb;
-                uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path; uint32_t vfo_mem_mode; int32_t iq_freq_mode;
+                uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path; uint32_t vfo_mem_mode, tune_freq_req; int32_t iq_freq_mode;
                 uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX];
                 float tx_power_factor; const BandInfo *band; } ts = { .band = &band0, .cat_band_index = 255 };
 static struct { uint32_t tune_new, tune_old, tuning_step; } df;
@@ -70,6 +70,7 @@ STUB void set_mode(uint8_t d, uint8_t cw_lsb) { if (d != ts.dmod_mode) { last_pi
 bool RadioManagement_ModeNeedsTranslation(uint8_t mode);
 #include CKG_RM   /* the real one, cut out by the Makefile */
 STUB void set_cat_mode(uint8_t m) { if (RadioManagement_ModeNeedsTranslation(m) && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } if (m == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = 0; ts.dmod_mode = m; n_mode++; }   /* glue:89-92 */
+STUB uint32_t RadioManagement_Dial2TuneFrequency(uint32_t hz, uint8_t m) { (void)m; return hz; }   /* scan-same-freq: test_chanrecall_glue runs the real one */
 STUB void set_mode_dig(uint8_t d, uint8_t cw_lsb, uint8_t digi_lsb, uint8_t dig)   /* #108: a band scan's own mode */
 { (void)digi_lsb; if (d == DEMOD_DIGI) ts.digital_mode = dig; ts.dmod_mode = d; ts.cw_lsb = cw_lsb; n_mode++; }
 STUB void set_tones(uint32_t gen, uint32_t det) { ts.fm_subaudible_tone_gen_select = gen; ts.fm_subaudible_tone_det_select = det; n_tones++; }
