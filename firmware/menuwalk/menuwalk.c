@@ -235,11 +235,21 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
 /* The rows an FT-817 write never sets, the grant or not (review of #347): one 5-byte command with no question asked, and
  * some FT-817 programs write the EEPROM blind. The Transmit page (TX lock, TX range, Region, the SWR, watt and heat
  * trips, the TX timer, VOX), the Links page (RS-232, PTT by RTS, the CAT sandbox, USB control), A-CALL, and the two
- * other rows that make the radio send by itself or for a computer. A new row on those pages is refused too. */
+ * other rows that make the radio send by itself or for a computer. A new row on those pages is refused too.
+ * ft817-supply: and the calibrations, saved like any row: the voltmeter's is what the TX supply check reads, "Low
+ * voltage at" is the firmware update's battery limit, the rest are UHSDR's Calib_Val rows. And the two rows that say
+ * which radio this is, which pick the power tables and relays: the RX filter model, and Model check, whose answer
+ * lets a radio with another model's settings transmit. */
+static bool mw_ee_cal(unsigned row)
+{
+    return row == ST_R_VOLT_CAL || row == ST_R_LOWV_AT || row == ST_R_DBM_CAL || row == ST_R_FREQ_CAL
+        || row == ST_R_RTC_CAL || (row >= ST_R_RXIQ0 && row <= ST_R_TXIQ19);
+}
+
 static bool mw_ee_never(unsigned row)
 {
     const unsigned group = st_table[row].group;
-    return group == st_table[ST_R_TXLOCK].group || group == st_table[ST_R_USB_CONTROL].group
+    return mw_ee_cal(row) || row == ST_R_RX_MODEL || row == ST_R_MODEL_ASK || group == st_table[ST_R_TXLOCK].group || group == st_table[ST_R_USB_CONTROL].group
         || group == st_table[ST_R_ACL_MODE].group || row == ST_R_APRS_INT || row == ST_R_KISS;
 }
 
@@ -265,6 +275,14 @@ int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool gr
         return x ? x : set(i, v);
     }
     return MW_ERR_BAD;
+}
+
+const char *mw_ee_note(unsigned model, uint16_t slot)
+{
+    for (unsigned i = 0; slot < ST_KEY_NONE && i < ST_ROWS; i++)
+        if (st_table[i].key == slot && (st_table[i].models & model) && mw_ee_never(i))
+            return mw_ee_cal(i) ? "FT-817 CAT: calibration not changed" : "FT-817 CAT: that setting not changed";
+    return NULL;
 }
 
 int mw_action_step(struct mw_arm *a, unsigned row, int port, int steps, bool tx_busy, uint32_t now_ms)

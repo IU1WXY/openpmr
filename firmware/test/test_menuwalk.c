@@ -521,16 +521,48 @@ static void test_ee(void)
             CHECK(st_find(never[k]) >= 0 && r == MW_ERR_BAD && ee_calls == 0);
         }
     CHECK(st_table[ST_R_CAT_SANDBOX].group == st_table[ST_R_USB_CONTROL].group);
+    /* ft817-supply: the calibrations (the voltmeter's, which the TX supply check reads, first) and the radio's model */
+    static const uint16_t cals[] = { 178, 387, 379, 382, 19, 20, 141, 142, 17, 18, 139, 140, 168, 358, 300, 301,
+        414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425 };
+    static const uint16_t model[] = { 434, 671 };
+    for (unsigned k = 0; k < sizeof cals / sizeof cals[0]; k++) {
+        const int row = st_find(cals[k]);
+        const char *n = mw_ee_note(ST_M_PMR171, cals[k]);
+        CHECK(row >= 0 && n && strstr(n, "calibration"));
+        for (int32_t v = st_table[row].lo; v <= st_table[row].hi; v++)      /* every value, its own default too */
+            if (ee(cals[k], (uint16_t)v, false) != MW_ERR_BAD || ee_calls) { CHECK(!"a calibration written"); break; }
+    }
+    for (unsigned k = 0; k < 2; k++) {
+        const char *n = mw_ee_note(ST_M_PMR171, model[k]);
+        CHECK(st_find(model[k]) >= 0 && n && strstr(n, "setting") && !strstr(n, "calibration"));
+        for (uint16_t v = 0; v < 9; v++) CHECK(ee(model[k], v, false) == MW_ERR_BAD && ee_calls == 0);
+    }
+    CHECK(st_find(178) == ST_R_VOLT_CAL && st_find(387) == ST_R_LOWV_AT);
+    CHECK(ee(75, 0, false) == MW_ERR_BAD && ee_calls == 0);     /* frequency calibration: hidden, no row on this model */
+    /* the note: the refused pages have one, a kept row, a slot with no row and one with no slot have none */
+    CHECK(mw_ee_note(ST_M_PMR171, 169) && mw_ee_note(ST_M_PMR171, 817) && mw_ee_note(ST_M_PMR171, 544));
+    CHECK(!mw_ee_note(ST_M_PMR171, 177) && !mw_ee_note(ST_M_PMR171, 97) && !mw_ee_note(ST_M_PMR171, ST_KEY_NONE + 54));
     unsigned shut = 0, open = 0;
-    for (unsigned i = 0; i < ST_ROWS; i++) {   /* every row of the three pages, and the other pages still written */
+    for (unsigned i = 0; i < ST_ROWS; i++) {   /* every row of the three pages, and every other page's row still written */
         const st_entry_t *r = &st_table[i];
         if (r->key >= ST_KEY_NONE || !(r->models & ST_M_PMR171)) continue;
         const bool page = !strcmp(st_groups[r->group].name, "Transmit") || !strcmp(st_groups[r->group].name, "Links")
                           || r->group == st_table[ST_R_ACL_MODE].group;
         const int x = ee(r->key, (uint16_t)r->lo, false);
+        bool never1 = page || r->key == 544 || r->key == 548;
+        for (unsigned k = 0; k < sizeof cals / sizeof cals[0]; k++) never1 |= r->key == cals[k];
+        for (unsigned k = 0; k < 2; k++) never1 |= r->key == model[k];
+        const bool value = (r->kind == ST_NUM || r->kind == ST_LIST || r->kind == ST_ONOFF) && r->hi <= UINT16_MAX;   /* Hop start and end: wider */
+        CHECK((mw_ee_note(ST_M_PMR171, r->key) != NULL) == never1);
         if (page) { shut++; CHECK(x == MW_ERR_BAD && ee_calls == 0); }
-        else if (ee_calls) open++;
+        else if (value && !never1) {
+            if (x || ee_calls != 1 || ee_row != i) printf("slot %u (%s): %d, %d sets\n", r->key, r->label, x, ee_calls);
+            CHECK(x == 0 && ee_calls == 1 && ee_row == i);
+            open++;
+        }
+        else CHECK(x == MW_ERR_BAD && ee_calls == 0);
     }
+    printf("ft-817 eeprom: %u rows on the three pages refused, %u rows written\n", shut, open);
     CHECK(shut >= 30 && open >= 100);
     /* a user setting: through the row's own set, the range clamped first, the set's refusal passed back */
     ee_ret = 7;

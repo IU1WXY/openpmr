@@ -1577,11 +1577,21 @@ void Pmr171Cat_SetSplit(int on)
  * txr8-l4: the grant is the link's the write came on: USB's on USB; the serial port has no control grant
  * (the open protocol's ports are USB and Bluetooth), so a write there is refused, and so is one whose bytes
  * came on more than one link. The other links learn
- * of the change from the menu glue's push scan (Pmr171Menu_PushPoll), as of a change made on the radio. */
+ * of the change from the menu glue's push scan (Pmr171Menu_PushPoll), as of a change made on the radio.
+ * ft817-supply: a calibration, or a row a protection works from, is refused too (mw_ee_never); the first such
+ * refusal since power-on is said on the screen, once: a program that restores a backup sends hundreds. */
 int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt)
 {
     const int keyed = cat_ptt || ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || Pmr171Oproto_PttActive();
     /* fix-347-2: the link's grant for a SET_VALUE on the cable, without the prompt this path can't wait on */
     const int granted = Ft817Cat_CmdPort() == CAT_IF_USB && Pmr171Oproto_UsbGrantNow() != 0;
-    return mw_ee_write(ST_M_PMR171, slot, value, keyed != 0, granted != 0, Pmr171UiApps_RowSetLink);
+    const int r = mw_ee_write(ST_M_PMR171, slot, value, keyed != 0, granted != 0, Pmr171UiApps_RowSetLink);
+    static uint8_t told;
+    const char *note = r == MW_ERR_BAD && !told ? mw_ee_note(ST_M_PMR171, slot) : NULL;
+    if (note != NULL)
+    {
+        Pmr171UiKeys_Note(note);
+        told = Pmr171UiKeys_Message() != NULL;   /* NULL: the screen isn't up yet, so the next one says it */
+    }
+    return r;
 }
