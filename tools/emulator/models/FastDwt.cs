@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // DWT cycle counter for PMR-171 emulation. CYCCNT follows virtual time, and every read also moves it
-// on by SkipPerRead cycles: openpmr's soft-I2C delay (Pmr171I2c_Delay) spins on this register about
+// on by SkipPerRead cycles: OpenPMR's soft-I2C delay (Pmr171I2c_Delay) spins on this register about
 // 5 million times a second, which took most of the PC's time and buys nothing here, because the bus
 // model works from pin edges.
-// ponytail: cycle measurements (CPU load, scope) read high by SkipPerRead per read; 0 turns it off.
+// Simplified: cycle measurements (CPU load, scope) read high by SkipPerRead per read; 0 turns it off.
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals;
 using Antmicro.Renode.Peripherals.Bus;

@@ -25,5 +25,12 @@ logLevel 3
 emulation SetGlobalQuantum "0.001"
 sysbus.cpu PerformanceInMips 50
 sysbus.dma2 SampleRate 24000
+# When the firmware restarts itself, Renode would start it again from address 0 and report a power-on. The
+# restart keeps the RAM, so the firmware must see that this is none: RMVF clears the reset flags in RCC_RSR.
+macro reset
+"""
+    sysbus.cpu VectorTableOffset 0x08020000
+    sysbus WriteDoubleWord 0x580244D0 0x00010000
+"""
 sysbus.web Start $port
 start

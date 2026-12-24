@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // STM32H7 DMA1/DMA2 (RM0433 ch. 15). Renode 1.17.1's DMA.STM32DMA never clears EN at the end
 // of a transfer and has no half-transfer flag, circular mode or direct EN polling support,
-// all of which openpmr uses (panel pixel runs; SAI audio buffers).
+// all of which OpenPMR uses (panel pixel runs; SAI audio buffers).
 //
 // Circular streams aimed at SAI1/SAI2 are paced by a timer, since Renode has no SAI:
 // every half buffer sets HT or TC at the audio rate. SAI2 receive (the IQ stream) is filled with
 // noise plus a few carriers so that the spectrum has something to show; SAI1 receive is silence.
-// ponytail: memory-to-peripheral runs are instant; no double buffer, no FIFO thresholds.
+// Simplified: memory-to-peripheral runs are instant; no double buffer, no FIFO thresholds.
 using System;
 using System.Collections.Generic;
 using System.Linq;

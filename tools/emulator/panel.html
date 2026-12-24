@@ -40,8 +40,8 @@ document.getElementById('st').textContent=T.off;
 for(const e of document.querySelectorAll('[data-l]'))e.innerHTML=T[e.dataset.l];
 for(const e of document.querySelectorAll('[data-a]'))e.setAttribute('aria-label',T[e.dataset.a]);
 const names='MENU MODE BAND A/B UP DOWN LEFT RIGHT 1 2 3 AF 4 5 6 RF 7 8 9 BW . 0 DSP PA SPLIT R/X PTT POWER C11 C14'.split(' ');
-// the front panel's two keys without a known name, by what the firmware does on them
-const label={C11:'NR',C14:'TUNER'};
+// the two keys firmware/keys/keys_map.c has no name for, as the front panel names them
+const label={C11:'NR',C14:'TUNE'};
 const box=document.getElementById('keys'),st=document.getElementById('st'),cv=document.getElementById('c'),g=cv.getContext('2d'),im=g.createImageData(320,240);
 for(const n of names){const b=document.createElement('button');b.dataset.k=n;b.textContent=label[n]||n;box.append(b)}
 // one request at a time, in order: a release must never overtake its press

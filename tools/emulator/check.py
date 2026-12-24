@@ -48,6 +48,17 @@ def settled():
     raise SystemExit("the frequency never came to rest")
 
 
+def knob_works(by):
+    """Turns it until the frequency follows (the start-up screen ignores it), and returns the picture from before."""
+    while clock() < by:
+        a = settled()
+        get("/turn?5"); b = settled()
+        get("/turn?-5"); c = settled()
+        if freq(a) != freq(b) and freq(a) == freq(c):
+            return a
+    raise SystemExit("turning the knob forth and back did not change and restore the frequency")
+
+
 def check():
     get("/stat", 180)                             # answers once Renode has compiled the models and started
     t = time.time()
@@ -55,14 +66,7 @@ def check():
         a = get("/frame")
     print("frame: %.0f ms" % ((time.time() - t) / 30 * 1000))
     assert len(a) == 153600, "no picture"
-    while clock() < 60:                           # the start-up screen ignores the knob, so try until it works
-        a = settled()
-        get("/turn?5"); b = settled()
-        get("/turn?-5"); c = settled()
-        if freq(a) != freq(b) and freq(a) == freq(c):
-            break
-    else:
-        raise SystemExit("turning the knob forth and back did not change and restore the frequency")
+    a = knob_works(60)
     tap("MODE")
     c = get("/frame")
     changed = sum(x != y for x, y in zip(title(a), title(c))) / len(title(a))
@@ -73,7 +77,11 @@ def check():
         for key in ("UP", "DOWN", "LEFT", "RIGHT"):
             get(f"/key?{key}=1"); get("/turn?1"); get(f"/key?{key}=0"); get("/turn?-1")
     wait(1)
-    print("ok: picture, knob both ways, MODE menu opens and closes, 160 quick key presses")
+    get("/turn?50"); get("/key?MODE=1")           # restart in the middle of a turn, with a key held
+    get("/restart"); wait(1)
+    get("/key?MODE=0")
+    knob_works(clock() + 30)
+    print("ok: picture, knob both ways, MODE menu opens and closes, 160 quick key presses, restart")
 
 
 emu.main(check)

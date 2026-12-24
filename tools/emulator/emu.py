@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The openpmr firmware on an emulated PMR-171, with its front panel at http://localhost:1710.
+"""The OpenPMR firmware on an emulated PMR-171, with its front panel at http://localhost:1710.
 
     python3 tools/emulator/emu.py [firmware.elf] [--no-browser]     (on Windows: python, or double-click emu.cmd)
 
@@ -87,7 +87,7 @@ def main(then=None):
             kind = "application/octet-stream"
             if self.path == "/":
                 status, body, kind = 200, (HERE / "panel.html").read_bytes(), "text/html; charset=utf-8"
-            elif self.path.split("?")[0] in ("/frame", "/key", "/turn", "/stat"):
+            elif self.path.split("?")[0] in ("/frame", "/key", "/turn", "/stat", "/restart"):
                 try:
                     status, body = pipe.get(self.path)
                 except (OSError, ValueError, IndexError):

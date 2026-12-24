@@ -2,7 +2,7 @@
 // STM32H7 SPI master (RM0433 ch. 50), enough for the ST HAL and TX DMA.
 // Renode 1.17.1's own SPI.STM32H7_SPI never sets RXPLVL/RXWNE in SR, and the HAL's polled
 // TransmitReceive waits on exactly those bits, so every byte ran into the 200 ms timeout.
-// ponytail: transfers are instant (no bit timing), no slave mode, no CRC, no overrun flag.
+// Simplified: transfers are instant (no bit timing), no slave mode, no CRC, no overrun flag.
 using System;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;

@@ -7,7 +7,7 @@
 // Slave drive of SDA: STM32_GPIOPort ignores OTYPER (open drain is not modelled) and,
 // for a pin in output mode, OnGPIO only stores the external level; IDR returns the
 // output latch. So an external pull cannot reach IDR while PH8 is an (open-drain) output,
-// which is how openpmr reads it. Two paths, both used:
+// which is how OpenPMR reads it. Two paths, both used:
 //   - SdaLine (a GPIO into gpioPortH pin 8): drives the pin when the MCU has it as input;
 //     also models the pull-up (idles high).
 //   - a sysbus read hook on the port that clears IDR bit 8 while a slave pulls SDA low
@@ -295,7 +295,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public bool Write(byte b)
         {
             if(addrBytes < 2) { addr = ((addr << 8) | b) & (Data.Length - 1); addrBytes++; return true; }
-            Data[addr] = b;                                          // ponytail: no page wrap / write cycle
+            Data[addr] = b;                                          // Simplified: no page wrap / write cycle
             addr = (addr + 1) & (Data.Length - 1);
             return true;
         }

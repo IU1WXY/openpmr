@@ -2,6 +2,7 @@
 // The emulated front panel over HTTP: screen, keys, knob. Loopback only; emu.py serves the page.
 //   GET /frame       320x240 RGB565, little-endian
 //   GET /stat        emulated seconds, key scans so far
+//   GET /restart     the firmware's own restart, for check.py; RAM and the chips around the processor keep what they hold
 //   GET /key?MENU=1  press (1) or release (0);  GET /turn?3  knob detents, + is clockwise
 using System;
 using System.IO;
@@ -83,6 +84,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                             if(arg.Substring(at + 1) == "1") { OnRadio(() => keys.Press(name)); }
                             else { OnRadio(() => keys.ReleaseWhenSeen(name)); }
                             break;
+                        case "/restart": OnRadio(() => machine.SystemBus.WriteDoubleWord(0xE000ED0C, 0x05FA0004)); break;   // SYSRESETREQ, as the firmware does it
                         case "/stat": body = Encoding.ASCII.GetBytes($"{machine.ElapsedVirtualTime.TimeElapsed.TotalSeconds:F3} {keys.Scans}"); break;
                         default: status = "404 Not Found"; break;
                         }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // PMR-171 emulation: front-panel keys and the tuning knob. None of them is on the I2C
-// expanders; all are GPIO (openpmr drivers/pmr171/pmr171_keys_glue.c:36-90, firmware/keys/keys_map.c):
+// expanders; all are GPIO (OpenPMR drivers/pmr171/pmr171_keys_glue.c:36-90, firmware/keys/keys_map.c):
 //   - a 6-line diode matrix, lines 0 PD13, 1 PH6, 2 PB4, 3 PB3, 4 PE5, 5 PE4; all inputs with
 //     pull-up, the scan turns one line into an output driven low and reads the others;
 //     a key is an ordered pair (driven, read);
@@ -23,8 +23,8 @@ using Antmicro.Renode.Time;
 namespace Antmicro.Renode.Peripherals.Miscellaneous
 {
     // Moving a pin takes the GPIO ports' locks, and the firmware's own pin writes come back into Scan with
-    // those locks held. So nothing here may run beside the CPU: while the machine runs, call it through
-    // machine.ScheduleAction (Pmr171Web does). A lock of our own deadlocked the emulator.
+    // those locks held. A scheduled action (Pmr171Web calls through machine.ScheduleAction) can still run
+    // beside the CPU, so "sync" guards the key lists. Never move a pin while holding it: that deadlocks.
     // The 4-byte region on sysbus is a dummy, only there so the monitor can name it (reads 0).
     public class Pmr171Keys : IDoubleWordPeripheral
     {
@@ -63,7 +63,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public void Reset()
         {
-            pressed.Clear();
+            lock(sync) { pressed.Clear(); releasing.Clear(); }
             foreach(var (p, n) in direct.Values) p.OnGPIO(n, true);
             encState = 0;
             SetEncoder();
@@ -81,8 +81,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         // a few scans, and a busy screen makes scans rare), so that a quick click is never lost.
         public void ReleaseWhenSeen(string name)
         {
-            if(pressedAt.TryGetValue(name, out var at) && Scans - at < ScansToTake) releasing.Add(name);
-            else Release(name);
+            lock(sync)
+            {
+                if(pressedAt.TryGetValue(name, out var at) && Scans - at < ScansToTake)
+                {
+                    releasing.Add(name);
+                    return;
+                }
+            }
+            Release(name);
         }
 
         // whole passes of the key scan so far
@@ -117,15 +124,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 throw new RecoverableException($"no key {name}; keys: {Keys}");
             }
-            releasing.Remove(name);
-            if(down) pressedAt[name] = Scans;
-            if(direct.TryGetValue(name, out var d))
+            var isDirect = direct.TryGetValue(name, out var d);
+            lock(sync)
             {
-                d.Item1.OnGPIO(d.Item2, !down);
-                return;
+                releasing.Remove(name);
+                if(down) pressedAt[name] = Scans;
+                if(!isDirect) { if(down) pressed.Add(name); else pressed.Remove(name); }
             }
-            if(down) pressed.Add(name); else pressed.Remove(name);
-            Scan();
+            if(isDirect) d.Item1.OnGPIO(d.Item2, !down); else Scan();
         }
 
         // clockwise sequence AB 11,10,00,01 (B falls first)
@@ -145,16 +151,21 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(driven[0] && !firstDriven) Scans++;
             var newPass = driven[0] && !firstDriven;
             firstDriven = driven[0];
+            string[] held, due;
+            lock(sync)
+            {
+                due = newPass ? releasing.Where(k => Scans - pressedAt[k] >= ScansToTake).ToArray() : new string[0];
+                releasing.ExceptWith(due);
+                pressed.ExceptWith(due);
+                held = pressed.ToArray();
+            }
             for(var r = 0; r < lines.Length; r++)
             {
-                var low = pressed.Any(k => Matrix[k].read == r && driven[Matrix[k].drive]);
+                var low = held.Any(k => Matrix[k].read == r && driven[Matrix[k].drive]);
                 lines[r].Item1.OnGPIO(lines[r].Item2, !low);
             }
             scanning = false;
-            if(newPass)
-            {
-                foreach(var k in releasing.Where(k => Scans - pressedAt[k] >= ScansToTake).ToArray()) Set(k, false);
-            }
+            foreach(var k in due.Where(direct.ContainsKey)) direct[k].Item1.OnGPIO(direct[k].Item2, true);
         }
 
         private static bool IsDrivenLow(STM32_GPIOPort p, int n)
@@ -181,6 +192,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly (STM32_GPIOPort, int)[] lines;
         private readonly Dictionary<string, (STM32_GPIOPort, int)> direct;
         private readonly (STM32_GPIOPort, int) encA, encB;
+        private readonly object sync = new object();
         private readonly HashSet<string> pressed = new HashSet<string>();
         private int encState;
         private int steps;

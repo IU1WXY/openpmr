@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // PMR-171 front panel: ST7789V, 320x240 landscape, RGB565, on SPI2 (8-bit frames, mode 0).
-// The command decoding is a port of openpmr tools/panelsim/check.py (class Panel), so a frame
+// The command decoding is a port of OpenPMR tools/panelsim/check.py (class Panel), so a frame
 // here and panelsim's PNG of the same byte stream are the same pixels.
 //
 // GPIO inputs: 0 = D/C (PI8, high = data), 1 = CS (PD7, active low), 2 = backlight (PD2).
@@ -167,7 +167,7 @@ namespace Antmicro.Renode.Peripherals.Video
         {
             lock(sync)
             {
-                // ponytail: backlight not applied, PD2 is PWM-dimmed from the audio interrupt and would flicker
+                // Simplified: backlight not applied, PD2 is PWM-dimmed from the audio interrupt and would flicker
                 var dark = sleep || !on;
                 for(var i = 0; i < frame.Length; i++)
                 {
