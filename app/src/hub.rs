@@ -319,7 +319,14 @@ struct Started {
     seq: u8,
     taken: bool,
     on: bool,
+    /// When it went.
+    at: Instant,
 }
+
+/// JS8_TX's automatic reply bits are all off (its flags, bits 1 to 7).
+fn replies_none(p: &[u8]) -> bool { p.get(4).map_or(false, |f| f >> 1 == 0) }
+/// Refusals that say the radio has no automatic replies to turn off: unknown type, bad value, a receive-only image.
+const NO_REPLIES: &[u8] = &[1, 3, 14];
 
 struct Inner {
     clients: BTreeMap<u32, Client>,
@@ -335,6 +342,10 @@ struct Inner {
     tuned_by: Option<(u32, bool)>,
     /// The sends that end with their client's lend.
     sends: Vec<Started>,
+    /// Automatic replies a client that lost its lend left on: their off is due until the radio's answer shows them off.
+    replies_due: bool,
+    /// The number of the last off the hub sent for them.
+    replies_seq: Option<u8>,
     /// Who asked for the receive audio, each with the hub's number of its start while the radio has not answered it.
     listens: BTreeMap<u32, Option<u8>>,
     sound: Sound,
@@ -394,35 +405,55 @@ impl Inner {
         }
     }
     /// `id` goes or gives its lend up: the tune and the sends it started are stopped. The radio's own, or another client's, run on.
-    fn untune(&mut self, id: u32) {
+    fn untune(&mut self, id: u32, now: Instant) {
         if self.tuned_by.map(|(c, _)| c) == Some(id) {
             self.tuned_by = None;
             self.hub_send(t::TUNER_CTL, &[0]);
         }
-        self.unsend(Some(id));
+        self.unsend(Some(id), now);
     }
     /// The sends `id` started, or None every client's, are stopped. The radio takes the automatic replies' off only from
-    /// a link in control, and keeps their bits when it ends a run itself: out of control they wait for `replies_off`.
-    fn unsend(&mut self, id: Option<u32>) {
-        let control = self.access == CONTROL;
-        let (go, keep): (Vec<Started>, Vec<Started>) = std::mem::take(&mut self.sends)
-            .into_iter()
-            .partition(|s| id.map_or(true, |i| s.id == i) && (control || s.what != Kind::Js8Auto));
+    /// a link in control, and it may be lost or refused: it stays due (`send_replies_off`).
+    fn unsend(&mut self, id: Option<u32>, now: Instant) {
+        let (go, keep): (Vec<Started>, Vec<Started>) = std::mem::take(&mut self.sends).into_iter().partition(|s| id.map_or(true, |i| s.id == i));
         self.sends = keep;
         let mut done = Vec::new();
         for s in go {
             if s.on && !done.contains(&s.what) {
                 done.push(s.what);
-                let (ty, p) = s.what.stop();
-                self.hub_send(ty, &p);
+                self.stop_send(s.what, now);
             }
         }
     }
+    fn stop_send(&mut self, what: Kind, now: Instant) {
+        if what == Kind::Js8Auto {
+            self.replies_due = true;
+            self.send_replies_off(now);
+        } else {
+            let (ty, p) = what.stop();
+            self.hub_send(ty, &p);
+        }
+    }
+    /// The automatic replies' off, while it is due: as the lend ends, with each PING and when control comes back, until
+    /// JS8_TX shows them off. Not over a client's own start on its way, whose answer says whose they are.
+    fn send_replies_off(&mut self, now: Instant) {
+        let coming = |s: &Started| s.what == Kind::Js8Auto && !s.taken && now.saturating_duration_since(s.at) < REPLY_WAIT;
+        if self.replies_due && self.access == CONTROL && !self.sends.iter().any(coming) {
+            let (ty, p) = Kind::Js8Auto.stop();
+            let s = self.next_seq();
+            self.replies_seq = Some(s);
+            self.to_radio(ty, s, &p);
+        }
+    }
     /// The radio gives the app control: automatic replies a client without the lend turned on before go off.
-    fn replies_off(&mut self) {
+    fn replies_off(&mut self, now: Instant) {
+        let last = self.replies_seq;
         let late: Vec<u32> = self.sends.iter().map(|s| s.id).filter(|&i| !self.lend(i)).collect();
         for id in late {
-            self.unsend(Some(id));
+            self.unsend(Some(id), now);
+        }
+        if self.replies_seq == last {
+            self.send_replies_off(now);
         }
     }
     /// A radio's frame about a client's send. Its answer to a start: that client's is the one now, whoever's ran before.
@@ -443,10 +474,20 @@ impl Inner {
             t::TEXT_STATE => true,
             _ => return,
         };
+        if f.ty == t::JS8_TX && replies_none(&f.payload) {
+            self.sends.retain(|s| !(s.taken && s.what == Kind::Js8Auto)); // off, whoever's they were
+            if self.replies_seq == Some(f.seq) {
+                self.replies_due = false;
+                self.replies_seq = None;
+            }
+        }
         let answered = |s: &Started| !s.taken && s.seq == f.seq && s.what.answer() == f.ty && (live || s.what == Kind::Js8Auto);
         if let Some(mut s) = self.sends.iter().position(answered).map(|i| self.sends.remove(i)) {
             self.sends.retain(|o| o.what != s.what);
             s.taken = true;
+            if s.what == Kind::Js8Auto {
+                self.replies_due = false; // one set for the radio: what this client asked for replaced what was left on
+            }
             if s.on {
                 self.sends.push(s);
             }
@@ -465,7 +506,7 @@ impl Inner {
         if self.keyed_by == Some(id) {
             self.unkey();
         }
-        self.untune(id);
+        self.untune(id, now);
         self.unlisten(id, now);
         if self.holder == Some(Holder::Remote(id)) {
             self.holder = None;
@@ -595,7 +636,7 @@ impl Inner {
                         if self.keyed_by == Some(r) {
                             self.unkey();
                         }
-                        self.untune(r);
+                        self.untune(r, now);
                         self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_OTHER]);
                     }
                 }
@@ -612,8 +653,8 @@ impl Inner {
             t::CONTROL => match role {
                 Role::Local => {
                     self.unkey();
-                    self.untune(id);
-                    self.unsend(None); // a guest's too: the app's control ends for everyone
+                    self.untune(id, now);
+                    self.unsend(None, now); // a guest's too: the app's control ends for everyone
                     self.holder = None;
                     self.forward(id, &f, now);
                 }
@@ -622,7 +663,7 @@ impl Inner {
                         if self.keyed_by == Some(id) {
                             self.unkey();
                         }
-                        self.untune(id);
+                        self.untune(id, now);
                         self.holder = None;
                     }
                     self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_GIVEN_BACK]);
@@ -659,9 +700,9 @@ impl Inner {
                     // same pass would leave the radio nothing to notice. A guest that had the lend is told.
                     self.unkey();
                     if let Some((c, _)) = self.tuned_by {
-                        self.untune(c);
+                        self.untune(c, now);
                     }
-                    self.unsend(None);
+                    self.unsend(None, now);
                     if let Some(Holder::Remote(r)) = self.holder.take() {
                         self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_DROPPED]);
                     }
@@ -676,7 +717,7 @@ impl Inner {
                 if let Some(what) = Kind::started(ty, &f.payload) {
                     let on = what != Kind::Js8Auto || f.payload.get(1) != Some(&0);
                     self.sends.retain(|s| s.taken || s.seq != seq); // a number come round: its answer was lost long ago
-                    self.sends.push(Started { id, what, seq, taken: false, on });
+                    self.sends.push(Started { id, what, seq, taken: false, on, at: now });
                 }
             }
         }
@@ -697,6 +738,13 @@ impl Inner {
                 self.to_listeners(&f);
                 return;
             }
+            t::ERROR if self.replies_seq == Some(f.seq) && f.payload.get(1) == Some(&t::JS8_SEND) => {
+                self.replies_seq = None; // the hub asked: nobody's to hear, and it asks again
+                if f.payload.first().map_or(false, |c| NO_REPLIES.contains(c)) {
+                    self.replies_due = false;
+                }
+                return;
+            }
             t::ERROR if self.own_stop == Some(f.seq) && f.payload.get(1) == Some(&t::SUBSCRIBE) => {
                 self.own_stop = None; // the hub asked: nobody's to hear, and the next frame of sound asks again
                 return;
@@ -709,7 +757,7 @@ impl Inner {
                 self.access = f.payload.get(10).copied().unwrap_or(LISTEN);
                 self.ack = Some(f.payload.clone());
                 if self.access == CONTROL {
-                    self.replies_off();
+                    self.replies_off(now);
                 }
             }
             t::ACCESS => {
@@ -722,7 +770,7 @@ impl Inner {
                     self.to_all(&frame(f.ty, f.seq, &f.payload));
                     return;
                 }
-                self.replies_off();
+                self.replies_off(now);
             }
             t::PTT_STATE => {
                 self.on_air = f.payload.first().copied().unwrap_or(0) != 0;
@@ -810,6 +858,8 @@ impl Hub {
                 keyed_by: None,
                 tuned_by: None,
                 sends: Vec::new(),
+                replies_due: false,
+                replies_seq: None,
                 listens: BTreeMap::new(),
                 sound: Sound::Off,
                 own_stop: None,
@@ -888,6 +938,7 @@ impl Hub {
             g.ping_at = Some(now);
             let token = (now.saturating_duration_since(g.born).as_millis() as u32).to_le_bytes();
             g.hub_send(t::PING, &token);
+            g.send_replies_off(now);
         }
         g.drop_gone(now);
     }
@@ -895,11 +946,12 @@ impl Hub {
     /// The page closed the link: PTT off if keyed, a guest's sends stopped, BYE, every client told, then the port let go.
     pub fn close(&self) {
         {
+            let now = (self.clock)();
             let mut g = lock(&self.inner);
             g.unkey();
             let guests: Vec<u32> = g.clients.iter().filter(|(_, c)| c.role == Role::Remote).map(|(id, _)| *id).collect();
             for id in guests {
-                g.unsend(Some(id)); // the BYE ends the runs, but a guest's automatic replies would stay on in the radio
+                g.unsend(Some(id), now); // the BYE ends the runs, but in older firmware a guest's automatic replies stay on
             }
             if g.ack.is_some() {
                 g.hub_send(t::BYE, &[]);

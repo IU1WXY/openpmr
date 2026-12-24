@@ -1310,3 +1310,113 @@ fn a_start_the_radio_answers_with_rate_0_leaves_no_listener() {
     radio.serve(&hub);
     assert_eq!((asked(&radio), told(&page)), (vec![1], Some((2, 50))));
 }
+
+/// What goes on the wire is lost: the radio never reads it.
+fn lose(radio: &Radio) { lock(&radio.q).clear(); }
+/// JS8's automatic replies on, by this client with the lend.
+fn replies_on(g: &Got, hub: &Hub, radio: &mut Radio) {
+    g.send(hub, t::CONTROL, 1, &[1]);
+    g.send(hub, t::JS8_SEND, 2, &[4, 0x7F, 0]);
+    radio.serve(hub);
+    assert_eq!(radio.auto, 0x7F);
+    radio.seen.clear();
+}
+fn ping(clock: &Fake, hub: &Hub, radio: &mut Radio) {
+    clock.add(2000);
+    hub.tick();
+    radio.serve(hub);
+    radio.serve(hub);
+}
+
+/// app-next-8, finding 1: the off a guest's going sends is kept until the radio's JS8_TX shows the replies off.
+#[test]
+fn the_automatic_replies_off_goes_again_until_the_radio_shows_them_off() {
+    let off = vec![(t::JS8_SEND, vec![4u8, 0, 0])];
+    // lost, or refused as busy or listen-only: again with the next PING, and nobody hears of the refusal
+    for refused in [None, Some(ERR_BUSY), Some(ERR_LISTEN_ONLY)] {
+        let (c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+        let a = Got::attach(&hub, Role::Remote);
+        ping(&c, &hub, &mut radio);
+        replies_on(&a, &hub, &mut radio);
+        hub.detach(a.id);
+        if refused.is_none() { lose(&radio); }
+        radio.refuse = refused.map(|r| (t::JS8_SEND, r));
+        radio.serve(&hub);
+        radio.refuse = None;
+        assert_eq!((radio.auto, page.count(t::ERROR)), (0x7F, 0), "{refused:?}");
+        radio.seen.clear();
+        ping(&c, &hub, &mut radio);
+        assert_eq!((radio.auto, ended(&mut radio)), (0, off.clone()), "{refused:?}");
+        ping(&c, &hub, &mut radio);
+        assert_eq!(ended(&mut radio), vec![], "shown off: no more");
+    }
+    // The operator takes control as the guest goes: nothing while the radio would refuse it, then with control again.
+    let (c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    replies_on(&a, &hub, &mut radio);
+    hub.detach(a.id);
+    radio.refuse = Some((t::JS8_SEND, ERR_LISTEN_ONLY));
+    hub.from_radio(&frame(t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK]));
+    radio.serve(&hub);
+    radio.refuse = None;
+    radio.seen.clear();
+    ping(&c, &hub, &mut radio);
+    assert_eq!((radio.auto, ended(&mut radio)), (0x7F, vec![]));
+    page.send(&hub, t::CONTROL, 3, &[1]);
+    radio.serve(&hub);
+    radio.serve(&hub);
+    assert_eq!((radio.auto, ended(&mut radio)), (0, off));
+    // A radio that doesn't know the message has nothing to turn off.
+    let (c, hub, mut radio, _page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    a.send(&hub, t::CONTROL, 1, &[1]);
+    a.send(&hub, t::JS8_SEND, 2, &[4, 0x7F, 0]);
+    hub.detach(a.id);
+    radio.refuse = Some((t::JS8_SEND, 1));
+    radio.serve(&hub);
+    radio.seen.clear();
+    ping(&c, &hub, &mut radio);
+    assert_eq!(ended(&mut radio), vec![]);
+}
+
+#[test]
+fn replies_the_page_turns_on_while_a_guests_off_is_due_stay_on() {
+    let (c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    replies_on(&a, &hub, &mut radio);
+    hub.detach(a.id);
+    lose(&radio);
+    replies_on(&page, &hub, &mut radio);
+    ping(&c, &hub, &mut radio);
+    assert_eq!((radio.auto, ended(&mut radio)), (0x7F, vec![]));
+}
+
+/// The mutations the fourth review found uncaught: HELLO_ACK with control, close and the page's own, SSTV done.
+#[test]
+fn old_replies_go_off_when_a_new_session_starts_in_control_and_the_pages_own_are_left_at_close() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    replies_on(&a, &hub, &mut radio);
+    hub.from_radio(&frame(t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK]));
+    hub.detach(a.id);
+    page.send(&hub, t::HELLO, 4, &[1, 6, 0, 4]);
+    radio.serve(&hub);
+    radio.serve(&hub);
+    assert_eq!(radio.auto, 0);
+
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    replies_on(&page, &hub, &mut radio);
+    hub.close();
+    radio.serve(&hub);
+    assert_eq!(ended(&mut radio), vec![], "its BYE ends them at the radio");
+
+    let (_c, hub, mut radio, _page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    a.send(&hub, t::CONTROL, 1, &[1]);
+    a.send(&hub, t::SSTV_SEND, 2, &[1, 1]);
+    radio.serve(&hub);
+    hub.from_radio(&frame(t::SSTV_TX, 200, &[3, 0, 0, 0, 0, 0, 0, 0]));
+    hub.detach(a.id);
+    radio.serve(&hub);
+    assert_eq!(ended(&mut radio), vec![], "sent whole: nothing to stop");
+}
