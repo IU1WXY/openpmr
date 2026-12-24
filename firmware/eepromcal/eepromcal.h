@@ -127,27 +127,37 @@ extern const uint16_t eepromcal_fwd_ids[EEPROMCAL_FWD_SLOTS];
 extern const uint16_t eepromcal_swr_ids[EEPROMCAL_SWR_SLOTS];
 extern const uint16_t eepromcal_bias_ids[EEPROMCAL_BIAS_SLOTS];
 
-/* tx-vu-2: the meter's coupling factor (reflected power, dB x10 + 100) is UHSDR's, one per band
- * of its table (radio_management.c mchf_rf_coupling, in COUPLING_2200M ... COUPLING_6M order), and
- * the store holds it under the same ids: 91, 92, 311, 93-96, 312. The table ends at 60 MHz. */
-#define EEPROMCAL_CPL_BANDS 8u
+/* tx-vu-2: the meter's coupling factor (reflected power, dB x10 + 100). stock-cpl: the stock keeps
+ * one per band index (0-10, 160 m ... 6 m; its meter reads the byte at 0x240185d8 + 0x2c + index),
+ * not UHSDR's 8: ids 311, 93, 58, 94, 57, 95, 56, 96, 91, 92, 312 (91 and 92, UHSDR's 2200 m and
+ * 630 m, hold its 12 m and 10 m; docs/reports/stock-cpl.md). The table ends at 60 MHz. */
+#define EEPROMCAL_CPL_BANDS 11u
 #define EEPROMCAL_CPL_NONE  0xFFu
 extern const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS];
-/* The coupling band for freq_hz: 0-7, EEPROMCAL_CPL_NONE from 60 MHz. */
+/* The coupling band for freq_hz: the stock's HF band index 0-10, the nearest band between bands,
+ * EEPROMCAL_CPL_NONE from 60 MHz. */
 uint8_t eepromcal_cpl_band(uint32_t freq_hz);
-/* 1 and *raw when v (from eepromcal_import) holds the band's factor in range; 0 otherwise.
- * A key-up where the band's factor isn't the unit's own is refused (TXR_PWR_CAL_UNKNOWN). */
-int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw);
+/* The stock's range for a factor (each a u16 in the image). */
+#define EEPROMCAL_CPL_MIN 1u
+#define EEPROMCAL_CPL_MAX 250u
+/* 1 and *raw when the chip's image passes eepromcal_check_board and holds the band's factor in the stock's
+ * range; 0 otherwise. A key-up where the band's factor isn't the unit's own is refused (TXR_PWR_CAL_UNKNOWN). */
+int eepromcal_cpl_held(const uint8_t *img, size_t len, uint8_t model, uint8_t variant, uint8_t cpl_band, uint8_t *raw);
 /* The factors the meter may take: UHSDR's own range (SWR_COUPLING_MIN/MAX); below 50 the meter
  * would read reflected power low and loosen the SWR trip. */
 #define EEPROMCAL_CPL_USE_MIN 50u
 #define EEPROMCAL_CPL_USE_MAX 150u
-/* Each band whose factor v holds in 50-150: its bit in the result and its factor in calc[band];
- * every other band's calc[] is left as it was (UHSDR's saved factor) and its bit clear. */
 /* The meter's coupling factor for a key-up at tx_hz, the TX dial: calc[] of the band refusal 59
  * checks (eepromcal_cpl_band of the same frequency), dflt from 60 MHz. */
 uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt);
-uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS]);
+/* Each band whose factor the image holds in 50-150: its bit in the result and its factor in calc[band];
+ * every other band's calc[] is left as it was and its bit clear. */
+uint16_t eepromcal_cpl_take(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                            uint8_t calc[EEPROMCAL_CPL_BANDS]);
+/* The trims and TX levels for the start-up's TX load, with eepromcal_import's checks but one: on a chip with a
+ * blank type byte a coupling factor out of range doesn't refuse the load (its own band is refused, 59). */
+eepromcal_status_t eepromcal_tx_levels(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                                       eepromcal_bands_t *bands);
 /* Every slot at its default: trims x1, no TX level. */
 void eepromcal_bands_default(eepromcal_bands_t *b);
 /* Fills *out from a checked image; a value outside its range keeps the default
@@ -221,6 +231,8 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
  * which our rfp_board a reads from the same pins as the same numbers):
  *   A 0-2:      f = row[i] / 100 x 0.55, and on A 2 also x S / 20 (range 0) or S / 10 (range 1);
  *   A 3 and up: f = B[i][max(S - 1, 0)] / 100 x 0.55;
+ * (ours, variant-drive: A 0 and 1 also x step / 25 as A 2, never above the stock's drive; the rule
+ * per model and variant is the table hfp_rows in eepromcal.c)
  * then f = min(f, 0.55). row: the u16 at 0x24017014 + 0x286 + 2i, store ids 510-520, 524, none,
  * none, 525, 526, none (the descriptors at 0x080e6464: 0-250; defaults 50 for 510-519, 100 for
  * 520, 524, 525 and 526; ours uses no default, a value not loaded refuses). B: the byte at 0x154 + 20i + k of
@@ -304,7 +316,7 @@ const eepromcal_steps_t *eepromcal_steps(uint8_t model, uint8_t variant);
  * txcarrier's fmpl_step_held). */
 uint8_t eepromcal_step_top(uint8_t model, uint8_t variant, int fm);
 /* steps-30: the highest step the range takes on variant A. A 2's rule (row / 100 x 0.55 x step / 25, capped
- * at 0.55) goes on to 30; A 0 and 1 take the row alone (no step), and A 3 and up B's columns, which end at the
+ * at 0.55) goes on to 30; A 0 and 1 have the same rule since variant-drive and end at 25, the stock's drive, and A 3 and up B's columns, which end at the
  * stock's top S: 25 there. 0 for a range not 0 or 1. */
 uint8_t eepromcal_hfp_top(uint8_t model, uint8_t range, uint8_t variant);   /* steps-30-fix: the steps table's top */
 /* steps-30: the step in effect, as eepromcal_hfp_step but held to eepromcal_hfp_top */
@@ -326,7 +338,7 @@ int     eepromcal_power_steps(uint8_t model);
 /* The step in effect: the step kept within 1 and eepromcal_hfp_stepmax(range); 0 for a range not
  * 0 or 1. */
 uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range);
-/* 1 and *f from the rule above with s our step 1-25 (A 2: row / 100 x 0.55 x step / 25, the step
+/* 1 and *f from the rule above with s our step 1-25 (A 0-2: row / 100 x 0.55 x step / 25, the step
  * first held to eepromcal_hfp_stepmax; A 3 and up: B at the stock's S = step x sdiv / 25 rounded
  * down, 1 at least); 0 (TX values not known) for a model not traced, a range not 0 or 1, a step 0
  * or past 25, a band index with no slot, or the slot's value not loaded. The factor is then

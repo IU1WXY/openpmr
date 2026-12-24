@@ -26,15 +26,17 @@ static void __disable_irq(void) { primask = 1; }
 static void __set_PRIMASK(uint32_t v) { primask = v; }
 enum cat_iface { CAT_IF_USB, CAT_IF_RS232 };
 static struct { uint32_t lastbufferadd_time; bool cat_ptt_active; } cat_driver;
-static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
+#define TRX_MODE_RX 0   /* txr8-lows L3: cat_tx_idle reads the radio's state */
+static struct { uint32_t sysclock; uint8_t dmod_mode, txrx_mode; bool ptt_req; } ts;
 #define DEMOD_CW 3
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 #define PMR171_RX_SIZE 512u
+#define PMR171_USB_PKT 64u
+static int CDC_Rx_IsHeld(void) { return 0; }   /* the port's waits: test_usbrx_glue */
 static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;
 static volatile bool pmr_open;
 static volatile uint8_t ft817_port;
-static bool Ft817Cat_Cloning(void) { return false; }
 int Pmr171Oproto_UsbQueued(void);
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 static uint32_t tick;
@@ -46,8 +48,7 @@ struct opctl { uint8_t access; uint32_t lines; };
 struct op_port {
     struct oproto_link link;
     struct opctl ctl;
-    bool settings_on, ft8_on, held_on;
-    struct oproto_msg held;
+    bool settings_on, ft8_on;
 };
 static struct op_port ports[OP_PORTS], *P = &ports[0], *set_port;
 static struct kiss_port kp[OP_PORTS];
@@ -57,7 +58,8 @@ static void (*irq_hook)(void);              /* bye-simple-3: an interrupt during
 static bool port_hold(const struct op_port *p)   /* the pass's cap */
 {
     if (irq_hook) { void (*f)(void) = irq_hook; irq_hook = NULL; f(); }
-    return hold_on || p->held_on;
+    (void)p;
+    return hold_on;
 }
 static int kiss_n, closes;
 static uint32_t kiss_refused;
@@ -74,7 +76,8 @@ static uint32_t op_lines;
 static int tx_offs, tx_ons;
 static bool ptt_req;                        /* ts.ptt_req: a TX request the main loop's PTT handler would take */
 static void RadioManagement_Request_TxOff(void) { tx_offs++; ptt_req = false; }
-static void RadioManagement_Request_TxOnCat(void) { tx_ons++; ptt_req = true; }
+static void RadioManagement_Request_TxOffCmd(void) { RadioManagement_Request_TxOff(); }
+static bool RadioManagement_Request_TxOnCat(void) { tx_ons++; ptt_req = true; return true; }
 static bool CatDriver_PTTKeyPressed(void) { return false; }
 static bool drv;                            /* usbq-fall: the FT-817 bytes left for ft817_service */
 static void Ft817Cat_HandleProtocol(void);
@@ -84,8 +87,13 @@ static void rtsrule_close(void *r) { (void)r; rts.hello = false; }
 /* usbq-fall: what cat_dtr_gone calls: our CAT's unkey, the FT-817 driver's key state */
 static void glue_set_ptt(bool on) { if (!on && cat_ptt_active) { cat_ptt_active = false; RadioManagement_Request_TxOff(); } }
 static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
-#define Pmr171Aprs_KissAccess(s) ((void)(s))
+#define Pmr171Aprs_KissAccess(s) ((void)(s), 0)
 #define run(x) ((void)(x))
+/* cat-tx-idle (#328): ft817_service's idle rule, run as written with the glue's own times; its refusal note counted */
+static int idle_notes;
+#define CAT_IDLE_NOTE() (idle_notes++)
+static bool idle_in_tx;   /* txr8-lows L3: the glue's, above the cut; the radio stays in RX here */
+static void CatDriver_DropPtt(void) { cat_ptt_active = false; cat_driver.cat_ptt_active = false; }
 #include USBQ_GLUE
 
 /* ---- the test's side ---- */
@@ -94,7 +102,7 @@ static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
 #define D ports[0].link.dec
 #define claimed rts.hello
 static int byes, hellos;
-static bool cap_on;                         /* the glue's frame cap: a BYE decoded is held (port.held) */
+static bool cap_on;                         /* the glue's frame cap is met by the BYE: the drain stops behind it */
 static uint8_t stock[2048], ft[1024], ft_ops[256];
 static size_t stock_n, ft_n, ft_op_n;
 
@@ -104,11 +112,7 @@ static void on_msg(void *c, struct oproto_link *l, uint8_t seq, const struct opr
     (void)c; (void)l; (void)seq;
     if (m->type == OP_BYE) {
         byes++;
-        if (cap_on) {
-            ports[0].held_on = true;
-            ports[0].held = *m;
-            return;
-        }
+        if (cap_on) hold_on = true;
 #ifndef USBQ_AS_MASTER
         usbq_bye(&opq, &opq_io);
 #endif
@@ -161,7 +165,7 @@ static void Ft817Cat_HandleProtocol(void)
 static void ft_fill(int n)
 {
     for (int i = 0; i < n; i++)
-        (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_RS232);
+        (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_RS232, tick);
 }
 
 /* the USB interrupt's packet (Pmr171Cat_UsbReceive): 1 when the queue took it */
@@ -187,7 +191,6 @@ static void fresh(void)
     usbq_init(&opq);
     kiss_port_init(&kp[0]);
     oproto_link_init(&ports[0].link, 0, 0, 0, 0, &H, NULL);
-    ports[0].held_on = false;
     cap_on = hold_on = false;
     rts.hello = false;
     pmr_open = false;
@@ -361,7 +364,7 @@ static void r3_cat(uint32_t t0, const char *at)
     static const uint8_t rd_a[] = { 0, 0, 0, 0, 0xE7 }, rd_b[] = { 0, 0, 0, 0, 0xF7 }, rd_c[] = { 0, 0, 0, 0, 0x03 };
     uint32_t t = t0;
     session(t);
-    ft_fill(250);                           /* room for one 5-byte command */
+    ft_fill(440);                           /* room for one 5-byte command, a USB packet's room (64) left free */
     (void)usb(bye, bn, t += 1);
     (void)usb(ptt_on, 5, t += 1);
     (void)usb(ptt_off, 5, t += 1);
@@ -371,7 +374,7 @@ static void r3_cat(uint32_t t0, const char *at)
     CHECK(ft_op_n == 2 && ft_ops[1] == 0x88 && !Q.open, "new: %s N1: PTT OFF taken on the next pass (%zu)", at, ft_op_n);
 
     session(t += 10);                       /* the unkey and the full buffer in one drain call */
-    ft_fill(235);                           /* room for four commands */
+    ft_fill(425);                           /* room for four commands, and the 64 */
     (void)usb(bye, bn, t += 1);
     (void)usb(ptt_on, 5, t += 1);
     (void)usb(ptt_off, 5, t += 1);
@@ -432,8 +435,8 @@ static void n2_many(uint32_t t0, const char *at)
     CHECK(ft_op_n == 1 && ft_ops[0] == 0x88 && kiss_n == 0, "new: %s N2: the FT-817 packet 700 ms on reaches the CAT (%zu)", at, ft_op_n);
 }
 
-/* review-264 R2 in the real port_closed: a BYE held at the cap, then DTR falls; the FT-817
- * packet queued behind the BYE goes to the CAT */
+/* review-264 R2 in the real port_closed: a BYE at the cap, then DTR falls; the FT-817 packet queued
+ * behind the BYE goes to the CAT. Since sec-fixes-1 the BYE isn't held: it ends the claim's queue at once */
 static void r2_held(uint32_t t0, const char *at)
 {
     uint32_t t = t0;
@@ -442,10 +445,11 @@ static void r2_held(uint32_t t0, const char *at)
     memcpy(pk, bye, bn); memcpy(pk + bn, ptt_off, 5);
     (void)usb(pk, bn + 5, t += 1);
     pass(t);
-    CHECK(byes == 1 && ports[0].held_on && !Q.byed && Q.open && ft_op_n == 0, "%s R2: the BYE held at the cap, the rest waits", at);
+    CHECK(byes == 1 && Q.byed && Q.open && ft_op_n == 0, "%s R2: the BYE at the cap taken, the rest waits", at);
     rts.hello = false;                      /* DTR fell: rtsrule_lines, then link_closed */
     port_closed(&ports[0], 0);
-    CHECK(Q.byed && !ports[0].held_on && closes == 1, "%s R2: port_closed ends the claim's queue", at);
+    CHECK(Q.byed && closes == 1, "%s R2: port_closed leaves the claim's queue ended", at);
+    cap_on = hold_on = false;               /* the next pass */
     pass(t += 3);
     CHECK(ft_op_n == 1 && ft_ops[0] == 0x88 && !Q.open, "%s R2: the FT-817 command behind it reaches the CAT (%zu)", at, ft_op_n);
 }
@@ -512,6 +516,36 @@ static void fall_now(void)
 }
 /* no TX request left for the PTT handler, and no CAT path holding a key-up */
 static bool never_keyed(void) { return !ptt_req && !cat_driver.cat_ptt_active && !cat_ptt_active; }
+/* fix-328-4 (review-328-3 L2): the idle rule's grace through the queue. Hamlib's FT-817 driver reads
+ * the TX status right after its PTT on: that read doesn't start the quiet time; a byte 60 s in does.
+ * The rule before the grace (d5cd3fee^) armed on the read and fails the first check. */
+static void idle_grace(uint32_t t0, const char *at)
+{
+    static const uint8_t txs[] = { 0, 0, 0, 0, 0xF7 };   /* read TX status */
+    uint32_t t = t0;
+    fall_open(t);
+    ft817_service();                        /* nothing keyed: the rule's look forgets the case before */
+    idle_notes = 0;
+    (void)usb(bye, bn, t += 1);             /* the open protocol's session ends: CAT bytes after it */
+    CHECK(usb(ptt_on, 5, t += 1) == 1, "%s grace: the PTT on queues behind the BYE", at);
+    pass(t += 1);
+    ft817_service();
+    CHECK(cat_driver.cat_ptt_active && tx_offs == 0, "%s grace: keyed", at);
+    (void)usb(txs, 5, t += 1);
+    pass(t += 1);
+    ft817_service();
+    tick = t += PMR171_CAT_IDLE_MS + 1000u;
+    ft817_service();
+    CHECK(cat_driver.cat_ptt_active && tx_offs == 0 && idle_notes == 0,
+          "new: %s grace: the TX status read right after the PTT on doesn't start the quiet time", at);
+    (void)usb(txs, 5, t += 1);              /* past the first 10 s: starts it */
+    pass(t += 1);
+    ft817_service();
+    tick = t += PMR171_CAT_IDLE_MS;
+    ft817_service();
+    CHECK(!cat_driver.cat_ptt_active && tx_offs == 1 && idle_notes == 1,
+          "new: %s grace: a byte past the first 10 s, then quiet: ended once, told once (%d, %d)", at, tx_offs, idle_notes);
+}
 static void fall_5b(uint32_t t0, const char *at)
 {
     uint32_t t = t0;
@@ -605,14 +639,14 @@ static void idle_gap(uint32_t t0, const char *at)
 static void drop_port(const char *at)
 {
     cat_head = cat_tail = 0;
-    (void)Ft817Cat_AddDataOn(0x01, (uint8_t)CAT_IF_RS232);
-    (void)Ft817Cat_AddDataOn(0x02, (uint8_t)CAT_IF_RS232);
+    (void)Ft817Cat_AddDataOn(0x01, (uint8_t)CAT_IF_RS232, tick);
+    (void)Ft817Cat_AddDataOn(0x02, (uint8_t)CAT_IF_RS232, tick);
     for (int i = 0; i < 5; i++)
-        (void)Ft817Cat_AddDataOn(ptt_off[i], (uint8_t)CAT_IF_USB);
+        (void)Ft817Cat_AddDataOn(ptt_off[i], (uint8_t)CAT_IF_USB, tick);
     Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
     CHECK(cat_head - cat_tail == 7 && cat_buffer[6] == 0x88, "new: %s Low: a whole USB command behind 2 serial bytes stays (%d)", at, (int)(cat_head - cat_tail));
-    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB);
-    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB);
+    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB, tick);
+    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB, tick);
     Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
     CHECK(cat_head - cat_tail == 7 && cat_buffer[0] == 0x01 && cat_buffer[6] == 0x88, "%s Low: its cut command's 2 bytes go, the rest stays", at);
     cat_head = cat_tail = 0;
@@ -641,6 +675,35 @@ static void m2_full(uint32_t t0, const char *at)
     CHECK(Q.tail == Q.head, "%s M2: the ring drains after", at);
 }
 
+/* sec-fixes-1: a byte taken, or dropped by a reset, doesn't stay in the ring (a KEY_SET's key) */
+static int ring_left(void) { int n = 0; for (unsigned i = 0; i < USBQ_RING; i++) n += Q.buf[i] != 0; return n; }
+static void wiped(void)
+{
+    uint8_t p[60];
+    memset(p, 0x5A, sizeof p);
+    for (int i = 0; i < 120; i++) {         /* over the ring's end three times */
+        if (i % 40 == 0) session(1000u);
+        (void)usb(p, sizeof p, 1001u);
+        CHECK(ring_left() == (int)sizeof p, "wipe %d: only what waits is there (%d)", i, ring_left());
+        pass(1001u);
+        CHECK(ring_left() == 0, "wipe %d: taken, %d bytes left", i, ring_left());
+    }
+    for (int renew = 0; renew < 2; renew++) {
+        session(1000u);
+        hold_on = true;
+        for (int i = 0; i < 20; i++) (void)usb(p, sizeof p, 1001u);
+        if (renew) { usbq_new(&opq); rts.hello = false; (void)usb(ptt_off, 5, 1002u); }
+        usbq_reset(&opq, &opq_io);
+        CHECK(ring_left() == (renew ? 1 : 0), "reset%s: %d bytes left", renew ? ", a new configuration" : "", ring_left());
+        hold_on = false;
+    }
+    session(1000u);                         /* behind a BYE, to the CAT */
+    memcpy(pk, bye, bn); memcpy(pk + bn, cat_get, sizeof cat_get);
+    (void)usb(pk, bn, 1001u); (void)usb(cat_get, sizeof cat_get, 1002u);
+    pass(1003u);
+    CHECK(ring_left() == 0, "behind a BYE: %d bytes left", ring_left());
+}
+
 int main(void)
 {
     struct oproto_msg m = { .type = OP_HELLO };
@@ -664,10 +727,15 @@ int main(void)
     m1_closed(1000u, "t=1000");
     m1_closed(0xFFFFFFF0u, "t~2^32");
     m2_full(1000u, "t=1000");
+#ifndef USBQ_AS_MASTER
+    wiped();
+#endif
     fall_5b(1000u, "t=1000");
     fall_5b(0xFFFFFFF0u, "t~2^32");
     fall_settle(1000u, "t=1000");
     fall_settle(0xFFFFFFF0u, "t~2^32");
+    idle_grace(1000u, "t=1000");
+    idle_grace(0xFFFFFFF0u, "t~2^32");
     idle_gap(1000u, "t=1000");
     idle_gap(0xFFFFFFF0u, "t~2^32");
     drop_port("t=1000");

@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "meters.h"
+#include "meters_rxwin.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -886,8 +887,25 @@ static void test_txlast_cw_hang(void)
           steady[2] & 0xFFFFu);
 }
 
+/* js8-slots: in PSK the S-meter reads the filter passband as in USB; SNAP keeps 500 +/- 100 Hz */
+static void test_rx_window(void)
+{
+    const meters_rx_window_t usb = meters_rx_window(false, false, false, 150.0f, 2850.0f, 500.0f, 100.0f);
+    const meters_rx_window_t psk = meters_rx_window(false, false, true, 150.0f, 2850.0f, 500.0f, 100.0f);
+    const meters_rx_window_t lsb = meters_rx_window(false, true, true, 150.0f, 2850.0f, 500.0f, 100.0f);
+    const meters_rx_window_t two = meters_rx_window(true, false, false, 150.0f, 2850.0f, 500.0f, 100.0f);
+    CHECK(usb.lo == 150.0f && usb.hi == 2850.0f && !usb.snap && usb.snap_lo == 150.0f && usb.snap_hi == 2850.0f,
+          "USB: meter %g..%g, snap %d %g..%g", usb.lo, usb.hi, usb.snap, usb.snap_lo, usb.snap_hi);
+    CHECK(psk.lo == usb.lo && psk.hi == usb.hi, "PSK meter %g..%g, USB's %g..%g", psk.lo, psk.hi, usb.lo, usb.hi);
+    CHECK(psk.snap && psk.snap_lo == 400.0f && psk.snap_hi == 600.0f, "PSK snap %d %g..%g", psk.snap, psk.snap_lo, psk.snap_hi);
+    CHECK(lsb.lo == -2850.0f && lsb.hi == -150.0f && !lsb.snap && lsb.snap_lo == lsb.lo && lsb.snap_hi == lsb.hi,
+          "PSK on LSB: meter %g..%g, snap %d", lsb.lo, lsb.hi, lsb.snap);
+    CHECK(two.lo == -2850.0f && two.hi == 2850.0f && !two.snap, "both sidebands: meter %g..%g, snap %d", two.lo, two.hi, two.snap);
+}
+
 int main(void)
 {
+    test_rx_window();
     test_temp_row();
     test_tick();
     test_meter_scale();
@@ -930,6 +948,21 @@ int main(void)
         bool ok = meters_temp_c(b, (float)ntc_count(temps[i] + 0.5), &t);
         CHECK(ok && (t == temps[i] || t == temps[i] + 1 || (temps[i] < 0 && t == temps[i] + 1)),
               "temp %d: %d (%d)", temps[i], t, ok);
+    }
+    /* every average the meter can take (4 reads, then 32): the whole degree the double logarithm gives */
+    for (unsigned d = METERS_TEMP_FIRST; d <= METERS_BAT_SAMPLES; d += METERS_BAT_SAMPLES - METERS_TEMP_FIRST) {
+        unsigned known = 0;
+        for (unsigned k = 1; k <= 4095u * d; k++) {
+            const float a = (float)k / (float)d, u = a / 4096.0f * 2.5f;
+            const float lnr = (float)log((double)(float)(2000.0 * ((double)u / (2.5 - (double)u)) / 10000.0));
+            const float w = 1.0f / (lnr / 3435.0f + (float)(1.0 / 298.15)) - 273.15f;
+            const bool want = w >= -40.0f && w <= 125.0f;
+            int16_t g = -999;
+            const bool ok = meters_temp_c(b, a, &g);
+            known += ok;
+            CHECK(ok == want && (!ok || g == (int16_t)w), "sum %u of %u: %d (%d), %.5f", k, d, g, ok, (double)w);
+        }
+        CHECK(known > 3000u * d, "%u averages of %u in range", known, d);
     }
     int16_t t = 0;
     CHECK(!meters_temp_c(b, 0.0f, &t), "count 0 is unknown");

@@ -11,6 +11,7 @@
 #include "pmr171_menu_glue.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_chan_glue.h"
+#include "pmr171_chanui_glue.h"   /* Pmr171ChanUi_RemoteWill */
 #include "pmr171_uiapps_glue.h"
 #include "menuwalk.h"
 #include "oproto.h"
@@ -190,7 +191,7 @@ static void look_row(const struct mw_entry *e, struct look *o)
     o->kind = mw_row_kind(r);
     o->flags = mw_row_flags(r);
     if (o->kind == MW_K_LIST || o->kind == MW_K_NUMBER || o->kind == MW_K_ONOFF) {
-        o->sflags = OPROTO_SF_NUMBER; o->v = v; o->lo = st_table[r].lo; o->hi = st_table[r].hi;
+        o->sflags = OPROTO_SF_NUMBER; o->v = v; o->lo = st_lo(r); o->hi = st_hi(r);   /* fix-214-lo: the range st_clamp keeps */
     }
     st_text(r, v, o->text, 33);
 }
@@ -255,6 +256,9 @@ static int row_change(const struct mw_entry *e, bool step, int32_t arg, int tx_b
     const unsigned r = (unsigned)e->row;
     int32_t v = step ? Pmr171UiApps_RowGet(r) : arg;
     int x = step ? mw_row_steps(r, tx_busy != 0, (int)arg, &v) : mw_row_value(r, tx_busy != 0, &v);
+    /* fix-374-2: a running scan ends first; fix-374-3: not for the TX tone the set below refuses, a PTT asked for */
+    if (x == 0 && ((r == ST_R_FM_TONE_TX && !ts.ptt_req) || r == ST_R_FM_TONE_RX))
+        Pmr171ChanUi_RemoteWill(r == ST_R_FM_TONE_TX ? PMR171_RK_GEN : PMR171_RK_DET, (uint8_t)v);
     if (x == 0)
         x = Pmr171UiApps_RowSetLink(r, v);
     if (x == 0)

@@ -109,12 +109,14 @@ static size_t stream(size_t at, unsigned tag, const uint8_t *blk, unsigned nerr,
 }
 
 struct got { const uint8_t *want; size_t wlen; int n, good, wrong; };
-static void on_frame(void *ctx, const uint8_t *p, size_t n)
+static void on_frame(void *ctx, const uint8_t *p, size_t n, unsigned flags)
 {
     struct got *g = ctx;
     g->n++;
     if (n == g->wlen && memcmp(p, g->want, n) == 0) g->good++; else g->wrong++;
+    if (flags) g->wrong++;   /* IL2P's mark: never on an FX.25 or plain frame */
 }
+static void on_fx(void *ctx, const uint8_t *p, size_t n) { on_frame(ctx, p, n, 0u); }   /* fx25_rx_bit's frames have no flags */
 
 static void feed(size_t nb, struct pk_rx *r, struct got *g)
 {
@@ -187,7 +189,7 @@ static void test_clean(void)
             fx25_rx_init(&x);
             struct got gx = { f, lens[j], 0, 0, 0 };
             size_t nb = stream(0, t, blk, 0, FX25_BLOCK, 0);
-            for (size_t i = 0; i < nb; i++) fx25_rx_bit(&x, bits[i], on_frame, &gx);
+            for (size_t i = 0; i < nb; i++) fx25_rx_bit(&x, bits[i], on_fx, &gx);
             CHECK(gx.n == 1 && gx.good == 1 && x.fixed == 0);
         }
     }
@@ -253,8 +255,8 @@ static void test_noise(void)
         fx25_rx_init(&x);
         struct got g = { NULL, 0, 0, 0, 0 };
         uint64_t v = fx25_tag(t)->value;
-        for (unsigned i = 0; i < 64; i++) fx25_rx_bit(&x, (int)((v >> i) & 1u), on_frame, &g);
-        for (unsigned i = 0; i < (unsigned)fx25_tag(t)->n * 8u; i++) fx25_rx_bit(&x, (int)(rnd() & 1u), on_frame, &g);
+        for (unsigned i = 0; i < 64; i++) fx25_rx_bit(&x, (int)((v >> i) & 1u), on_fx, &g);
+        for (unsigned i = 0; i < (unsigned)fx25_tag(t)->n * 8u; i++) fx25_rx_bit(&x, (int)(rnd() & 1u), on_fx, &g);
         frames += g.n;
         refused += (int)(x.bad_rs + x.no_frame + x.bad_fcs);
     }
@@ -263,7 +265,7 @@ static void test_noise(void)
     struct fx25_rx x;
     fx25_rx_init(&x);
     struct got g = { NULL, 0, 0, 0, 0 };
-    for (unsigned i = 0; i < 4000000u; i++) fx25_rx_bit(&x, (int)(rnd() & 1u), on_frame, &g);
+    for (unsigned i = 0; i < 4000000u; i++) fx25_rx_bit(&x, (int)(rnd() & 1u), on_fx, &g);
     printf("noise: 4e6 random bits, %u tags matched, %d frames\n", (unsigned)x.tags, g.n);
     CHECK(g.n == 0);
 }
