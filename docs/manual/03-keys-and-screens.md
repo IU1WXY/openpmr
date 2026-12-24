@@ -48,12 +48,12 @@ A USB keyboard on the radio's USB-A port has the stock firmware's keys:
 | F9 or ENTER | MENU, pressed: the Apps grid on the main screen. Where you type text or a frequency, it is the OK. |
 | F10 | MENU, held: the list of what every key does, on the main screen. |
 | Arrows | The front panel's arrows, held ones too. |
-| TAB | In RTTY, PSK and CW: starts sending what you type. Press it again to stop: text not yet sent is dropped. In CW it needs a keyer type other than straight key. <!-- TX --> |
+| TAB | In RTTY, PSK and CW: starts sending what you type. Press it again to stop: text not yet sent is dropped. Pressed while you hold the PTT, it ends as you let the PTT go. In CW it needs a keyer type other than straight key. <!-- TX --> |
 | ALT+F1 to ALT+F5 | A-CALL sends that slot's stored text. <!-- TX --> |
 | ESC | Clears the text you typed and stops a send. <!-- TX --> |
 | Letters, digits, BACKSPACE | The text to send, or the entry that is open: the typed frequency, a text row in Settings, an A-CALL text, a JS8 message, the Keys screen. A channel's name still takes the knob and arrows only. |
 
-TAB and ALT+F1 to ALT+F5 are the only keys on it that transmit. ENTER, F9 and the arrows stop a send but start none: calling CQ in FT8, the SWR sweep, a KEYER clip and the CW beacon need the radio's own keys, and so does turning on VOX or the APRS beacon. The screen says so. What you type in CW waits for TAB. Pulling the keyboard out ends what TAB started, and so do the mic's PTT, a protection trip and the TX timer. <!-- TX -->
+TAB and ALT+F1 to ALT+F5 are the only keys on it that transmit. ENTER, F9 and the arrows stop a send but start none: calling CQ in FT8, the SWR sweep, a KEYER clip and the CW beacon need the radio's own keys, and so does turning on VOX or the APRS beacon. The screen says so. What you type in CW waits for TAB. A question that asks for the radio's own ▶, such as a firmware update, an app that asks for control or Reset store, takes no yes from it; its left arrow still says no. A key already down when you plug the keyboard in, or switch the radio on, does nothing until you let it go and press it again. Pulling the keyboard out ends what TAB started, and so do the mic's PTT, a protection trip and the TX timer. <!-- TX -->
 
 State: built and tested on a computer. No USB keyboard has been tried on a radio with OpenPMR yet.
 
