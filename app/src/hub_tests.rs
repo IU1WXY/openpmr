@@ -127,6 +127,7 @@ impl Radio {
                     Some((t::SETTING, s))
                 }
                 t::PING => Some((t::PONG, p.clone())),
+                t::SUBSCRIBE => Some((t::SUBSCRIBED, vec![p[0], if p[1] != 0 { 50 } else { 0 }, 0, 0])),
                 t::BYE => {
                     self.closed = true;
                     None
@@ -474,19 +475,181 @@ fn rigctld_hears_the_radios_refusal_not_a_silence() {
     assert!(matches!(r, Err(LinkErr::Radio { code: 3 })), "not the radio's own code");
 }
 
-/// app-rx-audio: the sound's frames carry the radio's own sequence numbers, 50 a second; one that equals another
-/// client's open request must still reach the page.
-#[test]
-fn the_receive_audio_reaches_the_page_whatever_its_sequence() {
-    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
-    let other = Got::attach(&hub, Role::Local);
-    other.send(&hub, t::STATE_GET, 5, &[]);
-    radio.serve(&hub);
+const HEAR: &[u8] = &[STREAM_AUDIO, 1, 0, 0];
+const HUSH: &[u8] = &[STREAM_AUDIO, 0, 0, 0];
+/// One of the radio's sound frames, on each sequence number.
+fn sound(hub: &Hub) {
     for seq in 0..=255u8 {
         hub.from_radio(&frame(t::AUDIO, seq, &[seq, 0, 2, 1, 2]));
     }
+}
+/// The rates of the SUBSCRIBEs the radio saw.
+fn asked(radio: &Radio) -> Vec<u8> {
+    radio.seen.iter().filter(|(_, f)| f.ty == t::SUBSCRIBE).map(|(_, f)| f.payload[1]).collect()
+}
+fn told(g: &Got) -> Option<(u8, u8)> { g.last(t::SUBSCRIBED).map(|f| (f.seq, f.payload[1])) }
+fn error(g: &Got) -> Option<Vec<u8>> { g.last(t::ERROR).map(|f| f.payload) }
+
+/// app-rx-audio: the sound's frames carry the radio's own sequence numbers, 50 a second; one that equals another
+/// client's open request must still reach the page, and only a client that asked hears.
+#[test]
+fn the_receive_audio_reaches_who_asked_whatever_its_sequence() {
+    let (_c, hub, mut radio, page) = setup(LISTEN, Box::new(allow_all));   // listen-only is enough to hear
+    let (other, guest) = (Got::attach(&hub, Role::Local), Got::attach(&hub, Role::Remote));
+    page.send(&hub, t::SUBSCRIBE, 4, HEAR);
+    other.send(&hub, t::STATE_GET, 5, &[]);
+    radio.serve(&hub);
+    assert_eq!(told(&page), Some((4, 50)));
+    sound(&hub);
     assert_eq!(page.count(t::AUDIO), 256);
     assert_eq!(page.last(t::AUDIO).map(|f| f.seq), Some(255));
+    assert_eq!((other.count(t::AUDIO), guest.count(t::AUDIO)), (0, 0));
+    assert_eq!((other.count(t::SUBSCRIBED), guest.count(t::SUBSCRIBED)), (0, 0));
+}
+
+#[test]
+fn a_guest_joins_the_sound_but_starts_it_only_with_the_lend_and_never_stops_the_pages() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let guest = Got::attach(&hub, Role::Remote);
+    guest.send(&hub, t::SUBSCRIBE, 1, HEAR);
+    radio.serve(&hub);
+    assert_eq!(error(&guest), Some(vec![ERR_LISTEN_ONLY, t::SUBSCRIBE, 1, 0]));
+    assert_eq!(asked(&radio), vec![]);
+    page.send(&hub, t::SUBSCRIBE, 2, HEAR);
+    radio.serve(&hub);
+    guest.send(&hub, t::SUBSCRIBE, 3, HUSH);   // it never listened
+    assert_eq!(told(&guest), Some((3, 0)));
+    guest.send(&hub, t::SUBSCRIBE, 4, HEAR);   // the radio sends it already: the hub answers, the radio's ring is left alone
+    assert_eq!(told(&guest), Some((4, 50)));
+    sound(&hub);
+    assert_eq!((page.count(t::AUDIO), guest.count(t::AUDIO)), (256, 256));
+    guest.send(&hub, t::SUBSCRIBE, 5, HUSH);
+    assert_eq!(told(&guest), Some((5, 0)));
+    radio.serve(&hub);
+    sound(&hub);
+    assert_eq!((page.count(t::AUDIO), guest.count(t::AUDIO)), (512, 256));
+    assert_eq!((asked(&radio), page.count(t::SUBSCRIBED)), (vec![1], 1));
+    // with the lend it may start it, and it goes on hearing when the page takes the lend back
+    page.send(&hub, t::SUBSCRIBE, 6, HUSH);
+    guest.send(&hub, t::CONTROL, 6, &[1]);
+    guest.send(&hub, t::SUBSCRIBE, 7, HEAR);
+    radio.serve(&hub);
+    assert_eq!((told(&page), told(&guest)), (Some((6, 0)), Some((7, 50))));
+    page.send(&hub, t::CONTROL, 8, &[1]);
+    radio.serve(&hub);
+    sound(&hub);
+    assert_eq!((asked(&radio), page.count(t::AUDIO), guest.count(t::AUDIO)), (vec![1, 0, 1], 512, 512));
+}
+
+#[test]
+fn the_last_listeners_going_turns_the_sound_off() {
+    for way in 0..4 {
+        let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+        let guest = Got::attach(&hub, Role::Remote);
+        page.send(&hub, t::SUBSCRIBE, 1, HEAR);
+        radio.serve(&hub);
+        guest.send(&hub, t::SUBSCRIBE, 1, HEAR);
+        hub.detach(page.id);
+        radio.serve(&hub);
+        assert_eq!(asked(&radio), vec![1], "way {}: the guest still listens", way);
+        let watcher = Got::attach(&hub, Role::Local);
+        match way {
+            0 => hub.detach(guest.id),
+            1 => guest.send(&hub, t::BYE, 2, &[]),
+            2 => guest.send(&hub, t::HELLO, 2, &[1, 6, 0, 4, 0]),   // a new session of its own: it has to ask again
+            _ => {
+                guest.alive.store(false, Ordering::Relaxed);
+                hub.from_radio(&frame(t::AUDIO, 0, &[0, 0, 2, 1, 2]));
+            }
+        }
+        radio.serve(&hub);
+        assert_eq!(asked(&radio), vec![1, 0], "way {}", way);
+        let n = guest.count(t::AUDIO);
+        sound(&hub);
+        assert_eq!((guest.count(t::AUDIO), watcher.count(t::AUDIO), watcher.count(t::SUBSCRIBED)), (n, 0, 0), "way {}", way);
+        watcher.send(&hub, t::SUBSCRIBE, 3, HEAR);   // and the next start is a start
+        radio.serve(&hub);
+        assert_eq!((asked(&radio), told(&watcher)), (vec![1, 0, 1], Some((3, 50))), "way {}", way);
+    }
+}
+
+#[test]
+fn a_backups_pause_reaches_every_listener_and_nobody_joins_during_it() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let (a, b) = (Got::attach(&hub, Role::Remote), Got::attach(&hub, Role::Remote));
+    page.send(&hub, t::SUBSCRIBE, 1, HEAR);
+    radio.serve(&hub);
+    a.send(&hub, t::SUBSCRIBE, 1, HEAR);
+    b.send(&hub, t::STATE_GET, 2, &[]);
+    page.send(&hub, t::STATE_GET, 2, &[]);
+    for seq in 0..=255u8 {   // whatever its number: open requests', answered ones' too
+        hub.from_radio(&frame(t::SUBSCRIBED, seq, &[STREAM_AUDIO, 0, 0, 0]));
+    }
+    assert_eq!((page.count(t::SUBSCRIBED), a.count(t::SUBSCRIBED), b.count(t::SUBSCRIBED)), (257, 257, 0));
+    b.send(&hub, t::SUBSCRIBE, 3, HEAR);
+    assert_eq!(error(&b), Some(vec![ERR_BUSY, t::SUBSCRIBE, 3, 0]));
+    hub.from_radio(&frame(t::SUBSCRIBED, 9, &[STREAM_AUDIO, 50, 0, 0]));
+    assert_eq!((told(&page), told(&a)), (Some((9, 50)), Some((9, 50))));
+    b.send(&hub, t::SUBSCRIBE, 4, HEAR);
+    assert_eq!(told(&b), Some((4, 50)));
+    radio.serve(&hub);
+    assert_eq!(asked(&radio), vec![1]);
+}
+
+#[test]
+fn a_start_the_radio_refuses_or_never_answers_leaves_no_listener() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    radio.refuse = Some((t::SUBSCRIBE, ERR_BUSY));
+    page.send(&hub, t::SUBSCRIBE, 1, HEAR);
+    radio.serve(&hub);
+    assert_eq!(error(&page), Some(vec![ERR_BUSY, t::SUBSCRIBE, 1, 1]));
+    sound(&hub);
+    assert_eq!(page.count(t::AUDIO), 0);
+    // no answer: the page's stop goes to the radio, which may have taken the start
+    page.send(&hub, t::SUBSCRIBE, 2, HEAR);
+    page.send(&hub, t::SUBSCRIBE, 3, HUSH);
+    assert_eq!(page.count(t::SUBSCRIBED), 0);
+    radio.refuse = None;
+    radio.serve(&hub);
+    assert_eq!((asked(&radio), told(&page)), (vec![1, 1, 0], Some((3, 0))));
+    sound(&hub);
+    assert_eq!(page.count(t::AUDIO), 0);
+    // two starts at once, the first asker stops, the second is refused: the radio had taken the first
+    let other = Got::attach(&hub, Role::Local);
+    page.send(&hub, t::SUBSCRIBE, 4, HEAR);
+    other.send(&hub, t::SUBSCRIBE, 4, HEAR);
+    page.send(&hub, t::SUBSCRIBE, 5, HUSH);
+    let starts: Vec<u8> = Decoder::default().feed(&lock(&radio.q), Instant::now()).iter().map(|f| f.seq).collect();
+    assert_eq!(starts.len(), 2);
+    lock(&radio.q).clear();
+    hub.from_radio(&frame(t::SUBSCRIBED, starts[0], &[STREAM_AUDIO, 50, 0, 0]));
+    hub.from_radio(&frame(t::ERROR, starts[1], &[ERR_BUSY, t::SUBSCRIBE, starts[1], 0]));
+    radio.serve(&hub);
+    assert_eq!((error(&other), asked(&radio)), (Some(vec![ERR_BUSY, t::SUBSCRIBE, 4, 0]), vec![1, 1, 0, 0]));
+}
+
+#[test]
+fn a_new_session_on_the_radio_starts_with_the_sound_off() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    page.send(&hub, t::SUBSCRIBE, 1, HEAR);
+    radio.serve(&hub);
+    page.send(&hub, t::HELLO, 2, &[1, 6, 0, 4, 0]);   // the radio turns every stream off
+    page.send(&hub, t::SUBSCRIBE, 3, HEAR);
+    radio.serve(&hub);
+    assert_eq!((asked(&radio), told(&page)), (vec![1, 1], Some((3, 50))));
+}
+
+#[test]
+fn the_policy_says_who_may_listen_at_all() {
+    let policy: Policy = Box::new(|role, ty, p| (role == Role::Remote && ty == t::SUBSCRIBE && p.first() == Some(&STREAM_AUDIO)).then_some(3));
+    let (_c, hub, mut radio, page) = setup(CONTROL, policy);
+    let guest = Got::attach(&hub, Role::Remote);
+    page.send(&hub, t::SUBSCRIBE, 1, HEAR);
+    radio.serve(&hub);
+    guest.send(&hub, t::SUBSCRIBE, 2, HEAR);
+    assert_eq!(error(&guest), Some(vec![3, t::SUBSCRIBE, 2, 0]));
+    sound(&hub);
+    assert_eq!((page.count(t::AUDIO), guest.count(t::AUDIO)), (256, 0));
 }
 
 #[test]

@@ -2,7 +2,9 @@
 //! server and later remote clients are its clients. It lends the radio's control to one holder at a time, passes PTT
 //! repeats through and sends PTT off when the keyed client goes or its repeats stop for 1 s, keeps the session open
 //! with its own PING every 2 s, and ends every client's control when the radio ends the app's (ACCESS reason 6). It
-//! adds no TX path: every frame it sends the radio is a client's, or PING, PONG, PTT off or BYE.
+//! adds no TX path: every frame it sends the radio is a client's, or PING, PONG, PTT off, a tune's stop, the receive
+//! audio's stop or BYE. It keeps who listens to the radio's receive audio: only they get its frames, and the last one's
+//! going turns it off.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
@@ -34,6 +36,7 @@ pub mod t {
     pub const STATE_SET: u8 = 0x22;
     pub const METERS: u8 = 0x23;
     pub const SUBSCRIBE: u8 = 0x24;
+    pub const SUBSCRIBED: u8 = 0x25;
     pub const PTT: u8 = 0x30;
     pub const PTT_STATE: u8 = 0x31;
     pub const TX_STATE: u8 = 0x34;
@@ -66,6 +69,10 @@ pub const REASON_GIVEN_BACK: u8 = 5;
 pub const REASON_TAKEN_BACK: u8 = 6;
 /// ERROR's listen-only code.
 pub const ERR_LISTEN_ONLY: u8 = 4;
+/// ERROR's busy code: a backup holds the receive audio.
+pub const ERR_BUSY: u8 = 7;
+/// SUBSCRIBE's stream 5, the radio's receive audio.
+pub const STREAM_AUDIO: u8 = 5;
 /// ERROR's not-on-this-link code; detail 1: RESTART is for a client near the radio (USB or Bluetooth), never one relayed.
 pub const ERR_LINK_REFUSED: u8 = 15;
 pub const WHY_NOT_NEAR: u8 = 1;
@@ -90,8 +97,8 @@ const STOPS: &[u8] = &[t::PTT, t::TUNER_CTL, t::SCAN_CTL];
 /// Answers that are also state for everyone: the asker gets its own sequence number back, every other client the frame
 /// too. A push whose sequence number happens to match an old request so still reaches every page (a tune's end).
 const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE];
-/// Radio frames every client gets whatever their sequence number.
-const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG, t::AUDIO];
+/// Radio frames every client gets whatever their sequence number. AUDIO goes to those who asked (`listens`).
+const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG];
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -215,11 +222,30 @@ struct Client {
     dec: Decoder,
 }
 
+/// The radio's receive audio, as it last said for those who listen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sound {
+    Off,
+    /// SUBSCRIBED's rate.
+    On(u8),
+    /// A flash backup holds it; the radio says when it goes on.
+    Paused,
+}
+
+/// A client's request on its way: whose, its own sequence number, when, and whether it asks about the receive audio.
+#[derive(Clone, Copy)]
+struct Route {
+    id: u32,
+    seq: u8,
+    at: Instant,
+    audio: bool,
+}
+
 struct Inner {
     clients: BTreeMap<u32, Client>,
     next: u32,
     seq: u8,
-    routes: HashMap<u8, (u32, u8, Instant)>,
+    routes: HashMap<u8, Route>,
     dec: Decoder,
     ack: Option<Vec<u8>>,
     access: u8,
@@ -227,6 +253,11 @@ struct Inner {
     keyed_by: Option<u32>,
     /// The client whose start the tune is, and whether the radio has said it runs: it ends with that client or its lend.
     tuned_by: Option<(u32, bool)>,
+    /// Who asked for the receive audio, each with the hub's number of its start while the radio has not answered it.
+    listens: BTreeMap<u32, Option<u8>>,
+    sound: Sound,
+    /// The hub's own stop, not answered yet: its answer is nobody's.
+    own_stop: Option<u8>,
     ptt_at: Instant,
     on_air: bool,
     ping_at: Option<Instant>,
@@ -293,8 +324,78 @@ impl Inner {
             self.unkey();
         }
         self.untune(id);
+        self.unlisten(id);
         if self.holder == Some(Holder::Remote(id)) {
             self.holder = None;
+        }
+    }
+    /// `id` goes, or its session ends: the last listener's going turns the radio's audio off.
+    fn unlisten(&mut self, id: u32) {
+        if self.listens.remove(&id).is_some() && self.listens.is_empty() {
+            self.sound = Sound::Off;
+            let s = self.next_seq();
+            self.own_stop = Some(s);
+            self.to_radio(t::SUBSCRIBE, s, &[STREAM_AUDIO, 0, 0, 0]);
+        }
+    }
+    /// SUBSCRIBE to the receive audio. A stop is the client's own; the radio sees it when nobody else listens. A start
+    /// reaches the radio, and needs the lend, only when it isn't sending: joining costs it nothing, and a second
+    /// SUBSCRIBE would empty its ring and cut the others' sound.
+    fn listen(&mut self, id: u32, role: Role, f: &Frame, now: Instant, policy: &Policy) {
+        if f.payload.get(1).copied().unwrap_or(0) == 0 {
+            self.listens.remove(&id);
+            if self.listens.is_empty() {
+                self.sound = Sound::Off;
+                self.forward(id, f, now);
+            } else {
+                self.reply(id, t::SUBSCRIBED, f.seq, &[STREAM_AUDIO, 0, 0, 0]);
+            }
+            return;
+        }
+        let refused = policy(role, f.ty, &f.payload).or(match self.sound {
+            Sound::Paused => Some(ERR_BUSY),
+            Sound::Off if !self.lend(id) => Some(ERR_LISTEN_ONLY),
+            _ => None,
+        });
+        if let Some(code) = refused {
+            self.reply(id, t::ERROR, f.seq, &[code, f.ty, f.seq, 0]);
+        } else if let Sound::On(rate) = self.sound {
+            self.listens.insert(id, None);
+            self.reply(id, t::SUBSCRIBED, f.seq, &[STREAM_AUDIO, rate, 0, 0]);
+        } else {
+            let s = self.forward(id, f, now);
+            self.listens.insert(id, Some(s));
+        }
+    }
+    /// SUBSCRIBED about the receive audio: the answer to one client's request (each has one, so its route ends here), or
+    /// the radio's own word that a backup pauses it or that it goes on, for everyone who listens.
+    fn subscribed(&mut self, f: &Frame) {
+        let rate = f.payload.get(1).copied().unwrap_or(0);
+        if self.own_stop == Some(f.seq) {
+            self.own_stop = None;
+        } else if let Some(r) = self.routes.get(&f.seq).copied().filter(|r| r.audio) {
+            self.routes.remove(&f.seq);
+            if self.listens.get(&r.id) == Some(&Some(f.seq)) {
+                self.listens.insert(r.id, None);
+                if rate == 0 {
+                    self.listens.remove(&r.id); // this link doesn't carry it
+                }
+            }
+            if self.listens.is_empty() {
+                self.sound = Sound::Off;
+            } else if rate != 0 {
+                self.sound = Sound::On(rate);
+            }
+            self.reply(r.id, f.ty, r.seq, &f.payload);
+        } else if !self.listens.is_empty() {
+            self.sound = if rate != 0 { Sound::On(rate) } else { Sound::Paused };
+            self.to_listeners(f);
+        }
+    }
+    fn to_listeners(&mut self, f: &Frame) {
+        let bytes = frame(f.ty, f.seq, &f.payload);
+        for id in self.listens.keys().copied().collect::<Vec<_>>() {
+            self.deliver(id, Delivery::Bytes(bytes.clone()));
         }
     }
     fn drop_gone(&mut self) {
@@ -302,10 +403,13 @@ impl Inner {
             self.detach(id);
         }
     }
-    fn forward(&mut self, id: u32, f: &Frame, now: Instant) {
+    /// A client's frame to the radio, under the hub's own sequence number, which it returns.
+    fn forward(&mut self, id: u32, f: &Frame, now: Instant) -> u8 {
         let s = self.next_seq();
-        self.routes.insert(s, (id, f.seq, now));
+        let audio = f.ty == t::SUBSCRIBE && f.payload.first() == Some(&STREAM_AUDIO);
+        self.routes.insert(s, Route { id, seq: f.seq, at: now, audio });
         self.to_radio(f.ty, s, &f.payload);
+        s
     }
 
     fn client_frame(&mut self, id: u32, f: Frame, now: Instant, policy: &Policy) {
@@ -315,8 +419,11 @@ impl Inner {
         };
         match f.ty {
             t::PING => self.reply(id, t::PONG, f.seq, &f.payload),
-            t::BYE | t::PONG => {}
+            t::BYE => self.unlisten(id),
+            t::PONG => {}
+            t::SUBSCRIBE if f.payload.first() == Some(&STREAM_AUDIO) => self.listen(id, role, &f, now, policy),
             t::HELLO if role == Role::Remote && self.ack.is_some() => {
+                self.unlisten(id); // a new session of its own: it asks again
                 let mut ack = self.ack.clone().unwrap_or_default();
                 if ack.len() > 10 {
                     ack[10] = if self.lend(id) && self.access == CONTROL { CONTROL } else { LISTEN };
@@ -395,6 +502,10 @@ impl Inner {
                         self.keyed_by = None;
                     }
                 }
+                if ty == t::HELLO {
+                    self.listens.clear(); // the radio's session starts over, with every stream off
+                    self.sound = Sound::Off;
+                }
                 if ty == t::TUNER_CTL && !read && self.tuned_by.is_none() {
                     self.tuned_by = Some((id, false));
                 }
@@ -407,6 +518,14 @@ impl Inner {
         match f.ty {
             t::PING => {
                 self.to_radio(t::PONG, f.seq, &f.payload);
+                return;
+            }
+            t::AUDIO => {
+                self.to_listeners(&f);
+                return;
+            }
+            t::SUBSCRIBED if f.payload.first() == Some(&STREAM_AUDIO) => {
+                self.subscribed(&f);
                 return;
             }
             t::HELLO_ACK => {
@@ -431,7 +550,7 @@ impl Inner {
             }
             t::TUNER_STATE => {
                 if let Some((c, ran)) = self.tuned_by {
-                    let answer = self.routes.get(&f.seq).map(|r| r.0) == Some(c);
+                    let answer = self.routes.get(&f.seq).map(|r| r.id) == Some(c);
                     if f.payload.first() == Some(&2) {
                         self.tuned_by = Some((c, true));
                     } else if ran || answer {
@@ -441,9 +560,20 @@ impl Inner {
             }
             t::ERROR if f.payload.get(1) == Some(&t::TUNER_CTL) => {
                 // refused: the starter's own request only, another client's bad stop leaves the tune its owner
-                let to = self.routes.get(&f.seq).map(|r| r.0);
+                let to = self.routes.get(&f.seq).map(|r| r.id);
                 if to.is_some() && to == self.tuned_by.map(|(c, _)| c) {
                     self.tuned_by = None;
+                }
+            }
+            t::ERROR if f.payload.get(1) == Some(&t::SUBSCRIBE) => {
+                // a start of the receive audio refused: that client doesn't listen
+                let who = self.listens.iter().find(|(_, s)| **s == Some(f.seq)).map(|(id, _)| *id);
+                match who {
+                    Some(id) if self.sound == Sound::Off => {
+                        self.listens.remove(&id);
+                    }
+                    Some(id) => self.unlisten(id), // the radio had taken another's start, whose client stopped since
+                    None => {}
                 }
             }
             t::METERS => self.meters = Some((f.payload.clone(), now)),
@@ -451,7 +581,7 @@ impl Inner {
         }
         let routed = if TO_ALL.contains(&f.ty) { None } else { self.routes.get(&f.seq).copied() };
         match routed {
-            Some((id, seq, _)) if ANSWER_ALL.contains(&f.ty) => {
+            Some(Route { id, seq, .. }) if ANSWER_ALL.contains(&f.ty) => {
                 let bytes = frame(f.ty, f.seq, &f.payload);
                 for c in self.clients.keys().copied().collect::<Vec<_>>() {
                     if c == id {
@@ -461,7 +591,7 @@ impl Inner {
                     }
                 }
             }
-            Some((id, seq, _)) if self.clients.contains_key(&id) => {
+            Some(Route { id, seq, .. }) if self.clients.contains_key(&id) => {
                 let mut p = f.payload;
                 if f.ty == t::ERROR && p.get(2) == Some(&f.seq) {
                     p[2] = seq; // about_seq: the client's own number, as the frame's (the one payload with one inside)
@@ -497,6 +627,9 @@ impl Hub {
                 holder: None,
                 keyed_by: None,
                 tuned_by: None,
+                listens: BTreeMap::new(),
+                sound: Sound::Off,
+                own_stop: None,
                 ptt_at: now,
                 on_air: false,
                 ping_at: None,
@@ -562,7 +695,7 @@ impl Hub {
     pub fn tick(&self) {
         let now = (self.clock)();
         let mut g = lock(&self.inner);
-        g.routes.retain(|_, r| now.saturating_duration_since(r.2) < ROUTE_AGE);
+        g.routes.retain(|_, r| now.saturating_duration_since(r.at) < ROUTE_AGE);
         if g.keyed_by.is_some() && now.saturating_duration_since(g.ptt_at) >= PTT_LAPSE {
             g.unkey();
         }
