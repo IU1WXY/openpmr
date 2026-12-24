@@ -235,9 +235,9 @@ static void whole(int n)
 }
 
 /* ---- where a row starts ---- */
-enum { P_MAIN, P_BANDS, P_MODES, P_PANEL, P_RF, P_FREQ, P_GRID, P_SET, P_TEXT, P_BEACON, P_PASS, P_ACALL, P_VSWR, P_KEYER, P_VOX, P_APRS, P_UPDATE, P_CHANS, P_ASK, P_N };
+enum { P_MAIN, P_BANDS, P_MODES, P_PANEL, P_RF, P_FREQ, P_GRID, P_SET, P_TEXT, P_BEACON, P_PASS, P_ACALL, P_VSWR, P_KEYER, P_VOX, P_APRS, P_UPDATE, P_CHANS, P_ASK, P_NOTICE, P_N };
 static const char *const page_name[P_N] = { "main", "bands", "modes", "PA panel", "RF panel", "typed frequency", "apps grid", "Settings", "a text field", "the beacon's row",
-                                            "the passphrase", "A-CALL", "VSWR", "the voice keyer", "VOX's row", "the APRS beacon's row", "the update question", "the channels list", "a link's question" };
+                                            "the passphrase", "A-CALL", "VSWR", "the voice keyer", "VOX's row", "the APRS beacon's row", "the update question", "the channels list", "a link's question", "the update's notice" };
 enum { K_USB, K_CW, K_CWSTRAIGHT, K_RTTY, K_PSK, K_FT8, K_AM, K_FM, K_FREEDV, K_JS8, K_N };
 static const char *const mode_name[K_N] = { "USB", "CW", "CW straight", "RTTY", "PSK", "FT8", "AM", "FM", "FreeDV", "JS8" };
 enum { C_RX, C_MIC, C_TAB, C_FT8, C_TUNE, C_TUNER, C_N };
@@ -313,7 +313,8 @@ static int page_set(int p)
     case P_ACALL: app(UK_TURN, tile(UA_K_ACALL)); app(UK_ENC, 0); break;
     case P_KEYER: app(UK_TURN, tile(UA_K_KEYER)); app(UK_ENC, 0); break;
     case P_VSWR:  app(UK_NUM, 6); break;
-    case P_UPDATE: { uint8_t why = 0; (void)Pmr171Update_Notice(&why); break; }
+    case P_UPDATE: { uint8_t why = 0; (void)Pmr171Update_Request(&why); break; }
+    case P_NOTICE: { uint8_t why = 0; (void)Pmr171Update_Notice(&why); break; }
     case P_CHANS: Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); whole(20); break;
     case P_ASK:   sim_prompt = 1; sim_pk_calls = 0; break;
     default: break;
@@ -321,7 +322,7 @@ static int page_set(int p)
     pass(10);
     const int apps = Pmr171UiApps_Up(), typing = Pmr171UiKeys_TextOpen(), over = Pmr171UiKeys_Covers();
     const int up = p == P_MAIN || p == P_ASK ? !over && !typing
-                 : p <= P_RF ? over && !apps : p == P_FREQ ? !over && typing : p == P_UPDATE ? sim_fu_up() : p == P_CHANS ? Pmr171ChanUi_ListUp()
+                 : p <= P_RF ? over && !apps : p == P_FREQ ? !over && typing : p == P_UPDATE || p == P_NOTICE ? sim_fu_up() : p == P_CHANS ? Pmr171ChanUi_ListUp()
                  : p == P_TEXT || p == P_PASS ? apps && typing : apps && !typing;
     if (!up || (p != P_MAIN && p != P_ASK && shown() == main_is) || (p > P_GRID && p <= P_APRS && shown() == grid_is)) {
         printf("  page %s: apps %d, a text open %d, covered %d, menu %d, drawn anew %d\n", page_name[p], apps, typing, over, (int)ts.menu_mode, shown() != main_is);
@@ -441,7 +442,7 @@ static void keys_of(sum_t *s)
         if (!tx) check(a.asks == 0, "a key-up asked for", bp, bk, bc, kk[q].name, &a);
         if (bc != C_RX && !(q == KK_TAB && bc == C_MIC)) check(a.asks == 0, "a key-up asked for while keyed", bp, bk, bc, kk[q].name, &a);
         if (q == KK_TAB && bc == C_RX) {
-            check((a.asks != 0) == (tx_modes && !text), "TAB", bp, bk, bc, "TAB", &a);
+            check((a.asks != 0) == (tx_modes && !text && bp != P_UPDATE && bp != P_NOTICE), "TAB", bp, bk, bc, "TAB", &a);
             s->tab += a.asks != 0;
         }
         if (q > KK_TAB && bc == C_RX) s->alt += a.asks != 0;
@@ -449,6 +450,10 @@ static void keys_of(sum_t *s)
         if (bp == P_VOX || bp == P_APRS || bp == P_ASK) {
             if (q == KK_RIGHT && bc == C_RX && bp == P_ASK) check(a.set == still.set, "a keyboard's RIGHT said yes", bp, bk, bc, kk[q].name, &a);
             if (q == KK_RIGHT && bp != P_ASK && bc == C_RX) check(a.set == still.set && a.shown != still.shown, "it armed a send, or no word of why not", bp, bk, bc, kk[q].name, &a);
+        }
+        if (bp == P_NOTICE) {                      /* any key of it cancels, and does nothing else */
+            check(a.shown != still.shown && a.asks == 0, "it did not cancel the update's notice, or did more", bp, bk, bc, kk[q].name, &a);
+            continue;
         }
         if (!has || (tx && apps) || (text && kk[q].code >= KEY_DIGIT0)) continue;
         forked(one, 1, bk, bc, q, &b);
@@ -553,6 +558,7 @@ static void edges(int only)
     for (unsigned i = 0; i < sizeof pg / sizeof *pg; i++) {
         const int p = pg[i];
         if (only >= 0 && p != only) continue;
+        const uint32_t over = p != P_UPDATE;        /* under the update's question TAB starts none */
         const res_t none = er(p, K_CW, E_NONE), f1 = er(p, K_CW, E_F1);
         res_t r = er(p, K_CW, E_F1_AGAIN); want(r.shown == f1.shown && !r.asks, "a report that repeats is one press", p, K_CW, &r);
         r = er(p, K_CW, E_ROLL);      want(r.shown == f1.shown && !r.asks, "too many keys: the last report stands", p, K_CW, &r);
@@ -567,9 +573,9 @@ static void edges(int only)
         r = er(p, K_CW, E_HELD_STILL); want(r.shown == 0, "an arrow let go on another page: still", p, K_CW, &r);
         r = er(p, K_CW, E_PULL);      want(!r.asks, "pulled out with an arrow down", p, K_CW, &r);
         r = er(p, K_CW, E_PULL_STILL); want(r.shown == 0, "pulled out with an arrow down: nothing steps on", p, K_CW, &r);
-        r = er(p, K_CW, E_PULL_TAB);  want(r.shown == 1, "pulled out in TAB's over: TX let go", p, K_CW, &r);
-        r = er(p, K_CW, E_TAB_REPEAT); want(r.shown == 1 && r.by[A_KBD] == 1, "TAB held and repeated: one over", p, K_CW, &r);
-        r = er(p, K_CW, E_TAB_TWO);   want(r.by[A_KBD] == 1, "TAB with ENTER in one report: one over", p, K_CW, &r);
+        r = er(p, K_CW, E_PULL_TAB);  want(r.shown == over, "pulled out in TAB's over: TX let go", p, K_CW, &r);
+        r = er(p, K_CW, E_TAB_REPEAT); want(r.shown == over && r.by[A_KBD] == over, "TAB held and repeated: one over", p, K_CW, &r);
+        r = er(p, K_CW, E_TAB_TWO);   want(r.by[A_KBD] == over, "TAB with ENTER in one report: one over", p, K_CW, &r);
     }
     /* every usage a keyboard can send, plain and shifted: a letter the radio can show, or none */
     HID_KEYBD_Info_TypeDef k;
