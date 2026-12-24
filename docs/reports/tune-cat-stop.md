@@ -76,5 +76,5 @@ Seen, not changed: with power in watts and Low power on, the tuner's own tune al
 ## Next
 
 1. With no merge check running: `~/Work/.venv/bin/python ~/.cache/tmp/sweep-power-2/three.py` sets the filter tables and power steps in `sim_sweep_ends` (`tools/panelsim/main/sim_main.c`) and runs those three scenes. Look at the pictures in `build/panelsim/`, then commit that file. Whether this is enough for the start to be accepted isn't known.
-2. A firmware build: none has run on this branch's part 2.
+2. Then the whole check once, `~/Work/.venv/bin/python tools/panelsim/check.py`. A firmware build: none has run on parts 2 and 3.
 3. On the radio: 40 m, own step 5, Low power off: a sweep reads, the start says 4 W. The same with power in watts at 1 W, and a tune: both read. Low power on: "No SWR read at step 5, 40 m". During a tune and a sweep: `rigctl` PTT off (`T 0`), no key-up for 3 s.
