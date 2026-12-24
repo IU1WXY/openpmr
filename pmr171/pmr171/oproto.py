@@ -65,10 +65,15 @@ CAP_SSTV = 1 << 26                                # SSTV_ROW, SSTV_SEND, SSTV_PU
 CAP_CRYPT = 1 << 19                               # KEY_LIST, KEY_SET, KEY_CLEAR, CRYPT_STATE
 CAP_HOP = 1 << 20                                 # HOP_STATE, TIME_SET
 CAP_TUNER = 1 << 23                               # TUNER_STATE
+CAP_VFO = 1 << 21                                 # VFO_CTL (ctl-vfo)
 CAP_NOISE = 1 << 24                               # NOISE_STATE
+CAP_SCAN = 1 << 22                                # SCAN_CTL, SCAN_STATE (ctl-scan)
 CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
+CAP_CHS2 = 1 << 30                                # the store is CHS2 (store-v3-2)
 CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF (1.5)
+CAP2_TUNE = 1 << 3                                # TUNER_CTL (ctl-tune)
 CAP2_DIAG = 1 << 0                                # HELLO_ACK's second word: DIAG_GET, DIAG, RESTART
+CAP2_STORE = 1 << 4                               # the new store is in sectors 12-13, open or not, or can't be told
 DIAG_START, DIAG_KEYUP, DIAG_STORE, DIAG_SECTOR = 0, 1, 2, 3   # DIAG_GET's sections
 RESTART_SAVE, RESTART_UNSAVED, RESTART_NOT_SAVED = 0, 1, 2     # RESTART's how; 2 only from the radio: no restart
 KEY_SLOTS, KEY_NET_MAX, KEY_ALL, KEY_MASTER = 4, 12, 255, 32
@@ -185,8 +190,12 @@ class T(enum.IntEnum):
     CRYPT_STATE = 0xA5
     TIME_SET = 0xA6
     TUNER_MEM = 0xA7
+    VFO_CTL = 0xA3                               # ctl-vfo
     TUNER_STATE = 0xA8
     NOISE_STATE = 0xA9
+    TUNER_CTL = 0xD7                             # ctl-tune
+    SCAN_CTL = 0xD8                              # ctl-scan
+    SCAN_STATE = 0xD9                            # ctl-scan
     SAT_LIST = 0xAA
     SAT_SET = 0xAB
     SAT_CLEAR = 0xAC
@@ -309,8 +318,11 @@ _LAYOUT = {
     T.HOP_STATE: ("BBHBBQI", ("on", "rate", "n", "time", "synced", "slot", "refused"), None),
     T.CRYPT_STATE: ("BBHBHBII", ("on", "slot", "id", "last", "last_id", "last_own", "bad_tags", "replays"), None),
     T.TIME_SET: ("QH", ("utc_ms", "rtt_ms"), None),
+    T.TUNER_CTL: ("B", ("action",), None),   # ctl-tune: 0 stop, 1 start
     T.TUNER_STATE: ("BBHHB", ("state", "band", "swr_x100", "readings", "end"), None),
     T.NOISE_STATE: ("BBIHH", ("flags", "nr_type", "nb_pulses", "notch_hz", "notch_bw_hz"), None),
+    T.SCAN_CTL: ("BBB", ("action", "kind", "dir"), None),   # 0 stop, 1 start, 2 skip; 0 as the keys, 1 band, 2 channels; 0 up, 1 down
+    T.SCAN_STATE: ("BBBBHI", ("state", "kind", "stop", "flags", "mem", "hz"), None),
     T.WEFAX_STATE: ("BHHhH", ("state", "lpm", "ioc", "offset_dhz", "lines"), None),
     T.SAT_CLEAR: ("B", ("slot",), None),
     T.TUNER_MEM_CLEAR: ("B", ("slot",), None),
@@ -320,6 +332,7 @@ _LAYOUT = {
     T.SSTV_ROW: ("BBHH", ("pic", "mode", "row", "x0"), ("pixels", "rest", None, False)),
     T.SSTV_PUT: ("BBHH", ("pic", "mode", "row", "x0"), ("pixels", "rest", None, False)),
     T.SSTV_SEND: ("BB", ("action", "mode"), None),
+    T.VFO_CTL: ("Bh", ("action", "value"), None),   # ctl-vfo
     T.SSTV_TX: ("BBHHH", ("state", "mode", "want", "row", "late"), None),
     T.FT8_TX: ("BBBBHH", ("run", "step", "stop", "parity", "hz", "wd_s"), ("text", "rest", FT8_TEXT_MAX, True)),
 }
@@ -332,7 +345,7 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
                  T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.SSTV_PUT,
-                 T.KEY_SET, T.KEY_CLEAR, T.TIME_SET,
+                 T.KEY_SET, T.KEY_CLEAR, T.TIME_SET, T.VFO_CTL,
                  T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ, T.RESTART}   # and PTT on; PACKET from a client sends it
 
 
@@ -570,7 +583,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 4)
            or (mtype == T.MEM_SET and f["mode"] > MODE_MAX)
            or (mtype == T.CHAN_READ and f["count"] == 0)
-           or (mtype == T.AUDIO and f["format"] != 1)
+           or (mtype == T.AUDIO and f["format"] not in (1, 2))
            or (mtype == T.MENU_READ and f["count"] == 0)
            or (mtype == T.MENU_ITEM and f["kind"] >= len(MENU_KINDS))
            or (mtype == T.SET_STEP and f["steps"] == 0)
@@ -587,6 +600,9 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.TUNER_STATE and (f["state"] > TUNER_STATE_MAX or f["end"] > TUNER_END_MAX
                                            or (f["band"] >= TUNER_BANDS and f["band"] != TUNER_BAND_NONE)))
            or (mtype == T.NOISE_STATE and (f["flags"] & ~NOISE_FLAGS or f["nr_type"] > NOISE_NR_MAX))
+           or (mtype == T.TUNER_CTL and f["action"] > 1)
+           or (mtype == T.SCAN_CTL and (f["action"] > 2 or f["kind"] > 2 or f["dir"] > 1))
+           or (mtype == T.SCAN_STATE and (f["state"] > 2 or f["kind"] > 1 or f["stop"] > 4 or f["flags"] & ~1))
            or (mtype == T.WEFAX_STATE and f["state"] > WEFAX_STATE_MAX)
            or (mtype == T.SAT_CLEAR and f["slot"] >= SAT_SLOTS and f["slot"] != SAT_ALL)
            or (mtype == T.TUNER_MEM_CLEAR and f["slot"] >= TUNER_MEM_SLOTS and f["slot"] != TUNER_MEM_ALL)
@@ -596,6 +612,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.SAT_STATE and (f["state"] > SAT_STATE_MAX or f["time_src"] > 2 or f["pos_src"] > 2
                                          or f["az_x10"] >= 3600 or abs(f["el_x10"]) > 900 or f["peak_el"] > 90))
            or (mtype == T.SSTV_SEND and (f["action"] > 1 or (f["action"] and f["mode"] >= SSTV_MODES)))
+           or (mtype == T.VFO_CTL and vfo_ctl_bad(f["action"], f["value"]))
            or (mtype == T.SSTV_TX and (f["state"] > SSTV_STATE_MAX or f["mode"] >= SSTV_MODES)))
     if bad:
         raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {f}")
@@ -727,13 +744,24 @@ def frame(mtype: int, seq: int, payload: bytes = b"") -> bytes:
     return SYNC + body + struct.pack("<H", crc16_ccitt(body))
 
 
+# VFO_CTL's actions: A/B, VFO A, VFO B, A=B, split (0 off, 1 on), RIT and XIT (Hz, +-1200, nearest 20, 0 off)
+VFO_SWAP, VFO_A, VFO_B, VFO_COPY, VFO_SPLIT, VFO_RIT, VFO_XIT = range(7)
+VFO_OFFSET_MAX = 1200
+
+
+def vfo_ctl_bad(action: int, value: int) -> bool:
+    """VFO_CTL's value checks, as firmware/oproto's oproto_vfo_ctl_check."""
+    return (action > VFO_XIT or (action == VFO_SPLIT and value not in (0, 1))
+            or (action in (VFO_RIT, VFO_XIT) and abs(value) > VFO_OFFSET_MAX))
+
+
 def encode(mtype: int, seq: int, fields: dict | None = None) -> bytes:
     """One whole frame."""
     return frame(mtype, seq, encode_payload(mtype, fields or {}))
 
 
 def needs_control(mtype: int, fields: dict) -> bool:
-    if mtype in (T.SAT_CTL, T.SSTV_SEND):               # a stop needs no control
+    if mtype in (T.SAT_CTL, T.SSTV_SEND, T.SCAN_CTL, T.TUNER_CTL):   # a stop needs no control
         return fields.get("action", 0) != 0
     return mtype in CONTROL_TYPES or (mtype == T.PTT and fields.get("on", 0) != 0)
 

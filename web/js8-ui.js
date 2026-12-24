@@ -248,7 +248,12 @@
   function showTx(f) { tx = f; showAuto(f); sayTx(J.txLine(f)); window.pmrTxStop.report('js8', f.run !== 0); drawLine(); tick(); }
   async function start(action, text, what) {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
-    try { showTx(await J.send(session, action, $('js8-hz').value, text)); if (what) say(what); } catch (e) { sayTx(e.message); }
+    const s = session, stops = s.stops;
+    try {
+      const f = await J.send(s, action, $('js8-hz').value, text);
+      if (s.stops !== stops) return;   // a Stop since: this answer is older than it, and JS8_TX has shown both
+      showTx(f); if (what) say(what);
+    } catch (e) { sayTx(e.message); }
   }
   function sendLine(line, what) { return start(J.Js8Send.MSG, line, what); }
   // the quick lines, JS8-Tactical's (docs/design/js8-tactical.md § 1 and 2); the other families come with the js8-codec job
@@ -282,12 +287,13 @@
     J.setAuto(session, false).then(showTx, e => sayTx('Automatic replies may still be on: ' + e.message));
   });
   $('js8-auto').onchange = async () => {
-    const on = $('js8-auto').checked;
+    const on = $('js8-auto').checked, s = session, stops = s ? s.stops : 0;
     try {
-      const r = await J.setAuto(session, on);
+      const r = await J.setAuto(s, on);
+      if (on && s.stops !== stops) return;   // a Stop since: this answer is older than it, which turned them off
       if (on && !J.autoBits(r)) autoKnown = false; // its answer carries no bits: a radio before js8-auto-bit
       showTx(r); if (autoKnown !== true) autoBox(on);
-      say($('js8-auto').checked ? 'Automatic replies on until the radio restarts: AUTO shows above.' : 'Automatic replies off.');
+      say($('js8-auto').checked ? 'Automatic replies on: AUTO shows above. The radio sends none while the app has no control. With test.13\'s firmware they are on again when control comes back, so switch them off here when you are done.' : 'Automatic replies off.');
     } catch (e) { autoBox(!on); sayTx(e.message); }
   };
   $('js8-hz').onchange = () => marks();

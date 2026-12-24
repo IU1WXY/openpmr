@@ -66,6 +66,7 @@ static const st_opt_t o_hop_time[] ST_BANK2 = { "auto", "GPS only", "bursts only
 static const st_opt_t o_usbsdr[] ST_BANK2 = { "receive audio", "I/Q for SDR", "" };   /* PMR171_USB_SDR_* */
 static const st_opt_t o_rs232[] ST_BANK2 = { "off", "stock baud", "4800", "9600", "19200", "38400", "57600", "115200", "" };   /* PMR171_RS232_* */
 static const st_opt_t o_swr[] ST_BANK2 = { "off", "1.5", "1.6", "1.7", "1.8", "1.9", "2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.8", "3.9", "4.0", "4.1", "4.2", "4.3", "4.4", "4.5", "4.6", "4.7", "4.8", "4.9", "5.0", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "5.9", "6.0", "6.1", "6.2", "6.3", "6.4", "6.5", "6.6", "6.7", "6.8", "6.9", "7.0", "7.1", "7.2", "7.3", "7.4", "7.5", "7.6", "7.7", "7.8", "7.9", "8.0", "" };   /* SWR x10 from 14 (off); 15 on: o_swr + 1 */
+static const st_opt_t o_preamp[] ST_BANK2 = { "A", "B", "" };   /* RXP_AB_* */
 static const st_opt_t o_open[] ST_BANK2 = { "press the knob", "" };
 static const st_opt_t o_keyer[] ST_BANK2 = { "iambic B", "iambic A", "straight key", "ultimatic", "" };   /* CW_KEYER_MODE_* */
 static const st_opt_t o_tones[] ST_BANK2 = { "off", "67.0 Hz", "69.3 Hz", "71.9 Hz", "74.4 Hz", "77.0 Hz", "79.7 Hz", "82.5 Hz", "85.4 Hz", "88.5 Hz", "91.5 Hz", "94.8 Hz", "97.4 Hz", "100.0 Hz", "103.5 Hz", "107.2 Hz", "110.9 Hz", "114.8 Hz", "118.8 Hz", "123.0 Hz", "127.3 Hz", "131.8 Hz", "136.5 Hz", "141.3 Hz", "146.2 Hz", "150.0 Hz", "151.4 Hz", "156.7 Hz", "159.8 Hz", "162.2 Hz", "165.5 Hz", "167.9 Hz", "171.3 Hz", "173.8 Hz", "177.3 Hz", "179.9 Hz", "183.5 Hz", "186.2 Hz", "189.9 Hz", "192.8 Hz", "196.6 Hz", "199.5 Hz", "203.5 Hz", "206.5 Hz", "210.7 Hz", "213.8 Hz", "218.1 Hz", "221.3 Hz", "225.7 Hz", "229.1 Hz", "233.6 Hz", "237.1 Hz", "241.8 Hz", "245.5 Hz", "250.3 Hz", "254.1 Hz", "no tone", "" };   /* fm_subaudible_tone_table.h, 0 off */
@@ -181,6 +182,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
     { 996, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Low power", "", "", o_offon, NULL,
       "On: steps under the tuner's lowest: no SWR, no auto tune. No change where none is measured." },
+    /* spur-guard: off, TX from 28.0 to 29.7 MHz, and from 50.0 to 54.0 MHz over the IF path, is refused (TXR_SPUR) */
+    { 1012, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "10 m and 6 m TX", "", "", o_offon, NULL,
+      "TX on 10 m and 6 m can send stray signals. On: only for a dummy load or tests." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
@@ -229,6 +233,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The knob's step on the home screens. Pressing the knob changes it too." },
     { ST_KEY_NONE + 59, 3, ST_NUM, 0, A, 1, 0, 100, 2, "RF gain", "", "", NULL, NULL,   /* ctl-rx: the RF and IF panel's RF gain (RXP_RFG) */
       "The receiver's front end gain, as the RF and IF panel sets it. With preamp B it goes to 48." },
+    { ST_KEY_NONE + 62, 3, ST_LIST, 0, A, 1, 0, 1, 1, "Preamp", "", "", o_preamp, NULL,   /* preamp-row: the RF and IF panel's Preamp A/B (RXP_AMP) */
+      "The RF and IF panel's Preamp A/B. For now all B does is keep RF gain at 48 or less." },
     { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
     { 376, 3, ST_NUM, 0, A, 1, -20, 120, 1, "AGC threshold", " dB", "", NULL, NULL, "The AGC's knee: the level it starts to act at." },
     { 76, 3, ST_NUM, 0, A, 1, 0, 15, 1, "NB level", "", "", NULL, NULL, "How hard the noise blanker cuts pulses, with NB on." },
@@ -492,6 +498,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The hop clock's hold, 5 to 300 s." },
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
+    { ST_KEY_NONE + 50, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Reset store", "", "", o_open, NULL,
+      "Shown when the store can't be used. Switch off and on first; else this erases it after a confirm." },   /* store-v3-fix: second in its group, after Firmware update, as panelsim's rs scenes press for it */
     { 671, 10, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Model check", "", "", o_mask, h_mask,
       "The answer when the saved model names another radio. A radio whose saved model matches is never asked." },
     { ST_KEY_NONE + 9, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Import channels", "", "", o_open, NULL,

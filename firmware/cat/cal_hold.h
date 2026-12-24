@@ -5,7 +5,7 @@
  * A cell another path changed since the host's write (the user's menu, a settings load) is let go
  * at the next view, and its own value saves as before; cal_hold_drop lets one go at once (the
  * menu's own write, and each cell a settings load or "load defaults" sets, either of which may land
- * on the host's value). Cells are bytes of any table: nothing
+ * on the host's value). Cells are bytes of any table, or 32-bit values (cat-cal-fields): nothing
  * here knows the model or the band plan. */
 #ifndef CAL_HOLD_H
 #define CAL_HOLD_H
@@ -18,9 +18,10 @@
 #endif
 
 typedef struct {
-    volatile uint8_t *cell;
-    uint8_t saved;   /* the value before the first host write: what a save writes */
-    uint8_t host;    /* the host's last value: what the cell holds */
+    volatile void *cell;
+    int32_t saved;   /* the value before the first host write: what a save writes */
+    int32_t host;    /* the host's last value: what the cell holds */
+    bool wide;       /* a 32-bit cell; else a byte */
 } cal_hold_ent;
 
 typedef struct {
@@ -31,9 +32,14 @@ typedef struct {
 
 /* Sets *cell to v and holds it. False, with the cell unchanged, when the hold is full or in a view. */
 bool cal_hold_set(cal_hold *h, volatile uint8_t *cell, uint8_t v);
+/* A 32-bit cell a host's set has just changed through the setting's own path, which was `saved` before
+ * (cal_hold_saved, asked first): holds it. False, with `saved` back in the cell, when it can't. */
+bool cal_hold_keep32(cal_hold *h, volatile void *cell, int32_t saved);
+/* What a save would write for a 32-bit cell: the value before the host's, else the cell's own. */
+int32_t cal_hold_saved(const cal_hold *h, const volatile void *cell);
 /* true: each held cell shows its saved value (cells changed by another path are let go first);
  * false: each held cell shows the host's value again. */
 void cal_hold_view(cal_hold *h, bool saving);
-void cal_hold_drop(cal_hold *h, volatile uint8_t *cell);
+void cal_hold_drop(cal_hold *h, const volatile void *cell);
 
 #endif

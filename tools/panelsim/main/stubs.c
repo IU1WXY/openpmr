@@ -258,7 +258,9 @@ const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NT
 void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts the power average; no meter here */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
-void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }   /* tx-indicator: nothing to tell in a scene */
+extern const char *sim_refused;
+uint8_t sim_txr;
+void Pmr171TxRefuse_Note(uint8_t reason) { sim_txr = reason; if (reason == TXR_SPUR) sim_refused = txr_text(TXR_SPUR); }   /* tx-indicator: only spur-guard's (alspur) is told in a scene */
 const char *sim_refused, *sim_tripped;   /* chan-draw-2: a refusal's and a trip's text, each given once */
 const char *Pmr171TxRefuse_Tick(void) { const char *t = sim_refused; sim_refused = NULL; return t; }
 int Pmr171TxRefuse_Keyed(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ts.tune; }   /* ft8-stall-3: a scene keys by setting these */
@@ -282,6 +284,8 @@ int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return 0; }   /* bandp
 int32_t Pmr171TxCarrier_CwRxOffset(void) { return 0; }      /* fix-130-1: the receiver's CW offset; the sim draws the dial */
 int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the screen shows the dial */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
+uint8_t pmr171_spur_tx;   /* spur-guard: off, as the radio's default */
+int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return !pmr171_spur_tx && txr_spur(hz); }
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
 static int tune_keyup;
 void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
@@ -300,15 +304,35 @@ volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
-const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tripped; sim_tripped = NULL; return t; }
+const char *sim_txprotect_txt;   /* store-v2-fix-4: a note scene's text, shown once through the notes' path */
+const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tripped; sim_tripped = NULL; if (t == NULL) { t = sim_txprotect_txt; sim_txprotect_txt = NULL; } return t; }
 int Pmr171TxProtect_RestorePending(void) { return 0; }   /* chan-draw: the channel glue asks before a recall */
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
 void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }   /* band-drive-3 */
 float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.c reads it in transmit; the scenes hand TxInfo their own */
+/* store-v2-fix-4: the channel store's closed state and Reset store (pmr171_chan_glue.c is not built here) */
+int sim_store_closed, sim_store_resets, sim_restarts;   /* sim_store_closed: Reset store's offer, 1-5 (store-next-7) */
+int Pmr171Chan_Closed(void) { return sim_store_closed == 1 || sim_store_closed >= 4; }   /* as the glue: 2 and 3 are open stores */
+int Pmr171Chan_ResetOffer(void) { return sim_store_closed; }   /* store-asks 3 */
+int Pmr171Chan_IsChs2(void) { return 1; }   /* store-v3-2: HELLO_ACK bit 30 */
+int Pmr171Chan_NewStore(void) { return 1; }   /* store-next-7: its second word's bit 4 */
+int Pmr171Chan_ResetStore(void) { if (!sim_store_closed) return 0; sim_store_resets++; return 1; }
+void Pmr171Chan_Restart(void) { sim_restarts++; }
 void Pmr171TxProtect_DriveOn(void) { }   /* txprotect-trips: the SWR watchdog's start */
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
 extern uint32_t sim_ms;   /* scene.c: the ui scenes advance it */
-uint32_t HAL_GetTick(void) { return sim_ms; }   /* the PTT release timer's clock (radio_management.c) */
+int sim_audio_stopped;   /* sim_main.c: the txnoaudio scene */
+/* the PTT release timer's clock (radio_management.c). No interrupt runs here, so a wait on one moves by its reads of the
+ * clock: each sends one muted block, as the audio interrupt does, or with that stopped takes a ms, as SysTick does */
+uint32_t HAL_GetTick(void)
+{
+    if (ts.audio_dac_muting_buffer_count > 0)
+    {
+        if (sim_audio_stopped) sim_ms++;
+        else ts.audio_dac_muting_buffer_count--;
+    }
+    return sim_ms;
+}
 
 /* of AudioDriver_SetProcessingChain only the lines the UI reads back: the filter path
  * picked for the mode, and its descriptor */
@@ -601,6 +625,9 @@ pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), u
 
 int Pmr171Flash_SaveTurns(uint16_t (*count)(void)) { (void)count; return 0; }   /* page-roll: never a page to turn over here */
 int Pmr171Update_Moment(void) { return 2; }
+/* store-v2 fix 5: settings saves batched between these; the sim has no store */
+void Pmr171Flash_SaveBegin(void) { }
+uint16_t Pmr171Flash_SaveEnd(void) { return 0u; }
 
 /* smeter-fix: the S-meter offset lives in pmr171_rfpath_glue.c, which the sim does not build */
 #include <stdint.h>
@@ -783,6 +810,7 @@ void Pmr171Keyer_PlayStop(void) {}
 void Pmr171Keyer_Stop(void) {}
 int Pmr171Keyer_Send(unsigned slot, unsigned loop) { (void)slot; (void)loop; return KEYER_EBAD; }
 uint8_t Pmr171Bt_Family(void) { pmr171_bt_music_vol = 9; return 2; }
+void Pmr171Cat_CalDrop(const volatile void *cell) { (void)cell; }   /* cat-cal-fields: no CAT here, so no value held */
 void Pmr171Cat_SetSplit(int on) { (void)on; }   /* dead-keys: the SPLIT key calls it (pmr171_cat_glue.c); a no-op here, no scene presses SPLIT */
 
 uint16_t pmr171_meter_scale = 100;   /* tx-meter */

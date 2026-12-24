@@ -64,6 +64,40 @@
     return r;
   }
 
+  // ---- where an image keeps its settings: pmr171_flash_layout (uhsdr_flash.c), four words just after the vectors: the
+  // store's start and end, then the first and last address the image may write (its flash guard). 0x08180000 since the
+  // settings, keys and channels share sectors 12-13 (CHS2); 0x08140000 (sectors 10-11) before. null: no such table (the
+  // stock firmware, a boot test), so nothing is known.
+  const GUARD_END = 0x081C0000, STORE_NEW = 0x08180000, STORE_OLD = 0x08140000;
+  function storeStart(img) {
+    const dv = new DataView(img.buffer, img.byteOffset, img.byteLength);
+    for (let i = 0; i + 16 <= img.length; i += 4) {
+      if (dv.getUint32(i + 12, true) !== GUARD_END) continue;
+      const a = dv.getUint32(i, true), b = dv.getUint32(i + 4, true), lo = dv.getUint32(i + 8, true);
+      if ((lo === STORE_OLD || lo === STORE_NEW) && a >= lo && a < b && b <= GUARD_END && a % SECTOR === 0 && b % SECTOR === 0) return a;
+    }
+    return null;
+  }
+  // What to ask before an image goes on a radio whose store is CHS2 (chs2: HELLO_ACK bit 30); '' for nothing. What the
+  // older build does there: it reads and saves its settings and keys in 10-11, which the move left as they were, and
+  // finds the channel store read only (its note "CH STORE READ ONLY"); it erases nothing in 12-13. chs2 'shut'
+  // (serial-update.js storeHere): the store isn't open or can't be told; over a damaged one it can erase ours.
+  function storeAsk(img, chs2) {
+    const at = chs2 ? storeStart(img) : null;
+    if (at === null || at >= STORE_NEW) return '';
+    if (chs2 === 'shut') return 'This firmware is older than the way OpenPMR now keeps its settings and channels, and this radio\'s store isn\'t open: ' +
+      'it is closed or damaged, or the radio is in its updater. The older firmware may start with the settings and keys from ' +
+      'the day the radio got the new store; then a TX lock set since is off. It may also erase the settings, keys and channels ' +
+      'saved since that day. To be safe, stop here, switch the radio off and on, and connect again: once its store is open, ' +
+      'an older version erases nothing. ' +
+      'Write the older firmware?';
+    return 'This firmware is older than the way this radio now keeps its settings and channels. It starts with the settings ' +
+      'and keys from the day the radio got the new store, so a TX lock set since then is off. It shows the channels from ' +
+      'that day, or none, and can\'t save any. Nothing is erased: today\'s settings, keys and channels stay on the radio, and ' +
+      'the next update to a newer version brings them back. What you change on the older version is dropped then. ' +
+      'Write the older firmware?';
+  }
+
   // which of sectors 1-9 hold anything but 0xFF, from bytes that start at sector 1 (index n: sector n)
   function heldSectors(bytes) {
     const h = new Array(10).fill(false);
@@ -150,7 +184,7 @@
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
   }
 
-  const api = { FLASH, SECTOR, APP_BASE, APP_END, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck,
+  const api = { FLASH, SECTOR, APP_BASE, APP_END, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
     heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName };
   root.PmrImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

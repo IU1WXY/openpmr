@@ -1,4 +1,31 @@
-Test build 11, ready to post once the release is published (the download link works only then). The test.10 post is kept below.
+Test build 13, ready to post once the release is published (the download link works only then). The test.11 post is kept below.
+
+---
+
+OpenPMR test build 13 is out for the Guohetec PMR-171.
+
+Read this before you update: low steps can give more power than in test.11, power range 1 now reaches full power, and if you go back to test.11, expect it to start from its defaults.
+
+What it fixes: the power meter now reads from a measured curve (on one PMR-171, -5 to +6 % of an outside meter from 1 W up, on nine bands), where test.11 read about 1 W at 23 to 25 W. CW now has about the same power as FM. Channels come back in the mode they were saved in, the SWR on 60, 30, 17, 12 and 10 m uses that band's own calibration, and FreeDV 1600 receives properly.
+
+What it brings: you can write and send JS8 on the radio alone, use your logger or WSJT-X through the app, and use VOX with sound from the computer. The app has a new layout for wide windows. Holding TUNE now works the radio's own tuner. It hasn't matched an antenna yet, so leave TUNE alone if you use an external one.
+
+This build doesn't transmit on 10 m or 6 m unless you turn that on in the settings, for a dummy load or tests: the radio can send weaker signals there, away from your frequency, and FM on 10 m puts out about 15 W or more at any step. Much of this build is tested on a computer only, and the release notes say what ran on a radio. 2 m and 70 cm TX are still refused.
+
+Thank you to Aram (@aramder) for the teardown, the bench measurements, the code reviews, and the watts and SWR on screen, FT8 and JS8 after midnight and the channel tone order. Thank you to @IU1WXY for tracing the stock firmware, and for the CAT reference level, the FM tone burst, the parameter report and the SWR calibration on five bands.
+
+Test build. Keep your stock FW-NEW.bin.
+
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.13
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Earlier post, test build 11:
+
+Test build 11. The test.10 post is kept below.
 
 ---
 

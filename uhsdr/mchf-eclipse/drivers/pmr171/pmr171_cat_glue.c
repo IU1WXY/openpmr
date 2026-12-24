@@ -665,18 +665,33 @@ static void glue_cw_ctl(cwp_ctl_t c, int32_t f)
 #define PMR171_PWR_RANGES 2u
 static uint8_t pmr171_pwr_range;
 
-/* Calibration values with no UHSDR field yet (bw-cat-trace § 4: ids 2-10 are
- * per-band or per-mode words not traced): kept per band in RAM, read back, used
- * by nothing and never saved. */
+/* Ids 5, 6 and 7 are UHSDR's dBm, voltmeter and frequency calibration
+ * (docs/reports/cat-cal-fields.md): read and set as the SET page's System rows
+ * do, with their clamps, side effects and TX check, but only until power-off
+ * (pmr171_cal_hold). The rest have no UHSDR field yet: kept per band in RAM, read
+ * back, used by nothing and never saved. */
 static int16_t pmr171_cal_ram[11][MAX_BAND_NUM];
 
-/* cat-cal-ram: id 1's pwr_adj cells as set over CAT; a save writes what the store had (the owner,
+static unsigned cal_row(uint8_t id)
+{
+    return id == 5 ? ST_R_DBM_CAL : id == 6 ? ST_R_VOLT_CAL : id == 7 ? ST_R_FREQ_CAL : ST_ROWS;
+}
+
+/* cat-cal-ram: id 1's pwr_adj cells and ids 5-7's fields as set over CAT; a save writes what the store had (the owner,
  * 22 Dec 2026: a CAT calibration change lasts only until power-off). */
 static cal_hold pmr171_cal_hold;
-_Static_assert(sizeof(ts.pwr_adj) <= CAL_HOLD_MAX, "cal_hold: every pwr_adj cell fits");
+_Static_assert(sizeof(ts.pwr_adj) + 3u <= CAL_HOLD_MAX, "cal_hold: every pwr_adj cell and ids 5-7 fit");
+_Static_assert(sizeof ts.dbm_constant == 4u && sizeof ts.voltmeter_calibrate == 4u && sizeof ts.freq_cal == 4u, "cal_hold: 32-bit cells");
 
 void Pmr171Cat_CalSaveView(int saving) { cal_hold_view(&pmr171_cal_hold, saving != 0); }
-void Pmr171Cat_CalDrop(volatile uint8_t *cell) { cal_hold_drop(&pmr171_cal_hold, cell); }
+void Pmr171Cat_CalDrop(const volatile void *cell) { cal_hold_drop(&pmr171_cal_hold, cell); }
+uint16_t Pmr171Cat_VoltCalSaved(void) { return (uint16_t)cal_hold_saved(&pmr171_cal_hold, &ts.voltmeter_calibrate); }
+
+static volatile void *cal_cell(uint8_t id)
+{
+    return id == 5 ? (volatile void *)&ts.dbm_constant : id == 6 ? (volatile void *)&ts.voltmeter_calibrate
+                                                                 : (volatile void *)&ts.freq_cal;
+}
 
 static uint32_t cal_band(void)
 {
@@ -690,10 +705,12 @@ static int32_t glue_cal_get(uint8_t id)
 {
     if (id == 1)
         return ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()];
+    if (cal_row(id) < ST_ROWS)
+        return Pmr171UiApps_RowGet(cal_row(id));
     return id < 11 ? pmr171_cal_ram[id][cal_band()] : 0;
 }
 
-/* RAM only, clamped as UHSDR's calibration menu clamps: id 1 through pmr171_cal_hold, so the
+/* RAM only, clamped as UHSDR's calibration menu clamps: ids 1 and 5-7 through pmr171_cal_hold, so the
  * save (ui_configuration.c) writes the stored value and the radio uses this one until power-off. */
 static void glue_cal_set(uint8_t id, int32_t v)
 {
@@ -706,8 +723,15 @@ static void glue_cal_set(uint8_t id, int32_t v)
             RadioManagement_SetPowerLevel(ts.band, ts.power_level);   /* as the menu */
         return;
     }
+    if (cal_row(id) < ST_ROWS) {   /* refused in TX (frequency cal is a TX row) */
+        volatile void *cell = cal_cell(id);
+        const int32_t saved = cal_hold_saved(&pmr171_cal_hold, cell);   /* the row's set lets go of the hold */
+        if (Pmr171UiApps_RowSetLink(cal_row(id), v) == 0)   /* keeps the page's own message */
+            (void)cal_hold_keep32(&pmr171_cal_hold, cell, saved);
+        return;
+    }
     if (id < 11) {
-        const int32_t lo = (id == 3 || id == 7) ? -100 : 0, hi = lo + 255;
+        const int32_t lo = id == 3 ? -100 : 0, hi = lo + 255;
         pmr171_cal_ram[id][cal_band()] = (int16_t)(v < lo ? lo : v > hi ? hi : v);
     }
 }
@@ -1577,11 +1601,21 @@ void Pmr171Cat_SetSplit(int on)
  * txr8-l4: the grant is the link's the write came on: USB's on USB; the serial port has no control grant
  * (the open protocol's ports are USB and Bluetooth), so a write there is refused, and so is one whose bytes
  * came on more than one link. The other links learn
- * of the change from the menu glue's push scan (Pmr171Menu_PushPoll), as of a change made on the radio. */
+ * of the change from the menu glue's push scan (Pmr171Menu_PushPoll), as of a change made on the radio.
+ * ft817-supply: a calibration, or a row a protection works from, is refused too (mw_ee_never); the first such
+ * refusal since power-on is said on the screen, once: a program that restores a backup sends hundreds. */
 int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt)
 {
     const int keyed = cat_ptt || ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || Pmr171Oproto_PttActive();
     /* fix-347-2: the link's grant for a SET_VALUE on the cable, without the prompt this path can't wait on */
     const int granted = Ft817Cat_CmdPort() == CAT_IF_USB && Pmr171Oproto_UsbGrantNow() != 0;
-    return mw_ee_write(ST_M_PMR171, slot, value, keyed != 0, granted != 0, Pmr171UiApps_RowSetLink);
+    const int r = mw_ee_write(ST_M_PMR171, slot, value, keyed != 0, granted != 0, Pmr171UiApps_RowSetLink);
+    static uint8_t told;
+    const char *note = r == MW_ERR_BAD && !told ? mw_ee_note(ST_M_PMR171, slot) : NULL;
+    if (note != NULL)
+    {
+        Pmr171UiKeys_Note(note);
+        told = Pmr171UiKeys_Message() != NULL;   /* NULL: the screen isn't up yet, so the next one says it */
+    }
+    return r;
 }

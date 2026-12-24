@@ -25,6 +25,7 @@ typedef enum {
     TXR_HW_BOUND, TXR_TX_LOCK, TXR_NO_REGION, TXR_REGION_BAND, TXR_BAD_MODE, TXR_BAD_REGION,
     TXR_WIDE, TXR_BAD_RANGE, TXR_FILTER_UNKNOWN, TXR_FILTER_UNTIED, TXR_FILTER_MISMATCH,
     TXR_LPF_MISMATCH, TXR_DMR_PATH, TXR_RX_ONLY, TXR_BOARD_UNKNOWN, TXR_NO_CALIB,
+    TXR_STORE,          /* store-v2-fix-3: TX lock not known, no settings loaded: 17 on the wire */
     /* the TX protection (txpr_reason_t), in its order */
     TXR_VSWR_HIGH, TXR_TOT, TXR_HIGH_TEMP, TXR_LOW_VOLTAGE, TXR_HIGH_VOLTAGE, TXR_NO_MODEL,
     TXR_NO_BAND, TXR_NO_TEMP, TXR_NO_VOLTAGE, TXR_BAD_SETTING, TXR_NO_CLOCK, TXR_NO_SWR,
@@ -55,6 +56,7 @@ typedef enum {
     TXR_RESCUE_START = TXR_AT(72), /* boot-rescue: the rescue started the radio by itself, no TX until that start has finished: 72 */
     TXR_PTT_LATE = TXR_AT(73), /* fix-376: a CAT PTT on that waited over 1 s, or whose port closed meanwhile: 73 */
     TXR_FDV_SHUT = TXR_AT(75), /* flash-700d: FreeDV 700D is shut: another mode has its memory, or its tables are bad: 75 */
+    TXR_SPUR = TXR_AT(76), /* spur-guard: 10 m or 6 m, with the "10 m and 6 m TX" row off (txr_spur): 76 */
     TXR_COUNT
 } txr_reason_t;
 
@@ -70,6 +72,14 @@ uint8_t      txr_wire(txr_reason_t r);          /* PTT_STATE's third byte; 0 for
  * reason and the screen isn't told twice. */
 int          txr_screen(txr_reason_t r);
 #define TXR_TEXT_MAX 32u       /* the longest text, so it fits the message line */
+/* spur-guard: 1 where TX sends stray signals far from the carrier (docs/known-issues.md, item 4): tx_hz, the frequency
+ * that would go out, from 28.0 to 29.7 MHz or from 50.0 to 54.0 MHz, the ends included, in every mode: 6 m's narrow
+ * FM takes the path without the IF, but nobody has measured it. The glue asks only with the "10 m and 6 m TX" row off. */
+#define TXR_SPUR_10M_LO_HZ 28000000u
+#define TXR_SPUR_10M_HI_HZ 29700000u
+#define TXR_SPUR_6M_LO_HZ  50000000u
+#define TXR_SPUR_6M_HI_HZ  54000000u
+int txr_spur(uint32_t tx_hz);
 /* ft8-stall-3: "keyed or tuning", the one test of every "not while sending" refusal or deferral.
  * Once switched every TX source is tx (mic PTT, CAT, the keyer, FT8's send, the beacon); before the
  * switch a key-up is asked by ptt_req or held by CAT's, the link's or Bluetooth's PTT or by VOX. */

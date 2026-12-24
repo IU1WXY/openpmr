@@ -46,6 +46,10 @@ uint8_t sim_link_bits[2];   /* port 0 USB, 1 Bluetooth: 1 a session, 2 in contro
 uint32_t sim_utc_ms = 12u * 3600000u + 34u * 60000u + 7500u;   /* 12:34:07.5, an even slot */
 
 int Pmr171Fault_TxHeld(void) { return 0; }   /* no rescue in the simulator */
+int Pmr171Fault_AudioEnd(void) { return 0; }   /* audio-comes-back: ts.sysclock runs with the steps, so never asked for */
+int Pmr171Fault_AudioMayRestart(void) { return 0; }
+void Pmr171Fault_AudioRestart(void) { abort(); }
+void UhsdrHwI2s_Codec_RestartDMA(void) { }
 int Pmr171Oproto_LinkState(int port, const char **client) { if (client) *client = NULL; return sim_link_bits[port & 1]; }
 int sim_prompt, sim_pk_calls;   /* prompt-any: a link's prompt asking, and the panel keys the link code was given */
 int Pmr171Oproto_PanelKey(int allow) { (void)allow; sim_pk_calls++; return sim_prompt; }
@@ -167,6 +171,7 @@ const char *Pmr171PttStop_Note(void) { return sim_ptt_note ? "stopped: let go, t
 _Bool Pmr171PttStop_Carrier(void) { return 0; }
 void Pmr171PttStop_ProgramOff(void) { }
 _Bool Pmr171PttStop_ProgramStops(void) { return 0; }
+void Pmr171PttStop_NewCarrier(void) { }
 /* the js8tx scene: a three-frame message from the link, its second frame keyed; js8auto: the same as an automatic reply */
 int sim_js8_tx;
 const char *sim_js8_off;   /* the js8off scene: why the automatic replies stopped */

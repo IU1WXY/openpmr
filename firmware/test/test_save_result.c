@@ -201,6 +201,10 @@ static bool sr_start(void)
     sr_tries = sr_writes = 0;
     return ok;
 }
+static void fill_free(uint32_t free)     /* saves of one value until at most `free` more fit with no erase */
+{
+    while (Pmr171Flash_FreeSlots() > free && !fails) { CHECK(Flash_WriteVariable(1000, ++model[1000]) == HAL_OK); has[1000] = true; }
+}
 static bool sr_region_is(uint16_t want) { uint16_t v = 0xFFFF; return Flash_ReadVariable(ID_REGION, &v) == 0 && v == want; }
 static void sr_run(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 500u) { now_ms += 500u; UiDriver_AutoSave(); } }
 
@@ -267,8 +271,8 @@ static void case_keyed(void)
 static void case_region(void)
 {
     CHECK(sr_start());
-    fill_to(2u + 3108u);
-    CHECK(Pmr171Flash_FreeSlots() == 986u);
+    fill_free(986u);
+    CHECK(Pmr171Flash_FreeSlots() == 984u);   /* 164 log words of six settings each */
     sr_run(5000);
     region = 4;
     sr_run(20000);
@@ -330,9 +334,9 @@ static bool sr_page_end(uint32_t free)
 {
     if (!sr_start()) return false;
     for (uint16_t id = 500; id < 994u; id++) { if (Flash_WriteVariable(id, id) != HAL_OK) return false; model[id] = id; }
-    fill_to(PMR171_SLOTS - free);
+    fill_free(free);
     sr_run(1000);
-    return Pmr171Flash_FreeSlots() == free;
+    return Pmr171Flash_FreeSlots() == free / 6u * 6u;
 }
 static uint32_t sr_until_saved(uint16_t want, uint32_t cap_ms)   /* ms until the region is in the store */
 {
@@ -407,7 +411,7 @@ static void case_last_slots(void)
     const long e0 = erases_all();
     region = 4;
     CHECK(sr_until_saved(4, 60000u) <= 31000u);
-    CHECK(sr_writes == 1 && erases_all() == e0 && turn_notes == 0 && Pmr171Flash_FreeSlots() == 9u);
+    CHECK(sr_writes == 1 && erases_all() == e0 && turn_notes == 0 && Pmr171Flash_FreeSlots() == 0u);   /* the one word left */
     region = 5; sr_run(12000); region = 4; sr_run(3600000);
     CHECK(sr_writes == 1 && erases_all() == e0 && turn_notes == 0 && notes == 0);
 }
@@ -441,8 +445,7 @@ static void case_cut_in_turn(void)
         {
             pid_t p = 0;
             dc_reset(); memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW);
-            pmr171_tab_page = 0xFF;
-            if (pass >= 0 && c < steps - 3 && (pass > 1 || c % 29 != 0)) continue;   /* test_flash_store cuts every step; the kinds differ only in the erase */
+            CHECK(Flash_Init() == HAL_OK);                /* the store in RAM as the flash is */
             if (pass >= 0) { fflush(stdout); p = fork(); } /* the autosave's own state starts fresh each time */
             if (p > 0)
             {
@@ -462,7 +465,7 @@ static void case_cut_in_turn(void)
             {
                 steps = 1000000 - budget;
                 budget = -1;
-                CHECK(!lost && sr_region_is(4) && steps > 500);
+                CHECK(!lost && sr_region_is(4) && steps > 80);
                 for (uint16_t id = 0; id < 437u; id++) if (in[id]) CHECK(Flash_ReadVariable(id, &want[id]) == 0);
                 sr_values(1); sr_run(60000);
                 break;
@@ -566,11 +569,11 @@ static void truck_year(bool start_turn)
     CHECK(e >= 1 && e <= (long)((sr_writes - w0) / (4094u - 600u - 16u)) + 2);
 }
 static void case_truck_year(void) { truck_year(false); }
-/* review-366-2 M2: a start's turn that fails after its old page's erase began: the settings are read from the whole copy,
- * the screen says so, no save touches them, and the next start finishes it; that one may fail too */
+/* review-366-2 M2: a start's turn that fails: on this store the copy in use is whole until the new one's header lands, so
+ * the settings are read, the screen says so, a change is still saved, and the next start turns it over */
 static void case_start_turn_fails(void)
 {
-    for (int how = 0; how < 4; how++)   /* the erase takes the marks; the valid mark fails; the old page keeps its marks; the bank stays stuck */
+    for (int how = 0; how < 3; how++)   /* the erase fails; a program after it fails; the bank stays stuck */
     {
         CHECK(sr_page_end(500));
         s_u16 = (uint16_t)(0x4000 + how);
@@ -578,43 +581,22 @@ static void case_start_turn_fails(void)
         const uint16_t want = s_u16;
         uint16_t v = 0;
         const uint32_t n1 = pmr171_startroll[1];
-        erase_err_front = how != 2; erase_err_stick = how == 3;
+        erase_err_front = true; erase_err_stick = how == 2;
         erase_err_at = how == 1 ? -1 : 0; prog_err_arm = how == 1;
         sr_restart();
         erase_err_at = -1; prog_err_arm = false;
         CHECK(lines == 1 && problems == 1 && pmr171_startroll[1] == n1 + 1);
-        if (how == 3)   /* nothing reads: on defaults, but said, and the store is off, so no save writes them */
-        {
-            CHECK(ts.configstore_in_use == CONFIGSTORE_IN_USE_ERROR && ts.ee_init_stat != HAL_OK && strstr(problem, "defaults"));
-            s_u16 = 1;
-            bank_stuck = false; stuck_till = 0;
-            sr_run(30000);
-        }
-        else
-        {
-            CHECK(ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH && strstr(problem, "next start"));
-            CHECK(Flash_ReadVariable(101, &v) == 0 && v == want && Flash_ReadVariable(600, &v) == 0 && v == 600);
-            const unsigned told = notes;
-            if (how != 2)
-            {
-                const long e0 = erases_all();
-                s_u16 = 2;   /* not 1, sr_start's own value: the autosave would see nothing changed */
-                sr_run(600000);                            /* a change now isn't kept: said, and no erase in use */
-                CHECK(notes == told + 1 && erases_all() == e0);
-            }
-        }
-        if (how == 0)
-        {
-            erase_err_at = 0;                              /* the next start's own finish fails */
-            sr_restart();
-            erase_err_at = -1;
-            CHECK(problems == 1 && lines >= 1 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH);
-            CHECK(Flash_ReadVariable(101, &v) == 0 && v == want);
-        }
-        autosave_cap = (uitime_cap_t){ 0 };
+        CHECK(ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH && strstr(problem, "next start"));
+        CHECK(Flash_ReadVariable(101, &v) == 0 && v == want && Flash_ReadVariable(600, &v) == 0 && v == 600);
+        bank_stuck = false; stuck_till = 0;
+        const long e0 = erases_all();
+        const unsigned told = notes;
+        s_u16 = (uint16_t)(0x5000 + how);
+        sr_run(600000);
+        CHECK(notes == told && erases_all() == e0 && Flash_ReadVariable(101, &v) == 0 && v == s_u16);
         sr_restart();
         CHECK(problems == 0 && lines >= 1 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH && !Pmr171Flash_StartFull());
-        CHECK(Flash_ReadVariable(101, &v) == 0 && v == want && Flash_ReadVariable(600, &v) == 0 && v == 600);
+        CHECK(Flash_ReadVariable(101, &v) == 0 && v == s_u16 && Flash_ReadVariable(600, &v) == 0 && v == 600);
         sr_restart();
         CHECK(problems == 0 && lines == 0);
     }

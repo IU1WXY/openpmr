@@ -275,8 +275,12 @@
   // Stop: sent at once, waits on nothing and needs no control; the state comes back as a 'js8tx' event.
   // The sequence number, or -1 when not connected.
   function stop(s) { return s.send(T.JS8_SEND, { action: Js8Send.STOP, value: 0, text: '' }); }
-  // automatic replies to others' queries: all on or all off, held by the radio until it restarts (off then)
-  function setAuto(s, on) { return s.request(T.JS8_SEND, { action: Js8Send.AUTO, value: on ? JS8_AUTO_ALL : 0, text: '' }, [T.JS8_TX]); }
+  // automatic replies to others' queries: all on or all off, held by the radio while this link has control (off after). Off goes at
+  // once, and takes back every on still waiting.
+  function setAuto(s, on) {
+    const f = { action: Js8Send.AUTO, value: on ? JS8_AUTO_ALL : 0, text: '' };
+    return on ? s.request(T.JS8_SEND, f, [T.JS8_TX], null, { group: 'js8auto' }) : s.requestNow(T.JS8_SEND, f, [T.JS8_TX], 'js8auto');
+  }
   // JS8_TX as one line: what runs, frame n of m, the watchdog, why the last one stopped, the text on the air
   function txLine(f) {
     const mmss = n => Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');

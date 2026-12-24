@@ -41,6 +41,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (20 W) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
 | | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, 5 C under it step 1, key-up again from 6 C under it | store 878 (70 C) |
+| | 10 m and 6 m TX (TX) | none: ours (spur-guard) | off: no TX from 28.0 to 29.7 MHz, or from 50.0 to 54.0 MHz | store 1012 (off) |
 | | Tune power (TX) | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |
 | | Mic gain; line in gain; mic or line (TX) | MIC_GAIN; LINE_GAIN; "Mic/Line Select" | UHSDR's; line in gain also sets the TX gain of the source picked (line in right, USB audio, USB I/Q) | store |
 | | TX compressor | PMR171_TX_COMP (655) | off, 1-10 | off |
@@ -52,7 +53,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | AM TX filter (TX): off sends AM TX audio unfiltered | FLAGS1 (170), `bit AM_TX_FILTER_DISABLE`, on = bit clear | off, on | on |
 | | TX mutes line out (TX): off, with translation off or in CW, the line out carries a TX channel; on mutes it | FLAGS1 (170), `bit MUTE_LINEOUT_TX` | off, on | off |
 | 4 Receive | Tuning step | CONFIG_PMR171_TUNE_STEP (`uikeys`' table) | 1 Hz to 1 MHz, 7 steps | 100 Hz |
-| | RF gain: the RF and IF panel's (ctl-rx) | `pmr171_rfg`, no store id of its own | 0-100 in 2; 0-48 with preamp B | 40 |
+| | RF gain: the RF and IF panel's (ctl-rx) | `pmr171_rfg`, no store id of its own | 0-100 in 2; 0-48 with preamp B | 54 |
+| | Preamp: the RF and IF panel's Preamp A/B (preamp-row); B only limits RF gain | `pmr171_ab`, no store id of its own | A, B | A |
 | | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
 | | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
 | | NR strength; NR type; LMS gain | DSP_NR_STRENGTH; PMR171_NR_TYPE; PMR171_LMS_GAIN | UHSDR's; spectral, leaky LMS; 1 to max | store; spectral; store |

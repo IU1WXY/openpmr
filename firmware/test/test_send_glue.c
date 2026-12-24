@@ -563,6 +563,7 @@ static void test_js8(void)
     pass(31000);
     CHECK(requests == r0, "the reply is not retried");
     in_ctl[1] = 1;
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0, "the replies on again: the control's loss turned them off");
     /* trip-beacons, q118-own-trip: a trip of a reply's own key-up turns the automatic replies off and says why; a
      * query then sends nothing; on again from the link, it answers. A reply's own key-up refused the same (below). */
     r0 = requests;
@@ -583,8 +584,13 @@ static void test_js8(void)
     CHECK(RUN.run != JS8R_IDLE && RUN.autoreply && until_keyed(16000) && requests == r0 + 1, "on again: it answers");
     in_ctl[1] = 0;
     pass(10);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && auto_bits == 0 && st.set.autoreply == 0 && !Pmr171Js8_AutoStop(), "the link's loss ends the reply and turns the replies off, with no stop to tell");
     in_ctl[1] = 1;
-    CHECK(ts.txrx_mode == TRX_MODE_RX && auto_bits == 0x01, "the link's loss ends the reply, not the setting");
+    pass(10);
+    r0 = requests;
+    auto_reply("K1ABC SNR?", now_ms);
+    CHECK(auto_bits == 0 && RUN.run == JS8R_IDLE && requests == r0, "control back: still off, nothing answered");
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0, "the replies on again: the control's loss turned them off");
     /* q118-own-trip: a trip or a refusal of another source's key-up (the mic, TUNE, CAT, the link, another app), CAT's
      * idle unkey, a trip while a reply waits for its slot, a refusal while a reply is on the air and the link's own
      * JS8 send refused leave them on */
@@ -610,6 +616,7 @@ static void test_js8(void)
     in_ctl[1] = 0;
     pass(10);
     in_ctl[1] = 1;
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0, "the replies on again: the control's loss turned them off");
     ts.tx_disable = 1;
     CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == 0, "a link send with TX disabled, the replies on");
     for (int t = 0; t < 31000 && RUN.run != JS8R_IDLE; t += 10) pass(10);

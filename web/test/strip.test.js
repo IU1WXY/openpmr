@@ -285,6 +285,34 @@ test('ctl-rx: the Receive view has a labelled control for each', () => {
   }
 });
 
+// preamp-row: A and B beside RF gain
+test('preamp-row: the row is the table\'s, a change sends SET_VALUE, an answer shows', () => {
+  const S = require('../strip.js');
+  const tab = fs.readFileSync(path.join(__dirname, '../../firmware/settings/settings.c'), 'utf8');
+  const m = tab.match(/ST_KEY_NONE \+ (\d+), 3, ST_LIST, 0, A, 1, 0, 1, 1, "Preamp", "", "", o_preamp/);
+  assert.ok(m);
+  const c = S.rxCtl('pre');
+  assert.deepEqual([c.item, c.min, c.max], [0x1000 + +m[1], 0, 1]);
+  assert.deepEqual(S.rxSet('pre', 1), { type: O.T.SET_VALUE, fields: { item: 0x1000 + 62, value: 1 } });
+  assert.deepEqual(S.rxShown({ item: 0x1000 + 62, flags: 3, value: 1, min: 0, max: 1, text: 'B' }),
+    { key: 'pre', value: 1, min: 0, max: 1, text: 'B' });
+});
+test('preamp-row: RF gain is read again when the preamp changes, by the app or the radio, and not on the first read', () => {
+  const S = require('../strip.js');
+  const pre = value => S.rxShown({ item: 0x1000 + 62, flags: 3, value, min: 0, max: 1, text: 'AB'[value] });
+  const rfg = S.rxShown({ item: 0x1000 + 59, flags: 3, value: 48, min: 0, max: 100, text: '48' });
+  assert.equal(S.rxAgain(null, pre(1)), null);
+  assert.equal(S.rxAgain(0, pre(1)), 'rfg');
+  assert.equal(S.rxAgain(1, pre(0)), 'rfg');
+  assert.equal(S.rxAgain(1, pre(1)), null);
+  assert.equal(S.rxAgain(0, rfg), null);
+  assert.equal(S.rxAgain(0, null), null);
+});
+test('preamp-row: the Receive view has Preamp beside RF gain, not shown until the radio answers for it', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+  assert.match(html, /id="rx-rfg-v"[^\n]*\n  <label class="lab" id="rx-pre-lab" hidden>Preamp <select id="rx-pre" disabled><option value="0">A<\/option><option value="1">B<\/option><\/select><\/label>\n/);
+});
+
 // fix-78: a push while the user drags a control doesn't move it
 test('fix-78: a held control ignores pushes; others show', () => {
   const S = require('../strip.js');

@@ -78,7 +78,7 @@ volatile pmr171_js8diag_t pmr171_js8diag __attribute__((used)) = { .magic = PMR1
 #ifndef PMR171_RX_ONLY
 static struct js8_run RUN;
 static int run_port = -1, auto_port = -1;   /* the link that started the message; the one that set the automatic replies */
-static uint8_t auto_bits;                   /* JS8_SEND action 4: held until the radio restarts */
+static uint8_t auto_bits;                   /* JS8_SEND action 4: held while the link that set them has control */
 static uint16_t last_hz = 1500u;            /* the last action 1-3's Hz: an automatic reply's */
 static uint32_t op_ms;                      /* the operator's last JS8_SEND: the watchdog of an automatic reply */
 #ifndef PMR171_RX_ONLY
@@ -700,8 +700,18 @@ bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char 
 }
 
 /* as the FT8 glue's send_tick: the key-up asked through the TX check, the samples at the TX path's rate */
+/* the link that set the automatic replies gave control up, lost it or went (a pulled cable too): they go off with it, and
+   a control that comes back starts with them off. A reply under way ends by its own link_up. */
+static void auto_link(void)
+{
+    if (!auto_bits || Pmr171Oproto_InControl(auto_port)) return;
+    auto_bits = 0;
+    st.set.autoreply = 0;
+}
+
 void Pmr171Js8_SendTick(uint32_t now, int64_t off)
 {
+    auto_link();
     ar_check();
     if (RUN.run != JS8R_IDLE && (!usb_dig() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
     const bool was = RUN.run != JS8R_IDLE, own = panel && !RUN.autoreply;

@@ -148,6 +148,7 @@ test('Auto replies are off by default and AUTO shows only while on', async () =>
   assert.equal(p.radio.js8.auto, 0, 'the radio too');
   p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();
   assert.equal(p.$('js8-autoflag').hidden, false); assert.ok(p.radio.js8.auto > 0);
+  assert.match(p.$('js8-why').textContent, /none while the app has no control\. With test\.13's firmware they are on again when control comes back/);
   p.$('js8-auto').checked = false; await p.$('js8-auto').onchange(); await flush();
   assert.equal(p.$('js8-autoflag').hidden, true); assert.equal(p.radio.js8.auto, 0);
   p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();

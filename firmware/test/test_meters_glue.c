@@ -7,7 +7,9 @@
  */
 #include <stdio.h>
 #include <string.h>
+#define PMR171_CAT 1   /* the meters glue alone: Pmr171Cat_VoltCalSaved */
 #include MTRG_SRC
+#undef PMR171_CAT
 #include TXPRG_SRC
 
 struct stub_ts ts;
@@ -73,6 +75,7 @@ bool expander_set_bit(stub_expanders_t *e, uint8_t chip, uint8_t bit, uint8_t on
 void Pmr171TxSwitch_PinsLow(void) {}
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
 int Pmr171SwrSweep_Scan(void) { return sweep_scan; }
+int Pmr171SwrSweep_Raised(void) { return sweep_scan > 1; }   /* 2: keyed over the lowest step */
 void Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int Pmr171Tuner_SwrHeld(void) { return tuner_held; }
 void Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
@@ -212,6 +215,7 @@ static void t_scan_lift(void)
     good_adc1();
     ts.vswr_protection_threshold = 3;
     for (unsigned i = 0; i < 300u; i++) tick();   /* 10 ms ticks, a read each 80 ms: 32 battery and NTC reads, both known */
+    CHECK(scan_run(2, 0) < 1000u, "the sweep over the lowest step, the power reads failing: unkeyed");
     int16_t c = 0;
     CHECK(Pmr171Meters_PaTempC(&c) && pwmt.voltage >= 1300u, "temperature %d and battery %u known", c, (unsigned)pwmt.voltage);
     const unsigned most = TXPR_SWR_STALL_MS / 10u + METERS_PWR_FAIL_RUN + 1u;
@@ -246,6 +250,43 @@ static void t_coupling(void)
     ts.txrx_mode = TRX_MODE_RX;
 }
 
+/* cat-cal-fields: a voltmeter calibration set over CAT (0x63) moves the voltage shown, never the supply the TX
+ * protection checks: 5.40 V is refused and 13.8 V allowed whatever the program set */
+static uint16_t volt_saved = 100;
+uint16_t Pmr171Cat_VoltCalSaved(void) { return volt_saved; }
+static int supply_run(uint16_t volts_10mv, uint32_t live, uint32_t *shown)
+{
+    good_adc1();
+    for (uint16_t k = 1; k < 4095u; k++)
+        if (meters_battery_10mv(bd(), k, 100) >= volts_10mv) { cnt[0][bd()->in.battery_ch] = k; break; }
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    ts.voltmeter_calibrate = (uint16_t)live;
+    pmr171_txlast.rx_sum = pmr171_txlast.rx_n = 0;
+    for (unsigned i = 0; i < 700u; i++) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }
+    *shown = pwmt.voltage;
+    return Pmr171TxProtect_KeyUpAnswer();
+}
+static void t_volt_cal(void)
+{
+    static const uint32_t live[] = { 100u, 0u, 200u };
+    ts.vswr_protection_threshold = 3;
+    for (unsigned k = 0; k < 3u; k++) {
+        uint32_t v = 0;
+        CHECK(supply_run(540, live[k], &v) == TXPR_LOW_VOLTAGE, "5.40 V, calibration %u over CAT: allowed", (unsigned)live[k]);
+        CHECK(Pmr171Meters_Supply10mv() / 10u == 54u, "supply %u", (unsigned)Pmr171Meters_Supply10mv());
+        CHECK(k == 0 ? v / 10u == 54u : k == 1 ? v / 10u == 48u : v / 10u == 59u, "calibration %u: %u shown", (unsigned)live[k], (unsigned)v);
+        CHECK(supply_run(1380, live[k], &v) == TXPR_OK, "13.8 V, calibration %u over CAT: refused", (unsigned)live[k]);
+        /* the last key-up's supply (run.py diag) too: the receive reads' mean is by the saved calibration */
+        const uint32_t n = pmr171_txlast.rx_n, mean = n ? pmr171_txlast.rx_sum / n : 0u;
+        CHECK(n > 0u && mean / 10u == 138u, "calibration %u over CAT: the last key-up's supply %u from %u reads", (unsigned)live[k], (unsigned)mean, (unsigned)n);
+    }
+    volt_saved = 0;   /* the saved one still counts: 5.8 V at the saved 0 reads 5.2 V */
+    uint32_t v = 0;
+    CHECK(supply_run(580, 200u, &v) == TXPR_LOW_VOLTAGE, "5.8 V at a saved calibration of 0: allowed");
+    volt_saved = 100;
+    CHECK(supply_run(1380, 100, &v) == TXPR_OK, "13.8 V: refused");
+}
+
 int main(void)
 {
     ts.voltmeter_calibrate = 100;
@@ -257,6 +298,7 @@ int main(void)
     t_key();
     t_restart();
     t_coupling();
+    t_volt_cal();
     t_scan_lift();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;

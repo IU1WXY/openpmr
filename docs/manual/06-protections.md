@@ -28,11 +28,24 @@ The numbers for the supply limits are the stock firmware's, read from its code. 
 
 The watt protection's two lines, with the readings: "WATT PROTECTION: 27.3 W > 20 W", then "TX OFF: LOWER PWR OR RAISE LIMIT". The number is an example. On VHF and UHF a reading that isn't known passes for the first 5 s at the lowest step, with the SWR trip live, then trips ("WATT READING NOT KNOWN", "V/UHF: LOWEST STEP ONLY"). VHF and UHF key-ups are refused today, so this is built, not seen.
 
-The radio's own power reading is far low until you set the Power meter scale ([chapter 5](05-transmitting.md)), but the watt protection and the SWR trip don't wait for it. The watt limit takes the larger of the shown watts and 14.12 times the unscaled reading, so it works at 100 %. The scale never changes the SWR. <!-- TX -->
+The radio's own power reading comes from a curve measured on one PMR-171, so yours may differ ([chapter 5](05-transmitting.md)). The watt protection and the SWR trip don't depend on it alone: the watt limit takes the larger of the shown watts and 14.12 times the stock's own reading, so it works with the scale at 100 %. The scale never changes the SWR. <!-- TX -->
 
-Every protection trip ends an A-CALL run (a refused key-up and the TX timer end one too), and each trip tells the app's links the moment it happens: PTT off, with the trip's reason code, even when the same reason was told a moment before (merged since test.11, tested on a computer; pull requests #154 and #157). These are built and tested on a computer. On 16 Dec 2026, on a build after test.11, the SWR trip acted quickly on 60 m at an SWR of 4 by an outside meter. <!-- TX -->
+Every protection trip ends an A-CALL run (a refused key-up and the TX timer end one too), and each trip tells the app's links the moment it happens: PTT off, with the trip's reason code, even when the same reason was told a moment before (merged since test.11, tested on a computer; pull requests #154 and #157). These are built and tested on a computer. On 16 Dec 2026, on a build after test.11, the SWR trip acted quickly on 60 m at an SWR of 4 by an outside meter. On 24 Dec 2026, on test.13 with the trip at 3, it acted on 40 and 20 m at an SWR over 3, after about 0.3 s on 20 m. <!-- TX -->
 
 <!-- source: firmware/txprotect/txprotect.c, firmware/txprotect/txprotect.h, firmware/txrefuse/txrefuse.c, README.md, docs/public/release-notes-test11.md -->
+
+## If the audio stops in receive
+
+If the audio clock stops while you receive, the radio starts its audio again after a second. If the clock stays stopped for another second, or stops again after three such starts, the radio saves your settings and restarts itself once. Tested on a computer, not yet on a radio.
+
+| Screen text | What it means |
+|---|---|
+| Restarted: the audio had stopped | The radio restarted itself to bring the audio back. If you hear the receiver, there is nothing to do. |
+| No audio: turn the radio off and on | Starting the audio again didn't help, and the radio won't restart itself again for it. Turn it off with the power key, which saves your settings, and on again. |
+
+It restarts itself for this again only once the audio has run for 10 minutes without a stop, and not in the first 10 minutes after a crash. With the supply at 5.50 V or less, or under your Low voltage cutoff when that is on, it restarts without saving: changes since the last save are lost.
+
+<!-- source: firmware/uitime/audiostall.h, uhsdr/mchf-eclipse/drivers/ui/ui_driver.c (UiDriver_AudioStall, UiDriver_AudioSave) -->
 
 ## Key-up refusals from your TX settings
 
@@ -59,6 +72,7 @@ Every protection trip ends an A-CALL run (a refused key-up and the TX timer end 
 | TX off: TX IF not known | Your radio's TX value is missing or out of range. |
 | TX off: V/UHF drive not known, FM >28 MHz not known, meter cal not known | A value for this band isn't known yet. |
 | TX off: CW practice | CW practice is on. Key-ups are refused while it is. |
+| TX off: stray signals, 10/6 m | The radio can send stray signals on 10 m and 6 m ([chapter 5](05-transmitting.md), TX range and region). For a dummy load or tests, turn on Settings › Transmit › 10 m and 6 m TX. |
 | TX off: set off for channel | The channel you are on has its TX row set to off in the channel programmer ([chapter 3](03-keys-and-screens.md), Channel mode). Turn the row on, pick another channel or go to the VFO. |
 | NO TX: SETTING (TX off: SWR/timer/watt setting) | One of those settings is out of range. Set it again. |
 | NO TX: PA TEMP, NO TX: BATTERY, NO TX: FREQ (TX off: PA temp unknown, battery unknown, TX frequency unknown) | The reading is missing or out of its range (PA -40 to 125 °C, supply 1.00 to 50.00 V). |
@@ -70,11 +84,11 @@ Gap: the meaning column is written from the message table and the notes beside e
 
 <!-- source: firmware/txrefuse/txrefuse.c, firmware/txpolicy/txpolicy.h, firmware/txprotect/txprotect.h, README.md -->
 
-## Fixed since test.11
+## New in test.13
 
-These are merged and come in the next build (built, not seen on a radio unless a line says so): <!-- TX -->
+Since test.11 (built, not seen on a radio unless a line says so): <!-- TX -->
 
-- FM on 10 m from 28 MHz: the power loop stops at each power step's share of the band's level (pull request #36, issue #15), but a key-up still starts at the loop's lowest level, so expect several watts at any step until that is fixed too. <!-- TX -->
+- FM on 10 m from 28 MHz: the power loop stops at each power step's share of the band's level (pull request #36, issue #15), but a key-up still starts at the loop's lowest level, so expect about 15 W or more at any step. <!-- TX -->
 - The Power meter scale no longer lowers the noise floors, so a high scale no longer reads noise as a high SWR, and the watt limit stays at the stock's own factor at any scale (pull request #30). <!-- TX -->
 - High reflected power with no forward power reads as a fault and counts toward the SWR trip (pull request #67). <!-- TX -->
 - No false NO_SWR trip from the time before a key-up (pull request #86). <!-- TX -->
@@ -85,19 +99,16 @@ These are merged and come in the next build (built, not seen on a radio unless a
 - Until the V/UHF meter factor is measured, a watt reading that isn't known on V/UHF passes the watt protection at the lowest power step only, for 5 s from the key-up, while the SWR trip is on and the TX timer is set to 40 to 60 s. The screen then shows "WATT READING NOT KNOWN / V/UHF: LOWEST STEP ONLY". After 5 s, at any other step, in a tune or an SWR sweep, an unknown reading trips as before. On HF an unknown reading still counts as over the limit (pull request #134). <!-- TX -->
 - Range 1 runs to step 25, with the trips tested above step 12 (pull request #105). <!-- TX -->
 - The text "PA TX Power Factor is 0" at the TX switch no longer holds the radio for 3 s (1 s in the menu): it shows on the message line instead. Before, that wait also held up the SWR, watt and temperature trips, the TX timer and the release of PTT (pull request #178). <!-- TX -->
-
-<!-- source: pull requests #30, #36, #48, #67, #86, docs/reports/power-run-16dec.md -->
-
-## Coming
-
-In open pull requests, not in any build: <!-- TX -->
-
 - No SWR trip from the time before a VOX drive switches on (pull request #102). <!-- TX -->
-- The power average restarting at each key-up, and a failed read dropped (pull request #163). <!-- TX -->
-- The HF correction curve for the forward meter, with the watt protection never later (pull request #107). <!-- TX -->
+- The power average restarts at each key-up, and a failed read is dropped (pull request #163). <!-- TX -->
+- A limit on long sending, and power capped as the PA heats (pull request #299). Its figures are placeholders until the PA's heat has been measured. <!-- TX -->
 
-Not in any pull request, and so later: a supply-current stop (no current can be read on the radio), a duty-cycle limit and temperature derating, and the V/UHF key-up (`docs/reports/stable-plan.md`). <!-- TX -->
+<!-- source: pull requests #30, #36, #48, #67, #86, #102, #163, #299, docs/reports/power-run-16dec.md -->
 
-State of the protections: SWR trip, TX timer, watt protection, PA temperature, supply limits, audio clock and no-SWR-result are built. The SWR trip acted on 60 m at an SWR of 4 on 16 Dec 2026 (seen, in part: the trip time and the other protections weren't seen). <!-- TX -->
+## Later
+
+There is no supply-current stop, and none is planned: no current can be read on the radio. The V/UHF key-up is still refused; the drive values for it are in pull request #333, not in any build. <!-- TX -->
+
+State of the protections: SWR trip, TX timer, watt protection, PA temperature, supply limits, audio clock and no-SWR-result are built. The SWR trip acted on 60 m at an SWR of 4 on 16 Dec 2026, and on 40 and 20 m at an SWR over 3 on 24 Dec 2026 (seen, in part: the other protections weren't seen). <!-- TX -->
 
 <!-- source: firmware/txprotect/txprotect.h, firmware/txprotect/txprotect.c, docs/reports/swr-trip-103.md, CHANGELOG.md, docs/reports/stable-plan.md, pull requests #48, #61, #102, #107, #118, #119, #134, #154, #157, #163, #178 -->

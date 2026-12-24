@@ -134,14 +134,33 @@ test('keys with no link id are dashed, say why and send nothing; PTT is not one 
   assert.ok(ptt.classes.has('pn-ptt') && !ptt.classes.has('pn-none'));
 });
 
-test('captions come from the table: BAND, MODE, BW and PA show the radio\'s state, no other key has one', () => {
+test('A/B and SPLIT press the radio\'s VFO keys when it has VFO_CTL, only with control; without it they stay dashed', async () => {
+  const pg = page(true, { bind() {} }), s = session(RADIO), pressed = [];
+  pg.ctx.pmrVfo = async n => { pressed.push(n); return n === 'AB'; };
+  pg.ctx.pmrViews.connected(s);
+  for (const n of ['AB', 'SPLIT']) {
+    const b = named(pg.id(n === 'AB' ? 'face-r' : 'face-l'), n);
+    assert.ok(!b.classes.has('pn-none') && b.disabled === false && b.title === S.VFO_KEYS[n], n);
+    b.fire('click', {}); await tick();
+    assert.match(pg.id('face-why').textContent, n === 'AB' ? /^Pressed A\/B/ : /refused SPLIT/);
+  }
+  assert.deepEqual(pressed, ['AB', 'SPLIT']); assert.deepEqual(s.sent, []);
+  s.access = O.Access.LISTEN;
+  named(pg.id('face-r'), 'AB').fire('click', {}); await tick();
+  assert.equal(pressed.length, 2, 'listen-only: nothing');
+  const old = page(true, { bind() {} }), so = Object.assign(session(RADIO), { has: c => c !== O.Cap.VFO });
+  old.ctx.pmrVfo = pg.ctx.pmrVfo; old.ctx.pmrViews.connected(so);
+  assert.ok(named(old.id('face-r'), 'AB').classes.has('pn-none') && named(old.id('face-l'), 'SPLIT').classes.has('pn-none'));
+});
+
+test('captions come from the table: BAND, MODE, BW, PA, R/X and NR show the radio\'s state, no other key has one', () => {
   const pg = page(true, { bind() {} }), s = session(RADIO);
   pg.ctx.pmrViews.connected(s);
-  pg.ctx.pmrCaptions({ mode: 'USB', filter: '2.7 kHz', pa: 'PA 5 W' }, 14074000);
+  pg.ctx.pmrCaptions({ mode: 'USB', filter: '2.7 kHz', pa: 'PA 5 W', rx: 'RIT +100', nr: 'NR on' }, 14074000);
   const all = keysIn(pg.id('face-l')).concat(keysIn(pg.id('face-r')));
   const caps = Object.fromEntries(all.filter(b => b.children.some(c => c.classes.has('pn-cap'))).map(b => [b.dataset.key, b.children[0].textContent]));
-  assert.deepEqual(caps, { BAND: '20 m', MODE: 'USB', BW: '2.7k', PA: '5 W' });
-  assert.deepEqual(Object.keys(S.panelFor(RADIO).captions).sort(), ['BAND', 'BW', 'MODE', 'PA']);
+  assert.deepEqual(caps, { BAND: '20 m', MODE: 'USB', BW: '2.7k', PA: '5 W', RX: 'RIT +100', NR: 'on' });
+  assert.deepEqual(Object.keys(S.panelFor(RADIO).captions).sort(), ['BAND', 'BW', 'MODE', 'NR', 'PA', 'RX']);
   // before the radio has said anything: no caption
   assert.equal(F.caption(S.panelFor(RADIO), 'MODE', { mode: 'Mode', filter: 'Filter', pa: 'PA' }, 0), '');
   assert.equal(F.caption(S.panelFor(RADIO), 'PA', { pa: 'PA' }, 0), '');

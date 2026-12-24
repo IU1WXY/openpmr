@@ -43,6 +43,7 @@ _Static_assert(PMR171_POWER_STEPS == TXPR_POWER_STEPS, "steps-30-fix (L4): the s
 static uint8_t RadioManagement_PowerStepSet(void) { return 5u; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS - 1u; }
 static uint8_t chan_off;   /* review-251b R5: the glue's check() sets it; here the test does */
+static uint8_t spur_off;   /* spur-guard: as chan_off */
 static uint8_t noted;
 static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
 static int scanning;   /* review-260b 1: Pmr171ChanUi_Scanning */
@@ -56,7 +57,7 @@ static const char *tune_over(uint32_t hz) { (void)hz; return over; }
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
 static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_protection_threshold; uint32_t sysclock;
                 uint8_t power_level; uint8_t dmod_mode; uint8_t tx_audio_source; } ts;   /* power_level: the txprotect glue's lowest_step (fix-134-1) */
-static struct { uint16_t voltage; } pwmt = { 1380 };
+static uint32_t Pmr171Meters_Supply10mv(void) { return 1380u; }
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
 static int cat_ptt, beacon_on, cwtext_on, olivia_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
@@ -72,7 +73,9 @@ static uint8_t RadioManagement_KeyUpBy(void) { return keyup_by; }
 enum { DEMOD_USB = 1, DEMOD_DIGI = 7, TX_AUDIO_MIC = 0, TX_AUDIO_DIG = 3, TX_AUDIO_DIGIQ = 4 };   /* test values */
 #include HELD
 static int CwGen_SenderBusy(void) { return 0; }
-static int Pmr171SwrSweep_Scan(void) { return 0; }
+static int sw_scan, sw_raised;   /* the sweep is keyed; over the lowest step */
+static int Pmr171SwrSweep_Scan(void) { return sw_scan; }
+__attribute__((unused)) static int Pmr171SwrSweep_Raised(void) { return sw_scan && sw_raised; }
 static int Pmr171Tuner_SwrHeld(void) { return tun_swr_trip_held(&tn); }   /* the glue's, over this tn */
 static int pwr_failing;   /* meter-reads: meters_pwr_failing, as the meters glue gives it */
 static int Pmr171Meters_PwrFailing(void) { return pwr_failing; }
@@ -173,6 +176,49 @@ static void test_tick_timing(void)
 }
 
 /* ---- tuner-write-retry: the record's save, the glue's block over a store that fails on demand ---- */
+/* sweep-power-2 (review P2-1): the sweep's SWR trip. At the lowest step none, as the stock's scan; over it the tune's
+ * rule: over 10:1, 25 results in a row */
+static int sweep_keyed(float swr, int raised, int n, int from)   /* passes to a trip, 0 none in n; raised from pass from on */
+{
+    fresh();
+    txpr_init(&gp, TXPR_PMR171, TXPR_ANY_VARIANT);
+    ts.vswr_protection_threshold = 3; pmr171_tot_timer = 60;
+    ts.txrx_mode = 0; ts.tune = 0; sw_scan = 0;
+    last_ms = hal_ms;
+    uint32_t ms = hal_ms;
+    for (int i = 0; i < 20; i++, ms += 10u) (void)pass(ms, 0, 1);
+    const float was = swr_last, shown = shown_last;
+    swr_last = swr; shown_last = 0.3f;
+    ts.txrx_mode = TRX_MODE_TX; ts.tune = 1; sw_scan = 1; ts.power_level = 29;
+    int at = 0;
+    for (int i = 1; i <= n && !at; i++, ms += 10u) {
+        sw_raised = raised && i >= from;
+        if (sw_raised) ts.power_level = 16;
+        const txpr_out_t o = pass(ms, 0, 1);
+        if (o.tripped == TXPR_VSWR_HIGH && o.unkey) at = i;
+        else CHECK(o.tripped == TXPR_OK, "no other trip: %d", (int)o.tripped);
+    }
+    ts.txrx_mode = 0; ts.tune = 0; sw_scan = sw_raised = 0; ts.power_level = 0;
+    swr_last = was; shown_last = shown;
+    return at;
+}
+static void test_sweep_trip(void)
+{
+    int n = sweep_keyed(99.0f, 0, 1000, 1);
+    CHECK(n == 0, "the lowest step, SWR 99: no trip (pass %d)", n);
+    n = sweep_keyed(99.0f, 1, 1000, 1);
+    CHECK(n == 25, "over it, SWR 99: the 25th result (pass %d)", n);
+    n = sweep_keyed(99.0f, 1, 1000, 101);
+    CHECK(n == 125, "25 results from the step up (pass %d)", n);
+    n = sweep_keyed(10.0f, 1, 1000, 1);
+    CHECK(n == 0, "over it, SWR 10.0: none (pass %d)", n);
+    n = sweep_keyed(10.1f, 1, 1000, 1);
+    CHECK(n == 25, "over it, SWR 10.1: the 25th (pass %d)", n);
+    sw_scan = sw_raised = pwr_failing = ts.tune = 1;
+    CHECK(tick_in().tune_other && !tick_in().swr_scan, "failing power reads: the normal limits, as before");
+    sw_scan = sw_raised = pwr_failing = 0; ts.tune = 0;
+}
+
 static uint8_t rec_dirty;
 #include SAVE
 static int store_fails, writes, tx_now;
@@ -485,6 +531,7 @@ int main(void)
         keyup_by = TXSW_BY_LINE;
     }
     test_tick_timing();
+    test_sweep_trip();
     test_save();
     test_rly_begin();
     printf("test_tune_glue: %d failed\n", fails);
@@ -499,6 +546,12 @@ int main(void)
               && noted == TXR_CHAN_TX_OFF && txr_wire((txr_reason_t)noted) == 64 && end_res == TUN_RES_POLICY,
               "TX-off channel: said %s, noted %u", say ? say : "nothing", noted);
         CHECK(rly.want == 0x1234u && rly.known == ALL && pend_start == 0 && forgets == 0, "TX-off channel: no relay moved");
+        fresh(); chan_off = 0; spur_off = 1; noted = 0; rly.want = 0x1234u; rly.known = ALL;   /* spur-guard: 76, no relay moved */
+        verdict = TXP_REFUSED_TX_LOCK;
+        say = start_tune(28400000u);
+        CHECK(say && !strcmp(say, txr_text(TXR_SPUR)) && noted == TXR_SPUR && rly.want == 0x1234u && rly.known == ALL
+              && pend_start == 0 && forgets == 0, "10 m: said %s, noted %u", say ? say : "nothing", noted);
+        spur_off = 0;
         fresh(); chan_off = 0; noted = 0; verdict = TXP_REFUSED_TX_LOCK;   /* TX lock itself: its own text, nothing noted */
         say = start_tune(14200000u);
         CHECK(say && !strcmp(say, tun_result_text(TUN_RES_POLICY)) && noted == 0, "TX lock: said %s", say ? say : "nothing");

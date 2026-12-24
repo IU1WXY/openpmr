@@ -308,7 +308,7 @@ static void send_stub(void *c, const uint8_t *f, size_t n)
     for (size_t i = 0; i < n; i++) (void)oproto_dec_feed(&d, f[i], 0, sent, NULL);
 }
 static void on_drop(void *c, struct oproto_link *l, uint8_t reason) { (void)c; (void)l; (void)reason; link_drops++; drop_ms = tick; }
-static const struct oproto_handlers H = { send_stub, on_msg, on_drop, NULL };
+static const struct oproto_handlers H = { send_stub, on_msg, on_drop, NULL, NULL };
 static void Pmr171Oproto_PassStart(void) { work = 0; }
 static void Pmr171Oproto_Poll(int connected)
 {
