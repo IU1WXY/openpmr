@@ -38,6 +38,7 @@ static uint32_t rx_dial, tx_dial;           /* the RX VFO's and the TX VFO's dia
 static int32_t xit, cw_off;                 /* R/X's XIT; the CW carrier's offset from the dial (0 outside CW) */
 static uint32_t chk_hz, chk_all, refuse_hz; /* the last TX check's frequency; every check's (1: they differ); the one TX Lock refuses */
 static unsigned chk_n, keyups;
+static uint32_t refuse_over;          /* and every frequency past it (test_tuneoff) */
 static bool refuse_every;             /* TX Lock on: every check refused (test_tuneoff) */
 static unsigned refuse_n, refusals;   /* refusal-ends-tune: key-ups to refuse, as the TX switch does; refused so far */
 static uint32_t keyed_hz;
@@ -98,7 +99,7 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
     chk_all = chk_n == 0u || chk_all == hz ? hz : 1u;
     chk_hz = hz;
     chk_n++;
-    return refuse_every || hz == refuse_hz ? TXP_REFUSED_TX_LOCK : TXP_OK;
+    return refuse_every || hz == refuse_hz || (refuse_over && hz > refuse_over) ? TXP_REFUSED_TX_LOCK : TXP_OK;
 }
 static int latched;   /* txprotect's latch: test_tuneoff */
 static int hold;   /* ctl-tune: what the key-up's protection answers (an SWR trip's hold) */
@@ -339,7 +340,9 @@ static void t_link(void)
     CHECK(end_res_now(NULL, &s) == TUN_RES_NONE && s == TUN_TUNING, "its answer says tuning, before the tick takes it up");
     pushes = 0; tick();
     CHECK(pushes == 1, "and it is pushed");
-    CHECK(Pmr171Tuner_LinkStart(1) == 0 && tune_src == 0, "a start while one runs: no press, the tune stays the first port's");
+    CHECK(Pmr171Tuner_LinkStart(0) == 0 && tune_src == 0, "its own start again: no press, the tune runs on");
+    /* Aram's review of #414: another's tune is never answered as this link's */
+    CHECK(Pmr171Tuner_LinkStart(1) == ERR(OPE_BUSY, OPROTO_TUNE_BUSY_SENDING) && tune_src == 0, "another port's start: busy, the tune stays the first port's");
     run();
     CHECK(keyups > 0u && end_res_now(NULL, &s) == TUN_RES_MATCHED && s == TUN_MATCHED, "it ends matched");
     CHECK(tune_src == PMR171_TUNE_RADIO, "after its end no tune is a link's");
@@ -448,7 +451,9 @@ static void t_link(void)
     /* a tune from the radio's own key is no link's, but any link's Stop ends it */
     reset(0);
     (void)Pmr171Tuner_Key(1);
+    CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_BUSY, OPROTO_TUNE_BUSY_SENDING), "a link's start over it, before its tick: busy");
     run_to_start();
+    CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_BUSY, OPROTO_TUNE_BUSY_SENDING) && tune_src == PMR171_TUNE_RADIO, "and while it runs: it stays the radio's");
     CHECK(Pmr171Tuner_Stop(0) == 0 && Pmr171Tuner_Stop(1) == 0 && !stop_req, "the radio's own tune: a link's loss leaves it");
     CHECK(Pmr171Tuner_Stop(PMR171_TUNE_ANY) == 1, "an app's Stop ends it");
     ticks(3);
@@ -909,6 +914,16 @@ int main(void)
         tn.auto_band = TUN_NO_BAND;
         auto_tx(3.0f, 6u);
         CHECK(auto_pend && auto_unkey(), "the next key-up from the PTT line: an auto tune");
+        /* Aram's review of #414: a link's Stop while the operator still sends: the auto tune due at the unkey goes; a port
+         * that lost control (each pass, tune_owner_check) leaves it */
+        for (int any = 0; any < 2; any++) {
+            auto_reset(TXSW_BY_LINE);
+            auto_tx(3.0f, 6u);
+            CHECK(auto_pend, "the PTT line at SWR 3: auto_pend set");
+            CHECK(Pmr171Tuner_Stop(any ? PMR171_TUNE_ANY : 0) == any && !stop_req, any ? "a link stops it" : "a port is lost: nothing of its own");
+            auto_tx(3.0f, 6u);
+            CHECK(auto_unkey() == !any && (!any || keyups == 0u), any ? "after a Stop: no auto tune at the unkey" : "a port lost: the auto tune runs");
+        }
     }
     /* point 6: the strip's T shows auto tune armed (Pmr171Tuner_AutoArmed): the tuner on and Auto tune at SWR not off */
     auto_reset(TXSW_BY_LINE);

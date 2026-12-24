@@ -452,7 +452,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNER_CTL_LEN    1u
 #define OPROTO_TUNE_STOP        0u
 #define OPROTO_TUNE_START       1u
-#define OPROTO_TUNE_BUSY_SENDING 1u   /* on the air, or a key-up asked for on any route */
+#define OPROTO_TUNE_BUSY_SENDING 1u   /* on the air, a key-up asked for on any route, or another's tune */
 #define OPROTO_TUNE_BUSY_SWEEP   2u   /* the SWR sweep runs */
 #define OPROTO_TUNE_BUSY_SCAN    3u   /* a scan runs */
 #define OPROTO_TUNE_BUSY_APPLY   4u   /* a channel, frequency or mode change is not applied yet */

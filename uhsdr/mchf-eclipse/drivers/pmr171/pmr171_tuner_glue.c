@@ -713,7 +713,8 @@ static int link_why(uint32_t hz)
 
 /* ctl-tune: a link's press on Tune, the radio's long TUNE press for port src, its refusals answered at once.  TX lock
  * (anything that disables TX) comes before all else: with it on nothing is set up, switched in or started.  0: taken,
- * a stored match or a tune (or one runs already: a press here never stops it); -1 no tuner; else link_why's. */
+ * a stored match or a tune (or its own runs already: a press here never stops it); -1 no tuner; else link_why's.
+ * A tune somebody else started, the radio's own too, is busy: taken as its own, it would end as the client leaves. */
 int Pmr171Tuner_LinkStart(int src)
 {
     const uint32_t hz = tx_hz();
@@ -723,7 +724,7 @@ int Pmr171Tuner_LinkStart(int src)
     if (!setup())
         return -1;
     if (start_req || pend_start || tuning)
-        return 0;
+        return tune_src == src ? 0 : TUNE_BUSY(OPROTO_TUNE_BUSY_SENDING);
     if (sweep_running())
         return TUNE_BUSY(OPROTO_TUNE_BUSY_SWEEP);
     if (Pmr171TxRefuse_Keyed())
@@ -755,7 +756,11 @@ int Pmr171Tuner_Stop(int src)
 {
     if (src != PMR171_TUNE_ANY && src != tune_src)
         return 0;
-    const int was = start_req || tuning || pend_start;
+    /* an automatic tune due at the unkey goes too, by a stop from anyone; a port's loss (tune_owner_check, each pass)
+     * leaves it: it is never a link's */
+    const int was = start_req || tuning || pend_start || (src == PMR171_TUNE_ANY && auto_pend);
+    if (src == PMR171_TUNE_ANY)
+        auto_pend = 0;
     if (start_req) {
         end_res = TUN_RES_STOP;
         push_again = 1;
