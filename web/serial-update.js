@@ -27,7 +27,17 @@
     9: 'its settings weren\'t saved; the update goes on, and changes since the last save are lost',
   };
   const reasonWords = r => REASON[r] || 'for a reason this page doesn\'t know (' + r + ')';
-  function stateWords(f) {
+  // stock: the write was stock mode's, whose refusal with reason 7 comes after the store erase began
+  function stateWords(f, stock) {
+    if (f.state === ST.REFUSED && !f.reason) return 'The radio said no, with no reason given: another question may be ' +
+      'up on its screen, or this firmware has no writer for an update over the link. Nothing changed.';
+    if (f.state === ST.REFUSED && stock && f.reason === 7) return 'The radio\'s flash gave an error while it erased ' +
+      'OpenPMR\'s settings and channels in its flash, so they may be gone. The stock firmware wasn\'t written; OpenPMR still runs. ' +
+      'Switch the radio off and on, then try again; if it happens again, use the USB stick.';
+    if (f.state === ST.REFUSED && stock && f.reason === 5) return 'The radio said no: it couldn\'t confirm it is a ' +
+      'PMR-171. It reads its model from its own memory chip at power-on, and that model wasn\'t read or names another ' +
+      'radio. Nothing changed; OpenPMR still runs. To go back to the stock firmware, write the stock file with the USB ' +
+      'stick (FW-NEW.bin at power-on, see the install guide), or write your own backup with the ST-Link.';
     if (f.state === ST.REFUSED) return 'The radio said no: ' + reasonWords(f.reason) + '.';
     if (f.state === ST.FAILED) return 'The update stopped: ' + reasonWords(f.reason) + '.';
     if (f.state === ST.IDLE) return 'The update was cancelled on the radio. Nothing changed.';
@@ -217,14 +227,16 @@
       opts = opts || {};
       if (!this.o.store) throw new UpdateError('This browser\'s storage isn\'t open yet.', 'refused');
       if (!this.backupId && !this.noBackup) throw new UpdateError('Back up the radio first.', 'refused');
-      const c = I.checkImage(img);
+      const s00 = this.o.session(), m0 = opts.stock && s00 && s00.connected && s00.radio ? s00.radio.model : null;
+      const c = I.checkImage(img, m0 === null ? undefined : Stock().stockEnd(m0));   // stock: the model's row, else 1-9
       if (!c.ok) throw new UpdateError('This firmware can\'t be written: ' + c.errs.join('; ') + '.', 'refused');
       const image = c.padded, sha = await sha256(image);
       // every write asks the stock list: a stock image goes only through the stock path, for the connected model
       const k = await Stock().match(image, { known: this.o.known }), s0 = this.o.session(), radio = s0 && s0.connected ? s0.radio : null;
       if (opts.stock) {
         if (!k || !radio || k.model !== radio.model) throw new UpdateError('The page writes the stock firmware only from a ' +
-          'file it knows as a stock release for the connected radio. Nothing was written.', 'refused');
+          'file it knows as a stock release for the connected radio' + (radio && typeof radio.model === 'number' ? ' (it ' +
+          'checks the model the radio reports: model ' + radio.model + ', its model setting)' : '') + '. Nothing was written.', 'refused');
         opts = Object.assign({}, opts, { model: k.model, variant: Stock().NOT_STATED });
       } else if (k) throw new UpdateError('This file is ' + k.name + ', the stock firmware: write it with "Go back to the ' +
         'stock firmware". Nothing was written.', 'refused');
@@ -266,14 +278,16 @@
       let st;
       try {
         st = await s.request(T.UPDATE_BEGIN, { size: j.size, sha256: j.sha, model: j.model, variant: j.variant, chunk: this.chunk(s),
-          first: j.image.subarray(0, 32) }, [T.UPDATE_STATE]);
+          first: j.image.subarray(0, 32), flags: j.stock ? O.UPD_FLAG_STOCK : 0 }, [T.UPDATE_STATE]);
       } catch (e) {
         if (!s.connected) throw new UpdateError(WAITING, 'waiting');
         await this.forget(s);
-        throw new UpdateError('The radio didn\'t take the update: ' + e.message, 'refused');
+        throw new UpdateError('The radio didn\'t take the update: ' + e.message + (j.stock ? '. An OpenPMR build from before ' +
+          'this way back can\'t do it: update OpenPMR first, or use the USB stick.' : ''), 'refused');
       }
-      this.note(st); this.confirmEnd = this.now() + this.o.confirmMs;
-      if (st.state === ST.REFUSED || st.state === ST.IDLE) { await this.forget(s); throw new UpdateError(stateWords(st), 'refused'); }
+      this.note(st); // stock: the radio asks for 30 s, then erases its store with nothing answered meanwhile
+      this.confirmEnd = this.now() + this.o.confirmMs * (j.stock ? 2 : 1);
+      if (st.state === ST.REFUSED || st.state === ST.IDLE) { await this.forget(s); throw new UpdateError(stateWords(st, j.stock), 'refused'); }
       if (progress && st.state === ST.CONFIRM) progress({ step: 'confirm' });
     }
     // a refusal from the radio's own firmware: it runs, so its flash is whole and the mark goes
@@ -302,15 +316,16 @@
         switch (st.state) {
           case ST.CONFIRM:
             if (this.now() > this.confirmEnd) {
+              const stock = !!(this.job && this.job.stock);
               await this.forget(s);
-              throw new UpdateError('The radio didn\'t start the update, so nothing changed. Press the button again.', 'refused');
+              throw new UpdateError(stock ? 'The radio didn\'t start the write of the stock firmware. Look at its screen, ' +
+                'then press the button again.' : 'The radio didn\'t start the update, so nothing changed. Press the button again.', 'refused');
             }
             say({ step: 'confirm' });
             break;
           case ST.IDLE: case ST.REFUSED:
             if (this.ended) break;                              // the new firmware, before its HELLO again
-            await this.forget(s);
-            throw new UpdateError(stateWords(st), 'refused');
+            { const stock = !!(this.job && this.job.stock); await this.forget(s); throw new UpdateError(stateWords(st, stock), 'refused'); }
           case ST.ERASING: say({ step: 'erase', done: st.erased, total: st.to_erase }); break;
           case ST.RECEIVING: case ST.WAITING:
             if (st.size !== this.job.size || !same(st.sha256, this.job.sha)) { await this.begin(s, progress); continue; }

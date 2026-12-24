@@ -212,7 +212,7 @@
   }
   const onStep = p => {
     if (p.total) updProgress(STEP_WORDS[p.step], p.done, p.total);
-    else { $('upd-progress').hidden = true; updSay(STEP_WORDS[p.step]); }
+    else { $('upd-progress').hidden = true; updSay(p.step === 'confirm' && upd.job && upd.job.stock ? STOCK_CONFIRM : STEP_WORDS[p.step]); }
   };
   async function updRun(work) { updBusy = true; updDraw(); try { await work(); } finally { updBusy = false; update(); } }
   async function updBackup() {
@@ -269,7 +269,11 @@
   });
 
   // ---- back to the stock firmware: the maker's file, recognised by stockimage.js, written by the same writer ----
-  const STOCK_ASK = 'Write the stock firmware to the radio? It replaces OpenPMR. The radio checks the whole file, then ' +
+  const STOCK_CONFIRM = 'The radio asks on its own screen: press \u25B6 on it for yes within 30 seconds. Any other key, or no ' +
+    'answer, means no, and nothing changes.';
+  const STOCK_ASK = 'Write the stock firmware to the radio? It replaces OpenPMR, and OpenPMR\'s channels, settings and keys ' +
+    'on the radio are erased: save the ones you want first, with the buttons above. The stock\'s own channels, settings ' +
+    'and calibration stay as they are. The radio asks for a yes on its own screen, checks the whole file, then ' +
     'restarts into the stock firmware. This page can\'t write to the stock firmware, so the way back to OpenPMR is the ' +
     'USB stick (see the install guide).';
   const STOCK_DONE = 'Done. The radio checked the stock firmware and restarted into it. The stock firmware doesn\'t answer ' +
@@ -293,6 +297,13 @@
     }
     updDraw();
   });
+  // what the erase takes, saved with the same buttons as on the Channels and Settings pages
+  for (const [id, from, where] of [['upd-stock-ch', 'ch-backup', 'Channels'], ['upd-stock-set', 'set-backup', 'Settings']])
+    $(id).addEventListener('click', () => {
+      const b = $(from);
+      if (b.disabled) { $('upd-stock-why').textContent = 'The page hasn\'t read them from the radio yet: open ' + where + ', let it read, then come back.'; return; }
+      b.click();
+    });
   $('upd-stock-write').addEventListener('click', () => {
     const s = stockFw;
     if (!s || !window.confirm(STOCK_ASK)) return;

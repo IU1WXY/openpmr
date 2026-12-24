@@ -1686,7 +1686,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     </div>
     <details id="upd-stock">
       <summary>Go back to the stock firmware</summary>
-      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model. Back up first (step 1): that backup is OpenPMR as it is now. A file that reaches past sector 9, such as the PMR-171 V3.7.7 file, can't be written this way: use the USB stick. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model: for the PMR-171, V3.7.2, V3.7.6 and V3.7.7. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p class="hint">What goes: the channels, settings and keys you saved in OpenPMR are erased from the radio. What stays: the stock's own channels, settings and calibration, as they were. The backup in step 1 is OpenPMR's firmware, not your channels, so save those to files first if you want them again. Crypt keys aren't in either file: note them yourself.</p>
+      <p class="row"><button id="upd-stock-ch" type="button">Save my channels</button> <button id="upd-stock-set" type="button">Save my settings</button></p>
+      <p class="hint">The radio then asks on its own screen, and only a yes there starts it. Keep the cable in and the battery charged until it's done. If it's cut off part-way, connect again and press "Continue the update". If the radio won't start, the USB stick with the same file brings it back.</p>
       <p><input id="upd-stock-file" type="file" accept=".bin"></p>
       <p id="upd-stock-why" role="status" aria-live="polite"></p>
       <p><button id="upd-stock-write" type="button" disabled>Write the stock firmware</button></p>
