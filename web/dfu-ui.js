@@ -271,11 +271,6 @@
   // ---- back to the stock firmware: the maker's file, recognised by stockimage.js, written by the same writer ----
   const STOCK_CONFIRM = 'The radio asks on its own screen: press \u25B6 on it for yes within 30 seconds. Any other key, or no ' +
     'answer, means no, and nothing changes.';
-  const STOCK_ASK = 'Write the stock firmware to the radio? It replaces OpenPMR, and OpenPMR\'s channels, settings and keys ' +
-    'on the radio are erased: save the ones you want first, with the buttons above. The stock\'s own channels, settings ' +
-    'and calibration stay as they are. The radio asks for a yes on its own screen, checks the whole file, then ' +
-    'restarts into the stock firmware. This page can\'t write to the stock firmware, so the way back to OpenPMR is the ' +
-    'USB stick (see the install guide).';
   const STOCK_DONE = 'Done. The radio checked the stock firmware and restarted into it. The stock firmware doesn\'t answer ' +
     'this page, so the page closed the link and leaves the port alone until you press Connect. OpenPMR never writes the ' +
     'flash sector where the stock keeps its channels and settings (an ST-Link install may have).';
@@ -286,6 +281,7 @@
       !(stockFw && stockFw.ok) ? 'Pick the stock firmware file first.' : !upd.backupId ? 'Back up the radio first.' :
       upd.waiting() ? 'Finish the update that is waiting first.' : '';
     b.disabled = updBusy || !!why || updStep !== 'write'; b.title = why;
+    $('upd-stock-erase').disabled = updBusy;
   }
   $('upd-stock-file').addEventListener('change', async ev => {
     const f = ev.target.files && ev.target.files[0];
@@ -297,7 +293,7 @@
     }
     updDraw();
   });
-  // what the erase takes, saved with the same buttons as on the Channels and Settings pages
+  // what the tick erases, saved with the same buttons as on the Channels and Settings pages
   for (const [id, from, where] of [['upd-stock-ch', 'ch-backup', 'Channels'], ['upd-stock-set', 'set-backup', 'Settings']])
     $(id).addEventListener('click', () => {
       const b = $(from);
@@ -305,9 +301,9 @@
       b.click();
     });
   $('upd-stock-write').addEventListener('click', () => {
-    const s = stockFw;
-    if (!s || !window.confirm(STOCK_ASK)) return;
-    updRun(() => updWrite(() => upd.write(s.image, onStep, { model: s.model, variant: s.variant, release: s.name, stock: true })));
+    const s = stockFw, erase = $('upd-stock-erase').checked;
+    if (!s || !window.confirm(S.stockAsk(s.image, erase, S.storeHere(session)))) return;
+    updRun(() => updWrite(() => upd.write(s.image, onStep, { model: s.model, variant: s.variant, release: s.name, stock: true, erase })));
   });
 
   $('dfu-start').addEventListener('click', async () => {

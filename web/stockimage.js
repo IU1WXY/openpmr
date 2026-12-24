@@ -5,8 +5,8 @@
  * (FW-NEW.bin, raw from 0x08020000), a copy of sectors 1-9 (1,179,648 bytes) and a whole 2 MB flash read (the
  * ST-Link's), cut to sectors 1-9. Of the maker's files measured, PMR-171 V3.7.6, the stick file of an early unit,
  * TBR-119 and Q900 end in sector 9 and fit the writer's sectors 1-9; PMR-171 V3.7.7 (1,369,200 bytes) reaches sector
- * 11, which stock mode allows (stockEnd, the writer's layout row): the radio erases OpenPMR's store (12-13) once it
- * has checked the file's size and SHA-256 against its own list, and its writer writes 1-11. match() is asked by every write
+ * 11, which stock mode allows (stockEnd, the writer's layout row): the radio checks the file's size and SHA-256 against
+ * its own list, and its writer writes 1-11. OpenPMR's store (12-13) is erased only when the person asks for that. match() is asked by every write
  * path (serial-update.js, dfu-flow.js, dfu-ui.js's own file), so a listed stock image goes only through the stock path. */
 (function (root) {
   'use strict';
