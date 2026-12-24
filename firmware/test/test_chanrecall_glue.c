@@ -33,6 +33,7 @@ enum { BAND_MODE_80, BAND_MODE_60, BAND_MODE_40, BAND_MODE_20, BAND_MODE_10, BAN
 #define DigitalMode_RTTY 1
 #define FILTER_MODE_MAX 4
 #define FILTER_PATH_MEM_MAX 5
+#define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
 #define PMR171_POWER_STEPS 25
 typedef int power_level_t;
@@ -41,8 +42,9 @@ static const BandInfo b60 = { BAND_MODE_60 }, b20 = { BAND_MODE_20 }, b10 = { BA
 static struct { uint8_t dmod_mode, cw_lsb, digi_lsb, digital_mode, lsb_usb_auto_select, iq_freq_mode;
                 uint32_t demod_mode_disable, flags1, flags2; const BandInfo *band; int power_level;
                 uint8_t ptt_req, txrx_mode, fm_sql_threshold;
+                uint32_t tune_freq, tune_freq_req; int32_t rit_value;
                 uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } ts;
-static struct { uint32_t tune_new; } df;
+static struct { uint32_t tune_new, tune_old; } df;
 static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;
 static uint8_t digi_pick;                     /* the stubbed DigiStart's plain DIGI pick (sb-digi) */
 static struct chanui cui;
@@ -77,6 +79,19 @@ static void Pmr171ModeKey_NotPick(uint16_t ch) { (void)ch; }
 __attribute__((unused)) static void Pmr171ModeKey_OwnSave(void) { }
 __attribute__((unused)) static void Pmr171ModeKey_OwnBack(void) { }
 static void Pmr171ModeKey_DigiStart(void) { if (ts.digital_mode == DigitalMode_None) ts.digi_lsb = digi_pick; }
+
+static int32_t RadioManagement_GetCWDialOffset(void) { return 700; }
+static int32_t AudioDriver_GetTranslateFreq(void) { return ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF ? 0 : -12000; }
+static bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t m) { (void)d; (void)m; return false; }
+uint32_t RadioManagement_Dial2TuneFrequency(const uint32_t dial_freq, uint8_t txrx_mode);   /* the real one, cut out too */
+/* the main loop's STATE_UPDATE_FREQUENCY (ui_driver.c) and what RadioManagement_ChangeFrequency tunes */
+static void main_loop(void)
+{
+    if (df.tune_old != df.tune_new || ts.tune_freq != ts.tune_freq_req) {
+        ts.tune_freq = ts.tune_freq_req = RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX);
+        df.tune_old = df.tune_new;
+    }
+}
 
 #include RM_FNS
 #include CHUI_FNS
@@ -157,6 +172,20 @@ int main(void)
         scan_own_save(); sc_mem = 1;
         scan_retune(af[k], rec[af[k]].rx_mode, rec[af[k]].rx_hz);
         CHECK(ts.dmod_mode == af_mode[k] && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_DEFAULT);
+    }
+    /* scan-same-freq (review-339-4 low 1): the look at a channel on the frequency already tuned, translation off before:
+     * the oscillator follows, for FM, AM and CW; and back on the band scan's own mode it stays right */
+    static const uint16_t same[3] = { 3, 7, 4 };
+    for (unsigned k = 0; k < 3u; k++) {
+        const uint32_t hz = rec[same[k]].rx_hz;
+        ts.iq_freq_mode = FREQ_IQ_CONV_MODE_OFF;
+        dial(hz, DEMOD_USB, 0, 0, &b20); df.tune_old = 0; main_loop();
+        CHECK(ts.tune_freq == hz);
+        scan_own_save(); sc_mem = 1;
+        scan_retune(same[k], rec[same[k]].rx_mode, hz); main_loop();
+        CHECK(df.tune_new == hz && ts.tune_freq == hz - 12000u + (same[k] == 4 ? 700u : 0u));
+        scan_retune(1, rec[1].rx_mode, rec[1].rx_hz); main_loop();
+        CHECK(ts.dmod_mode == DEMOD_USB && ts.tune_freq == 14200000u - 12000u);
     }
     ts.iq_freq_mode = 1; vfo_own.iq = 1;
 

@@ -40,7 +40,7 @@ rigctl -m 2 -r 127.0.0.1:4532 f m l STRENGTH
 
 ## Who can reach it
 
-The server listens on 127.0.0.1 only, so other machines can't reach it unless someone sets up a forward. It has no password, as Hamlib's own rigctld: while it's on, any program, and any other user signed in to this computer, can tune the radio and key it. Turn it off when no program needs it. A connection that starts like a web request (an HTTP request line or header) is closed before any command runs, so a web page can't drive it. At most 16 programs connect at once.
+The server listens on 127.0.0.1 only, so other machines can't reach it unless someone sets up a forward. It has no password, as Hamlib's own rigctld: while it's on, any program, and any other user signed in to this computer, can tune the radio and key it. Turn it off when no program needs it. A connection that starts like a web request (an HTTP request line or header) is closed before any command runs, so a web page can't drive it. So is one that sends a byte that is not plain text (a control byte other than CR, LF and tab, or one past ASCII), before that line runs. At most 16 programs connect at once.
 
 ## What it maps
 

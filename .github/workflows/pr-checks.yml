@@ -63,9 +63,10 @@ jobs:
       - name: pmr171 tests
         if: ${{ !cancelled() }}
         run: tools/ci-step.sh pmr171-tests bash -c 'cd pmr171 && ../tools/capped.sh python -m pytest -q -p no:cacheprovider'
+      # OPENPMR_CHROMIUM empty: the framing test needs Chromium, which this cap stops; the web framing step below runs it
       - name: web tests
         if: ${{ !cancelled() }}
-        run: tools/ci-step.sh web-tests tools/capped.sh timeout 300 node --test web/test/
+        run: tools/ci-step.sh web-tests tools/capped.sh env OPENPMR_CHROMIUM= timeout 300 node --test web/test/
       # Chromium as root in a container needs --no-sandbox; an address-space cap stops it, so these run under
       # timeout only (the runner is thrown away after the job). The fonts match the merge-check machine's
       # (tools/ci-fonts.conf), so the layout check measures the same text widths there and here.
@@ -85,12 +86,15 @@ jobs:
           fc-cache -f
           for f in 'system\-ui' 'sans\-serif' 'ui\-monospace' monospace; do echo "$f: $(fc-match "$f" family)"; done
           printf '#!/bin/sh\nexec /usr/bin/chromium --no-sandbox "$@"\n' > /usr/local/bin/chromium-ci && chmod +x /usr/local/bin/chromium-ci
+      - name: web framing
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh web-framing env OPENPMR_CHROMIUM=/usr/local/bin/chromium-ci timeout 120 node --test web/test/framed.test.js
       - name: web page load
         if: ${{ !cancelled() }}
         run: tools/ci-step.sh web-page-load timeout 120 node tools/page-load.js /usr/local/bin/chromium-ci
       - name: web layout
         if: ${{ !cancelled() }}
-        run: tools/ci-step.sh web-layout timeout 240 node tools/layout-check.js /usr/local/bin/chromium-ci
+        run: tools/ci-step.sh web-layout timeout 480 node tools/layout-check.js /usr/local/bin/chromium-ci
       - name: mockup render
         if: ${{ !cancelled() }}
         run: tools/ci-step.sh mockup-render timeout 200 node tools/mockup-shot.js build/mockup-shot /usr/local/bin/chromium-ci

@@ -178,6 +178,8 @@ static void k_reset(void)
     k.tx_hz = 14074000u;
 }
 
+static int bt_yes(void) { return 1; }          /* bt-cat-ask: the owner allowed the Bluetooth connection */
+
 static void t_echo(void)
 {
     k_reset();
@@ -306,7 +308,14 @@ static void t_badcrc_port(void)
     /* each reply goes out on its own frame's interface */
     CHECK(send1(CAT_IF_USB, CAT_MODEL_INFO, NULL, 0) == 1 && sent_if == CAT_IF_USB);
     CHECK(send1(CAT_IF_RS232, CAT_MODEL_INFO, NULL, 0) == 1 && sent_if == CAT_IF_RS232);
+    CHECK(send1(CAT_IF_BT, CAT_SPK_VOL, D(3)) == 0);   /* bt-cat-ask: a set from Bluetooth needs the owner's allow (test_btcat) */
+    CHECK(send1(CAT_IF_BLE, CAT_SPK_VOL, D(3)) == 0);
+    const struct cat_radio_ops *const was = kc.ops;
+    struct cat_radio_ops allowed = *was;
+    allowed.bt_allowed = bt_yes;
+    kc.ops = &allowed;
     CHECK(send1(CAT_IF_BT, CAT_SPK_VOL, D(3)) == 1 && sent_if == CAT_IF_BT && is_echo());
+    kc.ops = was;
     CHECK(send1(CAT_IF_USB, CAT_STATUS, NULL, 0) == 1 && sent_if == CAT_IF_USB);
 }
 
@@ -343,6 +352,11 @@ static void t_channel_refused(void)
     const int refused_replies = send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32);
     be_refuse = 0;
     CHECK(refused_replies == 0);
+    /* a number past 999 is refused with no reply, never written over channel 999 (bt-cat-ask) */
+    CHECK(chan_write_wire(CHAN_COUNT, w) == -1 && chan_write_wire(0xFFFF, w) == -1 && !memcmp(&store_cell, &was, sizeof was));
+    w[0] = CHAN_COUNT >> 8; w[1] = CHAN_COUNT & 0xFF;
+    CHECK(send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32) == 0 && !memcmp(&store_cell, &was, sizeof was));
+    w[0] = 0; w[1] = 42;
     CHECK(send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32) == 1 && is_echo());
 }
 

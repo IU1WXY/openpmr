@@ -39,7 +39,7 @@ static void NVIC_SystemReset(void) { cleared_first = cleared; resets++; }
 static bool tx_busy(void) { return keyed; }
 static int Pmr171TxSwitch_Keyed(void) { return keyed; }
 static int Pmr171Update_Up(void) { return asking; }
-static int Pmr171Oproto_InControl(int port) { (void)port; return control; }
+static int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && control; }   /* as the real one */
 static void Pmr171UiApps_Restore(void) { restores++; }
 static int Pmr171ChanUi_Waiting(void) { return waiting; }   /* a frequency change on a channel, until its tick */
 typedef struct { bool on; } sws_t;
