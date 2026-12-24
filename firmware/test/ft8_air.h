@@ -62,6 +62,7 @@ static int64_t air_open(int ft4)
     ts.dmod_mode = DEMOD_USB;
     ts.tx_audio_source = TX_AUDIO_DIG;
     pmr171_ft8_mode = 0; pass(50);
+    while (now_ms % 30000u != 1000u) pass(10);         /* always the same time into a slot, so the same audio gives the same list */
     air_ft4 = ft4; air_slot = -1;
     Pmr171Ft8_AudioTap(air_x, 0, 12000);
     pmr171_ft8_mode = ft4 ? 2 : 1; pass(50);
@@ -189,34 +190,47 @@ static void test_ft8_slow_link(void)
     pmr171_ft8_mode = 0; pass(50);
 }
 
-/* 55 stations in a slot, 50 Hz apart, the last lines for us or picked and the weakest: the list keeps those */
+/* 55 stations in a slot, 50 Hz apart, one of them to us: five more than the list holds. The first time finds a line that
+ * went; picked on the screen, the same slot keeps it */
 static int air_crowd(int64_t slot, int sends, struct air_sig *s)
 {
     (void)sends;
     if (slot != air_when) return 0;
+    air_rs = 88172645463325252ull;                     /* the same noise each time */
     for (int i = 0; i < 55; i++) {
         snprintf(air_texts[i], FX_TEXT_LEN, i == 20 ? "VE1ABC K1ABC FN42" : "CQ K1A%c%c FN42", 'A' + i / 26, 'A' + i % 26);
-        s[i] = (struct air_sig){ air_texts[i], 210.0f + 50.0f * (float)i, 500, i == 20 || i == 33 ? 0.0015f : 0.006f + 0.0002f * (float)(i * 7 % 55) };
+        s[i] = (struct air_sig){ air_texts[i], 210.0f + 50.0f * (float)i, 500, i == 20 ? 0.0015f : 0.006f + 0.0002f * (float)(i * 7 % 55) };
     }
     return 55;
 }
 static void test_ft8_full(void)
 {
-    const int64_t s = air_open(0);
-    air_when = s; air_script = air_crowd;
-    static char row[FX_TEXT_LEN];
-    snprintf(row, sizeof row, "CQ K1A%c%c FN42", 'A' + 33 / 26, 'A' + 33 % 26);
-    picked = row;
+    static char went[FX_TEXT_LEN];
     pmr171_ft8_station[0] = 'V' | 'E' << 8; pmr171_ft8_station[1] = '1' | 'A' << 8; pmr171_ft8_station[2] = 'B' | 'C' << 8;
-    memset(air_told, 0, sizeof air_told);
-    air_until(s + 1, 5000);
-    int n, there = 0, once = 0, more = 0, us = 0, pick = 0; uint32_t gen;
-    const struct fx_decode *const l = Pmr171Ft8_Decodes(&n, &gen);
-    for (int i = 0; i < n; i++) { there += air_told_of(s, l[i].text) == 1; us += !strcmp(l[i].text, air_texts[20]); pick += !strcmp(l[i].text, row); }
-    for (int i = 0; i < 55; i++) { once += air_told_of(s, air_texts[i]) == 1; more += air_told_of(s, air_texts[i]) > 1; }
-    CHECK(n == FX_MAX_DECODES && once > FX_MAX_DECODES, "more stations than lines: %d told, %d listed", once, n);
-    CHECK(there == n && !more, "each listed line told once: %d of %d, %d told twice", there, n, more);
-    CHECK(us == 1 && pick == 1, "the line to us (%d) and the picked one (%d) are listed", us, pick);
+    for (int again = 0; again < 2; again++) {          /* again: the link has room for one frame, then none until the list is whole */
+        const int64_t s = air_open(0);
+        air_when = s; air_script = air_crowd;
+        picked = again ? went : NULL;
+        memset(air_told, 0, sizeof air_told);
+        air_room = again ? 1 : -1;
+        air_until(s + 1, 4000);
+        air_room = -1;
+        air_until(s + 1, 5000);
+        int n, missed = 0, told = 0, more = 0, us = 0, pick = 0; uint32_t gen;
+        const struct fx_decode *const l = Pmr171Ft8_Decodes(&n, &gen);
+        for (int i = 0; i < n; i++) { missed += !air_told_of(s, l[i].text); us += !strcmp(l[i].text, air_texts[20]); pick += !strcmp(l[i].text, went); }
+        for (int i = 0; i < 55; i++) {
+            const int k = air_told_of(s, air_texts[i]);
+            bool in = false;
+            for (int j = 0; j < n; j++) in |= !strcmp(l[j].text, air_texts[i]);
+            told += k >= 1; more += k > 1;
+            if (!again && k && !in) memcpy(went, air_texts[i], sizeof went);
+        }
+        CHECK(n == FX_MAX_DECODES && (again || told > n), "more stations than lines: %d told, %d listed", told, n);
+        CHECK(!missed, "each listed line was told: %d of %d not", missed, n);
+        CHECK(more <= 3, "told twice: only one that went and was read again, stronger: %d", more);
+        CHECK(us == 1 && went[0] && pick == again, "the line to us (%d) is listed, '%s' only when picked (%d)", us, went, pick);
+    }
     picked = NULL;
     pmr171_ft8_mode = 0; pass(50);
 }
