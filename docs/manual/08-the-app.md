@@ -79,6 +79,10 @@ Keys in the web page: Space held transmits; the up and down arrows tune one step
 
 The transmit button names what is sending and is its one stop: Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms the stop; when it doesn't within 3 s, the page says the stop was not confirmed. Olivia, RTTY and PSK stay on the button until the radio stops keying their text. The CW stop clears the radio's keyer with or without control. <!-- TX -->
 
+Not released yet: when something this page didn't start has the radio transmitting, the button says "Keyed elsewhere. Stop". Its Stop ends an A-CALL slot while it calls, an APRS packet, VOX, and text another program or link is sending. VOX then stays locked until you turn it off and on again. It can't end the radio's own PTT, a CW beacon that wasn't started from the app, or A-CALL in its pause between two calls. If the radio stays keyed, the page says "Still keyed: stop it at the radio": stop it there. <!-- TX -->
+
+Not released yet: every Stop, Esc too, also switches off the APRS beacon's setting and JS8's automatic replies, so neither transmits by itself afterwards. The page says so when the beacon was on. Turn the beacon on again in Settings when you want it. Without control the page can't switch the beacon off, and says that it is still on. A Stop also works on a send the radio took more than a second to answer. <!-- TX -->
+
 Gap: which pages were checked on a real radio, beyond connecting, control, settings read and the update, is not in the sources.
 
 <!-- source: web/README.md, web/index.html, docs/tester-guide.md, docs/public/release-notes-test11.md, README.md -->

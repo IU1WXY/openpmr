@@ -1,16 +1,31 @@
 # Changelog
 
-## 1.0-beta1-test.13 - 2026-12-24
+## Not released yet
 
-The twelfth firmware build for testers, not a release: test.12 was the Linux app alone. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test13.md) first: low steps can give more power than in test.11, and going back to test.11 starts it from its defaults. Most of what is new in the app needs this build's app, not test.12's.
+Changes since test.13. Where a line doesn't say it was tried on the radio, no radio test is recorded here.
 
-Changes since test.11. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only.
+### Transmit and protection
 
-### Keys and knob
+- The app's Stop (the transmit button while something sends, or Esc) now also ends most of what the app didn't start itself: an A-CALL slot while it calls, an APRS packet, VOX, and text another program or link has the radio sending. The button then says "Keyed elsewhere. Stop". Before, it said to stop it at the radio. After a Stop, VOX stays locked until you turn VOX off and on again. A Stop can't end the radio's own PTT, a CW beacon that wasn't started from the app, or A-CALL in its pause between two calls. If the radio stays keyed, the app says "Still keyed: stop it at the radio". <!-- TX -->
+- A Stop in the app switches the APRS beacon's setting off, as it already did JS8's automatic replies, so neither transmits by itself afterwards. The app says so when the beacon was on. Without control the app can't switch it off, and says that it is still on. <!-- TX -->
+- Stop works on a send the radio took more than a second to answer. Before, the app took such a send as failed, and its Stop did nothing if the radio then sent it. <!-- TX -->
+- Olivia: after Send, Stop and Send again on a slow link, the radio could send the second text while the app's Stop did nothing. The button now stays its stop, through the last two blocks as well. <!-- TX -->
+- NBEMS: a Stop while the radio sends the last characters of a form is sent. Before, the app said "Stop sent" and sent nothing. <!-- TX -->
+- A Stop also cancels, while they still wait in the app: VOX, KISS TNC or PTT by USB RTS being turned on, a beacon being turned on, an A-CALL key, and the rows of a settings restore that would let the radio transmit by itself. <!-- TX -->
+- CW: the button lets go when the link or control is lost, and sending again right after a Stop no longer brings a false "not confirmed". <!-- TX -->
+- JS8's automatic replies go off in the radio when the link that turned them on loses control, gives it back or closes, and the app says so. <!-- TX -->
 
-- Holding A/B (copy VFO) no longer stops the main loop for 3 s, and the copy is refused while keyed or tuning. Not tried on the radio.
+### The app
+
+- Tune and Stop in the tuner section: Tune does what holding TUNE on the radio does, so it transmits unless a stored match fits. Stop, Esc and the transmit button end any tune, and leaving the page ends a tune it started. When the radio refuses, the app says why. <!-- TX -->
+- VFO controls in the frequency box: A/B, A=B, Split, RIT and XIT (up to 1200 Hz each way). A/B and SPLIT on the app's front panel work too. <!-- TX -->
+- A Scan section: scan as the radio's keys do, this band or the channels, up or down, with Skip and Stop.
+- Listen in the app: the radio's receive audio over the USB cable, with the app's own volume and mute. It pauses while the app backs up the radio's flash, and says so.
+- When another program shares the app's link to the radio, what it sends, tunes or keys ends when it leaves or loses its turn. Any program may stop a send, a tune or a scan. <!-- TX -->
+- The app and `pmr171 fw update` ask before they write an older OpenPMR build over the new settings store (below).
 
 ### Settings, key slots and channels
+
 - They now live together in flash sectors 12-13. The first start of this build moves them in once: the settings and key slots from sectors 10-11, which it only reads, and the channels from our older channel store or, on a radio coming from stock, from the stock's sector 14. Sectors 14 and 15 and the serial EEPROM are never written.
 - Going back to stock: use the stock release's own `FW-NEW.bin`. The stock firmware doesn't touch sectors 12-13, so your OpenPMR settings, key slots and channels are still there when you update to OpenPMR again. Channels you change on the stock firmware in between are not brought in: the import from the stock runs only while 12-13 hold no OpenPMR store.
 - Going back to an OpenPMR build from before this one, then updating again, changes settings with no message on the radio. The older build starts from the settings in 10-11 as they were at this build's first start, so a TX lock set since is gone, and it opens the channels read only. When you update again, this build carries on from its own copy, so whatever you changed on the older build is dropped. Check the TX lock and your settings after each step. The app and `pmr171 fw update` say this and ask before they write an older build over the new store; an update from a USB stick can't ask.
@@ -21,6 +36,16 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 - "SAVE LOST: OLDER VALUE USED" at start, once: a change saved earlier failed its check in flash, so the value from before that change is used. TX stays on. When exactly one setting was lost and one row in SET holds it, a second line gives the row's name. It names nothing when the lost entry is one of the switch groups that share an id, or when more than one entry was lost, and a damaged id can point at the wrong row: check your TX lock, power limit and other settings either way, and set again what is wrong.
 - A save that fills the store copies it into the other sector, about 1 to 4 s by our estimate (not measured yet). It runs at a start when little room is left, or in receive after 30 seconds without a key, a transmission or a change; the radio pauses for it and says so.
 - A key slot you clear or change keeps its old bytes readable in flash for a while (`docs/install.md`).
+
+## 1.0-beta1-test.13 - 2026-12-24
+
+The twelfth firmware build for testers, not a release: test.12 was the Linux app alone. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test13.md) first: low steps can give more power than in test.11, and going back to test.11 starts it from its defaults. Most of what is new in the app needs this build's app, not test.12's.
+
+Changes since test.11. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only.
+
+### Keys and knob
+
+- Holding A/B (copy VFO) no longer stops the main loop for 3 s, and the copy is refused while keyed or tuning. Not tried on the radio.
 
 ### Transmit and protection
 
@@ -128,7 +153,7 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 
 ### The app
 
-- Stop for FT8 and FT4 goes out at once, as the other stops do. Before, it waited for the answers to the commands sent before it, up to a second each. Stop also cancels every send that is still waiting behind other commands in the app, in every mode the app sends: before, such a send could go out after the Stop. The transmit button is a stop as soon as you press send, while the app waits for the radio's answer (up to a second). Tested on a computer. <!-- TX -->
+- Stop for FT8 and FT4 goes out at once, as the other stops do. Before, it waited for the answers to the commands sent before it, up to a second each. Stop also cancels every send that is still waiting behind other commands in the app, in every mode the app sends: before, such a send could go out after the Stop. The transmit button is a stop from the moment you press send, not only once the radio answers. Tested on a computer. <!-- TX -->
 - The app doesn't run inside another site's page. It opens no port there and shows a link to open it by itself. Tested in Chromium on a computer.
 - Importing a large ADIF log takes time in step with its size, where a long one used to freeze the page. A file over 20 MB (about 70,000 QSOs) is refused with a message: export it in parts. Tested on a computer.
 - When the link to the app loses bytes, a command that still arrives whole is done exactly as it was sent or answered as busy, and a stop among those runs at once. On a good link a stop sent behind other commands waits its turn: the radio takes up to eight commands in each pass of its main loop. A Crypt key is reported as stored only after the radio has read it back, and it no longer stays in the radio's receive buffers. Tested on a computer. <!-- TX -->
