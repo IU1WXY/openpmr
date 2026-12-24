@@ -190,6 +190,7 @@ static void under_floor(void)
             CHECK(tune_w(level_for(dial), &w) < 1.1f && w < 2.01f);
             held = 0;
             CHECK(key_w(&w) < 1.1f);                               /* a protection's lower step keeps the set watts */
+            CHECK(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w) < 1.1f);  /* in a TUNE as the TX power too */
             stepped = 0;
             CHECK(pmr171_pwr_w == 10u);                            /* the set figure is kept */
             /* over the lowest nothing is raised: 8 W runs at 8 W, a tune at the lower of it and its own step */
