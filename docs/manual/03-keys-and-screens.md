@@ -94,7 +94,7 @@ From the stock firmware's layout, and what OpenPMR adds:
 
 - The spectrum and waterfall, drawn by OpenPMR's own code. The filter's passband shows on the scope.
 - VFO A and B, the mode, the S-meter, and the one meter on the VFO line's right, chosen by the Power key: S units, dBm or supply volts.
-- A red power bar while you transmit, 0 to 25 W. Its reading is far too low until you set the Power meter scale (chapter 5). <!-- TX -->
+- A red power bar while you transmit, 0 to 25 W. Its reading comes from a curve measured on one PMR-171, so yours may differ (chapter 5). <!-- TX -->
 - The battery voltage, coloured by level. The clock, with seconds if you've turned them on (Settings › Position and time).
 - The T icon for the radio's own tuner: grey when off, white when on, green when matched, grey again when a tune failed. <!-- TX -->
 - A TX mark, and the reason when a key-up is refused (chapter 6). <!-- TX -->

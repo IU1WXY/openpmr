@@ -28,7 +28,7 @@ The numbers for the supply limits are the stock firmware's, read from its code. 
 
 The watt protection's two lines, with the readings: "WATT PROTECTION: 27.3 W > 20 W", then "TX OFF: LOWER PWR OR RAISE LIMIT". The number is an example. On VHF and UHF a reading that isn't known passes for the first 5 s at the lowest step, with the SWR trip live, then trips ("WATT READING NOT KNOWN", "V/UHF: LOWEST STEP ONLY"). VHF and UHF key-ups are refused today, so this is built, not seen.
 
-The radio's own power reading is far low until you set the Power meter scale ([chapter 5](05-transmitting.md)), but the watt protection and the SWR trip don't wait for it. The watt limit takes the larger of the shown watts and 14.12 times the unscaled reading, so it works at 100 %. The scale never changes the SWR. <!-- TX -->
+The radio's own power reading comes from a curve measured on one PMR-171, so yours may differ ([chapter 5](05-transmitting.md)). The watt protection and the SWR trip don't depend on it alone: the watt limit takes the larger of the shown watts and 14.12 times the stock's own reading, so it works with the scale at 100 %. The scale never changes the SWR. <!-- TX -->
 
 Every protection trip ends an A-CALL run (a refused key-up and the TX timer end one too), and each trip tells the app's links the moment it happens: PTT off, with the trip's reason code, even when the same reason was told a moment before (merged since test.11, tested on a computer; pull requests #154 and #157). These are built and tested on a computer. On 16 Dec 2026, on a build after test.11, the SWR trip acted quickly on 60 m at an SWR of 4 by an outside meter. <!-- TX -->
 

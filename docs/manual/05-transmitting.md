@@ -52,18 +52,18 @@ New in test.13: a per-unit power table that turns a figure in watts into a drive
 
 ## Power meter scale
 
-On 15 Dec 2026, FM on 40 m at step 25 put 23 to 25 W into an antenna by an outside meter while the radio's own meter read about 1 W. The radio's meter reads far low. The watt limit does not wait for the scale: it takes the larger of the shown watts and 14.12 times the unscaled reading (the stock firmware's own factor), so at 100 % it already acts near the limit you set, even though the shown watts stay low. A scale set too high can make it act sooner, never later (`firmware/meters/meters.h`, `METERS_LIMIT_X100`; the code notes that the factor has not been measured on the PMR-171). A tester reported that on 40 m a 21 W limit tripped at about 22 W. The scale never changes the SWR, so it doesn't change the SWR trip. What it fixes is the radio's own power reading. <!-- TX -->
+The watts the radio shows come from a curve measured on one PMR-171, where they were within -5 to +6 % of an outside meter from 1 W up, on nine bands. It isn't checked on a second radio, so yours may differ. In test.11 the reading was far too low: 23 to 25 W on an outside meter showed as about 1 W. A scale you set for test.11 isn't kept, because it would multiply the new curve. The watt limit takes the larger of the shown watts and 14.12 times the stock's own reading (the stock firmware's own factor), so a scale set too high can make it act sooner, never later (`firmware/meters/meters.h`, `METERS_LIMIT_X100`). The scale never changes the SWR, so it doesn't change the SWR trip. <!-- TX -->
 
-Power meter scale (Settings › Transmit) runs 50 to 5000 % and starts at 100. It scales the forward and reflected power the radio shows, and the shown watts the watt limit also reads. The SWR is the same at any scale. To set it, you need an outside wattmeter between the radio and the antenna:
+Power meter scale (Settings › Transmit) runs 50 to 5000 % and starts at 100. It is a trim on that curve: leave it at 100 unless an outside meter tells you otherwise. It scales the power the radio shows, and the shown watts the watt limit also reads. To set it, you need an outside wattmeter between the radio and the antenna:
 
 1. On 40 m, in FM, with TX lock off and Low power on (Settings › Transmit), key up for 3 s at steps 5, 10, 15 and 25. Note the outside watts and the radio's reading each time.
 2. Divide the outside watts by the radio's reading at each step.
-3. If the four agree within 10 %, set Power meter scale to their mean times 100, to the nearest 10. 23 W against 1.0 W gives 2300.
+3. If the four agree within 10 %, set Power meter scale to their mean times 100, to the nearest 10. 11.0 W against 10.0 W gives 110.
 4. If they don't agree, leave it at 100 and report the pairs.
 
 Don't go above what your antenna and your meter are rated for. <!-- TX -->
 
-On test.11 a high scale has a side effect: it also lowers the floors under which the radio treats its readings as noise, so at low steps noise can read as a high SWR and trip the SWR protection, even into a good load. test.13 fixes it (pull request #30), built, not seen on a radio. <!-- TX -->
+On test.11 a high scale had a side effect: it also lowered the floors under which the radio treats its readings as noise, so at low steps noise can read as a high SWR and trip the SWR protection, even into a good load. test.13 fixes it (pull request #30), built, not seen on a radio. <!-- TX -->
 
 Known: the radio's SWR reads high into a good load, and on test.11 it showed none where an outside tuner's meter read 1.9. The scale doesn't change SWR. Don't rely on the radio's SWR trip yet. In test.11, CW gave about 10 W where FM gave 23 to 25 W at the same step; test.13's CW has about the same power as FM (pull request #130). <!-- TX -->
 
