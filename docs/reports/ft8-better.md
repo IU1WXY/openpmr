@@ -1,6 +1,6 @@
 # FT8 and FT4 receive: a decoder of our own, as near WSJT-X as the radio can take
 
-23 Dec 2026. Branch `ft8-better`, from `master` at `4d5ba482d`, with `dec-cmp-weak` merged in for its harness. Code at `57f028cf7` (the FT8 and FT4 rows were run on `8c4549fb6`; the last commit changes only FT4's later passes, and FT4's strong-neighbour, crowded and noise runs were done again on it, its steady and fading ones were not). Measured on a PC with made-up signals and the radio's own code (level stage, 256 KiB arena); nothing here has been on a radio yet.
+23 Dec 2026, and after its review 24 Dec 2026. Branch `ft8-better`, from `master` at `4d5ba482d`, with `dec-cmp-weak` merged in for its harness and `batch-9` (`6034adbf3`) in `1f2cff3fc`. Code at `57f028cf7` (the FT8 and FT4 rows were run on `8c4549fb6`; the last commit changes only FT4's later passes, and FT4's strong-neighbour, crowded and noise runs were done again on it, its steady and fading ones were not). Measured on a PC with made-up signals and the radio's own code (level stage, 256 KiB arena); nothing here has been on a radio yet.
 
 ## Against WSJT-X
 Of the wanted frames, decoded. WSJT-X 3 is `jt9 -d 3` as shipped, without a priori decoding. SNR in 2500 Hz. The same audio went to all three; false decodes are shown as +n.
@@ -33,39 +33,47 @@ FT8 steady at -21 dB, of 128, unless said. The first four were measured on early
 | 6. The frame placed again from all its symbols | 50 % point from -20.98 to -22.3 dB | same |
 | 7. Three (FT4: four) symbols read together | taken out again: 30/81/121 with it, 26/82/122 without, at -23/-22/-21 dB; saved 464 B | `c8b0c4fda` |
 
-FT4 has every step, with its own limits.
-
 ## False decodes
 30 minutes of noise: 0 in FT8 (120 slots), 0 in FT4 (240 slots). In the crowded band and all signal runs with the final code: 0 (WSJT-X had 2 in the same runs). FT4 gave one false decode in 240 noise slots before ordered statistics were held to frames with 10 of 16 Costas tones right.
 
 ## What it costs
-- RAM: nothing outside the mode arena but a few bytes in the glue. High water 249,632 B for FT8 and 228,568 B for FT4, of 262,128 (before: 246,068 and 115,516).
-- Flash, bank 1: +9,814 B by the ARM compiler, file by file, not linked (17,265 B against 7,451 B linked before). The limit was 10,240 B, and the glue's own few lines are not in the count. The queued build gives the real figure.
-- Time: instructions counted on a PC. A slot takes 791 M (FT8, 40 signals), about 307 M (FT8, 8 signals) and 651 M (FT4, 20 signals); the old decoder took 255 M. The longest step is 1.30 M; the old one's was 2.08 M, which the radio took 8.5 ms for. By that ratio a step is at most 5.3 ms and a main-loop pass at most 9.3 ms (steps start for 4 ms, then the last one ends). The real times on the radio are not known.
+- RAM: nothing outside the mode arena but a few bytes in the glue, and 90 B for the panel's last two lines. High water 249,688 B for FT8 and 228,624 B for FT4, of 262,128 (before: 246,068 and 115,516).
+- Flash, bank 1: +9,814 B by the ARM compiler, file by file, not linked (17,265 B against 7,451 B linked before). The review's changes add 547 B to the decoder, engine, send controller and glue and 198 B to the panel, counted the same way (`-flto` off): **about 120 B over the 10,240 B limit** without the panel's. A linked build gives the real figure; none was made.
+- Time: instructions counted on a PC. A slot takes 791 M (FT8, 40 signals), about 307 M (FT8, 8 signals) and 651 M (FT4, 20 signals); the old decoder took 255 M. The longest step is 1.30 M; the old one's was 2.08 M, which the radio took 8.5 ms for. The 5.3 ms a step and 9.3 ms a pass given here before were estimates from that one ratio, not limits: only `slice_max` read on the radio settles it. Steps start for 1,920,000 cycles (`FT8_SLICE`), which is 4.8 ms at the radio's 400 MHz, not the 4 ms its comment says; left as it is. Which clock the 8.5 ms was worked out with is not known.
 - The decode starts at 13.7 s into an FT8 slot (FT4: 6.0 s) and lists its first pass at once; later passes add lines at the end of the same list. The sequencer gets the new lines only while they are in time to answer. Transmit timing and what is drawn while keyed were not changed.
 
 ## Left out, and why
-- A priori decoding for the calls in a contact (goal 6): not written. About 430 B of the flash limit are left, and the receiver is level with or ahead of WSJT-X without it in nearly all the rows above. It can follow if the linked size leaves room.
+- A priori decoding for the calls in a contact (goal 6): not written. Nothing of the flash limit is left, and the receiver is level with or ahead of WSJT-X without it in nearly all the rows above. It can follow if the linked size leaves room.
 - The candidates of a crowded slot that a slow radio doesn't reach before the kept audio runs out (19.5 s) are dropped; the slot after is not touched.
 
-## Found on the way
-- `weak_gen.c` shaped its FT8 and FT4 pulse sqrt 2 too wide against WSJT-X and ft8_lib (`pi * sqrt(2 / ln 2)`). It is fixed here. The running comparison tables used the old pulse for every decoder, so their FT8 and FT4 rows are not directly comparable with these.
-- The engine's count `lost_subblocks` is now `lost_slots`. `docs/protocol.md` has the list's two-part push.
+## After the review
+Each with a test that failed first; the commit is where the fix is.
+1. `cut()` wrote before the kept audio when the mode opened 0.5 to 1.5 s into a slot: `b >= 0` first (`0f6b137e5`). `test_fxdec` opens FT8 at 600 to 1450 ms and FT4 at 700 to 1400 ms, every 50 ms, plain and under `-fsanitize=address,undefined`. The other block numbers were read one by one (`get`, `keep`, `fxd_start`, `map_right`, `scan_lag`): none slips below 0.
+2. The sequencer hears a slot once (`32367642a`). A late line goes to `fx_run_rx_more`: until our key-up, the sequence stands as if the longer list had come the first time; after it, or in a run started since, nothing changes. FT4 on `master` hears an answer only after its next CQ has started, then goes the same way. Through the radio's own glue, noise in every slot (C a CQ, R a report, 7 RR73):
+
+| Case | FT8, `master` and now | FT4, `master` | FT4, now |
+|---|---|---|---|
+| An answer, then silence | CRRRR | CCRRRR | CRRRR |
+| They send R-10 again | CR77 | CCR77 | CR77 |
+| Only the panel's fifth CQ is answered | CCCCCRRRR | CCCCC, not answered | CCCCCRRRR |
+| R-10 after our third report | CRRR7 | CCRRR7 | CRRR7 |
+
+3. The picked row stays on its text in every order; gone, it keeps its place or the last one, as on `master` (`a8967ca04`).
+4. The review's five mutations are caught, and seven more in the glue and the list (`0f6b137e5`, `32367642a`, `c669f4d73`, `72f09253b`).
+5. A slot given up for the next leaves neither its count nor its place in the push behind; FT4's range is held to 288 columns (`69873d64b`). Found with it: a list cut short by a slow link made the next one start in its middle.
+6. The filter and tone tables lie after the kept audio, past the uncached 96 KB (`ff0c23b7b`).
+7. At 51 lines the decoder used to stop. Now the weakest line goes for a stronger one, never one to us or the picked one, and the panel holds 50, not 48 (`c669f4d73`). A longer list costs 116 B of arena a line and 45 B in the panel; FT8 has 12,440 B free.
+
+The decode is the same: ten cells (68 FT8 and FT4 slots with signals, 60 of noise) give the same lines, byte for byte, before (`1f2cff3fc`) and after (`72f09253b`). Of the wanted frames: FT8 steady -21 dB 122 of 128, fading -17 dB 87 of 96, 40 signals 215 of 240; FT4 steady -17 dB 108 of 130, fading -13 dB 119 of 130, 20 signals 178 of 200; noise 0.
+Also: `weak_gen.c` shaped its pulse sqrt 2 too wide against WSJT-X (`pi * sqrt(2 / ln 2)`), so older comparison tables' FT8 and FT4 rows don't compare with these. `lost_subblocks` is now `lost_slots`.
 
 ## Tests
-On `57f028cf7`: test_ft8 all pass. On `8c4549fb6`: test_send_glue 1178 checks, test_send_glue_rx 15, test_fxrun 133, test_sbflip 62, test_ft2 71, 0 failed. test_ft8 gained: the code alone (300 words, 0 wrong), frames between the grid's places, a frame 16 dB under another, and decode steps beside the next slot. Its `test_search` went with the unit it tested (`fx_search.h`). The ARM syntax check has 0 errors (plain and `rx` on the last commit, `dev` on the one before). The full host suite was not run.
-
-Defaults: 160 candidates a pass, 4 passes, 20 BP iterations, ordered statistics on, 4 ms of steps a main-loop pass. No dependency and no permission changed.
+On `72f09253b`, 0 failed: test_fxdec 773 checks (and under the sanitizers), test_send_glue 1940, its receive-only build 657 and FreeDV build 1958, test_fxrun 170, test_uimodes 603 (twice), test_js8_ui 91, test_sbflip 62, test_ft2 71; test_ft8, test_streams_glue and test_modeset_glue pass. The ARM syntax check has 0 errors (plain, `rx`, `dev`). The full host suite and a firmware build were not run. Defaults: 160 candidates a pass, 4 passes, 20 BP iterations, ordered statistics on, 1,920,000 cycles of steps a main-loop pass. No dependency and no permission changed.
 
 ## What the radio must show
-1. Install the queued build, tune to a busy FT8 frequency, and leave it for 10 slots.
-2. Read `slice_max` over the probe: 10 ms or less (4,800,000 cycles). If it's more, lower `FT8_SLICE`.
-3. Read the engine's counts: `lost_slots` 0 after the 10 slots, FT8 and then FT4.
-4. Time the first lines of a slot: by about 2 s after its end. Not known until then; it depends on how long the main loop's other work is.
-5. Turn the knob and open menus while a decode runs: no worse than before.
-6. Call CQ on a test band only under the owner's transmit rules: the answer to a station heard in the first pass starts on time.
-
-## Next
-1. Read the queued build's flash figure for bank 1; it must be under +10,240 B.
-2. The radio steps above.
-3. A priori decoding for a contact, if the room is there and it is still wanted.
+1. Install a linked build (its bank 1 flash against the +10,240 B limit), tune to a busy FT8 frequency, and leave it for 10 slots.
+2. Read `slice_max` over the probe: 10 ms or less (4,000,000 cycles at 400 MHz). If it's more, lower `FT8_SLICE`.
+3. Read the engine's `lost_slots`: 0 after the 10 slots, FT8 and then FT4. Time a slot's first lines: by about 2 s after its end; it depends on how long the main loop's other work is.
+4. Turn the knob and open menus while a decode runs: no worse than before. Pick a line in the SNR order as a slot ends: the row stays on it.
+5. Call CQ on a test band only under the owner's transmit rules: the answer to a station heard in the first pass starts on time.
+Next: that linked build, then these steps.
