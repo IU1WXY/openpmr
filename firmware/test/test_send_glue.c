@@ -1196,6 +1196,25 @@ static void replies_a_decode(void)
     }
     memset(&ar_sent, 0, sizeof ar_sent);
 }
+/* the rows of the list last heard keep their sender while the next slot decodes, though the join has moved on by then */
+static int rows_n, rows_k, rows_bad, rows_named;
+static char rows_by[JS8_MAX_DECODES][JS8_CALL_LEN];
+static void rows_keep(int slot, int ms)
+{
+    static uint32_t g0;
+    uint32_t g;
+    int n;
+    int8_t snr;
+    (void)slot; (void)ms;
+    (void)Pmr171Js8_Decodes(&n, &g);
+    if (g != g0) rows_k++;
+    for (int i = 0; i < n; i++) {
+        const char *const w = Pmr171Js8_From(i, &snr);
+        if (g != g0) { snprintf(rows_by[i], sizeof rows_by[i], "%.11s", w ? w : ""); rows_named += !strcmp(rows_by[i], "K1ABC") || !strcmp(rows_by[i], "K2DEF"); rows_n++; }
+        else rows_bad += strcmp(rows_by[i], w ? w : "") != 0;
+    }
+    g0 = g;
+}
 static void test_js8_heard_slots(void)
 {
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tx_disable = 0; keys = 0; mic = 0; crypt_on = 0;
@@ -1246,6 +1265,11 @@ static void test_js8_heard_slots(void)
         CHECK(b->lost || !strcmp(b->text, own), "'%s' under %s, who sent '%s'", b->text, b->from, own);
     }
     CHECK(st.ninbox == in1 + 2, "two messages 8 Hz apart: %d of 2 reached the inbox", st.ninbox - in1);
+    during = rows_keep;
+    on_air[1].hz = 1600.0f;
+    hear(5);
+    during = NULL;
+    CHECK(rows_n >= 4 && rows_named == rows_n && !rows_bad, "the list's senders: %d rows in %d lists, %d named, %d times another before the next list", rows_n, rows_k, rows_named, rows_bad);
     /* its last frame never came: kept as what was heard, marked lost, dated by its last frame, and never answered */
     js8_send(1, OPROTO_JS8_AUTO, OPROTO_JS8_AUTO_MAX, "");
     memset(&ar_sent, 0, sizeof ar_sent);

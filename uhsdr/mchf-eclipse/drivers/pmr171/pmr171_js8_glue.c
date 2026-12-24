@@ -58,6 +58,8 @@ static struct js8_join join;
 static struct js8_station st;
 static struct js8_rx list[JS8_MAX_DECODES];
 static int nlist;
+struct sender { char call[JS8_CALL_LEN]; int8_t snr; };
+static struct sender by[JS8_MAX_DECODES], by_next[JS8_MAX_DECODES];   /* who sent each frame of list, and of the decode under way */
 static int nread;                   /* frames of the decode under way already acted on */
 static bool busy;                   /* a slot's decode under way */
 static uint32_t gen, msgs, slice_max;
@@ -312,7 +314,13 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         a.i3 = l[nread].i3;
         struct js8_frame f;
         struct js8_msg m;
-        if (js8_frame_unpack(&a, &f) != 0 || js8_join_add(&join, &f, &l[nread], &m) <= 0) continue;
+        struct sender *const w = &by_next[nread];
+        w->call[0] = 0;
+        if (js8_frame_unpack(&a, &f) != 0) continue;
+        const int whole = js8_join_add(&join, &f, &l[nread], &m);
+        const char *const who = js8_join_from(&join, l[nread].hz, l[nread].slot, &w->snr);   /* now: the join moves on before the list does */
+        if (who) snprintf(w->call, sizeof w->call, "%s", who);
+        if (whole <= 0) continue;
         char reply[JS8_TEXT_LEN];
         const int ar = heard(&m, (int64_t)now + off, reply, sizeof reply);
 #ifndef PMR171_RX_ONLY
@@ -334,6 +342,7 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
     nread = 0;
     nlist = n;
     memcpy(list, l, (size_t)n * sizeof *l);
+    memcpy(by, by_next, sizeof by);
     gen++;
     list_pending = true;
 }
@@ -369,7 +378,9 @@ int Pmr171Js8_Line(int i, char *out, size_t n)
 /* who sent frame i of the list, from the frames before it: a later frame's own text has no callsign. NULL not known */
 const char *Pmr171Js8_From(int i, int8_t *snr)
 {
-    return J && i >= 0 && i < nlist ? js8_join_from(&join, list[i].hz, list[i].slot, snr) : NULL;
+    if (!J || i < 0 || i >= nlist || !by[i].call[0]) return NULL;
+    *snr = by[i].snr;
+    return by[i].call;
 }
 
 uint32_t Pmr171Js8_SliceMax(void) { return slice_max; }
