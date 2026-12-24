@@ -24,7 +24,7 @@ Amber settings are the ones that change what goes out: TX lock, TX range, region
 
 ## The same list in the app
 
-Connect the cable in the app and open Settings, then Read settings. It shows the same groups, names and help texts, from the radio's own list, with the same refusals. Back up saves every setting to a file, and Restore puts it back, including files from older builds. Restore changes the TX settings, turns VOX on and lowers the VOX level only with "Set the TX settings too" ticked.
+Connect the cable in the app and open Settings, then Read settings. It shows the same groups, names and help texts, from the radio's own list, with the same refusals. Back up saves every setting to a file, and Restore puts it back, including files from older builds. Restore lists each change first, in the radio's words, and changes a TX setting only when you tick it. "Tick the other TX settings too" ticks them together, except the ones that let the radio transmit by itself or when a program asks, such as VOX, the beacons, KISS TNC and USB control: tick those one by one. A line whose words don't match its value is refused.
 
 <!-- source: docs/tester-guide.md -->
 
