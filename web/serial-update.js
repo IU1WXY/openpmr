@@ -38,6 +38,10 @@
       'PMR-171. It reads its model from its own memory chip at power-on, and that model wasn\'t read or names another ' +
       'radio. Nothing changed; OpenPMR still runs. To go back to the stock firmware, write the stock file with the USB ' +
       'stick (FW-NEW.bin at power-on, see the install guide), or write your own backup with the ST-Link.';
+    if (f.state === ST.REFUSED && stock && f.reason === 6) return 'The radio said no: it doesn\'t know this file as a ' +
+      'stock release, or it is in its updater, which takes a stock file only after the radio itself asked you and you ' +
+      'said yes. Nothing changed. Start OpenPMR and try again, or write the stock file with the USB stick (FW-NEW.bin, ' +
+      'see the install guide).';
     if (f.state === ST.REFUSED) return 'The radio said no: ' + reasonWords(f.reason) + '.';
     if (f.state === ST.FAILED) return 'The update stopped: ' + reasonWords(f.reason) + '.';
     if (f.state === ST.IDLE) return 'The update was cancelled on the radio. Nothing changed.';
@@ -287,6 +291,10 @@
       }
       this.note(st); // stock: the radio asks for 30 s, then erases its store with nothing answered meanwhile
       this.confirmEnd = this.now() + this.o.confirmMs * (j.stock ? 2 : 1);
+      if (st.state === ST.REFUSED && j.stock && st.reason === 6 && s.radio && s.radio.release === UPDATER) {
+        this.job = null; this.mark = null; await this.o.store.clearMark();   // its writer never held this file: nothing to continue
+        throw new UpdateError(stateWords(st, true), 'refused');
+      }
       if (st.state === ST.REFUSED || st.state === ST.IDLE) { await this.forget(s); throw new UpdateError(stateWords(st, j.stock), 'refused'); }
       if (progress && st.state === ST.CONFIRM) progress({ step: 'confirm' });
     }

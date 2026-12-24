@@ -739,6 +739,16 @@ test('back to the stock firmware: no on the radio, or no answer, changes nothing
   assert.deepEqual(q.radio.log, []);
 });
 
+test('back to the stock firmware from the updater (a rescue): refused with the ways out, and no update left waiting', async () => {
+  const r = await backedUp({ model: 6, stock: true, known: KNOWN377, refuse: 6 });
+  const k = await Stock.recognise(RAW377, r.session().radio, { known: KNOWN377 });
+  r.session().radio.release = 'updater';
+  await assert.rejects(r.upd.write(k.image, null, { release: k.name, stock: true }), e => e.kind === 'refused' && /in its updater/.test(e.message) && /USB stick/.test(e.message));
+  assert.equal(await r.store.getMark(), null);
+  assert.equal(r.upd.waiting(), false);
+  assert.deepEqual(r.radio.log, []);
+});
+
 test('the stock section says what goes and what stays, and offers the two files first', () => {
   const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.html'), 'utf8');
   const part = html.slice(html.indexOf('<details id="upd-stock">'), html.indexOf('id="upd-off"'));
