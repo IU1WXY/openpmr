@@ -19,6 +19,8 @@
       ZEROS = new Map(t ? t.rows.filter(r => r[2] === 6).map(r => [r[0], r[10]]) : []);
       ZEROS_OFF = new Map(t ? t.rows.filter(r => r[2] === 2 && r[10]).map(r => [r[0], r[10]]) : []);   // a number row's word for 0
       LIVE = new Set(t && t.live ? t.live : []);
+      HIOFF = new Set((t && t.hioff) || []); TENTHS = new Set((t && t.tenths) || []); GLUE = new Set((t && t.glue) || []);
+      ROWS = new Map(t ? t.rows.map(r => [r[0], r]) : []);
     }
     return MULS.get(item) || 1;
   }
@@ -30,6 +32,8 @@
   function rowText(i) { mulOf(i.item); const t = i.value.text || ''; return t && t === ZEROS.get(i.item) ? '' : t; }
   // fix-344-5: a row whose range moves with the mode or the board (the table's live rows, settings.c row_lo, row_hi)
   let LIVE = null;
+  // Rows whose top shows the zero word too (TX timer, RX codec gain), rows in 0.1 W, rows the radio words as it goes
+  let HIOFF = null, TENTHS = null, GLUE = null, ROWS = null;
   function liveOf(item) { mulOf(item); return LIVE.has(item); }
   // A number row's value both ways (#77 round 3): to the value as shown (back false), or from a typed shown value to
   // the stored one (back true), rounded to the row's step from its low end and kept in its range, so a top value off
@@ -43,6 +47,9 @@
   }
 
   const TX_TIMER = 0x4000 + 437;   // settings.c: 40 to 60 s, 61 off
+  const TUNE_POWER = 0x4000 + 313, POINT_STEP = 0x1000 + 56, POWER_WATTS = 0x4000 + 989;
+  // A number row's value as the radio shows it: the rows in 0.1 W in watts
+  const numberOf = (i, v) => (mulOf(i.item), TENTHS.has(i.item) ? v / 10 : shownValue(i, v));
   // sec-fixes-3: a stored value in the radio's words, as its settings.c st_text writes them; null when this page can't
   // tell: a list with no choices or a value past them, an older radio's number that isn't shown as stored, or a row the
   // radio words by itself (its current value reads otherwise than here).
@@ -53,8 +60,9 @@
         if (c && c.length) return c[x - i.value.min] === undefined ? null : c[x - i.value.min];
         return i.kind === 3 ? (x ? 'on' : 'off') : null;
       }
-      const shown = shownValue(i, x), zero = ZEROS_OFF.get(i.item) || '';
-      if (zero && (shown === 0 || (i.item === TX_TIMER && x === 61))) return zero;
+      const shown = numberOf(i, x), zero = ZEROS_OFF.get(i.item) || '';
+      if (zero && (shown === 0 || (HIOFF.has(i.item) && x === i.value.max))) return zero;
+      if (TENTHS.has(i.item)) return shown.toFixed(1) + ' W';
       if (i.desc) return shown + i.desc.unit;
       const now = String(i.value.text), n = String(shownValue(i, i.value.value));
       return now.startsWith(n) && !/^[\d.]/.test(now.slice(n.length)) ? shown + now.slice(n.length) : null;
@@ -62,14 +70,45 @@
     const now = say(i.value.value);
     return now === null || now === i.value.text || i.kind !== 2 ? say(v) : null;
   }
+  const low = x => String(x === undefined || x === null ? '' : x).trim().toLowerCase();
+  // Rows whose stored values were numbered otherwise in a release, each numbering's words from 0 up (from its settings.c,
+  // web/test/fixtures/settings-words.json): Linked view to test.10, Tuning step to test.10, Tune power in test.5 and 6,
+  // then to test.12.
+  const MOVED = new Map([[0x4000 + 550, [['when linked', 'never']]], [0x4000 + 4, [['1 hz', '10 hz', '100 hz', '1 khz', '10 khz', '100 khz', '1 mhz']]],
+    [TUNE_POWER, [['full', '5 w', '2 w', '1 w', '0.5 w', 'as tx power'], [...Array.from({ length: 25 }, (_, n) => String(25 - n)), 'as tx power']]]]);
+  // The words of a list's value, past its live range too when the row counts as this page's table does
+  function listWords(i, v) {
+    const is = wordsOf(i, v), r = is === null && i.kind === 1 && i.value ? (mulOf(i.item), ROWS.get(i.item)) : null;
+    return r && r[11] && i.value.max === r[6] && r[11][v - r[5]] !== undefined ? r[11][v - r[5]] : is;
+  }
+  // The radio words a value kept from another mode or board as the end of its live range (settings.c st_clamp): where the
+  // top step is 25, Tune power's 0 to 4 read "25", and so do Point step's 26 to 30.
+  function endWords(i, v, said) { return said === '25' && (i.item === TUNE_POWER ? v >= 0 && v < 5 : i.item === POINT_STEP && v > 25); }
+  // A backup row from a version that numbered it otherwise: the words are that version's for the value, not this radio's.
+  // Tune power's 0 as "25" is both that and endWords, so the file tells: newer, one with a row those versions lack.
+  function movedSince(i, v, text, newer) {
+    const said = low(text), was = MOVED.get(i.item), is = listWords(i, v), r = ROWS.get(i.item);
+    if (!was || !said || (is !== null && said === low(is)) || (newer && endWords(i, v, said))) return false;
+    return was.some(w => w[v] === said) || (!!r && low(r[11][v - r[5]]) === said);   // or an older radio, and this version's file
+  }
   // A backup row's words name another value than the one beside them: another of the row's choices, another number, or
-  // off against a value that is on. Words this page can't read are no disagreement: the list never repeats them.
-  function disagrees(i, v, text) {
-    const low = x => String(x).trim().toLowerCase(), said = low(text === undefined || text === null ? '' : text), is = wordsOf(i, v);
-    if (!said || is === null || said === low(is)) return false;
-    if (i.kind === 1 || i.kind === 3) return (i.desc && i.desc.choices && i.desc.choices.length ? i.desc.choices : ['off', 'on']).some(c => low(c) === said) || said === 'off';
+  // off against a value that is on. Words this page can't read are no disagreement: the list never repeats them. renamed: a
+  // row of UHSDR's old menu, whose numbers are in units of its own, so only its on and off are read.
+  function disagrees(i, v, text, renamed) {
+    const said = low(text), is = listWords(i, v), zero = low(ZEROS_OFF.get(i.item) || 'off');
+    if (!said || is === null || said === low(is) || endWords(i, v, said)) return false;
+    const choices = i.kind === 2 ? [zero] : (i.desc && i.desc.choices && i.desc.choices.length ? i.desc.choices : ['off', 'on']).map(low);
+    if (renamed) return (said === 'off' && choices.includes('off')) || (said === 'on' && low(is) === 'off');
+    if (i.kind !== 2) return choices.includes(said) || said === 'off';
+    if (GLUE.has(i.item) && !/^\d+$/.test(said)) return false;   // a satellite's name and pass, "set by computer"
     const n = parseFloat(said);
-    return Number.isNaN(n) ? said === 'off' || said === low(ZEROS_OFF.get(i.item) || 'off') : n !== shownValue(i, v);
+    return Number.isNaN(n) ? said === 'off' || said === zero : n !== numberOf(i, v);
+  }
+  // What a restore's plan leaves out for its words, for the page: rows renumbered since, then rows that disagree.
+  function leftOut(plan) {
+    const names = l => l.map(c => String(c.label).split(' / ').pop()).join(', '), m = plan.moved, one = m.length === 1;
+    return (m.length ? ' Left out: ' + names(m) + (one ? '. This setting has' : '. These settings have') + ' moved since this file was saved; set ' + (one ? 'it' : 'them') + ' by hand.' : '') +
+      (plan.refused.length ? ' Refused, as the file says one thing and holds another: ' + names(plan.refused) + '. Don\'t trust a file that does this.' : '');
   }
   // The settings that let the radio transmit by itself or on another program's word, by the radio's label: whether a
   // change from now to v lets it do so, or do so more often. Most have no TX flag, so that turning them off is never
@@ -320,15 +359,17 @@
     startsTx(i, value) { const f = STARTS_TX.get(String(i.label).toLowerCase()); return !!f && f(value, i.value.value); }
     // What a restore would change: [{ item, label, before, after, tx, auto, restart }], after the value that is sent as
     // the radio words it, never the file's words; auto, one that can transmit by itself; items this radio lacks in
-    // missing; rows whose words and value disagree in refused.
+    // missing; rows numbered otherwise in the file's version in moved; rows whose words and value disagree in refused.
     // A version 1 setting whose UHSDR item went with the table, as the table's row (V1); else as it came.
+    // By its old name even when a row has the same one now: Hop start was in Hz there, and is in kHz.
     alias(s) {
-      if (this.match(s)) return s;
+      const i = this.match(s);
+      if (i && (i.item === s.item || low(this.path(i)) === low(s.label))) return s;
       const a = V1.get(String(s.label).split(' / ').pop().toLowerCase());
       return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
     }
     plan(list) {
-      const out = [], missing = [], clamped = [], refused = [];
+      const out = [], missing = [], clamped = [], refused = [], moved = [], newer = list.some(s => s.item === POWER_WATTS);   // no version with it counts Tune power from 25
       for (const s0 of list) {
         const s = this.alias(s0), i = this.match(s);
         if (!i || !valued(i) || !i.value || texted(i) !== (s.kind === 6)) { missing.push(s); continue; }
@@ -340,18 +381,19 @@
         const n = typeof s.value === 'string' && s.value.trim() !== '' ? Number(s.value) : s.value;
         if (typeof n !== 'number' || !Number.isFinite(n)) { missing.push(s); continue; }
         // the words of a version 1 row that went to another row with its value turned round (V1) are not this row's
-        if (s === s0 || s.value === s0.value) if (disagrees(i, n, s.text)) { refused.push({ item: i.item, label: this.path(i) }); continue; }
+        if (movedSince(i, n, s.text, newer)) { moved.push({ item: i.item, label: this.path(i) }); continue; }
+        if (s === s0 || s.value === s0.value) if (disagrees(i, n, s.text, s !== s0)) { refused.push({ item: i.item, label: this.path(i) }); continue; }
         if (n === i.value.value) continue;   // as the radio stores it, out of the mode's live range or not (Tune power's 0 in FM)
         if (i.item === TX_TIMER && n > i.value.max) { missing.push(s); continue; }   // its top is "off": never turned off by a clamp
         // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
         // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
         const lo = i.value.min, hi = i.value.max, v = n < lo ? lo : n > hi ? hi : n;
-        const to = v === n ? null : i.kind === 1 && i.desc && i.desc.choices && i.desc.choices[v - lo] !== undefined ? i.desc.choices[v - lo] : String(shownValue(i, v, false));
-        if (to !== null) clamped.push({ item: i.item, label: this.path(i), saved: String(shownValue(i, n, false)), to, change: i.value.value !== v });
+        const to = v === n ? null : i.kind === 1 && i.desc && i.desc.choices && i.desc.choices[v - lo] !== undefined ? i.desc.choices[v - lo] : String(numberOf(i, v));
+        if (to !== null) clamped.push({ item: i.item, label: this.path(i), saved: String(numberOf(i, n)), to, change: i.value.value !== v });
         const auto = this.startsTx(i, v), after = wordsOf(i, v);
         if (i.value.value !== v) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + v : after, value: v, clamped: to, tx: i.tx || auto, auto, restart: i.restart });
       }
-      return { changes: out, missing, clamped, refused };
+      return { changes: out, missing, clamped, refused, moved };
     }
     // Sets each change; TX-related ones only when withTx, or withTx(change) when it is a function. Returns { done, skipped, errors: [{ label, error }],
     // held: [{ label, text }] }: held, a value the radio took as another (the range moved since the plan), and what it holds.
@@ -541,7 +583,7 @@
     follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
   }
 
-  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
