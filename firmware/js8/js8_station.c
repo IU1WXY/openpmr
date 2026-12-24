@@ -46,13 +46,16 @@ int js8_station_heard(struct js8_station *st, const struct js8_msg *m, int64_t t
     note(st->act, &st->nact, JS8_ACT_N, m, t_ms);
     if (m->heartbeat) note(st->hb, &st->nhb, JS8_HB_N, m, t_ms);
     if (strcmp(m->to, st->mycall)) return 0;
-    if (st->ninbox < JS8_INBOX_N) {
+    if (m->text[0] || !js8_cmd_name(m->cmd)) {       /* a command alone (SNR?, ACK) is no message to keep */
+        if (st->ninbox == JS8_INBOX_N) {
+            memmove(&st->inbox[0], &st->inbox[1], (JS8_INBOX_N - 1) * sizeof st->inbox[0]);
+            st->ninbox--;
+            st->inbox_dropped++;
+        }
         struct js8_mail *x = &st->inbox[st->ninbox++];
         snprintf(x->from, sizeof x->from, "%s", m->from);
         snprintf(x->text, sizeof x->text, "%s", m->text);
         x->cmd = m->cmd; x->t_ms = t_ms; x->lost = m->lost;
-    } else {
-        st->inbox_refused++;
     }
     const char *c = js8_cmd_name(m->cmd);
     if (!c || !st->set.autoreply || !a_call(st, m->from)) return 0;

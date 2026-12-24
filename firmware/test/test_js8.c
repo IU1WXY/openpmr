@@ -305,7 +305,7 @@ static void test_station(void)
     CHECK(js8_station_hb_due(&st, 0, &a) == 0 && js8_station_hb_due(&st, 3600000, &a) == 0, "no heartbeat while it's off");
     struct js8_msg m = { .from = "K1ABC", .to = "KN4CRD", .grid = "FN20", .cmd = js8_cmd_find(" SNR?"), .num = JS8_NO_NUM, .snr = -12, .hz = 900 };
     int r = js8_station_heard(&st, &m, 1000, reply, sizeof reply);
-    CHECK(r == 0 && st.ninbox == 1 && st.nact == 1 && !strcmp(st.act[0].grid, "FN20"), "SNR? heard, no reply while off");
+    CHECK(r == 0 && st.ninbox == 0 && st.nact == 1 && !strcmp(st.act[0].grid, "FN20"), "SNR? heard, no reply while off");
     st.set.autoreply = JS8_A_GRID;
     CHECK(js8_station_heard(&st, &m, 2000, reply, sizeof reply) == 0, "SNR off while GRID on");
     st.set.autoreply |= JS8_A_SNR;
@@ -319,15 +319,27 @@ static void test_station(void)
     js8_station_init(&st, "KN4CRD", "EM73");
     for (int i = 0; i < 60; i++) {
         struct js8_msg h = { .heartbeat = true, .cmd = -99, .num = JS8_NO_NUM };
+        snprintf(h.text, sizeof h.text, "MESSAGE %d", i);
         snprintf(h.from, sizeof h.from, "K%dAB%c", i % 10, 'A' + i / 10);
         snprintf(h.to, sizeof h.to, "%s", i < 20 ? "KN4CRD" : "");
         js8_station_heard(&st, &h, 10000 + i, reply, sizeof reply);
     }
-    CHECK(st.nact == JS8_ACT_N && st.nhb == JS8_HB_N && st.ninbox == JS8_INBOX_N && st.inbox_refused == 4, "full: %d %d %d %u", st.nact, st.nhb, st.ninbox, st.inbox_refused);
+    CHECK(st.nact == JS8_ACT_N && st.nhb == JS8_HB_N && st.ninbox == JS8_INBOX_N && st.inbox_dropped == 4, "full: %d %d %d %u", st.nact, st.nhb, st.ninbox, st.inbox_dropped);
     int stale = 0;
     for (int i = 0; i < st.nact; i++) if (st.act[i].last_ms < 10020) stale++;
     CHECK(stale == 0, "the stalest went first: %d left", stale);
-    CHECK(!strcmp(st.inbox[0].from, "K0ABA"), "the inbox keeps the oldest");
+    CHECK(!strcmp(st.inbox[0].from, "K4ABA") && !strcmp(st.inbox[0].text, "MESSAGE 4") && !strcmp(st.inbox[JS8_INBOX_N - 1].from, "K9ABB")
+          && !strcmp(st.inbox[JS8_INBOX_N - 1].text, "MESSAGE 19"), "the oldest messages went, the newest is last (%s, %s)", st.inbox[0].from, st.inbox[JS8_INBOX_N - 1].from);
+    /* a command with no text takes no place, so it drops nothing; one with text does */
+    for (int i = 0; i < js8_ncmds; i++) {
+        struct js8_msg c = { .from = "W1AW", .to = "KN4CRD", .cmd = js8_cmds[i].value, .num = JS8_NO_NUM };
+        js8_station_heard(&st, &c, 20000, reply, sizeof reply);
+    }
+    CHECK(st.inbox_dropped == 4 && !strcmp(st.inbox[0].text, "MESSAGE 4"), "commands with no text: nothing dropped (%u)", st.inbox_dropped);
+    struct js8_msg t = { .from = "W1AW", .to = "KN4CRD", .cmd = js8_cmd_find(" MSG"), .num = JS8_NO_NUM, .text = "HELLO" };
+    js8_station_heard(&st, &t, 20000, reply, sizeof reply);
+    CHECK(st.ninbox == JS8_INBOX_N && st.inbox_dropped == 5 && !strcmp(st.inbox[0].text, "MESSAGE 5") && !strcmp(st.inbox[JS8_INBOX_N - 1].text, "HELLO")
+          && st.inbox[JS8_INBOX_N - 1].cmd == t.cmd, "MSG with text: kept, the oldest gone");
 }
 
 /* sec-fixes-1: whom the automatic replies answer, and whom HEARING names */
