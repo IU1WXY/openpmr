@@ -694,8 +694,10 @@ static void sim_sweep_ends(const char* s)
 {
     pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, 2 };
     pmr171_txcal.ok = 1; pmr171_txcal.range = 0;
+    extern int sim_power_steps, sim_rfp_tables;
+    sim_power_steps = sim_rfp_tables = 1;   /* in steps, the filter tables known: else the start is refused */
     Pmr171UiApps_Key(UK_MENU, false, 0);
-    if (!strcmp(s, "vswrup"))
+    if (!strcmp(s, "vswrup"))   /* TX Lock is on in the simulator: the first point is refused, and both lines say so */
         return;
     sws_t* w = (sws_t*)Pmr171SwrSweep_State();
     sws_halt(w);
