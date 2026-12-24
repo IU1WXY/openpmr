@@ -114,7 +114,9 @@ int main(void)
         CHECK(strstr(fu_stock_lines[1], "erases") && strstr(fu_stock_lines[1], "channels") && strstr(fu_stock_lines[2], "settings")
               && strstr(fu_stock_lines[2], "keys"), "back to the stock: the question says what goes");
         CHECK(strstr(fu_stock_keep_lines[1], "channels, settings") && strstr(fu_stock_keep_lines[2], "keys stay"), "back to the stock: or what stays");
-        for (unsigned i = 0; i < FU_STOCK_LINES; i++) CHECK(strlen(fu_stock_keep_lines[i]) <= 35, "back to the stock: a line fits");
+        CHECK(strstr(fu_stock_file_lines[1], "erases") && strstr(fu_stock_file_lines[1], "settings") && strstr(fu_stock_file_lines[2], "keys")
+              && strstr(fu_stock_file_lines[2], "channels stay"), "back to the stock: or what a file past sector 9 takes from the older layout");
+        for (unsigned i = 0; i < FU_STOCK_LINES; i++) CHECK(strlen(fu_stock_keep_lines[i]) <= 35 && strlen(fu_stock_file_lines[i]) <= 35, "back to the stock: a line fits");
     }
     printf("test_fwupdate: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

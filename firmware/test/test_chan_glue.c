@@ -323,7 +323,7 @@ static void case_back_from_stock(void)
  * sectors are good, but only the newer copy is in use: the older one, the move's target, is erased first,
  * and a failed erase there stops with the newer channels whole. The newer copy is in sector 12, so
  * erasing every good sector in sector order would take it first. */
-static void case_reset_two_v1(void)
+static void two_v1(void)
 {
     static struct chanstore c1;
     chan_record_t r;
@@ -342,6 +342,22 @@ static void case_reset_two_v1(void)
     CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 0 && cs.v1 == 0 && cs.active < 0);
     prog_fail = 0;
     CHECK(chs2_good_sectors(&cs) == 3u && chs2_used_sector(&cs) == 1u && Pmr171Chan_ResetOffer() == 3);
+}
+/* the same store on the way back to the stock, the erase asked for: the copy in use last here too */
+static void case_erase_for_stock_v1(void)
+{
+    two_v1();
+    const uint8_t* const sa = (const uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_A * CHANSTORE_SECTOR_SIZE);
+    erase_fail = 1u << CHANSTORE_SECTOR_B; n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() != 0 && n_erase == 1 && erase_log[0] == CHANSTORE_SECTOR_B && sa[0] != 0xFF);
+    erase_fail = 0; n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() == 0 && n_erase == 2 && erase_log[0] == CHANSTORE_SECTOR_B
+          && erase_log[1] == CHANSTORE_SECTOR_A);
+}
+static void case_reset_two_v1(void)
+{
+    two_v1();
+    const uint8_t* const sa = (const uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_A * CHANSTORE_SECTOR_SIZE);
     erase_fail = 1u << CHANSTORE_SECTOR_B; erased = 0; n_erase = 0;
     CHECK(Pmr171Chan_ResetStore() == 0 && n_erase == 1 && erase_log[0] == CHANSTORE_SECTOR_B && sa[0] != 0xFF);
     erase_fail = 0; n_erase = 0;
@@ -498,6 +514,21 @@ static void case_reset_damaged(void)
     CHECK(Pmr171Chan_ResetOffer() == 4);             /* store-next-4: its confirm says the good copy is kept */
     CHECK(Pmr171Chan_ResetStore() == 1 && erased == 1u << a && po[0] != 0xFF && pa[0] == 0xFF);
 }
+/* the way back to the stock over a damaged store: the good copy beside, in sector 12, is erased last */
+static void case_erase_for_stock_damaged(void)
+{
+    static struct chs2 t;
+    const uint16_t id = 63, v = 5;
+    CHECK(Pmr171Store_Open() == 0);
+    while (cs.sector[cs.active] != CHANSTORE_SECTOR_A && !fails) CHECK(Pmr171Store_Turn() == 0);
+    CHECK(chs2_open(&t, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    CHECK(chs2_turn(&t, true) == CHS_OK && t.sector[t.active] == CHANSTORE_SECTOR_B && chs2_set_put(&t, &id, &v, 1, true) == CHS_OK);
+    ((uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_B * CHANSTORE_SECTOR_SIZE))[28] ^= 1;
+    next_boot();
+    CHECK(Pmr171Store_Open() != 0 && chs2_used_sector(&cs) == 0u && chs2_good_sectors(&cs) == 1u);
+    n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() == 0 && n_erase == 2 && erase_log[0] == CHANSTORE_SECTOR_B && erase_log[1] == CHANSTORE_SECTOR_A);
+}
 /* store-next-5 (review-store-fixes F1): the good copy beside is the older build's, as on every updated radio until our first
  * copy: Reset store keeps it, but goes back to before the move, so the confirm says so (offer 5) */
 static void case_reset_damaged_older(void)
@@ -626,6 +657,8 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "fix-123-1 2: a save after not moved ends the offer", case_reset_moved_then_saved },
     { "review of #123: two CHS1 copies, the one in use erased last", case_reset_two_v1 },
     { "back to the stock: the store erased, the copy in use last, then closed", case_erase_for_stock },
+    { "back to the stock over a damaged store: the good copy erased last", case_erase_for_stock_damaged },
+    { "back to the stock over two CHS1 copies: the one in use erased last", case_erase_for_stock_v1 },
     { "back from the stock with the store kept: found as it was", case_back_from_stock },
     { "store-next-3: an older build's cut copy passed over, no note", case_old_cut_copy },
     { "fix-123-1 4: id 170 holds several settings: none named", case_lost_shared_id },

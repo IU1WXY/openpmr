@@ -28,6 +28,11 @@ const char *const fu_stock_keep_lines[FU_STOCK_LINES] = {
     "OpenPMR's channels, settings",
     "and keys stay on this radio.",
 };
+const char *const fu_stock_file_lines[FU_STOCK_LINES] = {
+    "put the stock firmware back.",
+    "This file erases OpenPMR's settings",
+    "and keys. Its channels stay.",
+};
 const char fu_stock_yes[] = "Yes, go back";
 const char fu_stock_go_title[] = "Back to the stock";
 const char *const fu_stock_go_lines[FU_STOCK_LINES] = {

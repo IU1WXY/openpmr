@@ -48,7 +48,7 @@ static void UiDriver_LcdBlankingStartTimer(void) { }
 static void Pmr171UiApps_UpdateAsk(void) { }
 static void Pmr171UiApps_UpdateNotice(void) { }
 static void Pmr171UiApps_UpdateNoticeSerial(void) { }
-static void Pmr171UiApps_UpdateAskStock(int erase) { put(erase ? 'Q' : 'q'); }
+static void Pmr171UiApps_UpdateAskStock(int goes) { put(goes == FU_GOES_ALL ? 'Q' : goes == FU_GOES_SETTINGS ? 'S' : 'q'); }
 static int new_store = 1, holds = 1, panel = 1;
 static uint32_t began;
 #define KEY_RIGHT 9
@@ -222,7 +222,7 @@ int main(void)
         /* a file into 10-11 on a radio whose store never moved from there: the question says it goes */
         img.erase = 0; new_store = 0;
         img.size = 1369200u; memcpy(img.sha256, v377, 32); ln = 0; lg[0] = 0;
-        CHECK(Pmr171Update_SerialBegin(&img, 1, &why) == OPROTO_UPD_CONFIRM && !strcmp(lg, "Q"), "stock: V3.7.7 over a store still in 10-11: said");
+        CHECK(Pmr171Update_SerialBegin(&img, 1, &why) == OPROTO_UPD_CONFIRM && !strcmp(lg, "S"), "stock: V3.7.7 over settings still in 10-11: they go, and it says those alone");
         (void)Pmr171Update_Key(99, 0, 0);
         new_store = 1; ln = 0; lg[0] = 0;
         CHECK(Pmr171Update_SerialBegin(&img, 1, &why) == OPROTO_UPD_CONFIRM && !strcmp(lg, "q"), "stock: V3.7.7 with the store in 12-13: kept");

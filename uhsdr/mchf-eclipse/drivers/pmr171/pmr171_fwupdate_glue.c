@@ -224,8 +224,9 @@ uint8_t Pmr171Update_SerialBegin(const void *img, int port, uint8_t *why)
         su_up = 1; su_port = port; su_img = *b;
         UiDriver_LcdBlankingStartTimer();
         if (b->stock)
-        {   /* a file that reaches 10-11 takes the store too on a radio whose store never moved to 12-13: said so */
-            Pmr171UiApps_UpdateAskStock(b->erase || (b->size > FW_IMAGE_MAX && !Pmr171Chan_NewStore()));
+        {   /* a file that reaches 10-11 takes the settings and keys on a radio whose store never moved to 12-13 (its
+             * channels are in 12-13, which stay): said so */
+            Pmr171UiApps_UpdateAskStock(b->erase ? FU_GOES_ALL : b->size > FW_IMAGE_MAX && !Pmr171Chan_NewStore() ? FU_GOES_SETTINGS : FU_GOES_NOTHING);
             su_shown_ms = HAL_GetTick();
         }
         else Pmr171UiApps_UpdateNoticeSerial();

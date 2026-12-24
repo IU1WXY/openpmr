@@ -250,6 +250,13 @@ static int erase_sectors(unsigned m)
         || ((m & 2u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_B) != 0) ? -1 : 0;
 }
 
+/* the copy to erase last: the one in use, or beside a damaged store the good one */
+static unsigned keep_last(void)
+{
+    const unsigned used = chs2_used_sector(&cs);
+    return (used ? used : chs2_good_sectors(&cs)) & 3u;
+}
+
 /* store-v2-fix-3 5: the way out of a closed store, the user's choice after a confirm. Only sectors
  * 12 and 13 are erased (on a damaged store only the damaged one when the other holds a good copy); the store's fault count is cleared, so the restart the caller makes opens
  * the store and migrates the settings and keys from 10-11 (only read) and the stock channels
@@ -262,8 +269,7 @@ int Pmr171Chan_ResetStore(void)
     const unsigned m = chs2_damaged(&cs) ? chs2_reset_sectors(&cs) : 3u;
     /* fix-123-1 1: the copy in use last, so a failed erase stops with it whole; with two good CHS1 copies
      * only the newer one is in use, and the older one is the move's target (review of #123) */
-    const unsigned used = chs2_used_sector(&cs);
-    const unsigned keep = used ? used : chs2_good_sectors(&cs);
+    const unsigned keep = keep_last();
     if (erase_sectors(m & ~keep) != 0 || erase_sectors(m & keep) != 0)
         return 0;
     Pmr171Fault_StoreClear();
@@ -278,7 +284,7 @@ int Pmr171Chan_EraseForStock(void)
 {
     if (!may_erase())
         return -1;
-    const unsigned keep = cs_open || cs_closed ? chs2_used_sector(&cs) & 3u : 0u;
+    const unsigned keep = keep_last();
     n_waiting = 0;
     const int r = erase_sectors(3u & ~keep) != 0 || erase_sectors(keep) != 0 ? -1 : 0;
     cs_open = false;

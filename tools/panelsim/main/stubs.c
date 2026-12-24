@@ -579,11 +579,11 @@ void sim_su_begin(void)
     if (fu_notice(&sim_fu, &e, HAL_GetTick(), &w) == FU_OK) { Pmr171UiApps_UpdateNoticeSerial(); }
 }
 /* Back to the stock firmware: always the question. */
-void sim_su_stock(int erase)
+void sim_su_stock(int goes)
 {
     const fu_env_t e = { 0 };
     uint8_t w = 0;
-    if (fu_request(&sim_fu, &e, HAL_GetTick(), &w) == FU_OK) { Pmr171UiApps_UpdateAskStock(erase); }
+    if (fu_request(&sim_fu, &e, HAL_GetTick(), &w) == FU_OK) { Pmr171UiApps_UpdateAskStock(goes); }
 }
 uint8_t Pmr171Update_Request(uint8_t *why)
 {
