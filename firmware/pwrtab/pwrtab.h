@@ -144,6 +144,10 @@ void pwrtab_check(const pwrtab_model_t *m, uint8_t variant, const uint16_t pts[P
 uint16_t pwrtab_floor_dw(uint8_t model, uint8_t variant, uint8_t slot, const uint16_t pts[PWRTAB_POINTS],
                          pwrtab_kind_t kind, uint8_t floor_step);
 
+/* The drive factor at the fractional step s: between the whole steps' factors. 0 when not known. */
+int pwrtab_factor_at(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t slot, uint8_t range,
+                     float s, float *f);
+
 /* The figure the table is read at for kind: steady and SSB the set figure, AM a quarter. */
 float pwrtab_table_dw(pwrtab_kind_t kind, float set_dw);
 

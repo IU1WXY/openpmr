@@ -320,7 +320,7 @@ uint16_t pwrtab_floor_dw(uint8_t model, uint8_t variant, uint8_t slot, const uin
 }
 
 /* The factor at fractional step s: between the whole steps' factors. 0 when not known. */
-static int factor_at(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t slot, uint8_t range,
+int pwrtab_factor_at(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t slot, uint8_t range,
                      float s, float *f)
 {
     const uint8_t k = (uint8_t)floorf(s);
@@ -433,7 +433,7 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
     if (s > (float)mt)
         s = (float)mt;                 /* tx-integration-review item 2: never past the mode's top */
     float f;
-    if (s <= 0.0f || !factor_at(model, variant, t, slot, range, s, &f)) {
+    if (s <= 0.0f || !pwrtab_factor_at(model, variant, t, slot, range, s, &f)) {
         out->peak_dw = out->carrier_dw = 0.0f;
         return out->st = PWRTAB_NOFACTOR;
     }

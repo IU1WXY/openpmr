@@ -1,0 +1,74 @@
+/* wattset: the power held in one of two forms, watts or a saved step, whichever was set last
+ * (docs/reports/watts-power.md). The rules only: the drive for either form, the step kept beside a figure in watts
+ * for older builds, what the store and a channel hold, the percent, and the next stop up or down.
+ *
+ * A saved step, and watts an older build saved, take pwrtab_tx_factor_held as they always did, to the bit. Watts set
+ * by this build (built) take the built-in table (wattstab) on a band where the user's own table is empty; a filled
+ * user table keeps its rule. A band with neither runs on the step kept beside the figure.
+ *
+ * Watts are 0.1 W (dw), the peak in SSB and AM, the carrier in every other mode. Main loop only (wattstab.h).
+ * Portable C11, no hardware. */
+#ifndef WATTSET_H
+#define WATTSET_H
+
+#include <stdint.h>
+#include "pwrtab.h"
+#include "wattstab.h"
+
+#define WATTSET_MAX_DW 200u         /* 20 W: the most the table and a channel hold */
+
+/* The store (EEPROM_PMR171_PWR_W): 0 a step, 10-500 watts an older build set, bit 15 and 1-200 watts set by this one.
+ * An older build finds bit 15 out of its range and reads 0: the step kept beside it, never the figure. */
+#define WATTSET_BUILT     0x8000u
+#define WATTSET_STORE_MAX (WATTSET_BUILT | WATTSET_MAX_DW)
+uint16_t wattset_pack(uint16_t dw, int built);
+uint16_t wattset_unpack(uint16_t v, uint8_t *built);    /* dw; 0, a step, for anything else */
+
+/* A channel's step byte with its top bit set holds one of 46 figures: 0.1-2.0 W by 0.1, to 10 W by 0.5, to 20 W by 1. */
+#define WATTSET_CHAN_BIT  0x80u
+#define WATTSET_CHAN_N    46u
+uint8_t wattset_chan_byte(uint16_t dw);     /* the figure at or under dw; 0 under 0.1 W */
+uint16_t wattset_chan_dw(uint8_t byte);     /* 0: a step, or a byte no build of ours wrote */
+
+/* What a key-up on a band is worked out from. */
+typedef struct {
+    uint8_t model, variant, range;
+    uint8_t slot, other;            /* the drive's band index, and the neighbour's between bands (EEPROMCAL_NO_BAND none) */
+    pwrtab_kind_t kind;
+    const eepromcal_hfp_t *t;
+    const uint16_t (*tab)[PWRTAB_POINTS];   /* the user's own table */
+    float volts;                    /* the supply just before the key-up, 0 not known */
+    uint16_t set_dw;                /* 0: the step */
+    uint8_t built;                  /* set_dw was set by this build */
+    uint8_t step;                   /* the saved step, or the one beside set_dw */
+    uint8_t cap;                    /* a lower step asked for by a protection, 0 none */
+    uint8_t floor;                  /* the tuner's lowest step, 0 none: built-in watts under it are raised to it */
+    uint16_t limit_dw;              /* the watt protection, 0 none: built-in watts never ask for more */
+} wattset_in_t;
+
+/* 1 when the band runs on the built-in table. */
+int wattset_on_table(const wattset_in_t *in);
+/* The drive factor: 1 and *f, or 0 refused and *f 0. d: as pwrtab_tx_factor_held's; st PWRTAB_MAX: the band can't give
+ * the figure, top_dw is what it gives. */
+int wattset_tx_factor(const wattset_in_t *in, float *f, pwrtab_drive_t *d);
+
+/* The step kept beside dw: on every band, in every mode, by the built-in table at either supply and by a filled user
+ * table, its drive is at or under the figure's. At least 1. range past 1: under it on both ranges (a channel's, which
+ * may be read on another radio). t and tab may be NULL: the built-in table alone. 0: no built-in table here. */
+uint8_t wattset_step_under(uint8_t model, uint8_t variant, uint8_t range, const eepromcal_hfp_t *t,
+                           const uint16_t (*tab)[PWRTAB_POINTS], uint16_t dw);
+
+/* A program's 0-100 % as watts with "100 % means 20 W" on: 0.2 W each, 0.1 W at least. */
+uint16_t wattset_percent_dw(uint8_t percent);
+uint8_t wattset_dw_percent(uint16_t dw);
+
+/* The knob's next stop on in's band, up (dir > 0) or down, from watts or from a saved step: the figure, or 0 for no
+ * stop that way. Down is never more drive, up never less, and up stops at the hold and the watt protection. */
+uint16_t wattset_next(const wattset_in_t *in, int dir);
+
+/* 10 m FM can't be driven under about 14.5 W (#318): 1 when dw, set in watts, is refused at hz. */
+#define WATTSET_FM10_MIN_DW 150u
+#define WATTSET_FM10_NOTE   "10 m FM: 15 W only"
+int wattset_fm10_refused(int fm, uint32_t hz, uint16_t dw);
+
+#endif
