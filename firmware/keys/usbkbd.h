@@ -40,7 +40,8 @@ void ukb_reset(ukb_t *k);        /* the keyboard is gone: nothing it did waits *
 /* A report: the indexes of the keys that went down since the last one into fresh; returns how many. A
  * keyboard with too many keys down reports 1 in every place: that says nothing, and the last one stands.
  * What the first report after a reset has down (plugged in, or the radio switched on, with a key held), or one up to
- * UKB_SETTLE_MS after it, is no press until it is let go. now: a clock in ms. */
+ * UKB_SETTLE_MS after it, is no press until it is let go. now: a clock in ms that stands still while the
+ * main loop does: a report read late then is not taken for a late one. */
 unsigned ukb_report(ukb_t *k, const uint8_t keys[UKB_KEYS], uint8_t fresh[UKB_KEYS], uint32_t now);
 int ukb_put(ukb_t *k, ukb_act_t a);    /* 0: full, the key is dropped */
 int ukb_take(ukb_t *k, ukb_act_t *a);  /* 0: none */
