@@ -296,7 +296,7 @@ static void TxProcessor_CwInputForDigitalModes(audio_block_t* a_blocks, uint16_t
 
 // digiq: the most a sample's envelope may be, 1 the step's drive. The computer's own I and Q: that drive, no more. All
 // else: speech in SSB peaks at up to 1.58 (the Hilbert filter's envelope), and cutting it lower widens it
-// (test_digsend). At the 0.55 drive ceiling 1.6 is 0.88 of the DAC's full scale
+// (test_digsend). FreeDV's rare peaks, to about 2.3, are cut to it. At the 0.55 drive ceiling 1.6 is 0.88 of the DAC's full scale
 #define TX_PEAK_MAX_USB_IQ  1.0f
 #define TX_PEAK_MAX         1.6f
 
