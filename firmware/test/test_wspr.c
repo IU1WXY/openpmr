@@ -189,6 +189,11 @@ static void weak(void)
     for (int i = 0; i < 4; i++) g_bend[i] = 0;
     printf("test_wspr: a drift that turns back, 1.5 and 2 Hz, %d of 16\n", n);
     CHECK(n >= 15, "a drift that turns back: %d of 16", n);
+    g_bend[1] = 1.5; g_bend[3] = -1.5;                /* a strong one like that goes out whole too */
+    n = many(4, 4, -25.0, 12.0, &st, &wrong);
+    g_bend[1] = g_bend[3] = 0;
+    printf("test_wspr: 4 Hz under a strong one whose drift turns back %d of 8, the strong ones %d of 8\n", n, st);
+    CHECK(n >= 6 && st == 8, "beside a strong one whose drift turns back: %d of 8, the strong ones %d", n, st);
     g_fade[1] = g_fade[3] = 0.5;                      /* the strong ones, which must go out whole all the same */
     n = many(6, 4, -26.0, 25.0, &st, &wrong);
     g_fade[1] = g_fade[3] = 0;
