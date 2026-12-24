@@ -1226,7 +1226,8 @@ fn a_new_session_on_the_radio_ends_a_guests_lend_and_tells_it() {
     page.send(&hub, t::CONTROL, 3, &[1]);   // the page takes it over in the same moment
     radio.serve(&hub);
     let at = radio.seen.iter().position(|(_, f)| f.ty == t::HELLO).expect("a HELLO");
-    assert!(!radio.keyed && radio.seen[at..].iter().all(|(_, f)| !ends().contains(&(f.ty, f.payload.clone()))), "all stopped before the HELLO");
+    let late = |f: &Frame| ends().contains(&(f.ty, f.payload.clone())) || (matches!(f.ty, t::PTT | t::TUNER_CTL) && f.payload[0] == 0);
+    assert!(!radio.keyed && radio.seen[at..].iter().all(|(_, f)| !late(f)), "all stopped before the HELLO");
     assert_eq!((radio.count(t::TUNER_CTL, Some(0)), radio.count(t::PTT, Some(0))), (1, 1));
     assert_eq!(ended(&mut radio), ends());
     assert!(hub.has_control(page.id) && !hub.has_control(a.id));

@@ -106,6 +106,24 @@ test('a start still waiting its turn never goes out after the stop that overtook
   }
 });
 
+test('the sound\'s Stop before the radio has answered the start keeps its turn: ahead of that start, the radio would send on', async () => {
+  const { s, sent, types } = link();
+  const ctx = { currentTime: 0, resume: async () => {}, suspend: async () => {}, audioWorklet: { addModule: async () => {} }, destination: {},
+    createGain: () => ({ gain: { setTargetAtTime() {} }, connect: d => d }) };
+  const p = new A.Player({ url: 'x', context: () => ctx, node: () => ({ port: { postMessage() {} }, connect: g => g }) });
+  quiet(s.request(T.SET_GET, { item: 1 }, [T.SETTING]));
+  const go = p.start(s);
+  await turn(); await turn();
+  const off = p.stop(s);
+  for (let i = 0; i < 3; i++) {   // the radio answers each in its turn
+    await turn();
+    const f = sent[sent.length - 1];
+    s.feed(O.encode(T.ERROR, f.seq, { code: O.Err.BUSY, about_type: f.type, about_seq: f.seq, detail: 0 }));
+  }
+  await go; await off;
+  assert.deepEqual([types(), sent.slice(1).map(f => f.p[1])], [['SET_GET', 'SUBSCRIBE', 'SUBSCRIBE'], [1, 0]]);
+});
+
 test('the page\'s satellite Stop is the one that goes at once', () => {
   const ui = fs.readFileSync(path.join(__dirname, '../sat-ui.js'), 'utf8');
   assert.match(ui, /\$\('sat-stop'\)\.addEventListener\('click', stop\);/);
