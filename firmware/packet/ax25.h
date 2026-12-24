@@ -44,7 +44,7 @@ void hdlc_rx_bit(struct hdlc_rx *h, int bit, hdlc_frame_cb cb, void *ctx);
  * delivered, and a copy with the same FCS and length that ends within
  * window ticks of it is dropped (slicers' copies end a few bits apart; a
  * real repeat needs a whole frame more) */
-#define HDLC_MULTI_MAX 3
+#define HDLC_MULTI_MAX 9
 #define HDLC_MULTI_BITS 32u                 /* the window in bit times */
 struct hdlc_multi {
     struct hdlc_rx h[HDLC_MULTI_MAX];
