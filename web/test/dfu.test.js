@@ -708,6 +708,14 @@ test('flow: the steps come in order, one main button each', () => {
   assert.equal(at({ done: true }).step, 'done'); assert.equal(at({ done: true }).main, null);
 });
 
+test('layout-11: a file past sector 9 is turned away before the radio restarts into this updater, and before the write', () => {
+  const fw = n => ({ fw: { ok: true, label: 'big', img: new Uint8Array(n) } }), nine = D.APP_END - D.APP_BASE;
+  assert.equal(at(fw(nine)).ask.disabled, false);
+  assert.match(at(fw(nine + 32)).ask.why, /too big for this updater/);
+  assert.equal(at(Object.assign({ serialOpen: false, dfu: backedUp }, fw(nine))).write.disabled, false);
+  assert.match(at(Object.assign({ serialOpen: false, dfu: backedUp }, fw(nine + 32))).write.why, /too big for this updater/);
+});
+
 test('flow: no step before the one it needs; every shut button says why, in plain words', () => {
   const vs = { start: at({}), noLink: at({ serialOpen: false, linked: false }), noControl: at({ linked: false }), asked: at({ asked: true }),
     connect: at({ asked: true, serialOpen: false }), backup: at({ serialOpen: false, dfu: connected }),

@@ -589,7 +589,7 @@ test('an image from before the new store waits for a yes on a radio that has it,
   assert.equal(I.storeAsk(laid(OLDER), false), '');
   assert.equal(I.storeAsk(laid(NEWER), true), '');
   assert.equal(I.storeAsk(NEW, true), '');
-  assert.match(I.storeAsk(laid(OLDER), true), /older .* TX lock set since then is off.* channels .* can't save any.* Nothing is erased.* dropped then/);
+  assert.match(I.storeAsk(laid(OLDER), true), /older .* check TX lock after it.* channels .* can't save any.* Nothing is erased.* dropped then/);
   const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 }), begins = r.radio.begins;
   await assert.rejects(r.upd.write(laid(OLDER), null, { sure: true }), e => e.kind === 'refused' && /Nothing is erased.* Nothing was written\.$/.test(e.message));
   assert.equal(r.radio.begins, begins, 'nothing was sent');
@@ -604,7 +604,7 @@ test('an image from before the new store waits for a yes on a radio that has it,
 test('store-next-7: the new store closed or damaged (second word, bit 4), or the updater: asked too, and no "Nothing is erased"', async () => {
   assert.equal(O.Cap2.STORE, 1 << 4);
   const ask = I.storeAsk(laid(OLDER), 'shut');
-  assert.match(ask, /closed or damaged, or the radio is in its updater.* TX lock set since is off.* may also erase the settings, keys and channels/);
+  assert.match(ask, /closed or damaged, or the radio is in its updater.* check TX lock after it.* may also erase the settings, keys and channels/);
   assert.doesNotMatch(ask, /Nothing is erased/);
   assert.equal(I.storeAsk(laid(NEWER), 'shut') + I.storeAsk(NEW, 'shut'), '');
   const r = await backedUp({ caps: O.Cap.UPDATE, caps2: O.Cap2.DIAG | O.Cap2.STORE }), begins = r.radio.begins;
@@ -665,15 +665,23 @@ test('layout-11: an image past sector 9: refused without bit 31, and with it whi
   for (const c of [0, O.Cap.UPDATE, O.Cap.UPDATE | O.Cap.UPD11]) assert.equal(I.radioRefusal(image(9 * SECTOR, 3), c), '', 'in 1-9: any radio');
   assert.equal(I.radioRefusal(big, O.Cap.UPDATE | O.Cap.UPD11, true), '', 'the updater looks for itself');
   assert.match(I.radioRefusal(big, O.Cap.UPDATE, true), /too big/);
-  assert.match(I.KEPT, /0\.1\.0-test\.13 or older.*start it once/);
+  assert.match(I.KEPT, /1\.0-beta1-test\.13 or older.*start it once/);
 });
 test('layout-11: the stick asks for a file over sector 10, and a copy of 1-9 of such a firmware is no backup to write back', () => {
   assert.equal(I.stickAsk(image(9 * SECTOR, 3)), '');
-  assert.match(I.stickAsk(image(9 * SECTOR + 1, 3)), /up to 0\.1\.0-test\.13 .* settings and keys are lost.* TX lock off.* channels stay/);
+  assert.match(I.stickAsk(image(9 * SECTOR + 1, 3)), /up to 1\.0-beta1-test\.13 .* settings and keys are lost.* check TX lock then.* channels stay/);
   const part = image(9 * SECTOR, 3);
   assert.match(I.backupVerdict(part).why, /goes on past sector 9/); assert.equal(I.backupVerdict(part).bootable, false);
   part.fill(0xFF, part.length - 32);
   assert.equal(I.backupVerdict(part).bootable, true);
+  // review 11: the updater gives out 10-11 as blank, so a copy of 1-11 read there may be only part of the firmware
+  const wide = new Uint8Array(11 * SECTOR).fill(0xFF);
+  wide.set(image(9 * SECTOR, 3));
+  assert.match(I.backupVerdict(wide).why, /gave sectors 10-11 as blank/); assert.equal(I.backupVerdict(wide).bootable, false);
+  wide[9 * SECTOR + 5] = 1;
+  assert.equal(I.backupVerdict(wide).bootable, true);
+  wide.fill(0xFF, 9 * SECTOR - 32);
+  assert.equal(I.backupVerdict(wide).bootable, true);
 });
 test('layout-11-2: the backup reads sectors 1-11 from a radio with bit 31, 1-9 from one without', async () => {
   const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.UPD11 });

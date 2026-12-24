@@ -525,13 +525,13 @@ def test_cli_asks_before_an_older_store_over_the_new_one(fake_cli, tmp_path, cap
         reply[:] = [words]
         code, r, wrote = run(laid(OLDER), new)
         assert code == 1 and len(asked) == 1 and not wrote
-        assert "a TX lock set since then is off" in r.out and "nothing was written (--allow-older-image" in r.err
+        assert "check TX lock after it" in r.out and "nothing was written (--allow-older-image" in r.err
         assert T.UPDATE_BEGIN not in [t for _, t in fake_cli["radio"].log]
     reply[:] = ["yes"]
     code, r, wrote = run(laid(OLDER), new)
     assert code == 0 and len(asked) == 1 and wrote
     code, r, wrote = run(laid(OLDER), new, "--allow-older-image")
-    assert code == 0 and not asked and wrote and "a TX lock set since then is off" in r.out
+    assert code == 0 and not asked and wrote and "check TX lock after it" in r.out
     for data, caps in ((laid(NEWER), new), (image(), new), (laid(OLDER), CAP_UPDATE)):
         code, r, wrote = run(data, caps)
         assert code == 0 and not asked and wrote and "older" not in r.out, r.out
@@ -655,7 +655,7 @@ def test_layout11_the_updater_looks_for_itself():
     big = image(BIG)
     assert fu.radio_refusal(big, {"caps": CAP_UPDATE | CAP_UPD11, "release": fu.UPDATER}) == ""
     assert "too big" in fu.radio_refusal(big, {"caps": CAP_UPDATE, "release": fu.UPDATER})
-    assert "0.1.0-test.13 or older" in fu.KEPT and "start it once" in fu.KEPT
+    assert "1.0-beta1-test.13 or older" in fu.KEPT and "start it once" in fu.KEPT
 
 
 def test_layout11_backup_reads_1_to_11_with_bit31():

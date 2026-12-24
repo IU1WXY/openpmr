@@ -90,19 +90,19 @@
     if (at === null || at >= STORE_NEW) return '';
     if (chs2 === 'shut') return 'This firmware is older than the way OpenPMR now keeps its settings and channels, and this radio\'s store isn\'t open: ' +
       'it is closed or damaged, or the radio is in its updater. The older firmware may start with the settings and keys from ' +
-      'the day the radio got the new store; then a TX lock set since is off. It may also erase the settings, keys and channels ' +
+      'the day the radio got the new store, so check TX lock after it. It may also erase the settings, keys and channels ' +
       'saved since that day. To be safe, stop here, switch the radio off and on, and connect again: once its store is open, ' +
       'an older version erases nothing. ' +
       'Write the older firmware?';
     return 'This firmware is older than the way this radio now keeps its settings and channels. It starts with the settings ' +
       'and keys from the day the radio got the new store, or with default settings and no keys if a bigger firmware has been ' +
-      'on the radio since, so a TX lock set since then is off. It shows the channels from ' +
+      'on the radio since, so check TX lock after it. It shows the channels from ' +
       'that day, or none, and can\'t save any. Nothing is erased: today\'s settings, keys and channels stay on the radio, and ' +
       'the next update to a newer version brings them back. What you change on the older version is dropped then. ' +
       'Write the older firmware?';
   }
 
-  // ---- layout-11: an image past sector 9 goes where releases to 0.1.0-test.13 kept the settings and keys (sectors 10-11) ----
+  // ---- layout-11: an image past sector 9 goes where releases to 1.0-beta1-test.13 kept the settings and keys (sectors 10-11) ----
   const past9 = size => APP_BASE + size > APP_END;
   // Why it can't go on this radio over the cable, '' for nothing: only with HELLO_ACK bit 31 (its writer takes sectors
   // 1-11) and bit 30 (its settings have moved). updater: the radio is in its updater, which has no bit 30 and looks itself.
@@ -116,14 +116,14 @@
     return '';
   }
   // the radio's own look found settings that never moved (UPDATE_STATE's reason 6 for an image that passed checkImage)
-  const KEPT = 'The radio said no: the radio still keeps settings and keys from 0.1.0-test.13 or older where this firmware goes. ' +
+  const KEPT = 'The radio said no: the radio still keeps settings and keys from 1.0-beta1-test.13 or older where this firmware goes. ' +
       'Put a smaller release on it first (the release notes name it), start it once, then write this one.';
   // Before a USB stick: the stock updater erases and writes without a look, so the page asks. '' for an image in 1-9.
   function stickAsk(img) {
-    return past9(img.length) ? 'This file covers the part of the flash where OpenPMR releases up to 0.1.0-test.13 keep the settings and ' +
+    return past9(img.length) ? 'This file covers the part of the flash where OpenPMR releases up to 1.0-beta1-test.13 keep the settings and ' +
       'encryption keys, and a USB stick writes without looking. If the radio runs one of those, save its settings and channels with this ' +
       'app, then install the release that moves them (the release notes name it) and start it once before you use this file. Otherwise the ' +
-      'settings and keys are lost, and the radio starts on default settings with TX lock off. The channels stay. Make the stick?' : '';
+      'settings and keys are lost, and the radio starts on default settings: check TX lock then. The channels stay. Make the stick?' : '';
   }
 
   // which of sectors 1-9 (1-11 for a longer copy) hold anything but 0xFF, from bytes that start at sector 1 (index n: sector n)
@@ -151,6 +151,10 @@
     // a copy of 1-9 whose very end holds data: the firmware goes on into sector 10, and this is part of it
     if (c.ok && b.length === APP_END - APP_BASE && b.subarray(b.length - FLASH_WORD).some(x => x !== 0xFF))
       return { bootable: false, why: 'the firmware goes on past sector 9, so this is only part of it' };
+    // the updater gives out 10-11 as blank: a copy of 1-11 read there may be only part of the firmware
+    if (c.ok && b.length > APP_END - APP_BASE && b.subarray(APP_END - APP_BASE).every(x => x === 0xFF) &&
+        b.subarray(APP_END - APP_BASE - FLASH_WORD, APP_END - APP_BASE).some(x => x !== 0xFF))
+      return { bootable: false, why: 'the firmware goes on past sector 9, and the radio gave sectors 10-11 as blank' };
     if (c.ok) return { bootable: true, why: 'holds a startable image' };
     return { bootable: false, why: b.subarray(0, 8).every(x => x === 0xFF) ? 'the vector table is erased' :
       'the vector table is not a startable one (' + c.errs.join('; ') + ')' };

@@ -139,12 +139,12 @@ def store_ask(img: bytes, chs2: bool | str) -> str:
         return (
             "This firmware is older than the way OpenPMR now keeps its settings and channels, and this radio's store isn't open: "
             "it is closed or damaged, or the radio is in its updater. The older firmware may start with the settings and keys from "
-            "the day the radio got the new store; then a TX lock set since is off. It may also erase the settings, keys and channels "
+            "the day the radio got the new store, so check TX lock after it. It may also erase the settings, keys and channels "
             "saved since that day. To be safe, stop here, switch the radio off and on, and connect again: once its store is open, "
             "an older version erases nothing.")
     return ("This firmware is older than the way this radio now keeps its settings and channels. It starts with the settings "
             "and keys from the day the radio got the new store, or with default settings and no keys if a bigger firmware has been "
-            "on the radio since, so a TX lock set since then is off. It shows the channels from "
+            "on the radio since, so check TX lock after it. It shows the channels from "
             "that day, or none, and can't save any. Nothing is erased: today's settings, keys and channels stay on the radio, "
             "and the next update to a newer version brings them back. What you change on the older version is dropped then.")
 
@@ -154,7 +154,7 @@ def held_sectors(held: int) -> list:
 
 
 def past_9(size: int) -> bool:
-    """The image reaches sector 10, where releases to 0.1.0-test.13 kept the settings and keys."""
+    """The image reaches sector 10, where releases to 1.0-beta1-test.13 kept the settings and keys."""
     return APP_BASE + size > APP_END
 
 
@@ -174,7 +174,7 @@ def radio_refusal(img: bytes, radio: dict) -> str:
     return ""
 
 
-KEPT = ("The radio said no: the radio still keeps settings and keys from 0.1.0-test.13 or older where this firmware goes. "
+KEPT = ("The radio said no: the radio still keeps settings and keys from 1.0-beta1-test.13 or older where this firmware goes. "
         "Put a smaller release on it first (the release notes name it), start it once, then write this one.")
 
 
