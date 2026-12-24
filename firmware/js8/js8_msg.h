@@ -86,8 +86,10 @@ size_t js8_to_utf8(const char *in, char *out, size_t max);
  * anything else is data. The frame count, or -1 */
 int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char *text, struct js8_air *out, int max);
 
-/* receiving: frames joined into messages by audio offset and slot */
+/* receiving: frames joined into messages by audio offset, time in the slot, slot, and the first and last flags. A frame goes
+ * to the one message that waits for it there; one that may be either of two goes to neither, and both are kept as lost */
 #define JS8_JOINS 8
+#define JS8_JOIN_GAP 3        /* the slots back that a message's last frame may be: two frames lost */
 struct js8_msg {
     char from[JS8_CALL_LEN], to[JS8_CALL_LEN], grid[5];
     int  cmd, num;
@@ -99,11 +101,22 @@ struct js8_msg {
     int64_t slot;
 };
 struct js8_join {
-    struct { bool used; uint16_t hz; int64_t last; struct js8_msg m; } b[JS8_JOINS];
+    uint8_t sub;                  /* enum js8_sub, for how near its frames are: set after the init (0 Normal) */
+    struct {
+        bool used, first, dim;    /* first: its first frame was read; dim: not told apart from another any more, */
+        bool ended, over;         /* and a last frame came for one of them, or for all */
+        uint8_t undo;             /* its text's length before its last frame */
+        uint16_t hz; int16_t dt;  /* where its last frame was */
+        int64_t last;
+        struct js8_msg m;
+    } b[JS8_JOINS];
 };
 void js8_join_init(struct js8_join *j);
-/* who sends the message a frame of this slot belongs to, its own text without a callsign: NULL not known */
+/* who sends the message a frame of this slot belongs to, its own text without a callsign: NULL not known. Asked as the
+ * frame has been added, before the next */
 const char *js8_join_from(const struct js8_join *j, uint16_t hz, int64_t slot, int8_t *snr);
 /* 1 with *m filled when a message is complete, else 0 */
 int  js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8_rx *rx, struct js8_msg *m);
+/* with slot's frames all added, asked until 0: 1 with *m a message whose last frame never came or wasn't told apart, marked lost */
+int  js8_join_late(struct js8_join *j, int64_t slot, struct js8_msg *m);
 #endif

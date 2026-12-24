@@ -266,6 +266,135 @@ static void test_messages(void)
     CHECK(bad == 0, "%d commands failed", bad);
 }
 
+/* Stations near each other in frequency, frames straight to the joiner. Every message that comes out under a name holds
+ * only that station's own words, in order, and one not marked lost holds them all: each run of text between "..." is in
+ * what it sent. hz and dt are as far off as the engine's were on made-up signals (js8-slow.md): 1 Hz (Turbo 2.2) and 30 ms */
+static const char *const near_call[3] = { "K1ABC", "K2DEF", "W3GHI" };
+static const char *const near_text[3] = { "ALPHA BRAVO CHARLIE DELTA ECHO FOXTROT GOLF HOTEL", "9081 7263 5544 1827 3645 9900 1122 3344 5566", "ZYX WVU TSR QPO NML KJI HGF EDC BAZ YXW" };
+struct near_row { double sep, drift, dt, err; int n, start, loss; };   /* Hz between stations, Hz a slot of the outer two towards each other, ms between their starts, Hz of error, stations, slots between their starts, frames lost in 100 */
+struct near_got { int whole, lost, wrong, silent, none, named; };
+static bool words_of(const char *t, const char *own)
+{
+    char seg[JS8_TEXT_LEN];
+    while (*t) {
+        const char *e = strstr(t, "...");
+        const size_t n = e ? (size_t)(e - t) : strlen(t);
+        memcpy(seg, t, n); seg[n] = 0;
+        const char *at = strstr(own, seg);
+        if (!at) return false;
+        own = at + n;
+        t = e ? e + 3 : t + n;
+    }
+    return true;
+}
+static void near_msg(const struct js8_msg *m, struct near_got *g, int had[3])
+{
+    if (!m->from[0]) return;                         /* no name: nothing said about anyone */
+    for (int k = 0; k < 3; k++) {
+        if (strcmp(m->from, near_call[k])) continue;
+        had[k]++;
+        g->named++;
+        const bool own = words_of(m->text, near_text[k]), all = !strcmp(m->text, near_text[k]);
+        if (!own) g->wrong++;
+        if (!all && !m->lost) g->silent++;
+        if (all && !m->lost) g->whole++;
+        if (own && m->lost) g->lost++;
+    }
+}
+static struct near_got near_run(const struct near_row *r, int turns)
+{
+    struct near_got g = { 0 };
+    static struct js8_frame fr[3][16];
+    static int len[3];                               /* the messages are built and unpacked once: the word list is slow */
+    for (int k = 0; k < 3 && !len[2]; k++) {
+        char t[JS8_TEXT_LEN];
+        snprintf(t, sizeof t, "VE1ABC %s", near_text[k]);
+        struct js8_air a[16];
+        len[k] = js8_build(JS8_NORMAL, near_call[k], "FN20", t, a, 16);
+        for (int i = 0; i < len[k]; i++) CHECK(js8_frame_unpack(&a[i], &fr[k][i]) == 0, "frame %d unpacks", i);
+    }
+    for (int q = 0; q < turns; q++) {
+        struct js8_join j; js8_join_init(&j);
+        j.sub = r->err > 2.0 ? JS8_TURBO : JS8_NORMAL;
+        int n[3] = { 0 }, had[3] = { 0 }, last = 0;
+        bool first[3] = { false };
+        double off[3];
+        const double base = 1000.0 + (rnd() % 100) / 100.0;
+        for (int k = 0; k < r->n; k++) {
+            n[k] = len[k];
+            off[k] = base + r->sep * k;
+            if (k * r->start + n[k] > last) last = k * r->start + n[k];
+        }
+        struct js8_msg m;
+        for (int s = 0; s < last + 6; s++) {
+            int order[3] = { 0, 1, 2 };
+            for (int k = 2; k > 0; k--) { const int w = (int)(rnd() % (uint32_t)(k + 1)), t = order[k]; order[k] = order[w]; order[w] = t; }
+            for (int o = 0; o < 3; o++) {
+                const int k = order[o], i = s - k * r->start;
+                if (k >= r->n || i < 0 || i >= n[k] || (int)(rnd() % 100) < r->loss) continue;
+                const double e = r->err * ((rnd() % 2001) / 1000.0 - 1.0), d = 30.0 * ((rnd() % 2001) / 1000.0 - 1.0);
+                const struct js8_rx rx = { .hz = (uint16_t)lround(off[k] + (k == 0 ? r->drift : k == r->n - 1 ? -r->drift : 0.0) * i + e), .dt_cs = (int16_t)lround((r->dt * k + d) / 10.0), .slot = 500 + s, .snr = -5 };
+                if (i == 0) first[k] = true;
+                if (js8_join_add(&j, &fr[k][i], &rx, &m)) near_msg(&m, &g, had);
+            }
+            while (js8_join_late(&j, 500 + s, &m)) { CHECK(m.lost && m.from[0], "one given up on is marked lost, and named"); near_msg(&m, &g, had); }
+        }
+        for (int k = 0; k < r->n; k++) g.none += first[k] && !had[k];
+    }
+    return g;
+}
+static void test_near_stations(void)
+{
+    enum { TURNS = 300 };
+    int wrong = 0, silent = 0, none = 0;
+    printf("js8 near stations, %d turns a row: Hz apart, whole / lost marked of each row's messages\n", TURNS);
+    /* every frame read: Normal's errors and Turbo's, in step or two slots apart, with the same clock or another */
+    for (int n = 2; n <= 3; n++)
+        for (int start = 0; start <= 2; start += 2)
+            for (int c = 0; c < 4; c++) {
+                printf("  %d stations, %d slots apart, %s errors, clocks %s:", n, start, c & 1 ? "Turbo's" : "Normal's", c & 2 ? "0.3 s apart" : "alike");
+                for (int sep = 0; sep <= 15; sep++) {
+                    const struct near_row r = { sep, 0.0, c & 2 ? 300.0 : 0.0, c & 1 ? 2.2 : 1.0, n, start, 0 };
+                    const struct near_got g = near_run(&r, TURNS);
+                    printf(" %d:%d/%d", sep, g.whole, g.lost);
+                    wrong += g.wrong; silent += g.silent; none += g.none;
+                    if (g.wrong || g.silent || g.none) printf("(%d wrong, %d not marked, %d gone)", g.wrong, g.silent, g.none);
+                    if (sep >= (c & 1 ? 14 : 9) || c & 2) CHECK(g.whole == n * TURNS, "%d Hz apart: %d of %d whole", sep, g.whole, n * TURNS);
+                }
+                printf("\n");
+            }
+    CHECK(!wrong && !silent && !none, "near stations: %d under another's name, %d not marked lost, %d gone", wrong, silent, none);
+    /* drifting towards each other and past, a slot starts as the other's message ends */
+    wrong = silent = none = 0;
+    for (int n = 2; n <= 3; n++)
+        for (int d = 1; d <= 3; d++)
+            for (int sep = 3; sep <= 15; sep += 3) {
+                const struct near_row r = { sep, d, 0.0, 1.0, n, 0, 0 };
+                const struct near_got g = near_run(&r, TURNS);
+                if (d < 3) { wrong += g.wrong; silent += g.silent; none += g.none; }   /* 2 Hz a slot is what the joiner allows a radio */
+                if (g.wrong || g.silent || g.none) printf("  %d stations %d Hz apart, each drifting %d Hz a slot: %d wrong, %d not marked, %d gone\n", n, sep, d, g.wrong, g.silent, g.none);
+            }
+    CHECK(!wrong && !silent && !none, "drifting past each other: %d under another's name, %d not marked lost, %d gone", wrong, silent, none);
+    struct js8_air fa[16];
+    const int whole = js8_build(JS8_NORMAL, near_call[0], "FN20", "VE1ABC ALPHA BRAVO CHARLIE DELTA ECHO FOXTROT GOLF HOTEL", fa, 16);
+    for (int sep = 0; sep <= 15; sep++) {
+        const struct near_row r = { sep, 0.0, 0.0, 1.0, 2, whole, 0 };
+        const struct near_got g = near_run(&r, TURNS);
+        CHECK(g.whole == 2 * TURNS, "one starts as the other ends, %d Hz apart: %d of %d whole", sep, g.whole, 2 * TURNS);
+    }
+    /* a fifth of the frames lost: apart in frequency or by their clocks nothing is mixed; closer, how often is said */
+    for (int c = 0; c < 2; c++) {
+        printf("  2 stations, a fifth of the frames lost, clocks %s, wrong / not marked of the named:", c ? "0.3 s apart" : "alike");
+        for (int sep = 0; sep <= 15; sep++) {
+            const struct near_row r = { sep, 0.0, c ? 300.0 : 0.0, 1.0, 2, 0, 20 };
+            const struct near_got g = near_run(&r, TURNS);
+            printf(" %d:%d/%d/%d", sep, g.wrong, g.silent, g.named);
+            if (sep >= 8 || c) CHECK(!g.wrong && !g.silent && !g.none, "%d Hz apart, frames lost: %d under another's name, %d not marked, %d gone", sep, g.wrong, g.silent, g.none);
+        }
+        printf("\n");
+    }
+}
+
 static void test_over_air(void)
 {
     /* a message over the modem, frame by frame, 12 dB under the noise */
@@ -1122,6 +1251,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--between")) { test_between_grid(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--near")) { test_near_stations(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--two")) { test_two_frames(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--loop")) { test_radio_loop(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); for (int s = 0; s < JS8_NSUB; s++) printf("arena %s: %zu B\n", js8_sub(s)->name, high[s]); return 0; }
@@ -1140,6 +1270,7 @@ int main(int argc, char **argv)
     test_messages();
     test_first_word();
     test_heartbeat();
+    test_near_stations();
     test_over_air();
     test_station();
     test_reply_to();

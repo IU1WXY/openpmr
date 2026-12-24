@@ -16,6 +16,7 @@ static void note(struct js8_heard *t, int *n, int cap, const struct js8_msg *m, 
 {
     int k = -1;
     for (int i = 0; i < *n; i++) if (!strcmp(t[i].call, m->from)) k = i;
+    if (k >= 0 && t[k].last_ms > now && t[k].last_ms - now < 3600000) return;   /* a message given up on, heard before this one */
     if (k < 0 && *n < cap) k = (*n)++;
     if (k < 0) { k = 0; for (int i = 1; i < cap; i++) if (t[i].last_ms < t[k].last_ms) k = i; }   /* full: the stalest goes */
     snprintf(t[k].call, sizeof t[k].call, "%s", m->from);

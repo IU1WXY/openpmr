@@ -158,6 +158,7 @@ bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
     list_pending = false;
     qn = 0;
     js8_join_init(&join);
+    join.sub = sub;
     char t[24];
     Pmr171Ft8_StationText(t, sizeof t);              /* FT8's callsign and grid (ids 525-530) */
     char *g = strchr(t, ' ');
@@ -323,6 +324,13 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         if (qn < JS8_QMSG) q[qn++] = m; else q_lost++;
     }
     if (busy) return;
+    struct js8_msg m;
+    while (js8_join_late(&join, js8_slot_of((enum js8_sub)sub, t_now) - 1, &m)) {   /* the rest of it never came: kept, never answered */
+        char no[JS8_TEXT_LEN];
+        (void)heard(&m, (int64_t)now + off - (JS8_JOIN_GAP + 1) * (int64_t)js8_sub((enum js8_sub)sub)->period_ms, no, sizeof no);
+        msgs++;
+        if (qn < JS8_QMSG) q[qn++] = m; else q_lost++;
+    }
     nread = 0;
     nlist = n;
     memcpy(list, l, (size_t)n * sizeof *l);

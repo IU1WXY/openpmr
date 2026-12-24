@@ -1093,6 +1093,7 @@ static void test_panel_js8(void)
 static struct { const char *from, *text; int slot; float hz, db; } on_air[4];
 static int n_air, n_rep, n_msgs0;
 static void (*during)(int slot, int ms);        /* what else happens, asked before each pass */
+static int cut_end;                             /* frames missing from the first message's end */
 static int stall = 1;                           /* blocks of 10 ms a pass: a slower main loop reads a frame later */
 static struct { char text[JS8_TEXT_LEN]; int slot, ms; } rep[8];
 static float air_noise(void)
@@ -1108,7 +1109,7 @@ static void hear(int slots)
     struct js8_air a[4][16];
     int nf[4];
     n_rep = 0;
-    for (int k = 0; k < n_air; k++) nf[k] = js8_build(JS8_NORMAL, on_air[k].from, "FN20", on_air[k].text, a[k], 16);
+    for (int k = 0; k < n_air; k++) nf[k] = js8_build(JS8_NORMAL, on_air[k].from, "FN20", on_air[k].text, a[k], 16) - (k ? 0 : cut_end);
     while (t_now % 15000 != 14990) { float b[120]; for (int i = 0; i < 120; i++) b[i] = 100.0f * air_noise(); Pmr171Ft8_AudioTap(b, 120, 12000); pass(10); }
     n_msgs0 = (int)msgs;
     int was = requests;
@@ -1220,6 +1221,47 @@ static void test_js8_heard_slots(void)
     for (int i = 0; i < n_rep; i++) printf("two queries: reply %d '%s' in slot %d at %d ms\n", i, rep[i].text, rep[i].slot, rep[i].ms);
     CHECK(msgs - (uint32_t)n_msgs0 == 2u, "two queries in a slot: %d messages", (int)msgs - n_msgs0);
     CHECK(n_rep == 1, "two queries in a slot: %d replies, one at most", n_rep);
+    /* a message of several frames, and another station's heartbeat 8 Hz up, under its first frame */
+    js8_send(1, OPROTO_JS8_AUTO, 0, "");
+    on_air[0].from = "K1ABC"; on_air[0].text = "VE1ABC MSG MEET AT THE CLUB"; on_air[0].db = 3.0f;
+    for (int two = 0; two < 2; two++) {
+        on_air[1].text = "@ALLCALL GRID?"; on_air[1].hz = 1008.0f; on_air[1].db = -5.0f;
+        n_air = 1 + two;
+        const int in0 = st.ninbox;
+        hear(5);
+        const struct js8_mail *b = &st.inbox[st.ninbox - 1];
+        printf("a message%s: %d joined, inbox +%d '%s' '%s' lost %d\n", two ? " over another's" : " alone", (int)msgs - n_msgs0, st.ninbox - in0,
+               st.ninbox > in0 ? b->from : "-", st.ninbox > in0 ? b->text : "-", st.ninbox > in0 ? b->lost : 0);
+        CHECK(st.ninbox == in0 + 1 && !strcmp(b->from, "K1ABC") && !b->lost, "the message%s reaches the inbox whole", two ? " over another's frame" : "");
+    }
+    /* two messages of several frames, 8 Hz apart: neither station's words under the other's name */
+    on_air[1].text = "VE1ABC MSG STAY AWAY FROM IT"; on_air[1].db = -5.0f;
+    n_air = 2;
+    const int in1 = st.ninbox;
+    hear(5);
+    for (int i = in1; i < st.ninbox; i++) {
+        const struct js8_mail *b = &st.inbox[i];
+        const char *const own = !strcmp(b->from, "K1ABC") ? on_air[0].text + 11 : on_air[1].text + 11;
+        printf("two messages 8 Hz apart: '%s' '%s' lost %d\n", b->from, b->text, b->lost);
+        CHECK(b->lost || !strcmp(b->text, own), "'%s' under %s, who sent '%s'", b->text, b->from, own);
+    }
+    CHECK(st.ninbox == in1 + 2, "two messages 8 Hz apart: %d of 2 reached the inbox", st.ninbox - in1);
+    /* its last frame never came: kept as what was heard, marked lost, dated by its last frame, and never answered */
+    js8_send(1, OPROTO_JS8_AUTO, OPROTO_JS8_AUTO_MAX, "");
+    memset(&ar_sent, 0, sizeof ar_sent);
+    n_air = 1; cut_end = 1;
+    on_air[0].text = "VE1ABC MSG MEET AT THE CLUB AT NINE TONIGHT";
+    const int in2 = st.ninbox;
+    const uint32_t m2 = msgs;
+    hear(3);
+    CHECK(st.ninbox == in2 && msgs == m2, "a message without its end: not given up on in 3 slots");
+    n_air = 0;
+    hear(5);
+    const struct js8_mail *b = &st.inbox[st.ninbox - 1];
+    CHECK(st.ninbox == in2 + 1 && msgs == m2 + 1 && !strcmp(b->from, "K1ABC") && b->lost && !strncmp(b->text, "MEET", 4) && strstr(b->text, "..."),
+          "a message without its end: inbox +%d, '%s' '%s' lost %d", st.ninbox - in2, b->from, b->text, b->lost);
+    CHECK((int64_t)now_ms - b->t_ms > 60000 && n_rep == 0, "it is dated %d s ago, %d replies", (int)((now_ms - b->t_ms) / 1000), n_rep);
+    cut_end = 0;
     replies_a_decode();
     pmr171_ft8_mode = 0;
     pass(50);
