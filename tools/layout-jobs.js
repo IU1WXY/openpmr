@@ -8,6 +8,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const BROWSER_SAID = '  chromium: ';   // starts each line of the browser's error output a part prints when its browser failed
 const sizeOf = ([w, h]) => w + 'x' + h;
 // The parts: each size once, the ones with most text sizes (so most cases) first, so no long one is left for the end.
 function partsOf(sizes) {
@@ -72,12 +73,13 @@ function runParts({ script, parts, jobs, pass = [], dir, limit, say = console.lo
       const c = spawn(process.execPath, [script, '--size', part, '--result', file, ...pass], { stdio: ['ignore', 'pipe', 'pipe'] });
       let tail = '', done = false;
       live.set(part, c);
-      for (const s of [c.stdout, c.stderr]) s.on('data', d => { tail = (tail + d).slice(-2000); });
+      for (const s of [c.stdout, c.stderr]) s.on('data', d => { tail = (tail + d).slice(-6000); });
       const ended = (code, sig) => {
         if (done) return;
         done = true;
         live.delete(part);
-        const last = (tail.trim().split('\n').pop() || 'no output').slice(0, 200);
+        const out = tail.trimEnd().split('\n'), said = out.filter(l => l.startsWith(BROWSER_SAID)).map(l => '\n' + l).join('');
+        const last = (out.pop().trim() || 'no output').slice(0, 200) + said;
         let result = null;
         try { result = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none written, or cut short: a failed part */ }
         if (over) got.set(part, { why: over + '; its last line: ' + last });
@@ -96,4 +98,4 @@ function runParts({ script, parts, jobs, pass = [], dir, limit, say = console.lo
   });
 }
 
-module.exports = { partsOf, gather, runParts, sizeOf };
+module.exports = { partsOf, gather, runParts, sizeOf, BROWSER_SAID };

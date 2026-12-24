@@ -4,6 +4,7 @@
  */
 #include "swrsweep.h"
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 enum { PH_IDLE = 0, PH_TUNE, PH_KEY, PH_LAND, PH_SETTLE, PH_DWELL };
@@ -16,6 +17,7 @@ void sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz)
     c->settle_ms = SWS_SETTLE_DEFAULT_MS;
     c->dwell_ms = SWS_DWELL_DEFAULT_MS;
     c->live = 0;
+    c->rise_max = 0;
 }
 
 static uint32_t point_hz(const sws_cfg_t *c, uint16_t i)
@@ -116,6 +118,7 @@ void sws_init(sws_t *s)
 }
 
 _Bool sws_running(const sws_t *s) { return s->phase != PH_IDLE; }
+_Bool sws_none_read(const sws_t *s) { return !sws_running(s) && s->stop != SWS_STOP_NO_READ && s->sweeps != 0 && s->best_swr == SWS_UNREAD; }
 
 uint32_t sws_freq(const sws_t *s, uint16_t i)
 {
@@ -230,6 +233,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     o->key = keyed_phase;
     o->swr_scan = keyed_phase;
     o->power_lowest = 1;
+    o->rise = s->rise;
 
     if (in->stop_key) { stop(s, SWS_STOP_KEY, o); return; }
     /* PTT, or TX the sweep didn't key (VOX or a beacon between Start and the first key-up): a key-up
@@ -239,6 +243,14 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     {
         s->tripped = in->tripped;
         stop(s, SWS_STOP_PROTECT, o);
+        return;
+    }
+    /* sweep-power-2: over the lowest step the SWR trip acts (over 10:1, 25 results in a row, as in a tune) and ends the
+     * sweep, what was swept kept. At the lowest step there is none, and a latch from before the start changes nothing */
+    if (in->tripped == TXPR_VSWR_HIGH && keyed_phase && s->rise != 0u)
+    {
+        s->tripped = in->tripped;
+        stop(s, SWS_STOP_SWR, o);
         return;
     }
     if (keyed_phase)
@@ -255,7 +267,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     case PH_TUNE:   /* tune point 0 and ask for the lowest power, unkeyed */
         if (tune(s, o)) { s->phase = PH_KEY; s->phase_ms = 0; o->changed = 1; }
         return;
-    case PH_KEY:    /* key only at the lowest power, and only once the radio is on point 0 */
+    case PH_KEY:    /* key only at the power asked for (the lowest: nothing is read before the key-up), and only once the radio is on point 0 */
         if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
         if (in->hold)   /* review-260f 5: a key-up now would be refused and the next tick stop unkeyed: wait */
         {
@@ -301,6 +313,19 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
             if (s->dwell_ticks >= SWS_READ_TICKS_MAX) stop(s, SWS_STOP_NO_READ, o);
             return;
         }
+        /* sweep-power: too little forward power for an SWR: this point again a step up, settled and averaged afresh. A
+         * reading that failed (NaN) isn't a low one */
+        const float fwd = s->fwd_sum / s->n_read;
+        if (fwd < SWS_MIN_CALC_W && s->rise < s->cfg.rise_max && !in->no_rise)
+        {
+            o->rise = ++s->rise;
+            o->changed = 1;
+            s->fwd_sum = s->rev_sum = 0.0f;
+            s->n_read = 0;
+            s->phase = PH_SETTLE;
+            s->phase_ms = 0;
+            return;
+        }
         if (s->phase_ms < s->cfg.dwell_ms) return;
         s->swr[s->idx] = sws_swr_x100(s->fwd_sum / s->n_read, s->rev_sum / s->n_read);
         o->changed = 1;
@@ -309,6 +334,9 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
             s->sweeps++;
             best_update(s);
             if (!s->cfg.live) { stop(s, SWS_STOP_DONE, o); return; }
+            /* sweep-power-6: a whole pass and no point read, the step as high as it may go: nothing to repeat, and
+             * under the reading limit no SWR trip would end it */
+            if (s->best_swr == SWS_UNREAD) { stop(s, SWS_STOP_NO_READ, o); return; }
             s->idx = 0;
         }
         if (tune(s, o)) s->phase = PH_LAND;
@@ -345,10 +373,16 @@ const char *sws_stop_text(sws_stop_t r)
 {
     static const char *const t[SWS_STOP_COUNT] = {
         "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
-        "TX refused", "TOT", "Power not lowest", "TX dropped",
-        "Retune failed", "No meter reading",
+        "TX refused", "TOT", "Power changed", "TX dropped",
+        "Retune failed", "No meter reading", "SWR over 10",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
+}
+
+void sws_swr_end(const sws_t *s, char *t, size_t n)
+{
+    const uint32_t hz = sws_freq(s, s->idx);
+    snprintf(t, n, "SWR over 10 at %lu.%03lu: sweep ended", (unsigned long)(hz / 1000000u), (unsigned long)(hz / 1000u % 1000u));
 }
 
 sws_cw_t sws_cw_step(const sws_t *s, uint8_t *cw, _Bool key_up, _Bool tx)

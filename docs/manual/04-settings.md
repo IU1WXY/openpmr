@@ -82,6 +82,7 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | Watt protection | 1-50 W, one limit for every band, always on; VHF and UHF stop at 6 W at most | 20 W |
 | PA temp limit | 40-70 °C | 70 |
 | Power meter scale | 50-5000 % | 100 |
+| 10 m and 6 m TX ([what it's for](05-transmitting.md#tx-range-and-region)) | off, on | off |
 | SWR trip | 2-10, never off | 3 |
 | Tune power | steps 30 down to 1 (26-30 show red), or as TX power | as TX power |
 | Mic gain; line in gain; TX audio from | 2-99; 3-31; mic, line in left, line in right, USB audio, USB I/Q | 15; 12; mic |
@@ -161,6 +162,8 @@ USB to the PC (receive audio, the default, or I/Q for SDR), RS-232 CAT (off, sto
 USB control: "Allow" by default on USB only. Bluetooth and other links still ask. "Ask on the radio" brings the question back.
 
 A TX power calibration set from a computer over CAT (the stock commands 0x55 to 0x64, TX power table 0x56) lasts only until the radio is powered off. The stock firmware saves it; OpenPMR does not, so a program can't change your saved power calibration. Set it in the power menu to keep it.
+
+An FT-817 program with USB control can change settings, but not a calibration (voltmeter, low voltage, dBm, clock, IQ), the RX filter model, Model check, the FT8 TX watchdog, or anything on the Transmit, Links and A-CALL pages. The radio refuses the write, and the screen says so the first time after power-on. Set these on the radio.
 
 ### 9 Radio
 

@@ -37,8 +37,8 @@ uint16_t su_held(const uint8_t *sector1, uint32_t sector_size);
 /* The confirm's Yes on the serial update, after the floor (docs/serial-update.md §1; radio-296-2 row 5: a frequency
  * set 80 s before an update was lost). An OpenPMR image: save once (the power-off save: the settings, a waiting
  * channel save and erase), then handoff, which starts the writer, whose first erase is the update's first; the writer
- * erases sectors 1-9 only, so what save wrote stays. Stock mode (stock nonzero) skips the save: it erases the store
- * (sectors 10-13) anyway. A failed save doesn't stop the update: save returns nothing, and the store then holds
+ * erases sectors 1-9 only, so what save wrote stays. Stock mode (stock nonzero) skips the save: the stock
+ * doesn't read the store (sectors 12-13), which stays as last saved. A failed save doesn't stop the update: save returns nothing, and the store then holds
  * what it held before the save; saved hears how it went (the screen shows it). ready first: zero when this image
  * carries no writer, so the handoff can't go: nothing is saved or handed off (the update refused). */
 typedef struct {

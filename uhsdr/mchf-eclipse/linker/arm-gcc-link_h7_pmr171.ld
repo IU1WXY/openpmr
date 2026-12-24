@@ -11,6 +11,7 @@ MEMORY
 	ram  (rwx) : ORIGIN = 0x24000000, LENGTH = 512k
 	sram1 (rw)  : ORIGIN = 0x30000000, LENGTH = 32k
 	fxarena (rw) : ORIGIN = 0x30008000, LENGTH = 256k  /* SRAM1 from 32k, SRAM2, SRAM3: the mode arena alone */
+	romtab (rw) : ORIGIN = 0x00004000, LENGTH = 48k  /* ITCM from 16k: tables built at start (pmr171_romtab.c) alone */
 	keyerclip (rw) : ORIGIN = 0x20001000, LENGTH = 0x1E000  /* DTCM 0x20001000-0x2001efff: the keyer's clips alone */
 	scrhold (rw) : ORIGIN = 0x2001F000, LENGTH = 32  /* DTCM: the probe's screen hold (pmr171_scrhold) */
 }
@@ -178,6 +179,17 @@ SECTIONS
 		*(.fxarena)
 		_efxarena = .;
 	}>fxarena
+
+	/* PMR-171: constant tables pmr171_romtab.c builds at start (main calls it), in ITCM, which no DMA reaches. The first
+	 * 16 KB stay out of it, so a write through a null pointer to a structure misses the tables. Neither
+	 * loaded nor cleared by the start-up code. */
+	.romtab (NOLOAD) : {
+		. = ALIGN(8);
+		_sromtab = .;
+		*(.romtab)
+		. = ALIGN(8);
+		_eromtab = .;
+	}>romtab
 
 	/* PMR-171: the voice keyer's clips (pmr171_keyer_glue.c), nothing else, in DTCM, which the
 	 * CPU alone reads and writes (no DMA reaches it). Below 0x20001000: the heartbeat at 0x20000000

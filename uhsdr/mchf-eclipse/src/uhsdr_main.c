@@ -410,12 +410,12 @@ void timeTest()
 }
 #endif
 #ifdef PMR171_BOARD
-/* page-roll (review-366): a settings page nearly full is turned over here, before any key is taken, so the stop in use
- * stays rare. Cut by the supply, it is finished at the next start (Flash_InitA), and a supply cut is no crash to the
- * rescue's count. Not in the start after a crash: that one only has to get through; the autosave's own turn is left.
- * One that fails says so (review-366-2 M2): the radio runs on the page that still reads and the next start tries again;
+/* page-roll (review-366): a store nearly full is copied into its other sector here, before any key is taken, so the stop
+ * in use stays rare. Cut by the supply, the copy in use is still whole and the next start tries again, and a supply cut
+ * is no crash to the rescue's count. Not in the start after a crash: that one only has to get through; the autosave's own turn is left.
+ * One that fails says so (review-366-2 M2): the radio runs on the copy in use and the next start tries again;
  * with none, on defaults, with the store off so that no save writes them over the settings.
- * For SWD: [0] turned over, [1] failed (one left by a cut and not finished too), [2] the last one's ms. */
+ * For SWD: [0] turned over, [1] failed (the first start's move too), [2] the last one's ms. */
 volatile uint32_t pmr171_startroll[3] __attribute__((used));
 static void Main_TidyLine(bool on)   // the start-up screen's last free row, on its own ground
 {

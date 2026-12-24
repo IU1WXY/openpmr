@@ -58,7 +58,12 @@ static struct js8_join join;
 static struct js8_station st;
 static struct js8_rx list[JS8_MAX_DECODES];
 static int nlist;
+struct sender { char call[JS8_CALL_LEN]; int8_t snr; };
+static struct sender by[JS8_MAX_DECODES], by_next[JS8_MAX_DECODES];   /* who sent each frame of list, and of the decode under way */
+static int nread;                   /* frames of the decode under way already acted on */
 static bool busy;                   /* a slot's decode under way */
+static bool late;                   /* messages given up on may still wait to be told, as of late_slot */
+static int64_t late_slot;
 static uint32_t gen, msgs, slice_max;
 static uint32_t dec_k, acc_n;       /* the tap's rate over 12 kHz, samples summed */
 static float acc, blk[256];
@@ -73,7 +78,7 @@ volatile pmr171_js8diag_t pmr171_js8diag __attribute__((used)) = { .magic = PMR1
 #ifndef PMR171_RX_ONLY
 static struct js8_run RUN;
 static int run_port = -1, auto_port = -1;   /* the link that started the message; the one that set the automatic replies */
-static uint8_t auto_bits;                   /* JS8_SEND action 4: held until the radio restarts */
+static uint8_t auto_bits;                   /* JS8_SEND action 4: held while the link that set them has control */
 static uint16_t last_hz = 1500u;            /* the last action 1-3's Hz: an automatic reply's */
 static uint32_t op_ms;                      /* the operator's last JS8_SEND: the watchdog of an automatic reply */
 #ifndef PMR171_RX_ONLY
@@ -88,7 +93,19 @@ static volatile uint8_t tx_audio;           /* 0 off, 1 keyed for a send: silenc
 static volatile uint8_t tx_done;            /* the frame's samples are all out */
 static struct { uint8_t run, i, n, stop, autob; uint16_t wd_min; char text[JS8_TEXT_LEN]; } pushed_tx;
 static struct js8_replied ar_sent;           /* whom the automatic replies answered in the last 5 minutes; kept over a new start of JS8 */
-static void heard_reply(const char *from, const char *reply, uint32_t now);
+static bool heard_reply(const char *from, const char *reply, uint32_t now);
+static int64_t ar_slot = INT64_MIN;         /* the slot whose decode started the last automatic reply */
+static uint32_t tx_ms;                      /* the last pass with TX on or on its way, whoever asked */
+
+/* a frame of slot may start an automatic reply: the slot has started none, no TX has been on since it ended (a decode
+ * that TX paused goes on after it, on old frames), and no more than a twelfth of the next slot is gone, so the reply
+ * keys in that slot (js8_run_late_ms, a tenth) and never a slot later */
+static bool reply_due(int64_t slot, uint32_t now)
+{
+    const int32_t p = js8_sub((enum js8_sub)sub)->period_ms;
+    const int64_t in = t_now - (slot + 1) * p;
+    return slot != ar_slot && in > -p && in <= p / 12 && (int64_t)(now - tx_ms) > in;
+}
 #endif
 
 /* js8-keypad: INFO's text, the operator's own; empty: the model and OPENPMR (pmr171_js8_ui.c) */
@@ -126,6 +143,15 @@ static int heard(const struct js8_msg *m, int64_t t_ms, char *reply, size_t n)
     return js8_station_heard(&st, m, t_ms, reply, n);
 }
 
+/* a message whose rest never came, or pushed out for another's: kept and told, dated by its last frame, and never answered */
+static void gave_up(const struct js8_msg *m, int64_t utc)
+{
+    char no[JS8_TEXT_LEN];
+    (void)heard(m, utc - m->ago * (int64_t)js8_sub((enum js8_sub)sub)->period_ms, no, sizeof no);
+    msgs++;
+}
+static void to_links(const struct js8_msg *m) { if (qn < JS8_QMSG) q[qn++] = *m; else q_lost++; }
+
 bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
 {
     if (J || mode < JS8_MODE_FIRST || mode > JS8_MODE_FIRST + 3u || rate < JS8_RATE || rate % JS8_RATE) return false;
@@ -138,18 +164,20 @@ bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
     dec_k = rate / JS8_RATE;
     acc = 0.0f;
     acc_n = 0;
-    nlist = 0;
-    busy = false;
+    nlist = nread = 0;
+    busy = late = false;
     slice_max = 0;
     sub = (uint8_t)(mode - JS8_MODE_FIRST);
     list_pending = false;
     qn = 0;
     js8_join_init(&join);
+    join.sub = sub;
     char t[24];
     Pmr171Ft8_StationText(t, sizeof t);              /* FT8's callsign and grid (ids 525-530) */
     char *g = strchr(t, ' ');
     if (g) *g++ = 0;
     js8_station_init(&st, t, g ? g : "");
+    snprintf(join.me, sizeof join.me, "%s", st.mycall);
 #ifndef PMR171_RX_ONLY
     st.set.autoreply = auto_bits;
 #endif
@@ -160,8 +188,8 @@ void Pmr171Js8_Close(void)
 {
     if (J) js8_close(J);
     J = NULL;
-    nlist = 0;
-    busy = false;
+    nlist = nread = 0;
+    busy = late = false;
 }
 
 bool Pmr171Js8_IsOpen(void) { return J != NULL; }
@@ -276,40 +304,64 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
     diag_tick();
     t_now = (int64_t)now + off + drift;
     if (tx) js8_cut(J, (int64_t)now);              /* TX in a slot: it is dropped, not decoded short */
+#ifndef PMR171_RX_ONLY
+    if (tx) tx_ms = now;
+#endif
     if (list_pending) push_list();                  /* one push a pass: the list, then the messages */
     else if (qn) push_msg();
     if (!tx && (js8_poll(J, (int64_t)now, NULL) & JS8_EV_DECODE)) busy = true;
+    struct js8_msg m;
+    if (busy) late = false;                         /* the next slot's frames come: it asks again at its end */
+    while (late && !tx && js8_join_kept(&join, late_slot, &m)) gave_up(&m, (int64_t)now + off);   /* the inbox first, whatever the links take */
+    while (late && !tx && qn < JS8_QMSG) {          /* as many as there is room for: a pass sends one */
+        late = js8_join_late(&join, late_slot, &m);
+        if (late) to_links(&m);
+    }
     if (tx || !busy) return;                        /* no decode slice while TX is on or on its way */
     const uint32_t c0 = DWT->CYCCNT;
     const int r = js8_decode_step(J, JS8_ROWS, JS8_CAND);
     const uint32_t dc = DWT->CYCCNT - c0;
     if (dc > slice_max) slice_max = dc;
-    if (r == JS8_DECODE_MORE) return;
-    busy = false;
-    if (r < 0) return;
+    if (r != JS8_DECODE_MORE) busy = false;
+    if (!busy && r < 0) { nread = 0; return; }
     int n;
     const struct js8_rx *l = js8_list(J, &n);
-    nlist = n;
-    memcpy(list, l, (size_t)n * sizeof *l);
-    gen++;
-    list_pending = true;
-    for (int i = 0; i < n; i++) {
+    /* each frame as it is found: the searches after the first go on for a while, and an answer has a slot to catch */
+    for (; nread < n; nread++) {
         struct js8_air a;
-        memcpy(a.text, l[i].text, sizeof a.text);
-        a.i3 = l[i].i3;
+        memcpy(a.text, l[nread].text, sizeof a.text);
+        a.i3 = l[nread].i3;
         struct js8_frame f;
-        struct js8_msg m;
-        if (js8_frame_unpack(&a, &f) != 0 || js8_join_add(&join, &f, &l[i], &m) <= 0) continue;
+        struct sender *const w = &by_next[nread];
+        w->call[0] = 0;
+        if (js8_frame_unpack(&a, &f) != 0) continue;
+        int whole;
+        while ((whole = js8_join_add(&join, &f, &l[nread], &m)) >= 2) {   /* pushed out for this frame; 3: it is in the inbox already */
+            if (whole == 2) gave_up(&m, (int64_t)now + off);
+            to_links(&m);
+        }
+        const char *const who = js8_join_from(&join, l[nread].hz, l[nread].slot, &w->snr);   /* now: the join moves on before the list does */
+        if (who) snprintf(w->call, sizeof w->call, "%s", who);
+        if (whole <= 0) continue;
         char reply[JS8_TEXT_LEN];
         const int ar = heard(&m, (int64_t)now + off, reply, sizeof reply);
 #ifndef PMR171_RX_ONLY
-        if (ar == 1 && reply[0]) heard_reply(m.from, reply, now);   /* one at most: the rest find it busy */
+        if (ar == 1 && reply[0] && reply_due(l[nread].slot, now) && heard_reply(m.from, reply, now)) ar_slot = l[nread].slot;   /* one a decode */
 #else
         (void)ar;
 #endif
         msgs++;
-        if (qn < JS8_QMSG) q[qn++] = m; else q_lost++;
+        to_links(&m);
     }
+    if (busy) return;
+    late = true;                                    /* the next passes tell what this slot gave up on */
+    late_slot = js8_slot_of((enum js8_sub)sub, t_now) - 1;
+    nread = 0;
+    nlist = n;
+    memcpy(list, l, (size_t)n * sizeof *l);
+    memcpy(by, by_next, sizeof by);
+    gen++;
+    list_pending = true;
 }
 
 const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *g)
@@ -343,7 +395,9 @@ int Pmr171Js8_Line(int i, char *out, size_t n)
 /* who sent frame i of the list, from the frames before it: a later frame's own text has no callsign. NULL not known */
 const char *Pmr171Js8_From(int i, int8_t *snr)
 {
-    return J && i >= 0 && i < nlist ? js8_join_from(&join, list[i].hz, list[i].slot, snr) : NULL;
+    if (!J || i < 0 || i >= nlist || !by[i].call[0]) return NULL;
+    *snr = by[i].snr;
+    return by[i].call;
 }
 
 uint32_t Pmr171Js8_SliceMax(void) { return slice_max; }
@@ -593,10 +647,12 @@ static bool auto_reply(const char *reply, uint32_t now)   /* true: it started */
     return true;
 }
 
-/* the reply to a message heard from from: one a station in 5 minutes, counted when it starts */
-static void heard_reply(const char *from, const char *reply, uint32_t now)
+/* the reply to a message heard from from: one a station in 5 minutes, counted when it starts. True: it started */
+static bool heard_reply(const char *from, const char *reply, uint32_t now)
 {
-    if (js8_reply_ok(&ar_sent, from, now) && auto_reply(reply, now)) js8_reply_sent(&ar_sent, from, now);
+    if (!js8_reply_ok(&ar_sent, from, now) || !auto_reply(reply, now)) return false;
+    js8_reply_sent(&ar_sent, from, now);
+    return true;
 }
 
 int Pmr171Js8_TxMsg(struct oproto_msg *m)
@@ -644,8 +700,18 @@ bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char 
 }
 
 /* as the FT8 glue's send_tick: the key-up asked through the TX check, the samples at the TX path's rate */
+/* the link that set the automatic replies gave control up, lost it or went (a pulled cable too): they go off with it, and
+   a control that comes back starts with them off. A reply under way ends by its own link_up. */
+static void auto_link(void)
+{
+    if (!auto_bits || Pmr171Oproto_InControl(auto_port)) return;
+    auto_bits = 0;
+    st.set.autoreply = 0;
+}
+
 void Pmr171Js8_SendTick(uint32_t now, int64_t off)
 {
+    auto_link();
     ar_check();
     if (RUN.run != JS8R_IDLE && (!usb_dig() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
     const bool was = RUN.run != JS8R_IDLE, own = panel && !RUN.autoreply;

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * FT8 and FT4 on ft8_lib (third_party/ft8_lib, MIT): the slot engine, the
- * audio feed brought to 12 kHz, the spectrogram, the decode list and the
+ * audio feed brought to 12 kHz, the decoder (fx_dec.h), the decode list and the
  * send samples. Portable C11, no allocation: the whole working set is laid
  * out in the mode arena (firmware/arena) by fx_open. The module never keys
  * anything: a send is samples handed to the TX path, and the glue keys the
@@ -20,7 +20,6 @@ enum fx_mode { FX_FT8 = 0, FX_FT4 = 1 };
 #define FX_EXTRA_LEN   20
 #define FX_TEXT_LEN    36
 #define FX_LATE_MS     1500    /* a slot whose audio starts later than this isn't decoded */
-#define FX_SEARCH_ROWS 4       /* candidate-search rows a slice: 30 slices of 120 (test_ft8 test_search) */
 
 /* the slot engine's clock: UTC = local + offset. Slots start at
  * slot * period; FT8 15 s (:00 :15 :30 :45), FT4 7.5 s; even parity at :00. */
@@ -53,8 +52,10 @@ struct fx_cfg {
     uint16_t f_min, f_max;   /* audio range searched, Hz */
     uint16_t max_candidates;
     uint8_t  ldpc_iters;
-    uint8_t  min_score;
-    uint16_t search_rows;    /* candidate-search rows a slice (FX_SEARCH_ROWS; FT8 has 120, FT4 120) */
+    uint8_t  min_score;      /* the Costas tones' power over the others', in tenths */
+    uint8_t  osd;            /* ordered statistics after belief propagation: 0 off */
+    uint8_t  passes;         /* 1: nothing is taken out of the audio */
+    bool     parts;          /* fx_decode_step says FX_DECODE_PART after the first pass */
 };
 void fx_cfg_default(struct fx_cfg *c, enum fx_mode m, uint32_t in_rate);
 
@@ -91,14 +92,23 @@ int fx_poll(struct fx *e, int64_t t_ms, int64_t *slot);
 /* TX on or a key-up pending at t_ms (the local clock): the slot being filled and the rest of the
  * slot t_ms falls in are dropped, never decoded late; a slot already waiting for its decode stays */
 void fx_cut(struct fx *e, int64_t t_ms);
-/* decodes the waiting slot into the list; the spectrogram is free again
- * once it returns. The count, or -1 with nothing waiting */
+/* decodes the waiting slot into the list. The count, or -1 with nothing waiting */
 int fx_decode(struct fx *e);
-/* The same in slices, for a main loop that can't wait: the first call finds the
- * candidates, each next one tries up to max_cand of them. FX_DECODE_MORE while work is
- * left, then the list's length as fx_decode gives it; -1 when no slot waits. */
+/* The same in steps of a few ms, for a main loop that can't wait: FX_DECODE_MORE while work is left, then the
+ * list's length as fx_decode gives it; -1 when no slot waits. A slot is ready 1.3 s before it ends (FT4 1.5 s): the
+ * strongest are read first, and the passes after the first wait for the slot's end (fx_poll gives no FX_EV_DECODE
+ * meanwhile). With cfg.parts FX_DECODE_PART comes once, when the first pass is done, or 30 ms before a 20th of the next
+ * slot if it still isn't (a reply waits no longer): the list so far, in the order it keeps; more may be added at its
+ * end. The next slot's audio comes in all the while; a decode not ended when that slot
+ * is ready is given up and counted (lost_slots). */
 #define FX_DECODE_MORE (-2)
-int fx_decode_step(struct fx *e, int max_cand);
+#define FX_DECODE_PART (-3)
+int fx_decode_step(struct fx *e, int steps);
+/* a full list (FX_MAX_DECODES) drops its weakest line for a stronger new one. Never dropped, and put in whatever their
+ * strength: a line sent to call, and the one whose text is picked (NULL or "": none) */
+void fx_keep(struct fx *e, const char *call, const char *picked);
+/* the place of the line the last fx_decode_step dropped, those after it now one place up; -1: none. Of one step a call */
+int fx_list_gone(const struct fx *e);
 /* the slot the list was heard in */
 int64_t fx_list_slot(const struct fx *e);
 /* a text as the decoder would list it (packed and unpacked by ft8_lib): to
@@ -108,6 +118,7 @@ const struct fx_decode *fx_list(const struct fx *e, int *n);
 /* the send buffer in the arena, for the glue */
 struct fx_tx *fx_txbuf(struct fx *e);
 
-struct fx_stats { uint32_t slots, decoded_slots, late_slots, lost_subblocks, resyncs, cut_slots; size_t arena_used; };
+struct fx_stats { uint32_t slots, decoded_slots, late_slots, lost_slots, resyncs, cut_slots;
+                  uint32_t cands, synced, bp, osd, subtracted; size_t arena_used; };
 void fx_stats(const struct fx *e, struct fx_stats *s);
 #endif

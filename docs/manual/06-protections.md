@@ -34,6 +34,19 @@ Every protection trip ends an A-CALL run (a refused key-up and the TX timer end 
 
 <!-- source: firmware/txprotect/txprotect.c, firmware/txprotect/txprotect.h, firmware/txrefuse/txrefuse.c, README.md, docs/public/release-notes-test11.md -->
 
+## If the audio stops in receive
+
+If the audio clock stops while you receive, the radio starts its audio again after a second. If the clock stays stopped for another second, or stops again after three such starts, the radio saves your settings and restarts itself once. Tested on a computer, not yet on a radio.
+
+| Screen text | What it means |
+|---|---|
+| Restarted: the audio had stopped | The radio restarted itself to bring the audio back. If you hear the receiver, there is nothing to do. |
+| No audio: turn the radio off and on | Starting the audio again didn't help, and the radio won't restart itself again for it. Turn it off with the power key, which saves your settings, and on again. |
+
+It restarts itself for this again only once the audio has run for 10 minutes without a stop, and not in the first 10 minutes after a crash. With the supply at 5.50 V or less, or under your Low voltage cutoff when that is on, it restarts without saving: changes since the last save are lost.
+
+<!-- source: firmware/uitime/audiostall.h, uhsdr/mchf-eclipse/drivers/ui/ui_driver.c (UiDriver_AudioStall, UiDriver_AudioSave) -->
+
 ## Key-up refusals from your TX settings
 
 | Screen text | What it means |
@@ -59,6 +72,7 @@ Every protection trip ends an A-CALL run (a refused key-up and the TX timer end 
 | TX off: TX IF not known | Your radio's TX value is missing or out of range. |
 | TX off: V/UHF drive not known, FM >28 MHz not known, meter cal not known | A value for this band isn't known yet. |
 | TX off: CW practice | CW practice is on. Key-ups are refused while it is. |
+| TX off: stray signals, 10/6 m | The radio can send stray signals on 10 m and 6 m ([chapter 5](05-transmitting.md), TX range and region). For a dummy load or tests, turn on Settings › Transmit › 10 m and 6 m TX. |
 | TX off: set off for channel | The channel you are on has its TX row set to off in the channel programmer ([chapter 3](03-keys-and-screens.md), Channel mode). Turn the row on, pick another channel or go to the VFO. |
 | NO TX: SETTING (TX off: SWR/timer/watt setting) | One of those settings is out of range. Set it again. |
 | NO TX: PA TEMP, NO TX: BATTERY, NO TX: FREQ (TX off: PA temp unknown, battery unknown, TX frequency unknown) | The reading is missing or out of its range (PA -40 to 125 °C, supply 1.00 to 50.00 V). |

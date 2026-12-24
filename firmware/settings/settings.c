@@ -181,6 +181,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
     { 996, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Low power", "", "", o_offon, NULL,
       "On: steps under the tuner's lowest: no SWR, no auto tune. No change where none is measured." },
+    /* spur-guard: off, TX from 28.0 to 29.7 MHz, and from 50.0 to 54.0 MHz over the IF path, is refused (TXR_SPUR) */
+    { 1012, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "10 m and 6 m TX", "", "", o_offon, NULL,
+      "TX on 10 m and 6 m can send stray signals. On: only for a dummy load or tests." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
@@ -492,6 +495,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The hop clock's hold, 5 to 300 s." },
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
+    { ST_KEY_NONE + 50, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Reset store", "", "", o_open, NULL,
+      "Shown when the store can't be used. Switch off and on first; else this erases it after a confirm." },   /* store-v3-fix: second in its group, after Firmware update, as panelsim's rs scenes press for it */
     { 671, 10, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Model check", "", "", o_mask, h_mask,
       "The answer when the saved model names another radio. A radio whose saved model matches is never asked." },
     { ST_KEY_NONE + 9, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Import channels", "", "", o_open, NULL,

@@ -241,11 +241,11 @@ def vectors_text():
     lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
                           "fields": _to_json(f)}) for n, t, s, _, f in SPECS_14 + SPECS_A]
     lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
-                          "fields": _to_json(f)}) for n, t, s, f in SPECS_15]
+                          "fields": _to_json(f)}) for n, t, s, f in SPECS_15 + SPECS_SCAN]
     lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
                           "fields": _to_json(f)}) for n, t, s, _, f in SPECS_16]
     lines += [json.dumps({"name": n, "expect": e, "type": int(t), "seq": 30, "frame": frame(t, 30, p).hex()})
-              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14 + BAD_PAYLOAD_15 + BAD_PAYLOAD_16]
+              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14 + BAD_PAYLOAD_15 + BAD_PAYLOAD_16 + BAD_PAYLOAD_SCAN]
     return ('{"protocol": "1.5", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
 
 
@@ -259,7 +259,7 @@ def test_vectors_file_is_current():
 
 def test_vectors_both_ways():
     ok = [v for v in _vectors() if v["expect"] == "ok"]
-    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A) + len(SPECS_15) + len(SPECS_16)
+    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A) + len(SPECS_15) + len(SPECS_16) + len(SPECS_SCAN)
     for v in ok:
         fields, fr = _from_json(v["fields"]), bytes.fromhex(v["frame"])
         assert encode(v["type"], v["seq"], fields) == fr, v["name"]
@@ -278,7 +278,7 @@ def test_bad_vectors_make_no_frame():
 
 def test_bad_payload_vectors_refused():
     bad = [v for v in _vectors() if v["expect"] in ("bad_length", "bad_value")]
-    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14) + len(BAD_PAYLOAD_15) + len(BAD_PAYLOAD_16)
+    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14) + len(BAD_PAYLOAD_15) + len(BAD_PAYLOAD_16) + len(BAD_PAYLOAD_SCAN)
     for v in bad:
         got = Decoder().feed(bytes.fromhex(v["frame"]))
         assert len(got) == 1, v["name"]
@@ -427,6 +427,7 @@ def test_sat_sstv_round_trip():
 def test_sat_sstv_control_and_values():
     assert needs_control(T.SAT_SET, {}) and needs_control(T.SAT_CLEAR, {}) and needs_control(T.SSTV_PUT, {})
     assert needs_control(T.SAT_CTL, {"action": 1}) and not needs_control(T.SAT_CTL, {"action": 0})
+    assert needs_control(T.TUNER_CTL, {"action": 1}) and not needs_control(T.TUNER_CTL, {"action": 0})
     assert needs_control(T.SSTV_SEND, {"action": 1}) and not needs_control(T.SSTV_SEND, {"action": 0})
     bad = [(T.SAT_CLEAR, b"\x10"), (T.SSTV_SEND, b"\x02\x00"), (T.SSTV_TX, bytes((5, 0)) + bytes(6)),
            (T.SSTV_PUT, bytes((0, 4, 0, 0, 0, 0, 0, 0))), (T.SSTV_ROW, bytes((0, 0, 0xF0, 1, 0, 0, 0, 0))),
@@ -576,6 +577,8 @@ SPECS_15 = [
     ("tx_state", T.TX_STATE, 0, {"band": 5, "pins": 0x81, "dac1": 1200, "dac2": 0, "factor_x1000": 1000, "fwd_dw": 50,
                                  "rev_dw": 2, "swr_x100": 130, "pa_temp_x10": -32768, "supply_mv": 13800,
                                  "tx_hz": 14074000, "mode": 7, "watt_limit": 0}),
+    ("vfo_ctl_rit", T.VFO_CTL, 42, {"action": 5, "value": -340}),   # ctl-vfo
+    ("vfo_ctl_split", T.VFO_CTL, 43, {"action": 4, "value": 1}),
     ("update_begin", T.UPDATE_BEGIN, 40, {"size": _IMG, "sha256": _SHA, "model": 6, "variant": 0, "chunk": 992, "first": _FIRST}),
     ("update_begin_unstated", T.UPDATE_BEGIN, 41, {"size": 32, "sha256": _SHA, "model": 255, "variant": 255, "chunk": 32, "first": _FIRST}),
     ("update_state", T.UPDATE_STATE, 0, {"state": 4, "reason": 0, "next": 1984, "size": _IMG, "sha256": _SHA,
@@ -602,6 +605,9 @@ SPECS_15 = [
     ("diag_hash", T.DIAG, 81, {"section": 3, "arg": 15, "data": _SHA}),
     ("restart", T.RESTART, 82, {"how": 0}),
     ("restart_not_saved", T.RESTART, 83, {"how": 2}),
+    # 1.6, app-rx-audio: the receive audio, format 2 (12 kHz), the counter at its wrap
+    ("audio_12k", T.AUDIO, 0, {"counter": 65535, "format": 2,
+                               "samples": struct.pack("<6h", 0, 1000, -1000, 32767, -32768, 1)}),
 ]
 
 
@@ -610,6 +616,10 @@ def _ub(size=_IMG, chunk=992):
 
 
 BAD_PAYLOAD_15 = [
+    ("vfo_ctl_action", "bad_value", T.VFO_CTL, b"\x07\x00\x00"),   # ctl-vfo
+    ("vfo_ctl_split_2", "bad_value", T.VFO_CTL, b"\x04\x02\x00"),
+    ("vfo_ctl_rit_past", "bad_value", T.VFO_CTL, struct.pack("<Bh", 5, 1220)),
+    ("vfo_ctl_short", "bad_length", T.VFO_CTL, b"\x00\x00"),
     ("update_begin_short", "bad_length", T.UPDATE_BEGIN, _ub()[:-1]),
     ("update_begin_long", "bad_length", T.UPDATE_BEGIN, _ub() + b"\x00"),
     ("update_begin_chunk_0", "bad_value", T.UPDATE_BEGIN, _ub(chunk=0)),
@@ -645,6 +655,8 @@ BAD_PAYLOAD_15 = [
     ("update_get_5", "bad_length", T.UPDATE_GET, bytes(5)),
     ("update_get_zero", "bad_value", T.UPDATE_GET, bytes(4)),
     ("update_get_past_9", "bad_value", T.UPDATE_GET, struct.pack("<I", UPD_END + 1)),
+    ("tuner_ctl_action", "bad_value", T.TUNER_CTL, bytes((2,))),
+    ("tuner_ctl_short", "bad_length", T.TUNER_CTL, b""),
     ("diag_get_short", "bad_length", T.DIAG_GET, bytes(1)),
     ("diag_get_section_4", "bad_value", T.DIAG_GET, bytes((4, 0))),
     ("diag_get_sector_16", "bad_value", T.DIAG_GET, bytes((3, 16))),
@@ -654,6 +666,7 @@ BAD_PAYLOAD_15 = [
     ("diag_hash_long", "bad_length", T.DIAG, bytes((3, 14)) + bytes(36)),
     ("restart_empty", "bad_length", T.RESTART, b""),
     ("restart_3", "bad_value", T.RESTART, b"\x03"),
+    ("audio_format_3", "bad_value", T.AUDIO, struct.pack("<HB", 1, 3) + bytes(4)),
 ]
 
 
@@ -675,6 +688,37 @@ def test_update_messages():
                  (T.FLASH_READ, {"offset": UPD_END, "length": 1}), (T.UPDATE_GET, {"size": 0})):
         with pytest.raises(OprotoError):
             encode_payload(t, f)
+
+
+# ctl-scan: SCAN_CTL (0xD8) and SCAN_STATE (0xD9), cap bit 22
+SPECS_SCAN = [
+    ("scan_ctl", T.SCAN_CTL, 66, {"action": 1, "kind": 0, "dir": 1}),
+    ("scan_state", T.SCAN_STATE, 0, {"state": 2, "kind": 1, "stop": 0, "flags": 1, "mem": 12, "hz": 145500000}),
+    ("tuner_ctl", T.TUNER_CTL, 68, {"action": 1}),   # ctl-tune, second word bit 3
+]
+BAD_PAYLOAD_SCAN = [
+    ("scan_ctl_action", "bad_value", T.SCAN_CTL, bytes((3, 0, 0))),
+    ("scan_ctl_dir", "bad_value", T.SCAN_CTL, bytes((1, 0, 2))),
+    ("scan_ctl_short", "bad_length", T.SCAN_CTL, bytes(2)),
+    ("scan_state_stop", "bad_value", T.SCAN_STATE, struct.pack("<BBBBHI", 0, 0, 5, 0, 0, 0)),
+]
+
+
+def test_scan_ctl():
+    from pmr171.oproto import CAP_SCAN
+    assert (T.SCAN_CTL, T.SCAN_STATE, CAP_SCAN) == (0xD8, 0xD9, 1 << 22)
+    assert encode_payload(T.SCAN_CTL, SPECS_SCAN[0][3]) == bytes((1, 0, 1))
+    assert encode_payload(T.SCAN_STATE, SPECS_SCAN[1][3]) == struct.pack("<BBBBHI", 2, 1, 0, 1, 12, 145500000)
+    for n, t, s, f in SPECS_SCAN:
+        got = Decoder().feed(encode(t, s, f))
+        assert len(got) == 1 and got[0][:2] == (int(t), s) and decode_payload(t, got[0][2]) == f, n
+    assert needs_control(T.SCAN_CTL, {"action": 1}) and needs_control(T.SCAN_CTL, {"action": 2})
+    assert not needs_control(T.SCAN_CTL, {"action": 0}) and not needs_control(T.SCAN_STATE, {})
+    for n, e, t, p in BAD_PAYLOAD_SCAN:
+        with pytest.raises(OprotoError):
+            decode_payload(t, p)
+    names = {v["name"] for v in _vectors()}
+    assert {"scan_ctl", "scan_state", "scan_ctl_action", "scan_ctl_dir", "scan_ctl_short", "scan_state_stop"} <= names
 
 
 def test_one_version():
@@ -774,3 +818,15 @@ def test_state_rit_xit():
     assert d["rit_hz"] == -340 and d["xit_hz"] == 1200 and d["power_step"] == 0
     assert "rit_hz" not in decode_payload(T.STATE, p[:15])
     assert len(encode_payload(T.STATE, dict(f, rit_hz=0, xit_hz=0))) == 14
+
+
+def test_vfo_ctl():
+    """ctl-vfo: VFO_CTL 0xA3, cap bit 21, control; u8 action, s16 value"""
+    from pmr171.oproto import CAP_VFO, MINOR, VFO_XIT, vfo_ctl_bad
+    assert T.VFO_CTL == 0xA3 and CAP_VFO == 1 << 21 and VFO_XIT == 6
+    assert needs_control(T.VFO_CTL, {"action": 0, "value": 0})
+    assert encode_payload(T.VFO_CTL, {"action": 6, "value": -1200}) == bytes((6, 0x50, 0xFB))
+    assert decode_payload(T.VFO_CTL, bytes((3, 0xFF, 0x7F))) == {"action": 3, "value": 32767}   # A=B: value not read
+    assert [vfo_ctl_bad(*a) for a in ((4, 1), (4, -1), (5, 1200), (5, -1201), (7, 0), (0, 999))] == [False, True, False, True, True, False]
+    with pytest.raises(OprotoError):
+        decode_payload(T.VFO_CTL, bytes((4, 2, 0)))

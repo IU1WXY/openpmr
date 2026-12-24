@@ -32,6 +32,9 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 #include "pmr171_bt_glue.h"
 #endif
 #include "config_storage.h"
+#ifdef PMR171_BOARD
+#include "uhsdr_flash.h"                // store-v2-fix 5: Pmr171Flash_SaveBegin, SaveEnd
+#endif
 
 #include "ui_driver.h"
 
@@ -60,6 +63,7 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_meters_glue.h"   /* tx-meter: pmr171_meter_scale, in every PMR-171 build (panelsim has no PMR171_CAT) */
 #include "pmr171_tuner_glue.h"
+#include "pmr171_txcarrier_glue.h"   /* spur-guard: pmr171_spur_tx */
 #include "pmr171_fm_glue.h"
 #include "pmr171_lights_glue.h"
 #include "pmr171_vox_glue.h"
@@ -731,6 +735,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 46, &pmr171_dial_keep[46], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 47, &pmr171_dial_keep[47], 0, 0, 0xffff},
     { ConfigEntry_UInt8, EEPROM_PMR171_LOW_POWER, &pmr171_low_power, 0, 0, 1},   /* tuner-floor: off, the tuner's lowest step holds */
+    { ConfigEntry_UInt8, EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1},   /* spur-guard: off, no TX on 10 m or 6 m */
     { ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, &pmr171_pwr_w, 0, 0, 500},   /* pwr-watts: 0 steps (off), else 10-500 (0.1 W) */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 0, &pmr171_sb_keep[0], 0, 0, 0xffff},   /* sb-poweroff: each mode's last sideband */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 1, &pmr171_sb_keep[1], 0, 0, 0xffff},
@@ -1828,6 +1833,7 @@ uint16_t UiConfiguration_SaveEepromValues(void)
 #endif
 #ifdef PMR171_BOARD
         (void)Pmr171ModeKey_Now();   // sb-poweroff: a side picked since the MODE key last looked is noted, so it is saved
+        Pmr171Flash_SaveBegin();               /* store-v2-fix 5: the changed settings, up to six a store word */
 #endif
 
         // TODO: THIS IS UGLY: We are switching to RAM based storage in order to gain speed
@@ -1903,6 +1909,15 @@ uint16_t UiConfiguration_SaveEepromValues(void)
         save_own_in = false;   // recall-keyed-13: after the filter paths, which take the VFO's own too
 #endif
 
+#ifdef PMR171_BOARD
+        {
+            const uint16_t end = Pmr171Flash_SaveEnd();
+            if (retval == HAL_OK)
+            {
+                retval = end;
+            }
+        }
+#endif
 #ifndef PMR171_BOARD // the serial EEPROM holds the stock's calibration: no writes on the PMR-171
         if(retval == HAL_OK && ts.configstore_in_use == CONFIGSTORE_IN_USE_RAMCACHE)
         {
@@ -1912,7 +1927,7 @@ uint16_t UiConfiguration_SaveEepromValues(void)
 
         const uint16_t keyer = ConfigStorage_CopyArray2Serial(EEPROM_KEYER_MEMORY_ADDRESS, (uint8_t *)ts.keyer_mode.macro, sizeof(ts.keyer_mode.macro));
         if (retval == HAL_OK) { retval = keyer; }
-#endif // !PMR171_BOARD
+#endif // !PMR171_BOARD; fix-6-1 1: the PMR-171 keeps the save's own result, SaveEnd's error included
 
     }
     return retval;
