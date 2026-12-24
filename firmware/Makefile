@@ -1995,13 +1995,18 @@ build/test_bk_glue: test/test_bk_glue.c $(wildcard test/bkglue_stub/*.h) $(BKG_S
 
 # CW, RTTY and PSK31 receive (decoders-own)
 TEXTRX = decrx/cwrx.c decrx/rttyrx.c decrx/pskrx.c
-test: run-textrx
+test: run-textrx run-textglue
 check: check-textrx
-.PHONY: run-textrx check-textrx
+.PHONY: run-textrx run-textglue check-textrx
 # UHSDR's PSK table, for the TX table's test (uhsdr/, gitignored): skipped when it isn't there
 OLD_PSK ?= ../uhsdr/mchf-eclipse/drivers/audio/psk.c
 build/test_textrx: $(TEXTRX) decrx/textrx.h decrx/varicode.inc test/test_textrx.c | build
 	$(CC) $(CFLAGS) -DOLD_PSK='"$(OLD_PSK)"' $(TEXTRX) test/test_textrx.c -o $@ -lm
+TEXTGLUE := ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_textrx_glue.c
+build/test_textglue: $(TEXTRX) $(TEXTGLUE) decrx/textrx.h decrx/varicode.inc $(wildcard test/textglue_stub/*.h) test/test_textglue.c | build
+	$(CC) $(CFLAGS) -Itest/textglue_stub -Idecrx $(TEXTRX) $(TEXTGLUE) test/test_textglue.c -o $@ -lm
+run-textglue: build/test_textglue
+	timeout 60 ./build/test_textglue
 run-textrx: build/test_textrx
 	timeout 300 ./build/test_textrx
 check-textrx:
