@@ -19,6 +19,7 @@
       ZEROS = new Map(t ? t.rows.filter(r => r[2] === 6).map(r => [r[0], r[10]]) : []);
       ZEROS_OFF = new Map(t ? t.rows.filter(r => r[2] === 2 && r[10]).map(r => [r[0], r[10]]) : []);   // a number row's word for 0
       LIVE = new Set(t && t.live ? t.live : []);
+      STORED = new Set((t && t.stored) || []);
       HIOFF = new Set((t && t.hioff) || []); TENTHS = new Set((t && t.tenths) || []); GLUE = new Set((t && t.glue) || []);
       ROWS = new Map(t ? t.rows.map(r => [r[0], r]) : []);
     }
@@ -27,6 +28,9 @@
   // A row the radio shows as its top minus the stored value (settings.h ST_F_REV: Brightness, LED brightness, where 0
   // stored is the brightest), from the same table.
   let REVS = null, ZEROS = null, ZEROS_OFF = null;
+  // A row the radio keeps but nothing acts on yet (settings.h ST_F_STORED: its page draws the value with " *")
+  let STORED = null;
+  function storedOnly(item) { mulOf(item); return STORED.has(item); }
   function revOf(item) { mulOf(item); return REVS.has(item); }
   // A text row's own text: with none the radio shows its zero word ("factory", "empty", "none"), which is no text.
   function rowText(i) { mulOf(i.item); const t = i.value.text || ''; return t && t === ZEROS.get(i.item) ? '' : t; }
@@ -295,7 +299,7 @@
     set(session, item, value) { return this.ask(session, T.SET_VALUE, { item, value }, !!value); }
     // The control a row gets (A-9): a list row with its choices a select (each option's value min + its index), a
     // number row a stepper with a field to type in, on/off and a list without choices the step buttons, an action row
-    // Run, a text row its field, an info row none. A TX row's select and typed value wait for its Set button (a closed
+    // Run (or its view: ACTION_ROWS), a text row its field, an info row none. A TX row's select and typed value wait for its Set button (a closed
     // select's arrow keys would change it at each press); any other sets on change.
     controlOf(i) {
       const v = i.value, needsSet = !!i.tx;
@@ -305,7 +309,7 @@
         return { kind: 'number', needsSet, min: v ? (rev ? 0 : v.min) * mul : 0, max: v ? (rev ? v.max - v.min : v.max) * mul : 0, step: ((i.desc && i.desc.step) || 1) * mul, unit: i.desc ? i.desc.unit : '' };
       }
       if (i.kind === 1 || i.kind === 3) return { kind: 'steps', needsSet };   // a TX row's step asks first (stepButton)
-      if (i.kind === 5) return { kind: 'run' };
+      if (i.kind === 5) return ACTION_ROWS[i.item] || { kind: 'run' };
       if (i.kind === 6) return { kind: 'text', needsSet: true };
       return { kind: 'none' };
     }
@@ -450,6 +454,15 @@
   // CW beacon, APRS beacon, VOX, KISS TNC, PTT by USB RTS
   const STARTERS = new Map([[0x101F, 'beacon'], [0x4220, 'beacon'], [0x41FA, 'vox'], [0x4224, 'kiss'], [0x4199, 'rts']]);
   function setWhy(e) { if (e && e.code === 3 && SET_WHY[e.detail]) e.why = SET_WHY[e.detail]; throw e; }
+  // The action rows a step over the link never runs: each opens a page on the radio, and menuwalk.c mw_action_step answers
+  // ERROR 3. The app's own view of it (nav.js addr, at: the section in it), or none for Reset store.
+  const ACTION_ROWS = {
+    0x1001: { kind: 'view', addr: 'operate/cw', text: 'Open CW' },
+    0x103D: { kind: 'view', addr: 'settings/radio', at: 'tmem', text: 'Open Tuner memory' },
+    0x1002: { kind: 'view', addr: 'radio/update', text: 'Open Update' },
+    0x1015: { kind: 'view', addr: 'operate/satellites', text: 'Open Satellites' },
+    0x1032: { kind: 'none', note: 'on the radio only' },
+  };
   // The mouse wheel over a number field with focus would change it: never (A-9). Returns whether it was stopped.
   function wheelGuard(ev, active) {
     if (!ev || !ev.target || ev.target.type !== 'number' || ev.target !== active) return false;
@@ -480,19 +493,23 @@
   // (pmr171_rfpath_glue.h), variant 0 (pmr171_oproto_glue.c:1587); the TBR-119 and Q900 get their rows here later.
   // Each block is drawn as on the radio, row by row (docs/hardware-reference.md, Front panel). A name in O.KEYS
   // (oproto.h enum oproto_key) is a key the link carries; ENCODER is the knob's turn, drawn as its own buttons. Any
-  // other name is drawn but does nothing: SPLIT, R/X, DSP, A/B, '.' and the four keys with no firmware name (power,
-  // PTT, TUNE, NR; by count codes 11, 14, 16 and 30 in keys_map.c, which is which not known) have no KEY id. TUNE
+  // other name has no KEY id: SPLIT, R/X, DSP, A/B, '.' and the four keys with no firmware name (power, PTT, TUNE, NR;
+  // by count codes 11, 14, 16 and 30 in keys_map.c, which is which not known). A/B and SPLIT go by VFO_KEYS, R/X, NR,
+  // DSP and '.' by APP_KEYS (both below); Power and TUNE are drawn and do nothing. TUNE
   // keys up and the link never carries it. PTT has no KEY id either: its key goes on #ptt's path (the PTT message).
   // pressOnly: keys the app sends as a short press only, never a HOLD, each with why: their long press on the radio
   // can transmit or change TX (the owner, 17 Dec 2026). On the PMR-171, the long press of 1 to 4 starts that A-CALL
   // slot (UK_A_AUTOCALL, firmware/uikeys/uikeys.c), which sends after A-CALL's own TX check; PA's switches the TX lock.
   // side: the side of the screen a block sits on in the dashboard (face.js sides). captions: the keys that show the
-  // radio's state under their label, by kind (face.js caption): the band, the mode, the filter, the power.
+  // radio's state under their label, by kind (face.js caption): the band, the mode, the filter, the power, RIT or XIT, NR.
+  // onScreen: the linked keys whose press opens a list, a panel, the width or the frequency entry on the radio's own
+  // screen (firmware/uikeys/uikeys.c map_main), which the link doesn't carry.
   const PANELS = {
     '6/0': { name: 'PMR-171', pressOnly: {
       1: 'its long press starts A-CALL slot 1, which can transmit', 2: 'its long press starts A-CALL slot 2, which can transmit',
       3: 'its long press starts A-CALL slot 3, which can transmit', 4: 'its long press starts A-CALL slot 4, which can transmit',
-      PA: 'its long press switches the TX lock' }, captions: { BAND: 'band', MODE: 'mode', BW: 'filter', PA: 'power' }, blocks: [
+      PA: 'its long press switches the TX lock' }, captions: { BAND: 'band', MODE: 'mode', BW: 'filter', PA: 'power', RX: 'rx', NR: 'nr' },
+      onScreen: ['BAND', 'MODE', 'BW', 'AF', 'RF', 'PA', 'MENU', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], blocks: [
       { label: 'Keys left of the screen', side: 'left', rows: [['POWER', 'BAND', 'SPLIT'], ['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['PTT', '0', '.']] },
       { label: 'Keys right of the screen', side: 'right', rows: [['AF', 'RF', 'RX'], ['MODE', 'UP', 'TUNE'], ['LEFT', 'MENU', 'RIGHT'], ['AB', 'DOWN', 'NR'], ['DSP', 'PA', 'BW']] },
       { label: 'Tuning knob, beside R/X', side: 'right', knob: true, rows: [['KNOB']] },
@@ -517,7 +534,20 @@
   const HOLD_MS = 6000;
   // Keys with no KEY id that VFO_CTL (cap bit 21) does instead, and what each says on hover
   const VFO_KEYS = { AB: 'A/B: switch to the other VFO. A=B, the key held, is in the frequency\'s popup.', SPLIT: 'SPLIT: transmit on the other VFO, on or off.' };
-  const keyNote = name => name === 'PTT' || name === 'TUNE' ? keyLabel(name) + ' keys up the radio; the app has no key for it.'
+  // Keys with no KEY id that the app's own controls do (window.pmrAppKeys: app.js and noise-ui.js), and what each says on hover
+  const APP_KEYS = {
+    RX: 'R/X: RIT, then XIT, then off, at the offsets last on. Held: the RIT and XIT boxes.',
+    NR: 'NR: noise reduction on or off. Held on the radio it steps the screen layout; here that is Screen layout in Settings.',
+    DSP: 'DSP: opens the DSP panel. Held: NR, the notches and TONE off; held again, back on.',
+    '.': 'Point: types a point in the app\'s frequency box. It does not reach an entry begun with the digit keys, which is on the radio.',
+  };
+  // The one line on the keys whose press shows only on the radio's own screen
+  function screenLine(p) {
+    const keys = p.onScreen.filter(n => !/^\d$/.test(n)).map(keyLabel);
+    return keys.join(', ') + ' and the digits open something only the radio\'s own screen shows: look there.';
+  }
+  const keyNote = name => name === 'POWER' ? 'Power: only the button on the radio turns it on again, so the app has no key for it.'
+    : name === 'PTT' || name === 'TUNE' ? keyLabel(name) + ' keys up the radio; the app has no key for it.'
     : keyLabel(name) + ': the app has no link id for this key yet, so it does nothing.';
 
   // The front panel: press, hold and release by the key map's names, and the tuning encoder.
@@ -623,7 +653,7 @@
     follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
   }
 
-  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, restored };
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, APP_KEYS, screenLine, storedOnly, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, restored };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

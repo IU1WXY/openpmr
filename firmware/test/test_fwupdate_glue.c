@@ -31,19 +31,23 @@ static void put(char c) { if (ln < sizeof lg - 1) { lg[ln++] = c; lg[ln] = 0; } 
 #define __IO volatile
 static struct { uint8_t txrx_mode, cat_band_index; bool ptt_req; uint32_t low_power_config; } ts;
 static struct { uint32_t voltage; } pwmt;
+static uint32_t supply;   /* the supply by the saved calibration, 10 mV; pwmt.voltage, the one shown, may differ (CAT 0x63) */
+static uint32_t Pmr171Meters_Supply10mv(void) { return supply; }
 static uint8_t pmr171_rfpath_model = 6;
 static uint32_t now, sram2;
 #define SRAM2_BASE (&sram2)
 static uint32_t HAL_GetTick(void) { return now; }
 static int key_in_save, key_in_delay;   /* the mic's PTT pressed then: its interrupt only asks (ptt_req) */
 static void HAL_Delay(uint32_t ms) { now += ms; if (key_in_delay) ts.ptt_req = true; }
-static bool meters_low_battery(uint32_t v, uint32_t cfg) { (void)v; (void)cfg; return false; }
+static uint32_t low_at;   /* the low-battery warning level, 10 mV; 0 off */
+static bool meters_low_battery(uint32_t v, uint32_t cfg) { (void)cfg; return v < low_at; }
 static int link_ptt, writer = 1, told_state, told_why, told_port, tells;
 static int Pmr171Oproto_PttActive(void) { return link_ptt; }
 static void Pmr171Oproto_UpdateState(int port, uint8_t s, uint8_t w) { told_port = port; told_state = s; told_why = w; tells++; }
 int Pmr171Update_HasWriter(void) { return writer; }
 static int handed_tx = -1, handed_stock, handed_erase;
-void Pmr171Update_Handoff(const fw_handoff_t *h) { handed_tx = ts.txrx_mode; handed_stock = h->stock; handed_erase = h->erase; if (h->image_size == 4096u || h->stock) put('H'); }
+static uint32_t handed_mv;
+void Pmr171Update_Handoff(const fw_handoff_t *h) { handed_tx = ts.txrx_mode; handed_mv = h->battery_mv; handed_stock = h->stock; handed_erase = h->erase; if (h->image_size == 4096u || h->stock) put('H'); }
 static void UiDriver_LcdBlankingStartTimer(void) { }
 static void Pmr171UiApps_UpdateAsk(void) { }
 static void Pmr171UiApps_UpdateNotice(void) { }
@@ -101,7 +105,7 @@ static void begin(int port)
 {
     uint8_t why = 99;
     memset(&ts, 0, sizeof ts); lg[0] = 0; ln = 0; link_ptt = 0; writer = 1; bad = 0; key_in_save = key_in_delay = 0;
-    tells = told_state = told_why = 0; told_port = -1; handed_tx = -1; pwmt.voltage = 1500; now += 100000u;
+    tells = told_state = told_why = 0; told_port = -1; handed_tx = -1; pwmt.voltage = supply = 1500; low_at = 0; now += 100000u;
     CHECK(Pmr171Update_SerialBegin(&img, port, &why) == OPROTO_UPD_CONFIRM && why == FW_R_NONE && Pmr171Update_SerialUp(), "BEGIN: the notice goes up");
     now += FU_NOTICE_MS - 1u;
     Pmr171Update_Poll();
@@ -139,7 +143,7 @@ static void stock_begin(int port)
 {
     uint8_t why = 99;
     memset(&ts, 0, sizeof ts); lg[0] = 0; ln = 0; link_ptt = 0; writer = 1; bad = 0; key_in_save = key_in_delay = 0; erase_bad = 0;
-    tells = told_state = told_why = 0; told_port = -1; handed_tx = -1; handed_stock = 0; handed_erase = -1; pwmt.voltage = 1500; now += 100000u;
+    tells = told_state = told_why = 0; told_port = -1; handed_tx = -1; handed_stock = 0; handed_erase = -1; supply = 1500; low_at = 0; pwmt.voltage = 1500; now += 100000u;
     CHECK(Pmr171Update_SerialBegin(&img, port, &why) == OPROTO_UPD_CONFIRM && why == FW_R_NONE && !strcmp(lg, img.erase ? "Q" : "q"), "stock BEGIN: the question");
 }
 
@@ -176,8 +180,17 @@ int main(void)
 
     begin(0); writer = 0; end();
     CHECK(!strcmp(lg, "r") && told_state == OPROTO_UPD_REFUSED, "no writer: nothing saved");
-    begin(0); pwmt.voltage = SU_FLOOR_MV / 10u - 1u; end();
+    begin(0); supply = SU_FLOOR_MV / 10u - 1u; end();
     CHECK(!strcmp(lg, "r") && told_why == FW_R_FLOOR, "under the supply floor at the notice's end: refused, nothing saved");
+    /* the voltage shown takes a calibration a program set over CAT (0x63): no check of the update's reads it */
+    begin(0); pwmt.voltage = SU_FLOOR_MV / 10u - 1u; end();
+    CHECK(!strcmp(lg, "bssckHr") && handed_mv == 15000u, "only the voltage shown is under the floor: goes, with the checked supply handed over");
+    begin(0); (void)Pmr171Update_Key(99, 0, 0);
+    uint8_t why = 99;
+    supply = 1250; low_at = 1300;
+    CHECK(Pmr171Update_SerialBegin(&img, 0, &why) == OPROTO_UPD_REFUSED && why == FU_W_BATTERY, "the supply under the warning level, the voltage shown over it: refused at BEGIN");
+    supply = SU_FLOOR_MV / 10u - 1u; low_at = 0; why = 99;
+    CHECK(Pmr171Update_SerialBegin(&img, 0, &why) == OPROTO_UPD_REFUSED && why == FW_R_FLOOR, "the supply under the floor, the voltage shown over it: refused at BEGIN");
     begin(0);
     CHECK(Pmr171Update_Key(99, 0, 0) && !strcmp(lg, "r") && told_state == OPROTO_UPD_IDLE, "a key in the notice: cancelled, nothing saved");
 
@@ -205,7 +218,7 @@ int main(void)
         CHECK(yes() && !strcmp(lg, "QgEHr") && handed_stock == 1 && handed_erase == 1, "stock: yes on the radio: said, the store erased, no save, the hand-off with the erase");
         stock_begin(1); erase_bad = 1;
         CHECK(yes() && !strcmp(lg, "QgEr") && told_state == OPROTO_UPD_REFUSED && told_why == FW_R_FLASH, "stock: a failed erase: no hand-off, told (7)");
-        stock_begin(1); pwmt.voltage = SU_FLOOR_MV / 10u - 1u;
+        stock_begin(1); supply = SU_FLOOR_MV / 10u - 1u;
         CHECK(yes() && !strcmp(lg, "Qgr") && told_why == FW_R_FLOOR, "stock: under the floor at the yes: nothing erased");
         stock_begin(1); ts.txrx_mode = TRX_MODE_TX;
         CHECK(yes() && !strcmp(lg, "Qr") && told_why == FW_R_TX, "stock: keyed at the yes: nothing erased");
@@ -218,7 +231,7 @@ int main(void)
         pmr171_stock_saved_model = 7;
         CHECK(Pmr171Update_SerialBegin(&img, 0, &why) == OPROTO_UPD_REFUSED && why == FW_R_MODEL && !lg[0], "stock: a radio that reads as another model: no question");
         pmr171_stock_saved_model = 6;
-        memcpy(img.sha256, v376, 32); img.size = 1134400u; writer = 1; ts.txrx_mode = TRX_MODE_RX; pwmt.voltage = 1500; erase_bad = 0;
+        memcpy(img.sha256, v376, 32); img.size = 1134400u; writer = 1; ts.txrx_mode = TRX_MODE_RX; supply = 1500; erase_bad = 0;
         /* the store kept, the default: its own words, the save first, nothing erased */
         img.erase = 0; bad = 0;
         stock_begin(1);

@@ -2,22 +2,23 @@
 
 ## Known issues
 
-The full list for the 1.0 candidate is [docs/known-issues.md](../known-issues.md): 26 items in five groups (transmit and power, the tuner and keyed changes, channels, settings and the link, receive and modes, the apps), each with what to do and the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
+The full list for test.13 is [docs/known-issues.md](../known-issues.md): 31 items in four groups (transmit and power; the tuner and keyed changes; channels, settings and the link; receive, modes and the apps), each with what to do and, where there is one, the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
 
 The ones most likely to catch you first:
 
 | What you see | What to do | Item |
 |---|---|---|
-| The radio's power reads far below what an outside meter shows | Check against an outside meter: turn on Low power (Settings › Transmit), key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
+| The radio's power differs from an outside meter's | Check against an outside meter: turn on Low power (Settings › Transmit), key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
 | Steps 1 to 6 give little or no power on 40, 20 and 17 m | Choose steps by the outside meter. <!-- TX --> | 2 |
-| The SWR reads nothing, or too much, into a known load | Trust an outside SWR meter. <!-- TX --> | 5 |
-| FM on 10 m from 28 MHz puts out several watts at step 1 | Check your antenna and supply first, and try USB before FM. <!-- TX --> | 4 |
+| The SWR reads high into a good load | Trust an outside SWR meter. <!-- TX --> | 5 |
+| FM on 10 m from 28 MHz puts out about 15 W or more at any step | Check your antenna and supply first, and try USB before FM. <!-- TX --> | 4 |
 | "TX off: no calibration loaded" after the first install over stock | Turn the radio off and on again. | 17 |
-| On test.11, a recalled channel comes up in the wrong mode | Check the mode after recalling. Fixed since test.11 (#98, #108), not in that build. | 15 |
 | The radio's own tuner does nothing | It is off by default, and it hasn't matched an antenna on a radio yet. Use an external tuner. <!-- TX --> | 11 |
 | WSJT-X or fldigi through Hamlib's own PMR-171 driver shows no S-meter, power or SWR | Use the app's rigctld server with Hamlib model 2. | 19 |
 
 <!-- source: docs/known-issues.md -->
+
+If you use an outside automatic tuner and transmit stops right after you key on a band it hasn't matched yet, the radio's SWR trip has ended that key-up while the tuner was still looking (about 0.3 s on 20 m). Let go and key again. On the one radio where this was seen, the second key-up held. <!-- TX -->
 
 ## If the radio won't start
 

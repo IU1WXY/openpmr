@@ -266,7 +266,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .temp_known = Pmr171Meters_PaTempC(&temp_c) != 0,
         .temp_c = temp_c,
         .bat_known = 1,                 // 0 until read: out of range, refused
-        .bat_10mv = pwmt.voltage,
+        .bat_10mv = Pmr171Meters_Supply10mv(),
         .freq_hz = freq,
         // review-n9-a L1, before a key gives plain TUNE again: with power in watts, or the tuner's floor, the drive isn't
         // step 1's though the kept step is 1, and plain TUNE's hold must not apply

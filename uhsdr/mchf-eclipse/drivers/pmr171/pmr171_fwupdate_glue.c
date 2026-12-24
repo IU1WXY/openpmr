@@ -42,6 +42,7 @@
 #include "keys.h"
 #include "pmr171_keys_glue.h"
 #include "pmr171_rfpath_glue.h"
+#include "pmr171_meters_glue.h"
 #include "meters.h"
 #if defined(PMR171_CAT)
 #include "pmr171_oproto_glue.h"
@@ -63,7 +64,7 @@ static int su_asker(void)
 #endif
 }
 
-static uint32_t battery_mv(void) { return (uint32_t)pwmt.voltage * 10u; }
+static uint32_t battery_mv(void) { return Pmr171Meters_Supply10mv() * 10u; }
 
 /* stock mode's erase: only sectors 12 and 13, through the store's own code and the running firmware's guard */
 static int store_erase(void *ctx, uint32_t sectors)
@@ -139,9 +140,9 @@ static void env(fu_env_t *e)
         || Pmr171Oproto_PttActive() /* a link's PTT */
 #endif
         ;
-    /* pwmt.voltage is the battery in 10 mV, 0 before the first reading; the warning level is
+    /* Pmr171Meters_Supply10mv is the battery in 10 mV, 0 before the first reading; the warning level is
      * the low-battery setting (meters_low_battery: off unless its bit 7 is set) */
-    e->battery_low = pwmt.voltage > 0 && meters_low_battery(pwmt.voltage, ts.low_power_config);
+    e->battery_low = Pmr171Meters_Supply10mv() > 0 && meters_low_battery(Pmr171Meters_Supply10mv(), ts.low_power_config);
 }
 
 /* page-roll: the autosave turning the settings page over holds the main loop for over a second (an erase). Never while

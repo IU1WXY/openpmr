@@ -205,6 +205,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 #pn-keys .pn-group { display: grid; gap: var(--s2); align-content: start; }
 #pn-keys .pn-row { display: grid; grid-template-columns: repeat(3, minmax(3.5rem, 5rem)); gap: var(--s2); }
 #pn-keys button { min-height: 44px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#set-tree a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--accent); }
+#pn-keys .pn-cap { display: block; font-size: 0.75rem; color: var(--muted); }
 #pn-keys button.pn-none { border-style: dashed; color: var(--muted); cursor: help; }
 #set-tree td { padding: var(--s1) var(--s3) var(--s1) 0; vertical-align: middle; }
 #set-tree tr.dim { opacity: 0.65; }
@@ -972,10 +974,11 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <nav id="nav-tabs" class="subtabs" aria-label="Views in this group"></nav>
 
 <div class="view" data-view="operate/receive" hidden>
-<section id="rxctl" aria-label="Volume, RF gain and squelch">
+<section id="rxctl" aria-label="Volume, RF gain, preamp and squelch">
   <h2>Receive</h2>
   <label class="lab">Volume <input type="range" id="rx-vol" min="0" max="30" step="1" value="0" disabled> <output id="rx-vol-v" for="rx-vol">-</output></label>
   <label class="lab">RF gain <input type="range" id="rx-rfg" min="0" max="100" step="2" value="0" disabled> <output id="rx-rfg-v" for="rx-rfg">-</output></label>
+  <label class="lab" id="rx-pre-lab" hidden>Preamp <select id="rx-pre" disabled><option value="0">A</option><option value="1">B</option></select></label>
   <label class="lab">Squelch <input type="range" id="rx-sql" min="0" max="20" step="1" value="0" disabled> <output id="rx-sql-v" for="rx-sql">-</output></label>
 </section>
 <section id="rxa" aria-label="Listen in the app" hidden>
@@ -1145,6 +1148,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <h2>Front panel</h2>
   <p id="pn-why" role="status" aria-live="polite">The radio's keys. Click to press one; hold a button to hold the key. Needs control.</p>
   <div id="pn-keys"></div>
+  <p id="pn-screen" class="hint"></p>
   <div class="row" id="pn-turn" hidden><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
 </section>
 <section id="tuner" aria-label="Antenna tuner" hidden>

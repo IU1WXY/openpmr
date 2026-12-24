@@ -62,13 +62,20 @@
   // ctl-rx: Volume, RF gain and Squelch (the Receive view): the radio's own values, set on change, its answer shown
   const rxEl = {};
   let rxFor = null;   // the session the three were read for
-  for (const c of S.RX_CTL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
+  for (const c of S.RX_ALL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
+  let preWas = null;  // preamp-row: the preamp last shown; an older radio has no such row, so its list stays hidden
   const rxHold = {}, rxLater = {};   // fix-78: the control being dragged, and the push that came meanwhile
   function rxShow(f) {
     const s0 = S.rxShown(f), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
     if (s0 && !s) rxLater[s0.key] = f;
     if (!e || !e.input) return;
     e.input.min = s.min; e.input.max = s.max; e.input.value = s.value;
+    if (s.key === 'pre') {
+      const again = S.rxAgain(preWas, s);
+      preWas = s.value; document.getElementById('rx-pre-lab').hidden = false;
+      if (again) rxRead(again);
+      return;
+    }
     e.input.setAttribute('aria-valuetext', s.text);
     e.out.textContent = s.text;
   }
@@ -77,7 +84,7 @@
     const c = S.rxCtl(key);
     session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
   }
-  for (const c of S.RX_CTL) if (rxEl[c.key].input) {
+  for (const c of S.RX_ALL) if (rxEl[c.key].input) {
     rxEl[c.key].input.oninput = () => { rxHold[c.key] = true; };
     rxEl[c.key].input.onblur = () => {   // a drag let go on its start value sends nothing: show what came meanwhile
       if (!rxHold[c.key]) return;
@@ -86,14 +93,14 @@
       if (f) rxShow(f);
     };
   }
-  for (const c of S.RX_CTL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
+  for (const c of S.RX_ALL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
     rxHold[c.key] = false; rxLater[c.key] = null;
     if (!control()) { rxRead(c.key); return; }
     const p = S.rxSet(c.key, +e.target.value);
     session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
   };
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
-    if (rxFor !== session) { rxFor = session; for (const c of S.RX_CTL) rxRead(c.key); }
+    if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); }
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
     session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));
@@ -158,6 +165,7 @@
     }
     cwSender.radio(null);
     session = new Session(transport, { name: browserName() });
+    if (rxKey) rxKey.clear();
     const faults = new Set(); // each failing handler is reported once a session
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
     session.on('state', s => { state = s; showState(); })
@@ -413,11 +421,13 @@
   // ctl-vfo: A/B, A=B, split, RIT and XIT by VFO_CTL (cap bit 21), as the radio's own keys; STATE answers, and the
   // controls show what it says, after a refusal too
   const vfoEl = id => document.getElementById(id);
+  const rxKey = window.OprotoVfo ? new window.OprotoVfo.RxKey() : null;   // the front panel's R/X: the offsets last on, this link's
   function showVfo(all) {   // all: the box being typed in too, once the radio has answered it
     const row = vfoEl('vfo-row'), V = window.OprotoVfo;
     if (!row || !V) return;
     row.hidden = !(session && session.has(O.Cap.VFO));
     const v = V.view(state);
+    rxKey.see(state);
     vfoEl('vfo-now').textContent = V.summary(state);
     vfoEl('vfo-split').setAttribute('aria-pressed', String(v.split));
     for (const [id, hz] of [['vfo-rit', v.rit], ['vfo-xit', v.xit]]) if (all || document.activeElement !== vfoEl(id)) vfoEl(id).value = String(hz);
@@ -442,11 +452,28 @@
     vfoEl('vfo-swap').onclick = () => vfo('swap');
     vfoEl('vfo-copy').onclick = () => vfo('copy');
     vfoEl('vfo-split').onclick = () => vfo('split', !window.OprotoVfo.view(state).split);
-    vfoEl('vfo-rit').onchange = e => vfo('rit', e.target.value);
-    vfoEl('vfo-xit').onchange = e => vfo('xit', e.target.value);
+    for (const what of ['rit', 'xit']) vfoEl('vfo-' + what).onchange = async e => { const hz = e.target.value; if (await vfo(what, hz)) rxKey.typed(what, hz); };
   }
   // The front panel's A/B and SPLIT keys (settings-ui.js), on a radio with VFO_CTL
   window.pmrVfo = name => (name === 'AB' ? vfo('swap') : vfo('split', !window.OprotoVfo.view(state).split));
+  // Its R/X and point keys. R/X held opens the boxes, as the radio's opens its RIT and XIT panel.
+  function rxBoxes() {
+    if (window.PmrStrip && window.PmrStrip.wired) window.PmrStrip.wired.show('freq');
+    vfoEl('vfo-rit').focus(); vfoEl('vfo-rit').select();
+    return 'RIT and XIT: type an offset in Hz.';
+  }
+  async function rxPress() {
+    const to = rxKey.next(state);
+    if (!to) { rxBoxes(); return 'No RIT or XIT offset yet: type one in Hz.'; }
+    if (!(await vfo(to.what, to.value))) throw new Error(ui.status.textContent || 'no answer');
+    return window.OprotoVfo.rxText(state) + '.';
+  }
+  let rxLast = Promise.resolve();   // one press at a time: each is reckoned from the answer to the one before
+  window.pmrAppKeys = Object.assign(window.pmrAppKeys || {}, {
+    RX: { cap: O.Cap.VFO, press: () => { const p = rxLast.then(rxPress); rxLast = p.catch(() => null); return p; }, hold: rxBoxes },
+    '.': { press: () => (window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.point()
+      ? 'Point typed in the app\'s frequency box.' : 'Ask for control first: a frequency can\'t be typed yet.') },
+  });
   let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
   ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
   ui.power.onchange = () => {
