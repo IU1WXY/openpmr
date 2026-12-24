@@ -201,6 +201,7 @@ static void feed1(struct navtex_rx *r, float x)
         if (r->state == ST_MSG) end_msg(r, false);
         else r->state = ST_IDLE;
     }
+    if (!(fabsf(x) < 1e7f)) x = 0.0f;   /* not a number, infinite or too large: it would stay in the sums for good */
     r->ai += x * r->osc[0]; r->aq += x * r->osc[1];
     turn(r->osc, r->rot);
     if (++r->k < r->dec) return;

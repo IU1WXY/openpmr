@@ -6,11 +6,14 @@
  * allocation; the cost per sample is a turn of one oscillator and a few sums, the
  * rest runs at a lower rate. Portable C11; receive only.
  */
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #define TEXTRX_FS 12000u                /* the audio rate each decoder takes */
+/* a sample no sound makes (not a number, infinite, or over 1e7, whose square's square no longer fits) counts as silence: one would stay in the sums for good */
+static inline float textrx_sane(float x) { return fabsf(x) < 1e7f ? x : 0.0f; }
 typedef void (*textrx_char_cb)(void *user, char c);
 
 /* a complex oscillator: a unit phasor turned a step each sample, its length put back every 64 */

@@ -134,7 +134,8 @@ void rttyrx_flush(struct rttyrx *d)
 void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
 {
     for (size_t j = 0; j < n; j++) {
-        d->ai += x[j] * d->nco.c; d->aq -= x[j] * d->nco.s;
+        const float a = textrx_sane(x[j]);
+        d->ai += a * d->nco.c; d->aq -= a * d->nco.s;
         textrx_nco_step(&d->nco);
         if (++d->k < RTTYRX_DEC) continue;
         d->k = 0;

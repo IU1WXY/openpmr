@@ -183,5 +183,13 @@ int main(int argc, char **argv)
         CHECK(n <= 5, "noise printed %d", n);
     }
     printf("navtex: %s\n", fails ? "FAILED" : "all passed");
+    /* a sample that is no sound, or a second far over any level, never stops it for good */
+    for (int bad = 0; bad < 5; bad++) {
+        static struct got g; const size_t n = gen(body, 20, 4, 0, 0.1f); const size_t q = 60000;
+        memmove(buf + q, buf, n * sizeof buf[0]); for (size_t j = 0; j < q; j++) buf[j] = 0.1f * gauss() * (bad == 4 && j < 12000 ? 1e10f : 1.0f);
+        if (bad < 4) buf[6000] = bad == 0 ? NAN : bad == 1 ? INFINITY : bad == 2 ? 1e19f : -3e38f;
+        run(&g, n + q);
+        if (!strstr(g.all, "GALE WARNING")) { fails++; printf("FAIL NAVTEX after bad sample %d\n", bad); }
+    }
     return fails != 0;
 }

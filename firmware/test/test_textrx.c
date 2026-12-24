@@ -432,6 +432,19 @@ int main(void)
             CHECK(seen == 256 && bad == 0, "varicode: all 256 as UHSDR's");
         }
     }
+    /* a sample that is no sound, or a second far over any level, never stops a decoder for good: 5 s later it reads */
+    for (int kind = D_RTTY; kind <= D_PSK; kind++) for (int bad = 0; bad < 5; bad++) {
+        static const char RL[] = "CQ TEST DE VE1XYZ PSE K", PL[] = "cq test de ve1xyz pse k";
+        rs = 91; size_t n = kind == D_RTTY ? gen_rtty(RL, 45.45, 170, false, true) : gen_psk(PL, 1000, 0.3);
+        memmove(sig + 72000, sig, n * sizeof sig[0]); memset(sig, 0, 72000 * sizeof sig[0]); n += 72000;
+        memset(sig + n, 0, 12000 * sizeof sig[0]); n += 12000; add_noise(n, 5);
+        if (bad == 4) for (size_t i = 0; i < 12000; i++) sig[i] *= 1e10f;
+        else sig[6000] = bad == 0 ? NAN : bad == 1 ? INFINITY : bad == 2 ? 1e19f : -3e38f;
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        run(kind, n); const double w = score(kind == D_RTTY ? RL : PL);
+        CHECK(w > (bad == 4 ? 0.85 : 0.95), "%s after bad sample %d: %.2f \"%s\"", kind == D_RTTY ? "RTTY" : "PSK31", bad, w, got);
+    }
     /* CW: the old decoder's settings */
     {
         /* block: a signal 200 Hz off the pitch, read at block 8 (wide, as the old Goertzel's 1500 Hz), not at 128 */

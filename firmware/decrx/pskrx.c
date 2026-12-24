@@ -286,7 +286,8 @@ static void slow(struct pskrx *d, float i, float q)
 void pskrx_feed(struct pskrx *d, const float *x, size_t n)
 {
     for (size_t j = 0; j < n; j++) {
-        d->ai += x[j] * d->nco.c; d->aq -= x[j] * d->nco.s;
+        const float a = textrx_sane(x[j]);
+        d->ai += a * d->nco.c; d->aq -= a * d->nco.s;
         textrx_nco_step(&d->nco);
         if (++d->k >= d->dec) { slow(d, d->ai, d->aq); d->ai = d->aq = 0.0f; d->k = 0; }
     }
