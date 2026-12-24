@@ -168,6 +168,9 @@ void rttyrx_flush(struct rttyrx *d)
 /* what still waits is dropped: another frequency, or a pause */
 void rttyrx_drop(struct rttyrx *d) { d->wn = 0; d->done = d->n; }
 
+/* the dial has moved: what is in doubt is dropped; a station being read is read on */
+void rttyrx_moved(struct rttyrx *d) { if (d->over) d->wn = 0; }
+
 void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
 {
     for (size_t j = 0; j < n; j++) {

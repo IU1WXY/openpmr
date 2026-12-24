@@ -101,7 +101,8 @@ struct rttyrx {
 void rttyrx_init(struct rttyrx *d, const struct rttyrx_cfg *cfg, textrx_char_cb out, void *user);
 void rttyrx_feed(struct rttyrx *d, const float *x, size_t n);
 void rttyrx_flush(struct rttyrx *d);            /* print what still waits: before a transmission */
-void rttyrx_drop(struct rttyrx *d);             /* drop it: another frequency, or a pause */
+void rttyrx_drop(struct rttyrx *d);             /* drop it: a pause */
+void rttyrx_moved(struct rttyrx *d);            /* the dial has moved: drop what is in doubt */
 char rttyrx_baudot(uint8_t code, bool figs);     /* the character, 0 for none (shifts, NUL) */
 /* reverse for the sideband: mark is the higher RF tone, so the higher audio tone in USB (UHSDR had no
  * reverse setting; a station sending reversed is read with reverse flipped) */
@@ -137,6 +138,7 @@ struct pskrx {
     float ti, tq; uint8_t ph, slot, since;   /* timing: where in the symbol the energy peaks; the phase decided at */
     float pi, pq, lev;                  /* the last symbol; the symbols' size, squared */
     float ri, rq;                       /* the turn a symbol the signal still makes, doubled: what is left of the offset */
+    float ui, uq, ue;                   /* the same over a few symbols, and their size */
     float q;                            /* how clean the symbols are: 1 clean, 0.64 noise */
     /* the turn's share of the size, averaged; how sure it is that the signal has gone, or is back; the least size that says so;
      * q at the end, twice; the shares since it was seen, summed, and as far as back0; the timing and power since then */
@@ -155,7 +157,8 @@ void pskrx_set_freq(struct pskrx *d, float hz);
 void pskrx_set_baud(struct pskrx *d, float baud);    /* 31.25 (at init), 62.5 or 125 */
 void pskrx_feed(struct pskrx *d, const float *x, size_t n);
 void pskrx_flush(struct pskrx *d);              /* print what still waits: before a transmission */
-void pskrx_drop(struct pskrx *d);               /* drop it: another frequency, or a pause */
+void pskrx_drop(struct pskrx *d);               /* drop it: a pause */
+void pskrx_moved(struct pskrx *d);              /* the dial has moved: drop what is in doubt, go back over nothing before it */
 float pskrx_freq(const struct pskrx *d);
 bool pskrx_dcd(const struct pskrx *d);
 extern const uint16_t pskrx_varicode[256];      /* G3PLX varicode, characters 0-255, MSB first, no trailing zeros */
