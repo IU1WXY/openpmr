@@ -7,6 +7,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include GLUE_SRC
 #include CAPS
 #ifndef PMR171_RX_ONLY
@@ -47,7 +48,8 @@ void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0) { (void)max; (void)
 void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0) { (void)max; (void)t0; *calls += 1u; }   /* ft8-stall-5: the ft8 glue times its switch here */
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; if (ky_on) ts.tx_stop_req = true; else ts.txrx_mode = TRX_MODE_RX; }
-bool CatDriver_CatPttActive(void) { return false; }
+static bool cat_ptt;
+bool CatDriver_CatPttActive(void) { return cat_ptt; }
 int Pmr171Oproto_PttActive(void) { return 0; }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && in_ctl[port]; }
 static int tx_pushes, push_flags, reply_flags;   /* JS8_TX to the links, and its flags in the last push and reply */
@@ -1085,6 +1087,145 @@ static void test_panel_js8(void)
 }
 #endif
 
+#ifndef PMR171_RX_ONLY
+/* slots of audio through the tap, the engine and the glue, as the radio's loop runs them (a slice a pass
+ * of 10 ms). Frames are on the air in the slot they name; every automatic reply that keys is noted with its slot */
+static struct { const char *from, *text; int slot; float hz, db; } on_air[4];
+static int n_air, n_rep, n_msgs0;
+static void (*during)(int slot, int ms);        /* what else happens, asked before each pass */
+static int stall = 1;                           /* blocks of 10 ms a pass: a slower main loop reads a frame later */
+static struct { char text[JS8_TEXT_LEN]; int slot, ms; } rep[8];
+static float air_noise(void)
+{
+    static uint32_t s = 2463534242u;
+    float v = 0.0f;
+    for (int i = 0; i < 12; i++) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; v += (float)s / 4294967296.0f; }
+    return v - 6.0f;
+}
+static void hear(int slots)
+{
+    static float x[15000 * 12];
+    struct js8_air a[4][16];
+    int nf[4];
+    n_rep = 0;
+    for (int k = 0; k < n_air; k++) nf[k] = js8_build(JS8_NORMAL, on_air[k].from, "FN20", on_air[k].text, a[k], 16);
+    while (t_now % 15000 != 14990) { float b[120]; for (int i = 0; i < 120; i++) b[i] = 100.0f * air_noise(); Pmr171Ft8_AudioTap(b, 120, 12000); pass(10); }
+    n_msgs0 = (int)msgs;
+    int was = requests;
+    for (int s = 0; s < slots; s++) {
+        for (int i = 0; i < 15000 * 12; i++) x[i] = 100.0f * air_noise();
+        for (int k = 0; k < n_air; k++) {
+            const int f = s - on_air[k].slot;
+            if (f < 0 || f >= nf[k]) continue;
+            static struct js8_tx t;
+            static float b[15000 * 12];
+            js8_tx_prepare(&t, JS8_NORMAL, a[k][f].text, a[k][f].i3, on_air[k].hz, 12000, 500);
+            const uint32_t n = js8_tx_fill(&t, b, 15000 * 12);
+            const float g = 100.0f * sqrtf(2.0f * powf(10.0f, on_air[k].db / 10.0f) * 2500.0f / 6000.0f);
+            for (uint32_t i = 0; i < n; i++) x[i] += g * b[i];
+        }
+        for (int m = 0; m < 1500; m++) {
+            now_ms += 9;                    /* the block's last sample is now's */
+            Pmr171Ft8_AudioTap(x + 120 * m, 120, 12000);
+            now_ms -= 9;
+            if (during) during(s, m * 10);
+            if (m % stall) now_ms += 10; else pass(10);
+            if (requests != was && n_rep < 8) { snprintf(rep[n_rep].text, sizeof rep[0].text, "%s", RUN.text); rep[n_rep].slot = s; rep[n_rep++].ms = m * 10; was = requests; }
+        }
+    }
+}
+/* TX by the operator or by CAT for 400 ms as the decode starts, before a frame of it is read; the replies turned off then,
+ * or off and on once one has started; the operator's heartbeat waiting for that slot */
+static uint32_t msgs_tx;                        /* messages joined while TX was on */
+static void tx_for(int slot, int ms, bool *on)
+{
+    static uint32_t m0;
+    if (slot == 1 && ms == 50) { *on = true; m0 = msgs; }
+    if (slot == 1 && ms == 450) { *on = false; msgs_tx += msgs - m0; }
+}
+static void op_tx(int slot, int ms) { bool on = ts.txrx_mode == TRX_MODE_TX; tx_for(slot, ms, &on); if (slot == 1 && ms <= 450) ts.txrx_mode = on ? TRX_MODE_TX : TRX_MODE_RX; }
+static void cat_tx(int slot, int ms) { tx_for(slot, ms, &cat_ptt); }
+static void op_tx_later(int slot, int ms) { if (slot == 0 && ms == 14980) ts.txrx_mode = TRX_MODE_TX; if (slot == 1 && ms == 30) ts.txrx_mode = TRX_MODE_RX; }
+static void go_off(int slot, int ms) { if (slot == 1 && ms == 50) js8_send(1, OPROTO_JS8_AUTO, 0, ""); }
+static void stop_one(int slot, int ms)          /* the first reply stopped by the link before it keys: the next query isn't answered for it */
+{
+    static uint32_t s0;
+    (void)ms;
+    if (slot == 0) s0 = 1;
+    if (slot == 1 && s0 && RUN.autoreply && RUN.run != JS8R_IDLE) { s0 = 0; js8_send(1, OPROTO_JS8_STOP, 0, ""); js8_send(1, OPROTO_JS8_AUTO, 0, ""); js8_send(1, OPROTO_JS8_AUTO, 1, ""); }
+}
+static void heartbeat(int slot, int ms) { if (slot == 0 && ms == 8000) CHECK(js8_send(1, OPROTO_JS8_HB, 1500, "") == 0, "a heartbeat waits for the next slot"); }
+static void replies_a_decode(void)
+{
+    static const struct { const char *what; void (*during)(int, int); int stall, replies, own; } R[] = {
+        { "three queries in a slot", NULL, 1, 1, 0 },
+        { "the operator's TX before they are read", op_tx, 1, 0, 0 },
+        { "CAT's TX before they are read", cat_tx, 1, 0, 0 },
+        { "TX over the slot's end", op_tx_later, 1, 0, 0 },
+        { "the replies off before they are read", go_off, 1, 0, 0 },
+        { "the first reply stopped before it keys, the replies off and on", stop_one, 1, 0, 0 },
+        { "the operator's heartbeat in that slot", heartbeat, 1, 0, 1 },
+        { "a main loop so slow that they are read late", NULL, 8, 0, 0 },
+    };
+    static char call[3][8];
+    for (unsigned r = 0; r < sizeof R / sizeof *R; r++) {
+        memset(&ar_sent, 0, sizeof ar_sent);        /* its limit a station is on, and has none of these */
+        js8_send(1, OPROTO_JS8_AUTO, 0x01, "");
+        n_air = 3;
+        for (int k = 0; k < 3; k++) {
+            snprintf(call[k], sizeof call[k], "K%u%cAB", r, 'A' + k);
+            on_air[k].from = call[k]; on_air[k].text = "VE1ABC SNR?"; on_air[k].slot = 0; on_air[k].hz = 700.0f + 500.0f * (float)k; on_air[k].db = -4.0f - 4.0f * (float)k;
+        }
+        msgs_tx = 0;
+        during = R[r].during; stall = R[r].stall;
+        hear(4);
+        during = NULL; stall = 1;
+        const int heard = (int)msgs - n_msgs0;
+        int own = 0, late = 0, autos = 0;
+        for (int i = 0; i < n_rep; i++) {
+            const bool a = strstr(rep[i].text, " SNR ") != NULL;
+            if (a) autos++; else own++;
+            /* the engine before this one ended every decode a twelfth into the next slot */
+            late += a && (rep[i].slot != 1 || rep[i].ms > 1500);
+        }
+        CHECK(heard == 3 || R[r].during == op_tx_later, "%s: %d of 3 heard", R[r].what, heard);
+        CHECK(!msgs_tx, "%s: %u read while TX was on", R[r].what, msgs_tx);
+        CHECK(autos == R[r].replies && own == R[r].own && !late, "%s: %d automatic replies, %d wanted; %d of the operator's; %d late", R[r].what, autos, R[r].replies, own, late);
+        CHECK(RUN.run == JS8R_IDLE && ts.txrx_mode == TRX_MODE_RX, "%s: nothing left waiting", R[r].what);
+    }
+    memset(&ar_sent, 0, sizeof ar_sent);
+}
+static void test_js8_heard_slots(void)
+{
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tx_disable = 0; keys = 0; mic = 0; crypt_on = 0;
+    ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_DIG;
+    pmr171_ft8_mode = 0;
+    pass(50);
+    pmr171_ft8_mode = 3;
+    pass(50);
+    memset(&ar_sent, 0, sizeof ar_sent);
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0, "replies on");
+    /* one query: one reply */
+    on_air[0].from = "K1ABC"; on_air[0].text = "VE1ABC SNR?"; on_air[0].slot = 0; on_air[0].hz = 1000.0f; on_air[0].db = -5.0f;
+    n_air = 1;
+    hear(4);
+    for (int i = 0; i < n_rep; i++) printf("one query: reply %d '%s' in slot %d at %d ms\n", i, rep[i].text, rep[i].slot, rep[i].ms);
+    CHECK(n_rep == 1 && !strncmp(rep[0].text, "K1ABC SNR", 9) && msgs - (uint32_t)n_msgs0 == 1u, "one query: %d replies, %d messages", n_rep, (int)msgs - n_msgs0);
+    /* two stations ask in one slot: one reply at most, as the loop's own words have it */
+    js8_send(1, OPROTO_JS8_AUTO, 0x01, "");
+    on_air[0].from = "K3GHI";                   /* two not yet answered (sec-fixes-1: each once in 5 minutes) */
+    on_air[1].from = "K2DEF"; on_air[1].text = "VE1ABC SNR?"; on_air[1].slot = 0; on_air[1].hz = 1800.0f; on_air[1].db = -12.0f;
+    n_air = 2;
+    hear(5);
+    for (int i = 0; i < n_rep; i++) printf("two queries: reply %d '%s' in slot %d at %d ms\n", i, rep[i].text, rep[i].slot, rep[i].ms);
+    CHECK(msgs - (uint32_t)n_msgs0 == 2u, "two queries in a slot: %d messages", (int)msgs - n_msgs0);
+    CHECK(n_rep == 1, "two queries in a slot: %d replies, one at most", n_rep);
+    replies_a_decode();
+    pmr171_ft8_mode = 0;
+    pass(50);
+}
+#endif
+
 int main(void)
 {
 #ifndef PMR171_RX_ONLY
@@ -1131,6 +1272,7 @@ int main(void)
     ptt_stops("JS8", js8_long, js8_running);
     ptt_stops_reply();
     replies_limited();
+    test_js8_heard_slots();
 #endif
 #ifndef PMR171_RX_ONLY
     test_key_ups();

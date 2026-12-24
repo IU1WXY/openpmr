@@ -89,7 +89,19 @@ static volatile uint8_t tx_audio;           /* 0 off, 1 keyed for a send: silenc
 static volatile uint8_t tx_done;            /* the frame's samples are all out */
 static struct { uint8_t run, i, n, stop, autob; uint16_t wd_min; char text[JS8_TEXT_LEN]; } pushed_tx;
 static struct js8_replied ar_sent;           /* whom the automatic replies answered in the last 5 minutes; kept over a new start of JS8 */
-static void heard_reply(const char *from, const char *reply, uint32_t now);
+static bool heard_reply(const char *from, const char *reply, uint32_t now);
+static int64_t ar_slot = INT64_MIN;         /* the slot whose decode started the last automatic reply */
+static uint32_t tx_ms;                      /* the last pass with TX on or on its way, whoever asked */
+
+/* a frame of slot may start an automatic reply: the slot has started none, no TX has been on since it ended (a decode
+ * that TX paused goes on after it, on old frames), and no more than a twelfth of the next slot is gone, so the reply
+ * keys in that slot (js8_run_late_ms, a tenth) and never a slot later */
+static bool reply_due(int64_t slot, uint32_t now)
+{
+    const int32_t p = js8_sub((enum js8_sub)sub)->period_ms;
+    const int64_t in = t_now - (slot + 1) * p;
+    return slot != ar_slot && in > -p && in <= p / 12 && (int64_t)(now - tx_ms) > in;
+}
 #endif
 
 /* js8-keypad: INFO's text, the operator's own; empty: the model and OPENPMR (pmr171_js8_ui.c) */
@@ -277,6 +289,9 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
     diag_tick();
     t_now = (int64_t)now + off + drift;
     if (tx) js8_cut(J, (int64_t)now);              /* TX in a slot: it is dropped, not decoded short */
+#ifndef PMR171_RX_ONLY
+    if (tx) tx_ms = now;
+#endif
     if (list_pending) push_list();                  /* one push a pass: the list, then the messages */
     else if (qn) push_msg();
     if (!tx && (js8_poll(J, (int64_t)now, NULL) & JS8_EV_DECODE)) busy = true;
@@ -300,7 +315,7 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         char reply[JS8_TEXT_LEN];
         const int ar = heard(&m, (int64_t)now + off, reply, sizeof reply);
 #ifndef PMR171_RX_ONLY
-        if (ar == 1 && reply[0]) heard_reply(m.from, reply, now);   /* one at most: the rest find it busy */
+        if (ar == 1 && reply[0] && reply_due(l[nread].slot, now) && heard_reply(m.from, reply, now)) ar_slot = l[nread].slot;   /* one a decode */
 #else
         (void)ar;
 #endif
@@ -596,10 +611,12 @@ static bool auto_reply(const char *reply, uint32_t now)   /* true: it started */
     return true;
 }
 
-/* the reply to a message heard from from: one a station in 5 minutes, counted when it starts */
-static void heard_reply(const char *from, const char *reply, uint32_t now)
+/* the reply to a message heard from from: one a station in 5 minutes, counted when it starts. True: it started */
+static bool heard_reply(const char *from, const char *reply, uint32_t now)
 {
-    if (js8_reply_ok(&ar_sent, from, now) && auto_reply(reply, now)) js8_reply_sent(&ar_sent, from, now);
+    if (!js8_reply_ok(&ar_sent, from, now) || !auto_reply(reply, now)) return false;
+    js8_reply_sent(&ar_sent, from, now);
+    return true;
 }
 
 int Pmr171Js8_TxMsg(struct oproto_msg *m)
