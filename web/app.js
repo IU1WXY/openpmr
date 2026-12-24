@@ -167,7 +167,6 @@
       .on('access', showAccess)
       .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); rxShow(f); })
       .on('ptt', showPtt)
-      .on('tuner', f => txHub.report('tune', f.state === 2))
       .on('drops', showDrops)
       .on('crypt', showSecure)
       .on('hop', showSecure)

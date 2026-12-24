@@ -1,0 +1,141 @@
+/* The app's Tune and Stop (TUNER_CTL 0xD7, bit 3 of the second capability word): a tune transmits, so a start goes out
+ * only from the button's click, once; every refusal is said in words; the one stop shows it and ends it. */
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const O = require('../oproto.js');
+const U = require('../tuner.js');
+const { Hub } = require('../txstop.js');
+const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+
+function rig(over) {
+  const sent = [], said = [], timers = [];
+  let seq = 40;
+  const s = Object.assign({ connected: true, access: O.Access.CONTROL, caps2: O.Cap2.TUNE, has2(c) { return !!(this.caps2 & c); },
+    send(type, f) { sent.push([type, f.action]); return ++seq; } }, over);
+  const hub = new Hub({ timer: null });
+  const c = new U.Control(s, { hub, say: t => said.push(t), timer: (fn, ms) => { timers.push(fn); return ms; } });
+  if (s.has2(O.Cap2.TUNE)) hub.source('tune', () => c.stop());
+  return { s, c, hub, sent, said, timers, last: () => said[said.length - 1], seq: () => seq };
+}
+const TS = (state, end = 0) => ({ state, band: 3, swr_x100: 150, readings: 9, end });
+const START = [O.T.TUNER_CTL, 1], STOP = [O.T.TUNER_CTL, 0];
+
+test('a press sends one start; the one stop shows it from the press and Stop ends it', () => {
+  const r = rig();
+  assert.equal(r.c.press(), true);
+  assert.deepEqual(r.sent, [START]);
+  assert.equal(r.hub.label(), 'Tuning. Stop', 'shown before the radio has answered');
+  assert.equal(r.c.press(), false, 'a second press while it waits');
+  r.c.state(TS(2), r.seq());
+  assert.equal(r.c.press(), false, 'nor while it tunes');
+  assert.deepEqual(r.sent, [START]);
+  assert.match(r.last(), /transmitting/);
+  assert.deepEqual(r.hub.stop(1).sent, ['tune']);
+  assert.deepEqual(r.sent, [START, STOP]);
+  assert.equal(r.hub.sending(), true, 'on until the radio says it ended');
+  r.c.state(TS(0, 8), 200);
+  assert.equal(r.hub.sending(), false);
+  assert.match(r.hub.take(), /Stopped the tune/);
+  assert.match(r.last(), /The tune ended: Stopped/);
+});
+
+test('a stop needs no control and works for a tune this page did not start', () => {
+  const r = rig({ access: O.Access.LISTEN });
+  assert.equal(r.c.press(), false);
+  assert.match(r.last(), /Ask for control/);
+  assert.deepEqual(r.sent, []);
+  r.c.state(TS(2), 7);
+  assert.equal(r.hub.label(), 'Tuning. Stop');
+  r.hub.stop(1);
+  assert.deepEqual(r.sent, [STOP]);
+  assert.equal(r.c.leave(), false, 'leaving the page ends only its own tune');
+});
+
+test('a stored match: said, nothing shown as sending after the answer', () => {
+  const r = rig();
+  r.c.press();
+  r.c.state(TS(0, 1), 9);
+  assert.equal(r.hub.sending(), true, 'a push from before the start is not its answer');
+  r.c.state(TS(0, 1), r.seq());
+  assert.equal(r.hub.sending(), false);
+  assert.match(r.last(), /stored match/);
+  assert.equal(r.hub.take(), '');
+});
+
+test('every refusal in words, and the button is free again', () => {
+  const says = [[7, 1, /transmitting/], [7, 2, /sweep/], [7, 3, /scan/], [7, 4, /change/], [9, 2, /TX lock on/], [9, 50, /TX disabled/],
+    [9, 33, /SWR too high/], [9, 64, /channel/], [9, 129, /relays failed/], [9, 130, /not tested/], [9, 131, /range/], [9, 132, /28 MHz/],
+    [9, 133, /Watt protection/], [9, 134, /setting/], [14, 0, /receive-only/], [4, 0, /no control/], [7, 0, /busy/]];
+  for (const [code, detail, want] of says) {
+    const r = rig();
+    r.c.press();
+    assert.equal(r.c.error({ code, detail, about_type: O.T.TUNER_CTL, about_seq: r.seq() }), true);
+    assert.match(r.last(), want, code + '/' + detail);
+    assert.equal(r.hub.sending(), false);
+    assert.equal(r.hub.take(), '', 'the one stop does not say a send ended');
+    assert.equal(r.c.busy(), false);
+    assert.equal(r.sent.length, 1, 'never sent again');
+  }
+  const r = rig();   // refused after its answer: the second ERROR has the start's sequence too
+  r.c.press(); const q = r.seq();
+  r.c.state(TS(2), q);
+  r.c.error({ code: 7, detail: 3, about_type: O.T.TUNER_CTL, about_seq: q });
+  assert.match(r.last(), /scan/);
+  r.c.state(TS(0, 0), 3);
+  assert.equal(r.hub.sending(), false);
+  assert.equal(r.c.error({ code: 7, detail: 1, about_type: O.T.SCAN_CTL, about_seq: 1 }), false, "another message's");
+});
+
+test('no answer: a stop goes out and the page says to look at the radio', () => {
+  const r = rig();
+  r.c.press();
+  r.timers[0]();
+  assert.deepEqual(r.sent, [START, STOP]);
+  assert.match(r.last(), /didn't answer/);
+  const ok = rig();
+  ok.c.press(); ok.c.state(TS(2), ok.seq());
+  ok.timers[0]();
+  assert.deepEqual(ok.sent, [START], 'answered: the timer does nothing');
+});
+
+test('leaving or losing the page ends its tune, and a new session starts none', () => {
+  const r = rig();
+  r.c.press();
+  assert.equal(r.c.leave(), true, 'before the answer too');
+  assert.deepEqual(r.sent, [START, STOP]);
+  r.c.closed();
+  assert.equal(r.hub.sending(), false);
+  r.hub.report('tune', true);
+  assert.equal(r.hub.label(), 'Tuning. Stop at the radio', 'no stop left once the link closed');
+  const n = rig();
+  n.c.state(TS(2), -1);   // what a reconnect finds
+  n.c.state(TS(0, 1), 5);
+  assert.deepEqual(n.sent, []);
+});
+
+test('a radio without the capability bit: nothing is sent', () => {
+  const r = rig({ caps2: O.Cap2.DIAG });
+  assert.equal(r.c.press(), false);
+  assert.equal(r.c.stop(), false);
+  assert.deepEqual(r.sent, []);
+  r.c.state(TS(2), 1);
+  assert.equal(r.hub.label(), 'Tuning. Stop at the radio');
+});
+
+test('the page has one place that starts a tune, the button\'s own click, and a held Enter does not repeat it', () => {
+  const ui = read('tuner-ui.js');
+  assert.equal(ui.match(/\.press\(\)/g).length, 1);
+  assert.match(ui, /\$\('tun-go'\)\.addEventListener\('click', \(\) => \{ if \(ctl\) \{ ctl\.press\(\)/);
+  assert.match(ui, /\$\('tun-go'\)\.addEventListener\('keydown', e => \{ if \(e\.repeat\) e\.preventDefault\(\); \}\)/);
+  for (const f of fs.readdirSync(path.join(__dirname, '..')).filter(x => x.endsWith('.js') && !['tuner.js', 'oproto.js', 'js8-words.js'].includes(x))) {
+    const src = read(f);
+    assert.doesNotMatch(src, /tun-go'\)\.(click|dispatchEvent)/, f);
+    if (f !== 'demo.js') assert.doesNotMatch(src, /TUNER_CTL,/, f + ' sends TUNER_CTL');
+  }
+  const html = read('index.html');
+  assert.match(html, /id="tun-go" disabled/);
+  assert.match(html, /id="tun-ctl" hidden/);
+});

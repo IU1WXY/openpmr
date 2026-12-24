@@ -76,7 +76,7 @@ test('the tune and a radio keyed elsewhere show, and the stop says the page cann
   assert.equal(h.keyed(3002), false);
   h.stop(3003);
   assert.deepEqual(called, ['ft8']);
-  assert.throws(() => h.source('tune', () => {}), /no such source/);
+  assert.throws(() => h.source('remote', () => {}), /no such source/);   // the tune takes one on a radio with TUNER_CTL (tuner-ctl.test.js)
   assert.throws(() => h.report('wspr', true), /no such source/);
 });
 
@@ -190,9 +190,9 @@ test('the per-mode stop buttons are gone; the bar\'s button is the one stop, by 
     assert.match(read(f), new RegExp("\\.source\\('" + id + "'"), f + ' ' + id);
     assert.match(read(f), new RegExp("\\.report\\('" + id + "'"), f + ' ' + id);
   }
-  assert.match(app, /\.on\('tuner', f => txHub\.report\('tune', f\.state === 2\)\)/);
+  assert.match(read('tuner-ui.js'), /s\.on\('tuner', f => \{ track\.state\(f\); ctl\.state\(f, s\.tunerSeq\);/);   // its Control reports the tune
   assert.match(app, /txHub\.keyed\(\)/);
-  assert.match(read('link.js'), /case T\.TUNER_STATE: this\.tuner = f; this\.emit\('tuner', f\)/);
+  assert.match(read('link.js'), /case T\.TUNER_STATE: this\.tuner = f; this\.tunerSeq = fr\.seq; this\.emit\('tuner', f\)/);
 });
 
 // The panels themselves, in a bare page: the radio's own reports fill the button, and the one stop sends each stop.

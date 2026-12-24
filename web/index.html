@@ -1154,7 +1154,12 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <dl class="gps-now"><dt>Relays</dt><dd id="tun-state">-</dd><dt>Band</dt><dd id="tun-band">-</dd>
     <dt>Last SWR</dt><dd id="tun-swr">-</dd><dt>Readings</dt><dd id="tun-reads">-</dd>
     <dt>Last tune ended</dt><dd id="tun-end">-</dd><dt>Accepts SWR up to</dt><dd id="tun-accept">-</dd></dl>
-  <p class="hint">To tune, hold TUNE on the radio. The app can't start a tune: the link has no message for it yet.</p>
+  <div class="row" id="tun-ctl" hidden>
+    <button type="button" id="tun-go" disabled title="As TUNE held on the radio: the stored match for this frequency, or a tune, which transmits">Tune</button>
+    <button type="button" id="tun-stop" disabled>Stop</button>
+    <span class="hint">Tune transmits on your TX frequency unless a stored match fits it.</span>
+  </div>
+  <p class="hint" id="tun-how">To tune, hold TUNE on the radio. This radio's firmware can't start a tune from the app.</p>
 </section>
 </div>
 

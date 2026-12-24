@@ -183,7 +183,7 @@
         case T.AUDIO: this.emit('audio', f); break;
         case T.SUBSCRIBED: this.emit('subscribed', f); break;   // the radio pauses the audio by a push of its own
         case T.TEXT_STATE: this.emit('textstate', f); break;
-        case T.TUNER_STATE: this.tuner = f; this.emit('tuner', f); break;   // nav-stop: a tune shows in the one stop
+        case T.TUNER_STATE: this.tuner = f; this.tunerSeq = fr.seq; this.emit('tuner', f); break;   // nav-stop: a tune shows in the one stop
         case T.GPS: this.emit('gps', f); break;
         case T.FT8_LIST: this.emit('ft8list', f); break;
         case T.FT8_STATE: this.emit('ft8state', f); break;

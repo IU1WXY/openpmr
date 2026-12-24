@@ -1,7 +1,8 @@
 /* The antenna tuner over the open protocol (TUNER_STATE 0xA8, tuner cap bit 23 in docs/protocol.md): the T in plain
  * words, the last tune's end, and the menu items the app reads and switches it by (SET_VALUE), found by label.
  * TUNER_STATE has no on/off and no T of its own: the T is worked out here from it and the "Antenna tuner" setting,
- * by the radio's rule (firmware/tuner/tuner.c tun_icon). The link has no tune request: a tune starts on the radio. */
+ * by the radio's rule (firmware/tuner/tuner.c tun_icon). A radio with bit 3 of the second capability word takes
+ * TUNER_CTL (0xD7): Control starts and stops a tune by it. */
 (function (root) {
   'use strict';
   const STATES = ['bypassed', 'matched', 'tuning'];
@@ -76,7 +77,89 @@
     const T = (root.Oproto || require('./oproto.js')).T;
     return session.request(T.SET_VALUE, { item: i.item, value: on ? 1 : 0 }, [T.SETTING]);
   }
-  const api = { STATES, BANDS, ENDS, FAILED, LABELS, T_TEXT, endText, bandText, swrText, Tracker, find, setOn };
+  // why the radio refused a start (docs/protocol.md, TUNER_CTL): ERROR 7's detail, and ERROR 9's past PTT_STATE's codes
+  const BUSY = { 1: 'the radio is transmitting, or something asks it to', 2: 'the SWR sweep is running',
+    3: 'a scan is running: stop it first', 4: 'a channel or frequency change is still going in: press again' };
+  const NO = { 129: "the tuner's relays failed", 130: "this board's tuner relays are not tested yet", 131: "outside the tuner's range",
+    132: 'no tune in FM from 28 MHz', 133: 'the tune needs more power than Watt protection allows', 134: 'a tuner setting is out of range' };
+  function refusal(code, detail) {
+    const O = root.Oproto || require('./oproto.js');
+    if (code === O.Err.BUSY && BUSY[detail]) return BUSY[detail];
+    if (code === O.Err.TX_REFUSED && detail) return NO[detail] || (detail < 128 ? O.txCheckText(detail) : 'check ' + detail);
+    if (code === O.Err.LISTEN_ONLY) return 'this page has no control';
+    return O.ERRORS[code] || 'code ' + code;
+  }
+
+  // The app's Tune and Stop for one session. A tune transmits, so a start goes out only from press(), which the button's
+  // own click calls (tuner-ui.js) and nothing else does: it is sent at once or not at all, never queued behind another
+  // request, kept, or sent again. The one stop (txstop.js, hub) shows the tune from the press and stops it.
+  // o: hub, say(text), timer (setTimeout or a stand-in, null for none).
+  const ANSWER_MS = 2000;
+  class Control {
+    constructor(session, o) {
+      this.s = session; this.hub = o.hub; this.say = o.say; this.asked = null; this.tuning = false; this.mine = false;
+      this.timer = 'timer' in o ? o.timer : setTimeout;
+    }
+    can() { const O = root.Oproto || require('./oproto.js'); return this.s.connected && this.s.has2(O.Cap2.TUNE); }
+    busy() { return this.tuning || !!this.asked; }
+    send(action) { const T = (root.Oproto || require('./oproto.js')).T; return this.s.send(T.TUNER_CTL, { action }); }
+    press() {
+      const O = root.Oproto || require('./oproto.js');
+      if (!this.can() || this.busy()) return false;
+      if (this.s.access !== O.Access.CONTROL) { this.say('Ask for control first: a tune transmits.'); return false; }
+      const seq = this.send(1);
+      if (seq < 0) { this.say('Not connected.'); return false; }
+      const asked = this.asked = { seq };
+      this.mine = true;
+      this.hub.report('tune', true);
+      this.say('Tune sent.');
+      if (this.timer) {
+        const h = this.timer(() => { if (this.asked === asked) this.noAnswer(); }, ANSWER_MS);
+        if (h && h.unref) h.unref();
+      }
+      return true;
+    }
+    // no control needed; true: sent, and the radio's TUNER_STATE confirms it
+    stop() { return this.can() && this.send(0) >= 0; }
+    noAnswer() {
+      this.asked = null; this.mine = false;
+      this.stop();
+      this.say("The radio didn't answer the tune: Stop was sent. Check the radio.");
+      if (!this.tuning) this.hub.drop('tune');
+    }
+    // the page is closed or hidden: the tune it started ends
+    leave() { return this.mine && this.busy() && this.stop(); }
+    // every TUNER_STATE, an answer or a push; seq: its sequence, the start's own for its answer
+    state(f, seq) {
+      const answer = !!this.asked && seq === this.asked.seq, was = this.tuning;
+      this.tuning = f.state === 2;
+      if (answer) this.asked = null;
+      else if (this.asked && !this.tuning) return;   // a push from before the start: its answer is still to come
+      if (this.tuning) { this.hub.report('tune', true); if (this.mine && !was) this.say('Tuning: the radio is transmitting. Stop or Esc ends it.'); return; }
+      if (answer) {
+        this.mine = false;
+        this.say('The stored match for this frequency is switched in. Nothing was transmitted.');
+        this.hub.drop('tune');
+        return;
+      }
+      this.hub.report('tune', false);
+      if (was && this.mine) this.say('The tune ended: ' + endText(f.end) + '.');
+      if (was) this.mine = false;
+    }
+    // an ERROR about TUNER_CTL, the answer or a later one (the radio changed before it could start)
+    error(f) {
+      const T = (root.Oproto || require('./oproto.js')).T;
+      if (f.about_type !== T.TUNER_CTL) return false;
+      this.say('Not tuning: ' + refusal(f.code, f.detail) + '.');
+      if (this.asked && f.about_seq === this.asked.seq) {
+        this.asked = null; this.mine = false;
+        if (!this.tuning) this.hub.drop('tune');
+      }
+      return true;
+    }
+    closed() { this.asked = null; this.tuning = this.mine = false; this.hub.drop('tune'); this.hub.noSource('tune'); }
+  }
+  const api = { BUSY, NO, refusal, ANSWER_MS, Control, STATES, BANDS, ENDS, FAILED, LABELS, T_TEXT, endText, bandText, swrText, Tracker, find, setOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OprotoTuner = api;
 })(typeof window !== 'undefined' ? window : globalThis);

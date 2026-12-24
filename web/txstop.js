@@ -2,9 +2,10 @@
  * held, FT8 or FT4, JS8, the CW queue, Olivia, the RTTY and PSK box, NBEMS, SSTV) reports its start and end here, and
  * hands over its own stop. The bar's transmit button reads from here: idle "Hold to transmit"; while anything sends it
  * fills red and names the source ("Sending FT8. Stop"), and a click or Esc calls the stop of every source that sends.
- * Two more show here with no stop the page can send: the radio's tuner tuning (TUNER_STATE state 2) and the radio keyed
- * by something other than this page (TX_STATE with none of the page's sources on: the radio's own PTT, or another
- * program on the serial port). The protocol has no message that ends either, so the button names it and says so.
+ * Two more show here: the radio's tuner tuning (TUNER_STATE state 2), whoever started it, stoppable on a radio that
+ * takes TUNER_CTL (tuner-ui.js hands its stop over then, and only then); and the radio keyed by something other than
+ * this page (TX_STATE with none of the page's sources on: the radio's own PTT, or another program on the serial port),
+ * which the protocol has no message to end, so the button names it and says so.
  * No send ends silently: every end the stop did not ask for (the radio ending a run, a refusal, a lost link) leaves a
  * line saying which source ended, for the reason line beside the button.
  * A stop is "Stopped" only once the source itself reports its send ended (the radio's FT8_TX, JS8_TX or SSTV_TX, or the
@@ -14,7 +15,7 @@
   'use strict';
   const NAMES = { ptt: 'PTT', ft8: 'FT8', ft4: 'FT4', js8: 'JS8', cw: 'CW', olivia: 'Olivia', text: 'RTTY or PSK', nbems: 'NBEMS',
     sstv: 'SSTV', tune: 'the tune', remote: 'keyed elsewhere' };
-  const NO_STOP = new Set(['tune', 'remote']);   // nothing the page sends ends these
+  const NO_STOP = new Set(['remote']);   // nothing the page sends ends these
   const QUIET_MS = 1000;   // TX_STATE this soon after the page's own send ended is its tail, not another sender
   // #276 review item 4: these read off once the radio holds all their text, while it still keys it out. An end they
   // report while the radio is keyed (TX_STATE) waits for the radio to unkey, so the button stays their stop.
@@ -32,6 +33,13 @@
     }
     // a sender hands over its stop once: fn() ends its send (sends the radio's stop, clears its queue)
     source(id, fn) { if (!(id in NAMES) || NO_STOP.has(id)) throw new Error('no such source: ' + id); this.stops.set(id, fn); return this; }
+    // the link that took this source's stop closed: it has none until another hands one over (the tune's)
+    noSource(id) { this.stops.delete(id); return this; }
+    // a send reported at its press that the radio never started (refused): gone with nothing said, its sender says why
+    drop(id) {
+      this.asked.delete(id); this.held.delete(id); this.dropped.delete(id);
+      if (this.on.delete(id)) this.fns.forEach(f => f(this));
+    }
     listen(fn) { this.fns.push(fn); return this; }
     // also(fn): run on every one stop, whatever sends (JS8's automatic replies, which key the radio later, go off)
     also(fn) { (this.alls = this.alls || []).push(fn); return this; }
@@ -51,7 +59,7 @@
         if (id !== 'remote') this.endedAt = now === undefined ? Date.now() : now;
         if (this.asked.delete(id)) this.said = 'Stopped ' + was.name + '.';   // the source's own end confirms the stop
         else if (this.dropped.delete(id)) { /* lost() said the stop was not confirmed */ }
-        else if (!this.stopping && id !== 'ptt' && id !== 'remote') this.said = 'Sending ' + was.name + ' ended.';
+        else if (!this.stopping && id !== 'ptt' && id !== 'remote') this.said = id === 'tune' ? 'The tune ended.' : 'Sending ' + was.name + ' ended.';
       }
       this.fns.forEach(f => f(this));
       return true;
@@ -75,14 +83,14 @@
     current() {
       let best = null;
       for (const [id, v] of this.on) if (!best || v.seq > best.seq) best = { id, name: v.name, seq: v.seq };
-      return best && { id: best.id, name: best.name, stoppable: !NO_STOP.has(best.id) };
+      return best && { id: best.id, name: best.name, stoppable: !NO_STOP.has(best.id) && (best.id !== 'tune' || this.stops.has('tune')) };
     }
     sending() { return this.on.size > 0; }
     label() {
       const c = this.current();
       if (!c) return 'Hold to transmit';
       if (c.id === 'ptt') return 'Transmitting. Release to stop';
-      if (c.id === 'tune') return 'Tuning. Stop at the radio';
+      if (c.id === 'tune') return c.stoppable ? 'Tuning. Stop' : 'Tuning. Stop at the radio';
       if (c.id === 'remote') return 'Keyed elsewhere. Stop there';
       return 'Sending ' + c.name + '. Stop';
     }
