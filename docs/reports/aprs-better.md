@@ -45,7 +45,8 @@ The trial's filters (roll-off 0.2, 2.8 bits) with the new slicer: 5.62 / 9.26 / 
 At 150 frames a level the trial as it was gave 5.74 / 9.52 / 9.20, and with the new slicer 5.64 / 9.22 / 9.16. A clock gain of 0.12 in place of 0.25 gained up to 0.2 dB on uneven tones and was left out: it wasn't checked with a clock 1 % off.
 
 ## False frames
-- 30 minutes of white noise at 48 kHz through `decrx`: 0 frames, on master and here. FM hiss was not finished: too slow on a busy computer.
+- 30 minutes of white noise at 48 kHz through `decrx`: 0 frames, on master and here.
+- 30 minutes of FM hiss through `decrx`, with the review's FM model: de-emphasised, 1 checksum tried on master and 280 here (the review's run); flat, 191 on master (the review's run) and 332 here (run for this report on the same decoder code, same seed). None passed.
 - `bench_afsk noise` (30 minutes at 12 kHz, before the address check): 178 checksums tried on master, 289 with nine slicers, 0 passed on both. At 1 in 65,536 that is one false frame in about 113 hours of noise against 184, and `decrx` then drops those without a good address field.
 - A weak frame heard wrong gives up to nine different tries. The tuning runs gave three wrong frames in several tens of thousands sent, none on the version kept.
 
