@@ -450,9 +450,12 @@ impl Inner {
         }
     }
     fn detach(&mut self, id: u32) {
-        if self.clients.remove(&id).is_none() {
-            return;
+        if self.clients.remove(&id).is_some() {
+            self.end_session(id);
         }
+    }
+    /// `id` goes, or says BYE and stays: its key-up, tune, sends and listening end, and a remote's hold.
+    fn end_session(&mut self, id: u32) {
         if self.keyed_by == Some(id) {
             self.unkey();
         }
@@ -552,7 +555,7 @@ impl Inner {
         };
         match f.ty {
             t::PING => self.reply(id, t::PONG, f.seq, &f.payload),
-            t::BYE => self.unlisten(id),
+            t::BYE => self.end_session(id),
             t::PONG => {}
             t::SUBSCRIBE if f.payload.first() == Some(&STREAM_AUDIO) => self.listen(id, role, &f, now, policy),
             t::HELLO if role == Role::Remote && self.ack.is_some() => {

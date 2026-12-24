@@ -1138,3 +1138,32 @@ fn the_stops_are_the_radios_own_list() {
         assert!(!(READS.contains(&ty) && (always.contains(&ty) || stops.contains(&ty))), "type {ty:#04x}: a read here, control on the radio");
     }
 }
+
+#[test]
+fn a_guests_bye_ends_all_it_did_and_it_may_start_again() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let a = Got::attach(&hub, Role::Remote);
+    start(&a, &hub, &mut radio);
+    a.send(&hub, t::TUNER_CTL, 30, &[1]);
+    a.send(&hub, t::PTT, 31, &[1]);
+    a.send(&hub, t::SUBSCRIBE, 32, HEAR);
+    radio.serve(&hub);
+    assert!(radio.keyed);
+    a.send(&hub, t::BYE, 33, &[]);
+    radio.serve(&hub);
+    assert!(!radio.keyed && !radio.closed);
+    assert_eq!((radio.count(t::TUNER_CTL, Some(0)), radio.count(t::PTT, Some(0)), asked(&radio)), (1, 1, vec![1, 0]));
+    assert_eq!((ended(&mut radio), hub.holder()), (ends(), None));
+    // The lend is free: the page's own commands go out, and another guest may take it.
+    page.send(&hub, t::STATE_SET, 4, &[1, 1, 0, 0, 0]);
+    let b = Got::attach(&hub, Role::Remote);
+    b.send(&hub, t::CONTROL, 1, &[1]);
+    radio.serve(&hub);
+    assert_eq!((radio.count(t::STATE_SET, None), b.last(t::ACCESS).map(|f| f.payload)), (1, Some(vec![CONTROL, 0])));
+    // The first is still a client: a new HELLO is answered, listen-only.
+    a.send(&hub, t::HELLO, 34, &[1, 6, 0, 4, 0]);
+    assert_eq!(a.last(t::HELLO_ACK).map(|f| (f.seq, f.payload[10])), Some((34, LISTEN)));
+    hub.detach(a.id);
+    radio.serve(&hub);
+    assert_eq!((hub.holder(), ended(&mut radio)), (Some(Holder::Remote(b.id)), vec![]));
+}
