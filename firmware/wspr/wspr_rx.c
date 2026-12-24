@@ -100,7 +100,7 @@ int wspr_rx_feed(struct wspr_rx *r, const float *x, uint32_t n, int64_t utc_ms)
     uint32_t i = 0;
     if (r->state == WSPR_RX_REC) {
         int64_t d = utc_ms - (r->win_ms + r->ph / 12);
-        if (d < -WSPR_JUMP_MS || d > WSPR_WIN_MS) r->state = WSPR_RX_IDLE;      /* a jump: start over */
+        if (d < -WSPR_BACK_MS || d > WSPR_WIN_MS) r->state = WSPR_RX_IDLE;      /* a jump: start over */
         else if (d > WSPR_JUMP_MS) for (int64_t z = d * 12; z > 0 && r->n < WSPR_WIN_N; z--) push(r, 0.0f);
     }
     if (r->state == WSPR_RX_IDLE) {
