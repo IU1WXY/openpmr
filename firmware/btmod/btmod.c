@@ -358,6 +358,22 @@ static void line_done(bt_t *b)
     }
 }
 
+/* One question for one connection: the mic's first press, or the first CAT or KISS frame that changes or
+ * sends something (bt-cat-ask). Nothing asks again for BT_MIC_REFUSE_MS after a refusal. */
+static int ask(bt_t *b, uint32_t now)
+{
+    if (b->mic_ok == BT_MIC_ALLOWED)
+        return 1;
+    if (b->mic_ok == BT_MIC_ASK && !(b->refused && now - b->t_refused < BT_MIC_REFUSE_MS)) {
+        b->mic_ok = BT_MIC_ASKED;   /* the glue draws the prompt; nothing runs */
+        b->refused = b->shown = 0;
+        b->t_ask = now;
+    }
+    return 0;
+}
+
+int bt_allowed(bt_t *b) { return ask(b, b->t_now); }
+
 static void mic_frame(bt_t *b, uint8_t v, uint32_t now)
 {
     /* 04 00 00 press, 04 00 01 release (bt-modes, uart-trace: medium) */
@@ -369,15 +385,11 @@ static void mic_frame(bt_t *b, uint8_t v, uint32_t now)
             b->need_rel = 1;   /* TX Lock or the TX range: nothing to ask, and a held mic keys */
             return;            /* only after a release, as after a trip (review-348 medium 1) */
         }
-        if (b->mic_ok == BT_MIC_ALLOWED) {
+        if (ask(b, now)) {
             b->keyed = 1;
             b->saw_tx = 0;
             b->t_key = now;
             b->ops->ptt(b->ops->u, 1);
-        } else if (b->mic_ok == BT_MIC_ASK && !(b->refused && now - b->t_refused < BT_MIC_REFUSE_MS)) {
-            b->mic_ok = BT_MIC_ASKED;   /* the glue draws the prompt; nothing keys */
-            b->refused = b->shown = 0;
-            b->t_ask = now;
         }
 #endif
     } else if (v == 1) {
@@ -425,6 +437,7 @@ static void rel_scan(bt_t *b, uint8_t c)
 
 void bt_rx(bt_t *b, const uint8_t *buf, uint32_t n, uint32_t now)
 {
+    b->t_now = now;
     if (n && now - b->t_mic >= BT_MIC_IDLE_MS)
         b->rel_n = 0;          /* a mic frame comes whole: no match across a gap */
     for (uint32_t i = 0; i < n; i++) {

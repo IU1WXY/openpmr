@@ -15,6 +15,7 @@
 #include "pmr171_oproto_glue.h"
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_pttstop_glue.h"
+#include "pmr171_aprs_glue.h"
 
 #ifndef USART_CR1_RXNEIE
 #define USART_CR1_RXNEIE USART_CR1_RXNEIE_RXFNEIE
@@ -189,7 +190,30 @@ static void ptt(void *u, int on)
 /* Our protocol: the oproto glue's Bluetooth port, with its own decoder. */
 static int feed_oproto(void *u, uint8_t b) { (void)u; return Pmr171Oproto_BtFeed(b); }
 static int feed_cat(void *u, uint8_t b) { (void)u; return Pmr171Cat_BtFeed(b); }
-static int feed_kiss(void *u, uint8_t b) { (void)u; return Pmr171Oproto_BtKiss(b); }
+static uint8_t kiss_feeding;                      /* the KISS decoder runs on a byte from Bluetooth */
+static int feed_kiss(void *u, uint8_t b)
+{
+    (void)u;
+    kiss_feeding = 1;
+    const int r = Pmr171Oproto_BtKiss(b);
+    kiss_feeding = 0;
+    return r;
+}
+/* bt-cat-ask: the owner's allow for this connection, asked for when there is none (btmod.h) */
+int Pmr171Bt_Allowed(void) { return started && bt_allowed(&bt); }
+int Pmr171Bt_KissHeld(void) { return kiss_feeding && !Pmr171Bt_Allowed(); }
+
+/* The allow's end ends what it let on the air, as it ends the mic's key-up: a CAT key-up, a KISS send */
+static void allow_poll(void)
+{
+    static uint8_t was;
+    const uint8_t ok = bt.mic_ok == BT_MIC_ALLOWED;
+    if (was && !ok) {
+        Pmr171Cat_BtGone();
+        Pmr171Aprs_KissClosed(1);
+    }
+    was = ok;
+}
 
 /* TX, or the radio holds the key-up's request (the tuner's relays, a scan's stop: fix-104-1 keeps ts.ptt_req):
  * a hold is not a refusal, so the mic's press stays keyed through it and sets no block (txr8-lows L2). */
@@ -229,6 +253,7 @@ void Pmr171Bt_Poll(void)
         Pmr171Cat_BtGone();                   /* and a CAT key-up that came on Bluetooth */
     }
     link_was = bt.link;
+    allow_poll();
 }
 
 uint8_t Pmr171Bt_Family(void) { return bt_family(&bt); }

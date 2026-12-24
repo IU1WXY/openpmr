@@ -1082,6 +1082,10 @@ static const struct cat_radio_ops glue_ops = {
     .chan_mode     = Pmr171ChanUi_CatMode,   /* 0x42 */
     .hop_set       = Pmr171Hop_Cat,          /* 0x49 */
     .power_off   = glue_power_off,
+#ifdef PMR171_BOARD
+    .bt_allowed  = Pmr171Bt_Allowed,         /* bt-cat-ask: the mic's prompt */
+    .tune_busy   = Pmr171Tuner_Busy,
+#endif
     .in_tx       = glue_in_tx,
     .tick        = glue_tick,
     .now_ms      = HAL_GetTick,          /* the parsers' idle drop */

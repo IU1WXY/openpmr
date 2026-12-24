@@ -1,0 +1,281 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * bt-cat-ask: CAT from Bluetooth asks on the radio before it changes, keys, tunes or switches off anything.
+ * The bytes go the way they go on the radio: firmware/btmod's split, the glue's hand-over to firmware/cat and
+ * its allow (cut from pmr171_bt_glue.c and pmr171_cat_glue.c), then the real dispatcher. Every operation the
+ * dispatcher can call is a counter here, so a command that gets a new handler fails until its kind says so. */
+#include <stdio.h>
+#include <string.h>
+#include "btmod.h"
+#include "cat_dispatch.h"
+
+static int fails, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+/* ---- the radio: what a frame changed (hits), and the last of each kind ---- */
+static int hits, offs, keyed, tuning, region = 2, replies;
+static uint32_t freq_a;
+static uint8_t reply_cmd;
+static void o_freq(uint32_t a, uint32_t b) { (void)b; freq_a = a; hits++; }
+static void o_mode(uint8_t a, uint8_t b) { (void)a; (void)b; hits++; }
+static void o_ptt(bool tx) { keyed = tx; hits++; }
+static void o_flag(bool on) { (void)on; hits++; }
+static void o_u8(uint8_t v) { (void)v; hits++; }
+static void o_level(uint8_t c, int32_t v) { if (c == CAT_ATU && tuning) tuning = 0; (void)v; hits++; }
+static int o_chan_read(uint16_t i, uint8_t *o) { (void)i; memset(o, 0, 24); return 0; }
+static int o_chan_write(uint16_t i, const uint8_t *r) { (void)i; (void)r; hits++; return 0; }
+static uint8_t o_status(uint8_t *o) { memset(o, 0, 27); return 24; }
+static uint8_t o_params(uint8_t *o) { memset(o, 0, 30); return 30; }
+static uint8_t o_meter(uint8_t *o) { o[0] = o[1] = 0; return 2; }
+static bool o_spectrum(uint8_t *o) { memset(o, 0, CAT_SPEC_POINTS); return true; }
+static int o_summary(uint16_t i, uint8_t *o) { (void)i; memset(o, 0, 26); return 0; }
+static void o_off(void) { offs++; hits++; }
+static bool o_in_tx(void) { return keyed != 0; }
+static uint32_t o_tick(void) { return 7; }
+static int32_t o_cal_get(uint8_t id) { (void)id; return 0; }
+static void o_cal_set(uint8_t id, int32_t v) { (void)id; (void)v; hits++; }
+static void o_void(void) { hits++; }
+static int o_vfo_busy(uint8_t d) { (void)d; return 0; }
+static void o_clock(const uint8_t t[6]) { (void)t; hits++; }
+static int o_region(int set) { if (set >= 0) { region = set; hits++; } return region; }
+static int Pmr171Tuner_Busy(void) { return tuning; }
+
+/* ---- the Bluetooth glue's own text ---- */
+static bt_t bt;
+static uint8_t started = 1;
+static uint32_t now = 100000, bt_in;
+static struct cat_ctx ctx;
+static int gone, kiss_closed;
+static void Pmr171Cat_BtGone(void) { gone++; if (keyed) o_ptt(false); }
+static void Pmr171Aprs_KissClosed(int port) { kiss_closed += port == 1; }
+static int Pmr171Cat_BtFeed(uint8_t b);
+#include BTCAT_CUT
+
+static const struct cat_radio_ops ops = {
+    .set_freq = o_freq, .set_mode = o_mode, .set_ptt = o_ptt, .select_vfo = o_flag, .set_split = o_flag, .set_band = o_u8,
+    .set_level = o_level, .chan_read = o_chan_read, .chan_write = o_chan_write, .fill_status = o_status,
+    .fill_params = o_params, .fill_meter = o_meter, .spectrum_read = o_spectrum, .chan_summary = o_summary,
+    .power_off = o_off, .in_tx = o_in_tx, .tick = o_tick, .now_ms = NULL, .cal_get = o_cal_get, .cal_set = o_cal_set,
+    .vfo_copy = o_void, .vfo_ab_busy = o_vfo_busy, .set_clock = o_clock, .region = o_region, .hop_set = o_u8,
+    .spec_type = o_u8, .chan_mode = o_u8,
+#include BTCAT_OPS          /* the CAT glue's own .bt_allowed and .tune_busy lines */
+};
+
+static int mic_on;
+static int f_send(void *u, const char *c) { (void)u; (void)c; return 0; }
+static void f_baud(void *u, uint32_t b) { (void)u; (void)b; }
+static int f_route(void *u, unsigned e, uint16_t m, uint16_t v) { (void)u; (void)e; (void)m; (void)v; return 0; }
+static int f_check(void *u) { (void)u; return 0; }
+static void f_ptt(void *u, int on) { (void)u; mic_on = on; }
+static int f_none(void *u, uint8_t b) { (void)u; (void)b; return 0; }
+static int f_intx(void *u) { (void)u; return mic_on; }
+static const bt_ops_t bops = { f_send, f_baud, f_route, f_check, f_ptt, f_none, feed_cat, NULL, f_intx, NULL };
+
+static void on_send(enum cat_iface i, const uint8_t *f, size_t n) { (void)i; (void)n; replies++; reply_cmd = f[5]; }
+
+static void fresh(void)
+{
+    bt_init(&bt, &bops, bt_model_for(6, 1), 5, 5, 15, 0);
+    cat_ctx_init(&ctx, &ops, on_send);
+    keyed = tuning = mic_on = 0;
+    now += 1000;
+}
+static void bytes(const uint8_t *b, size_t n)      /* one at a time, as Pmr171Bt_Poll */
+{
+    for (size_t i = 0; i < n; i++) bt_rx(&bt, b + i, 1, now);
+    allow_poll();
+}
+static void line(const char *s) { bytes((const uint8_t *)s, strlen(s)); }
+/* one frame: how many replies came; hits counts what it changed */
+static int frame(uint8_t cmd, const uint8_t *d, size_t n)
+{
+    uint8_t f[CAT_MAX_FRAME];
+    const int r = replies;
+    hits = 0;
+    bytes(f, cat_frame_build(f, cmd, d, n));
+    return replies - r;
+}
+static int answer(int yes)
+{
+    bt_mic_shown(&bt, now);
+    now += BT_MIC_GUARD_MS;
+    return bt_mic_answer(&bt, yes, now, 0, now);
+}
+
+static const uint8_t F[8] = { 0, 0xD6, 0xC0, 0x90, 0, 0x6B, 0xF9, 0x28 };
+static const uint8_t ZERO[1] = { 0 }, ONE[1] = { 1 }, TWO[1] = { 2 };
+
+static void t_ask(void)
+{
+    fresh();
+    freq_a = 0; offs = 0;
+    CHECK(frame(CAT_PTT, ZERO, 1) == 0 && hits == 0 && !keyed, "a key-up frame with no allow: nothing keyed, no reply");
+    CHECK(bt_mic_asking(&bt), "and the radio asks");
+    CHECK(frame(CAT_CONNECT, NULL, 0) == 0 && hits == 0 && !keyed, "0x00 keys too: nothing");
+    CHECK(frame(CAT_SET_FREQ, F, 8) == 0 && hits == 0 && freq_a == 0, "a frequency frame: nothing set");
+    CHECK(frame(CAT_POWER, ZERO, 1) == 0 && offs == 0, "a power-off frame: the radio stays on");
+    CHECK(frame(CAT_STATUS, NULL, 0) == 1 && reply_cmd == CAT_STATUS, "status is still answered");
+    CHECK(frame(CAT_IDENTIFY, NULL, 0) == 1 && reply_cmd == CAT_IDENTIFY, "and the identity");
+    CHECK(frame(CAT_CHAN_READ, F, 2) == 1 && reply_cmd == CAT_CHAN_READ, "and a channel read");
+
+    CHECK(answer(1) == 1 && hits == 0 && !keyed, "the allow runs nothing that waited");
+    CHECK(frame(CAT_SET_FREQ, F, 8) == 1 && freq_a == 14074000u, "allowed: the frequency is set");
+    CHECK(frame(CAT_PTT, ZERO, 1) == 1 && keyed, "allowed: the radio keys");
+    CHECK(frame(CAT_PTT, ONE, 1) == 1 && !keyed, "and unkeys");
+    CHECK(frame(CAT_POWER, ZERO, 1) == 1 && offs == 1, "allowed: the radio switches off");
+    static const uint8_t press[] = { 4, 0, 0 }, rel[] = { 4, 0, 1 };
+    bytes(press, 3);
+    CHECK(mic_on && !bt_mic_asking(&bt), "one question: the mic keys on the allow a CAT frame asked for");
+    bytes(rel, 3);
+
+    /* the end of the connection */
+    line("DISCONNECTED\r\n");
+    freq_a = 0;
+    CHECK(!bt_mic_asking(&bt) && frame(CAT_SET_FREQ, F, 8) == 0 && freq_a == 0 && bt_mic_asking(&bt),
+          "after DISCONNECT the frequency frame asks again");
+    fresh();
+    frame(CAT_PTT, ZERO, 1); answer(1); gone = kiss_closed = 0;
+    allow_poll();
+    frame(CAT_PTT, ZERO, 1);
+    CHECK(keyed && gone == 0, "keyed on an allow");
+    line("CONNECTED\r\n");                 /* the next device, with no DISCONNECT from the last */
+    CHECK(!keyed && gone == 1 && kiss_closed == 1, "a new connection ends the key-up the last one's allow let on");
+    CHECK(frame(CAT_PTT, ZERO, 1) == 0 && !keyed, "and its own key-up asks");
+    CHECK(frame(CAT_POWER, ZERO, 1) == 0 && hits == 0, "as its power-off does");
+
+    /* the mic's allow serves CAT, and our port's silence close ends it */
+    fresh();
+    bytes(press, 3);
+    CHECK(!mic_on && bt_mic_asking(&bt), "the mic asks as before");
+    answer(1);
+    CHECK(frame(CAT_SET_FREQ, F, 8) == 1 && hits == 1, "the mic's allow lets CAT set the frequency");
+    bt_mic_drop(&bt); allow_poll();
+    CHECK(frame(CAT_SET_FREQ, F, 8) == 0 && hits == 0, "dropped: held again");
+}
+
+static void t_refuse(void)
+{
+    fresh();
+    frame(CAT_SET_FREQ, F, 8);
+    CHECK(answer(0) == 1 && !bt_mic_asking(&bt), "refused");
+    now += BT_MIC_REFUSE_MS - 1;
+    CHECK(frame(CAT_SET_FREQ, F, 8) == 0 && hits == 0 && !bt_mic_asking(&bt), "no question for 10 s after a refusal");
+    now += 1;
+    CHECK(frame(CAT_SET_FREQ, F, 8) == 0 && hits == 0 && bt_mic_asking(&bt), "then it asks again");
+    now += BT_MIC_PROMPT_MS;
+    bt_poll(&bt, now);
+    CHECK(!bt_mic_asking(&bt) && frame(CAT_SET_FREQ, F, 8) == 0 && hits == 0, "unanswered for 60 s is a refusal");
+    fresh();
+    frame(CAT_STATUS, NULL, 0); frame(CAT_REGION, ZERO, 1); frame(0x77, NULL, 0); frame(CAT_PTT, ONE, 1);
+    CHECK(!bt_mic_asking(&bt), "reads, echoes and TX off ask nothing");
+}
+
+/* TX off and the press that stops a tune are never held */
+static void t_stop(void)
+{
+    fresh();
+    keyed = 1;                             /* keyed from anywhere */
+    CHECK(frame(CAT_PTT, ONE, 1) == 1 && !keyed, "TX off with no allow unkeys");
+    frame(CAT_SET_FREQ, F, 8);
+    keyed = 1;
+    CHECK(bt_mic_asking(&bt) && frame(CAT_PTT, ONE, 1) == 1 && !keyed, "and while the question is up");
+    answer(0);
+    keyed = 1;
+    CHECK(frame(CAT_PTT, ONE, 1) == 1 && !keyed, "and after a refusal");
+    for (int i = 0; i < 3; i++) {
+        const uint8_t d[1] = { (uint8_t)i };
+        tuning = 1;
+        CHECK(frame(CAT_ATU, d, 1) == 1 && !tuning && hits == 1, "TUNE %d stops a tune with no allow", i);
+        CHECK(frame(CAT_ATU, d, 1) == 0 && hits == 0, "TUNE %d with none running is held", i);
+    }
+}
+
+/* USB and the serial port: no allow, no question, everything runs */
+static void t_other_ports(void)
+{
+    static const enum cat_iface p[] = { CAT_IF_USB, CAT_IF_RS232 };
+    for (unsigned i = 0; i < 2; i++) {
+        fresh();
+        uint8_t f[CAT_MAX_FRAME];
+        hits = 0; offs = 0; freq_a = 0;
+        cat_rx(&ctx, p[i], f, cat_frame_build(f, CAT_SET_FREQ, F, 8));
+        cat_rx(&ctx, p[i], f, cat_frame_build(f, CAT_PTT, ZERO, 1));
+        CHECK(freq_a == 14074000u && keyed, "port %d sets and keys with no allow", (int)p[i]);
+        cat_rx(&ctx, p[i], f, cat_frame_build(f, CAT_PTT, ONE, 1));
+        cat_rx(&ctx, p[i], f, cat_frame_build(f, CAT_ATU, TWO, 1));
+        cat_rx(&ctx, p[i], f, cat_frame_build(f, CAT_POWER, ZERO, 1));
+        CHECK(!keyed && offs == 1 && hits == 5 && !bt_mic_asking(&bt), "port %d: all of it runs, nothing asks", (int)p[i]);
+    }
+}
+
+/* the handler a wire command reaches, as the stock's remap (cat_dispatch.c): -1 none */
+static int handler(int cmd, int d0)
+{
+    switch (cmd) {
+    case 1: return d0 == 1 ? 2 : -1;
+    case 2: return d0 <= 2 ? 3 + d0 : -1;
+    case 5: return d0 == 1 ? 6 : -1;
+    case 7: return d0 <= 1 ? d0 : -1;
+    case 8: return 7;
+    default: return cmd;
+    }
+}
+
+static void t_kinds(void)
+{
+    for (int h = 0; h <= CAT_CMD_MAX; h++)
+        CHECK(cat_kind_of((uint8_t)h) != CAT_K_NONE, "handler 0x%02X has no kind: say in cat_dispatch.c what it does", h);
+    /* every operation is a counter above: a new one with none here can't be seen to change anything */
+    void (*const *slot)(void) = (void (*const *)(void))(const void *)&ops;
+    int null = 0;
+    for (size_t i = 0; i < sizeof ops / sizeof *slot; i++) null += slot[i] == NULL;
+    CHECK(null == 1, "%d empty operations (now_ms alone): give this test a counter for the new one", null);
+
+    static int did[256];                   /* the handler changed something, allowed */
+    uint8_t d[40] = { 0 };
+    for (int i = 1; i < 40; i++) d[i] = 1;
+    for (int cmd = 0; cmd < 256; cmd++)
+        for (int d0 = 0; d0 < 256; d0++) {
+            const int h = handler(cmd, d0);
+            const enum cat_kind k = h < 0 ? CAT_K_ECHO : cat_kind_of((uint8_t)h);
+            d[0] = (uint8_t)d0;
+            fresh();                       /* no allow */
+            const uint8_t id = ctx.model_id;
+            const int free_run = k == CAT_K_UNKEY;
+            frame((uint8_t)cmd, d, sizeof d);
+            const int changed = hits || ctx.model_id != id;
+            if (changed && !free_run) { CHECK(0, "0x%02X d0 %d ran with no allow (kind %d)", cmd, d0, (int)k); break; }
+            const int asks = bt_mic_asking(&bt);
+            const int says = k == CAT_K_SET || k == CAT_K_TUNE || k == CAT_K_NONE || (k == CAT_K_GETSET && d0);
+            if (asks != says) { CHECK(0, "0x%02X d0 %d: asks %d, kind %d", cmd, d0, asks, (int)k); break; }
+            fresh();
+            bt.mic_ok = BT_MIC_ALLOWED;
+            frame((uint8_t)cmd, d, sizeof d);
+            const int does = hits || ctx.model_id != id;
+            if (does && h >= 0) did[h] = 1;
+            if (does && !says && !free_run) { CHECK(0, "0x%02X d0 %d changes the radio, but its kind %d says it doesn't", cmd, d0, (int)k); break; }
+        }
+    for (int h = 0; h <= CAT_CMD_MAX; h++) {
+        const enum cat_kind k = cat_kind_of((uint8_t)h);
+        if (h != 8 && k != CAT_K_READ && k != CAT_K_ECHO)   /* 8: no command reaches it (0x08 runs handler 7) */
+            CHECK(did[h], "handler 0x%02X is said to change something and never did", h);
+    }
+}
+
+/* FT-817 bytes have no way in from Bluetooth: btmod drops them, so there is nothing to hold */
+static void t_ft817(void)
+{
+    static const uint8_t on[5] = { 0, 0, 0, 0, 0x08 }, f[5] = { 0x01, 0x40, 0x74, 0x00, 0x01 };
+    fresh();
+    bt.mic_ok = BT_MIC_ALLOWED;
+    hits = 0;
+    const uint32_t n = bt_in;
+    bytes(on, 5); bytes(f, 5);
+    CHECK(hits == 0 && bt_in == n && !mic_on, "FT-817 commands on Bluetooth reach nothing, allowed or not");
+}
+
+int main(void)
+{
+    t_ask(); t_refuse(); t_stop(); t_other_ports(); t_kinds(); t_ft817();
+    printf("btcat: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

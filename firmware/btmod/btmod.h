@@ -111,6 +111,7 @@ typedef struct {
     char line[BT_LINE_MAX]; uint8_t line_n;
     uint32_t t_cmd, t_mic, t_key, tot_ms;
     uint32_t t_ask, t_shown, t_refused;
+    uint32_t t_now;            /* bt_rx's time, for a frame its decoder runs (bt_allowed) */
 } bt_t;
 
 /* Boot: the route out (off at boot), the probe starts at the next poll. */
@@ -142,6 +143,11 @@ void bt_mic_drop(bt_t *b);
 int  bt_mic_asking(const bt_t *b);
 void bt_mic_shown(bt_t *b, uint32_t now_ms);
 int  bt_mic_answer(bt_t *b, int allow, uint32_t press_ms, int hold, uint32_t now_ms);
+
+/* bt-cat-ask: the same accept, for a CAT or KISS frame from this connection that changes or sends something,
+ * asked by its decoder from inside bt_rx: 1 allowed; 0 not, and the prompt goes up as for the mic's press.
+ * The receive-only image asks too: such a frame can tune or switch off. */
+int  bt_allowed(bt_t *b);
 
 uint8_t bt_family(const bt_t *b);
 
