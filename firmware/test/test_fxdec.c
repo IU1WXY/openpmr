@@ -357,18 +357,17 @@ static void test_beside_later(void)
         int both = 0;
         for (int i = 0; i < 24; i++) {
             if (i < 4) crowd((enum fx_mode)m);
-            else {
+            else {                                     /* pairs whose weaker one only those few find: without them 1 in 3 or fewer */
                 clear_air();
                 lead = 380;
-                add_air((enum fx_mode)m, "VE1ABC K1ABC FN42", 600.0f + 90.0f * (float)i, 0.0);
+                add_air((enum fx_mode)m, "VE1ABC K1ABC FN42", 600.0f + 90.0f * (float)i, -6.0);
                 lead = 500;
-                add_air((enum fx_mode)m, "CQ N0XYZ EN37", 600.0f + 90.0f * (float)i + (i & 1 ? 20.0f : 10.0f), 0.0);
+                add_air((enum fx_mode)m, "CQ N0XYZ EN37", 600.0f + 90.0f * (float)i + (m ? 15.0f : -20.0f), m ? -3.0 : 4.0);
             }
             const int n = first_pass_of(e, (enum fx_mode)m, 1000 + i, &cands);
             both += i >= 4 && n == 2;
         }
-        printf("  %s: %d of 20 pairs after crowded slots\n", m ? "FT4" : "FT8", both);
-        CHECK(both >= 17, "%s: after crowded slots, two that overlap both in the first pass: %d of 20", m ? "FT4" : "FT8", both);
+        CHECK(both >= 15, "%s: after crowded slots, two that overlap both in the first pass: %d of 20", m ? "FT4" : "FT8", both);
         shut(e);
     }
 }

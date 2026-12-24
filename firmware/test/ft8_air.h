@@ -404,12 +404,12 @@ static int air_among(int64_t slot, int n, struct air_sig *s)
     return k + 1;
 }
 /* the first pass is done before a reply must go out, however long the rest of the main loop takes (2, 4 and 8 ms a pass), and one
- * that can't be (a step takes twice as long) still gives what it has in time: no send twice. A step's 1.1 ms makes the first pass
- * of 24 stations as long as counted for the radio, 1.4 s */
-#define AIR_STEP 440000u
+ * that can't be (a step takes 2.5 ms) still gives what it has in time: no send twice. A step's 1.65 ms makes
+ * the first pass of 24 stations 1.2 to 1.4 s long, as counted for the radio */
+#define AIR_STEP 660000u
 static void test_ft8_busy(void)
 {
-    static const struct { uint32_t other, step; } T[] = { { 2, AIR_STEP }, { 4, AIR_STEP }, { 8, AIR_STEP }, { 8, 2u * AIR_STEP } };
+    static const struct { uint32_t other, step; } T[] = { { 2, AIR_STEP }, { 4, AIR_STEP }, { 8, AIR_STEP }, { 8, 1000000u } };
     static struct air_sig x[60];
     for (int ft4 = 0; ft4 < 2; ft4++)
         for (unsigned i = 0; i < sizeof T / sizeof *T; i++) {
