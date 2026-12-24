@@ -16,6 +16,7 @@ uint16_t Pmr171Wefax_Ioc(void);
 
 void Pmr171Dec_Tick(void);                                                  /* the main loop, each pass */
 void Pmr171Dec_AudioTap(const float *x, uint16_t n, uint32_t rate, uint8_t fm); /* the audio interrupt, USB (fm 0) or FM (1) RX: a copy only */
+uint8_t Pmr171Dec_PacketHeard(void);                                        /* the main loop: 1 while the packet decoder is locked onto a signal, squelched or not */
 uint8_t Pmr171Dec_FmOn(void);                                               /* the audio interrupt: 1 while a decoder takes the FM sound (packet, DSC channel 70) */
 #ifndef PMR171_RX_ONLY
 /* SSTV send (SSTV_SEND, SSTV_PUT): armed by the link, on air only while the operator holds TX in USB with the

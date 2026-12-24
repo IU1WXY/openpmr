@@ -121,8 +121,12 @@ static bool env_other(void)
     return Pmr171Keys_Physical() != 0u || CatDriver_CatPttActive() || Pmr171Oproto_PttActive()
            || Pmr171Vox_Holding() || ts.tune || Pmr171Ft8_Holding() || Pmr171Keyer_Holding();
 }
-/* a signal on the channel: the FM squelch open (with the squelch off, nothing counts as busy) */
-static bool env_busy(void) { return ts.fm_sql_threshold != 0u && !ads.fm_conf.squelched; }
+/* a signal on the channel, whatever the squelch is set to: the noise reading over the default squelch's level, or a
+ * packet the decoder is locked onto (APRS receive on). The squelch open counts too: one set lower opens on less */
+static bool env_busy(void)
+{
+    return ads.fm_conf.carrier || (ts.fm_sql_threshold != 0u && !ads.fm_conf.squelched) || Pmr171Dec_PacketHeard();
+}
 static bool env_fix(int32_t *lat_e7, int32_t *lon_e7)
 {
     struct gps_fix f;

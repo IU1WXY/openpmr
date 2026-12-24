@@ -1813,7 +1813,7 @@ run-fmdec: $(FMD_T)
 build/test_fmdec: test/test_fmdec.c test/glue_cut.awk $(FMD_SRC) $(DECRX) hell/font.inc | build
 	awk -f test/glue_cut.awk -v re='^(void AudioFilter_(CalcGoertzel|GoertzelInput)|float32_t AudioFilter_GoertzelEnergy)[(]' $(FMD_D)/audio/audio_filter.c > build/fmd_goertzel.c
 	(echo '#define IIR_15k_numStages 6'; echo '#define IIR_15k_hpf_numStages 6'; awk -f test/glue_cut.awk -v re='^const (float iq_rx_am_[36]k[06]?_coeffs|arm_iir_lattice_instance_f32 IIR_15k_hpf =[ \t]*$$)' $(FMD_FL)) > build/fmd_coeffs.c
-	awk -f test/glue_cut.awk -v re='^(void Pmr171Dec_AudioTap|uint8_t Pmr171Dec_FmOn)[(]' $(FMD_D)/pmr171/pmr171_dec_glue.c > build/fmd_tap.c
+	awk -f test/glue_cut.awk -v re='^(void Pmr171Dec_AudioTap[(]|uint8_t Pmr171Dec_(FmOn|PacketHeard)[(]|.define DEC_LOCK_HOLD_MS|static (uint32_t lock_at|bool lock_held);|static (bool dec_locked|void dec_lock)[(])' $(FMD_D)/pmr171/pmr171_dec_glue.c > build/fmd_tap.c
 	awk -f test/glue_cut.awk -v re='^static bool env_busy[(]' $(FMD_D)/pmr171/pmr171_aprs_glue.c > build/fmd_busy.c
 	awk '/^\/\/ FM Demodulator parameters/ { p = 1 } p { print } /AudioDriver_DemodFM[(]/ { d = 1 } p && d && /^}/ { exit }' $(FMD_AD) > build/fmd_demod.c
 	awk '/^ +case DEMOD_FM:/ { p = 1 } p { print } p && /break;/ { exit }' $(FMD_AD) > build/fmd_casefm.c
