@@ -60,7 +60,8 @@ int Pmr171Vox_Holding(void) { return 0; }
 static int keyer_hold;
 int Pmr171Keyer_Holding(void) { return keyer_hold; }
 static int crypt_on, crypt_refused;
-int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; if (!crypt_on) return 0; crypt_refused++; return 1; }
+static const char *crypt_said;
+int Pmr171Crypt_ClearRefuse(const char *why) { if (!crypt_on) return 0; crypt_said = why; crypt_refused++; return 1; }
 
 #ifndef PMR171_RX_ONLY
 /* js8-keypad: what the radio's own send asks first, and the counts that say why one ended */
@@ -791,6 +792,33 @@ static void test_crypt(void)
     crypt_on = 0;
     CHECK(js8_send(0, OPROTO_JS8_STOP, 0, "") == 0, "JS8 stop taken");
     pass(10);
+    /* aram-407-fw: FT8 and FT4 free text the same: Crypt turned on while it waits for its slot */
+    for (int mode = 1; mode <= 2; mode++) {
+        pmr171_ft8_mode = (uint8_t)mode;
+        pass(50);
+        const int r1 = requests, c1 = crypt_refused;
+        CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_TEXT, 0, 1500, (const uint8_t *)"HELLO", 5) == 0 && ft8_run() == FXR_WAIT, "Crypt off: free text taken, mode %d", mode);
+        pass(10);
+        CHECK(requests == r1 && ft8_run() == FXR_WAIT, "it waits for its slot");
+        crypt_on = 1; crypt_said = NULL;
+        pass(31000);
+        CHECK(requests == r1 && ts.txrx_mode == TRX_MODE_RX, "mode %d: Crypt on at the slot: no key-up", mode);
+        CHECK(crypt_refused == c1 + 1 && crypt_said && !strcmp(crypt_said, "Crypt: no text"), "mode %d: refused once, said why (%d, %s)", mode, crypt_refused - c1, crypt_said ? crypt_said : "-");
+        CHECK(ft8_run() == FXR_IDLE && ft8_stop() == FXR_S_REFUSED, "mode %d: the send ends refused, stop %d", mode, ft8_stop());
+        /* a call and its answers carry callsigns, not the user's text: not checked, as when they are started */
+        CHECK(ft8_cq() == 0, "a CQ with Crypt on");
+        pass(31000);
+        CHECK(requests > r1 && crypt_refused == c1 + 1, "mode %d: a CQ still goes out", mode);
+        crypt_on = 0;
+        (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+        pass(16000);
+        const int r2 = requests;
+        CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_TEXT, 0, 1500, (const uint8_t *)"HELLO", 5) == 0, "Crypt off again");
+        pass(31000);
+        CHECK(requests == r2 + 1, "mode %d: the text goes out", mode);
+        (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+        pass(16000);
+    }
 }
 #endif
 
