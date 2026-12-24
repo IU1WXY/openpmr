@@ -174,7 +174,7 @@ CHRG_T = $(if $(wildcard $(CHUIG_SRC)),build/test_chanrecall_glue)
 CATPG_T = $(if $(wildcard $(CATG_SRC)),build/test_catptt_glue build/test_ft817mode)
 FT817_SRC ?= $(dir $(CATG_SRC))pmr171_ft817.c
 CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
-SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR) txrefuse/txrefuse.c $(TXP))
+SENDG_LIB = $(sort $(ARN) $(WSPR) $(dir $(FT8G_SRC))pmr171_wspr_glue.c sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR) txrefuse/txrefuse.c $(TXP))
 
 # A test binary or object is rebuilt when a header or source it read changes: its compile
 # also writes build/<output>.d (tools/ccdep.sh, the second preprocess-only run, since -MMD
@@ -1330,7 +1330,7 @@ build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $
 build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src_rx.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
-build/test_send_glue: test/test_send_glue.c test/ft8_air.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
+build/test_send_glue: test/test_send_glue.c test/ft8_air.h test/midnight.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src.c
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
@@ -1442,7 +1442,7 @@ build/test_js8_ui: test/test_js8_ui.c $(wildcard test/js8ui_stub/*.h) $(JS8UI_SR
 	cp $(JS8UI_SRC) build/js8ui_src.c
 	$(CC) $(CFLAGS) -Itest/js8ui_stub -Ijs8 -Iarena -Iuimodes -Iuikeys -Imainview -I$(FTL_DIR) -I$(dir $(JS8UI_SRC)) -DUI_SRC='"$(abspath build/js8ui_src.c)"' test/test_js8_ui.c $(JS8UI_LIB) -o $@ -lm
 test: build/test_js8_ui
-build/test_send_glue_rx: test/test_send_glue.c test/ft8_air.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
+build/test_send_glue_rx: test/test_send_glue.c test/ft8_air.h test/midnight.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c
 	cp $(JS8G_SRC) build/js8g_src_rx.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case_rx.c

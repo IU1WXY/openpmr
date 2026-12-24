@@ -119,7 +119,7 @@ void Pmr171Ft8_AudioTap(const float *x, uint16_t n, uint32_t rate)
     fx_ring_push(&R, x, n, HAL_GetTick());
 }
 
-/* the RTC's seconds edge sets the offset; the largest of 64 edges is the one seen soonest */
+/* the RTC's seconds edge sets the offset; the largest of 64 edges is the one seen soonest. */
 static void clock_tick(uint32_t now)
 {
     if (!ts.rtc_present) return;
@@ -137,15 +137,21 @@ static void clock_tick(uint32_t now)
     rtc_edges = (uint8_t)((rtc_edges + 1u) & 63u);
 }
 
+/* a time of day starts again at 00:00 UTC. The offset handed out does not: the days are added back, so the slots count on, and
+ * a window, a contact or a message over midnight goes on. Nobody may take now + off for a time of day without % a day */
 static uint8_t clock_src(int64_t *off)
 {
+    static int64_t last;
     uint32_t g_utc, g_at;
     struct fx_clock_in in = { .link_ok = link_ok, .rtc_ok = rtc_ok, .link_off = link_off, .rtc_off = rtc_off };
     if (Pmr171Gps_ClockSync(&g_utc, &g_at)) {
         in.gps_ok = 1;
         in.gps_off = (int64_t)g_utc - (int64_t)g_at;
     }
-    return fx_clock_pick(&clk, &in, HAL_GetTick(), off);
+    const uint8_t src = fx_clock_pick(&clk, &in, HAL_GetTick(), off);
+    if (*off < last - FX_CLOCK_DAY_MS / 2) *off += (last - *off + FX_CLOCK_DAY_MS / 2) / FX_CLOCK_DAY_MS * FX_CLOCK_DAY_MS;
+    last = *off;
+    return src;
 }
 
 void Pmr171Ft8_SetMode(uint8_t mode) { pmr171_ft8_mode = mode <= FT8_MODE_MAX ? mode : 0u; }
