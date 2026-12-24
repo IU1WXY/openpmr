@@ -15,7 +15,8 @@ struct fx_code {                     /* working room, about 5.6 KB, no state kep
     float   r[FXC_M][7];             /* check to bit messages */
     float   l[FXC_N];                /* the bits as they stand; positive is a one */
     float   sum[FXC_N];              /* the bits over the first passes, for the ordered statistics */
-    uint32_t g[FXC_K][6];            /* the generator, columns best first */
+    uint32_t g[FXC_K + 1][6];        /* the generator, columns best first; an empty row */
+    float own[FXC_K + 1];            /* what turning each sure place over costs */
     float   nib[44][16];             /* what a wrong set of four bits costs */
     uint8_t ord[FXC_N], piv[FXC_K];
     int     bad;                     /* checks the last pass of belief propagation left wrong */
@@ -25,9 +26,9 @@ struct fx_code {                     /* working room, about 5.6 KB, no state kep
  * on: the checks' messages of the last call are kept, for the same frame's bits read again with what they said */
 bool fx_code_bp(struct fx_code *c, const float llr[FXC_N], int passes, uint8_t cw[FXC_N], bool on);
 
-/* the nearest codeword found when up to order (1 or 2) of the best bits are wrong; most tries for the second order.
+/* the nearest codeword found when up to two of the best bits are wrong; most tries with two.
  * *hard: the bits that differ from llr's signs; *dist: their weight as a share of all the weight */
-bool fx_code_osd(struct fx_code *c, const float llr[FXC_N], int order, int most, uint8_t cw[FXC_N], int *hard, float *dist);
+bool fx_code_osd(struct fx_code *c, const float llr[FXC_N], int most, uint8_t cw[FXC_N], int *hard, float *dist);
 
 /* the 77 message bits, left aligned in 10 bytes; false when the CRC doesn't hold or nothing is sent */
 bool fx_code_payload(const uint8_t cw[FXC_N], uint8_t payload[10]);

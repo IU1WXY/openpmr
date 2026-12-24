@@ -40,8 +40,7 @@ void fx_cfg_default(struct fx_cfg *c, enum fx_mode m, uint32_t in_rate)
     c->max_candidates = 160;
     c->ldpc_iters = 20;
     c->min_score = 17;
-    c->symbols = 2;
-    c->osd = 2;
+    c->osd = 1;
     c->passes = 4;
 }
 
@@ -130,7 +129,7 @@ struct fx *fx_open(struct arena *a, const struct fx_cfg *c, enum arena_rc *rc)
     else fxd_lowpass(e->taps, e->ntaps, 5000.0f / (float)c->in_rate);
 
     const struct fxd_cfg dc = { .ft4 = c->mode == FX_FT4, .f_min = c->f_min, .f_max = c->f_max, .cands = c->max_candidates,
-                                .min_score = 0.1f * (float)c->min_score, .iters = c->ldpc_iters, .symbols = c->symbols, .osd = c->osd,
+                                .min_score = 0.1f * (float)c->min_score, .iters = c->ldpc_iters, .osd = c->osd,
                                 .passes = c->passes };
     TAKE(e->list, sizeof(struct fx_decode) * FX_MAX_DECODES, 8);
     TAKE(e->seen, sizeof(ftx_message_t) * FX_MAX_DECODES, 4);

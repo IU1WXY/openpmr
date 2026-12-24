@@ -277,7 +277,7 @@ static void test_code(void)
         }
         int hard;
         float dist;
-        CHECK(fx_code_osd(&c, l, 2, 4000, cw, &hard, &dist));
+        CHECK(fx_code_osd(&c, l, 4000, cw, &hard, &dist));
         if (fx_code_payload(cw, got)) { if (memcmp(got, pay, 10)) wrong++; else osd++; }
     }
     CHECK(clean == 20 && wrong == 0 && bp > 100 && osd > 20);

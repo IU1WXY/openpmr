@@ -32,10 +32,10 @@ int main(int c, char **v)
         struct fx_cfg k;
         enum arena_rc rc;
         fx_cfg_default(&k, ft4 ? FX_FT4 : FX_FT8, 12000);
-        const char *set = getenv("FX_SET");                   /* fewer steps: symbols osd passes score*10 iterations candidates */
+        const char *set = getenv("FX_SET");                   /* fewer steps: (not used) osd passes score*10 iterations candidates */
         unsigned q[6];
         if (set && sscanf(set, "%u %u %u %u %u %u", q, q + 1, q + 2, q + 3, q + 4, q + 5) == 6) {
-            k.symbols = (uint8_t)q[0]; k.osd = (uint8_t)q[1]; k.passes = (uint8_t)q[2];
+            k.osd = (uint8_t)q[1]; k.passes = (uint8_t)q[2];
             k.min_score = (uint8_t)q[3]; k.ldpc_iters = (uint8_t)q[4]; k.max_candidates = (uint16_t)q[5];
         }
         e = fx_open(&a, &k, &rc);

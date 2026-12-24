@@ -80,7 +80,18 @@ static float weigh(const struct fx_code *c, const uint32_t e[6], float most)
     return d;
 }
 
-__attribute__((cold)) bool fx_code_osd(struct fx_code *c, const float llr[FXC_N], int order, int most, uint8_t cw[FXC_N], int *hard, float *dist)
+/* the word with one or two of the sure places turned over, kept if it's nearer: a flip costs its own weight */
+static int flip(struct fx_code *c, const uint32_t e[6], int a, int b, float *best, uint32_t be[6])
+{
+    if (c->own[a] + c->own[b] >= *best) return 0;
+    uint32_t f[6];
+    for (int z = 0; z < 6; z++) f[z] = e[z] ^ c->g[a][z] ^ c->g[b][z];
+    const float d = weigh(c, f, *best);
+    if (d < *best) { *best = d; memcpy(be, f, sizeof f); }
+    return 1;
+}
+
+__attribute__((cold)) bool fx_code_osd(struct fx_code *c, const float llr[FXC_N], int most, uint8_t cw[FXC_N], int *hard, float *dist)
 {
     uint8_t *const ord = c->ord;
     /* best first: a shell sort, no recursion and no room */
@@ -122,9 +133,11 @@ __attribute__((cold)) bool fx_code_osd(struct fx_code *c, const float llr[FXC_N]
         if (r != np) for (int z = 0; z < 6; z++) { const uint32_t t = c->g[r][z]; c->g[r][z] = c->g[np][z]; c->g[np][z] = t; }
         for (int k = 0; k < FXC_K; k++)
             if (k != np && (c->g[k][w] & b)) for (int z = w; z < 6; z++) c->g[k][z] ^= c->g[np][z];
+        c->own[np] = fabsf(llr[ord[j]]);
         c->piv[np++] = (uint8_t)j;
     }
     if (np < FXC_K) return false;
+    c->own[FXC_K] = 0.0f;
     /* e: where the codeword and the signs differ. Each step on is a row of the generator */
     uint32_t e[6], be[6];
     memcpy(e, want, sizeof e);
@@ -132,23 +145,10 @@ __attribute__((cold)) bool fx_code_osd(struct fx_code *c, const float llr[FXC_N]
         if (want[c->piv[k] >> 5] >> (c->piv[k] & 31) & 1u) for (int z = 0; z < 6; z++) e[z] ^= c->g[k][z];
     memcpy(be, e, sizeof be);
     float best = weigh(c, e, 1e30f);
-    for (int a = FXC_K - 1; a >= 0 && order >= 1; a--) {          /* the least sure first: a flip costs its own weight */
-        const float wa = fabsf(llr[ord[c->piv[a]]]);
-        if (wa >= best) break;
-        uint32_t f[6];
-        for (int z = 0; z < 6; z++) f[z] = e[z] ^ c->g[a][z];
-        const float d = weigh(c, f, best);
-        if (d < best) { best = d; memcpy(be, f, sizeof be); }
-    }
-    for (int s = 2 * FXC_K - 3; s >= 1 && order >= 2 && most > 0; s--)      /* pairs, both near the unsure end first */
-        for (int b = s < FXC_K ? s : FXC_K - 1, a = s - b; a < b && most > 0; a++, b--) {
-            if (fabsf(llr[ord[c->piv[a]]]) + fabsf(llr[ord[c->piv[b]]]) >= best) continue;
-            most--;
-            uint32_t f[6];
-            for (int z = 0; z < 6; z++) f[z] = e[z] ^ c->g[a][z] ^ c->g[b][z];
-            const float d = weigh(c, f, best);
-            if (d < best) { best = d; memcpy(be, f, sizeof be); }
-        }
+    memset(c->g[FXC_K], 0, sizeof c->g[0]);                       /* no flip */
+    for (int a = FXC_K - 1; a >= 0; a--) flip(c, e, a, FXC_K, &best, be);   /* the least sure first */
+    for (int s = 2 * FXC_K - 3; s >= 1; s--)                               /* pairs, both near the unsure end first */
+        for (int b = s < FXC_K ? s : FXC_K - 1, a = s - b; a < b && most > 0; a++, b--) most -= flip(c, e, a, b, &best, be);
     int h = 0;
     for (int j = 0; j < FXC_N; j++) {
         const unsigned x = be[j >> 5] >> (j & 31) & 1u, s = want[j >> 5] >> (j & 31) & 1u;
