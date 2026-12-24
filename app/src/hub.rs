@@ -243,10 +243,13 @@ pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 /// The settings rows that make the radio transmit by itself, or let something else key it, after the lend that turned
 /// them on is over: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS. hub_tests.rs reads the settings table for them.
 pub const STARTS_TX: &[u16] = &[4127, 16928, 16932, 16890, 16793];
+/// The rows that keep the radio from transmitting, or hold where and how hard: TX lock, TX range, Watt protection.
+pub const HOLDS_TX: &[u16] = &[16553, 16874, 17057];
 /// The policy: a guest presses none of the radio's keys (they reach every menu, and start sends that belong to no link)
-/// and sets none of `STARTS_TX`, on or off: those are the page's.
+/// and sets none of `STARTS_TX` and `HOLDS_TX`, on or off: those are the page's.
 pub fn guests(role: Role, ty: u8, p: &[u8]) -> Option<u8> {
-    let row = || matches!(p, [lo, hi, ..] if STARTS_TX.contains(&u16::from_le_bytes([*lo, *hi])));
+    let kept = |id: u16| STARTS_TX.contains(&id) || HOLDS_TX.contains(&id);
+    let row = || matches!(p, [lo, hi, ..] if kept(u16::from_le_bytes([*lo, *hi])));
     let no = role == Role::Remote && (ty == t::KEY || (matches!(ty, t::SET_VALUE | t::SET_STEP) && row()));
     no.then_some(ERR_LINK_REFUSED)
 }
