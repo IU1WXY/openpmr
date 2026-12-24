@@ -84,7 +84,7 @@ typedef struct {
     uint8_t view, app;
     uint16_t row;             /* row: Settings, the picked row on the group's page (apps-join: 16 bits, as the table's indices) */
     uint8_t group, model;     /* Settings: the picked group (0-11); the model (settings.h ST_M_*) */
-    uint8_t store_closed;     /* Settings: Reset store offered (the glue sets it): 1 closed, 2 another build's store (store-asks 3), 3 not moved (fix-123-1), 4 damaged with a good copy kept (store-next-4) */
+    uint8_t store_closed;     /* Settings: Reset store offered (the glue sets it): 1 closed, 2 another build's store (store-asks 3), 3 not moved (fix-123-1), 4 damaged with a good copy kept (store-next-4), 5 damaged with none of ours (store-next-7) */
     uint8_t edit, typing;     /* Settings: editing the row; digits typed into a number */
     int32_t undo, typed;      /* the value from before the edit; the number typed so far */
     uint8_t linked_seen;     /* the linked view was dismissed for this hold of control */

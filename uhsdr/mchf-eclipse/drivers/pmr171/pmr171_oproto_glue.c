@@ -1606,7 +1606,8 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
  * save completes shows without a restart */
 static uint32_t link_caps(void *ctx, uint32_t caps)
 {
-    (void)ctx;
+    struct op_port *p = ctx;                  /* link_ack reads caps2 after this call */
+    p->link.caps2 = OPROTO_CAP2_DIAG | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
     return Pmr171Chan_IsChs2() ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2;
 }
 static const struct oproto_handlers handlers = { link_send, on_msg, on_ptt_drop, link_room, link_caps };

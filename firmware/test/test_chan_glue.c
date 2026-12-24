@@ -136,6 +136,11 @@ static void case_any_faults(void)
     const char* n = Pmr171Chan_Note();
     CHECK(n && strstr(n, "TX OFF"));
     CHECK(strstr(n, "\nSWITCH OFF AND ON"));          /* fix-123-1 3: a power-off clears the count */
+    CHECK(Pmr171Chan_NewStore() == 0);               /* store-next-7: closed, but the sectors hold nothing of ours, */
+    static struct chs2 t;
+    CHECK(chs2_open(&t, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    CHECK(chs2_migrate(&t, NULL, true) == CHS_OK);
+    CHECK(Pmr171Chan_NewStore() == 1 && Pmr171Chan_IsChs2() == 0 && Pmr171Chan_ResetOffer() == 1);   /* or they do */
 }
 /* store-asks 1: one lost save names its setting on the note's second line, the Settings row's label;
  * an id with no row keeps the note as it was */
@@ -357,7 +362,7 @@ static void other_header(void)
 static void case_readonly_no_copy(void)
 {
     other_header();
-    CHECK(Pmr171Store_Open() != 0 && chs2_readonly(&cs) && !chs2_in_use(&cs) && Pmr171Chan_IsChs2() == 0);
+    CHECK(Pmr171Store_Open() != 0 && chs2_readonly(&cs) && !chs2_in_use(&cs) && Pmr171Chan_IsChs2() == 0 && Pmr171Chan_NewStore() == 1);
     CHECK(Pmr171Store_SetPut(7, 70) != 0);
     const char* n = Pmr171Chan_Note();
     CHECK(n && strstr(n, "READ ONLY") && strstr(n, "TX OFF"));
@@ -452,7 +457,7 @@ static void case_reset_damaged(void)
     CHECK(Pmr171Chan_ResetStore() == 1 && erased == 1u << a && po[0] != 0xFF && pa[0] == 0xFF);
 }
 /* store-next-5 (review-store-fixes F1): the good copy beside is the older build's, as on every updated radio until our first
- * copy: Reset store keeps it, but goes back to before the move, so the confirm is offer 1's */
+ * copy: Reset store keeps it, but goes back to before the move, so the confirm says so (offer 5) */
 static void case_reset_damaged_older(void)
 {
     static struct chanstore c1;
@@ -467,20 +472,20 @@ static void case_reset_damaged_older(void)
     ((uint8_t*)(uintptr_t)(0x08000000u + a * CHANSTORE_SECTOR_SIZE))[28] ^= 1;
     next_boot();
     CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1 && strcmp(Pmr171Chan_Note(), "STORE DAMAGED, TX OFF") == 0);
-    CHECK(Pmr171Chan_ResetOffer() == 1);
+    CHECK(Pmr171Chan_ResetOffer() == 5 && Pmr171Chan_IsChs2() == 0 && Pmr171Chan_NewStore() == 1);   /* store-next-7 */
     CHECK(Pmr171Chan_ResetStore() == 1 && erased == 1u << a);
     next_boot();
     CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetGet(7, &v) == 1 && v == 100);
     CHECK(chs2_get(&cs, 3) != NULL && chs2_get(&cs, 4) == NULL);
 }
-/* store-next-4: damaged with nothing good beside: both sectors go, so the confirm stays the closed store's (offer 1) */
+/* store-next-4: damaged with nothing good beside: both sectors go, so the confirm says the same (offer 5) */
 static void case_reset_damaged_alone(void)
 {
     const uint16_t id = 7, v = 70;
     CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPut(id, v) == 0);
     ((uint8_t*)(uintptr_t)(0x08000000u + cs.sector[cs.active] * CHANSTORE_SECTOR_SIZE))[28] ^= 1;
     next_boot();
-    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1 && Pmr171Chan_ResetOffer() == 1);
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1 && Pmr171Chan_ResetOffer() == 5 && Pmr171Chan_NewStore() == 1);
     CHECK(Pmr171Chan_ResetStore() == 1 && erased == 3u << CHANSTORE_SECTOR_A);
 }
 /* store-next-4 (review-store-next M1): the erase of the older copy cut, its front at zero, some of its log left: the

@@ -232,9 +232,9 @@ int Pmr171Chan_Closed(void)
 int Pmr171Chan_ResetOffer(void)
 {
     /* store-next-4: damaged, a good copy beside it that Reset store keeps. store-next-5: ours; an older build's copy, there
-     * until our first copy, is from before the move, as offer 1's question says */
+     * until our first copy, is from before the move, as offer 5's question says */
     if (cs_closed)
-        return chs2_keeps_ours(&cs) ? 4 : 1;
+        return chs2_keeps_ours(&cs) ? 4 : chs2_damaged(&cs) ? 5 : 1;   /* store-next-7: 5, switching off and on doesn't help it */
     if (!cs_open)
         return 0;
     if (chs2_readonly(&cs) && !chs2_in_use(&cs))
@@ -434,6 +434,10 @@ const struct chan_backend *Pmr171Chan_Backend(void)
 }
 
 int Pmr171Chan_IsChs2(void) { return cs_open && chs2_in_use(&cs) ? 1 : 0; }
+int Pmr171Chan_NewStore(void)
+{
+    return Pmr171Chan_IsChs2() || chs2_there(&flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B) ? 1 : 0;
+}
 
 /* store-v2: UHSDR's settings and the key slots (uhsdr_flash.c's wrappers) */
 int Pmr171Store_Open(void)

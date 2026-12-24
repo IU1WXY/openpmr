@@ -261,9 +261,14 @@ static const char *const ua_rs_kept[UA_RS_LINES] = {   /* store-next-4: damaged,
     "damaged one. Only changes saved in",
     "the damaged one are lost.",
 };
+static const char *const ua_rs_damaged[UA_RS_LINES] = {   /* store-next-7: off and on doesn't help a damaged store */
+    "Erases the damaged copy. Goes back",
+    "to before the move: later changes,",
+    "channels not in app's backup lost.",
+};
 const char *const *ua_rs_text(unsigned offer)
 {
-    return offer == 2u ? ua_rs_other : offer == 3u ? ua_rs_moved : offer == 4u ? ua_rs_kept : ua_rs_lines;
+    return offer == 5u ? ua_rs_damaged : offer == 2u ? ua_rs_other : offer == 3u ? ua_rs_moved : offer == 4u ? ua_rs_kept : ua_rs_lines;
 }
 const char ua_rs_yes[] = "Yes, reset";
 const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";

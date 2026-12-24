@@ -1061,7 +1061,10 @@ static void test_rs_kept(void)
     CHECK(strstr(all, "Keeps the good copy") && strstr(all, "Only changes saved in the damaged one are lost") && !strstr(all, "before the move")
           && !strstr(all, "later changes"), "Reset store's text, a good copy kept: %s", all);
     CHECK(ua_rs_text(1) == ua_rs_lines && ua_rs_text(2) == ua_rs_other && ua_rs_text(3) == ua_rs_moved, "the other offers' texts");
-    for (unsigned k = 1; k <= 4; k++)
+    all[0] = 0;                              /* store-next-7: damaged, none of ours beside it */
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_text(5)[i]); strcat(all, " "); }
+    CHECK(!strstr(all, "Switch off") && strstr(all, "Erases the damaged copy. Goes back to before the move: later changes,"), "Reset store's damaged text: %s", all);
+    for (unsigned k = 1; k <= 5; k++)
         for (unsigned i = 0; i < UA_RS_LINES; i++) CHECK(strlen(ua_rs_text(k)[i]) <= 34, "offer %u line %u: %s", k, i, ua_rs_text(k)[i]);
 }
 int main(void)

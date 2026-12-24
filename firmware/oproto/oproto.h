@@ -76,6 +76,7 @@ enum oproto_type {
    the end) or the sector's SHA-256 (32 bytes), never its bytes. RESTART (0xD2, control, oproto_link_near) u8 how; the radio's
    answer is the same type, then it restarts unless how is OPROTO_RESTART_NOT_SAVED. */
 #define OPROTO_CAP2_DIAG        (1u << 0)
+#define OPROTO_CAP2_STORE       (1u << 4)   /* store-next-7: sectors 12-13 hold the new store, open or not (chs2_there): ask before an older build */
 #define OPROTO_DIAG_MAX         1020u
 enum { OPROTO_DIAG_START = 0, OPROTO_DIAG_KEYUP = 1, OPROTO_DIAG_STORE = 2, OPROTO_DIAG_SECTOR = 3 };
 enum { OPROTO_RESTART_SAVE = 0, OPROTO_RESTART_UNSAVED = 1, OPROTO_RESTART_NOT_SAVED = 2 };   /* 2: only from the radio, the save failed: no restart */

@@ -16,10 +16,11 @@ int Pmr171Chan_PowerOff(void);   /* 0: a waiting save was lost (review-358 L7) *
 /* The menu's import, asked first: replaces every channel with sector 14's. 1 done, 0 not. */
 int Pmr171Chan_ImportStock(void);
 int Pmr171Chan_IsChs2(void);       /* store-v3-2: 1 the store is CHS2 (HELLO_ACK bit 30) */
+int Pmr171Chan_NewStore(void);     /* store-next-7: 1 sectors 12-13 hold the new store, open, closed or damaged, or can't be told (HELLO_ACK's second word, bit 4) */
 int Pmr171Chan_Closed(void);       /* 1: store faults at boot (PMR171_FAULTS_CLOSE), not opened (STORE CLOSED, TX OFF) */
 void Pmr171Chan_Restart(void);   /* store-v2-fix-4: the restart after Reset store (NVIC_SystemReset) */
 int Pmr171Chan_ResetStore(void);   /* closed, another build's store or not moved: sectors 12-13 erased for a migration at the restart; 1 done */
-int Pmr171Chan_ResetOffer(void);   /* store-asks 3: 0 no Reset store, 1 closed, 2 another build's store (READ ONLY, TX OFF), 3 not moved with the earlier build's channels, 4 closed: damaged, the good copy beside it kept */
+int Pmr171Chan_ResetOffer(void);   /* store-asks 3: 0 no Reset store, 1 closed, 2 another build's store (READ ONLY, TX OFF), 3 not moved with the earlier build's channels, 4 closed: damaged, the good copy beside it kept, 5 damaged with none of ours beside it */
 
 /* A note for the screen once (a save refused, the store read only or closed), else NULL. */
 const char *Pmr171Chan_Note(void);
