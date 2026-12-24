@@ -21,7 +21,7 @@ bool Board_DitLinePressed(void) { return false; }
 static int ton, toff, ctl = 1, pol;
 void RadioManagement_Request_TxOn(void) { ton++; ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { toff++; if (ky_on) { ts.ptt_req = false; ts.tx_stop_req = true; } }
-int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
+int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   /* as the real one: no port (-1) holds nothing */
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return pol; }
 void Pmr171KbdRx_Char(uint8_t s, char c) { (void)s; (void)c; }
 static uint32_t keys;

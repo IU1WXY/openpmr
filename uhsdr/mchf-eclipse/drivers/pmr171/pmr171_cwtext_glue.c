@@ -477,7 +477,7 @@ static int dt_poll(uint32_t now, struct oproto_msg *a)
         const bool op = Board_PttDahLinePressed() || Board_DitLinePressed();
         const bool stop = !dt_mode_ok(dt_target)                         /* the mode changed */
             || op                                                        /* the radio's own PTT or key */
-            || !Pmr171Oproto_InControl(dt_owner)                         /* session ended, control taken back */
+            || (dt_owner >= 0 && !Pmr171Oproto_InControl(dt_owner))      /* session ended, control taken back; A-CALL's is port -1 */
             || (dt_state == CT_RUN && !tx && !(dt_eot && n == 0))        /* TX dropped: a protection, the TX timer */
             || (dt_state == CT_WAIT && !tx && (int32_t)(now - dt_wait_ms) >= (int32_t)CT_WAIT_MS)   /* refused */
             || (dt_state == CT_RUN && tx && (int32_t)(now - dt_moved_ms) >= (int32_t)DT_STALL_MS);
