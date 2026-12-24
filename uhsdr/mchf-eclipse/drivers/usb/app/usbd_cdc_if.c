@@ -399,6 +399,7 @@ static int8_t CDC_Receive_FS (uint8_t* Buf, uint32_t *Len)
   /* USER CODE BEGIN 6 */
 #ifdef PMR171_CAT
     Pmr171Cat_UsbReceive(Buf, *Len); /* sorted per packet, as the stock: pmr171_cat_glue.c */
+    memset(Buf, 0, *Len);            /* a KEY_SET's key doesn't stay here */
 #else
     for (uint32_t i = 0; i < *Len; i++)
     {

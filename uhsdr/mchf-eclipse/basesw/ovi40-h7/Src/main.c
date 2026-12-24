@@ -54,6 +54,7 @@
 #if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
 #include "pmr171_fault.h"
 #include "pmr171_power_glue.h"
+#include "pmr171_rxlines_glue.h"
 #ifdef PMR171_CAT
 void Pmr171Rescue_Open(void);   /* pmr171_fwprog.c */
 #endif
@@ -138,6 +139,7 @@ int main(void)
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
 #if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
   Pmr171Power_HoldEarly(); /* PC13 high first, as the stock does */
+  Pmr171RxLines_Hold(); /* then the receive chip's lines, which float from the reset on; the rescue below too */
   Pmr171Hb_Start(); /* the heartbeat at 0x20000000: stage clocks */
 #ifdef PMR171_CAT
   if (Pmr171Fault_StartCount(pmr171_diag.rcc_rsr))
@@ -504,6 +506,9 @@ void _Error_Handler(char *file, int line)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
+#if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
+  Pmr171RxLines_Hold(); /* the wait for the watchdog, about 32 s */
+#endif
   while(1) 
   {
   }

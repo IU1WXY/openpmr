@@ -1122,6 +1122,70 @@ static void t_keys(void)
     }
 }
 
+/* sec-fixes-1: however a KEY_SET ends, no four bytes of its key in a row stay in the link */
+static bool key_left(const struct oproto_link *l, const uint8_t key[32])
+{
+    const uint8_t *p = (const uint8_t *)l;
+    for (size_t i = 0; i + 4 <= sizeof *l; i++)
+        for (size_t j = 0; j + 4 <= 32; j++)
+            if (!memcmp(p + i, key + j, 4)) return true;
+    return false;
+}
+static size_t raw_frame(uint8_t type, uint8_t seq, const uint8_t *p, size_t len, uint8_t *f)
+{
+    const uint8_t head[OPROTO_HEADER] = { OPROTO_SYNC0, OPROTO_SYNC1, (uint8_t)len, (uint8_t)(len >> 8), type, seq };
+    memcpy(f, head, sizeof head);
+    memcpy(f + OPROTO_HEADER, p, len);
+    const uint16_t c = oproto_crc16(f + 2, len + 4u);
+    f[OPROTO_HEADER + len] = (uint8_t)c; f[OPROTO_HEADER + len + 1u] = (uint8_t)(c >> 8);
+    return len + OPROTO_HEADER + 2u;
+}
+static void t_key_wipe(void)
+{
+    static const char *const how[] = { "taken", "listen-only", "on a LAN link", "before HELLO", "a bad net name", "slot 5", "a byte too long",
+        "a byte too short", "a wrong CRC", "cut off, then an old gap", "cut off, then the link closed", "inside a damaged frame", "behind a damaged frame's start" };
+    uint8_t key[32], f[OPROTO_FRAME_MAX], in[OPROTO_FRAME_MAX], ping[32];
+    for (int i = 0; i < 32; i++) key[i] = (uint8_t)(0x41 + 3 * i);
+    struct oproto_msg m = { .type = OP_KEY_SET }, g = { .type = OP_PING };
+    m.u.key_set.slot = 1; m.u.key_set.net_len = 4; m.u.key_set.net = (const uint8_t *)"TEST"; m.u.key_set.master = key;
+    const size_t pn = oproto_frame_msg(&g, 77, ping, sizeof ping);
+    for (int h = 0; h < (int)(sizeof how / sizeof how[0]); h++)
+        for (int behind = 0; behind < 2; behind++) {        /* the next frame's bytes in the same feed, or none */
+            struct oproto_link l;
+            memset(&A, 0, sizeof A);
+            oproto_link_init(&l, h == 2 ? OPL_LAN : OPL_USB, 6, 0, 0x1FFu | OPROTO_CAP_CRYPT, &H, &A);
+            l.hello = h != 3; l.access = h == 1 ? OPA_LISTEN : OPA_CONTROL;
+            size_t n = oproto_frame_msg(&m, 5, in, sizeof in);
+            uint8_t *const p = in + OPROTO_HEADER;
+            size_t len = n - OPROTO_HEADER - 2u;
+            if (h == 4) p[3] = 0x07;
+            if (h == 5) p[0] = 4;
+            if (h == 6) p[len++] = 0x41;
+            if (h == 7) len--;
+            if (h >= 4 && h <= 7) {
+                n = raw_frame(OP_KEY_SET, 5, p, len, f);
+                CHECK(n > 0, "%s: a frame", how[h]);
+            } else
+                memcpy(f, in, n);
+            if (h == 8) f[n - 1] ^= 0x55;
+            if (h == 11 || h == 12) {           /* the length runs over it: it comes out of the resync, or stays cut */
+                memmove(f + OPROTO_HEADER, f, n);
+                const uint8_t head[OPROTO_HEADER] = { OPROTO_SYNC0, OPROTO_SYNC1, (uint8_t)n, 0, OP_PING, 1 };
+                memcpy(f, head, sizeof head);
+                n += OPROTO_HEADER;
+                if (h == 11) { f[n++] = 0; f[n++] = 0; }
+            }
+            if (h == 9 || h == 10) n -= 6;
+            oproto_link_rx(&l, f, n, 1000);
+            if (behind && h != 9 && h != 10) oproto_link_rx(&l, ping, pn, 1000);
+            if (h == 9) oproto_link_rx(&l, ping, behind ? pn : 1, 1000 + OPROTO_IDLE_MS);
+            if (h == 10) oproto_link_close(&l);
+            if (h == 12 && !behind) oproto_link_rx(&l, ping, 2, 1000);  /* the last two bytes it waits for */
+            CHECK(A.msgs == (h == 0 || h == 11 || h == 12), "KEY_SET %s: %d handled", how[h], A.msgs);
+            CHECK(!key_left(&l, key), "KEY_SET %s%s: no key left in the link", how[h], behind ? ", a frame behind it" : "");
+        }
+}
+
 /* SSTV (cap bit 26): a row's part, the send's arm and stop, the send's state */
 /* WeFax: a line's parts packed 4 bits a pixel (the last part odd), the state, the refusals */
 static void t_update(void)
@@ -1487,6 +1551,7 @@ int main(void)
     t_js8_tx();
     t_hop_state();
     t_crypt_state();
+    t_key_wipe();
     t_time_set();
     t_tuner_state();
     t_tuner_mem();

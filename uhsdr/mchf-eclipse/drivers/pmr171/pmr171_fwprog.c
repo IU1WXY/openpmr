@@ -12,6 +12,7 @@
 #include "pmr171_rfpath_glue.h"
 #include "txswitch.h"
 #include "fwrescue_pins.h"
+#include "pmr171_rxlines_glue.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -62,6 +63,7 @@ static void go(int rescue)
     blk.version = FW_HANDOFF_VERSION;
     blk.size = sizeof blk;
     blk.core_hz = SystemCoreClock;
+    blk.n_lo_lines = (uint8_t)fwr_lo_lines(rxl_row(Pmr171Fault_Board(PMR171_RFPATH_MODEL_DEFAULT), RXL_ANY_VARIANT), &blk);
     if (ds) {
         add(1, 0, ds->GetDeviceDescriptor(USBD_SPEED_FULL, &len), len);
         add(3, USBD_IDX_LANGID_STR, ds->GetLangIDStrDescriptor(USBD_SPEED_FULL, &len), len);
@@ -81,6 +83,7 @@ static void go(int rescue)
     for (unsigned i = 0; i < 8; i++) { NVIC->ICER[i] = 0xFFFFFFFFu; NVIC->ICPR[i] = 0xFFFFFFFFu; }
     SysTick->CTRL = 0;
     SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
+    Pmr171RxLines_Hold();                          /* no word goes out from here: the lines at rest, and the writer holds them */
     if (!rescue) {
     /* DMA stopped: audio, display, ADC */
     for (unsigned i = 0; i < 8; i++) {

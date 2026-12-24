@@ -26,6 +26,7 @@ static jmp_buf jb;
 
 void stub_event(char e) { if (nev < 63) { ev[nev++] = e; ev[nev] = 0; } }
 void Pmr171TxProtect_FaultOff(void) { pc_at_tx_off = HB_WORDS[5]; lr_at_tx_off = HB_WORDS[6]; kr_at_tx_off = stub_iwdg.KR; pr_at_tx_off = stub_iwdg.PR; rlr_at_tx_off = stub_iwdg.RLR; stub_event('t'); }
+void Pmr171RxLines_Hold(void) { stub_event('l'); }
 void NVIC_SystemReset(void) { stub_event('r'); longjmp(jb, 1); }
 
 static void fault(void)
@@ -44,6 +45,7 @@ static void t_tx_off_first(void)
     CHECK(stub_iwdg.PR == 6u && stub_iwdg.RLR == 0xFFFu && stub_iwdg.KR == 0xAAAAu);   /* then about 32 s */
     CHECK(FAULT_WORDS[3] == WDG_MAGIC);
     CHECK(ev[0] == 't' && strchr(ev, 'g') && ev[nev - 1] == 'r');   /* TX off before any guarded read */
+    CHECK(ev[1] == 'l' && strchr(ev + 2, 'l') == NULL);             /* rx-lines: then the receive chip's lines */
     CHECK(count_get() == 1u);
     fault();
     CHECK(ev[0] == 't' && count_get() == 2u);

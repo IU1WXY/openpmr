@@ -29,6 +29,7 @@ void fpl_panel(const uint8_t *table, uint32_t len);   /* boot-rescue: the panel'
 
 /* boot-rescue (fwprog_rescue.c): the radio from reset, TX off, up to the panel's start and USB's core */
 void fpr_start(const fw_handoff_t *h);
+void fpr_update_pins(const fw_handoff_t *h);   /* the first step of an update: the lines the block names, held */
 extern uint16_t fpr_ex_pins[8];  /* the expanders' pins as read back once at the start, for the probe (L6) */
 extern uint8_t fpr_ex_read;      /* bit n: expander n's were read */
 int fpr_tx_off(void);            /* all eight expanders took their start-up levels and expander 2's TX bits read low */

@@ -143,7 +143,7 @@ When you report, send the band, frequency, mode, power step, the watts and SWR o
 
 ## Known issues
 
-The list is [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md): 25 items, each with what to do and the pull request that fixes it. The ones most likely to catch you are the radio's own power and SWR readings (1 and 5), power steps 1 to 6 on 40, 20 and 17 m (2), FM on 10 m (4), and the first start after installing over stock (17).
+The list is [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md): 26 items, each with what to do and the pull request that fixes it. The ones most likely to catch you are the radio's own power and SWR readings (1 and 5), power steps 1 to 6 on 40, 20 and 17 m (2), FM on 10 m (4), and the first start after installing over stock (17).
 
 ## Source and licence
 

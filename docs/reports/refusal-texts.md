@@ -14,7 +14,7 @@ refused key-up showed only "check N". This job gives every code a text and tests
 | 48-56 | broadcast FM open, can't be tuned, TX disabled, busy, Hop on, Crypt, switching step failed, unkey write failed, TX IF not known | master | yes | unchanged |
 | 57 | VHF/UHF drive values not confirmed yet | master protocol, `txrefuse.h` | no | new |
 | 58 | FM with a BK4819 value for this path not known | master protocol, `txrefuse.h` | no | new |
-| 59 | power meter coupling factor not from the unit's store, or at or above 60 MHz | master protocol, `txrefuse.h` | no | new |
+| 59 | the band's own reflected-power factor not read from the unit's calibration chip or outside 50-150, or at or above 60 MHz | master protocol, `txrefuse.h` | no | new |
 | 60 | CW practice on | master protocol, `txrefuse.h` | no | new |
 | 61 | band filter not set for the TX frequency | master | yes | unchanged |
 | 62 | tuner relay still moving or settling, or the match not yet in, past the key-up's wait | master protocol, `txrefuse.h` | no | new |

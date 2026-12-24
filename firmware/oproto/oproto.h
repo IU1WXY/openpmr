@@ -490,6 +490,8 @@ struct oproto_dec {
 void oproto_dec_init(struct oproto_dec *d);
 /* Feeds one byte; calls fn for each whole frame it completes; returns how many. */
 unsigned oproto_dec_feed(struct oproto_dec *d, uint8_t b, uint32_t now_ms, oproto_frame_fn fn, void *ctx);
+/* Drops the frame it is inside, and its bytes. */
+void oproto_dec_cut(struct oproto_dec *d);
 /* Inside a frame, and its last byte under OPROTO_IDLE_MS ago. */
 bool oproto_dec_busy(const struct oproto_dec *d, uint32_t now_ms);
 

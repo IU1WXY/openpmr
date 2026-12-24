@@ -15,6 +15,7 @@
 #include "startcount.h"
 #include "pmr171_power_glue.h"          /* pmr171_diag.rcc_rsr: Pmr171Power_HoldEarly's copy of RCC_RSR */
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_rxlines_glue.h"
 
 #define FAULT_WORDS ((volatile uint32_t *)KEEPRAM_FAULT)   /* keepram.h: every such word */
 #define FAULT_MAGIC 0x464C5431u
@@ -340,6 +341,7 @@ void Pmr171Fault_Reset(void)
     /* PMR171_RX_ONLY: no watchdog. Nothing can stay keyed, and a lock-up in this path
      * then waits for SWD or a power cycle instead of restarting the radio in a loop. */
     Pmr171TxProtect_FaultOff();           /* then TX off: PA bias 0, TX path off, expander 2 bits 3 and 4 */
+    Pmr171RxLines_Hold();                 /* the receive chip's lines at rest: the fault may have cut a word */
     if (fault_frame != NULL)              /* the record's PC and LR, read once TX is off */
     {
         HB_WORDS[5] = frame_word(fault_frame, 6);

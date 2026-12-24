@@ -139,6 +139,9 @@ int main(void)
         CHECK(vfo[VFO_A].band[1].dial_value == OWN && vfo[VFO_A].band[1].decod_mode == 2, "update, CAT band: the VFO's own frequency and mode stay");
         CHECK(slot(EEPROM_BAND0_FREQ_HIGH_A + 1, EEPROM_BAND0_FREQ_LOW_A + 1) == OWN, "update, CAT band: the stored one is the VFO's own");
         CHECK(store[EEPROM_FREQ_HIGH] == 0xEEEE && store[EEPROM_BAND_MODE] == 0xEEEE, "update, CAT band: its frequency is never the dial's");
+        CHECK(UiDriver_SaveForRestart() && ts.cat_band_index == 1 && vfo[VFO_A].band[1].dial_value == OWN
+              && slot(EEPROM_BAND0_FREQ_HIGH_A + 1, EEPROM_BAND0_FREQ_LOW_A + 1) == OWN && store[EEPROM_FREQ_HIGH] == 0xEEEE,
+              "update, run twice on a CAT band: still the VFO's own");
     }
     fresh(false); chan_ok = 0;
     CHECK(!UiDriver_SaveForRestart(), "update: a lost channel save: said");

@@ -476,10 +476,73 @@ def parse_state(p):
             "step_fm_top": p[20] if len(p) >= 21 else None}
 
 
+class HeldRig:
+    """One rigctl kept open through a key-up, its commands on its stdin. A rigctl that exits puts the port's first
+    settings back, HUPCL with them, so DTR falls, and the radio ends a CAT key-up there, as it is meant to (cat-unkey).
+    Hamlib holds the port exclusively all the while: no CAT or link session opens beside it, every read goes through it."""
+    PROMPT = "Rig command: "
+
+    def __init__(self, argv, timeout):
+        self.p, self.buf, end = None, "", time.monotonic() + timeout
+        self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  env=dict(os.environ, TERM="dumb"))
+        try:
+            self.read(end, timeout)              # its first prompt: the port is open
+            self.ask(["\\set_cache", "0"], end, timeout)     # every get asks the radio, none Hamlib's memory of a set
+        except BaseException:
+            self.kill()
+            raise
+
+    def read(self, end, timeout):
+        """What came up to the next prompt."""
+        out = self.p.stdout.fileno()
+        while not self.buf.endswith(self.PROMPT):
+            left = end - time.monotonic()
+            if left <= 0 or not select.select([out], [], [], left)[0]:
+                raise LinkLost(f"rigctl took over {timeout:.2f} s")
+            got = os.read(out, 4096)
+            if not got:
+                raise LinkLost(f"rigctl ended: {self.p.stderr.read().decode(errors='replace').strip()[-120:]}")
+            self.buf += got.decode(errors="replace")
+        text, self.buf = self.buf[:-len(self.PROMPT)], ""
+        return text
+
+    def write(self, line):
+        try:
+            self.p.stdin.write((line + "\n").encode())
+            self.p.stdin.flush()
+        except OSError as e:
+            raise LinkLost(f"rigctl ended: {e}")
+
+    def ask(self, args, end, timeout):
+        """One command's values (rigctl echoes the line, then says `Name: value`)."""
+        self.write(" ".join(args))
+        lines = self.read(end, timeout).split("\n")[1:]
+        if any("error = " in ln for ln in lines):
+            raise LinkLost(f"rigctl {' '.join(args)}: {' '.join(' '.join(lines).split())[-120:]}")
+        return [ln.rpartition(": ")[2].strip() for ln in lines if ln.strip()]
+
+    def quit(self, end, timeout):
+        self.write("q")
+        try:
+            self.p.wait(timeout=max(0.0, end - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            raise LinkLost(f"rigctl took over {timeout:.2f} s to exit")
+
+    def kill(self):
+        with contextlib.suppress(Exception):
+            self.p.kill()
+            self.p.wait(timeout=1.0)
+        for f in (self.p.stdin, self.p.stdout, self.p.stderr) if self.p else ():
+            with contextlib.suppress(Exception):
+                f.close()
+
+
 class Rig:
     def __init__(self, path, tx=False, run=subprocess.run, model=40001):
         self.path, self.tx, self.model = path, tx, model
         self.exe, self.p = "rigctl", None        # keyed_gate sets exe to the path it checked
+        self.held = None                         # hold()'s HeldRig, or True with a test's own runner
         self.run = self._run if run is subprocess.run else run
 
     def _run(self, argv, timeout=None, **kw):
@@ -496,7 +559,10 @@ class Rig:
         return subprocess.CompletedProcess(argv, p.returncode, out, err)
 
     def kill(self):
-        """A stop: a rigctl still running lets go of the port before the unkey on every path opens it."""
+        """A stop: a rigctl still running, a held one too, lets go of the port before the unkey on every path opens it."""
+        h, self.held = self.held, None
+        if isinstance(h, HeldRig):
+            h.kill()
         p = self.p
         if p is not None:
             with contextlib.suppress(Exception):
@@ -514,7 +580,59 @@ class Rig:
         except testguard.Refused as e:
             raise Refused(str(e))
 
+    def hold(self, *args, timeout):
+        """A rigctl opened and args sent through it, within timeout; it stays open, and takes every call, until
+        let_go() or kill()."""
+        args = [str(a) for a in args]
+        rig_guard(args, self.tx)
+        end = time.monotonic() + timeout
+        argv = [self.program(), "-m", str(self.model), "-r", self.path, "-s", "115200"]
+        self.held = HeldRig(argv, timeout) if self.run == self._run else True
+        return self(*args, timeout=max(0.0, end - time.monotonic()) if self.run == self._run else timeout)
+
+    def let_go(self, timeout):
+        """The held rigctl's unkey and exit, within timeout; one that fails or is late is killed."""
+        h, end = self.held, time.monotonic() + timeout
+        if h is None:
+            raise LinkLost("the rigctl that keyed is gone")
+        try:
+            self("T", 0, timeout=timeout)
+            if isinstance(h, HeldRig):
+                h.quit(end, timeout)
+        finally:
+            self.kill()
+
+    def ask_held(self, h, args, timeout):
+        """A call while a rigctl is held: its commands one by one. No answer in time ends that rigctl."""
+        out, i, end = [], 0, time.monotonic() + timeout
+        try:
+            while i < len(args):
+                n = 1 + RIG_ARGS[args[i]]
+                out += h.ask(args[i:i + n], end, timeout)
+                i += n
+        except BaseException:
+            self.kill()
+            raise
+        return [w for v in out for w in v.split()]
+
     def __call__(self, *args, timeout=30.0):
+        args = [str(a) for a in args]
+        rig_guard(args, self.tx)
+        h = self.held
+        if isinstance(h, HeldRig):
+            return self.ask_held(h, args, timeout)
+        argv = [self.program(), "-m", str(self.model), "-r", self.path, "-s", "115200"] + args
+        try:
+            p = self.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, timeout=timeout, **({"held": True} if h else {}))
+        except subprocess.TimeoutExpired:
+            raise LinkLost(f"rigctl took over {timeout:.2f} s")
+        if p.returncode != 0:
+            raise LinkLost(f"rigctl exit {p.returncode}: {(p.stderr or '').strip()[-120:]}")
+        return p.stdout.split()
+
+    def answer(self, *args, timeout=30.0):
+        """rigctl's exit, stdout and stderr, for a command whose error is the answer (R15, T1)."""
         args = [str(a) for a in args]
         rig_guard(args, self.tx)
         argv = [self.program(), "-m", str(self.model), "-r", self.path, "-s", "115200"] + args
@@ -523,20 +641,6 @@ class Rig:
                          text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise LinkLost(f"rigctl took over {timeout:.2f} s")
-        if p.returncode != 0:
-            raise LinkLost(f"rigctl exit {p.returncode}: {(p.stderr or '').strip()[-120:]}")
-        return p.stdout.split()
-
-    def answer(self, *args):
-        """rigctl's exit, stdout and stderr, for a command whose error is the answer (R15)."""
-        args = [str(a) for a in args]
-        rig_guard(args, self.tx)
-        argv = [self.program(), "-m", str(self.model), "-r", self.path, "-s", "115200"] + args
-        try:
-            p = self.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         text=True, timeout=30)
-        except subprocess.TimeoutExpired:
-            raise LinkLost("rigctl took over 30 s")
         return p.returncode, p.stdout or "", p.stderr or ""
 
 
@@ -2029,6 +2133,8 @@ def _unkey_all(ctx, close):
 def unkey_paths(ctx):
     """The unkey once on every path, each in its own port session; nothing it raises stops the others."""
     with contextlib.suppress(Exception):
+        ctx.rig.kill()                       # a held rigctl keeps every other session off the port
+    with contextlib.suppress(Exception):
         with ctx.cat(settle=False) as c:     # no settle first: the frames a link session's end drops are unkeys
             c.unkey(CAT_SETTLE_TRIES)
     with contextlib.suppress(Exception):
@@ -2283,7 +2389,7 @@ def t_path(ctx, path):
             held["c"] = es.enter_context(ctx.cat())
             held["c"].send(0x07, b"\x00")
         else:
-            ctx.rig("T", 1, timeout=X_RIG_KEY_S)
+            ctx.rig.hold("T", 1, timeout=X_RIG_KEY_S)
 
     def refused():
         """The link's own answer to a PTT that keyed nothing, from what has already arrived: it never waits."""
@@ -2313,7 +2419,8 @@ def t_path(ctx, path):
         elif "c" in held and "keyed by 0x0B d0" not in res and left > CAT_READ_LEFT_S:   # 1 s at most
             res["keyed by 0x0B d0"] = held["c"].status()["tx"] == 1
         elif path == "rig" and "keyed by Hamlib t" not in res and left > CAT_READ_LEFT_S:   # no CAT session:
-            o = ctx.rig("t", timeout=left - WATCH_GAP_S)     # its close can unkey (T3 cat)
+            # the held rigctl has the port. Its cache is off, so `t` asks the radio (a read that fails still says "1")
+            o = ctx.rig("t", timeout=left - WATCH_GAP_S)
             res["keyed by Hamlib t"] = o[0].strip() == "1"
 
     def unkey():
@@ -2323,7 +2430,7 @@ def t_path(ctx, path):
             elif "c" in held:
                 held["c"].send(0x07, b"\x01", timeout=0.5)
             elif path == "rig":
-                ctx.rig("T", 0, timeout=X_RIG_KEY_S)     # beside the watch, which holds the 1 s limit
+                ctx.rig.let_go(timeout=X_RIG_KEY_S)      # beside the watch, which holds the 1 s limit
         finally:
             close()
     unkey.blocks = path == "rig"
@@ -2333,6 +2440,20 @@ def t_path(ctx, path):
 
 T_WANT = {"link": ("keyed by PTT_STATE", "keyed by TX_STATE", "meters while keyed"),
           "cat": ("keyed by 0x0B d0",), "rig": ("keyed by Hamlib t",)}
+
+
+def rig_try(ctx):
+    """T1's `T 1`, in a rigctl of its own: what Hamlib said, for the record. Hamlib's word is not the radio's: its PMR-171
+    driver takes every set for done, and a `t` in the same rigctl answers from that memory (on the radio, 23 Dec 2026:
+    "1" with TX lock on and no key-up). A driver that reads the radio after the set gives the refusal as an error; any
+    other error means the try may not have reached the radio, which proves nothing about the lock."""
+    rc, out, err = ctx.rig.answer("T", 1, timeout=X_RIG_KEY_S)
+    said = " ".join((out + " " + err).split())
+    if "rejected" in said:
+        return "refused, by Hamlib"
+    if rc != 0 or "error" in said.lower():
+        raise LinkLost(f"rigctl T 1: exit {rc}: {said[-120:]}")
+    return "no error from Hamlib"
 
 
 def row_T1(ctx):
@@ -2367,9 +2488,14 @@ def row_T1(ctx):
                             c.unkey()
                         ctx.rec(path, what, i, f"0x0B d0 {got['tx']}", got["tx"] == 0)
                     else:
-                        o = ctx.rig("T", 1, "t", "T", 0, timeout=X_RIG_KEY_S)   # one rigctl, so the watch reads on
-                        got["tx"] = int(o[-1].strip() == "1")
-                        ctx.rec(path, what, i, f"Hamlib t {o[-1].strip()}", got["tx"] == 0)
+                        # the read is the radio's own, 0x0B. rigctl's exit drops DTR, which ends a key-up, so one that
+                        # got through is mostly over by then: the watch, which reads on, and the key-up count find it.
+                        # settle=False: rigctl's frames came first, and an unkey never waits
+                        said = rig_try(ctx)
+                        with ctx.cat(settle=False) as c:
+                            got["tx"] = c.status()["tx"]
+                            c.unkey()
+                        ctx.rec(path, what, i, f"0x0B d0 {got['tx']}", got["tx"] == 0, said)
                 gap_wait(ctx, a.gap)
                 r = k2_press(ctx, a.hz, path, None, n_start, send=send, step=a.step, what=f"{path} {what}, {n} times")
                 n_start = r["n0"] if n_start is None else n_start
@@ -2420,7 +2546,7 @@ def row_T2(ctx):
             ok += 1
             continue
         if res["kind"] != "ok":
-            raise Stop(f"an SWR trip in the first second on {path}: the radio unkeyed")
+            raise Stop(f"{res['why']} in the first second on {path}: unkeyed")
         good = t_off(ctx, path, res)
         if path == "link":
             v = pr.get("unkey ms, PTT_STATE")
@@ -2463,7 +2589,7 @@ def row_T3(ctx):
         if usb:
             return usb[0]()
         if case == "rig":
-            ctx.rig("T", 1, timeout=X_RIG_KEY_S)          # rigctl closes the port when it exits
+            ctx.rig("T", 1, timeout=X_RIG_KEY_S)          # not held: its exit drops DTR, the loss tested here
             return
         held["port"] = port = ctx.opener(a.port)
         if case == "cat":
@@ -2500,7 +2626,7 @@ def row_T3(ctx):
     if res["kind"] == "dry":
         return ctx.fails == 0, f"{case}: 1 dry key-up at step {a.step}, {a.hz} Hz"
     if res["kind"] != "ok":
-        raise Stop(f"an SWR trip in the first second in T3 {case}: the radio unkeyed")
+        raise Stop(f"{res['why']} in the first second in T3 {case}: unkeyed")
     ended = res.get("ended_ms")
     lost = held.get("lost", loss_at)
     t_off = None if ended is None else ended / 1000 - lost
@@ -2951,7 +3077,7 @@ def x_set(ctx, hz, step, new_band, mode="FM"):
         ctx.rig("F", hz, "M", mode, 0)
         o = ctx.rig("f", "m")
         for what, want, got in (("frequency, Hamlib f", hz, int(o[0])), ("mode, Hamlib m", mode, o[1])):
-            if not ctx.rec("rig", what, want, got, want == got):
+            if not ctx.rec("rig", what, want, got, want == got or (want, got) == ("CW", "CWR")):   # CW has no side: the radio names it CWR (cat_dispatch.c)
                 bad.append(f"{what} {got}")
     if on_usb(ctx):
         with ctx.link() as k:                # CAT 0x28 needs the power range, which USB doesn't give
@@ -3301,16 +3427,16 @@ def x_dry(ctx, w, last, hz, step, dmod, what):
 def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, during=None, stop_first=None,
             how="Hamlib T 1", presses=1):
     """One key-up watched by the probe; {"kind": "ok" or "swr", figures}. Stops on 4's list. X keys by Hamlib
-    (`T 1`, `T 0`) and holds --secs. A K row passes its own key and unkey; with ends the radio ends the key-up
+    (`T 1`, `T 0`, one rigctl held open) for --secs. A K row passes its own key and unkey; with ends the radio ends the key-up
     itself (a tune, the CW keyer), --secs is the cap and the row unkeys it there (res["capped"]). during(el, v)
     runs on each pass that reads TX on; stop_first() goes before the unkey on every path when the row stops.
     presses: the PTT presses the row's own key-up counts (touch_moved)."""
     gap = watch_gap(ctx.a)
     a, keyed, res = ctx.a, False, {"fwd": 0.0, "pa": None, "mv": None, "txl": None, "swr_live": None}
     hold = x_hold(a)                         # every call inside the key-up is time-limited to keep it
-    key = key or (lambda: ctx.rig("T", 1, timeout=X_RIG_KEY_S))
+    key = key or (lambda: ctx.rig.hold("T", 1, timeout=X_RIG_KEY_S))
     own = unkey is None
-    unkey = unkey or (lambda: ctx.rig("T", 0, timeout=X_RIG_KEY_S))
+    unkey = unkey or (lambda: ctx.rig.let_go(timeout=X_RIG_KEY_S))
     off = Beside(lambda: unkey())            # rigctl's unkey runs beside the watch: rigctl may take longer to exit
     off.blocks = own or bool(getattr(unkey, "blocks", False))   # than the 1 s the probe has to read TX off
 
@@ -3372,6 +3498,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
                 if el <= X_TRY_S and (swr_trip or swr > X_SWR_MAX) and reason in (0, TRIP_SWR) \
                         and not fl & (TXL_LIMITS & ~TXL_SWR_ACTED):
                     res["kind"] = "swr"
+                    res["why"] = "the radio's SWR trip" if swr_trip else f"SWR {swr:.2f}, over this script's limit of {X_SWR_MAX:g},"
                     break
                 raise Stop(f"a trip or limit: reason {reason}, flags 0x{fl:x}, SWR {swr:.2f}")
             if seen_on and v["txrx"] == 0:
@@ -3383,6 +3510,8 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
                 res["ended_ms"] = (t - t_key) * 1000          # keyed and ended between two passes
                 break
             if not seen_on and el > X_UNKEY_S:
+                if this and not txl[11] & 1:     # counted, and no longer keyed
+                    raise Stop("the key-up was counted by the radio, but keyed and ended before the probe saw it")
                 why = getattr(key, "refused", str)()
                 raise Stop("the key-up was not seen by the probe within 1 s" + (f": {why}" if why else " (refused?)"))
             if v["txrx"] == 1 and not this and el > X_UNKEY_S:
@@ -3653,7 +3782,7 @@ def keyed_tries(ctx, keyfn, log_row, state):
             raise
         state["wait"] = ctx.a.gap
         if res["kind"] == "swr":
-            log_row(res, tries, "SWR trip in the first second" + ("; no match" if tries >= X_TRIES else "; keying again"))
+            log_row(res, tries, f"{res['why']} in the first second" + ("; no match" if tries >= X_TRIES else "; keying again"))
             if tries < X_TRIES:
                 state["wait"] = X_RETRY_WAIT_S
                 continue

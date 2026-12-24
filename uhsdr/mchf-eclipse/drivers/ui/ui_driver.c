@@ -5666,7 +5666,10 @@ bool UiDriver_SaveForRestart(void)
 	Pmr171ChanUi_PowerOff();   // recall-keyed-8: never a channel's settings saved as the VFO's
 #endif
 	UiDriver_SaveConfiguration();
+	// restart-save-twice: each save ends a CAT band; put back, so running this again can't store its frequency as the VFO's own
+	const uint8_t cat_band = ts.cat_band_index;
 	bool ok = UiConfiguration_SaveEepromValues() == 0;   // the last full save tells: it writes what an earlier one lost
+	ts.cat_band_index = cat_band;
 #ifdef PMR171_BOARD
 	if (!ok)
 	{
@@ -6770,7 +6773,7 @@ void UiDriver_DoCrossCheck(int16_t cross[])
 	DrawCross(cross,clr_fg);
 
 	char txt_buf[40];
-	uchar datavalid = 0, samples = 0;
+	uchar datavalid = 0;
 
 	int16_t* xt_corr=&cross[2];
 	int16_t* yt_corr=&cross[3];
@@ -6795,9 +6798,8 @@ void UiDriver_DoCrossCheck(int16_t cross[])
 			else
 			{
 				clr_fg = Red;
-				snprintf(txt_buf,40,"Try (%d) BIG error: x = %+d / y = %+d",samples,ts.tp->hr_x-cross[0],ts.tp->hr_y-cross[1]);	//show misajustments
+				snprintf(txt_buf,40,"BIG error: x = %+d / y = %+d",ts.tp->hr_x-cross[0],ts.tp->hr_y-cross[1]);	//show misajustments
 			}*/
-			samples++;
 			UiLcdHy28_PrintTextCentered(2,70,MAX_X-4,txt_buf,clr_fg,clr_bg,0);
 
 			snprintf(txt_buf,40,"RAW: x = %+d / y = %+d",ts.tp->xraw,ts.tp->yraw);	//show misajustments
@@ -8375,6 +8377,29 @@ bool UiDriver_TimerExpireAndRewind(SysClockTimers sct,uint32_t now, uint32_t div
 #include "usbh_core.h"
 #include "usbh_hid_keybd.h"
 extern USBH_HandleTypeDef hUsbHostHS;
+
+#ifdef PMR171_BOARD
+#include "pmr171_txrefuse_glue.h"
+#include "pmr171_txswitch_glue.h"
+#endif
+
+// usb-keyed: ST's host waits inside its own steps, and the main loop with it: 300 ms when anything is plugged in (200 ms and
+// the port's reset, 100 ms), 100 ms more once the reset is over, 2 ms in the reading. An unkey would be late by that, and the
+// SWR check would find no fresh reading. So while keyed, or while an unkey isn't done, no step runs: a plug is taken after it.
+// Two steps go on, as neither waits: a keyboard already in use, whose F2 ends the over its F1 began, and a pull. ST's host
+// takes a new plug only once the pull is done, so a device that drops and comes back in one over would stay dead. A key-up
+// can't fall inside a wait begun in receive, as the main loop alone keys this radio: it comes after the wait.
+static void UiDriver_UsbHost(void)
+{
+#ifdef PMR171_BOARD
+    if (hUsbHostHS.gState != HOST_CLASS && hUsbHostHS.gState != HOST_DEV_DISCONNECTED
+        && (Pmr171TxRefuse_Keyed() || Pmr171TxSwitch_Keyed() || ts.tx_stop_req))
+    {
+        return;
+    }
+#endif
+    MX_USB_HOST_Process();
+}
 #endif
 
 /**
@@ -8769,7 +8794,7 @@ void UiDriver_TaskHandler_MainTasks()
 	// END CALLED AS OFTEN AS POSSIBLE
 
 #ifdef USE_USBHOST
-    MX_USB_HOST_Process();
+    UiDriver_UsbHost();
 #endif // USE_USBHOST
 
 	// BELOW ALL CALLING IS BASED ON SYSCLOCK 10ms clock
