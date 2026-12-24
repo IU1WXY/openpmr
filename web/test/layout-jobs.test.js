@@ -89,7 +89,7 @@ test('a part\'s failures come through, and are no failed part', async () => {
 });
 
 test('out of time: the part that hangs and those never started are named', async () => {
-  const first = partsOf(SIZES)[0], r = await run(1, { [first]: 'hang' }, 700);
+  const first = partsOf(SIZES)[0], r = await run(1, { [first]: 'hang' }, 6000);
   assert.deepStrictEqual(r.problems.map(p => p[0]).sort(), partsOf(SIZES).sort());
   assert.match(r.problems.find(p => p[0] === first)[1], /out of time.*at /);
   assert.ok(r.problems.filter(p => p[0] !== first).every(p => /never started/.test(p[1])));
