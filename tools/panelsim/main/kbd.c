@@ -61,6 +61,12 @@ extern int sim_prompt, sim_pk_calls;   /* scene.c: a link asks for control; the 
 extern int sim_rfp_tables;             /* stubs.c: the filter choice answers from the radio's own table */
 extern uint8_t pmr171_vox_en, pmr171_aprs_int;
 
+/* ---- the audio interrupt's part in a TX switch: it counts the muted buffers down, and the switch waits for that ---- */
+void __real_Codec_PrepareTx(uint8_t current_txrx_mode);
+void __wrap_Codec_PrepareTx(uint8_t current_txrx_mode) { __real_Codec_PrepareTx(current_txrx_mode); ts.audio_dac_muting_buffer_count = 0; }
+void __real_AudioManagement_SetSidetoneForDemodMode(uint8_t dmod_mode, bool tune_mode);
+void __wrap_AudioManagement_SetSidetoneForDemodMode(uint8_t dmod_mode, bool tune_mode) { __real_AudioManagement_SetSidetoneForDemodMode(dmod_mode, tune_mode); ts.audio_dac_muting_buffer_count = 0; }
+
 /* ---- the panel, as the bytes draw it ---- */
 static uint16_t fb[76800], win[4], par;
 static uint32_t npar, pix, pixn;
@@ -565,6 +571,7 @@ static uint32_t rnd(uint32_t n) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5;
 typedef struct { uint32_t presses, tab, alt, other, tab_n, alt_n, tx, lock_n, lock_tx; } ran_t;   /* lock_n: asked with TX lock on */
 _Static_assert(sizeof(ran_t) <= sizeof asks, "it goes back in asks' place");
 static ran_t rn;
+static int rn_trace;           /* each press printed, with direct=1 */
 static void lock_set(int on)
 {
     if (on) {
@@ -598,6 +605,7 @@ static void random_run(int p, int k, int c, int seed, res_t *r)
         else { a = (uint8_t)(U_F1 + rnd(5)); mod = M_ALT; by = 2; }
         if (!rnd(12)) { b = front[rnd(sizeof front)]; if (mod == M_ALT && b >= U_F1 && b < U_F1 + 5) by = 2; }
         if (mod == M_ALT && a >= U_F1 && a < U_F1 + 5) by = 2;
+        if (rn_trace) { printf("%d: %02X %02X %02X at %lu tx %d mode %d\n", i, mod, a, b, (unsigned long)sim_ms, ts.txrx_mode, ts.dmod_mode); (void)fflush(stdout); }
         report(mod, a, b);
         pass(rnd(25) ? 3 + (int)rnd(3) : 90);      /* now and then held */
         if (!rnd(40)) { rollover(); pass(2); }
@@ -674,6 +682,7 @@ int sim_kbd_run(const char *what)          /* "rows=1,edges=1,presses=100000,wid
     for (int s = 0; s < presses / each; s++) {
         res_t r;
         const int at = arg_of(what, "seed=", 0) * (presses / each) + s, p = at % P_N, k = (at / P_N + at % P_N) % K_N;
+        if (arg_of(what, "direct=", 0)) { rn_trace = 1; random_run(p, k, each, at, &r); return 0; }   /* in this process, for a debugger */
         forked(random_run, p, k, each, at, &r);
         ran_t m;
         memcpy(&m, r.by, sizeof m);
