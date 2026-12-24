@@ -258,7 +258,8 @@ const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NT
 void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts the power average; no meter here */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
-void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }   /* tx-indicator: nothing to tell in a scene */
+extern const char *sim_refused;
+void Pmr171TxRefuse_Note(uint8_t reason) { if (reason == TXR_SPUR) sim_refused = txr_text(TXR_SPUR); }   /* tx-indicator: only spur-guard's (alspur) is told in a scene */
 const char *sim_refused, *sim_tripped;   /* chan-draw-2: a refusal's and a trip's text, each given once */
 const char *Pmr171TxRefuse_Tick(void) { const char *t = sim_refused; sim_refused = NULL; return t; }
 int Pmr171TxRefuse_Keyed(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ts.tune; }   /* ft8-stall-3: a scene keys by setting these */
