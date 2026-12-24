@@ -30,7 +30,7 @@ The stock firmware is not in this folder. It belongs to Guohetec. Before you sta
 
 TX lock is on in this build when your radio has no TX lock setting saved, and then the radio won't transmit. A radio that has the setting saved keeps it. To turn it off or on, hold PA on the main screen, open Settings › Transmit › TX lock, or change "TX lock" on the app's settings page. It can't be changed while the radio is transmitting. The SWR trip, the watt limit and the other protections hold with TX lock off. <!-- TX -->
 
-Transmit has been tried on two radios: mine, into an antenna through a tuner, and a second tester's, Aram's, mostly into a 50 ohm load. FM and CW have gone out on every HF band from 160 m to 10 m. Voice in SSB hasn't been listened to on another receiver. The release notes list what was seen, when and at what step. Two things you will meet:
+Transmit has been tried on two radios: mine, into an antenna through a tuner, and a second one on @aramder's bench, mostly into a 50 ohm load. FM and CW have gone out on every HF band from 160 m to 10 m. Voice in SSB hasn't been listened to on another receiver. The release notes list what was seen, when and at what step. Two things you will meet:
 
 - The watts the radio shows come from a curve measured on one PMR-171, where they were within -5 to +6 % of an outside meter from 1 W up, on nine bands. Yours may differ. The SWR reads high into a good load: 1.3 to 2.6 into 50 ohm on a second radio. Trust an outside power and SWR meter, and don't rely on the SWR trip alone. Known issues 1 and 5.
 - 2 m and 70 cm transmit is refused with a reason on screen. <!-- TX -->
