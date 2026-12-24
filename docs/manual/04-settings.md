@@ -162,7 +162,7 @@ USB control: "Allow" by default on USB only. Bluetooth and other links still ask
 
 A TX power calibration set from a computer over CAT (the stock commands 0x55 to 0x64, TX power table 0x56) lasts only until the radio is powered off. The stock firmware saves it; OpenPMR does not, so a program can't change your saved power calibration. Set it in the power menu to keep it.
 
-An FT-817 program with USB control can change settings, but not a calibration (voltmeter, low voltage, dBm, clock, IQ), the RX filter model, Model check, or anything on the Transmit, Links and A-CALL pages. The radio refuses the write, and the screen says so the first time after power-on. Set these on the radio.
+An FT-817 program with USB control can change settings, but not a calibration (voltmeter, low voltage, dBm, clock, IQ), the RX filter model, Model check, the FT8 TX watchdog, or anything on the Transmit, Links and A-CALL pages. The radio refuses the write, and the screen says so the first time after power-on. Set these on the radio.
 
 ### 9 Radio
 

@@ -239,7 +239,7 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
  * ft817-supply: and the calibrations, saved like any row: the voltmeter's is what the TX supply check reads, "Low
  * voltage at" is the firmware update's battery limit, the rest are UHSDR's Calib_Val rows. And the two rows that say
  * which radio this is, which pick the power tables and relays: the RX filter model, and Model check, whose answer
- * lets a radio with another model's settings transmit. */
+ * lets a radio with another model's settings transmit. And the FT8 TX watchdog, a send limit like the TX timer. */
 static bool mw_ee_cal(unsigned row)
 {
     return row == ST_R_VOLT_CAL || row == ST_R_LOWV_AT || row == ST_R_DBM_CAL || row == ST_R_FREQ_CAL
@@ -250,7 +250,7 @@ static bool mw_ee_never(unsigned row)
 {
     const unsigned group = st_table[row].group;
     return mw_ee_cal(row) || row == ST_R_RX_MODEL || row == ST_R_MODEL_ASK || group == st_table[ST_R_TXLOCK].group || group == st_table[ST_R_USB_CONTROL].group
-        || group == st_table[ST_R_ACL_MODE].group || row == ST_R_APRS_INT || row == ST_R_KISS;
+        || group == st_table[ST_R_ACL_MODE].group || row == ST_R_APRS_INT || row == ST_R_KISS || row == ST_R_FT8_WD;
 }
 
 int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool granted, mw_ee_set_fn set)

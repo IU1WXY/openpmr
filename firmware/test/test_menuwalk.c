@@ -524,7 +524,7 @@ static void test_ee(void)
     /* ft817-supply: the calibrations (the voltmeter's, which the TX supply check reads, first) and the radio's model */
     static const uint16_t cals[] = { 178, 387, 379, 382, 19, 20, 141, 142, 17, 18, 139, 140, 168, 358, 300, 301,
         414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425 };
-    static const uint16_t model[] = { 434, 671 };
+    static const uint16_t model[] = { 434, 671, 524 };   /* and the FT8 TX watchdog, a send limit */
     for (unsigned k = 0; k < sizeof cals / sizeof cals[0]; k++) {
         const int row = st_find(cals[k]);
         const char *n = mw_ee_note(ST_M_PMR171, cals[k]);
@@ -532,7 +532,7 @@ static void test_ee(void)
         for (int32_t v = st_table[row].lo; v <= st_table[row].hi; v++)      /* every value, its own default too */
             if (ee(cals[k], (uint16_t)v, false) != MW_ERR_BAD || ee_calls) { CHECK(!"a calibration written"); break; }
     }
-    for (unsigned k = 0; k < 2; k++) {
+    for (unsigned k = 0; k < 3; k++) {
         const char *n = mw_ee_note(ST_M_PMR171, model[k]);
         CHECK(st_find(model[k]) >= 0 && n && strstr(n, "setting") && !strstr(n, "calibration"));
         for (uint16_t v = 0; v < 9; v++) CHECK(ee(model[k], v, false) == MW_ERR_BAD && ee_calls == 0);
@@ -551,7 +551,7 @@ static void test_ee(void)
         const int x = ee(r->key, (uint16_t)r->lo, false);
         bool never1 = page || r->key == 544 || r->key == 548;
         for (unsigned k = 0; k < sizeof cals / sizeof cals[0]; k++) never1 |= r->key == cals[k];
-        for (unsigned k = 0; k < 2; k++) never1 |= r->key == model[k];
+        for (unsigned k = 0; k < 3; k++) never1 |= r->key == model[k];
         const bool value = (r->kind == ST_NUM || r->kind == ST_LIST || r->kind == ST_ONOFF) && r->hi <= UINT16_MAX;   /* Hop start and end: wider */
         CHECK((mw_ee_note(ST_M_PMR171, r->key) != NULL) == never1);
         if (page) { shut++; CHECK(x == MW_ERR_BAD && ee_calls == 0); }

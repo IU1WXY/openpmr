@@ -6,7 +6,7 @@ Changes since test.13. "Tried on the radio" names the check that ran it; everyth
 
 ### Transmit and protection
 
-- An FT-817 program can no longer change a calibration or the radio's model through its EEPROM write: the voltmeter calibration, which the supply check before transmitting reads, the low voltage limit, the dBm, clock and IQ calibrations, the RX filter model and Model check. The radio answers that it refused, and the screen says so the first time after power-on. The program can still read them, and it can still write the other settings it could write before.
+- An FT-817 program can no longer change a calibration or the radio's model through its EEPROM write: the voltmeter calibration, which the supply check before transmitting reads, the low voltage limit, the dBm, clock and IQ calibrations, the RX filter model and Model check, or the FT8 TX watchdog. The radio answers that it refused, and the screen says so the first time after power-on. The program can still read them, and it can still write the other settings it could write before.
 
 ## 1.0-beta1-test.13 - 2026-12-24
 
