@@ -24,11 +24,15 @@ Branch `app-hub`, stacked on `app-rigctld` (#220, a draft): its pull request is 
   with one CONTROL, and the remote gets ACCESS listen, reason 3; if it was keyed, PTT off goes first. A remote's
   CONTROL release answers ACCESS listen, reason 5, and the hub keeps the radio's control. Any ACCESS from the radio
   that ends control (reason 6 included) clears the holder and the key, and goes to every client.
-- Gate: a client without the lend may send only reads (HELLO, PING, CONTROL, STATE_GET, SUBSCRIBE, SET_GET, MENU_READ,
-  MEM_GET, CHAN_INFO_GET, CHAN_READ, LOG_GET, TEXT_STATE_GET, SET_DESC, UPDATE_GET) and PTT off. Anything else gets
+- Gate: a client without the lend may send only reads (HELLO, PING, CONTROL, STATE_GET, SET_GET, MENU_READ, MEM_GET,
+  CHAN_INFO_GET, CHAN_READ, LOG_GET, TEXT_STATE_GET, SET_DESC, UPDATE_GET; the page SUBSCRIBE too) and stops, the same
+  ones the radio takes from any link (`oproto_needs_control`; a test reads both lists). Anything else gets
   ERROR 4 (listen-only) from the hub and never reaches the radio. The role hook `Policy` runs first on every
-  non-read frame; `allow_all` passes everything today, and job 9 fills it in (guests, and power-off from any remote,
+  non-read frame and on a request for control; `allow_all` passes everything today, and job 9 fills it in (guests, and power-off from any remote,
   stock CAT 0x0C included).
+- A lend's end (given back, taken by the page, BYE, the client gone, a new session on the radio) stops what its holder
+  started and still runs: PTT, a tune, FT8 or FT4, JS8 and its automatic replies, SSTV, text. The radio would end them
+  when its port loses control, but behind the hub the port keeps it.
 - PTT: the holder's PTT on repeats pass through as they come. The hub sends PTT off at once when the keyed client
   goes (detached, or its sink fails) and when its repeats stop for 1000 ms. It never sends PTT on of its own, and the
   radio's own 1 s keep-alive is untouched.
