@@ -1027,13 +1027,12 @@ static void test_open_kind(void)
     CHECK(ua_open_kind(&s, UA_K_NOT_BUILT + 200u) == -1 && s.view != UA_V_ACALL, "dead-keys");
 }
 
-/* store-v2-fix-5 1: Reset store's question says settings and keys go back to before the move */
+/* store-v2-fix-5 1: Reset store's question says settings go back to before the move; review of #414: and that every key goes */
 static void test_rs_text(void)
 {
     char all[160] = "";
     for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_lines[i]); strcat(all, " "); }
-    CHECK(strstr(all, "before the move") && strstr(all, "later changes") && strstr(all, "app's backup") && !strstr(all, "come back")
-          && strstr(all, "off and on first"),
+    CHECK(strstr(all, "Erases all keys, changes since the move, channels not in the app's backup.") && strstr(all, "off and on first"),
           "Reset store's text: %s", all);
 }
 /* store-asks 3: for another build's store the question says it erases the store that build wrote */
@@ -1063,7 +1062,7 @@ static void test_rs_kept(void)
     CHECK(ua_rs_text(1) == ua_rs_lines && ua_rs_text(2) == ua_rs_other && ua_rs_text(3) == ua_rs_moved, "the other offers' texts");
     all[0] = 0;                              /* store-next-7: damaged, none of ours beside it */
     for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_text(5)[i]); strcat(all, " "); }
-    CHECK(!strstr(all, "Switch off") && strstr(all, "Erases the damaged copy. Goes back to before the move: later changes,"), "Reset store's damaged text: %s", all);
+    CHECK(!strstr(all, "Switch off") && strstr(all, "Erases the damaged copy, all keys, changes since the move, channels not in the app's backup."), "Reset store's damaged text: %s", all);
     for (unsigned k = 1; k <= 5; k++)
         for (unsigned i = 0; i < UA_RS_LINES; i++) CHECK(strlen(ua_rs_text(k)[i]) <= 34, "offer %u line %u: %s", k, i, ua_rs_text(k)[i]);
 }

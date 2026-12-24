@@ -103,7 +103,15 @@ static bool import_stock(void)
 
 /* store-v2: the migration's sources, read only (uhsdr_flash.c, sectors 10-11) */
 static bool v1_setting(void *c, uint16_t id, uint16_t *v) { (void)c; return Pmr171Flash_V1Setting(id, v) == 1; }
-static int v1_key(void *c, uint8_t slot, uint8_t rec[48]) { (void)c; return Pmr171Flash_V1Key(slot, rec); }
+/* after Reset store: none. The old page keeps each key as it was at the first move, one cleared since included (review of #414) */
+static int v1_key(void *c, uint8_t slot, uint8_t rec[48])
+{
+    (void)c;
+    if (!Pmr171Fault_NoKeys())
+        return Pmr171Flash_V1Key(slot, rec);
+    memset(rec, 0, 48);
+    return 0;
+}
 static struct chanimport mig_im;
 /* store-next (review-366 L4): what the move copied is all there was: no wait for the bank ran out while it read */
 static bool v1_whole(void *c) { (void)c; return Pmr171Flash_V1Whole() != 0; }
@@ -144,6 +152,12 @@ static const char *lost_note(void)
     return lost_buf;
 }
 
+/* the mark ends once our copy is the store: from there on the slots are the store's own */
+static void no_keys_done(void)
+{
+    if (chs2_in_use(&cs) && Pmr171Fault_NoKeys())
+        Pmr171Fault_NoKeysSet(0);
+}
 /* reads only */
 static void chan_look(void)
 {
@@ -167,8 +181,12 @@ static void chan_look(void)
     else if (chs2_lost(&cs))                     /* fix-6-2 2: a save in the log failed its check: shown once, */
         note = lost_note();                      /* TX stays on; the next copy keeps the older value */
     move_due = chs2_needs_migration(&cs);
+    no_keys_done();
 }
 
+#ifdef NB_OF_VAR
+_Static_assert(NB_OF_VAR <= CHS2_SETTINGS, "a settings id past the store's table would not be moved in or kept");
+#endif
 /* once: the settings page, its keys and CHS1 (or the stock's channels) move in */
 static void chan_move(void)
 {
@@ -189,6 +207,7 @@ static void chan_move(void)
         if (r != CHS_OK)
             note = "STORE NOT MOVED, TX OFF: RESTART";   /* the old stores stay whole: the next boot tries again */
         import_skipped = mig_im.skipped;
+        no_keys_done();
     }
     (void)chs2_service(&cs, may_erase());   /* boot: an erase left from the last session */
 }
@@ -252,20 +271,31 @@ static int erase_sectors(unsigned m)
 
 /* store-v2-fix-3 5: the way out of a closed store, the user's choice after a confirm. Only sectors
  * 12 and 13 are erased (on a damaged store only the damaged one when the other holds a good copy); the store's fault count is cleared, so the restart the caller makes opens
- * the store and migrates the settings and keys from 10-11 (only read) and the stock channels
- * again. 0: not closed, in TX, or an erase failed (the store stays closed). */
+ * the store and migrates the settings from 10-11 (only read) and the stock channels again. The key slots
+ * there are left out (review of #414: one cleared since the first move came back), but for offer 3, whose
+ * store never moved; offer 4 keeps our good copy, its keys with it. 0: not closed, in TX, or an erase
+ * failed (the store stays closed). */
 int Pmr171Chan_ResetStore(void)
 {
-    if (Pmr171Chan_ResetOffer() == 0 || !may_erase())   /* store-asks 3: another build's store too, after its confirm */
+    const int offer = Pmr171Chan_ResetOffer();
+    if (offer == 0 || !may_erase())   /* store-asks 3: another build's store too, after its confirm */
         return 0;
     /* fix-6-2 4: a damaged store keeps a good copy beside it (ours, or CHS1 with test.11's channels) */
     const unsigned m = chs2_damaged(&cs) ? chs2_reset_sectors(&cs) : 3u;
     /* fix-123-1 1: the copy in use last, so a failed erase stops with it whole; with two good CHS1 copies
      * only the newer one is in use, and the older one is the move's target (review of #123) */
-    const unsigned used = chs2_used_sector(&cs);
+    unsigned used = chs2_used_sector(&cs);
+    if (cs.fl == NULL) {                         /* closed before it was opened: the headers alone say which copy is newer */
+        store_in();
+        used = chs2_newest_sector(&flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B);
+        store_out();
+    }
     const unsigned keep = used ? used : chs2_good_sectors(&cs);
-    if (erase_sectors(m & ~keep) != 0 || erase_sectors(m & keep) != 0)
+    Pmr171Fault_NoKeysSet(offer != 3 && offer != 4);   /* before the erase: a restart in the middle finds it */
+    if (erase_sectors(m & ~keep) != 0 || erase_sectors(m & keep) != 0) {
+        Pmr171Fault_NoKeysSet(0);
         return 0;
+    }
     Pmr171Fault_StoreClear();
     return 1;
 }

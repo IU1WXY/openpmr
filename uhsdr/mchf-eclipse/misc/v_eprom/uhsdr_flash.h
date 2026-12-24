@@ -38,16 +38,16 @@
     #define PAGE0_ID               FLASH_SECTOR_2
     #define PAGE1_ID               FLASH_SECTOR_3
 #elif defined(STM32H7) && defined(PMR171_BOARD)
-    /* PMR-171: sector 0 is the stock bootloader, 1-9 this firmware, 10-13 free,
-     * 14-15 the unit's own config and calibration. The store uses sectors 10 and 11
-     * (12-13 stay spare). Sector ids here count across both banks (0-15);
+    /* PMR-171: sector 0 is the stock bootloader, 1-9 this firmware, 10-11 the settings
+     * page of the builds before the combined store, only read now, 12-13 the store,
+     * 14-15 the unit's own config and calibration. Sector ids here count across both banks (0-15);
      * Flash_Erase maps them to bank and sector. */
     #define PAGE_SIZE               ((uint32_t)0x20000)  /* Page size = 128KByte */
     #define EEPROM_START_ADDRESS    ((uint32_t)0x08140000) /* sector 10 = bank 2 sector 2 */
     #define PAGE0_ID                10
     #define PAGE1_ID                11
-    /* the only flash the firmware may ever erase or program: sectors 10-13,
-     * pmr171_flash_guard.h */
+    /* the only flash the firmware may ever erase or program: the store's, sectors 12-13
+     * (pmr171_flash_guard.h) */
     /* the stock bootloader is sector 0 only */
     #define BOOTLOADER_SCAN_END     ((uint32_t)0x08020000)
 #elif defined(STM32H7)
@@ -98,7 +98,7 @@ int Pmr171Flash_StartFull(void);   /* page-roll: at a start: 1: too few free wor
 int Pmr171Flash_StartTurn(void);   /* and turns it over: 1 done */
 int Pmr171Flash_StartLeft(void);   /* before the store's init: 1: the first start's move is due (an erase may run) */
 int Pmr171Flash_StartKept(void);   /* after a failed init or turn-over: 1: the store with the settings is still up */
-uint32_t Pmr171Flash_Erases(void);   /* erases since the start, sectors 10-13: each held the main loop */
+uint32_t Pmr171Flash_Erases(void);   /* erases since the start, sectors 12-13: each held the main loop */
 /* store-v2: the old settings page (sectors 10-11), read only, for the migration. V1Begin picks and reads the
  * pages once (1: settings there); V1Whole 0: a wait for the bank ran out since, so nothing is built on it. */
 int Pmr171Flash_V1Begin(void);

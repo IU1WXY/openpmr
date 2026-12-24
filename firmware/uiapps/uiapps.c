@@ -242,9 +242,9 @@ unsigned ua_set_rows(const ua_state_t *s, uint16_t *o)   /* settings-time: a row
 }
 const char ua_rs_title[] = "Reset store, restart?";
 const char *const ua_rs_lines[UA_RS_LINES] = {
-    "Switch off and on first. Goes back", /* fix-123-1 3: a power-off clears the count */
-    "to before the move: later changes,", /* store-v2-fix-5 1: SetPut and KeyPut went */
-    "channels not in app's backup lost.", /* to 12-13 only after the move */
+    "Switch off and on first. Erases",    /* fix-123-1 3: a power-off clears the count */
+    "all keys, changes since the move,",  /* review of #414: a cleared key never comes back, so none does */
+    "channels not in the app's backup.",
 };
 const char *const ua_rs_other[UA_RS_LINES] = {   /* store-asks 3: READ ONLY, TX OFF or not moved */
     "Erases the store the other build",
@@ -262,9 +262,9 @@ static const char *const ua_rs_kept[UA_RS_LINES] = {   /* store-next-4: damaged,
     "the damaged one are lost.",
 };
 static const char *const ua_rs_damaged[UA_RS_LINES] = {   /* store-next-7: off and on doesn't help a damaged store */
-    "Erases the damaged copy. Goes back",
-    "to before the move: later changes,",
-    "channels not in app's backup lost.",
+    "Erases the damaged copy, all keys,",
+    "changes since the move, channels",
+    "not in the app's backup.",
 };
 const char *const *ua_rs_text(unsigned offer)
 {
