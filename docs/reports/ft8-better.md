@@ -74,7 +74,7 @@ On `dc405c443`, 0 failed: test_fxdec 969 checks (and under the sanitizers), test
 
 ## What the radio must show
 1. Install a linked build (its bank 1 flash against the +10,240 B limit), tune to a busy FT8 frequency, and leave it for 10 slots.
-2. Read `slice_max` over the probe: 10 ms or less (4,000,000 cycles at 400 MHz). If it's more, split the longest step.
+2. Read `slice_max` over the probe: 10 ms or less (4,000,000 cycles at 400 MHz). If it's more, split the longest step. On branch `decoders` a first pass that is behind gets longer slices (`slice_len` in the glue, 16 ms and the step under way at most), so there more than 10 ms means that the main loop's other work took over a quarter of the first pass's time.
 3. Read the engine's `lost_slots`: 0 after the 10 slots, FT8 and then FT4. Time a slot's first lines: by about 2 s after its end; it depends on how long the main loop's other work is.
 4. Turn the knob and open menus while a decode runs: no worse than before. Pick a line in the SNR order as a slot ends: the row stays on it.
 5. Call CQ on a test band only under the owner's transmit rules: the answer to a station heard in the first pass starts on time.
