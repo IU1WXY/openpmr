@@ -8,7 +8,7 @@
 #define U16(id, lo, hi) { id, EEPROMCAL_U16, lo, hi }
 #define S16(id, lo, hi) { id, EEPROMCAL_S16, lo, hi }
 #define IQ(id)          S16(id, -128, 127)
-#define CPL(id)         U8(id, 1, 250)
+#define CPL(id)         U8(id, EEPROMCAL_CPL_MIN, EEPROMCAL_CPL_MAX)
 #define PWR(id)         U8(id, 0, 220)
 
 /* The ids the stock marks as calibration that mean the same in UHSDR, with the
@@ -24,7 +24,6 @@ const eepromcal_desc_t eepromcal_table[EEPROMCAL_COUNT] = {
     IQ(300), IQ(301), IQ(358), IQ(414), IQ(415), IQ(416), IQ(417), IQ(418), IQ(419),
     IQ(420), IQ(421), IQ(422), IQ(423), IQ(424), IQ(425),
     CPL(91), CPL(92), CPL(93), CPL(94), CPL(95), CPL(96), CPL(311), CPL(312),
-    CPL(56), CPL(57), CPL(58),              /* stock-cpl: 17 m, 30 m, 60 m */
     PWR(97), PWR(98), PWR(99), PWR(100), PWR(101), PWR(102), PWR(103), PWR(104),
     PWR(105), PWR(106), PWR(107), PWR(108), PWR(109), PWR(110), PWR(111), PWR(112),
     PWR(113),
@@ -222,8 +221,9 @@ void eepromcal_bands_default(eepromcal_bands_t *b)
 
 /* stock-cpl: by the stock's band index, 160 m ... 6 m */
 const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS] = { 311, 93, 58, 94, 57, 95, 56, 96, 91, 92, 312 };
-/* ponytail: each band's top is the middle of the gap to the next ham band (the stock itself has no
- * factor between bands); a plan's own edges if a band ever needs them */
+/* Each band's top is the middle of the gap to the next ham band. The stock takes the factor of the band its region's
+ * list gives: with an ITU list there is none between the ham bands, with region ALL its bands meet (60 m from
+ * 5.3515 MHz, 10 m from 28 MHz), so between ham bands it can use the other neighbour's. */
 static const uint32_t cpl_upper[EEPROMCAL_CPL_BANDS] = {
     2750000u, 4625000u, 6225000u, 8700000u, 12075000u, 16209000u, 19584000u, 23170000u, 26495000u,
     39850000u, 60000000u };
@@ -236,19 +236,19 @@ uint8_t eepromcal_cpl_band(uint32_t freq_hz)
     return EEPROMCAL_CPL_NONE;
 }
 
-int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw)
+/* fix-406: straight from the chip's image, as eepromcal_bk_cal and eepromcal_fm_pa_levels: never through the import's
+ * table, whose values go to the settings store (56-58 are UHSDR's frequency words there) */
+int eepromcal_cpl_held(const uint8_t *img, size_t len, uint8_t model, uint8_t variant, uint8_t cpl_band, uint8_t *raw)
 {
-    if (!v || cpl_band >= EEPROMCAL_CPL_BANDS)
+    if (cpl_band >= EEPROMCAL_CPL_BANDS || eepromcal_check_board(img, len, model, variant, NULL) != EEPROMCAL_OK)
         return 0;
-    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
-        if (v[i].id == eepromcal_cpl_ids[cpl_band]) {
-            if (!v[i].ok || v[i].raw > 0xFFu)
-                return 0;
-            if (raw)
-                *raw = (uint8_t)v[i].raw;
-            return 1;
-        }
-    return 0;
+    const uint16_t id = eepromcal_cpl_ids[cpl_band];   /* the check guarantees len covers id 588 */
+    const uint16_t v = (uint16_t)(img[2u * id] << 8 | img[2u * id + 1u]);
+    if (v < EEPROMCAL_CPL_MIN || v > EEPROMCAL_CPL_MAX)
+        return 0;
+    if (raw)
+        *raw = (uint8_t)v;
+    return 1;
 }
 
 uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt)
@@ -257,12 +257,13 @@ uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BA
     return k < EEPROMCAL_CPL_BANDS && calc ? calc[k] : dflt;
 }
 
-uint16_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS])
+uint16_t eepromcal_cpl_take(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                            uint8_t calc[EEPROMCAL_CPL_BANDS])
 {
     uint16_t held = 0;
     for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++) {
         uint8_t raw;
-        if (eepromcal_cpl_held(v, k, &raw) && raw >= EEPROMCAL_CPL_USE_MIN && raw <= EEPROMCAL_CPL_USE_MAX) {
+        if (eepromcal_cpl_held(img, len, model, variant, k, &raw) && raw >= EEPROMCAL_CPL_USE_MIN && raw <= EEPROMCAL_CPL_USE_MAX) {
             held |= (uint16_t)(1u << k);
             if (calc)
                 calc[k] = raw;
@@ -327,6 +328,39 @@ eepromcal_status_t eepromcal_import(const uint8_t *img, size_t len, uint8_t mode
         return EEPROMCAL_OUT_OF_RANGE;
     }
     *flagged = bad;
+    return st;
+}
+
+static int is_cpl(uint16_t id)
+{
+    for (unsigned k = 0; k < EEPROMCAL_CPL_BANDS; k++)
+        if (eepromcal_cpl_ids[k] == id)
+            return 1;
+    return 0;
+}
+
+eepromcal_status_t eepromcal_tx_levels(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                                       eepromcal_bands_t *bands)
+{
+    if (!bands)
+        return EEPROMCAL_BADARG;
+    eepromcal_status_t st = eepromcal_check_board(img, len, model, variant, NULL);
+    int ok = st == EEPROMCAL_OK; /* the check guarantees len covers id 588 */
+    eepromcal_bands_default(bands);
+    unsigned bad = take(img, ok, eepromcal_fwd_ids, EEPROMCAL_FWD_SLOTS, EEPROMCAL_TRIM_MAX, bands->fwd, NULL)
+                 + take(img, ok, eepromcal_swr_ids, EEPROMCAL_SWR_SLOTS, EEPROMCAL_TRIM_MAX, bands->swr, NULL)
+                 + take(img, ok, eepromcal_bias_ids, EEPROMCAL_BIAS_SLOTS, EEPROMCAL_BIAS_MAX, bands->bias, NULL);
+    if (!ok || img[0] != EEPROMCAL_TYPE_BLANK)
+        return st;
+    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++) {
+        const uint16_t id = eepromcal_table[i].stock_id;
+        if (!is_cpl(id) && !in_range(&eepromcal_table[i], (uint16_t)(img[2u * id] << 8 | img[2u * id + 1u])))
+            bad++;
+    }
+    if (bad) {
+        eepromcal_bands_default(bands);
+        return EEPROMCAL_OUT_OF_RANGE;
+    }
     return st;
 }
 

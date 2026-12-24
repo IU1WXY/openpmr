@@ -145,7 +145,7 @@ RMG_SRC ?= $(dir $(FT8G_SRC))../ui/radio_management.c
 RMG_T = $(if $(wildcard $(RMG_SRC)),build/test_rmsteps_glue)
 # tuner-floor: the watts of the tuner's lowest step (PwrWFloor, PwrWOn), cut out of the fork's file
 ECG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_eepromcal_glue.c
-ECG_T = $(if $(wildcard $(ECG_SRC)),build/test_pwrfloor_glue)
+ECG_T = $(if $(wildcard $(ECG_SRC)),build/test_pwrfloor_glue build/test_cplload_glue)
 # ptt-stops-send: set here, before the test rule reads it (set after it, the list got nothing and the test was run unbuilt)
 PTTS_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttstop_glue.c
 PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
@@ -321,6 +321,7 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	$(if $(SETSG_T),timeout 60 ./build/test_setstate_glue,@echo "setstate glue: skipped, no $(OPG_SRC)")
 	$(if $(RMG_T),timeout 60 ./build/test_rmsteps_glue,@echo "rmsteps glue: skipped, no $(RMG_SRC)")
 	$(if $(ECG_T),timeout 60 ./build/test_pwrfloor_glue,@echo "pwrfloor glue: skipped, no $(ECG_SRC)")
+	$(if $(ECG_T),timeout 60 ./build/test_cplload_glue,@echo "cplload glue: skipped, no $(ECG_SRC)")
 	$(if $(SETSG_T),timeout 60 ./build/test_undercover,@echo "undercover: skipped, no $(OPG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modekey_glue,@echo "modekey glue: skipped, no $(MKG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modeset_glue,@echo "modeset glue: skipped, no $(MKG_SRC)")
@@ -1289,6 +1290,11 @@ build/test_rmsteps_glue: test/test_rmsteps_glue.c $(RMG_SRC) $(TXPR) $(MTR) $(EX
 build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) | build
 	awk '/^(static )?(int|uint16_t|pwrtab_kind_t) (tx_kind|floor_dw|pwr_set_at|Pmr171EepromCal_PwrWFloor|Pmr171EepromCal_PwrWOn)\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
 	$(CC) $(CFLAGS) -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' test/test_pwrfloor_glue.c $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) -o $@ -lm
+
+# fix-406: the start-up's import and TX load, cut out of the fork's file
+build/test_cplload_glue: test/test_cplload_glue.c $(ECG_SRC) $(ECG_SRC:.c=.h) $(EXP) $(EEC) $(TXSW) | build
+	awk '/^static uint(8|16)_t pmr171_cpl_/{print} /^(int|uint8_t|void)( __attribute__\(\(noinline\)\))? Pmr171EepromCal_(Loaded|LoadTx|CouplingFactor|CouplingHeld|Import)\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/cplload_fns.c
+	$(CC) $(CFLAGS) -I$(dir $(ECG_SRC)) -DCPLLOAD_FNS='"$(abspath build/cplload_fns.c)"' test/test_cplload_glue.c $(EXP) $(EEC) $(TXSW) -o $@ -lm
 
 RFG_UK = $(dir $(OPG_SRC))pmr171_uikeys_glue.c
 RFG_UA = $(dir $(OPG_SRC))pmr171_uiapps_glue.c

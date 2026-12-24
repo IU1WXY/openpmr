@@ -358,9 +358,9 @@ static void check_fill(uint8_t st)
 }
 _Static_assert(EEPROMCAL_TX_SLOTS == TXSW_CAL_SLOTS && EEPROMCAL_BIAS_SLOTS == TXSW_LEVEL_SLOTS
                && EEPROMCAL_BIAS_MAX == TXSW_LEVEL_MAX, "the drive's inputs: the import's slots");
-/* tx-vu-2: bit k, the store gave coupling band k's factor (COUPLING_2200M + k) at start-up */
+/* tx-vu-2: bit k, the chip gave the factor of the stock's band index k at start-up */
 static uint16_t pmr171_cpl_held;
-/* stock-cpl: the store's factors by the stock's band index (UHSDR's 8 slots don't match them); the
+/* stock-cpl: the chip's factors by the stock's band index (UHSDR's 8 slots don't match them); the
  * meter takes them from here, SWR_COUPLING_DEFAULT where none is held (a key-up there is refused, 59) */
 static uint8_t pmr171_cpl_raw[EEPROMCAL_CPL_BANDS];
 
@@ -375,10 +375,7 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
     memset(pmr171_eepromcal_img, 0xFF, sizeof pmr171_eepromcal_img);
     const size_t got = Pmr171I2c_EepromRead(pmr171_eepromcal_img, sizeof pmr171_eepromcal_img);
     eepromcal_txcal_t t;
-    eepromcal_value_t v[EEPROMCAL_COUNT];
     eepromcal_bands_t b;
-    unsigned flagged = 0;
-    uint16_t bad_id = 0;
     eepromcal_status_t st = eepromcal_extract_txcal(pmr171_eepromcal_img, got, model, variant, &t);
     /* hf-power: the HF power row (ids 510-526) from the same image, table B from the stock's
      * block at chip address 0x1000; read only. Not loaded: HF key-ups refused as not known. */
@@ -392,7 +389,14 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
     memset(pmr171_hfp_blk, 0, sizeof pmr171_hfp_blk);
     if (st == EEPROMCAL_OK && t.ok)
     {
-        st = eepromcal_import(pmr171_eepromcal_img, got, model, variant, v, &b, &flagged, &bad_id);
+        st = eepromcal_tx_levels(pmr171_eepromcal_img, got, model, variant, &b);
+    }
+    if (st == EEPROMCAL_OK && t.ok)
+    {
+        /* tx-vu-3: only a factor in 50-150 is held (59 refuses the rest); the meter reads it through
+         * Pmr171EepromCal_CouplingFactor (stock-cpl). fix-406: from the image, not the settings store, so
+         * one that is missing or out of range costs its own band only */
+        pmr171_cpl_held = eepromcal_cpl_take(pmr171_eepromcal_img, got, model, variant, pmr171_cpl_raw);
     }
     memset(pmr171_eepromcal_img, 0, sizeof pmr171_eepromcal_img);
     pmr171_txcal_status = (uint8_t)st;
@@ -401,9 +405,6 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
         check_fill((uint8_t)st);
         return;
     }
-    /* tx-vu-3: only a factor in 50-150 is held (59 refuses the rest); the meter reads it
-     * through Pmr171EepromCal_CouplingFactor (stock-cpl) */
-    pmr171_cpl_held = eepromcal_cpl_take(v, pmr171_cpl_raw);
     pmr171_txcal.range = t.range;
     pmr171_txcal.hf_power = t.hf_power;
     for (unsigned k = 0; k < TXSW_CAL_SLOTS; k++)

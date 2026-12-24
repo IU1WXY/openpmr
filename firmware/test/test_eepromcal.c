@@ -31,6 +31,7 @@ static void make_image(uint8_t type)
     for (unsigned i = 2; i < sizeof img; i++)
         img[i] = (uint8_t)(i * 13u + 5u);
     img[0] = type, img[1] = EEPROMCAL_IN_USE;
+    put(56, 72), put(57, 83), put(58, 94);   /* stock-cpl: 17, 30 and 60 m's factors, not in the import's table */
     for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
         put(eepromcal_table[i].stock_id, made_up(i));
 }
@@ -737,22 +738,22 @@ static void test_cpl_held(void)
     make_image(15);
     CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
     for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++)
-        CHECK(eepromcal_cpl_held(v, k, &raw) == 1);
-    CHECK(eepromcal_cpl_held(v, EEPROMCAL_CPL_NONE, &raw) == 0 && eepromcal_cpl_held(NULL, 0, &raw) == 0);
+        CHECK(eepromcal_cpl_held(img, sizeof img, P6, 2, k, &raw) == 1);
+    CHECK(eepromcal_cpl_held(img, sizeof img, P6, 2, EEPROMCAL_CPL_NONE, &raw) == 0 && eepromcal_cpl_held(NULL, sizeof img, P6, 2, 0, &raw) == 0);
     put(312, 0xFFFF);
     CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
-    CHECK(eepromcal_cpl_held(v, 10, &raw) == 0 && eepromcal_cpl_held(v, 9, &raw) == 1);
+    CHECK(eepromcal_cpl_held(img, sizeof img, P6, 2, 10, &raw) == 0 && eepromcal_cpl_held(img, sizeof img, P6, 2, 9, &raw) == 1);
     put(312, 0); put(94, 251);                                    /* out of range (1-250) */
     CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
-    CHECK(eepromcal_cpl_held(v, 10, &raw) == 0 && eepromcal_cpl_held(v, 3, &raw) == 0);
+    CHECK(eepromcal_cpl_held(img, sizeof img, P6, 2, 10, &raw) == 0 && eepromcal_cpl_held(img, sizeof img, P6, 2, 3, &raw) == 0);
     put(312, 250); put(94, 1);
     CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
-    CHECK(eepromcal_cpl_held(v, 10, &raw) == 1 && raw == 250 && eepromcal_cpl_held(v, 3, &raw) == 1 && raw == 1);
+    CHECK(eepromcal_cpl_held(img, sizeof img, P6, 2, 10, &raw) == 1 && raw == 250 && eepromcal_cpl_held(img, sizeof img, P6, 2, 3, &raw) == 1 && raw == 1);
     /* an image that fails the check: none held */
     img[1] = 0xFF;
     CHECK(eepromcal_extract(img, sizeof img, v, &flagged) != EEPROMCAL_OK);
     for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++)
-        CHECK(eepromcal_cpl_held(v, k, &raw) == 0);
+        CHECK(eepromcal_cpl_held(img, sizeof img, P6, 2, k, &raw) == 0);
 }
 
 /* tx-review-7 finding 3: the meter's factor comes from the band 59 checks, the TX dial's,
@@ -787,7 +788,7 @@ static void test_cpl_take(void)
     CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
     memset(calc, 77, sizeof calc);                 /* what was there before, e.g. the default */
     calc[3] = 50;
-    const uint16_t held = eepromcal_cpl_take(v, calc);
+    const uint16_t held = eepromcal_cpl_take(img, sizeof img, P6, 2, calc);
     CHECK((held & (1u << 3)) && calc[3] == 120);   /* 40 m */
     CHECK((held & (1u << 1)) && calc[1] == 50 && (held & (1u << 5)) && calc[5] == 150);
     CHECK(!(held & (1u << 7)) && calc[7] == 77);   /* 49: not taken, 59 refuses */
@@ -801,11 +802,75 @@ static void test_cpl_take(void)
     put(94, 0xFFFF);                               /* a blank id: not taken */
     CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
     calc[3] = 60;
-    CHECK(!(eepromcal_cpl_take(v, calc) & (1u << 3)) && calc[3] == 60);
+    CHECK(!(eepromcal_cpl_take(img, sizeof img, P6, 2, calc) & (1u << 3)) && calc[3] == 60);
     img[1] = 0xFF;                                 /* a failed check: nothing taken */
     CHECK(eepromcal_extract(img, sizeof img, v, &flagged) != EEPROMCAL_OK);
     memset(calc, 77, sizeof calc);
-    CHECK(eepromcal_cpl_take(v, calc) == 0 && calc[0] == 77 && calc[10] == 77);
+    CHECK(eepromcal_cpl_take(img, sizeof img, P6, 2, calc) == 0 && calc[0] == 77 && calc[10] == 77);
+}
+
+/* fix-406: the 11 factors come straight from the chip's image. A missing or out-of-range one costs its own band
+ * only, on a typed chip and on one with a blank type byte; every other value keeps eepromcal_import's rule. */
+static void test_cpl_image(void)
+{
+    static const uint16_t bads[] = { 0xFFFF, 0, 49, 151, 251, 0x0164 /* 100 in the low byte */ };
+    const uint8_t types[] = { 16, EEPROMCAL_TYPE_BLANK };
+    eepromcal_value_t v[EEPROMCAL_COUNT];
+    eepromcal_bands_t b, bi;
+    uint8_t calc[EEPROMCAL_CPL_BANDS];
+    unsigned fl;
+    uint16_t bad;
+    /* 56-58 are not the import's: never in the table, so never written to our settings store */
+    CHECK(EEPROMCAL_COUNT == 73u);
+    for (uint16_t id = 56; id <= 58; id++)
+        CHECK(index_of(id) == EEPROMCAL_COUNT && !eepromcal_import_id(NULL, id));
+    for (unsigned t = 0; t < sizeof types; t++) {
+        for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++)
+            for (unsigned j = 0; j < sizeof bads / sizeof bads[0]; j++) {
+                make_image(types[t]);
+                put_groups(90, 110, 50);
+                for (uint8_t i = 0; i < EEPROMCAL_CPL_BANDS; i++)
+                    put(eepromcal_cpl_ids[i], 80 + i);
+                put(eepromcal_cpl_ids[k], bads[j]);
+                memset(calc, 100, sizeof calc);
+                CHECK(eepromcal_cpl_take(img, sizeof img, P6, 2, calc) == (0x7FFu & ~(1u << k)));
+                for (uint8_t i = 0; i < EEPROMCAL_CPL_BANDS; i++)
+                    CHECK(calc[i] == (i == k ? 100 : 80 + i));
+                CHECK(eepromcal_tx_levels(img, sizeof img, P6, 2, &b) == EEPROMCAL_OK && b.bias[15] == 65 && b.fwd[3] == 93);
+            }
+        /* 56, 57 and 58 blank: the one-time import doesn't look at them */
+        make_image(types[t]);
+        put_groups(90, 110, 50);
+        put(56, 0xFFFF), put(57, 0xFFFF), put(58, 0xFFFF);
+        CHECK(eepromcal_import(img, sizeof img, P6, 2, v, &b, &fl, &bad) == EEPROMCAL_OK && fl == 0 && bad == 0);
+    }
+    /* every other id: the TX load refuses or takes it as the import does, with the same levels */
+    for (unsigned t = 0; t < sizeof types; t++)
+        for (uint16_t id = 1; id <= EEPROMCAL_STOCK_IDS; id++) {
+            int cpl = 0;
+            for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++)
+                cpl |= eepromcal_cpl_ids[k] == id;
+            if (cpl)
+                continue;
+            make_image(types[t]);
+            put_groups(90, 110, 50);
+            put(id, 0x7FFF);
+            const eepromcal_status_t want = eepromcal_import(img, sizeof img, P6, 2, v, &bi, &fl, &bad);
+            CHECK(eepromcal_tx_levels(img, sizeof img, P6, 2, &b) == want && memcmp(&b, &bi, sizeof b) == 0);
+        }
+    /* a chip that fails the check gives no factor and no level: a blank type on a board without a known type, a type
+     * the stock doesn't use, not in use, a short read */
+    make_image(EEPROMCAL_TYPE_BLANK);
+    put_groups(90, 110, 50);
+    CHECK(eepromcal_cpl_take(img, sizeof img, P6, 2, NULL) != 0);
+    CHECK(eepromcal_cpl_take(img, sizeof img, P6, 1, NULL) == 0 && eepromcal_tx_levels(img, sizeof img, P6, 1, &b) == EEPROMCAL_BAD_TYPE);
+    CHECK(b.bias[0] == EEPROMCAL_BIAS_UNSET);
+    CHECK(eepromcal_cpl_take(img, sizeof img - 1, P6, 2, NULL) == 0 && eepromcal_tx_levels(img, sizeof img - 1, P6, 2, &b) == EEPROMCAL_SHORT);
+    img[0] = 0;
+    CHECK(eepromcal_cpl_take(img, sizeof img, P6, 2, NULL) == 0);
+    img[0] = 16, img[1] = 0xFF;
+    CHECK(eepromcal_cpl_take(img, sizeof img, P6, 2, NULL) == 0 && eepromcal_tx_levels(img, sizeof img, P6, 2, &b) == EEPROMCAL_NOT_IN_USE);
+    CHECK(eepromcal_tx_levels(img, sizeof img, P6, 2, NULL) == EEPROMCAL_BADARG);
 }
 
 /* tx-vu-4: the trips' reading at hz on ITU 2 from the same detector counts */
@@ -1040,6 +1105,7 @@ int main(void)
     test_cpl_held();
     test_cpl_take();
     test_cpl_factor();
+    test_cpl_image();
     test_trip_between();
     test_hfp_move();
     test_drive_cap();
