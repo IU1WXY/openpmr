@@ -770,6 +770,7 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
 { (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
 void Pmr171CwText_Cancel(void) { }
 int Pmr171CwText_Busy(void) { return 0; }
+int Pmr171CwText_InQueue(void) { return 0; }
 void Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }   /* fix-368-3: no PTT in a scene */
 /* page-roll: RadioManagement_TxStale: no flash erase holds a scene up, so nothing is dropped */
 uint32_t Pmr171Flash_Erases(void) { return 0u; }
