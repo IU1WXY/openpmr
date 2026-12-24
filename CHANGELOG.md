@@ -1,5 +1,14 @@
 # Changelog
 
+## Not released yet
+
+Changes since test.13. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only.
+
+### Transmit and protection
+
+- CAT 0x61, 0x62 and 0x63 now read and set the radio's frequency, dBm and voltmeter calibration. The dBm and voltmeter ones have the same limits as their rows in Settings › System; the frequency one has no row there for now. A value a program sets lasts until you turn the radio off and is never saved, like the transmit power calibration. The voltmeter's changes the voltage shown, but the low and high voltage checks before a transmission and the battery check of a firmware update keep using your saved one. Frequency calibration is refused while transmitting, and no frequency follows it yet; one byte reaches only -10.0 to 15.5 ppm of its ±149.9. 0x62 carries the value + 100, as the stock does, and a set replies with the byte sent. Tested on a computer. By @IU1WXY ([#185](https://github.com/picocryptfan/openpmr/pull/185)). <!-- TX -->
+- An FT-817 program can no longer change a calibration or the radio's model through its EEPROM write: the voltmeter calibration, which the supply check before transmitting reads, the low voltage limit, the dBm, clock and IQ calibrations, the RX filter model and Model check, or the FT8 TX watchdog. The radio answers that it refused, and the screen says so the first time after power-on. The program can still read them, and it can still write the other settings it could write before.
+
 ## 1.0-beta1-test.13 - 2026-12-24
 
 The twelfth firmware build for testers, not a release: test.12 was the Linux app alone. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test13.md) first: low steps can give more power than in test.11, and going back to test.11 starts it from its defaults. Most of what is new in the app needs this build's app, not test.12's.
@@ -117,7 +126,7 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 
 ### The app
 
-- Stop for FT8 and FT4 goes out at once, as the other stops do. Before, it waited for the answers to the commands sent before it, up to a second each. Stop also cancels every send that is still waiting behind other commands in the app, in every mode the app sends: before, such a send could go out after the Stop. The transmit button is a stop from the moment you press send, not only once the radio answers. Tested on a computer. <!-- TX -->
+- Stop for FT8 and FT4 goes out at once, as the other stops do. Before, it waited for the answers to the commands sent before it, up to a second each. Stop also cancels every send that is still waiting behind other commands in the app, in every mode the app sends: before, such a send could go out after the Stop. The transmit button is a stop as soon as you press send, while the app waits for the radio's answer (up to a second). Tested on a computer. <!-- TX -->
 - The app doesn't run inside another site's page. It opens no port there and shows a link to open it by itself. Tested in Chromium on a computer.
 - Importing a large ADIF log takes time in step with its size, where a long one used to freeze the page. A file over 20 MB (about 70,000 QSOs) is refused with a message: export it in parts. Tested on a computer.
 - When the link to the app loses bytes, a command that still arrives whole is done exactly as it was sent or answered as busy, and a stop among those runs at once. On a good link a stop sent behind other commands waits its turn: the radio takes up to eight commands in each pass of its main loop. A Crypt key is reported as stored only after the radio has read it back, and it no longer stays in the radio's receive buffers. Tested on a computer. <!-- TX -->

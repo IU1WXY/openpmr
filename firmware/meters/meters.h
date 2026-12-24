@@ -195,6 +195,7 @@ typedef struct {
     bool have_first;               /* the fan's early reading, from 4 reads */
     int16_t first_c;
     uint32_t battery_10mv;
+    uint32_t bat_avg;              /* cat-cal-fields: its average count, for the shown voltage's own calibration */
     uint16_t bat_last;             /* pa-record: the last single battery count */
     uint32_t bat_reads;            /* pa-record: battery reads since start (wraps) */
     int16_t temp_c;
