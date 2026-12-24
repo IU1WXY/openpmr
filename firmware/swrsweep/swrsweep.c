@@ -16,6 +16,7 @@ void sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz)
     c->settle_ms = SWS_SETTLE_DEFAULT_MS;
     c->dwell_ms = SWS_DWELL_DEFAULT_MS;
     c->live = 0;
+    c->rise_max = 0;
 }
 
 static uint32_t point_hz(const sws_cfg_t *c, uint16_t i)
@@ -116,6 +117,7 @@ void sws_init(sws_t *s)
 }
 
 _Bool sws_running(const sws_t *s) { return s->phase != PH_IDLE; }
+_Bool sws_none_read(const sws_t *s) { return !sws_running(s) && s->sweeps != 0 && s->best_swr == SWS_UNREAD; }
 
 uint32_t sws_freq(const sws_t *s, uint16_t i)
 {
@@ -230,6 +232,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     o->key = keyed_phase;
     o->swr_scan = keyed_phase;
     o->power_lowest = 1;
+    o->rise = s->rise;
 
     if (in->stop_key) { stop(s, SWS_STOP_KEY, o); return; }
     /* PTT, or TX the sweep didn't key (VOX or a beacon between Start and the first key-up): a key-up
@@ -255,7 +258,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     case PH_TUNE:   /* tune point 0 and ask for the lowest power, unkeyed */
         if (tune(s, o)) { s->phase = PH_KEY; s->phase_ms = 0; o->changed = 1; }
         return;
-    case PH_KEY:    /* key only at the lowest power, and only once the radio is on point 0 */
+    case PH_KEY:    /* key only at the power asked for (the lowest: nothing is read before the key-up), and only once the radio is on point 0 */
         if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
         if (in->hold)   /* review-260f 5: a key-up now would be refused and the next tick stop unkeyed: wait */
         {
@@ -299,6 +302,19 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         if (s->n_read < SWS_POINT_RESULTS)
         {
             if (s->dwell_ticks >= SWS_READ_TICKS_MAX) stop(s, SWS_STOP_NO_READ, o);
+            return;
+        }
+        /* sweep-power: too little forward power for an SWR: this point again a step up, settled and averaged afresh. A
+         * reading that failed (NaN) isn't a low one */
+        const float fwd = s->fwd_sum / s->n_read;
+        if (fwd < SWS_MIN_CALC_W && s->rise < s->cfg.rise_max && !in->no_rise)
+        {
+            o->rise = ++s->rise;
+            o->changed = 1;
+            s->fwd_sum = s->rev_sum = 0.0f;
+            s->n_read = 0;
+            s->phase = PH_SETTLE;
+            s->phase_ms = 0;
             return;
         }
         if (s->phase_ms < s->cfg.dwell_ms) return;
@@ -345,7 +361,7 @@ const char *sws_stop_text(sws_stop_t r)
 {
     static const char *const t[SWS_STOP_COUNT] = {
         "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
-        "TX refused", "TOT", "Power not lowest", "TX dropped",
+        "TX refused", "TOT", "Power changed", "TX dropped",
         "Retune failed", "No meter reading",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";

@@ -52,6 +52,9 @@ typedef struct {
     uint32_t stuck_from;  /* nonzero: a retune to this or above never lands */
     int land_every, nt;   /* the retune lands only on every land_every-th tick (0, 1: at once) */
     int no_read;          /* no meter result ever comes */
+    float up;             /* forward power times this per power step up; 0: the same at each */
+    int rise, raises, jumps, top;   /* sws_out_t.rise as applied; raises seen, of more than one step, the highest */
+    uint32_t deaf_lo, deaf_hi;      /* a stretch where the forward power is a quarter */
     sws_in_t in;          /* what the next tick gets besides the rig's state */
 } rig_t;
 
@@ -78,10 +81,19 @@ static sws_out_t tick(sws_t *s, rig_t *r)
     in.reading = r->keyed != 0 && !r->no_read;
     in.tuned_hz = r->on_hz == r->hz ? r->on_hz : 0u;
     const float sw = rig_swr(r), rho = (sw - 1.0f) / (sw + 1.0f);
-    in.fwd_w = r->fwd;
-    in.rev_w = r->fwd * rho * rho;
+    float fwd = r->fwd;
+    if (r->up > 0.0f) for (int i = 0; i < r->rise; i++) fwd *= r->up;
+    if (r->on_hz >= r->deaf_lo && r->on_hz <= r->deaf_hi) fwd *= 0.25f;
+    in.fwd_w = fwd;
+    in.rev_w = fwd * rho * rho;
     sws_out_t o;
     sws_tick(s, &in, &o);
+    if (sws_running(s)) {
+        if (o.rise > r->rise) { r->raises++; r->jumps += o.rise > r->rise + 1; }
+        if (o.rise < r->rise) r->jumps++;
+        r->rise = o.rise;
+        if (r->rise > r->top) r->top = r->rise;
+    }
     if (o.swr_scan != o.key) r->bad_scan++;
     if (o.key && !o.power_lowest) r->bad_power++;
     if (o.freq_hz) { r->hz = o.freq_hz; if (r->ntuned < 1200) r->tuned[r->ntuned++] = o.freq_hz; }
@@ -707,9 +719,83 @@ static void test_leave(void)
           "off the point now and then: done, every point its own value (stop %d, %d moves, %d off)", s.stop, bumps, bad);
 }
 
+/* sweep-power (Aram, #407): a point that reads too little forward power is read again a step up, to the cap */
+static void rise_run(sws_t *s, rig_t *r, port_ctx_t *pc, uint8_t cap, _Bool live)
+{
+    sws_port_t p = port_of(pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    CHECK(c.rise_max == 0, "the lowest step only unless asked for");
+    c.points = 36; c.rise_max = cap; c.live = live;
+    sws_init(s);
+    CHECK(sws_start(s, &c, &p) == SWS_OK, "start");
+    run_until_idle(s, r, live ? 4000 : 100000);
+}
+static int unread_of(const sws_t *s) { int n = 0; for (int i = 0; i < 36; i++) n += s->swr[i] == SWS_UNREAD; return n; }
+static void test_rise(void)
+{
+    port_ctx_t pc = { 0 };
+    sws_t s; rig_t r;
+    rig_reset(&r); r.res_hz = 14150000u;
+    rise_run(&s, &r, &pc, 13, 0);
+    const int plain = r.keyed_ticks;
+    CHECK(s.stop == SWS_STOP_DONE && r.raises == 0 && r.top == 0 && unread_of(&s) == 0 && !sws_none_read(&s), "the lowest step reads: never raised");
+    /* 10 mW at the lowest step, as on a range 1 radio, 1.3 times a step: 0.25 W is 13 steps up */
+    for (int up = 0; up < 3; up++) {
+        const int want[3] = { 13, 8, 5 };
+        rig_reset(&r); r.res_hz = 14150000u; r.fwd = 0.01f; r.up = (const float[3]){ 1.3f, 1.5f, 2.0f }[up];
+        rise_run(&s, &r, &pc, 13, 0);
+        CHECK(s.stop == SWS_STOP_DONE && unread_of(&s) == 0 && s.best_idx == 15 && s.best_swr == 120 && !sws_none_read(&s),
+              "10 mW at the lowest step: every point read (stop %d, %d unread, best %u)", s.stop, unread_of(&s), s.best_swr);
+        CHECK(r.raises == want[up] && r.top == want[up] && s.rise == want[up] && r.jumps == 0, "one step at a time, to the first that reads, kept: %d raises, top %d", r.raises, r.top);
+        CHECK(r.keyed_ticks <= plain + want[up] * 4 + 1, "a raise costs a settle and one result: %d keyed ticks, %d without", r.keyed_ticks, plain);
+        CHECK(r.asks == 1 && r.bad_scan == 0 && r.bad_power == 0 && !r.keyed, "one key-up, as before");
+    }
+    /* the cap: never over it, every point tried, and the end says none read */
+    for (int cap = 0; cap <= 13; cap++) {
+        rig_reset(&r); r.res_hz = 14150000u; r.fwd = 0.001f; r.up = 1.1f;
+        rise_run(&s, &r, &pc, (uint8_t)cap, 0);
+        CHECK(s.stop == SWS_STOP_DONE && r.top == cap && s.rise == cap && r.jumps == 0 && unread_of(&s) == 36 && sws_none_read(&s) && !r.keyed,
+              "cap %d: top %d, %d unread", cap, r.top, unread_of(&s));
+        CHECK(r.keyed_ticks <= plain + cap * 4 + 1, "cap %d: %d keyed ticks, %d without", cap, r.keyed_ticks, plain);
+    }
+    /* a stretch further on reads less: raised there, and what was read before it stays */
+    rig_reset(&r); r.res_hz = 14150000u; r.fwd = 0.3f; r.up = 1.5f; r.deaf_lo = 14200000u; r.deaf_hi = 14250000u;
+    rise_run(&s, &r, &pc, 13, 0);
+    CHECK(s.stop == SWS_STOP_DONE && unread_of(&s) == 0 && r.raises == 3 && r.top == 3 && s.best_swr == 120, "a later point under the limit: raised there (%d raises, %d unread)", r.raises, unread_of(&s));
+    /* live: the step stays from sweep to sweep */
+    rig_reset(&r); r.res_hz = 14150000u; r.fwd = 0.01f; r.up = 1.5f;
+    rise_run(&s, &r, &pc, 13, 1);
+    CHECK(sws_running(&s) && s.sweeps > 3 && r.raises == 8 && r.jumps == 0, "live: %u sweeps, %d raises", (unsigned)s.sweeps, r.raises);
+    /* a meter that fails, or a protection that holds the power: no step up */
+    rig_reset(&r); r.res_hz = 14150000u; r.fwd = NAN; r.up = 1.5f;
+    rise_run(&s, &r, &pc, 13, 0);
+    CHECK(r.raises == 0 && s.stop == SWS_STOP_DONE && unread_of(&s) == 36, "failed readings: no step up (%d)", r.raises);
+    rig_reset(&r); r.res_hz = 14150000u; r.fwd = 0.01f; r.up = 1.5f; r.in.no_rise = 1;
+    rise_run(&s, &r, &pc, 13, 0);
+    CHECK(r.raises == 0 && s.stop == SWS_STOP_DONE && sws_none_read(&s), "the power held by a protection: no step up (%d)", r.raises);
+    /* each stop still ends it in the middle of the steps */
+    rig_reset(&r); r.res_hz = 14150000u; r.fwd = 0.01f; r.up = 1.3f;
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u); c.rise_max = 13;
+    for (int k = 0; k < 4; k++) {
+        rig_reset(&r); r.res_hz = 14150000u; r.fwd = 0.01f; r.up = 1.3f;
+        sws_init(&s); sws_start(&s, &c, &p);
+        while (sws_running(&s) && r.rise < 5) tick(&s, &r);
+        if (k == 0) r.in.stop_key = 1;
+        if (k == 1) r.in.ptt = 1;
+        if (k == 2) r.in.tripped = TXPR_HIGH_TEMP;
+        if (k == 3) r.force_high = 1;
+        const sws_out_t o = tick(&s, &r);
+        static const sws_stop_t want[4] = { SWS_STOP_KEY, SWS_STOP_PTT, SWS_STOP_PROTECT, SWS_STOP_POWER };
+        CHECK(!sws_running(&s) && !o.key && s.stop == want[k], "stop %d between two steps: ends at once (%d)", k, s.stop);
+    }
+    CHECK(!strstr(sws_stop_text(SWS_STOP_POWER), "lowest"), "the power needn't be the lowest: %s", sws_stop_text(SWS_STOP_POWER));
+}
+
 int main(void)
 {
     test_cfg();
+    test_rise();
     test_formula();
     test_sweep();
     test_unread();

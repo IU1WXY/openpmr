@@ -2181,13 +2181,21 @@ static void draw_swr(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
-    char t[32];
+    char t[40];
+    const unsigned st = Pmr171SwrSweep_Step();   /* sweep-power: the power it uses, over the lowest */
     swr_band();
     const sws_t *w = swr_run();
     if (!w)
         snprintf(t, sizeof t, "no sweep yet, %s", band_name());
+    else if (sws_running(w) && st > 1u)
+        w->cfg.live ? snprintf(t, sizeof t, "live, step %u, %s, sweep %lu", st, band_name(), (unsigned long)w->sweeps + 1u)
+                    : snprintf(t, sizeof t, "sweeping, step %u, %s", st, band_name());
     else if (sws_running(w))
         snprintf(t, sizeof t, w->cfg.live ? "live, %s, sweep %lu" : "sweeping, %s", band_name(), (unsigned long)w->sweeps + 1u);
+    else if (sws_none_read(w) && st > 1u)   /* said plainly: too little forward power, at the most it may use */
+        snprintf(t, sizeof t, "no SWR read at step %u, %s", st, band_name());
+    else if (sws_none_read(w))
+        snprintf(t, sizeof t, "no SWR at lowest power, %s", band_name());
     else if (w->stop == SWS_STOP_DONE)
         snprintf(t, sizeof t, "last sweep, %s", band_name());
     else

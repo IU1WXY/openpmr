@@ -604,6 +604,14 @@ static const char *tune_over(uint32_t hz)
     snprintf(over_text, sizeof over_text, "Tune needs %u W: see Watt protection", (unsigned)w);
     return over_text;
 }
+uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi)
+{
+    const uint8_t own = RadioManagement_PowerStepSet();
+    if (!setup() || own == 0u || tune_over(lo) || tune_over(hi))
+        return 1;
+    const uint8_t a = tun_tune_step(tn.lay, lo), b = tun_tune_step(tn.lay, hi), st = a < b ? a : b;
+    return own < st ? own : st;
+}
 /* fix-364d: the same key asked for by CAT, whose reply has no reason: only this refusal comes back, for the screen */
 const char *Pmr171Tuner_CatKey(int is_long)
 {
@@ -1060,6 +1068,7 @@ const char *Pmr171Tuner_CatKey(int is_long) { (void)is_long; return NULL; }
 const char *Pmr171Tuner_Tick(uint32_t ms) { (void)ms; return NULL; }
 int         Pmr171Tuner_Busy(void) { return 0; }
 int         Pmr171Tuner_Asked(void) { return 0; }
+uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 1; }
 int         Pmr171Tuner_CwHeld(void) { return 0; }
 void        Pmr171Tuner_PowerOff(void) { }
 int         Pmr171Tuner_KeyGate(void) { return PMR171_TUNER_GO; }

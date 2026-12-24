@@ -18,6 +18,7 @@ int          Pmr171SwrSweep_Running(void);           /* a sweep in hand, its gap
 int          Pmr171SwrSweep_Scan(void);              /* txprotect's scan flag: keyed by the sweep */
 /* 1 while the sweep's carrier mode (CW) is set, from its first key-up to the user's mode back: PTT is
  * refused (RadioManagement_HandlePttOnOff) and FT8's restore waits. */
+uint8_t      Pmr171SwrSweep_Step(void);   /* the power step the last sweep used, or the one that runs uses now; 0 not in steps */
 int          Pmr171SwrSweep_CwHeld(void);
 void         Pmr171SwrSweep_PowerOff(void);          /* before the power-off save: unkeyed, the mode back */
 _Bool        Pmr171SwrSweep_TakeChanged(void);

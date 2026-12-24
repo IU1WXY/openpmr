@@ -55,7 +55,8 @@ bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the 
     return on;
 }
 #endif
-uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
+static uint8_t level_min;                                  /* 24 in steps */
+uint8_t RadioManagement_PowerLevelMin(void) { return level_min; }
 static uint8_t step_kept;                                  /* tuner-floor: the kept step */
 uint8_t RadioManagement_PowerStepSet(void) { return step_kept; }   /* UHSDR levels: a tune at the lowest level, as before */
 static uint8_t step_now;                                   /* tuner-floor: the step in effect, 0 not in steps */
@@ -341,6 +342,16 @@ int main(void)
         pmr171_pwr_w = 0; step_now = fl;
         CHECK(Pmr171Tuner_LowPowerNote() == NULL, "at the floor: none");
     }
+    /* sweep-power: the SWR sweep's highest step: the tune step, the operator's own if lower; the lowest only with no tune
+     * step measured, a tune over the Watt protection, or not in steps */
+    for (unsigned own = 0; own <= 25; own++) for (unsigned w = 1; w <= 50; w++) {
+        step_kept = (uint8_t)own; pmr171_watt_w = (uint8_t)w;
+        const uint8_t t40 = tun_tune_step(tn.lay, 7100000u), t30 = tun_tune_step(tn.lay, 10120000u);
+        const int over = w * 10u < tn.lay->tune_dw[b40];
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (own == 0 || over ? 1 : own < t40 ? own : t40), "40 m: the sweep's highest step");
+        CHECK(t30 == 1 && Pmr171Tuner_SweepStep(10100000u, 10150000u) == 1, "30 m, no tune step: the lowest only");
+    }
+    pmr171_watt_w = 50; step_kept = 0;
     /* a kept step the floor raises: said once for each */
     pmr171_low_power = 0; step_kept = 5; raised_said = 0;
     const char *rn = raised_note();

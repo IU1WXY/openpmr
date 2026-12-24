@@ -13,7 +13,10 @@
  * selection (port.select gives the band-pass entry and low-pass setting for a
  * frequency): a range that crosses a relay edge is refused at the start, never
  * split, so no relay switches while keyed.  Power: the lowest step, asked for
- * before the key-up and checked every keyed tick.  The SWR trip is off only
+ * before the key-up and checked every keyed tick.  A point whose forward power
+ * is under the reading limit is read again a step higher, up to rise_max steps
+ * (the glue: the tuner's tune step, never over the operator's own); the step
+ * stays for the rest of the sweep (sweep-power; Aram, #407).  The SWR trip is off only
  * while keyed (out.swr_scan); every other protection stops the sweep.
  */
 #ifndef PMR171_SWRSWEEP_H
@@ -65,7 +68,7 @@ typedef enum {
     SWS_STOP_PROTECT,     /* a txprotect trip or refusal other than SWR (sws_t.tripped) */
     SWS_STOP_POLICY,      /* the TX policy refused a point (sws_t.refused) */
     SWS_STOP_TOT,         /* keyed past TOT-TIMER, or past SWS_KEY_CAP_S with TOT off */
-    SWS_STOP_POWER,       /* the power is not the lowest step */
+    SWS_STOP_POWER,       /* the power is not the one asked for */
     SWS_STOP_UNKEYED,     /* the radio left TX while the sweep was keyed, or in.hold past SWS_HOLD_MAX_MS */
     SWS_STOP_RETUNE,      /* the radio didn't land on a point within SWS_TUNE_TICKS_MAX ticks */
     SWS_STOP_NO_READ,     /* a point had no fresh meter result within SWS_READ_TICKS_MAX ticks */
@@ -77,6 +80,7 @@ typedef struct {
     uint16_t points;
     uint16_t settle_ms, dwell_ms;
     _Bool    live;           /* repeat until stopped */
+    uint8_t  rise_max;       /* power steps above the lowest the sweep may go to get a reading; 0: the lowest only */
 } sws_cfg_t;
 
 typedef struct {
@@ -94,7 +98,8 @@ typedef struct {
     _Bool         tx_other;         /* in TX, not keyed by the sweep (VOX, a beacon, CAT, a dit): ends it as PTT does */
     _Bool         keyed;            /* the radio is in TX now */
     _Bool         hold;             /* a key-up would be refused for now (channel mode's apply): PH_KEY waits */
-    _Bool         power_is_lowest;  /* the power level is the lowest step now */
+    _Bool         power_is_lowest;  /* the power level is the one asked for now (the lowest step plus sws_out_t.rise) */
+    _Bool         no_rise;          /* a protection holds the power down: no step up */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
     _Bool         reading;          /* a new forward and reflected reading this tick */
@@ -106,7 +111,8 @@ typedef struct {
 typedef struct {
     _Bool    key;           /* keyed now */
     _Bool    swr_scan;      /* txprotect's scan flag: set only while keyed */
-    _Bool    power_lowest;  /* hold the lowest power step */
+    _Bool    power_lowest;  /* hold the power: the lowest step plus rise */
+    uint8_t  rise;          /* steps above the lowest, from this tick on; only while the sweep runs */
     uint32_t freq_hz;       /* tune here now; 0: no change */
     _Bool    changed;       /* a point, the best match or the state changed: redraw */
     _Bool    restart;       /* meter-reads: a point's dwell starts, the radio on the point (sws_in_t.tuned_hz)
@@ -118,6 +124,7 @@ typedef struct {
     sws_cfg_t     cfg;
     sws_port_t    port;
     uint8_t       phase;
+    uint8_t       rise;         /* power steps above the lowest: kept after the sweep's end, for the screen */
     uint16_t      idx;          /* the point being read */
     uint32_t      phase_ms, keyed_ms;
     float         fwd_sum, rev_sum;
@@ -159,6 +166,7 @@ sws_err_t   sws_may_start(const sws_t *s, _Bool tx);
 void        sws_halt(sws_t *s);
 void        sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *out);
 _Bool       sws_running(const sws_t *s);
+_Bool       sws_none_read(const sws_t *s);   /* a sweep ran to its last point and no point gave an SWR: too little forward power */
 uint32_t    sws_freq(const sws_t *s, uint16_t i);
 uint16_t    sws_swr_x100(float fwd_w, float rev_w);   /* UHSDR's formula, x100 */
 void        sws_marker_move(sws_t *s, int delta);
