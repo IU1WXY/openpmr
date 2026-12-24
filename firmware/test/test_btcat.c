@@ -63,6 +63,7 @@ int Pmr171Bt_Allowed(void);
 int Pmr171Bt_KissHeld(void);
 void Pmr171Bt_Poll(void);
 /* the APRS glue's two entries, as test_aprs_glue pins them: held, or taken */
+static uint8_t pmr171_kiss_tnc = 1;
 static int kiss_sent, kiss_set, kiss_len;      /* kiss_len: the last frame's, taken or not */
 static struct kiss_settings kiss_got;
 static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
@@ -75,6 +76,7 @@ static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
 }
 static int Pmr171Aprs_KissAccess(const struct kiss_settings *s)
 {
+    if (!pmr171_kiss_tnc) return 0;
     if (Pmr171Bt_KissHeld()) return 1;
     kiss_got = *s;
     kiss_set++;
@@ -304,6 +306,63 @@ static void t_kiss_settings(void)
     answer(0);
     bytes(set, sizeof set);
     CHECK(kiss_set == 0 && !bt_mic_asking(&bt), "refused: not set, and no question again");
+}
+
+/* A device never allowed, or gone, leaves no KISS setting behind: not to apply by itself, nor beside the next one's first */
+static void t_kiss_left(void)
+{
+    static const uint8_t four[] = { 0xC0, 1, 50, 0xC0, 0xC0, 2, 0, 0xC0, 0xC0, 3, 50, 0xC0, 0xC0, 4, 10, 0xC0 };
+    static const uint8_t slot[] = { 0xC0, 3, 20, 0xC0 }, data[] = { 0xC0, 0x00, 0x11, 0x22, 0xC0 };
+    static const char *const way[] = { "refused and gone", "gone, its question up", "refused, still there", "unanswered for 60 s, still there",
+        "sent again after the refusal", "sent with KISS TNC off, and gone", "a session's 5 s silence" };
+    for (unsigned w = 0; w < sizeof way / sizeof way[0]; w++)
+        for (int next = 0; next < 3; next++) {
+            fresh();
+            line("+BLE_CONNECTED\r\n");
+            kiss_set = kiss_sent = 0;
+            pmr171_kiss_tnc = w != 5;
+            bytes(four, sizeof four);
+            pmr171_kiss_tnc = 1;
+            CHECK(kiss_set == 0 && bt_mic_asking(&bt) == (w != 5), "%s: held", way[w]);
+            if (w == 0 || w == 2 || w == 4) answer(0);
+            if (w == 3) now += BT_MIC_PROMPT_MS;
+            pass();
+            if (w == 4) bytes(four, sizeof four);
+            if (w == 0 || w == 1 || w == 5) line("+BLE_DISCONNECTED\r\n+BLE_CONNECTED\r\n");
+            if (w == 6) { ports[1].link.hello = 1; bt_rx_ms = now; now += RTSRULE_IDLE_MS; pass(); }
+            now += BT_MIC_REFUSE_MS;
+            frame(CAT_SET_FREQ, F, 8); answer(1);
+            pass();
+            CHECK(bt.mic_ok == BT_MIC_ALLOWED, "%s: the next one allowed", way[w]);
+            if (next == 0) {
+                bytes(data, sizeof data);
+                CHECK(kiss_set == 0 && kiss_sent == 1, "%s, then a data frame: %d settings applied, %d sent", way[w], kiss_set, kiss_sent);
+            } else if (next == 1) {
+                bytes(slot, sizeof slot);
+                CHECK(kiss_set == 1 && kiss_got.slottime == 20 && kiss_got.txdelay == 50 && kiss_got.persist == 63 && kiss_got.txtail == 0,
+                      "%s, then a slot time alone: persistence %d, tail %d", way[w], kiss_got.persist, kiss_got.txtail);
+            } else {
+                bytes(four, sizeof four);
+                CHECK(kiss_set >= 1 && kiss_got.persist == 0 && kiss_got.slottime == 50 && kiss_got.txtail == 10, "%s, then the same four: applied %d times", way[w], kiss_set);
+            }
+        }
+    /* an allowed device's settings were taken: they stay as they are, on Bluetooth and on USB, when it goes */
+    fresh();
+    line("+BLE_CONNECTED\r\n");
+    frame(CAT_SET_FREQ, F, 8); answer(1);
+    bytes(four, sizeof four);
+    const struct kiss_settings was = kp[1].dec.set;
+    CHECK(kiss_got.persist == 0 && was.txtail == 10, "allowed: taken");
+    line("+BLE_DISCONNECTED\r\n");
+    CHECK(!memcmp(&was, &kp[1].dec.set, sizeof was) && !kp[1].set_new, "gone: what was taken stays");
+    kiss_port_init(&kp[0]);
+    for (size_t i = 0; i < sizeof four; i++) (void)kiss_port_take(&kp[0], false, four[i], now, kiss_rx, &ports[0]);
+    line("+BLE_CONNECTED\r\n+BLE_DISCONNECTED\r\n");
+    port_closed(&ports[0], 0);
+    CHECK(kp[0].set_new && kp[0].dec.set.persist == 0, "USB's, set and closed at once: still there to take");
+    kiss_set = 0;
+    kiss_access(&kp[0]);
+    CHECK(kiss_set == 1 && kiss_got.persist == 0 && kiss_got.txdelay == 50, "and taken");
 }
 
 /* The module's four lines (Bluetooth LE's, classic's) as read on the radio (24 Dec 2026), after whatever a device that is gone left open: each
@@ -572,7 +631,7 @@ static void t_ft817(void)
 
 int main(void)
 {
-    t_ask(); t_words(); t_refuse(); t_kiss(); t_kiss_settings(); t_lines(); t_behind(); t_stop(); t_other_ports(); t_kinds(); t_ft817();
+    t_ask(); t_words(); t_refuse(); t_kiss(); t_kiss_settings(); t_kiss_left(); t_lines(); t_behind(); t_stop(); t_other_ports(); t_kinds(); t_ft817();
     printf("btcat: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

@@ -145,8 +145,9 @@ static void kiss_rx(void *ctx, const uint8_t *f, size_t n)
 static void kiss_access(struct kiss_port *k)
 {
     if (!k->set_new) return;
-    if (Pmr171Aprs_KissAccess(&k->seen) == 0)
-        k->set_new = false;                /* else held at the question: again at the next byte (bt-cat-ask) */
+    if (Pmr171Aprs_KissAccess(&k->seen) != 0) return;   /* held at the question: again at the next byte (bt-cat-ask) */
+    k->set_new = false;
+    k->taken = k->seen;
 }
 
 /* ---- USB interrupt ---------------------------------------------------- */
@@ -1754,9 +1755,13 @@ int Pmr171Oproto_BtKiss(uint8_t b)
 {
     if (!inited) return -1;
     const int r = kiss_port_take(&kp[1], false, b, HAL_GetTick(), kiss_rx, &ports[1]);
+    if (pmr171_kiss_tnc == 0u) kiss_port_unset(&kp[1]);   /* passed over, not kept for a later device's first setting */
     kiss_access(&kp[1]);
     return r;
 }
+
+/* A Bluetooth device refused, or gone: the KISS settings held at its question go with it. USB's are never held. */
+void Pmr171Oproto_BtKissDrop(void) { kiss_port_unset(&kp[1]); }
 
 /* A frame decoded on the air: KISS data to each port that sent KISS since it opened, whole or not at all */
 void Pmr171Oproto_KissOut(const uint8_t *f, uint16_t n)
@@ -1820,8 +1825,10 @@ static void bt_pass(uint32_t now)
         bt_drops++;                         /* no frame for 5 s: gone, as USB's idle rule */
         Pmr171Bt_MicDrop();                 /* and the mic PTT with it, asked again (link-fixes B) */
     }
-    if (bt_drops != b->ctl.lines)
+    if (bt_drops != b->ctl.lines) {
         port_closed(b, bt_drops);           /* unkeys, lets its keys go, a new HELLO needed */
+        Pmr171Oproto_BtKissDrop();
+    }
 }
 
 static void usb_pass(uint32_t now)

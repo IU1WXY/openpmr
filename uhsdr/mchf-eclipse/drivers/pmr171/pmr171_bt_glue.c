@@ -255,6 +255,8 @@ void Pmr171Bt_Poll(void)
         Pmr171Cat_BtGone();                   /* and a CAT key-up that came on Bluetooth */
     }
     link_was = bt.link;
+    if (bt.refused)
+        Pmr171Oproto_BtKissDrop();            /* until the next question */
     allow_poll();
 }
 
