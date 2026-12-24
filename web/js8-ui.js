@@ -10,7 +10,7 @@
 (function () {
   const O = window.Oproto, J = window.OprotoJs8, F = window.OprotoFt8;
   const $ = id => document.getElementById(id);
-  const frames = new J.Frames(), msgs = new J.Messages(), tables = new J.Tables();
+  const frames = new J.Frames(), msgs = new J.Messages(), tables = new J.Tables(), joins = new J.Joiner();
   const WF_HZ = 3000, KEEP_HEARD = 100;
   // JS8 dial frequencies (kHz) by band: the firmware's dial table (firmware/uimodes/uimodes.c, JS8Call's FrequencyList.cpp)
   const BANDS = [['160 m', 1842], ['80 m', 3578], ['40 m', 7078], ['30 m', 10130], ['20 m', 14078], ['17 m', 18104],
@@ -20,6 +20,7 @@
   const LEVELS = [['red', /^(EMERG|RED)/], ['amber', /^(NEED|AMBER)/], ['green', /^(GOOD|GREEN)/]];
   const FAMILIES = { tactical: 'JS8-Tactical', commstat: 'CommStat', spotter: 'JS8Spotter' };
   let session = null, state = null, meters = null, tx = null, ctl = null, clockOff = 0, myCall = '', myGrid = '';
+  let autoKnown = null; // does the radio report its automatic replies (JS8_TX flags bits 1-7)? null: not known yet
   let tab = 'all', heard = {}, sendAs = {}, ticks = 0;
   try { sendAs = JSON.parse((window.localStorage && window.localStorage.getItem('pmr.js8.sendAs')) || '{}') || {}; } catch (e) { sendAs = {}; }
   const control = () => !!(session && session.connected && session.access === O.Access.CONTROL);
@@ -56,6 +57,7 @@
   function tick() {
     const p = $('js8-slot-p'), bar = $('js8-slot-bar'), sec = $('js8-slot-s');
     $('js8-slot').classList.toggle('tx', sending());
+    loadWords();
     if (++ticks % 60 === 0) drawHeard();   // the ages, every 15 s
     if (!ctl || !ctl.mode) { p.textContent = 'Not decoding'; bar.style.width = '0%'; sec.textContent = ''; return; }
     const ms = J.SLOT_MS[ctl.mode - 1], now = radioMs(), into = now % ms;
@@ -168,8 +170,37 @@
     if (!frames.slots.length) { const tr = el('tr'), td = el('td', 'msg', 'No frames yet.'); td.colSpan = 5; tr.append(td); b.append(tr); }
     t.append(b);
   }
+  // Every word of a message: the radio shows "?" for a word it doesn't hold, and the frames say which it is. The full list
+  // (js8-words.js, 1.8 MB) loads when this page first opens, without holding it up; until then, or if it doesn't load,
+  // the radio's text shows, and the next opening tries again.
+  let words = null, loading = false, opened = false;
+  function wholeText(m) {
+    const t = words && m.parts ? J.whole(m.parts, m, words) : null;
+    if (words) m.parts = null;
+    if (t !== null) m.text = t;
+  }
+  function gotWords() {
+    loading = false;
+    try { words = J.wordList(window.OprotoJs8Words); } catch (e) { return; }   // no list in the file
+    for (const m of msgs.list.slice().reverse()) {   // oldest first: the latest status decides
+      if (m.parts) wholeText(m);   // one whose frames didn't come still counts below, with the radio's text
+      const l = level(m.text);
+      if (l && heard[m.from]) heard[m.from].status = l;
+    }
+    drawTraffic(); drawHeard();
+  }
+  function loadWords() {
+    const now = !!document.body && document.body.dataset.view === 'digital/js8', first = now && !opened;
+    opened = now;
+    if (!first || words || loading) return;
+    const s = el('script');
+    loading = true; s.async = true; s.src = 'js8-words.js';
+    s.onload = gotWords; s.onerror = () => { loading = false; };
+    document.head.append(s);
+  }
   function addMsg(f) {
-    const m = msgs.add(f), at = Date.now();
+    const m = msgs.add(Object.assign({}, f, { parts: joins.take(f) })), at = Date.now();
+    wholeText(m);
     hear(m.from, { snr: m.snr, hz: m.hz, at, grid: isGrid(m.grid) ? m.grid : '', status: level(m.text) });
     drawTraffic(); drawHeard();
   }
@@ -196,7 +227,10 @@
     try { if (window.localStorage) window.localStorage.setItem('pmr.js8.sendAs', JSON.stringify(sendAs)); } catch (e) { /* kept for this page */ }
     say(to + ' sends as ' + FAMILIES[sendAs[to]] + '.');
   };
-  function showTx(f) { tx = f; sayTx(J.txLine(f)); window.pmrTxStop.report('js8', f.run !== 0); drawLine(); tick(); }
+  function autoBox(on) { $('js8-auto').checked = on; $('js8-autoflag').hidden = !on; }
+  // the toggle and AUTO as the radio reports them; a radio before js8-auto-bit reports 0, so its toggle stays the page's
+  function showAuto(f) { const b = J.autoBits(f); if (b) autoKnown = true; if (b || autoKnown) autoBox(b > 0); }
+  function showTx(f) { tx = f; showAuto(f); sayTx(J.txLine(f)); window.pmrTxStop.report('js8', f.run !== 0); drawLine(); tick(); }
   async function start(action, text, what) {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
     try { showTx(await J.send(session, action, $('js8-hz').value, text)); if (what) say(what); } catch (e) { sayTx(e.message); }
@@ -234,8 +268,12 @@
   });
   $('js8-auto').onchange = async () => {
     const on = $('js8-auto').checked;
-    try { showTx(await J.setAuto(session, on)); $('js8-autoflag').hidden = !on; say(on ? 'Automatic replies on until the radio restarts: AUTO shows above.' : 'Automatic replies off.'); }
-    catch (e) { $('js8-auto').checked = !on; $('js8-autoflag').hidden = !$('js8-auto').checked; sayTx(e.message); }
+    try {
+      const r = await J.setAuto(session, on);
+      if (on && !J.autoBits(r)) autoKnown = false; // its answer carries no bits: a radio before js8-auto-bit
+      showTx(r); if (autoKnown !== true) autoBox(on);
+      say($('js8-auto').checked ? 'Automatic replies on until the radio restarts: AUTO shows above.' : 'Automatic replies off.');
+    } catch (e) { autoBox(!on); sayTx(e.message); }
   };
   $('js8-hz').onchange = () => marks();
 
@@ -309,12 +347,12 @@
   window.pmrViews = Object.assign({}, views, {
     connected(s) {
       if (views.connected) views.connected(s);
-      session = s; state = s.state || null; meters = null; tx = null; ctl = null;
+      session = s; state = s.state || null; meters = null; tx = null; ctl = null; joins.clear();
       $('js8').hidden = !s.has(O.Cap.JS8);
       $('js8-state').textContent = '';
-      $('js8-auto').checked = false; $('js8-autoflag').hidden = true; sayTx('Not sending.');
+      autoKnown = null; autoBox(false); if (s.js8tx) showAuto(s.js8tx); sayTx('Not sending.'); // AUTO as the radio last reported
       say('Pick a speed and Set to start decoding; that needs control. The lists fill as the radio decodes.');
-      s.on('js8list', f => { frames.add(f); if (tab === 'band') drawFrames(); }).on('js8msg', addMsg).on('js8ctl', showCtl).on('js8tx', showTx)
+      s.on('js8list', f => { frames.add(f); joins.add(f); if (tab === 'band') drawFrames(); }).on('js8msg', addMsg).on('js8ctl', showCtl).on('js8tx', showTx)
         .on('js8table', addTable).on('access', enable)
         .on('ft8state', f => { if (session === s) clockOff = f.utc_ms - F.dayMs(Date.now()); })
         .on('ft8station', f => station(F.parseStation(f.station)))

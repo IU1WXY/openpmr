@@ -45,6 +45,7 @@ typedef struct {
     uint32_t hz, tuned[1200];
     int ntuned, keyed, power_low, force_high, keyed_ticks;
     int bad_scan, bad_power, tuned_keyed_refused;
+    int refuse_n, asks;   /* refusal-ends-tune: key-ups to refuse, as the TX switch does; key-ups asked */
     float fwd;            /* forward power; under 0.25 W reads unread */
     uint32_t res_hz;      /* the antenna's best match */
     uint32_t on_hz;       /* the frequency the radio is on (hz once the retune lands) */
@@ -87,7 +88,12 @@ static sws_out_t tick(sws_t *s, rig_t *r)
     if ((!r->stuck_from || r->hz < r->stuck_from) && (r->land_every <= 1 || r->nt % r->land_every == 0))
         r->on_hz = r->hz;
     r->nt++;
-    r->keyed = o.key;
+    if (o.key && !r->keyed) {   /* the glue: RadioManagement_Tune(true) when asked to key and not keyed */
+        r->asks++;
+        r->keyed = r->refuse_n ? (r->refuse_n--, 0) : 1;
+    } else {
+        r->keyed = o.key;
+    }
     r->power_low = o.power_lowest;
     if (o.key) r->keyed_ticks++;
     r->in.stop_key = r->in.ptt = 0;
@@ -241,6 +247,12 @@ static void test_stops(void)
     start_mid(&s, &r, &pc, 0);
     r.keyed = 0; o = tick(&s, &r);
     CHECK(s.stop == SWS_STOP_UNKEYED && !o.key, "dropped TX stops");
+
+    /* refusal-ends-tune (tx-integration-review-2, M1): a key-up refused for any reason ends the sweep at the
+     * next tick; it is never asked again, so it can't key once the refusal's condition clears */
+    sws_init(&s); rig_reset(&r); r.refuse_n = 1; sws_start(&s, &c, &p);
+    for (int i = 0; i < 400 && sws_running(&s); i++) tick(&s, &r);
+    CHECK(s.stop == SWS_STOP_UNKEYED && r.asks == 1 && !r.keyed, "a refused key-up stops the sweep: asked once (%d)", r.asks);
 }
 
 static void test_policy_mid(void)

@@ -27,8 +27,10 @@
 /* Q3: what the set figure means. Steady (FM, and CW, the digital modes and TUNE): the carrier. SSB:
  * the peak. AM: the peak, the carrier a quarter of it. The kinds past AM read the table as steady and
  * differ only in their drive ratio (pwrtab_model_t.drive_x10000). */
+/* pwr-watts-top30: FM and FM's tune key-up are kinds of their own, so the drive holds them to FM's step top
+ * (pwrtab_kind_top); they read the table as steady, FM at FM's drive and FM's tune at TUNE's. */
 typedef enum { PWRTAB_K_STEADY = 0, PWRTAB_K_SSB, PWRTAB_K_AM, PWRTAB_K_CW, PWRTAB_K_DIGI, PWRTAB_K_TUNE,
-               PWRTAB_KINDS } pwrtab_kind_t;
+               PWRTAB_K_FM, PWRTAB_K_FM_TUNE, PWRTAB_KINDS } pwrtab_kind_t;
 
 /* The model's figures, keyed by model id and board variant as the receive filters are. */
 typedef struct {
@@ -36,7 +38,6 @@ typedef struct {
     const uint16_t *row_ids;            /* EEPROMCAL_HFP_SLOTS store ids of the drive rows, 0 for none */
     uint16_t store_first;               /* the settings store's first id; PWRTAB_POINTS per slot with a row */
     uint8_t floor_step;                 /* the lowest step the drive uses */
-    uint8_t steps;                      /* the highest step a point may hold */
     uint16_t set_min_dw, set_max_dw;    /* the set figure's range, 0.1 W */
     uint16_t anchor_min_dw;             /* points under this are not used for the drive (the meter is not trusted there) */
     uint16_t rise_x1000;                /* the top rule: a point under this / 1000 x the one below is "not rising enough" */
@@ -79,6 +80,7 @@ typedef struct {
     uint16_t hold_dw;                   /* pwr-hold-20 (pwrtab_tx_factor_held): the hold in force, 0 none */
     uint8_t held;                       /* the setting was over it: the drive is the hold's */
     float hold_step;                    /* the slot's step at the hold's point, fractional; 0 not measured */
+    uint8_t mode_top;                   /* pwr-watts-top30: the kind's step top (pwrtab_kind_top), 0 not known */
 } pwrtab_drive_t;
 
 /* The model's row, or NULL for a model not in the table. */
@@ -98,7 +100,13 @@ uint16_t pwrtab_pack(uint8_t step, uint16_t dw);
 int pwrtab_unpack(uint16_t v, uint8_t *step, uint16_t *dw);
 /* The link's rows: one field of a point set in place; 0 done, -1 out of range (step past the
  * model's steps, watts past PWRTAB_DW_MAX). Step 0 empties the point. */
-int pwrtab_set_step(const pwrtab_model_t *m, uint16_t *v, uint8_t step);
+/* pwr-watts-top30: the highest step a point may hold on variant: the board's top step,
+ * eepromcal_step_top(model, variant, 0) (30 on A 2, 25 on the others); 0 for no model. */
+uint8_t pwrtab_steps(const pwrtab_model_t *m, uint8_t variant);
+/* The step top the drive holds kind to: FM's (eepromcal_step_top(model, variant, 1)) for PWRTAB_K_FM and
+ * PWRTAB_K_FM_TUNE, else the board's. */
+uint8_t pwrtab_kind_top(uint8_t model, uint8_t variant, pwrtab_kind_t kind);
+int pwrtab_set_step(const pwrtab_model_t *m, uint8_t variant, uint16_t *v, uint8_t step);
 int pwrtab_set_dw(uint16_t *v, uint16_t dw);
 
 /* pwr-watts (#53 review point 2; review of 0c30e230 on #66, blocking 2): a point's step and watts are edited in
@@ -111,10 +119,10 @@ typedef struct { uint8_t step; uint16_t dw; uint8_t have; } pwrtab_edit_t;   /* 
 void pwrtab_edit_open(pwrtab_edit_t *e, uint16_t v);
 /* half PWRTAB_EDIT_STEP or PWRTAB_EDIT_DW set to val in the edit. -1: out of range (pwrtab_set_step's,
  * pwrtab_set_dw's limits), nothing changes; 0: held. The store is never written here. */
-int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uint16_t val);
+int pwrtab_edit_set(const pwrtab_model_t *m, uint8_t variant, pwrtab_edit_t *e, uint8_t half, uint16_t val);
 /* The edit stored: step 0 empties the point (0), else its step and watts as one u16; the edit opens again from
  * it. 1: written. -1: a step with 0.0 W (the watts never set) or a bad argument: nothing written. */
-int pwrtab_edit_save(const pwrtab_model_t *m, pwrtab_edit_t *e, uint16_t *store);
+int pwrtab_edit_save(const pwrtab_model_t *m, uint8_t variant, pwrtab_edit_t *e, uint16_t *store);
 /* #66 round 7 (Aram's review of 8008eb39, point 1 and 2): the Save point row, on the radio's page and over the link.
  * tx_busy (TX on or asked for) refuses it first, the edit kept; store NULL: no table on the band; edit_on 0: nothing
  * changed; else pwrtab_edit_save. */
@@ -123,13 +131,18 @@ int pwrtab_edit_save(const pwrtab_model_t *m, pwrtab_edit_t *e, uint16_t *store)
 #define PWRTAB_SAVE_NONE  (-1)         /* no power table on this band */
 #define PWRTAB_SAVE_WATTS (-2)         /* a step with 0.0 W: set the watts first */
 #define PWRTAB_SAVE_BUSY  (-3)         /* not while transmitting */
-int pwrtab_point_save(const pwrtab_model_t *m, pwrtab_edit_t *e, int edit_on, int tx_busy, uint16_t *store);
+int pwrtab_point_save(const pwrtab_model_t *m, uint8_t variant, pwrtab_edit_t *e, int edit_on, int tx_busy, uint16_t *store);
 
 /* A slot's PWRTAB_POINTS stored points checked: the top by the 0.3 dB rule (walking up from the
  * anchor, the first of two points in a row each under rise_x1000 over the point below ends it; the
  * top is the point below them), never past the first point of the highest reading; rising up to the top. Points past the top are not checked (a PA at
  * its limit reads flat there) and the drive never uses them. */
-void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out);
+void pwrtab_check(const pwrtab_model_t *m, uint8_t variant, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out);
+
+/* tuner-floor: the lowest set figure, 0.1 W rounded up, that drives slot at floor_step or more by its points pts, on
+ * kind; 0 with no floor, a slot not measured or refused, or a floor past the slot's top. */
+uint16_t pwrtab_floor_dw(uint8_t model, uint8_t variant, uint8_t slot, const uint16_t pts[PWRTAB_POINTS],
+                         pwrtab_kind_t kind, uint8_t floor_step);
 
 /* The figure the table is read at for kind: steady and SSB the set figure, AM a quarter. */
 float pwrtab_table_dw(pwrtab_kind_t kind, float set_dw);

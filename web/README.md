@@ -1,6 +1,6 @@
 # The web app
 
-One page that runs the radio from a laptop or phone: frequency, mode, filter and power, the meters, the spectrum and waterfall, and transmit while you hold a button. It talks to the radio over USB or Bluetooth with Web Serial, using the open protocol in [docs/protocol.md](../docs/protocol.md). There is no build step and it loads nothing from the internet, so it runs straight from disk, and later from the radio's own LAN page.
+One page that runs the radio from a laptop or phone: frequency, mode, filter and power, the meters, the spectrum and waterfall, and transmit while you hold a button. It talks to the radio over USB or Bluetooth with Web Serial, using the open protocol in [docs/protocol.md](../docs/protocol.md). Only a daily firmware check goes online, and it is on by default: when the app connects to a radio, at most once a day, it asks GitHub (api.github.com) for our newest release and shows one line when it's newer than what the radio runs. Turn it off under Radio › Update, in the Firmware to write box. Otherwise there is no build step and the page loads nothing from the internet, so it runs straight from disk, and later from the radio's own LAN page.
 
 ## Open it from disk
 1. Get the `web` folder onto your computer: `index.html` and every `.js` file in it (Files, below), kept together.
@@ -12,8 +12,8 @@ Tested in headless Chromium on Linux (`tools/web-smoke.js`). Edge and Firefox sh
 ## The demo radio
 The demo radio lives in the page (`demo.js`) and answers the way the protocol says the radio will, with made-up signals: a CW carrier, a voice signal and a few FT8-like tones every 25 kHz, new tones every 15 seconds. Nothing goes on the air.
 
-1. Click **Try the demo**. The page starts listen-only: you can watch, but not tune or transmit.
-2. Click **Ask for control** (or press **C**). A box labelled as the demo radio's screen asks whether to allow the page. On a real radio that question shows on the radio itself, for the person at the radio to answer.
+1. Click **Try the demo**. The demo starts with control, as there is no real radio to protect: every control works straight away. A real radio starts listen-only and asks.
+2. To see how asking works, click **Take control back** on the demo radio's screen: the page goes listen-only, so you can watch but not tune or transmit. Click **Ask for control** (or press **C**). A box labelled as the demo radio's screen asks whether to allow the page. On a real radio that question shows on the radio itself, for the person at the radio to answer.
 3. Click **Allow**. Now tune with the arrow keys or the + and − buttons, click the spectrum to tune there, and change the mode, filter and power.
 4. Hold **Hold to transmit** or the space bar. The demo shows 5.0 W forward power while keyed. Let go, switch tabs or click **Take control back** on the demo's screen, and transmit stops.
 
@@ -41,6 +41,8 @@ Shown when the radio has cap bit 17; Send shows with cap bit 18. A dashboard aft
 - **Waterfall**: 0 to 3000 Hz of audio cut from the radio's spectrum; a click sets the send offset.
 
 The demo radio has the cap: with a speed set it makes up one message a slot (a heartbeat, a CQ or a directed message) with callsigns X1DEMO to X6FAKE, which no country issues, and keeps the tables from them. The code is `js8.js` (the lists and session calls) and `js8-ui.js` (the dashboard); `test/js8.test.js` checks the payloads, the lists and the demo, and `test/js8-dash.test.js` the dashboard.
+
+The radio holds part of JS8Call's 262,144 words and shows "?" for the rest. The page joins the frames in JS8_LIST as the radio does, reads them with the whole list and shows that text when it agrees with the radio's; otherwise the radio's text stands. The list is `js8-words.js` (1.8 MB), loaded when the JS8 page first opens; without it the page shows the radio's text. `tools/js8/gen_web_words.py` makes it from the JS8Call submodule: run it after moving the submodule. `test/js8-words.test.js` checks every word and the joining. Messages heard before the page connected, and the Inbox, keep the radio's text.
 
 ## Text modes
 
@@ -116,6 +118,7 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - `gps-ui.js`: the GPS section.
 - `sweep.js`: the SWR sweep: SWR and return loss, the lowest point, the 2:1 and 1.5:1 bands (as `firmware/sweepcalc`), saved sweeps, CSV.
 - `sweep-ui.js`: the SWR sweep view.
+- `framed.js`: the page's first script: inside another site's page it takes the browser's ports away, loads nothing more and shows a link to the page by itself.
 - `log.js`: the logbook: QSO records, ADIF 3.1 export and import, duplicates, park and summit references, POTA's files, FT8 and FT4 contacts followed to a QSO, the store in the browser (IndexedDB, or memory with a warning).
 - `spots.js`: spots: the POTA and WWFF feeds in one shape, filters, what a tap tunes to, tune links, the POTA self-spot request, marker placement.
 - `spots-ui.js`: the Spots section, Spot me, the waterfall's spot markers and the tune link notice.

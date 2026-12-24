@@ -50,7 +50,7 @@
     .concat(TABLE.rows.map(([item, parent, kind, flags, label, lo, hi, step, mul, unit, zero, choices, help, rev]) => {
       const v = DEMO_VALUES.has(item) ? DEMO_VALUES.get(item) : kind === 6 ? '' : Math.max(lo, Math.min(hi, 0));
       return { item, parent, kind, flags, label, help, value: v, list: kind === 1 ? choices : null, info: kind === 4 ? 'demo' : null,
-        min: kind === 6 ? 0 : lo, max: hi, step, mul, unit, zero, rev: !!rev };
+        min: kind === 6 ? 0 : lo, max: hi, step, mul, unit, zero, rev: !!rev, hioff: TABLE.hioff.includes(item), tenths: TABLE.tenths.includes(item) };
     }))
     .sort((x, y) => (x.parent || x.item) - (y.parent || y.item) || (x.parent ? 1 : 0) - (y.parent ? 1 : 0));   // each group before its rows
   // app-strip: the Mode row (O.MODE_ROW) and STATE's mode follow each other; a stand-in, not measured on the radio:
@@ -130,7 +130,7 @@
     }
     reset() {
       this.dec = new O.Decoder();
-      this.hello = false; this.access = O.Access.LISTEN; this.clientName = '';
+      this.hello = false; this.access = O.Access.LISTEN; this.clientName = ''; this.acceptNext = false;
       this.streams = {}; this.frameNo = 0; this.pushSeq = 0; this.keyed = false; this.lastPtt = 0;
       this.cwq = ''; this.cwNext = 0;
       this.js8Linked = false; if (this.js8) this.js8.last = null; // JS8 pushes start once a link sent FT8_CTL, JS8_CTL or JS8_TABLE
@@ -167,6 +167,7 @@
           this.hello = true; this.access = O.Access.LISTEN; this.clientName = f.name; this.frameNo = 0;
           this.push(T.NOISE_STATE, this.noiseState());
           this.pushCrypt();
+          if (this.caps & O.Cap.JS8_TX) this.push(T.JS8_TX, this.js8TxState()); // as the radio does after HELLO
           return;
         }
         case T.KEY_LIST: case T.KEY_SET: case T.KEY_CLEAR: return this.keyMessage(type, f, seq);
@@ -211,6 +212,7 @@
         case T.CONTROL:
           if (f.want) {
             if (this.access === O.Access.CONTROL) return this.reply(T.ACCESS, seq, { access: 2, reason: 0 });
+            if (this.acceptNext) { this.acceptNext = false; this.access = O.Access.CONTROL; return this.reply(T.ACCESS, seq, { access: 2, reason: 1 }); }   // the page's opening ask (app-mode-demo-2)
             this.access = O.Access.WAITING;
             this.reply(T.ACCESS, seq, { access: 1, reason: 0 });
             if (this.onAsk) this.onAsk(this.clientName);
@@ -486,7 +488,7 @@
     // JS8 sending: JS8_SEND as the radio takes it (a receive-only image refuses all of it, a stop too), a frame a
     // slot from the next one, JS8_TX pushed as it changes; the watchdog 6 min from the operator's last JS8_SEND
     js8Send(f, seq, now) {
-      const tx = this.js8tx, me = this.station.call, grid = this.station.grid, state = () => Object.assign({}, tx);
+      const tx = this.js8tx, me = this.station.call, grid = this.station.grid, state = () => this.js8TxState();
       if (this.rxOnly) return this.error(Err.RX_ONLY, T.JS8_SEND, seq);
       if (f.action === 0) {
         if (this.js8Plan) Object.assign(tx, { run: 0, stop: 1, wd_s: 0 });
@@ -500,6 +502,8 @@
       this.js8Start(f.action === 1 ? f.text : f.action === 2 ? '@HB HEARTBEAT ' + grid : 'CQ CQ CQ ' + grid, f.value, 0, now);
       return this.reply(T.JS8_TX, seq, state());
     }
+    // JS8_TX as sent: flags 0x01 an automatic reply, bits 1-7 the automatic reply bits held (js8-auto-bit)
+    js8TxState() { return Object.assign({}, this.js8tx, { flags: (this.js8tx.flags & 1) | ((this.js8.auto & 0x7F) << 1) }); }
     js8Start(text, hz, flags, now) {
       this.js8Plan = { slot: this.js8Slot(now), wdEnd: this.js8Op + 6 * 60000 };
       Object.assign(this.js8tx, { run: 1, frame: 1, frames: Math.max(1, Math.ceil(text.length / 10)), stop: 0, flags, hz, wd_s: 360, text });
@@ -517,8 +521,8 @@
         else if (tx.run === 3) tx.frame++;
         else tx.run = 3;
       }
-      const key = JSON.stringify([tx.run, tx.frame, tx.stop, tx.text, Math.ceil(tx.wd_s / 60)]);
-      if (key !== this.js8Sent) { this.js8Sent = key; this.push(T.JS8_TX, Object.assign({}, tx)); }
+      const key = JSON.stringify([tx.run, tx.frame, tx.stop, tx.text, Math.ceil(tx.wd_s / 60), this.js8.auto]);
+      if (key !== this.js8Sent) { this.js8Sent = key; this.push(T.JS8_TX, this.js8TxState()); }
     }
     // JS8_TABLE: the table asked for, in two parts when it has more than one row, as the radio answers a long one
     js8Table(f, seq, now) {
@@ -568,7 +572,7 @@
     cwSending() { return this.cwq.length > 0; }
     textState() { return { target: 1, wpm: this.cwWpm, queued: this.cwq.length, room: 512 - this.cwq.length }; }
     setting(m, pushed) {
-      const text = m.kind === 6 ? m.value || m.zero || '' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value - m.min] : (m.rev ? m.max - m.value : m.value) === 0 && m.zero ? m.zero : (m.rev ? m.max - m.value : m.value) * (m.mul || 1) + m.unit;   // as the radio's page: a list from its lo, a number times its mul
+      const text = m.kind === 6 ? m.value || m.zero || '' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value - m.min] : ((m.rev ? m.max - m.value : m.value) === 0 || (m.hioff && m.value === m.max)) && m.zero ? m.zero : m.tenths ? (m.value / 10).toFixed(1) + ' W' : (m.rev ? m.max - m.value : m.value) * (m.mul || 1) + m.unit;   // as the radio's page: a list from its lo, a number times its mul
       const has = m.kind >= 1 && m.kind <= 3;
       return { item: m.item, flags: (has ? O.SF.NUMBER : 0) | pushed, value: has ? m.value : 0, min: has ? m.min : 0, max: has ? m.max : 0, text };
     }

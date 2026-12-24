@@ -59,7 +59,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         : ts.fm_subaudible_tone_gen_select < sizeof fm_subaudible_tone_table / sizeof fm_subaudible_tone_table[0]
         ? (uint16_t)(fm_subaudible_tone_table[ts.fm_subaudible_tone_gen_select] * 10.0f + 0.5f) : 0xFFFFu;
     in->cw_offset_mode = ts.cw_offset_mode;   /* the stock's 0x080454a8 inputs: ts+0x1f4, +0x1f5, +0x142, +0x120 */
-    in->cw_lsb = ts.cw_lsb ? 1u : 0u;
+    in->cw_lsb = 0u;   /* CW has no side (cw-r-cat): ts.cw_lsb never moves the carrier */
     in->tune = (ts.tune || txc_tune_keyup) ? 1u : 0u;
     in->cw_sidetone_hz = ts.cw_sidetone_freq;
     in->xtal_hz = SI5351_CLK0_HZ;   /* CLK0 is the crystal itself (si5351_plan.h) */
@@ -298,7 +298,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     }
     /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1); pwr-watts: toward the power
      * in watts, under the cap of the step pwrtab worked out for it (fix-66-2, review-protect finding 1) */
-    const uint8_t set = RadioManagement_PowerStepSet(), now = RadioManagement_PowerStep();
+    const uint8_t set = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), now = RadioManagement_PowerStep();
     const uint16_t p = txc_fmpl_held_w(txc_fmpl_p, Pmr171EepromCal_LoopTargetW(txc_fmpl_target_w(set),
                                                      txc_fmpl_target_w(TXC_FMPL_STEPS)),
                                        Pmr171EepromCal_LoopCapStep(now < set ? now : set),

@@ -9,6 +9,7 @@
   class Emitter {
     constructor() { this.handlers = {}; }
     on(ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); return this; }
+    off(ev, fn) { this.handlers[ev] = (this.handlers[ev] || []).filter(h => h !== fn); return this; }
     // A page's handler that throws is reported as 'fault' and the rest still run: a display bug must not
     // end the read loop, which would drop the link and leave the port open.
     emit(ev, arg) {
@@ -31,7 +32,7 @@
       this.utc = opts.utc || Date.now; // the wall clock TIME_SET sends
       this.rtt = 0; // the last PING to PONG round trip, ms (HELLO's until the first PONG)
       this.timeAt = null; // when TIME_SET last went
-      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; // the latest CRYPT_STATE and HOP_STATE
+      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; this.tuner = null; // the latest CRYPT_STATE and HOP_STATE
       this.replyMs = opts.replyMs || 1000;
       this.dec = new O.Decoder();
       this.seq = 0;
@@ -42,6 +43,7 @@
       this.access = O.Access.LISTEN;
       this.state = null;
       this.ptt = { on: 0, reason: 0, txcheck: 0 };
+      this.meters = null; this.metersAt = 0; // the latest METERS and when (rigctl.js)
       this.lastFrame = null;
       this.gaps = 0;
       this.drops = null; // the link's drop counts from the latest 1.2 PONG; null from a 1.1 radio or before the first
@@ -83,6 +85,7 @@
     }
 
     has(cap) { return !!(this.radio && (this.radio.caps & cap)); }
+    has2(cap) { return !!(this.radio && (this.radio.caps2 & cap)); }   // HELLO_ACK's second word: 0 from an older radio
     nextSeq() { this.seq = (this.seq + 1) & 0xFF; return this.seq; }
     send(type, fields) {
       if (!this.connected) return -1;
@@ -129,7 +132,12 @@
         if (p && p.item === fr.type && fr.seq === p.seq) {
           p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, p.ms); continue;
         }
-        if (p && fr.seq === p.seq && p.replies.includes(fr.type)) this.settle(true, f);
+        if (p && fr.seq === p.seq && p.replies.includes(fr.type)) {
+          this.settle(true, f);
+          // a SETTING answering this client's own request goes out too (without the pushed flag), so every view
+          // that shows the item follows a change made in another
+          if (fr.type === T.SETTING) this.emit('setting', f);
+        }
         else if (p && fr.type === T.ERROR && f.about_seq === p.seq && f.about_type === p.type) {
           const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[p.type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
           e.detail = f.detail;
@@ -143,7 +151,7 @@
     dispatch(fr, f) {
       switch (fr.type) {
         case T.STATE: this.state = f; this.emit('state', f); break;
-        case T.METERS: this.emit('meters', f); break;
+        case T.METERS: this.meters = f; this.metersAt = this.now(); this.emit('meters', f); break;
         case T.TX_STATE: this.emit('txstate', f); break;   // power-limit
         case T.SPECTRUM:
           if (this.lastFrame !== null && ((this.lastFrame + 1) & 0xFFFF) !== f.frame) this.gaps++;
@@ -177,7 +185,7 @@
         case T.FT8_LIST: this.emit('ft8list', f); break;
         case T.FT8_STATE: this.emit('ft8state', f); break;
         case T.FT8_TX: this.emit('ft8tx', f); break;
-        case T.JS8_TX: this.emit('js8tx', f); break;
+        case T.JS8_TX: this.js8tx = f; this.emit('js8tx', f); break;   // kept: a page opened later reads its AUTO
         case T.SSTV_ROW: this.emit('sstvrow', f); break;
         case T.SSTV_TX: this.emit('sstvtx', f); break;
         case T.WEFAX_LINE: this.emit('wefaxline', f); break;
@@ -222,10 +230,12 @@
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
     pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
     pttOff() { return this.keep.release(); }
+    // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
+    pttStop() { return this.pttOff() || (this.connected && this.has(O.Cap.PTT) && this.send(T.PTT, { on: 0 }) >= 0); }
     // Also the keep-alive: the radio closes a session with no frame for 5 s, so an idle page pings every 2 s.
     pttTick() {
       const now = this.now();
-      if (this.connected && this.radio && now - (this.pingAt || 0) >= 2000) {
+      if (this.connected && this.radio && !this.t.hubPings && now - (this.pingAt || 0) >= 2000) { // the app's hub pings itself
         this.pingAt = now;
         this.send(T.PING, { token: now >>> 0 });
       }
@@ -250,10 +260,11 @@
       return true;
     }
 
-    async close() {
+    // o.bye false: no BYE (the radio may run the stock firmware now, and the frame would reach its CAT parser)
+    async close(o) {
       if (!this.connected) return;
       this.keep.release();
-      this.send(T.BYE, {});
+      if (!(o && o.bye === false)) this.send(T.BYE, {});
       this.connected = false;
       if (this.pending) this.settle(false, new Error('Closed.'));
       try { await this.t.close(); } finally { this.emit('close', { why: 'closed' }); }
@@ -329,13 +340,14 @@
       this.port = port; this.baudRate = baudRate || 115200; this.bridge = bridge || NativeTransport.bridge();
       this.info = { usbVendorId: port.vid, usbProductId: port.pid };
       this.label = 'USB serial, ' + port.path;
+      this.hubPings = true; // the app's hub (app/src/hub.rs) owns the port and keeps the session open
     }
     async open() {
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
       events.onmessage = e => { if (e && e.kind === 'lost') this.lost(); };
-      this.closing = false;
-      this.id = await b.invoke('serial_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
+      this.closing = this.gone = false; this.sent = Promise.resolve();
+      this.id = await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
     lost() {
       if (this.closing) return;
@@ -344,12 +356,19 @@
     }
     write(bytes) {
       if (this.id === undefined || this.closing) return Promise.resolve();
-      return this.bridge.invoke('serial_write', { port: this.id, data: Array.from(bytes) }).catch(() => this.lost());
+      // One call at a time: the app may handle two that overlap in either order, and frames must reach the radio as sent
+      const data = Array.from(bytes);
+      this.sent = this.sent.then(() => this.gone ? null : this.bridge.invoke('hub_write', { port: this.id, data }))
+        .catch(() => { this.gone = true; this.lost(); });
+      return this.sent;
     }
     async close() {
       const first = !this.closing;
       this.closing = true;
-      if (first && this.id !== undefined) { try { await this.bridge.invoke('serial_close', { id: this.id }); } catch (e) { /* port gone */ } }
+      if (first && this.id !== undefined && !this.gone) { // what was written before the close goes first; a stuck call holds it up 500 ms at most
+        let cap; await Promise.race([this.sent, new Promise(r => { cap = setTimeout(r, 500); })]); clearTimeout(cap); this.gone = true;
+      }
+      if (first && this.id !== undefined) { try { await this.bridge.invoke('hub_close', { id: this.id }); } catch (e) { /* port gone */ } }
     }
   }
 

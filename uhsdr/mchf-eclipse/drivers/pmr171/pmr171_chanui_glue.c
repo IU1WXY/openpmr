@@ -24,11 +24,13 @@
 #include "pmr171_vox_glue.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
+#include "pmr171_uimodes_glue.h"   /* chan-draw: a mode's screen closes under the list */
 #include "pmr171_font.h"
 #include "keys.h"
 #include "cat_proto.h"
 #include "chanui.h"
 #include "scan.h"
+#include <stdio.h>
 #include <string.h>
 
 uint8_t pmr171_scan_slevel = PMR171_SCAN_SLEVEL_DEFAULT;
@@ -36,7 +38,7 @@ uint8_t pmr171_scan_range = 0, pmr171_scan_on_sig = 0, pmr171_scan_wait = 2, pmr
 uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio = 0;
 
 static struct chanui cui;
-static uint8_t cui_ready, cui_dirty, cui_label_shown, list_up;
+static uint8_t cui_ready, cui_dirty, list_up;
 static const char *cui_note;
 static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
 static volatile uint8_t keyed_move;   /* recall-follow-2: a keyed move off a channel, waiting for ChangeFrequency's word */
@@ -48,6 +50,7 @@ void UiAction_CopyVfoABQuiet(void);   /* ui_driver.c: UHSDR's A=B, no note (reca
 static struct scan cui_scan;
 static uint8_t sc_key, sc_mem;
 static uint16_t sc_last = SCAN_NO_MEM;
+static struct { uint8_t dmod, cw_lsb, digi_lsb, digital; } sc_own;   /* #108: a band scan's own mode, side and DIGI codec */
 /* recall-keyed-8: the one request for the settings a key-up uses, last writer wins; apply_named sets them at RX.
  * W_FULL recalls `ch`; W_RESTORE names none, the VFO's own back; W_HERE names none at the frequency and mode in
  * effect, or `hz` and `mode` when given. `seq` counts the writes, so a write during the apply is not lost */
@@ -55,6 +58,9 @@ enum want_how { W_FULL, W_RESTORE, W_HERE, W_NO_MODE = 0xFF };
 static volatile struct { uint32_t hz, seq; uint16_t ch; uint8_t how, mode, set; } want;
 /* recall-follow-3 (review-277b): what a keyed move on a channel changed, put back if ChangeFrequency refuses it */
 static struct { uint32_t hz; uint16_t ch, cur; uint8_t how, mode, set, cat, swap, left, state, list, renaming, confirm; } keyed_was;
+/* fix-374-2: `have` (PMR171_RK_*): what the computer set on the channel in use, or in a scan: it goes with the computer's
+ * next move off that channel. scan: a set ended a scan on that channel. b: a TX frequency for the band the move ends on */
+static struct { uint32_t b; uint8_t have, scan; } rem;
 static volatile uint32_t keyed_seq;    /* recall-follow-3: want.seq after that move's HERE request */
 
 #define QN 8u
@@ -73,17 +79,36 @@ static uint8_t mode_to_cat(uint8_t dmod)
     }
 }
 
-static void set_mode(uint8_t dmod, uint8_t cw_lsb)
+/* chan-recall-mode: a channel's (or the saved VFO's) own mode and side, exactly. Not through
+ * RadioManagement_IsApplicableDemodMode: its LSB/USB auto-select judged the side by df.tune_new, the
+ * dial before the recall, and its mode skips are the mode key's, so a recall could stay in the old
+ * mode and a TX go out in it. AM, FM and CW turn the I/Q shift on when it is off (SetDemodMode, am-fm-translation). */
+static void set_mode_sides(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb)
 {
-    /* sideband-free round 6: UHSDR's DIGI enable sets ts.digi_lsb by the frequency under the LSB/USB auto-select;
-     * RTTY and PSK keep the user's side (as the CAT path, pmr171_cat_glue.c) */
-    const uint8_t digi_lsb = ts.digi_lsb;
-    const bool en = RadioManagement_IsApplicableDemodMode(dmod);
-    ts.digi_lsb = digi_lsb;
-    if (en && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
-        ts.cw_lsb = cw_lsb;
+    /* #97: CW has no side (the owner, 16 Dec 2026: "Cw is its own mode. Its just a carrier"): a channel, the saved
+     * VFO or the list's restore (cw_lsb, the side saved on entry) never sets one, and a side left before is cleared */
+    const bool side = ts.cw_lsb || cw_lsb;
+    ts.cw_lsb = false;
+    if (dmod != ts.dmod_mode || side || digi_lsb != ts.digi_lsb) {
+        ts.digi_lsb = digi_lsb;
         RadioManagement_SetDemodMode(dmod);
     }
+}
+
+/* the mode with the DIGI side in use (sideband-free, #72: RTTY and PSK keep the user's side) */
+static void set_mode(uint8_t dmod, uint8_t cw_lsb)
+{
+    set_mode_sides(dmod, cw_lsb, ts.digi_lsb);
+}
+
+/* A mode with its DIGI codec (RTTY, PSK), as the mode key sets one: the old codec off first (#108). */
+static void set_mode_dig(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb, uint8_t dig)
+{
+    if (dmod == DEMOD_DIGI) {
+        if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig) RadioManagement_SetDemodMode(DEMOD_USB);
+        ts.digital_mode = dig;
+    }
+    set_mode_sides(dmod, cw_lsb, digi_lsb);
 }
 
 /* The record's modes are the stock CAT modes; WFM, packet and DMR have no UHSDR mode: FM. */
@@ -139,9 +164,11 @@ static uint8_t in_recall;   /* review-251b R11: the apply's own frequency set le
 static void recall_body(uint16_t idx)
 {
     const chan_record_t *r = chan_get(idx);
-    set_cat_mode(r->rx_mode);
+    const uint32_t hz = Pmr171BandPull_Recall(Pmr171Tune_Clamp(r->rx_hz));
+    df.tune_new = hz;                                /* applied by the main loop, as a CAT set; OUT-BAND-EN */
+    set_cat_mode(r->rx_mode);                        /* after the frequency: nothing judges by the old dial */
+    df.tune_new = hz;                                /* again: a CW shift that keeps the signal moves the dial (#108) */
     set_filter_path(chanui_filter(idx));             /* 0: the mode's, as set_cat_mode left it */
-    df.tune_new = Pmr171BandPull_Recall(Pmr171Tune_Clamp(r->rx_hz)); /* applied by the main loop, as a CAT set; OUT-BAND-EN */
     set_split(r->rx_hz, r->tx_hz);
     set_tones(r->tx_ctcss, r->rx_ctcss);
     if (Pmr171EepromCal_PowerSteps()) {             /* chan-steps: the stored step 1-25, as the VFO's step path */
@@ -170,9 +197,11 @@ static void read_vfo(struct chanui_vfo *v)
     else v->power = ts.power_level < CHANUI_POWERS ? (uint8_t)(CHANUI_POWERS - ts.power_level) : 0;
 }
 
+_Static_assert(CHANUI_ON_NONE == 0xFFFFu && SCAN_NO_MEM == 0xFFFFu, "Pmr171ModeKey_NotPick: no channel");
 /* recall-keyed-8: the VFO's own, taken only while no channel is applied (apply_named, a scan start) */
 static void vfo_snap(void)
 {
+    Pmr171ModeKey_OwnSave();
     vfo_own.rx = df.tune_new;
     vfo_own.split = is_splitmode();
     vfo_own.other = other_vfo()->dial_value;
@@ -187,7 +216,7 @@ static void vfo_snap(void)
     vfo_own.band = (uint8_t)ts.band->band_mode;
     vfo_own.ov = is_vfo_b() ? VFO_A : VFO_B;
     vfo_own.vb = is_vfo_b();             /* recall-keyed-14 (review-260i): the VFO in use, and the I/Q conversion */
-    vfo_own.iq = (uint8_t)ts.iq_freq_mode;   /* a CW channel's mode set turns on (rm:2045) */
+    vfo_own.iq = (uint8_t)ts.iq_freq_mode;   /* a CW, AM or FM channel's mode set turns on (SetDemodMode) */
     for (unsigned m = 0; m < FILTER_MODE_MAX; m++) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) vfo_own.fmem[m][i] = ts.filter_path_mem[m][i];   /* ts is volatile */
 }
 
@@ -201,7 +230,7 @@ static void own_mode(void)
     ts.digital_mode = vfo_own.digital;
     ts.digi_lsb = vfo_own.digi_lsb;
     set_mode(vfo_own.dmod, vfo_own.cw_lsb);
-    ts.iq_freq_mode = vfo_own.iq;   /* recall-keyed-14 (review-260i 4): after the mode set, which turns it on for CW */
+    ts.iq_freq_mode = vfo_own.iq;   /* recall-keyed-14 (review-260i 4): after the mode set, which turns it on for CW, AM and FM */
     set_filter_path(vfo_own.filter);
     for (unsigned m = 0; m < FILTER_MODE_MAX; m++) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) ts.filter_path_mem[m][i] = vfo_own.fmem[m][i];
 }
@@ -227,6 +256,14 @@ static void list_vfo(void)
     chanui_set_vfo(&cui, &v);
 }
 
+static void scan_own_save(void)
+{
+    sc_own.dmod = ts.dmod_mode; sc_own.cw_lsb = ts.cw_lsb; sc_own.digi_lsb = ts.digi_lsb; sc_own.digital = ts.digital_mode;
+}
+
+/* chanui.c is in flash bank 2 (#352) and scan.c in bank 1: the scan gets an address in bank 1, never bank 2's own */
+static bool scan_mem(void *ctx, uint16_t idx, struct scan_target *t) { return chanui_scan_mem(ctx, idx, t); }
+
 /* false: nothing to scan, no scan started (review-260f 1) */
 static bool scan_begin(bool mem)
 {
@@ -239,7 +276,7 @@ static bool scan_begin(bool mem)
     int e;
     if (mem) {
         const struct chanui_range *g = chanui_scan_ctx(&cui);   /* SET's two channels, or all */
-        e = scan_start_memory(&cui_scan, &c, chanui_scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
+        e = scan_start_memory(&cui_scan, &c, scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
     } else {
         const rfp_tune_limits_t l = Pmr171Tune_Limits();
         uint32_t lo = ts.band->tune, hi = ts.band->tune + ts.band->size;
@@ -249,12 +286,13 @@ static bool scan_begin(bool mem)
     }
     if (e) { cui_note = mem ? "No channels to scan" : "No band to scan"; cui_dirty = 1; return false; }
     struct scan_target pt;
-    if (chanui_prio(pmr171_scan_prio, &pt))         /* SET's priority channel */
+    if (chanui_prio(pmr171_scan_prio, &pt))                             /* SET's priority channel */
     {
         scan_set_priority(&cui_scan, &pt);
         scan_set_priority_mem(&cui_scan, (uint16_t)(pmr171_scan_prio - 1u));   /* chanui_prio: 1..CHAN_COUNT */
     }
     sc_mem = mem;
+    scan_own_save();
     sc_key = cui.scan_dir < 0 ? SCAN_KEY_DOWN : SCAN_KEY_NONE;
     sc_last = SCAN_NO_MEM;
     chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
@@ -273,6 +311,7 @@ static void act(enum chanui_act a)
     case CUI_A_SCAN_BAND:   /* recall-keyed-8: no channel applied: the VFO's own, before the scan moves the frequency */
     {   /* review-260f 1: kept only for a scan that started; else the next recall takes the VFO's own again */
         const bool none = cui.on == CHANUI_ON_NONE;
+        rem.have = rem.scan = 0;
         if (none) vfo_snap();
         own_kept = scan_begin(a == CUI_A_SCAN_MEM) && none;
         break;
@@ -291,28 +330,20 @@ void Pmr171ChanUi_CatMode(uint8_t chan) { cat_mode_req = chan ? 1u : 0u; }
 
 void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code)
 {
-    uint8_t k = 0xFF;
     const bool lg = kind == KEYS_EV_LONG || kind == KEYS_EV_REPEAT;
     if (kind == KEYS_EV_NONE) return;
-    switch (code) {
-    case KEY_BAND:  if (lg) k = CUI_K_AF_LONG; break;   /* BAND held: channel mode (the owner) */
-    case KEY_UP:    k = lg ? CUI_K_UP_LONG : CUI_K_UP; break;
-    case KEY_DOWN:  k = lg ? CUI_K_DOWN_LONG : CUI_K_DOWN; break;
-    case KEY_LEFT:  k = lg ? CUI_K_LEFT_LONG : CUI_K_LEFT; break;
-    case KEY_RIGHT: k = lg ? CUI_K_RIGHT_LONG : CUI_K_RIGHT; break;
-    case KEY_MENU:
-    case KEY_KNOB:  k = lg ? CUI_K_MENU_LONG : CUI_K_MENU; break;   /* MENU and the knob press */
-    case KEY_AB:    if (!lg) k = CUI_K_AB; break;   /* A/B: back to the VFO; held does nothing here */
-    default:        k = CUI_K_OTHER; break;   /* only while scanning (uk_route): stops it */
-    }
+    const uint8_t k = chanui_key_of(code, lg);   /* chan-fix: the map in chanui.c, host-tested */
     if (k == 0xFF || (uint8_t)(q_head + 1u - q_tail) > QN) return;
     q_key[q_head % QN] = k;
     q_head++;
 }
 
+int Pmr171ChanUi_KeysWaiting(void) { return q_tail != q_head; }
+
 void Pmr171ChanUi_Turn(int32_t detents) { q_turn += detents; }
 
 int Pmr171ChanUi_OwnsKeys(void) { return cui_ready && chanui_owns_keys(&cui); }
+const char *const *Pmr171ChanUi_Bar(unsigned *n) { *n = 0; return cui_ready ? chanui_bar(&cui, n) : NULL; }
 
 int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
 
@@ -354,6 +385,7 @@ void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital)
     *digital = o.digital;
 }
 
+int Pmr171ChanUi_Waiting(void) { return cui_ready && want.set; }
 int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && (cui.scanning || want.set || cat_mode_req != 0xFFu); }
 
 static void apply_named(void);
@@ -418,7 +450,10 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
     cat_mode_req = 0xFFu;
     const bool left = chanui_freq_moved(&cui, from_hz, to_hz);
     if (left || cui.on != CHANUI_ON_NONE || want.set) want_put(W_HERE, CHANUI_ON_NONE, 0, W_NO_MODE);
-    if (left) cui_dirty = 1;
+    if (left) {
+        if (list_up) cui_note = "The dial moved: the list closed";   /* chan-draw: it closes, and says so */
+        cui_dirty = 1;
+    }
     /* recall-follow 2 (#260's review, follow-up 2): keyed with a channel applied, the VFO's tones and a lowering come
      * once ChangeFrequency takes the move (Pmr171ChanUi_MoveTaken; recall-follow-2, review-277 rank 2 and 3): a move
      * the relay rule refuses applies nothing. A raise, split and the rest wait for the HERE apply at RX */
@@ -473,10 +508,31 @@ int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
 #define LIST_W    320
 #define LIST_ROWS 14u
 #define LIST_Y0   18
-#define LIST_RH   14
+#define LIST_RH   14   /* the 13 px font's box is 14 rows: printed at the row's top, or the next row cuts its last (chan-draw) */
 #define LIST_SY   222
 
 static void list_rect(int x, int y, int w, int h, uint16_t c) { UiLcdHy28_DrawFullRect((uint16_t)x, (uint16_t)y, (uint16_t)h, (uint16_t)w, c); }
+
+static char line_own[CHANUI_LINE + 1];   /* the list's own line and cursor, back after a trip's text (chan-draw-2) */
+static int line_cur = -1;
+static void draw_line(void)
+{
+    const char *al = Pmr171UiKeys_AlertText(), *line = al ? al : line_own;
+    const int cur = al ? -1 : line_cur, ye = LIST_Y0 + (int)LIST_ROWS * LIST_RH;
+    list_rect(0, ye, LIST_W, 240 - ye, Black);
+    if (cur >= 0 && (size_t)cur < strlen(line)) {      /* the name entry: its cursor inverted */
+        char a[CHANUI_LINE + 1];
+        memcpy(a, line, (size_t)cur);
+        a[cur] = 0;
+        const char ch[2] = { line[cur], 0 };
+        uint16_t x = Pmr171Font_Print(4, LIST_SY, a, White, Black, P171_FONT_13);
+        x = Pmr171Font_Print(x, LIST_SY, ch, Black, White, P171_FONT_13);
+        Pmr171Font_Print(x, LIST_SY, line + cur + 1, White, Black, P171_FONT_13);
+    } else {
+        Pmr171Font_Print(4, LIST_SY, line, al ? Red : White, Black, P171_FONT_13);
+    }
+}
+void Pmr171ChanUi_AlertDraw(void) { if (list_up) draw_line(); }
 
 static void draw_list(const char *line, int cur)
 {
@@ -492,33 +548,35 @@ static void draw_list(const char *line, int cur)
         chanui_list_row(idx, &w);
         const uint16_t bg = sel ? White : Black, ink = sel ? Black : w.used ? White : Grey;
         list_rect(0, y, LIST_W, LIST_RH, bg);
-        Pmr171Font_PrintRight(34, y + 1, w.num, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(40, y + 1, w.name, ink, bg, P171_FONT_13);
+        Pmr171Font_PrintRight(34, y, w.num, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(40, y, w.name, ink, bg, P171_FONT_13);
         if (!w.used) continue;
-        Pmr171Font_PrintRight(214, y + 1, w.freq, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(222, y + 1, w.mode, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(266, y + 1, w.marks, sel ? Black : Yellow, bg, P171_FONT_13);
+        Pmr171Font_PrintRight(214, y, w.freq, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(222, y, w.mode, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(266, y, w.marks, sel ? Black : Yellow, bg, P171_FONT_13);
     }
-    const int ye = LIST_Y0 + (int)LIST_ROWS * LIST_RH;
-    list_rect(0, ye, LIST_W, 240 - ye, Black);
-    if (cur >= 0 && (size_t)cur < strlen(line)) {      /* the name entry: its cursor inverted */
-        char a[CHANUI_LINE + 1];
-        memcpy(a, line, (size_t)cur);
-        a[cur] = 0;
-        const char ch[2] = { line[cur], 0 };
-        uint16_t x = Pmr171Font_Print(4, LIST_SY, a, White, Black, P171_FONT_13);
-        x = Pmr171Font_Print(x, LIST_SY, ch, Black, White, P171_FONT_13);
-        Pmr171Font_Print(x, LIST_SY, line + cur + 1, White, Black, P171_FONT_13);
-    } else {
-        Pmr171Font_Print(4, LIST_SY, line, White, Black, P171_FONT_13);
-    }
+    snprintf(line_own, sizeof line_own, "%s", line);
+    line_cur = cur;
+    draw_line();
 }
 
 static void list_hide(void)                         /* the main view drawn again whole */
 {
     list_up = 0;
     Pmr171UiKeys_UncoverClear(0, LIST_W);   /* linked-off-2: the clear and the main view's parts a pass each */
-    cui_label_shown = 0;
+}
+
+void Pmr171ChanUi_Redraw(void) { list_up = 1; Pmr171MainView_Hide(true); cui_dirty = 1; }
+void Pmr171ChanUi_Note(const char *msg) { cui_note = msg; cui_dirty = 1; }
+
+/* chan-draw: MENU in the list saved the VFO: the list's line names what was saved */
+static void saved_note(uint16_t idx)
+{
+    static char t[CHANUI_LINE + 1];
+    struct chanui_row w;
+    chanui_list_row(idx, &w);
+    snprintf(t, sizeof t, "Saved CH%s %s %s %s", w.num, w.name, w.freq, w.mode);
+    Pmr171ChanUi_Note(t);
 }
 
 static void draw(void)
@@ -528,14 +586,14 @@ static void draw(void)
     const uint8_t c = chanui_text(&cui, lab, line, &cur);
     if (cui_note) { strncpy(line, cui_note, CHANUI_LINE); line[CHANUI_LINE] = 0; cur = -1; cui_note = NULL; }
     if (chanui_in_list(&cui)) {
-        if (!list_up) { list_up = 1; Pmr171MainView_Hide(true); }
+        if (!list_up) { list_up = 1; Pmr171UiModes_Cover(); cui_dirty = 0; Pmr171MainView_Hide(true); }
         draw_list(line, cur);
         return;
     }
     if (list_up) list_hide();                       /* closed */
     if (Pmr171MainView_Active())   /* over the spectrum's top grid, drawn after each scope update (layouts-3) */
     {
-        Pmr171MainView_Alert(line, c == CUI_C_SCAN ? Yellow : White, cur);
+        Pmr171MainView_Alert(line, c == CUI_C_SCAN ? Yellow : c == CUI_C_PICK ? Red : White, cur);
     }
     else
     {
@@ -544,7 +602,7 @@ static void draw(void)
     if (w > CHANUI_LINE) w = CHANUI_LINE;
     for (size_t i = strlen(line); i < w; i++) line[i] = ' ';   /* blank what an older line left */
     line[w] = 0;
-    Pmr171Font_Print(x, y, line, c == CUI_C_SCAN ? Yellow : White, Black, P171_FONT_13);
+    Pmr171Font_Print(x, y, line, c == CUI_C_SCAN ? Yellow : c == CUI_C_PICK ? Red : White, Black, P171_FONT_13);
     if (cur >= 0 && (unsigned)cur < w) {
         const char ch[2] = { line[cur], 0 };
         line[cur] = 0;   /* the cursor's x: the width of the characters before it */
@@ -553,22 +611,21 @@ static void draw(void)
         line[cur] = ch[0];
     }
     }
-    if (lab[0]) {
-        Pmr171Font_Print(ts.Layout->MEMORYLABEL.x, ts.Layout->MEMORYLABEL.y, lab,
-                         c == CUI_C_PICK ? Red : c == CUI_C_SCAN ? Yellow : Green, Black, P171_FONT_13);
-        cui_label_shown = 1;
-    } else if (cui_label_shown) {
-        cui_label_shown = 0;
-        UiDriver_UpdateDisplayAfterParamChange();        /* UHSDR's band memory label again */
-    }
+    (void)lab;   /* chan-fix: the channel number is on the line now, not at UHSDR's memory label (the owner: "a bad spot") */
 }
 
 /* The channel a scan tuned: its frequency, and its mode on a channel scan. `on` is unchanged (design row 9). */
 static void scan_retune(uint16_t mem, uint8_t mode, uint32_t hz)
 {
     chanui_scan_on(&cui, mem);   /* review-251 F2: its TX row counts while the scan runs; a band step none */
-    if (sc_mem) set_cat_mode(mode);
     df.tune_new = hz;
+    if (sc_mem || mem != SCAN_NO_MEM) set_cat_mode(mode);   /* a channel's mode: a band scan's priority channel too */
+    else set_mode_dig(sc_own.dmod, sc_own.cw_lsb, sc_own.digi_lsb, sc_own.digital);   /* #108: the band scan's own */
+    df.tune_new = hz;                                /* again: the CW shift (#108) */
+    /* scan-same-freq (review-339-4 low 1): the mode can turn Freq. translation on with the dial where it was: asked
+     * for here, the main loop (STATE_UPDATE_FREQUENCY) moves the oscillator; it looked only at a dial that moved */
+    ts.tune_freq_req = RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX);
+    Pmr171ModeKey_NotPick(mem);
 }
 
 static void scan_tick(void)
@@ -587,7 +644,8 @@ static void scan_tick(void)
         uint16_t m = o.mem != SCAN_NO_MEM ? o.mem : !o.retune ? cui.scan_on : SCAN_NO_MEM;
         if (m >= CHAN_COUNT || !chanui_in_use(m)) m = SCAN_NO_MEM;
         if (m != SCAN_NO_MEM) want_put(W_FULL, m, 0, W_NO_MODE);
-        else want_put(W_HERE, CHANUI_ON_NONE, o.retune ? o.hz : 0u, o.retune && sc_mem ? o.mode : (uint8_t)W_NO_MODE);
+        else want_put(W_HERE, CHANUI_ON_NONE, o.retune ? o.hz : 0u,   /* #98: a band look's return takes the band's mode back */
+                      o.retune && (sc_mem || o.mode != mode_to_cat(ts.dmod_mode)) ? o.mode : (uint8_t)W_NO_MODE);
         chanui_scan_state(&cui, false, o.stop, o.mem);
         cui_dirty = 1;
     } else if (o.mem != sc_last) {
@@ -609,6 +667,7 @@ static void apply_named(void)
     const uint32_t hz = want.hz;
     const uint8_t mode = want.mode;
     in_recall = 1;
+    (void)Pmr171ModeKey_Now();   /* the user's own flip since the last look, noted before the channel's side */
     if (how == W_FULL && (ch >= CHAN_COUNT || !chanui_in_use(ch))) {
         const bool chan = cui.state != CUI_VFO;
         ch = chan ? chanui_gone(&cui) : CHANUI_ON_NONE;
@@ -629,15 +688,18 @@ static void apply_named(void)
         if (how == W_RESTORE && (named || own_kept)) {   /* review-260g 1: a scan from the VFO moved them */
             own_mode();
             df.tune_new = vfo_own.rx;
+            Pmr171ModeKey_OwnBack();
         }
         if (how == W_HERE && mode != W_NO_MODE) set_cat_mode(mode);
-        if (how == W_HERE && hz) df.tune_new = hz;
+        if (how == W_HERE && hz) df.tune_new = hz;   /* after the mode: a CW shift that keeps the signal moves the dial */
         if (how == W_HERE && (named || own_kept)) {   /* recall-keyed-14 (review-260i 3): a chain of channels' paths and DIGI */
             const uint16_t fm = AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode);   /* the mode in effect keeps its path */
             for (unsigned m = 0; m < FILTER_MODE_MAX; m++)
                 if (m != fm) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) ts.filter_path_mem[m][i] = vfo_own.fmem[m][i];
             if (ts.dmod_mode != DEMOD_DIGI) { ts.digital_mode = vfo_own.digital; ts.digi_lsb = vfo_own.digi_lsb; }
-            if (ts.dmod_mode != DEMOD_CW) ts.iq_freq_mode = vfo_own.iq;   /* recall-keyed-15 (review-260j R2b): CW keeps the mode set's */
+            /* recall-keyed-15 (review-260j R2b): CW keeps the mode set's; am-fm-translation: AM and FM never go back to off */
+            if (ts.dmod_mode != DEMOD_CW && (vfo_own.iq != FREQ_IQ_CONV_MODE_OFF || !RadioManagement_ModeNeedsTranslation(ts.dmod_mode)))
+                ts.iq_freq_mode = vfo_own.iq;
         }
         if (named) {   /* review-260h 1: a split channel's TX out of the other VFO's slot, split on or off */
             vfo[vfo_own.ov].band[vfo_own.band].dial_value = vfo_own.other;
@@ -650,12 +712,145 @@ static void apply_named(void)
     }
     chanui_set_on(&cui, ch);                        /* chan-txoff: its TX row counts from here */
     own_kept = 0;
+    rem.have = rem.scan = 0;                        /* rem_apply puts them back after a set by the computer */
     in_recall = 0;
+    Pmr171ModeKey_NotPick(ch);   /* the channel's side, or the VFO's back: not the user's pick */
     UiDriver_UpdateDisplayAfterParamChange();
     if (list_up && !chanui_in_list(&cui)) list_hide();   /* channel mode left (review-251b R11) */
     cui_dirty = 1;
     want.set = 0;
     if (want.seq != seq) want.set = 1;
+}
+
+/* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode; a request like any other, so keyed too
+ * (recall-keyed-8); refused with UHSDR's menu up; the rest in chanui_cat_mode. to_vfo: it stopped a scan */
+static void cat_mode_act(bool to_vfo)
+{
+    const uint8_t w = cat_mode_req;
+    cat_mode_req = 0xFFu;
+    if (ts.menu_mode) return;
+    const uint8_t from = cui.state;
+    const enum chanui_act a = chanui_cat_mode(&cui, w);
+    if (a == CUI_A_ENTER && from == CUI_VFO) list_vfo();   /* as BAND held does before the list */
+    act(a);
+    /* a channel scan from the VFO, or the channel such a scan ended on: the VFO's own back */
+    if (a == CUI_A_NONE && w == 0 && (to_vfo ? want.how == W_FULL : cui.on != CHANUI_ON_NONE)) act(CUI_A_LEAVE);
+    if (w == 0) rem.have = rem.scan = 0;            /* the VFO's own, nothing set on the channel */
+    if (a != CUI_A_NONE) cui_dirty = 1;
+}
+
+/* fix-374-2: apply_named for a set by the computer: what the computer set on the channel (rem.have) holds over the apply,
+ * as it is now. A TX frequency goes to the band the move ends on: RemoteApply writes it */
+static void rem_apply(void)
+{
+    const uint8_t have = rem.have, scan = rem.scan, power = ts.power_level;
+    const bool split = is_splitmode();
+    const uint32_t gen = ts.fm_subaudible_tone_gen_select, det = ts.fm_subaudible_tone_det_select;
+    const uint32_t b = vfo[vfo_own.ov].band[vfo_own.band].dial_value;
+    apply_named();
+    if ((have & PMR171_RK_SPLIT) && split != is_splitmode()) UiDriver_SetSplitMode(split);
+    if (have & (PMR171_RK_GEN | PMR171_RK_DET))
+        set_tones(have & PMR171_RK_GEN ? gen : ts.fm_subaudible_tone_gen_select, have & PMR171_RK_DET ? det : ts.fm_subaudible_tone_det_select);
+    if (have & PMR171_RK_POWER) RadioManagement_SetPowerLevel(ts.band, (power_level_t)power);
+    rem.b = b;
+    rem.have = cui.on == CHANUI_ON_NONE ? have & PMR171_RK_B : have;
+    rem.scan = scan && cui.on != CHANUI_ON_NONE;
+}
+
+/* a running scan ends, applied here and now; no scan: a CAT 0x42 0 of the same pass first */
+static void remote_end(uint32_t to_hz)
+{
+    if (cui.scanning) {
+        const uint16_t at = cui.scan_on;                /* the channel the dial is on, a priority look's too */
+        const bool same = to_hz == df.tune_new;
+        sc_key = SCAN_KEY_STOP;
+        scan_tick();                                    /* the stop's request: its channel in full, or the scan's frequency */
+        if (same && at < CHAN_COUNT && chanui_in_use(at)) want_put(W_FULL, at, 0, W_NO_MODE);
+        if (cat_mode_req == 0) cat_mode_act(true);      /* 0x42 0 in the same pass: first, as a Tick between would */
+        cat_mode_req = 0xFFu;                           /* 0x42 1 in a scan does nothing */
+        const uint32_t end = want.how == W_FULL ? Pmr171BandPull_Recall(Pmr171Tune_Clamp(chan_get(want.ch)->rx_hz))
+                                                : want.hz ? want.hz : df.tune_new;
+        if (to_hz != PMR171_REMOTE_MODE && (to_hz != end || want.how == W_RESTORE)) {
+            (void)chanui_freq_moved(&cui, 0, 1);        /* any move: to VFO mode */
+            want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
+        }
+        rem_apply();
+        rem.scan = cui.on != CHANUI_ON_NONE;
+    } else if (cat_mode_req == 0 && cui.on != CHANUI_ON_NONE) {
+        cat_mode_act(false);
+        Pmr171ChanUi_RemoteApply();
+    }
+}
+
+/* scan-remote-stop: called before a frequency, band or mode set by the computer (CAT, the FT-817 set, the link), in the
+ * main loop; to_hz: the dial it asks for, or PMR171_REMOTE_MODE, _BAND. A running scan ends, applied here and now, so
+ * the set, and any after it in the same pass, comes on top. A mode, or the frequency the scan is on, is no move: the
+ * scan ends as at a PTT, on its channel in full (TX row, split, tones, power). Any other frequency or a band: the VFO's
+ * own comes back first, so no channel's value goes out with it or into a band memory. Keyed: nothing, the PTT ends it.
+ * 1: the other VFO's dial is, or was before the set, a channel's TX frequency */
+int Pmr171ChanUi_RemoteSet(uint32_t to_hz)
+{
+    if (!cui_ready || ts.txrx_mode == TRX_MODE_TX) return 0;
+    Pmr171TxProtect_RestoreNow();                       /* fix-374-2: just after an unkey: its power back first */
+    if (cui.on == CHANUI_ON_NONE && !cui.scanning) rem.have = 0;
+    const bool chan_tx = cui.on != CHANUI_ON_NONE && is_splitmode();
+    /* fix-374-2: a power, split, tone or TX frequency ended the scan here: the frequency after it is set on the VFO's own,
+     * as one that ends the scan itself. After a mode, the channel's mode is the one asked: as without a scan */
+    if (rem.scan && !(rem.have & PMR171_RK_MODE) && cat_mode_req == 0xFFu && to_hz != PMR171_REMOTE_MODE && to_hz != df.tune_new) {
+        (void)chanui_freq_moved(&cui, 0, 1);
+        want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
+        rem_apply();
+    }
+    remote_end(to_hz);
+    if (to_hz == PMR171_REMOTE_MODE && cui.on != CHANUI_ON_NONE) rem.have |= PMR171_RK_MODE;
+    return chan_tx || (cui.on != CHANUI_ON_NONE && is_splitmode());
+}
+
+/* scan-remote-stop: after that set's frequency or band: a move off a channel is applied now, not at the next Tick, so a
+ * power, split, TX frequency or tone set in the same pass is not undone. In the main loop, at RX, as the A/B swap's
+ * RESTORE (ab_on_channel). unkey-order: while the protection's level restore waits, the Tick applies it after that */
+void Pmr171ChanUi_RemoteApply(void)
+{
+    if (!cui_ready || cui.scanning || ts.txrx_mode == TRX_MODE_TX) return;
+    if (want.set && !Pmr171TxProtect_RestorePending()) rem_apply();
+    if (want.set || cui.on != CHANUI_ON_NONE) return;
+    if (rem.have & PMR171_RK_B) other_vfo()->dial_value = rem.b;   /* in the band the move ended on */
+    rem.have = 0;
+}
+
+/* fix-374-2: before a power, split or tone set by the computer (PMR171_RK_*, the value asked): just after an unkey, the
+ * protection gives its power back first; a running scan ends as at a mode, so the set comes on top. A tone the same as
+ * now ends no scan (a program writing back what it read); a split always does: CAT tells no program the split.
+ * fix-374-3: so does a power: the channel's own, which may be more, would else go out at a PTT after it. Keyed, a set
+ * that does not hold (a split, some powers) is not noted: the next frequency would take the channel's value with it */
+void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v)
+{
+    if (ts.txrx_mode != TRX_MODE_TX) Pmr171TxProtect_RestoreNow();
+    if (!cui_ready) return;
+    const bool back = (what == PMR171_RK_GEN && v == ts.fm_subaudible_tone_gen_select)
+                      || (what == PMR171_RK_DET && v == ts.fm_subaudible_tone_det_select);
+    if (ts.txrx_mode != TRX_MODE_TX && !(cui.scanning && back)) remote_end(PMR171_REMOTE_MODE);
+    if (ts.txrx_mode == TRX_MODE_TX && (what == PMR171_RK_SPLIT || (what == PMR171_RK_POWER && !Pmr171TxProtect_LevelTakes(v)))) return;
+    if (cui.scanning || cui.on != CHANUI_ON_NONE) rem.have |= what;
+}
+
+/* fix-374-2: 1: split is on, and not only because the channel has a TX frequency of its own */
+int Pmr171ChanUi_SplitSet(void)
+{
+    return is_splitmode() && (!cui_ready || cui.on == CHANUI_ON_NONE || (rem.have & PMR171_RK_SPLIT));
+}
+
+/* fix-374-2: the other VFO's frequency set by the computer; split: it is the TX frequency, so split stays on when the
+ * scan ends on a channel without one. A set in a scan ends it, unless it writes back what is there */
+void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t split)
+{
+    if (cui_ready && cui.scanning && ts.txrx_mode != TRX_MODE_TX) {
+        if (hz == other_vfo()->dial_value) return;
+        remote_end(PMR171_REMOTE_MODE);
+    }
+    if (split && !is_splitmode()) UiDriver_SetSplitMode(true);
+    other_vfo()->dial_value = hz;
+    if (cui_ready && cui.on != CHANUI_ON_NONE) rem.have |= split ? PMR171_RK_B | PMR171_RK_SPLIT : PMR171_RK_B;
 }
 
 /* recall-keyed-8 (design row 14): before the power-off and restart saves, a channel applied gives way to the VFO's
@@ -681,6 +876,8 @@ void Pmr171ChanUi_Tick(void)
     chanui_set_scan(&cui, pmr171_scan_range, pmr171_scan_from, pmr171_scan_to);   /* SET's scan rows */
     chanui_power_steps(Pmr171EepromCal_PowerSteps() != 0);   /* power-steps-2: the power shown as steps */
     chanui_step_tops(Pmr171EepromCal_StepTop(0), Pmr171EepromCal_StepTop(1));   /* steps-30-fix: the programmer's tops */
+    const bool to_vfo = cui.scanning && cat_mode_req == 0;   /* scan-remote-stop: CAT 0x42 0 ends a scan, as a key does */
+    if (to_vfo) sc_key = SCAN_KEY_STOP;
     if (cui.scanning) scan_tick();      /* first: PTT stops the scan in the tick it shows up */
     /* TX with the list up: the list closes as LEFT closes it, so the TX screen draws. The TX
      * state is only read; the close's recall or VFO restore waits for RX. */
@@ -700,25 +897,20 @@ void Pmr171ChanUi_Tick(void)
         cui_note = "Channel keys do nothing in TX";
         cui_dirty = 1;
     }
-    /* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode; a request like any other, so keyed too
-     * (recall-keyed-8); refused with UHSDR's menu up; the rest in chanui_cat_mode */
-    if (cat_mode_req != 0xFFu) {
-        const uint8_t w = cat_mode_req;
-        cat_mode_req = 0xFFu;
-        if (!ts.menu_mode) {
-            const uint8_t from = cui.state;
-            const enum chanui_act a = chanui_cat_mode(&cui, w);
-            if (a == CUI_A_ENTER && from == CUI_VFO) list_vfo();   /* as BAND held does before the list */
-            act(a);
-            if (a != CUI_A_NONE) cui_dirty = 1;
-        }
-    }
+    if (cat_mode_req != 0xFFu) cat_mode_act(to_vfo);
     while (q_tail != q_head) {
         const uint8_t k = q_key[q_tail % QN];
         q_tail++;
-        /* a save from the list: the radio now; never the VFO's own (review-260e 3) */
-        if (k == CUI_K_AF_LONG && (cui.state == CUI_VFO || cui.state == CUI_CHAN) && !cui.scanning) list_vfo();
-        act(chanui_key(&cui, k));
+        /* a save from the list: the radio now; never the VFO's own (review-260e 3). chan-draw: MENU in the list too: a
+         * link, CAT or FT-817 may have moved the dial or the mode since the list opened */
+        const bool in_list = chanui_in_list(&cui);
+        if (!cui.scanning && ((k == CUI_K_AF_LONG && (cui.state == CUI_VFO || cui.state == CUI_CHAN)) || (k == CUI_K_MENU && in_list))) list_vfo();
+        const bool saving = k == CUI_K_MENU && in_list
+                            && ((cui.state == CUI_NAME && !cui.renaming) || (cui.state == CUI_CONFIRM && cui.confirm == CUI_I_SAVE));
+        const uint16_t to = cui.state == CUI_NAME ? cui.pick : cui.cur;
+        const enum chanui_act a = chanui_key(&cui, k);
+        act(a);
+        if (saving && a == CUI_A_DRAW && cui.state == CUI_LIST) saved_note(to);
     }
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }
