@@ -196,7 +196,7 @@ If it ends with "No SWR read at step 5, 40m", nothing gave enough power for a re
 | CW | about 10 W at step 25 on an earlier build on 15 Dec 2026; with the change in test.13, 16.7, 18.7 and 15.1 W on 80, 40 and 20 m on a second radio <!-- TX --> |
 | SSB at full power | measured on a second test radio on 20 Dec 2026: 11.5 to 19.1 W at step 25 on nine HF bands at 12.0 V, USB with a tone; whether it goes out on the right sideband isn't checked on a receiver <!-- TX --> |
 | FM and CW at step 25, 160 m to 10 m | works on a build after test.11 (16 Dec 2026), by an outside meter through an outside tuner: FM 14 to 27 W, CW 4 to 22 W. On 30 m and 15 m the tuner couldn't tune for CW, so those two CW readings may not be the radio's output <!-- TX --> |
-| FM at about 5 W for 3 s through an outside automatic tuner | works on test.13 (24 Dec 2026), by the radio's own meter: 2.9 W on 40 m at step 14, 5.4 W on 20 m at step 14, 5.3 W on 17 m at step 13. On 40 and 20 m the SWR trip ended the first key-up <!-- TX --> |
+| FM at about 3 to 5 W for 3 s through an outside automatic tuner | works on test.13 (24 Dec 2026), by the radio's own meter: 2.9 W on 40 m at step 14, 5.4 W on 20 m at step 14, 5.3 W on 17 m at step 13. On 40 and 20 m the SWR trip ended the first key-up <!-- TX --> |
 | The sub-tone on 10 m from 28 MHz, DIGI | built, not checked <!-- TX --> |
 | 2 m and 70 cm | refused with a reason; VHF and UHF TX come after the power meter work <!-- TX --> |
 | Transmitting while hopping | refused <!-- TX --> |
