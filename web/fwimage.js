@@ -80,10 +80,17 @@
   }
   // What to ask before an image goes on a radio whose store is CHS2 (chs2: HELLO_ACK bit 30); '' for nothing. What the
   // older build does there: it reads and saves its settings and keys in 10-11, which the move left as they were, and
-  // finds the channel store read only (its note "CH STORE READ ONLY"); it erases nothing in 12-13.
+  // finds the channel store read only (its note "CH STORE READ ONLY"); it erases nothing in 12-13. chs2 'shut'
+  // (serial-update.js storeHere): the store isn't open or can't be told; over a damaged one it can erase ours.
   function storeAsk(img, chs2) {
     const at = chs2 ? storeStart(img) : null;
     if (at === null || at >= STORE_NEW) return '';
+    if (chs2 === 'shut') return 'This firmware is older than the way OpenPMR now keeps its settings and channels, and this radio\'s store isn\'t open: ' +
+      'it is closed or damaged, or the radio is in its updater. The older firmware may start with the settings and keys from ' +
+      'the day the radio got the new store; then a TX lock set since is off. It may also erase the settings, keys and channels ' +
+      'saved since that day. To be safe, stop here, switch the radio off and on, and connect again: once its store is open, ' +
+      'an older version erases nothing. ' +
+      'Write the older firmware?';
     return 'This firmware is older than the way this radio now keeps its settings and channels. It starts with the settings ' +
       'and keys from the day the radio got the new store, so a TX lock set since then is off. It shows the channels from ' +
       'that day, or none, and can\'t save any. Nothing is erased: today\'s settings, keys and channels stay on the radio, and ' +

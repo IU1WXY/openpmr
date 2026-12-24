@@ -85,7 +85,7 @@ class FakeRadio {
       case T.HELLO:
         this.hellos++;
         say(T.HELLO_ACK, { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: O.PAYLOAD_MAX, model: 1, variant: 0,
-          caps: writer ? O.Cap.UPDATE : this.caps, access: O.Access.CONTROL, release: writer ? 'updater' : this.release });
+          caps: writer ? O.Cap.UPDATE : this.caps, access: O.Access.CONTROL, release: writer ? 'updater' : this.release, caps2: writer ? 0 : this.o.caps2 });
         if (writer) this.push();
         return;
       case T.FLASH_READ:
@@ -598,6 +598,25 @@ test('an image from before the new store waits for a yes on a radio that has it,
   const n = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 }), o = await backedUp();
   await n.upd.write(laid(NEWER));                           // a newer image: not asked
   await o.upd.write(laid(OLDER));                           // a radio with the older store: not asked
+});
+
+test('store-next-7: the new store closed or damaged (second word, bit 4), or the updater: asked too, and no "Nothing is erased"', async () => {
+  assert.equal(O.Cap2.STORE, 1 << 4);
+  const ask = I.storeAsk(laid(OLDER), 'shut');
+  assert.match(ask, /closed or damaged, or the radio is in its updater.* TX lock set since is off.* may also erase the settings, keys and channels/);
+  assert.doesNotMatch(ask, /Nothing is erased/);
+  assert.equal(I.storeAsk(laid(NEWER), 'shut') + I.storeAsk(NEW, 'shut'), '');
+  const r = await backedUp({ caps: O.Cap.UPDATE, caps2: O.Cap2.DIAG | O.Cap2.STORE }), begins = r.radio.begins;
+  assert.equal(S.storeHere(r.session()), 'shut');
+  await assert.rejects(r.upd.write(laid(OLDER), null, { sure: true }), e => e.kind === 'refused' && /may also erase.* Nothing was written\.$/.test(e.message));
+  assert.equal(r.radio.begins, begins, 'nothing was sent');
+  await r.upd.write(laid(OLDER), null, { older: true });
+  assert.equal(r.radio.begins, begins + 1);
+  const at = (caps, caps2, release) => S.storeHere({ connected: true, radio: { caps, caps2, release }, has(c) { return !!(caps & c); } });
+  assert.equal(at(O.Cap.UPDATE | O.Cap.CHS2, O.Cap2.STORE, '1'), true);
+  assert.equal(at(O.Cap.UPDATE, undefined, 'updater'), 'shut');
+  assert.equal(at(O.Cap.UPDATE, O.Cap2.DIAG, '1'), false);
+  assert.equal(S.storeHere(null), false);
 });
 
 test('modelCheck: every set against every model', () => {

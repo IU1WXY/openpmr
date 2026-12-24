@@ -254,7 +254,7 @@
   $('upd-backup').addEventListener('click', () => updRun(updBackup));
   $('upd-write').addEventListener('click', () => {
     if (!modelSure(fw.img, session && session.radio ? session.radio.model : undefined, updSay)) return;
-    const older = window.PmrImage.storeAsk(fw.img, !!(session && session.radio && session.has(window.Oproto.Cap.CHS2)));
+    const older = window.PmrImage.storeAsk(fw.img, S.storeHere(session));
     if (older && !window.confirm(older)) return;
     updRun(() => updWrite(() => upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant, sure: true, older: !!older })));
   });
@@ -344,7 +344,10 @@
 
   $('dfu-backup').addEventListener('click', () => run(backup));
 
-  $('dfu-write').addEventListener('click', () => { if (!modelSure(fw.img, lastModel, say)) return; writing = true; run(async () => {
+  $('dfu-write').addEventListener('click', () => { if (!modelSure(fw.img, lastModel, say)) return;
+    const older = window.PmrImage.storeAsk(fw.img, 'shut');   // the ROM's updater can't say what the store is
+    if (older && !window.confirm(older)) return;
+    writing = true; run(async () => {
     recover(null);
     const names = { erase: 'Erasing', write: 'Writing', verify: 'Checking', vectors: 'Writing the start of the firmware' };
     try {

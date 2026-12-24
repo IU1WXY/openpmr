@@ -73,6 +73,12 @@
       : 'Settings store: the older layout (the radio doesn\'t report CHS2).'
         + ' If this radio has run a CHS2 build before, updating brings back the settings saved on it and drops changes made since. Check the TX lock and settings after.';
   }
+  // What storeAsk is to ask about: true the new store is in use; 'shut' it is there, closed or damaged, or the radio can't
+  // say (its updater runs); false the older layout.
+  function storeHere(s) {
+    if (!s || !s.connected || !s.radio) return false;
+    return s.has(O.Cap.CHS2) ? true : ((s.radio.caps2 & O.Cap2.STORE) || s.radio.release === UPDATER) ? 'shut' : false;
+  }
   // Whether the radio answers FLASH_READ (bit 28, or tried once): then the backup needs no ROM updater.
   const readable = new WeakMap();
   async function canRead(s) {
@@ -226,8 +232,8 @@
         const m = I.modelCheck(image, radio ? radio.model : undefined);
         if (m.no) throw new UpdateError(m.no + ' Nothing was written.', 'refused');
         if (m.ask && !opts.sure && (radio || !m.models)) throw new UpdateError(m.ask + ' Nothing was written.', 'refused');
-        // store-next-3: an image from before CHS2 on a radio that has it (bit 30)
-        const older = I.storeAsk(image, !!radio && s0.has(O.Cap.CHS2));
+        // store-next-3: an image from before CHS2 on a radio that has it
+        const older = I.storeAsk(image, storeHere(s0));
         if (older && !opts.older) throw new UpdateError(older + ' Nothing was written.', 'refused');
       }
       this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock };
@@ -427,7 +433,7 @@
     }
   }
 
-  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, crashed, pathFor, storeWords, canRead, SerialUpdate };
+  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, crashed, pathFor, storeWords, storeHere, canRead, SerialUpdate };
   root.PmrSerial = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
