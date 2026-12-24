@@ -646,6 +646,63 @@ static void test_ack_whole(void)
     CHECK(js8_station_heard(&st, &m, 1000, reply, sizeof reply) == 0, "a message longer than the inbox holds: no ACK");
 }
 
+/* a full inbox and messages with a part missing: they take each other's places, never a whole one's */
+static void inbox_put(struct js8_station *st, const char *from, const char *text, bool lost, int64_t t)
+{
+    char reply[80];
+    struct js8_msg m = { .cmd = js8_cmd_find(" MSG"), .num = JS8_NO_NUM, .lost = lost };
+    snprintf(m.from, sizeof m.from, "%s", from);
+    snprintf(m.to, sizeof m.to, "KN4CRD");
+    snprintf(m.text, sizeof m.text, "%s", text);
+    js8_station_heard(st, &m, t, reply, sizeof reply);
+}
+static int inbox_at(const struct js8_station *st, const char *text) { for (int i = 0; i < st->ninbox; i++) if (!strcmp(st->inbox[i].text, text)) return i; return -1; }
+static void test_inbox_lost(void)
+{
+    struct js8_station st;
+    char t[24];
+    js8_station_init(&st, "KN4CRD", "EM73");
+    for (int i = 0; i < JS8_INBOX_N; i++) { snprintf(t, sizeof t, "WHOLE %d", i); inbox_put(&st, "W1AW", t, false, i); }
+    for (int i = 0; i < 16; i++) inbox_put(&st, "K1ABC", "...", true, 100 + i);
+    int whole = 0;
+    for (int i = 0; i < JS8_INBOX_N; i++) { snprintf(t, sizeof t, "WHOLE %d", i); whole += inbox_at(&st, t) == i; }
+    CHECK(whole == JS8_INBOX_N && st.inbox_dropped == 16, "16 endless ones on 16 whole ones: %d whole left, %u dropped", whole, st.inbox_dropped);
+    /* 13 whole, and three endless ones: K2's, K1's, K2's */
+    js8_station_init(&st, "KN4CRD", "EM73");
+    inbox_put(&st, "W1AW", "WHOLE 0", false, 0);
+    inbox_put(&st, "K2DEF", "A...", true, 1);
+    inbox_put(&st, "K1ABC", "B...", true, 2);
+    inbox_put(&st, "K2DEF", "C...", true, 3);
+    for (int i = 1; i < 13; i++) { snprintf(t, sizeof t, "WHOLE %d", i); inbox_put(&st, "W1AW", t, false, 3 + i); }
+    CHECK(st.ninbox == JS8_INBOX_N, "full: %d", st.ninbox);
+    inbox_put(&st, "K1ABC", "D...", true, 50);
+    CHECK(inbox_at(&st, "B...") < 0 && inbox_at(&st, "A...") == 1 && inbox_at(&st, "C...") == 2 && inbox_at(&st, "D...") == JS8_INBOX_N - 1, "the same station's goes first");
+    inbox_put(&st, "W3GHI", "E...", true, 51);
+    CHECK(inbox_at(&st, "A...") < 0 && inbox_at(&st, "C...") == 1 && inbox_at(&st, "E...") == JS8_INBOX_N - 1 && st.inbox_dropped == 2, "then the oldest endless one");
+    whole = 0;
+    for (int i = 0; i < 13; i++) { snprintf(t, sizeof t, "WHOLE %d", i); whole += inbox_at(&st, t) >= 0; }
+    CHECK(whole == 13 && st.ninbox == JS8_INBOX_N, "13 whole ones: %d left of them, %d in all", whole, st.ninbox);
+    /* a whole one takes the oldest's place, as before */
+    inbox_put(&st, "K1ABC", "WHOLE 13", false, 52);
+    CHECK(inbox_at(&st, "WHOLE 0") < 0 && inbox_at(&st, "WHOLE 13") == JS8_INBOX_N - 1, "a whole one takes the oldest's place");
+}
+
+/* a message given up on is told late: it doesn't set back when its station was last heard, nor its SNR and offset */
+static void test_heard_late(void)
+{
+    struct js8_station st;
+    char reply[80];
+    js8_station_init(&st, "KN4CRD", "EM73");
+    struct js8_msg m = { .from = "K1ABC", .to = "W1AW", .cmd = -99, .num = JS8_NO_NUM, .snr = -3, .hz = 900 };
+    js8_station_heard(&st, &m, 7200000 + 60000, reply, sizeof reply);
+    m.snr = -20; m.hz = 910; m.lost = true;
+    js8_station_heard(&st, &m, 7200000, reply, sizeof reply);
+    CHECK(st.nact == 1 && st.act[0].last_ms == 7260000 && st.act[0].snr == -3 && st.act[0].hz == 900, "a late one: last heard %lld, %d dB, %u Hz", (long long)st.act[0].last_ms, st.act[0].snr, st.act[0].hz);
+    /* the clock set back by hours: heard now is heard now */
+    js8_station_heard(&st, &m, 1000, reply, sizeof reply);
+    CHECK(st.act[0].last_ms == 1000, "the clock set back: %lld", (long long)st.act[0].last_ms);
+}
+
 /* sec-fixes-1: whom the automatic replies answer, and whom HEARING names */
 static void test_reply_to(void)
 {
@@ -1434,7 +1491,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--timing")) { timing(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--slow")) { test_slow_decode(); printf("js8 slow decode: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
-    if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_ack_whole(); test_reply_to(); test_reply_limit(); test_reply_base(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_ack_whole(); test_inbox_lost(); test_heard_late(); test_reply_to(); test_reply_limit(); test_reply_base(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
@@ -1463,6 +1520,8 @@ int main(int argc, char **argv)
     test_over_air();
     test_station();
     test_ack_whole();
+    test_inbox_lost();
+    test_heard_late();
     test_reply_to();
     test_reply_limit(); test_reply_base();
     for (int s = 0; s < JS8_NSUB; s++) {

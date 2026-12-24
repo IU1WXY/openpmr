@@ -52,17 +52,32 @@ static bool for_operator(const struct js8_msg *m)
     return true;
 }
 
+/* The full inbox: whose place m takes. A whole message the oldest's; one with a part missing the oldest such one's, the same
+ * station's first, and none (-1) when all are whole: it stays on the decode list and goes to the links */
+static int inbox_goes(const struct js8_station *st, const struct js8_msg *m)
+{
+    int k = -1;
+    if (!m->lost) return 0;
+    for (int i = st->ninbox - 1; i >= 0; i--) {
+        const bool own = !strcmp(st->inbox[i].from, m->from);
+        if (st->inbox[i].lost && (own || k < 0 || strcmp(st->inbox[k].from, m->from))) k = i;
+    }
+    return k;
+}
+
 int js8_station_heard(struct js8_station *st, const struct js8_msg *m, int64_t t_ms, char *reply, size_t rmax)
 {
     if (!m->from[0] || !strcmp(m->from, "<....>")) return 0;
     note(st->act, &st->nact, JS8_ACT_N, m, t_ms);
     if (m->heartbeat) note(st->hb, &st->nhb, JS8_HB_N, m, t_ms);
     if (strcmp(m->to, st->mycall)) return 0;
-    if (for_operator(m)) {
-        if (st->ninbox == JS8_INBOX_N) {
-            memmove(&st->inbox[0], &st->inbox[1], (JS8_INBOX_N - 1) * sizeof st->inbox[0]);
+    const bool full = st->ninbox == JS8_INBOX_N;
+    const int goes = full ? inbox_goes(st, m) : 0;
+    if (for_operator(m) && full) st->inbox_dropped++;
+    if (for_operator(m) && goes >= 0) {
+        if (full) {
+            memmove(&st->inbox[goes], &st->inbox[goes + 1], (size_t)(JS8_INBOX_N - 1 - goes) * sizeof st->inbox[0]);
             st->ninbox--;
-            st->inbox_dropped++;
         }
         struct js8_mail *x = &st->inbox[st->ninbox++];
         snprintf(x->from, sizeof x->from, "%s", m->from);
