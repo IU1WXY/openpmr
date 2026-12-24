@@ -17,7 +17,7 @@
 #define END_AGAIN 1.4f                  /* the squelch then starts from this ratio, under noise's own */
 /* or was it a fade? What is read after the end waits. The stronger tone against the weaker's average, summed as far as it
  * runs over BACK_LEVEL: this many bits' worth, and the signal is back, so it is printed; if it stays away it is dropped */
-#define BACK_LEVEL 2.6f
+#define BACK_LEVEL 2.2f
 #define BACK_RUN 6.0f
 /* after a station this clear (the tones' averages), a ratio under GAP_LEVEL on average until it is back is the wait for the next one */
 #define GAP_AFTER 5.0f

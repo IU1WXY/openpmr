@@ -126,7 +126,7 @@ struct pskrx {
     textrx_char_cb out; void *user;
     float f0, f;                        /* the set frequency, the one the AFC holds */
     struct textrx_nco nco;
-    float ai, aq; uint8_t k, dec, tk;   /* dec: 12 kHz samples to one of the 8 a symbol; tk: to the next turn of the work */
+    float ai, aq, ni, nq; uint8_t k, dec, tk;   /* this sample's sums, and the next one's; dec: 12 kHz samples to one of the 8 a symbol; tk: to the next turn of the work */
     /* those samples, turned back to the set frequency, and the decoder's place in them: it goes back when a signal is found */
     struct textrx_nco back, fwd;
     float r[PSKRX_RING][2]; uint32_t wr, rd, old;   /* written, decoded; where the last station that the search saw too was heard last */

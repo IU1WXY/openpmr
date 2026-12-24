@@ -126,7 +126,7 @@ void pskrx_set_baud(struct pskrx *d, float baud)
     if (k < 1.0f) k = 1.0f;
     if (k > 240.0f) k = 240.0f;
     d->dec = (uint8_t)k;                                          /* key: baud */
-    d->ai = d->aq = 0.0f; d->k = 0;
+    d->ai = d->aq = d->ni = d->nq = 0.0f; d->k = 0;
     pskrx_set_freq(d, d->f0);
 }
 
@@ -381,6 +381,7 @@ static void search(struct pskrx *d)
     if (at > half) at = half;
     if (at < -half) at = -half;
     if (pskrx_dcd(d) && d->pw[at + half] > 0.5f * pk) return;
+    if (reads && d->held && d->q > SURE_TIME && fabsf(f - d->f) > 0.75f * rate(d) / (float)PSKRX_SPS) return;   /* it reads well: a stronger one beside it is not followed */
     /* a signal 15.6 Hz off reads as a clean one, its bits the other way, until the search has seen it: gone back over whole */
     const bool near = fabsf(f - d->f) < 0.25f * rate(d) / (float)PSKRX_SPS;       /* under a quarter turn a symbol: its bits were read right */
     /* the averages still have the line where the dial had it: the loops are closer. Only one in this block, a half turn off, is right */
@@ -444,17 +445,21 @@ void pskrx_drop(struct pskrx *d) { d->old = d->wr; afresh(d, d->wr); d->zn = 0; 
 /* the dial has moved: what is in doubt is dropped, and nothing before this is gone back to. A station being read is read on */
 void pskrx_moved(struct pskrx *d) { if (d->over) d->wn = 0; d->old = d->wr; }
 
+/* 12 kHz down to 8 samples a symbol: each is a triangle's sum, two of them long. A plain one lets 200 to 300 Hz off, which folds
+ * back onto the 50 Hz listened to, through only 12 to 16 dB down */
 void pskrx_feed(struct pskrx *d, const float *x, size_t n)
 {
+    const float each = 1.0f / (float)d->dec;
     for (size_t j = 0; j < n; j++) {
         const float a = textrx_sane(x[j]);
-        d->ai += a * d->nco.c; d->aq -= a * d->nco.s;
+        const float up = (0.5f + (float)d->k) * each, vi = a * d->nco.c, vq = a * d->nco.s, ui = vi * up, uq = vq * up;
+        d->ai += vi - ui; d->aq -= vq - uq; d->ni += ui; d->nq -= uq;
         textrx_nco_step(&d->nco);
         if (++d->k >= d->dec) {
             float *r = d->r[d->wr++ % PSKRX_RING];
             r[0] = d->ai * d->back.c - d->aq * d->back.s; r[1] = d->ai * d->back.s + d->aq * d->back.c;
             textrx_nco_step(&d->back);
-            d->ai = d->aq = 0.0f; d->k = 0;
+            d->ai = d->ni; d->aq = d->nq; d->ni = d->nq = 0.0f; d->k = 0;
             if (++d->zn >= PSKRX_FFT) { d->zn = 0; d->zat = d->wr - PSKRX_FFT; d->work = 1; }
         }
         if (++d->tk >= 8u) { d->tk = 0; turn(d); }
