@@ -150,6 +150,9 @@ void CatDriver_DropPtt(void) { }
 bool CwGen_OverEnds(void) { return false; }
 uint8_t DigiModes_TxBufferHasData(void) { return 0; }
 bool DigiModes_TxBufferBack(void) { return false; }
+static uint32_t reader;      /* whose sender reads it, as the firmware's own mode set says */
+digi_buff_consumer_t DigiModes_Set_BufferConsumer(digi_buff_consumer_t c) { reader = (uint32_t)c; return c; }
+uint32_t DigiModes_TxBufferGetCurrentConsumer(void) { return reader; }
 /* no Bluetooth, no POWER key, no PTT line and no PTT key pressed here */
 int Pmr171Bt_PttActive(void);
 int Pmr171Bt_PttActive(void) { return 0; }
