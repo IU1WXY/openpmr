@@ -32,6 +32,15 @@ test('the app finds the parts of every message the radio joins, and they say wha
   assert.ok(found >= 80 && lost >= 20, found + ' messages, ' + lost + ' of them marked lost');
 });
 
+test('two frames that are not first ones, near each other in one slot, are kept as lost and never throw', () => {
+  const j = new J.Joiner(), list = (slot, lines) => ({ sub: 0, slot, flags: O.FT8_LAST, lines: lines.map(line) });
+  j.add(list(10, [['UETTI1++++++', 4, 1000, 0], ['VNvJ++++++++', 4, 1003, 0]]));
+  for (let s = 11; s < 16; s++) j.add(list(s, []));
+  const p = j.take({ sub: 0, slot: 10, hz: 1000 });
+  assert.deepEqual(p, ['...'], 'neither frame can be told to be its own');
+  assert.equal(j.open.length, 0);
+});
+
 // JS8Call's own frames and what it reads back (tools/js8/msg_ref.py)
 const CMD = { MSG: 9, 'MSG TO:': 10, QUERY: 11, 'QUERY CALL': 13, CMD: 24, INFO: 17, GRID: 15 };
 const checked = fs.readFileSync(path.join(__dirname, '../../firmware/test/data/js8_checked.txt'), 'utf8').trim().split('\n').map(l => l.split('|'));

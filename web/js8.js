@@ -170,7 +170,7 @@
         let o = first ? null : this.find(l);
         if (o === undefined) continue;
         if (!o) {
-          o = { sub: list.sub, slot: list.slot, from: l.hz, first, start: this.at, parts: [] };
+          o = { sub: list.sub, slot: list.slot, from: l.hz, first, start: this.at, undo: 0, parts: [] };
           const full = this.open.length >= JOINS && !(first && l.bits & I3.LAST);
           const out = !full ? null : this.open.filter(p => first || !p.named).sort((p, q) => p.last - q.last)[0];
           if (out) { if (!out.dim) out.parts.push('...'); this.end(out); } else if (full) continue;
