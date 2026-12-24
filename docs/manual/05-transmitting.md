@@ -196,12 +196,12 @@ New in test.13, built: the tuner's bypass and sides follow the stock's wanted po
 | Custom regions | later |
 | Power as steps 1 to 25 | works in part: seen on 40 m FM, and SSB by step on nine HF bands on a second test radio; steps aren't watts |
 | Power steps 26 to 30 | measured on 40 m and 20 m with a carrier; other bands and modes not tried on a radio <!-- TX --> |
-| Power in watts | coming (#66) |
-| Power meter scale | built; the radio's own meter still reads far low until you set it |
+| Power in watts | built, for bands whose power table you have filled in; not tried on a radio |
+| Power meter scale | built; the watts come from a curve measured on one PMR-171, within -5 to +6 % of an outside meter there from 1 W up, and yours may differ |
 | FM and CW on every HF ham band, 160 m to 10 m | works in part, 16 Dec 2026, by an outside meter; CW on 30 m and 15 m unclear |
 | AM, DIGI at full power | built, not measured |
 | VHF and UHF TX | not yet: refused with a reason, after the power meter work |
-| The radio's own tuner | built, not tried: relays driven, none seen to move on a radio |
+| The radio's own tuner | built; its relays have moved on one radio, into a load, and it hasn't matched an antenna yet |
 | The tune carrier | built |
 | Transmitting while hopping | not yet: refused |
 | A-CALL, FT8 CQ, PTT by RTS | built |

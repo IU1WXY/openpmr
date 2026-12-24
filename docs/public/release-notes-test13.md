@@ -66,7 +66,7 @@ Before your first key-up, turn on Low power, set a low step, and use a band your
 
 ### The radio's own tuner
 
-The tuner is off until you turn it on, and hasn't been tried on a radio.
+The tuner is off until you turn it on. Its relays have moved on one radio, into a 50 ohm load, and it hasn't matched an antenna yet.
 
 - Hold TUNE and it searches the way the stock firmware does, at a power step measured for the band. The relays move only while the radio isn't transmitting. Matches are saved.
 - With the tuner on, a transmission from the mic or the key that stays over SWR 2.0 starts a tune once you let go. You can change that SWR or turn it off. Transmissions started by a program, the app, a digital mode or the beacon never start a tune.
