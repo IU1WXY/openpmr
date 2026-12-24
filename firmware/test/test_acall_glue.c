@@ -38,15 +38,22 @@ volatile uint8_t pmr171_txpr_trip_last;
 static char sent[300];
 static int text_st;   /* the text sender in the key-up test: 1 a text to send, 2 TX asked */
 static unsigned sends, sent_target, clears;
+static int holds, on_air;   /* the sender has our text; its TX has come */
 int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
 {
     (void)port;
-    if (flags == OPROTO_TS_NOW) { memcpy(sent, text, len); sent[len] = 0; sent_target = target; sends++; text_st = 1; }
-    if (flags == OPROTO_TS_CLEAR) clears++;          /* the glue's unkey: the sender's queue emptied */
+    if (flags == OPROTO_TS_NOW) { memcpy(sent, text, len); sent[len] = 0; sent_target = target; sends++; text_st = 1; holds = 1; on_air = 0; }
+    if (flags == OPROTO_TS_CLEAR) { clears++; holds = 0; }          /* the glue's unkey: the sender's queue emptied */
     return 0;
 }
 void Pmr171CwText_Cancel(void) {}
-int Pmr171CwText_Busy(void) { return 0; }
+/* as the real one: from the send until its TX has come and gone, or it was cleared */
+int Pmr171CwText_Busy(void)
+{
+    if (ts.txrx_mode == TRX_MODE_TX) on_air = 1;
+    else if (on_air && !ts.ptt_req) on_air = holds = 0;
+    return holds;
+}
 static int drop;   /* the sender's tick saw TX go down under a send */
 int Pmr171CwText_TakeDrop(void) { const int d = drop; drop = 0; return d; }
 

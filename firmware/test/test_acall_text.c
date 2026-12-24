@@ -43,7 +43,8 @@ int Pmr171Oproto_MenuPort(void) { return -1; }
 static bool crypt;
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; return crypt; }
 static txp_result_t policy = TXP_OK;
-txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return policy; }
+static void (*in_send)(void);                 /* what happens in the middle of the glue's next send() */
+txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; if (in_send) { void (*a)(void) = in_send; in_send = NULL; a(); } return policy; }
 int32_t Pmr171UiKeys_XitHz(void) { return 0; }
 void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", "VE1XYZ FN84"); }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
@@ -162,7 +163,7 @@ static void fresh(void)
     ts.cw_keyer_speed = 25; ts.cw_keyer_mode = CW_KEYER_MODE_IAM_B;
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = ts.tx_stop_req = false;
     df.tune_new = 14070000u;
-    op_line = op_dit = op_prog = crypt = link_ctl = false; policy = TXP_OK; refuse = TXR_NONE;
+    op_line = op_dit = op_prog = crypt = link_ctl = false; policy = TXP_OK; refuse = TXR_NONE; in_send = NULL;
     takes = reads = on_scr = true;
     mod = M_OFF; mod_ms = 0; db_t = db_h;
     (void)Pmr171CwText_Poll(now_ms, &a);
@@ -282,6 +283,8 @@ static void a_drop(void) { tx_down(); }
 static void a_none(void) { }
 static void a_stall(void) { reads = false; }
 static void a_app_stop(void) { CHECK(Pmr171CwText_Send(1, md == ACL_CW ? 1 : md == ACL_RTTY ? 2 : 3, OPROTO_TS_CLEAR, (const uint8_t *)"", 0) == 0); }
+static void a_vox(void) { takes = true; RadioManagement_Request_TxOn(); }   /* TX from a source that counts no press: VOX, a USB keyboard's F1 */
+static void a_tap_in_send(void) { in_send = a_link_tap; }
 static void r_lock(void) { refuse = TXR_TX_LOCK; takes = true; }
 static void r_swr(void) { refuse = TXR_VSWR_HIGH; takes = true; }
 static void r_watt(void) { refuse = TXR_WATT_HIGH; takes = true; }
@@ -317,9 +320,11 @@ static const struct stop_row {
     { "the watt trip",                 a_watt,       2u, CD, 20,   E(ACL_E_TRIP), RX, TXR_WATT_HIGH },
     { "the TX timer",                  a_tot,        2u, CD, 20,   E(ACL_E_TXTIMER), RX, TXR_TOT },
     { "TX dropped, no reason given",   a_drop,       2u, CD, 20,   E(ACL_E_DROP), RX, TXR_NONE },
-    { "TX asked, never taken",         a_none,       1u, D,  2000, E(ACL_E_DROP), RX, TXR_NONE },
+    { "TX asked, never taken",         a_none,       1u, CD, 2000, E(ACL_E_DROP), RX, TXR_NONE },
     { "the modulator stalled",         a_stall,      2u, D,  3500, E(ACL_E_DROP), RX, TXR_NONE },
-    { "an app's Stop",                 a_app_stop,   3u, D,  20,   E(ACL_E_DROP), RX, TXR_NONE },
+    { "an app's Stop",                 a_app_stop,   P4, CD, 20,   E(ACL_E_DROP), RX, TXR_NONE },
+    { "TX by VOX or a USB keyboard",   a_vox,        4u, CD, 20,   E(ACL_E_PTT), ANY, TXR_NONE },
+    { "a tap inside the next send",    a_tap_in_send, 4u, CD, 2100, PRESSED | E(ACL_E_DROP), ANY, TXR_NONE },
     { "refused: TX lock",              r_lock,       5u, CD, 2100, E(ACL_E_TRIP), RX, TXR_TX_LOCK },
     { "refused: the SWR latch",        r_swr,        5u, CD, 2100, E(ACL_E_TRIP), RX, TXR_VSWR_HIGH },
     { "refused: the watt latch",       r_watt,       5u, CD, 2100, E(ACL_E_TRIP), RX, TXR_WATT_HIGH },

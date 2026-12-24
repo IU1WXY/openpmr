@@ -142,6 +142,7 @@ static int band_now(void)
 static void unkey(void)
 {
 #ifndef PMR171_RX_ONLY
+    if (!Pmr171CwText_Busy()) return;   /* nothing of ours goes out: the keyer's elements are the operator's now */
     Pmr171CwText_Cancel();
     static const uint8_t none = 0;
     (void)Pmr171CwText_Send(-1, sent_to, OPROTO_TS_CLEAR, &none, 0);

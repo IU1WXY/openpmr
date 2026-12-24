@@ -136,6 +136,8 @@ int Pmr171CwText_TakeDrop(void)
 
 int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
 {
+    if (port >= 0 && flags == OPROTO_TS_CLEAR && len == 0)
+        any_drop = 1;                /* an app's Stop ends A-CALL's run too, between two calls as well */
     if (target == 4)
         return Pmr171Olivia_Send(port, flags, text, len);   /* Olivia, Contestia: pmr171_olivia_glue.c */
     if (target == 2 || target == 3)
@@ -249,6 +251,7 @@ static int ct_poll(uint32_t now, struct oproto_msg *a)
         if (stop) {
             ct_cancel(!op);
             bc_on = 0;
+            any_drop = 1;            /* A-CALL's run ends, a TX that never came included */
         } else if (ct_app && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) {   /* Crypt came on: held or going out */
             ct_end(true, !DigiModes_TxBufferHasData() && !CwGen_SenderBusy());   /* a keyer memory's text isn't ours */
         } else if (ct_state == CT_IDLE && !ct_held) {
