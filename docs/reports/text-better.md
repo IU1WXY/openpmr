@@ -11,5 +11,13 @@ Brief `cw-psk-fix`, 24 Dec 2026; the gaps are measured in `decoder-compare-text.
 - The radio's recording (10 minutes at 7.030 MHz, USB): the blanker does not trip on signals there (2 times, 3 ms at the longest), before or now, so the radio's AGC hid the fault for that band and evening. Started on a silent first sample, the old decoder stayed blanked for the whole 10 minutes; the new one for 104 ms. Whether the radio's own audio starts silent is not known.
 - Cost: 20 bytes of RAM, nothing a sample unless blanking (then 6 multiply-adds).
 
+## 2. RTTY (done)
+- Each tone is summed over exactly one bit; the characters are placed by the best path through the whole signal, not start bit by start bit; the squelch averages longer and shuts lower, and each character is judged by its own bits too.
+- 50 / 90 % right on the comparison's audio: -8.1 / -4.6 dB before, about -11.1 / -7.7 now; fldigi (squelch off) -10.5 / -6.8.
+
+## 3. NAVTEX (done)
+- One-bit sums, a slow bit clock, both copies' strengths added, and one lock for the bit phase and the copies' order.
+- On this job's own bench, share right at -10, -9, -8, -7 dB: .007 .039 .131 .760 before; .680 .826 .965 .989 now. fldigi's 50 % is at -7.8 dB. Fading, -2, 2, 6 dB: .511 .786 .981 before; .938 .987 .993 now.
+
 ## Next
-RTTY, then NAVTEX, then PSK31. Benches: `~/Work/decoder-refs/jobs-text-better` (`t.sh TREE NAME`, then `bin/tb-NAME MODE SNRS`).
+PSK31 (in work: a search of the squared signal, a slow loop, best-path varicode). Benches: `~/Work/decoder-refs/jobs-text-better` (`t.sh TREE NAME`, then `bin/tb-NAME MODE SNRS`).
