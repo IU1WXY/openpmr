@@ -78,6 +78,7 @@ int Pmr171SwrSweep_Scan(void) { return sweep_scan; }
 int Pmr171SwrSweep_Raised(void) { return sweep_scan > 1; }   /* 2: keyed over the lowest step */
 void Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int Pmr171Tuner_SwrHeld(void) { return tuner_held; }
+int Pmr171Tuner_OutCarrier(void) { return 0; }
 void Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int Pmr171Tuner_TrimApplies(int keyed) { (void)keyed; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }

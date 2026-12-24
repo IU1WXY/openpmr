@@ -241,6 +241,18 @@ softi2c_status_t softi2c_write(const softi2c_bus_t *b, uint8_t addr7, const uint
 
 /* ---- helpers ---- */
 static uint32_t now_ms;
+#ifndef TUNEOFF
+uint32_t HAL_GetTick(void) { return now_ms; }
+#endif
+static uint32_t drive_at;                  /* tune-outside: the drive's start; the TX pins and the bias put low; the table; the key */
+static unsigned pins_low, bias_low;
+static uint16_t out_table[31];
+static int tune_down;
+uint32_t Pmr171TxProtect_DriveMs(void) { return drive_at; }
+void Pmr171TxSwitch_PinsLow(void) { pins_low++; }
+void Board_SetPaBiasValue(uint16_t v) { bias_low += v == 0u; }
+uint16_t Pmr171EepromCal_StepDw(uint32_t f, uint8_t st) { (void)f; return st < 31u ? out_table[st] : 0u; }
+int Pmr171Keys_TuneHeld(void) { return tune_down; }
 static void tick(void) { now_ms += 10u; (void)Pmr171Tuner_Tick(now_ms); }
 static void feed(float swr) { const float r = (swr - 1.0f) / (swr + 1.0f); Pmr171Tuner_Reading(1.0f, r * r); }
 static void run(void)   /* a tune to its end: SWR 3 in bypass, 1.2 on any other relays; then the unkey's ticks */
@@ -461,8 +473,117 @@ static void t_link(void)
     reset(0);
 }
 
+#ifndef TUNEOFF
+/* ---- tune-outside: a held TUNE as the carrier for an outside tuner ---- */
+#define OCHECK(c, ...) do { char m_[160]; snprintf(m_, sizeof m_, __VA_ARGS__); CHECK(c, m_); } while (0)
+static const char *said;
+static void o_pass(float swr)   /* one 10 ms tick, a reading before it (0 none); each ms SysTick's */
+{
+    for (int i = 0; i < 10; i++) { now_ms++; Pmr171Tuner_OutTick1ms(); }
+    if (swr > 0.0f && ts.txrx_mode == TRX_MODE_TX) feed(swr);
+    const char *t = Pmr171Tuner_Tick(now_ms);
+    if (t) said = t;
+}
+static int o_up(void) { return ts.txrx_mode == TRX_MODE_TX && ts.tune; }
+static void o_idle(void)
+{
+    reset(0);
+    pmr171_tuner_on = 0; pmr171_tune_hold = 1; pmr171_watt_w = 20; step_kept = 25; pmr171_low_power = 1; watts_on = 0; watts_max = 0;
+    ts.vswr_protection_threshold = 3; spur_row = 1; refuse_every = 0; refuse_n = 0;
+    memset(out_table, 0, sizeof out_table);
+    out_table[10] = 25; out_table[12] = 42; out_table[13] = 55; out_table[14] = 70; out_table[20] = 150;
+    tune_down = 0; said = NULL;
+    for (int i = 0; i < 300; i++) o_pass(0.0f);
+    keyups = 0; pins_low = bias_low = 0; said = NULL;
+}
+static void o_hold(void) { tune_down = 1; drive_at = now_ms; said = Pmr171Tuner_Key(PMR171_TUNE_KEY_HELD); }
+static unsigned keyed_ms(float swr)   /* until it ends, 10 s at most */
+{
+    for (int i = 0; i < 50 && !o_up(); i++) { drive_at = now_ms + 10u; o_pass(0.0f); }
+    unsigned ms = 0;
+    while (o_up() && ms < 10000u) { o_pass(swr); ms += 10u; }
+    return ms;
+}
+static void t_outside(void)
+{
+    const uint16_t gap[31] = { [10] = 20, [12] = 60 }, over[31] = { [10] = 20, [11] = 60 };
+    OCHECK(tun_out_step(gap, 30, 20) == 10u && tun_out_step(over, 30, 20) == 11u, "at most one step over the last one not over 5 W");
+    o_idle(); o_hold();
+    OCHECK(strcmp(said, "Tune carrier: let go to stop") == 0 && !o_up() && Pmr171Tuner_Busy(), "held: taken, keyed by the tick");
+    for (int i = 0; i < 50 && !o_up(); i++) { drive_at = now_ms + 10u; o_pass(0.0f); }
+    OCHECK(o_up() && ts.dmod_mode == DEMOD_CW && out_step_n == 13 && ts.tune_power_level == PMR171_POWER_STEPS - 13 && Pmr171Tuner_OutCarrier(), "CW at step 13, 5.5 W: level %u", ts.tune_power_level);
+    unsigned ms = 0;
+    while (o_up() && ms < 10000u) { o_pass(ms < 1000u ? 6.0f : 1.4f); ms += 10u; }
+    OCHECK(ms == 3000u && keyups == 1u, "3 s, once: %u ms, %u key-ups", ms, keyups);
+    OCHECK(said && strcmp(said, "Tune 6 W: SWR 1.4") == 0, "the end's line: %s", said ? said : "none");
+    OCHECK(!Pmr171Tuner_OutCarrier() && ts.dmod_mode != DEMOD_CW, "the user's mode back");
+    for (int i = 0; i < 1000; i++) { o_pass(0.0f); (void)Pmr171Tuner_Key(PMR171_TUNE_KEY_HELD); }
+    OCHECK(keyups == 1u, "TUNE still held: no other, %u key-ups", keyups);
+    tune_down = 0; o_pass(0.0f); o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 2u, "let go and held again: another");
+    tune_down = 0; for (int i = 0; i < 190; i++) o_pass(0.0f);
+    o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 2u, "under 2 s after one: none");
+    tune_down = 0; for (int i = 0; i < 12; i++) o_pass(0.0f);
+    o_hold(); (void)keyed_ms(6.0f);
+    OCHECK(keyups == 3u && strcmp(said, "SWR 6.0: no match, hold TUNE again") == 0, "2 s after: another, no match: %s", said);
+    /* let go */
+    o_idle(); o_hold(); for (int i = 0; i < 20; i++) { drive_at = o_up() ? drive_at : now_ms + 10u; o_pass(2.0f); }
+    OCHECK(o_up(), "keyed"); tune_down = 0; o_pass(2.0f);
+    OCHECK(!o_up(), "TUNE let go: off in the same tick");
+    o_idle(); o_hold(); tune_down = 0; for (int i = 0; i < 50; i++) o_pass(0.0f);
+    OCHECK(keyups == 0u, "let go before the key-up: none");
+    /* the main loop held up: SysTick's cut at 3 s */
+    o_idle(); o_hold(); for (int i = 0; i < 50 && !o_up(); i++) { drive_at = now_ms + 10u; o_pass(0.0f); }
+    while (now_ms - drive_at < 2999u) { now_ms++; Pmr171Tuner_OutTick1ms(); }
+    OCHECK(pins_low == 0u, "SysTick: nothing before 3 s");
+    now_ms++; Pmr171Tuner_OutTick1ms();
+    OCHECK(pins_low == 1u && bias_low == 1u && o_up(), "SysTick: the pins and the bias low at 3 s, no main loop pass");
+    o_pass(0.0f); const unsigned n = pins_low; o_pass(0.0f); o_pass(0.0f);
+    OCHECK(!o_up() && pins_low <= n + 10u && !out_cut, "the main loop unkeys, the watch ends");
+    /* the step: the user's power, Watt protection, no table */
+    o_idle(); step_kept = 10; o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 1u && out_step_n == 10u, "the user's step 10 is the cap: %u", out_step_n);
+    o_idle(); pmr171_watt_w = 5; o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 1u && out_step_n == 12u, "Watt protection 5 W: step 12, not 13: %u", out_step_n);
+    o_idle(); pmr171_watt_w = 2; o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 0u && said && strstr(said, "Watt protection"), "2 W: no step fits, none sent: %s", said ? said : "none");
+    o_idle(); memset(out_table, 0, sizeof out_table); o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 1u && out_step_n == tun_tune_step(tn.lay, tx_hz()), "no table: the band's tune step, %u", out_step_n);
+    /* what refuses or ends it */
+    o_idle(); refuse_every = 1; o_hold(); (void)keyed_ms(1.4f); refuse_every = 0;
+    OCHECK(keyups == 0u, "TX lock or the TX range: none");
+    o_idle(); refuse_n = 1; o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 0u && !Pmr171Tuner_Busy() && ts.dmod_mode != DEMOD_CW, "a refused key-up: no second try, the mode back");
+    o_idle(); o_hold(); for (int i = 0; i < 20; i++) o_pass(2.0f);
+    ts.tune = RadioManagement_Tune(false); o_pass(0.0f);   /* as txprotect's trip */
+    for (int i = 0; i < 400; i++) o_pass(0.0f);
+    OCHECK(keyups == 1u && !Pmr171Tuner_Busy(), "a trip ends it, nothing keys again");
+    o_idle(); o_hold(); for (int i = 0; i < 20; i++) o_pass(2.0f);
+    OCHECK(o_up(), "keyed"); (void)Pmr171Tuner_Key(0); o_pass(2.0f);
+    OCHECK(!o_up() && !pmr171_tuner_on, "a short press stops it, the tuner stays off");
+    /* the row, the tuner on, CAT: as before */
+    o_idle(); pmr171_tune_hold = 0; o_hold(); OCHECK(out_st == OUT_IDLE && start_req, "Radio's tuner: the tuner's own tune");
+    o_idle(); pmr171_tuner_on = 1; o_hold(); OCHECK(out_st == OUT_IDLE && start_req, "the radio's tuner on: its own tune");
+    o_idle(); (void)Pmr171Tuner_Key(1); OCHECK(out_st == OUT_IDLE && start_req, "CAT's long tune: the radio's tuner");
+    /* the link: a start, its stop, its own port */
+    o_idle(); OCHECK(Pmr171Tuner_LinkStart(0) == 0 && out_st == OUT_ASKED, "a link's start");
+    drive_at = now_ms; const unsigned lm = keyed_ms(1.4f);
+    OCHECK(keyups == 1u && lm <= 3000u && lm > 2900u, "a link's carrier: 3 s too, %u ms", lm);
+    OCHECK(Pmr171Tuner_LinkStart(0) == TUNE_BUSY(OPROTO_TUNE_BUSY_APPLY), "and 2 s before another");
+    o_idle(); (void)Pmr171Tuner_LinkStart(0); drive_at = now_ms; for (int i = 0; i < 20; i++) o_pass(2.0f);
+    OCHECK(o_up() && Pmr171Tuner_Stop(1) == 0 && Pmr171Tuner_Stop(0) == 1, "stopped by its own port"); o_pass(2.0f);
+    OCHECK(!o_up(), "a link's stop: off in the next tick");
+    o_idle(); refuse_every = 1; OCHECK(Pmr171Tuner_LinkStart(0) != 0 && out_st == OUT_IDLE, "TX lock: a link's start refused"); refuse_every = 0;
+    o_idle(); pmr171_tune_hold = 0; pmr171_watt_w = 50; step_kept = 0; pmr171_low_power = 0; reset(0);
+}
+#endif
+
 int main(void)
 {
+#ifndef TUNEOFF
+    t_outside();
+#endif
     t_link();
     CHECK(rfp_board_known(&pmr171_board) && Pmr171Tuner_Present(), "a PMR-171 with its tuner");
     const uint8_t b40 = tun_band(7100000u), b20 = tun_band(14200000u);

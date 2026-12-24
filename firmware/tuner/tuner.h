@@ -259,6 +259,16 @@ uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
 uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-power: the tune's power step, 1 without data */
+/* tune-outside: the carrier an outside tuner matches on (the owner, 24 Dec 2026, Q148). dw[s] is step s's power, 0.1 W,
+ * by the radio's own table (0 not measured), s 1 to top. The step nearest 5 W, at most one step over the last one that is
+ * not over 5 W, never one over watt_w; 0: none measured fits. */
+#define TUN_OUT_DW      50u
+#define TUN_OUT_MS      3000u    /* the carrier, at most (TXPR_OUT_HOLD_MS) */
+#define TUN_OUT_GAP_MS  2000u    /* before another */
+uint8_t      tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w);
+/* the end's line: the carrier's power, 0.1 W (0: not known, the step is said), the last SWR x 100 (0 none read), and the
+ * highest SWR taken as a match */
+const char  *tun_out_text(char *buf, size_t n, uint16_t dw, uint8_t step, uint16_t swr_x100, uint16_t good_x100);
 _Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix-133-tune: a measured step for hz's band */
 /* tuner-floor: the lowest power step the tuner can work with at hz: tune_step, the one table (a band's reading goes
  * there, with tune_dw's). 0, no floor: not measured, another board variant or power range than the one read, or (fix-364)

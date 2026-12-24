@@ -125,6 +125,41 @@ uint8_t tun_tune_step(const tun_layout_t *lay, uint32_t hz)
     return lay && b < TUN_BANDS && lay->tune_step[b] ? lay->tune_step[b] : 1u;
 }
 
+uint8_t tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w)
+{
+    uint8_t under = 0, best = 0;
+    for (uint8_t s = 1; s <= top; s++)
+        if (dw[s] != 0u && dw[s] <= TUN_OUT_DW)
+            under = s;
+    for (uint8_t s = 1; s <= top && s <= under + 1u; s++) {
+        if (dw[s] == 0u || dw[s] > watt_w * 10u)
+            continue;
+        const unsigned off = dw[s] > TUN_OUT_DW ? dw[s] - TUN_OUT_DW : TUN_OUT_DW - dw[s];
+        const unsigned was = !best ? 0xFFFFu : dw[best] > TUN_OUT_DW ? dw[best] - TUN_OUT_DW : TUN_OUT_DW - dw[best];
+        if (off < was)
+            best = s;
+    }
+    return best;
+}
+
+const char *tun_out_text(char *buf, size_t n, uint16_t dw, uint8_t step, uint16_t swr_x100, uint16_t good_x100)
+{
+    char at[20];
+    if (dw >= 10u) snprintf(at, sizeof at, "Tune %u W", (unsigned)((dw + 5u) / 10u));
+    else if (dw)   snprintf(at, sizeof at, "Tune 0.%u W", (unsigned)dw);
+    else if (step) snprintf(at, sizeof at, "Tune step %u", (unsigned)step);
+    else           snprintf(at, sizeof at, "Tune");
+    if (swr_x100 == 0u)
+        snprintf(buf, n, "%s: SWR not read", at);
+    else if (swr_x100 > 1000u)
+        snprintf(buf, n, "SWR over 10: no match, hold TUNE again");
+    else if (swr_x100 > good_x100)
+        snprintf(buf, n, "SWR %u.%u: no match, hold TUNE again", swr_x100 / 100u, swr_x100 / 10u % 10u);
+    else
+        snprintf(buf, n, "%s: SWR %u.%u", at, swr_x100 / 100u, swr_x100 / 10u % 10u);
+    return buf;
+}
+
 _Bool tun_tune_step_known(const tun_layout_t *lay, uint32_t hz)
 {
     const uint8_t b = tun_band(hz);
