@@ -1279,3 +1279,33 @@ fn sound_that_goes_on_for_nobody_is_stopped_again_once_a_second() {
     assert_eq!(asked(&radio)[n..], [0, 1]);
     assert_eq!((told(&page), page.count(t::SUBSCRIBED) - before), (Some((5, 50)), 1));
 }
+
+#[test]
+fn the_answer_to_the_hubs_own_stop_is_no_pause_to_a_page_that_has_just_pressed_play() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let guest = Got::attach(&hub, Role::Remote);
+    guest.send(&hub, t::CONTROL, 1, &[1]);
+    guest.send(&hub, t::SUBSCRIBE, 2, HEAR);
+    radio.serve(&hub);
+    hub.detach(guest.id);                       // the hub's own stop goes out,
+    page.send(&hub, t::SUBSCRIBE, 3, HEAR);     // and the page's start before the radio has answered it
+    radio.serve(&hub);
+    assert_eq!(asked(&radio), vec![1, 0, 1]);
+    assert_eq!((page.count(t::SUBSCRIBED), told(&page)), (1, Some((3, 50))));
+}
+
+#[test]
+fn a_start_the_radio_answers_with_rate_0_leaves_no_listener() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    page.send(&hub, t::SUBSCRIBE, 1, HEAR);
+    let seq = Decoder::default().feed(&std::mem::take(&mut *lock(&radio.q)), Instant::now())[0].seq;
+    hub.from_radio(&frame(t::SUBSCRIBED, seq, &[STREAM_AUDIO, 0, 0, 0]));
+    assert_eq!(told(&page), Some((1, 0)));
+    sound(&hub);
+    assert_eq!(page.count(t::AUDIO), 0, "it does not listen");
+    lock(&radio.q).clear();
+    // Its next start is a new one, and its going has nothing to stop.
+    page.send(&hub, t::SUBSCRIBE, 2, HEAR);
+    radio.serve(&hub);
+    assert_eq!((asked(&radio), told(&page)), (vec![1], Some((2, 50))));
+}
