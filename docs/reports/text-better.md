@@ -12,7 +12,7 @@ Brief `cw-psk-fix`, 24 Dec 2026; the gaps are measured in `decoder-compare-text.
 - Cost: 20 bytes of RAM, nothing a sample unless blanking (then 6 multiply-adds).
 
 ## The other three: before, now, fldigi
-50 % / 90 % of characters right, dB. fldigi's are the comparison report's, taken with other text and noise, so good to about 0.5 dB beside ours; it was not run again.
+50 % / 90 % of characters right, dB. fldigi's are the comparison report's, taken with other text and noise, so good to about 0.5 dB beside ours. They may also be too low: see "Against fldigi on the same files".
 
 | mode | before | now | fldigi, squelch off | fldigi as installed |
 |---|---|---|---|---|
@@ -67,7 +67,22 @@ Longest audio block, instructions, counted as the review did; times are for the 
 - NaN, infinity or a sample of 1e7 or more counts as silence in all three. A second of noise at 1e9 and then 5 s of normal noise: RTTY misses the first 2 characters, then reads.
 - Before a transmission the waiting characters are printed at once, as master's decoders had printed them by then. When the mode is left instead they still wait, as the review found: not changed.
 - Tests, each seen failing first: 24 cells of ends for each mode, 5 bad samples for each decoder (3 of NAVTEX's 5 failed), the print before TX, and one for each of the review's four mutations, all caught now.
-- Owed: fldigi on the same files, `bash ~/.cache/tmp/review-text-better/cells.sh` (a merge check ran all through this job), then its figures into the table above.
+
+## Against fldigi on the same files (brief `text-cmp-fldigi`): not finished
+- No figure of fldigi's yet. The driver (`fld.py`) stopped listening before fldigi's window had printed everything: on a busy computer the same RTTY file gave 238 characters once and 317 the next eight times, the 238 being the start of the 317. The comparison report's figures came through the same driver; whether they lost text is not known.
+- The driver now waits for the window. The run first plays one file twelve times and stops if the lengths differ by more than 2.
+- **The loss in deep fading grows with the over's length.** Same fading as the 2 to 4 points above, which come out again to the digit; computer only, our decoders only. New minus before has a standard error of .004 to .007:
+
+| PSK31, deep fading | dB | old | before | now | extras as errors: old | before | now |
+|---|---|---|---|---|---|---|---|
+| 80 characters an over, 40 overs | -4 | .251 | .657 | .604 | .245 | .570 | .569 |
+| | -2 | .394 | .720 | .676 | .388 | .632 | .637 |
+| 160 characters an over, 36 overs | -4 | .273 | .673 | .567 | .271 | .613 | .545 |
+| | -2 | .397 | .740 | .651 | .395 | .680 | .626 |
+
+So a long over loses 9 to 11 points of its text (5 to 7 with extra characters counted as errors), not 2 to 4. It is the length: one sentence sent twice loses 8 to 9, mixed text of 75 characters 5.
+
+Next: `~/.cache/tmp/text-cmp-fldigi/all.sh` runs by itself between merge checks (`all.log`; it gives up after 6 hours a step). When `all.log` ends in "figures in result.txt", put `result.txt` here: the two SNRs a mode in place of the fldigi columns above, fldigi's column in this table, and the text after an over. If it ends in "exit 5", fldigi still prints the same file differently: no figures.
 
 ## Tests
 Cases added that fail on the old decoders: strong CW, CW after silence, RTTY at -7 and -9 dB (.73 .24 before, .92 .76 now), NAVTEX at -8 dB in 3 kHz (.39, .92) and on 10 minutes of noise, PSK31 at -11 dB on frequency and 45 Hz off (.26 .02, .87 .82). RTTY and PSK31 after silence are guards. `test_textrx`, `test_navtex`, `test_decrx` and `test_dsc` pass; the ARM syntax check finds 0 errors on both branches. No firmware was built.
