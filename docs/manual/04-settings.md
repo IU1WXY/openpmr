@@ -161,7 +161,7 @@ USB to the PC (receive audio, the default, or I/Q for SDR), RS-232 CAT (off, sto
 
 USB control: "Allow" by default on USB only. Bluetooth and other links still ask. "Ask on the radio" brings the question back.
 
-A TX power calibration set from a computer over CAT (the stock commands 0x55 to 0x64, TX power table 0x56) lasts only until the radio is powered off. The stock firmware saves it; OpenPMR does not, so a program can't change your saved power calibration. Set it in the power menu to keep it.
+A TX power calibration set from a computer over CAT (the stock commands 0x55 to 0x64, TX power table 0x56) lasts only until the radio is powered off. The stock firmware saves it; OpenPMR does not, so a program can't change your saved power calibration. Set it in the power menu to keep it. The same goes for the dBm, voltmeter and frequency calibrations (0x61 to 0x63).
 
 An FT-817 program with USB control can change settings, but not a calibration (voltmeter, low voltage, dBm, clock, IQ), the RX filter model, Model check, the FT8 TX watchdog, or anything on the Transmit, Links and A-CALL pages. The radio refuses the write, and the screen says so the first time after power-on. Set these on the radio.
 
