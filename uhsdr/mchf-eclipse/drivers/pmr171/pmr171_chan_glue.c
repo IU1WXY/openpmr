@@ -13,6 +13,7 @@
  */
 #include "uhsdr_board.h"     /* first: UHSDR's own bool, as every other unit sees ts */
 #include "uhsdr_flash.h"
+#include "config_storage.h"  /* NB_OF_VAR */
 #include "pmr171_chan_glue.h"
 #include "channel_manager.h"
 #include "chanstore.h"
@@ -184,9 +185,7 @@ static void chan_look(void)
     no_keys_done();
 }
 
-#ifdef NB_OF_VAR
 _Static_assert(NB_OF_VAR <= CHS2_SETTINGS, "a settings id past the store's table would not be moved in or kept");
-#endif
 /* once: the settings page, its keys and CHS1 (or the stock's channels) move in */
 static void chan_move(void)
 {
