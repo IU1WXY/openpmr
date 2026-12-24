@@ -21,6 +21,8 @@ uint32_t stub_get_primask(void) { return stub_primask; }
 static uint32_t now_ms;
 uint32_t HAL_GetTick(void) { return now_ms; }
 bool Board_PttDahLinePressed(void) { return false; }
+bool Board_DitLinePressed(void) { return false; }
+uint32_t Pmr171Ptt_Presses(void) { return 0; }
 static txp_result_t policy = TXP_OK;
 static uint32_t policy_hz;   /* the frequency the last check saw (dead-keys: dial plus XIT) */
 static int32_t xit_hz;

@@ -41,6 +41,7 @@ t9_t pmr171_t9_entry;   /* the JS8 screen's too (pmr171_js8_ui.c): never on the 
 #define ed pmr171_t9_entry
 static int8_t ed_slot = -1;
 static volatile uint8_t ptt_stop;        /* the operator's PTT, from its interrupt: the calls end at the next poll */
+static uint32_t presses;                 /* Pmr171Ptt_Presses at the run's start: a press since ends it, a tap between two polls too */
 static uint16_t ed_seen;
 _Static_assert((int)T9_KNEXT == (int)UA_T9_NEXT && (int)T9_KACCEPT == (int)UA_T9_ACCEPT && (int)T9_KDEL == (int)UA_T9_DEL
                && (int)T9_KMODE == (int)UA_T9_MODE && (int)T9_KPHRASE == (int)UA_T9_PHRASE, "uiapps' A-CALL entry codes are t9's keys");
@@ -254,6 +255,7 @@ int Pmr171Acall_Ui(int code, unsigned row)
             return 0;
         }
         ptt_stop = 0;
+        presses = Pmr171Ptt_Presses();
         const enum acl_end e = acl_start(&run, &cfg, (unsigned)(code - 0x10), &fl);
         if (e != ACL_E_NONE) return 0;   /* the state line says why */
         at_mode = ts.dmod_mode;
@@ -300,6 +302,8 @@ int Pmr171Acall_Poll(int on_screen)
         const int dropped = 0;
 #endif
         const int tx = ts.txrx_mode == TRX_MODE_TX || ts.ptt_req;
+        /* the operator's PTT, key or paddle, or a program's PTT: they own TX now, and no call follows */
+        const int pressed = ptt_stop || Pmr171Ptt_Presses() != presses || Board_PttDahLinePressed() || Board_DitLinePressed();
         if (!on_screen) stop(ACL_E_LEAVE);
         else if (pmr171_txpr_trip_count != trip_at || pmr171_txr_count != txr_at) {   /* a protection or the TX timer took TX down, or a key-up was refused */
             const txr_reason_t why = pmr171_txpr_trip_count != trip_at ? txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last)
@@ -307,8 +311,8 @@ int Pmr171Acall_Poll(int on_screen)
             stop(why == TXR_TOT ? ACL_E_TXTIMER : ACL_E_TRIP);
             note = txr_text(why);
         }
-        else if (dropped && !ptt_stop) stop(ACL_E_DROP);
-        else if (ptt_stop || Board_PttDahLinePressed() || (run.phase == ACL_P_WAIT && tx)) stop(ACL_E_PTT);
+        else if (dropped && !pressed) stop(ACL_E_DROP);
+        else if (pressed || (run.phase == ACL_P_WAIT && tx)) stop(ACL_E_PTT);
         else if (ts.dmod_mode != at_mode || ts.digital_mode != at_dig) stop(ACL_E_MODE);
         else if (band_now() != at_band) stop(ACL_E_BAND);
         else {
