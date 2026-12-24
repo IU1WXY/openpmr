@@ -667,8 +667,9 @@ static uint8_t pmr171_pwr_range;
 
 /* Ids 5, 6 and 7 are UHSDR's dBm, voltmeter and frequency calibration
  * (docs/reports/cat-cal-fields.md): read and set as the SET page's System rows
- * do, with their clamps, side effects and TX check. The rest have no UHSDR field
- * yet: kept per band in RAM, read back, used by nothing and never saved. */
+ * do, with their clamps, side effects and TX check, but only until power-off
+ * (pmr171_cal_hold). The rest have no UHSDR field yet: kept per band in RAM, read
+ * back, used by nothing and never saved. */
 static int16_t pmr171_cal_ram[11][MAX_BAND_NUM];
 
 static unsigned cal_row(uint8_t id)
@@ -676,13 +677,21 @@ static unsigned cal_row(uint8_t id)
     return id == 5 ? ST_R_DBM_CAL : id == 6 ? ST_R_VOLT_CAL : id == 7 ? ST_R_FREQ_CAL : ST_ROWS;
 }
 
-/* cat-cal-ram: id 1's pwr_adj cells as set over CAT; a save writes what the store had (the owner,
+/* cat-cal-ram: id 1's pwr_adj cells and ids 5-7's fields as set over CAT; a save writes what the store had (the owner,
  * 22 Dec 2026: a CAT calibration change lasts only until power-off). */
 static cal_hold pmr171_cal_hold;
-_Static_assert(sizeof(ts.pwr_adj) <= CAL_HOLD_MAX, "cal_hold: every pwr_adj cell fits");
+_Static_assert(sizeof(ts.pwr_adj) + 3u <= CAL_HOLD_MAX, "cal_hold: every pwr_adj cell and ids 5-7 fit");
+_Static_assert(sizeof ts.dbm_constant == 4u && sizeof ts.voltmeter_calibrate == 4u && sizeof ts.freq_cal == 4u, "cal_hold: 32-bit cells");
 
 void Pmr171Cat_CalSaveView(int saving) { cal_hold_view(&pmr171_cal_hold, saving != 0); }
-void Pmr171Cat_CalDrop(volatile uint8_t *cell) { cal_hold_drop(&pmr171_cal_hold, cell); }
+void Pmr171Cat_CalDrop(const volatile void *cell) { cal_hold_drop(&pmr171_cal_hold, cell); }
+uint16_t Pmr171Cat_VoltCalSaved(void) { return (uint16_t)cal_hold_saved(&pmr171_cal_hold, &ts.voltmeter_calibrate); }
+
+static volatile void *cal_cell(uint8_t id)
+{
+    return id == 5 ? (volatile void *)&ts.dbm_constant : id == 6 ? (volatile void *)&ts.voltmeter_calibrate
+                                                                 : (volatile void *)&ts.freq_cal;
+}
 
 static uint32_t cal_band(void)
 {
@@ -701,7 +710,7 @@ static int32_t glue_cal_get(uint8_t id)
     return id < 11 ? pmr171_cal_ram[id][cal_band()] : 0;
 }
 
-/* RAM only, clamped as UHSDR's calibration menu clamps: id 1 through pmr171_cal_hold, so the
+/* RAM only, clamped as UHSDR's calibration menu clamps: ids 1 and 5-7 through pmr171_cal_hold, so the
  * save (ui_configuration.c) writes the stored value and the radio uses this one until power-off. */
 static void glue_cal_set(uint8_t id, int32_t v)
 {
@@ -715,7 +724,10 @@ static void glue_cal_set(uint8_t id, int32_t v)
         return;
     }
     if (cal_row(id) < ST_ROWS) {   /* refused in TX (frequency cal is a TX row) */
-        (void)Pmr171UiApps_RowSetLink(cal_row(id), v);   /* keeps the page's own message */
+        volatile void *cell = cal_cell(id);
+        const int32_t saved = cal_hold_saved(&pmr171_cal_hold, cell);   /* the row's set lets go of the hold */
+        if (Pmr171UiApps_RowSetLink(cal_row(id), v) == 0)   /* keeps the page's own message */
+            (void)cal_hold_keep32(&pmr171_cal_hold, cell, saved);
         return;
     }
     if (id < 11) {

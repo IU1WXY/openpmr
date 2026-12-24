@@ -27,6 +27,7 @@ static void put(char c) { if (ln < sizeof lg - 1) { lg[ln++] = c; lg[ln] = 0; } 
 #define __IO volatile
 static struct { uint8_t txrx_mode, cat_band_index; bool ptt_req; uint32_t low_power_config; } ts;
 static struct { uint32_t voltage; } pwmt;
+static uint32_t Pmr171Meters_Supply10mv(void) { return pwmt.voltage; }
 static uint8_t pmr171_rfpath_model = 6;
 static uint32_t now, sram2;
 #define SRAM2_BASE (&sram2)

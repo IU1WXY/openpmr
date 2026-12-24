@@ -5,6 +5,9 @@
 #include "adc.h"
 #include "ui_driver.h"
 #include "radio_management.h"
+#ifdef PMR171_CAT
+#include "pmr171_cat_glue.h"   /* before the headers that take in <stdbool.h> (the bool order check) */
+#endif
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_meters_glue.h"
 #include "pmr171_txprotect_glue.h"
@@ -62,19 +65,36 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
     return v == METERS_READ_FAILED ? 0u : v;   /* 0 on a failed conversion, as before (the keys' reads) */
 }
 
+/* cat-cal-fields: the supply the TX protection checks takes the saved calibration, never one a program set over CAT */
+static uint16_t volt_cal_saved(void)
+{
+#ifdef PMR171_CAT
+    return Pmr171Cat_VoltCalSaved();
+#else
+    return (uint16_t)ts.voltmeter_calibrate;
+#endif
+}
+
+uint32_t Pmr171Meters_Supply10mv(void)
+{
+    return Pmr171Meters_State()->battery_10mv;
+}
+
 int Pmr171Meters_Tick(uint32_t ms)
 {
     meters_t *m = Pmr171Meters_State();
     static uint32_t reads_seen;   /* pa-record: each new good battery read to the last key-up's supply */
-    const bool avg = meters_tick(m, ms, Pmr171Meters_ReadCount, (uint16_t)ts.voltmeter_calibrate);
+    const uint16_t cal = volt_cal_saved();
+    const bool avg = meters_tick(m, ms, Pmr171Meters_ReadCount, cal);
     if (m->bat_reads != reads_seen) {
         reads_seen = m->bat_reads;
-        meters_txlast_supply(&pmr171_txlast, meters_battery_10mv(m->b, m->bat_last, (uint16_t)ts.voltmeter_calibrate));
+        meters_txlast_supply(&pmr171_txlast, meters_battery_10mv(m->b, m->bat_last, cal));
     }
     if (!avg)
         return false;
-    bool changed = pwmt.voltage != m->battery_10mv;
-    pwmt.voltage = m->battery_10mv;
+    const uint32_t shown = meters_battery_10mv(m->b, m->bat_avg, (uint16_t)ts.voltmeter_calibrate);
+    bool changed = pwmt.voltage != shown;
+    pwmt.voltage = shown;
     return changed;   /* the low-battery setting does not act yet */
 }
 

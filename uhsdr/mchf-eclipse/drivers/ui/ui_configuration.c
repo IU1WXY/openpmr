@@ -1366,9 +1366,6 @@ void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, b
 
     case ConfigEntry_UInt8:
         UiReadSettingEEPROM_UInt8(ced_ptr->id,ced_ptr->val_ptr,ced_ptr->val_default,ced_ptr->val_min,ced_ptr->val_max, load_default);
-#if defined(PMR171_CAT) && defined(PMR171_BOARD)
-        Pmr171Cat_CalDrop(ced_ptr->val_ptr);   // cat-cal-ram (#326): a load or "load defaults" ends CAT's hold, so its value saves
-#endif
         break;
     case ConfigEntry_UInt16:
         UiReadSettingEEPROM_UInt16(ced_ptr->id,ced_ptr->val_ptr,ced_ptr->val_default,ced_ptr->val_min,ced_ptr->val_max, load_default);
@@ -1400,6 +1397,9 @@ void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, b
 //    break;
 
     }
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    Pmr171Cat_CalDrop(ced_ptr->val_ptr);   // cat-cal-ram (#326): a load or "load defaults" ends CAT's hold, so its value saves
+#endif
 }
 uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_ptr)
 {
@@ -1488,7 +1488,7 @@ static bool UiConfiguration_WriteConfigEntries(void)
 {
     bool go = true;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
-    Pmr171Cat_CalSaveView(true);    // cat-cal-ram: CAT's power calibration is never saved
+    Pmr171Cat_CalSaveView(true);    // cat-cal-ram: CAT's calibration is never saved
 #endif
     for (int idx = 0; go && ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
     {
