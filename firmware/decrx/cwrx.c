@@ -132,8 +132,8 @@ static void path_again(struct cwrx *d, float dit)
     path_speed(d, dit); d->longer = 0.0f; d->lock = 0.0f;
 }
 /* one speed of the 36 from 50 to 5 WPM tried against the last marks and gaps, one of three weights a call. One that fits far
- * better than the path's is taken; before a station's first character, one that fits better; while characters come out well, only when
- * it is hard to believe otherwise */
+ * better than the path's is taken; before a station's first character one that fits better, if it fits well (noise fits none);
+ * while characters come out well, only when it is hard to believe otherwise */
 static void speed_try(struct cwrx *d)
 {
     /* the speed has moved with the characters: ticks of another length, or a long character is longer than what is kept */
@@ -150,8 +150,9 @@ static void speed_try(struct cwrx *d)
     if (++d->scan <= 108u) return;
     d->scan = 0;
     const float now = dits(d), r = d->fitu / now;
-    if ((r > 0.85f && r < 1.18f) || d->fit > 1.3f * (float)d->nrun) return;
-    if (misfits(d, now) - misfits(d, d->fitu) > (d->lock > 2.5f ? 12.0f : d->lock < 0.5f ? 4.0f : 8.0f)) path_again(d, d->fitu);
+    if ((r > 0.85f && r < 1.18f) || d->fit > (d->lock < 0.5f ? 1.0f : 1.3f) * (float)d->nrun) return;
+    const float fits = misfits(d, d->fitu), more = misfits(d, now) - fits;
+    if (more > (d->lock > 2.5f ? 12.0f : d->lock < 0.5f && fits < 0.5f * (float)d->nrun ? 4.0f : 8.0f)) path_again(d, d->fitu);
 }
 
 /* back along the best path from tick t: the characters that can be printed are, and the speed and the weight follow their marks and
