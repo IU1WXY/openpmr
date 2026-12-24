@@ -1,59 +1,75 @@
-# Report: layout-11 (flash design job 5)
+# Report: layout-11 (flash design job 5), carried onto batch-10
 
-22 Dec 2026, branch `layout-11` from `origin/fix-store-v3` (#6, d2465950). Stacked on #6: by `docs/flash-design.md` § 4.2 it merges only into a release after R1. No radio, no merge of master (the brief names none; master has 17 commits #6 lacks).
+24 Dec 2026, branch `layout-11-up` from `batch-10` (b13ca2b67) with `layout-11` (#300, fe73d659) merged in: 15 files in conflict, 56e87fc9e. The first two rounds (22 Dec) are in this file's history at fe73d659. No radio was used. **It goes in only after a release that carries the settings store (sectors 12-13).**
 
-## What changed (6db0b0e7; app-sizes labels 266eceeb; run.py test expectations e536119c)
+## What it does
 
-1. Linker `arm-gcc-link_h7_pmr171.ld`: `rom2` 256k to 512k (sectors 8-11); comments.
-2. `basesw/ovi40-h7/Src/main.c` `MPU_Config` region 3: `SubRegionDisable` 0xF0 to 0, so 8-11 are cacheable and executable (bank2-code had left 10-11 off for this job).
-3. `tools/check-pmr171-layout.sh`: `APP_HI` and check 5's `B2_HI` to 0x08180000; texts say 1-11, 8-11, store 12-13. `tools/layout-negtest`: `SECTOR10` now passes, new `SECTOR12` fails ("section .s12 0x08180000-0x0818000f outside"), `CODE_B2`'s text.
-4. Firmware writer `fwwriter.h/.c`: `FW_APP_END` 0x08180000 (`FW_IMAGE_MAX` 1,441,792), guard sectors 1-11, erase list over 1-11 (a non-blank 10 or 11 past the image is erased, as 1-9 were), erase cap 11 tries. `serupd.c` `su_held` bits 1-11. `oproto.h` `OPROTO_UPD_END` 0x160000 (UPDATE_* and FLASH_READ inside 1-11).
-5. Protocol window in `pmr171/pmr171/oproto.py` and `web/oproto.js` (`UPD_END` 0x160000), `firmware/oproto/vectors.json` written again by `pmr171/tests/test_oproto.py` (8 vectors renamed `*_11`, `*_sector_12`).
-6. Stick: `tools/make-update.py` `APP_END` 0x08180000; `tools/test-make-update.py` (largest 0x160000, one word past 11 refused, too big 0x160001; the stock-size case, 1,370,000 B, is now accepted: the design's own change). `tools/release-files.sh`: FW-NEW.bin up to 1,441,792 B.
-7. `tools/swd/run.py`: `IMG_HI` (end of sector 11) for verify-app's read-back, the address checks of the dtcm-reset and store-fault rows, and dtcm-reset's reset-vector check; tests updated.
-8. `tools/app-sizes.py`: bank-2 window 8-11 and its labels.
-9. Store guard `pmr171_flash_guard.h`: already 12-13 on #6 (writable 0x08180000-0x081BFFFF; `test_flash_store` refuses 0x08140000 and 0x08160000). Not changed.
+The writer, the protocol's window, the linker, the MPU and the tools take an image in sectors 1-11 (1,441,792 B, 256 KB more). The image itself stays in sector 9 until `PAST_9` in `tools/check-pmr171-layout.sh` is set to 1 (below, "For the owner"). Commits: firmware e188deca4, app and `pmr171` and stick tools a3164fd0c, `run.py` 6cce8f1bc and 7b1fc1070, layout check 92924625e, docs c1060325a.
 
-## The v1 settings reader (goal 2)
+## What protects old settings
 
-§ 4.2 ties the drop to the release whose image may run into 10-11 ("R2 ... drops the v1 settings reader (10-11 then hold image)"); this branch is that change, so the migration no longer reads 10-11: `pmr171_chan_glue.c` passes no settings or key source (the stock channels still import). Reading image bytes as a settings page could load wrong settings. Kept: `Pmr171Flash_V1Setting`/`V1Key` in `uhsdr_flash.c` (used by `tools/swd/storedump.c` and `test_flash_store`), and the read probe window from sector 10 (`PMR171_PROBE_START`); the design's "read probe from sector 12" is left with them.
+Releases to 0.1.0-test.13 keep settings and key slots in sectors 10-11. "Never moved" means one of their pages is in 10 or 11 and no good CHS2 header is in 12 or 13.
 
-## Findings for the coordinator
+| Path | What happens with an image past sector 9 |
+|---|---|
+| The radio's writer, its rescue updater too | Refused at BEGIN (reason 6) while the settings never moved: `fw_room_why`. A writer from before this branch stops at sector 9 by itself |
+| The running firmware (`Pmr171Update_SerialBegin`) | The same check |
+| Web and desktop app, `pmr171 fw update` | Refused without HELLO_ACK bit 31 (writer takes 1-11), and without bit 30 (new store in use); nothing is sent. The updater has no bit 30: there the radio's own look decides |
+| App, "make a stick" | Asks first |
+| `tools/make-update.py`, `tools/release-files.sh` | Print what the release notes must say |
+| The stock's own updater, from a stick | Can't check. The first start says once: "OLD SETTINGS AND KEYS LOST / TX LOCK OFF: RESTORE BACKUP" |
+| The chip's USB updater (`dfu.js`) | Stops at sector 9, as before |
+| `run.py flash-boot-test` | Refuses, also for a `--from` file whose settings never moved |
 
-1. The CHS2 bit (30) does not tell an app that the radio takes an image past sector 9: R1 (#6) reports CHS2 but its writer and FLASH_READ stop at sector 9 (`FW_APP_END` 0x08140000 on d2465950). So the web app's and the CLI's image limits (`web/fwimage.js`, `serial-update.js`, `dfu.js`, `pmr171/pmr171/fwupdate.py`) stay at sector 9 here: every image past 9 is refused by every page, which is safe. Widening them needs a bit meaning "update window 1-11" (bit 31 is free), set by this branch's glue: a design choice, not made here.
-2. Skipping R1 by cable with a layout-11 build that still ends below sector 10: no page refuses it (it isn't past 9), and with the v1 reader gone the radio's settings and key slots go to defaults. § 4.3 covers only images past 9. R1 shipping first (as planned) keeps this rare; a refusal needs finding 1's bit too.
-3. `run.py restore-app` still writes 1-9 only; restore-all and flash-boot-test write 10-13 then 1-9, so they cover 1-11.
+The migration reads the old pages again (#300 had dropped it): a page counts only in a sector the image doesn't reach (`_ebank2` in the linker script). So an image that ends in sector 9 still moves them. #300's layout tag is gone: the size decides.
 
-## Tests on 6db0b0e7
+The release notes must say, for the first image past sector 9: a radio on 0.1.0-test.13 or older needs the release that moves its settings first, started once, or a stick install loses its settings and keys. They must name that release, and the first one that can write this size over the cable.
 
-make-update 12/12; bank2 negtest 13/13; `test_fwwriter` 583 checks, 0 failed; `test_serupd` pass; `test_oproto` 0 failed (6 failed before vectors.json was written again); `test_chan_glue` 12/12; `test_flash_store` 50/50; pytest `test_oproto.py` and `test_fwupdate_cli.py` 56 passed (`test_cli_backup_skips...` failed until its backup size was taken from `fwupdate.APP_END`, still 1-9, not `UPD_END`); `node --test` oproto, serial-update, dfu, aprs, send: 95 pass. `tools/swd/test_run.py` (verbose, stopped at the call budget, 06:26 UTC): 176 passed, 2 failed, the rest not run. The two (`test_verify_app_match_and_mismatch`: now sectors 1-11 differ; `test_reset_rows_send_only_their_own_commands`: its refused breakpoint at 0x08140000 is now inside the image, moved to 0x08180000) are fixed in e536119c, not run again. None run on the base for comparison.
+## Found on the way, fixed
 
-## Not run
+1. FLASH_READ to sector 11 would have given out the old pages, key slots included, in every backup. The running firmware now reads 10-11 only as far as its image goes. The same limit keeps it from reading a torn word there (a bus fault).
+2. The writer erased every sector of 1-11 that wasn't blank, so an update would have wiped settings that never moved. An old page the image doesn't reach now stays.
+3. A 1-9 backup of firmware that goes on into sector 10 counted as startable; now it doesn't.
+4. After a failed `restore-store`, `run.py` named `restore-app` too; it names only what the failure needs (7b1fc1070).
 
-Firmware build: merge checks were running (06:12 UTC), and the rules hand it back: `tools/build-uhsdr.sh firmware-pmr171` on this branch's last commit. Room gained: rom2 grows by 262,144 B (256 KB); the new free figures come from that build. Disk: 2.0 GB free on /home.
+## @aramder's review of #300 (at fe73d659)
 
-## Radio steps owed (design job 7, with the owner's OK)
+1. The stick skips the check: the release notes, the app's question and the first start's message, as above.
+2. Downgrade: the app and `pmr171` ask before an older image is written, and say that settings may start at defaults. The older build opens the store read only and erases nothing while the store is whole; over a damaged one it may erase, and the question says so. Read from the code, not tried on a radio.
+3. `PMR171_PROBE_START` stays at sector 10, because the old pages are still read where the image doesn't reach; the comments say so.
+4. `dfu.js` stops at sector 9: said in `docs/install.md`.
+5. The firmware build is queued. There is no tag to find any more. `test_run.py`: see Tests.
 
-1. Stick install of an image reaching sector 11, then stock V3.7.7 by stick and back: settings and channels kept.
-2. Cable update across sector 9 (needs finding 1's bit, or the CLI's limit raised for the test).
-3. A store copy (sectors 12-13) with a bank-2 screen open: no stall seen.
-4. Longest interrupt gap during an erase (DWT counter in the audio interrupt, read over SWD), audio unbroken.
-5. MPU: code in 10-11 runs (subregions on), no fault.
+## Bank 2 and check 5
 
-## Docs now out of date (design job 6)
+- `tools/check-bank2ptr.py`, run by check 5, follows calls, the objects functions name, and the pointers in those objects from every handler, and fails on bank-2 code or data. It catches the review's broken image (`newamp1vq_cb` pointed into sectors 8-9), which passed before. It misses a pointer the running program writes later, and an object with no symbol.
+- Nothing was moved. batch-10's image leaves 70,688 B free in bank 1 (5,152 over the 64 KB floor) and 8,240 B in sectors 8-9, so a large move crosses sector 9.
+- First to move once 10-11 open: `fdv_cb_words` (43,624 B), the packed FreeDV 700D codebooks, read only by the main loop, which unpacks them into RAM. By subtraction, not a build: bank 1 114,312 B free, sectors 8-11 226,760 B.
+- Both negative tests still run by hand (`docs/working.md`), not in the merge check. The romtab one was not run here.
 
-`docs/install.md`, `hardware-reference.md`, `serial-update.md`, `protocol.md` (UPDATE window 1-11), `hop-crypt-design.md`, `working.md` (bank-2 floor), the uhsdr_flash.c comment at line 110 (10-11 "read once by the migration").
+## Tests
 
-## Round 2 (layout-11-2, 22 Dec 2026)
+- C, on the content of e188deca4 (firmware C unchanged since): `test_fwwriter` 8,573 checks, `test_fwprog` 203, `test_fwrescue`, `test_serupd`, `test_diaglink`, `test_oproto`, `test_fwupdate_glue`, `test_restart_glue`, `test_streams_glue`, `test_uiapps`: 0 failed. `test_chan_glue` 31/31, `test_save_result` 22/22.
+- `test_flash_store` 54/55. The one that fails, "every program dropped: one second issue, the first failure kept", fails on batch-10 alone too (53/54). Not fixed.
+- Ten deliberate breaks of the new rules: all caught. Flash written by test.12's and batch 7's own code: moved, 0 bad.
+- `node --test web/test/*.test.js` 826 pass; pytest `test_oproto.py` and `test_fwupdate_cli.py` 76 pass; make-update 14/14; release-files 10/10; bank-2 negative tests 33/33; the merge check's own test 37/37. ARM syntax check: 272 files, 0 errors. The panel simulator builds; its scenes were not run. These ran before their files were committed, not again on the last commit.
+- `tools/swd/test_run.py`: the whole file at 6cce8f1bc gave 448 passed, 7 failed. All seven came from #300's restore advice and window. The restore-store ones are fixed in the code (item 4 above); **in three tests the expected values changed** from sectors 1-9 to 1-11, with the same assertions, and one case was added. The write and restore tests then passed on the content of 7b1fc1070 (48 of 48). The whole file was not run again.
+- Not run: the firmware build (queued), cargo test for `app/src/stick.rs` (no build folder for it here).
 
-1. HELLO_ACK bit 31, `OPROTO_CAP_UPD11` (56dfacd4): the glue's `link_caps` sets it, reading the tag `fw_layout_tag` ("OpenPMR flash layout 11", `fwwriter.h`) so the image keeps it. Web (`fwimage.js` `radioRefusal`, called in `serial-update.js` `begin`) and CLI (`fwupdate.py` `radio_refusal` in `begin`): an image past sector 9 goes only to a radio with bit 31, an image holding the tag only to one with CHS2 (bit 30); each refusal is in words, before UPDATE_BEGIN, the mark cleared. Not checked once the radio's writer runs (release "updater"): its own window holds. Backups read 1-11 from a bit-31 radio. `dfu.js` (ROM updater) stays at sector 9: it has no HELLO_ACK. `protocol.md`: 58fded55.
-2. `restore-app` writes 1-11 from the backup (`IMG_HI`), never 0 or 12-15 (the test checks all 16 sectors) (56dfacd4).
-3. Skip-R1 gap: closed by cable by the tag refusal; by stick nothing can check (design §4.3), now said in `install.md`. A page or CLI from before this branch still sends a small tagged image to an old radio.
-4. Docs (54e090f3): install guide paragraph, `hardware-reference.md`, `hop-crypt-design.md` (key slots in 12-13), `serial-update.md` window. Left: `working.md`'s bank-2 floor, README's what works, the `uhsdr_flash.c` comment at line 110; whether a separate manual file needs lines is not known (not looked up).
-5. Test expectations changed with the rule: `test_image_checks` (Python) and dfu.test's bad-image case asked the image check, with no end, for "past sector 9"; the image-only limit is now sector 11, so both pass the sector-9 end (`APP_END`) and the Python one also checks "past sector 11". `test_image_checks` failed before that (1 failed, 58 passed).
+## A radio must still show
 
-Tests, on the tree committed as 56dfacd4 (no change between run and commit): `test_oproto` 0 failed; `test_fwwriter` 585 checks, 0 failed; pytest `test_fwupdate_cli.py` 36 passed (3 new), `test_oproto.py` passed (23); `node --test web/test/*.test.js` 345 pass, 0 fail (3 new). `tools/swd/test_run.py`: the whole file, stopped by me at 37% (its 25-minute cap would have cut it; 3 F by then, names not printed by -q); then `-k 'restore or dry_run or write_rows'` on 56dfacd4: 3 failed (the next-row words after a failed restore-app, from the 1-11 change: `restores()` now names restore-app for 1-11, the store restore for 12-13), fixed in 06b08583; on 06b08583: 5 failed, 38 passed, 340 deselected in 186.10s (0:03:06) (failed: test_run.py::test_readback_differs_names_the_restore_by_sectors[chunks1-run restore-store --write], test_run.py::test_readback_differs_names_the_restore_by_sectors[chunks2-run restore-store --write then restore-app --write], test_run.py::test_write_failure_names_the_next_row[restore-store-reset halt-no write confirmed; an erase of sectors 10,11,12,13 may have begun: the core may be left halted with a part-written image; run restore-store --write], test_run.py::test_write_failure_names_the_next_row[restore-app-flash write_image-no write confirmed; an erase of sectors 1,2,3,4,5,6,7,8,9 may have begun: the core may be left halted with a part-written image; run restore-app --write], test_run.py::test_write_failure_names_the_next_row[restore-store-verify_image-an erase or write of sectors 10,11,12,13 began: the core may be left halted with a part-written image; run restore-store --write]). The whole file is queue-worthy: `cd tools/swd && python3 -m pytest -q test_run.py`.
+1. This build by stick over test.13: settings, keys and channels moved.
+2. A cable update across sector 9, on a radio with bits 30 and 31.
+3. An image past sector 9 refused over the cable and by the rescue updater while test.13's settings never moved.
+4. The first start's message after such an image goes on by stick over old settings.
+5. Code and tables in sectors 10-11 run with no fault (the MPU region).
+6. The store turning over with a bank-2 screen open: sound unbroken; the longest interrupt gap measured.
+7. Stock V3.7.7 by stick and back: settings and channels kept.
 
-Not run: the firmware build (queue-worthy: `tools/build-uhsdr.sh firmware-pmr171` on the last commit, then `grep -c "OpenPMR flash layout 11"` on the image: the tag and bit 31 are untested on target).
+## For the owner
 
-Next: that build and grep; radio step 2 (cable update across sector 9) needs no CLI change now.
+When may the image go past sector 9 (`PAST_9`)? No radio takes such an image by cable until it runs a release with this writer. Recommended: the first release with this branch ends in sector 9, and the next one may go past it. Turning it on at once saves a release, but every radio then needs the stick for that step.
+
+## Next
+
+The queued build's result, one whole run of `test_run.py`, cargo test, then the review.
