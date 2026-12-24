@@ -631,12 +631,16 @@ fn a_start_the_radio_refuses_or_never_answers_leaves_no_listener() {
 #[test]
 fn a_new_session_on_the_radio_starts_with_the_sound_off() {
     let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let guest = Got::attach(&hub, Role::Remote);
     page.send(&hub, t::SUBSCRIBE, 1, HEAR);
     radio.serve(&hub);
-    page.send(&hub, t::HELLO, 2, &[1, 6, 0, 4, 0]);   // the radio turns every stream off
+    guest.send(&hub, t::SUBSCRIBE, 1, HEAR);
+    page.send(&hub, t::HELLO, 2, &[1, 6, 0, 4, 0]);   // the radio turns every stream off: everyone asks again
     page.send(&hub, t::SUBSCRIBE, 3, HEAR);
     radio.serve(&hub);
     assert_eq!((asked(&radio), told(&page)), (vec![1, 1], Some((3, 50))));
+    sound(&hub);
+    assert_eq!((page.count(t::AUDIO), guest.count(t::AUDIO)), (256, 0));
 }
 
 #[test]
