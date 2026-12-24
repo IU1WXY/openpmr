@@ -103,6 +103,8 @@ typedef struct {
     uint8_t  floor_variant, floor_range;   /* fix-364: the board variant and the stock's power range tune_step was
                                      * read on: tune_step is the floor there only (tun_floor_step) */
     uint8_t  tune_dw[TUN_BANDS];    /* fix-364: the owner's watt meter at tune_step, 0.1 W */
+    uint16_t out_bands;             /* tune-outside-2: the bands (bit, tun_band) whose tune_dw holds today: the carrier for an
+                                     * outside tuner may use tune_step as its step for about 5 W there (tun_out_known) */
     const tun_rlymap_t *rly;        /* fix-26-5: the relays' coil codes, groups and start; NULL: none driven */
 } tun_layout_t;
 
@@ -265,10 +267,16 @@ uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-powe
 #define TUN_OUT_DW      50u
 #define TUN_OUT_MS      3000u    /* the carrier, at most (TXPR_OUT_HOLD_MS) */
 #define TUN_OUT_GAP_MS  2000u    /* before another */
+#define TUN_OUT_TRIES   3u       /* tune-outside-2: this many in a row without a match, whoever asked for them, */
+#define TUN_OUT_REST_MS 30000u   /* and the next waits this long; a match clears the count, and so does this long without one */
+/* the step measured for about 5 W on hz's band, and its power, 0.1 W: only on the board variant and power range it was read
+ * on, and only while that reading holds (out_bands). 0: none known, and *dw as it was */
+uint8_t      tun_out_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz, uint16_t *dw);
+const char  *tun_out_none_text(char *buf, size_t n, uint32_t hz);   /* why nothing is sent there, and what to do: two lines */
 uint8_t      tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w);
-/* the end's line: the carrier's power, 0.1 W (0: not known, the step is said), the last SWR x 100 (0 none read), and the
- * highest SWR taken as a match */
-const char  *tun_out_text(char *buf, size_t n, uint16_t dw, uint8_t step, uint16_t swr_x100, uint16_t good_x100);
+/* the end's line: the watts the radio's meter read, 0.1 W (0: none, the step is said), the last SWR x 100 (0 none read),
+ * the highest SWR taken as a match, and 1 when the next one waits TUN_OUT_REST_MS */
+const char  *tun_out_text(char *buf, size_t n, uint16_t dw, uint8_t step, uint16_t swr_x100, uint16_t good_x100, _Bool rest);
 _Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix-133-tune: a measured step for hz's band */
 /* tuner-floor: the lowest power step the tuner can work with at hz: tune_step, the one table (a band's reading goes
  * there, with tune_dw's). 0, no floor: not measured, another board variant or power range than the one read, or (fix-364)

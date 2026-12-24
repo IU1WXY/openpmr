@@ -457,6 +457,8 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNE_BUSY_SWEEP   2u   /* the SWR sweep runs */
 #define OPROTO_TUNE_BUSY_SCAN    3u   /* a scan runs */
 #define OPROTO_TUNE_BUSY_APPLY   4u   /* a channel, frequency or mode change is not applied yet */
+#define OPROTO_TUNE_BUSY_GAP     5u   /* tune-outside-2: under 2 s after the last carrier for an outside tuner */
+#define OPROTO_TUNE_BUSY_REST    6u   /* under 30 s after three of them in a row without a match */
 #define OPROTO_TUNE_NO           128u
 #define OPROTO_TUNE_NO_RELAYS    129u /* the relays' writes failed */
 #define OPROTO_TUNE_NO_UNTESTED  130u /* held off: relays untested on this board */
@@ -464,6 +466,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNE_NO_FM_HI     132u /* FM from 28 MHz */
 #define OPROTO_TUNE_NO_WATTS     133u /* the tune's step is over the user's Watt protection */
 #define OPROTO_TUNE_NO_CFG       134u /* a tuner setting out of range */
+#define OPROTO_TUNE_NO_STEP      135u /* tune-outside-2: no step known for about 5 W on this band */
 /* Noise tools (1.3, cap bit 24): NOISE_STATE (0xA9) pushed when it changes (the pulse count at most once
    a second), after HELLO and on taking control. u8 flags (OPROTO_NOISE_*), u8 NR type (0 spectral, 1 LMS),
    u32 NB pulses since start-up, u16 manual notch Hz, u16 its -3 dB width Hz */

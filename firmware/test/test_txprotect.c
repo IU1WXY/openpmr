@@ -1889,6 +1889,13 @@ static void test_tune_out(void)
     OUT_UP(); ticks(26); CHECK(p.latch == TXPR_NO_SWR, "outside tuner: the SWR watchdog stays");
     OUT_UP(); in.tune_out = 0; swr(9.0f, 25); CHECK(out.unkey, "any other carrier: the user's trip at SWR 9");
     OUT_UP(); in.tot_s = TXPR_TOT_OFF; swr(9.0f, 340); CHECK(p.latch == TXPR_VSWR_HIGH, "TX timer off: the 3 s still count");
+    /* tune-outside-2: every other limit, each inside this carrier (swr_auto: a good SWR read every 50 ms) */
+    OUT_UP(); swr_auto = 1; ticks(50); CHECK(!out.unkey && p.latch == TXPR_OK, "outside tuner: 0.5 s at SWR 1: keyed");
+    in.temp_c = 75; ticks(1); CHECK(out.unkey && out.tripped == TXPR_HIGH_TEMP, "outside tuner: a hot PA ends it at once");
+    OUT_UP(); watt(21.5f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "outside tuner: over Watt protection trips");
+    OUT_UP(); swr_auto = 1; in.tot_s = TXPR_TOT_MIN; ticks(TXPR_TOT_MIN * 100u - 5u); CHECK(p.latch == TXPR_OK, "still keyed: not before the TX timer");
+    ticks(10); CHECK(p.latch == TXPR_TOT, "outside tuner: the TX timer");
+    OUT_UP(); swr_auto = 1; clock_stop = 1; ticks(TXPR_CLOCK_STALL_MS / 10u + 2u); CHECK(p.latch == TXPR_NO_CLOCK, "outside tuner: the audio clock watchdog"); clock_stop = 0;
 #undef OUT_UP
 }
 

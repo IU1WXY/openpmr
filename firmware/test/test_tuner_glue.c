@@ -241,6 +241,7 @@ softi2c_status_t softi2c_write(const softi2c_bus_t *b, uint8_t addr7, const uint
 
 /* ---- helpers ---- */
 static uint32_t now_ms;
+SWRMeter swrm = { 5.0f, 1.2f };           /* tune-outside-2: the watts the radio's meter shows */
 #ifndef TUNEOFF
 uint32_t HAL_GetTick(void) { return now_ms; }
 #endif
@@ -492,7 +493,7 @@ static void o_idle(void)
     ts.vswr_protection_threshold = 3; spur_row = 1; refuse_every = 0; refuse_n = 0;
     memset(out_table, 0, sizeof out_table);
     out_table[10] = 25; out_table[12] = 42; out_table[13] = 55; out_table[14] = 70; out_table[20] = 150;
-    tune_down = 0; said = NULL;
+    tune_down = 0; said = NULL; out_miss = 0; swrm.fwd_pwr = 4.8f; scanning = applying = mic_stop = 0; pmr171_txcal.range = 0; pmr171_board.a = 2;
     for (int i = 0; i < 300; i++) o_pass(0.0f);
     keyups = 0; pins_low = bias_low = 0; said = NULL;
 }
@@ -503,6 +504,113 @@ static unsigned keyed_ms(float swr)   /* until it ends, 10 s at most */
     unsigned ms = 0;
     while (o_up() && ms < 10000u) { o_pass(swr); ms += 10u; }
     return ms;
+}
+static void o_keyed(void)   /* keyed, 200 ms in */
+{
+    o_hold();
+    for (int i = 0; i < 50 && !o_up(); i++) { drive_at = now_ms + 10u; o_pass(0.0f); }
+    for (int i = 0; i < 20; i++) o_pass(2.0f);
+    OCHECK(o_up() && keyups == 1u, "keyed");
+}
+static unsigned o_try(float swr, unsigned rest_ms)   /* one hold to its end, let go, rest_ms after it; the key-ups so far */
+{
+    o_hold(); (void)keyed_ms(swr); tune_down = 0;
+    for (unsigned i = 0; i < rest_ms / 10u; i++) o_pass(0.0f);
+    return keyups;
+}
+static void o_dial(uint32_t hz) { rx_dial = tx_dial = hz; df.tune_new = hz; for (int i = 0; i < 30; i++) o_pass(0.0f); }   /* and the band taken up */
+static uint8_t o_no_table(uint32_t hz)   /* no points in the unit's table: the step it keyed at on hz's band, 0 none sent */
+{
+    o_idle(); memset(out_table, 0, sizeof out_table); o_dial(hz);
+    return o_try(1.4f, 0u) ? out_step_n : 0u;
+}
+/* tune-outside-2: what ends it, or keeps it from starting: each its own line in the glue */
+static void t_outside_ends(void)
+{
+    static const struct { int *flag; const char *what; } held[] = { { &cat_ptt, "CAT's PTT" }, { &dit, "the paddle" }, { &mic_stop, "a PTT that stopped a send" } };
+    for (unsigned k = 0; k < 3u; k++) {
+        o_idle(); o_keyed(); *held[k].flag = 1; o_pass(2.0f);
+        OCHECK(!o_up() && !Pmr171Tuner_Busy(), "%s while keyed: off in the next tick", held[k].what);
+        *held[k].flag = 0;
+        o_idle(); *held[k].flag = 1; o_hold(); (void)keyed_ms(1.4f);
+        OCHECK(keyups == 0u && end_res == TUN_RES_PTT, "%s before the key-up: none sent", held[k].what);
+        *held[k].flag = 0;
+    }
+    o_idle(); o_keyed(); ts.ptt_req = true; o_pass(2.0f);
+    OCHECK(!o_up() && !ts.ptt_req, "PTT while keyed: off in the next tick, and that press keys nothing");
+    o_idle(); o_hold(); ts.ptt_req = true; (void)keyed_ms(1.4f); OCHECK(keyups == 0u, "PTT before the key-up: none sent"); ts.ptt_req = false;
+    o_idle(); o_keyed(); df.tune_new += 1000u; o_pass(2.0f);
+    OCHECK(!o_up(), "the dial moved while keyed: off in the next tick");
+    o_idle(); o_keyed(); pmr171_tuner_on = 1; o_pass(2.0f);
+    OCHECK(!o_up(), "the radio's tuner switched on while keyed: off in the next tick");
+    o_idle(); scanning = 1; o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 0u && said && strcmp(said, "Tune: stop the scan first") == 0, "a scan: none sent: %s", said ? said : "none");
+    OCHECK(Pmr171Tuner_LinkStart(0) == TUNE_BUSY(OPROTO_TUNE_BUSY_SCAN), "a scan: a link's start refused");
+    o_idle(); applying = 1; o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 0u && said && strcmp(said, "Tune: busy, try again") == 0, "a change going in: none sent: %s", said ? said : "none");
+    o_idle(); o_keyed(); ts.tune = RadioManagement_Tune(false); o_pass(0.0f);   /* as txprotect's trip */
+    OCHECK(!Pmr171Tuner_Busy() && end_res == TUN_RES_PROTECT && !Pmr171Tuner_OutCarrier(), "a trip's unkey: seen in the next tick");
+}
+/* tune-outside-2, finding 1: about 5 W, or nothing */
+static void t_outside_bands(void)
+{
+    static const struct { uint32_t hz; uint8_t step; } on[] = { { 1850000u, 8 }, { 7100000u, 14 }, { 14200000u, 14 }, { 18100000u, 13 } };
+    static const struct { uint32_t hz; const char *band; } off[] = { { 3700000u, "80 m" }, { 5355000u, "60 m" }, { 10120000u, "30 m" },
+        { 21200000u, "15 m" }, { 24900000u, "12 m" }, { 28400000u, "10 m" }, { 50100000u, "6 m" }, { 9000000u, "here" } };
+    for (unsigned k = 0; k < 4u; k++) {
+        const uint8_t st = o_no_table(on[k].hz);
+        OCHECK(st == on[k].step && keyups == 1u, "%u Hz, no table: step %u, want %u", (unsigned)on[k].hz, st, on[k].step);
+    }
+    for (unsigned k = 0; k < 8u; k++) {
+        char want[64];
+        snprintf(want, sizeof want, k == 7u ? "No 5 W step known %s:\nset the power and key CW" : "No 5 W step known on %s:\nset the power and key CW", off[k].band);
+        const uint8_t st = o_no_table(off[k].hz);
+        OCHECK(st == 0u && keyups == 0u && said && strcmp(said, want) == 0, "%s, no table: none sent: step %u, %s", off[k].band, st, said ? said : "none");
+        for (int i = 0; i < 10; i++) o_pass(0.0f);
+        OCHECK(Pmr171Tuner_LinkStart(0) == TUNE_NO(OPROTO_TUNE_NO_STEP) && keyups == 0u, "%s, no table: a link's start refused", off[k].band);
+    }
+    o_idle(); o_dial(3700000u); OCHECK(o_try(1.4f, 0u) == 1u && out_step_n == 13u, "80 m with a table of its own: its step");
+    o_idle(); memset(out_table, 0, sizeof out_table); pmr171_txcal.range = 1; OCHECK(o_try(1.4f, 0u) == 0u, "40 m, another power range: its step isn't known, none sent");
+    o_idle(); memset(out_table, 0, sizeof out_table); pmr171_board.a = 1;   /* no tick: its relays aren't in the stub */
+    { const int f = out_fit(tx_hz()); pmr171_board.a = 2; OCHECK(f == OUT_UNKNOWN && out_fit(tx_hz()) == OUT_FITS, "40 m, another board variant: its step isn't known"); }
+    o_idle(); memset(out_table, 0, sizeof out_table); step_kept = 0; OCHECK(o_try(1.4f, 0u) == 0u, "power not in steps: none sent");
+    o_idle();
+}
+/* tune-outside-2, findings 3 and 4: the watts read; 3 tries without a match, then 30 s, whoever asks */
+static void t_outside_tries(void)
+{
+    o_idle(); swrm.fwd_pwr = 2.9f; (void)o_try(1.4f, 0u);
+    OCHECK(said && strcmp(said, "Tune 3 W: SWR 1.4") == 0, "the watts read, not the table's 5.5: %s", said ? said : "none");
+    o_idle(); swrm.fwd_pwr = 0.6f; last_swr = 150; (void)o_try(0.0f, 0u);
+    OCHECK(last_swr == 0u, "no SWR read: the link is told none, not the last one's: %u", last_swr);
+    o_idle(); (void)o_try(6.0f, 2100u); (void)o_try(6.0f, 2100u);
+    OCHECK(keyups == 2u && strcmp(said, "SWR 6.0: no match, hold TUNE again") == 0, "two tries: %s", said);
+    (void)o_try(6.0f, 0u);
+    OCHECK(keyups == 3u && strcmp(said, "SWR 6.0: no match\n3 tries: wait 30 s") == 0, "the third: %s", said);
+    for (int i = 0; i < 210; i++) o_pass(0.0f);
+    o_hold();
+    OCHECK(said && strcmp(said, "Tune: 3 tries, no match: wait 28 s") == 0, "held again: %s", said ? said : "none");
+    (void)keyed_ms(6.0f); tune_down = 0;
+    OCHECK(keyups == 3u && Pmr171Tuner_LinkStart(0) == TUNE_BUSY(OPROTO_TUNE_BUSY_REST), "none sent, a link's start refused too");
+    o_dial(14200000u); for (int i = 0; i < 50; i++) o_pass(0.0f);
+    OCHECK(Pmr171Tuner_LinkStart(1) == TUNE_BUSY(OPROTO_TUNE_BUSY_REST), "nor on another band or from another port");
+    while (now_ms - out_end_ms < 29900u) o_pass(0.0f);
+    OCHECK(Pmr171Tuner_LinkStart(0) == TUNE_BUSY(OPROTO_TUNE_BUSY_REST), "29.9 s: not yet");
+    for (int i = 0; i < 12; i++) o_pass(0.0f);
+    OCHECK(o_try(6.0f, 2100u) == 4u && o_try(6.0f, 2100u) == 5u, "30 s after: two more, 2 s apart");
+    OCHECK(o_try(1.4f, 2100u) == 6u && o_try(6.0f, 2100u) == 7u && o_try(6.0f, 2100u) == 8u && o_try(6.0f, 2100u) == 9u && o_try(6.0f, 2100u) == 9u,
+           "a match clears the count: three more, then the wait: %u", keyups);
+    /* a link's tries count with the key's, and so does one that is let go or trips */
+    o_idle(); (void)Pmr171Tuner_LinkStart(0); (void)keyed_ms(6.0f); for (int i = 0; i < 210; i++) o_pass(0.0f);
+    o_hold(); for (int i = 0; i < 30; i++) { drive_at = o_up() ? drive_at : now_ms + 10u; o_pass(6.0f); }
+    tune_down = 0; for (int i = 0; i < 210; i++) o_pass(0.0f);
+    o_hold(); for (int i = 0; i < 30; i++) { drive_at = o_up() ? drive_at : now_ms + 10u; o_pass(14.0f); }
+    ts.tune = RadioManagement_Tune(false); tune_down = 0; for (int i = 0; i < 210; i++) o_pass(0.0f);
+    OCHECK(keyups == 3u && o_try(6.0f, 0u) == 3u, "a link's, one let go and one tripped: the fourth waits");
+    /* a refused key-up is no try */
+    o_idle(); for (int i = 0; i < 4; i++) { refuse_n = 1; (void)o_try(6.0f, 2100u); }
+    refuse_n = 0; OCHECK(keyups == 0u && o_try(1.4f, 0u) == 1u, "refused key-ups don't count");
+    o_idle();
 }
 static void t_outside(void)
 {
@@ -515,7 +623,7 @@ static void t_outside(void)
     unsigned ms = 0;
     while (o_up() && ms < 10000u) { o_pass(ms < 1000u ? 6.0f : 1.4f); ms += 10u; }
     OCHECK(ms == 3000u && keyups == 1u, "3 s, once: %u ms, %u key-ups", ms, keyups);
-    OCHECK(said && strcmp(said, "Tune 6 W: SWR 1.4") == 0, "the end's line: %s", said ? said : "none");
+    OCHECK(said && strcmp(said, "Tune 5 W: SWR 1.4") == 0, "the end's line: %s", said ? said : "none");
     OCHECK(!Pmr171Tuner_OutCarrier() && ts.dmod_mode != DEMOD_CW, "the user's mode back");
     for (int i = 0; i < 1000; i++) { o_pass(0.0f); (void)Pmr171Tuner_Key(PMR171_TUNE_KEY_HELD); }
     OCHECK(keyups == 1u, "TUNE still held: no other, %u key-ups", keyups);
@@ -549,7 +657,7 @@ static void t_outside(void)
     o_idle(); pmr171_watt_w = 2; o_hold(); (void)keyed_ms(1.4f);
     OCHECK(keyups == 0u && said && strstr(said, "Watt protection"), "2 W: no step fits, none sent: %s", said ? said : "none");
     o_idle(); memset(out_table, 0, sizeof out_table); o_hold(); (void)keyed_ms(1.4f);
-    OCHECK(keyups == 1u && out_step_n == tun_tune_step(tn.lay, tx_hz()), "no table: the band's tune step, %u", out_step_n);
+    OCHECK(keyups == 1u && out_step_n == 14u, "no table, 40 m: step 14, %u", out_step_n);
     /* what refuses or ends it */
     o_idle(); refuse_every = 1; o_hold(); (void)keyed_ms(1.4f); refuse_every = 0;
     OCHECK(keyups == 0u, "TX lock or the TX range: none");
@@ -570,7 +678,7 @@ static void t_outside(void)
     o_idle(); OCHECK(Pmr171Tuner_LinkStart(0) == 0 && out_st == OUT_ASKED, "a link's start");
     drive_at = now_ms; const unsigned lm = keyed_ms(1.4f);
     OCHECK(keyups == 1u && lm <= 3000u && lm > 2900u, "a link's carrier: 3 s too, %u ms", lm);
-    OCHECK(Pmr171Tuner_LinkStart(0) == TUNE_BUSY(OPROTO_TUNE_BUSY_APPLY), "and 2 s before another");
+    OCHECK(Pmr171Tuner_LinkStart(0) == TUNE_BUSY(OPROTO_TUNE_BUSY_GAP), "and 2 s before another");
     o_idle(); (void)Pmr171Tuner_LinkStart(0); drive_at = now_ms; for (int i = 0; i < 20; i++) o_pass(2.0f);
     OCHECK(o_up() && Pmr171Tuner_Stop(1) == 0 && Pmr171Tuner_Stop(0) == 1, "stopped by its own port"); o_pass(2.0f);
     OCHECK(!o_up(), "a link's stop: off in the next tick");
@@ -583,6 +691,10 @@ int main(void)
 {
 #ifndef TUNEOFF
     t_outside();
+    t_outside_bands();
+    t_outside_ends();
+    t_outside_tries();
+    o_idle(); pmr171_tune_hold = 0; pmr171_watt_w = 50; step_kept = 0; pmr171_low_power = 0; swrm.fwd_pwr = 5.0f; reset(0);
 #endif
     t_link();
     CHECK(rfp_board_known(&pmr171_board) && Pmr171Tuner_Present(), "a PMR-171 with its tuner");
