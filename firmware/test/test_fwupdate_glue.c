@@ -43,7 +43,8 @@ static void Pmr171Oproto_UpdateState(int port, uint8_t s, uint8_t w) { told_port
 int Pmr171Update_HasWriter(void) { return writer; }
 static int handed_tx = -1;
 static uint32_t handed_mv;
-void Pmr171Update_Handoff(const fw_handoff_t *h) { handed_tx = ts.txrx_mode; handed_mv = h->battery_mv; if (h->image_size == 4096u) put('H'); }
+static int handed_use = -1;
+void Pmr171Update_Handoff(const fw_handoff_t *h) { handed_tx = ts.txrx_mode; handed_mv = h->battery_mv; handed_use = h->store_in_use; if (h->image_size == 4096u) put('H'); }
 static void UiDriver_LcdBlankingStartTimer(void) { }
 static void Pmr171UiApps_UpdateAsk(void) { }
 static void Pmr171UiApps_UpdateNotice(void) { }
@@ -148,6 +149,13 @@ int main(void)
     CHECK(Pmr171Update_SerialBegin(&img, 0, &why) == OPROTO_UPD_REFUSED && why == FW_R_FLOOR, "the supply under the floor, the voltage shown over it: refused at BEGIN");
     begin(0);
     CHECK(Pmr171Update_Key(99, 0, 0) && !strcmp(lg, "r") && told_state == OPROTO_UPD_IDLE, "a key in the notice: cancelled, nothing saved");
+    /* layout-11 (review 2, 4): the writer is told whether the store is in use, whatever the image: this one ends in sector 9 */
+    for (int k = 0; k < 4; k++) {
+        in_use = k & 1; begin(k >> 1); end();
+        CHECK(handed_use == in_use, "the hand-over says whether the store is in use");
+    }
+    in_use = 1; begin(0); in_use = 0; end();
+    CHECK(handed_use == 0, "a store that shut in the notice: as it is at the hand-over");
     /* layout-11: settings in 10-11 that never moved to the new store: an image over them is refused before any notice */
     CHECK(room_reads == 0, "an image that ends in sector 9 asks nothing");
     for (int k = 0; k < 6; k++) {       /* 4 and 5: a good header over a store the firmware can't use (review 3) */

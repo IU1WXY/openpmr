@@ -313,7 +313,7 @@ int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv)
     if (!may_drive(w, link)) return FW_BUSY;
     if (!w->cfg.floor_mv || battery_mv < w->cfg.floor_mv) return FW_R_FLOOR;
     uint8_t r = fw_check_image(b, w->cfg.model, w->cfg.variant);
-    if (!r) r = fw_room_why(&w->ops, b->size, !w->cfg.rescue);
+    if (!r) r = fw_room_why(&w->ops, b->size, w->cfg.store_in_use);
     if (r) return r;
     w->img = *b;
     w->padded = (b->size + FW_WORD - 1) & ~(FW_WORD - 1);

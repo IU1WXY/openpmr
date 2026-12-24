@@ -72,7 +72,14 @@ static void go_saved(void *x, int ok)
     if (!ok) su_tell(OPROTO_UPD_CONFIRM, FW_R_NOT_SAVED);
     HAL_Delay(1000);   /* then the writer's screen */
 }
-static void go_handoff(void *x) { Pmr171Update_Handoff(x); }
+/* layout-11: the writer sees no more of the store than its header, so it is told here, after the save, whatever the
+ * image: a second BEGIN on the writer may bring one past sector 9 that SerialBegin never saw */
+static void go_handoff(void *x)
+{
+    fw_handoff_t *h = x;
+    h->store_in_use = Pmr171Chan_IsChs2() ? 1 : 0;
+    Pmr171Update_Handoff(h);
+}
 
 /* The confirm's Yes: the writer's block from the BEGIN, then su_yes: the power-off save, then the writer
  * (pmr171_fwprog.c). Port 0 is USB, 1 Bluetooth. Returns only when this image carries no writer: refused, no

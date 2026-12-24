@@ -96,6 +96,9 @@ static void t_text(void)
     const char *back = strstr(a, "SCB->CCR &= ~SCB_CCR_BFHFNMIGN_Msk;"), *bad = strstr(a, "bad = (FL_SR(bank) & SR_DBECC) | (SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk);");
     const char *on = strstr(a, "__enable_fault_irq();");
     CHECK(off && ign && cp && back && bad && on && off < ign && ign < cp && cp < back && back < bad && bad < on && on < z);
+    /* layout-11: the store is in use only by the word of the firmware that handed over, for every BEGIN (review 2, 4) */
+    const char *cfg = strstr(m, "fw_config_default(&cfg, h->model, h->variant);"), *use = strstr(m, "cfg.store_in_use = !rescue && h->store_in_use;");
+    CHECK(cfg && use && cfg < use && use < strstr(m, "fwp_init(&P, &ops, &cfg,"));
     /* the pins first, before the clocks; and no TX line named in the writer but through the table's list */
     const char *s = strstr(r, "void fpr_start(const fw_handoff_t *h)\n{\n    rx_pins(h);\n    clocks();\n");
     CHECK(s != NULL && strstr(s, "expander_start") > s);

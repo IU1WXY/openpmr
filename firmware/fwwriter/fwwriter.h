@@ -24,7 +24,7 @@
 /* layout-11: the older builds (to 1.0-beta1-test.13) kept settings and keys in pages in sectors 10-11, and the move to the
  * store in 12-13 leaves them there. A sector that starts with their mark holds no image: it is never read out (the key
  * slots are in it), and an image that doesn't reach it leaves it as it is. An image that does is refused unless the
- * firmware has the CHS2 store in 12-13 in use: else the settings and keys may never have moved, and this would erase the
+ * firmware that handed the update over had the CHS2 store in 12-13 in use: else the settings and keys may never have moved, and this would erase the
  * only copy. In a rescue no firmware has looked at the store, so there it is refused whenever a page is there. */
 #define FW_OLD_LO       0x08140000u          /* sector 10 */
 #define FW_WORD         32u                  /* one flash word */
@@ -66,7 +66,8 @@ typedef struct {
     uint8_t model, variant;        /* this radio's, from the handoff block */
     uint16_t floor_mv;             /* battery floor: 0 (the default) is not set, and refuses every BEGIN */
     uint8_t takeover_links;        /* bit n: link n may take over an update begun on another (default 0) */
-    uint8_t rescue;                /* no firmware handed this update over: fw_room_why's in_use 0 (fwprog sets it) */
+    uint8_t store_in_use;          /* the firmware that handed over said its CHS2 store is in use: fw_room_why's in_use, for */
+                                   /*   every BEGIN; default 0, so a rescue or a hand-over that says nothing refuses */
     uint32_t idle_ms;              /* no chunk this long while receiving: waiting (default 10 s, 0 never) */
 } fw_config_t;
 void fw_config_default(fw_config_t *c, uint8_t model, uint8_t variant);
