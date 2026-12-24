@@ -1803,12 +1803,22 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     }
 }
 
+/* The second capability word, whole: the one place it is made (review of #414: a HELLO once lost the tune bit the
+ * start had set, and the app hid Tune and Stop). */
+static uint32_t caps2_now(void)
+{
+    uint32_t c = OPROTO_CAP2_DIAG | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
+#ifndef PMR171_RX_ONLY
+    if (Pmr171Tuner_Present()) c |= OPROTO_CAP2_TUNE;   /* ctl-tune */
+#endif
+    return c;
+}
 /* store-v3-fix-3 (store-v3-review note 5): bit 30 as the store is at each HELLO, so a migration a later
  * save completes shows without a restart */
 static uint32_t link_caps(void *ctx, uint32_t caps)
 {
     struct op_port *p = ctx;                  /* link_ack reads caps2 after this call */
-    p->link.caps2 = OPROTO_CAP2_DIAG | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
+    p->link.caps2 = caps2_now();
     caps |= OPROTO_CAP_UPD11;                 /* layout-11: this image's writer takes sectors 1-11 */
     return Pmr171Chan_IsChs2() ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2;
 }
@@ -2115,10 +2125,7 @@ void Pmr171Oproto_Poll(int connected)
             oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OP_RXA_CAPS(i ? OPL_BT : OPL_USB) | OPROTO_CAP_NOISE | OPROTO_CAP_VFO | OPROTO_CAP_SCAN | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
-            ports[i].link.caps2 = OPROTO_CAP2_DIAG;
-#ifndef PMR171_RX_ONLY
-            if (Pmr171Tuner_Present()) ports[i].link.caps2 |= OPROTO_CAP2_TUNE;   /* ctl-tune */
-#endif
+            ports[i].link.caps2 = caps2_now();
             opctl_init(&ports[i].ctl);
             opctl_share(&ports[i].ctl, port_ctl, OP_PORTS);
             kiss_port_init(&kp[i]);

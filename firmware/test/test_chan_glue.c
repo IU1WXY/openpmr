@@ -49,7 +49,11 @@ int Pmr171Flash_V1Begin(void) { return v1_id != 0xFFFF; }
 int Pmr171Flash_V1Whole(void) { return !v1_part; }
 uint32_t Pmr171Flash_Stuck(void) { return stuck_n += stuck_step; }
 int Pmr171Flash_V1Setting(uint16_t id, uint16_t* value) { if (id != v1_id) return 0; *value = v1_val; return 1; }
-int Pmr171Flash_V1Key(uint8_t slot, uint8_t rec[48]) { (void)slot; memset(rec, 0, 48); return -1; }
+static uint8_t v1_keys[4][48];   /* the old page's slots: byte 0 not 0, a key */
+int Pmr171Flash_V1Key(uint8_t slot, uint8_t rec[48]) { memcpy(rec, v1_keys[slot], 48); return rec[0] ? 1 : 0; }
+static int no_keys;              /* Reset store's word to the next start, kept over a restart */
+void Pmr171Fault_NoKeysSet(int on) { no_keys = on != 0; }
+int Pmr171Fault_NoKeys(void) { return no_keys; }
 int Pmr171Flash_ChanErase(uint32_t sector)
 {
     if (sector != 12 && sector != 13) return -1;
@@ -513,6 +517,83 @@ static void case_reset_damaged_older(void)
     CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetGet(7, &v) == 1 && v == 100);
     CHECK(chs2_get(&cs, 3) != NULL && chs2_get(&cs, 4) == NULL);
 }
+/* review of #414: a key cleared after the move stays cleared over Reset store, though the old page still holds it, and
+ * so do the others: damaged with the older build's copy beside, damaged alone, and closed after faults.  The settings
+ * come back as they were at the move; the start after takes the slots as the store has them. */
+static void keys_after_reset(int offer)
+{
+    static struct chanstore c1;
+    chan_record_t r;
+    uint16_t v = 0;
+    uint8_t k[48];
+    for (unsigned s = 0; s < 4u; s++) memset(v1_keys[s], (int)(0x51u + s), 48);
+    v1_id = 7; v1_val = 100;
+    rec_fill(&r, 0x31);
+    if (offer == 5) {
+        CHECK(chanstore_open(&c1, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+        CHECK(chanstore_put(&c1, 3, (const uint8_t*)&r, true) == CHS_OK);
+    }
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_KeyGet(1, k) == 1 && k[5] == 0x52);   /* the first move brings all four */
+    CHECK(Pmr171Store_KeyPut(1, NULL) == 0 && Pmr171Store_KeyGet(1, k) == 0 && Pmr171Store_SetPut(7, 400) == 0);
+    if (offer == 1)
+        store_faults = 3;
+    else
+        ((uint8_t*)(uintptr_t)(0x08000000u + cs.sector[cs.active] * CHANSTORE_SECTOR_SIZE))[28] ^= 1;
+    next_boot();
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_ResetOffer() == offer && no_keys == 0);
+    CHECK(Pmr171Chan_ResetStore() == 1 && no_keys == 1);
+    next_boot();
+    prog_fail = 1;                                   /* the move fails: the slots read empty then too, and the word stays */
+    CHECK(Pmr171Store_Open() != 0 && no_keys == 1);
+    prog_fail = 0;
+    next_boot();
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetGet(7, &v) == 1 && v == 100 && no_keys == 0);
+    for (uint8_t s = 0; s < 4u; s++) CHECK(Pmr171Store_KeyGet(s, k) == 0);
+    CHECK(Pmr171Store_KeyPut(2, v1_keys[0]) == 0);
+    next_boot();
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_KeyGet(2, k) == 1 && k[5] == 0x51 && Pmr171Store_KeyGet(1, k) == 0);
+}
+static void case_reset_keys_damaged(void) { keys_after_reset(5); }
+static void case_reset_keys_closed(void) { keys_after_reset(1); }
+/* and never moved (offer 3): its confirm says the keys are kept, and they are; a failed erase leaves no word behind */
+static void case_reset_keys_kept(void)
+{
+    uint8_t k[48];
+    memset(v1_keys[1], 0x52, 48);
+    moved_v1();
+    CHECK(!fails && Pmr171Chan_ResetOffer() == 3 && Pmr171Chan_ResetStore() == 1 && no_keys == 0);
+    next_boot();
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_KeyGet(1, k) == 1 && k[5] == 0x52);
+    store_faults = 3;
+    next_boot();
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_ResetOffer() == 1);
+    erase_fail = 3u << CHANSTORE_SECTOR_A;
+    CHECK(Pmr171Chan_ResetStore() == 0 && no_keys == 0);
+    erase_fail = 0; store_faults = 0;
+    next_boot();
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_KeyGet(1, k) == 1);   /* switched off and on instead: all there */
+}
+/* review of #414, L2: closed before it was opened: the headers say which copy is the newer one, erased last in either sector */
+static void case_reset_closed_order(void)
+{
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPut(7, 70) == 0);
+    for (unsigned turn = 0; turn < 2u; turn++) {
+        CHECK(Pmr171Store_Turn() == 0);              /* a good older copy beside */
+        const unsigned now = cs.sector[cs.active], was = cs.sector[1 - cs.active];
+        store_faults = 3;
+        next_boot();
+        CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_ResetOffer() == 1);
+        erase_fail = 1u << was; n_erase = 0;
+        CHECK(Pmr171Chan_ResetStore() == 0 && n_erase == 1 && erase_log[0] == was);
+        erase_fail = 1u << now; n_erase = 0;
+        if (turn == 1u) {
+            CHECK(Pmr171Chan_ResetStore() == 0 && n_erase == 2 && erase_log[0] == was && erase_log[1] == now);
+        }
+        erase_fail = 0; store_faults = 0;
+        next_boot();
+        CHECK(Pmr171Store_Open() == 0);
+    }
+}
 /* store-next-4: damaged with nothing good beside: both sectors go, so the confirm says the same (offer 5) */
 static void case_reset_damaged_alone(void)
 {
@@ -622,6 +703,10 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "layout-11: old settings gone under the image: said once", case_old_settings_lost },
     { "fix-123-1 4: id 170 holds several settings: none named", case_lost_shared_id },
     { "store-asks 3: Reset store on another build's read-only store", case_reset_readonly },
+    { "review of #414: a damaged store reset: no key comes back", case_reset_keys_damaged },
+    { "review of #414: a closed store reset: no key comes back", case_reset_keys_closed },
+    { "review of #414: never moved: the keys are kept", case_reset_keys_kept },
+    { "review of #414 L2: closed: the newer copy erased last", case_reset_closed_order },
 };
 
 int main(void)

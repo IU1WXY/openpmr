@@ -29,6 +29,8 @@
 #define KYM_MAGIC 0x314D594Bu     /* "KYM1": a transmission was running */
 #define VXM_WORDS ((volatile uint32_t *)KEEPRAM_VXM)
 #define VXM_MAGIC 0x314D5856u     /* "VXM1": VOX locked until it is turned off */
+#define NOKEYS_WORDS ((volatile uint32_t *)KEEPRAM_NOKEYS)
+#define NOKEYS_MAGIC 0x314B4F4Eu  /* "NOK1": Reset store ran: the old key slots stay out of the new store */
 
 static bool boot_done;
 
@@ -455,6 +457,8 @@ void Pmr171Fault_StoreClear(void)
     store_set(0u);                        /* store-v2-fix-3 5: Reset store, before its restart */
     count_set(0u);                        /* store-asks 2: and the count of every boot fault */
 }
+void Pmr171Fault_NoKeysSet(int on) { mark_set(NOKEYS_WORDS, NOKEYS_MAGIC, on ? 1u : 0u); }
+int Pmr171Fault_NoKeys(void) { return mark_get(NOKEYS_WORDS, NOKEYS_MAGIC) == 1u; }
 void Pmr171Fault_StoreBegin(void)
 {
     STORE_WORDS[0] = boot_done ? STORE_MARK_LATE : STORE_MARK;

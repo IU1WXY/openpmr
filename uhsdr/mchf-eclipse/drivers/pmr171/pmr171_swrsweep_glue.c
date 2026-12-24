@@ -100,10 +100,10 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     e = sws_cfg_inset(&c, sws_cw_margin_hz(ts.cw_sidetone_freq));
     if (e != SWS_OK)
         return sws_err_text(e);
-    const uint8_t top = Pmr171Tuner_SweepStep(c.lo_hz, c.hi_hz);
-    c.rise_max = (uint8_t)(top - 1u);
     const sws_port_t p = { check, select_of, NULL };
     (void)sws_cfg_fit(&c, &p);   /* to what the TX settings allow; nothing allowed: point 0 says why */
+    const uint8_t top = Pmr171Tuner_SweepStep(c.lo_hz, c.hi_hz);   /* of the range as fitted: an end cut away doesn't hold it at step 1 */
+    c.rise_max = (uint8_t)(top - 1u);
     if (Pmr171TxPolicy_CheckTx(c.lo_hz, DEMOD_CW, NULL) == TXP_OK && Pmr171TxCarrier_SpurRefused(c.lo_hz)) {
         Pmr171TxRefuse_Note(TXR_SPUR);   /* spur-guard: nothing of the range allowed */
         return txr_text(TXR_SPUR);

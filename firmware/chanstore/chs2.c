@@ -526,6 +526,28 @@ bool chs2_there(const struct chanstore_flash *fl, unsigned sector_a, unsigned se
     }
     return false;
 }
+unsigned chs2_newest_sector(const struct chanstore_flash *fl, unsigned sector_a, unsigned sector_b)
+{
+    unsigned best = 0;
+    bool ours = false;
+    uint32_t gen = 0;
+    for (int i = 0; i < 2; i++) {
+        const unsigned sec = i ? sector_b : sector_a;
+        if (fl->readable && !fl->readable(fl->ctx, sec, 0))
+            continue;
+        const uint8_t *h = fl->map(fl->ctx, sec);
+        if (rd32(h) != CHANSTORE_MAGIC || rd32(h + 28) != chanstore_crc32(h, 28))
+            continue;
+        const bool o = h[14] != CHANSTORE_REC_LAYOUT && h[14] != CHANSTORE_REC_LAYOUT_2;
+        const uint32_t g = rd32(h + 4);
+        if (!best || (o != ours ? o : (int32_t)(g - gen) > 0)) {
+            best = 1u << i;
+            ours = o;
+            gen = g;
+        }
+    }
+    return best;
+}
 bool chs2_needs_migration(const struct chs2 *s) { return s->active < 0 && !s->readonly; }
 bool chs2_blank(const struct chs2 *s) { return cur(s) < 0; }
 bool chs2_import_ok(const struct chs2 *s) { return cur(s) < 0 && !s->magic[0] && !s->magic[1]; }

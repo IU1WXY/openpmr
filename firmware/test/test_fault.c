@@ -183,6 +183,16 @@ static void t_count_any(void)
     CHECK(Pmr171Fault_BootFaults() == Pmr171Fault_Count());
     Pmr171Fault_StoreClear(); CHECK(Pmr171Fault_Count() == 0u && Pmr171Fault_StoreFaults() == 0u);
 }
+/* review of #414: Reset store's mark reads as set only when it was written, whatever the RAM held */
+static void t_no_keys(void)
+{
+    memset((void*)NOKEYS_WORDS, 0, 12); CHECK(Pmr171Fault_NoKeys() == 0);
+    memset((void*)NOKEYS_WORDS, 0xFF, 12); CHECK(Pmr171Fault_NoKeys() == 0);
+    Pmr171Fault_NoKeysSet(1); CHECK(Pmr171Fault_NoKeys() == 1);
+    Pmr171Fault_StoreClear(); fault(); CHECK(Pmr171Fault_NoKeys() == 1);   /* the restart's own counts leave it */
+    NOKEYS_WORDS[1] ^= 2u; CHECK(Pmr171Fault_NoKeys() == 0);
+    Pmr171Fault_NoKeysSet(1); Pmr171Fault_NoKeysSet(0); CHECK(Pmr171Fault_NoKeys() == 0);
+}
 /* store-v2-fix-5 3: a fault in an interrupt while the mark is set is not the store's;
  * 5: a watchdog reset (a hang) with the mark still set is, counted at the next boot */
 static void t_store_irq_hang(void)
@@ -659,6 +669,7 @@ int main(void)
     t_wdg_start();
     t_kick_thread_only();
     t_count_any();
+    t_no_keys();
     t_power_clears();
     t_stall();
     t_stall_mark_in_loop();
