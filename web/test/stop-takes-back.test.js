@@ -315,3 +315,61 @@ test('app.js: the one stop reaches the session, and a press while a start waits 
   assert.equal(h.current(), null);
   return done();
 });
+
+// --- a start the radio has not answered in time ----------------------------------------------------------------
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const said = (c, k) => c[k] || PAGES.text[k];   // NBEMS's text is PSK's to the radio
+// the start goes out and nothing answers it within the reply time (cut to 5 ms here)
+async function late(c) {
+  const p = await connect(c);
+  p.w.s.replyMs = 5; c.press(p); await settle(); await wait(20); await settle();
+  p.w.s.replyMs = 5000; p.start = p.w.sent(c.type, c.start)[0]; p.hub.take();
+  return p;
+}
+for (const [name, c] of Object.entries(PAGES)) {
+  test('page, ' + name + ': a start not answered in time is still stopped, and a slow radio has the stop after it', async () => {
+    const p = await late(c);
+    assert.ok(p.start, 'the start is on the wire');
+    assert.match(p.hub.label(), /^Sending .*\. Stop$/);
+    p.hub.stop();
+    const stops = p.w.sent(c.type, c.stop);
+    assert.equal(stops.length, 1);
+    assert.ok(p.w.out.indexOf(stops[0]) > p.w.out.indexOf(p.start));
+    p.w.push(...said(c, 'on'), p.start.seq); await settle();   // the radio was only slow
+    assert.equal(p.hub.sending(), true, 'not ended yet');
+    p.w.push(...said(c, 'off'), stops[0].seq); await settle();
+    assert.equal(p.hub.sending(), false);
+    assert.match(p.hub.take(), /^Stopped /);
+  });
+  test('page, ' + name + ': the start\'s answer lost and the radio keyed, the button is its stop, not "Keyed elsewhere"', async () => {
+    const p = await late(c);
+    p.hub.keyed();
+    assert.match(p.hub.label(), /^Sending .*\. Stop$/);
+    p.hub.stop();
+    assert.equal(p.w.sent(c.type, c.stop).length, 1);
+  });
+  test('page, ' + name + ': a late start ends with the radio\'s own word: refused, or idle once it has read past it', async () => {
+    let p = await late(c);
+    p.w.error(p.start); await settle();
+    assert.equal(p.hub.sending(), false, 'refused');
+    p = await late(c);
+    p.w.push(...said(c, 'off')); await settle();
+    assert.equal(p.hub.sending(), true, 'an idle report from before the radio read the start proves nothing');
+    const done = p.w.slow(); await done();   // a later command answered: the start was read, or lost
+    p.w.push(...said(c, 'off')); await settle();
+    assert.equal(p.hub.sending(), false, 'idle after it');
+    p = await late(c);
+    p.w.s.lost('lost'); await settle();
+    assert.equal(p.hub.sending(), false, 'the link gone');
+  });
+}
+
+test('page, text: an RTTY start not answered in time is cleared as RTTY though the radio is in PSK by then', async () => {
+  const c = PAGES.text, p = await connect(c);
+  p.w.push(T.TEXT_STATE, { target: 3, queued: 0, room: 0, wpm: 0 }); p.w.push(T.TEXT_STATE, room(2)); await settle();
+  p.w.s.replyMs = 5; c.press(p); await settle(); await wait(20); await settle();
+  assert.equal(p.w.sent(c.type, c.start)[0].f.target, 2);
+  p.w.push(T.TEXT_STATE, { target: 2, queued: 0, room: 0, wpm: 0 }); p.w.push(T.TEXT_STATE, room(3)); await settle();
+  p.hub.stop();
+  assert.ok(p.w.sent(c.type, c.stop).some(x => x.f.target === 2));
+});

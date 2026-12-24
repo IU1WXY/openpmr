@@ -23,16 +23,22 @@
   }
 
   // stop-takes-back: what a message starts, by the one stop's source names (txstop.js): { id, shown (it sends by itself,
-  // so the transmit button shows it), stopped (its source's own stop doesn't end it) }, or null for anything else.
-  // opts.start names a start the message alone doesn't tell (settings.js, a beacon switched on).
+  // so the transmit button shows it), apart (its source's own stop doesn't end it), off (the message that stops it),
+  // target (text's) }, or null for anything else. opts.start names a start the message alone doesn't tell (settings.js, a
+  // beacon switched on): brief, as nothing follows it but its answer.
   const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia' };
   function startOf(type, f) {
-    if (type === T.FT8_SEND && f.action !== O.Ft8Send.STOP) return { id: 'ft8', shown: true };
-    if (type === T.JS8_SEND && f.action === 4) return f.value ? { id: 'js8', shown: false, stopped: true } : null;   // automatic replies
-    if (type === T.JS8_SEND && f.action !== 0) return { id: 'js8', shown: true };
-    if (type === T.TEXT_SEND && (f.text || f.flags & O.TS.NOW)) return { id: TEXT_IDS[f.target], shown: !!(f.flags & O.TS.NOW) };
-    if (type === T.SSTV_SEND && f.action !== 0) return { id: 'sstv', shown: true };
+    if (type === T.FT8_SEND && f.action !== O.Ft8Send.STOP) return { id: 'ft8', shown: true, off: { action: 0, parity: f.parity, hz: f.hz, text: '' } };
+    if (type === T.JS8_SEND && f.action === 4) return f.value ? { id: 'js8', shown: false, apart: true } : null;   // automatic replies
+    if (type === T.JS8_SEND && f.action !== 0) return { id: 'js8', shown: true, off: { action: 0, value: 0, text: '' } };
+    if (type === T.TEXT_SEND && (f.text || f.flags & O.TS.NOW)) return { id: TEXT_IDS[f.target], shown: !!(f.flags & O.TS.NOW), target: f.target, off: { target: f.target, flags: O.TS.CLEAR, text: '' } };
+    if (type === T.SSTV_SEND && f.action !== 0) return { id: 'sstv', shown: true, off: { action: 0, mode: 0 } };
     return null;
+  }
+  // whether a frame says the radio sends nothing of this start's kind
+  function idleOf(x, type, f) {
+    if (!x.replies.includes(type)) return false;
+    return type === T.TEXT_STATE ? f.target === x.target && !f.queued : type === T.SSTV_TX ? f.state !== 1 && f.state !== 2 : !f.run;
   }
   // the source a message stops, 'all' for control given back, or null
   function stopOf(type, f) {
@@ -61,7 +67,9 @@
       this.queue = Promise.resolve();
       this.aside = new Map();   // requestNow's, by sequence number
       this.waits = new Set();   // the requests of a group (opts.group) not sent yet, each { group, tag }
-      this.starts = []; // stop-takes-back: the starts asked for and not answered yet, waiting (not sent) or on the wire
+      // stop-takes-back: the starts asked for and not known to have ended: waiting (not sent), on the wire, not answered in
+      // time (late: a radio that was only slow does it yet), or stopped and not idle yet
+      this.starts = [];
       this.stops = 0; // how often everything was taken back: a page that reads before it starts compares it
       this.connected = false;
       this.radio = null;
@@ -118,8 +126,26 @@
       if (id) this.takeBack(id === 'all' ? undefined : id);
       const seq = this.nextSeq();
       this.t.write(O.encode(type, seq, fields));
-      if (id) for (const x of this.starts) if (x.id === id || id === 'all') x.stopped = true;
+      if (id) for (const x of this.starts) if (id === 'all' || (x.id === id && (!x.target || x.target === fields.target))) { x.stopped = true; x.offs.push(seq); }
       return seq;
+    }
+    // the stop of one start, by its own message (its page's stop may go by the mode the radio is in now)
+    stopStart(x) { return !!x.off && this.send(x.type, x.off) >= 0; }
+    // A frame against the starts on the wire. One not answered in time, or stopped, ends with the radio's own word: its
+    // refusal, or idle in its answer, its stop's, or a report after the radio is known to have read past it (past).
+    follow(fr, f) {
+      const err = fr.type === T.ERROR, seq = err ? f.about_seq : fr.seq, gone = fr.type === T.ACCESS && f.access !== O.Access.CONTROL, over = [];
+      for (const x of this.starts) {
+        if (!x.sent) continue;
+        const its = err ? f.about_type === x.type : x.replies.includes(fr.type) || fr.type === T.ACCESS;
+        if (its && err && x.late && seq === x.seq) { x.refused = true; over.push(x); continue; }
+        if (its && ((seq === x.seq && x.late && fr.type !== T.ACCESS) || x.offs.includes(seq))) x.answered = true;
+        if (gone || (fr.type === T.PONG && x.at < this.pingAt)) x.past = true;
+        if ((x.answered || (x.late && x.past)) && (x.brief || idleOf(x, fr.type, f))) over.push(x);
+      }
+      if (!over.length) return;
+      this.starts = this.starts.filter(x => !over.includes(x));
+      for (const x of over) this.emit('starts', { id: x.id, refused: !!x.refused, ended: !x.brief });
     }
 
     // stop-takes-back: every start still waiting in the queue, of one source or of all, is never sent: its promise ends
@@ -140,12 +166,14 @@
     // opts.ms: this request's reply time instead of the 1 s. opts.tag: an object of the caller's; its request goes
     // out only while tag.cancelled is unset, sets tag.sent when it goes, and is this.pending.tag while unanswered.
     // opts.group: a name for the starts one stop takes back while they wait (requestNow's group).
-    // opts.start: the source it starts, when the message alone doesn't tell; every start is kept in this.starts.
+    // opts.start: the source it starts, when the message alone doesn't tell; every start is kept in this.starts until it
+    // is answered, and one not answered in time or stopped until the radio says it is over (follow).
     request(type, fields, replies, item, opts) {
       const ms = (opts && opts.ms) || this.replyMs, group = opts && opts.group, tag = (opts && opts.tag) || (group ? {} : undefined);
       const wait = group ? { group, tag } : null;
       if (wait) this.waits.add(wait);
-      const start = opts && opts.start ? { id: opts.start, shown: false } : startOf(type, fields);
+      const start = opts && opts.start ? { id: opts.start, shown: false, brief: true } : startOf(type, fields);
+      if (start) Object.assign(start, { type, replies, offs: [] });
       const run = () => new Promise((resolve, reject) => {
         this.waits.delete(wait);
         if (start && start.back) { resolve(null); return; }   // its own promise has ended already
@@ -154,12 +182,13 @@
         const seq = this.nextSeq();
         const late = () => {
           this.pending = null;
+          if (start) start.late = true;
           reject(new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + ms + ' ms.'));
         };
         const timer = setTimeout(late, ms);
-        this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [], ms, tag };
+        this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [], ms, tag, start };
         if (tag) tag.sent = true;
-        if (start) start.sent = true;
+        if (start) Object.assign(start, { sent: true, seq, at: this.now() });
         this.t.write(O.encode(type, seq, fields));
       });
       const p = this.queue.then(run, run);
@@ -169,9 +198,11 @@
         start.reject = reject;
         this.starts.push(start);
         const end = e => {
-          if (start.back) return;
+          if (start.back || !this.starts.includes(start)) return;
+          const refused = !!(e && e.code !== undefined);
+          if (!refused && this.connected && !start.apart && (start.late || (start.answered && start.stopped && !start.brief))) { this.emit('starts', {}); return; }
           this.starts = this.starts.filter(x => x !== start);
-          this.emit('starts', { id: start.id, refused: !!(e && e.code !== undefined) });
+          this.emit('starts', { id: start.id, refused });
         };
         p.then(v => { end(); resolve(v); }, e => { end(e); reject(e); });
         this.emit('starts', {});
@@ -200,6 +231,8 @@
       const p = this.pending;
       this.pending = null;
       clearTimeout(p.timer);
+      if (p.start) p.start.answered = true;
+      for (const x of this.starts) if (x.late) x.past = true;   // asked after them, and the radio reads in order
       if (ok) p.resolve(p.item ? { items: p.items, end: value } : value); else p.reject(value);
     }
 
@@ -224,6 +257,7 @@
           this.settle(false, this.refusal(p.type, f));
           continue;
         }
+        this.follow(fr, f);
         this.dispatch(fr, f);
       }
     }
@@ -358,6 +392,7 @@
       this.takeBack();
       if (!(o && o.bye === false)) this.send(T.BYE, {});
       this.connected = false;
+      this.starts = [];
       if (this.pending) this.settle(false, new Error('Closed.'));
       this.dropAside('Closed.');
       try { await this.t.close(); } finally { this.emit('close', { why: 'closed' }); }
@@ -367,6 +402,7 @@
       this.connected = false;
       this.keep.drop();
       this.takeBack();
+      this.starts = [];
       if (this.pending) this.settle(false, new Error('The link dropped.'));
       this.dropAside('The link dropped.');
       this.emit('close', { why: why || 'lost' });
