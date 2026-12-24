@@ -326,7 +326,7 @@ void Pmr171MainView_Refresh(void)
     strip_add(&it, ts.dmod_mode == DEMOD_DIGI ? (ts.digi_lsb ? "DIGL" : "DIGU") : mode_name(), C(amb));   /* sb-mark: DIGI's side, in DIGI's width: nothing after it moves or drops */
     ctl_bits = ctl_now();
     strip_add(&it, ctl_bits & 1u ? "USB CTL" : ctl_bits & 2u ? "BT CTL" : "", C(amb));   /* usb-control: a client holds control */
-    char lock[28], crx[48];   /* lock: or the reason a sender was refused with Crypt on */
+    char lock[28], crx[40];   /* lock: or the reason a sender was refused with Crypt on */
     Pmr171Crypt_Words(lock, sizeof lock, crx, sizeof crx);
     for (size_t n = strlen(lock); n && it.at + Pmr171Font_Width(lock, MV_F_TOPS) > strip_end; ) { lock[--n] = 0; }   /* too wide: cut, never dropped */
     strip_add(&it, lock, C(amb));   /* Crypt on: the lock with its key id, after the mode */

@@ -93,7 +93,6 @@ struct cryptdata_rx {
     uint8_t last;          /* enum cryptdata_kind */
     uint16_t last_id;
     uint8_t last_own;
-    uint8_t last_undated;  /* 1: the last was opened, but its age not checked: no send time in it, or no valid clock here */
     uint32_t bad_tags, replays, unknown, clear_dropped, stale;
     uint32_t now_min;      /* minutes since the hop epoch from a valid clock, 0 none */
 };

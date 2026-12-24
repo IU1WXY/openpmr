@@ -81,7 +81,6 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 
 ### Digital modes
 
-- The status strip adds "age ?" to a sealed message when the radio couldn't check how old it is, because one of the two radios had no GPS or app time. Such a message could be an old one sent again. Tested on a computer.
 - With "Crypt receive" on "sealed only", the APRS lists, KISS programs and the app now get only the messages the radio opened with one of its own keys. Before, some clear messages, and messages sealed with a key the radio doesn't have, got through. "Clear and sealed" works as before. Tested on a computer.
 - After you turn a packet decoder off and on again, the app no longer gets an old packet a second time in place of the first new one. Tested on a computer.
 - With Crypt on, the radio refuses to send Olivia and Contestia text and CW text typed in the app, as it already refuses JS8 messages and FT8 free text, because it would go out unencrypted. Turning Crypt on also stops such a transmission already on the air, and drops text still waiting to go out. Hand keying, the CW beacon, the keyer's memories and A-CALL work as before. Tested on a computer. <!-- TX -->
