@@ -1297,9 +1297,11 @@ build/test_rmsteps_glue: test/test_rmsteps_glue.c $(RMG_SRC) $(TXPR) $(MTR) $(EX
 	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepShown|PowerStepUse|PowerStepDrive|PowerStep|PowerIsHigh|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/rmsteps_fns.c
 	$(CC) $(CFLAGS) -Ituner -DRMSTEPS='"$(abspath build/rmsteps_fns.c)"' test/test_rmsteps_glue.c $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) $(TXP) -o $@ -lm
 
-build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) | build
-	awk '/^(static )?(int|uint16_t|pwrtab_kind_t) (tx_kind|floor_dw|pwr_set_at|Pmr171EepromCal_PwrWFloor|Pmr171EepromCal_PwrWOn)\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
-	$(CC) $(CFLAGS) -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' test/test_pwrfloor_glue.c $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) -o $@ -lm
+build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(RMG_SRC) $(TUNG_SRC) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) tuner/tuner.h | build
+	awk '/^(static )?(int|uint16_t|pwrtab_kind_t) (tx_kind|floor_dw|pwr_set_at|tx_factor|Pmr171EepromCal_PwrWFloor|Pmr171EepromCal_PwrWOn|Pmr171EepromCal_TxFactor)\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
+	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|PowerStepUse|PowerStepDrive|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/wfloor_rm.c
+	awk '/^#else/&&n{exit} /^(static )?(uint8_t|const char \*) ?\*?(floor_at|floor_on|level_for|tune_over|keyup_step|Pmr171Tuner_PowerFloor|Pmr171Tuner_LowPowerNote|Pmr171Tuner_SweepStep)\([^;]*$$|^(static )?uint8_t (floor_on|Pmr171Tuner_PowerFloor)\(/{p=1;n++} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(TUNG_SRC) > build/wfloor_tun.c
+	$(CC) $(CFLAGS) -Ituner -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' -DRMSTEPS='"$(abspath build/wfloor_rm.c)"' -DTUNFNS='"$(abspath build/wfloor_tun.c)"' test/test_pwrfloor_glue.c $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) -o $@ -lm
 
 # fix-406: the start-up's import and TX load, cut out of the fork's file
 build/test_cplload_glue: test/test_cplload_glue.c $(ECG_SRC) $(ECG_SRC:.c=.h) $(EXP) $(EEC) $(TXSW) | build

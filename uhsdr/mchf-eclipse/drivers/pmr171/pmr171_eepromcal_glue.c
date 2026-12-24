@@ -206,7 +206,10 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     uint16_t set = m != NULL && m->store_first == EEPROM_PMR171_PWRTAB
                        ? pwrtab_watts_set(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a, bi, pmr171_pwr_w) : 0u;
     const pwrtab_kind_t kind = tx_kind();
-    if (set != 0u && cap == 0u)   /* tuner-floor: a lower step asked for (a tune, a protection) wins */
+    /* tuner-floor: a lower step asked for by a protection wins. sweep-power-3: a tune or a sweep on a step of its own is
+     * raised as a key-up is, in steps too, and that step (never over a protection's) still holds the factor below */
+    const bool own_step = RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT;
+    if (set != 0u && (cap == 0u || own_step))
     {
         const uint16_t fl = floor_dw(known ? pmr171_board.model : pmr171_rfpath_model, bi, kind, Pmr171Tuner_PowerFloor());
         if (fl > set) set = fl;
