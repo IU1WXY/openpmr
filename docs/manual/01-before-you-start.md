@@ -35,7 +35,7 @@ OpenPMR copies your stock channels into its own store once, at the first start. 
 
 ## Test builds
 
-These are early test builds, buggy at first. Each build's own list of what changed is in the CHANGELOG, and the release notes say what was seen on a radio. This manual describes 1.0-beta1-test.14, the latest firmware test build and the 1.0 candidate; test.12 was an app-only build. Where a feature is new since test.11, its chapter says so. If you find a difference, tell the project (see [chapter 9](09-troubleshooting.md)).
+These are early test builds, buggy at first. Each build's own list of what changed is in the CHANGELOG, and the release notes say what was seen on a radio. This manual describes 1.0-beta1-test.14, the latest firmware test build; test.12 was an app-only build. Where a feature is new since test.11, its chapter says so. If you find a difference, tell the project (see [chapter 9](09-troubleshooting.md)).
 
 Every feature in this manual carries one of these states: works, built, in part, coming or later. The table is in the [contents page](README.md). [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing in one place.
 

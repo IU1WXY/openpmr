@@ -22,7 +22,7 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest firmware test build is 1.0-beta1-test.14 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release, and the 1.0 candidate. The firmware, the Linux app (`.deb` and AppImage), the tester zip and the source are on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on two radios: mine for almost every test, and a second tester's, Aram's, mostly on a bench. The radio's power meter now shows forward watts from a curve measured on one PMR-171, so yours may differ, and its SWR reads high into a good load (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
+These are early test builds. The latest firmware test build is 1.0-beta1-test.14 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release. The firmware, the Linux app (`.deb` and AppImage), the tester zip and the source are on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on two radios: mine for almost every test, and a second tester's, Aram's, mostly on a bench. The radio's power meter now shows forward watts from a curve measured on one PMR-171, so yours may differ, and its SWR reads high into a good load (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
 
 What test.14 changes, what to read before you update and what was tried on a radio are in its [release notes](docs/public/release-notes-test14.md). The older notes for [test.13](docs/public/release-notes-test13.md), [test.11](docs/public/release-notes-test11.md) and [test.10](docs/public/release-notes-test10.md) are kept. The manual, covering what the firmware and the apps do, don't do, and will do, is in [docs/manual/](docs/manual/README.md), with [known issues](docs/known-issues.md) and [the tester guide](docs/tester-guide.md) beside it.
 
@@ -69,7 +69,7 @@ Only what I have seen work on the radio:
 ## What doesn't work yet
 
 - The radio's power and SWR readings: the watts shown come from a curve measured on one PMR-171 and aren't yet checked on a second, power flattens above step 20 and steps 1 to 6 give no power on some bands, and SWR reads high into a good load (see the known bugs). <!-- TX -->
-- AM transmits almost no power at any step (0.5 mW, measured on a bench); the fix is in the next build. Steps 1 to 5 give very little on most bands. <!-- TX -->
+- AM transmits almost no power at any step (0.5 mW, measured on a bench); a fix is being checked for a later build. Steps 1 to 5 give very little on most bands. <!-- TX -->
 - Transmitting while hopping is refused, and so are VHF and UHF TX. SSB with voice hasn't been measured at full power. <!-- TX -->
 - The USB audio panel (hold RF): built, not tested with a PC.
 - Power steps 1 to 6 give little or no power on 40, 20 and 17 m, and FM on 10 m from 28 MHz can put out 14.7 to 21 W at step 1 in two readings (see [known issues](docs/known-issues.md), 2 and 4). <!-- TX -->
@@ -158,7 +158,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 The full list for test.14 is [docs/known-issues.md](docs/known-issues.md): 33 items, each with what to do and, where there is one, the pull request that fixes it. The list below is older and was checked against test.13; where the two disagree, known-issues.md is the newer.
 
-- AM transmits almost no power at any step: 0.5 mW, measured on a bench. The fix is in the next build. Steps 1 to 5 give very little on most bands. <!-- TX -->
+- AM transmits almost no power at any step: 0.5 mW, measured on a bench. A fix is being checked for a later build. Steps 1 to 5 give very little on most bands. <!-- TX -->
 - Going back to test.13 or older starts from your settings and key slots as they were at test.14's first start, so a TX lock set since is gone ([known issues](docs/known-issues.md), 33). <!-- TX -->
 
 - Power per step (16 Dec 2026, FM, outside meter): steps 1 to 6 gave no power on 40, 20 and 17 m, power flattens above step 20, and 17 m step 21 read 33 W falling to 20 W. test.13 raises the lowest step on some radios (known issues, 2). <!-- TX -->

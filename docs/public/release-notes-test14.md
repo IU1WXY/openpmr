@@ -98,7 +98,7 @@ No key-up with this build's changes is recorded. What earlier builds did on a ra
 
 ## Known not to work
 
-- AM transmits almost no power at any step: 0.5 mW, measured on a bench. The fix is in the next build. <!-- TX -->
+- AM transmits almost no power at any step: 0.5 mW, measured on a bench. A fix is being checked for a later build. <!-- TX -->
 - Steps 1 to 5 give very little on most bands, and on 40, 20 and 17 m steps 1 to 6 gave no power. Power hardly rises above step 20. <!-- TX -->
 - Transmitting on 2 m and 70 cm is refused. <!-- TX -->
 - FM on 10 m from 28 MHz ignores the power step: about 15 W or more at any step. <!-- TX -->

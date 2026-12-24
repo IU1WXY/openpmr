@@ -1,6 +1,6 @@
 # Known issues for test.14
 
-This is the list for 1.0-beta1-test.14, the 1.0 candidate. It comes from test reports, from reading the code and from a few runs on a radio, so read an item that says "not confirmed" as a suspicion. "Fix" names the pull request that fixes the item. A pull request counts only once it is in the build you install: the release notes of each build say which ones are. Where a line says "no fix yet", nobody is working on it.
+This is the list for 1.0-beta1-test.14. It comes from test reports, from reading the code and from a few runs on a radio, so read an item that says "not confirmed" as a suspicion. "Fix" names the pull request that fixes the item. A pull request counts only once it is in the build you install: the release notes of each build say which ones are. Where a line says "no fix yet", nobody is working on it.
 
 If you meet something that isn't here, [Report a problem](../README.md#report-a-problem) says what to send.
 
@@ -49,5 +49,5 @@ If you meet something that isn't here, [Report a problem](../README.md#report-a-
 
 ## Found in or new with test.14
 
-32. AM transmits almost no power at any step: 0.5 mW, measured on a bench. Steps 1 to 5 give very little on most bands. The AM fix is in the next build. <!-- TX -->
+32. AM transmits almost no power at any step: 0.5 mW, measured on a bench. Steps 1 to 5 give very little on most bands. A fix for AM is being checked for a later build. <!-- TX -->
 33. Going back to test.13 or older changes your settings with no message on the radio. The older build starts from the settings and key slots as they were at test.14's first start, so a TX lock set since is gone and a key cleared since is back. It can't save channels, and once test.14 has copied its store over it finds none. What to do is in the [test.14 notes](public/release-notes-test14.md#if-you-go-back-to-an-older-build). <!-- TX -->

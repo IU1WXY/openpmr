@@ -36,6 +36,8 @@ Changes since test.13. Where a line doesn't say it was tried on the radio, no ra
 
 - Tune and Stop in the tuner section: Tune does what holding TUNE on the radio does, so it transmits unless a stored match fits. Stop, Esc and the transmit button end any tune, and leaving the page ends a tune it started. When the radio refuses, the app says why. <!-- TX -->
 - VFO controls in the frequency box: A/B, A=B, Split, RIT and XIT (up to 1200 Hz each way). A/B and SPLIT on the app's front panel work too. <!-- TX -->
+- The app's front panel: the R/X, NR, DSP and point keys work; before, they did nothing. Power stays off there, since only the button on the radio turns it on again.
+- A program's PTT off also ends a tune or a sweep it finds running. <!-- TX -->
 - A Scan section: scan as the radio's keys do, this band or the channels, up or down, with Skip and Stop.
 - Preamp, A or B, is now in the app beside RF gain, and on the radio in Settings › Receive. It is the RF and IF panel's Preamp A/B, and all B does is keep RF gain at 48 or less.
 - Listen in the app: the radio's receive audio over the USB cable, with the app's own volume and mute. It pauses while the app backs up the radio's flash, and says so.
