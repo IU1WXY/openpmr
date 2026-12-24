@@ -259,6 +259,7 @@ static int supply_run(uint16_t volts_10mv, uint32_t live, uint32_t *shown)
         if (meters_battery_10mv(bd(), k, 100) >= volts_10mv) { cnt[0][bd()->in.battery_ch] = k; break; }
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
     ts.voltmeter_calibrate = (uint16_t)live;
+    pmr171_txlast.rx_sum = pmr171_txlast.rx_n = 0;
     for (unsigned i = 0; i < 700u; i++) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }
     *shown = pwmt.voltage;
     return Pmr171TxProtect_KeyUpAnswer();
@@ -273,6 +274,9 @@ static void t_volt_cal(void)
         CHECK(Pmr171Meters_Supply10mv() / 10u == 54u, "supply %u", (unsigned)Pmr171Meters_Supply10mv());
         CHECK(k == 0 ? v / 10u == 54u : k == 1 ? v / 10u == 48u : v / 10u == 59u, "calibration %u: %u shown", (unsigned)live[k], (unsigned)v);
         CHECK(supply_run(1380, live[k], &v) == TXPR_OK, "13.8 V, calibration %u over CAT: refused", (unsigned)live[k]);
+        /* the last key-up's supply (run.py diag) too: the receive reads' mean is by the saved calibration */
+        const uint32_t n = pmr171_txlast.rx_n, mean = n ? pmr171_txlast.rx_sum / n : 0u;
+        CHECK(n > 0u && mean / 10u == 138u, "calibration %u over CAT: the last key-up's supply %u from %u reads", (unsigned)live[k], (unsigned)mean, (unsigned)n);
     }
     volt_saved = 0;   /* the saved one still counts: 5.8 V at the saved 0 reads 5.2 V */
     uint32_t v = 0;

@@ -218,6 +218,11 @@ int main(void)
                                       "cal_hold_keep32(&pmr171_cal_hold, cell, saved)" };
     CHECK(body_has(glue, "static void glue_cal_set(uint8_t id, int32_t v)", c3, 3));
     CHECK(strstr(glue, "ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =") == NULL);
+    /* the supply check, the update's battery check and the last key-up's supply take this one: the saved value, never the live one */
+    CHECK(strstr(glue, "uint16_t Pmr171Cat_VoltCalSaved(void) { return (uint16_t)cal_hold_saved(&pmr171_cal_hold, &ts.voltmeter_calibrate); }") != NULL);
+    static const char *const cc[] = { "id == 5 ? (volatile void *)&ts.dbm_constant", "id == 6 ? (volatile void *)&ts.voltmeter_calibrate",
+                                      ": (volatile void *)&ts.freq_cal;" };
+    CHECK(body_has(glue, "static volatile void *cal_cell(uint8_t id)", cc, 3));
     snprintf(p, sizeof p, "%sui/menu/ui_menu.c", U);
     char *menu = slurp(p);
     static const char *const mn[] = { "if(tchange)", "Pmr171Cat_CalDrop(adj_ptr)", "RadioManagement_SetPowerLevel(band, pa_level)" };
