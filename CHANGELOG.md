@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released yet
+
+- F1 on a USB keyboard no longer transmits. A keyboard on the radio's USB-A port now has the stock's keys: F1 PA, F2 BAND, F3 BW, F4 RF gain, F5 IF gain, F6 MODE, F7 spectrum, F8 AF, F9 or ENTER MENU, F10 MENU held, and the arrows. TAB starts and stops sending what you type in RTTY, PSK and CW, and ALT+F1 to ALT+F5 send A-CALL texts 1 to 5. No other key on it transmits: ENTER starts no FT8 call, SWR sweep, KEYER clip or beacon, and the screen says so. Pulling the keyboard out ends what TAB started. It also types into the open entry: a frequency, a text setting, an A-CALL text, a JS8 message. Built and tested on a computer, not yet tried with a keyboard on a radio. <!-- TX -->
+
 ## 1.0-beta1-test.13 - 2026-12-24
 
 The twelfth firmware build for testers, not a release: test.12 was the Linux app alone. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test13.md) first: low steps can give more power than in test.11, and going back to test.11 starts it from its defaults. Most of what is new in the app needs this build's app, not test.12's.
