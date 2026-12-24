@@ -50,7 +50,7 @@ Before your first key-up, turn on Low power, set a low step, and use a band your
 - CW now has about the same power as FM. On a second radio at step 25 it went from 9.4, 4.0 and 9.2 W on 80, 40 and 20 m to 16.7, 18.7 and 15.1 W. <!-- TX -->
 - In CW, what you key while the radio switches to transmit is sent late instead of lost, with your spacing. A single dit from a straight key now goes out. <!-- TX -->
 - VOX works with sound from the computer (VOX is off until you turn it on). With VOX on, any sound over the level transmits, notification sounds too. VOX first waits for 3 s of quiet, and after a restart that cut a transmission short it stays locked until you turn it off and on. <!-- TX -->
-- Power goes up to step 30 in every mode but FM, on board variant 2. Steps 26 to 30 show in red. Nobody has transmitted with them, and their harmonics haven't been measured, so please stay at 25 or below. <!-- TX -->
+- Power goes up to step 30 in every mode but FM, on board variant 2. Steps 26 to 30 show in red. They've been measured only on 40 m and 20 m, with an FM carrier at 13.8 V, before FM was held at 25. On that radio step 30 gave 23.3 W on 40 m and 18.9 W on 20 m, against 20.0 and 18.1 W at step 25, and every harmonic stayed at least 45 dB below the carrier. On other bands, and in the modes that have these steps now, they're untested, so please stay at 25 or below. Measured by @aramder ([#214](https://github.com/picocryptfan/openpmr/pull/214)). <!-- TX -->
 - You can set power in watts instead of steps, for bands where you have filled in the radio's power table. Steps stay the default. <!-- TX -->
 - Each channel has a TX off setting. It is off for every channel until you set it. <!-- TX -->
 
@@ -164,7 +164,7 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 
 - The radio's own tuner and auto tune. <!-- TX -->
 - The front panel's PTT key, PTT stopping a send, and the late CW keying. <!-- TX -->
-- VOX, power in watts, steps 26 to 30, the limits on heat and long sending, and TX off for a channel. <!-- TX -->
+- VOX, power in watts, steps 26 to 30 in the modes that have them now, the limits on heat and long sending, and TX off for a channel. <!-- TX -->
 - Sending JS8, from the radio or the app. <!-- TX -->
 - A-CALL in RTTY and PSK31, and the question for a program on Bluetooth. <!-- TX -->
 - Voice in SSB, listened to on another receiver. <!-- TX -->
