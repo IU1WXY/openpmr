@@ -93,7 +93,7 @@ const finish = (code, line) => {   /* the profile goes once Chromium has exited 
   finished = true;
   console.log(line);
   const t = setTimeout(() => process.exit(code), 5000);
-  const gone = () => { clearTimeout(t); fs.rmSync(prof, { recursive: true, force: true }); process.exit(code); };
+  const gone = () => { clearTimeout(t); try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* a browser process still writing in it: left behind */ } process.exit(code); };
   if (ch.exitCode !== null || ch.signalCode !== null) return gone();
   ch.once('exit', gone);
   ch.kill();
@@ -271,7 +271,7 @@ const SHEET = (n, step) => `(() => {
     let err = '';
     ch.stderr.on('data', d => { err += d; const m = /DevTools listening on ws:\/\/[^:]+:(\d+)/.exec(err); if (m) resolve(m[1]); });
     ch.once('error', e => reject(new Error('chromium did not start: ' + e.message)));
-    setTimeout(() => reject(new Error('no DevTools port in 15 s')), 15000);
+    setTimeout(() => reject(new Error('no DevTools port in 45 s')), 45000);
   });
   const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page');
   const ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -289,7 +289,7 @@ const SHEET = (n, step) => `(() => {
   const shot = async name => fs.writeFileSync(path.join(shots, name), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
   await send('Runtime.enable');
   await send('Page.enable');
-  const load = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error('no load event in 15 s')), 15000); });
+  const load = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error('no load event in 45 s')), 45000); });
   await send('Page.navigate', { url: page });
   await load;
   await wait(500);

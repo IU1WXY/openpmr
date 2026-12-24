@@ -94,7 +94,7 @@ jobs:
         run: tools/ci-step.sh web-page-load timeout 120 node tools/page-load.js /usr/local/bin/chromium-ci
       - name: web layout
         if: ${{ !cancelled() }}
-        run: tools/ci-step.sh web-layout timeout 480 node tools/layout-check.js --jobs 4 /usr/local/bin/chromium-ci
+        run: tools/ci-step.sh web-layout timeout 480 node tools/layout-check.js --jobs 3 /usr/local/bin/chromium-ci
       - name: mockup render
         if: ${{ !cancelled() }}
         run: tools/ci-step.sh mockup-render timeout 200 node tools/mockup-shot.js build/mockup-shot /usr/local/bin/chromium-ci
