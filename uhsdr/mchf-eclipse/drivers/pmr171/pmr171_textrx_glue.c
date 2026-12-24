@@ -57,7 +57,7 @@ void Pmr171TextRx_Cw(float32_t * const src, int16_t blockSize)
 }
 
 /* the dial has moved a little (1), a turn to centre a station: only what is in doubt is dropped. It has moved further than the AFC
- * reaches (3), to another station: the last letters come out, and the decoder starts afresh. No audio has come for a while, in
+ * reaches (3), to another station: the last letters come out, and the decoder starts afresh, as when the speed is changed. No audio has come for a while, in
  * another mode or a transmission (2): what waits is of another station, and is dropped */
 #define DIAL_NEAR 50u                    /* Hz, PSKRX_AFC_SPAN */
 static int elsewhere(void)
@@ -74,11 +74,10 @@ void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize)
     const struct rttyrx_cfg c = { .baud = rtty_speeds[rtty_ctrl_config.speed_idx].value,
         .shift = (float)rtty_shifts[rtty_ctrl_config.shift_idx].value, .mark_hz = 915.0f,
         .reverse = rttyrx_sideband_reverse(ts.digi_lsb), .usos = true };
-    if (!rt_up || c.baud != rt_cfg.baud || c.shift != rt_cfg.shift || c.reverse != rt_cfg.reverse) {
-        rttyrx_init(&rt, &c, rt_char, NULL); rt_cfg = c; rt_up = true;
-    }
     const int e = elsewhere();
-    if (e == 3 && fed == FED_RTTY) rttyrx_flush(&rt);
+    const bool anew = !rt_up || c.baud != rt_cfg.baud || c.shift != rt_cfg.shift || c.reverse != rt_cfg.reverse;
+    if ((e == 3 || (anew && e != 2)) && fed == FED_RTTY) rttyrx_flush(&rt);    /* before the init: the last letters are the old speed's */
+    if (anew) { rttyrx_init(&rt, &c, rt_char, NULL); rt_cfg = c; rt_up = true; }
     if (e > 1 || fed == FED_PSK) rttyrx_drop(&rt);
     else if (e) rttyrx_moved(&rt);
     rttyrx_feed(&rt, src, (size_t)blockSize);
@@ -89,9 +88,10 @@ void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize)
 void Pmr171TextRx_Psk(float32_t * const src, int16_t blockSize)
 {
     const float baud = (float)psk_speeds[psk_ctrl_config.speed_idx < PSK_SPEED_NUM ? psk_ctrl_config.speed_idx : PSK_SPEED_31].value;
-    if (!psk_up || baud != psk_baud) { pskrx_init(&psk, (float)PSK_OFFSET, psk_char, NULL); pskrx_set_baud(&psk, baud); psk_baud = baud; psk_up = true; }
     const int e = elsewhere();
-    if (e == 3 && fed == FED_PSK) pskrx_flush(&psk);
+    const bool anew = !psk_up || baud != psk_baud;
+    if ((e == 3 || (anew && e != 2)) && fed == FED_PSK) pskrx_flush(&psk);
+    if (anew) { pskrx_init(&psk, (float)PSK_OFFSET, psk_char, NULL); pskrx_set_baud(&psk, baud); psk_baud = baud; psk_up = true; }
     if (e > 1 || fed == FED_RTTY) pskrx_drop(&psk);
     else if (e) pskrx_moved(&psk);
     pskrx_feed(&psk, src, (size_t)blockSize);
