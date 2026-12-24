@@ -84,7 +84,7 @@ void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *oth
 int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }        /* power in steps */
 int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }       /* no hidden 0.1-0.9 W */
 int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }   /* no power table refused */
-uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt) { (void)tx_hz; (void)calc; return dflt; }
+uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz) { (void)tx_hz; return SWR_COUPLING_DEFAULT; }
 uint16_t eepromcal_swr_trim(const eepromcal_bands_t *b, uint8_t band_index) { (void)b; (void)band_index; return 0; }
 float eepromcal_swr_trimmed(float swr, uint16_t trim, uint8_t band_index) { (void)trim; (void)band_index; return swr; }
 

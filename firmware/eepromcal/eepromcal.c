@@ -24,6 +24,7 @@ const eepromcal_desc_t eepromcal_table[EEPROMCAL_COUNT] = {
     IQ(300), IQ(301), IQ(358), IQ(414), IQ(415), IQ(416), IQ(417), IQ(418), IQ(419),
     IQ(420), IQ(421), IQ(422), IQ(423), IQ(424), IQ(425),
     CPL(91), CPL(92), CPL(93), CPL(94), CPL(95), CPL(96), CPL(311), CPL(312),
+    CPL(56), CPL(57), CPL(58),              /* stock-cpl: 17 m, 30 m, 60 m */
     PWR(97), PWR(98), PWR(99), PWR(100), PWR(101), PWR(102), PWR(103), PWR(104),
     PWR(105), PWR(106), PWR(107), PWR(108), PWR(109), PWR(110), PWR(111), PWR(112),
     PWR(113),
@@ -219,9 +220,13 @@ void eepromcal_bands_default(eepromcal_bands_t *b)
         b->bias[k] = EEPROMCAL_BIAS_UNSET;
 }
 
-const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS] = { 91, 92, 311, 93, 94, 95, 96, 312 };
+/* stock-cpl: by the stock's band index, 160 m ... 6 m */
+const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS] = { 311, 93, 58, 94, 57, 95, 56, 96, 91, 92, 312 };
+/* ponytail: each band's top is the middle of the gap to the next ham band (the stock itself has no
+ * factor between bands); a plan's own edges if a band ever needs them */
 static const uint32_t cpl_upper[EEPROMCAL_CPL_BANDS] = {
-    200000u, 600000u, 2500000u, 4250000u, 8000000u, 16000000u, 32000000u, 60000000u };
+    2750000u, 4625000u, 6225000u, 8700000u, 12075000u, 16209000u, 19584000u, 23170000u, 26495000u,
+    39850000u, 60000000u };
 
 uint8_t eepromcal_cpl_band(uint32_t freq_hz)
 {
@@ -252,13 +257,13 @@ uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BA
     return k < EEPROMCAL_CPL_BANDS && calc ? calc[k] : dflt;
 }
 
-uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS])
+uint16_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS])
 {
-    uint8_t held = 0;
+    uint16_t held = 0;
     for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++) {
         uint8_t raw;
         if (eepromcal_cpl_held(v, k, &raw) && raw >= EEPROMCAL_CPL_USE_MIN && raw <= EEPROMCAL_CPL_USE_MAX) {
-            held |= (uint8_t)(1u << k);
+            held |= (uint16_t)(1u << k);
             if (calc)
                 calc[k] = raw;
         }
