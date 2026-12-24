@@ -982,6 +982,9 @@ static int join_find(struct js8_join *j, const struct js8_rx *rx, bool last)
     return k;
 }
 
+/* a text longer than is kept ends on "...", as a link's does */
+static void join_mark(struct js8_msg *b) { if (b->cut) memcpy(b->text + JS8_TEXT_LEN - 4, "...", 4); }
+
 /* message i ends without its last frame: out of its place and into *m, marked lost */
 static void join_out(struct js8_join *j, int i, int64_t slot, struct js8_msg *m)
 {
@@ -989,6 +992,7 @@ static void join_out(struct js8_join *j, int i, int64_t slot, struct js8_msg *m)
     j->b[i].used = false;
     if (!j->b[i].dim) cat(j->b[i].m.text, "...");
     *m = j->b[i].m;
+    if (strlen(m->text) == JS8_TEXT_LEN - 1) join_mark(m);
     m->lost = true;
     m->ago = (uint8_t)(ago < 0 ? 0 : ago > 255 ? 255 : ago);
 }
@@ -1086,6 +1090,7 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
     if (f->cmd != -99) b->at = (uint8_t)strlen(b->text);
     if (!last) return 0;
     join_check(b);
+    join_mark(b);
     if (k >= 0) { *m = *b; j->b[k].used = false; }
     return 1;
 }

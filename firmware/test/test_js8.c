@@ -647,6 +647,22 @@ static void test_ack_whole(void)
     }
     CHECK(n > 0 && n2 > 0 && done == 1 && m.cut && !m.lost && strlen(m.text) == JS8_TEXT_LEN - 1, "a long message: %d done, cut %d, %zu characters", done, m.cut, strlen(m.text));
     CHECK(js8_station_heard(&st, &m, 1000, reply, sizeof reply) == 0, "a message longer than the inbox holds: no ACK");
+    /* it ends on a mark, and one of exactly as many characters as are kept is whole */
+    for (int len = JS8_TEXT_LEN - 2; len <= JS8_TEXT_LEN + 1; len++) {
+        const bool cut = len > JS8_TEXT_LEN - 1;
+        struct js8_frame f = { .kind = JS8_K_DIRECTED, .i3 = JS8_I3_FIRST, .from = "K1ABC", .to = "KN4CRD", .cmd = js8_cmd_find(" INFO"), .num = JS8_NO_NUM };
+        js8_join_init(&j);
+        int at = 0, done2 = js8_join_add(&j, &f, &(struct js8_rx){ .hz = 1500, .slot = 100 }, &m);
+        for (int i = 1; at < len; i++) {
+            const int w = len - at > 40 ? 40 : len - at;
+            f = (struct js8_frame){ .kind = JS8_K_DATA_JSC, .i3 = at + w == len ? JS8_I3_LAST : 0, .cmd = -99, .num = JS8_NO_NUM };
+            for (int c = 0; c < w; c++) f.text[c] = (char)('A' + (at + c) % 26);
+            at += w;
+            done2 += js8_join_add(&j, &f, &(struct js8_rx){ .hz = 1500, .slot = 100 + i }, &m);
+        }
+        CHECK(done2 == 1 && m.cut == cut && !m.lost && (int)strlen(m.text) == (cut ? JS8_TEXT_LEN - 1 : len), "%d characters: cut %d, %zu kept", len, m.cut, strlen(m.text));
+        CHECK((strstr(m.text, "...") == m.text + JS8_TEXT_LEN - 4) == cut && m.text[JS8_TEXT_LEN - 5] == (char)('A' + (JS8_TEXT_LEN - 5) % 26), "%d characters: '%s'", len, m.text);
+    }
 }
 
 /* nor any other reply to one that is damaged or has a frame missing: "SNR?" with words after it, "QUERY MSGS" */
