@@ -156,7 +156,7 @@ On my radio, transmitting on 24 Dec 2026, an image with all of this build's chan
 - 14 key-ups of 3 s in FM at step 1 on 160, 80, 40, 30, 20, 17, 15 and 12 m, from the app's link, CAT and Hamlib. Each one started and ended when told to, and with TX lock on all three were refused. <!-- TX -->
 - A short CW text at step 1 on 40 and 10 m took 3.63 s to send, as worked out. <!-- TX -->
 - FM at step 8 on 160 m for 3 s, about 5 W going by the 16 Dec table below: SWR 2.33, no trip. <!-- TX -->
-- At step 11 on 40, 20 and 17 m my antenna wasn't matched. The SWR trip ended each key-up within 0.22 s. <!-- TX -->
+- At step 11 on 40, 20 and 17 m my antenna wasn't matched: the radio read an SWR over 3, and my test script ended each key-up within 0.22 s, before the radio's own SWR trip acted. <!-- TX -->
 
 On my radio, transmitting in FM on 16 Dec 2026: the power at each step on 160, 80, 40, 20 and 17 m, against an outside meter ([the table](../reports/power-steps-16dec.md)). The SWR trip stopped a tune on 12 m. <!-- TX -->
 
