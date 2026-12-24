@@ -43,7 +43,8 @@ static uint8_t RadioManagement_PowerStepTopIn(int fm) { (void)fm; return 0; }
 static int ab_wait;
 static int Pmr171ChanUi_AbBusy(void) { return ab_wait; }   /* a scan, or a request not yet applied */
 static bool Pmr171PttStop_ProgramWaits(void) { return false; }   /* no carrier and no program's send waits here */
-static bool Pmr171PttStop_Carrier(void) { return false; }
+static int carrier;
+static bool Pmr171PttStop_Carrier(void) { return carrier != 0; }   /* TUNE, a tune, the sweep: on the air */
 static int on_air;
 static bool Pmr171PttStop_OnAir(void) { return on_air != 0; }
 static uint8_t tx_policy(void *ctx, uint32_t hz) { (void)ctx; (void)hz; return 0; }
@@ -87,6 +88,24 @@ int main(void)
     split = 0; xit_hz = 0;
     fill_state(&s);
     CHECK(s.tx_hz == 14349000u);
+
+    /* review-app-next-1, finding 2: on the air df.tune_new is the TX frequency itself (XIT and the clamp taken at the
+     * key-up; in split the TX VFO), so STATE says it as it is, and so does the check of a link's PTT that comes over
+     * a tune's carrier */
+    static const struct { int split, xit; uint32_t on_air; } keyed[] = {
+        { 0, 1200, 14350200u }, { 0, -1200, 14347800u }, { 0, 0, 14349000u },
+        { 1, 1200, 14201200u }, { 1, -1200, 14198800u }, { 1, 0, 14200000u } };
+    ts.txrx_mode = TRX_MODE_TX;
+    for (unsigned i = 0; i < sizeof keyed / sizeof keyed[0]; i++) {
+        split = keyed[i].split; xit_hz = keyed[i].xit; df.tune_new = keyed[i].on_air;
+        fill_state(&s);
+        CHECK(s.tx_hz == keyed[i].on_air && (s.flags & 1u) && s.xit_hz == keyed[i].xit);
+        carrier = 1;
+        radio(&r);
+        carrier = 0;
+        CHECK(!r.tx && (r.split ? r.tx_hz : r.rx_hz) == keyed[i].on_air);
+    }
+    ts.txrx_mode = 0; split = 0; xit_hz = 0; df.tune_new = 14349000u;
 
     memset(&m, 0, sizeof m);                       /* A=B: done when the radio's own test lets it */
     m.type = OP_VFO_CTL; m.u.vfo_ctl.action = OPROTO_VFO_COPY;

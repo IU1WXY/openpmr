@@ -396,6 +396,8 @@ int32_t Pmr171UiKeys_XitHz(void);   /* pmr171_uikeys_glue.c (dead-keys) */
    XIT (txp_tx_hz) and then clamps to the tuning range (radio_management.c, dead-keys and tx-fix), before every TX check */
 static uint32_t keyup_hz(uint32_t dial)
 {
+    if (ts.txrx_mode == TRX_MODE_TX)   /* on the air: the key-up put XIT, the clamp and in split the TX VFO in it */
+        return df.tune_new;
     return Pmr171Tune_Clamp(txp_tx_hz(dial, Pmr171UiKeys_XitHz()));
 }
 
