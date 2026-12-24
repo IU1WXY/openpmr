@@ -23,23 +23,56 @@ Brief `cw-psk-fix`, 24 Dec 2026; the gaps are measured in `decoder-compare-text.
 Characters on noise, two runs of 10 minutes, before and now: CW 144+131, 144+131; RTTY 0+0, 0+0; PSK31 5+16, 1+0; NAVTEX 0+3, 0+0.
 
 - **RTTY**: each tone summed over exactly one bit; characters placed by the best path through the whole signal, not start bit by start bit; the squelch averages longer and shuts lower, and each character is judged by its own bits too. Fading (0, 4, 8 dB): .796 .892 .934 before, .901 .964 .982 now. Text comes about 0.4 s later.
-- **NAVTEX**: one-bit sums, a slow bit clock, both copies' strengths added, one lock for the bit phase and the copies' order. Fading (-2, 2, 6 dB): .511 .786 .981 before, .938 .987 .993 now. A lost station prints three `*`, then nothing.
+- **NAVTEX**: one-bit sums, a slow bit clock, both copies' strengths added, one lock for the bit phase and the copies' order. Fading (-2, 2, 6 dB): .511 .786 .981 before, .938 .987 .993 now. A lost station prints about 6 characters, `*` and some letters, then nothing.
 - **PSK31**: a search (256-point FFT of the squared signal, one stage a call) finds the signal up to 50 Hz off; a slow loop holds it; the best path over the varicode table puts right a bit that makes no character. 45 Hz off (-12, -8 dB): .306 .614 before, .946 .988 now. Fading (-10, -4, 2 dB): .363 .783 .935 before, .777 .919 .949 now. PSK63 and 125 gain as much. Text comes about 1 s later.
 - The radio's PSK31 recording (10 minutes): at 14 pitches from 400 to 1700 Hz neither decoder printed enough to be a text (14 characters at most); 117 in all before, 34 now. No RTTY or NAVTEX recording existed, so those are on made signals only.
 
 ## Cost (ARM compiler, -Os; time on the radio not measured)
 | | RAM | flash | multiply-adds a 12 kHz sample, counted by hand, about |
 |---|---|---|---|
-| RTTY | 156 to 2032 B | +0.5 KB | 10 (was 13) |
+| RTTY | 156 to 2040 B | +0.5 KB | 10 (was 13) |
 | NAVTEX | 248 to 848 B | +1.1 KB | 16 (was 60) |
-| PSK31 | 252 to 3960 B, and 256 B of table | +1.8 KB | 14, half of it adds (was 7); PSK125 about 4 times the path's share |
+| PSK31 | 252 to 6816 B, and 1.3 KB of tables | +1.8 KB | 14, half of it adds (was 7); PSK125 about 4 times the path's share |
 
 The batch-9 build's map leaves about 132 KB between the end of `.bss` and the top of the stack.
+
+## After the review (brief `text-better-2`)
+Commits 943c439d1 to the last on this branch that touches `firmware/`. "Old" is the merge base 4d5ba482d, "before" 43cb164c6.
+
+Characters printed after the text of an over (long overs, 16 to 20 a cell, 7 s of noise after each), at +30, +10, 0 dB:
+
+| ending | RTTY old | before | now | PSK31 old | before | now |
+|---|---|---|---|---|---|---|
+| stops at once | 1.1 .7 .5 | about 15 10 7 | 0 0 0 | 1.1 1.1 1.0 | 6.4 6.2 6.2 | 0 0 0 |
+| idle mark or carrier first | 0 0 0 | about 12 9 7 | 0 0 .1 | .9 .8 .8 | 4.8 4.7 4.5 | .4 .3 .2 |
+| fades out, 40 dB in 1 s | .5 0 0 | about 14 9 7 | 0 0 0 | .8 .1 0 | 6.2 5.0 4.1 | .2 .7 .2 |
+
+("Before" for RTTY counts every made-up character, a few tenths of them before the text.)
+- Short overs (5 characters): RTTY 0 to .2. PSK31 .1 to .2 when it stops or idles (old .2 to 1.2). **Over the old**: PSK31's short over that fades out, 1.1 to 1.8 (old 0 to .4); the long one that fades from +10 dB, .7 (old .1); and at -8 to -12 dB, where the old ones lost most of the text, up to about 1.
+- The last characters come out whole when the over stops or idles, +30 to 0 dB. Fading from +30 dB, .2 of a character is lost in RTTY (old .3) and .2 in PSK31 (old .1).
+- How: a running sum notices within about a character that the signal has gone, while the noise's characters still wait in the decoder. An RTTY character also has to gain more on an idle mark than noise does.
+- Cost, steady noise: RTTY none seen (.705 to .708 right at -10 dB), PSK31 none seen (.575 to .577 at -14 dB). In deep fading PSK31 loses 2 to 4 points (.643 to .605 at -4 dB, .709 to .670 at -2 dB); that is more than 0.3 dB there. RTTY gains 1 to 6 points in fading.
+- On an hour of noise (three runs of 20 minutes) PSK31 printed 26 characters now and 30 before; RTTY 0 now and 0 before.
+
+Longest audio block, instructions, counted as the review did; times are for the radio's 400 MHz, from two instructions a cycle (the core's most) to the review's plain model:
+
+| | old | before | now | time now |
+|---|---|---|---|---|
+| PSK125 | 1,684 | 42,782 | 2,418 | 3.0 to 8.2 us |
+| RTTY | 479 | 1,777 | 2,183 | 2.7 to 8.0 us |
+| NAVTEX | 2,076 | 1,469 | 1,600 | 2.0 to 6.3 us |
+
+- PSK31's bit is worked in six parts, one a call at 8 calls a bit, and chooses as before: 400,000 random symbols, 0 choices differ. The review's 43 codes a call would still have been about 6,000 instructions, so the sums the codes share are made first. The search's FFT fills one block while it works on the other (2 KB more).
+- Main loop: NAVTEX already runs there, from a ring the interrupt fills (`pmr171_dec_glue.c`), and RTTY and PSK31 could use the same way. Whether nothing would be lost is not known: it needs the main loop's longest pause measured on the radio against the ring's length.
+- NaN, infinity or a sample of 1e7 or more counts as silence in all three. A second of noise at 1e9 and then 5 s of normal noise: RTTY misses the first 2 characters, then reads.
+- Before a transmission the waiting characters are printed at once, as master's decoders had printed them by then. When the mode is left instead they still wait, as the review found: not changed.
+- Tests, each seen failing first: 24 cells of ends for each mode, 5 bad samples for each decoder (3 of NAVTEX's 5 failed), the print before TX, and one for each of the review's four mutations, all caught now.
+- Owed: fldigi on the same files, `bash ~/.cache/tmp/review-text-better/cells.sh` (a merge check ran all through this job), then its figures into the table above.
 
 ## Tests
 Cases added that fail on the old decoders: strong CW, CW after silence, RTTY at -7 and -9 dB (.73 .24 before, .92 .76 now), NAVTEX at -8 dB in 3 kHz (.39, .92) and on 10 minutes of noise, PSK31 at -11 dB on frequency and 45 Hz off (.26 .02, .87 .82). RTTY and PSK31 after silence are guards. `test_textrx`, `test_navtex`, `test_decrx` and `test_dsc` pass; the ARM syntax check finds 0 errors on both branches. No firmware was built.
 
 ## Left
-- Try all four on the radio; check the PSK31 bursts (one FFT stage, or 256 codes a symbol) against the audio interrupt's time.
+- Try all four on the radio.
 - CW beside a strong neighbour and unevenly sent CW (the comparison's fix 5) are as they were. RTTY has no AFC: 20 Hz off, .53 right at -8 dB against .89 on frequency (.13 and .51 before).
 - Benches: `~/Work/decoder-refs/jobs-text-better` (`t.sh TREE NAME`, then `bin/tb-NAME MODE SNRS`; `p.sh abl.py` for the comparison's audio).
