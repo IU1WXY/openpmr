@@ -665,3 +665,21 @@ def test_layout11_backup_reads_1_to_11_with_bit31():
     radio, u, _ = setup(caps=CAP_UPDATE, held=(1, 11))
     buf, secs = u.backup()
     assert len(buf) == 9 * SECTOR and secs == [1]
+
+
+@pytest.mark.parametrize("held,secs", [((1, 2), [1, 2]), ((), list(range(1, 10)))])   # none held: all read, 10-11 blank
+def test_layout11_backup_with_10_and_11_blank_keeps_the_size_every_release_reads(held, secs):
+    radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2 | CAP_UPD11, held=held)
+    buf, got = u.backup()
+    assert len(buf) == fu.APP_END - fu.APP_BASE and got == secs and bytes(buf) == bytes(radio.flash[:9 * SECTOR])
+
+
+def test_layout11_a_file_with_only_part_of_a_firmware_is_refused():
+    big, blank = image(9 * SECTOR + 4096), b"\xff"
+    for part, why in ((big[:9 * SECTOR], "only part of it"), (big[:9 * SECTOR] + blank * 2 * SECTOR, "gave sectors 10-11 as blank")):
+        radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2 | CAP_UPD11)
+        with pytest.raises(fu.UpdateError, match="can't be written: .*" + why) as e:
+            run_update(u, part)
+        assert e.value.kind == "refused" and begins(radio) == 0
+    for whole in (big + blank * (11 * SECTOR - len(big)), big[:9 * SECTOR - 32] + blank * 32, big[:9 * SECTOR - 32] + blank * (2 * SECTOR + 32)):
+        setup()[1].prepare(whole)

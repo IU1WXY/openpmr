@@ -63,6 +63,17 @@ def state_words(st: dict) -> str:
     return "The radio is " + UPD_STATES[st["state"]] + "."
 
 
+def part_only(b: bytes) -> str:
+    """Why a copy of sectors 1-9 or 1-11 holds only the first part of a firmware past sector 9, as fwimage.js partOnly: its
+    sector 9 is full to the end, and sector 10 isn't in it or is blank. "" for any other file."""
+    nine, wide = APP_END - APP_BASE, len(b) == APP_END_11 - APP_BASE
+    if (len(b) != nine and not wide) or not b[nine - FLASH_WORD:nine].strip(b"\xff"):
+        return ""
+    if not wide:
+        return "the firmware goes on past sector 9, so this is only part of it"
+    return "" if b[nine:].strip(b"\xff") else "the firmware goes on past sector 9, and the radio gave sectors 10-11 as blank"
+
+
 def check_image(data: bytes, end: int = APP_END_11) -> tuple:
     """(ok, padded image, errors, info), as fwimage.js checkImage: padded to a flash word, a blank tail cut."""
     img = bytes(data)
@@ -374,7 +385,10 @@ class Updater:
             for off in range((n - 1) * SECTOR, n * SECTOR, most):
                 ln = min(most, n * SECTOR - off)
                 buf[off:off + ln] = self.read(link, off, ln)
-        return bytes(buf), held_sectors(held)
+        secs, nine = held_sectors(held), APP_END - APP_BASE
+        if not buf[nine:].strip(b"\xff"):                    # nothing in 10-11: the size every release reads
+            buf, secs = buf[:nine], [n for n in secs if n <= 9]
+        return bytes(buf), secs
 
     def read(self, link: Link, offset: int, length: int) -> bytes:
         for t in range(1, 4):
@@ -397,6 +411,9 @@ class Updater:
 
     def prepare(self, image: bytes, release: str | None = None) -> dict:
         ok, img, errs, _ = check_image(image)
+        part = part_only(bytes(image)) if ok else ""         # a copy may hold only part of a firmware
+        if part:
+            ok, errs = False, [part]
         if not ok:
             raise UpdateError("This firmware can't be written: " + "; ".join(errs) + ".", "refused")
         self.job = {"image": img, "sha": hashlib.sha256(img).digest(), "size": len(img), "release": release}

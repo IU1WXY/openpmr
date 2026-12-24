@@ -684,11 +684,104 @@ test('layout-11: the stick asks for a file over sector 10, and a copy of 1-9 of 
   assert.equal(I.backupVerdict(wide).bootable, true);
 });
 test('layout-11-2: the backup reads sectors 1-11 from a radio with bit 31, 1-9 from one without', async () => {
-  const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.UPD11 });
+  const r = rig({ caps: O.Cap.UPDATE | O.Cap.UPD11 }), whole = image(9 * SECTOR + 4096, 5);
+  r.radio.flash.set(whole);
+  await r.open(); await r.upd.backup();
   const recs = await r.store.all();
   assert.equal(recs[recs.length - 1].bytes.length, 11 * SECTOR);
   assert.ok(recs[recs.length - 1].bootable);
+  assert.deepEqual(I.checkFile(recs[recs.length - 1].bytes).padded.subarray(0, whole.length), whole, "a long copy goes back whole");
+  // review 2, 2: nothing in 10-11, so the size every release and make-update.py read
+  const b = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 | O.Cap.UPD11 }), rb = (await b.store.all()).pop();
+  assert.equal(rb.bytes.length, 9 * SECTOR); assert.ok(rb.bootable);
+  assert.deepEqual(rb.bytes, b.radio.flash.slice(0, 9 * SECTOR));
   const o = await backedUp();
   const ro = await o.store.all();
   assert.equal(ro[ro.length - 1].bytes.length, 9 * SECTOR);
+});
+
+// ---- the page itself (dfu-ui.js) over a stand-in document: what it offers and what its buttons do ----
+function pageRig(r) {
+  const els = new Map(), text = e => typeof e === 'string' ? e : (e.textContent || '') + e.kids.map(text).join('');
+  const el = () => ({ kids: [], children: [], dataset: {}, handlers: {}, hidden: false, disabled: false, textContent: '', value: '',
+    append(...k) { this.kids.push(...k); }, replaceChildren(...k) { this.kids = k; this.textContent = ''; }, setAttribute() {}, removeAttribute() {},
+    addEventListener(t, f) { this.handlers[t] = f; }, click() { return this.handlers.click && this.handlers.click({ preventDefault() {} }); } });
+  const $ = id => { if (!els.has(id)) els.set(id, el()); return els.get(id); };
+  const D = require('../dfu.js');
+  const win = { PmrDfu: Object.assign({}, D, { openStore: async () => r.store }), PmrFlow: require('../dfu-flow.js'), PmrSerial: S, PmrImage: I,
+    PmrStock: require('../stockimage.js'), Oproto: O, confirm: () => true,
+    PmrRelink: { updateSession: () => r.session(), updateReconnect: () => r.opts.reconnect, hold() {}, comeBack: async () => true } };
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../dfu-ui.js'), 'utf8');
+  new Function('window', 'document', 'navigator', 'location', src)(win, { getElementById: $, createElement: el }, {}, { protocol: 'file:' });
+  const until = async (f, what) => { for (let i = 0; i < 2000; i++) { if (f()) return; await new Promise(k => setTimeout(k, 10)); } assert.fail('waited for ' + what + ': ' + $('upd-why').textContent); };
+  const pick = (name, b) => $('dfu-file').handlers.change({ target: { files: [{ name, arrayBuffer: async () => b.slice().buffer }], value: '' } });
+  return { $, win, until, pick, text: id => text($(id)) };
+}
+test('review 2, 5: a big update cut off before sector 10 was erased: refused by the updater, then the page takes a smaller file', async () => {
+  const big = image(9 * SECTOR + 4096, 3);
+  const refuse = (r, fr, f) => { if (fr.type !== T.UPDATE_BEGIN || f.size <= 9 * SECTOR) return true;
+    r.out(r.t, T.UPDATE_STATE, Object.assign(r.state(), { state: 2, reason: 6 }), fr.seq); return false; };
+  const r = rig({ caps: (O.Cap.UPDATE | O.Cap.UPD11) >>> 0, hook: refuse, newRelease: 'OpenPMR 1.1' });
+  r.radio.mode = 'writer';                                  // the radio's rescue: idle, an old page still in sector 10
+  await r.store.setMark({ time: 1, backup: 42, path: 'serial', image: big, sha: hash(big), size: big.length, model: 1, variant: 0, stock: false });
+  await r.open(); r.session().radio.caps = (O.Cap.UPDATE | O.Cap.UPD11) >>> 0;
+  const p = pageRig(r), { $ } = p;
+  await p.until(() => /Continue the update/.test($('upd-why').textContent), 'the waiting update');
+  p.win.pmrViews.connected(r.session());
+  assert.ok(!$('upd-continue').hidden && $('upd-write').hidden, 'first only Continue');
+  $('upd-continue').click();
+  await p.until(() => /The radio said no/.test($('upd-why').textContent) && !$('upd-continue').disabled, 'the refusal');
+  assert.match($('upd-why').textContent, /choose a smaller release or a backup under "Firmware to write", then press "Write"\.$/);
+  assert.ok(!$('upd-write').hidden && $('upd-write').disabled, 'Write shows, shut until there is a file');
+  await p.pick('big.bin', big);
+  assert.ok($('upd-write').disabled && /refused this firmware: choose another/.test($('upd-off').textContent), 'not the same file again');
+  await p.pick('small.bin', NEW);
+  assert.ok(!$('upd-write').disabled && !$('upd-write').hidden && !$('upd-flow').hidden && $('dfu-flow').hidden, 'a smaller one goes, on the same page');
+  // a page opened again says the same
+  const again = pageRig(r);
+  await again.until(() => /refused the update that was waiting.*choose a smaller release/.test(again.$('upd-why').textContent), 'the way on after a reload');
+  assert.equal((await r.store.getMark()).backup, 42);
+  $('upd-write').click();
+  await p.until(() => /^Done\. The radio runs/.test($('upd-why').textContent), 'the smaller update');
+  assert.ok(Buffer.from(written(r)).equals(Buffer.from(NEW)));
+  assert.equal(await r.store.getMark(), null);
+});
+test('review 2, 5: refused, then taken: the mark is an update on its way again, with the backup from before it', async () => {
+  let no = true;
+  const once = (r, fr) => { if (fr.type !== T.UPDATE_BEGIN || !no) return true;
+    no = false; r.out(r.t, T.UPDATE_STATE, Object.assign(r.state(), { state: 2, reason: 4 }), fr.seq); return false; };
+  const r = rig({ hook: once, newRelease: 'OpenPMR 1.1', dropAt: 20, stayDown: true });
+  r.radio.mode = 'writer';
+  await r.store.setMark({ time: 1, backup: 42, path: 'serial', image: image(3 * SECTOR, 9), sha: hash(image(3 * SECTOR, 9)), size: 3 * SECTOR, model: 1, variant: 0, stock: false });
+  await r.open();
+  await assert.rejects(r.upd.resume(), e => e.kind === 'refused' && /battery is too low/.test(e.message) && e.message.endsWith(I.OTHER));
+  assert.ok(r.upd.stuck());
+  await assert.rejects(r.upd.write(NEW, null, { model: 1, variant: 0 }), e => e.kind === 'waiting');   // the cable goes part-way
+  const m = await r.store.getMark();
+  assert.ok(r.upd.waiting() && !r.upd.stuck() && m.backup === 42 && m.size === NEW.length, 'Continue the update, as after any lost link');
+  // from the radio's own firmware nothing waits
+  const a = await backedUp({ refuse: 4 });
+  await assert.rejects(a.upd.write(NEW, null, { model: 1 }), e => e.kind === 'refused' && !e.message.includes(I.OTHER));
+  assert.ok(!a.upd.stuck() && !a.upd.waiting());
+});
+test('review 2, 6 and 8: a picked file with only part of a firmware, or a stock one past sector 9, is refused with the reason', async () => {
+  const r = await backedUp({ caps: (O.Cap.UPDATE | O.Cap.CHS2 | O.Cap.UPD11) >>> 0 }), p = pageRig(r);
+  await p.until(() => p.text('dfu-fw'), 'the page');
+  const big = image(9 * SECTOR + 4096, 3), wide = new Uint8Array(11 * SECTOR).fill(0xFF), stock = image(1369200, 3).slice(0, 1369200);
+  const nine = big.slice(0, 9 * SECTOR); wide.set(nine);
+  stock.fill(0x11, 28, 32);                                 // V3.7.7's size, and no model mark
+  for (const [name, b, why] of [['nine.bin', nine, /nine\.bin can't be written: .*only part of it/], ['wide.bin', wide, /can't be written: .*gave sectors 10-11 as blank/],
+    ['FW-NEW.bin', stock, /can't be written: .*use "Go back to the stock firmware"/]]) {
+    await p.pick('ok.bin', NEW);
+    assert.equal(p.win.pmrFirmware.chosen().label, 'ok.bin');
+    await p.pick(name, b);
+    assert.equal(p.win.pmrFirmware.chosen(), null, name);
+    assert.match(p.text('dfu-fw'), why);
+  }
+  await p.pick('big.bin', big);
+  assert.equal(p.win.pmrFirmware.chosen().label, 'big.bin', 'ours, whole');
+  const begins = r.radio.begins;
+  await assert.rejects(r.upd.write(stock, null, { model: 1, sure: true }), e => e.kind === 'refused' && /Go back to the stock firmware.*Nothing was written\.$/.test(e.message));
+  assert.ok(r.radio.begins === begins && !r.upd.waiting());
+  assert.equal(I.notOurs(image(9 * SECTOR, 3).fill(0x11, 28, 32)), '', 'one in 1-9 is asked about, as before');
 });

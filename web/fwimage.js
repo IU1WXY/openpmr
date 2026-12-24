@@ -14,6 +14,15 @@
   const sectorOf = a => Math.floor((a - FLASH) / SECTOR);
 
 
+  // layout-11: a copy of 1-9 or 1-11 that holds only the first part of a firmware past sector 9; '' for any other file. Its
+  // sector 9 is full to the end, and sector 10 isn't in it or is blank (the updater gives out 10-11 as blank).
+  function partOnly(b) {
+    const nine = APP_END - APP_BASE, wide = b.length === APP_END_11 - APP_BASE;
+    if ((b.length !== nine && !wide) || b.subarray(nine - FLASH_WORD, nine).every(x => x === 0xFF)) return '';
+    if (!wide) return 'the firmware goes on past sector 9, so this is only part of it';
+    return b.subarray(nine).every(x => x === 0xFF) ? 'the firmware goes on past sector 9, and the radio gave sectors 10-11 as blank' : '';
+  }
+
   // ---- the image: tools/make-update.py's checks, ported ----
   function checkImage(bytes, end) {
     end = end || APP_END_11;
@@ -115,9 +124,24 @@
       'If its screen still says the store is closed, damaged or not moved, use Reset store in its settings first.';
     return '';
   }
+  // A file past sector 9 with no model mark is none of ours (every OpenPMR release that long has one): the stock V3.7.7 file
+  // is one. The ordinary update refuses it; '' for any other file.
+  function notOurs(img) {
+    return past9(img.length) && !imageModels(img) ? 'This file goes past sector 9 and has no OpenPMR model mark, as a stock firmware file. ' +
+      'To put the stock firmware back, use "Go back to the stock firmware".' : '';
+  }
+  // a file picked by hand: checkImage, then that it is a whole firmware (a copy may hold only part of one), and one of ours
+  function checkFile(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0), c = checkImage(b);
+    const why = c.ok ? partOnly(b) || notOurs(c.padded) : '';
+    if (why) { c.ok = false; c.errs.push(why); }
+    return c;
+  }
   // the radio's own look found settings that never moved (UPDATE_STATE's reason 6 for an image that passed checkImage)
   const KEPT = 'The radio said no: the radio still keeps settings and keys from 1.0-beta1-test.13 or older where this firmware goes. ' +
       'Put a smaller release on it first (the release notes name it), start it once, then write this one.';
+  // the updater refused the update that is waiting: the way on (serial-update.js stuck)
+  const OTHER = 'To go on now, choose a smaller release or a backup under "Firmware to write", then press "Write".';
   // Before a USB stick: the stock updater erases and writes without a look, so the page asks. '' for an image in 1-9.
   function stickAsk(img) {
     return past9(img.length) ? 'This file covers the part of the flash where OpenPMR releases up to 1.0-beta1-test.13 keep the settings and ' +
@@ -148,13 +172,7 @@
     if (b.length !== APP_END - APP_BASE && b.length !== APP_END_11 - APP_BASE) return { bootable: false, why: 'not a whole copy of sectors 1-9 or 1-11' };
     if (afterFailedWrite) return { bootable: false, why: 'read after a write that didn\'t finish, so it holds part-written flash' };
     const c = checkImage(b);
-    // a copy of 1-9 whose very end holds data: the firmware goes on into sector 10, and this is part of it
-    if (c.ok && b.length === APP_END - APP_BASE && b.subarray(b.length - FLASH_WORD).some(x => x !== 0xFF))
-      return { bootable: false, why: 'the firmware goes on past sector 9, so this is only part of it' };
-    // the updater gives out 10-11 as blank: a copy of 1-11 read there may be only part of the firmware
-    if (c.ok && b.length > APP_END - APP_BASE && b.subarray(APP_END - APP_BASE).every(x => x === 0xFF) &&
-        b.subarray(APP_END - APP_BASE - FLASH_WORD, APP_END - APP_BASE).some(x => x !== 0xFF))
-      return { bootable: false, why: 'the firmware goes on past sector 9, and the radio gave sectors 10-11 as blank' };
+    if (c.ok && partOnly(b)) return { bootable: false, why: partOnly(b) };
     if (c.ok) return { bootable: true, why: 'holds a startable image' };
     return { bootable: false, why: b.subarray(0, 8).every(x => x === 0xFF) ? 'the vector table is erased' :
       'the vector table is not a startable one (' + c.errs.join('; ') + ')' };
@@ -220,7 +238,7 @@
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
   }
 
-  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, past9, radioRefusal, KEPT, stickAsk, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
+  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, past9, radioRefusal, notOurs, partOnly, checkFile, KEPT, OTHER, stickAsk, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
     heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName };
   root.PmrImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
