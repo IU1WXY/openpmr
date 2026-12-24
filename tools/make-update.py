@@ -9,15 +9,15 @@ opens; never commit it). What the stock bootloader does with the file (docs/repo
   this tool pads the image with 0xFF to a multiple of 32 bytes;
 - before it jumps to the app it checks only the initial stack pointer (word 0), against 0x24000000-0x24100000.
 Refused (exit 1): an empty image, a stack pointer not strictly inside that range, a reset vector (word 1)
-that is not a Thumb address inside the image, and an image that would reach past our app's sectors 1-9
-(0x08140000: sectors 10-11 hold our config store, 14-15 the unit's own store). Plain Python, no packages.
+that is not a Thumb address inside the image, and an image that would reach past our app's sectors 1-11
+(0x08180000, layout-11: sectors 12-13 hold our store, 14-15 the unit's own store). Plain Python, no packages.
 """
 import os
 import struct
 import sys
 
 APP_BASE = 0x08020000
-APP_END = 0x08140000          # end of sector 9; sectors 10-15 are never ours to erase by stick
+APP_END = 0x08180000          # end of sector 11 (layout-11); sectors 12-15 are never ours to erase by stick
 CRASH_MARK = b"PMR171 CRASH TEST IMAGE"   # firmware-pmr171-crash only (pmr171_fault.c)
 SECTOR = 0x20000              # 128 KB sectors, sector 0 at 0x08000000
 FLASH_WORD = 32
@@ -42,7 +42,7 @@ def check(img):
                     % (reset, APP_BASE, APP_BASE + len(img)))
     padded = img + b"\xff" * (-len(img) % FLASH_WORD)
     if APP_BASE + len(padded) > APP_END or len(padded) > BOOT_MAX:
-        errs.append("image of %d bytes ends at 0x%08x, past sector 9 (0x%08x)"
+        errs.append("image of %d bytes ends at 0x%08x, past sector 11 (0x%08x)"
                     % (len(padded), APP_BASE + len(padded), APP_END))
     return padded, errs
 

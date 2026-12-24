@@ -193,7 +193,7 @@ test('a bad image is refused before anything is erased, with make-update.py\'s r
     [image(0x08140000 - 0x08020000 + 1), /past sector 9/],
   ];
   for (const [img, why] of cases) {
-    assert.match(D.checkImage(img).errs.join(';'), why);
+    assert.match(D.checkImage(img, 0x08140000).errs.join(';'), why);   // layout-11-2: the ROM updater path's end, sector 9
     const rom = new MockRom();
     const dfu = await connect(rom);
     await dfu.takeBackup();

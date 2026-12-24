@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Negative tests of check 5 of tools/check-pmr171-layout.sh (and check 1 for sector 10): builds
+# Negative tests of check 5 of tools/check-pmr171-layout.sh (and check 1 for sectors 10 and 12): builds
 # small ELFs from bank2.c (arm-none-eabi-gcc only, no firmware build) and checks that each case
 # gets its FAIL line and the positive case none of them. Usage: tools/layout-negtest/bank2-negtest.sh
 set -u
@@ -17,7 +17,7 @@ one() {
   $CC -mcpu=cortex-m7 -mthumb -O2 -nostdlib -nostartfiles ${d:+-D$d} "$here/bank2.c" -o "$e" \
     -Wl,-e,Reset_Handler -Wl,-Ttext=0x08020000 -Wl,-Tbss=0x24000000 -Wl,-Tdata=0x24010000 \
     -Wl,--section-start=.bank2_ro.t=0x08100000 -Wl,--section-start=.bank2_code=0x08110000 -Wl,--section-start=.bank2_text=0x08120000 \
-    -Wl,--section-start=.s10=0x08140000 2>"$tmp/cc.txt" || { echo "FAIL ${d:-positive}: no ELF: $(head -2 "$tmp/cc.txt")"; fails=$((fails + 1)); return; }
+    -Wl,--section-start=.s10=0x08140000 -Wl,--section-start=.s12=0x08180000 2>"$tmp/cc.txt" || { echo "FAIL ${d:-positive}: no ELF: $(head -2 "$tmp/cc.txt")"; fails=$((fails + 1)); return; }
   out=$(BANK2_ALLOW=$allow "$chk" "$e" 2>&1)
   if [ "$want" != - ] && ! grep -q -- "layout FAIL: .*$want" <<<"$out"; then
     echo "FAIL ${d:-positive}: no \"$want\""; fails=$((fails + 1)); return
@@ -30,11 +30,12 @@ one() {
 one - - "bank 2|bank-2|interrupt|free in bank 1|free in sectors|section .* outside"
 one ISR_READ "a bank-2 read reachable from an interrupt: TIM2_IRQHandler > Reader" "store write"
 one ISR_WRITE "a store write reachable from an interrupt: EXTI0_IRQHandler > Saver > Flash_Erase" "bank-2 read"
-one CODE_B2 "code in bank 2 (sectors 8-9): .bank2_code In_Bank2" "interrupt"
-one SECTOR10 "section .s10 0x08140000-0x0814000f outside" "interrupt"
+one CODE_B2 "code in bank 2 (sectors 8-11): .bank2_code In_Bank2" "interrupt"
+one SECTOR10 - "section .* outside|interrupt"
+one SECTOR12 "section .s12 0x08180000-0x0818000f outside" "interrupt"
 one BIG "B free in bank 1 (image ends at 0x080f" "interrupt|bank 2"
-one B2_BIG "B free in sectors 8-9 (they end at 0x0813f" "interrupt|free in bank 1"
-one B2_ROOM - "free in sectors 8-9|interrupt|free in bank 1"
+one B2_BIG "B free in sectors 8-11 (they end at 0x0817f" "interrupt|free in bank 1"
+one B2_ROOM - "free in sectors 8-11|interrupt|free in bank 1"
 one ISR_CODE "bank-2 code reachable from an interrupt: TIM3_IRQHandler > Helper > Cold" "store|address"
 one ISR_DMA "bank-2 code reachable from an interrupt: SAI_DMARxHalfCplt > Helper > Cold" "store|address"
 one ADDR_CODE "address taken off allow-none.txt: Cold in Hooker" "interrupt|store"

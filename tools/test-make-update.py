@@ -34,14 +34,15 @@ def main():
             # name, image, expect exit code, check on output
             ("good", good, 0, lambda o: o == good),
             ("odd length", odd, 0, lambda o: len(o) == 1024 and o[:1001] == odd and o[1001:] == b"\xff" * 23),
-            ("largest", image(0x120000), 0, lambda o: len(o) == 0x120000),
+            ("largest", image(0x160000), 0, lambda o: len(o) == 0x160000),
+            ("one word past sector 11", image(0x160000 + 32), 1, lambda o: o is None),
             ("bad sp low", image(0x1000, sp=0x20020000), 1, lambda o: o is None),
             ("bad sp high", image(0x1000, sp=0x24100000), 1, lambda o: o is None),
             ("bad sp blank", image(0x1000, sp=0xFFFFFFFF), 1, lambda o: o is None),
             ("reset not thumb", image(0x1000, reset=0x080202E8), 1, lambda o: o is None),
             ("reset outside", image(0x1000, reset=0x08030001), 1, lambda o: o is None),
-            ("too big", image(0x120001), 1, lambda o: o is None),
-            ("stock size", image(1370000), 1, lambda o: o is None),
+            ("too big", image(0x160001), 1, lambda o: o is None),
+            ("stock size, inside 1-11 since layout-11", image(1370000), 0, lambda o: len(o) == 1370016),
             ("empty", b"", 1, lambda o: o is None),
         ]
         for name, img, want, ok in cases:

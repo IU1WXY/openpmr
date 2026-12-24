@@ -59,6 +59,8 @@ A key slot you clear or change keeps its old bytes readable in flash for a while
 
 The bootloader erases from sector 1 up to the sector holding the file's last byte, so a bigger file erases more. A file over 1,703,936 bytes would also erase sectors 14 and 15. `tools/make-update.py` refuses anything past sector 9.
 
+Layout 11, the build after the one that brought in the combined store: the firmware may fill flash sectors 1-11, up to 1,441,792 bytes, and sectors 10-11 no longer hold settings. Install the release with the combined store (sectors 12-13) first and let it start once: it moves your settings and key slots into 12-13. A layout-11 build put straight onto a radio still on the older store starts with default settings and empty key slots (the channels still move over). By cable, the web app and `pmr171 fw` refuse that and say why, and they send an image past sector 9 only to a radio whose firmware reports that its writer takes sectors 1-11 (`docs/protocol.md`, bit 31). By USB stick nothing can check: restore the settings from the app's backup and type the keys again.
+
 ## If it fails
 
 The screen shows "Error Code" with a number, and the light blinks that many times. Turn the radio off.

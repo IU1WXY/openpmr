@@ -53,6 +53,7 @@ WRITE_HI = FLASH_BASE + 14 * SECTOR    # end of sector 13 (exclusive)
 APP_LO = WRITE_LO                      # the stock app: sectors 1-9
 APP_HI = FLASH_BASE + 10 * SECTOR
 STORE_LO, STORE_HI = APP_HI, FLASH_END # sectors 10-15: the stock's stores and calibration
+IMG_HI = FLASH_BASE + 12 * SECTOR      # layout-11: our image (and stock V3.7.7's) may reach sector 11
 BACKUP_SIZE = 16 * SECTOR
 
 # Target voltage at P6 pin 3V3 (sense only): the board's own 3.3 V rail, fed
@@ -2307,7 +2308,7 @@ def check_ops(row, cmds):
                 continue
             m = BP_FORM.fullmatch(c) if row in ("dtcm-reset", "store-fault") else None
             a = int(m.group(1) or m.group(2), 16) if m else None
-            if a is None or not (APP_LO <= a < APP_HI and a % 2 == 0):
+            if a is None or not (APP_LO <= a < IMG_HI and a % 2 == 0):
                 raise Refused("internal: %r is not one of row %s's commands" % (c, row))
         return
     ops = WRITE_OPS if row in WRITE_ROWS else READ_OPS
@@ -2621,8 +2622,8 @@ def prepare(args, tmp, dry_run):
                 raise Refused("%s: no %s in its symbols" % (args.elf, n))
         stop, entry = syms[name][0] & ~1, syms["Reset_Handler"][0] & ~1
         for n, a in ((name, stop), ("Reset_Handler", entry)):
-            if not APP_LO <= a < APP_HI:
-                raise Refused("%s at 0x%08x is not in sectors 1-9" % (n, a))
+            if not APP_LO <= a < IMG_HI:
+                raise Refused("%s at 0x%08x is not in sectors 1-11" % (n, a))
         ctx.update(sf_sym=name, stop=stop, entry=entry)
         return store_fault_cmds(stop, entry), ctx
     if row == "reset-run":
@@ -2655,7 +2656,7 @@ def prepare(args, tmp, dry_run):
     if row == "verify-app":
         ctx["dump"] = os.path.join(tmp, "app-readback.bin")
         return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), APP_LO,
-                                                       APP_HI - APP_LO), "shutdown"], ctx
+                                                       IMG_HI - APP_LO), "shutdown"], ctx
     if row == "verify-store":
         ctx["dump"] = os.path.join(tmp, "store-readback.bin")
         ctx["store_dir"] = args.store_dir
@@ -2668,7 +2669,7 @@ def prepare(args, tmp, dry_run):
                                                            SECTOR) for n, d in ctx["dumps"]]
                 + ["shutdown"]), ctx
     if row == "restore-app":
-        lo, img = APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
+        lo, img = APP_LO, backup[APP_LO - FLASH_BASE:IMG_HI - FLASH_BASE]   # layout-11-2: 1-11, stock V3.7.7's too
     elif row == "restore-store":  # the config and channel stores our image writes
         lo, img = STORE_LO, (store_file(args.from_file) if getattr(args, "from_file", None)
                              else backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE])
@@ -3535,9 +3536,9 @@ def run_watch(cmds, ctx, rec):
 
 def decode_verify(ctx, rec):
     got = read_file(ctx["dump"])
-    want = ctx["backup"][APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
+    want = ctx["backup"][APP_LO - FLASH_BASE:IMG_HI - FLASH_BASE]
     if got is None or len(got) != len(want):
-        raise RunError("readback of sectors 1-9 missing or short")
+        raise RunError("readback of sectors 1-11 missing or short")
     bad = []
     for i in range(len(want) // SECTOR):
         g = hashlib.sha256(got[i * SECTOR:(i + 1) * SECTOR]).hexdigest()
@@ -3548,8 +3549,8 @@ def decode_verify(ctx, rec):
     h = hashlib.sha256(got).hexdigest()
     if bad:
         return 3, ["verify-app: sectors %s differ from the backup" % ", ".join(bad),
-                   "device sectors 1-9 sha256 %s" % h]
-    return 0, ["verify-app: sectors 1-9 match the backup", "sha256 %s" % h]
+                   "device sectors 1-11 sha256 %s" % h]
+    return 0, ["verify-app: sectors 1-11 match the backup", "sha256 %s" % h]
 
 
 def newest_copy(store_dir):
@@ -4260,8 +4261,8 @@ def run_dtcm(rec):
         rec.add(*s)
         return 0, s + ["dtcm-reset: DTCM kept over a reset; stock running"]
     v = vec[0]
-    if not (v & 1 and APP_LO <= v - 1 < APP_HI):
-        s.append("the app's reset vector 0x%08x isn't a Thumb address in sectors 1-9: "
+    if not (v & 1 and APP_LO <= v - 1 < IMG_HI):
+        s.append("the app's reset vector 0x%08x isn't a Thumb address in sectors 1-11: "
                  "pass 2 not run" % v)
         rec.add(*s)
         return 3, s + ["dtcm-reset: DTCM not kept by the time the stock ran; stock running"]
@@ -4524,8 +4525,8 @@ def again(row):
 def restores(chunks):
     """The restores for the sectors these parts reach, in the plan's order: the stores first."""
     secs = sorted({x for addr, data, _, _ in chunks for x in sectors(addr, len(data))})
-    return secs, (([_STORE_RESTORE["cmd"]] if any(x >= 10 for x in secs) else [])
-                  + (["restore-app --write"] if any(x <= 9 for x in secs) else []))
+    return secs, (([_STORE_RESTORE["cmd"]] if any(x >= 12 for x in secs) else [])   # layout-11-2: restore-app
+                  + (["restore-app --write"] if any(x <= 11 for x in secs) else []))   # covers 1-11
 
 
 def todo(row, chunks):

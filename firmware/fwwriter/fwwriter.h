@@ -9,7 +9,7 @@
  * chunk held in RAM, SHA-256 over the image, the held chunk's other words,
  * word 0 (stack pointer and reset vector) last, and the whole image hashed
  * again from flash. Every erase and program goes through the update guard
- * (sectors 1-9, 0x08020000-0x0813FFFF) inside this module. */
+ * (sectors 1-11, 0x08020000-0x0817FFFF) inside this module. */
 #ifndef FWWRITER_H
 #define FWWRITER_H
 #include <stddef.h>
@@ -19,8 +19,13 @@
 #define FW_FLASH_BASE   0x08000000u
 #define FW_SECTOR_SIZE  0x20000u
 #define FW_APP_BASE     0x08020000u          /* sector 1: offsets count from here */
-#define FW_APP_END      0x08140000u          /* exclusive: the end of sector 9 */
-#define FW_IMAGE_MAX    (FW_APP_END - FW_APP_BASE)   /* 1,179,648 bytes */
+#define FW_APP_END      0x08180000u          /* exclusive: the end of sector 11 (layout-11) */
+#define FW_IMAGE_MAX    (FW_APP_END - FW_APP_BASE)   /* 1,441,792 bytes */
+/* layout-11-2: in every image this writer is built into; the apps (web/fwimage.js, pmr171 fwupdate.py) look for it.
+ * Such an image keeps settings and keys only in CHS2 (no v1 settings reader), so it goes only to a radio that
+ * reports CHS2 (HELLO_ACK bit 30); the glue reads it when it sets bit 31, which keeps it in the image. */
+#define FW_LAYOUT_TAG   "OpenPMR flash layout 11"
+extern const char fw_layout_tag[];
 #define FW_WORD         32u                  /* one flash word */
 #define FW_CHUNK_MAX    992u
 #define FW_SP_LOW       0x24000000u          /* the bootloader's stack check, strictly inside */
@@ -40,7 +45,7 @@ enum fw_reason { FW_R_NONE = 0, FW_R_TX = 1, FW_R_TX_PENDING = 2, FW_R_BATTERY =
 /* UPDATE_ACK's status */
 enum fw_ack_status { FW_A_OK = 0, FW_A_CRC = 1, FW_A_OFFSET = 2, FW_A_FLASH = 3 };
 
-/* The update guard: nonzero only for sectors 1-9, and for [addr, addr + len) wholly inside them. */
+/* The update guard: nonzero only for sectors 1-11, and for [addr, addr + len) wholly inside them. */
 int fw_guard_sector(uint32_t sector);
 int fw_guard_range(uint32_t addr, uint32_t len);
 
@@ -77,7 +82,7 @@ typedef struct {                   /* UPDATE_STATE */
     uint32_t next, size;
     uint8_t sha256[32];
     uint8_t erased, to_erase;
-    uint16_t held;                 /* bit n: sector n of 1-9 isn't blank */
+    uint16_t held;                 /* bit n: sector n of 1-11 isn't blank */
     uint8_t flash_sector;          /* with FW_R_FLASH: the sector for "Flash error in sector N" */
 } fw_status_t;
 
@@ -100,7 +105,7 @@ typedef struct {
     uint32_t padded, next, last_ms, bad_at, chunk0_len, guard_refused;
     uint16_t held;
     uint8_t state, reason, owner, link_up, flash_sector, have0;
-    uint8_t erase_list[9], n_erase, n_erased, bad_tries, sha_tries;
+    uint8_t erase_list[11], n_erase, n_erased, bad_tries, sha_tries;
     uint8_t flash_errs[10];
     uint8_t chunk0[FW_CHUNK_MAX];  /* the first chunk, held until the vectors */
 } fw_t;
@@ -119,7 +124,7 @@ int fw_hello(fw_t *w, uint8_t link);
 void fw_link_lost(fw_t *w, uint8_t link);
 void fw_poll(fw_t *w);             /* one erase step, the idle time-out, the watchdog */
 void fw_status(const fw_t *w, fw_status_t *st);
-/* FLASH_READ (0, or -1 outside sectors 1-9: ERROR 3) and UPDATE_GET's hash of size bytes */
+/* FLASH_READ (0, or -1 outside sectors 1-11: ERROR 3) and UPDATE_GET's hash of size bytes */
 int fw_read(fw_t *w, uint32_t offset, uint8_t *dst, uint32_t len);
 int fw_hash(fw_t *w, uint32_t size, uint8_t out[32]);
 /* The only way to the flash's erase and program: guarded, -1 when refused. */

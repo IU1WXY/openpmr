@@ -177,7 +177,7 @@ def test_dry_run_read_rows(rig):
         "heartbeat": ["init", "mdw 0x20000000 11", "sleep 1000", "mdw 0x20000000 11",
                       "mdw 0xe000edf0", "mdw 0xe000101c", "mdw 0xe000101c", "mdw 0xe000101c",
                       "shutdown"],
-        "verify-app": ["init", "dump_image {<tmp>/app-readback.bin} 0x08020000 0x120000",
+        "verify-app": ["init", "dump_image {<tmp>/app-readback.bin} 0x08020000 0x160000",
                        "shutdown"],
         "tune": ["init", "mdw 0x24000b20 8", "mdw 0x2405d208 9", "mdw 0x40013400 4",
                  "mdw 0x2405d3ec", "mdw 0x2405d598", "mdb 0x2405d3bd 1", "mdb 0x2405d3bf 1",
@@ -213,7 +213,7 @@ def test_dry_run_write_rows(rig):
         "flash write_image erase {<tmp>/write-1.bin} 0x08100000 bin",
         "verify_image {<tmp>/write-1.bin} 0x08100000 bin",
         "dump_image {<tmp>/readback-0.bin} 0x08020000 0xe0000",
-        "dump_image {<tmp>/readback-1.bin} 0x08100000 0x40000",
+        "dump_image {<tmp>/readback-1.bin} 0x08100000 0x80000",
         "reset run", "shutdown"]
     assert dry(p, "reads before the write: ") == WRITE_READS
     elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, app(10836)), (0x20000000, 40)])
@@ -362,12 +362,12 @@ def test_backup_size_checked(rig):
 
 def test_verify_app_match_and_mismatch(rig):
     p = rig.run("verify-app")
-    assert p.returncode == 3 and "sectors 1, 2, 3, 4, 5, 6, 7, 8, 9 differ" in p.stdout
+    assert p.returncode == 3 and "sectors 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 differ" in p.stdout
     assert (rig.runs / "backup.sha256").read_text().startswith(
         hashlib.sha256(pattern(0)).hexdigest())
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app")
-    assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout
+    assert p.returncode == 0 and "sectors 1-11 match the backup" in p.stdout
     recs = rig.records()
     assert len(recs) == 2 and all(n.endswith("Z-verify-app.txt") or ".2-verify-app" in n for n in recs)
 
@@ -381,7 +381,7 @@ def test_restore_app(rig):
     assert "stock app restored and verified" in p.stdout
     got, bk = rig.flash.read_bytes(), pattern(0)
     for n in range(16):
-        assert sector(got, n) == (sector(bk, n) if 1 <= n <= 9 else sector(bytes(dev), n)), n
+        assert sector(got, n) == (sector(bk, n) if 1 <= n <= 11 else sector(bytes(dev), n)), n   # never 0, 12-15
     assert rig.calls()[1] == WRITE_READS
     cmds = rig.calls()[2]
     assert cmds[:2] == ["init", "reset halt"] and cmds[-2:] == ["reset run", "shutdown"]
@@ -533,9 +533,12 @@ class Rec:
 
 @pytest.mark.parametrize("chunks,todo", [
     ([(0x08020000, b"\1" * 0xa0000)], "run restore-app --write"),                 # sectors 1-5
-    ([(0x08140000, b"\1" * 100)], "run restore-store --write"),                   # sector 10
+    ([(0x08140000, b"\1" * 100)], "run restore-app --write"),                     # sector 10: image (layout 11)
     ([(0x08020000, b"\1" * 100), (0x08140000, b"\1" * 100)],
-     "run restore-store --write then restore-app --write")])                     # 1 and 10
+     "run restore-app --write"),                                                 # 1 and 10
+    ([(0x08180000, b"\1" * 100)], "run restore-store --write"),                   # sector 12: the store
+    ([(0x08020000, b"\1" * 100), (0x08180000, b"\1" * 100)],
+     "run restore-store --write then restore-app --write")])                     # 1 and 12
 def test_readback_differs_names_the_restore_by_sectors(chunks, todo):
     run = load_run()
     run.write_before = lambda row, rec: ([], False, False, None)
@@ -582,7 +585,7 @@ def test_write_runs_when_rsr_unknown(rig):
      "restore-app --write"),
     ("restore-store", "verify_image", "an erase or write of sectors 10,11,12,13 began: the core "
      "may be left halted with a part-written image; run restore-store --write"),
-    ("restore-app", "verify_image", "an erase or write of sectors 1,2,3,4,5,6,7,8,9 began: the core "
+    ("restore-app", "verify_image", "an erase or write of sectors 1,2,3,4,5,6,7,8,9,10,11 began: the core "
      "may be left halted with a part-written image; run restore-app --write"),
     ("flash-boot-test", "dump_image", "an erase or write of sectors 1 began: the core may be "
      "left halted with a part-written image; run restore-app --write")])
@@ -967,7 +970,7 @@ def test_reset_rows_refusals(rig, row):
 
 RESET_BAD = ["flash write_image erase {x.bin} 0x08020000 bin", "mww 0x08140000 0",
              "mww 0x52002008 0x08192a3b", "mww 0x2001ff00 0", "mwb 0x24070000 0",
-             "load_image {x.bin} 0x24000000", "bp 0x00000000 2 hw", "bp 0x08140000 2 hw",
+             "load_image {x.bin} 0x24000000", "bp 0x00000000 2 hw", "bp 0x08180000 2 hw",
              "rbp 0x08020001", "reset halt", "mdw 0x2001ff00 3; mww 0x52002008 0",
              "flash erase_sector 1 14 14", "reg pc 0x08000000", "mww 0x58004800 0x00005555"]
 
@@ -3755,12 +3758,12 @@ def test_store_fault(rig, fault, line):
     (["--sym", "Reset_Handler"], None),
     ([], None)])
 def test_store_fault_refused(rig, args, line):
-    elf = sf_elf(rig, 0x08140000 if line is None and not args else SF_STOP)
+    elf = sf_elf(rig, 0x08180000 if line is None and not args else SF_STOP)
     p = rig.run("store-fault", elf, "--reset", *args)
     if args == ["--sym", "Reset_Handler"]:          # a stop the row allows: its own list
         assert p.returncode == 0, p.stdout
         return
-    want = line or "Pmr171Chan_Init at 0x08140000 is not in sectors 1-9"
+    want = line or "Pmr171Chan_Init at 0x08180000 is not in sectors 1-11"
     assert p.returncode == 2 and want in p.stdout, p.stdout
     assert rig.calls() == [] or all(c == GUARDS for c in rig.calls())
     assert "needs --reset" in rig.run("store-fault", sf_elf(rig)).stdout
@@ -4376,7 +4379,7 @@ def test_probe_type_jlink_verify_app(rig):
     # the read path the backup check takes: whole-sector dumps, compared with the backup
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app", "--probe-type", "jlink")
-    assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout, p.stdout
+    assert p.returncode == 0 and "sectors 1-11 match the backup" in p.stdout, p.stdout
 
 
 # tune-compare (tuner-gap J2): run.py tune-compare, the stock's search against ours; stand-in openocd and gdb
