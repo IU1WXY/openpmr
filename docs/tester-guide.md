@@ -50,7 +50,7 @@ Then:
 1. Press PA for the Power panel, turn Low power on and set the power step to 1. In Settings › Transmit, set Tune power to step 1 (not "as TX power") and switch the TX timer on at 40 to 60 s. Then turn TX lock off. <!-- TX -->
 2. Key up with PTT first, for 3 s, on a band your antenna matches. Watch your outside meter. A refused key-up shows its reason on screen: note the text. <!-- TX -->
 3. Step the power up one step at a time, and only while the outside SWR stays low. Don't go above what your antenna and meter are rated for. Steps 1 to 6 gave no power on 40, 20 and 17 m, and power hardly rises above step 20, so choose steps by the outside meter, not by the number. Stay at step 25 or below: steps 26 to 30 are barely tested. <!-- TX -->
-4. Leave 10 m alone in this build, except into a dummy load. The radio can send weaker signals there, far from your frequency. And in FM step 1 isn't low power: a second radio gave 14.7 W at step 1 and 16.9 W at step 25, and one other reading was 21 W at step 1. Known issue 4. <!-- TX -->
+4. Leave 10 m and 6 m alone in this build, except into a dummy load. The radio can send weaker signals there, away from your frequency. And in FM on 10 m step 1 isn't low power: a second radio gave 14.7 W at step 1 and 16.9 W at step 25, and one other reading was 21 W at step 1. Known issue 4. <!-- TX -->
 
 Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 

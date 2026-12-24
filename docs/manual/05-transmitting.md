@@ -77,7 +77,7 @@ Never key up without an antenna or a dummy load connected. A dummy load rated fo
 
 On test.13: <!-- TX -->
 
-- FM on 10 m from 28 MHz puts out about 15 W or more at any step, and in any mode there the radio can also send weaker signals far from your frequency ([known issues](../known-issues.md), 4). Leave 10 m alone in test.13, except into a dummy load. <!-- TX -->
+- FM on 10 m from 28 MHz puts out about 15 W or more at any step, and in any mode there the radio can also send weaker signals far from your frequency ([known issues](../known-issues.md), 4). On 6 m it sends some too. Leave 10 m and 6 m alone in test.13, except into a dummy load. <!-- TX -->
 - The radio's own tuner refuses a tune in FM at 2.5 kHz deviation from 28 MHz. <!-- TX -->
 - Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 
