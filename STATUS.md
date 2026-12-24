@@ -28,25 +28,25 @@ Last pull request merged: #418
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (24 Dec 2026 22:53 UTC)
+## Pick up here (24 Dec 2026 23:35 UTC)
 
-My last message: 24 Dec 2026 about 22:25 UTC (how the laptop is doing, and whether it runs as much as it can). Before it, about 22:15 UTC: "Do what you think is best. And yes to all" (yes: a setting "Hold TUNE", the radio's tuner by default, or an outside tuner), and about 21:50 UTC "Yes to all" (publish batch 10 as test.14; Q148). Older ones: `docs/reports/status-done-2026-12-24.md` and the session's own notes.
+My last message: 24 Dec 2026 about 23:05 UTC: "Ideally I'd like to get away from power steps and use watts for the power setting". Before it, about 22:15 UTC: "Do what you think is best. And yes to all" (yes: a setting "Hold TUNE", the radio's tuner by default, or an outside tuner), and about 21:50 UTC "Yes to all" (publish batch 10 as test.14; Q148). Older: `docs/reports/status-done-2026-12-24.md`.
 
-- **test.14 is out** (24 Dec 22:51Z, my yes about 21:50Z): tag `v1.0-beta1-test.14` on ed6d3dd9 (#418, approved by @aramder's agents). Files `~/Work/rc/1.0-beta1-test.14/`. The exact file ran on my radio, receive only (`store-run/run-14.log`).
-- **Radio**: on test.14's own file, TX lock on, receiving. Last own TX tests: `own-tx-3/RESULTS.md`.
-- **Batch 11** (branch and worktree `batch-11`): merged in it, each after its review: `unknown-board`, `wspr-better`, `usbkbd-up`, `aprs-squelch`, `squelch-top`, `am-level`, `layout-11-up` (its switch `PAST_9` off), `js8-back`. Still to come: `text-better` (52c47fe2, in review), `packet-dev` with `dig-send`, `tune-outside` (its review findings being mended), then the full host tests, a review of the merged tree, a run on the radio, and the pull request with #300's four answers.
-- **Batch 12**: `stock-back-12` (going back to the stock beside layout 11): reviewed, safe through 7,779 modelled power cuts; a wording fix and flash room first.
-- **Power steps**: design page `~/.local/state/openpmr/reviews/step-table-design.md`, from @aramder's bench tables in #411; question 151 below. Our 80 m tuner row (step 9) predates the 80 m drive cap and needs a new reading.
-- **Running jobs**: `dig-send` (our own FT8, FT4, JS8, SSTV and Olivia sends key TX with almost no audio, in test.13 and test.14 too: `reviews/packet-dev.md`), `tune-outside-2`, `review-text-9`. At most 6, a memory check before each start. Next: a TX review of `packet-dev` and `dig-send` together, flash room for batch 11 (bank 1 is about 23 KB under its floor), `aprs-flat`.
+- **test.14 is out** (24 Dec 22:51Z, my yes about 21:50Z): tag `v1.0-beta1-test.14` on ed6d3dd9 (#418). Files `~/Work/rc/1.0-beta1-test.14/`. Found after it, in test.13 too: our own digital and packet sends go out 96 dB too weak, and "TX audio from" on USB I/Q drives the DAC to full scale at any step: never key with it. Both fixes go in batch 11.
+- **Radio**: batch 11's image 5ddfbb57, TX lock on, receiving (unit `openpmr-b11run`, `b11-run/`). Way back: `store-run/FW-NEW-ed6d3dd92.bin`. Last own TX tests: `own-tx-3/RESULTS.md`.
+- **Batch 11** (`batch-11` at 9da85c68; merges are made in `b11-merge`): merged, each after its review: all but `packet-dev`, `dig-send` and `digiq`, which get one TX review together (`briefs/review-sends.md`). Then the full host tests, a review of the merged tree, the radio run again with the last image, and the pull request with #300's four answers and the bank 1 floor lowered to 24,576 B for one release.
+- **Batch 12**: `stock-back-12` (a5fd2405, reviewed; its last fix needs a look and a build), `watts-table`, `watts-power`, `aprs-flat`, and `PAST_9=1` with the floor back at 65,536 B.
+- **Watts in place of steps**: design `~/.local/state/openpmr/reviews/watts-first-design.md`, six jobs: the table (done, 3310bfc3), the drive (running), screen, app, "Set from my meter", bench. Before the drive merges: my 12 key-ups on my meter on 28 Dec (its section 5). The step list of question 151 is dropped. Our 80 m tuner row (step 9) needs a new reading.
+- **Running jobs**: `radio-b11`, `digiq`, `watts-power`, `aprs-flat`, `review-watts-table`. At most 6, a memory check before each start. Next: `review-sends` when `digiq` ends.
 - **10 m and 6 m** (@aramder's bench, #411): stray signals at fractions of the carrier on 10 m; on 6 m the IF at 49.950 MHz, 24.6 dB down; close-in pairs a few kHz either side on 6 m and 20 m, cause not known (the bench tries 12.0 against 13.8 V). 6 m narrow FM power climbing at step 10: fix on `fm-direct-power` (ca22f467, on top of #318), bench rows by @aramder.
 - **The crashes of 24 Dec** (11:51, 11:55 and 16:35 Halifax): a broken copy of `web/fwimage.js` in a mutation run made a web test print a whole firmware; over 2 GB in 2 s, then all memory. Test mended (020fccaff). Every command is now held to 5 GB by `~/.local/bin/claude-job-cap` (GUIDE, Builds and shared machines).
 - **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; I use it from the Claude app. When it stops, `openpmr-chat-keep.timer` starts it again within about 2 minutes (at most 3 times an hour, log `~/.local/state/openpmr/chat-keep/log`; `touch` `off` beside it keeps it stopped). Never start this conversation a second time beside it. The older entries were taken off the list on 24 Dec; their conversations and files are in `~/.local/state/openpmr/old-chats/`.
-- **Computer power setting**: always `performance` on the charger (me, 24 Dec: "The computer never needs to be on power saver"); set back at 13:32Z.
+- **Computer power setting**: always `performance` on the charger (me, 24 Dec: "The computer never needs to be on power saver").
 - **Facebook write-up for test.13** (asked 24 Dec about 13:32Z): `~/.local/state/openpmr/fb-post-test13.txt`; I post it myself; then `docs/public/facebook-post.md` gets the text as posted.
 - **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-5.md`. Open pull requests: `reviews/pr-survey-24dec.md`.
 
 ## Waiting on me
-- **Question (151)** (24 Dec): shall the power steps change so each adds about the same: 12 about 1 W, 20 about 5 W on every HF band, 25 full as now, and everything saved keeps its exact power until I next set it? Rec yes. Silent: the steps stay as they are.
+- **Question (152)** (24 Dec): shall 1 W give 1 W, with a warning? Auto tune can't work at that level, and below about 1 to 2 W the SWR trip can't act. Rec yes. Silent: Low power stays as it is, and 160, 80, 40, 20 and 17 m stop near 5 W on my radio
 - **Question (134)**: #318 (10 m FM follows the power step) in, once a 10 m FM key-up at steps 1, 5 and 25 is measured? At the sitting. Silent: out.
 - At the radio, one sitting, in order: `~/.local/state/openpmr/sitting-*.md` (the sitting sheet) (T4 is done, 23 Dec; #296's rows 6 to 9, #361's rescue steps, the USB watch's key-up, 700D, CW, VOX, JS8, #306, #213; does PTT give only the TX lock message).
 - Not on that sheet, still owed at the radio:
