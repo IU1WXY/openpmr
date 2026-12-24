@@ -849,7 +849,7 @@ static void nb_count_poll(void)
     at = HAL_GetTick();
 }
 
-/* ctl-rx: an open Audio or RF and IF panel follows Volume, RF gain and Squelch set elsewhere (the app, CAT). */
+/* ctl-rx: an open Audio or RF and IF panel follows Volume, RF gain, Squelch and Preamp (preamp-row) set elsewhere (the app, CAT). */
 static void rx_follow_poll(void)
 {
     const uk_panel_t* p = uk_panel(st.panel);
@@ -858,7 +858,7 @@ static void rx_follow_poll(void)
     for (int i = 0; i < p->nrows; i++)
     {
         const uk_row_t* r = &p->row[i];
-        if (r->src != UK_SRC_RX || (r->ctl != RXP_SVOL && r->ctl != RXP_RFG && r->ctl != RXP_SQL))
+        if (r->src != UK_SRC_RX || (r->ctl != RXP_SVOL && r->ctl != RXP_RFG && r->ctl != RXP_SQL && r->ctl != RXP_AMP))
             continue;
         const int16_t v = (int16_t)uk_row_step(&st, st.panel, (unsigned)i, Pmr171Cat_RxGet(r->ctl), 0);
         if (v != st.val[st.panel][i])
@@ -1315,6 +1315,8 @@ void Pmr171UiKeys_Poll(void)
             pmr171_knobdiag.acted++;   /* enc-step: a screen has it from here */
         if (from_link && Pmr171Update_Up())
             continue;   /* a link's key queued before the update's question came up: dropped */
+        if (from_link && Pmr171UiApps_ResetStoreUp())
+            continue;   /* store-v2-fix-5 2: Reset store's question takes only the radio's own keys */
         if (Pmr171Update_Key(k, l, a))
             continue;   /* the firmware update's confirm takes every key: its own restarts, any other cancels */
 #if defined(PMR171_CAT)

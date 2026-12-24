@@ -32,6 +32,9 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 #include "pmr171_bt_glue.h"
 #endif
 #include "config_storage.h"
+#ifdef PMR171_BOARD
+#include "uhsdr_flash.h"                // store-v2-fix 5: Pmr171Flash_SaveBegin, SaveEnd
+#endif
 
 #include "ui_driver.h"
 
@@ -1830,6 +1833,7 @@ uint16_t UiConfiguration_SaveEepromValues(void)
 #endif
 #ifdef PMR171_BOARD
         (void)Pmr171ModeKey_Now();   // sb-poweroff: a side picked since the MODE key last looked is noted, so it is saved
+        Pmr171Flash_SaveBegin();               /* store-v2-fix 5: the changed settings, up to six a store word */
 #endif
 
         // TODO: THIS IS UGLY: We are switching to RAM based storage in order to gain speed
@@ -1905,6 +1909,15 @@ uint16_t UiConfiguration_SaveEepromValues(void)
         save_own_in = false;   // recall-keyed-13: after the filter paths, which take the VFO's own too
 #endif
 
+#ifdef PMR171_BOARD
+        {
+            const uint16_t end = Pmr171Flash_SaveEnd();
+            if (retval == HAL_OK)
+            {
+                retval = end;
+            }
+        }
+#endif
 #ifndef PMR171_BOARD // the serial EEPROM holds the stock's calibration: no writes on the PMR-171
         if(retval == HAL_OK && ts.configstore_in_use == CONFIGSTORE_IN_USE_RAMCACHE)
         {
@@ -1914,7 +1927,7 @@ uint16_t UiConfiguration_SaveEepromValues(void)
 
         const uint16_t keyer = ConfigStorage_CopyArray2Serial(EEPROM_KEYER_MEMORY_ADDRESS, (uint8_t *)ts.keyer_mode.macro, sizeof(ts.keyer_mode.macro));
         if (retval == HAL_OK) { retval = keyer; }
-#endif // !PMR171_BOARD
+#endif // !PMR171_BOARD; fix-6-1 1: the PMR-171 keeps the save's own result, SaveEnd's error included
 
     }
     return retval;

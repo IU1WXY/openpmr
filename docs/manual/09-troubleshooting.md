@@ -2,7 +2,7 @@
 
 ## Known issues
 
-The full list for test.13 is [docs/known-issues.md](../known-issues.md): 26 items in five groups (transmit and power, the tuner and keyed changes, channels, settings and the link, receive and modes, the apps), each with what to do and, where there is one, the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
+The full list for test.13 is [docs/known-issues.md](../known-issues.md): 31 items in four groups (transmit and power; the tuner and keyed changes; channels, settings and the link; receive, modes and the apps), each with what to do and, where there is one, the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
 
 The ones most likely to catch you first:
 
@@ -17,6 +17,8 @@ The ones most likely to catch you first:
 | WSJT-X or fldigi through Hamlib's own PMR-171 driver shows no S-meter, power or SWR | Use the app's rigctld server with Hamlib model 2. | 19 |
 
 <!-- source: docs/known-issues.md -->
+
+If you use an outside automatic tuner and transmit stops right after you key on a band it hasn't matched yet, the radio's SWR trip has ended that key-up while the tuner was still looking (about 0.3 s on 20 m). Let go and key again. On the one radio where this was seen, the second key-up held. <!-- TX -->
 
 ## If the radio won't start
 

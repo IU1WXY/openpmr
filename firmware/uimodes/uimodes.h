@@ -53,6 +53,8 @@ extern const char *const um_sort_name[UM_SORTS];
 /* idx gets the order of the n lines (n up to 255): time keeps the decoder's order, SNR
  * strongest first, CQ first the CQs then the rest, each kept in the decoder's order */
 void um_ft8_order(const um_ft8_line_t *l, unsigned n, unsigned sort, uint8_t *idx);
+/* the row of the line with this text; when it's gone, the row it was in or the last one there is */
+uint8_t um_ft8_find(const um_ft8_line_t *l, unsigned n, const uint8_t *idx, const char *text, uint8_t row);
 /* ft8-stall-5: a staged list redraw's row at step (0 to rows - 1): the selected row (sel_row, its place on
  * screen) first, then the rest top down; a sel_row off the rows, top down */
 unsigned um_stage_row(unsigned step, unsigned sel_row, unsigned rows);

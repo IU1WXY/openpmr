@@ -38,6 +38,7 @@ static uint32_t rx_dial, tx_dial;           /* the RX VFO's and the TX VFO's dia
 static int32_t xit, cw_off;                 /* R/X's XIT; the CW carrier's offset from the dial (0 outside CW) */
 static uint32_t chk_hz, chk_all, refuse_hz; /* the last TX check's frequency; every check's (1: they differ); the one TX Lock refuses */
 static unsigned chk_n, keyups;
+static bool refuse_every;             /* TX Lock on: every check refused (test_tuneoff) */
 static unsigned refuse_n, refusals;   /* refusal-ends-tune: key-ups to refuse, as the TX switch does; refused so far */
 static uint32_t keyed_hz;
 
@@ -55,7 +56,8 @@ bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the 
     return on;
 }
 #endif
-uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
+static uint8_t level_min;                                  /* 24 in steps */
+uint8_t RadioManagement_PowerLevelMin(void) { return level_min; }
 static uint8_t step_kept;                                  /* tuner-floor: the kept step */
 uint8_t RadioManagement_PowerStepSet(void) { return step_kept; }   /* UHSDR levels: a tune at the lowest level, as before */
 static uint8_t step_now;                                   /* tuner-floor: the step in effect, 0 not in steps */
@@ -64,13 +66,16 @@ uint16_t pmr171_pwr_w;                                     /* power in watts, 0 
 static int watts_on;                                       /* the band runs on watts */
 int Pmr171EepromCal_PwrWOn(uint32_t f) { (void)f; return watts_on; }
 static uint16_t watts_floor;
-uint16_t Pmr171EepromCal_PwrWFloor(uint32_t f, uint8_t fl) { (void)f; return fl ? watts_floor : 0u; }
+static uint8_t watts_max;                                  /* a table for test_tuneoff and the sweep's cap: a step's watts (0.1 W), 0 over this step; 0 no table */
+static uint16_t step_dw(uint8_t st) { return st > watts_max ? 0u : st < 7u ? 10u : (uint16_t)((st * st * 22u + 99u) / 100u); }   /* from 1 W; step 14 4.4 W */
+uint16_t Pmr171EepromCal_PwrWFloor(uint32_t f, uint8_t fl) { (void)f; return !fl ? 0u : watts_max ? step_dw(fl) : watts_floor; }
 #ifndef TUNEOFF
 bool Board_PttDahLinePressed(void) { return false; }
 #endif
 static int mic_stop;   /* the PTT press that stopped a send (pmr171_pttstop_glue.c), whose line reads as up */
 #ifndef TUNEOFF
 _Bool Pmr171PttStop_Taken(void) { return mic_stop != 0; }
+void Pmr171PttStop_NewCarrier(void) { }
 _Bool Pmr171PttStop_ProgramStops(void) { return 0; }   /* a program's PTT off over a tune: test_tuneoff.c */
 #endif
 static int dit;   /* Aram's review of #233, point 1: the dit paddle's line */
@@ -93,22 +98,40 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
     chk_all = chk_n == 0u || chk_all == hz ? hz : 1u;
     chk_hz = hz;
     chk_n++;
-    return hz == refuse_hz ? TXP_REFUSED_TX_LOCK : TXP_OK;
+    return refuse_every || hz == refuse_hz ? TXP_REFUSED_TX_LOCK : TXP_OK;
 }
-int Pmr171TxProtect_KeyUp(void) { return TXPR_OK; }
+static int latched;   /* txprotect's latch: test_tuneoff */
+static int hold;   /* ctl-tune: what the key-up's protection answers (an SWR trip's hold) */
+int Pmr171TxProtect_KeyUp(void) { return hold ? hold : latched; }
+static int tx_off, keyed_any, late_n, late_port, late_why, pushes;   /* ctl-tune: TX disabled; keyed on any route; the late refusals */
+static int held_level;                   /* a hot PA's or the duty cap's, 0 none */
+int Pmr171TxProtect_LevelHeld(void) { return held_level; }
 #ifndef TUNEOFF
-const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
+bool RadioManagement_IsTxDisabled(void) { return tx_off != 0; }
+#endif
+int Pmr171TxRefuse_Keyed(void) { return keyed_any; }
+void Pmr171Oproto_TuneRefused(int port, int why) { if (port >= 0) { late_n++; late_port = port; late_why = why; } }
+int Pmr171Oproto_PushTuner(void) { pushes++; return 1; }
+#ifndef TUNEOFF
+int Pmr171Oproto_PttActive(void) { return 0; }
+#endif
+static sws_t sweep_st;
+static int sweeping;   /* an SWR sweep runs */
+#ifndef TUNEOFF
+const sws_t *Pmr171SwrSweep_State(void) { return sweeping ? &sweep_st : NULL; }
+_Bool sws_running(const sws_t *s) { return s == &sweep_st; }   /* swrsweep.c isn't linked here */
 void Pmr171SwrSweep_PowerOff(void) { }
 #endif
 void Pmr171MainView_TunerIcon(void) { }
 int Pmr171Codec_BusFree(void) { return 1; }
-int Pmr171ChanUi_TxOff(void) { return 0; }   /* chan-txoff (#251): no channel with its TX off here */
+static int chan_txoff, scanning, applying;   /* ctl-tune */
+int Pmr171ChanUi_TxOff(void) { return chan_txoff; }   /* chan-txoff (#251): no channel with its TX off here */
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
 void Pmr171Expander_WaitMs(unsigned ms) { (void)ms; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf (#255): every frequency here is HF */
 /* recall-keyed (#260): no scan, nothing waiting to apply here (TxOff and Note are stubbed above) */
-int Pmr171ChanUi_Scanning(void) { return 0; }
-int Pmr171ChanUi_KeyUpWait(void) { return 0; }
+int Pmr171ChanUi_Scanning(void) { return scanning; }
+int Pmr171ChanUi_KeyUpWait(void) { return applying; }
 
 /* the config store: the tuner memory */
 #define CFG_N 1000u
@@ -303,8 +326,139 @@ static void refused(const char *what)
     CHECK(end_res_now(NULL, NULL) == TUN_RES_POLICY && keyups == 0u, what);
 }
 
+/* ---- ctl-tune (#241): a link's Tune and Stop ---- */
+#define ERR(c, d) ((c) << 8 | (d))
+static int idle(void) { return !start_req && !pend_start && !tuning && !recall_req && !ts.tune && ts.txrx_mode == TRX_MODE_RX; }
+static void ticks(unsigned n) { while (n--) tick(); }
+static void t_link(void)
+{
+    uint8_t s;
+    /* a start: the answer says tuning at once, the tune runs to its end as the key's does */
+    reset(0);
+    CHECK(Pmr171Tuner_LinkStart(0) == 0 && keyups == 0u, "a link's start is taken");
+    CHECK(end_res_now(NULL, &s) == TUN_RES_NONE && s == TUN_TUNING, "its answer says tuning, before the tick takes it up");
+    pushes = 0; tick();
+    CHECK(pushes == 1, "and it is pushed");
+    CHECK(Pmr171Tuner_LinkStart(1) == 0 && tune_src == 0, "a start while one runs: no press, the tune stays the first port's");
+    run();
+    CHECK(keyups > 0u && end_res_now(NULL, &s) == TUN_RES_MATCHED && s == TUN_MATCHED, "it ends matched");
+    CHECK(tune_src == PMR171_TUNE_RADIO, "after its end no tune is a link's");
+    /* a stored match: switched in, nothing keyed */
+    const unsigned k0 = keyups;
+    pmr171_tuner_on = 0; ticks(3);
+    CHECK(Pmr171Tuner_LinkStart(0) == 0 && !start_req, "a stored match: taken with no tune");
+    ticks(5);
+    CHECK(pmr171_tuner_on && end_res_now(NULL, &s) != 99u && s == TUN_MATCHED && keyups == k0, "the match is in, nothing keyed");
+
+    /* TX lock and TX disabled: refused whole, a stored match included, before anything is set up */
+    pmr171_tuner_on = 0; ticks(3);
+    refuse_hz = rx_dial;
+    CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, txr_wire(TXR_TX_LOCK)), "TX lock: the refusal says so");
+    refuse_hz = 0; tx_off = 1;
+    CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, txr_wire(TXR_TX_DISABLED)), "TX disabled: refused");
+    CHECK(idle() && !pmr171_tuner_on, "with either, no match asked for and the tuner stays off");
+    inited = 0;
+    CHECK(Pmr171Tuner_LinkStart(0) != 0 && !inited, "nor is the tuner set up");
+    tx_off = 0; inited = 1;
+    ticks(5);
+    CHECK(keyups == k0 && !pmr171_tuner_on, "and nothing happens later");
+
+    /* every other refusal, at once, in its own words, nothing started */
+    reset(0);
+    const struct { int *v; int set, want; const char *what; } no[] = {
+        { &keyed_any, 1, ERR(OPE_BUSY, OPROTO_TUNE_BUSY_SENDING), "a key-up on any route" },
+        { &sweeping, 1, ERR(OPE_BUSY, OPROTO_TUNE_BUSY_SWEEP), "the SWR sweep" },
+        { &scanning, 1, ERR(OPE_BUSY, OPROTO_TUNE_BUSY_SCAN), "a scan" },
+        { &applying, 1, ERR(OPE_BUSY, OPROTO_TUNE_BUSY_APPLY), "a change not applied yet" },
+        { &chan_txoff, 1, ERR(OPE_TX_REFUSED, txr_wire(TXR_CHAN_TX_OFF)), "the channel's TX row off" },
+        { &hold, TXPR_VSWR_HIGH, ERR(OPE_TX_REFUSED, txr_wire(TXR_VSWR_HIGH)), "an SWR trip's hold" },
+    };
+    for (unsigned i = 0; i < sizeof no / sizeof no[0]; i++) {
+        *no[i].v = no[i].set;
+        CHECK(Pmr171Tuner_LinkStart(0) == no[i].want, no[i].what);
+        CHECK(idle(), "refused: nothing started");
+        *no[i].v = 0;
+    }
+    step_kept = 5;
+    const uint8_t watt_w = pmr171_watt_w;   /* 40 m's tune step gave 4.3 W: 4 refuses it, 5 lets it start */
+    pmr171_watt_w = 4;
+    CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, OPROTO_TUNE_NO_WATTS) && idle(), "the tune's step over Watt protection");
+    pmr171_watt_w = 5;
+    CHECK(Pmr171Tuner_LinkStart(0) == 0 && start_req && Pmr171Tuner_Stop(0) == 1, "5 W: taken");
+    pmr171_watt_w = watt_w; step_kept = 0;
+    ticks(5);
+    spur_row = 0;   /* spur-guard: 10 m and 6 m not allowed: its own reason, not TX lock's */
+    df.tune_new = rx_dial = 28400000u; ticks(2);
+    CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, txr_wire(TXR_SPUR)) && idle(), "10 m not allowed: a link's Tune is refused as such");
+    spur_row = 1;
+    CHECK(Pmr171Tuner_LinkStart(0) == 0 && Pmr171Tuner_Stop(0) == 1, "allowed: taken");
+    ticks(5);
+    df.tune_new = rx_dial = 145000000u; ticks(2);
+    CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, OPROTO_TUNE_NO_RANGE) && idle(), "outside the tuner's range");
+    reset(0);
+    rly.failed = TUN_RLY_FALLBACK;
+    CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, OPROTO_TUNE_NO_RELAYS) && idle(), "the relays failed");
+    rly.failed = TUN_RLY_OK;
+    ticks(200);
+    CHECK(keyups == 0u, "no refused start keys later");
+
+    /* refused between the answer and the tick: the port hears it, with the reason */
+    CHECK(Pmr171Tuner_LinkStart(1) == 0, "taken");
+    scanning = 1; late_n = 0; tick();
+    CHECK(late_n == 1 && late_port == 1 && late_why == ERR(OPE_BUSY, OPROTO_TUNE_BUSY_SCAN), "a scan started since: port 1 is told");
+    scanning = 0; ticks(200);
+    CHECK(keyups == 0u && idle(), "and it doesn't start when the scan ends");
+    (void)Pmr171Tuner_Key(1);
+    scanning = 1; late_n = 0; tick(); scanning = 0;
+    CHECK(late_n == 0, "the radio's own key refused: no link is told");
+
+    /* review-app-next-1, finding 1: another TX before the start's tick drops it, and the links hear that it ended, the
+     * second time too, when nothing else in TUNER_STATE changed */
+    reset(0);
+    for (unsigned k = 0; k < 2u; k++) {
+        CHECK(Pmr171Tuner_LinkStart(0) == 0 && start_req, "taken");
+        ts.txrx_mode = TRX_MODE_TX;
+        pushes = 0; late_n = 0; tick();
+        CHECK(!start_req && end_res_now(NULL, &s) == TUN_RES_PTT && s != TUN_TUNING, "a TX before the app's start's tick: dropped, ended as PTT");
+        CHECK(pushes == 1 && late_n == 0, "and that end is pushed");
+        ticks(300);
+        ts.txrx_mode = TRX_MODE_RX;
+        ticks(500);
+        CHECK(keyups == 0u && idle() && tune_src == PMR171_TUNE_RADIO, "that TX over: the app's tune doesn't key by itself");
+    }
+
+    /* Stop: before the tick, while the relays settle, and keyed */
+    reset(0);
+    CHECK(Pmr171Tuner_LinkStart(0) == 0 && Pmr171Tuner_Stop(1) == 0 && start_req, "port 1 lost control: port 0's start stays");
+    CHECK(Pmr171Tuner_Stop(PMR171_TUNE_ANY) == 1 && end_res_now(NULL, &s) == TUN_RES_STOP && s != TUN_TUNING, "a stop before the tick: ended, stopped");
+    ticks(200);
+    CHECK(keyups == 0u && idle(), "and nothing keys");
+    CHECK(Pmr171Tuner_LinkStart(0) == 0, "taken");
+    tick();
+    CHECK(pend_start && Pmr171Tuner_Stop(0) == 1, "its relays settling: port 0's control gone stops it");
+    ticks(200);
+    CHECK(keyups == 0u && idle() && end_res_now(NULL, NULL) == TUN_RES_STOP, "stopped, never keyed");
+    CHECK(Pmr171Tuner_LinkStart(0) == 0, "taken");
+    for (unsigned i = 0; i < 2000u && !ts.tune; i++) tick();
+    CHECK(ts.tune && Pmr171Tuner_Stop(1) == 0 && Pmr171Tuner_Stop(0) == 1, "keyed: stopped by its own port only");
+    ticks(2);
+    CHECK(!ts.tune && ts.txrx_mode == TRX_MODE_RX && end_res_now(NULL, NULL) == TUN_RES_STOP, "off the air in two ticks");
+    const uint8_t on = pmr171_tuner_on;
+    CHECK(Pmr171Tuner_Stop(PMR171_TUNE_ANY) == 0 && pmr171_tuner_on == on && !stop_req, "nothing running: a stop is no press");
+    /* a tune from the radio's own key is no link's, but any link's Stop ends it */
+    reset(0);
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    CHECK(Pmr171Tuner_Stop(0) == 0 && Pmr171Tuner_Stop(1) == 0 && !stop_req, "the radio's own tune: a link's loss leaves it");
+    CHECK(Pmr171Tuner_Stop(PMR171_TUNE_ANY) == 1, "an app's Stop ends it");
+    ticks(3);
+    CHECK(idle(), "ended");
+    reset(0);
+}
+
 int main(void)
 {
+    t_link();
     CHECK(rfp_board_known(&pmr171_board) && Pmr171Tuner_Present(), "a PMR-171 with its tuner");
     const uint8_t b40 = tun_band(7100000u), b20 = tun_band(14200000u);
     CHECK(b40 != TUN_NO_BAND && b20 != TUN_NO_BAND && b40 != b20, "40 m and 20 m are tuner bands");
@@ -343,6 +497,53 @@ int main(void)
         pmr171_pwr_w = 0; step_now = fl;
         CHECK(Pmr171Tuner_LowPowerNote() == NULL, "at the floor: none");
     }
+    /* sweep-power-2 (review P2-2, P2-3): the SWR sweep's highest step: the step a key-up would use now, never over the tune
+     * step: Low power off, the tuner's floor (the tune step, on the radio measured); on, the operator's own; the lowest only
+     * with no tune step measured, a tune over the Watt protection, or not in steps */
+    for (unsigned rg = 0; rg < 2; rg++) for (unsigned low = 0; low < 2; low++) for (unsigned own = 0; own <= 25; own++) for (unsigned w = 1; w <= 50; w++) {
+        pmr171_txcal.range = (uint8_t)rg; pmr171_low_power = (uint8_t)low;
+        step_kept = (uint8_t)own; pmr171_watt_w = (uint8_t)w;
+        const uint8_t t40 = tun_tune_step(tn.lay, 7100000u), t30 = tun_tune_step(tn.lay, 10120000u);
+        const int over = w * 10u < tn.lay->tune_dw[b40];
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (own == 0 || over ? 1 : own < t40 && (low || rg) ? own : t40), "40 m: the sweep's highest step");
+        CHECK(t30 == 1 && Pmr171Tuner_SweepStep(10100000u, 10150000u) == 1, "30 m, no tune step: the lowest only");
+    }
+    pmr171_txcal.range = 0; pmr171_low_power = 1; pmr171_watt_w = 50; step_kept = 25;
+    /* two ends on two bands: the lower tune step, whichever end; the Watt protection at either */
+    const uint8_t t80 = tun_tune_step(tn.lay, 3600000u), t20 = tun_tune_step(tn.lay, 14200000u), t17 = tun_tune_step(tn.lay, 18100000u);
+    CHECK(t80 == 9 && t17 == 13 && t20 == 14, "80, 17 and 20 m's steps");
+    CHECK(Pmr171Tuner_SweepStep(3600000u, 7100000u) == t80 && Pmr171Tuner_SweepStep(14200000u, 18100000u) == t17, "the lower of the two ends'");
+    pmr171_watt_w = 5;   /* 40 m's 4.3 W fits, 20 m's 5.4 and 80 m's 5.0: over, and just not */
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 14 && Pmr171Tuner_SweepStep(7100000u, 14200000u) == 1, "over the Watt protection at the upper end: the lowest");
+    pmr171_watt_w = 4;
+    CHECK(Pmr171Tuner_SweepStep(7100000u, 10120000u) == 1, "at the lower end: the lowest");
+    pmr171_watt_w = 50;
+    /* a level the PA temperature or the duty cap holds: level 20 is step 5 here, 24 the lowest, 0 none */
+    for (pmr171_low_power = 0; pmr171_low_power < 2; pmr171_low_power++) {
+        held_level = 20; step_kept = 25;
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 5, "held at step 5");
+        step_kept = 3;
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (pmr171_low_power ? 3 : 5), "held at step 5, own 3");
+        held_level = 24; step_kept = 25;
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 1, "held at the lowest");
+        held_level = 0;
+    }
+    /* power in watts: the step of those watts, whatever the kept one, rounded down */
+    watts_on = 1; watts_max = 25;
+    for (unsigned own = 1; own <= 25; own += 12) for (unsigned dw = 10; dw <= 200; dw++) {
+        step_kept = (uint8_t)own; pmr171_pwr_w = (uint16_t)dw; pmr171_low_power = 1;
+        const uint8_t st = Pmr171Tuner_SweepStep(7000000u, 7200000u);
+        CHECK(st >= 1 && st <= 14 && step_dw(st) <= dw && (st == 14 || step_dw((uint8_t)(st + 1u)) > dw), "watts, Low power on: the highest step not over them");
+        pmr171_low_power = 0;
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 14, "watts, Low power off: the tuner's lowest");
+    }
+    pmr171_low_power = 1; pmr171_pwr_w = 5; step_kept = 25;
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 1, "0.5 W, under every step's: the lowest");
+    watts_max = 8; pmr171_pwr_w = 200;
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 8, "steps past 8 refused as a setting: 8");
+    watts_max = 0; watts_floor = 0; step_kept = 6;
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 6, "a band with no points runs on the kept step");
+    watts_on = 0; pmr171_pwr_w = 0; pmr171_low_power = 0; step_kept = 0;
     /* a kept step the floor raises: said once for each */
     pmr171_low_power = 0; step_kept = 5; raised_said = 0;
     const char *rn = raised_note();

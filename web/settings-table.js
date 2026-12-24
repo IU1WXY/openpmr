@@ -3,7 +3,7 @@
  * PMR-171 lists it on the link. groups: [id, name]; rows: [id, group id, kind, MENU_ITEM flags, label, lo, hi, step,
  * mul, unit, zero text, choices or null, help, rev (1: shown as hi - stored)]. live: the rows whose range moves with the
  * mode or the board (settings.c row_lo, row_hi), read again when the mode or the step tops change. hioff: number rows whose top shows the zero text too; tenths:
- * rows stored in 0.1 W and shown as "12.3 W"; glue: rows whose text the radio may make up as it goes. */
+ * rows stored in 0.1 W and shown as "12.3 W"; glue: rows whose text the radio may make up as it goes; stored: rows nothing acts on yet. */
 (function (root) {
   const api = {
   groups: [
@@ -93,6 +93,7 @@
     [4139,53251,3,3,"TX mutes line out",0,1,1,1,"","",["off","on"],"Off by default: with translation off, or in CW, the line out carries a TX channel. On: muted on TX.",0],
     [16388,53252,1,1,"Tuning step",0,7,1,1,"","",["1 Hz","10 Hz","50 Hz","100 Hz","1 kHz","10 kHz","100 kHz","1 MHz"],"The knob's step on the home screens. Pressing the knob changes it too.",0],
     [4155,53252,2,1,"RF gain",0,100,2,1,"","",null,"The receiver's front end gain, as the RF and IF panel sets it. With preamp B it goes to 48.",0],
+    [4158,53252,1,1,"Preamp",0,1,1,1,"","",["A","B"],"The RF and IF panel's Preamp A/B. For now all B does is keep RF gain at 48 or less.",0],
     [16759,53252,1,1,"AGC",0,5,1,1,"","",["very long","long","slow","medium","fast","off"],"How fast the receive gain follows the signal. Off holds it.",0],
     [16760,53252,2,1,"AGC threshold",-20,120,1,1," dB","",null,"The AGC's knee: the level it starts to act at.",0],
     [16460,53252,2,1,"NB level",0,15,1,1,"","",null,"How hard the noise blanker cuts pulses, with NB on.",0],
@@ -222,6 +223,7 @@
     [17019,53258,1,1,"Hop time",0,2,1,1,"","",["auto","GPS only","bursts only"],"What keeps the hop in time: auto, GPS only, or the bursts only.",0],
     [17020,53258,2,1,"Hop hold",5,300,5,1," s","",null,"The hop clock's hold, 5 to 300 s.",0],
     [4098,53259,5,1,"Firmware update",0,0,1,1,"","",["press the knob"],"Restarts the radio into its USB updater, after a confirm, for an update from the web app.",0],
+    [4146,53259,5,1,"Reset store",0,0,1,1,"","",["press the knob"],"Shown when the store can't be used. Switch off and on first; else this erases it after a confirm.",0],
     [17055,53259,1,3,"Model check",0,3,1,1,"","",["not asked","PMR-171","TX at own risk","receive only"],"The answer when the saved model names another radio. A radio whose saved model matches is never asked.",0],
     [4105,53259,5,1,"Import channels",0,0,1,1,"","",["press the knob"],"The stock firmware's channels again, replacing every channel stored now. Press twice. Not in TX.",0],
     [4106,53259,5,1,"Load channel sets",0,0,1,1,"","",["press the knob"],"Writes the region's CB, marine, 2 m, 70 cm, MURS and FRS/GMRS channels over 801-1000. Press twice.",0],
@@ -304,6 +306,7 @@
   hioff: [16821,16393],
   tenths: [17373,4153],
   glue: [16463,4116],
+  stored: [16935],
   };
   root.OprotoSettingsTable = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

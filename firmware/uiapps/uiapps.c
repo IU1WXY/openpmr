@@ -236,9 +236,43 @@ unsigned ua_set_rows(const ua_state_t *s, uint16_t *o)   /* settings-time: a row
     uint16_t a[ST_ROWS]; unsigned k = 0;
     const unsigned n = st_rows(s->group, s->model ? s->model : ST_M_PMR171, a, ST_ROWS);
     for (unsigned i = 0; i < n; i++)
-        if (st_shown(a[i])) o[k++] = a[i];
+        if (st_shown(a[i]) && (a[i] != ST_R_RESETSTORE || s->store_closed))   /* store-v2-fix-4: Reset store only while closed */
+            o[k++] = a[i];
     return k;
 }
+const char ua_rs_title[] = "Reset store, restart?";
+const char *const ua_rs_lines[UA_RS_LINES] = {
+    "Switch off and on first. Erases",    /* fix-123-1 3: a power-off clears the count */
+    "all keys, changes since the move,",  /* review of #414: a cleared key never comes back, so none does */
+    "channels not in the app's backup.",
+};
+const char *const ua_rs_other[UA_RS_LINES] = {   /* store-asks 3: READ ONLY, TX OFF or not moved */
+    "Erases the store the other build",
+    "wrote: channels, settings, keys.",    /* store-next-5: 34 characters fit the page's margin */
+    "To keep it, install that build.",     /* fix-123-2: its store is kept when it is installed again */
+};
+const char *const ua_rs_moved[UA_RS_LINES] = {   /* fix-123-1 1: not moved, the earlier build's channels */
+    "Erases channels the earlier build",
+    "saved: those not in the app's",
+    "backup lost; settings, keys kept.",
+};
+static const char *const ua_rs_kept[UA_RS_LINES] = {   /* store-next-4: damaged, the other sector's good copy kept */
+    "Keeps the good copy, erases the",
+    "damaged one. Only changes saved in",
+    "the damaged one are lost.",
+};
+static const char *const ua_rs_damaged[UA_RS_LINES] = {   /* store-next-7: off and on doesn't help a damaged store */
+    "Erases the damaged copy, all keys,",
+    "changes since the move, channels",
+    "not in the app's backup.",
+};
+const char *const *ua_rs_text(unsigned offer)
+{
+    return offer == 5u ? ua_rs_damaged : offer == 2u ? ua_rs_other : offer == 3u ? ua_rs_moved : offer == 4u ? ua_rs_kept : ua_rs_lines;
+}
+const char ua_rs_yes[] = "Yes, reset";
+const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";
+const char ua_rs_going[] = "Store reset, restarting";
 
 int ua_set_entry(const ua_state_t *s)
 {
@@ -429,6 +463,8 @@ static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, cons
             return out(UA_A_CW_PANEL, 0);
         if (e == ST_R_FWUPDATE)
             return out(UA_A_FWUPDATE, 0);
+        if (e == ST_R_RESETSTORE)
+            return out(UA_A_RESETSTORE, 0);
         if (st_table[e].kind == ST_ACTION && e != ST_R_CWKEYER)   /* settings-g11 */
             return out(UA_A_ACT, (int32_t)e);
         if (!ok || st_table[e].kind == ST_ACTION || st_table[e].kind == ST_INFO || (st_table[e].kind == ST_TEXT && io->text_set == NULL))

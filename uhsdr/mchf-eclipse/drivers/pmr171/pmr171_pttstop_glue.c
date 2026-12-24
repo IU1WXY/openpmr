@@ -46,6 +46,7 @@ void  Pmr171PttStop_Program(void) { }
 _Bool Pmr171PttStop_Carrier(void) { return 0; }
 void  Pmr171PttStop_ProgramOff(void) { }
 _Bool Pmr171PttStop_ProgramStops(void) { return 0; }
+void  Pmr171PttStop_NewCarrier(void) { }
 _Bool Pmr171PttStop_ProgramWaits(void) { return 0; }
 _Bool Pmr171PttStop_OnAir(void) { return 0; }
 void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
@@ -151,6 +152,15 @@ void Pmr171PttStop_ProgramOff(void)
         prog_off = 1;
 }
 _Bool Pmr171PttStop_ProgramStops(void) { return prog_off != 0; }
+
+/* sweep-power-2 (review P1-1): just before TUNE or a sweep is asked for. The carrier the stop was for has ended in this pass
+ * and nothing else is due: the stop is done, and would end the new one. A PTT off from here on finds the new one due, or
+ * came before it. */
+void Pmr171PttStop_NewCarrier(void)
+{
+    if (!carrier_due())
+        prog_off = 0;
+}
 
 static void program_tick(uint32_t ms)
 {

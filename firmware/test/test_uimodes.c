@@ -86,6 +86,54 @@ static void test_stage(void)
     CHECK(um_stage_row(0, 12, 10) == 0 && um_stage_row(9, 12, 10) == 9, "a selection off the rows: top down");
 }
 
+/* the glue's own load of the FT8 screen's list, over a made-up decoder's */
+#include "fx.h"
+static struct { uint8_t sel, sort; unsigned lines; } s;
+static uint32_t ft_gen;
+static struct fx_decode heard[FX_MAX_DECODES];
+static int heard_n;
+static uint32_t heard_gen;
+static const struct fx_decode *Pmr171Ft8_Decodes(int *n, uint32_t *gen) { *n = heard_n; *gen = heard_gen; return heard; }
+#include FTLOAD
+static void hear(int8_t snr, const char *text)
+{
+    memset(&heard[heard_n], 0, sizeof heard[0]);
+    heard[heard_n].snr = snr;
+    snprintf(heard[heard_n++].text, FX_TEXT_LEN, "%s", text);
+    heard_gen++;
+}
+static const char *picked(void) { return s.sel < ft_n ? ft_l[ft_idx[s.sel]].text : "-"; }
+/* a slot's list is loaded twice: the picked row stays on its station whatever the late lines and the order */
+static void test_ft8_pick(void)
+{
+    static const char *const T[] = { "CQ Q1ABC IO91", "Q4XYZ Q2DEF R-12", "CQ DX Q7JKL PM95", "Q8MNO Q1PQR RR73" };
+    static const int8_t S[] = { -8, -15, 3, -3 };
+    for (uint8_t sort = 0; sort < UM_SORTS; sort++)
+        for (uint8_t sel = 0; sel < 4; sel++) {
+            s.sort = sort; s.sel = 0; heard_n = 0;
+            for (int i = 0; i < 4; i++) hear(S[i], T[i]);
+            ft_load();
+            CHECK(ft_n == 4 && s.lines == 4, "loaded");
+            s.sel = sel;
+            char was[FX_TEXT_LEN];
+            snprintf(was, sizeof was, "%s", picked());
+            hear(20, "CQ Q9LATE JO22"); hear(-20, "Q5AAA Q6BBB 73"); hear(-4, "CQ Q6WEAK JO33");
+            ft_load();
+            CHECK(ft_n == 7 && !strcmp(picked(), was), "%s, row %u: '%s' is now '%s'", um_sort_name[sort], sel, was, picked());
+            const uint8_t row = s.sel;
+            heard_n = 0;                             /* the next list hasn't got it: the row stays, as before */
+            for (int i = 0; i < 6; i++) { char t[FX_TEXT_LEN]; snprintf(t, sizeof t, "Q%dNEW Q3XYZ RR73", i); hear((int8_t)-i, t); }
+            ft_load();
+            CHECK(s.sel == (row < 6 ? row : 5), "gone: row %u, was %u", s.sel, row);
+            heard_n = 2;
+            ft_load();
+            CHECK(s.sel <= 1, "a shorter list: its last row at most");
+            heard_n = 0;
+            ft_load();
+            CHECK(s.sel == 0 && s.lines == 0, "an empty one: the first");
+        }
+}
+
 static void test_ft8(void)
 {
     um_slot_t sl = um_ft8_slot(0, 15000);
@@ -445,6 +493,7 @@ int main(void)
     test_text();
     test_stats();
     test_ft8();
+    test_ft8_pick();
     test_stage();
     test_keys();
     test_wrap();

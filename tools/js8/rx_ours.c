@@ -6,8 +6,9 @@
  * PASS_MS: a decode slice every PASS_MS of audio, as the radio's main loop (0: each slot decoded at once).
  * A line a decode as rx_ref's; the slot counters on stderr.
  *   rx_ours gen FILE.wav SUB SNR SLOTS SIGNALS SEED DOPPLER_HZ
- * SIGNALS frames a slot at SNR dB in 2500 Hz of white noise, each fading (Rayleigh) with DOPPLER_HZ or steady at 0;
- * the frames sent on stdout, as decodes. The first slot starts at sample 0, UTC 0. */
+ * SIGNALS frames a slot at SNR dB (or from LO:HI, evenly) in 2500 Hz of white noise, each fading (Rayleigh) with DOPPLER_HZ or steady at 0.
+ * SIGNALS below 0: that many at random frequencies, so that some lie over others (else each has a place of its own).
+ * The frames sent on stdout, as decodes. The first slot starts at sample 0, UTC 0. */
 #include "arena.h"
 #include "fx_ring.h"
 #include "js8.h"
@@ -26,25 +27,26 @@ static double gauss(void) { return sqrt(-2.0 * log((rnd() + 1.0) / 4294967297.0)
 
 static int gen(char **v)
 {
-    const int sub = (int)(strchr(names, v[3][0]) - names), slots = atoi(v[5]), nsig = atoi(v[6]);
-    const double snr = atof(v[4]), fd = atof(v[8]);
+    const int sub = (int)(strchr(names, v[3][0]) - names), slots = atoi(v[5]), nsig = abs(atoi(v[6]));
+    const double lo = atof(v[4]), hi = strchr(v[4], ':') ? atof(strchr(v[4], ':') + 1) : lo, fd = atof(v[8]);
     rs = 0x9E3779B97F4A7C15ull ^ ((uint64_t)atoi(v[7]) * 0x2545F4914F6CDD1Dull);
     const struct js8_sub_info *si = js8_sub((enum js8_sub)sub);
     const uint32_t P = si->period_ms * 12u, N = P * (uint32_t)slots;
     float *x = calloc(N, sizeof *x);
     if (!x) return 1;
-    const double noise = 1000.0, amp = noise * sqrt(2.0 * pow(10.0, snr / 10.0) * 2500.0 / 6000.0);
+    const double noise = hi > 0.0 ? 200.0 : 1000.0;    /* room for the strong ones in 16 bits */
     for (uint32_t i = 0; i < N; i++) x[i] = (float)(noise * gauss());
     for (int s = 0; s < slots; s++)
         for (int k = 0; k < nsig; k++) {
             char t[13];
+            const double snr = hi > lo ? lo + (hi - lo) * uni() : lo, amp = noise * sqrt(2.0 * pow(10.0, snr / 10.0) * 2500.0 / 6000.0);
             uint8_t tones[JS8_NN];
             for (int i = 0; i < 12; i++) t[i] = js8_a64[rnd() % 64];
             t[12] = 0;
             const uint8_t i3 = (uint8_t)(rnd() & 7);
             js8_encode((enum js8_sub)sub, t, i3, tones);
             const double w = 2300.0 / nsig, tone = 12000.0 / si->nsps;
-            const double hz = 400.0 + w * k + uni() * (w > 9 * tone ? w - 9 * tone : 1.0), dt = -0.3 + 0.8 * uni();
+            const double hz = v[6][0] == '-' ? 400.0 + uni() * 2300.0 : 400.0 + w * k + uni() * (w > 9 * tone ? w - 9 * tone : 1.0), dt = -0.3 + 0.8 * uni();
             double fm[8], fp[8], ph = 6.283185307 * uni();
             for (int m = 0; m < 8; m++) { fm[m] = 0.5 * fd * gauss(); fp[m] = 6.283185307 * uni(); }
             const int64_t at = (int64_t)s * P + (int64_t)((si->start_ms / 1000.0 + dt) * 12000.0);

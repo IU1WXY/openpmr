@@ -73,7 +73,9 @@ static uint8_t RadioManagement_KeyUpBy(void) { return keyup_by; }
 enum { DEMOD_USB = 1, DEMOD_DIGI = 7, TX_AUDIO_MIC = 0, TX_AUDIO_DIG = 3, TX_AUDIO_DIGIQ = 4 };   /* test values */
 #include HELD
 static int CwGen_SenderBusy(void) { return 0; }
-static int Pmr171SwrSweep_Scan(void) { return 0; }
+static int sw_scan, sw_raised;   /* the sweep is keyed; over the lowest step */
+static int Pmr171SwrSweep_Scan(void) { return sw_scan; }
+__attribute__((unused)) static int Pmr171SwrSweep_Raised(void) { return sw_scan && sw_raised; }
 static int Pmr171Tuner_SwrHeld(void) { return tun_swr_trip_held(&tn); }   /* the glue's, over this tn */
 static int pwr_failing;   /* meter-reads: meters_pwr_failing, as the meters glue gives it */
 static int Pmr171Meters_PwrFailing(void) { return pwr_failing; }
@@ -174,6 +176,49 @@ static void test_tick_timing(void)
 }
 
 /* ---- tuner-write-retry: the record's save, the glue's block over a store that fails on demand ---- */
+/* sweep-power-2 (review P2-1): the sweep's SWR trip. At the lowest step none, as the stock's scan; over it the tune's
+ * rule: over 10:1, 25 results in a row */
+static int sweep_keyed(float swr, int raised, int n, int from)   /* passes to a trip, 0 none in n; raised from pass from on */
+{
+    fresh();
+    txpr_init(&gp, TXPR_PMR171, TXPR_ANY_VARIANT);
+    ts.vswr_protection_threshold = 3; pmr171_tot_timer = 60;
+    ts.txrx_mode = 0; ts.tune = 0; sw_scan = 0;
+    last_ms = hal_ms;
+    uint32_t ms = hal_ms;
+    for (int i = 0; i < 20; i++, ms += 10u) (void)pass(ms, 0, 1);
+    const float was = swr_last, shown = shown_last;
+    swr_last = swr; shown_last = 0.3f;
+    ts.txrx_mode = TRX_MODE_TX; ts.tune = 1; sw_scan = 1; ts.power_level = 29;
+    int at = 0;
+    for (int i = 1; i <= n && !at; i++, ms += 10u) {
+        sw_raised = raised && i >= from;
+        if (sw_raised) ts.power_level = 16;
+        const txpr_out_t o = pass(ms, 0, 1);
+        if (o.tripped == TXPR_VSWR_HIGH && o.unkey) at = i;
+        else CHECK(o.tripped == TXPR_OK, "no other trip: %d", (int)o.tripped);
+    }
+    ts.txrx_mode = 0; ts.tune = 0; sw_scan = sw_raised = 0; ts.power_level = 0;
+    swr_last = was; shown_last = shown;
+    return at;
+}
+static void test_sweep_trip(void)
+{
+    int n = sweep_keyed(99.0f, 0, 1000, 1);
+    CHECK(n == 0, "the lowest step, SWR 99: no trip (pass %d)", n);
+    n = sweep_keyed(99.0f, 1, 1000, 1);
+    CHECK(n == 25, "over it, SWR 99: the 25th result (pass %d)", n);
+    n = sweep_keyed(99.0f, 1, 1000, 101);
+    CHECK(n == 125, "25 results from the step up (pass %d)", n);
+    n = sweep_keyed(10.0f, 1, 1000, 1);
+    CHECK(n == 0, "over it, SWR 10.0: none (pass %d)", n);
+    n = sweep_keyed(10.1f, 1, 1000, 1);
+    CHECK(n == 25, "over it, SWR 10.1: the 25th (pass %d)", n);
+    sw_scan = sw_raised = pwr_failing = ts.tune = 1;
+    CHECK(tick_in().tune_other && !tick_in().swr_scan, "failing power reads: the normal limits, as before");
+    sw_scan = sw_raised = pwr_failing = 0; ts.tune = 0;
+}
+
 static uint8_t rec_dirty;
 #include SAVE
 static int store_fails, writes, tx_now;
@@ -486,6 +531,7 @@ int main(void)
         keyup_by = TXSW_BY_LINE;
     }
     test_tick_timing();
+    test_sweep_trip();
     test_save();
     test_rly_begin();
     printf("test_tune_glue: %d failed\n", fails);

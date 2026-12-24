@@ -25,6 +25,10 @@ int         Pmr171Tuner_Present(void);
  * tuner on or off; either stops a running tune.  The text for the bottom line. */
 const char *Pmr171Tuner_Key(int is_long);
 const char *Pmr171Tuner_CatKey(int is_long);   /* the same from CAT: a text only when Watt protection refused the tune, else NULL */
+#define PMR171_TUNE_RADIO (-1)   /* ctl-tune: a tune's source: the radio itself (its key, CAT, auto tune); 0 and up, a link's port */
+#define PMR171_TUNE_ANY   (-2)
+int         Pmr171Tuner_LinkStart(int src);   /* a link's Tune: 0 taken, -1 no tuner, else ERROR code << 8 | detail */
+int         Pmr171Tuner_Stop(int src);        /* src's tune (or any), a start not yet taken up too: 1 stopped */
 int Pmr171Tuner_AutoArmed(void);   /* 1: auto tune armed (the tuner on, Auto tune at SWR not off): the strip's AT */
 /* The main loop's 10 ms tick, before txprotect's.  Returns a text to show once
  * (the end of a tune, in plain words), else NULL. */
@@ -41,6 +45,12 @@ int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its re
 int         Pmr171Tuner_CwHeld(void);
 /* Before the power-off save: a running tune ends and the user's mode, held while the carrier is in
  * CW, goes back, so the save and the next start-up have it. */
+/* sweep-power: the highest power step (1-25) an SWR sweep from lo to hi may go up to: the band's tune step, never over the
+ * step a normal key-up there would use now (Low power, power in watts and a held level counted); 1, the lowest only: no tune step measured there, not in steps, or a tune is over the Watt protection */
+uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi);
+/* the whole watts the owner's meter read at that step on hz's band; 0 not known: another step than the tune's, or another
+ * board variant or power range than the one measured */
+uint8_t     Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step);
 int         Pmr171Tuner_Asked(void);   /* a tune asked for (TUNE, CAT) or due after this over (auto tune), not begun */
 void        Pmr171Tuner_PowerOff(void);
 #ifndef PMR171_RX_ONLY

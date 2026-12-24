@@ -24,11 +24,15 @@ Branch `app-hub`, stacked on `app-rigctld` (#220, a draft): its pull request is 
   with one CONTROL, and the remote gets ACCESS listen, reason 3; if it was keyed, PTT off goes first. A remote's
   CONTROL release answers ACCESS listen, reason 5, and the hub keeps the radio's control. Any ACCESS from the radio
   that ends control (reason 6 included) clears the holder and the key, and goes to every client.
-- Gate: a client without the lend may send only reads (HELLO, PING, CONTROL, STATE_GET, SUBSCRIBE, SET_GET, MENU_READ,
-  MEM_GET, CHAN_INFO_GET, CHAN_READ, LOG_GET, TEXT_STATE_GET, SET_DESC, UPDATE_GET) and PTT off. Anything else gets
+- Gate: a client without the lend may send only reads (HELLO, PING, CONTROL, STATE_GET, SET_GET, MENU_READ, MEM_GET,
+  CHAN_INFO_GET, CHAN_READ, LOG_GET, TEXT_STATE_GET, SET_DESC, UPDATE_GET; the page SUBSCRIBE too) and stops, the same
+  ones the radio takes from any link (`oproto_needs_control`; a test reads both lists). Anything else gets
   ERROR 4 (listen-only) from the hub and never reaches the radio. The role hook `Policy` runs first on every
-  non-read frame; `allow_all` passes everything today, and job 9 fills it in (guests, and power-off from any remote,
+  non-read frame and on a request for control; `allow_all` passes everything today, and job 9 fills it in (guests, and power-off from any remote,
   stock CAT 0x0C included).
+- A lend's end (given back, taken by the page, BYE, the client gone, a new session on the radio) stops what its holder
+  started and still runs: PTT, a tune, FT8 or FT4, JS8 and its automatic replies, SSTV, text. The radio would end them
+  when its port loses control, but behind the hub the port keeps it.
 - PTT: the holder's PTT on repeats pass through as they come. The hub sends PTT off at once when the keyed client
   goes (detached, or its sink fails) and when its repeats stop for 1000 ms. It never sends PTT on of its own, and the
   radio's own 1 s keep-alive is untouched.
@@ -96,5 +100,31 @@ radio only by the app's rigctld (`rigctl -m 2`) until job 8's remote server exis
   `a_lost_hub_stops_the_repeat_thread` passed with the old repeat too.
 - Cargo on 50143506, `cargo test --offline --no-fail-fast`: 55 passed, 0 failed.
 
+## The fourth review's findings (24 Dec 2026, branch app-next)
+Each hub and page test failed on the code before its fix, except the ones marked "test only".
+- Merge 2b9aac76e: test13-version (33 commits, 5 files in conflict). Both ways of taking a start back stay: `starts` for what
+  transmits, a group for the scan, Track and the automatic replies. The tune keeps a stop, the beacon has none. Track:
+  a later press or a Stop replaces the one waiting for the position. test_tuneoff.c and test_tuner_glue.c share stubs.
+- Finding 1, hub (b68928f1c): the automatic replies' off is due until the answer to it, a JS8_TX, shows the bits 0. It
+  goes again with each PING and when control comes back; its refusals reach no client; refusals 1, 3 and 14 end it (no
+  such message). A client's own start replaces it. Test only: HELLO_ACK with control, close and the page's own, SSTV done.
+- Findings 1 and 6, radio (ffb3a7776): the replies go off when the link that set them loses control or goes, and stay off
+  when it comes back. test_send_glue's line that expected the setting to be kept now expects it off, as the rule changed.
+  Not covered: control lost and granted again within one main-loop pass, which the radio's check can't see.
+- Finding 2 (032e2dcc4): `guests` is the app's policy now. A guest gets ERROR 15 for KEY and for SET_VALUE or SET_STEP on
+  4127 CW beacon, 16928 APRS beacon, 16932 KISS TNC, 16890 VOX and 16793 PTT by USB RTS, on or off. A test reads
+  web/settings-table.js: a row whose words say it sends or keys must be on the list or be exempt by name (17046, 17047,
+  16930, 16931, 16951). It finds rows by their words, so one that doesn't say it transmits is not found.
+- Finding 4 (b9e6a8731): a stop takes back every waiting start of its group. Tested in four orders of presses, for three groups.
+- Finding 5 (20a5fded5): the hub keeps the page's last SUBSCRIBE of each stream and sends it again when a lend ends, for
+  the streams the guest changed; one the page never asked for goes off. It is sent once, not repeated if lost.
+- Finding 7 (fb1d1cfdd): all three. A give-back also counts as control gone at once, so a CONTROL right after goes to
+  the radio, and the late answer to the give-back no longer ends a lend asked for since (by reading: no test of its own).
+- A guest told it has control after the page took it (21cb4fc1e): its grant now reads listen-only, reason 3.
+- On b9e6a8731: hub 53 of 53 (`rustc` alone, tauri parts taken out), web 746 of 746, ARM syntax check 0 errors. On the
+  same firmware code (ffb3a7776): test_send_glue 1,220. On the merge: tuner glue 387, tune-off 721, and the other tests
+  the merge touches that were built. Not run, as a merge check was running: cargo and layout-check. Firmware build: queued.
+
 ## Next
+On app-next: `cd app && cargo test --offline --no-fail-fast`, then `node tools/layout-check.js --jobs 2`, then a review.
 Pull request #250 waits on Aram's re-review of the fixes above.

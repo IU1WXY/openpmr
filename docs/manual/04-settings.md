@@ -101,6 +101,7 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 | Setting | Values | Default |
 |---|---|---|
 | Tuning step | 1 Hz, 10 Hz, 50 Hz, 100 Hz, 1 kHz, 10 kHz, 100 kHz, 1 MHz (8 steps; test.11 starts at 100 Hz and adds 50 Hz) | 100 Hz |
+| RF gain; preamp | 0-100 in 2, or 0-48 with preamp B; A, B | 54; A |
 | AGC; AGC hang; AGC slope | very long, long, slow, medium, fast, off; off, on; 0-200 | slow; off; 70 |
 | AGC decay (very long, long, slow, medium, fast); AGC hang decay | 100-5000 ms in 10 | 4000, 2000, 500, 250, 50 ms; 500 ms |
 | AGC threshold | -20 to 120 dB | 5 dB |
@@ -112,6 +113,8 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 | Receive filter model | 0-7, not set | the board's (6 on the PMR-171) |
 | SAM lock range; step response; PLL bandwidth; fade leveler | 50-8000 Hz in 10; 1-100; 15-1000 Hz in 5; off, on | 2500 Hz; 65; 250 Hz; on |
 | Dynamic tuning; smooth tuning | off, on | off; off |
+
+Preamp is the RF and IF panel's Preamp A/B: the panel, the app and CAT 0x17 set the same value, and it is kept over a power-off with RF gain. In this firmware all B does is keep RF gain at 48 or less. Back on A, RF gain stays where B left it until you turn it up. State: the row is built, not tried on a radio.
 
 ### 5 Modes
 
@@ -167,7 +170,7 @@ An FT-817 program with USB control can change settings, but not a calibration (v
 
 ### 9 Radio
 
-Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or SWR 1.5 to 8.0; 2.0 by default from test.13), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below the next row's voltage) and Low voltage at (3.0 to 15.6 V, the voltage the cutoff acts at). Until Low voltage cutoff is on, nothing here protects the battery. Coming: pull request #135 makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one, and #233 makes Auto tune at SWR 2.0 by default, so a short TUNE press that turns the tuner on also arms auto tune, as on the stock firmware; a transmission keyed by CAT, the app, a digital mode, the computer's audio, a text sender or the beacon never starts one. They are drafts, not in any build.
+Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or SWR 1.5 to 8.0; 2.0 by default from test.13), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below the next row's voltage) and Low voltage at (3.0 to 15.6 V, the voltage the cutoff acts at). Until Low voltage cutoff is on, nothing here protects the battery. From test.13, an auto tune starts only from a reading of at least 0.25 W forward, so a pause in SSB doesn't start one (pull request #135). Auto tune at SWR is 2.0 by default, so a short TUNE press that turns the tuner on also arms auto tune, as on the stock firmware; a transmission keyed by CAT, the app, a digital mode, the computer's audio, a text sender or the beacon never starts one (#233).
 
 ### 10 Crypt and hopping
 

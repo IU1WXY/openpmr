@@ -18,6 +18,7 @@ stub_rcc_t stub_rcc;
 static uint32_t kr_at_tx_off, pr_at_tx_off, rlr_at_tx_off;   /* the IWDG when TX goes off */
 static uint32_t pc_at_tx_off, lr_at_tx_off;                   /* the record's PC and LR when TX goes off */
 stub_scb_t stub_scb;
+volatile pmr171_diag_t pmr171_diag;           /* Pmr171Power_HoldEarly's copy of RCC_RSR */
 static char ev[64];
 static int nev, fails;
 static jmp_buf jb;
@@ -45,9 +46,9 @@ static void t_tx_off_first(void)
     CHECK(FAULT_WORDS[3] == WDG_MAGIC);
     CHECK(ev[0] == 't' && strchr(ev, 'g') && ev[nev - 1] == 'r');   /* TX off before any guarded read */
     CHECK(ev[1] == 'l' && strchr(ev + 2, 'l') == NULL);             /* rx-lines: then the receive chip's lines */
-    CHECK(Pmr171Fault_BootFaults() == 1u);
+    CHECK(count_get() == 1u);
     fault();
-    CHECK(ev[0] == 't' && Pmr171Fault_BootFaults() == 2u);
+    CHECK(ev[0] == 't' && count_get() == 2u);
 }
 
 static void t_count_stops(void)
@@ -150,6 +151,92 @@ static void t_no_start_key(void)
     CHECK(inside == 1 && start == 1 && outside == 0);
 }
 
+/* store-v2-fix 1: only faults inside the store's own boot code count toward closing it */
+static void t_store_faults(void)
+{
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false;
+    fault(); fault(); fault();
+    CHECK(count_get() == 3u && Pmr171Fault_StoreFaults() == 0u);
+    for (int i = 0; i < 3; i++) { Pmr171Fault_StoreBegin(); fault(); }
+    CHECK(Pmr171Fault_StoreFaults() == 3u);
+    Pmr171Fault_StoreBegin(); Pmr171Fault_StoreEnd(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 3u);           /* outside it: no change */
+    Pmr171Fault_BootDone();
+    CHECK(Pmr171Fault_StoreFaults() == 0u);           /* the closed boot got through: the next reset tries the store */
+    /* store-v2-fix-3 2: a mark a watchdog reset left in the store is cleared at the next boot's start */
+    boot_done = false; STORE_WORDS[0] = STORE_MARK; Pmr171Fault_WdgBoot(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 0u && STORE_WORDS[0] == 0u);
+    /* store-v2-fix-3 5: Reset store clears the count */
+    for (int i = 0; i < 3; i++) { Pmr171Fault_StoreBegin(); fault(); }
+    CHECK(Pmr171Fault_StoreFaults() == 3u);
+    Pmr171Fault_StoreClear(); CHECK(Pmr171Fault_StoreFaults() == 0u);
+}
+/* store-asks 2: every boot fault counts toward closing the store; a boot that gets through clears
+ * the count below PMR171_FAULTS_CLOSE, so a fault then a good start never adds up; Reset store clears it */
+static void t_count_any(void)
+{
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false;
+    fault(); CHECK(Pmr171Fault_Count() == 1u);
+    Pmr171Fault_BootDone(); CHECK(Pmr171Fault_Count() == 0u);
+    boot_done = false; fault(); fault();
+    CHECK(Pmr171Fault_Count() == PMR171_FAULTS_CLOSE && Pmr171Fault_StoreFaults() == 0u);
+    CHECK(Pmr171Fault_BootFaults() == Pmr171Fault_Count());
+    Pmr171Fault_StoreClear(); CHECK(Pmr171Fault_Count() == 0u && Pmr171Fault_StoreFaults() == 0u);
+}
+/* review of #414: Reset store's mark reads as set only when it was written, whatever the RAM held */
+static void t_no_keys(void)
+{
+    memset((void*)NOKEYS_WORDS, 0, 12); CHECK(Pmr171Fault_NoKeys() == 0);
+    memset((void*)NOKEYS_WORDS, 0xFF, 12); CHECK(Pmr171Fault_NoKeys() == 0);
+    Pmr171Fault_NoKeysSet(1); CHECK(Pmr171Fault_NoKeys() == 1);
+    Pmr171Fault_StoreClear(); fault(); CHECK(Pmr171Fault_NoKeys() == 1);   /* the restart's own counts leave it */
+    NOKEYS_WORDS[1] ^= 2u; CHECK(Pmr171Fault_NoKeys() == 0);
+    Pmr171Fault_NoKeysSet(1); Pmr171Fault_NoKeysSet(0); CHECK(Pmr171Fault_NoKeys() == 0);
+}
+/* store-v2-fix-5 3: a fault in an interrupt while the mark is set is not the store's;
+ * 5: a watchdog reset (a hang) with the mark still set is, counted at the next boot */
+static void t_store_irq_hang(void)
+{
+    uint32_t *frame = (uint32_t *)0x2001FE00u;
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false; stub_rcc.RSR = 0;
+    frame[7] = 0x01000035u; fault_frame = frame;                  /* stacked xPSR: exception 53, an interrupt */
+    Pmr171Fault_StoreBegin(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 0u && count_get() == 1u && STORE_WORDS[0] == 0u);
+    frame[7] = 0x01000000u;                                       /* thread mode: the store's own */
+    Pmr171Fault_StoreBegin(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    fault_frame = NULL;                                           /* no frame read: counted, as before */
+    Pmr171Fault_StoreBegin(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 2u);
+    stub_rcc.RSR = RCC_RSR_IWDG1RSTF; Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 3u && STORE_WORDS[0] == 0u && stub_rcc.RSR == 0u);   /* flags removed */
+    Pmr171Fault_WdgBoot(); CHECK(Pmr171Fault_StoreFaults() == 3u);   /* once */
+    memset((void*)FAULT_WORDS, 0, 32);                            /* no count yet: the hang still counts */
+    stub_rcc.RSR = RCC_RSR_IWDG1RSTF; Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u && count_get() == 0u);
+    stub_rcc.RSR = 0x00400000u; Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();   /* another reset: not counted */
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    boot_done = true; Pmr171Fault_StoreBegin(); boot_done = false;   /* a mark set after the boot got through */
+    stub_rcc.RSR = RCC_RSR_IWDG1RSTF; Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u && STORE_WORDS[0] == 0u);   /* as a fault then: not counted */
+}
+/* store-v3-fix-3 3 (store-v3-review finding 3): on the radio Pmr171Power_HoldEarly has cleared RCC_RSR
+ * and kept it in pmr171_diag.rcc_rsr before WdgBoot: a watchdog reset is counted from that copy, and
+ * nothing else is */
+static void t_hang_after_hold(void)
+{
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false; fault_frame = NULL;
+    stub_rcc.RSR = 0; pmr171_diag.rcc_rsr = RCC_RSR_IWDG1RSTF;
+    Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u && STORE_WORDS[0] == 0u);
+    Pmr171Fault_WdgBoot(); CHECK(Pmr171Fault_StoreFaults() == 1u);   /* once: the mark is gone */
+    pmr171_diag.rcc_rsr = 0x00400000u;                            /* a power-on or pin reset: not counted */
+    Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    pmr171_diag.rcc_rsr = RCC_RSR_IWDG1RSTF; Pmr171Fault_WdgBoot();   /* a watchdog reset with no mark */
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    pmr171_diag.rcc_rsr = 0;
+}
 /* The stall guard (issue #152): keyed with no main loop pass for PMR171_STALL_MS ms, the record
  * (no fault status, IPSR 15, the stacked PC and LR), the watchdog started, TX off, the reset. */
 #define STALL_FRAME ((uint32_t *)0x20000800u)   /* in the mapped heartbeat page: RAM to frame_word */
@@ -428,8 +515,29 @@ static void t_only_own_words(void)
     Pmr171Fault_LoopRan(1u); Pmr171Fault_LoopRan(1u + SC_RUN_MS); Pmr171Fault_StartsClear(); Pmr171Fault_BootDone();
     for (unsigned i = 0; i < 1024u; i++) {
         const uint32_t a = 0x2001F000u + 4u * i;
-        const bool own = (a >= 0x2001FF00u && a < 0x2001FF10u) || (a >= 0x2001FF40u && a < 0x2001FF54u);
+        const bool own = (a >= 0x2001FF00u && a < 0x2001FF10u) || (a >= 0x2001FF40u && a < 0x2001FF54u)
+                         || (a >= 0x2001FF60u && a < 0x2001FF6Cu);   /* store-next: and the store mark its three */
         CHECK((w[i] == 0xA5A50000u + i) == !own);
+    }
+    words_clear(0);
+}
+
+/* store-next-4 (review-store-next M2): the store's note says SWITCH OFF AND ON, so a power-on clears both counts that
+ * close it, though the RAM kept them; a restart keeps them, and the count of starts for the rescue is its own */
+static void t_power_clears(void)
+{
+    for (unsigned in_store = 0; in_store < 2; in_store++) {
+        words_clear(0);
+        for (unsigned i = 0; i < PMR171_FAULTS_CLOSE; i++) {
+            CHECK(next_start(SOFT) == 0);
+            if (in_store) Pmr171Fault_StoreBegin();
+            fault();
+        }
+        const uint32_t s = in_store ? PMR171_FAULTS_CLOSE : 0u, was = starts();
+        CHECK(next_start(PIN) == 0 && Pmr171Fault_Count() == PMR171_FAULTS_CLOSE && Pmr171Fault_StoreFaults() == s);
+        CHECK(starts() == was + 1u);
+        CHECK(next_start(POWER) == 0 && Pmr171Fault_Count() == 0u && Pmr171Fault_StoreFaults() == 0u);
+        fault(); CHECK(Pmr171Fault_Count() == 1u);         /* and counts again from there */
     }
     words_clear(0);
 }
@@ -515,6 +623,35 @@ static void t_start_finished(void)
     words_clear(0);
 }
 
+/* audio-comes-back: a restart for a stopped audio clock: TX off first, counted as a crash, told to the next start only,
+ * and none again until that start has finished */
+static void audio(void)
+{
+    nev = 0; ev[0] = 0; stub_iwdg.KR = 0;
+    if (!setjmp(jb)) Pmr171Fault_AudioRestart();
+    audio_restart = 0;                                         /* the reset */
+}
+static void t_audio_restart(void)
+{
+    words_clear(0);
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_AudioMayRestart() && !Pmr171Fault_AudioEnd());
+    Pmr171Fault_BootDone();
+    audio();
+    CHECK(strchr(ev, 't') && strchr(ev, 'r') && strchr(ev, 't') < strchr(ev, 'r') && stub_iwdg.KR == 0xAAAAu);
+    CHECK(next_start(SOFT) == 0 && starts() == 2u && Pmr171Fault_AudioEnd() && Pmr171Fault_LastEnd() == PMR171_END_FAULT);
+    CHECK(!Pmr171Fault_AudioMayRestart() && !Pmr171Fault_TxHeld() && Pmr171Fault_BootFaults() == 0u);   /* never twice in a row */
+    Pmr171Fault_LoopRan(5u); Pmr171Fault_LoopRan(4u + SC_RUN_MS);
+    CHECK(!Pmr171Fault_AudioMayRestart());
+    Pmr171Fault_LoopRan(5u + SC_RUN_MS);
+    CHECK(Pmr171Fault_AudioMayRestart() && Pmr171Fault_AudioEnd());   /* the start has finished */
+    CHECK(next_start(SOFT) == 0 && !Pmr171Fault_AudioEnd() && Pmr171Fault_LastEnd() == PMR171_END_OTHER);   /* one start's */
+    /* after a fault: no restart for the audio; told apart from it */
+    fault(); CHECK(next_start(SOFT) == 0 && !Pmr171Fault_AudioEnd() && !Pmr171Fault_AudioMayRestart());
+    /* turned off and on after it: nothing said, and one restart allowed again */
+    audio(); CHECK(next_start(POWER) == 0 && !Pmr171Fault_AudioEnd() && Pmr171Fault_AudioMayRestart());
+    words_clear(0);
+}
+
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -523,11 +660,17 @@ int main(void)
     if (h != (void*)0x20000000u) { printf("fault: can't map 0x20000000\n"); return 2; }
     t_only_own_words();
     t_tx_off_first();
+    t_store_faults();
+    t_store_irq_hang();
+    t_hang_after_hold();
     t_count_stops();
     t_wdg_boot();
     t_no_start_key();
     t_wdg_start();
     t_kick_thread_only();
+    t_count_any();
+    t_no_keys();
+    t_power_clears();
     t_stall();
     t_stall_mark_in_loop();
     t_wdg_keyed();
@@ -537,6 +680,7 @@ int main(void)
     t_start_count();
     t_late_crash();
     t_start_finished();
-    printf("fault: %s\n", fails ? "FAILED" : "16/16 tests passed");
+    t_audio_restart();
+    printf("fault: %s\n", fails ? "FAILED" : "22/22 tests passed");
     return fails ? 1 : 0;
 }

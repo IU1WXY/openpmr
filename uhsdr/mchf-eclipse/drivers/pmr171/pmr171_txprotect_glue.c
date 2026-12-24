@@ -256,8 +256,10 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
                    || Board_PttDahLinePressed() || CwGen_SenderBusy(),
         .swr_new = swr_new,
         .swr = swr_last,
-        .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171Meters_PwrFailing(), // only while the sweep is keyed; meter-reads: not while reads fail
-        .swr_tune = Pmr171Tuner_SwrHeld() != 0, // a tune runs: the trip only over the board's tune limit (fix-133-tune)
+        // only while the sweep is keyed, at the lowest power step; meter-reads: not while reads fail
+        .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171SwrSweep_Raised() && !Pmr171Meters_PwrFailing(),
+        // a tune runs: the trip only over the board's tune limit (fix-133-tune); the sweep over the lowest step too (sweep-power-2)
+        .swr_tune = Pmr171Tuner_SwrHeld() != 0 || Pmr171SwrSweep_Raised() != 0,
         // fix-133-4: a key-up not the tune's (the tuner's keyed is TX and ts.tune) gets the normal limits; meter-reads:
         // failing power reads lift the tune's watchdog hold through tune_other, and keep the tune's counts
         .tune_other = (keyed && !ts.tune) || Pmr171Meters_PwrFailing(),

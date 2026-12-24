@@ -30,9 +30,22 @@ The watt protection's two lines, with the readings: "WATT PROTECTION: 27.3 W > 2
 
 The radio's own power reading comes from a curve measured on one PMR-171, so yours may differ ([chapter 5](05-transmitting.md)). The watt protection and the SWR trip don't depend on it alone: the watt limit takes the larger of the shown watts and 14.12 times the stock's own reading, so it works with the scale at 100 %. The scale never changes the SWR. <!-- TX -->
 
-Every protection trip ends an A-CALL run (a refused key-up and the TX timer end one too), and each trip tells the app's links the moment it happens: PTT off, with the trip's reason code, even when the same reason was told a moment before (merged since test.11, tested on a computer; pull requests #154 and #157). These are built and tested on a computer. On 16 Dec 2026, on a build after test.11, the SWR trip acted quickly on 60 m at an SWR of 4 by an outside meter. <!-- TX -->
+Every protection trip ends an A-CALL run (a refused key-up and the TX timer end one too), and each trip tells the app's links the moment it happens: PTT off, with the trip's reason code, even when the same reason was told a moment before (merged since test.11, tested on a computer; pull requests #154 and #157). These are built and tested on a computer. On 16 Dec 2026, on a build after test.11, the SWR trip acted quickly on 60 m at an SWR of 4 by an outside meter. On 24 Dec 2026, on test.13 with the trip at 3, it acted on 40 and 20 m at an SWR over 3, after about 0.3 s on 20 m. <!-- TX -->
 
 <!-- source: firmware/txprotect/txprotect.c, firmware/txprotect/txprotect.h, firmware/txrefuse/txrefuse.c, README.md, docs/public/release-notes-test11.md -->
+
+## If the audio stops in receive
+
+If the audio clock stops while you receive, the radio starts its audio again after a second. If the clock stays stopped for another second, or stops again after three such starts, the radio saves your settings and restarts itself once. Tested on a computer, not yet on a radio.
+
+| Screen text | What it means |
+|---|---|
+| Restarted: the audio had stopped | The radio restarted itself to bring the audio back. If you hear the receiver, there is nothing to do. |
+| No audio: turn the radio off and on | Starting the audio again didn't help, and the radio won't restart itself again for it. Turn it off with the power key, which saves your settings, and on again. |
+
+It restarts itself for this again only once the audio has run for 10 minutes without a stop, and not in the first 10 minutes after a crash. With the supply at 5.50 V or less, or under your Low voltage cutoff when that is on, it restarts without saving: changes since the last save are lost.
+
+<!-- source: firmware/uitime/audiostall.h, uhsdr/mchf-eclipse/drivers/ui/ui_driver.c (UiDriver_AudioStall, UiDriver_AudioSave) -->
 
 ## Key-up refusals from your TX settings
 
@@ -94,8 +107,8 @@ Since test.11 (built, not seen on a radio unless a line says so): <!-- TX -->
 
 ## Later
 
-Not in any pull request, and so later: a supply-current stop (no current can be read on the radio) and the V/UHF key-up (`docs/reports/stable-plan.md`). <!-- TX -->
+There is no supply-current stop, and none is planned: no current can be read on the radio. The V/UHF key-up is still refused; the drive values for it are in pull request #333, not in any build. <!-- TX -->
 
-State of the protections: SWR trip, TX timer, watt protection, PA temperature, supply limits, audio clock and no-SWR-result are built. The SWR trip acted on 60 m at an SWR of 4 on 16 Dec 2026 (seen, in part: the trip time and the other protections weren't seen). <!-- TX -->
+State of the protections: SWR trip, TX timer, watt protection, PA temperature, supply limits, audio clock and no-SWR-result are built. The SWR trip acted on 60 m at an SWR of 4 on 16 Dec 2026, and on 40 and 20 m at an SWR over 3 on 24 Dec 2026 (seen, in part: the other protections weren't seen). <!-- TX -->
 
 <!-- source: firmware/txprotect/txprotect.h, firmware/txprotect/txprotect.c, docs/reports/swr-trip-103.md, CHANGELOG.md, docs/reports/stable-plan.md, pull requests #48, #61, #102, #107, #118, #119, #134, #154, #157, #163, #178 -->

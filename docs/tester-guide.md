@@ -118,7 +118,7 @@ Once the radio runs test.3 or later, later builds go on over its usual USB-C lin
 3. Press Write the update. The radio shows a 5 s notice; any key on the radio stops it. Then it writes, checks and restarts by itself, in about a minute. Keep the cable in.
 4. If the cable comes out, plug it back in, connect, and press Continue the update: it carries on where it stopped.
 
-The radio must read 11.0 V or more on its battery or a 12 V supply, or it says no. From a computer without the app: `pmr171 fw update FW-NEW.bin`.
+The radio must read 11.0 V or more on its battery or a 12 V supply, or it says no. From a computer without the app: `pmr171 fw update FW-NEW.bin`. It asks the same question as the app before a build from before the settings moved to sectors 12-13 goes on a radio that has them there.
 
 ## Going back
 

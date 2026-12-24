@@ -248,6 +248,8 @@ def main():
     def intset(name):
         return set(int(x) for x in re.search(name + r' = \{([^}]*)\}', var).group(1).split(','))
     auto, buf, snr = intset('autoreply_cmds'), intset('buffered_cmds'), intset('snr_cmds')
+    sums = {int(k): int(v) for k, v in re.findall(r'\{\s*(\d+)\s*,\s*(\d+)\s*\}', block(var, 'checksum_cmds = {'))}
+    assert 9 in sums and set(sums.values()) <= {0, 16}, sums     # js8_msg.c makes the 16-bit one only
     huff = [(unesc(k), v) for k, v in re.findall(r'\{\s*' + STR + r'\s*,\s*"([01]+)"\s*\}', block(var, 'hufftable = {'))]
     assert all(len(k) == 1 for k, _ in huff), 'multi-character Huffman keys'
     bases = [(unesc(k), int(v)) for k, v in re.findall(r'\{\s*' + STR + r'\s*,\s*nbasecall\s*\+\s*(\d+)\s*\}', block(var, 'basecalls = {'))]
@@ -271,7 +273,7 @@ def main():
     o.append('JS8_BANK2 const uint8_t js8_costas[2][3][7] = {' + ','.join('{' + ','.join('{' + ','.join(map(str, c)) + '}' for c in cos[g * 3:g * 3 + 3]) + '}' for g in (0, 1)) + '};')
     o.append('const char js8_a64[] = %s;' % cstr(a64))
     o.append('const char js8_an[] = %s;' % cstr(an))
-    o.append('JS8_BANK2 const struct js8_cmd js8_cmds[] = {' + ','.join('{%s,%d,%d}' % (cstr(k), v, (1 if v in auto else 0) | (2 if v in buf else 0) | (4 if v in snr else 0)) for k, v in cmds) + '};')
+    o.append('JS8_BANK2 const struct js8_cmd js8_cmds[] = {' + ','.join('{%s,%d,%d}' % (cstr(k), v, (1 if v in auto else 0) | (2 if v in buf else 0) | (4 if v in snr else 0) | (8 if sums.get(v) else 0)) for k, v in cmds) + '};')
     o.append('const int js8_ncmds = %d;' % len(cmds))
     o.append('JS8_BANK2 const struct js8_huff js8_huff[] = {' + ','.join("{%s,0x%x,%d}" % (str(ord(k)), int(v, 2), len(v)) for k, v in huff) + '};')
     o.append('const int js8_nhuff = %d;' % len(huff))
