@@ -466,6 +466,23 @@ test('what can transmit by itself, or on another program\'s word, waits for its 
   assert.deepEqual([30, 5].map(value => st.plan([{ item: row('APRS beacon').item, label: 'x', value, text: '' }]).changes[0].auto), [false, true]);
 });
 
+test('TX audio from USB, with VOX on or coming on in the same file: the computer\'s sound keys the radio, so its own tick', async () => {
+  const { st, row } = await demoSettings();
+  const from = row('TX audio from'), vox = row('VOX'), src = value => ({ item: from.item, label: 'x', value, text: '' }), v = value => ({ item: vox.item, label: 'x', value, text: '' });
+  const auto = (now, on, list) => { from.value.value = now; vox.value.value = on; const c = st.plan(list).changes.find(x => x.item === from.item); return [c.tx, c.auto]; };
+  for (const usb of [3, 4]) for (const now of [0, 1, 2]) {
+    assert.deepEqual(auto(now, 1, [src(usb)]), [true, true], 'VOX on now');
+    assert.deepEqual(auto(now, 0, [src(usb), v(1)]), [true, true], 'VOX later in the file');
+    assert.deepEqual(auto(now, 0, [v(1), src(usb)]), [true, true], 'VOX earlier in the file');
+    assert.deepEqual(auto(now, 1, [v(0), src(usb)]), [true, true], 'VOX on now, off in the file: its own tick still');
+    assert.deepEqual(auto(now, 0, [src(usb), { item: 0x126, label: 'Base / VOX_EN', value: 1, text: 'ON' }]), [true, true], 'an old file\'s VOX');
+    assert.deepEqual(auto(now, 0, [src(usb)]), [true, false], 'VOX off: a TX setting like the others');
+    assert.deepEqual(auto(now, 0, [src(usb), v(0)]), [true, false]);
+  }
+  assert.deepEqual(auto(3, 1, [src(0)]), [true, false], 'away from USB');
+  assert.deepEqual(auto(0, 1, [src(2)]), [true, false], 'a line input: VOX doesn\'t hear it');
+});
+
 test('every row of the table that speaks of sending or keying is sorted: by itself, or not', () => {
   // read one by one, 24 Dec 2026: none of these can start a transmission
   const NOT = ['Key labels', 'Key light', 'Meter', 'TX carrier colour', 'TX meter', 'Knobs follow TX', 'Key beep', 'Beep pitch', 'Volume', 'TX bass', 'TX treble',

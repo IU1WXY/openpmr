@@ -114,7 +114,9 @@
   // change from now to v lets it do so, or do so more often. Most have no TX flag, so that turning them off is never
   // held up while transmitting (settings.c). JS8's automatic replies are not a setting: the JS8 view turns them on.
   const more = (v, now) => v > now, on = (v, now) => !!v && !now, sooner = (v, now) => !!v && (!now || v < now);
-  const STARTS_TX = new Map([['vox', sooner], ['vox_en', sooner], ['vox level', sooner], ['vox_threshold', sooner],
+  // VOX hears only the computer's sound (pmr171_vox_glue.c pc_sound_sent), so TX audio from USB (3, 4) counts with VOX on.
+  const usb = (v, now, vox) => vox && v >= 3 && now < 3;
+  const STARTS_TX = new Map([['tx audio from', usb], ['mic/line select', usb], ['vox', sooner], ['vox_en', sooner], ['vox level', sooner], ['vox_threshold', sooner],
     ['aprs beacon', sooner], ['kiss tnc', on], ['cw beacon', on], ['beacon mode', on], ['a-call count', more],
     ['ptt by usb rts', on], ['ptt via virtual rts', on], ['rs-232 cat', on], ['usb control', on],
     ['cw practice', (v, now) => !v && !!now]]);   // on, it refuses every transmission
@@ -356,7 +358,12 @@
     }
     // A restore that would let the radio transmit by itself (STARTS_TX): VOX on, its level up from 0 (off) or lower, a
     // beacon on or more often. It is taken as a TX setting, with a tick of its own.
-    startsTx(i, value) { const f = STARTS_TX.get(String(i.label).toLowerCase()); return !!f && f(value, i.value.value); }
+    // vox: VOX is on, or the file turns it on.
+    startsTx(i, value, vox) { const f = STARTS_TX.get(String(i.label).toLowerCase()); return !!f && f(value, i.value.value, vox); }
+    voxIn(list) {
+      const isVox = i => !!i && ['vox', 'vox_en'].includes(String(i.label).toLowerCase());
+      return this.items.some(i => isVox(i) && i.value && !!i.value.value) || list.some(s0 => { const s = this.alias(s0); return isVox(this.match(s)) && Number(s.value) !== 0; });
+    }
     // What a restore would change: [{ item, label, before, after, tx, auto, restart }], after the value that is sent as
     // the radio words it, never the file's words; auto, one that can transmit by itself; items this radio lacks in
     // missing; rows numbered otherwise in the file's version in moved; rows whose words and value disagree in refused.
@@ -369,7 +376,7 @@
       return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
     }
     plan(list) {
-      const out = [], missing = [], clamped = [], refused = [], moved = [], newer = list.some(s => s.item === POWER_WATTS);   // no version with it counts Tune power from 25
+      const out = [], missing = [], clamped = [], refused = [], moved = [], vox = this.voxIn(list), newer = list.some(s => s.item === POWER_WATTS);   // no version with it counts Tune power from 25
       for (const s0 of list) {
         const s = this.alias(s0), i = this.match(s);
         if (!i || !valued(i) || !i.value || texted(i) !== (s.kind === 6)) { missing.push(s); continue; }
@@ -390,7 +397,7 @@
         const lo = i.value.min, hi = i.value.max, v = n < lo ? lo : n > hi ? hi : n;
         const to = v === n ? null : i.kind === 1 && i.desc && i.desc.choices && i.desc.choices[v - lo] !== undefined ? i.desc.choices[v - lo] : String(numberOf(i, v));
         if (to !== null) clamped.push({ item: i.item, label: this.path(i), saved: String(numberOf(i, n)), to, change: i.value.value !== v });
-        const auto = this.startsTx(i, v), after = wordsOf(i, v);
+        const auto = this.startsTx(i, v, vox), after = wordsOf(i, v);
         if (i.value.value !== v) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + v : after, value: v, clamped: to, tx: i.tx || auto, auto, restart: i.restart });
       }
       return { changes: out, missing, clamped, refused, moved };
