@@ -443,7 +443,7 @@ static void chunk_cands(struct fxd *d)
             /* a later pass: only where a subtraction or new audio can have changed what is heard */
             if (d->pass && lag * d->hop + d->nn * d->n <= d->end0 && !changed(d, 0, d->ncut0, hz, hz + 2.0f * (float)d->nt * half, NEAR_HZ)) continue;
             const int right = map_right(d, j, lag);
-            if (d->best[2 * j + k] + 0.25f * (float)right < par(11, d->c.ft4 ? 3.5f : 4.0f)) continue;
+            if (d->best[2 * j + k] + 0.25f * (float)right < par(11, d->c.ft4 ? 3.8f : 4.0f)) continue;
             add_cand(d, b + j, lag, right, d->best[2 * j + k]);
         }
 }

@@ -43,7 +43,7 @@ void fx_cfg_default(struct fx_cfg *c, enum fx_mode m, uint32_t in_rate)
     c->min_score = 17;
     c->symbols = 3;
     c->osd = 2;
-    c->passes = 3;
+    c->passes = 4;
 }
 
 struct fx_hash { char call[12]; uint32_t n22; };
@@ -205,7 +205,7 @@ void fx_feed(struct fx *e, const float *x, uint32_t n, int64_t t_ms)
     if (!e->synced || got - want > FX_RATE / 50 || want - got > FX_RATE / 50) {   /* off by 20 ms: follow the clock */
         if (e->synced) e->st.resyncs++;
         if (e->synced && got > want) fxd_gap(e->d, (got - want) / 4);              /* what was missed is silence */
-        if (!e->synced || slot != e->cur_slot) e->first = tpos;
+        if (!e->synced || slot != e->cur_slot || (got > want && e->pos - e->first < (int32_t)FX_RATE)) e->first = tpos;   /* no audio of this slot to speak of yet */
         e->synced = true; e->cur_slot = slot; e->pos = tpos;
     }
     for (uint32_t i = 0; i < n; i++) {

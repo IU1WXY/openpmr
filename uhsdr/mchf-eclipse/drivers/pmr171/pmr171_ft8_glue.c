@@ -36,8 +36,7 @@
 #include "pmr171_olivia_glue.h"
 #include "pmr171_wspr_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 
-#define FT8_SLICE   1u          /* candidates a pass after the search: host 1.4 ms at most (test_ft8 test_sliced);
-                                   the search runs FX_SEARCH_ROWS rows a pass (test_search) */
+#define FT8_SLICE   1u          /* decode steps a pass (fx_dec.c): a few ms each */
 #define FT8_DRAIN   2048u       /* samples a pass at most: 170 ms at 12 kHz */
 #define FT8_PART    400u        /* FT8_LIST line bytes a frame */
 
@@ -74,6 +73,7 @@ static volatile bool tap_on;
 static volatile uint32_t tap_rate, tap_seen;
 
 /* the list being sent, a part a pass */
+static int part_n = -1;                 /* decodes told after the first pass of the slot being decoded; -1 before it */
 static bool list_pending;
 static int list_i;
 static uint32_t list_gen;   /* lists done: the FT8 screen redraws on a new one */
@@ -399,6 +399,8 @@ static void ft8_open(uint8_t mode, uint32_t rate)
     struct fx_cfg c;
     enum arena_rc rc;
     fx_cfg_default(&c, mode == 2u ? FX_FT4 : FX_FT8, rate);
+    c.parts = true;                                 /* the first pass's list at once: a send waits for it, not for the rest */
+    part_n = -1;
     E = fx_open(&A, &c, &rc);
     if (!E) { fail_mode = mode; fail_rate = rate; return; }       /* not tried again until either changes */
     fail_mode = 0;
@@ -591,22 +593,28 @@ void Pmr171Ft8_Tick(void)
     }
     if (!tx && (fx_poll(E, (int64_t)now, NULL) & FX_EV_DECODE)) {
 #ifndef PMR171_RX_ONLY
-        dec_busy = true;
+        dec_busy = part_n < 0;
 #endif
         const uint32_t c0 = DWT->CYCCNT;
         const int r = fx_decode_step(E, FT8_SLICE);
         const uint32_t dc = DWT->CYCCNT - c0;
         if (dc > slice_max) slice_max = dc;
-        if (r >= 0) {
-            list_i = 0;
-            list_pending = true;
-            list_gen++;
-#ifndef PMR171_RX_ONLY
-            dec_busy = false;
+        if (r >= 0 || r == FX_DECODE_PART) {
             int n;
             const struct fx_decode *l = fx_list(E, &n);
-            fx_run_rx(&RUN, fx_list_slot(E), l, n);    /* the sequencer takes the other side's slots */
+            const int had = part_n < 0 ? 0 : part_n;    /* told after the first pass; the links get what is new */
+            if (part_n < 0 || n > had) {
+                if (!list_pending) list_i = had;        /* else the first ones are still going out: on to the end */
+                list_pending = true;
+                list_gen++;
+            }
+#ifndef PMR171_RX_ONLY
+            dec_busy = false;
+            /* the sequencer takes the other side's slots; what a send held up until its slot was over comes too late for it */
+            if (part_n < 0 || fx_slot_of(open_mode == 2u ? FX_FT4 : FX_FT8, (int64_t)now + off) <= fx_list_slot(E) + 1)
+                fx_run_rx(&RUN, fx_list_slot(E), l + had, n - had);
 #endif
+            part_n = r >= 0 ? -1 : n;
         }
     }
     if (list_pending) push_part();
