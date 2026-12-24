@@ -319,12 +319,13 @@ static int peaks(struct wspr_rx *r, struct dec *d)
 
 /* fine trial p of NPROBE, in the order the search goes. By the sync symbols: 9 lags +-128 by 32,
  * 9 frequencies +-0.6 Hz, 6 drifts +-0.75 Hz, 8 lags +-64 by 16, 2 lags +-8. By every symbol, three
- * at a time, which places it closer: 9 frequencies +-0.16 Hz, 5 drifts +-0.5 Hz, and 6 bends +-1.05 Hz
- * in the last search; f0, dr and b0 keep what the sync said. A bend from none
+ * at a time, which places it closer: 9 frequencies +-0.16 Hz, 5 drifts +-0.5 Hz, and 6 bends +-1.05 Hz,
+ * where one was seen and in the last search; f0, dr and b0 keep what the sync said. A bend from none
  * has to be clearly better: noise fits a little better with one. */
 #define NPROBE 54
 #define NBPROBE 6
 #define BEND_EDGE 0.99f
+#define BEND_SNR (-15.0f)
 static void probe(struct wspr_rx *r, struct dec *d, int p)
 {
     __typeof__(r->q) *q = &r->q;
@@ -380,11 +381,11 @@ static int cand_step(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, in
         if (s1 == NSTEP) { q->ph = 1; q->probe = 0; q->bs = -1e30f; }
         return 0;
     }
-    if (q->ph == 1) {                                     /* the best bin, step and drift, in the last search turning back too, two drifts a call */
+    if (q->ph == 1) {                                     /* the best bin, step and drift, two a call; one that turns back in the last search, and for a strong signal, which hides others unless it goes out whole */
         int8_t off[WSPR_SYMS];
         int dm = r->drift_max < WSPR_DRIFT_MAX ? r->drift_max : WSPR_DRIFT_MAX;
         static const float bends[] = { 1.5f, -1.5f, 2.5f, -2.5f };
-        int np = 2 * dm + (dm && r->deep ? (int)(sizeof bends / sizeof *bends) : 0);
+        int np = 2 * dm + (dm && (r->deep || d->cand[3 * c + 1] > BEND_SNR) ? (int)(sizeof bends / sizeof *bends) : 0);
         for (int i = 0; i < 2 && q->probe <= np; i++, q->probe++) {
             int dr = q->probe <= 2 * dm ? q->probe - dm : 0;
             float b = q->probe <= 2 * dm ? 0 : bends[q->probe - 2 * dm - 1];
@@ -409,7 +410,7 @@ static int cand_step(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, in
         return 0;
     }
     if (q->ph == 2) {                                     /* 5. fine: lag, frequency, drift, bend */
-        int np = r->deep ? NPROBE : NPROBE - NBPROBE, p0 = q->probe, p1 = p0 + WSPR_SLICE_FINE < np ? p0 + WSPR_SLICE_FINE : np;
+        int np = r->deep || q->b0 != 0 ? NPROBE : NPROBE - NBPROBE, p0 = q->probe, p1 = p0 + WSPR_SLICE_FINE < np ? p0 + WSPR_SLICE_FINE : np;
         for (int p = p0; p < p1; p++) probe(r, d, p);
         work(r, 2, (uint32_t)(p1 - p0));
         q->probe = (uint8_t)p1;
