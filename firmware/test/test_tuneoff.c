@@ -486,6 +486,53 @@ static void sweep_ends(void)
     level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
 }
 
+/* Aram's review of #414: 10 m and 6 m with their row allowed. Neither has a tune step measured yet, so the sweep stays at the
+ * lowest there; given one (here 8), it steps up as on any band. The row going off
+ * during it is what its end says, not "TX lock is on". A range past the last allowed frequency: the top step is that of
+ * the part it runs over, not of the end cut away */
+static void sweep_10_6(void)
+{
+    static const struct { uint32_t lo, hi; } b[] = { { 28000000u, 29700000u }, { 50000000u, 54000000u } };
+    for (unsigned i = 0; i < 2u; i++)
+        for (int k = 0; k < 4; k++) {
+            const int off_row = k & 1, given = k >> 1;
+            clean();
+            static tun_layout_t lay;
+            const tun_layout_t *const real = tn.lay;
+            lay = *real;
+            if (given) lay.tune_step[tun_band(b[i].lo)] = 8;
+            tn.lay = &lay;
+            level_min = 24; step_kept = 25; ts.power_level = 0; load_swr = 1.5f; top_level = 24;
+            watts = 0.01f; a_step = 1.8f;
+            const uint8_t top = Pmr171Tuner_SweepStep(b[i].lo, b[i].hi);
+            const char *said = Pmr171SwrSweep_Start(b[i].lo, b[i].hi, false);
+            CHECK(top == (given ? 8u : 1u) && Pmr171SwrSweep_Running()
+                  && !strcmp(said, given ? "To step 8, SWR trip 10: MENU stops" : "Sweeping, lowest power: MENU stops"), said);
+            const sws_t *w = Pmr171SwrSweep_State();
+            UNTIL(w->idx == 5, 3000u);
+            if (off_row) spur_row = 0;
+            unsigned n = 0;
+            while (Pmr171SwrSweep_Running() && n++ < 3000u) pass();
+            const char *const end = Pmr171SwrSweep_EndText();
+            char t[120];
+            snprintf(t, sizeof t, "%s, row %s: stop %d, \"%s\", step %u of %u", i ? "6 m" : "10 m", off_row ? "off in it" : "on",
+                     (int)w->stop, end ? end : "(none)", 25u - top_level, top);
+            CHECK(w->stop == (off_row ? SWS_STOP_POLICY : SWS_STOP_DONE) && end
+                  && !strcmp(end, off_row ? "TX off: stray signals, 10/6 m" : "Sweep done"), t);
+            CHECK((given ? 25u - top_level > 1u && 25u - top_level <= top : top_level == 24u) && ups == 1u && (off_row || (w->best_swr == 150u) == !!given), t);
+            spur_row = 1;
+            tn.lay = real;
+        }
+    clean();
+    level_min = 24; step_kept = 25; ts.power_level = 0;
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 10150000u) == 1u, "30 m has no tune step: the whole range would hold step 1");
+    refuse_over = 7200000u;
+    const char *said = Pmr171SwrSweep_Start(7000000u, 10150000u, false);
+    CHECK(!strcmp(said, "Up to 4 W, SWR trip 10: MENU stops"), said);
+    refuse_over = 0;
+    level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
+}
+
 /* the power-off in the middle of a sweep, a step or more up: the user's levels, dial and mode are what's saved */
 static void sweep_power_off(void)
 {
@@ -564,6 +611,7 @@ int main(void)
     sweep_power();
     sweep_swr();
     sweep_ends();
+    sweep_10_6();
     sweep_over_tune();
     sweep_power_off();
     routine();
