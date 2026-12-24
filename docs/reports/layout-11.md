@@ -56,19 +56,8 @@ The release notes must say, for the first image past sector 9: a radio on 1.0-be
 ## For the owner
 When may the image go past sector 9 (`PAST_9`)? No radio takes such an image by cable until it runs a release with this writer. Recommended: the first release with this branch ends in sector 9, and the next one may go past it. Turning it on at once saves a release, but every radio then needs the stick for that step.
 
-## The review's fixes (24 Dec)
-Each has a test: 13 breaks of the code for 1, 3, 5 and 8 to 11 were all caught, and the new cases for 4 and `_ebank2` fail against the old tools. `PAST_9` stays off. Docs: 7a2a0bf9a.
-
-- 1 and 9 (0a6ce7a43, 640658ff6): `restore-app` reads 10-13 first. A failed flash of an image that ends in sector 9 names `restore-app --keep-10-11` when the backup's 10-11 are blank, as our backup's are. An image that reaches 12-13 is refused.
-- 2: from batch-10-next.
-- 3, 5, 11 (6615d2347): the table above; `run.py` checks the whole new store, not its header. An unreadable first word of 10 or 11 counts as a page. The updater gives out 10-11 as blank until it erased them.
-- 4 and the second half of 8 (b4bc60c66): `--past-9`; a line when `BANK2_PAST_9` opened the check; check 5 fails when `_ebank2` is missing or not the image's end. The build of 9a2a95135 passes it.
-- 6, 7, 10 (c5ba25bdd) and the first half of 8 (510549cfc): "Check TX lock", the release's real name, the note.
-
-Different from the review's words:
-- 10: not `APP_END` in `dfu-ui.js` and `dfu-flow.js`. The file picked there also goes to the radio's own writer, so that would have stopped every file past sector 9 over the cable. The ROM updater's own steps (restart, write) are shut with the reason instead.
-- 11 needed one more change: a copy of 1-11 read in the updater would have passed as startable with 10-11 blank. `backupVerdict` now says no when sector 9 is full to its end and 10-11 are blank. `pmr171 fw backup` gives no such verdict.
-- Tests changed: `test_chan_glue`'s "an older build's cut copy" had channels and no settings page, which no release leaves, so the new note came up; the page was added. Four `test_run.py` tests count sessions, and `restore-app` has one more; it is checked and left out of the count. No assertion was dropped.
+## The first review's fixes (24 Dec)
+Findings 1 to 11, commits 0a6ce7a43 to 400fe9cb9, each with a test. Their detail, and where a fix differs from the review's words, is in this file at 89e582922.
 
 ## The second review's fixes (24 Dec)
 89e582922 was reviewed. The fixes were undone one piece at a time, 23 pieces, and a test failed for each. `PAST_9` stays off.
