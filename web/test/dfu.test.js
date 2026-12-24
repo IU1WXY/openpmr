@@ -786,7 +786,7 @@ test('flow: no updater known: the search gives up at its cap; leaving without wr
 
 test('flow: a write that didn\'t finish: the kept backup stands in, no new backup, no leaving, and writing again clears it', async () => {
   const rom = updater(), store = D.memoryStore();
-  const b = image(D.APP_END - D.APP_BASE);
+  const b = image(D.APP_END - D.APP_BASE).fill(0xFF, D.APP_END - D.APP_BASE - 32);   // layout-11: data to the very end reads as cut off
   const id = await store.add(Object.assign({ time: 1, name: 'b.bin', bytes: b, serial: null }, D.backupVerdict(b)));
   await store.setMark({ time: 2, serial: null, backup: id });
   const f = flowWith(fakeUsb([rom]), store);

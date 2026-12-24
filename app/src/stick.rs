@@ -18,7 +18,7 @@ const FILE_MAX: u64 = u32::MAX as u64;
 
 // tools/make-update.py's checks, the same numbers
 const APP_BASE: u32 = 0x0802_0000;
-const APP_END: u32 = 0x0814_0000;
+const APP_END: u32 = 0x0818_0000; // the end of sector 11 (layout-11); the page asks first past sector 9 (fwimage.js stickAsk)
 const FLASH_WORD: usize = 32;
 const SP_LOW: u32 = 0x2400_0000;
 const SP_HIGH: u32 = 0x2410_0000;
@@ -51,7 +51,7 @@ pub fn update_file(img: &[u8]) -> Result<Vec<u8>, Vec<String>> {
     padded.resize(img.len() + (FLASH_WORD - img.len() % FLASH_WORD) % FLASH_WORD, 0xFF);
     let pend = APP_BASE as u64 + padded.len() as u64;
     if pend > APP_END as u64 || padded.len() > BOOT_MAX {
-        errs.push(format!("image of {} bytes ends at 0x{pend:08x}, past sector 9 (0x{APP_END:08x})", padded.len()));
+        errs.push(format!("image of {} bytes ends at 0x{pend:08x}, past sector 11 (0x{APP_END:08x})", padded.len()));
     }
     if errs.is_empty() { Ok(padded) } else { Err(errs) }
 }

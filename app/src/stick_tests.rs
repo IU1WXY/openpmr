@@ -53,7 +53,7 @@ fn update_file_pads_and_refuses_as_make_update_py() {
     let mut even = firmware(1024, 1);
     even[4] = 0x00;
     assert!(update_file(&even).unwrap_err()[0].contains("Thumb"));
-    assert!(update_file(&firmware(0x12_0001, 1)).unwrap_err().iter().any(|e| e.contains("past sector 9")));
+    assert!(update_file(&firmware(0x16_0001, 1)).unwrap_err().iter().any(|e| e.contains("past sector 11")));
     assert!(update_file(&[0; 4]).is_err());
 }
 

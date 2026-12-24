@@ -621,37 +621,41 @@ def test_after_a_crash_the_update_starts_with_no_backup(named, fake_cli, tmp_pat
     assert [p.name for p in sorted(tmp_path.glob("p*.bin"))] == (["pre.bin"] if named else [])
 
 
-# ---- layout-11-2: an image past sector 9 needs bit 31, an image with the layout tag needs CHS2 (bit 30) ----
-def tagged_image():
-    b = bytearray(image())
-    b[5000:5000 + len(fu.LAYOUT11_TAG)] = fu.LAYOUT11_TAG
-    return bytes(b)
-
-
+# ---- layout-11: an image past sector 9 goes only where nothing is left in sectors 10-11 (bits 31 and 30, or the updater's look) ----
 def begins(radio):
     return sum(x[1] == T.UPDATE_BEGIN for x in radio.log)
 
 
-def test_layout11_past_sector_9_needs_bit31():
-    big = image(9 * SECTOR + 4096)
-    assert fu.check_image(big)[0] and not fu.check_image(big, fu.APP_END)[0]
-    assert not fu.check_image(image(11 * SECTOR + 32))[0]
-    radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2)
-    with pytest.raises(fu.UpdateError, match="past sector 9.*bit 31") as e:
+BIG = 9 * SECTOR + 4096
+
+
+@pytest.mark.parametrize("caps,words", [(CAP_UPDATE, "too big for the one on the radio"), (CAP_UPDATE | CAP_CHS2, "too big for the one on the radio"),
+                                        (CAP_UPDATE | CAP_UPD11, "may still keep its settings and keys.*Reset store")])
+def test_layout11_past_sector_9_refused(caps, words):
+    big = image(BIG)
+    assert fu.check_image(big)[0] and not fu.check_image(big, fu.APP_END)[0] and not fu.check_image(image(11 * SECTOR + 32))[0]
+    radio, u, _ = setup(caps=caps)
+    with pytest.raises(fu.UpdateError, match=words + ".*Nothing was written") as e:
         run_update(u, big)
     assert e.value.kind == "refused" and begins(radio) == 0
+
+
+def test_layout11_past_sector_9_written_once_moved():
     radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2 | CAP_UPD11)
-    assert run_update(u, big)["release"] == "1.5.1" and written(radio, big)
+    assert run_update(u, image(BIG))["release"] == "1.5.1" and written(radio, image(BIG))
 
 
-def test_layout11_tag_needs_chs2():
-    radio, u, _ = setup(caps=CAP_UPDATE | CAP_UPD11)
-    with pytest.raises(fu.UpdateError, match="CHS2 store.*bit 30.*default settings and no keys") as e:
-        run_update(u, tagged_image())
-    assert e.value.kind == "refused" and begins(radio) == 0
-    radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2)
-    assert run_update(u, tagged_image())["release"] == "1.5.1" and written(radio, tagged_image())
-    assert fu.radio_refusal(image(), CAP_UPDATE) == ""                  # an untagged image in 1-9: any radio
+def test_layout11_every_radio_takes_an_image_in_1_to_9():
+    for caps in (0, CAP_UPDATE, CAP_UPDATE | CAP_UPD11):
+        assert fu.radio_refusal(image(9 * SECTOR), {"caps": caps}) == ""
+
+
+def test_layout11_the_updater_looks_for_itself():
+    """In the updater there is no bit 30; with bit 31 the radio's own look decides, without it its writer stops at sector 9."""
+    big = image(BIG)
+    assert fu.radio_refusal(big, {"caps": CAP_UPDATE | CAP_UPD11, "release": fu.UPDATER}) == ""
+    assert "too big" in fu.radio_refusal(big, {"caps": CAP_UPDATE, "release": fu.UPDATER})
+    assert "0.1.0-test.13 or older" in fu.KEPT and "start it once" in fu.KEPT
 
 
 def test_layout11_backup_reads_1_to_11_with_bit31():

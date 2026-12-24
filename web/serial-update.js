@@ -264,9 +264,8 @@
     chunk(s) { return Math.max(O.UPD_CHUNK_MIN, Math.min(CHUNK, (((s.radio && s.radio.max_payload) || O.PAYLOAD_MAX) - 8) & ~31)); }
     async begin(s, progress) {
       const j = this.job;
-      // layout-11-2: the radio's own window and store; its writer, once running, holds its own window
-      const why = s.radio && s.radio.release !== UPDATER ? I.radioRefusal(j.image, s.radio.caps || 0) : '';
-      if (why) { await this.forget(s); throw new UpdateError('This firmware can\'t go on this radio: ' + why + '.', 'refused'); }
+      const why = s.radio ? I.radioRefusal(j.image, s.radio.caps || 0, s.radio.release === UPDATER) : '';   // layout-11
+      if (why) { await this.forget(s); throw new UpdateError(why + ' Nothing was written.', 'refused'); }
       let st;
       try {
         st = await s.request(T.UPDATE_BEGIN, { size: j.size, sha256: j.sha, model: j.model, variant: j.variant, chunk: this.chunk(s),
@@ -277,7 +276,10 @@
         throw new UpdateError('The radio didn\'t take the update: ' + e.message, 'refused');
       }
       this.note(st); this.confirmEnd = this.now() + this.o.confirmMs;
-      if (st.state === ST.REFUSED || st.state === ST.IDLE) { await this.forget(s); throw new UpdateError(stateWords(st), 'refused'); }
+      if (st.state === ST.REFUSED || st.state === ST.IDLE) {
+        await this.forget(s);
+        throw new UpdateError(st.state === ST.REFUSED && st.reason === 6 && I.past9(j.size) ? I.KEPT : stateWords(st), 'refused');
+      }
       if (progress && st.state === ST.CONFIRM) progress({ step: 'confirm' });
     }
     // a refusal from the radio's own firmware: it runs, so its flash is whole and the mark goes

@@ -13,8 +13,8 @@ mk a; rm "$T/a/FW-NEW.bin"; "$S" "$T/a" >/dev/null 2>&1 && ck no "missing image"
 mk b; rm "$T/b/source/pmr171-open-source-"*.tar.gz; "$S" "$T/b" >/dev/null 2>&1 && ck no "missing archive" || ck ok
 mk c; echo x > "$T/c/source/extra.txt"; "$S" "$T/c" >/dev/null 2>&1 && ck no "extra file" || ck ok
 mk f; cp "$T/f/source/pmr171-open-source-"*.tar.gz "$T/f/source/pmr171-uhsdr-0123456789.tar.gz"; "$S" "$T/f" >/dev/null 2>&1 && ck no "a separate fork archive accepted" || ck ok
-mk d; head -c 1179649 /dev/zero > "$T/d/FW-NEW.bin"; "$S" "$T/d" >/dev/null 2>&1 && ck no "oversize" || ck ok
+mk d; head -c 1441793 /dev/zero > "$T/d/FW-NEW.bin"; "$S" "$T/d" >/dev/null 2>&1 && ck no "oversize" || ck ok
 [ ! -e "$T/d/out" ] && ck ok || ck no "refusal left out/"
 "$S" "$ROOT/rt-inside-repo" >/dev/null 2>&1 && ck no "inside repo accepted" || ck ok
-mk e; head -c 1179648 /dev/zero > "$T/e/FW-NEW.bin"; "$S" "$T/e" >/dev/null 2>&1 && ck ok || ck no "1179648 refused"
+mk e; head -c 1441792 /dev/zero > "$T/e/FW-NEW.bin"; o=$("$S" "$T/e" 2>&1) && grep -q "needs the release that moves its settings first" <<<"$o" && ck ok || ck no "1441792 refused, or no word on old settings"
 echo "release-files tests: $pass passed, $fail failed"; rm -rf "${T:?}"; [ "$fail" = 0 ]

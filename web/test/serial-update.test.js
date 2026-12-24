@@ -646,34 +646,34 @@ test('after a crash the update needs no backup, and only then', async () => {
   await r.upd.write(NEW, null, { release: 'OpenPMR 1.1' });
   assert.ok(Buffer.from(written(r)).equals(Buffer.from(NEW)));
 });
-// ---- layout-11-2: an image past sector 9 needs bit 31, an image with the layout tag needs CHS2 (bit 30) ----
-function tagged() {
-  const b = image(2 * SECTOR, 5);
-  b.set(Array.from(I.LAYOUT11_TAG, c => c.charCodeAt(0)), 5000);
-  return b;
-}
-test('layout-11-2: an image past sector 9 goes only to a radio with bit 31, and says why otherwise', async () => {
+// ---- layout-11: an image past sector 9 goes only where nothing is left in sectors 10-11 ----
+test('layout-11: an image past sector 9: refused without bit 31, and with it while the settings have not moved', async () => {
   const big = image(9 * SECTOR + 4096, 3);
   assert.equal(O.Cap.UPD11 >>> 0, 0x80000000);
   assert.ok(I.checkImage(big).ok); assert.ok(!I.checkImage(big, I.APP_END).ok);
   assert.ok(!I.checkImage(image(11 * SECTOR + 32, 3)).ok, 'past sector 11: no radio');
-  const old = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 });
-  await assert.rejects(old.upd.write(big), e => e.kind === 'refused' && /past sector 9.*bit 31/.test(e.message));
-  assert.equal(await old.store.getMark(), null);
-  assert.ok(!old.radio.offsets || old.radio.offsets.length === 0);
+  for (const [caps, words] of [[O.Cap.UPDATE, /too big for the one on the radio/], [O.Cap.UPDATE | O.Cap.CHS2, /too big for the one on the radio/],
+    [O.Cap.UPDATE | O.Cap.UPD11, /may still keep its settings and keys.*Reset store/]]) {
+    const old = await backedUp({ caps }), begins = old.radio.begins;
+    await assert.rejects(old.upd.write(big, null, { sure: true }), e => e.kind === 'refused' && words.test(e.message) && /Nothing was written\.$/.test(e.message));
+    assert.equal(await old.store.getMark(), null);
+    assert.equal(old.radio.begins, begins, 'nothing was sent');
+  }
   const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 | O.Cap.UPD11, newRelease: 'OpenPMR 1.1' });
-  const out = await r.upd.write(big, null, { release: 'OpenPMR 1.1' });
+  const out = await r.upd.write(big, null, { release: 'OpenPMR 1.1', sure: true });
   assert.ok(out.matches); assert.deepEqual(r.radio.flash.subarray(0, big.length), big);
+  for (const c of [0, O.Cap.UPDATE, O.Cap.UPDATE | O.Cap.UPD11]) assert.equal(I.radioRefusal(image(9 * SECTOR, 3), c), '', 'in 1-9: any radio');
+  assert.equal(I.radioRefusal(big, O.Cap.UPDATE | O.Cap.UPD11, true), '', 'the updater looks for itself');
+  assert.match(I.radioRefusal(big, O.Cap.UPDATE, true), /too big/);
+  assert.match(I.KEPT, /0\.1\.0-test\.13 or older.*start it once/);
 });
-test('layout-11-2: an image with the layout tag goes only to a radio that reports CHS2', async () => {
-  assert.ok(I.hasTag(tagged())); assert.ok(!I.hasTag(NEW));
-  const old = await backedUp({ caps: O.Cap.UPDATE | O.Cap.UPD11 });
-  await assert.rejects(old.upd.write(tagged()), e => e.kind === 'refused' && /CHS2 store.*bit 30.*default settings and no keys/.test(e.message));
-  assert.equal(await old.store.getMark(), null);
-  const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2, newRelease: 'OpenPMR 1.1' });
-  const out = await r.upd.write(tagged(), null, { release: 'OpenPMR 1.1' });
-  assert.ok(out.matches); assert.deepEqual(r.radio.flash.subarray(0, tagged().length), tagged());
-  assert.equal(I.radioRefusal(NEW, O.Cap.UPDATE), '');
+test('layout-11: the stick asks for a file over sector 10, and a copy of 1-9 of such a firmware is no backup to write back', () => {
+  assert.equal(I.stickAsk(image(9 * SECTOR, 3)), '');
+  assert.match(I.stickAsk(image(9 * SECTOR + 1, 3)), /up to 0\.1\.0-test\.13 .* settings and keys are lost.* TX lock off.* channels stay/);
+  const part = image(9 * SECTOR, 3);
+  assert.match(I.backupVerdict(part).why, /goes on past sector 9/); assert.equal(I.backupVerdict(part).bootable, false);
+  part.fill(0xFF, part.length - 32);
+  assert.equal(I.backupVerdict(part).bootable, true);
 });
 test('layout-11-2: the backup reads sectors 1-11 from a radio with bit 31, 1-9 from one without', async () => {
   const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.UPD11 });

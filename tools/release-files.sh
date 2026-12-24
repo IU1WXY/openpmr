@@ -35,4 +35,5 @@ fail() { rm -rf -- "${r:?}/out"; die "failed: $1" 1; }
 cp -- "$r/FW-NEW.bin" "$r/source/${main[0]}" "$r/out/" || fail "copy"
 ( cd "$r/out" && sha256sum FW-NEW.bin "${main[0]}" > SHA256SUMS && sha256sum -c SHA256SUMS ) || fail "sha256sum"
 [ "$(ls -A "$r/out" | wc -l)" = 3 ] || fail "out/ does not hold exactly 3 files"
+[ "$size" -le 1179648 ] || echo "FW-NEW.bin reaches past sector 9: the release notes must say that a radio on 0.1.0-test.13 or older needs the release that moves its settings first, started once, or a stick install loses its settings and keys (docs/install.md)"
 echo "release files in $r/out; FW-NEW.bin $(sha256sum "$r/FW-NEW.bin" | cut -d' ' -f1)"

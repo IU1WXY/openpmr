@@ -7,7 +7,6 @@
   const FLASH = 0x08000000, SECTOR = 0x20000;
   const APP_BASE = 0x08020000, APP_END = 0x08140000;       // sectors 1-9; 10-11 our store, 14-15 the unit's
   const APP_END_11 = 0x08180000;                            // sectors 1-11: a radio that reports bit 31 (layout-11-2)
-  const LAYOUT11_TAG = 'OpenPMR flash layout 11';                // in every image whose writer takes 1-11 (fwwriter.h)
   const FLASH_WORD = 32;
   const SP_LOW = 0x24000000, SP_HIGH = 0x24100000;           // the bootloader's stack check, strictly inside
   const BOOT_MAX = 0x1E0000;
@@ -82,7 +81,8 @@
     return null;
   }
   // What to ask before an image goes on a radio whose store is CHS2 (chs2: HELLO_ACK bit 30); '' for nothing. What the
-  // older build does there: it reads and saves its settings and keys in 10-11, which the move left as they were, and
+  // older build does there: it reads and saves its settings and keys in 10-11, which the move left as they were (an image
+  // past sector 9 since then took them: it starts on defaults), and
   // finds the channel store read only (its note "CH STORE READ ONLY"); it erases nothing in 12-13. chs2 'shut'
   // (serial-update.js storeHere): the store isn't open or can't be told; over a damaged one it can erase ours.
   function storeAsk(img, chs2) {
@@ -95,28 +95,35 @@
       'an older version erases nothing. ' +
       'Write the older firmware?';
     return 'This firmware is older than the way this radio now keeps its settings and channels. It starts with the settings ' +
-      'and keys from the day the radio got the new store, so a TX lock set since then is off. It shows the channels from ' +
+      'and keys from the day the radio got the new store, or with default settings and no keys if a bigger firmware has been ' +
+      'on the radio since, so a TX lock set since then is off. It shows the channels from ' +
       'that day, or none, and can\'t save any. Nothing is erased: today\'s settings, keys and channels stay on the radio, and ' +
       'the next update to a newer version brings them back. What you change on the older version is dropped then. ' +
       'Write the older firmware?';
   }
 
-  // layout-11-2: whether the image holds the layout-11 tag, and why it can't go on a radio with these HELLO_ACK caps
-  const TAG_BYTES = Array.from(LAYOUT11_TAG, c => c.charCodeAt(0));
-  function hasTag(img) {
-    for (let i = img.indexOf(TAG_BYTES[0]); i >= 0 && i + TAG_BYTES.length <= img.length; i = img.indexOf(TAG_BYTES[0], i + 1))
-      if (TAG_BYTES.every((c, k) => img[i + k] === c)) return true;
-    return false;
-  }
-  function radioRefusal(img, caps) {
-    if (APP_BASE + img.length > APP_END && !((caps >>> 31) & 1))
-      return 'it runs past sector 9 (to ' + hex(APP_BASE + img.length) + '), and this radio\'s writer stops at sector 9 '
-        + '(it doesn\'t report bit 31). Put a build on it whose writer takes sectors 1-11 first';
-    if (!((caps >>> 30) & 1) && hasTag(img))
-      return 'this build keeps the settings and keys only in the CHS2 store, and this radio\'s store is the older layout '
-        + '(it doesn\'t report bit 30), so it would start with default settings and no keys. Put a release with the CHS2 '
-        + 'store whose image ends at sector 9 on first, start it once, then this build';
+  // ---- layout-11: an image past sector 9 goes where releases to 0.1.0-test.13 kept the settings and keys (sectors 10-11) ----
+  const past9 = size => APP_BASE + size > APP_END;
+  // Why it can't go on this radio over the cable, '' for nothing: only with HELLO_ACK bit 31 (its writer takes sectors
+  // 1-11) and bit 30 (its settings have moved). updater: the radio is in its updater, which has no bit 30 and looks itself.
+  function radioRefusal(img, caps, updater) {
+    if (!past9(img.length)) return '';
+    if (!((caps >>> 31) & 1)) return 'This firmware is too big for the one on the radio to write. ' +
+      'Put a release on the radio first that can write bigger ones (the release notes name it), start it once, then write this one.';
+    if (!updater && !((caps >>> 30) & 1)) return 'This firmware goes where the radio may still keep its settings and keys: its new settings store isn\'t in use. ' +
+      'Switch the radio off and on, then connect again. ' +
+      'If its screen still says the store is closed, damaged or not moved, use Reset store in its settings first.';
     return '';
+  }
+  // the radio's own look found settings that never moved (UPDATE_STATE's reason 6 for an image that passed checkImage)
+  const KEPT = 'The radio said no: the radio still keeps settings and keys from 0.1.0-test.13 or older where this firmware goes. ' +
+      'Put a smaller release on it first (the release notes name it), start it once, then write this one.';
+  // Before a USB stick: the stock updater erases and writes without a look, so the page asks. '' for an image in 1-9.
+  function stickAsk(img) {
+    return past9(img.length) ? 'This file covers the part of the flash where OpenPMR releases up to 0.1.0-test.13 keep the settings and ' +
+      'encryption keys, and a USB stick writes without looking. If the radio runs one of those, save its settings and channels with this ' +
+      'app, then install the release that moves them (the release notes name it) and start it once before you use this file. Otherwise the ' +
+      'settings and keys are lost, and the radio starts on default settings with TX lock off. The channels stay. Make the stick?' : '';
   }
 
   // which of sectors 1-9 (1-11 for a longer copy) hold anything but 0xFF, from bytes that start at sector 1 (index n: sector n)
@@ -141,6 +148,9 @@
     if (b.length !== APP_END - APP_BASE && b.length !== APP_END_11 - APP_BASE) return { bootable: false, why: 'not a whole copy of sectors 1-9 or 1-11' };
     if (afterFailedWrite) return { bootable: false, why: 'read after a write that didn\'t finish, so it holds part-written flash' };
     const c = checkImage(b);
+    // a copy of 1-9 whose very end holds data: the firmware goes on into sector 10, and this is part of it
+    if (c.ok && b.length === APP_END - APP_BASE && b.subarray(b.length - FLASH_WORD).some(x => x !== 0xFF))
+      return { bootable: false, why: 'the firmware goes on past sector 9, so this is only part of it' };
     if (c.ok) return { bootable: true, why: 'holds a startable image' };
     return { bootable: false, why: b.subarray(0, 8).every(x => x === 0xFF) ? 'the vector table is erased' :
       'the vector table is not a startable one (' + c.errs.join('; ') + ')' };
@@ -206,7 +216,7 @@
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
   }
 
-  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, LAYOUT11_TAG, hasTag, radioRefusal, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
+  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, past9, radioRefusal, KEPT, stickAsk, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
     heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName };
   root.PmrImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

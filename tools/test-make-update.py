@@ -22,6 +22,9 @@ def run(tmp, name, img):
     r = subprocess.run([sys.executable, "-I", TOOL, src, dst], capture_output=True, text=True,
                        stdin=subprocess.DEVNULL)
     out = open(dst, "rb").read() if os.path.exists(dst) else None
+    noted = "note: this file reaches sector" in r.stdout
+    if r.returncode == 0 and noted != (len(img) > 0x120000):   # layout-11: past sector 9
+        return 99, out, "the note about the old settings: %s" % noted
     return r.returncode, out, r.stderr
 
 
@@ -35,6 +38,8 @@ def main():
             ("good", good, 0, lambda o: o == good),
             ("odd length", odd, 0, lambda o: len(o) == 1024 and o[:1001] == odd and o[1001:] == b"\xff" * 23),
             ("largest", image(0x160000), 0, lambda o: len(o) == 0x160000),
+            ("to the end of sector 9: no note", image(0x120000), 0, lambda o: len(o) == 0x120000),
+            ("one byte past sector 9: the note", image(0x120001), 0, lambda o: len(o) == 0x120020),
             ("one word past sector 11", image(0x160000 + 32), 1, lambda o: o is None),
             ("bad sp low", image(0x1000, sp=0x20020000), 1, lambda o: o is None),
             ("bad sp high", image(0x1000, sp=0x24100000), 1, lambda o: o is None),

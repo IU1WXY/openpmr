@@ -19,6 +19,10 @@ import sys
 APP_BASE = 0x08020000
 APP_END = 0x08180000          # end of sector 11 (layout-11); sectors 12-15 are never ours to erase by stick
 CRASH_MARK = b"PMR171 CRASH TEST IMAGE"   # firmware-pmr171-crash only (pmr171_fault.c)
+OLD_SETTINGS = 0x08140000     # sector 10: releases to 0.1.0-test.13 kept settings and keys in 10-11
+NOTE = ("note: this file reaches sector %d, where releases up to 0.1.0-test.13 keep the settings and keys, and a stick writes\n"
+        "without looking. Over one of those they are lost. The release notes must say: install the release that moves the\n"
+        "settings first, and start it once (docs/install.md).")
 SECTOR = 0x20000              # 128 KB sectors, sector 0 at 0x08000000
 FLASH_WORD = 32
 SP_LOW, SP_HIGH = 0x24000000, 0x24100000   # the bootloader's range; we require strictly inside it
@@ -64,6 +68,8 @@ def main(argv):
     sp, reset = struct.unpack_from("<II", padded, 0)
     print("%s: %d bytes (%d padding), sp=0x%08x reset=0x%08x, erases sectors 1-%d"
           % (dst, len(padded), len(padded) - len(img), sp, reset, last))
+    if APP_BASE + len(padded) > OLD_SETTINGS:
+        print(NOTE % last)
     return 0
 
 

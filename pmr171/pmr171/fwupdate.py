@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026  PMR-171 open-firmware project
-"""The serial update from the command line: back up sectors 1-9, write an image through the radio's writer, read the
+"""The serial update from the command line: back up its sectors, write an image through the radio's writer, read the
 update state (docs/serial-update.md). It follows the app's rules in web/serial-update.js and web/fwimage.js: the same
 image checks, the window of chunks, the resends at the ACK's next offset, the resume after a lost link and the check
 after the restart. No clock or port of its own: both come in, so the tests drive it with a fake radio."""
@@ -16,7 +16,6 @@ from .oproto import (T, Err, Decoder, OprotoError, encode, decode_payload, CAP_U
 FLASH, SECTOR = 0x08000000, 0x20000
 APP_BASE, APP_END = 0x08020000, 0x08140000          # sectors 1-9
 APP_END_11 = 0x08180000                              # sectors 1-11: a radio that reports bit 31 (layout-11-2)
-LAYOUT11_TAG = b"OpenPMR flash layout 11"                # in every image whose writer takes 1-11 (fwwriter.h)
 FLASH_WORD = 32
 SP_LOW, SP_HIGH = 0x24000000, 0x24100000             # the bootloader's stack check, strictly inside
 BOOT_MAX = 0x1E0000
@@ -26,6 +25,7 @@ CHUNK, WINDOW, TRIES, UPDATER = 992, {"usb": 16, "bluetooth": 4}, 5, "updater"
 IDLE, CONFIRM, REFUSED, ERASING, RECEIVING, CHECKING, VECTORS, DONE, FAILED, WAITING = range(10)
 WRITER = {ERASING, RECEIVING, CHECKING, VECTORS, DONE, FAILED, WAITING}
 
+BAD_IMAGE = 6   # UPDATE_STATE's reason: the image checks
 NOT_SAVED = 9   # UPDATE_STATE's reason with the confirm's state: the save before the writer failed
 REASON = {
     1: "it is transmitting. Stop transmitting, then try again",
@@ -143,7 +143,8 @@ def store_ask(img: bytes, chs2: bool | str) -> str:
             "saved since that day. To be safe, stop here, switch the radio off and on, and connect again: once its store is open, "
             "an older version erases nothing.")
     return ("This firmware is older than the way this radio now keeps its settings and channels. It starts with the settings "
-            "and keys from the day the radio got the new store, so a TX lock set since then is off. It shows the channels from "
+            "and keys from the day the radio got the new store, or with default settings and no keys if a bigger firmware has been "
+            "on the radio since, so a TX lock set since then is off. It shows the channels from "
             "that day, or none, and can't save any. Nothing is erased: today's settings, keys and channels stay on the radio, "
             "and the next update to a newer version brings them back. What you change on the older version is dropped then.")
 
@@ -152,16 +153,29 @@ def held_sectors(held: int) -> list:
     return [n for n in range(1, 12) if held & (1 << n)]
 
 
-def radio_refusal(img: bytes, caps: int) -> str:
-    """Why this checked image can't go on a radio with these HELLO_ACK caps, or "" (layout-11-2)."""
-    if APP_BASE + len(img) > APP_END and not caps & CAP_UPD11:
-        return (f"it runs past sector 9 (to 0x{APP_BASE + len(img):08X}), and this radio's writer stops at sector 9 "
-                "(it doesn't report bit 31). Put a build on it whose writer takes sectors 1-11 first")
-    if LAYOUT11_TAG in img and not caps & CAP_CHS2:
-        return ("this build keeps the settings and keys only in the CHS2 store, and this radio's store is the older "
-                "layout (it doesn't report bit 30), so it would start with default settings and no keys. Put a "
-                "release with the CHS2 store whose image ends at sector 9 on first, start it once, then this build")
+def past_9(size: int) -> bool:
+    """The image reaches sector 10, where releases to 0.1.0-test.13 kept the settings and keys."""
+    return APP_BASE + size > APP_END
+
+
+def radio_refusal(img: bytes, radio: dict) -> str:
+    """Why this checked image can't go on this radio, or "" (layout-11): past sector 9 only with bit 31 (its writer takes
+    sectors 1-11) and bit 30 (its settings have moved out of 10-11). The updater has no bit 30: it looks for itself."""
+    caps = radio.get("caps", 0)
+    if not past_9(len(img)):
+        return ""
+    if not caps & CAP_UPD11:
+        return ("This firmware is too big for the one on the radio to write. "
+                "Put a release on the radio first that can write bigger ones (the release notes name it), start it once, then write this one")
+    if radio.get("release") != UPDATER and not caps & CAP_CHS2:
+        return ("This firmware goes where the radio may still keep its settings and keys: its new settings store isn't in use. "
+                "Switch the radio off and on, then connect again. "
+                "If its screen still says the store is closed, damaged or not moved, use Reset store in its settings first")
     return ""
+
+
+KEPT = ("The radio said no: the radio still keeps settings and keys from 0.1.0-test.13 or older where this firmware goes. "
+        "Put a smaller release on it first (the release notes name it), start it once, then write this one.")
 
 
 ASK_ON_RADIO = ("On the radio: press ▶ (RIGHT) to let this computer control it, or ◀ (LEFT) to say no. "
@@ -346,7 +360,7 @@ class Updater:
         self.check_cap(link)
         return link.radio, self.state(link, size)
 
-    # ---- back up: sectors 1-9 over FLASH_READ, the blank ones skipped and left 0xFF ----
+    # ---- back up: sectors 1-9 (1-11 with bit 31) over FLASH_READ, the blank ones skipped and left 0xFF ----
     def backup(self) -> tuple:
         link = self.link or self.connect()
         wide = bool(link.radio.get("caps", 0) & CAP_UPD11)   # layout-11-2: sectors 1-11 from a radio with bit 31
@@ -434,9 +448,9 @@ class Updater:
     def begin(self, link: Link) -> None:
         self.check_model(link)
         j = self.job
-        why = "" if link.release == UPDATER else radio_refusal(j["image"], link.radio.get("caps", 0))
-        if why:                                       # the radio's writer, once running, holds its own window
-            raise UpdateError("This firmware can't go on this radio: " + why + ".", "refused")
+        why = radio_refusal(j["image"], link.radio)
+        if why:
+            raise UpdateError(why + ". Nothing was written.", "refused")
         try:
             st = link.request(T.UPDATE_BEGIN, {"size": j["size"], "sha256": j["sha"], "model": 0xFF, "variant": 0xFF,
                                                "chunk": self.chunk(link), "first": j["image"][:32]}, {T.UPDATE_STATE})
@@ -444,6 +458,8 @@ class Updater:
             raise UpdateError(f"The radio didn't take the update: {e}.", "refused") from None
         self.need_begin = False
         self.confirm_end = self.clock.now() + self.confirm_s
+        if st["state"] == REFUSED and st["reason"] == BAD_IMAGE and past_9(j["size"]):
+            raise UpdateError(KEPT, "refused")        # check_image passed, so it is the radio's look at sectors 10-11
         if st["state"] in (REFUSED, IDLE):
             raise UpdateError(state_words(st), "refused")
 
