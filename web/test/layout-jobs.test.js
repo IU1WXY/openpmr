@@ -112,13 +112,13 @@ test('the check itself: a browser that ends at once fails every part', () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the check itself: what the browser said last is printed with its part, without the stack of a crash', () => {
+test('the check itself: what the browser said last is printed with its part, without the stack of a crash or the bus it has not got', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lj-')), browser = path.join(dir, 'browser');
   try {
-    fs.writeFileSync(browser, '#!/bin/sh\necho "[1:1:FATAL:somewhere.cc(9)] no room left" >&2\necho "#0 0x55d0c0ffee00 (/usr/lib/chromium+0x1)" >&2\nkill -TRAP $$\n', { mode: 0o755 });
+    fs.writeFileSync(browser, '#!/bin/sh\necho "[1:1:FATAL:somewhere.cc(9)] no room left" >&2\necho "[1:1:ERROR:dbus/bus.cc(405)] no bus" >&2\necho "#0 0x55d0c0ffee00 (/usr/lib/chromium+0x1)" >&2\nkill -TRAP $$\n', { mode: 0o755 });
     const r = spawnSync(process.execPath, [CHECK, '--jobs', '2', '--size', '390x844', browser], { encoding: 'utf8', timeout: 60000, env: { ...process.env, CLAUDE_JOB_DIR: dir } });
     assert.strictEqual(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /part 390x844 FAILED: .*chromium ended by itself \(SIGTRAP\) at the page's start\n  chromium: .*FATAL:somewhere\.cc\(9\)\] no room left\n/);
-    assert.doesNotMatch(r.stdout, /0x55d0c0ffee00/);
+    assert.doesNotMatch(r.stdout, /0x55d0c0ffee00|no bus/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

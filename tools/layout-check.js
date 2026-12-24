@@ -87,10 +87,12 @@ const prof = fs.mkdtempSync(path.join(base, 'lc-profile-'));
 const ch = spawn(browser, ['--headless=new', '--disable-gpu', '--disable-background-timer-throttling', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
   '--user-data-dir=' + prof, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const wait = ms => new Promise(r => setTimeout(r, ms));
-// What Chromium said last on its error output, without the addresses of a crash's stack and registers
+// What Chromium said last on its error output, without the addresses of a crash's stack and registers, and without what it
+// says in any container that has no system bus: a FATAL line got lost among those (24 Dec 2026)
 let chErr = '';
 ch.stderr.on('data', d => { chErr = (chErr + d).slice(-20000); });
-const lastWords = () => chErr.split('\n').filter(l => l.trim() && !/^\s*(#\d+ 0x|(r\d+|[a-z]{2,3}): [0-9a-f]{8,}|\[end of stack trace\])/.test(l)).slice(-12);
+const NOISE = /^\s*(#\d+ 0x|(r\d+|[a-z]{2,3}): [0-9a-f]{8,}|\[end of stack trace\])|:ERROR:(dbus\/|google_apis\/gcm\/|third_party\/crashpad\/)/;
+const lastWords = () => chErr.split('\n').filter(l => l.trim() && !NOISE.test(l)).slice(-12);
 let finished = false, at = 'the page\'s start';
 const browserFail = line => {   /* the browser failed, not the page: its last lines go first; a moment for the last of them to arrive */
   if (finished) return;
