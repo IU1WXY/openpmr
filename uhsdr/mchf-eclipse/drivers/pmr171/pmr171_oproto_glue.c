@@ -1141,16 +1141,11 @@ static void work_note(uint8_t type)
  * acted on by now: run at once, whatever the pass has done */
 static bool link_stop(const struct oproto_msg *m)
 {
-    switch (m->type) {
-    case OP_HELLO: case OP_BYE:
-        return true;
-    case OP_CONTROL:
-        return m->u.control.want == 0;
-    case OP_PTT: case OP_FT8_SEND: case OP_JS8_SEND: case OP_SSTV_SEND: case OP_TEXT_SEND: case OP_SAT_CTL:
-        return !oproto_needs_control(m);
-    default:
-        return false;
-    }
+    const uint8_t t = m->type;             /* no "case" here: the tests cut on_msg's cases out of this file by name */
+    if (t == OP_HELLO || t == OP_BYE) return true;
+    if (t == OP_CONTROL) return m->u.control.want == 0;
+    return (t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_SSTV_SEND || t == OP_TEXT_SEND || t == OP_SAT_CTL)
+        && !oproto_needs_control(m);
 }
 
 /* a message past the pass's work: refused as busy, never kept (its bytes are the decoder's, gone after this call) */
