@@ -177,8 +177,7 @@ struct opctl { uint8_t access; uint32_t lines; };
 struct op_port {
     struct oproto_link link;
     struct opctl ctl;
-    bool settings_on, ft8_on, held_on;
-    struct oproto_msg held;
+    bool settings_on, ft8_on;
 };
 static struct op_port ports[OP_PORTS], *P = &ports[0], *set_port;
 static struct kiss_port kp[OP_PORTS];

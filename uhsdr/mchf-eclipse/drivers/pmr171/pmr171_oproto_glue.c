@@ -120,9 +120,6 @@ struct op_port {
     bool state_due;
     uint16_t spec_frame;
     uint8_t work;                           /* frames handled this pass (MW_PASS_FRAMES) */
-    bool held_on;                           /* a frame decoded past the cap: first on the next pass */
-    uint8_t held_seq;
-    struct oproto_msg held;
     struct oproto_pager chan_pg;            /* CHAN_READ's reply, as the port has room (link-fix) */
 };
 static struct op_port *set_port;            /* the port whose SET_VALUE goes on over passes */
@@ -1140,13 +1137,38 @@ static void work_note(uint8_t type)
     }
 }
 
+/* sec-fixes-1: a message that only stops, unkeys or gives control back, and HELLO and BYE, which the link has
+ * acted on by now: run at once, whatever the pass has done */
+static bool link_stop(const struct oproto_msg *m)
+{
+    switch (m->type) {
+    case OP_HELLO: case OP_BYE:
+        return true;
+    case OP_CONTROL:
+        return m->u.control.want == 0;
+    case OP_PTT: case OP_FT8_SEND: case OP_JS8_SEND: case OP_SSTV_SEND: case OP_TEXT_SEND: case OP_SAT_CTL:
+        return !oproto_needs_control(m);
+    default:
+        return false;
+    }
+}
+
+/* a message past the pass's work: refused as busy, never kept (its bytes are the decoder's, gone after this call) */
+static void link_busy(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
+{
+    if (m->type == OP_PTT)
+        oproto_link_ptt_result(l, seq, false, OPP_TX_CHECK, txr_wire(TXR_BUSY), l->now_ms);
+    else if (m->type != OP_ERROR)
+        send_error(OPE_BUSY, m->type, seq);
+}
+
 static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
     P = ctx;
-    if (!P->held_on && (set_port == P || P->work >= MW_PASS_FRAMES)) {
-        P->held = *m;                       /* the drains stop here; it goes first on the next pass */
-        P->held_seq = seq;
-        P->held_on = true;
+    /* The drains stop at the cap (port_hold), so on a good link nothing comes here past it. Only a damaged
+     * frame that held good ones in its length gives many at once. */
+    if ((set_port == P || P->work >= MW_PASS_FRAMES) && !link_stop(m)) {
+        link_busy(l, seq, m);
         return;
     }
     P->work++;
@@ -1726,9 +1748,6 @@ static void port_closed(struct op_port *p, uint32_t count)
     Pmr171Sstv_SessionEnd((int)(p - ports));   /* an armed picture goes with its session */
     kiss_port_close(&kp[p - ports]);       /* no KISS out until it sends KISS again */
     Pmr171Aprs_KissClosed((int)(p - ports));   /* its queued KISS frame dropped, its KISS send ended */
-    if (p == &ports[0] && p->held_on && p->held.type == OP_BYE)
-        usbq_bye(&opq, &opq_io);            /* review-264 R2: a BYE held at the cap still ends the claim's queue */
-    p->held_on = false;                     /* the old session's frame */
     if (set_port == p) {
         set_port = NULL;
         Pmr171Menu_SetCancel();
@@ -1774,16 +1793,16 @@ void Pmr171Oproto_KissOut(const uint8_t *f, uint16_t n)
 
 static bool port_hold(const struct op_port *p)
 {
-    return p->held_on || set_port == p || p->work >= MW_PASS_FRAMES;
+    return set_port == p || p->work >= MW_PASS_FRAMES;
 }
-/* page-roll: no packet from USB and no held frame waits */
+/* page-roll: no packet from USB waits */
 int Pmr171Oproto_RxEmpty(void)
 {
-    return !inited || (opq.head == opq.tail && !ports[0].held_on && !ports[1].held_on);
+    return !inited || opq.head == opq.tail;
 }
 int Pmr171Oproto_BtHold(void) { return inited && port_hold(&ports[1]); }
 
-/* Each pass: a SET_VALUE in progress, then a frame held at the last pass's cap. */
+/* Each pass: a new count of frames, and a SET_VALUE in progress goes on. */
 static void pass_begin(void)
 {
     Pmr171Menu_PassBegin(tx_busy());
@@ -1805,10 +1824,6 @@ static void pass_begin(void)
             set_port = NULL;
             if (e)
                 send_error_why((uint8_t)e, set_type, set_seq, set_why(e));
-        }
-        if (P->held_on) {
-            P->held_on = false;
-            on_msg(P, &P->link, P->held_seq, &P->held);
         }
     }
 }
