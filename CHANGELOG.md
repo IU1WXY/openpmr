@@ -1,14 +1,6 @@
 # Changelog
 
-## 1.0-beta1-test.13 - 2026-12-24
-
-The twelfth firmware build for testers, not a release: test.12 was the Linux app alone. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test13.md) first: low steps can give more power than in test.11, and going back to test.11 starts it from its defaults. Most of what is new in the app needs this build's app, not test.12's.
-
-Changes since test.11. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only.
-
-### Keys and knob
-
-- Holding A/B (copy VFO) no longer stops the main loop for 3 s, and the copy is refused while keyed or tuning. Not tried on the radio.
+## Not released yet
 
 ### Settings, key slots and channels
 - They now live together in flash sectors 12-13. The first start of this build moves them in once: the settings and key slots from sectors 10-11, which it only reads, and the channels from our older channel store or, on a radio coming from stock, from the stock's sector 14. Sectors 14 and 15 and the serial EEPROM are never written.
@@ -21,6 +13,16 @@ Changes since test.11. "Tried on the radio" names the check that ran it; everyth
 - "SAVE LOST: OLDER VALUE USED" at start, once: a change saved earlier failed its check in flash, so the value from before that change is used. TX stays on. When exactly one setting was lost and one row in SET holds it, a second line gives the row's name. It names nothing when the lost entry is one of the switch groups that share an id, or when more than one entry was lost, and a damaged id can point at the wrong row: check your TX lock, power limit and other settings either way, and set again what is wrong.
 - A save that fills the store copies it into the other sector, about 1 to 4 s by our estimate (not measured yet). It runs at a start when little room is left, or in receive after 30 seconds without a key, a transmission or a change; the radio pauses for it and says so.
 - A key slot you clear or change keeps its old bytes readable in flash for a while (`docs/install.md`).
+
+## 1.0-beta1-test.13 - 2026-12-24
+
+The twelfth firmware build for testers, not a release: test.12 was the Linux app alone. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test13.md) first: low steps can give more power than in test.11, and going back to test.11 starts it from its defaults. Most of what is new in the app needs this build's app, not test.12's.
+
+Changes since test.11. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only.
+
+### Keys and knob
+
+- Holding A/B (copy VFO) no longer stops the main loop for 3 s, and the copy is refused while keyed or tuning. Not tried on the radio.
 
 ### Transmit and protection
 
