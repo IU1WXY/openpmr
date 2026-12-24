@@ -75,6 +75,6 @@ Seen, not changed: with power in watts and Low power on, the tuner's own tune al
 
 ## Next
 
-1. With no merge check running: `~/Work/.venv/bin/python ~/.cache/tmp/sweep-power-2/three.py` sets the filter tables and power steps in `sim_sweep_ends` (`tools/panelsim/main/sim_main.c`) and runs those three scenes. Look at the pictures in `build/panelsim/`, then commit that file. Whether this is enough for the start to be accepted isn't known.
-2. Then the whole check once, `~/Work/.venv/bin/python tools/panelsim/check.py`. A firmware build: none has run on parts 2 and 3.
+1. `dad953bde` (24 Dec): the sweep's two lines could disagree. A refused first point (TX lock on) left "Up to 5 W, SWR trip 10: MENU stops" at the bottom for 5 s under "TX refused, 20m". Now every end gives its own line (`Pmr171SwrSweep_EndText`), a refusal its reason. `test_tuneoff`, `sweep_ends`: 8 ends. Pictures seen: `vswrup` ("TX refused, 20m" over "TX lock is on"), `vswrtrip`, `vswrnone`.
+2. Still to do: a scene of a sweep stepping up. Starting the glue's sweep with TX lock off and ticking it to step 3 hangs the simulator (no end in 120 s), also with TX set by hand and the main loop left out. Where it hangs is not known; one try with gdb over qemu gave no trace. Then the whole check once, `~/Work/.venv/bin/python tools/panelsim/check.py`, `armsyn.sh`, and a firmware build: none of the three has run on `dad953bde`.
 3. On the radio: 40 m, own step 5, Low power off: a sweep reads, the start says 4 W. The same with power in watts at 1 W, and a tune: both read. Low power on: "No SWR read at step 5, 40 m". During a tune and a sweep: `rigctl` PTT off (`T 0`), no key-up for 3 s.

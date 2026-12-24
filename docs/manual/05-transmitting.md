@@ -181,6 +181,8 @@ It never goes over the step a normal transmission would use at that moment. With
 
 At the lowest step the SWR trip is off, so that a sweep can draw a bad antenna. Above it the trip is at 10:1, whatever you set: 25 readings in a row over 10 end the sweep with "SWR over 10 at 7.180: sweep ended". What it swept so far stays on the screen. <!-- TX -->
 
+When a sweep ends, the bottom line says why: "Sweep done", or the reason it was refused or stopped, such as "TX lock is on". <!-- TX -->
+
 If it ends with "No SWR read at step 5, 40 m", nothing gave enough power for a reading. When 5 is your own power step, raise it and sweep again. A sweep doesn't start while a tune runs: press TUNE to stop the tune first. The sweep going up in steps is tested on a computer, not yet on a radio. <!-- TX -->
 
 ## What has been tried
