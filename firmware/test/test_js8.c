@@ -413,6 +413,29 @@ static void test_reply_limit(void)
     }
 }
 
+/* aram-407-fw: one station however it signs: the limit goes by the base call */
+static void test_reply_base(void)
+{
+    static const char *const same[][5] = { { "K1ABC", "K1ABC/P", "VE3/K1ABC", "K1ABC/7", "VE3/K1ABC/QRP" }, { "W1A", "W1A/P", "VE3/W1A", "W1A/VE3", "W1A/MM" },
+                                           { "2E0AAA", "2E0AAA/M", "F/2E0AAA", "2E0AAA/P", "EA8/2E0AAA" } };
+    static const char *const other[] = { "K1ABD", "K1ABD/P", "VE3/K1ABD", "K1AB", "VE3", "W1AW", "<....>", "<K1ABC/P>", "/P", "", "K1ABC.", "ABC/P" };
+    struct js8_replied r;
+    for (unsigned g = 0; g < 3; g++)
+        for (unsigned a = 0; a < 5; a++) {
+            memset(&r, 0, sizeof r);
+            js8_reply_sent(&r, same[g][a], 1000);
+            for (unsigned b = 0; b < 5; b++)
+                CHECK(!js8_reply_ok(&r, same[g][b], 2000) && js8_reply_ok(&r, same[(g + 1) % 3][b], 2000), "%s answered: %s waits", same[g][a], same[g][b]);
+            for (unsigned b = 0; b < sizeof other / sizeof other[0]; b++)
+                CHECK(js8_reply_ok(&r, other[b], 2000), "%s answered: %s is another station", same[g][a], other[b]);
+        }
+    /* no base call to be read: the whole string, so each is itself */
+    memset(&r, 0, sizeof r);
+    js8_reply_sent(&r, "<....>", 1000);
+    js8_reply_sent(&r, "ABC/P", 1000);
+    CHECK(!js8_reply_ok(&r, "<....>", 2000) && !js8_reply_ok(&r, "ABC/P", 2000) && js8_reply_ok(&r, "ABD/P", 2000) && js8_reply_ok(&r, "ABC", 2000), "no base call: the string as it is");
+}
+
 static void table(void)
 {
     printf("| SNR dB |");
@@ -1063,7 +1086,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--timing")) { timing(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--slow")) { test_slow_decode(); printf("js8 slow decode: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
-    if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_reply_to(); test_reply_limit(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_reply_to(); test_reply_limit(); test_reply_base(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--between")) { test_between_grid(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
@@ -1086,7 +1109,7 @@ int main(int argc, char **argv)
     test_over_air();
     test_station();
     test_reply_to();
-    test_reply_limit();
+    test_reply_limit(); test_reply_base();
     for (int s = 0; s < JS8_NSUB; s++) {
         printf("js8 arena %s: %zu B of %zu\n", js8_sub(s)->name, high[s], sizeof mem - 2u * ARENA_GUARD_SIZE);
         CHECK(high[s] == js8_arena_want((enum js8_sub)s), "arena %s: %zu B taken, %zu by the build's check", js8_sub(s)->name, high[s], js8_arena_want((enum js8_sub)s));

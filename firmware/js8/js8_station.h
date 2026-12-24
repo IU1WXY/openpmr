@@ -37,7 +37,7 @@ int  js8_station_heard(struct js8_station *st, const struct js8_msg *m, int64_t 
 /* whom an automatic reply went to in the last 5 minutes (sec-fixes-1). Kept apart from the station, which every
  * start of JS8 clears. ok: no reply went to call in that time and there is room to remember one; a full table
  * says no, and forgets nobody early. sent: one goes to call now. ms: a tick that only goes on. The operator's
- * own sends never ask. */
+ * own sends never ask. Kept by base call: K1ABC, K1ABC/P and VE3/K1ABC are one station (aram-407-fw). */
 #define JS8_REPLIED_N  16
 #define JS8_REPLIED_MS 300000u
 struct js8_replied { struct { char call[JS8_CALL_LEN]; uint32_t ms; } b[JS8_REPLIED_N]; };
