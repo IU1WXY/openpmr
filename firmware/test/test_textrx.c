@@ -317,6 +317,22 @@ int main(void)
         pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, 240000);
         printf("PSK31, 20 s of noise: %zu characters\n", ngot);
         CHECK(ngot <= 10, "PSK31 noise %zu", ngot);
+        /* weak, on the frequency and 45 Hz off it: the AFC finds the signal and does not follow the noise */
+        static const char PL[] = "the radio here is running fine today with ten watts into a long wire up thirty feet";
+        double w[2] = { 0, 0 };
+        for (uint32_t k = 0; k < 8; k++) {
+            rs = 400u + k; size_t n = gen_psk(PL, k & 1 ? 1045 : 1000, 0.3); memset(sig + n, 0, 24000 * sizeof sig[0]); n += 24000; add_noise(n, -11);
+            pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); w[k & 1] += score(PL) / 4;
+        }
+        printf("PSK31 at -11 dB, on frequency and 45 Hz off, means of 4: %.2f %.2f\n", w[0], w[1]);
+        CHECK(w[0] > 0.75 && w[1] > 0.7, "PSK31 weak %.2f %.2f", w[0], w[1]);
+        /* 2 s of silence first (samples of exactly 0): the levels must not stay at nothing */
+        rs = 77; size_t n = gen_psk(PL, 1000, 2.3); add_noise(n, 5); memset(sig, 0, 24000 * sizeof sig[0]);
+        pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); CHECK(score(PL) > 0.95, "PSK31 after silence: \"%s\"", got);
+        static const char RL[] = "CQ CQ DE VE1XYZ VE1XYZ K";
+        n = gen_rtty(RL, 45.45, 170, false, true); memmove(sig + 24000, sig, n * sizeof sig[0]); n += 24000; add_noise(n, 5); memset(sig, 0, 24000 * sizeof sig[0]);
+        struct rttyrx_cfg rc = { 45.45f, 170, 915, false, true };
+        rttyrx_init(&dec.rt, &rc, cb, NULL); run(D_RTTY, n); CHECK(score(RL) > 0.95, "RTTY after silence: \"%s\"", got);
         int prefix = 0;
         for (unsigned i = 0; i < 128; i++) {
             const uint16_t c = pskrx_varicode[i];

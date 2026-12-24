@@ -130,7 +130,7 @@ void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
         d->lav += SQ_RATE * (fminf(m, sp) - d->lav);
         d->sq = d->hav > (d->sq ? SQ_SHUT : SQ_OPEN) * d->lav;            /* key: squelch */
         /* each tone against its own level, so a fade of one tone moves no threshold */
-        const float f = 2.0f * d->nf;                             /* a tone with nothing on it is not blown up to the other's level */
+        const float f = 2.0f * d->nf + 1e-30f;                    /* a tone with nothing on it is not blown up to the other's level */
         tick(d, m / fmaxf(d->mpk, fmaxf(f, ATC_LEAST * d->spk)) - sp / fmaxf(d->spk, fmaxf(f, ATC_LEAST * d->mpk)), fminf(m, sp) / (fmaxf(m, sp) + 1e-30f));   /* key: atc */
     }
 }

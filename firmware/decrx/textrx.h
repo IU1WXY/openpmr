@@ -106,17 +106,27 @@ bool rttytx_high(bool mark, bool lsb);
 #define PSKRX_SPS 8u
 #define PSKRX_TAPS 16u
 #define PSKRX_AFC_SPAN 50.0f
+#define PSKRX_FFT 256u                  /* the search's block: 1 s at PSK31 */
+#define PSKRX_BINS 206u                 /* its bins kept: 50 Hz each way */
+#define PSKRX_BACK 128u                 /* symbols kept to look back over */
 struct pskrx {
     textrx_char_cb out; void *user;
     float f0, f;                        /* the set frequency, the one the AFC holds */
     struct textrx_nco nco;
     float ai, aq; uint8_t k, dec;       /* dec: 12 kHz samples to one of the 8 a symbol */
     float hi[PSKRX_TAPS], hq[PSKRX_TAPS]; uint8_t hp;   /* the matched filter's history */
-    float s2i, s2q, ri, rq, pw;         /* AFC: the squared signal, its lag product, its power */
-    float en[PSKRX_SPS]; uint8_t ph, slot, since;       /* energy at each of the 8 phases of a symbol; the one decided at */
-    float pi, pq;                       /* the last symbol */
+    /* the search: the squared signal, turned back to the set frequency, a block at a time through an FFT */
+    struct textrx_nco back;
+    float z[PSKRX_FFT][2], pw[PSKRX_BINS];   /* the block; each bin's share of the power, averaged over blocks */
+    uint16_t zn; uint8_t blocks;
+    float ti, tq; uint8_t ph, slot, since;   /* timing: where in the symbol the energy peaks; the phase decided at */
+    float pi, pq, lev;                  /* the last symbol; the symbols' size, squared */
+    float ri, rq;                       /* the turn a symbol the signal still makes, doubled: what is left of the offset */
     float q;                            /* how clean the symbols are: 1 clean, 0.64 noise */
-    uint16_t word; uint8_t last;
+    float x[16], s[PSKRX_BACK];         /* the last bits, 1 (+) or 0 (-), as heard; the best path's score to each */
+    uint8_t how[PSKRX_BACK];            /* the character that ends there on the best path, 0 an idle bit, 1 a steady carrier */
+    uint8_t run[PSKRX_BACK], crun; float carr;   /* the steady carrier's bits up to each; its score */
+    uint32_t n, done;                   /* symbols so far; the last one printed up to */
 };
 void pskrx_init(struct pskrx *d, float hz, textrx_char_cb out, void *user);
 void pskrx_set_freq(struct pskrx *d, float hz);
