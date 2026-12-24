@@ -365,6 +365,10 @@
             if (!(m.kind >= 1 && m.kind <= 3) || v < m.min || v > m.max) return this.error(Err.BAD_VALUE, type, seq);
             m.value = v;
           } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + (m.rev ? -f.steps : f.steps)));   // a reversed row: up as shown // stops at the end, as the encoder does
+          if (m.item === 0x1000 + 62 || m.item === 0x1000 + 59) {   // preamp-row: B keeps RF gain at 48 or less, as the radio
+            const row = n => this.menu.find(x => x.item === 0x1000 + n);
+            if (row(62).value === 1) row(59).value = Math.min(48, row(59).value);
+          }
           if (m.item === 30) this.cwWpm = m.value;
           if (m.item === O.MODE_ROW && type !== T.SET_GET && DEMO_ROW_STATE[m.value] !== undefined) {   // app-strip: STATE follows the row
             const want = DEMO_ROW_STATE[m.value], s = this.state;

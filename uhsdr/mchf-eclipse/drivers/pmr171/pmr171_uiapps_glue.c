@@ -433,6 +433,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_BEEP_HZ:   return (int32_t)ts.beep_frequency;
     case ST_R_AF_VOL:    return Pmr171Cat_RxGet(RXP_SVOL);   /* ctl-rx: the Audio panel's own value */
     case ST_R_RF_GAIN:   return Pmr171Cat_RxGet(RXP_RFG);    /* ctl-rx: the RF and IF panel's own value */
+    case ST_R_PREAMP:    return Pmr171Cat_RxGet(RXP_AMP);    /* preamp-row: the panel's and CAT 0x17's own value */
     case ST_R_VOL_MAX:   return ts.rx_gain[RX_AUDIO_SPKR].max;
     case ST_R_HVOL:      return pmr171_hvol;
     case ST_R_LINEOUT:   return ts.lineout_gain;
@@ -728,6 +729,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_AGC_THRESH: agc_wdsp_conf.thresh = v; AudioDriver_AgcWdsp_Set(); break;
     case ST_R_AF_VOL:    Pmr171Cat_RxSet(RXP_SVOL, v); break;   /* ctl-rx: the panels' path, its clamp */
     case ST_R_RF_GAIN:   Pmr171Cat_RxSet(RXP_RFG, v); break;    /* ctl-rx: preamp B narrows it to 0-48 */
+    case ST_R_PREAMP:    Pmr171Cat_RxSet(RXP_AMP, v); break;    /* preamp-row: B clips RF gain and sends its word again */
     case ST_R_NB:        ts.dsp.nb_setting = (uint8_t)v; break;          /* read each block */
     case ST_R_NB_TIME:   pmr171_nb_tc_ms = (uint16_t)v; break;           /* read each frame */
     case ST_R_NR:        /* the spectral NR's alpha, only with NR on, as the menu */
@@ -1347,6 +1349,19 @@ static void in_band(int y, int h, void (*fn)(unsigned), unsigned i)
 
 static void sg_row(unsigned g) { if (g >= sg_top && g < sg_top + SG_SHOWN) in_band(16 + (int)(g - sg_top) * SG_RH, SG_RH, sg_row_draw, g); }
 static void sp_row(unsigned i) { if (i >= sp_top && i < sp_top + SP_SHOWN) in_band(16 + (int)(i - sp_top) * SP_RH, SP_RH, sp_row_draw, i); }
+
+/* preamp-row: an open page follows Preamp and RF gain set elsewhere (the app, CAT), and RF gain follows Preamp */
+static void rx_rows_poll(void)
+{
+    static int32_t was = -1;
+    const int32_t now = row_get(NULL, ST_R_PREAMP) * 256 + row_get(NULL, ST_R_RF_GAIN);
+    if (now == was)
+        return;
+    was = now;
+    for (unsigned j = 0; j < sp_n; j++)
+        if (sp_idx[j] == ST_R_PREAMP || sp_idx[j] == ST_R_RF_GAIN)
+            sp_row(j);
+}
 
 static void set_rows(void)
 {
@@ -3231,6 +3246,8 @@ void Pmr171UiApps_Poll(bool home_free)
     }
     if (up && s.view == UA_V_ABOUT)
         about_poll(now);
+    if (up && set_page())
+        rx_rows_poll();
     if (up && s.view == UA_V_KEYS)   /* the entry's multi-tap letter, or a PBKDF2 slice */
     {
         const int r = ks_poll(&kscr, KS_SLICE, now, Pmr171Crypt_Io());

@@ -849,7 +849,7 @@ static void nb_count_poll(void)
     at = HAL_GetTick();
 }
 
-/* ctl-rx: an open Audio or RF and IF panel follows Volume, RF gain and Squelch set elsewhere (the app, CAT). */
+/* ctl-rx: an open Audio or RF and IF panel follows Volume, RF gain, Squelch and Preamp (preamp-row) set elsewhere (the app, CAT). */
 static void rx_follow_poll(void)
 {
     const uk_panel_t* p = uk_panel(st.panel);
@@ -858,7 +858,7 @@ static void rx_follow_poll(void)
     for (int i = 0; i < p->nrows; i++)
     {
         const uk_row_t* r = &p->row[i];
-        if (r->src != UK_SRC_RX || (r->ctl != RXP_SVOL && r->ctl != RXP_RFG && r->ctl != RXP_SQL))
+        if (r->src != UK_SRC_RX || (r->ctl != RXP_SVOL && r->ctl != RXP_RFG && r->ctl != RXP_SQL && r->ctl != RXP_AMP))
             continue;
         const int16_t v = (int16_t)uk_row_step(&st, st.panel, (unsigned)i, Pmr171Cat_RxGet(r->ctl), 0);
         if (v != st.val[st.panel][i])

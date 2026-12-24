@@ -108,6 +108,10 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   // off a phone the keys are drawn around the screen (#face), on a phone in the Front panel view (#pn-keys)
   await js(`document.querySelector('#pn-keys [data-key=BW], #face [data-key=BW]').click(); document.activeElement.blur()`); await until("/^Pressed BW/.test(document.getElementById('pn-why').textContent)");
   check('a front panel key reaches the radio', /^Pressed BW/.test(await text('#pn-why')), await text('#pn-why'));
+  // preamp-row: B brings RF gain to 48 and the page shows the radio's own answer
+  await js(`(() => { const g = document.getElementById('rx-rfg'); g.value = 80; g.onchange({ target: g }); })()`); await until("document.getElementById('rx-rfg-v').textContent === '80'");
+  await js(`(() => { const p = document.getElementById('rx-pre'); p.value = '1'; p.onchange({ target: p }); })()`); await until("document.getElementById('rx-rfg-v').textContent === '48'");
+  check('Preamp B set in the Receive view brings RF gain to 48', (await js("document.getElementById('rx-pre').value + ' ' + document.getElementById('rx-rfg').value + ' ' + document.getElementById('rx-pre-lab').hidden")) === '1 48 false', await text('#rx-rfg-v'));
   await js(`document.querySelector('#pn-keys [data-key=NR], #face [data-key=NR]').click()`); await until("document.getElementById('dsp-nr').checked");
   check('the front panel\'s NR key turns NR on, and the DSP panel shows it', (await js("document.getElementById('dsp-nr').checked")) === true && /^NR on/.test(await text('#pn-why')), await text('#pn-why'));
   await js(`document.querySelector('#pn-keys [data-key=NR], #face [data-key=NR]').click(); document.activeElement.blur()`); await until("!document.getElementById('dsp-nr').checked");

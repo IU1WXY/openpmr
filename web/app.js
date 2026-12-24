@@ -62,13 +62,20 @@
   // ctl-rx: Volume, RF gain and Squelch (the Receive view): the radio's own values, set on change, its answer shown
   const rxEl = {};
   let rxFor = null;   // the session the three were read for
-  for (const c of S.RX_CTL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
+  for (const c of S.RX_ALL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
+  let preWas = null;  // preamp-row: the preamp last shown; an older radio has no such row, so its list stays hidden
   const rxHold = {}, rxLater = {};   // fix-78: the control being dragged, and the push that came meanwhile
   function rxShow(f) {
     const s0 = S.rxShown(f), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
     if (s0 && !s) rxLater[s0.key] = f;
     if (!e || !e.input) return;
     e.input.min = s.min; e.input.max = s.max; e.input.value = s.value;
+    if (s.key === 'pre') {
+      const again = S.rxAgain(preWas, s);
+      preWas = s.value; document.getElementById('rx-pre-lab').hidden = false;
+      if (again) rxRead(again);
+      return;
+    }
     e.input.setAttribute('aria-valuetext', s.text);
     e.out.textContent = s.text;
   }
@@ -77,7 +84,7 @@
     const c = S.rxCtl(key);
     session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
   }
-  for (const c of S.RX_CTL) if (rxEl[c.key].input) {
+  for (const c of S.RX_ALL) if (rxEl[c.key].input) {
     rxEl[c.key].input.oninput = () => { rxHold[c.key] = true; };
     rxEl[c.key].input.onblur = () => {   // a drag let go on its start value sends nothing: show what came meanwhile
       if (!rxHold[c.key]) return;
@@ -86,14 +93,14 @@
       if (f) rxShow(f);
     };
   }
-  for (const c of S.RX_CTL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
+  for (const c of S.RX_ALL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
     rxHold[c.key] = false; rxLater[c.key] = null;
     if (!control()) { rxRead(c.key); return; }
     const p = S.rxSet(c.key, +e.target.value);
     session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
   };
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
-    if (rxFor !== session) { rxFor = session; for (const c of S.RX_CTL) rxRead(c.key); }
+    if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); }
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
     session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));

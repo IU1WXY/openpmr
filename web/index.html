@@ -974,10 +974,11 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <nav id="nav-tabs" class="subtabs" aria-label="Views in this group"></nav>
 
 <div class="view" data-view="operate/receive" hidden>
-<section id="rxctl" aria-label="Volume, RF gain and squelch">
+<section id="rxctl" aria-label="Volume, RF gain, preamp and squelch">
   <h2>Receive</h2>
   <label class="lab">Volume <input type="range" id="rx-vol" min="0" max="30" step="1" value="0" disabled> <output id="rx-vol-v" for="rx-vol">-</output></label>
   <label class="lab">RF gain <input type="range" id="rx-rfg" min="0" max="100" step="2" value="0" disabled> <output id="rx-rfg-v" for="rx-rfg">-</output></label>
+  <label class="lab" id="rx-pre-lab" hidden>Preamp <select id="rx-pre" disabled><option value="0">A</option><option value="1">B</option></select></label>
   <label class="lab">Squelch <input type="range" id="rx-sql" min="0" max="20" step="1" value="0" disabled> <output id="rx-sql-v" for="rx-sql">-</output></label>
 </section>
 <section id="rxa" aria-label="Listen in the app" hidden>

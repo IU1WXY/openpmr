@@ -93,6 +93,7 @@
     [4139,53251,3,3,"TX mutes line out",0,1,1,1,"","",["off","on"],"Off by default: with translation off, or in CW, the line out carries a TX channel. On: muted on TX.",0],
     [16388,53252,1,1,"Tuning step",0,7,1,1,"","",["1 Hz","10 Hz","50 Hz","100 Hz","1 kHz","10 kHz","100 kHz","1 MHz"],"The knob's step on the home screens. Pressing the knob changes it too.",0],
     [4155,53252,2,1,"RF gain",0,100,2,1,"","",null,"The receiver's front end gain, as the RF and IF panel sets it. With preamp B it goes to 48.",0],
+    [4158,53252,1,1,"Preamp",0,1,1,1,"","",["A","B"],"The RF and IF panel's Preamp A/B. For now all B does is keep RF gain at 48 or less.",0],
     [16759,53252,1,1,"AGC",0,5,1,1,"","",["very long","long","slow","medium","fast","off"],"How fast the receive gain follows the signal. Off holds it.",0],
     [16760,53252,2,1,"AGC threshold",-20,120,1,1," dB","",null,"The AGC's knee: the level it starts to act at.",0],
     [16460,53252,2,1,"NB level",0,15,1,1,"","",null,"How hard the noise blanker cuts pulses, with NB on.",0],
