@@ -40,13 +40,23 @@ static bool a_call(const struct js8_station *st, const char *c)
     return c[0] != '@' && js8_call_valid(c) && !part_of(c, st->mycall) && !part_of(st->mycall, c);
 }
 
+/* worth a place in the inbox: text, or a short answer (YES, 73, SNR); not a question the radio answers itself */
+static bool for_operator(const struct js8_msg *m)
+{
+    static const char *const none[] = { " SNR?", "?", " GRID?", " INFO?", " STATUS?", " HEARING?", " HEARTBEAT SNR" };
+    const char *c = js8_cmd_name(m->cmd);
+    for (unsigned i = 0; c && !m->text[0] && i < sizeof none / sizeof *none; i++)
+        if (!strcmp(c, none[i])) return false;
+    return true;
+}
+
 int js8_station_heard(struct js8_station *st, const struct js8_msg *m, int64_t t_ms, char *reply, size_t rmax)
 {
     if (!m->from[0] || !strcmp(m->from, "<....>")) return 0;
     note(st->act, &st->nact, JS8_ACT_N, m, t_ms);
     if (m->heartbeat) note(st->hb, &st->nhb, JS8_HB_N, m, t_ms);
     if (strcmp(m->to, st->mycall)) return 0;
-    if (m->text[0] || !js8_cmd_name(m->cmd)) {       /* a command alone (SNR?, ACK) is no message to keep */
+    if (for_operator(m)) {
         if (st->ninbox == JS8_INBOX_N) {
             memmove(&st->inbox[0], &st->inbox[1], (JS8_INBOX_N - 1) * sizeof st->inbox[0]);
             st->ninbox--;
