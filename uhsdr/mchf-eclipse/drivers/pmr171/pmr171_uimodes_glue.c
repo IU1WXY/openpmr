@@ -531,6 +531,8 @@ static void ft_load(void)
     int n = 0;
     uint32_t gen = 0;
     const struct fx_decode *d = Pmr171Ft8_Decodes(&n, &gen);
+    char was[FX_TEXT_LEN] = "";   /* the picked line: a slot's late lines come after it was picked, and the order moves it */
+    if (s.sel < ft_n) memcpy(was, ft_l[ft_idx[s.sel]].text, sizeof was);
     ft_gen = gen;
     ft_n = 0;
     for (int i = 0; d && i < n && ft_n < FT_MAX; i++, ft_n++)
@@ -541,7 +543,7 @@ static void ft_load(void)
     }
     um_ft8_order(ft_l, ft_n, s.sort, ft_idx);
     s.lines = ft_n;
-    if (s.sel >= ft_n) s.sel = ft_n ? (uint8_t)(ft_n - 1u) : 0u;
+    s.sel = um_ft8_find(ft_l, ft_n, ft_idx, was, s.sel);
 }
 static void ft_row(unsigned i)
 {

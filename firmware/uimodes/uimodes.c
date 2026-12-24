@@ -153,6 +153,14 @@ void um_ft8_order(const um_ft8_line_t *l, unsigned n, unsigned sort, uint8_t *id
     }
 }
 
+uint8_t um_ft8_find(const um_ft8_line_t *l, unsigned n, const uint8_t *idx, const char *text, uint8_t row)
+{
+    for (unsigned k = 0; k < n; k++)
+        if (strcmp(l[idx[k]].text, text) == 0)
+            return (uint8_t)k;
+    return row < n ? row : n ? (uint8_t)(n - 1u) : 0u;
+}
+
 unsigned um_stage_row(unsigned step, unsigned sel_row, unsigned rows)
 {
     if (sel_row >= rows) return step;

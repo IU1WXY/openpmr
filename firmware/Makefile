@@ -725,10 +725,15 @@ ST_FORK = $(if $(wildcard $(ST_FONT)),-DST_FORK -I$(dir $(ST_FONT)) $(ST_FONT) $
 build/test_settings: settings/settings.c $(UIM) uikeys/uikeys.c test/test_settings.c | build
 	$(CC) $(CFLAGS) $(filter-out $(ST_FONT) %/pmr171_font_big.c,$^) $(ST_FORK) -o $@   # a second build has both from the dependency file
 
-build/test_uimodes: $(UIM) uikeys/uikeys.c test/test_uimodes.c | build
-	$(CC) $(CFLAGS) $^ -o $@
-build/test_uimodes_rxonly: $(UIM) uikeys/uikeys.c test/test_uimodes.c | build
-	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
+# the FT8 screen's list as the glue loads it
+FTLOAD = $(if $(wildcard $(FT8G_SRC)),build/uim_ftload.c)
+build/uim_ftload.c: $(dir $(FT8G_SRC))pmr171_uimodes_glue.c test/glue_cut.awk | build
+	grep '^#define FT_MAX' $< > $@
+	awk -f test/glue_cut.awk -v re='^static (void ft_load[(]|char ft_text|um_ft8_line_t ft_l|uint8_t ft_idx)' $< >> $@
+build/test_uimodes: $(UIM) uikeys/uikeys.c test/test_uimodes.c $(FTLOAD) | build
+	$(CC) $(CFLAGS) -DFTLOAD='"$(abspath build/uim_ftload.c)"' $(UIM) uikeys/uikeys.c test/test_uimodes.c -o $@
+build/test_uimodes_rxonly: $(UIM) uikeys/uikeys.c test/test_uimodes.c $(FTLOAD) | build
+	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -DFTLOAD='"$(abspath build/uim_ftload.c)"' $(UIM) uikeys/uikeys.c test/test_uimodes.c -o $@
 
 build/test_lights: $(LGT) test/test_lights.c | build
 	$(CC) $(CFLAGS) $^ -o $@
