@@ -90,7 +90,10 @@ int Pmr171TxRefuse_Keyed(void) { return keyed_any; }
 void Pmr171Oproto_TuneRefused(int port, int why) { if (port >= 0) { late_n++; late_port = port; late_why = why; } }
 int Pmr171Oproto_PushTuner(void) { pushes++; return 1; }
 int Pmr171Oproto_PttActive(void) { return 0; }
-const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
+static sws_t sweep_st;
+static int sweeping;   /* an SWR sweep runs */
+const sws_t *Pmr171SwrSweep_State(void) { return sweeping ? &sweep_st : NULL; }
+_Bool sws_running(const sws_t *s) { return s == &sweep_st; }   /* swrsweep.c isn't linked here */
 void Pmr171SwrSweep_PowerOff(void) { }
 void Pmr171MainView_TunerIcon(void) { }
 int Pmr171Codec_BusFree(void) { return 1; }
@@ -337,6 +340,7 @@ static void t_link(void)
     reset(0);
     const struct { int *v; int set, want; const char *what; } no[] = {
         { &keyed_any, 1, ERR(OPE_BUSY, OPROTO_TUNE_BUSY_SENDING), "a key-up on any route" },
+        { &sweeping, 1, ERR(OPE_BUSY, OPROTO_TUNE_BUSY_SWEEP), "the SWR sweep" },
         { &scanning, 1, ERR(OPE_BUSY, OPROTO_TUNE_BUSY_SCAN), "a scan" },
         { &applying, 1, ERR(OPE_BUSY, OPROTO_TUNE_BUSY_APPLY), "a change not applied yet" },
         { &chan_txoff, 1, ERR(OPE_TX_REFUSED, txr_wire(TXR_CHAN_TX_OFF)), "the channel's TX row off" },
@@ -348,6 +352,14 @@ static void t_link(void)
         CHECK(idle(), "refused: nothing started");
         *no[i].v = 0;
     }
+    step_kept = 5;
+    const uint8_t watt_w = pmr171_watt_w;   /* 40 m's tune step gave 4.3 W: 4 refuses it, 5 lets it start */
+    pmr171_watt_w = 4;
+    CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, OPROTO_TUNE_NO_WATTS) && idle(), "the tune's step over Watt protection");
+    pmr171_watt_w = 5;
+    CHECK(Pmr171Tuner_LinkStart(0) == 0 && start_req && Pmr171Tuner_Stop(0) == 1, "5 W: taken");
+    pmr171_watt_w = watt_w; step_kept = 0;
+    ticks(5);
     df.tune_new = rx_dial = 145000000u; ticks(2);
     CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, OPROTO_TUNE_NO_RANGE) && idle(), "outside the tuner's range");
     reset(0);
@@ -366,6 +378,21 @@ static void t_link(void)
     (void)Pmr171Tuner_Key(1);
     scanning = 1; late_n = 0; tick(); scanning = 0;
     CHECK(late_n == 0, "the radio's own key refused: no link is told");
+
+    /* review-app-next-1, finding 1: another TX before the start's tick drops it, and the links hear that it ended, the
+     * second time too, when nothing else in TUNER_STATE changed */
+    reset(0);
+    for (unsigned k = 0; k < 2u; k++) {
+        CHECK(Pmr171Tuner_LinkStart(0) == 0 && start_req, "taken");
+        ts.txrx_mode = TRX_MODE_TX;
+        pushes = 0; late_n = 0; tick();
+        CHECK(!start_req && end_res_now(NULL, &s) == TUN_RES_PTT && s != TUN_TUNING, "a TX before the app's start's tick: dropped, ended as PTT");
+        CHECK(pushes == 1 && late_n == 0, "and that end is pushed");
+        ticks(300);
+        ts.txrx_mode = TRX_MODE_RX;
+        ticks(500);
+        CHECK(keyups == 0u && idle() && tune_src == PMR171_TUNE_RADIO, "that TX over: the app's tune doesn't key by itself");
+    }
 
     /* Stop: before the tick, while the relays settle, and keyed */
     reset(0);

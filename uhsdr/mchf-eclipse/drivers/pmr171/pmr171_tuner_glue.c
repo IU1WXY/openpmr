@@ -797,6 +797,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                               * start_req is set, so it isn't the tune's): dropped, else the tune would key after its unkey */
         start_req = 0;
         end_res = TUN_RES_PTT;
+        push_again = 1;
         change_n++;
         if (!say)
             say = tun_result_text(TUN_RES_PTT);
