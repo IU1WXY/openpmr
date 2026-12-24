@@ -177,13 +177,13 @@ Since test.11, built: the tuner's bypass and sides follow the stock's wanted pos
 
 The sweep starts at the lowest power step. Where a point has too little power for an SWR, the sweep goes up one step at a time until it reads, and keeps that step for the rest of the sweep. On the bands with a tune step it can go up to that step (8 on 160 m, 9 on 80 m, 14 on 40 and 20 m, 13 on 17 m). On the radio it was measured on that is 4 to 6 W: about 5 W on 160, 80 and 20 m, 4 W on 40 m and 6 W on 17 m. On the other bands, and where a tune would go over your Watt protection, it stays at the lowest step. <!-- TX -->
 
-It never goes over the step a normal transmission would use at that moment. With Low power on, your own power step or your power in watts is the most it uses. With Low power off, a step or watts under the tuner's lowest count as the tuner's lowest, as they do when you transmit. A hot PA or a long time on the air holds the sweep down as well. The start says what it may use: "Up to 4 W, SWR trip 10", or "To step 14, SWR trip 10" where the watts aren't known. The top line shows the step it is on. <!-- TX -->
+It never goes over the step a CW transmission would use at that moment. In AM your own transmissions are held at a lower step; the sweep sends a plain carrier, as CW does, so there it can go over the step you transmit with. With Low power on, your own power step or your power in watts is the most it uses. With Low power off, a step or watts under the tuner's lowest count as the tuner's lowest, as they do when you transmit. A hot PA or a long time on the air holds the sweep down as well. The start says what it may use: "Up to 4 W, SWR trip 10", or "To step 14, SWR trip 10" where the watts aren't known. The top line shows the step it is on. <!-- TX -->
 
 At the lowest step the SWR trip is off, so that a sweep can draw a bad antenna. Above it the trip is at 10:1, whatever you set: 25 readings in a row over 10 end the sweep with "SWR over 10 at 7.180: sweep ended". What it swept so far stays on the screen. <!-- TX -->
 
 When a sweep ends, the bottom line says why: "Sweep done", or the reason it was refused or stopped, such as "TX lock is on". <!-- TX -->
 
-If it ends with "No SWR read at step 5, 40 m", nothing gave enough power for a reading. When 5 is your own power step, raise it and sweep again. A sweep doesn't start while a tune runs: press TUNE to stop the tune first. The sweep going up in steps is tested on a computer, not yet on a radio. <!-- TX -->
+If it ends with "No SWR read at step 5, 40m", nothing gave enough power for a reading. A live sweep ends by itself after one whole pass like that, with "No meter reading: sweep ended". When 5 is your own power step, raise it and sweep again. A sweep doesn't start while a tune runs: press TUNE to stop the tune first. The sweep going up in steps is tested on a computer, not yet on a radio. <!-- TX -->
 
 ## What has been tried
 
