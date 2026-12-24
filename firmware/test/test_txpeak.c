@@ -163,12 +163,12 @@ static double run(uint8_t mode)
 
 static void load(int s, double level) { for (int k = 0; k < N; k++) in[k] = (float)(sig[s][k] * level * (FULL - 1)); }
 
-/* AM at 10 dB under full scale, at it, and 21 dB over it (the mic gain's software part goes to 10.5 times), against the
+/* AM at 10 dB under full scale, at it, and 34 dB over it (the mic gain's software part goes to 25 times, 50 with the dynamic mic's), against the
  * most SSB gives at the same setting with that sound, at full scale or as loud as AM's. A tone's is the 1 kHz one: at
  * 300 Hz the modulator rolls SSB off to 0.87, and AM, with a carrier no filter touches, peaks 0.2 dB over that */
 static void test_setting(const char *what, const struct setting *c)
 {
-    static const double levels[] = { 1.0, 0.316, 10.5 };
+    static const double levels[] = { 1.0, 0.316, 50 };
     double tone[3] = { 0 };
     set_to(c);
     for (int k = 0; k < S_N; k++) {
@@ -220,13 +220,13 @@ int main(int argc, char **argv)
     for (int s = 0; s < S_N; s++)
         for (int m = 0; m < 2; m++) {
             const uint8_t mode = m ? DEMOD_AM : DEMOD_USB;
-            load(s, 10.5);
+            load(s, 50);
             set_to(&zero);
             const double z = run(mode);
             set_to(&off);
             const double o = run(mode);
-            if (verbose) printf("OFF, %s x10.5, %s: %.3f, at level 0 %.3f\n", m ? "AM" : "SSB", sname[s], o, z);
-            CHECK(o <= z * 1.0001, "OFF, %s x10.5, %s: %.3f against %.3f at level 0", m ? "AM" : "SSB", sname[s], o, z);
+            if (verbose) printf("OFF, %s x50, %s: %.3f, at level 0 %.3f\n", m ? "AM" : "SSB", sname[s], o, z);
+            CHECK(o <= z * 1.0001, "OFF, %s x50, %s: %.3f against %.3f at level 0", m ? "AM" : "SSB", sname[s], o, z);
         }
 
     /* and changes nothing in SSB under the limit (30000 of 32768): the audio as it was, only later by the ALC's delay */
