@@ -175,7 +175,7 @@
   }
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
     'busy', 'not for this side', 'TX refused', 'not stored', '', '', '', 'receive-only image: this firmware has no TX',
-    'not on this link: keys go over USB or Bluetooth', 'too big for this page: the stream\'s messages pass its largest payload'];
+    'not on this link: keys go over USB or Bluetooth', '' /* 16: taken by branches not in yet */, 'too big for this page: the stream\'s messages pass its largest payload'];
 
   class OprotoError extends Error {
     constructor(code, what) { super(what); this.code = code; this.name = 'OprotoError'; }

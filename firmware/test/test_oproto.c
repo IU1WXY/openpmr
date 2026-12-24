@@ -1624,7 +1624,7 @@ static void t_rxaudio_hold(void)
     for (int i = 0; i < 32; i++) blk[i] = 1000.0f;
     memset(&a, 0, sizeof a);
     /* the client's max payload against AUDIO's 483 bytes */
-    CHECK(oprxa_subscribe(&a, OPL_USB, OPROTO_CLIENT_MIN, 1, &r) == OPE_TOO_BIG && r == 0, "max payload 64: refused, ERROR 16, not a silent rate (%u)", r);
+    CHECK(oprxa_subscribe(&a, OPL_USB, OPROTO_CLIENT_MIN, 1, &r) == OPE_TOO_BIG && r == 0, "max payload 64: refused, ERROR 17, not a silent rate (%u)", r);
     CHECK(oprxa_subscribe(&a, OPL_USB, OPRXA_PAYLOAD - 1u, 1, &r) == OPE_TOO_BIG && r == 0, "max payload 482: refused");
     CHECK(oprxa_subscribe(&a, OPL_USB, OPRXA_PAYLOAD, 1, &r) == OPE_OK && r == OPRXA_RATE, "max payload 483: rate 50 (%u)", r);
     CHECK(oprxa_subscribe(&a, OPL_USB, OPROTO_CLIENT_MIN, 0, &r) == OPE_OK && r == 0, "a stop is never refused");
