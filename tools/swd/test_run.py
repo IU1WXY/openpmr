@@ -581,7 +581,7 @@ def test_write_runs_when_rsr_unknown(rig):
     ("flash-boot-test", "mww 0x58004800", "no write confirmed; an erase of sectors 1 may have "
      "begun: the core may be left halted with a part-written image; run restore-app --write"),
     ("restore-app", "flash write_image", "no write confirmed; an erase of sectors 1,2,3,4,5,6,7,"
-     "8,9 may have begun: the core may be left halted with a part-written image; run "
+     "8,9,10,11 may have begun: the core may be left halted with a part-written image; run "
      "restore-app --write"),
     ("restore-store", "verify_image", "an erase or write of sectors 10,11,12,13 began: the core "
      "may be left halted with a part-written image; run restore-store --write"),
@@ -599,14 +599,18 @@ def test_write_failure_names_the_next_row(rig, row, fail, line):
 
 def test_write_failure_across_both_regions():
     run = load_run()
-    ctx = {"chunks": [(0x08120000, b"\0" * 0x40000, "", "")]}       # sectors 9 and 10
-    out = "wrote 262144 bytes from file /t/w.bin in 2.1s (121.9 KiB/s)\nError: x\n"
+    ctx = {"chunks": [(0x08120000, b"\0" * 0x80000, "", "")]}       # sectors 9 to 12
+    out = "wrote 524288 bytes from file /t/w.bin in 2.1s (121.9 KiB/s)\nError: x\n"
     line = run.next_after_failure("flash-boot-test", ctx, out)
-    assert line.startswith("an erase or write of sectors 9,10 began"), line
+    assert line.startswith("an erase or write of sectors 9,10,11,12 began"), line
     assert line.endswith("run restore-store --write then restore-app --write"), line
     line = run.next_after_failure("flash-boot-test", ctx, "Error: x\n")
-    assert line.startswith("no write confirmed; an erase of sectors 9,10 may have begun"), line
+    assert line.startswith("no write confirmed; an erase of sectors 9,10,11,12 may have begun"), line
     assert line.endswith("run restore-store --write then restore-app --write"), line
+    ctx = {"chunks": [(0x08120000, b"\0" * 0x40000, "", "")]}       # 9 and 10: restore-app covers both (layout-11)
+    line = run.next_after_failure("flash-boot-test", ctx, "Error: x\n")
+    assert line.startswith("no write confirmed; an erase of sectors 9,10 may have begun"), line
+    assert line.endswith("part-written image; run restore-app --write"), line
 
 
 def test_write_rows_send_only_the_refresh():
@@ -1625,8 +1629,8 @@ def test_write_must_land(rig, mode, why):
     assert p.returncode == 3, p.stdout
     assert ("restore-app: write did not land: sectors 1,2,3,4,5,6,7 (0x08020000 +0xe0000): "
             + (why if mode != "short" else "openocd wrote 458752 bytes")) in p.stdout, p.stdout
-    assert ("restore-app: write did not land: sectors 8,9 (0x08100000 +0x40000): "
-            + (why if mode != "short" else "openocd wrote 131072 bytes")) in p.stdout, p.stdout
+    assert ("restore-app: write did not land: sectors 8,9,10,11 (0x08100000 +0x80000): "
+            + (why if mode != "short" else "openocd wrote 262144 bytes")) in p.stdout, p.stdout
     assert "then run restore-app --write" in p.stdout and "restored and verified" not in p.stdout
 
 

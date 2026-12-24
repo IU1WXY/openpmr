@@ -4566,8 +4566,10 @@ def again(row):
 def restores(chunks):
     """The restores for the sectors these parts reach, in the plan's order: the stores first."""
     secs = sorted({x for addr, data, _, _ in chunks for x in sectors(addr, len(data))})
-    return secs, (([_STORE_RESTORE["cmd"]] if any(x >= 12 for x in secs) else [])   # layout-11-2: restore-app
-                  + (["restore-app --write"] if any(x <= 11 for x in secs) else []))   # covers 1-11
+    # layout-11: restore-app covers 1-11 and restore-store 10-13, so 10 and 11 beside 12 or 13 need no restore-app of their own
+    store = any(x >= 12 for x in secs)
+    app = any(x <= (9 if store else 11) for x in secs)
+    return secs, ([_STORE_RESTORE["cmd"]] if store else []) + (["restore-app --write"] if app else [])
 
 
 def todo(row, chunks):
