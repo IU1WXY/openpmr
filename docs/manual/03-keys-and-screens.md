@@ -83,12 +83,14 @@ The line over the spectrum gives the channel's number and name. The key line at 
 
 | Where | Keys |
 |---|---|
-| On a built-in channel | Knob: another channel of its list. ▶: copy it to My channels. Hold BAND: its list. MENU says how to edit it. Hold ◀ or ▶ says that a scan runs over My channels only. |
+| On a built-in channel | Knob: another channel of its list. ▶: copy it to My channels. Hold BAND: its list. MENU says how to edit it. Hold ◀ or ▶: scan down or up through its list only. |
 | On your own channel | Knob: another channel. ◀ or ▶: save the VFO to a channel. Hold ◀ or ▶: scan down or up. MENU: the channel programmer. |
 | Clear or Save over | MENU: yes. ◀: no. The knob and the arrows up and down do nothing. |
 | Saving | Knob: which channel. A channel in use is named: "Replace CH001 SIMPLEX?". MENU: save here, then the name. ◀: back. |
 | The name | Knob: the letter. ◀ ▶: move. MENU: save. |
 | Scanning | ◀: scan down. ▶: scan up. Any other key stops. |
+
+A scan of a built-in list passes over its data channels (K in the list), such as marine 70. If all of them are data channels, it says "No channels to scan". The app's Scan does the same when the radio is on a built-in channel. Your priority channel is still checked: it is always one of your own channels. A scan that starts from the VFO goes by Settings › Scan › Range, over the band or your own channels.
 
 The TX row is on or off. It is on for every channel unless you turn it off: old channels, new channels and any channel saved from the VFO all start with TX on. With TX off, the channel line shows " TXOFF", and every key-up on that channel is refused: PTT, the mic, CAT and the app's PTT, and TUNE. The screen shows "TX off: set off for channel", and the radio's links report it as refusal 64. The app's PTT gets it in the answer, before anything keys. The tuner's own refusal on that channel (TUNE, or the automatic trigger) shows the same text. In the app's channel table the row is the "TX off" box.
 

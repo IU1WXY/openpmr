@@ -20,7 +20,7 @@ One list of what works in part, what is coming and what is for a later version, 
 
 ## Built, not yet seen on a radio
 
-Written and tested on a computer. [Chapter 7](07-modes-and-apps.md) and [chapter 4](04-settings.md) say which. In short: the scope and waterfall code, the key changes of test.10 and test.11, the RADIO, MUSIC, A-CALL, APRS, HFSS, TEXT, ABOUT and GPS apps, scanning, ATU control, the SWR sweep, GPS time and grid squares, satellite pass tracking, logging and ADIF, channel sets by region, FT4, JS8, WSPR, Olivia and Contestia, DSC, SSTV, WeFax and Hellschreiber, the web app's stock-radio backup and SWR sweep view, and encryption and frequency hopping with their Settings groups. <!-- TX -->
+Written and tested on a computer. [Chapter 7](07-modes-and-apps.md) and [chapter 4](04-settings.md) say which. In short: the scope and waterfall code, the key changes of test.10 and test.11, the RADIO, MUSIC, A-CALL, APRS, HFSS, TEXT, ABOUT and GPS apps, scanning, ATU control, the SWR sweep, GPS time and grid squares, satellite pass tracking, logging and ADIF, FT4, JS8, WSPR, Olivia and Contestia, DSC, SSTV, WeFax and Hellschreiber, the web app's stock-radio backup and SWR sweep view, and encryption and frequency hopping with their Settings groups. <!-- TX -->
 
 The radio's own tuner: from test.13 holding TUNE starts a tune, and the relays are driven ([chapter 5](05-transmitting.md)). On 23 Dec 2026 a long search moved the relays on a second radio, into a 50 ohm load on 40 and 20 m (measured by @aramder); it hasn't matched an antenna yet. <!-- TX -->
 

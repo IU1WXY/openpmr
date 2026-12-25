@@ -106,7 +106,7 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 - Settings: the Links and Radio groups (USB to the PC, RS-232 CAT, PTT by USB RTS, fan, tuner, low voltage cutoff) are in the Settings app, and since test.9 so are GPS, APRS beacon, KISS TNC, and Crypt and hopping.
 - The model question at start-up: on a radio that isn't a PMR-171 the radio asks, and TX stays off unless you answer that you take the risk. My radio is a PMR-171, so I haven't seen it on any other model.
 - Station aids: scanning, ATU control and the SWR sweep, GPS time and grid squares, satellite pass tracking with Doppler, logging and ADIF.
-- Channel sets by region (CB, marine VHF, MURS, FRS/GMRS, calling channels), channel backup and restore.
+- Built-in channel lists (CB, marine VHF, MURS, FRS/GMRS, calling channels), channel backup and restore.
 - Most of what transmits, including most of the protections' trips. The [release notes](docs/public/release-notes-test13.md#tried-on-a-radio) list the key-ups and trips that have been seen on a radio; 2 m and 70 cm are refused with a reason. <!-- TX -->
 - The radio's own tuner: short TUNE switches it on and off, with the T icon (off grey, on white, matched green, a failed tune grey), and the start-up now runs the stock's tuner relay sequence. Holding TUNE starts a tune. The relays have moved on one radio, into a load; it hasn't matched an antenna yet. <!-- TX -->
 - The FT8 screen's CQ (MENU calls, at most 5 calls, any key stops it). <!-- TX -->
