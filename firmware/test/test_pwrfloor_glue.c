@@ -561,6 +561,9 @@ static void forms(FILE *to)
                     const float f = key_up();
                     CHECK(pmr171_pwr_store == (WATTSET_BUILT | dw) && Pmr171EepromCal_ChanWatts(&u) == b && u >= 1u);
                     CHECK(u <= PMR171_POWER_STEPS - ts.power_level);      /* under them on both ranges */
+                    pmr171_txcal.range ^= 1u; Pmr171EepromCal_PutChan(b, 3, own);
+                    CHECK(u <= PMR171_POWER_STEPS - ts.power_level);
+                    pmr171_txcal.range ^= 1u; Pmr171EepromCal_PutChan(b, 3, own);
                     if (to) {
                         uint8_t e2 = 1;
                         for (uint8_t p = 1; p <= 5u; p++) if (lvl_step[p] <= u && lvl_step[p] > lvl_step[e2]) e2 = p;
