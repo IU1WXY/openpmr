@@ -385,7 +385,14 @@ uint16_t Pmr171EepromCal_PwrNext(int dir)
 
 int Pmr171EepromCal_WattsRead(uint32_t hz)
 {
-    return wattstab_measured(rfp_board_known(&pmr171_board) ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a, hz);
+    const uint8_t mid = rfp_board_known(&pmr171_board) ? pmr171_board.model : pmr171_rfpath_model;
+    uint8_t other;
+    const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
+    const wattset_in_t in = wset_in(mid, bi, other, PWRTAB_K_CW);
+    /* watts-join: with the user's own table on the band the watts are its readings, not a built-in row's */
+    if (pmr171_txcal.ok && !wattset_on_table(&in) && !wattset_on_step(&in))
+        return wattstab_band_at(mid, pmr171_board.a, hz) >= 0;
+    return wattstab_measured(mid, pmr171_board.a, pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu, hz);
 }
 
 /* The dial's: XIT is added at the key-up, so while keyed the TX dial has it already */

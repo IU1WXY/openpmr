@@ -14,6 +14,7 @@ typedef struct {
     uint8_t pos[WATTSTAB_POINTS];       /* at each figure of wattstab_set_cw; 0 over the band's top */
     uint8_t top_pos;
     uint16_t top_cw;                    /* the band's top, 0.01 W */
+    uint8_t read;                       /* 1: read on this range and supply; 0: worked out from other readings */
 } wattstab_band_t;
 
 #include "wattstab_data.h"
@@ -39,13 +40,30 @@ static const struct { uint8_t model, variant, n; const hz_span_t *span; } measur
     { EEPROMCAL_MODEL_PMR171, 2u, sizeof pmr171_v2_bands / sizeof pmr171_v2_bands[0], pmr171_v2_bands },
 };
 
-int wattstab_measured(uint8_t model, uint8_t variant, uint32_t hz)
+_Static_assert(sizeof pmr171_v2_bands / sizeof pmr171_v2_bands[0] == WATTSTAB_BANDS, "a span for each of the table's bands, in its order");
+
+/* 1 when the band was read on the range, at either supply */
+static int row_read(uint8_t model, uint8_t variant, uint8_t range, unsigned band)
+{
+    for (unsigned i = 0; i < sizeof boards / sizeof boards[0]; i++)
+        if (boards[i].model == model && boards[i].variant == variant && boards[i].range == range)
+            return wattstab_rows[boards[i].row[0]][band].read || wattstab_rows[boards[i].row[1]][band].read;
+    return 0;
+}
+
+int wattstab_band_at(uint8_t model, uint8_t variant, uint32_t hz)
 {
     for (unsigned i = 0; i < sizeof measured / sizeof measured[0]; i++)
         for (unsigned k = 0; measured[i].model == model && measured[i].variant == variant && k < measured[i].n; k++)
             if (hz >= measured[i].span[k].lo && hz <= measured[i].span[k].hi)
-                return 1;
-    return 0;
+                return (int)k;
+    return -1;
+}
+
+int wattstab_measured(uint8_t model, uint8_t variant, uint8_t range, uint32_t hz)
+{
+    const int k = wattstab_band_at(model, variant, hz);
+    return k >= 0 && row_read(model, variant, range, (unsigned)k);
 }
 
 /* Each kind's level at one drive against CW's (docs/reports/tx-power-b.md): SSB's and AM's at their peaks. */

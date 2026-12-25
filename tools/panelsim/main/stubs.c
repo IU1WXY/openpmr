@@ -473,8 +473,8 @@ int Pmr171EepromCal_ByWatts(uint32_t hz) { (void)hz; return sim_watts && !pmr171
 const char *Pmr171EepromCal_NoWatts(uint32_t hz) { (void)hz; return sim_no_watts; }
 uint16_t Pmr171EepromCal_PwrNext(int dir) { uint8_t m; return wattset_stop(Pmr171EepromCal_KeyedDw(0, &m), dir); }
 uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t kind, uint8_t step) { (void)hz; (void)kind; return sim_watts ? (uint16_t)(step * 2u) : 0u; }
-/* watts-about: the measured board's bands, in receive */
-int Pmr171EepromCal_WattsRead(uint32_t hz) { return wattstab_measured(EEPROMCAL_MODEL_PMR171, 2u, hz); }
+/* watts-about: the measured board's bands, on power range 1, which was read on all of them, in receive */
+int Pmr171EepromCal_WattsRead(uint32_t hz) { return wattstab_measured(EEPROMCAL_MODEL_PMR171, 2u, 1u, hz); }
 int Pmr171EepromCal_PwrRead(void) { return Pmr171EepromCal_WattsRead(RadioManagement_GetTXDialFrequency() + (uint32_t)Pmr171UiKeys_XitHz()); }
 wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked)
 {

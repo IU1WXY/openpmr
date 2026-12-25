@@ -100,8 +100,8 @@ extern uint8_t pmr171_pwr_by;               /* EEPROM_PMR171_PWR_BY, "Power set 
 /* watts-screen: the TX power as the screens show it now: *dw the watts in use, *asked the figure a protection holds it
  * under, 0 none. WATTSET_SHOW_STEP: as a step (no watts known here, or a step set with "Power set by" on Steps) */
 wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked);
-/* watts-about: 1 when hz is inside a band the power table was measured on (wattstab_measured), 0 where the watts are the
- * nearest band's, and the screens say "about". PwrRead: at the next key-up's frequency, split and XIT in it. No drive */
+/* watts-about: 1 when hz is inside a band the power table was measured on at this radio's power range (wattstab_measured),
+ * 0 where the watts are worked out from another band or range, and the screens say "about". PwrRead: at the next key-up's frequency, split and XIT in it. No drive */
 int Pmr171EepromCal_WattsRead(uint32_t hz);
 int Pmr171EepromCal_PwrRead(void);
 const char *Pmr171EepromCal_PwrText(char *out, size_t n);  /* its words on the TX band, NULL for a step */

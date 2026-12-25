@@ -848,6 +848,9 @@ static void screens(void)
             for (unsigned m = 0; m < 5u; m++)
             {
                 pmr171_txcal.range = range; dial = bands[i]; ts.dmod_mode = modes[m];
+                /* watts-join: range 0 was read on 160, 80, 40, 20 and 17 m; the others say "about" */
+                const uint32_t mhz = dial / 1000000u;
+                const int rd = range == 1u || mhz < 5u || mhz == 7u || mhz == 14u || mhz == 18u;
                 const int fm10 = modes[m] == DEMOD_FM && dial >= 28000000u;
                 CHECK(Pmr171EepromCal_ByWatts(dial) && Pmr171EepromCal_NoWatts(dial) == NULL);
                 /* a step: "~", what KeyedDw says of it; by steps, no watts for a step */
@@ -877,7 +880,7 @@ static void screens(void)
                         was = f;
                         const wattset_show_t k = Pmr171EepromCal_PwrShow(dial, &dw, &asked);
                         const uint16_t kd = Pmr171EepromCal_KeyedDw(dial, &most);
-                        CHECK(dw == kd && asked == 0u && k == (most ? WATTSET_SHOW_MOST : WATTSET_SHOW_SET) && (most ? dw < to : dw == to));
+                        CHECK(dw == kd && asked == 0u && k == (rd ? most ? WATTSET_SHOW_MOST : WATTSET_SHOW_SET : most ? WATTSET_SHOW_MOST_NEAR : WATTSET_SHOW_SET_NEAR) && (most ? dw < to : dw == to));
                         const uint8_t byte = Pmr171EepromCal_ChanWatts(&under);
                         CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), Pmr171EepromCal_ChanText(dial, kinds[m], byte, 0, c, sizeof c)));
                     }
@@ -890,7 +893,7 @@ static void screens(void)
                 cap_now = 3;
                 const uint16_t held = Pmr171EepromCal_StepWatts(dial, kinds[m], 3);
                 (void)Pmr171EepromCal_KeyedDw(dial, &most);
-                CHECK(held != 0u && Pmr171EepromCal_PwrShow(dial, &dw, &asked) == WATTSET_SHOW_SET && dw == held
+                CHECK(held != 0u && Pmr171EepromCal_PwrShow(dial, &dw, &asked) == (rd ? WATTSET_SHOW_SET : WATTSET_SHOW_SET_NEAR) && dw == held
                       && asked == Pmr171EepromCal_KeyedDw(dial, &most) && Pmr171EepromCal_PwrText(t, sizeof t) != NULL && strchr(t, '(') != NULL);
                 cap_now = 0;
                 /* a channel's editor: every stop once and "as VFO", both ways; the step beside it never drives more */
@@ -931,6 +934,20 @@ static void screens(void)
     CHECK(set_w(20) == NULL && Pmr171EepromCal_PwrNext(-1) == 15u && Pmr171EepromCal_PwrNext(-9) == 10u && Pmr171EepromCal_PwrNext(1) == 30u);
     CHECK(set_w(30) == NULL && same(Pmr171EepromCal_PwrText(t, sizeof t), "3W"));
     memcpy(pmr171_pwrtab[r], keep, sizeof keep);
+    /* watts-join: the same on 30 m, whose built-in row wasn't read on range 0: the user's own readings are no guess, but
+     * outside the band they are the nearest band's, as anywhere */
+    uint8_t beside;
+    dial = 10120000u;
+    CHECK(set_w(50) == NULL && same(Pmr171EepromCal_PwrText(t, sizeof t), "about 5W"));
+    const int r30 = pwrtab_row(pwrtab_model(EEPROMCAL_MODEL_PMR171, 2), Pmr171EepromCal_TxBandIndex(dial, &beside));
+    CHECK(r30 >= 0 && r30 != r);
+    memcpy(keep, pmr171_pwrtab[r30], sizeof keep);
+    for (unsigned i = 0; i < 5u; i++) pmr171_pwrtab[r30][i] = pwrtab_pack((uint8_t)(5u + 5u * i), uw[i]);
+    CHECK(Pmr171EepromCal_WattsRead(dial) == 1 && same(Pmr171EepromCal_PwrText(t, sizeof t), "5W"));
+    CHECK(Pmr171EepromCal_WattsRead(10150001u) == 0);
+    pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_WattsRead(dial) == 0); pmr171_txcal.ok = 1;
+    memcpy(pmr171_pwrtab[r30], keep, sizeof keep);
+    CHECK(Pmr171EepromCal_WattsRead(dial) == 0);
     /* a new store: 5 W, with the step under it */
     CHECK(RadioManagement_SetPowerStep(5));
     pmr171_low_power = 0;
@@ -964,7 +981,8 @@ static void measured_bands(void)
         for (unsigned i = 0; i < sizeof e / sizeof e[0]; i++)
             for (unsigned k = 0; k < 4u; k++)
             {
-                const int in = k == 1u || k == 2u;
+                /* watts-join: range 0 was read on 160, 80, 40, 20 and 17 m */
+                const int in = (k == 1u || k == 2u) && (range == 1u || i == 0u || i == 1u || i == 3u || i == 5u || i == 6u);
                 pmr171_txcal.range = range;
                 dial = k == 0u ? e[i].lo - 1u : k == 1u ? e[i].lo : k == 2u ? e[i].hi : e[i].hi + 1u;
                 CHECK(set_w(50) == NULL && Pmr171EepromCal_WattsRead(dial) == in && Pmr171EepromCal_PwrRead() == in);

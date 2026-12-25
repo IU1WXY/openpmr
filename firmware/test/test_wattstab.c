@@ -327,20 +327,29 @@ static void test_60m(void)
     CHECK(used == N(set));      /* every figure 80 or 40 m can give */
 }
 
-/* watts-about: inside a measured band or not, both edges in; only the board that was measured */
+/* watts-about: inside a measured band or not, both edges in; only the board that was measured. watts-join: and only on the
+ * power range the band was read on: range 0 was read on 160, 80, 40, 20 and 17 m */
 static void test_measured(void)
 {
-    static const struct { uint32_t lo, hi; } e[] = {
-        { 1800000u, 2000000u }, { 3500000u, 4000000u }, { 5330500u, 5406500u }, { 7000000u, 7300000u }, { 10100000u, 10150000u },
-        { 14000000u, 14350000u }, { 18068000u, 18168000u }, { 21000000u, 21450000u }, { 24890000u, 24990000u }, { 28000000u, 29700000u } };
+    static const struct { uint32_t lo, hi; int r0; } e[] = {
+        { 1800000u, 2000000u, 1 }, { 3500000u, 4000000u, 1 }, { 5330500u, 5406500u, 0 }, { 7000000u, 7300000u, 1 }, { 10100000u, 10150000u, 0 },
+        { 14000000u, 14350000u, 1 }, { 18068000u, 18168000u, 1 }, { 21000000u, 21450000u, 0 }, { 24890000u, 24990000u, 0 }, { 28000000u, 29700000u, 0 } };
+    const uint8_t m = EEPROMCAL_MODEL_PMR171;
     CHECK(sizeof e / sizeof e[0] == WATTSTAB_BANDS);
     for (unsigned i = 0; i < sizeof e / sizeof e[0]; i++) {
-        CHECK(!wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, e[i].lo - 1u) && wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, e[i].lo));
-        CHECK(wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, e[i].hi) && !wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, e[i].hi + 1u));
-        CHECK(!wattstab_measured(EEPROMCAL_MODEL_PMR171, 1, e[i].lo) && !wattstab_measured((uint8_t)(EEPROMCAL_MODEL_PMR171 + 1u), 2, e[i].lo));
+        for (uint8_t r = 0; r < 2u; r++) {
+            const int want = r == 1u || e[i].r0;
+            CHECK(!wattstab_measured(m, 2, r, e[i].lo - 1u) && wattstab_measured(m, 2, r, e[i].lo) == want);
+            CHECK(wattstab_measured(m, 2, r, e[i].hi) == want && !wattstab_measured(m, 2, r, e[i].hi + 1u));
+            CHECK(!wattstab_measured(m, 1, r, e[i].lo) && !wattstab_measured((uint8_t)(m + 1u), 2, r, e[i].lo));
+        }
+        CHECK(wattstab_band_at(m, 2, e[i].lo) == (int)i && wattstab_band_at(m, 2, e[i].hi) == (int)i && wattstab_band_at(m, 2, e[i].hi + 1u) == -1
+              && wattstab_band_at(m, 1, e[i].lo) == -1);
+        CHECK(!wattstab_measured(m, 2, 2u, e[i].lo) && !wattstab_measured(m, 2, 0xFFu, e[i].lo));     /* no such range; a calibration not read */
     }
-    CHECK(wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, 5332000u) && wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, 5358500u));   /* the 60 m readings */
-    CHECK(!wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, 0u) && !wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, 145000000u));
+    CHECK(wattstab_measured(m, 2, 1, 5332000u) && wattstab_measured(m, 2, 1, 5358500u));   /* the 60 m readings, range 1's */
+    CHECK(!wattstab_measured(m, 2, 0, 5332000u) && !wattstab_measured(m, 2, 0, 5358500u));
+    CHECK(!wattstab_measured(m, 2, 1, 0u) && !wattstab_measured(m, 2, 1, 145000000u));
 }
 
 int main(int argc, char **argv)

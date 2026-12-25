@@ -65,7 +65,7 @@
     [17057,53251,2,3,"Watt protection",1,50,1,1," W","",null,"Always on: over this, TX stops. It acts at the shown watts or sooner. VHF/UHF: 6 W at most.",0],
     [17262,53251,2,3,"PA temp limit",40,70,1,1," C","",null,"At this, transmit stops. 5 C under it, power drops to step 1. Key-up again from 6 C under it.",0],
     [17372,53251,2,3,"Power meter scale",50,5000,10,1," %","",null,"The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept.",0],
-    [17373,53251,2,3,"Power in watts",0,500,5,1,"","steps",null,"1-50 W, from each band's power table. Steps, or a band not measured: the power step.",0],
+    [17373,53251,2,3,"Power in watts",0,500,5,1,"","steps",null,"About means a guess: between the bands, or on a band not measured at your power range. No table: steps.",0],
     [17398,53251,1,3,"100 % means 20 W",0,1,1,1,"","",["off","on"],"On: a program's power percent is watts, 0.2 W each. Off: 100 % is step 25.",0],
     [17399,53251,1,3,"Power set by",0,1,1,1,"","",["Watts","Steps"],"Watts: the knob and the keys set watts. Steps: the stock's steps, 1 to 30.",0],
     [17396,53251,1,3,"10 m and 6 m TX",0,1,1,1,"","",["off","on"],"TX on 10 m and 6 m can send stray signals. On: only for a dummy load or tests.",0],
