@@ -297,6 +297,9 @@ static int tune_keyup;
 void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
 int Pmr171TxCarrier_TuneKeyUpOn(void) { return tune_keyup; }   /* pwr-watts: kept as the radio's (review-345-adds) */
 uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0u; }   /* tune-outside: no table, so the outside carrier is refused */
+uint16_t Pmr171EepromCal_OutGives(uint32_t hz, uint16_t dw, uint8_t *held) { (void)hz; (void)dw; *held = 0; return 0u; }   /* tune-watts: and none in watts */
+int Pmr171EepromCal_OutStart(uint32_t hz, uint16_t dw) { (void)hz; (void)dw; return 0; }
+void Pmr171EepromCal_OutEnd(void) { }
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }        /* txc-fm-digi-2: the FM power loop */
@@ -315,6 +318,7 @@ const char *sim_txprotect_txt;   /* store-v2-fix-4: a note scene's text, shown o
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tripped; sim_tripped = NULL; if (t == NULL) { t = sim_txprotect_txt; sim_txprotect_txt = NULL; } return t; }
 uint32_t Pmr171TxProtect_DriveMs(void) { return 0u; }   /* tune-outside: no drive went on */
 int Pmr171TxProtect_RestorePending(void) { return 0; }   /* chan-draw: the channel glue asks before a recall */
+void Pmr171TxProtect_RestoreNow(void) { }   /* fix-374-2: none ever waits here */
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
 void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }   /* band-drive-3 */
 float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.c reads it in transmit; the scenes hand TxInfo their own */
