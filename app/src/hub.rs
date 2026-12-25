@@ -247,10 +247,13 @@ pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 pub const STARTS_TX: &[u16] = &[4127, 16928, 16932, 16890, 16793];
 /// The rows that keep the radio from transmitting, or hold where and how hard: TX lock, TX range, Watt protection.
 pub const HOLDS_TX: &[u16] = &[16553, 16874, 17057];
+/// The rows that let something else control the radio, or stop it: RS-232 CAT, USB control. One set by a guest would outlast
+/// its lend, and one turned off could shut the page's own way in.
+pub const LETS_IN: &[u16] = &[16822, 17201];
 /// The policy: a guest presses none of the radio's keys (they reach every menu, and start sends that belong to no link)
-/// and sets none of `STARTS_TX` and `HOLDS_TX`, on or off: those are the page's.
+/// and sets none of `STARTS_TX`, `HOLDS_TX` and `LETS_IN`, on or off: those are the page's.
 pub fn guests(role: Role, ty: u8, p: &[u8]) -> Option<u8> {
-    let kept = |id: u16| STARTS_TX.contains(&id) || HOLDS_TX.contains(&id);
+    let kept = |id: u16| STARTS_TX.contains(&id) || HOLDS_TX.contains(&id) || LETS_IN.contains(&id);
     let row = || matches!(p, [lo, hi, ..] if kept(u16::from_le_bytes([*lo, *hi])));
     let no = role == Role::Remote && (ty == t::KEY || (matches!(ty, t::SET_VALUE | t::SET_STEP) && row()));
     no.then_some(ERR_LINK_REFUSED)

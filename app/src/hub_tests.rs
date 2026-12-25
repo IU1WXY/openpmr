@@ -1431,7 +1431,7 @@ fn a_guest_presses_no_key_and_sets_nothing_that_sends_by_itself_or_holds_tx() {
     let a = Got::attach(&hub, Role::Remote);
     a.send(&hub, t::CONTROL, 1, &[1]);
     let mut tries: Vec<(u8, Vec<u8>)> = vec![(t::KEY, vec![5, 1])];
-    for row in STARTS_TX.iter().chain(HOLDS_TX) {
+    for row in STARTS_TX.iter().chain(HOLDS_TX).chain(LETS_IN) {
         let [lo, hi] = row.to_le_bytes();
         tries.push((t::SET_VALUE, vec![lo, hi, 1, 0, 0, 0]));
         tries.push((t::SET_STEP, vec![lo, hi, 1]));
@@ -1494,6 +1494,17 @@ fn the_rows_that_hold_tx_are_the_settings_tables_own() {
         .filter_map(|l| l.strip_prefix('[')?.split(',').next()?.parse().ok()).collect();
     found.sort();
     assert_eq!(found, HOLDS_TX);
+}
+
+/// app-small: the two rows that let another program in are the settings table's RS-232 CAT and USB control, by name.
+#[test]
+fn the_rows_that_let_another_program_in_are_the_settings_tables_own() {
+    let table = include_str!("../../web/settings-table.js");
+    let mut found: Vec<u16> = table.lines().map(str::trim)
+        .filter(|l| ["\"RS-232 CAT\"", "\"USB control\""].iter().any(|n| l.splitn(6, ',').nth(4) == Some(*n)))
+        .filter_map(|l| l.strip_prefix('[')?.split(',').next()?.parse().ok()).collect();
+    found.sort();
+    assert_eq!(found, LETS_IN);
 }
 
 /// app-next-8, finding 5: what a guest did to the radio's streams ends with its lend, whichever way that ends.
