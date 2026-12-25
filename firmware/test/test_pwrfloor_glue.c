@@ -330,6 +330,31 @@ static void steps_as_before(void)
 static void watts_by_table(void)
 {
     static const uint16_t dws[] = { 1, 5, 10, 50, 100, 150, 200 };
+    /* watts-app: a step gives its own power on the link, not the band's most; and WattsHere follows the calibration */
+    unsigned told = 0;
+    for (unsigned i = 0; i < NB; i++) {
+        uint16_t w5 = 0, w20 = 0, most = 0;
+        dial = bands[i];
+        ts.dmod_mode = DEMOD_USB;
+        volts = 13.0f;
+        pmr171_low_power = 1;
+        CHECK(RadioManagement_SetPowerStep(5));
+        Pmr171EepromCal_LinkDw(dial, 20, &w20, &most);
+        Pmr171EepromCal_LinkDw(dial, 5, &w5, &most);
+        told += most != 0;
+        CHECK(most == 0 ? w5 == 0 && w20 == 0 : w5 > 0 && (w20 == 0 || w5 < w20) && w5 < most);   /* 0: a step over the hold or the watt protection isn't told */
+    }
+    CHECK(told >= 8);
+    const uint8_t range = pmr171_txcal.range;
+    CHECK(Pmr171EepromCal_WattsHere());
+    pmr171_txcal.range = 2;
+    CHECK(!Pmr171EepromCal_WattsHere());
+    pmr171_txcal.ok = 0;
+    CHECK(Pmr171EepromCal_WattsHere());
+    pmr171_txcal.ok = 1;
+    CHECK(!Pmr171EepromCal_WattsHere());
+    pmr171_txcal.range = range;
+    CHECK(Pmr171EepromCal_WattsHere());
     for (unsigned i = 0; i < NB; i++)
         for (uint8_t mode = DEMOD_USB; mode <= DEMOD_DIGI; mode++)
             for (unsigned k = 0; k < sizeof dws / sizeof dws[0]; k++)

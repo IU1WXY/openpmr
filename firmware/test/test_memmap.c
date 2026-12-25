@@ -304,6 +304,15 @@ static void t_watts(void)
     CHECK(chan_set_ext(13, x) == 0 && memmap_chan_get(13, buf, 1022, &a) == OPE_OK && got(&a).power_step == 1);
     k = (struct oproto_chan){ .have = RX | S | W, .rx_hz = 14200000, .watts_dw = 30, .power_step = 1 };
     CHECK(chan_set(13, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 30 && got(&a).power_step == 1);
+    CHECK(chanui_ext_power_next(13, false, 31, 50, x) == -1);         /* a step over the top, watts or not */
+    memset(EXT[15], 0x77, CHAN_EXT_SIZE); EXT[15][0] = CHANUI_EXT_VERSION; has_ext[15] = 1;     /* a slot not in use: what it held doesn't stay */
+    CHECK(chanui_ext_power_next(15, true, -1, 50, x) == 1);
+    for (unsigned i = 1; i < CHAN_EXT_SIZE; i++)
+        CHECK(x[i] == (i == CHANUI_EXT_STEP ? 0x85 : i == CHANUI_EXT_POWER ? 4 : 0));
+    memset(EXT[15], 0, CHAN_EXT_SIZE); has_ext[15] = 0;
+    chanui_power_steps(false);
+    CHECK(!chanui_watts_on());                                        /* UHSDR's levels: no watts either */
+    chanui_power_steps(true);
     k.rx_hz = 0;
     for (uint16_t i = 12; i < 15; i++) CHECK(chan_set(i, &k, &a, buf) == OPE_OK);
     chanui_watts_set(NULL, NULL);

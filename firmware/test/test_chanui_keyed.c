@@ -86,7 +86,8 @@ STUB uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 STUB uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }
 static uint8_t steps_on;                       /* watts-power: the PMR-171's steps */
 STUB uint8_t Pmr171EepromCal_PowerSteps(void) { return steps_on; }
-STUB int Pmr171EepromCal_WattsHere(void) { return 0; }                /* watts-app: the link's, not this test's */
+static int watts_here;                         /* watts-app: whether the board has watts, for the link's CHAN */
+STUB int Pmr171EepromCal_WattsHere(void) { return watts_here; }
 STUB uint16_t Pmr171EepromCal_ChanDw(uint8_t byte) { (void)byte; return 0; }
 STUB uint8_t Pmr171EepromCal_ChanByte(uint16_t dw, uint8_t *level) { (void)dw; *level = 0; return 0; }
 STUB uint8_t Pmr171EepromCal_StepTop(int fm) { (void)fm; return 25; }   /* steps-30: the programmer's tops, chanui's default */
@@ -2467,6 +2468,11 @@ int main(void)
     run("review-260k R2: a swap, then a frequency before the Tick", k_swap_move);
     run("review-260k R2: A=B, then a frequency before the Tick", k_copy_move);
     run("watts-power: the VFO's own watts or step after a channel", k_watts);
+    steps_on = 1;
+    watts_here = 1; tick();
+    if (!chanui_watts_on()) { printf("watts-app: no watts in CHAN on a board that has them\n"); total++; }
+    watts_here = 0; tick();
+    if (chanui_watts_on()) { printf("watts-app: watts in CHAN on a board without them\n"); total++; }
 #endif
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;

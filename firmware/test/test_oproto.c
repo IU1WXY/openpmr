@@ -174,8 +174,9 @@ static void t_messages(void)
         memset(&b, 0, sizeof b);
         CHECK(oproto_msg_decode(OP_STATE, g + 6, (size_t)(n5 - 8), &b) == OPE_OK && b.u.state.drive_dw == 30
               && b.u.state.top_dw == 145 && b.u.state.step_fm_top == 25, "STATE: the two watts read back");
-        a.u.state.drive_dw = 0; a.u.state.top_dw = 0;
         a.u.state.step_top = 0; a.u.state.step_fm_top = 0;
+        CHECK((int)oproto_frame_msg(&a, 0, g, sizeof g) == n1, "STATE: no watts without the tops before them");
+        a.u.state.drive_dw = 0; a.u.state.top_dw = 0;
         const int n4 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
         memset(&b, 0, sizeof b);
         CHECK(n4 == n1 && oproto_msg_decode(OP_STATE, g + 6, (size_t)(n4 - 8), &b) == OPE_OK && b.u.state.step_top == 0,
