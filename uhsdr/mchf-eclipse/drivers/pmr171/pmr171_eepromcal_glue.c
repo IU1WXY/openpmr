@@ -323,7 +323,7 @@ float Pmr171EepromCal_CarrierW(uint32_t hz)
 {
     uint8_t other;
     float f25 = 0;      /* the drive goes straight with the step, so the factor is a position (wattstab.h) */
-    if (!rfp_board_known(&pmr171_board) || !pmr171_txcal.ok || Pmr171EepromCal_HfFactor(hz, 25u, &f25) <= 0 || !(f25 > 0.0f))
+    if (!rfp_board_known(&pmr171_board) || Pmr171EepromCal_HfFactor(hz, 25u, &f25) <= 0 || !(f25 > 0.0f))
         return -1.0f;
     const pwrtab_kind_t kind = tx_kind();
     wattset_in_t in = wset_in(pmr171_board.model, Pmr171EepromCal_TxBandIndex(hz, &other), EEPROMCAL_NO_BAND, kind);
