@@ -36,7 +36,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | 3 Transmit | TX lock (TX) | TX_DISABLE (`ts.tx_disable` TX_DISABLE_ALWAYS) | off, on | off |
 | | TX range (TX) | PMR171_TX_RANGE | filters, regional, wide open | filters |
 | | Region (TX) | PMR171_REGION | not set, IARU 1, 2, 3, Canada, United States | not set |
-| | TX timer (TX) | "TOT-TIMER" | off, 40-60 s | store (60 s) |
+| | TX timer (TX) | "TOT-TIMER" | 40-60 s, off, 2, 3, 5, 10 min | store (60 s) |
 | | Power in watts (TX) | none: ours (pwr-watts) | steps, 1-50 W in 0.5 W | store 989 (steps) |
 | | 100 % means 20 W (TX) | none: ours (watts-power) | off, on: CAT 0x28's percent as 0.2 W each | store 1014 (off) |
 | | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (20 W) |

@@ -185,7 +185,7 @@ typedef struct {
     _Bool         key_refused;      /* refusal-ends-tune: the glue asked for the key-up and TX didn't come up: ends (TUN_RES_UNKEYED) */
     _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
-    uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
+    uint8_t       tot_s;            /* TOT-TIMER as stored (txpr_tot_short_s) */
     _Bool         reading;
     float         fwd_w, rev_w;
     uint32_t      hz;               /* fix-133-13: the frequency a key-up now would use (the glue's tx_hz in receive); 0: not given */

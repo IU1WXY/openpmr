@@ -8,6 +8,7 @@
 #include <string.h>
 #include "settings.h"
 #include "txpolicy.h"
+#include "txprotect.h"   /* txpr_tot_s */
 #include "uimodes.h"
 #include "uikeys.h"   /* uk_mode_name: the Mode row (usb-control) */
 #include "opctl.h"    /* OPCTL_USB_DEFAULT */
@@ -303,7 +304,7 @@ static void test_fork(void)
         { ST_R_EQ500, "EEPROM_PMR171_EQ_RX_500", -20, 20, 1, 0, "" }, { ST_R_EQ1K, "EEPROM_PMR171_EQ_RX_1K", -20, 20, 1, 0, "" },
         { ST_R_EQ2K, "EEPROM_PMR171_EQ_RX_2K", -20, 20, 1, 0, "" }, { ST_R_BT_VOL, "EEPROM_PMR171_BT_VOL", 0, 15, 1, 0, "" },
         { ST_R_BT_MIC, "EEPROM_PMR171_BT_MIC", 0, 15, 1, 0, "" }, { ST_R_BT_MUSIC, "EEPROM_PMR171_BT_MUSIC_VOL", 0, 15, 1, 0, "" },
-        { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 61, 1, 0, "off" },
+        { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 65, 1, 0, "" },
         { ST_R_SPUR_TX, "EEPROM_PMR171_SPUR_TX", 0, 1, 1, 0, "" },
         { ST_R_WATT, "EEPROM_PMR171_WATT", 1, 50, 1, 0, "" },
         { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
@@ -616,6 +617,18 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);
     CHECK(!strcmp(t, "60 s") && st_clamp(ST_R_TOT, 0) == 40 && st_step(ST_R_TOT, 60, 1) == 61, "TX timer: 40-60 s, then off: '%s'", t);
+    /* tx-timer-long: every stored value's words are the seconds the protection reads in it */
+    CHECK(st_lo(ST_R_TOT) == TXPR_TOT_MIN && st_hi(ST_R_TOT) == TXPR_TOT_TOP && st_choices(ST_R_TOT) == TXPR_TOT_TOP - TXPR_TOT_MIN + 1u,
+          "TX timer: a name for each value: %u", st_choices(ST_R_TOT));
+    for (unsigned v = TXPR_TOT_MIN; v <= TXPR_TOT_TOP; v++) {
+        char want[16];
+        const unsigned s = (unsigned)txpr_tot_s((uint8_t)v);
+        if (s == 0) snprintf(want, sizeof want, "off");
+        else if (s <= 60) snprintf(want, sizeof want, "%u s", s);
+        else snprintf(want, sizeof want, "%u min", s / 60u);
+        st_text(ST_R_TOT, (int32_t)v, t, sizeof t);
+        CHECK(!strcmp(t, want) && (s != 0) == (v != TXPR_TOT_OFF), "TX timer %u: '%s', want '%s'", v, t, want);
+    }
     st_text(ST_R_TUNE_PWR, 30, t, sizeof t);   /* steps-30: level 30 - step */
     CHECK(!strcmp(t, "as TX power"), "tune power: 30 keeps the TX power: '%s'", t);
     st_text(ST_R_TUNE_PWR, 0, t, sizeof t);   /* power-steps: steps, never watts */

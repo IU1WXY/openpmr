@@ -18,7 +18,9 @@
 #include "js8_run.h"
 #include "uikeys.h"
 #include "pmr171_wspr_glue.h"
+#include "pmr171_wsprtx_glue.h"
 #include "wspr.h"
+#include "wspr_tx.h"
 #include <stdio.h>
 
 uint32_t sim_ms;
@@ -123,6 +125,36 @@ const struct wspr_hit *Pmr171Wspr_Decodes(int *n, uint32_t *gen)
     return whit;
 }
 void Pmr171Wspr_StatusText(char *out, size_t cap) { snprintf(out, cap, "decode 3.2 s"); }
+/* wspr-send: the beacon the page's panel sets (pmr171_wspr_glue.c stood in for). sim_wspr_tx: 0 off, 1 the panel over
+ * the list with one slot in 5 on, 2 the same with no clock, 3 a beacon on the air, 4 what ended one */
+int sim_wspr_tx;
+void Pmr171WsprTx_View(struct pmr171_wsprtx_view *v)
+{
+    memset(v, 0, sizeof *v);
+    strcpy(v->call, "Q9YOU");
+    strcpy(v->grid, "FN84");
+    v->dbm = 30;
+    v->until_s = -1;
+    if (!sim_wspr_tx) return;
+    v->sent = 2;
+    if (sim_wspr_tx == 1) { v->every = 5; v->run = WSPRT_WAIT; v->until_s = 252; v->tone = 1467; v->dbm = 23; v->dbm_user = 1; }
+    if (sim_wspr_tx == 2) { v->no = "Clock not set: GPS or the app sets it"; v->dbm = -1; }
+    if (sim_wspr_tx == 3) { v->every = 5; v->run = WSPRT_SENDING; v->air_hz = 1467; v->left_s = 43; }
+}
+_Bool Pmr171WsprTx_Keyed(void) { return sim_wspr_tx == 3; }
+_Bool Pmr171WsprTx_Ended(const char **why)
+{
+    static bool told;
+    if (sim_wspr_tx != 4 || told) return false;
+    told = true;
+    *why = "Beacon off: a key or other TX";
+    return true;
+}
+const char *Pmr171WsprTx_Every(uint8_t every) { (void)every; return NULL; }
+const char *Pmr171WsprTx_Next(void) { return NULL; }
+void Pmr171WsprTx_ToneStep(int d) { (void)d; }
+void Pmr171WsprTx_PowerStep(int d) { (void)d; }
+int Pmr171WsprTx_PanelKey(unsigned key, int is_long, int on_screen) { (void)key; (void)is_long; (void)on_screen; return 0; }
 
 /* JS8: the last slot's frames as the screen shows them, the stations heard, two messages to us */
 static struct js8_rx jrx[6];

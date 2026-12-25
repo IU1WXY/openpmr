@@ -70,6 +70,7 @@ static uint32_t pass_ms;               /*   and when it was last drawn */
 static _Bool  hot_shown;               /* screens-fix: the heat guard's note is up in this TX */
 static uint32_t hot_ms;                /*   and when it was last drawn */
 static txpr_step_t step;               /* the step-down while hot, held */
+static txpr_send_t send_ask;           /* tx-timer-long: a send's own limit, waiting for its key-up */
 static uint8_t level_cap;             /* the lowest level allowed at the last tick, 0 none: band-drive-2 power_min, band-drive-3 hold_next, pa-derate step_max */
 
 static txpr_t *Pmr171TxProtect_State(void)
@@ -233,6 +234,17 @@ static void Pmr171TxProtect_Unkey(void)
     // else: tried again at the next tick; the PA path is already off on an SWR trip
 }
 
+/* tx-timer-long: a key that is not a send's */
+static _Bool Pmr171TxProtect_OtherKey(void)
+{
+    return ts.tune || CatDriver_CatPttActive() || Board_PttDahLinePressed();
+}
+
+int Pmr171TxProtect_SendLimit(uint32_t ms)
+{
+    return txpr_send_ask(&send_ask, ms, HAL_GetTick(), ts.txrx_mode == TRX_MODE_TX || Pmr171TxProtect_OtherKey()) ? 1 : 0;
+}
+
 void Pmr171TxProtect_DriveOn(void)
 {
     drive_ms = HAL_GetTick();
@@ -304,6 +316,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .watt_w = pmr171_watt_w,
         .temp_limit_c = pmr171_pa_temp_limit,
     };
+    in.send_other = Pmr171TxProtect_OtherKey();                                // tx-timer-long: a send's own limit
+    in.send_ms = txpr_send_in(&send_ask, ms, keyed, in.send_other);
 #ifdef PMR171_PROTECT_FORCED
     txpf_apply(&pmr171_protect_forced, &in);   // the case's reading replaces the real one
 #endif

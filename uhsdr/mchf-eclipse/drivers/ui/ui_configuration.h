@@ -621,7 +621,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_RFPATH_MODEL                  434     // PMR-171 receive filters: the stock's model identity 0-7, not set by default
 #define EEPROM_PMR171_CALIB_IMPORTED                435     // PMR-171: the stock's calibration imported from the serial EEPROM, unset by default
 #define EEPROM_PMR171_USB_SDR                       436     // PMR-171 USB/SDR: receive audio (0, the default) or I/Q (1) to the PC over USB
-#define EEPROM_PMR171_TOT_TIMER                     437     // PMR-171 TX protection: TOT-TIMER 40-60 s, 61 off (60 by default)
+#define EEPROM_PMR171_TOT_TIMER                     437     // PMR-171 TX protection: TOT-TIMER 40-60 s, 61 off, 62-65 2, 3, 5, 10 min (60 by default)
 #define EEPROM_PMR171_RS232                         438     // PMR-171 RS-232 CAT on UART7: 0 off, 1 the stock baud (9600, the default), 2-7 4800-115200
 #define EEPROM_PMR171_SWR_STEP                      439     // PMR-171: VSWR-THRESHOLD's one-time step from 1 (OFF) to 3 done (0 not yet)
 #define EEPROM_PMR171_FWD_TRIM                      440     // PMR-171: 440-455, the stock's forward trim per band index 0-15 (100 = x1 by default)

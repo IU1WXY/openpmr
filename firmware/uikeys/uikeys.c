@@ -92,7 +92,7 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
         /* menus-fix (the owner, 21 Dec 2026): the protections and the tuner, the Settings rows themselves (one config id each,
          * settings.c 426, 437, 878, 566-568, their stored ranges, shown in their own words by the glue). def is only what shows
          * before the panel first reads the rows: the Settings value replaces it at each open. */
-        NUM("SWR trip", ":1", 2, 10, 1, 2, SET, UK_SET_SWR_TRIP), NUM("TX timer", " s", 40, 61, 1, 61, SET, UK_SET_TX_TIMER),
+        NUM("SWR trip", ":1", 2, 10, 1, 2, SET, UK_SET_SWR_TRIP), NUM("TX timer", " s", 40, 65, 1, 61, SET, UK_SET_TX_TIMER),
         NUM("PA temp limit", " C", 40, 70, 1, 40, SET, UK_SET_PA_TEMP), OPT("Antenna tuner", o_offon, 0, SET, UK_SET_ATU),
         NUM("Auto tune at SWR", "", 14, 80, 1, 14, SET, UK_SET_ATU_AUTO), NUM("Tuner accepts SWR", "", 15, 80, 1, 15, SET, UK_SET_ATU_ACCEPT) } },
     [UK_P_CW] = { "CW keyer", UK_BAND, UK_ROWS(4) {

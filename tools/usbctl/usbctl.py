@@ -1347,6 +1347,28 @@ def prot_seen(n, reply):
     return v if prot_on(n, v, lo, hi, flags) else f"{v} (off or out)"
 
 
+TOT_LONG = {62: 120, 63: 180, 64: 300, 65: 600}
+
+
+def tot_seconds(v):
+    """The TX timer's stored value (setting 437) in seconds, as the radio's txpr_tot_s reads it: 40 to 600; 0 for off
+    or a value it doesn't take. The one place this tool turns that value into a time."""
+    if not isinstance(v, int):
+        return 0
+    return v if 40 <= v <= 60 else TOT_LONG.get(v, 0)
+
+
+def tot_seen(v):
+    """The pre-key check's reading of the timer: its value when 40 to 60 s, else words that fail the check."""
+    s = tot_seconds(v)
+    return v if not isinstance(v, int) or 40 <= s <= 60 else f"{v} ({s} s, over 60)" if s else f"{v} (off or out)"
+
+
+def tot_wait(v):
+    """A key-up's timer in seconds for the wait after a run that stopped keyed; a value that names no time as it is."""
+    return float(tot_seconds(v) or v)
+
+
 def valued(reply):
     """A SET_GET or SET_VALUE reply's value, or text saying it carries none (flags bit 0 clear), so a TX lock or
     TX timer with no value never reads as 0, off (usbctl-lows round 2)."""
@@ -2277,7 +2299,7 @@ def pre_key(ctx, lock_want):
     w = ctx.probe.txlast()
     checks = [("TX off, CAT 0x0B d0", 0, s["tx"]), ("TX off, probe txrx_mode", 0, txrx),
               ("TX off, txlast keyed-now flag", 0, w[11] & 1),
-              ("TX timer on, 40-60 s", "40-60", timer if not isinstance(timer, int) or 40 <= timer <= 60 else f"{timer} (off or out)"),
+              ("TX timer on, 40-60 s", "40-60", tot_seen(timer)),
               ("TX lock", lock_want, lock),
               ("step, link STATE", a.step, st["power_step"]), (f"step, probe {STEPS} - power_level", a.step, STEPS - lvl),
               ("frequency, CAT 0x0B", a.hz, s["fa"]), ("frequency, link STATE", a.hz, st["rx_hz"]),
@@ -3147,7 +3169,7 @@ def gap_mark(ctx, on):
     "off" after each unkey. Every keyed row, retry and run waits its gap from them, after a crash too."""
     extra, timer = "", getattr(ctx, "tx_timer", None)
     if on and isinstance(timer, (int, float)) and isinstance(ctx.a.tot, (int, float)):
-        extra = f" {float(timer):.0f} {float(ctx.a.tot):.3f}"   # review-keyed-5 Q: the next run waits from these
+        extra = f" {tot_wait(timer):.0f} {float(ctx.a.tot):.3f}"   # review-keyed-5 Q: the next run waits from these
     line = f"{ctx.wall():.3f} {ctx.boot():.3f} {'on' if on else 'off'}{extra}\n"
     if is_dry(ctx):
         return                               # nothing was keyed: the real last key-up's mark stays
@@ -3170,7 +3192,7 @@ def gap_left(ctx, wait, waited=0.0):
     worst, seen = 0.0, []
     for f in gap_files(ctx):
         since = None                         # Aram's low 5: a mark not read waits the longest timer too
-        need = wait + max(TIMER_LONGEST_S, float(ctx.a.tot), float(getattr(ctx, "tx_timer", None) or 0))
+        need = wait + max(TIMER_LONGEST_S, float(ctx.a.tot), tot_wait(getattr(ctx, "tx_timer", None) or 0))
         try:
             with open(f) as fh:
                 parts = fh.read().split()

@@ -54,6 +54,16 @@
 #define TXPR_TOT_MIN      40u    /* TOT-TIMER, seconds */
 #define TXPR_TOT_MAX      60u
 #define TXPR_TOT_OFF      61u    /* the stock's coding for off */
+/* tx-timer-long (the owner, 25 Dec 2026): 62 to 65 are 2, 3, 5 and 10 minutes. An image from before them (test.13,
+ * test.14) reads such a stored value as out of its range and loads its default, 60 s: a timer that acts */
+#define TXPR_TOT_2MIN     62u
+#define TXPR_TOT_3MIN     63u
+#define TXPR_TOT_5MIN     64u
+#define TXPR_TOT_10MIN    65u
+#define TXPR_TOT_TOP      TXPR_TOT_10MIN
+/* tx-timer-long: a send that is long by its nature (WSPR, 110.6 s) may ask for its own limit: at most this, ms */
+#define TXPR_SEND_MAX_MS  115000u
+#define TXPR_SEND_ASK_MS  1500u  /* an ask no key-up took in this long is gone */
 #define TXPR_SWR_DEFAULT  3u     /* VSWR-THRESHOLD's default on this firmware */
 #define TXPR_RELEASE_MS     500u /* a trip's latch drops after this long with no key request */
 #define TXPR_CLOCK_STALL_MS 100u /* keyed: the audio clock not moving this long trips */
@@ -156,6 +166,26 @@ typedef struct {
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant);
 
+/* tx-timer-long: the one reading of the stored TX timer (setting 437). Nothing else turns the value into a time.
+ * txpr_tot_s: its seconds, 40 to 600; 0: off, or not a value the setting takes (txpr_tot_ok tells them apart).
+ * txpr_tot_short_s: for what keys by itself or holds the channel (a sweep, a tune, the keyer, KISS): the same, but
+ * never over TXPR_TOT_MAX, so none of them runs longer because the user's timer does. */
+static inline _Bool txpr_tot_ok(uint8_t v)
+{
+    return v >= TXPR_TOT_MIN && v <= TXPR_TOT_TOP;
+}
+static inline uint32_t txpr_tot_s(uint8_t v)
+{
+    if (v >= TXPR_TOT_MIN && v <= TXPR_TOT_MAX)
+        return v;
+    return v == TXPR_TOT_2MIN ? 120u : v == TXPR_TOT_3MIN ? 180u : v == TXPR_TOT_5MIN ? 300u : v == TXPR_TOT_10MIN ? 600u : 0u;
+}
+static inline uint32_t txpr_tot_short_s(uint8_t v)
+{
+    const uint32_t s = txpr_tot_s(v);
+    return s > TXPR_TOT_MAX ? TXPR_TOT_MAX : s;
+}
+
 typedef struct {
     _Bool    keyed;          /* transmitting now */
     _Bool    key_req;        /* any key request: PTT, CAT PTT, a sender busy, tune,
@@ -180,7 +210,10 @@ typedef struct {
     _Bool    vu_uncal;       /* fix-134-1: the V/UHF meter factor is not known (meters_vu_uncal); 0: a NaN is a fault, over */
     _Bool    tune;           /* fix-134-2: plain TUNE is on: no pass, as the scan and the tuner */
     uint8_t  swr_threshold;  /* VSWR-THRESHOLD: 1 off, 2-10 */
-    uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
+    uint8_t  tot_s;          /* TOT-TIMER as stored: 40-60 s, 61 off, 62-65 2 to 10 min (txpr_tot_s) */
+    uint32_t send_ms;        /* tx-timer-long: the first keyed tick only: this key-up's own limit, asked for by its send
+                              * (txpr_send_in); 0: none. Over TXPR_SEND_MAX_MS: not taken */
+    _Bool    send_other;     /* tx-timer-long: PTT, CAT PTT or a tune is on: the user's timer from here on */
     uint32_t clock;          /* the audio clock (UHSDR's ts.sysclock): must move while keyed */
     uint32_t dt_ms;          /* time since the last tick, in full (SysTick) */
     uint32_t pre_key_ms;     /* the first keyed tick only: of dt_ms, the part before the PA's drive went on,
@@ -251,6 +284,7 @@ typedef struct {
     uint32_t nopwr_ms;       /* tx-guards: results in a row with no power read on a carrier that must read: their time */
     uint8_t  nopwr_n;        /*   and how many */
     uint32_t tx_ms;
+    uint32_t send_ms;        /* tx-timer-long: this key-up's own limit in place of the user's timer; 0: none */
     uint32_t out_ms;         /* tune-outside: this key-up's keyed time, with the TX timer off too */
     uint32_t tune_tx_ms;     /* fix-133-watt: during a tune, the keyed time across its key-ups; 0 outside a tune */
     txpr_reason_t keyup;
@@ -262,6 +296,15 @@ typedef struct {
     uint32_t duty_ms, duty_part_ms;  /* keyed time in the window, ms; the bucket now's age, ms */
     uint16_t duty_b[TXPR_DUTY_BUCKETS];   /* keyed time per bucket, ms */
 } txpr_t;
+
+/* tx-timer-long: a send's ask for its own limit, waiting for the send's key-up */
+typedef struct { uint32_t ms, at; } txpr_send_t;
+/* Asks for ms at now_ms. 1: taken; 0: refused and nothing waits (0, over TXPR_SEND_MAX_MS, or busy: keyed already or
+ * another key on). */
+_Bool         txpr_send_ask(txpr_send_t *s, uint32_t ms, uint32_t now_ms, _Bool busy);
+/* Each tick, for txpr_in_t.send_ms: the ask while it waits. It is gone after the first keyed tick, with another key
+ * on, and TXPR_SEND_ASK_MS after it was made. */
+uint32_t      txpr_send_in(txpr_send_t *s, uint32_t now_ms, _Bool keyed, _Bool other);
 
 void          txpr_init(txpr_t *p, uint8_t model, uint8_t variant);
 void          txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out);

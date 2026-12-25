@@ -56,7 +56,7 @@ static void test_keys_ind(void)
     CHECK(pp != NULL && pp->row[1].def == 20 && pp->row[1].def == TXPR_WATT_HF_DEFAULT);
     {   /* menus-fix (the owner, 21 Dec 2026): the protections and the tuner, the Settings rows' own config ids and ranges */
         static const struct { const char *label; unsigned ctl, key; int lo, hi; } add[] = {
-            {"SWR trip", UK_SET_SWR_TRIP, 426, 2, 10}, {"TX timer", UK_SET_TX_TIMER, 437, 40, 61},
+            {"SWR trip", UK_SET_SWR_TRIP, 426, 2, 10}, {"TX timer", UK_SET_TX_TIMER, 437, 40, 65},
             {"PA temp limit", UK_SET_PA_TEMP, 878, 40, 70}, {"Antenna tuner", UK_SET_ATU, 566, 0, 1},
             {"Auto tune at SWR", UK_SET_ATU_AUTO, 567, 14, 80}, {"Tuner accepts SWR", UK_SET_ATU_ACCEPT, 568, 15, 80} };
         for (unsigned i = 0; pp != NULL && i < 6; i++) {

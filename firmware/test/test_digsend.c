@@ -266,6 +266,9 @@ static volatile uint8_t ov_audio, ov_done;
 static uint8_t ov_oi, ov_on_n;
 static float ov_o[32];
 static volatile uint32_t pmr171_olivia_fill_cyc;
+/* a WSPR beacon (pmr171_wspr_glue.c): none here, test_send_glue --wspr has it */
+uint8_t Pmr171WsprTx_Audio(void) { return 0; }
+uint32_t Pmr171WsprTx_Fill(float *out, uint32_t n) { (void)out; return n; }
 uint8_t Pmr171Olivia_TxAudio(void);
 uint32_t Pmr171Olivia_TxFill(float *out, uint32_t n);
 #define T ov_t

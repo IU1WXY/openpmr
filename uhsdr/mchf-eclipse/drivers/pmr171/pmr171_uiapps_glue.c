@@ -945,7 +945,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
 #endif
     case ST_R_SWR:       ts.vswr_protection_threshold = (uint8_t)v; break;   /* 2-10, as UHSDR's menu sets it: never off */
     /* group 3, as UHSDR's menu set them (settings-move-2) */
-    case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off; the TX protection reads it */
+    case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off, 62-65 2 to 10 min; the TX protection reads it */
     case ST_R_PWR_W:                                       /* pwr-watts: 0 steps, else 1-50 W; the factor again */
         if ((refused = Pmr171EepromCal_SetPwrW((uint16_t)v, hold_note, sizeof hold_note)) != NULL) return 1;   /* watts-power: the one setter */
         break;

@@ -114,8 +114,8 @@ static uint32_t cat_ptt_at;                            /* rx_out when our USB ke
  * doesn't hold TX until the TX timer. The 120 s runs only once a CAT byte has come 10 s or more
  * into that key-up (#328, the owner's option A and Q109): Hamlib's FT-817 driver reads the TX
  * status right after each key-up it sends (ft817.c), so bytes in the first 10 s don't count; each
- * PTT on, a re-key included, starts its own 10 s. With the TX timer on (40-60 s) the timer ends a CAT
- * key-up first; with it off, this rule ends it 120 s after the last CAT byte that came 10 s or more
+ * PTT on, a re-key included, starts its own 10 s. With the TX timer at 40 s to 2 min the timer ends a CAT
+ * key-up first; with it longer or off, this rule ends it 120 s after the last CAT byte that came 10 s or more
  * into it. A protection trip drops the CAT flags (Pmr171TxProtect_Unkey), so the rule never acts on
  * a key-up that has already ended. Both times here only (Q110). */
 #define PMR171_CAT_IDLE_MS       120000u   /* the quiet time that ends a USB CAT key-up */

@@ -80,7 +80,7 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | TX lock | off, on | off; test builds start with it on |
 | TX range | filters, regional, wide open | filters |
 | Region | not set, IARU 1, 2, 3, Canada, United States | not set |
-| TX timer | off, 40-60 s | 60 s |
+| TX timer | 40-60 s, off, 2, 3, 5 or 10 min | 60 s |
 | Power set by | Watts, Steps: what the knob and the screens use ([the words](05-transmitting.md)) | Watts |
 | Power in watts | steps, or 0.5 W and up by 0.5 W; the same power as the PA key's Power panel | 5W |
 | 100 % means 20 W | off, on: a program's power percent as watts, 0.2 W each, or as steps | off |

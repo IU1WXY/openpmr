@@ -46,6 +46,8 @@ static const st_help_t h_range[] ST_BANK2 = {
 };
 static const st_opt_t o_region[] ST_BANK2 = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
                                               "Canada", "United States", "" };   /* txp_region_t */
+static const st_opt_t o_tot[] ST_BANK2 = { "40 s", "41 s", "42 s", "43 s", "44 s", "45 s", "46 s", "47 s", "48 s", "49 s", "50 s", "51 s", "52 s", "53 s", "54 s", "55 s", "56 s", "57 s", "58 s", "59 s", "60 s",
+    "off", "2 min", "3 min", "5 min", "10 min", "" };   /* 437, from 40: tx-timer-long */
 static const st_opt_t o_tunepwr[] ST_BANK2 = { "30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
     "5", "4", "3", "2", "1", "as TX power", "" };   /* steps-30: the level index is 30 - step, 30 keep the TX step */
 static const st_opt_t o_pwrby[] ST_BANK2 = { "Watts", "Steps", "" };   /* pmr171_pwr_by */
@@ -201,7 +203,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* #66 blocking 2: the point is stored only here, as the two rows above show it */
     { ST_KEY_NONE + 60, 2, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Save point", "", "", o_open, NULL,
       "Stores the point's step and watts as shown above. Nothing is stored before this." },
-    { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
+    { 437, 2, ST_LIST, ST_F_TX, A, 1, 40, 65, 1, "TX timer", "", "", o_tot, NULL,   /* tx-timer-long: txpr_tot_s reads it */
       "Transmit ends after this long, at every power level. Release PTT to key again." },
     { 313, 2, ST_LIST, ST_F_TX | ST_F_GLUE, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
       "What a tune sends, on this band. Kept as a power step (red above 25), so another band gives other watts." },

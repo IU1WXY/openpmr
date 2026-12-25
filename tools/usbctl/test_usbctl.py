@@ -2637,6 +2637,28 @@ def test_tot_under_the_tx_timer_refused(trig, tot):
     assert code == 3 and radio.keyups == 0, out
 
 
+def test_the_long_timers_are_read_as_the_radio_reads_them():
+    """tx-timer-long: every stored value against the firmware's own list of words (settings.c o_tot)."""
+    import re
+    src = open(os.path.join(os.path.dirname(U.__file__), "../../firmware/settings/settings.c"), encoding="utf-8").read()
+    words = re.findall(r'"([^"]*)"', re.search(r"o_tot\[\] ST_BANK2 = \{(.*?)\};", src, re.S).group(1))[:-1]
+    assert len(words) == 26
+    for v, w in enumerate(words, 40):
+        n, unit = (w.split() + [""])[:2]
+        assert U.tot_seconds(v) == (0 if w == "off" else int(n) * (60 if unit == "min" else 1)), (v, w)
+    assert U.tot_seconds(39) == U.tot_seconds(66) == U.tot_seconds("62 (no value)") == 0
+    assert U.tot_seen(40) == 40 and U.tot_seen(60) == 60 and U.tot_seen(61) == "61 (off or out)"
+    assert U.tot_seen(64) == "64 (300 s, over 60)" and U.tot_wait(64) == 300.0 and U.tot_wait(61) == 61.0
+
+
+@pytest.mark.parametrize("code", [61, 62, 65])
+def test_a_keyed_row_wants_a_timer_of_60_s_at_most(trig, code):
+    radio, run = trig
+    radio.settings[437] = [code, 40, 65]
+    rc, out = run("T2", "--paths", "cat", "--tx", "--count", "1", "--tot", "600")
+    assert rc == 3 and radio.keyups == 0, out
+
+
 def test_gap_after_an_on_mark_waits_the_larger_timer(tmp_path, monkeypatch):
     import types
     monkeypatch.setattr(U, "KEY_DIR", str(tmp_path / "keys"))

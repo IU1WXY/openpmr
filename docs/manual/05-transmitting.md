@@ -137,7 +137,7 @@ What to expect: <!-- TX -->
 - Each of these messages shows once, for 1 second. After that, open Settings › Transmit: while VOX is locked, its row reads "on, locked". <!-- TX -->
 - When a VOX key-up is refused, or its transmission is ended by a protection, the TX timer or a stop command, VOX is locked the same way, and quiet doesn't open it. With TX lock on, or on a frequency your settings don't let you transmit on, it says "TX is off: VOX locked". Fix that first. <!-- TX -->
 - A restart that cut any transmission short, whatever keyed it, locks VOX the same way, and further restarts keep the lock. The lock is gone if the radio's memory loses its power or after a firmware update by the serial port. Then only the 3 seconds of quiet hold VOX. <!-- TX -->
-- With the TX timer off, VOX stops after 3 minutes of sending, and waits for 3 seconds of quiet. A gap of 1.5 seconds or more starts the 3 minutes again; shorter ones count as sending. The screen says "VOX stopped after 3 min". A single send longer than that is cut. <!-- TX -->
+- With the TX timer off or at 5 or 10 min, VOX stops after 3 minutes of sending, and waits for 3 seconds of quiet. A gap of 1.5 seconds or more starts the 3 minutes again; shorter ones count as sending. The screen says "VOX stopped after 3 min". A single send longer than that is cut. <!-- TX -->
 - In CW, RTTY and PSK the radio doesn't send the computer's sound, so VOX doesn't key there (RTTY with the USB IQ source is the exception). When there is sound that would have keyed, the screen says once "No VOX in CW, RTTY or PSK". <!-- TX -->
 
 ### Set the VOX level
