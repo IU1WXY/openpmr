@@ -15,15 +15,15 @@ static uint32_t crc_words(uint32_t crc, const uint32_t *w, uint32_t n)
     return crc;
 }
 
-int imgsum_step(imgsum_t *s, const imgsum_run_t *run, unsigned runs, const imgsum_rec_t *rec, imgsum_read_t rd, uint32_t bytes)
+/* one reading of the image, as far as *bytes goes */
+static int reading(imgsum_t *s, const imgsum_run_t *run, unsigned runs, const imgsum_rec_t *rec, imgsum_read_t rd, uint32_t *bytes)
 {
     uint32_t w[IMGSUM_PIECE / 4u];
-    if (s->result != IMGSUM_BUSY) return s->result;
     if (!s->known)
     {
         const int r = rd(w, &rec->state, 8u);
         if (r > 0) return IMGSUM_BUSY;
-        if (r < 0 || w[0] != IMGSUM_PUT) return s->result = r == 0 && w[0] == IMGSUM_NOT_PUT ? IMGSUM_NONE : IMGSUM_WRONG;
+        if (r < 0 || w[0] != IMGSUM_PUT) return r == 0 && w[0] == IMGSUM_NOT_PUT ? IMGSUM_NONE : IMGSUM_WRONG;
         s->want = w[1];
         s->crc = 0xFFFFFFFFu;
         s->known = 1;
@@ -31,22 +31,34 @@ int imgsum_step(imgsum_t *s, const imgsum_run_t *run, unsigned runs, const imgsu
     while (s->run < runs)
     {
         if (s->at == 0) s->at = run[s->run].lo;
-        uint32_t n = (uint32_t)(run[s->run].end - s->at);
+        uint32_t n = (uint32_t)(run[s->run].end - s->at);   /* addresses, not pointers: the ends are the linker's own symbols */
         if (n == 0)
         {
             s->run++;
             s->at = 0;
             continue;
         }
-        if (bytes == 0) return IMGSUM_BUSY;
+        if (*bytes == 0) return IMGSUM_BUSY;
         if (n > IMGSUM_PIECE) n = IMGSUM_PIECE;
-        if (n > bytes) n = bytes;
-        const int r = rd(w, s->at, n);
+        if (n > *bytes) n = *bytes;
+        const int r = rd(w, (const void *)s->at, n);
         if (r > 0) return IMGSUM_BUSY;
-        if (r < 0) return s->result = IMGSUM_WRONG;
+        if (r < 0) return IMGSUM_WRONG;
         s->crc = crc_words(s->crc, w, n / 4u);
         s->at += n;
-        bytes -= n;
+        *bytes -= n;
     }
-    return s->result = ~s->crc == s->want ? IMGSUM_OK : IMGSUM_WRONG;
+    return ~s->crc == s->want ? IMGSUM_OK : IMGSUM_WRONG;
+}
+
+int imgsum_step(imgsum_t *s, const imgsum_run_t *run, unsigned runs, const imgsum_rec_t *rec, imgsum_read_t rd, uint32_t bytes)
+{
+    if (s->result != IMGSUM_BUSY) return s->result;
+    int r = reading(s, run, runs, rec, rd, &bytes);
+    if (r == IMGSUM_WRONG && !s->again)
+    {
+        *s = (imgsum_t){ .again = 1 };     /* one wrong read isn't the image's fault: the whole of it once more */
+        r = reading(s, run, runs, rec, rd, &bytes);
+    }
+    return s->result = (uint8_t)r;
 }

@@ -28,7 +28,21 @@ stub_dwt_t stub_dwt;
 uint32_t HAL_GetTick(void) { return 77u; }
 static unsigned masks, n_checks, fails;
 static volatile unsigned masked;           /* volatile: a signal handler reads it */
-void stub_mask(int on) { masks += on != 0; masked = on != 0; }
+static volatile uint32_t cfsr;             /* the fault status itself (the stub's header says how it is written) */
+unsigned stub_settle(void)
+{
+    if (!(stub_scb.slot[0] & STUB_READ_MARK)) cfsr &= ~stub_scb.slot[0];
+    stub_scb.slot[0] = cfsr | STUB_READ_MARK;
+    return 0;
+}
+static uint8_t *bad_page;                  /* t_unreadable's: this page answers its next bad_left reads with a bus fault */
+static volatile unsigned bad_left;
+void stub_mask(int on)
+{
+    masks += on != 0; masked = on != 0;
+    (void)stub_settle();
+    if (!on && bad_left) mprotect(bad_page, 4096, PROT_NONE);
+}
 #define CHECK(c) do { n_checks++; if (!(c)) { fails++; printf("  FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 
 /* zlib's CRC-32, a bit at a time: not the code under test */
@@ -39,6 +53,15 @@ static uint32_t crc(uint32_t c, const uint8_t *p, size_t n)
     return ~c;
 }
 static imgsum_rec_t *rec(void) { return (imgsum_rec_t *)(void *)(flash1 + REC_AT); }
+static void lock(int on);
+static uint8_t *stale;                     /* a byte the cache holds wrong: right again once its line is dropped */
+static unsigned drops;
+void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t bytes)
+{   /* as CMSIS's: a line of 32 bytes at addr, addr + 32, ... */
+    drops++;
+    for (uintptr_t a = (uintptr_t)addr; bytes > 0; a += 32u, bytes -= 32)
+        if (stale && a / 32u == (uintptr_t)stale / 32u) { lock(0); *stale ^= 0x10u; stale = NULL; lock(1); }
+}
 static void lock(int on)
 {
     const int p = on ? PROT_READ : PROT_READ | PROT_WRITE;
@@ -64,15 +87,16 @@ static void put(void)
 static void start(void)
 {
     memset(&sum, 0, sizeof sum); memset((void *)pmr171_imgsum_diag, 0, sizeof pmr171_imgsum_diag);
-    memset(&stub_scb, 0, sizeof stub_scb); stub_flash.SR2 = 0; masks = 0;
+    memset(&stub_scb, 0, sizeof stub_scb); stub_flash.SR2 = 0; masks = drops = 0; cfsr = 0;
     lock(1);
 }
 #define TOTAL (LEN1 + LEN2 - 8u)
 #define PASSES ((TOTAL + PMR171_IMGSUM_PASS - 1u) / PMR171_IMGSUM_PASS)
+#define TWICE ((2u * TOTAL + PMR171_IMGSUM_PASS - 1u) / PMR171_IMGSUM_PASS)   /* the passes of two readings */
 /* the main loop: passes until the sum is known (0: it never was) */
 static unsigned loop(void)
 {
-    for (unsigned i = 1; i <= PASSES + 5u; i++) { Pmr171ImgSum_Step(); if (sum.result != IMGSUM_BUSY) return i; }
+    for (unsigned i = 1; i <= TWICE + 5u; i++) { Pmr171ImgSum_Step(); if (sum.result != IMGSUM_BUSY) return i; }
     return 0;
 }
 
@@ -94,7 +118,7 @@ static void t_right(void)
     CHECK(pmr171_imgsum_diag[0] == IMGSUM_OK && pmr171_imgsum_diag[1] == PASSES && pmr171_imgsum_diag[3] == 77u);
     const unsigned m = masks;
     Pmr171ImgSum_Step(); (void)Pmr171ImgSum_Finish();
-    CHECK(masks == m && pmr171_imgsum_diag[1] == PASSES);           /* read once a start */
+    CHECK(masks == m && pmr171_imgsum_diag[1] == PASSES && !drops);   /* read once a start, through the cache */
 }
 static void t_key_up_first(void)
 {
@@ -137,10 +161,10 @@ static void t_older_tail(void)     /* a file cut short over an older image: from
         const unsigned b = s < 7u ? 0u : s - 7u;
         memcpy(flash2 + b * SECTOR, old2 + b * SECTOR, sizeof old2 - b * SECTOR);
         start();
-        CHECK(loop() == PASSES && Pmr171ImgSum_Wrong() && Pmr171ImgSum_Finish() == 1);
+        CHECK(loop() == TWICE && Pmr171ImgSum_Wrong() && Pmr171ImgSum_Finish() == 1);
     }
     fill(5); put(); memset(flash2 + SECTOR, 0xFF, SECTOR); start(); /* a sector never written */
-    CHECK(loop() == PASSES && Pmr171ImgSum_Finish() == 1);
+    CHECK(loop() == TWICE && Pmr171ImgSum_Finish() == 1);
 }
 static void t_no_sum(void)
 {
@@ -157,9 +181,9 @@ static void t_store_busy(void)     /* bank 2 writing: nothing is read, and a key
     for (unsigned i = 0; i < 3u; i++)
     {
         start(); stub_flash.SR2 = busy[i]; Pmr171ImgSum_Step();
-        CHECK(Pmr171ImgSum_Finish() == 1 && !Pmr171ImgSum_Wrong() && masks == 0);
+        CHECK(Pmr171ImgSum_Finish() == PMR171_SUM_BUSY && !Pmr171ImgSum_Wrong() && masks == 0);
         stub_flash.SR2 = 0; Pmr171ImgSum_Step(); stub_flash.SR2 = busy[i];
-        CHECK(Pmr171ImgSum_Finish() == 1 && !Pmr171ImgSum_Wrong());
+        CHECK(Pmr171ImgSum_Finish() == PMR171_SUM_BUSY && !Pmr171ImgSum_Wrong());
         stub_flash.SR2 = 0;
         CHECK(Pmr171ImgSum_Finish() == 0 && sum.result == IMGSUM_OK);
     }
@@ -167,15 +191,31 @@ static void t_store_busy(void)     /* bank 2 writing: nothing is read, and a key
 
 /* A flash word the power cut's write left with two bad bits: a load of it is a bus fault, ignored only with BFHFNMIGN set.
  * The bytes it then gives are the right ones here, so only the fault status can tell. */
-static uint8_t *bad_page;
 static sigjmp_buf bad_jb;
 static void bad_read(int sig, siginfo_t *si, void *c)
 {
     (void)c;
     if ((uint8_t *)si->si_addr < bad_page || (uint8_t *)si->si_addr >= bad_page + 4096) { signal(sig, SIG_DFL); return; }
     if (!(stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk) || !masked) siglongjmp(bad_jb, 1);
-    stub_scb.CFSR |= 0x8200u;
+    cfsr |= 0x8200u;
+    bad_left--;
     mprotect(bad_page, 4096, PROT_READ);
+}
+/* One wrong reading: the image is read once more, whole, from the flash itself, before anything is said of it. */
+static void t_once_wrong(void)
+{
+    fill(9); put();
+    uint8_t *const at[6] = { flash1, (uint8_t *)&rec()->state, (uint8_t *)&rec()->sum, flash1 + REC_AT + 32u + 10u * 64u + 45u,   /* the third line a piece reaches */
+                             flash1 + 3u * SECTOR + 77u, flash2 + LEN2 - 1u };
+    for (unsigned i = 0; i < 12u; i++)
+    {
+        lock(0); stale = at[i / 2u]; *stale ^= 0x10u; start();
+        unsigned said = 0, n = 0;
+        if (i & 1u) said = Pmr171ImgSum_Finish() != 0;              /* a key-up waits for the second one too */
+        else while (sum.result == IMGSUM_BUSY && ++n < TWICE + 5u) { Pmr171ImgSum_Step(); said += (unsigned)Pmr171ImgSum_Wrong(); }
+        CHECK(sum.result == IMGSUM_OK && sum.again && !said && !stale);
+        if (stale) { lock(0); *stale ^= 0x10u; stale = NULL; }
+    }
 }
 static void t_unreadable(void)
 {
@@ -185,13 +225,21 @@ static void t_unreadable(void)
     sigaction(SIGSEGV, &sa, &was);
     for (unsigned i = 0; i < 3u; i++)
     {
-        start(); bad_page = pages[i]; mprotect(bad_page, 4096, PROT_NONE);
+        start(); bad_page = pages[i]; bad_left = 2; mprotect(bad_page, 4096, PROT_NONE);
+        cfsr = 0x02000000u;                                         /* another fault's bit: not this code's to clear */
         volatile int faulted = 0;
         if (sigsetjmp(bad_jb, 1)) faulted = 1; else (void)loop();
         mprotect(bad_page, 4096, PROT_READ);
         CHECK(!faulted && Pmr171ImgSum_Wrong() && Pmr171ImgSum_Finish() == 1 && !masked);
         CHECK(!(stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk));
+        CHECK(!bad_left && stub_settle() == 0 && cfsr == 0x02000000u);   /* the bus fault it ignored is not left for anyone to find */
+        start(); bad_left = 1; mprotect(bad_page, 4096, PROT_NONE); faulted = 0;    /* once only: the second reading is right */
+        if (sigsetjmp(bad_jb, 1)) faulted = 1; else (void)loop();
+        CHECK(!faulted && sum.again && sum.result == IMGSUM_OK && Pmr171ImgSum_Finish() == 0);
+        bad_left = 0; mprotect(bad_page, 4096, PROT_READ);
     }
+    start(); cfsr = 0x02008200u;           /* a bus fault from before, the start-up's RAM probe say: not this read's */
+    CHECK(loop() == PASSES && sum.result == IMGSUM_OK && !sum.again && cfsr == 0x02000000u);
     sigaction(SIGSEGV, &was, NULL);
 }
 
@@ -199,7 +247,7 @@ int main(void)
 {
     CHECK(crc(0, (const uint8_t *)"123456789", 9) == 0xCBF43926u);
     CHECK(!memcmp(&pmr171_image_sum, "OPMIMSUM", 8) && pmr171_image_sum.state == IMGSUM_NOT_PUT);   /* what image_sum.py looks for */
-    t_right(); t_key_up_first(); t_a_byte(); t_older_tail(); t_no_sum(); t_store_busy(); t_unreadable();
+    t_right(); t_key_up_first(); t_a_byte(); t_older_tail(); t_no_sum(); t_store_busy(); t_once_wrong(); t_unreadable();
     printf("imgsum: %u checks, %u failed\n", n_checks, fails);
     return fails != 0;
 }

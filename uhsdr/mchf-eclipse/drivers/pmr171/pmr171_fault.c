@@ -222,7 +222,8 @@ void Pmr171Fault_LoopRan(uint32_t ms)
 int Pmr171Fault_TxHeld(void)
 {
     /* the sum's rest is read here, before anything switches, when a key-up comes in the first moments of the main loop */
-    return image_cut || Pmr171ImgSum_Finish() ? PMR171_HELD_IMAGE : tx_held ? PMR171_HELD_RESCUE : 0;
+    const int s = image_cut ? PMR171_SUM_WRONG : Pmr171ImgSum_Finish();
+    return s == PMR171_SUM_WRONG ? PMR171_HELD_IMAGE : tx_held ? PMR171_HELD_RESCUE : s != 0 ? PMR171_HELD_BUSY : 0;
 }
 
 int Pmr171Fault_TxHeldShown(void)

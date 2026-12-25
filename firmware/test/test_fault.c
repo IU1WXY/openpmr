@@ -18,7 +18,8 @@ static volatile uint32_t *image_end_word;   /* the linker script's pmr171_image_
 static unsigned sum_steps, sum_finishes;     /* the image's sum (pmr171_imgsum_glue.c, test_imgsum's): asked how often */
 static int sum_wrong, sum_known;
 void Pmr171ImgSum_Step(void) { sum_steps++; }
-int Pmr171ImgSum_Finish(void) { sum_finishes++; sum_known = 1; return sum_wrong; }
+static int sum_busy;                         /* bank 2 writing: Finish can't tell */
+int Pmr171ImgSum_Finish(void) { sum_finishes++; if (sum_busy) return PMR171_SUM_BUSY; sum_known = 1; return sum_wrong; }
 int Pmr171ImgSum_Wrong(void) { return sum_known && sum_wrong; }
 
 stub_iwdg_t stub_iwdg;
@@ -612,7 +613,10 @@ static void t_image_sum(void)
     CHECK(Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE && Pmr171Fault_TxHeldShown() == PMR171_HELD_IMAGE);
     Pmr171Fault_LoopRan(4000u); Pmr171Fault_LoopRan(4000u + SC_RUN_MS); Pmr171Fault_LoopRan(4001u + SC_RUN_MS);
     CHECK(Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE && starts() == 0u);        /* a finished start doesn't end it, and is one */
-    sum_wrong = sum_known = 0;
+    sum_wrong = sum_known = 0; sum_busy = 1;                                   /* not known, and not to be read now: busy, for this key-up */
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_TxHeld() == PMR171_HELD_BUSY && Pmr171Fault_TxHeldShown() == 0);
+    image_end_word[0] = 0xFFFFFFFFu; CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE);   /* known bad: said */
+    image_end_word[0] = PMR171_IMAGE_LAST; sum_busy = 0; CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == 0);
     image_end_word[0] = 0xFFFFFFFFu; CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeldShown() == PMR171_HELD_IMAGE);
     image_end_word[0] = PMR171_IMAGE_LAST; CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == 0);
 }

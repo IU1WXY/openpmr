@@ -12,9 +12,15 @@ extern stub_flash_t stub_flash;
 #define FLASH_SR_QW   0x00000004u
 #define SCB_CFSR_BUSFAULTSR_Msk 0x0000FF00u
 #define SCB_CCR_BFHFNMIGN_Msk   0x00000100u
-typedef struct { volatile uint32_t CFSR, CCR; } stub_scb_t;
+/* CFSR's bits clear by writing 1. A plain word can't do that, so what is stored in slot is taken up at the next access or
+ * barrier: stub_settle gives each value read a mark in a bit the chip has no use for, and a word without it was written. */
+typedef struct { volatile uint32_t slot[1], CCR; } stub_scb_t;
 extern stub_scb_t stub_scb;
 #define SCB (&stub_scb)
+#define STUB_READ_MARK 0x80000000u
+unsigned stub_settle(void);     /* always 0 */
+#define CFSR slot[stub_settle()]
+void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t bytes);
 typedef struct { volatile uint32_t CYCCNT; } stub_dwt_t;
 extern stub_dwt_t stub_dwt;
 #define DWT (&stub_dwt)
@@ -22,6 +28,6 @@ uint32_t HAL_GetTick(void);
 void stub_mask(int on);
 #define __disable_fault_irq() stub_mask(1)
 #define __enable_fault_irq()  stub_mask(0)
-#define __DSB() ((void)0)
+#define __DSB() ((void)stub_settle())
 #define __ISB() ((void)0)
 #endif

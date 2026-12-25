@@ -29,11 +29,13 @@ void Pmr171Fault_StartsClear(void);
 /* PMR171_HELD_RESCUE: the rescue started the radio by itself, with nobody there: no key-up until this start has finished.
  * PMR171_HELD_IMAGE (join-6): the image's last word (pmr171_image_end, the linker script) isn't there, so a write of it
  * stopped part-way, by a USB stick: no key-up at all with this image. The same when the sum over the whole image is wrong
- * (pmr171_imgsum_glue.h): a file that was cut short leaves an older image's last word standing. 0: neither.
+ * (pmr171_imgsum_glue.h): a file that was cut short leaves an older image's last word standing.
+ * PMR171_HELD_BUSY: the sum isn't known yet and bank 2 is writing, so it can't be read now: this key-up alone is refused,
+ * as busy. 0: none of them.
  * TxHeld is the key-up check's: it reads what is left of the sum first (docs/reports/image-sum.md says how long that
  * takes), so no key-up goes out before the sum is known. TxHeldShown is the screen's: what is known so far, at once. */
 #define PMR171_IMAGE_LAST 0xDEADBEEFu
-enum { PMR171_HELD_RESCUE = 1, PMR171_HELD_IMAGE = 2 };
+enum { PMR171_HELD_RESCUE = 1, PMR171_HELD_IMAGE = 2, PMR171_HELD_BUSY = 3 };
 int Pmr171Fault_TxHeld(void);
 int Pmr171Fault_TxHeldShown(void);
 /* How the start before ended (DIAG section 0's last word): anything else, a fault, the watchdog, or the rescue in between. */

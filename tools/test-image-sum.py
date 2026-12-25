@@ -89,6 +89,42 @@ def text(path):
         return re.sub(r"/\*.*?\*/|//[^\n]*", "", f.read(), flags=re.S) if path.endswith((".c", ".h")) else f.read()
 
 
+# every image the Makefile makes: does it carry the sum? A new one in tools/build-uhsdr.sh fails here until it is listed
+CARRY = {"firmware-pmr171": True, "firmware-pmr171-rx": True, "firmware-pmr171-negtest": True, "firmware-pmr171-protect": True,
+         "firmware-pmr171-crash": True, "firmware-pmr171-unknown": True, "firmware-pmr171-devbias": True,
+         "firmware-pmr171-boot": False, "firmware": False, "bootloader": False}
+
+
+def every_target(mk):
+    """The Makefile, read by make with each target's own flags: is the sum put in, and is its record linked?"""
+    sh = text("tools/build-uhsdr.sh")
+    boot = re.search(r'^BOOTFLAGS="([^"]*)"', sh, re.M)[1]
+    jobs = {}
+    for target, flags, label in re.findall(r'\bone (bootloader|firmware) +"([^"]*)"(?: +(firmware-[\w-]+))?', sh):
+        flags = re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", flags.replace("$BOOTFLAGS", boot))
+        jobs[label or target] = ("H7", target, re.sub(r"\$\{\w+:\+[^}]*\}", "", flags))
+    usage = set(re.search(r"^case \$what in\n  ([\w|-]+)\) ;;", sh, re.M)[1].split("|")) - {"both"}
+    check("every target of build-uhsdr.sh is read here", set(jobs) == usage == set(CARRY), sorted(set(jobs) ^ usage | usage ^ set(CARRY)))
+    for chip in ("F4", "F7"):
+        for target in ("firmware", "bootloader"):
+            jobs["%s %s" % (chip, target)] = (chip, target, jobs[target][2])
+    check("one link puts the sum in, the firmware's", mk.count("$(IMAGE_SUM) $@") == 1)
+    env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
+    show = "show-image-sum: ; @echo 'put=[$(IMAGE_SUM)] record=[$(notdir $(filter %pmr171_imgsum_glue.c,$(SRC)))]'"
+    with_it, without = [], []
+    for name, (chip, target, flags) in jobs.items():
+        r = subprocess.run(["make", "-s", "-C", os.path.join(ROOT, "uhsdr/mchf-eclipse"), "--eval", show, "BUILDFOR=" + chip, "TRX_ID=i40h7",
+                            "TRX_NAME=OVI40H7", "CONFIGFLAGS=" + flags, "show-image-sum"], capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env)
+        m = re.search(r"^put=\[(.*)\] record=\[(.*)\]$", r.stdout, re.M)
+        want = CARRY.get(name, False)
+        check("make reads the Makefile for " + name, r.returncode == 0 and m, r.stderr[-300:])
+        if m and target == "firmware":
+            check("%s: the sum is%s put in" % (name, "" if want else " not"), bool(m[1]) == want, m[0])
+            check("%s: its record is%s linked" % (name, "" if want else " not"), bool(m[2]) == want, m[0])
+        (with_it if want else without).append(name)
+    print("the sum is in: %s\nnot in: %s" % (", ".join(with_it), ", ".join(without)))
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         p, img = summed(d, "new.elf", 1)
@@ -179,9 +215,12 @@ def main():
     names = set(re.findall(r"\bPmr171Fault_TxHeld\w*", text(drv + "pmr171_mainview_glue.c")))
     check("the screen never reads the sum's rest", names == {"Pmr171Fault_TxHeldShown"}, names)
     rm = text("uhsdr/mchf-eclipse/drivers/ui/radio_management.c")
-    check("the key-up check does", len(re.findall(r"else if \(Pmr171Fault_TxHeld\(\)\)", rm)) == 1 and "TxHeldShown" not in rm)
+    check("the key-up check does", len(re.findall(r"else if \(\(fault_held = Pmr171Fault_TxHeld\(\)\) != 0\)", rm)) == 1 and rm.count("Pmr171Fault_TxHeld") == 1)
     writes = r"HAL_FLASH|FLASH_Erase|FLASH_Program|Flash_Erase|Flash_Program|FLASH->(?!SR2\b)|KEYR|OPTCR"
     check("the sum's code never writes flash", not re.search(writes, text(drv + "pmr171_imgsum_glue.c") + text("firmware/imgsum/imgsum.c")))
+
+    check("the pieces' ends are held as addresses", re.search(r"typedef struct \{ uintptr_t lo, end; \} imgsum_run_t;", text("firmware/imgsum/imgsum.h")))
+    every_target(mk)
 
     print("image-sum: %d/%d passed" % (total - fails, total))
     return 1 if fails else 0

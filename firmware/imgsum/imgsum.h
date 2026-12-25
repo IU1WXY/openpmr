@@ -22,7 +22,7 @@ typedef struct {
     uint32_t state, sum;            /* in this order, last: the two words the sum leaves out */
 } imgsum_rec_t;
 
-typedef struct { const uint8_t *lo, *end; } imgsum_run_t;   /* both on a 4-byte address */
+typedef struct { uintptr_t lo, end; } imgsum_run_t;         /* addresses (32 bits on the radio), both on 4 bytes */
 
 enum { IMGSUM_BUSY = 0, IMGSUM_OK, IMGSUM_NONE, IMGSUM_WRONG };
 
@@ -32,11 +32,13 @@ typedef int (*imgsum_read_t)(uint32_t *to, const void *from, uint32_t bytes);
 
 typedef struct {
     uint32_t crc, want;
-    const uint8_t *at;              /* the next byte of run, NULL before its first */
+    uintptr_t at;                   /* the next byte of run, 0 before its first */
     uint8_t run, known, result;     /* all 0: not started */
+    uint8_t again;                  /* 1: the first reading was wrong, this is the second */
 } imgsum_t;
 
-/* Reads up to bytes more (a multiple of 4) and returns the result so far; once it isn't IMGSUM_BUSY, it stays. */
+/* Reads up to bytes more (a multiple of 4) and returns the result so far; once it isn't IMGSUM_BUSY, it stays. A
+ * wrong first reading is told to nobody: it starts over, whole, and only a second wrong one is IMGSUM_WRONG. */
 int imgsum_step(imgsum_t *s, const imgsum_run_t *run, unsigned runs, const imgsum_rec_t *rec, imgsum_read_t rd, uint32_t bytes);
 
 #endif

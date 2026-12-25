@@ -465,6 +465,8 @@ ifneq (,$(findstring -DPMR171_BOOT_TEST,$(CONFIGFLAGS)))
 	drivers/ui/lcd/ui_lcd_hy28_fonts.c
   INC_DIRS += -I$(ROOTLOC)/drivers/pmr171
 $(FIRMWARE).elf : LDFLAGS = ${LDFLAGS_H7} -T$(LINKERLOC)/arm-gcc-link_h7_pmr171_boot.ld
+# no sum record in it: its own sources and linker script
+IMAGE_SUM :=
 endif
 
 ifdef VERBOSE
