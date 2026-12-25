@@ -24,6 +24,8 @@ static void *wipe(void *p, int v, size_t n)
 #define memset wipe
 #include "test_digsend.c"
 #undef main
+#include "txcarrier.h"
+#include "txswitch.h"
 #include "freedv_api.h"
 #include "pmr171_fdv_cb.h"
 #undef I                          /* complex.h's, by way of the codec */
@@ -642,6 +644,58 @@ static void once(void)
     for (unsigned i = 0; i < wipes; i++) CHECK(wiped[i].n == 1, "a key-up clears one filter %u times", wiped[i].n);
 }
 
+/* #318: narrow FM on 10 m from the mic takes the IF path on the PMR-171, where the I and Q made here are what goes out.
+ * So the mic's own samples have to be in them: how far a 1 kHz tone into the mic swings them, Hz, read off the I and Q */
+static double mic_swing(uint8_t from, double mic_amp, double usb_amp)
+{
+    double re = 0, im = 0;
+    float last_i = 0, last_q = 0;
+    mode_to(3);
+    fm_wide = 0;
+    ts.tx_audio_source = from;
+    ads.fm_conf.tone_burst_active = false;
+    ads.fm_conf.subaudible_tone_gen_freq = 0;
+    key_up(-1, 0);
+    for (int b = 0; b < 600; b++) {
+        AudioSample_t mic[AUDIO_BLOCK_SIZE], side[AUDIO_BLOCK_SIZE];
+        IqSample_t dst[IQ_BLOCK_SIZE];
+        for (int j = 0; j < IQ_BLOCK_SIZE; j++) {
+            const double v = sin(2 * M_PI * (b * IQ_BLOCK_SIZE + j) / 48);
+            mic[j].l = mic[j].r = (int32_t)(mic_amp * v / 12.5 * 2147483000.0);
+            for (int ch = 0; ch < 2; ch++) audio_out_put_buffer((int16_t)(usb_amp * v * 32000));
+        }
+        TxProcessor_Run(mic, dst, side, IQ_BLOCK_SIZE, b < MUTE);
+        if (from != TX_AUDIO_DIG) out_buffer_tail = (uint16_t)((out_buffer_tail + 64) % USB_AUDIO_OUT_BUF_SIZE);
+        for (int j = 0; j < IQ_BLOCK_SIZE; j++) {
+            const float i = (float)dst[j].l, q = (float)dst[j].r;
+            if (b >= 300) {                 /* the last 200 ms: 200 whole turns of the tone */
+                const double hz = remainder(atan2(i, q) - atan2(last_i, last_q) - 2 * M_PI * AudioDriver_GetTranslateFreq() / 48000, 2 * M_PI) * 48000 / (2 * M_PI);
+                const double w = 2 * M_PI * (b * IQ_BLOCK_SIZE + j) / 48;
+                re += hz * cos(w); im += hz * sin(w);
+            }
+            last_i = i; last_q = q;
+        }
+    }
+    return 2 * hypot(re, im) / (300 * IQ_BLOCK_SIZE);
+}
+static void ten_metres(void)
+{
+    static const uint32_t dial[] = { 28000000u, 28500000u, 29600000u, 29699999u };
+    for (unsigned k = 0; k < 4; k++) {
+        const txc_in_t in = { .dial_hz = dial[k], .mode = TXC_FM, .fm_hi_hz = txsw_fm_hi_hz(TXSW_PMR171) };
+        CHECK(!txc_fm_hi(&in), "%u Hz: the mic's narrow FM by the BK4819, past the I and Q", (unsigned)dial[k]);
+    }
+    const txc_in_t six = { .dial_hz = 50000000u, .mode = TXC_FM, .fm_hi_hz = txsw_fm_hi_hz(TXSW_PMR171) };
+    CHECK(txc_fm_hi(&six), "6 m: the mic's narrow FM not by the BK4819");
+    tx_voice_ceiling = CEIL;
+    const double loud = mic_swing(TX_AUDIO_MIC, 1, 0), soft = mic_swing(TX_AUDIO_MIC, 0.1, 0), half = mic_swing(TX_AUDIO_MIC, 0.05, 0);
+    const double none = mic_swing(TX_AUDIO_MIC, 0, 1), usb = mic_swing(TX_AUDIO_DIG, 1, 0);
+    if (verbose) printf("narrow FM, 1 kHz into the mic: %.0f Hz loud, %.1f at a tenth, %.1f at a twentieth; a silent mic %.2f, USB sound %.2f\n", loud, soft, half, none, usb);
+    CHECK(loud > 1000 && loud < 2500, "a loud mic swings it %.0f Hz", loud);
+    CHECK(soft > 20 && fabs(soft / half - 2) < 0.1, "a quiet mic %.1f Hz, half of it %.1f", soft, half);
+    CHECK(none < 1 && usb < 1, "a silent mic with sound on USB %.2f Hz, a silent USB with sound in the mic %.2f", none, usb);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1 && strchr(argv[1], 'v');
@@ -652,6 +706,7 @@ int main(int argc, char **argv)
     ptt();
     rest();
     fm_keyup();
+    ten_metres();
     once();     /* after a real key-up: the Hilbert pair and FreeDV have their own state by now */
     start();
     if (argc > 1 && strchr(argv[1], 'r')) { printf("voicelim -r: %d checks, %d failed\n", checks, fails); return fails != 0; }
