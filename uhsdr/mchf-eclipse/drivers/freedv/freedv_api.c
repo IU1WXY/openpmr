@@ -171,6 +171,7 @@ struct freedv *freedv_open_advanced(int mode, struct freedv_advanced *adv) {
             }
             return NULL;
         }
+        memset(f->rx_bits, 0, nbit*sizeof(int));   /* pmr171: a receive that starts on a frame's second half decodes the first too */
         f->evenframe = 0;
         f->sz_error_pattern = fdmdv_error_pattern_size(f->fdmdv);
     }

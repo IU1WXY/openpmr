@@ -1952,6 +1952,21 @@ build/test_fdv700: test/test_fdv700.c $(wildcard test/fdv700_stub/*.h) $(F7D)/pm
 	$(CC) $(CFLAGS) $(F7D_DEF) -Itest/fdv700_stub -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DHANDLE_FN='"$(abspath build/f7d_handle.c)"' \
 	  test/test_fdv700.c build/f7d_fdv700.c $(F7D)/pmr171/pmr171_fdv_cb.c $(ARN) $(F7D_O) -Wl,--wrap=Pmr171FdvCb_Unpack -lm -o $@
 
+# fdvframe: the first frame of a FreeDV over, and of a receive after a mode change, is all speech or signal; the main
+# loop's FreeDV call and its handler cut out of the fork, on the fork's ring buffer; its own lines
+FFR_RB = $(F7D)/audio/rb.c
+FFR_T = $(if $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),build/test_fdvframe)
+test: run-fdvframe
+.PHONY: run-fdvframe
+run-fdvframe: $(FFR_T)
+	$(if $(FFR_T),timeout 120 ./build/test_fdvframe,@echo "fdvframe: skipped, no $(F7D)")
+build/test_fdvframe: test/test_fdvframe.c test/fdv700_stub/uhsdr_board.h $(F7D)/audio/freedv_uhsdr.c $(F7D)/ui/ui_driver.c $(FFR_RB) $(F7D)/pmr171/pmr171_fdv_cb.c \
+		$(wildcard $(F7D)/pmr171/pmr171_fdv*.h) $(F7D_O) | build
+	awk '/^void FreeDv_HandleFreeDv\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/freedv_uhsdr.c | sed 's/FreeDv_HandleFreeDv()/FreeDv_HandleFreeDv(void)/' > build/ffr_handle.c
+	awk '/^void UiDriver_TaskHandler_HighPrioTasks\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/ui/ui_driver.c | sed 's/HighPrioTasks()/HighPrioTasks(void)/' > build/ffr_site.c
+	$(CC) $(CFLAGS) $(F7D_DEF) -Itest/fdv700_stub -I$(dir $(FFR_RB)) -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DHANDLE_FN='"$(abspath build/ffr_handle.c)"' -DSITE_FN='"$(abspath build/ffr_site.c)"' \
+	  test/test_fdvframe.c $(FFR_RB) $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) -Wl,--wrap=malloc -lm -o $@
+
 # voicelim: voice peaks held to tx_voice_ceiling without splatter (voice-limiter); test_digsend's stubs and cuts, with
 # FreeDV 700D's own codec beside; its own lines
 VLIM_T = $(if $(wildcard $(DSND_TX)),build/test_voicelim)
