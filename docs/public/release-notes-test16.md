@@ -1,6 +1,6 @@
 # OpenPMR 1.0-beta1-test.16
 
-Open firmware for the Guohetec PMR-171, with a companion app that controls and updates the radio over its USB-C cable (Linux, and Windows to try). This is a test build. These notes list what changed since test.15. [CHANGELOG.md](../../CHANGELOG.md) has the longer list, and [the manual](../manual/README.md) explains the screens and settings.
+Open firmware for the Guohetec PMR-171, with a companion app (Linux, and Windows to try). This is a test build. These notes list what changed since test.15. [CHANGELOG.md](../../CHANGELOG.md) has the longer list, and [the manual](../manual/README.md) explains the screens and settings.
 
 Much of this has been tested on a computer only. It runs on the PMR-171 only.
 
@@ -15,7 +15,7 @@ Much of this has been tested on a computer only. It runs on the PMR-171 only.
 - If you filled in a power table for 10 m, measure those points again. <!-- TX -->
 - This build doesn't transmit on 10 m or 6 m until you turn on Settings › Transmit › 10 m and 6 m TX. The radio can send weaker signals away from your frequency there, so turn it on only for a dummy load or tests. <!-- TX -->
 - TX lock is on if your radio has no TX lock setting saved. Hold PA to turn it off or on. <!-- TX -->
-- Coming from test.11 or test.12? Also read "Read this before you update" in [the test.13 notes](release-notes-test13.md).
+- From test.11 or test.12, read [the test.13 notes](release-notes-test13.md) too.
 
 Before your first key-up, set a low power and use a band your antenna is matched on. <!-- TX -->
 
@@ -27,7 +27,7 @@ Before your first key-up, set a low power and use a band your antenna is matched
 - **WSPR beacons** sent by the radio itself, at 0.2 to 5 W, for 1 to 24 hours, from the WSPR page's MENU or the app. It needs your call sign, grid and a set clock. PTT, any key or the dial ends it. <!-- TX -->
 - **Feld Hell.** Pick it from the modes list, then send text from the app, a program or a stored A-CALL. <!-- TX -->
 - **Channel lists by region:** 1,601 channels in 62 lists, built in. Hold BAND for the lists, and hold ◀ or ▶ to scan one. The app's Channels by region copies the ones you tick into empty places.
-- **Going back keeps your settings and channels,** to test.15 or test.14, with a few transmit settings on their safe choice (below). <!-- TX -->
+- **Going back keeps your settings and channels,** to test.15 or test.14 ([below](#going-back)). <!-- TX -->
 - **Narrow FM on 10 m follows the power you set,** from the microphone too. Up to test.15 your voice went out at about 15 W or more at any step there. Measured by Aram. <!-- TX -->
 
 ## Other changes
@@ -46,12 +46,10 @@ Before your first key-up, set a low power and use a band your antenna is matched
 ### Channels, the app and the stock firmware
 
 - "Load channel sets" is now "Clear channel sets". It takes out the sets earlier versions put in 801 to 1000, and leaves any you changed.
-- A radio switched off on a channel starts on that channel again.
 - A channel lost on its way to the app is asked for again, so it no longer goes missing from a backup.
 - "100 % means 20 W", off by default, makes a program's 0 to 100 % mean 0.2 W for each percent. <!-- TX -->
-- The app's scope shows stations at their true frequency.
 - 4 m is in the BAND list in ITU Region 1. The Filters and Regional ranges don't transmit there. <!-- TX -->
-- The app and `pmr171 fw update` can put Guohetec's V3.7.2, V3.7.6 or V3.7.7 back over the cable, from your own copy of the file. The radio asks on its own screen first.
+- The app and `pmr171 fw update` can put the stock firmware back over the cable ([below](#going-back)).
 
 ## Tried on a radio
 
@@ -116,7 +114,7 @@ To test.15 or test.14, save a backup in the app first. These come back on their 
 
 To test.13 or older, read [the steps in the test.14 notes](release-notes-test14.md#if-you-go-back-to-an-older-build) first: a TX lock you set since is gone, and a key you cleared since is back. <!-- TX -->
 
-To the stock firmware, install your stock file from a stick, or use "Go back to the stock firmware" in the app, which hasn't been tried on a radio yet. Take the version your radio came with. OpenPMR's channels, settings and keys stay on the radio, unless you tick the app's box that erases them. [The install notes](../install.md#going-back-to-stock) have the details.
+To the stock firmware, install your stock file from a stick. The app and `pmr171 fw update` can also do it over the cable, with V3.7.2, V3.7.6 or V3.7.7; the radio asks on its own screen first. That hasn't been tried on a radio yet. Take the version your radio came with. OpenPMR's channels, settings and keys stay on the radio unless you choose to erase them ([install notes](../install.md#going-back-to-stock)).
 
 ## Report a problem
 
@@ -128,7 +126,7 @@ Send a photo of the screen, what you did and what happened, the firmware name fr
 
 ## Thanks
 
-- Aram ([@aramder](https://github.com/aramder)): the [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/), the bench measurements on a second radio and the code reviews. In this build Aram's measurements found the 10 m narrow FM power and the signals on 10, 12 and 17 m.
+- Aram ([@aramder](https://github.com/aramder)): the [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/), the bench measurements and the code reviews.
 - [@IU1WXY](https://github.com/IU1WXY): tracing the stock firmware, and in this build notes on its CAT commands.
 
 GPLv3 or later ([LICENSE](../../LICENSE)). The firmware's source is in this repository under `uhsdr/`.
