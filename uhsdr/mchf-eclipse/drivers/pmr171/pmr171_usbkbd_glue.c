@@ -384,6 +384,10 @@ const char *Pmr171UsbKbd_Poll(void)
     {
         uint8_t fresh[UKB_KEYS];
         unsigned n = ukb_report(&ukb, k->keys, fresh, now);
+        if (ukb.esc)   /* b11-fix: ESC in the first report since the keyboard went in stops a send, and does nothing else */
+        {
+            stop_any();
+        }
         /* Several keys can go down in one report, whose order says nothing of which came first. So a stop counts first, and
          * then nothing else in that report is done: a letter or a TAB beside it would wait for the next over, or start it */
         uint32_t kinds = 0;
