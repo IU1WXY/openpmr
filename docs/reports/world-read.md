@@ -12,7 +12,7 @@ Branch `world-read`, from `batch-12d` (f97a3a389). Job 3 of the design. The list
 ## After a restart
 - Coming back needs no address. Three settings hold what the channel is: ids 1016 and 1017 its frequency (low half, high half), 1018 its mode in bits 0-2 and, in bits 3-15, a check of its list's name and areas, number, place, name, second frequency and tone. All 0: none.
 - At the start the row is looked up by those. Found: channel mode on it. Not found, since a list changed or was renamed: its frequency and mode, with no channel shown.
-- In both, the user's own VFO stays the one that is saved. A/B brings it back, and a move of the dial takes over, as on any channel. In the second case the fallback has no split and no tone, and TX is on that one frequency.
+- In both, the user's own VFO stays the one that is saved. A/B puts the VFO's own frequency back and then swaps to the other VFO, as on any channel (`ab_on_channel`), and a move of the dial takes over. In the second case the fallback has no split and no tone, and TX is on that one frequency.
 - This differs from the user's own channels: after a restart from one of those the radio is on the VFO, as before.
 - The store has 4 ids left (1019-1022).
 
