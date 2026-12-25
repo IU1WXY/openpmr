@@ -540,6 +540,8 @@ static void refused_held(void)
                 ms(LIMIT() + 60);
                 CHECK(ts.txrx_mode == TRX_MODE_RX, "the next over goes on");
             }
+    NAME("one pass takes the refusal"); rest(); key(APP, true); ms(300); refuse(R_BAND); RadioManagement_HandlePttOnOff();
+    CHECK(ts.txrx_mode == TRX_MODE_RX && !ts.tx_stop_req && tx_offs == 0, "a stop still waits in receive");
     /* asked for again before the handler has run: the refusal still ends TX first, and the key-up goes through its checks */
     NAME("a program's PTT on right after the refusal"); rest(); key(CAT, true); ms(300); refuse(R_BAND); key(CAT, true); ms(1);
     CHECK(unkeys == 1, "the refusal cancelled"); ms(30); CHECK(keyups == 2, "%d key-ups", keyups);
