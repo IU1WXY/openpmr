@@ -7528,6 +7528,13 @@ static void UiAction_ChangeDemodModeToAlternativeMode()
 
 void UiAction_ChangePowerLevel()
 {
+#ifdef PMR171_BOARD
+    if (Pmr171UiKeys_PowerKey())   // watts-screen: in watts, by the knob's stops
+    {
+        UiDriver_DisplayPowerLevel();
+        return;
+    }
+#endif
     uint8_t pl = ts.power_level;
     uint8_t first = 0;
 #ifdef PMR171_BOARD
@@ -7548,6 +7555,9 @@ void UiAction_ChangePowerLevel()
     Pmr171EepromCal_StepForm();   // watts-power: a step set last wins over watts
 #endif
 	UiDriver_HandlePowerLevelChange(ts.band_effective, pl);
+#ifdef PMR171_BOARD
+    Pmr171UiKeys_PowerNote();
+#endif
 
 }
 

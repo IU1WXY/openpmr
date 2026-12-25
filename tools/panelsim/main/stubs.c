@@ -416,6 +416,8 @@ _Bool Pmr171Expander_ModelAsk(void) { return sim_ma && pmr171_model_ask == 0; }
 volatile uint8_t pmr171_eepromcal_result = 0x02;   /* PMR171_EEPROMCAL_ALREADY: the start-up view's EEPROM row says ok */
 int Pmr171EepromCal_Loaded(void) { return pmr171_eepromcal_result == 0x01 || pmr171_eepromcal_result == 0x02; }   /* as pmr171_eepromcal_glue.c */
 #include "txswitch.h"
+#include "pmr171_tuner_glue.h"
+#include "pmr171_eepromcal_glue.h"   /* watts-screen: the real prototypes, and wattset's words */
 volatile uint8_t pmr171_txcal_status = 0u;   /* EEPROMCAL_OK: this boot's drive read passed (legacy-startup-fix) */
 txsw_cal_t pmr171_txcal = { .ok = 1u };      /* so the start-up view's TX calibration row says ok */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* hf-power: no board here, UHSDR's factor */
@@ -433,8 +435,8 @@ uint8_t Pmr171EepromCal_StepStock(void) { return 25u; }
 const char *Pmr171EepromCal_PwrWNote(uint32_t hz) { (void)hz; return NULL; }   /* fix-66-8: no board here, no note */
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n) { (void)dw; (void)buf; (void)n; return NULL; }   /* pwr-hold-20: taken */
 extern uint16_t pmr171_pwr_w;
-const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n) { (void)buf; (void)n; pmr171_pwr_w = dw; return NULL; }   /* watts-power: taken */
-void Pmr171EepromCal_StepForm(void) { pmr171_pwr_w = 0; }
+const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n) { (void)buf; (void)n; pmr171_pwr_w = dw; pmr171_low_power = 1u; return NULL; }   /* watts-power: taken */
+void Pmr171EepromCal_StepForm(void) { pmr171_pwr_w = 0; pmr171_low_power = 1u; }   /* watts-power: a step set by hand; watts-screen: keyed as set */
 void Pmr171EepromCal_PwrStoreRead(void) { }
 /* watts-power-3: no drive here: the level alone, and no channel in watts */
 const char *Pmr171EepromCal_RemotePwrW(uint16_t dw) { pmr171_pwr_w = dw; return NULL; }
@@ -447,6 +449,46 @@ uint8_t Pmr171EepromCal_ChanByte(uint16_t dw, uint8_t *level) { (void) dw; *leve
 uint16_t Pmr171EepromCal_ChanDw(uint8_t byte) { (void) byte; return 0; }
 int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store) { (void)hz; (void)store; return level > ts.power_level; }
 int Pmr171EepromCal_PwrWBuilt(uint32_t hz) { (void)hz; return 0; }
+/* watts-screen: no board here, so power is in steps, till a scene sets sim_watts: then a figure set is shown as set and a
+ * step as about a fifth of it in watts, made up for the picture, and the knob has the real stops. sim_most_dw: the most the
+ * band gives; sim_no_watts: why it has none */
+int sim_watts;
+uint16_t sim_most_dw;
+const char *sim_no_watts;
+int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
+/* watts-screen: the tuner glue asks these: no drive table, no key held, and the SWR trip acts from 0.9 W, as on the measured radio */
+uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0; }
+uint32_t Pmr171TxProtect_DriveMs(void) { return 0; }
+int Pmr171Keys_TuneHeld(void) { return 0; }
+uint16_t Pmr171Meters_TripFloorDw(uint32_t hz) { (void)hz; return 9u; }
+uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most) 
+{
+    (void)hz;
+    *most = sim_watts && sim_most_dw != 0u && pmr171_pwr_w > sim_most_dw;
+    return !sim_watts ? 0u : *most ? sim_most_dw : pmr171_pwr_w ? pmr171_pwr_w : (uint16_t)(RadioManagement_PowerStepSet() * 2u);
+}
+int Pmr171EepromCal_ByWatts(uint32_t hz) { (void)hz; return sim_watts && !pmr171_pwr_by; }
+const char *Pmr171EepromCal_NoWatts(uint32_t hz) { (void)hz; return sim_no_watts; }
+uint16_t Pmr171EepromCal_PwrNext(int dir) { uint8_t m; return wattset_stop(Pmr171EepromCal_KeyedDw(0, &m), dir); }
+uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t kind, uint8_t step) { (void)hz; (void)kind; return sim_watts ? (uint16_t)(step * 2u) : 0u; }
+wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked)
+{
+    uint8_t m;
+    *asked = 0;
+    *dw = Pmr171EepromCal_KeyedDw(hz, &m);
+    return *dw == 0u || (pmr171_pwr_w == 0u && pmr171_pwr_by) ? WATTSET_SHOW_STEP : m ? WATTSET_SHOW_MOST : pmr171_pwr_w ? WATTSET_SHOW_SET : WATTSET_SHOW_ABOUT;
+}
+const char *Pmr171EepromCal_PwrText(char *out, size_t n)
+{
+    uint16_t dw, asked;
+    const wattset_show_t k = Pmr171EepromCal_PwrShow(0, &dw, &asked);
+    return k == WATTSET_SHOW_STEP ? NULL : wattset_text(k, dw, asked, out, (unsigned)n);
+}
+uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, int delta, uint8_t *under)
+{ (void)hz; (void)kind; (void)watts; (void)step; (void)delta; (void)under; return 0xFFu; }
+const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, char *out, size_t n)
+{ (void)hz; (void)kind; (void)watts; (void)step; (void)out; (void)n; return NULL; }
+uint8_t Pmr171EepromCal_FreshW(uint16_t dw) { (void)dw; return 0; }
 int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }   /* tuner-floor: power in steps here */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor) { (void)hz; (void)floor; return 0; }
 uint16_t Pmr171EepromCal_PwrWTune(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0; }

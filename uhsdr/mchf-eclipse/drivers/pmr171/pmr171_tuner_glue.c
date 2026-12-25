@@ -568,17 +568,29 @@ static uint8_t floor_at(uint32_t hz, uint8_t watt_w)
 static uint8_t floor_on(uint32_t hz) { return pmr171_low_power || Pmr171EepromCal_PwrWBuilt(hz) ? 0u : floor_at(hz, pmr171_watt_w); }   /* watts-power: watts by the built-in table are keyed as set */
 
 uint8_t Pmr171Tuner_PowerFloor(void) { return floor_on(RadioManagement_GetTXDialFrequency()); }
-/* watts-screen: the step the tuner's own tune is held up to by a filled power table, whatever power is set; 0 none */
-uint8_t Pmr171Tuner_TuneFloor(uint32_t hz) { return floor_at(hz, pmr171_watt_w); }
+/* watts-screen: the step the tuner's own tune is held up to by a filled power table, whatever power is set; 0 none. On
+ * either power range, as it is in steps: the table's own watts at that step are checked against the Watt protection */
+uint8_t Pmr171Tuner_TuneFloor(uint32_t hz)
+{
+    return pmr171_txcal.ok ? tun_floor_step(tn.lay, pmr171_board.a, tn.lay != NULL ? tn.lay->floor_range : 0xFFu, pmr171_watt_w, hz) : 0u;
+}
+
+void Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tune_dw)
+{
+    const uint16_t part = ts.dmod_mode == DEMOD_AM ? 4u : 1u;   /* the meters see AM's carrier, a quarter of the peak set */
+    *trip_dw = (uint16_t)(Pmr171Meters_TripFloorDw(hz) * part);
+    *tune_dw = (uint16_t)(tun_read_dw(tn.lay, hz) * part);
+}
 
 /* watts-screen: said when the power is set: too low for the SWR trip or an auto tune, by what a key-up here would give */
 const char *Pmr171Tuner_PowerNote(void)
 {
     static char t[40];
     uint8_t most;
+    uint16_t trip, tune;
     const uint32_t hz = RadioManagement_GetTXDialFrequency();
-    return tun_power_note(Pmr171EepromCal_KeyedDw(hz, &most), ts.dmod_mode == DEMOD_AM ? 4u : 1u,
-                          Pmr171Meters_TripFloorDw(hz), tun_read_dw(tn.lay, hz), t, sizeof t);
+    Pmr171Tuner_PowerLimits(hz, &trip, &tune);
+    return tun_power_note(Pmr171EepromCal_KeyedDw(hz, &most), 1u, trip, tune, t, sizeof t);
 }
 
 /* tuner-floor: said once a band (its bit, tun_band) since the start when the floor raises the power; NULL nothing to say */
@@ -1487,5 +1499,6 @@ uint8_t     pmr171_low_power;   /* kept for the settings store and the Low power
 uint8_t     Pmr171Tuner_PowerFloor(void) { return 0; }
 uint8_t     Pmr171Tuner_TuneFloor(uint32_t hz) { (void)hz; return 0; }
 const char *Pmr171Tuner_PowerNote(void) { return NULL; }
+void        Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tune_dw) { (void)hz; *trip_dw = 0; *tune_dw = 0; }
 
 #endif

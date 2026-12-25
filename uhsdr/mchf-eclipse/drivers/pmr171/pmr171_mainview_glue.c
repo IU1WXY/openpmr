@@ -345,11 +345,14 @@ void Pmr171MainView_Refresh(void)
             | (ts.filters_p ? (FilterInfo[ts.filters_p->id].width & 0xFFFFu) : 0);
     char pw[24];
     const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2) */
-    strip_add(&it, unm ? mv_fmt_unmeasured(unm, pw)
+    char pt[20];
+    const bool watts = !unm && Pmr171UiKeys_PwrText(pt, sizeof pt) != NULL;   /* watts-screen: "PA 5W", "PA 15W MAX", "PA ~3W", "PA 5W (10)", "PA 5W, no TX" */
+    if (watts) snprintf(pw, sizeof pw, "PA %s", pt);
+    strip_add(&it, watts ? pw : unm ? mv_fmt_unmeasured(unm, pw)
         : RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */
         ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), RadioManagement_PowerStep(), RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), pw)
         : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw),
-        mv_pstep_red(unm ? unm : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim));   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
+        mv_pstep_red(unm ? unm : watts && pmr171_pwr_w != 0u ? 0u : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim));   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
     strip_add(&it, lock[0] ? crx : "", C(dim));    /* the last receive, last: it drops first when the strip is full */
     bool moved = it.n != strip_last.n;
     for (unsigned i = 0; !moved && i < it.n; i++) { moved = it.x[i] != strip_last.x[i] || (it.x[i] != STRIP_NONE && it.w[i] < strip_last.w[i]); }

@@ -57,6 +57,8 @@ void Pmr171UiKeys_UncoverClear(uint16_t x, uint16_t w);   /* the same after a cl
 int Pmr171UiKeys_Uncovering(void);       /* a staged uncover not yet done (int: ui_spectrum.c declares it so) */
 /* The key line: a message, or NULL and the pairs. */
 void Pmr171UiKeys_Stays(uint32_t hz);   /* fix-359-2: the note that a picked mode keeps the dial */
+void Pmr171UiKeys_PowerNote(void);   /* watts-screen: the power just set is under the SWR trip's or an auto tune's limit */
+int Pmr171UiKeys_PowerKey(void);     /* watts-screen: the POWER key in watts; 0 in steps, nothing done */
 const char* Pmr171UiKeys_Message(void);
 /* fix-364c: with a panel open, s (copied; a line break read as a space) is its note, on the key hints' line for 5 s or till
  * the next key: true. No panel: false, the caller shows it. */
@@ -88,6 +90,7 @@ bool Pmr171UiKeys_Queued(void);   /* review-fixes-2: a key or turn waits for Pmr
 int32_t Pmr171UiKeys_XitHz(void);                    /* dead-keys: R/X's XIT in Hz, 0 unless picked */
 void Pmr171UiKeys_RxText(char* buf, size_t n);        /* dead-keys: "RIT +120", "XIT -200" or "" */
 void Pmr171UiKeys_SetXit(int16_t steps);              /* cat-fill: CAT's XIT, 20 Hz steps */
+const char* Pmr171UiKeys_PwrText(char* t, size_t n);  /* watts-screen: the power's words, the same on every screen; NULL in steps */
 void Pmr171UiKeys_SetRit(int16_t steps);              /* dead-keys: CAT's RIT, 20 Hz steps */
 
 #endif

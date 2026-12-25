@@ -761,8 +761,9 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define PMR171_JS8_INFO_IDS                         15
 #define EEPROM_PMR171_SPUR_TX                       1012    // PMR-171 spur-guard: 1 allows TX on 10 m and 6 m, 0 (the default) not
 #define EEPROM_PMR171_TUNE_HOLD                     1013    // PMR-171 tune-outside: "Hold TUNE", 0 the radio's own tuner (the default), 1 a carrier for an outside one
+#define EEPROM_PMR171_PWR_BY                        1015    // PMR-171 watts-screen: "Power set by", 0 watts (the default), 1 steps
 #define EEPROM_PMR171_PWR_PCT                       1014    // PMR-171 watts-power: "100 % means 20 W", 1: a program's 0-100 % is 0.2 W each; 0 (the default): the stock's step
-#define EEPROM_FIRST_UNUSED                         1015		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_FIRST_UNUSED                         1016		// change this if new value ids are introduced, must be correct at any time
 /* store-id-check (from #107's fix-107-2): the highest PMR-171 ids stay below EEPROM_FIRST_UNUSED; MAX_VAR_ADDR is the one below it,
  * and an id past it fails nothing else at build time. The power table, the tuner memory's SWR ids and the sideband ids are checked
  * where they are used; a clash between two ids is caught by tools/check-store-ids.py (make test, run-storeids). */
@@ -770,7 +771,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
     || EEPROM_PMR171_TUNER_SEARCH >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PA_TEMP_LIMIT >= EEPROM_FIRST_UNUSED \
     || EEPROM_PMR171_TUNER_MEM >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_LOW_POWER >= EEPROM_FIRST_UNUSED \
     || EEPROM_PMR171_SPUR_TX >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_TUNE_HOLD >= EEPROM_FIRST_UNUSED \
-    || EEPROM_PMR171_PWR_PCT >= EEPROM_FIRST_UNUSED
+    || EEPROM_PMR171_PWR_PCT >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PWR_BY >= EEPROM_FIRST_UNUSED
 #error "a PMR-171 store id at or above EEPROM_FIRST_UNUSED"
 #endif
 #if EEPROM_PMR171_METER_SCALE >= EEPROM_PMR171_TUNER_SWR && EEPROM_PMR171_METER_SCALE < EEPROM_PMR171_TUNER_SWR + 24

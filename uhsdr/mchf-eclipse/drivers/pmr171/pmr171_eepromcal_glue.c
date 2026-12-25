@@ -318,6 +318,94 @@ int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
     return tx_factor(hz, step, cap, pf, &pmr171_pwr_last, &pmr171_pwr_last_set);
 }
 
+/* watts-screen: wattset's input for hz with dw as this build's figure; 0: hz has no watts on this board */
+static int watts_in(uint32_t hz, pwrtab_kind_t kind, uint16_t dw, wattset_in_t *in)
+{
+    const int known = rfp_board_known(&pmr171_board);
+    const uint8_t mid = known ? pmr171_board.model : pmr171_rfpath_model;
+    const txsw_row_t *r = txsw_row(mid, TXSW_ANY_VARIANT);
+    const pwrtab_model_t *m = pwrtab_model(mid, pmr171_board.a);
+    uint8_t other;
+    if (!pmr171_txcal.ok || m == NULL || m->store_first != EEPROM_PMR171_PWRTAB
+            || eepromcal_hfp_path(known, pmr171_board.model, pmr171_rfpath_model, r != NULL && txsw_band(r, hz) == TXSW_HF) <= 0)
+        return 0;
+    const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
+    *in = wset_in(mid, bi, other, kind);
+    in->set_dw = dw;
+    in->built = 1u;
+    in->step = 1u;
+    return !wattset_on_step(in);
+}
+
+const char *Pmr171EepromCal_NoWatts(uint32_t hz)
+{
+    wattset_in_t in;
+    return !pmr171_txcal.ok ? "calibration not read" : watts_in(hz, PWRTAB_K_CW, WATTSET_MAX_DW, &in) ? NULL : "not measured";
+}
+
+int Pmr171EepromCal_ByWatts(uint32_t hz)
+{
+    return !pmr171_pwr_by && RadioManagement_PowerStepSet() != 0u && Pmr171EepromCal_NoWatts(hz) == NULL;
+}
+
+uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t kind, uint8_t step)
+{
+    wattset_in_t in;
+    return step == 0u || !watts_in(hz, kind, WATTSET_MAX_DW, &in) ? 0u
+         : wattset_on_table(&in) ? wattset_pos_dw(&in, step) : Pmr171EepromCal_StepDw(hz, step);
+}
+
+static int stop_taken(uint32_t hz, int fm, uint16_t dw)
+{
+    return !wattset_stray(hz, dw) && !wattset_fm10_refused(fm, hz, dw);
+}
+
+uint16_t Pmr171EepromCal_PwrNext(int dir)
+{
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
+    uint16_t got = 0, refused = 0, dw;
+    wattset_in_t in;
+    if (!watts_in(hz, tx_kind(), WATTSET_MAX_DW, &in))
+        return 0u;
+    in.set_dw = Pmr171EepromCal_PwrWOn(hz) ? pmr171_pwr_w : 0u;
+    in.built = pmr171_pwr_built;
+    in.step = RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());
+    for (int n = dir < 0 ? -dir : dir; n > 0 && (dw = wattset_next(&in, dir)) != 0u;)
+    {
+        in.set_dw = dw;
+        in.built = 1u;
+        if (stop_taken(hz, ts.dmod_mode == DEMOD_FM, dw)) { got = dw; n--; }
+        else if (refused == 0u && !wattset_stray(hz, dw)) refused = dw;
+    }
+    return got != 0u ? got : refused;
+}
+
+wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked)
+{
+    uint8_t most;
+    *asked = 0;
+    *dw = Pmr171EepromCal_KeyedDw(hz, &most);
+    const int own = RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT;
+    const int w = !own && Pmr171EepromCal_PwrWOn(hz);
+    if (*dw == 0u || (!w && pmr171_pwr_by))
+        return WATTSET_SHOW_STEP;
+    if (!w)
+        return WATTSET_SHOW_ABOUT;
+    const uint16_t held = Pmr171EepromCal_StepWatts(hz, tx_kind(), RadioManagement_PowerCap());
+    if (held == 0u || held >= *dw)
+        return most ? WATTSET_SHOW_MOST : WATTSET_SHOW_SET;
+    *asked = *dw;
+    *dw = held;
+    return WATTSET_SHOW_SET;
+}
+
+const char *Pmr171EepromCal_PwrText(char *out, size_t n)
+{
+    uint16_t dw, asked;
+    const wattset_show_t k = Pmr171EepromCal_PwrShow(RadioManagement_GetTXDialFrequency(), &dw, &asked);
+    return k == WATTSET_SHOW_STEP ? NULL : wattset_text(k, dw, asked, out, n);
+}
+
 /* fix-66-8: the figure power in watts runs on at hz, 0 for the steps: V/UHF, other models, a band with top 0 */
 static uint16_t pwr_set_at(uint32_t hz)
 {
@@ -391,6 +479,52 @@ static uint8_t step_under(uint16_t dw, int any)
         return 0u;
     return wattset_step_under(pmr171_board.model, pmr171_board.a, any || !pmr171_txcal.ok ? 0xFFu : pmr171_txcal.range, &pmr171_hfp,
                               (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, dw);
+}
+
+uint8_t Pmr171EepromCal_FreshW(uint16_t dw)
+{
+    const uint8_t under = step_under(dw, 0);
+    if (under != 0u)
+        pwr_form(dw, 1);
+    return under;
+}
+
+uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, int delta, uint8_t *under)
+{
+    wattset_in_t in;
+    if (pmr171_pwr_by || !watts_in(hz, kind, WATTSET_MAX_DW, &in) || step_under(10u, 1) == 0u)
+        return 0xFFu;
+    const uint16_t hold = pwrtab_hold_dw(pwrtab_model(in.model, in.variant), PWRTAB_CURRENT_READ);
+    const uint16_t lim = in.limit_dw != 0u && (hold == 0u || in.limit_dw < hold) ? in.limit_dw : hold != 0u ? hold : WATTSET_MAX_DW;
+    const uint16_t low = wattset_on_table(&in) ? 1u : 10u;
+    uint16_t dw = watts != 0u ? wattset_chan_dw(watts) : Pmr171EepromCal_StepWatts(hz, kind, step);
+    for (int n = delta < 0 ? -delta : delta; n > 0; n--)
+    {   /* past either end, as the VFO, and round again */
+        dw = dw == 0u && delta < 0 ? WATTSET_MAX_DW + 1u : dw;
+        do dw = wattset_stop(dw, delta);
+        while (dw != 0u && (dw > lim || dw < low || !stop_taken(hz, kind == PWRTAB_K_FM, dw)));
+    }
+    *under = dw != 0u ? step_under(dw, 1) : 0u;
+    return *under != 0u ? wattset_chan_byte(dw) : 0u;
+}
+
+const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, char *out, size_t n)
+{
+    wattset_in_t in;
+    pwrtab_drive_t d;
+    float f;
+    uint16_t dw = wattset_chan_dw(watts);
+    if (dw == 0u)
+    {
+        dw = pmr171_pwr_by ? 0u : Pmr171EepromCal_StepWatts(hz, kind, step);
+        return dw != 0u ? wattset_text(WATTSET_SHOW_ABOUT, dw, 0, out, n) : NULL;
+    }
+    if (!watts_in(hz, kind, dw, &in))
+        return NULL;                    /* keyed at its step there */
+    memset(&d, 0, sizeof d);
+    if (wattset_tx_factor(&in, &f, &d) && d.st == PWRTAB_MAX && d.top_dw != 0u && d.top_dw < dw)
+        return wattset_text(WATTSET_SHOW_MOST, d.top_dw, 0, out, n);
+    return wattset_text(WATTSET_SHOW_SET, dw, 0, out, n);
 }
 
 /* Why dw can't be set now, NULL when it can; *under: the step that goes beside it */

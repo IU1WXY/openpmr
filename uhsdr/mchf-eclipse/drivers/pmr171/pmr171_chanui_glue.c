@@ -30,6 +30,26 @@
 #include "cat_proto.h"
 #include "chanui.h"
 #include "scan.h"
+
+/* watts-screen: the channel editor's power, by the knob's stops on the channel's own band and mode */
+static pwrtab_kind_t chan_kind(uint8_t m)
+{
+    return m == CAT_M_NFM || m == CAT_M_WFM ? PWRTAB_K_FM : m == CAT_M_AM ? PWRTAB_K_AM
+         : m == CAT_M_USB || m == CAT_M_LSB ? PWRTAB_K_SSB : m == CAT_M_CWR || m == CAT_M_CWL ? PWRTAB_K_CW
+         : m == CAT_M_DIGI ? PWRTAB_K_DIGI : PWRTAB_K_STEADY;
+}
+uint8_t chanui_watts_turn(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, int delta, uint8_t *under)
+{
+    return Pmr171EepromCal_ChanTurn(tx_hz, chan_kind(rx_mode), watts, step, delta, under);
+}
+const char *chanui_watts_text(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, char *b, size_t n)
+{
+    const uint16_t dw = wattset_chan_dw(watts);
+    if (wattset_fm10_refused(chan_kind(rx_mode) == PWRTAB_K_FM, tx_hz, dw) && Pmr171EepromCal_NoWatts(tx_hz) == NULL)
+        return wattset_text(WATTSET_SHOW_NOTX, dw, 0, b, (unsigned)n);
+    return Pmr171EepromCal_ChanText(tx_hz, chan_kind(rx_mode), watts, step, b, n);
+}
+const char *chanui_watts_why(uint32_t tx_hz) { return pmr171_pwr_by ? NULL : Pmr171EepromCal_NoWatts(tx_hz); }
 #include <stdio.h>
 #include <string.h>
 

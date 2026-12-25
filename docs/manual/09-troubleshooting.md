@@ -22,7 +22,7 @@ After Reset store every key slot is usually empty, so a key you cleared doesn't 
 
 | What you see | What to do | Item |
 |---|---|---|
-| The radio's power differs from an outside meter's | Check against an outside meter: turn on Low power (Settings › Transmit), key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
+| The radio's power differs from an outside meter's | Check against an outside meter: set Power set by to Steps (Settings › Transmit), key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
 | Steps 1 to 6 give little or no power on 40, 20 and 17 m | Choose steps by the outside meter. <!-- TX --> | 2 |
 | The SWR reads high into a good load | Trust an outside SWR meter. <!-- TX --> | 5 |
 | FM on 10 m from 28 MHz puts out about 15 W or more at any step | Check your antenna and supply first, and try USB before FM. <!-- TX --> | 4 |

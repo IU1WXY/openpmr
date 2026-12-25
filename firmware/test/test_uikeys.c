@@ -1564,6 +1564,39 @@ static void test_step_top_rows(void)
 #include <stdbool.h>
 #include "alertline.h"
 /* chan-draw-2: a trip's text on an open page stays until a key or the next key-up; "TX is on" while keyed */
+/* watts-screen: the power row in watts: a turn's value is the glue's next stop, 0 for none, whatever the steps' range is */
+static int test_watts, asked_dir;
+static int32_t test_next;
+int uk_pwr_watts(void) { return test_watts; }
+int32_t uk_pwr_next(int dir) { asked_dir = dir; return test_next; }
+static void test_watts_row(void)
+{
+    uk_state_t s;
+    uk_init(&s, 0, 0);
+    uk_press(&s, UK_PA, 0, 0);
+    uk_press(&s, UK_ENC, 0, 0);
+    CHECK(s.panel == UK_P_PA && s.edit == 1 && s.row == 0);
+    test_watts = 1; test_top = 25;
+    s.val[UK_P_PA][0] = 0x1032;                        /* the glue's own number for "5W", no step */
+    CHECK(uk_row_step(&s, UK_P_PA, 0, 0x1032, 0) == 0x1032);   /* shown as loaded, not held to the steps' range */
+    test_next = 200;
+    uk_out_t o = uk_press(&s, UK_TURN, 0, 3);
+    CHECK(o.act == UK_A_PANEL_SET && o.arg == 0 && s.val[UK_P_PA][0] == 200 && asked_dir == 3 && s.msg == NULL);
+    test_next = 0;
+    o = uk_press(&s, UK_TURN, 0, -1);
+    CHECK(o.act == UK_A_PANEL_SET && s.val[UK_P_PA][0] == 0 && asked_dir == -1);
+    /* the panel's other rows keep their own steps */
+    test_next = 77;
+    for (unsigned i = 1; i < uk_panel(UK_P_PA)->nrows; i++) {
+        const uk_row_t *r = &uk_panel(UK_P_PA)->row[i];
+        const int32_t v = uk_row_step(&s, UK_P_PA, i, r->lo, 1);
+        CHECK(v >= r->lo && v <= r->hi && v != 77);
+    }
+    test_watts = 0;                                     /* in steps again: the steps' range */
+    CHECK(uk_row_step(&s, UK_P_PA, 0, 24, 3) == 25);
+    test_top = 0;
+}
+
 static void test_alertline(void)
 {
     uk_alert_t a = { 0 };
@@ -1635,6 +1668,7 @@ int main(void)
     test_alertline();
     test_alert_main();
     test_step_default();
+    test_watts_row();
     test_step_top_rows();
     bw_knob_tests();
     test_turn_taken();
