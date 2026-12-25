@@ -338,6 +338,7 @@ static void rest(void)
                     if (fdv) fdv_heard = 77;       /* what RX decoded */
                     TxProcessor_PrepareRun();
                     CHECK(!fdv || (fdv_at == fdv_n && fdv_heard == 0), "%u and %u FreeDV samples of RX or the last over still wait", fdv_n - fdv_at, fdv_heard);
+                    CHECK(!fdv || !fdv_buffer_filled, "FreeDV starts before enough frames wait");
                     gen_ph = 0;
                     say(fdv, 0, MUTE, true, 0, -1);
                     say(false, 0, HUSH / 3, false, loud, 0);         /* FreeDV: before the codec's first frame */
