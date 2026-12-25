@@ -69,6 +69,7 @@ STUB void set_mode(uint8_t d, uint8_t cw_lsb) { if (d != ts.dmod_mode) { last_pi
                                                if (d == DEMOD_CW && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } ts.dmod_mode = d; ts.cw_lsb = cw_lsb; n_mode++; }
 bool RadioManagement_ModeNeedsTranslation(uint8_t mode);
 #include CKG_RM   /* the real one, cut out by the Makefile */
+static __attribute__((unused)) uint32_t tx_offs;   /* freedv-tail: radio_management.c counts the stops; test_fdvtail */
 STUB void set_cat_mode(uint8_t m) { if (RadioManagement_ModeNeedsTranslation(m) && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } if (m == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = 0; ts.dmod_mode = m; n_mode++; }   /* glue:89-92 */
 STUB uint32_t RadioManagement_Dial2TuneFrequency(uint32_t hz, uint8_t m) { (void)m; return hz; }   /* scan-same-freq: test_chanrecall_glue runs the real one */
 STUB void set_mode_dig(uint8_t d, uint8_t cw_lsb, uint8_t digi_lsb, uint8_t dig)   /* #108: a band scan's own mode */

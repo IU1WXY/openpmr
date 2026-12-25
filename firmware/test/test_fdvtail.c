@@ -490,6 +490,7 @@ static void ends(void)
     key(CAT, true); ms(700); key(CAT, false); ms(12); CHECK(in_tail(), "no last words");
     /* a release sent twice */
     key(CAT, false); ms(12); CHECK(in_tail(), "a second PTT off cuts the last words");
+    NAME("the app's PTT off sent twice"); talk(APP, 700); ms(12); CHECK(in_tail(), "no last words"); key(APP, false); ms(12); CHECK(in_tail(), "a second PTT off cuts the last words");
     /* no USB cable: its lost link is seen at every pass, and is not the mic's or Bluetooth's */
     NAME("mic, no USB cable"); talk(MIC, 700); ms(40); cat_link_gone(CAT_IF_USB); ms(12); CHECK(in_tail(), "no last words");
     NAME("CAT on Bluetooth, no USB cable"); talk(CAT_BT, 700); ms(12); cat_link_gone(CAT_IF_USB); ms(12); CHECK(in_tail(), "no last words");
