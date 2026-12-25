@@ -968,28 +968,37 @@ static void test_js8_accents_sent(void)
 }
 
 static uint8_t sv_ret;
+static int keyer_snd;                       /* a KEYER clip has the TX sound */
+int Pmr171Keyer_Sound(void) { return keyer_snd; }
 static unsigned sv_fills;
 /* review-26 finding 3: TUNE with an SSTV send armed renders none of it and leaves the tune tone's samples */
 static void test_sstv_tune(void)
 {
     AudioSample_t a[8];
     for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
-    ts.txrx_mode = TRX_MODE_TX; ts.tune = true; sv_ret = 2; sv_fills = 0;
-    ts.tx_audio_source = TX_AUDIO_DIG;           /* an armed picture's only source (sstv_send_tick) */
+    ts.txrx_mode = TRX_MODE_TX; ts.tune = true; sv_ret = 2; sv_fills = 0; pmr171_own_src = TX_SOURCE_PICTURE;
+    ts.tx_audio_source = TX_AUDIO_DIG;
     Pmr171Ft8_TxAudio(a, 8);
     CHECK(sv_fills == 0 && a[3].l == 1000 && a[7].r == 1000, "tune: the picture untouched, the tone kept");
     ts.tune = false;
     Pmr171Ft8_TxAudio(a, 8);
     CHECK(sv_fills > 0 && a[3].l == 0, "a key-up sends it");
-    for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
-    ts.tx_audio_source = TX_AUDIO_DIGIQ; sv_fills = 0;   /* changed since: its samples are I and Q, no audio goes there */
-    Pmr171Ft8_TxAudio(a, 8);
-    CHECK(sv_fills == 0 && a[3].l == 0 && a[7].r == 0, "USB I/Q picked: silence, no picture");
+    /* an over that isn't the picture's, on any source: what it sends stays as it is, the computer's I and Q too */
+    for (uint8_t from = TX_AUDIO_MIC; from <= TX_AUDIO_DIGIQ; from++) {
+        for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
+        ts.tx_audio_source = from; sv_fills = 0; pmr171_own_src = 0;
+        CHECK(!Pmr171Ft8_TxAudio(a, 8) && sv_fills == 0 && a[3].l == 1000 && a[7].r == 1000, "source %u: a picture armed in an over changed it", from);
+    }
+    /* a KEYER clip's key-up is the clip's from its request to its end: the picture stays armed for the next */
+    keyer_snd = 1;
+    CHECK(Pmr171Ft8_OwnKeyUp() == 0, "a clip's key-up with a picture armed is the clip's");
+    keyer_snd = 0;
+    CHECK(Pmr171Ft8_OwnKeyUp() == TX_SOURCE_PICTURE, "the next is the picture's");
     /* own-source: the operator's PTT with a picture armed, whatever is picked; and the end of a send another source holds on */
     for (uint8_t from = TX_AUDIO_MIC; from <= TX_AUDIO_DIGIQ; from++) {
         ts.tx_audio_source = from; sv_ret = 2; sv_fills = 0;
         pmr171_own_src = Pmr171Ft8_OwnKeyUp();
-        CHECK(pmr171_own_src, "source %u: a picture armed is not the key-up's sound", from);
+        CHECK(pmr171_own_src == TX_SOURCE_PICTURE, "source %u: a picture armed is not the key-up's sound", from);
         for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
         CHECK(Pmr171Ft8_TxAudio(a, 8) && sv_fills > 0 && a[3].l == 0, "source %u: the picture not sent", from);
         sv_ret = 0;

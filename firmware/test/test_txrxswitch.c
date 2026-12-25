@@ -210,9 +210,10 @@ static void AudioManagement_SetSidetoneForDemodMode(uint8_t m, bool t) { (void)m
 static void Pmr171TxProtect_DriveOn(void) { step("watch "); }
 
 /* own-source: what the switch decided when each codec call came; own_ret: the glue's answer now */
-static bool own_ret, own_tune;
+static uint8_t own_ret;
+static bool own_tune;
 static int own_asks, own_prepare = -1, own_codec = -1;
-static bool Pmr171Ft8_OwnKeyUp(void) { own_asks++; return own_ret; }
+static uint8_t Pmr171Ft8_OwnKeyUp(void) { own_asks++; return own_ret; }
 #include SWITCH
 
 #ifndef TXRX_POLICY
@@ -402,13 +403,14 @@ static void own_source(uint32_t hz)
 {
     df.tune_new = hz;
     ts.dmod_mode = DEMOD_USB;
-    for (int k = 0; k < 4; k++) {
-        const bool own = k & 1, tune = k & 2;
+    for (int k = 0; k < 6; k++) {            /* the voice's, a send's, the picture's */
+        const uint8_t own = (uint8_t)(k % 3);
+        const bool tune = k > 2;
         own_ret = own; own_asks = 0; own_prepare = own_codec = -1;
         own_tune = tune;
         run(TRX_MODE_TX, false, NULL);
         own_tune = false;
-        const int want = own && !tune;
+        const int want = tune ? 0 : own;
         CHECK(ts.txrx_mode == TRX_MODE_TX && own_prepare == want && own_codec == want && pmr171_own_src == want && own_asks <= 1,
               "own %d, tune %d: %d at the codec's first step, %d at its last, %u keyed, asked %d times", own, tune, own_prepare, own_codec, pmr171_own_src, own_asks);
         own_ret = !own;

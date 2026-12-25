@@ -340,8 +340,9 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
 {
     const uint8_t js = Pmr171Js8_TxAudio();         /* a JS8 send (pmr171_js8_glue.c): 1 silence, 2 its samples */
     /* an SSTV send (pmr171_dec_glue.c), the same; the arena keeps one. TUNE leaves an armed one as it is: no render,
-     * no key-up counted, the tune tone goes out */
-    const uint8_t sv = ts.tune ? 0u : Pmr171Sstv_TxAudio();
+     * no key-up counted, the tune tone goes out. So does any key-up that isn't the picture's: a KEYER clip's, or one it was
+     * armed in. It waits for the next */
+    const uint8_t sv = ts.tune || pmr171_own_src != TX_SOURCE_PICTURE ? 0u : Pmr171Sstv_TxAudio();
     const uint8_t ov = ts.tune ? 0u : Pmr171Olivia_TxAudio();   /* an Olivia send (pmr171_olivia_glue.c), the same */
     const uint8_t wv = ts.tune ? 0u : Pmr171WsprTx_Audio();   /* a WSPR beacon (pmr171_wspr_glue.c), the same */
     const uint8_t hv = ts.tune ? 0u : Pmr171Hell_TxAudio();   /* a Feld Hell send (pmr171_hell_glue.c), the same */
@@ -372,6 +373,7 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
 }
 
 int Pmr171Keyer_Holding(void);   /* pmr171_keyer_glue.c */
+int Pmr171Keyer_Sound(void);
 /* another source holds TX or asks for it: CAT, the link's PTT, VOX, tune (its own audio goes out), a voice keyer clip, a Feld Hell send */
 static bool other_holds(void)
 {
@@ -407,8 +409,13 @@ static bool stopped_ask(void)
 }
 
 /* own-source: the key-up about to be made is one of the radio's own digital sends, or the operator's own with an SSTV
- * picture armed: its source is the send, whatever "TX audio from" is. RadioManagement_SwitchTxRx asks, once a key-up */
-_Bool Pmr171Ft8_OwnKeyUp(void) { return Pmr171Ft8_Holding() || stopped_ask() || Pmr171Sstv_OwnKeyUp(); }
+ * picture armed: its source is the send, whatever "TX audio from" is. RadioManagement_SwitchTxRx asks, once a key-up.
+ * A KEYER clip's key-up is the clip's, from its request to its TX off: the picture stays armed */
+uint8_t Pmr171Ft8_OwnKeyUp(void)
+{
+    if (Pmr171Ft8_Holding() || stopped_ask()) return 1u;
+    return Pmr171Sstv_OwnKeyUp() && !Pmr171Keyer_Sound() ? TX_SOURCE_PICTURE : 0u;
+}
 
 uint8_t Pmr171Ft8_Others(void) { return (uint8_t)((other_tx() ? 1u : 0u) | (other_holds() ? 2u : 0u)); }
 

@@ -1704,7 +1704,7 @@ static bool RadioManagement_MuteWait(void)
     return true;
 }
 
-volatile uint8_t pmr171_own_src; // own-source: this key-up is one of the radio's own digital sends (TX_SOURCE_NOW)
+volatile uint8_t pmr171_own_src; // own-source: this key-up is one of the radio's own digital sends (TX_SOURCE_NOW, TX_SOURCE_PICTURE)
 
 void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 {
@@ -2028,7 +2028,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             // This is necessary since U3 is switched the instant that we do so,
             // rerouting audio paths and causing all sorts of disruption including CLICKs and squeaks.
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
-            pmr171_own_src = !tune_mode && Pmr171Ft8_OwnKeyUp(); // own-source: before anything below asks for the source
+            pmr171_own_src = tune_mode ? 0 : Pmr171Ft8_OwnKeyUp(); // own-source: before anything below asks for the source
 #endif
             Codec_PrepareTx(ts.txrx_mode); // 5ms
 #ifdef PMR171_BOARD

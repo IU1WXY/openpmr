@@ -404,7 +404,7 @@ static void test_stops_at_switch(void)
             cat_ptt = who == 1; ptt_line = who == 2;
             if (k <= SK_JS8) pass(10); else ws_pass(10);
             /* WSPR's stop is taken at the tick: till then the beacon runs, and a program's PTT over a send is silent */
-            CHECK(sw_n == n0 + 1 && sw_own == (who == 0 || k == SK_WS_STOP), "%s, %d asks too: %d key-ups, the last %s", sk_name[k], who, sw_n - n0, sw_own ? "silent" : "from the microphone");
+            CHECK(sw_n == n0 + 1 && sw_own == (who == 0 || k == SK_WS_STOP ? 1 : 0), "%s, %d asks too: %d key-ups, the last %s", sk_name[k], who, sw_n - n0, sw_own ? "silent" : "from the microphone");
             CHECK(offs == o0 + 1 && ts.txrx_mode == TRX_MODE_RX, "%s: unkeyed at the tick after", sk_name[k]);
             cat_ptt = ptt_line = false;
             CHECK(!Pmr171Ft8_OwnKeyUp(), "%s: the next key-up is the operator's", sk_name[k]);
