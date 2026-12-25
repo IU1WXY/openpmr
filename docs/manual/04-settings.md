@@ -148,7 +148,7 @@ Sideband is your choice in every mode, digital modes too. Each mode starts on th
 
 ### 6 Scan
 
-Range (the band, two channels, the channel list), from and to (1-1000), what to do on a signal (three choices, the default is to wait until it drops), wait after (1-10 s, default 2 s), time on (1-30 s, default 5 s), stop level (S1-S15), priority channel (off, 1-1000). The default range is the band, channels 1 to 1000.
+Range (the band, two channels, the channel list), from and to (1-1000), what to do on a signal (three choices, the default is to wait until it drops), wait after (1-10 s, default 2 s), time on (1-30 s, default 5 s), stop level (S1-S15), priority channel (off, 1-1000). The default range is the band, channels 1 to 1000. A scan started on a built-in channel goes through its list instead ([chapter 3](03-keys-and-screens.md)).
 
 ### 7 Position and time
 
@@ -187,7 +187,7 @@ Crypt on, key slot (1-4), receive, own id (1-255), target id (0-255). Hop on, se
 
 Firmware update by USB is a row with a confirm. The rows below are the ones the Settings table holds.
 
-Firmware update by USB, import channels, load channel sets (each an action with a confirm). About, with firmware, build, bootloader, CPU, flash and RF board. Calibration, read only: frequency, S-meter, voltmeter, per-band power and SWR trims. Frequency, dBm and voltmeter calibration values, frequency translation, ALC release, Model check, satellites, transverter factor (off, 1-10), IQ corrections, RTC calibration and CAT IQ frequency.
+Firmware update by USB, import channels, clear channel sets (each an action with a confirm). Clear channel sets takes out the channels that versions up to test.15 put in 801 to 1000. A channel you changed stays: its name, frequency, mode, tone, skip, power or TX row. One exception: a built-in channel you copied to the very place in 801 to 1000 where the old set had it is the same as the old one, so it is cleared too. If the priority channel or an end of a scan between two channels was among them, the last line says so ("Cleared 137, priority one too"): scans then run without a priority channel until you pick another. The first press says how many ("Clears 137 channels, yours stay: press again"), the second clears them. About, with firmware, build, bootloader, CPU, flash and RF board. Calibration, read only: frequency, S-meter, voltmeter, per-band power and SWR trims. Frequency, dBm and voltmeter calibration values, frequency translation, ALC release, Model check, satellites, transverter factor (off, 1-10), IQ corrections, RTC calibration and CAT IQ frequency.
 
 CAT IQ frequency is a System row: in digital I/Q mode, CAT reports the frequency shown when on (the default) and the centre frequency when off.
 

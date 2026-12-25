@@ -256,7 +256,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     INC_DIRS += -I$(PMR171_FW)/fwwriter
     SRC += drivers/pmr171/pmr171_oproto_glue.c $(PMR171_FW)/oproto/oproto.c $(PMR171_FW)/oproto/usbq.c $(PMR171_FW)/oproto/oprxaudio.c $(PMR171_FW)/rtsrule/rtsrule.c $(PMR171_FW)/opctl/opctl.c $(PMR171_FW)/packet/kiss.c $(PMR171_FW)/packet/kissport.c   # the open protocol on USB; KISS beside it
     SRC += drivers/pmr171/pmr171_chan_glue.c $(PMR171_FW)/chanstore/chanstore.c $(PMR171_FW)/chanstore/chs2.c $(PMR171_FW)/chanstore/chanimport.c $(PMR171_FW)/calib/calib.c $(PMR171_FW)/memmap/memmap.c drivers/pmr171/pmr171_chansets_glue.c $(PMR171_FW)/chansets/chansets.c   # channels in sectors 12-13, MEM, the channel sets
-    SRC += drivers/pmr171/pmr171_chanui_glue.c $(PMR171_FW)/chanui/chanui.c $(PMR171_FW)/scan/scan.c   # channel mode, memory and band scan
+    SRC += drivers/pmr171/pmr171_chanui_glue.c $(PMR171_FW)/chanui/chanui.c $(PMR171_FW)/worldchan/worldchan.c $(PMR171_FW)/worldchan/wc_table.c $(PMR171_FW)/scan/scan.c   # channel mode, memory and band scan
     SRC += drivers/pmr171/pmr171_fm_glue.c $(PMR171_FW)/fmchip/fmchip.c $(PMR171_FW)/fmapp/fmapp.c $(PMR171_FW)/musicapp/musicapp.c $(PMR171_FW)/keyerapp/keyerapp.c   # KEYER (keyer-ui); broadcast FM; MUSIC (Bluetooth audio), the RDA5807-class chip on the expander bus
     INC_DIRS += -I$(PMR171_FW)/fmchip -I$(PMR171_FW)/fmapp -I$(PMR171_FW)/musicapp -I$(PMR171_FW)/keyerapp -I$(PMR171_FW)/keyer
     SRC += drivers/pmr171/pmr171_mainview_glue.c $(PMR171_FW)/mainview/mainview.c   # the main view: layout table, strip, S-meter, key labels
@@ -319,7 +319,7 @@ $(JS8_TAB): $(PMR171_FW)/../tools/js8/gen_tables.py $(PMR171_FW)/../tools/js8/ra
     SRC += drivers/pmr171/pmr171_keyer_glue.c $(PMR171_FW)/keyer/keyer.c $(PMR171_FW)/keyer/keyer_up.c $(PMR171_FW)/keyer/keyer_down.c   # the voice keyer: a clip keyed through the TX check (keyer-tx)
     INC_DIRS += -I$(PMR171_FW)/keyer
     INC_DIRS += -I$(PMR171_FW)/decrx -I$(PMR171_FW)/fsk -I$(PMR171_FW)/navtex -I$(PMR171_FW)/dsc -I$(PMR171_FW)/hell -I$(PMR171_FW)/packet -I$(PMR171_FW)/sstv -I$(PMR171_FW)/wefax
-    INC_DIRS += -I$(PMR171_FW)/menuwalk -I$(PMR171_FW)/oproto -I$(PMR171_FW)/rtsrule -I$(PMR171_FW)/opctl -I$(PMR171_FW)/chanstore -I$(PMR171_FW)/calib -I$(PMR171_FW)/memmap -I$(PMR171_FW)/chanui -I$(PMR171_FW)/chansets -I$(PMR171_FW)/scan
+    INC_DIRS += -I$(PMR171_FW)/menuwalk -I$(PMR171_FW)/oproto -I$(PMR171_FW)/rtsrule -I$(PMR171_FW)/opctl -I$(PMR171_FW)/chanstore -I$(PMR171_FW)/calib -I$(PMR171_FW)/memmap -I$(PMR171_FW)/chanui -I$(PMR171_FW)/chansets -I$(PMR171_FW)/worldchan -I$(PMR171_FW)/scan
   endif
 endif
 
@@ -521,7 +521,7 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # In these files two groups stay in bank 1 (B2_KEEP): chanui_tx_off with what it calls, the channel's TX off, with
 # the TX check that asks it; and what saves a channel, for the channel manager's writers reach the store's erase
 # through the backend's pointers (review-352). The layout check's check 5 fails a build where either lands in 8-9.
-B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_link_ext|chanui_set_step|chansets_load|memmap_set|memmap_chan_set
+B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_copy|chanui_link_ext|chanui_set_step|chansets_clear|memmap_set|memmap_chan_set
 # settings.c's code goes there too, by its own rule below (the same B2_TEXT), so it isn't in this list.
 # js8_compose.c (the JS8 keypad) and memmap.c (channels as the app reads and writes them): called only by the screens,
 # the key poll and the link's messages, and no pointer to one is held (flash-room, from the image). The two that save
@@ -530,7 +530,7 @@ B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_tur
 # steps them in receive (Pmr171Ft8_Tick through fx_engine.c, decrx_feed), nothing sends through them and no pointer to
 # one is held. JS8's glue (Pmr171Js8_Run) stays in bank 1: it arms JS8's answers, a key-up.
 ROOM_B2_RX := ft8/fx_dec ft8/fx_code dsc/dsc navtex/navtex wefax/wefax_rx
-ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
+ROOM_B2_CODE := chanui/chanui worldchan/worldchan chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
 B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 # flash-room: tables that repeat themselves are held once and built in ITCM at start (drivers/pmr171/pmr171_romtab.h).
 # Their own sources are built under other names, which nothing reads; pmr171_romtab.c without LTO, so its RAM
@@ -548,7 +548,7 @@ build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 # room: the app screens' text and tables to flash sectors 8-9, the same way: these files draw and edit screens
 # from the main loop only (layout check 5), so each is built without LTO and every .rodata* section renamed
 # into .bank2_ro (unused ones are still dropped by --gc-sections). js8_msg.c, the JS8 text and word list code, the same.
-ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
+ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui worldchan/worldchan worldchan/wc_table chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
 $(patsubst %,build-fw/%.o,$(ROOM_B2)): build-fw/%.o: $(PMR171_FW)/%.c
 	$(ECHO) "  [CC] $@ (no LTO, read-only data to .bank2_ro)"
 	@mkdir -p $(dir $@)

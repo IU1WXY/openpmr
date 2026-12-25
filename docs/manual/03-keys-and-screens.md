@@ -61,17 +61,36 @@ State: built and tested on a computer. No USB keyboard has been tried on a radio
 
 ## Channel mode and the channel programmer
 
-Hold BAND to open the channels list; a list, a panel or a decoder's screen that is open closes first. In the Apps grid and its screens, hold MENU to leave them first. Turn the knob to a channel and press MENU to go to it. That is channel mode, where the knob picks a stored channel. Press MENU there to open the channel programmer, and turn the knob to a row to change it. Press A/B to go back to the VFO from anywhere in channel mode. The channels also show in the app's channel table.
+Hold BAND to open Channels, a page of lists; a list, a panel or a decoder's screen that is open closes first. In the Apps grid and its screens, hold MENU to leave them first. My channels, the first line, holds your own 1000. Under it are the built-in lists: first those of the Region set in Settings, then the rest under headings.
+
+1. Turn the knob to a list. ▶ goes to the next heading.
+2. Press MENU to open it.
+3. Turn the knob to a channel, or type its number, and press MENU to go to it. In a list where a number comes more than once, typing it finds the first.
+
+That is channel mode, where the knob picks another channel of the same list. Hold BAND there to open its list again. ◀ in a list goes back to the page of lists, and there it closes the page. Press A/B to go back to the VFO from anywhere in channel mode.
+
+To save the VFO: hold BAND, press MENU on My channels, then MENU on an empty line.
+
+On one of your own channels, press MENU to open the channel programmer, and turn the knob to a row to change it. Your channels also show in the app's channel table.
+
+A built-in channel can't be changed. Press ▶ on it, in the list or in channel mode, to copy it to the first empty place in My channels, where you can edit it. The radio says where it went ("Copied to CH035"), where it is if you have it already, or "My channels is full".
+
+The marks at the end of a line are explained at the top of the list. S: the channel has two frequencies. K: data, nothing to hear by ear. ?: only one source gives it, and not a regulator. The bottom line names the country where a channel is not used in all of the list's places. [All the lists and their sources](../world-channels.md).
+
+If you switch the radio off on a channel, it starts on that channel again. If the channel was cleared or changed meanwhile, it starts on the VFO.
 
 The line over the spectrum gives the channel's number and name. The key line at the bottom stays up in channel mode and says what each key does there:
 
 | Where | Keys |
 |---|---|
-| On a channel | Knob: another channel. ◀ or ▶: save the VFO to a channel. Hold ◀ or ▶: scan down or up. MENU: the channel programmer. |
+| On a built-in channel | Knob: another channel of its list. ▶: copy it to My channels. Hold BAND: its list. MENU says how to edit it. Hold ◀ or ▶: scan down or up through its list only. |
+| On your own channel | Knob: another channel. ◀ or ▶: save the VFO to a channel. Hold ◀ or ▶: scan down or up. MENU: the channel programmer. |
 | Clear or Save over | MENU: yes. ◀: no. The knob and the arrows up and down do nothing. |
 | Saving | Knob: which channel. A channel in use is named: "Replace CH001 SIMPLEX?". MENU: save here, then the name. ◀: back. |
 | The name | Knob: the letter. ◀ ▶: move. MENU: save. |
 | Scanning | ◀: scan down. ▶: scan up. Any other key stops. |
+
+A scan of a built-in list passes over its data channels (K in the list), such as marine 70. If all of them are data channels, it says "No channels to scan". The app's Scan does the same when the radio is on a built-in channel. Your priority channel is still checked: it is always one of your own channels. A scan that starts from the VFO goes by Settings › Scan › Range, over the band or your own channels.
 
 The TX row is on or off. It is on for every channel unless you turn it off: old channels, new channels and any channel saved from the VFO all start with TX on. With TX off, the channel line shows " TXOFF", and every key-up on that channel is refused: PTT, the mic, CAT and the app's PTT, and TUNE. The screen shows "TX off: set off for channel", and the radio's links report it as refusal 64. The app's PTT gets it in the answer, before anything keys. The tuner's own refusal on that channel (TUNE, or the automatic trigger) shows the same text. In the app's channel table the row is the "TX off" box.
 

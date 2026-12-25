@@ -10,6 +10,8 @@
 #include "memmap.h"
 #include "oproto.h"
 #include "keys.h"
+#include "worldchan.h"
+#include "txpolicy.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -99,10 +101,18 @@ static void t_name(void)
     CHECK(n.len == 1);
 }
 
+/* world-list: the user's own list: BAND held from one of its channels, and from the VFO MENU on the first page's first line */
+static bool olist(struct chanui *u)
+{
+    if (chanui_key(u, CUI_K_AF_LONG) != CUI_A_DRAW || !u->list) return false;
+    if (u->state == CUI_LISTS) { u->sel = WC_P_MINE; if (chanui_key(u, CUI_K_MENU) != CUI_A_DRAW) return false; }
+    return u->state == CUI_LIST;
+}
+
 /* BAND held opens the channels list (the owner, 2 Dec 2026): channel mode is a pick from it. */
 static enum chanui_act enter(struct chanui *u, uint16_t ch)
 {
-    if (chanui_key(u, CUI_K_AF_LONG) != CUI_A_DRAW || u->state != CUI_LIST) return CUI_A_NONE;
+    if (!olist(u)) return CUI_A_NONE;
     chanui_turn(u, (int)ch - (int)u->cur);
     return chanui_key(u, CUI_K_MENU);
 }
@@ -113,7 +123,7 @@ static void t_mode(void)
     reset();
     chanui_init(&u, CHAN_COUNT);
     CHECK(!chanui_owns_keys(&u));
-    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && u.cur == 0);   /* none stored: the list */
+    CHECK(olist(&u) && u.cur == 0);   /* none stored: the list */
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_NAME && chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_VFO);
     three();
     CHECK(chanui_key(&u, CUI_K_UP) == CUI_A_NONE);   /* VFO mode: UP is not ours */
@@ -122,7 +132,7 @@ static void t_mode(void)
     CHECK(chanui_key(&u, CUI_K_UP) == CUI_A_RECALL && u.cur == 9);
     CHECK(chanui_turn(&u, 2) == CUI_A_RECALL && u.cur == 5);   /* 900, then wrap to 5 */
     CHECK(chanui_key(&u, CUI_K_DOWN) == CUI_A_RECALL && u.cur == 900);
-    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && u.cur == 900);   /* on the one in use */
+    CHECK(olist(&u) && u.cur == 900);   /* on the one in use */
     CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO && u.cur == 900);
     CHECK(enter(&u, 900) == CUI_A_ENTER && u.cur == 900);
     CHECK(chanui_key(&u, CUI_K_UP_LONG) == CUI_A_RECALL && u.cur == 5);   /* held: steps on (900, then 5) */
@@ -328,7 +338,7 @@ static void t_list(void)
     chanui_init(&u, CHAN_COUNT);
     const struct chanui_vfo v = { 7074000, 7074000, 0, 0, 0, 42, 3, 0, 0 };
     chanui_set_vfo(&u, &v);
-    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && chanui_in_list(&u) && u.cur == 0);
+    CHECK(olist(&u) && chanui_in_list(&u) && u.cur == 0);
     CHECK(chanui_owns_keys(&u) && chanui_text(&u, lab, line, &cur) == CUI_C_NORMAL && strstr(line, "save the VFO"));
     CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_NONE && u.state == CUI_LIST);       /* an empty line: no menu */
     CHECK(chanui_key(&u, CUI_K_RIGHT_LONG) == CUI_A_NONE && u.state == CUI_LIST);  /* no scan from the list */
@@ -374,7 +384,8 @@ static void t_list(void)
     chanui_turn(&u, CUI_I_CLEAR - CUI_I_SAVE);
     CHECK(u.item == CUI_I_CLEAR && chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_CONFIRM);
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_LIST && !chanui_in_use(5));
-    /* LEFT closes it: the VFO as it was */
+    /* LEFT is back to the lists, and closes them: the VFO as it was */
+    CHECK(chanui_key(&u, CUI_K_LEFT) == CUI_A_DRAW && u.state == CUI_LISTS && chanui_in_list(&u));
     CHECK(chanui_key(&u, CUI_K_LEFT) == CUI_A_DRAW && u.state == CUI_VFO && !chanui_in_list(&u) && u.cur == 0);
     /* a used line: channel mode; its own menu has no save over */
     CHECK(enter(&u, 9) == CUI_A_ENTER && u.state == CUI_CHAN && u.cur == 9 && !chanui_in_list(&u));
@@ -382,7 +393,7 @@ static void t_list(void)
     CHECK(chanui_turn(&u, -1) == CUI_A_DRAW && u.item == CUI_I_CLEAR);
     CHECK(chanui_key(&u, CUI_K_LEFT) == CUI_A_DRAW && u.state == CUI_CHAN);
     /* from channel mode: on the channel in use; BAND held closes from any depth, recalling it */
-    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && u.cur == 9);
+    CHECK(olist(&u) && u.cur == 9);
     chanui_turn(&u, -7);
     chanui_key(&u, CUI_K_RIGHT);
     CHECK(u.state == CUI_MENU && u.cur == 2);
@@ -400,6 +411,7 @@ static void t_list(void)
     chanui_turn(&u, -1);
     chanui_key(&u, CUI_K_MENU);
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && !chanui_in_use(2));
+    CHECK(chanui_key(&u, CUI_K_LEFT) == CUI_A_DRAW && u.state == CUI_LISTS);
     CHECK(chanui_key(&u, CUI_K_LEFT) == CUI_A_RECALL && u.state == CUI_CHAN && u.cur == 9);
     /* the screen's first line */
     CHECK(chanui_list_top(0, 15, 1000) == 0 && chanui_list_top(20, 15, 1000) == 13);
@@ -577,16 +589,16 @@ static void t_cat(void)   /* CAT 0x42 (link-fix): 1 channel mode without the lis
     CHECK(chanui_cat_mode(&u, 0) == CUI_A_LEAVE && u.state == CUI_VFO && u.cur == 9);
     CHECK(chanui_cat_mode(&u, 1) == CUI_A_ENTER && u.state == CUI_CHAN && u.cur == 9);   /* the last channel */
     /* the list opened in channel mode */
-    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && u.list);
+    CHECK(olist(&u) && u.list);
     chanui_turn(&u, 1);
     CHECK(chanui_cat_mode(&u, 1) == CUI_A_RECALL && u.state == CUI_CHAN && !u.list && u.cur == 9);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.list);
     CHECK(chanui_cat_mode(&u, 0) == CUI_A_LEAVE && u.state == CUI_VFO && !u.list && u.cur == 9);
     /* the list opened in VFO mode, on the first empty one */
-    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.list && u.cur == 0);
+    CHECK(olist(&u) && u.list && u.cur == 0);
     CHECK(chanui_cat_mode(&u, 1) == CUI_A_ENTER && u.state == CUI_CHAN && !u.list && u.cur == 9);
     CHECK(chanui_cat_mode(&u, 0) == CUI_A_LEAVE && u.state == CUI_VFO);
-    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.list && u.cur == 0);
+    CHECK(olist(&u) && u.list && u.cur == 0);
     CHECK(chanui_cat_mode(&u, 0) == CUI_A_DRAW && u.state == CUI_VFO && !u.list && u.cur == 9);
     /* refused: 2 and above, a scan, the channel menu (from channel mode and from the list) */
     CHECK(chanui_cat_mode(&u, 2) == CUI_A_NONE && u.state == CUI_VFO);
@@ -819,13 +831,13 @@ static void t_chanfix(void)
     three();                                          /* the list from the VFO, the name entry open: back to the VFO */
     chanui_init(&u, CHAN_COUNT);
     chanui_set_vfo(&u, &v);
-    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && !chanui_in_use(u.cur));
+    CHECK(olist(&u) && !chanui_in_use(u.cur));
     CHECK(chanui_bar(&u, &nb) == NULL);   /* the list has its own line */
-    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_NORMAL && strcmp(line, "MENU save the VFO  LEFT close  A/B VFO") == 0);
+    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_NORMAL && strcmp(line, "MENU save the VFO  LEFT lists  A/B VFO") == 0);
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_NAME && u.list);
     CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_DRAW && u.state == CUI_VFO && !u.list && stores == 0);
     chanui_set_vfo(&u, &v);                           /* and the save itself: list, empty line, MENU, MENU */
-    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW);
+    CHECK(olist(&u) && chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW);
     const uint16_t at = u.pick;
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_LIST && chanui_in_use(at) && chan_get(at)->rx_hz == 145500000);
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_ENTER && u.state == CUI_CHAN && u.cur == at);   /* go to it */
@@ -998,8 +1010,317 @@ static void t_watts(void)
     chanui_power_steps(false);
 }
 
+/* world-read: a built-in channel on hz, by its address; the list's place in `at` */
+static uint16_t built_in(uint32_t hz, unsigned *at)
+{
+    for (unsigned s = 0; s < wc_nsets; s++)
+        for (unsigned n = 0; n < wc_sets[s].channels; n++)
+            if (wc_get(WC_ADDR(s, n))->rx_hz == hz) { if (at) *at = n; return WC_ADDR(s, n); }
+    return WC_NONE;
+}
+
+/* world-read: chan_get turns any index past 999 into channel 1000's. A marker is there, TX off and with a filter, a tone
+ * and a power: no reader called with a built-in address may show it, and nothing that writes takes one */
+static void t_builtin(void)
+{
+    three();
+    put(999, 433920000, 438920000, "MARKER", CHAN_FLAG_TX_OFF);
+    ROM[999].filter_path = 40; ROM[999].tx_ctcss = 5;
+    has_ext[999] = true; EXT[999][0] = CHANUI_EXT_VERSION; EXT[999][CHANUI_EXT_POWER] = 4; EXT[999][CHANUI_EXT_DCS] = 3;
+    chan_init(&BE);
+    chanui_power_steps(true);
+    unsigned at = 0;
+    const uint16_t a = built_in(156800000u, &at);
+    CHECK(wc_is(a) && wc_has(a) && at > 0 && chanui_usable(a) && !chanui_in_use(a));
+    const uint16_t none[] = { WC_ADDR(0, 255), WC_ADDR(125, 0), 1000, 0x7FFF, WC_NONE };
+    for (unsigned i = 0; i < sizeof none / sizeof none[0]; i++) {   /* no such channel: empty, not 1000's */
+        struct chanui_row w;
+        chanui_list_row(none[i], &w);
+        CHECK(!chanui_usable(none[i]) && !chanui_in_use(none[i]) && wc_get(none[i])->rx_hz == 0);
+        CHECK(!w.used && !strcmp(w.name, "(empty)") && chanui_filter(none[i]) == 0);
+    }
+    CHECK(wc_get(999)->rx_hz == 433920000 && chanui_filter(999) == 40);   /* the user's own still read */
+    struct chanui_row w;
+    chanui_list_row(a, &w);
+    CHECK(w.used && !strcmp(w.num, "16") && strstr(w.name, "16") && !strcmp(w.freq, "156.80000") && !strcmp(w.marks, "     "));
+    CHECK(chanui_filter(a) == 0 && chanui_ext_power(a) == 0 && chanui_ext_step(a) == 0 && chanui_ext_watts(a) == 0);
+    CHECK(chanui_next(a, 1, CHAN_COUNT) == a + 1 && chanui_next(a, -1, CHAN_COUNT) == a - 1);
+    CHECK(chanui_next((uint16_t)(a & 0xFF00u), -1, CHAN_COUNT) == (a & 0xFF00) + wc_sets[(a >> 8) & 0x7F].channels - 1);
+    struct scan_target st1;
+    CHECK(!chanui_prio((uint16_t)(a + 1u), &st1));                 /* the user's own only */
+    CHECK(chanui_scan_mem(NULL, a, &st1) && st1.hz == 156800000u && st1.mode == wc_get(a)->rx_mode);
+    CHECK(!chanui_scan_mem(NULL, WC_ADDR(125, 0), &st1));
+    struct chanui u;
+    char lab[9], line[CHANUI_LINE + 1];
+    int cur;
+    chanui_init(&u, CHAN_COUNT);
+    chanui_back(&u, a);
+    CHECK(u.state == CUI_CHAN && u.cur == a);
+    chanui_text(&u, lab, line, &cur);
+    CHECK(!strcmp(lab, "16") && !strstr(line, "MARKER") && !strstr(line, "TXOFF") && strstr(line, "16  "));
+    chanui_set_on(&u, a);
+    CHECK(u.on == a && !chanui_tx_off(&u));                        /* 1000's TX off is not its own */
+    chanui_scan_on(&u, a); u.scanning = true;
+    CHECK(u.scan_on == a && !chanui_tx_off(&u));
+    chanui_scan_state(&u, false, SCAN_STOP_NONE, a);
+    uint16_t sf = 1, sn = 1;
+    chanui_scan_span(&u, &sf, &sn);
+    CHECK(u.cur == a && u.state == CUI_CHAN && chanui_scan_first(&u) == a && sf == (a & 0xFF00u) && sn == wc_sets[(a >> 8) & 0x7Fu].channels);
+    u.state = CUI_VFO; chanui_scan_span(&u, &sf, &sn);
+    CHECK(chanui_scan_first(&u) == 0 && sf == 0 && sn == CHAN_COUNT);   /* from the VFO: the user's own */
+    u.state = CUI_CHAN; u.cur = 999; chanui_scan_span(&u, &sf, &sn);
+    CHECK(chanui_scan_first(&u) == 999 && sf == 0 && sn == CHAN_COUNT);
+    u.cur = WC_KEPT; chanui_scan_span(&u, &sf, &sn); CHECK(sn == 0);     /* a channel this version lacks: no list */
+    u.cur = a;
+    /* every list: its data channels passed over, the rest given as they are */
+    unsigned n_data = 0;
+    for (unsigned s = 0; s < wc_nsets; s++) for (unsigned n = 0; n < wc_sets[s].channels; n++) {
+        const uint16_t i = WC_ADDR(s, n);
+        const bool data = (wc_bits(i) & WC_DATA) != 0;
+        CHECK(chanui_scan_mem(NULL, i, &st1) == !data && (data || (st1.hz == wc_get(i)->rx_hz && st1.mode == wc_get(i)->rx_mode)));
+        CHECK(wc_count(i) == wc_sets[s].channels);
+        n_data += data;
+    }
+    CHECK(n_data > 50 && wc_count(5) == 0 && wc_count(WC_KEPT) == 0 && wc_count(WC_NONE) == 0);
+    chanui_set_on(&u, WC_ADDR(125, 0)); CHECK(u.on == CHANUI_ON_NONE);
+    /* the keys: steps in its list; no menu, no store (RIGHT copies: t_copy) */
+    CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_SAY && !strcmp(u.say, "Built in: ▶ copies it to edit") && chanui_key(&u, CUI_K_LEFT) == CUI_A_NONE && u.state == CUI_CHAN);
+    for (int up = 0; up < 2; up++) {                               /* held: a channel scan, as on the user's own; the app's too */
+        u.scan_chan = 0;
+        CHECK(chanui_key(&u, up ? CUI_K_RIGHT_LONG : CUI_K_LEFT_LONG) == CUI_A_SCAN_MEM && u.scan_chan == 1 && u.scan_dir == (up ? 1 : -1) && u.state == CUI_CHAN && u.cur == a);
+        u.scan_chan = 0; u.scan_dir = 0;
+        CHECK(chanui_link_scan(&u, CUI_LS_START, CUI_LS_KEYS, !up) == CUI_A_SCAN_MEM && u.scan_chan == 1 && u.scan_dir == (up ? 1 : -1) && u.cur == a);
+    }
+    CHECK(chanui_key(&u, CUI_K_UP) == CUI_A_RECALL && u.cur == a + 1 && chanui_turn(&u, -1) == CUI_A_RECALL && u.cur == a);
+    CHECK(olist(&u) && u.cur == a);        /* its own list, on it */
+    CHECK(chanui_key(&u, CUI_K_RIGHT_LONG) == CUI_A_SAY && !strcmp(u.say, "MENU goes to it, then hold to scan") && u.state == CUI_LIST && u.cur == a);
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_RECALL && u.state == CUI_CHAN && u.cur == a);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_RECALL && u.cur == a);
+    CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_ENTER && u.cur == 5);                                     /* CAT: the user's first */
+    /* what writes refuses it */
+    const struct chanui_vfo v = { .rx_hz = 146000000 };
+    const char nm[CHAN_NAME_LEN] = "X";
+    uint8_t e[CHAN_EXT_SIZE] = { CHANUI_EXT_VERSION }, wire[32] = { (uint8_t)(a >> 8), (uint8_t)a };
+    const chan_record_t rec = *wc_get(a);
+    for (uint8_t i = 0; i < CUI_ITEMS; i++) CHECK(chanui_edit(a, i, 1) == -1);
+    CHECK(chanui_store_vfo(a, &v, nm) == -1 && chanui_set_step(a, 3) == -1 && chanui_link_ext(a, true, 3) == -1);
+    CHECK(chan_write_record(a, &rec) == -1 && chan_write_record_ext(a, &rec, e) == -1 && chan_set_ext(a, e) == -1 && chan_write_wire(a, wire) == -1);
+    CHECK(stores == 0 && ROM[999].rx_hz == 433920000 && EXT[999][CHANUI_EXT_POWER] == 4);
+    chanui_power_steps(false);
+}
+
+/* world-list: the list of lists, an index of a line in it */
+static int line_of(const uint8_t *p, unsigned n, uint8_t l) { for (unsigned i = 0; i < n; i++) if (p[i] == l) return (int)i; return -1; }
+
+static void t_page(void)
+{
+    for (unsigned g = 0; g <= 8; g++) {                             /* every region: each list once, under one heading */
+        uint8_t p[WC_PAGE_MAX];
+        const unsigned n = wc_page((uint8_t)g, p);
+        unsigned seen[128] = { 0 }, first = 0, lists = 0;
+        CHECK(p[0] == WC_P_MINE && n > wc_nsets && n <= WC_PAGE_MAX && (p[1] == WC_P_REGION) == (g >= 1 && g <= 5));
+        for (unsigned i = 1; i < n; i++) {
+            if (!wc_p_list(p[i])) { first = p[i]; CHECK(i + 1 < n && wc_p_list(p[i + 1])); continue; }   /* no empty heading */
+            CHECK(p[i] < wc_nsets && !seen[p[i]]++);
+            lists++;
+            CHECK((first == WC_P_REGION) == (g < 8 && (wc_sets[p[i]].regions >> g & 1)));
+            CHECK(first == WC_P_REGION || first == WC_P_HEAD + wc_sets[p[i]].category);
+        }
+        CHECK(lists == wc_nsets);
+        /* no two lines of one name in a group look the same */
+        struct chanui v;
+        chanui_init(&v, CHAN_COUNT);
+        chanui_set_region(&v, (uint8_t)g);
+        for (unsigned i = 1; i < n; i++) {
+            struct chanui_line a, b;
+            chanui_page_row(&v, p[i], &a);
+            CHECK(a.name[0] && a.head == !wc_p_list(p[i]) && (a.head ? a.n == 0 : a.n > 0) && strlen(a.name) + strlen(a.note) <= WC_LINE);
+            for (unsigned k = i + 1; !a.head && k < n && wc_p_list(p[k]); k++) { chanui_page_row(&v, p[k], &b); CHECK(strcmp(a.name, b.name) || strcmp(a.note, b.note)); }
+        }
+    }
+    static const struct { uint8_t region; const char *name, *note; uint8_t areas; } nt[] = {
+        { 3, "Airport weather by voice", "Asia", 0x08 }, { 3, "Airport weather by voice", "Oceania", 0x18 }, { 4, "Airport weather by voice", "Weather", 0x01 },
+        { 5, "Airport weather by voice", "Europe", 0x04 }, { 5, "Ham calling and APRS", "Europe+Africa", 0x44 }, { 3, "Ham emergency centres", "Americas", 0x21 },
+        { 0, "CB 1 to 40", "", 0x3D }, { 4, "FRS, GMRS and its repeaters", "", 0x01 }, { 3, "Korea, analogue", "no longer in use", 0x08 }, { 1, "PMR446, digital", "digital only", 0x4C },
+    };
+    for (unsigned i = 0; i < sizeof nt / sizeof nt[0]; i++) {
+        unsigned hit = 0;
+        for (unsigned k = 0; k < wc_nsets; k++) {
+            char b[WC_NOTE];
+            if (strcmp(wc_title(WC_ADDR(k, 0)), nt[i].name) || wc_sets[k].areas != nt[i].areas) continue;
+            wc_note(nt[i].region, (uint8_t)k, b);
+            hit++;
+            CHECK(!strcmp(b, nt[i].note));
+        }
+        CHECK(hit == 1);
+    }
+    uint8_t p[WC_PAGE_MAX];
+    struct chanui u;
+    struct chanui_line w;
+    struct chanui_row r;
+    char lab[9], line[CHANUI_LINE + 1];
+    int cur;
+    three();
+    chanui_init(&u, CHAN_COUNT);
+    CHECK(!chanui_set_region(&u, TXP_REGION_CANADA) && u.region == TXP_REGION_CANADA);   /* closed: nothing to draw */
+    const unsigned n = wc_page(TXP_REGION_CANADA, p);
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LISTS && u.sel == WC_P_MINE && chanui_in_list(&u) && chanui_owns_keys(&u));
+    unsigned mine = 0;
+    for (uint16_t i = 0; i < CHAN_COUNT; i++) mine += chanui_in_use(i);
+    chanui_page_row(&u, WC_P_MINE, &w); CHECK(!strcmp(w.name, "My channels") && w.n == mine && mine >= 3 && !w.head);
+    chanui_page_row(&u, WC_P_REGION, &w); CHECK(!strcmp(w.name, "FOR CANADA") && w.head);
+    chanui_page_row(&u, WC_P_HEAD + 1, &w); CHECK(!strcmp(w.name, "MORE WALKIE-TALKIES") && w.head);
+    chanui_text(&u, lab, line, &cur); CHECK(!strcmp(line, "MENU open  RIGHT heading  LEFT close"));
+    CHECK(chanui_turn(&u, 1) == CUI_A_DRAW && u.sel == p[2]);       /* past the heading */
+    CHECK(chanui_key(&u, CUI_K_DOWN) == CUI_A_DRAW && u.sel == WC_P_MINE && chanui_key(&u, CUI_K_DOWN_LONG) == CUI_A_DRAW && u.sel == p[n - 1]);
+    CHECK(chanui_key(&u, CUI_K_UP) == CUI_A_DRAW && u.sel == WC_P_MINE);
+    CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_DRAW && u.sel == p[2]);
+    CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_DRAW && u.sel == p[line_of(p, n, WC_P_HEAD) + 1]);
+    for (int i = 0; i < 5; i++) chanui_key(&u, CUI_K_RIGHT);
+    CHECK(u.sel == p[line_of(p, n, WC_P_HEAD + 5) + 1] && chanui_key(&u, CUI_K_RIGHT) == CUI_A_DRAW && u.sel == WC_P_MINE);
+    CHECK(chanui_key(&u, CUI_K_RIGHT_LONG) == CUI_A_NONE && chanui_key(&u, CUI_K_DIGIT0 + 1) == CUI_A_NONE && u.state == CUI_LISTS);
+    /* a list: on its first channel, the numbers, then left and opened again on the same one */
+    const uint16_t a = built_in(156800000u, NULL), b = (uint16_t)(a & 0xFF00u);
+    u.sel = (uint8_t)(a >> 8 & 0x7F);
+    CHECK(chanui_set_region(&u, TXP_REGION_ITU3) && !chanui_set_region(&u, TXP_REGION_ITU3) && u.sel == (a >> 8 & 0x7F));   /* the region changed: drawn again, on the same list */
+    CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_LIST && u.cur == b);
+    CHECK(chanui_key(&u, CUI_K_DIGIT0 + 1) == CUI_A_DRAW && chanui_key(&u, CUI_K_DIGIT0 + 6) == CUI_A_DRAW && u.cur == a);
+    chanui_list_row(a, &r); CHECK(!strcmp(r.num, "16"));
+    CHECK(chanui_turn(&u, 1) == CUI_A_DRAW && u.typed == 0 && chanui_key(&u, CUI_K_DIGIT0 + 9) == CUI_A_DRAW);
+    chanui_list_row(u.cur, &r); CHECK(r.num[strspn(r.num, "0")] == '9');
+    u.typed = 0;
+    for (const char *c = "1020"; *c; c++) CHECK(chanui_key(&u, (uint8_t)(CUI_K_DIGIT0 + *c - '0')) == CUI_A_DRAW);
+    chanui_list_row(u.cur, &r); CHECK(!strcmp(r.num, "1020") && u.typed == 1020);
+    CHECK(chanui_key(&u, CUI_K_DIGIT0 + 5) == CUI_A_DRAW && u.typed == 5);      /* no 10205: 5 again */
+    CHECK(chanui_key(&u, CUI_K_LEFT) == CUI_A_DRAW && u.state == CUI_LISTS);
+    const uint16_t left = u.cur;
+    CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.cur == left);
+    CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_ENTER && u.state == CUI_CHAN && u.cur == left);
+    /* in channel mode BAND held opens its list on it; the list of lists stands on its line; closed, the channel again */
+    CHECK(chanui_key(&u, CUI_K_UP) == CUI_A_RECALL && chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && u.cur == left + 1);
+    CHECK(chanui_turn(&u, 3) == CUI_A_DRAW && chanui_key(&u, CUI_K_LEFT) == CUI_A_DRAW && u.state == CUI_LISTS && u.sel == (a >> 8 & 0x7F));
+    CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.cur == left + 1);
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_RECALL && u.state == CUI_CHAN && u.cur == left + 1);
+    unsigned nb;
+    const char *const *bb = chanui_bar(&u, &nb);
+    CHECK(bb && nb == 4 && !strcmp(bb[3], "copy"));
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && chanui_key(&u, CUI_K_LEFT) == CUI_A_DRAW && chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO);
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LISTS && u.sel == (a >> 8 & 0x7F));   /* from the VFO: the list used last */
+    CHECK(chanui_cat_mode(&u, 0) == CUI_A_DRAW && u.state == CUI_VFO && !u.list);
+    /* the user's own: the numbers 1 to 1000 */
+    CHECK(olist(&u) && chanui_key(&u, CUI_K_DIGIT0 + 9) == CUI_A_DRAW && u.cur == 8 && chanui_key(&u, CUI_K_DIGIT0) == CUI_A_DRAW && u.cur == 89);
+    CHECK(chanui_key(&u, CUI_K_DIGIT0) == CUI_A_DRAW && u.cur == 899 && chanui_key(&u, CUI_K_DIGIT0) == CUI_A_NONE && u.cur == 899);   /* no 9000, no 0 */
+    CHECK(chanui_key_of(KEY_DIGIT0 + 7, false) == CUI_K_DIGIT0 + 7 && chanui_key_of(KEY_DIGIT0 + 7, true) == CUI_K_OTHER);
+    /* a mark for one source, said once in the title's line; a list without one says nothing of it */
+    unsigned with = 0, without = 0;
+    for (unsigned k = 0; k < wc_nsets; k++) {
+        const char *part[CHANUI_LEGENDS];
+        unsigned marks = 0;
+        for (unsigned i = 0; i < wc_sets[k].channels; i++) {
+            chanui_list_row(WC_ADDR(k, i), &r);
+            CHECK((strchr(r.marks, '?') != NULL) == ((wc_bits(WC_ADDR(k, i)) & WC_UNSURE) != 0) && strlen(r.num) <= WC_NO_LEN && r.used);
+            marks += strchr(r.marks, '?') != NULL;
+            chanui_init(&u, CHAN_COUNT); u.cur = WC_ADDR(k, i); u.state = CUI_CHAN;
+            chanui_text(&u, lab, line, &cur); CHECK(strlen(line) <= 32 && strstr(line, "  "));
+            u.state = CUI_LIST;
+            chanui_text(&u, lab, line, &cur); CHECK(strlen(line) <= 40 && strstr(line, "RIGHT copy") && !strncmp(line, wc_place(u.cur), strlen(wc_place(u.cur))));
+        }
+        const unsigned np = chanui_legend(&u, part);
+        CHECK((np && !strcmp(part[0], "? 1 source")) == (marks != 0));
+        if (marks) with++; else without++;
+    }
+    CHECK(with > 5 && without > 5);
+}
+
+/* world-lows: each way out of a built-in list keeps its place for the next time; what its marks mean is worked out once */
+static unsigned bits_read;
+uint8_t __real_wc_bits(uint16_t idx);
+uint8_t __wrap_wc_bits(uint16_t idx) { bits_read++; return __real_wc_bits(idx); }
+static void t_leave_list(void)
+{
+    static const uint8_t out[] = { CUI_K_AF_LONG, CUI_K_AB, CUI_K_LEFT };
+    struct chanui u;
+    for (unsigned k = 0; k < sizeof out; k++) {
+        chanui_init(&u, CHAN_COUNT);
+        CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LISTS);
+        u.sel = 0;
+        CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_LIST && u.cur == WC_ADDR(0, 0));
+        CHECK(chanui_turn(&u, 3) == CUI_A_DRAW && u.cur == WC_ADDR(0, 3));
+        CHECK(chanui_key(&u, out[k]) == CUI_A_DRAW && u.state == (out[k] == CUI_K_LEFT ? CUI_LISTS : CUI_VFO));
+        if (u.state == CUI_VFO) CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LISTS && u.sel == 0);
+        CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_LIST && u.cur == WC_ADDR(0, 3));
+    }
+    const char *a[CHANUI_LEGENDS], *b[CHANUI_LEGENDS];
+    chanui_init(&u, CHAN_COUNT);
+    u.state = CUI_LIST;
+    for (unsigned s = 0; s < wc_nsets; s++) {
+        u.cur = WC_ADDR(s, 0);
+        const unsigned n = chanui_legend(&u, a);
+        bits_read = 0;
+        for (int d = 0; d < 5; d++) {
+            chanui_turn(&u, 1);
+            CHECK(chanui_legend(&u, b) == n);
+            for (unsigned i = 0; i < n; i++) CHECK(!strcmp(a[i], b[i]));
+        }
+        CHECK(bits_read == 0);
+        /* right after another list, the user's own or a built-in one: this one's own marks */
+        uint8_t any = 0;
+        for (unsigned i = 0; i < wc_sets[s].channels; i++) any |= wc_bits(WC_ADDR(s, i));
+        bool q = false, d = false, t = false;
+        for (unsigned i = 0; i < n; i++) { q |= a[i][0] == '?'; d |= a[i][0] == 'K'; t |= a[i][0] == 'T'; }
+        CHECK(q == ((any & WC_UNSURE) != 0) && d == ((any & WC_DATA) != 0) && t == (WC_TONE(any) != 0));
+    }
+    u.cur = 0;
+    CHECK(chanui_legend(&u, a) == 4 && !strcmp(a[3], "K skip"));
+}
+
+/* world-list: a built-in channel copied to the user's own */
+static void t_copy(void)
+{
+    struct chanui u;
+    three();
+    chanui_init(&u, CHAN_COUNT);
+    const uint16_t a = built_in(156800000u, NULL);
+    has_ext[0] = true; memset(EXT[0], 9, CHAN_EXT_SIZE); EXT[0][0] = CHANUI_EXT_VERSION;   /* left by a channel cleared */
+    ROM[0].filter_path = 40; ROM[0].flags = CHAN_FLAG_TX_OFF; ROM[0].rx_ctcss = 7;
+    chan_init(&BE);
+    chanui_back(&u, a);
+    CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_SAY && !strcmp(u.say, "Copied to CH001") && u.state == CUI_CHAN && u.cur == a);
+    const chan_record_t c = *wc_get(a), r = *chan_get(0);
+    CHECK(r.rx_hz == c.rx_hz && r.tx_hz == c.tx_hz && r.rx_mode == c.rx_mode && r.tx_mode == c.tx_mode && !memcmp(r.name, c.name, CHAN_NAME_LEN));
+    CHECK(r.filter_path == 0 && r.rx_ctcss == 0 && r.flags == c.flags && chanui_ext_power(0) == 0 && chanui_ext_step(0) == 0 && EXT[0][CHANUI_EXT_DCS] == 0);
+    CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_SAY && !strcmp(u.say, "Already in My channels: CH001") && !chanui_in_use(1));
+    ROM[0].tx_ctcss = 3; chan_init(&BE);                            /* another tone: another channel; and from the list */
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && chanui_key(&u, CUI_K_RIGHT) == CUI_A_SAY && !strcmp(u.say, "Copied to CH002") && u.state == CUI_LIST && u.cur == a);
+    refuse = 1;
+    CHECK(chanui_turn(&u, 1) == CUI_A_DRAW && chanui_key(&u, CUI_K_RIGHT) == CUI_A_REFUSED);
+    refuse = 0;
+    /* two frequencies, a tone, data: each goes with it */
+    unsigned split = 0, tone = 0, data = 0;
+    for (unsigned s = 0; s < wc_nsets; s++) for (unsigned n = 0; n < wc_sets[s].channels; n++) {
+        const chan_record_t w = *wc_get(WC_ADDR(s, n));
+        const bool sp = w.tx_hz != w.rx_hz, to = w.tx_ctcss != 0, da = (w.flags & CHAN_FLAG_SKIP) != 0;
+        if (!((sp && !split) || (to && !tone) || (da && !data))) continue;
+        split += sp; tone += to; data += da;
+        const int at = chanui_first_empty(CHAN_COUNT);
+        CHECK(chanui_copy(&u, WC_ADDR(s, n)) == CUI_A_SAY && !strncmp(u.say, "Copied to", 9));
+        CHECK(chan_get((uint16_t)at)->tx_hz == w.tx_hz && chan_get((uint16_t)at)->tx_ctcss == w.tx_ctcss && chan_get((uint16_t)at)->flags == w.flags);
+    }
+    CHECK(split && tone && data);
+    for (uint16_t i = 0; i < CHAN_COUNT; i++) if (!chanui_in_use(i)) put(i, 400000000u + i * 12500u, 400000000u + i * 12500u, "F", 0);
+    chan_init(&BE);
+    const int n0 = stores;
+    CHECK(chanui_copy(&u, built_in(27185000u, NULL)) == CUI_A_SAY && !strcmp(u.say, "My channels is full") && stores == n0);
+    CHECK(chanui_copy(&u, a) == CUI_A_SAY && !strcmp(u.say, "Already in My channels: CH002"));      /* full, and there */
+    CHECK(chanui_copy(&u, 5) == CUI_A_NONE && chanui_copy(&u, WC_ADDR(125, 0)) == CUI_A_NONE && chanui_copy(&u, WC_KEPT) == CUI_A_NONE);
+}
+
 int main(void)
 {
+    t_builtin();
+    t_page();
+    t_copy();
     t_stepmark();
     t_chanfix();
     t_steps();
@@ -1009,6 +1330,7 @@ int main(void)
     t_store();
     t_menu();
     t_list();
+    t_leave_list();
     t_filter();
     t_scanrange();
     t_cat();

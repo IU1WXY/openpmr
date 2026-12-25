@@ -28,13 +28,10 @@ const char *Pmr171Chan_Note(void);
 
 /* Records the last import skipped: frequency or mode out of range. */
 uint16_t Pmr171Chan_ImportSkipped(void);
-/* 1 when this boot found no store of ours (the first start, with or without an import). */
-int Pmr171Chan_FirstStart(void);
-/* pmr171_chansets_glue.c: after chan_init, on the first start, the region's channel sets
- * into the free slots of their blocks. */
-void Pmr171Chan_FirstSets(void);
-/* The menu's "Load Channel Sets", asked first: the region's sets replace their blocks. 1 done, 0 not. */
-int Pmr171Chan_LoadSets(void);
+/* pmr171_chansets_glue.c, Settings' "Clear channel sets": run 0 the question in t, 1 the clearing and what came of it.
+ * Returns the old sets' channels still there: 0 after run 0 means there is nothing to ask. */
+#define PMR171_OLDSETS_TEXT 48   /* t's size, chansets.h's CHANSETS_TEXT: that header brings in stdbool's bool, and UHSDR's is another type */
+unsigned Pmr171Chan_OldSets(int run, char *t);
 /* store-v2: the combined store's settings and key slots, for uhsdr_flash.c */
 int Pmr171Store_Open(void);                                  /* 0 the store is up (migrated) */
 int Pmr171Store_SetGet(uint16_t id, uint16_t *value);        /* 1 found */

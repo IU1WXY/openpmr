@@ -12,6 +12,7 @@
 #include "cat_proto.h"
 #include "channel_manager.h"
 #include "chanui.h"
+#include "worldchan.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -77,6 +78,7 @@ static int Pmr171EepromCal_PowerSteps(void) { return 0; }
 static uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 static uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }
 const chan_record_t *chan_get(uint16_t idx) { return &rec[idx]; }
+const chan_record_t *wc_get(uint16_t idx) { return &rec[idx]; }   /* world-read: test_worldchan runs the real one */
 void chanui_scan_on(struct chanui *u, uint16_t mem) { (void)u; (void)mem; }
 static void Pmr171ModeKey_NotPick(uint16_t ch) { (void)ch; }
 __attribute__((unused)) static void Pmr171ModeKey_OwnSave(void) { }

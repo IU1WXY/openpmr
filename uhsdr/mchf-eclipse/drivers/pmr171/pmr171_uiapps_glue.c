@@ -3135,7 +3135,21 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
         {
             if (Pmr171Sat_Count()) { Pmr171Sat_Pick(sat_row); s.msg = m_track; } else s.msg = m_nosat;
         }
-        else if (r == ST_R_CHAN_IMPORT || r == ST_R_CHAN_SETS)
+        else if (r == ST_R_CHAN_SETS)   /* world-scan: earlier builds' sets out, only as they were written; how many, asked first */
+        {
+            static char old[PMR171_OLDSETS_TEXT + 16];
+            if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req) { s.msg = busy; act_armed = 0xFFFFu; }
+            else
+            {
+                const bool run = act_armed == r;
+                if (run) { s.msg = m_working; draw(); }
+                const unsigned left = Pmr171Chan_OldSets(run, old);
+                act_armed = !run && left ? (uint16_t)r : 0xFFFFu;
+                if (!run && left) strcat(old, ": press again");
+                s.msg = old;
+            }
+        }
+        else if (r == ST_R_CHAN_IMPORT)
         {
             if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req) { s.msg = busy; act_armed = 0xFFFFu; }
             else if (act_armed != r) { act_armed = (uint16_t)r; s.msg = m_again; }
@@ -3143,7 +3157,7 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
             {
                 act_armed = 0xFFFFu;
                 s.msg = m_working; draw();
-                s.msg = (r == ST_R_CHAN_IMPORT ? Pmr171Chan_ImportStock() : Pmr171Chan_LoadSets()) ? m_done : m_failed;
+                s.msg = Pmr171Chan_ImportStock() ? m_done : m_failed;
             }
         }
 #else
