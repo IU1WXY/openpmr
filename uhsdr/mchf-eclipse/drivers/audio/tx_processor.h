@@ -19,6 +19,11 @@
 #include "uhsdr_types.h"
 #include "audio_driver.h" // for types
 
+// the most a voice's peak may be in SSB, FreeDV and AM, 1 the step's drive: any time, from the main loop. Outside
+// 0.1 to 1.6, or NaN, it is TX_CEILING_VOICE; 1.6 is as before the limiter
+#define TX_CEILING_VOICE    1.037f
+extern volatile float32_t tx_voice_ceiling;
+
 void TxProcessor_Init(void);
 void TxProcessor_Set(uint8_t dmod_mode);
 void TxProcessor_PrepareRun(void);

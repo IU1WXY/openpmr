@@ -26,6 +26,7 @@
 
 /* --- the fork's names, as its headers give them --- */
 typedef float float32_t;
+#include DSND_CEIL                 /* tx_processor.h: the voice's ceiling */
 typedef unsigned short ushort;
 #define __MCHF_SPECIALMEM
 #define IQ_SAMPLE_RATE 48000
@@ -97,7 +98,7 @@ static float32_t junk;
 static bool CwGen_ProcessTx(float32_t *i, float32_t *q, float32_t *a, uint32_t n) { for (uint32_t k = 0; k < n; k++) i[k] = q[k] = a[k] = junk; return junk_on; }
 static void AudioManagement_CalcSubaudibleGenFreq(float32_t f) { (void)f; }
 static void AudioManagement_LoadToneBurstMode(void) { }
-void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
+bool Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
 bool Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);
 bool Pmr171Aprs_TxAudio(float32_t *a, uint16_t n) { (void)a; (void)n; return false; }
@@ -178,6 +179,20 @@ static void AudioFilter_SetTxHilbertFIR(void)
 #include DSND_DDS                  /* dds_table.c, softdds.h, softdds.c: TUNE's tone */
 #include DSND_COMP                 /* pmr171_afx.c and audio_management.c: the compressor's levels */
 #include DSND_USB                  /* usbd_audio_if.c: the computer's audio, its buffer and its scale */
+#ifdef USE_FREEDV                  /* test_voicelim: FreeDV's samples come from fdv_q */
+typedef struct { int16_t real, imag; } fdv_iq_rb_item_t;
+#define FDV_Q 4096u
+static fdv_iq_rb_item_t fdv_q[FDV_Q];
+static unsigned fdv_at, fdv_n;
+static int fdv_iq_rb, fdv_audio_rb;
+#define RingBuffer_GetData(b) ((void)(b), (int)(fdv_n - fdv_at))
+#define RingBuffer_PutSamples(b, s, n) ((void)(b), (void)(s))
+#define RingBuffer_GetSamples(b, s, n) ((void)(b), *(s) = fdv_q[fdv_at++ % FDV_Q])
+#define FreeDV_Iq_Get_FrameLen() 1280
+#define profileEvent(e) ((void)0)
+#include DSND_FDV                  /* fir_rx_interpolate_16.c: FreeDV's TX filter */
+static arm_fir_instance_f32 Fir_TxFreeDV_Interpolate_I, Fir_TxFreeDV_Interpolate_Q;
+#endif
 #include DSND_TXP                  /* tx_processor.c, whole */
 #pragma GCC diagnostic pop
 
@@ -637,6 +652,7 @@ int main(int argc, char **argv)
                 len = 0;
                 for (uint32_t got; len < MAXN - TAIL - 32 && (got = engine(s, src + len, 32)) != 0; ) len += (int)got;
                 voiced = 0;
+                tx_voice_ceiling = TX_CEILING_SENDS;   /* the computer's audio under the sends' own ceiling */
                 for (int k = 0; k < 2; k++) {
                     prepare(s, lsb, 100);
                     key_up(set[c].comp, set[c].ours);
@@ -660,10 +676,12 @@ int main(int argc, char **argv)
                 CHECK(voiced == 0, AT "the voice EQ or compressor ran", ATV);
                 CHECK(r[0].tail < 1e-3, AT "%.1e after the send's end", ATV, r[0].tail);
             }
+    tx_voice_ceiling = TX_CEILING_VOICE;
     ends();
     sources();
     others();
     usb_iq();
+    tx_voice_ceiling = TX_PEAK_MAX;    /* the last cut alone (test_voicelim: the limiter before it) */
     ceiling();
     printf("digsend: %d checks, %d failed\n", checks, fails);
     return fails != 0;
