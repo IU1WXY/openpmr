@@ -157,6 +157,8 @@ static int key_by(void (*ask)(void), uint32_t hz)
     return r;
 }
 
+int Pmr171Aprs_Sound(void) { return 0; }
+int Pmr171Keyer_Sound(void) { return 0; }
 int main(void)
 {
     static const struct { uint32_t hz; int in; } edge[] = {

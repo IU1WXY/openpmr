@@ -1962,7 +1962,7 @@ FMDV_TX  = $(FMDV_D)/audio/tx_processor.c
 FMDV_GL  = $(FMDV_D)/pmr171/pmr171_aprs_glue.c
 FMDV_CFG = $(FMDV_D)/../hardware/uhsdr_board_config.h
 FMDV_UI  = $(FMDV_D)/ui/ui_driver.c
-FMDV_SRC = $(FMDV_TX) $(FMDV_GL) $(FMDV_CFG) $(FMDV_UI) $(FMDV_D)/audio/audio_management.c $(FMDV_D)/audio/audio_driver.h $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c $(FMDV_D)/pmr171/pmr171_afx.c $(wildcard $(FMDV_D)/audio/softdds/*.[ch])
+FMDV_SRC = $(FMDV_TX) $(FMDV_GL) $(FMDV_GL:.c=.h) $(FMDV_CFG) $(FMDV_UI) $(FMDV_D)/audio/audio_management.c $(FMDV_D)/audio/audio_driver.h $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c $(FMDV_D)/pmr171/pmr171_afx.c $(wildcard $(FMDV_D)/audio/softdds/*.[ch])
 FMDV_T   = $(if $(wildcard $(FMDV_TX)),build/test_fmdev)
 FMDV_CUT = bits dds levels taps uhsdrlevel comp glue code branch
 FMDV_LIB = packet/afsk.c packet/ax25.c packet/aprs.c $(AFX)
@@ -1978,8 +1978,8 @@ build/test_fmdev: test/test_fmdev.c test/glue_cut.awk $(FMDV_SRC) $(FMDV_LIB) pa
 	grep -v '^#include' $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c > build/fmdv_taps.c
 	awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(FMDV_D)/pmr171/pmr171_afx.c > build/fmdv_uhsdrlevel.c
 	awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(FMDV_D)/audio/audio_management.c > build/fmdv_comp.c
-	(grep '^#define APRS_TX_LEVEL' $(FMDV_GL); awk -f test/glue_cut.awk -v re='^(void|bool|int) Pmr171Aprs_TxAudio[(]' $(FMDV_GL)) > build/fmdv_glue.c
-	(grep -E '^#define[[:space:]]+FM_' $(FMDV_TX); awk -f test/glue_cut.awk -v re='^(static )?(void TxProcessor_(PrepareRun|VoiceCompressor|AudioBufferFill|FilterAudio|PrepareVoice)|bool TxProcessor_FM)[(]' $(FMDV_TX)) > build/fmdv_code.c
+	(grep '^#define APRS_TX_LEVEL' $(FMDV_GL:.c=.h); awk -f test/glue_cut.awk -v re='^(void|bool|int) Pmr171Aprs_TxAudio[(]' $(FMDV_GL)) > build/fmdv_glue.c
+	(grep -E '^#define[[:space:]]+(FM_|TX_LIM_)' $(FMDV_TX); awk -f test/glue_cut.awk -v re='^(static struct$$|static arm_biquad_casd_df1_inst_f32 fm_lpf |(static )?(void TxProcessor_(PrepareRun|LimiterClear|FmLimiter|VoiceCompressor|AudioBufferFill|FilterAudio|PrepareVoice)|inline float32_t TxProcessor_LimiterGain|bool TxProcessor_FM)[(])' $(FMDV_TX)) > build/fmdv_code.c
 	(echo 'if (0) {}'; awk '/^    else if\(dmod_mode == DEMOD_FM\)/ { p = 1; print "    else"; next } p { print } p && /^    }$$/ { exit }' $(FMDV_TX)) > build/fmdv_branch.c
 	for f in $(FMDV_CUT); do test $$(wc -l < build/fmdv_$$f.c) -gt 1 || { echo "fmdev: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -Iaudiofx -DPMR171_CAT -DPMR171_BOARD -DFMDV_MOD_INIT="$$(grep -oE 'afsk_mod_init\(&M, &c, [A-Z0-9_.f]+\)' $(FMDV_GL))" $(foreach f,$(FMDV_CUT),-DFMDV_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/fmdv_$(f).c)"') test/test_fmdev.c $(FMDV_LIB) -o $@ -lm
@@ -1997,7 +1997,7 @@ DSND_D  ?= ../uhsdr/mchf-eclipse/drivers
 DSND_TX  = $(DSND_D)/audio/tx_processor.c
 DSND_P   = $(DSND_D)/pmr171
 DSND_FIL = $(addprefix $(DSND_D)/audio/filters/,iir_2k7_tx_bpf.c iir_2k7_tx_bpf_fm.c iq_tx_filter.h iq_tx_filter.c)
-DSND_SRC = $(DSND_TX) $(DSND_TX:.c=.h) $(DSND_FIL) $(DSND_D)/../hardware/uhsdr_board.h $(DSND_D)/audio/audio_driver.h $(DSND_D)/audio/audio_management.c $(wildcard $(DSND_D)/audio/softdds/*.[ch]) $(DSND_D)/usb/app/usbd_audio_if.c $(addprefix $(DSND_P)/,pmr171_afx.c pmr171_ft8_glue.c pmr171_js8_glue.c pmr171_dec_glue.c pmr171_olivia_glue.c)
+DSND_SRC = $(DSND_TX) $(DSND_TX:.c=.h) $(DSND_FIL) $(DSND_D)/../hardware/uhsdr_board.h $(DSND_D)/audio/audio_driver.h $(DSND_D)/audio/audio_management.c $(wildcard $(DSND_D)/audio/softdds/*.[ch]) $(DSND_D)/usb/app/usbd_audio_if.c $(addprefix $(DSND_P)/,pmr171_aprs_glue.h pmr171_afx.c pmr171_ft8_glue.c pmr171_js8_glue.c pmr171_dec_glue.c pmr171_olivia_glue.c)
 DSND_T   = $(if $(wildcard $(DSND_TX)),build/test_digsend)
 DSND_CUT = ceil levels taps dds comp usb txp ft8 js8 sstv olv
 DSND_LIB = $(ARN) sbflip/sbflip.c $(FX) $(FTL_OBJ) $(JS8) $(JS8_TAB) $(OLV) $(RSM) sstv/sstv.c
@@ -2012,7 +2012,7 @@ build/test_digsend: test/test_digsend.c test/glue_cut.awk build/audio_bits.h $(D
 	(grep -v '^#include' $(DSND_D)/audio/softdds/dds_table.c; grep '^#define SOFTDDS_ACC_SHIFT' $(DSND_D)/audio/softdds/softdds.h; awk -f test/glue_cut.awk -v re='^inline (uint32_t|int16_t) softdds_' $(DSND_D)/audio/softdds/softdds.h | sed 's/^inline/static &/'; grep -v '^#include' $(DSND_D)/audio/softdds/softdds.c) > build/dsnd_dds.c
 	(awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(DSND_P)/pmr171_afx.c; awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(DSND_D)/audio/audio_management.c) > build/dsnd_comp.c
 	(grep '^#define USB_AUDIO_OUT_' $(DSND_D)/usb/app/usbd_audio_if.c; awk -f test/glue_cut.awk -v re='^(static volatile (int16_t out_buffer[[]|uint16_t out_buffer_)|static void audio_out_(put_buffer|buffer_pop_pkt)[(]|uint16_t audio_out_buffer_fill[(]|volatile int16_t[*] audio_out_buffer_next_pkt[(]|void UsbdAudio_(FillTxBuffer|TxRest)[(])' $(DSND_D)/usb/app/usbd_audio_if.c) > build/dsnd_usb.c
-	grep -vE '^[[:space:]]*#include' $(DSND_TX) > build/dsnd_txp.c
+	(grep '^#define APRS_TX_LEVEL' $(DSND_P)/pmr171_aprs_glue.h; grep -vE '^[[:space:]]*#include' $(DSND_TX)) > build/dsnd_txp.c
 	grep -E '^(#define TX_CEILING_VOICE|extern volatile float32_t tx_voice_ceiling)' $(DSND_TX:.c=.h) > build/dsnd_ceil.c
 	(grep '^#define FT8_TX_LEVEL' $(DSND_P)/pmr171_ft8_glue.c; awk -f test/glue_cut.awk -v re='^int Pmr171Ft8_TxAudio[(]' $(DSND_P)/pmr171_ft8_glue.c) > build/dsnd_ft8.c
 	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Js8_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_js8_glue.c > build/dsnd_js8.c

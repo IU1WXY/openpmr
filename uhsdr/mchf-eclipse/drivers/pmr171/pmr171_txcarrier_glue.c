@@ -13,6 +13,13 @@
 #include "fm_subaudible_tone_table.h"
 #include "txcarrier.h"
 #include "txrefuse.h"   /* spur-guard: txr_spur */
+#ifdef PMR171_RX_ONLY
+static int Pmr171Aprs_Sound(void) { return 0; }     /* no sends in it */
+static int Pmr171Keyer_Sound(void) { return 0; }
+#else
+int Pmr171Aprs_Sound(void);     /* pmr171_aprs_glue.c */
+int Pmr171Keyer_Sound(void);    /* pmr171_keyer_glue.c */
+#endif
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
 
@@ -21,6 +28,7 @@ __attribute__((used)) volatile uint16_t pmr171_txc_unkey_fails; /* unkey writes 
 static uint8_t txc_fault;       /* one did, or no unkey plan: every key-up is refused until a restart */
 static volatile uint8_t txc_inv_sb; /* the key-up's txc_invert_sb, read by the TX DSP */
 static uint8_t txc_keyed;       /* step 8 began: the unkey undoes it */
+static uint8_t txc_dsp;         /* packet-bench-2: the key-up's dsp_sound, kept to its unkey: the source may change meanwhile */
 static uint8_t txc_move_failed; /* a keyed move failed: every move refused, so the caller unkeys at once */
 static uint32_t txc_key_hz;
 static txc_seq_t txc_seq;
@@ -62,6 +70,9 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     in->cw_offset_mode = ts.cw_offset_mode;   /* the stock's 0x080454a8 inputs: ts+0x1f4, +0x1f5, +0x142, +0x120 */
     in->cw_lsb = 0u;   /* CW has no side (cw-r-cat): ts.cw_lsb never moves the carrier */
     in->tune = (ts.tune || txc_tune_keyup) ? 1u : 0u;
+    /* packet-bench-2: only the mic's sound can reach the BK4819's own FM (txc_fm_hi); a tune is left as it was */
+    in->dsp_sound = txc_keyed ? txc_dsp
+        : (!in->tune && (ts.tx_audio_source != TX_AUDIO_MIC || Pmr171Aprs_Sound() || Pmr171Keyer_Sound())) ? 1u : 0u;
     in->cw_sidetone_hz = ts.cw_sidetone_freq;
     in->xtal_hz = SI5351_CLK0_HZ;   /* CLK0 is the crystal itself (si5351_plan.h) */
     /* txif-import: the unit's TX IF (stock ids 74 and 73), 0 when not loaded or out of range: a key-up that
@@ -268,6 +279,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     {
         return 1;               /* nothing written */
     }
+    txc_dsp = in.dsp_sound;
     txc_keyed = 1;
     txc_move_failed = 0;
     txc_key_hz = hz;

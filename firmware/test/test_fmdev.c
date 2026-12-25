@@ -1,12 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * test_fmdev: how far FM swings on TX, narrow (2.5 kHz) and wide (5 kHz), at every compressor level (packet-dev).
- * Own packet goes out at the level the code sets, whatever the TX source, mic gain, EQ, compressor or ALC; the tone burst
- * at the same share of the deviation in both; voice as it was. The FM branch of TxProcessor_Run, the audio's fill, the
+ * Own packet goes out at 3 kHz in wide and 2.5 kHz in narrow, 1200 and 2200 Hz alike (packet-bench), whatever the TX source,
+ * mic gain, EQ, compressor or ALC; the tone burst at the same share of the deviation in both. Voice and every tone
+ * together stay inside the setting, whatever is said into whatever, and voice under it is as it was (fm-voice-width). The FM branch of TxProcessor_Run, the audio's fill, the
  * filter, the ALC, the FM modulator, the tone generator, the packet glue's audio and the radio's own sample format are
  * cut out of the fork by the Makefile (FMDV_D). The deviation is read back from the I and Q the modulator gives.
  *   test_fmdev           the tests
  *   test_fmdev -v        and the table: Hz, narrow and wide, per compressor level
+ *   test_fmdev -w        tones by level, and voices: the peak, the average and how wide the signal is
  *   test_fmdev -d FILE   the I and Q of voice and packet cases to FILE (float), to compare two trees or see the width */
+#include <complex.h>
+#undef I
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -62,6 +67,7 @@ static int32_t AudioDriver_GetTranslateFreq(void) { return 0; }
 static void arm_scale_f32(const float32_t *a, float32_t k, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = a[i] * k; }
 static void arm_fill_f32(float32_t k, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = k; }
 static void arm_copy_f32(const float32_t *a, float32_t *b, uint32_t n) { memmove(b, a, n * sizeof *a); }
+static void __attribute__((unused)) arm_add_f32(const float32_t *a, const float32_t *c, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = a[i] + c[i]; }
 static void arm_mult_f32(const float32_t *a, const float32_t *c, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = a[i] * c[i]; }
 static void arm_iir_lattice_f32(const arm_iir_lattice_instance_f32 *S, const float32_t *in, float32_t *out, uint32_t n)
 {
@@ -92,9 +98,23 @@ static void softdds_runIQ(float32_t *i, float32_t *q, uint16_t n)   /* TUNE's to
     (void)q;
     for (unsigned k = 0; k < n; k++) i[k] = 32000.0f * (float)sin(2 * 3.14159265358979 * tuned++ / 48);
 }
-static void TxProcessor_LimiterClear(void) { }     /* not in FM's path (test_voicelim) */
-static void TxProcessor_SoundClear(void) { }       /* test_voicelim's too */
+static void TxProcessor_LimiterClear(void);
 static float32_t fm_hpf_prev_a, fm_hpf_prev_b;
+static void TxProcessor_SoundClear(void);
+typedef struct { uint32_t numStages; float32_t *pState, *pCoeffs; } arm_biquad_casd_df1_inst_f32;
+static void __attribute__((unused)) arm_biquad_cascade_df1_f32(const arm_biquad_casd_df1_inst_f32 *S, const float32_t *in, float32_t *out, uint32_t n)
+{
+    for (uint32_t st = 0; st < S->numStages; st++, in = out) {
+        const float32_t *c = S->pCoeffs + 5 * st;
+        float32_t *z = S->pState + 4 * st;
+        for (uint32_t i = 0; i < n; i++) {
+            const float32_t x = in[i], y = c[0] * x + c[1] * z[0] + c[2] * z[1] + c[3] * z[2] + c[4] * z[3];
+            z[1] = z[0]; z[0] = x;
+            z[3] = z[2]; z[2] = y;
+            out[i] = y;
+        }
+    }
+}
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-compare"
@@ -112,6 +132,13 @@ static volatile uint8_t aud, aud_done;          /* pmr171_aprs_glue.c's: 2 the s
 static struct afsk_mod M;
 #include FMDV_GLUE         /* pmr171_aprs_glue.c: the level, the modulator's start, the TX audio */
 #include FMDV_CODE         /* tx_processor.c: from the audio's fill to the FM modulator, and PrepareRun */
+static void TxProcessor_SoundClear(void)      /* FM's part; the rest is test_voicelim's */
+{
+    fm_hpf_prev_a = fm_hpf_prev_b = 0;
+#ifdef FM_LPF_STAGES
+    memset(fm_lpf.pState, 0, 4 * FM_LPF_STAGES * sizeof(float32_t));
+#endif
+}
 static AudioSample_t src[AUDIO_BLOCK_SIZE];
 static float fm_block(void)
 {
@@ -119,9 +146,10 @@ static float fm_block(void)
     const uint8_t tune = ts.tune;
     const int32_t iq_freq_mode = 1;
     float iq_gain_comp = 0;
-    bool signal_active = false;
+    bool signal_active = false, fm_limited = false;
     (void)tune;
 #include FMDV_BRANCH       /* TxProcessor_Run: the FM branch */
+    if (!fm_limited) TxProcessor_LimiterClear();    /* as TxProcessor_Run does; test_voicelim runs its own lines */
     return signal_active ? iq_gain_comp : 0;
 }
 #pragma GCC diagnostic pop
@@ -133,6 +161,9 @@ static FILE *dump;
 /* --- a run: the source's audio in, the frequency out --- */
 #define N 48000            /* 1 s; the last half is measured, the ALC settled */
 static float in[N], dev[N], iq[2 * N];
+static float set[N], said[N];      /* what sets the frequency, Hz, exact; and the audio before the pre-emphasis */
+static void (*each)(int b);        /* a change of setting in mid-over, before the block at b */
+static double over;                /* the most set[] was past the setting of its moment, Hz; under it, negative */
 enum { PK_NONE, PK_MARK, PK_SPACE, PK_FRAME };
 static uint8_t lv[4096];
 static uint8_t frame[128];
@@ -154,13 +185,18 @@ static void packet(int what)
 static void run(void)
 {
     double ph = 0;
+    over = -5000;
     for (int b = 0; b < N; b += AUDIO_BLOCK_SIZE) {
         for (int k = 0; k < AUDIO_BLOCK_SIZE; k++)
             src[k].l = src[k].r = (audio_data_t)(in[b + k] * 32767.0f * AUDIO_BIT_SCALE_UP);
+        if (each) each(b);
         if (fm_block() == 0) abort();
         for (int k = 0; k < IQ_BLOCK_SIZE; k++) {
             const float i = adb.iq_buf.i_buffer[k], q = adb.iq_buf.q_buffer[k];
             iq[2 * (b + k)] = i;
+            set[b + k] = adb.a_buffer[1][k] * (float)(16 * FS / 65536) * (wide ? 2 : 1);
+            said[b + k] = adb.a_buffer[0][k];
+            if (!(fabs(set[b + k]) - (wide ? 5000 : 2500) <= over)) over = fabs(set[b + k]) - (wide ? 5000 : 2500);
             iq[2 * (b + k) + 1] = q;
             const double p = atan2(i, q);
             double d = p - ph;
@@ -182,6 +218,56 @@ static double tone(double hz)
 /* the highest, Hz: the modulator's 1024 phases make a sample wrong by up to 47 Hz */
 static double top_in(int a, int b) { double m = 0; for (int k = a; k < b; k++) if (fabs(dev[k]) > m) m = fabs(dev[k]); return m; }
 static double top(void) { return top_in(N / 2, N); }
+static double set_top(void) { double m = 0; for (int k = 0; k < N; k++) if (!(fabs(set[k]) <= m)) m = fabs(set[k]); return m; }
+static double rms(void) { double m = 0; for (int k = 0; k < N; k++) m += set[k] * set[k]; return sqrt(m / N); }
+
+/* the spectrum on the air: the part of the power more than hz from the carrier, dB; and the width that holds 99 % */
+#define FFT 4096
+static double psd[FFT];
+static void fft(double complex *x)
+{
+    for (int i = 1, j = 0; i < FFT; i++) {
+        int b = FFT >> 1;
+        for (; j & b; b >>= 1) j ^= b;
+        j |= b;
+        if (i < j) { const double complex t = x[i]; x[i] = x[j]; x[j] = t; }
+    }
+    for (int len = 2; len <= FFT; len <<= 1) {
+        const double complex w = cexp(-2 * M_PI / len * _Complex_I);
+        for (int i = 0; i < FFT; i += len) {
+            double complex u = 1;
+            for (int k = 0; k < len / 2; k++, u *= w) {
+                const double complex a = x[i + k], b = x[i + k + len / 2] * u;
+                x[i + k] = a + b;
+                x[i + k + len / 2] = a - b;
+            }
+        }
+    }
+}
+static void spectrum(void)
+{
+    static double complex x[FFT];
+    memset(psd, 0, sizeof psd);
+    for (int at = 0; at + FFT <= N; at += FFT / 2) {
+        for (int k = 0; k < FFT; k++) {
+            const double c = 0.42 - 0.5 * cos(2 * M_PI * k / FFT) + 0.08 * cos(4 * M_PI * k / FFT);
+            x[k] = c * (iq[2 * (at + k)] + iq[2 * (at + k) + 1] * _Complex_I);
+        }
+        fft(x);
+        for (int k = 0; k < FFT; k++) psd[k] += creal(x[k]) * creal(x[k]) + cimag(x[k]) * cimag(x[k]);
+    }
+}
+static double past(double hz)
+{
+    double all = 0, out = 0;
+    for (int k = 0; k < FFT; k++) {
+        const double f = fabs((k < FFT / 2 ? k : k - FFT) * FS / FFT);
+        all += psd[k];
+        if (f > hz) out += psd[k];
+    }
+    return 10 * log10(out / all + 1e-20);
+}
+static double width(void) { double hz = 0; while (past(hz) > -20) hz += FS / FFT; return 2 * hz; }
 
 struct setting { int16_t uhsdr; uint8_t our; };
 static void fresh(const struct setting *c, bool w)
@@ -226,6 +312,34 @@ static void speech(void)   /* noise through two resonators, 500 and 1500 Hz, 4 H
         in[k] = (float)(y > 1 ? 1 : y < -1 ? -1 : y);
     }
 }
+
+enum { V_NOISE, V_LOW, V_HIGH, V_HISS };
+static void voice(int kind)  /* test_voicelim's low and high voice, syllables of 125 ms, a hiss and a pause; full scale */
+{
+    uint32_t r = 1;
+    double ph = 0, m = 0;
+    if (kind == V_NOISE) { speech(); return; }
+    for (int k = 0; k < N; k++) {
+        const double t = k / FS;
+        r = r * 1664525u + 1013904223u;
+        const double nz = (int32_t)r / 2147483648.0;
+        const double f0 = (kind == V_LOW ? 115 : 210) * (1 + 0.2 * sin(2.1 * t) + 0.05 * sin(9 * t));
+        const double f1 = 500 + 250 * sin(3.3 * t), f2 = 1500 + 600 * sin(2.3 * t + 1);
+        const int syl = k / 6000 % 6;
+        double v = 0;
+        ph += 2 * M_PI * f0 / FS;
+        if (kind == V_HISS || syl == 4) v = nz;
+        else if (syl < 4) for (int h = 1; h * f0 < 3600; h++) {
+            const double f = h * f0;
+            v += sin(h * ph) * (exp(-pow((f - f1) / 150, 2)) + 0.5 * exp(-pow((f - f2) / 200, 2)) + 0.25 * exp(-pow((f - 2600) / 250, 2)) + 0.03);
+        }
+        if (kind != V_HISS) v = v * sqrt(sin(M_PI * (k % 6000) / 6000.0)) + 0.01 * nz;
+        in[k] = (float)v;
+        m = fmax(m, fabs(v));
+    }
+    for (int k = 0; k < N; k++) in[k] = (float)(in[k] / m);
+}
+static void louder(double by) { for (int k = 0; k < N; k++) in[k] = (float)(in[k] * by); }
 
 /* the packet heard: a receiver's plain discriminator into the radio's own demodulator */
 static uint8_t heard[256];
@@ -282,8 +396,163 @@ static void table(void)
     }
 }
 
+/* fm-voice-width: whatever is said, into whatever, nothing passes the setting: not in the key-up's first blocks, nor in
+ * a change on the way */
+static uint32_t dice = 1;
+static unsigned roll(unsigned n) { dice = dice * 1664525u + 1013904223u; return (dice >> 16) % n; }
+static void with(unsigned t)
+{
+    ads.fm_conf.subaudible_tone_gen_freq = 0;
+    ads.fm_conf.tone_burst_active = false;
+    if (t == 1) ctcss(67.0f);
+    if (t == 2) ctcss(254.1f);
+    if (t == 3) burst(1750);
+    if (t == 4) { ctcss(100); burst(2135); }
+}
+static void churn(int b)
+{
+    static const uint8_t from[] = { TX_AUDIO_MIC, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG };
+    if (!b || roll(7)) return;
+    switch (roll(6)) {
+    case 0: with(roll(5)); break;
+    case 1: wide = !wide; break;
+    case 2: source(from[roll(3)], roll(26)); break;
+    case 3: packet(aud == 2 ? PK_NONE : PK_FRAME); break;
+    case 4: afx_comp_set_level(&ours, (int)roll(11)); break;
+    case 5: ts.tune = !ts.tune; break;
+    }
+}
+static void sound(unsigned k)
+{
+    static const double hz[] = { 300, 1000, 2200, 2700 };
+    if (k < 4) sine(hz[k], 1);
+    else if (k < 8) voice((int)k - 4);
+    else if (k == 8) for (int j = 0; j < N; j++) in[j] = (float)(0.5 * (sin(2 * M_PI * 941 * j / FS) + sin(2 * M_PI * 1633 * j / FS)));   /* DTMF D */
+    else for (int j = 0; j < N; j++) in[j] = j % 960 < 480 ? 1.0f : -1.0f;      /* a mic with a loose wire: 50 Hz, square */
+}
+static void inside(void)
+{
+    static const struct setting all[] = { { -1, 0 }, { 0, 0 }, { 2, 0 }, { 6, 0 }, { 12, 0 }, { 0, 1 }, { 0, 5 }, { 0, 10 } };
+    static const struct { uint8_t s, g, boost; } from[] = { { TX_AUDIO_MIC, 1, 0 }, { TX_AUDIO_MIC, 25, 0 }, { TX_AUDIO_MIC, 25, 1 }, { TX_AUDIO_LINEIN_L, 0, 0 }, { TX_AUDIO_DIG, 0, 0 } };
+    unsigned at = 0;
+    for (int w = 0; w < 2; w++)
+        for (unsigned k = 0; k < 10; k++) {
+            sound(k);
+            for (unsigned c = 0; c < sizeof all / sizeof *all; c++)
+                for (unsigned f = 0; f < sizeof from / sizeof *from; f++, at++) {
+                    const unsigned t = at % 11 % 5;
+                    fresh(&all[c], w);
+                    source(from[f].s, from[f].g);
+                    ts.tx_mic_boost = from[f].boost;
+                    with(t);
+                    run();
+                    CHECK(over <= 0.5 && top_in(0, N) < (w ? 5047 : 2547), "%s, sound %u, compressor %d/%u, source %u, tones %u: %.0f Hz over (I and Q: %.0f Hz)",
+                          w ? "wide" : "narrow", k, all[c].uhsdr, all[c].our, f, t, over, top_in(0, N));
+                    CHECK(rms() > (w ? 100 : 50), "%s, sound %u, compressor %d/%u, source %u, tones %u: next to nothing goes out, %.0f Hz",
+                          w ? "wide" : "narrow", k, all[c].uhsdr, all[c].our, f, t, rms());
+                }
+        }
+    for (unsigned k = 0; k < 30; k++) {
+        sound(k % 10);
+        fresh(&all[1 + k % 7], k & 1);
+        source(TX_AUDIO_MIC, 25);
+        ts.tx_mic_boost = k & 2;
+        each = churn;
+        run();
+        each = NULL;
+        ts.tune = false;
+        CHECK(over <= 0.5, "sound %u, settings changed in mid-over: %.0f Hz over", k % 10, over);
+    }
+    ts.tx_mic_boost = 0;
+    aud = 0;
+
+    for (int w = 0; w < 2; w++) {
+        const double lim = w ? 5000 : 2500;
+
+        /* under the limit the pre-emphasized audio goes out as it is: a voice's level to 0.15 dB, and each tone's */
+        for (int v = V_NOISE; v <= V_HIGH; v++) {
+            const struct setting c = { 2, 0 };
+            double y = 0, x = 0, m = 0, was = 0;
+            fresh(&c, w);
+            source(TX_AUDIO_DIG, 1);
+            voice(v);
+            louder(0.12);
+            run();
+            for (int k = 0; k + 96 < N; k++) {
+                y = 0.05 * (y + said[k] - x);
+                x = said[k];
+                m = fmax(m, fabs(y) * lim / 213.3333);
+                was += y * y * lim / 213.3333 * lim / 213.3333;
+            }
+            const double by = 20 * log10(rms() / sqrt(was / N));
+            CHECK(m > 0.3 * lim && m < 0.95 * lim && fabs(by) < 0.15, "%s, voice %d: peaks at %.0f Hz, and its level is changed by %.2f dB", w ? "wide" : "narrow", v, m, by);
+        }
+        for (int f = 300; f <= 2700; f += 200) {
+            const struct setting c = { 0, 0 };
+            fresh(&c, w); source(TX_AUDIO_DIG, 1); sine(f, 0.03); run();
+            double a = 0, b = 0;
+            for (int k = N / 2; k < N; k++) { a += said[k] * cos(2 * M_PI * f * k / FS); b += said[k] * sin(2 * M_PI * f * k / FS); }
+            const double want = 2 * hypot(a, b) / (N / 2) * cabs((1 - cexp(-2 * M_PI * f / FS * _Complex_I)) * 0.05 / (1 - 0.05 * cexp(-2 * M_PI * f / FS * _Complex_I))) * lim / 213.3333;
+            CHECK(want < lim && fabs(20 * log10(tone(f) / want)) < 0.15, "%s, %d Hz, quiet: at %.1f Hz, was %.1f", w ? "wide" : "narrow", f, tone(f), want);
+        }
+
+        /* a full 1 kHz tone within 0.5 dB of what it was (57f44ec8d) */
+        static const struct { int16_t l; double hz[2]; } was[] = { { -1, { 2302, 4603 } }, { 0, { 2302, 4603 } }, { 2, { 2306, 4611 } }, { 6, { 2311, 4623 } }, { 12, { 2333, 4666 } } };
+        for (unsigned k = 0; k < sizeof was / sizeof *was; k++) {
+            const struct setting c = { was[k].l, 0 };
+            fresh(&c, w); source(TX_AUDIO_MIC, 25); sine(1000, 1); run();
+            CHECK(fabs(20 * log10(tone(1000) / was[k].hz[w])) < 0.5, "%s, compressor %d: 1 kHz at %.0f Hz, was %.0f", w ? "wide" : "narrow", c.uhsdr, tone(1000), was[k].hz[w]);
+        }
+
+        /* narrow on the air, our compressor at its loudest too: what is past the channel's half and the next one's edge */
+        for (int v = V_NOISE; v <= V_HISS; v++)
+            for (int l = 0; l < 2; l++) {
+                const struct setting c = { l ? 0 : 12, l ? 1 : 0 };
+                fresh(&c, w); source(TX_AUDIO_MIC, 25); voice(v); run(); spectrum();
+                CHECK(past(w ? 8000 : 5500) < -28 && past(w ? 12500 : 8250) < -50, "%s, voice %d, compressor %d/%u: %.1f dB past Carson's edge, %.1f in the next channel",
+                      w ? "wide" : "narrow", v, c.uhsdr, c.our, past(w ? 8000 : 5500), past(w ? 12500 : 8250));
+            }
+
+        /* a loud 2.2 kHz tone gets the whole setting, and the voice never moves a sub-tone sent with it */
+        static const struct setting def = { TX_AUDIO_COMPRESSION_DEFAULT, 0 };
+        fresh(&def, w); source(TX_AUDIO_MIC, 25); sine(2200, 1); run();
+        CHECK(tone(2200) > 0.98 * lim, "%s: 2.2 kHz at %.0f Hz", w ? "wide" : "narrow", tone(2200));
+        ctcss(100); run();
+        CHECK(fabs(tone(100) - (w ? 691 : 173)) < 2, "%s: the sub-tone under a loud voice at %.0f Hz", w ? "wide" : "narrow", tone(100));
+    }
+}
+
+static void wide_table(void)
+{
+    static const struct { struct setting c; const char *name; } cs[] = { { { 0, 0 }, "0 (as OFF)" }, { { 2, 0 }, "2, the default" }, { { 12, 0 }, "12" }, { { 0, 1 }, "ours 1" }, { { 0, 10 }, "ours 10" } };
+    static const double hz[] = { 300, 1000, 1500, 2200, 2700 }, lvl[] = { 1, 0.5, 0.1, 0.03 };
+    static const char *const v[] = { "noise speech", "low voice", "high voice", "hiss" };
+    printf("mic at gain 25; a tone's peak deviation, Hz, narrow/wide, at 0, -6, -20 and -30 dB\n");
+    for (unsigned c = 0; c < sizeof cs / sizeof *cs; c++)
+        for (unsigned f = 0; f < sizeof hz / sizeof *hz; f++) {
+            printf("%-15s %4.0f Hz ", cs[c].name, hz[f]);
+            for (unsigned l = 0; l < 4; l++) {
+                double d[2];
+                for (int w = 0; w < 2; w++) { fresh(&cs[c].c, w); source(TX_AUDIO_MIC, 25); sine(hz[f], lvl[l]); run(); d[w] = tone(hz[f]); }
+                printf("%8.0f/%-6.0f", d[0], d[1]);
+            }
+            printf("\n");
+        }
+    printf("voices, full scale: peak and rms, Hz; 99 %% width, Hz; dB past Carson's edge (the setting + 3 kHz); past 8.25 or 12.5 kHz\n");
+    for (unsigned c = 0; c < sizeof cs / sizeof *cs; c++)
+        for (int k = 0; k < 4; k++) {
+            printf("%-15s %-12s", cs[c].name, v[k]);
+            for (int w = 0; w < 2; w++) {
+                fresh(&cs[c].c, w); source(TX_AUDIO_MIC, 25); voice(k); run(); spectrum();
+                printf("  %6.0f %5.0f %6.0f %6.1f %6.1f", set_top(), rms(), width(), past(w ? 8000 : 5500), past(w ? 12500 : 8250));
+            }
+            printf("\n");
+        }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "-w")) { wide_table(); return 0; }
     static const struct setting def = { TX_AUDIO_COMPRESSION_DEFAULT, 0 };
     frame_n = 0;
     for (int k = 0; k < 60; k++) frame[frame_n++] = (uint8_t)(k * 37 + 5);
@@ -302,11 +571,11 @@ int main(int argc, char **argv)
     verbose = argc > 1 && !strcmp(argv[1], "-v");
     if (verbose) table();
 
-    /* own packet: one level, a frame at 3 to 3.5 kHz at its highest in wide FM and half that in narrow, with the TX source,
-     * the mic gain, the EQ, the compressor and what the ALC did before all changed; and it is heard */
+    /* own packet: both tones at 3 kHz in wide FM and 2.5 kHz in narrow and a frame no higher, with the TX source, the mic
+     * gain, the EQ, the compressor and what the ALC did before all changed; and it is heard */
     static const struct { uint8_t s; uint32_t g; } srcs[] = { { TX_AUDIO_MIC, 0 }, { TX_AUDIO_MIC, 25 }, { TX_AUDIO_LINEIN_L, 0 }, { TX_AUDIO_DIG, 0 } };
     for (int w = 0; w < 2; w++) {
-        const double half = w ? 1 : 0.5;
+        const double half = w ? 1 : 0.5, pk = w ? 3000 : 2500;
         for (int l = -1; l <= 14; l++)
             for (unsigned s = 0; s < sizeof srcs / sizeof *srcs; s++) {
                 const struct setting c = { l > 12 ? -1 : (int16_t)l, l == 13 ? 1 : l == 14 ? 10 : 0 };
@@ -321,17 +590,46 @@ int main(int argc, char **argv)
                     run();
                     t[k] = tone(k ? 2200 : 1200);
                 }
-                CHECK(t[1] > 2700 * half && t[1] < 3000 * half, "%s, compressor %d, source %u: 2200 Hz at %.0f Hz", w ? "wide" : "narrow", l, s, t[1]);
-                CHECK(t[1] / t[0] > 1.6 && t[1] / t[0] < 2.1, "%s, compressor %d, source %u: the tones %.0f and %.0f Hz", w ? "wide" : "narrow", l, s, t[0], t[1]);
+                CHECK(fabs(t[0] - pk) < 15 && fabs(t[1] - pk) < 15, "%s, compressor %d, source %u: the tones at %.0f and %.0f Hz", w ? "wide" : "narrow", l, s, t[0], t[1]);
                 fresh(&c, w);
                 source(srcs[s].s, srcs[s].g);
                 packet(PK_FRAME);
                 run();
                 const double m = top_in(0, N);     /* its start and end too */
-                CHECK(m > 3000 * half && m < 3500 * half + 47, "%s, compressor %d, source %u: a frame peaks at %.0f Hz", w ? "wide" : "narrow", l, s, m);
+                CHECK(m > pk - 47 && m < pk + 47, "%s, compressor %d, source %u: a frame peaks at %.0f Hz", w ? "wide" : "narrow", l, s, m);
                 CHECK(aud_done && hears(), "%s, compressor %d, source %u: the frame is not heard (%zu)", w ? "wide" : "narrow", l, s, heard_n);
             }
         eq_up = 1.0f;
+
+        /* the channel by Carson's rule, 2 x (peak + the higher tone): 11.25 kHz of a 12.5 kHz channel in narrow, 16 kHz of 25 in wide */
+        CHECK(2 * (pk + 2200) < (w ? 16000 : 11250), "%s: %.0f Hz wide", w ? "wide" : "narrow", 2 * (pk + 2200));
+
+        /* a sub-tone goes with it at its own level, inside the setting's deviation; a tone burst held on doesn't */
+        for (int b = 0; b < 2; b++) {
+            const double sub = w ? 691 : 173, want = pk + sub > 5000 * half ? 5000 * half - sub : pk;
+            fresh(&def, w);
+            silence();
+            ctcss(100);
+            if (b) burst(1750);
+            packet(PK_SPACE);
+            run();
+            CHECK(fabs(tone(2200) - want) < 15 && fabs(tone(100) - sub) < 10 && tone(1750) < 10,
+                  "%s, burst %d: the packet at %.0f Hz, the sub-tone %.0f, the burst %.0f", w ? "wide" : "narrow", b, tone(2200), tone(100), tone(1750));
+            CHECK(top() < 5000 * half + 47, "%s, burst %d: a packet and a sub-tone peak at %.0f Hz", w ? "wide" : "narrow", b, top());
+        }
+        /* the next voice after a packet is as without one */
+        aud = 0;
+        ads.fm_conf.subaudible_tone_gen_freq = 0;
+        ads.fm_conf.tone_burst_active = false;
+        source(TX_AUDIO_DIG, 1);
+        sine(1000, 0.5);
+        run();
+        CHECK(fabs(tone(1000) - 4611 * half) < 10, "%s: voice after a packet at %.0f Hz", w ? "wide" : "narrow", tone(1000));
+        /* and nothing of a voice waits in the limiter while a packet goes out */
+        const bool held = tx_lim.used;
+        packet(PK_SPACE);
+        run();
+        CHECK(held && !tx_lim.used, "%s: the limiter has %s", w ? "wide" : "narrow", held ? "a packet" : "no voice");
 
         /* the burst about 2/3 of the deviation in both; CTCSS as it was */
         fresh(&def, w);
@@ -359,7 +657,10 @@ int main(int argc, char **argv)
     run();
     CHECK(aud_done && hears(), "the packet after TUNE isn't whole");
 
-    /* voice as it was before packet-dev, Hz: the highest of made-up speech at mic gain 25, and 1 kHz by USB at half scale */
+    inside();
+
+    /* the highest of made-up speech at mic gain 25, before packet-dev and since fm-voice-width no more than the setting, and
+     * 1 kHz by USB at half scale, Hz */
     static const struct { int16_t l; float speech[2], usb[2]; } was[] = {
         { -1, { 2437, 4875 }, { 1115, 2231 } }, { 0, { 2437, 4875 }, { 1115, 2231 } }, { 2, { 2625, 5250 }, { 2306, 4611 } },
         { 6, { 2719, 5484 }, { 2311, 4623 } }, { 12, { 2953, 5906 }, { 2333, 4666 } } };
@@ -367,7 +668,8 @@ int main(int argc, char **argv)
         for (int w = 0; w < 2; w++) {
             const struct setting c = { was[k].l, 0 };
             fresh(&c, w); source(TX_AUDIO_MIC, 25); speech(); run();
-            CHECK(fabs(top() - was[k].speech[w]) < 100, "%s, compressor %d: speech peaks at %.0f Hz, was %.0f", w ? "wide" : "narrow", c.uhsdr, top(), was[k].speech[w]);
+            const double want = fmin(was[k].speech[w], w ? 5000 : 2500);
+            CHECK(fabs(top() - want) < 100, "%s, compressor %d: speech peaks at %.0f Hz, not %.0f", w ? "wide" : "narrow", c.uhsdr, top(), want);
             fresh(&c, w); source(TX_AUDIO_DIG, 1); sine(1000, 0.5); run();
             CHECK(fabs(tone(1000) - was[k].usb[w]) < 10, "%s, compressor %d: 1 kHz at %.0f Hz, was %.0f", w ? "wide" : "narrow", c.uhsdr, tone(1000), was[k].usb[w]);
         }

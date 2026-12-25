@@ -6,7 +6,7 @@
 #include <stdint.h>
 typedef struct {
     uint8_t  dmod_mode, digital_mode, fm_subaudible_tone_gen_select;
-    uint8_t  cw_offset_mode, cw_lsb, tune;
+    uint8_t  cw_offset_mode, cw_lsb, tune, tx_audio_source;
     uint8_t  txrx_mode, power_level, power_temp, tune_power_level;   /* tune-fm28: RadioManagement_Tune's */
     uint32_t cw_sidetone_freq;
     uint32_t flags1, flags2;
@@ -15,6 +15,11 @@ typedef struct {
     const struct stub_band { uint8_t band_mode; } *band;
 } stub_ts_t;
 extern stub_ts_t ts;
+#define TX_AUDIO_MIC 0           /* as audio_driver.h's */
+#define TX_AUDIO_LINEIN_L 1
+#define TX_AUDIO_LINEIN_R 2
+#define TX_AUDIO_DIG 3
+#define TX_AUDIO_DIGIQ 4
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
 #define FLAGS1_MUTE_LINEOUT_TX 0x04u

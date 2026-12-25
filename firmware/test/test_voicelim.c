@@ -370,6 +370,63 @@ static void rest(void)
     mode_to(0);
 }
 
+/* FM (fm-voice-width): the key-up's first block, the release and a mute in mid-sound stay inside the setting's deviation,
+ * by the whole of TxProcessor_Run, and by the I and Q themselves; and the voice goes out */
+static void fm_keyup(void)
+{
+    static const struct { double hz, dc; uint8_t from; } snd[] = { { 1000, 0, TX_AUDIO_MIC }, { 2200, 0, TX_AUDIO_MIC }, { 2700, 0, TX_AUDIO_DIG }, { 0, 1, TX_AUDIO_MIC }, { 0, 0, TX_AUDIO_MIC } };
+    static const struct { int16_t uhsdr; uint8_t ours; } comp[] = { { 2, 0 }, { 12, 0 }, { 0, 1 }, { 0, 10 } };
+    for (int w = 0; w < 2; w++)
+        for (unsigned s = 0; s < 5; s++)
+            for (unsigned c = 0; c < 4; c++)
+                for (int sub = 0; sub < 2; sub++) {
+                    const double lim = w ? 5000 : 2500;
+                    double top = 0, sum = 0, turn = 0;
+                    float last_i = 0, last_q = 0;
+                    int from = 0;
+                    mode_to(3);
+                    fm_wide = w;
+                    ts.tx_audio_source = snd[s].from;
+                    ads.fm_conf.tone_burst_active = false;
+                    ads.fm_conf.subaudible_tone_gen_freq = sub ? 100 : 0;
+                    ads.fm_conf.subaudible_tone_dds.step = (uint32_t)(100.0 / 48000 * (1u << 16) * 1024);
+                    key_up(comp[c].uhsdr, comp[c].ours);
+                    for (int b = 0; b < 600; b++) {
+                        AudioSample_t mic[AUDIO_BLOCK_SIZE], side[AUDIO_BLOCK_SIZE];
+                        IqSample_t dst[IQ_BLOCK_SIZE];
+                        const bool mute = b < MUTE || (b >= 300 && b < 310);      /* a hop's */
+                        if (b == 450) TxProcessor_PrepareRun();     /* released in mid-sound and keyed again */
+                        for (int j = 0; j < IQ_BLOCK_SIZE; j++) {
+                            const double v = snd[s].dc + sin(2 * M_PI * snd[s].hz * (b * IQ_BLOCK_SIZE + j) / 48000);
+                            mic[j].l = mic[j].r = (int32_t)(v / 12.5 * 2147483000.0);
+                            for (int ch = 0; ch < 2; ch++) audio_out_put_buffer((int16_t)(v * 32000));
+                        }
+                        TxProcessor_Run(mic, dst, side, IQ_BLOCK_SIZE, mute);
+                        if (ts.tx_audio_source != TX_AUDIO_DIG) out_buffer_tail = (uint16_t)((out_buffer_tail + 64) % USB_AUDIO_OUT_BUF_SIZE);
+                        from = mute ? 0 : from + 1;
+                        for (int j = 0; j < IQ_BLOCK_SIZE && !mute; j++) {
+                            const double hz = fabs(adb.a_buffer[1][j]) * 16 * 48000 / 65536 * (w ? 2 : 1);
+                            const float i = (float)dst[j].l, q = (float)dst[j].r;
+                            top = fmax(top, hz);
+                            sum += hz;
+                            if (from > 1 || j) {         /* the carrier's turn from the sample before, less the translate's */
+                                double d = atan2(i, q) - atan2(last_i, last_q) - 2 * M_PI * AudioDriver_GetTranslateFreq() / 48000;
+                                turn = fmax(turn, fabs(remainder(d, 2 * M_PI)) * 48000 / (2 * M_PI));
+                            }
+                            last_i = i; last_q = q;
+                        }
+                    }
+#define HOW "FM %s, sound %u, compressor %d, ours %u, sub-tone %d: "
+                    CHECK(top <= lim + 0.5 && turn < lim + 60, HOW "%.0f Hz, by I and Q %.0f", w ? "wide" : "narrow", s, comp[c].uhsdr, comp[c].ours, sub, top, turn);
+                    CHECK(snd[s].hz == 0 || sum / (575 * IQ_BLOCK_SIZE) > lim / 5, HOW "the voice is all but gone, %.0f Hz on average", w ? "wide" : "narrow", s, comp[c].uhsdr, comp[c].ours, sub, sum / (575 * IQ_BLOCK_SIZE));
+                }
+    fm_wide = false;
+    ads.fm_conf.subaudible_tone_gen_freq = 0;
+    out_buffer_head = out_buffer_tail = 0;
+    key_up(2, 0);
+    mode_to(0);
+}
+
 /* the start itself: a tone, or a mic with DC on it, already there when the mute lifts */
 static void start(void)
 {
@@ -405,19 +462,43 @@ static void start(void)
         }
 }
 
-/* who it is for: voice in SSB and AM; not CW, FM, RTTY, PSK or USB I/Q */
+/* who it is for: voice in SSB and AM, and by FM's own way in FM (fm-voice-width); not CW, RTTY, PSK or USB I/Q */
 static void who(void)
 {
     static const struct { unsigned m; uint8_t from; bool held; } w[] = {
         { 0, TX_AUDIO_MIC, true }, { 1, TX_AUDIO_MIC, true }, { 2, TX_AUDIO_MIC, true }, { 0, TX_AUDIO_DIG, true }, { 2, TX_AUDIO_DIG, true },
-        { 3, TX_AUDIO_MIC, false }, { 4, TX_AUDIO_MIC, false }, { 5, TX_AUDIO_MIC, false }, { 6, TX_AUDIO_MIC, false }, { 0, TX_AUDIO_DIGIQ, false } };
+        { 3, TX_AUDIO_MIC, true }, { 4, TX_AUDIO_MIC, false }, { 5, TX_AUDIO_MIC, false }, { 6, TX_AUDIO_MIC, false }, { 0, TX_AUDIO_DIGIQ, false } };
     for (unsigned k = 0; k < sizeof w / sizeof *w; k++) {
         mode_to(w[k].m);
         ts.tx_audio_source = w[k].from;
         key_up(2, 0);
         (void)blocks(1, 4, false);
         CHECK(tx_lim.used == w[k].held, "%s, source %u: %s", modes[w[k].m].what, w[k].from, tx_lim.used ? "held" : "not held");
+        CHECK((tx_lim.scaling == TX_LIM_FM) == (w[k].m == 3), "%s has the wrong limiter", modes[w[k].m].what);
     }
+    /* FM to SSB and back in mid-over: it starts empty each time */
+    for (unsigned k = 0; k < 4; k++) {
+        mode_to(k & 1 ? 0 : 3);
+        ts.tx_audio_source = TX_AUDIO_MIC;
+        (void)blocks(1, k & 1 ? 3 : 5, false);
+        CHECK(tx_lim.now == (k & 1 ? 3 : 5) * IQ_BLOCK_SIZE, "%s after the other: %u samples since it was empty", k & 1 ? "SSB" : "FM", (unsigned)tx_lim.now);
+    }
+    /* not a number, infinity and a huge one, in FM's: silence or the peak, and the voice after them whole */
+    static const float bad[] = { NAN, INFINITY, -INFINITY, 1e30f, -1e30f, 400, -400 };
+    for (unsigned k = 0; k < sizeof bad / sizeof *bad; k++) {
+        double most = 0;
+        TxProcessor_LimiterClear();
+        for (int b = 0; b < 20; b++) {
+            float a[IQ_BLOCK_SIZE], t[IQ_BLOCK_SIZE];
+            for (int j = 0; j < IQ_BLOCK_SIZE; j++) { a[j] = 100; t[j] = 13; }
+            if (b == 5) a[7] = bad[k];
+            TxProcessor_FmLimiter(a, t, 200, IQ_BLOCK_SIZE);
+            for (int j = 0; j < IQ_BLOCK_SIZE; j++) if (!(fabs(a[j]) <= most)) most = fabs(a[j]);
+            CHECK(b != 19 || a[31] == 113, "%g: %g after it", (double)bad[k], (double)a[31]);
+        }
+        CHECK(most <= 213.001, "%g: %g goes out", (double)bad[k], most);
+    }
+    TxProcessor_LimiterClear();
     mode_to(0);
 }
 
@@ -536,6 +617,7 @@ int main(int argc, char **argv)
     unit();
     ptt();
     rest();
+    fm_keyup();
     start();
     if (argc > 1 && strchr(argv[1], 'r')) { printf("voicelim -r: %d checks, %d failed\n", checks, fails); return fails != 0; }
     who();
