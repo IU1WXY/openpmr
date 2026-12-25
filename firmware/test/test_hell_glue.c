@@ -145,6 +145,9 @@ static void whole(int port, bool lsb)
     CHECK(toff == 1 && Pmr171Hell_TxAudio() == 1u && !Pmr171Hell_Keyed());
     if (port >= 0) CHECK(ends >= 1 && last == 0);
     CHECK(Pmr171Hell_Sending());                       /* till TX is down: a press then still only stops */
+    float pk = 0;
+    for (uint32_t i = 0; i < nx; i++) pk = fmaxf(pk, fabsf(x[i]));
+    CHECK(pk > 0.99f && pk <= 1.0f);                   /* the level the path's own gain is made for */
     /* 17.5 columns a second, 7 a character, 7 characters of dots and space round the text */
     const double s = (double)n / 48000.0, w = (double)(strlen(txt) + 7u) * 7.0 / 17.5;
     CHECK(fabs(s - w) < 0.02);

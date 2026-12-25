@@ -673,7 +673,7 @@ static void beacon(void)
 
 /* own-gain: every send of ours as it was at compressor 2, sample for sample, with the compressor OFF, 0 to 12, custom at its
  * hardest or its softest, and our own at 1, 5 and 10; the user's settings stay. The whole send with it OFF, 3 s with the
- * rest. And never more than it was at 2 to 10, by its peak and by its mean */
+ * rest. And never more than it was at 2 to 10, by its peak and by its mean (Hell was never sent before own-gain) */
 static double mean_of(int from, int to) { double p = 0; for (int i = from; i < to; i++) p += (double)I[0][i] * I[0][i] + (double)Q[0][i] * Q[0][i]; return sqrt(p / (to - from)); }
 static void alike(void)
 {
@@ -715,7 +715,7 @@ static void alike(void)
             as_today = false;
             const double t = top_of(0, part), e = mean_of(0, part);
             if (verbose && !lsb && (comp < 0 || comp == 2 || comp == 10)) printf("%-15s before, compressor %-3d peak %.3f mean %.3f; now %.3f %.3f\n", what, comp, t, e, top, mean);
-            CHECK(comp < 2 || (top <= t * 1.0002 && mean <= e * 1.0002), "%s, compressor %d: peak %.4f was %.4f, mean %.4f was %.4f", what, comp, top, t, mean, e);
+            CHECK(s > SENDERS || comp < 2 || (top <= t * 1.0002 && mean <= e * 1.0002), "%s, compressor %d: peak %.4f was %.4f, mean %.4f was %.4f", what, comp, top, t, mean, e);
         }
     }
     silent();
