@@ -10,11 +10,20 @@
   let busy = false, writing = false, asked = false, skipRestart = false, done = false, searching = false, askTimer = null;
 
   const say = t => { $('dfu-why').textContent = t; };
+  // ask.js's question; a yes counts only while what about() lists (the file, the radio, the choices) is as when it was asked
+  const MOVED = 'Nothing was written: the file, the radio or a choice changed while the question was open. Look at them, then press the button again.';
+  async function sure(about, tell, words, yes, title, moved) {
+    const was = about();
+    if (!(await window.pmrAsk(words, yes, title))) return false;
+    if (window.pmrAsk.same(was, about())) return true;
+    tell(moved || MOVED);
+    return false;
+  }
   // the image's model mark against the radio: false when it is another model's (said through tell) or the person says no
-  function modelSure(img, model, tell) {
+  async function modelSure(img, model, tell, about) {
     const m = window.PmrImage.modelCheck(img, model);
     if (m.no) { tell(m.no + ' Nothing was written.'); return false; }
-    return !m.ask || window.confirm(m.ask);
+    return !m.ask || sure(about, tell, m.ask, 'Write this firmware');
   }
   const serialOpen = () => !!(session && session.connected);
   const linked = () => serialOpen() && !!window.Oproto && session.access === window.Oproto.Access.CONTROL;
@@ -253,17 +262,22 @@
     });
   }
   $('upd-backup').addEventListener('click', () => updRun(updBackup));
-  $('upd-write').addEventListener('click', () => {
-    if (!modelSure(fw.img, session && session.radio ? session.radio.model : undefined, updSay)) return;
+  // what a write's question is about: the file, the radio on this link and what it keeps, control, and where the update stands
+  const updAbout = () => [fw, fw && fw.img, session, session && session.radio ? session.radio.model : undefined, S.storeHere(session), linked(),
+    updBusy, updStep, !!upd.waiting(), upd.backupId];
+  $('upd-write').addEventListener('click', async () => {
+    if (!(await modelSure(fw.img, session && session.radio ? session.radio.model : undefined, updSay, updAbout))) return;
     const older = window.PmrImage.storeAsk(fw.img, S.storeHere(session));
-    if (older && !window.confirm(older)) return;
+    if (older && !(await sure(updAbout, updSay, older, 'Write the older firmware'))) return;
     updRun(() => updWrite(() => upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant, sure: true, older: !!older })));
   });
   $('upd-continue').addEventListener('click', () => updRun(() => updWrite(() => upd.resume(onStep))));
   $('upd-close').addEventListener('click', () => { updShow(false); updSay(''); });
-  $('upd-stock-seen').addEventListener('click', () => {
-    if (!window.confirm('Has the radio started the stock firmware? Only then is the write done. If it switches off at ' +
-      'power-on instead, press Cancel and write the stock file with the USB stick (see the install guide).')) return;
+  $('upd-stock-seen').addEventListener('click', async () => {
+    const about = () => [session, upd.mark, upd.stockWaiting(), updBusy];
+    if (!(await sure(about, updSay, 'Has the radio started the stock firmware? Only then is the write done. If it switches off at ' +
+      'power-on instead, press Cancel and write the stock file with the USB stick (see the install guide).', 'It started: mark it done', 'Is the write done?',
+      'Not marked done: the link or the update changed while the question was open.'))) return;
     updRun(async () => {
       try { await upd.stockStarted(); updStep = 'done'; updSay(STOCK_DONE); } catch (e) { updSay(e.message); }
     });
@@ -301,9 +315,10 @@
       if (b.disabled) { $('upd-stock-why').textContent = 'The page hasn\'t read them from the radio yet: open ' + where + ', let it read, then come back.'; return; }
       b.click();
     });
-  $('upd-stock-write').addEventListener('click', () => {
+  $('upd-stock-write').addEventListener('click', async () => {
     const s = stockFw, erase = $('upd-stock-erase').checked;
-    if (!s || !window.confirm(S.stockAsk(s.image, erase, S.storeHere(session)))) return;
+    const about = () => [stockFw, $('upd-stock-erase').checked, ...updAbout()];
+    if (!s || !(await sure(about, updSay, S.stockAsk(s.image, erase, S.storeHere(session)), erase ? 'Erase and write the stock firmware' : 'Write the stock firmware'))) return;
     updRun(() => updWrite(() => upd.write(s.image, onStep, { model: s.model, variant: s.variant, release: s.name, stock: true, erase })));
   });
 
@@ -352,9 +367,10 @@
 
   $('dfu-backup').addEventListener('click', () => run(backup));
 
-  $('dfu-write').addEventListener('click', () => { if (!modelSure(fw.img, lastModel, say)) return;
+  const dfuAbout = () => [fw, fw && fw.img, dfu(), lastModel, busy, writing, F.view(state()).write.disabled];
+  $('dfu-write').addEventListener('click', async () => { if (!(await modelSure(fw.img, lastModel, say, dfuAbout))) return;
     const older = window.PmrImage.storeAsk(fw.img, 'shut');   // the ROM's updater can't say what the store is
-    if (older && !window.confirm(older)) return;
+    if (older && !(await sure(dfuAbout, say, older, 'Write the older firmware'))) return;
     writing = true; run(async () => {
     recover(null);
     const names = { erase: 'Erasing', write: 'Writing', verify: 'Checking', vectors: 'Writing the start of the firmware' };

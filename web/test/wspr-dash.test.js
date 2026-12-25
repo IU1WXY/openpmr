@@ -8,15 +8,18 @@ const path = require('node:path');
 const vm = require('node:vm');
 const O = require('../oproto.js'), F = require('../ft8.js'), W = require('../wspr.js'), N = require('../nav.js');
 const { Session } = require('../link.js'), { DemoRadio, DemoTransport } = require('../demo.js');
+const { askRig, pluginWindow, same } = require('./fixtures/ask.js');
 const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); };
 const T = O.T;
 
-// The page's own scripts over a small stand-in document; asked: each confirm's text; say(answer) sets what it answers
+// The page's own scripts over a small stand-in document; asked: each question's words (ask.js); say(answer) sets what it answers
 function page() {
   const byId = {}, asked = [];
   const el = () => ({ children: [], value: '', disabled: false, hidden: false, className: '', textContent: '', append(...c) { this.children.push(...c); } });
   const document = { getElementById: id => byId[id] || (byId[id] = el()), createElement: el };
-  const window = { Oproto: O, OprotoFt8: F, OprotoWspr: W, PmrStrip: require('../strip.js'), answer: true, confirm(t) { asked.push(t); return window.answer; } };
+  const window = { Oproto: O, OprotoFt8: F, OprotoWspr: W, PmrStrip: require('../strip.js'), answer: true };
+  window.pmrAsk = Object.assign(async t => { asked.push(t); return window.answer; }, { same });
+  pluginWindow(window);   // as in the desktop app: nothing here may lean on window.confirm
   const ctx = vm.createContext({ window, document, setTimeout, clearTimeout });
   for (const f of ['txstop.js', 'wspr-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);
   return { $: document.getElementById, window, asked };
@@ -115,7 +118,7 @@ test('waiting, sending with the time left, the last send\'s watts and SWR, and S
 test('Send one is action 2, and it ends by itself', async () => {
   const w = await start();
   await press(w, 'wspr-one');
-  assert.match(w.asked[0], /^Send one WSPR beacon at 1 W on 14\.0956 MHz\?/);
+  assert.match(w.asked[0], /^Send one WSPR beacon at up to 1 W on 14\.0956 MHz\?/);
   assert.equal(w.out[0].action, 2);
   assert.match(w.$('wspr-plan').textContent, /^One beacon only, at 1 W\./);
   await w.run(240);
@@ -176,4 +179,55 @@ test('the dials are the radio\'s own, and the words cover every reason it gives'
   assert.equal(W.STOPS.length, 13);
   assert.equal(W.stopLine({ run: 0, stop: 9, flags: 0, text: 'Beacon off: it read 2 W, not 1' }), 'It stopped: it read 2 W, not 1.');
   assert.equal(W.stopLine({ run: 0, stop: 40, flags: 0, text: '' }), 'It stopped: reason 40.');
+});
+
+// ---- app-ask: the question is the page's own, and what it was about must still stand at the yes ----
+async function asking(opts) {
+  const w = await start(opts), a = askRig();
+  w.window.pmrAsk = a.ask; w.a = a;
+  w.starts = () => w.out.filter(f => f.action).length;
+  w.press = async (id, n) => { for (let i = 0; i < (n || 1); i++) w.$(id).onclick(); await flush(); };
+  return w;
+}
+test('a start waits for the page\'s yes; Cancel, Escape and a second press start nothing', async () => {
+  for (const [id, yes, action] of [['wspr-start', 'Start the beacons', 1], ['wspr-one', 'Send one beacon', 2]]) {
+    const w = await asking();
+    await w.press(id, 2); assert.deepEqual([w.a.shown.length, w.starts()], [1, 0], 'a double press asks once');
+    w.a.cancel(); await flush(); assert.deepEqual([w.starts(), w.$('wspr-msg').textContent], [0, 'Not started.']);
+    await w.press(id); w.a.escape(); await flush(); assert.equal(w.starts(), 0);
+    await w.press(id); w.a.press(yes); w.$(id).onclick(); await flush();   // and pressed again while the start is on its way
+    assert.equal(w.a.words(), null); assert.deepEqual(w.out.filter(f => f.action).map(f => f.action), [action]);
+  }
+});
+
+test('a yes to one band never starts on another: the dial is read again after it', async () => {
+  const w = await asking();
+  await w.press('wspr-start'); assert.match(w.a.words(), /on 14\.0956 MHz/);
+  w.radio.state.rx_hz = w.radio.state.tx_hz = 7038600;   // turned at the radio, and the page not told yet
+  w.a.press('Start the beacons'); await flush();
+  assert.equal(w.starts(), 0); assert.match(w.$('wspr-msg').textContent, /^Not started: the radio is on 7\.0386 MHz now, not 14\.0956 MHz\./);
+  await w.press('wspr-start'); assert.match(w.a.words(), /on 7\.0386 MHz/, 'and asked for this one');
+  w.a.press('Start the beacons'); await flush(); assert.equal(w.radio.wsprPlan.hz, 7038600);
+});
+
+test('control lost, the link gone or Stop pressed behind the question: nothing starts', async () => {
+  for (const [what, move, says] of [['control', w => { w.s.access = O.Access.LISTEN; }, /control went/], ['link', w => w.window.pmrViews.closed(), /link or control went/],
+    ['the bar\'s Stop', w => w.window.pmrTxStop.stop(), /Stop was pressed/], ['Stop', w => w.$('wspr-stop').onclick(), /Stop was pressed/]]) {
+    const w = await asking(); await w.press('wspr-start'); move(w); w.a.press('Start the beacons'); await flush();
+    assert.equal(w.starts(), 0, what); assert.match(w.$('wspr-msg').textContent, says, what);
+  }
+  const w = await asking(); await w.press('wspr-start'); w.a.press('Start the beacons'); w.$('wspr-stop').onclick();   // while the dial is read again
+  await flush(); assert.equal(w.starts(), 0, 'Stop just after the yes');
+});
+
+test('Start and Send one are shut while a Band change is on its way', async () => {
+  const w = await asking(); w.$('wspr-band').value = '7038600';
+  const p = w.$('wspr-band').onchange();
+  assert.deepEqual([w.$('wspr-start').disabled, w.$('wspr-one').disabled, w.$('wspr-why').textContent], [true, true, 'The band is changing.']);
+  w.$('wspr-start').onclick(); await p; await flush(); assert.equal(w.a.words(), null);
+  assert.equal(w.$('wspr-start').disabled, false); await w.press('wspr-start'); assert.match(w.a.words(), /on 7\.0386 MHz/);
+});
+
+test('the question says that nobody needs to be there, and that the power is the most it sends', () => {
+  for (const one of [true, false]) assert.match(W.ask({ one, every: 5, hours: 2, dw: 50, hz: 14095600 }), /at up to 5 W on 14\.0956 MHz\? The radio transmits by itself, also with nobody there,/);
 });

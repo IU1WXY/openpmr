@@ -1316,6 +1316,33 @@ impl Link for HubLink {
 #[derive(Default)]
 pub struct Hubs {
     pub slot: Slot,
+    loads: std::sync::atomic::AtomicU32, // the window's page loads so far
+}
+
+impl Hubs {
+    /// The window starts to load its page again (a reload): the page that opened the link is gone, and its own close may
+    /// not have got out, so the link is handed back to be closed. Without this the hub's PING kept the radio's session,
+    /// and what it was sending, going with no page on it.
+    pub fn page_loads(&self) -> Option<Arc<Hub>> {
+        let mut g = lock(&self.slot);
+        self.loads.fetch_add(1, Ordering::SeqCst);
+        g.take()
+    }
+
+    fn loads(&self) -> u32 { self.loads.load(Ordering::SeqCst) }
+
+    /// A link that opened: kept, unless the page that asked for it (at `loads`) has gone meanwhile; then it is closed.
+    fn keep(&self, hub: Arc<Hub>, loads: u32) -> Result<(), String> {
+        {
+            let mut g = lock(&self.slot);
+            if self.loads() == loads {
+                *g = Some(hub);
+                return Ok(());
+            }
+        }
+        hub.close();
+        Err("the page was loaded again".into())
+    }
 }
 
 /// Opens `path` as `serial_open` did (RTS then DTR set before any byte, the RTS rule, docs/protocol.md §6.5), puts
@@ -1330,6 +1357,7 @@ pub async fn hub_open(
     data: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
     events: tauri::ipc::Channel<crate::serial::Event>,
 ) -> Result<u32, String> {
+    let loads = state.loads();
     let old = lock(&state.slot).take();
     if let Some(h) = old {
         h.close();
@@ -1393,7 +1421,7 @@ pub async fn hub_open(
             }
         })
         .map_err(|e| e.to_string())?;
-    *lock(&state.slot) = Some(hub);
+    state.keep(hub, loads)?;
     Ok(id)
 }
 

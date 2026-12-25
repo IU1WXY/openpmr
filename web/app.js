@@ -133,10 +133,10 @@
     return 'OpenPMR, ' + (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'browser');
   }
   // Two radios on USB in the app: ask which, by port and serial number.
-  function choosePort(ports) {
-    const list = ports.map((p, i) => (i + 1) + ': ' + p.path + (p.serial ? ', serial ' + p.serial : '')).join('\n');
-    const n = parseInt(window.prompt('Radios on USB:\n' + list + '\nConnect to which one?', '1'), 10);
-    return ports[n - 1];
+  async function choosePort(ports) {
+    const n = await window.pmrAsk.pick('There are ' + ports.length + ' radios on USB. Connect to which one?',
+      ports.map(p => 'Connect to ' + p.path + (p.serial ? ', serial ' + p.serial : '')), 'Which radio?');
+    return ports[n];   // a no is -1: none
   }
   let look = null, dropped = null; // fix-358-2: when this session's radio started, and the look and port of one whose link dropped
   let cameBack = '';   // ' restarted and is' when the radio did while its link was down

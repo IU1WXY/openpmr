@@ -162,6 +162,33 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await metrics(1100, false); await until('innerWidth === 1100');
   await js("location.hash = '#digital/wspr'"); await until("!document.getElementById('wspr').hidden && document.getElementById('wspr').getClientRects().length");
   check('WSPR view: shown, the beacon off, Start shut with why', (await js("document.getElementById('wspr-start').disabled")) && (await text('#wspr-run')) === 'Beacon off.' && (await text('#wspr-why')) !== '', await text('#wspr'));
+  // The page's own question (ask.js), with the longest words the page has: whole in the window at each width, read out as
+  // one, Cancel focused, no key to the page behind it, and only the named button a yes
+  await cdp('Accessibility.enable');
+  const askLong = "window.askGot = null; pmrAsk(PmrSerial.stockAsk(new Uint8Array(8), true, true), 'Erase and write the stock firmware').then(r => { window.askGot = r; })";
+  const inside = "(() => { const w = innerWidth, h = innerHeight, ok = r => r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= w + 0.5 && r.bottom <= h + 0.5; const d = document.getElementById('question'); return d.open && ok(d.getBoundingClientRect()) && d.scrollWidth <= d.clientWidth && [...d.querySelectorAll('button')].every(b => ok(b.getBoundingClientRect())) && document.getElementById('ask-words').clientHeight >= 48; })()";
+  for (const [w, h] of [[390, 844], [390, 480], [768, 1024], [1024, 768], [1280, 800]]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 700 }); await until('innerWidth === ' + w);
+    await js(askLong); await wait(100);
+    check('question at ' + w + ' x ' + h + ': whole in the window', await js(inside), await js("JSON.stringify([document.getElementById('question').getBoundingClientRect(), innerWidth, innerHeight])"));
+    if (h !== 480) fs.writeFileSync(path.join(out, 'ask-' + w + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).result.data, 'base64'));
+    await js("document.getElementById('ask-no').click()"); await until('window.askGot !== null');
+    check('question at ' + w + ' x ' + h + ': Cancel is a no', (await js('window.askGot')) === false, await js('window.askGot'));
+  }
+  await metrics(1100, false); await until('innerWidth === 1100');
+  await js(askLong); await wait(100);
+  check('question: Cancel has the focus', (await js('document.activeElement.id')) === 'ask-no', await js('document.activeElement.id'));
+  const ax = ((await cdp('Accessibility.getFullAXTree')).result || { nodes: [] }).nodes.find(n => n.role && n.role.value === 'alertdialog');
+  check('question: a screen reader gets its name and words', !!ax && ax.name.value === 'Erase and write the stock firmware?' && /^Write the stock firmware to the radio\?/.test((ax.description || {}).value), ax);
+  await js('document.activeElement.blur()');
+  await key('keyDown', ' ', 'Space', 32); await wait(100);
+  check('question: Space behind it keys nothing', (await js("document.getElementById('ptt').getAttribute('aria-pressed')")) !== 'true' && (await js("document.getElementById('question').open")) && (await js('document.activeElement.id')) === 'ask-no', await js("document.getElementById('ptt').outerHTML"));
+  await key('keyUp', ' ', 'Space', 32);
+  const askHash = await js('location.hash');
+  await key('keyDown', 'Escape', 'Escape', 27); await key('keyUp', 'Escape', 'Escape', 27); await until('window.askGot !== null');
+  check('question: Escape is a no, and the view stays', (await js('window.askGot')) === false && (await js('location.hash')) === askHash && !(await js("document.getElementById('question').open")), [await js('window.askGot'), await js('location.hash')]);
+  await js(askLong); await wait(500); await js("document.querySelector('#ask-yes button').click()"); await until('window.askGot !== null');
+  check('question: the named button is the yes', (await js('window.askGot')) === true, await js('window.askGot'));
   await js("location.hash = '#operate/receive'"); await until("!document.querySelector('.view[data-view=\"operate/receive\"]').hidden");
   await scheme('dark'); await until("matchMedia('(prefers-color-scheme: dark)').matches"); await shot('control-dark.png');
   await metrics(390, true); await until("innerWidth === 390"); await wait(200); await shot('phone-dark.png');

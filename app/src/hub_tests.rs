@@ -1611,6 +1611,28 @@ fn a_guest_whose_grant_crosses_the_pages_take_is_told_it_has_none() {
     assert!(!hub.has_control(a.id) && hub.has_control(page.id));
 }
 
+/// app-ask: the window loads its page again. The old page's close may not get out (seen in the app's window, 25 Dec 2026:
+/// no BYE, and the hub's PING went on), so the app ends the link itself.
+#[test]
+fn a_page_loaded_again_ends_the_old_ones_link() {
+    let (_clock, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let hubs = Hubs::default();
+    assert!(hubs.page_loads().is_none()); // the first load: no link yet
+    let loads = hubs.loads();
+    assert!(hubs.keep(hub.clone(), loads).is_ok());
+    assert!(hub.has_client(page.id) && lock(&hubs.slot).is_some());
+    hubs.page_loads().expect("the old page's link").close();
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::BYE, None), 1);
+    assert!(lock(&hubs.slot).is_none() && !hub.has_client(page.id));
+    // a link that was still opening as its page went: closed, not kept
+    let (_clock, late, mut radio, _page) = setup(CONTROL, Box::new(allow_all));
+    assert!(hubs.keep(late.clone(), loads).is_err());
+    radio.serve(&late);
+    assert_eq!(radio.count(t::BYE, None), 1);
+    assert!(lock(&hubs.slot).is_none());
+}
+
 /// watts-app: STATE as each firmware sends it: the step, the watts set and the watts in use, whatever follows them.
 #[test]
 fn state_with_watts() {
