@@ -88,6 +88,7 @@ uint8_t     Pmr171Tuner_TuneFloor(uint32_t hz);
 /* wspr-send-2: the step read on a watt meter at hz, on the board variant and power range it was read on, and its power,
  * 0.1 W (a tune's, which is a sideband's peak); 0 none */
 uint16_t    Pmr171Tuner_ReadStep(uint32_t hz, uint8_t *step);
+int         Pmr171Tuner_Tuning(void);   /* join-5: the tuner's own tune is on */
 /* The note for the power step in effect when it is under the tuner's floor, Low power on or off; else NULL. */
 const char *Pmr171Tuner_PowerNote(void);
 /* its two limits at hz in the mode now, 0.1 W, for the link and the app: under *trip_dw the SWR trip can't act, under

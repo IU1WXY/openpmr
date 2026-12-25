@@ -80,6 +80,9 @@ uint16_t Pmr171EepromCal_PwrWTune(uint32_t hz, uint8_t step);
 int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);
 uint8_t Pmr171Tuner_PowerFloor(void);
 uint8_t Pmr171Tuner_TuneFloor(uint32_t hz);
+static int own_tune = 1;   /* the tuner's own tune; 0 a sweep or the outside tuner's carrier (Pmr171Tuner_Tuning) */
+int Pmr171Tuner_Tuning(void);
+int Pmr171Tuner_Tuning(void) { return own_tune; }
 uint8_t RadioManagement_PowerStepSet(void);
 static uint8_t pmr171_low_power;
 int Pmr171EepromCal_PwrWBad(uint32_t hz);
@@ -272,8 +275,11 @@ static void under_floor(void)
         dial = hz[i];
         const uint8_t b = tun_band(dial), slot = Pmr171EepromCal_TxBandIndex(dial, &other), fl = tn.lay->floor_step[b],
                       ts0 = tun_tune_step(tn.lay, 2, 0, dial);   /* tune-range-2: the tune's own step, CW's */
-        const float fw = tn.lay->floor_dw[b] / 10.0f, tfw = fw * ts0 * ts0 / (float)(fl * fl),   /* the table's watts at each */
-                    sfw = ts0 < fl ? tfw : fw;             /* a sweep: never over the raised key-up (80 m: the tune's step is the higher) */
+        /* the table's watts at each. join-5 (M1): the tune's step is CW's and keyed in CW, whose drive is the whole step's:
+         * over the table's figure at the step (FM's points) by the kind's ratio */
+        const float kt = (float)m->drive_x10000[PWRTAB_K_TUNE] / 10000.0f,
+                    fw = tn.lay->floor_dw[b] / 10.0f, tfw = fw * ts0 * ts0 / (float)(fl * fl) / (kt * kt),
+                    sfw = ts0 < fl ? tfw * kt * kt : fw;   /* a sweep: never over the raised key-up (80 m: the tune's step is the higher) */
         CHECK(fl > 1u && ts0 > 1u && pwrtab_row(m, slot) >= 0);
         pmr171_hfp.row[slot] = 100u;
         for (unsigned k = 0; k < PWRTAB_POINTS; k++)
@@ -293,8 +299,10 @@ static void under_floor(void)
             pmr171_low_power = (uint8_t)low;
             pmr171_pwr_w = 10;                                     /* 1 W, under the tuner's lowest on every band */
             const uint8_t cap = Pmr171Tuner_SweepStep(dial, dial);
-            const float kw = key_w(&ks), tw = tune_w(level_for(dial), &ts_),
-                        sw = tune_w((uint8_t)(PMR171_POWER_STEPS - cap), &ss);
+            const float kw = key_w(&ks), tw = tune_w(level_for(dial), &ts_);
+            own_tune = 0;
+            const float sw = tune_w((uint8_t)(PMR171_POWER_STEPS - cap), &ss);
+            own_tune = 1;
             printf("%8u Hz, set 1.0 W, Low power %s: key-up %.1f W, tune %.1f W, sweep to step %u %.1f W (drive as step %.1f, %.1f, %.1f)\n",
                    (unsigned)dial, low ? "on " : "off", (double)kw, (double)tw, cap, (double)sw, (double)ks, (double)ts_, (double)ss);
             if (low) {
@@ -307,6 +315,24 @@ static void under_floor(void)
                 CHECK(NEAR(tw, tfw) && NEAR(sw, sfw));             /* the tuner's tune at CW's own step, a sweep at the lower of the two */
                 CHECK(NEAR(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w), fw));   /* TUNE as the TX power */
             }
+            /* join-5 (M1): the tune's drive is its step's own, whatever is set, on both power ranges */
+            for (unsigned rg = 0; rg < 2u; rg++) {
+                static const uint16_t sets[] = { 1, 10, 25, 42, 80, 200 };
+                pmr171_txcal.range = (uint8_t)rg;
+                if (tun_tune_step(tn.lay, 2, (uint8_t)rg, dial) > 1u) {
+                    pmr171_pwr_w = 0;
+                    (void)tune_w(level_for(dial), &w);
+                    const float f = ts.tx_power_factor;
+                    for (unsigned n = 0; n < sizeof sets / sizeof sets[0]; n++) {
+                        pmr171_pwr_w = sets[n];
+                        (void)tune_w(level_for(dial), &w);
+                        if (ts.tx_power_factor != f) printf("%u Hz range %u, %u dW set: tune drive %.4f, the step's %.4f\n", (unsigned)dial, rg, sets[n], (double)ts.tx_power_factor, (double)f);
+                        CHECK(ts.tx_power_factor == f);
+                    }
+                }
+            }
+            pmr171_txcal.range = 0;
+            pmr171_pwr_w = 10;
             /* a tune's own step under the lowest is never raised past that step */
             CHECK(tune_w(PMR171_POWER_STEPS - 1u, &w) < 1.1f && w < 1.01f);
             /* nor a protection's: a hold at step 2, and the step-down after it, in a key-up and in a tune */
@@ -319,11 +345,20 @@ static void under_floor(void)
             CHECK(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w) < 1.1f);  /* in a TUNE as the TX power too */
             stepped = 0;
             CHECK(pmr171_pwr_w == 10u);                            /* the set figure is kept */
-            /* over the lowest nothing is raised: 8 W runs at 8 W, a tune at the lower of it and its own step */
+            /* over the lowest nothing is raised: 8 W runs at 8 W, and the tune at its own step whatever is set */
             pmr171_pwr_w = 80;
             CHECK(NEAR(key_w(&w), 8.0f));
             const float t8 = tune_w(level_for(dial), &w);
-            CHECK(t8 < 8.4f && w < (float)ts0 + 0.01f);
+            CHECK(NEAR(t8, tfw) && w < (float)ts0 + 0.01f);
+            /* the watt protection by this table, in CW, wins over the step: one watt under what the step gives */
+            const uint8_t under = (uint8_t)(tfw > 2.0f ? tfw - 0.7f : 1.0f);
+            for (unsigned n = 0; n < 2u; n++) {
+                pmr171_watt_w = under;
+                pmr171_pwr_w = n ? 200 : 10;
+                CHECK(tune_w(level_for(dial), &w) < (float)under * 1.01f && w < (float)ts0 + 0.01f);
+            }
+            pmr171_watt_w = 20;
+            pmr171_pwr_w = 80;
         }
     }
     /* a Watt protection under the tuner's lowest: no floor, the set 1 W stands everywhere, and no tune starts there */
@@ -406,10 +441,12 @@ static float tune_up(uint8_t step, uint16_t *set)
 {
     const uint8_t was = ts.power_level;
     ts.tune_power_level = ts.power_level = (uint8_t)(PMR171_POWER_STEPS - step);
+    own_tune = 0;
     tuning = true;
     const float f = key_up();
     *set = pmr171_pwr_last_set;
     tuning = false;
+    own_tune = 1;
     ts.power_level = was;
     ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT;
     return f;

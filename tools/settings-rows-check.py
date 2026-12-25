@@ -81,6 +81,8 @@ INTERNAL = [
     'TScal0_High', 'TScal1_High', 'TScal2_High', 'TScal3_High', 'TScal4_High', 'TScal5_High',
     # power-steps-3: the one-time marker of how the store holds the power (0 levels, 1 steps 1-20, 2 steps 1-25)
     'PMR171_PWR_STEPS',
+    # fix-318-3: which of 10 m's power table points are to be measured again, a mark the radio sets once and clears itself
+    'PMR171_PWRTAB_MARK',
     'PMR171_HVOL_MARK',
     'Freq_Display_Font',
     'PMR171_APP_USE_0',

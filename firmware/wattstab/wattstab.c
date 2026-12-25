@@ -42,12 +42,28 @@ static const struct { uint8_t model, variant, n; const hz_span_t *span; } measur
 
 _Static_assert(sizeof pmr171_v2_bands / sizeof pmr171_v2_bands[0] == WATTSTAB_BANDS, "a span for each of the table's bands, in its order");
 
+/* join-5: a row's points under its top, or 0 for one that isn't a power table (blank flash, a cut write): positions of
+ * 0.1 to 25.0 that never fall, and a top between the figures it lies between (so none is left out before it). Nothing is
+ * worked out from such a row: a blank one would ask for full drive at any figure */
+static unsigned row_points(const wattstab_band_t *b)
+{
+    unsigned n = 0, last = 1u;
+    for (; n < WATTSTAB_POINTS && b->pos[n]; last = b->pos[n++])
+        if (b->pos[n] < last)
+            return 0;
+    return n != 0u && b->top_pos >= last && b->top_pos <= WATTSTAB_POS_MAX * WATTSTAB_UNIT
+           && b->top_cw >= wattstab_set_cw[n - 1u] && (n == WATTSTAB_POINTS || b->top_cw <= wattstab_set_cw[n]) ? n : 0u;
+}
+
 /* 1 when the band was read on the range, at either supply */
 static int row_read(uint8_t model, uint8_t variant, uint8_t range, unsigned band)
 {
     for (unsigned i = 0; i < sizeof boards / sizeof boards[0]; i++)
         if (boards[i].model == model && boards[i].variant == variant && boards[i].range == range)
-            return wattstab_rows[boards[i].row[0]][band].read || wattstab_rows[boards[i].row[1]][band].read;
+        {
+            const wattstab_band_t *a = &wattstab_rows[boards[i].row[0]][band], *b = &wattstab_rows[boards[i].row[1]][band];
+            return row_points(a) && row_points(b) && (a->read || b->read);
+        }
     return 0;
 }
 
@@ -89,8 +105,11 @@ static int load(wattstab_key_t key, float volts, curve_t *c)
         return 0;
     for (unsigned r = 0; r < 2u; r++) {
         const wattstab_band_t *b = &wattstab_rows[boards[i].row[r]][key.band];
+        const unsigned end = row_points(b);
         unsigned n = 0;
-        for (; n < WATTSTAB_POINTS && b->pos[n]; n++) {
+        if (end == 0u)
+            return 0;               /* no table here: the step kept beside the watts is used */
+        for (; n < end; n++) {
             c->p[r][n] = logf((float)b->pos[n] / (float)WATTSTAB_UNIT);
             c->w[r][n] = logf((float)wattstab_set_cw[n] / 100.0f);
         }
