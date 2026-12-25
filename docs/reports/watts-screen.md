@@ -1,41 +1,44 @@
 # watts-screen: what the user sees when power is in watts (25 Dec 2026)
 
-Job 3 of setting power in watts, **part done**. The power rules, the warning line and the Low power row are finished. The screens still show steps: see Next. No radio was used, nothing was keyed, and no firmware or panel simulator has been built. There are no pictures yet.
+Job 3 of setting power in watts. The code and the docs are written. **Not done: the three pictures, tests for two hooks and the rule-by-rule undo check (see Next).** No radio was used, nothing was keyed, and neither the firmware nor the panel simulator has been built.
 
-Paths: `P/` is `uhsdr/mchf-eclipse/drivers/pmr171/`, `ui/` is `uhsdr/mchf-eclipse/drivers/ui/`.
+Paths: `P/` is `uhsdr/mchf-eclipse/drivers/pmr171/`.
 
-## Done (bc0269f65; item 5 is 4c7f00055)
-1. **The power set is the power keyed**, steps too. `pwr_form` (`P/pmr171_eepromcal_glue.c`), which every set by hand, app or CAT goes through, stores id 996 as 1. That ends the floor here, and an older build reads it as Low power on. `RadioManagement_SetPowerStep` keeps the step as asked, and the power key goes down to step 1.
-2. **The row is gone** from Settings, the PA panel and the link's list. `Pmr171Tuner_LowPowerNote` and `Pmr171Tuner_RaisedSaid` are gone too. `RadioManagement_PowerStepUse` and `PowerStepShown` stay: item 3 needs them.
-3. **First start after the update.** The store has 0 (Low power off, the old default): each band's power stays raised as before, to the bit, until the power is next set. With 1, or no value, it is keyed as set, as before. Setting the power anywhere ends the raise on every band and channel.
-4. **The line**, `Pmr171Tuner_PowerNote`, said when the PA panel sets a power: "Under 0.9 W: no SWR trip or auto tune", or "Under 5.0 W: no auto tune". It asks `Pmr171EepromCal_KeyedDw`, which works out what a key-up would give from the same sum as the drive.
-   - SWR trip: txprotect's own 0.25 W floor (`swr_time_fwd_mw`), on the stock's scale, through the meter's curve and the band's forward trim. That is 1.14 W shown at trim 80, 0.86 W at 100 and 0.68 W at 120. No radio was asked for its trims.
-   - Auto tune: the band's `tune_dw`, the watts at which the tuner was seen to read a match. A band not measured takes the highest one measured.
-   - In AM both are four times as high, because the meters see the carrier.
-5. **The radio's own tuner.** With the built-in table it already kept its own power. With a table the user filled, a 1 W setting with Low power on brought the tune down to 1 W, too low to read. Now that every set stores "on", that would have been everyone's case. `Pmr171Tuner_TuneFloor` holds the tuner's own tune at its step's watts. On power range 1 with a filled table the tune still follows a lower figure, as before: an existing test asks for that, and I left it.
+## Part 1 (bc0269f65, 4c7f00055)
+1. **The power set is the power keyed**, steps too. `pwr_form` (`P/pmr171_eepromcal_glue.c`) stores id 996 as 1 at every set, so the floor ends here and an older build reads Low power on. The Low power row is gone.
+2. **First start after the update:** the store has 0, and each band's power stays raised as before until the power is next set. With 1, or no value, it is keyed as set.
+3. **The warning line**, `Pmr171Tuner_PowerNote`: "Under 0.9 W: no SWR trip or auto tune", or "Under 5.0 W: no auto tune".
+
+## Part 2 (cf63f98a9, 8648bb55f; docs f1c6055c2)
+4. **One set of words** for every screen, `wattset_text`: "5W", "15W MAX", "~3W", "5W (10)". The "MAX" and "~" figures are rounded to whole watts from 2 W up. `Pmr171EepromCal_PwrShow` picks the form from `Pmr171EepromCal_KeyedDw`, the sum the drive comes from.
+5. **PA panel, row 0**: a turn goes to the next stop (`Pmr171EepromCal_PwrNext`, by `wattset_next`). A band with no table shows "5, not measured" and stays in steps. `wattset_next` now has stops on a band with the user's own table too, from 1 W. Before, it had none there.
+6. **Stops passed over:** 0.5 to 3 W on 17 m (#411), and under 15 W for FM on 10 m.
+7. **Main screen**: "PA 5W" and so on. The POWER key goes down one stop a press, and from the lowest round to the most, as it does in steps.
+8. **"Power set by"**, id 1015, Settings › Transmit: 0 Watts (default), 1 Steps. It changes the screens and the knob, not the drive. `EEPROM_FIRST_UNUSED` is now 1016.
+9. **Channel editor**: the same stops on the channel's own band and mode, through two hooks in `firmware/chanui/chanui.c`. The step kept beside the watts is at or under them on both power ranges.
+10. **Tune power** shows what its step gives on this band, "~3W". It is still stored as a step: a figure in watts would need a new store id and a change to the drive.
+11. **A new radio** starts at 5 W (`Pmr171EepromCal_FreshW`), or at step 5 on a board with no table.
+12. **The warning line** also shows for the POWER key, CAT 0x28 and Settings › Power in watts. The link doesn't call it.
+13. **The two limits, for the app job:** `void Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tune_dw)` in `P/pmr171_tuner_glue.h`. In 0.1 W, for the mode now, 0 not known. Under the first the SWR trip can't act, and under the second an auto tune can't read a match.
+14. **Hold TUNE on power range 1** now keeps its own power, as on range 0. The test that asked otherwise (from fa31c1c34) carried over the old floor's rule: no floor on another range, "as in steps". It protected nothing: in steps the same tune already ran at that step on range 1, and the table's watts are still checked against the Watt protection. The test now checks that a tune with 1 W set is no more than the same tune in steps.
 
 ## Look at first
-- Auto tune's trigger itself starts from 0.25 W on the stock's scale (`TUN_MIN_CALC_W`), the same floor as the trip. The higher `tune_dw` is where a match was read, and the old note used it too.
-- A channel saved as a low step on an older build was raised there. Once the power is set on this build, that channel is keyed at its own step, which is less.
-- A channel saved as a step on this build before any power is set is still raised, because 996 is still 0.
-- `test_pwrfloor_glue` never set `ts.band` before its step tests, so `SetPowerStep` did nothing in them and watts-power's claim for every step was only partly tested. It is set now, and all steps pass.
-- The panel's line does not show for a power set in Settings › Power in watts, the power key, the app or CAT.
-- `tools/swd/lowpower.py` turns the row on over the link for the test tools. It treats an image without the row as having no floor. That holds only once a power has been set on this build.
+- The brief says hold TUNE uses "the Tune power". The code uses the band's own tune step, not the Tune power row. I left that.
+- On a board variant other than 2 with a filled table, hold TUNE still follows a lower figure.
+- While the Power panel is open, each main-loop pass works out the watts (`pwr_poll`). What that costs on the radio is not known.
+- "5W (10)" shows only for a power set in watts. A held step shows as "~" and the step in use.
+- The POWER key's wrap from 0.1 W goes to the most, up to 20 W, in one press.
 
 ## Tests
-- On 4c7f00055: 8 test programs, 0 failures: `test_pwrfloor_glue`, `test_pwr_b11`, `test_tuner_glue`, `test_tuneoff`, `test_meters_glue`, `test_uiapps`, `test_vfoctl_glue`, `test_banddrive`. `armsyn.sh` since a1dab6d76: 50 files, 0 errors.
-- On bc0269f65: 23 test programs that use the changed files, those 8 among them, 0 failures.
-- New: `KeyedDw` against the drive for 10 bands, the modes that test covers, steps 1 to 30 and six figures; the line at each 0.1 W from 0 to 20 W, in USB and AM; the meter's floor at trims 40 to 160.
-- Ten rules were undone one at a time, and a test failed for each. The store's default of 1 has no test.
-- Checks changed because the rule changed: the power key's wrap, STATE's step put back, the row counts, the tune with Low power on, and the old note's checks.
+- 22 test programs, built and run on the code that became 8648bb55f. 21 passed. `test_fmapp` failed on `first_unused == 1015`, a count each new id raises. I changed it to 1016 and it passed.
+- `test_pwrfloor_glue`, 541,426 checks. New: 10 bands, 5 modes and both ranges for what is shown against `KeyedDw`, each stop up and down against the drive, a hold, the channel editor's round, and a channel's words against the VFO's. Also the user's own table, 2 m, and a new store.
+- `armsyn.sh` since 7d2c2fff8, on the same firmware code: 81 files, 0 errors.
+- I stopped a wider run part-way because it had grown to 230 programs. In it `test_chs2` hit my 120 s limit. I did not run it again, so whether it passes is not known.
 
 ## Next
-1. **PA panel.** Row 0 (`firmware/uikeys/uikeys.c`, `UK_SRC_PWR`) in watts by `wattset_next`. It needs a setter in the glue that fills `wset_in`. `panel_set`, `panel_load`, `pwr_poll` and `panel_row` in `P/pmr171_uikeys_glue.c` are the four places. A step shows as "~3W". Where the band has no table, say why.
-2. **Main screen** (`P/pmr171_mainview_glue.c` 347): "PA 5W", "15W MAX", "~3W" and "5W (10)" under a hold. `KeyedDw` gives the figure and whether it is the band's most.
-3. **"Power set by: Watts / Steps"** in Settings › Transmit. Id 1015 is the next free in `codes.md`; it is not taken yet.
-4. **Channel editor** (`firmware/chanui/chanui.c` 298, `chanui_ext_watts`), and **Tune power** in watts.
-5. A new radio starts at 5 W (design, section 2): `txpr_power_fresh` in `ui/ui_configuration.c` still gives step 5.
-6. Show the line for a power set in the other places too.
-7. Manual and docs that name Low power: `docs/manual/05-transmitting.md` 47, 64, 89 and 192, `docs/manual/09-troubleshooting.md` 25, `docs/known-issues.md` 10, `docs/tester-guide.md` 46, 52 and 171, `README.md` 189, `docs/rigctld.md` 54.
-8. `tools/panelsim/main/sim_main.c`: the `palow` and `pafloor` checks were edited, not built. Then three pictures.
-9. The firmware build, and a TX review of items 1, 3 and 5.
+1. `tools/panelsim`: stand-ins (`sim_watts` in `main/stubs.c`) and `wattset.c` and `wattstab.c` in `mainbuild.py` are written, **not built**. In `sim_main.c` the `palow` scene expects the line when the panel opens, but the panel says it only when a power is set: turn the knob first. Then a scene with `sim_watts = 1` for three pictures (panel, main screen, channel editor), and the whole check once.
+2. Tests for the hooks: `uk_pwr_watts` and `uk_pwr_next` in `test_uikeys`, `chanui_watts_turn` and `chanui_watts_text` in `test_chanui`.
+3. Undo each rule of part 2 in a copy and see a test fail. Run `test_chs2` with a longer limit.
+4. `web/settings-table.js`: this branch did not add id 1015. `web/` is the app job's.
+5. The build: `fw watts-screen test_wattset test_pwrfloor_glue test_settings test_uikeys test_chanui test_chanui_keyed test_tuner_glue test_meters_glue test_mainview test_rmsteps_glue test_banddrive test_uiapps test_fmapp test_menuwalk`. Not queued, because items 1 to 3 still edit this worktree.
+6. A TX review of items 1, 2, 5, 7, 11 and 14.
