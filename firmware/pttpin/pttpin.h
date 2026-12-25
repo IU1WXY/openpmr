@@ -18,6 +18,9 @@
  * RadioManagement_HandlePttOnOff's clock, HAL_GetTick() / 10, so 10 ms each. */
 #define PTTPIN_RELEASE_TICKS 3
 #define PTTPIN_IDLE          (-1)   /* no release deadline running */
+/* in radio_management.c's count of TX-offs not yet taken (tx_offs): the TX check said no while keyed (a retune, TX lock,
+ * the TX range): it ends TX whoever holds the PTT, where any other TX-off leaves a program's or Bluetooth's PTT its TX */
+#define PTTPIN_STOP_REFUSED  0x80000000u
 
 typedef struct { uint8_t port, pin; } pttpin_pin_t;   /* port 0 = A, 1 = B ... */
 

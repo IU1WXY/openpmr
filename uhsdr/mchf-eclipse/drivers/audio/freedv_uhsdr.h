@@ -104,7 +104,7 @@ int32_t FreeDV_SetMode(uint8_t fdv_mode, int32_t firstTime);
 void FreeDV_Test(void);
 
 // freedv-tail: an over's last words. A plain release (RadioManagement_HandlePttOnOff) sets CODE: the microphone is
-// off and the main loop codes what was said, the part frame filled with silence. SEND: all of it is coded and goes
+// off and the coder (in the PendSV interrupt) codes what was said, the part frame filled with silence. SEND: all of it is coded and goes
 // out. SENT: it has, and the filters after it are empty. Any key-up starts at OFF (TxProcessor_PrepareRun)
 enum { FDV_TAIL_OFF = 0, FDV_TAIL_CODE, FDV_TAIL_SEND, FDV_TAIL_SENT };
 #define FDV_TAIL_REST 8     // blocks of silence behind the last sample: the filter's 30, the limiter's 96 and the DAC's 64 samples are 6
