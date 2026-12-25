@@ -1903,6 +1903,15 @@ test: run-wspr-glue
 .PHONY: run-wspr-glue
 run-wspr-glue: $(WSG_T)
 	$(if $(WSG_T),timeout 120 ./build/test_wspr_glue,@echo "wspr glue: skipped, no $(WSG_SRC)")
+# review-wspr-send-2: what a session's end or control given back does (L3), and the panel's Send row (L6)
+WSU_SRC = $(dir $(WSG_SRC))pmr171_wspr_ui.c
+test: run-wspr-page
+.PHONY: run-wspr-page
+run-wspr-page: $(if $(WSG_T),build/test_wspr_page)
+	$(if $(WSG_T),./build/test_wspr_page,@echo "wspr page: skipped, no $(WSU_SRC)")
+build/test_wspr_page: test/test_wspr_page.c test/glue_cut.awk $(WSU_SRC) $(OPG_SRC) $(dir $(WSG_SRC))pmr171_wsprtx_glue.h uikeys/uikeys.h | build
+	awk -f test/glue_cut.awk -v re='^(static const char [*]take_pick[(]|bool Pmr171WsprUi_Key[(].*msg[)]$$|enum [{] P_SEND|static uint8_t (pick|pan,)|static const uint8_t ev|static const char [*]note;)' $(WSU_SRC) > build/wspr_page.c
+	$(CC) $(CFLAGS) -I$(dir $(WSG_SRC)) -DCUT='"$(abspath build/wspr_page.c)"' -DOPG='"$(abspath $(OPG_SRC))"' test/test_wspr_page.c -o $@
 build/test_wspr_glue: test/test_wspr_glue.c $(wildcard test/wsprglue_stub/*.h) $(WSG_SRC) $(dir $(WSG_SRC))pmr171_wspr_glue.h $(ARN) $(WSPR) wspr/wspr.h | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/wsprglue_stub -I$(dir $(WSG_SRC)) test/test_wspr_glue.c $(WSG_SRC) $(ARN) $(WSPR) -lm -o $@
 

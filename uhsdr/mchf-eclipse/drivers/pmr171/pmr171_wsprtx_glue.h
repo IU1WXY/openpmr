@@ -27,6 +27,7 @@ struct pmr171_wsprtx_view {
 #define Pmr171WsprTx_Keyed()   ((_Bool)0)
 #define Pmr171WsprTx_Sending() ((_Bool)0)
 #define Pmr171WsprTx_Stop()    ((void)0)
+#define Pmr171WsprTx_LinkGone(port) ((void)0)
 #else
 _Bool Pmr171WsprTx_Keyed(void);                  /* from the key-up asked for until its unkey */
 _Bool Pmr171WsprTx_Sending(void);                /* on: a beacon under way, or slots to come. A PTT press in the wait
@@ -44,6 +45,7 @@ void Pmr171WsprTx_Stop(void);                    /* a program's stop, from an in
 /* The link: the rows, every one or none (dw 0.1 W, tone 0 or 1410 to 1590 Hz); a start for port, whose leaving ends it (next: one beacon). NULL, or why not */
 const char *Pmr171WsprTx_Rows(uint16_t dw, uint8_t hours, uint16_t tone);
 const char *Pmr171WsprTx_LinkStart(int port, uint8_t every, _Bool next);
+void Pmr171WsprTx_LinkGone(int port);            /* port's session ended or gave control back: what it started ends, though a new one is in control by the next tick */
 void Pmr171WsprTx_View(struct pmr171_wsprtx_view *v);
 /* a key's event: 1 when it only stopped a beacon. on_screen: the WSPR page is up with nothing over it */
 int  Pmr171WsprTx_PanelKey(unsigned key, int is_long, int on_screen);

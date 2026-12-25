@@ -279,6 +279,15 @@ static void under_floor(void)
         for (unsigned k = 0; k < PWRTAB_POINTS; k++)
             pmr171_pwrtab[pwrtab_row(m, slot)][k] =
                 k < 5u ? pwrtab_pack(s[k], (uint16_t)(fw * 10.0f * s[k] * s[k] / (float)(fl * fl) + 0.5f)) : 0xFFFFu;
+        {   /* review-wspr-send-2 L6: a beacon of 1 W with the user's own points isn't raised to the tuner's lowest */
+            float bs;
+            pmr171_low_power = 0;
+            pmr171_pwr_w = 10;
+            const uint16_t g = Pmr171EepromCal_SendStart(dial, 10);
+            const float bw = key_w(&bs);
+            CHECK(fw > 1.2f && g != 0u && g <= 10u && bw > 0.8f && bw < 1.1f);
+            Pmr171EepromCal_SendEnd();
+        }
         for (unsigned low = 0; low < 2u; low++) {
             float ks, ts_, ss, w;
             pmr171_low_power = (uint8_t)low;
@@ -1330,6 +1339,19 @@ static void beacon_power(void)
     held = 0;
     pmr171_watt_w = 1; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 10u); pmr171_watt_w = 20;   /* the watt protection */
     CHECK(Pmr171EepromCal_SendStart(HZ_2M, 50) == 0u);        /* nothing known there: nothing in force */
+    /* review-wspr-send-2 L1: the dial moved after the start to where no watts are known: no drive, never the power set */
+    for (unsigned s = 0; s < 2u; s++) {
+        static const uint32_t to[] = { 27185000, 50293000, HZ_2M };
+        if (s) CHECK(set_w(200) == NULL); else CHECK(RadioManagement_SetPowerStep(25));
+        for (unsigned k = 0; k < 3u; k++) {
+            dial = 14095600; CHECK(Pmr171EepromCal_SendStart(dial, 10) == 10u && beacon_f() > 0.0f);
+            dial = to[k]; ts.tx_power_factor = 0.5f; refuse_ok = 1; CHECK(beacon_f() == 0.0f); refuse_ok = 0;
+            Pmr171EepromCal_SendEnd();
+            dial = 14095600;
+            CHECK(beacon_f() > 0.0f);
+        }
+    }
+    dial = HZ_40;
     pmr171_board.a = 1; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 0u); pmr171_board.a = 2;    /* nor on another board */
     pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 0u); pmr171_txcal.ok = 1;
 }

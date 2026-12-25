@@ -278,7 +278,7 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     memset(d, 0, sizeof *d);
     *set_out = 0;
     if (path <= 0)
-        return path;                    /* as Pmr171EepromCal_HfFactor: V/UHF and other models keep UHSDR's */
+        return snd.own ? -1 : path;     /* as Pmr171EepromCal_HfFactor: V/UHF and other models keep UHSDR's; a beacon no drive */
     const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
     uint8_t other;
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
@@ -309,6 +309,8 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     }
     /* watts-fix: the user's own table too: a channel's watts, or the VFO's back after one, held to the watt protection */
     if (!built && in.limit_dw != 0u && set > in.limit_dw) set = in.limit_dw;
+    if (snd.own && snd.step == 0u && set == 0u)
+        return -1;                      /* a beacon's watts are not known on this band: no drive, never the step set */
     *set_out = set;
     float f = 0;
     /* pwr-hold-20: held to the model's hold (20 W) until a supply current reading exists */
@@ -319,7 +321,7 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
         return -1;
     if (!wattset_tx_factor(&in, &f, d))
     {
-        if (!built || set == 0u)
+        if (!built || set == 0u || snd.own)
             return -1;
         in.set_dw = 0u;                 /* watts-power: the built-in table failed: the step kept beside the watts */
         *set_out = 0;

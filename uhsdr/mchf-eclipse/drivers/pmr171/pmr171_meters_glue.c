@@ -165,6 +165,7 @@ static int carrier_due(const meters_t *m, uint32_t tx_hz)
     return table >= 0.0f && (fm > 0.0f ? fm : table) >= CARRIER_WATCH_W;
 }
 
+volatile uint32_t pmr171_meter_results;
 int Pmr171Meters_UpdatePowerAndVSWR(void)
 {
     static uint8_t broken;      /* tx-guards: a read of this result had no steady carrier */
@@ -193,6 +194,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
         return false;
     const int steady = !broken;
     broken = 0;
+    pmr171_meter_results++;
     swrm.fwd_pwr = m->pwr.shown_w;   /* meter-fit: the counts curve; the SWR sweep and the tuner keep fwd_w, beside rev_w */
     swrm.rev_pwr = m->pwr.rev_w;
     swrm.fwd_dbm = m->pwr.fwd_dbm;

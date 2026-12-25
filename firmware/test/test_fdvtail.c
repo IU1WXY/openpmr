@@ -21,6 +21,8 @@
 void Pmr171WsprTx_Stop(void);
 int wspr_stops;
 void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
+void Pmr171WsprTx_LinkGone(int port);
+void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
 #include "rb.h"
 #include "pttpin.h"
 #include "txrefuse.h"

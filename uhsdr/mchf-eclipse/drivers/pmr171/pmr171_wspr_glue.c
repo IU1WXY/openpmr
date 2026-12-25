@@ -166,11 +166,17 @@ void Pmr171Wspr_StatusText(char *out, size_t cap)
  * and the tone inside a WSPR window (uikeys.h's dials), at the Power row's own watts, whatever power is set. Any key, PTT, turn of the dial, trip, refusal or another
  * source's TX turns it off for good; so does a restart. A receive-only image has none of it. */
 int32_t Pmr171UiKeys_XitHz(void);   /* pmr171_uikeys_glue.c */
+int     Pmr171UiKeys_KeyLink(void);
+void    Pmr171UiKeys_Note(const char *s);
 
 #define TONE_LO   (WSPR_CENTER_HZ - WSPR_HALF_BW + WSPRT_EDGE_HZ)
 #define TONE_HI   (WSPR_CENTER_HZ + WSPR_HALF_BW - WSPRT_EDGE_HZ)
 #define MEAS_MS   5000u     /* the power is read from this long into a beacon */
 #define MEAS_W    0.3f      /* under this the meter's watts say nothing (meters.h) */
+#define HOT_W     0.5f      /* a beacon ends at over 1.5 times its row and this much over it, */
+#define HOT_MS    1000u     /* read for this long, */
+#define HOT_N     10u       /* in this many new meter results in a row at least (one about every 50 ms) */
+#define DUE_S     10        /* an app's beacon is told on the screen this long before it */
 #define PAGE_MS   10000u    /* the page not drawn for this long: left */
 #define KEY_EVENT_MS 300u   /* after a key's release: its event has come by then */
 
@@ -189,12 +195,15 @@ static uint8_t row = 2, hrow = 1;            /* 1 W, 2 h */
 static uint16_t air_row;                     /* the row this beacon went at */
 static bool powered;                         /* the beacon's own power is in force */
 static volatile uint8_t stop_asked;          /* a program's stop, to take in the main loop */
-static int8_t by_port = -1;                  /* the link whose client started it, -1 the page */
+static int8_t by_port = -1;                  /* the link whose client started it, by WSPR_CTL or the panel's keys; -1 a hand */
+static bool by_page;                         /* started on the page: it ends when that is left */
+static uint32_t home;                        /* the WSPR dial of the band it was started on */
 static uint32_t on_ms, page_ms;              /* the schedule's start; the page last seen */
 static const char *key_no;                   /* why the key-up itself wasn't asked for */
 static char ended[64];
 static bool told = true;
 static struct { float sum; uint32_t n; } meas;
+static struct { float sum; uint32_t n, seen, ms; } hot;   /* the readings in a row far over the row */
 static struct { float mw; uint32_t mhz; uint16_t row, swr; } was;   /* the last beacon's watts by the meter, and at what row */
 static bool over;                            /* they were 25 % over that row or more */
 
@@ -205,16 +214,16 @@ static uint32_t tx_hz(void)
     return txp_tx_hz(d, Pmr171UiKeys_XitHz());
 }
 
-/* the audio Hz (the receiver's, USB's) that land in the band's WSPR window from this dial; false: none do */
-static bool window(uint16_t *lo, uint16_t *hi)
+/* the audio Hz (the receiver's, USB's) that land in the band's WSPR window from this dial, and that window's dial; 0: none do */
+static uint32_t window(uint16_t *lo, uint16_t *hi)
 {
     const int32_t dial = (int32_t)tx_hz() - (ts.dmod_mode == DEMOD_LSB ? (int32_t)SBF_SPAN_HZ : 0);
     const uint32_t at = uk_wspr_dial((uint32_t)dial);
     const int32_t d = dial - (int32_t)at;
-    if (at == 0u || d > 2 * WSPR_HALF_BW || d < -2 * WSPR_HALF_BW) return false;
+    if (at == 0u || d > 2 * WSPR_HALF_BW || d < -2 * WSPR_HALF_BW) return 0u;
     *lo = (uint16_t)(TONE_LO - (d < 0 ? d : 0));
     *hi = (uint16_t)(TONE_HI - (d > 0 ? d : 0));
-    return *lo <= *hi;
+    return *lo <= *hi ? at : 0u;
 }
 
 static void watts_txt(uint32_t dw, char *t, size_t n)
@@ -338,9 +347,14 @@ static void ending(void)
     snprintf(ended, sizeof ended, "%s", w);
 }
 
+/* the port whose client pressed the key that starts it, -1 the radio's own keys */
+static int key_port(void) { return Pmr171UiKeys_KeyLink() ? Pmr171Oproto_KeyPort() : -1; }
+
 static void on(void)
 {
+    uint16_t lo, hi;
     if (live) return;
+    home = window(&lo, &hi);
     live = told = true;
     ended[0] = 0;
     key_no = NULL;
@@ -349,7 +363,7 @@ static void on(void)
     trip0 = pmr171_txpr_trip_count;
 }
 
-static const char *start(int port, uint8_t every)
+static const char *start(int port, bool page, uint8_t every)
 {
     take_stop();                             /* one that came before this start */
     ending();
@@ -360,10 +374,10 @@ static const char *start(int port, uint8_t every)
     }
     /* the seed: the press, to the clock cycle, so two radios turned on together part ways */
     wspr_run_set(&RUN, every, DWT->CYCCNT ^ (uint32_t)Pmr171Ft8_Utc());
-    if (every) { on(); by_port = (int8_t)port; }
+    if (every) { on(); by_port = (int8_t)port; by_page = page; }
     return NULL;
 }
-static const char *start_next(int port)
+static const char *start_next(int port, bool page)
 {
     take_stop();
     ending();
@@ -373,19 +387,24 @@ static const char *start_next(int port)
     wspr_run_next(&RUN);
     on();
     by_port = (int8_t)port;
+    by_page = page;
     return NULL;
 }
-const char *Pmr171WsprTx_Every(uint8_t every) { return start(-1, every); }
-const char *Pmr171WsprTx_Next(void) { return start_next(-1); }
+const char *Pmr171WsprTx_Every(uint8_t every) { return start(key_port(), true, every); }
+const char *Pmr171WsprTx_Next(void) { return start_next(key_port(), true); }
 const char *Pmr171WsprTx_LinkStart(int port, uint8_t every, _Bool next)
 {
-    const char *w = every || !next ? start(port, every) : NULL;
-    if (!w && next) w = start_next(port);
+    const char *w = every || !next ? start(port, false, every) : NULL;
+    if (!w && next) w = start_next(port, false);
     if (w && RUN.run == WSPRT_IDLE) {        /* nothing on: the state the app gets says why */
         RUN.stop = WSPRT_S_NOT;
         snprintf(ended, sizeof ended, "%s", w);
     }
     return w;
+}
+void Pmr171WsprTx_LinkGone(int port)
+{
+    if (RUN.run != WSPRT_IDLE && by_port == port) wspr_run_stop(&RUN, WSPRT_S_LINK);
 }
 void Pmr171WsprTx_Page(void) { page_ms = HAL_GetTick(); }
 
@@ -480,12 +499,32 @@ _Bool Pmr171WsprTx_Ended(const char **why)
     return true;
 }
 
-/* the forward watts while the tone goes out: the next message's figure */
+/* the forward watts while the tone goes out: the next message's figure; and far over the row for a second, the beacon's end.
+ * The meter's own error is no reason: 6 % at most from 1 W up, 0.06 W under it (docs/reports/meter-fit.md) */
 static void measure(uint32_t now)
 {
-    if (RUN.run != WSPRT_SENDING || now - air_ms < MEAS_MS || now - air_ms > WSPRT_AIR_MS || Pmr171Meters_VuUncal()) return;
-    const float w = swrm.fwd_pwr;
-    if (w >= 0.0f && w < 100.0f) { meas.sum += w; meas.n++; }
+    static char say[48];
+    char a[8], b[8];
+    const uint32_t gone = now - air_ms;             /* before the audio: over WSPRT_AIR_MS too */
+    if (RUN.run != WSPRT_SENDING || gone > WSPRT_AIR_MS || Pmr171Meters_VuUncal()) return;
+    float w = swrm.fwd_pwr;
+    if (!(w >= 0.0f)) return;                       /* no reading */
+    if (gone >= MEAS_MS && w < 100.0f) { meas.sum += w; meas.n++; }
+    const uint32_t res = pmr171_meter_results;
+    if (res == hot.seen) return;
+    hot.seen = res;
+    if (w <= (float)air_row * 0.15f || w < (float)air_row * 0.1f + HOT_W) { hot.n = 0; return; }   /* air_row: 0.1 W */
+    if (w > 99.0f) w = 99.0f;
+    if (!hot.n++) { hot.ms = now; hot.sum = 0.0f; }
+    hot.sum += w;
+    if (hot.n < HOT_N || now - hot.ms < HOT_MS) return;
+    meas.sum = hot.sum;                             /* the reading that stands (measured) */
+    meas.n = hot.n;
+    watts_txt((uint32_t)(hot.sum / (float)hot.n * 10.0f + 0.5f), b, sizeof b);
+    watts_txt(air_row, a, sizeof a);
+    snprintf(say, sizeof say, "Beacon off: it read %s W, not %s", b, a);
+    key_no = say;
+    wspr_run_stop(&RUN, WSPRT_S_NOT);
 }
 static void measured(void)
 {
@@ -501,9 +540,23 @@ static void measured(void)
 /* why a schedule that waits for its slot ends by itself, WSPRT_S_NONE when it goes on */
 static uint8_t wait_ends(uint32_t now)
 {
+    uint16_t lo, hi;
+    const uint32_t at = ts.txrx_mode == TRX_MODE_TX ? 0u : window(&lo, &hi);   /* on the air XIT and split are in the dial */
+    if (at != 0u && at != home) return WSPRT_S_DIAL;   /* another band's; outside every window not_now ends it */
     if (now - on_ms >= row_h[hrow] * 3600000u) return WSPRT_S_HOURS;
-    if (by_port < 0 && now - page_ms >= PAGE_MS) { key_no = "Beacon off: the WSPR page was left"; return WSPRT_S_NOT; }
+    if (by_page && now - page_ms >= PAGE_MS) { key_no = "Beacon off: the WSPR page was left"; return WSPRT_S_NOT; }
     return WSPRT_S_NONE;
+}
+
+/* an app's beacon is due and its page isn't up: said once before each */
+static void due_note(uint32_t now, int64_t utc, bool can)
+{
+    static bool said;
+    const int32_t s = can && by_port >= 0 ? wspr_run_until(&RUN, utc) : -1;
+    if (s < 1 || s > DUE_S) { said = false; return; }
+    if (said || now - page_ms < 1000u) return;
+    said = true;
+    Pmr171UiKeys_Note("WSPR beacon in 10 s: PTT stops it");
 }
 
 void Pmr171WsprTx_Tick(uint32_t now, int64_t off)
@@ -531,6 +584,7 @@ void Pmr171WsprTx_Tick(uint32_t now, int64_t off)
             no_c = not_now(&m);
             hold = Pmr171TxProtect_KeyUpAnswer() == (int)TXPR_PA_DUTY
                    || Pmr171EepromCal_SendCut(tx_hz(), row_dw[row], Pmr171TxProtect_DutyAhead(WSPRT_LIMIT_MS));
+            due_note(now, (int64_t)now + off, !no_c && !hold);
         }
         no = no_c;
     } else no_ms = now - 100u;
@@ -569,7 +623,8 @@ void Pmr171WsprTx_Tick(uint32_t now, int64_t off)
         asked = false;                              /* keyed: the limit is this key-up's */
         air_ms = now + lead;
         meas.sum = 0.0f;
-        meas.n = 0;
+        meas.n = hot.n = 0;
+        hot.seen = pmr171_meter_results;
         __DSB();
         tx_audio = 2;
         break;

@@ -22,6 +22,14 @@ float Pmr171TxProtect_SwrLast(void) { return 1.25f; }
 const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 bool RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; CHECK(l == ts.power_level && !ws_on, "the level set, at the power set"); ws_sets++; return false; }
 int Pmr171Meters_VuUncal(void) { return 0; }
+volatile uint32_t pmr171_meter_results;   /* one every 50 ms (ws_pass), none with ws_still */
+static bool ws_still;
+/* a key's port: ws_key_port -1 a hand's; the words told on whatever screen is up */
+static int ws_key_port = -1, ws_notes;
+static char ws_note[64];
+int Pmr171UiKeys_KeyLink(void) { return ws_key_port >= 0; }
+int Pmr171Oproto_KeyPort(void) { return ws_key_port; }
+void Pmr171UiKeys_Note(const char *s) { ws_notes++; snprintf(ws_note, sizeof ws_note, "%s", s); }
 static uint32_t limit_ms, limits, limit_at;
 static bool limit_no;                  /* the TX protection refuses the ask */
 int Pmr171TxProtect_SendLimit(uint32_t ms)
@@ -34,6 +42,7 @@ static float ws_air[114 * 12000];      /* one slot at 12 kHz */
 static uint32_t ws_first, ws_off;      /* ms into the slot: the first sample that isn't silence, TX off */
 static bool ws_pc;                     /* the PC's audio went out while keyed */
 static bool ws_page = true;             /* the WSPR page is up */
+static bool ws_gps;                    /* ws_ready: GPS has the time and no app ever set it */
 static uint32_t ws_dial;               /* the dial while keyed: XIT and split go in at the key-up, and out at its end */
 static uint32_t ws_into(void) { return (uint32_t)(Pmr171Ft8_Utc() % WSPR_SLOT_MS); }
 /* ms on, the TX audio kept by its place in the slot */
@@ -45,6 +54,7 @@ static void ws_pass(uint32_t ms)
             df.tune_new = (split ? vfo[1].band[ts.band->band_mode].dial_value : df.tune_new) + (uint32_t)xit_hz;
         }
         if (ws_page) Pmr171WsprTx_Page();
+        if (!ws_still && now_ms % 50u < 10u) pmr171_meter_results++;
         const bool was = ts.txrx_mode == TRX_MODE_TX;
         float rx[120];
         for (int i = 0; i < 120; i++) rx[i] = 0.001f * (float)((i * 7919) % 13 - 6);
@@ -76,12 +86,13 @@ static void ws_ready(void)
     ts.band = &b20;
     ws_most = 200; ws_read = true; ws_cut = false; ws_page = true; ws_dial = 0;
     split = false; xit_hz = 0; policy = TXP_OK; key_answer = 0; crypt_on = 0; gps_utc = 0; in_ctl[0] = in_ctl[1] = false;
-    swrm.fwd_pwr = 1.02f;
+    swrm.fwd_pwr = 1.02f; ws_still = false; ws_key_port = -1;
     CHECK(Pmr171Ft8_SetStation(st, sizeof st - 1) == 0, "station");
     Pmr171WsprTx_Every(0);
     static uint32_t k;
     k = (k + 1u) % 60u;                /* 3 s before an even minute from noon on, never the slot of the beacon before or the next */
-    Pmr171Ft8_SetUtc(43200000u - 3000u + k * 600000u);
+    if (ws_gps) gps_utc = 1;
+    else Pmr171Ft8_SetUtc(43200000u - 3000u + k * 600000u);
     (void)Pmr171WsprTx_Rows(20, 2, 0); (void)Pmr171WsprTx_Rows(10, 2, 0);   /* 1 W, 2 h, a free tone */
     ws_pass(500);
     (void)Pmr171WsprTx_Ended(&w);
@@ -171,8 +182,136 @@ static void ws_link(void)
     Pmr171WsprTx_Every(0); ws_pass(20); (void)Pmr171WsprTx_Ended(&w);
 }
 
+/* review-wspr-send-2 L6: the clock's hold as the FT8 glue asks for it: GPS lost while a schedule is on, the RTC 2 s from it.
+ * First of all: an app's time, once set, stands for good */
+static void ws_clock(void)
+{
+    ws_gps = true; gps_back = 2000;
+    ws_ready();
+    ts.rtc_present = true;
+    ws_pass(3000);
+    CHECK(Pmr171WsprTx_Every(10) == NULL, "on");
+    const int64_t d0 = Pmr171Ft8_Utc() - (int64_t)now_ms;
+    gps_utc = 0;
+    ws_pass(1500000u);
+    CHECK(Pmr171WsprTx_Sending() && Pmr171Ft8_Utc() - (int64_t)now_ms == d0, "on, the clock moved %d ms", (int)(Pmr171Ft8_Utc() - (int64_t)now_ms - d0));
+    Pmr171WsprTx_Every(0);
+    ws_pass(1000);
+    CHECK(Pmr171Ft8_Utc() - (int64_t)now_ms != d0, "off: to the RTC's again");
+    ws_gps = false; gps_back = 0; ts.rtc_present = false;
+}
+
+/* review-wspr-send-2 M1: far over its row for a second of readings: off at once, and nothing after it */
+static void ws_hot(void)
+{
+    static const struct { uint16_t row; float w, bad; uint32_t ms; bool still, ends; const char *say; } c[] = {
+        { 10, 1.5f,  0, 60000, false, false, NULL }, { 10, 1.6f, 0, 3000, false, true, "read 1.6 W, not 1" },
+        { 10, 6.0f,  0, 3000,  false, true, "read 6 W, not 1" }, { 10, 6.0f, 0, 900, false, false, NULL },
+        { 10, 6.0f,  0, 60000, true,  false, NULL },            /* one reading, however long it stands */
+        { 10, 6.0f,  1, 3000,  false, true, "read 6 W, not 1" }, { 10, NAN, 0, 60000, false, false, NULL },
+        { 2,  0.68f, 0, 60000, false, false, NULL }, { 2, 0.75f, 0, 3000, false, true, "not 0.2" },
+        { 50, 7.4f,  0, 60000, false, false, NULL }, { 50, 7.6f, 0, 3000, false, true, "read 7.6 W, not 5" },
+        { 10, INFINITY, 0, 3000, false, true, "read 99 W" },
+    };
+    struct pmr171_wsprtx_view v;
+    struct oproto_msg s;
+    const char *w;
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) for (int late = 0; late < 2; late++) {
+        ws_ready(); in_ctl[1] = true;
+        CHECK(ws_ctl(1, 1, 2, 2, c[i].row, 0) == 0 && ws_ctl(1, 2, 0, 2, c[i].row, 0) == 0, "on");
+        swrm.fwd_pwr = (float)c[i].row * 0.1f;
+        ws_pass(5000); ws_poll_for(late ? 90000 : 1000);
+        const uint32_t r0 = requests;
+        const int o0 = offs;
+        CHECK(ts.txrx_mode == TRX_MODE_TX, "on the air");
+        ws_still = c[i].still;
+        for (uint32_t t = 0; t < c[i].ms && !(late && t >= 12000); t += 50) { swrm.fwd_pwr = c[i].bad && t % 100u ? NAN : c[i].w; ws_pass(50); if (t == 900) CHECK(Pmr171WsprTx_Keyed(), "%u: not in under a second", i); }
+        Pmr171WsprTx_View(&v);
+        CHECK((v.run == WSPRT_SENDING) == !c[i].ends && (offs != o0) == c[i].ends && (ts.txrx_mode == TRX_MODE_TX) == !c[i].ends, "%u: %.2f W at %u: run %u", i, (double)c[i].w, c[i].row, v.run);
+        if (!c[i].ends) { Pmr171WsprTx_Every(0); ws_pass(20); continue; }
+        ws_poll_for(600); s = ws_state();
+        CHECK(s.u.wspr_state.run == 0 && s.u.wspr_state.every == 0 && s.u.wspr_state.stop == WSPRT_S_NOT && ws_says((const char *)s.u.wspr_state.text, "It read"), "the state: %u, '%s'", s.u.wspr_state.stop, (const char *)s.u.wspr_state.text);
+        CHECK(!ws_on && Pmr171WsprTx_Ended(&w) && ws_says(w, "Beacon off: it") && ws_says(w, c[i].say), "%u: '%s'", i, w ? w : "");
+        swrm.fwd_pwr = 1.0f;
+        CHECK(ws_says(Pmr171WsprTx_Next(), "change Power"), "no other at this row");
+        ws_pass(250000);
+        CHECK(requests == r0 && !Pmr171WsprTx_Sending(), "%u: the schedule stopped", i);
+    }
+}
+
+/* M2: a schedule stays on the band it was started on; its own XIT, split and moves inside the window are no reason */
+static void ws_band(void)
+{
+    struct oproto_msg s;
+    const char *w;
+    for (int k = 0; k < 4; k++) {                          /* the page's, an app's; before its first beacon, after one */
+        ws_ready(); in_ctl[1] = true;
+        CHECK((k & 1 ? ws_ctl(1, 1, 10, 4, 10, 0) == 0 : Pmr171WsprTx_Every(10) == NULL), "on");
+        if (k & 2) { CHECK(Pmr171WsprTx_Next() == NULL, "and one now"); ws_pass(120000); }
+        CHECK(Pmr171WsprTx_Sending() && ts.txrx_mode == TRX_MODE_RX, "waiting");
+        const uint32_t r0 = requests;
+        df.tune_new = 7038600;
+        ws_poll_for(600); s = ws_state();
+        CHECK(!Pmr171WsprTx_Sending() && s.u.wspr_state.stop == WSPRT_S_DIAL && ws_says((const char *)s.u.wspr_state.text, "dial moved") && Pmr171WsprTx_Ended(&w) && ws_says(w, "dial moved"), "%d: another band: '%s'", k, (const char *)s.u.wspr_state.text);
+        ws_pass(1300000u);
+        CHECK(requests == r0, "%d: nothing keyed there", k);
+        CHECK(Pmr171WsprTx_Next() == NULL, "a new start there is taken"); ws_pass(130000); CHECK(requests == r0 + 1, "and goes out"); Pmr171WsprTx_Every(0); ws_pass(20);
+    }
+    for (int k = 0; k < 3; k++) {
+        ws_ready();
+        if (k == 0) { xit_hz = 200; df.tune_new -= 200; }
+        if (k == 1) { split = true; vfo[1].band[ts.band->band_mode].dial_value = 14095600; df.tune_new = 14074000; }
+        CHECK(Pmr171WsprTx_Every(2) == NULL && Pmr171WsprTx_Next() == NULL, "on");
+        ws_pass(500);
+        if (k == 2) df.tune_new += 20;
+        const uint32_t r0 = requests;
+        ws_pass(600000u);
+        CHECK(Pmr171WsprTx_Sending() && requests >= r0 + 2u, "%d: goes on: %u sent", k, (unsigned)(requests - r0));
+    }
+    split = false; xit_hz = 0;
+}
+
+/* L2 to L4: what ends with an app, and what the radio's screen says of an app's beacon */
+static void ws_app(void)
+{
+    struct pmr171_wsprtx_view v;
+    const char *w;
+    for (int k = 0; k < 6; k++) {                          /* the panel's keys from the app: one in 10, one now; then with the page left */
+        ws_ready(); in_ctl[1] = true; ws_key_port = 1;
+        CHECK((k & 1 ? Pmr171WsprTx_Next() : Pmr171WsprTx_Every(10)) == NULL, "on, by the app's keys");
+        ws_key_port = -1;
+        Pmr171WsprTx_View(&v); CHECK(v.by_link, "counts as the app's");
+        ws_pass(k & 2 ? 30000 : 1000);
+        CHECK(Pmr171WsprTx_Sending(), "on");
+        if (k < 4) in_ctl[1] = false; else { ws_page = false; ws_pass(k & 1 ? 1000 : 11000); if (k & 1) Pmr171WsprTx_Every(0); }
+        ws_pass(20);
+        CHECK(!Pmr171WsprTx_Sending() && ts.txrx_mode == TRX_MODE_RX && Pmr171WsprTx_Ended(&w) && (k == 5 || ws_says(w, k < 4 ? "app is gone" : "page was left")), "%d: '%s'", k, w ? w : "");
+    }
+    for (int k = 0; k < 2; k++) {                          /* control gone and back within a pass: waiting, on the air */
+        ws_ready(); in_ctl[1] = true;
+        CHECK(ws_ctl(1, 2, 0, 2, 10, 0) == 0, "on"); ws_pass(k ? 30000 : 500);
+        Pmr171WsprTx_LinkGone(0); ws_pass(20); CHECK(Pmr171WsprTx_Sending(), "the other port's is no reason");
+        Pmr171WsprTx_LinkGone(1); ws_pass(20);
+        CHECK(!Pmr171WsprTx_Sending() && ts.txrx_mode == TRX_MODE_RX && Pmr171WsprTx_Ended(&w) && ws_says(w, "app is gone"), "%d: '%s'", k, w ? w : "");
+        ws_ready(); CHECK(Pmr171WsprTx_Every(10) == NULL, "on"); Pmr171WsprTx_LinkGone(0); Pmr171WsprTx_LinkGone(1); ws_pass(20);
+        CHECK(Pmr171WsprTx_Sending(), "a hand's goes on");
+    }
+    for (int k = 0; k < 3; k++) {                          /* an app's with the page closed; open; a hand's */
+        ws_ready(); in_ctl[1] = true; ws_page = k != 0;
+        CHECK(k < 2 ? ws_ctl(1, 1, 2, 2, 10, 0) == 0 : Pmr171WsprTx_Every(2) == NULL, "on");
+        const int n0 = ws_notes;
+        const uint32_t r0 = requests;
+        ws_pass(900000u);
+        const int n = ws_notes - n0, sent = (int)(requests - r0);
+        CHECK(sent >= 2 && (k ? n == 0 : n >= sent - 1 && n <= sent + 1 && ws_says(ws_note, "PTT stops it")), "%d: said %d times for %d", k, n, sent);
+        Pmr171WsprTx_Every(0); ws_pass(20);
+    }
+    ws_page = true;
+}
+
 static void test_wspr_send(void)
 {
+    ws_clock();
     static uint8_t mem[256u * 1024u] __attribute__((aligned(32)));
     static struct wspr_rx rx;
     struct pmr171_wsprtx_view v;
@@ -259,6 +398,15 @@ static void test_wspr_send(void)
         CHECK(v.air_hz >= 1410 && v.air_hz <= 1590 && v.dbm == 30 && !strcmp(v.by, lsb ? "by the meter" : "1W") && v.last_dw == 10 && v.last_swr == 125,
               "the next one: %d dBm, %s", v.dbm, v.by);
     }
+    /* review-wspr-send-2 L6: the message itself has the watts the band gives, not the row's */
+    ws_ready(); ws_most = 5; swrm.fwd_pwr = 0.5f;
+    CHECK(Pmr171WsprTx_Next() == NULL, "taken");
+    ws_pass(125000);
+    arena_init(&a, mem, sizeof mem);
+    wspr_rx_open(&rx, &a);
+    CHECK(wspr_rx_feed(&rx, ws_air, sizeof ws_air / sizeof ws_air[0], 0) == WSPR_EV_FULL, "a slot");
+    { const int n = wspr_rx_decode(&rx, h, 4); CHECK(n == 1 && h[0].dbm == 27, "0.5 W of 1 goes out as 27 dBm: %d, %d dBm", n, n ? h[0].dbm : -1); }
+    wspr_rx_close(&rx);
     /* the watts in force, not the row's: held under it, and by the radio's meter only where none were read */
     ws_ready(); ws_most = 7; Pmr171WsprTx_View(&v); CHECK(v.dbm == 27 && !strcmp(v.by, "0.7W") && v.row_dw == 10 && v.dw == 7, "0.7 W of 1: %d dBm, %s", v.dbm, v.by);
     /* the last one read a quarter over the row: the next doesn't start, until the row changes */
@@ -341,6 +489,9 @@ static void test_wspr_send(void)
         CHECK(requests == r0 && !Pmr171WsprTx_Sending(), "%s: stays off", what[i]);
     }
     ws_link();
+    ws_hot();
+    ws_band();
+    ws_app();
     /* a stop asked for before a start isn't that start's; the page's own schedule outlives every link */
     ws_ready(); Pmr171WsprTx_Stop();
     CHECK(Pmr171WsprTx_Every(10) == NULL, "on"); in_ctl[0] = in_ctl[1] = true; ws_pass(100); in_ctl[0] = in_ctl[1] = false; ws_pass(100);

@@ -368,6 +368,7 @@ void Pmr171Oproto_SendError(int port, uint8_t code, uint8_t type, uint8_t seq)
 static uint8_t tune_seq[OP_PORTS];
 static bool    tune_asked[OP_PORTS];   /* its tune was asked for by TUNER_CTL, not by a key press: a refusal is answered */
 static int8_t  key_port;               /* the port the last KEY came from */
+int Pmr171Oproto_KeyPort(void) { return key_port; }
 /* b11-fix: that port, whose long press of TUNE is about to start a tune: its refusal is the screen's alone */
 int Pmr171Oproto_KeyTunes(void)
 {
@@ -720,6 +721,7 @@ static bool key_in(uint8_t key, uint32_t press_ms, bool hold, uint32_t now)
         }
         run(tx);
         if (was == OPA_CONTROL && P->ctl.access == OPA_LISTEN) {
+            Pmr171WsprTx_LinkGone(i);
             notice = true;
             notice_ms = now;
             notice_port = P;
@@ -1450,6 +1452,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         P->chan_pg.active = 0;                 /* the last session's CHAN_READ ends, no CHAN_END */
         P->ft8_on = false;
         Pmr171Sstv_SessionEnd((int)(P - ports));   /* the last session's armed picture goes */
+        Pmr171WsprTx_LinkGone((int)(P - ports));   /* and its WSPR beacon */
         Pmr171LinkDiag_Clear();             /* encoder-first: the dial counters start over */
         link_keys_hello(P, P->ctl.access == OPA_CONTROL);   /* its own held key only */
         Pmr171Menu_PushReset();
@@ -1480,11 +1483,14 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         if (P == &ports[0])                 /* bye-simple: the claim ends; what's queued behind goes through the gate */
             usbq_bye(&opq, &opq_io);
         Pmr171Sstv_SessionEnd((int)(P - ports));
+        Pmr171WsprTx_LinkGone((int)(P - ports));
         streams_off();
         ctl_msg(l, seq, m, now);
         break;
     case OP_CONTROL:
         ctl_msg(l, seq, m, now);
+        if (P->ctl.access != OPA_CONTROL)
+            Pmr171WsprTx_LinkGone((int)(P - ports));   /* given back, though it may ask again in this pass */
         if (P->ctl.access == OPA_CONTROL) {
             ft8_push_state();
             tuner_push_here();
@@ -2112,6 +2118,7 @@ static void port_closed(struct op_port *p, uint32_t count)
     p->settings_on = false;
     p->ft8_on = false;
     Pmr171Sstv_SessionEnd((int)(p - ports));   /* an armed picture goes with its session */
+    Pmr171WsprTx_LinkGone((int)(p - ports));
     kiss_port_close(&kp[p - ports]);       /* no KISS out until it sends KISS again */
     Pmr171Aprs_KissClosed((int)(p - ports));   /* its queued KISS frame dropped, its KISS send ended */
     if (set_port == p) {
