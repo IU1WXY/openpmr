@@ -1708,9 +1708,9 @@ static void ui_scene(const char* s)
     }
     else if (!strncmp(s, "watt", 4))
     {   /* watts-screen: the Power panel in watts. wattpa: 5 W. wattlow: turned down from 0.7 to 0.5 W, with the line under the
-         * protections' limits. wattmax: 20 W asked on a band that gives 15. wattmain: the main screen at 5 W: "PA 5W" just
-         * fits beside a 3.2k filter and "AGC-S". wattnear: the dial then goes over 20 m's upper edge, and the longer words
-         * take the AGC word's place. wattnearp: the panel there. wattstep: a band
+         * protections' limits. wattmax: 20 W asked on a band that gives 15. wattmain: the main screen at 5 W: beside a 3.2k
+         * filter there is no room for "AGC-S" and the power, and the power stays. wattnear: the dial then goes over 20 m's
+         * upper edge, and the words with it, "about" shortened to "~" for the room. wattnearp: the panel there. wattstep: a band
          * with no table, its row entered: the longest words, in the edit marks */
         extern int sim_power_steps, sim_watts;
         extern uint16_t sim_most_dw;
@@ -1730,7 +1730,7 @@ static void ui_scene(const char* s)
         const size_t top = rec_len;
         Pmr171MainView_Refresh();       /* as UiDriver_DisplayPowerLevel, which a power set on the radio calls: only that and a few others draw the strip */
         steps(50);
-        if (!panel && (!printed(top, "PA 5W") || !printed(top, "AGC-S"))) { fprintf(stderr, "%s: the top line lacks the power or the AGC word\n", s); host_exit(2); }
+        if (!panel && (!printed(top, "PA 5W") || printed(top, "AGC-S"))) { side_texts(top); fprintf(stderr, "%s: the top line has no power, or the AGC word\n", s); host_exit(2); }
         if (near)
         {
             const size_t over = rec_len;
@@ -1738,7 +1738,7 @@ static void ui_scene(const char* s)
             steps(50);
             Pmr171MainView_TunerIcon();         /* as the end of each Pmr171Tuner_Tick, which stops early here: no tuner on this board row */
             steps(50);
-            if (!printed(over, "PA about 5W") || printed(over, "AGC-S")) { fprintf(stderr, "%s: the dial over the edge, and the top line not drawn again\n", s); host_exit(2); }
+            if (!printed(over, "PA ~5W") || printed(over, "AGC-S")) { side_texts(over); fprintf(stderr, "%s: the dial over the edge, and the top line not drawn again\n", s); host_exit(2); }
         }
         if (panel) Pmr171UiKeys_Event(false, KEY_PA);
         steps(50);
