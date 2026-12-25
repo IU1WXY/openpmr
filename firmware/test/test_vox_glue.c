@@ -16,6 +16,7 @@
 #ifndef PMR171_RX_ONLY
 static void Pmr171WsprTx_Stop(void) { }   /* its own tests: test_pttstop_glue.c, test_fdvtail.c */
 #endif
+#include TX_SOURCE_H                /* uhsdr_board.h: TX_SOURCE_NOW */
 #include GLUE_SRC
 #define Pmr171PttStop_ProgramOff() ((void)0)   /* a carrier's end by the app's PTT off: test_tuneoff */
 #pragma GCC diagnostic push
@@ -348,7 +349,10 @@ static void t_review2(void)
         { TX_AUDIO_DIG, DEMOD_DIGI, DigitalMode_BPSK, true, 0 }, { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_BPSK, false, 1 },   /* PSK picked, then USB */
         { TX_AUDIO_DIGIQ, DEMOD_USB, 0, false, 1 }, { TX_AUDIO_DIGIQ, DEMOD_CW, 0, false, 0 },
         { TX_AUDIO_DIGIQ, DEMOD_DIGI, DigitalMode_BPSK, true, 0 }, { TX_AUDIO_DIGIQ, DEMOD_DIGI, DigitalMode_RTTY, true, 1 },
-        { TX_AUDIO_MIC, DEMOD_USB, 0, false, 0 }, { TX_AUDIO_LINEIN_L, DEMOD_USB, 0, false, 0 } };
+        { TX_AUDIO_MIC, DEMOD_USB, 0, false, 0 }, { TX_AUDIO_LINEIN_L, DEMOD_USB, 0, false, 0 },
+        { TX_AUDIO_MIC, DEMOD_DIGI, 0, false, 1 },   /* digi-usb: the computer's sound stands in for the mic, in plain DIGI only */
+        { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_FreeDV, true, 0 }, { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_RTTY, true, 0 },
+        { TX_AUDIO_LINEIN_L, DEMOD_DIGI, 0, false, 0 }, { TX_AUDIO_LINEIN_R, DEMOD_DIGI, 0, false, 0 } };
     for (unsigned i = 0; i < sizeof md / sizeof md[0]; i++) {
         ts.tx_audio_source = md[i].src; ts.dmod_mode = md[i].dmod; ts.digital_mode = md[i].dig; ts.dvmode = md[i].dv;
         loud(50);
@@ -357,6 +361,56 @@ static void t_review2(void)
     }
     ts.tx_audio_source = TX_AUDIO_DIG; ts.dmod_mode = DEMOD_USB; ts.digital_mode = 0; ts.dvmode = false;
     quiet();
+}
+
+/* digi-usb: plain DIGI with the mic picked is on the computer's sound: the USB buffer, VOX's wait for quiet, the note after silence */
+static void t_digi(void)
+{
+    static const struct { uint8_t src, dmod, dig; bool dv, taken; } md[] = {
+        { TX_AUDIO_MIC, DEMOD_DIGI, 0, false, true }, { TX_AUDIO_DIG, DEMOD_DIGI, 0, false, true }, { TX_AUDIO_DIGIQ, DEMOD_DIGI, 0, false, true },
+        { TX_AUDIO_LINEIN_L, DEMOD_DIGI, 0, false, false }, { TX_AUDIO_LINEIN_R, DEMOD_DIGI, 0, false, false },
+        { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_FreeDV, true, false }, { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_RTTY, true, false },
+        { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_BPSK, true, false }, { TX_AUDIO_MIC, DEMOD_USB, 0, false, false },
+        { TX_AUDIO_MIC, DEMOD_FM, 0, false, false }, { TX_AUDIO_MIC, DEMOD_CW, 0, false, false } };
+    pmr171_vox_en = 0;
+    for (unsigned i = 0; i < sizeof md / sizeof md[0]; i++) {
+        ts.tx_audio_source = md[i].src; ts.dmod_mode = md[i].dmod; ts.digital_mode = md[i].dig; ts.dvmode = md[i].dv;
+        amp = 32000; rx(); loop(5, 10);
+        const uint16_t head = out_buffer_head;
+        loop(5, 10);
+        CHECK(out_buffer_head == head, "case %u: sound taken in receive", i);
+        notes = 0; tx(); loop(3, 10);
+        CHECK((out_buffer_head != head) == md[i].taken, "case %u: the computer's sound %staken", i, md[i].taken ? "not " : "");
+        loop(50, 10); rx(); loop(5, 0);
+        CHECK(notes == 0, "case %u: a note after an over with sound (%s)", i, last_note);
+        for (int up = 0; up < 2; up++) {   /* no program playing, then no computer at all */
+            if (up) usb_unplug();
+            notes = 0; tx(); loop(100, 0);
+            CHECK(notes == 0, "case %u: told while keyed", i);
+            rx(); loop(5, 0);
+            const bool say = md[i].taken && md[i].src != TX_AUDIO_DIGIQ;
+            CHECK(notes == say && (!say || !strcmp(last_note, "DIGI sends the PC's sound\nNo sound came over USB")), "case %u: a silent over, %d notes (%s)", i, notes, last_note);
+            loop(100, 0);
+            CHECK(notes == say, "case %u: told again", i);
+            notes = 0; ts.tune = true; tx(); loop(100, 0); ts.tune = false; rx(); loop(5, 0);
+            CHECK(notes == 0, "case %u: a note after TUNE", i);
+            tx(); loop(5, 0); rx(); loop(5, 0);
+            CHECK(notes == 0, "case %u: a note after a tap of PTT", i);
+        }
+        usb_plug();
+        CHECK(ts.tx_audio_source == md[i].src, "the user's source was changed");
+    }
+    /* VOX on, the mic picked, the computer already playing: DIGI picked keys nothing before 3 s of quiet */
+    ts.tx_audio_source = TX_AUDIO_MIC; ts.dmod_mode = DEMOD_USB; ts.digital_mode = 0; ts.dvmode = false;
+    pmr171_vox_en = 1; m_keyed = m_vox = 0; boot(); quiet(); notes = 0; loud(200);
+    CHECK(asked() == 0 && notes == 0, "the mic in USB: VOX quiet");
+    ts.dmod_mode = DEMOD_DIGI; loud(500);
+    CHECK(asked() == 0 && Pmr171Vox_Locked() && notes == 1, "into DIGI with the computer playing: never keys, told once (%d)", notes);
+    quiet(); loud(20);
+    CHECK(asked() == 1 && on_air(), "3 s of quiet, then sound: keys");
+    quiet(); ts.dmod_mode = DEMOD_USB; loud(200);
+    CHECK(asked() == 0, "out of DIGI: the mic again, no VOX");
+    quiet(); ts.tx_audio_source = TX_AUDIO_DIG; quiet();
 }
 
 /* review-353-3, on the whole glue and the packets */
@@ -635,6 +689,7 @@ int main(void)
     CHECK(requests == 5 && ts.txrx_mode == TRX_MODE_TX, "VOX turned on while audio plays: keys, as before (%d)", requests);
     amp = 0; loop(100, 10);
     t_usb_level();
+    t_digi();
     t_reset();
     t_usb_gone();
     t_review2();

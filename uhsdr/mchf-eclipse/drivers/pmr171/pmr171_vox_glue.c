@@ -77,7 +77,7 @@ static bool pc_sound_sent(void)
 {
     if (ts.tx_audio_source == TX_AUDIO_DIGIQ)
         return ts.dmod_mode != DEMOD_CW && !is_demod_psk();
-    if (ts.tx_audio_source != TX_AUDIO_DIG || ts.cw_text_entry)   /* the latter: a keyer macro being recorded sends CW */
+    if (TX_SOURCE_NOW != TX_AUDIO_DIG || ts.cw_text_entry)   /* the latter: a keyer macro being recorded sends CW */
         return false;
 #ifdef USE_FREEDV
     if (ts.dvmode && ts.digital_mode == DigitalMode_FreeDV)
@@ -115,6 +115,23 @@ static void lock_note(const struct vox_in *in, bool pc_source)
                                                   : "VOX locked\nSet VOX off, then on")
                                     : "VOX waits for 3 s of quiet\nOr set VOX off, then on";
     }
+}
+
+/* digi-usb: plain DIGI sends the computer's sound, never the microphone. An over there with no packet from the computer
+ * (none attached, or no program playing) sent silence: told after it, as the message line waits for receive. */
+static void digi_note(uint32_t ms, uint32_t packets)
+{
+    static bool over;
+    static uint32_t from_ms, from_packets;
+    const bool on = ts.txrx_mode == TRX_MODE_TX && !ts.tune && ts.dmod_mode == DEMOD_DIGI && !ts.dvmode
+                    && TX_SOURCE_NOW == TX_AUDIO_DIG;
+    if (on && !over) {
+        from_ms = ms;
+        from_packets = packets;
+    } else if (over && ts.txrx_mode != TRX_MODE_TX && packets == from_packets && ms - from_ms >= 300u) {
+        note = "DIGI sends the PC's sound\nNo sound came over USB";
+    }
+    over = on;
 }
 
 const char *Pmr171Vox_Note(void)
@@ -179,7 +196,8 @@ void Pmr171Vox_Tick(void)
         break;
     }
     lock_mark();
-    lock_note(&in, ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ);
+    lock_note(&in, TX_SOURCE_NOW == TX_AUDIO_DIG || TX_SOURCE_NOW == TX_AUDIO_DIGIQ);
+    digi_note(in.ms, n);
 }
 
 int Pmr171Vox_Holding(void)
