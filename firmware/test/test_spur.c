@@ -72,7 +72,7 @@ static int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171Hop_TxRefuse(void) { return 0; }
 static int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; return 0; }
 #define PMR171_CRYPT_NO_DIGI "Crypt: no digi"
-enum { PMR171_HELD_IMAGE = 2 };
+enum { PMR171_HELD_IMAGE = 2, PMR171_HELD_BUSY = 3 };
 static int Pmr171Fault_TxHeld(void) { return 0; }
 static int Pmr171ChanUi_TxOff(void) { return 0; }
 static int Pmr171ChanUi_KeyUpWait(void) { return 0; }

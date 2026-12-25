@@ -1840,6 +1840,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         const txp_result_t txp = Pmr171TxPolicy_KeyUp(tune_new, ts.dmod_mode); // sets pmr171_tx_pa from the row
         const uint8_t why_uhsdr = why; // cat-modes: UHSDR's own refusal (frequency, TX disable): first match wins
         bool why_policy = false;       // except over the policy's and the protection's reason, as TX lock's
+        int fault_held = 0;
         int txpr = TXPR_OK; // the protection is asked as before: not after the bound or an unknown mode
         if (txp == TXP_REFUSED_HW_BOUND || txp == TXP_REFUSED_BAD_MODE
                 || (txpr = Pmr171TxProtect_KeyUp()) != 0 || txp != TXP_OK)
@@ -1853,14 +1854,14 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tx_ok = false;
             why = TXR_PRACTICE;
         }
-        else if (Pmr171Fault_TxHeld()) // boot-rescue: the rescue started the radio by itself: no TX until this start has finished; join-6: or the image isn't whole
+        else if ((fault_held = Pmr171Fault_TxHeld()) != 0) // boot-rescue: the rescue started the radio by itself: no TX until this start has finished; join-6: or the image isn't whole
         {
             tx_ok = false;
             ts.ptt_req = false; // no key held from before keys when the hold ends
 #ifdef PMR171_CAT
             CatDriver_DropPtt();
 #endif
-            why = Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE ? TXR_IMAGE_CUT : TXR_RESCUE_START;
+            why = fault_held == PMR171_HELD_IMAGE ? TXR_IMAGE_CUT : fault_held == PMR171_HELD_BUSY ? TXR_BUSY : TXR_RESCUE_START;
         }
         else if (Pmr171ChanUi_TxOff()) // chan-txoff: the channel in use has its TX row off (the channel programmer)
         {

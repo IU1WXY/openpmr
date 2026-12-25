@@ -16,6 +16,7 @@
 #include "pmr171_power_glue.h"          /* pmr171_diag.rcc_rsr: Pmr171Power_HoldEarly's copy of RCC_RSR */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_rxlines_glue.h"
+#include "pmr171_imgsum_glue.h"
 
 #define FAULT_WORDS ((volatile uint32_t *)KEEPRAM_FAULT)   /* keepram.h: every such word */
 #define FAULT_MAGIC 0x464C5431u
@@ -204,6 +205,7 @@ void Pmr171Fault_StartsClear(void)
 
 void Pmr171Fault_LoopRan(uint32_t ms)
 {
+    Pmr171ImgSum_Step();                   /* the image's sum, a part a pass */
     if (loop_seen == 0)
     {
         loop_from = ms;
@@ -219,7 +221,14 @@ void Pmr171Fault_LoopRan(uint32_t ms)
 
 int Pmr171Fault_TxHeld(void)
 {
-    return image_cut ? PMR171_HELD_IMAGE : tx_held ? PMR171_HELD_RESCUE : 0;
+    /* the sum's rest is read here, before anything switches, when a key-up comes in the first moments of the main loop */
+    const int s = image_cut ? PMR171_SUM_WRONG : Pmr171ImgSum_Finish();
+    return s == PMR171_SUM_WRONG ? PMR171_HELD_IMAGE : tx_held ? PMR171_HELD_RESCUE : s != 0 ? PMR171_HELD_BUSY : 0;
+}
+
+int Pmr171Fault_TxHeldShown(void)
+{
+    return image_cut || Pmr171ImgSum_Wrong() ? PMR171_HELD_IMAGE : tx_held ? PMR171_HELD_RESCUE : 0;
 }
 
 uint32_t Pmr171Fault_LastEnd(void)

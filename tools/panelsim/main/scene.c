@@ -48,6 +48,7 @@ uint8_t sim_link_bits[2];   /* port 0 USB, 1 Bluetooth: 1 a session, 2 in contro
 uint32_t sim_utc_ms = 12u * 3600000u + 34u * 60000u + 7500u;   /* 12:34:07.5, an even slot */
 
 int Pmr171Fault_TxHeld(void) { return 0; }   /* no rescue in the simulator */
+int Pmr171Fault_TxHeldShown(void) { return 0; }
 int Pmr171Fault_AudioEnd(void) { return 0; }   /* audio-comes-back: ts.sysclock runs with the steps, so never asked for */
 int Pmr171Fault_AudioMayRestart(void) { return 0; }
 void Pmr171Fault_AudioRestart(void) { abort(); }

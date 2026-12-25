@@ -30,6 +30,7 @@ def closed_tool(tmp, name, value):
     os.mkdir(d)
     shutil.copy(TOOL, d)
     shutil.copy(os.path.join(HERE, "test-images.txt"), d)
+    shutil.copy(os.path.join(HERE, "image_sum.py"), d)
     if value is not None:
         with open(os.path.join(HERE, "check-pmr171-layout.sh"), encoding="utf-8") as f:
             text, n = re.subn(r"(?m)^PAST_9=[01]$", "PAST_9=" + value, f.read())

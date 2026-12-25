@@ -15,6 +15,12 @@
 static volatile uint32_t *image_end_word;   /* the linker script's pmr171_image_end, in a page of its own */
 #define IMAGE_END_WORD image_end_word[0]
 #include FAULT_SRC
+static unsigned sum_steps, sum_finishes;     /* the image's sum (pmr171_imgsum_glue.c, test_imgsum's): asked how often */
+static int sum_wrong, sum_known;
+void Pmr171ImgSum_Step(void) { sum_steps++; }
+static int sum_busy;                         /* bank 2 writing: Finish can't tell */
+int Pmr171ImgSum_Finish(void) { sum_finishes++; if (sum_busy) return PMR171_SUM_BUSY; sum_known = 1; return sum_wrong; }
+int Pmr171ImgSum_Wrong(void) { return sum_known && sum_wrong; }
 
 stub_iwdg_t stub_iwdg;
 uint32_t stub_ipsr;
@@ -592,6 +598,29 @@ static void t_image_cut(void)
     CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == 0);
 }
 
+/* image-sum: a wrong sum over the whole image, the last word standing: the same hold; the start goes on, and a restart asks
+ * again. A key-up reads the sum's rest first; the screen shows what is known and reads nothing */
+static void t_image_sum(void)
+{
+    words_clear(0);
+    sum_wrong = sum_known = 0; sum_steps = sum_finishes = 0;
+    CHECK(next_start(POWER) == 0 && sum_steps == 0u && sum_finishes == 0u);    /* nothing of it in the start-up */
+    Pmr171Fault_LoopRan(4000u); Pmr171Fault_LoopRan(4001u);
+    CHECK(sum_steps == 2u && Pmr171Fault_TxHeldShown() == 0 && sum_finishes == 0u);
+    CHECK(Pmr171Fault_TxHeld() == 0 && sum_finishes == 1u);
+    sum_wrong = 1; sum_known = 0;
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_TxHeldShown() == 0);           /* not known yet: nothing said */
+    CHECK(Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE && Pmr171Fault_TxHeldShown() == PMR171_HELD_IMAGE);
+    Pmr171Fault_LoopRan(4000u); Pmr171Fault_LoopRan(4000u + SC_RUN_MS); Pmr171Fault_LoopRan(4001u + SC_RUN_MS);
+    CHECK(Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE && starts() == 0u);        /* a finished start doesn't end it, and is one */
+    sum_wrong = sum_known = 0; sum_busy = 1;                                   /* not known, and not to be read now: busy, for this key-up */
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_TxHeld() == PMR171_HELD_BUSY && Pmr171Fault_TxHeldShown() == 0);
+    image_end_word[0] = 0xFFFFFFFFu; CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE);   /* known bad: said */
+    image_end_word[0] = PMR171_IMAGE_LAST; sum_busy = 0; CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == 0);
+    image_end_word[0] = 0xFFFFFFFFu; CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeldShown() == PMR171_HELD_IMAGE);
+    image_end_word[0] = PMR171_IMAGE_LAST; CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == 0);
+}
+
 /* join-7: the last word can't be read (its write was cut by the power): a read of its page faults. With BFHFNMIGN set the
  * load goes on, with a value that isn't the mark; without, the radio restarts, here a jump out */
 static unsigned bad_reads;
@@ -739,10 +768,10 @@ int main(void)
     t_keyed_until_run();
     t_tx_mark();
     t_keyed_marks();
-    t_start_count(); t_image_cut(); t_image_unreadable();
+    t_start_count(); t_image_cut(); t_image_sum(); t_image_unreadable();
     t_late_crash();
     t_start_finished();
     t_audio_restart();
-    printf("fault: %s\n", fails ? "FAILED" : "22/22 tests passed");
+    printf("fault: %s\n", fails ? "FAILED" : "23/23 tests passed");
     return fails ? 1 : 0;
 }

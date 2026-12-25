@@ -61,7 +61,7 @@ if [ $# -eq 0 ] && [ -f "$T/plain.bin" ]; then
     o=$($f plain 2>&1 < /dev/null); ! grep -qF "$NO" <<<"$o"; ck $? "$f refuses an image that has it"
   done
   # a list that is missing or empty refuses everything, it doesn't let everything through
-  mkdir -p "$T/t"; cp "$ROOT/tools/not-test-image.sh" "$ROOT/tools/make-update.py" "$T/t/"
+  mkdir -p "$T/t"; cp "$ROOT/tools/not-test-image.sh" "$ROOT/tools/make-update.py" "$ROOT/tools/image_sum.py" "$T/t/"
   for l in none empty; do
     [ $l = none ] || echo '# nothing' > "$T/t/test-images.txt"
     ! "$T/t/not-test-image.sh" "$T/plain.bin" 2>/dev/null; ck $? "$l list: the release scripts' check passes"

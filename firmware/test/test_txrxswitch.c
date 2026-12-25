@@ -169,7 +169,7 @@ static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (vo
 #endif
 static int Pmr171TxProtect_KeyUp(void) { return 0; }
 static uint8_t pmr171_cw_practice;
-enum { PMR171_HELD_IMAGE = 2 };
+enum { PMR171_HELD_IMAGE = 2, PMR171_HELD_BUSY = 3 };
 static int Pmr171Fault_TxHeld(void) { return 0; }
 static int Pmr171ChanUi_TxOff(void) { return 0; }
 static int Pmr171TxCarrier_Faulted(void) { return 0; }

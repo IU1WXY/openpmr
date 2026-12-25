@@ -24,6 +24,7 @@ SECTIONS
 	{
 	    PROVIDE(_linker_isr_loc = .);
 		KEEP(*(.isr_vector))
+		KEEP(*(.pmr171_imgsum))   /* the image's sum (pmr171_imgsum_glue.c), right after the vectors */
 		KEEP(*(.pmr171_layout))
 		*(.text*)
 		
@@ -94,6 +95,12 @@ SECTIONS
 	   not the location counter, which after .bank2_ro points past the end of sector 8.
 	   tools/check-pmr171-layout.sh check 6 checks it. */
 	_sidata = LOADADDR(.data);
+
+	/* The image's two pieces for its sum (pmr171_imgsum_glue.c), bank 2's ending at _ebank2: tools/image_sum.py refuses
+	   an ELF that loads anything else. */
+	_sbank1 = ADDR(.text);
+	_ebank1 = LOADADDR(.data) + SIZEOF(.data);
+	_sbank2 = ADDR(.bank2_ro);
 
 
 
