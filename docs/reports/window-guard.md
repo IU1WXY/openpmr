@@ -8,15 +8,15 @@ Branch `window-guard`. Tested on a computer only: no radio, no firmware build ye
 | Signal | Against CW's drive |
 |---|---|
 | CW, FM | 1.0, 0.875 (the table that was there) |
-| TUNE | 1.037 to 1.053 |
+| TUNE in USB and LSB; CW; FM; RTTY | 1.037 to 1.053; 1.0; 0.875; 1.109 |
 | RTTY | 1.109 |
 | FT8, FT4, JS8, WSPR, compressor 2 or more | 1.0 to 1.037 from 600 to 2550 Hz |
-| The same, compressor OFF or our own on | 0.48 to 0.57 |
+| The same but WSPR, compressor OFF or our own on | 0.48 to 0.57 |
 | Olivia and SSTV, compressor OFF | up to 0.62 |
 
 2. **SSTV** counts from the moment it is armed, before the key-up works its drive out (`Pmr171Sstv_Armed`).
 3. **A power call while keyed** leaves the guard on. Every supply read judges the drive in use, whatever put it there. One low read after the lift brings the edge back to the unkey.
-4. **17 m lets go over 13.6 V**, 12 m over 13.8 V. The lift is 2 % of drive for each supply read (80 ms), 1 dB of power or less by the bench table. Step 9 takes about 0.5 s, step 10 about 1 s. The SWR trip counts from 0.25 W forward by the radio's own meter, and the edge is 0.30 to 0.35 W by the bench table. At a high SWR it needs about 0.16 s, two steps of the lift.
+4. **17 m lets go over 13.6 V**, 12 m over 13.8 V. The lift is 2 % of drive for each supply read (80 ms), 1 dB of power or less by the bench table. Step 9 takes about 0.5 s, step 10 about 1 s. The watt protection reads every step. The SWR trip doesn't: its time starts at 0.25 W on the stock's scale, about 1.6 W shown at a trim of 100 (1.1 to 2.7 W at trims 140 to 60), and the edge is 0.30 to 0.35 W. Under that only its count of 25 results in a row works, as in any key-up at that power. From there up a high SWR trips it in about 0.16 s, two steps of the lift.
 5. **Tests**: the keyed power calls through the radio's own `RadioManagement_SetPowerLevel`, the supply read through `Pmr171Meters_Tick` to `RadioManagement_WindowDrive`, and from there to the drive.
 6. **Pages**: known issues, changelog and manual name what isn't covered.
 7. **WSPR beacon**: at the edge from key-up to unkey, never lifted. The page, the screen and the message come from one figure: 0.4 W on 17 m and 0.3 W on 12 m for 0.5, 1 and 2 W. A duty cap that is still over the edge no longer makes a beacon wait, since it cuts nothing.
@@ -39,7 +39,10 @@ Each run in a scratch copy of a6b578310, and each caught by a test that ran and 
 - `test_cwstop` did not build on `batch-12c` itself (625343c0f): `Pmr171WsprTx_Stop` had no stand-in there. One line added.
 
 ## Not mended, for the next review
-- With the TX compressor OFF, or our own on, a WSPR beacon outside the windows goes out at about half the drive its message is worked out from, on every band, so the message gives too much power. By reading `pmr171_wspr_glue.c`, nothing in it looks at the compressor. Inside a window the figure is the edge's most, right within 1.1 dB of drive.
+- With the TX compressor OFF, or our own on, FT8, FT4, JS8, Olivia and SSTV still go out at about half the drive, far under the watts the screen shows. A WSPR beacon no longer does (window-guard-3).
+- TUNE in PSK holds one level, 0.979, and has no guard. TUNE in AM is judged at 1.037 as before; read without AM's own map it swings from 0.003 to 0.90, so its level is not settled.
+- The note "WSPR beacon in N s" isn't shown when an earlier one was shown, that beacon was stopped or was a single one, and the next starts with 10 s or less to go: `said` in `due_note()` isn't cleared (found by the new test, not mended).
+- `test_drivewin` and `test_pwrfloor_glue` pass with every keyed call allowed to raise, and with `SendCut` without its window part (review part 2, E).
 - With the compressor OFF the guard takes steps 15 to 22 on 17 m. At 1500 Hz only 16 to 21 are inside: the least and most cover every TX filter and tone.
 - FT8 tones under 300 Hz are not judged well: the filter leaves little of them and the level wasn't settled.
 - If the supply can't be read any more after a lift, nothing brings the edge back.
