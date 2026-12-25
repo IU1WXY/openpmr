@@ -8,6 +8,7 @@
 #include "pmr171_expander_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "pmr171_meters_glue.h"
+#include "pmr171_rfpath_glue.h"      /* pmr171_board */
 #include "pmr171_amlin_glue.h"
 
 /* two maps: the main loop makes the idle one, then one byte store makes it live. All 0 before the first: no output */
