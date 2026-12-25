@@ -63,7 +63,7 @@ It restarts itself for this again only once the audio has run for 10 minutes wit
 | TX off: filter board unknown, no filter for this freq, filter mismatch, low-pass mismatch, band filter not set | The radio's band filters don't match what the frequency needs. |
 | TX off: DMR TX not traced yet | DMR transmit isn't built. |
 | TX off: receive-only firmware | This build can't transmit. |
-| TX off: firmware not complete | Part of the firmware is missing or wrong: writing it from a USB stick stopped too early, or the file itself was cut short. Receive still works. Download the file again and write it again, by stick or by cable ([chapter 2](02-install-update-back.md)). |
+| TX off: firmware not complete | Part of the firmware is missing or wrong: writing it from a USB stick stopped too early, or the file itself was cut short. Receive still works. Switch the radio off and on first. If it says so again, download the file again and write it again, by stick or by cable ([chapter 2](02-install-update-back.md)). |
 | TX off: model not known | The radio's board isn't one the firmware knows. |
 | TX off: no calibration loaded | The calibration wasn't found at start-up. |
 | TX off: FM broadcast is open | The broadcast FM receiver is on. Close it. |
