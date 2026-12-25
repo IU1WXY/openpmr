@@ -124,6 +124,9 @@ __asm__(".section .bank2_text,\"ax\"\n.space 0x5ef00\n.text");
 #ifdef SECTOR12
 __attribute__((section(".s12"), used)) const unsigned in_s12[4] = { 1 };
 #endif
-#ifdef BIG
+#ifdef BIG   /* under 24 KB left in bank 1: under either floor */
+__attribute__((used)) const unsigned char big[880 * 1024] = { 1 };
+#endif
+#ifdef FLOOR   /* about 36 KB left: enough only while the image ends in sector 9 */
 __attribute__((used)) const unsigned char big[860 * 1024] = { 1 };
 #endif

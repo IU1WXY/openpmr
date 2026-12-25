@@ -841,6 +841,17 @@ const char *st_help(unsigned row, int32_t stored)
     return r->helps ? r->helps[st_clamp(row, stored) - r->lo] : r->help;
 }
 
+int st_arms_tx(unsigned row)
+{
+    switch (row) {
+    case ST_R_BEACON_ON: case ST_R_APRS_INT: case ST_R_VOX: case ST_R_VOX_LEVEL:   /* by itself, or on the PC's sound */
+    case ST_R_KISS: case ST_R_PTT_RTS: case ST_R_RS232: case ST_R_USB_CONTROL:     /* a program or a cable keys it */
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 int st_find(unsigned key)
 {
     for (unsigned i = 0; i < ST_ROWS; i++)

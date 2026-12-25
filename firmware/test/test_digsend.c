@@ -99,9 +99,9 @@ static bool CwGen_ProcessTx(float32_t *i, float32_t *q, float32_t *a, uint32_t n
 static void AudioManagement_CalcSubaudibleGenFreq(float32_t f) { (void)f; }
 static void AudioManagement_LoadToneBurstMode(void) { }
 bool Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
-bool Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);
+int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);
-bool Pmr171Aprs_TxAudio(float32_t *a, uint16_t n) { (void)a; (void)n; return false; }
+int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n) { (void)a; (void)n; return 0; }
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n) { for (uint16_t k = 0; junk_on && k < n; k++) a[k] = junk; return junk_on; }
 #define pow10f(x) powf(10.0f, (x))
 

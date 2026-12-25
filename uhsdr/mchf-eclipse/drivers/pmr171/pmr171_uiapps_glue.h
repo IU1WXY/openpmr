@@ -58,6 +58,7 @@ void Pmr171UiApps_UpdateSaving(void);   /* its save: a clear screen for the save
 void Pmr171UiApps_UpdateSaved(int ok);  /* the save's result under the notice's title, a second, then the writer */
 void Pmr171UiApps_UpdateAskSerial(void);   /* the serial update's question: the same page, its own lines */
 void Pmr171UiApps_Restore(void);
+bool Pmr171UiApps_ModelAskUp(void);     /* the board question up (owner-asks): a USB keyboard's keys are dropped */
 bool Pmr171UiApps_ResetStoreUp(void);   /* Reset store's question up: the key loop drops a link's keys */     /* the question gone: the screen under it again */
 
 #endif

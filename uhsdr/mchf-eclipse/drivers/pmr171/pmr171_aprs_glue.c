@@ -503,7 +503,7 @@ int Pmr171Aprs_KissAccess(const struct kiss_settings *s)
 }
 
 /* the TX processor's FM branch, in the audio interrupt: while a send is keyed the modulator's audio comes from here (true) */
-bool Pmr171Aprs_TxAudio(float32_t *a, uint16_t n)
+int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n)   /* 1 or 0; not bool: the TX processor has UHSDR's, this file <stdbool.h>'s */
 {
     if (!aud) return false;
     uint16_t i = 0;

@@ -66,7 +66,7 @@ uint32_t Pmr171UsbKbd_Cut(void);
 #undef PMR171_RX_ONLY
 
 /* ---- the questions ---- */
-enum { Q_NONE, Q_UPDATE, Q_RESET, Q_LINK, Q_MIC, Q_N, Q_NOTICE = Q_N };   /* the notice: the update's 5 s one, which any key cancels */
+enum { Q_NONE, Q_UPDATE, Q_RESET, Q_LINK, Q_MIC, Q_N, Q_NOTICE = Q_N, Q_BOARD };   /* the notice: the update's 5 s one, which any key cancels */
 static const char *const qn[Q_N] = { "no question", "the update", "Reset store", "an app asking for control", "the Bluetooth mic" };
 static int q_up, yes, no;
 static uint32_t q_ms;
@@ -74,6 +74,7 @@ static bool fu_up, rs_up;
 static int Pmr171Update_Up(void) { return q_up == Q_UPDATE || q_up == Q_NOTICE; }
 static int Pmr171Update_NoticeUp(void) { return q_up == Q_NOTICE; }
 static bool Pmr171UiApps_ResetStoreUp(void) { return q_up == Q_RESET; }
+static bool Pmr171UiApps_ModelAskUp(void) { return q_up == Q_BOARD; }
 static void answer(bool y) { if (y) yes++; else no++; q_up = Q_NONE; fu_up = rs_up = false; }
 static int Pmr171Update_Key(unsigned k, int l, int a)
 {
@@ -109,6 +110,7 @@ static void screens(unsigned k, bool l, int a, uint8_t row, uint8_t slot)
 {
     (void)row;
     if (q_up == Q_RESET) { answer(k == UK_LR && !l && a > 0); return; }    /* pmr171_uiapps_glue.c: a short RIGHT yes, any other key no */
+    if (q_up == Q_BOARD) { answer(k == UK_MENU || k == UK_ENC); return; }  /* the board question: MENU gives the answer picked; "no" is any other key, which moves the pick */
     got_n++; got_kbd += kbd_now || slot != 0u; got_long += l; got_k = k; got_a = a;
 }
 static void queue_poll(void)
@@ -198,6 +200,20 @@ static void questions(void)
         start(); kb.keys[0] = U_RIGHT; pass(100); ask(q); pass(50); kb.keys[0] = 0; pass(400);
         CHECK(!yes && !no && q_up == q, "%s: a keyboard's RIGHT down since before it: yes %d, no %d", qn[q], yes, no);
     }
+}
+
+/* the board question: no key of a keyboard answers it or moves its pick, ENTER and F9 (MENU) included; the radio's MENU does */
+static void board(void)
+{
+    int n = 0, did = 0;
+    for (int alt = 0; alt < 2; alt++) for (unsigned u = 4; u < 0xE0; u++, n++) {
+        start(); ask(Q_BOARD); pass(500);
+        kbd((uint8_t)u, (uint8_t)alt, 60);
+        did += yes || no || q_up != Q_BOARD || got_n;
+    }
+    CHECK(!did, "the board question: %d keyboard keys, %d reached it", n, did);
+    start(); ask(Q_BOARD); pass(500); panel(KEY_MENU, 100);
+    CHECK(yes == 1, "the board question: the radio's own MENU answers it");
 }
 
 /* the update's 5 s notice: any key of a keyboard cancels it, as any of the radio's does, once, and does nothing on the screen below */
@@ -340,6 +356,7 @@ int main(void)
     keys_init(&km_state); keys_held_init(&km_held);
     now_ms = km_last_tick = 1000;
     questions();
+    board();
     notice();
     whose();
     pulled();

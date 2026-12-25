@@ -50,6 +50,12 @@ static int key_code(uint8_t k) { return k >= OPKEY_MODE && k <= OPKEY_RIGHT ? k 
 #define oproto_link_send t_link_send
 static int stop_calls[OP_PORTS], stop_n;   /* ctl-tune: tune_owner_check's calls */
 static int Pmr171Tuner_Stop(int src) { if (src >= 0 && src < OP_PORTS) stop_calls[src]++; stop_n++; return 0; }
+static bool inited = true, tune_asked[OP_PORTS];   /* b11-fix: whose TUNE press it is, and that its refusal has no ERROR */
+static uint8_t tune_seq[OP_PORTS];
+static int8_t key_port;
+static void send_error_why(uint8_t code, uint8_t type, uint8_t seq, uint8_t why) { (void)why; send_error(code, type, seq); }
+int Pmr171Oproto_KeyTunes(void);
+void Pmr171Oproto_TuneRefused(int port, int why);
 #include GLUE_FNS
 
 static void reset(void)
@@ -78,6 +84,20 @@ int main(void)
     tune_owner_check();
     CHECK(stop_n == 2 && stop_calls[0] == 1, "control lost (asking again): its tune stopped");
     ports[0].ctl.access = OPA_LISTEN;
+    /* b11-fix (Aram, #421): a tune belongs to the port its key press came from, and only a TUNER_CTL's refusal is answered */
+    for (int p = OP_PORTS - 1; p >= 0; p--) {
+        reset();
+        ports[p].link.hello = 1;
+        tune_asked[p] = true; tune_seq[p] = 9;
+        Pmr171Oproto_TuneRefused(p, 0x0702);
+        CHECK(nsent == 1 && sent[0].port == p && sent[0].code == 7 && sent[0].about == OP_TUNER_CTL && sent[0].seq == 9, "a tune by TUNER_CTL: its refusal is answered");
+        key(p, OPKEY_MODE, OPKA_HOLD, 0, 10, 1000);
+        nsent = 0;
+        CHECK(Pmr171Oproto_KeyTunes() == p, "a key's tune is the port's the key came from");
+        Pmr171Oproto_TuneRefused(p, 0x0702);
+        CHECK(nsent == 0, "a tune by a key press: no ERROR to a request never made");
+    }
+    reset();
     const uint32_t press = keys_default_timing.debounce_ms + 100u;
     /* finding 2: a short press's KEY_DONE waits for the scan's release and the key queue */
     reset();
