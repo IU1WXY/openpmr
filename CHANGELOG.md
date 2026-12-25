@@ -71,6 +71,7 @@ Changes since test.14. Where a line does not say it was tried on the radio, no r
 
 ### The app
 
+- New on the Channels page: Channels by region. Pick where you will use the radio and tick the lists you want, or single channels: CB, walkie-talkies, marine, weather and time, ham radio and aviation, 1,492 different channels in 62 lists. What countries share is listed once. They go into empty places only, after you check the list, and your own channels stay as they are. Search by name or MHz. [All the lists and their sources](docs/world-channels.md). Tested in the demo, not on a radio.
 - A program that sets the mode and then a frequency on another band, through the app's rigctld server, keeps the mode it asked for. Before, USB then 7.150 MHz ended in LSB. Tested on a computer.
 - New tool, `tools/emulator`: runs the real firmware on a computer, with the radio's screen, keys and knob in a browser page, so you can try menus and apps without a radio. It needs Renode, and it doesn't transmit. By @IU1WXY ([#410](https://github.com/picocryptfan/openpmr/pull/410)).
 - The app's scope shows stations at their true frequency, and a click there tunes to it. Before, both were half a point low: 47 Hz with the scope 48 kHz wide. Tested on a computer.
