@@ -15,7 +15,7 @@
  *
  * The tune: firmware/tuner's engine, keyed through RadioManagement_Tune (the TX
  * policy's key-up check and txprotect, as any key-up) at the band's tune step
- * (tun_tune_step; the lowest step without data, or not in steps).  The engine asks the policy at start and before each key-up;
+ * (tune_step_at; the lowest step without data for this kind of radio, or not in steps).  The engine asks the policy at start and before each key-up;
  * a txprotect trip (the SWR trip included), PTT, a TUNE press, power up, an
  * unkey, its time or step limit and TOT end it.  While relays move, the engine's
  * clock and readings are held, so it settles after the last pulse; the glue's
@@ -566,10 +566,16 @@ static const char *save_record(void);
 
 uint8_t pmr171_low_power;   /* tuner-floor: EEPROM_PMR171_LOW_POWER, 0: the floor holds */
 
+/* tune-range: the power range every choice of a step goes by, 0xFF not read */
+static uint8_t range_now(void)
+{
+    return pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu;
+}
+
 /* fix-364: for this board's variant and power range (0xFF: not read, no floor) and a watt limit */
 static uint8_t floor_at(uint32_t hz, uint8_t watt_w)
 {
-    return tun_floor_step(tn.lay, pmr171_board.a, pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu, watt_w, hz);
+    return tun_floor_step(tn.lay, pmr171_board.a, range_now(), watt_w, hz);
 }
 
 /* fix-364: the user's Watt protection wins: no floor that goes over it, in steps, in watts or on the DOT carrier; the
@@ -616,10 +622,17 @@ static const char *raised_note(void)
     return t;
 }
 
-/* tune-power: the level of the band's tune step (tun_tune_step); not in steps (UHSDR's levels) or no data, the lowest. */
+/* tune-range: the band's tune step on this board variant and power range, 1 with none measured there: a step is never
+ * keyed on a kind of radio it was not read on */
+static uint8_t tune_step_at(uint32_t hz)
+{
+    return tun_tune_step(tn.lay, pmr171_board.a, range_now(), hz);
+}
+
+/* tune-power: the level of the band's tune step (tune_step_at); not in steps (UHSDR's levels) or no data, the lowest. */
 static uint8_t level_for(uint32_t hz)
 {
-    const uint8_t st = tun_tune_step(tn.lay, hz);
+    const uint8_t st = tune_step_at(hz);
     if (RadioManagement_PowerStepSet() == 0u || st <= 1u || st > PMR171_POWER_STEPS)
         return RadioManagement_PowerLevelMin();
     return (uint8_t)(PMR171_POWER_STEPS - st);
@@ -630,7 +643,7 @@ static uint8_t level_for(uint32_t hz)
 static char over_text[40];
 static const char *tune_over(uint32_t hz)
 {
-    const uint8_t w = RadioManagement_PowerStepSet() == 0u ? 0u : tun_tune_needs_w(tn.lay, pmr171_watt_w, hz);
+    const uint8_t w = RadioManagement_PowerStepSet() == 0u ? 0u : tun_tune_needs_w(tn.lay, pmr171_board.a, range_now(), pmr171_watt_w, hz);
     if (w == 0u)
         return NULL;
     snprintf(over_text, sizeof over_text, "Tune needs %u W: see Watt protection", (unsigned)w);
@@ -662,7 +675,7 @@ uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi)
 {
     if (!setup() || RadioManagement_PowerStepSet() == 0u || tune_over(lo) || tune_over(hi))
         return 1;
-    const uint8_t a = keyup_step(lo, tun_tune_step(tn.lay, lo)), b = keyup_step(hi, tun_tune_step(tn.lay, hi));
+    const uint8_t a = keyup_step(lo, tune_step_at(lo)), b = keyup_step(hi, tune_step_at(hi));
     return a < b ? a : b;
 }
 uint8_t Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step)
@@ -741,7 +754,7 @@ static uint8_t out_step(uint32_t hz, uint16_t *dw)
         any |= (t[s] = Pmr171EepromCal_StepDw(hz, s)) != 0u;
     uint16_t known = 0;
     const uint8_t five = any ? tun_out_step(t, PMR171_POWER_STEPS, pmr171_watt_w)
-                             : tun_out_known(tn.lay, pmr171_board.a, pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu, hz, &known);
+                             : tun_out_known(tn.lay, pmr171_board.a, range_now(), hz, &known);
     if (five == 0u) {   /* over Watt protection only if a step would do without it: no step from 8 W down is none known */
         *dw = any && tun_out_step(t, PMR171_POWER_STEPS, 0xFFu) != 0u ? TUN_OUT_DW : 0u;
         return 0;
@@ -1174,6 +1187,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .keyed = keyed,
             .key_refused = key_refused,
             .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == tune_level,
+            .step_known = tune_level != RadioManagement_PowerLevelMin(),   /* tune-range: at the lowest an unread SWR ends it */
             .tripped = (txpr_reason_t)Pmr171TxProtect_KeyUp(),
             .tot_s = pmr171_tot_timer,
             .reading = rd_new && !busy,

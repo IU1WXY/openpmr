@@ -19,7 +19,7 @@ If you meet something that isn't here, [Report a problem](../README.md#report-a-
 
 ## Tuner and keyed changes
 
-11. The radio's own tuner is off by default, and it hasn't matched an antenna on a radio yet; its relays have moved on one radio, into a 50 ohm load. Use an external tuner, and leave TUNE alone, or a band your antenna already matches.
+11. The radio's own tuner is off by default, and it hasn't matched an antenna on a radio yet; its relays have moved on one radio, into a 50 ohm load. Use an external tuner, and leave TUNE alone, or a band your antenna already matches. In test.13 and test.14 it tunes with more power than meant on a PMR-171 on power range 1 (the stock's 5 W setting): about 10 W on 20 m and 8.5 W on 17 m, by our own sums. There, use an external tuner on those two bands and don't hold TUNE. Fixed in the next build. Hold TUNE on a supply of 13.8 V or less, in any build. <!-- TX -->
 12. A tune (TUNE held) trips only over an SWR of 10, however often you repeat it: time spent at an SWR of 3 to 10 doesn't add up to a trip. The tune's own time limit and the duty budget still end it. Don't repeat TUNE into a bad load. No fix yet.
 13. Fixed in test.13: a mode change by FT-817 CAT while keyed is refused, and channel mode applies no channel settings while keyed (#311, #260, #277).
 14. Fixed in test.13: a refused tune key-up ends the tune (#233).
