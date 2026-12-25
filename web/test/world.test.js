@@ -74,7 +74,8 @@ test('every channel of every list passes the app\'s own check, and the ones out 
   assert.deepEqual(refused(p.add), []);
   assert.deepEqual(refused([{ chan: Object.assign({}, p.add[0].chan, { tx_tone: 1001 }) }]).length, 1, 'the check does refuse');
   assert.ok(p.off.length > 0 && p.off.every(r => r.rx_hz > 470000000 || r.tx_hz > 470000000));
-  assert.ok(p.add.every(x => x.chan.rx_hz <= 470000000 && x.chan.tx_hz <= 470000000));
+  const off = (r, top) => W.plan(new Set([r]), empty(5), Object.assign({}, INFO, { ranges: [[100000, top]] })).off.length;
+  assert.deepEqual([off(row('frs', 'GMRS 15R'), 465000000), off(row('sat', 'SO-50'), 200000000), off(row('sat', 'SO-50'), 470000000)], [1, 1, 0], 'either frequency alone');
 });
 
 test('a channel on the radio, or ticked in two lists, is not added again; another tone is another channel', () => {
@@ -152,7 +153,9 @@ test('ticks for an area, a type, a list and a channel, half when only some are o
   assert.match(p.count(), /^5 channels ticked\. 5 empty places needed, 95 free\.$/);
   p.tick('Walkie-talkies', true);
   assert.match(p.count(), /^35 channels ticked/);
-  p.tick('Walkie-talkies', false); p.tick('North America', true);
+  p.tick('Walkie-talkies', false);
+  assert.match(p.count(), /^0 channels ticked/);
+  p.tick('North America', true);
   assert.ok(p.box('Marine').checked && p.box('Ham 60 m').checked && !p.box('Everywhere').checked);
   await p.click('ch-world-none');
   p.all(p.$('ch-world-lists'), n => n.tagName === 'button' && n.attrs['aria-label'] === 'Show MURS, 5 channels')[0].on.click();

@@ -89,7 +89,7 @@
   function choose(a) { chosen = true; area = a; picks = W.first(a); open = new Set(); draw(); }
   // the first guess is the radio's own Region setting, until the user picks a place
   async function guess() {
-    if (chosen || !session || !session.has(O.Cap.SETTINGS)) return;
+    if (!session || !session.has(O.Cap.SETTINGS)) return;
     try {
       const a = W.areaOf((await session.request(O.T.SET_GET, { item: W.REGION }, [O.T.SETTING])).value);
       if (a >= 0 && !chosen) { choose(a); chosen = false; }
