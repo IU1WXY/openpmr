@@ -97,6 +97,12 @@ static void caps_down(void)
             ts.txrx_mode = TRX_MODE_RX;
             tick(30, 0);
             back += ts.power_level != lvl || ts.tx_power_factor != f0 || key_up() != f0;   /* the drive too, at the unkey */
+            /* a cap over the step kept beside the watts: the level never moves, the drive does, and back */
+            key(); tick(10, 0);
+            over += ts.tx_power_factor > at_step(10);
+            ts.txrx_mode = TRX_MODE_RX;
+            tick(30, 0);
+            back += ts.power_level != lvl || ts.tx_power_factor != f0;
             /* the hold on the lowest step from the start of a key-up */
             tick(30, 1); key(); tick(30, 1);
             over += ts.tx_power_factor > at_step(1);
