@@ -170,6 +170,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 The full list for test.15 is [docs/known-issues.md](docs/known-issues.md): 43 items, each with what to do and, where there is one, the pull request that fixes it. The list below is older and was checked against test.13; where the two disagree, known-issues.md is the newer.
 
 - AM from test.15: weak on 6 m and on other board variants than 2, and not heard on a receiver. Steps 1 to 5 give very little on most bands. <!-- TX -->
+- Going back to test.15 or test.14 from a later version starts every setting at its default. Your channels stay. Make a backup in the app first.
 - Going back to test.13 or older starts from your settings and key slots as they were before test.14 or later first moved them, so a TX lock set since is gone ([known issues](docs/known-issues.md), 33). <!-- TX -->
 
 - Power per step (16 Dec 2026, FM, outside meter): steps 1 to 6 gave no power on 40, 20 and 17 m, power flattens above step 20, and 17 m step 21 read 33 W falling to 20 W. test.13 raises the lowest step on some radios (known issues, 2). <!-- TX -->
