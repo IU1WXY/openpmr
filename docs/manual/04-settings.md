@@ -80,7 +80,7 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | TX lock | off, on | off; test builds start with it on |
 | TX range | filters, regional, wide open | filters |
 | Region | not set, IARU 1, 2, 3, Canada, United States | not set |
-| TX timer | off, 40-60 s | 60 s |
+| TX timer | 40-60 s, off, 2, 3, 5 or 10 min | 60 s |
 | Watt protection | 1-50 W, one limit for every band, always on; VHF and UHF stop at 6 W at most | 20 W |
 | PA temp limit | 40-70 °C | 70 |
 | Power meter scale | 50-5000 % | 100 |
