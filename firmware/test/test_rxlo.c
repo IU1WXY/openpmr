@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include "../pttpin/pttpin.h"
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
 #define __IO volatile
@@ -63,6 +64,9 @@ static bool (*pmr171_rfpath_would_switch)(uint32_t) = same_path;
 static uint32_t RadioManagement_Pmr171SignalHz(uint32_t hz, uint8_t m) { (void)m; return hz; }
 static uint8_t pmr171_step_now, pmr171_cap_now;
 static float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t s, uint8_t cap, float k) { (void)hz; (void)s; (void)cap; return k; }
+static void Pmr171AmLin_Power(void) {}         /* AM's map (test_ambench) */
+static volatile uint32_t tx_offs;             /* a refused retune's stop (freedv-tail; test_fdvtail) */
+static void RadioManagement_Request_TxOff(void) { tx_offs++; ts.tx_stop_req = true; }
 static int Pmr171Hop_DialTune(void) { return 0; }
 static void RadioManagement_SetCouplingForFrequency(uint32_t hz) { (void)hz; }
 static void RadioManagement_SetHWFiltersForFrequency(uint32_t hz) { (void)hz; }
