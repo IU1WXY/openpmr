@@ -15,6 +15,7 @@ void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's sto
 #include "pmr171_oproto_glue.h"
 #include "uhsdr_digi_buffer.h"
 #include "uiapps.h"
+#include "../keys/keys.h"
 #include CWG_SRC
 #include AGL_SRC
 
@@ -480,6 +481,60 @@ static void key_rows(void)
     }
 }
 
+/* The keys as the radio takes them: keys.c's debounce and events, A-CALL's poll once in 250 ms and its key pass every time
+ * (Pmr171UiApps_Poll). The run is started by slot 1's key and ended by a tap of it or of slot 2's, whatever the tap's length and
+ * wherever the poll falls: one key-up, never a second run. */
+static keys_state_t ks;
+static uint32_t slow_ms;
+static void radio_ms(int ms)
+{
+    struct oproto_msg a;
+    for (int i = 0; i < ms; i += 10) {
+        now_ms += 10;
+        key_pass();
+        mod_pass();
+        const keys_event_t e = keys_step(&ks, &keys_default_timing, panel, 10);
+        if (e.kind != KEYS_EV_NONE) Pmr171Acall_Ui(e.kind == KEYS_EV_SHORT ? (int)(UA_ACL_SEND + e.code - 1u) : UA_ACL_KEY, 0);
+        (void)Pmr171Acall_KeyPass(on_scr);
+        if (now_ms - slow_ms >= 250u) { slow_ms = now_ms; (void)Pmr171Acall_Poll(on_scr); }
+        (void)Pmr171CwText_Poll(now_ms, &a);
+    }
+}
+static void rate_rows(void)
+{
+    static const int held[] = { 50, 70, 100, 150, 200, 300, 2000 };
+    const int f0 = fails, was = pmr171_acl_on[1];
+    pmr171_acl_on[1] = 1;
+    for (int key = 1; key <= 2; key++)
+        for (unsigned h = 0; h < sizeof held / sizeof held[0]; h++)
+            for (int at = 0; at < 250; at += 10) {
+                fresh();
+                memset(&ks, 0, sizeof ks); ks.active = KEYS_NONE;
+                panel = 0; slow_ms = now_ms;
+                CHECK(Pmr171Acall_SetText(1, "CQ TEST") == 0);
+                radio_ms(1000);
+                panel = 2u; radio_ms(80); panel = 0; radio_ms(1500);
+                CHECK(acl_running(&run) && keyups == 1 && ts.txrx_mode == TRX_MODE_TX);
+                radio_ms(at);
+                panel = 1u << key; radio_ms(held[h]); panel = 0; radio_ms(4000);
+                CHECK(!acl_running(&run) && keyups == 1 && ts.txrx_mode != TRX_MODE_TX);
+            }
+    /* a long press started it; let go, the same key pressed again */
+    if (HELLM)
+        for (int gap = 60; gap <= 700; gap += 20)
+            for (int at = 0; at < 250; at += 50) {
+                fresh();
+                memset(&ks, 0, sizeof ks); ks.active = 1; ks.long_sent = 1; ks.stable = ks.last_raw = panel = 2u;
+                slow_ms = now_ms - (uint32_t)at;
+                go(); radio_ms(1800); panel = 0; radio_ms(gap);
+                CHECK(acl_running(&run) && keyups == 1);
+                panel = 2u; radio_ms(100); panel = 0; radio_ms(4000);
+                CHECK(!acl_running(&run) && keyups == 1);
+            }
+    pmr171_acl_on[1] = (uint8_t)was;
+    if (fails != f0) printf("  %s: taps at the radio's own rate\n", mn[md]);
+}
+
 int main(void)
 {
     pmr171_acl_on[0] = 1;
@@ -529,6 +584,7 @@ int main(void)
             start_rows();
             stop_rows();
             key_rows();
+            if (!acall_first) rate_rows();
         }
     }
     printf("test_acall_text: %d checks, %d failed\n", checks, fails);

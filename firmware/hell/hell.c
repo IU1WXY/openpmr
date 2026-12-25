@@ -37,6 +37,7 @@ static const char plain_1e00[] =
     "MMMMNNNNNNNNOOOOOOOOPPPPRRRRRRRRSSSSSSSSSSTTTTTTTTUUUUUUUUUUVVVV"
     "WWWWWWWWWWXXXXYYZZZZZZHTWY      AAAAAAAAAAAAAAAAAAAAAAAAEEEEEEEE"
     "EEEEEEEEIIIIOOOOOOOOOOOOOOOOOOOOOOOOUUUUUUUUUUUUUUYYYYYYYY      ";
+_Static_assert(sizeof plain_c0 == 0x250u - 0xC0u + 1u && sizeof plain_1e00 == 0x100u + 1u, "a letter for each place of the two ranges");
 
 size_t hell_text(char *out, const uint8_t *t, size_t n)
 {

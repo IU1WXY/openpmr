@@ -3343,6 +3343,8 @@ void Pmr171UiApps_Poll(bool home_free)
             bottom_keys();
         }
     }
+    if (Pmr171Acall_KeyPass(up && s.view == UA_V_ACALL) && up && s.view == UA_V_ACALL)   /* acall: a key that ends a Hell run */
+        banded(16, 208, acall_body);
     if (now - links_ms < 250u)
         return;
     links_ms = now;

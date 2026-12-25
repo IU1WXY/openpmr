@@ -20,7 +20,6 @@
 #include "radio_management.h"
 #include "pmr171_acall_glue.h"
 #include "pmr171_rfpath_glue.h"
-#include "pmr171_rfpath_glue.h"
 #include "audio_driver.h"
 #include "keys.h"
 #include "uikeys.h"

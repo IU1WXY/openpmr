@@ -48,7 +48,6 @@ Expected values changed because target 5 now exists: `test_oproto`, `vectors.jso
 
 ## Known limits
 
-- The signs `" # $ % & ; < > @` go out as blanks: the font has none.
 - 255 characters take 1 min 45 s, longer than the TX timer's default of 60 s, which then ends the send.
 - `tools/swd/mode_send.py` has no Hell row yet, as the brief says.
 

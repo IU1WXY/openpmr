@@ -1963,11 +1963,11 @@ test: run-acall-text
 .PHONY: run-acall-text
 run-acall-text: $(AGX_T)
 	$(if $(AGX_T),timeout 60 ./build/test_acall_text,@echo "acall text: skipped, no $(AGL_SRC)")
-build/test_acall_text: test/test_acall_text.c $(wildcard test/acallglue_stub/*.h test/cwglue_stub/*.h) $(AGL_SRC) $(CWG_SRC) $(HLG_SRC) $(HELL) hell/hell.h hell/font.inc sbflip/sbflip.h acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) | build
+build/test_acall_text: test/test_acall_text.c $(wildcard test/acallglue_stub/*.h test/cwglue_stub/*.h) $(AGL_SRC) $(CWG_SRC) $(HLG_SRC) $(HELL) hell/hell.h hell/font.inc sbflip/sbflip.h acall/acall.c keys/keys.c keys/keys.h t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) | build
 	cp $(AGL_SRC) build/agx_acall.c
 	cp $(CWG_SRC) build/agx_cwtext.c
 	cp $(HLG_SRC) build/agx_hell.c
-	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agx_acall.c)"' -DCWG_SRC='"$(abspath build/agx_cwtext.c)"' -DHLG_SRC='"$(abspath build/agx_hell.c)"' test/test_acall_text.c $(HELL) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@ -lm
+	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agx_acall.c)"' -DCWG_SRC='"$(abspath build/agx_cwtext.c)"' -DHLG_SRC='"$(abspath build/agx_hell.c)"' test/test_acall_text.c $(HELL) acall/acall.c keys/keys.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@ -lm
 
 # dec glue: a packet's way from the decoder's queue to the links, over a close and an open (sec-fixes-4); its own lines
 DECPG_T = $(if $(wildcard $(DECG_SRC)),build/test_dec_glue)

@@ -345,6 +345,13 @@ int Pmr171Acall_Running(void) { return acl_running(&run); }
 _Bool Pmr171Acall_Sending(void) { return acl_running(&run) != 0; }
 void Pmr171Acall_PttStop(void) { ptt_stop = 1; }
 
+/* Every main-loop pass, beside the poll's four times a second: a short tap that ends a Hell run is seen while it's down, so its
+ * event doesn't start another run. */
+int Pmr171Acall_KeyPass(int on_screen)
+{
+    return acl_running(&run) && at_dec && new_key(HAL_GetTick()) ? Pmr171Acall_Poll(on_screen) : 0;
+}
+
 int Pmr171Acall_Poll(int on_screen)
 {
     const uint32_t now = HAL_GetTick();
