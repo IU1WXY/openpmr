@@ -267,7 +267,6 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
 
     int16_t temp_c = 0;
     const uint32_t freq = RadioManagement_GetTXDialFrequency();
-    const _Bool other_key = Pmr171TxProtect_OtherKey();
     txpr_in_t in = {
         .keyed = keyed,
         .key_req = req_seen || ts.ptt_req || ts.tune || CatDriver_CatPttActive()
@@ -295,8 +294,6 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .tune = ts.tune != 0,           // fix-134-2: plain TUNE: no pass
         .swr_threshold = ts.vswr_protection_threshold,
         .tot_s = pmr171_tot_timer,
-        .send_ms = txpr_send_in(&send_ask, ms, keyed, other_key),   // tx-timer-long
-        .send_other = other_key,
         .clock = ts.sysclock,           // must move while keyed
         .dt_ms = dt,
         .pre_key_ms = pre,              // the first keyed tick: txpr counts only the keyed part for the SWR watchdog
@@ -307,6 +304,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .watt_w = pmr171_watt_w,
         .temp_limit_c = pmr171_pa_temp_limit,
     };
+    in.send_other = Pmr171TxProtect_OtherKey();                                // tx-timer-long: a send's own limit
+    in.send_ms = txpr_send_in(&send_ask, ms, keyed, in.send_other);
 #ifdef PMR171_PROTECT_FORCED
     txpf_apply(&pmr171_protect_forced, &in);   // the case's reading replaces the real one
 #endif
