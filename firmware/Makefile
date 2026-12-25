@@ -661,6 +661,7 @@ run-biasoff: build/test_biasoff build/test_biasoff_set build/test_biasrow $(if $
 	timeout 60 ./build/test_biasoff
 	timeout 60 ./build/test_biasoff_set
 	timeout 60 ./build/test_biasrow
+	@! grep -n -e wattstab -e wattset -e pwrtab txprotect/txprotect.c txprotect/txprotect.h || { echo "biasoff: watt protection reads a watts table: more bias gives more than the table says"; exit 1; }
 	@! grep -qa -e "10 and 17 m bias" -e "DEV BIAS" build/test_settings build/test_txrxswitch 2>/dev/null || { echo "biasoff: the developer row in a build without its flag"; exit 1; }
 	$(if $(TXRX_T),timeout 60 ./build/test_txrxswitch_dev,@echo "biasoff: the key-up skipped, no $(RM_SRC)")
 build/test_biasoff: $(TXSW) txswitch/txswitch.h $(EEC) softi2c/softi2c.c test/test_biasoff.c | build
