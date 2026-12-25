@@ -69,10 +69,10 @@ Only what I have seen work on the radio:
 ## What doesn't work yet
 
 - The radio's power and SWR readings: the watts shown come from a curve measured on one PMR-171 and aren't yet checked on a second, power flattens above step 20 and steps 1 to 6 give no power on some bands, and SWR reads high into a good load (see the known bugs). <!-- TX -->
-- AM transmits almost no power at any step (0.5 mW, measured on a bench); a fix is being checked for a later build. Steps 1 to 5 give very little on most bands. <!-- TX -->
+- In test.14 AM transmits almost no power at any step (0.5 mW, measured on a bench). Fixed for the next build, not yet measured on the air. Steps 1 to 5 give very little on most bands. <!-- TX -->
 - Transmitting while hopping is refused, and so are VHF and UHF TX. SSB with voice hasn't been measured at full power. <!-- TX -->
 - The USB audio panel (hold RF): built, not tested with a PC.
-- Power steps 1 to 6 give little or no power on 40, 20 and 17 m, and FM on 10 m from 28 MHz can put out 14.7 to 21 W at step 1 in two readings (see [known issues](docs/known-issues.md), 2 and 4). <!-- TX -->
+- Power steps 1 to 6 give little or no power on 40, 20 and 17 m, and narrow FM on 10 m from 28 MHz can put out 14.7 to 21 W at step 1 in two readings (from the next build, with your voice from the microphone only) (see [known issues](docs/known-issues.md), 2 and 4). <!-- TX -->
 - The radio's own tuner hasn't matched an antenna on a radio yet. Its relays have moved on one, into a load.
 - PSK31, APRS and NAVTEX chosen from a client showed no decode.
 
@@ -156,15 +156,15 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
-The full list for test.14 is [docs/known-issues.md](docs/known-issues.md): 33 items, each with what to do and, where there is one, the pull request that fixes it. The list below is older and was checked against test.13; where the two disagree, known-issues.md is the newer.
+The full list for test.14 is [docs/known-issues.md](docs/known-issues.md): 37 items, each with what to do and, where there is one, the pull request that fixes it. The list below is older and was checked against test.13; where the two disagree, known-issues.md is the newer.
 
-- AM transmits almost no power at any step: 0.5 mW, measured on a bench. A fix is being checked for a later build. Steps 1 to 5 give very little on most bands. <!-- TX -->
+- In test.14 AM transmits almost no power at any step: 0.5 mW, measured on a bench. Fixed for the next build, not yet measured on the air. Steps 1 to 5 give very little on most bands. <!-- TX -->
 - Going back to test.13 or older starts from your settings and key slots as they were at test.14's first start, so a TX lock set since is gone ([known issues](docs/known-issues.md), 33). <!-- TX -->
 
 - Power per step (16 Dec 2026, FM, outside meter): steps 1 to 6 gave no power on 40, 20 and 17 m, power flattens above step 20, and 17 m step 21 read 33 W falling to 20 W. test.13 raises the lowest step on some radios (known issues, 2). <!-- TX -->
 - The watts the radio shows come from a curve measured on one PMR-171, so yours may differ. In test.11 they read far low (23 to 25 W as about 1 W on 40 m, 15 Dec 2026). A Power meter scale set in test.11 isn't kept: it starts again at 100 %. <!-- TX -->
 - The radio's SWR reads high into a good load: 1.3 to 2.6 into 50 ohm on a second radio ([#150](https://github.com/picocryptfan/openpmr/issues/150)). On test.11 it showed nothing where the tuner's meter read 1.9. Trust an outside meter. <!-- TX -->
-- Voice in narrow FM on 10 m from 28 MHz, from the microphone, puts out about 15 W or more at any step (issue #15). On 10 m and 6 m the radio can also send weaker signals away from your frequency, so this build refuses TX there until you turn on Settings › Transmit › 10 m and 6 m TX, for a dummy load or tests. Known issues, 4, has the figures. <!-- TX -->
+- Narrow FM on 10 m from 28 MHz puts out about 15 W or more at any step (issue #15). From the next build only your voice from the microphone does; packets, beacons, sound over USB, line in and clips follow the power step there. On 10 m and 6 m the radio can also send weaker signals away from your frequency, so this build refuses TX there until you turn on Settings › Transmit › 10 m and 6 m TX, for a dummy load or tests. Known issues, 4, has the figures. <!-- TX -->
 - Holding keys 1 to 4 on the radio or on the app's front panel (the button held for half a second) sends a long press, and a long press on one of those keys starts that A-CALL slot. With the radio in CW, RTTY or PSK31 and the slot on with a text, it sends, after A-CALL's own TX check. Use short presses on keys 1 to 4 unless you mean to send. <!-- TX -->
 - The first start after installing over the stock firmware could fail to set up OpenPMR's settings store: TX then said "TX off: no calibration loaded" and settings weren't kept. If it happens, turn the radio off and on again. This was fixed in test.10, after I saw it on test.9 installing through the debug port. An install started by power-on and one by USB stick over the stock haven't been tried since.
 - The S-meter since test.7 uses the radio's own calibration, since test.6 read 15 to 20 dB high, and isn't yet checked against a known signal.

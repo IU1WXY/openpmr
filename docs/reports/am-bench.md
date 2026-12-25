@@ -36,7 +36,7 @@ Branch `am-bench` from `origin/batch-11` 57f44ec8d, with `origin/watts-table` 3a
 **What the model can't tell**
 - These are the readings the table is made from. Another radio differs: a PA 5 % more sensitive in drive gives +1.65 dB of carrier on 20 m, 5 % less gives 98 % modulation. On range 0, against the owner's meter (whole watts), -1.3 to +0.6 dB and up to 98 %.
 - Range 0 on 30, 15, 12 and 10 m uses range 1's rows. Phase shift with level, the supply's sag at speech rate and the 49.95 MHz filter's width aren't in the model.
-- No table (another board variant or model): the top 30 % of the step's drive. Not cut off, but a carrier up to 5.7 dB over a quarter and weak audio (69 % at most) at high steps.
+- No table (another board variant or model, and 6 m, 2 m and 70 cm on every board): changed after the review of #427. With no audio the drive is 0.499 of the step's, as up to test.14, and the audio takes it 0.14 either way. On variant 2's readings at 12.0 V: at steps 20 and 25 the carrier is -5.2 to +2.7 dB of a quarter, a full tone 39 to 85 %, nothing cut off; at step 10 the carrier is down to -28 dB and a full tone over-modulates on some bands. Before: the top 30 % of the step's drive, a carrier up to 5.7 dB over a quarter.
 - Power in watts still asks AM for a quarter of the figure (`am-level`), so the peak stays far under the watts set.
 
 ## 5. What it costs

@@ -520,6 +520,9 @@ static const struct { const pin_t *p; size_t n; } pins[TXP_REGION_COUNT] = {
     [TXP_REGION_CANADA] = PINS(pin_canada), [TXP_REGION_US] = PINS(pin_us),
 };
 
+/* The regions whose plan leaves AM out of 60 m */
+static bool no_am_60(uint8_t r) { return r != TXP_REGION_NONE; }
+
 static txp_settings_t range_set(uint8_t range, uint8_t region)
 {
     txp_settings_t s;
@@ -553,9 +556,10 @@ static void t_band_edges(void)
                 if (hi - lo < w.below_hz + w.above_hz) continue;   /* a 60 m channel narrower than the mode */
                 const uint32_t e_lo = lo + w.below_hz, e_hi = hi - w.above_hz;
                 const uint32_t in_f[3] = { e_lo, e_lo + (e_hi - e_lo) / 2u, e_hi };
+                const bool left_out = m == TXP_MODE_AM && no_am_60(r) && lo >= 5330500u && hi <= 5406500u;
                 for (int k = 0; k < 3; k++) {
                     edges++;
-                    CHECK(txp_check(&reg, in_f[k], (txp_mode_t)m) == want);
+                    CHECK(txp_check(&reg, in_f[k], (txp_mode_t)m) == (left_out ? TXP_REFUSED_REGION_BAND : want));
                     CHECK(txp_check(&fil, in_f[k], (txp_mode_t)m) == want);
                     CHECK(txp_check(&wide, in_f[k], (txp_mode_t)m) == TXP_OK);
                 }
@@ -614,6 +618,44 @@ static void t_region_plan_rows(void)
     CHECK(!txp_span_in(ca->ranges, ca->count, 218999999u, 219000100u) && !txp_span_in(ca->ranges, ca->count, 219999900u, 220000001u));
     CHECK(!txp_span_in(ca->ranges, ca->count, 221000000u, 221000000u));
     CHECK(!txp_span_in(ca->ranges, ca->count, 221999999u, 222000100u) && !txp_span_in(ca->ranges, ca->count, 224999900u, 225000001u));
+}
+
+/* 60 m by mode, every 100 Hz of the band and the channels: AM and FM nowhere with a plan that
+ * allows 2.8 kHz, and both as before in Filters and Wide open.  LSB on a channel: with the dial
+ * 3 kHz above the channel's USB carrier the whole signal is the channel's row, so it is allowed
+ * there and a hertz either side it is not. */
+static void t_sixty_modes(void)
+{
+    static const uint32_t ch[] = { 5330500u, 5346500u, 5371500u, 5403500u };
+    for (uint8_t r = TXP_REGION_ITU1; r < TXP_REGION_COUNT; r++) {
+        const txp_settings_t s = range_set(TXP_RANGE_REGIONAL, r), fil = range_set(TXP_RANGE_FILTERS, r),
+                             wide = range_set(TXP_RANGE_WIDE, r);
+        unsigned am = 0, usb = 0;
+        for (uint32_t f = 5325000u; f <= 5410000u; f += 100u) {
+            am += txp_check(&s, f, TXP_MODE_AM) == TXP_OK;
+            usb += txp_check(&s, f, TXP_MODE_USB) == TXP_OK;
+            CHECK(txp_check(&s, f, TXP_MODE_FM) != TXP_OK);
+        }
+        CHECK(am == (no_am_60(r) ? 0u : 51u));          /* 5356.5-5361.5 kHz: 5 kHz either side */
+        CHECK(usb == (r == TXP_REGION_CANADA || r == TXP_REGION_US ? 125u : 121u));   /* the band, and four channels */
+        CHECK(txp_check(&s, 5359000u, TXP_MODE_AM) == (no_am_60(r) ? TXP_REFUSED_REGION_BAND : TXP_OK));
+        CHECK(txp_check(&fil, 5359000u, TXP_MODE_AM) == TXP_OK && txp_check(&wide, 5359000u, TXP_MODE_AM) == TXP_OK);
+        /* the bands beside it keep AM */
+        CHECK(txp_check(&s, 3700000u, TXP_MODE_AM) == TXP_OK && txp_check(&s, 7150000u, TXP_MODE_AM) == TXP_OK);
+        if (r != TXP_REGION_CANADA && r != TXP_REGION_US) continue;
+        for (unsigned k = 0; k < 4; k++) {
+            const uint32_t f = ch[k] + 3000u;
+            CHECK(txp_check(&s, f, TXP_MODE_LSB) == TXP_OK);
+            CHECK(txp_check(&s, f - 1u, TXP_MODE_LSB) == (k == 0 ? TXP_REFUSED_HW_BOUND : TXP_REFUSED_REGION_BAND));
+            CHECK(txp_check(&s, f + 1u, TXP_MODE_LSB) == (k == 3 ? TXP_REFUSED_HW_BOUND : TXP_REFUSED_REGION_BAND));
+            const txp_plan_t *p = &txp_plans[r];
+            unsigned rows = 0;
+            for (size_t i = 0; i < p->count; i++)
+                rows += p->ranges[i].lo_hz == f - txp_mode_span[TXP_MODE_LSB].below_hz
+                        && p->ranges[i].hi_hz == f + txp_mode_span[TXP_MODE_LSB].above_hz;
+            CHECK(rows == 1);
+        }
+    }
 }
 
 /* The default range is the filters' bound, pinned here: no region, and no change to a region's plan, moves it. */
@@ -696,7 +738,7 @@ int main(void)
     t_settings_same(); t_board_unknown(); t_board_saved_other();
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
     t_region_lock(); t_bad_mode(); t_tables(); t_dmr(); t_tx_range(); t_services();
-    t_band_edges(); t_region_plan_rows(); t_filters_pinned(); t_protect_all_ranges();
+    t_band_edges(); t_region_plan_rows(); t_sixty_modes(); t_filters_pinned(); t_protect_all_ranges();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/txpolicy self-tests passed\n");
     return 0;

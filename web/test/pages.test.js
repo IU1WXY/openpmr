@@ -40,7 +40,8 @@ test('the pages are the table\'s groups in the radio\'s order, each row with its
   assert.deepEqual(tx[1].item.desc.choices, ['filters', 'regional', 'wide open']);
   assert.equal(tx[3].item.desc.unit, ':1');
   assert.equal(tx[3].item.desc.count, 0);
-  assert.ok(tx[2].help.startsWith('1 Europe, Africa,'));
+  assert.equal(tx[2].help, Table.rows.find(x => x[0] === R(433))[12]);   // the table's own words, whole
+  assert.match(tx[2].help, /^1 Europe, .*; 2 Americas, .*; 3 Asia, /);
 });
 
 test('SET_DESC pages through the choices for a client whose longest payload is 64', async () => {
