@@ -24,20 +24,21 @@ Lessons every session needs (one line each; add, don't remove):
 - Stock flash use (from the SWD backup): sector 0 bootloader, 1-9 app (`0x08020000`-`0x08133480`), 10-13 erased, 14-15 config and calibration (`0x081C0000` on). Our firmware never erases or writes sectors 0, 14 or 15.
 - The stock app is linked at `0x08020000` behind Guohetec's own bootloader; upstream UHSDR H7 links at `0x08060000`. Anything flashed must match the bootloader actually on the radio.
 
-Last pull request merged: #418
+Last pull request merged: #421
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (24 Dec 2026 23:35 UTC)
+## Pick up here (25 Dec 2026 03:28 UTC)
 
-My last message: 24 Dec 2026 about 23:05 UTC: "Ideally I'd like to get away from power steps and use watts for the power setting". Before it, about 22:15 UTC: "Do what you think is best. And yes to all" (yes: a setting "Hold TUNE", the radio's tuner by default, or an outside tuner), and about 21:50 UTC "Yes to all" (publish batch 10 as test.14; Q148). Older: `docs/reports/status-done-2026-12-24.md`.
+My last message: 25 Dec 2026 about 03:00 UTC: "Yes", "To all": #422 merges once its check passes on top of the RTTY mend. Before it, 23:52 UTC on the 24th: "Yes" (Q152: 1 W gives 1 W, with a warning, and the Low power row goes). About 23:05 UTC: "Ideally I'd like to get away from power steps and use watts for the power setting". Older: `docs/reports/status-done-2026-12-24.md`.
 
 - **test.14 is out** (24 Dec 22:51Z, my yes about 21:50Z): tag `v1.0-beta1-test.14` on ed6d3dd9 (#418). Files `~/Work/rc/1.0-beta1-test.14/`. Found after it, in test.13 too: our own digital and packet sends go out 96 dB too weak, and "TX audio from" on USB I/Q drives the DAC to full scale at any step: never key with it. Both fixes go in batch 11.
-- **Radio**: batch 11's image 5ddfbb57, TX lock on, receiving (unit `openpmr-b11run`, `b11-run/`). Way back: `store-run/FW-NEW-ed6d3dd92.bin`. Last own TX tests: `own-tx-3/RESULTS.md`.
-- **Batch 11** (`batch-11` at 9da85c68; merges are made in `b11-merge`): merged, each after its review: all but `packet-dev`, `dig-send` and `digiq`, which get one TX review together (`briefs/review-sends.md`). Then the full host tests, a review of the merged tree, the radio run again with the last image, and the pull request with #300's four answers and the bank 1 floor lowered to 24,576 B for one release.
-- **Batch 12**: `stock-back-12` (a5fd2405, reviewed; its last fix needs a look and a build), `watts-table`, `watts-power`, `aprs-flat`, and `PAST_9=1` with the floor back at 65,536 B.
-- **Watts in place of steps**: design `~/.local/state/openpmr/reviews/watts-first-design.md`, six jobs: the table (done, 3310bfc3), the drive (running), screen, app, "Set from my meter", bench. Before the drive merges: my 12 key-ups on my meter on 28 Dec (its section 5). The step list of question 151 is dropped. Our 80 m tuner row (step 9) needs a new reading.
-- **Running jobs**: `radio-b11`, `digiq`, `watts-power`, `aprs-flat`, `review-watts-table`. At most 6, a memory check before each start. Next: `review-sends` when `digiq` ends.
+- **Radio**: batch 11's final image 57f44ec8 (local `b11-run/`), TX lock on, receiving. The run is done, no faults; Morse read nothing from nine signals: the CW pitch is set at 1500 Hz and the filter ends at 800 (mended on `cw-live`, checked next on a known station). Way back: `store-run/FW-NEW-ed6d3dd92.bin`. Last own TX tests: `own-tx-3/RESULTS.md`.
+- **Batch 11 is merged** (#421, 11045a23, 25 Dec 03:28Z; check, radio run and @aramder's approval all pass). No release from it until RTTY, AM, packet and FM voice width are mended and AM is measured again.
+- **#423** (small batch: #410 and #422 by @IU1WXY, both approved by me, and RTTY with two stop bits): approved by @aramder at 6f23eeeb, its merge check next. Owed on the radio after it: a receive run (RTTY's processor load in `diag`), one 40 m key-up at the lowest step with the dial moved while keyed.
+- **Batch 12** is the branch `batch-12`: `watts` with AM's mend, `freedv-tail` and `cw-live`; then `fm-voice-width`, `packet-bench-2`, `stock-back-12`, `PAST_9=1` with the floor back at 65,536 B. Watts reviewed 25 Dec ("merge after changes": three one-line ones, `reviews/review-watts-join.md`).
+- **Watts in place of steps**: design `~/.local/state/openpmr/reviews/watts-first-design.md`. Table, drive, screens and app are done and reviewed apart; `watts` (8db45c8d) joins them, reviewed. Before it merges: my key-ups on my meter on 28 Dec (`sitting-28dec.md` 5b), and one 40 m CW key-up of the script at about 1 W before that.
+- **Running jobs**: `batch-12-join`, `freedv-tail-2`, `fm-voice-width`, `packet-bench-2`, `cw-live-2`. At most 6, a memory check before each start.
 - **10 m and 6 m** (@aramder's bench, #411): stray signals at fractions of the carrier on 10 m; on 6 m the IF at 49.950 MHz, 24.6 dB down; close-in pairs a few kHz either side on 6 m and 20 m, cause not known (the bench tries 12.0 against 13.8 V). 6 m narrow FM power climbing at step 10: fix on `fm-direct-power` (ca22f467, on top of #318), bench rows by @aramder.
 - **The crashes of 24 Dec** (11:51, 11:55 and 16:35 Halifax): a broken copy of `web/fwimage.js` in a mutation run made a web test print a whole firmware; over 2 GB in 2 s, then all memory. Test mended (020fccaff). Every command is now held to 5 GB by `~/.local/bin/claude-job-cap` (GUIDE, Builds and shared machines).
 - **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; I use it from the Claude app. When it stops, `openpmr-chat-keep.timer` starts it again within about 2 minutes (at most 3 times an hour, log `~/.local/state/openpmr/chat-keep/log`; `touch` `off` beside it keeps it stopped). Never start this conversation a second time beside it. The older entries were taken off the list on 24 Dec; their conversations and files are in `~/.local/state/openpmr/old-chats/`.
@@ -46,7 +47,7 @@ My last message: 24 Dec 2026 about 23:05 UTC: "Ideally I'd like to get away from
 - **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-5.md`. Open pull requests: `reviews/pr-survey-24dec.md`.
 
 ## Waiting on me
-- **Question (152)** (24 Dec): shall 1 W give 1 W, with a warning? Auto tune can't work at that level, and below about 1 to 2 W the SWR trip can't act. Rec yes. Silent: Low power stays as it is, and 160, 80, 40, 20 and 17 m stop near 5 W on my radio
+- **Questions (155) and (156)** (25 Dec): build two transmit guards (stop when a carrier gives no power; 10 m FM no longer turns itself up on a missing reading)? Ask @aramder for two measurements with the radio off? Rec yes to both. Silent: neither.
 - **Question (134)**: #318 (10 m FM follows the power step) in, once a 10 m FM key-up at steps 1, 5 and 25 is measured? At the sitting. Silent: out.
 - At the radio, one sitting, in order: `~/.local/state/openpmr/sitting-*.md` (the sitting sheet) (T4 is done, 23 Dec; #296's rows 6 to 9, #361's rescue steps, the USB watch's key-up, 700D, CW, VOX, JS8, #306, #213; does PTT give only the TX lock message).
 - Not on that sheet, still owed at the radio:
