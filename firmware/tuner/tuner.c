@@ -733,7 +733,8 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     const uint32_t all_ms = in->dt_ms + in->busy_ms;
     t->run_ms += all_ms;
     if (in->keyed) { t->keyed_ms += all_ms; t->was_keyed = 1; }
-    uint32_t cap = (in->tot_s >= 40u && in->tot_s <= TXPR_TOT_MAX ? in->tot_s : TXPR_TOT_MAX) * 1000u;
+    const uint32_t short_s = txpr_tot_short_s(in->tot_s);   /* tx-timer-long: never over 60 s */
+    uint32_t cap = (short_s ? short_s : TXPR_TOT_MAX) * 1000u;
     if (t->cfg.time_limit_ms < cap) cap = t->cfg.time_limit_ms;
 
     if (in->tripped != TXPR_OK) { t->tripped = in->tripped; end_abort(t, TUN_RES_PROTECT); }

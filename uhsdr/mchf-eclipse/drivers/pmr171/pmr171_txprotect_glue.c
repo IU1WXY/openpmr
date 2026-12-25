@@ -69,6 +69,7 @@ static uint32_t pass_ms;               /*   and when it was last drawn */
 static _Bool  hot_shown;               /* screens-fix: the heat guard's note is up in this TX */
 static uint32_t hot_ms;                /*   and when it was last drawn */
 static txpr_step_t step;               /* the step-down while hot, held */
+static txpr_send_t send_ask;           /* tx-timer-long: a send's own limit, waiting for its key-up */
 static uint8_t level_cap;             /* the lowest level allowed at the last tick, 0 none: band-drive-2 power_min, band-drive-3 hold_next, pa-derate step_max */
 
 static txpr_t *Pmr171TxProtect_State(void)
@@ -224,6 +225,17 @@ static void Pmr171TxProtect_Unkey(void)
     // else: tried again at the next tick; the PA path is already off on an SWR trip
 }
 
+/* tx-timer-long: a key that is not a send's */
+static _Bool Pmr171TxProtect_OtherKey(void)
+{
+    return ts.tune || CatDriver_CatPttActive() || Board_PttDahLinePressed();
+}
+
+int Pmr171TxProtect_SendLimit(uint32_t ms)
+{
+    return txpr_send_ask(&send_ask, ms, HAL_GetTick(), ts.txrx_mode == TRX_MODE_TX || Pmr171TxProtect_OtherKey()) ? 1 : 0;
+}
+
 void Pmr171TxProtect_DriveOn(void)
 {
     drive_ms = HAL_GetTick();
@@ -255,6 +267,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
 
     int16_t temp_c = 0;
     const uint32_t freq = RadioManagement_GetTXDialFrequency();
+    const _Bool other_key = Pmr171TxProtect_OtherKey();
     txpr_in_t in = {
         .keyed = keyed,
         .key_req = req_seen || ts.ptt_req || ts.tune || CatDriver_CatPttActive()
@@ -282,6 +295,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .tune = ts.tune != 0,           // fix-134-2: plain TUNE: no pass
         .swr_threshold = ts.vswr_protection_threshold,
         .tot_s = pmr171_tot_timer,
+        .send_ms = txpr_send_in(&send_ask, ms, keyed, other_key),   // tx-timer-long
+        .send_other = other_key,
         .clock = ts.sysclock,           // must move while keyed
         .dt_ms = dt,
         .pre_key_ms = pre,              // the first keyed tick: txpr counts only the keyed part for the SWR watchdog
