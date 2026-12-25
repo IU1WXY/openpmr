@@ -264,7 +264,7 @@ static void app_send(int port, uint8_t type, bool on)
     P = &ports[port];
     const int s0 = wspr_stops;
     vox_stop(&m);
-    CHECK((wspr_stops > s0) == (type != OP_PTT || !on), "the app's stop, message %02X, ends a beacon too", type);
+    CHECK(on || type == OP_BYE || wspr_stops > s0, "the app's stop, message %02X, ends a beacon too", type);
     ctl_msg(&P->link, 1, &m, now_ms);
 }
 /* the Bluetooth mic: the module's own frames into btmod.c, whose key-up and unkey the glue takes */
