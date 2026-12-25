@@ -38,7 +38,7 @@ Bits wrong of about 19,000 to 21,000 (13 s of test frames), `test_fdvair -v` on 
 - What this rests on: FreeDV is now on the side SSB is on. Which side SSB goes out on hasn't been checked on a receiver (known issue 6). One receiver hearing one SSB over settles both.
 
 ## The test
-`test_fdvair` (56 checks, about 25 s) runs the fork's own text: its FreeDV library, the whole of `tx_processor.c`, `freq_shift.c`, and `audio_driver.c`'s FreeDV receive branch and SSB demodulators. codec2's library is the other station. SSB and RTTY tones go through the same model first, on a plain and a mirrored exciter, so FreeDV is held to their side. Failed before the mends: 26 checks; with the sideband alone mended: 14 (all 700D).
+`test_fdvair` (56 checks, about 25 s) runs the fork's own text: its FreeDV library, the whole of `tx_processor.c`, `freq_shift.c`, and `audio_driver.c`'s FreeDV receive branch and SSB demodulators. codec2's library is the other station. SSB and RTTY tones go through the same model first, on a plain and a mirrored exciter, so FreeDV is held to their side. codec2's own programs agree: 60 s of our 700D test frames in `freedv_rx`, 0 of 87,282 bits wrong; `freedv_tx`'s in ours, 0 of 92,504; 1600, 11 of 95,616 and 0 of 95,488. Failed before the mends: 26 checks; with the sideband alone mended: 14 (all 700D).
 
 ## `test_voicelim`: one check fails
 - `test_voicelim.c:607`, FreeDV 700D in noise 0.5: the limited signal must hold step for as many frames as the open one, less one. It got 33 of 36. It uses one fixed run of noise, and the carriers moved under it.
@@ -47,7 +47,16 @@ Bits wrong of about 19,000 to 21,000 (13 s of test frames), `test_fdvair -v` on 
 - Proposed: the bits compared over the 20 runs together, at every level, and the step count only where there is no noise. Not changed here.
 
 ## PSK in noise and off frequency
-PSKROWS
+`tools/modem-hosts/run.sh WORK psk`, run alone, about 36 minutes. Our sender's text, share of the letters right: ours / fldigi as shipped / fldigi with its squelch off. One run a row; SNR in 2500 Hz.
+
+| | 20 Hz off | 100 Hz off | 100 Hz off, tuned | In noise |
+|---|---|---|---|---|
+| PSK31 | 100 / 5 / 22 | 15 / 1 / 23 | 100 / 100 / 100 | -6 and -8 dB 100 / 100 / 100, -10 dB 98 / 100 / 100, -12 dB 88 / 86 / 93, -14 dB 69 / 12 / 72 |
+| PSK63 | 100 / 5 / 22 | 2 / 1 / 23 | 100 / 100 / 100 | -3 and -5 dB 100 / 100 / 100, -7 dB 98 / 99 / 99, -9 dB 88 / 78 / 93, -11 dB 67 / 12 / 68 |
+| PSK125 | 100 / 100 / 100 | 20 / 67 / 100 | 100 / 100 / 100 | 0 and -2 dB 100 / 100 / 100, -4 dB 97 / 99 / 99, -6 dB 86 / 56 / 90, -8 dB 64 / 3 / 59 |
+
+- fldigi reads our PSK in noise a little better than our own decoder does down to about -12, -9 and -6 dB, with its squelch off. As shipped, its squelch shuts first.
+- 20 Hz off, ours still reads PSK31 and PSK63 and fldigi doesn't. That is about the receiver, not our signal: tuned, it reads all of it.
 
 ## Tests, on 167011d20
 Passed: `test_fdvair` 56, `test_fdv`, `test_fdv700` 419, `test_fdvframe` 226, `test_fdvtail` 6,039, `test_send_glue_fdv` 4,020, `test_digsend` 1,324, `test_cwkeep` 162,208, `test_cwstop` 78, `test_txpeak` 540, `test_fmdev` 2,118, `test_ambench` 1,398, `test_ft817mode`, `test_pttover` 1,939, `test_vox_glue`, `test_usbkbd` 470, `test_txc_glue`, `test_txcarrier`. Failed: `test_voicelim`, 1 of 1,184. `armsyn.sh since=1d34c041f` for plain, dev and rx: 2 files, 0 errors. The full host suite was not run. No power, drive, keying or permission change; no dependency added.
