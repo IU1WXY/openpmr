@@ -51,7 +51,7 @@
   }
 
   const TX_TIMER = 0x4000 + 437;   // settings.c: 40 to 60 s, 61 off
-  const TUNE_POWER = 0x4000 + 313, POINT_STEP = 0x1000 + 56, POWER_WATTS = 0x4000 + 989;
+  const TUNE_POWER = 0x4000 + 313, POINT_STEP = 0x1000 + 56, POWER_WATTS = 0x4000 + 989, POWER_PCT = 0x4000 + 1014;
   // A number row's value as the radio shows it: the rows in 0.1 W in watts
   const numberOf = (i, v) => (mulOf(i.item), TENTHS.has(i.item) ? v / 10 : shownValue(i, v));
   // sec-fixes-3: a stored value in the radio's words, as its settings.c st_text writes them; null when this page can't
@@ -428,6 +428,7 @@
           out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + n : after, value: n, clamped: null, tx: i.tx, own: false, auto: false, crypt: false, restart: i.restart, live: true });
           continue;
         }
+        if (i.item === POWER_WATTS && n > 0 && n < 10 && !this.byId.get(POWER_PCT)) { missing.push(s); continue; }   // watts-app
         if (i.item === TX_TIMER && n > i.value.max) { missing.push(s); continue; }   // its top is "off": never turned off by a clamp
         // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
         // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
