@@ -59,7 +59,14 @@ Before your first key-up, turn on Low power, set a low step, and use a band your
 
 ## Tried on a radio
 
-Nothing here was run on this exact build.
+On my radio, receive only, 25 Dec 2026, a build of this exact firmware code: <!-- TX -->
+
+- It went on over the USB cable, on top of a build made after test.14, and the radio read it back as sent. After that, after more restarts and at the end of the hour, 209 settings and 177 channels read the same, sectors 0, 14 and 15 matched the copies saved before, and the receiver heard as before.
+- FT8 on 40 m for 6 minutes: the radio read 16 messages, and jt9, WSJT-X's own decoder, read 12 from the same sound. The radio had all 12. WSPR on 40 m for 24 minutes read nothing, and in the half that was also given to wsprd, it read nothing either.
+- FM squelch opened on steady signals and stayed shut on noise. APRS, PSK31, RTTY and CW ran for 4 to 10 minutes each and decoded no station. Whether one was on the air there is not known.
+- No audio block was missed or late. The radio had no keys saved, so key slots weren't part of this.
+
+Nothing was transmitted with this exact build. In particular, the radio's own tuner has not been tried with its new steps. <!-- TX -->
 
 Earlier builds of the same code, 25 Dec 2026. On Aram's radio, on a bench into an attenuator and a spectrum analyzer at 12.0 V: <!-- TX -->
 
@@ -83,6 +90,7 @@ No station or program has yet been recorded decoding this radio's own signal, in
 - The watts come from one radio's curve, so yours may differ. At full power on 13.8 V or more, the 20 W limit can trip in normal use. Lower the step or raise the limit. <!-- TX -->
 - On 10 m and 6 m the radio can send weaker signals far from your frequency ([#411](https://github.com/picocryptfan/openpmr/issues/411)), and pairs of weaker signals a few kHz either side, seen on 6 m and 20 m. The cause isn't known. Measured by Aram. <!-- TX -->
 - SSB is distorted at low power steps. <!-- TX -->
+- FreeDV goes out on the opposite sideband from the one you pick, and its 700D is 55.6 Hz off, sending and receiving. In 1600 you can hear others. Mended for the next version. <!-- TX -->
 - The KEYER app records and plays received audio, but can't send yet.
 - "Go back to the stock firmware" in the app refuses every file for now. Use the USB stick, below.
 - The app's SWR sweep page can show only a made-up sweep or one saved as a CSV file.
