@@ -54,6 +54,8 @@ static int waiting;    /* review-260f 6: a request waiting for its apply; Pmr171
 static __attribute__((unused)) int Pmr171ChanUi_KeyUpWait(void) { return scanning || waiting; }
 static const char *over;   /* fix-364c: tune_over's text, the tune step over the user's Watt protection */
 static const char *tune_over(uint32_t hz) { (void)hz; return over; }
+static const char *wait_note;   /* join-5: tune_held's text, the power held under the tune's step */
+static const char *tune_held(uint32_t hz) { (void)hz; return wait_note; }
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
@@ -62,12 +64,14 @@ static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_prote
 static uint32_t Pmr171Meters_Supply10mv(void) { return 1380u; }
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
-static int cat_ptt, beacon_on, cwtext_on, olivia_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
+static _Bool carr_due, carr_none, carr_rev;   /* tx-guards */
+static int cat_ptt, beacon_on, cwtext_on, olivia_on, hell_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
 static int CatDriver_CatPttActive(void) { return cat_ptt; }
 static int Board_PttDahLinePressed(void) { return 0; }
 static int Pmr171CwBeacon_Running(void) { return beacon_on; }
 static int Pmr171CwText_Busy(void) { return cwtext_on; }
 static _Bool Pmr171Olivia_Keyed(void) { return olivia_on; }
+static _Bool Pmr171Hell_Keyed(void) { return hell_on; }
 static int Pmr171Aprs_Holding(void) { return aprs_on; }
 static int Pmr171Keyer_Holding(void) { return keyer_on; }   /* refusal-ends-tune (review 2, L3): the voice keyer's clip */
 static uint8_t keyup_by = TXSW_BY_LINE;   /* Aram's review of #233, point 2: the tag radio_management.c latched */
@@ -392,6 +396,16 @@ int main(void)
         auto_no = NULL;
     }
     over = NULL;
+    fresh();   /* join-5: the power held under the tune's step: the same */
+    tn.state = TUN_MATCHED;
+    tn.relays = rly.want = rly.latched = 0x1234u;
+    rly.known = ALL;
+    wait_note = "Tune: wait, PA cooling";
+    CHECK(start_tune(14200000u) == wait_note && pend_start == 0 && forgets == 0 && rly.want == 0x1234u && rly.known == ALL
+          && tn.state == TUN_MATCHED, "a tune under a hold: refused, the match kept");
+    CHECK(auto_start(14200000u, 0) == wait_note && !auto_start(14250000u, 0) && pend_start == 0 && forgets == 0, "auto under a hold: said once");
+    auto_no = NULL;
+    wait_note = NULL;
     fresh();
     const tun_layout_t *L = tun_layout(TUN_PMR171, 1);
     CHECK(L != NULL, "the PMR-171's row");
@@ -508,7 +522,7 @@ int main(void)
         tn.port.fm_hi = fm_hi_at;
         rly.want = 0x5u;
         const char *say = start_tune(28400000u);
-        CHECK(say && !strcmp(say, "No tune in FM from 28 MHz") && end_res == TUN_RES_FM_HI && end_res == 20
+        CHECK(say && !strcmp(say, "No tune in narrow FM here") && end_res == TUN_RES_FM_HI && end_res == 20
               && !pend_start && !forgets && rly.want == 0x5u, "FM at 28.4 MHz: refused, nothing moved (%s)", say ? say : "started");
         CHECK(start_tune(14200000u) == NULL && pend_start == 1, "FM rule off below 28 MHz: started");
     }
@@ -516,7 +530,7 @@ int main(void)
     ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_MIC;
     CHECK(!auto_source_held(), "the operator's key-up, mic audio: not held");
     {
-        int *const src[6] = { &cat_ptt, &beacon_on, &cwtext_on, &olivia_on, &aprs_on, &keyer_on };
+        int *const src[7] = { &cat_ptt, &beacon_on, &cwtext_on, &olivia_on, &hell_on, &aprs_on, &keyer_on };
         const char *const nm[6] = { "CAT's PTT", "the beacon", "a text sender", "Olivia's send", "an APRS send",
                                     "a voice keyer clip" };
         for (int k = 0; k < 6; k++) {

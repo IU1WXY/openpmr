@@ -82,12 +82,19 @@ void        Pmr171Tuner_Reading(float fwd_w, float rev_w);   /* the meter's resu
 int         Pmr171Tuner_TrimApplies(int keyed);
 /* tuner-floor: the lowest power step the radio's controls, CAT and the links give at the TX frequency (tun_floor_step);
  * 0 none: a band not measured, no tuner, or Low power on. */
-extern uint8_t pmr171_low_power;   /* EEPROM_PMR171_LOW_POWER, the Low power row: 1 allows steps under the floor, 0 (the default) not */
+extern uint8_t pmr171_low_power;   /* EEPROM_PMR171_LOW_POWER, no row: 1 the power is keyed as set; 0 it was stored by an older build and keeps the floor until it is next set */
 uint8_t     Pmr171Tuner_PowerFloor(void);
+uint8_t     Pmr171Tuner_TuneFloor(uint32_t hz);
+/* wspr-send-2: the step read on a watt meter at hz, on the board variant and power range it was read on, and its power,
+ * 0.1 W (a tune's, which is a sideband's peak); 0 none */
+uint16_t    Pmr171Tuner_ReadStep(uint32_t hz, uint8_t *step);
+int         Pmr171Tuner_Tuning(void);   /* join-5: the tuner's own tune is on */
 /* The note for the power step in effect when it is under the tuner's floor, Low power on or off; else NULL. */
-const char *Pmr171Tuner_LowPowerNote(void);
+const char *Pmr171Tuner_PowerNote(void);
+/* its two limits at hz in the mode now, 0.1 W, for the link and the app: under *trip_dw the SWR trip can't act, under
+ * *tune_dw an auto tune can't read a match; 0 not known */
+void        Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tune_dw);
 /* fix-364c: the panel said the floor holds on this band: the once-a-band note counts as said. */
-void        Pmr171Tuner_RaisedSaid(void);
 /* The menu's status: "No tuner", "Tuning 42", "Matched 1.4" ... */
 const char *Pmr171Tuner_StatusText(void);
 /* TUNER_STATE's fields; 0 with no tuner (nothing to send). */

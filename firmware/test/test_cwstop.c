@@ -69,6 +69,14 @@ int Pmr171Olivia_Poll(uint32_t n, struct oproto_msg *a) { (void)n; (void)a; retu
 void Pmr171Olivia_TextState(struct oproto_msg *a) { (void)a; }
 int Pmr171Olivia_Send(int p, uint8_t f, const uint8_t *t, uint16_t l) { (void)p; (void)f; (void)t; (void)l; return 0; }
 void Pmr171Olivia_PttStop(void) {}
+int Pmr171Hell_Send(int p, uint8_t f, const uint8_t *t, uint16_t l) { (void)p; (void)f; (void)t; (void)l; return 0; }
+void Pmr171Hell_TextState(struct oproto_msg *a) { (void)a; }
+int Pmr171Hell_Poll(uint32_t n, struct oproto_msg *a) { (void)n; (void)a; return -1; }
+void Pmr171Hell_PttPress(void) {}
+_Bool Pmr171Hell_TakeDrop(void) { return 0; }
+void Pmr171Hell_PttStop(void) {}
+_Bool Pmr171Hell_Sending(void) { return 0; }
+void Pmr171Hell_TxHz(uint16_t *a, uint16_t *b) { (void)a; (void)b; }
 void Pmr171Keyer_PttPress(void) {}
 void Pmr171Acall_PttStop(void) {}
 void Pmr171Sstv_PttStop(void) {}
@@ -87,10 +95,16 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171Keyer_Sending() 0
 #define Pmr171Acall_Sending() 0
 #define Pmr171Sstv_Sending() 0
+#define Pmr171Sstv_Armed() 0
+#define Pmr171WsprTx_Stop() ((void)0)   /* its own test: test_pttstop_glue.c */
+#define Pmr171Ft8_TxHz(a, b) ((void)(a), (void)(b))     /* window-guard: where the sends lie */
+#define Pmr171Js8_TxHz(a, b) ((void)(a), (void)(b))
+#define Pmr171Olivia_TxHz(a, b) ((void)(a), (void)(b))
 #define Pmr171PttPin_Raw(l) line_ptt
 #define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() 0
 #define Pmr171Tuner_Asked() 0
+#define Pmr171WsprTx_Stop() ((void)0)   /* its own test: test_pttstop_glue.c */
 #define Pmr171SwrSweep_Running() 0
 #define RadioManagement_Tune(x) (x)
 #define Pmr171Tuner_CwHeld() false

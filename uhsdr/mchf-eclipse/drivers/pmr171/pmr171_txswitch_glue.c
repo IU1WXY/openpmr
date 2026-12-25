@@ -29,12 +29,16 @@ __attribute__((used)) volatile uint16_t pmr171_txsw_unkey_fails;
 static txsw_latch_t latch;              /* the last check's frequency, and the keyed one: steps 4-6
                                            ran, the unkey undoes them (latched: tx-recheck finding A) */
 
+uint8_t Pmr171TxSwitch_Model(void)
+{
+    return pmr171_rfpath_model;
+}
 static volatile uint8_t guard_keyed;   /* the stall guard's keyed: set with the latch, cleared once the unkey's steps have run */
 static uint8_t unkey_run;              /* 1: UnkeyOps built the unkey's steps; Run's end (Pmr171TxSwitch_Ran) clears guard_keyed */
 
 static const txsw_row_t *row(void)
 {
-    return txsw_row(pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    return txsw_row(Pmr171TxSwitch_Model(), TXSW_ANY_VARIANT);
 }
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
@@ -69,7 +73,8 @@ static uint8_t spk_mode(void)
     case DEMOD_AM:   return TXSW_MODE_AM;
     case DEMOD_SAM:  return TXSW_MODE_SAM;
     case DEMOD_FM:   return TXSW_MODE_FM;
-    case DEMOD_DIGI: return TXSW_MODE_DIGI;
+    /* digi-tx: plain DIGI goes out translated, as USB and LSB do, and has no sidetone: the amp off, as in those */
+    case DEMOD_DIGI: return ts.dvmode ? TXSW_MODE_DIGI : TXSW_MODE_USB;
     default:         return TXSW_MODE_USB;
     }
 }
@@ -148,10 +153,42 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     return txsw_spk_key(row(), spk_mode(), spk_on(row()), &spk, ops, n);   /* spkamp-tx: the amp off first */
 }
 
+#ifdef PMR171_DEV_BIAS
+/* bias-offset: the test image only (tools/build-uhsdr.sh firmware-pmr171-devbias). The release scripts refuse a file
+ * with this text in it, and the layout check fails any other image that has the function. */
+static const char dev_bias_mark[] = "PMR171 DEV BIAS TEST IMAGE";
+uint8_t pmr171_dev_bias;
+int Pmr171DevBias_TestImage(void);
+int __attribute__((noinline, used)) Pmr171DevBias_TestImage(void)
+{
+    const char *m = dev_bias_mark;
+    __asm__ volatile ("" : "+r"(m));   /* kept in the image, and the answer not known to the compiler */
+    return m != NULL;
+}
+static uint8_t bias_pick(void)
+{
+    return Pmr171DevBias_TestImage() && pmr171_dev_bias <= PMR171_DEV_BIAS_MAX ? (uint8_t)(50u * pmr171_dev_bias) : 0u;
+}
+#else
+static uint8_t bias_pick(void) { return 0u; }   /* the table alone */
+#endif
+
 unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
 {
-    /* HF from the radio's own calibration (tx-cal), VHF/UHF as before */
-    return latch.keyed ? txsw_drive_cal(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal, ops) : 0u;
+    /* HF from the radio's own calibration (tx-cal) and the bias table (bias-offset), VHF/UHF as before */
+    rfp_variant_t v;
+    const uint8_t a = Pmr171RfPath_GetVariant(&v) ? (uint8_t)v.a : TXSW_ANY_VARIANT;   /* not known: no row */
+    return latch.keyed ? txsw_drive_bias(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal,
+                                         a, bias_pick(), ops) : 0u;
+}
+
+uint8_t Pmr171TxSwitch_BiasPct(uint32_t hz)
+{
+    rfp_variant_t v;
+    const uint8_t a = Pmr171RfPath_GetVariant(&v) ? (uint8_t)v.a : TXSW_ANY_VARIANT;   /* as DriveOps */
+    const txsw_row_t *r = row();
+    return r != NULL && txsw_band(r, hz) == TXSW_HF
+         ? txsw_bias_pct(r->model, a, pmr171_txcal.range, Pmr171EepromCal_TxBandIndex(hz, NULL), bias_pick()) : 0u;
 }
 
 int Pmr171TxSwitch_MoveRefused(uint32_t hz)

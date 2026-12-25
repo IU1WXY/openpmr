@@ -7,9 +7,9 @@ One list of what works in part, what is coming and what is for a later version, 
 | Feature | What is missing |
 |---|---|
 | Power and the radio's power meter | The watts come from a curve measured on one radio, so yours may differ. Steps are not watts. SSB with voice, AM and DIGI haven't been measured at full power. ([5](05-transmitting.md)) |
-| AM transmit | Measured on 20 and 80 m only, on a bench. Weak on 6 m and on other board variants than 2. With power in watts, AM still asks for a quarter of your figure. Steps 1 to 5 give very little on most bands. ([5](05-transmitting.md)) <!-- TX --> |
+| AM transmit | Measured on 20 and 80 m only, on a bench. Weak on 6 m and on other board variants than 2. With power in watts, test.15 still asks for a quarter of your figure in AM; the version after it asks for all of it, as the peak of loud speech. Steps 1 to 5 give very little on most bands. ([5](05-transmitting.md)) <!-- TX --> |
 | SWR reading | The radio's SWR reads high into a good load, and the scale doesn't change SWR. The SWR trip has been seen on 60 m at an SWR of 4, and on 40 and 20 m over 3. ([6](06-protections.md)) |
-| Narrow FM on 10 m from 28 MHz | With your voice from the microphone, about 15 W or more at any step (test.14 and before: any FM there). In any mode on 10 m, and in most modes on 6 m, weaker signals away from your frequency can go out too. ([5](05-transmitting.md)) |
+| 10 m and 6 m | In any mode on 10 m, and in most modes on 6 m, weaker signals away from your frequency can go out too, so TX there is off until you allow it. Narrow FM on 10 m follows the power you set since #318 (up to test.15 it gave about 15 W or more at any step), tested on a computer only. Voice in narrow FM on 6 m still puts out a few watts at any step. ([5](05-transmitting.md)) |
 | Receive | The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. Some frequencies show birdies, and the waterfall shows marks while you tune. ([9](09-troubleshooting.md)) |
 | Settings app | Seen on a radio, with drawing faults on some screens. The rows new since test.11 are built, not seen. ([4](04-settings.md)) |
 | Digital modes | PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 have decoded real signals on the radio, receive only; of the radio's own sends, FT8 and a packet have been keyed on a bench (25 Dec 2026, an earlier build), JS8 has not, and no station has been recorded decoding any of them. Those keys type no accented letters, and the text INFO sends is yours to write in Settings, Modes. CW heard nothing in that run, and RTTY, PSK31 and APRS were not run. The JS8 word list stops at 15,600 words and the grid squares; any other word shows as "?". ([7](07-modes-and-apps.md)) |
@@ -20,7 +20,7 @@ One list of what works in part, what is coming and what is for a later version, 
 
 ## Built, not yet seen on a radio
 
-Written and tested on a computer. [Chapter 7](07-modes-and-apps.md) and [chapter 4](04-settings.md) say which. In short: the scope and waterfall code, the key changes of test.10 and test.11, the RADIO, MUSIC, A-CALL, APRS, HFSS, TEXT, ABOUT and GPS apps, scanning, ATU control, the SWR sweep, GPS time and grid squares, satellite pass tracking, logging and ADIF, channel sets by region, FT4, JS8, WSPR, Olivia and Contestia, DSC, SSTV, WeFax and Hellschreiber, the web app's stock-radio backup and SWR sweep view, and encryption and frequency hopping with their Settings groups. <!-- TX -->
+Written and tested on a computer. [Chapter 7](07-modes-and-apps.md) and [chapter 4](04-settings.md) say which. In short: the scope and waterfall code, the key changes of test.10 and test.11, the RADIO, MUSIC, A-CALL, APRS, HFSS, TEXT, ABOUT and GPS apps, scanning, ATU control, the SWR sweep, GPS time and grid squares, satellite pass tracking, logging and ADIF, FT4, JS8, WSPR, Olivia and Contestia, DSC, SSTV, WeFax and Hellschreiber, the web app's stock-radio backup and SWR sweep view, and encryption and frequency hopping with their Settings groups. <!-- TX -->
 
 The radio's own tuner: from test.13 holding TUNE starts a tune, and the relays are driven ([chapter 5](05-transmitting.md)). On 23 Dec 2026 a long search moved the relays on a second radio, into a 50 ohm load on 40 and 20 m (measured by @aramder); it hasn't matched an antenna yet. <!-- TX -->
 
@@ -37,7 +37,6 @@ Not in any build. The pull request's number is the source.
 | What it does | Pull requests |
 |---|---|
 | FX.25 sent on packet, off by default (the code that receives FX.25 and IL2P is written, but the radio doesn't use it yet) | #182, #183, #186 |
-| FM on 10 m follows the power step | #318 |
 | Drive values for 2 m and 70 cm; transmitting there stays refused | #333 |
 | Going back to the stock firmware from the app | #331 |
 

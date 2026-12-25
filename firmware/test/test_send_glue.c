@@ -89,6 +89,7 @@ int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at)
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
 int Pmr171Vox_Holding(void) { return 0; }
 static int keyer_hold;
+static int hell_keyed;                 /* a Feld Hell send on the air */
 int Pmr171Keyer_Holding(void) { return keyer_hold; }
 static int crypt_on, crypt_refused;
 static const char *crypt_said;
@@ -106,7 +107,8 @@ bool is_splitmode(void) { return split; }
 bool is_vfo_b(void) { return vfo_b; }
 static int key_answer;          /* a trip's hold */
 int Pmr171TxProtect_KeyUpAnswer(void) { return key_answer; }
-int32_t Pmr171UiKeys_XitHz(void) { return 0; }
+static int32_t xit_hz;
+int32_t Pmr171UiKeys_XitHz(void) { return xit_hz; }
 volatile uint32_t pmr171_txr_count, pmr171_txpr_trip_count;
 volatile uint8_t pmr171_txr_last, pmr171_txpr_trip_last;
 #endif
@@ -114,7 +116,11 @@ volatile uint8_t pmr171_txr_last, pmr171_txpr_trip_last;
 /* the link's JS8_SEND, as pmr171_oproto_glue.c handles it */
 static struct { bool ft8_on; } ports[2], *P = ports;
 static void send_error(uint8_t e, uint8_t type, uint8_t seq) { (void)type; (void)seq; err = e; }
-__attribute__((unused)) static void reply_send(const struct oproto_msg *a, uint8_t seq) { (void)seq; replied++; if (a->type == OP_JS8_TX) reply_flags = a->u.js8_tx.flags; }
+/* WSPR_STATE as it went out: its bytes, how it went (a push -1), and how many */
+static uint8_t ws_b[160];
+static int ws_n, ws_seq, ws_msgs;
+static void ws_sent(const struct oproto_msg *a, int seq) { ws_n = oproto_msg_encode(a, ws_b, sizeof ws_b); ws_seq = seq; ws_msgs++; }
+__attribute__((unused)) static void reply_send(const struct oproto_msg *a, int seq) { if (a->type == OP_WSPR_STATE) { ws_sent(a, seq); return; } replied++; if (a->type == OP_JS8_TX) reply_flags = a->u.js8_tx.flags; }
 static void dispatch(const struct oproto_msg *m, uint8_t seq)
 {
     switch (m->type) {
@@ -382,6 +388,15 @@ static void test_ft8(void)
     pass(31000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "FT8: nothing keys while a keyer clip holds TX");
     keyer_hold = 0;
+    /* hell-send: and a Feld Hell send, which can be picked beside FT8 */
+    CHECK((Pmr171Ft8_Others() & 2u) == 0u && !Pmr171Ft8_Holding(), "no Hell send: no other source");
+    hell_keyed = 1;
+    CHECK((Pmr171Ft8_Others() & 2u) != 0u && Pmr171Ft8_Holding(), "a Hell send is another source, and holds TX on");
+    (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+    (void)ft8_cq();
+    pass(31000);
+    CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "FT8: nothing keys while a Hell send holds TX");
+    hell_keyed = 0;
     (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
     pass(10);
 
@@ -1430,8 +1445,20 @@ static void test_js8_heard_slots(void)
 #endif
 
 #include "midnight.h"
-int main(void)
+#ifndef PMR171_RX_ONLY
+static void test_wspr_send(void);
+#endif
+_Bool Pmr171Sstv_Armed(void) { return 0; }    /* window-guard */
+int main(int argc, char **argv)
 {
+#ifndef PMR171_RX_ONLY
+    if (argc == 2 && !strcmp(argv[1], "--wspr")) {   /* a run of its own: the link sets the clock, which test_midnight must not have had */
+        test_wspr_send();
+        printf("test_send_glue --wspr: %d checks, %d failed\n", checks, fails);
+        return fails != 0;
+    }
+#endif
+    (void)argc; (void)argv;
 #ifndef PMR171_RX_ONLY
     test_sstv_tune();
 #endif
@@ -1550,6 +1577,9 @@ void Pmr171Olivia_Run(void) {}
 _Bool Pmr171Olivia_Keyed(void) { return 0; }
 uint8_t Pmr171Olivia_TxAudio(void) { return 0; }
 uint32_t Pmr171Olivia_TxFill(float *out, uint32_t n) { (void)out; return n; }
+_Bool Pmr171Hell_Keyed(void) { return hell_keyed != 0; }
+uint8_t Pmr171Hell_TxAudio(void) { return 0; }
+uint32_t Pmr171Hell_TxFill(float *out, uint32_t n) { (void)out; return n; }
 
 /* SSTV send (pmr171_dec_glue.c): armed in test_sstv_tune only */
 #ifndef PMR171_RX_ONLY
@@ -1591,4 +1621,8 @@ static void test_key_ups(void)
     pmr171_ft8_mode = 0;
     pass(100);
 }
+#endif
+
+#ifndef PMR171_RX_ONLY
+#include "wsprsend.h"
 #endif

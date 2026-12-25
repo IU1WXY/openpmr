@@ -107,7 +107,9 @@ typedef struct {
                                      * read on: the floor is there only (tun_floor_step); the tune's rows are this variant's */
     uint8_t  floor_dw[TUN_BANDS];   /* fix-364: the owner's watt meter at floor_step, in FM, 0.1 W */
     uint16_t out_bands;             /* tune-outside-2: the bands (bit, tun_band) where the carrier for an outside tuner may use
-                                     * floor_range's tune step as its step for about 5 W (tun_out_known) */
+                                     * floor_range's steps (tun_out_known) */
+    uint8_t  out_step[TUN_BANDS], out_dw[TUN_BANDS];   /* tune-seven: that carrier's step and its watts in CW, 0.1 W, rounded
+                                     * up, on those bands; 0 none from TUN_OUT_LOW_DW to TUN_OUT_MAX_DW: the tune's own step */
     struct { uint8_t range, step[TUN_BANDS], dw[TUN_BANDS]; } tune[TUN_RANGES];   /* tune-range: a tune's step and its watts,
                                      * 0.1 W, rounded up, by the stock's power range, both in CW, the mode a tune keys in
                                      * (tune-range-2); 0 no row: a tune there keys at step 1 (fix-133-10) */
@@ -170,7 +172,7 @@ typedef enum {
     TUN_RES_NO_STEP,      /* not returned since fix-133-10 (no row tunes at step 1); kept so TUNER_STATE's end codes stay */
     TUN_RES_LOW_POWER,    /* fix-133-11: the band table has no row and a dwell read forward under TUN_MIN_CALC_W; or it has
                            * one and TUN_LOW_DWELLS in a row did (tune-range-2) */
-    TUN_RES_FM_HI,        /* fix-133-12: FM from 28 MHz (tun_port_t.fm_hi, #191's test): refused at the start, nothing moved */
+    TUN_RES_FM_HI,        /* fix-133-12: FM from the direct-FM edge (txsw_fm_hi_hz; tun_port_t.fm_hi, #191's test): refused at the start, nothing moved */
     TUN_RES_COUNT
 } tun_result_t;
 
@@ -179,7 +181,7 @@ typedef struct {
      * switch's selection, in the mode the tune keys). */
     txp_result_t (*check)(void *ctx, uint32_t hz);
     void *ctx;
-    /* fix-133-12: 1 when a tune at hz would key FM from 28 MHz (the glue: Pmr171TxCarrier_FmHiRefused with the
+    /* fix-133-12: 1 when a tune at hz would key FM from the direct-FM edge (txsw_fm_hi_hz; the glue: Pmr171TxCarrier_FmHiRefused with the
      * tune flag set, #191's test); NULL: never.  Asked at the start, before any relay moves or key-up. */
     int (*fm_hi)(void *ctx, uint32_t hz);
 } tun_port_t;
@@ -194,7 +196,7 @@ typedef struct {
     _Bool         step_known;       /* tune-range: that step is a measured one. 0, the lowest: a dwell read under
                                      * TUN_MIN_CALC_W ends the tune (TUN_RES_LOW_POWER), nothing is searched blind; 1: TUN_LOW_DWELLS in a row do */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
-    uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
+    uint8_t       tot_s;            /* TOT-TIMER as stored (txpr_tot_short_s) */
     _Bool         reading;
     float         fwd_w, rev_w;
     uint32_t      hz;               /* fix-133-13: the frequency a key-up now would use (the glue's tx_hz in receive); 0: not given */
@@ -274,9 +276,11 @@ uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the b
  * with no row there, no step on the band, or a range not read (0xFF) */
 uint8_t      tun_tune_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz);
 /* tune-outside: the carrier an outside tuner matches on (the owner, 24 Dec 2026, Q148). dw[s] is step s's power, 0.1 W,
- * by the radio's own table (0 not measured), s 1 to top. The step nearest 5 W, at most one step over the last one that is
- * not over 5 W, never one over watt_w; 0: none measured fits. */
-#define TUN_OUT_DW      50u
+ * by the radio's own table (0 not measured), s 1 to top. The step nearest TUN_OUT_DW, at most the first measured one over
+ * the last one that is not over it, never one over watt_w or TUN_OUT_MAX_DW; 0: none measured fits. tune-seven (the owner, 25
+ * Dec 2026, question 170): about 7 W, 5 before: an outside tuner needs 5 W at the least. The radio's own tune stays at about 5 */
+#define TUN_OUT_DW      70u
+#define TUN_OUT_LOW_DW  55u      /* a carrier known to be under this says its watts as it starts */
 #define TUN_OUT_MAX_DW  80u      /* no step whose figure is over 8 W is keyed, whatever the user's own table offers */
 #define TUN_OUT_MS      3000u    /* the carrier, at most (TXPR_OUT_HOLD_MS) */
 #define TUN_OUT_GAP_MS  2000u    /* before another */
@@ -286,9 +290,15 @@ uint8_t      tun_tune_step(const tun_layout_t *lay, uint8_t variant, uint8_t ran
 #define TUN_OUT_MIN_W   0.08f
 #define TUN_OUT_TRIES   3u       /* tune-outside-2: this many in a row without a match, whoever asked for them, */
 #define TUN_OUT_REST_MS 30000u   /* and the next waits this long; a match clears the count, and so does this long without one */
-/* the step measured for about 5 W on hz's band, and its power, 0.1 W: only on the board variant and power range it was read
- * on, and only while that reading holds (out_bands). 0: none known, and *dw as it was */
-uint8_t      tun_out_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz, uint16_t *dw);
+/* the step measured for this carrier on hz's band, and its power, 0.1 W: only on the board variant and power range it was read
+ * on, and only while that reading holds (out_bands); out_step, or the tune's own where that has none or is over watt_w (the
+ * caller checks that one). 0: none known, and *dw as it was */
+uint8_t      tun_out_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz, uint16_t *dw);
+/* what holds the carrier under 7 W: nothing (or the band's own most), the power set, Watt protection, the PA's heat */
+enum { TUN_OUT_FULL, TUN_OUT_BY_POWER, TUN_OUT_BY_WATT, TUN_OUT_BY_HEAT };
+/* the line as it starts: with its watts, and what holds it there, when they are known to be under TUN_OUT_LOW_DW, its step when
+ * they aren't known */
+const char  *tun_out_start_text(char *buf, size_t n, uint8_t step, uint16_t dw, uint8_t held);
 const char  *tun_out_none_text(char *buf, size_t n, uint32_t hz);   /* why nothing is sent there, and what to do: two lines */
 uint8_t      tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w);
 /* the end's line: the watts the radio's meter read, 0.1 W (0: none, the step is said), the last SWR x 100 (0 none read),
@@ -310,6 +320,12 @@ uint8_t      tun_tune_needs_w(const tun_layout_t *lay, uint8_t variant, uint8_t 
 uint8_t      tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);
 /* What a step under the floor costs, for the screen; NULL at the floor or over it, or with no floor. */
 const char  *tun_floor_note(uint8_t floor, uint8_t step);
+/* watts-screen: the power our meter reads an SWR from on hz's band (floor_dw: watts, the same in any mode), or on one not measured the highest of those that
+ * are; 0: no tuner here */
+uint16_t     tun_read_dw(const tun_layout_t *lay, uint32_t hz);
+/* One line when the power set, dw at its peak and dw / part as the meters see it (AM's carrier: 4), is under what the
+ * SWR trip (trip_dw) or an auto tune (read_dw) needs; 0 in any: not known, nothing said of it. NULL: nothing to say. */
+const char  *tun_power_note(uint16_t dw, uint8_t part, uint16_t trip_dw, uint16_t read_dw, char *buf, unsigned n);
 tun_result_t tun_start(tun_t *t, uint32_t hz);      /* TUN_RES_NONE: started */
 tun_result_t tun_start_check(tun_t *t, uint32_t hz);   /* fix-133-3: tun_start's refusals, nothing started or moved
                                                           (only tun_t.refused set): TUN_RES_NONE, it would start */

@@ -95,8 +95,13 @@ uint8_t pmr171_cw_practice; // EEPROM_PMR171_CW_PRACTICE: the CW_SET panel's TRA
 uint8_t pmr171_usb_sdr = PMR171_USB_SDR_AUDIO; // EEPROM_PMR171_USB_SDR: what the USB audio stream carries in receive
 uint8_t pmr171_swr_step; // EEPROM_PMR171_SWR_STEP: the one-time VSWR-THRESHOLD step done
 uint8_t pmr171_pwr_steps; // EEPROM_PMR171_PWR_STEPS: the store holds the power as steps (power-steps-2)
-uint16_t pmr171_pwr_w; // EEPROM_PMR171_PWR_W: the power setting in watts, 0.1 W, 0 steps (pwr-watts)
+uint16_t pmr171_pwr_store; // EEPROM_PMR171_PWR_W as stored (watts-power)
+uint16_t pmr171_pwr_w; // the power setting in watts from it, 0.1 W, 0 steps (pwr-watts)
+uint8_t pmr171_pwr_built; // from it: 1 watts set by this build (watts-power)
+uint8_t pmr171_pwr_pct; // EEPROM_PMR171_PWR_PCT: 1, CAT 0x28's 100 % is 20 W
+uint8_t pmr171_pwr_by; // EEPROM_PMR171_PWR_BY: 0 the screens and the knob set watts, 1 steps
 uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS]; // EEPROM_PMR171_PWRTAB: the power table (pwr-table)
+uint16_t pmr171_pwrtab_mark; // EEPROM_PMR171_PWRTAB_MARK: 10 m's points to be measured again (fix-318-3)
 #if EEPROM_PMR171_PWRTAB + PWRTAB_ROWS * PWRTAB_POINTS > EEPROM_FIRST_UNUSED || PWRTAB_ROWS * PWRTAB_POINTS != 84
 #error "pwr-table: the power table's store ids"
 #endif
@@ -108,6 +113,7 @@ extern uint16_t pmr171_js8_info[PMR171_JS8_INFO_IDS];     /* pmr171_js8_glue.c: 
 #if EEPROM_PMR171_JS8_INFO + PMR171_JS8_INFO_IDS > EEPROM_FIRST_UNUSED
 #error "js8-keypad: the INFO text's store ids"
 #endif
+extern uint16_t wc_last[PMR171_WC_LAST_IDS];              /* firmware/worldchan/worldchan.c: the built-in channel in use (world-read) */
 extern uint16_t pmr171_sb_keep[PMR171_SB_KEEP_IDS];       /* pmr171_modekey_glue.c: firmware/uikeys uk_sb_keep (sb-poweroff) */
 extern uint16_t ua_app_use[8];     /* firmware/uiapps/uiapps.h: UA_USE_WORDS, the apps' use counts */
 uint8_t pmr171_model_ask;   /* owner-asks: RFP_ASK_* */
@@ -388,7 +394,11 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
 	{ ConfigEntry_Int32 | Calib_Val, EEPROM_TScal3_High,&mchf_touchscreen.cal[3], -1,INT32_MIN,INT32_MAX},    // INT DEFAULT PROBLEM,see above
 	{ ConfigEntry_Int32 | Calib_Val, EEPROM_TScal4_High,&mchf_touchscreen.cal[4], 74886,INT32_MIN,INT32_MAX}, // INT DEFAULT PROBLEM,see above
 	{ ConfigEntry_Int32 | Calib_Val, EEPROM_TScal5_High,&mchf_touchscreen.cal[5], -1630326,INT32_MIN,INT32_MAX}, // INT DEFAULT PROBLEM,see above
+#ifdef PMR171_BOARD
+	{ ConfigEntry_UInt16, EEPROM_NUMBER_OF_ENTRIES,&number_of_entries_cur_fw,PMR171_STORE_COUNT,PMR171_STORE_COUNT,PMR171_STORE_COUNT},   // count-freeze: a step back to test.14 or test.15 keeps the settings
+#else
 	{ ConfigEntry_UInt16, EEPROM_NUMBER_OF_ENTRIES,&number_of_entries_cur_fw,EEPROM_FIRST_UNUSED,EEPROM_FIRST_UNUSED,EEPROM_FIRST_UNUSED},
+#endif
 	{ ConfigEntry_UInt16, EEPROM_DSP_MODE_MASK,&ts.dsp.mode_mask,DSP_SWITCH_MODEMASK_ENABLE_DEFAULT,DSP_SWITCH_MODEMASK_ENABLE_DSPOFF,DSP_SWITCH_MODEMASK_ENABLE_MASK},
     { ConfigEntry_UInt8, EEPROM_ENABLE_PTT_RTS,&ts.enable_ptt_rts,0,0,1},
 	{ ConfigEntry_UInt32_16, EEPROM_CW_DECODER_THRESH,&cw_decoder_config.thresh,CW_DECODER_THRESH_DEFAULT,CW_DECODER_THRESH_MIN,CW_DECODER_THRESH_MAX}, // NO INT DEFAULT PROBLEM
@@ -447,7 +457,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_VOX_THRESHOLD, &pmr171_vox_threshold, VOX_THRESHOLD_DEFAULT, 0, VOX_THRESHOLD_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_FT8, &pmr171_ft8_mode, FT8_MODE_DEFAULT, 0, FT8_MODE_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_FT8_WD, &pmr171_ft8_wd, FT8_WD_DEFAULT, FT8_WD_MIN, FT8_WD_MAX},
-    { ConfigEntry_UInt8, EEPROM_PMR171_ACL_MODE, &pmr171_acl_mode, 0, 0, 2},
+    { ConfigEntry_UInt8, EEPROM_PMR171_ACL_MODE, &pmr171_acl_mode, 0, 0, 3},
     { ConfigEntry_UInt8, EEPROM_PMR171_ACL_COUNT, &pmr171_acl_count, 1, 1, 99},
     { ConfigEntry_UInt8, EEPROM_PMR171_ACL_DELAY, &pmr171_acl_delay, 3, 1, 60},
     { ConfigEntry_UInt8, EEPROM_PMR171_ACL_ON + 0, &pmr171_acl_on[0], 1, 0, 1},
@@ -638,7 +648,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_REGION, &pmr171_region, TXP_REGION_NONE, 0, TXP_REGION_COUNT - 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_RFPATH_MODEL, &pmr171_rfpath_model, PMR171_RFPATH_MODEL_DEFAULT, 0, PMR171_RFPATH_MODEL_UNSET},
     { ConfigEntry_UInt8 | Calib_Val, EEPROM_PMR171_CALIB_IMPORTED, &pmr171_calib_imported, 0, 0, 1},
-    { ConfigEntry_UInt8, EEPROM_PMR171_TOT_TIMER, &pmr171_tot_timer, PMR171_TOT_DEFAULT, 40, 61},
+    { ConfigEntry_UInt8, EEPROM_PMR171_TOT_TIMER, &pmr171_tot_timer, PMR171_TOT_DEFAULT, 40, 65},
     { ConfigEntry_UInt8, EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT, TXPR_WATT_MIN, TXPR_WATT_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_METER_SCALE, &pmr171_meter_scale, 100, 50, 5000},   /* tx-meter: METERS_SCALE_DEFAULT, _MIN, _MAX (meters.h) */
     { ConfigEntry_UInt8, EEPROM_PMR171_PA_TEMP_LIMIT, &pmr171_pa_temp_limit, TXPR_TEMP_DEFAULT, TXPR_TEMP_MIN, TXPR_TEMP_MAX},   /* pa-temp-limit */
@@ -734,13 +744,18 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 45, &pmr171_dial_keep[45], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 46, &pmr171_dial_keep[46], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 47, &pmr171_dial_keep[47], 0, 0, 0xffff},
-    { ConfigEntry_UInt8, EEPROM_PMR171_LOW_POWER, &pmr171_low_power, 0, 0, 1},   /* tuner-floor: off, the tuner's lowest step holds */
+    { ConfigEntry_UInt8, EEPROM_PMR171_LOW_POWER, &pmr171_low_power, 1, 0, 1},   /* watts-screen: no row since the owner's yes of 24 Dec 2026. 0, stored by an older build: its power keeps the tuner's lowest step until it is next set; no row, or any power set here: 1, which an older build reads as on */
+    { ConfigEntry_UInt8, EEPROM_PMR171_PWR_BY, &pmr171_pwr_by, 0, 0, 1},   /* watts-screen: watts first */
+    { ConfigEntry_UInt8, EEPROM_PMR171_PWR_PCT, &pmr171_pwr_pct, 0, 0, 1},   /* watts-power: off, CAT's percent is the stock's step */
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNE_HOLD, &pmr171_tune_hold, 0, 0, 1},   /* tune-outside: a held TUNE works the radio's own tuner */
     { ConfigEntry_UInt8, EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1},   /* spur-guard: off, no TX on 10 m or 6 m */
-    { ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, &pmr171_pwr_w, 0, 0, 500},   /* pwr-watts: 0 steps (off), else 10-500 (0.1 W) */
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, &pmr171_pwr_store, 0, 0, PMR171_PWR_W_STORE_MAX},   /* pwr-watts: 0 steps (off), else 10-500 (0.1 W); watts-power: or bit 15 and 1-200 */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 0, &pmr171_sb_keep[0], 0, 0, 0xffff},   /* sb-poweroff: each mode's last sideband */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 1, &pmr171_sb_keep[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 2, &pmr171_sb_keep[2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 0, &wc_last[0], 0, 0, 0xffff},   /* world-read: the built-in channel in use */
+    { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 1, &wc_last[1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 2, &wc_last[2], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 0, &pmr171_js8_info[0], 0, 0, 0xffff},   /* js8-keypad: JS8's INFO text */
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 1, &pmr171_js8_info[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 2, &pmr171_js8_info[2], 0, 0, 0xffff},
@@ -840,6 +855,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 81, &pmr171_pwrtab[13][3], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 82, &pmr171_pwrtab[13][4], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 83, &pmr171_pwrtab[13][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB_MARK, &pmr171_pwrtab_mark, 0, 0, 0xffff},   /* fix-318-3: 0 absent (not marked yet) */
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_PRACTICE, &pmr171_cw_practice, 0, 0, 1},
     // the stock's per-band trims and TX level, written once by Pmr171EepromCal_Import
     { ConfigEntry_UInt8 | Calib_Val, EEPROM_PMR171_FWD_TRIM + 0, &pmr171_cal_bands.fwd[0], EEPROMCAL_TRIM_X1, 0, EEPROMCAL_TRIM_MAX},
@@ -933,7 +949,7 @@ static void __attribute__ ((noinline)) UiReadSettingEEPROM_UInt8(uint16_t addr, 
     if(ConfigStorage_ReadVariable(addr, &value) == 0)
     {
         *val_ptr = value;
-        if (*val_ptr < min_val || *val_ptr > max_val || load_default)
+        if (value < min_val || value > max_val || load_default)
         {
             *val_ptr = default_val;
         }
@@ -1365,6 +1381,45 @@ static int32_t UiConfiguration_CompareConfigBuildVersions(uint major, uint32_t m
 }
 
 
+#ifdef PMR171_BOARD
+/* count-freeze (docs/reports/count-freeze.md): the value of a setting that test.14 or test.15 acts on with more power than this
+ * version does, 0 none. It is stored with STORE_NOT_OLD on it, out of their range, so there it loads its default, which is safe. */
+#define STORE_NOT_OLD 0x80u
+static uint8_t UiConfiguration_OldUnsafe(uint16_t id)
+{
+    switch (id)
+    {
+    case EEPROM_TX_AUDIO_SRC:       return TX_AUDIO_DIGIQ;   // test.14 drives as hard as it can on any I and Q; there: the mic
+    case EEPROM_PMR171_TUNER_ON:    return 1;   // test.14 tunes with 9 to 12 W on 20 and 17 m; there: the tuner off
+    case EEPROM_PMR171_SPUR_TX:     return 1;   // both send voice in narrow FM on 10 m with about 15 W at any step; there: no TX on 10 m and 6 m
+    default:                        return 0;
+    }
+}
+
+static void UiConfiguration_ReadNotOld(const ConfigEntryDescriptor* ced_ptr)   // after the row's own read
+{
+    uint16_t v = 0;
+    const uint8_t u = UiConfiguration_OldUnsafe(ced_ptr->id);
+    if (u != 0 && ConfigStorage_ReadVariable(ced_ptr->id, &v) == 0 && v == (STORE_NOT_OLD | u))
+    {
+        *(volatile uint8_t*)ced_ptr->val_ptr = u;
+    }
+    if (ced_ptr->id == EEPROM_TX_AUDIO_COMPRESS && *(volatile int16_t*)ced_ptr->val_ptr == 0
+            && ConfigStorage_ReadVariable(EEPROM_PMR171_COMP_OFF, &v) == 0 && v == 1)
+    {
+        *(volatile int16_t*)ced_ptr->val_ptr = TX_AUDIO_COMPRESSION_MIN;
+    }
+}
+
+static uint16_t UiConfiguration_WriteComp(int16_t level)   // OFF as 0 and its mark; the mark first, so a cut between them loses no OFF
+{
+    const bool off = level == TX_AUDIO_COMPRESSION_MIN;
+    const uint16_t retval = UiWriteSettingEEPROM_UInt16(EEPROM_PMR171_COMP_OFF, off ? 1 : 0);
+    const uint16_t r = UiWriteSettingEEPROM_Int16(EEPROM_TX_AUDIO_COMPRESS, off ? 0 : level);
+    return retval == HAL_OK ? r : retval;   // save-result: the first one's failure kept
+}
+#endif
+
 void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, bool load_default)
 {
     switch(ced_ptr->typeId & ConfigEntry_TypeMask)
@@ -1403,6 +1458,9 @@ void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, b
 //    break;
 
     }
+#ifdef PMR171_BOARD
+    if (!load_default) { UiConfiguration_ReadNotOld(ced_ptr); }
+#endif
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     Pmr171Cat_CalDrop(ced_ptr->val_ptr);   // cat-cal-ram (#326): a load or "load defaults" ends CAT's hold, so its value saves
 #endif
@@ -1410,6 +1468,15 @@ void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, b
 uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_ptr)
 {
     uint16_t retval = HAL_ERROR;
+#ifdef PMR171_BOARD
+    if (ced_ptr->id == EEPROM_TX_AUDIO_COMPRESS) { return UiConfiguration_WriteComp(*(volatile int16_t*)ced_ptr->val_ptr); }
+    const uint8_t u = UiConfiguration_OldUnsafe(ced_ptr->id);
+    if (u != 0 && *(volatile uint8_t*)ced_ptr->val_ptr == u) { return UiWriteSettingEEPROM_UInt16(ced_ptr->id, STORE_NOT_OLD | u); }
+    if (ced_ptr->val_ptr == (volatile void*)&ts.power_level)   // count-freeze: beside watts, the step under them as things are now; a channel's VFO: WriteOwn's
+    {
+        return UiWriteSettingEEPROM_UInt16(ced_ptr->id, Pmr171EepromCal_StoreLevel(ts.power_level, pmr171_pwr_store));
+    }
+#endif
     switch(ced_ptr->typeId & ConfigEntry_TypeMask)
     {
 
@@ -1454,11 +1521,13 @@ uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_p
 static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
 {
     uint8_t u8;
+    uint16_t u16;
     uint32_t u32;
     ConfigEntryDescriptor d = *ced_ptr;
     switch (ced_ptr->id)
     {
-    case EEPROM_TX_POWER_LEVEL:         u8 = save_own.power; d.val_ptr = &u8; break;
+    case EEPROM_TX_POWER_LEVEL:         u8 = Pmr171EepromCal_StoreLevel(save_own.power, save_own.pwr); d.val_ptr = &u8; break;
+    case EEPROM_PMR171_PWR_W:           u16 = save_own.pwr; d.val_ptr = &u16; break;   // watts-power: watts or a step, with that level
     case EEPROM_DIGI_MODE_CONF:         u8 = save_own.digital; d.val_ptr = &u8; break;   // recall-keyed-13 (review-260h 3)
     case EEPROM_FREQ_CONV_MODE:         u32 = save_own.iq; d.val_ptr = &u32; break;   // recall-keyed-14 (review-260i 4)
     case EEPROM_FM_SUBAUDIBLE_TONE_GEN: u32 = save_own.gen; d.val_ptr = &u32; break;
@@ -1498,6 +1567,7 @@ static bool UiConfiguration_WriteConfigEntries(void)
 #endif
     for (int idx = 0; go && ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
     {
+        if (ConfigEntryInfo[idx].id == EEPROM_NUMBER_OF_ENTRIES) { continue; }   // count-freeze: the save's last write
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
         if (save_own_in)
         {
@@ -1650,6 +1720,18 @@ void UiConfiguration_FixDefaultsNotLoadedIssue()
     }
 }
 
+#ifdef PMR171_BOARD
+/* world-lows: the store holds settings of ours, this version's, an older one's or a later one's. A later one's entries that
+ * this version doesn't know are read by nothing here and stay in the store, and a value out of this version's range loads its
+ * default. So an id never changes its meaning: a setting that means something else takes a new id. */
+static bool UiConfiguration_HasRecord(void)
+{
+    uint16_t n = 0;
+    const uint16_t st = ConfigStorage_ReadVariable(EEPROM_NUMBER_OF_ENTRIES, &n);
+    return mv_cfg_has_record(ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH, st, n, NB_OF_VAR) != 0;
+}
+#endif
+
 /**
  * Loads values stored in non-volatile memory into ram.
  * @param load_freq_mode_defaults if true, frequency default values will be loaded instead of EEPROM values, all other values are untouched.
@@ -1665,9 +1747,7 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
     /* rx-sound: a store without our record (blank, the stock's sectors after a restore)
      * or no store at all gives every setting its default at once */
     {
-        uint16_t n = 0;
-        const uint16_t st = ConfigStorage_ReadVariable(EEPROM_NUMBER_OF_ENTRIES, &n);
-        const bool rec = mv_cfg_has_record(ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH, st, n, EEPROM_FIRST_UNUSED);
+        const bool rec = UiConfiguration_HasRecord();
         if (!rec) { load_eeprom_defaults = true; }
         uint16_t mark = 0;   /* import-boot: the import's values stay in RAM on a defaults load (ReadConfigEntries) */
         pmr171_cal_marked = ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH
@@ -1679,6 +1759,7 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
 
     UiConfiguration_ReadConfigEntries(load_eeprom_defaults, UiConfiguration_NeedsDefaultIndex());
 #ifdef PMR171_BOARD
+    Pmr171EepromCal_PwrStoreRead();   /* watts-power: watts or a step, from id 989 just read */
     /* review-fixes-2: the model question's answer (setting 671), just read, before the dial
      * loads below check each frequency against the board's range (Pmr171Tune_Clamp) */
     Pmr171Expander_ApplyAnswer();
@@ -1695,10 +1776,14 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         _Static_assert(TXPR_POWER_STEPS == PMR171_POWER_STEPS && TXPR_TUNE_AS_TX == PA_LEVEL_TUNE_KEEP_CURRENT,
                        "txprotect's step constants are radio_management's");
         const int steps = Pmr171EepromCal_PowerSteps();
-        if (load_eeprom_defaults)   /* a fresh store: step 5 in steps (power-steps-3), else UHSDR's default */
+        if (load_eeprom_defaults)   /* a fresh store: 5 W (watts-screen), step 5 on a board with no table (power-steps-3), else UHSDR's default */
         {
             uint8_t lvl = ts.power_level;   /* ts is volatile */
-            if (txpr_power_fresh(&lvl, &pmr171_pwr_steps, steps)) { ts.power_level = lvl; }
+            if (txpr_power_fresh(&lvl, &pmr171_pwr_steps, steps))
+            {
+                const uint8_t under = Pmr171EepromCal_FreshW(50);
+                ts.power_level = under != 0u ? (uint8_t)(PMR171_POWER_STEPS - under) : lvl;
+            }
         }
         else
         {
@@ -1716,6 +1801,8 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         }
         ts.power_level = txpr_level_held(ts.power_level, steps);   /* tx-review-5 finding 5: a stored 25 is step 1 in steps */
     }
+    // fix-318-3: 10 m's power table points from before #318 (FM there on the direct path) marked once to be measured again
+    Pmr171EepromCal_PwrTabMark();
     // dead-settings-2: a store from before HVOL drove the handset loads it once as 64 (no handset gets louder)
     spkvol_hvol_load(&pmr171_hvol, &pmr171_hvol_mark);
     // KEY-VOLUME: the key beep is on whenever its volume is above 0, as the stock's
@@ -1798,6 +1885,10 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
     ts.display_rx_iq = ts.iq_auto_correction == 0;
 
 #ifdef PMR171_BOARD
+    if (load_freq_mode_defaults)
+    {
+        wc_last[0] = wc_last[1] = wc_last[2] = 0;   // world-read: a start on the frequency defaults, not on a channel
+    }
     Pmr171ModeKey_SbLoad();   // sb-poweroff: each mode's sideband pick, and a start in RTTY or PSK on its own
 #endif
 
@@ -1905,6 +1996,9 @@ uint16_t UiConfiguration_SaveEepromValues(void)
             retval = UiWriteSettingEEPROM_Filter();
             (void)save_put(retval);
         }
+#ifndef PMR171_BOARD
+        if (go) { (void)save_put(UiWriteSettingEEPROM_UInt16(EEPROM_NUMBER_OF_ENTRIES, number_of_entries_cur_fw)); }
+#endif
         retval = save_result;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
         save_own_in = false;   // recall-keyed-13: after the filter paths, which take the VFO's own too
@@ -1916,6 +2010,14 @@ uint16_t UiConfiguration_SaveEepromValues(void)
             if (retval == HAL_OK)
             {
                 retval = end;
+            }
+            // count-freeze: the count by itself after every other value is in. An older version takes the store by it, so a
+            // save cut or failed part-way leaves the count it found. A store with none gets it all the same: without it
+            // nothing saved is read
+            if (retval == HAL_OK || (go && !UiConfiguration_HasRecord()))
+            {
+                const uint16_t n = UiWriteSettingEEPROM_UInt16(EEPROM_NUMBER_OF_ENTRIES, number_of_entries_cur_fw);
+                if (retval == HAL_OK) { retval = n; }
             }
         }
 #endif

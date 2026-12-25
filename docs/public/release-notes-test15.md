@@ -133,7 +133,7 @@ By cable, only if the radio already runs OpenPMR: press "Update the radio" in th
 
 ## If you go back to an older build
 
-To test.14: it reads the same settings store, so your settings, channels and key slots stay as they are. It has no Hold TUNE setting, and your choice is kept for when you come back. test.14's faults come back too: AM and the radio's own digital sends put out almost nothing, F1 on a USB keyboard transmits, and don't use USB I/Q as the TX audio or hold TUNE on 20 or 17 m with the radio's own tuner. This comes from the code, not from trying it. <!-- TX -->
+To test.14: every setting starts at its default, TX lock among them, and test.14 then saves those over yours. Your channels and key slots stay. Save a backup in the app first (Settings › Back up), and check the TX lock and your settings afterwards. It has no Hold TUNE setting, and your choice is kept for when you come back. test.14's faults come back too: AM and the radio's own digital sends put out almost nothing, F1 on a USB keyboard transmits, and don't use USB I/Q as the TX audio or hold TUNE on 20 or 17 m with the radio's own tuner. This comes from the code, not from trying it. <!-- TX -->
 
 To test.13 or older: the older build starts from your settings and key slots as they were before test.14 or test.15 first moved them. A TX lock you set since is gone, and a key you cleared since is back. Read [the steps in the test.14 notes](release-notes-test14.md#if-you-go-back-to-an-older-build) first. <!-- TX -->
 
