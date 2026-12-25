@@ -60,8 +60,25 @@ At 12.0 V, CW, 3 s, the peak and the whole hump at half the frequency:
 
 Steps 1 to 4 need a build without the guard, or one of the powers it leaves alone.
 
-## Tests on 54307aea2
-No failures: `test_drivewin` 3,049,340 checks, `test_pwrfloor_glue` 789,945, `test_pwrcap_glue` 1,000,165, `test_pttstop_glue` 3,571, `test_digsend` 2,100, `test_meters_glue`, and eleven more that use the changed files. `test_pwr_b11` passed on the code before its commit. The ARM syntax check: 21 files, 0 errors, in each of the normal, receive-only and developer builds.
+## window-guard-3: the second review's mends
+Code: 26b168fb5, on 6527b487c, which merges `origin/batch-12c` f79a67be3 (no conflict; f53c5130d is not in it).
+- **TUNE** is judged by the mode it goes out in, in `win_level()`. `test_digsend` reads each one from the audio path.
+- **WSPR beacon**: the audio path gives it the TX compressor's default gain and ALC decay, and neither reads nor changes the user's setting. `Pmr171Ft8_TxAudio` answers 2 for a beacon. In `test_digsend` its samples are the same with the compressor OFF, 0 to 12, custom and our own at 1, 5 and 10. In `test_pwrfloor_glue` the drive and the page's figure are the same for all of them, on 9 bands, both ranges, 5 rows and 3 supplies. The message's figure was right before; the audio was not.
+- **The note** says the seconds left (F2). **`Pmr171EepromCal_MoveFactor`** has a test, `move_factor()`.
+- **Build rules**: `test_fdvair` and `test_ambench` did not build on 7d68c082b. The first lacked `drivewin.c`. The second counts the writes of the drive factor: `RadioManagement_WindowDrive` made a fifth, which makes AM's map after it, so the count is now 5. That is a changed expectation, for the reviewer.
+
+Each mend undone in a scratch copy (exit 1: the test ran and failed):
+- beacon gain by the setting: test_digsend exit 1, digsend: 2724 checks, 124 failed
+- beacon decay by the setting: test_digsend exit 1, digsend: 2724 checks, 64 failed
+- beacon not told apart: test_send_glue exit 1, test_send_glue --wspr: 3062376 checks, 766401 failed
+- 10 s always in the note: test_send_glue exit 1, test_send_glue --wspr: 3062376 checks, 5 failed
+- TUNE in FM and CW as USB: test_pwrfloor_glue exit 1, pwrfloor glue: 802338 checks, 59 failed
+- TUNE in RTTY as USB: test_pwrfloor_glue exit 1, pwrfloor glue: 802338 checks, 19 failed
+- the guard by the compressor in a beacon: test_pwrfloor_glue exit 1, pwrfloor glue: 802338 checks, 552 failed
+- a keyed move not guarded: test_pwrfloor_glue exit 1, pwrfloor glue: 802338 checks, 6 failed
+- a keyed move takes the new factor: test_pwrfloor_glue exit 1, pwrfloor glue: 802338 checks, 314 failed
+
+Tests on 3163fad1c, whose code is 26b168fb5's: 25 programs, 0 failed. The ARM syntax check: 754 files, 0 errors, in each of the normal, developer and receive-only builds.
 
 ## Next
-The firmware build, then a TX review by someone else, then the join into `batch-12c`.
+The two images (queued), then `batch-12c` fast-forwarded to this branch, then the merge check.
