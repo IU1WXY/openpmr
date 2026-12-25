@@ -117,6 +117,7 @@ impl Radio {
                     }
                     Some((t::JS8_TX, vec![self.js8, 0, 0, 0, self.auto << 1, 0xE8, 3, 0, 0]))
                 }
+                t::WSPR_CTL => Some((t::WSPR_STATE, [vec![(p[0] != 0) as u8], vec![0; 24]].concat())),
                 t::SSTV_SEND => Some((t::SSTV_TX, vec![if p[0] != 0 { 1 } else { 4 }, p[1], 0, 0, 0, 0, 0, 0])),
                 t::TEXT_SEND => Some((0x52, vec![p[0], 20, (p.len() - 2) as u8, 0, 200, 0])),
                 t::PTT if p[0] != 0 && self.latched => None,
@@ -931,12 +932,13 @@ fn an_idle_rigctld_link_queues_no_meters() {
     assert_eq!(lock(&l.link.mine).as_ref().unwrap().rx.try_iter().count(), 0);
 }
 
-/// Every send a client can start: FT8, a JS8 message, JS8's automatic replies, SSTV, CW and RTTY text.
+/// Every send a client can start: FT8, a JS8 message, JS8's automatic replies, SSTV, WSPR beacons, CW and RTTY text.
 const SENDS: &[(u8, &[u8])] = &[
     (t::FT8_SEND, &[1, 0, 0xE8, 3]),
     (t::JS8_SEND, &[1, 0xE8, 3, b'H', b'I']),
     (t::JS8_SEND, &[4, 0x7F, 0]),
     (t::SSTV_SEND, &[1, 8]),
+    (t::WSPR_CTL, &[1, 10, 2, 10, 0, 0, 0]),
     (t::TEXT_SEND, &[1, 1, b'C', b'Q']),
     (t::TEXT_SEND, &[2, 1, b'C', b'Q']),
 ];
@@ -947,6 +949,7 @@ fn ends() -> Vec<(u8, Vec<u8>)> {
         (t::JS8_SEND, vec![0, 0, 0]),
         (t::JS8_SEND, vec![4, 0, 0]),
         (t::SSTV_SEND, vec![0, 0]),
+        (t::WSPR_CTL, vec![0; 7]),
         (t::TEXT_SEND, vec![1, 2]),
         (t::TEXT_SEND, vec![2, 2]),
     ];
@@ -1065,7 +1068,7 @@ fn any_client_stops_a_guests_sends_with_no_lend() {
     let other = Got::attach(&hub, Role::Remote);
     let stops: &[(u8, &[u8])] = &[
         (t::PTT, &[0]), (t::TUNER_CTL, &[0]), (t::SCAN_CTL, &[0, 0, 0]), (t::SAT_CTL, &[0; 23]), (t::FT8_SEND, &[0, 0, 0, 0]),
-        (t::JS8_SEND, &[0, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::TEXT_SEND, &[1, 2]), (t::TEXT_SEND, &[4, 2]),
+        (t::JS8_SEND, &[0, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::WSPR_CTL, &[0; 7]), (t::TEXT_SEND, &[1, 2]), (t::TEXT_SEND, &[4, 2]),
     ];
     lock(&hub.inner).holder = Some(Holder::Remote(99));   // some other guest has the lend
     for c in [&page, &other] {

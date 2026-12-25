@@ -7,45 +7,10 @@ The rounds before fix-4: whole in this file at cd60703bc.
 ## Batch-12-fix-4 (25 Dec; whole in this file at cd60703bc)
 The three tests that failed were gaps in the tests. `PAST_9=1`: sectors 8-11 carry code and tables, and the layout check fails a build with under 65,536 B free in bank 1. `make-update.py` and `release-files.sh` take such an image. From test.15 the cable works; from test.14 test.15 goes on first; a USB stick keeps the settings from both. `batch-12a` 142f11b7c merged. 194 host programs, web 889 and panelsim passed on c45a434bd.
 
-## Batch-12-join-2 (25 Dec; branch `batch-12b`; no radio, no key-up, no firmware build)
-**1. `wspr-send` d13c69ea6, with `tx-timer-long`** (merge af089a9c8, then 9f7d6a5d3). Nine conflicts, both sides kept. `web/settings-table.js` was made again from `settings.c`.
-- A beacon's power is the watts a key-up really sends (`Pmr171EepromCal_PwrShow`): the figure set, held by the band's most and the protections. The row says "37 dBm, 5W".
-- Where those watts are only "about", or the power is a step, the last beacon's meter reading goes first ("by the meter"), else the "about" watts or the step's.
-- PTT while a beacon only waits now transmits at once and turns the beacon off. Before, the first press only turned it off. A press from the beacon's key-up on, and in the moment after it, is still only the stop.
-- What that changes besides: while a beacon waits, the app may swap the VFOs (it got "busy" before). A dial outside the WSPR window turns the beacon off, as before. An FT8 send that waits for its slot still takes the first press as a stop.
-- `test_send_glue --wspr` covers both: 14,820 checks.
-
-**2. `world-channels` 25588de2f** (merge 6e2ed3f0a). No conflict. `firmware/worldchan/` is in no firmware makefile, so nothing new is in flash. Its own checks: 15,013 in C, 48 in Python, 906 web tests with everything else.
-
-**3. `fix-15-fm28-path` (#318) is not merged.** The job reached its size limit. The merge was tried at 6e2ed3f0a and undone: 17 files in conflict.
-
-**Tests, on 6e2ed3f0a** (this file alone changed after it): all 104 host test programs that read a file changed since fc5483cf7 pass, `test_send_glue` among them; web 906 of 906; `tools/worldchan` 48; `armsyn.sh` plain, dev and rx, the 179 files the change reaches, 0 errors. panelsim rc=0 panelsim: host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 257/257 scenes pass. Flash and RAM cost: not known until it is built.
-
-## Batch-12-join-3 (25 Dec; branch `batch-12b`; no radio, no key-up, no firmware build)
-**1. `master` 193ab06b8 and `tune-range-2`** (12d5b4c4d), then 80 m's step 11 (0c32759a0, 09e3157ff) and what ends a tune for low power (58d9f8639, b0f73ec61). A tune, Hold TUNE and the sweep use CW's steps by power range. The power you set is still never raised. "Under 5.0 W: no auto tune" goes by the watts our meter needs, as before. On a band whose power table the user filled in, the tune runs at the table's watts at CW's step, on either range (`Pmr171Tuner_TuneFloor`).
-**2. #318** (1aefbce83). On the PMR-171 narrow FM on 10 m takes the IF path for every source, a tune too; the edge is 30 MHz, read in one place (`txc_path_in`) by the key-up and by what is told of it.
-- 10 m points marked "measure again" are read by nothing: the drive, the watts, the texts and the step kept beside them take `pwr_use()`. New case in `test_pwrfloor_glue`; `test_txc_glue`'s path test runs on both edges.
-- "10 m FM: 15 W only" stays in the code, for a model whose edge is the stock's 28 MHz. On the PMR-171 nothing reaches it. The simulator's edge is 30 MHz now.
-- 6 m narrow FM from the mic still goes by the BK4819 and its loop.
-**3. The timer review is not done**: the job reached its size limit. The WSPR review's findings are another job's (`wspr-send-2`).
-
-**Tests.** 131 host test programs read a file #318's merge changed: 130 pass (five needed the new calls in their stand-ins). The six tuner programs pass again on 58d9f8639. Web 906 of 906 before 1aefbce83's commit. `armsyn.sh` plain, dev and rx at b0f73ec61, since 98ee6d962: 68 files each, 0 errors. panelsim, with the stand-in it needed (16e153a48): host build 0 warnings, 257 of 257 scenes.
-- **`test_pwr_b11` fails, and did at 98ee6d962 too**, against what the section above says. All 3,312 figures are AM in watts on a table the user filled in, where this build gives more than batch 11. That is `am-bench`'s change (the whole figure, not a quarter). The test counts AM as the same only for steps. It is left as it is: the coordinator decides whether its rule changes (counting AM on a filled table apart in its line 85: tried, it passes).
-- 12d5b4c4d was committed and pushed with that test failing, by a script of mine that hid its exit code; mended.
-
-## Batch-12-join-4 (25 Dec; branch `batch-12b`; no radio, no key-up, no firmware build)
-**1. Flash room** (7bde018b8). To sectors 8-11: the FT8/FT4 decoder, the DSC, NAVTEX and fax decoders, and the receive side of `Pmr171Dec_Tick` with `push_rec`. 32,050 B by 3c1b73645's symbols, so about 98,000 B free in bank 1 is expected; not known until the build says. All run from the main loop in receive only. SSTV's send tick was split off and stays in bank 1, for it ends a key-up. Not moved: `Pmr171Js8_Run` (it arms JS8's answers), `Pmr171Ft8_Tick` and `Pmr171CwText_Poll` (they send), `Pmr171UiKeys_Poll` (it reaches the store), `row_set`, `UiDriver_Init`.
-**2. `test_pwr_b11`** (fba2d27b3). AM in watts on a filled table is counted apart: 3,480 figures, 3,312 more than batch 11, 0 over the drive batch 11 gives a CW carrier for the same figure (AM peaks at the drive itself, as CW does). AM's drive raised by 3 % once: 3,282 over, it fails.
-**3. The timer review** (39d38baf7, 887f4eae6).
-- M1: `test_meters_glue` runs the send's own limit through the glue: refused in TX and with TUNE, CAT PTT or PTT held, dropped when one comes, one key-up only. M2: a 10 min timer in the sweep, the tune, KISS and Bluetooth. 17 rules undone one at a time, 17 caught.
-- The tune's own limit is 40 s at most, so no TX timer reaches it; its 60 s cap is tested past that limit.
-- L2: "LONG TX: STEP 10 AT MOST" shows while long sending holds the power ("POWER TO LOWEST" where the radio isn't in steps). In steps only when your step is over 10; in watts always, since the step behind them isn't kept.
-- L1, L3, L4: manual 06 and the changelog. L5: only the WSPR sender may ask now. L6 is `wspr-send-2`'s.
-**4. `fdv-mend` 5ec0aab02** (583225ecb; one conflict, the changelog, both sides kept) and the roadmap's goal for sending. `test_voicelim` reads 20 runs of noise together at each level, and the frames in step only without noise. With the limiter off, and with a lower drive in its place, it fails. Its known issue is 41 now, "fixed in the version after test.15". No pushed branch has a 41, so test.15's own page was not seen; 38 to 40 are copied from `origin/release-15`.
-**5. The mic on 10 m** (7c3b2f779). `test_voicelim`: at 28.0 to 29.7 MHz the mic's narrow FM takes the IF path, and a 1 kHz tone into the mic swings the I and Q 2,229 Hz loud, 223.0 at a tenth, 111.6 at a twentieth; 0 from a silent mic. 3 breaks, 3 caught. The codec and the mic's wiring are not covered.
-**6. `release-15`** isn't in `master` yet, so the changelog is not split.
-
-The results of join-4's last full run (7c3b2f779) were never in this report; join-6's below replace them.
+## Batch-12-join-2 to join-4 (25 Dec; branch `batch-12b`; whole in this file at d55f20938)
+- **join-2**: `wspr-send` d13c69ea6 (af089a9c8, 9f7d6a5d3) and `world-channels` 25588de2f (6e2ed3f0a).
+- **join-3**: `master` 193ab06b8, `tune-range-2` (12d5b4c4d) and #318 (1aefbce83). On the PMR-171 narrow FM on 10 m takes the IF path.
+- **join-4**: the FT8, DSC, NAVTEX and fax decoders moved to sectors 8-11 (7bde018b8), the timer review (39d38baf7, 887f4eae6), `fdv-mend` 5ec0aab02 (583225ecb), the mic on 10 m (7c3b2f779). `test_pwr_b11` counts AM in watts on a filled table apart (fba2d27b3).
 
 ## Batch-12-join-5 (25 Dec; branch `batch-12c`; no radio, no key-up)
 `batch-12b` holds a stray commit (f53c5130d, put back by 9a92f110c) and is not used again. The review of 4ac4da448: `review-batch-12b.md`, with the coordinator. That head built: 98,028 B free in bank 1 (the review's L6).
@@ -65,15 +30,36 @@ The results of join-4's last full run (7c3b2f779) were never in this report; joi
 **Mends undone one at a time, in a copy.** Caught: 3 of M1's, 2 of M2's, 2 of L2's, L3's, L5's. Not caught: M1's `fl != 0u`. With the watt protection under the tune's need, `Pmr171Tuner_TuneFloor` is 0 already, so the guard is not reached there; no case that needs it was found. `test_pwrfloor_glue` has that case now.
 
 **Tests**
-- On a304b96b9: all 130 host programs whose rule or source reaches a file changed since cd60703bc pass, `test_pwrfloor_glue` 672,092 checks and `test_pwrcap_glue` 1,000,165 among them. `test_pwr_b11`, `_t13` and `_t14` pass with their argument `build/pwr_forms.txt`; the failures of join-4's last run were its script's, which left it out.
+- On the tree committed as 88afbe866, before `bias-offset` was merged: `test_pwr_b11`, `_t13` and `_t14` pass with their argument `build/pwr_forms.txt` (join-7 put this right: it stood under a304b96b9, by the logs' times). The failures of join-4's last run were its script's, which left the argument out.
+- On a304b96b9: all 130 host programs whose rule or source reaches a file changed since cd60703bc pass, `test_pwrfloor_glue` 672,092 checks and `test_pwrcap_glue` 1,000,165 among them.
 - On c480bfe00 (one name changed after the 130): `test_fault`, `test_rxlines`, `test_fwrescue` pass; `armsyn.sh` plain, dev and rx since 4ac4da448, 74 files each, 0 errors; `settings-rows-check.py` 0 failing.
 - Web: only the files that read what changed, 183 of 184 at a load of 13; the one is "fix-344-5", and `settings-table.test.js` passes with its mend. **Not run:** all of web (it waits for a load under 6), panelsim, the layout check on an image with the end word.
 
-## Next
-1. The build queued as `fwrx batch-12b`: it says the room in bank 1 and whether the layout check takes the image with its new last word.
-2. `origin/wspr-send-2` (0359a4e10 when this was written, no conflict in a trial merge with 88afbe866) once the coordinator says it is ready; then the host tests it touches.
-3. All web tests on a quiet machine, and panelsim.
-4. A review of L2's refusal and L5's look at the writer: both came after the TX review.
-5. When `release-15` is in `master`: merge it, and put the changelog's newer lines under the version after test.15; compare known issue 41 with test.15's pages.
-6. On the radio, never done yet: code run from sectors 8-11, the mic on 10 m, the long-sending note.
+## Batch-12-join-7 (25 Dec; branch `batch-12c`; no radio, no key-up)
+**The reviews' last Lows** (reviews `review-tx-mends`, `review-12c-last`, with the coordinator)
+- **M2a** (7d284fdd7): a hold that comes during a tune still ends it ("Power not lowest"), but no longer uses up the automatic tune. The sends under the hold ask and wait; the first after it tunes. The same end with no hold uses it up, as before.
+- **M1a** (7d284fdd7): where the user's own table puts the tune's step over the Watt protection, the tune runs on the protection's figure by that table. In watts it ran on the power set. **In steps it ran at the step, over the protection by that table; that is mended too**, for the brief says a tune never goes over it. A sweep's or an outside tuner's carrier is not changed.
+- **Low 1** (9b9d2e6ef): the image's last word is read guarded. Unreadable, it counts as missing: no TX, and the rescue still opens after three failed starts.
+- **Low 5** (0478d3a2b): `usbctl.py` has words for check 78. The app had them (`web/oproto.js`).
+- Functions changed in transmit code: `tx_factor` (`pmr171_eepromcal_glue.c`), `Pmr171Tuner_Tick` (`pmr171_tuner_glue.c`). At start-up: `Pmr171Fault_StartCount` (`pmr171_fault.c`).
 
+**Known, not mended** (`review-12c-last`)
+- Low 2: a file cut short on a USB stick, ending in an earlier sector, can leave the old image's last word behind it, so the cut isn't seen. A flash word that failed to write isn't seen either. Needs the CRC put in after the link.
+- Low 3: an update writer cut 12 bytes before its end passes the look at it (one cut in 39,761). Padding the writer to 32 bytes would end that.
+- Low 4: only once a bias percent isn't 0, or on the bias image: the watts tables were read at the stock's bias, so the figure shown and the hold under the Watt protection come out low. The trip on measured watts still acts. Read 17 m and 10 m again before a percent changes.
+
+**Mends undone one at a time, in a copy.** Of ba6244ce9: `auto_band` left used up; reset without a hold; the protection's figure not used; the drive's ratio left out; a sweep's carrier raised too. Of 0478d3a2b: the last word read unguarded. 6 of 6 caught.
+
+**Tests**
+- On the tree committed as 7d284fdd7: `test_pwrfloor_glue` 755,933 checks, `test_tuner_glue` 12,703, 0 failed.
+- Just before it (only a bound in `test_pwrfloor_glue.c` changed after): `test_pwrcap_glue` 1,000,165, `test_tuner` 428,500, `test_tuneoff` 1,222, `test_tune_glue`, `test_pwr_b11`, `_t13`, `_t14`, 0 failed.
+- On the tree committed as 0478d3a2b: `test_fault` 22 of 22, `test_fwrescue` 766, `test_usbctl.py -k ptt_why` 2 of 2 (the rest of that file not run).
+- On 0478d3a2b: `armsyn.sh` plain, dev and rx since d55f20938, 3 files each, 0 errors.
+- d55f20938 built (the coordinator's queue, 10:38Z): text 1,171,168. **Not run on a later head:** the firmware build, the web tests, panelsim.
+
+## Next
+1. `origin/wspr-send-2`, at the head the coordinator names: ee2d0642d merges with 0478d3a2b with no conflict (tried with `git merge-tree`, not committed). First check that `git merge-base --is-ancestor f53c5130d <branch>` says no.
+2. Every test program that merge touches, all web tests at a load under 8, panelsim once, `armsyn.sh`; then the queue: `fwrx batch-12b test_tuner_glue test_wspr_glue test_send_glue test_dec_glue test_txprotect`.
+3. A review of `tx_factor`, `Pmr171Tuner_Tick` and `Pmr171Fault_StartCount` before an image with them keys.
+4. When `release-15` is in `master`: merge it, and put the changelog's newer lines under the version after test.15; compare known issue 41 with test.15's pages.
+5. On the radio, never done yet: code run from sectors 8-11, the mic on 10 m, the long-sending note.

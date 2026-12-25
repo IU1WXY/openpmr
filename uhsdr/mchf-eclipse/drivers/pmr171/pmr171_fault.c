@@ -191,7 +191,9 @@ int Pmr171Fault_StartCount(uint32_t rcc_rsr)
     START_WORDS[3] = 0;                    /* this start's own end, from here */
     __DSB();
     tx_held = n.tx_held && (rcc_rsr & PMR171_RSR_POWER_ON) == 0;   /* turned off and on: somebody is there */
-    image_cut = IMAGE_END_WORD != PMR171_IMAGE_LAST;
+    /* join-7: guarded, as every read here: power lost while this last flash word was written may leave it unreadable, and
+     * a fault now would restart the radio before the rescue can open, for ever. Such a word isn't the mark: no TX */
+    image_cut = guarded_read((volatile uint32_t *)&IMAGE_END_WORD) != PMR171_IMAGE_LAST;
     return n.open;
 }
 

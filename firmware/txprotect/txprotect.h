@@ -324,6 +324,8 @@ uint32_t      txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t driv
  * otherwise (inside the span, or a stale stamp) 0 */
 uint32_t      txpr_post_drive_ms(uint32_t now_ms, uint32_t drive_ms);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
+/* wspr-send-2: the step the duty budget would hold a key-up of ms from now to before its end, 0 none */
+uint8_t txpr_duty_ahead(const txpr_t *p, uint32_t ms);
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
 /* The last watt trip's message, two lines split by '\n', each at most 32 characters:
  * "WATT PROTECTION: 24.3 W > 21 W" and "TX OFF: LOWER PWR OR RAISE LIMIT" (the V/UHF cap: "TX OFF: V/UHF CAP, LOWER POWER"). */

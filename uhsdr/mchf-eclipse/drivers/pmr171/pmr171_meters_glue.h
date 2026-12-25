@@ -34,6 +34,7 @@ void Pmr171Meters_PwrRestart(void);
 /* vu-uncal: the last result's SWR came from a forward over the meter's floor (meters_t.trip_swr_live) */
 int Pmr171Meters_SwrLive(void);
 /* fix-134-1: the V/UHF watt factor is not known (meters_vu_uncal) */
+extern volatile uint32_t pmr171_meter_results;   /* forward and reflected results so far, one about every 50 ms */
 int Pmr171Meters_VuUncal(void);
 /* meter-fit-4 (review of #198, 4): the forward watts the SWR display's gate compares (the stock's, meters_swr_gate_w) */
 float Pmr171Meters_SwrGateW(void);

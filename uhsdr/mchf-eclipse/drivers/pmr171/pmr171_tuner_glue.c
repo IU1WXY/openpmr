@@ -595,6 +595,12 @@ uint8_t Pmr171Tuner_TuneFloor(uint32_t hz)
     return st > 1u && tun_tune_needs_w(tn.lay, pmr171_board.a, range_now(), pmr171_watt_w, hz) == 0u ? st : 0u;
 }
 
+uint16_t Pmr171Tuner_ReadStep(uint32_t hz, uint8_t *step)
+{
+    *step = pmr171_txcal.ok ? tun_floor_step(tn.lay, pmr171_board.a, pmr171_txcal.range, pmr171_watt_w, hz) : 0u;
+    return *step != 0u ? tun_read_dw(tn.lay, hz) : 0u;
+}
+
 /* join-5: the tuner's own tune is on (keyed or between its key-ups), not a sweep's or the outside tuner's carrier */
 int Pmr171Tuner_Tuning(void) { return tuning; }
 
@@ -1245,7 +1251,11 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         } else if (!o.key && keyed)
             ts.tune = RadioManagement_Tune(false);
         if (tn.state != TUN_TUNING || tn.result != TUN_RES_NONE) {
+            /* join-7: a hold that came during the tune ended it: this part not used up, a later send asks again (tune_held) */
+            const int cut = tn.result == TUN_RES_POWER && Pmr171TxProtect_LevelHeld() > (int)tune_level;
             end_tune();
+            if (cut)
+                tn.auto_band = TUN_NO_BAND;
             say = tn.result == TUN_RES_STOP && wall_ms > tn.cfg.time_limit_ms + 3000u ? "Tune: time limit"
                 : byp_res != TUN_RES_NONE ? tun_end_text(byp_res, 1, end_note, sizeof end_note) : tun_result_text(tn.result);
         }

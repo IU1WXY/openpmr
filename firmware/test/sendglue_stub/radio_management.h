@@ -12,4 +12,7 @@ bool RadioManagement_TxWait(uint32_t *seen);
 void RadioManagement_Request_TxOn(void);
 void RadioManagement_Request_TxOff(void);
 uint32_t RadioManagement_GetTXDialFrequency(void);
+typedef uint8_t power_level_t;
+const BandInfo *RadioManagement_GetBand(uint32_t hz);
+bool RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l);
 #endif

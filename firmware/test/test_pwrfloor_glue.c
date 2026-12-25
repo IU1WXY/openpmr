@@ -104,6 +104,11 @@ static uint32_t RadioManagement_GetTXDialFrequency(void) { return dial; }
 static int32_t xit;                                     /* watts-about: R/X's XIT, 0 off (pmr171_uikeys_glue.c) */
 static int32_t Pmr171UiKeys_XitHz(void) { return xit; }
 int Pmr171EepromCal_WattsRead(uint32_t hz);
+uint16_t Pmr171Tuner_ReadStep(uint32_t hz, uint8_t *step);
+uint16_t Pmr171EepromCal_SendGives(uint32_t hz, uint16_t dw);
+uint16_t Pmr171EepromCal_SendStart(uint32_t hz, uint16_t dw);
+void Pmr171EepromCal_SendEnd(void);
+int Pmr171EepromCal_SendCut(uint32_t hz, uint16_t dw, uint8_t cap);
 int Pmr171EepromCal_PwrRead(void);
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return &band_any; }
 static int restores;
@@ -153,7 +158,12 @@ static uint8_t bias_pct;
 static uint8_t Pmr171TxSwitch_BiasPct(uint32_t hz) { (void)hz; return bias_pct; }
 uint8_t Pmr171EepromCal_WindowStep(uint8_t step);
 float Pmr171EepromCal_WindowRead(uint32_t hz, uint8_t step, uint8_t cap, uint32_t v10mv, float now);
+static int Pmr171TxProtect_LevelHeld(void);
+static bool watts_refused;   /* the built-in table refuses any watts, never a step */
+static int factor_or_not(const wattset_in_t *in, float *f, pwrtab_drive_t *d) { return watts_refused && in->set_dw != 0u ? 0 : wattset_tx_factor(in, f, d); }
+#define wattset_tx_factor factor_or_not
 #include WFLOOR_FNS
+#undef wattset_tx_factor
 
 /* radio_management.c's side: in steps, the hold and the step-down as the TX protection says */
 static bool radioManagement_SwitchTxRx_running;
@@ -288,6 +298,15 @@ static void under_floor(void)
         for (unsigned k = 0; k < PWRTAB_POINTS; k++)
             pmr171_pwrtab[pwrtab_row(m, slot)][k] =
                 k < 5u ? pwrtab_pack(s[k], (uint16_t)(fw * 10.0f * s[k] * s[k] / (float)(fl * fl) + 0.5f)) : 0xFFFFu;
+        {   /* review-wspr-send-2 L6: a beacon of 1 W with the user's own points isn't raised to the tuner's lowest */
+            float bs;
+            pmr171_low_power = 0;
+            pmr171_pwr_w = 10;
+            const uint16_t g = Pmr171EepromCal_SendStart(dial, 10);
+            const float bw = key_w(&bs);
+            CHECK(fw > 1.2f && g != 0u && g <= 10u && bw > 0.8f && bw < 1.1f);
+            Pmr171EepromCal_SendEnd();
+        }
         for (unsigned low = 0; low < 2u; low++) {
             float ks, ts_, ss, w;
             pmr171_low_power = (uint8_t)low;
@@ -380,6 +399,76 @@ static void under_floor(void)
         pmr171_pwr_w = 10;
     }
     pmr171_txcal.range = 0;
+}
+
+/* join-7 (M1a): a user's table whose watts at the tune's step go over the watt protection: the tune runs on the protection's
+ * figure by that table, never over it and not on the power set, in watts and in steps, on both ranges, with a neighbour's
+ * band beside it or not; under the protection it stays the step's */
+static void tune_limit(void)
+{
+    static const uint32_t at[] = { 1900000u, 3700000u, 7165000u, 14200000u, 18100000u };
+    static const uint8_t sh[2][5] = { { 5, 10, 15, 20, 25 }, { 3, 6, 9, 12, 15 } };   /* the second: a stronger radio, read to step 15 */
+    static const uint16_t sets[] = { 0, 1, 10, 25, 42, 80, 200 };
+    const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
+    const float k = (float)m->drive_x10000[PWRTAB_K_TUNE] / 10000.0f;
+    const uint16_t was_w = pmr171_pwr_w;
+    const uint8_t was_watt = pmr171_watt_w, was_low = pmr171_low_power;
+    unsigned over = 0, refused = 0, under = 0;
+    float worst = 0;
+    pmr171_low_power = 0;
+    for (unsigned i = 0; i < sizeof at / sizeof at[0]; i++) {
+        uint8_t other;
+        dial = at[i];
+        const uint8_t slot = Pmr171EepromCal_TxBandIndex(dial, &other);
+        uint16_t *const row = pmr171_pwrtab[pwrtab_row(m, slot)];
+        pmr171_hfp.row[slot] = 100u;
+        for (unsigned rg = 0; rg < 2u; rg++) {
+            pmr171_txcal.range = (uint8_t)rg;
+            const uint8_t st = tun_tune_step(tn.lay, 2, (uint8_t)rg, dial);
+            if (st <= 1u) continue;
+            for (unsigned t = 0; t < 16u; t++) {     /* the table's own watts at its last point: 6 to 20 W */
+                const uint8_t *const s = sh[t / 8u];
+                const unsigned top = 60u + 20u * (t % 8u);
+                const float sq = (float)(s[4] * s[4]);
+                for (unsigned p = 0; p < PWRTAB_POINTS; p++)
+                    row[p] = p < 5u ? pwrtab_pack(s[p], (uint16_t)((float)top * s[p] * s[p] / sq + 0.5f)) : 0xFFFFu;
+                const float a = (float)top / 10.0f / sq, cw = a * st * st / (k * k);   /* W a step squared; the step's carrier in CW */
+                for (uint8_t lim = 1; lim <= 20u; lim++) {
+                    pmr171_watt_w = lim;
+                    if (Pmr171Tuner_TuneFloor(dial) != st) continue;   /* the tuner's own figure refuses the tune */
+                    /* the step's, the protection's, or the table's last point where the protection is over that */
+                    const float least = cw < (float)lim * 0.97f ? cw : (float)lim * 10.0f < (float)top ? (float)lim : (float)top / 10.0f;
+                    float first = 0, sw;
+                    for (unsigned n = 0; n < sizeof sets / sizeof sets[0]; n++) {
+                        float w;
+                        pmr171_pwr_w = sets[n];
+                        (void)tune_w(level_for(dial), &w);
+                        const float is = a * w * w / (k * k);   /* the drive's watts by this table */
+                        if (is / lim > worst) worst = is / lim;
+                        if (!(is <= (float)lim * 1.03f && is >= least * 0.95f && w <= (float)st + 0.01f))
+                            printf("%u Hz range %u top %u, %u W protection, %u dW set: %.2f W at %.2f, step %u\n", (unsigned)dial, rg, top, lim, sets[n], (double)is, (double)w, st);
+                        CHECK(is <= (float)lim * 1.03f && w <= (float)st + 0.01f);   /* the points are whole 0.1 W */
+                        CHECK(is >= least * 0.95f);
+                        if (n == 0u) first = ts.tx_power_factor;
+                        CHECK(ts.tx_power_factor == first);      /* whatever is set, steps too */
+                    }
+                    own_tune = 0; pmr171_low_power = 1; pmr171_pwr_w = 10;     /* a sweep's or an outside tuner's carrier on that step isn't raised */
+                    (void)tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &sw);
+                    const float one = ts.tx_power_factor;
+                    (void)tune_w(level_for(dial), &sw);
+                    CHECK(Pmr171EepromCal_PwrWTune(dial, st) != 0u || ts.tx_power_factor == one);   /* the step refused: the figure set */
+                    own_tune = 1; pmr171_low_power = 0;
+                    if (cw > (float)lim * 1.03f) over++, refused += Pmr171EepromCal_PwrWTune(dial, st) == 0u;
+                    else under++;
+                }
+            }
+        }
+        for (unsigned p = 0; p < PWRTAB_POINTS; p++) row[p] = 0xFFFFu;
+    }
+    printf("tune under the watt protection: %u over by the table (%u refused as a setting), %u under it, at most %.3f of it\n", over, refused, under, (double)worst);
+    CHECK(over > 50u && refused > 50u && under > 50u);
+    pmr171_txcal.range = 0;
+    pmr171_pwr_w = was_w; pmr171_watt_w = was_watt; pmr171_low_power = was_low;
 }
 
 /* fix-318-3: 10 m's points marked "measure again" (from before #318, FM on the direct path) are read by nothing: the drive
@@ -1477,6 +1566,82 @@ static void window_guard(void)
     }
     pmr171_pwr_w = 0; pmr171_pwr_built = 0;
 }
+/* wspr-send-2: a beacon's own power: its row's watts whatever power is set, watts or a step, and the power set after it */
+static float beacon_f(void) { (void)RadioManagement_SetPowerLevel(&band_any, ts.power_level); return ts.tx_power_factor; }
+static void beacon_power(void)
+{
+    static const uint32_t hz[] = { 1836600, 3568600, 7038600, 10138700, 14095600, 18104600, 21094600, 24924600, 28124600 };
+    static const uint16_t rows[] = { 2, 5, 10, 20, 50 }, sets[] = { 0, 1, 10, 50, 200 };
+    memset(pmr171_pwrtab, 0xFF, sizeof pmr171_pwrtab);
+    for (unsigned k = 0; k < sizeof pmr171_hfp.row / sizeof pmr171_hfp.row[0]; k++)
+        pmr171_hfp.row[k] = 100u;
+    pmr171_board.model = pmr171_rfpath_model = EEPROMCAL_MODEL_PMR171;
+    pmr171_board.a = 2;
+    pmr171_watt_w = 20;
+    ts.dmod_mode = DEMOD_USB;
+    ts.txrx_mode = TRX_MODE_RX;
+    tuning = false; held = 0; stepped = 0;
+    unsigned full = 0;
+    for (unsigned rg = 0; rg < 2u; rg++) for (unsigned b = 0; b < 9u; b++) for (unsigned r = 0; r < 5u; r++) {
+        pmr171_txcal.range = (uint8_t)rg;
+        dial = hz[b];
+        float first = 0;
+        for (unsigned s = 0; s < 5u; s++) {
+            if (sets[s]) CHECK(set_w(sets[s]) == NULL); else CHECK(RadioManagement_SetPowerStep(20));
+            const float f0 = beacon_f(), f25 = (Pmr171EepromCal_HfFactor(dial, 25, &first), first);
+            const uint16_t w0 = pmr171_pwr_w, st0 = pmr171_pwr_store;
+            const uint8_t l0 = ts.power_level;
+            const uint16_t g = Pmr171EepromCal_SendStart(dial, rows[r]);
+            const float f = beacon_f();
+            uint8_t other;
+            const wattstab_key_t key = { EEPROMCAL_MODEL_PMR171, 2, (uint8_t)rg, Pmr171EepromCal_TxBandIndex(dial, &other) };
+            const float w = wattstab_watts(key, PWRTAB_K_SSB, volts, 25.0f * f / f25);
+            CHECK(g != 0u && g <= rows[r]);
+            CHECK(f > 0.0f && w <= (float)rows[r] * 0.102f);                       /* never more than the row */
+            CHECK(g < rows[r] || w >= (float)rows[r] * 0.095f || rows[r] == 2u);   /* and that much where the band can */
+            full += g == rows[r];
+            CHECK(pmr171_pwr_w == w0 && pmr171_pwr_store == st0 && ts.power_level == l0);   /* the power set isn't touched */
+            Pmr171EepromCal_SendEnd();
+            CHECK(beacon_f() == f0);
+        }
+    }
+    CHECK(full >= 400u);
+    pmr171_txcal.range = 0;
+    dial = HZ_40;
+    CHECK(Pmr171EepromCal_SendCut(HZ_40, 50, 10) && !Pmr171EepromCal_SendCut(HZ_40, 2, 10) && !Pmr171EepromCal_SendCut(HZ_40, 50, 0));
+    held = PMR171_POWER_STEPS - 5u;
+    CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) < 50u);       /* a hot PA's hold: what it gives */
+    held = 0;
+    pmr171_watt_w = 1; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 10u); pmr171_watt_w = 20;   /* the watt protection */
+    CHECK(Pmr171EepromCal_SendStart(HZ_2M, 50) == 0u);        /* nothing known there: nothing in force */
+    /* review-wspr-send-2 L1: the dial moved after the start to where no watts are known: no drive, never the power set */
+    for (unsigned s = 0; s < 2u; s++) {
+        static const uint32_t to[] = { 27185000, 50293000, HZ_2M };
+        if (s) CHECK(set_w(200) == NULL); else CHECK(RadioManagement_SetPowerStep(25));
+        for (unsigned k = 0; k < 3u; k++) {
+            dial = 14095600; CHECK(Pmr171EepromCal_SendStart(dial, 10) == 10u && beacon_f() > 0.0f);
+            dial = to[k]; ts.tx_power_factor = 0.5f; refuse_ok = 1; CHECK(beacon_f() == 0.0f); refuse_ok = 0;
+            float pf = 0; CHECK(Pmr171EepromCal_TxFactor(dial, 25, 0, &pf) == -1);   /* 0 would leave V/UHF to UHSDR's own drive */
+            Pmr171EepromCal_SendEnd();
+            dial = 14095600;
+            CHECK(beacon_f() > 0.0f);
+        }
+    }
+    /* its table refused once it is on: no drive either, where a key-up at the watts set falls back to the step beside them */
+    for (unsigned s = 0; s < 2u; s++) {
+        if (s) CHECK(set_w(200) == NULL); else CHECK(RadioManagement_SetPowerStep(25));
+        CHECK(Pmr171EepromCal_SendStart(dial, 10) == 10u && beacon_f() > 0.0f);
+        watts_refused = refuse_ok = true;
+        float pf = 0;
+        CHECK(beacon_f() == 0.0f && Pmr171EepromCal_TxFactor(dial, 25, 0, &pf) == -1);
+        Pmr171EepromCal_SendEnd();
+        CHECK(beacon_f() > 0.0f);
+        watts_refused = refuse_ok = false;
+    }
+    dial = HZ_40;
+    pmr171_board.a = 1; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 0u); pmr171_board.a = 2;    /* nor on another board */
+    pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 0u); pmr171_txcal.ok = 1;
+}
 
 int main(int argc, char **argv)
 {
@@ -1518,6 +1683,7 @@ int main(int argc, char **argv)
     pmr171_board.model = pmr171_rfpath_model = 0;                                             /* another model */
     CHECK(!Pmr171EepromCal_PwrWOn(HZ_40) && at(DEMOD_CW, 20, 14) == 0u);
     under_floor();
+    tune_limit();
     remeasure();
     built_in();
     FILE *to = argc > 1 ? fopen(argv[1], "w") : NULL;
@@ -1530,6 +1696,7 @@ int main(int argc, char **argv)
     four_rules();
     carrier_w();
     window_guard();
+    beacon_power();
     printf("pwrfloor glue: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

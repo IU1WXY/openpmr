@@ -89,6 +89,7 @@ void wspr_run_stop(struct wspr_run *r, uint8_t why)
 {
     r->every = 0;
     r->next = 0;
+    r->owed = 0;
     if (r->run == WSPRT_IDLE) return;
     if (wspr_run_keyed(r)) r->unkey = 1;
     r->run = WSPRT_IDLE;
@@ -112,6 +113,9 @@ void wspr_run_next(struct wspr_run *r)
     r->next = 1;
     if (r->run == WSPRT_IDLE) { r->run = WSPRT_WAIT; r->stop = WSPRT_S_NONE; r->seen = UINT32_MAX; }
 }
+
+/* the slot of the last beacon or the one after it: never sent in */
+static bool near_last(const struct wspr_run *r, uint32_t slot) { return r->aired && slot - r->last <= 1u; }
 
 bool wspr_run_keyed(const struct wspr_run *r) { return r->run == WSPRT_KEYING || r->run == WSPRT_SENDING; }
 
@@ -143,11 +147,13 @@ static enum wsprt_act tick(struct wspr_run *r, const struct wspr_run_in *in, uin
         if (in->tx_on || in->pending) return halt(r, WSPRT_S_OTHER);
         if (slot == r->seen || into < WSPRT_KEY_MS) return WSPRT_NONE;
         if (into > WSPRT_LATE_MS) { r->seen = slot; return WSPRT_NONE; }
-        if (!r->next && !wspr_every_due(r->every, r->seed, slot)) { r->seen = slot; return WSPRT_NONE; }
+        if (!r->next && !r->owed && !wspr_every_due(r->every, r->seed, slot)) { r->seen = slot; return WSPRT_NONE; }
+        if (in->hold || near_last(r, slot)) { r->owed = !r->next; r->seen = slot; return WSPRT_NONE; }
         if (in->wait) return WSPRT_NONE;         /* this slot if there's still time after the erase */
         if (in->other) return halt(r, WSPRT_S_OTHER);   /* a key held as it would key: the operator is there */
         r->seen = r->slot = slot;
         r->one = r->next;
+        r->owed = 0;
         r->held = 0;
         r->run = WSPRT_KEYING;
         return WSPRT_KEY;
@@ -163,6 +169,8 @@ static enum wsprt_act tick(struct wspr_run *r, const struct wspr_run_in *in, uin
         if (in->tx_on) {
             *lead_ms = into < WSPR_START_MS ? WSPR_START_MS - into : 0u;
             r->run = WSPRT_SENDING;
+            r->last = slot;
+            r->aired = 1;
             return WSPRT_AUDIO;
         }
         if (r->held) {
@@ -202,10 +210,12 @@ int32_t wspr_run_until(const struct wspr_run *r, int64_t utc_ms)
 {
     if (r->run != WSPRT_WAIT) return -1;
     const uint32_t s0 = wspr_slot_index(utc_ms);
-    for (uint32_t s = s0; s <= s0 + 2u * r->every + 1u; s++) {
+    bool owed = r->next || r->owed;
+    for (uint32_t s = s0; s <= s0 + 2u * r->every + 3u; s++) {
         const int64_t at = (int64_t)s * WSPR_SLOT_MS;
         if (s == r->seen || utc_ms - at > WSPRT_LATE_MS) continue;
-        if (r->next || wspr_every_due(r->every, r->seed, s)) return at + WSPR_START_MS > utc_ms ? (int32_t)((at + WSPR_START_MS - utc_ms + 999) / 1000) : 0;
+        owed = owed || wspr_every_due(r->every, r->seed, s);
+        if (owed && !near_last(r, s)) return at + WSPR_START_MS > utc_ms ? (int32_t)((at + WSPR_START_MS - utc_ms + 999) / 1000) : 0;
     }
     return -1;
 }

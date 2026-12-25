@@ -161,7 +161,7 @@ static uint8_t clock_src(int64_t *off)
     static int64_t last;
     const uint32_t now = tick_now();                /* first: it moves the offsets read below */
     uint32_t g_utc, g_at;
-    struct fx_clock_in in = { .link_ok = link_ok, .rtc_ok = rtc_ok, .link_off = link_off, .rtc_off = rtc_off };
+    struct fx_clock_in in = { .link_ok = link_ok, .rtc_ok = rtc_ok, .link_off = link_off, .rtc_off = rtc_off, .hold = Pmr171WsprTx_Sending() };
     if (Pmr171Gps_ClockSync(&g_utc, &g_at)) {
         in.gps_ok = 1;
         gps_was = true;
@@ -191,11 +191,24 @@ int64_t Pmr171Ft8_Utc(void)
     return (int64_t)tick_last + off;
 }
 
-/* the source in use is the app's time once it has set one (fx_clock_pick), else GPS's or the count on from it */
+/* wspr-send-2: 1 while GPS has the time and the app's is over 1 s from it: one of them is wrong, and nothing says which */
+int Pmr171Ft8_ClocksPart(void)
+{
+    uint32_t g_utc, g_at;
+    const uint32_t now = tick_now();
+    if (!link_ok || !Pmr171Gps_ClockSync(&g_utc, &g_at)) return 0;
+    int64_t d = (link_off - ((int64_t)g_utc + (int32_t)(now - g_at) - (int64_t)now)) % (int64_t)FX_CLOCK_DAY_MS;
+    if (d > (int64_t)FX_CLOCK_DAY_MS / 2) d -= FX_CLOCK_DAY_MS;
+    if (d < -(int64_t)FX_CLOCK_DAY_MS / 2) d += FX_CLOCK_DAY_MS;
+    return d > 1000 || d < -1000;
+}
+/* set by the app or GPS in the last hours: the app's time is the one in use once it has set one (fx_clock_pick), and with
+ * GPS there it is good while the two agree */
 int Pmr171Ft8_ClockGood(void)
 {
     const uint32_t now = HAL_GetTick();
-    return link_ok ? now - link_at < FT8_CLOCK_KEEP_MS : gps_was && now - gps_at < FT8_CLOCK_KEEP_MS;
+    if (Pmr171Ft8_ClocksPart()) return 0;
+    return (link_ok && now - link_at < FT8_CLOCK_KEEP_MS) || (gps_was && now - gps_at < FT8_CLOCK_KEEP_MS);
 }
 
 uint8_t Pmr171Ft8_State(uint8_t *clock, uint32_t *utc_ms_of_day, uint32_t *slice_cycles)

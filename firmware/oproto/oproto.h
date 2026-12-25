@@ -70,6 +70,7 @@ enum oproto_type {
     OP_UPDATE_BEGIN = 0xB8, OP_UPDATE_STATE = 0xB9, OP_UPDATE_CHUNK = 0xBA, OP_UPDATE_ACK = 0xBB,
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
     OP_TUNER_CTL = 0xD7,   /* ctl-tune */
+    OP_WSPR_CTL = 0xDA, OP_WSPR_STATE = 0xDB,   /* wspr-send-3 */
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
 };
 
@@ -350,6 +351,9 @@ struct oproto_msg {
         struct { uint8_t flags, nr_type; uint32_t nb_pulses; uint16_t notch_hz, notch_bw_hz; } noise_state;   /* NOISE_STATE */
         struct { uint8_t action, kind, dir; } scan_ctl;   /* SCAN_CTL */
         struct { uint8_t state, kind, stop, flags; uint16_t mem; uint32_t hz; } scan_state;   /* SCAN_STATE */
+        struct { uint8_t action, every, hours; uint16_t dw, tone; } wspr_ctl;   /* WSPR_CTL */
+        struct { uint8_t run, flags, every, hours, stop; uint16_t dw, gives_dw, last_dw, last_swr, tone, air_hz, sent, next_s;
+                 uint32_t end_s; uint16_t len; const uint8_t *text; } wspr_state;   /* WSPR_STATE */
         struct { bool ask; uint8_t n; struct { uint8_t present, name_len; uint32_t cat, epoch_s; const uint8_t *name; } slot[OPROTO_SAT_SLOTS]; } sat_list;   /* SAT_LIST (ask: a client's) */
         struct { uint8_t slot, name_len; const uint8_t *name, *l1, *l2; } sat_set;   /* SAT_SET: l1, l2 69 bytes each */
         struct { uint8_t slot; } sat_clear;   /* SAT_CLEAR */
@@ -493,6 +497,24 @@ enum { OPROTO_VFO_SWAP = 0, OPROTO_VFO_A = 1, OPROTO_VFO_B = 2, OPROTO_VFO_COPY 
        OPROTO_VFO_RIT = 5, OPROTO_VFO_XIT = 6, OPROTO_VFO_ACTION_MAX = 6 };
 #define OPROTO_VFO_OFFSET_MAX   1200   /* RIT and XIT, Hz: uikeys.h UK_RX_MAX_HZ */
 int oproto_vfo_ctl_check(uint8_t action, int16_t value);   /* 0: VFO_CTL's action and value hold */
+/* WSPR beacons (wspr-send-3, bit 6 of the second capability word). WSPR_CTL (0xDA, control but a stop) u8 action (0 stop:
+   the rest isn't read, 1 start one slot in every, 2 one beacon in the next slot), u8 every (2, 3, 5 or 10; not read by
+   action 2), u8 hours (1, 2, 4, 8 or 24), u16 power in 0.1 W (2, 5, 10, 20 or 50), u16 tone (0 a free one, or 1410 to
+   1590 Hz). WSPR_STATE (0xDB), pushed on a change: u8 run (enum wsprt_run), u8 flags, u8 every, u8 hours, u8 stop (enum
+   wsprt_stop), u16 power set, u16 what it gives here, u16 the last beacon's by the meter (all 0.1 W, 0 not known), u16 its
+   SWR x 100, u16 tone set, u16 the tone on the air, u16 beacons sent, u16 seconds to the next one (run 3: left of this
+   one), u32 seconds to the schedule's end, text. Never the call sign or grid. */
+#define OPROTO_CAP2_WSPR        (1u << 6)
+#define OPROTO_WSPR_CTL_LEN     7u
+#define OPROTO_WSPR_STATE_LEN   25u         /* and the text */
+#define OPROTO_WSPR_TEXT_MAX    64u
+#define OPROTO_WSPR_STOP        0u
+#define OPROTO_WSPR_START       1u
+#define OPROTO_WSPR_NEXT        2u
+#define OPROTO_WSPR_F_NEXT      0x01u       /* one beacon asked for */
+#define OPROTO_WSPR_F_LINK      0x02u       /* an app started it: its leaving ends it */
+#define OPROTO_WSPR_F_NOT       0x04u       /* a beacon can't go now: the text says why; without it, why the last one ended */
+#define OPROTO_WSPR_NO_TIME     0xFFFFu     /* no next beacon; the end's is 0xFFFFFFFF */
 /* Scans (ctl-scan, cap bit 22). SCAN_CTL (0xD8, control but a stop)
    u8 action (0 stop, 1 start, 2 skip), u8 kind (0 as the keys, 1 the band, 2 the channels), u8 dir (0 up, 1 down):
    the radio acts as its own scan keys (chanui_link_scan). SCAN_STATE (0xD9) pushed on a change: u8 state (0 idle,

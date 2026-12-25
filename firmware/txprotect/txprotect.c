@@ -209,6 +209,20 @@ static void duty_tick(txpr_t *p, const txpr_board_t *b, _Bool keyed, uint32_t dt
         p->duty_stop = 0;
 }
 
+uint8_t txpr_duty_ahead(const txpr_t *p, uint32_t ms)
+{
+    const txpr_board_t *b = p->b;
+    if (!b || !b->duty_window_s || !b->duty_cap_step)
+        return 0;
+    txpr_t q = *p;
+    for (uint32_t t = 0; t <= ms; t += 500u) {
+        duty_tick(&q, b, 1, 500u);
+        if (q.duty_cap)
+            return b->duty_cap_step;
+    }
+    return 0;
+}
+
 _Bool txpr_send_ask(txpr_send_t *s, uint32_t ms, uint32_t now_ms, _Bool busy)
 {
     const _Bool take = ms != 0u && ms <= TXPR_SEND_MAX_MS && !busy;

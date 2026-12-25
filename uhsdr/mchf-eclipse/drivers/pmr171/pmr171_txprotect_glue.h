@@ -58,6 +58,7 @@ uint32_t    Pmr171TxProtect_DriveMs(void);   /* tune-outside: HAL_GetTick() when
  * user's own timer back, counted from the key-up. Every other protection, the duty budget's caps too, acts as always.
  * Call it with 0 when the send is dropped before it keys: that takes the ask back (and returns 0). */
 int         Pmr171TxProtect_SendLimit(uint32_t ms);
+uint8_t     Pmr171TxProtect_DutyAhead(uint32_t ms);   /* wspr-send-2: txpr_duty_ahead */
 
 /* The fault handlers' TX-off: PaOff's steps, no tick needed. */
 void Pmr171TxProtect_FaultOff(void);
