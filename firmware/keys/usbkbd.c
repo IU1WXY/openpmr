@@ -51,6 +51,7 @@ void ukb_reset(ukb_t *k) { memset(k, 0, sizeof *k); }
 unsigned ukb_report(ukb_t *k, const uint8_t keys[UKB_KEYS], uint8_t fresh[UKB_KEYS], uint32_t now)
 {
     unsigned n = 0;
+    k->esc = 0;
     if (memchr(keys, U_ROLLOVER, UKB_KEYS))
         return 0;
     if (k->seen == 0) {
@@ -65,6 +66,7 @@ unsigned ukb_report(ukb_t *k, const uint8_t keys[UKB_KEYS], uint8_t fresh[UKB_KE
         if (counts && keys[i] && !memchr(k->prev, keys[i], UKB_KEYS))
             fresh[n++] = (uint8_t)i;
     }
+    k->esc = !counts && memchr(keys, U_ESC, UKB_KEYS) != NULL && memchr(k->prev, U_ESC, UKB_KEYS) == NULL;
     k->old = counts ? k->old & down : down;
     k->held = down & ~k->old;
     memcpy(k->prev, keys, UKB_KEYS);

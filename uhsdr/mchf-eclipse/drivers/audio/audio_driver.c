@@ -1509,9 +1509,10 @@ static bool AudioDriver_FmSquelch(bool squelched, uint8_t setting, float32_t rea
 }
 
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
-/* aprs-squelch: an FM decoder's sound (packet, DSC channel 70). The same de-emphasised sound through the same high-pass
- * as the speaker's below, but never muted by the squelch or the tone squelch. Its filter's state is its own, so what the
- * speaker, the headphones and the links get is the same to the bit with a decoder on or off. */
+/* aprs-squelch: an FM decoder's sound, never muted by the squelch or the tone squelch. DSC channel 70 has the same
+ * de-emphasised sound through the same high-pass as the speaker's below. Its filter's state is its own, so what the
+ * speaker, the headphones and the links get is the same to the bit with a decoder on or off. Packet has the demodulator's
+ * sound as it comes, before the de-emphasis (aprs-flat: docs/reports/aprs-flat.md). */
 static float32_t fm_dec_buf[AUDIO_BLOCK_SIZE];
 static void AudioDriver_FmDecSound(const float32_t* a, float32_t* out, const uint16_t blockSize)
 {
@@ -1534,10 +1535,11 @@ static void AudioDriver_FmDecSound(const float32_t* a, float32_t* out, const uin
  * @param q_buffer
  * @param a_buffer
  * @param dec_buffer the sound before the squelch and the tone squelch, for a decoder; NULL: none is on
+ * @param dec_flat dec_buffer is before the de-emphasis too
  * @param blockSize
  * @return
  */
- static bool AudioDriver_DemodFM(const float32_t* i_buffer, const float32_t* q_buffer, float32_t* a_buffer, float32_t* dec_buffer, const int16_t blockSize)
+ static bool AudioDriver_DemodFM(const float32_t* i_buffer, const float32_t* q_buffer, float32_t* a_buffer, float32_t* dec_buffer, const bool dec_flat, const int16_t blockSize)
 {
 	float32_t goertzel_buf[blockSize], squelch_buf[blockSize];
 
@@ -1589,10 +1591,18 @@ static void AudioDriver_FmDecSound(const float32_t* a, float32_t* out, const uin
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 		if (dec_buffer != NULL)
 		{
-			AudioDriver_FmDecSound(goertzel_buf, dec_buffer, blockSize);
+			if (dec_flat)
+			{
+				arm_copy_f32(squelch_buf, dec_buffer, blockSize);	// before the squelch's filter below overwrites it
+			}
+			else
+			{
+				AudioDriver_FmDecSound(goertzel_buf, dec_buffer, blockSize);
+			}
 		}
 #else
 		(void)dec_buffer;
+		(void)dec_flat;
 #endif
 
 		// *** Squelch Processing ***
@@ -2740,6 +2750,7 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
             const uint16_t blockSizeIQ = use_decimatedIQ? blockSizeDecim: blockSize;
             const uint32_t sampleRateIQ = use_decimatedIQ? ads.decimated_freq: IQ_SAMPLE_RATE;
             float32_t* fm_dec = NULL;   // FM: where a decoder's sound goes, NULL with none on
+            bool fm_dec_flat = false;   // and whether it's from before the de-emphasis
 
             // in some case we decimate the IQ before passing to demodulator, in some don't
             // in any case, we do audio filtering on decimated data
@@ -2782,9 +2793,10 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
                     break;
                 case DEMOD_FM:
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
+                    fm_dec_flat = Pmr171Dec_FmOn() == PMR171_DEC_FM_FLAT;
                     fm_dec = (Pmr171Dec_FmOn() && ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF) ? fm_dec_buf : NULL;   // DemodFM does nothing without the conversion
 #endif
-                    signal_active = AudioDriver_DemodFM(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, adb.a_buffer[0], fm_dec, blockSize);
+                    signal_active = AudioDriver_DemodFM(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, adb.a_buffer[0], fm_dec, fm_dec_flat, blockSize);
                     break;
 #ifdef USE_TWO_CHANNEL_AUDIO
                 case DEMOD_IQ:  // leave I & Q as they are!

@@ -153,7 +153,7 @@ uint8_t tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w)
         if (dw[s] != 0u && dw[s] <= TUN_OUT_DW)
             under = s;
     for (uint8_t s = 1; s <= top && s <= under + 1u; s++) {
-        if (dw[s] == 0u || dw[s] > watt_w * 10u)
+        if (dw[s] == 0u || dw[s] > watt_w * 10u || dw[s] > TUN_OUT_MAX_DW)
             continue;
         const unsigned off = dw[s] > TUN_OUT_DW ? dw[s] - TUN_OUT_DW : TUN_OUT_DW - dw[s];
         const unsigned was = !best ? 0xFFFFu : dw[best] > TUN_OUT_DW ? dw[best] - TUN_OUT_DW : TUN_OUT_DW - dw[best];

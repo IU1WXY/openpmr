@@ -200,6 +200,7 @@ static void rly_step(int allowed)
 /* ---- the tune ---------------------------------------------------------------- */
 static tun_t tn;
 static uint8_t inited, tuning, start_req, stop_req, pend_start, auto_pend, last_on = 0xFF, last_band = TUN_NO_BAND;
+static int8_t key_src = PMR171_TUNE_RADIO;    /* b11-fix: whose key press Pmr171Tuner_Key works on (Pmr171Tuner_KeyFrom) */
 static int8_t tune_src = PMR171_TUNE_RADIO;   /* ctl-tune: who asked for the tune start_req holds or that runs */
 static uint8_t push_again;   /* ctl-tune: a start or its end is pushed even when nothing else changed */
 static uint8_t key_refused;   /* refusal-ends-tune: the tune's own key-up was refused; the next tick ends the tune */
@@ -459,7 +460,7 @@ const char *Pmr171Tuner_Key(int is_long)
                              .sweep = sweep_running() != 0, .allowed = TUN_RELAYS_ON };
     const tun_key_t a = tun_key(&tn, &k, is_long, tx_hz());
     if (outside && (a == TUN_KEY_START || a == TUN_KEY_RECALL || a == TUN_KEY_HELD))   /* not a stop, a sweep or a TX */
-        return out_ask(PMR171_TUNE_RADIO, is_long == PMR171_TUNE_KEY_HELD);
+        return out_ask(key_src, is_long == PMR171_TUNE_KEY_HELD);
     switch (a) {
     case TUN_KEY_STOP:   stop_req = 1; break;
     case TUN_KEY_ON:     pmr171_tuner_on = 1; break;
@@ -468,7 +469,7 @@ const char *Pmr171Tuner_Key(int is_long)
     case TUN_KEY_START:
         if (tune_over(tx_hz()))   /* fix-364c: said at the press, nothing started */
             return tune_over(tx_hz());
-        tune_src = PMR171_TUNE_RADIO;
+        tune_src = key_src;
         Pmr171PttStop_NewCarrier();
         start_req = 1;   /* fix-133-14 (Aram's point 3): the power said, as auto_start */
         return level_for(tx_hz()) == RadioManagement_PowerLevelMin() ? "Tuning, lowest power: TUNE stops"
@@ -476,6 +477,15 @@ const char *Pmr171Tuner_Key(int is_long)
     default: break;
     }
     return tun_key_text(a);
+}
+
+/* b11-fix (Aram, #421): a link's long press of TUNE. The tune is that port's, so it ends when the port loses control */
+const char *Pmr171Tuner_KeyFrom(int src)
+{
+    key_src = (int8_t)src;
+    const char *const t = Pmr171Tuner_Key(PMR171_TUNE_KEY_LINK);
+    key_src = PMR171_TUNE_RADIO;
+    return t;
 }
 
 void Pmr171Tuner_Reading(float fwd_w, float rev_w)
@@ -666,11 +676,14 @@ uint8_t Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step)
 {
     return setup() && step != 0u && floor_at(hz, 0xFFu) == step ? (uint8_t)((tn.lay->tune_dw[tun_band(hz)] + 5u) / 10u) : 0u;
 }
-/* fix-364d: the same key asked for by CAT, whose reply has no reason: only this refusal comes back, for the screen */
+/* fix-364d: the same key asked for by CAT, whose reply has no reason: only a refusal comes back, for the screen: Watt
+ * protection's, or the outside tuner's carrier's (b11-fix: a long press takes the "Hold TUNE" row, as every other TUNE does) */
 const char *Pmr171Tuner_CatKey(int is_long)
 {
-    const char *t = Pmr171Tuner_Key(is_long);
-    return t == over_text ? t : NULL;
+    const int was = out_st;
+    const char *t = Pmr171Tuner_Key(is_long ? PMR171_TUNE_KEY_LINK : 0);
+    const _Bool out_no = is_long && was == OUT_IDLE && out_st == OUT_IDLE && out_gap && pmr171_tune_hold && !pmr171_tuner_on;
+    return t == over_text || out_no ? t : NULL;
 }
 /* the band and limit an auto tune was refused at this way: the trigger doesn't ask again there until one changes */
 static uint8_t over_band = TUN_NO_BAND, over_w;
@@ -736,12 +749,16 @@ static uint8_t out_step(uint32_t hz, uint16_t *dw)
     uint16_t known = 0;
     const uint8_t five = any ? tun_out_step(t, PMR171_POWER_STEPS, pmr171_watt_w)
                              : tun_out_known(tn.lay, pmr171_board.a, pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu, hz, &known);
-    if (five == 0u) {
-        *dw = any ? TUN_OUT_DW : 0u;
+    if (five == 0u) {   /* over Watt protection only if a step would do without it: no step from 8 W down is none known */
+        *dw = any && tun_out_step(t, PMR171_POWER_STEPS, 0xFFu) != 0u ? TUN_OUT_DW : 0u;
         return 0;
     }
-    const uint8_t st = keyup_step(hz, five);   /* the user's own power, and a held level's, are never passed */
+    const uint8_t st = keyup_step(hz, five);   /* the user's own power, raised to the tuner's floor there; never over five or a held level */
     *dw = any ? t[st] : st == five ? known : 0u;
+    if (*dw > TUN_OUT_MAX_DW) {   /* a table that isn't in order: a lower step with more watts */
+        *dw = 0;
+        return 0;
+    }
     return st;
 }
 
@@ -824,8 +841,9 @@ static uint16_t out_good(void)
 static void out_end(tun_result_t r)
 {
     if (out_st == OUT_KEYED) {
-        if (r != TUN_RES_UNKEYED && out_swr != 0u)   /* keyed, and its SWR read: a try, however it ended */
-            out_miss = out_swr <= out_good() ? 0u : out_miss < TUN_OUT_TRIES ? (uint8_t)(out_miss + 1u) : out_miss;
+        /* keyed, and its SWR read: a try, however it ended; let go or stopped before one was, too (b11-fix), so taps count */
+        if (r != TUN_RES_UNKEYED && (out_swr != 0u || r == TUN_RES_STOP))
+            out_miss = out_swr != 0u && out_swr <= out_good() ? 0u : out_miss < TUN_OUT_TRIES ? (uint8_t)(out_miss + 1u) : out_miss;
         if (ts.tune)
             ts.tune = RadioManagement_Tune(false);
         ts.tune_power_level = saved_level;

@@ -7,7 +7,7 @@ One list of what works in part, what is coming and what is for a later version, 
 | Feature | What is missing |
 |---|---|
 | Power and the radio's power meter | The watts come from a curve measured on one radio, so yours may differ. Steps are not watts. SSB with voice, AM and DIGI haven't been measured at full power. ([5](05-transmitting.md)) |
-| AM transmit | Almost no power at any step: 0.5 mW, measured on a bench. A fix is being checked for a later build. Steps 1 to 5 give very little on most bands. ([5](05-transmitting.md)) <!-- TX --> |
+| AM transmit | In test.14 almost no power: 0.5 mW, measured on a bench. Fixed for the next build, not yet tried on a radio. Steps 1 to 5 give very little on most bands. ([5](05-transmitting.md)) <!-- TX --> |
 | SWR reading | The radio's SWR reads high into a good load, and the scale doesn't change SWR. The SWR trip has been seen on 60 m at an SWR of 4, and on 40 and 20 m over 3. ([6](06-protections.md)) |
 | FM on 10 m from 28 MHz | About 15 W or more at any step. In any mode on 10 m, and in most modes on 6 m, weaker signals away from your frequency can go out too. ([5](05-transmitting.md)) |
 | Receive | The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. Some frequencies show birdies, and the waterfall shows marks while you tune. ([9](09-troubleshooting.md)) |

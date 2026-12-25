@@ -88,7 +88,7 @@ void Pmr171UiKeys_Kbd(bool key, uint8_t row, uint8_t slot)
     kbd_slot = slot;
 }
 
-bool Pmr171UiKeys_KbdNoTx(void) { return kbd_now; }
+int Pmr171UiKeys_KbdNoTx(void) { return kbd_now ? 1 : 0; }
 
 void Pmr171UiKeys_FromLink(bool link)
 {
@@ -1325,7 +1325,7 @@ static void apply(unsigned key, uint8_t kind, int arg, uint8_t row, uint8_t slot
     case UK_A_POWER_OFF:   break;   /* keys-fix: the power glue switches off at 3 s; nothing before */
     case UK_A_TUNER:       st.msg = Pmr171Tuner_Key(0); break;   /* TUNE: the tuner on or off, or stops a tune */
     case UK_A_TUNE_TX:     /* long TUNE: a tune (the stock's), or stops one; tune-outside: or the outside tuner's carrier */
-        st.msg = Pmr171Tuner_Key(key_hand ? PMR171_TUNE_KEY_HELD : PMR171_TUNE_KEY_LINK);
+        st.msg = key_hand ? Pmr171Tuner_Key(PMR171_TUNE_KEY_HELD) : Pmr171Tuner_KeyFrom(Pmr171Oproto_KeyTunes());   /* a link's: a keyboard has no TUNE */
         break;
 #ifndef PMR171_RX_ONLY
     case UK_A_AUTOCALL:    /* long 1-4 (the stock's): A-CALL's slot through A-CALL's own start, its TX check and its reasons */
@@ -1424,6 +1424,8 @@ void Pmr171UiKeys_Poll(void)
             continue;   /* store-v2-fix-5 2: Reset store's question takes only the radio's own keys */
         if ((kbd_now || slot != 0u) && ((Pmr171Update_Up() && !Pmr171Update_NoticeUp()) || Pmr171UiApps_ResetStoreUp()) && !(k == UK_LR && !l && a < 0))
             continue;   /* nor a USB keyboard's, but for its LEFT, a no: the yes is the radio's own key's */
+        if ((kbd_now || slot != 0u) && Pmr171UiApps_ModelAskUp())
+            continue;   /* nor the board question's: ENTER is MENU, which answers it, and the answer is kept */
         if (Pmr171Update_Key(k, l, a))
             continue;   /* the firmware update's confirm takes every key: its own restarts, any other cancels */
 #if defined(PMR171_CAT)

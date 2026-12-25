@@ -57,12 +57,18 @@ void Pmr171Dec_AudioTap(const float *x, uint16_t n, uint32_t rate, uint8_t fm)
     decrx_ring_push(&R, x, n);
 }
 
-/* the audio interrupt: 1 while a decoder takes the FM sound, which it gets from before the squelch (audio_driver.c) */
-uint8_t Pmr171Dec_FmOn(void) { return tap_on && tap_fm; }
+/* the audio interrupt: while a decoder takes the FM sound, which it gets from before the squelch (audio_driver.c), which
+ * sound that is. Packet reads weak signals better from before the de-emphasis; DSC channel 70 doesn't (docs/reports/aprs-flat.md) */
+uint8_t Pmr171Dec_FmOn(void)
+{
+    if (!tap_on || !tap_fm) return PMR171_DEC_FM_OFF;
+    return open_mode == DECRX_APRS ? PMR171_DEC_FM_FLAT : PMR171_DEC_FM_DEEMPH;
+}
 
 /* squelch-top: a packet on the channel, for the check before a send. The lock drops for up to 37 ms inside a weak packet
- * (docs/reports/squelch-top.md), so it is held past that; noise locks it about 2 % of the time, 53 ms at the longest seen */
-#define DEC_LOCK_HOLD_MS 50u
+ * (docs/reports/squelch-top.md, aprs-flat.md), so it is held past that; noise locks it about 2 % of the time, 53 ms at the
+ * longest seen. The sound from before the de-emphasis locks a little more often: 43 ms keeps a clear channel's share of busy time */
+#define DEC_LOCK_HOLD_MS 43u
 static uint32_t lock_at;
 static bool lock_held;
 static bool dec_locked(void) { return tap_on && open_mode == DECRX_APRS && decrx_packet_locked(&D); }

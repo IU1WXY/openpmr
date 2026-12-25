@@ -157,6 +157,9 @@ int32_t st_clock_src(void);
 int st_shown(unsigned row);
 /* The row with this key, or -1. */
 int st_find(unsigned key);
+/* b11-fix: rows that, turned on, make the radio transmit by itself, or let something else key it: a USB keyboard's keys turn
+ * none of them on (row_set, pmr171_uiapps_glue.c). app/src/hub.rs STARTS_TX, a guest's, is among them (test_usbkbd.c). */
+int st_arms_tx(unsigned row);
 /* The rows of a group (0-10) on a model, in order, into out (up to max): their count. */
 unsigned st_rows(unsigned group, unsigned model, uint16_t *out, unsigned max);   /* apps-join: row indices are 16 bits, the table may pass 256 rows */
 /* The choices a list row names ("" ends them). */

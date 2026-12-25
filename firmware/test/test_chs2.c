@@ -1693,6 +1693,17 @@ static void t_copy_cap(void)
         if (moved) CHECK(chs2_set_get(&st, id, &g) && g == v - 1u);
         CHECK((moved ? chs2_turn(&st, true) : chs2_migrate(&st, &SRC, true)) == CHS_OK && st.active == 1 - from);
     }
+    /* b11-fix (Aram, #421): a copy that worked clears the count: faults far apart never add up to the stop */
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    for (unsigned k = 0; k < 3u * CHS2_COPY_TRIES; k++) {
+        st.fl = &O;
+        prog_off = true;
+        CHECK(chs2_turn(&st, true) == CHS_ERR_FLASH);
+        prog_off = false;
+        CHECK(chs2_turn(&st, true) == CHS_OK && chs2_erase_stuck(&st) == 0);
+    }
     wipe();
 }
 
