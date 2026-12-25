@@ -39,8 +39,7 @@ Branch `tune-seven`. By whole steps: 95ae29b07. In watts (this report): code cb9
 - On 75d157ec7, 0 failed: test_pwrcap_glue 1,227,807 checks, test_tuner_glue 12,804, test_pwrfloor_glue 1,729,700, test_tuner 428,610, test_tuneoff 1,222, test_settings, test_oproto, test_tune_glue, test_meters_glue, test_txprotect, test_rmsteps_glue; web 928 of 928. `armsyn.sh` plain, dev and rx: 755 files, 0 errors (the build's own JS8 table in place). No firmware build, no full host suite.
 - New in test_pwrcap_glue, on the firmware's own code: 10,758 carriers over both ranges, 10 bands, every mode, 4 supplies, 5 protections and 12 powers set, with and without a user's table. Each drive is, bit for bit, what 7.0 W set gives in CW, or the power set's own where that is less. The whole grid (75,264) passed once before the last two test cases went in; the suite gives this test 60 s, so it takes one in seven.
 - 25 limits undone once each in a copy, all caught by a failing run. Two needed a second try: one copy didn't compile, and one changed nothing (30 less step 0 is the same level).
-- Found by it and mended: asked for from FM on 10 m, the start's line took the FM chip's 15 W.
-- Two old assertions changed: a weak step's line is now "Tune at 5W: set 7W or more" when the power set holds it.
+- Found by it and mended: asked for from FM on 10 m, the start's line took the FM chip's 15 W. Two old assertions changed: a weak step's line is now "Tune at 5W: set 7W or more" when the power set holds it.
 
 ## Next
 The transmit review, then a firmware build (none queued). On the radio: this carrier's watts on 160, 40, 20 and 17 m.
