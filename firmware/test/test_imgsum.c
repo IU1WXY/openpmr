@@ -146,6 +146,7 @@ static void t_no_sum(void)
 {
     fill(6); start();                                               /* as linked: a bench build */
     CHECK(loop() == 1u && sum.result == IMGSUM_NONE && !Pmr171ImgSum_Wrong() && Pmr171ImgSum_Finish() == 0 && masks == 1u);
+    CHECK(imgsum_step(&sum, NULL, 0, PMR171_IMGSUM_REC, flash_read, 4u) == IMGSUM_NONE && masks == 1u);   /* known: nothing is read again */
     fill(6); put(); rec()->state = 0xFFFFFFFFu; start();            /* neither: not taken for "no sum" */
     CHECK(loop() == 1u && Pmr171ImgSum_Wrong() && Pmr171ImgSum_Finish() == 1);
 }
