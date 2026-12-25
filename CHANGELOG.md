@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0-beta1-test.16 - 2026-12-25
+## 1.0-beta1-test.16 - 2026-12-26
 
 The fifteenth firmware build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test16.md) first: this build is bigger than test.15, so from test.14 or older put test.15 on first, or use a USB stick. Update the app along with the radio.
 
