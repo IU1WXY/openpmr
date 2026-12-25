@@ -218,7 +218,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     /* the trips count results; NaN counts as over; the tune floor reads the stock's own watts, without the Power meter
      * scale (fix-133-8, Aram's review of 334d76c3): a scaled reading could lift a first result over it. One line: test_tune_glue cuts it out */
     Pmr171TxProtect_Carrier(steady && carrier_due(m, tx_hz), meters_fwd_none(m->b, m->pwr.fwd_count),
-                            meters_rev_seen(m->b, swrm.sensor_null, m->pwr.rev_count));   /* tx-guards */
+                            (ts.tune || m->pwr.swr_fault) && meters_rev_seen(m->b, swrm.sensor_null, m->pwr.rev_count));   /* tx-guards */
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w);
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);

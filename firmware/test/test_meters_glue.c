@@ -474,7 +474,11 @@ static void t_no_power(void)
     /* reflected high and forward at rest is the SWR's: with forward under 0.05 W its own trip, never this one's words */
     const unsigned at = np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 40, .r = 300, .ms = 3000 });
     CHECK(at != 0u && !strcmp(np_text, txpr_text(TXPR_VSWR_HIGH)), "reflected only: at %u, \"%s\"", at, np_text);
-    CHECK(!np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 100, .r = 200, .ms = 3000 }) || strcmp(np_text, txpr_text(TXPR_NO_POWER)), "reflected seen: this trip's words");
+    /* forward resting between 0.05 and 0.08 W keeps the last SWR, so the SWR trip sees nothing: in CW and FM this one acts,
+     * in a tune, where a match far off is usual, reflected power excuses the reading */
+    CHECK(np_ours((np_t){ .mode = DEMOD_CW, .w = 20, .f = 70, .r = 300, .ms = 3000 }), "CW, forward at rest, reflected seen: not stopped");
+    CHECK(np_ours((np_t){ .mode = DEMOD_FM, .w = 20, .f = 70, .r = 300, .ms = 3000 }), "FM, forward at rest, reflected seen: not stopped");
+    CHECK(!np_ours((np_t){ .mode = DEMOD_CW, .tune = 1, .w = 20, .f = 70, .r = 300, .ms = 3000 }), "a tune, reflected seen: this trip");
     /* 10 m FM: its least watts count, not the drive's, but only where the board has a table */
     CHECK(np_run((np_t){ .mode = DEMOD_FM, .w = 0, .fm = 14.5f, .f = 62, .r = 61, .ms = 2000 }), "10 m FM at step 1, no power read: not unkeyed");
     CHECK(!np_run((np_t){ .mode = DEMOD_FM, .w = 0.2f, .f = 62, .r = 61, .ms = 2000 }), "10 m FM, the chip's loop not running, a low step: tripped");

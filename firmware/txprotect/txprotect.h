@@ -196,7 +196,10 @@ typedef struct {
     _Bool    carrier_due;    /* tx-guards: that result, from its first read to its last, was a steady carrier at a drive that
                               * must read forward power clearly */
     _Bool    fwd_none;       /* tx-guards: that result's forward count was a detector's at rest (meters_fwd_none) */
-    _Bool    rev_seen;       /* tx-guards: that result's reflected detector showed power: the SWR trip's, not this one's */
+    _Bool    rev_seen;       /* tx-guards: that result's reflected detector showed power, and the SWR trip counts it (forward under
+                              * 0.05 W: the no-forward fault), or it is TUNE, a tune or a sweep, where a match far
+                              * off is usual: the SWR trip's, not this one's. Else in CW and FM it is no excuse: forward at
+                              * rest beside it is a blocked or dead forward detector, whose SWR may stay the last one */
     uint8_t  watt_w;         /* the watt protection, TXPR_WATT_MIN-MAX W, every band, always on (watt-protect) */
     uint8_t  temp_limit_c;   /* PA TEMP LIMIT, TXPR_TEMP_MIN-MAX degC; out of range: refused, the row's ceiling acts */
 } txpr_in_t;
