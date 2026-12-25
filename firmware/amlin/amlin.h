@@ -4,8 +4,9 @@
  * its input leaves over-modulated and cut off. Here the envelope is what should leave the antenna, in volts, and the map
  * turns it into the drive that gives it, from the built-in power table (firmware/wattstab). The peak is the power
  * step's own, so the carrier, at half the peak's volts, is a quarter of the step's power, less what AMLIN_DEPTH leaves.
- * Where the table has no row the map is a plain one: the top 30 % of the step's drive, so the audio is weak at high
- * steps but the envelope is not cut off from about step 10 up on the bands measured.
+ * Where the table has no row the map is a plain one: with no audio half of the step's drive, as AM had up to test.14,
+ * and the audio takes it 0.14 of the step's drive either way. Weak, and never measured on a PA without a table: more
+ * would cut the envelope off at the bottom, by the readings of the PA that has one (test_ambench).
  *
  * amlin_map_* run in the main loop only (wattstab is in flash sectors 8-9). amlin_start and amlin_run are the audio
  * interrupt's. Portable C11, no hardware. */

@@ -6,10 +6,14 @@
 #define LOW_W    WATTSTAB_MIN_W   /* the table's first figure; under it the line of its first two goes on, in logs */
 #define RELEASE  (1.0f / 150.0f)  /* of the way back a block: 0.1 s */
 
+#define PLAIN_REST   0.499f       /* the plain map's drive with no audio, 1 the step's: AM's own up to test.14 */
+#define PLAIN_SLOPE  0.3f         /* and the drive its whole range of volts covers */
+
 void amlin_map_plain(amlin_map_t *m)
 {
+    const float rest = 1.0f / (1.0f + AMLIN_DEPTH);   /* the carrier's volts, as amlin_run has them */
     for (unsigned i = 0; i <= AMLIN_N; i++)
-        m->f[i] = 0.7f + 0.3f * (float)i / (float)AMLIN_N;
+        m->f[i] = PLAIN_REST + PLAIN_SLOPE * ((float)i / (float)AMLIN_N - rest);
 }
 
 int amlin_map_build(amlin_map_t *m, wattstab_key_t key, float volts, float pos)
@@ -85,7 +89,7 @@ void amlin_run(amlin_t *s, const amlin_map_t *m, const float *in, float *out, un
         if (k >= AMLIN_N)
             k = AMLIN_N - 1u;
         const float d = m->f[k] + (v - (float)k) * (m->f[k + 1u] - m->f[k]);
-        out[i] = d < rise ? d : rise;       /* the plain map gives 0.7 for no volts: the drive rises too */
+        out[i] = d < rise ? d : rise;       /* the plain map gives 0.34 for no volts: the drive rises too */
     }
     s->g = to;
     s->need = need;
