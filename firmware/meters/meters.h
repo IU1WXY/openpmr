@@ -87,6 +87,10 @@ typedef struct {
     bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
 } meters_power_t;
 
+/* watts-screen: the shown watts, at scale x1, where forward reaches x1_w of the stock's own watts, the figure the
+ * protections' floors are in; 0: not known (a row with no curve, or never reached) */
+float meters_x1_shown_w(const meters_board_t *b, uint8_t sensor_null, uint16_t fwd_trim, float x1_w);
+
 /* fix-67-1: the no-forward fault rule's reflected floor, in the stock's own watts before the coupling factor
  * (about 118 counts on the curve; the detectors rest at about 61 to 65 counts in receive, tx-power-a.md) */
 #define METERS_REV_FAULT_W  0.08f

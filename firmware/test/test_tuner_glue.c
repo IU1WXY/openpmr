@@ -66,11 +66,15 @@ uint8_t RadioManagement_PowerStepDrive(uint8_t set) { (void)set; return step_now
 uint16_t pmr171_pwr_w;                                     /* power in watts, 0 steps */
 static int watts_on;                                       /* the band runs on watts */
 int Pmr171EepromCal_PwrWOn(uint32_t f) { (void)f; return watts_on; }
+static uint16_t keyed_dw, trip_dw;                         /* watts-screen: what a key-up gives, and the SWR trip's floor */
+uint16_t Pmr171EepromCal_KeyedDw(uint32_t f, uint8_t *most) { (void)f; *most = 0; return keyed_dw; }
+uint16_t Pmr171Meters_TripFloorDw(uint32_t f) { (void)f; return trip_dw; }
 int Pmr171EepromCal_PwrWBuilt(uint32_t f) { (void)f; return 0; }   /* watts-power: by the user's own table here */
 static uint16_t watts_floor;
 static uint8_t watts_max;                                  /* a table for test_tuneoff and the sweep's cap: a step's watts (0.1 W), 0 over this step; 0 no table */
 static uint16_t step_dw(uint8_t st) { return st > watts_max ? 0u : st < 7u ? 10u : (uint16_t)((st * st * 22u + 99u) / 100u); }   /* from 1 W; step 14 4.4 W */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t f, uint8_t fl) { (void)f; return !fl ? 0u : watts_max ? step_dw(fl) : watts_floor; }
+uint16_t Pmr171EepromCal_PwrWTune(uint32_t f, uint8_t st) { return Pmr171EepromCal_PwrWFloor(f, st); }
 #ifndef TUNEOFF
 static int dah;   /* tune-outside-3: PTT's and the dah paddle's line */
 bool Board_PttDahLinePressed(void) { return dah != 0; }
@@ -775,27 +779,34 @@ int main(void)
     for (unsigned w = 1; w <= 50; w++) {
         pmr171_watt_w = (uint8_t)w; step_now = (uint8_t)(fl - 1u);
         CHECK(Pmr171Tuner_PowerFloor() == (w * 10u >= tn.lay->tune_dw[tun_band(RadioManagement_GetTXDialFrequency())] ? fl : 0), "the limit wins");
-        CHECK(Pmr171Tuner_LowPowerNote() != NULL, "any limit: a step under the tuner's lowest, the note");
     }
     const uint8_t va = pmr171_board.a;
     for (unsigned a = 0; a < 5; a++) for (unsigned r = 0; r < 3; r++) for (int ok = 0; ok < 2; ok++) {
         pmr171_board.a = (uint8_t)a; pmr171_txcal.range = (uint8_t)r; pmr171_txcal.ok = ok;
-        CHECK((Pmr171Tuner_PowerFloor() != 0) == (a == 2 && r == 0 && ok) && (Pmr171Tuner_LowPowerNote() != NULL) == (a == 2 && r == 0 && ok),
+        CHECK((Pmr171Tuner_PowerFloor() != 0) == (a == 2 && r == 0 && ok),
               "the floor on variant 2, range 0, read, only");
     }
     pmr171_board.a = va; pmr171_txcal.range = 0; pmr171_txcal.ok = 1;
-    for (pmr171_low_power = 0; pmr171_low_power < 2; pmr171_low_power++) {
-        step_now = (uint8_t)(fl - 1u);
-        CHECK(Pmr171Tuner_LowPowerNote() != NULL, "a step under the floor: the note");
-        watts_on = 1; watts_floor = 40; pmr171_pwr_w = 39;
-        CHECK((Pmr171Tuner_LowPowerNote() != NULL) == (pmr171_low_power == 1), "3.9 W under 4.0 W: the note with Low power on");
-        pmr171_pwr_w = 40;
-        CHECK(Pmr171Tuner_LowPowerNote() == NULL, "4.0 W: none, whatever the step");
-        watts_on = 0;
-        CHECK(Pmr171Tuner_LowPowerNote() != NULL, "watts set, the band on steps: the note");
-        pmr171_pwr_w = 0; step_now = fl;
-        CHECK(Pmr171Tuner_LowPowerNote() == NULL, "at the floor: none");
+    /* watts-screen: the line at each side of its two limits, on a measured band, one not measured, and in AM, whose
+     * carrier the meters see a quarter of the figure in */
+    trip_dw = 13;
+    const uint16_t read40 = tn.lay->tune_dw[b40];
+    for (int am = 0; am < 2; am++) {
+        const uint16_t k = am ? 4 : 1;
+        const uint8_t was = ts.dmod_mode;
+        ts.dmod_mode = am ? DEMOD_AM : DEMOD_USB;
+        for (keyed_dw = 0; keyed_dw <= 200; keyed_dw++) {
+            char exp[40] = "";
+            const char *n = Pmr171Tuner_PowerNote();
+            if (keyed_dw && keyed_dw < 13 * k) snprintf(exp, sizeof exp, "Under %u.%u W: no SWR trip or auto tune", 13u * k / 10u, 13u * k % 10u);
+            else if (keyed_dw && keyed_dw < read40 * k) snprintf(exp, sizeof exp, "Under %u.%u W: no auto tune", (unsigned)read40 * k / 10u, (unsigned)read40 * k % 10u);
+            CHECK(read40 > 13 && (exp[0] ? n != NULL && !strcmp(n, exp) : n == NULL), "the power's line at each side of its limits");
+        }
+        ts.dmod_mode = was;
     }
+    keyed_dw = 0; trip_dw = 0; step_now = fl;
+    CHECK(tun_read_dw(tn.lay, 7100000u) == read40 && tun_read_dw(tn.lay, 24940000u) >= read40 && tun_read_dw(NULL, 7100000u) == 0,
+          "12 m, not measured: the highest measured");
     /* sweep-power-2 (review P2-2, P2-3): the SWR sweep's highest step: the step a key-up would use now, never over the tune
      * step: Low power off, the tuner's floor (the tune step, on the radio measured); on, the operator's own; the lowest only
      * with no tune step measured, a tune over the Watt protection, or not in steps */
@@ -855,9 +866,6 @@ int main(void)
     CHECK(raised_note() == NULL, "another kept step on the same band: said already");
     raised_said = ~(1u << tun_band(RadioManagement_GetTXDialFrequency()));
     CHECK(raised_note() != NULL && raised_note() == NULL, "said on every other band: said here once");
-    raised_said = 0;
-    Pmr171Tuner_RaisedSaid();
-    CHECK(raised_said == 1u << tun_band(RadioManagement_GetTXDialFrequency()) && raised_note() == NULL, "said by the panel: not said again");
     step_kept = fl; raised_said = 0;
     CHECK(raised_note() == NULL, "at the floor: nothing to say");
     step_kept = 5; pmr171_low_power = 1;

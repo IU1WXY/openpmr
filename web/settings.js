@@ -51,7 +51,7 @@
   }
 
   const TX_TIMER = 0x4000 + 437;   // settings.c: 40 to 60 s, 61 off
-  const TUNE_POWER = 0x4000 + 313, POINT_STEP = 0x1000 + 56, POWER_WATTS = 0x4000 + 989, POWER_PCT = 0x4000 + 1014;
+  const LOW_POWER = 0x4000 + 996, TUNE_POWER = 0x4000 + 313, POINT_STEP = 0x1000 + 56, POWER_WATTS = 0x4000 + 989, POWER_PCT = 0x4000 + 1014;
   // A number row's value as the radio shows it: the rows in 0.1 W in watts
   const numberOf = (i, v) => (mulOf(i.item), TENTHS.has(i.item) ? v / 10 : shownValue(i, v));
   // sec-fixes-3: a stored value in the radio's words, as its settings.c st_text writes them; null when this page can't
@@ -422,6 +422,8 @@
         // the words of a version 1 row that went to another row with its value turned round (V1) are not this row's
         if ((s !== s0 && i.item === TUNE_POWER) || movedSince(i, n, s.text, newer)) { moved.push({ item: i.item, label: this.path(i) }); continue; }
         if (s === s0 || s.value === s0.value) if (disagrees(i, n, s.text, s !== s0)) { refused.push({ item: i.item, label: this.path(i) }); continue; }
+        // watts from a build with the Low power row: on a band not measured it keyed the step, which the file has not; here they are watts. Only less than the watts in use
+        if (i.item === POWER_WATTS && n > 0 && !(n < i.value.value) && list.some(o => o.item === LOW_POWER)) { if (n !== i.value.value) moved.push({ item: i.item, label: this.path(i) }); continue; }
         if (n === i.value.value) continue;   // as the radio stores it, out of the mode's live range or not (Tune power's 0 in FM)
         if (i.item === RF_GAIN && preamp) {   // held to the range the radio gives after its new preamp: restore()
           const after = wordsOf(i, n);

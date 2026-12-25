@@ -402,11 +402,7 @@ bool RadioManagement_SetPowerStep(uint8_t step)
         return false;
     }
     const uint8_t top = RadioManagement_PowerStepTop();   /* steps-30-fix (L3): 25 where 26-30 add no drive */
-    /* fix-364: kept as asked, the tuner's floor only on the step in use (PowerStepUse), so each band has its own. The step
-     * in use set back by a program that read it in STATE: the kept step under it stays */
-    const uint8_t set = RadioManagement_PowerStepSet();
-    uint8_t st = step < 1u ? 1u : top != 0u && step > top ? top : step;
-    if (set < st && RadioManagement_PowerStepUse(set) == st) st = set;
+    const uint8_t st = step < 1u ? 1u : top != 0u && step > top ? top : step;
     Pmr171EepromCal_StepForm();   /* watts-power: a step set last wins over watts */
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - st));
     return true;

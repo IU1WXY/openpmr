@@ -22,6 +22,9 @@ uint32_t Pmr171Meters_Supply10mv(void);
 /* watts-power: the supply a key-up's drive is worked out with, in volts: the highest average read wholly in receive over
  * the last 10 s of receiving; 0 none (the 13.8 V row) */
 float Pmr171Meters_RxVolts(void);
+/* watts-screen: the watts, 0.1 W rounded up, under which the SWR trip's time doesn't run at hz: txprotect's own forward
+ * floor through the meter's curve and the band's trim; 0 not known (V/UHF, no curve) */
+uint16_t Pmr171Meters_TripFloorDw(uint32_t hz);
 /* RadioManagement_UpdatePowerAndVSWR on this board: the swrm readings. */
 int Pmr171Meters_UpdatePowerAndVSWR(void);
 /* meter-reads: forward or reflected reads failing in a row (meters_pwr_failing) */

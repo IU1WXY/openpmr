@@ -57,6 +57,9 @@ int wattset_tx_factor(const wattset_in_t *in, float *f, pwrtab_drive_t *d);
  * never drives more than dw. 0: no built-in table here, a position over the band's top, or over the hold or the watt protection. */
 uint16_t wattset_step_dw(const wattset_in_t *in, uint8_t pos);
 
+/* What position pos gives there, for the screens: to the nearest 0.1 W, 0.1 W at least, no limit asked; 0: no built-in table. */
+uint16_t wattset_pos_dw(const wattset_in_t *in, uint8_t pos);
+
 /* The step kept beside dw: on every band, in every mode, by the built-in table at either supply and by a filled user
  * table, its drive is at or under the figure's. At least 1. range past 1: under it on both ranges (a channel's, which
  * may be read on another radio). t and tab may be NULL: the built-in table alone. 0: no built-in table here. */

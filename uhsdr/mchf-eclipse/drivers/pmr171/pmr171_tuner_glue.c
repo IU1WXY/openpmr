@@ -48,6 +48,7 @@
 #include "pmr171_expander_glue.h"
 #include "pmr171_eepromcal_glue.h" // tuner-floor: power in watts
 #include "pmr171_swrsweep_glue.h"
+#include "pmr171_meters_glue.h"   // watts-screen: Pmr171Meters_TripFloorDw
 #include "pmr171_tuner_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_uikeys_glue.h"
@@ -554,7 +555,7 @@ static void end_tune(void)
 
 static const char *save_record(void);
 
-uint8_t pmr171_low_power;   /* tuner-floor: EEPROM_PMR171_LOW_POWER, 0: the floor holds */
+uint8_t pmr171_low_power = 1;   /* EEPROM_PMR171_LOW_POWER. watts-screen: 0 only for a power an older build stored: the floor holds it till it is next set */
 
 /* fix-364: for this board's variant and power range (0xFF: not read, no floor) and a watt limit */
 static uint8_t floor_at(uint32_t hz, uint8_t watt_w)
@@ -567,27 +568,21 @@ static uint8_t floor_at(uint32_t hz, uint8_t watt_w)
 static uint8_t floor_on(uint32_t hz) { return pmr171_low_power || Pmr171EepromCal_PwrWBuilt(hz) ? 0u : floor_at(hz, pmr171_watt_w); }   /* watts-power: watts by the built-in table are keyed as set */
 
 uint8_t Pmr171Tuner_PowerFloor(void) { return floor_on(RadioManagement_GetTXDialFrequency()); }
+/* watts-screen: the step the tuner's own tune is held up to by a filled power table, whatever power is set; 0 none */
+uint8_t Pmr171Tuner_TuneFloor(uint32_t hz) { return floor_at(hz, pmr171_watt_w); }
 
-const char *Pmr171Tuner_LowPowerNote(void)
+/* watts-screen: said when the power is set: too low for the SWR trip or an auto tune, by what a key-up here would give */
+const char *Pmr171Tuner_PowerNote(void)
 {
+    static char t[40];
+    uint8_t most;
     const uint32_t hz = RadioManagement_GetTXDialFrequency();
-    const uint8_t fl = floor_at(hz, 0xFFu);   /* the tuner's lowest, also where Watt protection keeps it unused */
-    if (fl != 0u && Pmr171EepromCal_PwrWOn(hz)) {   /* power in watts: the figure is the power, not the step */
-        const uint16_t dw = Pmr171EepromCal_PwrWFloor(hz, fl);
-        return Pmr171Tuner_PowerFloor() == 0u && pmr171_pwr_w < dw ? tun_floor_note(2u, 1u) : NULL;
-    }
-    /* by the mode now, not the last key-up's step */
-    return tun_floor_note(fl, RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet()));
+    return tun_power_note(Pmr171EepromCal_KeyedDw(hz, &most), ts.dmod_mode == DEMOD_AM ? 4u : 1u,
+                          Pmr171Meters_TripFloorDw(hz), tun_read_dw(tn.lay, hz), t, sizeof t);
 }
 
 /* tuner-floor: said once a band (its bit, tun_band) since the start when the floor raises the power; NULL nothing to say */
 static uint32_t raised_said;
-void Pmr171Tuner_RaisedSaid(void)
-{
-    const uint8_t b = tun_band(RadioManagement_GetTXDialFrequency());
-    if (b < TUN_BANDS)
-        raised_said |= 1ul << b;
-}
 static const char *raised_note(void)
 {
     static char t[40];
@@ -634,9 +629,9 @@ static uint8_t keyup_step(uint32_t hz, uint8_t top)
     const uint8_t fl = floor_on(hz);
     uint8_t st = tun_floor_use(fl, RadioManagement_PowerStepSet(), 0u);
     if (Pmr171EepromCal_PwrWOn(hz)) {
-        const uint16_t f = Pmr171EepromCal_PwrWFloor(hz, fl), dw = f > pmr171_pwr_w ? f : pmr171_pwr_w;
+        const uint16_t f = Pmr171EepromCal_PwrWTune(hz, fl), dw = f > pmr171_pwr_w ? f : pmr171_pwr_w;
         for (uint8_t k = top; k != 0u; k--) {
-            const uint16_t w = Pmr171EepromCal_PwrWFloor(hz, k);   /* 0: refused as a setting, or no points */
+            const uint16_t w = Pmr171EepromCal_PwrWTune(hz, k);   /* as the carrier it is keyed as; 0: refused as a setting, or no points */
             if (w == 0u)
                 continue;
             st = k;
@@ -1490,7 +1485,7 @@ int         Pmr171Tuner_ClearWhy(int slot) { (void)slot; return TUN_CLR_NO_TUNER
 int         Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s) { (void)k; memset(s, 0, sizeof *s); return 0; }
 uint8_t     pmr171_low_power;   /* kept for the settings store and the Low power row; no floor here */
 uint8_t     Pmr171Tuner_PowerFloor(void) { return 0; }
-const char *Pmr171Tuner_LowPowerNote(void) { return NULL; }
-void        Pmr171Tuner_RaisedSaid(void) { }
+uint8_t     Pmr171Tuner_TuneFloor(uint32_t hz) { (void)hz; return 0; }
+const char *Pmr171Tuner_PowerNote(void) { return NULL; }
 
 #endif

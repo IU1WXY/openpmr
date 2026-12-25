@@ -209,7 +209,7 @@ int main(void)
     CHECK(RadioManagement_SetPowerStep(3) && pmr171_step_now == 9);
     tun_floor = 14;                                       /* a split onto the first band, no SetPowerLevel call: 14 at once */
     CHECK(RadioManagement_PowerStep() == 14);
-    CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 3);    /* STATE's step put back: 3 still kept */
+    CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 14);   /* watts-screen: a step set is kept as asked */
     CHECK(RadioManagement_SetPowerStep(15) && RadioManagement_PowerStepSet() == 15 && pmr171_step_now == 15);   /* up from the step in use */
     CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 14);   /* down to it: kept as 14 */
     CHECK(RadioManagement_SetPowerStep(0) && RadioManagement_PowerStepSet() == 1);

@@ -32,7 +32,7 @@ typedef struct { int band_mode; } BandInfo;
 static const BandInfo band_any;
 typedef float float32_t;
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
-static struct { uint8_t dmod_mode, power_level, txrx_mode, tune_power_level; int32_t power; bool power_modified;
+static struct { uint8_t tune, power_temp, dmod_mode, power_level, txrx_mode, tune_power_level; int32_t power; bool power_modified;
                 const BandInfo *band;
                 float32_t tx_power_factor; } ts;
 static rfp_board_t pmr171_board;
@@ -62,8 +62,12 @@ static uint16_t pmr171_pwr_last_set;
 static uint16_t pwr_set_at(uint32_t hz);
 int Pmr171EepromCal_PwrWOn(uint32_t hz);
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor);
+uint16_t Pmr171EepromCal_PwrWTune(uint32_t hz, uint8_t step);
 int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);
 uint8_t Pmr171Tuner_PowerFloor(void);
+uint8_t Pmr171Tuner_TuneFloor(uint32_t hz);
+uint8_t RadioManagement_PowerStepSet(void);
+static uint8_t pmr171_low_power;
 int Pmr171EepromCal_PwrWBad(uint32_t hz);
 int Pmr171EepromCal_PwrWBuilt(uint32_t hz);
 int Pmr171EepromCal_PwrTableBad(uint32_t hz);
@@ -78,10 +82,17 @@ static uint32_t dial = HZ_40;
 static uint32_t RadioManagement_GetTXDialFrequency(void) { return dial; }
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return &band_any; }
 static int restores;
+#ifdef PROT_FNS   /* test_pwrcap_glue.c: the TX protection's own hold, not stand-ins */
+void Pmr171TxProtect_RestoreNow(void);
+int Pmr171TxProtect_LevelTakes(uint8_t level);
+#else
 static void Pmr171TxProtect_RestoreNow(void) { restores++; }
+#endif
 static int takes = 1, will_n;
 static uint8_t will_v;
+#ifndef PROT_FNS
 static int Pmr171TxProtect_LevelTakes(uint8_t level) { (void)level; return takes; }
+#endif
 #define PMR171_RK_POWER 0x04u
 static void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v) { CHECK(what == PMR171_RK_POWER); will_n++; will_v = v; }
 static uint8_t pmr171_pwr_pct;
@@ -97,11 +108,22 @@ int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store);
 /* radio_management.c's side: in steps, the hold and the step-down as the TX protection says */
 static bool radioManagement_SwitchTxRx_running;
 static struct { bool high_vswr_detected; } swrm;
+#ifdef PROT_FNS
+static txpr_step_t step;
+static uint8_t level_cap;
+#define held level_cap
+static int stepped;   /* the harness's own tests only */
+static int Pmr171TxCarrier_TuneKeyingUp(void) { return tuning; }
+#include PROT_FNS
+#else
 static int held, stepped;
+#endif
 static float32_t pmr171_pf_cap = -1;
+#ifndef PROT_FNS
 static int Pmr171TxProtect_LevelHeld(void) { return held; }
 static bool Pmr171TxProtect_Stepped(void) { return stepped != 0; }
 static void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }
+#endif
 static const struct { int32_t max_am_power, reference_power; } mchf_pa = { 2000, 5000 };
 static const pa_power_levels_info_t mchf_power_levelsInfo;
 static power_level_desc_t step_levels[PMR171_POWER_STEPS];
@@ -122,6 +144,9 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo *b, int32_t p)   /
     (void)b; (void)p;
     const int r = Pmr171EepromCal_TxFactor(dial, pmr171_step_now, pmr171_cap_now, &pf);
     CHECK(r == 1 || refuse_ok);
+#ifdef PROT_FNS
+    if (pmr171_pf_cap >= 0 && pf > pmr171_pf_cap) pf = pmr171_pf_cap;   /* as RadioManagement_SetBandPowerFactor: no keyed rise */
+#endif
     ts.tx_power_factor = r > 0 ? pf : 0;
     return true;
 }
@@ -140,9 +165,8 @@ bool RadioManagement_SetPowerLevel(const BandInfo *band, power_level_t power_lev
 /* the tuner glue's side */
 static struct { const tun_layout_t *lay; } tn;
 static bool setup(void) { return tn.lay != NULL; }
-static uint8_t pmr171_low_power;
 static char over_text[40];
-const char *Pmr171Tuner_LowPowerNote(void);
+uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most);
 uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi);
 #include TUNFNS
 
@@ -219,7 +243,9 @@ static void under_floor(void)
             printf("%8u Hz, set 1.0 W, Low power %s: key-up %.1f W, tune %.1f W, sweep to step %u %.1f W (drive as step %.1f, %.1f, %.1f)\n",
                    (unsigned)dial, low ? "on " : "off", (double)kw, (double)tw, cap, (double)sw, (double)ks, (double)ts_, (double)ss);
             if (low) {
-                CHECK(kw < 1.1f && tw < 1.1f && sw < 1.1f && cap < fl);
+                CHECK(kw < 1.1f && sw < 1.1f && cap < fl);
+                CHECK(NEAR(tw, fw));                               /* watts-screen: the tuner's tune keeps its own power */
+                CHECK(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w) < 1.1f);  /* TUNE as the TX power: the watts set */
             } else {
                 CHECK(NEAR(kw, fw));                               /* a normal key-up is raised to the tuner's lowest */
                 CHECK(cap == fl);
@@ -304,6 +330,34 @@ static float batch11(void)
     return f;
 }
 
+/* watts-screen: what KeyedDw says is what is keyed: the step's figure, set in watts, drives as the step does, and every
+ * figure set is told as itself or, where the band can't give it, as a lower one that drives no more. Leaves watts set */
+static void shown_is_keyed(void)
+{
+    static const uint16_t set[] = { 1, 5, 13, 50, 150, 200 };
+    uint8_t most;
+    volts = 12.3f;
+    const float f = key_up();
+    const uint16_t k = Pmr171EepromCal_KeyedDw(dial, &most);
+    CHECK(k != 0u && most == 0u);
+    if (k > 1u && k <= 200u && can_w((uint16_t)(k - 1u)))
+        CHECK(set_w((uint16_t)(k - 1u)) == NULL && key_up() <= f);
+    if (k < 200u && can_w((uint16_t)(k + 1u))) {
+        CHECK(set_w((uint16_t)(k + 1u)) == NULL && key_up() > 0);
+        (void)Pmr171EepromCal_KeyedDw(dial, &most);
+        CHECK(most || ts.tx_power_factor >= f);
+    }
+    for (unsigned n = 0; n < sizeof set / sizeof set[0]; n++) {
+        if (!can_w(set[n])) continue;
+        CHECK(set_w(set[n]) == NULL);
+        const float s = key_up();
+        const uint16_t d = Pmr171EepromCal_KeyedDw(dial, &most);
+        CHECK(s > 0 && (most ? d != 0u && d < set[n] : d == set[n]));
+        if (most && can_w(d))
+            CHECK(set_w(d) == NULL && key_up() <= s && ts.tx_power_factor > s * 0.9f);
+    }
+}
+
 static void steps_as_before(void)
 {
     static const uint16_t before[] = { 0, 5, 200 };   /* the watts set before the step */
@@ -316,7 +370,8 @@ static void steps_as_before(void)
                 volts = step % 3u ? 12.2f : 0.0f;
                 if (can_w(before[step % 3u]))
                     CHECK(set_w(before[step % 3u]) == NULL);
-                CHECK(RadioManagement_SetPowerStep(step) && pmr171_pwr_w == 0u && pmr171_pwr_built == 0u && pmr171_pwr_store == 0u);
+                CHECK(RadioManagement_SetPowerStep(step) && pmr171_pwr_w == 0u && pmr171_pwr_built == 0u && pmr171_pwr_store == 0u && pmr171_low_power == 1u);
+                pmr171_low_power = step & 1u;              /* 0: as an older build stored it: its drive, to the bit */
                 const float f = key_up();
                 CHECK(f == batch11() && f > 0.0f && pmr171_pwr_last_set == 0u && pmr171_cap_now == 0u);
                 held = 25; stepped = 1;                    /* a hot PA's hold at step 5 */
@@ -324,6 +379,7 @@ static void steps_as_before(void)
                 CHECK(h == batch11() && pmr171_cap_now == 5u && h <= f);
                 held = stepped = 0;
                 ts.power_level = (uint8_t)(PMR171_POWER_STEPS - step);
+                if (i < NB) shown_is_keyed();
             }
 }
 
@@ -392,10 +448,16 @@ static void watts_by_table(void)
                           && Pmr171EepromCal_ChanByte(201, &lv) == 0 && lv == 0 && Pmr171EepromCal_ChanByte(0, &lv) == 0);
                     CHECK(!Pmr171EepromCal_PwrWBad(dial) && !Pmr171EepromCal_PwrTableBad(dial) && Pmr171EepromCal_PwrWOn(dial));
                     /* a sweep and the carrier for an outside tuner go by a step never over the watts */
+                    /* watts-fix: as the carrier they key, a tune's in CW, not as the mode in use drives */
                     const uint8_t st = keyup_step(dial, 25);
-                    CHECK(st >= 1u && tune_up(st, &dummy) <= f * (tx_kind() == PWRTAB_K_CW || mode == DEMOD_USB ? 1.0001f : 1.2f));
+                    const float tp = wattstab_drive((wattstab_key_t){ EEPROMCAL_MODEL_PMR171, 2, pmr171_txcal.range, bi },
+                                                    PWRTAB_K_TUNE, volts, dws[k] / 10.0f).pos;
+                    ts.dmod_mode = DEMOD_CW;
+                    CHECK(st >= 1u && pwrtab_factor_at(EEPROMCAL_MODEL_PMR171, 2, &pmr171_hfp, bi, pmr171_txcal.range, tp, &want)
+                          && tune_up(st, &dummy) <= want * 1.0001f);
+                    ts.dmod_mode = mode;
                     if (dws[k] >= 10u)
-                        CHECK(st + 1.001f >= w.pos);       /* and not far under them */
+                        CHECK(st + 1.001f >= tp);          /* and not far under them */
                     /* a protection's lower step wins, with the watts still set */
                     held = 28; stepped = 1;
                     CHECK(key_up() <= f && pmr171_cap_now == 2u && pmr171_pwr_last.lower);
@@ -452,16 +514,22 @@ static void floors_and_refusals(void)
     ts.dmod_mode = DEMOD_CW;
     dial = HZ_20;
     CHECK(set_w(0) == NULL);
+    pmr171_low_power = 0;
     const uint8_t fl = Pmr171Tuner_PowerFloor(), bi = Pmr171EepromCal_TxBandIndex(dial, &other);
     CHECK(fl > 1u && RadioManagement_SetPowerStep(3));
+    pmr171_low_power = 0;                   /* as an older build stored it, not set since: its power as it was */
     float want = 0;
     CHECK(eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, 2, &pmr171_hfp, bi, pmr171_txcal.range, fl, &want) == 1);
     CHECK(key_up() == want);
     CHECK(set_w(10) == NULL && key_up() < want * 0.9f && Pmr171Tuner_PowerFloor() == 0u && keyup_step(dial, 25) < fl);
-    CHECK(Pmr171EepromCal_PwrWFloor(dial, fl) > 10u && Pmr171Tuner_LowPowerNote() != NULL);
+    CHECK(Pmr171EepromCal_PwrWFloor(dial, fl) > 10u);
     CHECK(set_w(1) == NULL && pmr171_pwr_w == 1u && key_up() > 0 && ts.tx_power_factor < want * 0.8f);
     const uint16_t fdw = Pmr171EepromCal_PwrWFloor(dial, fl);
-    CHECK(set_w(fdw) == NULL && Pmr171Tuner_LowPowerNote() == NULL);
+    CHECK(set_w(fdw) == NULL);
+    /* watts-screen: a power set here ends the floor, watts or a step, down to step 1 */
+    pmr171_low_power = 0;
+    CHECK(RadioManagement_SetPowerStep(3) && pmr171_low_power == 1u && Pmr171Tuner_PowerFloor() == 0u);
+    CHECK(eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, 2, &pmr171_hfp, bi, pmr171_txcal.range, 3, &want) == 1 && key_up() == want);
     pmr171_low_power = 1;
     CHECK(set_w(10) == NULL);
     /* CB has neither table: the step beside the watts, never a refusal for watts under 1 W */
@@ -611,6 +679,55 @@ static void percent(void)
 
 /* watts-power-3: a channel's power, the VFO's own back, the computer's watts. to: batch 11's own code reads these
  * (test_pwr_b11.c): the store, the level, a channel's two bytes, and this build's drive for them */
+/* kind 0: a power this build stored, an older one may not drive more; 1: a step, the same to the bit in batch 11; 2: a
+ * power an older build stored, or its settings file's watts set here: this build may not drive more. held: the cap's step */
+static void to_old(FILE *to, int kind, uint8_t b, uint8_t e2, bool filled, uint16_t store, uint8_t cap, float f)
+{
+    if (to) fprintf(to, "%d %u %u %u %u %u %u %u %u %u %u %.9g\n", kind, pmr171_txcal.range, (unsigned)dial, ts.dmod_mode, store, ts.power_level,
+                    b, e2, filled, pmr171_low_power, cap, (double)f);
+}
+static void old_table(bool filled)
+{
+    static const uint8_t s[5] = { 5, 10, 15, 20, 25 };
+    static const uint16_t w[5] = { 10, 45, 100, 160, 230 };
+    const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
+    memset(pmr171_pwrtab, 0xFF, sizeof pmr171_pwrtab);
+    for (uint8_t b = 0; filled && b < EEPROMCAL_HFP_SLOTS; b++) {
+        const int r = pwrtab_row(m, b);
+        for (unsigned i = 0; r >= 0 && i < 5u; i++) pmr171_pwrtab[r][i] = pwrtab_pack(s[i], w[i]);
+    }
+}
+static void steps_and_old_stores(FILE *to)
+{
+    static const uint16_t dw[] = { 10, 25, 50, 100, 200 };
+    for (uint8_t range = 0; range < 2u; range++) for (unsigned i = 0; i < NB + NO; i++) for (uint8_t mode = DEMOD_USB; mode <= DEMOD_DIGI; mode++)
+        for (uint8_t st = 1; st <= 30u; st++) {
+            pmr171_txcal.range = range; dial = i < NB ? bands[i] : others[i - NB]; ts.dmod_mode = mode; volts = 0;
+            for (uint8_t low = 0; low < 2u; low++) {
+                CHECK(RadioManagement_SetPowerStep(st));
+                pmr171_low_power = low;
+                to_old(to, 1, st, 1, false, 0u, 0u, key_up());
+                held = 25; stepped = 1; const float h = key_up(); held = stepped = 0;
+                ts.power_level = (uint8_t)(PMR171_POWER_STEPS - st);
+                to_old(to, 1, st, 1, false, 0u, 5u, h);
+                for (unsigned t = 0; t < 2u; t++) {
+                    const uint16_t d = dw[(st + i + low) % 5u];
+                    old_table(t != 0u);
+                    pmr171_pwr_store = d; Pmr171EepromCal_PwrStoreRead();      /* an update: the older build's store as it is */
+                    ts.power_level = (uint8_t)(PMR171_POWER_STEPS - st);
+                    to_old(to, 2, st, 1, t != 0u, d, 0u, key_up());
+                    if (t != 0u && dial < 30000000u && can_w(d)) {             /* its settings file: the watts set, on the same table */
+                        CHECK(set_w(d) == NULL);
+                        const float g = key_up();
+                        pmr171_low_power = low; ts.power_level = (uint8_t)(PMR171_POWER_STEPS - st);
+                        to_old(to, 2, st, 1, true, d, 0u, g);
+                    }
+                    old_table(false); pmr171_pwr_store = 0; Pmr171EepromCal_PwrStoreRead(); pmr171_low_power = low;
+                }
+            }
+        }
+    pmr171_low_power = 1;
+}
 static void forms(FILE *to)
 {
     static const uint8_t lvl_step[6] = { 0, 1, 1, 2, 6, 25 };    /* chanui_power_step's */
@@ -640,10 +757,10 @@ static void forms(FILE *to)
                     pmr171_txcal.range ^= 1u; Pmr171EepromCal_PutChan(b, 3, own);
                     CHECK(u <= PMR171_POWER_STEPS - ts.power_level);
                     pmr171_txcal.range ^= 1u; Pmr171EepromCal_PutChan(b, 3, own);
-                    if (to) {
+                    {
                         uint8_t e2 = 1;
                         for (uint8_t p = 1; p <= 5u; p++) if (lvl_step[p] <= u && lvl_step[p] > lvl_step[e2]) e2 = p;
-                        fprintf(to, "%u %u %u %u %u %u %u %.9g\n", range, (unsigned)dial, mode, pmr171_pwr_store, ts.power_level, b, e2, (double)f);
+                        to_old(to, 0, b, e2, false, pmr171_pwr_store, 0u, f);
                     }
                     if (can_w(dw)) CHECK(set_w(dw) == NULL && key_up() == f);
                     Pmr171EepromCal_PutChan(0, st, own);                  /* a step's: as the step set there */
@@ -654,6 +771,7 @@ static void forms(FILE *to)
                     Pmr171EepromCal_PutForm(lvl, own);
                     CHECK(pmr171_pwr_store == own && ts.power_level == lvl && key_up() == fown);
                 }
+    steps_and_old_stores(to);
     dial = HZ_20; ts.dmod_mode = DEMOD_USB; pmr171_txcal.range = 0; volts = 0;
     CHECK(set_w(20) == NULL);
     const uint16_t w2 = pmr171_pwr_store;
@@ -684,6 +802,7 @@ int main(int argc, char **argv)
     const int r = pwrtab_row(m, SLOT_40);
     CHECK(m != NULL && r >= 0 && m->store_first == EEPROM_PMR171_PWRTAB);
     if (failures) return 1;
+    ts.band = &band_any;                    /* watts-screen: before every test: without it SetPowerStep sets nothing */
     memset(pmr171_pwrtab, 0xFF, sizeof pmr171_pwrtab);
     static const uint8_t s[5] = { 5, 10, 15, 20, 25 };
     static const uint16_t w[5] = { 20, 80, 180, 320, 500 };

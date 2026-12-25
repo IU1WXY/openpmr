@@ -91,6 +91,10 @@ int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store);
 void Pmr171EepromCal_StepForm(void);
 /* tuner-floor: the watts (0.1 W) of the tuner's step floor at hz in the mode now, by the band's points; 0 none, or steps there */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor);
+/* watts-fix: the same for a step keyed as a tune's carrier, whatever the mode: a sweep's, an outside tuner's */
+uint16_t Pmr171EepromCal_PwrWTune(uint32_t hz, uint8_t step);
+/* watts-screen: what the power set gives at hz now, 0.1 W; *most 1: the band's most, under the figure set; 0 not known */
+uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most);
 /* tune-outside: step's power as a tune's carrier at hz by the radio's own power table, 0.1 W, in steps too; 0 no points */
 uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step);
 /* pwr-watts: as Pmr171EepromCal_HfFactor, the factor for the key-up: with pmr171_pwr_w set, the band's
