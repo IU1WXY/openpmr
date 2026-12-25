@@ -39,11 +39,6 @@ Whole in this file at fc5483cf7. AM with a filled power table has more drive tha
 
 **4. Tests**: on the firmware of c45a434bd (c20104c8e adds this file only): 194 host test programs, every one that reads a file changed since f643025e2, all pass (`test_ambench` run with its readings file, 1,400 checks); web 889 of 889; `pmr171` update and protocol 78; `make check` exit 0; layout negative tests 38 of 38; at 31c422db4 `romtab-negtest.sh` 19 of 19, make-update 25 of 25, release-files 15 of 15. `armsyn.sh` plain, dev and rx: 752 files each, one error, the same each time: `js8_tables.c` isn't there, a file only the build makes. panelsim rc=0: panelsim: host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 253/253 scenes pass.
 
-## Next
-1. The build: `fwrx batch-12 test_flash_store test_fwwriter test_ambench test_voicelim test_wattstab`. If bank 1 is under the floor, the next to move are the FT8 decoder (`fx_dec.c`, about 13 KB) and `FilterPathInfo` (4,224 B), once who reads it is checked.
-2. On the radio, never done yet: code and tables run from sectors 10-11 (WSPR, RTTY and FreeDV 700D received), the update by cable from test.15, and by stick from test.14, settings and channels kept.
-3. The release notes name test.15 as the first that can write this size over the cable: it has to be out first.
-
 ## Batch-12-join-2 (25 Dec; branch `batch-12b`; no radio, no key-up, no firmware build)
 **1. `wspr-send` d13c69ea6, with `tx-timer-long`** (merge af089a9c8, then 9f7d6a5d3). Nine conflicts, both sides kept. `web/settings-table.js` was made again from `settings.c`.
 - A beacon's power is the watts a key-up really sends (`Pmr171EepromCal_PwrShow`): the figure set, held by the band's most and the protections. The row says "37 dBm, 5W".
@@ -70,8 +65,24 @@ Whole in this file at fc5483cf7. AM with a filled power table has more drive tha
 - **`test_pwr_b11` fails, and did at 98ee6d962 too**, against what the section above says. All 3,312 figures are AM in watts on a table the user filled in, where this build gives more than batch 11. That is `am-bench`'s change (the whole figure, not a quarter). The test counts AM as the same only for steps. It is left as it is: the coordinator decides whether its rule changes (counting AM on a filled table apart in its line 85: tried, it passes).
 - 12d5b4c4d was committed and pushed with that test failing, by a script of mine that hid its exit code; mended.
 
+## Batch-12-join-4 (25 Dec; branch `batch-12b`; no radio, no key-up, no firmware build)
+**1. Flash room** (7bde018b8). To sectors 8-11: the FT8/FT4 decoder, the DSC, NAVTEX and fax decoders, and the receive side of `Pmr171Dec_Tick` with `push_rec`. 32,050 B by 3c1b73645's symbols, so about 98,000 B free in bank 1 is expected; not known until the build says. All run from the main loop in receive only. SSTV's send tick was split off and stays in bank 1, for it ends a key-up. Not moved: `Pmr171Js8_Run` (it arms JS8's answers), `Pmr171Ft8_Tick` and `Pmr171CwText_Poll` (they send), `Pmr171UiKeys_Poll` (it reaches the store), `row_set`, `UiDriver_Init`.
+**2. `test_pwr_b11`** (fba2d27b3). AM in watts on a filled table is counted apart: 3,480 figures, 3,312 more than batch 11, 0 over the drive batch 11 gives a CW carrier for the same figure (AM peaks at the drive itself, as CW does). AM's drive raised by 3 % once: 3,282 over, it fails.
+**3. The timer review** (39d38baf7, 887f4eae6).
+- M1: `test_meters_glue` runs the send's own limit through the glue: refused in TX and with TUNE, CAT PTT or PTT held, dropped when one comes, one key-up only. M2: a 10 min timer in the sweep, the tune, KISS and Bluetooth. 17 rules undone one at a time, 17 caught.
+- The tune's own limit is 40 s at most, so no TX timer reaches it; its 60 s cap is tested past that limit.
+- L2: "LONG TX: STEP 10 AT MOST" shows while long sending holds the power ("POWER TO LOWEST" where the radio isn't in steps). In steps only when your step is over 10; in watts always, since the step behind them isn't kept.
+- L1, L3, L4: manual 06 and the changelog. L5: only the WSPR sender may ask now. L6 is `wspr-send-2`'s.
+**4. `fdv-mend` 5ec0aab02** (583225ecb; one conflict, the changelog, both sides kept) and the roadmap's goal for sending. `test_voicelim` reads 20 runs of noise together at each level, and the frames in step only without noise. With the limiter off, and with a lower drive in its place, it fails. Its known issue is 41 now, "fixed in the version after test.15". No pushed branch has a 41, so test.15's own page was not seen; 38 to 40 are copied from `origin/release-15`.
+**5. The mic on 10 m** (7c3b2f779). `test_voicelim`: at 28.0 to 29.7 MHz the mic's narrow FM takes the IF path, and a 1 kHz tone into the mic swings the I and Q 2,229 Hz loud, 223.0 at a tenth, 111.6 at a twentieth; 0 from a silent mic. 3 breaks, 3 caught. The codec and the mic's wiring are not covered.
+**6. `release-15`** isn't in `master` yet, so the changelog is not split.
+
+**Tests.** Each program named above passed on the tree its commit was made from, and with them `test_fxdec` 1,249, `test_decrx`, `test_dsc`, `test_navtex`, `test_wefax`, `test_fmdev`, `test_modekey_glue`, `test_undercover`, `test_pwrcap_glue`, the 13- and 14-build power comparisons, and for `fdv-mend` `test_fdvair` 56, `test_fdv700` 419, `test_fdvtail` 6,039, `test_digsend` 1,324, `test_rttytx` 100, `test_txc_glue`, `test_txpeak` 540, `test_ambench` 1,400. `armsyn.sh` plain since 3c1b73645, on fba2d27b3: 171 files, 0 errors (only tests changed after it).
+**Still running at the job's end, on 7c3b2f779:** every host test whose rule names a changed file, web, `armsyn.sh` plain, dev and rx, then panelsim. Their results are not in this report: Next, 1.
+
 ## Next
-1. The timer review (`~/.local/state/openpmr/reviews/review-tx-timer.md`): M1, a test of `OtherKey`, `SendLimit` and the tick's two lines in `pmr171_txprotect_glue.c`; M2, one case each with the timer at 65 for the sweep, the tune, KISS and Bluetooth's 3 min cap; L1 to L5 (manual 06, changelog, a note on the screen for the drop to step 10, the makefile guard).
-2. The mic's sound on the IF path (pre-emphasis, limiter, 2.5 kHz, sub-tones, DCS) with a test for each source above 28 MHz: only the path is tested here. No sound code under `uhsdr/mchf-eclipse/drivers` names 28 MHz.
-3. The changelog: test.15's own entry is on `release-15`. Once that is in `master`, only what is new since test.15 stays under "Not released yet"; here both are still in one list.
-4. The build: `fwrx batch-12b test_pwrfloor_glue test_txc_glue test_tuner_glue test_txmove test_wattset`. Flash and RAM are not known until then.
+1. Read `~/.cache/tmp/b12j4/final.log`, `ps.log` and `q.log`. When all pass, `q.sh` puts `fw batch-12b test_meters_glue test_voicelim test_dec_glue test_btcat` in the build queue itself; else `q.log` says it didn't. The build says the room in bank 1 and whether the layout check takes what moved.
+2. Then the joined TX review, by someone else.
+3. When `release-15` is in `master`: merge it, and put the changelog's newer lines under the version after test.15; compare known issue 41 with test.15's pages.
+4. `wspr-send-2` after its next job and its review.
+5. On the radio, never done yet: code run from sectors 8-11 (FT8, DSC, NAVTEX and fax received), the mic on 10 m, the long-sending note.
