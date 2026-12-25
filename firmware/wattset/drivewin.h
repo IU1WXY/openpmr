@@ -42,6 +42,8 @@ typedef struct {
 
 /* The row for hz, NULL for none. */
 const dwin_row_t *dwin_row(uint8_t model, uint8_t variant, uint8_t range, uint32_t hz);
+/* The radio's rows in turn, n from 0, NULL past the last. */
+const dwin_row_t *dwin_nth(uint8_t model, uint8_t variant, uint8_t range, unsigned n);
 
 /* The level of what is sent, against CW's at one factor: the least and the most it has. A window is judged by both, and its
  * edge by the most, so that no carrier's edge is inside. test_digsend reads each of these from the radio's own audio path. */

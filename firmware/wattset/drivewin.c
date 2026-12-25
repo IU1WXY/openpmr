@@ -22,6 +22,14 @@ const dwin_row_t *dwin_row(uint8_t model, uint8_t variant, uint8_t range, uint32
     return NULL;
 }
 
+const dwin_row_t *dwin_nth(uint8_t model, uint8_t variant, uint8_t range, unsigned n)
+{
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
+        if (rows[i].model == model && rows[i].variant == variant && rows[i].range == range && n-- == 0u)
+            return &rows[i];
+    return NULL;
+}
+
 dwin_level_t dwin_tones(uint16_t from_hz, uint16_t to_hz)
 {
     /* the TX filters' and the sideband's ends take some off; the ALC holds the most at DWIN_L_PATH */

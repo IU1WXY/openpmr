@@ -162,6 +162,8 @@ OLD_t13 = $(shell git rev-parse -q --verify v1.0-beta1-test.13^{commit} 2>/dev/n
 OLD_t14 = $(shell git rev-parse -q --verify v1.0-beta1-test.14^{commit} 2>/dev/null)
 OLD_t15 = $(shell git rev-parse -q --verify v1.0-beta1-test.15^{commit} 2>/dev/null)
 OLD_H_t13 = $(OLD_t14)
+# count-freeze: with NEED_TAGS=1 (tools/merge-check.sh) a missing tag of test.14 or test.15 fails the step-back tests; else they are skipped
+NO_TAG = @echo "$(1): $(if $(NEED_TAGS),FAILED,skipped), the tag v1.0-beta1-test.$(2) is not in this clone"$(if $(NEED_TAGS),; exit 1)
 B11_T = $(if $(ECG_T),$(if $(shell git cat-file -e $(B11) 2>/dev/null && echo y),build/test_pwr_b11) $(if $(OLD_t15),build/test_pwr_t15) $(if $(OLD_t14),build/test_pwr_t14 $(if $(OLD_t13),build/test_pwr_t13)))
 # ptt-stops-send: set here, before the test rule reads it (set after it, the list got nothing and the test was run unbuilt)
 PTTS_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttstop_glue.c
@@ -362,8 +364,8 @@ test: build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_b
 	$(if $(ECG_T),timeout 60 ./build/test_pwrfloor_glue build/pwr_forms.txt,@echo "pwrfloor glue: skipped, no $(ECG_SRC)")
 	$(if $(ECG_T),timeout 60 ./build/test_pwrcap_glue,@echo "pwrcap glue: skipped, no $(ECG_SRC)")
 	$(if $(filter %_b11,$(B11_T)),timeout 60 ./build/test_pwr_b11 build/pwr_forms.txt,@echo "pwr b11: skipped, commit $(B11) not in this clone")
-	$(if $(filter %_t15,$(B11_T)),timeout 60 ./build/test_pwr_t15 build/pwr_forms.txt,@echo "pwr t15: skipped, its tag not in this clone")
-	$(if $(filter %_t14,$(B11_T)),timeout 60 ./build/test_pwr_t14 build/pwr_forms.txt,@echo "pwr t14: skipped, its tag not in this clone")
+	$(if $(filter %_t15,$(B11_T)),timeout 60 ./build/test_pwr_t15 build/pwr_forms.txt,$(call NO_TAG,pwr t15,15))
+	$(if $(filter %_t14,$(B11_T)),timeout 60 ./build/test_pwr_t14 build/pwr_forms.txt,$(call NO_TAG,pwr t14,14))
 	$(if $(filter %_t13,$(B11_T)),timeout 60 ./build/test_pwr_t13 build/pwr_forms.txt,@echo "pwr t13: skipped, its tag not in this clone")
 	$(if $(ECG_T),timeout 60 ./build/test_cplload_glue,@echo "cplload glue: skipped, no $(ECG_SRC)")
 	$(if $(SETSG_T),timeout 60 ./build/test_undercover,@echo "undercover: skipped, no $(OPG_SRC)")
@@ -1209,8 +1211,8 @@ build/stepb_t14 build/stepb_t15: build/stepb_%: test/test_stepback.c test/step_b
 	CC_FLAGS='$(CFLAGS) $(FLASH_CFLAGS)' bash test/step_back.sh $* $(OLD_$*) $@ $(STEPB_SRC)
 run-stepback: build/stepb_here $(if $(OLD_t14),build/stepb_t14) $(if $(OLD_t15),build/stepb_t15)
 	./build/stepb_here
-	$(if $(OLD_t14),./build/stepb_here write | ./build/stepb_t14,@echo "step back: test.14 skipped, its tag not in this clone")
-	$(if $(OLD_t15),./build/stepb_here write | ./build/stepb_t15,@echo "step back: test.15 skipped, its tag not in this clone")
+	$(if $(OLD_t14),./build/stepb_here write | ./build/stepb_t14,$(call NO_TAG,step back,14))
+	$(if $(OLD_t15),./build/stepb_here write | ./build/stepb_t15,$(call NO_TAG,step back,15))
 test: run-stepback
 
 # firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
@@ -1584,7 +1586,7 @@ build/test_pwrcap_glue: test/test_pwrcap_glue.c build/test_pwrfloor_glue $(dir $
 	$(CC) $(CFLAGS) -Ituner -Iwattset -Iwattstab -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' -DRMSTEPS='"$(abspath build/wfloor_rm.c)"' -DTUNFNS='"$(abspath build/wfloor_tun.c)"' -DCAT28='"$(abspath build/wfloor_cat.c)"' -DTXDIAL='"$(abspath build/wfloor_dial.c)"' -DPROT_FNS='"$(abspath build/pwrcap_fns.c)"' -DPROT_TICK='"$(abspath build/pwrcap_tick.c)"' -DSTORE_LOAD='"$(abspath build/pwrcap_load.c)"' test/test_pwrcap_glue.c build/wfloor_catd.c $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) -o $@ -lm
 
 build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(CATG_SRC) cat/cat_dispatch.c $(RMG_SRC) $(TUNG_SRC) $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) tuner/tuner.h | build
-	awk '/^static struct (send_pwr|car_pwr) /{print} /^(static )?(int|dwin_level_t|const dwin_row_t \*|uint16_t|pwrtab_kind_t|wattset_in_t|wattset_show_t|pwrtab_tab_t|const pwrtab_model_t \*|void|bool|const char \*|uint8_t|float) ?(car_on|car_own|car_step|tx_form|form_dw|form_built|send_form|pwr_store_model|pwr_use|watts_in|dial_read|stop_taken|chip_step_dw|chip_top_dw|win_steady|win_level|win_supply|win_row|win_guard|win_dw|keyed_dw|key_factor|tx_kind|floor_dw|pwr_set_at|tx_factor|wset_in|pwr_form|own_level|step_under|pwr_w_check|Pmr171EepromCal_(MoveFactor|WindowRead|WindowStep|WattsRead|PwrRead|WattsHere|ChanByte|LinkDw|NoWatts|ByWatts|StepWatts|PwrNext|PwrShow|PwrText|FreshW|ChanTurn|ChanText|RemotePwrW|PctOn|PutForm|PutChan|ChanWatts|FormLess|PwrWFloor|PwrWTune|KeyedDw|HfFactor|CarrierW|StepDw|PwrWBuilt|PwrWOn|TxFactor|PwrStoreRead|StepForm|SetPwrW|PwrWHoldRefused|PwrWBad|PwrTableBad|PwrWNote|PwrUnmeasuredStep|SendGives|SendStart|SendEnd|SendCut|OutGives|OutStart|OutEnd))\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
+	awk '/^static struct (send_pwr|car_pwr) /{print} /^(static )?(int|dwin_level_t|const dwin_row_t \*|uint16_t|pwrtab_kind_t|wattset_in_t|wattset_show_t|pwrtab_tab_t|const pwrtab_model_t \*|void|bool|const char \*|uint8_t|float) ?(car_on|car_own|car_step|tx_form|form_dw|form_built|send_form|pwr_store_model|pwr_use|watts_in|dial_read|stop_taken|chip_step_dw|chip_top_dw|win_steady|win_level|win_supply|win_row|win_guard|win_dw|keyed_dw|key_factor|tx_kind|floor_dw|pwr_set_at|tx_factor|wset_in|pwr_form|own_level|step_under|step_under_win|pwr_w_check|Pmr171EepromCal_(MoveFactor|WindowRead|WindowStep|WattsRead|PwrRead|WattsHere|ChanByte|LinkDw|NoWatts|ByWatts|StepWatts|PwrNext|PwrShow|PwrText|FreshW|ChanTurn|ChanText|RemotePwrW|PctOn|PutForm|StoreLevel|PwrPointSaved|PutChan|ChanWatts|FormLess|PwrWFloor|PwrWTune|KeyedDw|HfFactor|CarrierW|StepDw|PwrWBuilt|PwrWOn|TxFactor|PwrStoreRead|StepForm|SetPwrW|PwrWHoldRefused|PwrWBad|PwrTableBad|PwrWNote|PwrUnmeasuredStep|SendGives|SendStart|SendEnd|SendCut|OutGives|OutStart|OutEnd))\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
 	awk '/^(uint8_t|bool|void) RadioManagement_(WindowDrive|PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepUse|PowerStepDrive|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/wfloor_rm.c
 	awk '/^#else/&&n{exit} /^(static )?(uint8_t|const char \*) ?\*?(range_now|tune_step_at|floor_at|floor_on|level_for|tune_over|keyup_step|Pmr171Tuner_PowerFloor|Pmr171Tuner_SweepStep)\([^;]*$$|^(static )?uint(8|16)_t (floor_on|Pmr171Tuner_PowerFloor|Pmr171Tuner_TuneFloor|Pmr171Tuner_ReadStep)\(/{p=1;n++} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(TUNG_SRC) > build/wfloor_tun.c
 	awk '/^    case CAT_POWER_LEVEL:/{p=1} /^    case CAT_SPAN:/{exit} p' $(CATG_SRC) > build/wfloor_cat.c

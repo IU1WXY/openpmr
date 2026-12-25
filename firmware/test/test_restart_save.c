@@ -76,6 +76,9 @@ static uint16_t ConfigStorage_WriteVariable(uint16_t addr, uint16_t value)
 }
 
 #define UiConfiguration_SaveEepromValues real_save
+#define EEPROM_NUMBER_OF_ENTRIES 90                          /* count-freeze: the save's last write, test_stepback's */
+static uint16_t number_of_entries_cur_fw = 1013;
+static bool UiConfiguration_HasRecord(void) { return true; }
 #include CFGSAVE
 #undef UiConfiguration_SaveEepromValues
 /* The real save, its result a failure for the first say_failed runs, as #362's tells a failed write */

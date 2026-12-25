@@ -1472,6 +1472,10 @@ uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_p
     if (ced_ptr->id == EEPROM_TX_AUDIO_COMPRESS) { return UiConfiguration_WriteComp(*(volatile int16_t*)ced_ptr->val_ptr); }
     const uint8_t u = UiConfiguration_OldUnsafe(ced_ptr->id);
     if (u != 0 && *(volatile uint8_t*)ced_ptr->val_ptr == u) { return UiWriteSettingEEPROM_UInt16(ced_ptr->id, STORE_NOT_OLD | u); }
+    if (ced_ptr->val_ptr == (volatile void*)&ts.power_level)   // count-freeze: beside watts, the step under them as things are now; a channel's VFO: WriteOwn's
+    {
+        return UiWriteSettingEEPROM_UInt16(ced_ptr->id, Pmr171EepromCal_StoreLevel(ts.power_level, pmr171_pwr_store));
+    }
 #endif
     switch(ced_ptr->typeId & ConfigEntry_TypeMask)
     {
@@ -1522,7 +1526,7 @@ static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
     ConfigEntryDescriptor d = *ced_ptr;
     switch (ced_ptr->id)
     {
-    case EEPROM_TX_POWER_LEVEL:         u8 = save_own.power; d.val_ptr = &u8; break;
+    case EEPROM_TX_POWER_LEVEL:         u8 = Pmr171EepromCal_StoreLevel(save_own.power, save_own.pwr); d.val_ptr = &u8; break;
     case EEPROM_PMR171_PWR_W:           u16 = save_own.pwr; d.val_ptr = &u16; break;   // watts-power: watts or a step, with that level
     case EEPROM_DIGI_MODE_CONF:         u8 = save_own.digital; d.val_ptr = &u8; break;   // recall-keyed-13 (review-260h 3)
     case EEPROM_FREQ_CONV_MODE:         u32 = save_own.iq; d.val_ptr = &u32; break;   // recall-keyed-14 (review-260i 4)
@@ -1563,6 +1567,7 @@ static bool UiConfiguration_WriteConfigEntries(void)
 #endif
     for (int idx = 0; go && ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
     {
+        if (ConfigEntryInfo[idx].id == EEPROM_NUMBER_OF_ENTRIES) { continue; }   // count-freeze: the save's last write
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
         if (save_own_in)
         {
@@ -1991,6 +1996,9 @@ uint16_t UiConfiguration_SaveEepromValues(void)
             retval = UiWriteSettingEEPROM_Filter();
             (void)save_put(retval);
         }
+#ifndef PMR171_BOARD
+        if (go) { (void)save_put(UiWriteSettingEEPROM_UInt16(EEPROM_NUMBER_OF_ENTRIES, number_of_entries_cur_fw)); }
+#endif
         retval = save_result;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
         save_own_in = false;   // recall-keyed-13: after the filter paths, which take the VFO's own too
@@ -2002,6 +2010,14 @@ uint16_t UiConfiguration_SaveEepromValues(void)
             if (retval == HAL_OK)
             {
                 retval = end;
+            }
+            // count-freeze: the count by itself after every other value is in. An older version takes the store by it, so a
+            // save cut or failed part-way leaves the count it found. A store with none gets it all the same: without it
+            // nothing saved is read
+            if (retval == HAL_OK || (go && !UiConfiguration_HasRecord()))
+            {
+                const uint16_t n = UiWriteSettingEEPROM_UInt16(EEPROM_NUMBER_OF_ENTRIES, number_of_entries_cur_fw);
+                if (retval == HAL_OK) { retval = n; }
             }
         }
 #endif

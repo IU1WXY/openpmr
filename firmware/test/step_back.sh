@@ -28,11 +28,20 @@ n=$(wc -l < "$d/rows.c")
 } | tr -d '\r' | awk '!seen[$2]++' > "$d/defs.h"
 awk -f "$here/test/glue_cut.awk" -v re='^int mv_cfg_has_record[(]' "$tree/firmware/mainview/mainview.c" > "$d/load.c"
 awk '/^static uint16_t UiWriteSettingEEPROM_UInt16\(uint16_t addr, uint16_t set_val\)/{p=1} p&&/^#ifdef PMR171_BOARD/{exit} p{print}' "$cfg.c" >> "$d/load.c"
-awk -f "$here/test/glue_cut.awk" -v re='^static uint16_t __attribute__ [(][(]noinline[)][)] UiWriteSettingEEPROM_U?[Ii]nt32_16[(]' "$cfg.c" >> "$d/load.c"
+if [ -n "$commit" ]; then
+  awk -f "$here/test/glue_cut.awk" -v re='^static uint16_t __attribute__ [(][(]noinline[)][)] UiWriteSettingEEPROM_U?[Ii]nt32_16[(]' "$cfg.c" >> "$d/load.c"
+else                                      # this version's whole save, its band and filter memories too
+  awk '/^static uint16_t __attribute__ \(\(noinline\)\) UiWriteSettingEEPROM_UInt32_16/{p=1} p&&/^#if 0/{exit} p{print}' "$cfg.c" >> "$d/load.c"
+  awk '/^static uint16_t UiWriteSettingEEPROM_Filter\(/{p=1} p{print} p&&/^}/{exit}' "$cfg.c" >> "$d/load.c"
+fi
 awk '/^#define STORE_NOT_OLD/{p=1} p&&/^#endif/{exit} p{print}' "$cfg.c" >> "$d/load.c"
 awk -f "$here/test/glue_cut.awk" -v re='^(static )?(void|bool|int32_t|uint16_t) (__attribute__ [(][(]noinline[)][)] )?(UiReadSettingEEPROM_(UInt8|UInt8x2|UInt16|Int16|UInt32_16|Int32_16)|UiConfiguration_(ReadConfigEntryData|WriteConfigEntryData|ReadConfigEntries|NeedsDefaultIndex|HasRecord))[(]' "$cfg.c" >> "$d/load.c"
 # the settings load itself, to the end of the power's part
 awk '/^void UiConfiguration_LoadEepromValues\(/{p=1} p&&/dead-settings-2:/{print "#endif\n}"; ok=1; exit} p{print} END{exit !ok}' "$cfg.c" >> "$d/load.c"
+if [ -z "$commit" ]; then
+  awk '/^\/\/ save-result: a save.s result/{p=1} p&&/^#ifdef PMR171_BOARD/{exit} p{print}' "$cfg.c" >> "$d/load.c"
+  awk '/^uint16_t UiConfiguration_SaveEepromValues\(/{p=1} p{print} p&&/^}/{exit}' "$cfg.c" >> "$d/load.c"
+fi
 cd "$tree/firmware"
 f=$u/misc
 # shellcheck disable=SC2086

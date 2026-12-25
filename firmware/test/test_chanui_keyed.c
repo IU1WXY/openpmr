@@ -232,6 +232,8 @@ enum { EEPROM_TX_POWER_LEVEL = 1, EEPROM_DIGI_MODE_CONF, EEPROM_FM_SUBAUDIBLE_TO
 static uint32_t wr_val;                        /* the value WriteOwn stored (review-260i 5: its own cut) */
 STUB uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor *d)
 { if (d->id == EEPROM_PMR171_PWR_W) { wr_val = *(const uint16_t *)d->val_ptr; return 0; } wr_val = d->id <= EEPROM_DIGI_MODE_CONF ? *(const uint8_t *)d->val_ptr : *(const uint32_t *)d->val_ptr; return 0; }
+static uint8_t store_lv; static uint16_t store_form;
+STUB uint8_t Pmr171EepromCal_StoreLevel(uint8_t level, uint16_t form) { store_form = form; return store_lv ? store_lv : level; }   /* count-freeze */
 #include CKG_SAVEC
 #include CKG_WOWN   /* ui_configuration.c's save choice (review-260h 5) */
 
@@ -2574,6 +2576,11 @@ static void w_own(uint16_t store, uint8_t level)
     save_pick(&hz, &dm);
     (void)UiConfiguration_WriteOwn(&d);
     CHECK(wr_val == store);
+    const ConfigEntryDescriptor p = { EEPROM_TX_POWER_LEVEL, &ts.power_level };   /* count-freeze: the VFO's step worked out from the VFO's own watts */
+    store_lv = 27; store_form = 0xFFFF;
+    (void)UiConfiguration_WriteOwn(&p);
+    CHECK(wr_val == 27 && store_form == store);
+    store_lv = 0;
 }
 static void k_watts(void)
 {

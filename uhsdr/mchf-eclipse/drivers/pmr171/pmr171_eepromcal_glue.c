@@ -158,11 +158,6 @@ int Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point)
     return p != NULL && pwrtab_unpack(*p, NULL, NULL) && pwrtab_remeasure(pmr171_pwrtab_mark, slot, point);
 }
 
-void Pmr171EepromCal_PwrPointSaved(uint8_t slot, uint8_t point)
-{
-    pwrtab_remeasure_clear(&pmr171_pwrtab_mark, slot, point);
-}
-
 /* fix-318-3: the table as the drive, the watts and their texts read it, the marked points empty. No mark: the store's own */
 static pwrtab_tab_t pwr_use(void)
 {
@@ -871,6 +866,62 @@ static uint8_t step_under(uint16_t dw, int any)
         return 0u;
     return wattset_step_under(pmr171_board.model, pmr171_board.a, any || !pmr171_txcal.ok ? 0xFFu : pmr171_txcal.range, &pmr171_hfp,
                               pwr_use(), dw);
+}
+
+/* count-freeze: a steady carrier in a drive window goes to its lower edge here (window-guard), and an older version has no
+ * such guard: s or the step under it that drives no more there than dw set in watts does here, at either supply */
+static uint8_t step_under_win(uint8_t s, uint16_t dw)
+{
+    const struct { pwrtab_kind_t kind; dwin_level_t l; } c[] = {
+        { PWRTAB_K_CW, DWIN_L_TUNE_CW }, { PWRTAB_K_FM, DWIN_L_TUNE_FM }, { PWRTAB_K_DIGI, DWIN_L_RTTY },
+        { PWRTAB_K_DIGI, DWIN_L_TUNE }, { PWRTAB_K_SSB, DWIN_L_TUNE } };
+    const dwin_row_t *r;
+    for (unsigned n = 0; (r = dwin_nth(pmr171_board.model, pmr171_board.a, pmr171_txcal.range, n)) != NULL; n++)
+        for (unsigned i = 0; i < 2u * sizeof c / sizeof c[0]; i++) {
+            const uint32_t hz = r->from_hz / 2u + r->to_hz / 2u;
+            wattset_in_t in;
+            float f, fs;
+            if (!watts_in(hz, c[i / 2u].kind, dw, &in))
+                continue;
+            in.volts = i & 1u ? 13.8f : 12.0f;
+            if (!wattset_tx_factor(&in, &f, NULL))
+                continue;
+            f = dwin_factor(r, Pmr171TxSwitch_BiasPct(hz), 0u, c[i / 2u].l, f);
+            while (s > 1u && Pmr171EepromCal_HfFactor(hz, s, &fs) > 0 && fs > f)
+                s--;
+        }
+    return s;
+}
+
+uint8_t Pmr171EepromCal_StoreLevel(uint8_t level, uint16_t form)
+{
+    uint8_t built;
+    uint16_t dw = wattset_unpack(form, &built);
+    if (dw == 0u || !built)
+        return level;
+    if (dw > pmr171_watt_w * 10u)       /* they key no more than it here; an older version's step only trips on it */
+        dw = (uint16_t)(pmr171_watt_w * 10u);
+    uint8_t under = step_under(dw, 0);
+    if (!pmr171_txcal.ok || !pmr171_hfp.row_ok || !pmr171_hfp.b_ok) {   /* what the user's own points drive isn't known */
+        const pwrtab_tab_t use = pwr_use();
+        for (unsigned i = 0; i < PWRTAB_ROWS * PWRTAB_POINTS; i++)
+            if (pwrtab_unpack(use[i / PWRTAB_POINTS][i % PWRTAB_POINTS], NULL, NULL))
+                under = 1u;
+    }
+    else if (under > 1u)
+        under = step_under_win(under, dw);
+    return (uint8_t)(PMR171_POWER_STEPS - (under != 0u ? under : 1u));
+}
+
+void Pmr171EepromCal_PwrPointSaved(uint8_t slot, uint8_t point)
+{
+    pwrtab_remeasure_clear(&pmr171_pwrtab_mark, slot, point);
+    if (own_level())
+        return;                         /* its end puts the level back; the save works the step out by itself */
+    Pmr171TxProtect_RestoreNow();       /* as SetPwrW: no step-down's restore still to come */
+    const uint8_t level = Pmr171EepromCal_StoreLevel(ts.power_level, pmr171_pwr_store);
+    if (level != ts.power_level)        /* count-freeze: V/UHF runs on the step beside the watts: as after a restart */
+        RadioManagement_SetPowerLevel(ts.band, (power_level_t)level);
 }
 
 uint8_t Pmr171EepromCal_FreshW(uint16_t dw)

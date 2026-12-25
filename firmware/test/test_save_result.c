@@ -47,6 +47,7 @@ enum { VFO_A, VFO_B };
 #define EEPROM_PMR171_SPUR_TX 902
 #define EEPROM_TX_AUDIO_COMPRESS 903
 #define EEPROM_PMR171_COMP_OFF 904
+#define EEPROM_NUMBER_OF_ENTRIES 407
 #define TX_AUDIO_DIGIQ 4
 #define TX_AUDIO_COMPRESSION_MIN (-1)
 #define ID_REGION 433
@@ -56,7 +57,7 @@ static BandInfo bands[MAX_BANDS] = { { 0 }, { 1 }, { 2 } };
 static struct
 {
     uint16_t ee_init_stat;
-    uint8_t txrx_mode, dmod_mode, configstore_in_use, cat_band_index, ptt_req, powering_down, lcd_blanking_flag;
+    uint8_t txrx_mode, dmod_mode, power_level, configstore_in_use, cat_band_index, ptt_req, powering_down, lcd_blanking_flag;
     const BandInfo *band;
     uint32_t xverter_offset, xverter_offset_tx;
     uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX];
@@ -64,7 +65,7 @@ static struct
 static struct { uint32_t tune_new; } df;
 static struct { VfoReg band[MAX_BANDS]; } vfo[2];
 static uint8_t region, s_u8;
-static uint16_t s_u16, s_x2, s_last;
+static uint16_t s_u16, s_x2, s_last, pmr171_pwr_store;
 static int16_t s_i16;
 static uint32_t s_u32;
 static int32_t s_i32, s_wide;
@@ -99,10 +100,12 @@ uint16_t ConfigStorage_WriteVariable(uint16_t addr, uint16_t value)
     return Flash_UpdateVariable(addr, value);
 }
 
+static uint16_t number_of_entries_cur_fw = 1013;
+static uint8_t Pmr171EepromCal_StoreLevel(uint8_t level, uint16_t form) { (void)form; return level; }   /* no power row here: test_stepback, test_pwrfloor_glue */
+static bool UiConfiguration_HasRecord(void);
 #include SR_SAVE_C                       /* ui_configuration.c's save and hash */
 
 /* world-lows: the load of the same values, ui_configuration.c's own, with mainview.c's check of the count */
-#define EEPROM_NUMBER_OF_ENTRIES 407
 static bool pmr171_cal_marked;
 static int Pmr171EepromCal_LoadDefault(uint16_t id, int d, int marked) { (void)id; (void)marked; return d; }
 static int32_t UiConfiguration_CompareConfigBuildVersions(uint32_t a, uint32_t b, uint32_t c) { (void)a; (void)b; (void)c; return 0; }
@@ -231,7 +234,10 @@ static void case_newer_store(void)
     enum { OWN = MAX_VAR_ADDR + 1u };
     static const struct { uint16_t n; bool keeps; } cnt[] = {
         { 1, true }, { OWN, true }, { OWN + 3u, true }, { 1013, true }, { NB_OF_VAR, true }, { NB_OF_VAR + 1u, false }, { 0x8000u, false }, { 0xFFFEu, false }, { 0xFFFFu, false }, { 0, false } };
-    CHECK(sr_start() && !UiConfiguration_HasRecord());   /* no count at all */
+    memset(&ts, 0, sizeof ts); ts.configstore_in_use = CONFIGSTORE_IN_USE_FLASH;
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK && !UiConfiguration_HasRecord());   /* no count at all */
+    CHECK(sr_start() && UiConfiguration_HasRecord());    /* count-freeze: the save's own, its last write */
     for (unsigned c = 0; c < sizeof cnt / sizeof cnt[0]; c++)
     {
         CHECK(sr_start());
