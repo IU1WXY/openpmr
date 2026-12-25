@@ -466,7 +466,7 @@ build/test_pwrtab: $(PWRT) $(EXP) $(EEC) test/test_pwrtab.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_wattset: $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC) test/test_wattset.c | build
-	$(CC) $(CFLAGS) -Iwattset -Iwattstab $^ -o $@ -lm
+	$(CC) $(CFLAGS) -Iwattset -Iwattstab $^ -Wl,--wrap=wattstab_drive -o $@ -lm
 
 build/test_wattstab: $(WTAB) test/test_wattstab.c | build
 	$(CC) $(CFLAGS) -Iwattstab $^ -o $@ -lm

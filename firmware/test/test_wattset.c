@@ -277,6 +277,32 @@ static void test_step_dw(void)
         }
 }
 
+/* A made-up short row: 60 m ends at step 14.5, as it did before its own readings (review-watts-fix 1). The step kept
+ * beside a figure that band can't give is under the row's end too, not only under the figure's step elsewhere */
+wattstab_drive_t __real_wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float v, float watts);
+wattstab_drive_t __wrap_wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float v, float watts);
+static int short_row;
+wattstab_drive_t __wrap_wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float v, float watts)
+{
+    wattstab_drive_t d = __real_wattstab_drive(key, kind, v, watts);
+    if (short_row && key.band == 2u && d.pos > 14.5f) {
+        d.st = WATTSTAB_MAX;
+        d.pos = 14.5f;
+        d.watts = wattstab_watts(key, kind, v, 14.5f);
+    }
+    return d;
+}
+static void test_short_row(void)
+{
+    for (uint8_t rg = 0; rg < 2u; rg++) {
+        CHECK(wattset_step_under(P6, 2u, rg, &cal, empty, 200u) > 14u);     /* the real rows: more at 20 W */
+        short_row = 1;
+        for (unsigned dw = 1; dw <= 200u; dw++)
+            CHECKF(wattset_step_under(P6, 2u, rg, &cal, empty, (uint16_t)dw) <= 14u, "range %u %u dw", rg, dw);
+        short_row = 0;
+    }
+}
+
 /* watts-screen: a power's words, the plain stops, the stray figures */
 static void words(void)
 {
@@ -301,6 +327,7 @@ int main(void)
     words();
     test_rxvolts();
     fill();
+    test_short_row();
     test_as_before();
     test_watts();
     test_other_tables();
