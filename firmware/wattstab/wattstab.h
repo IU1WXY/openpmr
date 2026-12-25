@@ -20,7 +20,7 @@
 #include <stdint.h>
 #include "pwrtab.h"             /* pwrtab_kind_t: the kinds of key-up */
 
-#define WATTSTAB_POINTS  12u    /* figures a band, 0.1 to 20 W; its top is one more */
+#define WATTSTAB_POINTS  13u    /* figures a band, 0.1 to 20 W; its top is one more */
 #define WATTSTAB_BANDS   10u    /* the drive's band index 0-9, 160 to 10 m (eepromcal_band_index) */
 #define WATTSTAB_POS_MAX 25.0f
 #define WATTSTAB_MIN_W   0.1f

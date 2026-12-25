@@ -1,55 +1,59 @@
-# watts-table: the built-in power table (24 Dec 2026)
+# watts-table: the built-in power table (25 Dec 2026)
 
-Job 1 of setting power in watts, with its review's findings fixed. Nothing uses it yet but its test, so nothing changes on the air. No radio was used.
+Job 1 of setting power in watts, with the low steps as measured (commit 7c06280d1) and a row of its own for the 60 m slot (commit a9a809fb5). Nothing uses it yet but its test, so nothing changes on the air. No radio was used.
 
 ## What is there
-- `tools/watts/readings.txt`: the published readings (Aram's CW steps in #411, and the FM steps in `power-steps-16dec.md`). `tools/watts/gen_table.py` makes `firmware/wattstab/wattstab_data.h` from it; its header says how each row is worked out.
+- `tools/watts/readings.txt`: the published readings (Aram's CW steps in #411, comments 8048458735 and 8051079556, with the drive of each; the FM steps in `power-steps-16dec.md`). `tools/watts/gen_table.py` makes `firmware/wattstab/wattstab_data.h` from it; its header says how each row is worked out.
 - `firmware/wattstab/`: `wattstab_drive` (watts to a position), `wattstab_watts` (a position to watts), by model, board variant, power range, band index, supply volts and mode. A position is a CW step with a decimal, at most 25.
-- 12 figures a band, 0.1 to 20 W, and the band's top. Range 1 has a row for 12.0 V and one for 13.8 V, read off between; range 0 has one. Only the PMR-171, board variant 2, 160 to 10 m has a table; the rest answer "none".
+- 13 figures a band, 0.1 to 20 W, and the band's top. Range 1 has a row for 12.0 V and one for 13.8 V, read off between; range 0 has one. Only the PMR-171, board variant 2, 160 to 10 m has a table; the rest answer "none".
 - Watts are the peak in SSB and AM, the carrier in the others. Levels by `tx-power-b.md`: CW 1, FM 0.875, SSB, digital and tune 1.037, AM 0.976.
+- The power range is a setting (store id 12: 5 W is 1, 20 W is 0), not a kind of radio. The two ranges here come from two radios, each read on one range only. Whether the range or the radio makes the difference isn't known: one radio read at one step on 160 m on each range settles it.
 
-## The power range is a setting, not a kind of radio
-- It is the stock's 5 W (range 1) or 20 W (range 0) choice, store id 12. It picks which pre-PA bias and trims are loaded.
-- The table's two ranges come from two radios, each read on one range only: Aram's on range 1, the owner's on range 0. Whether the range or the radio makes the difference isn't known yet.
-- What it can cost: by its 16 Dec readings, the owner's radio with range 1's rows would give 6.2 W for 1 and 14.5 for 5 on 160 m. What the other bias would change isn't known.
-- What settles it: one radio read at one step on 160 m with the range on each choice. Aram's side is asked.
+## 60 m has two slots
+- On the ALL band plan 5.3320 MHz is in the 80 m slot (3.5 to 5.3515 MHz) and 5.3585 MHz in the 60 m slot. On the three ITU plans both are in the 60 m slot (5.332 to 5.405 MHz).
+- **The new reading** (Aram, 25 Dec 01:24 UTC, CW step 10, 12.0 V): 4.77 W at 5.3585 MHz, drive 0.099. At 5.3320 MHz step 10 gave 0.950 W, drive 0.072.
+- **The drive row is the same in both slots.** 0.072 is 0.099 times the 80 m cap, 0.7262. The 60 m slot has no cap (`drive_caps`, `eepromcal.c`). This was open in the last report.
+- **The DAC word differs.** The TX record's word is DAC1 channel 1 in the low half and channel 2 in the high half (`meters.c`), each value times 16. Channel 1 is the same in both slots. Channel 2 is 4.8 % higher in the 60 m slot. `txsw_stock_drive` (`txswitch.c`) works it out from the radio's HF power setting and the power table's entry for the band index, so the 60 m entry is higher than the 80 m one on this radio. Channel 1 is the band's TX level. No power step moves either.
+- At one drive the 60 m slot gave 0.96 dB more than 5.3320 MHz's readings say (4.77 against 3.82 W). Whether channel 2 alone makes that difference isn't known.
+- **What the table gave before, too much** (at 12.0 V, by 5.3320 MHz's curve and by 40 m's, each moved onto the reading): 1 W +1.3 and +0.2 dB, 2 W +1.3 and +0.5, 3 W +0.9 and +0.4, 5 W +0.7 and +1.0 (5.9 to 6.3 W), 8 W +0.8 and +1.4, 10 W +0.7 and +1.1, 12 W +0.2 and +0.9. Under 1 W: +0.95 to +1.25 dB by 5.3320 MHz's.
+- **The row now**: the reading, and beyond it the lower drive of those two moved curves. 5.3320 MHz's is the lower one up to about 4.8 W, 40 m's over it. At 12.0 V: 1 W at 6.8, 5 W at 10.1, 10 W at 12.0, top 14.5 W at 14.5. At 13.8 V 80 m's gain at the same drive is used, and the top is 16.3 W at 14.5.
+- What it may cost, until more steps are read: from 8 W up as much as 0.9 dB less than asked (10 W asked, 8.2 W by 5.3320 MHz's curve). A position over 14.5 is shown as 14.5 W, though more may come out: not measured.
+- **To add the readings asked for** (steps 5, 7, 8, 9, 13, 16, 20, 25): put them on set D's three lines in `readings.txt` and run the generator. Tried with made-up figures: they replace the moved curves between the first and the last. The test's counts, tops and 60 m bounds then need the new figures. They weren't on #411 at 01:27 UTC.
+- **The 80 m slot** is unchanged: no figure takes more than 5.3320 MHz's readings allow. This costs 80 m up to 0.4 dB (0.75 dB at 0.1 W).
+- **Range 0** has no 60 m reading here. Its row stays the lower drive of its 80 m and 40 m, and is now also tested to be under range 1's 60 m slot; no figure moved. 80 m's is the lower at every figure. If that radio's 60 m entry is also higher than its 80 m one, more comes out than asked: not known. One key-up at 5.3585 MHz on a range 0 radio, with its drive and DAC word, settles it.
+- The entries are each radio's own, so another range 1 radio's two slots may differ by another amount.
 
-## Results, by the table's own sums
-- The 73 key-ups of 20 Dec from 1 W up: -0.56 to +0.71 dB. The five under 1 W: -0.30 to +0.04 dB.
-- CW tops in W, range 1 at 12.0 / 13.8 V: 160 m 11.3 / 13.4, 80 m 14.4 / 17.1, 40 m 18.6 / 21.7, 30 m 16.7 / 20.7, 20 m 15.0 / 18.2, 17 m 17.7 / 21.1, 15 m 17.0 / 21.3, 12 m 18.6 / 22.4, 10 m 15.8 / 18.8.
-- FM tops are lower, by about 0.2 to 0.8 dB: FM at step 25 is a CW position of 21.9.
+## The low steps and "never more than asked"
+- Every range 1 reading from 0.1 W up (118, both supplies): asked for its watts, the table never takes more than the step it was read at. Rounding to the nearest 0.1 step, as before, could give up to 0.25 dB more. Now they round down, and are lowered where the straight line between two figures would pass over a reading.
+- What that costs, by the readings: at most 0.57 dB less than asked at any figure (20 m, 0.2 W), but for 80 m at 0.1 W.
+- Range 0's readings have one digit under 10 W and whole watts over it, so half a digit is let by there. It never takes more drive than range 1 at 12.0 V (tested to 11 W).
+- 160 m, step 8: 1.107 W read, 1.14 W by the table.
+- The 73 key-ups of 20 Dec from 1 W up: -0.71 to +0.68 dB, rms 0.24 (the old table, by the same sum: -0.71 to +0.56, 0.21). The five under 1 W: +0.31 to +1.14 dB, so less came out than the table says.
+- A 13th figure, 17 W, was added so the lines near the tops fit. It takes no flash: it uses a spare byte.
 
-## Flash
-480 bytes in bank 2 (`.bank2_ro`). Code and small constants in bank 1, measured before the review's fixes: 1,250 bytes with -Os, 1,512 with -O2, which the image is built with (compiled alone, before link-time optimization). Today the image should gain nothing, as nothing calls it: a build settles that.
+## How far off the old table was
+Its watts less the new reading, in dB. Minus means more came out than it said. Steps under 0.1 W are left out.
+- 160 m: step 4 -0.09, 6 +0.03, 8 +0.25, 9 +0.20.
+- 80 m: step 6 +0.31, 8 +0.17, 9 +0.23.
+- 60 m, the 5.3320 MHz readings by their drive: steps 7 to 10 +0.05 to +0.38, 13 to 16 -0.02 to +0.11, 20 and 25 -0.22 and -0.20. In the 80 m slot: -0.21 to +0.41.
+- 40 m: step 8 +0.07, 9 -0.33.
+- 30 m: step 8 -0.72, 9 -0.77.
+- 20 m: step 8 -0.88, 9 -1.04.
+- 17 m: step 8 +0.24, 9 -0.21.
+- 15 m: step 8 -0.38, 9 -0.42.
+- 12 m: step 8 -0.19, 9 -0.71.
+- 10 m: step 8 -0.28, 9 -0.65.
+So reading off across a gap of three steps (7 to 10) was good to about 1 dB. From 30 m up it mostly said too little.
 
-## Tests (`firmware/test/test_wattstab.c`, run on commit 7f43a95ef)
-All pass: the 73 key-ups within 1 dB; range 1's own readings within 0.6 dB; range 0's on 160 and 80 m within 0.8 dB; watts always rising with position and back; never over position 25; there and back within 0.1 dB; AM's peak the same drive as SSB's; every other model, variant, range and band none; the supply rules; and a rebuild from the readings is the committed file. The first job undid 27 rules or figures one at a time in a copy: every one was caught. The radio's compiler, syntax only: 0 errors (184 files then, the changed one now). No firmware build and no full suite were run.
-
-## What the review found, now fixed (commit 7f43a95ef)
-Each rule was undone in a copy, and the test then failed.
-- **60 m (finding 1).** Its row took 80 m's positions with the 0.7262 cap still in them, but the radio caps the 80 m slot only, so 60 m could give 2 to 4 times the watts asked. Now 80 m's positions times the cap, or 40 m's where lower. Range 1 at 12.0 V: 1 W at 7.2, 5 W at 10.7, 10 W at 13.8. The test compares the drive that comes out, cap and all: at the table's figures within 2.5 % of the lower band's, between them never over 5 % more (0.4 dB). The old test compared positions; it is replaced, and the old table fails the new one. If the PA at 60 m acts as on 40 m, this gives far too little (0.14 W for 1) until 60 m is measured.
-- **Range 0 under 1 W (5).** At each figure the lowest position now counts all the owner's readings, so 0.1 W on 80 m is 3.6 (was 4.2), 0.2 W on 40 m 6.7 (was 7.1), 0.5 W on 160 m 2.9 (was 3.2). Between two figures a reading can still be over the line: 0.30 W read where the table says 0.26 (40 m) and 0.40 where it says 0.36 (160 m). Both are within half of the reading's one digit, which is what the test allows.
-- **0.1 W on 10 and 17 m (5).** Not refused: the lower position. It now sits between the first usable reading and the one under it (10 m: 0.006 W at step 5 and 0.17 at step 7), so 10 m is at 6.6 (was 7.0). 17 m, whose first reading is 0.11 W, stays at 7.0 at 12.0 V.
-- **Supply (6).** Under 9.0 V counts as not known and takes the 13.8 V row.
-- **Infinity (8)** is refused, as other bad figures are. A huge but finite figure still gives the band's most.
-
-## Where this differs from the design page
-- The step readings of range 0 are in `power-steps-16dec.md`; the brief names `power-run-16dec.md`, which has step 25 only.
-- A row is 16 bytes, so 480 in all, not about 440. Both supply rows have all 12 figures.
-
-## My choices
-- Positions are kept to 0.1 step. 0.01 fitted the readings no better.
-- Supply not known: the 13.8 V row, which needs less drive near the top. From 9.0 to 12.0 V and over 13.8 V the nearer row holds.
-- Readings under 0.01 W aren't used, except the one each on 17 and 10 m above.
-- Range 0's top is its last rising reading (positions 21 to 23), so a figure over the top never drives past what was measured.
+## Tests (`firmware/test/test_wattstab.c`, on commit a9a809fb5)
+- All pass, and a rebuild from the readings is the committed file. The radio's compiler, syntax only: 0 errors (1 file). No firmware build and no full suite were run. The table is 480 bytes, as before.
+- Undone one at a time in a copy, each made the test fail: the new reading, 5.3320 MHz's shape, 40 m's shape, no watts over 5.3320 MHz's most, one end for both supplies, 13.8 V's gain, 80 m held to 5.3320 MHz's readings, range 0's 60 m from its 80 m.
+- Not caught: range 0's 60 m from its 40 m, as 80 m's drive is the lower at every figure.
+- Changed because the reading replaced what they tested: set A's 60 m is checked in the 80 m slot only, the 60 m test wanted one drive in both slots, and 60 m's tops.
+- On commit 7c06280d1, not run again: the lines held at the readings, rounding down, range 0 held to range 1.
 
 ## For job 2 (`watts-power`)
-- On the ALL band plan, 60 m under 5.3515 MHz is in the 80 m slot, so it is read from the 80 m row and capped. The old report had this the wrong way round: with the old 60 m row the drive under the edge was lower, not higher, by 2.1 dB (5 W) to 2.7 dB (1 W). Now 5 W is 14.8 there, 10.75 once capped, against 10.7 in the 60 m slot: the step is under 0.1 dB at 1, 5 and 10 W on both ranges. Not measured either way. On the ITU plans the 60 m slot starts at 5.3320 MHz.
-- The 80 m positions have the 0.7262 cap in them: the drive must go on applying the cap, once.
-- The table holds no limits: 13.8 V tops and range 0's reach over 21 W, so the hold and the protections must stay on top of it.
-- While `pmr171_txcal.ok` is 0 the range isn't read: pass 0xFF, as `pmr171_tuner_glue.c` does, so no watts are shown (finding 3).
-- Not changed here: narrow FM on 10 m gives about 14.5 W whatever is asked (4), and 10 m varies across the band, +1.1 dB at 28.0 MHz and -1.6 dB at 28.5 (7).
-- It may be called from the main loop only: if the drive is set anywhere else, keep the last position in RAM.
-
-## Next
-A second look at these fixes. Build, not queued: `fw watts-table test_wattstab test_pwrtab`.
+- The 80 m positions have the 0.7262 cap in them: the drive must go on applying it, once. The 60 m slot has none.
+- The table holds no limits: 13.8 V tops and range 0's reach over 21 W, so the hold and the protections stay on top of it.
+- While `pmr171_txcal.ok` is 0 the range isn't read: pass 0xFF, so no watts are shown. Call it from the main loop only. Narrow FM on 10 m gives about 14.5 W whatever is asked, and 10 m varies across the band (+1.1 dB at 28.0 MHz, -1.6 dB at 28.5).
+- Next: a review of 7c06280d1 and a9a809fb5, and the eight readings. Build, not queued: `fw watts-table test_wattstab test_pwrtab`.
