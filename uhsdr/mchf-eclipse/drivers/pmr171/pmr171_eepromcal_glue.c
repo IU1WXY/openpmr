@@ -452,7 +452,7 @@ void Pmr171EepromCal_LinkDw(uint32_t hz, uint8_t step, uint16_t *drive, uint16_t
     {
         const uint8_t eff = Pmr171EepromCal_StepInEffect(step, ts.dmod_mode == DEMOD_FM);
         /* in still asks for 20 W: with 0 set, floor_dw doesn't see that the band is on the built-in table, and gave 0 */
-        (void)eff; *drive = *top;
+        *drive = wattset_on_table(&in) ? wattset_step_dw(&in, eff) : floor_dw(mid, bi, tx_kind(), eff);
         return;
     }
     in.set_dw = set;
