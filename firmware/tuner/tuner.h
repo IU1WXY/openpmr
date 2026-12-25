@@ -105,6 +105,8 @@ typedef struct {
     uint8_t  tune_dw[TUN_BANDS];    /* fix-364: the owner's watt meter at tune_step, 0.1 W */
     uint16_t out_bands;             /* tune-outside-2: the bands (bit, tun_band) whose tune_dw holds today: the carrier for an
                                      * outside tuner may use tune_step as its step for about 5 W there (tun_out_known) */
+    struct { uint8_t range, step[TUN_BANDS], dw[TUN_BANDS]; } other;   /* tune-range: tune_step and tune_dw read on the same
+                                     * board variant's other power range; a tune's step only: no floor, no outside carrier */
     const tun_rlymap_t *rly;        /* fix-26-5: the relays' coil codes, groups and start; NULL: none driven */
 } tun_layout_t;
 
@@ -184,6 +186,8 @@ typedef struct {
     _Bool         keyed;            /* the radio is in TX now */
     _Bool         key_refused;      /* refusal-ends-tune: the glue asked for the key-up and TX didn't come up: ends (TUN_RES_UNKEYED) */
     _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
+    _Bool         step_known;       /* tune-range: that step is a measured one. 0, the lowest: a dwell read under
+                                     * TUN_MIN_CALC_W ends the tune (TUN_RES_LOW_POWER), nothing is searched blind */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
     _Bool         reading;
@@ -260,7 +264,9 @@ uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept
 /* lay NULL: no tuner. */
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
-uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-power: the tune's power step, 1 without data */
+/* tune-power: the tune's power step; tune-range: from the row read on this board variant and power range, 1 (the lowest)
+ * with no row there, no step on the band, or a range not read (0xFF) */
+uint8_t      tun_tune_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz);
 /* tune-outside: the carrier an outside tuner matches on (the owner, 24 Dec 2026, Q148). dw[s] is step s's power, 0.1 W,
  * by the radio's own table (0 not measured), s 1 to top. The step nearest 5 W, at most one step over the last one that is
  * not over 5 W, never one over watt_w; 0: none measured fits. */
@@ -282,15 +288,15 @@ uint8_t      tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w);
 /* the end's line: the watts the radio's meter read, 0.1 W (0: none, the step is said), the last SWR x 100 (0 none read),
  * the highest SWR taken as a match, and 1 when the next one waits TUN_OUT_REST_MS */
 const char  *tun_out_text(char *buf, size_t n, uint16_t dw, uint8_t step, uint16_t swr_x100, uint16_t good_x100, _Bool rest);
-_Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix-133-tune: a measured step for hz's band */
+_Bool        tun_tune_step_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz);   /* fix-133-tune: a
+                                     * measured step for hz's band, by tun_tune_step's rows */
 /* tuner-floor: the lowest power step the tuner can work with at hz: tune_step, the one table (a band's reading goes
  * there, with tune_dw's). 0, no floor: not measured, another board variant or power range than the one read, or (fix-364)
  * a step that gives more than the user's Watt protection, watt_w. */
 uint8_t      tun_floor_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz);
 /* fix-364c: the Watt protection (whole watts) the band's tune step needs when the limit, watt_w, is under what that step
- * gave (tune_dw); 0: it fits, or no reading there. The figures are one radio's; on another board or range its own watts
- * are not known, so they stand in there too. */
-uint8_t      tun_tune_needs_w(const tun_layout_t *lay, uint8_t watt_w, uint32_t hz);
+ * gave (tun_tune_step's rows); 0: it fits, or no measured step there (the lowest is keyed). */
+uint8_t      tun_tune_needs_w(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz);
 /* The step in use for a kept step set (0 not in steps): raised to the floor, then held to a protection's cap (0 none),
  * which always wins. */
 uint8_t      tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);

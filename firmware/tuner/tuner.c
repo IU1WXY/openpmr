@@ -44,6 +44,13 @@ static const tun_layout_t layouts[] = {
       /* tune-outside-2: 160, 40, 20 and 17 m.  Not 80 m: its 5.0 W is from before its drive cap (cap-80m), and the radio
        * read 0.6 W at that step on 24 Dec 2026 */
       1u << 0 | 1u << 3 | 1u << 5 | 1u << 6,
+      /* tune-range: power range 1 on the same variant, one radio at 12.0 and 13.8 V (tools/watts/readings.txt, and the
+       * forward readings in test/data/meter-fit-78.txt): the lowest step read there that gives 0.25 W on our meter and 5 W
+       * or less. 160 m 10 (0.28 W), 40 m 13 (0.36 or more), 30 m 10 (0.32), 17 m 10 (0.29). None on 20, 15, 12 and 10 m
+       * (step 10 reads 0.19 to 0.25 W, step 13 gives 6.6 W or more), 80 m (step 13 not read on our meter) and 60 m */
+      { 1, { 10, 0, 0, 13, 10, 0, 10, 0, 0, 0, 0, 0 },
+        /* 40 m: 4.12 W in CW, up to 4.9 by the sum at the tune's level, 1.037 of CW's; the others read at that level */
+        { 26, 0, 0, 49, 36, 0, 31, 0, 0, 0, 0, 0 } },
       &rly_pmr171 },
 };
 
@@ -122,10 +129,23 @@ uint8_t tun_band(uint32_t hz)
     return TUN_NO_BAND;
 }
 
-uint8_t tun_tune_step(const tun_layout_t *lay, uint32_t hz)
+/* tune-range: the one choice of a tune's step: the row read on this board variant and power range; 0 no row, or none on
+ * hz's band. *dw: its power, 0.1 W */
+static uint8_t step_row(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz, uint8_t *dw)
 {
     const uint8_t b = tun_band(hz);
-    return lay && b < TUN_BANDS && lay->tune_step[b] ? lay->tune_step[b] : 1u;
+    *dw = 0;
+    if (!lay || b >= TUN_BANDS || variant != lay->floor_variant) return 0;
+    if (range == lay->floor_range) { *dw = lay->tune_dw[b]; return lay->tune_step[b]; }
+    if (range == lay->other.range) { *dw = lay->other.dw[b]; return lay->other.step[b]; }
+    return 0;
+}
+
+uint8_t tun_tune_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz)
+{
+    uint8_t dw;
+    const uint8_t st = step_row(lay, variant, range, hz, &dw);
+    return st ? st : 1u;
 }
 
 uint8_t tun_out_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz, uint16_t *dw)
@@ -182,21 +202,23 @@ const char *tun_out_text(char *buf, size_t n, uint16_t dw, uint8_t step, uint16_
     return buf;
 }
 
-_Bool tun_tune_step_known(const tun_layout_t *lay, uint32_t hz)
+_Bool tun_tune_step_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz)
 {
-    const uint8_t b = tun_band(hz);
-    return lay && b < TUN_BANDS && lay->tune_step[b];
+    uint8_t dw;
+    return step_row(lay, variant, range, hz, &dw) != 0u;
 }
 
 uint8_t tun_floor_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz)
 {
-    return tun_tune_step_known(lay, hz) && variant == lay->floor_variant && range == lay->floor_range
-           && lay->tune_dw[tun_band(hz)] <= watt_w * 10u ? tun_tune_step(lay, hz) : 0u;
+    uint8_t dw;
+    const uint8_t st = lay && range == lay->floor_range ? step_row(lay, variant, range, hz, &dw) : 0u;
+    return st != 0u && dw <= watt_w * 10u ? st : 0u;
 }
 
-uint8_t tun_tune_needs_w(const tun_layout_t *lay, uint8_t watt_w, uint32_t hz)
+uint8_t tun_tune_needs_w(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz)
 {
-    const uint8_t dw = tun_tune_step_known(lay, hz) ? lay->tune_dw[tun_band(hz)] : 0u;
+    uint8_t dw;
+    (void)step_row(lay, variant, range, hz, &dw);
     return dw > watt_w * 10u ? (uint8_t)((dw + 9u) / 10u) : 0u;
 }
 
@@ -787,9 +809,9 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             if (t->trying && !t->n_read) {   /* #68's rule on the try path too: any dwell unread ends the tune */
                 t->trying = 0; end_abort(t, TUN_RES_NO_READING); break;
             }
-            /* fix-133-11 (Aram's review of #133, point 2): the band table has no row, so the tune keys at step 1;
+            /* fix-133-11 (Aram's review of #133, point 2): no measured step, so the tune keys at step 1;
              * a dwell read under TUN_MIN_CALC_W ends it at once, bypassed, instead of keying on to a limit */
-            if (t->n_read && !read && !tun_tune_step_known(t->lay, t->hz)) {
+            if (t->n_read && !read && !in->step_known) {
                 t->trying = 0; end_abort(t, TUN_RES_LOW_POWER); break;
             }
             if (t->trying == TUN_TRY_BYP) {   /* bypass read: now the tried match */
