@@ -1,6 +1,6 @@
 # region-plans: the region plans brought up to date (25 Dec 2026)
 
-Branch `region-plans`, from `master` 3c8966423. Code: 8efb02de9 (ham rows, help), 2ccbb9c8c (service rows, channel sets); docs: the commit between them and this file's. No radio, no firmware build, no pull request.
+Branch `region-plans`, from `master` 3c8966423. Code: 4ca270ad6 (ham rows, help), 2ccbb9c8c (service rows, channel sets); manual and changelog: 8efb02de9. No radio, no firmware build, no pull request.
 
 ## Ham rows (`firmware/txpolicy/txpolicy_plans.c`)
 1. Region 3, 40 m: 7000-7200 kHz. UHSDR's band list for Region 3 (`radio_management.c`) ended at 7300 and now ends at 7200 too, as Region 1's does. So with Region 3 set, 7200-7300 kHz counts as outside the 40 m band in the band list, as it already does in Region 1; the default TX range allows it as before.
