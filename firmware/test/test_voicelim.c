@@ -8,6 +8,20 @@
 #define main digsend_main
 enum { FDV_TAIL_OFF, FDV_TAIL_CODE, FDV_TAIL_SEND, FDV_TAIL_SENT };   /* freedv_uhsdr.h (freedv-tail) */
 #define FDV_TAIL_REST 8
+#include <stddef.h>
+#include <string.h>
+/* what a key-up clears, and how often (once()) */
+static struct { const void *p; unsigned n; } wiped[64];
+static unsigned wipes, wiping;
+static void *wipe(void *p, int v, size_t n)
+{
+    unsigned i = 0;
+    while (wiping && i < wipes && wiped[i].p != p) i++;
+    if (wiping && i == wipes && wipes < 64u) wiped[wipes++].p = p;
+    if (wiping && i < 64u) wiped[i].n++;
+    return memset(p, v, n);
+}
+#define memset wipe
 #include "test_digsend.c"
 #undef main
 #include "freedv_api.h"
@@ -608,6 +622,18 @@ static void freedv(void)
     }
 }
 
+/* batch-12: joined from branches that each cleared their own at a key-up: now every filter once, FM's low-pass among them */
+static unsigned wiped_n(const void *p) { for (unsigned i = 0; i < wipes; i++) if (wiped[i].p == p) return wiped[i].n; return 0; }
+static void once(void)
+{
+    wiping = 1;
+    TxProcessor_PrepareRun();
+    wiping = 0;
+    CHECK(wiped_n(fm_lpf.pState) == 1 && wiped_n(iir_tx_state) == 1 && wiped_n(Fir_Tx_Hilbert_I.pState) == 1 && wiped_n(Fir_Tx_Hilbert_Q.pState) == 1,
+          "a key-up clears FM's low-pass %u times, the voice filter %u", wiped_n(fm_lpf.pState), wiped_n(iir_tx_state));
+    for (unsigned i = 0; i < wipes; i++) CHECK(wiped[i].n == 1, "a key-up clears one filter %u times", wiped[i].n);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1 && strchr(argv[1], 'v');
@@ -618,6 +644,7 @@ int main(int argc, char **argv)
     ptt();
     rest();
     fm_keyup();
+    once();     /* after a real key-up: the Hilbert pair and FreeDV have their own state by now */
     start();
     if (argc > 1 && strchr(argv[1], 'r')) { printf("voicelim -r: %d checks, %d failed\n", checks, fails); return fails != 0; }
     who();

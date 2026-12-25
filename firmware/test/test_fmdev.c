@@ -131,18 +131,6 @@ static arm_iir_lattice_instance_f32 IIR_TXFilter;
 static volatile uint8_t aud, aud_done;          /* pmr171_aprs_glue.c's: 2 the samples */
 static struct afsk_mod M;
 #include FMDV_GLUE         /* pmr171_aprs_glue.c: the level, the modulator's start, the TX audio */
-/* what a key-up clears, and how often: each filter once (batch-12, joined from branches that each cleared their own) */
-static struct { const void *p; unsigned n; } wiped[64];
-static unsigned wipes;
-static void *wipe(void *p, int v, size_t n)
-{
-    unsigned i = 0;
-    while (i < wipes && wiped[i].p != p) i++;
-    if (i == wipes && wipes < 64u) wiped[wipes++].p = p;
-    if (i < 64u) wiped[i].n++;
-    return memset(p, v, n);
-}
-#define memset wipe
 #include FMDV_CODE         /* tx_processor.c: from the audio's fill to the FM modulator, and PrepareRun */
 static void TxProcessor_SoundClear(void)      /* FM's part; the rest is test_voicelim's */
 {
@@ -160,7 +148,6 @@ static float fm_block(void)
     float iq_gain_comp = 0;
     bool signal_active = false, fm_limited = false;
     (void)tune;
-#undef memset
 #include FMDV_BRANCH       /* TxProcessor_Run: the FM branch */
     if (!fm_limited) TxProcessor_LimiterClear();    /* as TxProcessor_Run does; test_voicelim runs its own lines */
     return signal_active ? iq_gain_comp : 0;
@@ -310,15 +297,6 @@ static void fresh(const struct setting *c, bool w)
     aud = 0;
 }
 static void source(uint8_t s, uint32_t gain) { ts.tx_audio_source = s; ts.tx_mic_gain_mult = gain; }
-static unsigned wiped_n(const void *p) { for (unsigned i = 0; i < wipes; i++) if (wiped[i].p == p) return wiped[i].n; return 0; }
-static void once(void)
-{
-    memset(wiped, 0, sizeof wiped);
-    wipes = 0;
-    TxProcessor_PrepareRun();
-    CHECK(wiped_n(fm_lpf.pState) == 1 && wiped_n(iir_tx_state) == 1, "a key-up clears FM's low-pass %u times, the voice filter %u", wiped_n(fm_lpf.pState), wiped_n(iir_tx_state));
-    for (unsigned i = 0; i < wipes; i++) CHECK(wiped[i].n == 1, "a key-up clears one filter %u times", wiped[i].n);
-}
 static void silence(void) { memset(in, 0, sizeof in); }
 static void sine(double hz, double level) { for (int k = 0; k < N; k++) in[k] = (float)(level * sin(2 * M_PI * hz * k / FS)); }
 static void ctcss(float hz) { ads.fm_conf.subaudible_tone_gen_freq = hz; softdds_setFreqDDS(&ads.fm_conf.subaudible_tone_dds, hz, 48000, false); }
@@ -686,7 +664,6 @@ int main(int argc, char **argv)
     run();
     CHECK(aud_done && hears(), "the packet after TUNE isn't whole");
 
-    once();
     inside();
 
     /* the highest of made-up speech at mic gain 25, before packet-dev and since fm-voice-width no more than the setting, and
