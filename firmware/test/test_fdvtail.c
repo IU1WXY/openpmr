@@ -164,6 +164,7 @@ static uint32_t off_ms, on_ms;
 static int keyups, unkeys, air_n, air_first, air_last, air_gaps, air_after, mic_n, mic_from;
 static bool coder_dead, clock_dead;
 static uint32_t tail_at;            /* the release, as the handler took it */
+static uint32_t air_ms;             /* the last sample of the over went out */
 static int lost;                    /* samples before the over's first pass, which starts its buffer empty (test_fdvframe) */
 #include FT_RMH
 uhsdr_bool CatDriver_CatPttActive(void);
@@ -252,6 +253,7 @@ static void block(void)
         if (air_n == 0) air_first = v;
         else if (v != air_last + 1) air_gaps++;
         air_last = v;
+        air_ms = now_ms;
         air_n++;
     }
     if (ts.txrx_mode != TRX_MODE_TX) air_after++;
@@ -327,6 +329,7 @@ static void plain(int way, int len)
     CHECK(air_n == mic_n - lost && air_n > 0 && lost <= 12 && air_first == 1 + lost && air_last == mic_n && air_gaps == 0,
           "%d samples said, %d on the air, %d to %d, %d gaps", mic_n, air_n, air_first, air_last, air_gaps);
     CHECK(frames == (mic_n - lost + ns - 1) / ns, "%d frames coded for %d samples", frames, mic_n);
+    CHECK(off_ms - air_ms <= (uint32_t)(ns - (mic_n - lost) % ns) % (uint32_t)ns / 8u + 18u, "TX %u ms after the last sample", off_ms - air_ms);   /* the silence that fills the frame, 8 blocks, a tick */
     if (off_ms - tail_at > longest) longest = off_ms - tail_at;
     const int k = keyups;
     ms(700);
