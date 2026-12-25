@@ -444,6 +444,32 @@ void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own) { (void)
 uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under) { *under = 0; return 0; }
 int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store) { (void)hz; (void)store; return level > ts.power_level; }
 int Pmr171EepromCal_PwrWBuilt(uint32_t hz) { (void)hz; return 0; }
+/* watts-screen: no board here, so power is in steps, till a scene sets sim_watts: then a figure set is shown as set and a
+ * step as about its half in watts, made up for the picture, and the knob has the real stops */
+int sim_watts;
+uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most) { (void)hz; *most = 0; return !sim_watts ? 0u : pmr171_pwr_w ? pmr171_pwr_w : (uint16_t)(RadioManagement_PowerStepSet() * 5u); }
+int Pmr171EepromCal_ByWatts(uint32_t hz) { (void)hz; return sim_watts; }
+const char *Pmr171EepromCal_NoWatts(uint32_t hz) { (void)hz; return NULL; }
+uint16_t Pmr171EepromCal_PwrNext(int dir) { uint8_t m; return wattset_stop(Pmr171EepromCal_KeyedDw(0, &m), dir); }
+uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t kind, uint8_t step) { (void)hz; (void)kind; return sim_watts ? (uint16_t)(step * 5u) : 0u; }
+wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked)
+{
+    uint8_t m;
+    *asked = 0;
+    *dw = Pmr171EepromCal_KeyedDw(hz, &m);
+    return *dw == 0u ? WATTSET_SHOW_STEP : pmr171_pwr_w ? WATTSET_SHOW_SET : WATTSET_SHOW_ABOUT;
+}
+const char *Pmr171EepromCal_PwrText(char *out, size_t n)
+{
+    uint16_t dw, asked;
+    const wattset_show_t k = Pmr171EepromCal_PwrShow(0, &dw, &asked);
+    return k == WATTSET_SHOW_STEP ? NULL : wattset_text(k, dw, asked, out, (unsigned)n);
+}
+uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, int delta, uint8_t *under)
+{ (void)hz; (void)kind; (void)watts; (void)step; (void)delta; (void)under; return 0xFFu; }
+const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, char *out, size_t n)
+{ (void)hz; (void)kind; (void)watts; (void)step; (void)out; (void)n; return NULL; }
+uint8_t Pmr171EepromCal_FreshW(uint16_t dw) { (void)dw; return 0; }
 int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }   /* tuner-floor: power in steps here */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor) { (void)hz; (void)floor; return 0; }
 
