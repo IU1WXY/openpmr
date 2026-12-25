@@ -154,7 +154,7 @@ static uint16_t text_top(uint16_t y0, uint16_t h, uint8_t base, uint8_t f)
     return (uint16_t)(top < (int)y0 ? y0 : top);
 }
 
-#define STRIP_MAX  11u       /* TX, VFO, mode, lock, hop, hop note, width, AGC, NR/NB, PA, last receive */
+#define STRIP_MAX  13u       /* TX, VFO, RIT/XIT, mode, USB/BT CTL, lock, hop, hop note, width, AGC, NR/NB, PA, last receive: one for each strip_add (test_pwrwords' build counts them); at 11 the last two were never drawn */
 #define STRIP_NONE 0xFFFFu    /* an item not drawn: empty, or past strip_end */
 typedef struct { const char* s[STRIP_MAX]; uint16_t c[STRIP_MAX], x[STRIP_MAX], w[STRIP_MAX]; unsigned n; uint16_t at; } strip_items_t;
 static strip_items_t strip_last;   /* the items as last drawn: only their places and widths are read */
