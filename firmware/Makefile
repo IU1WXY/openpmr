@@ -817,6 +817,17 @@ build/test_pttrefuse: test/test_pttrefuse.c $(RM_SRC) $(CATG_SRC) $(FT817_SRC) $
 	@test "$$(cat build/pttrefuse_rm.c build/pttrefuse_drv.c build/pttrefuse_glue.c | grep -cE '^(static )?(void|bool|uhsdr_bool) (RadioManagement_HandlePttOnOff|RadioManagement_Request_TxOnCat|CatDriver_CatEnableTX|glue_set_ptt|CatDriver_DropPtt|Ft817Cat_DropPtt|CatDriver_PTTKeyChangedState)\(')" = 7 || { echo "pttrefuse: a function's text not found"; exit 1; }
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -DPR_RM='"$(abspath build/pttrefuse_rm.c)"' -DPR_RMH='"$(abspath build/pttrefuse_rm.h)"' -DPR_DRV='"$(abspath build/pttrefuse_drv.c)"' -DPR_GLUE='"$(abspath build/pttrefuse_glue.c)"' $(if $(shell grep -l Pmr171PttStop_ProgramWaits $(RM_SRC) 2>/dev/null),-DPR_NEXT) test/test_pttrefuse.c pttpin/pttpin.c txrefuse/txrefuse.c -o $@ -lm
 
+# image-sum: the sum over the whole firmware image, and the fork's glue that reads it
+IMGSUM_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_imgsum_glue.c
+IMGSUM_T = $(if $(wildcard $(IMGSUM_SRC)),build/test_imgsum)
+test: run-imgsum
+.PHONY: run-imgsum
+run-imgsum: $(IMGSUM_T)
+	$(if $(IMGSUM_T),timeout 60 ./build/test_imgsum,@echo "imgsum: skipped, no $(IMGSUM_SRC)")
+build/test_imgsum: test/test_imgsum.c test/imgsum_stub/uhsdr_board.h imgsum/imgsum.c imgsum/imgsum.h $(IMGSUM_SRC) $(IMGSUM_SRC:.c=.h) | build
+	cp $(IMGSUM_SRC) build/imgsum_src.c
+	$(CC) $(CFLAGS) -Itest/imgsum_stub -Iimgsum -I$(dir $(IMGSUM_SRC)) -DGLUE_SRC='"$(abspath build/imgsum_src.c)"' test/test_imgsum.c imgsum/imgsum.c -o $@
+
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 

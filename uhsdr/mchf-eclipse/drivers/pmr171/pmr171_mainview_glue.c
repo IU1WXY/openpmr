@@ -286,7 +286,7 @@ static bool pwr_read;   /* watts-about: the dial was inside a measured band when
 static uint8_t ctl_now(void)
 {
     return (uint8_t)(((Pmr171Oproto_LinkState(0, NULL) & 2) ? 1u : 0u) | ((Pmr171Oproto_LinkState(1, NULL) & 2) ? 2u : 0u)
-                     | (Pmr171Fault_TxHeld() ? 4u : 0u));
+                     | (Pmr171Fault_TxHeldShown() ? 4u : 0u));
 }
 
 void Pmr171MainView_Refresh(void)
@@ -316,7 +316,7 @@ void Pmr171MainView_Refresh(void)
     strip_items_t it = { .n = 0, .at = x };
     const bool tx = ts.txrx_mode == TRX_MODE_TX;
     /* tx-indicator: red TX first while transmitting, gone in receive; boot-rescue: amber TX OFF while TX is held */
-    const bool held = !tx && Pmr171Fault_TxHeld();
+    const bool held = !tx && Pmr171Fault_TxHeldShown();
     strip_add(&it, tx ? "TX" : held ? "TX OFF" : "", held ? C(amb) : C(red));
     tx_box = (mv_box_t){ x, y, (uint16_t)Pmr171Font_Width("TX", MV_F_TOPS), fh };
     tx_drawn = tx && it.x[0] != STRIP_NONE;
@@ -618,7 +618,7 @@ void Pmr171MainView_AlertDraw(bool scope_pass)
     const char* msg = Pmr171UiKeys_Message != NULL ? Pmr171UiKeys_Message() : NULL;
     if (msg == NULL && alert_cui[0] == 0 && Pmr171UiKeys_Notice != NULL)
     {   /* keys-ind: TX off or muted stays on the line, under a key's message and any other alert */
-        const int held = Pmr171Fault_TxHeld();   /* boot-rescue: how to end the hold; join-6: or that the image isn't whole */
+        const int held = Pmr171Fault_TxHeldShown();   /* boot-rescue: how to end the hold; join-6: or that the image isn't whole */
         msg = held ? txr_text(held == PMR171_HELD_IMAGE ? TXR_IMAGE_CUT : TXR_RESCUE_START) : Pmr171UiKeys_Notice();
     }
     const char* s = msg != NULL ? msg : alert_cui;

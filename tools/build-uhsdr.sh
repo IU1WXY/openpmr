@@ -106,6 +106,8 @@ one() {  # one <target> <configflags> [label]
   cp "$SRC/$name.elf" "$OUT/$dest.elf"; cp "$SRC/$name.bin" "$OUT/$dest.bin"
   w="$SRC/drivers/pmr171/fwprog/fwprog.elf"; rm -f "$OUT/$dest-fwprog.elf"   # the serial update's writer, for the layout check
   [ "$w" -nt "$SRC/$name.elf" ] || [ ! -f "$w" ] || cp "$w" "$OUT/$dest-fwprog.elf"
+  # the sum over the whole image (tools/image_sum.py, put in by the Makefile): right in the ELF and the .bin alike
+  case $label in firmware-pmr171-boot) ;; firmware-pmr171*) "$PY" -I "$ROOT/tools/image_sum.py" --check "$OUT/$dest.elf" "$OUT/$dest.bin" || return 1 ;; esac
   arm-none-eabi-size "$OUT/$dest.elf" | tail -1
   # first word of the vector table = initial stack pointer, second = reset handler
   od -An -tx4 -N8 "$OUT/$dest.bin" | awk '{print "  vectors: sp=0x"$1" reset=0x"$2}'

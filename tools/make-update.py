@@ -8,12 +8,14 @@ opens; never commit it). What the stock bootloader does with the file (docs/repo
 - the last flash word is written whole: past the file's end it takes stale bytes from its read buffer, so
   this tool pads the image with 0xFF to a multiple of 32 bytes;
 - before it jumps to the app it checks only the initial stack pointer (word 0), against 0x24000000-0x24100000.
-Refused (exit 1): a test image (tools/test-images.txt), an empty image, a stack pointer not strictly inside that range, a reset vector (word 1)
+Refused (exit 1): a test image (tools/test-images.txt), an image whose sum (tools/image_sum.py) is wrong or was
+never put in, or whose end is missing, an empty image, a stack pointer not strictly inside that range, a reset vector (word 1)
 that is not a Thumb address inside the image, and an image that would reach past our app's sectors 1-11
 (0x08180000, layout-11: sectors 12-13 hold our store, 14-15 the unit's own store). An image past sector 9 (over 1,179,648
 bytes) is taken when this tree's images may go there (PAST_9=1 in tools/check-pmr171-layout.sh beside this file) and it has
 the OpenPMR model mark; any other is refused, the stock V3.7.7 file too, unless --past-9 says it is meant. Plain Python, no packages.
 """
+import importlib.util
 import os
 import re
 import struct
@@ -33,6 +35,17 @@ SECTOR = 0x20000              # 128 KB sectors, sector 0 at 0x08000000
 FLASH_WORD = 32
 SP_LOW, SP_HIGH = 0x24000000, 0x24100000   # the bootloader's range; we require strictly inside it
 BOOT_MAX = 0x1E0000           # the bootloader refuses a file above this (error 3)
+
+
+def image_sum():
+    """tools/image_sum.py, beside this file; without it, no update file."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "image_sum.py")
+    if not os.path.exists(path):
+        sys.exit("no %s" % path)
+    spec = importlib.util.spec_from_file_location("image_sum", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
 
 
 def past_9_open(path=LAYOUT):
@@ -61,6 +74,10 @@ def check(img, past_9=False, opened=False):
     """Returns (padded image, list of problems). past_9: --past-9; opened: past_9_open()."""
     errs = []
     errs += ["this is " + what for text, what in test_images() if text in img]
+    sums = image_sum()
+    state, why = sums.look(img)
+    if state not in (sums.OK, sums.NO_RECORD):
+        errs.append(why)
     if len(img) < 8:
         return img, ["image too short for a vector table (%d bytes)" % len(img)]
     sp, reset = struct.unpack_from("<II", img, 0)

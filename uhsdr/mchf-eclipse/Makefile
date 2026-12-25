@@ -358,6 +358,8 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	drivers/pmr171/pmr171_txswitch_glue.c \
 	drivers/pmr171/pmr171_txcarrier_glue.c \
 	drivers/pmr171/pmr171_fault.c \
+	drivers/pmr171/pmr171_imgsum_glue.c \
+	$(PMR171_FW)/imgsum/imgsum.c \
 	drivers/pmr171/pmr171_power_glue.c \
 	drivers/pmr171/pmr171_cpuload_glue.c \
 	$(PMR171_FW)/power/power_key.c \
@@ -401,8 +403,10 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
   INC_DIRS += -I$(ROOTLOC)/drivers/pmr171 -I$(PMR171_FW)/txpolicy \
 	-I$(PMR171_FW)/softi2c -I$(PMR171_FW)/expander -I$(PMR171_FW)/rfpath \
 	-I$(PMR171_FW)/si5351 -I$(PMR171_FW)/keys -I$(PMR171_FW)/spipll -I$(PMR171_FW)/eepromcal -I$(PMR171_FW)/norflash -I$(PMR171_FW)/bk4819 -I$(PMR171_FW)/txcarrier \
-	-I$(PMR171_FW)/usbid -I$(PMR171_FW)/meters -I$(PMR171_FW)/codec -I$(PMR171_FW)/txprotect -I$(PMR171_FW)/pwrtab -I$(PMR171_FW)/wattstab -I$(PMR171_FW)/wattset -I$(PMR171_FW)/amlin -I$(PMR171_FW)/txrefuse -I$(PMR171_FW)/swrsweep -I$(PMR171_FW)/uitime -I$(PMR171_FW)/cpuload -I$(PMR171_FW)/filtsel -I$(PMR171_FW)/tuner -I$(PMR171_FW)/sat -I$(PMR171_FW)/pttpin -I$(PMR171_FW)/txswitch
+	-I$(PMR171_FW)/usbid -I$(PMR171_FW)/imgsum -I$(PMR171_FW)/meters -I$(PMR171_FW)/codec -I$(PMR171_FW)/txprotect -I$(PMR171_FW)/pwrtab -I$(PMR171_FW)/wattstab -I$(PMR171_FW)/wattset -I$(PMR171_FW)/amlin -I$(PMR171_FW)/txrefuse -I$(PMR171_FW)/swrsweep -I$(PMR171_FW)/uitime -I$(PMR171_FW)/cpuload -I$(PMR171_FW)/filtsel -I$(PMR171_FW)/tuner -I$(PMR171_FW)/sat -I$(PMR171_FW)/pttpin -I$(PMR171_FW)/txswitch
 $(FIRMWARE).elf : LDFLAGS = ${LDFLAGS_H7} -T$(LINKERLOC)/arm-gcc-link_h7_pmr171.ld
+# the sum over the whole image goes into the ELF right after the link, so the .bin and .dfu made from it have it too
+IMAGE_SUM := python3 -I $(ROOTLOC)/../../tools/image_sum.py --put
 endif
 
 # The serial update's writer (drivers/pmr171/fwprog, docs/serial-update.md §1): its own link for
@@ -711,6 +715,7 @@ $(FIRMWARE).elf:  $(HAL_OBJS) $(DSPLIB_OBJS) $(OBJS)
 	$(ECHO) "  [LD] $@"
 	@$(file > ./firmware_obj_list.lst,$^)
 	$(CXX) $(LDFLAGS) -Xlinker --gc-sections -Llibs -Wl,-Map,$(FIRMWARE).map -o$@ @./firmware_obj_list.lst $(LIBS)
+	$(if $(IMAGE_SUM),$(VPRE)$(IMAGE_SUM) $@ || { rm -f $@; exit 1; })
 	$(RM) $(call FixPath,firmware_obj_list.lst)
 
 # compilation
