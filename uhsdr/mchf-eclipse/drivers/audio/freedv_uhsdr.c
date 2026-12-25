@@ -207,7 +207,7 @@ void FreeDv_HandleFreeDv()
      // we are always called, so check if there is FreeDV active
     if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV)   // the codec's name stays in other modes
     {
-        if (ts.txrx_mode == TRX_MODE_TX && tx_was_here == false && Pmr171Fdv_Ready())
+        if (ts.txrx_mode == TRX_MODE_TX && tx_was_here == false)
         {
             // the over's first pass: emptied before its first frame is counted, never between the count and the read
             RingBuffer_ClearGetTail(&fdv_audio_rb);
