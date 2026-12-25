@@ -185,6 +185,12 @@ int     chanui_ext_next(uint16_t idx, bool fresh, int step, uint8_t e[CHAN_EXT_S
  * full 25; power-steps-3), the screen shows that step, and a turn skips 2 (1 W, the same step as 1).
  * Other models keep UHSDR's names. */
 void    chanui_power_steps(bool on);
+/* watts-screen: the glue's, for a channel on tx_hz in rx_mode (a CAT_M_*). turn: watts (byte 5 when it is watts, else 0)
+ * or step moved delta stops: the new byte 5, 0 as the VFO, CHANUI_IN_STEPS where the power is set in steps; *under the
+ * step at or under it. text: its words, NULL as a step. The weak ones here are in steps. */
+#define CHANUI_IN_STEPS 0xFFu
+uint8_t chanui_watts_turn(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, int delta, uint8_t *under);
+const char *chanui_watts_text(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, char *b, size_t n);
 void    chanui_step_tops(uint8_t top, uint8_t fm_top);   /* steps-30-fix: the programmer's top outside FM and in FM, 25 until set */
 bool    chanui_power_steps_on(void);
 uint8_t chanui_power_step(uint8_t p);                                     /* 0 for 0 (as the VFO) */

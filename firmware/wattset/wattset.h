@@ -80,6 +80,17 @@ wattset_link_t wattset_link_pick(int step_sent, uint8_t step, int dw_sent, uint1
  * stop that way. Down is never more drive, up never less, and up stops at the hold and the watt protection. */
 uint16_t wattset_next(const wattset_in_t *in, int dir);
 
+/* The same stops without a drive to ask (a channel's editor): the one past dw, 0 none. */
+uint16_t wattset_stop(uint16_t dw, int dir);
+/* 1 for a figure the stops pass over: 0.5 to 3 W on 17 m, where a stray line at half the frequency was seen (#411). */
+int wattset_stray(uint32_t hz, uint16_t dw);
+
+/* A power's words on every screen of the radio: "5W" set, "15W MAX" the band's most, "~3W" what a step gives, and
+ * "5W (10)" with a figure asked and held lower. Most and about are rounded: whole watts from 2 W, else 0.1 W. */
+typedef enum { WATTSET_SHOW_STEP, WATTSET_SHOW_SET, WATTSET_SHOW_MOST, WATTSET_SHOW_ABOUT } wattset_show_t;
+uint16_t wattset_shown(wattset_show_t kind, uint16_t dw);
+const char *wattset_text(wattset_show_t kind, uint16_t dw, uint16_t asked, char *out, unsigned n);
+
 /* 10 m FM can't be driven under about 14.5 W (#318): 1 when dw, set in watts, is refused at hz. */
 #define WATTSET_FM10_MIN_DW 150u
 #define WATTSET_FM10_NOTE   "10 m FM: 15 W only"

@@ -99,6 +99,7 @@ uint16_t pmr171_pwr_store; // EEPROM_PMR171_PWR_W as stored (watts-power)
 uint16_t pmr171_pwr_w; // the power setting in watts from it, 0.1 W, 0 steps (pwr-watts)
 uint8_t pmr171_pwr_built; // from it: 1 watts set by this build (watts-power)
 uint8_t pmr171_pwr_pct; // EEPROM_PMR171_PWR_PCT: 1, CAT 0x28's 100 % is 20 W
+uint8_t pmr171_pwr_by; // EEPROM_PMR171_PWR_BY: 0 the screens and the knob set watts, 1 steps
 uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS]; // EEPROM_PMR171_PWRTAB: the power table (pwr-table)
 #if EEPROM_PMR171_PWRTAB + PWRTAB_ROWS * PWRTAB_POINTS > EEPROM_FIRST_UNUSED || PWRTAB_ROWS * PWRTAB_POINTS != 84
 #error "pwr-table: the power table's store ids"
@@ -738,6 +739,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 46, &pmr171_dial_keep[46], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 47, &pmr171_dial_keep[47], 0, 0, 0xffff},
     { ConfigEntry_UInt8, EEPROM_PMR171_LOW_POWER, &pmr171_low_power, 1, 0, 1},   /* watts-screen: no row since the owner's yes of 24 Dec 2026. 0, stored by an older build: its power keeps the tuner's lowest step until it is next set; no row, or any power set here: 1, which an older build reads as on */
+    { ConfigEntry_UInt8, EEPROM_PMR171_PWR_BY, &pmr171_pwr_by, 0, 0, 1},   /* watts-screen: watts first */
     { ConfigEntry_UInt8, EEPROM_PMR171_PWR_PCT, &pmr171_pwr_pct, 0, 0, 1},   /* watts-power: off, CAT's percent is the stock's step */
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNE_HOLD, &pmr171_tune_hold, 0, 0, 1},   /* tune-outside: a held TUNE works the radio's own tuner */
     { ConfigEntry_UInt8, EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1},   /* spur-guard: off, no TX on 10 m or 6 m */
@@ -1702,10 +1704,14 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         _Static_assert(TXPR_POWER_STEPS == PMR171_POWER_STEPS && TXPR_TUNE_AS_TX == PA_LEVEL_TUNE_KEEP_CURRENT,
                        "txprotect's step constants are radio_management's");
         const int steps = Pmr171EepromCal_PowerSteps();
-        if (load_eeprom_defaults)   /* a fresh store: step 5 in steps (power-steps-3), else UHSDR's default */
+        if (load_eeprom_defaults)   /* a fresh store: 5 W (watts-screen), step 5 on a board with no table (power-steps-3), else UHSDR's default */
         {
             uint8_t lvl = ts.power_level;   /* ts is volatile */
-            if (txpr_power_fresh(&lvl, &pmr171_pwr_steps, steps)) { ts.power_level = lvl; }
+            if (txpr_power_fresh(&lvl, &pmr171_pwr_steps, steps))
+            {
+                const uint8_t under = Pmr171EepromCal_FreshW(50);
+                ts.power_level = under != 0u ? (uint8_t)(PMR171_POWER_STEPS - under) : lvl;
+            }
         }
         else
         {

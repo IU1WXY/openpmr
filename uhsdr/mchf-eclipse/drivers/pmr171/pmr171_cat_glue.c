@@ -915,11 +915,13 @@ static void glue_set_level(uint8_t cmd, int32_t v)
             if (Pmr171EepromCal_PctOn())   /* watts-power: "100 % means 20 W": 0.2 W each; refused, the power stays */
             {
                 (void)Pmr171EepromCal_RemotePwrW(wattset_percent_dw((uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v)));
+                Pmr171UiKeys_PowerNote();
                 break;
             }
             const uint8_t st = cat_power_step(pmr171_pwr_range, (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v));
             Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)(PMR171_POWER_STEPS - st));
             (void)RadioManagement_SetPowerStep(st);
+            Pmr171UiKeys_PowerNote();
         }
         else
         cat_power(percent_to_level(cat_power_percent(

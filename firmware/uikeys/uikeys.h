@@ -171,6 +171,10 @@ int16_t  uk_rx_hz(int32_t hz);                   /* to the nearest 20 Hz, held t
 int16_t  uk_rx_rit_steps(const uk_rx_t *r);      /* UHSDR's ts.rit_value (20 Hz steps): 0 unless RIT is picked */
 int32_t  uk_rx_xit_hz(const uk_rx_t *r);         /* the TX shift in Hz: 0 unless XIT is picked */
 void     uk_rx_text(const uk_rx_t *r, char *buf, size_t n);   /* "RIT +120", "XIT -200", "" when off */
+/* watts-screen: the power row in watts ("Power set by": Watts, and the band has watts): uk_pwr_watts 1, and a turn's
+ * value is uk_pwr_next's figure, 0.1 W, 0 for no stop that way; the glue sets it and loads what the radio took. */
+int uk_pwr_watts(void);
+int32_t uk_pwr_next(int dir);
 /* UK_SRC_PWR rows: the TX power step 1-25 (docs/reports/power-steps.md), read with
  * RadioManagement_PowerStepSet and set with RadioManagement_SetPowerStep, the setter the
  * link's STATE_SET uses: every TX rule and protection applies as to a change from the app. */

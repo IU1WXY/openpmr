@@ -17,6 +17,7 @@
 #include "eepromcal.h"
 #include "txswitch.h"
 #include "pwrtab.h"
+#include "wattset.h"
 
 /* pmr171_eepromcal_result, for an SWD read */
 #define PMR171_EEPROMCAL_NOT_RUN      0x00
@@ -86,6 +87,21 @@ void Pmr171EepromCal_StepForm(void);
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor);
 /* watts-screen: what the power set gives at hz now, 0.1 W; *most 1: the band's most, under the figure set; 0 not known */
 uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most);
+extern uint8_t pmr171_pwr_by;               /* EEPROM_PMR171_PWR_BY, "Power set by": 0 watts, 1 steps. The screens and the knob only, no drive */
+/* watts-screen: the TX power as the screens show it now: *dw the watts in use, *asked the figure a protection holds it
+ * under, 0 none. WATTSET_SHOW_STEP: as a step (no watts known here, or a step set with "Power set by" on Steps) */
+wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked);
+const char *Pmr171EepromCal_PwrText(char *out, size_t n);  /* its words on the TX band, NULL for a step */
+int Pmr171EepromCal_ByWatts(uint32_t hz);   /* 1: the knob and the keys set watts at hz */
+const char *Pmr171EepromCal_NoWatts(uint32_t hz);   /* why hz has no watts, NULL when it has */
+/* The knob's figure |dir| stops up or down on the TX band; one that will be refused when only those are left; 0 none */
+uint16_t Pmr171EepromCal_PwrNext(int dir);
+uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t kind, uint8_t step);     /* what a step gives, 0 not known */
+/* A channel's power by the stops: watts its byte (0: step) on hz; the new byte, 0 as the VFO, 0xFF in steps here.
+ * *under the step that goes beside it. ChanText: its words, NULL for a step */
+uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, int delta, uint8_t *under);
+const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, char *out, size_t n);
+uint8_t Pmr171EepromCal_FreshW(uint16_t dw);    /* a new store starts at dw: the step beside it, 0 nothing set */
 /* tune-outside: step's power as a tune's carrier at hz by the radio's own power table, 0.1 W, in steps too; 0 no points */
 uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step);
 /* pwr-watts: as Pmr171EepromCal_HfFactor, the factor for the key-up: with pmr171_pwr_w set, the band's

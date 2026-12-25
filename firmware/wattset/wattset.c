@@ -1,6 +1,7 @@
 /* wattset: power set in watts or as a saved step (wattset.h). */
 #include "wattset.h"
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 uint16_t wattset_pack(uint16_t dw, int built)
@@ -237,9 +238,46 @@ uint8_t wattset_dw_percent(uint16_t dw)
     return dw >= WATTSET_MAX_DW ? 100u : (uint8_t)(dw / 2u);
 }
 
+static const uint8_t stops[] = { 1, 2, 3, 5, 7, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200 };
+
+uint16_t wattset_stop(uint16_t dw, int dir)
+{
+    for (unsigned k = 0; k < sizeof stops; k++) {
+        const uint16_t s = stops[dir > 0 ? k : sizeof stops - 1u - k];
+        if (dir > 0 ? s > dw : s < dw)
+            return s;
+    }
+    return 0u;
+}
+
+int wattset_stray(uint32_t hz, uint16_t dw)
+{
+    return hz >= 18068000u && hz <= 18168000u && dw >= 5u && dw <= 30u;
+}
+
+uint16_t wattset_shown(wattset_show_t kind, uint16_t dw)
+{
+    return kind == WATTSET_SHOW_SET || dw < 20u ? dw : (uint16_t)((dw + 5u) / 10u * 10u);
+}
+
+static const char *watts_txt(uint16_t dw, char *t, unsigned n)
+{
+    if (dw % 10u) snprintf(t, n, "%u.%u", dw / 10u, dw % 10u);
+    else snprintf(t, n, "%u", dw / 10u);
+    return t;
+}
+
+const char *wattset_text(wattset_show_t kind, uint16_t dw, uint16_t asked, char *out, unsigned n)
+{
+    char a[8], b[8];
+    watts_txt(wattset_shown(kind, dw), a, sizeof a);
+    if (asked != 0u) snprintf(out, n, "%s%sW (%s)", kind == WATTSET_SHOW_ABOUT ? "~" : "", a, watts_txt(asked, b, sizeof b));
+    else snprintf(out, n, "%s%sW%s", kind == WATTSET_SHOW_ABOUT ? "~" : "", a, kind == WATTSET_SHOW_MOST ? " MAX" : "");
+    return out;
+}
+
 uint16_t wattset_next(const wattset_in_t *in, int dir)
 {
-    static const uint8_t stops[] = { 1, 2, 3, 5, 7, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200 };
     wattset_in_t n = *in;
     float now, f;
     n.cap = 0u;
@@ -252,7 +290,8 @@ uint16_t wattset_next(const wattset_in_t *in, int dir)
             continue;
         n.set_dw = dw;
         n.built = 1u;
-        if (dw > most || !wattset_on_table(&n) || !wattset_tx_factor(&n, &f, NULL))
+        /* watts-screen: a band on the user's own table has stops too, from the 1 W its drive takes */
+        if (dw > most || wattset_on_step(&n) || (!wattset_on_table(&n) && dw < 10u) || !wattset_tx_factor(&n, &f, NULL))
             continue;
         /* from a step: a real change of drive; from watts a held or topped figure may move without one */
         if (dir > 0 ? (in->set_dw ? f >= now : f > now) : (in->set_dw ? f <= now : f < now))

@@ -86,6 +86,9 @@ uint8_t     Pmr171Tuner_PowerFloor(void);
 uint8_t     Pmr171Tuner_TuneFloor(uint32_t hz);
 /* The note for the power step in effect when it is under the tuner's floor, Low power on or off; else NULL. */
 const char *Pmr171Tuner_PowerNote(void);
+/* its two limits at hz in the mode now, 0.1 W, for the link and the app: under *trip_dw the SWR trip can't act, under
+ * *tune_dw an auto tune can't read a match; 0 not known */
+void        Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tune_dw);
 /* fix-364c: the panel said the floor holds on this band: the once-a-band note counts as said. */
 /* The menu's status: "No tuner", "Tuning 42", "Matched 1.4" ... */
 const char *Pmr171Tuner_StatusText(void);

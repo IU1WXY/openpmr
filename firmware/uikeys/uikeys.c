@@ -682,6 +682,8 @@ static int list_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 }
 
 __attribute__((weak)) uint8_t uk_step_top(void) { return 0; }
+__attribute__((weak)) int uk_pwr_watts(void) { return 0; }
+__attribute__((weak)) int32_t uk_pwr_next(int dir) { (void)dir; return 0; }
 
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir)
 {
@@ -695,6 +697,7 @@ int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v
     const int32_t top = uk_step_top();
     const int step_row = r->src == UK_SRC_PWR && r->ctl == UK_PWR_STEP;
     const int tune_row = r->src == UK_SRC_SET && r->ctl == UK_SET_TUNE_PWR;
+    if (step_row && uk_pwr_watts()) return dir != 0 ? uk_pwr_next(dir) : v;
     if (top > 0 && ((step_row && top < hi) || (tune_row && hi - top > lo))) {
         if (step_row) hi = top; else lo = hi - top;
         v = v < lo ? lo : v > hi ? hi : v;

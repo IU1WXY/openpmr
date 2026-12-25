@@ -277,8 +277,21 @@ static void test_step_dw(void)
         }
 }
 
+/* watts-screen: a power's words, the plain stops, the stray figures */
+static void words(void)
+{
+    char t[20];
+#define TXT(k, dw, a, w) CHECK(strcmp(wattset_text(WATTSET_SHOW_ ## k, dw, a, t, sizeof t), w) == 0)
+    TXT(SET, 50, 0, "5W"); TXT(SET, 5, 0, "0.5W"); TXT(SET, 200, 0, "20W"); TXT(SET, 55, 0, "5.5W"); TXT(SET, 50, 100, "5W (10)");
+    TXT(MOST, 148, 0, "15W MAX"); TXT(MOST, 17, 0, "1.7W MAX"); TXT(ABOUT, 33, 0, "~3W"); TXT(ABOUT, 4, 0, "~0.4W"); TXT(ABOUT, 20, 0, "~2W");
+    CHECK(wattset_stop(0, 1) == 1u && wattset_stop(200, 1) == 0u && wattset_stop(1, -1) == 0u && wattset_stop(201, -1) == 200u && wattset_stop(70, 1) == 80u && wattset_stop(70, -1) == 60u);
+    for (uint16_t d = 0; (d = wattset_stop(d, 1)) != 0u;) CHECK(wattset_chan_dw(wattset_chan_byte(d)) == d);   /* a channel holds each */
+    CHECK(wattset_stray(18100000u, 5) && wattset_stray(18100000u, 30) && !wattset_stray(18100000u, 3) && !wattset_stray(18100000u, 40) && !wattset_stray(14200000u, 10));
+}
+
 int main(void)
 {
+    words();
     test_rxvolts();
     fill();
     test_as_before();

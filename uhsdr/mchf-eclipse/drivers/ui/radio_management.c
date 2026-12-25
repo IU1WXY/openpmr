@@ -448,6 +448,16 @@ uint8_t RadioManagement_PowerStepShown(void)
     return (set != 0 && top != 0 && set > top) ? top : set;
 }
 
+/* watts-screen: the step the PA's heat or a step-down holds the power to while keyed, 0 none */
+uint8_t RadioManagement_PowerCap(void)
+{
+#ifdef PMR171_BOARD
+    return ts.txrx_mode == TRX_MODE_TX ? pmr171_cap_now : 0u;
+#else
+    return 0;
+#endif
+}
+
 uint8_t RadioManagement_PowerStep(void)
 {
     const uint8_t set = RadioManagement_PowerStepShown();

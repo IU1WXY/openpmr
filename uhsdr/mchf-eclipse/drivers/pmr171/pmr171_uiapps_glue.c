@@ -526,6 +526,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_TUNER_SEARCH: return pmr171_tuner_search;
     case ST_R_TUNE_HOLD: return pmr171_tune_hold;
     case ST_R_PWR_PCT: return pmr171_pwr_pct;
+    case ST_R_PWR_BY: return pmr171_pwr_by;
     /* menu-out-fix-5: the last ROW_NEXT fields; a bit field's row reads its own bits */
     case ST_R_TXLINE_COL: return ts.spectrum_centre_line_colour;
     case ST_R_SM_ATTACK: return sm.config.alphaSplit.AttackAlpha;
@@ -1070,6 +1071,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TUNER_SEARCH: pmr171_tuner_search = (uint8_t)v; break;
     case ST_R_TUNE_HOLD: pmr171_tune_hold = v != 0; break;
     case ST_R_PWR_PCT: pmr171_pwr_pct = v != 0; break;   /* watts-power */
+    case ST_R_PWR_BY: pmr171_pwr_by = v != 0; break;     /* watts-screen: the screens and the knob, no drive */
     /* menu-out-fix-5: each bit field or half of a pair changes only its own bits */
     case ST_R_TXLINE_COL: ts.spectrum_centre_line_colour = (uint8_t)v; break;
     case ST_R_SM_ATTACK: sm.config.alphaSplit.AttackAlpha = (uint8_t)v; break;
@@ -1151,6 +1153,11 @@ void st_row_text(unsigned row, int32_t v, char *buf, size_t n)
 #endif
     if (row == ST_R_LINE_GAIN && n && (ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ))
         snprintf(buf, n, "%s", "set by computer");   /* usb-gain-fix: USB TX runs at gain 1, the computer's level sets it */
+    if (row == ST_R_TUNE_PWR && n && !pmr171_pwr_by && v >= 0 && v < (int32_t)PMR171_POWER_STEPS) {   /* watts-screen: what that step gives here */
+        const uint16_t dw = Pmr171EepromCal_StepWatts(RadioManagement_GetTXDialFrequency(),
+                                                      ts.dmod_mode == DEMOD_FM ? PWRTAB_K_FM_TUNE : PWRTAB_K_TUNE, (uint8_t)(PMR171_POWER_STEPS - v));
+        if (dw != 0u) (void)wattset_text(WATTSET_SHOW_ABOUT, dw, 0, buf, (unsigned)n);
+    }
     if ((row == ST_R_PT_WATTS || (row == ST_R_PWR_W && v > 0)) && n >= 9u && v >= 0 && v <= (int32_t)PWRTAB_DW_MAX) {   /* pwr-table, pwr-watts: 0.1 W as "12.3 W" */
         char t[9];
         unsigned i = sizeof t, w = (unsigned)v;
@@ -1398,6 +1405,7 @@ static void set_help_draw(void)
     const int top = page ? SET_HELP : SG_DESC;
     const int e = page && s.row < sp_n ? sp_idx[s.row] : -1;
     const char *wn = e == (int)ST_R_PWR_W ? Pmr171EepromCal_PwrWNote(RadioManagement_GetTXDialFrequency()) : NULL;   /* fix-66-8 */
+    if (wn == NULL && e == (int)ST_R_PWR_W) wn = Pmr171Tuner_PowerNote();   /* watts-screen */
     const char *h = s.msg ? s.msg : wn ? wn : e >= 0 ? st_help((unsigned)e, row_get(NULL, (unsigned)e))
                                            : st_groups[s.group < ST_GROUPS ? s.group : 0].desc;
     char line[48];
