@@ -436,6 +436,13 @@ extern uint16_t pmr171_pwr_w;
 const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n) { (void)buf; (void)n; pmr171_pwr_w = dw; return NULL; }   /* watts-power: taken */
 void Pmr171EepromCal_StepForm(void) { pmr171_pwr_w = 0; }
 void Pmr171EepromCal_PwrStoreRead(void) { }
+/* watts-power-3: no drive here: the level alone, and no channel in watts */
+const char *Pmr171EepromCal_RemotePwrW(uint16_t dw) { pmr171_pwr_w = dw; return NULL; }
+int Pmr171EepromCal_PctOn(void) { return 0; }
+void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { (void)store; RadioManagement_SetPowerLevel(ts.band, (power_level_t)level); }
+void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own) { (void)watts; (void)own; Pmr171EepromCal_PutForm((uint8_t)(PMR171_POWER_STEPS - step), 0); }
+uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under) { *under = 0; return 0; }
+int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store) { (void)hz; (void)store; return level > ts.power_level; }
 int Pmr171EepromCal_PwrWBuilt(uint32_t hz) { (void)hz; return 0; }
 int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }   /* tuner-floor: power in steps here */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor) { (void)hz; (void)floor; return 0; }

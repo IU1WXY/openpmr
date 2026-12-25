@@ -15,6 +15,7 @@
 #include "txprotect.h"
 #include "txswitch.h"
 #include "wattset.h"
+#include "cat_dispatch.h"
 
 static int failures, checks;
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -533,6 +534,38 @@ static uint16_t at(uint8_t mode, uint8_t watt, uint8_t floor)
     return Pmr171EepromCal_PwrWFloor(HZ_40, floor);
 }
 
+/* CAT 0x28's own case (pmr171_cat_glue.c) */
+static uint8_t pmr171_pwr_range;
+static int percent_to_level(int32_t p) { return (int)p; }
+static void cat_power(int l) { (void)l; CHECK(!"UHSDR's levels"); }
+#define Pmr171ChanUi_RemoteWill(what, v) ((void)(what), will_n++, will_v = (v))
+static void cat_28(int32_t v)
+{
+    switch (CAT_POWER_LEVEL) {
+#include CAT28
+    default: break;
+    }
+}
+static void percent(void)
+{
+    static const uint8_t at_v[] = { 0, 1, 4, 5, 50, 99, 100, 101, 200, 255 };
+    dial = HZ_20; ts.dmod_mode = DEMOD_USB;
+    for (pmr171_pwr_range = 0; pmr171_pwr_range < 2u; pmr171_pwr_range++)
+        for (unsigned i = 0; i < sizeof at_v; i++) {
+            const uint8_t v = at_v[i];
+            CHECK(set_w(30) == NULL);
+            pmr171_pwr_pct = 0; will_n = 0; cat_28(v);            /* off: the stock's step, batch 11's drive */
+            CHECK(will_n == 1 && pmr171_pwr_store == 0u && RadioManagement_PowerStepSet() == cat_power_step(pmr171_pwr_range, v));
+            CHECK(key_up() == batch11());
+            pmr171_pwr_pct = 1; cat_28(v);
+            const uint16_t dw = v == 0u ? 1u : v > 100u ? 200u : (uint16_t)(2u * v);
+            CHECK(will_n == 2 && will_v == ts.power_level && pmr171_pwr_store == (WATTSET_BUILT | dw));
+        }
+    pmr171_watt_w = 5; CHECK(set_w(30) == NULL); cat_28(100); CHECK(pmr171_pwr_w == 30u); pmr171_watt_w = 20;   /* refused: it stays */
+    pmr171_board.a = 9; will_n = 0; CHECK(!Pmr171EepromCal_PctOn()); pmr171_board.a = 2;
+    pmr171_pwr_pct = 0; pmr171_pwr_range = 0;
+}
+
 /* watts-power-3: a channel's power, the VFO's own back, the computer's watts. to: batch 11's own code reads these
  * (test_pwr_b11.c): the store, the level, a channel's two bytes, and this build's drive for them */
 static void forms(FILE *to)
@@ -645,6 +678,7 @@ int main(int argc, char **argv)
     CHECK(argc < 2 || to != NULL);
     forms(to);
     CHECK(!to || fclose(to) == 0);
+    percent();
     printf("pwrfloor glue: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }
