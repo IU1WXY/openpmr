@@ -30,6 +30,7 @@
 #include "usbd_audio_if.h"
 #ifdef PMR171_BOARD
 #include "../pmr171/pmr171_afx.h"
+#include "../pmr171/pmr171_amlin_glue.h"
 #endif
 
 
@@ -127,6 +128,16 @@ void TxProcessor_PrepareRun()
     TxProcessor_SoundClear();
     TxProcessor_LimiterClear();
     ads.alc_val = 1;    // here, not in the main loop (ui_driver.c): late there, it let spikes through on audio already running
+#ifdef PMR171_BOARD
+    // am-bench: every filter from rest. They kept the end of the last over, and the Hilbert filter alone sent about 2.5 ms
+    // of it at the next key-up, at full level, in every voice mode (@aramder, #421)
+    memset(iir_tx_state, 0, sizeof iir_tx_state);
+    AudioFilter_ClearTxHilbertFIR();
+#ifdef PMR171_CAT       // pmr171_afx.c is in the CAT list
+    Pmr171Afx_TxClear();
+#endif
+    Pmr171AmLin_Start();
+#endif
 }
 
 /**
@@ -1107,6 +1118,20 @@ static bool TxProcessor_AM(audio_block_t a_block, iq_buffer_t* iq_buf,  uint16_t
         AudioDriver_TxProcessorAMSideband(i2_buffer, q2_buffer, blockSize);
         arm_add_f32(i2_buffer, iq_buf->i_buffer, iq_buf->i_buffer,blockSize);
         arm_add_f32(q2_buffer, iq_buf->q_buffer, iq_buf->q_buffer,blockSize);
+#elif defined(PMR171_BOARD)
+        // am-bench: the audio, 1 being 100 %, limited and turned into the drive that gives the envelope at the antenna
+        // (firmware/amlin), 1 the step's own; then the carrier with it, on I and Q as UHSDR's
+        float32_t am[blockSize];
+        for (size_t idx = 0; idx < blockSize; idx++)
+        {
+            am[idx] = (iq_buf->i_buffer[idx] - iq_buf->q_buffer[idx]) * AM_MOD_SCALE;
+        }
+        Pmr171AmLin_Block(am, blockSize);
+        for (size_t idx = 0; idx < blockSize; idx++)
+        {
+            iq_buf->i_buffer[idx] = am[idx] * AM_DRIVE_SCALE;
+            iq_buf->q_buffer[idx] = -iq_buf->i_buffer[idx];
+        }
 #else
         // in place generation of both AM sidebands
         for (size_t idx = 0; idx < blockSize; idx++)

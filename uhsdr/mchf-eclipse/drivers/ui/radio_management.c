@@ -82,6 +82,7 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pttpin.h"
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_eepromcal_glue.h"
+#include "pmr171_amlin_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_fm_glue.h"
 #include "pmr171_cat_glue.h"
@@ -905,6 +906,7 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 
 #ifdef PMR171_BOARD
     pmr171_pf_cap = pf_cap_held;   // band-drive: the caller's cap back
+    Pmr171AmLin_Power();           // am-bench: AM's map for this drive
 #endif
     return retval;
 }
@@ -1243,7 +1245,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         if (radioManagement_SwitchTxRx_running == false)
         {
             Pmr171ChanUi_MoveTaken(dial_freq, true, false); // recall-follow-2: a channel's keyed move: tones, a lowering, first
-            ts.tx_power_factor = Pmr171EepromCal_MoveFactor(dial_freq, pmr171_step_now, pmr171_cap_now, ts.tx_power_factor);
+            ts.tx_power_factor = Pmr171EepromCal_MoveFactor(dial_freq, pmr171_step_now, pmr171_cap_now, ts.tx_power_factor); Pmr171AmLin_Power();   // am-bench: AM's map for it
         }
     }
     else if (radioManagement_rx_lo_stale)

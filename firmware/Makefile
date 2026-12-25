@@ -27,6 +27,8 @@ USBID    = usbid/usb_ident.c
 MTR      = meters/meters.c
 TXPR     = txprotect/txprotect.c
 PWRT     = pwrtab/pwrtab.c
+WTAB     = wattstab/wattstab.c
+AMLN     = amlin/amlin.c $(WTAB)
 PTTP     = pttpin/pttpin.c
 TXSW     = txswitch/txswitch.c
 OPR      = oproto/oproto.c
@@ -189,7 +191,7 @@ $(if $(DEP_OLD),$(shell rm -f $(DEP_OLD) $(DEP_OLD:.d=)))
 -include $(filter-out $(DEP_OLD),$(DEP_D))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(HLOG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(MKG_T) $(CKG_T) $(LKG_T) $(STRG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_btcat build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_scrhold build/test_uitime build/test_cpuload build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow build/test_chs2 $(CHRG_T) build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr $(RFG_T)
+test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_wattstab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(HLOG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(MKG_T) $(CKG_T) $(LKG_T) $(STRG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_btcat build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_scrhold build/test_uitime build/test_cpuload build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow build/test_chs2 $(CHRG_T) build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr $(RFG_T)
 	./build/test_cat
 	./build/test_calhold
 	./build/test_txpolicy
@@ -215,6 +217,8 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	./build/test_txprotect
 	./build/test_txpforce
 	./build/test_pwrtab
+	timeout 60 ./build/test_wattstab
+	python3 -I ../tools/watts/gen_table.py build/wattstab_data.h && cmp build/wattstab_data.h wattstab/wattstab_data.h && echo "watts table: a rebuild matches wattstab_data.h"
 	./build/test_txrefuse
 	./build/test_pttpin
 	./build/test_txswitch
@@ -446,6 +450,9 @@ build/test_pttpin: $(PTTP) test/test_pttpin.c | build
 
 build/test_pwrtab: $(PWRT) $(EXP) $(EEC) test/test_pwrtab.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
+
+build/test_wattstab: $(WTAB) test/test_wattstab.c | build
+	$(CC) $(CFLAGS) -Iwattstab $^ -o $@ -lm
 
 build/test_txprotect: $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) test/test_txprotect.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
@@ -1856,7 +1863,7 @@ test: run-txpeak
 .PHONY: run-txpeak
 run-txpeak: $(TXPK_T)
 	$(if $(TXPK_T),timeout 300 ./build/test_txpeak,@echo "txpeak: skipped, no $(TXPK_TX)")
-build/test_txpeak: build/audio_bits.h test/test_txpeak.c test/glue_cut.awk $(TXPK_SRC) $(AFX) audiofx/audiofx.h | build
+build/test_txpeak: build/audio_bits.h test/test_txpeak.c test/glue_cut.awk $(TXPK_SRC) $(AFX) audiofx/audiofx.h $(AMLN) amlin/amlin.h | build
 	grep -hE '^#define[[:space:]]+(ALC_|SSB_ALC_GAIN|SSB_GAIN_COMP|AM_|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_)' $(TXPK_D)/audio/audio_driver.h > build/txpk_levels.c
 	(grep -hE '^#define.*NUM_TAPS' $(TXPK_D)/audio/filters/iq_tx_filter.h; grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iq_tx_filter.c) > build/txpk_taps.c
 	awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(TXPK_D)/pmr171/pmr171_afx.c > build/txpk_uhsdrlevel.c
@@ -1864,7 +1871,27 @@ build/test_txpeak: build/audio_bits.h test/test_txpeak.c test/glue_cut.awk $(TXP
 	awk -f test/glue_cut.awk -v re='^static (void TxProcessor_(VoiceCompressor|PrepareVoice)|bool TxProcessor_(SSB|AM))[(]' $(TXPK_TX) > build/txpk_code.c
 	(echo 'if (0) {}'; awk '/^    else if\(is_ssb\(dmod_mode\)\)/ { p = 1 } /^    else if\(dmod_mode == DEMOD_FM\)/ { exit } p { print }' $(TXPK_TX)) > build/txpk_branch.c
 	for f in $(TXPK_CUT); do test $$(wc -l < build/txpk_$$f.c) -gt 1 || { echo "txpeak: nothing cut for $$f"; exit 1; }; done
-	$(CC) $(CFLAGS) -I. -Iaudiofx -DPMR171_CAT -DPMR171_BOARD $(foreach f,$(TXPK_CUT),-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') test/test_txpeak.c $(AFX) -o $@ -lm
+	$(CC) $(CFLAGS) -I. -Iaudiofx -DPMR171_CAT -DPMR171_BOARD $(foreach f,$(TXPK_CUT),-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') -Iamlin -Iwattstab test/test_txpeak.c $(AFX) $(AMLN) -o $@ -lm
+
+# ambench: AM as a bench would read it, each band's readings as the PA; the last over's sound gone at a key-up (am-bench). Its cuts
+# besides test_txpeak's; AMB_GD and AMB_FL are this tree's, so TXPK_D alone points it at another tree's modulator
+AMB_GD  ?= ../uhsdr/mchf-eclipse/drivers/pmr171
+AMB_FL   = $(TXPK_D)/audio/audio_filter.c $(TXPK_D)/audio/filters/iir_2k7_tx_bpf.c
+AMB_T    = $(if $(wildcard $(TXPK_TX)),build/test_ambench)
+AMB_CUT  = iir state code glue mod
+test: run-ambench
+.PHONY: run-ambench
+run-ambench: $(AMB_T)
+	$(if $(AMB_T),timeout 120 ./build/test_ambench ../tools/watts/readings.txt,@echo "ambench: skipped, no $(TXPK_TX)")
+build/test_ambench: build/test_txpeak test/test_ambench.c $(AMB_FL) $(AMB_GD)/pmr171_amlin_glue.c $(AMLN) amlin/amlin.h ../tools/watts/readings.txt | build
+	grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iir_2k7_tx_bpf.c > build/amb_iir.c
+	(echo '#define IQ_TX_NUM_TAPS_MAX 201'; grep -E '^#define FIR_TX_HILBERT_STATE_SIZE|^static float +__MCHF_SPECIALMEM +Fir_Tx_Hilbert_State_' $(TXPK_D)/audio/audio_filter.c; awk -f test/glue_cut.awk -v re='^void AudioFilter_ClearTxHilbertFIR[(]' $(TXPK_D)/audio/audio_filter.c) > build/amb_state.c
+	awk -f test/glue_cut.awk -v re='^static (void TxProcessor_VoiceCompressor|bool TxProcessor_AM)[(]' $(TXPK_TX) > build/amb_code.c
+	awk -f test/glue_cut.awk -v re='^static (amlin_map_t|volatile uint8_t|amlin_t) ' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_glue.c
+	awk -f test/glue_cut.awk -v re='^void Pmr171AmLin_' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_mod.c
+	awk -f test/glue_cut.awk -v re='^void TxProcessor_PrepareRun[(]' $(TXPK_TX) >> build/amb_mod.c
+	for f in $(AMB_CUT); do test $$(wc -l < build/amb_$$f.c) -gt 1 || { echo "ambench: nothing cut for $$f"; exit 1; }; done
+	$(CC) $(CFLAGS) -Iamlin -Iwattstab $(foreach f,levels taps uhsdrlevel comp,-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') $(foreach f,$(AMB_CUT),-DAMB_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/amb_$(f).c)"') test/test_ambench.c $(AMLN) -o $@ -lm
 
 # fmdev: FM's deviation on TX, own packet at the code's level and voice as it was (packet-dev); its own lines
 FMDV_D  ?= ../uhsdr/mchf-eclipse/drivers

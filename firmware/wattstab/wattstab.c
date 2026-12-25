@@ -1,0 +1,135 @@
+/* wattstab: the built-in power table (wattstab.h). */
+#include "wattstab.h"
+#include <float.h>
+#include <math.h>
+#include <stddef.h>
+
+#if defined(PMR171_BOARD) && defined(__arm__)
+#define WATTSTAB_BANK2 __attribute__((section(".bank2_ro.wattstab")))
+#else
+#define WATTSTAB_BANK2
+#endif
+
+typedef struct {
+    uint8_t pos[WATTSTAB_POINTS];       /* at each figure of wattstab_set_cw; 0 over the band's top */
+    uint8_t top_pos;
+    uint16_t top_cw;                    /* the band's top, 0.01 W */
+} wattstab_band_t;
+
+#include "wattstab_data.h"
+
+/* The rows by model, board variant and power range: at 12.0 V and at 13.8 V (the same one twice: one supply). */
+#define V_REAL 9.0f             /* a supply figure under this isn't a real one: not known */
+#define V_LOW  12.0f
+#define V_HIGH 13.8f
+static const struct { uint8_t model, variant, range, row[2]; } boards[] = {
+    { EEPROMCAL_MODEL_PMR171, 2u, 1u, { 0u, 1u } },
+    { EEPROMCAL_MODEL_PMR171, 2u, 0u, { 2u, 2u } },
+};
+
+/* Each kind's level at one drive against CW's (docs/reports/tx-power-b.md): SSB's and AM's at their peaks. */
+static const float level[PWRTAB_KINDS] = {
+    [PWRTAB_K_STEADY] = 0.875f, [PWRTAB_K_SSB] = 1.037f, [PWRTAB_K_AM] = 0.976f, [PWRTAB_K_CW] = 1.0f,
+    [PWRTAB_K_DIGI] = 1.037f, [PWRTAB_K_TUNE] = 1.037f, [PWRTAB_K_FM] = 0.875f, [PWRTAB_K_FM_TUNE] = 1.037f,
+};
+
+/* The band's two rows in logs, position and watts, and how far the volts are from the first to the second. */
+typedef struct {
+    unsigned n[2];
+    float p[2][WATTSTAB_POINTS + 1u], w[2][WATTSTAB_POINTS + 1u], t;
+} curve_t;
+
+static int load(wattstab_key_t key, float volts, curve_t *c)
+{
+    size_t i = 0;
+    while (i < sizeof boards / sizeof boards[0]
+           && (boards[i].model != key.model || boards[i].variant != key.variant || boards[i].range != key.range))
+        i++;
+    if (i == sizeof boards / sizeof boards[0] || key.band >= WATTSTAB_BANDS)
+        return 0;
+    for (unsigned r = 0; r < 2u; r++) {
+        const wattstab_band_t *b = &wattstab_rows[boards[i].row[r]][key.band];
+        unsigned n = 0;
+        for (; n < WATTSTAB_POINTS && b->pos[n]; n++) {
+            c->p[r][n] = logf((float)b->pos[n] / (float)WATTSTAB_UNIT);
+            c->w[r][n] = logf((float)wattstab_set_cw[n] / 100.0f);
+        }
+        c->p[r][n] = logf((float)b->top_pos / (float)WATTSTAB_UNIT);
+        c->w[r][n] = logf((float)b->top_cw / 100.0f);
+        c->n[r] = n + 1u;
+    }
+    c->t = !(volts >= V_REAL) || volts > V_HIGH ? 1.0f : volts < V_LOW ? 0.0f : (volts - V_LOW) / (V_HIGH - V_LOW);
+    return 1;
+}
+
+/* One row's watts at position p, held at both ends. */
+static float row_at(const curve_t *c, unsigned r, float p)
+{
+    const float *x = c->p[r], *y = c->w[r];
+    unsigned i = 1u;
+    if (p <= x[0])
+        return y[0];
+    if (p >= x[c->n[r] - 1u])
+        return y[c->n[r] - 1u];
+    while (p > x[i])
+        i++;
+    return y[i - 1u] + (p - x[i - 1u]) / (x[i] - x[i - 1u]) * (y[i] - y[i - 1u]);
+}
+
+/* The band's watts at position p for the volts: between the two rows, so it rises where they do. */
+static float curve_at(const curve_t *c, float p)
+{
+    float a = row_at(c, 0, p);
+    return a + c->t * (row_at(c, 1, p) - a);
+}
+
+/* The position for w, at or under the top: straight between the two nearest points of either row, where curve_at is. */
+static float curve_pos(const curve_t *c, float w)
+{
+    float lo = c->p[0][0] < c->p[1][0] ? c->p[0][0] : c->p[1][0], hi = c->p[0][c->n[0] - 1u];
+    for (unsigned r = 0; r < 2u; r++)
+        for (unsigned i = 0; i < c->n[r]; i++) {
+            float p = c->p[r][i], y = curve_at(c, p);
+            if (y <= w && p > lo)
+                lo = p;
+            if (y >= w && p < hi)
+                hi = p;
+        }
+    float a = curve_at(c, lo), b = curve_at(c, hi);
+    return hi <= lo || b <= a ? lo : lo + (w - a) / (b - a) * (hi - lo);
+}
+
+wattstab_drive_t wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float volts, float watts)
+{
+    wattstab_drive_t d = { WATTSTAB_BADARG, 0.0f, 0.0f };
+    curve_t c;
+    if ((unsigned)kind >= PWRTAB_KINDS || !(watts >= WATTSTAB_MIN_W && watts <= FLT_MAX))
+        return d;
+    if (!load(key, volts, &c)) {
+        d.st = WATTSTAB_NONE;
+        return d;
+    }
+    float w = logf(watts), end = c.p[0][c.n[0] - 1u], held = logf(WATTSTAB_POS_MAX * level[kind]);
+    if (held < end)
+        end = held;             /* FM and AM at position 25 are under CW's */
+    float top = curve_at(&c, end);
+    d.st = w > top ? WATTSTAB_MAX : WATTSTAB_OK;
+    d.watts = w > top ? expf(top) : watts;
+    d.pos = expf(w >= top ? end : curve_pos(&c, w)) / level[kind];
+    if (d.pos > WATTSTAB_POS_MAX)
+        d.pos = WATTSTAB_POS_MAX;
+    return d;
+}
+
+float wattstab_watts(wattstab_key_t key, pwrtab_kind_t kind, float volts, float pos)
+{
+    curve_t c;
+    if ((unsigned)kind >= PWRTAB_KINDS || pos != pos || !load(key, volts, &c))
+        return -1.0f;
+    if (pos <= 0.0f)
+        return 0.0f;
+    float p = logf((pos < WATTSTAB_POS_MAX ? pos : WATTSTAB_POS_MAX) * level[kind]);
+    if (p < curve_pos(&c, logf(WATTSTAB_MIN_W)) - 1e-5f)
+        return 0.0f;
+    return expf(curve_at(&c, p));
+}

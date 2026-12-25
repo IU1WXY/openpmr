@@ -8,6 +8,10 @@
 #include "eepromcal.h"
 #include "tuner.h"
 #include <math.h>
+/* am-bench: AM's map is made after each change of the factor: counted, with the factor it was made for */
+static int am_maps;
+static float am_pf;
+void Pmr171AmLin_Power(void);
 #include TXLVL   /* audio_driver.h's AM and SSB levels */
 
 static int fails;
@@ -90,7 +94,9 @@ static got_t key(uint8_t mode, uint8_t s, unsigned c)
     if (c == 3u) { tuning = 1; ts.tune_power_level = lv = (uint8_t)(PMR171_POWER_STEPS - 6u); }   /* a tune at 6 */
     if (c == 5u) { stepped = 1; lv = lv1; }                                /* cooled while keyed: still stepped down */
     if (c == 4u) { swrm.high_vswr_detected = true; lv = lv1; }             /* the SWR trip's step 1 */
+    am_maps = 0;
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)lv);
+    CHECK(am_maps == 1 && am_pf == (float)ts.tx_power_factor);             /* am-bench: AM's map, for the factor now in effect */
     g = (got_t){ pmr171_step_now, pmr171_cap_now, RadioManagement_PowerStepDrive(s), RadioManagement_PowerStepUse(s),
                  RadioManagement_PowerStepShown(), RadioManagement_PowerStep(), ts.power_modified, RadioManagement_PowerIsHigh(), ts.power };
     held = stepped = tuning = 0; swrm.high_vswr_detected = false; ts.txrx_mode = TRX_MODE_RX;
@@ -127,6 +133,7 @@ static void test_am_level(void)
     CHECK(car * car / (peak * peak) > 0.25 && car * car / (peak * peak) < 0.27);
 }
 
+void Pmr171AmLin_Power(void) { am_maps++; am_pf = (float)ts.tx_power_factor; }
 int main(void)
 {
     static const BandInfo b40 = { 0 };
