@@ -131,8 +131,9 @@
   // change from now to v lets it do so, or do so more often. Most have no TX flag, so that turning them off is never
   // held up while transmitting (settings.c). JS8's automatic replies are not a setting: the JS8 view turns them on.
   const more = (v, now) => v > now, on = (v, now) => !!v && !now, sooner = (v, now) => !!v && (!now || v < now);
-  // VOX hears only the computer's sound (pmr171_vox_glue.c pc_sound_sent), so TX audio from USB (3, 4) counts with VOX on.
-  const usb = (v, now, vox) => vox && v >= 3 && now < 3;
+  // VOX hears only the computer's sound (pmr171_vox_glue.c pc_sound_sent), so TX audio from USB (3, 4) counts with VOX on;
+  // so does mic (0) from line in (1, 2), since plain DIGI sends the computer's sound on mic too.
+  const usb = (v, now, vox) => vox && (v >= 3 && now < 3 || v === 0 && (now === 1 || now === 2));
   const STARTS_TX = new Map([['tx audio from', usb], ['mic/line select', usb], ['vox', sooner], ['vox_en', sooner], ['vox level', sooner], ['vox_threshold', sooner],
     ['aprs beacon', sooner], ['kiss tnc', on], ['cw beacon', on], ['beacon mode', on], ['a-call count', more],
     ['ptt by usb rts', on], ['ptt via virtual rts', on], ['rs-232 cat', on], ['usb control', on],
@@ -435,6 +436,8 @@
           continue;
         }
         if (i.item === POWER_WATTS && n > 0 && n < 10 && !this.byId.get(POWER_PCT)) { missing.push(s); continue; }   // watts-app
+        // a choice this radio's list hasn't got (A-CALL's Feld Hell on an older build): left out, never turned into its last one
+        if (i.desc && i.desc.choices && i.desc.choices.length && n > i.value.max) { missing.push(s); continue; }
         // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
         // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
         const lo = i.value.min, hi = i.value.max, v = n < lo ? lo : n > hi ? hi : n;

@@ -154,7 +154,7 @@ The tiles named in this project's notes: Settings (press 8), APRS, HFSS, TEXT, A
 - APRS: a list of stations heard, newest first, with distance and direction once the GPS has a fix. Receive only. Set Settings › Modes' text decoder to APRS and tune FM to your local APRS frequency.
 - HFSS: frequency hopping. The knob's press turns hopping on or off. With no key in the slot it stays off and says why.
 - TEXT: opens the last text mode you used (CW, RTTY or PSK31).
-- A-CALL: sends a stored text in CW, RTTY or PSK31 from 8 slots, typed on the keypad. The slots start empty. <!-- TX -->
+- A-CALL: sends a stored text in CW, RTTY, PSK31 or Hellschreiber from 8 slots, typed on the keypad. The slots start empty. <!-- TX -->
 - RADIO: the broadcast FM receiver. The knob steps 100 kHz. Seek, volume, 10 presets, no RDS. Hold a key on this screen to store a preset.
 - MUSIC: plays Bluetooth music and ends when you key up.
 - ABOUT: version, build, board, serial number, calibration source and licence. The board line shows the model and the board variant the radio reads at start-up, such as "PMR-171, board variant A 2", or "not known: receive only" when it can't tell. It shows no hardware version number. The knob picks a line, and a long line scrolls.

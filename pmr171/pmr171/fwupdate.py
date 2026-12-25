@@ -19,7 +19,13 @@ APP_END_11 = 0x08180000                              # sectors 1-11: a radio tha
 FLASH_WORD = 32
 SP_LOW, SP_HIGH = 0x24000000, 0x24100000             # the bootloader's stack check, strictly inside
 BOOT_MAX = 0x1E0000
-UNKNOWN_MARK = b"PMR171 UNKNOWN BOARD TEST IMAGE"    # tools/make-update.py's: a test image, never sent
+# tools/test-images.txt, copied (the package ships without it): the test images, never sent, and what the refusal says
+TEST_IMAGES = (
+    (b"PMR171 CRASH TEST IMAGE", "the crash test image: it stops at start-up on purpose"),
+    (b"PMR171 UNKNOWN BOARD TEST IMAGE", "the unknown-board test image: receive only on every radio, never a release"),
+    (b"PMR171 VUHF BENCH TEST IMAGE", "the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release"),
+    (b"PMR171 DEV BIAS TEST IMAGE", "the bias test image: it can raise the transmitter's bias on 10 and 17 m, for one bench only, never a release"),
+)
 ALL = 0x3FE                                          # UPDATE_STATE held: bit n is sector n
 ALL_11 = 0xFFE                                       # the same over sectors 1-11
 CHUNK, WINDOW, TRIES, UPDATER = 992, {"usb": 16, "bluetooth": 4}, 5, "updater"
@@ -132,8 +138,7 @@ def check_image(data: bytes, end: int = APP_END_11) -> tuple:
     used = len(padded.rstrip(b"\xff"))
     keep = min(len(padded), max(SECTOR, -(-used // SECTOR) * SECTOR))
     info["blank_tail"] = len(padded) - keep
-    if UNKNOWN_MARK in img:
-        errs.append("this is the unknown-board test image: receive only on every radio, never a release")
+    errs += ["this is " + what for text, what in TEST_IMAGES if text in img]
     if not SP_LOW < sp < SP_HIGH:
         errs.append(f"stack pointer 0x{sp:08X} outside 0x{SP_LOW:08X}-0x{SP_HIGH:08X}")
     top = APP_BASE + min(len(img), keep)

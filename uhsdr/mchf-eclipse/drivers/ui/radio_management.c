@@ -2153,7 +2153,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 
                 if (ts.dmod_mode != DEMOD_CW)
                 {
-                    switch(ts.tx_audio_source)
+                    switch(TX_SOURCE_NOW)
                     {
 
                     case TX_AUDIO_DIG:

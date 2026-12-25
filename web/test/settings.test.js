@@ -258,6 +258,21 @@ test('review-n9-c 5: a restored value the radio takes as another is listed with 
   assert.deepEqual([r.done, r.held, r.errors], [1, [{ label: 'TX / Tune power', text: '25' }], []]);
 });
 
+test('a choice the radio\'s list hasn\'t got is left out, never turned into the list\'s last one', () => {
+  const item = 0x4000 + 675, st = new S.Settings();
+  const plan = (choices, now, v, text) => {
+    st.items = [{ kind: 0, item: 0xD00C, parent: 0, label: 'A-CALL' },
+      { kind: 1, item, parent: 0xD00C, label: 'A-CALL mode', tx: true, desc: { choices, step: 1, unit: '', help: '' }, value: { item, min: 0, max: choices.length - 1, value: now, text: choices[now] } }];
+    st.byId = new Map(st.items.map(i => [i.item, i]));
+    const p = st.plan([{ item, label: 'A-CALL / A-CALL mode', value: v, text }]);
+    return [p.changes.map(c => c.value), p.clamped.length, p.missing.map(m => m.text)];
+  };
+  const old = ['CW', 'RTTY', 'PSK31'];
+  for (const now of [0, 1, 2]) assert.deepEqual(plan(old, now, 3, 'Feld Hell'), [[], 0, ['Feld Hell']], 'an older radio on ' + old[now]);
+  assert.deepEqual(plan([...old, 'Feld Hell'], 0, 3, 'Feld Hell'), [[3], 0, []]);
+  assert.deepEqual(plan(old, 0, 2, 'PSK31'), [[2], 0, []]);
+});
+
 test('review-n9-c 6: a TX timer above the row\'s top is left out, never clamped to off', () => {
   const st = new S.Settings(), item = 0x4000 + 437;
   st.items = [{ kind: 0, item: 0xD003, parent: 0, label: 'Transmit' },
@@ -532,6 +547,8 @@ test('TX audio from USB, with VOX on or coming on in the same file: the computer
   }
   assert.deepEqual(auto(3, 1, [src(0)]), [true, false], 'away from USB');
   assert.deepEqual(auto(0, 1, [src(2)]), [true, false], 'a line input: VOX doesn\'t hear it');
+  for (const line of [1, 2]) assert.deepEqual(auto(line, 1, [src(0)]), [true, true], 'line in to mic: plain DIGI sends the computer\'s sound on mic');
+  assert.deepEqual(auto(1, 0, [src(0)]), [true, false], 'VOX off');
 });
 
 test('every row of the table that speaks of sending or keying is sorted: by itself, or not', () => {

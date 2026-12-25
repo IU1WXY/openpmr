@@ -22,7 +22,7 @@ static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: s
 static const st_opt_t o_fdv[] ST_BANK2 = { "1600", "700D", "" };   /* freedv_modes (freedv_uhsdr.c) */
 const char st_text_chars[] ST_BANK2 = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-";
 static const st_opt_t o_ft8[] ST_BANK2 = { "off", "FT8", "FT4", "JS8", "JS8 fast", "JS8 turbo", "JS8 slow", "WSPR", "Olivia", "" };   /* pmr171_ft8_glue.h */
-static const st_opt_t o_aclmode[] ST_BANK2 = { "CW", "RTTY", "PSK31", "" };   /* acall.h acl_mode */
+static const st_opt_t o_aclmode[] ST_BANK2 = { "CW", "RTTY", "PSK31", "Feld Hell", "" };   /* acall.h acl_mode */
 static const st_opt_t o_olivia[] ST_BANK2 = { "Olivia 4/125", "Olivia 4/250", "Olivia 8/250", "Olivia 8/500", "Olivia 16/500",
     "Olivia 16/1000", "Olivia 32/1000", "Olivia 64/2000", "Contestia 4/125", "Contestia 4/250", "Contestia 8/250", "Contestia 8/500",
     "Contestia 16/500", "Contestia 16/1000", "Contestia 32/1000", "Contestia 64/2000", "" };   /* pmr171_olivia_glue.c pairs */
@@ -227,7 +227,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 653, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 1 kHz", " dB", "", NULL, NULL, "A peak at 1 kHz in the transmit EQ." },
     { 654, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 2 kHz", " dB", "", NULL, NULL, "A peak at 2 kHz in the transmit EQ: presence." },
     { 506, 2, ST_ONOFF, 0, A, 1, 0, 1, 1, "VOX", "", "", o_offon, NULL,
-      "Keys TX on USB TX audio, not in CW, RTTY or PSK. Waits for 3 s of quiet. Locked: off, then on." },
+      "Keys TX on USB TX audio, and in DIGI on mic. Not in CW, RTTY, PSK. 3 s of quiet first. Locked: off, then on." },
     { 507, 2, ST_NUM, 0, A, 1, 0, 100, 1, "VOX level", " %", "off", NULL, NULL,
       "The USB audio level that keys VOX, % of full scale. It drops 0.5 s after." },
     { 16, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Mic type", "", "", o_mictype, NULL,
@@ -628,8 +628,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 315, 10, ST_ONOFF, 0, A, 1, 0, 1, 1, "CAT IQ frequency", "", "", o_offon, NULL,
       "In digital IQ mode, CAT reports: on, the frequency shown; off, the centre frequency." },   /* menu-out-fix-2 */
     /* acall: the A-CALL app (firmware/acall); 675-685, then each slot's text 16 ids from 686 */
-    { 675, 11, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "A-CALL mode", "", "", o_aclmode, NULL,
-      "How A-CALL sends: CW, RTTY or PSK31. The radio must be in that mode." },
+    { 675, 11, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "A-CALL mode", "", "", o_aclmode, NULL,
+      "How A-CALL sends: CW, RTTY, PSK31 or Feld Hell. The radio must be in that mode." },
     { 676, 11, ST_NUM, 0, A, 1, 1, 99, 1, "A-CALL count", "", "", NULL, NULL,
       "Sends per press of 1-8. The stock stores 1-99." },
     { 677, 11, ST_NUM, 0, A, 1, 1, 60, 1, "A-CALL delay", "s", "", NULL, NULL,

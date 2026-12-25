@@ -152,6 +152,17 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await js("window.dispatchEvent(new Event('blur'))"); await until("document.getElementById('ptt').textContent === 'Hold to transmit'");
   check('leaving the window stops', (await text('#ptt')) === 'Hold to transmit', await text('#ptt'));
   await key('keyUp', ' ', 'Space', 32);
+  // app-small: the Receive panel, one control to a row with nothing over its name or value; the WSPR view, idle until a press
+  const lines = `(() => { const r = e => e.getBoundingClientRect(), rows = [...document.querySelectorAll('#rxctl .lab')].filter(e => !e.hidden);
+    const kids = l => [...l.children].map(r).sort((a, b) => a.left - b.left);
+    return rows.length >= 3 && rows.every((l, i) => (!i || r(l).top >= r(rows[i - 1]).bottom) && kids(l).every((k, j, all) => k.right <= innerWidth && (!j || k.left >= all[j - 1].right))
+      && kids(l)[0].left >= r(l).left + 60); })()`;
+  await js("location.hash = '#operate/receive'"); await until("!document.querySelector('.view[data-view=\"operate/receive\"]').hidden");
+  for (const w of [1280, 1024, 390]) { await metrics(w, w < 500); await until('innerWidth === ' + w); check('Receive panel at ' + w + ' px: one control to a row', await until(lines, 3000), await js("document.getElementById('rxctl').innerText")); }
+  await metrics(1100, false); await until('innerWidth === 1100');
+  await js("location.hash = '#digital/wspr'"); await until("!document.getElementById('wspr').hidden && document.getElementById('wspr').getClientRects().length");
+  check('WSPR view: shown, the beacon off, Start shut with why', (await js("document.getElementById('wspr-start').disabled")) && (await text('#wspr-run')) === 'Beacon off.' && (await text('#wspr-why')) !== '', await text('#wspr'));
+  await js("location.hash = '#operate/receive'"); await until("!document.querySelector('.view[data-view=\"operate/receive\"]').hidden");
   await scheme('dark'); await until("matchMedia('(prefers-color-scheme: dark)').matches"); await shot('control-dark.png');
   await metrics(390, true); await until("innerWidth === 390"); await wait(200); await shot('phone-dark.png');
   await scheme('light'); await until("matchMedia('(prefers-color-scheme: light)').matches"); await wait(200); await shot('phone-light.png');

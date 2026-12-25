@@ -432,7 +432,7 @@ static void test_fork(void)
         { ST_R_CW_BLOCK, "EEPROM_CW_DECODER_BLOCKSIZE", 8, 128, 1, 0, "" },
         { ST_R_RTC_CAL, "EEPROM_RTC_CALIB", -487, 488, 1, 0, "" },
         { ST_R_CAT_XLAT, "EEPROM_CAT_XLAT", 0, 1, 1, 0, "" },
-        { ST_R_ACL_MODE, "EEPROM_PMR171_ACL_MODE", 0, 2, 1, 0, "" },
+        { ST_R_ACL_MODE, "EEPROM_PMR171_ACL_MODE", 0, 3, 1, 0, "" },
         { ST_R_ACL_COUNT, "EEPROM_PMR171_ACL_COUNT", 1, 99, 1, 0, "" },
         { ST_R_ACL_DELAY, "EEPROM_PMR171_ACL_DELAY", 1, 60, 1, 0, "" },
     };

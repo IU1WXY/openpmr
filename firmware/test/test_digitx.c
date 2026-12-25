@@ -12,6 +12,7 @@ void AudioManagement_SetSidetoneForDemodMode(uint8_t dmod_mode, bool tune_mode);
 #include DGTX_TONE                 /* audio_management.c: AudioManagement_SetSidetoneForDemodMode and its two frequencies */
 
 #define LEN 48000
+#define START MOST                     /* the key-up's first samples too: no click, no old block */
 #define MOST (DWIN_L_PATH * 1.001)     /* what wattstab_level has for DIGI (test_pwrfloor_glue) */
 static float eI[LEN], eQ[LEN];
 static void keep(void) { memcpy(eI, I[1], sizeof eI); memcpy(eQ, Q[1], sizeof eQ); }
@@ -67,28 +68,34 @@ static void make(int k)
     }
 }
 
+/* what plain DIGI sends with the user's choice: the computer's sound for the microphone, else what was picked */
+static uint8_t in_digi(uint8_t from) { return from == TX_AUDIO_MIC ? TX_AUDIO_DIG : from; }
+
 /* the same bits as SSB on that side at the TX compressor's default, whatever the user's compressor or our own is set to,
  * and the voice's ceiling, from each source; never the EQ or our compressor. Both exciter paths */
 static void as_ssb(void)
 {
     static const uint8_t from[] = { TX_AUDIO_DIG, TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R };
     static const struct { int16_t comp; uint8_t ours; } set[] = { { -1, 0 }, { 0, 0 }, { 2, 0 }, { 7, 0 }, { 12, 0 }, { -1, 1 }, { 2, 10 } };
-    for (unsigned f = 0; f < 4; f++) for (int k = 0; k < (f ? 1 : SOUNDS); k++) for (int lsb = 0; lsb < 2; lsb++) for (int inv = 0; inv < 2; inv++) {
+    for (unsigned f = 0; f < 4; f++) for (int k = 0; k < (f > 1 ? 1 : SOUNDS); k++) for (int lsb = 0; lsb < 2; lsb++) for (int inv = 0; inv < 2; inv++) {
         make(k);
-        ts.tx_audio_source = from[f];
+        ts.tx_audio_source = in_digi(from[f]);
         invert_sb = inv;
         tx_voice_ceiling = TX_CEILING_SENDS;
         ssb(lsb);
         go(TX_AUDIO_COMPRESSION_DEFAULT, 0);
         const double top = peak(4800);
-        CHECK((f ? top > 0.01 : top > 0.95) && top <= MOST, "source %u, %s in %s: %.4f", from[f], sound_is[k], lsb ? "LSB" : "USB", top);
+        CHECK((f > 1 ? top > 0.01 : top > 0.95) && top <= MOST, "source %u, %s in %s: %.4f", from[f], sound_is[k], lsb ? "LSB" : "USB", top);
         keep();
+        ts.tx_audio_source = from[f];
         for (unsigned c = 0; c < sizeof set / sizeof *set; c++) {
             tx_voice_ceiling = c & 1 ? 0.3f : TX_CEILING_VOICE;
             digi(lsb);
             go(set[c].comp, set[c].ours);
             CHECK(same(), "source %u, %s, %s, path %d, compressor %d, ours %u: not as SSB's, most %.4f of %.4f", from[f], sound_is[k], lsb ? "DIGL" : "DIGU", inv, set[c].comp, set[c].ours, peak(4800), top);
             CHECK(voiced == 0, "source %u: %u passes of the EQ and our compressor in DIGI", from[f], voiced);
+            CHECK(peak(0) <= START, "source %u, %s: %.4f from the first sample on", from[f], sound_is[k], peak(0));
+            CHECK(ts.tx_audio_source == from[f], "the user's source was changed");
             CHECK(ts.tx_comp_level == set[c].comp && pmr171_tx_comp == set[c].ours, "the user's compressor was changed");
             if (inv) break;
         }
@@ -104,20 +111,50 @@ static void as_ssb(void)
     CHECK(voiced == 2u * LEN / IQ_BLOCK_SIZE, "voice in USB: %u passes of the EQ and our compressor", voiced);
 }
 
-/* the microphone never comes with the computer's sound, and the computer's never with the microphone's */
+/* the microphone never goes out in plain DIGI, whatever "TX audio from" says, from the first sample on, a voice over on it
+ * just before; it is back in the next voice over. The line inputs stay as picked, without the computer's sound */
 static void one_source(void)
 {
-    ts.tx_audio_source = TX_AUDIO_DIG;
-    tone(1000, 0);
-    digi(false);
-    go(2, 0);
-    CHECK(peak(0) == 0, "USB silent: %.4f of the microphone", peak(0));
-    ts.tx_audio_source = TX_AUDIO_MIC;
-    go(2, 0);
-    keep();
-    tone(1000, 1);
-    go(2, 0);
-    CHECK(same() && peak(4800) > 0.01, "the microphone's: the computer's sound is in it, or nothing is");
+    static const uint8_t from[] = { TX_AUDIO_DIG, TX_AUDIO_MIC };
+    static float vI[LEN], vQ[LEN];
+    for (int lsb = 0; lsb < 2; lsb++) for (int f = 0; f < 2; f++) {
+        ts.tx_audio_source = TX_AUDIO_MIC;
+        ts.tx_mic_gain_mult = 15;
+        tone(1000, 1);
+        ssb(lsb);
+        go(2, 0);
+        CHECK(peak(4800) > 0.01, "nothing of the microphone in SSB");
+        memcpy(vI, I[1], sizeof vI); memcpy(vQ, Q[1], sizeof vQ);
+        ts.tx_audio_source = from[f];
+        tone(1000, 0);
+        digi(lsb);
+        go(2, 0);
+        CHECK(peak(0) == 0, "source %u, the computer silent: %.4f of the microphone", from[f], peak(0));
+        ts.tx_mic_gain_mult = 99; ts.tx_mic_boost = 1;      /* and the mic's gain and boost are not on the computer's sound */
+        tone(1000, 0.1);
+        go(2, 0);
+        keep();
+        ts.tx_mic_gain_mult = 1; ts.tx_mic_boost = 0;
+        go(2, 0);
+        CHECK(same() && peak(4800) > 0.1, "source %u: the mic's gain or boost is on the computer's sound, or nothing goes out", from[f]);
+        ts.tx_audio_source = TX_AUDIO_MIC;
+        ts.tx_mic_gain_mult = 15;
+        ssb(lsb);
+        tone(1000, 1);
+        go(2, 0);
+        memcpy(eI, vI, sizeof eI); memcpy(eQ, vQ, sizeof eQ);
+        CHECK(same(), "the microphone isn't back as it was in SSB after DIGI");
+    }
+    for (uint8_t f = TX_AUDIO_LINEIN_L; f <= TX_AUDIO_LINEIN_R; f++) {
+        ts.tx_audio_source = f;
+        digi(false);
+        tone(1000, 0);
+        go(2, 0);
+        keep();
+        tone(1000, 1);
+        go(2, 0);
+        CHECK(same() && peak(4800) > 0.01, "line in %u: the computer's sound is in it, or nothing is", f);
+    }
 }
 
 /* an app's tone: the power set at full scale and down to -7 dB of it, never more, and in a straight line below */
@@ -133,6 +170,7 @@ static void levels(void)
             const double hi = peak(9600), lo = least(9600);
             if (verbose && !lsb) printf("%4.0f Hz at -%-2d dBFS: %.3f to %.3f\n", hz, db, lo, hi);
             CHECK(hi <= MOST, "%.0f Hz at -%d dBFS: %.4f, over the power set", hz, db, hi);
+            CHECK(peak(0) <= START, "%.0f Hz at -%d dBFS: %.4f from the first sample on", hz, db, peak(0));
             if (hz < 600 || hz > 2400) continue;
             if (db == 0) full = hi;
             CHECK(hi - lo < 0.01, "%.0f Hz at -%d dBFS: %.4f to %.4f, not steady", hz, db, lo, hi);

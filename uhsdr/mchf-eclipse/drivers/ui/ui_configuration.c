@@ -453,7 +453,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_VOX_THRESHOLD, &pmr171_vox_threshold, VOX_THRESHOLD_DEFAULT, 0, VOX_THRESHOLD_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_FT8, &pmr171_ft8_mode, FT8_MODE_DEFAULT, 0, FT8_MODE_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_FT8_WD, &pmr171_ft8_wd, FT8_WD_DEFAULT, FT8_WD_MIN, FT8_WD_MAX},
-    { ConfigEntry_UInt8, EEPROM_PMR171_ACL_MODE, &pmr171_acl_mode, 0, 0, 2},
+    { ConfigEntry_UInt8, EEPROM_PMR171_ACL_MODE, &pmr171_acl_mode, 0, 0, 3},
     { ConfigEntry_UInt8, EEPROM_PMR171_ACL_COUNT, &pmr171_acl_count, 1, 1, 99},
     { ConfigEntry_UInt8, EEPROM_PMR171_ACL_DELAY, &pmr171_acl_delay, 3, 1, 60},
     { ConfigEntry_UInt8, EEPROM_PMR171_ACL_ON + 0, &pmr171_acl_on[0], 1, 0, 1},

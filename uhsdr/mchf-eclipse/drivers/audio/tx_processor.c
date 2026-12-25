@@ -637,7 +637,7 @@ static void TxProcessor_IqFinalProcessing(float32_t scaling, bool swap, iq_buffe
  */
 static void TxProcessor_AudioBufferFill(audio_block_t a_block, AudioSample_t * const src, int16_t blockSize)
 {
-    const uint8_t tx_audio_source = ts.tx_audio_source;
+    const uint8_t tx_audio_source = TX_SOURCE_NOW;
 
 
     if(ts.tune)     // TUNE mode?  If so, generate tone so we can adjust TX IQ phase and gain
@@ -1324,7 +1324,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     // since we are in an interrupt, no one will change these anyway
     // shaved off a few bytes of code
     const uint8_t dmod_mode = ts.dmod_mode;
-    const uint8_t tx_audio_source = ts.tx_audio_source;
+    const uint8_t tx_audio_source = TX_SOURCE_NOW;    // digi-usb: never the microphone in plain DIGI
     const uint8_t tune = ts.tune;
     const int32_t iq_freq_mode = ts.iq_freq_mode;
     const bool digi = dmod_mode == DEMOD_DIGI && !ts.dvmode;    // plain DIGI: no codec of the radio's own

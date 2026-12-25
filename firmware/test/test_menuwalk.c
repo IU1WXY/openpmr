@@ -473,7 +473,7 @@ static void test_usb_line_gain_src(void)
 {
     static char cd[262144], gl[524288];
     if (read_src("../uhsdr/mchf-eclipse/drivers/audio/codec/codec.c", cd, sizeof cd))
-        CHECK(strstr(cd, "else if (ts.tx_audio_source != TX_AUDIO_DIG && ts.tx_audio_source != TX_AUDIO_DIGIQ)")
+        CHECK(strstr(cd, "else if (TX_SOURCE_NOW != TX_AUDIO_DIG && TX_SOURCE_NOW != TX_AUDIO_DIGIQ)")
               && strstr(cd, "!= TX_AUDIO_DIG ||") == NULL);
     if (read_src("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c", gl, sizeof gl)) {
         const char *t = strstr(gl, "\nvoid st_row_text("), *te = t ? strstr(t, "\n}\n") : NULL;

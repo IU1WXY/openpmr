@@ -868,6 +868,8 @@ void Pmr171PttPin_Look(void) { }
 void Pmr171Keys_Drop(void) { }
 void CwGen_DropKeys(void) { }
 void CatDriver_DropPtt(void) { }
+_Bool Pmr171Hell_Keyed(void) { return 0; }
+_Bool Pmr171Hell_ModeOk(void) { return pmr171_decoder == 4u && ts.dmod_mode == DEMOD_USB; }   /* the "acallhell" scene's */
 _Bool Pmr171Olivia_Keyed(void) { return 0; }   /* tune-arms-auto */
 int Pmr171Aprs_Holding(void) { return 0; }
 int Pmr171Keyer_Holding(void) { return 0; }   /* refusal-ends-tune: the tuner glue's auto_source_held */

@@ -18,6 +18,8 @@
 #include "fx.h"
 #include "js8.h"
 #include "olivia.h"
+#include "hell.h"
+#include "sbflip.h"
 #include "rsmp.h"
 #include "sstv.h"
 #include "audiofx.h"
@@ -298,6 +300,12 @@ uint32_t Pmr171Olivia_TxFill(float *out, uint32_t n);
 #undef T
 
 struct sstv_send { struct sstv_tx tx; };
+static struct hell_tx H;
+static volatile uint8_t hv_audio, hv_done;
+static volatile uint32_t pmr171_hell_fill_cyc;
+uint8_t Pmr171Hell_TxAudio(void);
+uint32_t Pmr171Hell_TxFill(float *out, uint32_t n);
+#include DSND_HELL                 /* pmr171_hell_glue.c */
 static struct sstv_send sv, *sv_t = &sv;
 enum { OPROTO_SSTV_IDLE, OPROTO_SSTV_ARMED, OPROTO_SSTV_SENDING };
 static volatile uint8_t t_state, t_keyed, t_done;
@@ -382,12 +390,21 @@ static void prepare(int s, bool lsb, uint32_t lead_ms)
     if (rc) { printf("FAIL: %s doesn't start\n", name[s]); exit(1); }
 }
 
-static void silent(void) { ov_audio = js_audio = tx_audio = t_keyed = t_state = 0; wv_audio = 0; }
-/* s, or for SENDERS a WSPR beacon at 1500 Hz, from its first sample */
+static void silent(void) { hv_audio = hv_done = 0; ov_audio = js_audio = tx_audio = t_keyed = t_state = 0; wv_audio = 0; }
+static const char hell_sent[] = "...CQ TEST DE TEST... ";    /* as pmr171_hell_glue.c sends it, dots and all: 8.4 s */
+static void hell_begin(bool lsb)
+{
+    silent();
+    if (!hell_tx_init(&H, 48000.0f, sbflip_hz(lsb, 1000.0f), 1.0f, 1.0f)) { printf("FAIL: Hell doesn't start\n"); exit(1); }
+    hell_tx_start(&H, hell_sent);
+    hv_audio = 2;
+}
+/* s, or for SENDERS a WSPR beacon at 1500 Hz, or after it Feld Hell, from its first sample */
 static const char *begin(int s, bool lsb)
 {
     silent();
     if (s < SENDERS) { prepare(s, lsb, 100); return name[s]; }
+    if (s > SENDERS) { hell_begin(lsb); return "Hell"; }
     wv_hz = 1500; wv_ph = 0; wv_n = 0; wv_audio = 2;
     return "WSPR";
 }
@@ -656,7 +673,7 @@ static void beacon(void)
 
 /* own-gain: every send of ours as it was at compressor 2, sample for sample, with the compressor OFF, 0 to 12, custom at its
  * hardest or its softest, and our own at 1, 5 and 10; the user's settings stay. The whole send with it OFF, 3 s with the
- * rest. And never more than it was at 2 to 10, by its peak and by its mean */
+ * rest. And never more than it was at 2 to 10, by its peak and by its mean (Hell was never sent before own-gain) */
 static double mean_of(int from, int to) { double p = 0; for (int i = from; i < to; i++) p += (double)I[0][i] * I[0][i] + (double)Q[0][i] * Q[0][i]; return sqrt(p / (to - from)); }
 static void alike(void)
 {
@@ -665,7 +682,7 @@ static void alike(void)
         { 8, 0, 0, 0 }, { 9, 0, 0, 0 }, { 10, 0, 0, 0 }, { 11, 0, 0, 0 }, { 12, 0, 0, 0 }, { TX_AUDIO_COMPRESSION_SV, 0, 25, 0 },
         { TX_AUDIO_COMPRESSION_SV, 0, 1, 20 }, { -1, 1, 0, 0 }, { 2, 5, 0, 0 }, { 12, 10, 0, 0 } };
     ts.tx_audio_source = TX_AUDIO_DIG;
-    for (int s = 0; s <= SENDERS; s++) for (int lsb = 0; lsb < 2; lsb++) {
+    for (int s = 0; s <= SENDERS + 1; s++) for (int lsb = 0; lsb < 2; lsb++) {
         ts.dmod_mode = lsb ? DEMOD_LSB : DEMOD_USB;
         const char *const what = begin(s, lsb);
         const int whole = s < SENDERS ? sent[s] : 6 * 48000, part = whole < 3 * 48000 ? whole : 3 * 48000;
@@ -698,7 +715,7 @@ static void alike(void)
             as_today = false;
             const double t = top_of(0, part), e = mean_of(0, part);
             if (verbose && !lsb && (comp < 0 || comp == 2 || comp == 10)) printf("%-15s before, compressor %-3d peak %.3f mean %.3f; now %.3f %.3f\n", what, comp, t, e, top, mean);
-            CHECK(comp < 2 || (top <= t * 1.0002 && mean <= e * 1.0002), "%s, compressor %d: peak %.4f was %.4f, mean %.4f was %.4f", what, comp, top, t, mean, e);
+            CHECK(s > SENDERS || comp < 2 || (top <= t * 1.0002 && mean <= e * 1.0002), "%s, compressor %d: peak %.4f was %.4f, mean %.4f was %.4f", what, comp, top, t, mean, e);
         }
     }
     silent();
@@ -715,7 +732,7 @@ static void carry(void)
     static const int16_t comps[] = { -1, 0, 2, 12 };
     uint32_t r = 1;
     ts.dmod_mode = DEMOD_USB;
-    for (int s = 0; s <= SENDERS; s++) for (unsigned c = 0; c < 5; c++) {
+    for (int s = 0; s <= SENDERS + 1; s++) for (unsigned c = 0; c < 5; c++) {
         const int16_t comp = c < 4 ? comps[c] : -1;
         const uint8_t ours = c < 4 ? 0 : 10;
         const char *what = "";
@@ -950,13 +967,108 @@ static void ceiling(void)
     CHECK(top > 1.3 && 10 * log10(wide / all) < -75, "speech in SSB is cut: peak %.3f, %.1f dB past 3.5 kHz", top, 10 * log10(wide / all));
 }
 
+/* hell-send: Feld Hell through the whole path: its level row, how wide it is, and the text read back by our decoder */
+static uint8_t hcol[512][HELL_ROWS];
+static uint32_t hcols;
+static void hell_col(void *u, uint32_t c, const uint8_t px[HELL_ROWS]) { (void)u; if (c < 512u) { memcpy(hcol[c], px, HELL_ROWS); hcols = c + 1u; } }
+static const char *hell_read(bool lsb)
+{
+    static struct sbflip fl;
+    static char got[32];
+    static float a[MAXN / 4];
+    struct hell_cfg c;
+    struct hell_rx r;
+    int n = 0;
+    for (int i = 0; i + 3 < len + TAIL; i += 4) a[n++] = (I[0][i] + I[0][i + 1] + I[0][i + 2] + I[0][i + 3]) / 4;   /* the receiver's 12 kHz */
+    if (lsb) { sbflip_init(&fl, 12000); sbflip_run(&fl, a, (uint32_t)n); }   /* as dec_flip gives it to the decoder */
+    hell_cfg_default(&c, 12000.0f);
+    hell_rx_init(&r, &c, NULL, 0, hell_col, NULL);
+    hcols = 0;
+    hell_rx_feed(&r, a, (size_t)n);
+    const uint8_t *const p = &hcol[0][0];
+    uint16_t g[HELL_COLS_PER_CHAR];
+    double most = -1e9;
+    int at = 0;
+    hell_glyph('.', g);
+    for (int sh = 0; sh < 40; sh++) {                  /* where the three dots begin: the eye's part */
+        double s = 0;
+        for (int i = 0; i < 3 * 98; i++) s += (g[i / 14 % 7] >> (i % 14) & 1 ? 1.0 : -1.0) * p[sh + i];
+        if (s > most) { most = s; at = sh; }
+    }
+    size_t k = 0;
+    for (; k < strlen(hell_sent) && at + (int)(k + 1) * 98 <= (int)hcols * HELL_ROWS; k++) {
+        double top = -1e9;
+        for (char ch = ' '; ch <= 'Z'; ch++) {
+            double s = 0;
+            if (ch > ' ' && strchr("\"#$%&;<>@", ch)) continue;    /* blank in the font */
+            hell_glyph(ch, g);
+            for (int i = 0; i < 98; i++) s += (g[i / 14] >> (i % 14) & 1 ? 1.0 : -1.0) * (p[at + (int)k * 98 + i] - 128.0);
+            if (s > top) { top = s; got[k] = ch; }
+        }
+    }
+    got[k] = 0;
+    return got;
+}
+/* the power 500 Hz and more from the tone against the whole, dB; near: what lies within 250 Hz, of 1 */
+static double hell_stray(int k, float hz, double *near)
+{
+    double all = 0, off = 0, in = 0;
+    memset(psd, 0, sizeof psd);
+    for (int i = 0; i + W < len; i += W / 2) { double a, o; window(k, i, 0, &a, &o); all += a; }
+    for (int b = 0; b <= W / 2; b++) { const double d = fabs(b * 48000.0 / W - hz); if (d > 500) off += psd[b]; if (d <= 250) in += psd[b]; }
+    *near = in / all;
+    return 10 * log10(off / all + 1e-20);
+}
+static const char *hell_out;        /* --hell FILE: what goes out in USB, 48 kHz, 16 bits, for the other programs */
+static void hell_row(void)
+{
+    static const float hz[2] = { 1000, 2000 };
+    ts.tx_audio_source = TX_AUDIO_DIG;
+    ts.tx_filter = 0;
+    len = (int)(sizeof hell_sent - 1) * 98 * 48000 / 245 + 480;
+    for (int lsb = 0; lsb < 2; lsb++) for (int16_t comp = -1; comp <= 12; comp++) {
+        ts.dmod_mode = lsb ? DEMOD_LSB : DEMOD_USB;
+        hell_begin(lsb);
+        key_up(comp, 0);
+        run(0, 0);
+        /* each mark's top: the most in every 20 ms that has one. The first 0.1 s apart, the ALC up from the last TX's */
+        double lo = 9, hi = 0, first = top_of(0, 4800);
+        for (int i = 4800; i < len; i += 960) { const double t = top_of(i, i + 960); hi = fmax(hi, t); if (t > 0.9) lo = fmin(lo, t); }
+        const dwin_level_t l = dwin_tones((uint16_t)hz[lsb], (uint16_t)hz[lsb]);
+        level_is(l, lo, hi, "Hell", hz[lsb], comp);
+        CHECK(first <= l.hi * 1.004 && hi > 1.037 * 0.98, "Hell, compressor %d: %.3f at the start, then %.3f", comp, first, hi);
+        CHECK(top_of(len + 2400, len + TAIL) < 1e-3, "Hell, compressor %d: %.4f after its end", comp, top_of(len + 2400, len + TAIL));
+        /* the width: the path adds none to the sender's own 2 ms edges, whatever the limiter does to them */
+        double in, own_in;
+        const double stray = hell_stray(0, hz[lsb], &in);
+        hell_begin(lsb);
+        memset(I[1], 0, sizeof I[1]); memset(Q[1], 0, sizeof Q[1]);
+        (void)Pmr171Hell_TxFill(I[1], (uint32_t)len);
+        const double own = hell_stray(1, hz[lsb], &own_in);
+        CHECK(in > 0.99 && stray < own + 0.5 && own < -38, "Hell, %s, compressor %d: %.4f of it within 250 Hz, %.1f dB past 500 Hz, its own %.1f", lsb ? "LSB" : "USB", comp, in, stray, own);
+        const char *const got = hell_read(lsb);
+        CHECK(!strncmp(got, hell_sent, sizeof hell_sent - 3), "Hell, %s, compressor %d: our decoder reads \"%s\"", lsb ? "LSB" : "USB", comp, got);
+        if (comp == 2) printf("Hell %s: marks %.3f to %.3f of CW's, mean %.3f, %.1f dB past 500 Hz (its own %.1f), read \"%s\"\n", lsb ? "LSB" : "USB", lo, hi, mean_of(0, len), stray, own, got);
+        if (hell_out && !lsb && comp == 2) {
+            FILE *f = fopen(hell_out, "wb");
+            for (int i = 0; f && i < len + TAIL; i++) { const int16_t v = (int16_t)lrintf(I[0][i] * 15000.0f); fwrite(&v, 2, 1, f); }
+            if (f) fclose(f);
+        }
+    }
+    silent();
+    ts.dmod_mode = DEMOD_USB;
+}
+
 int main(int argc, char **argv)
 {
     static const struct { int16_t comp; uint8_t ours; const char *what; } set[] = { { -1, 0, "OFF" }, { 2, 0, "2" }, { 12, 0, "12" }, { -1, 10, "ours 10" } };
     verbose = argc > 1 && !strcmp(argv[1], "-v");
+    hell_out = argc > 2 && !strcmp(argv[1], "--hell") ? argv[2] : NULL;
     for (int i = 0; i < W; i++) hann[i] = 0.5 - 0.5 * cos(2 * M_PI * i / W);
     for (int i = 0; i < W / 2; i++) { cw[i] = cos(2 * M_PI * i / W); sw[i] = -sin(2 * M_PI * i / W); }
     TxProcessor_Init();
+    hell_row();
+    if (hell_out) { printf("hell row: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (verbose) printf("%-15s %-8s %-4s %7s %7s %7s %13s %6s %7s %7s %8s\n", "", "comp", "", "rms dB", "top", "ends", "ALC", "Hz", "stray", "ends", "after");
     for (int s = 0; s < SENDERS; s++)
         for (unsigned c = 0; c < sizeof set / sizeof *set; c++)
