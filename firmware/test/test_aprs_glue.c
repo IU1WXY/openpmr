@@ -102,7 +102,9 @@ static struct hdlc_rx H;
 static uint8_t heard[OPROTO_PACKET_MAX];
 static size_t heard_n;
 static void got(void *ctx, const uint8_t *f, size_t n) { (void)ctx; memcpy(heard, f, n); heard_n = n; }
+#ifndef PMR171_RX_ONLY
 static int mic_left;           /* the mic's samples left in a block of the packet's */
+#endif
 static void pass(int ms)
 {
     for (int k = 0; k < ms; k += 10) {
