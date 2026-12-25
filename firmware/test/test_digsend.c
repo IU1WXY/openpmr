@@ -1064,10 +1064,14 @@ int main(int argc, char **argv)
     static const struct { int16_t comp; uint8_t ours; const char *what; } set[] = { { -1, 0, "OFF" }, { 2, 0, "2" }, { 12, 0, "12" }, { -1, 10, "ours 10" } };
     verbose = argc > 1 && !strcmp(argv[1], "-v");
     hell_out = argc > 2 && !strcmp(argv[1], "--hell") ? argv[2] : NULL;
+    /* --part 1 to 4: every other sender, the others, and in two halves all that comes after them, side by side
+     * (firmware/Makefile); together they are the whole test, which is what it runs with no part */
+    const int part = argc > 2 && !strcmp(argv[1], "--part") ? argv[2][0] - '0' : 0;
+    if (part < 0 || part > 4) { printf("digsend: no part %s\n", argv[2]); return 2; }
     for (int i = 0; i < W; i++) hann[i] = 0.5 - 0.5 * cos(2 * M_PI * i / W);
     for (int i = 0; i < W / 2; i++) { cw[i] = cos(2 * M_PI * i / W); sw[i] = -sin(2 * M_PI * i / W); }
     TxProcessor_Init();
-    hell_row();
+    if (part == 0 || part == 3) hell_row();
     if (hell_out) { printf("hell row: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (verbose) printf("%-15s %-8s %-4s %7s %7s %7s %13s %6s %7s %7s %8s\n", "", "comp", "", "rms dB", "top", "ends", "ALC", "Hz", "stray", "ends", "after");
     for (int s = 0; s < SENDERS; s++)
@@ -1075,6 +1079,8 @@ int main(int argc, char **argv)
             for (int lsb = 0; lsb < 2; lsb++) {
                 if (lsb && c != 1) continue;
                 if (c == 3 && s != FT8 && s != OLIVIA) continue;   /* our own compressor: the ALC as at OFF */
+                const int mine = part == 0 || part == s % 2 + 1;
+                if (!mine && (part < 3 || c != 0)) continue;       /* parts 3 and 4 need each send's length, sent[] */
                 struct seen r[2];
                 ts.dmod_mode = lsb ? DEMOD_LSB : DEMOD_USB;
                 ts.tx_audio_source = TX_AUDIO_DIG;
@@ -1083,6 +1089,7 @@ int main(int argc, char **argv)
                 len = 0;
                 for (uint32_t got; len < MAXN - TAIL - 32 && (got = engine(s, src + len, 32)) != 0; ) len += (int)got;
                 sent[s] = len;
+                if (!mine) continue;
                 voiced = 0;
                 tx_voice_ceiling = TX_CEILING_SENDS;   /* the computer's audio under the sends' own ceiling */
                 for (int k = 0; k < 2; k++) {
@@ -1116,18 +1123,23 @@ int main(int argc, char **argv)
                 CHECK(voiced == 0, AT "the voice EQ or compressor ran", ATV);
                 CHECK(r[0].tail < 1e-3, AT "%.1e after the send's end", ATV, r[0].tail);
             }
+    if (part == 1 || part == 2) goto end;
     tx_voice_ceiling = TX_CEILING_VOICE;
-    ends();
-    sources();
-    others();
-    tunes();
-    beacon();
+    if (part != 4) {
+        ends();
+        sources();
+        others();
+        tunes();
+        beacon();
+    }
+    if (part == 3) goto end;
     alike();
     carry();
     guard_levels();
     usb_iq();
     tx_voice_ceiling = TX_PEAK_MAX;    /* the last cut alone (test_voicelim: the limiter before it) */
     ceiling();
-    printf("digsend: %d checks, %d failed\n", checks, fails);
+end:
+    printf("digsend%s%s: %d checks, %d failed\n", part ? " part " : "", part ? argv[2] : "", checks, fails);
     return fails != 0;
 }

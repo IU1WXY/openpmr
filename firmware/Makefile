@@ -2107,9 +2107,11 @@ DSND_T   = $(if $(wildcard $(DSND_TX)),build/test_digsend)
 DSND_CUT = ceil levels taps dds comp usb txp ft8 js8 sstv olv hell
 DSND_LIB = $(ARN) sbflip/sbflip.c $(HELL) $(FX) $(FTL_OBJ) $(JS8) $(JS8_TAB) $(OLV) $(RSM) sstv/sstv.c
 test: run-digsend
-.PHONY: run-digsend
-run-digsend: $(DSND_T)
-	$(if $(DSND_T),timeout 300 ./build/test_digsend,@echo "digsend: skipped, no $(DSND_TX)")
+.PHONY: run-digsend run-digsend-1 run-digsend-2 run-digsend-3 run-digsend-4
+# four parts side by side: whole it takes 95 s of processor, and over 300 on a machine busy with other work
+run-digsend: run-digsend-1 run-digsend-2 run-digsend-3 run-digsend-4
+run-digsend-1 run-digsend-2 run-digsend-3 run-digsend-4: run-digsend-%: $(DSND_T)
+	$(if $(DSND_T),timeout 300 ./build/test_digsend --part $*,@echo "digsend: skipped, no $(DSND_TX)")
 build/test_digsend: test/test_digsend.c wattset/drivewin.c wattset/drivewin.h $(EEC) test/glue_cut.awk build/audio_bits.h $(DSND_SRC) $(DSND_LIB) $(FX_H) js8/js8.h olivia/olivia.h sstv/sstv.h rsmp/rsmp.h | build
 	@! grep -nE '^[^/]*}[[:space:]]*(AudioSample_t|IqSample_t);' test/*.c test/*_stub/*.h || { echo "digsend: a test makes its own sample type; include build/audio_bits.h"; exit 1; }
 	grep -hE '^#define[[:space:]]+(ALC_|SSB_|AM_|FM_ALC|FREEDV_GAIN|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_|LINE_IN_GAIN_RESCALE|MIC_GAIN_RESCALE|TX_POWER_FACTOR_MAX_INTERNAL|TX_SOURCE_NOW)' $(DSND_D)/audio/audio_driver.h $(DSND_D)/../hardware/uhsdr_board.h > build/dsnd_levels.c
