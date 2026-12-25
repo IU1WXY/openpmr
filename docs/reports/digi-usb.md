@@ -34,9 +34,8 @@ Broken copies, in a tree made for them, the copy itself passing; each caught by 
 the setting everywhere (6 failed in digisrc, 9 in vox_glue, 40 in digitx); FreeDV, RTTY and PSK31 taken too (10, 5); line in taken too (4, 13); the processor on the setting (40); the mic's gain on the computer's sound (40); the mic's bias (4), the mic gain while keyed (4), line gain (4) and mute times (2) by the setting; the USB buffer (2) and VOX (4) by the setting; no note (9), the note after every over (3) and after TUNE (9).
 One copy changes nothing and passed: `Codec_SwitchTxRxMode` picking the mic's path by the setting, since the function it calls asks again.
 
-## Open
-1. The app's restore asks for a tick of its own when "TX audio from" goes to USB with VOX on (`web/settings.js`, `STARTS_TX`). From line in to mic with VOX on now lets the computer's sound key plain DIGI, and has no such tick. Not changed: outside this job.
-2. The settings row's help still says "Where transmit audio comes from, but in CW."; the manual has the DIGI rule.
+## The review's four Lows, mended
+The review (25 Dec) found nothing above Low. The note no longer covers VOX's own "VOX locked", and isn't shown when VOX keyed the over; both cases are in `test_vox_glue`, and each fails with its mend undone. VOX's help names DIGI on mic. The app's restore asks for a tick of its own when "TX audio from" goes from line in to mic with VOX on.
 
 ## Next
 The two images (`fwrx digi-usb`), then the review. On a radio: "TX audio from" on mic, DIG-U, a tone from the computer at a low step, the microphone tapped; then PTT with no program playing, for the note.

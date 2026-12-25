@@ -118,17 +118,19 @@ static void lock_note(const struct vox_in *in, bool pc_source)
 }
 
 /* digi-usb: plain DIGI sends the computer's sound, never the microphone. An over there with no packet from the computer
- * (none attached, or no program playing) sent silence: told after it, as the message line waits for receive. */
+ * (none attached, or no program playing) sent silence: told after it, as the message line waits for receive. Never when
+ * VOX keyed it, since it heard a sound, nor over VOX's own note. */
 static void digi_note(uint32_t ms, uint32_t packets)
 {
-    static bool over;
+    static bool over, by_vox;
     static uint32_t from_ms, from_packets;
     const bool on = ts.txrx_mode == TRX_MODE_TX && !ts.tune && ts.dmod_mode == DEMOD_DIGI && !ts.dvmode
                     && TX_SOURCE_NOW == TX_AUDIO_DIG;
     if (on && !over) {
         from_ms = ms;
         from_packets = packets;
-    } else if (over && ts.txrx_mode != TRX_MODE_TX && packets == from_packets && ms - from_ms >= 300u) {
+        by_vox = vox.keyed != 0;
+    } else if (over && !by_vox && note == NULL && ts.txrx_mode != TRX_MODE_TX && packets == from_packets && ms - from_ms >= 300u) {
         note = "DIGI sends the PC's sound\nNo sound came over USB";
     }
     over = on;

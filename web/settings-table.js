@@ -85,7 +85,7 @@
     [17036,53251,2,1,"TX EQ 500 Hz",-20,20,1,1," dB","",null,"A peak at 500 Hz in the transmit EQ: body.",0],
     [17037,53251,2,1,"TX EQ 1 kHz",-20,20,1,1," dB","",null,"A peak at 1 kHz in the transmit EQ.",0],
     [17038,53251,2,1,"TX EQ 2 kHz",-20,20,1,1," dB","",null,"A peak at 2 kHz in the transmit EQ: presence.",0],
-    [16890,53251,3,1,"VOX",0,1,1,1,"","",["off","on"],"Keys TX on USB TX audio, not in CW, RTTY or PSK. Waits for 3 s of quiet. Locked: off, then on.",0],
+    [16890,53251,3,1,"VOX",0,1,1,1,"","",["off","on"],"Keys TX on USB TX audio, and in DIGI on mic. Not in CW, RTTY, PSK. 3 s of quiet first. Locked: off, then on.",0],
     [16891,53251,2,1,"VOX level",0,100,1,1," %","off",null,"The USB audio level that keys VOX, % of full scale. It drops 0.5 s after.",0],
     [16400,53251,1,3,"Mic type",0,1,1,1,"","",["electret","dynamic"],"Electret is recommended. Dynamic adds 14 dB: with an electret mic it distorts badly.",0],
     [16747,53251,1,3,"TX audio filter",0,3,1,1,"","",["standard","soprano","tenor","bass"],"The filter on SSB and AM TX audio. Stored 0 by default, which uses the soprano filter.",0],

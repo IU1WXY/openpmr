@@ -408,6 +408,18 @@ static void t_digi(void)
     CHECK(asked() == 0 && Pmr171Vox_Locked() && notes == 1, "into DIGI with the computer playing: never keys, told once (%d)", notes);
     quiet(); loud(20);
     CHECK(asked() == 1 && on_air(), "3 s of quiet, then sound: keys");
+    /* a short sound keys it and the stream ends with it: a sound did come */
+    m_keyed = m_vox = 0; boot(); quiet(); notes = 0; amp = 32000;
+    for (int k = 0; k < 20 && ts.txrx_mode == TRX_MODE_RX; k++) loop(1, 10);
+    CHECK(asked() == 1 && on_air(), "a short sound: keys");
+    loop(300, 0);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && notes == 0, "VOX heard a sound: no word that none came (%d, %s)", notes, last_note);
+    /* a program keys by CAT with VOX on, sends no sound and unkeys: that locks VOX, and VOX's own note stays */
+    m_keyed = m_vox = 0; boot(); quiet(); notes = 0; tx(); loop(100, 0);
+    Pmr171Vox_TxOffCmd(); rx(); now += 10; Pmr171Vox_Tick();
+    const char *const say = Pmr171Vox_Note();
+    CHECK(Pmr171Vox_Locked() && say && !strcmp(say, "VOX locked\nSet VOX off, then on"), "a silent over by CAT, VOX on: %s", say ? say : "nothing");
+    off_on();
     quiet(); ts.dmod_mode = DEMOD_USB; loud(200);
     CHECK(asked() == 0, "out of DIGI: the mic again, no VOX");
     quiet(); ts.tx_audio_source = TX_AUDIO_DIG; quiet();

@@ -532,6 +532,8 @@ test('TX audio from USB, with VOX on or coming on in the same file: the computer
   }
   assert.deepEqual(auto(3, 1, [src(0)]), [true, false], 'away from USB');
   assert.deepEqual(auto(0, 1, [src(2)]), [true, false], 'a line input: VOX doesn\'t hear it');
+  for (const line of [1, 2]) assert.deepEqual(auto(line, 1, [src(0)]), [true, true], 'line in to mic: plain DIGI sends the computer\'s sound on mic');
+  assert.deepEqual(auto(1, 0, [src(0)]), [true, false], 'VOX off');
 });
 
 test('every row of the table that speaks of sending or keying is sorted: by itself, or not', () => {
