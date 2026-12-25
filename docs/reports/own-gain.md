@@ -43,10 +43,20 @@ TUNE in USB and LSB: 1.038 to 1.040 at every setting. It was 1.037 with the comp
 ## Pages
 Manual (Transmitting) and changelog changed. Known issues said nothing else than now: its number 35, sends with almost no power, is about test.14 and before.
 
-## For the owner: should the compressor act on an app's audio in the digital modes?
-Today it does. A program's sound over USB gets the setting's gain in USB, LSB and plain DIGI: at -6 dBFS it goes out at full level at 2, and at about half the drive with the compressor OFF, or our own on. At 12 the gain is 13, so anything over about -23 dBFS goes out at full level, and hum or noise from the computer comes up with it. A tune by the program's level slider works only under that limit. How Bluetooth audio goes was not traced.
+## Found, not mended: plain DIGI sends nothing
+In plain DIGI (DIGI with no codec) an app's audio over USB, and TUNE, come out of `tx_processor.c` as silence: `TxProcessor_Run` has no branch for that mode, and `ts.dvmode` is off there. Run through the audio path on a computer: 0.000 at every compressor setting, where USB gives the app's tone 1.037. `sb-digi.md` had seen the missing branch and not traced it. USB I/Q as the source has its own branch. Not checked on a radio. The guard and the manual's 17 and 12 m line count plain DIGI as a steady carrier. The brief leaves plain DIGI as it is, so it needs a job of its own.
 
-Recommended: yes to the fixed default in plain DIGI, where the sound is known to be data, and leave USB and LSB as they are, since the radio can't tell a voice from data there. Then a setting made for voice can't change a digital program's power in DIGI. If nothing is said, it stays as it is.
+## For the owner: should the compressor act on an app's audio in the digital modes?
+Today it does, in USB and LSB: at -6 dBFS a program's sound goes out at full level at 2, and at about half the drive with the compressor OFF, or our own on. At 12 the gain is 13, so by the sums anything over about -23 dBFS goes out at full level, and hum from the computer comes up with it. How Bluetooth audio goes was not traced.
+
+Recommended: leave USB and LSB as they are, since the radio can't tell a voice from data there, and give plain DIGI the fixed default when its transmit is mended, since its sound is always data. If nothing is said, it stays as it is.
+
+## Tests
+On ff1198cdd (80da50a58 and later change pages only), 0 failed in each: ambench 1400 checks, cplload_glue 5558, cwkeep 162208, digsend 4263, drivewin 2853550, fdv700 419, fdvair 56, fdvtail 8953, fmdev 3428, pwrcap_glue 1000165, pwrfloor_glue 1729699, pwrwords 53, send_glue 4003, with `--wspr` 3062376, send_glue_fdv 4020, send_glue_rx 1010, setstate_glue, txpeak 540, voicelim 1201, wattset, wattstab_bad 62239. ARM syntax check since 2a8d9fd59, plain, dev and rx: 4 files each, 0 with errors. `test_digsend` takes about 75 s on a busy computer; it was 33.
+
+Broken copies, each in a scratch copy, each caught by a test that ran and failed (exit 1); the copy itself passes:
+- by `test_digsend`: the gain by the setting (1028 failed), the decay by the setting (543), a gain of 4 (585), TUNE by the setting (46), the user's gain changed (396), the ALC kept from the last key-up (952), the look-ahead kept (644), no ceiling on a send (809), only a beacon told of (885), the level told too low (378);
+- by `test_pwrfloor_glue`: the guard by the compressor (2973), the level told too low (3961).
 
 ## Next
-Broken copies running; the build queued after them.
+The two images, queued (`fwrx own-gain`). Then the review, and a job for plain DIGI's transmit.
