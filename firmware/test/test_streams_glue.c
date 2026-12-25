@@ -51,7 +51,7 @@ static struct { float dbm; } sm;
 static struct { float fwd_pwr, rev_pwr, vswr; } swrm;
 static struct { uint16_t voltage; } pwmt = { 1380u };
 static struct { uint32_t tune_new; } df;
-static struct { uint8_t magnify; } sd;
+static struct { uint8_t magnify; uint16_t spec_len; } sd;
 static struct { uint32_t ODR; } gpio_hf, gpio_vu;
 #define PMR171_FULL_TX_HF_PORT (&gpio_hf)
 #define PMR171_FULL_TX_VU_PORT (&gpio_vu)
@@ -75,7 +75,14 @@ static bool Pmr171Meters_PaTempC(int16_t *c) { (void)c; return false; }
 static int gps_sent;
 static void send_gps(void) { gps_sent++; }
 static uint8_t spec_src[OPROTO_SRC_POINTS], spec_out[OPROTO_SRC_POINTS];
-static uint16_t Pmr171Spectrum_Read(uint8_t *p, uint16_t n) { (void)p; (void)n; return 0; }
+/* a carrier on the receive point, where the radio's bins have it: UiSpectrum_Pmr171Bins puts the FFT's 0 Hz on display
+ * bin n / 2 - 1 of n, and point k takes bin k * n / 512 */
+static uint16_t Pmr171Spectrum_Read(uint8_t *p, uint16_t n)
+{
+    for (uint32_t k = 0; k < n; k++) p[k] = k * sd.spec_len / n == sd.spec_len / 2u - 1u ? 200u : 10u;
+    return sd.spec_len ? n : 0;
+}
+static struct { uint32_t centre, span, n; int first, last; } spec;   /* the last SPECTRUM sent, and its loudest points */
 static void UiSpectrum_Pmr171Scale(int16_t *f, uint8_t *s) { *f = 0; *s = 0; }
 
 /* ---- the send: each frame into its port's ring, counted by port and type ---- */
@@ -100,6 +107,11 @@ static int t_link_send(struct oproto_link *l, const struct oproto_msg *m, int se
     type_before = last_type; last_type = m->type;
     if (m->type == OP_SUBSCRIBED) last_sub_rate = m->u.sub.rate;
     if (m->type == OP_ERROR) last_err = m->u.error.code;
+    if (m->type == OP_SPECTRUM) {
+        spec.centre = m->u.spectrum.centre_hz; spec.span = m->u.spectrum.span_hz; spec.n = m->u.spectrum.count; spec.first = -1;
+        for (uint32_t i = 0; i < spec.n; i++)
+            if (m->u.spectrum.points[i] == 200u) { if (spec.first < 0) spec.first = (int)i; spec.last = (int)i; }
+    }
     if (m->type == OP_STATE) last_state_rx = m->u.state.rx_hz;
     return 0;
 }
@@ -310,8 +322,34 @@ static void test_audio_msgs(void)
     CHECK(!rxa.on && last_sub_rate == 0, "the cable's stop ends it");
 }
 
+/* SPECTRUM's centre is its points' middle: a carrier on the receive point reads there, at every zoom, FFT length and
+ * number of points, within the half point a thinned spectrum can't tell apart */
+static void test_spectrum_centre(void)
+{
+    static const uint16_t points[] = { 512, 320, 256, 100, 64, 32 }, bins[] = { 512, 256 };
+    uint32_t now = 5000;
+    for (int b = 0; b < 2; b++)
+        for (uint8_t z = 0; z <= 5; z++)
+            for (unsigned i = 0; i < sizeof points / sizeof *points; i++) {
+                reset();
+                ts.txrx_mode = TRX_MODE_RX;
+                df.tune_new = 14074000u; sd.magnify = z; sd.spec_len = bins[b];
+                ports[0].sub[OPS_SPECTRUM].rate = 10; ports[0].sub[OPS_SPECTRUM].points = points[i];
+                const int was = sent[0][OP_SPECTRUM];
+                for (uint32_t end = now + 300; now < end; now += 10) { pass(now); CDC_Tx_PtrOut = CDC_Tx_PtrIn; }
+                CHECK(sent[0][OP_SPECTRUM] > was && spec.first >= 0 && spec.n == points[i] && spec.span == 48000u >> z, "SPECTRUM goes out");
+                const double pt = (double)spec.span / spec.n, bin = (double)spec.span / bins[b];
+                const double at = spec.centre - spec.span / 2.0 + (spec.first + spec.last + 1) / 2.0 * pt - 14074000.0;
+                const double most = 0.51 + (512 % points[i] ? pt / 2.0 : pt > bin ? (pt - bin) / 2.0 : 0.0);   /* centre_hz is whole Hz */
+                CHECK(at < most && at > -most, "a carrier on the receive point reads there");
+                if (points[i] == 512) printf("spectrum, %u bins, span %u: the carrier reads %+.2f Hz off\n", bins[b], (unsigned)spec.span, at);
+            }
+    sd.spec_len = 0; ports[0].sub[OPS_SPECTRUM].rate = 0;
+}
+
 int main(void)
 {
+    test_spectrum_centre();
     test_rxaudio();
     test_audio_msgs();
     test_full_ring();
