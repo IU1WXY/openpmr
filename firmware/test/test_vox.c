@@ -12,7 +12,7 @@ struct radio { struct vox v; struct vox_in in; int refuse, keys, unkeys; };
 static void reset(struct radio *r)
 {
     vox_init(&r->v);
-    r->in = (struct vox_in){ 1, 20, 1, 1, 0, 0, 0, 0, 0, 0xFFFFFF00u, 0, 0 };   /* the clock wraps early on */
+    r->in = (struct vox_in){ 1, 20, 1, 1, 0, 0, 0, 0, 0, 0xFFFFFF00u, 0, 0, 0 };   /* the clock wraps early on */
     r->refuse = 0; r->keys = 0; r->unkeys = 0;
 }
 
@@ -633,8 +633,39 @@ static void levels(void)
     }
 }
 
+/* freedv-tail: VOX's release leaves TX up for FreeDV's last words, longer than VOX_TAIL: they lock nothing, and sound that
+ * came back in them keys the next over. TX of another path as long does lock */
+static enum vox_act step10(struct vox *v, struct vox_in *in, int loud)
+{
+    uint8_t lv[10];
+    memset(lv, loud ? 100 : 0, sizeof lv);
+    in->ms += 10;
+    return vox_tick(v, in, 10, lv);
+}
+static void test_last_words(void)
+{
+    for (int ending = 1; ending >= 0; ending--) {
+        struct radio r;
+        int n = 0;
+        reset(&r);
+        while (n < 100 && step10(&r.v, &r.in, 1) != VOX_KEY) n++;
+        CHECK(n < 100, "VOX doesn't key");
+        r.in.tx_on = 1;
+        for (int i = 0; i < 50; i++) (void)step10(&r.v, &r.in, 1);
+        for (n = 0; n < 100 && step10(&r.v, &r.in, 0) != VOX_UNKEY; n++) ;
+        CHECK(n < 100 && vox_locked(&r.v) == VOX_OPEN, "VOX doesn't let go");
+        r.in.ending = ending != 0;
+        for (int i = 0; i < 49; i++) CHECK(step10(&r.v, &r.in, 1) == VOX_NONE, "VOX acts in the last words");
+        r.in.ending = 0; r.in.tx_on = 0;
+        int keyed = 0;
+        for (int i = 0; i < 20 && !keyed; i++) keyed = step10(&r.v, &r.in, 1) == VOX_KEY;
+        CHECK(keyed == ending, "TX up for 490 ms after VOX let go, ending %d: keyed again %d", ending, keyed);
+    }
+}
+
 int main(void)
 {
+    test_last_words();
     struct radio r;
     const int16_t pcm[4] = { 100, -32768, 16384, 0 };
     CHECK(vox_peak_level(pcm, 4) == 100, "peak level %u", vox_peak_level(pcm, 4));

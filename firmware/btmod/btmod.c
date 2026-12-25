@@ -404,7 +404,9 @@ static void mic_frame(bt_t *b, uint8_t v, uint32_t now)
 #endif
     } else if (v == 1) {
         b->need_rel = 0;       /* a mic release frame, never a release found inside other data */
+        b->let_go = 1;
         unkey(b);
+        b->let_go = 0;
     }
 }
 

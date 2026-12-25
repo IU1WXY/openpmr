@@ -161,7 +161,9 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, uint32_t packets, 
     if (!in->usb_up || now_sent)
         v->locked = VOX_LOCK_START;
     if (in->tx_on) {               /* another path's TX, but for VOX's own unkey still under way */
-        if (v->tail > dt) {
+        if (in->ending) {
+            ;                      /* as long as those take, not VOX_TAIL */
+        } else if (v->tail > dt) {
             v->tail -= dt;
         } else {
             v->tail = 0;

@@ -9,6 +9,8 @@
 #include "test_digsend.c"
 #undef main
 #include "freedv_api.h"
+enum { FDV_TAIL_OFF, FDV_TAIL_CODE, FDV_TAIL_SEND, FDV_TAIL_SENT };   /* freedv_uhsdr.h (freedv-tail) */
+#define FDV_TAIL_REST 8
 #include "pmr171_fdv_cb.h"
 #undef I                          /* complex.h's, by way of the codec */
 

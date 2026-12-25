@@ -48,6 +48,12 @@ typedef struct CatDriver
 CatDriver                  cat_driver;
 
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+void Pmr171Cat_Ft817Released(void); // pmr171_cat_glue.c
+#define CAT_PTT_RELEASED() Pmr171Cat_Ft817Released() // after CatDriver_CatEnableTX(false) for a PTT let go
+#else
+#define CAT_PTT_RELEASED() ((void)0)
+#endif
 static void CatDriver_CatEnableTX(bool enable)
 {
     if (enable)
@@ -825,6 +831,7 @@ static void CatDriver_HandleCommands()
             resp[0] = cat_driver.cat_ptt_active?0x00:0xF0; /* 0xF0 if PTT was already off */
             bc = 1;
             CatDriver_CatEnableTX(false);
+            CAT_PTT_RELEASED();
             break;
         case FT817_A7: /* A7 */
             resp[0]=0xA7;
@@ -994,6 +1001,7 @@ void CatDriver_HandleProtocol()
             if (CatDriver_CatPttActive() == true)
             {
                 CatDriver_CatEnableTX(false);
+                CAT_PTT_RELEASED(); // RTS let go; with the cable pulled cat_link_gone ends TX at once
             }
             else
             {

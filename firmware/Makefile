@@ -536,7 +536,7 @@ run-cwkeep: $(CWK_T)
 	$(if $(CWK_T),timeout 120 ./build/test_cwkeep,@echo "cwkeep: skipped, no $(RM_SRC)")
 build/test_cwkeep: test/test_cwkeep.c $(RM_SRC) $(CWK_D)/audio/cw/cw_gen.c $(CWK_D)/audio/cw/cw_gen.h $(CWK_D)/audio/audio_driver.c $(CWK_D)/audio/tx_processor.c $(CWK_D)/pmr171/pmr171_pttpin_glue.c $(CWK_D)/pmr171/pmr171_txprotect_glue.c pttpin/pttpin.c txrefuse/txrefuse.c | build
 	mkdir -p build/cwkeep && for h in $(CWK_H); do : > build/cwkeep/$$h; done && cp $(CWK_D)/audio/cw/cw_gen.c $(CWK_D)/audio/cw/cw_gen.h build/cwkeep/
-	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static bool tx_refused;/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_TxOn|Request_TxOnLine|Request_TxOnCat|Request_TxOnPaddle|Request_TxOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/cwkeep/rm.c
+	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static (bool tx_refused|volatile uint32_t tx_offs);/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_TxOn|Request_TxOnLine|Request_TxOnCat|Request_TxOnPaddle|Request_TxOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/cwkeep/rm.c
 	awk '/^static pttpin_panel_t panel/{p=1} p{print} /^void Pmr171PttPin_Exti/{q=1} q&&/^}/{exit}' $(CWK_D)/pmr171/pmr171_pttpin_glue.c > build/cwkeep/pin.c
 	@test "$$(grep -c 'CwGen_KeysKept' build/cwkeep/rm.c)" = 2 && test "$$(grep -c 'CwGen_KeyAsked' build/cwkeep/pin.c)" = 1 || { echo "cwkeep: the key-up's text not found"; exit 1; }
 	@test "$$(grep -A2 'if (txrx_mode_final == TRX_MODE_RX)' $(RM_SRC) | grep -c 'CwGen_TxEnds();')" = 1 || { echo "cwkeep: the switch to receive no longer tells the keyer"; exit 1; }
@@ -601,7 +601,7 @@ run-unknown-board: $(UNKB_T)
 	$(if $(UNKB_T),timeout 60 ./build/test_unknown_board,@echo "unknown board: skipped, no $(RM_SRC)")
 build/test_unknown_board: test/test_unknown_board.c test/unkboard_policy.c test/unkboard_forced.c test/unkboard.h test/test_txrxswitch.c $(wildcard test/txpglue_stub/*.h) $(RM_SRC) $(TXPG_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c rfpath/bandfollow.h FORCE_UNKB | build
 	awk '/^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/unkboard_rm.c
-	awk '/^static bool tx_refused;/{print} /^(void|bool) RadioManagement_(Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOnVox|TxOnKeyboard)|Tune)\([^;]*$$/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=7}' $(RM_SRC) > build/unkboard_ask.c
+	awk '/^static (bool tx_refused|volatile uint32_t tx_offs);/{print} /^(void|bool) RadioManagement_(Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOnVox|TxOnKeyboard)|Tune)\([^;]*$$/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=7}' $(RM_SRC) > build/unkboard_ask.c
 	@test "$$(grep -rhoE --include=*.c 'SwitchTxRx\(TRX_MODE_TX' $(UNKB_F)/drivers $(UNKB_F)/src $(UNKB_F)/hardware | wc -l) $$(grep -cE 'SwitchTxRx\(TRX_MODE_TX' $(RM_SRC))" = "2 2" || { echo "unknown board: a new caller switches to TX: add it to the test"; exit 1; }
 	@test "$$(grep -rhoE --include=*.c --include=*.h 'ts\.ptt_req *= *(true|1)' $(UNKB_F)/drivers $(UNKB_F)/src $(UNKB_F)/hardware | wc -l) $$(grep -cE 'ts\.ptt_req *= *(true|1)' $(RM_SRC))" = "2 2" || { echo "unknown board: a new writer of the PTT request: add it to the test"; exit 1; }
 	grep -rnoE --include=*.c 'RadioManagement_Request_TxOn[A-Za-z]*' $(UNKB_F)/drivers $(UNKB_F)/src | grep -v '/radio_management\.c:' | sed -E 's|^.*/([^/:]+):[0-9]+:(.*)$$|SRC("\1", \2)|' | sort -u > build/unkboard_src.h
@@ -620,7 +620,7 @@ run-pttstop: $(PTTS_T)
 KEYUP    = build/pttkey_handler.c build/pttkey_stop.c
 KEYUP_D  = -DKY_HANDLER='"$(abspath build/pttkey_handler.c)"' -DKY_STOP='"$(abspath build/pttkey_stop.c)"'
 build/pttkey_handler.c: $(RM_SRC) | build
-	awk '/^#define PTT_BREAK_IDLE/{p=1} p{print} /^void RadioManagement_HandlePttOnOff/{h=1} h&&/^}/{exit}' $(RM_SRC) > $@
+	awk '/^static volatile uint32_t tx_offs;/{print} /^#define PTT_BREAK_IDLE/{p=1} p{print} /^void RadioManagement_HandlePttOnOff/{h=1} h&&/^}/{exit}' $(RM_SRC) > $@
 	@grep -q 'SwitchTxRx(TRX_MODE_RX,false)' $@ || { echo "pttkey: the PTT handler not found in $(RM_SRC)"; rm -f $@; exit 1; }
 build/pttkey_stop.c: $(PTTS_SRC) | build
 	sed '/^#include/d' $(PTTS_SRC) > $@
@@ -686,7 +686,7 @@ build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 # page-roll (review-366): the keys in a stop for a flash erase, over the fork's own text (test_stopkeys.c)
 SK_D = $(dir $(RM_SRC))..
 build/test_stopkeys: test/test_stopkeys.c $(RM_SRC) $(RM_SRC:.c=.h) $(SK_D)/pmr171/pmr171_cat_glue.c $(SK_D)/pmr171/pmr171_ft817.c $(SK_D)/pmr171/pmr171_oproto_glue.c $(SK_D)/cat/cat_driver.c opctl/opctl.c $(SK_D)/audio/cw/cw_gen.c $(SK_D)/pmr171/pmr171_pttpin_glue.c $(SK_D)/pmr171/pmr171_keys_glue.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c uitime/uitime.h | build
-	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/{print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|TxStale|TxWait|Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOnCat|Request_TxOff|Request_TxOffCmd)\([^;]*$$/{p=1} (!h&&/^static bool tx_refused;/){print} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/sk_rm.c
+	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/{print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|TxStale|TxWait|Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOnCat|Request_TxOff|Request_TxOffCmd)\([^;]*$$/{p=1} (!h&&/^static (bool tx_refused|volatile uint32_t tx_offs);/){print} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/sk_rm.c
 	awk '/^(void|bool) RadioManagement_Request_TxOnCat\(/{print} /^inline bool RadioManagement_IsTxDisabled\(\)/{p=1; sub(/^inline/, "static inline")} p{print} p&&/^}/{p=0}' $(RM_SRC:.c=.h) > build/sk_rmh.c
 	awk '/^    if \(txrx_mode != TRX_MODE_RX && RadioManagement_FmRefuse\(\)\)/{p=1} p{print} p&&/^    }/{exit}' $(RM_SRC) > build/sk_fm.c
 	awk '/^(void|bool) (Ft817Cat_TxOnCat|Ft817Cat_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(SK_D)/pmr171/pmr171_ft817.c > build/sk_ft.c
@@ -711,8 +711,8 @@ test: run-pttrefuse
 run-pttrefuse: $(PTTR_T)
 	$(if $(PTTR_T),timeout 60 ./build/test_pttrefuse,@echo "pttrefuse: skipped, no $(RM_SRC)")
 build/test_pttrefuse: test/test_pttrefuse.c $(RM_SRC) $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) pttpin/pttpin.c txrefuse/txrefuse.c | build
-	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static bool tx_refused;/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd))\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/pttrefuse_rm.c
-	sed -n 's/^\(\(void\|bool\) RadioManagement_[A-Za-z_]*\)([^;]*)$$/\1(void);/p' build/pttrefuse_rm.c > build/pttrefuse_rm.h
+	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static (bool tx_refused|volatile uint32_t tx_offs);/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd))\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/pttrefuse_rm.c
+	sed -n 's/^\(\(void\|bool\) RadioManagement_[A-Za-z_]*([^;]*)\)$$/\1;/;s/();$$/(void);/;/^[a-z]* RadioManagement_.*;$$/p' build/pttrefuse_rm.c > build/pttrefuse_rm.h
 	awk '/^(static )?(void|bool) (CatDriver_CatEnableTX|CatDriver_PttOnCommand|CatDriver_CatPttActive|CatDriver_PTTKeyChangedState)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > build/pttrefuse_drv.c
 	{ echo "static void rts_poll(void) {"; awk '/handle emulated serial PTT Pin/{p=1} p&&/^#endif/{exit} p{print}' $(CATDRV_SRC); echo "}"; } >> build/pttrefuse_drv.c
 	{ echo "static void ft817_cmd(uint8_t cmd, uint8_t *resp) { int bc = 0; switch (cmd) {"; awk '/^        case FT817_(PTT_ON|PTT_OFF|READ_TX_STATE|PTT_STATE):/{p=1} /^        case FT817_(PWR_ON|A7|READ_RX_STATE|NOOP):/{p=0} p{print}' $(CATDRV_SRC); echo "} (void)bc; }"; } >> build/pttrefuse_drv.c
@@ -1560,8 +1560,8 @@ build/test_tuneoff: test/test_tuneoff.c test/test_tuner_glue.c $(wildcard test/t
 	cp $(TUNG_SRC) build/toff_tuner.c
 	cp $(SWSG_SRC) build/toff_sweep.c
 	cp $(PTTS_SRC) build/toff_stop.c
-	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static bool tx_refused;/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd))\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/toff_rm.c
-	sed -n 's/^\(\(void\|bool\) RadioManagement_[A-Za-z_]*\)([^;]*)$$/\1(void);/p' build/toff_rm.c > build/toff_rm.h
+	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static (bool tx_refused|volatile uint32_t tx_offs);/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd))\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/toff_rm.c
+	sed -n 's/^\(\(void\|bool\) RadioManagement_[A-Za-z_]*([^;]*)\)$$/\1;/;s/();$$/(void);/;/^[a-z]* RadioManagement_.*;$$/p' build/toff_rm.c > build/toff_rm.h
 	awk '/^(static )?(void|bool) (CatDriver_CatEnableTX|CatDriver_PttOnCommand|CatDriver_CatPttActive|CatDriver_PTTKeyChangedState)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > build/toff_drv.c
 	{ echo "static void rts_poll(void) {"; awk '/handle emulated serial PTT Pin/{p=1} p&&/^#endif/{exit} p{print}' $(CATDRV_SRC); echo "}"; } >> build/toff_drv.c
 	{ echo "static void ft817_cmd(uint8_t cmd, uint8_t *resp) { int bc = 0; switch (cmd) {"; awk '/^        case FT817_(PTT_ON|PTT_OFF|READ_TX_STATE|PTT_STATE):/{p=1} /^        case FT817_(PWR_ON|A7|READ_RX_STATE|NOOP):/{p=0} p{print}' $(CATDRV_SRC); echo "} (void)bc; }"; } >> build/toff_drv.c
@@ -1966,6 +1966,33 @@ build/test_fdvframe: test/test_fdvframe.c test/fdv700_stub/uhsdr_board.h $(F7D)/
 	awk '/^void UiDriver_TaskHandler_HighPrioTasks\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/ui/ui_driver.c | sed 's/HighPrioTasks()/HighPrioTasks(void)/' > build/ffr_site.c
 	$(CC) $(CFLAGS) $(F7D_DEF) -Itest/fdv700_stub -I$(dir $(FFR_RB)) -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DHANDLE_FN='"$(abspath build/ffr_handle.c)"' -DSITE_FN='"$(abspath build/ffr_site.c)"' \
 	  test/test_fdvframe.c $(FFR_RB) $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) -Wl,--wrap=malloc -lm -o $@
+
+# fdvtail: the last words of a FreeDV over (freedv-tail): the PTT handler and its requests, the FreeDV coder's loop and
+# audio, and each release's own code, cut out of the fork's text (test_fdvtail.c)
+FT_T = $(if $(and $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),$(wildcard $(RM_SRC))),build/test_fdvtail)
+FT_D = build/fdvtail
+FT_INC = $(foreach f,enum handle tx clear rm drv cat app,-DFT_$(shell echo $(f) | tr a-z A-Z)='"$(abspath $(FT_D)/$(f).c)"') -DFT_RMH='"$(abspath $(FT_D)/rm.h)"'
+FT_CC = $(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -Itest/fdv700_stub -I$(dir $(FFR_RB)) $(FT_INC)
+FT_C = $(FFR_RB) opctl/opctl.c test/pttover_guard.c $(TXP) $(PTTP) txrefuse/txrefuse.c
+test: run-fdvtail
+.PHONY: run-fdvtail
+run-fdvtail: $(FT_T)
+	$(if $(FT_T),timeout 120 ./build/test_fdvtail,@echo "fdvtail: skipped, no $(F7D)")
+build/test_fdvtail: test/test_fdvtail.c $(FT_C) opctl/opctl.h $(RM_SRC) $(CATG_SRC) $(CATDRV_SRC) $(FT817_SRC) $(F7D)/pmr171/pmr171_oproto_glue.c $(F7D)/audio/freedv_uhsdr.c $(F7D)/audio/freedv_uhsdr.h $(F7D)/audio/tx_processor.c | build
+	@mkdir -p $(FT_D)
+	awk '/^enum \{ FDV_TAIL_OFF/||/^#define FDV_TAIL_REST/||/^extern volatile uint8_t fdv_tail/' $(F7D)/audio/freedv_uhsdr.h > $(FT_D)/enum.c
+	awk '/^void FreeDv_HandleFreeDv\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/freedv_uhsdr.c | sed 's/^void FreeDv_HandleFreeDv()/static void FreeDv_HandleFreeDv(void)/' > $(FT_D)/handle.c
+	awk '/^(static bool  *fdv_buffer_filled|volatile uint8_t  *fdv_tail|static uint8_t  *fdv_rest)/{print} /^static bool TxProcessor_FreeDV /{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/tx_processor.c > $(FT_D)/tx.c
+	awk '/^static void TxProcessor_SoundClear/{f=1} p&&/^#endif/{exit} p{print} f&&/^#ifdef USE_FREEDV/{p=1}' $(F7D)/audio/tx_processor.c > $(FT_D)/clear.c
+	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static (bool tx_refused|volatile uint32_t tx_offs);/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd))\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > $(FT_D)/rm.c
+	sed -n 's/^\(\(void\|bool\) RadioManagement_[A-Za-z_]*([^;]*)\)$$/\1;/p' $(FT_D)/rm.c | sed 's/()/(void)/' > $(FT_D)/rm.h
+	awk '/^(static )?(void|bool) (CatDriver_CatEnableTX|CatDriver_PttOnCommand|CatDriver_CatPttActive|CatDriver_PTTKeyChangedState)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > $(FT_D)/drv.c
+	{ echo "static void rts_poll(void) {"; awk '/handle emulated serial PTT Pin/{p=1} p&&/^#endif/{exit} p{print}' $(CATDRV_SRC); echo "}"; } >> $(FT_D)/drv.c
+	{ echo "static void ft817_cmd(uint8_t cmd, uint8_t *resp) { int bc = 0; switch (cmd) {"; awk '/^        case FT817_(PTT_ON|PTT_OFF|READ_TX_STATE|PTT_STATE):/{p=1} /^        case FT817_(PWR_ON|A7|READ_RX_STATE|NOOP):/{p=0} p{print}' $(CATDRV_SRC); echo "} (void)bc; }"; } >> $(FT_D)/drv.c
+	awk '/^void Ft817Cat_DropPtt\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(FT817_SRC) > $(FT_D)/cat.c
+	awk '/^(static )?(void|uhsdr_bool) (glue_set_ptt|glue_ptt_cmd|cat_link_gone|CatDriver_CatPttActive|CatDriver_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0} /^void Pmr171Cat_Ft817Released\(void\) \{/{print}' $(CATG_SRC) >> $(FT_D)/cat.c
+	awk '/^static void (radio|run|vox_stop|ctl_msg)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(F7D)/pmr171/pmr171_oproto_glue.c > $(FT_D)/app.c
+	$(FT_CC) test/test_fdvtail.c $(FT_C) -o $@ -lm
 
 # voicelim: voice peaks held to tx_voice_ceiling without splatter (voice-limiter); test_digsend's stubs and cuts, with
 # FreeDV 700D's own codec beside; its own lines

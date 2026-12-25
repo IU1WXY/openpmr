@@ -70,6 +70,8 @@ static float32_t   __MCHF_SPECIALMEM audio_delay_buffer    [AUDIO_DELAY_BUFSIZE]
 static float32_t   fm_hpf_prev_a, fm_hpf_prev_b;   // FM's pre-emphasis
 #ifdef USE_FREEDV
 static bool        fdv_buffer_filled = false;      // FreeDV: enough frames wait for a start
+volatile uint8_t   fdv_tail;                       // FreeDV: the over's end (freedv_uhsdr.h)
+static uint8_t     fdv_rest;                       // blocks of silence sent behind its last sample
 #endif
 static void TxProcessor_LimiterClear(void);
 
@@ -92,6 +94,8 @@ static void TxProcessor_SoundClear(void)
     fm_hpf_prev_a = fm_hpf_prev_b = 0;
 #ifdef USE_FREEDV
     fdv_buffer_filled = false;
+    fdv_tail = FDV_TAIL_OFF;
+    fdv_rest = 0;
     RingBuffer_ClearGetTail(&fdv_iq_rb);        // in RX the received I and Q
     RingBuffer_ClearPutHead(&fdv_audio_rb);     // in RX the decoded speech
     memset(Fir_TxFreeDV_Interpolate_I.pState, 0, Fir_TxFreeDV_Interpolate_I.numTaps * sizeof(float32_t));
@@ -844,7 +848,7 @@ static bool TxProcessor_FreeDV (audio_block_t a_block, iq_buffer_t* iq_buf_p, in
     // DOWNSAMPLING
     for (int k = 0; k < blockSize; k++)
     {
-        if (modulus_Decimate == 0)  //every 6th sample has to be catched -> downsampling by 6
+        if (modulus_Decimate == 0 && fdv_tail == FDV_TAIL_OFF)  //every 6th sample has to be catched -> downsampling by 6; none after the release
         {
             int16_t sample = ((int32_t)a_block[k])/4;
             RingBuffer_PutSamples(&fdv_audio_rb,&sample,1);
@@ -861,12 +865,18 @@ static bool TxProcessor_FreeDV (audio_block_t a_block, iq_buffer_t* iq_buf_p, in
 
     // we wait for at least two frames being processed until we start transmitting
     // we could switch to frame plus 1 block to minimize delay
-    if (fdv_buffer_filled == false && RingBuffer_GetData(&fdv_iq_rb) > FreeDV_Iq_Get_FrameLen())
+    const bool over_ends = fdv_tail >= FDV_TAIL_SEND;       // nothing more comes from the coder: what waits goes out, then silence
+    int32_t waiting = RingBuffer_GetData(&fdv_iq_rb);
+    if (fdv_buffer_filled == false && waiting > FreeDV_Iq_Get_FrameLen())
     {
         fdv_buffer_filled = true;
     }
+    if (fdv_tail == FDV_TAIL_SEND && waiting == 0 && ++fdv_rest >= FDV_TAIL_REST)
+    {
+        fdv_tail = FDV_TAIL_SENT;
+    }
 
-    if (fdv_buffer_filled == true && RingBuffer_GetData(&fdv_iq_rb) >= (modulus_Interpolate == 1?5:6))
+    if (over_ends || (fdv_buffer_filled == true && waiting >= (modulus_Interpolate == 1?5:6)))
     {
         // Best thing here would be to use the arm_fir_decimate function! Why?
         // --> we need phase linear filters, because we have to filter I & Q and preserve their phase relationship
@@ -883,8 +893,12 @@ static bool TxProcessor_FreeDV (audio_block_t a_block, iq_buffer_t* iq_buf_p, in
         {
             if (modulus_Interpolate == 0) // put in sample pair
             {
-                fdv_iq_rb_item_t sample;
-                RingBuffer_GetSamples(&fdv_iq_rb, &sample, 1);
+                fdv_iq_rb_item_t sample = { 0, 0 };
+                if (waiting > 0)
+                {
+                    RingBuffer_GetSamples(&fdv_iq_rb, &sample, 1);
+                    waiting--;
+                }
                 i_buffer[j] = sample.real;
                 q_buffer[j] = sample.imag;
             }

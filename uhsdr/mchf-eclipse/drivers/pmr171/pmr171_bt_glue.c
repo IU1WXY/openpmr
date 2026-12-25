@@ -191,8 +191,11 @@ static void ptt(void *u, int on)
     }
     if (on)
         RadioManagement_Request_TxOn();           /* checked again in SwitchTxRx */
-    else
+    else {
         RadioManagement_Request_TxOff();
+        if (bt.let_go)
+            RadioManagement_Released(1u + CAT_IF_BT);
+    }
 }
 
 /* Our protocol: the oproto glue's Bluetooth port, with its own decoder. */
