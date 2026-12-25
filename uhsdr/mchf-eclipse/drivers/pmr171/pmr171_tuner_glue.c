@@ -760,7 +760,7 @@ static const char *start_tune(uint32_t hz)
 }
 
 /* ---- tune-outside (the owner, 24 Dec 2026, Q148): a held TUNE as a carrier for an outside tuner ----
- * "Hold TUNE" on Outside tuner and the radio's own tuner off: CW at the step nearest 5 W, never over a normal key-up's
+ * "Hold TUNE" on Outside tuner and the radio's own tuner off: CW at the step nearest 7 W (tune-seven), never over a normal key-up's
  * power nor Watt protection, 3 s at most and only while TUNE is held; 2 s before another.  It keys through
  * RadioManagement_Tune with every check of a tune; the SWR trip acts over 10 for those 3 s (txprotect's tune_out).
  * SysTick puts the TX pins and the bias low at 3 s (Pmr171Tuner_OutTick1ms); the tick below then unkeys. */
@@ -773,8 +773,8 @@ static volatile uint8_t  out_cut;          /* SysTick watches the carrier */
 static volatile uint32_t out_cut_ms;       /* its start, HAL_GetTick() */
 
 /* The step the carrier keys at on hz's band, 1 up.  By the unit's own power table; no points there, the step measured for
- * about 5 W on this board variant and power range (tun_out_known). *dw: its power, 0 not known.  0: none, for Watt protection
- * (*dw the watts wanted), or (*dw 0) as no step for about 5 W is known: nothing is sent on a guess (tune-outside-2). */
+ * it on this board variant and power range (tun_out_known). *dw: its power, 0 not known.  0: none, for Watt protection
+ * (*dw the watts wanted), or (*dw 0) as no step for it is known: nothing is sent on a guess (tune-outside-2). */
 static uint8_t out_step(uint32_t hz, uint16_t *dw)
 {
     uint16_t t[PMR171_POWER_STEPS + 1u] = { 0 };
@@ -786,7 +786,7 @@ static uint8_t out_step(uint32_t hz, uint16_t *dw)
         any |= (t[s] = Pmr171EepromCal_StepDw(hz, s)) != 0u;
     uint16_t known = 0;
     const uint8_t five = any ? tun_out_step(t, PMR171_POWER_STEPS, pmr171_watt_w)
-                             : tun_out_known(tn.lay, pmr171_board.a, range_now(), hz, &known);
+                             : tun_out_known(tn.lay, pmr171_board.a, range_now(), pmr171_watt_w, hz, &known);
     if (five == 0u) {   /* over Watt protection only if a step would do without it: no step from 8 W down is none known */
         *dw = any && tun_out_step(t, PMR171_POWER_STEPS, 0xFFu) != 0u ? TUN_OUT_DW : 0u;
         return 0;
@@ -800,7 +800,7 @@ static uint8_t out_step(uint32_t hz, uint16_t *dw)
     return st;
 }
 
-/* why no step there will do: Watt protection, or none known for about 5 W */
+/* why no step there will do: Watt protection, or none known */
 enum { OUT_FITS, OUT_OVER, OUT_UNKNOWN };
 static int out_fit(uint32_t hz)
 {
@@ -867,7 +867,9 @@ static const char *out_ask(int src, int hand)
     out_swr = 0;
     out_st = OUT_ASKED;
     push_again = 1;
-    return "Tune carrier: let go to stop";
+    uint16_t dw;                    /* tune-seven: a carrier too weak for most outside tuners says so */
+    const uint8_t st = out_step(tx_hz(), &dw);
+    return tun_out_start_text(out_text, sizeof out_text, st, dw);
 }
 
 /* the highest SWR x 100 taken as a match */
