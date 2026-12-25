@@ -417,6 +417,7 @@ static void test_wspr_send(void)
     WS_NOT(df.tune_new = 5287200, "Outside the WSPR windows");   /* no 60 m window in the band list */
     WS_NOT(df.tune_new = 14095600 + 185, "Outside the WSPR windows");
     WS_NOT(ts.dmod_mode = DEMOD_CW, "Needs USB or LSB");
+    WS_NOT(ts.dmod_mode = DEMOD_AM, "Needs USB or LSB");
     WS_NOT(ts.tx_disable = 1, "TX");
     /* one beacon, on USB (the watts set) and on LSB (3 kHz up, the watts only near: the first one's by the meter): one key-up, its place in the slot, our decoder on its samples */
     for (int lsb = 0; lsb < 2; lsb++) {
