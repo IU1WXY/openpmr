@@ -2,7 +2,7 @@
 
 ## Known issues
 
-The full list for test.14 is [docs/known-issues.md](../known-issues.md): 37 items in five groups (transmit and power; the tuner and keyed changes; channels, settings and the link; receive, modes and the apps; what test.14 added), each with what to do and, where there is one, the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
+The full list for test.15 is [docs/known-issues.md](../known-issues.md): 43 items in six groups (transmit and power; the tuner and keyed changes; channels, settings and the link; receive, modes and the apps; what test.14 added; what test.15 added), each with what to do and, where there is one, the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
 
 ## The settings store's warnings
 
