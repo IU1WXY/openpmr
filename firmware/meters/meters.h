@@ -52,6 +52,7 @@ typedef struct {
      * multiplies these: it stays on fwd_x1_w, the stock's curve */
     uint16_t fwd_rest_count;   /* the forward detector's resting count */
     float    fwd_curve_a, fwd_curve_b;
+    uint16_t fwd_none_count;   /* tx-guards: an average forward count under this is no power, whatever the band trim; 0: not known */
 } meters_board_t;
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
@@ -113,6 +114,9 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
                   uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
                   meters_power_t *p);
 
+/* tx-guards: the forward detector shows no power: its count, not the watts after the trim, whose floor stands for up to
+ * 0.7 W on a band trimmed to 40 % */
+bool meters_fwd_none(const meters_board_t *b, float fwd_count);
 /* tx-guards: the reflected detector shows power (METERS_REV_FAULT_W, before the coupling factor), whatever forward reads */
 bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count);
 

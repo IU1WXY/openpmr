@@ -109,6 +109,12 @@ static void t_cw_tx(void)
     zero_if = 1; Pmr171TxCarrier_CwTx(j, r, 2, 1, 0, 0); zero_if = 0;   /* zero IF */
     tr_hz = 0; Pmr171TxCarrier_CwTx(j, r, 2, 1, 0, 0); tr_hz = 6000;    /* no translation */
     CHECK(nshift == 1u && j[0] == 0.3f && r[1] == 0.2f, "CW TX: untouched without signal, at zero IF or 0 Hz translate (%u)", nshift);
+    /* tx-guards: a block without the carrier is kept until it is asked for, whatever came after it */
+    CHECK(Pmr171TxCarrier_CwGap() == 1 && Pmr171TxCarrier_CwGap() == 0, "a gap, then the carrier: told once");
+    Pmr171TxCarrier_CwTx(j, r, 2, 0, 0, 0);
+    CHECK(Pmr171TxCarrier_CwGap() == 1 && Pmr171TxCarrier_CwGap() == 1, "the carrier off now: told each time");
+    Pmr171TxCarrier_CwTx(j, r, 2, 1, 0, 0);
+    CHECK(Pmr171TxCarrier_CwGap() == 0, "the carrier on, no block without it since the last ask");
 }
 
 /* fix-130-4 (the owner's Q29): the handset's line out (register 3) is 0 while CW is keyed, back at the unkey, and
@@ -501,6 +507,11 @@ int main(void)
             CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(eff) && (eff > 2u ? w36 >= 0 : 1),
                   "FM 28.5 MHz, step set %u in effect %u, meter blind: key %d, P %u (cap %u), %u over, 0x36 %d",
                   c[k].set, c[k].now, key, txc_fmpl_p, txc_fmpl_cap(eff), over, w36);
+            Pmr171TxCarrier_Abort(rx_tune);
+            CHECK(Pmr171TxCarrier_FmLowW() == 0.0f, "10 m FM unkeyed: no least watts");
+            /* the 14.5 W is the chip's FM only, while its loop runs: any other 10 m path gives the step's own power */
+            ts.dmod_mode = DEMOD_USB;
+            CHECK(Pmr171TxCarrier_Key(28500000u) == 0 && !txc_fmpl_on && Pmr171TxCarrier_FmLowW() == 0.0f, "28.5 MHz by the IF path: the step's own power");
             Pmr171TxCarrier_Abort(rx_tune);
         }
         /* fix-66-2 (review-protect finding 1): power in watts set, the step set 1 or 25: a meter that can't see

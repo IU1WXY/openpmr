@@ -478,7 +478,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
          * its words. The time runs from the first such result, whose reads can hold the drive's start; any other
          * result (a reading, reflected power, a gap, a lower drive, a reading not a number) starts it again */
         if (p->latch == TXPR_OK && in->swr_new) {
-            if (!in->carrier_due || in->rev_seen || !(in->swr_fwd_w < TXPR_NOPWR_FWD_W)) {
+            if (!in->carrier_due || in->rev_seen || !in->fwd_none) {
                 p->nopwr_ms = 0;
                 p->nopwr_n = 0;
             } else {

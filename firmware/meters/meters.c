@@ -12,7 +12,7 @@ static const meters_board_t rows[] = {
      * -2 % to +4 %), not checked on a second radio yet */
     { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
       2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f,
-      { METERS_LIMIT_X100, 0 }, 0, 62u, 0.343f, 0.002125f },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
+      { METERS_LIMIT_X100, 0 }, 0, 62u, 0.343f, 0.002125f, 100u },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
 };
 
 __attribute__((used)) float pmr171_meter_curve_live[3];   /* meter-fit-4: read over SWD (meters.h); used: only written here, so LTO would drop it (review of #198, 20 Dec) */
@@ -92,6 +92,11 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
                   meters_power_t *p)
 {
     meters_power_scaled(b, fwd_avg, rev_avg, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, p);
+}
+
+bool meters_fwd_none(const meters_board_t *b, float fwd_count)
+{
+    return fwd_count < (float)b->fwd_none_count;   /* at rest 50 to 68 on two radios; 100 is about 0.18 W on the curve */
 }
 
 bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count)

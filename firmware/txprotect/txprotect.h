@@ -79,7 +79,6 @@
  * meter) and a dead forward detector read the same, so the words name both. No setting, as the SWR trip has none */
 #define TXPR_NOPWR_MS     500u
 #define TXPR_NOPWR_N      5u
-#define TXPR_NOPWR_FWD_W  0.08f  /* the meter's floor, METERS_SWR_FWD_MIN_W: a detector at rest can read just over 0.05 W */
 #define TXPR_OUT_HOLD_MS  3000u  /* tune-outside (the owner, 24 Dec 2026, Q148): the outside tuner's carrier, at most */
 #define TXPR_TUNE_FLOOR_W 0.25f  /* fix-133-5: during a tune, a result under this shown forward power (shown_w, the
                                   * tuner's TUN_MIN_CALC_W on the stock's own watts, fwd_x1_w, no meter scale; fix-133-8)
@@ -195,7 +194,8 @@ typedef struct {
     float    swr_fwd_w;      /* that result's forward in the stock's own watts (the meter's fwd_x1_w, the larger
                               * trim), W: under the row's floor it moves no SWR time; NaN: unknown, it does */
     _Bool    carrier_due;    /* tx-guards: that result, from its first read to its last, was a steady carrier at a drive that
-                              * must read forward power well over the meter's floor */
+                              * must read forward power clearly */
+    _Bool    fwd_none;       /* tx-guards: that result's forward count was a detector's at rest (meters_fwd_none) */
     _Bool    rev_seen;       /* tx-guards: that result's reflected detector showed power: the SWR trip's, not this one's */
     uint8_t  watt_w;         /* the watt protection, TXPR_WATT_MIN-MAX W, every band, always on (watt-protect) */
     uint8_t  temp_limit_c;   /* PA TEMP LIMIT, TXPR_TEMP_MIN-MAX degC; out of range: refused, the row's ceiling acts */

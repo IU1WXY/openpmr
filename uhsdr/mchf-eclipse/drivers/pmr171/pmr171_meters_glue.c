@@ -134,44 +134,35 @@ float Pmr171Meters_SwrGateW(void)
     return meters_swr_gate_w(&Pmr171Meters_State()->pwr);
 }
 
-/* tx-guards: 1 when the key-up now is a steady carrier whose drive must read forward well over the meter's floor: CW with
- * the key down, FM, TUNE, the tuner's and the sweep's carriers. Never SSB, AM or the digital modes, whose power comes and
- * goes, nor the carrier for an outside tuner; nor V/UHF (another meter), a radio, band or supply the built-in power table
- * doesn't cover, a band with the user's own table, or a drive (the one in effect, held down or not) under the margin.
- * cw_gap: CW's carrier was off since the read before. In the main loop, at each full result */
-#define CARRIER_MARGIN      2.0f    /* the table's watts over the floor's: step 10 reads 2.5 times it on its lowest band */
+/* tx-guards: 1 when the key-up now is a steady carrier whose drive must read forward power clearly: CW with the key down,
+ * FM, TUNE, the tuner's and the sweep's carriers. Never SSB, AM or the digital modes, whose power comes and goes, FM with
+ * the computer's own I and Q (it sends what the program sends, silence too), nor the carrier for an outside tuner; nor
+ * V/UHF (another meter), a radio, band or supply the built-in power table doesn't cover, a band with the user's own
+ * table, or a drive (the one in effect, held down or not) that gives under CARRIER_WATCH_W by that table.
+ * TUNE with a digital codec on (FreeDV, RTTY, PSK: ts.dvmode) sends the codec's signal, not a carrier: FreeDV's starts
+ * with 0.3 s or more of silence. In the main loop, at each read. */
+#define CARRIER_WATCH_W     3.0f    /* under this by the table there is no guard: at low drive radios differ too much */
 #define CARRIER_SUPPLY_MIN  1100u   /* 10 mV, the running average: under it the watts are not the table's */
-_Static_assert(TXPR_NOPWR_FWD_W == METERS_SWR_FWD_MIN_W, "tx-guards: the guard's floor is the meter's");
 static int carrier_steady(void)
 {
 #ifdef PMR171_RX_ONLY
     return 0;
 #else
     const int gap = Pmr171TxCarrier_CwGap();     /* asked every read, so one from before the key-up never counts */
-    if (ts.txrx_mode != TRX_MODE_TX)
+    if (ts.txrx_mode != TRX_MODE_TX || ts.dvmode)
         return 0;
     if (ts.tune)
         return !Pmr171Tuner_OutCarrier();
-    return ts.dmod_mode == DEMOD_CW ? !gap : ts.dmod_mode == DEMOD_FM;
+    return ts.dmod_mode == DEMOD_CW ? !gap : ts.dmod_mode == DEMOD_FM && ts.tx_audio_source != TX_AUDIO_DIGIQ;
 #endif
 }
 
-static int carrier_due(const meters_t *m, uint32_t tx_hz, uint16_t trim)
+static int carrier_due(const meters_t *m, uint32_t tx_hz)
 {
-    static struct { const meters_board_t *b; uint16_t trim; uint8_t null, made; float w; } fl;
     if (m->vu || Pmr171Meters_Supply10mv() < CARRIER_SUPPLY_MIN)
         return 0;
-    if (!fl.made || fl.b != m->b || fl.trim != trim || fl.null != swrm.sensor_null) {
-        fl.b = m->b;
-        fl.trim = trim;
-        fl.null = swrm.sensor_null;
-        fl.made = 1u;
-        fl.w = meters_x1_shown_w(m->b, fl.null, trim, METERS_SWR_FWD_MIN_W);   /* a search over the counts: once a band */
-    }
-    if (!(fl.w > 0.0f))
-        return 0;
     const float table = Pmr171EepromCal_CarrierW(tx_hz), fm = Pmr171TxCarrier_FmLowW();
-    return table >= 0.0f && (fm > 0.0f ? fm : table) >= CARRIER_MARGIN * fl.w;
+    return table >= 0.0f && (fm > 0.0f ? fm : table) >= CARRIER_WATCH_W;
 }
 
 int Pmr171Meters_UpdatePowerAndVSWR(void)
@@ -226,7 +217,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     swrm.vswr = shown >= 1.0f ? shown : 1.0f;   /* clamped only for the bar and UHSDR's uses */
     /* the trips count results; NaN counts as over; the tune floor reads the stock's own watts, without the Power meter
      * scale (fix-133-8, Aram's review of 334d76c3): a scaled reading could lift a first result over it. One line: test_tune_glue cuts it out */
-    Pmr171TxProtect_Carrier(steady && carrier_due(m, tx_hz, trim < trim_other ? trim : trim_other),
+    Pmr171TxProtect_Carrier(steady && carrier_due(m, tx_hz), meters_fwd_none(m->b, m->pwr.fwd_count),
                             meters_rev_seen(m->b, swrm.sensor_null, m->pwr.rev_count));   /* tx-guards */
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w);
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
