@@ -452,6 +452,8 @@ int Pmr171EepromCal_PwrWBuilt(uint32_t hz) { (void)hz; return 0; }
 int sim_watts;
 uint16_t sim_most_dw;
 const char *sim_no_watts;
+#include "wattstab.h"
+#include "pmr171_uikeys_glue.h"
 int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
 /* watts-screen: the tuner glue asks these: no drive table, no key held, and the SWR trip acts from 0.9 W, as on the measured radio */
 uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0; }
@@ -468,12 +470,16 @@ int Pmr171EepromCal_ByWatts(uint32_t hz) { (void)hz; return sim_watts && !pmr171
 const char *Pmr171EepromCal_NoWatts(uint32_t hz) { (void)hz; return sim_no_watts; }
 uint16_t Pmr171EepromCal_PwrNext(int dir) { uint8_t m; return wattset_stop(Pmr171EepromCal_KeyedDw(0, &m), dir); }
 uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t kind, uint8_t step) { (void)hz; (void)kind; return sim_watts ? (uint16_t)(step * 2u) : 0u; }
+/* watts-about: the measured board's bands, in receive */
+int Pmr171EepromCal_WattsRead(uint32_t hz) { return wattstab_measured(EEPROMCAL_MODEL_PMR171, 2u, hz); }
+int Pmr171EepromCal_PwrRead(void) { return Pmr171EepromCal_WattsRead(RadioManagement_GetTXDialFrequency() + (uint32_t)Pmr171UiKeys_XitHz()); }
 wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked)
 {
     uint8_t m;
     *asked = 0;
     *dw = Pmr171EepromCal_KeyedDw(hz, &m);
-    return *dw == 0u || (pmr171_pwr_w == 0u && pmr171_pwr_by) ? WATTSET_SHOW_STEP : m ? WATTSET_SHOW_MOST : pmr171_pwr_w ? WATTSET_SHOW_SET : WATTSET_SHOW_ABOUT;
+    return *dw == 0u || (pmr171_pwr_w == 0u && pmr171_pwr_by) ? WATTSET_SHOW_STEP : !pmr171_pwr_w ? WATTSET_SHOW_ABOUT
+         : wattset_show_at(m ? WATTSET_SHOW_MOST : WATTSET_SHOW_SET, Pmr171EepromCal_PwrRead());
 }
 const char *Pmr171EepromCal_PwrText(char *out, size_t n)
 {

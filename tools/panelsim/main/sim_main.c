@@ -266,7 +266,7 @@ extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
 #define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
-static const char* const UI_SCENES[] = { "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
+static const char* const UI_SCENES[] = { "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
                                            "rsopen", "rsrow", "rsask", "rsask2", "rsask3", "rsask4", "rsask5", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
                                            "rsleft", "rslong", "rsenc", "rslink", "rsrestore" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
@@ -1708,13 +1708,15 @@ static void ui_scene(const char* s)
     }
     else if (!strncmp(s, "watt", 4))
     {   /* watts-screen: the Power panel in watts. wattpa: 5 W. wattlow: turned down from 0.7 to 0.5 W, with the line under the
-         * protections' limits. wattmax: 20 W asked on a band that gives 15. wattmain: the main screen at 5 W, with no AGC
-         * word: beside a 3.2k filter and "AGC-S" the top line has no room for the power, and drops it. wattstep: a band
+         * protections' limits. wattmax: 20 W asked on a band that gives 15. wattmain: the main screen at 5 W: "PA 5W" just
+         * fits beside a 3.2k filter and "AGC-S". wattnear: the dial then goes over 20 m's upper edge, and the longer words
+         * take the AGC word's place. wattnearp: the panel there. wattstep: a band
          * with no table, its row entered: the longest words, in the edit marks */
         extern int sim_power_steps, sim_watts;
         extern uint16_t sim_most_dw;
         extern const char *sim_no_watts;
-        const int low = !strcmp(s, "wattlow"), step = !strcmp(s, "wattstep"), panel = strcmp(s, "wattmain") != 0;
+        const int low = !strcmp(s, "wattlow"), step = !strcmp(s, "wattstep"), near = !strncmp(s, "wattnear", 8),
+                  panel = strcmp(s, "wattmain") != 0 && strcmp(s, "wattnear") != 0;
         sim_power_steps = 1;
         sim_watts = !step;
         sim_no_watts = step ? "not measured" : NULL;
@@ -1724,9 +1726,20 @@ static void ui_scene(const char* s)
         pmr171_low_power = 1u;
         (void)Pmr171Tuner_Tick(200000u);
         (void)RadioManagement_SetPowerStep(14u);
-        pmr171_pwr_w = step ? 0u : low ? 7u : !strcmp(s, "wattpa") || !panel ? 50u : 200u;
-        if (!panel) agc_wdsp_conf.mode = 6;
+        pmr171_pwr_w = step ? 0u : low ? 7u : !strcmp(s, "wattpa") || near || !panel ? 50u : 200u;
+        const size_t top = rec_len;
+        Pmr171MainView_Refresh();       /* as UiDriver_DisplayPowerLevel, which a power set on the radio calls: only that and a few others draw the strip */
         steps(50);
+        if (!panel && (!printed(top, "PA 5W") || !printed(top, "AGC-S"))) { fprintf(stderr, "%s: the top line lacks the power or the AGC word\n", s); host_exit(2); }
+        if (near)
+        {
+            const size_t over = rec_len;
+            df.tune_new = 14352000;
+            steps(50);
+            Pmr171MainView_TunerIcon();         /* as the end of each Pmr171Tuner_Tick, which stops early here: no tuner on this board row */
+            steps(50);
+            if (!printed(over, "PA about 5W") || printed(over, "AGC-S")) { fprintf(stderr, "%s: the dial over the edge, and the top line not drawn again\n", s); host_exit(2); }
+        }
         if (panel) Pmr171UiKeys_Event(false, KEY_PA);
         steps(50);
         if (low || step) Pmr171UiKeys_Event(false, KEY_KNOB);
@@ -1736,7 +1749,7 @@ static void ui_scene(const char* s)
         const char* m = Pmr171UiKeys_Message();
         char t[20];
         const char* w = Pmr171UiKeys_PwrText(t, sizeof t);
-        const char* want = step ? NULL : low ? "0.5W" : !strcmp(s, "wattpa") || !panel ? "5W" : "15W MAX";
+        const char* want = step ? NULL : low ? "0.5W" : near ? "about 5W" : !strcmp(s, "wattpa") || !panel ? "5W" : "15W MAX";
         if ((w == NULL) != (want == NULL) || (w != NULL && strcmp(w, want) != 0) || (m != NULL) != low
                 || (low && strstr(m, "no SWR trip or auto tune") == NULL))
         { fprintf(stderr, "%s: the power reads '%s', the panel says '%s'\n", s, w ? w : "a step", m ? m : "nothing"); host_exit(2); }
