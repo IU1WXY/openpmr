@@ -1,50 +1,52 @@
-# cw-live: why the radio read no Morse from seven signals
+# cw-live: why the radio read no Morse from nine signals
 
 25 Dec 2026, branch `cw-live` from `batch-11` (57f44ec8d). Receive only. Recordings, texts and scripts stay on the computer (`~/.local/state/openpmr/cw-live/`).
 
-**Result.** One fault is certain and mended in code: the radio's CW filter did not pass its CW pitch, so no station on the dial could reach the decoder. It is not shown to be the only cause: with the pitch at 750 Hz, inside the filter, the radio still gave 0 or 1 letter a peak. In the recordings measured so far no tone stands out at the pitch. Whether any peak was Morse is not known.
+**Result.** The radio reads Morse, W1AW's callsign included, once two faults are out of the way: the test runner put the dial 47 Hz low, and the CW filter does not pass this radio's CW pitch of 1500 Hz. The first is mended in the runner's copy. The second is mended in code (be3de6af7) and has not run on the radio yet. No fault was found in the decoder. W1AW's scheduled code practice on 3.5815 and 7.0475 MHz was not heard.
+
+## On the radio, 57f44ec8d, 25 Dec
+
+| UTC | What | Pitch | Strongest tone near the pitch, over the noise in 1 Hz | Radio | Our decoder on the recording | fldigi 4.2.06 |
+|---|---|---|---|---|---|---|
+| 02:35 | Eight peaks, dial 47 Hz low, 30 s | both | nothing stands out but one, at 800 Hz | 0 or 1 letter | 0 or 1 | 0 |
+| 03:04 | WWV 5.000 MHz, a carrier, 8 s | 750 | 31 dB at 748.0 Hz | - | - | - |
+| 03:04 | W1AW practice, 3.5815 MHz, 120 s | 750 | 2 dB: none | 4 letters, noise | 4 | 0 |
+| 03:06 | W1AW practice, 7.0475 MHz, 120 s | 750 | 6 dB: none | 1 | 0 | 0 |
+| 03:22 | **W1AW/1 calling CQ, 3.5280 MHz, 40 s** | 750 | 33 dB at 748.0 Hz | **34, W1AW 4 times** | 32, W1AW 4 times | 14, no W1AW |
+| 03:25 | A station calling CQ, 3.5110 MHz, 40 s | 750 | 29 dB at 751.0 Hz | 24: CQ 3 times, DE, its call 3 times, PSE K | the same text | 13 |
+| 03:35 | The same station in a contact, 60 s | 750 | 26 dB at 751.0 Hz | **54** | 54 | 2 |
+| 03:36 | The same station, 60 s | **1500** | 24 dB at 1503.5 Hz, outside the filter | **0** | 0 | 0 |
+
+- Radio against our decoder on the recording: 4 edits over 46 characters, 0 over 32, 10 over 89. fldigi read too little of these to count errors against, so there is no error count against an outside text yet.
+- Five more peaks at 03:21 to 03:25 (three on 40 m, one each on 80 and 20 m) gave no text in any of the three. W1AW/1 had no tone left at 03:34.
+- CHU on 3.330 and 7.850 MHz was not heard. Whether W1AW was sending its practice, or this antenna did not hear it, is not known.
+- Six lines from 220 to 338 kHz, tried 400 Hz above as aeronautical beacons, gave no text. What they are is not known.
+
+## The runner's frequency
+
+- Broadcast stations in this image's squelch row (01:50 UTC) read 40 to 60 Hz under their channels, WWV 47 Hz under: half of a spectrum bin (93.75 Hz).
+- Cause: `Pmr171Spectrum_Read` puts the dial on point 255 of 512; the runner counts it midway between 255 and 256. A peak "put on the dial" was heard at 797 Hz, at the edge of the filter (300 to 800 Hz) and past the 40 Hz off the pitch the decoder is made for.
+- `cwm.py` adds the half bin; both stations then came within 2 Hz of the pitch. `b11-run/rx.py` itself is not changed: its CW, PSK31 and RTTY rows still dial 47 Hz low.
+- The web page places the points as the runner did, so its scope should show stations half a bin low. Read in the code only: not measured, not changed.
 
 ## The filter
 
-- The CW pitch (setting 80) is 1500 Hz, not the default 750, in every saved snapshot since 23 Dec. Who set it is not known. A station on the dial is heard at the pitch (`txc_cw_rx_offset`), and the decoder listens there.
-- The filter in use, read on the radio, is path 14: 500 Hz wide around 550 Hz, so 300 to 800 Hz. The 300 and 500 Hz paths have fixed middles from 500 to 950 Hz and end at 1200 Hz at most.
-- On the radio, the decoder's own noise level was 23 to 40 dB lower at 1500 Hz than at 750 Hz, on the seven peaks compared.
-
-## The rest of the path, from the code
-
-- The runner puts the peak on the dial, which is right; CW has one side (USB); the decoder is on; its text is read from stream 4, the right one. Its peak frequency was 47 Hz low (below).
-- The decoder needs six marks and gaps to find the speed, then waits 16 dits or 1.2 s, the longer. 15 s is enough if the station sends in it.
-- Block 88 and noise cut on are the defaults: the new decoder ran, not the old threshold one.
-
-## On the radio, 02:35 to 02:48 UTC, 57f44ec8d
-
-Nine peaks, the best eight heard for 30 s at each pitch, the best two again for 60 s, 20 recordings. All put back: pitch 1500, dial, mode, squelch 12, TX lock on.
-
-| Peak, kHz | Over the noise | Radio at 1500 Hz | Radio at 750 Hz | Tone near the pitch at 750 Hz | Our decoder on the recording at 750 Hz |
-|---|---|---|---|---|---|
-| 7029.24 | 23 dB | 0; 60 s: 0 | 1 letter; 60 s: 1 | +4 dB: none | 1 letter |
-| 7028.42 | 15 dB | 0; 60 s: 0 | 0; 60 s: 1 | +3 dB: none | 0 |
-| 7045.76 | 14 dB | 0 | 1 | +3 dB: none | 0 |
-| 14047.84, 14043.02, 7043.67, 14039.84, 14043.79 | 11 to 6 dB | 0 | 1, 0, 0, 0, 0 | not read yet | not read yet |
-
-For scale, made-up Morse through the same script showed a tone of +32 dB and was read. The tone measure is over the middle of the 200 Hz around the pitch.
-
-## Known signals, 03:02 to 03:10 UTC, 57f44ec8d
-
-- **The runner's frequency was 47 Hz low.** Broadcast stations found in an earlier row of this image (01:50 UTC) read 40 to 60 Hz under their 10 kHz channels, and WWV on 5.000 MHz 47 Hz under. That is half of a spectrum bin (93.75 Hz). `Pmr171Spectrum_Read` puts the dial on point 255 of 512, not in the middle between 255 and 256, where the runner counts it. A station it "put on the dial" was then heard at 797 Hz, at the filter's edge (800 Hz) and past the 40 Hz the decoder is made for.
-- **The CW offset is right.** WWV on 5.000 MHz with the dial on it, pitch 750: a tone at 748.0 Hz, 31 dB over the noise in 1 Hz.
-- **W1AW's code practice was not heard**: 120 s on 3.5815 and 120 s on 7.0475 MHz at pitch 750, 60 s on 3.5815 at 1500. No tone that stands out (+2 and +6 dB in 1 Hz), radio 4, 1 and 0 letters, fldigi 0. CHU on 3.330 and 7.850 MHz was not heard either, so whether W1AW was sending is not known.
+- The CW pitch (setting 80) is 1500 Hz, not the default 750, in every saved snapshot since 23 Dec. Who set it is not known. A station on the dial is heard at the pitch, and the decoder listens there.
+- The filter in use is path 14, 300 to 800 Hz. The 300 and 500 Hz paths end at 1200 Hz at most.
 
 ## Mended (be3de6af7)
 
 A CW filter path that doesn't pass the pitch with 50 Hz to spare is replaced by the "Custom" path's FIR, as wide and centred on the pitch (`afx_cw_edges`, `Pmr171Afx_SetEdges`), and set again when the pitch changes. The scope's passband and the S-meter's band follow. The 500 Hz paths at pitch 750, and other modes, are as before.
 
 - `test_cwfilt`: 32 CW paths, pitches 400 to 2000 Hz: 2,595 checks, 0 failed; without the follow line 439 of 2,117 fail. `test_afxbp`: 40, 0 failed. ARM syntax, 747 files: one error, the missing `js8_tables.c`, which the full build makes.
-- Not done: a firmware build, panelsim (its settings check and a stub changed), and any run of the mend on the radio.
-- For review: at pitch 750, six choices change (300 Hz at 500, 550, 600, 900 or 950 Hz, and 1.8 kHz at 1.7 kHz). The filter's name still gives its old middle. "Custom" keeps the user's edges, so it can still miss the pitch.
+- For review: at pitch 750, six choices change (300 Hz at 500, 550, 600, 900 or 950 Hz, and 1.8 kHz at 1.7 kHz). The filter's name still gives its old middle. "Custom" keeps the user's edges, so it can still miss the pitch, and nothing says so: the one case found left.
+
+## The radio's link
+
+At 03:30 UTC the radio closed the session in the middle of a row, and again in the check after it, with the computer's load at 16 to 29. The cause is not known. Pitch, dial and mode, left as that row had them, were put back at 03:34; TX lock stayed on.
 
 ## Next
 
-1. `results.txt`: `chain2.sh` is reading the other recordings with our decoder, then all of them with fldigi. fldigi has read none yet. Fill the table from it.
-2. With the frequency mended in the runner's copy (`cwm.py`): beacons and the CW bands again, then W1AW's bulletin at 04:00 UTC.
-3. Firmware build and panelsim through the queues, then this row again at 1500 Hz.
+1. W1AW's bulletin: the unit `openpmr-cwm-w1aw` runs at 04:00 UTC and puts the radio back by itself (`livem-w1aw.log`); `kread-w1aw.txt` gets the comparison. Bring its row in here.
+2. Firmware build: `fwrx cw-live test_cwfilt test_afxbp`. Then `python3 tools/panelsim/check.py`, not run yet: a merge check was running each time.
+3. On that build: a station that reads at 750 Hz, again at 1500 Hz.
