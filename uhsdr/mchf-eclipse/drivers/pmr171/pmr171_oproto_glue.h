@@ -73,6 +73,7 @@ struct oproto_msg;
 int  Pmr171Oproto_PushAll(const struct oproto_msg *m);
 int  Pmr171Oproto_PushFt8(const struct oproto_msg *m);
 int  Pmr171Oproto_PushDecode(const struct oproto_msg *m);
+int  Pmr171Oproto_KeyTunes(void);    /* the port whose key press, a long TUNE, starts a tune now: its tune_src */
 void Pmr171Oproto_TuneRefused(int port, int why);   /* a link's tune refused after its answer: why as Pmr171Tuner_LinkStart's */
 void Pmr171Oproto_SendError(int port, uint8_t code, uint8_t type, uint8_t seq);   /* ERROR on a port with a session */   /* DECODE: as PushFt8 */
 int  Pmr171Oproto_PushSat(void);    /* SAT_STATE to every session: -1 none, else whether each took it */

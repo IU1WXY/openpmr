@@ -677,8 +677,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         return 0;
     }
     if (Pmr171UiKeys_KbdNoTx()                       /* usb-kbd: nor does it arm what then transmits by itself; off and down it may */
-        && ((row == ST_R_BEACON_ON && v && !Pmr171CwBeacon_Running()) || (row == ST_R_APRS_INT && v && !pmr171_aprs_int)
-            || (row == ST_R_VOX && v && !pmr171_vox_en) || (row == ST_R_VOX_LEVEL && v && pmr171_vox_en && !pmr171_vox_threshold)))
+        && st_arms_tx(row) && v && !row_get(NULL, row) && (row != ST_R_VOX_LEVEL || pmr171_vox_en))
     {
         refused = PMR171_KBD_NO_TX;
         return 1;
@@ -2986,6 +2985,7 @@ static void rs_answer(bool yes)
     draw();
 }
 bool Pmr171UiApps_ResetStoreUp(void) { return rs_up; }
+bool Pmr171UiApps_ModelAskUp(void) { return ma_q != 0; }
 
 
 void Pmr171UiApps_Open(void)

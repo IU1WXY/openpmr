@@ -51,7 +51,9 @@ one CODE_B2 "code in bank 2 (sectors 8-11): .bank2_code In_Bank2" "interrupt"
 one SECTOR10@10 - "section .* outside|interrupt|B free in bank 2"
 one SECTOR10 "B free in bank 2 up to 0x0813ffff (the image ends at 0x08140010), under 4096" "section .* outside|interrupt"
 one SECTOR12 "section .s12 0x08180000-0x0818000f outside" "interrupt"
-one BIG "B free in bank 1 (image ends at 0x080f" "interrupt|bank 2"
+one BIG "B free in bank 1 (image ends at 0x080f.*, under 24576" "interrupt|bank 2"
+one FLOOR - "free in bank 1|interrupt|bank 2"
+one FLOOR@10 "B free in bank 1 (image ends at 0x080f.*, under 65536" "interrupt|bank 2"
 one B2_BIG@10 "B free in bank 2 up to 0x0817ffff (the image ends at 0x0817f" "interrupt|free in bank 1"
 one B2_ROOM@10 - "free in bank 2|interrupt|free in bank 1"
 one B2_ROOM "B free in bank 2 up to 0x0813ffff" "interrupt|free in bank 1"
@@ -79,5 +81,5 @@ writers=$(awk '/^[a-z].*\(/ && !/;[ \t]*$/ { f = $0; sub(/\(.*/, "", f); sub(/.*
 missing=$(for w in $writers; do case "|$list|" in *"|$w|"*) ;; *) echo "$w" ;; esac; done | tr '\n' ' ')
 if [ "$(wc -w <<<"$writers")" -ge 5 ] && [ -z "$missing" ]; then echo "ok CHAN_STORE (the channel manager's $(wc -w <<<"$writers") writers)"
 else echo "FAIL CHAN_STORE: writers found:" $writers "; not in the check: $missing"; fails=$((fails + 1)); fi
-[ $fails -eq 0 ] && echo "bank2 negtest: 36 of 36 ok" || echo "bank2 negtest: $fails of 36 FAILED"
+[ $fails -eq 0 ] && echo "bank2 negtest: 38 of 38 ok" || echo "bank2 negtest: $fails of 38 FAILED"
 exit $((fails > 0))

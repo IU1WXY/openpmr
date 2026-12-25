@@ -26,6 +26,7 @@ char ukb_letter(uint8_t c);
 typedef struct {
     uint8_t prev[UKB_KEYS];      /* the last report */
     uint8_t qh, qt, n;
+    uint8_t esc;                 /* ESC is down in a report that counts no press (the first ones): a stop all the same */
     uint8_t seen;                /* 0 no report since the reset; 1 the first ones: what they have down was held already; 2 presses count */
     uint32_t since;              /* the first report's time, ms */
     uint32_t held;               /* the arrows held down, as front key bits */

@@ -81,7 +81,7 @@ void Pmr171UiKeys_Kbd(bool key, uint8_t row, uint8_t slot);
 /* The key a screen has now is a USB keyboard's: it stops a send, and starts none (FT8's CQ, the SWR sweep, the CW
  * beacon's row): on the keyboard only TAB and ALT+F1-F5 transmit (pmr171_usbkbd_glue.c). */
 #define PMR171_KBD_NO_TX "Only the radio's own keys start this"
-bool Pmr171UiKeys_KbdNoTx(void);
+int Pmr171UiKeys_KbdNoTx(void);   /* 1 or 0; not bool: UHSDR's is an int, <stdbool.h>'s (pmr171_js8_ui.c) is not */
 bool Pmr171UiKeys_TextOpen(void);  /* an input screen that takes text is up: the typed frequency, a JS8 message, or an apps screen's entry */
 void Pmr171UiKeys_Char(char c);    /* a USB keyboard's character into it; '\b' deletes */
 bool Pmr171UiKeys_Queued(void);   /* review-fixes-2: a key or turn waits for Pmr171UiKeys_Poll */

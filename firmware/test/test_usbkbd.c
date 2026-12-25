@@ -2,6 +2,7 @@
  * usb-kbd: what each key of a USB keyboard does (keys/usbkbd.c) and what the front key it stands for then does
  * (uikeys.c's own map), and the text entries a keyboard types into. TX is test_pttover's. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "keys.h"
 #include "keyscreen.h"
@@ -126,14 +127,59 @@ static void starts(void)
     }
 }
 
+/* b11-fix (Aram, #421): the rows a keyboard's keys can't turn on, st_arms_tx. Every settings row whose own words say that it sends,
+ * or that something else gets to key the radio, is on it or named here with the reason, so a new one can't be missed; and
+ * each row the app keeps from its guests for that reason (app/src/hub.rs, STARTS_TX) is on it too */
+static void arms(void)
+{
+    static const char *const words[] = { "beacon", "keys tx", "keys vox", "keys the transmitter", "on the air", "transmits by", "gets control", "cat on the" };
+    static const uint16_t not[] = {
+        ST_R_BEACON_MODE, ST_R_BEACON_DOT,   /* the CW beacon's row starts it */
+        ST_R_APRS_PATH, ST_R_APRS_SYM,       /* the APRS beacon's */
+        ST_R_TUNER_AUTO,                     /* a tune after somebody's own key-up, never by itself */
+    };
+    unsigned found = 0;
+    for (unsigned r = 0; r < ST_ROWS; r++) {
+        char t[400];
+        snprintf(t, sizeof t, "%s %s", st_table[r].label, st_table[r].help ? st_table[r].help : "");
+        for (char *c = t; *c; c++) *c = (char)(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c);
+        int says = 0, named = 0;
+        for (unsigned i = 0; i < sizeof words / sizeof *words; i++) says |= strstr(t, words[i]) != NULL;
+        for (unsigned i = 0; i < sizeof not / sizeof *not; i++) named |= not[i] == r;
+        if (st_table[r].kind > ST_ONOFF) says = 0;
+        CHECK((says && !named) == (st_arms_tx(r) != 0), "\"%s\": its words say it sends %d, named %d, st_arms_tx %d", st_table[r].label, says, named, st_arms_tx(r));
+        found += st_arms_tx(r) != 0;
+    }
+    CHECK(found == 8 && !st_arms_tx(ST_ROWS), "%u rows", found);
+    char l[2000];
+    unsigned ids = 0;
+    FILE *f = fopen(HUB_RS, "r");
+    CHECK(f != NULL, "%s not found", HUB_RS);
+    while (f && fgets(l, sizeof l, f)) {
+        const char *c = strstr(l, "pub const STARTS_TX: &[u16] = &[");
+        for (c = c ? strstr(c, "&[u16] = &[") + 11 : NULL; c && *c >= '0' && *c <= '9'; ids++) {
+            char *e;
+            const unsigned id = (unsigned)strtoul(c, &e, 10), key = id >= 0x4000u ? id - 0x4000u : id;
+            const int r = st_find(key);
+            CHECK(r >= 0 && st_arms_tx((unsigned)r), "the app's %u, row %d: a keyboard turns it on", id, r);
+            for (c = e; *c == ',' || *c == ' '; c++) { }
+        }
+    }
+    if (f) fclose(f);
+    CHECK(ids >= 5, "%u ids read from STARTS_TX", ids);
+}
+
 /* the poll is called where the main loop runs, and what turns on a beacon or VOX asks whose key it is before it does */
 static void wired(void)
 {
     static const struct { const char *file, *what; } w[] = {
         { "../ui/ui_driver.c", "const char *kn = Pmr171UsbKbd_Poll();" },
         { "pmr171_uiapps_glue.c", "if (Pmr171UiKeys_KbdNoTx()                       /* usb-kbd: nor does it arm" },
-        { "pmr171_uiapps_glue.c", "&& ((row == ST_R_BEACON_ON && v && !Pmr171CwBeacon_Running()) || (row == ST_R_APRS_INT && v && !pmr171_aprs_int)" },
-        { "pmr171_uiapps_glue.c", "|| (row == ST_R_VOX && v && !pmr171_vox_en) || (row == ST_R_VOX_LEVEL && v && pmr171_vox_en && !pmr171_vox_threshold)))" },
+        { "pmr171_uiapps_glue.c", "&& st_arms_tx(row) && v && !row_get(NULL, row) && (row != ST_R_VOX_LEVEL || pmr171_vox_en))" },
+        /* one type on both sides of the call, or the linker warns (tools/warnings-baseline) */
+        { "pmr171_uikeys_glue.h", "int Pmr171UiKeys_KbdNoTx(void);" },
+        { "pmr171_aprs_glue.c", "int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n)" },
+        { "../audio/tx_processor.c", "int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);" },
     };
     for (unsigned i = 0; i < sizeof w / sizeof *w; i++) {
         char p[200], l[2000];
@@ -166,6 +212,12 @@ static void reports(void)
     CHECK(rep(&k, 0x2B, 0x4F, f) == 0 && rep(&k, 4, 0x4F, f) == 1 && f[0] == 0 && k.held == 0, "a key over them is a press, they are still none: held %lx", (unsigned long)k.held);
     CHECK(rep(&k, 0x51, 0x4F, f) == 1 && k.held == 1ul << KEY_DOWN, "nor with another arrow: held %lx", (unsigned long)k.held);
     CHECK(rep(&k, 0, 0, f) == 0 && rep(&k, 0x2B, 0x4F, f) == 2 && k.held == 1ul << KEY_RIGHT, "let go, their next press counts: held %lx", (unsigned long)k.held);
+    /* ESC in a report that counts no press is told apart, once: the glue stops a send on it (b11-fix) */
+    ukb_reset(&k);
+    CHECK(rep(&k, 0x29, 0, f) == 0 && k.esc && rep(&k, 0x29, 0, f) == 1 - 1 && !k.esc, "ESC in the first report: no press, but seen, once");
+    CHECK(rep(&k, 0, 0, f) == 0 && !k.esc && rep(&k, 0x29, 0, f) == 1 && !k.esc, "let go and pressed again: a press");
+    ukb_reset(&k);
+    CHECK(rep(&k, 0x2B, 0, f) == 0 && !k.esc, "TAB in the first report: nothing");
     /* the first one empty, the held keys in the next, up to UKB_SETTLE_MS later: held already, too */
     for (uint32_t gap = 0; gap <= UKB_SETTLE_MS; gap += 50) {
         static const uint8_t none[UKB_KEYS] = { 0 }, two[UKB_KEYS] = { 0x2B, 0x4F };
@@ -300,6 +352,7 @@ int main(void)
     map();
     walk();
     starts();
+    arms();
     wired();
     reports();
     arrows();

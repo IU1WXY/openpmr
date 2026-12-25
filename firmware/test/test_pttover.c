@@ -943,6 +943,16 @@ static void tab_cw(void)
     begin(M_CW, CW_KEYER_MODE_STRAIGHT); plug(); kbd_key(4); kbd_key(KEY_TAB); prun(500, 1);
     CHECK(!tx() && !ts.ptt_req, "CW with a straight key: TAB keys nothing");
 }
+/* b11-fix (Aram, #421): a keyboard that reports only a change has its first press in its first report: an ESC there stops a send */
+static void esc_first(int mode)
+{
+    static const uint8_t k[] = { KEY_ESCAPE, KEY_TAB, 4 };
+    for (int i = 0; i < 3; i++) {
+        begin(mode, 0); button(); prun(500, 1); const bool on = tx();
+        memset(&kb, 0, sizeof kb); kb.keys[0] = k[i]; kb_in = true; const int off = off_after(2000, 1);
+        CHECK(on && (i == 0) == (off >= 0 && off < 300), "%s, key %02X in a keyboard's first report: sending %d, ended after %d ms", mn[mode], k[i], on, off);
+    }
+}
 static void tab_keys(int mode)
 {
     int keyed = 0, off = 0;
@@ -1534,7 +1544,7 @@ static void groups_next(int g, bool all)
         CHECK(!f_stuck && !f_eaten && !f_stays, "random runs %d to %d: TX left on after %d, the next press keyed nothing %d, its TX left on %d (first: run %d)", from, to - 1, f_stuck, f_eaten, f_stays, f_first);
         CHECK(f_kind[0] > 50 && f_kind[1] > 50 && f_kind[2] > 50 && f_kind[3] > 50, "random runs %d to %d: TAB %d, refusals %d, trips in TX %d, the panel's PTT pressed %d", from, to - 1, f_kind[0], f_kind[1], f_kind[2], f_kind[3]);
         if (g == 0) for (int m = M_RTTY; m <= M_PSK; m++) { tab_gone(m); tab_stays(m); }
-        if (g == 0) { tab_cw(); for (int m = M_CW; m <= M_PSK; m++) { tab_keys(m); tab_refused(m); tab_lock_timer(m); tab_back(m); alt_in_tx(m); if (m != M_CW) tab_stops(m); } }
+        if (g == 0) { tab_cw(); esc_first(M_CW); esc_first(M_RTTY); for (int m = M_CW; m <= M_PSK; m++) { tab_keys(m); tab_refused(m); tab_lock_timer(m); tab_back(m); alt_in_tx(m); if (m != M_CW) tab_stops(m); } }
         if (g == 1) { tab_paddle(); refused_later(); }
         if (g > 0) { questions(M_USB + g); typed_gone(M_USB + g); tab_second(M_USB + g); tab_stall(M_USB + g); for (int w = 0; w < W_N; w++) ends(M_USB + g, w); }
         if (g == 1) for (int m = M_CW; m <= M_PSK; m++) { esc_stops(m); together(m); tab_late(m); tab_plugged(m); kbd_between(m); tab_mic(m); by_panel = true; tab_mic(m); by_panel = false; }

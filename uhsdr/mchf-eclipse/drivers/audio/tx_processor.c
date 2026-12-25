@@ -38,7 +38,7 @@
 #include "tx_processor.h"
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
 void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);   // pmr171_ft8_glue.c
-bool Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);     // pmr171_aprs_glue.c
+int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);      // pmr171_aprs_glue.c; an int, not bool: one type on both sides (pmr171_vox_glue.h)
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);     // pmr171_keyer_glue.c
 #endif
 #include "fm_subaudible_tone_table.h"
@@ -1133,7 +1133,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
         if (iq_freq_mode)
         {
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-            // own packet replaces the audio, whatever the source: its level sets the deviation (APRS_TX_LEVEL), so only
+            // own packet replaces the audio of every source but USB I/Q, which never comes here (APRS doesn't start there): its level sets the deviation (APRS_TX_LEVEL), so only
             // the TX filter runs on it, not the source's gain, the EQ, the compressors or the ALC
             if (!tune && Pmr171Aprs_TxAudio(adb.a_buffer[0], blockSize))
             {

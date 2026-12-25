@@ -97,7 +97,7 @@ No key-up with this build's changes is recorded. What earlier builds did on a ra
 ## Known not to work
 
 - Leave the speech compressor on (it is by default, at 2). With it OFF, nothing limits loud audio in SSB, so a high mic gain distorts and drives the transmitter harder than it should. A fix is being checked for a later build. <!-- TX -->
-- The radio's own FT8, FT4, JS8, SSTV, Olivia and APRS sends key the transmitter but put out almost nothing, by my reading of the code: the audio they give it is far too weak. Nobody has measured it yet. A program that sends through the radio's USB sound isn't affected. I found this just after the release, and a fix is being worked on. <!-- TX -->
+- The radio's own FT8, FT4, JS8, SSTV, Olivia and APRS sends key the transmitter but put out almost nothing, by my reading of the code: the audio they give it is far too weak. @aramder has measured it since: an FT8 send at step 10 on 20 m gave nothing above the floor. A program that sends through the radio's USB sound isn't affected. I found this just after the release, and a fix is being worked on. <!-- TX -->
 - Don't transmit with Settings › Transmit › TX audio from set to USB I/Q. By my reading of the code, it drives the transmitter to its limit whatever power step you set. The default (mic) and USB audio aren't affected. Also found just after the release. <!-- TX -->
 - AM transmits almost no power at any step: 0.5 mW, measured on a bench. A fix is being checked for a later build. <!-- TX -->
 - Steps 1 to 5 give very little on most bands, and on 40, 20 and 17 m steps 1 to 6 gave no power. Power hardly rises above step 20. <!-- TX -->
