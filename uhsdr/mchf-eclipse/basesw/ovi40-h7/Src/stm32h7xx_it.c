@@ -215,8 +215,8 @@ void SysTick_Handler(void)
   Pmr171Hop_Tick1ms();        // receive hopping's dwell edges; returns at once while Hop is off
 #endif
 #ifndef BOOTLOADER_BUILD
-  Pmr171Tuner_OutTick1ms();   // tune-outside: the outside tuner's carrier off at 3 s, whatever the main loop does
   Pmr171Stall_Tick(frame, Pmr171TxSwitch_Keyed());   // the stall guard (issue #152): keyed and no main loop pass for 1 s
+  Pmr171Tuner_OutTick1ms();   // tune-outside: the outside tuner's carrier off at 3 s, whatever the main loop does
 #endif
 #endif
 
