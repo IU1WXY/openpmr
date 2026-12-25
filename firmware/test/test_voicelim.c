@@ -3,7 +3,8 @@
  * tx_processor.c as test_digsend builds it, with its stubs and its spectrum, and here with FreeDV 700D's own codec too.
  * Speech is made here: noise through two resonators (test_txpeak's), and a low and a high voice of harmonics.
  *   test_voicelim        the tests
- *   test_voicelim -v     and the table */
+ *   test_voicelim -v     and the table
+ *   test_voicelim -r     only the limiter alone and the key-ups */
 #define main digsend_main
 #include "test_digsend.c"
 #undef main
@@ -274,6 +275,132 @@ static void ptt(void)
     CHECK(blocks(0, 20, false) == 0, "the voice from before TUNE after it");
 }
 
+static void fdv_filters(void)
+{
+    static float32_t st[2][FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS + IQ_BLOCK_SIZE];
+    arm_fir_init_f32(&Fir_TxFreeDV_Interpolate_I, FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS, fdv_taps, st[0], IQ_BLOCK_SIZE);
+    arm_fir_init_f32(&Fir_TxFreeDV_Interpolate_Q, FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS, fdv_taps, st[1], IQ_BLOCK_SIZE);
+}
+
+/* --- a key-up after a release in mid-sound: in every mode and from every source it goes out as after an over of silence,
+ * to the bit; the filters are not set up again in between, as on the radio --- */
+#define MUTE 15                    /* blocks: the key-up's 10 ms */
+#define HUSH 90                    /* then 60 ms of silence, */
+#define SOFT 60                    /* and 40 ms of a quiet tone */
+#define FREEDV 7                   /* after modes[]'s seven */
+static struct { float i, q, a; } went[2][HUSH + SOFT][IQ_BLOCK_SIZE];
+static void feed_fdv(double amp) { while (fdv_n - fdv_at < 2700) { const double p = 2 * M_PI * 1000 * fdv_n / 8000; fdv_q[fdv_n++ % FDV_Q] = (fdv_iq_rb_item_t){ (int16_t)(amp * 16000 * cos(p)), (int16_t)(amp * 16000 * sin(p)) }; } }
+static void say(bool fdv, double amp, int n, bool mute, int to, int at)
+{
+    AudioSample_t mic[AUDIO_BLOCK_SIZE], side[AUDIO_BLOCK_SIZE];
+    IqSample_t dst[IQ_BLOCK_SIZE];
+    gen_amp = amp;
+    for (int b = 0; b < n; b++) {
+        for (int j = 0; j < IQ_BLOCK_SIZE; j++) {
+            const double v = amp * sin(2 * M_PI * (b * IQ_BLOCK_SIZE + j) / 48);
+            mic[j].l = mic[j].r = (int32_t)(v / 12.5 * 2147483000.0);
+            for (int c = 0; c < 2; c++) audio_out_put_buffer((int16_t)(v * 32000));
+        }
+        if (fdv) feed_fdv(amp);
+        TxProcessor_Run(mic, dst, side, IQ_BLOCK_SIZE, mute);
+        if (ts.tx_audio_source != TX_AUDIO_DIG && ts.tx_audio_source != TX_AUDIO_DIGIQ) out_buffer_tail = (uint16_t)((out_buffer_tail + 64) % USB_AUDIO_OUT_BUF_SIZE);
+        for (int j = 0; j < IQ_BLOCK_SIZE && at >= 0; j++) {
+            went[to][at + b][j].i = (float)(dst[j].l / (2147483648.0 * DRIVE));
+            went[to][at + b][j].q = (float)(dst[j].r / (2147483648.0 * DRIVE));
+            went[to][at + b][j].a = ts.dmod_mode == DEMOD_FM ? adb.a_buffer[1][j] : 0;     /* what sets FM's frequency */
+        }
+    }
+}
+static void rest(void)
+{
+    static const struct { int16_t uhsdr; uint8_t ours; int8_t eq; } comp_eq[] = { { -1, 0, 0 }, { 2, 0, 0 }, { 12, 0, 6 }, { 0, 10, 12 } };
+    static const struct { uint8_t from; const char *what; } from[] = { { TX_AUDIO_MIC, "mic" }, { TX_AUDIO_DIG, "USB sound" }, { TX_AUDIO_DIGIQ, "USB I/Q" } };
+    tx_voice_ceiling = CEIL;
+    for (unsigned m = 0; m <= FREEDV; m++)
+        for (unsigned s = 0; s < 3; s++)
+            for (unsigned c = 0; c < 4; c++) {
+                const bool fdv = m == FREEDV, fm = m == 3 && from[s].from != TX_AUDIO_DIGIQ, am = m == 2 && from[s].from != TX_AUDIO_DIGIQ;
+                const char *const mode = fdv ? "FreeDV" : modes[m].what;
+                mode_to(fdv ? 0 : m);
+                if (fdv) { ts.digital_mode = DigitalMode_FreeDV; ts.dvmode = true; }
+                ts.tx_audio_source = from[s].from;
+                ts.dsp.tx_bass_gain = pmr171_eq_tx[1] = comp_eq[c].eq;
+                for (int loud = 0; loud < 2; loud++) {
+                    out_buffer_head = out_buffer_tail = 0;
+                    fdv_at = fdv_n = 0;
+                    key_up(comp_eq[c].uhsdr, comp_eq[c].ours);
+                    fdv_filters();
+                    AudioSample_t none[1];
+                    while (audio_out_buffer_fill() < 22 * 64) audio_out_put_buffer(loud ? 32000 : 0);
+                    UsbdAudio_FillTxBuffer(none, 0);
+                    say(fdv, loud, 150, false, 0, -1);
+                    /* released here; the next over */
+                    if (fdv) fdv_heard = 77;       /* what RX decoded */
+                    TxProcessor_PrepareRun();
+                    CHECK(!fdv || (fdv_at == fdv_n && fdv_heard == 0), "%u and %u FreeDV samples of RX or the last over still wait", fdv_n - fdv_at, fdv_heard);
+                    gen_ph = 0;
+                    say(fdv, 0, MUTE, true, 0, -1);
+                    say(false, 0, HUSH / 3, false, loud, 0);         /* FreeDV: before the codec's first frame */
+                    say(fdv, 0, HUSH - HUSH / 3, false, loud, HUSH / 3);
+                    say(fdv, 0.02, SOFT, false, loud, HUSH);
+                }
+                double top = 0, differ = 0, turn = 0;
+                for (int b = 0; b < HUSH + SOFT; b++)
+                    for (int j = 0; j < IQ_BLOCK_SIZE; j++) {
+                        if (!fm) differ = fmax(differ, hypot(went[1][b][j].i - went[0][b][j].i, went[1][b][j].q - went[0][b][j].q));
+                        differ = fmax(differ, fabs(went[1][b][j].a - went[0][b][j].a));
+                        if (b < HUSH) {
+                            top = fmax(top, hypot(went[1][b][j].i, went[1][b][j].q));
+                            turn = fmax(turn, hypot(went[1][b][j].i - went[1][0][0].i, went[1][b][j].q - went[1][0][0].q));
+                        }
+                    }
+                if (verbose && (top > 0 || differ > 0) && !am && !fm) printf("%s, %s, compressor %d, %u: %.3f of the drive left from the over before\n", mode, from[s].what, comp_eq[c].uhsdr, comp_eq[c].ours, top);
+#define AFTER "%s from the %s, compressor %d, ours %u, after a release in mid-sound: "
+                CHECK(am || fm || top == 0, AFTER "%.3f of the drive in silence", mode, from[s].what, comp_eq[c].uhsdr, comp_eq[c].ours, top);
+                CHECK(!fm || turn == 0, AFTER "the carrier turns by %.3f in silence", mode, from[s].what, comp_eq[c].uhsdr, comp_eq[c].ours, turn);
+                CHECK(differ == 0, AFTER "%g from what it is after silence", mode, from[s].what, comp_eq[c].uhsdr, comp_eq[c].ours, differ);
+            }
+    ts.dsp.tx_bass_gain = pmr171_eq_tx[1] = 0;
+    gen_amp = 1;
+    key_up(2, 0);
+    mode_to(0);
+}
+
+/* the start itself: a tone, or a mic with DC on it, already there when the mute lifts */
+static void start(void)
+{
+    ts.dmod_mode = DEMOD_USB;
+    ts.tx_audio_source = TX_AUDIO_MIC;
+    for (int dc = 0; dc < 2; dc++)
+        for (int c = 0; c < 2; c++) {
+            AudioSample_t mic[AUDIO_BLOCK_SIZE], side[AUDIO_BLOCK_SIZE];
+            IqSample_t dst[IQ_BLOCK_SIZE];
+            double top = 0, all = 0, wide = 0, late = 0;
+            key_up(c ? 12 : 2, 0);
+            memset(re, 0, sizeof re);
+            memset(im, 0, sizeof im);
+            for (int b = -200; b < W / IQ_BLOCK_SIZE; b++) {
+                if (b == -50) TxProcessor_PrepareRun();        /* the key-up, its mute 50 blocks here */
+                for (int j = 0; j < IQ_BLOCK_SIZE; j++) mic[j].l = mic[j].r = (int32_t)(2147483000.0 / 12.5 * (dc ? 0.01 : 0.9 * sin(2 * M_PI * (b * IQ_BLOCK_SIZE + j) / 48)));
+                TxProcessor_Run(mic, dst, side, IQ_BLOCK_SIZE, b >= -50 && b < 0);
+                for (int j = 0; j < IQ_BLOCK_SIZE && b >= 0; j++) {
+                    const int k = b * IQ_BLOCK_SIZE + j;
+                    const double half = k < W / 2 ? 1 : 0.5 - 0.5 * cos(2 * M_PI * k / W);       /* the start as it is, the end let down */
+                    re[k] = dst[j].l / (2147483648.0 * DRIVE) * half;
+                    im[k] = dst[j].r / (2147483648.0 * DRIVE) * half;
+                    top = fmax(top, hypot(dst[j].l, dst[j].r) / (2147483648.0 * DRIVE));
+                    if (b > 100) late = fmax(late, hypot(dst[j].l, dst[j].r) / (2147483648.0 * DRIVE));
+                }
+            }
+            fft();
+            for (int j = 0; j < W; j++) { const double e = re[j] * re[j] + im[j] * im[j]; all += e; if ((j <= W / 2 ? j : W - j) * 48000.0 / W > 3500) wide += e; }
+            wide = 10 * log10(wide / all + 1e-20);
+            if (verbose) printf("%s there as the mute lifts, compressor %2d: peak %.4f, %.4f later, %.1f dB past 3.5 kHz\n", dc ? "1 % of DC" : "a tone", c ? 12 : 2, top, late, wide);
+            CHECK(top <= CEIL * 1.00001, "a start at %.3f", top);
+            CHECK(dc || wide < -40, "a tone's start: %.1f dB past 3.5 kHz", wide);
+        }
+}
+
 /* who it is for: voice in SSB and AM; not CW, FM, RTTY, PSK or USB I/Q */
 static void who(void)
 {
@@ -339,7 +466,7 @@ static float fdv_run(float ceiling, double noise, double *top, double *rms, doub
     ts.dvmode = true;
     ts.digital_mode = DigitalMode_FreeDV;
     ts.tx_audio_source = TX_AUDIO_MIC;
-    Fir_TxFreeDV_Interpolate_I = Fir_TxFreeDV_Interpolate_Q = (arm_fir_instance_f32){ .n = FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS, .c = fdv_taps };
+    fdv_filters();
     key_up(2, 0);
     AudioSample_t mic[AUDIO_BLOCK_SIZE] = { 0 }, side[AUDIO_BLOCK_SIZE];
     IqSample_t dst[IQ_BLOCK_SIZE];
@@ -398,12 +525,15 @@ static void freedv(void)
 
 int main(int argc, char **argv)
 {
-    verbose = argc > 1 && !strcmp(argv[1], "-v");
+    verbose = argc > 1 && strchr(argv[1], 'v');
     for (int i = 0; i < W; i++) hann[i] = 0.5 - 0.5 * cos(2 * M_PI * i / W);
     for (int i = 0; i < W / 2; i++) { cw[i] = cos(2 * M_PI * i / W); sw[i] = -sin(2 * M_PI * i / W); }
     TxProcessor_Init();
     unit();
     ptt();
+    rest();
+    start();
+    if (argc > 1 && strchr(argv[1], 'r')) { printf("voicelim -r: %d checks, %d failed\n", checks, fails); return fails != 0; }
     who();
     variable();
     freedv();

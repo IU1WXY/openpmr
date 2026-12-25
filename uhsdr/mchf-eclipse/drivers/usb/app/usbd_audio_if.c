@@ -261,6 +261,16 @@ static void audio_out_buffer_pop_pkt(volatile int16_t* ptr, uint32_t len)
     }
 }
 
+/* At a key-up, in the audio interrupt: what the last TX left in the buffer goes out as silence. The head and the tail
+ * stay: a packet may be coming in, and the reader takes whole blocks from the tail without a wrap. */
+void UsbdAudio_TxRest(void)
+{
+    for (uint32_t idx = 0; idx < USB_AUDIO_OUT_BUF_SIZE; idx++)
+    {
+        out_buffer[idx] = 0;
+    }
+}
+
 /* len is length in  stereo  samples */
 void UsbdAudio_FillTxBuffer(AudioSample_t *buffer, uint32_t len)
 {

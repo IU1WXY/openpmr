@@ -91,6 +91,8 @@ static void softdds_runIQ(float32_t *i, float32_t *q, uint16_t n)   /* TUNE's to
     for (unsigned k = 0; k < n; k++) i[k] = 32000.0f * (float)sin(2 * 3.14159265358979 * tuned++ / 48);
 }
 static void TxProcessor_LimiterClear(void) { }     /* not in FM's path (test_voicelim) */
+static void TxProcessor_SoundClear(void) { }       /* test_voicelim's too */
+static float32_t fm_hpf_prev_a, fm_hpf_prev_b;
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-compare"
