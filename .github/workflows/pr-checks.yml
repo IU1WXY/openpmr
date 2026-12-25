@@ -160,6 +160,27 @@ jobs:
           [ "$w" -le "$wb" ]
       - *logs
 
+  # the receive-only image is built from the same sources: a transmit function used outside its #ifndef breaks only this one
+  firmware-image-rx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container: archlinux:base-20260906.0.587075@sha256:b944cc65c5f28665dfd5fdbf5ed2997c88f5bb4a0aefac7ee8a7ef01893e5ed9
+    env:
+      PKGS: git base-devel python python-capstone python-pyelftools arm-none-eabi-gcc arm-none-eabi-binutils arm-none-eabi-newlib
+      PY: python
+    steps:
+      - *arch
+      - *checkout
+      - *toolchain
+      - name: firmware-pmr171-rx and its checks
+        run: tools/ci-step.sh firmware-pmr171-rx tools/build-uhsdr.sh firmware-pmr171-rx
+      - name: warnings against tools/warnings-baseline
+        run: |
+          w=$(grep -c 'warning:' build/uhsdr/firmware-pmr171-rx.log); wb=$(awk '$1=="firmware-pmr171-rx" {print $2}' tools/warnings-baseline)
+          echo "firmware-pmr171-rx warnings=$w (want at most $wb)" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$w" -le "$wb" ]
+      - *logs
+
   public-tree:
     runs-on: ubuntu-latest
     timeout-minutes: 10
