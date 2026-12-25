@@ -7,13 +7,14 @@ Rerun after changing readings.txt or this file; make test checks that a rebuild 
 
 A position is the drive as a CW step with a decimal, 25 the most: another mode's step times its level (LEVEL).
 Every line between two readings is straight in dB of watts against dB of position.
- Range 1, 12.0 V: set A's readings of 0.01 W up. A figure under a band's first reading takes that reading's position
-   (0.1 W on 17 and 10 m, whose first readings are 0.11 and 0.17 W).
+ Range 1, 12.0 V: set A's readings of 0.01 W up. Where the first of those is over 0.1 W (17 and 10 m: 0.11 and 0.17 W),
+   the reading under it too, so 0.1 W is between two readings.
  Range 1, 13.8 V: set B; under its first step, set A's watts times B / A at that step.
  Range 0: set C moved to CW by FM's level (80 m also by the cap it didn't have), from its first reading of 0.5 W up;
-   under that, set A's curve moved by the drive that puts it on C's reading nearest 5 W. At each figure the lower
-   position of that and set A's. A band that set C lacks takes set A's.
- 60 m, which nobody has measured: at each figure the lower position of 80 m and 40 m, on every range.
+   under that, set A's curve moved by the drive that puts it on C's reading nearest 5 W. At each figure the lowest
+   position of that, all of set C's readings, and set A's. A band that set C lacks takes set A's.
+ 60 m, which nobody has measured: at each figure the lower drive of 80 m and 40 m, on every range. The radio caps the
+   drive in the 80 m slot only, so 80 m's positions come here times that cap.
 A row ends at the band's top: its last reading that is over the one before, and that reading's position.
 """
 import math
@@ -73,6 +74,12 @@ def position(curve, w):
     return between([y for _, y in curve], [x for x, _ in curve], max(w, curve[0][1]))
 
 
+def scaled(curve, k):
+    if isinstance(curve, tuple):
+        return tuple(scaled(c, k) for c in curve)
+    return [(p * k, w) for p, w in curve]
+
+
 def lower(curves):
     """The lower position of the curves at each figure, and the end: the highest top, at its lowest position."""
     def at(w):
@@ -83,7 +90,13 @@ def lower(curves):
 
 def curves(sets):
     """Per row of the table, per band: a list of curves, the lower of which holds."""
-    a = {b: rising((s, w) for s, w in sets["A", b] if w and w >= FLOOR_W) for b in BANDS if b != 60}
+    a = {}
+    for b in BANDS:
+        if b != 60:
+            read_ = [(s, w) for s, w in sets["A", b] if w]
+            a[b] = rising(r for r in read_ if r[1] >= FLOOR_W)
+            if a[b][0][1] > SET_W[0]:
+                a[b].insert(0, [r for r in read_ if r[0] < a[b][0][0]][-1])
     b138 = {}
     for b in a:
         own = sets["B", b]
@@ -98,11 +111,11 @@ def curves(sets):
         near = min(raw, key=lambda r: abs(math.log(r[1] / SHIFT_W)))
         shift = near[0] / position(a[b], near[1])
         own = rising(r for r in raw if r[1] >= OWN_FROM_W)
-        c[b] = [([(p * shift, w) for p, w in a[b]], own), a[b]]
+        c[b] = [(scaled(a[b], shift), own), rising(raw), a[b]]
     out = []
     for row in ({b: [v] for b, v in a.items()}, {b: [v] for b, v in b138.items()}, c):
         row = dict(row)
-        row[60] = row[80] + row[40]
+        row[60] = [scaled(x, CAP_80M) for x in row[80]] + row[40]
         out.append(row)
     return out
 

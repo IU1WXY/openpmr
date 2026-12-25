@@ -8,6 +8,10 @@
  * The figures are made by tools/watts/gen_table.py from published readings of two radios (tools/watts/readings.txt).
  * A board, range or band without readings has no table here: WATTSTAB_NONE, never a guess.
  *
+ * The power range is a setting, not a kind of radio: the stock's 5 W (1) or 20 W (0) choice, store id 12, which picks
+ * the pre-PA bias and the trims that are loaded. The table's two ranges come from two radios, each read on one range
+ * only. Whether the range or the radio makes the difference between them isn't known yet.
+ *
  * On the radio the table is in flash sectors 8-9 (.bank2_ro): call this from the main loop only, never from an
  * interrupt. Portable C11, no hardware. */
 #ifndef WATTSTAB_H
@@ -25,7 +29,7 @@ typedef enum {
     WATTSTAB_OK = 0,
     WATTSTAB_MAX,       /* the band can't give the figure in this mode at these volts: its most, and those watts */
     WATTSTAB_NONE,      /* no table here: no position, no watts */
-    WATTSTAB_BADARG     /* a figure under 0.1 W or not a number, or an unknown kind: no position, no watts */
+    WATTSTAB_BADARG     /* a figure under 0.1 W, infinite or not a number, or an unknown kind: no position, no watts */
 } wattstab_status_t;
 
 typedef struct {
@@ -38,8 +42,8 @@ typedef struct {
 typedef struct { uint8_t model, variant, range, band; } wattstab_key_t;
 
 /* The position for watts in kind. volts: the supply just before the key-up, read between the 12.0 and 13.8 V rows and
- * held at them outside; 0 or not a number (not known) takes the 13.8 V row, whose top needs the least drive. Range 0
- * has one row, for every supply. */
+ * held at them outside; under 9.0 or not a number counts as not known and takes the 13.8 V row, whose top needs the least
+ * drive. Range 0 has one row, for every supply. */
 wattstab_drive_t wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float volts, float watts);
 
 /* The watts a position gives in kind: 0 under the table's first point, held at the band's top over its last, and -1
