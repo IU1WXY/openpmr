@@ -149,13 +149,15 @@ uint16_t chanui_scan_first(const struct chanui *u);
 bool chanui_prio(uint16_t prio, struct scan_target *t);
 uint16_t chanui_filter(uint16_t idx);                                    /* 0: the mode's */
 /* One line of the list, in columns; the first line shown for `rows` lines around `sel`. */
-struct chanui_row { char num[5], name[CHAN_NAME_LEN + 1], freq[11], mode[5], marks[6]; bool used; };
+struct chanui_row { char num[6], name[CHAN_NAME_LEN + 1], freq[11], mode[5], marks[6]; bool used; };
 void chanui_list_row(uint16_t idx, struct chanui_row *r);
 uint16_t chanui_list_top(uint16_t sel, uint16_t rows, uint16_t count);
 int chanui_first_empty(uint16_t count);                                  /* -1: all in use */
 
 /* Pure helpers (tested on their own). */
-bool chanui_in_use(uint16_t idx);
+bool chanui_in_use(uint16_t idx);                                         /* a user's channel, 0-999 */
+bool chanui_usable(uint16_t idx);                                         /* that, or a built-in one (worldchan.h) */
+void chanui_back(struct chanui *u, uint16_t idx);                         /* a start on built-in channel idx: channel mode */
 int  chanui_next(uint16_t from, int dir, uint16_t count);                 /* -1: none in use */
 bool chanui_scan_mem(void *ctx, uint16_t idx, struct scan_target *t);    /* scan_mem_fn     */
 bool chanui_carrier(bool fm, bool squelched, uint32_t s_units, uint8_t level);

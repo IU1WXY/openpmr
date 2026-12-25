@@ -9,6 +9,7 @@
 #include "keys.h"
 #include "oproto.h"
 #include "cat_proto.h"
+#include "worldchan.h"
 
 static void ext_read(uint16_t idx, uint8_t e[CHAN_EXT_SIZE]);
 static void name_of(uint16_t idx, char out[CHAN_NAME_LEN + 1]);
@@ -25,12 +26,16 @@ static int wrap(int v, int m) { return ((v % m) + m) % m; }
 
 bool chanui_in_use(uint16_t idx)
 {
+    if (idx >= CHAN_COUNT) return false;   /* chan_get gives channel 1000 for these; built-in ones: chanui_usable */
     const chan_record_t *r = chan_get(idx);
     return r && r->rx_hz != 0 && r->rx_hz != 0xFFFFFFFFu;
 }
 
+bool chanui_usable(uint16_t idx) { return wc_is(idx) ? wc_has(idx) : chanui_in_use(idx); }
+
 int chanui_next(uint16_t from, int dir, uint16_t count)
 {
+    if (wc_is(from)) return wc_has(from) ? wc_step(from, dir < 0 ? -1 : 1) : -1;   /* its own list */
     if (!count) return -1;
     for (int i = 1; i <= count; i++) {
         const int j = wrap((int)from + (dir < 0 ? -i : i), count);
@@ -102,6 +107,7 @@ static bool is_watts(uint8_t b) { return (b & CHANUI_WATTS_BIT) != 0u && (b & 0x
 /* ---- the store ---------------------------------------------------------------------- */
 int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[CHAN_NAME_LEN])
 {
+    if (idx >= CHAN_COUNT) return -1;                /* a built-in one is never written */
     const chan_record_t *old = chan_get(idx);
     if (!old || !v->rx_hz) return -1;
     chan_record_t r = *old;
@@ -134,8 +140,8 @@ int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[C
 
 uint16_t chanui_filter(uint16_t idx)
 {
-    const chan_record_t *r = chan_get(idx);
-    return r && chanui_in_use(idx) && r->filter_path && r->filter_path < CHANUI_FILTER_PATHS ? r->filter_path : 0;
+    const chan_record_t *r = wc_get(idx);
+    return chanui_usable(idx) && r->filter_path && r->filter_path < CHANUI_FILTER_PATHS ? r->filter_path : 0;
 }
 
 bool chanui_prio(uint16_t prio, struct scan_target *t)
@@ -166,7 +172,7 @@ const struct chanui_range *chanui_scan_ctx(const struct chanui *u)
 uint16_t chanui_scan_first(const struct chanui *u)
 {
     if (chanui_scan_ctx(u) && (u->cur < u->range.lo || u->cur > u->range.hi)) return u->range.lo;
-    return u->cur;
+    return wc_is(u->cur) ? 0 : u->cur;               /* a scan runs over the user's channels */
 }
 
 static bool power_steps;
@@ -388,7 +394,7 @@ void chanui_scan_state(struct chanui *u, bool scanning, uint8_t stop, uint16_t m
     u->scanning = scanning;
     u->last_stop = stop;
     if (!scanning) { u->scan_hz = 0; u->scan_on = CHANUI_ON_NONE; }
-    if (mem != SCAN_NO_MEM && mem < u->count) u->cur = mem;
+    if (mem < u->count || wc_has(mem)) u->cur = mem;
 }
 
 static enum chanui_act step(struct chanui *u, int delta)
@@ -427,7 +433,7 @@ static enum chanui_act list_open(struct chanui *u, uint8_t from)
     u->list = 1;
     u->list_from = from;
     u->list_back = u->cur;
-    if (from != CUI_CHAN) { const int n = chanui_first_empty(u->count); u->cur = n < 0 ? 0 : (uint16_t)n; }
+    if (from != CUI_CHAN || wc_is(u->cur)) { const int n = chanui_first_empty(u->count); u->cur = n < 0 ? 0 : (uint16_t)n; }
     u->state = CUI_LIST;
     return CUI_A_DRAW;
 }
@@ -437,7 +443,7 @@ static enum chanui_act list_close(struct chanui *u)
     u->list = 0;
     u->cur = u->list_back;
     if (u->list_from != CUI_CHAN) { u->state = CUI_VFO; return CUI_A_DRAW; }
-    if (!chanui_in_use(u->cur)) {                    /* cleared from the list */
+    if (!chanui_usable(u->cur)) {                    /* cleared from the list */
         const int n = chanui_next(u->cur, 1, u->count);
         if (n < 0) { u->state = CUI_VFO; return CUI_A_LEAVE; }
         u->cur = (uint16_t)n;
@@ -470,8 +476,8 @@ enum chanui_act chanui_cat_mode(struct chanui *u, uint8_t want)
     if (u->list && u->list_from == CUI_CHAN) return list_close(u);
     if (u->list) { u->list = 0; u->cur = u->list_back; u->state = CUI_VFO; }
     if (u->state == CUI_CHAN) return CUI_A_RECALL;
-    if (!chanui_in_use(u->cur)) {
-        const int n = chanui_next(u->cur, 1, u->count);
+    if (!chanui_in_use(u->cur)) {                    /* CAT goes to the user's own only: from a built-in one, the first */
+        const int n = chanui_next(wc_is(u->cur) ? (uint16_t)(u->count - 1u) : u->cur, 1, u->count);
         if (n < 0) return CUI_A_EMPTY;
         u->cur = (uint16_t)n;
     }
@@ -528,13 +534,14 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
         if (key == CUI_K_AF_LONG) return list_open(u, CUI_CHAN);
         if (key == CUI_K_AB) { u->state = CUI_VFO; return CUI_A_LEAVE; }
         if (ud) return step(u, ud);
+        if (wc_is(u->cur) && (key == CUI_K_MENU || key == CUI_K_LEFT || key == CUI_K_RIGHT)) return CUI_A_NONE;   /* read only: no menu, no store */
         if (key == CUI_K_MENU) { u->state = CUI_MENU; u->item = 0; return CUI_A_DRAW; }
         if (key == CUI_K_LEFT || key == CUI_K_RIGHT) { u->state = CUI_PICK; u->pick = u->cur; return CUI_A_DRAW; }
         if (lr) { u->scan_dir = (int8_t)lr; u->scan_chan = 1; return CUI_A_SCAN_MEM; }
         return CUI_A_NONE;
     case CUI_LIST:
         if (ud) return chanui_turn(u, ud);
-        if (key == CUI_K_MENU && !chanui_in_use(u->cur)) {   /* save here: the name entry next */
+        if (key == CUI_K_MENU && !chanui_usable(u->cur)) {   /* save here: the name entry next */
             u->pick = u->cur;
             u->renaming = 0;
             u->state = CUI_NAME;
@@ -632,7 +639,7 @@ enum chanui_act chanui_turn(struct chanui *u, int delta)
     case CUI_PICK: u->pick = (uint16_t)wrap(u->pick + delta, u->count); return CUI_A_DRAW;
     case CUI_NAME: chanui_name_turn(&u->name, delta); return CUI_A_DRAW;
     case CUI_MENU: u->item = (uint8_t)wrap(u->item + delta, u->list ? CUI_ITEMS : CUI_I_SAVE); return CUI_A_DRAW;
-    case CUI_LIST: u->cur = (uint16_t)wrap(u->cur + delta, u->count); return CUI_A_DRAW;
+    case CUI_LIST: u->cur = wc_is(u->cur) ? wc_step(u->cur, delta) : (uint16_t)wrap(u->cur + delta, u->count); return CUI_A_DRAW;
     case CUI_EDIT: return edit(u, delta);
     default:       return CUI_A_NONE;
     }
@@ -653,7 +660,7 @@ static void tone_text(char *b, size_t n, uint32_t idx)
 
 static void value_text(uint16_t idx, uint8_t item, char *b, size_t n)
 {
-    const chan_record_t *r = chan_get(idx);
+    const chan_record_t *r = wc_get(idx);
     uint8_t e[CHAN_EXT_SIZE];
     ext_read(idx, e);
     const int64_t off = (int64_t)r->tx_hz - r->rx_hz;
@@ -695,9 +702,9 @@ static void value_text(uint16_t idx, uint8_t item, char *b, size_t n)
 
 static void name_of(uint16_t idx, char out[CHAN_NAME_LEN + 1])
 {
-    const chan_record_t *r = chan_get(idx);
+    const chan_record_t *r = wc_get(idx);
     memset(out, 0, CHAN_NAME_LEN + 1);
-    if (r && chanui_in_use(idx) && !r->_pre[0x26])
+    if (chanui_usable(idx) && !r->_pre[0x26])
         for (unsigned i = 0; i < CHAN_NAME_LEN && r->name[i] >= 0x20 && r->name[i] < 0x7F; i++) out[i] = r->name[i];
 }
 
@@ -719,6 +726,7 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
     *cursor = -1;
     t[0] = 0;
     snprintf(v, sizeof v, "CH%03u", (unsigned)(shown + 1u) % 10000u);
+    if (wc_is(shown)) { memset(v, 0, 8); wc_number(shown, v); }   /* its plan's own number */
     memcpy(label, v, 8);
     label[8] = 0;
     const char *stop = u->last_stop < sizeof stop_names / sizeof stop_names[0] ? stop_names[u->last_stop] : "";
@@ -738,6 +746,12 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
         else if (*stop) snprintf(t, sizeof t, "Scan stopped: %s", stop);
         break;
     case CUI_CHAN: {
+        if (wc_is(u->cur)) {                             /* a built-in one: its name and its list's */
+            name_of(u->cur, nm);
+            snprintf(t, sizeof t, "%s%s  %s%s%s", u->scanning ? "SCAN " : "", nm, wc_title(u->cur), *stop ? " stop: " : "", stop);
+            if (u->scanning) colour = CUI_C_SCAN;
+            break;
+        }
         const chan_record_t *r = chan_get(u->cur);
         uint8_t e[CHAN_EXT_SIZE];
         ext_read(u->cur, e);
@@ -808,10 +822,11 @@ static const char *mode_name(const chan_record_t *r)
 void chanui_list_row(uint16_t idx, struct chanui_row *w)
 {
     memset(w, 0, sizeof *w);
-    snprintf(w->num, sizeof w->num, "%u", (unsigned)(idx + 1u) % 10000u);
-    w->used = chanui_in_use(idx);
+    if (wc_is(idx)) wc_number(idx, w->num);
+    else snprintf(w->num, sizeof w->num, "%u", (unsigned)(idx + 1u) % 10000u);
+    w->used = chanui_usable(idx);
     if (!w->used) { memcpy(w->name, "(empty)", 8); return; }
-    const chan_record_t *r = chan_get(idx);
+    const chan_record_t *r = wc_get(idx);
     uint8_t e[CHAN_EXT_SIZE];
     ext_read(idx, e);
     name_of(idx, w->name);
@@ -826,8 +841,15 @@ void chanui_list_row(uint16_t idx, struct chanui_row *w)
 }
 
 /* chan-txoff (chanui.h) */
-void chanui_set_on(struct chanui *u, uint16_t idx) { u->on = idx < u->count ? idx : CHANUI_ON_NONE; }
-void chanui_scan_on(struct chanui *u, uint16_t idx) { u->scan_on = idx < u->count ? idx : CHANUI_ON_NONE; }
+_Static_assert(CHANUI_ON_NONE == WC_NONE, "no channel");
+void chanui_set_on(struct chanui *u, uint16_t idx) { u->on = idx < u->count || wc_has(idx) ? idx : CHANUI_ON_NONE; }
+void chanui_scan_on(struct chanui *u, uint16_t idx) { u->scan_on = idx < u->count || wc_has(idx) ? idx : CHANUI_ON_NONE; }
+void chanui_back(struct chanui *u, uint16_t idx)
+{
+    if (!wc_has(idx) || u->state != CUI_VFO) return;
+    u->cur = idx;
+    u->state = CUI_CHAN;
+}
 bool chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz)
 {
     if (u->scanning || from_hz == to_hz) return false;   /* recall-keyed-8: `on` is the glue's apply's own */
@@ -841,6 +863,7 @@ bool chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz)
     return true;
 }
 
+/* a built-in channel is never TX off: no address of one passes i < count, and nothing here may read the table (bank 2) */
 static bool row_off(const struct chanui *u, uint16_t i)
 {
     return i < u->count && chanui_in_use(i) && (chan_get(i)->flags & CHAN_FLAG_TX_OFF) != 0;

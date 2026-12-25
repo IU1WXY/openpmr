@@ -30,6 +30,7 @@
 #include "keys.h"
 #include "cat_proto.h"
 #include "chanui.h"
+#include "worldchan.h"
 #include "pmr171_txcarrier_glue.h"  /* Pmr171TxCarrier_NarrowFmByChip */
 #include "scan.h"
 
@@ -67,6 +68,7 @@ static const char *cui_note;
 static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter, pwr; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
 static volatile uint8_t keyed_move;   /* recall-follow-2: a keyed move off a channel, waiting for ChangeFrequency's word */
 static volatile uint32_t keyed_to;    /* recall-follow-2: that move's frequency, clamped as ChangeFrequency's */
+static uint8_t off_last;   /* world-read: PowerOff kept wc_last for the save */
 static uint8_t own_kept;   /* recall-keyed-8: vfo_own taken at a scan start: the stop's apply keeps it */
 static uint8_t swap_pend;   /* recall-keyed-14 (review-260i 1): an A/B swap asked on a channel, done after its RESTORE */
 static const uint8_t AB_SWAP = 1u, AB_COPY = 2u;   /* recall-keyed-15 (review-260j R2a): swap_pend's two, the swap and A=B */
@@ -190,7 +192,7 @@ static uint8_t in_recall;   /* review-251b R11: the apply's own frequency set le
 /* A channel in full, set by apply_named only: power 0 is the VFO's own (the menu's "as VFO") */
 static void recall_body(uint16_t idx)
 {
-    const chan_record_t *r = chan_get(idx);
+    const chan_record_t *r = wc_get(idx);           /* the user's, or a built-in one, by the same steps */
     const uint32_t hz = Pmr171BandPull_Recall(Pmr171Tune_Clamp(r->rx_hz));
     df.tune_new = hz;                                /* applied by the main loop, as a CAT set; OUT-BAND-EN */
     set_cat_mode(r->rx_mode);                        /* after the frequency: nothing judges by the old dial */
@@ -532,7 +534,7 @@ void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back)
 void Pmr171ChanUi_ChanTouched(uint16_t idx)
 {
     if (!cui_ready || want.set || cui.on == CHANUI_ON_NONE) return;   /* a waiting request reads the records live */
-    if (idx == PMR171_CHANUI_ALL || idx == cui.on) want_put(W_FULL, cui.on, 0, W_NO_MODE);
+    if ((idx == PMR171_CHANUI_ALL && !wc_is(cui.on)) || idx == cui.on) want_put(W_FULL, cui.on, 0, W_NO_MODE);
 }
 
 /* ctl-scan: SCAN_CTL through the acts the radio's own scan keys give (chanui_link_scan). 0 done, or nothing to stop
@@ -700,7 +702,7 @@ static void scan_tick(void)
          * scan's; a band scan held on its priority channel, scan.c naming none there), or none at the scan's
          * frequency and mode (a look's return, a band step, a channel emptied during the scan: review-260c 2) */
         uint16_t m = o.mem != SCAN_NO_MEM ? o.mem : !o.retune ? cui.scan_on : SCAN_NO_MEM;
-        if (m >= CHAN_COUNT || !chanui_in_use(m)) m = SCAN_NO_MEM;
+        if (!chanui_usable(m)) m = SCAN_NO_MEM;
         if (m != SCAN_NO_MEM) want_put(W_FULL, m, 0, W_NO_MODE);
         else want_put(W_HERE, CHANUI_ON_NONE, o.retune ? o.hz : 0u,   /* #98: a band look's return takes the band's mode back */
                       o.retune && (sc_mem || o.mode != mode_to_cat(ts.dmod_mode)) ? o.mode : (uint8_t)W_NO_MODE);
@@ -726,7 +728,7 @@ static void apply_named(void)
     const uint8_t mode = want.mode;
     in_recall = 1;
     (void)Pmr171ModeKey_Now();   /* the user's own flip since the last look, noted before the channel's side */
-    if (how == W_FULL && (ch >= CHAN_COUNT || !chanui_in_use(ch))) {
+    if (how == W_FULL && !chanui_usable(ch)) {
         const bool chan = cui.state != CUI_VFO;
         ch = chan ? chanui_gone(&cui) : CHANUI_ON_NONE;
         if (ch == CHANUI_ON_NONE) how = chan ? W_RESTORE : W_HERE;
@@ -770,6 +772,7 @@ static void apply_named(void)
         ch = CHANUI_ON_NONE;
     }
     chanui_set_on(&cui, ch);                        /* chan-txoff: its TX row counts from here */
+    wc_last_set(ch);                                /* a built-in one: what a start finds it by, saved with the settings */
     own_kept = 0;
     rem.have = rem.scan = 0;                        /* rem_apply puts them back after a set by the computer */
     in_recall = 0;
@@ -825,10 +828,10 @@ static void remote_end(uint32_t to_hz)
         const bool same = to_hz == df.tune_new;
         sc_key = SCAN_KEY_STOP;
         scan_tick();                                    /* the stop's request: its channel in full, or the scan's frequency */
-        if (same && at < CHAN_COUNT && chanui_in_use(at)) want_put(W_FULL, at, 0, W_NO_MODE);
+        if (same && chanui_usable(at)) want_put(W_FULL, at, 0, W_NO_MODE);
         if (cat_mode_req == 0) cat_mode_act(true);      /* 0x42 0 in the same pass: first, as a Tick between would */
         cat_mode_req = 0xFFu;                           /* 0x42 1 in a scan does nothing */
-        const uint32_t end = want.how == W_FULL ? Pmr171BandPull_Recall(Pmr171Tune_Clamp(chan_get(want.ch)->rx_hz))
+        const uint32_t end = want.how == W_FULL ? Pmr171BandPull_Recall(Pmr171Tune_Clamp(wc_get(want.ch)->rx_hz))
                                                 : want.hz ? want.hz : df.tune_new;
         if (to_hz != PMR171_REMOTE_MODE && (to_hz != end || want.how == W_RESTORE)) {
             (void)chanui_freq_moved(&cui, 0, 1);        /* any move: to VFO mode */
@@ -927,12 +930,47 @@ void Pmr171ChanUi_PowerOff(void)
     const bool here = want.set && want.how == W_HERE;
     if (cui.on == CHANUI_ON_NONE && !here && !own_kept) return;   /* review-260g 1: a scan from the VFO: its own back */
     if (!here) want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
+    uint16_t last[WC_LAST_WORDS];                   /* the VFO's own back, and the built-in channel kept beside it for the start */
+    memcpy(last, wc_last, sizeof last);
     apply_named();
+    if (!here) { memcpy(wc_last, last, sizeof last); off_last = 1; }
 }
+
+/* world-read: the first Tick after a start: a built-in channel in use at the last save, in channel mode again, or, when
+ * this version's lists lack it, its frequency and mode with no channel shown (WC_KEPT). Both are a channel applied: the
+ * VFO's own stays the VFO's own (SaveOwn), and a move, A/B or a channel key leaves them as any channel */
+static void wc_start(void)
+{
+    const uint16_t ch = wc_last_find();
+    if (ch == WC_NONE) return;
+    if (ch != WC_KEPT) { list_vfo(); chanui_back(&cui, ch); }
+    want_put(W_FULL, ch, 0, W_NO_MODE);
+}
+
+#ifdef PMR171_DEV_PEEK
+/* development builds only, until the lists have a screen: a built-in channel's address written here over the probe is
+ * recalled at the next Tick, from the VFO or channel mode, and the word goes back to 0 */
+volatile uint16_t pmr171_wc_go __attribute__((used));
+static void wc_go(void)
+{
+    const uint16_t ch = pmr171_wc_go;
+    if (!ch) return;
+    pmr171_wc_go = 0;
+    if (!wc_has(ch) || ch == WC_KEPT || cui.scanning || (cui.state != CUI_VFO && cui.state != CUI_CHAN)) return;
+    if (cui.state == CUI_VFO) list_vfo();
+    cui.cur = ch;
+    cui.state = CUI_CHAN;
+    act(CUI_A_RECALL);
+}
+#endif
 
 void Pmr171ChanUi_Tick(void)
 {
-    if (!cui_ready) { chanui_init(&cui, CHAN_COUNT); cui_ready = 1; }
+    if (!cui_ready) { chanui_init(&cui, CHAN_COUNT); cui_ready = 1; wc_start(); }
+    if (off_last) { off_last = 0; wc_last_set(cui.on); }   /* the radio went on after its power-off save */
+#ifdef PMR171_DEV_PEEK
+    wc_go();
+#endif
     chanui_set_scan(&cui, pmr171_scan_range, pmr171_scan_from, pmr171_scan_to);   /* SET's scan rows */
     chanui_power_steps(Pmr171EepromCal_PowerSteps() != 0);   /* power-steps-2: the power shown as steps */
     if (Pmr171EepromCal_WattsHere()) chanui_watts_set(Pmr171EepromCal_ChanByte, Pmr171EepromCal_ChanDw);   /* watts-app: CHAN's watts */

@@ -113,6 +113,7 @@ extern uint16_t pmr171_js8_info[PMR171_JS8_INFO_IDS];     /* pmr171_js8_glue.c: 
 #if EEPROM_PMR171_JS8_INFO + PMR171_JS8_INFO_IDS > EEPROM_FIRST_UNUSED
 #error "js8-keypad: the INFO text's store ids"
 #endif
+extern uint16_t wc_last[PMR171_WC_LAST_IDS];              /* firmware/worldchan/worldchan.c: the built-in channel in use (world-read) */
 extern uint16_t pmr171_sb_keep[PMR171_SB_KEEP_IDS];       /* pmr171_modekey_glue.c: firmware/uikeys uk_sb_keep (sb-poweroff) */
 extern uint16_t ua_app_use[8];     /* firmware/uiapps/uiapps.h: UA_USE_WORDS, the apps' use counts */
 uint8_t pmr171_model_ask;   /* owner-asks: RFP_ASK_* */
@@ -748,6 +749,9 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 0, &pmr171_sb_keep[0], 0, 0, 0xffff},   /* sb-poweroff: each mode's last sideband */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 1, &pmr171_sb_keep[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 2, &pmr171_sb_keep[2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 0, &wc_last[0], 0, 0, 0xffff},   /* world-read: the built-in channel in use */
+    { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 1, &wc_last[1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 2, &wc_last[2], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 0, &pmr171_js8_info[0], 0, 0, 0xffff},   /* js8-keypad: JS8's INFO text */
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 1, &pmr171_js8_info[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 2, &pmr171_js8_info[2], 0, 0, 0xffff},
@@ -1815,6 +1819,10 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
     ts.display_rx_iq = ts.iq_auto_correction == 0;
 
 #ifdef PMR171_BOARD
+    if (load_freq_mode_defaults)
+    {
+        wc_last[0] = wc_last[1] = wc_last[2] = 0;   // world-read: a start on the frequency defaults, not on a channel
+    }
     Pmr171ModeKey_SbLoad();   // sb-poweroff: each mode's sideband pick, and a start in RTTY or PSK on its own
 #endif
 

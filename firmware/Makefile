@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ipwrtab -Iwattset -Iwattstab -Itxrefuse -Ioproto -Irtsrule -Icwprac -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ifmapp -Imusicapp -Ikeyerapp -Ikeyer -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Isbflip -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iscrhold -Iswrsweep -Iuitime -Icpuload -Ifiltsel -Iinclude -Ipttpin -Itxswitch -Icompass -Idmr
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Iworldchan -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ipwrtab -Iwattset -Iwattstab -Itxrefuse -Ioproto -Irtsrule -Icwprac -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ifmapp -Imusicapp -Ikeyerapp -Ikeyer -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Isbflip -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iscrhold -Iswrsweep -Iuitime -Icpuload -Ifiltsel -Iinclude -Ipttpin -Itxswitch -Icompass -Idmr
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -55,6 +55,8 @@ SWS      = swrsweep/swrsweep.c
 SWC      = sweepcalc/sweepcalc.c
 MMP      = memmap/memmap.c
 CUI      = chanui/chanui.c
+# chanui's built-in channels; not in CUI, which test/pwr_old.sh builds from older commits too
+WCN      = worldchan/worldchan.c worldchan/wc_table.c
 CWT      = cwtext/cwtext.c cwtext/ita2.c
 T9       = t9/t9.c t9/t9_words.c t9/t9_english.c
 CHS      = chanstore/chanstore.c chanstore/chanimport.c chanstore/chs2.c
@@ -1435,9 +1437,9 @@ build/test_chs2: $(CHS) $(CAL) test/test_chs2.c | build
 build/test_chansets: $(CST) $(TXP) channel/channel_manager.c test/test_chansets.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_memmap: $(MMP) $(CUI) channel/channel_manager.c $(OPR) test/test_memmap.c | build
+build/test_memmap: $(MMP) $(CUI) $(WCN) channel/channel_manager.c $(OPR) test/test_memmap.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_chanui: $(CUI) $(MMP) channel/channel_manager.c $(OPR) test/test_chanui.c | build
+build/test_chanui: $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) test/test_chanui.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_cwtext: $(CWT) test/test_cwtext.c | build
 	$(CC) $(CFLAGS) $^ -o $@
@@ -2542,12 +2544,12 @@ build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_S
 	awk '/^(static void UiDriver_ToggleDigitalMode|static void UiDriver_ChangeToNextDemodMode|void UiDriver_SelectBandMemory)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/mset_uid.c
 	awk '/^(static uint8_t mode_now|const char \*Pmr171UiModes_Side)\(void\)$$/{p=1} p{print} p&&/^}/{p=0}' $(dir $(MKG_SRC))pmr171_uimodes_glue.c > build/mset_umg.c
 	$(CC) $(CFLAGS) -DUMG_FN='"$(abspath build/mset_umg.c)"' -DMKG_FN='"$(abspath build/mset_fn.c)"' -DCHUIG_FN='"$(abspath build/chuig_fn.c)"' -DRM_FN='"$(abspath build/mset_rm.c)"' -DUID_FN='"$(abspath build/mset_uid.c)"' -DUKG_FN='"$(abspath build/mset_ukg.c)"' test/test_modeset_glue.c $(UIM) $(UIK) -o $@
-build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $(CATG_SRC))pmr171_menu_glue.c $(dir $(CATG_SRC))pmr171_txprotect_glue.c $(dir $(CATG_SRC))../cat/cat_driver.c $(UID_SRC) $(UID_SRC:ui_driver.c=ui_configuration.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c) $(RM_SRC) $(CUI) $(MMP) channel/channel_manager.c $(OPR) $(SCN) | build
+build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $(CATG_SRC))pmr171_menu_glue.c $(dir $(CATG_SRC))pmr171_txprotect_glue.c $(dir $(CATG_SRC))../cat/cat_driver.c $(UID_SRC) $(UID_SRC:ui_driver.c=ui_configuration.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c) $(RM_SRC) $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) $(SCN) $(TXP) worldchan/worldchan.h | build
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/ckg_req.c
 	awk '/^bool RadioManagement_ModeNeedsTranslation\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/ckg_rm.c
 	@test "$$(grep -c Pmr171ChanUi_KeyUpWait build/ckg_req.c)" = 1 || { echo "chanui keyed: the PTT request's text not found in $(RM_SRC)"; exit 1; }
 	awk '/^#define (QN|LIST_W) / ||(/^static [^(]*;/ && !/ line_(own|cur)/) || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
-	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick|cat_mode_act|rem_apply|remote_end)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|RemoteApply|RemoteWill|RemoteB|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|Waiting|SaveOwn|SwapAB|CopyAB|AbBusy|RemoteSet|SplitSet|LinkScan)|void Pmr171ChanUi_ScanInfo)\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
+	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick|cat_mode_act|rem_apply|remote_end|wc_start)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|RemoteApply|RemoteWill|RemoteB|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|Waiting|SaveOwn|SwapAB|CopyAB|AbBusy|RemoteSet|SplitSet|LinkScan)|void Pmr171ChanUi_ScanInfo)\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
 	@L="$$(grep -rlE --include='*.[ch]' --exclude-dir=test --exclude-dir=build 'chanui\.h"|struct chanui|chanui_set_on' . ../uhsdr | grep -vE '(^|/)chanui/chanui\.[ch]$$' | xargs -r grep -HnE 'chanui_set_on\(|[.>]on[[:space:]]*([-+*/|&^]|<<|>>)?=([^=]|$$)')"; \
 	test "$$(printf '%s\n' "$$L" | grep -c .)" = 1 && printf '%s\n' "$$L" | grep -q 'pmr171_chanui_glue\.c:[0-9]*: *chanui_set_on(&cui, ' \
 	  && test "$$(awk '/^static void apply_named\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(CKG_SRC) | grep -c 'chanui_set_on(')" = 1 \
@@ -2560,7 +2562,7 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $
 	awk '/^(void Pmr171TxProtect_RestoreNow|int Pmr171TxProtect_LevelTakes)\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(CATG_SRC))pmr171_txprotect_glue.c > build/ckg_restore.c
 	awk '/ckg-save begin/{p=1} p{print} /ckg-save end/{exit}' $(UID_SRC:ui_driver.c=ui_configuration.c) > build/ckg_save.c
 	awk '/^static uint16_t UiConfiguration_WriteOwn\(/{p=1} p{print} p&&/^}/{exit}' $(UID_SRC:ui_driver.c=ui_configuration.c) > build/ckg_wown.c
-	$(CC) $(CFLAGS) -DCKG_SAVEC='"$(abspath build/ckg_save.c)"' -DCKG_WOWN='"$(abspath build/ckg_wown.c)"' -DCKG_BANDSLOT=$$(cat $(UID_SRC) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) | grep -c 'Pmr171ChanUi_BandSlot(&own_hz') -DCKG_SWEEP_SCAN=$$(grep -c 'if (Pmr171ChanUi_Scanning()) return' $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c)) -DCKG_RM='"$(abspath build/ckg_rm.c)"' -DCKG_DECL='"$(abspath build/ckg_decl.c)"' -DCKG_FN='"$(abspath build/ckg_fn.c)"' -DCKG_REQ='"$(abspath build/ckg_req.c)"' -DCKG_CAT='"$(abspath build/ckg_cat.c)"' -DCKG_CATSET='"$(abspath build/ckg_catset.c)"' -DCKG_ROW='"$(abspath build/ckg_row.c)"' -DCKG_RESTORE='"$(abspath build/ckg_restore.c)"' -DCKG_FTSPLIT='"$(abspath build/ckg_ftsplit.c)"' -DCKG_AUTOSAVE_NAMED=$$(grep -c 'Pmr171ChanUi_Named()' $(UID_SRC)) $$(grep -q '^int Pmr171ChanUi_SaveOwn' $(CKG_SRC) && echo -DCKG_SAVE) $$(grep -q '^void Pmr171ChanUi_MoveTaken' $(CKG_SRC) && echo -DCKG_MOVE_TAKEN) -DCKG_SAVE_OWN=$$(grep -c 'Pmr171ChanUi_SaveOwn(' $(UID_SRC:ui_driver.c=ui_configuration.c)) -DCKG_SWAP_HOOK=$$(grep -c 'if (Pmr171ChanUi_SwapAB())' $(UID_SRC)) -DCKG_COPY_HOOK=$$(grep -c 'if (Pmr171ChanUi_CopyAB())' $(UID_SRC)) -DCKG_CLEAR_AFTER=$$(awk '/save_own_in = false/{n++; if (!f) b=1} /retval = UiWriteSettingEEPROM_Filter\(\)/{f=1} END{print (n == 1 && !b) ? 1 : 0}' $(UID_SRC:ui_driver.c=ui_configuration.c)) test/test_chanui_keyed.c build/ckg_scan.o $(CUI) $(MMP) channel/channel_manager.c $(OPR) -o $@
+	$(CC) $(CFLAGS) -DCKG_SAVEC='"$(abspath build/ckg_save.c)"' -DCKG_WOWN='"$(abspath build/ckg_wown.c)"' -DCKG_BANDSLOT=$$(cat $(UID_SRC) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) | grep -c 'Pmr171ChanUi_BandSlot(&own_hz') -DCKG_SWEEP_SCAN=$$(grep -c 'if (Pmr171ChanUi_Scanning()) return' $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c)) -DCKG_RM='"$(abspath build/ckg_rm.c)"' -DCKG_DECL='"$(abspath build/ckg_decl.c)"' -DCKG_FN='"$(abspath build/ckg_fn.c)"' -DCKG_REQ='"$(abspath build/ckg_req.c)"' -DCKG_CAT='"$(abspath build/ckg_cat.c)"' -DCKG_CATSET='"$(abspath build/ckg_catset.c)"' -DCKG_ROW='"$(abspath build/ckg_row.c)"' -DCKG_RESTORE='"$(abspath build/ckg_restore.c)"' -DCKG_FTSPLIT='"$(abspath build/ckg_ftsplit.c)"' -DCKG_AUTOSAVE_NAMED=$$(grep -c 'Pmr171ChanUi_Named()' $(UID_SRC)) $$(grep -q '^int Pmr171ChanUi_SaveOwn' $(CKG_SRC) && echo -DCKG_SAVE) $$(grep -q '^void Pmr171ChanUi_MoveTaken' $(CKG_SRC) && echo -DCKG_MOVE_TAKEN) -DCKG_SAVE_OWN=$$(grep -c 'Pmr171ChanUi_SaveOwn(' $(UID_SRC:ui_driver.c=ui_configuration.c)) -DCKG_SWAP_HOOK=$$(grep -c 'if (Pmr171ChanUi_SwapAB())' $(UID_SRC)) -DCKG_COPY_HOOK=$$(grep -c 'if (Pmr171ChanUi_CopyAB())' $(UID_SRC)) -DCKG_CLEAR_AFTER=$$(awk '/save_own_in = false/{n++; if (!f) b=1} /retval = UiWriteSettingEEPROM_Filter\(\)/{f=1} END{print (n == 1 && !b) ? 1 : 0}' $(UID_SRC:ui_driver.c=ui_configuration.c)) test/test_chanui_keyed.c build/ckg_scan.o $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) $(TXP) -o $@
 
 # small-fixes-1: the S-meter's table search, cut from ui_driver.c, against a guard page past the table
 SMT_T = $(if $(wildcard $(UID_SRC)),build/test_smeter_loop)
@@ -2629,7 +2631,7 @@ build/test_note_redraw: test/test_note_redraw.c test/glue_cut.awk $(NOTER_SRC) |
 	awk -f test/glue_cut.awk -v re='^void Pmr171UiApps_Redraw[(]' $(NOTER_SRC) > build/note_redraw.c
 	$(CC) $(CFLAGS) -DREDRAW='"$(abspath build/note_redraw.c)"' test/test_note_redraw.c -o $@
 
-# worldchan: the world's channel lists, made by tools/worldchan/gen.py; not in any image yet; its own lines
+# worldchan: the world's channel lists, made by tools/worldchan/gen.py, and their reader; its own lines
 WCH = worldchan/wc_table.c
 test: run-worldchan
 check: check-worldchan
@@ -2640,5 +2642,5 @@ check-worldchan: | build
 	$(CC) $(CFLAGS) -Iworldchan -fsyntax-only $(WCH)
 	mkdir -p build/worldchan && python3 -I ../tools/worldchan/gen.py build/worldchan
 	cmp build/worldchan/wc_table.c $(WCH) && cmp build/worldchan/world-channels.js ../web/world-channels.js && cmp build/worldchan/world-channels.md ../docs/world-channels.md
-build/test_worldchan: $(WCH) worldchan/worldchan.h test/test_worldchan.c ../tools/worldchan/lists.tsv ../tools/worldchan/channels.tsv | build
+build/test_worldchan: $(WCN) $(CUI) $(MMP) channel/channel_manager.c $(OPR) worldchan/worldchan.h test/test_worldchan.c ../tools/worldchan/lists.tsv ../tools/worldchan/channels.tsv | build
 	$(CC) $(CFLAGS) -Iworldchan $(filter %.c,$^) -o $@

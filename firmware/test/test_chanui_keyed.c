@@ -18,6 +18,9 @@
 #include "chanui.h"
 #include "scan.h"
 #include "keys.h"
+#include "worldchan.h"
+#include "txpolicy.h"
+#include "cat_proto.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("    line %d: %s\n", __LINE__, #c); fails++; } } while (0)
@@ -228,7 +231,6 @@ STUB uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor *
 /* recall-keyed-7: radio_management.c's PTT request (cut out by the Makefile, as test_pttwait's) over the real
  * KeyUpWait, with the settings recorded at the TX switch */
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_PADDLE };
-enum { TXP_OK, TXP_REFUSED_TX_LOCK };
 enum { TXR_TX_LOCK = 1, TXR_TX_DISABLED, TXR_BUSY };
 static uint8_t tx_by = TXSW_BY_OTHER;
 STUB bool RadioManagement_IsTxDisabled(void) { return false; }
@@ -243,9 +245,23 @@ STUB void __disable_irq(void) { }
 STUB int Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
 STUB void Pmr171TxRefuse_Note(int r) { (void)r; }
 static struct { int n; uint32_t hz, tx_vfo, tone; uint8_t mode, power; bool split, txoff; } keyed_on;
+static txp_settings_t pol;
+static bool pol_on;
+static uint32_t pol_hz;
+static int pol_r;
+static txp_mode_t pol_mode(uint8_t cat)
+{
+    return cat == CAT_M_CWR ? TXP_MODE_CW : cat == CAT_M_AM ? TXP_MODE_AM : cat == CAT_M_USB ? TXP_MODE_USB : cat == CAT_M_LSB ? TXP_MODE_LSB : TXP_MODE_FM;
+}
 STUB void RadioManagement_SwitchTxRx(uint8_t m, bool tune)
 {
     (void)tune;
+    /* world-read: with pol_on, the TX check of the switch (Pmr171TxPolicy_KeyUp's txp_check) on the frequency TX goes out on */
+    if (m == TRX_MODE_TX && pol_on) {
+        pol_hz = split_on ? vfo_other.dial_value : df.tune_new;
+        pol_r = txp_check(&pol, pol_hz, pol_mode(ts.dmod_mode));
+        if (pol_r != TXP_OK) return;
+    }
     if (m == TRX_MODE_TX) {
         keyed_on.n++; keyed_on.hz = df.tune_new; keyed_on.tx_vfo = vfo_other.dial_value;
         keyed_on.tone = ts.fm_subaudible_tone_gen_select; keyed_on.mode = ts.dmod_mode; keyed_on.power = ts.power_level;
@@ -1531,6 +1547,114 @@ static void run(const char *name, void (*fn)(void))
     total += f;
 }
 
+/* ---- world-read: the built-in channels ---- */
+static uint16_t wc_at(uint32_t hz)
+{
+    for (unsigned s = 0; s < wc_nsets; s++)
+        for (unsigned n = 0; n < wc_sets[s].channels; n++) if (wc_get(WC_ADDR(s, n))->rx_hz == hz) return WC_ADDR(s, n);
+    return WC_NONE;
+}
+static void wc_recall(uint16_t a) { cui.cur = a; cui.state = CUI_CHAN; act(CUI_A_RECALL); tick(); }
+static bool own_saved(void) { struct pmr171_own o; return Pmr171ChanUi_SaveOwn(&o) && o.rx == VFO_HZ && o.dmod == DEMOD_FM && o.power == VFO_PWR && !o.split && o.gen == 0; }
+/* a start on what the store has: the VFO's own, and wc_last */
+static void wc_boot(void)
+{
+    cui_ready = 0; want.set = 0; own_kept = off_last = 0;
+    memset(&vfo_own, 0, sizeof vfo_own);
+    df.tune_new = VFO_HZ; ts.dmod_mode = DEMOD_FM; ts.power_level = VFO_PWR; split_on = false;
+    ts.fm_subaudible_tone_gen_select = ts.fm_subaudible_tone_det_select = 0;
+    rx(); tick();
+}
+static void k_wc_use(void)
+{
+    setup2(false);
+    put(999, 433920000u, 438920000u, 2, 20, 41);
+    ROM[999].flags |= CHAN_FLAG_TX_OFF;                             /* the marker chan_get gives for any index past 999 */
+    chan_init(&BE);
+    const uint16_t a = wc_at(156800000u);
+    CHECK(wc_is(a));
+    wc_recall(a);
+    CHECK(cui.on == a && df.tune_new == 156800000u && !split_on && ts.power_level == VFO_PWR && !chanui_tx_off(&cui));
+    CHECK(own_saved() && wc_last[0] == (156800000u & 0xFFFFu) && wc_last[1] == 156800000u >> 16);
+    Pmr171ChanUi_ChanTouched(999); CHECK(!want.set);
+    Pmr171ChanUi_ChanTouched(PMR171_CHANUI_ALL); CHECK(!want.set);   /* a USB write is never to it */
+    key(KEYS_EV_SHORT, KEY_UP); tick();
+    CHECK(cui.on == a + 1 && df.tune_new == wc_get((uint16_t)(a + 1u))->rx_hz && own_saved());
+    wc_recall(5); CHECK(cui.on == 5 && wc_last[0] == 0 && wc_last[1] == 0 && wc_last[2] == 0 && own_saved());
+    wc_recall(a);
+    g_move(); tick();                                               /* a move off it: the VFO's from here, as off any channel */
+    struct pmr171_own o;
+    CHECK(cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO && df.tune_new == MOVE_HZ && !Pmr171ChanUi_SaveOwn(&o) && wc_last[1] == 0 && wc_last[2] == 0);
+}
+static void k_wc_restart(void)
+{
+    setup2(false);
+    const uint16_t a = wc_at(156800000u);
+    wc_recall(a);
+    uint16_t w[WC_LAST_WORDS];
+    memcpy(w, wc_last, sizeof w);
+    Pmr171ChanUi_PowerOff();
+    CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == VFO_HZ && !memcmp(w, wc_last, sizeof w));   /* the save: the VFO's own, and the channel */
+    Pmr171ChanUi_PowerOff(); CHECK(!memcmp(w, wc_last, sizeof w));  /* restart-save-twice */
+    wc_boot();
+    CHECK(cui.on == a && cui.cur == a && cui.state == CUI_CHAN && df.tune_new == 156800000u && own_saved());
+    Pmr171ChanUi_PowerOff();
+    tick();                                                         /* the power-off given up: the radio is on the VFO */
+    CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == VFO_HZ && wc_last[0] == 0 && wc_last[1] == 0 && wc_last[2] == 0);
+    wc_boot(); CHECK(cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO && df.tune_new == VFO_HZ);
+    wc_recall(a); g_move(); Pmr171ChanUi_PowerOff();                /* a move not yet taken: no channel at the start */
+    CHECK(df.tune_new == MOVE_HZ && wc_last[1] == 0 && wc_last[2] == 0);
+    wc_boot(); wc_recall(a); tx(); Pmr171ChanUi_PowerOff();                    /* keyed: nothing applied; the save has both */
+    CHECK(cui.on == a && own_saved() && !memcmp(w, wc_last, sizeof w));
+}
+static void k_wc_gone(void)
+{
+    setup2(false);
+    const uint16_t a = wc_at(156800000u);
+    wc_recall(a);
+    wc_last[2] ^= 8u;                                               /* the row's text is another: no row has this check */
+    uint16_t w[WC_LAST_WORDS];
+    memcpy(w, wc_last, sizeof w);
+    wc_boot();
+    CHECK(cui.on == WC_KEPT && cui.state == CUI_VFO && df.tune_new == 156800000u && ts.dmod_mode == wc_get(a)->rx_mode && !split_on);
+    CHECK(own_saved() && !memcmp(w, wc_last, sizeof w) && !chanui_tx_off(&cui));
+    Pmr171ChanUi_PowerOff(); wc_boot(); CHECK(cui.on == WC_KEPT && own_saved());   /* and at the next start */
+    CHECK(Pmr171ChanUi_SwapAB() == 1);                              /* A/B: the VFO's own first, as on a channel */
+    CHECK(cui.on == CHANUI_ON_NONE && wc_last[1] == 0);
+    wc_recall(a); wc_last[2] ^= 8u; wc_boot();
+    g_move(); tick(); CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == MOVE_HZ && wc_last[1] == 0);
+    wc_last[0] = wc_last[1] = wc_last[2] = 0xFFFF; wc_boot();       /* a damaged store */
+    CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == VFO_HZ);
+}
+/* every built-in channel keyed: TX goes out on its TX frequency only where the TX check lets that frequency, with the TX
+ * lock on and off and the range on regional: the same answer as for the frequency set by hand */
+static void k_wc_tx(void)
+{
+    setup2(false);
+    pol_on = true;
+    unsigned went_on = 0, refused = 0, n_all = 0;
+    for (int pass = 0; pass < 3; pass++) {                          /* regional; regional, locked; filters */
+        txp_settings_default(&pol);
+        CHECK(txp_set_region(&pol, TXP_REGION_US) == TXP_OK && txp_set_tx_range(&pol, pass == 2 ? TXP_RANGE_FILTERS : TXP_RANGE_REGIONAL) == TXP_OK);
+        CHECK(txp_set_tx_lock(&pol, pass == 1) == TXP_OK);
+        for (unsigned s = 0; s < wc_nsets; s++) for (unsigned n = 0; n < wc_sets[s].channels; n++) {
+            wc_recall(WC_ADDR(s, n));
+            const chan_record_t r = *wc_get(WC_ADDR(s, n));
+            CHECK(r.tx_hz != 0 && df.tune_new == r.rx_hz && split_on == (r.tx_hz != r.rx_hz) && ts.fm_subaudible_tone_gen_select == r.tx_ctcss);
+            const int want_r = txp_check(&pol, r.tx_hz, pol_mode(r.rx_mode));
+            pol_hz = 0; pol_r = -1;
+            key_up();
+            n_all++;
+            CHECK(pol_hz == r.tx_hz && pol_r == want_r && keyed_on.n == (want_r == TXP_OK));
+            if (pass == 1) CHECK(want_r != TXP_OK && ts.txrx_mode == TRX_MODE_RX);
+            if (pass == 0 && want_r == TXP_OK) went_on++;
+            if (pass == 0 && want_r == TXP_REFUSED_REGION_BAND) refused++;
+            rx(); tick();
+        }
+    }
+    CHECK(n_all > 3000 && went_on > 50 && refused > 50);
+}
+
 static void prot_tick(void)   /* txpr_step at the first unkeyed tick */
 {
     if (ts.txrx_mode != TRX_MODE_TX && prot_pending) { prot_pending = 0; RadioManagement_SetPowerLevel(ts.band, prot_saved); }
@@ -2476,6 +2600,10 @@ int main(void)
     watts_here = 0; tick();
     if (chanui_watts_on()) { printf("watts-app: watts in CHAN on a board without them\n"); total++; }
 #endif
+    run("world-read: a built-in channel in use, and the VFO's own", k_wc_use);
+    run("world-read: a built-in channel after a restart", k_wc_restart);
+    run("world-read: a restart with a list this version lacks", k_wc_gone);
+    run("world-read: a key-up on every built-in channel", k_wc_tx);
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;
 }

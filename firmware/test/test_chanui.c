@@ -10,6 +10,7 @@
 #include "memmap.h"
 #include "oproto.h"
 #include "keys.h"
+#include "worldchan.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -998,8 +999,82 @@ static void t_watts(void)
     chanui_power_steps(false);
 }
 
+/* world-read: a built-in channel on hz, by its address; the list's place in `at` */
+static uint16_t built_in(uint32_t hz, unsigned *at)
+{
+    for (unsigned s = 0; s < wc_nsets; s++)
+        for (unsigned n = 0; n < wc_sets[s].channels; n++)
+            if (wc_get(WC_ADDR(s, n))->rx_hz == hz) { if (at) *at = n; return WC_ADDR(s, n); }
+    return WC_NONE;
+}
+
+/* world-read: chan_get turns any index past 999 into channel 1000's. A marker is there, TX off and with a filter, a tone
+ * and a power: no reader called with a built-in address may show it, and nothing that writes takes one */
+static void t_builtin(void)
+{
+    three();
+    put(999, 433920000, 438920000, "MARKER", CHAN_FLAG_TX_OFF);
+    ROM[999].filter_path = 40; ROM[999].tx_ctcss = 5;
+    has_ext[999] = true; EXT[999][0] = CHANUI_EXT_VERSION; EXT[999][CHANUI_EXT_POWER] = 4; EXT[999][CHANUI_EXT_DCS] = 3;
+    chan_init(&BE);
+    chanui_power_steps(true);
+    unsigned at = 0;
+    const uint16_t a = built_in(156800000u, &at);
+    CHECK(wc_is(a) && wc_has(a) && at > 0 && chanui_usable(a) && !chanui_in_use(a));
+    const uint16_t none[] = { WC_ADDR(0, 255), WC_ADDR(125, 0), 1000, 0x7FFF, WC_NONE };
+    for (unsigned i = 0; i < sizeof none / sizeof none[0]; i++) {   /* no such channel: empty, not 1000's */
+        struct chanui_row w;
+        chanui_list_row(none[i], &w);
+        CHECK(!chanui_usable(none[i]) && !chanui_in_use(none[i]) && wc_get(none[i])->rx_hz == 0);
+        CHECK(!w.used && !strcmp(w.name, "(empty)") && chanui_filter(none[i]) == 0);
+    }
+    CHECK(wc_get(999)->rx_hz == 433920000 && chanui_filter(999) == 40);   /* the user's own still read */
+    struct chanui_row w;
+    chanui_list_row(a, &w);
+    CHECK(w.used && !strcmp(w.num, "16") && strstr(w.name, "16") && !strcmp(w.freq, "156.80000") && !strcmp(w.marks, "     "));
+    CHECK(chanui_filter(a) == 0 && chanui_ext_power(a) == 0 && chanui_ext_step(a) == 0 && chanui_ext_watts(a) == 0);
+    CHECK(chanui_next(a, 1, CHAN_COUNT) == a + 1 && chanui_next(a, -1, CHAN_COUNT) == a - 1);
+    CHECK(chanui_next((uint16_t)(a & 0xFF00u), -1, CHAN_COUNT) == (a & 0xFF00) + wc_sets[(a >> 8) & 0x7F].channels - 1);
+    struct scan_target st1;
+    CHECK(!chanui_scan_mem(NULL, a, &st1) && !chanui_prio((uint16_t)(a + 1u), &st1));   /* the user's own only */
+    struct chanui u;
+    char lab[9], line[CHANUI_LINE + 1];
+    int cur;
+    chanui_init(&u, CHAN_COUNT);
+    chanui_back(&u, a);
+    CHECK(u.state == CUI_CHAN && u.cur == a);
+    chanui_text(&u, lab, line, &cur);
+    CHECK(!strcmp(lab, "16") && !strstr(line, "MARKER") && !strstr(line, "TXOFF") && strstr(line, "16  "));
+    chanui_set_on(&u, a);
+    CHECK(u.on == a && !chanui_tx_off(&u));                        /* 1000's TX off is not its own */
+    chanui_scan_on(&u, a); u.scanning = true;
+    CHECK(u.scan_on == a && !chanui_tx_off(&u));
+    chanui_scan_state(&u, false, SCAN_STOP_NONE, a);
+    CHECK(u.cur == a && chanui_scan_first(&u) == 0);
+    chanui_set_on(&u, WC_ADDR(125, 0)); CHECK(u.on == CHANUI_ON_NONE);
+    /* the keys: steps in its list; no menu, no store */
+    CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_NONE && chanui_key(&u, CUI_K_LEFT) == CUI_A_NONE && chanui_key(&u, CUI_K_RIGHT) == CUI_A_NONE && u.state == CUI_CHAN);
+    CHECK(chanui_key(&u, CUI_K_UP) == CUI_A_RECALL && u.cur == a + 1 && chanui_turn(&u, -1) == CUI_A_RECALL && u.cur == a);
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && u.cur == 0);        /* the user's list */
+    CHECK(chanui_key(&u, CUI_K_LEFT) == CUI_A_RECALL && u.state == CUI_CHAN && u.cur == a);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_RECALL && u.cur == a);
+    CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_ENTER && u.cur == 5);                                     /* CAT: the user's first */
+    /* what writes refuses it */
+    const struct chanui_vfo v = { .rx_hz = 146000000 };
+    const char nm[CHAN_NAME_LEN] = "X";
+    uint8_t e[CHAN_EXT_SIZE] = { CHANUI_EXT_VERSION }, wire[32] = { (uint8_t)(a >> 8), (uint8_t)a };
+    const chan_record_t rec = *wc_get(a);
+    for (uint8_t i = 0; i < CUI_ITEMS; i++) CHECK(chanui_edit(a, i, 1) == -1);
+    CHECK(chanui_store_vfo(a, &v, nm) == -1 && chanui_set_step(a, 3) == -1 && chanui_link_ext(a, true, 3) == -1);
+    CHECK(chan_write_record(a, &rec) == -1 && chan_write_record_ext(a, &rec, e) == -1 && chan_set_ext(a, e) == -1 && chan_write_wire(a, wire) == -1);
+    CHECK(stores == 0 && ROM[999].rx_hz == 433920000 && EXT[999][CHANUI_EXT_POWER] == 4);
+    chanui_power_steps(false);
+}
+
 int main(void)
 {
+    t_builtin();
     t_stepmark();
     t_chanfix();
     t_steps();
