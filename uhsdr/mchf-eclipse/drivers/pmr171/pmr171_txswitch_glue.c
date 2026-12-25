@@ -73,7 +73,8 @@ static uint8_t spk_mode(void)
     case DEMOD_AM:   return TXSW_MODE_AM;
     case DEMOD_SAM:  return TXSW_MODE_SAM;
     case DEMOD_FM:   return TXSW_MODE_FM;
-    case DEMOD_DIGI: return TXSW_MODE_DIGI;
+    /* digi-tx: plain DIGI goes out translated, as USB and LSB do, and has no sidetone: the amp off, as in those */
+    case DEMOD_DIGI: return ts.dvmode ? TXSW_MODE_DIGI : TXSW_MODE_USB;
     default:         return TXSW_MODE_USB;
     }
 }

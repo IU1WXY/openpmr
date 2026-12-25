@@ -89,7 +89,7 @@ typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo band_any;
 static struct {
     uint8_t txrx_mode, dmod_mode, digital_mode, tx_audio_source, power_level;
-    bool cw_text_entry, ptt_req, audio_dac_muting_flag;
+    bool cw_text_entry, ptt_req, audio_dac_muting_flag, dvmode;
     volatile uint32_t audio_dac_muting_buffer_count;
     uint32_t txrx_switch_audio_muting_timing, audio_processor_input_mute_counter;
     uint8_t tune_power_level, power_temp, cw_keyer_mode;
@@ -367,6 +367,24 @@ static void bias_offset(void)
     pmr171_txcal = kept;
 }
 
+/* digi-tx: the speaker amp (expander 0, bit 3) keyed: off in USB and in plain DIGI, which both go out translated, left on
+ * with RTTY or PSK, which have a sidetone; and on again after each */
+static void speaker(uint32_t hz)
+{
+    static const struct { uint8_t mode; bool dv, on; } t[] = {
+        { DEMOD_USB, false, false }, { DEMOD_DIGI, false, false }, { DEMOD_DIGI, true, true } };
+    df.tune_new = hz;
+    for (unsigned k = 0; k < sizeof t / sizeof t[0]; k++) {
+        hw.exp[0] |= 1u << 3;
+        ts.dmod_mode = t[k].mode; ts.dvmode = t[k].dv;
+        run(TRX_MODE_TX, false, NULL);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && ((hw.exp[0] >> 3) & 1u) == t[k].on, "mode %u, codec %d: the speaker amp keyed %u", t[k].mode, t[k].dv, (hw.exp[0] >> 3) & 1u);
+        run(TRX_MODE_RX, false, NULL);
+        CHECK((hw.exp[0] >> 3) & 1u, "mode %u, codec %d: the speaker amp off after the unkey", t[k].mode, t[k].dv);
+    }
+    ts.dmod_mode = DEMOD_USB; ts.dvmode = false;
+}
+
 int main(void)
 {
     for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++) pmr171_txcal.trim[i] = (uint8_t)(90u + i);
@@ -382,6 +400,7 @@ int main(void)
         if (Pmr171TxSwitch_VuRefused(hz[f])) { vu++; continue; }   /* its drive not confirmed in this image: never keys */
         for (unsigned m = 0; m < sizeof mode; m++) one(hz[f], mode[m]);
     }
+    speaker(hz[1]);
 #ifdef PMR171_DEV_BIAS
     CHECK(pmr171_dev_bias == 0u, "the developer row is off at start");
 #endif

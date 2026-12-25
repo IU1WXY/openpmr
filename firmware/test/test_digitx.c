@@ -184,6 +184,9 @@ static void tune(void)
     }
     ts.tune = false;
     ts.tune_tone_mode = TUNE_TONE_SINGLE;
+    /* the fixed gain is plain DIGI's: FreeDV keeps the voice's */
+    for (uint8_t d = DigitalMode_FreeDV; d <= DigitalMode_BPSK; d++) { mode(DEMOD_DIGI, d, false); go(2, 0); CHECK(!tx_own, "codec %u: taken for plain DIGI", d); }
+    digi(false);
     /* the tone of the rest: RTTY's and PSK's CW tone and FreeDV's none, as they were */
     static const struct { uint8_t m, dig; bool on; float hz; } t[] = {
         { DEMOD_DIGI, DigitalMode_RTTY, true, 750 }, { DEMOD_DIGI, DigitalMode_RTTY, false, 640 }, { DEMOD_DIGI, DigitalMode_BPSK, true, 750 }, { DEMOD_DIGI, DigitalMode_BPSK, false, 640 },
