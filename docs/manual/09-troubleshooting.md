@@ -2,7 +2,7 @@
 
 ## Known issues
 
-The full list for test.14 is [docs/known-issues.md](../known-issues.md): 37 items in five groups (transmit and power; the tuner and keyed changes; channels, settings and the link; receive, modes and the apps; what test.14 added), each with what to do and, where there is one, the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
+The full list for test.15 is [docs/known-issues.md](../known-issues.md): 40 items in six groups (transmit and power; the tuner and keyed changes; channels, settings and the link; receive, modes and the apps; what test.14 added; what test.15 added), each with what to do and, where there is one, the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
 
 ## The settings store's warnings
 
@@ -25,7 +25,7 @@ After Reset store every key slot is usually empty, so a key you cleared doesn't 
 | The radio's power differs from an outside meter's | Check against an outside meter: turn on Low power (Settings › Transmit), key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
 | Steps 1 to 6 give little or no power on 40, 20 and 17 m | Choose steps by the outside meter. <!-- TX --> | 2 |
 | The SWR reads high into a good load | Trust an outside SWR meter. <!-- TX --> | 5 |
-| Narrow FM on 10 m from 28 MHz puts out about 15 W or more at any step | Check your antenna and supply first, and try USB before FM. From the next build only your voice from the microphone does this. <!-- TX --> | 4 |
+| Narrow FM on 10 m from 28 MHz puts out about 15 W or more at any step | Check your antenna and supply first, and try USB before FM. From test.15 only your voice from the microphone does this. <!-- TX --> | 4 |
 | "TX off: no calibration loaded" after the first install over stock | Turn the radio off and on again. | 17 |
 | The radio's own tuner does nothing | It is off by default, and it hasn't matched an antenna on a radio yet. Use an external tuner. <!-- TX --> | 11 |
 | WSJT-X or fldigi through Hamlib's own PMR-171 driver shows no S-meter, power or SWR | Use the app's rigctld server with Hamlib model 2. | 19 |

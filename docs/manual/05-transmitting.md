@@ -44,7 +44,7 @@ Gap: the outer limits of Wide open ("TX off: outside wide open") aren't given in
 - The power is a step from 1 to 30. The stock firmware sets 1 to 25, and step 25 is its full drive. Steps 26 to 30 are ours, and they show red wherever the step is shown (the main screen, the PA key's Power panel, Tune power). A new setting starts at step 5. Set it in the PA key's Power panel: Settings › Transmit has no row for it. The panel and Tune power offer steps up to the radio's top for the mode: 30, or 25 in FM and on the board variants that stop at 25. The main screen shows "PA H" at that top and "PA L" below it.
 - In AM the step sets the peak power, which loud speech reaches. The carrier is about a quarter of what CW gives at the same step. Worked out from watts measured in CW at 12.0 V on a second test radio, not measured in AM: about 0.3 to 1.3 W at step 10 and 3 to 5 W at step 25, by band. Steps 26 to 30 give AM no more than step 25 does. This needs the radio's built-in power table, which only the PMR-171 with board variant 2 has, on 160 to 10 m. On other boards, and on 6 m, there is no table and AM is weak: the carrier goes out at half of the step's drive, the speech on it is quiet, and by our sums a low step gives next to nothing, and distorted. Nobody has measured AM there. 2 m and 70 cm have no table either, and don't transmit yet. Up to test.14 AM ran at step 2 whatever step was set. With power in watts, on a band whose power table you have filled in, AM asks for a quarter of your figure, so even the speech peaks stay well under the watts you set. <!-- TX -->
 - The SWR trip and the watt limit see only what the radio's meter reads. In AM with no speech the meter reads the carrier, about a quarter of the step's power. For the trip to act on a high SWR that lasts, the meter has to read about 0.25 W, so a step that gives under about 1 W in CW is too low. Under that the radio can't see a bad antenna in the pauses. SSB has the same limit in its pauses. Watt protection goes by the average, not the peaks: an AM carrier of 5 W has speech peaks of about 20 W, so a limit just over 5 W doesn't trip. Check the SWR in CW or FM before you use AM or SSB. <!-- TX -->
-- On voice, FreeDV, RTTY and PSK, short peaks may reach 1.6 times the step's amplitude, about 2.6 times its power for that moment. Cutting them harder would widen the signal. Only USB I/Q is held to the step at every moment. <!-- TX -->
+- On RTTY and PSK, short peaks may reach 1.6 times the step's amplitude, about 2.6 times its power for that moment. Voice in SSB, AM and FreeDV, sound over USB in those modes, the radio's own FT8, FT4, JS8, SSTV and Olivia sends, and USB I/Q are held to the step. <!-- TX -->
 - Compressor OFF, in the SSB panel from MODE hold, works as 0: no added gain, but peaks over the limit are still turned down, whatever the mic gain. Up to test.14 OFF took the limit away too. <!-- TX -->
 - Steps are not watts, and the watts at a step differ by band and mode (What has been tried, below). The radio's own meter reads far off (see the next heading).
 - Tune power (Settings › Transmit) is a step as well (30 down to 1), or "as TX power". It is the power of the tune carrier.
@@ -93,7 +93,7 @@ On test.13: <!-- TX -->
 
 - Narrow FM on 10 m from 28 MHz puts out about 15 W or more at any step, and in any mode on 10 m the radio can also send weaker signals far from your frequency ([known issues](../known-issues.md), 4). On 6 m it sends some too. Test.13 refuses TX on both unless you allow it: see TX range and region, above. <!-- TX -->
 - The radio's own tuner refuses a tune in FM at 2.5 kHz deviation from 28 MHz. <!-- TX -->
-- After test.14, packets, APRS beacons, sound over USB, line in and voice keyer clips in FM at 2.5 kHz deviation from 28 MHz follow the power step, as other modes do. Microphone voice there is made by another chip, with the power above. <!-- TX -->
+- From test.15, packets, APRS beacons, sound over USB, line in and voice keyer clips in FM at 2.5 kHz deviation from 28 MHz follow the power step, as other modes do. Microphone voice there is made by another chip, with the power above. <!-- TX -->
 - Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 
 1. In the PA key's Power panel turn Low power on and set the power step to 1, set Tune power (Settings › Transmit) to step 1 (not "as TX power"), and switch the TX timer on at 40 to 60 s. Then turn TX lock off. Step 1 is not low power in narrow FM from the microphone on 10 m from 28 MHz: on a second test radio 10 m FM gave about 14.5 W at step 5 with the FM power loop already at its lowest level, and steps 1 and 2 use that same level, so a first key-up there can be about 15 W: have an antenna and a meter ready for that. <!-- TX -->
@@ -224,7 +224,7 @@ If it ends with "No SWR read at step 5, 40m", nothing gave enough power for a re
 |---|---|
 | FM and USB on 40 m | works, by the radio's own meter in test.9 (9 Dec 2026), and FM at step 25 on 15 Dec 2026 |
 | CW | about 10 W at step 25 on an earlier build on 15 Dec 2026; with the change in test.13, 16.7, 18.7 and 15.1 W on 80, 40 and 20 m on a second radio <!-- TX --> |
-| AM | in test.14 almost no power: 0.5 mW, measured on a bench. Fixed for the next build, not yet tried on a radio <!-- TX --> |
+| AM | measured on a bench on 25 Dec 2026, on an earlier build of test.15: a 4.4 W carrier and 14.3 W peaks at step 20 on 20 m, and a 0.28 W carrier at step 10 on 80 m. Not heard on a receiver. In test.14 and before it gave almost no power <!-- TX --> |
 | SSB at full power | measured on a second test radio on 20 Dec 2026: 11.5 to 19.1 W at step 25 on nine HF bands at 12.0 V, USB with a tone; whether it goes out on the right sideband isn't checked on a receiver <!-- TX --> |
 | FM and CW at step 25, 160 m to 10 m | works on a build after test.11 (16 Dec 2026), by an outside meter through an outside tuner: FM 14 to 27 W, CW 4 to 22 W. On 30 m and 15 m the tuner couldn't tune for CW, so those two CW readings may not be the radio's output <!-- TX --> |
 | FM at about 3 to 5 W for 3 s through an outside automatic tuner | works on test.13 (24 Dec 2026), by the radio's own meter: 2.9 W on 40 m at step 14, 5.4 W on 20 m at step 14, 5.3 W on 17 m at step 13. On 40 and 20 m the SWR trip ended the first key-up <!-- TX --> |
@@ -232,7 +232,9 @@ If it ends with "No SWR read at step 5, 40m", nothing gave enough power for a re
 | 2 m and 70 cm | refused with a reason; VHF and UHF TX come after the power meter work <!-- TX --> |
 | Transmitting while hopping | refused <!-- TX --> |
 | The tuner | built; its relays have moved on one radio, into a load, and it hasn't matched an antenna yet |
-| FT8 and FT4, JS8 (from the app or the radio's own keys), WSPR, Olivia, A-CALL | built, not tried on air <!-- TX --> |
+| FT8 sent by the radio | on a bench on 25 Dec 2026, on an earlier build: 2.5 W for 13 s at step 10 on 20 m, and it ended by itself. No station has been recorded decoding it <!-- TX --> |
+| APRS and packet | on a bench on 25 Dec 2026, on an earlier build: 0.8 W at step 10. No station has been recorded decoding it <!-- TX --> |
+| FT4, JS8 (from the app or the radio's own keys), WSPR, Olivia, A-CALL | built, not tried on air <!-- TX --> |
 
 <!-- source: README.md, docs/public/release-notes-test11.md, docs/reports/power-run-16dec.md, docs/reports/tune-fm28.md, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_cat_glue.c -->
 
@@ -247,7 +249,8 @@ If it ends with "No SWR read at step 5, 40m", nothing gave enough power for a re
 | Power in watts | built, for bands whose power table you have filled in; not tried on a radio |
 | Power meter scale | built; the watts come from a curve measured on one PMR-171, within -5 to +6 % of an outside meter there from 1 W up, and yours may differ |
 | FM and CW on every HF ham band, 160 m to 10 m | works in part, 16 Dec 2026, by an outside meter; CW on 30 m and 15 m unclear |
-| AM, DIGI at full power | built, not measured |
+| AM | works in part: measured on 20 and 80 m on a bench, on an earlier build <!-- TX --> |
+| DIGI at full power | built, not measured |
 | VHF and UHF TX | not yet: refused with a reason, after the power meter work |
 | The radio's own tuner | built; its relays have moved on one radio, into a load, and it hasn't matched an antenna yet |
 | The tune carrier | built |

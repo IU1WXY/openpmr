@@ -4,7 +4,7 @@ This is a test build, not a release. It is OpenPMR, open-source firmware for the
 
 Before you start, read "Going back" below. You need a way to return to the stock firmware before you flash anything. [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md) lists what is known to be wrong or untested, and the [release notes for test.14](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test14.md) say what changed and what has been tried on a radio.
 
-Before you update, make a backup in the app: in Settings, Read settings then Back up, and in Channels, Read channels then Back up. The first start of test.14 moves your settings, key slots and channels to a new place on the chip and keeps them, so don't switch the radio off during it. Going back to test.13 or older afterwards changes your settings (see "Going back").
+Before you update, make a backup in the app: in Settings, Read settings then Back up, and in Channels, Read channels then Back up. Install test.15 before the version that comes after it, which test.14 and older can't take over the cable. Coming from test.13 or older, the first start moves your settings, key slots and channels to a new place on the chip and keeps them, so don't switch the radio off during it. Going back to test.13 or older afterwards changes your settings (see "Going back").
 
 If you go back to test.11 later, expect it to start from its defaults, because this build stores more settings than test.11 can read. That comes from the code, not from trying it. The Power meter scale you set for test.11 isn't kept: it starts again at 100 %.
 
@@ -45,14 +45,14 @@ Low steps can give more power than in test.11: <!-- TX -->
 
 - With Low power off, a PMR-171 with board variant 2 on power range 0 doesn't go below step 8 on 160 m, 9 on 80 m, 14 on 40 and 20 m and 13 on 17 m. Those gave 4.3 to 6.3 W on my meter on 16 Dec 2026. If you had step 5 set, you now transmit at the higher one. If the Power panel offers steps up to 30 outside FM, yours is variant 2. Other radios still go down to step 1. <!-- TX -->
 - Power range 1 now reaches full power. A step from 13 to 25 that you set on such a radio, or saved in a channel, gives far more at the first key-up: in FM on 40 m my outside meter read 1.8 W at step 12 and 23 W at step 25. <!-- TX -->
-- FM on 10 m from 28 MHz puts out about 15 W or more at any step. <!-- TX -->
+- Your voice from the microphone in narrow FM on 10 m from 28 MHz puts out about 15 W or more at any step. <!-- TX -->
 
 Then:
 
 1. Press PA for the Power panel, turn Low power on and set the power step to 1. In Settings › Transmit, set Tune power to step 1 (not "as TX power") and switch the TX timer on at 40 to 60 s. Then turn TX lock off. <!-- TX -->
 2. Key up with PTT first, for 3 s, on a band your antenna matches. Watch your outside meter. A refused key-up shows its reason on screen: note the text. <!-- TX -->
 3. Step the power up one step at a time, and only while the outside SWR stays low. Don't go above what your antenna and meter are rated for. Steps 1 to 6 gave no power on 40, 20 and 17 m, and power hardly rises above step 20, so choose steps by the outside meter, not by the number. Stay at step 25 or below: steps 26 to 30 are barely tested. <!-- TX -->
-4. This build refuses TX on 10 m and 6 m ("TX off: stray signals, 10/6 m"), because the radio can send weaker signals there, away from your frequency. Settings › Transmit › 10 m and 6 m TX allows it: use it only into a dummy load. In FM on 10 m step 1 isn't low power then: a second radio gave 14.7 W at step 1 and 16.9 W at step 25, and one other reading was 21 W at step 1. Known issue 4. <!-- TX -->
+4. This build refuses TX on 10 m and 6 m ("TX off: stray signals, 10/6 m"), because the radio can send weaker signals there, away from your frequency. Settings › Transmit › 10 m and 6 m TX allows it: use it only into a dummy load. With your voice from the microphone in narrow FM there, step 1 isn't low power then: a second radio gave 14.7 W at step 1 and 16.9 W at step 25, and one other reading was 21 W at step 1. Known issue 4. <!-- TX -->
 
 Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 
@@ -73,7 +73,7 @@ Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's
 - Channel mode shows what its keys do on the bottom line, and asks before it clears or replaces a channel. A/B takes you back to the VFO from anywhere in it.
 - A key you hold while the radio starts does nothing until you let go and press it again.
 - CW transmits with the speaker off, so you hear no sidetone. It also goes out about 0.16 s behind your hand. <!-- TX -->
-- The radio's own tuner is off by default. Holding TUNE now transmits and works it. Its relays have moved on one radio, into a 50 ohm load. It hasn't matched an antenna yet, so on HF use an external tuner or a band your antenna already matches, and leave TUNE alone if you use an external tuner. <!-- TX -->
+- The radio's own tuner is off by default. Holding TUNE now transmits and works it. Its relays have moved on one radio, into a 50 ohm load. It hasn't matched an antenna yet, so on HF use an external tuner or a band your antenna already matches, and if you use an external tuner, leave TUNE alone, or switch the radio's tuner off and set Settings › Radio › Hold TUNE to "Outside tuner" ([where it works](https://github.com/picocryptfan/openpmr/blob/master/docs/manual/05-transmitting.md)). <!-- TX -->
 - The SWR trip's lowest setting is 2, and there is no off. The watt limit (Settings › Transmit › Watt protection, 1 to 50 W, starting at 20 W) is always on. <!-- TX -->
 - This build is for the PMR-171. On a radio that isn't one, the radio asks at start-up: "Is this radio a PMR-171?", showing the model it has saved. The knob picks, MENU or a press answers. If you say no, it asks "Enable TX at your own risk?". Both start on No, so two presses leave the radio receive only. The answer is kept in Settings › System › Model check. The filter and power tables are only filled in for the PMR-171. <!-- TX -->
 - On the FT8 screen, MENU calls CQ. It answers by itself too: at most 5 calls, any key stops it, and the screen says why it stopped. <!-- TX -->
@@ -113,7 +113,7 @@ A shut button says why under it. Leave without writing is there until the write 
 
 ## Updating from test.3 or later, over the cable
 
-Once the radio runs test.3 or later, later builds go on over its usual USB-C link, with no updater mode and no driver. The step from test.13 has been tried this way on an earlier image of this build's code (24 Dec 2026).
+Once the radio runs test.3 or later, later builds go on over its usual USB-C link, with no updater mode and no driver. The step from test.13 to test.14 was tried this way on an earlier image of test.14's code (24 Dec 2026).
 
 1. Connect the radio in the app (Connect radio), with control: press ▶ on the radio when it asks.
 2. Open Radio › Update and press Update the radio. The app backs up the radio by itself, then offers Write the update.
@@ -130,7 +130,9 @@ To the stock firmware, by stick: copy the stock `FW-NEW.bin` to the stick and fo
 
 To the last working OpenPMR: install the `FW-NEW.bin` from this folder by stick, or by cable from the app.
 
-To test.13 or older from test.14: the older build starts from your settings and key slots as they were at test.14's first start, with no message on the radio, so a TX lock set since is gone and a key cleared since is back. It can't save channels. Check the TX lock and your settings after each step; the [release notes](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test14.md#if-you-go-back-to-an-older-build) have the steps. <!-- TX -->
+To test.14 from test.15: it reads the same store, so your settings, channels and key slots stay, and test.14's faults come back ([test.15 notes](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test15.md#if-you-go-back-to-an-older-build)). <!-- TX -->
+
+To test.13 or older: the older build starts from your settings and key slots as they were before test.14 or later first moved them, with no message on the radio, so a TX lock set since is gone and a key cleared since is back. It can't save channels. Check the TX lock and your settings after each step; the [test.14 notes](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test14.md#if-you-go-back-to-an-older-build) have the steps. <!-- TX -->
 
 Neither way touches the bootloader, so the stick stays a way back. Keep the stock file and a good stick where you can find them.
 
@@ -165,6 +167,8 @@ Start in receive. These need no transmitting:
 4. The app's new layout, and your logger or WSJT-X through it. Tell me what doesn't fit or doesn't respond.
 
 New in test.14: are your settings, channels and key slots as they were before the update? Do the app's front panel, VFO controls, Scan, Preamp and Listen do what they say? What do FT8, JS8, CW, RTTY and PSK31 decode beside another program on the same antenna? Does Restore put your backup back?
+
+New in test.15: how do your AM and FM voice sound to another station? Do your packets, and the radio's own FT8 and JS8 sends, get decoded? Does Hold TUNE work your outside tuner? Do a USB keyboard's keys do what the manual says? <!-- TX -->
 
 If you have an outside wattmeter, and an antenna matched on the band:
 
