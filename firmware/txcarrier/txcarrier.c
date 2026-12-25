@@ -24,7 +24,7 @@ static void bk(txc_seq_t *s, uint8_t reg, uint16_t v)
 
 int txc_fm_hi(const txc_in_t *in)
 {
-    return in->mode == TXC_FM && !in->fm_5k && in->dial_hz >= TXC_FM_HI_HZ;
+    return in->mode == TXC_FM && !in->fm_5k && !in->dsp_sound && in->dial_hz >= TXC_FM_HI_HZ;
 }
 
 static uint8_t fmpl_step_held(uint8_t step)   /* steps-30: 26-30 as 25 */
@@ -120,6 +120,11 @@ float txc_fmpl_reading(float fwd_w, float fit_w, int fit)
         return fwd_w;
     }
     return fit_w / txc_fmpl_meas_w(1.0f);
+}
+
+uint16_t txc_fmpl_seen(uint16_t was, uint16_t next, float fwd_w)
+{
+    return next > was && !(fwd_w >= TXC_FMPL_SEEN_W) ? was : next;
 }
 
 uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)

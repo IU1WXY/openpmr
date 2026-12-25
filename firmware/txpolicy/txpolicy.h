@@ -11,7 +11,8 @@
  *      setting the switch selects for the frequency must be the ones the row
  *      was derived from (txp_hw_path); Wide open takes what the switch picks;
  *   3. TX lock (a setting, off by default);
- *   4. Regional only: inside one allocation of the selected region.
+ *   4. Regional only: inside one allocation of the selected region, in a mode the
+ *      region's plan doesn't leave out there (txp_narrow).
  * The span is the frequency plus the mode's width on each side.  The PA comes
  * from the row (Wide open: the stock's ALL table, HF below 74 MHz), never
  * from a separate frequency compare.  txp_check() is steps 1, 3 and 4 alone,
@@ -136,6 +137,13 @@ extern const txp_plan_t  txp_plans[TXP_REGION_COUNT];
  * MURS, FRS/GMRS and PMR446, from the channel sets (firmware/chansets).  Same
  * index; entry 0 (none) is empty.  No mode or bandwidth rule of their own. */
 extern const txp_plan_t  txp_services[TXP_REGION_COUNT];
+
+/* A stretch of band where the plans of these regions (bit r for txp_region_t r) leave
+ * out these modes (bit m for txp_mode_t m), being wider than the plan's source allows
+ * there.  Regional only: a signal that touches the stretch is refused. */
+typedef struct { uint32_t lo_hz, hi_hz; uint8_t regions, modes; } txp_narrow_t;
+extern const txp_narrow_t txp_narrow[];
+extern const size_t      txp_narrow_count;
 
 /* Occupied width below and above the frequency for each mode, in Hz. */
 typedef struct { uint32_t below_hz, above_hz; } txp_span_t;

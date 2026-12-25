@@ -244,6 +244,8 @@ static int fdv_audio_rb, fdv_iq_rb, fdv_demod_rb;
 #define freedv_set_total_bit_errors(f, v) ((void)0)
 #define freedv_set_total_bits(f, v) ((void)0)
 void FreeDv_HandleFreeDv(void);
+enum { FDV_TAIL_OFF, FDV_TAIL_CODE, FDV_TAIL_SEND, FDV_TAIL_SENT };   /* freedv_uhsdr.h (freedv-tail) */
+static volatile uint8_t fdv_tail;
 #include HANDLE_FN
 
 static void test_handle(void)

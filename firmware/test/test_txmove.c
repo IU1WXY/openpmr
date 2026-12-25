@@ -9,13 +9,17 @@
 #include <stdio.h>
 #include "txpolicy.h"
 #include "txrefuse.h"
+/* am-bench: AM's map is made after each change of the factor: counted, with the factor it was made for */
+static int am_maps;
+static float am_pf;
+void Pmr171AmLin_Power(void);
 
 enum { TRX_MODE_RX, TRX_MODE_TX };
 static struct { uint8_t dmod_mode, txrx_mode; bool ptt_req, tune, tx_stop_req; float tx_power_factor; } ts;
 static struct { uint32_t tune_new, tune_old; } df;
 static txp_result_t pol;
 static bool sw_ref, car_ref, chan_off, split, possible;
-static int drops, refused, to_rx, fails;
+static int drops, refused, to_rx, stops, fails;
 
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return pol; }
 static bool Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return sw_ref; }
@@ -32,6 +36,10 @@ static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
 static bool RadioManagement_Tune(bool t) { (void)t; return false; }
 static bool RadioManagement_SwitchTxRx_Possible(void) { return possible; }
 static void RadioManagement_SwitchTxRx(uint8_t m, bool t) { (void)t; ts.txrx_mode = m; to_rx++; }
+/* freedv-tail: asked as every stop is, so FreeDV sends no last words after it (test_fdvtail) */
+static void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; stops++; }
+#include "../pttpin/pttpin.h"
+static volatile uint32_t tx_offs;   /* radio_management.c's count, and in it the refusal's mark (test_fdvtail runs it) */
 static bool is_splitmode(void) { return split; }
 /* recall-follow-2: the relay rule and the move's factor, and ChangeFrequency's word to the channel glue */
 static bool radioManagement_SwitchTxRx_running, would;
@@ -62,10 +70,11 @@ static void setup(void)
     ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = true; ts.tune = false; ts.tx_stop_req = false; ts.dmod_mode = 0;
     df.tune_old = df.tune_new = 145500000u;
     pol = TXP_OK; sw_ref = car_ref = chan_off = split = false; possible = true;
-    drops = refused = to_rx = 0;
+    drops = refused = to_rx = stops = 0; tx_offs = 0;
     radioManagement_SwitchTxRx_running = would = false; seq = taken_n = taken_at = factor_at = 0; taken_hz = 0; taken_ok = taken_back = false;
 }
 
+void Pmr171AmLin_Power(void) { am_maps++; am_pf = (float)ts.tx_power_factor; }
 int main(void)
 {
     setup();                                    /* keyed onto a channel with TX on: the move goes on */
@@ -75,7 +84,7 @@ int main(void)
     CHECK(!ts.ptt_req && drops == 1 && refused == 0 && to_rx == 1 && ts.txrx_mode == TRX_MODE_RX);
     CHECK(df.tune_new == 146520000u);
     setup(); chan_off = true; possible = false; /* can't switch this pass: the stop is asked for */
-    CHECK(keyed_move(146520000u) && ts.tx_stop_req && !ts.ptt_req && to_rx == 0);
+    CHECK(keyed_move(146520000u) && ts.tx_stop_req && stops == 1 && !ts.ptt_req && to_rx == 0 && (tx_offs & PTTPIN_STOP_REFUSED));
     setup(); chan_off = true; pol = TXP_REFUSED_TX_LOCK;   /* the policy's refusal first, its reason sent */
     CHECK(keyed_move(146520000u) && refused == 1 && !ts.ptt_req && df.tune_new == 145500000u);
     /* review-251b R4: the chan_off unkey says why: 64 to the links, the refusal's text on screen */
@@ -94,8 +103,9 @@ int main(void)
     CHECK(keyed_move(146520000u) && taken_n == 1 && taken_hz == 146520000u && !taken_ok && taken_back && factor_at == 0);
     CHECK(ts.txrx_mode == TRX_MODE_TX && ts.ptt_req && df.tune_new == 145500000u && ts.tx_power_factor == 0.4f);
     /* taken: the glue first (its lowering), the move's cap after */
-    setup(); ts.tx_power_factor = 0.4f;
+    setup(); ts.tx_power_factor = 0.4f; am_maps = 0;
     CHECK(!keyed_move(146520000u) && taken_n == 1 && taken_ok && taken_at < factor_at && ts.tx_power_factor == 0.2f);
+    CHECK(am_maps == 1 && am_pf == 0.2f);       /* am-bench: AM's map for the factor the move left */
     /* an unkeying refusal: "refused"; the key-up's own switch: no word */
     setup(); chan_off = true;
     CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok && !taken_back);

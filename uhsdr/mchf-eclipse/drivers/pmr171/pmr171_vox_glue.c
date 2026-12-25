@@ -155,6 +155,7 @@ void Pmr171Vox_Tick(void)
         .usb_source = pc_sound_sent(),
         .usb_up = UsbdAudio_OutUp() && usb_kept,
         .tx_on = ts.txrx_mode == TRX_MODE_TX || ts.tune,
+        .ending = RadioManagement_TailOn(),
         .pending = ts.ptt_req,
         .off_cmd = cmd,
         .off_rx = cmd_rx,
@@ -171,6 +172,8 @@ void Pmr171Vox_Tick(void)
         break;
     case VOX_UNKEY:
         RadioManagement_Request_TxOff();
+        if (in.enable && in.threshold && vox_locked(&vox) == VOX_OPEN)
+            RadioManagement_Released(1u);        /* freedv-tail: the PC went quiet: a release, over USB. Its other ends lock VOX or turn it off */
         break;
     default:
         break;

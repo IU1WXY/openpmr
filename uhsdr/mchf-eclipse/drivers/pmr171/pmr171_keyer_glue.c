@@ -445,6 +445,7 @@ int Pmr171Keyer_SpkAudio(float *a, uint16_t n, float gain)
 }
 
 /* the TX processor, in the audio interrupt, after the mic's fill: the clip replaces it */
+int Pmr171Keyer_Sound(void) { return aud != 0; }
 int Pmr171Keyer_TxAudio(float *a, uint16_t n)
 {
     const uint8_t m = aud;

@@ -8513,10 +8513,7 @@ void UiDriver_TaskHandler_HighPrioTasks()
     {
         // we only process these audio things if rx data processing is active
 #ifdef USE_FREEDV
-        if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV)
-        {
-            FreeDv_HandleFreeDv();
-        }
+        FreeDv_HandleFreeDv();   // in every mode: outside FreeDV it drops what its buffers held, whose memory the NR shares
 #endif // USE_FREEDV
 
 #ifdef USE_ALTERNATE_NR
@@ -8984,7 +8981,7 @@ void UiDriver_TaskHandler_MainTasks()
 			// the power key: off on a 3 s hold, once seen released since start-up (firmware/power)
 			const bool off_key = Pmr171Power_Poll();
 			const bool off_cat = ui_cat_power_off;   // cat-fill-2: CAT 0x0C, the same save and off
-			ui_cat_power_off = false;
+			ui_cat_power_off = off_cat && RadioManagement_LettingGo();   // freedv-tail: kept till RX, never past a new key-up
 			if ((off_key || off_cat) && !ts.powering_down && ts.txrx_mode == TRX_MODE_RX)
 			{
 				UiDriver_PowerDownCleanup(true);

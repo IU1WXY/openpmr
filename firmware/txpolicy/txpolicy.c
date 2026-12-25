@@ -54,6 +54,17 @@ bool txp_span_in(const txp_range_t *t, size_t n, uint32_t lo_hz, uint32_t hi_hz)
     return false;
 }
 
+/* A mode the region's plan leaves out where the signal would go. */
+static bool too_wide(uint8_t region, txp_mode_t mode, uint32_t lo, uint32_t hi)
+{
+    for (size_t i = 0; i < txp_narrow_count; i++) {
+        const txp_narrow_t *w = &txp_narrow[i];
+        if (((w->regions >> region) & 1u) && ((w->modes >> mode) & 1u) && lo <= w->hi_hz && hi >= w->lo_hz)
+            return true;
+    }
+    return false;
+}
+
 static int row_of(uint32_t lo, uint32_t hi)
 {
     for (size_t i = 0; i < txp_hw_bound_count; i++)
@@ -120,6 +131,7 @@ static txp_result_t check(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t 
         if (!txp_span_in(pl->ranges, pl->count, lo, hi)
             && !txp_span_in(sv->ranges, sv->count, lo, hi))
             return TXP_REFUSED_REGION_BAND;
+        if (too_wide(s->region, mode, lo, hi)) return TXP_REFUSED_REGION_BAND;
     }
     if (pa) *pa = p;
     return TXP_OK;

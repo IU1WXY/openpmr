@@ -192,6 +192,9 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
 #undef PMR171_BOARD
 #endif
 
+static int aprs_sound, keyer_sound;
+int Pmr171Aprs_Sound(void) { return aprs_sound; }
+int Pmr171Keyer_Sound(void) { return keyer_sound; }
 int main(void)
 {
     t_cw_tx();
@@ -442,6 +445,44 @@ int main(void)
         (void)txc_fill(&in, 145000000u);
         CHECK(in.tone_dhz == 0, "tone off (%u)", in.tone_dhz);
     }
+    {   /* packet-bench-2: in narrow FM from 28 MHz only the mic's sound goes by the BK4819's own FM; a packet, a voice clip,
+         * USB sound and line in by the IF path, and a key-up keeps its path to its unkey whatever the source does */
+        txc_in_t in;
+        for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;
+        var_a = 2; var_b = 6; if_ok = 1; txc_fault = 0; ts.iq_freq_mode = 4;
+        ts.dmod_mode = DEMOD_FM;
+        ts.tune = 0;
+        for (int src = TX_AUDIO_MIC; src <= TX_AUDIO_DIGIQ; src++)
+            for (int own = 0; own < 3; own++)
+            {
+                const int chip = src == TX_AUDIO_MIC && own == 0;
+                ts.tx_audio_source = (uint8_t)src; aprs_sound = own == 1; keyer_sound = own == 2;
+                (void)txc_fill(&in, 28500000u);
+                CHECK(txc_fm_hi(&in) == chip, "narrow FM 28.5, source %d, send %d: the chip's own FM %d", src, own, txc_fm_hi(&in));
+                CHECK(txc_bk_hz(&in) == (chip ? 28500000u : 28500000u + in.tx_if_hz), "source %d, send %d: the BK4819 at %lu", src, own, (unsigned long)txc_bk_hz(&in));
+                (void)txc_fill(&in, 14200000u);
+                CHECK(!txc_fm_hi(&in), "FM 14.2, source %d, send %d: the IF path", src, own);
+                ts.tune = 1;
+                (void)txc_fill(&in, 28500000u);
+                CHECK(txc_fm_hi(&in), "TUNE in narrow FM, source %d, send %d: as before", src, own);
+                ts.tune = 0;
+            }
+        aprs_sound = keyer_sound = 0;
+        for (int d = 0; d < 2; d++)
+        {
+            txc_keyed = 0;
+            ts.tx_audio_source = d ? TX_AUDIO_DIG : TX_AUDIO_MIC;
+            CHECK(Pmr171TxCarrier_Key(28500000u) == 0 && txc_keyed, "28.5 FM keys (%d)", d);
+            ts.tx_audio_source = d ? TX_AUDIO_MIC : TX_AUDIO_DIG;
+            (void)txc_fill(&in, 28500000u);
+            CHECK(txc_fm_hi(&in) == !d, "keyed, the source changed: the key-up's path stays (%d)", d);
+            Pmr171TxCarrier_Unkey(0);
+            Pmr171TxCarrier_Unkey(1);
+            (void)txc_fill(&in, 28500000u);
+            CHECK(txc_fm_hi(&in) == d, "unkeyed: the source of now (%d)", d);
+        }
+        ts.tx_audio_source = TX_AUDIO_MIC;
+    }
     {   /* txc-fm-digi-3: FM from 28 MHz takes the band's level from Pmr171EepromCal_FmPaLevel(BandIndex(dial)) */
         txc_in_t in;
         for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;   /* every other band: 3, so a wrong band index shows */
@@ -487,9 +528,13 @@ int main(void)
             const int key = Pmr171TxCarrier_Key(28500000u);   /* 10 m: the switch stub keys HF under 30 MHz */
             const uint8_t eff = c[k].now ? c[k].now : c[k].set;
             unsigned over = 0;
-            for (unsigned i = 0; i < 200u; i++)
+            for (unsigned i = 0; i < 200u; i++)     /* tx-guards: no power read, no climb */
+                Pmr171TxCarrier_Reading(i % 2u ? 0.079f : 0.01f, 0.01f);
+            CHECK(txc_fmpl_p == TXC_FMPL_START && find(EV_BK, 0x36, txc_fm_pa36(7, 20, 6, 0) & 0xFFFFu, 0) < 0,
+                  "FM 28.5 MHz, step set %u: P %u after 200 results with no power read", c[k].set, txc_fmpl_p);
+            for (unsigned i = 0; i < 200u; i++)     /* a real reading, at the floor: it climbs, to the cap */
             {
-                Pmr171TxCarrier_Reading(0.01f, 0.01f);
+                Pmr171TxCarrier_Reading(0.08f, 0.08f);
                 over += txc_fmpl_p > txc_fmpl_cap(eff);
             }
             const int w36 = find(EV_BK, 0x36, txc_fm_pa36(7, txc_fmpl_cap(eff), 6, 0) & 0xFFFFu, 0);
@@ -517,7 +562,7 @@ int main(void)
             unsigned over = 0;
             for (unsigned i = 0; i < 200u; i++)
             {
-                Pmr171TxCarrier_Reading(0.01f, NAN);   /* pwr-watts-up-2: no curve, the stock's F floor: P climbs */
+                Pmr171TxCarrier_Reading(0.08f, NAN);   /* pwr-watts-up-2: no curve, the stock's F at the floor: P climbs */
                 over += txc_fmpl_p > txc_fmpl_cap(wc[k].cap);
             }
             CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(wc[k].cap),

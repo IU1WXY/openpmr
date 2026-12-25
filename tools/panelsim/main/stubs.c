@@ -84,6 +84,7 @@ uint16_t pmr171_nb_tc_ms, pmr171_notch_bw_hz;
 void AudioDriver_AgcWdsp_Set(void) { sim_n_agc++; }
 int sim_n_edges, sim_n_edges_cw;   /* the Custom path's edges designed again, counted for "set", and those for CW */
 void Pmr171Afx_SetEdges(bool cw) { sim_n_edges++; if (cw) sim_n_edges_cw++; }
+uint16_t Pmr171Afx_PathOffset(uint16_t offset) { return offset; }   /* cw-live */
 uint16_t pmr171_rx_edge[PMR171_EDGES] = { PMR171_RX_EDGE_LO_DEF, PMR171_RX_EDGE_HI_DEF, PMR171_CW_EDGE_LO_DEF, PMR171_CW_EDGE_HI_DEF };
 uint8_t pmr171_band_pull;   /* pmr171_afx.c and pmr171_vox_glue.c are not built here */
 volatile int32_t sim_translate_hz;   /* 0, but the startup scene: its checks all pass */
@@ -467,6 +468,14 @@ void Pmr171Menu_ModeText(unsigned ctl, char *buf, unsigned n) { (void)ctl; if (n
 #include "pmr171_fdv.h"
 int sim_fdv;   /* 0 in sync, 1 no sync, 2 sending (sim_main.c) */
 void Pmr171Fdv_Get(pmr171_fdv_t* f) { f->sync = sim_fdv != 1; f->tx = sim_fdv == 2; f->sub = 1; f->snr = 6; f->ber_x100 = 2; }
+/* freedv-tail: the modem is closed here, as on the radio at rest (pmr171_fdv700.c), so a release ends TX at once;
+ * the frame is 1600's, freedv_conf.mode's 0 */
+int Pmr171Fdv_Ready(void) { return 0; }
+int32_t FreeDV_Audio_Get_FrameLen(void) { return 320; }
+volatile uint8_t fdv_tail;   /* tx_processor.c's, not built here: no over ending */
+/* am-bench: pmr171_amlin_glue.c, not built here: AM's map is the TX audio's, and no screen shows it */
+#include "pmr171_amlin_glue.h"
+void Pmr171AmLin_Power(void) { }
 /* settings-g7-10: the GPS and APRS glue are not built here; their settings as plain values */
 uint8_t pmr171_gps_en = 1, pmr171_gps_grid = 1, pmr171_aprs_int, pmr171_aprs_ssid = 9, pmr171_aprs_path = 1, pmr171_aprs_sym, pmr171_kiss_tnc;
 uint8_t pmr171_usb_control = 1;   /* usb-control: OPCTL_USB_DEFAULT, Allow */

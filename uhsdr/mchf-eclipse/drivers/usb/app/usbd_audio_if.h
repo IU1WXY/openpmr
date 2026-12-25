@@ -126,6 +126,7 @@
 /* USER CODE BEGIN EXPORTED_FUNCTIONS */
   extern void UsbdAudio_PutSample(int16_t sample);
   void UsbdAudio_FillTxBuffer(AudioSample_t *buffer, uint32_t len);
+  void UsbdAudio_TxRest(void);
 /* USER CODE END EXPORTED_FUNCTIONS */
 /**
   * @}

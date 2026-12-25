@@ -26,6 +26,7 @@
 
 /* --- the fork's names, as its headers give them --- */
 typedef float float32_t;
+#include DSND_CEIL                 /* tx_processor.h: the voice's ceiling */
 typedef unsigned short ushort;
 #define __MCHF_SPECIALMEM
 #define IQ_SAMPLE_RATE 48000
@@ -42,7 +43,7 @@ typedef unsigned short ushort;
 typedef float32_t audio_block_t[AUDIO_BLOCK_SIZE];
 typedef struct { float32_t i_buffer[IQ_BLOCK_SIZE], q_buffer[IQ_BLOCK_SIZE]; } iq_buffer_t;
 typedef struct { const float32_t *i, *q; const int num_taps; } IQ_FilterDescriptor;
-typedef struct { unsigned n, at; const float32_t *c; float32_t st[512]; } arm_fir_instance_f32;
+typedef struct { uint16_t numTaps; float32_t *pState; const float32_t *pCoeffs; } arm_fir_instance_f32;
 typedef struct { uint16_t numStages; float32_t *pState, *pkCoeffs, *pvCoeffs; } arm_iir_lattice_instance_f32;
 typedef struct { uint32_t numStages; float32_t *pState, *pCoeffs; } arm_biquad_casd_df1_inst_f32;
 #define DDS_TBL_BITS 10
@@ -70,7 +71,7 @@ static struct {
     uint32_t alc_tx_postfilt_gain_var, alc_decay_var, alc_tx_postfilt_gain, alc_decay;
     float32_t tx_power_factor;
     struct { float32_t i, q; } tx_adj_gain_var[IQ_TRANS_NUM];
-    struct { int32_t tx_bass_gain, tx_treble_gain; } dsp;
+    struct { int32_t bass_gain, treble_gain, tx_bass_gain, tx_treble_gain; } dsp;
 } ts = { .iq_freq_mode = 1, .tx_filter = TX_FILTER_SOPRANO, .cw_keyer_mode = CW_KEYER_MODE_STRAIGHT, .tx_power_factor = DRIVE,
          .tx_adj_gain_var = { { 1, 1 }, { 1, 1 } }, .tx_mic_gain_mult = 25, .alc_tx_postfilt_gain = 1, .alc_decay = 10 };
 static struct { float32_t alc_val, alc_decay, peak_audio; uint8_t tx_filter_adjusting; fm_conf_t fm_conf; } ads;
@@ -80,7 +81,8 @@ static const float32_t fm_subaudible_tone_table[1];
 static bool is_ssb(uint8_t m) { return m == DEMOD_USB || m == DEMOD_LSB; }
 static bool is_demod_psk(void) { return false; }
 static bool RadioManagement_IsTxAtZeroIF(uint8_t m, uint8_t d) { (void)m; (void)d; return false; }
-static bool RadioManagement_FmDevIs5khz(void) { return false; }
+static bool fm_wide;
+static bool RadioManagement_FmDevIs5khz(void) { return fm_wide; }
 static bool RadioManagement_LSBActive(uint8_t m) { return m == DEMOD_LSB; }
 static bool __attribute__((unused)) RadioManagement_UsesTxSidetone(void) { return false; }
 static int32_t AudioDriver_GetTranslateFreq(void) { return 0; }   /* the shift only turns I and Q */
@@ -97,7 +99,7 @@ static float32_t junk;
 static bool CwGen_ProcessTx(float32_t *i, float32_t *q, float32_t *a, uint32_t n) { for (uint32_t k = 0; k < n; k++) i[k] = q[k] = a[k] = junk; return junk_on; }
 static void AudioManagement_CalcSubaudibleGenFreq(float32_t f) { (void)f; }
 static void AudioManagement_LoadToneBurstMode(void) { }
-void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
+int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
 int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);
 int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n) { (void)a; (void)n; return 0; }
@@ -105,38 +107,61 @@ int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n) { for (uint16_t k = 0; junk_on
 #define pow10f(x) powf(10.0f, (x))
 
 /* the generators of RTTY and PSK: a tone at their int16 full scale (rtty.c's and psk.c's own level) */
-static double gen_ph;
-static int16_t gen(void) { gen_ph += 2 * M_PI * 1000 / 48000; return (int16_t)(32766 * sin(gen_ph)); }
+static double gen_ph, gen_amp = 1;
+static int16_t gen(void) { gen_ph += 2 * M_PI * 1000 / 48000; return (int16_t)(gen_amp * 32766 * sin(gen_ph)); }
 static int16_t Rtty_Modulator_GenSample(void) { return gen(); }
 static int16_t Psk_Modulator_GenSample(void) { return gen(); }
 
 /* the voice EQ and compressor: never on the digital source */
 static unsigned voiced;
+#ifndef DSND_AFX                   /* test_voicelim has the real ones */
 static void Pmr171Afx_SetTx(void) { }
+static void Pmr171Afx_TxRest(void) { }
 static void Pmr171Afx_SetComp(void) { }
 static void Pmr171Afx_TxEq(float32_t *a, unsigned n) { (void)a; (void)n; voiced++; }
 static void Pmr171Afx_TxComp(float32_t *a, unsigned n) { (void)a; (void)n; voiced++; }
+#endif
 
 /* --- CMSIS-DSP's, in plain C --- */
 static void arm_scale_f32(const float32_t *a, float32_t k, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = a[i] * k; }
 static void arm_fill_f32(float32_t k, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = k; }
 static void arm_copy_f32(const float32_t *a, float32_t *b, uint32_t n) { memmove(b, a, n * sizeof *a); }
 static void arm_mult_f32(const float32_t *a, const float32_t *c, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = a[i] * c[i]; }
+static void arm_biquad_cascade_df1_f32(const arm_biquad_casd_df1_inst_f32 *S, const float32_t *in, float32_t *out, uint32_t n)
+{
+    memmove(out, in, n * sizeof *in);
+    for (uint32_t s = 0; s < S->numStages; s++) {
+        const float32_t *c = S->pCoeffs + 5 * s;
+        float32_t *z = S->pState + 4 * s;
+        for (uint32_t i = 0; i < n; i++) {
+            const float32_t x = out[i], y = c[0] * x + c[1] * z[0] + c[2] * z[1] + c[3] * z[2] + c[4] * z[3];
+            z[1] = z[0]; z[0] = x; z[3] = z[2]; z[2] = y;
+            out[i] = y;
+        }
+    }
+}
 static void __attribute__((unused)) arm_add_f32(const float32_t *a, const float32_t *c, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = a[i] + c[i]; }
 static void arm_fir_f32(arm_fir_instance_f32 *f, const float32_t *a, float32_t *b, uint32_t n)
 {
     float32_t in[IQ_BLOCK_SIZE];
     memcpy(in, a, n * sizeof *in);
-    memmove(f->st, f->st + n, (f->n - 1u) * sizeof *f->st);
-    memcpy(f->st + f->n - 1u, in, n * sizeof *in);
+    const unsigned taps = f->numTaps;
+    float32_t *const st = f->pState;       /* the last taps - 1 samples, and room for a block */
+    memcpy(st + taps - 1u, in, n * sizeof *in);
     for (uint32_t k = 0; k < n; k++) {
         float32_t s[8] = { 0 }, r = 0;     /* eight sums, for the compiler to do at once */
         unsigned t = 0;
-        for (; t + 8 <= f->n; t += 8) for (int j = 0; j < 8; j++) s[j] += f->st[k + t + j] * f->c[t + j];
-        for (; t < f->n; t++) r += f->st[k + t] * f->c[t];
+        for (; t + 8 <= taps; t += 8) for (int j = 0; j < 8; j++) s[j] += st[k + t + j] * f->pCoeffs[t + j];
+        for (; t < taps; t++) r += st[k + t] * f->pCoeffs[t];
         for (int j = 0; j < 8; j++) r += s[j];
         b[k] = r;
     }
+    memmove(st, st + n, (taps - 1u) * sizeof *st);
+}
+static void arm_fir_init_f32(arm_fir_instance_f32 *f, uint16_t taps, const float32_t *c, float32_t *st, uint32_t n)
+{
+    f->numTaps = taps; f->pCoeffs = c; f->pState = st;
+    memset(st, 0, (taps + n - 1u) * sizeof *st);
 }
 static void arm_iir_lattice_init_f32(arm_iir_lattice_instance_f32 *S, uint16_t stages, float32_t *k, float32_t *v, float32_t *st, uint32_t n)
 {
@@ -160,6 +185,23 @@ static void arm_iir_lattice_f32(const arm_iir_lattice_instance_f32 *S, const flo
 }
 static float32_t Math_absmax(const float32_t *a, int n) { float32_t m = 0; for (int i = 0; i < n; i++) if (fabsf(a[i]) > m) m = fabsf(a[i]); return m; }
 
+#ifdef DSND_AFX
+#define NUM_AUDIO_CHANNELS 2
+#define PMR171_EQ_PEAKS 3
+#define PMR171_TX_COMP_MAX 10
+static int16_t pmr171_eq_rx[PMR171_EQ_PEAKS], pmr171_eq_tx[PMR171_EQ_PEAKS];
+#define __DMB() ((void)0)
+#define __get_PRIMASK() 0u
+#define __set_PRIMASK(m) ((void)(m))
+#define __disable_irq() ((void)0)
+static void arm_biquad_cascade_df1_init_f32(arm_biquad_casd_df1_inst_f32 *S, uint8_t stages, float32_t *c, float32_t *st)
+{
+    S->numStages = stages; S->pCoeffs = c; S->pState = st;
+    memset(st, 0, 4u * stages * sizeof *st);
+}
+#include DSND_AFX                  /* pmr171_afx.c: the EQ and our compressor, whole */
+#endif
+
 static arm_fir_instance_f32 Fir_Tx_Hilbert_I, Fir_Tx_Hilbert_Q;
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-compare"
@@ -172,12 +214,45 @@ static arm_fir_instance_f32 Fir_Tx_Hilbert_I, Fir_Tx_Hilbert_Q;
 #include DSND_TAPS                 /* the TX filters: iir_2k7_tx_bpf.c, iir_2k7_tx_bpf_fm.c, iq_tx_filter.c */
 static void AudioFilter_SetTxHilbertFIR(void)
 {
-    Fir_Tx_Hilbert_I = (arm_fir_instance_f32){ .n = (unsigned)iq_tx_wide.num_taps, .c = iq_tx_wide.i };
-    Fir_Tx_Hilbert_Q = (arm_fir_instance_f32){ .n = (unsigned)iq_tx_wide.num_taps, .c = iq_tx_wide.q };
+    static float32_t st[2][512];
+    arm_fir_init_f32(&Fir_Tx_Hilbert_I, (uint16_t)iq_tx_wide.num_taps, iq_tx_wide.i, st[0], IQ_BLOCK_SIZE);
+    arm_fir_init_f32(&Fir_Tx_Hilbert_Q, (uint16_t)iq_tx_wide.num_taps, iq_tx_wide.q, st[1], IQ_BLOCK_SIZE);
 }
 #include DSND_DDS                  /* dds_table.c, softdds.h, softdds.c: TUNE's tone */
 #include DSND_COMP                 /* pmr171_afx.c and audio_management.c: the compressor's levels */
 #include DSND_USB                  /* usbd_audio_if.c: the computer's audio, its buffer and its scale */
+#ifdef USE_FREEDV                  /* test_voicelim: FreeDV's samples come from fdv_q */
+typedef struct { int16_t real, imag; } fdv_iq_rb_item_t;
+#define FDV_Q 4096u
+static fdv_iq_rb_item_t fdv_q[FDV_Q];
+static unsigned fdv_at, fdv_n;
+static int fdv_iq_rb, fdv_audio_rb;
+#define RingBuffer_GetData(b) ((void)(b), (int)(fdv_n - fdv_at))
+#define RingBuffer_PutSamples(b, s, n) ((void)(b), (void)(s), (void)(fdv_heard += (n)))
+#define RingBuffer_GetSamples(b, s, n) ((void)(b), *(s) = fdv_q[fdv_at++ % FDV_Q])
+static unsigned fdv_heard;         /* speech waiting for the codec, 8000 a second */
+#define RingBuffer_ClearGetTail(b) ((void)(b), (void)(fdv_at = fdv_n))
+#define RingBuffer_ClearPutHead(b) ((void)(b), (void)(fdv_heard = 0))
+#define FreeDV_Iq_Get_FrameLen() 1280
+#define profileEvent(e) ((void)0)
+#include DSND_FDV                  /* fir_rx_interpolate_16.c: FreeDV's TX filter */
+static arm_fir_instance_f32 Fir_TxFreeDV_Interpolate_I, Fir_TxFreeDV_Interpolate_Q;
+#endif
+/* am-bench: AM's map: test_voicelim's AM goes through it, nothing here does */
+#ifdef USE_FREEDV
+#include "amlin.h"
+static amlin_map_t am_map;
+static amlin_t am_state;
+static void Pmr171AmLin_Start(void)     /* a PA whose volts go straight with the drive: its peak the step's own, as every table map has it */
+{
+    for (unsigned i = 0; i <= AMLIN_N; i++) am_map.f[i] = (float)i / (float)AMLIN_N;
+    amlin_start(&am_state);
+}
+static void Pmr171AmLin_Block(float *a, unsigned n) { amlin_run(&am_state, &am_map, a, a, n); }
+#else
+static void Pmr171AmLin_Start(void) {}
+static void Pmr171AmLin_Block(float *a, unsigned n) { (void)a; (void)n; }
+#endif
 #include DSND_TXP                  /* tx_processor.c, whole */
 #pragma GCC diagnostic pop
 
@@ -637,6 +712,7 @@ int main(int argc, char **argv)
                 len = 0;
                 for (uint32_t got; len < MAXN - TAIL - 32 && (got = engine(s, src + len, 32)) != 0; ) len += (int)got;
                 voiced = 0;
+                tx_voice_ceiling = TX_CEILING_SENDS;   /* the computer's audio under the sends' own ceiling */
                 for (int k = 0; k < 2; k++) {
                     prepare(s, lsb, 100);
                     key_up(set[c].comp, set[c].ours);
@@ -660,10 +736,12 @@ int main(int argc, char **argv)
                 CHECK(voiced == 0, AT "the voice EQ or compressor ran", ATV);
                 CHECK(r[0].tail < 1e-3, AT "%.1e after the send's end", ATV, r[0].tail);
             }
+    tx_voice_ceiling = TX_CEILING_VOICE;
     ends();
     sources();
     others();
     usb_iq();
+    tx_voice_ceiling = TX_PEAK_MAX;    /* the last cut alone (test_voicelim: the limiter before it) */
     ceiling();
     printf("digsend: %d checks, %d failed\n", checks, fails);
     return fails != 0;

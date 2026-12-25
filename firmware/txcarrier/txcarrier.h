@@ -80,6 +80,7 @@ typedef struct {
     uint32_t dial_hz;
     uint8_t  mode;        /* txc_mode_t */
     uint8_t  fm_5k;       /* ts+0x1e6 bit 1, UHSDR's FLAGS2_FM_MODE_DEVIATION_5KHZ */
+    uint8_t  dsp_sound;   /* packet-bench-2: the sound is made or taken in by the DSP (USB, line in, a packet, a voice clip), not the mic */
     uint16_t tone_dhz;    /* the sub-tone in 0.1 Hz, 0 off (ts+0x22c, the stock's table index) */
     uint8_t  cw_offset_mode; /* ts+0x1f4, UHSDR's ts.cw_offset_mode: 6-8 the SHIFT modes */
     uint8_t  cw_lsb;      /* ts+0x1f5, UHSDR's ts.cw_lsb */
@@ -95,7 +96,10 @@ typedef struct {
     int32_t  bw43_fm_hi;  /* FM from 28 MHz: 0x0805f454(2)'s 0x43 word, -1 not known */
 } txc_in_t;
 
-int txc_fm_hi(const txc_in_t *in);                  /* no IF: FM from 28 MHz, 2.5 kHz deviation */
+/* no IF: FM from 28 MHz, 2.5 kHz deviation, the mic's sound. The BK4819 then makes the FM from its own audio input, while
+ * the codec gets our FM as I/Q 12 kHz off (the stock's too), so nothing the DSP makes reaches the air: about 30 Hz of a
+ * packet's 2.5 kHz on the bench (docs/reports/packet-bench-2.md). Such sound takes the IF path, our own modulator's. */
+int txc_fm_hi(const txc_in_t *in);
 /* txc-fm-digi: the stock's 0x36 in FM from 28 MHz (0x0805f2e8; V3.7.7 0x0805f456): 0xFF80 | clamp((level x pct
  * / 100) & 0xFF, 0, 7) | 0x38 when model B (ts+0x5a2) is 0-3 and the region (ts+0x5bd) ITU 1-3, else | 0x10.
  * level: the band's store +0x2a8 + k (eepromcal_fm_pa_levels), pct: +0x2e0. -1 for a level outside 0-7. */
@@ -139,6 +143,11 @@ uint16_t txc_fmpl_held_w(uint16_t p, float target_w, uint8_t cap_step, float fwd
  * x1 (fit_w) as the F that txc_fmpl_meas_w takes back to them; else, or fit_w not a number (no curve), the stock's
  * F (fwd_w), as before */
 float    txc_fmpl_reading(float fwd_w, float fit_w, int fit);
+/* tx-guards: the loop's new P (next) is never above the one before (was) while forward (the stock's F, x1) reads under the
+ * meter's floor: no power read is no reason for more. Lowering goes on as before, and the climb from the first real
+ * reading. The stock climbs there. Level 0, where P starts, gave 14.5 W on 10 m, far over the floor (fm10-power.md) */
+#define TXC_FMPL_SEEN_W  0.08f      /* METERS_SWR_FWD_MIN_W */
+uint16_t txc_fmpl_seen(uint16_t was, uint16_t next, float fwd_w);
 /* The CW carrier offset added to the BK4819's TX frequency, the stock's 0x080454a8(1). The stock shifts by the
  * sidetone in the SHIFT modes (cw_offset_mode 6-8); cw-fix: 0 in every mode, the carrier on the dial (the
  * owner's yes, 17 Dec 2026), since CW's baseband no longer holds the pitch (txc_cw_envelope). */

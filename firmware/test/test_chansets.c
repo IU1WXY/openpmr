@@ -43,7 +43,7 @@ static unsigned count(uint8_t reg, unsigned b)
 
 /* Regional and the channel sets agree: every channel a region's sets transmit on
  * is allowed in its mode, weather and AIS are not, and each service row of the
- * policy starts and ends FM's span from a channel of the set (PMR446 has no set). */
+ * policy starts and ends FM's span from a channel of the set (PMR446 and UHF CB have no set). */
 static int txp_mode_of(uint8_t m)
 {
     return m == CAT_M_AM ? TXP_MODE_AM : m == CAT_M_USB ? TXP_MODE_USB : TXP_MODE_FM;
@@ -79,7 +79,7 @@ static void t_regional_agrees(void)
         }
         CHECK(sv->count > 0 && sv->count <= 16);
         for (size_t k = 0; k < sv->count && k < 16; k++)
-            if (strcmp(sv->ranges[k].name, "PMR446") != 0)
+            if (strcmp(sv->ranges[k].name, "PMR446") != 0 && strcmp(sv->ranges[k].name, "UHF CB") != 0)
                 CHECK(edge_lo[k] > 0 && edge_hi[k] > 0);
     }
     CHECK(txp_services[TXP_REGION_NONE].count == 0);
@@ -133,12 +133,25 @@ int main(void)
     CHECK(at(US, 991, "FRS 22", 462725000, 462725000, CAT_M_NFM));
     CHECK(at(US, 992, "GMRS 15R", 462550000, 467550000, CAT_M_WFM));
     CHECK(at(NO, 999, "GMRS 22R", 462725000, 467725000, CAT_M_WFM));
+    /* region-plans: no GMRS repeater inputs in the Canadian set, no marine channel 60 in the US one */
+    CHECK(at(CA, 991, "FRS 22", 462725000, 462725000, CAT_M_NFM) && at(CA, 983, "FRS 14", 467712500, 467712500, CAT_M_NFM));
+    for (uint16_t k = 992; k <= 999; k++)
+        CHECK(!chansets_entry_at(CA, k, &e) && chansets_entry_at(US, k, &e) && chansets_entry_at(R2, k, &e));
+    CHECK(!chansets_entry_at(US, 878, &e) && at(US, 850, "MARINE 01A", 156050000, 156050000, CAT_M_WFM));
+    CHECK(at(CA, 878, "MARINE 60", 160625000, 156025000, CAT_M_WFM) && at(R2, 878, "MARINE 60", 160625000, 156025000, CAT_M_WFM));
     CHECK(!chansets_entry_at(R1, 970, &e) && !chansets_entry_at(R3, 970, &e));
+    /* Canada's marine channels that aren't the US ones; ITU 27 and 28 on one frequency, not in North America */
+    CHECK(at(CA, 850, "MARINE 01", 160650000, 156050000, CAT_M_WFM) && at(CA, 852, "MARINE 03", 160750000, 156150000, CAT_M_WFM));
+    CHECK(at(CA, 853, "MARINE 04A", 156200000, 156200000, CAT_M_WFM) && at(CA, 872, "MARINE 23", 161750000, 157150000, CAT_M_WFM));
+    CHECK(at(CA, 880, "MARINE 62A", 156125000, 156125000, CAT_M_WFM) && at(US, 880, "MARINE 62", 160725000, 156125000, CAT_M_WFM));
+    CHECK(at(US, 852, "MARINE 03A", 156150000, 156150000, CAT_M_WFM) && at(US, 872, "MARINE 23A", 157150000, 157150000, CAT_M_WFM));
+    CHECK(at(R1, 876, "MARINE 1027", 157350000, 157350000, CAT_M_WFM) && at(R2, 877, "MARINE 1028", 157400000, 157400000, CAT_M_WFM));
+    CHECK(at(CA, 876, "MARINE 27", 161950000, 157350000, CAT_M_WFM) && at(US, 877, "MARINE 28", 162000000, 157400000, CAT_M_WFM));
     /* counts per region: CB, marine, ham, MURS, FRS */
     static const unsigned want[TXP_REGION_COUNT][5] = {
         [TXP_REGION_NONE] = { 40, 66, 17, 5, 30 }, [TXP_REGION_ITU1] = { 40, 59, 9, 0, 0 },
         [TXP_REGION_ITU2] = { 40, 59, 9, 5, 30 }, [TXP_REGION_ITU3] = { 40, 59, 17, 0, 0 },
-        [TXP_REGION_CANADA] = { 40, 66, 9, 0, 30 }, [TXP_REGION_US] = { 40, 66, 9, 5, 30 } };
+        [TXP_REGION_CANADA] = { 40, 66, 9, 0, 22 }, [TXP_REGION_US] = { 40, 65, 9, 5, 30 } };
     for (uint8_t r = 0; r < TXP_REGION_COUNT; r++)
         for (unsigned b = 0; b < CHANSETS_BLOCKS; b++)
             if (count(r, b) != want[r][b]) { printf("region %u block %u: %u\n", r, b, count(r, b)); CHECK(0); }
@@ -171,7 +184,7 @@ int main(void)
     for (unsigned i = 0; i < CHAN_COUNT; i++) if (i != 802) memcpy(xt[i], own, sizeof own);
     struct chansets_count c;
     CHECK(chansets_load(US, 0, &c) == 0);
-    CHECK(c.kept == 1 && c.written == 40 + 66 + 9 + 5 + 30 - 1 && c.cleared == 0 && c.failed == 0);
+    CHECK(c.kept == 1 && c.written == 40 + 65 + 9 + 5 + 30 - 1 && c.cleared == 0 && c.failed == 0);
     CHECK(store[800].rx_hz == 7100000 && store[801].rx_hz == 26975000 && strncmp(store[801].name, "CB 02", 12) == 0);
     CHECK(store[875].rx_hz == 161900000 && store[875].tx_hz == 157300000 && (store[875].flags & CHAN_FLAG_SPLIT));
     CHECK(store[801].rx_mode == CAT_M_AM && store[801].tx_mode == CAT_M_AM && !(store[801].flags & CHAN_FLAG_SPLIT));
@@ -189,7 +202,19 @@ int main(void)
     CHECK(store[940].rx_hz == 0 && store[948].rx_hz == 145500000 && store[970].rx_hz == 0);
     CHECK(store[799].rx_hz == 1000000 && store[1].rx_hz == 2000000);
     refuse_from = 990;                                        /* the store refuses: counted, -1 */
-    CHECK(chansets_load(US, 1, &c) == -1 && c.failed == 10 && c.written == 40 + 66 + 9 + 5 + 20);
+    CHECK(chansets_load(US, 1, &c) == -1 && c.failed == 10 && c.written == 40 + 65 + 9 + 5 + 20);
+    /* channels an earlier build's set put on the radio: the first-start load writes nothing where a set has
+     * no channel, so they stay as they are; only the menu's load, asked for, clears them */
+    refuse_from = CHAN_COUNT;
+    for (unsigned r = 0; r < 2; r++) {
+        const uint8_t reg = r ? US : CA;
+        const uint16_t slot = r ? 878 : 992;
+        chan_record_t old;
+        store[slot].rx_hz = r ? 160625000 : 462550000; store[slot].tx_hz = r ? 156025000 : 467550000;
+        memcpy(&old, &store[slot], sizeof old);
+        CHECK(chansets_load(reg, 0, &c) == 0 && c.cleared == 0 && memcmp(&old, &store[slot], sizeof old) == 0);
+        CHECK(chansets_load(reg, 1, &c) == 0 && store[slot].rx_hz == 0);
+    }
     t_regional_agrees();
     printf("chansets: %d checks, %d failed\n", checks, fails);
     return fails != 0;

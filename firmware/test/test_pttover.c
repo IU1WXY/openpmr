@@ -40,6 +40,7 @@ bool CwGen_KeptMoved(void);
 #endif
 void CwGen_TxOff(void);
 struct stub_ts ts;
+static volatile uint32_t tx_offs;   /* radio_management.c's count (freedv-tail) */
 struct stub_df df;
 uint32_t stub_primask;
 static uint32_t now_ms = 1000;
@@ -70,7 +71,8 @@ bool Board_DitLinePressed(void) { return line_dit; }
 #include "pmr171_pttpin_glue.h"
 _Bool Pmr171PttPin_Held(pttpin_line_t l) { return l == PTTPIN_LINE_DAH && line_dah; }
 #endif
-bool CatDriver_CatPttActive(void) { return cat_ptt; }
+static bool app_ptt;   /* the app's PTT or the Bluetooth mic's: a refusal's CatDriver_DropPtt leaves it */
+bool CatDriver_CatPttActive(void) { return cat_ptt || app_ptt; }
 bool CatDriver_CWKeyPressed(void) { return false; }
 bool is_demod_rtty(void) { return ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY; }
 bool is_demod_psk(void) { return ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK; }
@@ -109,7 +111,7 @@ static int txp_look(uint32_t hz, uint8_t m) { (void)hz; (void)m; return txp_now;
 #undef RadioManagement_Tune
 int Pmr171Oproto_InControl(int p) { return p >= 0 && p < 2; }   /* as the real one: no port (-1) holds nothing */
 int Pmr171Oproto_MenuPort(void) { return 0; }
-bool Pmr171Oproto_PttActive(void) { return false; }
+bool Pmr171Oproto_PttActive(void) { return app_ptt; }
 void Pmr171Ft8_StationText(char *b, size_t n) { snprintf(b, n, "Q9ABC FN84"); }
 int Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
 void Pmr171Olivia_PttPress(void) {}
@@ -1411,7 +1413,7 @@ static const char *const endn[W_N] = { "a program's TX off", "a program's TX off
     "a trip", "the TX timer", "the TX lock turned on", "a refusal whose switch must wait", "pulled out", "ESC", "TAB" };
 static void w_cmd(void) { RadioManagement_Request_TxOffCmd(); }
 static void w_rekey(void) { RadioManagement_Request_TxOffCmd(); cat_on(); }
-static void w_late(void) { ts.ptt_req = false; CwGen_AbortSending(); ts.tx_stop_req = true; }   /* RadioManagement_Pmr171TxRecheck's last branch */
+static void w_late(void) { ts.ptt_req = false; CwGen_AbortSending(); RadioManagement_Request_TxOff(); tx_offs |= PTTPIN_STOP_REFUSED; }   /* RadioManagement_Pmr171TxRecheck's last branch */
 int guard_timer(int keyed, int asked);
 void guard_timer_start(void);
 static void ends(int mode, int w)
@@ -1458,6 +1460,21 @@ static void ends(int mode, int w)
         between = NULL;
     }
     CHECK(!early && !stays && !slow && !again && !left, "%s, TAB's over ended by %s: %d: not on, or not the program's, before %d, left on %d, off late %d, on again by itself %d, something left %d (off in %d ms at most)", mn[mode], endn[w], n, early, stays, slow, again, left, longest);
+}
+/* refused-held: a retune or the TX check refused in a pass that can't switch, with the app's PTT or the Bluetooth mic held:
+ * TX off at the next pass at any point of the over, its closing tone too, and the held PTT keys nothing after it */
+static void refused_held(int mode)
+{
+    int n = 0, early = 0, slow = 0, again = 0;
+    for (; n < 60; n++) {
+        begin(mode, CW_KEYER_MODE_IAM_B);
+        TxOnCat(); app_ptt = true; prun(200, 1); typing("CRTE"); prun((uint32_t)(60 + n * 41), 1); early += !tx();
+        w_late(); prun(3, 1); slow += tx();
+        const int u = ups;
+        for (int i = 0; i < 100; i++) { prun(10, 1); again += tx() || ups != u; }
+        app_ptt = false; prun(50, 1);
+    }
+    CHECK(!early && !slow && !again, "%s, a refusal with the app's PTT held, %d points: not on before %d, on 3 ms later %d, on again %d", mn[mode], n, early, slow, again);
 }
 /* TAB refused with letters waiting, and what refused it gone d ms later: nothing keys by itself */
 static void refused_later(void)
@@ -1546,6 +1563,7 @@ static void groups_next(int g, bool all)
         if (g == 0) for (int m = M_RTTY; m <= M_PSK; m++) { tab_gone(m); tab_stays(m); }
         if (g == 0) { tab_cw(); esc_first(M_CW); esc_first(M_RTTY); for (int m = M_CW; m <= M_PSK; m++) { tab_keys(m); tab_refused(m); tab_lock_timer(m); tab_back(m); alt_in_tx(m); if (m != M_CW) tab_stops(m); } }
         if (g == 1) { tab_paddle(); refused_later(); }
+        if (g == 1) { refused_held(M_RTTY); refused_held(M_PSK); refused_held(M_CW); }
         if (g > 0) { questions(M_USB + g); typed_gone(M_USB + g); tab_second(M_USB + g); tab_stall(M_USB + g); for (int w = 0; w < W_N; w++) ends(M_USB + g, w); }
         if (g == 1) for (int m = M_CW; m <= M_PSK; m++) { esc_stops(m); together(m); tab_late(m); tab_plugged(m); kbd_between(m); tab_mic(m); by_panel = true; tab_mic(m); by_panel = false; }
         if (g == 0) for (int m = M_USB; m < M_CW; m++) voice_keys(m);

@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "audiofx.h"
+#include "amlin.h"
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -77,6 +78,10 @@ static void Pmr171Afx_TxComp(float32_t *a, unsigned n) { if (ours.on) afx_comp_p
 
 #include TXPK_LEVELS       /* audio_driver.h: the level constants */
 static float32_t audio_delay_buffer[AUDIO_DELAY_BUFSIZE];
+/* AM's map (am-bench): its highest drive is the step's own with any map; the plain one here */
+static amlin_map_t am_map;
+static amlin_t am_state;
+__attribute__((unused)) static void Pmr171AmLin_Block(float32_t *a, unsigned n) { amlin_run(&am_state, &am_map, a, a, n); }
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-compare"
 #pragma GCC diagnostic ignored "-Wunused-variable"
@@ -89,7 +94,8 @@ static float voice_block(uint8_t dmod_mode)
     AudioSample_t *const src = NULL;
     const uint16_t blockSize = AUDIO_BLOCK_SIZE;
     float iq_gain_comp = 0;
-    bool signal_active = false;
+    bool signal_active = false, limited = false;     /* limited: test_voicelim */
+    (void)limited;
     if (dmod_mode > DEMOD_AM) return 0;
 #include TXPK_BRANCH       /* TxProcessor_Run: the SSB and AM branches */
     return signal_active ? iq_gain_comp : 0;
@@ -144,6 +150,7 @@ static double run(uint8_t mode)
 {
     double top = 0;
     ads.alc_val = 1;       /* TxProcessor_Init */
+    amlin_start(&am_state);
     afx_comp_init(&ours, (float)FS, (float)FULL);   /* each run from rest */
     afx_comp_set_level(&ours, pmr171_tx_comp);
     ads.tx_filter_adjusting = 0;
@@ -193,6 +200,7 @@ int main(int argc, char **argv)
     char what[64];
     verbose = argc > 1 && !strcmp(argv[1], "-v");
     make_signals();
+    amlin_map_plain(&am_map);
 
     /* the peak bands of the TX EQ flat, then one up: every level of UHSDR's compressor (OFF is -1), then ours */
     for (int eq = 0; eq < 2; eq++) {

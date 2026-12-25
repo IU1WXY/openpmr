@@ -77,9 +77,6 @@
 #define KISS_HOLD_NO_TOT_MS 30000u
 #define KISS_REST_MS        10000u
 #define APRS_KEY_MS     1000u       /* TX not on this long after the request: refused */
-/* the tones' peak into FM's TX filter, past the source's gain, the EQ and the ALC: a frame peaks at about 3.4 kHz
- * deviation in wide FM and 1.7 in narrow, a steady 2200 Hz is 2.8 and 1.4, 1200 Hz 1.5 and 0.8 (test_fmdev) */
-#define APRS_TX_LEVEL   9800.0f
 #define APRS_BAUD       1200u
 /* past the frame's own time: the key-up mute that holds the first samples back (tens of ms), a
  * main-loop pass or two before the end is seen, and the codec's buffers; a 328-byte frame ends by
@@ -503,6 +500,7 @@ int Pmr171Aprs_KissAccess(const struct kiss_settings *s)
 }
 
 /* the TX processor's FM branch, in the audio interrupt: while a send is keyed the modulator's audio comes from here (true) */
+int Pmr171Aprs_Sound(void) { return aud != 0; }
 int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n)   /* 1 or 0; not bool: the TX processor has UHSDR's, this file <stdbool.h>'s */
 {
     if (!aud) return false;

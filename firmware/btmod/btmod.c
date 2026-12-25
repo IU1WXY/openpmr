@@ -404,7 +404,9 @@ static void mic_frame(bt_t *b, uint8_t v, uint32_t now)
 #endif
     } else if (v == 1) {
         b->need_rel = 0;       /* a mic release frame, never a release found inside other data */
+        b->let_go = 1;
         unkey(b);
+        b->let_go = 0;
     }
 }
 
@@ -439,8 +441,8 @@ static void rel_scan(bt_t *b, uint8_t c)
     else if (b->rel_n == 1 && c == 0x00u)
         b->rel_n = 2;
     else {
-        if (b->rel_n == 2 && c == 0x01u)
-            unkey(b);
+        if (b->rel_n == 2 && c == 0x01u && !(b->split == SP_MIC && b->mic_n == 2))
+            unkey(b);          /* the mic's own frame: mic_frame unkeys, on this byte, and says it is a release */
         b->rel_n = 0;
     }
 }

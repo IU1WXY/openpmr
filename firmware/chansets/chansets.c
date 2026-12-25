@@ -5,7 +5,7 @@
  * Plans: CB, the 40-channel 27 MHz plan; marine, ITU-R Appendix 18 with the
  * US and Canadian simplex "A" channels; weather, the NOAA and Environment Canada
  * channels; 2 m and 70 cm, the IARU Region 1 and North American band plans;
- * FRS, GMRS and MURS, the FCC part 95 channels (FRS also Canada's).
+ * FRS, GMRS and MURS, the FCC part 95 channels (1-22 also Canada's, RSS-210).
  */
 #include "chansets.h"
 #include "cat_proto.h"
@@ -36,9 +36,12 @@ static int marine_duplex(unsigned n)
         || (n >= 60 && n <= 66) || (n >= 78 && n <= 86);
 }
 
-/* the US and Canadian "A" channels: simplex on the ship's frequency */
-static int marine_a(unsigned n)
+/* the US and Canadian "A" channels: simplex on the ship's frequency. Canada's differ in five
+ * (the Coast Guard's Radio Aids to Marine Navigation 2026): 04A and 62A, but 01, 03 and 23 duplex */
+static int marine_a(unsigned n, uint8_t region)
 {
+    if (region == TXP_REGION_CANADA && (n == 1 || n == 3 || n == 4 || n == 23 || n == 62))
+        return n == 4 || n == 62;
     static const uint8_t a[] = { 1, 3, 5, 7, 18, 19, 21, 22, 23, 61, 63, 64, 65, 66,
                                  78, 79, 80, 81, 82, 83, 88 };
     for (unsigned i = 0; i < sizeof a; i++)
@@ -111,8 +114,15 @@ static int marine_at(uint8_t region, unsigned off, struct chansets_entry *e)
     if (off > 56)
         return 0;
     const unsigned n = off < 28 ? off + 1 : off + 32;   /* 01-28, then 60-88 */
+    if (n == 60 && region == TXP_REGION_US)
+        return 0;                                /* not on the US lists (47 CFR 80.371, 80.373) */
     const uint32_t ship = n <= 28 ? 156000u + 50u * n : 156025u + 50u * (n - 60);
-    const int a = na && marine_a(n);
+    const int a = na && marine_a(n, region);
+    if ((n == 27 || n == 28) && !na) {           /* one frequency since the ITU's current Appendix 18 */
+        snprintf(name, sizeof name, "MARINE 10%u", n);
+        fill(e, name, ship, ship, CAT_M_WFM);
+        return 1;
+    }
     snprintf(name, sizeof name, "MARINE %02u%s", n, a ? "A" : "");
     const uint32_t rx = marine_duplex(n) && !a ? ship + 4600u : ship;
     fill(e, name, rx, ship, CAT_M_WFM);
@@ -157,7 +167,9 @@ int chansets_entry_at(uint8_t region, uint16_t slot, struct chansets_entry *e)
             snprintf(name, sizeof name, "FRS %02u", off + 1u);
             fill(e, name, 0, 0, CAT_M_NFM);
             e->rx_hz = e->tx_hz = frs_hz[off];
-        } else {                           /* GMRS repeater: output 15-22, input 5 MHz up */
+        } else {                           /* GMRS repeater: output 15-22, input 5 MHz up; not in Canada */
+            if (!us)
+                return 0;
             snprintf(name, sizeof name, "GMRS %02uR", off - 7u);
             fill(e, name, 0, 0, CAT_M_WFM);
             e->rx_hz = frs_hz[off - 8u];

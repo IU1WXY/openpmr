@@ -366,6 +366,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   and 0x30 0xC1FE (FM) or 0xC0FA (else), which set the TX DSP, PA gain and, for FM, mic ADC
   bits. The PA write `0x0805f2e8` (0x36, PA enable bit 7 and bias 0xFF) goes out at start-up
   and on power changes, in receive too. Sub-tone 0x51/0x07 is sent only in FM transmit.
+  In its own FM it hardly hears what the codec sends, which is I/Q and not sound: a packet gave about 30 Hz of deviation
+  and USB sound 15 (@aramder's bench, 28.5 MHz, 25 Dec 2026). What its audio input is wired to is not known
+  (`docs/reports/packet-bench-2.md`).
   Role in receive: switched on but never tuned; where its audio goes is unknown; our guess
   is none. Ours (`firmware/bk4819`) sends the start-up without the PA write and the
   receive-on after each SPI4 tune, refuses 0x30 with bits 1-3 and 0x36 with any value but

@@ -11,6 +11,9 @@ bool RadioManagement_TxStale(void);
 void RadioManagement_Request_TxOn(void);
 void RadioManagement_Request_TxOnVox(void);
 void RadioManagement_Request_TxOff(void);
+void RadioManagement_Released(uint8_t by);
+bool RadioManagement_TailOn(void);
+void RadioManagement_TailStop(void);
 const BandInfo *RadioManagement_GetBand(uint32_t hz);
 bool RadioManagement_IsGenericBand(const BandInfo *b);
 #endif

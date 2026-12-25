@@ -5,6 +5,8 @@
  */
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "rfpath.h"
 #include GLUE_SRC
 
@@ -49,6 +51,42 @@ static void t_cw_carrier(void)
     CHECK(Pmr171TxPolicy_Check(14347000u, DEMOD_USB) == TXP_OK);  /* other modes: the dial alone (USB 0-3000 Hz up) */
     CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_FILTERS) == TXP_OK && Pmr171TxPolicy_SetRegion(TXP_REGION_NONE) == TXP_OK);
     ts.cw_sidetone_freq = 0;
+}
+
+/* region-plans: the band list's 40 m ends where the region's plan does.  Read from radio_management.c: the row each
+ * region's set names, then that row's start and size. */
+static void t_band_list_40m(void)
+{
+    static char c[400000];
+    FILE *f = fopen("../uhsdr/mchf-eclipse/drivers/ui/radio_management.c", "rb");
+    CHECK(f != NULL);
+    if (!f) return;
+    const size_t n = fread(c, 1, sizeof c - 1u, f);
+    fclose(f);
+    CHECK(n > 0 && n < sizeof c - 1u);
+    c[n] = 0;
+    for (uint8_t r = TXP_REGION_ITU1; r <= TXP_REGION_ITU3; r++)
+    {
+        char key[48], row[32] = "";
+        snprintf(key, sizeof key, "bandInfo_region%u[MAX_BAND_NUM]", (unsigned)r);
+        const char *p = strstr(c, key);
+        p = p ? strstr(p, "&bi_40m_") : NULL;
+        CHECK(p && sscanf(p, "&%30[a-z0-9_]", row) == 1);
+        snprintf(key, sizeof key, "BandInfo %s =", row);
+        p = strstr(c, key);
+        const char *t = p ? strstr(p, ".tune = ") : NULL, *z = p ? strstr(p, ".size = ") : NULL;
+        CHECK(t && z);
+        if (!t || !z) continue;
+        const uint32_t lo = (uint32_t)strtoul(t + 8, NULL, 10), hi = lo + (uint32_t)strtoul(z + 8, NULL, 10);
+        unsigned seen = 0;
+        for (size_t i = 0; i < txp_plans[r].count; i++)
+            if (!strcmp(txp_plans[r].ranges[i].name, "40 m"))
+            {
+                seen++;
+                CHECK(txp_plans[r].ranges[i].lo_hz == lo && txp_plans[r].ranges[i].hi_hz == hi);
+            }
+        CHECK(seen == 1);
+    }
 }
 
 int main(void)
@@ -177,6 +215,7 @@ int main(void)
     }
     CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_COUNT) != TXP_OK && bandinfo_idx == want[pmr171_region]);
     t_cw_carrier();
+    t_band_list_40m();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("txp glue: all passed\n");
     return 0;

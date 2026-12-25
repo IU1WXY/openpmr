@@ -769,6 +769,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
             softdds_configRunIQ(freq, ts.samp_rate, 0);
             UiDriver_FrequencyUpdateLOandDisplay(false);
             CwDecode_Filter_Set();
+            Pmr171Afx_SetEdges(true);   /* the filter still passes the pitch */
         }
         break;
     case ST_R_CW_ST_GAIN:    ts.cw_sidetone_gain = (uint8_t)v; if (ts.dmod_mode == DEMOD_CW) UiDriver_RefreshEncoderDisplay(); break;

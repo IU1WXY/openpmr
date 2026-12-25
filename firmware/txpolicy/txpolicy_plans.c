@@ -99,17 +99,32 @@ const txp_span_t txp_mode_span[TXP_MODE_COUNT] = {
 /* 60 m, WRC-15: 5351.5-5366.5 kHz (ITU Radio Regulations, Article 5). */
 #define SIXTY_ITU { 5351500u, 5366500u, "60 m" }
 
-/* 60 m, five 2.8 kHz channels centred on 5332, 5348, 5358.5, 5373 and
- * 5405 kHz (US: 47 CFR 97.303(h); Canada: ISED RBR-4). */
-#define SIXTY_CHANNELS \
-    { 5330600u, 5333400u, "60 m ch 1" }, \
-    { 5346600u, 5349400u, "60 m ch 2" }, \
-    { 5357100u, 5359900u, "60 m ch 3" }, \
-    { 5371600u, 5374400u, "60 m ch 4" }, \
-    { 5403600u, 5406400u, "60 m ch 5" }
+/* 60 m in the US and Canada: the band 5351.5-5366.5 kHz, and four channels
+ * the sources centre on 5332, 5348, 5373 and 5405 kHz, 2.8 kHz wide (US:
+ * 47 CFR 97.303(h), 91 FR 1430; Canada: ISED RBR-4, C21).  Each channel's row
+ * runs from its USB carrier, 1.5 kHz below the centre, to 3.0 kHz above the
+ * carrier: the width USB has in txp_mode_span. */
+#define SIXTY_US_CANADA \
+    { 5330500u, 5333500u, "60 m ch 1" }, \
+    { 5346500u, 5349500u, "60 m ch 2" }, \
+    SIXTY_ITU, \
+    { 5371500u, 5374500u, "60 m ch 4" }, \
+    { 5403500u, 5406500u, "60 m ch 5" }
 
-/* ITU Region 1: ITU Radio Regulations, Article 5 (edition 2024), with the
- * band edges of the IARU Region 1 band plans for 160 m. */
+/* 60 m, the band and the channels alike: 2.8 kHz at most in the US and Canada (the
+ * sources above), which AM with its two sidebands doesn't fit.  FM fits no 60 m row. */
+#define R(r)  (1u << (r))
+const txp_narrow_t txp_narrow[] = {
+    { 5330500u, 5406500u, R(TXP_REGION_CANADA) | R(TXP_REGION_US), R(TXP_MODE_AM) },
+};
+const size_t txp_narrow_count = N(txp_narrow);
+
+/* The ITU plans hold what the table gives a whole region.  Bands and edges the
+ * Regulations give named countries only (6 m up to 54 MHz in Region 1, 70 cm
+ * 420-450 MHz) are left out of them; a country's own plan has its own.
+ *
+ * ITU Region 1: ITU Radio Regulations, Article 5 (edition 2024).  160 m above
+ * 1850 kHz is from the IARU Region 1 band plan. */
 static const txp_range_t itu1[] = {
     { K(1810),  K(2000),  "160 m" },
     { K(3500),  K(3800),  "80 m" },
@@ -139,7 +154,7 @@ static const txp_range_t itu3[] = {
     { K(1800),  K(2000),  "160 m" },
     { K(3500),  K(3900),  "80 m" },
     SIXTY_ITU,
-    { K(7000),  K(7300),  "40 m" },
+    { K(7000),  K(7200),  "40 m" },
     HF_30_10,
     { M(50),    M(54),    "6 m" },
     { M(144),   M(148),   "2 m" },
@@ -152,21 +167,21 @@ static const txp_range_t itu3[] = {
 static const txp_range_t canada[] = {
     { K(1800),  K(2000),  "160 m" },
     { K(3500),  K(4000),  "80 m" },
-    SIXTY_CHANNELS,
+    SIXTY_US_CANADA,
     { K(7000),  K(7300),  "40 m" },
     HF_30_10,
     { M(50),    M(54),    "6 m" },
     { M(144),   M(148),   "2 m" },
-    { M(220),   M(225),   "1.25 m" },
+    { M(219),   M(220),   "1.25 m low" },
+    { M(222),   M(225),   "1.25 m" },
     { M(430),   M(450),   "70 cm" },
 };
 
-/* United States: 47 CFR 97.301 (bands) and 97.303 (60 m channels; 219-220
- * MHz).  Whole bands, no licence-class sub-bands. */
+/* United States: 47 CFR 97.301 (bands) and 97.303 (60 m; 219-220 MHz).  Whole bands, no licence-class sub-bands. */
 static const txp_range_t us[] = {
     { K(1800),  K(2000),  "160 m" },
     { K(3500),  K(4000),  "80 m" },
-    SIXTY_CHANNELS,
+    SIXTY_US_CANADA,
     { K(7000),  K(7300),  "40 m" },
     HF_30_10,
     { M(50),    M(54),    "6 m" },
@@ -188,27 +203,34 @@ const txp_plan_t txp_plans[TXP_REGION_COUNT] = {
 /* Services Regional allows besides the ham bands.  Each row runs from a
  * service's first channel to its last, in Hz, as firmware/chansets/chansets.c
  * gives them for the region, with FM's span either side, so every channel of
- * the set fits in FM or AM (test_chansets checks the two agree).  PMR446 has
- * no channel set: its 16 channels, 446.00625-446.19375 MHz (ECC/DEC/(15)05).
+ * the set fits in FM or AM (test_chansets checks the two agree).  Two have no
+ * channel set: PMR446, 16 channels, 446.00625-446.19375 MHz (ECC/DEC/(15)05),
+ * and UHF CB, 476.425-477.4125 MHz (Australia's CB class licence 2025, New
+ * Zealand's CB notice of 2 June 2011).  Marine starts at channel 60, 156.025
+ * MHz (ITU Appendix 18), in the US at channel 01A, 156.050 (47 CFR 80.371,
+ * 80.373).  FRS/GMRS at 467 MHz: in Canada channels 8-14 (RSS-210, Annex E).
  * Every row sits inside a row of the hardware bound, which is checked first. */
 #define CH(first, last, name) { (first) - FM_HALF, (last) + FM_HALF, name }
 #define SVC_CB     CH(26965000u, 27405000u, "CB")              /* channels 1-40 */
 #define SVC_MURS   CH(151820000u, 151940000u, "MURS 1-3"), \
                    CH(154570000u, 154600000u, "MURS 4-5")
 #define SVC_MARINE CH(156025000u, 157425000u, "Marine ship")   /* 60-88, 01-28 ship TX */
-#define SVC_FRS    CH(462550000u, 462725000u, "FRS/GMRS 462"), \
-                   CH(467550000u, 467725000u, "FRS/GMRS 467")  /* FRS 8-14, GMRS inputs */
+#define SVC_FRS_462 CH(462550000u, 462725000u, "FRS/GMRS 462")
+#define SVC_FRS_467 CH(467550000u, 467725000u, "FRS/GMRS 467")  /* FRS 8-14, GMRS inputs */
 
 static const txp_range_t svc_itu1[]  = { SVC_CB, SVC_MARINE,
                                          CH(446006250u, 446193750u, "PMR446") };
-static const txp_range_t svc_itu3[]  = { SVC_CB, SVC_MARINE };
-static const txp_range_t svc_us[]    = { SVC_CB, SVC_MURS, SVC_MARINE, SVC_FRS };  /* ITU 2 too */
-static const txp_range_t svc_canada[] = { SVC_CB, SVC_MARINE, SVC_FRS };
+static const txp_range_t svc_itu2[]  = { SVC_CB, SVC_MURS, SVC_MARINE, SVC_FRS_462, SVC_FRS_467 };
+static const txp_range_t svc_itu3[]  = { SVC_CB, SVC_MARINE, CH(476425000u, 477412500u, "UHF CB") };
+static const txp_range_t svc_us[]    = { SVC_CB, SVC_MURS, CH(156050000u, 157425000u, "Marine ship"),
+                                         SVC_FRS_462, SVC_FRS_467 };
+static const txp_range_t svc_canada[] = { SVC_CB, SVC_MARINE, SVC_FRS_462,
+                                          CH(467562500u, 467712500u, "FRS/GMRS 467") };
 
 const txp_plan_t txp_services[TXP_REGION_COUNT] = {
     [TXP_REGION_NONE]   = { "None",          NULL,       0 },
     [TXP_REGION_ITU1]   = { "ITU Region 1",  svc_itu1,   N(svc_itu1) },
-    [TXP_REGION_ITU2]   = { "ITU Region 2",  svc_us,     N(svc_us) },
+    [TXP_REGION_ITU2]   = { "ITU Region 2",  svc_itu2,   N(svc_itu2) },
     [TXP_REGION_ITU3]   = { "ITU Region 3",  svc_itu3,   N(svc_itu3) },
     [TXP_REGION_CANADA] = { "Canada",        svc_canada, N(svc_canada) },
     [TXP_REGION_US]     = { "United States", svc_us,     N(svc_us) },

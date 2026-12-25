@@ -33,6 +33,7 @@ void Pmr171Afx_TxEq(float32_t *buf, unsigned n);
  * too (am-level-2). */
 void Pmr171Afx_SetComp(void);
 void Pmr171Afx_TxComp(float32_t *buf, unsigned n);
+void Pmr171Afx_TxRest(void);     /* at a key-up: the TX EQ and the compressor from rest */
 int16_t Pmr171Afx_UhsdrCompLevel(int16_t level);
 
 /* The receive passband edges, Hz, 50 Hz steps, rows 656-659: SSB low and
@@ -52,8 +53,14 @@ extern const uint16_t pmr171_edge_max[PMR171_EDGES];
 #define PMR171_CW_EDGE_HI_DEF   1000u   /* 200-2000 */
 /* From the main loop, on a change of a row or the path: the taps go into
  * the idle set, then one byte store makes it live; nothing unless the path
- * is "Custom".  cw: the CW rows, else the SSB rows. */
+ * is "Custom" or, in CW, misses the pitch.  cw: the CW rows, else the SSB rows. */
 void Pmr171Afx_SetEdges(bool cw);
+/* In CW, any other path whose passband misses the CW pitch (the 300 and 500 Hz ones reach 1100 Hz at most, the pitch 2000) gets
+ * the same FIR, as wide as the path and centred on the pitch: without it a station on the dial is not heard or decoded. True
+ * while the FIR runs in place of the pre-filter. */
+bool Pmr171Afx_EdgesOn(void);
+/* the middle of the passband in Hz, given the path's own: another while a CW path is moved to the pitch */
+uint16_t Pmr171Afx_PathOffset(uint16_t offset);
 /* In the audio interrupt at 12 kHz, in place, n at most 32. */
 void Pmr171Afx_RxEdges(float32_t *buf, unsigned ch, unsigned n);
 #endif

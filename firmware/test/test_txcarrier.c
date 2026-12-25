@@ -230,8 +230,26 @@ static void test_reads_fm_first_step(void)
     CHECK(after == p0, "restarted at the key-up: P holds on target, %u to %u", p0, after);
 }
 
+/* tx-guards: under the meter's floor P never goes up; down, and up from a real reading, as before */
+static int seen_bad(void)
+{
+    int bad = 0;
+    for (uint16_t was = 0; was <= 100u; was++)
+        for (uint16_t next = 0; next <= 100u; next++) {
+            bad += txc_fmpl_seen(was, next, 0.01f) != (next > was ? was : next);
+            bad += txc_fmpl_seen(was, next, 0.0799f) != (next > was ? was : next);
+            bad += txc_fmpl_seen(was, next, NAN) != (next > was ? was : next);
+            bad += txc_fmpl_seen(was, next, 0.08f) != next;
+        }
+    return bad;
+}
+
 int main(void)
 {
+    if (seen_bad() != 0) {
+        printf("txcarrier: FAIL: the loop's hold with no power read\n");
+        return 1;
+    }
     test_reads_fm_first_step();
     {   /* range1-hold, PR #105 review point 2: 10 m FM on a range-1 radio. The glue gives the loop the step set
          * and the step in effect (Pmr171EepromCal_StepInEffect: eepromcal_hfp_step(step, range)); the loop's P

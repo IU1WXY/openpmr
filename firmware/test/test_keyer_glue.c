@@ -83,6 +83,7 @@ static uint32_t txn, mic_in_tx, loud_silence;
 
 /* RadioManagement_SwitchTxRx's key-up (the policy, then the protection), then the PTT handler's chain,
  * the stubbed trip, the glue's tick and 10 ms of TX audio */
+static int ups_sound, ups_none, left_on;   /* the clip's key-ups with it told to the path rule (txc_fill), without; TX off and still told */
 static void pass(int ms)
 {
     for (int k = 0; k < ms; k += 10) {
@@ -93,8 +94,10 @@ static void pass(int ms)
             if (switch_latch) { latch = switch_latch; latch_at = now_ms; switch_latch = 0; }   /* Pmr171TxProtect_Refused */
             else if (latch) latch_at = now_ms;  /* a key request keeps the latch */
             if (!ts.tx_disable && txp_check(&S, freq, tmode()) == TXP_OK && !protect_refuse && latch == TXPR_OK
-                && !keyup_ans)
+                && !keyup_ans) {
+                if (Pmr171Keyer_Holding()) { if (Pmr171Keyer_Sound() == 1) ups_sound++; else ups_none++; }
                 ts.txrx_mode = TRX_MODE_TX;
+            }
         }
         if (ts.tx_stop_req && ts.txrx_mode == TRX_MODE_TX) {
             if (ts.ptt_req) ts.tx_stop_req = ts.ptt_req = 0;   /* a PTT request cancels the stop */
@@ -104,6 +107,7 @@ static void pass(int ms)
         if (ts.txrx_mode == TRX_MODE_TX && !Pmr171Keyer_Holding() && !other && !ptt && !ts.tx_stop_req) ts.txrx_mode = TRX_MODE_RX;
         if (trip_at && now_ms >= trip_at && ts.txrx_mode == TRX_MODE_TX) { ts.txrx_mode = TRX_MODE_RX; latch = trip_why; latch_at = now_ms; trip_at = 0; }
         Pmr171Keyer_Tick();
+        left_on += ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req && !Pmr171Keyer_Holding() && Pmr171Keyer_Sound() != 0;
         if (!no_audio) {
             float a[480];
             for (int i = 0; i < 480; i++) a[i] = 1234.0f;      /* the mic */
@@ -191,6 +195,7 @@ int main(void)
     keys = 0;
     pass(1200);
     CHECK(ts.txrx_mode == TRX_MODE_RX && offs == 1 && !Pmr171Keyer_Holding(), "unkeyed once at the clip's end");
+    CHECK(ups_sound == 1 && ups_none == 0 && Pmr171Keyer_Sound() == 0, "the path rule knows of the clip at its key-up, not after TX");
     CHECK(Pmr171Keyer_State() == KEYER_STOPPED && Pmr171Keyer_Why() == KEYER_WHY_DONE, "stopped, done");
     CHECK(txn >= 48000u + PMR171_KEYER_TAIL * KEYER_UP && txn <= 48000u + PMR171_KEYER_TAIL * KEYER_UP + 960u,
           "the clip and its 20 ms tail took %u samples at 48 kHz", txn);
@@ -807,6 +812,7 @@ int main(void)
     printf("keyer glue: the leave test skipped, no uiapps glue\n");
 #endif
     test_key_ups();
+    CHECK(ups_sound > 1 && ups_none == 0 && left_on == 0, "every key-up of a clip known to the path rule: %d, not known %d, left on after TX %d", ups_sound, ups_none, left_on);
     printf("keyer glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

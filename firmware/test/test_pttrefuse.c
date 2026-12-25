@@ -67,6 +67,7 @@ static bool RadioManagement_FmRefuse(void)
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return tx_lock ? TXP_REFUSED_TX_LOCK : TXP_OK; }
 static void Pmr171Ptt_Press(void) { sends_stopped++; }
 static bool CatDriver_PTTKeyPressed(void) { return rts; }
+static const struct { bool dtr; } cdcvcp_ctrllines = { true };   /* the port stays open: a closed one is test_fdvtail's */
 static uint8_t limit_4bits(float v) { return v > 15.0f ? 15 : (uint8_t)v; }
 static bool is_splitmode(void) { return false; }
 static bool is_demod_psk(void) { return false; }
@@ -136,6 +137,7 @@ static void RadioManagement_SwitchTxRx(uint8_t m, bool tune)
 }
 #include PR_RM
 #define CatDriver_CatPttActive Ft817Cat_CatPttActive
+#define CAT_PTT_RELEASED() RadioManagement_Released(1u)
 #include PR_DRV
 #undef CatDriver_CatPttActive
 #include PR_GLUE

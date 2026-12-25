@@ -5,5 +5,5 @@
 #include "uhsdr_board.h"
 #define AUDIO_SAMPLE_RATE (48000)
 #include "build/audio_bits.h"
-void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
+int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
 #endif
