@@ -60,6 +60,7 @@ Changes since test.14. Where a line does not say it was tried on the radio, no r
 
 ### The app
 
+- The app and the update tools refuse the four marked test builds (one stops at start-up, one takes every radio for an unknown one, two are for tests on one bench radio), and the release scripts refuse a build that does not hold the release's name. Tested on a computer.
 - A program that sets the mode and then a frequency on another band, through the app's rigctld server, keeps the mode it asked for. Before, USB then 7.150 MHz ended in LSB. Tested on a computer.
 - New tool, `tools/emulator`: runs the real firmware on a computer, with the radio's screen, keys and knob in a browser page, so you can try menus and apps without a radio. It needs Renode, and it doesn't transmit. By @IU1WXY ([#410](https://github.com/picocryptfan/openpmr/pull/410)).
 - The app's scope shows stations at their true frequency, and a click there tunes to it. Before, both were half a point low: 47 Hz with the scope 48 kHz wide. Tested on a computer.

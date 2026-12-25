@@ -51,8 +51,11 @@ def main():
             ("too big", image(0x160001), 1, lambda o: o is None, 1),
             ("stock size, inside 1-11 since layout-11", image(1370000), 0, lambda o: len(o) == 1370016, 1),
             ("empty", b"", 1, lambda o: o is None),
-            ("unknown-board test image", good + b"PMR171 UNKNOWN BOARD TEST IMAGE\0", 1, lambda o: o is None),
         ]
+        with open(os.path.join(os.path.dirname(TOOL), "test-images.txt")) as f:
+            texts = [ln.split("\t")[0] for ln in f if ln.strip() and not ln.startswith("#")]
+        cases += [(t, good + t.encode() + b"\0", 1, lambda o: o is None) for t in texts]
+        cases += [(t + " broken", good + t.replace("TEST", "TOST").encode() + b"\0", 0, lambda o: o is not None) for t in texts]
         for name, img, want, ok, *past in cases:
             code, out, err = run(tmp, name.replace(" ", "-"), img, ["--past-9"] if past else [])
             good_case = code == want and ok(out)

@@ -23,8 +23,12 @@ const FLASH_WORD: usize = 32;
 const SP_LOW: u32 = 0x2400_0000;
 const SP_HIGH: u32 = 0x2410_0000;
 const BOOT_MAX: usize = 0x1E_0000;
-const UNKNOWN_MARK: &[u8] = b"PMR171 UNKNOWN BOARD TEST IMAGE"; // firmware-pmr171-unknown only: never on a stick
+/// The test images' texts, never on a stick: "text<tab>what the refusal says" a line, "#" a comment.
+const TEST_IMAGES: &str = include_str!("../../tools/test-images.txt");
 
+fn test_images() -> impl Iterator<Item = (&'static str, &'static str)> {
+    TEST_IMAGES.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once('\t'))
+}
 fn u16le(b: &[u8], o: usize) -> u32 {
     u16::from_le_bytes([b[o], b[o + 1]]) as u32
 }
@@ -48,8 +52,10 @@ pub fn update_file(img: &[u8]) -> Result<Vec<u8>, Vec<String>> {
     } else if !((APP_BASE as u64) <= (reset & !1) as u64 && ((reset & !1) as u64) < end) {
         errs.push(format!("reset vector 0x{reset:08x} outside the image (0x{APP_BASE:08x}-0x{end:08x})"));
     }
-    if img.windows(UNKNOWN_MARK.len()).any(|w| w == UNKNOWN_MARK) {
-        errs.push("this is the unknown-board test image: receive only on every radio, never a release".into());
+    for (text, what) in test_images() {
+        if img.windows(text.len()).any(|w| w == text.as_bytes()) {
+            errs.push(format!("this is {what}"));
+        }
     }
     let mut padded = img.to_vec();
     padded.resize(img.len() + (FLASH_WORD - img.len() % FLASH_WORD) % FLASH_WORD, 0xFF);

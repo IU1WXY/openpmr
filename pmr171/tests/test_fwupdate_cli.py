@@ -245,10 +245,20 @@ def test_image_checks():
     assert len(fu.check_image(image(1001))[1]) == 1024
 
 
-def test_unknown_board_test_image_refused():
-    """Test row A9's image (firmware-pmr171-unknown) installs by probe only: never sent as an update."""
-    ok, _, errs, _ = fu.check_image(image(4096) + b"PMR171 UNKNOWN BOARD TEST IMAGE\0")
-    assert not ok and errs == ["this is the unknown-board test image: receive only on every radio, never a release"]
+TEST_IMAGES = [ln.split("\t") for ln in (pathlib.Path(__file__).parents[2] / "tools/test-images.txt").read_text().splitlines()
+               if ln and not ln.startswith("#")]
+
+
+def test_the_list_of_test_images_is_the_tools():
+    assert len(TEST_IMAGES) >= 4 and [(a.decode(), b) for a, b in fu.TEST_IMAGES] == [tuple(r) for r in TEST_IMAGES]
+
+
+@pytest.mark.parametrize("text, what", TEST_IMAGES)
+def test_test_images_refused(text, what):
+    """They install by probe only: never sent as an update. The same file with the text broken is taken."""
+    ok, _, errs, _ = fu.check_image(image(4096) + text.encode() + b"\0")
+    assert not ok and errs == ["this is " + what]
+    assert fu.check_image(image(4096) + text.replace("TEST", "TOST").encode() + b"\0")[0]
 
 
 # ---- the whole update: the order, the window, the restart and its check ----
