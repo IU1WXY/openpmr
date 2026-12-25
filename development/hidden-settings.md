@@ -115,3 +115,6 @@ Settings › System's "Freq. calibration" (id 75, UHSDR's frequency calibration,
 ## Low power row removed (watts-screen, 25 Dec 2026)
 - Low power (store id 996, `PMR171_LOW_POWER`; Settings › Transmit and the PA key's panel): removed by @picocryptfan's word, 24 Dec 2026 (yes to question 1 of the watts design: setting 1 W gives 1 W, with one warning line, and the row goes). Off, it held a power step up to the band's lowest tune step.
 - The id stays in the store and is not free. This build writes 1 at every power set, which an older build reads as Low power on, so going back never gives more than was set. A 0 comes only from an older build: that power stays held up as it was there until the power is next set. No stored value reads as 1.
+
+## 10 and 17 m bias row, in the bench image only (bias-offset, 25 Dec 2026)
+- "10 and 17 m bias" (off, half, full; key 0x1000 + 64, no store id): Settings › Transmit of `tools/build-uhsdr.sh firmware-pmr171-devbias`, in no other image. It raises the pre-PA bias toward the radio's own 80 m value, for bench rows on a dummy load. Not in a release because the heat and the watts it gives are not read yet (`docs/reports/bias-offset.md`). Off at every start, never saved.

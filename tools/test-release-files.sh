@@ -17,6 +17,7 @@ mk d; head -c 1441793 /dev/zero > "$T/d/FW-NEW.bin"; "$S" --past-9 "$T/d" >/dev/
 [ ! -e "$T/d/out" ] && ck ok || ck no "refusal left out/"
 "$S" "$ROOT/rt-inside-repo" >/dev/null 2>&1 && ck no "inside repo accepted" || ck ok
 mk h; printf 'PMR171 UNKNOWN BOARD TEST IMAGE\0' >> "$T/h/FW-NEW.bin"; "$S" "$T/h" 2>&1 | grep -q 'unknown-board test image' && [ ! -e "$T/h/out" ] && ck ok || ck no "the unknown-board test image accepted"
+mk bias; printf 'PMR171 DEV BIAS TEST IMAGE\0' >> "$T/bias/FW-NEW.bin"; "$S" "$T/bias" 2>&1 | grep -q 'bias test image' && [ ! -e "$T/bias/out" ] && ck ok || ck no "the bias test image accepted"
 mk g; head -c 1179649 /dev/zero > "$T/g/FW-NEW.bin"; o=$("$S" "$T/g" 2>&1) && ck no "past sector 9 without --past-9" || { grep -q "past sector 9, and has no OpenPMR model mark" <<<"$o" && ck ok || ck no "past sector 9: another reason"; }
 [ ! -e "$T/g/out" ] && ck ok || ck no "the sector-9 refusal left out/"
 # our own image (the mark in vector word 7) goes without the flag, but not from a tree with PAST_9=0
