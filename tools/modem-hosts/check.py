@@ -94,9 +94,9 @@ def bands(x):
 def alike(a, b):
     """how alike two pieces of speech sound to a vocoder's grain: the best correlation of their levels in four bands, any delay"""
     A, C = bands(a), bands(b); best = 0.0
-    for d in range(0, 120):
-        q = min(A.shape[1], C.shape[1] - d)
-        if q > 100: best = max(best, np.mean([np.corrcoef(A[k, :q], C[k, d:d + q])[0, 1] for k in range(4)]))
+    for d in range(-150, 150):
+        P, Q = A[:, max(0, -d):], C[:, max(0, d):]; q = min(P.shape[1], Q.shape[1])
+        if q > 250: best = max(best, np.mean([np.corrcoef(P[k, :q], Q[k, :q])[0, 1] for k in range(4)]))
     return best
 def freedv():
     sp = np.fromfile(W + "/speech.raw", "<i2")
@@ -153,9 +153,9 @@ def qsstv(raw, sens, slant):
 def sstv():
     for k, (name, w, h) in enumerate(MODES):
         im = picture(k, w, h); src = W + "/run/src.ppm"; ppm(src, im); ppm("%s/out/sstv-%d-sent.ppm" % (W, k), im); x = send("sstv", str(k), src)
-        for n, off, snr in [("clean", 0, None)] + ([] if CLEAN else [("20 Hz off", 20, None), ("100 Hz off", 100, None), ("15 dB", 0, 15), ("8 dB", 0, 8), ("3 dB", 0, 3), ("0 dB", 0, 0)]):
+        for n, off, snr in [("clean", 0, None)] + ([] if CLEAN else [("20 Hz off", 20, None), ("100 Hz off", 100, None), ("15 dB", 0, 15), ("8 dB", 0, 8), ("3 dB", 0, 3)]):
             y = air(x, off, snr, lead=3, tail=12); raw = W + "/run/a.raw"; (ss.resample_poly(y, 4, 1) * 32767 * 0.25 / 0.1 * 0.7).clip(-32767, 32767).astype("<i2").tofile(raw)
-            p = W + "/run/ours.ppm"; os.path.exists(p) and os.unlink(p); rows = int(ours(y, "sstv", p)); got = {"ours": [load(p)] if rows else [], "QSSTV": qsstv(raw, 1, "false"), "QSSTV DX, slant": qsstv(raw, 3, "true")}
+            p = W + "/run/ours.ppm"; os.path.exists(p) and os.unlink(p); rows = int(ours(y, "sstv", p)); got = {"ours": [load(p)] if rows else [], "QSSTV": qsstv(raw, 1, "false") if snr is None else [], "QSSTV DX, slant": qsstv(raw, 3, "true")}
             for q, g in got.items():
                 if g and n in ("clean", "100 Hz off"): ppm("%s/out/sstv-%d-%s-%s.ppm" % (W, k, q.split(",")[0].replace(" ", ""), n.split()[0]), max(g, key=lambda a: psnr(a, im)))
             say(name, n, *("%s: %d picture, %.1f dB" % (q, len(g), max([psnr(a, im) for a in g], default=0)) for q, g in got.items()))

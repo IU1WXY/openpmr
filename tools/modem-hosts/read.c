@@ -2,7 +2,8 @@
  * The radio's own decoders on the same files (README.md). Mono float32 on stdin, 12 kHz (fdv: 16-bit at 8 kHz); text on stdout.
  *   read rtty SHIFT BAUD usb|lsb | psk 31|63|125 | hell (14 bytes a column) | sstv OUT.ppm
  *        fdv 1600|700D (speech, 16-bit, 8 kHz) | fdvtest 1600|700D ("bits wrong frames in-sync")
- *   read score SENT RECEIVED      letters sent, edit distance, letters received; case and runs of space don't count
+ *   read score SENT RECEIVED      letters sent, how many are wrong or missing, letters received; case, runs of space and
+ *                                 what is printed before and after the text (noise) don't count
  *   read hellpix TEXT             the font, a column a line, bit 0 the bottom pixel */
 #include <ctype.h>
 #include <stdio.h>
@@ -41,7 +42,7 @@ static int score(const char *a, const char *b)
 {
     size_t n, m; char *r = slurp(a, &n), *o = slurp(b, &m); int *d = malloc((m + 1) * sizeof *d);
     if (!d) return 2;
-    for (size_t j = 0; j <= m; j++) d[j] = (int)j;
+    for (size_t j = 0; j <= m; j++) d[j] = 0;
     for (size_t i = 1; i <= n; i++) {
         int diag = d[0]; d[0] = (int)i;
         for (size_t j = 1; j <= m; j++) {
@@ -49,7 +50,9 @@ static int score(const char *a, const char *b)
             d[j] = s < e ? s : e; diag = up;
         }
     }
-    printf("%zu %d %zu\n", n, d[m], m);
+    int best = d[0];
+    for (size_t j = 1; j <= m; j++) if (d[j] < best) best = d[j];
+    printf("%zu %d %zu\n", n, best, m);
     return 0;
 }
 int main(int c, char **v)

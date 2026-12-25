@@ -5,5 +5,5 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$1"; w=$(cd "$1" && pwd); shift
 "$here/build.sh" "$w"
-exec nice -n 15 podman run --rm --pull=never --network none --cpus 2 --memory 2g --memory-swap 2g -e PYTHONDONTWRITEBYTECODE=1 \
+exec nice -n 15 podman run --rm --pull=never --network none --cpus "${CPUS:-2}" --memory 2g --memory-swap 2g -e PYTHONDONTWRITEBYTECODE=1 \
   -e FEED_SO=/w/bin/feed-step.so -v "$here":/t:ro -v "$w":/w localhost/decoder-refs python3 /t/check.py "$@" < /dev/null

@@ -11,7 +11,7 @@ for h in $(sed -n 's/^#include "\(.*\)".*/\1/p' "$a"/audio/{rtty,psk}.[ch] "$a"/
   case $h in rtty.h|psk.h|softdds.h|dds_table.h|textrx.h|filters.h|uhsdr_board.h) ;; uhsdr_types.h|arm_math.h) echo '#include "uhsdr_board.h"' > "$s/$h";; *) : > "$s/$h";; esac
 done
 inc=(-I"$here/stub" -I"$s" -I"$a/audio" -I"$a/audio/softdds" -I"$a/audio/filters" -Idecrx -Ihell -Isstv -I"$a/freedv")
-def=(-DPMR171_BOARD -DUSE_RTTY_PROCESSOR)
+def=(-DPMR171_BOARD -DPMR171_CAT -DUSE_RTTY_PROCESSOR)
 # psk.c and softdds.c name no board header of their own: the radio's build gives it to them
 for f in rtty psk softdds/softdds softdds/dds_table filters/fir_rx_interpolate_16; do
   gcc -std=gnu11 -O2 -w "${def[@]}" -include uhsdr_board.h "${inc[@]}" -c "$a/audio/$f.c" -o "$w/o/$(basename "$f").o"
