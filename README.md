@@ -32,7 +32,7 @@ Since test.14. Most of it is tested on a computer only; the [release notes](docs
 
 - AM transmits at the power step you set. FM voice stays inside the deviation you set, and packets and APRS go out at the right width. <!-- TX -->
 - The radio's own FT8, FT4, JS8, SSTV, Olivia and packet sends go out at full strength: in test.13 and test.14 they were far too weak. <!-- TX -->
-- Hold TUNE can send about 5 W for an outside automatic tuner, and the radio's own tuner tunes at about 5 W or less. <!-- TX -->
+- Hold TUNE can send about 7 W for an outside automatic tuner, and the radio's own tuner tunes at about 5 W or less. <!-- TX -->
 - The Regional band plans are up to date, a USB keyboard has the stock's keys, and PSK31, CW, RTTY, NAVTEX, WSPR and APRS hear weaker stations. <!-- TX -->
 
 ## New in test.14

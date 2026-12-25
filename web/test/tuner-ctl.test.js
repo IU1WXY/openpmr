@@ -54,7 +54,7 @@ test('the carrier for an outside tuner: its end says the SWR; every refusal of i
     assert.equal(r.last(), want);
     assert.equal(r.hub.sending(), false);
   }
-  for (const [code, detail, want] of [[O7, 5, /under 2 s ago: wait/], [O7, 6, /3 tries without a match: wait 30 s/], [O9, 135, /no 5 W step is known on this band: set the power and key CW/]]) {
+  for (const [code, detail, want] of [[O7, 5, /under 2 s ago: wait/], [O7, 6, /3 tries without a match: wait 30 s/], [O9, 135, /no 7 W step is known on this band: set the power and key CW/]]) {
     const r = rig();
     r.c.press();
     r.c.error({ about_type: O.T.TUNER_CTL, about_seq: r.seq(), code, detail });

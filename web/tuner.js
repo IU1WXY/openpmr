@@ -88,7 +88,7 @@
     6: '3 tries without a match: wait 30 s, then press again' };
   const NO = { 129: "the tuner's relays failed", 130: "this board's tuner relays are not tested yet", 131: "outside the tuner's range",
     132: 'no tune in FM from 28 MHz', 133: 'the tune needs more power than Watt protection allows', 134: 'a tuner setting is out of range',
-    135: 'no 5 W step is known on this band: set the power and key CW instead',
+    135: 'no 7 W step is known on this band: set the power and key CW instead',
     136: 'the power is held down while the PA cools: wait, then press again' };
   function refusal(code, detail) {
     const O = root.Oproto || require('./oproto.js');

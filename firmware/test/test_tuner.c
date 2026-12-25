@@ -844,9 +844,23 @@ static void test_range0(void)
         CHECK(cw > 0.0f && dw == up_dw(cw) && dw <= 53u, "range 0, band %u: step %u in CW gives %.2f W, the row %u", b, st, (double)cw, dw);
         CHECK(m >= TUN_MIN_CALC_W && under < TUN_MIN_CALC_W,
               "range 0, band %u: step %u reads %.3f W on our meter, the one under it %.3f", b, st, (double)m, (double)under);
-        uint16_t odw = 0;
-        const uint8_t o = tun_out_known(L, 2, 0, hz[i], &odw);
-        CHECK(b == 1u ? !o : o == st && odw == dw, "range 0, band %u: Hold TUNE's step %u, %u", b, o, odw);
+        /* tune-seven: the outside tuner's carrier, the step these readings put nearest 7 W, or the tune's where none is 5.5 to 8 W */
+        uint16_t odw = 0, t[26] = { 0 };
+        unsigned fits = 0;
+        for (unsigned s = 1; s <= 25u; s++) {
+            const float x = (float)s * k < 25.0f ? read_at(w[b], (float)s * k) : 0.0f;
+            t[s] = x > 0.0f ? (uint16_t)up_dw(x) : 0u;
+            fits += t[s] >= TUN_OUT_LOW_DW && t[s] <= TUN_OUT_MAX_DW;
+        }
+        const uint8_t o = tun_out_known(L, 2, 0, 20, hz[i], &odw), want = fits ? tun_out_step(t, 25, 20) : st;
+        CHECK(b == 1u ? !o && !L->out_step[b] : o == want && odw == t[want], "range 0, band %u: Hold TUNE's step %u, %u, the readings' %u, %u", b, o, odw, want, t[want]);
+        CHECK(b == 1u || (fits != 0u) == (b == 0u || b == 3u), "range 0, band %u: %u steps from 5.5 to 8 W", b, fits);
+        CHECK(b == 1u || (L->out_step[b] != 0u) == (fits != 0u), "range 0, band %u: a step of its own only where one fits", b);
+        /* a Watt protection under it: the tune's step, as before */
+        for (unsigned lim = 1; lim <= 25u && b != 1u; lim++) {
+            const uint8_t g = tun_out_known(L, 2, 0, (uint8_t)lim, hz[i], &odw);
+            CHECK(fits && t[want] <= lim * 10u ? g == want && odw == t[want] : g == st && odw == dw, "range 0, band %u, limit %u W: step %u, %u", b, lim, g, odw);
+        }
         /* the floor's figures are FM's readings as they stand */
         CHECK(L->floor_dw[b] == up_dw(w[b][L->floor_step[b]]), "range 0, band %u: the floor's FM watts", b);
     }
@@ -941,7 +955,7 @@ static void test_range1(void)
     /* the outside tuner's carrier and the floor stay range 0's */
     uint16_t odw = 0;
     for (unsigned b = 0; b < TUN_BANDS; b++)
-        CHECK(!tun_out_known(L, 2, 1, mid[b], &odw) && !tun_floor_step(L, 2, 1, 50, mid[b]), "range 1: no floor, no outside carrier");
+        CHECK(!tun_out_known(L, 2, 1, 20, mid[b], &odw) && !tun_floor_step(L, 2, 1, 50, mid[b]), "range 1: no floor, no outside carrier");
 }
 
 int main(void)
