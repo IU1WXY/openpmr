@@ -1943,6 +1943,12 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         {
         	Psk_Modulator_PrepareTx();
         }
+#ifdef USE_RTTY_PROCESSOR
+        if (is_demod_rtty() && ts.txrx_mode != TRX_MODE_TX) // before the audio interrupt takes samples from it
+        {
+            Rtty_Modulator_StartTX();
+        }
+#endif
     }
 
     uint8_t txrx_mode_final = tx_ok?txrx_mode:TRX_MODE_RX;

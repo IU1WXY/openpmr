@@ -149,6 +149,7 @@ bool CwGen_TypedBusy(void) { return false; }
 bool CwGen_TypedNext(bool asked) { (void)asked; return false; }
 void CwGen_PaddleTap(bool dah_line) { (void)dah_line; }
 bool Rtty_Modulator_Sending(void) { return false; }
+void Rtty_Modulator_StartTX(void) {}
 void CwGen_AbortSending(void) { }   /* the keyed move's unkey (#308): nothing is sending in a scene */
 void softdds_configRunIQ(float32_t freq[2], uint32_t samp_rate, uint8_t smooth) { (void)freq; (void)samp_rate; (void)smooth; sim_n_dds++; }
 void CwDecode_Filter_Set(void) { sim_n_cwdec++; }
