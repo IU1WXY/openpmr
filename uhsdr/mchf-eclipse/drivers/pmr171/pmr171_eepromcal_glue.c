@@ -249,7 +249,10 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     }
     else if (set != 0u && (cap == 0u || own_step))
     {
-        const uint16_t fl = floor_dw(known ? pmr171_board.model : pmr171_rfpath_model, bi, kind, Pmr171Tuner_PowerFloor());
+        /* watts-screen: the tuner's own tune, on the band's tune step, keeps its power however little is set */
+        const uint8_t tf = own_step ? Pmr171Tuner_TuneFloor(hz) : 0u;
+        const bool own_tune = tf != 0u && ts.tune_power_level == PMR171_POWER_STEPS - tf;
+        const uint16_t fl = floor_dw(known ? pmr171_board.model : pmr171_rfpath_model, bi, kind, own_tune ? tf : Pmr171Tuner_PowerFloor());
         if (fl > set) set = fl;
     }
     *set_out = set;

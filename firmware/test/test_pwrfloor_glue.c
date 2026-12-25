@@ -62,6 +62,7 @@ int Pmr171EepromCal_PwrWOn(uint32_t hz);
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor);
 int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);
 uint8_t Pmr171Tuner_PowerFloor(void);
+uint8_t Pmr171Tuner_TuneFloor(uint32_t hz);
 uint8_t RadioManagement_PowerStepSet(void);
 static uint8_t pmr171_low_power;
 int Pmr171EepromCal_PwrWBad(uint32_t hz);
@@ -214,7 +215,9 @@ static void under_floor(void)
             printf("%8u Hz, set 1.0 W, Low power %s: key-up %.1f W, tune %.1f W, sweep to step %u %.1f W (drive as step %.1f, %.1f, %.1f)\n",
                    (unsigned)dial, low ? "on " : "off", (double)kw, (double)tw, cap, (double)sw, (double)ks, (double)ts_, (double)ss);
             if (low) {
-                CHECK(kw < 1.1f && tw < 1.1f && sw < 1.1f && cap < fl);
+                CHECK(kw < 1.1f && sw < 1.1f && cap < fl);
+                CHECK(NEAR(tw, fw));                               /* watts-screen: the tuner's tune keeps its own power */
+                CHECK(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w) < 1.1f);  /* TUNE as the TX power: the watts set */
             } else {
                 CHECK(NEAR(kw, fw));                               /* a normal key-up is raised to the tuner's lowest */
                 CHECK(cap == fl);

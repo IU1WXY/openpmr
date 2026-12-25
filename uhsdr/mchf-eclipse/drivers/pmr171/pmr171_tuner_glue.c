@@ -568,6 +568,8 @@ static uint8_t floor_at(uint32_t hz, uint8_t watt_w)
 static uint8_t floor_on(uint32_t hz) { return pmr171_low_power || Pmr171EepromCal_PwrWBuilt(hz) ? 0u : floor_at(hz, pmr171_watt_w); }   /* watts-power: watts by the built-in table are keyed as set */
 
 uint8_t Pmr171Tuner_PowerFloor(void) { return floor_on(RadioManagement_GetTXDialFrequency()); }
+/* watts-screen: the step the tuner's own tune is held up to by a filled power table, whatever power is set; 0 none */
+uint8_t Pmr171Tuner_TuneFloor(uint32_t hz) { return floor_at(hz, pmr171_watt_w); }
 
 /* watts-screen: said when the power is set: too low for the SWR trip or an auto tune, by what a key-up here would give */
 const char *Pmr171Tuner_PowerNote(void)
@@ -1483,6 +1485,7 @@ int         Pmr171Tuner_ClearWhy(int slot) { (void)slot; return TUN_CLR_NO_TUNER
 int         Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s) { (void)k; memset(s, 0, sizeof *s); return 0; }
 uint8_t     pmr171_low_power;   /* kept for the settings store and the Low power row; no floor here */
 uint8_t     Pmr171Tuner_PowerFloor(void) { return 0; }
+uint8_t     Pmr171Tuner_TuneFloor(uint32_t hz) { (void)hz; return 0; }
 const char *Pmr171Tuner_PowerNote(void) { return NULL; }
 
 #endif
