@@ -1156,6 +1156,7 @@ int32_t Pmr171UiKeys_XitHz(void);          // pmr171_uikeys_glue.c: R/X's XIT, 0
 static bool radioManagement_rx_lo_stale;   // a tune while transmitting: ts.tune_freq moved on, the receive LO didn't
 #endif
 
+static volatile uint32_t tx_offs; // freedv-tail: TX-offs asked and not yet taken that end TX at once: all but a plain release (RadioManagement_Released)
 bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8_t txrx_mode)
 {
     // everything else uses main VFO frequency
@@ -1218,7 +1219,8 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             }
             else
             {
-                ts.tx_stop_req = true;
+                RadioManagement_Request_TxOff(); // a stop, never a release: no last words (freedv-tail)
+                tx_offs |= PTTPIN_STOP_REFUSED; // and whoever holds the PTT (HandlePttOnOff)
             }
             if ((off_band || chan_off || spur) && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
             {
@@ -1573,7 +1575,8 @@ void RadioManagement_Pmr171TxRecheck(void)
     }
     else
     {
-        ts.tx_stop_req = true;
+        RadioManagement_Request_TxOff(); // a stop, never a release: no last words (freedv-tail)
+        tx_offs |= PTTPIN_STOP_REFUSED; // and whoever holds the PTT (HandlePttOnOff)
     }
 }
 #endif
@@ -2659,7 +2662,15 @@ void RadioManagement_Request_TxOff()
     // we have to do both here to handle a potential race condition if
     // the CAT code deasserts RTS before we actually switched to TX.
     ts.ptt_req = false;
+#ifdef PMR171_BOARD
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq(); // asked for from interrupts too
+    tx_offs++;
     ts.tx_stop_req = true;
+    __set_PRIMASK(primask);
+#else
+    ts.tx_stop_req = true;
+#endif
 }
 
 #ifdef PMR171_BOARD
@@ -2754,6 +2765,102 @@ static bool RadioManagement_TypedTxHeld(void)
             || (is_demod_rtty() && Rtty_Modulator_Sending());                        // PSK's last character ends before its closing tone
 }
 #endif
+#ifdef PMR171_BOARD
+/* freedv-tail: a plain release in FreeDV doesn't cut what is still on its way out: two frames coded and a part frame,
+ * 320 to 480 ms of speech in 700D. TX stays on while they go out, FDV_TAIL_MAX_MS at most. Everything else that ends TX
+ * ends it at once, here too: it is asked for the same way as before, and only a release says it is one. */
+static uint8_t released_by;     // RadioManagement_Released's by, of the last one
+static bool tail_on;            // TX is up only for the over's last words
+#if defined(USE_FREEDV) && !defined(PMR171_RX_ONLY)
+#define FDV_TAIL_MAX_MS() ((uint32_t)FreeDV_Audio_Get_FrameLen() * 3u / 8u + 10u)   // three frames; looked at every 10 ms, so under 0.5 s in 700D
+static uint32_t tail_ms;
+
+static bool RadioManagement_TailMay(void)   // asked each pass: TX lock, the TX range, a mode change
+{
+    return ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV && ts.dvmode && ts.tune == false
+            && ts.tx_audio_source != TX_AUDIO_DIGIQ && Pmr171Fdv_Ready() && Pmr171PttStop_Drops() == false
+            && RadioManagement_IsTxDisabled() == false && Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) == TXP_OK;
+}
+
+// true: the unkey asked for (line_up: by a PTT line let go) waits for the last words
+static bool RadioManagement_TailStarts(bool line_up)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq(); // a stop from an interrupt is before this, and ends TX now, or after it, and is seen at the next pass
+    const bool plain = ts.tx_stop_req ? tx_offs == 0u : (line_up && line_tx);
+    tail_on = plain && RadioManagement_TailMay();
+    if (tail_on)
+    {
+        if (ts.tx_stop_req == false)
+        {
+            released_by = 0;
+        }
+        ts.tx_stop_req = false;
+        tail_ms = HAL_GetTick();
+        fdv_tail = FDV_TAIL_CODE;
+    }
+    __set_PRIMASK(primask);
+    return tail_on;
+}
+
+// true: the last words are still going out
+static bool RadioManagement_TailRuns(void)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const bool stop = ts.tx_stop_req && tx_offs != 0u;
+    ts.tx_stop_req = stop;   // a release sent twice changes nothing
+    __set_PRIMASK(primask);
+    return stop == false && ts.ptt_req == false && fdv_tail != FDV_TAIL_SENT
+            && HAL_GetTick() - tail_ms < FDV_TAIL_MAX_MS() && RadioManagement_TailMay();
+}
+#endif
+
+/* Right after a TX-off request, from the same place: it was a plain release, the PTT let go. by: 0 at the radio, or 1 + the
+ * link it came on (enum cat_iface). A request with no such call after it ends TX at once. */
+void RadioManagement_Released(uint8_t by)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if (tx_offs != 0u)
+    {
+        tx_offs--;
+    }
+    released_by = by;
+    __set_PRIMASK(primask);
+}
+
+bool RadioManagement_TailOn(void)
+{
+    return tail_on && ts.txrx_mode == TRX_MODE_TX;
+}
+
+// the PTT is let go and TX is still up: the last words go out, or the handler hasn't taken the release yet
+bool RadioManagement_LettingGo(void)
+{
+    return RadioManagement_TailOn() || (ts.txrx_mode == TRX_MODE_TX && ts.tx_stop_req && tx_offs == 0u);
+}
+
+// a stop that asks for no TX off when nothing sends (ESC, the app's Stop, the take-back key): no last words after it
+void RadioManagement_TailStop(void)
+{
+    if (RadioManagement_LettingGo())
+    {
+        RadioManagement_Request_TxOff();
+    }
+}
+
+// link by (1 + enum cat_iface) went: the last words of an over it had keyed don't go on without it
+void RadioManagement_TailLinkGone(uint8_t by)
+{
+    if (RadioManagement_LettingGo() && released_by == by)
+    {
+        tx_offs = 1u;            // first: with the stop alone it would read as a second release
+        ts.tx_stop_req = true;
+    }
+}
+#endif
+
 void RadioManagement_HandlePttOnOff()
 {
     static int64_t ptt_break_timer = PTT_BREAK_IDLE;
@@ -2768,6 +2875,26 @@ void RadioManagement_HandlePttOnOff()
     if (RadioManagement_TxStale())
     {
         return; // page-roll: a fresh press waits the few ms out
+    }
+#endif
+#ifdef PMR171_BOARD
+    if (ts.txrx_mode != TRX_MODE_TX || ts.tune)
+    {
+        tail_on = false; // TX went off some other way
+    }
+    // refused-held: the TX check, asked again while keyed, said no (a retune, TX lock, the TX range), in a pass that couldn't
+    // switch: every retune is in one. It ends TX before anything below asks who holds the PTT or is asked anew: as in a pass
+    // that can switch, with no last words and no closing tone. A PTT still held keys nothing until it is let go
+    if (ts.txrx_mode == TRX_MODE_TX && ts.tune == false && (tx_offs & PTTPIN_STOP_REFUSED) != 0u)
+    {
+        RadioManagement_SwitchTxRx(TRX_MODE_RX,false);
+        ptt_break_timer = PTT_BREAK_IDLE;
+        if (ts.txrx_mode != TRX_MODE_TX)
+        {
+            tx_offs = 0;
+            ts.tx_stop_req = false;
+        }
+        return; // a key-up asked for since the refusal stays asked: at the next pass, through every check
     }
 #endif
     // not when tuning, in this case we are TXing already anyway until tune is being stopped
@@ -2892,6 +3019,20 @@ void RadioManagement_HandlePttOnOff()
         __set_PRIMASK(over_primask);
 #endif
 #endif
+#if defined(PMR171_BOARD) && defined(USE_FREEDV) && !defined(PMR171_RX_ONLY)
+        if (tail_on)
+        {
+            if (RadioManagement_TailRuns() == false)
+            {
+                // sent, stopped or too long. A key-up asked for meanwhile stays asked: a new over, at the next pass, through
+                // every check
+                tail_on = false;
+                RadioManagement_SwitchTxRx(TRX_MODE_RX,false);
+                ptt_break_timer = PTT_BREAK_IDLE;
+            }
+            return;
+        }
+#endif
         // we are asked to start TX
         bool refused = false; // cat-ptt-refused: asked on this pass, and it neither keyed nor waits
         if(ts.ptt_req)
@@ -2899,6 +3040,7 @@ void RadioManagement_HandlePttOnOff()
 #ifdef PMR171_BOARD
             bool held = false; // fix-104-1: the tuner holds the key-up: the request stays set
             // a stop asked before this request is cancelled by it; one asked while the switch below runs came after it and stays
+            tx_offs = 0;
             ts.tx_stop_req = false;
 #endif
             if(ts.txrx_mode == TRX_MODE_RX && (RadioManagement_IsTxDisabled() == false || ts.dmod_mode == DEMOD_CW || ts.cw_text_entry)) // FIXME cw_text_entry situation is not correctly processed
@@ -2996,8 +3138,16 @@ void RadioManagement_HandlePttOnOff()
                 {
 #ifdef PMR171_BOARD
                     // the stock's release: 3 ticks of our clock (10 ms each) after the release
-                    if (pttpin_release(&ptt_break_timer, Board_PttDahLinePressed(), ptt_clock) || ts.tx_stop_req == true)
+                    const bool line_up = pttpin_release(&ptt_break_timer, Board_PttDahLinePressed(), ptt_clock);
+                    if (line_up || ts.tx_stop_req == true)
                     {
+#if defined(USE_FREEDV) && !defined(PMR171_RX_ONLY)
+                        if (RadioManagement_TailStarts(line_up))
+                        {
+                            ptt_break_timer = PTT_BREAK_IDLE;
+                            return; // still TX: the request is taken, a newer one stays
+                        }
+#endif
 #ifndef PMR171_RX_ONLY
                         if (over_end && Pmr171PttStop_Drops() == false)
                         {
@@ -3083,6 +3233,9 @@ void RadioManagement_HandlePttOnOff()
 #endif
                 }
                 // if we are here a stop request has been processed completely
+#ifdef PMR171_BOARD
+                tx_offs = 0;
+#endif
                 ts.tx_stop_req = false;
             }
         }

@@ -221,15 +221,28 @@ void FreeDv_HandleFreeDv()
             tx_was_here = false;  // both buffers start empty once it is ready
             rx_was_here = false;
         }
+        else if ((ts.txrx_mode == TRX_MODE_TX) && fdv_tail == FDV_TAIL_CODE && RingBuffer_GetData(&fdv_audio_rb) == 0)
+        {
+            fdv_tail = FDV_TAIL_SEND;   // the last frame is coded
+        }
         else if ((ts.txrx_mode == TRX_MODE_TX)
-                && RingBuffer_GetData(&fdv_audio_rb) >= freedv_get_n_speech_samples(f_FREEDV)
+                && (RingBuffer_GetData(&fdv_audio_rb) >= freedv_get_n_speech_samples(f_FREEDV) || fdv_tail == FDV_TAIL_CODE)
                 && RingBuffer_GetRoom(&fdv_iq_rb) >= freedv_get_n_nom_modem_samples(f_FREEDV))
         {
             // ...and if we are transmitting and samples from dv_tx_processor are ready
             COMP    iq_buffer[freedv_get_n_nom_modem_samples(f_FREEDV)];
             int16_t audio_buffer[freedv_get_n_speech_samples(f_FREEDV)];
 
-            RingBuffer_GetSamples(&fdv_audio_rb, &audio_buffer, freedv_get_n_speech_samples(f_FREEDV));
+            int said = RingBuffer_GetData(&fdv_audio_rb);
+            if (said >= freedv_get_n_speech_samples(f_FREEDV))
+            {
+                said = freedv_get_n_speech_samples(f_FREEDV);
+            }
+            else
+            {
+                memset(audio_buffer, 0, sizeof(audio_buffer));  // the over's last, part frame: silence after what was said
+            }
+            RingBuffer_GetSamples(&fdv_audio_rb, &audio_buffer, said);
 
             profileTimedEventStart(7);
             freedv_comptx(f_FREEDV,

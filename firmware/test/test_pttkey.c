@@ -28,6 +28,7 @@ static bool c_tuner, c_sweep;
 #define Pmr171Tuner_Busy() c_tuner
 #define Pmr171SwrSweep_Running() c_sweep
 #define KY_CARRIER
+#define RadioManagement_Request_TxOff() ((void)(ts.ptt_req = false, ts.tx_stop_req = true))
 #include "pttkey.h"
 static uint32_t c_seen;
 /* each carrier's own stop: pmr171_uikeys_glue.c's tx_watch, pmr171_tuner_glue.c's and pmr171_swrsweep_glue.c's ticks */

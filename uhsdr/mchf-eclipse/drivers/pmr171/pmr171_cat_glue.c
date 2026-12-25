@@ -536,6 +536,16 @@ static void glue_set_ptt(bool tx)
     }
 }
 
+/* freedv-tail: the program's own PTT command. Its off is a plain release; glue_set_ptt's other callers end TX at once
+ * (a lost link, a closed port, no command in 10 s) */
+static void glue_ptt_cmd(bool tx)
+{
+    glue_set_ptt(tx);
+    if (!tx)
+        RadioManagement_Released((uint8_t)(1u + (unsigned)ctx.active));
+}
+void Pmr171Cat_Ft817Released(void) { RadioManagement_Released((uint8_t)(1u + (unsigned)ft817_ptt_iface)); }
+
 static void glue_select_vfo(bool want_b)
 {
     if (Pmr171PttStop_OnAir())
@@ -851,10 +861,11 @@ static int glue_vfo_ab_busy(uint8_t d0)
 }
 
 /* cat-fill-2: 0x0C d0 0, after the echo: the next main-loop pass saves the store and powers off as the
- * power key's 3 s hold does (UiDriver_PowerDownCleanup(true), Board_HandlePowerDown); RX only, as the key */
+ * power key's 3 s hold does (UiDriver_PowerDownCleanup(true), Board_HandlePowerDown); RX only, as the key;
+ * freedv-tail: asked after the PTT was let go, it waits for RX */
 static void glue_power_off(void)
 {
-    if (ts.txrx_mode == TRX_MODE_RX)
+    if (ts.txrx_mode == TRX_MODE_RX || RadioManagement_LettingGo())
         UiDriver_PowerOffRequest();
 }
 
@@ -1114,7 +1125,7 @@ static const struct cat_radio_ops glue_ops = {
     .region      = glue_region,
     .set_freq    = glue_set_freq,
     .set_mode    = glue_set_mode,
-    .set_ptt     = glue_set_ptt,
+    .set_ptt     = glue_ptt_cmd,
     .select_vfo  = glue_select_vfo,
     .set_split   = cat_set_split,
     .set_band    = glue_set_band,
@@ -1471,6 +1482,7 @@ void CatDriver_HandleProtocol(void)
  * from another link stays; the serial port has no line state to watch. */
 static void cat_link_gone(enum cat_iface i)
 {
+    RadioManagement_TailLinkGone((uint8_t)(1u + (unsigned)i));
     if (cat_ptt_active && cat_ptt_iface == i)
         glue_set_ptt(false);
     if (Ft817Cat_CatPttActive() && ft817_ptt_iface == i) {

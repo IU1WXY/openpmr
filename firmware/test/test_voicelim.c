@@ -6,6 +6,8 @@
  *   test_voicelim -v     and the table
  *   test_voicelim -r     only the limiter alone and the key-ups */
 #define main digsend_main
+enum { FDV_TAIL_OFF, FDV_TAIL_CODE, FDV_TAIL_SEND, FDV_TAIL_SENT };   /* freedv_uhsdr.h (freedv-tail) */
+#define FDV_TAIL_REST 8
 #include "test_digsend.c"
 #undef main
 #include "freedv_api.h"
