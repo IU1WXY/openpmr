@@ -1430,8 +1430,19 @@ static void test_js8_heard_slots(void)
 #endif
 
 #include "midnight.h"
-int main(void)
+#ifndef PMR171_RX_ONLY
+static void test_wspr_send(void);
+#endif
+int main(int argc, char **argv)
 {
+#ifndef PMR171_RX_ONLY
+    if (argc == 2 && !strcmp(argv[1], "--wspr")) {   /* a run of its own: the link sets the clock, which test_midnight must not have had */
+        test_wspr_send();
+        printf("test_send_glue --wspr: %d checks, %d failed\n", checks, fails);
+        return fails != 0;
+    }
+#endif
+    (void)argc; (void)argv;
 #ifndef PMR171_RX_ONLY
     test_sstv_tune();
 #endif
@@ -1591,4 +1602,8 @@ static void test_key_ups(void)
     pmr171_ft8_mode = 0;
     pass(100);
 }
+#endif
+
+#ifndef PMR171_RX_ONLY
+#include "wsprsend.h"
 #endif

@@ -4,6 +4,8 @@
 #define SENDGLUE_STUB_RM_H
 #include "uhsdr_board.h"
 typedef struct BandInfo BandInfo;   /* the VOX glue header names it */
+typedef struct { float fwd_pwr; } SWRMeter;
+extern SWRMeter swrm;
 bool RadioManagement_IsTxDisabled(void);
 bool RadioManagement_TxStale(void);
 bool RadioManagement_TxWait(uint32_t *seen);

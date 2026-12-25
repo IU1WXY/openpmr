@@ -22,7 +22,7 @@ Press MODE for the Modes list. Picking a mode turns its decoder on and tunes to 
 | PSK31 | in part. Built; a decode did not show when chosen from a client. Sending (A-CALL, TEXT) is built. <!-- TX --> |
 | FT8, FT4 | built: decoding, free text, directed CQs, compound calls, and the CQ call. Receive decoded real signals on the radio on 10 Dec 2026: FT8 on 40 m (165 decodes) and 80 m (53), FT4 on 40 m (44). That run was receive only; sending these on the radio has not been tried, and no later run is recorded. From test.14 the decoder reads much weaker stations (about 4 dB in FT8 and 5 dB in FT4 on a fading signal, on a computer), and the list comes in two parts: the strongest first, in time for a reply, and the weaker ones up to about 5 seconds into the next slot. <!-- TX --> |
 | JS8 | built. Receive decoded a real signal on the radio on 10 Dec 2026: 7 messages on 40 m, receive only. Sending JS8 on the radio has not been tried. Free text keeps its first word. Its word list holds 15,600 of JS8Call's words, chosen for what hams talk about, and every grid square JS8Call's list has. A word outside it shows as "?" on the radio, and the app shows the word (chapter 8): in my two sets of made-up messages 1.9% and 1.8% of words did, and 16.5% and 12.7% of lines had one. Of 200 callsigns drawn by rule, 17% show one. Accented letters are sent and passed to the phone or laptop right; the radio's screen shows them as "?". From test.14 it hears weaker stations, most of all on Slow (about 2 dB, about 1 dB ahead of JS8Call on made-up signals), keeps two stations within 10 Hz apart, follows 30 messages at once and keeps MSG and QUERY messages whole for JS8Call. Those were tested on a computer. |
-| WSPR | built. |
+| WSPR | built. Receiving, and sending beacons from the radio itself ([WSPR beacons](#wspr-beacons)), tested on a computer. Sending has not been tried on the radio. <!-- TX --> |
 | Olivia, Contestia | built: receive on the radio, and sending text from the app, tested on a computer. Not yet seen decoding a real signal on the radio. |
 | Hellschreiber, DSC, SSTV, WeFax | built. The modes list has them. |
 | NAVTEX | in part. Built; a decode did not show when chosen from a client. |
@@ -80,3 +80,25 @@ Left out for now, with nothing built: ATAK output, a mesh dashboard and the JS8C
 Winlink over VARA and a few other closed or unspecified modes aren't planned. `docs/coverage.md` names each and says why.
 
 <!-- source: README.md, docs/coverage.md -->
+
+## WSPR beacons
+
+<!-- TX -->
+A beacon sends your call sign, grid and power in one transmission of 1 min 51 s, starting one second into an even minute. Other stations report who heard it. On the WSPR page, press MENU:
+
+| Row | What it does |
+|---|---|
+| Send | Off, or one slot in 2, 3, 5 or 10. The slot is picked at random in each group, so you don't fall in step with another station. The radio receives in the others. Off again each time the radio is turned on. |
+| Power | The figure in the message, in dBm. "By the radio" is what the meter read during the last beacon at this setting and band, or the watts you set. If it says "not known", pick the figure yourself, or set the power in watts. This row doesn't change the power sent. |
+| Tone | Where in the 200 Hz window the beacon goes: "a free one", clear of what the receiver last heard, or your own from 1410 to 1590 Hz. |
+| Send next | MENU here sends one beacon in the next slot. |
+
+The up and down arrows pick the row; the left and right arrows or the knob change it. The line under the rows says what is missing:
+
+- Your call sign and grid, from Settings, FT8 station.
+- The clock. GPS or the app must have set it in the last 12 hours. A time set by hand isn't close enough.
+- The dial. It has to be on a WSPR frequency, for example 14.0956 MHz on USB. There is no WSPR window on 60 m or 70 cm in the radio's list.
+
+PTT, any key or a turn of the knob ends a beacon at once and turns Send off. So does a protection trip, a refused transmission, or another program keying the radio. The status line keeps the reason until you press a key. While Send waits for its slot you can still scroll the list; a PTT press then only turns it off, and the next press transmits.
+
+The power is the one you set, for 1 min 51 s without a break. Start low.
