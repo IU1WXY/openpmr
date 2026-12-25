@@ -227,7 +227,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 653, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 1 kHz", " dB", "", NULL, NULL, "A peak at 1 kHz in the transmit EQ." },
     { 654, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 2 kHz", " dB", "", NULL, NULL, "A peak at 2 kHz in the transmit EQ: presence." },
     { 506, 2, ST_ONOFF, 0, A, 1, 0, 1, 1, "VOX", "", "", o_offon, NULL,
-      "Keys TX on USB TX audio, not in CW, RTTY or PSK. Waits for 3 s of quiet. Locked: off, then on." },
+      "Keys TX on USB TX audio, and in DIGI on mic. Not in CW, RTTY, PSK. 3 s of quiet first. Locked: off, then on." },
     { 507, 2, ST_NUM, 0, A, 1, 0, 100, 1, "VOX level", " %", "off", NULL, NULL,
       "The USB audio level that keys VOX, % of full scale. It drops 0.5 s after." },
     { 16, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Mic type", "", "", o_mictype, NULL,

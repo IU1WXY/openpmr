@@ -105,6 +105,9 @@ enum
 #define TX_AUDIO_DIGIQ			4
 #define TX_AUDIO_MAX_ITEMS		4
 #define TX_AUDIO_NUM			(TX_AUDIO_MAX_ITEMS +1)
+// digi-usb: the source TX takes its sound from now. The user's choice (ts.tx_audio_source), but in plain DIGI, with no codec
+// of the radio's own, the computer's sound stands in for the microphone. The setting, its row and its store keep the choice
+#define TX_SOURCE_NOW (ts.tx_audio_source == TX_AUDIO_MIC && ts.dmod_mode == DEMOD_DIGI && !ts.dvmode ? TX_AUDIO_DIG : ts.tx_audio_source)
 //
 #define	LINE_GAIN_MIN			3
 #define	LINE_GAIN_MAX			31

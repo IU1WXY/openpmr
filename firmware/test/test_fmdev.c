@@ -45,8 +45,9 @@ typedef struct { uint16_t numStages; float32_t *pState, *pkCoeffs, *pvCoeffs; } 
 typedef struct { uint32_t acc, step; } soft_dds_t;
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG };
+enum { DEMOD_FM = 5, DEMOD_DIGI };     /* the mode is always 0 here, so the setting is the source (TX_SOURCE_NOW) */
 static struct {
-    uint8_t tune, tx_audio_source, tx_mic_boost, txrx_mode;
+    uint8_t tune, tx_audio_source, tx_mic_boost, txrx_mode, dmod_mode, dvmode;
     uint32_t tx_mic_gain_mult;
     int16_t tx_comp_level;
     uint32_t alc_tx_postfilt_gain_var, alc_decay_var, alc_tx_postfilt_gain, alc_decay;

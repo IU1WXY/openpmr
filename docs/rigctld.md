@@ -12,7 +12,7 @@ It is off by default, and only in the desktop app (a browser page can't listen o
 
 Reads (frequency, mode, meters) work while the app only listens. Tuning, mode changes and PTT need the app to have control, and answer "rejected" without it.
 
-On the radio, set "TX audio from" (Settings › Transmit) to USB audio before you send from any of these programs. It starts on mic, and then the radio sends the microphone, in DIG-U and DIG-L too. <!-- TX -->
+In DIG-U and DIG-L (WSJT-X's `Data/Pkt`) the radio sends the program's sound with "TX audio from" (Settings › Transmit) on mic or USB audio, and never the microphone. In USB, LSB, AM and FM set it to USB audio before you send from any of these programs: it starts on mic, and then the radio sends the microphone. Up to test.15 DIG-U and DIG-L sent nothing. <!-- TX -->
 
 ## WSJT-X and JS8Call
 

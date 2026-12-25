@@ -131,8 +131,9 @@
   // change from now to v lets it do so, or do so more often. Most have no TX flag, so that turning them off is never
   // held up while transmitting (settings.c). JS8's automatic replies are not a setting: the JS8 view turns them on.
   const more = (v, now) => v > now, on = (v, now) => !!v && !now, sooner = (v, now) => !!v && (!now || v < now);
-  // VOX hears only the computer's sound (pmr171_vox_glue.c pc_sound_sent), so TX audio from USB (3, 4) counts with VOX on.
-  const usb = (v, now, vox) => vox && v >= 3 && now < 3;
+  // VOX hears only the computer's sound (pmr171_vox_glue.c pc_sound_sent), so TX audio from USB (3, 4) counts with VOX on;
+  // so does mic (0) from line in (1, 2), since plain DIGI sends the computer's sound on mic too.
+  const usb = (v, now, vox) => vox && (v >= 3 && now < 3 || v === 0 && (now === 1 || now === 2));
   const STARTS_TX = new Map([['tx audio from', usb], ['mic/line select', usb], ['vox', sooner], ['vox_en', sooner], ['vox level', sooner], ['vox_threshold', sooner],
     ['aprs beacon', sooner], ['kiss tnc', on], ['cw beacon', on], ['beacon mode', on], ['a-call count', more],
     ['ptt by usb rts', on], ['ptt via virtual rts', on], ['rs-232 cat', on], ['usb control', on],
