@@ -89,6 +89,7 @@ impl Link for Fake {
                 Ok(Answer { on: Some(on), ..Default::default() })
             }
             Op::GetSetting { item: 0x43F6 } => match *self.pct.lock().unwrap() {
+                Some(v) if v < 0 => Err(LinkErr::Radio { code: -v as u8 }),
                 Some(v) => Ok(Answer { value: Some(v), ..Default::default() }),
                 None => Err(LinkErr::Radio { code: 3 }),
             },
@@ -200,6 +201,20 @@ fn a_mode_set_holds_through_the_next_frequency() {
     assert_eq!(mode_after(&["M LSB 0", "F 21200000"], |s| s.mode = Some(1)), "USB");
     assert_eq!(mode_after(&["M USB 0", "F 7150000"], |s| s.rx_hz = Some(21_200_000)), "LSB");
     assert_eq!(mode_after(&["M USB 0", "F 7150000"], |s| s.flags = Some(4)), "LSB");
+}
+
+#[test]
+fn a_busy_radio_never_turns_a_percent_into_a_step() {
+    let f = fake();
+    let sh = shared(f.clone());
+    *f.pct.lock().unwrap() = Some(-7); // busy: whether the row is there isn't known
+    for line in ["L RFPOWER 1.0", "\\power2mW 0.5 14074000 USB", "\\mW2power 5000 14074000 USB"] {
+        assert_eq!(ask(&sh, line), "RPRT -9\n", "{line}");
+    }
+    assert!(!f.ops.lock().unwrap().iter().any(|o| matches!(o, Op::SetState { .. })), "a power was set");
+    *f.pct.lock().unwrap() = Some(1);
+    assert_eq!(ask(&sh, "L RFPOWER 1.0"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { power_dw: Some(200), ..Default::default() } });
 }
 
 #[test]

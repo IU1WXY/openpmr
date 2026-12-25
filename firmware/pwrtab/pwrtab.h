@@ -207,6 +207,11 @@ typedef struct {
     uint16_t top_dw;
 } pwrtab_top_t;
 uint16_t pwrtab_watts_top_dw(uint8_t model, uint8_t variant, uint8_t band);
+/* The stock's slot 10 is 6 m's, and 70 MHz's too in its ALL and AIR lists: 4 m keys by 6 m's drive row, but a figure
+ * measured on 6 m says nothing of 4 m. So for watts (the tops above, wattstab's table, the user's own points) slot 10
+ * from 60 MHz up is a band of its own, with no row anywhere: it runs on steps until it is measured. */
+#define PWRTAB_SLOT_4M 17u
+static inline uint8_t pwrtab_watts_slot(uint8_t slot, uint32_t hz) { return slot == 10u && hz >= 60000000u ? PWRTAB_SLOT_4M : slot; }
 /* The figure the band runs on: 0 (steps) where its top is 0, else set_dw, never past the top. */
 uint16_t pwrtab_watts_set(uint8_t model, uint8_t variant, uint8_t band, uint16_t set_dw);
 /* The power in watts setting's help on a band with top 0; NULL where watts mode is used. */

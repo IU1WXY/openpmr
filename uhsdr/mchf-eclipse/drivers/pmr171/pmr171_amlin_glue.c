@@ -40,7 +40,7 @@ void Pmr171AmLin_Power(void)
     float f25 = 0;          /* the drive goes straight with the step, so the factor is a position (wattstab.h) */
     const float pos = Pmr171EepromCal_HfFactor(hz, 25u, &f25) > 0 && f25 > 0 ? 25.0f * ts.tx_power_factor / f25 : 0;
     const wattstab_key_t key = { pmr171_board.model, pmr171_board.a, known ? pmr171_txcal.range : 0xFFu,
-                                 Pmr171EepromCal_TxBandIndex(hz, NULL) };
+                                 pwrtab_watts_slot(Pmr171EepromCal_TxBandIndex(hz, NULL), hz) };
     if (last.made && last.volts == idle_v && last.pos == pos && last.key.model == key.model
             && last.key.variant == key.variant && last.key.range == key.range && last.key.band == key.band)
     {

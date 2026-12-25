@@ -34,6 +34,7 @@ uint16_t wattset_chan_dw(uint8_t byte);     /* 0: a step, or a byte no build of 
 typedef struct {
     uint8_t model, variant, range;
     uint8_t slot, other;            /* the drive's band index, and the neighbour's between bands (EEPROMCAL_NO_BAND none) */
+    uint8_t apart;                  /* 1: the dial only borrows the slot's drive (pwrtab_watts_slot): no watts by its tables */
     pwrtab_kind_t kind;
     const eepromcal_hfp_t *t;
     const uint16_t (*tab)[PWRTAB_POINTS];   /* the user's own table */

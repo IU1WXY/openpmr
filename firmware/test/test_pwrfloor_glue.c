@@ -38,7 +38,8 @@ typedef struct { int band_mode; } BandInfo;
 static const BandInfo band_any;
 typedef float float32_t;
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
-static struct { uint8_t tune, power_temp, dmod_mode, power_level, txrx_mode, tune_power_level; int32_t power; bool power_modified;
+enum { TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ, TX_AUDIO_NUM };
+static struct { uint8_t tx_audio_source, tune, power_temp, dmod_mode, power_level, txrx_mode, tune_power_level; int32_t power; bool power_modified;
                 const BandInfo *band;
                 float32_t tx_power_factor; } ts;
 static rfp_board_t pmr171_board;
@@ -1040,6 +1041,23 @@ static void four_rules(void)
     pmr171_watt_w = 5; CHECK(Pmr171EepromCal_KeyedDw(dial, &most) == 50u && !most && same(Pmr171EepromCal_PwrText(t, sizeof t), "5W"));
     const float at5 = key_up();
     pmr171_watt_w = 20; CHECK(set_w(50) == NULL && at5 == key_up());
+    /* the computer's own I and Q in FM: a carrier at the step's whole drive, where the modulator's is 0.875 of 1.037 */
+    ts.dmod_mode = DEMOD_FM; CHECK(set_w(50) == NULL);
+    const float fm = key_up();
+    for (uint8_t a = 0; a < TX_AUDIO_NUM; a++) {
+        ts.tx_audio_source = a;
+        const float want = a == TX_AUDIO_DIGIQ ? fm * 0.875f / 1.037f : fm, got = key_up();
+        CHECK(fm > 0.0f && got - want < 0.015f * fm && want - got < 0.015f * fm);
+    }
+    ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_DIGIQ; CHECK(tx_kind() == PWRTAB_K_SSB);
+    ts.tx_audio_source = TX_AUDIO_MIC; ts.dmod_mode = DEMOD_CW;
+    /* 4 m keys by 6 m's drive row, and takes none of its watts: a dial apart from its slot runs on steps, wherever the slot
+     * has a table (20 m's here, as 6 m's has none yet), the user's own points included */
+    static const struct { uint8_t slot; uint32_t hz; uint8_t apart; } four[] = { { 10, 50313000u, 0 }, { 10, 70000000u, 1 }, { 10, 70500000u, 1 }, { 14, 70200000u, 0 }, { 5, 14200000u, 0 } };
+    for (unsigned i = 0; i < sizeof four / sizeof *four; i++) CHECK(wset_in(EEPROMCAL_MODEL_PMR171, four[i].slot, EEPROMCAL_NO_BAND, PWRTAB_K_CW, four[i].hz).apart == four[i].apart);
+    wattset_in_t on20 = wset_in(EEPROMCAL_MODEL_PMR171, Pmr171EepromCal_TxBandIndex(HZ_20, NULL), EEPROMCAL_NO_BAND, PWRTAB_K_CW, HZ_20);
+    CHECK(wattset_on_table(&on20) && !wattset_on_step(&on20));
+    on20.apart = 1; CHECK(!wattset_on_table(&on20) && wattset_on_step(&on20));
     /* only refused stops left: the knob gets the first, so the reason can be shown */
     dial = 28500000u; ts.dmod_mode = DEMOD_FM; CHECK(set_w(150) == NULL && Pmr171EepromCal_PwrNext(-1) == 120u && Pmr171EepromCal_PwrNext(-9) == 120u);
     CHECK(same(Pmr171EepromCal_SetPwrW(120, b, sizeof b), WATTSET_FM10_NOTE) && pmr171_pwr_w == 150u);
@@ -1052,6 +1070,9 @@ static void four_rules(void)
     static const uint16_t uw[5] = { 20, 80, 180, 320, 500 };
     for (unsigned i = 0; i < 5u; i++) pmr171_pwrtab[r][i] = pwrtab_pack((uint8_t)(5u + 5u * i), uw[i]);
     CHECK(set_w(10) == NULL && Pmr171EepromCal_PwrNext(-1) == 0u);
+    wattset_in_t own = wset_in(EEPROMCAL_MODEL_PMR171, SLOT_40, EEPROMCAL_NO_BAND, PWRTAB_K_CW, dial);
+    CHECK(!wattset_on_step(&own));
+    own.apart = 1; CHECK(wattset_on_step(&own));       /* nor the user's own points, on a dial apart from the slot */
     CHECK(RadioManagement_SetPowerStep(1) && Pmr171EepromCal_PwrNext(1) >= 10u && Pmr171EepromCal_PwrNext(-1) == 0u);
     CHECK(RadioManagement_SetPowerStep(8) && Pmr171EepromCal_PwrNext(-9) == 10u);
     CHECK(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, wattset_chan_byte(10), 0, -1, &under) == 0u);
@@ -1095,7 +1116,7 @@ static void carrier_w(void)
     pmr171_txcal.range = 1;
     pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_CarrierW(hz[3]) < 0.0f);      /* the calibration not loaded */
     pmr171_txcal.ok = 1;
-    CHECK(Pmr171EepromCal_CarrierW(145000000u) < 0.0f && Pmr171EepromCal_CarrierW(52000000u) < 0.0f);   /* no table */
+    CHECK(Pmr171EepromCal_CarrierW(145000000u) < 0.0f && Pmr171EepromCal_CarrierW(52000000u) < 0.0f && Pmr171EepromCal_CarrierW(70200000u) < 0.0f);   /* no table: 2 m, 6 m, 4 m */
     pmr171_pwrtab[pwrtab_row(pwrtab_model(EEPROMCAL_MODEL_PMR171, 2), SLOT_40)][0] = pwrtab_pack(5, 20);
     CHECK(Pmr171EepromCal_CarrierW(hz[3]) < 0.0f && Pmr171EepromCal_CarrierW(hz[1]) > 0.0f);   /* the user's own, on its band */
     memcpy(pmr171_pwrtab, keep, sizeof keep);

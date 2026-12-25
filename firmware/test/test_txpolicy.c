@@ -496,7 +496,7 @@ static void test_xit(void)
                  { 5371600u, 5374400u }, { 5403600u, 5406400u }
 typedef struct { uint32_t lo, hi; } pin_t;
 static const pin_t pin_itu1[] = { { KH(1810), KH(2000) }, { KH(3500), KH(3800) }, PIN_60ITU, { KH(7000), KH(7200) },
-    PIN_HF6, { MH(50), MH(52) }, { MH(144), MH(146) }, { MH(430), MH(440) } };
+    PIN_HF6, { MH(50), MH(52) }, { MH(70), KH(70500) }, { MH(144), MH(146) }, { MH(430), MH(440) } };
 static const pin_t pin_itu2[] = { { KH(1800), KH(2000) }, { KH(3500), KH(4000) }, PIN_60ITU, { KH(7000), KH(7300) },
     PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(220), MH(225) }, { MH(430), MH(440) } };
 static const pin_t pin_itu3[] = { { KH(1800), KH(2000) }, { KH(3500), KH(3900) }, PIN_60ITU, { KH(7000), KH(7300) },
@@ -535,7 +535,8 @@ static void t_band_edges(void)
             const bool in_bound = txp_span_in(txp_hw_bound, txp_hw_bound_count, lo, hi);
             if (!in_bound) {   /* the filters don't cover it: refused in Regional and Filters alike */
                 outside_bound++;
-                CHECK(strncmp(pl->ranges[i].name, "1.25 m", 6) == 0);
+                /* band-4m: 4 m too while its row is held (TXP_4M_TX 0) */
+                CHECK(strncmp(pl->ranges[i].name, "1.25 m", 6) == 0 || (!TXP_4M_TX && r == TXP_REGION_ITU1 && lo == MH(70)));
             }
             const txp_result_t want = in_bound ? TXP_OK : TXP_REFUSED_HW_BOUND;
             for (int m = 0; m < TXP_MODE_COUNT; m++) {
@@ -560,7 +561,7 @@ static void t_band_edges(void)
             }
         }
     }
-    CHECK(outside_bound == 4);   /* 1.25 m in ITU 2 and Canada, and the US's two 1.25 m rows */
+    CHECK(outside_bound == 4 + !TXP_4M_TX);   /* 1.25 m in ITU 2 and Canada, and the US's two 1.25 m rows */
     CHECK(edges > 0);
 }
 

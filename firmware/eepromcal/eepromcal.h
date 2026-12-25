@@ -175,7 +175,8 @@ uint8_t eepromcal_band_index(uint8_t model, uint8_t variant, uint8_t plan, uint3
 /* The band index the key-up's TX values come from (the drive's level and trim, the HF power row,
  * the move check): the band freq_hz is in; below 60 MHz in no band, the nearest band of the plan
  * (by its edge; the lower one on a tie), and *other (when not NULL) the band on the other side,
- * else EEPROMCAL_NO_BAND. From 60 MHz, eepromcal_band_index's. */
+ * else EEPROMCAL_NO_BAND. From 60 MHz, eepromcal_band_index's, but for 70-70.5 MHz on ITU 1: the ALL list's
+ * slot, *other the ITU 2 list's (band-4m). */
 uint8_t eepromcal_band_index_tx(uint8_t model, uint8_t variant, uint8_t plan, uint32_t freq_hz, uint8_t *other);
 /* The band's trims; EEPROMCAL_TRIM_X1 for an index with no slot (17 too). */
 uint16_t eepromcal_fwd_trim(const eepromcal_bands_t *b, uint8_t band_index);

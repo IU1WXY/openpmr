@@ -442,7 +442,7 @@ static void variable(void)
         run(0, 75);
         const double t = top_of(0, len);                       /* the mute lifts mid-tone: the highest they get */
         most = fmax(most, t);
-        CHECK(t > 1.0 && t <= TX_CEILING_SENDS * 1.00001, "%s peaks at %.3f, the voice's ceiling at 0.5", name[s], t);
+        CHECK(t > 1.0 && t <= 1.037 * 1.00001, "%s peaks at %.3f, 1.037 is what the watts count (the voice's ceiling is at 0.5 here)", name[s], t);
     }
     if (verbose) printf("our own sends, where the mute lifts mid-tone: %.3f at the most\n", most);
     tx_voice_ceiling = CEIL;

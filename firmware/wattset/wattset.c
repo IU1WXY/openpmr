@@ -60,7 +60,7 @@ static int no_own(const wattset_in_t *in, uint8_t slot)
         return 0;
     const pwrtab_model_t *m = pwrtab_model(in->model, in->variant);
     const int r = pwrtab_row(m, slot);
-    if (r < 0 || (unsigned)r >= PWRTAB_ROWS || pwrtab_watts_top_dw(in->model, in->variant, slot) == 0u)
+    if (in->apart || r < 0 || (unsigned)r >= PWRTAB_ROWS || pwrtab_watts_top_dw(in->model, in->variant, slot) == 0u)
         return 1;
     pwrtab_slot_t c;
     pwrtab_check(m, in->variant, in->tab[r], &c);
@@ -69,7 +69,7 @@ static int no_own(const wattset_in_t *in, uint8_t slot)
 
 static int built_has(const wattset_in_t *in, uint8_t slot)
 {
-    return pwrtab_row(pwrtab_model(in->model, in->variant), slot) >= 0
+    return !in->apart && pwrtab_row(pwrtab_model(in->model, in->variant), slot) >= 0
            && pwrtab_watts_top_dw(in->model, in->variant, slot) != 0u
            && wattstab_watts(key_of(in, slot), PWRTAB_K_CW, in->volts, 1.0f) >= 0.0f;
 }
