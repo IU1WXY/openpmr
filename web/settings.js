@@ -108,10 +108,11 @@
     const n = parseFloat(said);
     return Number.isNaN(n) ? said === 'off' || said === zero : n !== numberOf(i, v);
   }
-  // What a restore's plan leaves out for its words, for the page: rows renumbered since, then rows that disagree.
+  // What a restore's plan leaves out for its words, for the page: rows renumbered since, then an older version's watts, then rows that disagree.
   function leftOut(plan) {
     const names = l => l.map(c => String(c.label).split(' / ').pop()).join(', '), m = plan.moved, one = m.length === 1;
     return (m.length ? ' Left out: ' + names(m) + (one ? '. This setting has' : '. These settings have') + ' moved since this file was saved; set ' + (one ? 'it' : 'them') + ' by hand.' : '') +
+      (plan.older.length ? ' Left out: ' + names(plan.older) + '. The file was saved by an older version; set it by hand.' : '') +
       (plan.refused.length ? ' Refused, as the file says one thing and holds another: ' + names(plan.refused) + '. Don\'t trust a file that does this.' : '');
   }
   // What a restore did, for the page. A Crypt row left out for want of its tick is named.
@@ -397,7 +398,7 @@
     // What a restore would change: [{ item, label, before, after, tx, own, auto, crypt, restart }], after the value that is
     // sent as the radio words it, never the file's words; tx, one that waits for a tick; own, for a tick of its own: auto,
     // one that can transmit by itself, or crypt, Crypt going off or changing its key; items this radio lacks in
-    // missing; rows numbered otherwise in the file's version in moved; rows whose words and value disagree in refused.
+    // missing; rows numbered otherwise in the file's version in moved; an older version's watts in older; rows whose words and value disagree in refused.
     // A version 1 setting whose UHSDR item went with the table, as the table's row (V1); else as it came.
     // By its old name even when a row has the same one now: Hop start was in Hz there, and is in kHz.
     alias(s) {
@@ -408,7 +409,7 @@
     }
     plan(list) {
       const preamp = list.some(s0 => { const s = this.alias(s0), i = this.match(s); return !!i && i.item === PREAMP && !!i.value && Number(s.value) !== i.value.value; });   // the file changes it
-      const out = [], missing = [], clamped = [], refused = [], moved = [], vox = this.voxIn(list), newer = list.some(s => s.item === POWER_WATTS);   // no version with it counts Tune power from 25
+      const out = [], missing = [], clamped = [], refused = [], moved = [], older = [], vox = this.voxIn(list), newer = list.some(s => s.item === POWER_WATTS);   // no version with it counts Tune power from 25
       for (const s0 of list) {
         const s = this.alias(s0), i = this.match(s);
         if (!i || !valued(i) || !i.value || texted(i) !== (s.kind === 6)) { missing.push(s); continue; }
@@ -423,7 +424,7 @@
         if ((s !== s0 && i.item === TUNE_POWER) || movedSince(i, n, s.text, newer)) { moved.push({ item: i.item, label: this.path(i) }); continue; }
         if (s === s0 || s.value === s0.value) if (disagrees(i, n, s.text, s !== s0)) { refused.push({ item: i.item, label: this.path(i) }); continue; }
         // watts from a build with the Low power row: on a band not measured it keyed the step, which the file has not; here they are watts. Only less than the watts in use
-        if (i.item === POWER_WATTS && n > 0 && !(n < i.value.value) && list.some(o => o.item === LOW_POWER)) { if (n !== i.value.value) moved.push({ item: i.item, label: this.path(i) }); continue; }
+        if (i.item === POWER_WATTS && n > 0 && !(n < i.value.value) && list.some(o => o.item === LOW_POWER)) { if (n !== i.value.value) older.push({ item: i.item, label: this.path(i) }); continue; }
         if (n === i.value.value) continue;   // as the radio stores it, out of the mode's live range or not (Tune power's 0 in FM)
         if (i.item === RF_GAIN && preamp) {   // held to the range the radio gives after its new preamp: restore()
           const after = wordsOf(i, n);
@@ -442,7 +443,7 @@
       }
       const at = id => out.findIndex(c => c.item === id), p = at(PREAMP), g = at(RF_GAIN);
       if (g >= 0 && p > g) out.splice(g, 0, ...out.splice(p, 1));   // preamp B holds RF gain to 48, so the preamp goes first (Aram, #414)
-      return { changes: out, missing, clamped, refused, moved };
+      return { changes: out, missing, clamped, refused, moved, older };
     }
     // Sets each change; TX-related ones only when withTx, or withTx(change) when it is a function. Returns { done, skipped, crypt, errors: [{ label, error }],
     // held: [{ label, text }] }: crypt, the names of the Crypt rows among the skipped; held, a value the radio took as another (the range moved since the plan), and what it holds.
