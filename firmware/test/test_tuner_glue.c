@@ -402,10 +402,10 @@ static void t_link(void)
         *no[i].v = 0;
     }
     step_kept = 5;
-    const uint8_t watt_w = pmr171_watt_w;   /* 40 m's tune step gave 4.3 W: 4 refuses it, 5 lets it start */
-    pmr171_watt_w = 4;
+    const uint8_t watt_w = pmr171_watt_w;   /* 40 m's tune step gives 4.0 W: 3 refuses it, 4 lets it start */
+    pmr171_watt_w = 3;
     CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, OPROTO_TUNE_NO_WATTS) && idle(), "the tune's step over Watt protection");
-    pmr171_watt_w = 5;
+    pmr171_watt_w = 4;
     CHECK(Pmr171Tuner_LinkStart(0) == 0 && start_req && Pmr171Tuner_Stop(0) == 1, "5 W: taken");
     pmr171_watt_w = watt_w; step_kept = 0;
     ticks(5);
@@ -560,7 +560,7 @@ static void t_outside_ends(void)
 /* tune-outside-2, finding 1: about 5 W, or nothing */
 static void t_outside_bands(void)
 {
-    static const struct { uint32_t hz; uint8_t step; } on[] = { { 1850000u, 8 }, { 7100000u, 14 }, { 14200000u, 14 }, { 18100000u, 13 } };
+    static const struct { uint32_t hz; uint8_t step; } on[] = { { 1850000u, 7 }, { 7100000u, 12 }, { 14200000u, 12 }, { 18100000u, 11 } };   /* tune-range-2: CW's steps */
     static const struct { uint32_t hz; const char *band; } off[] = { { 3700000u, "80 m" }, { 5355000u, "60 m" }, { 10120000u, "30 m" },
         { 21200000u, "15 m" }, { 24900000u, "12 m" }, { 28400000u, "10 m" }, { 50100000u, "6 m" }, { 9000000u, "here" } };
     for (unsigned k = 0; k < 4u; k++) {
@@ -761,7 +761,7 @@ static void t_outside(void)
     o_idle(); pmr171_watt_w = 2; o_hold(); (void)keyed_ms(1.4f);
     OCHECK(keyups == 0u && said && strstr(said, "Watt protection"), "2 W: no step fits, none sent: %s", said ? said : "none");
     o_idle(); memset(out_table, 0, sizeof out_table); o_hold(); (void)keyed_ms(1.4f);
-    OCHECK(keyups == 1u && out_step_n == 14u, "no table, 40 m: step 14, %u", out_step_n);
+    OCHECK(keyups == 1u && out_step_n == 12u, "no table, 40 m: step 12, %u", out_step_n);
     /* what refuses or ends it */
     o_idle(); refuse_every = 1; o_hold(); (void)keyed_ms(1.4f); refuse_every = 0;
     OCHECK(keyups == 0u, "TX lock or the TX range: none");
@@ -810,15 +810,15 @@ int main(void)
     /* tuner-floor: the TX band's tune step with Low power off (the default), none with it on. The note goes by the step
      * the mode drives at, either way; in watts by the figure, with Low power on only (off, it is raised) */
     reset(0);
-    const uint8_t fl = tun_tune_step(tn.lay, RadioManagement_GetTXDialFrequency());
-    CHECK(pmr171_low_power == 0 && fl > 1 && Pmr171Tuner_PowerFloor() == fl, "Low power off: the floor is the band's tune step");
+    const uint8_t fl = tun_floor_step(tn.lay, 2, 0, 0xFFu, RadioManagement_GetTXDialFrequency());
+    CHECK(pmr171_low_power == 0 && fl > 1 && Pmr171Tuner_PowerFloor() == fl, "Low power off: the band's floor");
     pmr171_low_power = 1;
     CHECK(Pmr171Tuner_PowerFloor() == 0, "Low power on: no floor");
     /* fix-364: Watt protection wins (40 m's step 14 gave 4.3 W); only the board variant and power range measured */
     pmr171_low_power = 0;
     for (unsigned w = 1; w <= 50; w++) {
         pmr171_watt_w = (uint8_t)w; step_now = (uint8_t)(fl - 1u);
-        CHECK(Pmr171Tuner_PowerFloor() == (w * 10u >= tn.lay->tune_dw[tun_band(RadioManagement_GetTXDialFrequency())] ? fl : 0), "the limit wins");
+        CHECK(Pmr171Tuner_PowerFloor() == (w * 10u >= tn.lay->floor_dw[tun_band(RadioManagement_GetTXDialFrequency())] ? fl : 0), "the limit wins");
     }
     const uint8_t va = pmr171_board.a;
     for (unsigned a = 0; a < 5; a++) for (unsigned r = 0; r < 3; r++) for (int ok = 0; ok < 2; ok++) {
@@ -830,7 +830,7 @@ int main(void)
     /* watts-screen: the line at each side of its two limits, on a measured band, one not measured, and in AM, whose
      * carrier the meters see a quarter of the figure in */
     trip_dw = 13;
-    const uint16_t read40 = tn.lay->tune_dw[b40];
+    const uint16_t read40 = tn.lay->floor_dw[b40];
     for (int am = 0; am < 2; am++) {
         const uint16_t k = am ? 4 : 1;
         const uint8_t was = ts.dmod_mode;
@@ -853,19 +853,21 @@ int main(void)
     for (unsigned rg = 0; rg < 2; rg++) for (unsigned low = 0; low < 2; low++) for (unsigned own = 0; own <= 25; own++) for (unsigned w = 1; w <= 50; w++) {
         pmr171_txcal.range = (uint8_t)rg; pmr171_low_power = (uint8_t)low;
         step_kept = (uint8_t)own; pmr171_watt_w = (uint8_t)w;
-        const uint8_t t40 = tun_tune_step(tn.lay, 7100000u), t30 = tun_tune_step(tn.lay, 10120000u);
-        const int over = w * 10u < tn.lay->tune_dw[b40];
-        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (own == 0 || over ? 1 : own < t40 && (low || rg) ? own : t40), "40 m: the sweep's highest step");
-        CHECK(t30 == 1 && Pmr171Tuner_SweepStep(10100000u, 10150000u) == 1, "30 m, no tune step: the lowest only");
+        /* tune-range: by the range's own row */
+        const uint8_t t40 = tun_tune_step(tn.lay, 2, (uint8_t)rg, 7100000u), t15 = tun_tune_step(tn.lay, 2, (uint8_t)rg, 21200000u);
+        const int over = w * 10u < tn.lay->tune[rg].dw[b40];
+        const int raised = !low && !rg && w * 10u >= tn.lay->floor_dw[b40];   /* the floor, FM's figure, fits the limit */
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (own == 0 || over ? 1 : own < t40 && !raised ? own : t40), "40 m: the sweep's highest step");
+        CHECK(t15 == 1 && Pmr171Tuner_SweepStep(21000000u, 21450000u) == 1, "15 m, no tune step: the lowest only");
     }
     pmr171_txcal.range = 0; pmr171_low_power = 1; pmr171_watt_w = 50; step_kept = 25;
     /* two ends on two bands: the lower tune step, whichever end; the Watt protection at either */
-    const uint8_t t80 = tun_tune_step(tn.lay, 3600000u), t20 = tun_tune_step(tn.lay, 14200000u), t17 = tun_tune_step(tn.lay, 18100000u);
-    CHECK(t80 == 9 && t17 == 13 && t20 == 14, "80, 17 and 20 m's steps");
-    CHECK(Pmr171Tuner_SweepStep(3600000u, 7100000u) == t80 && Pmr171Tuner_SweepStep(14200000u, 18100000u) == t17, "the lower of the two ends'");
-    pmr171_watt_w = 5;   /* 40 m's 4.3 W fits, 20 m's 5.4 and 80 m's 5.0: over, and just not */
-    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 14 && Pmr171Tuner_SweepStep(7100000u, 14200000u) == 1, "over the Watt protection at the upper end: the lowest");
-    pmr171_watt_w = 4;
+    const uint8_t t80 = tun_tune_step(tn.lay, 2, 0, 3600000u), t20 = tun_tune_step(tn.lay, 2, 0, 14200000u), t17 = tun_tune_step(tn.lay, 2, 0, 18100000u);
+    CHECK(t80 == 9 && t17 == 11 && t20 == 12, "80, 17 and 20 m's steps");
+    CHECK(Pmr171Tuner_SweepWatts(14200000u, 12) == 5 && Pmr171Tuner_SweepWatts(14200000u, 14) == 0 && Pmr171Tuner_SweepStep(3600000u, 7100000u) == t80 && Pmr171Tuner_SweepStep(14200000u, 18100000u) == t17, "the lower of the two ends'");
+    pmr171_watt_w = 4;   /* 40 m's 4.0 W just fits, 20 m's 4.9 is over */
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 12 && Pmr171Tuner_SweepStep(7100000u, 14200000u) == 1, "over the Watt protection at the upper end: the lowest");
+    pmr171_watt_w = 3;
     CHECK(Pmr171Tuner_SweepStep(7100000u, 10120000u) == 1, "at the lower end: the lowest");
     pmr171_watt_w = 50;
     /* a level the PA temperature or the duty cap holds: level 25 is step 5, 29 the lowest (30 - step), 0 none */
@@ -883,9 +885,9 @@ int main(void)
     for (unsigned own = 1; own <= 25; own += 12) for (unsigned dw = 10; dw <= 200; dw++) {
         step_kept = (uint8_t)own; pmr171_pwr_w = (uint16_t)dw; pmr171_low_power = 1;
         const uint8_t st = Pmr171Tuner_SweepStep(7000000u, 7200000u);
-        CHECK(st >= 1 && st <= 14 && step_dw(st) <= dw && (st == 14 || step_dw((uint8_t)(st + 1u)) > dw), "watts, Low power on: the highest step not over them");
+        CHECK(st >= 1 && st <= 12 && step_dw(st) <= dw && (st == 12 || step_dw((uint8_t)(st + 1u)) > dw), "watts, Low power on: the highest step not over them");
         pmr171_low_power = 0;
-        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 14, "watts, Low power off: the tuner's lowest");
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 12, "watts, Low power off: the tune step, under the floor's 14");
     }
     pmr171_low_power = 1; pmr171_pwr_w = 5; step_kept = 25;
     CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 1, "0.5 W, under every step's: the lowest");
@@ -916,18 +918,20 @@ int main(void)
     watts_on = 0; pmr171_pwr_w = 0; step_now = 0; step_kept = 0; raised_said = 0;
 
     /* fix-364c (review-364-2, medium 1): the tuner's own tune never keys its step over the user's Watt protection. 40 m's
-     * tune step gave 4.3 W: a limit of 4 refuses it with what it needs, 5 lets it key; Low power and the range don't matter */
+     * tune step gives 4.0 W on range 0 and 4.2 on range 1: a limit of 3 or 4 refuses it with what it needs, one more lets it
+     * key; Low power doesn't matter */
     for (unsigned lp = 0; lp < 2u; lp++) for (unsigned rg = 0; rg < 2u; rg++) {
         reset(0);
-        pmr171_tuner_on = 1; step_kept = 5; pmr171_watt_w = 4; pmr171_low_power = (uint8_t)lp; pmr171_txcal.range = (uint8_t)rg;
+        const char *const needs = rg ? "Tune needs 5 W: see Watt protection" : "Tune needs 4 W: see Watt protection";
+        pmr171_tuner_on = 1; step_kept = 5; pmr171_watt_w = (uint8_t)(3u + rg); pmr171_low_power = (uint8_t)lp; pmr171_txcal.range = (uint8_t)rg;
         tick();
         const char *k = Pmr171Tuner_Key(1);
-        CHECK(k && !strcmp(k, "Tune needs 5 W: see Watt protection"), "TUNE over the limit: refused at the press, with why");
+        CHECK(k && !strcmp(k, needs), "TUNE over the limit: refused at the press, with why");
         k = Pmr171Tuner_CatKey(1);   /* fix-364d (review-364-3, low 2): asked for by CAT, the same note */
-        CHECK(k && !strcmp(k, "Tune needs 5 W: see Watt protection"), "CAT's tune over the limit: the key's note");
+        CHECK(k && !strcmp(k, needs), "CAT's tune over the limit: the key's note");
         for (unsigned i = 0; i < 300u; i++) tick();
         CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "TUNE over the limit: no key-up");
-        pmr171_watt_w = 5;
+        pmr171_watt_w = (uint8_t)(4u + rg);
         k = Pmr171Tuner_Key(1);
         CHECK(k && !strcmp(k, "Tuning at tune step: TUNE stops"), "TUNE at the limit: starts");
         for (unsigned i = 0; i < 300u && keyups == 0u; i++) tick();
@@ -935,13 +939,40 @@ int main(void)
         run();
         CHECK(Pmr171Tuner_CatKey(0) == NULL && pmr171_tuner_on == 0, "CAT's short press: the tuner off, no note");
         reset(0);
-        pmr171_tuner_on = 1; pmr171_watt_w = 5;
+        pmr171_tuner_on = 1; pmr171_watt_w = (uint8_t)(4u + rg);
         tick();
         CHECK(Pmr171Tuner_CatKey(1) == NULL, "CAT's tune at the limit: no note");
         for (unsigned i = 0; i < 300u && keyups == 0u; i++) tick();
         CHECK(keyups == 1u, "CAT's tune at the limit: keyed");
         run();
     }
+    /* tune-range: TUNE held, keyed at the step of the radio's own power range, the lowest where none was measured (or the
+     * range not read); there a reading under the meter's floor ends the tune after one key-up, bypassed, with its text;
+     * tune-range-2: at a measured step after three, on both ranges */
+    static const struct { uint8_t range, ok; uint32_t hz; uint8_t step; } rs[] = {
+        { 0, 1, 14200000u, 12 }, { 0, 1, 18100000u, 11 }, { 0, 1, 7100000u, 12 }, { 0, 1, 1850000u, 7 }, { 0, 1, 3700000u, 9 }, { 0, 1, 21200000u, 1 }, { 1, 1, 14200000u, 1 }, { 1, 1, 18100000u, 10 },
+        { 1, 1, 7100000u, 13 }, { 1, 1, 1850000u, 10 }, { 1, 1, 10120000u, 10 }, { 1, 1, 3700000u, 1 }, { 0, 0, 14200000u, 1 }, { 1, 0, 7100000u, 1 } };
+    level_min = PMR171_POWER_STEPS - 1u;
+    for (unsigned i = 0; i < sizeof rs / sizeof rs[0]; i++) {
+        reset(0);
+        rx_dial = tx_dial = df.tune_new = rs[i].hz;
+        pmr171_low_power = 0; pmr171_watt_w = 50; step_kept = 25;
+        pmr171_txcal.range = rs[i].range; pmr171_txcal.ok = rs[i].ok;
+        tick();
+        const char *k = Pmr171Tuner_Key(1);
+        CHECK(k && !strcmp(k, rs[i].step > 1u ? "Tuning at tune step: TUNE stops" : "Tuning, lowest power: TUNE stops"), "TUNE says the power");
+        unsigned n = 0, over = 0;
+        for (; n < 6000u && (n < 2u || Pmr171Tuner_Busy()); n++) {
+            ts.power_level = ts.tune_power_level;
+            if (ts.txrx_mode == TRX_MODE_TX) { over += ts.tune_power_level != PMR171_POWER_STEPS - rs[i].step; Pmr171Tuner_Reading(0.01f, 0.001f); }
+            tick();
+        }
+        char what[80];
+        snprintf(what, sizeof what, "range %u read %u, %u Hz, step %u: %u key-ups, end %d", rs[i].range, rs[i].ok, (unsigned)rs[i].hz, rs[i].step, keyups, end_res);
+        CHECK(n < 6000u && keyups == (rs[i].step > 1u ? 3u : 1u) && !over && end_res == TUN_RES_LOW_POWER && tn.state == TUN_BYPASSED
+              && !strcmp(Pmr171Tuner_StatusText(), "Bypassed: low power"), what);
+    }
+    level_min = 0; step_kept = 5; pmr171_txcal.ok = 1; reset(0);
     pmr171_low_power = 0; pmr171_txcal.range = 0;
     /* the limit lowered after the start (a link's set): no key-up over it */
     reset(0);
@@ -950,7 +981,7 @@ int main(void)
     (void)Pmr171Tuner_Key(1);
     tick();
     CHECK(Pmr171Tuner_Busy() && keyups == 0u, "started under a limit of 20 W, not keyed yet");
-    pmr171_watt_w = 4;
+    pmr171_watt_w = 3;
     for (unsigned i = 0; i < 300u; i++) tick();
     CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "the limit lowered before the key-up: the tune stops, no key-up");
     /* the auto tune: the send goes on, the note comes once after it, and later sends don't ask again */
@@ -964,11 +995,11 @@ int main(void)
         for (unsigned i = 0; i < 300u; i++) {
             now_ms += 10u;
             const char *t = Pmr171Tuner_Tick(now_ms);
-            said += t && !strcmp(t, "Tune needs 5 W: see Watt protection");
+            said += t && !strcmp(t, "Tune needs 4 W: see Watt protection");
         }
         CHECK(said == (send == 0u) && keyups == 0u && !Pmr171Tuner_Busy(), "auto over the limit: said once, never keyed");
     }
-    pmr171_watt_w = 5;   /* raised: the next send at SWR 3 tunes, with no dial move */
+    pmr171_watt_w = 4;   /* raised: the next send at SWR 3 tunes, with no dial move */
     auto_tx(3.0f, 6u);
     CHECK(auto_pend && auto_unkey(), "the limit raised: the next send's auto tune starts");
     pmr171_watt_w = 50; step_kept = 0; raised_said = 0;
