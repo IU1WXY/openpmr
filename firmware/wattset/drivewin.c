@@ -5,10 +5,12 @@
 
 static const dwin_row_t rows[] = {
     /* 17 m. At the unit's own 80 m bias (100 percent) this window was gone at 12.0 V; a weaker one from 0.069 or under to
-     * 0.081 was left, whose lower end wasn't read: to read, and give a row, before 17 m gets any percentage */
+     * 0.081 was left, whose lower end wasn't read. So at 100 percent the guard is off in a place known not to be clean, on
+     * purpose: only the bench image has a percentage, and it is there to read that place, which a held drive would hide. To
+     * read, and give a row, before 17 m gets any percentage in a release */
     { EEPROMCAL_MODEL_PMR171, 2u, 1u, 18068000u, 18168000u, { 792u, 1089u, 1360u }, 100u, { 0u, 0u, 0u } },
-    /* 12 m: never read with more bias */
-    { EEPROMCAL_MODEL_PMR171, 2u, 1u, 24890000u, 24990000u, { 792u, 990u, 1380u }, 0u, { 0u, 0u, 0u } },
+    /* 12 m: never read with more bias, and let go by no supply until the radio's figure is compared with a meter */
+    { EEPROMCAL_MODEL_PMR171, 2u, 1u, 24890000u, 24990000u, { 792u, 990u, 0u }, 0u, { 0u, 0u, 0u } },
 };
 
 const dwin_row_t *dwin_row(uint8_t model, uint8_t variant, uint8_t range, uint32_t hz)

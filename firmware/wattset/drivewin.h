@@ -11,10 +11,12 @@
  *   17 m: over 0.0792 (-55 dBc, 0.34 W) and under 0.1089 (-62 or lower, about 4 W). Between them 0.0891 gave -26 to -33,
  *         and 0.0990 -35 to -58 over seven key-ups, three of them worse than -46, so it is inside. At 13.2 V one
  *         reading was -49 and at 13.6 V one was -54; the supply figure hasn't been read beside a meter: clear over 13.6 V.
- *   12 m: over 0.0792 (0.30 W; not read by itself, the ramp's worst was at 0.0891) and under 0.0990 (clean). 0.0891 gave
- *         -34 to -37. Clear at 13.8 V; nothing was read between 12.0 and 13.8 V.
- * 15 m passes but for 0.02 W, and the windows of 10 m move with the frequency: no rows.
- * Under the windows, at 10 to 20 mW, the line is over the limit too (read on 15 and 10 m). The guard moves no drive there
+ *   12 m: over 0.0792 (under -73 dBc in three key-ups, 0.33 W) and under 0.0990 (under -78). 0.0891 gave -34 to -37 at
+ *         12.0 V, -51 at 12.8, -57 at 13.2, and passed at 13.8. No supply lets it go until a meter has been at the radio's
+ *         own socket (@aramder's review of #432). Keyed, the radio's figure reads 0.02 V under the supply's terminals at
+ *         12.0 V and 0.09 under at 13.8, leads included: low, so a window is kept a little longer, never let go early.
+ * 15 m passes but for its lowest powers, and the windows of 10 m move with the frequency: no rows.
+ * Under the windows, at 0.6 to 20 mW, the line is over the limit too (15 m's steps 5 and 6, -26 to -38; 10 m's). The guard moves no drive there
  * and makes none there better. Nothing was read under 12.0 V, so there a row always holds in full.
  *
  * Portable C11, no hardware. */

@@ -16,7 +16,7 @@ Branch `window-guard`. Tested on a computer only: no radio, no firmware build ye
 
 2. **SSTV** counts from the moment it is armed, before the key-up works its drive out (`Pmr171Sstv_Armed`).
 3. **A power call while keyed** leaves the guard on. Every supply read judges the drive in use, whatever put it there. One low read after the lift brings the edge back to the unkey.
-4. **17 m lets go over 13.6 V**, 12 m over 13.8 V. The lift is 2 % of drive for each supply read (80 ms), 1 dB of power or less by the bench table. Step 9 takes about 0.5 s, step 10 about 1 s. The watt protection reads every step. The SWR trip doesn't: its time starts at 0.25 W on the stock's scale, about 1.6 W shown at a trim of 100 (1.1 to 2.7 W at trims 140 to 60), and the edge is 0.30 to 0.35 W. Under that only its count of 25 results in a row works, as in any key-up at that power. From there up a high SWR trips it in about 0.16 s, two steps of the lift.
+4. **17 m lets go over 13.6 V**. 12 m let go over 13.8 V; since @aramder's review of #432 no supply lets it go, until the radio's supply figure is compared with a meter and 12 m is read between 12.0 and 13.8 V. The lift is 2 % of drive for each supply read (80 ms), 1 dB of power or less by the bench table. Step 9 takes about 0.5 s, step 10 about 1 s. The watt protection reads every step. The SWR trip doesn't: its time starts at 0.25 W on the stock's scale, about 1.6 W shown at a trim of 100 (1.1 to 2.7 W at trims 140 to 60), and the edge is 0.30 to 0.35 W. Under that only its count of 25 results in a row works, as in any key-up at that power. From there up a high SWR trips it in about 0.16 s, two steps of the lift.
 5. **Tests**: the keyed power calls through the radio's own `RadioManagement_SetPowerLevel`, the supply read through `Pmr171Meters_Tick` to `RadioManagement_WindowDrive`, and from there to the drive.
 6. **Pages**: known issues, changelog and manual name what isn't covered.
 7. **WSPR beacon**: at the edge from key-up to unkey, never lifted. The page, the screen and the message come from one figure: 0.4 W on 17 m and 0.3 W on 12 m for 0.5, 1 and 2 W. A duty cap that is still over the edge no longer makes a beacon wait, since it cuts nothing.
@@ -49,7 +49,15 @@ Each run in a scratch copy of a6b578310, and each caught by a test that ran and 
 - Olivia, FT4 and the faster JS8 speeds pass through every level for moments at each symbol.
 - `drivewin.h` says step 10 on 17 m was read in seven key-ups. The review counts at least eight.
 
+## Read since (@aramder, #432, 25 Dec 2026, range 1, CW, 19 key-ups, no trip)
+- 12 m, 24.940 MHz, step 8 at 12.0 V: at the capture's floor three times, under -73.5 dBc on 0.33 W. The lower edge is clean. Step 10: under about -78.
+- 12 m, step 9: -50.9 dBc at 12.8 V, -56.6 at 13.2 V (-36.2 at 12.0 V before).
+- 15 m, step 5: about -26.5 dBc at 0.56 mW on 21.200 MHz, -28.4 on 21.350. So 15 m gets no row: step 5 is no better place than step 6.
+- The radio's supply figure, keyed at 1.7 to 1.9 A, against the supply's terminals: 0.02 V low at 12.0 V, 0.09 V low at 13.8 V, leads included. A meter at the radio's own socket is still owed.
+
 ## For the bench (@aramder, a dummy load, each part with their own yes)
+Rows 1 and 4 are done but for 12.4 and 13.6 V, and row 5 in part (above).
+
 At 12.0 V, CW, 3 s, the peak and the whole hump at half the frequency:
 1. 12 m, 24.940 MHz: step 8 three times (the edge, never read by itself) and step 10 three times.
 2. 12 m: drives 0.084 and 0.094 of full, once each.

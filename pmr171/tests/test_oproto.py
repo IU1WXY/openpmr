@@ -84,6 +84,8 @@ SPECS = [
     ("text_state", T.TEXT_STATE, 16, {"target": 1, "wpm": 22, "queued": 12, "room": 244}),
     ("text_send_olivia", T.TEXT_SEND, 19, {"target": 4, "flags": 1, "text": "CQ"}),
     ("text_state_get_olivia", T.TEXT_STATE_GET, 20, {"target": 4}),
+    ("text_send_hell", T.TEXT_SEND, 21, {"target": 5, "flags": 1, "text": "CQ"}),
+    ("text_state_get_hell", T.TEXT_STATE_GET, 22, {"target": 5}),
     ("key", T.KEY, 17, {"key": 0x10, "action": 0, "steps": 0}),
     ("key_turn", T.KEY, 18, {"key": 0x20, "action": 3, "steps": -5}),
     ("key_done", T.KEY_DONE, 17, {"key": 0x10, "action": 0}),
@@ -179,7 +181,8 @@ BAD_PAYLOAD = [
     ("set_value_short", "bad_length", T.SET_VALUE, b"\x01\x00\x05"),
     ("key_action", "bad_value", T.KEY, bytes((0x10, 4, 0))),
     ("key_turn_zero", "bad_value", T.KEY, bytes((0x20, 3, 0))),
-    ("text_state_get_target", "bad_value", T.TEXT_STATE_GET, bytes((5,))),   # 4 is Olivia's
+    ("text_state_get_target", "bad_value", T.TEXT_STATE_GET, bytes((6,))),   # 4 is Olivia's, 5 Feld Hell's
+    ("text_send_target", "bad_value", T.TEXT_SEND, b"\x06\x01CQ"),
     ("ft8_ctl_mode", "bad_value", T.FT8_CTL, bytes((3,))),
     ("ft8_ctl_mode_7", "bad_value", T.FT8_CTL, bytes((7,))),
     ("ft8_ctl_mode_9", "bad_value", T.FT8_CTL, bytes((9,))),
