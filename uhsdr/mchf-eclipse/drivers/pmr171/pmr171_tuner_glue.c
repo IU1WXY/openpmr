@@ -641,9 +641,9 @@ static uint8_t keyup_step(uint32_t hz, uint8_t top)
     const uint8_t fl = floor_on(hz);
     uint8_t st = tun_floor_use(fl, RadioManagement_PowerStepSet(), 0u);
     if (Pmr171EepromCal_PwrWOn(hz)) {
-        const uint16_t f = Pmr171EepromCal_PwrWFloor(hz, fl), dw = f > pmr171_pwr_w ? f : pmr171_pwr_w;
+        const uint16_t f = Pmr171EepromCal_PwrWTune(hz, fl), dw = f > pmr171_pwr_w ? f : pmr171_pwr_w;
         for (uint8_t k = top; k != 0u; k--) {
-            const uint16_t w = Pmr171EepromCal_PwrWFloor(hz, k);   /* 0: refused as a setting, or no points */
+            const uint16_t w = Pmr171EepromCal_PwrWTune(hz, k);   /* as the carrier it is keyed as; 0: refused as a setting, or no points */
             if (w == 0u)
                 continue;
             st = k;

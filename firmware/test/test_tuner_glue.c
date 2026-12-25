@@ -74,6 +74,7 @@ static uint16_t watts_floor;
 static uint8_t watts_max;                                  /* a table for test_tuneoff and the sweep's cap: a step's watts (0.1 W), 0 over this step; 0 no table */
 static uint16_t step_dw(uint8_t st) { return st > watts_max ? 0u : st < 7u ? 10u : (uint16_t)((st * st * 22u + 99u) / 100u); }   /* from 1 W; step 14 4.4 W */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t f, uint8_t fl) { (void)f; return !fl ? 0u : watts_max ? step_dw(fl) : watts_floor; }
+uint16_t Pmr171EepromCal_PwrWTune(uint32_t f, uint8_t st) { return Pmr171EepromCal_PwrWFloor(f, st); }
 #ifndef TUNEOFF
 static int dah;   /* tune-outside-3: PTT's and the dah paddle's line */
 bool Board_PttDahLinePressed(void) { return dah != 0; }

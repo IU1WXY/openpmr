@@ -150,10 +150,15 @@ RMG_SRC ?= $(dir $(FT8G_SRC))../ui/radio_management.c
 RMG_T = $(if $(wildcard $(RMG_SRC)),build/test_rmsteps_glue)
 # tuner-floor: the watts of the tuner's lowest step (PwrWFloor, PwrWOn), cut out of the fork's file
 ECG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_eepromcal_glue.c
-ECG_T = $(if $(wildcard $(ECG_SRC)),build/test_pwrfloor_glue build/test_cplload_glue)
+ECG_T = $(if $(wildcard $(ECG_SRC)),build/test_pwrfloor_glue build/test_pwrcap_glue build/test_cplload_glue)
 # watts-power: batch 11 as it was built, its own code out of git: it reads this build's store and channels
 B11 ?= 4a008bef8cc4d0f137cc65cac75dd6564d6d7f1a
-B11_T = $(if $(shell git cat-file -e $(B11) 2>/dev/null && echo y),$(if $(ECG_T),build/test_pwr_b11))
+# watts-fix: v1.0-beta1-test.13 and test.14 too; test.13's own test cut only two functions, so test.14's harness cuts its code
+OLD_b11 = $(B11)
+OLD_t13 = $(shell git rev-parse -q --verify v1.0-beta1-test.13^{commit} 2>/dev/null)
+OLD_t14 = $(shell git rev-parse -q --verify v1.0-beta1-test.14^{commit} 2>/dev/null)
+OLD_H_t13 = $(OLD_t14)
+B11_T = $(if $(ECG_T),$(if $(shell git cat-file -e $(B11) 2>/dev/null && echo y),build/test_pwr_b11) $(if $(OLD_t14),build/test_pwr_t14 $(if $(OLD_t13),build/test_pwr_t13)))
 # ptt-stops-send: set here, before the test rule reads it (set after it, the list got nothing and the test was run unbuilt)
 PTTS_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttstop_glue.c
 PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
@@ -338,7 +343,10 @@ test: build/test_wattset build/test_cat build/test_calhold build/test_txpolicy b
 	$(if $(SETSG_T),timeout 60 ./build/test_setstate_glue,@echo "setstate glue: skipped, no $(OPG_SRC)")
 	$(if $(RMG_T),timeout 60 ./build/test_rmsteps_glue,@echo "rmsteps glue: skipped, no $(RMG_SRC)")
 	$(if $(ECG_T),timeout 60 ./build/test_pwrfloor_glue build/pwr_forms.txt,@echo "pwrfloor glue: skipped, no $(ECG_SRC)")
-	$(if $(B11_T),timeout 60 ./build/test_pwr_b11 build/pwr_forms.txt,@echo "pwr b11: skipped, commit $(B11) not in this clone")
+	$(if $(ECG_T),timeout 60 ./build/test_pwrcap_glue,@echo "pwrcap glue: skipped, no $(ECG_SRC)")
+	$(if $(filter %_b11,$(B11_T)),timeout 60 ./build/test_pwr_b11 build/pwr_forms.txt,@echo "pwr b11: skipped, commit $(B11) not in this clone")
+	$(if $(filter %_t14,$(B11_T)),timeout 60 ./build/test_pwr_t14 build/pwr_forms.txt,@echo "pwr t14: skipped, its tag not in this clone")
+	$(if $(filter %_t13,$(B11_T)),timeout 60 ./build/test_pwr_t13 build/pwr_forms.txt,@echo "pwr t13: skipped, its tag not in this clone")
 	$(if $(ECG_T),timeout 60 ./build/test_cplload_glue,@echo "cplload glue: skipped, no $(ECG_SRC)")
 	$(if $(SETSG_T),timeout 60 ./build/test_undercover,@echo "undercover: skipped, no $(OPG_SRC)")
 	$(if $(VFOG_T),timeout 60 ./build/test_vfoctl_glue,@echo "vfoctl glue: skipped, no $(OPG_SRC)")
@@ -1450,18 +1458,18 @@ build/test_vfoctl_glue: test/test_vfoctl_glue.c $(OPG_SRC) $(OPR) $(OPC) $(TXP) 
 	awk '/^static (uint32_t keyup_hz|void fill_state|void radio|int16_t vfo_steps|bool vfo_ctl)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/vfoctl_fns.c
 	$(CC) $(CFLAGS) -DVFOCTL='"$(abspath build/vfoctl_fns.c)"' test/test_vfoctl_glue.c $(OPR) $(OPC) $(TXP) -o $@
 
-build/test_pwr_b11: test/test_pwr_b11.c Makefile | build
-	rm -rf build/b11 && mkdir -p build/b11
-	cd .. && git archive $(B11) firmware uhsdr/mchf-eclipse/drivers/pmr171 uhsdr/mchf-eclipse/drivers/ui tools/ccdep.sh > firmware/build/b11.tar
-	tar xf build/b11.tar -C build/b11 && rm -f build/b11.tar
-	$(MAKE) -s -C build/b11/firmware build/test_pwrfloor_glue 2>/dev/null
-	awk '/ UiReadSettingEEPROM_UInt16\(uint16_t addr/{p=1} p{print} p&&/^}/{exit}' build/b11/uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c > build/b11/read.c
-	sed -n 's/^ *\({ ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, .*}\),.*/\1/p' build/b11/uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c > build/b11/row.c
-	@test "$$(wc -l < build/b11/row.c)" = 1 || { echo "pwr b11: the power's row not found"; exit 1; }
-	cd build/b11/firmware && cc $(CFLAGS) -Ituner -DB11_TEST='"$(abspath build/b11/firmware/test/test_pwrfloor_glue.c)"' -DB11_READ='"$(abspath build/b11/read.c)"' -DB11_ROW='"$(abspath build/b11/row.c)"' -DWFLOOR_FNS='"$(abspath build/b11/firmware/build/wfloor_fns.c)"' -DRMSTEPS='"$(abspath build/b11/firmware/build/wfloor_rm.c)"' -DTUNFNS='"$(abspath build/b11/firmware/build/wfloor_tun.c)"' $(abspath test/test_pwr_b11.c) $(sort $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) $(CUI) $(MMP) channel/channel_manager.c $(OPR)) -o $(abspath $@) -lm
+build/test_pwr_b11 build/test_pwr_t13 build/test_pwr_t14: build/test_pwr_%: test/test_pwr_b11.c test/pwr_old.sh Makefile | build
+	CC_FLAGS='$(CFLAGS)' bash test/pwr_old.sh $* $(OLD_$*) $(or $(OLD_H_$*),$(OLD_$*)) $@ $(sort $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) $(CUI) $(MMP) channel/channel_manager.c $(OPR))
+
+# watts-fix: the same harness with the TX protection's own hold, its tick's caps and the settings load's own lines
+build/test_pwrcap_glue: test/test_pwrcap_glue.c build/test_pwrfloor_glue $(dir $(ECG_SRC))pmr171_txprotect_glue.c $(dir $(ECG_SRC))../ui/ui_configuration.c | build
+	awk '/^(void|int) Pmr171TxProtect_(HoldStart|Stepped|LevelTakes|RestoreNow|LevelHeld)\(/{p=1} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(dir $(ECG_SRC))pmr171_txprotect_glue.c > build/pwrcap_fns.c
+	awk '/const uint8_t cap_was = level_cap;/{p=1} /^    if \(out.unkey\)/{exit} p' $(dir $(ECG_SRC))pmr171_txprotect_glue.c > build/pwrcap_tick.c
+	{ awk '/^    UiConfiguration_ReadConfigEntries\(load_eeprom_defaults/{p=1} p{print} p&&/ApplyAnswer/{exit}' $(dir $(ECG_SRC))../ui/ui_configuration.c; echo '#endif'; } > build/pwrcap_load.c
+	$(CC) $(CFLAGS) -Ituner -Iwattset -Iwattstab -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' -DRMSTEPS='"$(abspath build/wfloor_rm.c)"' -DTUNFNS='"$(abspath build/wfloor_tun.c)"' -DCAT28='"$(abspath build/wfloor_cat.c)"' -DPROT_FNS='"$(abspath build/pwrcap_fns.c)"' -DPROT_TICK='"$(abspath build/pwrcap_tick.c)"' -DSTORE_LOAD='"$(abspath build/pwrcap_load.c)"' test/test_pwrcap_glue.c build/wfloor_catd.c $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) -o $@ -lm
 
 build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(CATG_SRC) cat/cat_dispatch.c $(RMG_SRC) $(TUNG_SRC) $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) tuner/tuner.h | build
-	awk '/^(static )?(int|uint16_t|pwrtab_kind_t|wattset_in_t|wattset_show_t|void|bool|const char \*|uint8_t) ?(watts_in|stop_taken|tx_kind|floor_dw|pwr_set_at|tx_factor|wset_in|pwr_form|own_level|step_under|pwr_w_check|Pmr171EepromCal_(NoWatts|ByWatts|StepWatts|PwrNext|PwrShow|PwrText|FreshW|ChanTurn|ChanText|RemotePwrW|PctOn|PutForm|PutChan|ChanWatts|FormLess|PwrWFloor|KeyedDw|StepDw|PwrWBuilt|PwrWOn|TxFactor|PwrStoreRead|StepForm|SetPwrW|PwrWHoldRefused|PwrWBad|PwrTableBad))\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
+	awk '/^(static )?(int|uint16_t|pwrtab_kind_t|wattset_in_t|wattset_show_t|void|bool|const char \*|uint8_t) ?(watts_in|stop_taken|tx_kind|floor_dw|pwr_set_at|tx_factor|wset_in|pwr_form|own_level|step_under|pwr_w_check|Pmr171EepromCal_(NoWatts|ByWatts|StepWatts|PwrNext|PwrShow|PwrText|FreshW|ChanTurn|ChanText|RemotePwrW|PctOn|PutForm|PutChan|ChanWatts|FormLess|PwrWFloor|PwrWTune|KeyedDw|StepDw|PwrWBuilt|PwrWOn|TxFactor|PwrStoreRead|StepForm|SetPwrW|PwrWHoldRefused|PwrWBad|PwrTableBad))\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
 	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepUse|PowerStepDrive|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/wfloor_rm.c
 	awk '/^#else/&&n{exit} /^(static )?(uint8_t|const char \*) ?\*?(floor_at|floor_on|level_for|tune_over|keyup_step|Pmr171Tuner_PowerFloor|Pmr171Tuner_SweepStep)\([^;]*$$|^(static )?uint8_t (floor_on|Pmr171Tuner_PowerFloor|Pmr171Tuner_TuneFloor)\(/{p=1;n++} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(TUNG_SRC) > build/wfloor_tun.c
 	awk '/^    case CAT_POWER_LEVEL:/{p=1} /^    case CAT_SPAN:/{exit} p' $(CATG_SRC) > build/wfloor_cat.c
