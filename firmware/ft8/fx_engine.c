@@ -67,6 +67,8 @@ struct fx {
     ftx_message_t *seen;         /* payloads of the list, to drop duplicates */
     int nlist, gone;             /* gone: the place of the line this step dropped, or -1 */
     char keep_call[FX_CALL_LEN], keep_text[FX_TEXT_LEN];
+    uint32_t keep_n22;               /* our own call's hash: a crowded band can't push it out of the table */
+    struct fx_hash their;            /* nor the station's being worked */
     bool cut;                    /* TX cut cut_slot: what is left of it is dropped */
     int64_t cut_slot;
     struct fx_hash *hash;
@@ -85,8 +87,9 @@ static bool hash_lookup(ftx_callsign_hash_type_t type, uint32_t h, char *call)
 {
     if (!g_open) return false;
     int shift = type == FTX_CALLSIGN_HASH_22_BITS ? 0 : type == FTX_CALLSIGN_HASH_12_BITS ? 10 : 12;
-    for (int i = 0; i < HASH_N; i++) {
-        const struct fx_hash *x = &g_open->hash[i];
+    if (g_open->keep_call[0] && (g_open->keep_n22 >> shift) == h) { memcpy(call, g_open->keep_call, sizeof g_open->hash[0].call); return true; }
+    for (int i = -1; i < HASH_N; i++) {
+        const struct fx_hash *x = i < 0 ? &g_open->their : &g_open->hash[i];
         if (x->call[0] && (x->n22 >> shift) == h) { memcpy(call, x->call, sizeof x->call); return true; }
     }
     return false;
@@ -367,8 +370,18 @@ int fx_decode(struct fx *e)
 
 void fx_keep(struct fx *e, const char *call, const char *picked)
 {
-    snprintf(e->keep_call, sizeof e->keep_call, "%s", call ? call : "");
+    if (strcmp(e->keep_call, call ? call : "") != 0) {
+        snprintf(e->keep_call, sizeof e->keep_call, "%.11s", call ? call : "");
+        e->keep_n22 = fx_msg_hash22(e->keep_call);
+    }
     snprintf(e->keep_text, sizeof e->keep_text, "%s", picked ? picked : "");
+}
+
+void fx_keep_their(struct fx *e, const char *call)
+{
+    if (!strcmp(e->their.call, call)) return;
+    snprintf(e->their.call, sizeof e->their.call, "%.11s", call);
+    e->their.n22 = fx_msg_hash22(e->their.call);
 }
 
 int fx_list_gone(const struct fx *e) { return e->gone; }

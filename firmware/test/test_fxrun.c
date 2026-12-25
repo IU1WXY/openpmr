@@ -73,11 +73,40 @@ static void t_more(void)
     }
 }
 
+/* a start is refused when its first text can't be sent: never a key-up with nothing in it */
 static int keys_in(struct fx_run *r, int64_t from, int slots)
 {
     int keys = 0;
     for (int64_t t = from; t < from + slots * 15000; t += 50) if (tk(r, t, 0, 0, 0, 0) == FXR_KEY) keys++;
     return keys;
+}
+
+static void t_calls(void)
+{
+    struct fx_run r;
+    struct fx_seq_cfg c = cfg;
+    fx_run_init(&r);
+    static const char *const ok[] = { "EA8/IU1WXY", "IU1WXY/M", "K1ABC/QRP", "K1ABC/P", "K1ABC" };
+    for (unsigned i = 0; i < 5; i++) {
+        struct fx_tx t;
+        snprintf(c.mycall, sizeof c.mycall, "%s", ok[i]);
+        CHECK(fx_run_start(&r, &c, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_OK && send_slot(&r, 2), "CQ from %s", ok[i]);
+        CHECK(fx_tx_prepare(&t, FX_FT8, r.text, 1500.0f, 12000, 0) == 0, "[%s] is sent", r.text);
+        CHECK(fx_run_start(&r, &c, FX_FT8, FXR_ANSWER, 0, 1500, "CQ PJ4/W9XYZ", 6, 0) == FXR_OK && send_slot(&r, 4), "answer from %s", ok[i]);
+        CHECK(fx_tx_prepare(&t, FX_FT8, r.text, 1500.0f, 12000, 0) == 0, "[%s] is sent", r.text);
+    }
+    /* the first text fits and the next one doesn't: the run ends, and doesn't key with nothing to send */
+    struct fx_decode d;
+    snprintf(c.mycall, sizeof c.mycall, "%s", "K1ABC/P");
+    fx_run_init(&r);
+    CHECK(fx_run_start(&r, &c, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_OK && send_slot(&r, 2), "CQ from K1ABC/P");
+    CHECK(fx_parse("<K1ABC/P> VE3/W1AW/R", &d) == 0 && d.kind == FX_K_CALL, "VE3/W1AW/R answers");
+    snprintf(d.call_to, sizeof d.call_to, "<K1ABC/P>");          /* no engine is open here to know the hash */
+    fx_run_rx(&r, 3, &d, 1);
+    CHECK(r.seq.state == FXS_REPORT && keys_in(&r, 4 * 15000, 4) == 0 && r.run == FXR_IDLE, "no key-up for [%s]", r.text);
+    fx_run_init(&r);
+    snprintf(c.mycall, sizeof c.mycall, "%s", "12345");
+    CHECK(fx_run_start(&r, &c, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_E_CALL && r.run == FXR_IDLE, "no such call: refused");
 }
 
 static void t_values(void)
@@ -298,7 +327,7 @@ static void test_stop_73(void)
     fx_run_init(&r);
     r.mode = FX_FT8; r.how = FXR_CQ; r.parity = 0; r.run = FXR_WAIT; r.wd_ms = 3600000u; r.last_cmd = 300000u;
     r.seq.state = FXS_73; r.seq.parity = 0;
-    snprintf(r.seq.tx, sizeof r.seq.tx, "K1ABC N0CALL 73");
+    snprintf(r.seq.tx, sizeof r.seq.tx, "K1ABC W9XYZ 73");
     struct fx_run_in in = { .utc_ms = 300100, .ms = 300100u, .link_up = 1 };
     CHECK(fx_run_tick(&r, &in, &lead) == FXR_KEY && r.seq.state == FXS_DONE, "73: asked");
     in.wait = 1; in.utc_ms += 2500; in.ms += 2500u;             /* the erase: dropped, and too late in the slot */
@@ -306,13 +335,14 @@ static void test_stop_73(void)
     in.wait = 0; in.utc_ms = 315100; in.ms = 315100u;
     CHECK(fx_run_tick(&r, &in, &lead) == FXR_NONE, "73: not in the other side's slot");
     in.utc_ms = 330100; in.ms = 330100u;
-    CHECK(fx_run_tick(&r, &in, &lead) == FXR_KEY && strcmp(r.text, "K1ABC N0CALL 73") == 0, "73: in the next of ours, stop %d", r.stop);
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_KEY && strcmp(r.text, "K1ABC W9XYZ 73") == 0, "73: in the next of ours, stop %d", r.stop);
 }
 
 int main(void)
 {
     test_stop_73();
     t_values();
+    t_calls();
     t_more();
     t_cq();
     t_stops();

@@ -811,20 +811,29 @@ bool Rtty_Modulator_Sending(void) { return rtty_tx_char; }
 #include "textrx.h"
 // sideband-free round 4: tx_dds[0] is space's tone, the higher audio one, tx_dds[1] mark's; mark goes out as the
 // higher RF tone on both sides (on USB the higher audio tone), as the receive reads it (rttyrx_sideband_reverse).
-// Read each sample (Rtty_Modulator_StartTX has no caller); the side can't change during a send.
+// Read each sample; the side can't change during a send.
 static uint8_t rtty_tx_flip;
 #define RTTY_TX_DDS(b) (&rttyDecoderData.tx_dds[(b) ^ rtty_tx_flip])
 #else
 #define RTTY_TX_DDS(b) (&rttyDecoderData.tx_dds[(b)])
 #endif
 
+static bool rtty_tx_begin; // the send starts with LTRS twice, before its text
+
 // MUST BE CALLED BEFORE WE START RTTY TX, i.e. in RX Mode !!!
+// A send starts with LTRS twice: the receiver finds its first start bit there and not in the text, and what the
+// last send left (cut inside a character or in figures) is gone
 void Rtty_Modulator_StartTX()
 {
+	rtty_tx.char_bits = 0;
+	rtty_tx.char_bit_idx = 0;
+	rtty_tx.char_bit_samples = 0;
+	rtty_tx.msk_state = MSK_IDLE;
+	rtty_tx.current_bit = 1;
 	rtty_tx.last_bit = 1;
 	rtty_tx.last_value = INT16_MIN;
-	rtty_tx.char_mode = RTTY_MODE_LETTERS;
-	Rtty_Modulator_Code2Bits(RTTY_LETTER_CODE);
+	rtty_tx.char_mode = RTTY_MODE_SYMBOLS; // so Rtty_Modulator_Code2Bits puts the shift to letters before the LTRS
+	rtty_tx_begin = true;
 }
 
 const char rtty_test_string[] = " --- UHSDR FIRMWARE RTTY TX TEST DE DB4PLE --- ";
@@ -839,7 +848,13 @@ int16_t Rtty_Modulator_GenSample()
 		if (rtty_tx.char_bit_idx == 0)
 		{
 			// load the character and add the stop bits;
-			bool bitsFilled = false;
+			bool bitsFilled = rtty_tx_begin;
+
+			if (rtty_tx_begin)
+			{
+				rtty_tx_begin = false;
+				Rtty_Modulator_Code2Bits(RTTY_LETTER_CODE | RTTY_CODE_MODE_LETTER);
+			}
 
 			while ( bitsFilled == false
 			        &&  DigiModes_TxBufferHasDataFor(RTTY))

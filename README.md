@@ -188,6 +188,8 @@ The full list for test.14 is [docs/known-issues.md](docs/known-issues.md): 33 it
 
 Testers are welcome. [The tester guide](docs/tester-guide.md) has the first key-up steps and a "What to test" list. The most useful test if you have an outside wattmeter: on 40 m FM, TX lock off and Low power on (Settings › Transmit), key for 3 s at steps 5, 10, 15 and 25 and note the outside watts against the radio's own reading; and CW at step 25. Without one, receive tests help too: FT8 on 7.074 MHz and JS8 on 7.078 MHz, recalled channels coming up in the right mode, and the S-meter against a known signal. Report the band, frequency, mode, power step, the meter's forward watts and SWR, which meter, and what the radio's own meter showed. Please don't key a transmitter on this firmware without being ready to stop it. <!-- TX -->
 
+No radio at hand? [The emulator](tools/emulator/README.md) runs the firmware on a computer, with the screen, keys and knob in a browser page. It's for the menus and the drawing; it shows nothing about RF or transmitting.
+
 ## Report a problem
 
 Send:

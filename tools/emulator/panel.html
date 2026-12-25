@@ -1,0 +1,78 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PMR-171 emulator</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;padding:20px 16px;background:#16181a;color:#d9dcdd;font:15px system-ui,sans-serif}
+main{max-width:1000px;margin:auto;display:grid;grid-template-columns:minmax(0,640px) minmax(240px,1fr);gap:20px;align-items:start}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+canvas{width:100%;aspect-ratio:4/3;background:#000;border:10px solid #26292c;border-radius:10px;box-sizing:border-box;image-rendering:pixelated;touch-action:none}
+#keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+button{font:inherit;font-weight:600;color:inherit;background:#2b2f33;border:1px solid #42484d;border-radius:7px;padding:11px 2px;cursor:pointer;touch-action:none;user-select:none}
+button:hover{background:#353a3f}
+button.on{background:#f0a830;color:#16181a}
+button:focus-visible{outline:2px solid #f0a830;outline-offset:2px}
+#knob{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:8px;margin-bottom:16px}
+p{color:#9ba2a6;line-height:1.5;margin:12px 0 0}
+#st.bad{color:#f28b78}
+</style>
+<main>
+<div><canvas id="c" width="320" height="240"></canvas><p id="st"></p></div>
+<div>
+<div id="knob"><button data-t="-1" data-a="left">◀</button><button data-k="KNOB" data-l="press">Press knob</button><button data-t="1" data-a="right">▶</button></div>
+<div id="keys"></div>
+<p data-l="help"></p>
+</div>
+</main>
+<script>
+const text={
+  en:{press:'Press knob',left:'Turn the knob left',right:'Turn the knob right',
+    help:'Scroll over the screen to turn the knob; hold Shift to go ten times faster.<br>On the keyboard: arrows, digits and the point are the radio\u2019s own keys, Enter is MENU, M is MODE, B is BAND and Space presses the knob.<br>Many keys do something else when you hold them down, just like on the radio.',
+    on:'The radio is on. After switching on, it stays on the start-up screen for about ten seconds.',
+    off:'The radio is off, or still starting (about 20 seconds). As soon as emu.py is ready, the picture appears here.'},
+  it:{press:'Premi manopola',left:'Gira la manopola a sinistra',right:'Gira la manopola a destra',
+    help:'Per girare la manopola usa la rotella del mouse sullo schermo; con Maiusc va dieci volte più veloce.<br>Da tastiera: frecce, numeri e punto sono i tasti della radio, Invio è MENU, M è MODE, B è BAND e Spazio preme la manopola.<br>Molti tasti fanno altro se li tieni premuti, proprio come sulla radio.',
+    on:'La radio è accesa. Dopo l\u2019accensione resta una decina di secondi sulla schermata iniziale.',
+    off:'La radio è spenta, o si sta ancora avviando (circa 20 secondi). Appena emu.py è pronto, qui compare lo schermo.'}};
+const lang=navigator.language.startsWith('it')?'it':'en',T=text[lang];
+document.documentElement.lang=lang;
+document.getElementById('st').textContent=T.off;
+for(const e of document.querySelectorAll('[data-l]'))e.innerHTML=T[e.dataset.l];
+for(const e of document.querySelectorAll('[data-a]'))e.setAttribute('aria-label',T[e.dataset.a]);
+const names='MENU MODE BAND A/B UP DOWN LEFT RIGHT 1 2 3 AF 4 5 6 RF 7 8 9 BW . 0 DSP PA SPLIT R/X PTT POWER C11 C14'.split(' ');
+// the two keys firmware/keys/keys_map.c has no name for, as the front panel names them
+const label={C11:'NR',C14:'TUNE'};
+const box=document.getElementById('keys'),st=document.getElementById('st'),cv=document.getElementById('c'),g=cv.getContext('2d'),im=g.createImageData(320,240);
+for(const n of names){const b=document.createElement('button');b.dataset.k=n;b.textContent=label[n]||n;box.append(b)}
+// one request at a time, in order: a release must never overtake its press
+let chain=Promise.resolve();
+const send=u=>chain=chain.then(()=>fetch(u)).catch(()=>{});
+// a click can be shorter than the firmware's key scan: hold every press at least 150 ms
+const down=new Map(),late=new Map();   // late: the releases still waiting, which a new press calls off
+function key(n,on){clearTimeout(late.get(n));if(on===down.has(n))return;
+  if(!on){const left=150-(performance.now()-down.get(n));if(left>0){late.set(n,setTimeout(()=>key(n,false),left));return}}
+  on?down.set(n,performance.now()):down.delete(n);
+  for(const b of document.querySelectorAll('[data-k]'))if(b.dataset.k===n)b.classList.toggle('on',on);
+  send('/key?'+encodeURIComponent(n)+'='+(on?1:0))}
+let turns=0,timer=0;
+function turn(n){turns+=n;if(!timer)timer=setTimeout(()=>{timer=0;const t=turns;turns=0;if(t)send('/turn?'+t)},60)}
+for(const b of document.querySelectorAll('[data-k]')){
+  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);key(b.dataset.k,true)};
+  b.onpointerup=b.onpointercancel=()=>key(b.dataset.k,false)}
+for(const b of document.querySelectorAll('[data-t]'))b.onclick=e=>turn(b.dataset.t*(e.shiftKey?10:1));
+cv.addEventListener('wheel',e=>{e.preventDefault();const d=e.deltaY||e.deltaX;if(d)turn((d<0?1:-1)*(e.shiftKey?10:1))},{passive:false});
+const map={ArrowUp:'UP',ArrowDown:'DOWN',ArrowLeft:'LEFT',ArrowRight:'RIGHT',Enter:'MENU',m:'MODE',b:'BAND',' ':'KNOB','.':'.'};
+const of=k=>map[k]||map[k.toLowerCase()]||(/^[0-9]$/.test(k)?k:null);
+// by the physical key on release: Shift or Caps Lock can change its letter while it's down
+const typed={};
+onkeydown=e=>{const n=of(e.key);if(n&&!e.ctrlKey&&!e.metaKey){e.preventDefault();if(!e.repeat)key(typed[e.code]=n,true)}};
+onkeyup=e=>{const n=typed[e.code];if(n){e.preventDefault();delete typed[e.code];key(n,false)}};
+onblur=()=>[...down.keys()].forEach(n=>key(n,false));
+(async function loop(){for(;;){
+  try{const f=new Uint8Array(await(await fetch('/frame')).arrayBuffer()),d=im.data;if(f.length!==153600)throw 0;
+    for(let i=0,j=0;i<f.length;i+=2,j+=4){const v=f[i]|f[i+1]<<8,r=v>>11,q=v>>5&63,b=v&31;d[j]=r<<3|r>>2;d[j+1]=q<<2|q>>4;d[j+2]=b<<3|b>>2;d[j+3]=255}
+    g.putImageData(im,0,0);st.textContent=T.on;st.className=''}
+  catch{st.textContent=T.off;st.className='bad';await new Promise(r=>setTimeout(r,1000))}
+  await new Promise(r=>setTimeout(r,40))}})();
+</script>
+</html>
