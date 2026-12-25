@@ -1047,7 +1047,7 @@ unsigned chanui_legend(const struct chanui *u, const char *part[CHANUI_LEGENDS])
         tone |= WC_TONE(b) != 0u;
         two |= (wc_get((uint16_t)(base + i))->flags & CHAN_FLAG_SPLIT) != 0u;
     }
-    if (unsure) part[n++] = "? one source";
+    if (unsure) part[n++] = "? 1 source";
     if (two)    part[n++] = "S 2 freq";
     if (data)   part[n++] = "K data";
     if (tone)   part[n++] = "T tone";

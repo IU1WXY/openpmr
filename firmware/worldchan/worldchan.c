@@ -139,7 +139,9 @@ const char *wc_place(uint16_t idx)
 /* ---- the list of lists ---- */
 static const char *const categories[] = { "CB radio", "Walkie-talkies", "Marine", "Weather and time", "Ham radio", "Aviation" };   /* gen.py's CATEGORIES */
 #define CATEGORIES (sizeof categories / sizeof categories[0])
-static const char *const areas[WC_AREAS] = { "N. America", "", "Europe", "Asia", "Australia/NZ", "S. America", "Africa" };
+static const char *const kinds[CATEGORIES] = { "CB", "Handheld", "Marine", "Weather", "Ham", "Aviation" };   /* beside a list's name */
+static const char *const areas[WC_AREAS] = { "N America", "", "Europe", "Asia", "Oceania", "S America", "Africa" };
+#define AMERICAS (1u << WC_NORTH_AMERICA | 1u << WC_SOUTH_AMERICA)
 
 const char *wc_category(unsigned c) { return c < CATEGORIES ? categories[c] : ""; }
 
@@ -166,15 +168,22 @@ void wc_note(uint8_t region, uint8_t set, char out[WC_NOTE])
     out[0] = 0;
     if (set >= wc_nsets) return;
     const wc_set_t *w = &wc_sets[set];
+    const size_t name = strlen(&wc_text[w->name]), room = name < WC_LINE ? WC_LINE - name : 0u;
     if (w->flag != WC_FLAG_NONE) { snprintf(out, WC_NOTE, "%s", w->flag == WC_FLAG_ENDED ? "no longer in use" : "digital only"); return; }
     bool twin = !in_region(region, set);
     for (unsigned s = 0; !twin && s < wc_nsets; s++) twin = s != set && wc_sets[s].name == w->name && in_region(region, s);
-    if (!twin) { snprintf(out, WC_NOTE, "%s", wc_category(w->category)); return; }
-    unsigned n = 0, len = 0;
-    for (unsigned a = 0; a < WC_AREAS; a++) n += w->areas >> a & 1u;
-    if (n > 2u) return;                               /* most of the world: nothing to tell apart */
-    for (unsigned a = 0; a < WC_AREAS; a++)
-        if (w->areas >> a & 1u) len += (unsigned)snprintf(out + len, WC_NOTE - len, "%s%s", len ? ", " : "", areas[a]);
+    if (!twin) {
+        const char *k = w->category < CATEGORIES ? kinds[w->category] : "";
+        if (strlen(k) <= room) snprintf(out, WC_NOTE, "%s", k);
+        return;
+    }
+    const char *a1 = NULL, *a2 = NULL;                /* its areas, the last two */
+    unsigned n = 0;
+    for (unsigned a = 0; a < WC_AREAS; a++) if (w->areas >> a & 1u) { n++; a1 = a2; a2 = areas[a]; }
+    if (n == 0u || n > 2u) return;                    /* most of the world: nothing to tell apart */
+    if (w->areas == AMERICAS) { a1 = NULL; a2 = "Americas"; }
+    if (a1 && strlen(a1) + 1u + strlen(a2) <= room) snprintf(out, WC_NOTE, "%s+%s", a1, a2);
+    else if (strlen(a2) <= room) snprintf(out, WC_NOTE, "%s", a2);
 }
 
 uint16_t wc_step(uint16_t idx, int delta)

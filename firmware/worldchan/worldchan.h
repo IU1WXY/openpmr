@@ -78,8 +78,10 @@ uint8_t wc_bits(uint16_t idx);                            /* its WC_DATA, WC_UNS
 static inline bool wc_p_list(uint8_t line) { return line < WC_P_REGION || line == WC_P_MINE; }   /* else a heading */
 unsigned wc_page(uint8_t region, uint8_t line[WC_PAGE_MAX]);   /* the lines; region a TXP_REGION_* */
 const char *wc_category(unsigned c);
-/* what tells a list from another of its name: the category in the region's own group, else its part of the world */
-#define WC_NOTE         32u
+/* what tells a list from another of its name: the category in the region's own group, else its part of the world; empty
+ * where the name leaves no room. The screen has 40 columns: name and note take WC_LINE at most */
+#define WC_NOTE         72u                 /* WC_LINE and what the compiler counts */
+#define WC_LINE         34u
 void wc_note(uint8_t region, uint8_t set, char out[WC_NOTE]);
 
 /* The channel in use, for the next start (settings ids 1016-1018). A built-in one: the frequency, low half first, then the

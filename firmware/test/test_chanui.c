@@ -1109,9 +1109,25 @@ static void t_page(void)
         for (unsigned i = 1; i < n; i++) {
             struct chanui_line a, b;
             chanui_page_row(&v, p[i], &a);
-            CHECK(a.name[0] && a.head == !wc_p_list(p[i]) && (a.head ? a.n == 0 : a.n > 0) && strlen(a.name) + strlen(a.note) <= 45);
+            CHECK(a.name[0] && a.head == !wc_p_list(p[i]) && (a.head ? a.n == 0 : a.n > 0) && strlen(a.name) + strlen(a.note) <= WC_LINE);
             for (unsigned k = i + 1; !a.head && k < n && wc_p_list(p[k]); k++) { chanui_page_row(&v, p[k], &b); CHECK(strcmp(a.name, b.name) || strcmp(a.note, b.note)); }
         }
+    }
+    static const struct { uint8_t region; const char *name, *note; uint8_t areas; } nt[] = {
+        { 3, "Airport weather by voice", "Asia", 0x08 }, { 3, "Airport weather by voice", "Oceania", 0x18 }, { 4, "Airport weather by voice", "Weather", 0x01 },
+        { 5, "Airport weather by voice", "Europe", 0x04 }, { 5, "Ham calling and APRS", "Europe+Africa", 0x44 }, { 3, "Ham emergency centres", "Americas", 0x21 },
+        { 0, "CB 1 to 40", "", 0x3D }, { 4, "FRS, GMRS and its repeaters", "", 0x01 }, { 3, "Korea, analogue", "no longer in use", 0x08 }, { 1, "PMR446, digital", "digital only", 0x4C },
+    };
+    for (unsigned i = 0; i < sizeof nt / sizeof nt[0]; i++) {
+        unsigned hit = 0;
+        for (unsigned k = 0; k < wc_nsets; k++) {
+            char b[WC_NOTE];
+            if (strcmp(wc_title(WC_ADDR(k, 0)), nt[i].name) || wc_sets[k].areas != nt[i].areas) continue;
+            wc_note(nt[i].region, (uint8_t)k, b);
+            hit++;
+            CHECK(!strcmp(b, nt[i].note));
+        }
+        CHECK(hit == 1);
     }
     uint8_t p[WC_PAGE_MAX];
     struct chanui u;
@@ -1184,7 +1200,7 @@ static void t_page(void)
             chanui_text(&u, lab, line, &cur); CHECK(strlen(line) <= 40 && strstr(line, "RIGHT copy") && !strncmp(line, wc_place(u.cur), strlen(wc_place(u.cur))));
         }
         const unsigned np = chanui_legend(&u, part);
-        CHECK((np && !strcmp(part[0], "? one source")) == (marks != 0));
+        CHECK((np && !strcmp(part[0], "? 1 source")) == (marks != 0));
         if (marks) with++; else without++;
     }
     CHECK(with > 5 && without > 5);

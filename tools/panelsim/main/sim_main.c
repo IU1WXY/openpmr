@@ -268,7 +268,7 @@ extern uint32_t sim_utc_ms;
 extern int sim_wspr_tx;     /* scene.c: the beacon of wsprpan, wsprno, wsprtx and wsproff, 1 to 4 */
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
 #define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
-static const char* const UI_SCENES[] = { "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
+static const char* const UI_SCENES[] = { "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
                                            "rsopen", "rsrow", "rsask", "rsask2", "rsask3", "rsask4", "rsask5", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
                                            "rsleft", "rslong", "rsenc", "rslink", "rsrestore" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
@@ -1267,6 +1267,7 @@ static void chan_scene(const char* s)
     steps(100);
     Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND);
     steps(5);
+    chan_key(KEY_MENU);   /* world-list: My channels, the first line of the list of lists */
     if (!Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the list did not open\n", s); host_exit(2); }
     chan_quiet(s, 300, "the spectrum running");
     if (!strcmp(s, "chanlist")) return;
@@ -1294,9 +1295,52 @@ static void chan_scene(const char* s)
         return;
     }
     pmr171_ft8_mode = 0;
+    chan_key(KEY_LEFT);   /* the list of lists */
     chan_key(KEY_LEFT);
     if (Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: LEFT did not close the list\n", s); host_exit(2); }
     steps(300);
+}
+
+/* world-list: the list of lists for two regions and at its end, lists, channel mode on a built-in one, and the answers */
+int sim_wl_to(const char *title, const char *no);
+int sim_wl_fit(void), sim_wl_state(void);
+void sim_wl_full(void);
+const char *sim_wl_say(void);
+static void wl_scene(const char* s)
+{
+    static const struct { const char *scene, *title, *no, *say; int go; } sc[] = {   /* go: MENU presses; say: RIGHT's (wlmenu: MENU's) answer */
+        { "wlmarine", "Marine, Canada and US", "16", NULL, 1 }, { "wlunsure", "Sweden, Norway and Finland", "5", NULL, 1 },
+        { "wldata", "Ships far out, text and data", "5", NULL, 1 }, { "wllong", "FRS, GMRS and its repeaters", "16", NULL, 1 },
+        { "wlchan", "Marine, Canada and US", "16", NULL, 2 }, { "wllongch", "FRS, GMRS and its repeaters", "16", NULL, 2 },
+        { "wlmenu", "Marine, Canada and US", "16", "Built in: ▶ copies it to edit", 2 }, { "wlcopy", "Marine, Canada and US", "16", "Copied to CH035", 2 },
+        { "wlthere", "Marine, Canada and US", "16", "Already in My channels: CH035", 2 }, { "wlfull", "Marine, Canada and US", "16", "My channels is full", 2 },
+        { "wllistcopy", "Marine, Canada and US", "16", "Copied to CH035", 1 },
+    };
+    sim_chan_real();
+    if (!strcmp(s, "wlfull")) sim_wl_full();
+    pmr171_region = !strcmp(s, "wlpageeu") ? 1 : 4;   /* IARU region 1; Canada */
+    steps(100);
+    Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND);
+    steps(5);
+    if (!Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the lists did not open\n", s); host_exit(2); }
+    if (!strcmp(s, "wlpageend")) chan_key(KEY_DOWN);   /* round to the last */
+    if (!strcmp(s, "wlpage") && sim_wl_fit() != 0) host_exit(2);
+    if (!strncmp(s, "wlpage", 6)) { chan_quiet(s, 300, "the spectrum running"); return; }
+    for (unsigned i = 0; i < sizeof sc / sizeof sc[0]; i++) {
+        if (strcmp(s, sc[i].scene)) continue;
+        if (!sim_wl_to(sc[i].title, sc[i].no)) { fprintf(stderr, "%s: no such channel\n", s); host_exit(2); }
+        for (int k = 0; k < sc[i].go; k++) chan_key(KEY_MENU);
+        if (Pmr171ChanUi_ListUp() != (sc[i].go == 1)) { fprintf(stderr, "%s: state %d\n", s, sim_wl_state()); host_exit(2); }
+        steps(200);
+        if (!sc[i].say) return;
+        chan_key(!strcmp(s, "wlmenu") ? KEY_MENU : KEY_RIGHT);
+        if (!strcmp(s, "wlthere")) chan_key(KEY_RIGHT);
+        if (strcmp(sim_wl_say(), sc[i].say)) { fprintf(stderr, "%s: said \"%s\"\n", s, sim_wl_say()); host_exit(2); }
+        steps(300);   /* on the line until 4 s: a scope pass here is up to 2.5 s off */
+        return;
+    }
+    fprintf(stderr, "%s: no such scene\n", s);
+    host_exit(2);
 }
 
 /* chan-draw-2: a trip, a refused key-up and "TX is on" over each kind of page. al<page>0: the page alone; 1: the watt
@@ -1310,7 +1354,7 @@ static void al_open(const char* s, const char* page)
     if (!strcmp(page, "panel")) { Pmr171UiKeys_Event(false, KEY_MODE); steps(20);   /* the Modes list */ up = Pmr171UiKeys_Covers() && !Pmr171UiApps_Up(); }
     else if (!strcmp(page, "linked")) { pmr171_linked_view = 1; sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; steps(150); up = Pmr171UiApps_Linked(); }
     else if (!strcmp(page, "fu")) { uint8_t why = 0; steps(100); (void)Pmr171Update_Notice(&why); up = Pmr171UiApps_Up() && sim_fu_up(); }
-    else if (!strcmp(page, "list")) { sim_chan_real(); steps(100); Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); steps(5); up = Pmr171ChanUi_ListUp(); }
+    else if (!strcmp(page, "list")) { sim_chan_real(); steps(100); Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); steps(5); chan_key(KEY_MENU); up = Pmr171ChanUi_ListUp(); }
     else if (!strcmp(page, "ft8")) { pmr171_ft8_mode = 1; steps(100); up = Pmr171UiModes_Up(); }
     else
     {
@@ -1441,6 +1485,7 @@ static void al_scene(const char* s)
 static void ui_scene(const char* s)
 {
     if (!strncmp(s, "al", 2)) { al_scene(s); return; }
+    if (!strncmp(s, "wl", 2)) { wl_scene(s); return; }
     if (!strcmp(s, "chanlist") || !strncmp(s, "chandial", 8) || !strcmp(s, "chanclose")) { chan_scene(s); return; }   /* the others: channel mode, below */
     pmr171_linked_view = 1;   /* linked-off: the scenes as drawn with the linked view on (the setting's default is off now) */
     if (!strncmp(s, "model", 5)) { model_scene(s); return; }

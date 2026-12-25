@@ -358,7 +358,7 @@ static void act(enum chanui_act a)
     case CUI_A_SCAN_DOWN: sc_key = SCAN_KEY_DOWN; break;
     case CUI_A_SCAN_STOP: sc_key = SCAN_KEY_STOP; break;
     case CUI_A_REFUSED:   cui_note = "Not stored: the channel store refused it"; cui_dirty = 1; break;
-    case CUI_A_SAY:       cui_note = cui.say; cui_dirty = 1; say_ms = HAL_GetTick() | 1u; break;
+    case CUI_A_SAY:       cui_note = cui.say; cui_dirty = 1; say_ms = HAL_GetTick(); if (say_ms == 0u) say_ms = 1u; break;
     case CUI_A_DRAW:      cui_dirty = 1; break;
     default: break;
     }
@@ -596,7 +596,8 @@ static void draw_line(void)
 }
 void Pmr171ChanUi_AlertDraw(void) { if (list_up) draw_line(); }
 
-/* world-list: the list of lists. A list's channels at the right, before them what tells it from another, where it fits */
+#define LIST_NOTE 286   /* before a list's count; 8 px a character: a name of WC_LINE less its note ends before it */
+/* world-list: the list of lists. A list's channels at the right, before them what tells it from another */
 static void draw_lists(void)
 {
     uint8_t p[WC_PAGE_MAX];
@@ -617,26 +618,34 @@ static void draw_lists(void)
         if (w.head) { Pmr171Font_Print(4, y, w.name, Yellow, Black, P171_FONT_13); continue; }
         char num[6];
         snprintf(num, sizeof num, "%u", (unsigned)w.n);
-        const int x = Pmr171Font_Print(12, y, w.name, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(8, y, w.name, ink, bg, P171_FONT_13);
         Pmr171Font_PrintRight(LIST_W - 4, y, num, ink, bg, P171_FONT_13);
-        if (x + 8 + (int)Pmr171Font_Width(w.note, P171_FONT_13) <= LIST_W - 36) Pmr171Font_PrintRight(LIST_W - 36, y, w.note, sel ? Black : Grey, bg, P171_FONT_13);
+        if (w.note[0]) Pmr171Font_PrintRight(LIST_NOTE, y, w.note, sel ? Black : Grey, bg, P171_FONT_13);
     }
 }
 
+#define LIST_TW 86      /* the title's least width, MY CHANNELS */
 static void draw_channels(void)
 {
     uint16_t base;
     const uint16_t count = chanui_list_span(&cui, &base), top = chanui_list_top((uint16_t)(cui.cur - base), LIST_ROWS, count);
     const bool built = wc_is(cui.cur);
-    const int xt = Pmr171Font_Print(4, 2, built ? wc_title(cui.cur) : "MY CHANNELS", White, Black, P171_FONT_14);
+    const char *title = built ? wc_title(cui.cur) : "MY CHANNELS";
+    char tt[CHANUI_LINE + 1];
     const char *part[CHANUI_LEGENDS];
     char lg[48] = "";
-    for (unsigned n = chanui_legend(&cui, part); n; n--) {      /* the marks' meanings, the last left out while they don't fit */
+    int room = LIST_W - 8;
+    for (unsigned n = chanui_legend(&cui, part); n; n--) {      /* the marks' meanings, the last left out while the title has under LIST_TW */
         size_t len = 0;
-        for (unsigned i = 0; i < n; i++) len += (size_t)snprintf(lg + len, sizeof lg - len, "%s%s", i ? "  " : "", part[i]);
-        if (xt + 8 + (int)Pmr171Font_Width(lg, P171_FONT_13) <= LIST_W - 4) { Pmr171Font_PrintRight(LIST_W - 4, 3, lg, Grey, Black, P171_FONT_13); break; }
+        for (unsigned i = 0; i < n; i++) len += (size_t)snprintf(lg + len, sizeof lg - len, "%s%s", i ? " " : "", part[i]);
+        room = LIST_W - 16 - (int)Pmr171Font_Width(lg, P171_FONT_13);
+        if (room >= LIST_TW || n == 1u) break;
     }
-    const uint16_t xn = built ? 44 : 34;                        /* a plan's numbers: up to 5 characters */
+    snprintf(tt, sizeof tt, "%s", title);
+    for (size_t k = strlen(tt); (int)Pmr171Font_Width(tt, P171_FONT_14) > room && k > 3u; k--) snprintf(tt + k - 3u, 3, "..");   /* a long name: its end */
+    Pmr171Font_Print(4, 2, tt, White, Black, P171_FONT_14);
+    Pmr171Font_PrintRight(LIST_W - 4, 3, lg, Grey, Black, P171_FONT_13);
+    const uint16_t xn = built ? 42 : 34, xf = built ? 226 : 214, xm = built ? 232 : 222, xk = built ? 264 : 266;   /* a plan's numbers: up to 5 characters */
     for (uint16_t i = 0; i < LIST_ROWS; i++) {
         struct chanui_row w;
         const uint16_t idx = (uint16_t)(base + top + i);
@@ -647,11 +656,11 @@ static void draw_channels(void)
         const uint16_t bg = sel ? White : Black, ink = sel ? Black : w.used ? White : Grey;
         list_rect(0, y, LIST_W, LIST_RH, bg);
         Pmr171Font_PrintRight(xn, y, w.num, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(xn + 6u, y, w.name, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(xn + (built ? 4u : 6u), y, w.name, ink, bg, P171_FONT_13);
         if (!w.used) continue;
-        Pmr171Font_PrintRight(214, y, w.freq, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(222, y, w.mode, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(266, y, w.marks, sel ? Black : Yellow, bg, P171_FONT_13);
+        Pmr171Font_PrintRight(xf, y, w.freq, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(xm, y, w.mode, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(xk, y, w.marks, sel ? Black : Yellow, bg, P171_FONT_13);
     }
 }
 
