@@ -205,7 +205,7 @@ static void bad_read(int sig, siginfo_t *si, void *c)
 static void t_once_wrong(void)
 {
     fill(9); put();
-    uint8_t *const at[6] = { flash1, (uint8_t *)&rec()->state, (uint8_t *)&rec()->sum, flash1 + REC_AT + 32u + 10u * 64u + 45u,   /* the third line a piece reaches */
+    uint8_t *const at[6] = { flash1, (uint8_t *)&rec()->state, (uint8_t *)&rec()->sum, (uint8_t *)(rec() + 1) + 10u * 64u + 60u,   /* the third line a piece reaches */
                              flash1 + 3u * SECTOR + 77u, flash2 + LEN2 - 1u };
     for (unsigned i = 0; i < 12u; i++)
     {
