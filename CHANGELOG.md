@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 1.0-beta1-test.16 - 2026-12-25
 
 Changes since test.15. Where a line does not say it was tried on the radio, no radio test is recorded here.
 
