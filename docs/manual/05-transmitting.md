@@ -29,7 +29,7 @@ Region (Settings › Transmit) is not set, IARU 1, IARU 2, IARU 3, Canada or Uni
 
 Which region to pick: Canada and the United States have their own. IARU 1 is Europe, Africa, the Middle East, Turkey, Russia, Central Asia and Mongolia. IARU 2 is the rest of the Americas, with Greenland and Hawaii. IARU 3 is the rest of Asia, with Iran, Australia and the Pacific islands.
 
-60 m with Regional and Canada or the United States: the band from 5351.5 to 5366.5 kHz, and four channels. For voice on a channel, set USB and the dial to exactly 5330.5, 5346.5, 5371.5 or 5403.5 kHz. Data modes work in the band, with the dial from 5354.5 to 5363.5 kHz (FT8's 5357 is inside), and not on the channels. In the United States the limit from 5351.5 to 5366.5 kHz is 9.15 W ERP, and the radio doesn't hold its power to it. With Regional and any region, AM is refused on 60 m: it is wider than the 2.8 kHz (2.7 in the IARU band plans) a signal may have there. <!-- TX -->
+60 m with Regional and Canada or the United States: the band from 5351.5 to 5366.5 kHz, and four channels. For voice on a channel, set USB and the dial to exactly 5330.5, 5346.5, 5371.5 or 5403.5 kHz. Data modes work in the band, with the dial from 5354.5 to 5363.5 kHz (FT8's 5357 is inside), and not on the channels. In the United States the limit from 5351.5 to 5366.5 kHz is 9.15 W ERP, and the radio doesn't hold its power to it. AM is refused on 60 m there: it is wider than the 2.8 kHz a signal may have. <!-- TX -->
 
 The refusals read "TX off: outside the filters", "TX off: outside your TX range", "TX off: outside wide open" and "TX off: unknown TX range". The SWR trip and every other protection hold in all three choices. <!-- TX -->
 

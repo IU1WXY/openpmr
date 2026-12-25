@@ -123,13 +123,10 @@ const txp_span_t txp_mode_span[TXP_MODE_COUNT] = {
     { 5403500u, 5406500u, "60 m ch 5" }
 
 /* 60 m, the band and the channels alike: 2.8 kHz at most in the US and Canada (the
- * sources above), which AM with its two sidebands doesn't fit.  The ITU's own table
- * gives no width, but the IARU plans of regions 1, 2 and 3 all give 2700 Hz at most
- * from 5354 to 5366 kHz, and less at the ends.  FM fits no 60 m row. */
+ * sources above), which AM with its two sidebands doesn't fit.  FM fits no 60 m row. */
 #define R(r)  (1u << (r))
 const txp_narrow_t txp_narrow[] = {
     { 5330500u, 5406500u, R(TXP_REGION_CANADA) | R(TXP_REGION_US), R(TXP_MODE_AM) },
-    { 5351500u, 5366500u, R(TXP_REGION_ITU1) | R(TXP_REGION_ITU2) | R(TXP_REGION_ITU3), R(TXP_MODE_AM) },
 };
 const size_t txp_narrow_count = N(txp_narrow);
 
