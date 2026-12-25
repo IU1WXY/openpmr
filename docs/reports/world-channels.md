@@ -1,33 +1,45 @@
 # World channel lists (25 Dec 2026)
 
-Branch `world-channels`, from `docs-12a` (e9a40994d). The table is done; the app's part is not started (Next, below).
+Branch `world-channels`, from `docs-12a` (e9a40994d). The table by region and the app's page are done. Nothing was tried on a radio, and no image was built.
 
-## Done: the table
-- `tools/worldchan/lists.tsv` (one line a list: category, name, one-line description, regions, raster), `channels.tsv` (one line a channel), `sources.tsv`. `gen.py` checks them and makes `firmware/worldchan/wc_table.c` (in no image yet), `web/world-channels.js` and `docs/world-channels.md`. `make check` makes them again and fails on a difference.
-- 1,693 channels in 77 lists, six categories: CB radio, Walkie-talkies, Marine, Weather and time, Ham radio, Aviation. Two pairs with the same frequencies are one list each: Brazil 41 to 80 with Russia's grid D fives, and 60 m for the US and Canada.
-- A list is left out by a `#` in front of its line in `lists.tsv`.
-- The firmware table counts 16,425 bytes by its own sizes; no image was built with it.
-- Canada: 24A (157.200) and 2006 (160.900, AIS data) added. All 67 rows match the Coast Guard's 2026 table.
+## The table by region (de409bedb)
+- 62 lists in seven areas (North America, Everywhere, Europe, Asia, Australia and New Zealand, South and Central America, Africa), merged from the 77 by country as the owner's review page has them. 1,492 different channels; 1,601 rows, since some lists of one area share channels with another's.
+- What countries share is one row. The rest say whose they are in the new `place` column ("Canada only", "US only", "repeater"). A US marine number that differs is in the note ("1005 in the US").
+- `tools/worldchan/lists.tsv`: `areas` beside `regions` (the radio's Region values), `flag` (`digital` or `ended`: not ticked at first) and `grids` (a merged list can have several).
+- To drop a list, put `#` in front of its line. To drop it from one area, take that area out of its line.
+- `before.tsv` holds the 77 lists' channels, for the test that each is still there once. A channel dropped or corrected on purpose changes there too.
+- North America has 184 different channels in 10 lists; Everywhere has 144 in 12.
 
-## Checked against the source pages
-- Every source page was fetched again and searched for every row's frequencies. All rows of the world 40, marine Canada and international, FRS/GMRS, MURS, UHF CB, the 2 m and 70 cm calls and weather are printed there.
-- Two pages refused the fetch (HTTP 403): the US Coast Guard's channel list and WSPRnet. The 51 US marine rows match Wikipedia's table, and 50 of them 47 CFR 80.871 (channel 70 isn't in it). Of the 18 WSPR rows, 16 are in WSJT-X's list (every FT8 and FT4 row is too); 5.287 and 5.365 are not, so they are now marked not sure.
+## Different from the review page's script
+- SO-50's 74.4 Hz row is kept. The script joined rows by frequency only and lost it: the same pair as SO-50 with another tone.
+- Canada's 87B and 88B are data channels now (AIS): source 18, the page of Canada's channels, says so. The table before had them as voice.
+- Lists whose numbers were our own (ham, time, VOLMET, HF marine) are numbered again from 1 in each merged list.
+
+## For the radio (table only)
+- `wc_order` holds each area's lists by type, `wc_area_first` where each area starts, `wc_region_area` the area each Region value opens on (not set: Everywhere). A list has `areas` and `flag`; a run's text has the place as a third string.
+- The table counts 16,891 bytes by its own sizes (16,425 before).
+
+## The app (aff1ff1ff and after)
+- `web/world.js` (the logic) and `web/world-ui.js` (the page): the button Channels by region on the Channels page. It asks where the radio will be used, and the Region setting (16817) makes the first guess. By type shows every list with its areas.
+- Ticks for an area, a type, a list and a channel. Search by name or MHz; while it holds something, a tick covers the channels it shows.
+- At first an area's lists and Everywhere's are ticked, but not a list with a flag or with a channel no second source confirms. North America starts with 290 of the 330 different channels it shows ticked.
+- Adding goes through the page's confirm step into empty places only, from the lowest. A channel already on the radio, or ticked in two lists, goes in once. What doesn't fit is listed as left out. Data channels get the skip flag.
+- Just before writing, the page reads those places on the radio again. If one was filled meanwhile, nothing is written.
+- The page's write also sends edits already waiting in the table, as the repeater import does. The confirm step says so.
+
+## Tests (on the last commit of this branch)
+- `pytest tools/worldchan`: 48 pass. `make run-worldchan`: 15,013 checks, 0 failed. `make check-worldchan` passes.
+- `node --test web/test/world.test.js`: 17 pass. All web tests: 870 of 871 pass. The one that fails, the settings pages against the radio's table, failed before this work; `fix-427` mends it, and `batch-12a` didn't have it yet at e62376209.
+- Each rule broken once in a copy: 43 for the table, 36 for the app, all caught.
+- Pictures at 390 and 1280 px, from the demo: nothing goes past the edge.
+
+## Checked against the source pages (the table before the merge)
+- Every source page was fetched again and searched for every row's frequencies. Two refused (HTTP 403): the US Coast Guard's channel list and WSPRnet. The 51 US marine rows match Wikipedia's table, and 50 of them 47 CFR 80.871.
 - Given by their ends and step only, so checked that way: PMR446, Thailand, China, and most rows of the Polish and Russian lists.
-- Marked sure now, with a second page: Italy 43 MHz (24), PSK31 (10), APRS (5), 60 m Canada (4 of 5, from ISED's RBR-4). With the merged pairs, 329 rows are still marked, down from 410.
-- Looked for and not found: a second page for UK M and M2, LPD433, Taiwan, India, South Africa 29 MHz, Sweden 69 MHz, Norway hunting, EBC, VOLMET, 60 m in Ireland and Bahrain.
+- Looked for and not found: a second page for UK M and M2, LPD433, Taiwan, India, South Africa 29 MHz, Sweden 69 MHz, Norway hunting, EBC, VOLMET, 60 m in Ireland and Bahrain. 293 rows are marked as not confirmed.
 
-## Tests
-- `make run-worldchan`: 13,930 checks, every run expanded in C equals the lists. `pytest tools/worldchan`: 33 pass.
-- Each rule of `gen.py` and each field of the C table was broken once in a copy: 32 broken copies, all caught.
-- `make check` passes. Web tests: 853 of 854 pass; the one that fails (the settings pages against the radio's table) fails on e9a40994d too.
-
-## Choices
-- A plan with no numbers of its own (ham, time, VOLMET, HF marine) is numbered 1, 2, 3. APRS places and satellite notes are in a `note` column.
-- List names may be 35 characters: one line of the radio's screen beside the count.
-- 88 data channels carry a flag (70, DSC, AIS, ASM, NAVTEX, MSI, UHF CB 22 and 23, digital centres).
-
-## Next: the app (`world-app`)
-1. `web/index.html`: load `world-channels.js` before `app.js`; a picker in `#channels`, above `#ch-plan`. New `web/world-ui.js` in the manner of `repeaters-ui.js`, through `window.pmrChannels` (`work`, `info`, `showPlan`, `write`, `say`).
-2. Ticks for a category, a list or a channel; the free places beside the number the choice needs. The radio's region first inside a category: setting 16817, whose value is the bit number in `regions`. Rows with flag 2 say "not confirmed by a second source"; a list holding one is not ticked by default.
-3. Writing fills empty places only, asked first through `showPlan`, and says so when they run out. The second frequency goes to `tx_hz` (else the first), the tone to `tx_tone`. Suggested: data rows get the skip flag.
-4. Tests in `web/test/channels.test.js` or beside it: the picker, one, a list, a category, a full radio, a used place never written; each rule undone once. Then manual page 08, the changelog, and pictures at 390 and 1280 px.
+## Next
+1. Merge `origin/batch-12a` once `fix-427` is in it, then run the web tests again.
+2. The owner's choices of lists to leave out: one line each in `lists.tsv`, then `python3 -I tools/worldchan/gen.py`.
+3. The app's page against the radio itself: read, add one short list, read again.
+4. The radio's own screens (`world-read` and after, in the design).
