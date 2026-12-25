@@ -263,7 +263,7 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
         if (fl > set) set = fl;
     }
     /* watts-fix: the user's own table too: a channel's watts, or the VFO's back after one, held to the watt protection */
-    if (pmr171_pwr_built && !built && in.limit_dw != 0u && set > in.limit_dw) set = in.limit_dw;
+    if (!built && in.limit_dw != 0u && set > in.limit_dw) set = in.limit_dw;
     *set_out = set;
     float f = 0;
     /* pwr-hold-20: held to the model's hold (20 W) until a supply current reading exists */
