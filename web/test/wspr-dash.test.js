@@ -50,11 +50,16 @@ const press = async (w, id) => { await w.$(id).onclick(); await flush(); };
 
 test('the view: beside FT8 and JS8, shown only when the radio reports the bit, and an empty one says why', async () => {
   const v = N.view('digital/wspr');
-  assert.deepEqual([v.name, v.sections, N.parse('#digital/wspr')], ['WSPR beacon', ['wspr'], 'digital/wspr']);
+  assert.deepEqual([v.name, v.sections, N.parse('#digital/wspr')], ['WSPR', ['wspr'], 'digital/wspr']);
   assert.match(v.none, /older version, or a receive-only one/);
   assert.equal((await start({ ready: false })).$('wspr').hidden, false);
   assert.equal((await start({ ready: false, caps2: 0 })).$('wspr').hidden, true);
   assert.equal((await start({ ready: false, rxOnly: true })).$('wspr').hidden, true);
+});
+
+test('the demo radio finds the beacon\'s dials from the start: wspr.js loads before demo.js', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8'), at = f => html.indexOf('<script src="' + f + '"></script>');
+  assert.ok(at('oproto.js') >= 0 && at('oproto.js') < at('wspr.js') && at('wspr.js') < at('demo.js') && at('demo.js') < at('wspr-ui.js'));
 });
 
 test('the band puts the radio in WSPR mode on the dial; the station and the clock are the radio\'s', async () => {

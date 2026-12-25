@@ -17,7 +17,7 @@
     { id: 'digital', name: 'Digital', views: [
       { id: 'ft8', name: 'FT8 and FT4', sections: ['ft8'] },
       { id: 'js8', name: 'JS8', sections: ['js8'] },
-      { id: 'wspr', name: 'WSPR beacon', sections: ['wspr'],   // none: said in place of the general line when no section shows
+      { id: 'wspr', name: 'WSPR', sections: ['wspr'],   // none: said in place of the general line when no section shows
         none: 'This radio’s firmware can’t send WSPR beacons for the app: it is an older version, or a receive-only one.' },
       { id: 'keyboard', name: 'Text modes', sections: ['txt', 'kbd', 'nbems', 'olivia', 'dec'] },   // dash-text: one dashboard
       { id: 'pictures', name: 'Pictures', sections: ['pic', 'sstv', 'wefax'] }] },
