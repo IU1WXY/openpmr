@@ -405,6 +405,11 @@ static void test_review2(void)
                         real.sel = (txp_sel_t){ (uint8_t)e, l == 8u ? TXP_LPF_NONE : (uint8_t)l };
                         real.own_sel = txp_check_tx(&d, mid, TXP_MODE_CW, &real.sel, NULL) == TXP_OK;
                     }
+                if (!TXP_4M_TX && uk_bands[b].lo == UK_4M_LO_HZ)
+                {   /* band-4m: held until measured, so no selection lets the default range send there */
+                    CHECK(!real.own_sel && txp_check(&d, mid, TXP_MODE_CW) == TXP_REFUSED_HW_BOUND, "4m: held");
+                    continue;
+                }
                 CHECK(real.own_sel, "%s: a filter row's selection", uk_bands[b].name);
                 txp_settings_default(&real.pol);
                 txp_set_region(&real.pol, reg);

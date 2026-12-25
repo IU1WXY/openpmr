@@ -535,7 +535,8 @@ static void t_band_edges(void)
             const bool in_bound = txp_span_in(txp_hw_bound, txp_hw_bound_count, lo, hi);
             if (!in_bound) {   /* the filters don't cover it: refused in Regional and Filters alike */
                 outside_bound++;
-                CHECK(strncmp(pl->ranges[i].name, "1.25 m", 6) == 0);
+                /* band-4m: 4 m too while its row is held (TXP_4M_TX 0) */
+                CHECK(strncmp(pl->ranges[i].name, "1.25 m", 6) == 0 || (!TXP_4M_TX && r == TXP_REGION_ITU1 && lo == MH(70)));
             }
             const txp_result_t want = in_bound ? TXP_OK : TXP_REFUSED_HW_BOUND;
             for (int m = 0; m < TXP_MODE_COUNT; m++) {
@@ -560,7 +561,7 @@ static void t_band_edges(void)
             }
         }
     }
-    CHECK(outside_bound == 4);   /* 1.25 m in ITU 2 and Canada, and the US's two 1.25 m rows */
+    CHECK(outside_bound == 4 + !TXP_4M_TX);   /* 1.25 m in ITU 2 and Canada, and the US's two 1.25 m rows */
     CHECK(edges > 0);
 }
 
