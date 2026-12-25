@@ -1314,8 +1314,8 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
         }
     }
 
-    // voice-limiter: voice, USB sound, FreeDV and AM, once they have their final shape. Muted, nothing waits in it
-    if (limited && !tune && !external_mute)
+    // voice-limiter: voice, USB sound, FreeDV and AM, once they have their final shape. Muted, limited is false: nothing waits in it
+    if (limited && !tune)
     {
         const float32_t set = tx_voice_ceiling;
         const float32_t voice = set >= 0.1f && set <= TX_PEAK_MAX ? set : TX_CEILING_VOICE;     // NaN is not
