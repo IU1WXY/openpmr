@@ -2455,3 +2455,17 @@ run-note-redraw: build/test_note_redraw
 build/test_note_redraw: test/test_note_redraw.c test/glue_cut.awk $(NOTER_SRC) | build
 	awk -f test/glue_cut.awk -v re='^void Pmr171UiApps_Redraw[(]' $(NOTER_SRC) > build/note_redraw.c
 	$(CC) $(CFLAGS) -DREDRAW='"$(abspath build/note_redraw.c)"' test/test_note_redraw.c -o $@
+
+# worldchan: the world's channel lists, made by tools/worldchan/gen.py; not in any image yet; its own lines
+WCH = worldchan/wc_table.c
+test: run-worldchan
+check: check-worldchan
+.PHONY: run-worldchan check-worldchan
+run-worldchan: build/test_worldchan
+	./build/test_worldchan
+check-worldchan: | build
+	$(CC) $(CFLAGS) -Iworldchan -fsyntax-only $(WCH)
+	mkdir -p build/worldchan && python3 -I ../tools/worldchan/gen.py build/worldchan
+	cmp build/worldchan/wc_table.c $(WCH) && cmp build/worldchan/world-channels.js ../web/world-channels.js && cmp build/worldchan/world-channels.md ../docs/world-channels.md
+build/test_worldchan: $(WCH) worldchan/worldchan.h test/test_worldchan.c ../tools/worldchan/lists.tsv ../tools/worldchan/channels.tsv | build
+	$(CC) $(CFLAGS) -Iworldchan $(filter %.c,$^) -o $@

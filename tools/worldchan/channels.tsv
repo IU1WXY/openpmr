@@ -1,0 +1,1694 @@
+list	number	name	rx_hz	second_hz	mode	tone	note	data	source	sure
+cb-world-40-fcc-cept	1	CB 01	26965000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	2	CB 02	26975000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	3	CB 03	26985000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	4	CB 04	27005000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	5	CB 05	27015000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	6	CB 06	27025000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	7	CB 07	27035000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	8	CB 08	27055000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	9	CB 09	27065000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	10	CB 10	27075000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	11	CB 11	27085000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	12	CB 12	27105000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	13	CB 13	27115000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	14	CB 14	27125000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	15	CB 15	27135000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	16	CB 16	27155000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	17	CB 17	27165000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	18	CB 18	27175000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	19	CB 19	27185000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	20	CB 20	27205000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	21	CB 21	27215000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	22	CB 22	27225000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	23	CB 23	27255000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	24	CB 24	27235000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	25	CB 25	27245000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	26	CB 26	27265000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	27	CB 27	27275000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	28	CB 28	27285000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	29	CB 29	27295000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	30	CB 30	27305000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	31	CB 31	27315000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	32	CB 32	27325000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	33	CB 33	27335000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	34	CB 34	27345000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	35	CB 35	27355000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	36	CB 36	27365000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	37	CB 37	27375000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	38	CB 38	27385000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	39	CB 39	27395000		AM	-			1,2,3,4	yes
+cb-world-40-fcc-cept	40	CB 40	27405000		AM	-			1,2,3,4	yes
+cb-uk-40	1	CB UK 01	27601250		NFM	-			5,6	yes
+cb-uk-40	2	CB UK 02	27611250		NFM	-			5,6	yes
+cb-uk-40	3	CB UK 03	27621250		NFM	-			5,6	yes
+cb-uk-40	4	CB UK 04	27631250		NFM	-			5,6	yes
+cb-uk-40	5	CB UK 05	27641250		NFM	-			5,6	yes
+cb-uk-40	6	CB UK 06	27651250		NFM	-			5,6	yes
+cb-uk-40	7	CB UK 07	27661250		NFM	-			5,6	yes
+cb-uk-40	8	CB UK 08	27671250		NFM	-			5,6	yes
+cb-uk-40	9	CB UK 09	27681250		NFM	-			5,6	yes
+cb-uk-40	10	CB UK 10	27691250		NFM	-			5,6	yes
+cb-uk-40	11	CB UK 11	27701250		NFM	-			5,6	yes
+cb-uk-40	12	CB UK 12	27711250		NFM	-			5,6	yes
+cb-uk-40	13	CB UK 13	27721250		NFM	-			5,6	yes
+cb-uk-40	14	CB UK 14	27731250		NFM	-			5,6	yes
+cb-uk-40	15	CB UK 15	27741250		NFM	-			5,6	yes
+cb-uk-40	16	CB UK 16	27751250		NFM	-			5,6	yes
+cb-uk-40	17	CB UK 17	27761250		NFM	-			5,6	yes
+cb-uk-40	18	CB UK 18	27771250		NFM	-			5,6	yes
+cb-uk-40	19	CB UK 19	27781250		NFM	-			5,6	yes
+cb-uk-40	20	CB UK 20	27791250		NFM	-			5,6	yes
+cb-uk-40	21	CB UK 21	27801250		NFM	-			5,6	yes
+cb-uk-40	22	CB UK 22	27811250		NFM	-			5,6	yes
+cb-uk-40	23	CB UK 23	27821250		NFM	-			5,6	yes
+cb-uk-40	24	CB UK 24	27831250		NFM	-			5,6	yes
+cb-uk-40	25	CB UK 25	27841250		NFM	-			5,6	yes
+cb-uk-40	26	CB UK 26	27851250		NFM	-			5,6	yes
+cb-uk-40	27	CB UK 27	27861250		NFM	-			5,6	yes
+cb-uk-40	28	CB UK 28	27871250		NFM	-			5,6	yes
+cb-uk-40	29	CB UK 29	27881250		NFM	-			5,6	yes
+cb-uk-40	30	CB UK 30	27891250		NFM	-			5,6	yes
+cb-uk-40	31	CB UK 31	27901250		NFM	-			5,6	yes
+cb-uk-40	32	CB UK 32	27911250		NFM	-			5,6	yes
+cb-uk-40	33	CB UK 33	27921250		NFM	-			5,6	yes
+cb-uk-40	34	CB UK 34	27931250		NFM	-			5,6	yes
+cb-uk-40	35	CB UK 35	27941250		NFM	-			5,6	yes
+cb-uk-40	36	CB UK 36	27951250		NFM	-			5,6	yes
+cb-uk-40	37	CB UK 37	27961250		NFM	-			5,6	yes
+cb-uk-40	38	CB UK 38	27971250		NFM	-			5,6	yes
+cb-uk-40	39	CB UK 39	27981250		NFM	-			5,6	yes
+cb-uk-40	40	CB UK 40	27991250		NFM	-			5,6	yes
+cb-germany-czechia-41-80	41	CB DE 41	26565000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	42	CB DE 42	26575000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	43	CB DE 43	26585000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	44	CB DE 44	26595000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	45	CB DE 45	26605000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	46	CB DE 46	26615000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	47	CB DE 47	26625000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	48	CB DE 48	26635000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	49	CB DE 49	26645000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	50	CB DE 50	26655000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	51	CB DE 51	26665000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	52	CB DE 52	26675000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	53	CB DE 53	26685000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	54	CB DE 54	26695000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	55	CB DE 55	26705000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	56	CB DE 56	26715000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	57	CB DE 57	26725000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	58	CB DE 58	26735000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	59	CB DE 59	26745000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	60	CB DE 60	26755000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	61	CB DE 61	26765000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	62	CB DE 62	26775000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	63	CB DE 63	26785000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	64	CB DE 64	26795000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	65	CB DE 65	26805000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	66	CB DE 66	26815000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	67	CB DE 67	26825000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	68	CB DE 68	26835000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	69	CB DE 69	26845000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	70	CB DE 70	26855000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	71	CB DE 71	26865000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	72	CB DE 72	26875000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	73	CB DE 73	26885000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	74	CB DE 74	26895000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	75	CB DE 75	26905000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	76	CB DE 76	26915000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	77	CB DE 77	26925000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	78	CB DE 78	26935000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	79	CB DE 79	26945000		NFM	-			7,6	yes
+cb-germany-czechia-41-80	80	CB DE 80	26955000		NFM	-			7,6	yes
+cb-new-zealand-lower-40	1	CB NZ 01	26330000		AM	-			8	yes
+cb-new-zealand-lower-40	2	CB NZ 02	26340000		AM	-			8	yes
+cb-new-zealand-lower-40	3	CB NZ 03	26350000		AM	-			8	yes
+cb-new-zealand-lower-40	4	CB NZ 04	26370000		AM	-			8	yes
+cb-new-zealand-lower-40	5	CB NZ 05	26380000		AM	-			8	yes
+cb-new-zealand-lower-40	6	CB NZ 06	26390000		AM	-			8	yes
+cb-new-zealand-lower-40	7	CB NZ 07	26400000		AM	-			8	yes
+cb-new-zealand-lower-40	8	CB NZ 08	26420000		AM	-			8	yes
+cb-new-zealand-lower-40	9	CB NZ 09	26430000		AM	-			8	yes
+cb-new-zealand-lower-40	10	CB NZ 10	26440000		AM	-			8	yes
+cb-new-zealand-lower-40	11	CB NZ 11	26450000		AM	-			8	yes
+cb-new-zealand-lower-40	12	CB NZ 12	26470000		AM	-			8	yes
+cb-new-zealand-lower-40	13	CB NZ 13	26480000		AM	-			8	yes
+cb-new-zealand-lower-40	14	CB NZ 14	26490000		AM	-			8	yes
+cb-new-zealand-lower-40	15	CB NZ 15	26500000		AM	-			8	yes
+cb-new-zealand-lower-40	16	CB NZ 16	26520000		AM	-			8	yes
+cb-new-zealand-lower-40	17	CB NZ 17	26530000		AM	-			8	yes
+cb-new-zealand-lower-40	18	CB NZ 18	26540000		AM	-			8	yes
+cb-new-zealand-lower-40	19	CB NZ 19	26550000		AM	-			8	yes
+cb-new-zealand-lower-40	20	CB NZ 20	26570000		AM	-			8	yes
+cb-new-zealand-lower-40	21	CB NZ 21	26580000		AM	-			8	yes
+cb-new-zealand-lower-40	22	CB NZ 22	26590000		AM	-			8	yes
+cb-new-zealand-lower-40	23	CB NZ 23	26620000		AM	-			8	yes
+cb-new-zealand-lower-40	24	CB NZ 24	26600000		AM	-			8	yes
+cb-new-zealand-lower-40	25	CB NZ 25	26610000		AM	-			8	yes
+cb-new-zealand-lower-40	26	CB NZ 26	26630000		AM	-			8	yes
+cb-new-zealand-lower-40	27	CB NZ 27	26640000		AM	-			8	yes
+cb-new-zealand-lower-40	28	CB NZ 28	26650000		AM	-			8	yes
+cb-new-zealand-lower-40	29	CB NZ 29	26660000		AM	-			8	yes
+cb-new-zealand-lower-40	30	CB NZ 30	26670000		AM	-			8	yes
+cb-new-zealand-lower-40	31	CB NZ 31	26680000		AM	-			8	yes
+cb-new-zealand-lower-40	32	CB NZ 32	26690000		AM	-			8	yes
+cb-new-zealand-lower-40	33	CB NZ 33	26700000		AM	-			8	yes
+cb-new-zealand-lower-40	34	CB NZ 34	26710000		AM	-			8	yes
+cb-new-zealand-lower-40	35	CB NZ 35	26720000		AM	-			8	yes
+cb-new-zealand-lower-40	36	CB NZ 36	26730000		AM	-			8	yes
+cb-new-zealand-lower-40	37	CB NZ 37	26740000		AM	-			8	yes
+cb-new-zealand-lower-40	38	CB NZ 38	26750000		AM	-			8	yes
+cb-new-zealand-lower-40	39	CB NZ 39	26760000		AM	-			8	yes
+cb-new-zealand-lower-40	40	CB NZ 40	26770000		AM	-			8	yes
+cb-poland-russia-c-zeros	1	CB PL 01	26960000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	2	CB PL 02	26970000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	3	CB PL 03	26980000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	4	CB PL 04	27000000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	5	CB PL 05	27010000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	6	CB PL 06	27020000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	7	CB PL 07	27030000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	8	CB PL 08	27050000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	9	CB PL 09	27060000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	10	CB PL 10	27070000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	11	CB PL 11	27080000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	12	CB PL 12	27100000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	13	CB PL 13	27110000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	14	CB PL 14	27120000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	15	CB PL 15	27130000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	16	CB PL 16	27150000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	17	CB PL 17	27160000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	18	CB PL 18	27170000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	19	CB PL 19	27180000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	20	CB PL 20	27200000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	21	CB PL 21	27210000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	22	CB PL 22	27220000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	23	CB PL 23	27250000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	24	CB PL 24	27230000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	25	CB PL 25	27240000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	26	CB PL 26	27260000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	27	CB PL 27	27270000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	28	CB PL 28	27280000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	29	CB PL 29	27290000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	30	CB PL 30	27300000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	31	CB PL 31	27310000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	32	CB PL 32	27320000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	33	CB PL 33	27330000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	34	CB PL 34	27340000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	35	CB PL 35	27350000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	36	CB PL 36	27360000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	37	CB PL 37	27370000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	38	CB PL 38	27380000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	39	CB PL 39	27390000		AM	-			9,6	yes
+cb-poland-russia-c-zeros	40	CB PL 40	27400000		AM	-			9,6	yes
+cb-russia-b-fives	1	CB B01E	26515000		NFM	-			6	no
+cb-russia-b-fives	2	CB B02E	26525000		NFM	-			6	no
+cb-russia-b-fives	3	CB B03E	26535000		NFM	-			6	no
+cb-russia-b-fives	4	CB B04E	26555000		NFM	-			6	no
+cb-russia-b-fives	5	CB B05E	26565000		NFM	-			6	no
+cb-russia-b-fives	6	CB B06E	26575000		NFM	-			6	no
+cb-russia-b-fives	7	CB B07E	26585000		NFM	-			6	no
+cb-russia-b-fives	8	CB B08E	26605000		NFM	-			6	no
+cb-russia-b-fives	9	CB B09E	26615000		NFM	-			6	no
+cb-russia-b-fives	10	CB B10E	26625000		NFM	-			6	no
+cb-russia-b-fives	11	CB B11E	26635000		NFM	-			6	no
+cb-russia-b-fives	12	CB B12E	26655000		NFM	-			6	no
+cb-russia-b-fives	13	CB B13E	26665000		NFM	-			6	no
+cb-russia-b-fives	14	CB B14E	26675000		NFM	-			6	no
+cb-russia-b-fives	15	CB B15E	26685000		NFM	-			6	no
+cb-russia-b-fives	16	CB B16E	26705000		NFM	-			6	no
+cb-russia-b-fives	17	CB B17E	26715000		NFM	-			6	no
+cb-russia-b-fives	18	CB B18E	26725000		NFM	-			6	no
+cb-russia-b-fives	19	CB B19E	26735000		NFM	-			6	no
+cb-russia-b-fives	20	CB B20E	26755000		NFM	-			6	no
+cb-russia-b-fives	21	CB B21E	26765000		NFM	-			6	no
+cb-russia-b-fives	22	CB B22E	26775000		NFM	-			6	no
+cb-russia-b-fives	23	CB B23E	26805000		NFM	-			6	no
+cb-russia-b-fives	24	CB B24E	26785000		NFM	-			6	no
+cb-russia-b-fives	25	CB B25E	26795000		NFM	-			6	no
+cb-russia-b-fives	26	CB B26E	26815000		NFM	-			6	no
+cb-russia-b-fives	27	CB B27E	26825000		NFM	-			6	no
+cb-russia-b-fives	28	CB B28E	26835000		NFM	-			6	no
+cb-russia-b-fives	29	CB B29E	26845000		NFM	-			6	no
+cb-russia-b-fives	30	CB B30E	26855000		NFM	-			6	no
+cb-russia-b-fives	31	CB B31E	26865000		NFM	-			6	no
+cb-russia-b-fives	32	CB B32E	26875000		NFM	-			6	no
+cb-russia-b-fives	33	CB B33E	26885000		NFM	-			6	no
+cb-russia-b-fives	34	CB B34E	26895000		NFM	-			6	no
+cb-russia-b-fives	35	CB B35E	26905000		NFM	-			6	no
+cb-russia-b-fives	36	CB B36E	26915000		NFM	-			6	no
+cb-russia-b-fives	37	CB B37E	26925000		NFM	-			6	no
+cb-russia-b-fives	38	CB B38E	26935000		NFM	-			6	no
+cb-russia-b-fives	39	CB B39E	26945000		NFM	-			6	no
+cb-russia-b-fives	40	CB B40E	26955000		NFM	-			6	no
+cb-russia-b-zeros	1	CB B01R	26510000		NFM	-			6	no
+cb-russia-b-zeros	2	CB B02R	26520000		NFM	-			6	no
+cb-russia-b-zeros	3	CB B03R	26530000		NFM	-			6	no
+cb-russia-b-zeros	4	CB B04R	26550000		NFM	-			6	no
+cb-russia-b-zeros	5	CB B05R	26560000		NFM	-			6	no
+cb-russia-b-zeros	6	CB B06R	26570000		NFM	-			6	no
+cb-russia-b-zeros	7	CB B07R	26580000		NFM	-			6	no
+cb-russia-b-zeros	8	CB B08R	26600000		NFM	-			6	no
+cb-russia-b-zeros	9	CB B09R	26610000		NFM	-			6	no
+cb-russia-b-zeros	10	CB B10R	26620000		NFM	-			6	no
+cb-russia-b-zeros	11	CB B11R	26630000		NFM	-			6	no
+cb-russia-b-zeros	12	CB B12R	26650000		NFM	-			6	no
+cb-russia-b-zeros	13	CB B13R	26660000		NFM	-			6	no
+cb-russia-b-zeros	14	CB B14R	26670000		NFM	-			6	no
+cb-russia-b-zeros	15	CB B15R	26680000		NFM	-			6	no
+cb-russia-b-zeros	16	CB B16R	26700000		NFM	-			6	no
+cb-russia-b-zeros	17	CB B17R	26710000		NFM	-			6	no
+cb-russia-b-zeros	18	CB B18R	26720000		NFM	-			6	no
+cb-russia-b-zeros	19	CB B19R	26730000		NFM	-			6	no
+cb-russia-b-zeros	20	CB B20R	26750000		NFM	-			6	no
+cb-russia-b-zeros	21	CB B21R	26760000		NFM	-			6	no
+cb-russia-b-zeros	22	CB B22R	26770000		NFM	-			6	no
+cb-russia-b-zeros	23	CB B23R	26800000		NFM	-			6	no
+cb-russia-b-zeros	24	CB B24R	26780000		NFM	-			6	no
+cb-russia-b-zeros	25	CB B25R	26790000		NFM	-			6	no
+cb-russia-b-zeros	26	CB B26R	26810000		NFM	-			6	no
+cb-russia-b-zeros	27	CB B27R	26820000		NFM	-			6	no
+cb-russia-b-zeros	28	CB B28R	26830000		NFM	-			6	no
+cb-russia-b-zeros	29	CB B29R	26840000		NFM	-			6	no
+cb-russia-b-zeros	30	CB B30R	26850000		NFM	-			6	no
+cb-russia-b-zeros	31	CB B31R	26860000		NFM	-			6	no
+cb-russia-b-zeros	32	CB B32R	26870000		NFM	-			6	no
+cb-russia-b-zeros	33	CB B33R	26880000		NFM	-			6	no
+cb-russia-b-zeros	34	CB B34R	26890000		NFM	-			6	no
+cb-russia-b-zeros	35	CB B35R	26900000		NFM	-			6	no
+cb-russia-b-zeros	36	CB B36R	26910000		NFM	-			6	no
+cb-russia-b-zeros	37	CB B37R	26920000		NFM	-			6	no
+cb-russia-b-zeros	38	CB B38R	26930000		NFM	-			6	no
+cb-russia-b-zeros	39	CB B39R	26940000		NFM	-			6	no
+cb-russia-b-zeros	40	CB B40R	26950000		NFM	-			6	no
+cb-russia-d-zeros	1	CB D01R	27410000		NFM	-			6	no
+cb-russia-d-zeros	2	CB D02R	27420000		NFM	-			6	no
+cb-russia-d-zeros	3	CB D03R	27430000		NFM	-			6	no
+cb-russia-d-zeros	4	CB D04R	27450000		NFM	-			6	no
+cb-russia-d-zeros	5	CB D05R	27460000		NFM	-			6	no
+cb-russia-d-zeros	6	CB D06R	27470000		NFM	-			6	no
+cb-russia-d-zeros	7	CB D07R	27480000		NFM	-			6	no
+cb-russia-d-zeros	8	CB D08R	27500000		NFM	-			6	no
+cb-russia-d-zeros	9	CB D09R	27510000		NFM	-			6	no
+cb-russia-d-zeros	10	CB D10R	27520000		NFM	-			6	no
+cb-russia-d-zeros	11	CB D11R	27530000		NFM	-			6	no
+cb-russia-d-zeros	12	CB D12R	27550000		NFM	-			6	no
+cb-russia-d-zeros	13	CB D13R	27560000		NFM	-			6	no
+cb-russia-d-zeros	14	CB D14R	27570000		NFM	-			6	no
+cb-russia-d-zeros	15	CB D15R	27580000		NFM	-			6	no
+cb-russia-d-zeros	16	CB D16R	27600000		NFM	-			6	no
+cb-russia-d-zeros	17	CB D17R	27610000		NFM	-			6	no
+cb-russia-d-zeros	18	CB D18R	27620000		NFM	-			6	no
+cb-russia-d-zeros	19	CB D19R	27630000		NFM	-			6	no
+cb-russia-d-zeros	20	CB D20R	27650000		NFM	-			6	no
+cb-russia-d-zeros	21	CB D21R	27660000		NFM	-			6	no
+cb-russia-d-zeros	22	CB D22R	27670000		NFM	-			6	no
+cb-russia-d-zeros	23	CB D23R	27700000		NFM	-			6	no
+cb-russia-d-zeros	24	CB D24R	27680000		NFM	-			6	no
+cb-russia-d-zeros	25	CB D25R	27690000		NFM	-			6	no
+cb-russia-d-zeros	26	CB D26R	27710000		NFM	-			6	no
+cb-russia-d-zeros	27	CB D27R	27720000		NFM	-			6	no
+cb-russia-d-zeros	28	CB D28R	27730000		NFM	-			6	no
+cb-russia-d-zeros	29	CB D29R	27740000		NFM	-			6	no
+cb-russia-d-zeros	30	CB D30R	27750000		NFM	-			6	no
+cb-russia-d-zeros	31	CB D31R	27760000		NFM	-			6	no
+cb-russia-d-zeros	32	CB D32R	27770000		NFM	-			6	no
+cb-russia-d-zeros	33	CB D33R	27780000		NFM	-			6	no
+cb-russia-d-zeros	34	CB D34R	27790000		NFM	-			6	no
+cb-russia-d-zeros	35	CB D35R	27800000		NFM	-			6	no
+cb-russia-d-zeros	36	CB D36R	27810000		NFM	-			6	no
+cb-russia-d-zeros	37	CB D37R	27820000		NFM	-			6	no
+cb-russia-d-zeros	38	CB D38R	27830000		NFM	-			6	no
+cb-russia-d-zeros	39	CB D39R	27840000		NFM	-			6	no
+cb-russia-d-zeros	40	CB D40R	27850000		NFM	-			6	no
+cb-brazil-41-80	41	CB BR 41	27415000		AM	-			10,6	yes
+cb-brazil-41-80	42	CB BR 42	27425000		AM	-			10,6	yes
+cb-brazil-41-80	43	CB BR 43	27435000		AM	-			10,6	yes
+cb-brazil-41-80	44	CB BR 44	27455000		AM	-			10,6	yes
+cb-brazil-41-80	45	CB BR 45	27465000		AM	-			10,6	yes
+cb-brazil-41-80	46	CB BR 46	27475000		AM	-			10,6	yes
+cb-brazil-41-80	47	CB BR 47	27485000		AM	-			10,6	yes
+cb-brazil-41-80	48	CB BR 48	27505000		AM	-			10,6	yes
+cb-brazil-41-80	49	CB BR 49	27515000		AM	-			10,6	yes
+cb-brazil-41-80	50	CB BR 50	27525000		AM	-			10,6	yes
+cb-brazil-41-80	51	CB BR 51	27535000		AM	-			10,6	yes
+cb-brazil-41-80	52	CB BR 52	27555000		AM	-			10,6	yes
+cb-brazil-41-80	53	CB BR 53	27565000		AM	-			10,6	yes
+cb-brazil-41-80	54	CB BR 54	27575000		AM	-			10,6	yes
+cb-brazil-41-80	55	CB BR 55	27585000		AM	-			10,6	yes
+cb-brazil-41-80	56	CB BR 56	27605000		AM	-			10,6	yes
+cb-brazil-41-80	57	CB BR 57	27615000		AM	-			10,6	yes
+cb-brazil-41-80	58	CB BR 58	27625000		AM	-			10,6	yes
+cb-brazil-41-80	59	CB BR 59	27635000		AM	-			10,6	yes
+cb-brazil-41-80	60	CB BR 60	27655000		AM	-			10,6	yes
+cb-brazil-41-80	61	CB BR 61	27665000		AM	-			10,6	yes
+cb-brazil-41-80	62	CB BR 62	27675000		AM	-			10,6	yes
+cb-brazil-41-80	63	CB BR 63	27705000		AM	-			10,6	yes
+cb-brazil-41-80	64	CB BR 64	27685000		AM	-			10,6	yes
+cb-brazil-41-80	65	CB BR 65	27695000		AM	-			10,6	yes
+cb-brazil-41-80	66	CB BR 66	27715000		AM	-			10,6	yes
+cb-brazil-41-80	67	CB BR 67	27725000		AM	-			10,6	yes
+cb-brazil-41-80	68	CB BR 68	27735000		AM	-			10,6	yes
+cb-brazil-41-80	69	CB BR 69	27745000		AM	-			10,6	yes
+cb-brazil-41-80	70	CB BR 70	27755000		AM	-			10,6	yes
+cb-brazil-41-80	71	CB BR 71	27765000		AM	-			10,6	yes
+cb-brazil-41-80	72	CB BR 72	27775000		AM	-			10,6	yes
+cb-brazil-41-80	73	CB BR 73	27785000		AM	-			10,6	yes
+cb-brazil-41-80	74	CB BR 74	27795000		AM	-			10,6	yes
+cb-brazil-41-80	75	CB BR 75	27805000		AM	-			10,6	yes
+cb-brazil-41-80	76	CB BR 76	27815000		AM	-			10,6	yes
+cb-brazil-41-80	77	CB BR 77	27825000		AM	-			10,6	yes
+cb-brazil-41-80	78	CB BR 78	27835000		AM	-			10,6	yes
+cb-brazil-41-80	79	CB BR 79	27845000		AM	-			10,6	yes
+cb-brazil-41-80	80	CB BR 80	27855000		AM	-			10,6	yes
+cb-japan-8	1	CB JP 1	26968000		AM	-			11,6	yes
+cb-japan-8	2	CB JP 2	26976000		AM	-			11,6	yes
+cb-japan-8	3	CB JP 3	27040000		AM	-			11,6	yes
+cb-japan-8	4	CB JP 4	27080000		AM	-			11,6	yes
+cb-japan-8	5	CB JP 5	27088000		AM	-			11,6	yes
+cb-japan-8	6	CB JP 6	27112000		AM	-			11,6	yes
+cb-japan-8	7	CB JP 7	27120000		AM	-			11,6	yes
+cb-japan-8	8	CB JP 8	27144000		AM	-			11,6	yes
+cb-italy-26-34	26	CB IT 26	26875000		NFM	-			12,6	yes
+cb-italy-26-34	27	CB IT 27	26885000		NFM	-			12,6	yes
+cb-italy-26-34	28	CB IT 28	26895000		NFM	-			12,6	yes
+cb-italy-26-34	29	CB IT 29	26905000		NFM	-			12,6	yes
+cb-italy-26-34	30	CB IT 30	26915000		NFM	-			12,6	yes
+cb-italy-26-34	31	CB IT 31	26925000		NFM	-			12,6	yes
+cb-italy-26-34	32	CB IT 32	26935000		NFM	-			12,6	yes
+cb-italy-26-34	33	CB IT 33	26945000		NFM	-			12,6	yes
+cb-italy-26-34	34	CB IT 34	26955000		NFM	-			12,6	yes
+cb-south-africa-29-mhz	1	CB ZA 01	29710000		AM	-			13	no
+cb-south-africa-29-mhz	2	CB ZA 02	29722500		AM	-			13	no
+cb-south-africa-29-mhz	3	CB ZA 03	29735000		AM	-			13	no
+cb-south-africa-29-mhz	4	CB ZA 04	29747500		AM	-			13	no
+cb-south-africa-29-mhz	5	CB ZA 05	29760000		AM	-			13	no
+cb-south-africa-29-mhz	6	CB ZA 06	29772500		AM	-			13	no
+cb-south-africa-29-mhz	7	CB ZA 07	29785000		AM	-			13	no
+cb-south-africa-29-mhz	8	CB ZA 08	29797500		AM	-			13	no
+cb-south-africa-29-mhz	9	CB ZA 09	29810000		AM	-			13	no
+cb-south-africa-29-mhz	10	CB ZA 10	29822500		AM	-			13	no
+cb-south-africa-29-mhz	11	CB ZA 11	29835000		AM	-			13	no
+cb-south-africa-29-mhz	12	CB ZA 12	29847500		AM	-			13	no
+cb-south-africa-29-mhz	13	CB ZA 13	29860000		AM	-			13	no
+cb-south-africa-29-mhz	14	CB ZA 14	29872500		AM	-			13	no
+cb-south-africa-29-mhz	15	CB ZA 15	29885000		AM	-			13	no
+cb-south-africa-29-mhz	16	CB ZA 16	29897500		AM	-			13	no
+cb-south-africa-29-mhz	17	CB ZA 17	29910000		AM	-			13	no
+cb-south-africa-29-mhz	18	CB ZA 18	29922500		AM	-			13	no
+cb-south-africa-29-mhz	19	CB ZA 19	29935000		AM	-			13	no
+cb-south-africa-29-mhz	20	CB ZA 20	29947500		AM	-			13	no
+cb-south-africa-29-mhz	21	CB ZA 21	29960000		AM	-			13	no
+cb-south-africa-29-mhz	22	CB ZA 22	29972500		AM	-			13	no
+cb-south-africa-29-mhz	23	CB ZA 23	29985000		AM	-			13	no
+cb-italy-43-mhz	1	IT43 01	43300000		NFM	-			13,12	yes
+cb-italy-43-mhz	2	IT43 02	43312500		NFM	-			13,12	yes
+cb-italy-43-mhz	3	IT43 03	43325000		NFM	-			13,12	yes
+cb-italy-43-mhz	4	IT43 04	43337500		NFM	-			13,12	yes
+cb-italy-43-mhz	5	IT43 05	43350000		NFM	-			13,12	yes
+cb-italy-43-mhz	6	IT43 06	43362500		NFM	-			13,12	yes
+cb-italy-43-mhz	7	IT43 07	43375000		NFM	-			13,12	yes
+cb-italy-43-mhz	8	IT43 08	43387500		NFM	-			13,12	yes
+cb-italy-43-mhz	9	IT43 09	43400000		NFM	-			13,12	yes
+cb-italy-43-mhz	10	IT43 10	43412500		NFM	-			13,12	yes
+cb-italy-43-mhz	11	IT43 11	43425000		NFM	-			13,12	yes
+cb-italy-43-mhz	12	IT43 12	43437500		NFM	-			13,12	yes
+cb-italy-43-mhz	13	IT43 13	43450000		NFM	-			13,12	yes
+cb-italy-43-mhz	14	IT43 14	43462500		NFM	-			13,12	yes
+cb-italy-43-mhz	15	IT43 15	43475000		NFM	-			13,12	yes
+cb-italy-43-mhz	16	IT43 16	43487500		NFM	-			13,12	yes
+cb-italy-43-mhz	17	IT43 17	43500000		NFM	-			13,12	yes
+cb-italy-43-mhz	18	IT43 18	43512500		NFM	-			13,12	yes
+cb-italy-43-mhz	19	IT43 19	43525000		NFM	-			13,12	yes
+cb-italy-43-mhz	20	IT43 20	43537500		NFM	-			13,12	yes
+cb-italy-43-mhz	21	IT43 21	43550000		NFM	-			13,12	yes
+cb-italy-43-mhz	22	IT43 22	43562500		NFM	-			13,12	yes
+cb-italy-43-mhz	23	IT43 23	43575000		NFM	-			13,12	yes
+cb-italy-43-mhz	24	IT43 24	43587500		NFM	-			13,12	yes
+cb-thailand-78-mhz	1	TH78 01	78000000		NFM	-			14,13	yes
+cb-thailand-78-mhz	2	TH78 02	78012500		NFM	-			14,13	yes
+cb-thailand-78-mhz	3	TH78 03	78025000		NFM	-			14,13	yes
+cb-thailand-78-mhz	4	TH78 04	78037500		NFM	-			14,13	yes
+cb-thailand-78-mhz	5	TH78 05	78050000		NFM	-			14,13	yes
+cb-thailand-78-mhz	6	TH78 06	78062500		NFM	-			14,13	yes
+cb-thailand-78-mhz	7	TH78 07	78075000		NFM	-			14,13	yes
+cb-thailand-78-mhz	8	TH78 08	78087500		NFM	-			14,13	yes
+cb-thailand-78-mhz	9	TH78 09	78100000		NFM	-			14,13	yes
+cb-thailand-78-mhz	10	TH78 10	78112500		NFM	-			14,13	yes
+cb-thailand-78-mhz	11	TH78 11	78125000		NFM	-			14,13	yes
+cb-thailand-78-mhz	12	TH78 12	78137500		NFM	-			14,13	yes
+cb-thailand-78-mhz	13	TH78 13	78150000		NFM	-			14,13	yes
+cb-thailand-78-mhz	14	TH78 14	78162500		NFM	-			14,13	yes
+cb-thailand-78-mhz	15	TH78 15	78175000		NFM	-			14,13	yes
+cb-thailand-78-mhz	16	TH78 16	78187500		NFM	-			14,13	yes
+cb-thailand-78-mhz	17	TH78 17	78200000		NFM	-			14,13	yes
+cb-thailand-78-mhz	18	TH78 18	78212500		NFM	-			14,13	yes
+cb-thailand-78-mhz	19	TH78 19	78225000		NFM	-			14,13	yes
+cb-thailand-78-mhz	20	TH78 20	78237500		NFM	-			14,13	yes
+cb-thailand-78-mhz	21	TH78 21	78250000		NFM	-			14,13	yes
+cb-thailand-78-mhz	22	TH78 22	78262500		NFM	-			14,13	yes
+cb-thailand-78-mhz	23	TH78 23	78275000		NFM	-			14,13	yes
+cb-thailand-78-mhz	24	TH78 24	78287500		NFM	-			14,13	yes
+cb-thailand-78-mhz	25	TH78 25	78300000		NFM	-			14,13	yes
+cb-thailand-78-mhz	26	TH78 26	78312500		NFM	-			14,13	yes
+cb-thailand-78-mhz	27	TH78 27	78325000		NFM	-			14,13	yes
+cb-thailand-78-mhz	28	TH78 28	78337500		NFM	-			14,13	yes
+cb-thailand-78-mhz	29	TH78 29	78350000		NFM	-			14,13	yes
+cb-thailand-78-mhz	30	TH78 30	78362500		NFM	-			14,13	yes
+cb-thailand-78-mhz	31	TH78 31	78375000		NFM	-			14,13	yes
+cb-thailand-78-mhz	32	TH78 32	78387500		NFM	-			14,13	yes
+cb-thailand-78-mhz	33	TH78 33	78400000		NFM	-			14,13	yes
+cb-thailand-78-mhz	34	TH78 34	78412500		NFM	-			14,13	yes
+cb-thailand-78-mhz	35	TH78 35	78425000		NFM	-			14,13	yes
+cb-thailand-78-mhz	36	TH78 36	78437500		NFM	-			14,13	yes
+cb-thailand-78-mhz	37	TH78 37	78450000		NFM	-			14,13	yes
+cb-thailand-78-mhz	38	TH78 38	78462500		NFM	-			14,13	yes
+cb-thailand-78-mhz	39	TH78 39	78475000		NFM	-			14,13	yes
+cb-thailand-78-mhz	40	TH78 40	78487500		NFM	-			14,13	yes
+cb-thailand-78-mhz	41	TH78 41	78500000		NFM	-			14,13	yes
+cb-thailand-78-mhz	42	TH78 42	78512500		NFM	-			14,13	yes
+cb-thailand-78-mhz	43	TH78 43	78525000		NFM	-			14,13	yes
+cb-thailand-78-mhz	44	TH78 44	78537500		NFM	-			14,13	yes
+cb-thailand-78-mhz	45	TH78 45	78550000		NFM	-			14,13	yes
+cb-thailand-78-mhz	46	TH78 46	78562500		NFM	-			14,13	yes
+cb-thailand-78-mhz	47	TH78 47	78575000		NFM	-			14,13	yes
+cb-thailand-78-mhz	48	TH78 48	78587500		NFM	-			14,13	yes
+cb-thailand-78-mhz	49	TH78 49	78600000		NFM	-			14,13	yes
+cb-thailand-78-mhz	50	TH78 50	78612500		NFM	-			14,13	yes
+cb-thailand-78-mhz	51	TH78 51	78625000		NFM	-			14,13	yes
+cb-thailand-78-mhz	52	TH78 52	78637500		NFM	-			14,13	yes
+cb-thailand-78-mhz	53	TH78 53	78650000		NFM	-			14,13	yes
+cb-thailand-78-mhz	54	TH78 54	78662500		NFM	-			14,13	yes
+cb-thailand-78-mhz	55	TH78 55	78675000		NFM	-			14,13	yes
+cb-thailand-78-mhz	56	TH78 56	78687500		NFM	-			14,13	yes
+cb-thailand-78-mhz	57	TH78 57	78700000		NFM	-			14,13	yes
+cb-thailand-78-mhz	58	TH78 58	78712500		NFM	-			14,13	yes
+cb-thailand-78-mhz	59	TH78 59	78725000		NFM	-			14,13	yes
+cb-thailand-78-mhz	60	TH78 60	78737500		NFM	-			14,13	yes
+cb-thailand-78-mhz	61	TH78 61	78750000		NFM	-			14,13	yes
+cb-thailand-78-mhz	62	TH78 62	78762500		NFM	-			14,13	yes
+cb-thailand-78-mhz	63	TH78 63	78775000		NFM	-			14,13	yes
+cb-thailand-78-mhz	64	TH78 64	78787500		NFM	-			14,13	yes
+cb-thailand-78-mhz	65	TH78 65	78800000		NFM	-			14,13	yes
+cb-thailand-78-mhz	66	TH78 66	78812500		NFM	-			14,13	yes
+cb-thailand-78-mhz	67	TH78 67	78825000		NFM	-			14,13	yes
+cb-thailand-78-mhz	68	TH78 68	78837500		NFM	-			14,13	yes
+cb-thailand-78-mhz	69	TH78 69	78850000		NFM	-			14,13	yes
+cb-thailand-78-mhz	70	TH78 70	78862500		NFM	-			14,13	yes
+cb-thailand-78-mhz	71	TH78 71	78875000		NFM	-			14,13	yes
+cb-thailand-78-mhz	72	TH78 72	78887500		NFM	-			14,13	yes
+cb-thailand-78-mhz	73	TH78 73	78900000		NFM	-			14,13	yes
+cb-thailand-78-mhz	74	TH78 74	78912500		NFM	-			14,13	yes
+cb-thailand-78-mhz	75	TH78 75	78925000		NFM	-			14,13	yes
+cb-thailand-78-mhz	76	TH78 76	78937500		NFM	-			14,13	yes
+cb-thailand-78-mhz	77	TH78 77	78950000		NFM	-			14,13	yes
+cb-thailand-78-mhz	78	TH78 78	78962500		NFM	-			14,13	yes
+cb-thailand-78-mhz	79	TH78 79	78975000		NFM	-			14,13	yes
+cb-thailand-78-mhz	80	TH78 80	78987500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	1	TH245 001	245000000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	2	TH245 002	245012500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	3	TH245 003	245025000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	4	TH245 004	245037500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	5	TH245 005	245050000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	6	TH245 006	245062500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	7	TH245 007	245075000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	8	TH245 008	245087500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	9	TH245 009	245100000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	10	TH245 010	245112500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	11	TH245 011	245125000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	12	TH245 012	245137500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	13	TH245 013	245150000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	14	TH245 014	245162500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	15	TH245 015	245175000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	16	TH245 016	245187500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	17	TH245 017	245200000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	18	TH245 018	245212500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	19	TH245 019	245225000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	20	TH245 020	245237500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	21	TH245 021	245250000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	22	TH245 022	245262500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	23	TH245 023	245275000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	24	TH245 024	245287500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	25	TH245 025	245300000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	26	TH245 026	245312500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	27	TH245 027	245325000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	28	TH245 028	245337500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	29	TH245 029	245350000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	30	TH245 030	245362500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	31	TH245 031	245375000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	32	TH245 032	245387500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	33	TH245 033	245400000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	34	TH245 034	245412500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	35	TH245 035	245425000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	36	TH245 036	245437500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	37	TH245 037	245450000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	38	TH245 038	245462500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	39	TH245 039	245475000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	40	TH245 040	245487500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	41	TH245 041	245500000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	42	TH245 042	245512500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	43	TH245 043	245525000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	44	TH245 044	245537500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	45	TH245 045	245550000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	46	TH245 046	245562500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	47	TH245 047	245575000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	48	TH245 048	245587500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	49	TH245 049	245600000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	50	TH245 050	245612500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	51	TH245 051	245625000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	52	TH245 052	245637500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	53	TH245 053	245650000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	54	TH245 054	245662500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	55	TH245 055	245675000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	56	TH245 056	245687500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	57	TH245 057	245700000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	58	TH245 058	245712500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	59	TH245 059	245725000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	60	TH245 060	245737500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	61	TH245 061	245750000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	62	TH245 062	245762500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	63	TH245 063	245775000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	64	TH245 064	245787500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	65	TH245 065	245800000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	66	TH245 066	245812500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	67	TH245 067	245825000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	68	TH245 068	245837500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	69	TH245 069	245850000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	70	TH245 070	245862500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	71	TH245 071	245875000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	72	TH245 072	245887500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	73	TH245 073	245900000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	74	TH245 074	245912500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	75	TH245 075	245925000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	76	TH245 076	245937500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	77	TH245 077	245950000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	78	TH245 078	245962500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	79	TH245 079	245975000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	80	TH245 080	245987500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	81	TH245 081	246000000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	82	TH245 082	246012500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	83	TH245 083	246025000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	84	TH245 084	246037500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	85	TH245 085	246050000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	86	TH245 086	246062500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	87	TH245 087	246075000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	88	TH245 088	246087500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	89	TH245 089	246100000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	90	TH245 090	246112500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	91	TH245 091	246125000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	92	TH245 092	246137500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	93	TH245 093	246150000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	94	TH245 094	246162500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	95	TH245 095	246175000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	96	TH245 096	246187500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	97	TH245 097	246200000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	98	TH245 098	246212500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	99	TH245 099	246225000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	100	TH245 100	246237500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	101	TH245 101	246250000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	102	TH245 102	246262500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	103	TH245 103	246275000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	104	TH245 104	246287500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	105	TH245 105	246300000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	106	TH245 106	246312500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	107	TH245 107	246325000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	108	TH245 108	246337500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	109	TH245 109	246350000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	110	TH245 110	246362500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	111	TH245 111	246375000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	112	TH245 112	246387500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	113	TH245 113	246400000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	114	TH245 114	246412500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	115	TH245 115	246425000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	116	TH245 116	246437500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	117	TH245 117	246450000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	118	TH245 118	246462500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	119	TH245 119	246475000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	120	TH245 120	246487500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	121	TH245 121	246500000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	122	TH245 122	246512500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	123	TH245 123	246525000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	124	TH245 124	246537500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	125	TH245 125	246550000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	126	TH245 126	246562500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	127	TH245 127	246575000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	128	TH245 128	246587500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	129	TH245 129	246600000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	130	TH245 130	246612500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	131	TH245 131	246625000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	132	TH245 132	246637500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	133	TH245 133	246650000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	134	TH245 134	246662500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	135	TH245 135	246675000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	136	TH245 136	246687500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	137	TH245 137	246700000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	138	TH245 138	246712500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	139	TH245 139	246725000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	140	TH245 140	246737500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	141	TH245 141	246750000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	142	TH245 142	246762500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	143	TH245 143	246775000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	144	TH245 144	246787500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	145	TH245 145	246800000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	146	TH245 146	246812500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	147	TH245 147	246825000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	148	TH245 148	246837500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	149	TH245 149	246850000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	150	TH245 150	246862500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	151	TH245 151	246875000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	152	TH245 152	246887500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	153	TH245 153	246900000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	154	TH245 154	246912500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	155	TH245 155	246925000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	156	TH245 156	246937500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	157	TH245 157	246950000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	158	TH245 158	246962500		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	159	TH245 159	246975000		NFM	-			14,13	yes
+cb-thailand-245-mhz-1-80-bangladesh	160	TH245 160	246987500		NFM	-			14,13	yes
+frs-gmrs-us-canada-1-22	1	FRS 01	462562500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	2	FRS 02	462587500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	3	FRS 03	462612500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	4	FRS 04	462637500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	5	FRS 05	462662500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	6	FRS 06	462687500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	7	FRS 07	462712500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	8	FRS 08	467562500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	9	FRS 09	467587500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	10	FRS 10	467612500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	11	FRS 11	467637500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	12	FRS 12	467662500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	13	FRS 13	467687500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	14	FRS 14	467712500		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	15	FRS 15	462550000		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	16	FRS 16	462575000		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	17	FRS 17	462600000		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	18	FRS 18	462625000		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	19	FRS 19	462650000		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	20	FRS 20	462675000		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	21	FRS 21	462700000		NFM	-			22,23,24	yes
+frs-gmrs-us-canada-1-22	22	FRS 22	462725000		NFM	-			22,23,24	yes
+frs-gmrs-us-gmrs-repeaters	15R	GMRS 15R	462550000	467550000	FM	-			23	yes
+frs-gmrs-us-gmrs-repeaters	16R	GMRS 16R	462575000	467575000	FM	-			23	yes
+frs-gmrs-us-gmrs-repeaters	17R	GMRS 17R	462600000	467600000	FM	-			23	yes
+frs-gmrs-us-gmrs-repeaters	18R	GMRS 18R	462625000	467625000	FM	-			23	yes
+frs-gmrs-us-gmrs-repeaters	19R	GMRS 19R	462650000	467650000	FM	-			23	yes
+frs-gmrs-us-gmrs-repeaters	20R	GMRS 20R	462675000	467675000	FM	-			23	yes
+frs-gmrs-us-gmrs-repeaters	21R	GMRS 21R	462700000	467700000	FM	-			23	yes
+frs-gmrs-us-gmrs-repeaters	22R	GMRS 22R	462725000	467725000	FM	-			23	yes
+murs-us	1	MURS 1	151820000		NFM	-			25	yes
+murs-us	2	MURS 2	151880000		NFM	-			25	yes
+murs-us	3	MURS 3	151940000		NFM	-			25	yes
+murs-us	4	MURS 4	154570000		FM	-			25	yes
+murs-us	5	MURS 5	154600000		FM	-			25	yes
+pmr446-europe-and-others-analogue	1	PMR 01	446006250		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	2	PMR 02	446018750		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	3	PMR 03	446031250		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	4	PMR 04	446043750		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	5	PMR 05	446056250		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	6	PMR 06	446068750		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	7	PMR 07	446081250		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	8	PMR 08	446093750		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	9	PMR 09	446106250		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	10	PMR 10	446118750		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	11	PMR 11	446131250		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	12	PMR 12	446143750		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	13	PMR 13	446156250		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	14	PMR 14	446168750		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	15	PMR 15	446181250		NFM	-			21,13	yes
+pmr446-europe-and-others-analogue	16	PMR 16	446193750		NFM	-			21,13	yes
+pmr446-europe-and-others-dpmr-centres	1	dPMR 01	446003125		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	2	dPMR 02	446009375		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	3	dPMR 03	446015625		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	4	dPMR 04	446021875		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	5	dPMR 05	446028125		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	6	dPMR 06	446034375		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	7	dPMR 07	446040625		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	8	dPMR 08	446046875		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	9	dPMR 09	446053125		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	10	dPMR 10	446059375		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	11	dPMR 11	446065625		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	12	dPMR 12	446071875		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	13	dPMR 13	446078125		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	14	dPMR 14	446084375		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	15	dPMR 15	446090625		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	16	dPMR 16	446096875		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	17	dPMR 17	446103125		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	18	dPMR 18	446109375		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	19	dPMR 19	446115625		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	20	dPMR 20	446121875		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	21	dPMR 21	446128125		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	22	dPMR 22	446134375		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	23	dPMR 23	446140625		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	24	dPMR 24	446146875		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	25	dPMR 25	446153125		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	26	dPMR 26	446159375		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	27	dPMR 27	446165625		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	28	dPMR 28	446171875		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	29	dPMR 29	446178125		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	30	dPMR 30	446184375		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	31	dPMR 31	446190625		NFM	-		yes	21,13	yes
+pmr446-europe-and-others-dpmr-centres	32	dPMR 32	446196875		NFM	-		yes	21,13	yes
+uhf-cb-australia-new-zealand-80	1	UHF 01	476425000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	2	UHF 02	476450000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	3	UHF 03	476475000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	4	UHF 04	476500000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	5	UHF 05 EMERG	476525000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	6	UHF 06	476550000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	7	UHF 07	476575000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	8	UHF 08	476600000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	9	UHF 09	476625000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	10	UHF 10	476650000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	11	UHF 11 CALL	476675000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	12	UHF 12	476700000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	13	UHF 13	476725000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	14	UHF 14	476750000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	15	UHF 15	476775000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	16	UHF 16	476800000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	17	UHF 17	476825000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	18	UHF 18	476850000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	19	UHF 19	476875000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	20	UHF 20	476900000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	21	UHF 21	476925000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	22	UHF 22 DATA	476950000		NFM	-		yes	4,8,15	yes
+uhf-cb-australia-new-zealand-80	23	UHF 23 DATA	476975000		NFM	-		yes	4,8,15	yes
+uhf-cb-australia-new-zealand-80	24	UHF 24	477000000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	25	UHF 25	477025000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	26	UHF 26	477050000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	27	UHF 27	477075000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	28	UHF 28	477100000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	29	UHF 29	477125000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	30	UHF 30	477150000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	31	UHF 31	477175000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	32	UHF 32	477200000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	33	UHF 33	477225000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	34	UHF 34	477250000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	35	UHF 35 EMERG	477275000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	36	UHF 36	477300000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	37	UHF 37	477325000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	38	UHF 38	477350000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	39	UHF 39	477375000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	40	UHF 40 ROAD	477400000		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	41	UHF 41	476437500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	42	UHF 42	476462500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	43	UHF 43	476487500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	44	UHF 44	476512500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	45	UHF 45	476537500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	46	UHF 46	476562500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	47	UHF 47	476587500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	48	UHF 48	476612500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	49	UHF 49	476637500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	50	UHF 50	476662500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	51	UHF 51	476687500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	52	UHF 52	476712500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	53	UHF 53	476737500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	54	UHF 54	476762500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	55	UHF 55	476787500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	56	UHF 56	476812500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	57	UHF 57	476837500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	58	UHF 58	476862500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	59	UHF 59	476887500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	60	UHF 60	476912500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	64	UHF 64	477012500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	65	UHF 65	477037500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	66	UHF 66	477062500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	67	UHF 67	477087500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	68	UHF 68	477112500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	69	UHF 69	477137500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	70	UHF 70	477162500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	71	UHF 71	477187500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	72	UHF 72	477212500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	73	UHF 73	477237500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	74	UHF 74	477262500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	75	UHF 75	477287500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	76	UHF 76	477312500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	77	UHF 77	477337500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	78	UHF 78	477362500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	79	UHF 79	477387500		NFM	-			4,8,15	yes
+uhf-cb-australia-new-zealand-80	80	UHF 80	477412500		NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	1R	UHF 01 RPT	476425000	477175000	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	2R	UHF 02 RPT	476450000	477200000	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	3R	UHF 03 RPT	476475000	477225000	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	4R	UHF 04 RPT	476500000	477250000	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	5R	UHF 05 RPT	476525000	477275000	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	6R	UHF 06 RPT	476550000	477300000	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	7R	UHF 07 RPT	476575000	477325000	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	8R	UHF 08 RPT	476600000	477350000	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	41R	UHF 41 RPT	476437500	477187500	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	42R	UHF 42 RPT	476462500	477212500	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	43R	UHF 43 RPT	476487500	477237500	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	44R	UHF 44 RPT	476512500	477262500	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	45R	UHF 45 RPT	476537500	477287500	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	46R	UHF 46 RPT	476562500	477312500	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	47R	UHF 47 RPT	476587500	477337500	NFM	-			4,8,15	yes
+uhf-cb-australia-nz-repeaters	48R	UHF 48 RPT	476612500	477362500	NFM	-			4,8,15	yes
+lpd433-europe	1	LPD 01	433075000		NFM	-			26	no
+lpd433-europe	2	LPD 02	433100000		NFM	-			26	no
+lpd433-europe	3	LPD 03	433125000		NFM	-			26	no
+lpd433-europe	4	LPD 04	433150000		NFM	-			26	no
+lpd433-europe	5	LPD 05	433175000		NFM	-			26	no
+lpd433-europe	6	LPD 06	433200000		NFM	-			26	no
+lpd433-europe	7	LPD 07	433225000		NFM	-			26	no
+lpd433-europe	8	LPD 08	433250000		NFM	-			26	no
+lpd433-europe	9	LPD 09	433275000		NFM	-			26	no
+lpd433-europe	10	LPD 10	433300000		NFM	-			26	no
+lpd433-europe	11	LPD 11	433325000		NFM	-			26	no
+lpd433-europe	12	LPD 12	433350000		NFM	-			26	no
+lpd433-europe	13	LPD 13	433375000		NFM	-			26	no
+lpd433-europe	14	LPD 14	433400000		NFM	-			26	no
+lpd433-europe	15	LPD 15	433425000		NFM	-			26	no
+lpd433-europe	16	LPD 16	433450000		NFM	-			26	no
+lpd433-europe	17	LPD 17	433475000		NFM	-			26	no
+lpd433-europe	18	LPD 18	433500000		NFM	-			26	no
+lpd433-europe	19	LPD 19	433525000		NFM	-			26	no
+lpd433-europe	20	LPD 20	433550000		NFM	-			26	no
+lpd433-europe	21	LPD 21	433575000		NFM	-			26	no
+lpd433-europe	22	LPD 22	433600000		NFM	-			26	no
+lpd433-europe	23	LPD 23	433625000		NFM	-			26	no
+lpd433-europe	24	LPD 24	433650000		NFM	-			26	no
+lpd433-europe	25	LPD 25	433675000		NFM	-			26	no
+lpd433-europe	26	LPD 26	433700000		NFM	-			26	no
+lpd433-europe	27	LPD 27	433725000		NFM	-			26	no
+lpd433-europe	28	LPD 28	433750000		NFM	-			26	no
+lpd433-europe	29	LPD 29	433775000		NFM	-			26	no
+lpd433-europe	30	LPD 30	433800000		NFM	-			26	no
+lpd433-europe	31	LPD 31	433825000		NFM	-			26	no
+lpd433-europe	32	LPD 32	433850000		NFM	-			26	no
+lpd433-europe	33	LPD 33	433875000		NFM	-			26	no
+lpd433-europe	34	LPD 34	433900000		NFM	-			26	no
+lpd433-europe	35	LPD 35	433925000		NFM	-			26	no
+lpd433-europe	36	LPD 36	433950000		NFM	-			26	no
+lpd433-europe	37	LPD 37	433975000		NFM	-			26	no
+lpd433-europe	38	LPD 38	434000000		NFM	-			26	no
+lpd433-europe	39	LPD 39	434025000		NFM	-			26	no
+lpd433-europe	40	LPD 40	434050000		NFM	-			26	no
+lpd433-europe	41	LPD 41	434075000		NFM	-			26	no
+lpd433-europe	42	LPD 42	434100000		NFM	-			26	no
+lpd433-europe	43	LPD 43	434125000		NFM	-			26	no
+lpd433-europe	44	LPD 44	434150000		NFM	-			26	no
+lpd433-europe	45	LPD 45	434175000		NFM	-			26	no
+lpd433-europe	46	LPD 46	434200000		NFM	-			26	no
+lpd433-europe	47	LPD 47	434225000		NFM	-			26	no
+lpd433-europe	48	LPD 48	434250000		NFM	-			26	no
+lpd433-europe	49	LPD 49	434275000		NFM	-			26	no
+lpd433-europe	50	LPD 50	434300000		NFM	-			26	no
+lpd433-europe	51	LPD 51	434325000		NFM	-			26	no
+lpd433-europe	52	LPD 52	434350000		NFM	-			26	no
+lpd433-europe	53	LPD 53	434375000		NFM	-			26	no
+lpd433-europe	54	LPD 54	434400000		NFM	-			26	no
+lpd433-europe	55	LPD 55	434425000		NFM	-			26	no
+lpd433-europe	56	LPD 56	434450000		NFM	-			26	no
+lpd433-europe	57	LPD 57	434475000		NFM	-			26	no
+lpd433-europe	58	LPD 58	434500000		NFM	-			26	no
+lpd433-europe	59	LPD 59	434525000		NFM	-			26	no
+lpd433-europe	60	LPD 60	434550000		NFM	-			26	no
+lpd433-europe	61	LPD 61	434575000		NFM	-			26	no
+lpd433-europe	62	LPD 62	434600000		NFM	-			26	no
+lpd433-europe	63	LPD 63	434625000		NFM	-			26	no
+lpd433-europe	64	LPD 64	434650000		NFM	-			26	no
+lpd433-europe	65	LPD 65	434675000		NFM	-			26	no
+lpd433-europe	66	LPD 66	434700000		NFM	-			26	no
+lpd433-europe	67	LPD 67	434725000		NFM	-			26	no
+lpd433-europe	68	LPD 68	434750000		NFM	-			26	no
+lpd433-europe	69	LPD 69	434775000		NFM	-			26	no
+licence-free-vhf-uhf-germany-freenet	1	FREENET 01	149025000		NFM	-			27,13	yes
+licence-free-vhf-uhf-germany-freenet	2	FREENET 02	149037500		NFM	-			27,13	yes
+licence-free-vhf-uhf-germany-freenet	3	FREENET 03	149050000		NFM	-			27,13	yes
+licence-free-vhf-uhf-germany-freenet	4	FREENET 04	149087500		NFM	-			27,13	yes
+licence-free-vhf-uhf-germany-freenet	5	FREENET 05	149100000		NFM	-			27,13	yes
+licence-free-vhf-uhf-germany-freenet	6	FREENET 06	149112500		NFM	-			27,13	yes
+licence-free-vhf-uhf-sweden-155-mhz	1	SE 155.400	155400000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-155-mhz	2	SE 155.425	155425000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-155-mhz	3	SE 155.450	155450000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-155-mhz	4	SE 155.475	155475000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-155-mhz	5	SE 155.500	155500000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-155-mhz	6	SE 155.525	155525000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-155-mhz	7	SE 156.000	156000000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	1	SE 30.930	30930000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	2	SE 30.940	30940000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	3	SE 30.950	30950000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	4	SE 30.960	30960000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	5	SE 30.970	30970000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	6	SE 31.030	31030000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	7	SE 31.040	31040000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	8	SE 31.050	31050000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	9	SE 31.060	31060000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	10	SE 31.070	31070000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	11	SE 31.080	31080000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	12	SE 31.090	31090000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	13	SE 31.100	31100000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	14	SE 31.110	31110000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	15	SE 31.120	31120000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	16	SE 31.130	31130000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	17	SE 31.140	31140000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	18	SE 31.150	31150000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	19	SE 31.160	31160000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	20	SE 31.170	31170000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	21	SE 31.180	31180000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	22	SE 31.190	31190000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	23	SE 31.200	31200000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	24	SE 31.210	31210000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	25	SE 31.220	31220000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	26	SE 31.230	31230000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	27	SE 31.240	31240000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	28	SE 31.250	31250000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	29	SE 31.260	31260000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	30	SE 31.270	31270000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	31	SE 31.280	31280000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	32	SE 31.290	31290000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	33	SE 31.300	31300000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	34	SE 31.310	31310000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	35	SE 31.320	31320000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	36	SE 31.330	31330000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	37	SE 31.340	31340000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	38	SE 31.350	31350000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	39	SE 31.360	31360000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-31-mhz	40	SE 31.370	31370000		NFM	-			28,13	yes
+licence-free-vhf-uhf-sweden-69-mhz-25-w	1	SE69 A1	69012500		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-25-w	2	SE69 A2	69037500		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-25-w	3	SE69 A3	69062500		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-25-w	4	SE69 A4	69087500		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-25-w	5	SE69 A5	69112500		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-25-w	6	SE69 A6	69137500		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-25-w	7	SE69 A7	69162500		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-25-w	8	SE69 A8	69187500		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-5-w	1	SE69 B01	69606250		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-5-w	2	SE69 B02	69618750		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-5-w	3	SE69 B03	69631250		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-5-w	4	SE69 B04	69643750		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-5-w	5	SE69 B05	69656250		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-5-w	6	SE69 B06	69668750		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-5-w	7	SE69 B07	69681250		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-5-w	8	SE69 B08	69693750		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-5-w	9	SE69 B09	69706250		NFM	-			28	no
+licence-free-vhf-uhf-sweden-69-mhz-5-w	10	SE69 B10	69718750		NFM	-			28	no
+licence-free-vhf-uhf-kdr444-sweden-norway-6-of-8	1	KDR 01	444600000		NFM	-			29,28,30	yes
+licence-free-vhf-uhf-kdr444-sweden-norway-6-of-8	2	KDR 02	444650000		NFM	-			29,28,30	yes
+licence-free-vhf-uhf-kdr444-sweden-norway-6-of-8	3	KDR 03	444800000		NFM	-			29,28,30	yes
+licence-free-vhf-uhf-kdr444-sweden-norway-6-of-8	4	KDR 04	444825000		NFM	-			29,28,30	yes
+licence-free-vhf-uhf-kdr444-sweden-norway-6-of-8	5	KDR 05	444850000		NFM	-			29,28,30	yes
+licence-free-vhf-uhf-kdr444-sweden-norway-6-of-8	6	KDR 06	444875000		NFM	-			29,28,30	yes
+licence-free-vhf-uhf-kdr444-sweden-norway-6-of-8	7	KDR 07	444925000		NFM	-			29,28,30	yes
+licence-free-vhf-uhf-kdr444-sweden-norway-6-of-8	8	KDR 08	444975000		NFM	-			29,28,30	yes
+licence-free-vhf-uhf-norway-hunting	1	NO JAKT 01	143900000		NFM	-			13	no
+licence-free-vhf-uhf-norway-hunting	2	NO JAKT 02	139400000		NFM	-			13	no
+licence-free-vhf-uhf-norway-hunting	3	NO JAKT 03	143350000		NFM	-			13	no
+licence-free-vhf-uhf-norway-hunting	4	NO JAKT 04	138850000		NFM	-			13	no
+licence-free-vhf-uhf-norway-hunting	5	NO JAKT 05	143250000		NFM	-			13	no
+licence-free-vhf-uhf-norway-hunting	6	NO JAKT 06	138750000		NFM	-			13	no
+licence-free-vhf-uhf-finland-rha68	1	RHA68 01	68100000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	2	RHA68 02	68300000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	3	RHA68 03	68425000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	4	RHA68 04	68525000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	5	RHA68 05	68050000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	6	RHA68 06	68575000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	7	RHA68 07	68175000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	8	RHA68 08	67500000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	9	RHA68 09	71375000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	10	RHA68 10	71425000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	11	RHA68 11	71475000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	12	RHA68 12	71625000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	13	RHA68 13	70200000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	14	RHA68 14	71025000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	15	RHA68 15	71050000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	16	RHA68 16	71100000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	17	RHA68 17	68225000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	18	RHA68 18	68375000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	19	RHA68 19	71175000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	20	RHA68 20	71750000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	21	RHA68 21	71900000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	22	RHA68 22	71350000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	23	RHA68 23	71550000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	24	RHA68 24	71575000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	25	RHA68 25	71600000		NFM	-			13,31	yes
+licence-free-vhf-uhf-finland-rha68	26	RHA68 26	72325000		NFM	-			13,31	yes
+licence-free-vhf-uhf-japan-slpr-simplex	1	JP LP 01	422050000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	2	JP LP 02	422062500		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	3	JP LP 03	422075000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	4	JP LP 04	422087500		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	5	JP LP 05	422100000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	6	JP LP 06	422112500		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	7	JP LP 07	422125000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	8	JP LP 08	422137500		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	9	JP LP 09	422150000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	10	JP LP 10	422162500		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	11	JP LP 11	422175000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	12	JP LP 12	422200000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	13	JP LP 13	422212500		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	14	JP LP 14	422225000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	15	JP LP 15	422237500		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	16	JP LP 16	422250000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	17	JP LP 17	422262500		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	18	JP LP 18	422275000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	19	JP LP 19	422287500		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-simplex	20	JP LP 20	422300000		NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	1R	JP LP 01R	421575000	440025000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	2R	JP LP 02R	421587500	440037500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	3R	JP LP 03R	421600000	440050000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	4R	JP LP 04R	421612500	440062500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	5R	JP LP 05R	421625000	440075000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	6R	JP LP 06R	421637500	440087500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	7R	JP LP 07R	421650000	440100000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	8R	JP LP 08R	421662500	440112500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	9R	JP LP 09R	421675000	440125000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	10R	JP LP 10R	421687500	440137500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	11R	JP LP 11R	421700000	440150000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	12R	JP LP 12R	421712500	440162500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	13R	JP LP 13R	421725000	440175000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	14R	JP LP 14R	421737500	440187500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	15R	JP LP 15R	421750000	440200000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	16R	JP LP 16R	421762500	440212500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	17R	JP LP 17R	421775000	440225000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	18R	JP LP 18R	421787500	440237500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	19R	JP LP 19R	421800000	440250000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	20R	JP LP 20R	421812500	440262500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	21R	JP LP 21R	421825000	440275000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	22R	JP LP 22R	421837500	440287500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	23R	JP LP 23R	421850000	440300000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	24R	JP LP 24R	421862500	440312500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	25R	JP LP 25R	421875000	440325000	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	26R	JP LP 26R	421887500	440337500	NFM	-			32,13	yes
+licence-free-vhf-uhf-japan-slpr-repeater	27R	JP LP 27R	421900000	440350000	NFM	-			32,13	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	1	KR 01	448750000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	2	KR 02	448762500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	3	KR 03	448775000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	4	KR 04	448787500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	5	KR 05	448800000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	6	KR 06	448812500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	7	KR 07	448825000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	8	KR 08	448837500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	9	KR 09	448850000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	10	KR 10	448862500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	11	KR 11	448875000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	12	KR 12	448887500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	13	KR 13	448900000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	14	KR 14	448912500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	15	KR 15	448925000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	16	KR 16	449150000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	17	KR 17	449162500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	18	KR 18	449175000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	19	KR 19	449187500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	20	KR 20	449200000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	21	KR 21	449212500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	22	KR 22	449225000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	23	KR 23	449237500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	24	KR 24	449250000		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	25	KR 25	449262500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	26	KR 26	448737500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-analogue-ended-2023	27	KR 27	449137500		NFM	-			33	yes
+licence-free-vhf-uhf-korea-digital-centres	1	KR D 01	424137500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	2	KR D 02	424150000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	3	KR D 03	424162500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	4	KR D 04	424175000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	5	KR D 05	424187500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	6	KR D 06	424200000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	7	KR D 07	424212500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	8	KR D 08	424225000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	9	KR D 09	424237500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	10	KR D 10	424250000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	11	KR D 11	424262500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	12	KR D 12	448737500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	13	KR D 13	448750000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	14	KR D 14	448762500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	15	KR D 15	448775000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	16	KR D 16	448787500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	17	KR D 17	448800000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	18	KR D 18	448812500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	19	KR D 19	448825000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	20	KR D 20	448837500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	21	KR D 21	448850000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	22	KR D 22	448862500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	23	KR D 23	448875000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	24	KR D 24	448887500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	25	KR D 25	448900000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	26	KR D 26	448912500		NFM	-		yes	33	yes
+licence-free-vhf-uhf-korea-digital-centres	27	KR D 27	448925000		NFM	-		yes	33	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	1	CN 01	409750000		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	2	CN 02	409762500		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	3	CN 03	409775000		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	4	CN 04	409787500		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	5	CN 05	409800000		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	6	CN 06	409812500		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	7	CN 07	409825000		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	8	CN 08	409837500		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	9	CN 09	409850000		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	10	CN 10	409862500		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	11	CN 11	409875000		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	12	CN 12	409887500		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	13	CN 13	409900000		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	14	CN 14	409912500		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	15	CN 15	409925000		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	16	CN 16	409937500		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	17	CN 17	409950000		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	18	CN 18	409962500		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	19	CN 19	409975000		NFM	-			34,35	yes
+licence-free-vhf-uhf-china-hong-kong-macau-409-mhz	20	CN 20	409987500		NFM	-			34,35	yes
+licence-free-vhf-uhf-taiwan-frs	1	TW 01	467512500		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	2	TW 02	467525000		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	3	TW 03	467537500		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	4	TW 04	467550000		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	5	TW 05	467562500		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	6	TW 06	467575000		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	7	TW 07	467587500		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	8	TW 08	467600000		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	9	TW 09	467612500		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	10	TW 10	467625000		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	11	TW 11	467637500		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	12	TW 12	467650000		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	13	TW 13	467662500		NFM	-			13	no
+licence-free-vhf-uhf-taiwan-frs	14	TW 14	467675000		NFM	-			13	no
+licence-free-vhf-uhf-philippines-srrs	1	PH 01	325000000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	2	PH 02	325012500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	3	PH 03	325025000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	4	PH 04	325037500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	5	PH 05	325050000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	6	PH 06	325062500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	7	PH 07	325075000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	8	PH 08	325087500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	9	PH 09	325100000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	10	PH 10	325112500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	11	PH 11	325125000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	12	PH 12	325137500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	13	PH 13	325150000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	14	PH 14	325162500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	15	PH 15	325175000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	16	PH 16	325187500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	17	PH 17	325200000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	18	PH 18	325212500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	19	PH 19	325225000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	20	PH 20	325237500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	21	PH 21	325250000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	22	PH 22	325262500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	23	PH 23	325275000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	24	PH 24	325287500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	25	PH 25	325300000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	26	PH 26	325312500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	27	PH 27	325325000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	28	PH 28	325337500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	29	PH 29	325350000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	30	PH 30	325362500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	31	PH 31	325375000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	32	PH 32	325387500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	33	PH 33	325400000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	34	PH 34	325412500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	35	PH 35	325425000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	36	PH 36	325437500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	37	PH 37	325450000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	38	PH 38	325462500		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	39	PH 39	325475000		NFM	-			36	yes
+licence-free-vhf-uhf-philippines-srrs	40	PH 40	325487500		NFM	-			36	yes
+licence-free-vhf-uhf-india-srr	1	IN 01	350225000		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	2	IN 02	350262500		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	3	IN 03	350275000		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	4	IN 04	350287500		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	5	IN 05	350300000		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	6	IN 06	350312500		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	7	IN 07	350325000		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	8	IN 08	350337500		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	9	IN 09	350350000		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	10	IN 10	350362500		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	11	IN 11	350375000		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	12	IN 12	350387500		NFM	-			13	no
+licence-free-vhf-uhf-india-srr	13	IN 13	350400000		NFM	-			13	no
+licence-free-vhf-uhf-south-africa-low-power	1	ZA 01	463975000		NFM	-			37	yes
+licence-free-vhf-uhf-south-africa-low-power	2	ZA 02	464125000		NFM	-			37	yes
+licence-free-vhf-uhf-south-africa-low-power	3	ZA 03	464175000		NFM	-			37	yes
+licence-free-vhf-uhf-south-africa-low-power	4	ZA 04	464325000		NFM	-			37	yes
+licence-free-vhf-uhf-south-africa-low-power	5	ZA 05	464375000		NFM	-			37	yes
+marine-vhf-canada	01	MARINE 01	160650000	156050000	FM	-			18,61	yes
+marine-vhf-canada	02	MARINE 02	160700000	156100000	FM	-			18,61	yes
+marine-vhf-canada	03	MARINE 03	160750000	156150000	FM	-			18,61	yes
+marine-vhf-canada	04A	MARINE 04A	156200000		FM	-			18,61	yes
+marine-vhf-canada	05A	MARINE 05A	156250000		FM	-			18,61	yes
+marine-vhf-canada	06	MARINE 06	156300000		FM	-			18,61	yes
+marine-vhf-canada	07A	MARINE 07A	156350000		FM	-			18,61	yes
+marine-vhf-canada	08	MARINE 08	156400000		FM	-			18,61	yes
+marine-vhf-canada	09	MARINE 09	156450000		FM	-			18,61	yes
+marine-vhf-canada	10	MARINE 10	156500000		FM	-			18,61	yes
+marine-vhf-canada	11	MARINE 11	156550000		FM	-			18,61	yes
+marine-vhf-canada	12	MARINE 12	156600000		FM	-			18,61	yes
+marine-vhf-canada	13	MARINE 13	156650000		FM	-			18,61	yes
+marine-vhf-canada	14	MARINE 14	156700000		FM	-			18,61	yes
+marine-vhf-canada	15	MARINE 15	156750000		FM	-			18,61	yes
+marine-vhf-canada	16	MARINE 16	156800000		FM	-			18,61	yes
+marine-vhf-canada	17	MARINE 17	156850000		FM	-			18,61	yes
+marine-vhf-canada	18A	MARINE 18A	156900000		FM	-			18,61	yes
+marine-vhf-canada	19A	MARINE 19A	156950000		FM	-			18,61	yes
+marine-vhf-canada	20	MARINE 20	161600000	157000000	FM	-			18,61	yes
+marine-vhf-canada	21A	MARINE 21A	157050000		FM	-			18,61	yes
+marine-vhf-canada	21B	MARINE 21B	161650000		FM	-			18,61	yes
+marine-vhf-canada	22A	MARINE 22A	157100000		FM	-			18,61	yes
+marine-vhf-canada	23	MARINE 23	161750000	157150000	FM	-			18,61	yes
+marine-vhf-canada	23B	MARINE 23B	161750000		FM	-			18,61	yes
+marine-vhf-canada	24	MARINE 24	161800000	157200000	FM	-			18,61	yes
+marine-vhf-canada	24A	MARINE 24A	157200000		FM	-			61	yes
+marine-vhf-canada	25	MARINE 25	161850000	157250000	FM	-			18,61	yes
+marine-vhf-canada	25B	MARINE 25B	161850000		FM	-			18,61	yes
+marine-vhf-canada	26	MARINE 26	161900000	157300000	FM	-			18,61	yes
+marine-vhf-canada	27	MARINE 27	161950000	157350000	FM	-			18,61	yes
+marine-vhf-canada	28	MARINE 28	162000000	157400000	FM	-			18,61	yes
+marine-vhf-canada	28B	MARINE 28B	162000000		FM	-			18,61	yes
+marine-vhf-canada	60	MARINE 60	160625000	156025000	FM	-			18,61	yes
+marine-vhf-canada	61A	MARINE 61A	156075000		FM	-			18,61	yes
+marine-vhf-canada	62A	MARINE 62A	156125000		FM	-			18,61	yes
+marine-vhf-canada	63A	MARINE 63A	156175000		FM	-			18,61	yes
+marine-vhf-canada	64	MARINE 64	160825000	156225000	FM	-			18,61	yes
+marine-vhf-canada	64A	MARINE 64A	156225000		FM	-			18,61	yes
+marine-vhf-canada	65A	MARINE 65A	156275000		FM	-			18,61	yes
+marine-vhf-canada	66A	MARINE 66A	156325000		FM	-			18,61	yes
+marine-vhf-canada	67	MARINE 67	156375000		FM	-			18,61	yes
+marine-vhf-canada	68	MARINE 68	156425000		FM	-			18,61	yes
+marine-vhf-canada	69	MARINE 69	156475000		FM	-			18,61	yes
+marine-vhf-canada	70	MARINE 70DSC	156525000		FM	-		yes	18,61	yes
+marine-vhf-canada	71	MARINE 71	156575000		FM	-			18,61	yes
+marine-vhf-canada	72	MARINE 72	156625000		FM	-			18,61	yes
+marine-vhf-canada	73	MARINE 73	156675000		FM	-			18,61	yes
+marine-vhf-canada	74	MARINE 74	156725000		FM	-			18,61	yes
+marine-vhf-canada	75	MARINE 75	156775000		FM	-			18,61	yes
+marine-vhf-canada	76	MARINE 76	156825000		FM	-			18,61	yes
+marine-vhf-canada	77	MARINE 77	156875000		FM	-			18,61	yes
+marine-vhf-canada	78A	MARINE 78A	156925000		FM	-			18,61	yes
+marine-vhf-canada	79A	MARINE 79A	156975000		FM	-			18,61	yes
+marine-vhf-canada	80A	MARINE 80A	157025000		FM	-			18,61	yes
+marine-vhf-canada	81A	MARINE 81A	157075000		FM	-			18,61	yes
+marine-vhf-canada	82A	MARINE 82A	157125000		FM	-			18,61	yes
+marine-vhf-canada	83A	MARINE 83A	157175000		FM	-			18,61	yes
+marine-vhf-canada	83B	MARINE 83B	161775000		FM	-			18,61	yes
+marine-vhf-canada	84	MARINE 84	161825000	157225000	FM	-			18,61	yes
+marine-vhf-canada	85	MARINE 85	161875000	157275000	FM	-			18,61	yes
+marine-vhf-canada	86	MARINE 86	161925000	157325000	FM	-			18,61	yes
+marine-vhf-canada	87	MARINE 87	157375000		FM	-			18,61	yes
+marine-vhf-canada	87B	MARINE 87B	161975000		FM	-			18,61	yes
+marine-vhf-canada	88	MARINE 88	157425000		FM	-			18,61	yes
+marine-vhf-canada	88B	MARINE 88B	162025000		FM	-			18,61	yes
+marine-vhf-canada	2006	MARINE 2006	160900000		FM	-	experimental AIS	yes	61	yes
+marine-vhf-united-states	1001	MARINE 01A	156050000		FM	-			17,19	yes
+marine-vhf-united-states	1005	MARINE 05A	156250000		FM	-			17,19	yes
+marine-vhf-united-states	06	MARINE 06	156300000		FM	-			17,19	yes
+marine-vhf-united-states	1007	MARINE 07A	156350000		FM	-			17,19	yes
+marine-vhf-united-states	08	MARINE 08	156400000		FM	-			17,19	yes
+marine-vhf-united-states	09	MARINE 09	156450000		FM	-			17,19	yes
+marine-vhf-united-states	10	MARINE 10	156500000		FM	-			17,19	yes
+marine-vhf-united-states	11	MARINE 11	156550000		FM	-			17,19	yes
+marine-vhf-united-states	12	MARINE 12	156600000		FM	-			17,19	yes
+marine-vhf-united-states	13	MARINE 13	156650000		FM	-			17,19	yes
+marine-vhf-united-states	14	MARINE 14	156700000		FM	-			17,19	yes
+marine-vhf-united-states	15	MARINE 15	156750000		FM	-			17,19	yes
+marine-vhf-united-states	16	MARINE 16	156800000		FM	-			17,19	yes
+marine-vhf-united-states	17	MARINE 17	156850000		FM	-			17,19	yes
+marine-vhf-united-states	1018	MARINE 18A	156900000		FM	-			17,19	yes
+marine-vhf-united-states	1019	MARINE 19A	156950000		FM	-			17,19	yes
+marine-vhf-united-states	20	MARINE 20	161600000	157000000	FM	-			17,19	yes
+marine-vhf-united-states	1020	MARINE 20A	157000000		FM	-			17,19	yes
+marine-vhf-united-states	1021	MARINE 21A	157050000		FM	-			17,19	yes
+marine-vhf-united-states	1022	MARINE 22A	157100000		FM	-			17,19	yes
+marine-vhf-united-states	1023	MARINE 23A	157150000		FM	-			17,19	yes
+marine-vhf-united-states	24	MARINE 24	161800000	157200000	FM	-			17,19	yes
+marine-vhf-united-states	25	MARINE 25	161850000	157250000	FM	-			17,19	yes
+marine-vhf-united-states	26	MARINE 26	161900000	157300000	FM	-			17,19	yes
+marine-vhf-united-states	27	MARINE 27	161950000	157350000	FM	-			17,19	yes
+marine-vhf-united-states	28	MARINE 28	162000000	157400000	FM	-			17,19	yes
+marine-vhf-united-states	1063	MARINE 63A	156175000		FM	-			17,19	yes
+marine-vhf-united-states	1065	MARINE 65A	156275000		FM	-			17,19	yes
+marine-vhf-united-states	1066	MARINE 66A	156325000		FM	-			17,19	yes
+marine-vhf-united-states	67	MARINE 67	156375000		FM	-			17,19	yes
+marine-vhf-united-states	68	MARINE 68	156425000		FM	-			17,19	yes
+marine-vhf-united-states	69	MARINE 69	156475000		FM	-			17,19	yes
+marine-vhf-united-states	70	MARINE 70DSC	156525000		FM	-		yes	17,19	yes
+marine-vhf-united-states	71	MARINE 71	156575000		FM	-			17,19	yes
+marine-vhf-united-states	72	MARINE 72	156625000		FM	-			17,19	yes
+marine-vhf-united-states	73	MARINE 73	156675000		FM	-			17,19	yes
+marine-vhf-united-states	74	MARINE 74	156725000		FM	-			17,19	yes
+marine-vhf-united-states	77	MARINE 77	156875000		FM	-			17,19	yes
+marine-vhf-united-states	1078	MARINE 78A	156925000		FM	-			17,19	yes
+marine-vhf-united-states	1079	MARINE 79A	156975000		FM	-			17,19	yes
+marine-vhf-united-states	1080	MARINE 80A	157025000		FM	-			17,19	yes
+marine-vhf-united-states	1081	MARINE 81A	157075000		FM	-			17,19	yes
+marine-vhf-united-states	1082	MARINE 82A	157125000		FM	-			17,19	yes
+marine-vhf-united-states	1083	MARINE 83A	157175000		FM	-			17,19	yes
+marine-vhf-united-states	84	MARINE 84	161825000	157225000	FM	-			17,19	yes
+marine-vhf-united-states	85	MARINE 85	161875000	157275000	FM	-			17,19	yes
+marine-vhf-united-states	86	MARINE 86	161925000	157325000	FM	-			17,19	yes
+marine-vhf-united-states	87	MARINE 87	157375000		FM	-			17,19	yes
+marine-vhf-united-states	88	MARINE 88	157425000		FM	-			17,19	yes
+marine-vhf-united-states	AIS1	AIS 1	161975000		FM	-		yes	17,19	yes
+marine-vhf-united-states	AIS2	AIS 2	162025000		FM	-		yes	17,19	yes
+marine-vhf-international-itu-app-18	01	MARINE 01	160650000	156050000	FM	-			16	yes
+marine-vhf-international-itu-app-18	02	MARINE 02	160700000	156100000	FM	-			16	yes
+marine-vhf-international-itu-app-18	03	MARINE 03	160750000	156150000	FM	-			16	yes
+marine-vhf-international-itu-app-18	04	MARINE 04	160800000	156200000	FM	-			16	yes
+marine-vhf-international-itu-app-18	05	MARINE 05	160850000	156250000	FM	-			16	yes
+marine-vhf-international-itu-app-18	06	MARINE 06	156300000		FM	-			16	yes
+marine-vhf-international-itu-app-18	07	MARINE 07	160950000	156350000	FM	-			16	yes
+marine-vhf-international-itu-app-18	08	MARINE 08	156400000		FM	-			16	yes
+marine-vhf-international-itu-app-18	09	MARINE 09	156450000		FM	-			16	yes
+marine-vhf-international-itu-app-18	10	MARINE 10	156500000		FM	-			16	yes
+marine-vhf-international-itu-app-18	11	MARINE 11	156550000		FM	-			16	yes
+marine-vhf-international-itu-app-18	12	MARINE 12	156600000		FM	-			16	yes
+marine-vhf-international-itu-app-18	13	MARINE 13	156650000		FM	-			16	yes
+marine-vhf-international-itu-app-18	14	MARINE 14	156700000		FM	-			16	yes
+marine-vhf-international-itu-app-18	15	MARINE 15	156750000		FM	-			16	yes
+marine-vhf-international-itu-app-18	16	MARINE 16	156800000		FM	-			16	yes
+marine-vhf-international-itu-app-18	17	MARINE 17	156850000		FM	-			16	yes
+marine-vhf-international-itu-app-18	18	MARINE 18	161500000	156900000	FM	-			16	yes
+marine-vhf-international-itu-app-18	19	MARINE 19	161550000	156950000	FM	-			16	yes
+marine-vhf-international-itu-app-18	20	MARINE 20	161600000	157000000	FM	-			16	yes
+marine-vhf-international-itu-app-18	21	MARINE 21	161650000	157050000	FM	-			16	yes
+marine-vhf-international-itu-app-18	22	MARINE 22	161700000	157100000	FM	-			16	yes
+marine-vhf-international-itu-app-18	23	MARINE 23	161750000	157150000	FM	-			16	yes
+marine-vhf-international-itu-app-18	24	MARINE 24	161800000	157200000	FM	-			16	yes
+marine-vhf-international-itu-app-18	25	MARINE 25	161850000	157250000	FM	-			16	yes
+marine-vhf-international-itu-app-18	26	MARINE 26	161900000	157300000	FM	-			16	yes
+marine-vhf-international-itu-app-18	1027	MARINE 1027	157350000		FM	-			16	yes
+marine-vhf-international-itu-app-18	1028	MARINE 1028	157400000		FM	-			16	yes
+marine-vhf-international-itu-app-18	60	MARINE 60	160625000	156025000	FM	-			16	yes
+marine-vhf-international-itu-app-18	61	MARINE 61	160675000	156075000	FM	-			16	yes
+marine-vhf-international-itu-app-18	62	MARINE 62	160725000	156125000	FM	-			16	yes
+marine-vhf-international-itu-app-18	63	MARINE 63	160775000	156175000	FM	-			16	yes
+marine-vhf-international-itu-app-18	64	MARINE 64	160825000	156225000	FM	-			16	yes
+marine-vhf-international-itu-app-18	65	MARINE 65	160875000	156275000	FM	-			16	yes
+marine-vhf-international-itu-app-18	66	MARINE 66	160925000	156325000	FM	-			16	yes
+marine-vhf-international-itu-app-18	67	MARINE 67	156375000		FM	-			16	yes
+marine-vhf-international-itu-app-18	68	MARINE 68	156425000		FM	-			16	yes
+marine-vhf-international-itu-app-18	69	MARINE 69	156475000		FM	-			16	yes
+marine-vhf-international-itu-app-18	70	MARINE 70DSC	156525000		FM	-		yes	16	yes
+marine-vhf-international-itu-app-18	71	MARINE 71	156575000		FM	-			16	yes
+marine-vhf-international-itu-app-18	72	MARINE 72	156625000		FM	-			16	yes
+marine-vhf-international-itu-app-18	73	MARINE 73	156675000		FM	-			16	yes
+marine-vhf-international-itu-app-18	74	MARINE 74	156725000		FM	-			16	yes
+marine-vhf-international-itu-app-18	75	MARINE 75	156775000		FM	-			16	yes
+marine-vhf-international-itu-app-18	76	MARINE 76	156825000		FM	-			16	yes
+marine-vhf-international-itu-app-18	77	MARINE 77	156875000		FM	-			16	yes
+marine-vhf-international-itu-app-18	78	MARINE 78	161525000	156925000	FM	-			16	yes
+marine-vhf-international-itu-app-18	79	MARINE 79	161575000	156975000	FM	-			16	yes
+marine-vhf-international-itu-app-18	80	MARINE 80	161625000	157025000	FM	-			16	yes
+marine-vhf-international-itu-app-18	81	MARINE 81	161675000	157075000	FM	-			16	yes
+marine-vhf-international-itu-app-18	82	MARINE 82	161725000	157125000	FM	-			16	yes
+marine-vhf-international-itu-app-18	83	MARINE 83	161775000	157175000	FM	-			16	yes
+marine-vhf-international-itu-app-18	84	MARINE 84	161825000	157225000	FM	-			16	yes
+marine-vhf-international-itu-app-18	85	MARINE 85	161875000	157275000	FM	-			16	yes
+marine-vhf-international-itu-app-18	86	MARINE 86	161925000	157325000	FM	-			16	yes
+marine-vhf-international-itu-app-18	87	MARINE 87	157375000		FM	-			16	yes
+marine-vhf-international-itu-app-18	88	MARINE 88	157425000		FM	-			16	yes
+marine-vhf-international-itu-app-18	1019	MARINE 1019	156950000		FM	-			16	yes
+marine-vhf-international-itu-app-18	1020	MARINE 1020	157000000		FM	-			16	yes
+marine-vhf-international-itu-app-18	1078	MARINE 1078	156925000		FM	-			16	yes
+marine-vhf-international-itu-app-18	1079	MARINE 1079	156975000		FM	-			16	yes
+marine-vhf-international-itu-app-18	2019	MARINE 2019	161550000		FM	-			16	yes
+marine-vhf-international-itu-app-18	2020	MARINE 2020	161600000		FM	-			16	yes
+marine-vhf-international-itu-app-18	2078	MARINE 2078	161525000		FM	-			16	yes
+marine-vhf-international-itu-app-18	2079	MARINE 2079	161575000		FM	-			16	yes
+marine-vhf-international-itu-app-18	ASM1	ASM 1	161950000		FM	-		yes	16	yes
+marine-vhf-international-itu-app-18	ASM2	ASM 2	162000000		FM	-		yes	16	yes
+marine-vhf-international-itu-app-18	AIS1	AIS 1	161975000		FM	-		yes	16	yes
+marine-vhf-international-itu-app-18	AIS2	AIS 2	162025000		FM	-		yes	16	yes
+marine-vhf-uk-extra	M	MARINE M1	157850000		FM	-			19	no
+marine-vhf-uk-extra	M2	MARINE M2	161425000		FM	-			19	no
+marine-27-mhz-australia	68	MAR27 68	27680000		AM	-			20	yes
+marine-27-mhz-australia	72	MAR27 72	27720000		AM	-			20	yes
+marine-27-mhz-australia	82	MAR27 82	27820000		AM	-			20	yes
+marine-27-mhz-australia	86	MAR27 86	27860000		AM	-			20	yes
+marine-27-mhz-australia	88	MAR27 88 SOS	27880000		AM	-			20	yes
+marine-27-mhz-australia	90	MAR27 90	27900000		AM	-			20	yes
+marine-27-mhz-australia	91	MAR27 91	27910000		AM	-			20	yes
+marine-27-mhz-australia	94	MAR27 94	27940000		AM	-			20	yes
+marine-27-mhz-australia	96	MAR27 96	27960000		AM	-			20	yes
+marine-27-mhz-australia	98	MAR27 98	27980000		AM	-			20	yes
+marine-mf-hf-distress-voice	1	SOS 2182	2182000		USB	-			16	yes
+marine-mf-hf-distress-voice	2	SOS 4125	4125000		USB	-			16	yes
+marine-mf-hf-distress-voice	3	SOS 6215	6215000		USB	-			16	yes
+marine-mf-hf-distress-voice	4	SOS 8291	8291000		USB	-			16	yes
+marine-mf-hf-distress-voice	5	SOS 12290	12290000		USB	-			16	yes
+marine-mf-hf-distress-voice	6	SOS 16420	16420000		USB	-			16	yes
+marine-mf-hf-distress-dsc	1	DSC 2187.5	2187500		USB	-		yes	16	yes
+marine-mf-hf-distress-dsc	2	DSC 4207.5	4207500		USB	-		yes	16	yes
+marine-mf-hf-distress-dsc	3	DSC 6312	6312000		USB	-		yes	16	yes
+marine-mf-hf-distress-dsc	4	DSC 8414.5	8414500		USB	-		yes	16	yes
+marine-mf-hf-distress-dsc	5	DSC 12577	12577000		USB	-		yes	16	yes
+marine-mf-hf-distress-dsc	6	DSC 16804.5	16804500		USB	-		yes	16	yes
+marine-mf-hf-navtex	1	NAVTX 490	490000		USB	-		yes	16	yes
+marine-mf-hf-navtex	2	NAVTX 518	518000		USB	-		yes	16	yes
+marine-mf-hf-navtex	3	NAVTX 4209.5	4209500		USB	-		yes	16	yes
+marine-mf-hf-safety-broadcasts-msi	1	MSI 4210	4210000		USB	-		yes	16	yes
+marine-mf-hf-safety-broadcasts-msi	2	MSI 6314	6314000		USB	-		yes	16	yes
+marine-mf-hf-safety-broadcasts-msi	3	MSI 8416.5	8416500		USB	-		yes	16	yes
+marine-mf-hf-safety-broadcasts-msi	4	MSI 12579	12579000		USB	-		yes	16	yes
+marine-mf-hf-safety-broadcasts-msi	5	MSI 16806.5	16806500		USB	-		yes	16	yes
+marine-mf-hf-safety-broadcasts-msi	6	MSI 19680.5	19680500		USB	-		yes	16	yes
+marine-mf-hf-safety-broadcasts-msi	7	MSI 22376	22376000		USB	-		yes	16	yes
+marine-mf-hf-safety-broadcasts-msi	8	MSI 26100.5	26100500		USB	-		yes	16	yes
+weather-us-mexico-bermuda-part	WX1	WX1	162550000		FM	-			17,38,61	yes
+weather-us-mexico-bermuda-part	WX2	WX2	162400000		FM	-			17,38,61	yes
+weather-us-mexico-bermuda-part	WX3	WX3	162475000		FM	-			17,38,61	yes
+weather-us-mexico-bermuda-part	WX4	WX4	162425000		FM	-			17,38	yes
+weather-us-mexico-bermuda-part	WX5	WX5	162450000		FM	-			17,38	yes
+weather-us-mexico-bermuda-part	WX6	WX6	162500000		FM	-			17,38	yes
+weather-us-mexico-bermuda-part	WX7	WX7	162525000		FM	-			17,38	yes
+volmet-world	1	PACIF 2863	2863000		USB	-			42	no
+volmet-world	2	RUSSIA 2869	2869000		USB	-			42	no
+volmet-world	3	EZEIZA 2881	2881000		USB	-			42	no
+volmet-world	4	CRIVAD 2899	2899000		USB	-			42	no
+volmet-world	5	ROSTOV 2941	2941000		USB	-			42	no
+volmet-world	6	IRAN 2956	2956000		USB	-			42	no
+volmet-world	7	S ASIA 2965	2965000		USB	-			42	no
+volmet-world	8	RESIST 2971	2971000		USB	-			42	no
+volmet-world	9	SHANNON 3413	3413000		USB	-			42	no
+volmet-world	10	CORDOB 3434	3434000		USB	-			42	no
+volmet-world	11	KHANTY 3450	3450000		USB	-			42	no
+volmet-world	12	CHINA 3458	3458000		USB	-			42	no
+volmet-world	13	NY/GAN 3485	3485000		USB	-			42	no
+volmet-world	14	CRIVAD 4657	4657000		USB	-			42	no
+volmet-world	15	TASHKT 4663	4663000		USB	-			42	no
+volmet-world	16	RESIST 4675	4675000		USB	-			42	no
+volmet-world	17	RAF 5450	5450000		USB	-			42,43	yes
+volmet-world	18	CORDOB 5475	5475000		USB	-			42	no
+volmet-world	19	ANTANA 5499	5499000		USB	-			42	no
+volmet-world	20	SHANNON 5505	5505000		USB	-			42,43	yes
+volmet-world	21	IRAN 5589	5589000		USB	-			42	no
+volmet-world	22	EZEIZA 5601	5601000		USB	-			42	no
+volmet-world	23	KHANTY 5650	5650000		USB	-			42	no
+volmet-world	24	CHINA 5673	5673000		USB	-			42	no
+volmet-world	25	NY/GAN 6604	6604000		USB	-			42,43	yes
+volmet-world	26	RUSSIA 6617	6617000		USB	-			42,43	yes
+volmet-world	27	S ASIA 6676	6676000		USB	-			42	no
+volmet-world	28	PACIF 6679	6679000		USB	-			42	no
+volmet-world	29	RUSSIA 6693	6693000		USB	-			42	no
+volmet-world	30	TRENTON 6754	6754000		USB	-			42	no
+volmet-world	31	LUANDA 6884	6884000		USB	-			42	no
+volmet-world	32	LA PAZ 8070	8070000		USB	-			42	no
+volmet-world	33	CRIVAD 8825	8825000		USB	-			42	no
+volmet-world	34	PACIF 8828	8828000		USB	-			42	no
+volmet-world	35	CHINA 8849	8849000		USB	-			42	no
+volmet-world	36	RUSSIA 8888	8888000		USB	-			42	no
+volmet-world	37	RESIST 8900	8900000		USB	-			42	no
+volmet-world	38	CORDOB 8906	8906000		USB	-			42	no
+volmet-world	39	RUSSIA 8939	8939000		USB	-			42	no
+volmet-world	40	IRAN 8945	8945000		USB	-			42	no
+volmet-world	41	SHANNON 8957	8957000		USB	-			42	no
+volmet-world	42	NY/GAN 10051	10051000		USB	-			42	no
+volmet-world	43	BRAZZA 10057	10057000		USB	-			42	no
+volmet-world	44	TASHKT 10090	10090000		USB	-			42	no
+volmet-world	45	RAF 11253	11253000		USB	-			42	no
+volmet-world	46	ROSTOV 11297	11297000		USB	-			42	no
+volmet-world	47	RUSSIA 11318	11318000		USB	-			42	no
+volmet-world	48	EZEIZA 11369	11369000		USB	-			42	no
+volmet-world	49	S ASIA 11387	11387000		USB	-			42	no
+volmet-world	50	SHANNO 13264	13264000		USB	-			42	no
+volmet-world	51	NY/GAN 13270	13270000		USB	-			42	no
+volmet-world	52	TASHKT 13279	13279000		USB	-			42	no
+volmet-world	53	PACIF 13282	13282000		USB	-			42	no
+volmet-world	54	CHINA 13285	13285000		USB	-			42	no
+volmet-world	55	TRENTO 15034	15034000		USB	-			42	no
+time-wwv-wwvh-bpm	1	WWV BPM 2.5	2500000		AM	-			40,39	yes
+time-wwv-wwvh-bpm	2	WWV BPM 5	5000000		AM	-			40,39	yes
+time-wwv-wwvh-bpm	3	WWV BPM 10	10000000		AM	-			40,39	yes
+time-wwv-wwvh-bpm	4	WWV BPM 15	15000000		AM	-			40,39	yes
+time-wwv-wwvh-bpm	5	WWV 20	20000000		AM	-			40,39	yes
+time-wwv-wwvh-bpm	6	WWV 25	25000000		AM	-			40,39	yes
+time-russia-rwm	1	RWM 4996	4996000		CW	-			39,41	yes
+time-russia-rwm	2	RWM 9996	9996000		CW	-			39,41	yes
+time-russia-rwm	3	RWM 14996	14996000		CW	-			39,41	yes
+time-spain-ebc	1	EBC 4998	4998000		AM	-			39	no
+time-spain-ebc	2	EBC 15006	15006000		AM	-			39	no
+amateur-vhf-uhf-north-america	1	50.125 SSB	50125000		USB	-			52	yes
+amateur-vhf-uhf-north-america	2	52.525 CALL	52525000		FM	-			52	yes
+amateur-vhf-uhf-north-america	3	144.200 SSB	144200000		USB	-			52	yes
+amateur-vhf-uhf-north-america	4	432.100 SSB	432100000		USB	-			52	yes
+amateur-vhf-uhf-north-america	5	146.520 CALL	146520000		FM	-			52	yes
+amateur-vhf-uhf-north-america	6	446.000 CALL	446000000		FM	-			52	yes
+amateur-vhf-uhf-north-america	7	222.100 SSB	222100000		USB	-			52	yes
+amateur-vhf-uhf-north-america	8	927.500 CALL	927500000		FM	-			52	yes
+amateur-vhf-uhf-north-america	9	1296.100 SSB	1296100000		USB	-			52	yes
+amateur-vhf-uhf-north-america	10	1294.500 FM	1294500000		FM	-			52	yes
+amateur-vhf-uhf-region-1	1	50.110 DX	50110000		USB	-			51	yes
+amateur-vhf-uhf-region-1	2	50.150 SSB	50150000		USB	-			51	yes
+amateur-vhf-uhf-region-1	3	51.510 CALL	51510000		FM	-			51	yes
+amateur-vhf-uhf-region-1	4	70.200 SSB	70200000		USB	-			51	yes
+amateur-vhf-uhf-region-1	5	70.260 CALL	70260000		FM	-			51	yes
+amateur-vhf-uhf-region-1	6	70.450 CALL	70450000		FM	-			51	yes
+amateur-vhf-uhf-region-1	7	144.050 CW	144050000		CW	-			51	yes
+amateur-vhf-uhf-region-1	8	144.300 SSB	144300000		USB	-			51	yes
+amateur-vhf-uhf-region-1	9	145.375 DV	145375000		NFM	-			51	yes
+amateur-vhf-uhf-region-1	10	145.500 CALL	145500000		NFM	-			51	yes
+amateur-vhf-uhf-region-1	11	432.050 CW	432050000		CW	-			51	yes
+amateur-vhf-uhf-region-1	12	432.200 SSB	432200000		USB	-			51	yes
+amateur-vhf-uhf-region-1	13	433.450 DV	433450000		NFM	-			51	yes
+amateur-vhf-uhf-region-1	14	433.500 CALL	433500000		NFM	-			51	yes
+amateur-vhf-uhf-region-1	15	1296.200 SSB	1296200000		USB	-			51	yes
+amateur-vhf-uhf-region-1	16	1297.500 FM	1297500000		FM	-			51	yes
+amateur-vhf-uhf-region-1	17	1297.725 DV	1297725000		NFM	-			51	yes
+amateur-vhf-region-3	1	144.100 DX	144100000		USB	-			50	yes
+amateur-10-m-fm	1	29.600 FM	29600000		FM	-			49,50	yes
+amateur-satellites-fm	1	ISS VOICE R1	145800000	145200000	FM	-	for Region 1		58	yes
+amateur-satellites-fm	2	ISS VOICE 23	145800000	144490000	FM	-	for Regions 2 and 3		58	yes
+amateur-satellites-fm	3	ISS REPEATER	437800000	145990000	FM	67.0			57,58	yes
+amateur-satellites-fm	4	ISS SSTV	437550000		FM	-			58	yes
+amateur-satellites-fm	5	ISS PACKET	437825000		FM	-			58	yes
+amateur-satellites-fm	6	AO-91	145960000	435250000	FM	-			57	yes
+amateur-satellites-fm	7	AO-123	435400000	145850000	FM	67.0			57	yes
+amateur-satellites-fm	8	IO-86	435880000	145880000	FM	88.5			57	yes
+amateur-satellites-fm	9	PO-101	145900000	437500000	FM	141.3			57	yes
+amateur-satellites-fm	10	SO-50	436795000	145850000	FM	67.0			57	yes
+amateur-satellites-fm	11	SO-50 ARM	436795000	145850000	FM	74.4	its 74.4 Hz tone starts the timer		57	yes
+amateur-satellites-fm	12	RS95S	436950000	145920000	FM	67.0			57	yes
+amateur-satellites-fm	13	CAS-3H	437200000	144350000	FM	-			57	yes
+amateur-satellites-fm	14	SO-131	436888000	145925000	FM	-			57	yes
+amateur-satellites-fm	15	SO-132	436665000	29472000	FM	-			57	yes
+amateur-satellites-fm	16	TEVEL2	436400000	145970000	FM	-			57	yes
+amateur-aprs-by-region	1	APRS 144.390	144390000		FM	-	North America and others		56	yes
+amateur-aprs-by-region	2	APRS 144.800	144800000		FM	-	Region 1		56,51	yes
+amateur-aprs-by-region	3	APRS 432.500	432500000		FM	-	Region 1, 70 cm		56,51	yes
+amateur-aprs-by-region	4	APRS 144.575	144575000		FM	-	New Zealand		56,63	yes
+amateur-aprs-by-region	5	APRS 144.640	144640000		FM	-	China, Taiwan		56,50	yes
+amateur-aprs-by-region	6	APRS 144.660	144660000		FM	-	Japan		56,63	yes
+amateur-aprs-by-region	7	APRS 144.930	144930000		FM	-	Uruguay, Panama		56,63	yes
+amateur-aprs-by-region	8	APRS 145.175	145175000		FM	-	Australia		56,63	yes
+amateur-aprs-by-region	9	APRS 145.570	145570000		FM	-	Brazil		56,63	yes
+amateur-aprs-by-region	10	APRS 145.825	145825000		FM	-	Satellites		56,50	yes
+amateur-ft8-dials	1	FT8 1.840	1840000		USB	-			44	yes
+amateur-ft8-dials	2	FT8 3.573	3573000		USB	-			44	yes
+amateur-ft8-dials	3	FT8 7.074	7074000		USB	-			44	yes
+amateur-ft8-dials	4	FT8 10.136	10136000		USB	-			44	yes
+amateur-ft8-dials	5	FT8 14.074	14074000		USB	-			44	yes
+amateur-ft8-dials	6	FT8 18.100	18100000		USB	-			44	yes
+amateur-ft8-dials	7	FT8 21.074	21074000		USB	-			44	yes
+amateur-ft8-dials	8	FT8 24.915	24915000		USB	-			44	yes
+amateur-ft8-dials	9	FT8 28.074	28074000		USB	-			44	yes
+amateur-ft8-dials	10	FT8 50.313	50313000		USB	-			44	yes
+amateur-ft8-dials	11	FT8 50.323	50323000		USB	-			44	yes
+amateur-ft8-dials	12	FT8 70.154	70154000		USB	-			44	yes
+amateur-ft8-dials	13	FT8 144.174	144174000		USB	-			44	yes
+amateur-ft4-dials	1	FT4 3.575	3575000		USB	-			44	yes
+amateur-ft4-dials	2	FT4 7.048	7047500		USB	-			44	yes
+amateur-ft4-dials	3	FT4 10.140	10140000		USB	-			44	yes
+amateur-ft4-dials	4	FT4 14.080	14080000		USB	-			44	yes
+amateur-ft4-dials	5	FT4 18.104	18104000		USB	-			44	yes
+amateur-ft4-dials	6	FT4 21.140	21140000		USB	-			44	yes
+amateur-ft4-dials	7	FT4 24.919	24919000		USB	-			44	yes
+amateur-ft4-dials	8	FT4 28.180	28180000		USB	-			44	yes
+amateur-ft4-dials	9	FT4 50.318	50318000		USB	-			44	yes
+amateur-ft4-dials	10	FT4 144.170	144170000		USB	-			44	yes
+amateur-ft4-dials	11	FT4 J 3.568	3568000		USB	-			44	yes
+amateur-js8-dials	1	JS8 1.842	1842000		USB	-			45	yes
+amateur-js8-dials	2	JS8 3.578	3578000		USB	-			45	yes
+amateur-js8-dials	3	JS8 7.078	7078000		USB	-			45	yes
+amateur-js8-dials	4	JS8 10.130	10130000		USB	-			45	yes
+amateur-js8-dials	5	JS8 14.078	14078000		USB	-			45	yes
+amateur-js8-dials	6	JS8 18.104	18104000		USB	-			45	yes
+amateur-js8-dials	7	JS8 21.078	21078000		USB	-			45	yes
+amateur-js8-dials	8	JS8 24.922	24922000		USB	-			45	yes
+amateur-js8-dials	9	JS8 28.078	28078000		USB	-			45	yes
+amateur-js8-dials	10	JS8 50.318	50318000		USB	-			45	yes
+amateur-js8-dials	11	JS8 144.178	144178000		USB	-			45	yes
+amateur-wspr-dials	1	WSPR 0.136	136000		USB	-			46,44	yes
+amateur-wspr-dials	2	WSPR 0.474	474200		USB	-			46,44	yes
+amateur-wspr-dials	3	WSPR 1.837	1836600		USB	-			46,44	yes
+amateur-wspr-dials	4	WSPR 3.569	3568600		USB	-			46,44	yes
+amateur-wspr-dials	5	WSPR 5.287	5287200		USB	-			46,44	yes
+amateur-wspr-dials	6	WSPR 5.365	5364700		USB	-			46,44	yes
+amateur-wspr-dials	7	WSPR 7.039	7038600		USB	-			46,44	yes
+amateur-wspr-dials	8	WSPR 10.139	10138700		USB	-			46,44	yes
+amateur-wspr-dials	9	WSPR 14.096	14095600		USB	-			46,44	yes
+amateur-wspr-dials	10	WSPR 18.105	18104600		USB	-			46,44	yes
+amateur-wspr-dials	11	WSPR 21.095	21094600		USB	-			46,44	yes
+amateur-wspr-dials	12	WSPR 24.925	24924600		USB	-			46,44	yes
+amateur-wspr-dials	13	WSPR 28.125	28124600		USB	-			46,44	yes
+amateur-wspr-dials	14	WSPR 50.293	50293000		USB	-			46,44	yes
+amateur-wspr-dials	15	WSPR 70.091	70091000		USB	-			46,44	yes
+amateur-wspr-dials	16	WSPR 144.489	144489000		USB	-			46,44	yes
+amateur-wspr-dials	17	WSPR 432.300	432300000		USB	-			46,44	yes
+amateur-wspr-dials	18	WSPR 1296.5	1296500000		USB	-			46,44	yes
+amateur-psk31-dials	1	PSK 1.838	1838000		USB	-			47,62	yes
+amateur-psk31-dials	2	PSK 3.580	3580000		USB	-			47,62	yes
+amateur-psk31-dials	3	PSK 7.035	7035000		USB	-			47,62	yes
+amateur-psk31-dials	4	PSK 7.040	7040000		USB	-			47,62	yes
+amateur-psk31-dials	5	PSK 10.142	10142000		USB	-			47,62	yes
+amateur-psk31-dials	6	PSK 14.070	14070000		USB	-			47,62	yes
+amateur-psk31-dials	7	PSK 18.100	18100000		USB	-			47,62	yes
+amateur-psk31-dials	8	PSK 21.080	21080000		USB	-			47,62	yes
+amateur-psk31-dials	9	PSK 24.920	24920000		USB	-			47,62	yes
+amateur-psk31-dials	10	PSK 28.120	28120000		USB	-			47,62	yes
+amateur-rtty-dx	1	RTTY 3.590	3590000		LSB	-			52	yes
+amateur-rtty-dx	2	RTTY 7.040	7040000		LSB	-			52	yes
+amateur-sstv-centres	1	SSTV 3.735	3735000		LSB	-			48,49	yes
+amateur-sstv-centres	2	SSTV 7.165	7165000		LSB	-			48,49	yes
+amateur-sstv-centres	3	SSTV 14.230	14230000		USB	-			48,49	yes
+amateur-sstv-centres	4	SSTV 21.340	21340000		USB	-			48,49	yes
+amateur-sstv-centres	5	SSTV 28.680	28680000		USB	-			48,49	yes
+amateur-emergency-centres-region-1	1	EMCOM 3.760	3760000		LSB	-			48	yes
+amateur-emergency-centres-region-1	2	EMCOM 7.110	7110000		LSB	-			48	yes
+amateur-emergency-centres-region-1	3	EMCOM 14.300	14300000		USB	-			48	yes
+amateur-emergency-centres-region-1	4	EMCOM 18.160	18160000		USB	-			48	yes
+amateur-emergency-centres-region-1	5	EMCOM 21.360	21360000		USB	-			48	yes
+amateur-emergency-centres-region-2	1	EMCOM 3.750	3750000		LSB	-			49	yes
+amateur-emergency-centres-region-2	2	EMCOM 3.985	3985000		LSB	-			49	yes
+amateur-emergency-centres-region-2	3	EMCOM 7.060	7060000		LSB	-			49	yes
+amateur-emergency-centres-region-2	4	EMCOM 7.240	7240000		LSB	-			49	yes
+amateur-emergency-centres-region-2	5	EMCOM 7.275	7275000		LSB	-			49	yes
+amateur-emergency-centres-region-2	6	EMCOM 14.300	14300000		USB	-			49	yes
+amateur-emergency-centres-region-2	7	EMCOM 18.160	18160000		USB	-			49	yes
+amateur-emergency-centres-region-2	8	EMCOM 21.360	21360000		USB	-			49	yes
+amateur-emergency-centres-region-3	1	EMCOM 3.600	3600000		LSB	-			50	yes
+amateur-emergency-centres-region-3	2	EMCOM 7.110	7110000		LSB	-			50	yes
+amateur-emergency-centres-region-3	3	EMCOM 14.300	14300000		USB	-			50	yes
+amateur-emergency-centres-region-3	4	EMCOM 18.160	18160000		USB	-			50	yes
+amateur-emergency-centres-region-3	5	EMCOM 21.360	21360000		USB	-			50	yes
+amateur-cw-qrp-centres	1	QRP 1.836	1836000		CW	-			48	yes
+amateur-cw-qrp-centres	2	QRP 3.560	3560000		CW	-			48	yes
+amateur-cw-qrp-centres	3	QRP 7.030	7030000		CW	-			48	yes
+amateur-cw-qrp-centres	4	QRP 10.116	10116000		CW	-			48	yes
+amateur-cw-qrp-centres	5	QRP 14.060	14060000		CW	-			48	yes
+amateur-cw-qrp-centres	6	QRP 18.086	18086000		CW	-			48	yes
+amateur-cw-qrp-centres	7	QRP 21.060	21060000		CW	-			48	yes
+amateur-cw-qrp-centres	8	QRP 24.906	24906000		CW	-			48	yes
+amateur-cw-qrp-centres	9	QRP 28.060	28060000		CW	-			48	yes
+amateur-ssb-qrp-centres	1	QRP 3.690	3690000		LSB	-			48	yes
+amateur-ssb-qrp-centres	2	QRP 7.090	7090000		LSB	-			48	yes
+amateur-ssb-qrp-centres	3	QRP 14.285	14285000		USB	-			48	yes
+amateur-ssb-qrp-centres	4	QRP 18.130	18130000		USB	-			48	yes
+amateur-ssb-qrp-centres	5	QRP 21.285	21285000		USB	-			48	yes
+amateur-ssb-qrp-centres	6	QRP 24.950	24950000		USB	-			48	yes
+amateur-ssb-qrp-centres	7	QRP 28.360	28360000		USB	-			48	yes
+amateur-beacons-ncdxf-iaru	1	BCN 14.100	14100000		CW	-			53,48	yes
+amateur-beacons-ncdxf-iaru	2	BCN 18.110	18110000		CW	-			53,48	yes
+amateur-beacons-ncdxf-iaru	3	BCN 21.150	21150000		CW	-			53,48	yes
+amateur-beacons-ncdxf-iaru	4	BCN 24.930	24930000		CW	-			53,48	yes
+amateur-beacons-ncdxf-iaru	5	BCN 28.200	28200000		CW	-			53,48	yes
+amateur-canada-5-mhz	1	60M 5.330	5330500		USB	-			54,55,64	yes
+amateur-canada-5-mhz	2	60M 5.346	5346500		USB	-			54,55,64	yes
+amateur-canada-5-mhz	3	60M 5.357	5357000		USB	-			55	no
+amateur-canada-5-mhz	4	60M 5.372	5371500		USB	-			54,55,64	yes
+amateur-canada-5-mhz	5	60M 5.404	5403500		USB	-			54,55,64	yes
+amateur-ireland-5-mhz	1	60M 5.279	5278500		USB	-			55	no
+amateur-ireland-5-mhz	2	60M 5.298	5298500		USB	-			55	no
+amateur-ireland-5-mhz	3	60M 5.330	5330500		USB	-			55	no
+amateur-ireland-5-mhz	4	60M 5.346	5346500		USB	-			55	no
+amateur-ireland-5-mhz	5	60M 5.399	5398500		USB	-			55	no
+amateur-ireland-5-mhz	6	60M 5.404	5403500		USB	-			55	no
+amateur-bahrain-5-mhz	1	60M 5.357	5357500		USB	-			55	no
+amateur-bahrain-5-mhz	2	60M 5.364	5363500		USB	-			55	no
+aviation-world-and-us-common	1	AIR EMERG	121500000		AM	-			59,16	yes
+aviation-world-and-us-common	2	AIR SAR	123100000		AM	-			59,16	yes
+aviation-world-and-us-common	3	MIL EMERG	243000000		AM	-			59	yes
+aviation-world-and-us-common	4	AIR-AIR OCN	123450000		AM	-			60	yes
+aviation-world-and-us-common	5	AIR-AIR US	122750000		AM	-			60,59	yes
+aviation-world-and-us-common	6	MULTICOM US	122900000		AM	-			60,59	yes
+aviation-world-and-us-common	7	SAR 3023	3023000		USB	-			59,16	yes
+aviation-world-and-us-common	8	SAR 5680	5680000		USB	-			59,16	yes
