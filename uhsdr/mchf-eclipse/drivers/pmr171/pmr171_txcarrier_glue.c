@@ -308,10 +308,11 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1); pwr-watts: toward the power
      * in watts, under the cap of the step pwrtab worked out for it (fix-66-2, review-protect finding 1) */
     const uint8_t set = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), now = RadioManagement_PowerStep();
-    const uint16_t p = txc_fmpl_held_w(txc_fmpl_p, Pmr171EepromCal_LoopTargetW(txc_fmpl_target_w(set),
+    const uint16_t q = txc_fmpl_held_w(txc_fmpl_p, Pmr171EepromCal_LoopTargetW(txc_fmpl_target_w(set),
                                                      txc_fmpl_target_w(TXC_FMPL_STEPS)),
                                        Pmr171EepromCal_LoopCapStep(now < set ? now : set),
                                        txc_fmpl_reading(fwd_w, fit_w, Pmr171EepromCal_LoopFit()), 1);   /* pwr-watts-up-2 */
+    const uint16_t p = txc_fmpl_seen(txc_fmpl_p, q, fwd_w);     /* tx-guards: no climb while no power is read */
     const int32_t v = txc_fm_pa36(txc_fmpl_lvl, p, txc_fmpl_b, txc_fmpl_itu);
     if (v < 0)
     {
