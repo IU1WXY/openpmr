@@ -1495,7 +1495,8 @@ build/test_send_glue: build/audio_bits.h test/test_send_glue.c test/ft8_air.h te
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps.h
-	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
+	awk -f test/glue_cut.awk -v re='^static (void wspr_(state|push_here|ctl|poll)[(]|bool wspr_told_on;)' $(OPG_SRC) > build/sendg_wspr.c
+	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' -DWSPRCUT='"$(abspath build/sendg_wspr.c)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
 build/test_acall_glue: test/test_acall_glue.c $(wildcard test/acallglue_stub/*.h) $(AGL_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) test/pttkey.h $(KEYUP) | build
 	cp $(AGL_SRC) build/agl_src.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agl_src.c)"' test/test_acall_glue.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@
@@ -1557,9 +1558,9 @@ build/test_pwrcap_glue: test/test_pwrcap_glue.c build/test_pwrfloor_glue $(dir $
 	$(CC) $(CFLAGS) -Ituner -Iwattset -Iwattstab -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' -DRMSTEPS='"$(abspath build/wfloor_rm.c)"' -DTUNFNS='"$(abspath build/wfloor_tun.c)"' -DCAT28='"$(abspath build/wfloor_cat.c)"' -DTXDIAL='"$(abspath build/wfloor_dial.c)"' -DPROT_FNS='"$(abspath build/pwrcap_fns.c)"' -DPROT_TICK='"$(abspath build/pwrcap_tick.c)"' -DSTORE_LOAD='"$(abspath build/pwrcap_load.c)"' test/test_pwrcap_glue.c build/wfloor_catd.c $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) -o $@ -lm
 
 build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(CATG_SRC) cat/cat_dispatch.c $(RMG_SRC) $(TUNG_SRC) $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) tuner/tuner.h | build
-	awk '/^(static )?(int|uint16_t|pwrtab_kind_t|wattset_in_t|wattset_show_t|pwrtab_tab_t|const pwrtab_model_t \*|void|bool|const char \*|uint8_t|float) ?(pwr_store_model|pwr_use|watts_in|dial_read|stop_taken|chip_step_dw|chip_top_dw|tx_kind|floor_dw|pwr_set_at|tx_factor|wset_in|pwr_form|own_level|step_under|pwr_w_check|Pmr171EepromCal_(WattsRead|PwrRead|WattsHere|ChanByte|LinkDw|NoWatts|ByWatts|StepWatts|PwrNext|PwrShow|PwrText|FreshW|ChanTurn|ChanText|RemotePwrW|PctOn|PutForm|PutChan|ChanWatts|FormLess|PwrWFloor|PwrWTune|KeyedDw|HfFactor|CarrierW|StepDw|PwrWBuilt|PwrWOn|TxFactor|PwrStoreRead|StepForm|SetPwrW|PwrWHoldRefused|PwrWBad|PwrTableBad|PwrWNote|PwrUnmeasuredStep))\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
+	awk '/^static struct send_pwr /{print} /^(static )?(int|uint16_t|pwrtab_kind_t|wattset_in_t|wattset_show_t|pwrtab_tab_t|const pwrtab_model_t \*|void|bool|const char \*|uint8_t|float) ?(form_dw|form_built|send_form|pwr_store_model|pwr_use|watts_in|dial_read|stop_taken|chip_step_dw|chip_top_dw|tx_kind|floor_dw|pwr_set_at|tx_factor|wset_in|pwr_form|own_level|step_under|pwr_w_check|Pmr171EepromCal_(WattsRead|PwrRead|WattsHere|ChanByte|LinkDw|NoWatts|ByWatts|StepWatts|PwrNext|PwrShow|PwrText|FreshW|ChanTurn|ChanText|RemotePwrW|PctOn|PutForm|PutChan|ChanWatts|FormLess|PwrWFloor|PwrWTune|KeyedDw|HfFactor|CarrierW|StepDw|PwrWBuilt|PwrWOn|TxFactor|PwrStoreRead|StepForm|SetPwrW|PwrWHoldRefused|PwrWBad|PwrTableBad|PwrWNote|PwrUnmeasuredStep|SendGives|SendStart|SendEnd|SendCut))\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
 	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepUse|PowerStepDrive|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/wfloor_rm.c
-	awk '/^#else/&&n{exit} /^(static )?(uint8_t|const char \*) ?\*?(range_now|tune_step_at|floor_at|floor_on|level_for|tune_over|keyup_step|Pmr171Tuner_PowerFloor|Pmr171Tuner_SweepStep)\([^;]*$$|^(static )?uint8_t (floor_on|Pmr171Tuner_PowerFloor|Pmr171Tuner_TuneFloor)\(/{p=1;n++} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(TUNG_SRC) > build/wfloor_tun.c
+	awk '/^#else/&&n{exit} /^(static )?(uint8_t|const char \*) ?\*?(range_now|tune_step_at|floor_at|floor_on|level_for|tune_over|keyup_step|Pmr171Tuner_PowerFloor|Pmr171Tuner_SweepStep)\([^;]*$$|^(static )?uint(8|16)_t (floor_on|Pmr171Tuner_PowerFloor|Pmr171Tuner_TuneFloor|Pmr171Tuner_ReadStep)\(/{p=1;n++} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(TUNG_SRC) > build/wfloor_tun.c
 	awk '/^    case CAT_POWER_LEVEL:/{p=1} /^    case CAT_SPAN:/{exit} p' $(CATG_SRC) > build/wfloor_cat.c
 	awk '/^uint32_t RadioManagement_GetTXDialFrequency\(\)/{p=1} p{print} p&&/^}/{exit}' $(RMG_SRC) | sed '1s/.*/static uint32_t split_dial(void)/' > build/wfloor_dial.c
 	@test "$$(grep -c is_splitmode build/wfloor_dial.c)" = 1 || { echo "pwrfloor: the TX dial's function not found"; exit 1; }
@@ -1929,6 +1930,15 @@ test: run-wspr-glue
 .PHONY: run-wspr-glue
 run-wspr-glue: $(WSG_T)
 	$(if $(WSG_T),timeout 120 ./build/test_wspr_glue,@echo "wspr glue: skipped, no $(WSG_SRC)")
+# review-wspr-send-2: what a session's end or control given back does (L3), and the panel's Send row (L6)
+WSU_SRC = $(dir $(WSG_SRC))pmr171_wspr_ui.c
+test: run-wspr-page
+.PHONY: run-wspr-page
+run-wspr-page: $(if $(WSG_T),build/test_wspr_page)
+	$(if $(WSG_T),./build/test_wspr_page,@echo "wspr page: skipped, no $(WSU_SRC)")
+build/test_wspr_page: test/test_wspr_page.c test/glue_cut.awk $(WSU_SRC) $(OPG_SRC) $(dir $(WSG_SRC))pmr171_wsprtx_glue.h uikeys/uikeys.h | build
+	awk -f test/glue_cut.awk -v re='^(static const char [*]take_pick[(]|bool Pmr171WsprUi_Key[(].*msg[)]$$|enum [{] P_SEND|static uint8_t (pick|pan,)|static const uint8_t ev|static const char [*]note;)' $(WSU_SRC) > build/wspr_page.c
+	$(CC) $(CFLAGS) -I$(dir $(WSG_SRC)) -DCUT='"$(abspath build/wspr_page.c)"' -DOPG='"$(abspath $(OPG_SRC))"' test/test_wspr_page.c -o $@
 build/test_wspr_glue: test/test_wspr_glue.c $(wildcard test/wsprglue_stub/*.h) $(WSG_SRC) $(dir $(WSG_SRC))pmr171_wspr_glue.h $(ARN) $(WSPR) wspr/wspr.h | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/wsprglue_stub -I$(dir $(WSG_SRC)) test/test_wspr_glue.c $(WSG_SRC) $(ARN) $(WSPR) -lm -o $@
 
@@ -2104,7 +2114,7 @@ F7D_DEF = -DPMR171_BOARD -DFREEDV_MODE_EN_DEFAULT=0 -DFREEDV_MODE_1600_EN=1 -DCO
 F7D_T = $(if $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),build/test_fdv700 build/test_send_glue_fdv)
 # the FT8 glue's test again with FreeDV in the image: 700D and FT8, FT4 or JS8 taking turns at the arena
 build/test_send_glue_fdv: build/test_send_glue
-	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -DUSE_FREEDV -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
+	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -DUSE_FREEDV -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' -DWSPRCUT='"$(abspath build/sendg_wspr.c)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
 test: run-fdv700
 .PHONY: run-fdv700
 run-fdv700: $(F7D_T)

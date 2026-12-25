@@ -57,6 +57,7 @@ static bool ready, uhsdr_has, bar_shown;
 static uint32_t last_tick;
 static struct { uint8_t key, is_long; int8_t arg; uint8_t link, kbd, row, slot; } q[8];   /* link: the press was a link's; row, slot: Pmr171UiKeys_Kbd */
 static uint8_t kbd_row, kbd_slot;
+static bool link_now;           /* the key a screen has is an app's */
 static bool kbd_key, kbd_now;   /* the key going in, and the one a screen has, is a USB keyboard's */
 static bool key_hand;   /* tune-outside: the press apply() works on is a hand's on the radio, so its let-go is seen */
 static bool uk_link;   /* is_long: 0 short, 1 long, 2 double */
@@ -90,6 +91,7 @@ void Pmr171UiKeys_Kbd(bool key, uint8_t row, uint8_t slot)
 }
 
 int Pmr171UiKeys_KbdNoTx(void) { return kbd_now ? 1 : 0; }
+int Pmr171UiKeys_KeyLink(void) { return link_now ? 1 : 0; }
 
 void Pmr171UiKeys_FromLink(bool link)
 {
@@ -1418,6 +1420,7 @@ void Pmr171UiKeys_Poll(void)
         const bool from_link = q[qt].link != 0;
         const uint8_t row = q[qt].row, slot = q[qt].slot;
         kbd_now = q[qt].kbd != 0;
+        link_now = from_link;
         qt = (uint8_t)((qt + 1u) & 7u);
 #ifndef PMR171_RX_ONLY
         if (tx_watch(0u, true))
@@ -1490,7 +1493,7 @@ void Pmr171UiKeys_Poll(void)
             Pmr171UiModes_Cover();   /* the list or panel the key opened shows over a mode's screen, and takes its keys */
         pressed = true;
     }
-    kbd_now = false;
+    kbd_now = link_now = false;
     st.bar_always = pmr171_key_labels;
     nb_count_poll();
     pwr_poll();

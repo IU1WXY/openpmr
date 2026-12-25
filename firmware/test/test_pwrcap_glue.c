@@ -253,6 +253,7 @@ static void at_random(void)
     CHECK(keyed > 40000u && tight > 10000u && over == 0u && rise == 0u);
 }
 
+uint16_t Pmr171Tuner_ReadStep(uint32_t hz, uint8_t *step);
 int main(void)
 {
     ts.band = &band_any;

@@ -456,6 +456,18 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.scan_state.state); w8(&w, m->u.scan_state.kind); w8(&w, m->u.scan_state.stop); w8(&w, m->u.scan_state.flags);
         w16(&w, m->u.scan_state.mem); w32(&w, m->u.scan_state.hz);
         break;
+    case OP_WSPR_CTL:
+        w8(&w, m->u.wspr_ctl.action); w8(&w, m->u.wspr_ctl.every); w8(&w, m->u.wspr_ctl.hours);
+        w16(&w, m->u.wspr_ctl.dw); w16(&w, m->u.wspr_ctl.tone);
+        break;
+    case OP_WSPR_STATE:
+        if (m->u.wspr_state.len > OPROTO_WSPR_TEXT_MAX) return -1;
+        w8(&w, m->u.wspr_state.run); w8(&w, m->u.wspr_state.flags); w8(&w, m->u.wspr_state.every); w8(&w, m->u.wspr_state.hours);
+        w8(&w, m->u.wspr_state.stop); w16(&w, m->u.wspr_state.dw); w16(&w, m->u.wspr_state.gives_dw); w16(&w, m->u.wspr_state.last_dw);
+        w16(&w, m->u.wspr_state.last_swr); w16(&w, m->u.wspr_state.tone); w16(&w, m->u.wspr_state.air_hz); w16(&w, m->u.wspr_state.sent);
+        w16(&w, m->u.wspr_state.next_s); w32(&w, m->u.wspr_state.end_s);
+        wbytes(&w, m->u.wspr_state.text, m->u.wspr_state.len);
+        break;
     case OP_JS8_CTL:
         w8(&w, m->u.js8_ctl.mode); w16(&w, (uint16_t)m->u.js8_ctl.offset_ms);
         break;
@@ -519,6 +531,12 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     return w.bad ? -1 : (int)w.n;
 }
 
+/* WSPR_CTL's choices, each list a string (octal) */
+static bool one_of(const char *list, uint16_t v)
+{
+    while (*list) if ((uint8_t)*list++ == v) return true;
+    return false;
+}
 #define FIXED_OK() do { if (r.bad) return OPE_BAD_LENGTH; } while (0)
 
 /* Value checks only on what a client sends: what a radio sends may grow in a minor version. */
@@ -1091,6 +1109,25 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (m->u.scan_state.state > 2u || m->u.scan_state.kind > 1u || m->u.scan_state.stop > OPROTO_SCAN_STOP_MAX
             || (m->u.scan_state.flags & ~1u)) return OPE_BAD_VALUE;
         break;
+    case OP_WSPR_CTL:
+        m->u.wspr_ctl.action = r8(&r); m->u.wspr_ctl.every = r8(&r); m->u.wspr_ctl.hours = r8(&r);
+        m->u.wspr_ctl.dw = r16(&r); m->u.wspr_ctl.tone = r16(&r);
+        FIXED_OK();
+        if (m->u.wspr_ctl.action > OPROTO_WSPR_NEXT) return OPE_BAD_VALUE;
+        if (m->u.wspr_ctl.action != OPROTO_WSPR_STOP
+            && ((m->u.wspr_ctl.action == OPROTO_WSPR_START && !one_of("\2\3\5\12", m->u.wspr_ctl.every))
+                || !one_of("\1\2\4\10\30", m->u.wspr_ctl.hours) || !one_of("\2\5\12\24\62", m->u.wspr_ctl.dw)
+                || (m->u.wspr_ctl.tone && (m->u.wspr_ctl.tone < 1410u || m->u.wspr_ctl.tone > 1590u)))) return OPE_BAD_VALUE;
+        break;
+    case OP_WSPR_STATE:
+        m->u.wspr_state.run = r8(&r); m->u.wspr_state.flags = r8(&r); m->u.wspr_state.every = r8(&r); m->u.wspr_state.hours = r8(&r);
+        m->u.wspr_state.stop = r8(&r); m->u.wspr_state.dw = r16(&r); m->u.wspr_state.gives_dw = r16(&r); m->u.wspr_state.last_dw = r16(&r);
+        m->u.wspr_state.last_swr = r16(&r); m->u.wspr_state.tone = r16(&r); m->u.wspr_state.air_hz = r16(&r); m->u.wspr_state.sent = r16(&r);
+        m->u.wspr_state.next_s = r16(&r); m->u.wspr_state.end_s = r32(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        m->u.wspr_state.text = rrest(&r, &m->u.wspr_state.len);
+        if (m->u.wspr_state.run > 3u || m->u.wspr_state.len > OPROTO_WSPR_TEXT_MAX) return OPE_BAD_VALUE;
+        break;
     case OP_JS8_CTL:
         m->u.js8_ctl.mode = r8(&r); m->u.js8_ctl.offset_ms = (int16_t)r16(&r);
         FIXED_OK();
@@ -1323,7 +1360,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL: case OP_TUNER_MEM_CLEAR: case OP_VFO_CTL: case OP_SCAN_CTL:
-    case OP_TUNER_CTL:
+    case OP_TUNER_CTL: case OP_WSPR_CTL:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
     case OP_DIAG_GET:
@@ -1333,7 +1370,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE: case OP_SET_DESC_R:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
-    case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE: case OP_SCAN_STATE:
+    case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE: case OP_SCAN_STATE: case OP_WSPR_STATE:
     case OP_SSTV_ROW: case OP_SSTV_TX:
     case OP_WEFAX_LINE: case OP_WEFAX_STATE: case OP_FW_UPDATE_STATE:
     case OP_UPDATE_STATE: case OP_UPDATE_ACK: case OP_FLASH_DATA:
@@ -1363,6 +1400,8 @@ bool oproto_needs_control(const struct oproto_msg *m)
         return m->u.sat_ctl.action != 0;
     case OP_SCAN_CTL:  /* ctl-scan: a stop needs no control */
         return m->u.scan_ctl.action != OPROTO_SCAN_STOP;
+    case OP_WSPR_CTL:  /* wspr-send-3: a stop needs no control */
+        return m->u.wspr_ctl.action != OPROTO_WSPR_STOP;
     case OP_TUNER_CTL:   /* ctl-tune: a stop needs no control */
         return m->u.tuner_ctl.action != OPROTO_TUNE_STOP;
     case OP_SSTV_PUT:

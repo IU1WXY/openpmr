@@ -76,6 +76,8 @@ CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF
 CAP2_TUNE = 1 << 3                                # TUNER_CTL (ctl-tune)
 CAP2_DIAG = 1 << 0                                # HELLO_ACK's second word: DIAG_GET, DIAG, RESTART
 STATE_ABOUT = 0x40                                # STATE flags: the watts on the TX frequency are a guess, not measured there
+CAP2_WSPR = 1 << 6                                # WSPR_CTL, WSPR_STATE: the radio's WSPR beacons
+WSPR_TEXT_MAX = 64
 CAP2_WATTS = 1 << 5                               # STATE_SET takes watts, STATE tells them, a channel has WATTS
 CAP2_STORE = 1 << 4                               # the new store is in sectors 12-13, open or not, or can't be told
 DIAG_START, DIAG_KEYUP, DIAG_STORE, DIAG_SECTOR = 0, 1, 2, 3   # DIAG_GET's sections
@@ -201,6 +203,8 @@ class T(enum.IntEnum):
     TUNER_CTL = 0xD7                             # ctl-tune
     SCAN_CTL = 0xD8                              # ctl-scan
     SCAN_STATE = 0xD9                            # ctl-scan
+    WSPR_CTL = 0xDA                              # wspr-send-3
+    WSPR_STATE = 0xDB
     SAT_LIST = 0xAA
     SAT_SET = 0xAB
     SAT_CLEAR = 0xAC
@@ -328,6 +332,9 @@ _LAYOUT = {
     T.NOISE_STATE: ("BBIHH", ("flags", "nr_type", "nb_pulses", "notch_hz", "notch_bw_hz"), None),
     T.SCAN_CTL: ("BBB", ("action", "kind", "dir"), None),   # 0 stop, 1 start, 2 skip; 0 as the keys, 1 band, 2 channels; 0 up, 1 down
     T.SCAN_STATE: ("BBBBHI", ("state", "kind", "stop", "flags", "mem", "hz"), None),
+    T.WSPR_CTL: ("BBBHH", ("action", "every", "hours", "dw", "tone"), None),   # 0 stop, 1 start, 2 one beacon
+    T.WSPR_STATE: ("BBBBBHHHHHHHHI", ("run", "flags", "every", "hours", "stop", "dw", "gives_dw", "last_dw", "last_swr", "tone",
+                                      "air_hz", "sent", "next_s", "end_s"), ("text", "rest", WSPR_TEXT_MAX, True)),
     T.WEFAX_STATE: ("BHHhH", ("state", "lpm", "ioc", "offset_dhz", "lines"), None),
     T.SAT_CLEAR: ("B", ("slot",), None),
     T.TUNER_MEM_CLEAR: ("B", ("slot",), None),
@@ -620,6 +627,10 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.NOISE_STATE and (f["flags"] & ~NOISE_FLAGS or f["nr_type"] > NOISE_NR_MAX))
            or (mtype == T.TUNER_CTL and f["action"] > 1)
            or (mtype == T.SCAN_CTL and (f["action"] > 2 or f["kind"] > 2 or f["dir"] > 1))
+           or (mtype == T.WSPR_CTL and (f["action"] > 2 or (f["action"] == 1 and f["every"] not in (2, 3, 5, 10))
+                or (f["action"] and (f["hours"] not in (1, 2, 4, 8, 24) or f["dw"] not in (2, 5, 10, 20, 50)
+                                     or (f["tone"] and not 1410 <= f["tone"] <= 1590)))))
+           or (mtype == T.WSPR_STATE and f["run"] > 3)
            or (mtype == T.SCAN_STATE and (f["state"] > 2 or f["kind"] > 1 or f["stop"] > 4 or f["flags"] & ~1))
            or (mtype == T.WEFAX_STATE and f["state"] > WEFAX_STATE_MAX)
            or (mtype == T.SAT_CLEAR and f["slot"] >= SAT_SLOTS and f["slot"] != SAT_ALL)
@@ -780,7 +791,7 @@ def encode(mtype: int, seq: int, fields: dict | None = None) -> bytes:
 
 
 def needs_control(mtype: int, fields: dict) -> bool:
-    if mtype in (T.SAT_CTL, T.SSTV_SEND, T.SCAN_CTL, T.TUNER_CTL):   # a stop needs no control
+    if mtype in (T.SAT_CTL, T.SSTV_SEND, T.SCAN_CTL, T.TUNER_CTL, T.WSPR_CTL):   # a stop needs no control
         return fields.get("action", 0) != 0
     return mtype in CONTROL_TYPES or (mtype == T.PTT and fields.get("on", 0) != 0)
 

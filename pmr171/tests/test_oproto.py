@@ -705,13 +705,39 @@ SPECS_SCAN = [
     ("scan_ctl", T.SCAN_CTL, 66, {"action": 1, "kind": 0, "dir": 1}),
     ("scan_state", T.SCAN_STATE, 0, {"state": 2, "kind": 1, "stop": 0, "flags": 1, "mem": 12, "hz": 145500000}),
     ("tuner_ctl", T.TUNER_CTL, 68, {"action": 1}),   # ctl-tune, second word bit 3
+    ("wspr_ctl", T.WSPR_CTL, 69, {"action": 1, "every": 10, "hours": 24, "dw": 50, "tone": 1500}),   # wspr-send-3, bit 6
+    ("wspr_ctl_stop", T.WSPR_CTL, 70, {"action": 0, "every": 0, "hours": 0, "dw": 0, "tone": 0}),
+    ("wspr_state", T.WSPR_STATE, 0, {"run": 0, "flags": 4, "every": 0, "hours": 2, "stop": 9, "dw": 10, "gives_dw": 7, "last_dw": 9,
+                                     "last_swr": 125, "tone": 0, "air_hz": 1503, "sent": 12, "next_s": 65535, "end_s": 4294967295,
+                                     "text": "Outside the WSPR windows"}),
 ]
 BAD_PAYLOAD_SCAN = [
     ("scan_ctl_action", "bad_value", T.SCAN_CTL, bytes((3, 0, 0))),
     ("scan_ctl_dir", "bad_value", T.SCAN_CTL, bytes((1, 0, 2))),
     ("scan_ctl_short", "bad_length", T.SCAN_CTL, bytes(2)),
     ("scan_state_stop", "bad_value", T.SCAN_STATE, struct.pack("<BBBBHI", 0, 0, 5, 0, 0, 0)),
+    ("wspr_ctl_action", "bad_value", T.WSPR_CTL, struct.pack("<BBBHH", 3, 2, 2, 10, 0)),
+    ("wspr_ctl_every", "bad_value", T.WSPR_CTL, struct.pack("<BBBHH", 1, 1, 2, 10, 0)),
+    ("wspr_ctl_hours", "bad_value", T.WSPR_CTL, struct.pack("<BBBHH", 2, 0, 3, 10, 0)),
+    ("wspr_ctl_dw", "bad_value", T.WSPR_CTL, struct.pack("<BBBHH", 1, 2, 2, 100, 0)),
+    ("wspr_ctl_tone", "bad_value", T.WSPR_CTL, struct.pack("<BBBHH", 1, 2, 2, 10, 1400)),
+    ("wspr_ctl_short", "bad_length", T.WSPR_CTL, bytes(6)),
+    ("wspr_state_run", "bad_value", T.WSPR_STATE, bytes((4,)) + bytes(24)),
+    ("wspr_state_short", "bad_length", T.WSPR_STATE, bytes(24)),
 ]
+
+
+def test_wspr_ctl():
+    from pmr171.oproto import CAP2_WSPR
+    h = (Path(__file__).resolve().parents[2] / "firmware" / "oproto" / "oproto.h").read_text()
+    assert (T.WSPR_CTL, T.WSPR_STATE, CAP2_WSPR) == (0xDA, 0xDB, 1 << 6) and "#define OPROTO_CAP2_WSPR        (1u << 6)" in h
+    assert [needs_control(T.WSPR_CTL, {"action": a}) for a in (0, 1, 2)] == [False, True, True]
+    assert not needs_control(T.WSPR_STATE, {})
+    for dw in (2, 5, 10, 20, 50):
+        for hours in (1, 2, 4, 8, 24):
+            for every in (2, 3, 5, 10):
+                f = {"action": 1, "every": every, "hours": hours, "dw": dw, "tone": 1410}
+                assert decode_payload(T.WSPR_CTL, encode_payload(T.WSPR_CTL, f)) == f
 
 
 def test_scan_ctl():

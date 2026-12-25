@@ -1055,6 +1055,41 @@ static void t_scan_ctl(void)   /* ctl-scan (cap bit 22) */
     CHECK(oproto_msg_encode(&m, b, OPROTO_SCAN_STATE_LEN - 1u) < 0, "scan state: no room");
 }
 
+static void t_wspr(void)   /* wspr-send-3 (second word, bit 6) */
+{
+    uint8_t b[128];
+    struct oproto_msg m = { .type = OP_WSPR_CTL }, d;
+    CHECK(OP_WSPR_CTL == 0xDA && OP_WSPR_STATE == 0xDB && OPROTO_CAP2_WSPR == 64u, "wspr: 0xDA, 0xDB, bit 6");
+    CHECK(oproto_type_from(OP_WSPR_CTL) == 1 && oproto_type_from(OP_WSPR_STATE) == 2, "wspr: client to radio, radio to client");
+    for (int a = 0; a < 4; a++) for (int e = 0; e < 256; e++) {   /* only the page's own figures, and any with a stop */
+        const uint8_t p[7] = { (uint8_t)a, (uint8_t)e, 2, 10, 0, 0, 0 }, h[7] = { (uint8_t)a, 2, (uint8_t)e, 10, 0, 0, 0 },
+                      w[7] = { (uint8_t)a, 2, 2, (uint8_t)e, 0, 0, 0 };
+        const bool on = a == 1 || a == 2;
+        const bool pe = a == 0 || (on && (a == 2 || e == 2 || e == 3 || e == 5 || e == 10)), he = a == 0 || (on && (e == 1 || e == 2 || e == 4 || e == 8 || e == 24)),
+                   we = a == 0 || (on && (e == 2 || e == 5 || e == 10 || e == 20 || e == 50));
+        CHECK(oproto_msg_decode(OP_WSPR_CTL, p, 7, &d) == (pe ? OPE_OK : OPE_BAD_VALUE), "wspr ctl %d: every %d", a, e);
+        if (pe) CHECK(oproto_needs_control(&d) == (a != 0), "wspr ctl %d: control for a start alone", a);
+        CHECK(oproto_msg_decode(OP_WSPR_CTL, h, 7, &d) == (he ? OPE_OK : OPE_BAD_VALUE), "wspr ctl %d: hours %d", a, e);
+        CHECK(oproto_msg_decode(OP_WSPR_CTL, w, 7, &d) == (we ? OPE_OK : OPE_BAD_VALUE), "wspr ctl %d: %d x 0.1 W", a, e);
+    }
+    const uint8_t big[7] = { 1, 2, 2, 2, 1, 0, 0 };
+    CHECK(oproto_msg_decode(OP_WSPR_CTL, big, 7, &d) == OPE_BAD_VALUE, "wspr ctl: 25.8 W isn't 0.2");
+    m.u.wspr_ctl.action = OPROTO_WSPR_START; m.u.wspr_ctl.every = 10; m.u.wspr_ctl.hours = 24; m.u.wspr_ctl.dw = 50; m.u.wspr_ctl.tone = 1590;
+    int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_WSPR_CTL_LEN && b[3] == 50 && b[5] == 0x36 && b[6] == 0x06 && oproto_msg_decode(OP_WSPR_CTL, b, 7, &d) == OPE_OK, "wspr ctl layout");
+    b[5] = 0x37; CHECK(oproto_msg_decode(OP_WSPR_CTL, b, 7, &d) == OPE_BAD_VALUE, "wspr ctl: 1591 Hz");
+    CHECK(oproto_msg_decode(OP_WSPR_CTL, b, 6, &d) == OPE_BAD_LENGTH, "wspr ctl: short");
+    memset(&m, 0, sizeof m); m.type = OP_WSPR_STATE;
+    m.u.wspr_state.run = 1; m.u.wspr_state.stop = 12; m.u.wspr_state.end_s = 86400u; m.u.wspr_state.next_s = 1200;
+    m.u.wspr_state.text = (const uint8_t *)"why"; m.u.wspr_state.len = 3;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_WSPR_STATE_LEN + 3 && b[4] == 12 && b[19] == 0xB0 && b[20] == 4 && b[22] == 0x51 && b[23] == 1 && b[25] == 'w', "wspr state layout");
+    CHECK(oproto_msg_decode(OP_WSPR_STATE, b, (uint16_t)k, &d) == OPE_OK && d.u.wspr_state.len == 3 && d.u.wspr_state.end_s == 86400u && !oproto_needs_control(&d), "wspr state round trip");
+    CHECK(oproto_msg_decode(OP_WSPR_STATE, b, OPROTO_WSPR_STATE_LEN - 1u, &d) == OPE_BAD_LENGTH, "wspr state: short");
+    m.u.wspr_state.len = OPROTO_WSPR_TEXT_MAX + 1u; CHECK(oproto_msg_encode(&m, b, sizeof b) < 0, "wspr state: text too long");
+    b[0] = 4; CHECK(oproto_msg_decode(OP_WSPR_STATE, b, (uint16_t)k, &d) == OPE_BAD_VALUE, "wspr state: run 4");
+}
+
 static void t_noise_state(void)
 {
     uint8_t b[32];
@@ -1833,6 +1868,7 @@ int main(void)
     t_tuner_ctl();
     t_noise_state();
     t_scan_ctl();
+    t_wspr();
     t_sat();
     t_diag();
     t_vectors();

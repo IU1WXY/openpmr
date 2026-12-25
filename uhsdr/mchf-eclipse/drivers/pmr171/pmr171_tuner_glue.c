@@ -595,6 +595,12 @@ uint8_t Pmr171Tuner_TuneFloor(uint32_t hz)
     return st > 1u && tun_tune_needs_w(tn.lay, pmr171_board.a, range_now(), pmr171_watt_w, hz) == 0u ? st : 0u;
 }
 
+uint16_t Pmr171Tuner_ReadStep(uint32_t hz, uint8_t *step)
+{
+    *step = pmr171_txcal.ok ? tun_floor_step(tn.lay, pmr171_board.a, pmr171_txcal.range, pmr171_watt_w, hz) : 0u;
+    return *step != 0u ? tun_read_dw(tn.lay, hz) : 0u;
+}
+
 /* join-5: the tuner's own tune is on (keyed or between its key-ups), not a sweep's or the outside tuner's carrier */
 int Pmr171Tuner_Tuning(void) { return tuning; }
 

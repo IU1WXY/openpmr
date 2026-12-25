@@ -177,6 +177,22 @@ static void t_key(void)
     CHECK(swrm.fwd_pwr == ref_fwd(tx5, 5), "first TX result %.3f W, want %.3f W (TX reads only)", swrm.fwd_pwr, ref_fwd(tx5, 5));
 }
 
+/* 6a of review-tx-mends: a WSPR beacon far over its power ends by new results (pmr171_wspr_glue.c, measure): each one counts, a failed read doesn't */
+static void t_results(void)
+{
+    ts.txrx_mode = TRX_MODE_TX;
+    for (unsigned k = 0; k < 2u; k++) {
+        fail_pwr = k != 0u;
+        const uint32_t was = pmr171_meter_results;
+        unsigned got = 0;
+        for (unsigned i = 0; i < 50u; i++) got += Pmr171Meters_UpdatePowerAndVSWR() != 0;
+        CHECK(got == (k ? 0u : 10u) && pmr171_meter_results - was == got, "50 reads%s: %u results, %u counted", k ? " that fail" : "", got, (unsigned)(pmr171_meter_results - was));
+    }
+    fail_pwr = false;
+    Pmr171Meters_PwrRestart();
+    ts.txrx_mode = TRX_MODE_RX;
+}
+
 /* point 3: Pmr171Meters_PwrRestart; a sweep point's result holds its own reads only */
 static void t_restart(void)
 {
@@ -616,6 +632,7 @@ int main(void)
     t_startup_row();
     t_key();
     t_restart();
+    t_results();
     t_coupling();
     t_volt_cal();
     t_scan_lift();
