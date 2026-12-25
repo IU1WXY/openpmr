@@ -107,7 +107,7 @@ int main(void)
     sb_mem[UK_MD_DIGI] = 0; sb_mem[UK_MD_RTTY] = 0; ts.digital_mode = DigitalMode_None;
     ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 0; auto_lsb = 0; w.digi_lsb = 1;
     CHECK(Pmr171Cat_ModeApply(&w, 1) == 1 && ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
-    /* round 3, SSTV: sends on LSB as on USB, with the digital source; never on FM; its audio isn't mirrored */
+    /* round 3, SSTV: sends on LSB as on USB; never on FM; its audio isn't mirrored */
     ts.tx_audio_source = TX_AUDIO_DIG;
     ts.dmod_mode = DEMOD_LSB; CHECK(ssb_now());
     ts.dmod_mode = DEMOD_USB; CHECK(ssb_now());

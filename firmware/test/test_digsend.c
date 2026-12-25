@@ -568,7 +568,7 @@ static void ends(void)
         }
 }
 
-/* a send only ever goes out by the USB audio source: with any other picked since, the mic's or the line's own audio, or
+/* in a key-up that isn't the send's (pmr171_own_src 0), with another source than USB audio picked, the mic's or the line's own audio, or
  * on USB I/Q silence, until the main loop stops the send */
 static void sources(void)
 {
