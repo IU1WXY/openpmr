@@ -152,10 +152,33 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     return txsw_spk_key(row(), spk_mode(), spk_on(row()), &spk, ops, n);   /* spkamp-tx: the amp off first */
 }
 
+#ifdef PMR171_DEV_BIAS
+/* bias-offset: the test image only (tools/build-uhsdr.sh firmware-pmr171-devbias). The release scripts refuse a file
+ * with this text in it, and the layout check fails any other image that has the function. */
+static const char dev_bias_mark[] = "PMR171 DEV BIAS TEST IMAGE";
+uint8_t pmr171_dev_bias;
+int Pmr171DevBias_TestImage(void);
+int __attribute__((noinline, used)) Pmr171DevBias_TestImage(void)
+{
+    const char *m = dev_bias_mark;
+    __asm__ volatile ("" : "+r"(m));   /* kept in the image, and the answer not known to the compiler */
+    return m != NULL;
+}
+static uint8_t bias_pick(void)
+{
+    return Pmr171DevBias_TestImage() && pmr171_dev_bias <= PMR171_DEV_BIAS_MAX ? (uint8_t)(50u * pmr171_dev_bias) : 0u;
+}
+#else
+static uint8_t bias_pick(void) { return 0u; }   /* the table alone */
+#endif
+
 unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
 {
-    /* HF from the radio's own calibration (tx-cal), VHF/UHF as before */
-    return latch.keyed ? txsw_drive_cal(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal, ops) : 0u;
+    /* HF from the radio's own calibration (tx-cal) and the bias table (bias-offset), VHF/UHF as before */
+    rfp_variant_t v;
+    const uint8_t a = Pmr171RfPath_GetVariant(&v) ? (uint8_t)v.a : TXSW_ANY_VARIANT;   /* not known: no row */
+    return latch.keyed ? txsw_drive_bias(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal,
+                                         a, bias_pick(), ops) : 0u;
 }
 
 int Pmr171TxSwitch_MoveRefused(uint32_t hz)

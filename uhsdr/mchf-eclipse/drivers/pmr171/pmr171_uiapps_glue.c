@@ -93,6 +93,9 @@ int  Pmr171Js8_SetInfo(const char *t);
 #include "pmr171_fm_glue.h"     /* menu-out-fix: the broadcast FM rows */
 #include "pmr171_koch_glue.h"   /* the Koch rows */
 #include "pmr171_cwtext_glue.h" /* the CW beacon rows */
+#ifdef PMR171_DEV_BIAS
+#include "pmr171_txswitch_glue.h"
+#endif
 #include "osc_interface.h"
 #include "ui_spectrum.h"      /* menu-out-fix-2: sd, SPECTRUM_AGC_SCALING */      /* osc->setPPM: frequency calibration */
 #include <math.h>   /* the GPS rose */
@@ -466,6 +469,9 @@ static int32_t row_get(void *ctx, unsigned row)
         return row == ST_R_PT_STEP ? (int32_t)(v >> PWRTAB_STEP_SHIFT) : (int32_t)(v & PWRTAB_DW_MASK);
     }
     case ST_R_SPUR_TX:   return pmr171_spur_tx;
+#ifdef PMR171_DEV_BIAS
+    case ST_R_DEV_BIAS:  return pmr171_dev_bias;   /* bias-offset */
+#endif
     case ST_R_TUNE_PWR:  return ts.tune_power_level;
     case ST_R_MIC_SRC:   return ts.tx_audio_source;
     case ST_R_MIC_GAIN:  return ts.tx_gain[TX_AUDIO_MIC];
@@ -950,6 +956,9 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         if ((refused = Pmr171EepromCal_SetPwrW((uint16_t)v, hold_note, sizeof hold_note)) != NULL) return 1;   /* watts-power: the one setter */
         break;
     case ST_R_SPUR_TX:   pmr171_spur_tx = v != 0; break;    /* spur-guard: every key-up reads it */
+#ifdef PMR171_DEV_BIAS
+    case ST_R_DEV_BIAS:  pmr171_dev_bias = (uint8_t)v; break;   /* bias-offset: the next key-up reads it; never stored */
+#endif
     case ST_R_WATT:                                        /* watt-protect: the TX protection reads it, 1-50 W, every band */
         if ((refused = txpr_watt_refused((uint8_t)v, pmr171_pwr_w, q10_note, sizeof q10_note)) != NULL) return 1;   /* Q10 */
         pmr171_watt_w = (uint8_t)v;

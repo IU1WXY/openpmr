@@ -653,6 +653,24 @@ build/test_txrxswitch: test/test_txrxswitch.c $(RM_SRC) $(TXRX_G).c $(TXRX_G).h 
 	sed '/^#include/d' $(TXRX_G).h > build/txrxswitch_glue.h
 	sed '/^#include/d' $(TXRX_G).c > build/txrxswitch_glue.c
 	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+# bias-offset: the bias rule with the table as the firmware has it and with something in it; the whole key-up with the
+# bench image's developer row; that row in the settings table of that image, and its words in no other
+.PHONY: run-biasoff
+test: run-biasoff
+run-biasoff: build/test_biasoff build/test_biasoff_set build/test_biasrow $(if $(TXRX_T),build/test_txrxswitch_dev)
+	timeout 60 ./build/test_biasoff
+	timeout 60 ./build/test_biasoff_set
+	timeout 60 ./build/test_biasrow
+	@! grep -qa -e "10 and 17 m bias" -e "DEV BIAS" build/test_settings build/test_txrxswitch 2>/dev/null || { echo "biasoff: the developer row in a build without its flag"; exit 1; }
+	$(if $(TXRX_T),timeout 60 ./build/test_txrxswitch_dev,@echo "biasoff: the key-up skipped, no $(RM_SRC)")
+build/test_biasoff: $(TXSW) txswitch/txswitch.h $(EEC) softi2c/softi2c.c test/test_biasoff.c | build
+	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@
+build/test_biasoff_set: $(TXSW) txswitch/txswitch.h $(EEC) softi2c/softi2c.c test/test_biasoff.c | build
+	$(CC) $(CFLAGS) -DPMR171_BIAS_PCT_17M=30u -DPMR171_BIAS_PCT_10M=100u $(filter %.c,$^) -o $@
+build/test_biasrow: settings/settings.c settings/settings.h $(UIM) uikeys/uikeys.c test/test_biasrow.c | build
+	$(CC) $(CFLAGS) -DPMR171_DEV_BIAS $(filter %.c,$^) -o $@
+build/test_txrxswitch_dev: build/test_txrxswitch
+	$(CC) $(CFLAGS) -DPMR171_DEV_BIAS -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 # unknown-board (test row A9): the board check forced to unknown and real unknown boards, every TX source through the
 # requests, the tune and the TX switch as built, over the real policy glue. UNKB_SRC: every file that asks for TX and how;
 # the two counts: only the PTT handler and the tune switch to TX, only Request_TxOn sets the PTT request.

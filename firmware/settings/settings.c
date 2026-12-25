@@ -51,6 +51,9 @@ static const st_opt_t o_tot[] ST_BANK2 = { "40 s", "41 s", "42 s", "43 s", "44 s
 static const st_opt_t o_tunepwr[] ST_BANK2 = { "30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
     "5", "4", "3", "2", "1", "as TX power", "" };   /* steps-30: the level index is 30 - step, 30 keep the TX step */
 static const st_opt_t o_pwrby[] ST_BANK2 = { "Watts", "Steps", "" };   /* pmr171_pwr_by */
+#ifdef PMR171_DEV_BIAS
+static const st_opt_t o_devbias[] ST_BANK2 = { "off", "half", "full", "" };   /* pmr171_dev_bias */
+#endif
 static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
@@ -191,6 +194,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* spur-guard: off, TX from 28.0 to 29.7 MHz, and from 50.0 to 54.0 MHz over the IF path, is refused (TXR_SPUR) */
     { 1012, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "10 m and 6 m TX", "", "", o_offon, NULL,
       "TX on 10 m and 6 m can send stray signals. On: only for a dummy load or tests." },
+#ifdef PMR171_DEV_BIAS   /* bias-offset: a test image's row, no store id: off at every start */
+    { ST_KEY_NONE + 64, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "10 and 17 m bias", "", "", o_devbias, NULL,
+      "Test image, power range 1: more bias toward 80 m's, and more heat. Read at key-up, never saved." },
+#endif
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },

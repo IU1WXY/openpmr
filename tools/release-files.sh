@@ -28,6 +28,7 @@ if [ "$size" -gt 1179648 ] && [ $past9 != 1 ]; then
   [ "$(od -An -tx1 -j29 -N3 "$r/FW-NEW.bin" | tr -d ' ')" = 4f504d ] || die "$over and has no OpenPMR model mark, as a stock firmware file; --past-9 allows it"
 fi
 ! LC_ALL=C grep -qaF 'PMR171 UNKNOWN BOARD TEST IMAGE' "$r/FW-NEW.bin" || die "refused: FW-NEW.bin is the unknown-board test image (test row A9), never a release"
+! LC_ALL=C grep -qaF 'PMR171 DEV BIAS TEST IMAGE' "$r/FW-NEW.bin" || die "refused: FW-NEW.bin is the bias test image (bias-offset), never a release"
 [ -d "$r/source" ] || die "refused: $r/source is missing"
 mapfile -t files < <(ls -A -- "$r/source")
 main=()
