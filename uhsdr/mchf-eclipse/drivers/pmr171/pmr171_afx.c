@@ -134,18 +134,27 @@ static struct {
     float32_t st[2][NUM_AUDIO_CHANNELS][AFX_BP_TAPS_MAX + EDGE_BLOCK_MAX - 1u];
     arm_fir_instance_f32 fir[2][NUM_AUDIO_CHANNELS];   /* numTaps 0 until the first design: pass-through */
     volatile uint8_t live;
+    volatile uint16_t moved;                           /* CW: the path is not "Custom", and the FIR stands in for it, its middle here; else 0 */
 } bp;
+
+bool Pmr171Afx_EdgesOn(void) { return ts.filter_path == PMR171_PATH_CUSTOM || bp.moved != 0u; }
+uint16_t Pmr171Afx_PathOffset(uint16_t offset) { const uint16_t m = bp.moved; return m ? m : offset; }
 
 void Pmr171Afx_SetEdges(bool cw)
 {
-    if (ts.filter_path != PMR171_PATH_CUSTOM)
-        return;
-    const unsigned b = cw ? 2u : 0u;
-    int lo = pmr171_rx_edge[b], hi = pmr171_rx_edge[b + 1u];
-    const int top = pmr171_edge_max[b + 1u];
-    if (hi - lo < PMR171_EDGE_MIN_WIDTH) {              /* clamped, never refused */
-        hi = lo + PMR171_EDGE_MIN_WIDTH;
-        if (hi > top) { hi = top; lo = hi - PMR171_EDGE_MIN_WIDTH; }
+    int lo, hi;
+    if (ts.filter_path == PMR171_PATH_CUSTOM) {
+        const unsigned b = cw ? 2u : 0u;
+        lo = pmr171_rx_edge[b]; hi = pmr171_rx_edge[b + 1u];
+        const int top = pmr171_edge_max[b + 1u];
+        if (hi - lo < PMR171_EDGE_MIN_WIDTH) {          /* clamped, never refused */
+            hi = lo + PMR171_EDGE_MIN_WIDTH;
+            if (hi > top) { hi = top; lo = hi - PMR171_EDGE_MIN_WIDTH; }
+        }
+        bp.moved = 0u;
+    } else {
+        const FilterPathDescriptor *p = &FilterPathInfo[ts.filter_path];
+        if (!cw || !afx_cw_edges(p->offset, FilterInfo[p->id].width, (int)ts.cw_sidetone_freq, &lo, &hi)) { bp.moved = 0u; return; }   /* key: follow */
     }
     const uint8_t k = bp.live ^ 1u;
     const unsigned nt = afx_bp_design(&lo, &hi, EDGE_FS, bp.h[k]);
@@ -153,6 +162,7 @@ void Pmr171Afx_SetEdges(bool cw)
         arm_fir_init_f32(&bp.fir[k][ch], (uint16_t)nt, bp.h[k], bp.st[k][ch], EDGE_BLOCK_MAX);   /* zeroes the state */
     __DMB();
     bp.live = k;
+    if (ts.filter_path != PMR171_PATH_CUSTOM) bp.moved = (uint16_t)((lo + hi) / 2);
 }
 
 void Pmr171Afx_RxEdges(float32_t *buf, unsigned ch, unsigned n)

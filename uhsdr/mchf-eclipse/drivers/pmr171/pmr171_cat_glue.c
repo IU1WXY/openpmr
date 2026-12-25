@@ -21,6 +21,7 @@
 #include "pmr171_txpolicy_glue.h"
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
+#include "pmr171_afx.h"
 #include "audio_driver.h"
 #include "radio_management.h"
 #include "ui_driver.h"
@@ -679,6 +680,7 @@ static void glue_cw_ctl(cwp_ctl_t c, int32_t f)
             softdds_configRunIQ(freq, ts.samp_rate, 0);
             UiDriver_FrequencyUpdateLOandDisplay(false);
             CwDecode_Filter_Set();
+            Pmr171Afx_SetEdges(true);   /* the filter still passes the pitch */
         }
         break;
     case CWP_DELAY:    ts.cw_rx_delay = (uint8_t)f; break;
