@@ -116,16 +116,14 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
 CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
 B2_LO=$((0x08100000)) B2_HI=$((0x08180000)) B2_MIN_FREE=4096
-# Bank 1's floor is room for the next round of merges (docs/flash-design.md, 5). It was 64 KB. It is 24 KB for one release, the last that ends in
-# sector 9: the one after it opens sectors 10-11 (256 KB, PAST_9 below), and tables and main-loop code move there. So it is 24 KB only while PAST_9 is 0, and 64 KB again with it on (set below).
+# Bank 1's floor is room for the next round of merges (docs/flash-design.md, 5): 64 KB. It was 24 KB for one release, 1.0-beta1-test.15,
+# the last that ends in sector 9 (PAST_9 0).
 # layout-11: the image ends in sector 9 until a release whose writer takes sectors 1-11 is out: no older radio can write a
 # longer one over the cable, and by USB stick a longer one erases the settings a release up to 1.0-beta1-test.13 keeps in 10-11
-# (docs/reports/layout-11.md). PAST_9=1 here, when the owner decides it, opens sectors 10-11 and the 4 KB floor moves there.
-# BANK2_PAST_9 in the environment is for the negative tests, and a line says so when it opened them.
-PAST_9=0
-if [ "$PAST_9" != 1 ] && [ "${BANK2_PAST_9:-0}" = 1 ]; then
-  PAST_9=1; echo "layout: sectors 10-11 opened by BANK2_PAST_9=1 in the environment, not by PAST_9: no build to release"
-fi
+# (docs/reports/layout-11.md). PAST_9=1: the release after 1.0-beta1-test.15, whose writer is the first to take them, uses
+# sectors 10-11, and the 4 KB floor is at the end of 11. 0 closes them again. tools/make-update.py and tools/release-files.sh read
+# this line, so it stays "PAST_9=" and one digit. Nothing in the environment changes it; the negative tests run a copy with 0.
+PAST_9=1
 B2_END=$B2_HI B1_MIN_FREE=65536
 if [ "$PAST_9" != 1 ]; then B2_END=$((0x08140000)) B1_MIN_FREE=24576; fi
 end1=$APP_LO end2=$B2_LO b2=0

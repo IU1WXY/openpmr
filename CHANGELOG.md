@@ -75,7 +75,8 @@ Changes since test.14. Where a line does not say it was tried on the radio, no r
 - When writing the store keeps failing, the radio stops trying after three failed copies, until the next start. Before, each save could erase the sector again and hold the radio up. Saves that still fit go in; the others are refused, as after three failed erases. Found by @aramder ([#414](https://github.com/picocryptfan/openpmr/pull/414)). Tested on a computer.
 - A settings restore sets Preamp before RF gain. Before, an RF gain over 48 could come back as 48 when the radio was on preamp B. Found by @aramder ([#414](https://github.com/picocryptfan/openpmr/pull/414)). Tested on a computer.
 - The app shows the radio's RIT and XIT offsets, and its R/X key turns the last offset back on. Before, it always read them as 0. Found during the review of [#414](https://github.com/picocryptfan/openpmr/pull/414). Tested on a computer.
-- The radio's updater, the app and `pmr171` can now write a firmware of up to 1,441,792 bytes. This build still ends where test.14's does. A bigger one is refused over the cable while a radio still keeps its settings in the old place. Tested on a computer.
+- The radio's updater, the app and `pmr171` can now write a firmware of up to 1,441,792 bytes. A bigger one is refused over the cable while a radio still keeps its settings in the old place. Tested on a computer.
+- This version may be bigger than the radio on test.14 can write over the cable: put 1.0-beta1-test.15 on first, or use a USB stick. From test.13 or older, install test.15 first and start it once, or a stick install loses your settings and keys ([how to install](docs/install.md)). Not tried on a radio yet.
 
 ## 1.0-beta1-test.14 - 2026-12-24
 
