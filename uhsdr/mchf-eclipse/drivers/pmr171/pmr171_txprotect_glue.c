@@ -448,7 +448,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     {
         long_shown = 1;
         long_ms = ms;
-        return RadioManagement_PowerStepSet() != 0u ? TXPR_LONG_TX_TEXT : TXPR_LONG_TX_MIN_TEXT;
+        return Pmr171TxCarrier_FmByChip(freq) ? TXPR_LONG_TX_CHIP_TEXT
+             : RadioManagement_PowerStepSet() != 0u ? TXPR_LONG_TX_TEXT : TXPR_LONG_TX_MIN_TEXT;
     }
     return NULL;
 }

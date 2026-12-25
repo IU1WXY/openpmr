@@ -618,7 +618,8 @@ void Pmr171MainView_AlertDraw(bool scope_pass)
     const char* msg = Pmr171UiKeys_Message != NULL ? Pmr171UiKeys_Message() : NULL;
     if (msg == NULL && alert_cui[0] == 0 && Pmr171UiKeys_Notice != NULL)
     {   /* keys-ind: TX off or muted stays on the line, under a key's message and any other alert */
-        msg = Pmr171Fault_TxHeld() ? txr_text(TXR_RESCUE_START) : Pmr171UiKeys_Notice();   /* boot-rescue: how to end the hold */
+        const int held = Pmr171Fault_TxHeld();   /* boot-rescue: how to end the hold; join-6: or that the image isn't whole */
+        msg = held ? txr_text(held == PMR171_HELD_IMAGE ? TXR_IMAGE_CUT : TXR_RESCUE_START) : Pmr171UiKeys_Notice();
     }
     const char* s = msg != NULL ? msg : alert_cui;
     const uint16_t col = msg != NULL ? C(fg) : alert_cui_col, x = m->pad;

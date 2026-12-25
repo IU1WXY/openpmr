@@ -61,7 +61,9 @@ static const char *fdv_why;      /* why it can't open */
 static const char *Pmr171Fdv700_Why(void) { return fdv_why; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
-static int Pmr171Fault_TxHeld(void) { return on[S_RESCUE]; }   /* boot-rescue: no TX until that start has finished */
+enum { PMR171_HELD_RESCUE = 1, PMR171_HELD_IMAGE = 2 };   /* pmr171_fault.h's */
+static int held_by = PMR171_HELD_RESCUE;
+static int Pmr171Fault_TxHeld(void) { return on[S_RESCUE] ? held_by : 0; }   /* boot-rescue: no TX until that start has finished */
 static int Pmr171ChanUi_TxOff(void) { return on[S_CHAN]; }   /* chan-txoff: the channel in use has its TX row off, PTT kept */
 #define pmr171_cw_practice (on[S_PRACTICE])   /* dead-settings: CW practice (TRAINING) refuses after the policy, PTT kept */
 
@@ -132,6 +134,9 @@ int main(void)
     bool pa;
     int pairs = 0;
     CHECK(run(-1, -1, DEMOD_DIGI, &pa) && !pa && notes == 0 && ts.ptt_req && drops == 0 && protect_asked == 1);
+    held_by = PMR171_HELD_IMAGE;                            /* join-6: the firmware's end missing: its own reason */
+    CHECK(!run(S_RESCUE, -1, DEMOD_USB, &pa) && notes == 1 && noted == TXR_IMAGE_CUT && !ts.ptt_req && drops == 1);
+    held_by = PMR171_HELD_RESCUE;
     for (int a = 0; a < S_N; a++) {                         /* each check alone */
         const bool ok = run(a, -1, DEMOD_DIGI, &pa);
         if (ok || notes != 1 || noted != expect(a, -1))

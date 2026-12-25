@@ -65,6 +65,19 @@ typedef struct {
 
 _Static_assert(sizeof(fw_handoff_t) <= FW_HANDOFF_SPACE, "fw_handoff_t outgrew its DTCM space");
 
+/* join-6: 1 when the n bytes at w can be the writer (fwprog.ld): it fits ITCM, its first word is a stack in DTCM under the
+ * kept words, its second an odd address inside it, and its last 32 bytes aren't blank. A USB stick's write that stopped
+ * leaves blank flash from there on, and a jump into that never comes back. */
+static inline int fw_writer_there(const uint32_t *w, uint32_t n)
+{
+    if (n < 64u || n > 0x10000u || w[0] <= 0x20001000u || w[0] > 0x2001FC00u || (w[1] & 1u) == 0u || w[1] >= n)
+        return 0;
+    for (uint32_t i = n / 4u - 8u; i < n / 4u; i++)
+        if (w[i] != 0xFFFFFFFFu)
+            return 1;
+    return 0;
+}
+
 /* The app's hook (the fork's pmr171_fwprog.c): never returns. */
 void Pmr171Update_Handoff(const fw_handoff_t *h);
 int Pmr171Update_HasWriter(void);   /* nonzero when this image carries the writer, so the handoff goes */

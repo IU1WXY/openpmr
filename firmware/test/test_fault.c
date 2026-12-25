@@ -10,8 +10,12 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "uhsdr_board.h"
+#include "pmr171_fault.h"
+static volatile uint32_t image_end_word[1];
+#define IMAGE_END_WORD image_end_word[0]
 #include FAULT_SRC
 
+static volatile uint32_t image_end_word[1] = { PMR171_IMAGE_END };   /* the linker script's pmr171_image_end */
 stub_iwdg_t stub_iwdg;
 uint32_t stub_ipsr;
 stub_rcc_t stub_rcc;
@@ -572,6 +576,22 @@ static void t_start_count(void)
     CHECK(next_start(POWER) == 0 && !Pmr171Fault_TxHeld());
 }
 
+/* join-6: an image whose last word is blank (a stick's write that stopped) never transmits, whatever else ends */
+static void t_image_cut(void)
+{
+    words_clear(0);
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_TxHeld() == 0);
+    image_end_word[0] = 0xFFFFFFFFu;
+    CHECK(Pmr171Fault_TxHeld() == 0);                        /* read at the start alone */
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE);
+    Pmr171Fault_LoopRan(4000u); Pmr171Fault_LoopRan(4000u + SC_RUN_MS);
+    CHECK(Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE);        /* a finished start doesn't end it */
+    image_end_word[0] = 0xDEADFFFFu;
+    CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE);
+    image_end_word[0] = PMR171_IMAGE_END;
+    CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == 0);
+}
+
 /* review-361 M1: a crash late in the run counts for 10 minutes; what the user ends never does */
 static void t_late_crash(void)
 {
@@ -677,7 +697,7 @@ int main(void)
     t_keyed_until_run();
     t_tx_mark();
     t_keyed_marks();
-    t_start_count();
+    t_start_count(); t_image_cut();
     t_late_crash();
     t_start_finished();
     t_audio_restart();

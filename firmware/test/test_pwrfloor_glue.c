@@ -337,10 +337,14 @@ static void under_floor(void)
             CHECK(NEAR(t8, tfw) && w < (float)ts0 + 0.01f);
             /* the watt protection by this table, in CW, wins over the step: one watt under what the step gives */
             const uint8_t under = (uint8_t)(tfw > 2.0f ? tfw - 0.7f : 1.0f);
-            for (unsigned n = 0; n < 2u; n++) {
-                pmr171_watt_w = under;
-                pmr171_pwr_w = n ? 200 : 10;
-                CHECK(tune_w(level_for(dial), &w) < (float)under * 1.01f && w < (float)ts0 + 0.01f);
+            /* join-6: and at half the table's own watts there, where the step is refused as a setting (floor_dw 0) */
+            const uint8_t low = (uint8_t)(tfw * kt * kt > 2.0f ? tfw * kt * kt / 2.0f : 1.0f);
+            for (unsigned n = 0; n < 4u; n++) {
+                const uint8_t lim = n < 2u ? under : low;
+                pmr171_watt_w = lim;
+                pmr171_pwr_w = (n & 1u) ? 200 : 10;
+                /* as low as 1 W the points' whole 0.1 W show: 1.016 W on 160 m (NEAR's bound) */
+                CHECK(tune_w(level_for(dial), &w) < (float)lim * (n < 2u ? 1.01f : 1.05f) && w < (float)ts0 + 0.01f);
             }
             pmr171_watt_w = 20;
             pmr171_pwr_w = 80;

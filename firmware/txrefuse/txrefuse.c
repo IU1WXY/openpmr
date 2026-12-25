@@ -70,6 +70,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
     [TXR_SPUR]            = { "TX off: stray signals, 10/6 m", 1 },   /* spur-guard */
     [TXR_NO_POWER]        = { "TX off: no power measured", 0 },   /* tx-guards: the protection shows its own two lines */
+    [TXR_IMAGE_CUT]       = { "TX off: firmware not complete", 1 },   /* join-6: write it again */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 

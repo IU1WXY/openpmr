@@ -93,6 +93,8 @@ int Pmr171TxCarrier_CwGap(void) { const int g = cw_gap; cw_gap = 0; return g; }
 float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
 float Pmr171EepromCal_CarrierW(uint32_t hz) { (void)hz; return table_w; }
 int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, so no break-in time */
+static int by_chip;
+int Pmr171TxCarrier_FmByChip(uint32_t hz) { (void)hz; return by_chip; }   /* join-6: FM the BK4819 makes */
 int Pmr171TxCarrier_TuneKeyingUp(void) { return 0; }   /* band-drive-3: no tune key-up running */
 uint8_t Pmr171EepromCal_BandIndex(uint32_t freq_hz) { (void)freq_hz; return 0xff; }
 void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *other) { (void)freq_hz; *drive = *other = trim_v; }
@@ -595,6 +597,9 @@ static void t_long_note(void)
     CHECK(long_run(TXPR_POWER_STEPS - 11u, 11, 0, TXPR_LONG_TX_TEXT) == n, "step 11: the note with the cap");
     CHECK(long_run(TXPR_POWER_STEPS - 10u, 10, 0, NULL) == 0, "step 10: nothing is lowered, no note");
     CHECK(long_run(TXPR_POWER_STEPS - 5u, 5, 1, TXPR_LONG_TX_TEXT) == n, "in watts: the note, whatever the step kept beside them");
+    by_chip = 1;
+    CHECK(long_run(TXPR_POWER_STEPS - 20u, 20, 0, TXPR_LONG_TX_CHIP_TEXT) == n, "FM by the BK4819: no step named");
+    by_chip = 0;
     sl_rx();
     ts.power_level = lvl; step_set = 0; in_watts = 0; step = (txpr_step_t){ 0 };
     pmr171_tot_timer = tot;

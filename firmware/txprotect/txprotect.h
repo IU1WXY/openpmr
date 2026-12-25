@@ -106,6 +106,8 @@
 #define TXPR_LONG_TX "LONG TX: "
 #define TXPR_LONG_TX_TEXT TXPR_LONG_TX "STEP 10 AT MOST"
 #define TXPR_LONG_TX_MIN_TEXT TXPR_LONG_TX "POWER TO LOWEST"
+/* join-6: FM the BK4819 makes: the step only caps its own loop, and whether that lowers the power isn't known */
+#define TXPR_LONG_TX_CHIP_TEXT TXPR_LONG_TX "TAKE A BREAK SOON"
 #define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
 #define TXPR_DERATE_N     3u     /* pa-derate: the temperature cap's points in a row */
 #define TXPR_DUTY_BUCKETS 30u    /* pa-derate: the duty window in this many buckets: keyed time leaves it 29/30 to 1 window later */

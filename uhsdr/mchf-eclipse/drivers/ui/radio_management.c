@@ -1839,14 +1839,14 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tx_ok = false;
             why = TXR_PRACTICE;
         }
-        else if (Pmr171Fault_TxHeld()) // boot-rescue: the rescue started the radio by itself: no TX until this start has finished
+        else if (Pmr171Fault_TxHeld()) // boot-rescue: the rescue started the radio by itself: no TX until this start has finished; join-6: or the image isn't whole
         {
             tx_ok = false;
             ts.ptt_req = false; // no key held from before keys when the hold ends
 #ifdef PMR171_CAT
             CatDriver_DropPtt();
 #endif
-            why = TXR_RESCUE_START;
+            why = Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE ? TXR_IMAGE_CUT : TXR_RESCUE_START;
         }
         else if (Pmr171ChanUi_TxOff()) // chan-txoff: the channel in use has its TX row off (the channel programmer)
         {
