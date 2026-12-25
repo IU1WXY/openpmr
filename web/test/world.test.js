@@ -114,7 +114,7 @@ async function page(opts = {}) {
   if (opts.region !== undefined) await s.request(O.T.SET_VALUE, { item: W.REGION, value: opts.region }, [O.T.SETTING]);
   const read = await C.readAll(s), p = { $, radio, s, said: [], shown: null, writes: 0, stored: read.chans, work: read.chans.map(c => Object.assign({}, c)), info: read.info, edits: 0 };
   if (opts.unread) p.work = [];
-  const window = { Oproto: O, OprotoWorld: W, pmrViews: {}, pmrChannels: { work: () => p.work, info: () => p.info, pending: () => p.edits, say: t => p.said.push(t),
+  const window = { Oproto: O, OprotoWorld: W, OprotoChan: C, pmrViews: {}, pmrChannels: { work: () => p.work, info: () => p.info, pending: () => p.edits, say: t => p.said.push(t),
     showPlan: (text, lines, go) => { p.shown = { text, lines, go }; }, write: async () => { p.writes++; p.out = await C.writeChanged(s, p.stored, p.work, '1.1'); } } };
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'world-ui.js'), 'utf8'), vm.createContext({ window, document: { getElementById: $, createElement: el }, Promise, Set, JSON, Math, Object, String }));
   if (!opts.offline) window.pmrViews.connected(s);
