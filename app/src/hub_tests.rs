@@ -1615,4 +1615,5 @@ fn state_with_watts() {
     p[12] = 0;
     p[21..23].fill(0);
     assert_eq!(read(&p), Some((Some(10), None, None))); // 0: a step set, the watts not known
+    assert_eq!(state_set(&SetFields { power_dw: Some(50), ..Default::default() }), [0x10, 50, 0]); // and 5 W set
 }

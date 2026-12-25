@@ -429,6 +429,9 @@ static void watts_by_table(void)
     CHECK(Pmr171EepromCal_WattsHere());
     pmr171_txcal.range = 2;
     CHECK(!Pmr171EepromCal_WattsHere());
+    uint16_t none = 9, no_top = 9;
+    Pmr171EepromCal_LinkDw(bands[0], &none, &no_top);
+    CHECK(none == 0 && no_top == 0);        /* no built-in table here: neither is told */
     pmr171_txcal.ok = 0;
     CHECK(Pmr171EepromCal_WattsHere());
     pmr171_txcal.ok = 1;
