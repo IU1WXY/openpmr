@@ -524,7 +524,11 @@ B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_tur
 # js8_compose.c (the JS8 keypad) and memmap.c (channels as the app reads and writes them): called only by the screens,
 # the key poll and the link's messages, and no pointer to one is held (flash-room, from the image). The two that save
 # a channel for the app, memmap_set and memmap_chan_set, stay in bank 1 (B2_KEEP).
-ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg js8/js8_compose memmap/memmap
+# The FT8 and FT4 decoder (fx_dec.c, fx_code.c) and the DSC, NAVTEX and fax decoders (flash-room, batch 12): the main loop feeds and
+# steps them in receive (Pmr171Ft8_Tick through fx_engine.c, decrx_feed), nothing sends through them and no pointer to
+# one is held. JS8's glue (Pmr171Js8_Run) stays in bank 1: it arms JS8's answers, a key-up.
+ROOM_B2_RX := ft8/fx_dec ft8/fx_code dsc/dsc navtex/navtex wefax/wefax_rx
+ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
 B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 # flash-room: tables that repeat themselves are held once and built in ITCM at start (drivers/pmr171/pmr171_romtab.h).
 # Their own sources are built under other names, which nothing reads; pmr171_romtab.c without LTO, so its RAM
@@ -542,7 +546,7 @@ build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 # room: the app screens' text and tables to flash sectors 8-9, the same way: these files draw and edit screens
 # from the main loop only (layout check 5), so each is built without LTO and every .rodata* section renamed
 # into .bank2_ro (unused ones are still dropped by --gc-sections). js8_msg.c, the JS8 text and word list code, the same.
-ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod js8/js8_msg js8/js8_compose memmap/memmap
+ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
 $(patsubst %,build-fw/%.o,$(ROOM_B2)): build-fw/%.o: $(PMR171_FW)/%.c
 	$(ECHO) "  [CC] $@ (no LTO, read-only data to .bank2_ro)"
 	@mkdir -p $(dir $@)
