@@ -54,6 +54,8 @@ static int waiting;    /* review-260f 6: a request waiting for its apply; Pmr171
 static __attribute__((unused)) int Pmr171ChanUi_KeyUpWait(void) { return scanning || waiting; }
 static const char *over;   /* fix-364c: tune_over's text, the tune step over the user's Watt protection */
 static const char *tune_over(uint32_t hz) { (void)hz; return over; }
+static const char *wait_note;   /* join-5: tune_held's text, the power held under the tune's step */
+static const char *tune_held(uint32_t hz) { (void)hz; return wait_note; }
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
@@ -393,6 +395,16 @@ int main(void)
         auto_no = NULL;
     }
     over = NULL;
+    fresh();   /* join-5: the power held under the tune's step: the same */
+    tn.state = TUN_MATCHED;
+    tn.relays = rly.want = rly.latched = 0x1234u;
+    rly.known = ALL;
+    wait_note = "Tune: wait, PA cooling";
+    CHECK(start_tune(14200000u) == wait_note && pend_start == 0 && forgets == 0 && rly.want == 0x1234u && rly.known == ALL
+          && tn.state == TUN_MATCHED, "a tune under a hold: refused, the match kept");
+    CHECK(auto_start(14200000u, 0) == wait_note && !auto_start(14250000u, 0) && pend_start == 0 && forgets == 0, "auto under a hold: said once");
+    auto_no = NULL;
+    wait_note = NULL;
     fresh();
     const tun_layout_t *L = tun_layout(TUN_PMR171, 1);
     CHECK(L != NULL, "the PMR-171's row");

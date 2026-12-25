@@ -445,6 +445,7 @@ static int sweep_running(void)
 
 static uint8_t level_for(uint32_t hz);
 static const char *tune_over(uint32_t hz);
+static const char *tune_held(uint32_t hz);
 static const char *out_ask(int src, int hand);
 
 /* As the stock's handlers (tun_key): short, the tuner on or off; long, the band's stored match, else a tune
@@ -469,6 +470,8 @@ const char *Pmr171Tuner_Key(int is_long)
     case TUN_KEY_START:
         if (tune_over(tx_hz()))   /* fix-364c: said at the press, nothing started */
             return tune_over(tx_hz());
+        if (tune_held(tx_hz()))   /* join-5: as tune_over */
+            return tune_held(tx_hz());
         tune_src = key_src;
         Pmr171PttStop_NewCarrier();
         start_req = 1;   /* fix-133-14 (Aram's point 3): the power said, as auto_start */
@@ -592,6 +595,9 @@ uint8_t Pmr171Tuner_TuneFloor(uint32_t hz)
     return st > 1u && tun_tune_needs_w(tn.lay, pmr171_board.a, range_now(), pmr171_watt_w, hz) == 0u ? st : 0u;
 }
 
+/* join-5: the tuner's own tune is on (keyed or between its key-ups), not a sweep's or the outside tuner's carrier */
+int Pmr171Tuner_Tuning(void) { return tuning; }
+
 void Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tune_dw)
 {
     const uint16_t part = ts.dmod_mode == DEMOD_AM ? 4u : 1u;   /* the meters see AM's carrier, a quarter of the peak set */
@@ -657,6 +663,12 @@ static const char *tune_over(uint32_t hz)
     snprintf(over_text, sizeof over_text, "Tune needs %u W: see Watt protection", (unsigned)w);
     return over_text;
 }
+/* join-5: the PA's heat or the long-sending hold keeps the power under the tune's step (a higher level is less power): a
+ * tune started now would key, see another step and end, its match dropped. NULL: the step can be keyed */
+static const char *tune_held(uint32_t hz)
+{
+    return Pmr171TxProtect_LevelHeld() > (int)level_for(hz) ? "Tune: wait, PA cooling" : NULL;
+}
 /* sweep-power-2: the step a normal key-up at hz would use now, at most top (1 or more). In steps RadioManagement_PowerStepUse's
  * rule, the tuner's floor at hz's own band. In watts the highest step whose watts aren't over those set, raised to the
  * floor's; a band with no points runs on the step. Then the level the PA temperature or the duty cap holds. */
@@ -693,13 +705,13 @@ uint8_t Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step)
     return (uint8_t)((tun_tune_dw(tn.lay, pmr171_board.a, range_now(), hz) + 5u) / 10u);
 }
 /* fix-364d: the same key asked for by CAT, whose reply has no reason: only a refusal comes back, for the screen: Watt
- * protection's, or the outside tuner's carrier's (b11-fix: a long press takes the "Hold TUNE" row, as every other TUNE does) */
+ * protection's, a held power's, or the outside tuner's carrier's (b11-fix: a long press takes the "Hold TUNE" row, as every other TUNE does) */
 const char *Pmr171Tuner_CatKey(int is_long)
 {
     const int was = out_st;
     const char *t = Pmr171Tuner_Key(is_long ? PMR171_TUNE_KEY_LINK : 0);
     const _Bool out_no = is_long && was == OUT_IDLE && out_st == OUT_IDLE && out_gap && pmr171_tune_hold && !pmr171_tuner_on;
-    return t == over_text || out_no ? t : NULL;
+    return t != NULL && (t == over_text || out_no || t == tune_held(tx_hz())) ? t : NULL;
 }
 /* the band and limit an auto tune was refused at this way: the trigger doesn't ask again there until one changes */
 static uint8_t over_band = TUN_NO_BAND, over_w;
@@ -731,6 +743,9 @@ static const char *start_tune(uint32_t hz)
     const char *const over = tune_over(hz);   /* fix-364c */
     if (over)
         return over;
+    const char *const wait = tune_held(hz);   /* join-5 */
+    if (wait)
+        return wait;
     rly_forget();
     rly.want = tn.lay->bypass;
     pend_start = 1;
@@ -818,6 +833,8 @@ static int link_why(uint32_t hz, int outside)   /* outside: the carrier for an o
     const int fit = outside ? out_fit(hz) : tune_over(hz) != NULL ? OUT_OVER : OUT_FITS;
     if (fit != OUT_FITS)
         return TUNE_NO(fit == OUT_OVER ? OPROTO_TUNE_NO_WATTS : OPROTO_TUNE_NO_STEP);
+    if (!outside && tune_held(hz) != NULL)
+        return TUNE_NO(OPROTO_TUNE_NO_COOL);
     const int hold = Pmr171TxProtect_KeyUp();   /* as a key request: an SWR trip's hold, a hot PA */
     return hold != TXPR_OK ? TUNE_NO(txr_wire(txr_from_txpr((txpr_reason_t)hold))) : 0;
 }
@@ -1282,7 +1299,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                         over_band = band;
                         over_w = pmr171_watt_w;
                         tn.auto_band = TUN_NO_BAND;   /* this part not used up: a raised limit tunes at the next send */
-                    }
+                    } else if (!pend_start && tune_held(hz))
+                        tn.auto_band = TUN_NO_BAND;   /* join-5: nor by a held power: the next send asks again */
                 }
             }
             if (!say)
@@ -1534,6 +1552,7 @@ int         Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s) { (voi
 uint8_t     pmr171_low_power;   /* kept for the settings store and the Low power row; no floor here */
 uint8_t     Pmr171Tuner_PowerFloor(void) { return 0; }
 uint8_t     Pmr171Tuner_TuneFloor(uint32_t hz) { (void)hz; return 0; }
+int         Pmr171Tuner_Tuning(void) { return 0; }
 const char *Pmr171Tuner_PowerNote(void) { return NULL; }
 void        Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tune_dw) { (void)hz; *trip_dw = 0; *tune_dw = 0; }
 

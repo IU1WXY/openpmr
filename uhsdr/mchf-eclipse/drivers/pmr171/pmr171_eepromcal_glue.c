@@ -295,11 +295,19 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     }
     else if (set != 0u && (cap == 0u || own_step))
     {
-        /* watts-screen: the tuner's own tune, on the band's tune step, keeps its power however little is set */
+        /* watts-screen: the tuner's own tune, on the band's tune step, keeps its power however little is set. join-5: at
+         * the step, as on the built-in table (the table's watts there gave 0.84 of its drive), or on the watt protection's
+         * figure where the step in CW gives more by the user's table; a step the table's own watts refuse (fl 0) stays on
+         * the figure set. A sweep or the outside tuner's carrier on that step isn't the tuner's: never over a key-up's watts */
         const uint8_t tf = own_step ? Pmr171Tuner_TuneFloor(hz) : 0u;
         const bool own_tune = tf != 0u && ts.tune_power_level == PMR171_POWER_STEPS - tf;
         const uint16_t fl = floor_dw(known ? pmr171_board.model : pmr171_rfpath_model, bi, kind, own_tune ? tf : Pmr171Tuner_PowerFloor(), hz);
-        if (fl > set) set = fl;
+        if (own_tune && fl != 0u && Pmr171Tuner_Tuning())
+        {
+            const float k = (float)m->drive_x10000[kind] / 10000.0f;
+            set = in.limit_dw != 0u && (float)fl > (float)in.limit_dw * k * k ? in.limit_dw : 0u;
+        }
+        else if (fl > set) set = fl;
     }
     /* watts-fix: the user's own table too: a channel's watts, or the VFO's back after one, held to the watt protection */
     if (!built && in.limit_dw != 0u && set > in.limit_dw) set = in.limit_dw;

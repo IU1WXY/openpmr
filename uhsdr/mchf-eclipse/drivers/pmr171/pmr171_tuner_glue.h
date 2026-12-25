@@ -85,6 +85,7 @@ int         Pmr171Tuner_TrimApplies(int keyed);
 extern uint8_t pmr171_low_power;   /* EEPROM_PMR171_LOW_POWER, no row: 1 the power is keyed as set; 0 it was stored by an older build and keeps the floor until it is next set */
 uint8_t     Pmr171Tuner_PowerFloor(void);
 uint8_t     Pmr171Tuner_TuneFloor(uint32_t hz);
+int         Pmr171Tuner_Tuning(void);   /* join-5: the tuner's own tune is on */
 /* The note for the power step in effect when it is under the tuner's floor, Low power on or off; else NULL. */
 const char *Pmr171Tuner_PowerNote(void);
 /* its two limits at hz in the mode now, 0.1 W, for the link and the app: under *trip_dw the SWR trip can't act, under

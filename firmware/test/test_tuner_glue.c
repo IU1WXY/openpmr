@@ -946,6 +946,56 @@ int main(void)
         CHECK(keyups == 1u, "CAT's tune at the limit: keyed");
         run();
     }
+    /* join-5 (M2): the power held under the tune's step (step 10 after a long over): no tune starts and no relay moves, by
+     * the key, CAT, a link or by itself, and the auto tune still comes once the hold is gone; a hold at the step or over it
+     * stops nothing. 40 m: step 12 on range 0, 13 on range 1 */
+    for (unsigned rg = 0; rg < 2u; rg++) {
+        const int at = (int)PMR171_POWER_STEPS - (rg ? 13 : 12);
+        static const char cool[] = "Tune: wait, PA cooling";
+        reset(0);
+        pmr171_tuner_on = 1; step_kept = 25; pmr171_txcal.range = (uint8_t)rg; pmr171_low_power = 0;
+        for (unsigned i = 0; i < 50u; i++) tick();   /* the stored state switched in */
+        for (int h = at + 1; h <= (int)PMR171_POWER_STEPS - 1; h++) {
+            held_level = h;
+            const uint32_t want = rly.want, known = rly.known;
+            const char *k = Pmr171Tuner_Key(1);
+            CHECK(k && !strcmp(k, cool), "TUNE under a hold: refused at the press, with why");
+            k = Pmr171Tuner_CatKey(1);
+            CHECK(k && !strcmp(k, cool), "CAT's tune under a hold: the key's note");
+            CHECK(Pmr171Tuner_LinkStart(0) == ERR(OPE_TX_REFUSED, OPROTO_TUNE_NO_COOL) && !start_req, "a link's: its own reason");
+            for (unsigned i = 0; i < 50u; i++) tick();
+            CHECK(keyups == 0u && !Pmr171Tuner_Busy() && rly.want == want && rly.known == known, "a hold: no key-up, no relay moved");
+        }
+        for (int h = 0; h <= at; h += at) {
+            reset(0);
+            pmr171_tuner_on = 1; held_level = h;
+            tick();
+            const char *k = Pmr171Tuner_Key(1);
+            CHECK(k && !strcmp(k, "Tuning at tune step: TUNE stops"), "a hold at the tune's step, or none: starts");
+            for (unsigned i = 0; i < 300u && keyups == 0u; i++) tick();
+            CHECK(keyups == 1u, "keyed");
+            run();
+        }
+        auto_reset(TXSW_BY_LINE);
+        raised_said = ~0u;
+        held_level = (int)PMR171_POWER_STEPS - 10;
+        for (unsigned send = 0; send < 3u; send++) {
+            auto_tx(3.0f, 6u);
+            CHECK(auto_pend != 0, "auto under a hold: each send asks again");
+            ts.txrx_mode = TRX_MODE_RX;
+            unsigned said = 0;
+            for (unsigned i = 0; i < 300u; i++) {
+                now_ms += 10u;
+                const char *k = Pmr171Tuner_Tick(now_ms);
+                said += k && !strcmp(k, cool);
+            }
+            CHECK(said == (send == 0u) && keyups == 0u && !Pmr171Tuner_Busy(), "auto under a hold: said once, never keyed");
+        }
+        held_level = 0;
+        auto_tx(3.0f, 6u);
+        CHECK(auto_pend && auto_unkey(), "the hold gone: the next send's auto tune starts, with no dial move");
+    }
+    reset(0); pmr171_txcal.range = 0; step_kept = 0; raised_said = 0;
     /* tune-range: TUNE held, keyed at the step of the radio's own power range, the lowest where none was measured (or the
      * range not read); there a reading under the meter's floor ends the tune after one key-up, bypassed, with its text;
      * tune-range-3: at a measured step after TUN_LOW_DWELLS, on both ranges */

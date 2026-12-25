@@ -476,6 +476,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNE_NO_WATTS     133u /* the tune's step is over the user's Watt protection */
 #define OPROTO_TUNE_NO_CFG       134u /* a tuner setting out of range */
 #define OPROTO_TUNE_NO_STEP      135u /* tune-outside-2: no step known for about 5 W on this band */
+#define OPROTO_TUNE_NO_COOL      136u /* join-5: the power is held under the tune's step while the PA cools */
 /* Noise tools (1.3, cap bit 24): NOISE_STATE (0xA9) pushed when it changes (the pulse count at most once
    a second), after HELLO and on taking control. u8 flags (OPROTO_NOISE_*), u8 NR type (0 spectral, 1 LMS),
    u32 NB pulses since start-up, u16 manual notch Hz, u16 its -3 dB width Hz */
