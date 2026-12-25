@@ -3781,7 +3781,6 @@ static void UiDriver_TimeScheduler()
 			// we just switched to TX
 			if((ts.dmod_mode != DEMOD_CW))        // did we just enter TX mode in voice mode?
 			{
-				ads.alc_val = 1;    // re-init AGC value
 				ads.peak_audio = 0; // clear peak reading of audio meter
 			}
 		}

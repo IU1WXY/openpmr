@@ -816,13 +816,13 @@ int main(void)
     pmr171_watt_w = 4;
     CHECK(Pmr171Tuner_SweepStep(7100000u, 10120000u) == 1, "at the lower end: the lowest");
     pmr171_watt_w = 50;
-    /* a level the PA temperature or the duty cap holds: level 20 is step 5 here, 24 the lowest, 0 none */
+    /* a level the PA temperature or the duty cap holds: level 25 is step 5, 29 the lowest (30 - step), 0 none */
     for (pmr171_low_power = 0; pmr171_low_power < 2; pmr171_low_power++) {
-        held_level = 20; step_kept = 25;
+        held_level = 25; step_kept = 25;
         CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 5, "held at step 5");
         step_kept = 3;
         CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (pmr171_low_power ? 3 : 5), "held at step 5, own 3");
-        held_level = 24; step_kept = 25;
+        held_level = 29; step_kept = 25;
         CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 1, "held at the lowest");
         held_level = 0;
     }

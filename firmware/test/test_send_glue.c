@@ -27,6 +27,7 @@ uint32_t stub_cycles;
 static uint32_t now_ms = 1000;
 static int fails, checks, requests, offs, keys, in_ctl[2] = { 1, 1 }, err, replied;
 static int peak __attribute__((unused));   /* the TX audio's peak while TX is on */
+#define PEAK_OK (peak > 990000000 && peak <= 1 << 30)   /* of the radio's 32-bit samples: 6 dB under full scale (dig-send) */
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 volatile uint32_t pmr171_txpr_trip_count, pmr171_txr_count;   /* trip-beacons: the protection's trips and the refusals noted */
@@ -356,7 +357,7 @@ static void test_ft8(void)
     CHECK(until_keyed(31000) && requests == r0 + 1, "FT8 keys up once in its slot");
     peak = 0;
     pass(1500);
-    CHECK(peak > 1000, "FT8's tones go out: peak %d", peak);
+    CHECK(PEAK_OK, "FT8's tones go out: peak %d", peak);
     CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0) == 0, "FT8 stop taken");
     pass(10);
     CHECK(ts.txrx_mode == TRX_MODE_RX && offs == o0 + 1 && !Pmr171Ft8_Holding() && ft8_stop() == FXR_S_LINK,
@@ -422,7 +423,7 @@ static void test_ft8_stop(void)
         if (SW[i].late) { slot += 30000u; to(slot + 300u); CHECK(ts.txrx_mode == TRX_MODE_TX, "FT8 stop %d %u: its next slot", asked, i); }
         CHECK(requests == r0 + asked + 1, "FT8 stop %d %u: asked once more, %d", asked, i, requests - r0);
         peak = 0; pass(1500);
-        CHECK(peak > 1000, "FT8 stop %d %u: its tones go out", asked, i);
+        CHECK(PEAK_OK, "FT8 stop %d %u: its tones go out", asked, i);
     }
     ts.tx_disable = 1;                      /* a real refusal after a stop is still one */
     slot += 30000u; to(slot - 200u); stop_for(100, 50);
@@ -505,7 +506,7 @@ static void test_js8(void)
     CHECK(until_keyed(16000) && requests == r0 + 1 && Pmr171Js8_Keyed(), "JS8 keys up once in its slot");
     peak = 0;
     pass(1000);
-    CHECK(peak > 1000, "JS8's tones go out: peak %d", peak);
+    CHECK(PEAK_OK, "JS8's tones go out: peak %d", peak);
     CHECK(js8_send(1, OPROTO_JS8_STOP, 0, "") == 0, "JS8 stop taken from either link");
     pass(10);
     CHECK(ts.txrx_mode == TRX_MODE_RX && offs == o0 + 1 && !Pmr171Js8_Keyed() && RUN.stop == JS8R_S_LINK,
@@ -946,11 +947,17 @@ static void test_sstv_tune(void)
     AudioSample_t a[8];
     for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
     ts.txrx_mode = TRX_MODE_TX; ts.tune = true; sv_ret = 2; sv_fills = 0;
+    ts.tx_audio_source = TX_AUDIO_DIG;           /* an armed picture's only source (sstv_send_tick) */
     Pmr171Ft8_TxAudio(a, 8);
     CHECK(sv_fills == 0 && a[3].l == 1000 && a[7].r == 1000, "tune: the picture untouched, the tone kept");
     ts.tune = false;
     Pmr171Ft8_TxAudio(a, 8);
     CHECK(sv_fills > 0 && a[3].l == 0, "a key-up sends it");
+    for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
+    ts.tx_audio_source = TX_AUDIO_DIGIQ; sv_fills = 0;   /* changed since: its samples are I and Q, no audio goes there */
+    Pmr171Ft8_TxAudio(a, 8);
+    CHECK(sv_fills == 0 && a[3].l == 0 && a[7].r == 0, "USB I/Q picked: silence, no picture");
+    ts.tx_audio_source = TX_AUDIO_DIG;
     ts.txrx_mode = TRX_MODE_RX; sv_ret = 0;
 }
 #endif
@@ -1026,7 +1033,7 @@ static void test_panel_js8(void)
     CHECK(Pmr171Js8_TxView(&run, &f, &n, &t, &a) && n >= 2 && !a && !strcmp(t, "Q2DEF GOOD MORNING FROM THE RADIO ALONE"), "shown: %u of %u '%s'", f, n, t);
     peak = 0;
     pass((n + 1) * 15000 + 500);
-    CHECK(requests == r0 + n && peak > 1000 && ts.txrx_mode == TRX_MODE_RX, "each frame keyed once, with no link: %d of %u, peak %d", requests - r0, n, peak);
+    CHECK(requests == r0 + n && PEAK_OK && ts.txrx_mode == TRX_MODE_RX, "each frame keyed once, with no link: %d of %u, peak %d", requests - r0, n, peak);
     CHECK(!strcmp(panel_end(), "sent") && !strcmp(panel_end(), "-"), "sent, said once");
     pass(31000);
     CHECK(requests == r0 + n, "never again by itself");
