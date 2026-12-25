@@ -19,6 +19,9 @@
 #include "pmr171_meters_glue.h"     /* watts-power: Pmr171Meters_RxVolts */
 #include "pmr171_txcarrier_glue.h"  /* Pmr171TxCarrier_FmByChip */
 #include "wattset.h"
+#include "drivewin.h"                /* window-guard */
+#include "pmr171_pttstop_glue.h"     /* window-guard: Pmr171PttStop_SteadyTones */
+#include "pmr171_txswitch_glue.h"    /* window-guard: Pmr171TxSwitch_BiasPct */
 #include "pmr171_chanui_glue.h"      /* RemoteWill (watts-power) */
 #include "chanui.h"                  /* CHANUI_WATTS_* */
 #include "txpolicy.h"                /* watts-about: txp_tx_hz */
@@ -345,9 +348,80 @@ static uint16_t chip_top_dw(int chip, uint32_t hz, uint16_t dw)
     return wattset_fm10_refused(chip, hz, dw) ? WATTSET_FM10_MIN_DW : dw;
 }
 
+/* ---- window-guard (drivewin.h): a steady carrier out of the half-frequency windows of 17 and 12 m ---- */
+static dwin_key_t win;      /* this key-up's supply and what the guard took off */
+
+/* 1 when what goes out holds one level: CW, FM, RTTY and plain DIGI, and the radio's own tones in SSB. Never voice, AM,
+ * FreeDV or PSK, which swing through every level, nor sound from a computer in USB or LSB, whose kind isn't known. A tune
+ * or a sweep on a step of its own keeps it: it was picked for our meter to read an SWR, which the edge is too little for */
+static int win_steady(void)
+{
+    if (RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
+        return 0;
+    if (ts.dmod_mode == DEMOD_DIGI)
+        return ts.digital_mode == DigitalMode_RTTY || ts.digital_mode == DigitalMode_None;
+    return RadioManagement_Tuning() || ts.dmod_mode == DEMOD_CW || ts.dmod_mode == DEMOD_FM
+        || ((ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && Pmr171PttStop_SteadyTones());
+}
+
+/* The supply read in this key-up, 0 in receive: a key-up's first drive always has the window's edge */
+static uint16_t win_supply(void) { return ts.txrx_mode == TRX_MODE_TX ? dwin_supply(&win) : 0u; }
+
+/* What the guard leaves of the factor f at hz: f itself, to the bit, but inside a window */
+static float win_guard(uint32_t hz, float f, uint16_t supply)
+{
+    const dwin_row_t *r = rfp_board_known(&pmr171_board) && pmr171_txcal.ok && win_steady()
+                              ? dwin_row(pmr171_board.model, pmr171_board.a, pmr171_txcal.range, hz) : NULL;
+    if (r == NULL)
+        return f;
+    const float k = wattstab_level(tx_kind()), d = f * k, e = dwin_drive(r, Pmr171TxSwitch_BiasPct(hz), supply, d);
+    return e < d && e / k < f ? e / k : f;
+}
+
+/* The watts of the edge where the guard acts on the power set, 0.1 W, by the built-in table; 0: it doesn't */
+static uint16_t win_dw(uint32_t hz, uint8_t step)
+{
+    pwrtab_drive_t d;
+    uint16_t set;
+    uint8_t other;
+    float f = 0, f25 = 0;
+    if (step == 0u || tx_factor(hz, step, 0, &f, &d, &set) != 1)
+        return 0u;
+    const float g = win_guard(hz, f, win_supply());
+    if (!(g < f) || Pmr171EepromCal_HfFactor(hz, 25u, &f25) <= 0 || !(f25 > 0.0f))
+        return 0u;
+    const wattstab_key_t key = { pmr171_board.model, pmr171_board.a, pmr171_txcal.range, Pmr171EepromCal_TxBandIndex(hz, &other) };
+    const float w = wattstab_watts(key, tx_kind(), Pmr171Meters_RxVolts(), 25.0f * g / f25);
+    return !(w > 0.0f) ? 0u : w < 0.1f ? 1u : (uint16_t)(w * 10.0f + 0.5f);
+}
+
+/* The step in effect for a step: the whole step at or under a window's edge where the guard acts, else step itself */
+uint8_t Pmr171EepromCal_WindowStep(uint8_t step)
+{
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
+    float f = 0, f25 = 0;
+    if (step == 0u || Pmr171EepromCal_HfFactor(hz, step, &f) <= 0 || Pmr171EepromCal_HfFactor(hz, 25u, &f25) <= 0 || !(f25 > 0.0f))
+        return step;
+    const float g = win_guard(hz, f, win_supply());
+    const uint8_t s = (uint8_t)(25.0f * g / f25 + 0.01f);
+    return !(g < f) || s >= step ? step : s < 1u ? 1u : s;
+}
+
+/* One supply read, keyed, 10 mV: the factor to use, from now, the one in use. Up only to what the guard took off */
+float Pmr171EepromCal_WindowRead(uint32_t hz, uint8_t step, uint8_t cap, uint32_t v10mv, float now)
+{
+    pwrtab_drive_t d;
+    uint16_t set;
+    float f = 0;
+    dwin_read(&win, v10mv);
+    if (!(win.put > 0.0f) || tx_factor(hz, step, cap, &f, &d, &set) != 1)
+        return now;
+    return dwin_after(&win, now, win_guard(hz, f, dwin_supply(&win)));
+}
+
 /* watts-screen: what the power set gives at hz in the mode now, 0.1 W, by the sum a key-up's drive comes from: the
  * figure, or *most 1 and the band's most where it can't give it, or the step's. 0: not known (no table, V/UHF, refused) */
-uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most)
+static uint16_t keyed_dw(uint32_t hz, uint8_t *most)
 {
     pwrtab_drive_t d;
     uint16_t set;
@@ -374,6 +448,16 @@ uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most)
     return top;
 }
 
+uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most)
+{
+    const uint16_t dw = keyed_dw(hz, most);
+    const uint16_t edge = dw != 0u ? win_dw(hz, RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet())) : 0u;
+    if (edge == 0u || edge >= dw)
+        return dw;
+    *most = 0;                          /* window-guard: the edge's watts, not the figure's nor the band's most */
+    return edge;
+}
+
 /* tx-guards: the watts a steady carrier gives in the mode now by the built-in table, at the drive in effect (a
  * protection's lower one too) and the supply read in receive. -1: not known: no table for the board, range or band, the
  * user's own table on the band, V/UHF, the calibration not loaded, or a supply under the table's */
@@ -395,7 +479,14 @@ float Pmr171EepromCal_CarrierW(uint32_t hz)
 
 int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
 {
-    return tx_factor(hz, step, cap, pf, &pmr171_pwr_last, &pmr171_pwr_last_set);
+    float f = 0;
+    const int r = tx_factor(hz, step, cap, &f, &pmr171_pwr_last, &pmr171_pwr_last_set);
+    if (r != 1 || pf == NULL)
+        return r;
+    const int keyed = ts.txrx_mode == TRX_MODE_TX;      /* the key-up's own call comes before it */
+    *pf = win_guard(hz, f, win_supply());
+    dwin_note(&win, keyed, f, *pf, ts.tx_power_factor);
+    return r;
 }
 
 /* watts-screen: wattset's input for hz with dw as this build's figure; 0: hz has no watts on this board */
@@ -495,13 +586,17 @@ wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *aske
         *dw = 0u;                       /* a key-up is refused for it: the caller says so ("5W, no TX") */
     if (*dw == 0u || (!w && pmr171_pwr_by))
         return WATTSET_SHOW_STEP;
+    uint8_t m;
+    const uint16_t set = w ? keyed_dw(hz, &m) : 0u;     /* window-guard: over *dw where the guard holds it, "0.3W (1)" */
     if (!w)
         return WATTSET_SHOW_ABOUT;
     const int read = dial_read(hz) && !chip;    /* the BK4819's power isn't the table's: "about" */
     const uint16_t held = chip_step_dw(chip, hz, Pmr171EepromCal_StepWatts(hz, tx_kind(), RadioManagement_PowerCap()));
-    if (held == 0u || held >= *dw)
+    if (held == 0u || held >= *dw) {
+        *asked = set > *dw ? set : 0u;
         return wattset_show_at(most ? WATTSET_SHOW_MOST : WATTSET_SHOW_SET, read);
-    *asked = *dw;
+    }
+    *asked = set > *dw ? set : *dw;
     *dw = held;
     return wattset_show_at(WATTSET_SHOW_SET, read);
 }

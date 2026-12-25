@@ -92,6 +92,8 @@ static float table_w = -1.0f, fm_low_w;   /* the built-in table's watts at the d
 int Pmr171TxCarrier_CwGap(void) { const int g = cw_gap; cw_gap = 0; return g; }
 float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
 float Pmr171EepromCal_CarrierW(uint32_t hz) { (void)hz; return table_w; }
+static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
+void RadioManagement_WindowDrive(uint32_t v10mv) { win_reads++; win_v = v10mv; }
 int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, so no break-in time */
 static int by_chip;
 int Pmr171TxCarrier_FmByChip(uint32_t hz) { (void)hz; return by_chip; }   /* join-6: FM the BK4819 makes */

@@ -38,6 +38,7 @@ static const char *Pmr171EepromCal_PwrText(char *t, size_t n) { return now.show 
 static const char *Pmr171EepromCal_NoWatts(uint32_t hz) { (void)hz; return now.no; }
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return now.bad; }
 static uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void) { return now.unm; }
+static uint8_t Pmr171EepromCal_WindowStep(uint8_t step) { return step; }
 static uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t k, uint8_t step) { (void)hz; (void)k; return now.no == NULL ? (uint16_t)(step * 5u) : 0u; }
 static const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t k, int chip, uint8_t w, uint8_t s, char *t, size_t n)
 {

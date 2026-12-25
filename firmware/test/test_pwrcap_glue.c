@@ -160,7 +160,8 @@ static void sweeps(void)
             const uint8_t sws = Pmr171Tuner_SweepStep(dial, dial), car = keyup_step(dial, 25);   /* picked in the mode in use */
             ts.dmod_mode = DEMOD_CW;                        /* and keyed in CW */
             tuning = true;
-            const float most = key_up();                    /* TUNE as the TX power: the watts set, as a carrier */
+            float most = key_up();                          /* TUNE as the TX power: the watts set, as a carrier */
+            if (win.put > 0.0f) most = win.from;            /* window-guard: as set, before the guard took it under the window */
             tuning = false;
             const float f = tune_up(sws, &set), g = tune_up(car, &set);
             ts.dmod_mode = mode;

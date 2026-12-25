@@ -89,6 +89,8 @@ static const float level[PWRTAB_KINDS] = {
     [PWRTAB_K_DIGI] = 1.037f, [PWRTAB_K_TUNE] = 1.037f, [PWRTAB_K_FM] = 0.875f, [PWRTAB_K_FM_TUNE] = 1.037f,
 };
 
+float wattstab_level(pwrtab_kind_t kind) { return (unsigned)kind < PWRTAB_KINDS ? level[kind] : 1.0f; }
+
 /* The band's two rows in logs, position and watts, and how far the volts are from the first to the second. */
 typedef struct {
     unsigned n[2];

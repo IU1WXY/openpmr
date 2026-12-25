@@ -181,6 +181,15 @@ unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
                                          a, bias_pick(), ops) : 0u;
 }
 
+uint8_t Pmr171TxSwitch_BiasPct(uint32_t hz)
+{
+    rfp_variant_t v;
+    const uint8_t a = Pmr171RfPath_GetVariant(&v) ? (uint8_t)v.a : TXSW_ANY_VARIANT;   /* as DriveOps */
+    const txsw_row_t *r = row();
+    return r != NULL && txsw_band(r, hz) == TXSW_HF
+         ? txsw_bias_pct(r->model, a, pmr171_txcal.range, Pmr171EepromCal_TxBandIndex(hz, NULL), bias_pick()) : 0u;
+}
+
 int Pmr171TxSwitch_MoveRefused(uint32_t hz)
 {
     /* the stock's band index too: the DAC values were for the key-up's (tx-review-3 finding 2) */

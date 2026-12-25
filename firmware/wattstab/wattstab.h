@@ -50,6 +50,9 @@ wattstab_drive_t wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float vo
  * with no table, an unknown kind or a position not a number. */
 float wattstab_watts(wattstab_key_t key, pwrtab_kind_t kind, float volts, float pos);
 
+/* A kind's level at one drive against CW's; 1 for an unknown kind. window-guard: the drive windows were read in CW. */
+float wattstab_level(pwrtab_kind_t kind);
+
 /* watts-about: 1 when hz is inside a band the board's table was measured on, both edges in, with the radio on that power
  * range (watts-join); 0 between them, where the drive takes the nearest band's row, on a band whose row is worked out
  * from the other range (range 0's 60, 30, 15, 12 and 10 m), and on a board or range with no table. */

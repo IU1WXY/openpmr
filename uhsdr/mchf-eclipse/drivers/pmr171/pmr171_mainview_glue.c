@@ -346,7 +346,7 @@ void Pmr171MainView_Refresh(void)
     if (watts) snprintf(pw, sizeof pw, "PA %s", pt);
     const char* pwt = watts ? pw : unm ? mv_fmt_unmeasured(unm, pw)
         : RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */
-        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), RadioManagement_PowerStep(), RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), pw)
+        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), Pmr171EepromCal_WindowStep(RadioManagement_PowerStep()), RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), pw)
         : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw);
     const uint16_t pwc = mv_pstep_red(unm ? unm : watts && pmr171_pwr_w != 0u ? 0u : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim);   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
     /* watts-about: on a full line the power stays: "about" shortens to "~", then the AGC word gives its place up */

@@ -33,6 +33,8 @@ _Bool Pmr171PttStop_Carrier(void);   /* a carrier is on, or its tune or sweep ru
 _Bool Pmr171PttStop_OnAir(void);     /* TX, a carrier, or its tune or sweep between two: no program or app moves the dial, the
                                         mode, the band or split then. Not the question a program's PTT asks */
 _Bool Pmr171PttStop_Sending(void);   /* a carrier, or any sender below with a send in hand: its next key-up is on the dial then */
+_Bool Pmr171PttStop_SteadyTones(void);   /* window-guard: one of those sends whose tones hold one level: FT8, FT4, a WSPR beacon
+                                        * on the air, JS8, Olivia, APRS, an SSTV picture */
 _Bool Pmr171PttStop_ProgramWaits(void);   /* that program isn't on the air yet */
 void  Pmr171PttStop_Tick(uint32_t ms);   /* the main loop, each pass, after the senders */
 

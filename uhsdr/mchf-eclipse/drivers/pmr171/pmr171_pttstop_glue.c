@@ -51,6 +51,7 @@ void  Pmr171PttStop_NewCarrier(void) { }
 _Bool Pmr171PttStop_ProgramWaits(void) { return 0; }
 _Bool Pmr171PttStop_OnAir(void) { return 0; }
 _Bool Pmr171PttStop_Sending(void) { return 0; }
+_Bool Pmr171PttStop_SteadyTones(void) { return 0; }
 void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 #else
 #include "cat_driver.h"
@@ -93,6 +94,12 @@ static _Bool sending(void)
 }
 
 _Bool Pmr171PttStop_Sending(void) { return sending(); }
+
+_Bool Pmr171PttStop_SteadyTones(void)
+{
+    return Pmr171Ft8_Sending() || Pmr171Js8_Sending() || Pmr171Olivia_Sending()
+        || Pmr171Aprs_Sending() || Pmr171Sstv_Sending();
+}
 
 static _Bool link_tx(void) { return CatDriver_CatPttActive() || Pmr171Oproto_PttActive(); }
 

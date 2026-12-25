@@ -108,7 +108,10 @@ int Pmr171Meters_Tick(uint32_t ms)
     const bool avg = meters_tick(m, ms, Pmr171Meters_ReadCount, cal);
     if (m->bat_reads != reads_seen) {
         reads_seen = m->bat_reads;
-        meters_txlast_supply(&pmr171_txlast, meters_battery_10mv(m->b, m->bat_last, cal));
+        const uint32_t v = meters_battery_10mv(m->b, m->bat_last, cal);
+        meters_txlast_supply(&pmr171_txlast, v);
+        if (ts.txrx_mode == TRX_MODE_TX)
+            RadioManagement_WindowDrive(v);   /* window-guard */
     }
     rxvolts_tick(&rx_volts, ms, ts.txrx_mode == TRX_MODE_RX, avg ? m->battery_10mv : 0u);
     if (!avg)

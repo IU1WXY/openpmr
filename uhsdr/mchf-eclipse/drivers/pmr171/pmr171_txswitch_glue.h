@@ -19,6 +19,7 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by); /* steps 4-6; by (txsw_b
                                                    8-10 not written), OTHER a link or an app, PADDLE and TUNE the last
                                                    key-up's source (vu-exp2) */
 unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops);  /* step 10 */
+uint8_t  Pmr171TxSwitch_BiasPct(uint32_t hz);      /* window-guard: the percent DriveOps lifts the bias by on hz's band, 0 none */
 #ifdef PMR171_DEV_BIAS
 /* bias-offset: the developer row "10 and 17 m bias", in the firmware-pmr171-devbias test image only: 0 off (the table
  * alone), 1 half, 2 all of the way to the unit's own 80 m value. In RAM, off at every start; the key-up reads it. */
