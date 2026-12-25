@@ -196,7 +196,11 @@ int chansets_load(uint8_t region, int replace, struct chansets_count *out)
                 rec.tx_hz = e.tx_hz;
                 rec.rx_mode = rec.tx_mode = e.mode;
             }
-            if (chan_write_record(s, &rec) != 0)
+            uint8_t ext[CHAN_EXT_SIZE];                        /* the old channel's power step and DCS code go with it */
+            const int had = chan_get_ext(s, ext) == 0;
+            memset(ext, 0, sizeof ext);
+            ext[0] = 1;                                        /* chanui.h's layout 1, all as the VFO */
+            if ((had ? chan_write_record_ext(s, &rec, ext) : chan_write_record(s, &rec)) != 0)
                 c.failed++;
             else if (has)
                 c.written++;

@@ -48,7 +48,8 @@ struct chansets_entry {
 int chansets_entry_at(uint8_t region, uint16_t slot, struct chansets_entry *e);
 
 struct chansets_count { uint16_t written, cleared, kept, failed; };
-/* Writes the region's sets into their blocks through chan_write_record.
+/* Writes the region's sets into their blocks through chan_write_record,
+ * or chan_write_record_ext where the old channel had an extension, to clear it.
  * replace 0 (first start): a slot in use is kept.  replace 1 (the menu): every
  * slot of the blocks becomes the set's channel, or empty where the set has none.
  * Returns 0, or -1 when the store refused a write (counted in failed). */
