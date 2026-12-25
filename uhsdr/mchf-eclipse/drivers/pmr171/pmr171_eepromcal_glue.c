@@ -16,6 +16,7 @@
 #include "pmr171_tuner_glue.h"      /* tuner-floor */
 #include "pmr171_txprotect_glue.h"  /* pmr171_watt_w */
 #include "txprotect.h"
+#include "tuner.h"                   /* tune-watts: TUN_OUT_* */
 #include "pmr171_meters_glue.h"     /* watts-power: Pmr171Meters_RxVolts */
 #include "pmr171_txcarrier_glue.h"  /* Pmr171TxCarrier_FmByChip */
 #include "wattset.h"
@@ -196,6 +197,22 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
     return 1;
 }
 
+/* wspr-send-2: a beacon's own power while one is on the air (SendStart): in watts, or at a step with dw 0 */
+static struct send_pwr { uint8_t own, step; uint16_t dw; } snd;
+/* tune-watts: the outside tuner's carrier's own figure, 0.1 W, while it is on the air (OutStart) or asked about (ask).
+ * under: the power set gives less, so the carrier runs on that: tx_factor works it out at every call. Nothing stored */
+static struct car_pwr { uint16_t dw; uint8_t ask, under; } car;
+static int car_on(void) { return car.dw != 0u && !snd.own && (car.ask != 0u || RadioManagement_Tuning()); }
+static int car_own(void) { return car_on() && !car.under; }
+static uint16_t form_dw(void) { return snd.own ? snd.dw : car_own() ? car.dw : pmr171_pwr_w; }
+static uint8_t form_built(void) { return snd.own || car_own() ? 1u : pmr171_pwr_built; }
+/* its step: the power set as it is, never raised to the tuner's floor */
+static uint8_t car_step(uint8_t step)
+{
+    const uint8_t set = RadioManagement_PowerStepSet();
+    return car_on() && set != 0u && set < step ? set : step;
+}
+
 static pwrtab_drive_t pmr171_pwr_last;   /* pwr-watts: the key-up band's drive, for the FM loop's target */
 static uint16_t pmr171_pwr_last_set;     /* fix-66-8: the figure that band ran on, 0 steps */
 
@@ -206,6 +223,7 @@ static uint16_t pmr171_pwr_last_set;     /* fix-66-8: the figure that band ran o
 static pwrtab_kind_t tx_kind(void)
 {
     const int fm = ts.dmod_mode == DEMOD_FM;
+    if (car_on()) return PWRTAB_K_CW;   /* tune-watts: CW, whose TUNE goes out at CW's own level (DWIN_L_TUNE_CW) */
     return RadioManagement_Tuning() ? (fm ? PWRTAB_K_FM_TUNE : PWRTAB_K_TUNE)   /* in AM too: a plain carrier */
          : ts.dmod_mode == DEMOD_AM ? PWRTAB_K_AM
          : (ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_USB) ? PWRTAB_K_SSB
@@ -213,11 +231,6 @@ static pwrtab_kind_t tx_kind(void)
          : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI
          : fm ? (ts.tx_audio_source == TX_AUDIO_DIGIQ ? PWRTAB_K_FM_TUNE : PWRTAB_K_FM) : PWRTAB_K_STEADY;
 }
-
-/* wspr-send-2: a beacon's own power while one is on the air (SendStart): in watts, or at a step with dw 0 */
-static struct send_pwr { uint8_t own, step; uint16_t dw; } snd;
-static uint16_t form_dw(void) { return snd.own ? snd.dw : pmr171_pwr_w; }
-static uint8_t form_built(void) { return snd.own ? 1u : pmr171_pwr_built; }
 
 /* watts-power: what wattset works a slot's drive out from: the power set, the supply read in receive, the watt protection.
  * A calibration not read is no power range (0xFF): the built-in table answers none */
@@ -272,7 +285,7 @@ uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step)
          : pwrtab_floor_dw(mid, pmr171_board.a, bi, pwr_use()[r], PWRTAB_K_TUNE, step);
 }
 
-static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_drive_t *d, uint16_t *set_out)
+static int tx_form(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_drive_t *d, uint16_t *set_out)
 {
     const int known = rfp_board_known(&pmr171_board);
     const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
@@ -302,7 +315,7 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     {
         if (own_step) set = 0u;
     }
-    else if (set != 0u && !snd.own && (cap == 0u || own_step))   /* a beacon's power is never raised */
+    else if (set != 0u && !snd.own && !car_on() && (cap == 0u || own_step))   /* a beacon's power, or the outside tuner's carrier's, is never raised */
     {
         /* watts-screen: the tuner's own tune, on the band's tune step, keeps its power however little is set. join-5: at
          * the step, as on the built-in table (the table's watts there gave 0.84 of its drive); a step the band's top or the
@@ -328,8 +341,8 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     }
     /* watts-fix: the user's own table too: a channel's watts, or the VFO's back after one, held to the watt protection */
     if (!built && in.limit_dw != 0u && set > in.limit_dw) set = in.limit_dw;
-    if (snd.own && snd.step == 0u && set == 0u)
-        return -1;                      /* a beacon's watts are not known on this band: no drive, never the step set */
+    if (((snd.own && snd.step == 0u) || car_own()) && set == 0u)
+        return -1;                      /* a beacon's or the carrier's watts are not known on this band: no drive, never the step set */
     *set_out = set;
     float f = 0;
     /* pwr-hold-20: held to the model's hold (20 W) until a supply current reading exists */
@@ -340,12 +353,39 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
         return -1;
     if (!wattset_tx_factor(&in, &f, d))
     {
-        if (!built || set == 0u || snd.own)
+        if (!built || set == 0u || snd.own || car_own())
             return -1;
         in.set_dw = 0u;                 /* watts-power: the built-in table failed: the step kept beside the watts */
         *set_out = 0;
         if (!wattset_tx_factor(&in, &f, d))
             return -1;
+    }
+    if (pf)
+        *pf = f;
+    return 1;
+}
+
+/* tune-watts: the outside tuner's carrier: what its figure gives as a power set in watts does in CW, or what the power set
+ * gives in CW where that is less. No drive when either can't be worked out */
+static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_drive_t *d, uint16_t *set_out)
+{
+    if (!car_on())
+        return tx_form(hz, step, cap, pf, d, set_out);
+    pwrtab_drive_t own;
+    uint16_t own_set;
+    float f = 0, f_own = 0;
+    step = car_step(step);
+    car.under = 1u;
+    const int r_own = tx_form(hz, step, cap, &f_own, &own, &own_set);
+    car.under = 0u;
+    if (tx_form(hz, step, cap, &f, d, set_out) != 1 || r_own != 1)
+        return -1;
+    if (f_own < f)
+    {
+        car.under = 1u;
+        f = f_own;
+        *d = own;
+        *set_out = own_set;
     }
     if (pf)
         *pf = f;
@@ -373,6 +413,8 @@ static dwin_key_t win;      /* this key-up's supply and what the guard left */
 static int win_steady(void)
 {
     uint16_t a, b;
+    if (car_on())
+        return 1;                       /* tune-watts: as a CW key-up at that power */
     if (RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
         return 0;
     if (ts.dmod_mode == DEMOD_DIGI)
@@ -385,6 +427,8 @@ static int win_steady(void)
 static dwin_level_t win_level(void)
 {
     uint16_t a = 1400u, b = 1600u;      /* a WSPR beacon's, before it is keyed too */
+    if (car_on())
+        return DWIN_L_TUNE_CW;
     if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY)
         return DWIN_L_RTTY;             /* TUNE's too: its own generator goes on */
     if (RadioManagement_Tuning())       /* window-guard-3: by the mode it goes out in */
@@ -469,8 +513,8 @@ static uint16_t keyed_dw(uint32_t hz, uint8_t *most)
     pwrtab_drive_t d;
     uint16_t set;
     uint8_t other;
-    const uint8_t step = RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());
-    const int chip = Pmr171TxCarrier_FmByChip(hz);
+    const uint8_t step = car_step(RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet()));
+    const int chip = !car_on() && Pmr171TxCarrier_FmByChip(hz);     /* the carrier is CW, whatever mode is in use when it is asked */
     *most = 0;
     if (step == 0u || tx_factor(hz, step, 0, NULL, &d, &set) != 1)
         return 0u;
@@ -614,6 +658,45 @@ int Pmr171EepromCal_SendCut(uint32_t hz, uint16_t dw, uint8_t cap)
     snd = was;
     return cut;
 }
+
+/* tune-watts: what the outside tuner's carrier would give at hz for dw, 0.1 W; 0 where no watts table serves hz (or power
+ * isn't in steps, or a beacon is on). *held, a TUN_OUT_*: what keeps it under dw */
+uint16_t Pmr171EepromCal_OutGives(uint32_t hz, uint16_t dw, uint8_t *held)
+{
+    const struct car_pwr was = car;
+    wattset_in_t in;
+    uint8_t most;
+    *held = TUN_OUT_FULL;
+    if (dw == 0u || snd.own || RadioManagement_PowerStepSet() == 0u || !watts_in(hz, PWRTAB_K_CW, dw, &in))
+        return 0u;
+    car = (struct car_pwr){ .dw = dw, .ask = 1u };
+    uint16_t gives = Pmr171EepromCal_KeyedDw(hz, &most);
+    if (gives != 0u && gives < dw)
+        *held = car.under ? TUN_OUT_BY_POWER : in.limit_dw != 0u && in.limit_dw <= gives ? TUN_OUT_BY_WATT : TUN_OUT_FULL;
+    car = was;
+    /* a step's own watts are a figure of the table, which can read a little over what its lower drive gives */
+    const uint16_t top = in.limit_dw != 0u && in.limit_dw < dw ? in.limit_dw : dw;
+    if (gives > top) gives = top;
+    const uint8_t lvl = (uint8_t)Pmr171TxProtect_LevelHeld();
+    const uint16_t cap = lvl != 0u && lvl < PMR171_POWER_STEPS ? Pmr171EepromCal_StepWatts(hz, PWRTAB_K_CW, (uint8_t)(PMR171_POWER_STEPS - lvl)) : 0u;
+    if (cap != 0u && cap < gives)
+    {
+        *held = TUN_OUT_BY_HEAT;
+        gives = cap;
+    }
+    return gives;
+}
+
+/* Every TUNE key-up is that carrier from here to OutEnd, which the caller makes in receive only. 0: nothing changed */
+int Pmr171EepromCal_OutStart(uint32_t hz, uint16_t dw)
+{
+    uint8_t held;
+    if (Pmr171EepromCal_OutGives(hz, dw, &held) == 0u)
+        return 0;
+    car = (struct car_pwr){ .dw = dw };
+    return 1;
+}
+void Pmr171EepromCal_OutEnd(void) { memset(&car, 0, sizeof car); }
 
 const char *Pmr171EepromCal_NoWatts(uint32_t hz)
 {

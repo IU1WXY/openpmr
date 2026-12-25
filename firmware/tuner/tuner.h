@@ -294,8 +294,11 @@ uint8_t      tun_tune_step(const tun_layout_t *lay, uint8_t variant, uint8_t ran
  * on, and only while that reading holds (out_bands); out_step, or the tune's own where that has none or is over watt_w (the
  * caller checks that one). 0: none known, and *dw as it was */
 uint8_t      tun_out_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz, uint16_t *dw);
-/* the line as it starts: with its watts when they are known to be under TUN_OUT_LOW_DW, its step when they aren't known */
-const char  *tun_out_start_text(char *buf, size_t n, uint8_t step, uint16_t dw);
+/* what holds the carrier under 7 W: nothing (or the band's own most), the power set, Watt protection, the PA's heat */
+enum { TUN_OUT_FULL, TUN_OUT_BY_POWER, TUN_OUT_BY_WATT, TUN_OUT_BY_HEAT };
+/* the line as it starts: with its watts, and what holds it there, when they are known to be under TUN_OUT_LOW_DW, its step when
+ * they aren't known */
+const char  *tun_out_start_text(char *buf, size_t n, uint8_t step, uint16_t dw, uint8_t held);
 const char  *tun_out_none_text(char *buf, size_t n, uint32_t hz);   /* why nothing is sent there, and what to do: two lines */
 uint8_t      tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w);
 /* the end's line: the watts the radio's meter read, 0.1 W (0: none, the step is said), the last SWR x 100 (0 none read),

@@ -108,6 +108,9 @@ uint16_t Pmr171Tuner_ReadStep(uint32_t hz, uint8_t *step);
 uint16_t Pmr171EepromCal_SendGives(uint32_t hz, uint16_t dw);
 uint16_t Pmr171EepromCal_SendStart(uint32_t hz, uint16_t dw);
 void Pmr171EepromCal_SendEnd(void);
+uint16_t Pmr171EepromCal_OutGives(uint32_t hz, uint16_t dw, uint8_t *held_by);
+int Pmr171EepromCal_OutStart(uint32_t hz, uint16_t dw);
+void Pmr171EepromCal_OutEnd(void);
 int Pmr171EepromCal_SendCut(uint32_t hz, uint16_t dw, uint8_t cap);
 int Pmr171EepromCal_PwrRead(void);
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return &band_any; }

@@ -206,9 +206,15 @@ uint8_t tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w)
     return best;
 }
 
-const char *tun_out_start_text(char *buf, size_t n, uint8_t step, uint16_t dw)
+const char *tun_out_start_text(char *buf, size_t n, uint8_t step, uint16_t dw, uint8_t held)
 {
-    if (dw >= TUN_OUT_LOW_DW || step == 0u)
+    static const char *const why[] = { [TUN_OUT_BY_POWER] = "set 7W or more", [TUN_OUT_BY_WATT] = "see Watt protection", [TUN_OUT_BY_HEAT] = "PA cooling" };
+    if (dw != 0u && dw < TUN_OUT_LOW_DW && held != TUN_OUT_FULL && held <= TUN_OUT_BY_HEAT) {
+        if (dw >= 10u) snprintf(buf, n, "Tune at %uW: %s", (unsigned)((dw + 5u) / 10u), why[held]);
+        else           snprintf(buf, n, "Tune at 0.%uW: %s", (unsigned)dw, why[held]);
+        return buf;
+    }
+    if (dw >= TUN_OUT_LOW_DW || (step == 0u && dw == 0u))
         snprintf(buf, n, "Tune carrier: let go to stop");
     else if (dw >= 10u)
         snprintf(buf, n, "Tune at about %u W: let go to stop", (unsigned)((dw + 5u) / 10u));

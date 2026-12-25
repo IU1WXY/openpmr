@@ -464,7 +464,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 568, 8, ST_LIST, ST_F_TX, A, 1, 15, 80, 1, "Tuner accepts SWR", "", "", o_swr + 1, NULL,
       "The highest SWR a tune keeps as a match (5 % more with the stock search)." },
     { 1013, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Hold TUNE", "", "", o_thold, NULL,
-      "Outside tuner: with Tuner off, a held TUNE sends 5 to 7 W, 3 s at most, on 160, 40, 20 and 17 m." },
+      "Outside tuner: with Tuner off, a held TUNE sends about 7 W, 3 s at most, never over the power set." },
     { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
       "Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2." },
     { 569, 8, ST_NUM, ST_F_TX, A, 1, 2, 40, 1, "Tuner time limit", " s", "", NULL, NULL,

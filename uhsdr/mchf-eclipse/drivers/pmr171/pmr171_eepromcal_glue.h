@@ -133,6 +133,13 @@ uint16_t Pmr171EepromCal_SendGives(uint32_t hz, uint16_t dw);
 uint16_t Pmr171EepromCal_SendStart(uint32_t hz, uint16_t dw);
 void Pmr171EepromCal_SendEnd(void);
 int Pmr171EepromCal_SendCut(uint32_t hz, uint16_t dw, uint8_t cap);
+/* tune-watts: the carrier for an outside tuner at dw (0.1 W), as a power set in watts gives it in CW: never over the power
+ * set, Watt protection or a protection's step. It stands beside the power set too: nothing here changes or saves that.
+ * OutGives: what it would give at hz, 0 where no watts table serves it; *held: what keeps it lower (tuner.h's TUN_OUT_*).
+ * OutStart: TUNE's key-ups are it from here to OutEnd (0: nothing started). OutEnd: in receive. Main loop only. */
+uint16_t Pmr171EepromCal_OutGives(uint32_t hz, uint16_t dw, uint8_t *held);
+int Pmr171EepromCal_OutStart(uint32_t hz, uint16_t dw);
+void Pmr171EepromCal_OutEnd(void);
 /* pwr-watts: as Pmr171EepromCal_HfFactor, the factor for the key-up: with pmr171_pwr_w set, the band's
  * power table's drive for it (pwrtab_tx_factor), the mode from ts.dmod_mode; a band not measured, step. */
 float Pmr171EepromCal_CarrierW(uint32_t hz);   /* tx-guards */

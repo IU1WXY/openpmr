@@ -264,6 +264,19 @@ void Pmr171TxSwitch_PinsLow(void) { pins_low++; }
 void Board_SetPaBiasValue(uint16_t v) { bias_low += v == 0u; }
 uint16_t Pmr171EepromCal_StepDw(uint32_t f, uint8_t st) { (void)f; return st < 31u ? out_table[st] : 0u; }
 int Pmr171Keys_TuneHeld(void) { return tune_down; }
+/* tune-watts: a watts table that serves the band: what the carrier gives there, 0 none (test_pwrcap_glue has the real one) */
+static uint16_t w_gives, w_start_hz, w_dw;
+static uint8_t w_held, w_no;
+static unsigned w_starts, w_ends, w_end_tx, w_back;
+uint16_t Pmr171EepromCal_OutGives(uint32_t f, uint16_t dw, uint8_t *held) { (void)f; *held = w_held; return w_gives < dw ? w_gives : dw; }
+int Pmr171EepromCal_OutStart(uint32_t f, uint16_t dw) { if (w_no || !w_gives) return 0; w_start_hz = (uint16_t)(f / 10000u); w_dw = dw; w_starts++; return 1; }
+void Pmr171EepromCal_OutEnd(void) { w_ends++; w_end_tx += ts.txrx_mode == TRX_MODE_TX; }
+void Pmr171TxProtect_RestoreNow(void) { w_back++; }
+#ifndef TUNEOFF
+static unsigned w_sets; static uint8_t w_level;
+const BandInfo *RadioManagement_GetBand(uint32_t f) { (void)f; return NULL; }
+bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t lvl) { (void)b; w_sets++; w_level = lvl; return true; }
+#endif
 static void tick(void) { now_ms += 10u; (void)Pmr171Tuner_Tick(now_ms); }
 static void feed(float swr) { const float r = (swr - 1.0f) / (swr + 1.0f); Pmr171Tuner_Reading(1.0f, r * r); }
 static void run(void)   /* a tune to its end: SWR 3 in bypass, 1.2 on any other relays; then the unkey's ticks */
@@ -703,8 +716,8 @@ static void t_outside_seven(void)
     o_idle(); memset(out_table, 0, sizeof out_table); o_dial(7100000u); step_kept = 10; o_hold();
     OCHECK(said && strcmp(said, "Tune at step 10: let go to stop") == 0, "40 m, less power set: %s", said ? said : "none");
     o_idle(); step_kept = 13; o_hold(); OCHECK(said && strcmp(said, "Tune carrier: let go to stop") == 0, "5.5 W: %s", said ? said : "none");
-    o_idle(); out_table[13] = 54; step_kept = 13; o_hold(); OCHECK(said && strcmp(said, "Tune at about 5 W: let go to stop") == 0, "5.4 W: %s", said ? said : "none");
-    o_idle(); out_table[2] = 4; step_kept = 2; o_hold(); OCHECK(said && strcmp(said, "Tune at 0.4 W: let go to stop") == 0, "0.4 W: %s", said ? said : "none");
+    o_idle(); out_table[13] = 54; step_kept = 13; o_hold(); OCHECK(said && strcmp(said, "Tune at 5W: set 7W or more") == 0, "5.4 W: %s", said ? said : "none");
+    o_idle(); out_table[2] = 4; step_kept = 2; o_hold(); OCHECK(said && strcmp(said, "Tune at 0.4W: set 7W or more") == 0, "0.4 W: %s", said ? said : "none");
     o_idle();
 }
 /* b11-fix (Aram, #421) */
@@ -790,6 +803,66 @@ static void t_outside_read(void)
     OCHECK(strcmp(said, "Tune 5 W: SWR 1.8") == 0 && out_miss == 0u, "accept 2.0: it is: %s", said);
     pmr171_tuner_accept = was; o_idle();
 }
+/* tune-watts: the carrier in watts: its own figure is on from before the key-up until after the unkey, whatever ended it; TUNE's
+ * power row, the level and the mode are the user's again */
+static void t_outside_watts(void)
+{
+    static const char *const ends[] = { "done", "let go", "a trip", "PTT", "a link's stop", "refused", "power off", "over the band", "SysTick's cut", "the tuner on", "a stuck unkey" };
+    for (unsigned e = 0; e < sizeof ends / sizeof ends[0]; e++) {
+        o_idle(); w_gives = 70; w_held = TUN_OUT_FULL; w_starts = w_ends = w_end_tx = w_back = w_sets = 0;
+        ts.tune_power_level = 11; ts.power_level = 5; ts.dmod_mode = DEMOD_USB;
+        if (e == 5u) refuse_n = 1;
+        if (e == 4u) (void)Pmr171Tuner_LinkStart(0); else o_hold();
+        for (int i = 0; i < 50 && !o_up() && e != 5u; i++) { drive_at = now_ms + 10u; o_pass(0.0f); }
+        if (e != 5u) {
+            OCHECK(o_up() && w_starts == 1u && w_ends == 0u && w_dw == 70u && w_start_hz == 710u, "%s: keyed at its 7.0 W, %u starts", ends[e], w_starts);
+            OCHECK(ts.tune_power_level == PA_LEVEL_TUNE_KEEP_CURRENT && ts.power_level == 5u && out_step_n == 0u && ts.dmod_mode == DEMOD_CW, "%s: no step of its own: level %u", ends[e], ts.tune_power_level);
+            for (int i = 0; i < 20; i++) o_pass(2.0f);
+        }
+        switch (e) {
+        case 1: tune_down = 0; break;
+        case 2: ts.tune = RadioManagement_Tune(false); break;
+        case 3: ts.ptt_req = true; break;
+        case 4: (void)Pmr171Tuner_Stop(0); break;
+        case 6: Pmr171Tuner_PowerOff(); OCHECK(w_ends == 1u && ts.tune_power_level == 11u && ts.dmod_mode == DEMOD_USB, "power off: back before the save"); break;
+        case 7: df.tune_new += 5000u; break;
+        case 8: while (now_ms - drive_at < 3000u) { now_ms++; Pmr171Tuner_OutTick1ms(); } break;
+        case 9: pmr171_tuner_on = 1; break;
+        case 10: out_st = OUT_IDLE; o_pass(0.0f); OCHECK(o_up() && w_ends == 0u, "still in TX: its watts stay on"); ts.tune = RadioManagement_Tune(false); ts.tune_power_level = 11; break;
+        default: break;
+        }
+        if (e == 0u) { const unsigned ms = keyed_ms(1.4f); OCHECK(ms == 2800u && said && strcmp(said, "Tune 5 W: SWR 1.4") == 0, "3 s, the meter's watts: %u ms, %s", ms, said ? said : "none"); }
+        for (int i = 0; i < 5; i++) o_pass(0.0f);
+        OCHECK(!o_up() && w_ends == 1u && w_end_tx == 0u && !out_watts, "%s: its watts off once, in receive: %u, %u in TX", ends[e], w_ends, w_end_tx);
+        OCHECK(ts.tune_power_level == 11u && ts.power_level == 5u && w_back == 1u && w_sets == 1u && w_level == 5u, "%s: the power row %u and the level %u", ends[e], ts.tune_power_level, w_level);
+        OCHECK(e == 10u || ts.dmod_mode == DEMOD_USB, "%s: the mode back", ends[e]);
+        ts.ptt_req = false; pmr171_tuner_on = 0; refuse_n = 0;
+    }
+    /* 10 m: only with its own TX row on */
+    o_idle(); w_gives = 70; spur_row = 0; o_dial(28500000u); (void)o_try(1.4f, 0u); OCHECK(keyups == 0u, "10 m and 6 m TX off: none sent");
+    o_idle(); o_dial(28500000u); (void)o_try(1.4f, 0u); OCHECK(keyups == 1u, "and on: sent");
+    /* 3 tries, then 30 s, in watts too */
+    o_idle(); for (int k = 0; k < 4; k++) (void)o_try(6.0f, 2100u);
+    OCHECK(keyups == 3u, "3 tries, then a wait: %u", keyups);
+    /* its watts go first, with a table of the user's too; a start that fails keys nothing */
+    o_idle(); pmr171_txcal.range = 1; memset(out_table, 0, sizeof out_table); (void)o_try(1.4f, 0u); OCHECK(keyups == 1u && out_fit(tx_hz()) == OUT_FITS, "range 1: sent");
+    o_idle(); pmr171_watt_w = 2; w_gives = 20; w_held = TUN_OUT_BY_WATT; o_hold(); OCHECK(said && strcmp(said, "Tune at 2W: see Watt protection") == 0, "held by Watt protection: %s", said ? said : "none"); (void)keyed_ms(1.4f); OCHECK(keyups == 1u, "and sent");
+    o_idle(); w_gives = 70; w_no = 1; ts.dmod_mode = DEMOD_USB; o_hold(); (void)keyed_ms(1.4f); w_no = 0;
+    OCHECK(keyups == 0u && !Pmr171Tuner_Busy() && ts.dmod_mode == DEMOD_USB && said && strcmp(said, "Tune: busy, try again") == 0, "a start that fails: %s", said ? said : "none");
+    static const struct { uint16_t dw; uint8_t held; const char *t; } line[] = {
+        { 70, TUN_OUT_FULL, "Tune carrier: let go to stop" }, { 55, TUN_OUT_BY_POWER, "Tune carrier: let go to stop" }, { 54, TUN_OUT_BY_POWER, "Tune at 5W: set 7W or more" },
+        { 50, TUN_OUT_BY_POWER, "Tune at 5W: set 7W or more" }, { 4, TUN_OUT_BY_POWER, "Tune at 0.4W: set 7W or more" }, { 31, TUN_OUT_BY_HEAT, "Tune at 3W: PA cooling" },
+        { 50, TUN_OUT_FULL, "Tune at about 5 W: let go to stop" } };
+    for (unsigned k = 0; k < sizeof line / sizeof line[0]; k++) {
+        o_idle(); w_gives = line[k].dw; w_held = line[k].held; o_hold();
+        OCHECK(said && strcmp(said, line[k].t) == 0, "%u dW: %s", line[k].dw, said ? said : "none");
+    }
+    w_gives = 0; w_held = 0; o_idle();
+    /* the whole step's: the same words when the power set is what holds it */
+    step_kept = 12; o_hold(); OCHECK(said && strcmp(said, "Tune at 4W: set 7W or more") == 0, "step 12 set: %s", said ? said : "none");
+    o_idle(); held_level = PMR171_POWER_STEPS - 12; o_hold(); OCHECK(said && strcmp(said, "Tune at 4W: PA cooling") == 0, "held at step 12: %s", said ? said : "none"); held_level = 0;
+    o_idle();
+}
 static void t_outside(void)
 {
     const uint16_t gap[31] = { [10] = 20, [12] = 60 }, over[31] = { [10] = 20, [11] = 60 };
@@ -873,6 +946,7 @@ int main(void)
     t_outside_ends();
     t_outside_421();
     t_outside_seven();
+    t_outside_watts();
     t_outside_tries(); t_outside_read();
     o_idle(); pmr171_tune_hold = 0; pmr171_watt_w = 50; step_kept = 0; pmr171_low_power = 0; swrm.fwd_pwr = 5.0f; reset(0);
 #endif
