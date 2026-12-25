@@ -273,6 +273,19 @@ static void run(void)   /* a tune to its end: SWR 3 in bypass, 1.2 on any other 
     CHECK(i < 20000u, "the tune ended");
     for (unsigned k = 0; k < 5u; k++) tick();
 }
+static void run_level(void)   /* run, the radio's level following the tune's as RadioManagement_Tune sets it (in steps) */
+{
+    unsigned i = 0;
+    do {
+        if (ts.txrx_mode == TRX_MODE_TX && ts.tune) {
+            ts.power_level = ts.tune_power_level;
+            feed(rly.latched == rly.want && tn.state == TUN_TUNING && tn.sk_byp ? 3.0f : 1.2f);
+        }
+        tick();
+    } while ((Pmr171Tuner_Busy() || i < 2u) && ++i < 20000u);
+    CHECK(i < 20000u, "the tune ended");
+    for (unsigned k = 0; k < 5u; k++) tick();
+}
 static void run_to_start(void)   /* ticks until the tune has started (tun_start), before its key-up */
 {
     for (unsigned i = 0; i < 2000u && !tuning; i++)
@@ -994,6 +1007,56 @@ int main(void)
         held_level = 0;
         auto_tx(3.0f, 6u);
         CHECK(auto_pend && auto_unkey(), "the hold gone: the next send's auto tune starts, with no dial move");
+        /* join-7 (M2a): a hold that comes during the tune ends it and doesn't use up the automatic tune: the sends under the
+         * hold ask and wait, and the first after it tunes. when: 0 before the key-up, 1 as it keys, 2 well into it, 3 a tune
+         * by the key after this part's automatic one. Another power with no hold still uses it up */
+        for (unsigned when = 0; when < 5u; when++) {
+            const uint8_t hold = (uint8_t)(PMR171_POWER_STEPS - 10);
+            auto_reset(TXSW_BY_LINE);
+            raised_said = ~0u;
+            keyups = 0;
+            auto_tx(3.0f, 6u);
+            CHECK(auto_pend && auto_unkey(), "the automatic tune starts");
+            if (when == 3u) {
+                run_level();
+                CHECK(end_res == TUN_RES_MATCHED && tn.auto_band != TUN_NO_BAND, "tuned: this part used up");
+                (void)Pmr171Tuner_Key(1);
+                keyups = 0;
+            }
+            if (when == 0u) held_level = hold;
+            for (unsigned i = 0; i < 2000u && !(ts.tune && ts.txrx_mode == TRX_MODE_TX); i++) tick();
+            CHECK(keyups == 1u && tuning, "keyed");
+            ts.power_level = when == 0u ? hold : ts.tune_power_level;   /* RadioManagement_Tune's: held already, the lower one */
+            if (when >= 2u) for (unsigned i = 0; i < 12u; i++) { if (ts.tune) feed(3.0f); tick(); if (ts.tune) ts.power_level = ts.tune_power_level; }
+            CHECK(when == 0u || (tuning && end_res == TUN_RES_NONE), "still tuning");
+            for (unsigned i = 0; i < 2000u && !ts.tune; i++) tick();    /* a gap between its key-ups */
+            if (when != 4u) held_level = hold;
+            ts.power_level = hold;                                      /* the protection steps the carrier down */
+            tick();
+            CHECK(!tuning && !ts.tune && ts.txrx_mode == TRX_MODE_RX && end_res == TUN_RES_POWER, "the hold ends the tune, unkeyed");
+            for (unsigned i = 0; i < 50u; i++) tick();
+            const unsigned ups = keyups;
+            if (when == 4u) {
+                auto_tx(3.0f, 6u);
+                CHECK(!auto_pend, "no hold: that part's tune is used up, as before");
+                ts.txrx_mode = TRX_MODE_RX;
+                continue;
+            }
+            for (unsigned send = 0; send < 3u; send++) {
+                auto_tx(3.0f, 6u);
+                CHECK(auto_pend != 0, "under the hold: each send asks again");
+                CHECK(!auto_unkey() && keyups == ups, "and none tunes");
+            }
+            held_level = 0;
+            auto_tx(3.0f, 6u);
+            CHECK(auto_pend && auto_unkey(), "the hold gone: the next send's tune starts");
+            run_level();
+            CHECK(end_res == TUN_RES_MATCHED && keyups > ups, "and matches");
+            auto_tx(3.0f, 6u);
+            CHECK(!auto_pend, "once: used up again");
+            ts.txrx_mode = TRX_MODE_RX;
+        }
+        held_level = 0;
     }
     reset(0); pmr171_txcal.range = 0; step_kept = 0; raised_said = 0;
     /* tune-range: TUNE held, keyed at the step of the radio's own power range, the lowest where none was measured (or the

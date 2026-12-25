@@ -1245,7 +1245,11 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         } else if (!o.key && keyed)
             ts.tune = RadioManagement_Tune(false);
         if (tn.state != TUN_TUNING || tn.result != TUN_RES_NONE) {
+            /* join-7: a hold that came during the tune ended it: this part not used up, a later send asks again (tune_held) */
+            const int cut = tn.result == TUN_RES_POWER && Pmr171TxProtect_LevelHeld() > (int)tune_level;
             end_tune();
+            if (cut)
+                tn.auto_band = TUN_NO_BAND;
             say = tn.result == TUN_RES_STOP && wall_ms > tn.cfg.time_limit_ms + 3000u ? "Tune: time limit"
                 : byp_res != TUN_RES_NONE ? tun_end_text(byp_res, 1, end_note, sizeof end_note) : tun_result_text(tn.result);
         }
