@@ -529,6 +529,39 @@ fn hamlib_rigctl_model_2_against_the_server() {
     srv.stop();
 }
 
+/// Hamlib's own client with has_power2mW=1: it asks the server and hands on the answer. Told 0, it works the figure out itself
+/// from \\dump_state's range, whose power is -1 (not stated): 0 mW, or 4294967295 for 1.0.
+#[test]
+fn hamlib_rigctl_model_2_asks_the_server_for_mw() {
+    if std::process::Command::new("rigctl").arg("--version").output().is_err() {
+        eprintln!("rigctl not installed: skipped");
+        return;
+    }
+    let f = fake();
+    let mut srv = Server::start(0, f.clone()).unwrap();
+    let addr = format!("127.0.0.1:{}", srv.port());
+    let rig = |cmds: &[&str]| {
+        let out = std::process::Command::new("timeout")
+            .args(["20", "rigctl", "-m", "2", "-r", &addr])
+            .args(cmds)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (out.status.success() && !text.contains("error"), text)
+    };
+    let old = rig(&["2", "0.4", "14074000", "PKTUSB"]);
+    assert!(!old.0 && old.1.starts_with("error = "), "an older radio says no watts: an error, never a figure: {old:?}");
+    f.st.lock().unwrap().drive_dw = Some(32);
+    assert_eq!(rig(&["2", "0.4", "14074000", "PKTUSB"]), (true, "3200".into()));
+    assert_eq!(rig(&["4", "3200", "14074000", "PKTUSB"]), (true, "0.400000".into()));
+    assert!(!rig(&["2", "1.0", "14074000", "PKTUSB"]).0, "another step's watts are not known");
+    *f.pct.lock().unwrap() = Some(1);
+    assert_eq!(rig(&["2", "0.275", "7074000", "USB"]), (true, "5500".into()));
+    assert_eq!(rig(&["4", "5500", "7074000", "USB"]), (true, "0.275000".into()));
+    srv.stop();
+}
+
 #[test]
 fn lines_that_panicked_the_parser_are_answered() {
     let f = fake();

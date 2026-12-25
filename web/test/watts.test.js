@@ -78,6 +78,15 @@ test('CSV: watts there and back, a file without the column, and an older radio',
   assert.match(C.parseCsv(only.replace('2.3', 'x'), NEW)[0].error, /0\.1 to 20/);
 });
 
+test('the demo radio lists neither power tag: its channels keep one of four levels', async () => {
+  const { DemoRadio } = require('../demo.js'), out = [], d = new O.Decoder(), r = new DemoRadio();
+  r.connect(b => out.push(...d.feed(b)));
+  r.receive(O.encode(T.HELLO, 1, { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: 1024, name: 'x' }), 0);
+  r.receive(O.encode(T.CHAN_INFO_GET, 2, {}), 0);
+  const info = O.decodePayload(T.CHAN_INFO, out.find(f => f.type === T.CHAN_INFO).payload);
+  assert.equal(C.watts(info), false); assert.equal(C.steps(info), false); assert.equal(info.power_dw.length, 4);
+});
+
 test('CHIRP: watts out and in on a radio that keeps them, none on an older one', () => {
   const text = C.exportChirp([chan({ mode: 5, watts_dw: 50, power_step: 6 })], NEW).text;
   assert.match(text, /5\.0W/);
