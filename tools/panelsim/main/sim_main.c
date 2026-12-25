@@ -20,6 +20,7 @@
 #include "radio_management.h"
 #include "pmr171_acall_glue.h"
 #include "pmr171_rfpath_glue.h"
+#include "pmr171_rfpath_glue.h"
 #include "audio_driver.h"
 #include "keys.h"
 #include "uikeys.h"
@@ -1965,8 +1966,9 @@ static void ui_scene(const char* s)
                    if (!strcmp(s, "aprsrun")) { sim_aprs_heard(); steps(120); }   /* redraw-fix: a new station files, the list redraws within a second (the key line shows 5 s after a key, the 10 s redraw comes too late to cover it) */
                    if (!strcmp(s, "acallrun"))   /* acall-2: CW, slot 1 a made-up text, COUNT 3, key 1, then a second into its DELAY */
                    { ts.dmod_mode = DEMOD_CW; (void)Pmr171Acall_SetText(0, "CQ CQ DE TEST K"); Pmr171Acall_Set(1, 3); Pmr171UiApps_Key(UK_NUM, false, 1); steps(100); }
-                   if (!strcmp(s, "acallhell"))   /* the same on HELL, the radio on Feld Hell in USB */
-                   { ts.dmod_mode = DEMOD_USB; pmr171_decoder = 4u; Pmr171Acall_Set(0, 3); (void)Pmr171Acall_SetText(0, "CQ CQ DE TEST K"); Pmr171Acall_Set(1, 3); Pmr171UiApps_Key(UK_NUM, false, 1); steps(100); if (!Pmr171Acall_Running()) { printf("sim: acallhell: A-CALL on HELL didn't start\n"); exit(1); } } }   /* tiles 8 (SET), 13 (KEYS), 9 (ABOUT) and 10 (LINKS): the knob, then a press */
+                   if (!strcmp(s, "acallhell"))   /* the same on HELL, the radio on Feld Hell in USB, TX lock off, its model and filters known: else every send is refused */
+                   { extern int sim_rfp_tables; sim_rfp_tables = 1; ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS; pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a }; ts.dmod_mode = DEMOD_USB; pmr171_decoder = 4u; Pmr171Acall_Set(0, 3); (void)Pmr171Acall_SetText(0, "CQ CQ DE TEST K"); Pmr171Acall_Set(1, 3); Pmr171UiApps_Key(UK_NUM, false, 1); char l[2][48]; Pmr171Acall_Line(11, l[0], sizeof l[0]); steps(100); Pmr171Acall_Line(11, l[1], sizeof l[1]);
+                     if (!Pmr171Acall_Running()) { fprintf(stderr, "acallhell: not running, it says \"%s\", then \"%s\"\n", l[0], l[1]); host_exit(2); } } }   /* tiles 8 (SET), 13 (KEYS), 9 (ABOUT) and 10 (LINKS): the knob, then a press */
             if (!strcmp(s, "keysentry") || !strcmp(s, "keysmake"))   /* slot 1, the passphrase field, five test letters */
             {
                 Pmr171UiApps_Key(UK_ENC, false, 0);
