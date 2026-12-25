@@ -2,118 +2,140 @@
 
 <!-- Made by tools/worldchan/gen.py from the lists in tools/worldchan/: never edited by hand. -->
 
-Every known channel plan, ready to tune: 1,693 channels in 77 lists. The plans come from the public pages named at the end; only frequencies, numbers and tones were taken from them.
+Every known channel plan, ready to tune: 1,492 different channels in 62 lists, by the part of the world that uses them. Channels that countries share are listed once, and the rest say whose they are. The plans come from the public pages named at the end; only frequencies, numbers and tones were taken from them.
 
-A list marked "?" has channels not confirmed by a second source (329 channels in all): each rests on one page that isn't a regulator's own. To correct or add a channel, edit `tools/worldchan/channels.tsv`, name its source in `sources.tsv` and run `python3 -I tools/worldchan/gen.py`.
+A list marked "?" has channels not confirmed by a second source (293 channels in all): each rests on one page that isn't a regulator's own. To correct or add a channel, edit `tools/worldchan/channels.tsv`, name its source in `sources.tsv` and run `python3 -I tools/worldchan/gen.py`.
 
 Left out on purpose: the whole airband, broadcast bands, repeaters, and trunked, police and company channels.
 
-## CB radio
+## North America
 
-| List | What it is | Channels | Sources |
-|---|---|---:|---|
-| The world 40 | Canada, US, Europe, Australia, New Zealand. AM here; most of Europe uses FM on the same channels | 40 | 1, 2, 3, 4 |
-| UK 40 | The UK's own FM channels | 40 | 5, 6 |
-| Germany and Czechia 41 to 80 | Forty more below the world 40 | 40 | 6, 7 |
-| New Zealand lower 40 | New Zealand's second set, 26 MHz | 40 | 8 |
-| Poland and Russia, the "zeros" | The world 40, each 5 kHz lower | 40 | 6, 9 |
-| Russia grid B, fives ? | One grid below the world 40 | 40 | 6 |
-| Russia grid B, zeros ? | The same, 5 kHz lower | 40 | 6 |
-| Russia grid D, zeros ? | The same, 5 kHz lower | 40 | 6 |
-| Brazil 41 to 80 | Forty more above the world 40; also Russia's grid D, fives | 40 | 6, 10 |
-| Japan 8 | Japan's CB, eight channels | 8 | 6, 11 |
-| Italy, nine extra | 26.875 to 26.955 MHz | 9 | 6, 12 |
-| South Africa 29 MHz ? | South Africa's own set | 23 | 13 |
-| Italy 43 MHz | Italy's 43 MHz set | 24 | 12, 13 |
-| Thailand 78 MHz | Eighty FM channels | 80 | 13, 14 |
-| Thailand 245 MHz | 160 FM channels; Bangladesh uses the first 80 | 160 | 13, 14 |
+184 different channels in 10 lists.
 
-## Walkie-talkies
+| Type | List | What it is | Channels | Sources |
+|---|---|---|---:|---|
+| CB radio | CB 1 to 40 | The same 40 channels in all these places. Most of Europe uses FM on them; India uses 1 to 27 | 40 | 1, 2, 3, 4 |
+| Walkie-talkies | FRS, GMRS and its repeaters | Canada and the US; the repeaters are US only | 30 | 22, 23, 24 |
+| Walkie-talkies | MURS | US | 5 | 25 |
+| Marine | Marine, Canada and US | One list: most channels are the same in both | 70 | 17, 18, 19, 61 |
+| Weather and time | Weather radio WX1 to WX7 | US stations; Canada's closed in March 2026, but the Coast Guard still uses some | 7 | 17, 38, 61 |
+| Weather and time | Airport weather by voice ? (5 of them) | New York, Gander and Trenton, short wave | 6 | 42, 43 |
+| Ham radio | Ham calling and APRS | 6 m to 23 cm | 11 | 52, 56 |
+| Ham radio | Ham emergency centres |  | 8 | 49 |
+| Ham radio | Ham 60 m ? (1 of them) | Five channels; the US has four of them | 5 | 54, 55, 64 |
+| Aviation | Aircraft to aircraft | US | 2 | 59, 60 |
 
-| List | What it is | Channels | Sources |
-|---|---|---:|---|
-| FRS and GMRS 1 to 22 | Canada and US | 22 | 22, 23, 24 |
-| GMRS repeaters | US only | 8 | 23 |
-| MURS | US, five channels | 5 | 25 |
-| PMR446 | Europe; also Malaysia, India and South Africa | 16 | 13, 21 |
-| PMR446 digital | The digital radios' channels | 32 | 13, 21 |
-| UHF CB | Australia and New Zealand, 477 MHz | 77 | 4, 8, 15 |
-| UHF CB repeaters | Australia and New Zealand | 16 | 4, 8, 15 |
-| LPD433 ? | Europe's low-power 433 MHz | 69 | 26 |
-| Germany Freenet | 149 MHz | 6 | 13, 27 |
-| Sweden 155 MHz | Seven channels | 7 | 13, 28 |
-| Sweden 31 MHz | Forty channels | 40 | 13, 28 |
-| Sweden 69 MHz, 25 W ? |  | 8 | 28 |
-| Sweden 69 MHz, 5 W ? |  | 10 | 28 |
-| Sweden and Norway KDR444 | Norway has six of the eight | 8 | 28, 29, 30 |
-| Norway hunting ? |  | 6 | 13 |
-| Finland RHA68 | 67 to 72 MHz | 26 | 13, 31 |
-| Japan, radio to radio | 422 MHz | 20 | 13, 32 |
-| Japan, through a repeater | 421 and 440 MHz | 27 | 13, 32 |
-| Korea, analogue | Ended in 2023; still in the list | 27 | 33 |
-| Korea, digital | The digital radios' channels | 27 | 33 |
-| China, Hong Kong and Macau | 409 MHz | 20 | 34, 35 |
-| Taiwan FRS ? | 467 MHz | 14 | 13 |
-| Philippines | 325 MHz | 40 | 36 |
-| India ? | 350 MHz | 13 | 13 |
-| South Africa | 464 MHz | 5 | 37 |
+## Everywhere
 
-## Marine
+144 different channels in 12 lists.
 
-| List | What it is | Channels | Sources |
-|---|---|---:|---|
-| Canada, VHF | Canada's ship and shore channels | 67 | 18, 61 |
-| United States, VHF | The US Coast Guard's list | 51 | 17, 19 |
-| International, VHF | The worldwide plan | 69 | 16 |
-| UK marinas, VHF ? | M and M2 | 2 | 19 |
-| Australia, 27 MHz | Small boats near shore | 10 | 20 |
-| Distress and calling, long range | 2 to 16 MHz voice | 6 | 16 |
-| Distress, digital calls | Data only: a tone burst, not voice | 6 | 16 |
-| NAVTEX | Weather and warnings as text; listen only | 3 | 16 |
-| Safety broadcasts, long range | Text for ships far out; listen only | 8 | 16 |
+| Type | List | What it is | Channels | Sources |
+|---|---|---|---:|---|
+| Marine | Ships far out, voice | Distress and calling, 2 to 16 MHz | 6 | 16 |
+| Marine | Ships far out, text and data | NAVTEX, safety broadcasts and digital distress calls | 17 | 16 |
+| Weather and time | Time signals ? (2 of them) | WWV, WWVH, BPM, Russia and Spain | 11 | 39, 40, 41 |
+| Ham radio | Satellites and the space station | FM voice and APRS | 17 | 50, 56, 57, 58 |
+| Ham radio | FT8 | The dial for each band | 13 | 44 |
+| Ham radio | FT4 | The dial for each band | 11 | 44 |
+| Ham radio | JS8 | The dial for each band | 11 | 45 |
+| Ham radio | WSPR beacons ? (2 of them) | The dial for each band | 18 | 44, 46 |
+| Ham radio | PSK31 | The dial for each band | 10 | 47, 62 |
+| Ham radio | RTTY, SSTV and low power | RTTY 2, SSTV 5, low-power Morse and voice 16, 10 m FM 1 | 24 | 48, 49, 50, 52 |
+| Ham radio | World beacons | Show which bands are open | 5 | 48, 53 |
+| Aviation | Aircraft distress and rescue | 121.5 and 243 MHz, search and rescue | 6 | 16, 59, 60 |
 
-## Weather and time
+## Europe
 
-| List | What it is | Channels | Sources |
-|---|---|---:|---|
-| Weather radio WX1 to WX7 | US stations; Canada's Weatheradio closed in March 2026, the Coast Guard still uses some | 7 | 17, 38, 61 |
-| Airport weather by voice (VOLMET) ? (51 of them) | Short wave, around the world; listen only | 55 | 42, 43 |
-| Time signals: US and China | WWV, WWVH and BPM; listen only | 6 | 39, 40 |
-| Time signals: Russia | RWM; listen only | 3 | 39, 41 |
-| Time signals: Spain ? | EBC; listen only | 2 | 39 |
+650 different channels in 17 lists.
 
-## Ham radio
+| Type | List | What it is | Channels | Sources |
+|---|---|---|---:|---|
+| CB radio | CB 1 to 40 | The same 40 channels in all these places. Most of Europe uses FM on them; India uses 1 to 27 | 40 | 1, 2, 3, 4 |
+| CB radio | CB, 40 below ? (4 of them) | Germany and Czechia 41 to 80, Italy's nine extra and Russia's grid B, fives: mostly the same frequencies | 44 | 6, 7, 12 |
+| CB radio | CB, 40 above | Brazil 41 to 80 (AM) and Russia's grid D, fives (FM): one set of frequencies | 40 | 6, 10 |
+| CB radio | UK 40 | The UK's own FM channels | 40 | 5, 6 |
+| CB radio | CB, the "zeros" ? (80 of them) | Poland and Russia: the usual grids, 5 kHz lower | 120 | 6, 9 |
+| CB radio | Italy 43 MHz | Italy's own set | 24 | 12, 13 |
+| Walkie-talkies | PMR446 | Europe; also Malaysia, India and South Africa | 16 | 13, 21 |
+| Walkie-talkies | LPD433 ? | Europe's low-power 433 MHz | 69 | 26 |
+| Walkie-talkies | Germany Freenet | 149 MHz | 6 | 13, 27 |
+| Walkie-talkies | Sweden, Norway and Finland ? (24 of them) | Seven national sets | 105 | 13, 28, 29, 30, 31 |
+| Walkie-talkies | PMR446, digital | The digital radios' channels. Digital radios only: this radio can't turn them into speech | 32 | 13, 21 |
+| Marine | Marine, international | The worldwide plan | 69 | 16 |
+| Marine | UK marinas ? | M and M2 | 2 | 19 |
+| Weather and time | Airport weather by voice ? (13 of them) | Shannon, the RAF and Russia, short wave | 16 | 42, 43 |
+| Ham radio | Ham calling and APRS | 6 m to 23 cm | 19 | 51, 56 |
+| Ham radio | Ham emergency centres |  | 5 | 48 |
+| Ham radio | Ham 60 m, Ireland ? |  | 6 | 55 |
 
-| List | What it is | Channels | Sources |
-|---|---|---:|---|
-| Calling channels, North America | 6 m to 23 cm | 10 | 52 |
-| Calling channels, Europe and Africa | 6 m to 23 cm | 17 | 51 |
-| Calling channel, Asia and Pacific | 2 m | 1 | 50 |
-| 10 m FM call | 29.600 MHz | 1 | 49, 50 |
-| FM satellites and the space station | Listen and talk on different bands | 16 | 57, 58 |
-| APRS position reports | One or two channels a region | 10 | 50, 51, 56, 63 |
-| FT8 | The dial for each band | 13 | 44 |
-| FT4 | The dial for each band | 11 | 44 |
-| JS8 | The dial for each band | 11 | 45 |
-| WSPR beacons ? (2 of them) | The dial for each band | 18 | 44, 46 |
-| PSK31 | The dial for each band | 10 | 47, 62 |
-| RTTY, long distance | 80 and 40 m | 2 | 52 |
-| SSTV pictures | The centre for each band | 5 | 48, 49 |
-| Emergency, Europe and Africa |  | 5 | 48 |
-| Emergency, the Americas |  | 8 | 49 |
-| Emergency, Asia and Pacific |  | 5 | 50 |
-| Low power, Morse | The centre for each band | 9 | 48 |
-| Low power, voice | The centre for each band | 7 | 48 |
-| World beacons | Shows which bands are open | 5 | 48, 53 |
-| 60 m, United States and Canada ? (1 of them) | Five channels; the US has four of them | 5 | 54, 55, 64 |
-| 60 m, Ireland ? |  | 6 | 55 |
-| 60 m, Bahrain ? |  | 2 | 55 |
+## Asia
 
-## Aviation
+604 different channels in 19 lists.
 
-| List | What it is | Channels | Sources |
-|---|---|---:|---|
-| Distress and common channels | 121.5 and 243 MHz, search and rescue, air to air | 8 | 16, 59, 60 |
+| Type | List | What it is | Channels | Sources |
+|---|---|---|---:|---|
+| CB radio | CB 1 to 40 | The same 40 channels in all these places. Most of Europe uses FM on them; India uses 1 to 27 | 40 | 1, 2, 3, 4 |
+| CB radio | Japan's CB | Eight channels | 8 | 6, 11 |
+| CB radio | Thailand 78 MHz | Eighty FM channels | 80 | 13, 14 |
+| CB radio | Thailand 245 MHz | 160 FM channels; Bangladesh uses the first 80 | 160 | 13, 14 |
+| Walkie-talkies | PMR446 | Europe; also Malaysia, India and South Africa | 16 | 13, 21 |
+| Walkie-talkies | Japan | Radio to radio, and through a repeater | 47 | 13, 32 |
+| Walkie-talkies | China, Hong Kong and Macau | 409 MHz | 20 | 34, 35 |
+| Walkie-talkies | Taiwan FRS ? | 467 MHz | 14 | 13 |
+| Walkie-talkies | Philippines | 325 MHz | 40 | 36 |
+| Walkie-talkies | India ? | 350 MHz | 13 | 13 |
+| Walkie-talkies | Korea, analogue | Ended in 2023. No longer in use | 27 | 33 |
+| Walkie-talkies | Korea, digital | The digital radios' channels. Digital radios only: this radio can't turn them into speech | 27 | 33 |
+| Walkie-talkies | PMR446, digital | The digital radios' channels. Digital radios only: this radio can't turn them into speech | 32 | 13, 21 |
+| Marine | Marine, international | The worldwide plan | 69 | 16 |
+| Weather and time | Airport weather by voice ? | South Asia, China, Iran and Tashkent, short wave | 13 | 42 |
+| Weather and time | Airport weather by voice ? | The Pacific, short wave | 4 | 42 |
+| Ham radio | Ham calling and APRS | 2 m | 3 | 50, 56, 63 |
+| Ham radio | Ham emergency centres |  | 5 | 50 |
+| Ham radio | Ham 60 m, Bahrain ? |  | 2 | 55 |
+
+## Australia and New Zealand
+
+264 different channels in 8 lists.
+
+| Type | List | What it is | Channels | Sources |
+|---|---|---|---:|---|
+| CB radio | CB 1 to 40 | The same 40 channels in all these places. Most of Europe uses FM on them; India uses 1 to 27 | 40 | 1, 2, 3, 4 |
+| CB radio | New Zealand's second 40 | 26 MHz | 40 | 8 |
+| Walkie-talkies | UHF CB and its repeaters | 477 MHz | 93 | 4, 8, 15 |
+| Marine | Marine, international | The worldwide plan | 69 | 16 |
+| Marine | Australia, 27 MHz marine | Small boats near shore | 10 | 20 |
+| Weather and time | Airport weather by voice ? | The Pacific, short wave | 4 | 42 |
+| Ham radio | Ham calling and APRS | 2 m | 3 | 50, 56, 63 |
+| Ham radio | Ham emergency centres |  | 5 | 50 |
+
+## South and Central America
+
+172 different channels in 6 lists.
+
+| Type | List | What it is | Channels | Sources |
+|---|---|---|---:|---|
+| CB radio | CB 1 to 40 | The same 40 channels in all these places. Most of Europe uses FM on them; India uses 1 to 27 | 40 | 1, 2, 3, 4 |
+| CB radio | CB, 40 above | Brazil 41 to 80 (AM) and Russia's grid D, fives (FM): one set of frequencies | 40 | 6, 10 |
+| Marine | Marine, international | The worldwide plan | 69 | 16 |
+| Weather and time | Airport weather by voice ? | Argentina and Bolivia, short wave | 13 | 42 |
+| Ham radio | APRS | Brazil, Uruguay and Panama | 2 | 56, 63 |
+| Ham radio | Ham emergency centres |  | 8 | 49 |
+
+## Africa
+
+172 different channels in 8 lists.
+
+| Type | List | What it is | Channels | Sources |
+|---|---|---|---:|---|
+| CB radio | South Africa 29 MHz ? | South Africa's own set | 23 | 13 |
+| Walkie-talkies | PMR446 | Europe; also Malaysia, India and South Africa | 16 | 13, 21 |
+| Walkie-talkies | South Africa | 464 MHz | 5 | 37 |
+| Walkie-talkies | PMR446, digital | The digital radios' channels. Digital radios only: this radio can't turn them into speech | 32 | 13, 21 |
+| Marine | Marine, international | The worldwide plan | 69 | 16 |
+| Weather and time | Airport weather by voice ? | Antananarivo, Luanda and Brazzaville, short wave | 3 | 42 |
+| Ham radio | Ham calling and APRS | 6 m to 23 cm | 19 | 51, 56 |
+| Ham radio | Ham emergency centres |  | 5 | 48 |
 
 ## Sources
 
