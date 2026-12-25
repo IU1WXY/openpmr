@@ -5,7 +5,7 @@
 /* a second and a half's averages, a symbol at a time */
 #define Q_RATE 0.02f                    /* how clean the symbols are */
 #define Q_PRINT 0.73f                   /* noise averages 0.64; a signal at the edge of reading 0.75 */
-#define SURE 0.90f                      /* a strong signal's */
+#define SURE 0.90f                      /* a strong signal's; and how well its last few turns agree, squared: a short over is through before q says it */
 #define TIME_RATE 0.02f                 /* where the symbol's middle is */
 #define TURN_RATE 0.02f                 /* what the signal is off frequency */
 /* the end of an over: each symbol's turn (its part along none or a half) against its size, or the size of the symbols before
@@ -13,7 +13,7 @@
 #define END_LEVEL 0.85f
 #define END_RUN 2.0f
 #define END_SIZE 0.5f                   /* this much of the size of the symbols before, where the turn is unclear: a fade is no end */
-#define END_BITS 1u                     /* a character's last bits may come this long after it */
+#define END_BITS 4u                     /* a character's last bits may come this long after it */
 /* the dial turned, or a station that drifts: a quicker loop beside the slow one, over some 4 symbols, for a signal whose turns
  * agree with each other this well and that is this far off */
 #define QUICK_RATE 0.25f
@@ -278,8 +278,8 @@ static void symbol(struct pskrx *d, float yi, float yq)
     }
     /* far under a symbol's size, as after silence or at the very first, the steps below would take many seconds */
     if (mag > 1e6f * d->lev) d->lev = 0.25f * mag;
-    /* a strong signal that fades fast is followed down, or its last characters are too small beside the costs */
-    d->lev += (d->n - d->born < 20u || (d->q > SURE && mag < d->lev) ? 0.2f : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n != d->born ? 0.0f : mag)) - d->lev);
+    /* a strong signal that fades fast is followed down, or its last characters are too small beside the costs; faster in a short over, which q does not call strong yet */
+    d->lev += (d->n - d->born < 20u || (mag < d->lev && (d->q > SURE || d->ui * d->ui + d->uq * d->uq > SURE * d->ue * d->ue)) ? (d->q > SURE ? 0.4f : 0.8f) : 0.05f) * (fminf(mag, 4.0f * d->lev + (d->n != d->born ? 0.0f : mag)) - d->lev);
     /* what the signal still turns a symbol, the data's half turns doubled away: a slow loop takes it out */
     d->ri += TURN_RATE * ((di * di - dq * dq) / mag - d->ri); d->rq += TURN_RATE * (2.0f * di * dq / mag - d->rq);
     d->ui += QUICK_RATE * ((di * di - dq * dq) / mag - d->ui); d->uq += QUICK_RATE * (2.0f * di * dq / mag - d->uq); d->ue += QUICK_RATE * (mag - d->ue);

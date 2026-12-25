@@ -105,8 +105,9 @@ void Pmr171Afx_TxComp(float32_t *buf, unsigned n)
 /* UHSDR's level, 0 (the gentlest: unity post-filter gain, the ALC as a
  * limiter) while ours is on and for OFF too.  UHSDR's OFF skipped the ALC and
  * the mode's audio scale with it: AM then peaked up to 7.6 dB over SSB at one
- * step, and in SSB, AM and FM the mic gain and the TX EQ went on unlimited
- * (am-level-2; test_txpeak).  Audio under the limit passes as it did in SSB. */
+ * step, and in SSB, AM and FM the mic gain and the TX EQ's bass and treble went
+ * on unlimited; only an EQ peak band over 0 dB brought the ALC in (am-level-2;
+ * test_txpeak).  Audio under the limit passes as it did in SSB. */
 int16_t Pmr171Afx_UhsdrCompLevel(int16_t level)
 {
     return pmr171_tx_comp || level < 0 ? 0 : level;

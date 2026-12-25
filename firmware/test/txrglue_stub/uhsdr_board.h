@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 enum { TRX_MODE_RX, TRX_MODE_TX };
-static struct { bool ptt_req, tx_stop_req, tune; uint8_t txrx_mode, dmod_mode; float tx_power_factor; } ts __attribute__((unused));
+static struct { bool ptt_req, tx_stop_req; uint8_t tune, txrx_mode, dmod_mode; float tx_power_factor; } ts __attribute__((unused));
 static struct { int cat, link, bt, vox, keyer; } held __attribute__((unused));   /* each PTT source */
 static inline void __disable_irq(void) {}
 static inline void __enable_irq(void) {}

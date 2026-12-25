@@ -22,8 +22,8 @@ extern stub_ts_t ts;
 #define DEMOD_LSB 1
 #define DEMOD_CW  2
 #define DEMOD_AM  3
-#define DEMOD_FM  4
-#define DEMOD_DIGI 5
+#define DEMOD_FM  5
+#define DEMOD_DIGI 6
 #define FLAGS2_FM_MODE_DEVIATION_5KHZ 0x02u
 void HAL_Delay(uint32_t ms);
 #endif
