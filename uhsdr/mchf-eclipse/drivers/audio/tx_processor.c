@@ -69,6 +69,22 @@ static arm_biquad_casd_df1_inst_f32 IIR_TX_biquad =
 
 static float32_t   __MCHF_SPECIALMEM audio_delay_buffer    [AUDIO_DELAY_BUFSIZE];
 static float32_t   fm_hpf_prev_a, fm_hpf_prev_b;   // FM's pre-emphasis
+
+// fm-voice-width: FM's low-pass after the pre-emphasis, for what the compressors add above the voice: 6th order elliptic,
+// 0.1 dB of ripple to 2.8 kHz, -4 dB at 3 kHz, 55 dB down from 4 kHz
+#define FM_LPF_STAGES   3
+static arm_biquad_casd_df1_inst_f32 fm_lpf =
+{
+        .numStages = FM_LPF_STAGES,
+        .pCoeffs = (float32_t *)(float32_t [])
+        {
+            0.023833055f, -0.00533909351f, 0.023833055f, 1.65065122f, -0.693468332f,
+            0.223201424f, -0.348508298f, 0.223201424f, 1.72285318f, -0.820747793f,
+            0.504366696f, -0.867600858f, 0.504366696f, 1.8052516f, -0.946384132f
+        },
+
+        .pState = (float32_t [4 * FM_LPF_STAGES]) { 0 }
+};
 #ifdef USE_FREEDV
 static bool        fdv_buffer_filled = false;      // FreeDV: enough frames wait for a start
 #endif
@@ -76,8 +92,8 @@ static void TxProcessor_LimiterClear(void);
 
 /**
  * @brief Nothing of the over before, nor of what was received, is left where sound waits on its way out: the USB
- * buffer, the voice and Hilbert filters, the EQ, our compressor's gain, FM's pre-emphasis and FreeDV's frames. A
- * release comes in mid-sound, and what stayed went out at the next key-up (docs/reports/voice-limiter.md)
+ * buffer, the voice and Hilbert filters, the EQ, our compressor's gain, FM's pre-emphasis and low-pass, and FreeDV's
+ * frames. A release comes in mid-sound, and what stayed went out at the next key-up (docs/reports/voice-limiter.md)
  */
 static void TxProcessor_SoundClear(void)
 {
@@ -91,6 +107,7 @@ static void TxProcessor_SoundClear(void)
     memset(IIR_TX_biquad.pState, 0, 4 * IIR_TX_biquad.numStages * sizeof(float32_t));
 #endif
     fm_hpf_prev_a = fm_hpf_prev_b = 0;
+    memset(fm_lpf.pState, 0, 4 * FM_LPF_STAGES * sizeof(float32_t));
 #ifdef USE_FREEDV
     fdv_buffer_filled = false;
     RingBuffer_ClearGetTail(&fdv_iq_rb);        // in RX the received I and Q
@@ -345,6 +362,7 @@ volatile float32_t tx_voice_ceiling = TX_CEILING_VOICE;
 #define TX_LIM_HOLD         (TX_LIM_DELAY + 1)      // and a cut is held this long, so that every mean over it holds it whole
 #define TX_LIM_RING         128                     // a power of two over TX_LIM_HOLD
 #define TX_LIM_ONE          (1u << 20)              // a cut to nothing; TX_LIM_BOX squared times this fits 32 bits
+#define TX_LIM_FM           (-1.0f)                 // tx_lim.scaling while FM has it: no mode's gain
 
 static struct
 {
@@ -367,6 +385,40 @@ static void TxProcessor_LimiterClear(void)
     {
         memset(&tx_lim, 0, sizeof(tx_lim));
     }
+}
+
+/**
+ * @brief The limiter's gain for the sample that entered TX_LIM_DELAY ago
+ * @param cut what the sample entering now needs, TX_LIM_ONE all of it
+ */
+static inline float32_t TxProcessor_LimiterGain(const uint32_t cut)
+{
+    // the deepest cut of the last TX_LIM_HOLD samples
+    while (tx_lim.head != tx_lim.tail && tx_lim.cut[(tx_lim.head - 1) % TX_LIM_RING] <= cut)
+    {
+        tx_lim.head--;
+    }
+    if (cut != 0)
+    {
+        tx_lim.cut[tx_lim.head % TX_LIM_RING] = cut;
+        tx_lim.until[tx_lim.head % TX_LIM_RING] = tx_lim.now + TX_LIM_HOLD;
+        tx_lim.head++;
+    }
+    if (tx_lim.head != tx_lim.tail && tx_lim.until[tx_lim.tail % TX_LIM_RING] == tx_lim.now)
+    {
+        tx_lim.tail++;
+    }
+    tx_lim.now++;
+    const uint32_t held = tx_lim.head != tx_lim.tail ? tx_lim.cut[tx_lim.tail % TX_LIM_RING] : 0;
+
+    // its mean, twice
+    tx_lim.sum1 += held - tx_lim.box1[tx_lim.box_at];
+    tx_lim.box1[tx_lim.box_at] = held;
+    tx_lim.sum2 += tx_lim.sum1 - tx_lim.box2[tx_lim.box_at];
+    tx_lim.box2[tx_lim.box_at] = tx_lim.sum1;
+    tx_lim.box_at = tx_lim.box_at + 1 < TX_LIM_BOX ? tx_lim.box_at + 1 : 0;
+
+    return 1.0f - (float32_t)tx_lim.sum2 * (1.0f / ((float32_t)TX_LIM_ONE * TX_LIM_BOX * TX_LIM_BOX));
 }
 
 /**
@@ -409,37 +461,56 @@ static void TxProcessor_Limiter(iq_buffer_t* iq_buf_p, const float32_t scaling, 
             }
         }
 
-        // the deepest cut of the last TX_LIM_HOLD samples
-        while (tx_lim.head != tx_lim.tail && tx_lim.cut[(tx_lim.head - 1) % TX_LIM_RING] <= cut)
-        {
-            tx_lim.head--;
-        }
-        if (cut != 0)
-        {
-            tx_lim.cut[tx_lim.head % TX_LIM_RING] = cut;
-            tx_lim.until[tx_lim.head % TX_LIM_RING] = tx_lim.now + TX_LIM_HOLD;
-            tx_lim.head++;
-        }
-        if (tx_lim.head != tx_lim.tail && tx_lim.until[tx_lim.tail % TX_LIM_RING] == tx_lim.now)
-        {
-            tx_lim.tail++;
-        }
-        tx_lim.now++;
-        const uint32_t held = tx_lim.head != tx_lim.tail ? tx_lim.cut[tx_lim.tail % TX_LIM_RING] : 0;
-
-        // its mean, twice
-        tx_lim.sum1 += held - tx_lim.box1[tx_lim.box_at];
-        tx_lim.box1[tx_lim.box_at] = held;
-        tx_lim.sum2 += tx_lim.sum1 - tx_lim.box2[tx_lim.box_at];
-        tx_lim.box2[tx_lim.box_at] = tx_lim.sum1;
-        tx_lim.box_at = tx_lim.box_at + 1 < TX_LIM_BOX ? tx_lim.box_at + 1 : 0;
-
-        const float32_t gain = 1.0f - (float32_t)tx_lim.sum2 * (1.0f / ((float32_t)TX_LIM_ONE * TX_LIM_BOX * TX_LIM_BOX));
+        const float32_t gain = TxProcessor_LimiterGain(cut);
 
         iq_buf_p->i_buffer[k] = tx_lim.i[tx_lim.at] * gain;
         iq_buf_p->q_buffer[k] = tx_lim.q[tx_lim.at] * gain;
         tx_lim.i[tx_lim.at] = i_val;
         tx_lim.q[tx_lim.at] = q_val;
+        tx_lim.at = tx_lim.at + 1 < TX_LIM_DELAY ? tx_lim.at + 1 : 0;
+    }
+}
+
+/**
+ * @brief FM's look-ahead limiter, on what sets the frequency, after the pre-emphasis: no sample of the voice over peak.
+ * The gain is the one above, so what it adds stays beside the voice. The tones wait with the voice and are added after
+ * the gain, so the voice never moves a sub-tone. Under the peak the voice is as it was, 2 ms later.
+ *
+ * @param audio the pre-emphasized voice, and out: the voice and the tones
+ * @param tones the sub-tone or tone burst
+ * @param peak what the tones leave of the deviation
+ * @param blockSize number of samples
+ */
+static void TxProcessor_FmLimiter(float32_t* audio, const float32_t* tones, const float32_t peak, const uint16_t blockSize)
+{
+    if (tx_lim.scaling != TX_LIM_FM)    // another mode's audio waits there
+    {
+        TxProcessor_LimiterClear();
+        tx_lim.scaling = TX_LIM_FM;
+        tx_lim.used = true;
+    }
+
+    for (int k = 0; k < blockSize; k++)
+    {
+        float32_t val = audio[k];
+        const float32_t mag = fabsf(val);
+        uint32_t cut = 0;
+
+        if (!(mag <= peak))     // so written, NaN comes in here too
+        {
+            if (mag <= FLT_MAX)
+            {
+                cut = TX_LIM_ONE - (uint32_t)(peak / mag * TX_LIM_ONE);
+            }
+            else
+            {
+                val = 0;
+            }
+        }
+
+        audio[k] = tx_lim.i[tx_lim.at] * TxProcessor_LimiterGain(cut) + tx_lim.q[tx_lim.at];
+        tx_lim.i[tx_lim.at] = val;
+        tx_lim.q[tx_lim.at] = tones[k];
         tx_lim.at = tx_lim.at + 1 < TX_LIM_DELAY ? tx_lim.at + 1 : 0;
     }
 }
@@ -744,12 +815,15 @@ static bool TxProcessor_SSB(audio_block_t a_block, iq_buffer_t* iq_buf_p, const 
 
 #define FM_ALC_GAIN_CORRECTION  0.95
 
+// fm-voice-width: the FM setting's deviation is the most that goes out, voice and tones together (docs/reports/fm-voice-width.md)
+#define FM_HZ_PER_UNIT      ((float32_t)FM_MOD_SCALING * IQ_SAMPLE_RATE / FM_MOD_ACC_MAX_VALUE)   // Hz for 1 in a_blocks[1], in narrow FM; twice in wide
+#define FM_DEV_PEAK         (2500.0f / FM_HZ_PER_UNIT)      // the setting's deviation in a_blocks[1], in narrow and wide alike
+#define FM_TONE_PEAK        32767.0f    // DDS_TABLE's
+
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
 // packet-bench: own packet's peak deviation, Hz, the same for 1200 and 2200 Hz: no pre-emphasis. The FM setting is its limit, and a
 // sub-tone sent with it comes off that: 3 kHz in wide FM, 2.5 kHz in narrow, less the tone's
 #define FM_PACKET_DEV_HZ    3000.0f
-#define FM_HZ_PER_UNIT      ((float32_t)FM_MOD_SCALING * IQ_SAMPLE_RATE / FM_MOD_ACC_MAX_VALUE)   // Hz for 1 in a_blocks[1], in narrow FM
-#define FM_TONE_PEAK        32767.0f    // DDS_TABLE's
 #endif
 
 /**
@@ -772,39 +846,53 @@ static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint
 
     const bool tone_burst = ads.fm_conf.tone_burst_active && !packet;
 
+    // tone generation using the NCO (a.k.a. DDS) method: the tone burst ("whistle-up") or, without one, the subaudible tone
+    float32_t* const tones = iq_buf_p->q_buffer;    // only borrowed: the modulator below fills it
+    float32_t tone_scaling = 0;
+    arm_fill_f32(0, tones, blockSize);
+    if (tone_burst)
+    {
+        tone_scaling = FM_TONE_BURST_AMPLITUDE_SCALING;
+        softdds_addSingleTone(&ads.fm_conf.tone_burst_dds, tones, blockSize, tone_scaling);
+    }
+    else if (ads.fm_conf.subaudible_tone_gen_freq > 0)
+    {
+        tone_scaling = FM_SUBAUDIBLE_TONE_AMPLITUDE_SCALING * fm_mod_mult;
+        softdds_addSingleTone(&ads.fm_conf.subaudible_tone_dds, tones, blockSize, tone_scaling);
+    }
+    const float32_t room = FM_DEV_PEAK - FM_TONE_PEAK * tone_scaling;   // for the voice or the packet
+
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
     if (packet)
     {
-        const float32_t tone_hz = ads.fm_conf.subaudible_tone_gen_freq > 0 ? FM_TONE_PEAK * (float32_t)FM_SUBAUDIBLE_TONE_AMPLITUDE_SCALING * fm_mod_mult * fm_mod_mult * FM_HZ_PER_UNIT : 0;
-        const float32_t room_hz = 2500.0f * fm_mod_mult - tone_hz;
-        const float32_t dev_hz = room_hz < FM_PACKET_DEV_HZ ? room_hz : FM_PACKET_DEV_HZ;
-        arm_scale_f32(a_blocks[0], dev_hz / (APRS_TX_LEVEL * FM_HZ_PER_UNIT * fm_mod_mult), a_blocks[1], blockSize);
+        const float32_t flat = FM_PACKET_DEV_HZ / (FM_HZ_PER_UNIT * fm_mod_mult);
+        arm_scale_f32(a_blocks[0], (room < flat ? room : flat) / APRS_TX_LEVEL, a_blocks[1], blockSize);
+        arm_add_f32(a_blocks[1], tones, a_blocks[1], blockSize);
         fm_hpf_prev_a = fm_hpf_prev_b = 0;
+        memset(fm_lpf.pState, 0, 4 * FM_LPF_STAGES * sizeof(float32_t));
+        TxProcessor_LimiterClear();     // a packet doesn't wait, and no voice from before it comes after it
     }
     else
 #endif
-    // Do differentiating high-pass filter to provide 6dB/octave pre-emphasis - which also removes any DC component!
-    for(int i = 0; i < blockSize; i++)
     {
-        float32_t a = a_blocks[0][i];
+        // Do differentiating high-pass filter to provide 6dB/octave pre-emphasis - which also removes any DC component!
+        for(int i = 0; i < blockSize; i++)
+        {
+            float32_t a = a_blocks[0][i];
 
-        fm_hpf_prev_b = FM_TX_HPF_ALPHA * (fm_hpf_prev_b + a - fm_hpf_prev_a);    // do differentiation
+            fm_hpf_prev_b = FM_TX_HPF_ALPHA * (fm_hpf_prev_b + a - fm_hpf_prev_a);    // do differentiation
 
-        fm_hpf_prev_a = a;     // save "[n-1] samples for next iteration
+            fm_hpf_prev_a = a;     // save "[n-1] samples for next iteration
 
-        a_blocks[1][i] = fm_hpf_prev_b;    // save differentiated data in audio buffer
-    }
+            a_blocks[1][i] = fm_hpf_prev_b;    // save differentiated data in audio buffer
+        }
 
-    // do tone generation using the NCO (a.k.a. DDS) method.  This is used for subaudible tone generation and, if necessary, summing the result in "a".
-    if((ads.fm_conf.subaudible_tone_gen_freq > 0) && (!tone_burst))        // generate tone only if it is enabled (and not during a tone burst)
-    {
-        softdds_addSingleTone(&ads.fm_conf.subaudible_tone_dds, a_blocks[1], blockSize, FM_SUBAUDIBLE_TONE_AMPLITUDE_SCALING * fm_mod_mult);
-     }
+        // the compressors' harmonics, up to 24 kHz and lifted too, would take the deviation from the voice
+        arm_biquad_cascade_df1_f32(&fm_lpf, a_blocks[1], a_blocks[1], blockSize);
 
-    // do tone  generation using the NCO (a.k.a. DDS) method.  This is used for tone burst ("whistle-up") generation, summing the result in "a".
-    if(tone_burst)                // generate tone burst only if it is enabled
-    {
-        softdds_addSingleTone(&ads.fm_conf.tone_burst_dds, a_blocks[1], blockSize, FM_TONE_BURST_AMPLITUDE_SCALING);
+        // the pre-emphasis lifts a loud high tone to twice the setting's deviation and more, and a filter overshoots, so
+        // the limit comes last
+        TxProcessor_FmLimiter(a_blocks[1], tones, room, blockSize);
     }
 
     // do audio frequency modulation using the NCO (a.k.a. DDS) method, carrier at selected shift.
@@ -1198,6 +1286,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
 
     float32_t peak_max = TX_PEAK_MAX;
     bool limited = false;       // a mode for the limiter
+    bool fm_limited = false;    // FM, which has its own (TxProcessor_FmLimiter)
     bool own_send = false;      // our own FT8, JS8, SSTV or Olivia
 
     bool signal_active = false; // unless this is set to true, zero output will be generated
@@ -1316,6 +1405,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
             }
             signal_active = TxProcessor_FM(adb.a_buffer, &adb.iq_buf, blockSize, AudioDriver_GetTranslateFreq(), packet);
             iq_gain_comp = FM_MOD_AMPLITUDE_SCALING;
+            fm_limited = true;
         }
     }
 
@@ -1373,7 +1463,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
         const float32_t voice = set >= 0.1f && set <= TX_PEAK_MAX ? set : TX_CEILING_VOICE;     // NaN is not
         TxProcessor_Limiter(&adb.iq_buf, iq_gain_comp, own_send ? TX_CEILING_SENDS : voice, blockSize);
     }
-    else
+    else if (!fm_limited)
     {
         TxProcessor_LimiterClear();
     }
