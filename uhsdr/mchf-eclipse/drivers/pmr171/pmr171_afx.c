@@ -102,6 +102,15 @@ void Pmr171Afx_TxComp(float32_t *buf, unsigned n)
     if (c->on) afx_comp_process(c, buf, n);
 }
 
+/* A key-up starts from rest: nothing of the over before in the EQ, and the
+ * compressor's gain at 1, not where the last sound left it. Called in the
+ * audio interrupt, as the two above are. */
+void Pmr171Afx_TxRest(void)
+{
+    memset(tx_bank.st[tx_bank.live], 0, sizeof tx_bank.st[0]);
+    comp[comp_live].g = 1.0f;
+}
+
 /* UHSDR's level, 0 (the gentlest: unity post-filter gain, the ALC as a
  * limiter) while ours is on and for OFF too.  UHSDR's OFF skipped the ALC and
  * the mode's audio scale with it: AM then peaked up to 7.6 dB over SSB at one

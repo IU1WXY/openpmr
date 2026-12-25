@@ -205,8 +205,17 @@ void FreeDv_HandleFreeDv()
 
 
      // we are always called, so check if there is FreeDV active
-    if (ts.digital_mode == DigitalMode_FreeDV)
+    if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV)   // the codec's name stays in other modes
     {
+        if (ts.txrx_mode == TRX_MODE_TX && tx_was_here == false)
+        {
+            // the over's first pass: emptied before its first frame is counted, never between the count and the read
+            RingBuffer_ClearGetTail(&fdv_audio_rb);
+            RingBuffer_ClearPutHead(&fdv_iq_rb);
+            tx_was_here = true;
+            rx_was_here = false;
+        }
+
         if (!Pmr171Fdv_Ready())   // PMR-171: 700D without its codebooks: neither decoded nor sent
         {
             tx_was_here = false;  // both buffers start empty once it is ready
@@ -217,13 +226,6 @@ void FreeDv_HandleFreeDv()
                 && RingBuffer_GetRoom(&fdv_iq_rb) >= freedv_get_n_nom_modem_samples(f_FREEDV))
         {
             // ...and if we are transmitting and samples from dv_tx_processor are ready
-            if (tx_was_here == false)
-            {
-                RingBuffer_ClearGetTail(&fdv_audio_rb);
-                RingBuffer_ClearPutHead(&fdv_iq_rb);
-                tx_was_here = true;
-                rx_was_here = false;
-            }
             COMP    iq_buffer[freedv_get_n_nom_modem_samples(f_FREEDV)];
             int16_t audio_buffer[freedv_get_n_speech_samples(f_FREEDV)];
 
@@ -496,6 +498,7 @@ int32_t FreeDV_Audio_Get_FrameLen()
 #ifdef DEBUG_FREEDV
 void FreeDV_Test()
 {
+    ts.dmod_mode = DEMOD_DIGI;
     ts.digital_mode = DigitalMode_FreeDV;
     ts.txrx_mode = TRX_MODE_RX;
     while (1)

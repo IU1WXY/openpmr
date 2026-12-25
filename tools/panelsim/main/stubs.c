@@ -461,10 +461,7 @@ const char *sim_no_watts;
 #include "wattstab.h"
 #include "pmr171_uikeys_glue.h"
 int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
-/* watts-screen: the tuner glue asks these: no drive table, no key held, and the SWR trip acts from 0.9 W, as on the measured radio */
-uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0; }
-uint32_t Pmr171TxProtect_DriveMs(void) { return 0; }
-int Pmr171Keys_TuneHeld(void) { return 0; }
+/* watts-screen: the tuner glue asks this: the SWR trip acts from 0.9 W, as on the measured radio */
 uint16_t Pmr171Meters_TripFloorDw(uint32_t hz) { (void)hz; return 9u; }
 uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most) 
 {

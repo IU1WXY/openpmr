@@ -78,13 +78,21 @@ static void arm_iir_lattice_f32(const arm_iir_lattice_instance_f32 *S, const flo
 }
 static float32_t Math_absmax(const float32_t *a, int n) { float32_t m = 0; for (int i = 0; i < n; i++) if (fabsf(a[i]) > m) m = fabsf(a[i]); return m; }
 
-/* --- the TX EQ up by eq_up times (flat at 1), our own compressor, no voice keyer clip, no TUNE --- */
+/* --- the TX EQ up by eq_up times (flat at 1), our own compressor, no voice keyer clip, TUNE a tone --- */
 static float eq_up = 1.0f;
 static struct afx_comp ours;
 static void Pmr171Afx_TxEq(float32_t *a, unsigned n) { for (unsigned i = 0; i < n; i++) a[i] *= eq_up; }
 static void Pmr171Afx_TxComp(float32_t *a, unsigned n) { if (ours.on) afx_comp_process(&ours, a, n); }
 static int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n) { (void)a; (void)n; return 0; }
-static void softdds_runIQ(float32_t *i, float32_t *q, uint16_t n) { (void)i; (void)q; (void)n; }
+static unsigned tuned;
+static void softdds_runIQ(float32_t *i, float32_t *q, uint16_t n)   /* TUNE's tone, 1 kHz */
+{
+    (void)q;
+    for (unsigned k = 0; k < n; k++) i[k] = 32000.0f * (float)sin(2 * 3.14159265358979 * tuned++ / 48);
+}
+static void TxProcessor_LimiterClear(void) { }     /* not in FM's path (test_voicelim) */
+static void TxProcessor_SoundClear(void) { }       /* test_voicelim's too */
+static float32_t fm_hpf_prev_a, fm_hpf_prev_b;
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-compare"
@@ -335,6 +343,19 @@ int main(int argc, char **argv)
         run();
         CHECK(fabs(tone(100) - (w ? 691 : 173)) < 10, "%s: CTCSS at %.0f Hz", w ? "wide" : "narrow", tone(100));
     }
+
+    /* TUNE with a packet armed: the tune tone goes out, and the packet waits, whole, until TUNE is off */
+    fresh(&def, true);
+    source(TX_AUDIO_MIC, 0);
+    silence();
+    packet(PK_FRAME);
+    ts.tune = true;
+    run();
+    CHECK(tuned == N && tone(1000) > 1000 && !aud_done, "TUNE sends the packet (tone %.0f Hz)", tone(1000));
+    CHECK(!hears(), "TUNE: the packet is heard");
+    ts.tune = false;
+    run();
+    CHECK(aud_done && hears(), "the packet after TUNE isn't whole");
 
     /* voice as it was before packet-dev, Hz: the highest of made-up speech at mic gain 25, and 1 kHz by USB at half scale */
     static const struct { int16_t l; float speech[2], usb[2]; } was[] = {

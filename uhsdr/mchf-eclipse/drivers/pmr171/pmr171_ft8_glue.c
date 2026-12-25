@@ -300,15 +300,15 @@ int Pmr171Ft8_TxMsg(struct oproto_msg *m)
     return true;
 }
 
-/* the audio interrupt, TX from USB audio: while a send is keyed it replaces the samples */
-void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
+/* the audio interrupt, TX from USB audio: while a send is keyed it replaces the samples (true) */
+int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
 {
     const uint8_t js = Pmr171Js8_TxAudio();         /* a JS8 send (pmr171_js8_glue.c): 1 silence, 2 its samples */
     /* an SSTV send (pmr171_dec_glue.c), the same; the arena keeps one. TUNE leaves an armed one as it is: no render,
      * no key-up counted, the tune tone goes out */
     const uint8_t sv = ts.tune ? 0u : Pmr171Sstv_TxAudio();
     const uint8_t ov = ts.tune ? 0u : Pmr171Olivia_TxAudio();   /* an Olivia send (pmr171_olivia_glue.c), the same */
-    if (!tx_audio && !js && !sv && !ov) return;
+    if (!tx_audio && !js && !sv && !ov) return false;
     struct fx_tx *const t = tx_buf;
     uint16_t i = 0;
     /* dig-send: silence on USB I/Q (the source changed, the main loop has yet to stop the send): it takes no audio */
@@ -326,6 +326,7 @@ void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
         }
     }
     for (; i < n; i++) a[i].l = a[i].r = 0;
+    return true;
 }
 
 int Pmr171Keyer_Holding(void);   /* pmr171_keyer_glue.c */

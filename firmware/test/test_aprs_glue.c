@@ -102,6 +102,9 @@ static struct hdlc_rx H;
 static uint8_t heard[OPROTO_PACKET_MAX];
 static size_t heard_n;
 static void got(void *ctx, const uint8_t *f, size_t n) { (void)ctx; memcpy(heard, f, n); heard_n = n; }
+#ifndef PMR171_RX_ONLY
+static int mic_left;           /* the mic's samples left in a block of the packet's */
+#endif
 static void pass(int ms)
 {
     for (int k = 0; k < ms; k += 10) {
@@ -110,7 +113,8 @@ static void pass(int ms)
         float a[480];
         for (int i = 0; i < 480; i++) a[i] = 7;                /* the mic */
 #ifndef PMR171_RX_ONLY
-        if (!no_audio) Pmr171Aprs_TxAudio(a, 480);   /* no_audio: a path that skips the FM branch */
+        if (!no_audio && Pmr171Aprs_TxAudio(a, 480))   /* no_audio: a path that skips the FM branch */
+            for (int i = 0; i < 480; i++) mic_left += a[i] == 7;   /* the last block's end too */
 #endif
         if (ts.txrx_mode == TRX_MODE_TX)
             for (int i = 0; i < 480; i++) {
@@ -320,6 +324,7 @@ int main(void)
     CHECK(pushes == 1 && pushed_n == wn && memcmp(pushed, want, wn) == 0 && last_stop == APRS_S_DONE, "sent, pushed");
     CHECK(heard_n == wn && memcmp(heard, want, wn) == 0, "the TX audio decodes to the frame (%zu)", heard_n);
     CHECK(offs == 1 && ts.txrx_mode == TRX_MODE_RX && !Pmr171Aprs_Holding(), "unkeyed at the end");
+    CHECK(mic_left == 0, "%d of the mic's samples go out in the packet's blocks", mic_left);
     pass(20);
     float a[4] = { 7, 7, 7, 7 };
     CHECK(!Pmr171Aprs_TxAudio(a, 4) && a[0] == 7, "the mic back after");
