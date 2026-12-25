@@ -326,9 +326,10 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         // the user's level: before tune when tune set its own (RadioManagement_Tune)
         const uint8_t user = (ts.tune && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) ? ts.power_temp : ts.power_level;
         /* fix-66-2: with power in watts, set again on the step-down's first tick and release, even at step 1 */
-        const bool raised = Pmr171Tuner_PowerFloor() > RadioManagement_PowerStepSet();   /* tuner-floor: as the watts, the drive is over the level */
+        /* watts-fix: in watts, or raised to the tuner's floor, the drive can be over the level kept: every cap that comes down sets it again */
+        const bool raised = Pmr171EepromCal_PwrWOn(freq) != 0 || Pmr171Tuner_PowerFloor() > RadioManagement_PowerStepSet();
         const uint8_t lvl = txpr_step_floor(txpr_step_w(&step, in.keyed && level_cap != 0u, in.keyed, ts.power_level, user, level_cap,   /* step 1, or pa-derate's cap */
-                                        Pmr171EepromCal_PwrWOn(freq) != 0 || raised),
+                                        raised),
                                             raised, in.keyed, ts.power_level, level_cap, cap_was);   /* fix-66-8: steps on a band with top 0 */
         if (lvl != TXPR_LEVEL_KEEP)
         {
