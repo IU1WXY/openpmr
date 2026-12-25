@@ -1021,7 +1021,8 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long)
             return e && (is_long ? e->l : e->s) != UK_A_NONE ? UK_R_CHAN_MAP : UK_R_NONE;
         }
     case UK_S_LIST:
-        return bit & uk_chan_codes() ? UK_R_CHAN : UK_R_NONE;   /* the rest do nothing under the list */
+        /* its digits too, pressed: to that number (world-list); the rest do nothing under the list */
+        return bit & (uk_chan_codes() | (is_long ? 0ul : 0x3FFul << KEY_DIGIT0)) ? UK_R_CHAN : UK_R_NONE;
     case UK_S_UHSDR:
         return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
     case UK_S_SCAN:

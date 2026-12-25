@@ -11,6 +11,7 @@
 #include "cat_proto.h"
 #include "worldchan.h"
 
+#define SAY_SCAN "Scan: My channels only"   /* until a built-in list has a scan (world-scan) */
 static void ext_read(uint16_t idx, uint8_t e[CHAN_EXT_SIZE]);
 static void name_of(uint16_t idx, char out[CHAN_NAME_LEN + 1]);
 
@@ -379,6 +380,8 @@ void chanui_init(struct chanui *u, uint16_t count)
     u->scan_dir = 1;
     u->on = CHANUI_ON_NONE;
     u->scan_on = CHANUI_ON_NONE;
+    u->sel = WC_P_MINE;
+    u->at = CHANUI_ON_NONE;
 }
 
 void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v) { u->vfo = *v; }
@@ -428,14 +431,153 @@ static enum chanui_act name_finish(struct chanui *u)
 }
 
 /* ---- the channels list ----------------------------------------------------------------- */
+#define SET_OF(a) ((uint8_t)((a) >> 8 & 0x7Fu))
+
+/* The open list's channels: the user's own, or a built-in one's */
+uint16_t chanui_list_span(const struct chanui *u, uint16_t *base)
+{
+    *base = wc_is(u->cur) ? (uint16_t)(u->cur & 0xFF00u) : 0u;
+    return wc_is(u->cur) ? wc_sets[SET_OF(u->cur)].channels : u->count;
+}
+
+/* The list of lists: the line selected, or 0 when its list isn't there */
+static unsigned page_at(const struct chanui *u, uint8_t p[WC_PAGE_MAX], unsigned *n)
+{
+    *n = wc_page(u->region, p);
+    for (unsigned i = 0; i < *n; i++) if (p[i] == u->sel) return i;
+    return 0;
+}
+
+static enum chanui_act page_turn(struct chanui *u, int delta)
+{
+    uint8_t p[WC_PAGE_MAX];
+    unsigned n;
+    int i = (int)page_at(u, p, &n);
+    for (int k = delta < 0 ? -delta : delta; k > 0; k--)
+        do i = wrap(i + (delta < 0 ? -1 : 1), (int)n); while (!wc_p_list(p[i]));   /* past a heading */
+    u->sel = p[i];
+    return CUI_A_DRAW;
+}
+
+static enum chanui_act page_heading(struct chanui *u)   /* the first list under the next heading; after the last, the top */
+{
+    uint8_t p[WC_PAGE_MAX];
+    unsigned n, i = page_at(u, p, &n);
+    while (++i < n && wc_p_list(p[i])) { }
+    u->sel = i + 1u < n ? p[i + 1u] : p[0];
+    return CUI_A_DRAW;
+}
+
+static enum chanui_act page_open(struct chanui *u)
+{
+    u->state = CUI_LISTS;
+    u->mine = 0;
+    for (uint16_t i = 0; i < u->count; i++) u->mine += chanui_in_use(i);
+    return CUI_A_DRAW;
+}
+
+bool chanui_set_region(struct chanui *u, uint8_t region)
+{
+    if (u->region == region) return false;
+    u->region = region;
+    return u->state == CUI_LISTS;
+}
+
+/* The list selected, on the channel in use when it is in it; else the user's own on its first empty channel, a built-in
+ * one where it was left */
+static enum chanui_act list_into(struct chanui *u)
+{
+    const bool on = u->list_from == CUI_CHAN && (u->sel == WC_P_MINE ? !wc_is(u->list_back) : wc_is(u->list_back) && SET_OF(u->list_back) == u->sel);
+    u->state = CUI_LIST;
+    u->typed = 0;
+    if (on) u->cur = u->list_back;
+    else if (u->sel == WC_P_MINE) { const int n = chanui_first_empty(u->count); u->cur = n < 0 ? 0 : (uint16_t)n; }
+    else u->cur = wc_is(u->at) && SET_OF(u->at) == u->sel ? u->at : WC_ADDR(u->sel, 0);
+    return CUI_A_DRAW;
+}
+
+/* A digit: the first channel whose number has the value typed so far; a value only longer numbers begin with waits for
+ * the next digit, and one that none has starts again with this digit */
+static unsigned number_of(uint16_t idx)
+{
+    char no[WC_NO_LEN + 1];
+    if (!wc_is(idx)) return idx + 1u;
+    wc_number(idx, no);
+    unsigned v = 0;
+    const char *p = no;
+    while (*p && (*p < '0' || *p > '9')) p++;             /* WX1, 21A, B04E */
+    for (; *p >= '0' && *p <= '9'; p++) v = v * 10u + (unsigned)(*p - '0');
+    return v;
+}
+
+static enum chanui_act digit(struct chanui *u, unsigned d)
+{
+    uint16_t base;
+    const uint16_t n = chanui_list_span(u, &base);
+    unsigned t = u->typed * 10u + d;
+    for (int again = 0; again < 2; again++, t = d) {
+        bool more = false;
+        for (uint16_t i = 0; t && t < 10000u && i < n; i++) {
+            const unsigned v = number_of((uint16_t)(base + i));
+            if (v == t) { u->typed = (uint16_t)t; u->cur = (uint16_t)(base + i); return CUI_A_DRAW; }
+            for (unsigned w = v / 10u; w && !more; w /= 10u) more = w == t;
+        }
+        if (more) { u->typed = (uint16_t)t; return CUI_A_DRAW; }
+    }
+    u->typed = 0;
+    return CUI_A_NONE;
+}
+
+static enum chanui_act say(struct chanui *u, const char *t)
+{
+    snprintf(u->say, sizeof u->say, "%s", t);
+    return CUI_A_SAY;
+}
+
+/* A built-in channel into the first empty one of the user's own, as an ordinary channel. One on the same frequencies, mode
+ * and tone is the same channel, as the app has it: it says where. It writes the store, so it stays in flash bank 1 (B2_KEEP) */
+enum chanui_act chanui_copy(struct chanui *u, uint16_t idx)
+{
+    if (!wc_is(idx) || !wc_has(idx)) return CUI_A_NONE;
+    const chan_record_t c = *wc_get(idx);
+    int to = -1;
+    for (uint16_t i = 0; i < u->count; i++) {
+        if (!chanui_in_use(i)) { if (to < 0) to = i; continue; }
+        const chan_record_t *r = chan_get(i);
+        if (r->rx_hz != c.rx_hz || (r->tx_hz ? r->tx_hz : r->rx_hz) != c.tx_hz || r->rx_mode != c.rx_mode || r->tx_ctcss != c.tx_ctcss || r->_pre[0x26]) continue;
+        snprintf(u->say, sizeof u->say, "Already in My channels: CH%03u", i + 1u);
+        return CUI_A_SAY;
+    }
+    if (to < 0) return say(u, "My channels is full");
+    chan_record_t r = *chan_get((uint16_t)to);            /* what else the empty record holds stays, as a save's does */
+    r._pre[0x26] = 0;
+    r.rx_hz = c.rx_hz;
+    r.tx_hz = c.tx_hz;
+    r.rx_mode = c.rx_mode;
+    r.tx_mode = c.tx_mode;
+    r.tx_ctcss = c.tx_ctcss;
+    r.rx_ctcss = c.rx_ctcss;
+    r.filter_path = 0;                                    /* the mode's */
+    r.flags = (r.flags & ~(CHAN_FLAG_SKIP | CHAN_FLAG_TX_OFF | CHAN_FLAG_SPLIT)) | c.flags;
+    memcpy(r.name, c.name, CHAN_NAME_LEN);
+    uint8_t x[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];           /* the power as the VFO's, no DCS */
+    ext_read((uint16_t)to, o);
+    memcpy(x, o, sizeof x);
+    memset(x + 1, 0, sizeof x - 1u);
+    if (memcmp(o, x, sizeof x) ? chan_write_record_ext((uint16_t)to, &r, x) : chan_write_record((uint16_t)to, &r)) return CUI_A_REFUSED;
+    u->mine++;
+    snprintf(u->say, sizeof u->say, "Copied to CH%03u", (unsigned)to + 1u);
+    return CUI_A_SAY;
+}
+
 static enum chanui_act list_open(struct chanui *u, uint8_t from)
 {
     u->list = 1;
     u->list_from = from;
     u->list_back = u->cur;
-    if (from != CUI_CHAN || wc_is(u->cur)) { const int n = chanui_first_empty(u->count); u->cur = n < 0 ? 0 : (uint16_t)n; }
-    u->state = CUI_LIST;
-    return CUI_A_DRAW;
+    if (from != CUI_CHAN) return page_open(u);       /* on the list used last */
+    u->sel = wc_is(u->cur) ? SET_OF(u->cur) : (uint8_t)WC_P_MINE;
+    return list_into(u);
 }
 
 static enum chanui_act list_close(struct chanui *u)
@@ -466,7 +608,7 @@ static enum chanui_act list_vfo(struct chanui *u)
 enum chanui_act chanui_cat_mode(struct chanui *u, uint8_t want)
 {
     if (want > 1 || u->scanning) return CUI_A_NONE;
-    if (u->state != CUI_VFO && u->state != CUI_CHAN && u->state != CUI_LIST) return CUI_A_NONE;
+    if (u->state != CUI_VFO && u->state != CUI_CHAN && u->state != CUI_LIST && u->state != CUI_LISTS) return CUI_A_NONE;
     if (!want) {
         if (u->list) return list_vfo(u);
         if (u->state != CUI_CHAN) return CUI_A_NONE;
@@ -494,6 +636,7 @@ static enum chanui_act edit(struct chanui *u, int delta)
  * pressed; any other key reaches chanui only in a scan (uikeys.c uk_route), where it stops it. */
 uint8_t chanui_key_of(uint8_t code, bool is_long)
 {
+    if (code >= KEY_DIGIT0 && code < KEY_DIGIT0 + 10u && !is_long) return (uint8_t)(CUI_K_DIGIT0 + code - KEY_DIGIT0);
     switch (code) {
     case KEY_BAND:  return is_long ? (uint8_t)CUI_K_AF_LONG : 0xFFu;
     case KEY_UP:    return is_long ? (uint8_t)CUI_K_UP_LONG : (uint8_t)CUI_K_UP;
@@ -534,13 +677,30 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
         if (key == CUI_K_AF_LONG) return list_open(u, CUI_CHAN);
         if (key == CUI_K_AB) { u->state = CUI_VFO; return CUI_A_LEAVE; }
         if (ud) return step(u, ud);
-        if (wc_is(u->cur) && (key == CUI_K_MENU || key == CUI_K_LEFT || key == CUI_K_RIGHT)) return CUI_A_NONE;   /* read only: no menu, no store */
+        if (wc_is(u->cur)) {                                  /* a built-in one: read only, no menu and no store */
+            if (key == CUI_K_MENU) return say(u, "Built in: ▶ copies it to edit");
+            if (key == CUI_K_RIGHT) return chanui_copy(u, u->cur);
+            return lr ? say(u, SAY_SCAN) : CUI_A_NONE;
+        }
         if (key == CUI_K_MENU) { u->state = CUI_MENU; u->item = 0; return CUI_A_DRAW; }
         if (key == CUI_K_LEFT || key == CUI_K_RIGHT) { u->state = CUI_PICK; u->pick = u->cur; return CUI_A_DRAW; }
         if (lr) { u->scan_dir = (int8_t)lr; u->scan_chan = 1; return CUI_A_SCAN_MEM; }
         return CUI_A_NONE;
-    case CUI_LIST:
+    case CUI_LISTS:
         if (ud) return chanui_turn(u, ud);
+        if (key == CUI_K_RIGHT) return page_heading(u);
+        if (key == CUI_K_MENU) return list_into(u);
+        if (key == CUI_K_LEFT) return list_close(u);
+        return CUI_A_NONE;
+    case CUI_LIST:
+        if (key >= CUI_K_DIGIT0) return digit(u, (unsigned)key - CUI_K_DIGIT0);
+        u->typed = 0;
+        if (ud) return chanui_turn(u, ud);
+        if (wc_is(u->cur)) {
+            u->at = u->cur;
+            if (key == CUI_K_RIGHT) return chanui_copy(u, u->cur);
+            if (lr) return say(u, SAY_SCAN);
+        }
         if (key == CUI_K_MENU && !chanui_usable(u->cur)) {   /* save here: the name entry next */
             u->pick = u->cur;
             u->renaming = 0;
@@ -554,7 +714,7 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
             return u->list_from == CUI_CHAN ? CUI_A_RECALL : CUI_A_ENTER;
         }
         if (key == CUI_K_RIGHT && chanui_in_use(u->cur)) { u->state = CUI_MENU; u->item = CUI_I_SAVE; return CUI_A_DRAW; }
-        if (key == CUI_K_LEFT) return list_close(u);
+        if (key == CUI_K_LEFT) return page_open(u);
         return CUI_A_NONE;
     case CUI_PICK:
         if (ud) return chanui_turn(u, ud);
@@ -639,7 +799,8 @@ enum chanui_act chanui_turn(struct chanui *u, int delta)
     case CUI_PICK: u->pick = (uint16_t)wrap(u->pick + delta, u->count); return CUI_A_DRAW;
     case CUI_NAME: chanui_name_turn(&u->name, delta); return CUI_A_DRAW;
     case CUI_MENU: u->item = (uint8_t)wrap(u->item + delta, u->list ? CUI_ITEMS : CUI_I_SAVE); return CUI_A_DRAW;
-    case CUI_LIST: u->cur = wc_is(u->cur) ? wc_step(u->cur, delta) : (uint16_t)wrap(u->cur + delta, u->count); return CUI_A_DRAW;
+    case CUI_LISTS: return page_turn(u, delta);
+    case CUI_LIST: u->typed = 0; u->cur = wc_is(u->cur) ? wc_step(u->cur, delta) : (uint16_t)wrap(u->cur + delta, u->count); return CUI_A_DRAW;
     case CUI_EDIT: return edit(u, delta);
     default:       return CUI_A_NONE;
     }
@@ -749,6 +910,7 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
         if (wc_is(u->cur)) {                             /* a built-in one: its name and its list's */
             name_of(u->cur, nm);
             snprintf(t, sizeof t, "%s%s  %s%s%s", u->scanning ? "SCAN " : "", nm, wc_title(u->cur), *stop ? " stop: " : "", stop);
+            if (strlen(t) > CUI_HINT_MAX) memcpy(t + CUI_HINT_MAX - 2u, "..", 3);   /* the line's end, and the list's name is longer */
             if (u->scanning) colour = CUI_C_SCAN;
             break;
         }
@@ -785,8 +947,13 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
         snprintf(t, sizeof t, "%s %s? MENU yes, LEFT no", u->confirm == CUI_I_SAVE ? "Save over" : "Clear", label);
         break;
     case CUI_LIST:
-        snprintf(t, sizeof t, "%s", chanui_in_use(u->cur) ? "MENU go  RIGHT menu  LEFT close  A/B VFO"
-                                                          : "MENU save the VFO  LEFT close  A/B VFO");
+        if (wc_is(u->cur) && *wc_place(u->cur)) snprintf(t, sizeof t, "%s  MENU go  RIGHT copy", wc_place(u->cur));   /* who has it, for two of one number */
+        else snprintf(t, sizeof t, "%s", wc_is(u->cur) ? "MENU go  RIGHT copy  LEFT lists  A/B VFO"
+                                         : chanui_in_use(u->cur) ? "MENU go  RIGHT menu  LEFT lists  A/B VFO"
+                                                                 : "MENU save the VFO  LEFT lists  A/B VFO");
+        break;
+    case CUI_LISTS:
+        snprintf(t, sizeof t, "MENU open  RIGHT heading  LEFT close");
         break;
     }
     t[CHANUI_LINE] = 0;
@@ -838,6 +1005,53 @@ void chanui_list_row(uint16_t idx, struct chanui_row *w)
     else if (e[CHANUI_EXT_DCS]) w->marks[0] = 'D';
     if (r->tx_hz && r->tx_hz != r->rx_hz) w->marks[2] = 'S';
     if (r->flags & CHAN_FLAG_SKIP) w->marks[4] = 'K';
+    if (wc_bits(idx) & WC_UNSURE) memcpy(w->marks + 5, " ?", 3);
+}
+
+void chanui_page_row(const struct chanui *u, uint8_t line, struct chanui_line *r)
+{
+    static const char *const region[] = { "", "IARU REGION 1", "IARU REGION 2", "IARU REGION 3", "CANADA", "THE US" };   /* TXP_REGION_* */
+    memset(r, 0, sizeof *r);
+    r->head = !wc_p_list(line);
+    if (line == WC_P_MINE) {
+        snprintf(r->name, sizeof r->name, "My channels");
+        r->n = u->mine;
+    } else if (line == WC_P_REGION) {
+        snprintf(r->name, sizeof r->name, "FOR %s", u->region < sizeof region / sizeof region[0] ? region[u->region] : "");
+    } else if (r->head) {
+        uint8_t p[WC_PAGE_MAX];
+        const bool more = wc_page(u->region, p) > 1u && p[1] == WC_P_REGION;   /* some of them are in the region's group */
+        snprintf(r->name, sizeof r->name, "%s%s", more ? "MORE " : "", wc_category(line - WC_P_HEAD));
+        for (char *c = r->name; *c; c++) if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 'a' + 'A');
+    } else {
+        snprintf(r->name, sizeof r->name, "%s", wc_title(WC_ADDR(line, 0)));
+        wc_note(u->region, line, r->note);
+        r->n = line < wc_nsets ? wc_sets[line].channels : 0u;
+    }
+}
+
+unsigned chanui_legend(const struct chanui *u, const char *part[CHANUI_LEGENDS])
+{
+    uint16_t base;
+    const uint16_t count = chanui_list_span(u, &base);
+    unsigned n = 0;
+    if (!wc_is(u->cur)) {
+        part[0] = "T tone"; part[1] = "D DCS"; part[2] = "S split"; part[3] = "K skip";
+        return 4;
+    }
+    bool unsure = false, two = false, data = false, tone = false;
+    for (uint16_t i = 0; i < count; i++) {
+        const uint8_t b = wc_bits((uint16_t)(base + i));
+        unsure |= (b & WC_UNSURE) != 0u;
+        data |= (b & WC_DATA) != 0u;
+        tone |= WC_TONE(b) != 0u;
+        two |= (wc_get((uint16_t)(base + i))->flags & CHAN_FLAG_SPLIT) != 0u;
+    }
+    if (unsure) part[n++] = "? one source";
+    if (two)    part[n++] = "S 2 freq";
+    if (data)   part[n++] = "K data";
+    if (tone)   part[n++] = "T tone";
+    return n;
 }
 
 /* chan-txoff (chanui.h) */
@@ -846,7 +1060,7 @@ void chanui_set_on(struct chanui *u, uint16_t idx) { u->on = idx < u->count || w
 void chanui_scan_on(struct chanui *u, uint16_t idx) { u->scan_on = idx < u->count || wc_has(idx) ? idx : CHANUI_ON_NONE; }
 void chanui_back(struct chanui *u, uint16_t idx)
 {
-    if (!wc_has(idx) || u->state != CUI_VFO) return;
+    if (!chanui_usable(idx) || u->state != CUI_VFO) return;
     u->cur = idx;
     u->state = CUI_CHAN;
 }
@@ -896,6 +1110,7 @@ const char *const *chanui_bar(const struct chanui *u, unsigned *n)
 {
     static const char *const scan[] = { "◀", "down", "▶", "up", "any other", "stop" };
     static const char *const chan[] = { "knob", "ch", "▶", "save", "hold ▶", "scan", "A/B", "VFO" };   /* MENU is on the channel's own line; 32 bytes fit in 3 or 4 pairs */
+    static const char *const built[] = { "knob", "ch", "▶", "copy", "hold BAND", "list", "A/B", "VFO" };
     static const char *const pick[] = { "knob", "ch", "MENU", "save here", "◀", "back", "A/B", "VFO" };
     static const char *const name[] = { "knob", "pick", "◀▶", "move", "MENU", "save", "A/B", "VFO" };
     static const char *const menu[] = { "knob", "row", "MENU", "change", "◀", "back", "A/B", "VFO" };
@@ -906,7 +1121,8 @@ const char *const *chanui_bar(const struct chanui *u, unsigned *n)
     if (u->scanning) return BAR(scan);
     if (u->list) return NULL;
     switch (u->state) {
-    case CUI_CHAN:    return BAR(chan);
+    case CUI_CHAN:    if (wc_is(u->cur)) return BAR(built);
+                      return BAR(chan);
     case CUI_PICK:    return BAR(pick);
     case CUI_NAME:    return BAR(name);
     case CUI_MENU:    return BAR(menu);

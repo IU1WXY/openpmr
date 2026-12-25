@@ -66,13 +66,29 @@ const chan_record_t *wc_get(uint16_t idx);
 void wc_number(uint16_t idx, char out[WC_NO_LEN + 1]);    /* its own number, empty for none */
 const char *wc_title(uint16_t idx);                       /* its list's name */
 uint16_t wc_step(uint16_t idx, int delta);                /* delta places on in its list, round its ends */
+const char *wc_place(uint16_t idx);                       /* the part of its list's places that has it ("Canada only"), empty for all */
+uint8_t wc_bits(uint16_t idx);                            /* its WC_DATA, WC_UNSURE and the rest, 0 for no such channel */
 
-/* The built-in channel in use, for the next start (settings ids 1016-1018): the frequency, low half first, then the mode
- * and a check of the row's text. No address: _find looks the row up again: its address, WC_KEPT when this version
- * hasn't got it, WC_NONE for none. */
+/* The list of lists (world-list), a byte a line: the user's own channels, a heading and the lists the region has, then the
+ * rest under a heading for each category. A list is its place in wc_sets[]. */
+#define WC_P_MINE       0xFFu
+#define WC_P_HEAD       0xF0u               /* + the category */
+#define WC_P_REGION     0xEFu               /* the region's heading */
+#define WC_PAGE_MAX     136u                /* 126 lists, their headings and the user's own */
+static inline bool wc_p_list(uint8_t line) { return line < WC_P_REGION || line == WC_P_MINE; }   /* else a heading */
+unsigned wc_page(uint8_t region, uint8_t line[WC_PAGE_MAX]);   /* the lines; region a TXP_REGION_* */
+const char *wc_category(unsigned c);
+/* what tells a list from another of its name: the category in the region's own group, else its part of the world */
+#define WC_NOTE         32u
+void wc_note(uint8_t region, uint8_t set, char out[WC_NOTE]);
+
+/* The channel in use, for the next start (settings ids 1016-1018). A built-in one: the frequency, low half first, then the
+ * mode and a check of the row's text. No address: _find looks the row up again: its address, WC_KEPT when this version
+ * hasn't got it, WC_NONE for none. One of the user's own: its index, half a check of its frequencies, modes and tones, and
+ * the other half beside 6 in the mode's place: its index, or WC_NONE when that channel is gone or another. */
 #define WC_LAST_WORDS   3
 extern uint16_t wc_last[WC_LAST_WORDS];
-void wc_last_set(uint16_t idx);                           /* any other address: none */
+void wc_last_set(uint16_t idx);                           /* no such channel: none */
 uint16_t wc_last_find(void);
 
 #endif

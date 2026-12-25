@@ -536,7 +536,7 @@ static void test_route(void)
     CHECK(uk_route(UK_S_LIST, KEY_MENU, 0) == UK_R_CHAN);
     for (unsigned c = 0; c < 32u; c++)
         for (int lg = 0; lg < 2; lg++)
-            CHECK(uk_route(UK_S_LIST, (uint8_t)c, lg) == (uk_chan_codes() & 1ul << c ? UK_R_CHAN : UK_R_NONE));
+            CHECK(uk_route(UK_S_LIST, (uint8_t)c, lg) == ((uk_chan_codes() & 1ul << c) || (!lg && c >= KEY_DIGIT0 && c <= KEY_DIGIT0 + 9) ? UK_R_CHAN : UK_R_NONE));   /* world-list: a digit pressed is a number */
     CHECK(uk_route(UK_S_LIST, KEY_MODE, 0) == UK_R_NONE && uk_route(UK_S_LIST, KEY_AF, 1) == UK_R_NONE);
     uk_init(&s, 1800000u, 54000000u);
     CHECK(uk_press(&s, UK_AF, 1, 0).arg == 1 && s.muted && uk_press(&s, UK_AF, 1, 0).arg == 0 && !s.muted);

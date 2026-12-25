@@ -65,6 +65,10 @@ uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio = 0;
 static struct chanui cui;
 static uint8_t cui_ready, cui_dirty, list_up;
 static const char *cui_note;
+static uint32_t say_ms, typed_ms;    /* world-list: when an answer came on the line, 0 none; when the last digit did */
+#define SAY_MS   4000u               /* then the line's own text is back */
+#define TYPED_MS 2000u               /* a digit after this starts another number */
+extern uint8_t pmr171_region;        /* pmr171_txpolicy_glue.c: the Region setting */
 static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter, pwr; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
 static volatile uint8_t keyed_move;   /* recall-follow-2: a keyed move off a channel, waiting for ChangeFrequency's word */
 static volatile uint32_t keyed_to;    /* recall-follow-2: that move's frequency, clamped as ChangeFrequency's */
@@ -354,6 +358,7 @@ static void act(enum chanui_act a)
     case CUI_A_SCAN_DOWN: sc_key = SCAN_KEY_DOWN; break;
     case CUI_A_SCAN_STOP: sc_key = SCAN_KEY_STOP; break;
     case CUI_A_REFUSED:   cui_note = "Not stored: the channel store refused it"; cui_dirty = 1; break;
+    case CUI_A_SAY:       cui_note = cui.say; cui_dirty = 1; say_ms = HAL_GetTick() | 1u; break;
     case CUI_A_DRAW:      cui_dirty = 1; break;
     default: break;
     }
@@ -591,27 +596,70 @@ static void draw_line(void)
 }
 void Pmr171ChanUi_AlertDraw(void) { if (list_up) draw_line(); }
 
-static void draw_list(const char *line, int cur)
+/* world-list: the list of lists. A list's channels at the right, before them what tells it from another, where it fits */
+static void draw_lists(void)
 {
-    const uint16_t top = chanui_list_top(cui.cur, LIST_ROWS, cui.count);
-    list_rect(0, 0, LIST_W, LIST_Y0, Black);
+    uint8_t p[WC_PAGE_MAX];
+    const unsigned n = wc_page(cui.region, p);
+    unsigned at = 0;
+    while (at + 1u < n && p[at] != cui.sel) at++;
+    if (p[at] != cui.sel) at = 0;
+    const unsigned top = chanui_list_top((uint16_t)at, LIST_ROWS, (uint16_t)n);
     Pmr171Font_Print(4, 2, "CHANNELS", White, Black, P171_FONT_14);
-    Pmr171Font_PrintRight(LIST_W - 4, 3, "T tone  D DCS  S split  K skip", Grey, Black, P171_FONT_13);
-    for (uint16_t i = 0; i < LIST_ROWS && top + i < cui.count; i++) {
+    for (unsigned i = 0; i < LIST_ROWS; i++) {
+        struct chanui_line w;
+        const uint16_t y = (uint16_t)(LIST_Y0 + i * LIST_RH);
+        const bool sel = top + i == at;
+        const uint16_t bg = sel ? White : Black, ink = sel ? Black : White;
+        list_rect(0, y, LIST_W, LIST_RH, bg);
+        if (top + i >= n) continue;
+        chanui_page_row(&cui, p[top + i], &w);
+        if (w.head) { Pmr171Font_Print(4, y, w.name, Yellow, Black, P171_FONT_13); continue; }
+        char num[6];
+        snprintf(num, sizeof num, "%u", (unsigned)w.n);
+        const int x = Pmr171Font_Print(12, y, w.name, ink, bg, P171_FONT_13);
+        Pmr171Font_PrintRight(LIST_W - 4, y, num, ink, bg, P171_FONT_13);
+        if (x + 8 + (int)Pmr171Font_Width(w.note, P171_FONT_13) <= LIST_W - 36) Pmr171Font_PrintRight(LIST_W - 36, y, w.note, sel ? Black : Grey, bg, P171_FONT_13);
+    }
+}
+
+static void draw_channels(void)
+{
+    uint16_t base;
+    const uint16_t count = chanui_list_span(&cui, &base), top = chanui_list_top((uint16_t)(cui.cur - base), LIST_ROWS, count);
+    const bool built = wc_is(cui.cur);
+    const int xt = Pmr171Font_Print(4, 2, built ? wc_title(cui.cur) : "MY CHANNELS", White, Black, P171_FONT_14);
+    const char *part[CHANUI_LEGENDS];
+    char lg[48] = "";
+    for (unsigned n = chanui_legend(&cui, part); n; n--) {      /* the marks' meanings, the last left out while they don't fit */
+        size_t len = 0;
+        for (unsigned i = 0; i < n; i++) len += (size_t)snprintf(lg + len, sizeof lg - len, "%s%s", i ? "  " : "", part[i]);
+        if (xt + 8 + (int)Pmr171Font_Width(lg, P171_FONT_13) <= LIST_W - 4) { Pmr171Font_PrintRight(LIST_W - 4, 3, lg, Grey, Black, P171_FONT_13); break; }
+    }
+    const uint16_t xn = built ? 44 : 34;                        /* a plan's numbers: up to 5 characters */
+    for (uint16_t i = 0; i < LIST_ROWS; i++) {
         struct chanui_row w;
-        const uint16_t idx = (uint16_t)(top + i);
+        const uint16_t idx = (uint16_t)(base + top + i);
         const uint16_t y = (uint16_t)(LIST_Y0 + i * LIST_RH);
         const bool sel = idx == cui.cur;
+        if (top + i >= count) { list_rect(0, y, LIST_W, LIST_RH, Black); continue; }   /* a short list: the rows under it */
         chanui_list_row(idx, &w);
         const uint16_t bg = sel ? White : Black, ink = sel ? Black : w.used ? White : Grey;
         list_rect(0, y, LIST_W, LIST_RH, bg);
-        Pmr171Font_PrintRight(34, y, w.num, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(40, y, w.name, ink, bg, P171_FONT_13);
+        Pmr171Font_PrintRight(xn, y, w.num, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(xn + 6u, y, w.name, ink, bg, P171_FONT_13);
         if (!w.used) continue;
         Pmr171Font_PrintRight(214, y, w.freq, ink, bg, P171_FONT_13);
         Pmr171Font_Print(222, y, w.mode, ink, bg, P171_FONT_13);
         Pmr171Font_Print(266, y, w.marks, sel ? Black : Yellow, bg, P171_FONT_13);
     }
+}
+
+static void draw_list(const char *line, int cur)
+{
+    list_rect(0, 0, LIST_W, LIST_Y0, Black);
+    if (cui.state == CUI_LISTS) draw_lists();
+    else draw_channels();
     snprintf(line_own, sizeof line_own, "%s", line);
     line_cur = cur;
     draw_line();
@@ -772,7 +820,7 @@ static void apply_named(void)
         ch = CHANUI_ON_NONE;
     }
     chanui_set_on(&cui, ch);                        /* chan-txoff: its TX row counts from here */
-    wc_last_set(ch);                                /* a built-in one: what a start finds it by, saved with the settings */
+    wc_last_set(ch);                                /* what a start finds it by, saved with the settings */
     own_kept = 0;
     rem.have = rem.scan = 0;                        /* rem_apply puts them back after a set by the computer */
     in_recall = 0;
@@ -930,14 +978,15 @@ void Pmr171ChanUi_PowerOff(void)
     const bool here = want.set && want.how == W_HERE;
     if (cui.on == CHANUI_ON_NONE && !here && !own_kept) return;   /* review-260g 1: a scan from the VFO: its own back */
     if (!here) want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
-    uint16_t last[WC_LAST_WORDS];                   /* the VFO's own back, and the built-in channel kept beside it for the start */
+    uint16_t last[WC_LAST_WORDS];                   /* the VFO's own back, and the channel kept beside it for the start */
     memcpy(last, wc_last, sizeof last);
     apply_named();
     if (!here) { memcpy(wc_last, last, sizeof last); off_last = 1; }
 }
 
-/* world-read: the first Tick after a start: a built-in channel in use at the last save, in channel mode again, or, when
- * this version's lists lack it, its frequency and mode with no channel shown (WC_KEPT). Both are a channel applied: the
+/* world-read: the first Tick after a start: the channel in use at the last save, in channel mode again (world-list: the
+ * user's own too; one gone or changed is none), or, when this version's lists lack a built-in one, its frequency and mode
+ * with no channel shown (WC_KEPT). Each is a channel applied: the
  * VFO's own stays the VFO's own (SaveOwn), and a move, A/B or a channel key leaves them as any channel */
 static void wc_start(void)
 {
@@ -968,6 +1017,9 @@ void Pmr171ChanUi_Tick(void)
 {
     if (!cui_ready) { chanui_init(&cui, CHAN_COUNT); cui_ready = 1; wc_start(); }
     if (off_last) { off_last = 0; wc_last_set(cui.on); }   /* the radio went on after its power-off save */
+    if (chanui_set_region(&cui, pmr171_region)) cui_dirty = 1;   /* world-list: its lists first, at once */
+    if (cui.typed && HAL_GetTick() - typed_ms > TYPED_MS) cui.typed = 0;
+    if (say_ms && HAL_GetTick() - say_ms > SAY_MS) { say_ms = 0; cui_dirty = 1; }
 #ifdef PMR171_DEV_PEEK
     wc_go();
 #endif
@@ -1009,6 +1061,7 @@ void Pmr171ChanUi_Tick(void)
                             && ((cui.state == CUI_NAME && !cui.renaming) || (cui.state == CUI_CONFIRM && cui.confirm == CUI_I_SAVE));
         const uint16_t to = cui.state == CUI_NAME ? cui.pick : cui.cur;
         const enum chanui_act a = chanui_key(&cui, k);
+        if (k >= CUI_K_DIGIT0) typed_ms = HAL_GetTick();
         act(a);
         if (saving && a == CUI_A_DRAW && cui.state == CUI_LIST) saved_note(to);
     }

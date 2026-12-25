@@ -520,7 +520,7 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # In these files two groups stay in bank 1 (B2_KEEP): chanui_tx_off with what it calls, the channel's TX off, with
 # the TX check that asks it; and what saves a channel, for the channel manager's writers reach the store's erase
 # through the backend's pointers (review-352). The layout check's check 5 fails a build where either lands in 8-9.
-B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_link_ext|chanui_set_step|chansets_load|memmap_set|memmap_chan_set
+B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_copy|chanui_link_ext|chanui_set_step|chansets_load|memmap_set|memmap_chan_set
 # settings.c's code goes there too, by its own rule below (the same B2_TEXT), so it isn't in this list.
 # js8_compose.c (the JS8 keypad) and memmap.c (channels as the app reads and writes them): called only by the screens,
 # the key poll and the link's messages, and no pointer to one is held (flash-room, from the image). The two that save

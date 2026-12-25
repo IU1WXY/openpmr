@@ -176,6 +176,7 @@ STUB void Pmr171ModeKey_OwnBack(void) { mk_back++; }
 #include CKG_DECL
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
 STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
+uint8_t pmr171_region;
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
 STUB void saved_note(uint16_t idx) { (void)idx; }   /* chan-draw: the list line that names a save */
 /* unkey-order: the protection's step-down, as pmr171_txprotect_glue.c keeps it: its level given back at the
@@ -1580,7 +1581,7 @@ static void k_wc_use(void)
     Pmr171ChanUi_ChanTouched(PMR171_CHANUI_ALL); CHECK(!want.set);   /* a USB write is never to it */
     key(KEYS_EV_SHORT, KEY_UP); tick();
     CHECK(cui.on == a + 1 && df.tune_new == wc_get((uint16_t)(a + 1u))->rx_hz && own_saved());
-    wc_recall(5); CHECK(cui.on == 5 && wc_last[0] == 0 && wc_last[1] == 0 && wc_last[2] == 0 && own_saved());
+    wc_recall(5); CHECK(cui.on == 5 && wc_last[0] == 5 && (wc_last[2] & 7u) == 6u && !wc_has(WC_KEPT) && own_saved());   /* world-list: the user's own too */
     wc_recall(a);
     g_move(); tick();                                               /* a move off it: the VFO's from here, as off any channel */
     struct pmr171_own o;
@@ -1625,6 +1626,53 @@ static void k_wc_gone(void)
     g_move(); tick(); CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == MOVE_HZ && wc_last[1] == 0);
     wc_last[0] = wc_last[1] = wc_last[2] = 0xFFFF; wc_boot();       /* a damaged store */
     CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == VFO_HZ);
+}
+/* world-list: the user's own after a restart, as a built-in one */
+static void k_own_restart(void)
+{
+    static const char gone[] = "\0\0";
+    for (int how = 0; how < 7; how++) {
+        setup2(false);
+        put(5, 146520000u, 147120000u, 1, 8, 9);
+        ROM[5].flags |= CHAN_FLAG_TX_OFF;
+        chan_init(&BE);
+        wc_recall(5);
+        CHECK(cui.on == 5 && df.tune_new == 146520000u && own_saved());
+        if (how == 6) { tx(); Pmr171ChanUi_PowerOff(); CHECK(cui.on == 5); }                         /* keyed: nothing applied */
+        else if (how) { Pmr171ChanUi_PowerOff(); CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == VFO_HZ); }   /* 0: a crash, on the last save's words */
+        switch (how) {                                              /* while it was off */
+        case 2: ROM[5].rx_hz = 0; break;                            /* cleared */
+        case 3: ROM[5].tx_hz += 5000u; break;                       /* another channel there */
+        case 4: memcpy(ROM[5].name, "OTHER", 5); ROM[5].flags &= ~(uint32_t)CHAN_FLAG_TX_OFF; break;   /* the same one, renamed */
+        case 5: wc_last[0] = 1005; break;                           /* a damaged store */
+        default: break;
+        }
+        chan_init(&BE);
+        wc_boot();
+        if (how == 2 || how == 3 || how == 5) { CHECK(cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO && df.tune_new == VFO_HZ && !split_on && !want.set); continue; }
+        CHECK(cui.on == 5 && cui.cur == 5 && cui.state == CUI_CHAN && df.tune_new == 146520000u && split_on && vfo_other.dial_value == 147120000u);
+        CHECK(own_saved() && chanui_tx_off(&cui) == (how != 4));    /* its TX row counts from the first apply */
+        key(KEYS_EV_SHORT, KEY_AB); tick();
+        CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == VFO_HZ && !split_on && !memcmp(&wc_last[1], gone, 2));
+        wc_boot(); CHECK(cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO);   /* left before the power went: the VFO */
+    }
+}
+/* world-list: the region setting changed with the list of lists up; an answer on the line, and its end */
+static void k_lists(void)
+{
+    setup2(false);
+    key(KEYS_EV_LONG, KEY_BAND); tick();
+    CHECK(cui.state == CUI_LISTS && !cui_dirty);
+    pmr171_region = TXP_REGION_ITU3; const unsigned d0 = n_draw; tick();
+    CHECK(cui.region == TXP_REGION_ITU3 && n_draw == d0 + 1); tick(); CHECK(n_draw == d0 + 1);
+    pmr171_region = 0;
+    key(KEYS_EV_SHORT, KEY_AB); tick();
+    wc_recall(wc_at(156800000u));
+    key(KEYS_EV_SHORT, KEY_MENU); tick();
+    CHECK(say_ms != 0 && cui_note == NULL && !cui_dirty && !strcmp(cui.say, "Built in: ▶ copies it to edit"));
+    now_ms += SAY_MS + 100u; tick(); CHECK(say_ms == 0);
+    key(KEYS_EV_LONG, KEY_BAND); tick(); key(KEYS_EV_SHORT, KEY_DIGIT0 + 1); tick(); CHECK(cui.typed == 1);
+    now_ms += TYPED_MS + 100u; key(KEYS_EV_SHORT, KEY_DIGIT0 + 6); tick(); CHECK(cui.typed == 6);   /* a pause: 6, not 16 */
 }
 /* every built-in channel keyed: TX goes out on its TX frequency only where the TX check lets that frequency, with the TX
  * lock on and off and the range on regional: the same answer as for the frequency set by hand */
@@ -1732,7 +1780,8 @@ static int carrier_up;   /* #368: TUNE, a tune or the sweep, between two of its 
 STUB int Pmr171PttStop_OnAir(void) { return ts.txrx_mode == TRX_MODE_TX || carrier_up; }
 #include CKG_CATSET
 /* a case with more than one set-up: the glue as at power-on each time */
-static void fresh(bool chan) { cui_ready = 0; want.set = 0; own_kept = 0; real_scan = false; setup2(chan); }
+static void fresh(bool chan) { cui_ready = 0; want.set = 0; memset(wc_last, 0, sizeof wc_last);   /* nothing saved: a first start */
+    own_kept = 0; real_scan = false; setup2(chan); }
 static void k_remote_freq(void)   /* a frequency: the scan over, the frequency kept, the VFO's tones and power, no channel */
 {
     for (int chan = 0; chan < 2; chan++) {
@@ -2422,7 +2471,7 @@ static void k_remote_vfo(void)   /* CAT 0x42 0: the scan over and the VFO's own 
 static void w_on(uint16_t ch) { want_put(W_FULL, ch, 0, W_NO_MODE); tick(); }
 static void w_vfo(uint16_t store, uint8_t level)
 {
-    cui_ready = 0; want.set = 0; own_kept = 0; rem.have = rem.scan = 0;   /* no channel left applied */
+    cui_ready = 0; want.set = 0; own_kept = 0; memset(wc_last, 0, sizeof wc_last); rem.have = rem.scan = 0;   /* no channel left applied */
     setup(false);
     steps_on = 1;
     static const uint8_t w5[6] = { 1, 0, 3, 0, 0, 0x85 }, s9[6] = { 1, 0, 4, 0, 0, 20 };
@@ -2603,6 +2652,8 @@ int main(void)
     run("world-read: a built-in channel in use, and the VFO's own", k_wc_use);
     run("world-read: a built-in channel after a restart", k_wc_restart);
     run("world-read: a restart with a list this version lacks", k_wc_gone);
+    run("world-list: one of the user's own after a restart", k_own_restart);
+    run("world-list: the list of lists, the region, an answer, a digit", k_lists);
     run("world-read: a key-up on every built-in channel", k_wc_tx);
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;

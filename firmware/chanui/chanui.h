@@ -15,10 +15,13 @@
  * channels in use; MENU opens the channel menu; LEFT or RIGHT picks a channel to store the
  * VFO in (the number turns red; empty channels included), MENU confirms and the name entry opens.
  *
- * The channels list (docs/keys-plan.md, BAND hold): BAND held opens it, on the channel in use or in
- * VFO mode on the first empty one. UP, DOWN and the knob move; MENU on an empty line saves the VFO
- * (then the name entry, MENU skips it), on a used line goes to it (channel mode); RIGHT opens a used
- * line's menu (save over and clear ask once more); LEFT or BAND held closes it; A/B back to the VFO.
+ * The channels list (docs/keys-plan.md, BAND hold): BAND held opens it on the channel in use, or in VFO mode the list
+ * of lists (world-list): the user's own channels, then the built-in lists (worldchan.h), those of the radio's region
+ * first. There UP, DOWN and the knob move, RIGHT goes to the next heading, MENU opens a list, LEFT closes. In a list
+ * UP, DOWN and the knob move, digits go to that number, LEFT is back to the lists, BAND held closes, A/B is back to
+ * the VFO, and MENU on a used line goes to it (channel mode). In the user's own MENU on an empty line saves the VFO
+ * (then the name entry, MENU skips it) and RIGHT opens a used line's menu (save over and clear ask once more). In a
+ * built-in one, and on its channel in channel mode, RIGHT copies the channel to the user's own.
  */
 #ifndef PMR171_CHANUI_H
 #define PMR171_CHANUI_H
@@ -27,6 +30,7 @@
 #include "channel_manager.h"
 #include "scan.h"
 #include "oproto.h"
+#include "worldchan.h"
 
 /* Our extension (chanstore's 16 bytes), layout 1. Skip stays in the record's flags. Byte 5, the step
  * (chan-steps-2), was 0 in every layout 1 extension any earlier build wrote, and older builds read and
@@ -52,12 +56,14 @@
 #define CHANUI_NAME_CHARS " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/."
 #define CHANUI_LINE 40u           /* the text line: 320 px of 8 px characters           */
 
-enum chanui_state { CUI_VFO = 0, CUI_CHAN, CUI_PICK, CUI_NAME, CUI_MENU, CUI_EDIT, CUI_CONFIRM, CUI_LIST };
+enum chanui_state { CUI_VFO = 0, CUI_CHAN, CUI_PICK, CUI_NAME, CUI_MENU, CUI_EDIT, CUI_CONFIRM, CUI_LIST,
+                    CUI_LISTS /* the list of lists */ };
 enum chanui_key {
     CUI_K_AF_LONG = 0, CUI_K_UP, CUI_K_DOWN, CUI_K_UP_LONG, CUI_K_DOWN_LONG, CUI_K_LEFT, CUI_K_RIGHT,
     CUI_K_LEFT_LONG, CUI_K_RIGHT_LONG, CUI_K_MENU, CUI_K_MENU_LONG,
     CUI_K_OTHER,      /* any other key: stops a scan */
-    CUI_K_AB          /* A/B: back to the VFO */
+    CUI_K_AB,         /* A/B: back to the VFO */
+    CUI_K_DIGIT0      /* to + 9: a number in the list */
 };
 enum chanui_act {
     CUI_A_NONE = 0,   /* nothing for the glue                                         */
@@ -69,7 +75,8 @@ enum chanui_act {
     CUI_A_SCAN_MEM,   /* start a memory scan from `cur`, direction `scan_dir`           */
     CUI_A_SCAN_BAND,  /* start a band scan, direction `scan_dir`                        */
     CUI_A_SCAN_UP, CUI_A_SCAN_DOWN, CUI_A_SCAN_STOP,
-    CUI_A_REFUSED     /* the store refused a write: say so                              */
+    CUI_A_REFUSED,    /* the store refused a write: say so                              */
+    CUI_A_SAY         /* `say` on the line, for a few seconds                           */
 };
 enum chanui_item { CUI_I_TXTONE = 0, CUI_I_RXTONE, CUI_I_DCS, CUI_I_OFFSET, CUI_I_POWER, CUI_I_SKIP, CUI_I_TX,
                    CUI_I_NAME, CUI_I_CLEAR, CUI_I_SAVE /* the list's menu only */, CUI_ITEMS };
@@ -98,6 +105,10 @@ struct chanui {
     struct chanui_vfo vfo;
     struct chanui_name name;
     uint32_t scan_hz;                    /* the scan's frequency, shown after its direction (0 none) */
+    uint8_t  region, sel;                /* world-list: the radio's region; the line of the list of lists, as wc_page's */
+    uint16_t at;                         /* the built-in channel its list was left on */
+    uint16_t typed, mine;                /* the digits so far, 0 none; the user's channels in use, counted as the lists open */
+    char     say[CHANUI_LINE + 1];
 };
 
 void chanui_init(struct chanui *u, uint16_t count);
@@ -140,6 +151,16 @@ bool chanui_owns_keys(const struct chanui *u);
 /* The scan's current frequency, for the VFO-mode scan line (labels-over); a stop clears it. */
 void chanui_scan_hz(struct chanui *u, uint32_t hz);
 bool chanui_in_list(const struct chanui *u);
+/* world-list: the radio's region setting (TXP_REGION_*), its lists first: true when the list of lists is up and changed */
+bool chanui_set_region(struct chanui *u, uint8_t region);
+/* A line of the list of lists (wc_page's): n the channels, 0 for a heading. The list open: its first address and channels.
+ * What the marks in a list mean, in parts the glue leaves out from the last when the title is long. */
+struct chanui_line { char name[CHANUI_LINE + 1], note[WC_NOTE]; uint16_t n; bool head; };
+void chanui_page_row(const struct chanui *u, uint8_t line, struct chanui_line *r);
+uint16_t chanui_list_span(const struct chanui *u, uint16_t *base);
+#define CHANUI_LEGENDS 4u
+unsigned chanui_legend(const struct chanui *u, const char *part[CHANUI_LEGENDS]);
+enum chanui_act chanui_copy(struct chanui *u, uint16_t idx);   /* a built-in channel into the first empty one: says where */
 /* SET's scan rows (config 555-556 are 1-based channel numbers). */
 void chanui_set_scan(struct chanui *u, uint8_t range, uint16_t from, uint16_t to);
 /* A memory scan's context (NULL all channels) and first channel. */
@@ -149,7 +170,7 @@ uint16_t chanui_scan_first(const struct chanui *u);
 bool chanui_prio(uint16_t prio, struct scan_target *t);
 uint16_t chanui_filter(uint16_t idx);                                    /* 0: the mode's */
 /* One line of the list, in columns; the first line shown for `rows` lines around `sel`. */
-struct chanui_row { char num[6], name[CHAN_NAME_LEN + 1], freq[11], mode[5], marks[6]; bool used; };
+struct chanui_row { char num[6], name[CHAN_NAME_LEN + 1], freq[11], mode[5], marks[8]; bool used; };
 void chanui_list_row(uint16_t idx, struct chanui_row *r);
 uint16_t chanui_list_top(uint16_t sel, uint16_t rows, uint16_t count);
 int chanui_first_empty(uint16_t count);                                  /* -1: all in use */
@@ -157,7 +178,7 @@ int chanui_first_empty(uint16_t count);                                  /* -1: 
 /* Pure helpers (tested on their own). */
 bool chanui_in_use(uint16_t idx);                                         /* a user's channel, 0-999 */
 bool chanui_usable(uint16_t idx);                                         /* that, or a built-in one (worldchan.h) */
-void chanui_back(struct chanui *u, uint16_t idx);                         /* a start on built-in channel idx: channel mode */
+void chanui_back(struct chanui *u, uint16_t idx);                         /* a start on channel idx: channel mode */
 int  chanui_next(uint16_t from, int dir, uint16_t count);                 /* -1: none in use */
 bool chanui_scan_mem(void *ctx, uint16_t idx, struct scan_target *t);    /* scan_mem_fn     */
 bool chanui_carrier(bool fm, bool squelched, uint32_t s_units, uint8_t level);

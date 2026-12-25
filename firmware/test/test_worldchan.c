@@ -139,7 +139,8 @@ int main(void)
         CHECK(!in || (wc_step(a, 1) == WC_ADDR(s, (n + 1) % wc_sets[s].channels) && wc_step(wc_step(a, -3), 3) == a), "steps from %04X", a);
         CHECK(in ? !strcmp(wc_title(a), &wc_text[wc_sets[s].name]) : wc_title(a)[0] == 0, "title of %04X", a);
     }
-    wc_last_set(5); CHECK(!wc_last[0] && !wc_last[1] && !wc_last[2] && wc_last_find() == WC_NONE && !wc_has(WC_KEPT), "a user's channel kept");
+    wc_last_set(WC_NONE); CHECK(!wc_last[0] && !wc_last[1] && !wc_last[2] && wc_last_find() == WC_NONE && !wc_has(WC_KEPT), "none kept");
+    wc_last_set(5); CHECK(!wc_last[0] && !wc_last[1] && !wc_last[2] && wc_last_find() == WC_NONE && !wc_has(WC_KEPT), "an empty one of the user's kept");   /* its slot is empty here */
     CHECK(wc_area_first[0] == 0, "the first area starts at 0");
     for (unsigned a = 0; a < WC_AREAS; a++) {       /* each area: its own lists, each once, by type */
         int in = 0, n = 0, lasttype = -1, lastset = -1;

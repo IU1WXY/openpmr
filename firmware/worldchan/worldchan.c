@@ -56,6 +56,23 @@ static uint16_t check_of(uint16_t idx, const wc_run_t *r, unsigned at)
     return (uint16_t)(((h ^ (h >> 13) ^ (h >> 26)) & 0x1FFFu) << 3 | WC_MODE(r->bits));
 }
 
+/* One of the user's own as the three words, all 0 when it is empty. Not its name, skip or power: those are edited without
+ * the radio going to it again, and it is the same channel after */
+#define LAST_OWN 6u
+_Static_assert(sizeof cat_of == LAST_OWN, "a mode the list's channels don't have");
+static void own_words(uint16_t idx, uint16_t w[WC_LAST_WORDS])
+{
+    const chan_record_t *r = chan_get(idx);
+    memset(w, 0, WC_LAST_WORDS * sizeof w[0]);
+    if (r->rx_hz == 0u || r->rx_hz == 0xFFFFFFFFu) return;
+    const uint32_t v[6] = { r->rx_hz, r->tx_hz, r->rx_mode, r->tx_mode, r->tx_ctcss, r->rx_ctcss };
+    uint32_t h = mix(2166136261u, v, sizeof v);
+    h = mix(h, &r->_pre[0x26], 1u);
+    w[0] = idx;
+    w[1] = (uint16_t)(h >> 16);
+    w[2] = (uint16_t)((h & 0x1FFFu) << 3 | LAST_OWN);
+}
+
 static uint32_t last_hz(void) { return (uint32_t)wc_last[1] << 16 | wc_last[0]; }
 
 bool wc_has(uint16_t idx)
@@ -103,6 +120,63 @@ const char *wc_title(uint16_t idx)
     return run_of(idx, &at) ? &wc_text[wc_sets[(idx >> 8) & 0x7Fu].name] : "";
 }
 
+uint8_t wc_bits(uint16_t idx)
+{
+    unsigned at;
+    const wc_run_t *r = run_of(idx, &at);
+    return r ? r->bits : 0u;
+}
+
+const char *wc_place(uint16_t idx)
+{
+    unsigned at;
+    const wc_run_t *r = run_of(idx, &at);
+    if (!r) return "";
+    const char *p = &wc_text[r->text];
+    return p + strlen(p) + 1u + strlen(p + strlen(p) + 1u) + 1u;   /* after the number's and the name's */
+}
+
+/* ---- the list of lists ---- */
+static const char *const categories[] = { "CB radio", "Walkie-talkies", "Marine", "Weather and time", "Ham radio", "Aviation" };   /* gen.py's CATEGORIES */
+#define CATEGORIES (sizeof categories / sizeof categories[0])
+static const char *const areas[WC_AREAS] = { "N. America", "", "Europe", "Asia", "Australia/NZ", "S. America", "Africa" };
+
+const char *wc_category(unsigned c) { return c < CATEGORIES ? categories[c] : ""; }
+
+static bool in_region(uint8_t region, unsigned s) { return region < 8u && (wc_sets[s].regions >> region & 1u) != 0u; }
+
+unsigned wc_page(uint8_t region, uint8_t line[WC_PAGE_MAX])
+{
+    unsigned n = 0;
+    line[n++] = WC_P_MINE;
+    line[n++] = WC_P_REGION;
+    for (unsigned s = 0; s < wc_nsets; s++) if (in_region(region, s)) line[n++] = (uint8_t)s;
+    if (n == 2u) n = 1u;                              /* no region set: no group of its own */
+    for (unsigned c = 0; c < CATEGORIES; c++) {
+        const unsigned head = n++;
+        line[head] = (uint8_t)(WC_P_HEAD + c);
+        for (unsigned s = 0; s < wc_nsets; s++) if (wc_sets[s].category == c && !in_region(region, s)) line[n++] = (uint8_t)s;
+        if (n == head + 1u) n = head;
+    }
+    return n;
+}
+
+void wc_note(uint8_t region, uint8_t set, char out[WC_NOTE])
+{
+    out[0] = 0;
+    if (set >= wc_nsets) return;
+    const wc_set_t *w = &wc_sets[set];
+    if (w->flag != WC_FLAG_NONE) { snprintf(out, WC_NOTE, "%s", w->flag == WC_FLAG_ENDED ? "no longer in use" : "digital only"); return; }
+    bool twin = !in_region(region, set);
+    for (unsigned s = 0; !twin && s < wc_nsets; s++) twin = s != set && wc_sets[s].name == w->name && in_region(region, s);
+    if (!twin) { snprintf(out, WC_NOTE, "%s", wc_category(w->category)); return; }
+    unsigned n = 0, len = 0;
+    for (unsigned a = 0; a < WC_AREAS; a++) n += w->areas >> a & 1u;
+    if (n > 2u) return;                               /* most of the world: nothing to tell apart */
+    for (unsigned a = 0; a < WC_AREAS; a++)
+        if (w->areas >> a & 1u) len += (unsigned)snprintf(out + len, WC_NOTE - len, "%s%s", len ? ", " : "", areas[a]);
+}
+
 uint16_t wc_step(uint16_t idx, int delta)
 {
     unsigned at;
@@ -115,6 +189,7 @@ void wc_last_set(uint16_t idx)
 {
     unsigned at = 0;
     if (idx == WC_KEPT) return;                       /* already what the words hold */
+    if (idx < CHAN_COUNT) { own_words(idx, wc_last); return; }
     const wc_run_t *r = run_of(idx, &at);
     const uint32_t hz = r ? r->rx_hz + at * r->step_hz : 0u;
     wc_last[0] = (uint16_t)hz;
@@ -124,6 +199,11 @@ void wc_last_set(uint16_t idx)
 
 uint16_t wc_last_find(void)
 {
+    if ((wc_last[2] & 7u) == LAST_OWN) {
+        uint16_t w[WC_LAST_WORDS] = { 0 };
+        if (wc_last[0] < CHAN_COUNT) own_words(wc_last[0], w);
+        return w[2] != 0u && !memcmp(w, wc_last, sizeof w) ? wc_last[0] : WC_NONE;
+    }
     if (!wc_has(WC_KEPT)) return WC_NONE;
     const uint32_t hz = last_hz();
     for (unsigned s = 0; s < wc_nsets; s++) {
