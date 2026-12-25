@@ -183,15 +183,15 @@ static void t_region_lock(void)
     s = locked_to(TXP_REGION_CANADA);
     CHECK(txp_check(&s, 445000000u, TXP_MODE_FM) == TXP_OK);
     CHECK(txp_check(&s, 425000000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
-    CHECK(txp_check(&s, 5330500u, TXP_MODE_USB) == TXP_REFUSED_REGION_BAND); /* 60 m ch 1 is 5330.6- */
-    CHECK(txp_check(&s, 5330600u, TXP_MODE_USB) == TXP_REFUSED_REGION_BAND); /* 3 kHz span too wide */
+    CHECK(txp_check(&s, 5330500u, TXP_MODE_USB) == TXP_OK);                  /* 60 m ch 1's carrier */
+    CHECK(txp_check(&s, 5330600u, TXP_MODE_USB) == TXP_REFUSED_REGION_BAND); /* the span past the row */
     CHECK(txp_check(&s, 5332000u, TXP_MODE_CW) == TXP_OK);
-    CHECK(txp_check(&s, 5360000u, TXP_MODE_CW) == TXP_REFUSED_REGION_BAND);
+    CHECK(txp_check(&s, 5360000u, TXP_MODE_CW) == TXP_OK);
 
     s = locked_to(TXP_REGION_US);
     CHECK(txp_check(&s, 425000000u, TXP_MODE_FM) == TXP_OK);
     CHECK(txp_check(&s, 5405000u, TXP_MODE_CW) == TXP_OK);
-    CHECK(txp_check(&s, 5366000u, TXP_MODE_CW) == TXP_REFUSED_REGION_BAND);
+    CHECK(txp_check(&s, 5366000u, TXP_MODE_CW) == TXP_OK);
 
     /* A stored lock with no region (or a bad one) refuses: it never opens up. */
     txp_settings_default(&s);
@@ -492,17 +492,17 @@ static void test_xit(void)
 #define PIN_HF6 { KH(10100), KH(10150) }, { KH(14000), KH(14350) }, { KH(18068), KH(18168) }, \
                 { KH(21000), KH(21450) }, { KH(24890), KH(24990) }, { KH(28000), KH(29700) }
 #define PIN_60ITU { 5351500u, 5366500u }
-#define PIN_60CH { 5330600u, 5333400u }, { 5346600u, 5349400u }, { 5357100u, 5359900u }, \
-                 { 5371600u, 5374400u }, { 5403600u, 5406400u }
+#define PIN_60CH { 5330500u, 5333500u }, { 5346500u, 5349500u }, PIN_60ITU, \
+                 { 5371500u, 5374500u }, { 5403500u, 5406500u }
 typedef struct { uint32_t lo, hi; } pin_t;
 static const pin_t pin_itu1[] = { { KH(1810), KH(2000) }, { KH(3500), KH(3800) }, PIN_60ITU, { KH(7000), KH(7200) },
     PIN_HF6, { MH(50), MH(52) }, { MH(144), MH(146) }, { MH(430), MH(440) } };
 static const pin_t pin_itu2[] = { { KH(1800), KH(2000) }, { KH(3500), KH(4000) }, PIN_60ITU, { KH(7000), KH(7300) },
     PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(220), MH(225) }, { MH(430), MH(440) } };
-static const pin_t pin_itu3[] = { { KH(1800), KH(2000) }, { KH(3500), KH(3900) }, PIN_60ITU, { KH(7000), KH(7300) },
+static const pin_t pin_itu3[] = { { KH(1800), KH(2000) }, { KH(3500), KH(3900) }, PIN_60ITU, { KH(7000), KH(7200) },
     PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(430), MH(440) } };
 static const pin_t pin_canada[] = { { KH(1800), KH(2000) }, { KH(3500), KH(4000) }, PIN_60CH, { KH(7000), KH(7300) },
-    PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(220), MH(225) }, { MH(430), MH(450) } };
+    PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(219), MH(220) }, { MH(222), MH(225) }, { MH(430), MH(450) } };
 static const pin_t pin_us[] = { { KH(1800), KH(2000) }, { KH(3500), KH(4000) }, PIN_60CH, { KH(7000), KH(7300) },
     PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(219), MH(220) }, { MH(222), MH(225) }, { MH(420), MH(450) } };
 #define PINS(a) { a, sizeof a / sizeof a[0] }
@@ -560,8 +560,76 @@ static void t_band_edges(void)
             }
         }
     }
-    CHECK(outside_bound == 4);   /* 1.25 m in ITU 2 and Canada, and the US's two 1.25 m rows */
+    CHECK(outside_bound == 5);   /* 1.25 m in ITU 2, and its two rows in Canada and in the US */
     CHECK(edges > 0);
+}
+
+/* region-plans: Region 3's 40 m, the US and Canadian 60 m and Canada's 1.25 m, each inside, at its
+ * edges and a hertz past them. */
+static void t_region_plan_rows(void)
+{
+    txp_settings_t s = locked_to(TXP_REGION_ITU3);
+    CHECK(txp_check(&s, 7100000u, TXP_MODE_LSB) == TXP_OK);
+    CHECK(txp_check(&s, 7003000u, TXP_MODE_LSB) == TXP_OK && txp_check(&s, 7002999u, TXP_MODE_LSB) == TXP_REFUSED_REGION_BAND);
+    CHECK(txp_check(&s, 7200000u, TXP_MODE_LSB) == TXP_OK && txp_check(&s, 7200001u, TXP_MODE_LSB) == TXP_REFUSED_REGION_BAND);
+    CHECK(txp_check(&s, 7197000u, TXP_MODE_USB) == TXP_OK && txp_check(&s, 7197001u, TXP_MODE_USB) == TXP_REFUSED_REGION_BAND);
+
+    const uint8_t na[] = { TXP_REGION_CANADA, TXP_REGION_US };
+    for (unsigned i = 0; i < sizeof na; i++) {
+        s = locked_to(na[i]);
+        CHECK(txp_check(&s, 5351500u, TXP_MODE_USB) == TXP_OK && txp_check(&s, 5351499u, TXP_MODE_USB) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 5363500u, TXP_MODE_USB) == TXP_OK && txp_check(&s, 5363501u, TXP_MODE_USB) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 5357000u, TXP_MODE_DIGI) == TXP_OK);     /* FT8's dial on 60 m */
+        CHECK(txp_check(&s, 5354500u, TXP_MODE_DIGI) == TXP_OK && txp_check(&s, 5354499u, TXP_MODE_DIGI) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 5363500u, TXP_MODE_DIGI) == TXP_OK && txp_check(&s, 5363501u, TXP_MODE_DIGI) == TXP_REFUSED_REGION_BAND);
+        /* the four channels: USB on the carrier and nowhere else, CW up to 200 Hz inside each edge, data nowhere
+         * (3 kHz either side in txp_mode_span).  Channel 1 starts and channel 5 ends where the bound's row does. */
+        const uint32_t ch[] = { 5330500u, 5346500u, 5371500u, 5403500u };
+        for (unsigned k = 0; k < 4; k++) {
+            const txp_result_t below = k == 0 ? TXP_REFUSED_HW_BOUND : TXP_REFUSED_REGION_BAND,
+                               above = k == 3 ? TXP_REFUSED_HW_BOUND : TXP_REFUSED_REGION_BAND;
+            CHECK(txp_check(&s, ch[k], TXP_MODE_USB) == TXP_OK);
+            CHECK(txp_check(&s, ch[k] - 1u, TXP_MODE_USB) == below && txp_check(&s, ch[k] + 1u, TXP_MODE_USB) == above);
+            CHECK(txp_check(&s, ch[k] + 200u, TXP_MODE_CW) == TXP_OK && txp_check(&s, ch[k] + 199u, TXP_MODE_CW) == below);
+            CHECK(txp_check(&s, ch[k] + 1500u, TXP_MODE_CW) == TXP_OK);
+            CHECK(txp_check(&s, ch[k] + 2800u, TXP_MODE_CW) == TXP_OK && txp_check(&s, ch[k] + 2801u, TXP_MODE_CW) == above);
+            for (uint32_t f = ch[k]; f <= ch[k] + 3000u; f += 100u)
+                CHECK(txp_check(&s, f, TXP_MODE_DIGI) != TXP_OK);
+        }
+    }
+
+    /* 1.25 m is outside the bound, so the plan's rows are asked themselves */
+    const txp_plan_t *ca = &txp_plans[TXP_REGION_CANADA];
+    CHECK(txp_span_in(ca->ranges, ca->count, 219000000u, 220000000u) && txp_span_in(ca->ranges, ca->count, 222000000u, 225000000u));
+    CHECK(!txp_span_in(ca->ranges, ca->count, 218999999u, 219000100u) && !txp_span_in(ca->ranges, ca->count, 219999900u, 220000001u));
+    CHECK(!txp_span_in(ca->ranges, ca->count, 221000000u, 221000000u));
+    CHECK(!txp_span_in(ca->ranges, ca->count, 221999999u, 222000100u) && !txp_span_in(ca->ranges, ca->count, 224999900u, 225000001u));
+}
+
+/* The default range is the filters' bound, pinned here: no region, and no change to a region's plan, moves it. */
+static void t_filters_pinned(void)
+{
+    static const pin_t bound[] = { { KH(1800), KH(2000) }, { KH(2700), KH(5200) }, { 5330500u, 5406500u }, { KH(6000), KH(7300) },
+        { KH(9000), KH(15300) }, { KH(16000), 29999999u }, { MH(45), MH(54) }, { MH(118), MH(174) }, { MH(330), 479999999u } };
+    static const uint32_t f[] = { 5330499u, 5330500u, 5330600u, 5333500u, 5346500u, 5349500u, 5351499u, 5351500u, 5357000u, 5360000u,
+        5366500u, 5371500u, 5403500u, 5403501u, 5406500u, 7000000u, 7197001u, 7200000u, 7200001u, 7250000u, 7300000u, 7300001u,
+        219500000u, 221000000u, 223000000u };
+    const size_t n = sizeof bound / sizeof bound[0];
+    txp_settings_t d;
+    txp_settings_default(&d);
+    CHECK(d.tx_range == TXP_RANGE_FILTERS && txp_hw_bound_count == n);
+    for (size_t i = 0; i < n && i < txp_hw_bound_count; i++)
+        CHECK(txp_hw_bound[i].lo_hz == bound[i].lo && txp_hw_bound[i].hi_hz == bound[i].hi);
+    for (uint8_t r = 0; r < TXP_REGION_COUNT; r++) {
+        const txp_settings_t s = range_set(TXP_RANGE_FILTERS, r);
+        for (size_t i = 0; i < sizeof f / sizeof f[0]; i++)
+            for (int m = 0; m < TXP_MODE_COUNT; m++) {
+                const uint32_t lo = f[i] - txp_mode_span[m].below_hz, hi = f[i] + txp_mode_span[m].above_hz;
+                bool in = false;
+                for (size_t b = 0; b < n; b++) in = in || (lo >= bound[b].lo && hi <= bound[b].hi);
+                CHECK(txp_check(&s, f[i], (txp_mode_t)m) == (in ? TXP_OK : TXP_REFUSED_HW_BOUND));
+            }
+    }
 }
 
 /* The SWR trip, temperature, voltage and watt protections take no TX range: at a frequency
@@ -618,7 +686,7 @@ int main(void)
     t_settings_same(); t_board_unknown(); t_board_saved_other();
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
     t_region_lock(); t_bad_mode(); t_tables(); t_dmr(); t_tx_range(); t_services();
-    t_band_edges(); t_protect_all_ranges();
+    t_band_edges(); t_region_plan_rows(); t_filters_pinned(); t_protect_all_ranges();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/txpolicy self-tests passed\n");
     return 0;

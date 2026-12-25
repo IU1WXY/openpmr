@@ -164,7 +164,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Off by default. On, the radio will not transmit at all until you turn it off here." },
     { 490, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "TX range", "", "", o_range, h_range, "" },
     { 433, 2, ST_LIST, ST_F_TX, A, 1, 0, 5, 1, "Region", "", "", o_region, NULL,
-      "Used by the regional TX range and the band list." },
+      "1 Europe, Africa, Mideast, Russia, Mongolia; 2 Americas, Greenland, Hawaii; 3 Asia, Iran, Pacific" },
     { 426, 2, ST_NUM, ST_F_TX, A, 1, 2, 10, 1, "SWR trip", ":1", "", NULL, NULL,
       "Transmit stops when the SWR goes above this. 2 is the lowest: it is never off." },
     /* power-steps-3: the watt limit right after the SWR trip, a trip as it is (the owner, 9 Dec 2026) */
