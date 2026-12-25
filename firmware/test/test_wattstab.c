@@ -68,7 +68,8 @@ static void test_keyups(const char *path)
 }
 
 /* The readings themselves. Range 1 from 0.2 W up, within 0.6 dB: at 12.0 V and at 13.8 V. The watts read, asked for,
- * never take more than the step they were read at; 60 m's were read in the 80 m slot, and hold in both slots. Range 0 from 1 W up (whole
+ * never take more than the step they were read at. 60 m: set A's were read in the 80 m slot and hold there; set D's in
+ * the 60 m slot. Range 0 from 1 W up (whole
  * watts over 10): the table never gives a drive less than was read there, and on 160 and 80 m, its own, it is within 0.8 dB.
  * Range 0 under 1 W: what was read is never more than the table says, but for half the reading's one digit. */
 static void test_readings(const char *path)
@@ -81,9 +82,11 @@ static void test_readings(const char *path)
     while (f && fgets(line, sizeof line, f)) {
         int head = !strncmp(line, "steps ", 6);
         char *s = strtok(head ? line + 6 : line, " \n");
-        if (!s || s[0] < 'A' || s[0] > 'C')
+        if (!s || s[0] < 'A' || s[0] > 'D')
             continue;
         unsigned b = head ? 0 : band_of(atoi(strtok(NULL, " \n")));
+        if (!head && s[0] == 'A' && b == 2u)
+            b = 1u;             /* the slot it was read in */
         unsigned i = 0;
         for (char *t; i < N(steps) && (t = strtok(NULL, " \n")); i++) {
             float w = strtof(t, NULL);
@@ -102,29 +105,22 @@ static void test_readings(const char *path)
                 CHECKF(db(got, w) >= -0.8f && (b > 1u || db(got, w) <= 0.8f), "C %d m step %.0f: %.2f W, the table %.2f",
                        metres[b], (double)steps[i], (double)w, (double)got);
             } else if (s[0] != 'C' && w >= 0.2f) {
-                float volts = s[0] == 'A' ? 12.0f : 13.8f, at = steps[i] * (b == 2u ? EEPROMCAL_CAP_80M : 1.0f);
-                float got = wattstab_watts(key(1, b), PWRTAB_K_CW, volts, at);
+                float volts = s[0] == 'B' ? 13.8f : 12.0f;
+                float got = wattstab_watts(key(1, b), PWRTAB_K_CW, volts, steps[i]);
                 used++;
                 CHECKF(fabsf(db(w, got)) <= 0.6f, "%c %d m step %.0f: %.2f W, the table %.2f", s[0], metres[b],
                        (double)steps[i], (double)w, (double)got);
             }
             if (!head && s[0] != 'C' && w >= 0.1f) {
-                float volts = s[0] == 'A' ? 12.0f : 13.8f, at = steps[i] * (b == 2u ? EEPROMCAL_CAP_80M : 1.0f);
-                float p = wattstab_drive(key(1, b), PWRTAB_K_CW, volts, w).pos;
+                float p = wattstab_drive(key(1, b), PWRTAB_K_CW, s[0] == 'B' ? 13.8f : 12.0f, w).pos;
                 strict++;
-                CHECKF(p <= at + 2e-3f, "%c %d m %.3f W: position %.3f, read at %.3f", s[0], metres[b], (double)w,
-                       (double)p, (double)at);
-                if (b == 2u) {
-                    p = wattstab_drive(key(1, 1), PWRTAB_K_CW, volts, w).pos;
-                    float got = wattstab_watts(key(1, 1), PWRTAB_K_CW, volts, steps[i]);
-                    CHECKF(p <= steps[i] + 2e-3f && fabsf(db(w, got)) <= 0.6f, "60 m in the 80 m slot %.3f W: position %.3f, "
-                           "read at %.0f, %.2f W there", (double)w, (double)p, (double)steps[i], (double)got);
-                }
+                CHECKF(p <= steps[i] + 2e-3f, "%c %d m %.3f W: position %.3f, read at %.0f", s[0], metres[b], (double)w,
+                       (double)p, (double)steps[i]);
             }
         }
         ns += head;
     }
-    CHECKF(ns == 5u && used == 113u && own == 85u && small == 12u && strict == 118u, "%u %u %u %u %u", ns, used, own, small, strict);
+    CHECKF(ns == 6u && used == 114u && own == 85u && small == 12u && strict == 119u, "%u %u %u %u %u", ns, used, own, small, strict);
     if (f)
         fclose(f);
 }
@@ -235,13 +231,13 @@ static void test_none(void)
 static void test_supply(void)
 {
     static const float t120[] = { 11.32f, 14.37f, 14.53f, 18.58f, 16.71f, 15.01f, 17.68f, 17.04f, 18.63f, 15.82f };
-    static const float t138[] = { 13.37f, 17.07f, 17.26f, 21.74f, 20.72f, 18.21f, 21.05f, 21.31f, 22.36f, 18.81f };
+    static const float t138[] = { 13.37f, 17.07f, 16.29f, 21.74f, 20.72f, 18.21f, 21.05f, 21.31f, 22.36f, 18.81f };
     for (unsigned b = 0; b < WATTSTAB_BANDS; b++) {
         wattstab_drive_t lo = wattstab_drive(key(1, b), PWRTAB_K_CW, 12.0f, 30.0f);
         wattstab_drive_t mid = wattstab_drive(key(1, b), PWRTAB_K_CW, 12.9f, 30.0f);
         wattstab_drive_t hi = wattstab_drive(key(1, b), PWRTAB_K_CW, 13.8f, 30.0f);
         CHECK(lo.st == WATTSTAB_MAX && mid.st == WATTSTAB_MAX && hi.st == WATTSTAB_MAX);
-        float end = b == 2u ? 18.1f : 25.0f;    /* 60 m: no more drive than was read, which had the 80 m slot's cap */
+        float end = b == 2u ? 14.5f : 25.0f;    /* 60 m: the lower drive for the most watts read on it, 40 m's shape */
         CHECK(fabsf(lo.pos - end) < 1e-3f && fabsf(hi.pos - end) < 1e-3f);
         CHECKF(fabsf(lo.watts - t120[b]) < 0.01f && fabsf(hi.watts - t138[b]) < 0.01f, "%d m: %.2f %.2f", metres[b],
                (double)lo.watts, (double)hi.watts);
@@ -273,8 +269,21 @@ static float drive_out(unsigned r, unsigned b, float volts, float w)
     return d.st != WATTSTAB_OK ? INFINITY : d.pos * (b == 1u ? EEPROMCAL_CAP_80M : 1.0f);
 }
 
-/* 60 m. Range 1: one figure is one drive in either slot 60 m falls in, within 0.4 dB, and never more than was read.
- * Range 0, not measured: the lower drive of its 80 and 40 m. At the table's own figures neither more nor less than that
+/* The step for w by the readings at 5.3320 MHz (set A, 12.0 V, in the 80 m slot), straight between two. */
+static float step5332(float w)
+{
+    static const float s[] = { 5, 7, 8, 9, 10, 13, 16, 20, 25 };
+    static const float r[] = { 0.064f, 0.207f, 0.395f, 0.633f, 0.950f, 3.18f, 6.18f, 11.52f, 14.53f };
+    unsigned i = 1;
+    while (i < N(r) - 1u && w > r[i])
+        i++;
+    return s[i - 1u] * powf(s[i] / s[i - 1u], logf(w / r[i - 1u]) / logf(r[i] / r[i - 1u]));
+}
+
+/* 60 m. Range 1: the 60 m slot gives more watts at one drive than the 80 m slot: 4.77 W read at position 10, 3.82 W by
+ * 5.3320 MHz's readings. At 12.0 V a figure takes the lower of two drives, 5.3320 MHz's curve and 40 m's, each moved onto
+ * the reading: never over it by more than 1.2 %, nor under it by more than 5 %. At 13.8 V, no more than at 12.0 V. In
+ * the 80 m slot a figure keeps to 5.3320 MHz's own readings. Range 0, not measured: the lower drive of its 80 and 40 m. At the table's own figures neither more nor less than that
  * (2.5 %, the rounding to 0.1 step); between them, where the row is straight, never over it by more than 5 % (0.42 dB). */
 static void test_60m(void)
 {
@@ -282,16 +291,23 @@ static void test_60m(void)
     static const float set[] = { 0.1f, 0.2f, 0.5f, 1, 2, 3, 5, 8, 10, 12, 15, 17, 20 };
     unsigned used = 0;
     for (unsigned v = 0; v < N(at); v++)
-        for (float w = 0.1f; w < (v ? 17.0f : 14.3f); w += 0.1f) {
-            float d80 = drive_out(1, 1, at[v], w), d60 = drive_out(1, 2, at[v], w);
-            CHECKF(fabsf(2.0f * db(d60, d80)) <= 0.4f && d60 <= 25.0f * EEPROMCAL_CAP_80M,
-                   "60 m %.1f V %.1f W: drive %.2f, in the 80 m slot %.2f", (double)at[v], (double)w, (double)d60, (double)d80);
+        for (float w = 0.1f; w < (v ? 16.2f : 14.3f); w += 0.1f) {
+            float d60 = drive_out(1, 2, at[v], w);
+            float d40 = drive_out(1, 3, at[v], w) * 10.0f / drive_out(1, 3, 12.0f, 4.77f);
+            float near = v ? drive_out(1, 2, 12.0f, w) : step5332(w) * 10.0f / step5332(4.77f);
+            float least = d40 < near ? d40 : near;
+            CHECKF(d60 <= least * 1.012f && (v || d60 >= least * 0.95f),
+                   "60 m %.1f V %.1f W: drive %.2f, by 5.3320 MHz's shape %.2f, by 40 m's %.2f", (double)at[v], (double)w,
+                   (double)d60, (double)near, (double)d40);
+            CHECKF(v || drive_out(1, 1, 12.0f, w) <= step5332(w) * EEPROMCAL_CAP_80M * 1.012f,
+                   "60 m in the 80 m slot, %.1f W: drive %.2f", (double)w, (double)drive_out(1, 1, 12.0f, w));
         }
     for (unsigned i = 0; i < N(set) + 200u; i++) {
         float w = i < N(set) ? set[i] : (float)(i - N(set) + 1u) / 10.0f;
         float d80 = drive_out(0, 1, 12.0f, w), d40 = drive_out(0, 3, 12.0f, w), d60 = drive_out(0, 2, 12.0f, w);
         float low = d80 < d40 ? d80 : d40;
         used += i < N(set) && low < INFINITY;
+        CHECKF(d60 <= drive_out(1, 2, 12.0f, w), "60 m %.1f W: range 0's drive %.2f over range 1's", (double)w, (double)d60);
         CHECKF(d60 <= low * (i < N(set) ? 1.025f : 1.05f) && (i >= N(set) || d60 >= low * 0.975f),
                "60 m range 0 %.1f W: drive %.2f, 80 m %.2f, 40 m %.2f", (double)w, (double)d60, (double)d80, (double)d40);
     }

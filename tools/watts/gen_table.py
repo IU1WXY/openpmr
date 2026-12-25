@@ -12,12 +12,13 @@ Every line between two readings is straight in dB of watts against dB of positio
  Range 0: set C moved to CW by FM's level (80 m also by the cap it didn't have), from its first reading of 0.5 W up;
    under that, set A's curve moved by the drive that puts it on C's reading nearest 5 W. At each figure the lowest
    position of that, all of set C's readings, and set A's. A band that set C lacks takes set A's.
- 60 m: set A read it at 5.3320 MHz, which was in the 80 m slot (the ALL band plan's, up to 5.3515 MHz), where the radio
-   caps the drive. The 60 m slot has no cap, so a reading's position there is the one that gives the drive read: 80 m's
-   step for that drive, times the cap. This takes the two slots' own drive rows as equal, which isn't known.
-   13.8 V: set A's watts times 80 m's B / A at the same step. Range 0 has no 60 m reading: at each figure the lower
-   drive of its 80 m and 40 m.
- 80 m: no drive is over the one 60 m's readings give for the figure either, as part of 60 m is in this slot.
+ 60 m has two slots (the ALL band plan's edge between them is 5.3515 MHz). The 60 m slot has no drive cap, and its own
+   pre-PA setting from the radio's calibration, so one drive gives other watts there than in the 80 m slot.
+   Its row is set D's, read in it. Under D's first reading and over its last: set A's 60 m and 40 m, each moved by the
+   drive that puts it on that reading, the lower position of the two; no watts over set A's most on 60 m.
+   13.8 V: set D's and set A's watts times 80 m's B / A at the same drive; it ends where the 12.0 V row does.
+   Range 0 has no 60 m reading: at each figure the lower drive of its 80 m, its 40 m and range 1's 60 m slot.
+ 80 m: set A read 60 m at 5.3320 MHz, in this slot: no drive is over the one those readings give for the figure either.
 A row ends at the band's top: its last reading that is over the one before, and that reading's position.
 Positions are rounded down to 1/10 step, then lowered where the straight line between two of them would be over a
    reading's own position (hold): the watts asked at a reading are never more than that by the readings.
@@ -123,19 +124,45 @@ def slot60(step, d60, d80):
     return step * d60[step] / d80[step] * CAP_80M
 
 
+def cut(curve, w):
+    """The curve up to w."""
+    end = position(curve, w)
+    return curve if end is None else [r for r in curve if r[1] < w] + [(end, w)]
+
+
+def extended(own, near, k):
+    """own, a band's readings, with near's shape beyond both ends: moved by k[0] under them and by k[1] over them."""
+    (p0, w0), (p1, w1) = own[0], own[-1]
+    return ([(p, w) for p, w in scaled(near, k[0]) if p < p0 and w < w0] + own
+            + [(p, w) for p, w in scaled(near, k[1]) if p1 < p <= 25 and w > w1])
+
+
 def curves(sets, drives):
     """Per row of the table, per band: a list of curves, the lower of which holds."""
     a = {b: rising(r for r in sets["A", b] if r[1] and r[1] >= FLOOR_W) for b in BANDS}
     assert all(c[0][1] < SET_W[0] for c in a.values())
     d60, d80, a80 = drives["A", 60], drives["A", 80], dict(sets["A", 80])
     up80 = {s: w / a80[s] for s, w in sets["B", 80]}
-    up60 = [(slot60(s, d60, d80), w * up80.get(s, up80[min(up80)])) for s, w in a[60]]
+
+    def up(curve):
+        """12.0 V's watts at 13.8 V: 80 m's gain at the same drive."""
+        ss, ks = sorted(up80), [up80[s] for s in sorted(up80)]
+        return [(p, w * between(ss, ks, min(max(p / CAP_80M, ss[0]), ss[-1]))) for p, w in curve]
     a60 = [(slot60(s, d60, d80), w) for s, w in a.pop(60)]
     b138 = {}
     for b in a:
         own = sets["B", b]
         ratio = own[0][1] / dict(sets["A", b])[own[0][0]]
         b138[b] = [(s, w * ratio) for s, w in a[b] if s < own[0][0]] + own
+    d60_own = rising(r for r in sets["D", 60] if r[1] and r[1] >= FLOOR_W)
+
+    def slot_row(near60, near40, ours):
+        most = max(near60[-1][1], ours[-1][1])
+        rows = []
+        for near, base in ((near60, a60), (near40, a[40])):
+            k = [p / (position(base, w) or math.inf) for p, w in (d60_own[0], d60_own[-1])]     # 12.0 V's, for both
+            rows.append(cut(extended(ours, near, k), most))
+        return rows
     c = {}
     for b in a:
         if ("C", b) not in sets:
@@ -148,8 +175,10 @@ def curves(sets, drives):
         c[b] = [(scaled(a[b], shift), own), rising(raw), a[b]]
     out = []
     c[60] = [scaled(x, CAP_80M) for x in c[80]] + c[40]
-    for row, r60 in (({b: [v] for b, v in a.items()}, a60), ({b: [v] for b, v in b138.items()}, up60), (c, a60)):
-        out.append(({60: [r60], **row}, {80: [scaled(r60, 1 / CAP_80M)]}))
+    d12, d138 = slot_row(a60, a[40], d60_own), slot_row(up(a60), b138[40], up(d60_own))
+    for row, r60, slot in (({b: [v] for b, v in a.items()}, a60, d12), ({b: [v] for b, v in b138.items()}, up(a60), d138),
+                           (c, a60, c.pop(60))):
+        out.append(({60: slot, **row}, {80: [scaled(r60, 1 / CAP_80M)]}))
     return out
 
 
@@ -161,6 +190,12 @@ def table(sets, drives):
             _, (tp, tw) = lower(row[b])
             all_ = row[b] + also.get(b, [])
             at, _ = lower(all_)
+            if len(rows) == 1 and tp > (end := rows[0][len(r)][1] / UNIT):      # both supplies' rows end at one position
+                lo, tp = SET_W[0], end
+                for _ in range(60):
+                    mid = (lo + tw) / 2
+                    lo, tw = (mid, tw) if at(mid) <= tp else (lo, mid)
+                tw = math.floor(lo * 100) / 100
             used = [[math.floor(at(w) * UNIT + 1e-6), w] for w in SET_W if w < tw] + [[math.floor(tp * UNIT + 1e-6), tw]]
             if len(rows) == 2:              # range 0 never takes more drive than range 1 at 12.0 V
                 used = [[min(p, q or p), w] for (p, w), q in zip(used, rows[0][len(r)][0] + [0])]
