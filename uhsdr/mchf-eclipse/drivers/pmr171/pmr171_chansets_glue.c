@@ -9,6 +9,7 @@
 #include "chansets.h"
 #include "pmr171_chanui_glue.h"
 
+_Static_assert(PMR171_OLDSETS_TEXT == CHANSETS_TEXT, "the callers' buffer");
 unsigned Pmr171Chan_OldSets(int run, char *t)
 {
     struct chansets_count c;

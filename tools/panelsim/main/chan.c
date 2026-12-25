@@ -53,6 +53,17 @@ void sim_chan_real(void)
     chan_init(&real_be);
     sim_chan = 1;
 }
+extern int sim_n_chan_sets;
+/* the real texts (chansets.c) over a made-up count: 137 of the old sets' channels in the store, until they are cleared */
+#include "chansets.h"
+unsigned Pmr171Chan_OldSets(int run, char *t)
+{
+    static uint16_t there = 137;
+    const struct chansets_count c = { run ? there : 0, run ? 0 : there };
+    if (run) { there = 0; sim_n_chan_sets++; }
+    chansets_text(run, &c, t);
+    return c.left;
+}
 /* world-list: the built-in lists. The list of lists on list `title`, and MENU then opens it on number `no` */
 void sim_wl_full(void) { chan_full = 1; chan_init(&real_be); }
 const char *sim_wl_say(void) { return cui.say; }

@@ -30,7 +30,8 @@ const char *Pmr171Chan_Note(void);
 uint16_t Pmr171Chan_ImportSkipped(void);
 /* pmr171_chansets_glue.c, Settings' "Clear channel sets": run 0 the question in t, 1 the clearing and what came of it.
  * Returns the old sets' channels still there: 0 after run 0 means there is nothing to ask. */
-unsigned Pmr171Chan_OldSets(int run, char *t);   /* t: CHANSETS_TEXT (chansets.h) */
+#define PMR171_OLDSETS_TEXT 48   /* t's size, chansets.h's CHANSETS_TEXT: that header brings in stdbool's bool, and UHSDR's is another type */
+unsigned Pmr171Chan_OldSets(int run, char *t);
 /* store-v2: the combined store's settings and key slots, for uhsdr_flash.c */
 int Pmr171Store_Open(void);                                  /* 0 the store is up (migrated) */
 int Pmr171Store_SetGet(uint16_t id, uint16_t *value);        /* 1 found */

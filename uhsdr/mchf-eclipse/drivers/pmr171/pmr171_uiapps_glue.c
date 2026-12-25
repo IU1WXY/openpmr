@@ -64,7 +64,6 @@ int  Pmr171Js8_SetInfo(const char *t);
 #include "uhsdr_rtc.h"          /* settings-time: Rtc_GetTime, hrtc */
 #include "pmr171_sat_glue.h"
 #include "pmr171_chan_glue.h"
-#include "chansets.h"
 #include "pmr171_eepromcal_glue.h"   /* pmr171_calib_imported */
 #include "pmr171_aprs_glue.h"   /* pmr171_aprs_*, pmr171_kiss_tnc */
 #include "pmr171_crypt_glue.h"  /* pmr171_crypt_*, Pmr171Crypt_KeysChanged */
@@ -3138,7 +3137,7 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
         }
         else if (r == ST_R_CHAN_SETS)   /* world-scan: earlier builds' sets out, only as they were written; how many, asked first */
         {
-            static char old[CHANSETS_TEXT + 16u];
+            static char old[PMR171_OLDSETS_TEXT + 16];
             if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req) { s.msg = busy; act_armed = 0xFFFFu; }
             else
             {

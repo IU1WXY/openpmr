@@ -11,7 +11,6 @@
 #include "pmr171_menu_glue.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_chan_glue.h"
-#include "chansets.h"
 #include "pmr171_chanui_glue.h"   /* Pmr171ChanUi_RemoteWill */
 #include "pmr171_uiapps_glue.h"
 #include "menuwalk.h"
@@ -332,7 +331,7 @@ static int action_step(const struct mw_entry *e, int8_t steps, int tx_busy, int 
     struct look o;
     look_row(e, &o);
     const char *t = mw_action_text(r);
-    char old[CHANSETS_TEXT];
+    char old[PMR171_OLDSETS_TEXT];
     if (x == MW_ACT_RUN && r == ST_R_PT_SAVE)   /* #66 round 7: Save point, the page's own run and TX check */
     {
         const int e2 = Pmr171UiApps_PointSaveLink(&t);
