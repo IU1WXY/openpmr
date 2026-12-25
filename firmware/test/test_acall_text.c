@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Host test of A-CALL's own glue on the real text sender (acall-digi): pmr171_acall_glue.c and pmr171_cwtext_glue.c,
  * both copied to build/, with a stand-in for the radio's key-up and its modulators only. A run of three calls in CW,
- * RTTY and PSK31; what keeps a call from starting; and what ends a run with its TX asked for, on the air and between
- * two calls. The same rows run in all three modes: what a CW run stops on, an RTTY or PSK31 one stops on. */
+ * RTTY, PSK31 and Feld Hell (its own sender, pmr171_hell_glue.c); what keeps a call from starting; and what ends a run with its TX asked for, on the air and between
+ * two calls. The same rows run in all four modes: what a CW run stops on, the others stop on. */
 #include <stdio.h>
 #include <string.h>
 void Pmr171WsprTx_Stop(void);
@@ -81,6 +81,25 @@ static txr_reason_t refuse;                   /* what the key-up is refused for 
 static unsigned keyups, downs, outn, rx_ms, gap_ms;
 static char out[400];
 
+/* Feld Hell's send, the real one: the decoder picked, no send of the radio's own beside it */
+uint8_t pmr171_decoder;
+uint32_t Pmr171Keys_Physical(void) { return 0; }
+_Bool Pmr171Ft8_Sending(void) { return 0; }
+_Bool Pmr171Js8_Sending(void) { return 0; }
+_Bool Pmr171Olivia_Sending(void) { return 0; }
+_Bool Pmr171Sstv_Armed(void) { return 0; }
+#include HLG_SRC
+/* the audio interrupt for 10 ms: the characters of the text it began, without the dots */
+static void hell_air(void)
+{
+    float f[480];
+    const size_t was = H.pos;
+    if (Pmr171Hell_TxAudio() != 2u) return;
+    (void)Pmr171Hell_TxFill(f, 480);
+    for (size_t i = was; i < H.pos; i++)
+        if (i >= HV_LEAD && i < HV_LEAD + (size_t)hv_len && outn < sizeof out - 1) out[outn++] = hv_text[i];
+}
+
 static void refused(txr_reason_t why) { pmr171_txr_last = (uint8_t)why; pmr171_txr_count++; }
 static void tx_down(void)
 {
@@ -124,6 +143,7 @@ static void mod_pass(void)
         return;
     }
     if (ts.txrx_mode != TRX_MODE_TX || mod == M_OFF) return;
+    if (ts.dmod_mode == DEMOD_USB) { hell_air(); return; }
     if (mod_ms > 0 && (mod_ms -= 10) > 0) return;
     if (mod == M_PRE) mod = M_ACTIVE;
     if (mod == M_POST) { tx_down(); return; }
@@ -150,9 +170,12 @@ static void pass(void)
 static void passes(int ms) { for (int i = 0; i < ms; i += 10) pass(); }
 
 /* ---- the runs --------------------------------------------------------------------------------------------------- */
-static const char *const mn[3] = { "CW", "RTTY", "PSK31" };
+static const char *const mn[4] = { "CW", "RTTY", "PSK31", "HELL" };
 static int md;                                /* enum acl_mode */
 #define DIGI (md != ACL_CW)
+#define HELLM (md == ACL_HELL)
+#define TARGET (md == ACL_CW ? 1 : md == ACL_RTTY ? 2 : HELLM ? 5 : 3)
+static uint8_t dmod_of(void) { return (uint8_t)(HELLM ? DEMOD_USB : DIGI ? DEMOD_DIGI : DEMOD_CW); }
 
 static void fresh(void)
 {
@@ -160,7 +183,8 @@ static void fresh(void)
     if (acl_running(&run)) Pmr171Acall_Ui(UA_ACL_KEY, 0);
     Pmr171CwText_Cancel();
     (void)Pmr171CwText_Send(0, 2, OPROTO_TS_CLEAR, (const uint8_t *)"", 0);
-    ts.dmod_mode = DIGI ? DEMOD_DIGI : DEMOD_CW;
+    (void)Pmr171CwText_Send(0, 5, OPROTO_TS_CLEAR, (const uint8_t *)"", 0);
+    ts.dmod_mode = dmod_of(); ts.tx_audio_source = TX_AUDIO_DIG; pmr171_decoder = HELLM ? 4 : 0;
     ts.digital_mode = md == ACL_RTTY ? DigitalMode_RTTY : md == ACL_PSK31 ? DigitalMode_BPSK : DigitalMode_None;
     db_cons = md == ACL_RTTY ? (uint32_t)RTTY : md == ACL_PSK31 ? (uint32_t)BPSK : (uint32_t)CW;
     ts.cw_keyer_speed = 25; ts.cw_keyer_mode = CW_KEYER_MODE_IAM_B;
@@ -244,7 +268,7 @@ static void over(int ms, unsigned ends, int left)
     passes(1500);
     CHECK(left == ANY || (ts.txrx_mode == TRX_MODE_TX) == (left == TX));
     op_line = op_dit = op_prog = false;
-    if (left != RX) { ts.dmod_mode = DIGI ? DEMOD_DIGI : DEMOD_CW; RadioManagement_Request_TxOff(); }
+    if (left != RX) { ts.dmod_mode = dmod_of(); RadioManagement_Request_TxOff(); }
     policy = TXP_OK; refuse = TXR_NONE; crypt = false; takes = reads = on_scr = true;
     passes(12000);
     CHECK(outn == n && downs == d && keyups == k && !ts.ptt_req && ts.txrx_mode == TRX_MODE_RX);
@@ -269,8 +293,8 @@ static void a_dit_key(void) { ts.cw_keyer_mode = CW_KEYER_MODE_STRAIGHT; Pmr171P
 static void a_key_line(void) { ts.cw_keyer_mode = CW_KEYER_MODE_STRAIGHT; a_dah(); }
 static void a_line(void) { op_line = takes = true; }  /* the line alone, its interrupt lost */
 static void a_dit_line(void) { op_dit = takes = true; }
-static void a_usb(void) { ts.dmod_mode = DEMOD_USB; }
-static void a_other_digi(void) { ts.digital_mode = md == ACL_RTTY ? DigitalMode_BPSK : DigitalMode_RTTY; }
+static void a_usb(void) { ts.dmod_mode = HELLM ? DEMOD_AM : DEMOD_USB; }
+static void a_other_digi(void) { if (HELLM) { pmr171_decoder = 1; return; } ts.digital_mode = md == ACL_RTTY ? DigitalMode_BPSK : DigitalMode_RTTY; }
 static void a_band(void) { df.tune_new = 7040000u; }
 static void a_leave(void) { on_scr = false; }
 static void a_trip(txpr_reason_t r)           /* pmr171_txprotect_glue.c's tick */
@@ -285,7 +309,7 @@ static void a_tot(void) { a_trip(TXPR_TOT); }
 static void a_drop(void) { tx_down(); }
 static void a_none(void) { }
 static void a_stall(void) { reads = false; }
-static void a_app_stop(void) { CHECK(Pmr171CwText_Send(1, md == ACL_CW ? 1 : md == ACL_RTTY ? 2 : 3, OPROTO_TS_CLEAR, (const uint8_t *)"", 0) == 0); }
+static void a_app_stop(void) { CHECK(Pmr171CwText_Send(1, (uint8_t)TARGET, OPROTO_TS_CLEAR, (const uint8_t *)"", 0) == 0); }
 static void a_vox(void) { takes = true; RadioManagement_Request_TxOn(); }   /* TX from a source that counts no press: VOX, a USB keyboard's F1 */
 static void a_tap_in_send(void) { in_send = a_link_tap; }
 static void r_lock(void) { refuse = TXR_TX_LOCK; takes = true; }
@@ -298,7 +322,7 @@ static void a_mode_row_key(void) { Pmr171Acall_Set(0, md == ACL_CW ? ACL_RTTY : 
 #define P3 7u                                 /* at: TX asked, on the air, between calls */
 #define P4 15u                                /* and, in CW, in the break-in delay */
 #define PRESSED (E(ACL_E_PTT))
-enum { C = 1, D = 2, CD = 3 };                /* CW, RTTY and PSK31 */
+enum { C = 1, D = 2, H_ = 4, DH = 6, CD = 7 };   /* CW; RTTY and PSK31; Feld Hell; all but CW; all */
 static const struct stop_row {
     const char *what; void (*act)(void); unsigned at, modes; int ms; unsigned ends; int left; txr_reason_t why;
 } stops[] = {
@@ -314,9 +338,9 @@ static const struct stop_row {
     { "the dit line in KEY mode",      a_dit_key,    P4, CD, 20,   PRESSED, ANY, TXR_NONE },
     { "the PTT line, no interrupt",    a_line,       P4, CD, 20,   E(ACL_E_PTT) | E(ACL_E_DROP), ANY, TXR_NONE },
     { "the dit line, no interrupt",    a_dit_line,   P4, CD, 20,   E(ACL_E_PTT) | E(ACL_E_DROP), ANY, TXR_NONE },
-    { "the mode, to USB",              a_usb,        P3, D,  20,   E(ACL_E_MODE) | E(ACL_E_DROP), RX, TXR_NONE },
+    { "the mode, to USB",              a_usb,        P3, DH, 20,   E(ACL_E_MODE) | E(ACL_E_DROP), RX, TXR_NONE },
     { "the mode, to USB",              a_usb,        P3, C,  20,   E(ACL_E_MODE) | E(ACL_E_DROP), ANY, TXR_NONE },   /* cw_gen.c's break timer ends CW's TX */
-    { "RTTY to PSK or back",           a_other_digi, P3, D,  20,   E(ACL_E_MODE) | E(ACL_E_DROP), RX, TXR_NONE },
+    { "RTTY to PSK or back",           a_other_digi, P3, DH, 20,   E(ACL_E_MODE) | E(ACL_E_DROP), RX, TXR_NONE },
     { "the band",                      a_band,       P3, CD, 20,   E(ACL_E_BAND), RX, TXR_NONE },
     { "the screen left",               a_leave,      P3, CD, 20,   E(ACL_E_LEAVE), RX, TXR_NONE },
     { "the SWR trip",                  a_swr,        2u, CD, 20,   E(ACL_E_TRIP), RX, TXR_VSWR_HIGH },
@@ -333,6 +357,7 @@ static const struct stop_row {
     { "refused: the watt latch",       r_watt,       5u, CD, 2100, E(ACL_E_TRIP), RX, TXR_WATT_HIGH },
     { "the TX policy, the next call",  r_policy,     4u, CD, 2100, E(ACL_E_REFUSED), RX, TXR_NONE },
     { "Crypt on",                      r_crypt,      5u, D,  2100, E(ACL_E_TRIP), RX, TXR_CRYPT },
+    { "Crypt on, in Hell",             r_crypt,      4u, H_, 2100, E(ACL_E_REFUSED), RX, TXR_NONE },
     { "A-CALL's Mode set, then a key", a_mode_row_key, P3, CD, 10,  E(ACL_E_KEY), RX, TXR_NONE },
 };
 
@@ -340,7 +365,7 @@ static void stop_rows(void)
 {
     for (unsigned r = 0; r < sizeof stops / sizeof stops[0]; r++)
         for (int at = 0; at < AT_N; at++) {
-            if (!(stops[r].at & (1u << at)) || !(stops[r].modes & (DIGI ? D : C)) || (at == AT_TAIL && DIGI)) continue;
+            if (!(stops[r].at & (1u << at)) || !(stops[r].modes & (HELLM ? H_ : DIGI ? D : C)) || (at == AT_TAIL && DIGI)) continue;
             const int f0 = fails;
             bring(at);
             const unsigned k = keyups;
@@ -368,28 +393,28 @@ static void no_start(const char *what, const char *say)
 static void start_rows(void)
 {
     static const txr_reason_t latched[] = { TXR_TX_LOCK, TXR_WATT_HIGH, TXR_VSWR_HIGH };
-    static const char *const set[3] = { "Set the radio to CW first", "Set the radio to RTTY first", "Set the radio to PSK31 first" };
+    static const char *const set[4] = { "Set the radio to CW first", "Set the radio to RTTY first", "Set the radio to PSK31 first", "Set the radio to Feld Hell first" };
     fresh(); policy = TXP_REFUSED_HW_BOUND;
     no_start("the TX policy", txr_text((txr_reason_t)txr_from_txp(TXP_REFUSED_HW_BOUND)));
     for (unsigned i = 0; i < sizeof latched / sizeof latched[0]; i++) {
         fresh(); refuse = latched[i];
         no_start("refused at the key-up", txr_text(latched[i]));
     }
-    fresh(); ts.dmod_mode = DEMOD_USB;
-    no_start("the radio in USB", set[md]);
+    fresh(); a_usb();
+    no_start("the radio in USB, or AM", set[md]);
     if (!DIGI) return;
     fresh(); crypt = true;
     no_start("Crypt on", txr_text(TXR_CRYPT));
     fresh(); a_other_digi();
     no_start("the other digital mode", set[md]);
     fresh(); db_cons = (uint32_t)UI;
-    no_start("the radio records a keyer macro", "The sender is busy");
+    if (!HELLM) no_start("the radio records a keyer macro", "The sender is busy");
     fresh(); link_ctl = true;
-    CHECK(Pmr171CwText_Send(0, md == ACL_RTTY ? 2 : 3, 0, (const uint8_t *)"HELD", 4) == 0);
+    CHECK(Pmr171CwText_Send(0, (uint8_t)TARGET, 0, (const uint8_t *)"HELD", 4) == 0);
     go();
     CHECK(!acl_running(&run) && note != NULL && !strcmp(note, "The sender is busy"));   /* an app's text is held there */
     passes(500);
-    CHECK(keyups == 0 && dt_on);              /* and stays held */
+    CHECK(keyups == 0 && (HELLM ? hv_on : dt_on));              /* and stays held */
 }
 
 int main(void)
@@ -409,7 +434,7 @@ int main(void)
             if (DIGI) {                       /* an app's text meanwhile is refused, and none of it goes out */
                 const int f2 = fails;
                 bring(AT_AIR); link_ctl = true;
-                CHECK(Pmr171CwText_Send(0, md == ACL_RTTY ? 2 : 3, OPROTO_TS_NOW, (const uint8_t *)"APP", 3) == OPE_BUSY);
+                CHECK(Pmr171CwText_Send(0, (uint8_t)TARGET, OPROTO_TS_NOW, (const uint8_t *)"APP", 3) == OPE_BUSY);
                 whole_run();
                 if (fails != f2) printf("  %s: an app's text meanwhile\n", mn[md]);
             }

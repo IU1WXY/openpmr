@@ -1068,7 +1068,7 @@ fn any_client_stops_a_guests_sends_with_no_lend() {
     let other = Got::attach(&hub, Role::Remote);
     let stops: &[(u8, &[u8])] = &[
         (t::PTT, &[0]), (t::TUNER_CTL, &[0]), (t::SCAN_CTL, &[0, 0, 0]), (t::SAT_CTL, &[0; 23]), (t::FT8_SEND, &[0, 0, 0, 0]),
-        (t::JS8_SEND, &[0, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::WSPR_CTL, &[0; 7]), (t::TEXT_SEND, &[1, 2]), (t::TEXT_SEND, &[4, 2]),
+        (t::JS8_SEND, &[0, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::WSPR_CTL, &[0; 7]), (t::TEXT_SEND, &[1, 2]), (t::TEXT_SEND, &[4, 2]), (t::TEXT_SEND, &[5, 2]),
     ];
     lock(&hub.inner).holder = Some(Holder::Remote(99));   // some other guest has the lend
     for c in [&page, &other] {
@@ -1081,7 +1081,7 @@ fn any_client_stops_a_guests_sends_with_no_lend() {
         assert_eq!((seen, c.count(t::ERROR)), (stops.to_vec(), 0));
     }
     // One bit off a stop, and it needs the lend: a text with it, another flag, a target the radio has not, the replies.
-    let near: &[(u8, &[u8])] = &[(t::TEXT_SEND, &[1, 2, b'E']), (t::TEXT_SEND, &[1, 3]), (t::TEXT_SEND, &[0, 2]), (t::TEXT_SEND, &[5, 2]), (t::TEXT_SEND, &[1]), (t::JS8_SEND, &[4, 0, 0])];
+    let near: &[(u8, &[u8])] = &[(t::TEXT_SEND, &[1, 2, b'E']), (t::TEXT_SEND, &[1, 3]), (t::TEXT_SEND, &[0, 2]), (t::TEXT_SEND, &[6, 2]), (t::TEXT_SEND, &[1]), (t::JS8_SEND, &[4, 0, 0])];
     radio.seen.clear();
     for (i, (ty, p)) in near.iter().enumerate() {
         page.send(&hub, *ty, i as u8, p);
@@ -1121,7 +1121,7 @@ fn the_stops_are_the_radios_own_list() {
             "true" => always.extend(these.iter().map(|n| number(n))),
             "false" => assert!(these.is_empty(), "a case that needs nothing: {these:?}"),
             _ if these == ["OP_TEXT_SEND"] => {   // its own rule, in full: a change there is a change here
-                assert_eq!(ret, "!(m->u.text.flags == OPROTO_TS_CLEAR && m->u.text.len == 0 && m->u.text.source >= 1 && m->u.text.source <= 4)");
+                assert_eq!(ret, "!(m->u.text.flags == OPROTO_TS_CLEAR && m->u.text.len == 0 && m->u.text.source >= 1 && m->u.text.source <= 5)");
                 assert_eq!(number("OPROTO_TS_CLEAR"), 2);
                 stops.push(t::TEXT_SEND);
             }

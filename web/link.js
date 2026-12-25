@@ -26,7 +26,7 @@
   // so the transmit button shows it), apart (its source's own stop doesn't end it), off (the message that stops it),
   // target (text's) }, or null for anything else. opts.start names a start the message alone doesn't tell (settings.js, a
   // beacon switched on): brief, as nothing follows it but its answer.
-  const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia' };
+  const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia', 5: 'hell' };
   function startOf(type, f) {
     if (type === T.FT8_SEND && f.action !== O.Ft8Send.STOP) return { id: 'ft8', shown: true, off: { action: 0, parity: f.parity, hz: f.hz, text: '' } };
     if (type === T.JS8_SEND && f.action === 4) return f.value ? { id: 'js8', shown: false, apart: true } : null;   // automatic replies
@@ -368,7 +368,7 @@
     // text clears end any link's text, the CW beacon and A-CALL's run (3 is RTTY too). Never a key-up. True when one went.
     stopAny() {
       let sent = !!this.pttStop();
-      if (this.connected && this.has(O.Cap.TEXT_SEND)) for (const target of [1, 3, 4]) sent = this.send(T.TEXT_SEND, { target, flags: O.TS.CLEAR, text: '' }) >= 0 || sent;
+      if (this.connected && this.has(O.Cap.TEXT_SEND)) for (const target of this.has2(O.Cap2.HELL) ? [1, 3, 4, 5] : [1, 3, 4]) sent = this.send(T.TEXT_SEND, { target, flags: O.TS.CLEAR, text: '' }) >= 0 || sent;
       return sent;
     }
     // A key 1 to 8 went to the radio and may have started an A-CALL slot no TX_STATE shows yet: until 1 s after its answer

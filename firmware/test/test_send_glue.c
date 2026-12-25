@@ -89,6 +89,7 @@ int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at)
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
 int Pmr171Vox_Holding(void) { return 0; }
 static int keyer_hold;
+static int hell_keyed;                 /* a Feld Hell send on the air */
 int Pmr171Keyer_Holding(void) { return keyer_hold; }
 static int crypt_on, crypt_refused;
 static const char *crypt_said;
@@ -387,6 +388,15 @@ static void test_ft8(void)
     pass(31000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "FT8: nothing keys while a keyer clip holds TX");
     keyer_hold = 0;
+    /* hell-send: and a Feld Hell send, which can be picked beside FT8 */
+    CHECK((Pmr171Ft8_Others() & 2u) == 0u && !Pmr171Ft8_Holding(), "no Hell send: no other source");
+    hell_keyed = 1;
+    CHECK((Pmr171Ft8_Others() & 2u) != 0u && Pmr171Ft8_Holding(), "a Hell send is another source, and holds TX on");
+    (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+    (void)ft8_cq();
+    pass(31000);
+    CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "FT8: nothing keys while a Hell send holds TX");
+    hell_keyed = 0;
     (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
     pass(10);
 
@@ -1567,6 +1577,9 @@ void Pmr171Olivia_Run(void) {}
 _Bool Pmr171Olivia_Keyed(void) { return 0; }
 uint8_t Pmr171Olivia_TxAudio(void) { return 0; }
 uint32_t Pmr171Olivia_TxFill(float *out, uint32_t n) { (void)out; return n; }
+_Bool Pmr171Hell_Keyed(void) { return hell_keyed != 0; }
+uint8_t Pmr171Hell_TxAudio(void) { return 0; }
+uint32_t Pmr171Hell_TxFill(float *out, uint32_t n) { (void)out; return n; }
 
 /* SSTV send (pmr171_dec_glue.c): armed in test_sstv_tune only */
 #ifndef PMR171_RX_ONLY

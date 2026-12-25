@@ -35,6 +35,7 @@
 #include "pmr171_dec_glue.h"
 #include "pmr171_fdv.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_hell_glue.h"
 #include "pmr171_wsprtx_glue.h"
 #include "pmr171_wspr_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 
@@ -343,21 +344,22 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
     const uint8_t sv = ts.tune ? 0u : Pmr171Sstv_TxAudio();
     const uint8_t ov = ts.tune ? 0u : Pmr171Olivia_TxAudio();   /* an Olivia send (pmr171_olivia_glue.c), the same */
     const uint8_t wv = ts.tune ? 0u : Pmr171WsprTx_Audio();   /* a WSPR beacon (pmr171_wspr_glue.c), the same */
-    if (!tx_audio && !js && !sv && !ov && !wv) return false;
+    const uint8_t hv = ts.tune ? 0u : Pmr171Hell_TxAudio();   /* a Feld Hell send (pmr171_hell_glue.c), the same */
+    if (!tx_audio && !js && !sv && !ov && !wv && !hv) return false;
     struct fx_tx *const t = tx_buf;
     uint16_t i = 0;
     /* dig-send: silence on USB I/Q (the source changed, the main loop has yet to stop the send): it takes no audio */
-    if (ts.txrx_mode == TRX_MODE_TX && ts.tx_audio_source == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : wv ? wv == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
+    if (ts.txrx_mode == TRX_MODE_TX && ts.tx_audio_source == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : hv ? hv == 2u : wv ? wv == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
         float f[32];
         while (i < n) {
             const uint32_t k = n - i < 32u ? n - i : 32u;
-            const uint32_t got = sv ? Pmr171Sstv_TxFill(f, k) : ov ? Pmr171Olivia_TxFill(f, k) : wv ? Pmr171WsprTx_Fill(f, k) : js ? Pmr171Js8_TxFill(f, k) : fx_tx_fill(t, f, k);
+            const uint32_t got = sv ? Pmr171Sstv_TxFill(f, k) : ov ? Pmr171Olivia_TxFill(f, k) : hv ? Pmr171Hell_TxFill(f, k) : wv ? Pmr171WsprTx_Fill(f, k) : js ? Pmr171Js8_TxFill(f, k) : fx_tx_fill(t, f, k);
             for (uint32_t j = 0; j < got; j++) {
                 const float v = f[j] * FT8_TX_LEVEL;
                 a[i + j].l = a[i + j].r = (__typeof__(a->l))v;
             }
             i += (uint16_t)got;
-            if (got < k) { if (!js && !sv && !ov && !wv) tx_done = 1; break; }
+            if (got < k) { if (!js && !sv && !ov && !hv && !wv) tx_done = 1; break; }
         }
     }
     for (; i < n; i++) a[i].l = a[i].r = 0;
@@ -365,10 +367,10 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
 }
 
 int Pmr171Keyer_Holding(void);   /* pmr171_keyer_glue.c */
-/* another source holds TX or asks for it: CAT, the link's PTT, VOX, tune (its own audio goes out), a voice keyer clip */
+/* another source holds TX or asks for it: CAT, the link's PTT, VOX, tune (its own audio goes out), a voice keyer clip, a Feld Hell send */
 static bool other_holds(void)
 {
-    return CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Vox_Holding() || ts.tune || Pmr171Keyer_Holding();
+    return CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Vox_Holding() || ts.tune || Pmr171Keyer_Holding() || Pmr171Hell_Keyed();
 }
 
 /* TX or a key-up not ours: a panel key or the PTT (either stops a send), or another source */
@@ -388,7 +390,7 @@ void Pmr171Ft8_TxHz(uint16_t *from_hz, uint16_t *to_hz)
 /* a send keyed, from its key-up until its unkey: the PTT handler holds TX on, as for VOX */
 bool Pmr171Ft8_Holding(void)
 {
-    return fx_run_keyed(&RUN) || Pmr171Js8_Keyed() || Pmr171Olivia_Keyed() || Pmr171WsprTx_Keyed();
+    return fx_run_keyed(&RUN) || Pmr171Js8_Keyed() || Pmr171Olivia_Keyed() || Pmr171Hell_Keyed() || Pmr171WsprTx_Keyed();
 }
 
 uint8_t Pmr171Ft8_Others(void) { return (uint8_t)((other_tx() ? 1u : 0u) | (other_holds() ? 2u : 0u)); }

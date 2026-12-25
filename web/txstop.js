@@ -16,7 +16,7 @@
  * still waiting in its queue is taken back by the stop and never sent, one on the wire gets its source's stop. */
 (function (root) {
   'use strict';
-  const NAMES = { ptt: 'PTT', ft8: 'FT8', ft4: 'FT4', js8: 'JS8', cw: 'CW', olivia: 'Olivia', text: 'RTTY or PSK', nbems: 'NBEMS',
+  const NAMES = { ptt: 'PTT', ft8: 'FT8', ft4: 'FT4', js8: 'JS8', cw: 'CW', olivia: 'Olivia', hell: 'Hellschreiber', text: 'RTTY or PSK', nbems: 'NBEMS',
     sstv: 'SSTV', tune: 'the tune', remote: 'keyed elsewhere', beacon: 'the beacon',
     vox: 'VOX', kiss: 'KISS TNC', rts: 'PTT by USB RTS', key: 'the key press' };
   const NO_STOP = new Set(['beacon', 'vox', 'kiss', 'rts', 'key']);   // settings and keys: never on by name, 'remote' stops what they key
@@ -25,7 +25,7 @@
   const QUIET_MS = 1000;   // TX_STATE this soon after the page's own send ended is its tail, not another sender
   // #276 review item 4: these read off once the radio holds all their text, while it still keys it out. An end they
   // report while the radio is keyed (TX_STATE) waits for the radio to unkey, so the button stays their stop.
-  const TAIL = new Set(['olivia', 'text', 'nbems']);
+  const TAIL = new Set(['olivia', 'hell', 'text', 'nbems']);
   const CONFIRM_MS = 3000;   // a stop the source has not confirmed by then is said to be not confirmed
 
   class Hub {

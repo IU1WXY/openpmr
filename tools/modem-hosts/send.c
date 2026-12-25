@@ -3,7 +3,7 @@
  * receiver on the same sideband would hear: 48 kHz, 16 bits, one channel. Built by build.sh from the firmware's sources.
  *   send OUT.wav rtty SHIFT 45|50 1|1.5|2 usb|lsb TEXT     drivers/audio/rtty.c
  *   send OUT.wav psk 31|63|125 TEXT                        drivers/audio/psk.c
- *   send OUT.wav hell TEXT                                 firmware/hell/hell.c (the radio has no send for it yet)
+ *   send OUT.wav hell TEXT                                 firmware/hell/hell.c (the radio's: pmr171_hell_glue.c puts dots round it)
  *   send OUT.wav sstv 0..3 PICTURE.ppm                     firmware/sstv/sstv.c: Martin M1, Scottie S1, Robot 36, PD120
  *   send OUT.wav fdv 1600|700D SPEECH.raw                  drivers/freedv, then the send's 8 to 48 kHz filter (filters/)
  *   send OUT.wav fdvtest 1600|700D SECONDS                 the same with codec2's test frames in place of speech

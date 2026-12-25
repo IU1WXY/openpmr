@@ -281,7 +281,7 @@
     [16809,53259,2,3,"TX IQ ph. 10m+ CW",-128,127,1,1,"","",null,"TX IQ phase balance on 10m up, for CW, and all modes with translation off. -128 is off.",0],
     [16766,53259,2,1,"RTC calibration",-487,488,1,1," ppm","",null,"The clock's correction in ppm. 1 s a day is 11.57 ppm.",0],
     [16699,53259,3,1,"CAT IQ frequency",0,1,1,1,"","",["off","on"],"In digital IQ mode, CAT reports: on, the frequency shown; off, the centre frequency.",0],
-    [17059,53260,1,3,"A-CALL mode",0,2,1,1,"","",["CW","RTTY","PSK31"],"How A-CALL sends: CW, RTTY or PSK31. The radio must be in that mode.",0],
+    [17059,53260,1,3,"A-CALL mode",0,3,1,1,"","",["CW","RTTY","PSK31","Feld Hell"],"How A-CALL sends: CW, RTTY or PSK31. The radio must be in that mode.",0],
     [17060,53260,2,1,"A-CALL count",1,99,1,1,"","",null,"Sends per press of 1-8. The stock stores 1-99.",0],
     [17061,53260,2,1,"A-CALL delay",1,60,1,1,"s","",null,"Seconds in receive between sends.",0],
     [17062,53260,3,1,"Slot 1 on",0,1,1,1,"","",["off","on"],"Slot 1 sends when on (key 1 on the A-CALL screen). Slots 1-4 are on at first.",0],

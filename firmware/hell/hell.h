@@ -11,7 +11,8 @@
  * a sender whose clock is off draws slanted text, and slant_ppm stretches our
  * pixel time to straighten it (-10000 for a sender 1 % fast).
  * Send: text through a built-in font as a column stream, and that stream as
- * audio (a 1 ms ramp on each edge) for the TX path. No key-up here.
+ * audio for the TX path, each edge a raised cosine of 2 ms (fldigi's usual one).
+ * No key-up here.
  * Float32, portable C11, no allocation.
  */
 #ifndef HELL_H

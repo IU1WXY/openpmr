@@ -1956,6 +1956,7 @@ static uint32_t caps2_now(void)
     uint32_t c = OPROTO_CAP2_DIAG | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
 #ifndef PMR171_RX_ONLY
     c |= OPROTO_CAP2_WSPR;                              /* wspr-send-3 */
+    c |= OPROTO_CAP2_HELL;                              /* hell-send */
     if (Pmr171Tuner_Present()) c |= OPROTO_CAP2_TUNE;   /* ctl-tune */
 #endif
     if (Pmr171EepromCal_WattsHere()) c |= OPROTO_CAP2_WATTS;   /* watts-app */

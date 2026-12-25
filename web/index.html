@@ -750,6 +750,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 #txt[data-mode=rtty] #kbd, #txt[data-mode=psk] #kbd, #txt[data-mode=olivia] #olivia, #txt[data-mode=contestia] #olivia,
 #txt[data-mode=nbems] #nbems, #txt[data-mode=navtex] #dec, #txt[data-mode=dsc] #dec, #txt[data-mode=hell] #dec, #txt[data-mode=aprs] #dec { display: flex; }
 #txt .txt-pane[hidden] { display: none !important; }
+#txt:not([data-mode=hell]) #hell-tx { display: none; }
 #txt[data-mode=rtty] #kbd-psk, #txt[data-mode=psk] #kbd-rtty { display: none; }
 #txt .txt-pane p, #txt .txt-pane form, #txt .txt-pane fieldset { margin: 0; }
 #kbd-rtty, #kbd-psk, #olivia-rx, #txt #dec-list { flex: 1 1 0; min-height: 4rem; max-height: none; overflow-y: auto; margin: 0;
@@ -1359,6 +1360,15 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   </div>
   <p id="dec-why" role="status" aria-live="polite"></p>
   <div class="dec-list" id="dec-list"></div>
+  <div id="hell-tx">
+  <form id="hell-form" class="cw-send">
+    <input id="hell-text" autocomplete="off" spellcheck="false" maxlength="255" placeholder="Type, then Send" aria-label="Text to send in Hell" disabled>
+    <button id="hell-send" class="main" type="submit" disabled>Send</button>
+  </form>
+  <p id="hell-air" class="hint" aria-live="polite"></p>
+  <p>Sent: <span id="hell-out" class="mono"></span><span id="hell-pending" class="hint"></span></p>
+  <p id="hell-why" class="hint" role="status" aria-live="polite">Send keys the radio with the text. Letters go out as capitals. Sending needs control.</p>
+  </div>
   <div class="dec-aprs">
   <h3>APRS stations heard</h3>
   <div class="row">

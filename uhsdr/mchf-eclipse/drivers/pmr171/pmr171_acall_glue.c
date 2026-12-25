@@ -9,6 +9,8 @@
 #include "pmr171_ft8_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_cwtext_glue.h"
+#include "pmr171_hell_glue.h"
+#include "pmr171_dec_glue.h"
 #include "oproto.h"
 #include "txrefuse.h"
 #include "uikeys.h"
@@ -30,7 +32,7 @@ static char f_call[17], f_grid[9];
 static uint16_t serial = 1;              /* {NR}: RAM only, from 1 at each start */
 static const char *note;                 /* shown instead of the run's end text */
 static uint32_t txr_at, trip_at, drawn_ms;
-static uint8_t at_mode, at_dig;
+static uint8_t at_mode, at_dig, at_dec;     /* at_dec: a Hell run's decoder, 0 in the other modes */
 static int at_band;
 static uint8_t last_phase, last_n, last_left;
 #ifndef PMR171_RX_ONLY
@@ -155,6 +157,23 @@ static void stop(enum acl_end why)
     if (acl_stop(&run, why) == ACL_A_STOP && ours) unkey();
 }
 
+/* the radio in the slot's mode, as far as the sender doesn't say it better */
+static int mode_there(void)
+{
+    switch (cfg.mode) {
+    case ACL_RTTY: case ACL_PSK31: return ts.dmod_mode == DEMOD_DIGI;
+#ifndef PMR171_RX_ONLY
+    case ACL_HELL: return Pmr171Hell_ModeOk();
+#endif
+    default: return ts.dmod_mode == DEMOD_CW;
+    }
+}
+static const char *mode_first(void)
+{
+    static const char *const t[ACL_MODES] = { "Set the radio to CW first", "Set the radio to RTTY first", "Set the radio to PSK31 first", "Set the radio to Feld Hell first" };
+    return t[cfg.mode < ACL_MODES ? cfg.mode : ACL_CW];
+}
+
 /* r->text through the TEXT screen's sender, after the TX policy check */
 int32_t Pmr171UiKeys_XitHz(void);   /* pmr171_uikeys_glue.c (dead-keys) */
 static void send(void)
@@ -169,11 +188,16 @@ static void send(void)
         note = txr_text((txr_reason_t)run.reason);
         return;
     }
-    const uint8_t target = (uint8_t)(cfg.mode == ACL_CW ? 1u : cfg.mode == ACL_RTTY ? 2u : 3u);
+    const uint8_t target = (uint8_t)(cfg.mode == ACL_CW ? 1u : cfg.mode == ACL_RTTY ? 2u : cfg.mode == ACL_HELL ? 5u : 3u);
     const int rc = Pmr171CwText_Send(-1, target, OPROTO_TS_NOW, (const uint8_t *)run.text, (uint16_t)strlen(run.text));
+    if (rc == OPE_TX_REFUSED && cfg.mode == ACL_HELL && Pmr171Hell_ModeOk()) {   /* the policy passed above: Crypt is on */
+        (void)acl_sent(&run, (uint8_t)TXR_CRYPT, &fl);
+        note = txr_text(TXR_CRYPT);
+        return;
+    }
     if (rc == OPE_TX_REFUSED) {          /* the radio isn't in the slot's mode */
         (void)acl_stop(&run, ACL_E_MODE);
-        note = cfg.mode == ACL_CW ? "Set the radio to CW first" : cfg.mode == ACL_RTTY ? "Set the radio to RTTY first" : "Set the radio to PSK31 first";
+        note = mode_first();
         return;
     }
     if (rc != 0) {
@@ -253,8 +277,8 @@ int Pmr171Acall_Ui(int code, unsigned row)
     }
     if (code >= 0x10 && code < 0x18) {
         load();
-        if (cfg.mode == ACL_RTTY ? !(ts.dmod_mode == DEMOD_DIGI) : cfg.mode == ACL_PSK31 ? !(ts.dmod_mode == DEMOD_DIGI) : ts.dmod_mode != DEMOD_CW) {
-            note = cfg.mode == ACL_CW ? "Set the radio to CW first" : cfg.mode == ACL_RTTY ? "Set the radio to RTTY first" : "Set the radio to PSK31 first";
+        if (!mode_there()) {
+            note = mode_first();
             return 0;
         }
         uint32_t ms;
@@ -268,6 +292,7 @@ int Pmr171Acall_Ui(int code, unsigned row)
         if (e != ACL_E_NONE) return 0;   /* the state line says why */
         at_mode = ts.dmod_mode;
         at_dig = ts.digital_mode;
+        at_dec = cfg.mode == ACL_HELL ? pmr171_decoder : 0u;
         at_band = band_now();
         send();
         return 0;
@@ -321,7 +346,7 @@ int Pmr171Acall_Poll(int on_screen)
         }
         else if (dropped && !pressed) stop(ACL_E_DROP);
         else if (pressed || (run.phase == ACL_P_WAIT && tx)) stop(ACL_E_PTT);
-        else if (ts.dmod_mode != at_mode || ts.digital_mode != at_dig) stop(ACL_E_MODE);
+        else if (ts.dmod_mode != at_mode || ts.digital_mode != at_dig || (at_dec && pmr171_decoder != at_dec)) stop(ACL_E_MODE);
         else if (band_now() != at_band) stop(ACL_E_BAND);
         else {
 #ifndef PMR171_RX_ONLY

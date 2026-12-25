@@ -215,6 +215,7 @@ int Pmr171Aprs_Holding(void) { return 0; }
 int Pmr171CwBeacon_Running(void) { return 0; }
 int Pmr171CwText_Busy(void) { return 0; }
 _Bool Pmr171Olivia_Keyed(void) { return 0; }
+_Bool Pmr171Hell_Keyed(void) { return 0; }
 int Pmr171Keyer_Holding(void) { return 0; }
 expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
                                        void (*wait_ms)(unsigned ms))

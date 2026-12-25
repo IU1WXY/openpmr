@@ -93,7 +93,7 @@ bool hell_tx_init(struct hell_tx *s, float fs, float centre_hz, float amplitude,
     s->period = fs / (HELL_PIXEL_RATE * rate);
     s->dph = 2.0f * 3.14159265f * centre_hz / fs;
     s->amp = amplitude;
-    s->ramp = 1.0f / (0.001f * fs);
+    s->ramp = 1.0f / (0.002f * fs);
     s->done = true;
     return true;
 }
@@ -131,7 +131,8 @@ size_t hell_tx_render(struct hell_tx *s, float *out, size_t max)
         float target = s->on ? 1.0f : 0.0f;
         if (s->env < target) s->env = fminf(target, s->env + s->ramp);
         else s->env = fmaxf(target, s->env - s->ramp);
-        out[n++] = s->amp * s->env * sinf(s->ph);
+        /* the edge: 3e^2 - 2e^3, within 0.011 of a raised cosine, without a cosine a sample */
+        out[n++] = s->amp * s->env * s->env * (3.0f - 2.0f * s->env) * sinf(s->ph);
         s->ph += s->dph;
         if (s->ph > 6.2831853f) s->ph -= 6.2831853f;
         if (s->ended && s->env <= 0.0f) s->done = true;
