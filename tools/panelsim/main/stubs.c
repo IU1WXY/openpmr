@@ -84,6 +84,7 @@ uint16_t pmr171_nb_tc_ms, pmr171_notch_bw_hz;
 void AudioDriver_AgcWdsp_Set(void) { sim_n_agc++; }
 int sim_n_edges, sim_n_edges_cw;   /* the Custom path's edges designed again, counted for "set", and those for CW */
 void Pmr171Afx_SetEdges(bool cw) { sim_n_edges++; if (cw) sim_n_edges_cw++; }
+uint16_t Pmr171Afx_PathOffset(uint16_t offset) { return offset; }   /* cw-live */
 uint16_t pmr171_rx_edge[PMR171_EDGES] = { PMR171_RX_EDGE_LO_DEF, PMR171_RX_EDGE_HI_DEF, PMR171_CW_EDGE_LO_DEF, PMR171_CW_EDGE_HI_DEF };
 uint8_t pmr171_band_pull;   /* pmr171_afx.c and pmr171_vox_glue.c are not built here */
 volatile int32_t sim_translate_hz;   /* 0, but the startup scene: its checks all pass */

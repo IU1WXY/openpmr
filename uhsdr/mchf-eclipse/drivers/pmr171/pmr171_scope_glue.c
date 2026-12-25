@@ -11,6 +11,7 @@
 #include "ui_lcd_hy28.h"
 #include "ui_spectrum.h"
 #include "radio_management.h"
+#include "pmr171_afx.h"
 #include "audio_driver.h"
 #include "audio_filter.h"
 #include "pmr171_mainview_glue.h"
@@ -102,7 +103,7 @@ static scope_span_t passband(float* left_px, float* width_px)
     const FilterPathDescriptor* path_p = &FilterPathInfo[ts.filter_path];
     const FilterDescriptor* filter_p = &FilterInfo[path_p->id];
     const enum scope_sb sb = RadioManagement_UsesBothSidebands(ts.dmod_mode) ? SCOPE_DSB : RadioManagement_LSBActive(ts.dmod_mode) ? SCOPE_LSB : SCOPE_USB;
-    return scope_filter(&sbox, filter_p->width, path_p->offset, sb, left_px, width_px);
+    return scope_filter(&sbox, filter_p->width, Pmr171Afx_PathOffset(path_p->offset), sb, left_px, width_px);
 }
 
 void Pmr171Scope_Average(float* avg, const float* mag, uint16_t n, float k)

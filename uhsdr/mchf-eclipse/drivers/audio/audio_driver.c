@@ -2475,7 +2475,7 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
 
     // Apply audio  bandpass filter
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)   // pmr171_afx.c is in the CAT list
-    if (ts.filter_path == PMR171_PATH_CUSTOM)   // the passband edges' FIR in place of the pre-filter; any other path as before
+    if (Pmr171Afx_EdgesOn())   // the passband edges' FIR in place of the pre-filter: "Custom", and a CW path that misses the pitch
     {
         Pmr171Afx_RxEdges(a_buffer[0], 0, blockSizeDecim);
 #ifdef USE_TWO_CHANNEL_AUDIO
