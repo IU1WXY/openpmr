@@ -86,7 +86,10 @@ function liveNames(tk) {
   return names;
 }
 
+// bias-offset: a row between #ifdef PMR171_DEV_... and #endif is in a test image alone, never in the table
+const released = s => s.replace(/^#ifdef PMR171_DEV_\w+[^\n]*\n[\s\S]*?^#endif[^\n]*\n/gm, '');
 function generate(src, hdr) {
+  src = released(src); hdr = released(hdr);
   const defs = defines(src, defines(hdr, {})), tk = tokens(src), opts = {};
   for (let i = 0; i < tk.length; i++) {   // static const st_opt_t NAME[] ST_BANK2 = { "..", .. };
     if (tk[i] !== 'st_opt_t' || tk[i + 2] !== '[') continue;
@@ -141,9 +144,7 @@ function generate(src, hdr) {
 }
 // A checkout with CRLF line endings (Windows, core.autocrlf) reads the same as one with LF (#77 round 4).
 const lf = s => s.replace(/\r\n/g, '\n');
-// bias-offset: a row between #ifdef PMR171_DEV_... and #endif is in a test image alone, never in the table
-const released = s => s.replace(/^#ifdef PMR171_DEV_\w+[^\n]*\n[\s\S]*?^#endif[^\n]*\n/gm, '');
-const build = () => generate(released(lf(fs.readFileSync(SRC, 'utf8'))), released(lf(fs.readFileSync(HDR, 'utf8'))));
+const build = () => generate(lf(fs.readFileSync(SRC, 'utf8')), lf(fs.readFileSync(HDR, 'utf8')));
 const upToDate = (text, want) => lf(text) === (want === undefined ? build() : want);
 module.exports = { generate, build, upToDate, OUT };
 if (require.main === module) {
