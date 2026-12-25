@@ -1050,6 +1050,13 @@ static void four_rules(void)
     }
     ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_DIGIQ; CHECK(tx_kind() == PWRTAB_K_SSB);
     ts.tx_audio_source = TX_AUDIO_MIC; ts.dmod_mode = DEMOD_CW;
+    /* 4 m keys by 6 m's drive row, and takes none of its watts: a dial apart from its slot runs on steps, wherever the slot
+     * has a table (20 m's here, as 6 m's has none yet), the user's own points included */
+    static const struct { uint8_t slot; uint32_t hz; uint8_t apart; } four[] = { { 10, 50313000u, 0 }, { 10, 70000000u, 1 }, { 10, 70500000u, 1 }, { 14, 70200000u, 0 }, { 5, 14200000u, 0 } };
+    for (unsigned i = 0; i < sizeof four / sizeof *four; i++) CHECK(wset_in(EEPROMCAL_MODEL_PMR171, four[i].slot, EEPROMCAL_NO_BAND, PWRTAB_K_CW, four[i].hz).apart == four[i].apart);
+    wattset_in_t on20 = wset_in(EEPROMCAL_MODEL_PMR171, Pmr171EepromCal_TxBandIndex(HZ_20, NULL), EEPROMCAL_NO_BAND, PWRTAB_K_CW, HZ_20);
+    CHECK(wattset_on_table(&on20) && !wattset_on_step(&on20));
+    on20.apart = 1; CHECK(!wattset_on_table(&on20) && wattset_on_step(&on20));
     /* only refused stops left: the knob gets the first, so the reason can be shown */
     dial = 28500000u; ts.dmod_mode = DEMOD_FM; CHECK(set_w(150) == NULL && Pmr171EepromCal_PwrNext(-1) == 120u && Pmr171EepromCal_PwrNext(-9) == 120u);
     CHECK(same(Pmr171EepromCal_SetPwrW(120, b, sizeof b), WATTSET_FM10_NOTE) && pmr171_pwr_w == 150u);
@@ -1062,6 +1069,9 @@ static void four_rules(void)
     static const uint16_t uw[5] = { 20, 80, 180, 320, 500 };
     for (unsigned i = 0; i < 5u; i++) pmr171_pwrtab[r][i] = pwrtab_pack((uint8_t)(5u + 5u * i), uw[i]);
     CHECK(set_w(10) == NULL && Pmr171EepromCal_PwrNext(-1) == 0u);
+    wattset_in_t own = wset_in(EEPROMCAL_MODEL_PMR171, SLOT_40, EEPROMCAL_NO_BAND, PWRTAB_K_CW, dial);
+    CHECK(!wattset_on_step(&own));
+    own.apart = 1; CHECK(wattset_on_step(&own));       /* nor the user's own points, on a dial apart from the slot */
     CHECK(RadioManagement_SetPowerStep(1) && Pmr171EepromCal_PwrNext(1) >= 10u && Pmr171EepromCal_PwrNext(-1) == 0u);
     CHECK(RadioManagement_SetPowerStep(8) && Pmr171EepromCal_PwrNext(-9) == 10u);
     CHECK(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, wattset_chan_byte(10), 0, -1, &under) == 0u);

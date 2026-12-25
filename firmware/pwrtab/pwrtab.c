@@ -43,6 +43,7 @@ static const pwrtab_top_t tops[] = {
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 12u, 0u },  { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 13u, 0u },
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 14u, 0u },  { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 15u, 200u },
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 16u, 200u },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, PWRTAB_SLOT_4M, 0u },   /* 4 m: 6 m's slot, not its figure */
 };
 
 uint16_t pwrtab_watts_top_dw(uint8_t model, uint8_t variant, uint8_t band)

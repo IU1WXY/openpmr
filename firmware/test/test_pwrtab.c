@@ -1170,6 +1170,12 @@ static void test_top30(void)
 /* tuner-floor: the watts of the tuner's lowest step, by the slot's points: the drive at that figure reaches the step */
 static void test_floor_dw(void)
 {
+    /* 4 m is no part of 6 m's slot for watts: its own top, 0 until measured, and no row for the user's points */
+    CHECK(pwrtab_watts_slot(10, 50000000u) == 10u && pwrtab_watts_slot(10, 54000000u) == 10u && pwrtab_watts_slot(10, 59999999u) == 10u);
+    CHECK(pwrtab_watts_slot(10, 60000000u) == PWRTAB_SLOT_4M && pwrtab_watts_slot(10, 70250000u) == PWRTAB_SLOT_4M);
+    for (uint8_t s = 0; s < 17u; s++) CHECK(s == 10u || pwrtab_watts_slot(s, 70250000u) == s);
+    CHECK(pwrtab_watts_top_dw(EEPROMCAL_MODEL_PMR171, 2, PWRTAB_SLOT_4M) == 0u && pwrtab_watts_set(EEPROMCAL_MODEL_PMR171, 2, PWRTAB_SLOT_4M, 50) == 0u);
+    CHECK(pwrtab_watts_note(EEPROMCAL_MODEL_PMR171, 2, PWRTAB_SLOT_4M) != NULL && pwrtab_row(pwrtab_model(EEPROMCAL_MODEL_PMR171, 2), PWRTAB_SLOT_4M) < 0);
     const uint16_t pts[PWRTAB_POINTS] = { pwrtab_pack(5, 20), pwrtab_pack(10, 80), pwrtab_pack(15, 180),
                                           pwrtab_pack(20, 320), pwrtab_pack(25, 500), 0xFFFFu };
     const uint16_t none[PWRTAB_POINTS] = { 0 };
