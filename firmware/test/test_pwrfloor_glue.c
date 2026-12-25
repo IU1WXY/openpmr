@@ -20,6 +20,10 @@
 uint8_t chanui_power_from_step(uint8_t s);                          /* below, as chanui.c (watts-app) */
 static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st, int fm);
 #include "cat_dispatch.h"
+/* am-bench: AM's map is made after each change of the factor: counted, with the factor it was made for */
+static int am_maps;
+static float am_pf;
+void Pmr171AmLin_Power(void);
 
 static int failures, checks;
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -1057,6 +1061,8 @@ static void four_rules(void)
 }
 
 int main(int argc, char **argv)
+void Pmr171AmLin_Power(void) { am_maps++; am_pf = (float)ts.tx_power_factor; }
+int main(void)
 {
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
     const int r = pwrtab_row(m, SLOT_40);

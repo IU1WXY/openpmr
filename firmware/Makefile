@@ -30,6 +30,7 @@ PWRT     = pwrtab/pwrtab.c
 WTAB     = wattstab/wattstab.c
 WSET     = wattset/wattset.c
 RXV      = wattset/rxvolts.c
+AMLN     = amlin/amlin.c $(WTAB)
 PTTP     = pttpin/pttpin.c
 TXSW     = txswitch/txswitch.c
 OPR      = oproto/oproto.c
@@ -1895,7 +1896,7 @@ test: run-txpeak
 .PHONY: run-txpeak
 run-txpeak: $(TXPK_T)
 	$(if $(TXPK_T),timeout 300 ./build/test_txpeak,@echo "txpeak: skipped, no $(TXPK_TX)")
-build/test_txpeak: build/audio_bits.h test/test_txpeak.c test/glue_cut.awk $(TXPK_SRC) $(AFX) audiofx/audiofx.h | build
+build/test_txpeak: build/audio_bits.h test/test_txpeak.c test/glue_cut.awk $(TXPK_SRC) $(AFX) audiofx/audiofx.h $(AMLN) amlin/amlin.h | build
 	grep -hE '^#define[[:space:]]+(ALC_|SSB_ALC_GAIN|SSB_GAIN_COMP|AM_|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_)' $(TXPK_D)/audio/audio_driver.h > build/txpk_levels.c
 	(grep -hE '^#define.*NUM_TAPS' $(TXPK_D)/audio/filters/iq_tx_filter.h; grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iq_tx_filter.c) > build/txpk_taps.c
 	awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(TXPK_D)/pmr171/pmr171_afx.c > build/txpk_uhsdrlevel.c
@@ -1903,7 +1904,27 @@ build/test_txpeak: build/audio_bits.h test/test_txpeak.c test/glue_cut.awk $(TXP
 	awk -f test/glue_cut.awk -v re='^static (void TxProcessor_(VoiceCompressor|PrepareVoice)|bool TxProcessor_(SSB|AM))[(]' $(TXPK_TX) > build/txpk_code.c
 	(echo 'if (0) {}'; awk '/^    else if\(is_ssb\(dmod_mode\)\)/ { p = 1 } /^    else if\(dmod_mode == DEMOD_FM\)/ { exit } p { print }' $(TXPK_TX)) > build/txpk_branch.c
 	for f in $(TXPK_CUT); do test $$(wc -l < build/txpk_$$f.c) -gt 1 || { echo "txpeak: nothing cut for $$f"; exit 1; }; done
-	$(CC) $(CFLAGS) -I. -Iaudiofx -DPMR171_CAT -DPMR171_BOARD $(foreach f,$(TXPK_CUT),-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') test/test_txpeak.c $(AFX) -o $@ -lm
+	$(CC) $(CFLAGS) -I. -Iaudiofx -DPMR171_CAT -DPMR171_BOARD $(foreach f,$(TXPK_CUT),-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') -Iamlin -Iwattstab test/test_txpeak.c $(AFX) $(AMLN) -o $@ -lm
+
+# ambench: AM as a bench would read it, each band's readings as the PA; the last over's sound gone at a key-up (am-bench). Its cuts
+# besides test_txpeak's; AMB_GD and AMB_FL are this tree's, so TXPK_D alone points it at another tree's modulator
+AMB_GD  ?= ../uhsdr/mchf-eclipse/drivers/pmr171
+AMB_FL   = $(TXPK_D)/audio/audio_filter.c $(TXPK_D)/audio/filters/iir_2k7_tx_bpf.c
+AMB_T    = $(if $(wildcard $(TXPK_TX)),build/test_ambench)
+AMB_CUT  = iir state code glue mod
+test: run-ambench
+.PHONY: run-ambench
+run-ambench: $(AMB_T)
+	$(if $(AMB_T),timeout 120 ./build/test_ambench ../tools/watts/readings.txt,@echo "ambench: skipped, no $(TXPK_TX)")
+build/test_ambench: build/test_txpeak test/test_ambench.c $(AMB_FL) $(AMB_GD)/pmr171_amlin_glue.c $(AMLN) amlin/amlin.h ../tools/watts/readings.txt | build
+	grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iir_2k7_tx_bpf.c > build/amb_iir.c
+	(echo '#define IQ_TX_NUM_TAPS_MAX 201'; grep -E '^#define FIR_TX_HILBERT_STATE_SIZE|^static float +__MCHF_SPECIALMEM +Fir_Tx_Hilbert_State_' $(TXPK_D)/audio/audio_filter.c; awk -f test/glue_cut.awk -v re='^void AudioFilter_ClearTxHilbertFIR[(]' $(TXPK_D)/audio/audio_filter.c) > build/amb_state.c
+	awk -f test/glue_cut.awk -v re='^static (void TxProcessor_VoiceCompressor|bool TxProcessor_AM)[(]' $(TXPK_TX) > build/amb_code.c
+	awk -f test/glue_cut.awk -v re='^static (amlin_map_t|volatile uint8_t|amlin_t) ' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_glue.c
+	awk -f test/glue_cut.awk -v re='^void Pmr171AmLin_' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_mod.c
+	awk -f test/glue_cut.awk -v re='^void TxProcessor_PrepareRun[(]' $(TXPK_TX) >> build/amb_mod.c
+	for f in $(AMB_CUT); do test $$(wc -l < build/amb_$$f.c) -gt 1 || { echo "ambench: nothing cut for $$f"; exit 1; }; done
+	$(CC) $(CFLAGS) -Iamlin -Iwattstab $(foreach f,levels taps uhsdrlevel comp,-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') $(foreach f,$(AMB_CUT),-DAMB_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/amb_$(f).c)"') test/test_ambench.c $(AMLN) -o $@ -lm
 
 # fmdev: FM's deviation on TX, own packet at the code's level and voice as it was (packet-dev); its own lines
 FMDV_D  ?= ../uhsdr/mchf-eclipse/drivers

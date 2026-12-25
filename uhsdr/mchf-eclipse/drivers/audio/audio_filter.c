@@ -1159,6 +1159,12 @@ arm_fir_instance_f32    Fir_Tx_Hilbert_Q;
 static float   __MCHF_SPECIALMEM         Fir_Tx_Hilbert_State_I[FIR_TX_HILBERT_STATE_SIZE];
 static float   __MCHF_SPECIALMEM         Fir_Tx_Hilbert_State_Q[FIR_TX_HILBERT_STATE_SIZE];
 
+void AudioFilter_ClearTxHilbertFIR(void)
+{
+    memset(Fir_Tx_Hilbert_State_I, 0, sizeof Fir_Tx_Hilbert_State_I);
+    memset(Fir_Tx_Hilbert_State_Q, 0, sizeof Fir_Tx_Hilbert_State_Q);
+}
+
 // TX FIR filter for use with FreeDV
 arm_fir_instance_f32    Fir_TxFreeDV_Interpolate_I;
 arm_fir_instance_f32    Fir_TxFreeDV_Interpolate_Q;
