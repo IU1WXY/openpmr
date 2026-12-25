@@ -425,7 +425,7 @@ static void test_watts(void)
     }
 }
 
-/* the carrier's 5 ms rise holds the drive too, on the plain map as well (it gives 0.7 of the drive for no volts) */
+/* the carrier's 5 ms rise holds the drive too, on the plain map as well (it gives 0.34 of the drive for no volts) */
 static void test_rise(void)
 {
     static amlin_t a;
@@ -444,7 +444,41 @@ static void test_rise(void)
             last = out[i];
         }
     }
-    CHECK(first < 0.001f && last > 0.8f, "the plain map's rise: %.3f to %.3f", (double)first, (double)last);
+    CHECK(first < 0.001f && fabsf(last - 0.499f) < 0.001f, "the plain map's rise: %.3f to %.3f", (double)first, (double)last);
+}
+
+/* where there is no table (another board, and 6 m, 2 m and 70 cm on the one that has it), at every step: with no audio
+ * the drive is never over half the step's, from the key-up on, and with the loudest never over the step's */
+static void test_no_table(void)
+{
+    static const struct { uint8_t variant, band; } at[] = { { 1u, 5 }, { 1u, 0 }, { 2u, 10 }, { 2u, 11 }, { 2u, 12 } };
+    amlin_map_t plain;
+    amlin_map_plain(&plain);
+    for (unsigned c = 0; c < sizeof at / sizeof at[0]; c++) {
+        pmr171_board.a = at[c].variant;
+        for (int s = 1; s <= 30; s++) {
+            double idle = 0, top = 0, low = 1;
+            set_drive(at[c].band, 12.0, s);
+            CHECK(memcmp(&am_map[am_live], &plain, sizeof plain) == 0, "variant %d, band %d, step %d: the plain map", at[c].variant, at[c].band, s);
+            if (s % 5) continue;
+            over(NULL, 4800, 0);
+            for (int k = 0; k < 4800; k++) idle = fmax(idle, env[k]);
+            CHECK(idle <= .5 && idle > .49, "variant %d, band %d, step %d: with no audio %.4f of the step's drive", at[c].variant, at[c].band, s, idle);
+            over(tone, 19200, 1);
+            for (int k = 0; k < 19200; k++) { top = fmax(top, env[k]); if (k > 9600) low = fmin(low, env[k]); }
+            CHECK(top <= 1 && top > .6 && low < .4, "variant %d, band %d, step %d: with the loudest %.3f to %.3f of the step's drive", at[c].variant, at[c].band, s, low, top);
+        }
+    }
+    /* on the PA with readings: from step 20 up the tone is not cut off, and doesn't spread */
+    pmr171_board.a = 1u;
+    for (int b = 0; b < 10; b++)
+        for (int s = 20; b != 2 && s <= 25; s += 5) {
+            set_drive(b, 12.0, s);
+            over(tone, 19200, .7079);
+            const struct meas m = measure(env + 14400, &pas[0][b], s, 1);
+            CHECK(m.cut == 0 && m.d3 < -35 && m.mod < .9, "no table, %d m step %d: cut %.0f %%, %.1f dBc past 3 kHz, %.0f %%", metres[b], s, m.cut, m.d3, 100 * m.mod);
+        }
+    pmr171_board.a = 2u;
 }
 
 int main(int argc, char **argv)
@@ -487,6 +521,7 @@ int main(int argc, char **argv)
     test_keyup();
     test_limit();
     test_glue();
+    test_no_table();
     printf("ambench: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
