@@ -49,7 +49,15 @@ Each run in a scratch copy of a6b578310, and each caught by a test that ran and 
 - Olivia, FT4 and the faster JS8 speeds pass through every level for moments at each symbol.
 - `drivewin.h` says step 10 on 17 m was read in seven key-ups. The review counts at least eight.
 
+## Read since (@aramder, #432, 25 Dec 2026, range 1, CW, 19 key-ups, no trip)
+- 12 m, 24.940 MHz, step 8 at 12.0 V: at the capture's floor three times, under -73.5 dBc on 0.33 W. The lower edge is clean. Step 10: under about -78.
+- 12 m, step 9: -50.9 dBc at 12.8 V, -56.6 at 13.2 V (-36.2 at 12.0 V before).
+- 15 m, step 5: about -26.5 dBc at 0.56 mW on 21.200 MHz, -28.4 on 21.350. So 15 m gets no row: step 5 is no better place than step 6.
+- The radio's supply figure, keyed at 1.7 to 1.9 A, against the supply's terminals: 0.02 V low at 12.0 V, 0.09 V low at 13.8 V, leads included. A meter at the radio's own socket is still owed.
+
 ## For the bench (@aramder, a dummy load, each part with their own yes)
+Rows 1 and 4 are done but for 12.4 and 13.6 V, and row 5 in part (above).
+
 At 12.0 V, CW, 3 s, the peak and the whole hump at half the frequency:
 1. 12 m, 24.940 MHz: step 8 three times (the edge, never read by itself) and step 10 three times.
 2. 12 m: drives 0.084 and 0.094 of full, once each.
