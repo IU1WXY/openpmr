@@ -88,8 +88,9 @@ A beacon sends your call sign, grid and power in one transmission of 1 min 51 s,
 
 | Row | What it does |
 |---|---|
-| Send | Off, or one slot in 2, 3, 5 or 10. The slot is picked at random in each group, so you don't fall in step with another station. The radio receives in the others. Off again each time the radio is turned on. |
-| Power | The figure in the message, in dBm. It comes from the power set, which stands beside it: "37 dBm, 5W". Where the watts are only "about", or the power is a step, "by the meter" is what the meter read during the last beacon at this setting and band. If it says "not known", pick the figure yourself, or set the power in watts. This row doesn't change the power sent. |
+| Send | Off, or one slot in 2, 3, 5 or 10. The slot is picked at random in each group, so you don't fall in step with another station. At least one slot stays free after every beacon, and the radio receives in the free ones. A new choice starts when you press MENU or leave the row; off is at once. Off again each time the radio is turned on. |
+| For | How long it goes on: 1, 2, 4, 8 or 24 hours, 2 to start with. Then Send goes off and the status line says so. While it runs, the row shows the time left. |
+| Power | The beacon's own power: 0.2, 0.5, 1, 2 or 5 W, 1 W to start with. The beacon goes out at this power whatever power the radio is set to, and your own setting is back when it ends. The dBm beside it goes in the message. Where the band or a protection holds the power lower, the row shows both: "5 W, 3.2 here: 35 dBm". With no power figures for the band the beacon is refused. |
 | Tone | Where in the 200 Hz window the beacon goes: "a free one", clear of what the receiver last heard, or your own from 1410 to 1590 Hz. |
 | Send next | MENU here sends one beacon in the next slot. |
 
@@ -98,7 +99,10 @@ The up and down arrows pick the row; the left and right arrows or the knob chang
 - Your call sign and grid, from Settings, FT8 station.
 - The clock. GPS or the app must have set it in the last 12 hours. A time set by hand isn't close enough.
 - The dial. It has to be on a WSPR frequency, for example 14.0956 MHz on USB. There is no WSPR window on 60 m or 70 cm in the radio's list.
+- One clock. With GPS on, the app's time has to be within 1 second of it.
+- A call sign that fits one WSPR message. One with a stroke, like K1ABC/P, needs two and is refused.
+- The last beacon's power. If the radio's meter read 25 % or more over the Power row, the next one doesn't start until you change the row.
 
-PTT, any key or a turn of the knob ends a beacon at once and turns Send off. So does a protection trip, a refused transmission, or another program keying the radio. The status line keeps the reason until you press a key. While Send waits for its slot you can still scroll the list; a PTT press then transmits at once, as it does with no beacon on, and turns Send off.
+PTT, any key or a turn of the knob ends a beacon at once and turns Send off. So does a protection trip, a refused transmission, TX lock, another program keying the radio, or a program's PTT off or stop. Leaving the WSPR page for 10 seconds turns Send off too. Unplugging USB doesn't. The status line keeps the reason until you press a key. While Send waits for its slot you can still scroll the list; a PTT press then transmits at once, as it does with no beacon on, and turns Send off.
 
-The power is the one you set, for 1 min 51 s without a break. Start low.
+A beacon is 1 min 51 s of steady carrier. If the TX protection would cut its power part-way, because the radio has sent a lot in the last 5 minutes, it waits for a later slot.
