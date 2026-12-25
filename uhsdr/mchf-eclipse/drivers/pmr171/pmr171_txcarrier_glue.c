@@ -81,7 +81,9 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     if (txc_fm_hi(in) && !in->tune)
     {
         const uint8_t plan = Pmr171EepromCal_Plan();
-        txc_fill_lvl = Pmr171EepromCal_FmPaLevel(Pmr171EepromCal_BandIndex(hz));
+        /* band-4m: from 60 MHz the drive's own index, which has 4 m on ITU 1; the same as BandIndex elsewhere */
+        txc_fill_lvl = Pmr171EepromCal_FmPaLevel(hz >= 60000000u ? Pmr171EepromCal_TxBandIndex(hz, NULL)
+                                                                 : Pmr171EepromCal_BandIndex(hz));
         txc_fill_b = v.b;
         txc_fill_itu = plan == EEPROMCAL_PLAN_ITU1 || plan == EEPROMCAL_PLAN_ITU2 || plan == EEPROMCAL_PLAN_ITU3;
         in->pa36_fm_hi = txc_fm_pa36(txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu);

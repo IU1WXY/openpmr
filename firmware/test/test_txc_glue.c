@@ -28,6 +28,7 @@ static uint8_t plan_v = EEPROMCAL_PLAN_ALL, pwr_step = 5;
 static int fm_lvl[256];
 uint8_t Pmr171EepromCal_Plan(void) { return plan_v; }
 uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { return (uint8_t)(20u + hz / 100000000u); }
+uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *other) { (void)other; return Pmr171EepromCal_BandIndex(hz); }   /* band-4m */
 int Pmr171EepromCal_FmPaLevel(uint8_t band) { return fm_lvl[band]; }
 uint8_t RadioManagement_PowerStepSet(void) { return pwr_step; }
 uint8_t RadioManagement_PowerStepUse(uint8_t set) { return set; }   /* tuner-floor: no floor here */

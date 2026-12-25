@@ -105,6 +105,8 @@ static void limits(void)
     const rfp_tune_limits_t l = Pmr171Tune_Limits();
     st.lo = l.lo_hz;
     st.hi = l.hi_hz;
+    const txp_plan_t* p = &txp_plans[pmr171_region < TXP_REGION_COUNT ? pmr171_region : TXP_REGION_NONE];
+    st.band_4m = txp_span_in(p->ranges, p->count, UK_4M_LO_HZ, UK_4M_LO_HZ + 1u);   /* band-4m: only where the region has it */
 }
 
 static void init_once(void)
