@@ -255,9 +255,14 @@ int wattset_stray(uint32_t hz, uint16_t dw)
     return hz >= 18068000u && hz <= 18168000u && dw >= 5u && dw <= 30u;
 }
 
+wattset_show_t wattset_show_at(wattset_show_t kind, int measured)
+{
+    return measured ? kind : kind == WATTSET_SHOW_SET ? WATTSET_SHOW_SET_NEAR : kind == WATTSET_SHOW_MOST ? WATTSET_SHOW_MOST_NEAR : kind;
+}
+
 uint16_t wattset_shown(wattset_show_t kind, uint16_t dw)
 {
-    return kind == WATTSET_SHOW_SET || kind == WATTSET_SHOW_NOTX || dw < 20u ? dw : (uint16_t)((dw + 5u) / 10u * 10u);
+    return kind == WATTSET_SHOW_SET || kind == WATTSET_SHOW_SET_NEAR || kind == WATTSET_SHOW_NOTX || dw < 20u ? dw : (uint16_t)((dw + 5u) / 10u * 10u);
 }
 
 static const char *watts_txt(uint16_t dw, char *t, unsigned n)
@@ -270,9 +275,11 @@ static const char *watts_txt(uint16_t dw, char *t, unsigned n)
 const char *wattset_text(wattset_show_t kind, uint16_t dw, uint16_t asked, char *out, unsigned n)
 {
     char a[8], b[8];
+    const char *about = kind == WATTSET_SHOW_ABOUT ? "~" : kind == WATTSET_SHOW_SET_NEAR || kind == WATTSET_SHOW_MOST_NEAR ? "about " : "";
+    const char *after = kind == WATTSET_SHOW_MOST || kind == WATTSET_SHOW_MOST_NEAR ? " MAX" : kind == WATTSET_SHOW_NOTX ? ", no TX" : "";
     watts_txt(wattset_shown(kind, dw), a, sizeof a);
-    if (asked != 0u) snprintf(out, n, "%s%sW (%s)", kind == WATTSET_SHOW_ABOUT ? "~" : "", a, watts_txt(asked, b, sizeof b));
-    else snprintf(out, n, "%s%sW%s", kind == WATTSET_SHOW_ABOUT ? "~" : "", a, kind == WATTSET_SHOW_MOST ? " MAX" : kind == WATTSET_SHOW_NOTX ? ", no TX" : "");
+    if (asked != 0u) snprintf(out, n, "%s%sW (%s)", about, a, watts_txt(asked, b, sizeof b));
+    else snprintf(out, n, "%s%sW%s", about, a, after);
     return out;
 }
 

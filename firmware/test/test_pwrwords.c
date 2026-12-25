@@ -63,8 +63,20 @@ int Pmr171UiKeys_PowerKey(void);
 #include WORDS_FN
 
 /* the main screen's power item, the glue's own lines */
-static char strip[32];
-#define strip_add(it, text, colour) do { (void)(it); (void)(colour); snprintf(strip, sizeof strip, "%s", (text)); } while (0)
+static char strip[32], line[64];            /* the power; every item from the AGC word on that has room, "|" between */
+static struct { uint16_t at; } it;
+static uint16_t strip_end;
+static const char *agc_word, *nr_word;
+static uint16_t Pmr171Font_Width(const char *s, uint8_t f) { (void)f; return (uint16_t)(8u * strlen(s)); }   /* the strip's 8 px a letter */
+#define MV_F_TOPS 0
+static void strip_add(void *i, const char *text, uint16_t colour)       /* the glue's rule: 7 px after each, dropped past the end */
+{
+    (void)i; (void)colour;
+    const uint16_t w = Pmr171Font_Width(text, 0);
+    if (text[0] == 0 || it.at + w > strip_end) return;
+    it.at = (uint16_t)(it.at + w + 7u);
+    snprintf(line + strlen(line), sizeof line - strlen(line), "%s%s", line[0] ? "|" : "", text);
+}
 #define C(x) 0
 #define mv_fmt_pa(h, w, o) mv_fmt_pstep(h, 0, 0, o)
 static struct { int power_level, power; } tsp;
@@ -72,9 +84,20 @@ static struct { int power_level, power; } tsp;
 #define PA_LEVEL_FULL 0
 static const char *main_words(void)
 {
-    int it = 0;
+    static struct { uint8_t mode; } agc_wdsp_conf;
+    const char *agc[6] = { agc_word };
+    const bool nr = nr_word != NULL, nb = false;
+    line[0] = 0;
 #include STRIP_FN
+    snprintf(strip, sizeof strip, "%s", pwt);
     return strip;
+}
+/* the line from x on, with that much room */
+static const char *top_line(uint16_t room, const char *a, const char *n)
+{
+    it.at = 0; strip_end = room; agc_word = a; nr_word = n;
+    (void)main_words();
+    return line;
 }
 #undef ts
 
@@ -100,10 +123,15 @@ int main(void)
         { "watts set, no table", 50, 0, 0, "not measured", WATTSET_SHOW_STEP, 0, 0, 14, 0, 14, "STEP 14, NOT MEASURED", "Power", "step 14, not measured", "5W" },
         { "watts set, the user's table blank there", 50, 0, 1, NULL, WATTSET_SHOW_STEP, 0, 0, 14, 0, 14, "STEP 14, NOT MEASURED", "Power", "step 14, not measured", "5W" },
         { "calibration not read", 0, 0, 0, "calibration not read", WATTSET_SHOW_STEP, 0, 0, 0, 0, 5, "PA L 5", "Power", "step 5, calibration not read", "" },
+        { "watts, not in a measured band", 50, 0, 1, NULL, WATTSET_SHOW_SET_NEAR, 50, 0, 0, 0, 14, "PA about 5W", "Power", "about 5W", "about 5W" },
+        { "the band's most, not in one", 200, 0, 1, NULL, WATTSET_SHOW_MOST_NEAR, 150, 0, 0, 0, 25, "PA about 15W MAX", "Power", "about 15W MAX", "about 15W MAX (20)" },
+        { "held, not in one", 100, 0, 1, NULL, WATTSET_SHOW_SET_NEAR, 15, 100, 0, 0, 18, "PA about 1.5W (10)", "Power", "about 1.5W (10)", "about 1.5W (10)" },
         { "Power set by: Steps", 0, 1, 0, NULL, WATTSET_SHOW_STEP, 0, 0, 0, 0, 5, "PA L 5", "Power step", "5", "" },
         { "Steps, watts set before", 50, 1, 0, NULL, WATTSET_SHOW_SET, 50, 0, 0, 0, 14, "PA 5W", "Power", "5W", "5W" },
     };
+    strip_end = 999; agc_word = "AGC-S";
     for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) {
+        it.at = 0;
         pmr171_pwr_w = want[i].w; pmr171_pwr_by = want[i].by;
         now.by_watts = want[i].by_w; now.no = want[i].no; now.show = want[i].show; now.dw = want[i].dw; now.asked = want[i].asked;
         now.unm = want[i].unm; now.bad = want[i].bad; now.step = want[i].step;
@@ -114,6 +142,22 @@ int main(void)
         if (want[i].w != 0u)                                        /* another figure being turned to: just it */
             CHECK(strcmp(row(ST_R_PWR_W, 65), "6.5W") == 0);
     }
+
+    /* watts-about: the main screen's top line. All of it fits, or the AGC word gives its place to the power; it stays when
+     * the power has no room without it either; "about" is "~" before that */
+    memset(&now, 0, sizeof now);
+    pmr171_pwr_w = 50; pmr171_pwr_by = 0; now.by_watts = 1; now.show = WATTSET_SHOW_SET; now.dw = 50;
+    CHECK(strcmp(top_line(87, "AGC-S", NULL), "AGC-S|PA 5W") == 0);
+    CHECK(strcmp(top_line(86, "AGC-S", NULL), "PA 5W") == 0 && strcmp(top_line(40, "AGC-S", NULL), "PA 5W") == 0);
+    CHECK(strcmp(top_line(39, "AGC-S", NULL), "") == 0 && strcmp(top_line(39, "AGC", NULL), "AGC") == 0);
+    CHECK(strcmp(top_line(110, "AGC-S", "NR"), "AGC-S|NR|PA 5W") == 0 && strcmp(top_line(109, "AGC-S", "NR"), "NR|PA 5W") == 0);
+    CHECK(strcmp(top_line(62, "AGC-S", "NR"), "AGC-S|NR") != 0 && strcmp(top_line(62, "AGC-S", "NR"), "AGC-S") == 0);
+    now.show = WATTSET_SHOW_SET_NEAR;
+    CHECK(strcmp(top_line(135, "AGC-S", NULL), "AGC-S|PA about 5W") == 0 && strcmp(top_line(88, "AGC-S", NULL), "PA about 5W") == 0);
+    CHECK(strcmp(top_line(87, "AGC-S", NULL), "PA ~5W") == 0 && strcmp(top_line(95, "AGC-S", NULL), "PA about 5W") == 0);
+    now.show = WATTSET_SHOW_STEP; now.no = "not measured"; pmr171_pwr_w = 0; now.step = 5;      /* a step's words too */
+    CHECK(strcmp(top_line(60, "AGC-S", NULL), "PA L 5") == 0);
+    strip_end = 999; it.at = 0;
 
     /* Tune power: about what its step gives, the step and why where there is none, the number alone in steps */
     memset(&now, 0, sizeof now);

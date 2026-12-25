@@ -8,6 +8,8 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include "txpolicy.h"
+#include "wattstab.h"
 #include "eepromcal.h"
 #include "pwrtab.h"
 #include "rfp_board.h"
@@ -78,6 +80,10 @@ uint8_t RadioManagement_PowerStep(void);
 static struct { uint32_t tune_new; } df;
 static uint32_t dial = HZ_40;
 static uint32_t RadioManagement_GetTXDialFrequency(void) { return dial; }
+static int32_t xit;                                     /* watts-about: R/X's XIT, 0 off (pmr171_uikeys_glue.c) */
+static int32_t Pmr171UiKeys_XitHz(void) { return xit; }
+int Pmr171EepromCal_WattsRead(uint32_t hz);
+int Pmr171EepromCal_PwrRead(void);
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return &band_any; }
 static int restores;
 #ifdef PROT_FNS   /* test_pwrcap_glue.c: the TX protection's own hold, not stand-ins */
@@ -885,6 +891,103 @@ static void screens(void)
     CHECK(Pmr171EepromCal_SetPwrW(50, b, sizeof b) == NULL);
 }
 
+/* watts-about: radio_management.c's own TX dial, split and all */
+enum { VFO_A, VFO_B };
+static bool split_on, on_b;
+static struct { struct { uint32_t dial_value; } band[1]; } vfo[2];
+static bool is_splitmode(void) { return split_on; }
+static bool is_vfo_b(void) { return on_b; }
+#include TXDIAL
+
+/* "5W" inside a measured band, "about 5W" outside: the words alone, never the drive or the figure kept */
+static void measured_bands(void)
+{
+    static const struct { uint32_t lo, hi; } e[] = {
+        { 1800000u, 2000000u }, { 3500000u, 4000000u }, { 5330500u, 5406500u }, { 7000000u, 7300000u }, { 10100000u, 10150000u },
+        { 14000000u, 14350000u }, { 18068000u, 18168000u }, { 21000000u, 21450000u }, { 24890000u, 24990000u }, { 28000000u, 29700000u } };
+    char t[20], c[20];
+    uint16_t dw, asked;
+    uint8_t most, under;
+    pmr171_pwr_by = 0; cap_now = 0; pmr171_watt_w = 20; volts = 0; xit = 0; ts.dmod_mode = DEMOD_USB; ts.txrx_mode = TRX_MODE_RX;
+    pmr171_board.a = 2;
+    for (uint8_t range = 0; range < 2u; range++)
+        for (unsigned i = 0; i < sizeof e / sizeof e[0]; i++)
+            for (unsigned k = 0; k < 4u; k++)
+            {
+                const int in = k == 1u || k == 2u;
+                pmr171_txcal.range = range;
+                dial = k == 0u ? e[i].lo - 1u : k == 1u ? e[i].lo : k == 2u ? e[i].hi : e[i].hi + 1u;
+                CHECK(set_w(50) == NULL && Pmr171EepromCal_WattsRead(dial) == in && Pmr171EepromCal_PwrRead() == in);
+                if (Pmr171EepromCal_NoWatts(dial) != NULL) { CHECK(k == 0u && i == 9u); continue; }   /* 27.9 MHz: a slot with no table */
+                CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), in ? "5W" : "about 5W"));
+                const uint8_t byte = Pmr171EepromCal_ChanWatts(&under);
+                CHECK(same(Pmr171EepromCal_ChanText(dial, PWRTAB_K_SSB, byte, 0, c, sizeof c), t));
+                CHECK(pmr171_pwr_w == 50u && Pmr171EepromCal_KeyedDw(dial, &most) == 50u && !most);   /* CAT's figure */
+                cap_now = 3;                                       /* held by a protection */
+                CHECK(Pmr171EepromCal_PwrShow(dial, &dw, &asked) == (in ? WATTSET_SHOW_SET : WATTSET_SHOW_SET_NEAR) && asked == 50u);
+                cap_now = 0;
+                CHECK(RadioManagement_SetPowerStep(10) && Pmr171EepromCal_PwrText(t, sizeof t) != NULL && t[0] == '~');   /* a step says about already */
+            }
+    /* the drive: a just-outside dial on the band's own row drives as just inside it, the words apart */
+    pmr171_txcal.range = 1;
+    dial = 14350000u; CHECK(set_w(50) == NULL); const float in20 = key_up();
+    dial = 14350001u; const float out20 = key_up();
+    CHECK(in20 > 0.0f && out20 > 0.0f && out20 <= in20);
+    /* the band's most */
+    dial = 14350001u; CHECK(set_w(200) == NULL && Pmr171EepromCal_PwrShow(dial, &dw, &asked) == WATTSET_SHOW_MOST_NEAR);
+    CHECK(Pmr171EepromCal_PwrText(t, sizeof t) != NULL && !strncmp(t, "about ", 6) && strstr(t, "W MAX") != NULL);
+    CHECK(set_w(50) == NULL);
+    /* XIT over an edge, each way; keyed, the dial has it already */
+    dial = 14349000u; xit = 1000; CHECK(Pmr171EepromCal_PwrRead() == 1);
+    xit = 1010; CHECK(Pmr171EepromCal_PwrRead() == 0 && same(Pmr171EepromCal_PwrText(t, sizeof t), "about 5W"));
+    dial = 14350010u; ts.txrx_mode = TRX_MODE_TX; CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "about 5W"));
+    xit = -1010; dial = 14350000u; CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "5W"));
+    dial = 14000000u; CHECK(Pmr171EepromCal_PwrRead() == 1); ts.txrx_mode = TRX_MODE_RX; CHECK(Pmr171EepromCal_PwrRead() == 0);
+    dial = 14351000u; CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "5W"));
+    xit = 0; CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "about 5W"));
+    /* split: the other VFO's dial, on either side */
+    split_on = true; df.tune_new = vfo[VFO_A].band[0].dial_value = 14200000u; vfo[VFO_B].band[0].dial_value = 14351000u;
+    dial = split_dial(); CHECK(dial == 14351000u && same(Pmr171EepromCal_PwrText(t, sizeof t), "about 5W"));
+    on_b = true; df.tune_new = 14351000u; dial = split_dial(); CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "5W"));
+    split_on = false; dial = split_dial(); CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "about 5W"));
+    on_b = false;
+    /* another board's variant has no measured band */
+    dial = HZ_20; pmr171_board.a = 9; CHECK(Pmr171EepromCal_WattsRead(dial) == 0); pmr171_board.a = 2;
+    CHECK(Pmr171EepromCal_WattsRead(dial) == 1);
+}
+
+/* watts-screen's four rules that no test held */
+static void four_rules(void)
+{
+    char t[20], b[48];
+    uint8_t most, under;
+    pmr171_txcal.range = 0; ts.dmod_mode = DEMOD_CW; cap_now = 0; pmr171_watt_w = 20;
+    /* the figure set, then Watt protection turned down: what the screens show is what a key-up is asked for */
+    dial = HZ_20; CHECK(set_w(100) == NULL && Pmr171EepromCal_KeyedDw(dial, &most) == 100u);
+    pmr171_watt_w = 5; CHECK(Pmr171EepromCal_KeyedDw(dial, &most) == 50u && !most && same(Pmr171EepromCal_PwrText(t, sizeof t), "5W"));
+    const float at5 = key_up();
+    pmr171_watt_w = 20; CHECK(set_w(50) == NULL && at5 == key_up());
+    /* only refused stops left: the knob gets the first, so the reason can be shown */
+    dial = 28500000u; ts.dmod_mode = DEMOD_FM; CHECK(set_w(150) == NULL && Pmr171EepromCal_PwrNext(-1) == 120u && Pmr171EepromCal_PwrNext(-9) == 120u);
+    CHECK(same(Pmr171EepromCal_SetPwrW(120, b, sizeof b), WATTSET_FM10_NOTE) && pmr171_pwr_w == 150u);
+    ts.dmod_mode = DEMOD_CW;
+    /* the user's own table: nothing under 1 W, on the knob from watts or a low step, and in a channel's editor */
+    dial = 7165000u;
+    const int r = pwrtab_row(pwrtab_model(EEPROMCAL_MODEL_PMR171, 2), SLOT_40);
+    uint16_t keep[PWRTAB_POINTS];
+    memcpy(keep, pmr171_pwrtab[r], sizeof keep);
+    static const uint16_t uw[5] = { 20, 80, 180, 320, 500 };
+    for (unsigned i = 0; i < 5u; i++) pmr171_pwrtab[r][i] = pwrtab_pack((uint8_t)(5u + 5u * i), uw[i]);
+    CHECK(set_w(10) == NULL && Pmr171EepromCal_PwrNext(-1) == 0u);
+    CHECK(RadioManagement_SetPowerStep(1) && Pmr171EepromCal_PwrNext(1) >= 10u && Pmr171EepromCal_PwrNext(-1) == 0u);
+    CHECK(RadioManagement_SetPowerStep(8) && Pmr171EepromCal_PwrNext(-9) == 10u);
+    CHECK(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, wattset_chan_byte(10), 0, -1, &under) == 0u);
+    CHECK(wattset_chan_dw(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, 0, 0, 1, &under)) == 10u);
+    memcpy(pmr171_pwrtab[r], keep, sizeof keep);
+    CHECK(set_w(10) == NULL && Pmr171EepromCal_PwrNext(-1) == 7u);     /* the built-in table goes on down */
+    CHECK(wattset_chan_dw(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, wattset_chan_byte(10), 0, -1, &under)) == 7u);
+}
+
 int main(int argc, char **argv)
 {
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
@@ -931,6 +1034,8 @@ int main(int argc, char **argv)
     CHECK(!to || fclose(to) == 0);
     percent();
     screens();
+    measured_bands();
+    four_rules();
     printf("pwrfloor glue: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

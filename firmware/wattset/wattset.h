@@ -87,8 +87,12 @@ int wattset_stray(uint32_t hz, uint16_t dw);
 
 /* A power's words on every screen of the radio: "5W" set, "15W MAX" the band's most, "~3W" what a step gives, and
  * "5W (10)" with a figure asked and held lower, "5W, no TX" one refused on this band and mode. Most and about are
- * rounded: whole watts from 2 W, else 0.1 W. */
-typedef enum { WATTSET_SHOW_STEP, WATTSET_SHOW_SET, WATTSET_SHOW_MOST, WATTSET_SHOW_ABOUT, WATTSET_SHOW_NOTX } wattset_show_t;
+ * rounded: whole watts from 2 W, else 0.1 W. watts-about: set and most outside the measured bands are "about 5W" and
+ * "about 15W MAX"; the kinds fit 3 bits (uikeys' pwr_shown). */
+typedef enum { WATTSET_SHOW_STEP, WATTSET_SHOW_SET, WATTSET_SHOW_MOST, WATTSET_SHOW_ABOUT, WATTSET_SHOW_NOTX,
+               WATTSET_SHOW_SET_NEAR, WATTSET_SHOW_MOST_NEAR } wattset_show_t;
+/* The kind to show for kind: as it is where measured (wattstab_measured) is 1, else its "about" one. */
+wattset_show_t wattset_show_at(wattset_show_t kind, int measured);
 uint16_t wattset_shown(wattset_show_t kind, uint16_t dw);
 const char *wattset_text(wattset_show_t kind, uint16_t dw, uint16_t asked, char *out, unsigned n);
 

@@ -27,6 +27,27 @@ static const struct { uint8_t model, variant, range, row[2]; } boards[] = {
     { EEPROMCAL_MODEL_PMR171, 2u, 0u, { 2u, 2u } },
 };
 
+/* The bands the readings are from, by board, whatever the region: 60 m from the first channel's dial to the last one's
+ * upper edge, as txpolicy's, with both readings (5.3320 and 5.3585 MHz) in it. */
+typedef struct { uint32_t lo, hi; } hz_span_t;
+static const hz_span_t pmr171_v2_bands[] = {
+    { 1800000u, 2000000u }, { 3500000u, 4000000u }, { 5330500u, 5406500u }, { 7000000u, 7300000u },
+    { 10100000u, 10150000u }, { 14000000u, 14350000u }, { 18068000u, 18168000u }, { 21000000u, 21450000u },
+    { 24890000u, 24990000u }, { 28000000u, 29700000u },
+};
+static const struct { uint8_t model, variant, n; const hz_span_t *span; } measured[] = {
+    { EEPROMCAL_MODEL_PMR171, 2u, sizeof pmr171_v2_bands / sizeof pmr171_v2_bands[0], pmr171_v2_bands },
+};
+
+int wattstab_measured(uint8_t model, uint8_t variant, uint32_t hz)
+{
+    for (unsigned i = 0; i < sizeof measured / sizeof measured[0]; i++)
+        for (unsigned k = 0; measured[i].model == model && measured[i].variant == variant && k < measured[i].n; k++)
+            if (hz >= measured[i].span[k].lo && hz <= measured[i].span[k].hi)
+                return 1;
+    return 0;
+}
+
 /* Each kind's level at one drive against CW's (docs/reports/tx-power-b.md): SSB's and AM's at their peaks. */
 static const float level[PWRTAB_KINDS] = {
     [PWRTAB_K_STEADY] = 0.875f, [PWRTAB_K_SSB] = 1.037f, [PWRTAB_K_AM] = 0.976f, [PWRTAB_K_CW] = 1.0f,

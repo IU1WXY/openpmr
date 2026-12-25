@@ -20,6 +20,9 @@
 #include "wattset.h"
 #include "pmr171_chanui_glue.h"      /* RemoteWill (watts-power) */
 #include "chanui.h"                  /* CHANUI_WATTS_* */
+#include "txpolicy.h"                /* watts-about: txp_tx_hz */
+#include "wattstab.h"
+#include "pmr171_uikeys_glue.h"      /* watts-about: Pmr171UiKeys_XitHz */
 #include "radio_management.h"
 
 volatile uint8_t pmr171_eepromcal_result = PMR171_EEPROMCAL_NOT_RUN;
@@ -380,6 +383,19 @@ uint16_t Pmr171EepromCal_PwrNext(int dir)
     return got != 0u ? got : refused;
 }
 
+int Pmr171EepromCal_WattsRead(uint32_t hz)
+{
+    return wattstab_measured(rfp_board_known(&pmr171_board) ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a, hz);
+}
+
+/* The dial's: XIT is added at the key-up, so while keyed the TX dial has it already */
+static int dial_read(uint32_t hz)
+{
+    return Pmr171EepromCal_WattsRead(ts.txrx_mode == TRX_MODE_TX ? hz : txp_tx_hz(hz, Pmr171UiKeys_XitHz()));
+}
+
+int Pmr171EepromCal_PwrRead(void) { return dial_read(RadioManagement_GetTXDialFrequency()); }
+
 wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked)
 {
     uint8_t most;
@@ -393,10 +409,10 @@ wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *aske
         return WATTSET_SHOW_ABOUT;
     const uint16_t held = Pmr171EepromCal_StepWatts(hz, tx_kind(), RadioManagement_PowerCap());
     if (held == 0u || held >= *dw)
-        return most ? WATTSET_SHOW_MOST : WATTSET_SHOW_SET;
+        return wattset_show_at(most ? WATTSET_SHOW_MOST : WATTSET_SHOW_SET, dial_read(hz));
     *asked = *dw;
     *dw = held;
-    return WATTSET_SHOW_SET;
+    return wattset_show_at(WATTSET_SHOW_SET, dial_read(hz));
 }
 
 const char *Pmr171EepromCal_PwrText(char *out, size_t n)
@@ -523,8 +539,8 @@ const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, uint8_t wa
         return NULL;                    /* keyed at its step there */
     memset(&d, 0, sizeof d);
     if (wattset_tx_factor(&in, &f, &d) && d.st == PWRTAB_MAX && d.top_dw != 0u && d.top_dw < dw)
-        return wattset_text(WATTSET_SHOW_MOST, d.top_dw, 0, out, n);
-    return wattset_text(WATTSET_SHOW_SET, dw, 0, out, n);
+        return wattset_text(wattset_show_at(WATTSET_SHOW_MOST, Pmr171EepromCal_WattsRead(hz)), d.top_dw, 0, out, n);
+    return wattset_text(wattset_show_at(WATTSET_SHOW_SET, Pmr171EepromCal_WattsRead(hz)), dw, 0, out, n);
 }
 
 /* Why dw can't be set now, NULL when it can; *under: the step that goes beside it */

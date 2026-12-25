@@ -50,4 +50,8 @@ wattstab_drive_t wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float vo
  * with no table, an unknown kind or a position not a number. */
 float wattstab_watts(wattstab_key_t key, pwrtab_kind_t kind, float volts, float pos);
 
+/* watts-about: 1 when hz is inside a band the board's table was measured on, both edges in; 0 between them, where the
+ * drive takes the nearest band's row, and on a board with no table. */
+int wattstab_measured(uint8_t model, uint8_t variant, uint32_t hz);
+
 #endif

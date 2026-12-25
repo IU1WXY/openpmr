@@ -181,7 +181,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },
     /* pwr-watts: one power setting in watts for every band, from each band's power table (store 989) */
     { 989, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
-      "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
+      "Measured on the bands from 160 to 10 m. Between them it's a guess, from the nearest band. No table: steps." },
     { 1014, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "100 % means 20 W", "", "", o_offon, NULL,   /* watts-power: CAT 0x28 */
       "On: a program's power percent is watts, 0.2 W each. Off: 100 % is step 25." },
     { 1015, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Power set by", "", "", o_pwrby, NULL,   /* watts-screen */

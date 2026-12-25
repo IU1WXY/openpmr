@@ -314,6 +314,22 @@ static void test_60m(void)
     CHECK(used == N(set));      /* every figure 80 or 40 m can give */
 }
 
+/* watts-about: inside a measured band or not, both edges in; only the board that was measured */
+static void test_measured(void)
+{
+    static const struct { uint32_t lo, hi; } e[] = {
+        { 1800000u, 2000000u }, { 3500000u, 4000000u }, { 5330500u, 5406500u }, { 7000000u, 7300000u }, { 10100000u, 10150000u },
+        { 14000000u, 14350000u }, { 18068000u, 18168000u }, { 21000000u, 21450000u }, { 24890000u, 24990000u }, { 28000000u, 29700000u } };
+    CHECK(sizeof e / sizeof e[0] == WATTSTAB_BANDS);
+    for (unsigned i = 0; i < sizeof e / sizeof e[0]; i++) {
+        CHECK(!wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, e[i].lo - 1u) && wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, e[i].lo));
+        CHECK(wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, e[i].hi) && !wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, e[i].hi + 1u));
+        CHECK(!wattstab_measured(EEPROMCAL_MODEL_PMR171, 1, e[i].lo) && !wattstab_measured((uint8_t)(EEPROMCAL_MODEL_PMR171 + 1u), 2, e[i].lo));
+    }
+    CHECK(wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, 5332000u) && wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, 5358500u));   /* the 60 m readings */
+    CHECK(!wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, 0u) && !wattstab_measured(EEPROMCAL_MODEL_PMR171, 2, 145000000u));
+}
+
 int main(int argc, char **argv)
 {
     test_keyups(argc > 1 ? argv[1] : "../tools/watts/keyups-20dec.txt");
@@ -325,6 +341,7 @@ int main(int argc, char **argv)
     test_none();
     test_supply();
     test_60m();
+    test_measured();
     printf("wattstab: %s (%d failures)\n", failures ? "FAIL" : "all pass", failures);
     return failures != 0;
 }

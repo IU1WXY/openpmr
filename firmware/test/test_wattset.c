@@ -284,6 +284,13 @@ static void words(void)
 #define TXT(k, dw, a, w) CHECK(strcmp(wattset_text(WATTSET_SHOW_ ## k, dw, a, t, sizeof t), w) == 0)
     TXT(SET, 50, 0, "5W"); TXT(SET, 5, 0, "0.5W"); TXT(SET, 200, 0, "20W"); TXT(SET, 55, 0, "5.5W"); TXT(SET, 50, 100, "5W (10)");
     TXT(MOST, 148, 0, "15W MAX"); TXT(MOST, 17, 0, "1.7W MAX"); TXT(ABOUT, 33, 0, "~3W"); TXT(ABOUT, 4, 0, "~0.4W"); TXT(ABOUT, 20, 0, "~2W");
+    TXT(SET_NEAR, 50, 0, "about 5W"); TXT(SET_NEAR, 55, 0, "about 5.5W"); TXT(SET_NEAR, 50, 100, "about 5W (10)"); TXT(MOST_NEAR, 148, 0, "about 15W MAX");
+    CHECK(wattset_shown(WATTSET_SHOW_SET_NEAR, 55) == 55u && wattset_shown(WATTSET_SHOW_MOST_NEAR, 148) == 150u);
+    for (int k = WATTSET_SHOW_STEP; k <= WATTSET_SHOW_NOTX; k++) {
+        const wattset_show_t n = wattset_show_at((wattset_show_t)k, 0);
+        CHECK(wattset_show_at((wattset_show_t)k, 1) == (wattset_show_t)k && (unsigned)n < 8u);
+        CHECK(n == (k == WATTSET_SHOW_SET ? WATTSET_SHOW_SET_NEAR : k == WATTSET_SHOW_MOST ? WATTSET_SHOW_MOST_NEAR : (wattset_show_t)k));
+    }
     CHECK(wattset_stop(0, 1) == 1u && wattset_stop(200, 1) == 0u && wattset_stop(1, -1) == 0u && wattset_stop(201, -1) == 200u && wattset_stop(70, 1) == 80u && wattset_stop(70, -1) == 60u);
     for (uint16_t d = 0; (d = wattset_stop(d, 1)) != 0u;) CHECK(wattset_chan_dw(wattset_chan_byte(d)) == d);   /* a channel holds each */
     CHECK(wattset_stray(18100000u, 5) && wattset_stray(18100000u, 30) && !wattset_stray(18100000u, 3) && !wattset_stray(18100000u, 40) && !wattset_stray(14200000u, 10));
