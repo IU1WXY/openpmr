@@ -525,6 +525,28 @@ build/test_txmove: test/test_txmove.c build/txmove_frag.c | build
 	@test "$$(grep -c 'Pmr171ChanUi_TxOff()' build/txmove_frag.c)" = 1 || { echo "txmove: the keyed move's text not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -Itxpolicy -Itxrefuse -DFRAG='"$(abspath build/txmove_frag.c)"' test/test_txmove.c txrefuse/txrefuse.c -o $@
 
+# the receive LO after a dial move while transmitting: the frequency change as it is built, cut out of radio_management.c
+RXLO_T = $(if $(wildcard $(RM_SRC)),build/test_rxlo)
+test: run-rxlo
+.PHONY: run-rxlo
+run-rxlo: $(RXLO_T)
+	$(if $(RXLO_T),timeout 60 ./build/test_rxlo,@echo "rxlo: skipped, no $(RM_SRC)")
+build/test_rxlo: test/test_rxlo.c $(RM_SRC) | build
+	awk '/^static bool radioManagement_rx_lo_stale;/{print} /^(uint32_t RadioManagement_Dial2TuneFrequency|bool RadioManagement_ChangeFrequency)\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/rxlo_frag.c || { echo "rxlo: the frequency change not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/rxlo_frag.c)"' test/test_rxlo.c -o $@
+
+# the start of an RTTY send: the modulator's own text over empty headers, into decrx's decoder
+RTTYT_SRC = $(dir $(RM_SRC))../audio/rtty.c
+RTTYT_T = $(if $(wildcard $(RTTYT_SRC)),build/test_rttytx)
+test: run-rttytx
+.PHONY: run-rttytx
+run-rttytx: $(RTTYT_T)
+	$(if $(RTTYT_T),timeout 120 ./build/test_rttytx,@echo "rttytx: skipped, no $(RTTYT_SRC)")
+build/test_rttytx: test/test_rttytx.c $(RTTYT_SRC) $(RTTYT_SRC:.c=.h) $(RM_SRC) decrx/rttyrx.c decrx/cwrx.c decrx/textrx.h | build
+	@test "$$(grep -c 'Rtty_Modulator_StartTX();' $(RM_SRC))" = 1 || { echo "rttytx: the key-up no longer starts the RTTY modulator"; exit 1; }
+	mkdir -p build/rttytx && for h in $$(sed -n 's/^#include "\(.*\)".*/\1/p' $(RTTYT_SRC) $(RTTYT_SRC:.c=.h)); do case $$h in rtty.h|textrx.h) ;; *) : > build/rttytx/$$h;; esac; done
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Wno-old-style-declaration -Ibuild/rttytx -I$(dir $(RTTYT_SRC)) -DRTTY_SRC='"$(abspath $(RTTYT_SRC))"' test/test_rttytx.c decrx/rttyrx.c decrx/cwrx.c -lm -o $@
+
 # cw-key-memory: what is keyed while TX comes up goes out late, not lost: cw_gen.c whole, over empty headers, with
 # radio_management.c's requests and HandlePttOnOff and the key lines' glue cut out of the fork's text (test_cwkeep.c)
 CWK_D = $(dir $(RM_SRC))..
