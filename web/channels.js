@@ -70,16 +70,34 @@
     if (!inUse(c)) return '';
     return JSON.stringify(FIELDS.map(k => (k === 'watts_dw' ? c[k] || 0 : k === 'power_step' && c.watts_dw ? null : c[k] instanceof Uint8Array ? O.toHex(c[k]) : c[k] === undefined ? null : c[k])).concat(c.raw ? O.toHex(c.raw) : null));
   }
+  // Channels first to first + count - 1. The radio answers for every one, empty ones too, so one that is missing was lost on the
+  // way (seen twice in about 130 reads, 25 Dec 2026): it is asked for again, and never taken for an empty channel.
+  async function readRange(session, first, count) {
+    const at = new Map();
+    let ask = [[first, count]];
+    for (let n = 0; n < 3 && ask.length; n++) {
+      for (const [f, k] of ask) {
+        const got = await session.request(T.CHAN_READ, { first: f, count: k }, [T.CHAN_END], T.CHAN);
+        for (const c of got.items) if (c.index >= first && c.index < first + count) at.set(c.index, c);
+      }
+      ask = [];
+      for (let i = first; i < first + count; i++) {
+        if (at.has(i)) continue;
+        const last = ask[ask.length - 1];
+        if (last && last[0] + last[1] === i) last[1]++; else ask.push([i, 1]);
+      }
+    }
+    if (ask.length) throw new Error('Channel ' + ask[0][0] + (ask.length > 1 || ask[0][1] > 1 ? ' and others' : '') + ' did not arrive from the radio. Read the channels again');
+    return [...at.values()].sort((a, b) => a.index - b.index);
+  }
   async function readAll(session, onEach) {
     if (!session.has(O.Cap.CHANNELS)) {
       const mems = await M.readAll(session, onEach);
       return { proto: '1.0', info: null, chans: mems.map(fromMem) };
     }
     const info = await session.request(T.CHAN_INFO_GET, {}, [T.CHAN_INFO]);
-    const got = await session.request(T.CHAN_READ, { first: 0, count: info.count }, [T.CHAN_END], T.CHAN);
-    const chans = [];
-    for (let i = 0; i < info.count; i++) chans.push(empty(i));
-    for (const c of got.items) if (c.index < info.count) { delete c.offset_hz; chans[c.index] = c; }
+    const chans = await readRange(session, 0, info.count);
+    for (const c of chans) delete c.offset_hz;
     return { proto: '1.1', info, chans };
   }
   async function writeOne(session, c, proto, info) {
@@ -385,7 +403,7 @@
     });
     return plan;
   }
-  const api = { readAll, writeOne, writeChanged, changed, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
+  const api = { readAll, readRange, writeOne, writeChanged, changed, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
     parseCsv, exportChirp, watts, powerValue, setPower, backup, restorePlan, changeText, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf,
     steps, powerOptions, bulkPower, bulkPowerLabel, stepRange };
   root.OprotoChan = api;

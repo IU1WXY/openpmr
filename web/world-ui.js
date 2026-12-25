@@ -3,7 +3,7 @@
  * places only, through the page's confirm step and its write (app.js's window.pmrChannels). */
 (function () {
   'use strict';
-  const O = window.Oproto, W = window.OprotoWorld;
+  const O = window.Oproto, W = window.OprotoWorld, C = window.OprotoChan;
   const $ = id => document.getElementById(id);
   const ch = () => window.pmrChannels;
   const n = x => x.toLocaleString('en-CA'), some = (x, one) => n(x) + ' ' + one + (x === 1 ? '' : 's');
@@ -98,8 +98,7 @@
   // Places filled on the radio since the table was read: the confirm step must not write over them.
   async function filled(add) {
     const at = new Set(add.map(x => x.chan.index)), low = Math.min(...at), high = Math.max(...at);
-    const got = await session.request(O.T.CHAN_READ, { first: low, count: high - low + 1 }, [O.T.CHAN_END], O.T.CHAN);
-    return got.items.filter(c => c.rx_hz && at.has(c.index)).map(c => c.index);
+    return (await C.readRange(session, low, high - low + 1)).filter(c => c.rx_hz && at.has(c.index)).map(c => c.index);
   }
   function show(again) {
     const c = ch();
