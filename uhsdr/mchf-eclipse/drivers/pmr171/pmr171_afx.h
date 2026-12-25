@@ -33,6 +33,7 @@ void Pmr171Afx_TxEq(float32_t *buf, unsigned n);
  * too (am-level-2). */
 void Pmr171Afx_SetComp(void);
 void Pmr171Afx_TxComp(float32_t *buf, unsigned n);
+void Pmr171Afx_TxRest(void);     /* at a key-up: the TX EQ and the compressor from rest */
 int16_t Pmr171Afx_UhsdrCompLevel(int16_t level);
 
 /* The receive passband edges, Hz, 50 Hz steps, rows 656-659: SSB low and

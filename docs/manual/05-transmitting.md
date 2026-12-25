@@ -77,6 +77,10 @@ New in test.13: the shown forward watts come from a curve measured on one PMR-17
 
 <!-- source: README.md, docs/public/release-notes-test11.md -->
 
+## How wide FM goes
+
+The FM deviation setting, 2.5 or 5 kHz, is the most your signal moves: voice, sound over USB, a sub-tone, the tone burst and packets together stay inside it, whatever the mic gain and compressor are set to. Test.14 and before let loud speech past it. From 28 MHz up narrow FM is made by another chip, and whether that chip holds the limit is not known. Worked out on a computer, not yet measured on a radio. <!-- TX -->
+
 ## Your first key-up
 
 Never key up without an antenna or a dummy load connected. A dummy load rated for the power is the safest load for your first test. Use an antenna matched for the band, a clear frequency, and be ready to stop. <!-- TX -->
@@ -85,6 +89,7 @@ On test.13: <!-- TX -->
 
 - FM on 10 m from 28 MHz puts out about 15 W or more at any step, and in any mode there the radio can also send weaker signals far from your frequency ([known issues](../known-issues.md), 4). On 6 m it sends some too. Test.13 refuses TX on both unless you allow it: see TX range and region, above. <!-- TX -->
 - The radio's own tuner refuses a tune in FM at 2.5 kHz deviation from 28 MHz. <!-- TX -->
+- After test.14, packets, APRS beacons, sound over USB, line in and voice keyer clips in FM at 2.5 kHz deviation from 28 MHz follow the power step, as other modes do. Microphone voice there is made by another chip, with the power above. <!-- TX -->
 - Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 
 1. In the PA key's Power panel turn Low power on and set the power step to 1, set Tune power (Settings › Transmit) to step 1 (not "as TX power"), and switch the TX timer on at 40 to 60 s. Then turn TX lock off. Step 1 is not low power in FM on 10 m: on a second test radio 10 m FM gave about 14.5 W at step 5 with the FM power loop already at its lowest level, and steps 1 and 2 use that same level, so a first 10 m FM key-up can be about 15 W: have an antenna and a meter ready for that. <!-- TX -->

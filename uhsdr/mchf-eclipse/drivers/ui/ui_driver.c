@@ -8513,10 +8513,7 @@ void UiDriver_TaskHandler_HighPrioTasks()
     {
         // we only process these audio things if rx data processing is active
 #ifdef USE_FREEDV
-        if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV)
-        {
-            FreeDv_HandleFreeDv();
-        }
+        FreeDv_HandleFreeDv();   // in every mode: outside FreeDV it drops what its buffers held, whose memory the NR shares
 #endif // USE_FREEDV
 
 #ifdef USE_ALTERNATE_NR
