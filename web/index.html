@@ -728,6 +728,18 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .js8-in > .js8-pair { grid-area: pair; } #js8-text { grid-area: text; } .js8-in > .js8-go { grid-area: go; } .js8-in > .js8-quick { grid-area: quick; align-content: start; }
   .js8-in > .js8-opts { grid-area: opts; } #js8-tx { grid-area: tx; } .js8-in > .js8-note:last-child { grid-area: note; }
 }
+/* app-small: the WSPR beacon view. The rows are the views' own (nav-polish). */
+.wspr-now { margin: var(--s3) 0; padding: var(--s2) var(--s3); background: var(--panel); border: 1px solid var(--line); }
+.wspr-now p { margin: var(--s1) 0; }
+#wspr-run { font: 600 1.125rem var(--mono); } #wspr-run.on { color: var(--tx); }
+#wspr-call, #wspr-grid { text-transform: uppercase; font-family: var(--mono); }
+#wspr h3 { font-size: 1rem; margin: var(--s4) 0 var(--s1); }
+#wspr p:empty { display: none; }
+/* app-small: the Receive panel's sliders, one to a row: the name, the control across the row, its value */
+#rxctl .lab, #rxa .lab { display: grid; grid-template-columns: 6rem minmax(0, 1fr) 4rem; align-items: center; column-gap: var(--s3); margin: var(--s2) 0; max-width: 36rem; }
+#rxctl .lab > input, #rxa .lab > input { width: 100%; min-width: 0; margin: 0; }
+#rxctl .lab > select { justify-self: start; }
+#rxctl .lab > output, #rxa .lab > output { text-align: right; font-family: var(--mono); white-space: nowrap; }
 /* dash-text: the Text modes dashboard (docs/app-dashboard.md § 4, "Text"): RTTY, PSK, Olivia, Contestia, NBEMS, NavTex,
    DSC, Hell and APRS on one page with a mode switch. A radio line, the switch, the decoder's state, the mode's pane
    (today's sections, ids unchanged: the text newest at the foot and its send line; APRS adds the station list), the
@@ -1292,6 +1304,39 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <div class="js8-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
     <div class="js8-mk" id="js8-mk"><span>TX</span></div>
   </section>
+</section>
+</div>
+
+<div class="view" data-view="digital/wspr" hidden>
+<section id="wspr" aria-label="WSPR beacon" hidden>
+  <h2>WSPR beacon</h2>
+  <p class="hint">The radio sends your call sign, grid and power by itself. Stations that hear it report it.</p>
+  <div class="wspr-now" role="group" aria-label="The beacon now">
+    <p id="wspr-run"></p>
+    <p id="wspr-plan"></p>
+    <p id="wspr-last" class="hint"></p>
+  </div>
+  <div class="row wspr-acts">
+    <button id="wspr-start" class="main" type="button" disabled>Start beacons</button>
+    <button id="wspr-one" type="button" disabled>Send one</button>
+    <button id="wspr-stop" type="button" disabled>Stop</button>
+  </div>
+  <p id="wspr-why" role="status" aria-live="polite"></p>
+  <p id="wspr-msg" role="status" aria-live="polite"></p>
+  <h3>What to send</h3>
+  <label>Power <select id="wspr-power" disabled></select></label>
+  <p id="wspr-gives" class="hint"></p>
+  <label>How often <select id="wspr-every" disabled></select></label>
+  <label>For <select id="wspr-hours" disabled></select></label>
+  <h3>Radio</h3>
+  <p>Dial <b id="wspr-dial" class="mono">-</b></p>
+  <label>Band <select id="wspr-band" disabled></select></label>
+  <p class="row"><button id="wspr-clock" type="button" disabled>Set clock</button> <span class="hint">WSPR needs the time within a second. The radio takes it from this device, or from GPS.</span></p>
+  <h3>Station</h3>
+  <p id="wspr-station" role="status" aria-live="polite"></p>
+  <label>Call sign <input id="wspr-call" maxlength="11" autocomplete="off" spellcheck="false"></label>
+  <label>Grid <input id="wspr-grid" maxlength="4" autocomplete="off" spellcheck="false"></label>
+  <p class="row"><button id="wspr-save" type="button" disabled>Save station</button> <span class="hint">FT8, FT4 and JS8 use the same one.</span></p>
 </section>
 </div>
 
@@ -1922,6 +1967,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="rxaudio-ui.js"></script>
 <script src="scan.js"></script>
 <script src="scan-ui.js"></script>
+<script src="wspr.js"></script>
+<script src="wspr-ui.js"></script>
 <script src="olivia.js"></script>
 <script src="olivia-ui.js"></script>
 <script src="text-ui.js"></script>
