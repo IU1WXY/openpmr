@@ -57,7 +57,7 @@ Nothing here was run on this exact build.
 
 On my radio, on earlier builds of the same code, 25 Dec 2026, on an antenna through an outside tuner. The watts are the radio's own reading, which is lower than a wattmeter's there. <!-- TX -->
 
-- The 7 W tuning carrier read 4.6 to 4.9 W on 40 m and 5.3 to 6.0 W on 20 m, with an SWR of 2.2 to 2.5 once matched. <!-- TX -->
+- The 7 W tuning carrier read 4.6 to 4.9 W on 40 m and 5.3 to 6.0 W on 20 m, with an SWR of 2.2 to 2.5 when the tuner had finished. <!-- TX -->
 - FT8 stopped after 2.5 s read 1.9 to 2.5 W on 40 and 20 m. No whole FT8 message was sent, since the SWR stayed over 2. <!-- TX -->
 - FM with 5.0 W set read 3.35 W on 160 m and 3.45 W on 80 m. On 40 m at step 14 the SWR trip ended each of three tries. <!-- TX -->
 - Receive: seven decoders missed no audio, and settings and channels stayed through the update.
