@@ -4,7 +4,7 @@ Branch `app-ask` from `batch-12d` (c45577bb0). No radio, USB port or probe was u
 
 ## Was it so in the app's real window
 Yes. The app of c45577bb0 ran in its own window on a computer (Linux, GTK's `broadwayd` as the display, no USB or serial devices in reach), with web/demo.js's radio on a pty as a stand-in.
-- `window.confirm` gave a promise, and the plugin refused it: "dialog.message not allowed". One press on Start beacons sent the start 0.7 s later, with no question shown.
+- `window.confirm` gave a promise, and the plugin refused it: "dialog.message not allowed". One press on Start beacons sent the start, with no question shown.
 - A reload of the page: no BYE reached the radio and the hub's PING went on until the app closed, 8 s later. In that run a stop for the beacon did get out.
 - Same run on bf5d9df44: the question is shown with Cancel focused, Cancel sends nothing, the named button sends one start, and BYE comes with the reload. Changing the view (the address after the #) leaves the link up.
 - Pressed in the window: the WSPR start only. The other places are tested over stand-ins. Not tried: the app on Windows and macOS.
@@ -20,14 +20,14 @@ Yes. The app of c45577bb0 ran in its own window on a computer (Linux, GTK's `bro
 The native format dialog in `app/src/main.rs` is as it was. No dependency or permission was added.
 
 ## Tests, on bf5d9df44
-- Web: 949 passed, 0 failed. New: `web/test/ask.test.js` (14) and 5 in `wspr-dash.test.js`. They run the pages with `window.confirm` as the plugin leaves it. One test fails when `confirm`, `alert` or `prompt` is used in `web/` again.
+- Web: 949 passed, 0 failed. New: `web/test/ask.test.js` (16) and 5 in `wspr-dash.test.js`. They run the pages with `window.confirm` as the plugin leaves it. One test fails when `confirm`, `alert` or `prompt` is used in `web/` again.
 - Browser check (`tools/web-smoke.js`): all passed, 67 checks. 15 are new: the longest question whole in the window at 390, 768, 1024 and 1280 px and at 390 x 480, its name and words for a screen reader, Space, Escape and the yes.
 - Cargo: 122 passed, 0 failed.
 - Mends undone one at a time in a throwaway copy: 19 of 19 caught (one Rust run hit its 280 s limit while compiling; run again with a longer one, it was caught). `main.rs`'s page-load hook has no unit test; the two window runs show it.
 - Tests changed because what they pinned changed: the stock button's test in `serial-update.test.js` (it waits now, same assertions) and the "Send one" words in `wspr-dash.test.js` ("at up to 1 W").
 
 ## Known, not changed
-- A reload doesn't stop the app's Hamlib server; its link to the radio ends with the page's.
+- By reading the code: a reload doesn't stop the app's Hamlib server; its link to the radio ends with the page's.
 - `window.confirm` in the app is still the plugin's. Nothing in `web/` uses it.
 
 ## Next
