@@ -105,11 +105,25 @@ static void got(void *ctx, const uint8_t *f, size_t n) { (void)ctx; memcpy(heard
 #ifndef PMR171_RX_ONLY
 static int mic_left;           /* the mic's samples left in a block of the packet's */
 #endif
+#ifndef PMR171_RX_ONLY
+static int ups_sound, ups_none, left_on;   /* the glue's key-ups with the packet told to the path rule (txc_fill), without; TX off and still told */
+#endif
 static void pass(int ms)
 {
     for (int k = 0; k < ms; k += 10) {
-        if (ts.ptt_req && !ts.tx_disable) { ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = false; }
+        if (ts.ptt_req && !ts.tx_disable) {
+#ifndef PMR171_RX_ONLY
+            if (Pmr171Aprs_Holding() && ts.txrx_mode != TRX_MODE_TX) { if (Pmr171Aprs_Sound() == 1) ups_sound++; else ups_none++; }
+#endif
+            ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = false;
+        }
         Pmr171Aprs_Tick();
+#ifndef PMR171_RX_ONLY
+        static int off_was;                                    /* the tick that ends a send leaves it to the next one */
+        const int off = ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req && !Pmr171Aprs_Holding();
+        left_on += off && off_was && Pmr171Aprs_Sound() != 0;
+        off_was = off;
+#endif
         float a[480];
         for (int i = 0; i < 480; i++) a[i] = 7;                /* the mic */
 #ifndef PMR171_RX_ONLY
@@ -324,6 +338,7 @@ int main(void)
     CHECK(pushes == 1 && pushed_n == wn && memcmp(pushed, want, wn) == 0 && last_stop == APRS_S_DONE, "sent, pushed");
     CHECK(heard_n == wn && memcmp(heard, want, wn) == 0, "the TX audio decodes to the frame (%zu)", heard_n);
     CHECK(offs == 1 && ts.txrx_mode == TRX_MODE_RX && !Pmr171Aprs_Holding(), "unkeyed at the end");
+    CHECK(ups_sound == 1 && ups_none == 0 && Pmr171Aprs_Sound() == 0, "the path rule knows of the packet at its key-up, not after TX");
     CHECK(mic_left == 0, "%d of the mic's samples go out in the packet's blocks", mic_left);
     pass(20);
     float a[4] = { 7, 7, 7, 7 };
@@ -856,6 +871,9 @@ int main(void)
     pass(50);
     CHECK(last_stop == APRS_S_REFUSED && !Pmr171Aprs_Holding(), "a refusal after a stop is still one");
     ts.tx_disable = 0;
+#endif
+#ifndef PMR171_RX_ONLY
+    CHECK(ups_sound > 1 && ups_none == 0 && left_on == 0, "every key-up of a packet known to the path rule: %d, not known %d, left on after TX %d", ups_sound, ups_none, left_on);
 #endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
