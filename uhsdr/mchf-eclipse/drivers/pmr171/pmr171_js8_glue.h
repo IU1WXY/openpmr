@@ -57,6 +57,7 @@ bool Pmr171Js8_PanelEnd(const char **why);
 void Pmr171Js8_Me(char call[12], char grid[5]);                      /* who it goes out as: the station, the GPS grid over it */
 void Pmr171Js8_SendTick(uint32_t now, int64_t off);                  /* each main-loop pass, JS8 open or not */
 bool Pmr171Js8_Keyed(void);                                          /* a frame keyed: the PTT handler holds TX on */
+bool Pmr171Js8_Unkeys(void);                                         /* stopped while keyed: the next tick unkeys */
 uint8_t  Pmr171Js8_TxAudio(void);                                    /* the audio interrupt: 0 not sending, 1 silence, 2 samples */
 uint32_t Pmr171Js8_TxFill(float *out, uint32_t n);                   /* the frame's samples; fewer than n at its end */
 #endif

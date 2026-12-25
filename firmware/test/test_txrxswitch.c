@@ -189,8 +189,10 @@ static void Psk_Modulator_PrepareTx(void) { }
 static void CwGen_TxEnds(void) { }
 static void CwGen_TxOff(void) { }
 static void RadioManagement_DisablePaBias(void) { step("bias0 "); }
-static void Codec_PrepareTx(uint8_t m) { (void)m; hw.codec = -1; step("codec:prepare "); }
-static void Codec_SwitchTxRxMode(uint8_t m) { hw.codec = m; step("codec:%s ", m == TRX_MODE_TX ? "TX" : "RX"); }
+volatile uint8_t pmr171_own_src;
+static void own_seen(int prepare);
+static void Codec_PrepareTx(uint8_t m) { (void)m; own_seen(1); hw.codec = -1; step("codec:prepare "); }
+static void Codec_SwitchTxRxMode(uint8_t m) { if (m == TRX_MODE_TX) own_seen(0); hw.codec = m; step("codec:%s ", m == TRX_MODE_TX ? "TX" : "RX"); }
 static void Board_RedLed(int s) { (void)s; }
 static void Board_GreenLed(int s) { (void)s; }
 static void Board_EnableTXSignalPath(bool on) { (void)on; }
@@ -207,9 +209,15 @@ static bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t l) { (void)
 static void AudioManagement_SetSidetoneForDemodMode(uint8_t m, bool t) { (void)m; (void)t; }
 static void Pmr171TxProtect_DriveOn(void) { step("watch "); }
 
+/* own-source: what the switch decided when each codec call came; own_ret: the glue's answer now */
+static uint8_t own_ret;
+static int own_asks, own_prepare = -1, own_codec = -1;
+static uint8_t Pmr171Ft8_OwnKeyUp(void) { own_asks++; return own_ret; }
+static void own_seen(int prepare) { *(prepare ? &own_prepare : &own_codec) = pmr171_own_src; }
 #include SWITCH
 
 #ifndef TXRX_POLICY
+static bool own_tune;
 /* ---- one run */
 static uint32_t took;
 static void run(uint8_t to, bool stop_clock, char *log)
@@ -220,7 +228,7 @@ static void run(uint8_t to, bool stop_clock, char *log)
     const uint32_t t0 = reads;
     mute_seen = false; mute_left = mute_read = 0;
     tx_by = TXSW_BY_LINE;
-    RadioManagement_SwitchTxRx(to, false);
+    RadioManagement_SwitchTxRx(to, own_tune);
     took = (reads - t0) / 4u;
     mute_read = (mute_read - t0) / 4u;
     stopped = false;
@@ -277,8 +285,11 @@ static void one(uint32_t hz, uint8_t mode)
         ts.rx_gain[RX_AUDIO_SPKR].value_old = ts.rx_gain[RX_AUDIO_SPKR].value;
         fail_exp = k == STEP ? 0 : -1;
         path_wrong = k == PATH;
+        own_ret = true;
         run(TRX_MODE_TX, k == NO_CLOCK, log);
+        own_ret = false;
         fail_exp = -1;
+        CHECK(!pmr171_own_src && own_prepare == 1, "%u, %s: an own send refused leaves the source its own", hz, name[k]);
         path_wrong = false;
         CHECK(ts.txrx_mode == TRX_MODE_RX && notes == 1 && noted == (k == NO_CLOCK ? TXR_NO_CLOCK : TXR_SWITCH_FAILED), "%u, %s: refused, mode %u, %d notes, reason %u",
               hz, name[k], ts.txrx_mode, notes, noted);
@@ -385,6 +396,33 @@ static void speaker(uint32_t hz)
     ts.dmod_mode = DEMOD_USB; ts.dvmode = false;
 }
 
+/* own-source: a key-up is the radio's own send's from before the codec is set until receive is back, asked for once; what the
+ * glue says later in the key-up changes nothing, and a voice key-up or TUNE stays what it is */
+static void own_source(uint32_t hz)
+{
+    df.tune_new = hz;
+    ts.dmod_mode = DEMOD_USB;
+    for (int k = 0; k < 6; k++) {            /* the voice's, a send's, the picture's */
+        const uint8_t own = (uint8_t)(k % 3);
+        const bool tune = k > 2;
+        own_ret = own; own_asks = 0; own_prepare = own_codec = -1;
+        own_tune = tune;
+        run(TRX_MODE_TX, false, NULL);
+        own_tune = false;
+        const int want = tune ? 0 : own;
+        CHECK(ts.txrx_mode == TRX_MODE_TX && own_prepare == want && own_codec == want && pmr171_own_src == want && own_asks <= 1,
+              "own %d, tune %d: %d at the codec's first step, %d at its last, %u keyed, asked %d times", own, tune, own_prepare, own_codec, pmr171_own_src, own_asks);
+        own_ret = !own;
+        own_tune = tune;
+        run(TRX_MODE_TX, false, NULL);
+        own_tune = false;
+        CHECK(pmr171_own_src == want, "own %d, tune %d: changed in the key-up", own, tune);
+        run(TRX_MODE_RX, false, NULL);
+        CHECK(ts.txrx_mode == TRX_MODE_RX && !pmr171_own_src, "own %d, tune %d: still held in receive", own, tune);
+    }
+    own_ret = false;
+}
+
 int main(void)
 {
     for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++) pmr171_txcal.trim[i] = (uint8_t)(90u + i);
@@ -395,6 +433,7 @@ int main(void)
     df.tune_new = hz[1];            /* the first key-up of all also sets the two pins up, low */
     run(TRX_MODE_TX, false, NULL);
     run(TRX_MODE_RX, false, NULL);
+    own_source(hz[2]);
     for (unsigned f = 0; f < sizeof hz / sizeof hz[0]; f++)
     {
         if (Pmr171TxSwitch_VuRefused(hz[f])) { vu++; continue; }   /* its drive not confirmed in this image: never keys */

@@ -203,8 +203,7 @@ volatile uint32_t pmr171_olivia_fill_cyc __attribute__((used));   /* SWD: --sym 
 
 static bool ov_mode_ok(void)
 {
-    return (O || T) && !Pmr171Olivia_Stale() && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB)
-        && ts.tx_audio_source == TX_AUDIO_DIG;   /* sideband-free: either sideband */
+    return (O || T) && !Pmr171Olivia_Stale() && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB);   /* sideband-free: either sideband */
 }
 
 /* the send ended; TX let go if it asked, unless the operator's own PTT or key stopped it. Also the EXTI's. */
@@ -291,7 +290,7 @@ int Pmr171Olivia_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len
         return 0;
     }
     if (!ov_mode_ok() || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
-        return OPE_TX_REFUSED;       /* Olivia off or refused, not USB with the digital source, TX lock, TX range */
+        return OPE_TX_REFUSED;       /* Olivia off or refused, not USB or LSB, TX lock, TX range */
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: Olivia isn't sealed */
     if (ov_state != OV_IDLE || ((flags & OPROTO_TS_NOW) && busy) || (uint32_t)ov_qn + len > OV_ROOM)
         return OPE_BUSY;             /* a burst on air, TX up or asked, no room: the text not added */
@@ -336,7 +335,7 @@ int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a)
     if (ov_on) {
         if (ov_state == OV_WAIT && tx) ov_state = OV_RUN;
         const bool op = Board_PttDahLinePressed() || Board_DitLinePressed();
-        const bool stop = !ov_mode_ok()                                  /* the mode, pair, centre or source changed */
+        const bool stop = !ov_mode_ok()                                  /* the mode, pair or centre changed */
             || op || ts.tune                                             /* the radio's own PTT, key or TUNE */
             || (T && T->starved)                                         /* a block not encoded in time */
             || (T && ov_state != OV_IDLE && T->lsb != (ts.dmod_mode == DEMOD_LSB))   /* the sideband flipped */

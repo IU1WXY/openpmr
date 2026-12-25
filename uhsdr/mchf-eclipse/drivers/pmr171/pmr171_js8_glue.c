@@ -470,11 +470,11 @@ static void station(char *call, char *grid)
     if (Pmr171Gps_Grid(p, 4) == 4) { memcpy(grid, p, 4); grid[4] = 0; }
 }
 
-/* sideband-free: either sideband, the digital source; a run keeps the sideband it started on */
+/* sideband-free: either sideband; a run keeps the sideband it started on */
 static bool run_lsb;
-static bool usb_dig(void)
+static bool ssb_now(void)
 {
-    return J && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && ts.tx_audio_source == TX_AUDIO_DIG;
+    return J && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB);
 }
 
 /* TX on, or a key-up waiting, whoever asked: a message started now is built once TX is off (js8_run_start) */
@@ -499,7 +499,7 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     }
     if (action > OPROTO_JS8_CQ) return OPE_BAD_VALUE;
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8)) return OPE_TX_REFUSED;   /* Crypt on: JS8 isn't sealed */
-    if (!usb_dig()) return OPE_TX_REFUSED;
+    if (!ssb_now()) return OPE_TX_REFUSED;
     char text[JS8_TEXT_LEN], call[12], grid[5];
     const bool cut = panel && !RUN.autoreply && RUN.run != JS8R_IDLE;
     if (js8_from_utf8(t, n, text, sizeof text) < 0) return OPE_BAD_VALUE;
@@ -530,7 +530,7 @@ const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz)
     station(call, grid);
     if (!js8_run_call_ok(call)) return "No callsign: Settings, FT8 station";
     if (RUN.run != JS8R_IDLE || keyed_now()) return "Not while sending";
-    if (!usb_dig()) return "Needs USB or LSB with DIG audio";
+    if (!ssb_now()) return "Needs USB or LSB";
     /* now, not at the slot; the key-up asks each again */
     const txp_result_t p = Pmr171TxPolicy_Check(txp_tx_hz(tx_dial(), Pmr171UiKeys_XitHz()), ts.dmod_mode);
     if (RadioManagement_IsTxDisabled()) return txr_text(p == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : TXR_TX_DISABLED);
@@ -638,7 +638,7 @@ static void ar_check(void)
 static bool auto_reply(const char *reply, uint32_t now)   /* true: it started */
 {
     ar_check();
-    if (!auto_bits || RUN.run != JS8R_IDLE || !usb_dig() || !Pmr171Oproto_InControl(auto_port)
+    if (!auto_bits || RUN.run != JS8R_IDLE || !ssb_now() || !Pmr171Oproto_InControl(auto_port)
         || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return false;
     char call[12], grid[5];
     station(call, grid);
@@ -672,6 +672,7 @@ int Pmr171Js8_TxMsg(struct oproto_msg *m)
 }
 
 bool Pmr171Js8_Keyed(void) { return js8_run_keyed(&RUN); }
+bool Pmr171Js8_Unkeys(void) { return RUN.unkey != 0u; }
 _Bool Pmr171Js8_Sending(void) { return RUN.run != JS8R_IDLE; }
 void Pmr171Js8_TxHz(uint16_t *from_hz, uint16_t *to_hz) { *from_hz = RUN.hz; *to_hz = (uint16_t)(RUN.hz + 250u); }   /* Ultra's eight tones: 220 Hz */
 uint8_t Pmr171Js8_TxAudio(void) { return tx_audio == 2u && tx_done ? 1u : tx_audio; }
@@ -714,7 +715,7 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
 {
     auto_link();
     ar_check();
-    if (RUN.run != JS8R_IDLE && (!usb_dig() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
+    if (RUN.run != JS8R_IDLE && (!ssb_now() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
     const bool was = RUN.run != JS8R_IDLE, own = panel && !RUN.autoreply;
     const uint8_t o = Pmr171Ft8_Others();
     static uint32_t erases;

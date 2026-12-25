@@ -14,6 +14,7 @@ static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 stub_ts_t ts;
+volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 enum { EV_SI = 1, EV_BK, EV_EXP, EV_TUNE, EV_SW };
 static struct { int ev; unsigned a, v; } evs[256];
 static unsigned nev, delays;
@@ -518,10 +519,10 @@ int main(void)
         ts.dmod_mode = DEMOD_FM;
         ts.tune = 0;
         for (int src = TX_AUDIO_MIC; src <= TX_AUDIO_DIGIQ; src++)
-            for (int own = 0; own < 3; own++)
+            for (int own = 0; own < 4; own++)
             {
                 const int chip = src == TX_AUDIO_MIC && own == 0;
-                ts.tx_audio_source = (uint8_t)src; aprs_sound = own == 1; keyer_sound = own == 2;
+                ts.tx_audio_source = (uint8_t)src; aprs_sound = own == 1; keyer_sound = own == 2; pmr171_own_src = own == 3;
                 (void)txc_fill(&in, 28500000u);
                 CHECK(txc_fm_hi(&in) == chip, "narrow FM 28.5, source %d, send %d: the chip's own FM %d", src, own, txc_fm_hi(&in));
                 CHECK(txc_bk_hz(&in) == (chip ? 28500000u : 28500000u + in.tx_if_hz), "source %d, send %d: the BK4819 at %lu", src, own, (unsigned long)txc_bk_hz(&in));
@@ -530,6 +531,7 @@ int main(void)
                 ts.tune = 1;
                 (void)txc_fill(&in, 28500000u);
                 CHECK(txc_fm_hi(&in), "TUNE in narrow FM, source %d, send %d: as before", src, own);
+                pmr171_own_src = 0;
                 ts.tune = 0;
                 var_b = 6;              /* the PMR-171: every source by the IF path on 10 m */
                 (void)txc_fill(&in, 28500000u);
