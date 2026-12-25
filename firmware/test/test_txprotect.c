@@ -1956,6 +1956,12 @@ static void send_key(uint8_t tot, uint32_t ms)
 }
 static void test_send_limit(void)
 {
+    /* the note names step 10: every board's duty cap must be that */
+    fresh(); in.tot_s = TXPR_TOT_10MIN; tick(); key(); ticks(14990); CHECK(!out.long_tx, "149.9 s: no note");
+    ticks(20); CHECK(out.long_tx && out.step_max == 10, "150 s: the note, step 10");
+    in.temp_c = 60; tick(); CHECK(out.long_tx && out.step_max == 10, "the temperature's cap at 10 too: the note stays");
+    in.keyed = 0; in.key_req = 0; tick(); CHECK(!out.long_tx, "unkeyed: none");
+    CHECK(strstr(TXPR_LONG_TX_TEXT, "STEP 10 ") && !strncmp(TXPR_LONG_TX_MIN_TEXT, TXPR_LONG_TX, strlen(TXPR_LONG_TX)), "the texts");
     static const uint8_t tots[] = { TXPR_TOT_MIN, TXPR_TOT_MAX, TXPR_TOT_10MIN, TXPR_TOT_OFF };
     for (unsigned i = 0; i < sizeof tots; i++) {
         send_key(tots[i], TXPR_SEND_MAX_MS);

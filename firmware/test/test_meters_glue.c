@@ -55,19 +55,22 @@ static int sweep_scan, tuner_held;
 static uint32_t dial_hz = 14200000u;
 uint32_t RadioManagement_GetTXDialFrequency(void) { return dial_hz; }
 bool RadioManagement_Tune(bool on) { return on; }
+static uint8_t set_level;          /* the last level the glue asked for while keyed */
 bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
 void RadioManagement_SwitchTxRx(uint8_t mode, bool tune) { (void)tune; ts.txrx_mode = mode; unkeys++; }
-bool RadioManagement_SetPowerLevel(uint8_t band, uint8_t level) { (void)band; (void)level; return true; }
+bool RadioManagement_SetPowerLevel(uint8_t band, uint8_t level) { (void)band; ts.power_level = level; if (ts.txrx_mode == TRX_MODE_TX) set_level = level; return true; }
 uint8_t RadioManagement_GetBand(uint32_t hz) { (void)hz; return 0; }
 uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
 uint8_t Pmr171Tuner_PowerFloor(void) { return 0; }   /* tuner-floor: none here */
 uint8_t RadioManagement_PowerStepUse(uint8_t set) { return set; }
-uint8_t RadioManagement_PowerStepSet(void) { return 0; }   /* no power step set: txprotect's lowest_step off */
+static uint8_t step_set;
+uint8_t RadioManagement_PowerStepSet(void) { return step_set; }   /* 0: no power step set: txprotect's lowest_step off */
 void Pmr171TxRefuse_Trip(uint8_t txpr_reason) { (void)txpr_reason; }   /* master's trip-push: the links, not tested here */
 void Board_SetPaBiasValue(uint32_t v) { (void)v; pa_offs++; }
 void Board_EnableTXSignalPath(bool on) { (void)on; }
-bool Board_PttDahLinePressed(void) { return false; }
-bool CatDriver_CatPttActive(void) { return false; }
+static bool ptt_key, cat_key;   /* tx-timer-long: a key that is not a send's */
+bool Board_PttDahLinePressed(void) { return ptt_key; }
+bool CatDriver_CatPttActive(void) { return cat_key; }
 bool CwGen_SenderBusy(void) { return false; }
 void CwGen_AbortSending(void) {}
 void CwGen_DropKept(void) {}
@@ -93,7 +96,8 @@ int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, 
 int Pmr171TxCarrier_TuneKeyingUp(void) { return 0; }   /* band-drive-3: no tune key-up running */
 uint8_t Pmr171EepromCal_BandIndex(uint32_t freq_hz) { (void)freq_hz; return 0xff; }
 void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *other) { (void)freq_hz; *drive = *other = trim_v; }
-int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }        /* power in steps */
+static int in_watts;
+int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return in_watts; } /* 0: power in steps */
 int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }       /* no hidden 0.1-0.9 W */
 int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }   /* no power table refused */
 /* fix-406: the default at 14.2 MHz, where the other tests sit; another factor at each other frequency */
@@ -498,6 +502,104 @@ static void t_no_power(void)
     table_w = -1.0f;
 }
 
+/* review-tx-timer M1: the radio's side of a send's own limit (Pmr171TxProtect_SendLimit, _OtherKey and the tick's two
+ * lines): ms keyed until the timer's unkey, with the TX timer at 40 s */
+static void sl_key(int which, bool on)      /* the keys that are not a send's: TUNE, CAT PTT, the mic's or panel's PTT */
+{
+    if (which == 0) ts.tune = on;
+    if (which == 1) cat_key = on;
+    if (which == 2) ptt_key = on;
+}
+static void sl_ticks(unsigned n) { while (n--) { tick(); (void)Pmr171TxProtect_Tick(now_ms); } }
+static void sl_rx(void)
+{
+    for (int k = 0; k < 3; k++) sl_key(k, false);
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    sweep_scan = tuner_held = 0;
+    set_pwr(1000, 100);                                 /* a reading under the watt limit, a low SWR */
+    txpr_init(&prot, PROT_MODEL, TXPR_ANY_VARIANT);     /* no duty from the case before */
+    sl_ticks(50);
+}
+static unsigned sl_keyed(int which, unsigned at)      /* keys, and presses key which (-1 none) from tick at on */
+{
+    ts.txrx_mode = TRX_MODE_TX;
+    Pmr171TxProtect_DriveOn();
+    const unsigned u0 = unkeys;
+    unsigned n = 0;
+    while (unkeys == u0 && n < 13000u) { if (n == at && which >= 0) sl_key(which, true); sl_ticks(1); n++; }
+    CHECK(pmr171_txpr_trip_last == (uint8_t)TXPR_TOT, "ended by %u, not the TX timer", pmr171_txpr_trip_last);
+    const unsigned ms = n * 10u;
+    sl_rx();
+    return ms;
+}
+#define NEAR(ms, s) ((ms) + 50u >= (s) * 1000u && (ms) <= (s) * 1000u + 50u)
+static void t_send_limit(void)
+{
+    static const char *const nm[3] = { "TUNE", "CAT PTT", "PTT" };
+    const uint8_t tot = pmr171_tot_timer;
+    pmr171_tot_timer = TXPR_TOT_MIN;
+    sl_rx();
+    unsigned ms;
+    CHECK(Pmr171TxProtect_SendLimit(115000u) == 1, "receiving, no key: the ask refused");
+    ms = sl_keyed(-1, 0);
+    CHECK(NEAR(ms, 115u), "a send with its own limit: ended at %u ms, not 115 s", ms);
+    ms = sl_keyed(-1, 0);
+    CHECK(NEAR(ms, 40u), "the key-up after it: ended at %u ms, not the user's 40 s", ms);
+    for (int k = 0; k < 3; k++) {
+        sl_key(k, true);
+        CHECK(Pmr171TxProtect_SendLimit(115000u) == 0, "%s held: the ask taken", nm[k]);
+        sl_rx();
+        CHECK(Pmr171TxProtect_SendLimit(115000u) == 1, "%s let go: the ask refused", nm[k]);
+        sl_key(k, true); sl_ticks(1); sl_key(k, false);                 /* pressed before the send keyed */
+        ms = sl_keyed(-1, 0);
+        CHECK(NEAR(ms, 40u), "%s before the key-up: ended at %u ms, not 40 s", nm[k], ms);
+        CHECK(Pmr171TxProtect_SendLimit(115000u) == 1, "%s: the ask refused", nm[k]);
+        ms = sl_keyed(k, 6000);                                         /* pressed at 60 s, past the user's 40 s */
+        CHECK(NEAR(ms, 60u), "%s at 60 s of the send: ended at %u ms, not at once", nm[k], ms);
+    }
+    ts.txrx_mode = TRX_MODE_TX;
+    CHECK(Pmr171TxProtect_SendLimit(115000u) == 0, "in TX: the ask taken");
+    sl_rx();
+    pmr171_tot_timer = tot;
+}
+
+/* review-tx-timer L2: at 150 s keyed the duty budget caps the power, and a note says so, once every 900 ms */
+static unsigned long_run(uint8_t level, uint8_t set, int watts, const char *want)
+{
+    sl_rx();
+    ts.power_level = level; step_set = set; in_watts = watts; step = (txpr_step_t){ 0 };
+    ts.txrx_mode = TRX_MODE_TX;
+    Pmr171TxProtect_DriveOn();
+    unsigned first = 0, other = 0, notes = 0;
+    for (unsigned n = 1; n <= 16000u; n++) {
+        tick();
+        const char *const t = Pmr171TxProtect_Tick(now_ms);
+        if (!t) continue;
+        if (!want || strcmp(t, want)) { other++; continue; }
+        if (!first) first = n;
+        notes++;
+    }
+    CHECK(ts.txrx_mode == TRX_MODE_TX && !other, "level %u: 160 s keyed, %u other texts", level, other);
+    CHECK(!first || notes == (16000u - first) / 90u + 1u, "level %u: %u notes from tick %u on", level, notes, first);
+    ts.txrx_mode = TRX_MODE_RX;
+    tick();
+    CHECK(Pmr171TxProtect_Tick(now_ms) == NULL, "unkeyed: no note");
+    return first;
+}
+static void t_long_note(void)
+{
+    const uint8_t tot = pmr171_tot_timer, lvl = ts.power_level;
+    pmr171_tot_timer = TXPR_TOT_10MIN;
+    unsigned n = long_run(TXPR_POWER_STEPS - 20u, 20, 0, TXPR_LONG_TX_TEXT);
+    CHECK(n >= 14990u && n <= 15010u && set_level == TXPR_POWER_STEPS - 10u, "step 20: the note at tick %u, level %u", n, set_level);
+    CHECK(long_run(TXPR_POWER_STEPS - 11u, 11, 0, TXPR_LONG_TX_TEXT) == n, "step 11: the note with the cap");
+    CHECK(long_run(TXPR_POWER_STEPS - 10u, 10, 0, NULL) == 0, "step 10: nothing is lowered, no note");
+    CHECK(long_run(TXPR_POWER_STEPS - 5u, 5, 1, TXPR_LONG_TX_TEXT) == n, "in watts: the note, whatever the step kept beside them");
+    sl_rx();
+    ts.power_level = lvl; step_set = 0; in_watts = 0; step = (txpr_step_t){ 0 };
+    pmr171_tot_timer = tot;
+}
+
 int main(void)
 {
     CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
@@ -516,6 +618,8 @@ int main(void)
     t_no_power();
     t_recorded();
     t_rx_volts();
+    t_send_limit();
+    t_long_note();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

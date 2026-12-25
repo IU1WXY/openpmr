@@ -141,6 +141,7 @@ static void seq_read(const tun_t *t, float *fwd, float *rev)
 }
 
 static _Bool known_at(const tun_t *t) { return tun_tune_step_known(t->lay, 2, 0, t->hz); }   /* tune-range: on the radio measured first */
+static uint8_t run_tot = 61;      /* the TX timer as stored, in run() */
 typedef struct { int keyed_max, key_seen, ticks; uint32_t relays_at_key; int moved_keyed, moved_hot, key_ups; } run_t;
 static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t trip, pctx_t *pc)
 {
@@ -150,7 +151,7 @@ static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t tr
     memset(&out, 0, sizeof out);
     out.relays = t->relays;
     int keyed_ticks = 0;
-    in.tot_s = 61;
+    in.tot_s = run_tot;
     while (r.ticks < 20000) {
         in.dt_ms = 10;
         in.keyed = out.key;
@@ -1558,6 +1559,19 @@ int main(void)
     c2 = cfg; c2.time_limit_ms = 2000; setup(&T, &pc, &c2); tun_start(&T, 7100000u);
     run_t rt = run(&T, &none, 0, 0, TXPR_OK, &pc);
     CHECK(T.result == TUN_RES_TIME && T.keyed_ms <= 2000 && T.state == TUN_BYPASSED, "time limit bypasses");
+    /* tx-timer-long: a tune's own limit, 40 s at most, ends it before any TX timer; were that longer (set here past
+     * the check of the settings), 60 s keyed would, at 10 min and off too */
+    CHECK(TUN_TIME_MAX_MS <= TXPR_TOT_MIN * 1000u, "the tune's longest time is over the TX timer's shortest");
+    for (int i = 0; i < 2; i++) {
+        setup(&T, &pc, &cfg); tun_start(&T, 7100000u);
+        T.cfg.time_limit_ms = 65000; T.cfg.settle_ms = 4000;
+        run_tot = i ? TXPR_TOT_OFF : TXPR_TOT_10MIN;
+        (void)run(&T, &none, 0, 0, TXPR_OK, &pc);
+        run_tot = 61;
+        CHECK(T.result == TUN_RES_TIME && T.keyed_ms >= 60000 && T.keyed_ms <= 60020 && T.state == TUN_BYPASSED, "TX timer %s: the tune ended by %d, %u ms keyed", i ? "off" : "10 min", (int)T.result, (unsigned)T.keyed_ms);
+    }
+    c2 = cfg; c2.time_limit_ms = 2000; setup(&T, &pc, &c2); tun_start(&T, 7100000u);
+    rt = run(&T, &none, 0, 0, TXPR_OK, &pc);
     /* fix-133-watt (#133): the tune's time counts across its re-keys, never from the last key-up */
     CHECK(rt.key_ups > 1 && T.run_ms >= 2000 && rt.ticks <= 201, "time limit across %d key-ups: %u ms, %d ticks",
           rt.key_ups, (unsigned)T.run_ms, rt.ticks);

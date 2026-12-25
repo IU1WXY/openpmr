@@ -101,6 +101,11 @@
 #define TXPR_WATT_PASS_MS 5000u
 /* vu-uncal: shown while keyed when an unknown V/UHF reading passed the watt protection (txpr_out_t.watt_pass) */
 #define TXPR_HOT_MIN_TEXT "PA HOT: POWER TO LOWEST"   /* screens-fix: while the heat guard holds the lowest step */
+/* tx-timer-long: while the duty budget caps the power set (duty_cap_step, 10 on every board: test_txprotect); the second where
+ * the radio is not in power steps, where a cap is the lowest level. Both start with TXPR_LONG_TX */
+#define TXPR_LONG_TX "LONG TX: "
+#define TXPR_LONG_TX_TEXT TXPR_LONG_TX "STEP 10 AT MOST"
+#define TXPR_LONG_TX_MIN_TEXT TXPR_LONG_TX "POWER TO LOWEST"
 #define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
 #define TXPR_DERATE_N     3u     /* pa-derate: the temperature cap's points in a row */
 #define TXPR_DUTY_BUCKETS 30u    /* pa-derate: the duty window in this many buckets: keyed time leaves it 29/30 to 1 window later */
@@ -246,6 +251,7 @@ typedef struct {
     _Bool watt_pass;         /* keyed: an unknown V/UHF reading passed the watt protection in this TX (vu-uncal) */
     txpr_reason_t tripped;   /* set on the tick a trip happens, else TXPR_OK */
     uint8_t step_max;        /* pa-derate: the highest step allowed now, keyed or for the next key-up; TXPR_POWER_STEPS: no cap */
+    _Bool long_tx;           /* keyed: step_max is the duty budget's */
     _Bool abort_send;        /* end the senders that keep asking (CW text, the keyer, the digital modes' buffer): a trip,
                               * a key request met by a latch, or unkeyed by any refusal, so nothing keys by itself
                               * once the refusal clears (the duty budget refills); keyed only a latch, never the duty stop */

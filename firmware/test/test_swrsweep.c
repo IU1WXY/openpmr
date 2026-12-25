@@ -449,6 +449,11 @@ static void test_tot_live(void)
     start_mid(&s, &r, &pc, 1);
     run_until_idle(&s, &r, 1000000);
     CHECK(s.stop == SWS_STOP_TOT && r.keyed_ticks * 5 <= (int)SWS_KEY_CAP_S * 1000 + 10 && r.keyed_ticks * 5 >= (int)SWS_KEY_CAP_S * 1000, "TOT off: capped at %d s", (int)SWS_KEY_CAP_S);
+    /* tx-timer-long: at 10 min the sweep keeps to its 60 s */
+    start_mid(&s, &r, &pc, 1);
+    r.in.tot_s = TXPR_TOT_10MIN;
+    run_until_idle(&s, &r, 1000000);
+    CHECK(s.stop == SWS_STOP_TOT && !r.keyed && r.keyed_ticks * 5 >= 60000 && r.keyed_ticks * 5 <= 60010, "live: TX timer 10 min, keyed %d ms", r.keyed_ticks * 5);
     /* a single sweep past TOT: 256 points, long dwell */
     port_ctx_t pc2 = { 0 };
     sws_port_t p = port_of(&pc2);

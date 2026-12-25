@@ -69,6 +69,8 @@ static _Bool  pass_shown;              /* vu-uncal: the watt pass's warning is u
 static uint32_t pass_ms;               /*   and when it was last drawn */
 static _Bool  hot_shown;               /* screens-fix: the heat guard's note is up in this TX */
 static uint32_t hot_ms;                /*   and when it was last drawn */
+static _Bool  long_shown;              /* tx-timer-long: the duty budget's note is up in this TX */
+static uint32_t long_ms;               /*   and when it was last drawn */
 static txpr_step_t step;               /* the step-down while hot, held */
 static txpr_send_t send_ask;           /* tx-timer-long: a send's own limit, waiting for its key-up */
 static uint8_t level_cap;             /* the lowest level allowed at the last tick, 0 none: band-drive-2 power_min, band-drive-3 hold_next, pa-derate step_max */
@@ -435,6 +437,18 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         pass_shown = 1;
         pass_ms = ms;
         return TXPR_WATT_PASS_TEXT;
+    }
+    // tx-timer-long: while the duty budget holds less than the power set (a higher level is less power). In watts the
+    // step that gives them isn't kept, so the note is given there whatever they are: it names a limit, not a drop
+    if (!out.long_tx || !((step.stepped ? step.saved : ts.power_level) < level_cap || Pmr171EepromCal_PwrWOn(freq) != 0))
+    {
+        long_shown = 0;
+    }
+    else if (!long_shown || ms - long_ms >= 900u)
+    {
+        long_shown = 1;
+        long_ms = ms;
+        return RadioManagement_PowerStepSet() != 0u ? TXPR_LONG_TX_TEXT : TXPR_LONG_TX_MIN_TEXT;
     }
     return NULL;
 }
