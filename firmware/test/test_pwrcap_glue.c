@@ -289,8 +289,14 @@ static void outside(void)
     /* asked for in receive it changes no key-up but TUNE's; a beacon on the air keeps its own power; not in steps: none */
     PUT(0, 5, DEMOD_CW); CHECK(set_w(150) == NULL);
     const float f15 = key_up();
+    ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT; tuning = true;
+    const float t15 = key_up();                                                  /* TUNE's own key-up at the 15 W set */
+    tuning = false;
     CHECK(Pmr171EepromCal_OutStart(dial, 70u) && bits_same(key_up(), f15));      /* a PTT key-up between a trip and the tick after it */
+    tuning = true; CHECK(key_up() < t15);
     Pmr171EepromCal_OutEnd();
+    CHECK(bits_same(key_up(), t15));                                             /* the carrier's figure is gone with it */
+    tuning = false;
     uint8_t by;
     CHECK(Pmr171EepromCal_SendStart(dial, 10u) != 0u && Pmr171EepromCal_OutGives(dial, 70u, &by) == 0u && !Pmr171EepromCal_OutStart(dial, 70u));
     Pmr171EepromCal_SendEnd();
