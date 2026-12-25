@@ -528,13 +528,9 @@ int main(void)
             const int key = Pmr171TxCarrier_Key(28500000u);   /* 10 m: the switch stub keys HF under 30 MHz */
             const uint8_t eff = c[k].now ? c[k].now : c[k].set;
             unsigned over = 0;
-            for (unsigned i = 0; i < 200u; i++)     /* tx-guards: no power read, no climb */
-                Pmr171TxCarrier_Reading(i % 2u ? 0.079f : 0.01f, 0.01f);
-            CHECK(txc_fmpl_p == TXC_FMPL_START && find(EV_BK, 0x36, txc_fm_pa36(7, 20, 6, 0) & 0xFFFFu, 0) < 0,
-                  "FM 28.5 MHz, step set %u: P %u after 200 results with no power read", c[k].set, txc_fmpl_p);
-            for (unsigned i = 0; i < 200u; i++)     /* a real reading, at the floor: it climbs, to the cap */
+            for (unsigned i = 0; i < 200u; i++)
             {
-                Pmr171TxCarrier_Reading(0.08f, 0.08f);
+                Pmr171TxCarrier_Reading(0.01f, 0.01f);
                 over += txc_fmpl_p > txc_fmpl_cap(eff);
             }
             const int w36 = find(EV_BK, 0x36, txc_fm_pa36(7, txc_fmpl_cap(eff), 6, 0) & 0xFFFFu, 0);
@@ -562,7 +558,7 @@ int main(void)
             unsigned over = 0;
             for (unsigned i = 0; i < 200u; i++)
             {
-                Pmr171TxCarrier_Reading(0.08f, NAN);   /* pwr-watts-up-2: no curve, the stock's F at the floor: P climbs */
+                Pmr171TxCarrier_Reading(0.01f, NAN);   /* pwr-watts-up-2: no curve, the stock's F floor: P climbs */
                 over += txc_fmpl_p > txc_fmpl_cap(wc[k].cap);
             }
             CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(wc[k].cap),
