@@ -627,6 +627,9 @@ void Pmr171Ft8_Tick(void)
         Pmr171Ft8_StationText(call, sizeof call);
         call[strcspn(call, " ")] = 0;
         fx_keep(E, call, Pmr171UiModes_Picked());       /* a list that is full keeps these */
+#ifndef PMR171_RX_ONLY
+        fx_keep_their(E, RUN.seq.their);
+#endif
         const uint32_t c0 = DWT->CYCCNT, most = slice_len(now, (int64_t)now + off);
         int r;
         do {

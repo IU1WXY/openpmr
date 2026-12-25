@@ -34,6 +34,13 @@ bool fx_run_grid_ok(const char *g)
         && g[2] >= '0' && g[2] <= '9' && g[3] >= '0' && g[3] <= '9';
 }
 
+/* a text no message can carry whole would key the radio and send nothing, or go out as free text */
+static bool fits(const char *text)
+{
+    struct fx_decode d;
+    return fx_parse(text, &d) == 0 && d.kind != FX_K_OTHER;
+}
+
 int fx_run_start(struct fx_run *r, const struct fx_seq_cfg *c, uint8_t mode, uint8_t how, uint8_t parity,
                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms)
 {
@@ -57,6 +64,7 @@ int fx_run_start(struct fx_run *r, const struct fx_seq_cfg *c, uint8_t mode, uin
         d.snr = 0;                        /* the report: the link's line doesn't carry it here */
         if (!fx_seq_answer(&s, &d)) return FXR_E_VALUE;
     }
+    if (how != FXR_TEXT && !fits(s.tx)) return how == FXR_CQ ? FXR_E_CALL : FXR_E_VALUE;
     const uint8_t keyed = r->run >= FXR_KEYING || r->unkey;
     fx_run_init(r);
     r->seq = s;
@@ -133,6 +141,7 @@ static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
             if (r->seq.state < FXS_CQ || r->seq.state > FXS_73) return halt(r, FXR_S_DONE);
             return FXR_NONE;
         }
+        if (r->how != FXR_TEXT && !fits(r->text)) return halt(r, FXR_S_DONE);   /* K1ABC/P with VE3/W1AW/R: no report */
         r->slot = slot;
         r->run = FXR_KEYING;
         return FXR_KEY;

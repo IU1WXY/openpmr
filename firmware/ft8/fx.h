@@ -107,6 +107,8 @@ int fx_decode_step(struct fx *e, int steps);
 /* a full list (FX_MAX_DECODES) drops its weakest line for a stronger new one. Never dropped, and put in whatever their
  * strength: a line sent to call, and the one whose text is picked (NULL or "": none) */
 void fx_keep(struct fx *e, const char *call, const char *picked);
+/* the station being worked ("": none): its hash is read as its call however many others are heard in between */
+void fx_keep_their(struct fx *e, const char *call);
 /* the place of the line the last fx_decode_step dropped, those after it now one place up; -1: none. Of one step a call */
 int fx_list_gone(const struct fx *e);
 /* the slot the list was heard in */
