@@ -80,7 +80,11 @@ The first start of test.14 or later moves your settings, key slots and channels 
 
 Going back to test.13 or older changes your settings with no message on the radio. The older build starts from your settings and key slots as they were at that first start, so a TX lock set since is gone and a key cleared since is back. It can't save channels, and once the newer build has copied its store over, the older build finds no channel list. When you update again, the newer build carries on from its own copy and drops what you changed on the older build. The app and `pmr171 fw update` ask before they write an older build; an update from a stick can't. Check the TX lock and your settings after each step. <!-- TX -->
 
-Going back to test.15 or test.14 from any newer version, test.15 to test.14 too, starts every setting at its default, TX lock among them. Your channels and key slots stay. Save a backup in the app first: Settings › Back up. Check the TX lock and your settings afterwards. That comes from the code, not from trying it. <!-- TX -->
+Going back from test.15 to test.14 starts every setting at its default, TX lock among them. Your channels and key slots stay. That comes from the code, not from trying it. <!-- TX -->
+
+Going back to test.15 or test.14 from the version after test.15 keeps your settings, channels and key slots. A power set in watts becomes a power step that gives no more. What the older build would send with more power or less protection comes back on its safe choice: the radio's own tuner is off, 10 m and 6 m TX is off, "TX audio from" is the mic if it was USB I/Q, the TX timer is 60 s if it was longer, and the compressor is at 0 if it was OFF. Tested on a computer, not on a radio. <!-- TX -->
+
+Either way, save a backup in the app first (Settings › Back up), and check the TX lock and your settings afterwards.
 
 The version after test.15 keeps your settings when you go back to it from a later one. A value it doesn't know goes to its default. Tested on a computer.
 
