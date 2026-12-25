@@ -265,8 +265,9 @@ static void under_floor(void)
         dial = hz[i];
         const uint8_t b = tun_band(dial), slot = Pmr171EepromCal_TxBandIndex(dial, &other), fl = tn.lay->floor_step[b],
                       ts0 = tun_tune_step(tn.lay, 2, 0, dial);   /* tune-range-2: the tune's own step, CW's */
-        const float fw = tn.lay->floor_dw[b] / 10.0f, tfw = fw * ts0 * ts0 / (float)(fl * fl);   /* the table's watts at each */
-        CHECK(fl > 1u && ts0 > 1u && ts0 <= fl && pwrtab_row(m, slot) >= 0);
+        const float fw = tn.lay->floor_dw[b] / 10.0f, tfw = fw * ts0 * ts0 / (float)(fl * fl),   /* the table's watts at each */
+                    sfw = ts0 < fl ? tfw : fw;             /* a sweep: never over the raised key-up (80 m: the tune's step is the higher) */
+        CHECK(fl > 1u && ts0 > 1u && pwrtab_row(m, slot) >= 0);
         pmr171_hfp.row[slot] = 100u;
         for (unsigned k = 0; k < PWRTAB_POINTS; k++)
             pmr171_pwrtab[pwrtab_row(m, slot)][k] =
@@ -286,8 +287,8 @@ static void under_floor(void)
                 CHECK(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w) < 1.1f);  /* TUNE as the TX power: the watts set */
             } else {
                 CHECK(NEAR(kw, fw));                               /* a normal key-up is raised to the tuner's lowest */
-                CHECK(cap == ts0 && ts_ < (float)ts0 + 0.01f && ss < (float)ts0 + 0.01f);
-                CHECK(NEAR(tw, tfw) && NEAR(sw, tfw));             /* the tuner's tune and a sweep at CW's own step, under it */
+                CHECK(cap == (ts0 < fl ? ts0 : fl) && ts_ < (float)ts0 + 0.01f && ss < (float)cap + 0.01f);
+                CHECK(NEAR(tw, tfw) && NEAR(sw, sfw));             /* the tuner's tune at CW's own step, a sweep at the lower of the two */
                 CHECK(NEAR(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w), fw));   /* TUNE as the TX power */
             }
             /* a tune's own step under the lowest is never raised past that step */

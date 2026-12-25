@@ -47,8 +47,9 @@ static const tun_layout_t layouts[] = {
        * another mode at the same step. FM sends 0.875 of it, USB 1.037. test_tuner.c works every row out from the readings */
       { /* tune-range-2: range 0, read in FM only: CW step s gives what FM step s / 0.875 gave on the owner's meter. The
          * lowest step at 0.25 W or more on our meter: 160 m 7 (0.32 W), 40 m 12 (0.27), 20 m 12 (0.30), 17 m 11 (0.32).
-         * 80 m keeps 9: under its drive cap about 2.3 W, which may be too little to read */
-        { 0, { 7, 9, 0, 12, 0, 12, 11, 0, 0, 0, 0, 0 }, { 52, 24, 0, 40, 0, 49, 50, 0, 0, 0, 0, 0 } },
+         * 80 m 11, under its drive cap (0.32 by the sum; on the radio on 25 Dec 2026 FM steps 10 and 12, the drive of CW 8.75 and
+         * 10.5, read 0.13 and 0.25 W, so 9 and 10 are too little) */
+        { 0, { 7, 11, 0, 12, 0, 12, 11, 0, 0, 0, 0, 0 }, { 52, 53, 0, 40, 0, 49, 50, 0, 0, 0, 0, 0 } },
         /* tune-range: range 1, one radio at 12.0 and 13.8 V (tools/watts/readings.txt, and the forward readings in
          * test/data/meter-fit-78.txt): the lowest step read there that gives 0.25 W on our meter and 5 W or less. 160 m 10
          * (0.26 W) and 17 m 10 (0.25 to 0.26) sit on that limit, 40 m 13 (0.36 or more), 30 m 10 (0.29). None on 20, 15, 12
