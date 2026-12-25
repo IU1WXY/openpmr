@@ -41,6 +41,14 @@ enum { VFO_A, VFO_B };
 #define EEPROM_XVERTER_OFFSET_TX_HIGH 428
 #define EEPROM_XVERTER_OFFSET_TX_LOW 429
 #define EEPROM_FILTER_PATH_MAP_BASE 200
+/* count-freeze: the rows stored for the older versions' sake, not in this short table; test_stepback has them */
+#define EEPROM_TX_AUDIO_SRC 900
+#define EEPROM_PMR171_TUNER_ON 901
+#define EEPROM_PMR171_SPUR_TX 902
+#define EEPROM_TX_AUDIO_COMPRESS 903
+#define EEPROM_PMR171_COMP_OFF 904
+#define TX_AUDIO_DIGIQ 4
+#define TX_AUDIO_COMPRESSION_MIN (-1)
 #define ID_REGION 433
 #define ID_LAST 436
 
@@ -222,7 +230,7 @@ static void case_newer_store(void)
 {
     enum { OWN = MAX_VAR_ADDR + 1u };
     static const struct { uint16_t n; bool keeps; } cnt[] = {
-        { 1, true }, { OWN, true }, { OWN + 3u, true }, { NB_OF_VAR, true }, { NB_OF_VAR + 1u, false }, { 0x8000u, false }, { 0xFFFEu, false }, { 0xFFFFu, false }, { 0, false } };
+        { 1, true }, { OWN, true }, { OWN + 3u, true }, { 1013, true }, { NB_OF_VAR, true }, { NB_OF_VAR + 1u, false }, { 0x8000u, false }, { 0xFFFEu, false }, { 0xFFFFu, false }, { 0, false } };
     CHECK(sr_start() && !UiConfiguration_HasRecord());   /* no count at all */
     for (unsigned c = 0; c < sizeof cnt / sizeof cnt[0]; c++)
     {

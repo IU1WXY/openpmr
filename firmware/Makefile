@@ -160,8 +160,9 @@ B11 ?= 4a008bef8cc4d0f137cc65cac75dd6564d6d7f1a
 OLD_b11 = $(B11)
 OLD_t13 = $(shell git rev-parse -q --verify v1.0-beta1-test.13^{commit} 2>/dev/null)
 OLD_t14 = $(shell git rev-parse -q --verify v1.0-beta1-test.14^{commit} 2>/dev/null)
+OLD_t15 = $(shell git rev-parse -q --verify v1.0-beta1-test.15^{commit} 2>/dev/null)
 OLD_H_t13 = $(OLD_t14)
-B11_T = $(if $(ECG_T),$(if $(shell git cat-file -e $(B11) 2>/dev/null && echo y),build/test_pwr_b11) $(if $(OLD_t14),build/test_pwr_t14 $(if $(OLD_t13),build/test_pwr_t13)))
+B11_T = $(if $(ECG_T),$(if $(shell git cat-file -e $(B11) 2>/dev/null && echo y),build/test_pwr_b11) $(if $(OLD_t15),build/test_pwr_t15) $(if $(OLD_t14),build/test_pwr_t14 $(if $(OLD_t13),build/test_pwr_t13)))
 # ptt-stops-send: set here, before the test rule reads it (set after it, the list got nothing and the test was run unbuilt)
 PTTS_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttstop_glue.c
 PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
@@ -361,6 +362,7 @@ test: build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_b
 	$(if $(ECG_T),timeout 60 ./build/test_pwrfloor_glue build/pwr_forms.txt,@echo "pwrfloor glue: skipped, no $(ECG_SRC)")
 	$(if $(ECG_T),timeout 60 ./build/test_pwrcap_glue,@echo "pwrcap glue: skipped, no $(ECG_SRC)")
 	$(if $(filter %_b11,$(B11_T)),timeout 60 ./build/test_pwr_b11 build/pwr_forms.txt,@echo "pwr b11: skipped, commit $(B11) not in this clone")
+	$(if $(filter %_t15,$(B11_T)),timeout 60 ./build/test_pwr_t15 build/pwr_forms.txt,@echo "pwr t15: skipped, its tag not in this clone")
 	$(if $(filter %_t14,$(B11_T)),timeout 60 ./build/test_pwr_t14 build/pwr_forms.txt,@echo "pwr t14: skipped, its tag not in this clone")
 	$(if $(filter %_t13,$(B11_T)),timeout 60 ./build/test_pwr_t13 build/pwr_forms.txt,@echo "pwr t13: skipped, its tag not in this clone")
 	$(if $(ECG_T),timeout 60 ./build/test_cplload_glue,@echo "cplload glue: skipped, no $(ECG_SRC)")
@@ -1182,6 +1184,7 @@ build/test_save_result: mainview/mainview.c $(SR_MAIN) test/test_save_result.c t
 	awk '/^static uint16_t UiWriteSettingEEPROM_UInt16\(uint16_t addr, uint16_t set_val\)/{p=1} p&&/^#ifdef PMR171_BOARD/{exit} p{print}' $(SR_CFG) > build/sr_save.c
 	awk '/^static uint16_t __attribute__ \(\(noinline\)\) UiWriteSettingEEPROM_UInt32_16/{p=1} p&&/^#if 0/{exit} p{print}' $(SR_CFG) >> build/sr_save.c
 	awk '/^static uint16_t UiWriteSettingEEPROM_Filter\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
+	awk '/^#define STORE_NOT_OLD/{p=1} p&&/^#endif/{exit} p{print}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint16_t UiConfiguration_WriteConfigEntryData\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk '/^\/\/ save-result: a save.s result/||/^uint16_t UiConfiguration_WriteConfigEntries\(/{p=1} p&&/^#ifdef PMR171_BOARD/{exit} p{print}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint32_t UiConfiguration_SettingsHash\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
@@ -1197,6 +1200,18 @@ build/test_save_result: mainview/mainview.c $(SR_MAIN) test/test_save_result.c t
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -Itest -Iuitime -I$(dir $(FLASH_SRC)) -I$(dir $(FLASH_SRC))../../drivers/pmr171 \
 	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' -DCONFIG_STORAGE_SRC='"$(abspath $(dir $(FLASH_SRC))../config_storage.h)"' \
 	  -DSR_SAVE_C='"$(abspath build/sr_save.c)"' -DSR_LOAD_C='"$(abspath build/sr_load.c)"' -DSR_AUTO_C='"$(abspath build/sr_auto.c)"' -DSR_PTT_C='"$(abspath build/sr_ptt.c)"' -DSR_START_C='"$(abspath build/sr_start.c)"' -DSR_OFF_C='"$(abspath build/sr_off.c)"' test/test_save_result.c chanstore/chanstore.c chanstore/chs2.c -o $@
+
+# count-freeze: a store saved by this version, loaded by test.14's and test.15's own code (test/step_back.sh)
+STEPB_SRC = $(sort $(TXPR) chanstore/chanstore.c chanstore/chs2.c)
+build/stepb_here: test/test_stepback.c test/step_back.sh test/glue_cut.awk test/test_flash_store.c mainview/mainview.c $(SR_CFG) $(STEPB_SRC) $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC) Makefile | build
+	CC_FLAGS='$(CFLAGS) $(FLASH_CFLAGS)' bash test/step_back.sh here "" $@ $(STEPB_SRC) $(sort $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC))
+build/stepb_t14 build/stepb_t15: build/stepb_%: test/test_stepback.c test/step_back.sh test/glue_cut.awk Makefile | build
+	CC_FLAGS='$(CFLAGS) $(FLASH_CFLAGS)' bash test/step_back.sh $* $(OLD_$*) $@ $(STEPB_SRC)
+run-stepback: build/stepb_here $(if $(OLD_t14),build/stepb_t14) $(if $(OLD_t15),build/stepb_t15)
+	./build/stepb_here
+	$(if $(OLD_t14),./build/stepb_here write | ./build/stepb_t14,@echo "step back: test.14 skipped, its tag not in this clone")
+	$(if $(OLD_t15),./build/stepb_here write | ./build/stepb_t15,@echo "step back: test.15 skipped, its tag not in this clone")
+test: run-stepback
 
 # firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
 SIM = ../tools/catsim/catsim.c ../tools/catsim/catsim_bound.c
@@ -1558,7 +1573,7 @@ build/test_vfoctl_glue: test/test_vfoctl_glue.c $(OPG_SRC) $(OPR) $(OPC) $(TXP) 
 	awk '/^static (uint32_t keyup_hz|void fill_state|void radio|int16_t vfo_steps|bool vfo_ctl)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/vfoctl_fns.c
 	$(CC) $(CFLAGS) -DVFOCTL='"$(abspath build/vfoctl_fns.c)"' test/test_vfoctl_glue.c $(OPR) $(OPC) $(TXP) -o $@
 
-build/test_pwr_b11 build/test_pwr_t13 build/test_pwr_t14: build/test_pwr_%: test/test_pwr_b11.c test/pwr_old.sh Makefile | build
+build/test_pwr_b11 build/test_pwr_t13 build/test_pwr_t14 build/test_pwr_t15: build/test_pwr_%: test/test_pwr_b11.c test/pwr_old.sh Makefile | build
 	CC_FLAGS='$(CFLAGS)' bash test/pwr_old.sh $* $(OLD_$*) $(or $(OLD_H_$*),$(OLD_$*)) $@ $(sort $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) $(CUI) $(MMP) channel/channel_manager.c $(OPR))
 
 # watts-fix: the same harness with the TX protection's own hold, its tick's caps and the settings load's own lines

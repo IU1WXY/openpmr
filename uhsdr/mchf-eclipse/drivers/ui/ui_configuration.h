@@ -766,6 +766,10 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_PWR_PCT                       1014    // PMR-171 watts-power: "100 % means 20 W", 1: a program's 0-100 % is 0.2 W each; 0 (the default): the stock's step
 #define EEPROM_PMR171_WC_LAST                       1016    // PMR-171 world-read: 1016-1018 the channel in use: a built-in one by frequency low, high, mode and a check of its row, one of the user's own by its index and check (firmware/worldchan), 0 none
 #define PMR171_WC_LAST_IDS                          3
+#define EEPROM_PMR171_COMP_OFF                      500     // PMR-171 count-freeze: 1: the compressor's level (167) is OFF, and 167 holds 0, the gentlest: test.14 has no limit at OFF. In use only while 167 holds 0
+/* count-freeze: the entry count every save writes, test.14's own. test.14 and test.15 load every default, and save them over
+ * the user's settings, when the count is above their own. So it stays at this for all of 1.x, whatever EEPROM_FIRST_UNUSED is */
+#define PMR171_STORE_COUNT                          1013
 #define EEPROM_FIRST_UNUSED                         1019		// change this if new value ids are introduced, must be correct at any time
 /* store-id-check (from #107's fix-107-2): the highest PMR-171 ids stay below EEPROM_FIRST_UNUSED; MAX_VAR_ADDR is the one below it,
  * and an id past it fails nothing else at build time. The power table, the tuner memory's SWR ids and the sideband ids are checked

@@ -394,7 +394,11 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
 	{ ConfigEntry_Int32 | Calib_Val, EEPROM_TScal3_High,&mchf_touchscreen.cal[3], -1,INT32_MIN,INT32_MAX},    // INT DEFAULT PROBLEM,see above
 	{ ConfigEntry_Int32 | Calib_Val, EEPROM_TScal4_High,&mchf_touchscreen.cal[4], 74886,INT32_MIN,INT32_MAX}, // INT DEFAULT PROBLEM,see above
 	{ ConfigEntry_Int32 | Calib_Val, EEPROM_TScal5_High,&mchf_touchscreen.cal[5], -1630326,INT32_MIN,INT32_MAX}, // INT DEFAULT PROBLEM,see above
+#ifdef PMR171_BOARD
+	{ ConfigEntry_UInt16, EEPROM_NUMBER_OF_ENTRIES,&number_of_entries_cur_fw,PMR171_STORE_COUNT,PMR171_STORE_COUNT,PMR171_STORE_COUNT},   // count-freeze: a step back to test.14 or test.15 keeps the settings
+#else
 	{ ConfigEntry_UInt16, EEPROM_NUMBER_OF_ENTRIES,&number_of_entries_cur_fw,EEPROM_FIRST_UNUSED,EEPROM_FIRST_UNUSED,EEPROM_FIRST_UNUSED},
+#endif
 	{ ConfigEntry_UInt16, EEPROM_DSP_MODE_MASK,&ts.dsp.mode_mask,DSP_SWITCH_MODEMASK_ENABLE_DEFAULT,DSP_SWITCH_MODEMASK_ENABLE_DSPOFF,DSP_SWITCH_MODEMASK_ENABLE_MASK},
     { ConfigEntry_UInt8, EEPROM_ENABLE_PTT_RTS,&ts.enable_ptt_rts,0,0,1},
 	{ ConfigEntry_UInt32_16, EEPROM_CW_DECODER_THRESH,&cw_decoder_config.thresh,CW_DECODER_THRESH_DEFAULT,CW_DECODER_THRESH_MIN,CW_DECODER_THRESH_MAX}, // NO INT DEFAULT PROBLEM
@@ -1377,6 +1381,45 @@ static int32_t UiConfiguration_CompareConfigBuildVersions(uint major, uint32_t m
 }
 
 
+#ifdef PMR171_BOARD
+/* count-freeze (docs/reports/count-freeze.md): the value of a setting that test.14 or test.15 acts on with more power than this
+ * version does, 0 none. It is stored with STORE_NOT_OLD on it, out of their range, so there it loads its default, which is safe. */
+#define STORE_NOT_OLD 0x80u
+static uint8_t UiConfiguration_OldUnsafe(uint16_t id)
+{
+    switch (id)
+    {
+    case EEPROM_TX_AUDIO_SRC:       return TX_AUDIO_DIGIQ;   // test.14 drives as hard as it can on any I and Q; there: the mic
+    case EEPROM_PMR171_TUNER_ON:    return 1;   // test.14 tunes with 9 to 12 W on 20 and 17 m; there: the tuner off
+    case EEPROM_PMR171_SPUR_TX:     return 1;   // both send voice in narrow FM on 10 m with about 15 W at any step; there: no TX on 10 m and 6 m
+    default:                        return 0;
+    }
+}
+
+static void UiConfiguration_ReadNotOld(const ConfigEntryDescriptor* ced_ptr)   // after the row's own read
+{
+    uint16_t v = 0;
+    const uint8_t u = UiConfiguration_OldUnsafe(ced_ptr->id);
+    if (u != 0 && ConfigStorage_ReadVariable(ced_ptr->id, &v) == 0 && v == (STORE_NOT_OLD | u))
+    {
+        *(volatile uint8_t*)ced_ptr->val_ptr = u;
+    }
+    if (ced_ptr->id == EEPROM_TX_AUDIO_COMPRESS && *(volatile int16_t*)ced_ptr->val_ptr == 0
+            && ConfigStorage_ReadVariable(EEPROM_PMR171_COMP_OFF, &v) == 0 && v == 1)
+    {
+        *(volatile int16_t*)ced_ptr->val_ptr = TX_AUDIO_COMPRESSION_MIN;
+    }
+}
+
+static uint16_t UiConfiguration_WriteComp(int16_t level)   // OFF as 0 and its mark; the mark first, so a cut between them loses no OFF
+{
+    const bool off = level == TX_AUDIO_COMPRESSION_MIN;
+    const uint16_t retval = UiWriteSettingEEPROM_UInt16(EEPROM_PMR171_COMP_OFF, off ? 1 : 0);
+    const uint16_t r = UiWriteSettingEEPROM_Int16(EEPROM_TX_AUDIO_COMPRESS, off ? 0 : level);
+    return retval == HAL_OK ? r : retval;   // save-result: the first one's failure kept
+}
+#endif
+
 void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, bool load_default)
 {
     switch(ced_ptr->typeId & ConfigEntry_TypeMask)
@@ -1415,6 +1458,9 @@ void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, b
 //    break;
 
     }
+#ifdef PMR171_BOARD
+    if (!load_default) { UiConfiguration_ReadNotOld(ced_ptr); }
+#endif
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     Pmr171Cat_CalDrop(ced_ptr->val_ptr);   // cat-cal-ram (#326): a load or "load defaults" ends CAT's hold, so its value saves
 #endif
@@ -1422,6 +1468,11 @@ void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, b
 uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_ptr)
 {
     uint16_t retval = HAL_ERROR;
+#ifdef PMR171_BOARD
+    if (ced_ptr->id == EEPROM_TX_AUDIO_COMPRESS) { return UiConfiguration_WriteComp(*(volatile int16_t*)ced_ptr->val_ptr); }
+    const uint8_t u = UiConfiguration_OldUnsafe(ced_ptr->id);
+    if (u != 0 && *(volatile uint8_t*)ced_ptr->val_ptr == u) { return UiWriteSettingEEPROM_UInt16(ced_ptr->id, STORE_NOT_OLD | u); }
+#endif
     switch(ced_ptr->typeId & ConfigEntry_TypeMask)
     {
 
