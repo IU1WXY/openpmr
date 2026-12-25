@@ -13,7 +13,7 @@ Plain DIGI (DIGU or DIGL with no codec of the radio's own; DIG-U and DIG-L to a 
 | test.12, test.13, test.14 | read | no branch, tone 0 Hz, as above |
 | before test.12 | not checked | DIGI without a codec dates from 2 Dec 2026 (c1a589439) |
 
-- **PTT:** the mic's PTT, CAT, the app and VOX all key it, and all sent nothing. A voice keyer clip is let through in DIGI too (`env_path`) and was silent as well. USB I/Q as the source did go out: it has its own branch.
+- **PTT:** the mic's PTT, CAT, the app and VOX all key it, and all sent nothing. A voice keyer clip can't start in DIGI: `mode_ok()` takes USB, LSB, AM and FM only (corrected, digi-usb). USB I/Q as the source did go out: it has its own branch.
 - **Bluetooth:** its PTT keys as CAT's does. Which input its sound comes in by was not traced.
 - **The radio's own sends** (FT8, JS8, SSTV, Olivia, WSPR) start only in USB or LSB, so never in DIGI. RTTY, PSK31 and FreeDV have codecs and were not affected.
 - **Screen and meters:** nothing refuses the key-up. By reading, the power meter has no forward power to read. From `own-gain` on, TUNE there would end with "TX OFF: NO POWER MEASURED" where the table gives 3 W or more; test.14 and test.15 have no such trip.
@@ -35,7 +35,7 @@ Plain DIGI (DIGU or DIGL with no codec of the radio's own; DIG-U and DIG-L to a 
 
 ## For the owner: the microphone in DIGI
 Other radios have a data key-up that mutes the microphone and sends the data input: Hamlib calls it "PTT Data (Mic-muted)", and sends Kenwood radios TX1 for it and TX0 for the microphone. Ours has one setting for every mode, "TX audio from", and it starts on mic. The brief's words are followed as written: USB audio sends the computer's sound and never the microphone, and on mic the microphone goes out, in DIGI too, as it does in USB today.
-1. Should plain DIGI send the computer's sound even while "TX audio from" is on mic? Recommended: yes, since that is what a data mode does elsewhere, and a program that keys DIGI could then never send the room. It needs a job of its own (VOX and the USB buffer read the setting too). If nothing is said, it follows the setting.
+1. Should plain DIGI send the computer's sound even while "TX audio from" is on mic? Recommended: yes, since that is what a data mode does elsewhere, and a program that keys DIGI could then never send the room. It needs a job of its own (VOX and the USB buffer read the setting too). If nothing is said, it follows the setting. The owner said yes on 25 Dec 2026: `digi-usb.md`.
 
 ## Tests
 On f4cf6f544, 0 failed in each: digitx 1059 checks, digsend 4263, voicelim 1201, fdvair 56, fdvtail 8953, fmdev 3428, fmdec 738, cwkeep 162208, cwstop 78, txrxswitch 1061, txrxswitch_dev 1887, pwrfloor_glue 1729700, drivewin 2853550, pttover 1939, tuner 428500, usbkbd 475, unknown_board 244997, keygate_glue 28, and wattstab, meters_glue, vox_glue, keyup_ops, fault, ft817mode.
