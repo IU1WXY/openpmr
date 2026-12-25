@@ -2,6 +2,8 @@
 
 Branch `region-plans`, from `master` 3c8966423. Code: 4ca270ad6 (ham rows, help), 2ccbb9c8c (service rows, channel sets); manual and changelog: 8efb02de9. No radio, no firmware build, no pull request.
 
+After the review of #427: `txp_narrow` refuses AM on 60 m in Regional with US or Canada: 2.8 kHz at most (97.303(h), RBR-4 C21). IARU regions 1 to 3 keep AM: the ITU table gives no width. The three IARU band plans give 2700 Hz at most from 5354 to 5366 kHz, but Regional holds allocations, not band plans. LSB fits a US or Canadian channel with the dial 3 kHz above its USB carrier, the whole signal inside the row (tested). Region 3's 40 m stays at the ITU's 7200 kHz; Australia (Amateur Stations Class Licence 2023, F2023L01648) and New Zealand (General User Radio Licence for Amateur Radio Operators, Notice 2025) both list 7200 to 7300 kHz too, and have no plan of their own here.
+
 ## Ham rows (`firmware/txpolicy/txpolicy_plans.c`)
 1. Region 3, 40 m: 7000-7200 kHz. UHSDR's band list for Region 3 (`radio_management.c`) ended at 7300 and now ends at 7200 too, as Region 1's does. So with Region 3 set, 7200-7300 kHz counts as outside the 40 m band in the band list, as it already does in Region 1; the default TX range allows it as before.
 2. US and Canada, 60 m: 5351.5-5366.5 kHz whole, in place of the channel 3 row.

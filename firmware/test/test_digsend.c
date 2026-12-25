@@ -243,7 +243,11 @@ static arm_fir_instance_f32 Fir_TxFreeDV_Interpolate_I, Fir_TxFreeDV_Interpolate
 #include "amlin.h"
 static amlin_map_t am_map;
 static amlin_t am_state;
-static void Pmr171AmLin_Start(void) { amlin_map_plain(&am_map); amlin_start(&am_state); }
+static void Pmr171AmLin_Start(void)     /* a PA whose volts go straight with the drive: its peak the step's own, as every table map has it */
+{
+    for (unsigned i = 0; i <= AMLIN_N; i++) am_map.f[i] = (float)i / (float)AMLIN_N;
+    amlin_start(&am_state);
+}
 static void Pmr171AmLin_Block(float *a, unsigned n) { amlin_run(&am_state, &am_map, a, a, n); }
 #else
 static void Pmr171AmLin_Start(void) {}
