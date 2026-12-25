@@ -180,6 +180,7 @@ static const char *const no_text[] = { NULL, "Needs USB or LSB with DIG audio", 
 static struct wspr_run RUN;
 static struct wspr_syn syn;
 static volatile uint8_t tx_audio, tx_done;   /* as the JS8 glue's */
+static bool asked;                           /* a key-up's own limit asked for, not keyed yet */
 static bool run_lsb, live, once, key_ate;    /* live: on, its end not yet told; once: a "next" was sent */
 static uint32_t txr0, trip0, key_ms, air_ms, msg_n;
 static uint32_t dial0;
@@ -428,12 +429,14 @@ void Pmr171WsprTx_Tick(uint32_t now, int64_t off)
         if (air_hz && wspr_syn_prepare(&syn, m.data[msg_n % m.n], (float)air_hz, AUDIO_SAMPLE_RATE, 0, run_lsb) == 0
             && !RadioManagement_IsTxDisabled() && !Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_WSPR)) {
             Pmr171Wspr_Skip();                      /* this slot is ours: its half-heard window isn't decoded */
-            if (Pmr171TxProtect_SendLimit(WSPRT_LIMIT_MS))   /* this key-up's own limit, over the user's TX timer; 0: no key-up */
+            asked = Pmr171TxProtect_SendLimit(WSPRT_LIMIT_MS) != 0;
+            if (asked)                              /* this key-up's own limit, over the user's TX timer; 0: no key-up */
                 RadioManagement_Request_TxOn();     /* the TX check again in RadioManagement_SwitchTxRx */
         }
         break;
     case WSPRT_AUDIO:
         syn.lead = AUDIO_SAMPLE_RATE / 1000u * lead;
+        asked = false;                              /* keyed: the limit is this key-up's */
         air_ms = now + lead;
         dial0 = df.tune_new;
         meas.sum = 0.0f;
@@ -443,7 +446,8 @@ void Pmr171WsprTx_Tick(uint32_t now, int64_t off)
         break;
     case WSPRT_UNKEY:
         tx_audio = 1;                               /* silence until TX is off */
-        if (was_run == WSPRT_KEYING) (void)Pmr171TxProtect_SendLimit(0);   /* dropped before it keyed: the ask taken back */
+        if (asked) (void)Pmr171TxProtect_SendLimit(0);   /* dropped before it keyed, by a key too: the ask taken back */
+        asked = false;
         if (RUN.stop == WSPRT_S_DONE) { msg_n++; measured(); once = RUN.run == WSPRT_IDLE; }
         RadioManagement_Request_TxOff();
         break;

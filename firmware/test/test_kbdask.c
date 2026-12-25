@@ -102,6 +102,7 @@ static int got_n, got_kbd, got_long;       /* the keys a screen was given */
 static unsigned got_k; static int got_a;
 static struct { const char *msg; } st;
 static bool tx_watch(uint32_t dt, bool key) { (void)dt; (void)key; return false; }
+static bool Pmr171WsprTx_PanelKey(unsigned k, bool l, bool up) { (void)k; (void)l; (void)up; return false; }
 static bool Pmr171Js8_PanelKey(unsigned k, bool l, bool up) { (void)k; (void)l; (void)up; return false; }
 static bool Pmr171UiModes_Up(void) { return false; }
 static bool apps_up(void) { return q_up == Q_RESET; }
