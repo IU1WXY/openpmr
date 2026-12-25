@@ -191,6 +191,7 @@ void    chanui_power_steps(bool on);
 #define CHANUI_IN_STEPS 0xFFu
 uint8_t chanui_watts_turn(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, int delta, uint8_t *under);
 const char *chanui_watts_text(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, char *b, size_t n);
+const char *chanui_watts_why(uint32_t tx_hz);   /* why a step is shown, said after it ("not measured"); NULL: nothing */
 void    chanui_step_tops(uint8_t top, uint8_t fm_top);   /* steps-30-fix: the programmer's top outside FM and in FM, 25 until set */
 bool    chanui_power_steps_on(void);
 uint8_t chanui_power_step(uint8_t p);                                     /* 0 for 0 (as the VFO) */

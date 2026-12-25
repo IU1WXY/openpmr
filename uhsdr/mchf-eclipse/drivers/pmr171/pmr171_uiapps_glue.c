@@ -1156,9 +1156,23 @@ void st_row_text(unsigned row, int32_t v, char *buf, size_t n)
     if (row == ST_R_TUNE_PWR && n && !pmr171_pwr_by && v >= 0 && v < (int32_t)PMR171_POWER_STEPS) {   /* watts-screen: what that step gives here */
         const uint16_t dw = Pmr171EepromCal_StepWatts(RadioManagement_GetTXDialFrequency(),
                                                       ts.dmod_mode == DEMOD_FM ? PWRTAB_K_FM_TUNE : PWRTAB_K_TUNE, (uint8_t)(PMR171_POWER_STEPS - v));
+        const char *why = Pmr171EepromCal_NoWatts(RadioManagement_GetTXDialFrequency());
         if (dw != 0u) (void)wattset_text(WATTSET_SHOW_ABOUT, dw, 0, buf, (unsigned)n);
+        else snprintf(buf, n, "step %u%s%s", (unsigned)(PMR171_POWER_STEPS - v), why != NULL ? ", " : "", why != NULL ? why : "");
     }
-    if ((row == ST_R_PT_WATTS || (row == ST_R_PWR_W && v > 0)) && n >= 9u && v >= 0 && v <= (int32_t)PWRTAB_DW_MAX) {   /* pwr-table, pwr-watts: 0.1 W as "12.3 W" */
+    if (row == ST_R_PWR_W && n && v >= 0) {   /* watts-screen: the Power panel's words, with the figure set where the band gives less */
+        char t[20];
+        const char *now = v == (int32_t)pmr171_pwr_w ? Pmr171UiKeys_PwrText(t, sizeof t) : NULL;
+        if (v == 0 && now != NULL) snprintf(buf, n, "steps, %s", now);
+        else if (now != NULL && strstr(now, " MAX") != NULL) {
+            char w[12];
+            wattset_text(WATTSET_SHOW_SET, (uint16_t)v, 0, w, sizeof w);
+            snprintf(buf, n, "%s (%.*s)", now, (int)strlen(w) - 1, w);   /* "15W MAX (20)" */
+        }
+        else if (now != NULL) snprintf(buf, n, "%s", now);
+        else if (v > 0) (void)wattset_text(WATTSET_SHOW_SET, (uint16_t)v, 0, buf, (unsigned)n);
+    }
+    if (row == ST_R_PT_WATTS && n >= 9u && v >= 0 && v <= (int32_t)PWRTAB_DW_MAX) {   /* pwr-table: 0.1 W as "12.3 W" */
         char t[9];
         unsigned i = sizeof t, w = (unsigned)v;
         t[--i] = 0; t[--i] = 'W'; t[--i] = ' ';

@@ -257,7 +257,7 @@ int wattset_stray(uint32_t hz, uint16_t dw)
 
 uint16_t wattset_shown(wattset_show_t kind, uint16_t dw)
 {
-    return kind == WATTSET_SHOW_SET || dw < 20u ? dw : (uint16_t)((dw + 5u) / 10u * 10u);
+    return kind == WATTSET_SHOW_SET || kind == WATTSET_SHOW_NOTX || dw < 20u ? dw : (uint16_t)((dw + 5u) / 10u * 10u);
 }
 
 static const char *watts_txt(uint16_t dw, char *t, unsigned n)
@@ -272,7 +272,7 @@ const char *wattset_text(wattset_show_t kind, uint16_t dw, uint16_t asked, char 
     char a[8], b[8];
     watts_txt(wattset_shown(kind, dw), a, sizeof a);
     if (asked != 0u) snprintf(out, n, "%s%sW (%s)", kind == WATTSET_SHOW_ABOUT ? "~" : "", a, watts_txt(asked, b, sizeof b));
-    else snprintf(out, n, "%s%sW%s", kind == WATTSET_SHOW_ABOUT ? "~" : "", a, kind == WATTSET_SHOW_MOST ? " MAX" : "");
+    else snprintf(out, n, "%s%sW%s", kind == WATTSET_SHOW_ABOUT ? "~" : "", a, kind == WATTSET_SHOW_MOST ? " MAX" : kind == WATTSET_SHOW_NOTX ? ", no TX" : "");
     return out;
 }
 

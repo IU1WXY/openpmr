@@ -185,6 +185,7 @@ __attribute__((weak)) const char *chanui_watts_text(uint32_t tx_hz, uint8_t rx_m
     (void)tx_hz; (void)rx_mode; (void)watts; (void)step; (void)b; (void)n;
     return NULL;
 }
+__attribute__((weak)) const char *chanui_watts_why(uint32_t tx_hz) { (void)tx_hz; return NULL; }
 /* The top for a channel's mode, as the glue set it from the drive path's (eepromcal_step_top) */
 static uint8_t mode_top(const chan_record_t *r)
 {
@@ -637,13 +638,14 @@ static void value_text(uint16_t idx, uint8_t item, char *b, size_t n)
         const uint8_t w5 = is_watts((uint8_t)s) ? (uint8_t)s : 0u;
         if (power_steps && s && chanui_watts_text(r->tx_hz, r->rx_mode, w5, w5 ? 0u : (uint8_t)s, b, n) != NULL)
             break;                                       /* watts-screen: "5W", "15W MAX", "~3W" */
+        const char *no = power_steps && s ? chanui_watts_why(r->tx_hz) : NULL, *sep = no ? ", " : "", *why = no ? no : "";
         if (power_steps && w5) {                         /* watts on a band with none: keyed at the step under them */
-            snprintf(b, n, "step %u", chanui_power_step(p));
+            snprintf(b, n, "step %u%s%s", chanui_power_step(p), sep, why);
             break;
         }
         /* chan-step-mark: a kept step above the mode's top drives at the top; shown as the main view does */
-        if (power_steps && s > top) snprintf(b, n, "step %u (%u)", top, s);
-        else if (power_steps && s) snprintf(b, n, "step %u", s);
+        if (power_steps && s > top) snprintf(b, n, "step %u (%u)%s%s", top, s, sep, why);
+        else if (power_steps && s) snprintf(b, n, "step %u%s%s", s, sep, why);
         else snprintf(b, n, "%s", power_names[power_steps ? 0 : p]);
         break;
     }

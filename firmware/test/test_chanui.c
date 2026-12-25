@@ -886,6 +886,91 @@ static void t_linkscan(void)   /* ctl-scan: the link's SCAN_CTL gives what the s
     CHECK(chanui_link_scan(&u, CUI_LS_SKIP, 0, 0) == CUI_A_SCAN_UP && u.scan_dir == 1);
 }
 
+/* watts-screen: the channel editor's power by the glue's two hooks, as it gives them, and the step with why where it doesn't */
+static int hook_on, hook_delta;
+static uint8_t hook_ret, hook_under, hook_mode, hook_watts, hook_step;
+static uint32_t hook_hz;
+static const char *hook_text, *hook_why;
+uint8_t chanui_watts_turn(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, int delta, uint8_t *under)
+{
+    if (!hook_on) return CHANUI_IN_STEPS;
+    hook_hz = tx_hz; hook_mode = rx_mode; hook_watts = watts; hook_step = step; hook_delta = delta;
+    *under = hook_under;
+    return hook_ret;
+}
+const char *chanui_watts_text(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, char *b, size_t n)
+{
+    if (!hook_on) return NULL;
+    hook_hz = tx_hz; hook_mode = rx_mode; hook_watts = watts; hook_step = step;
+    if (hook_text == NULL) return NULL;
+    snprintf(b, n, "%s", hook_text);
+    return b;
+}
+const char *chanui_watts_why(uint32_t tx_hz) { (void)tx_hz; return hook_why; }
+
+static bool power_line(uint16_t ch, const char *want)   /* the editor's Power row ends in want, all of it */
+{
+    struct chanui u;
+    char lab[9], line[CHANUI_LINE + 1];
+    int cur;
+    chanui_init(&u, CHAN_COUNT);
+    enter(&u, ch);
+    chanui_key(&u, CUI_K_MENU);
+    chanui_turn(&u, CUI_I_POWER - CUI_I_TXTONE);
+    chanui_text(&u, lab, line, &cur);
+    const size_t l = strlen(line), w = strlen(want);
+    const bool ok = u.item == CUI_I_POWER && l > w && line[l - w - 1] == ' ' && strcmp(line + l - w, want) == 0;
+    if (!ok) printf("  power line: \"%s\", not \"%s\"\n", line, want);
+    return ok;
+}
+
+static void t_watts_hooks(void)
+{
+    static const char nm[CHAN_NAME_LEN] = "H";
+    uint8_t e[CHAN_EXT_SIZE];
+    three();
+    chanui_power_steps(true);
+    chanui_step_tops(30, 25);
+    struct chanui_vfo v = { 14100000, 14250000, CAT_M_USB, 0, 0, 0, 3, 9, 0x99 };   /* split: the TX side's band counts */
+    CHECK(chanui_store_vfo(5, &v, nm) == 0);
+    hook_on = 1;
+    /* a turn from watts: the hook has the TX frequency, the mode, the watts and no step; its byte is stored over a level under it */
+    hook_ret = 0x9E; hook_under = 14;
+    CHECK(chanui_edit(5, CUI_I_POWER, 2) == 0 && chanui_ext_watts(5) == 0x9E && chan_get_ext(5, e) == 0);
+    CHECK(hook_hz == 14250000u && hook_mode == CAT_M_USB && hook_watts == 0x99 && hook_step == 0 && hook_delta == 2);
+    CHECK(e[CHANUI_EXT_POWER] == chanui_power_from_step(14) && chanui_ext_step(5) <= 14 && chanui_ext_step(5) >= 1);
+    /* its text, as given */
+    hook_text = "15W MAX";
+    CHECK(power_line(5, "15W MAX") && hook_watts == 0x9E && hook_step == 0 && hook_hz == 14250000u);
+    /* 0 from the hook: as the VFO, no step left beside it */
+    hook_ret = 0; hook_under = 14;
+    CHECK(chanui_edit(5, CUI_I_POWER, 1) == 0 && chan_get_ext(5, e) == 0 && e[CHANUI_EXT_STEP] == 0 && e[CHANUI_EXT_POWER] == 0);
+    CHECK(power_line(5, "as VFO"));                      /* nothing to ask the hook */
+    /* from a step: the hook has the step and no watts */
+    v.watts = 0; v.step = 12;
+    CHECK(chanui_store_vfo(5, &v, nm) == 0);
+    hook_ret = 0x99; hook_under = 9; hook_watts = 1;
+    CHECK(chanui_edit(5, CUI_I_POWER, -1) == 0 && hook_step == 12 && hook_watts == 0 && hook_delta == -1 && chanui_ext_watts(5) == 0x99);
+    /* the hook says steps: the step, with why, in each of the three forms; a turn steps as before */
+    hook_text = NULL; hook_why = "not measured"; hook_ret = CHANUI_IN_STEPS;
+    CHECK(chan_get_ext(5, e) == 0);
+    char w[40];
+    snprintf(w, sizeof w, "step %u, not measured", chanui_ext_step(5));
+    CHECK(power_line(5, w));                             /* watts on a band with none */
+    v.step = 12;
+    CHECK(chanui_store_vfo(5, &v, nm) == 0 && power_line(5, "step 12, not measured"));
+    CHECK(chanui_edit(5, CUI_I_POWER, 1) == 0 && chanui_ext_step(5) == 13 && chanui_ext_watts(5) == 0);
+    v.step = 28; v.mode = CAT_M_NFM;
+    CHECK(chanui_store_vfo(5, &v, nm) == 0 && power_line(5, "step 25 (28), not measured"));
+    hook_why = NULL;
+    CHECK(power_line(5, "step 25 (28)"));
+    chanui_power_steps(false);                           /* a radio not in steps: its levels, the hooks not asked */
+    hook_text = "5W"; hook_ret = 0x99; hook_delta = 0;
+    CHECK(chanui_edit(5, CUI_I_POWER, 1) == 0 && hook_delta == 0 && chanui_ext_watts(5) == 0);
+    chanui_step_tops(25, 25);
+    hook_on = 0; hook_text = NULL;
+}
+
 /* watts-power: a channel in watts keeps them through every write but a power's own */
 static void t_watts(void)
 {
@@ -930,6 +1015,7 @@ int main(void)
     t_txoff();
     t_gone();
     t_linkscan();
+    t_watts_hooks();
     t_watts();
     printf("test_chanui: %d failed\n", fails);
     return fails != 0;

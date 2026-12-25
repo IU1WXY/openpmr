@@ -580,16 +580,31 @@ static int16_t pwr_load(unsigned i)
     return uk_pwr_watts() ? pwr_seen : (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
 }
 
+/* The power's words on the main screen, the Power panel and in Settings: "5W, no TX" where a key-up is refused for it */
+const char* Pmr171UiKeys_PwrText(char* t, size_t n)
+{
+    if (Pmr171EepromCal_PwrText(t, n) != NULL)
+        return t;
+    return Pmr171EepromCal_PwrWBad(RadioManagement_GetTXDialFrequency()) == 0 ? NULL
+         : wattset_text(WATTSET_SHOW_NOTX, pmr171_pwr_w, 0, t, (unsigned)n);
+}
+
 /* The row's words: watts, or the step and why the band has no watts */
 static const char* pwr_text(const uk_row_t* r, int32_t v, char* t, size_t n)
 {
-    if (Pmr171EepromCal_PwrText(t, n) != NULL)
+    if (Pmr171UiKeys_PwrText(t, n) != NULL)
         return "Power";
-    uk_row_text(r, uk_pwr_watts() ? RadioManagement_PowerStepShown() : v, t, n);
-    const char* why = pmr171_pwr_by ? NULL : Pmr171EepromCal_NoWatts(RadioManagement_GetTXDialFrequency());
-    const size_t l = strlen(t);
-    if (why != NULL) snprintf(t + l, n - l, ", %s", why);
-    return r->label;
+    const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2): watts set, a step in use */
+    if (pmr171_pwr_by && unm == 0u)
+    {
+        uk_row_text(r, v, t, n);
+        return r->label;
+    }
+    const char* why = Pmr171EepromCal_NoWatts(RadioManagement_GetTXDialFrequency());
+    if (why == NULL && unm != 0u) why = "not measured";
+    snprintf(t, n, "step %u%s%s", unm != 0u ? unm : uk_pwr_watts() ? RadioManagement_PowerStepShown() : (unsigned)v,
+             why != NULL ? ", " : "", why != NULL ? why : "");
+    return "Power";
 }
 
 /* Under the protections' limits: said when the power set changed (the panel, the POWER key, CAT) */
@@ -643,8 +658,6 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
         st_text((unsigned)st_find(uk_set_key(p->row[i].ctl)), st.val[st.panel][i], t, sizeof t - 2);
     else
         uk_row_text(&p->row[i], st.val[st.panel][i], t, sizeof t - 2);
-    if (p->row[i].src == UK_SRC_PWR && Pmr171EepromCal_PwrUnmeasuredStep())   /* fix-66-4 (Q2) */
-        (void)mv_fmt_unmeasured(Pmr171EepromCal_PwrUnmeasuredStep(), t);
     if (st.panel == UK_P_DSP && p->row[i].src == UK_SRC_RX && p->row[i].ctl == RXP_NB)
     {   /* the NB's live pulse count beside its threshold */
         const size_t l = strlen(t);

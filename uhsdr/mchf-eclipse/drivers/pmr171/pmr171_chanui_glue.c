@@ -44,8 +44,12 @@ uint8_t chanui_watts_turn(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_
 }
 const char *chanui_watts_text(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, char *b, size_t n)
 {
+    const uint16_t dw = wattset_chan_dw(watts);
+    if (wattset_fm10_refused(chan_kind(rx_mode) == PWRTAB_K_FM, tx_hz, dw) && Pmr171EepromCal_NoWatts(tx_hz) == NULL)
+        return wattset_text(WATTSET_SHOW_NOTX, dw, 0, b, (unsigned)n);
     return Pmr171EepromCal_ChanText(tx_hz, chan_kind(rx_mode), watts, step, b, n);
 }
+const char *chanui_watts_why(uint32_t tx_hz) { return pmr171_pwr_by ? NULL : Pmr171EepromCal_NoWatts(tx_hz); }
 #include <stdio.h>
 #include <string.h>
 

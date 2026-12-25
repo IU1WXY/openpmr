@@ -346,7 +346,7 @@ void Pmr171MainView_Refresh(void)
     char pw[24];
     const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2) */
     char pt[20];
-    const bool watts = !unm && Pmr171EepromCal_PwrText(pt, sizeof pt) != NULL;   /* watts-screen: "PA 5W", "PA 15W MAX", "PA ~3W", "PA 5W (10)" */
+    const bool watts = !unm && Pmr171UiKeys_PwrText(pt, sizeof pt) != NULL;   /* watts-screen: "PA 5W", "PA 15W MAX", "PA ~3W", "PA 5W (10)", "PA 5W, no TX" */
     if (watts) snprintf(pw, sizeof pw, "PA %s", pt);
     strip_add(&it, watts ? pw : unm ? mv_fmt_unmeasured(unm, pw)
         : RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */

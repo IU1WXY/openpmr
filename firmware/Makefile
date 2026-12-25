@@ -1623,6 +1623,19 @@ build/test_keybar_glue: $(KBG_C) $(KBG_SRC) $(UKG_SRC) $(UIDRV_SRC) uikeys/alert
 	@test "$$(grep -c 'keybar_draw(void)' build/keybar_fn.c)" = 1 || { echo "keybar glue: keybar_draw not found in $(KBG_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DKEYBAR_FN='"$(abspath build/keybar_fn.c)"' -DUKG_FN='"$(abspath build/ukg_fn.c)"' -DPOLL_FN='"$(abspath build/ukg_poll.c)"' -DDRV_FN='"$(abspath build/ukg_drv.c)"' $(KBG_C) -o $@ -lm
 
+# watts-screen: the power's words on every screen, the functions cut from the glues' text
+PWORDS_T = $(if $(wildcard $(UKG_SRC)),build/test_pwrwords)
+PWORDS_D = $(dir $(UKG_SRC))
+test: run-pwrwords
+.PHONY: run-pwrwords
+run-pwrwords: $(PWORDS_T)
+	$(if $(PWORDS_T),timeout 60 ./build/test_pwrwords,@echo "pwrwords: skipped, no $(UKG_SRC)")
+build/test_pwrwords: test/test_pwrwords.c $(UKG_SRC) $(PWORDS_D)pmr171_chanui_glue.c $(PWORDS_D)pmr171_uiapps_glue.c $(PWORDS_D)pmr171_mainview_glue.c $(MV) $(UIK) $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC) | build
+	awk '/^(const char\* Pmr171UiKeys_PwrText|static const char\* pwr_text|void Pmr171UiKeys_PowerNote|int Pmr171UiKeys_PowerKey|static pwrtab_kind_t chan_kind|const char \*chanui_watts_(text|why)|void st_row_text)\(/{p=1} p{print} p&&(/^}/||/^const.*}$$/){p=0}' $(UKG_SRC) $(PWORDS_D)pmr171_chanui_glue.c $(PWORDS_D)pmr171_uiapps_glue.c > build/pwrwords_fn.c
+	awk '/^    char pw\[24\];/{p=1} p{print} p&&/PowerStepStock\(\)\)/{exit}' $(PWORDS_D)pmr171_mainview_glue.c > build/pwrwords_strip.c
+	@test "$$(grep -c '}$$' build/pwrwords_fn.c | awk '{print ($$1>=8)}') $$(grep -c strip_add build/pwrwords_strip.c)" = "1 1" || { echo "pwrwords: the glues' parts not found"; exit 1; }
+	$(CC) $(CFLAGS) -Iwattset -Iwattstab -DWORDS_FN='"$(abspath build/pwrwords_fn.c)"' -DSTRIP_FN='"$(abspath build/pwrwords_strip.c)"' test/test_pwrwords.c $(MV) $(UIK) $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC) -o $@ -lm
+
 # a note held under a panel or a trip has an age limit: the two functions cut from the key glue's text
 HELDN_T = $(if $(wildcard $(UKG_SRC)),build/test_heldnote)
 test: run-heldnote
