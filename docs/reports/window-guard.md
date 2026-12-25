@@ -57,5 +57,8 @@ At 12.0 V, CW, 3 s, the peak and the whole hump at half the frequency:
 
 Steps 1 to 4 need a build without the guard, or one of the powers it leaves alone.
 
+## Tests on 54307aea2
+No failures: `test_drivewin` 3,049,340 checks, `test_pwrfloor_glue` 789,945, `test_pwrcap_glue` 1,000,165, `test_pttstop_glue` 3,571, `test_digsend` 2,100, `test_meters_glue`, and eleven more that use the changed files. `test_pwr_b11` passed on the code before its commit. The ARM syntax check: 21 files, 0 errors, in each of the normal, receive-only and developer builds.
+
 ## Next
 The firmware build, then a TX review by someone else, then the join into `batch-12c`.
