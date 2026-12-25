@@ -60,7 +60,7 @@
     [16878,53250,2,1,"Bluetooth music",0,15,1,1,"","",null,"The Bluetooth volume while MUSIC is open.",0],
     [16553,53251,3,3,"TX lock",0,1,1,1,"","",["off","on"],"Off by default. On, the radio will not transmit at all until you turn it off here.",0],
     [16874,53251,1,3,"TX range",0,2,1,1,"","",["filters","regional","wide open"],"",0],
-    [16817,53251,1,3,"Region",0,5,1,1,"","",["not set","IARU region 1","IARU region 2","IARU region 3","Canada","United States"],"Used by the regional TX range and the band list.",0],
+    [16817,53251,1,3,"Region",0,5,1,1,"","",["not set","IARU region 1","IARU region 2","IARU region 3","Canada","United States"],"1 Europe, Africa, Mideast, Russia, Mongolia; 2 Americas, Greenland, Hawaii; 3 Asia, Iran, Pacific",0],
     [16810,53251,2,3,"SWR trip",2,10,1,1,":1","",null,"Transmit stops when the SWR goes above this. 2 is the lowest: it is never off.",0],
     [17057,53251,2,3,"Watt protection",1,50,1,1," W","",null,"Always on: over this, TX stops. It acts at the shown watts or sooner. VHF/UHF: 6 W at most.",0],
     [17262,53251,2,3,"PA temp limit",40,70,1,1," C","",null,"At this, transmit stops. 5 C under it, power drops to step 1. Key-up again from 6 C under it.",0],
