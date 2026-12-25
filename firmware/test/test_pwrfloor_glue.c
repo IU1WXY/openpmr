@@ -1346,6 +1346,7 @@ static void beacon_power(void)
         for (unsigned k = 0; k < 3u; k++) {
             dial = 14095600; CHECK(Pmr171EepromCal_SendStart(dial, 10) == 10u && beacon_f() > 0.0f);
             dial = to[k]; ts.tx_power_factor = 0.5f; refuse_ok = 1; CHECK(beacon_f() == 0.0f); refuse_ok = 0;
+            float pf = 0; CHECK(Pmr171EepromCal_TxFactor(dial, 25, 0, &pf) == -1);   /* 0 would leave V/UHF to UHSDR's own drive */
             Pmr171EepromCal_SendEnd();
             dial = 14095600;
             CHECK(beacon_f() > 0.0f);
