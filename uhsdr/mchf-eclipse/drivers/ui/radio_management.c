@@ -839,8 +839,8 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 
 #ifdef PMR171_BOARD
         /* am-level: UHSDR's AM limit is the mcHF PA's (2 W carrier of 10 W): with UHSDR's levels only. In steps the set
-         * step is AM's peak: at one factor its modulator peaks at 0.976 of full scale against SSB's 1.037, its carrier at
-         * 0.499, half the peak's drive (docs/reports/tx-power-b.md). The SWR trip, the PA temperature step-down,
+         * step is AM's peak: its envelope peaks at the drive itself against SSB's 1.037, its carrier at about a quarter of
+         * the peak's power (firmware/amlin). The SWR trip, the PA temperature step-down,
          * the duty cap and the range's and board's top hold as in every mode */
         if (ts.dmod_mode == DEMOD_AM && lv == &mchf_power_levelsInfo)
 #else

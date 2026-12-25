@@ -238,11 +238,17 @@ static unsigned fdv_heard;         /* speech waiting for the codec, 8000 a secon
 #include DSND_FDV                  /* fir_rx_interpolate_16.c: FreeDV's TX filter */
 static arm_fir_instance_f32 Fir_TxFreeDV_Interpolate_I, Fir_TxFreeDV_Interpolate_Q;
 #endif
-/* am-bench: a key-up's reset of the Hilbert filter and the EQ, and AM's map, which nothing here sends through */
-static void AudioFilter_ClearTxHilbertFIR(void) { AudioFilter_SetTxHilbertFIR(); }
-static void Pmr171Afx_TxClear(void) {}
+/* am-bench: AM's map: test_voicelim's AM goes through it, nothing here does */
+#ifdef USE_FREEDV
+#include "amlin.h"
+static amlin_map_t am_map;
+static amlin_t am_state;
+static void Pmr171AmLin_Start(void) { amlin_map_plain(&am_map); amlin_start(&am_state); }
+static void Pmr171AmLin_Block(float *a, unsigned n) { amlin_run(&am_state, &am_map, a, a, n); }
+#else
 static void Pmr171AmLin_Start(void) {}
 static void Pmr171AmLin_Block(float *a, unsigned n) { (void)a; (void)n; }
+#endif
 #include DSND_TXP                  /* tx_processor.c, whole */
 #pragma GCC diagnostic pop
 

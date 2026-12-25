@@ -188,7 +188,7 @@ static void test_modes(void)
                 float ssb = wattstab_drive(key(r, b), PWRTAB_K_SSB, 12.0f, w).pos;
                 float am = wattstab_drive(key(r, b), PWRTAB_K_AM, 12.0f, w).pos;
                 float fm = wattstab_drive(key(r, b), PWRTAB_K_FM, 12.0f, w).pos;
-                CHECKF(fabsf(am * 0.976f - ssb * 1.037f) < 1e-3f, "AM's peak, range %u band %u %.1f W", r, b, (double)w);
+                CHECKF(fabsf(am - ssb * 1.037f) < 1e-3f, "AM's peak, range %u band %u %.1f W", r, b, (double)w);
                 CHECKF(fabsf(cw - ssb * 1.037f) < 1e-3f, "SSB, range %u band %u %.1f W", r, b, (double)w);
                 CHECKF(fabsf(cw - fm * 0.875f) < 1e-3f, "FM, range %u band %u %.1f W", r, b, (double)w);
                 CHECK(wattstab_drive(key(r, b), PWRTAB_K_DIGI, 12.0f, w).pos == ssb);
