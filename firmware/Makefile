@@ -2096,6 +2096,17 @@ build/test_digsend: test/test_digsend.c wattset/drivewin.c wattset/drivewin.h $(
 	for f in $(DSND_CUT); do test $$(wc -l < build/dsnd_$$f.c) -gt 1 || { echo "digsend: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -O3 -I. -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') test/test_digsend.c -Iwattset wattset/drivewin.c $(filter %.c %.o,$(DSND_LIB)) -o $@ -lm
 
+# digitx: plain DIGI, an app's audio in DIG-U or DIG-L, and its TUNE (digi-tx); test_digsend's stubs and cuts; its own lines
+DGTX_T = $(if $(wildcard $(DSND_TX)),build/test_digitx)
+test: run-digitx
+.PHONY: run-digitx
+run-digitx: $(DGTX_T)
+	$(if $(DGTX_T),timeout 300 ./build/test_digitx,@echo "digitx: skipped, no $(DSND_TX)")
+build/test_digitx: test/test_digitx.c build/test_digsend $(DSND_D)/audio/audio_management.c $(DSND_D)/../hardware/uhsdr_board.h | build
+	(grep -hE '^[[:space:]]*#define[[:space:]]+(SSB_TUNE_FREQ|CW_SIDETONE_FREQ_DEFAULT)[[:space:]]' $(DSND_D)/../hardware/uhsdr_board.h; awk -f test/glue_cut.awk -v re='^void AudioManagement_SetSidetoneForDemodMode[(]' $(DSND_D)/audio/audio_management.c) > build/dgtx_tone.c
+	grep -q SSB_TUNE_FREQ+1200 build/dgtx_tone.c && grep -qE 'define[[:space:]]+SSB_TUNE_FREQ' build/dgtx_tone.c && grep -q 'define CW_SIDETONE_FREQ_DEFAULT' build/dgtx_tone.c
+	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DDGTX_TONE='"$(abspath build/dgtx_tone.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') -ffunction-sections -Wl,--gc-sections test/test_digitx.c -Iwattset wattset/drivewin.c $(filter %.c %.o,$(DSND_LIB)) -o $@ -lm
+
 # hop glue: a sync burst's tag checked with interrupts on, the clock's update with them off (sec-fixes-4); its own lines
 HOPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_hop_glue.c
 HOPG_T = $(if $(wildcard $(HOPG_SRC)),build/test_hop_glue)

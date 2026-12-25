@@ -67,6 +67,8 @@ enum { IQ_TRANS_OFF, IQ_TRANS_ON, IQ_TRANS_NUM };
 static struct {
     uint8_t dmod_mode, digital_mode, txrx_mode, tx_audio_source, tx_mic_boost, tx_filter, cw_keyer_mode, stream_tx_audio, fm_subaudible_tone_gen_select;
     bool tune, dvmode, cw_text_entry, digi_lsb;
+    uint8_t tune_tone_mode;
+    uint32_t samp_rate, cw_sidetone_freq;      /* test_digitx */
     int32_t iq_freq_mode;
     uint32_t tx_mic_gain_mult, flags1;
     int16_t tx_comp_level;

@@ -248,10 +248,11 @@ static void TxProcessor_FillSideToneAudioBuffer(audio_block_t const src, AudioSa
 // With it OFF, or our own on, the same drive gave a quarter to a third of them. So what the radio makes itself (FT8, FT4,
 // JS8, SSTV, Olivia and its kin, WSPR) always gets the default's gain and ALC decay (alc_params[2] in audio_management.c), and
 // TUNE, which has no gain here, its decay. The user's setting is for voice and for an app's audio: here it is neither read
-// nor changed. test_digsend compares them
+// nor changed. test_digsend compares them.
+// digi-tx: plain DIGI too, whatever its source: its sound is data, so no TX EQ, compressor or voice ceiling either (test_digitx)
 #define TX_OWN_GAIN         2.5f            // the levels in firmware/wattset/drivewin.c are read with it
 #define TX_OWN_ALC_DECAY    3.1622777e-5f   // 10^-4.5, as AudioManagement_CalcALCDecay has it for a decay of 10
-static bool tx_own;                         // this block is the radio's own; set and read in the audio interrupt only
+static bool tx_own;                         // this block is the radio's own, or plain DIGI's; set and read in the audio interrupt only
 
 /**
  * @brief audio speech compressor (look-ahead type) by KA7OEI
@@ -752,9 +753,10 @@ static void TxProcessor_PrepareVoice(audio_block_t a_buffer, AudioSample_t* src,
 
     if (!ts.tune)
     {
-        TxProcessor_FilterAudio(runFilter, ts.tx_audio_source != TX_AUDIO_DIG, a_buffer, a_buffer, blockSize);
+        const bool voice = ts.tx_audio_source != TX_AUDIO_DIG && !tx_own;
+        TxProcessor_FilterAudio(runFilter, voice, a_buffer, a_buffer, blockSize);
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)   // pmr171_afx.c is in the CAT list
-        if (ts.tx_audio_source != TX_AUDIO_DIG)
+        if (voice)
         {
             Pmr171Afx_TxComp(a_buffer, blockSize);   // our compressor, between the EQ and UHSDR's ALC; not on data
         }
@@ -1325,6 +1327,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     const uint8_t tx_audio_source = ts.tx_audio_source;
     const uint8_t tune = ts.tune;
     const int32_t iq_freq_mode = ts.iq_freq_mode;
+    const bool digi = dmod_mode == DEMOD_DIGI && !ts.dvmode;    // plain DIGI: no codec of the radio's own
     AudioSample_t srcUSB[blockSize];
     AudioSample_t * const src = (tx_audio_source == TX_AUDIO_DIG || tx_audio_source == TX_AUDIO_DIGIQ) ? srcUSB : srcCodec;
 
@@ -1356,7 +1359,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
 #endif
     }
 
-    tx_own = own_send || tune;
+    tx_own = own_send || tune || digi;
 
     if (external_mute)
     {
@@ -1406,15 +1409,15 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     {
         signal_active = TxProcessor_CW(adb.a_buffer[0], &adb.iq_buf, blockSize);
     }
-    else if(is_ssb(dmod_mode))
+    else if(is_ssb(dmod_mode) || digi)     // digi-tx: plain DIGI had no branch: it keyed and sent nothing
     {
         bool runFilter = (ts.flags1 & FLAGS1_SSB_TX_FILTER_DISABLE) == false;
         TxProcessor_PrepareVoice(adb.a_buffer[0], src, blockSize, SSB_ALC_GAIN_CORRECTION, runFilter);
 #ifdef PMR171_BOARD
         // tx-review-5 finding 1: a plain exciter and the BK4819's mirror: the sideband inverted (txc_invert_sb)
-        const bool ssb_lsb = (dmod_mode == DEMOD_LSB) != (Pmr171TxCarrier_InvertSb() != 0);
+        const bool ssb_lsb = RadioManagement_LSBActive(dmod_mode) != (Pmr171TxCarrier_InvertSb() != 0);
 #else
-        const bool ssb_lsb = dmod_mode == DEMOD_LSB;
+        const bool ssb_lsb = RadioManagement_LSBActive(dmod_mode);
 #endif
         signal_active = TxProcessor_SSB(adb.a_buffer[0], &adb.iq_buf, blockSize, AudioDriver_GetTranslateFreq(), ssb_lsb);
         iq_gain_comp = SSB_GAIN_COMP;
@@ -1509,7 +1512,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     {
         const float32_t set = tx_voice_ceiling;
         const float32_t voice = set >= 0.1f && set <= TX_PEAK_MAX ? set : TX_CEILING_VOICE;     // NaN is not
-        TxProcessor_Limiter(&adb.iq_buf, iq_gain_comp, own_send ? TX_CEILING_SENDS : voice, blockSize);
+        TxProcessor_Limiter(&adb.iq_buf, iq_gain_comp, own_send || digi ? TX_CEILING_SENDS : voice, blockSize);
     }
     else if (!fm_limited)
     {

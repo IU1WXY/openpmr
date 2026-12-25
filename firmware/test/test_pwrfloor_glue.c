@@ -1828,6 +1828,7 @@ static void beacon_power(void)
     const float v0 = volts;
     unsigned at_row = 0, all_rows = 0;
     CHECK(same_f(wattstab_level(PWRTAB_K_SSB), DWIN_L_PATH));
+    CHECK(same_f(wattstab_level(PWRTAB_K_DIGI), DWIN_L_PATH));     /* digi-tx: what test_digitx measures plain DIGI by */
     for (unsigned rg = 0; rg < 2u; rg++) for (unsigned b = 0; b < 9u; b++) for (unsigned v = 0; v < 3u; v++) for (unsigned r = 0; r < 5u; r++) {
         float f2 = 0, f25 = 0;
         uint16_t g2 = 0;

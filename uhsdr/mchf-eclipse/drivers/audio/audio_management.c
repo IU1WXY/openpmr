@@ -398,8 +398,13 @@ void AudioManagement_SetSidetoneForDemodMode(uint8_t dmod_mode, bool tune_mode)
     	if (ts.digital_mode == DigitalMode_RTTY || ts.digital_mode == DigitalMode_BPSK)
     	{
     		tonefreq[0] = tune_mode?CW_SIDETONE_FREQ_DEFAULT:ts.cw_sidetone_freq;
+    	    break;
     	}
-    	break;
+    	if (ts.digital_mode != DigitalMode_None)
+    	{
+    	    break;
+    	}
+    	/* fall through */ // digi-tx: plain DIGI is tuned as SSB is; its tone was 0 Hz, which the sideband filter takes out
     default:
         tonefreq[0] = tune_mode?SSB_TUNE_FREQ:0.0;
 
