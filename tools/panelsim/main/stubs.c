@@ -444,6 +444,9 @@ int Pmr171EepromCal_PctOn(void) { return 0; }
 void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { (void)store; RadioManagement_SetPowerLevel(ts.band, (power_level_t)level); }
 void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own) { (void)watts; (void)own; Pmr171EepromCal_PutForm((uint8_t)(PMR171_POWER_STEPS - step), 0); }
 uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under) { *under = 0; return 0; }
+int Pmr171EepromCal_WattsHere(void) { return 0; }                     /* watts-app: CHAN's watts, not in the simulator */
+uint8_t Pmr171EepromCal_ChanByte(uint16_t dw, uint8_t *level) { (void) dw; *level = 0; return 0; }
+uint16_t Pmr171EepromCal_ChanDw(uint8_t byte) { (void) byte; return 0; }
 int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store) { (void)hz; (void)store; return level > ts.power_level; }
 int Pmr171EepromCal_PwrWBuilt(uint32_t hz) { (void)hz; return 0; }
 /* watts-screen: no board here, so power is in steps, till a scene sets sim_watts: then a figure set is shown as set and a

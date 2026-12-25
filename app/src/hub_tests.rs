@@ -1596,3 +1596,24 @@ fn a_guest_whose_grant_crosses_the_pages_take_is_told_it_has_none() {
     assert_eq!(page.last(t::ACCESS).map(|f| (f.seq, f.payload[0])), Some((6, CONTROL)));
     assert!(!hub.has_control(a.id) && hub.has_control(page.id));
 }
+
+/// watts-app: STATE as each firmware sends it: the step, the watts set and the watts in use, whatever follows them.
+#[test]
+fn state_with_watts() {
+    let mut p = vec![0u8; 14];
+    p[..4].copy_from_slice(&14_200_000u32.to_le_bytes());
+    p[4..8].copy_from_slice(&14_200_000u32.to_le_bytes());
+    let read = |p: &[u8]| state_answer(p).map(|a| (a.power_step, a.power_dw, a.drive_dw)).ok();
+    assert_eq!(read(&p), Some((None, None, None))); // no steps, no watts
+    p[12] = 50;
+    p.extend([10, 0, 0, 0, 0, 30, 25]);
+    assert_eq!(read(&p), Some((Some(10), Some(50), None))); // before watts-app
+    p.extend([48, 1, 145, 0]);
+    assert_eq!(read(&p), Some((Some(10), Some(50), Some(304))));
+    p.extend([13, 0, 24, 0]);
+    assert_eq!(read(&p), Some((Some(10), Some(50), Some(304)))); // the two limits after them
+    p[12] = 0;
+    p[21..23].fill(0);
+    assert_eq!(read(&p), Some((Some(10), None, None))); // 0: a step set, the watts not known
+    assert_eq!(state_set(&SetFields { power_dw: Some(50), ..Default::default() }), [0x10, 50, 0]); // and 5 W set
+}

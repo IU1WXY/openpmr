@@ -740,8 +740,17 @@ def test_one_version():
 # tuner-link-mem (1.6): TUNER_MEM 0xA7 (an ask, and the radio's 24 slots of 11 bytes) and TUNER_MEM_CLEAR 0xAF; a refused clear is ERROR 7 with the reason as detail.
 # Frames checked by the C test and the web test through vectors.json (the web reads the list as raw bytes, tuner-mem-ui.js listParse).
 _TM0 = {'flags': 0, 'band': 0, 'side': 0, 'l_mask': 0, 'c_mask': 0, 'hz': 0, 'swr_x100': 0}
+_ST = {"rx_hz": 14200000, "tx_hz": 14200000, "mode": 1, "flags": 0, "filter_hz": 2400, "rit_hz": 0, "xit_hz": 0,
+       "step_top": 30, "step_fm_top": 25}
 SPECS_16 = [
     ('tuner_mem_ask', T.TUNER_MEM, 70, 'c35a0000a7462b28', {'ask': True}),
+    # watts-app: 5 W set, 4.8 W given, 14.5 W the band's most; a step; and a channel in watts beside its step
+    ('state_watts', T.STATE, 72, 'c35a19002148c0acd800c0acd8000100600932000a000000001e19300091002995', dict(_ST, power_dw=50, power_step=10, drive_dw=48, top_dw=145)),
+    ('state_step_drive', T.STATE, 73, 'c35a19002149c0acd800c0acd80001006009000009000000001e19200091000feb', dict(_ST, power_dw=0, power_step=9, drive_dw=32, top_dw=145)),
+    ('state_low_power', T.STATE, 77, 'c35a1d00214dc0acd800c0acd800010060090a0003000000001e190a0091000d0018008a10', dict(_ST, power_dw=10, power_step=3, drive_dw=10, top_dw=145, trip_dw=13, tune_dw=24)),
+    ('state_set_watts', T.STATE_SET, 74, 'c35a0300224a103200d843', {'mask': 0x10, 'power_dw': 50}),
+    ('chan_watts', T.CHAN, 75, 'c35a1800664b04000104c0acd8000204c0acd8000301010d010a0e0232009bc2', {'index': 4, 'rx_hz': 14200000, 'tx_hz': 14200000, 'mode': 1, 'power_step': 10, 'watts_dw': 50}),
+    ('chan_set_watts', T.CHAN_SET, 76, 'c35a06006c4c04000e0232006228', {'index': 4, 'watts_dw': 50}),
     ('tuner_mem', T.TUNER_MEM, 0, 'c35a0901a70018010500152ac0acd80076000303010431000000008e000100007f01903a1c00af' + '00' * 232 + 'e5e7',
      {'ask': False, 'slots': [{'flags': 1, 'band': 5, 'side': 0, 'l_mask': 21, 'c_mask': 42, 'hz': 14200000, 'swr_x100': 118},
                               {'flags': 3, 'band': 3, 'side': 1, 'l_mask': 4, 'c_mask': 49, 'hz': 0, 'swr_x100': 142},
@@ -759,7 +768,25 @@ BAD_PAYLOAD_16 = [
     ("tuner_mem_band", "bad_value", T.TUNER_MEM, bytes((1,)) + _TMROW(1, 12)),
     ("tuner_mem_clear_24", "bad_value", T.TUNER_MEM_CLEAR, b"\x18"),
     ("tuner_mem_clear_empty", "bad_length", T.TUNER_MEM_CLEAR, b""),
+    ("chan_set_watts_short", "bad_length", T.CHAN_SET, bytes((4, 0, 0x0E, 1, 50))),
+    ("chan_set_step_31", "bad_value", T.CHAN_SET, bytes((4, 0, 0x0D, 1, 31))),
 ]
+
+
+def test_state_watts():
+    """watts-app: bit 5 of the second word; the two figures follow the step tops, and an older, shorter STATE has none"""
+    from pmr171.oproto import CAP2_WATTS
+    h = (Path(__file__).resolve().parents[2] / "firmware/oproto/oproto.h").read_text()
+    assert CAP2_WATTS == 1 << 5 and "#define OPROTO_CAP2_WATTS       (1u << 5)" in h
+    p = encode_payload(T.STATE, dict(_ST, power_dw=50, power_step=10, drive_dw=48, top_dw=145))
+    assert len(p) == 25 and p[21:] == struct.pack("<HH", 48, 145)
+    assert "drive_dw" not in decode_payload(T.STATE, p[:21]) and decode_payload(T.STATE, p[:21])["step_top"] == 30
+    assert "step_top" not in decode_payload(T.STATE, p[:19])
+    assert "trip_dw" not in decode_payload(T.STATE, p)
+    p = encode_payload(T.STATE, dict(_ST, power_step=10, tune_dw=24))   # one limit, no watts known
+    assert p[21:] == struct.pack("<HHHH", 0, 0, 0, 24) and decode_payload(T.STATE, p)["tune_dw"] == 24
+    with pytest.raises(OprotoError):
+        decode_payload(T.CHAN_SET, bytes((4, 0, 0x0E, 2)) + struct.pack("<H", 201))
 
 
 def test_tuner_mem():

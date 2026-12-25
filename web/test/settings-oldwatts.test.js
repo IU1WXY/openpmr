@@ -19,7 +19,9 @@ function plan(now, saved, old) {
   const list = [{ item: WATTS, label: 'TX / Power in watts', value: saved, text: words(saved) }];
   if (old) list.unshift({ item: LOW, label: 'TX / Low power', value: 0, text: 'off' });
   const p = radio(now).plan(list);
-  return [p.changes.map(c => c.value), p.moved.length];
+  assert.equal(p.moved.length, 0, 'the row has not moved');
+  assert.equal(S.leftOut(p), p.older.length ? ' Left out: Power in watts. The file was saved by an older version; set it by hand.' : '');
+  return [p.changes.map(c => c.value), p.older.length];
 }
 
 test('an older build\'s watts are restored only where they are less than the watts in use', () => {

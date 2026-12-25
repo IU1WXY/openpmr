@@ -37,6 +37,7 @@ CHAN_MODE_MAX = 10          # the eight modes, then 8 wide FM, 9 DMR, 10 packet
 CHAN_NAME_MAX = 32
 CHAN_RANGES = 4
 CHAN_POWERS = 8
+CHAN_STEP_MAX, WATTS_MAX_DW = 30, 200             # a channel's top step; the most watts, in 0.1 W
 CAP_CHANNELS = 1 << 9
 CAP_FT8 = 1 << 13
 CAP_PACKET = 1 << 15                              # PACKET (0x98): AX.25 frames heard
@@ -74,6 +75,7 @@ CAP_UPD11 = 1 << 31                               # the writer and FLASH_READ ta
 CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF (1.5)
 CAP2_TUNE = 1 << 3                                # TUNER_CTL (ctl-tune)
 CAP2_DIAG = 1 << 0                                # HELLO_ACK's second word: DIAG_GET, DIAG, RESTART
+CAP2_WATTS = 1 << 5                               # STATE_SET takes watts, STATE tells them, a channel has WATTS
 CAP2_STORE = 1 << 4                               # the new store is in sectors 12-13, open or not, or can't be told
 DIAG_START, DIAG_KEYUP, DIAG_STORE, DIAG_SECTOR = 0, 1, 2, 3   # DIAG_GET's sections
 RESTART_SAVE, RESTART_UNSAVED, RESTART_NOT_SAVED = 0, 1, 2     # RESTART's how; 2 only from the radio: no restart
@@ -117,6 +119,7 @@ DCS = tuple(int(c, 8) for c in (
 TAGS = {0x01: ("rx_hz", "I"), 0x02: ("tx_hz", "I"), 0x03: ("mode", "B"), 0x04: ("rx_tone", "H"),
         0x05: ("tx_tone", "H"), 0x06: ("rx_dcs", "H"), 0x07: ("tx_dcs", "H"), 0x08: ("name", "s"),
         0x09: ("power", "B"), 0x0A: ("step_hz", "I"), 0x0B: ("offset_hz", "i"), 0x0C: ("flags", "B"),
+        0x0D: ("power_step", "B"), 0x0E: ("watts_dw", "H"),   # one is what the channel is set by (docs/protocol.md)
         0x10: ("dmr_own", "I"), 0x11: ("dmr_call", "I"), 0x12: ("dmr_type", "B"), 0x13: ("dmr_cc", "B"),
         0x14: ("dmr_slot", "B"), 0x7F: ("raw", "b")}
 TAG_OF = {name: t for t, (name, _) in TAGS.items()}
@@ -416,15 +419,22 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
             raise OprotoError(Err.BAD_VALUE, f"release: {len(rel)} bytes")
         out = encode_payload(mtype, {k: v for k, v in fields.items() if k not in ("release", "caps2")})
         return out + bytes((len(rel),)) + rel + (struct.pack("<I", fields["caps2"]) if fields.get("caps2") else b"")
-    offs = ("rit_hz", "xit_hz")
-    if mtype == T.STATE and ("power_step" in fields or any(k in fields for k in offs)):   # 1.6: a radio in steps adds u8 power step
-        rest = {k: v for k, v in fields.items() if k != "power_step" and k not in offs}
+    offs, tops, dws = ("rit_hz", "xit_hz"), ("step_top", "step_fm_top"), ("drive_dw", "top_dw", "trip_dw", "tune_dw")
+    if mtype == T.STATE and any(k in fields for k in ("power_step", *offs, *tops, *dws)):   # 1.6: a radio in steps adds u8 power step
+        rest = {k: v for k, v in fields.items() if k not in ("power_step", *offs, *tops, *dws)}
         out = encode_payload(mtype, rest)
-        sent = any(fields.get(k, 0) for k in offs)   # vfo-keep: RIT and XIT in Hz, sent when either is not 0, as the radio
+        top = fields.get("step_top", 0)              # steps-30-fix: the step tops, after RIT and XIT
+        sent = top or any(fields.get(k, 0) for k in offs)   # vfo-keep: RIT and XIT in Hz, sent when either is not 0, as the radio
         if "power_step" in fields or sent:
             out += bytes((fields.get("power_step", 0),))
         if sent:
             out += struct.pack("<hh", fields.get("rit_hz", 0), fields.get("xit_hz", 0))
+        if top:
+            out += bytes((top, fields.get("step_fm_top", 0)))
+            for n in (4, 2):   # 0.1 W: what the power gives and the band's most; then, if known, the least for the SWR trip and an auto tune
+                if any(fields.get(k, 0) for k in dws[n - 2:]):
+                    out += struct.pack(f"<{n}H", *(fields.get(k, 0) for k in dws[:n]))
+                    break
         return out
     """The payload of one message from its fields (names as in docs/protocol.md)."""
     mtype = T(mtype)
@@ -493,6 +503,12 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         out["power_step"] = p[14]
         if len(p) >= 19:
             out["rit_hz"], out["xit_hz"] = struct.unpack("<hh", p[15:19])
+        if len(p) >= 21:
+            out["step_top"], out["step_fm_top"] = p[19], p[20]
+        if len(p) >= 25:
+            out["drive_dw"], out["top_dw"] = struct.unpack("<HH", p[21:25])
+        if len(p) >= 29:
+            out["trip_dw"], out["tune_dw"] = struct.unpack("<HH", p[25:29])
         return out
     """The fields of one message; OprotoError with the radio's error code when it can't be read."""
     try:
@@ -693,6 +709,7 @@ def chan_parse(p: bytes, values: bool = True) -> dict:
         name = out.get("name", "")
         bad = (out.get("mode", 0) > CHAN_MODE_MAX or len(name) > CHAN_NAME_MAX
                or any(not 0x20 <= ord(c) <= 0x7E for c in name)
+               or out.get("power_step", 0) > CHAN_STEP_MAX or out.get("watts_dw", 0) > WATTS_MAX_DW
                or out.get("rx_dcs", 0) & 0x7E00 or out.get("tx_dcs", 0) & 0x7E00
                or out.get("flags", 0) & ~(CF_SKIP | CF_TX_OFF) or out.get("dmr_type", 0) > 2
                or out.get("dmr_cc", 0) > 15 or ("dmr_slot" in out and out["dmr_slot"] not in (1, 2)))

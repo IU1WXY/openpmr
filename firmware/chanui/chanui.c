@@ -236,6 +236,43 @@ int chanui_link_ext(uint16_t idx, bool fresh, int step)
     return n > 0 ? chan_set_ext(idx, e) : n;
 }
 
+static uint8_t (*watts_byte_of)(uint16_t dw, uint8_t *level);
+static uint16_t (*watts_dw_of)(uint8_t byte);
+void chanui_watts_set(uint8_t (*byte_of)(uint16_t dw, uint8_t *level), uint16_t (*dw_of)(uint8_t byte))
+{
+    watts_byte_of = byte_of;
+    watts_dw_of = dw_of;
+}
+bool chanui_watts_on(void) { return power_steps && watts_byte_of && watts_dw_of; }
+
+uint16_t chanui_ext_dw(uint16_t idx)
+{
+    const uint8_t b = chanui_watts_on() ? chanui_ext_watts(idx) : 0u;
+    return b ? watts_dw_of(b) : 0u;
+}
+
+int chanui_ext_power_next(uint16_t idx, bool fresh, int step, int dw, uint8_t e[CHAN_EXT_SIZE])
+{
+    if (dw < 0 || !chanui_watts_on()) return chanui_ext_next(idx, fresh, step, e);
+    if (step > (int)CHANUI_STEPS) return -1;
+    uint8_t o[CHAN_EXT_SIZE], lv = 0;
+    const uint8_t b = dw ? watts_byte_of(dw > 0xFFFF ? 0xFFFFu : (uint16_t)dw, &lv) : 0u;
+    if (dw && (!is_watts(b) || !lv || lv > CHANUI_POWERS)) return -1;
+    ext_read(idx, e);
+    memcpy(o, e, sizeof o);
+    if (fresh) memset(e + 1, 0, CHAN_EXT_SIZE - 1);
+    const int kept = chanui_power_step(o[CHANUI_EXT_POWER]);
+    if (dw && !fresh && o[CHANUI_EXT_STEP] == b && (step < 0 || step == kept)) return 0;   /* as it has them */
+    if (dw && (step < 0 || step == (int)chanui_power_step(lv))) {
+        e[CHANUI_EXT_STEP] = b;
+        e[CHANUI_EXT_POWER] = lv;
+    } else if (step >= 0) {
+        e[CHANUI_EXT_STEP] = (uint8_t)step;
+        e[CHANUI_EXT_POWER] = step ? chanui_power_from_step((uint8_t)step) : 0;
+    }
+    return memcmp(o, e, CHAN_EXT_SIZE) != 0;
+}
+
 int chanui_ext_next(uint16_t idx, bool fresh, int step, uint8_t e[CHAN_EXT_SIZE])
 {
     if (step > (int)CHANUI_STEPS) return -1;

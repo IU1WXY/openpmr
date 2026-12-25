@@ -426,7 +426,12 @@ static void send_state(int seq)
 {
     struct oproto_msg m = { .type = OP_STATE };
     fill_state(&m.u.state);
-    P->last_state = m.u.state;
+    P->last_state = m.u.state;          /* without the four below: the supply moves them, and STATE is pushed when it differs */
+    if (Pmr171EepromCal_WattsHere())    /* watts-app */
+    {
+        Pmr171EepromCal_LinkDw(m.u.state.tx_hz, &m.u.state.drive_dw, &m.u.state.top_dw);
+        Pmr171Tuner_PowerLimits(m.u.state.tx_hz, &m.u.state.trip_dw, &m.u.state.tune_dw);
+    }
     oproto_link_send(&P->link, &m, seq);
 }
 
@@ -1824,6 +1829,7 @@ static uint32_t caps2_now(void)
 #ifndef PMR171_RX_ONLY
     if (Pmr171Tuner_Present()) c |= OPROTO_CAP2_TUNE;   /* ctl-tune */
 #endif
+    if (Pmr171EepromCal_WattsHere()) c |= OPROTO_CAP2_WATTS;   /* watts-app */
     return c;
 }
 /* store-v3-fix-3 (store-v3-review note 5): bit 30 as the store is at each HELLO, so a migration a later

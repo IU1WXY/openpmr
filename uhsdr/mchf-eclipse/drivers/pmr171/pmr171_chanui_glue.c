@@ -931,6 +931,8 @@ void Pmr171ChanUi_Tick(void)
     if (!cui_ready) { chanui_init(&cui, CHAN_COUNT); cui_ready = 1; }
     chanui_set_scan(&cui, pmr171_scan_range, pmr171_scan_from, pmr171_scan_to);   /* SET's scan rows */
     chanui_power_steps(Pmr171EepromCal_PowerSteps() != 0);   /* power-steps-2: the power shown as steps */
+    if (Pmr171EepromCal_WattsHere()) chanui_watts_set(Pmr171EepromCal_ChanByte, Pmr171EepromCal_ChanDw);   /* watts-app: CHAN's watts */
+    else chanui_watts_set(NULL, NULL);
     chanui_step_tops(Pmr171EepromCal_StepTop(0), Pmr171EepromCal_StepTop(1));   /* steps-30-fix: the programmer's tops */
     const bool to_vfo = cui.scanning && cat_mode_req == 0;   /* scan-remote-stop: CAT 0x42 0 ends a scan, as a key does */
     if (to_vfo) sc_key = SCAN_KEY_STOP;

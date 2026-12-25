@@ -598,6 +598,51 @@ int Pmr171EepromCal_PctOn(void)
     return pmr171_pwr_pct != 0u && step_under(WATTSET_MAX_DW, 0) != 0u;
 }
 
+/* watts-app: whether this board has the built-in table, worked out once for what it depends on: a channel read asks 1,000 times */
+int Pmr171EepromCal_WattsHere(void)
+{
+    static uint32_t key;
+    static uint8_t has;
+    const uint32_t k = 0x80000000u | (rfp_board_known(&pmr171_board) ? 0x40000000u : 0u) | (pmr171_txcal.ok ? 0x20000000u : 0u)
+                     | ((uint32_t)pmr171_txcal.range << 16) | ((uint32_t)pmr171_board.model << 8) | pmr171_board.a;
+    if (k != key)
+    {
+        has = step_under(WATTSET_MAX_DW, 1) != 0u;
+        key = k;
+    }
+    return has;
+}
+
+/* watts-app: a channel's byte for dw from the link, and the level under it on both power ranges; 0 for none */
+uint8_t Pmr171EepromCal_ChanByte(uint16_t dw, uint8_t *level)
+{
+    const uint8_t b = dw <= WATTSET_MAX_DW ? wattset_chan_byte(dw) : 0u;
+    const uint8_t under = b != 0u ? step_under(wattset_chan_dw(b), 1) : 0u;
+    *level = under != 0u ? chanui_power_from_step(under) : 0u;
+    return under != 0u ? b : 0u;
+}
+
+uint16_t Pmr171EepromCal_ChanDw(uint8_t byte) { return wattset_chan_dw(byte); }
+
+void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *drive, uint16_t *top)
+{
+    const uint8_t mid = rfp_board_known(&pmr171_board) ? pmr171_board.model : pmr171_rfpath_model;
+    uint8_t other, most;
+    const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
+    wattset_in_t in = wset_in(mid, bi, other, tx_kind());
+    pwrtab_drive_t d;
+    float f;
+    *drive = *top = 0u;
+    if (!Pmr171EepromCal_WattsHere())
+        return;                         /* a board or a calibration not known */
+    *drive = Pmr171EepromCal_KeyedDw(hz, &most);
+    in.step = RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());
+    in.set_dw = WATTSET_MAX_DW;
+    in.built = 1u;
+    if (!wattset_on_step(&in) && wattset_tx_factor(&in, &f, &d))    /* else no table there: V/UHF, 6 m */
+        *top = (uint16_t)(d.peak_dw + 0.5f);
+}
+
 _Static_assert(CHANUI_WATTS_BIT == WATTSET_CHAN_BIT && CHANUI_WATTS_N == WATTSET_CHAN_N, "watts-power: a channel's watts byte");
 
 void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store)

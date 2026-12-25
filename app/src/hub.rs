@@ -1156,6 +1156,8 @@ fn state_answer(p: &[u8]) -> Result<Answer, LinkErr> {
         flags: Some(p[9]),
         filter_hz: Some(u16::from_le_bytes([p[10], p[11]])),
         power_step: p.get(14).copied(),
+        power_dw: Some(u16::from_le_bytes([p[12], p[13]])).filter(|&w| w > 0),
+        drive_dw: (p.len() >= 25).then(|| u16::from_le_bytes([p[21], p[22]])).filter(|&w| w > 0), // watts-app; the band's most and the two limits after it are the page's
         ..Answer::default()
     })
 }
@@ -1178,6 +1180,10 @@ pub fn state_set(f: &SetFields) -> Vec<u8> {
     }
     if let Some(v) = f.filter_hz {
         mask |= 0x08;
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    if let Some(v) = f.power_dw {
+        mask |= 0x10;
         out.extend_from_slice(&v.to_le_bytes());
     }
     if let Some(v) = f.power_step {

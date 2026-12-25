@@ -17,6 +17,8 @@
 #include "txprotect.h"
 #include "txswitch.h"
 #include "wattset.h"
+uint8_t chanui_power_from_step(uint8_t s);                          /* below, as chanui.c (watts-app) */
+static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st, int fm);
 #include "cat_dispatch.h"
 
 static int failures, checks;
@@ -151,6 +153,10 @@ static const pa_power_levels_info_t *RadioManagement_PowerLevels(void) { return 
 static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS - 1u; }
 static uint8_t pmr171_step_now, pmr171_cap_now;
 static uint8_t Pmr171EepromCal_StepTop(int fm) { return eepromcal_step_top(EEPROMCAL_MODEL_PMR171, pmr171_board.a, fm); }
+uint8_t chanui_power_from_step(uint8_t s) { return s >= 25 ? 5 : s >= 6 ? 4 : s >= 2 ? 3 : 1; }   /* chanui.c's */
+int Pmr171EepromCal_WattsHere(void);
+uint8_t Pmr171EepromCal_ChanByte(uint16_t dw, uint8_t *level);
+void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *drive, uint16_t *top);
 static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st, int fm) { return eepromcal_step_in_effect(st, EEPROMCAL_MODEL_PMR171, pmr171_txcal.range, pmr171_board.a, fm); }
 static bool refuse_ok;   /* the drive may be refused: none */
 static bool RadioManagement_SetBandPowerFactor(const BandInfo *b, int32_t p)   /* its PMR-171 HF line */
@@ -409,6 +415,35 @@ static void steps_as_before(void)
 static void watts_by_table(void)
 {
     static const uint16_t dws[] = { 1, 5, 10, 50, 100, 150, 200 };
+    /* watts-app: a step gives its own power on the link, not the band's most; and WattsHere follows the calibration */
+    unsigned told = 0;
+    for (unsigned i = 0; i < NB; i++) {
+        uint16_t w5 = 0, w20 = 0, most = 0;
+        dial = bands[i];
+        ts.dmod_mode = DEMOD_USB;
+        volts = 13.0f;
+        pmr171_low_power = 1;
+        CHECK(RadioManagement_SetPowerStep(20));
+        Pmr171EepromCal_LinkDw(dial, &w20, &most);
+        CHECK(RadioManagement_SetPowerStep(5));
+        Pmr171EepromCal_LinkDw(dial, &w5, &most);
+        told += most != 0;
+        CHECK(most == 0 ? w5 == 0 && w20 == 0 : w5 > 0 && w5 < w20 && w5 < most);
+    }
+    CHECK(told >= 8);
+    const uint8_t range = pmr171_txcal.range;
+    CHECK(Pmr171EepromCal_WattsHere());
+    pmr171_txcal.range = 2;
+    CHECK(!Pmr171EepromCal_WattsHere());
+    uint16_t none = 9, no_top = 9;
+    Pmr171EepromCal_LinkDw(bands[0], &none, &no_top);
+    CHECK(none == 0 && no_top == 0);        /* no built-in table here: neither is told */
+    pmr171_txcal.ok = 0;
+    CHECK(Pmr171EepromCal_WattsHere());
+    pmr171_txcal.ok = 1;
+    CHECK(!Pmr171EepromCal_WattsHere());
+    pmr171_txcal.range = range;
+    CHECK(Pmr171EepromCal_WattsHere());
     for (unsigned i = 0; i < NB; i++)
         for (uint8_t mode = DEMOD_USB; mode <= DEMOD_DIGI; mode++)
             for (unsigned k = 0; k < sizeof dws / sizeof dws[0]; k++)
@@ -432,6 +467,21 @@ static void watts_by_table(void)
                     float want = -1;
                     CHECK(pwrtab_factor_at(EEPROMCAL_MODEL_PMR171, 2, &pmr171_hfp, bi, pmr171_txcal.range, w.pos, &want) && f == want);
                     CHECK(pmr171_pwr_last_set == dws[k] && pmr171_pwr_last.measured);
+                    /* watts-app: what the link tells: what the watts set give, and the most 20 W set would */
+                    const float top = wattstab_drive((wattstab_key_t){ EEPROMCAL_MODEL_PMR171, 2, pmr171_txcal.range, bi },
+                                                     tx_kind(), volts, 20.0f).watts;
+                    uint16_t use = 9, most = 9;
+                    uint8_t at = 9;
+                    Pmr171EepromCal_LinkDw(dial, &use, &most);
+                    CHECK(use == Pmr171EepromCal_KeyedDw(dial, &at) && (at ? use < dws[k] : use == dws[k]));   /* the figure the radio's screen has, */
+                    CHECK((float)use < w.watts * 10.0f + 1.0f && (float)use > w.watts * 10.0f - 1.0f);                                        /* and what the drive gives */
+                    CHECK(most == (uint16_t)(top * 10.0f + 0.5f) && use <= most);
+                    Pmr171EepromCal_LinkDw(145500000, &use, &most);
+                    CHECK(use == 0 && most == 0);          /* V/UHF: not known */
+                    uint8_t lv = 9;
+                    const uint8_t cb = Pmr171EepromCal_ChanByte(dws[k], &lv);
+                    CHECK(Pmr171EepromCal_WattsHere() && wattset_chan_dw(cb) == dws[k] && lv >= 1 && lv <= 4
+                          && Pmr171EepromCal_ChanByte(201, &lv) == 0 && lv == 0 && Pmr171EepromCal_ChanByte(0, &lv) == 0);
                     CHECK(!Pmr171EepromCal_PwrWBad(dial) && !Pmr171EepromCal_PwrTableBad(dial) && Pmr171EepromCal_PwrWOn(dial));
                     /* a sweep and the carrier for an outside tuner go by a step never over the watts */
                     /* watts-fix: as the carrier they key, a tune's in CW, not as the mode in use drives */

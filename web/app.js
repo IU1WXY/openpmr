@@ -173,7 +173,7 @@
       .on('txstate', f => { showTxState(f); txHub.keyed(); })
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
       .on('access', showAccess)
-      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); rxShow(f); })
+      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); powerByIs(f); rxShow(f); })
       .on('ptt', showPtt)
       .on('starts', e => txHub.changed(e))
       .on('drops', showDrops)
@@ -361,13 +361,35 @@
     ui.filter.replaceChildren(...list.map(hz => new Option(hz >= 1000 ? (hz / 1000) + ' kHz' : hz + ' Hz', hz)));
     ui.filter.value = state.filter_hz;
     powerSteps = state.power_step > 0; // power-steps: the PMR-171's step 1-30, never watts
-    const pl = document.getElementById('power-label');
+    const pl = document.getElementById('power-label'), pn = document.getElementById('power-note');
+    const inWatts = powerSteps && session && session.has2(O.Cap2.WATTS), view = inWatts ? O.wattsView(state, powerBy === 1, state.mode === 5) : null; // watts-app
+    powerWatts = !!view && !view.steps;
+    if (inWatts && powerAsked !== session) askPowerBy();
+    if (pn) { pn.textContent = view ? view.note : ''; pn.hidden = !pn.textContent; }
+    const plo = document.getElementById('power-low');
+    if (plo) { plo.textContent = view ? view.low : ''; plo.hidden = !plo.textContent; }
+    if (view && !view.steps) {
+      if (pl) pl.textContent = view.label;
+      ui.power.min = view.min; ui.power.max = view.max; ui.power.step = 'any';
+      if (document.activeElement !== ui.power) ui.power.value = view.value;
+      ui.power.style.color = '';
+      enableControls();
+      return;
+    }
     if (pl) pl.textContent = powerSteps ? 'Power step, 1-' + O.stepTop(state, state.mode === 5) : 'Power, W';
     ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? O.stepTop(state, state.mode === 5) : 20; ui.power.step = powerSteps ? 1 : 0.5;
     if (document.activeElement !== ui.power) ui.power.value = powerSteps ? String(state.power_step) : (state.power_dw / 10).toFixed(1);
     ui.power.style.color = powerSteps && O.powerStepRed(state.power_step, O.stepStock(state)) ? 'var(--tx)' : ''; // steps-30: red above the stock's top, as the radio draws it
     enableControls();
   }
+  // watts-app: the radio's row "Power set by" says whether the box holds watts or steps; a radio without it: watts
+  let powerBy = 0, powerAsked = null;
+  function askPowerBy() {
+    const s = powerAsked = session;
+    powerBy = 0;
+    s.request(O.T.SET_GET, { item: O.POWER_BY }, [O.T.SETTING]).then(f => { if (s === session) powerByIs(f); }, () => {});
+  }
+  function powerByIs(f) { if (f.item === O.POWER_BY && powerBy !== f.value) { powerBy = f.value; if (state) showState(); } }
   // Settings go one request at a time; a newer wish replaces an older one still waiting.
   // fix-364b: the status line says why the radio runs at a higher power step than the page, or a program on the
   // rigctld server, asked for; the next step taken as asked replaces that line.
@@ -380,6 +402,7 @@
     powerSaid = why || '';
   }
   let stepDown = 0; // fix-364c: the step the power box's arrows went down to, 0 for a typed one
+  let powerWatts = false; // watts-app: the power box holds watts, not steps
   function setState(fields) {
     if (!control()) return;
     wanted = Object.assign(wanted || {}, fields);
@@ -392,7 +415,7 @@
           const low = O.stepLowest(stepDown, f, state);
           if (f.power_step && !(wanted && wanted.power_step)) stepDown = 0; // fix-364d: a newer press waiting keeps its own
           if (low && !(wanted && wanted.power_step)) wanted = Object.assign({ power_step: 1 }, wanted);
-        } catch (e) { say(e.message); }
+        } catch (e) { say(f.power_dw && e.code === O.Err.BAD_VALUE ? O.wattsText(f.power_dw) + ' refused: over the radio\'s watt protection or 20 W, under 15 W for FM on 10 m, or a tune is running.' : e.message); showState(); }
       }
       busy = false;
     };
@@ -479,6 +502,7 @@
   let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
   ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
   ui.power.onchange = () => {
+    if (powerWatts) { const w = Math.round(parseFloat(ui.power.value) * 10); if (w >= 1 && w <= O.WATTS_MAX_DW) setState({ power_dw: w }); else showState(); return; } // watts-app
     if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.stepTop(state, state.mode === 5)) { stepDown = arrows && n < state.power_step ? n : 0; setState({ power_step: n }); } return; } // power-steps, steps-30
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
@@ -781,8 +805,7 @@
         el = document.createElement('select');
         if (k === 'mode') O.CHAN_MODES.forEach((m, n) => el.add(new Option(m, n)));
         else C.powerOptions(chInfo, O.stepTop(state, c.mode === 5 || c.mode === 8)).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
-        el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.steps(chInfo) ? (c.power_step === undefined ? 0 : c.power_step)
-          : c.power === undefined ? '' : c.power;
+        el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.powerValue(c, chInfo);
       } else if (k === 'skip' || k === 'txoff') {
         el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & (k === 'skip' ? O.CF_SKIP : O.CF_TX_OFF));
       } else {
@@ -855,8 +878,7 @@
       const hz = v === '' ? c.rx_hz : M.hzOf(v);
       if (!(hz > 0)) bad = 'type the frequency in MHz, such as 146.52.'; else c.tx_hz = hz;
     } else if (k === 'mode') c.mode = +el.value;
-    else if (k === 'power' && C.steps(chInfo)) c.power_step = +el.value; // chan-steps
-    else if (k === 'power') { if (el.value === '') delete c.power; else c.power = +el.value; }
+    else if (k === 'power') C.setPower(c, el.value, chInfo); // chan-steps, watts-app
     else if (k === 'skip') c.flags = ((c.flags || 0) & ~O.CF_SKIP) | (el.checked ? O.CF_SKIP : 0);
     else if (k === 'txoff') c.flags = ((c.flags || 0) & ~O.CF_TX_OFF) | (el.checked ? O.CF_TX_OFF : 0); // chan-txoff
     else if (k.endsWith('tone')) { const t = toneIn(v); if (Number.isNaN(t)) bad = 'that tone is not in the radio’s 55-tone table.'; else c[k] = t; }
@@ -928,7 +950,7 @@
   }
   async function chWrite() {
     chSay('Writing...');
-    const out = await C.writeChanged(session, chStored, chWork, chProto);
+    const out = await C.writeChanged(session, chStored, chWork, chProto, chInfo);
     for (const b of out.stored) chWork[b.index] = clone(b);
     chErrors(out.errors.map(x => 'Channel ' + x.index + ': ' + x.error));
     chShow();

@@ -121,6 +121,9 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
             if (m->u.state.power_step || offs || tops) w8(&w, m->u.state.power_step);   /* 1.6 (power-steps): only a radio in steps */
             if (offs || tops) { w16(&w, (uint16_t)m->u.state.rit_hz); w16(&w, (uint16_t)m->u.state.xit_hz); }
             if (tops) { w8(&w, m->u.state.step_top); w8(&w, m->u.state.step_fm_top); }
+            const int lims = m->u.state.trip_dw != 0 || m->u.state.tune_dw != 0;
+            if (tops && (m->u.state.drive_dw || m->u.state.top_dw || lims)) { w16(&w, m->u.state.drive_dw); w16(&w, m->u.state.top_dw); }   /* watts-app */
+            if (tops && lims) { w16(&w, m->u.state.trip_dw); w16(&w, m->u.state.tune_dw); }
         }
         break;
     case OP_STATE_SET: {
@@ -562,6 +565,8 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (!r.bad && r.i < r.n) m->u.state.power_step = r8(&r);   /* 1.6 (power-steps) */
         if (!r.bad && r.i < r.n) { m->u.state.rit_hz = (int16_t)r16(&r); m->u.state.xit_hz = (int16_t)r16(&r); }   /* vfo-keep: RIT, XIT in Hz */
         if (!r.bad && r.i < r.n) { m->u.state.step_top = r8(&r); m->u.state.step_fm_top = r8(&r); }   /* steps-30-fix */
+        if (!r.bad && r.i < r.n) { m->u.state.drive_dw = r16(&r); m->u.state.top_dw = r16(&r); }   /* watts-app */
+        if (!r.bad && r.i < r.n) { m->u.state.trip_dw = r16(&r); m->u.state.tune_dw = r16(&r); }
         break;
     case OP_STATE_SET: {
         struct oproto_state *v = &m->u.state_set.v;
@@ -1173,7 +1178,7 @@ static int tag_size(uint8_t t)
     switch (t) {
     case OPT_RX_HZ: case OPT_TX_HZ: case OPT_STEP_HZ: case OPT_OFFSET_HZ: case OPT_DMR_OWN: case OPT_DMR_CALL:
         return 4;
-    case OPT_RX_TONE: case OPT_TX_TONE: case OPT_RX_DCS: case OPT_TX_DCS:
+    case OPT_RX_TONE: case OPT_TX_TONE: case OPT_RX_DCS: case OPT_TX_DCS: case OPT_WATTS:
         return 2;
     case OPT_MODE: case OPT_POWER: case OPT_POWER_STEP: case OPT_FLAGS: case OPT_DMR_TYPE: case OPT_DMR_CC: case OPT_DMR_SLOT:
         return 1;
@@ -1213,6 +1218,7 @@ int oproto_chan_parse(const uint8_t *p, size_t n, bool values, struct oproto_cha
         case OPT_MODE: c->mode = r8(&q); break;
         case OPT_POWER: c->power = r8(&q); break;
         case OPT_POWER_STEP: c->power_step = r8(&q); break;
+        case OPT_WATTS: c->watts_dw = r16(&q); break;
         case OPT_FLAGS: c->flags = r8(&q); break;
         case OPT_DMR_TYPE: c->dmr_type = r8(&q); break;
         case OPT_DMR_CC: c->dmr_cc = r8(&q); break;
@@ -1236,7 +1242,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap)
 {
     struct wr w = { p, cap, 0, 0 };
     static const uint8_t ORDER[] = { OPT_RX_HZ, OPT_TX_HZ, OPT_MODE, OPT_RX_TONE, OPT_TX_TONE, OPT_RX_DCS, OPT_TX_DCS,
-                                     OPT_NAME, OPT_POWER, OPT_STEP_HZ, OPT_OFFSET_HZ, OPT_FLAGS, OPT_POWER_STEP, OPT_DMR_OWN,
+                                     OPT_NAME, OPT_POWER, OPT_STEP_HZ, OPT_OFFSET_HZ, OPT_FLAGS, OPT_POWER_STEP, OPT_WATTS, OPT_DMR_OWN,
                                      OPT_DMR_CALL, OPT_DMR_TYPE, OPT_DMR_CC, OPT_DMR_SLOT, OPT_RAW };
     for (unsigned k = 0; k < sizeof ORDER; k++) {
         uint8_t t = ORDER[k];
@@ -1259,6 +1265,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap)
         case OPT_MODE: w8(&w, c->mode); break;
         case OPT_POWER: w8(&w, c->power); break;
         case OPT_POWER_STEP: w8(&w, c->power_step); break;
+        case OPT_WATTS: w16(&w, c->watts_dw); break;
         case OPT_FLAGS: w8(&w, c->flags); break;
         case OPT_DMR_TYPE: w8(&w, c->dmr_type); break;
         case OPT_DMR_CC: w8(&w, c->dmr_cc); break;

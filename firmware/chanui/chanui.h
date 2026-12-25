@@ -170,6 +170,15 @@ int  chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[
 int  chanui_edit(uint16_t idx, uint8_t item, int delta);                  /* 0, -1, CHAN_NOT_STORED */
 uint8_t chanui_ext_power(uint16_t idx);                                   /* 0 as the VFO, 1..5 */
 uint8_t chanui_ext_step(uint16_t idx);                                    /* 0 as the VFO, 1..30; watts: the level's step */
+/* watts-app: the figures behind byte 5, from the glue (this module has no power table). byte_of: a channel's byte for dw
+ * (0.1 W) and the level under it, 0 for none; dw_of: the byte's figure. NULLs: no watts on this radio. */
+void     chanui_watts_set(uint8_t (*byte_of)(uint16_t dw, uint8_t *level), uint16_t (*dw_of)(uint8_t byte));
+bool     chanui_watts_on(void);
+uint16_t chanui_ext_dw(uint16_t idx);                                     /* a channel's watts, 0.1 W; 0 by step */
+/* CHAN_SET's power. step: -1 not sent, else 0..30; dw: -1 not sent, 0 by step, else watts. Both sent: the watts only with the
+ * step this radio keeps beside them, or both as the channel has them; else the step, which an older app changed without
+ * knowing the watts it sent back. As chanui_ext_next: 1 e is to be written, 0 no change, -1 refused. */
+int      chanui_ext_power_next(uint16_t idx, bool fresh, int step, int dw, uint8_t e[CHAN_EXT_SIZE]);
 uint8_t chanui_ext_watts(uint16_t idx);                                   /* watts-power: byte 5 when it is watts, else 0 */
 int     chanui_set_step(uint16_t idx, uint8_t step);                      /* 0 stored; -1 not in use or step > 25 */
 /* chan-steps-3: a channel set over the link. fresh (the slot wasn't in use) starts the extension clean, as
