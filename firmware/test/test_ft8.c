@@ -268,7 +268,7 @@ static void test_seq(void)
         CHECK(fx_parse("VE1ABC K1ABC FN42", &l) == 0);
         snprintf(l.call_de, sizeof l.call_de, "%s", "<PJ4/K1ABC>");
         fx_seq_init(&q, &c4); fx_seq_cq(&q, 0); fx_seq_rx(&q, &l, 1);
-        CHECK(q.state == FXS_REPORT && !strcmp(q.their, "<PJ4/K1ABC>"));
+        CHECK(q.state == FXS_REPORT && !strcmp(q.their, "PJ4/K1ABC") && !strcmp(q.tx, "<PJ4/K1ABC> VE1ABC +00"));
         snprintf(l.call_de, sizeof l.call_de, "%s", "<...>");
         fx_seq_init(&q, &c4); fx_seq_cq(&q, 0);
         for (int s = 0; s < 4; s++) { CHECK(fx_seq_tx(&q, 2 * s, t)); fx_seq_rx(&q, &l, 1); }
@@ -280,6 +280,77 @@ static void test_seq(void)
     used = qso(&a, &b, drop, 24, true);
     CHECK(used == 6 && a.q.state == FXS_DONE && a.q.confirmed && b.q.state == FXS_DONE);
     CHECK(a.q.rpt_sent >= -17 && a.q.rpt_sent <= -7);
+}
+
+/* calls no standard message carries whole: contacts of every kind of call with every other, each text through its bits
+ * and back as the other side's decoder lists it. Before, such a CQ keyed the radio and sent nothing */
+static void test_compound(void)
+{
+    static const char *const C[] = { "VE1ABC", "EA8/IU1WXY", "IU1WXY/M", "K1ABC/QRP", "PJ4/K1ABC", "K1ABC/P" };
+    static const char *const G[] = { "FN74", "IL18", "JN45", "FN42", "FK52", "FN42" };
+    struct fx_cfg cfg;
+    enum arena_rc rc;
+    char t[FX_TEXT_LEN], log[8][FX_TEXT_LEN];
+    struct fx_decode d;
+    fx_cfg_default(&cfg, FX_FT8, 12000);
+    struct fx *e = fx_open(&A, &cfg, &rc);              /* its table of calls: what a decoder has heard */
+    CHECK(e != NULL);
+    if (!e) return;
+    for (unsigned i = 0; i < 6; i++) for (unsigned j = 0; j < 6; j++) {
+        if (i == j) continue;
+        struct fx_seq q[2];
+        for (unsigned k = 0; k < 2; k++) {
+            struct fx_seq_cfg c = { .retries = 3 };
+            snprintf(c.mycall, sizeof c.mycall, "%s", C[k ? j : i]);
+            snprintf(c.mygrid, sizeof c.mygrid, "%s", G[k ? j : i]);
+            fx_seq_init(&q[k], &c);
+        }
+        fx_seq_cq(&q[0], 0);
+        int n = 0, bad = 0;
+        for (int s = 0; s < 8; s++) {
+            struct fx_seq *const me = &q[s & 1], *const you = &q[(s & 1) ^ 1];
+            if (!fx_seq_tx(me, s, t)) break;
+            snprintf(log[n++], FX_TEXT_LEN, "%s", t);
+            if (fx_parse(t, &d) || d.kind == FX_K_OTHER || !d.call_de[0]) { bad++; break; }
+            d.slot = s; d.snr = -7;
+            if (s == 0) { CHECK(d.kind == FX_K_CQ && !strcmp(d.call_de, C[i])); CHECK(fx_seq_answer(you, &d)); }
+            else fx_seq_rx(you, &d, 1);
+        }
+        const bool ok = !bad && n == 6 && q[0].state == FXS_DONE && q[1].state == FXS_DONE && q[0].confirmed
+                     && !strcmp(q[0].their, C[j]) && !strcmp(q[1].their, C[i]) && q[0].rpt_rcvd == -7 && q[1].rpt_rcvd == -7;
+        if (!ok) { printf("%s with %s:", C[i], C[j]); for (int k = 0; k < n; k++) printf(" [%s]", log[k]); printf("\n"); }
+        CHECK(ok);
+        if (i == 1 && j == 0) {
+            static const char *const w[] = { "CQ EA8/IU1WXY", "<EA8/IU1WXY> VE1ABC FN74", "VE1ABC <EA8/IU1WXY> -07",
+                                             "<EA8/IU1WXY> VE1ABC R-07", "<VE1ABC> EA8/IU1WXY RR73", "EA8/IU1WXY <VE1ABC> 73" };
+            for (int k = 0; k < n && k < 6; k++) {
+                const size_t l = strlen(w[k]);
+                const bool same = !strncmp(log[k], w[k], l) && log[k][l] <= ' ';
+                if (!same) printf("[%s] not [%s]\n", log[k], w[k]);
+                CHECK(same);
+            }
+        }
+    }
+    /* a crowded band fills the table of calls: our own and the one being worked, a hash each, still read as calls */
+    fx_keep(e, "EA8/IU1WXY", NULL);
+    fx_keep_their(e, "PJ4/W9XYZ");
+    for (int i = 0; i < 300; i++) {
+        char m[FX_TEXT_LEN];
+        snprintf(m, sizeof m, "CQ W%d%c%c%c", i % 10, 'A' + i / 10 % 26, 'A' + i / 7 % 26, 'A' + i % 26);
+        CHECK(fx_parse(m, &d) == 0);
+    }
+    const char *const txt[2] = { "<EA8/IU1WXY> K1ABC FN42", "K1ABC <PJ4/W9XYZ> -05" };
+    const float hz[2] = { 1200, 1800 };
+    const int lead[2] = { 500, 500 };
+    const uint32_t len = make_slot(FX_FT8, 12000, txt, hz, lead, 2, -8);
+    feed(e, len, 12000, 400 * 15000);
+    CHECK(fx_poll(e, 400 * 15000 + 14999, NULL) & FX_EV_DECODE);
+    int n = fx_decode(e);
+    const struct fx_decode *const L = fx_list(e, &n);
+    const int o = n == 2 && L[0].hz > 1500;
+    CHECK(n == 2 && !strcmp(L[o].call_to, "<EA8/IU1WXY>") && !strcmp(L[o].call_de, "K1ABC"));
+    CHECK(n == 2 && !strcmp(L[!o].call_to, "K1ABC") && !strcmp(L[!o].call_de, "<PJ4/W9XYZ>"));
+    CHECK(fx_close(e) == ARENA_OK);
 }
 
 /* the sliced decode gives the whole one's list; the time of the longest slice */
@@ -650,6 +721,7 @@ int main(int argc, char **argv)
         }
         printf("false decodes: FT8 %d, FT4 %d; host ms a slot (feed and decode): FT8 %.0f, FT4 %.0f\n", falsed[0], falsed[1], ms[0] / 10, ms[1] / 10);
     }
+    test_compound();                                       /* last: the noise of the tests above stays as it was */
     printf("ft8: %s (%d failures)\n", fails ? "FAIL" : "all pass", fails);
     return fails != 0;
 }

@@ -6,7 +6,9 @@
 #define SQ_RATE 0.003f
 #define SQ_OPEN 2.2f
 #define SQ_SHUT 1.98f
-#define COST_CHAR 2.0f                  /* what a character costs beside an idle mark, in clear bits */
+/* what a character costs beside an idle mark, in clear bits. Under the 2 that a start bit read as mark loses, or a path
+ * that leaves out the first character of an over is as good as the right one */
+#define COST_CHAR 1.5f
 /* the end of an over: the stronger tone against the weaker's average (or 1.5 times the weaker now, when that is less: a
  * fade of a clean signal is no end), summed as far as it runs under END_LEVEL; this many bits' worth, and the signal has gone */
 #define END_BITS 3u                     /* a character that ends this many bits after the end was under way at it */
@@ -64,20 +66,47 @@ static void character(struct rttyrx *d, uint8_t code)
     if (c) d->out(d->user, c);
 }
 
+#define HOW_CHAR 0x20u
 /* Where the characters are. Every tick is the end of a character (a start bit, five bits, a stop bit) or of a stretch of
  * mark, and the path that explains the whole signal best is kept: its score at a tick is the better of the score a tick
  * ago with this tick as mark, and the score seven bits ago with a character since. So one bad start or stop bit does not
- * throw the characters after it, as it does when each start bit is hunted for alone. Characters come out once the path
- * is 2.5 characters old (0.4 s), when later ones hardly change it. */
-#define HOW_CHAR 0x20u
+ * throw the characters after it, as it does when each start bit is hunted for alone.
+ *
+ * Which path is best is asked once a bit, of the character under way too: the paths that end on a tick of the last
+ * character, each with what has come since as a character begun there. Asked only of the paths that end now, a path of
+ * wrong starts that happens to end there wins over the right one in the middle of a character: often with two stop bits,
+ * which make a character exactly eight bits long, so that a wrong start fits for longer. Characters come out once the
+ * path is 2.5 characters old (0.4 s), when later ones hardly change it. */
+#define V(back) d->v[(n - (back)) % RTTYRX_RING]
+#define S(back) d->s[(n - (back)) % RTTYRX_RING]
+/* the score of the path that ends k ticks before n, with what came since as a character under way */
+static float under_way(const struct rttyrx *d, uint32_t n, unsigned k)
+{
+    const unsigned h = d->tbit / 2u;
+    float c = 0.0f, size = 0.0f; unsigned a = 0;
+    for (unsigned b = 1; a < k; b++) {                            /* its bits so far, the last one in part */
+        const unsigned e = d->at[b], w = (e < k ? e : k) - a;
+        const float x = V(k + h > e ? k + h - e : 0u);
+        c += (float)w * (b == 1u ? -x : fabsf(x)); size += (float)w * fabsf(x);
+        a += w;
+    }
+    return S(k) + c - (k ? COST_CHAR * (float)d->tbit * fminf(1.0f, size / (float)k) : 0.0f);
+}
+/* the tick the best path ends on */
+static uint32_t best_end(const struct rttyrx *d, uint32_t n)
+{
+    float most = under_way(d, n, 0u); unsigned at = 0;
+    for (unsigned k = 1; k < d->at[7]; k++) { const float s = under_way(d, n, k); if (s > most) { most = s; at = k; } }
+    return n - at;
+}
 #define HOW_OPEN 0x40u                  /* the squelch was open */
 #define HOW_CLEAR 0x80u                 /* its seven bits are clear by themselves: the weaker tone little beside the stronger */
 #define HOW_WAITS 0x80u
 static void release(struct rttyrx *d) { for (unsigned i = 0; i < d->wn; i++) character(d, d->wait[i]); d->wn = 0; }
-/* back along the path from tick n, and out with the characters up to tick old */
-static void print(struct rttyrx *d, uint32_t n, uint32_t old)
+/* back along the path that ends on tick p, and out with the characters up to tick old */
+static void print(struct rttyrx *d, uint32_t p, uint32_t old)
 {
-    uint32_t p = n; uint8_t out[8]; unsigned k = 0;
+    const uint32_t n = d->n; uint8_t out[8]; unsigned k = 0;
     while ((int32_t)(p - d->done) > 0 && n - p < RTTYRX_TRACE - 1u) {
         const uint8_t w = d->how[p % RTTYRX_TRACE];
         if (!(w & HOW_CHAR)) {              /* a mark: the longest run of the walk, so a loop of its own */
@@ -104,8 +133,6 @@ static void print(struct rttyrx *d, uint32_t n, uint32_t old)
 static void tick(struct rttyrx *d, float v, float rest)
 {
     const uint32_t n = d->n++;
-    #define V(back) d->v[(n - (back)) % RTTYRX_RING]
-    #define S(back) d->s[(n - (back)) % RTTYRX_RING]
     d->v[n % RTTYRX_RING] = v; d->rest[n % RTTYRX_RING] = (uint8_t)(255.0f * rest);
     /* the bit in the middle of whose sum this tick lies ended half a bit ago: the score runs that far behind */
     const float mark = S(1) + V(0);
@@ -127,9 +154,7 @@ static void tick(struct rttyrx *d, float v, float rest)
     d->s[n % RTTYRX_RING] = is ? chr : mark;
     d->how[n % RTTYRX_TRACE] = (uint8_t)((is ? HOW_CHAR | code : 0u) | (d->sq && r < 7u * REST_MAX ? HOW_OPEN : 0u) | (r < 7u * REST_CLEAR ? HOW_CLEAR : 0u));
     if (n % RTTYRX_RING == 0u) { const float g = d->s[0]; for (unsigned i = 0; i < RTTYRX_RING; i++) d->s[i] -= g; }
-    if (n % d->tbit == 0u && n >= 6u * d->at[7]) print(d, n, n - (5u * d->at[7] / 2u));   /* once a bit */
-    #undef V
-    #undef S
+    if (n % d->tbit == 0u && n >= 6u * d->at[7]) print(d, best_end(d, n), n - (5u * d->at[7] / 2u));   /* once a bit */
 }
 
 /* has the signal gone? The averages take seconds to say so, the longer the louder it was; this takes about a character, so
@@ -142,7 +167,7 @@ static void ended(struct rttyrx *d, float hi, float lo)
         if (d->seen <= 0.0f) { d->back0 = d->n; d->way0 = d->way; }
         if (d->seen > BACK_RUN * (float)d->tbit) {
             if (d->r0 > GAP_AFTER && d->way0 < GAP_LEVEL * (float)(d->back0 - d->zone)) {
-                print(d, d->n - 1u, d->end + END_BITS * d->tbit); d->wn = 0; d->from = d->back0;
+                print(d, best_end(d, d->n - 1u), d->end + END_BITS * d->tbit); d->wn = 0; d->from = d->back0;
             }
             release(d); d->over = d->doubt = false; d->sq = true; d->gone = 0.0f; d->end = d->n; d->hav = fmaxf(d->hav, SQ_OPEN * d->lav); }
         else if (d->n - d->end > BACK_WAIT * d->tbit) { d->doubt = false; d->wn = 0; d->sq = false; d->hav = fminf(d->hav, END_AGAIN * d->lav);
@@ -161,7 +186,7 @@ static void ended(struct rttyrx *d, float hi, float lo)
 /* what still waits, printed at once: before a transmission */
 void rttyrx_flush(struct rttyrx *d)
 {
-    if (d->n > 6u * d->at[7]) print(d, d->n - 1u, d->n - 1u);
+    if (d->n > 6u * d->at[7]) print(d, best_end(d, d->n - 1u), d->n - 1u);
     d->wn = 0;
 }
 

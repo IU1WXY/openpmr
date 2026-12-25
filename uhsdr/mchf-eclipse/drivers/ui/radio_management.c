@@ -1160,6 +1160,7 @@ void RadioManagement_SetPaBias()
 static __IO bool  radioManagement_SwitchTxRx_running; // defined below, with RadioManagement_SwitchTxRx
 static int32_t radioManagement_xit_on_air; // dead-keys: the XIT the key-up added to the TX frequency, taken off at the unkey
 int32_t Pmr171UiKeys_XitHz(void);          // pmr171_uikeys_glue.c: R/X's XIT, 0 unless picked
+static bool radioManagement_rx_lo_stale;   // a tune while transmitting: ts.tune_freq moved on, the receive LO didn't
 #endif
 
 bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8_t txrx_mode)
@@ -1254,6 +1255,13 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             ts.tx_power_factor = Pmr171EepromCal_MoveFactor(dial_freq, pmr171_step_now, pmr171_cap_now, ts.tx_power_factor); Pmr171AmLin_Power();   // am-bench: AM's map for it
         }
     }
+    else if (radioManagement_rx_lo_stale)
+    {
+        // the unkey after a dial move while transmitting: ts.tune_freq is right already, so nothing below would
+        // tune the receive LO, and receive stayed on the old frequency until the dial moved again
+        force_update = true;
+        ts.last_tuning = 0; // now, not in 50 ms: the main loop doesn't ask again
+    }
 #endif
     // Calculate actual tune frequency
     ts.tune_freq_req = RadioManagement_Dial2TuneFrequency(dial_freq, txrx_mode);
@@ -1336,18 +1344,23 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             if (txrx_mode == TRX_MODE_RX && pmr171_pll_tune != NULL && !hop_holds)
             {
                 pmr171_pll_tune(tune_freq_real); // the receive LO, never in transmit
+                radioManagement_rx_lo_stale = false;
                 if (pmr171_rx_after_lo != NULL)
                 {
                     // expander 4 receive bits, then the BK4819 receive-on; part 2: the band bits by the signal
                     pmr171_rx_after_lo(RadioManagement_Pmr171SignalHz(dial_freq, TRX_MODE_RX));
                 }
             }
-            else if (txrx_mode == TRX_MODE_TX && Pmr171TxCarrier_Move(dial_freq) != 0)
+            else if (txrx_mode == TRX_MODE_TX)
             {
-                // tx-review-4 finding 5: a keyed move re-runs step 8's frequency set; a write failed: TX ends,
-                // tx-review-5 finding 3: at once. The move is now refused (Pmr171TxCarrier_MoveRefused), so
-                // this call again takes the off-band path above: the full unkey, as an off-band move's
-                return RadioManagement_ChangeFrequency(force_update, dial_freq, txrx_mode);
+                radioManagement_rx_lo_stale = true;
+                if (Pmr171TxCarrier_Move(dial_freq) != 0)
+                {
+                    // tx-review-4 finding 5: a keyed move re-runs step 8's frequency set; a write failed: TX ends,
+                    // tx-review-5 finding 3: at once. The move is now refused (Pmr171TxCarrier_MoveRefused), so
+                    // this call again takes the off-band path above: the full unkey, as an off-band move's
+                    return RadioManagement_ChangeFrequency(force_update, dial_freq, txrx_mode);
+                }
             }
 #endif
             AudioManagement_CalcIqPhaseGainAdjust(tune_freq_real);
@@ -1936,6 +1949,12 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         {
         	Psk_Modulator_PrepareTx();
         }
+#ifdef USE_RTTY_PROCESSOR
+        if (is_demod_rtty() && ts.txrx_mode != TRX_MODE_TX) // before the audio interrupt takes samples from it
+        {
+            Rtty_Modulator_StartTX();
+        }
+#endif
     }
 
     uint8_t txrx_mode_final = tx_ok?txrx_mode:TRX_MODE_RX;

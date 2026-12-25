@@ -18,7 +18,10 @@ static int b_store(uint16_t i, const chan_record_t *r)
     if (refuse_from >= 0 && i >= refuse_from) return -1;
     store[i] = *r; stores++; return 0;
 }
-static const struct chan_backend be = { b_load, b_store, NULL, NULL, NULL, NULL };
+static uint8_t xt[CHAN_COUNT][CHAN_EXT_SIZE];                 /* the extensions, chanui.h's layout 1; byte 0 is 0: none */
+static bool b_load_ext(uint16_t i, uint8_t x[CHAN_EXT_SIZE]) { memcpy(x, xt[i], CHAN_EXT_SIZE); return xt[i][0] != 0; }
+static int b_store_ext(uint16_t i, const uint8_t x[CHAN_EXT_SIZE]) { memcpy(xt[i], x, CHAN_EXT_SIZE); return 0; }
+static const struct chan_backend be = { b_load, b_store, NULL, b_load_ext, b_store_ext, NULL };
 
 static int at(uint8_t reg, uint16_t slot, const char *name, uint32_t rx, uint32_t tx, uint8_t mode)
 {
@@ -164,6 +167,8 @@ int main(void)
     chan_init(&be);
     store[800].rx_hz = 7100000; memcpy(store[800].name, "MINE", 4);
     store[799].rx_hz = 1000000; store[1].rx_hz = 2000000;
+    static const uint8_t own[CHAN_EXT_SIZE] = { 1, 0, 5, 7, 1, 25 };   /* each saved at step 25 with a DCS code, but for 802 */
+    for (unsigned i = 0; i < CHAN_COUNT; i++) if (i != 802) memcpy(xt[i], own, sizeof own);
     struct chansets_count c;
     CHECK(chansets_load(US, 0, &c) == 0);
     CHECK(c.kept == 1 && c.written == 40 + 66 + 9 + 5 + 30 - 1 && c.cleared == 0 && c.failed == 0);
@@ -171,11 +176,16 @@ int main(void)
     CHECK(store[875].rx_hz == 161900000 && store[875].tx_hz == 157300000 && (store[875].flags & CHAN_FLAG_SPLIT));
     CHECK(store[801].rx_mode == CAT_M_AM && store[801].tx_mode == CAT_M_AM && !(store[801].flags & CHAN_FLAG_SPLIT));
     CHECK(store[799].rx_hz == 1000000 && store[1].rx_hz == 2000000 && store[948].rx_hz == 0);
+    static const uint8_t none[CHAN_EXT_SIZE], vfo[CHAN_EXT_SIZE] = { 1 };   /* a set's channel sends as the VFO, never as the old channel */
+    CHECK(memcmp(xt[801], vfo, sizeof vfo) == 0 && memcmp(xt[999], vfo, sizeof vfo) == 0);
+    CHECK(memcmp(xt[802], none, sizeof none) == 0);           /* had none: none is written, it would cost space */
+    CHECK(xt[800][5] == 25 && xt[799][5] == 25 && xt[1][5] == 25);   /* a kept channel's stays */
     stores = 0;
     CHECK(chansets_load(R1, 1, &c) == 0);                     /* region now ITU 1 */
     CHECK(c.kept == 0 && c.written == 40 + 59 + 9 && c.cleared == 7 + 8 + 5 + 30 && c.failed == 0);
     CHECK(stores == c.written + c.cleared);
     CHECK(store[800].rx_hz == 26965000 && store[800].rx_mode == CAT_M_NFM && store[909].rx_hz == 0);
+    CHECK(memcmp(xt[800], vfo, sizeof vfo) == 0 && memcmp(xt[909], vfo, sizeof vfo) == 0 && xt[799][5] == 25);
     CHECK(store[940].rx_hz == 0 && store[948].rx_hz == 145500000 && store[970].rx_hz == 0);
     CHECK(store[799].rx_hz == 1000000 && store[1].rx_hz == 2000000);
     refuse_from = 990;                                        /* the store refuses: counted, -1 */
