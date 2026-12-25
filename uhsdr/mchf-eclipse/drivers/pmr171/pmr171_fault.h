@@ -30,7 +30,7 @@ void Pmr171Fault_StartsClear(void);
  * PMR171_HELD_IMAGE (join-6): the image's last word (pmr171_image_end, the linker script) isn't there, so a write of it
  * stopped part-way, by a USB stick, which nothing else checks: no key-up at all with this image. What it can't see is a
  * spot before the end that was written wrong. 0: neither. */
-#define PMR171_IMAGE_END 0xDEADBEEFu
+#define PMR171_IMAGE_LAST 0xDEADBEEFu
 enum { PMR171_HELD_RESCUE = 1, PMR171_HELD_IMAGE = 2 };
 int Pmr171Fault_TxHeld(void);
 /* How the start before ended (DIAG section 0's last word): anything else, a fault, the watchdog, or the rescue in between. */

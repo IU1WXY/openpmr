@@ -153,7 +153,7 @@ static uint8_t tx_held;                   /* the rescue started the radio by its
 extern const volatile uint32_t pmr171_image_end[];   /* join-6: the linker script's last word in sectors 8-11 */
 #define IMAGE_END_WORD pmr171_image_end[0]
 #endif
-static uint8_t image_cut;                 /* it isn't PMR171_IMAGE_END: read once, at the start */
+static uint8_t image_cut;                 /* it isn't PMR171_IMAGE_LAST: read once, at the start */
 static uint8_t last_end;                  /* how the start before ended: PMR171_END_* */
 static uint8_t audio_end;                 /* it ended in a restart for a stopped audio clock */
 static uint8_t audio_restart;             /* this one does: Pmr171Fault_AudioRestart */
@@ -191,7 +191,7 @@ int Pmr171Fault_StartCount(uint32_t rcc_rsr)
     START_WORDS[3] = 0;                    /* this start's own end, from here */
     __DSB();
     tx_held = n.tx_held && (rcc_rsr & PMR171_RSR_POWER_ON) == 0;   /* turned off and on: somebody is there */
-    image_cut = IMAGE_END_WORD != PMR171_IMAGE_END;
+    image_cut = IMAGE_END_WORD != PMR171_IMAGE_LAST;
     return n.open;
 }
 

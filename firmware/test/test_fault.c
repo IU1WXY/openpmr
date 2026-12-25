@@ -15,7 +15,7 @@ static volatile uint32_t image_end_word[1];
 #define IMAGE_END_WORD image_end_word[0]
 #include FAULT_SRC
 
-static volatile uint32_t image_end_word[1] = { PMR171_IMAGE_END };   /* the linker script's pmr171_image_end */
+static volatile uint32_t image_end_word[1] = { PMR171_IMAGE_LAST };   /* the linker script's pmr171_image_end */
 stub_iwdg_t stub_iwdg;
 uint32_t stub_ipsr;
 stub_rcc_t stub_rcc;
@@ -588,7 +588,7 @@ static void t_image_cut(void)
     CHECK(Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE);        /* a finished start doesn't end it */
     image_end_word[0] = 0xDEADFFFFu;
     CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE);
-    image_end_word[0] = PMR171_IMAGE_END;
+    image_end_word[0] = PMR171_IMAGE_LAST;
     CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == 0);
 }
 
