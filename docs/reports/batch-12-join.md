@@ -5,37 +5,8 @@ Branch `batch-12` from `origin/watts` (8db45c8d1). Firmware at 600c3f76c; tests 
 ## The merges
 `freedv-tail` 489aa3b8b, no conflict. `cw-live` 99a45fead: the Makefile's test list. `am-bench` 7005dcd0c: five files, both sides kept; the manual's AM lines written anew. `batch-11` 52a5545ad: none. The mends: b2a11f75f.
 
-## 1. AM and the watts
-- **The brief and the code differ.** On the built-in table the figure was already AM's peak. The quarter was only on a band whose power table the user filled in.
-- Built-in table: AM's level was 0.976 of CW's drive, the old modulator's. The new envelope peaks at the drive itself, so it is 1.0. With 0.976 left, the peak had 2.5 % more drive than asked for.
-- Filled table: read at the figure, not a quarter, at 0.875 of FM's drive, as CW. **That is more drive than before in AM there**: the changelog and the manual say so.
-- The tuner's lowest step in watts on a filled table is no longer four times the figure in AM.
-- **A tune in AM** is a plain carrier at TUNE's 1.037, but took AM's level. It takes TUNE's now.
-- The limiter's 1.037 never touches AM: with it and without it the output is the same to the bit (`test_voicelim`, which now runs AM through its own map).
-- The 20 W hold, the watt limit and a protection's step hold the peak (`test_wattset`, `test_pwrtab`). While keyed, watt protection still sees the average: AM's carrier, about a quarter.
-- The map's supply is now the one the watts are worked out with, as read in receive.
-- By the model (CW readings of the second test radio, power range 1), 20 m. Peak and carrier in W, no reading in AM:
-
-| Asked | 12.0 V: peak, carrier | 13.8 V: peak, carrier |
-|---|---|---|
-| 1 W | 0.94, 0.26 | 0.85, 0.23 (under step 13 the readings are 12.0 V's) |
-| 5 W | 5.00, 1.34 | 4.66, 1.20 |
-| 10 W | 9.45, 2.69 | 9.68, 2.35 |
-| 20 W | 15.01, 4.10 (the band's most) | 18.21, 4.70 (the band's most) |
-
-- The same on every band with readings: the peak within -13 and +6 % of the figure at 12.0 V (-20 at 13.8 V), the carrier within 1 dB of a quarter. A full tone gives 90 to 96 % on 20 m.
-
-## 2. What a key-up clears
-- Three filters were cleared twice: the voice filter, the Hilbert pair and the EQ. `voice-limiter`'s clears stay, `am-bench`'s three and their two functions went; its own start (the block held, the gain, the 5 ms rise) stays. None is lost: `test_voicelim` and `test_ambench` key up after a loud over.
-- Counted in the ARM code: 108 instructions of our own, and about 4.5 KB cleared. The C library linked here (nano) takes 4 instructions a byte: about 18,000 in all, plus the ALC's delay (1,280 bytes, not counted). The double clears were about 9,000 more. A block has 266,667 cycles. Not timed.
-- FreeDV's tail: the same clear ends the tail and empties both buffers, so a key-up inside it starts clean (`test_fdvtail`).
-
-## 3. The map AM uses
-- The factor is written in two functions, both in `radio_management.c`, and the map is made after each: at the end of `RadioManagement_SetPowerLevel`, and at a move while keyed. A figure, a channel, the app, a step, a key-up and a protection's cap all go through the first. `test_ambench` stops building if a write is added.
-- **The old map does meet a new factor for a moment**: while the new map is made (time not measured) and for the 2 ms the limiter holds. Its peak is never over the new drive. Going from step 25 down to 5 W the carrier is 0.06 W in that time instead of 1.34, by the model. Only a change while keyed does it. Not changed.
-
-## 4. Unkey paths
-The other branches add none. Unmarked, so TX ends at once, as before: CW's generator and typed CW, RTTY, PSK, packet, FT8, JS8, Olivia, the decoders' sends, the voice keyer, a USB keyboard, the app's stop and lost link, and two in `ui_driver.c` (8015, 8667).
+## 1 to 4: AM's figure is its peak, what a key-up clears, AM's map, the unkey paths
+Whole in this file at fc5483cf7. AM with a filled power table has more drive than before; the double clears of three filters are gone; only a power change while keyed meets the old map, for a moment and never over the new drive.
 
 ## Later rounds, in short (whole in this file at f643025e2)
 - After the review: USB I/Q in FM counts as TUNE does; our own sends stop at 1.037 of the step's amplitude; Hamlib's "no such row" is code 3 only; SPECTRUM's centre is the points' true middle, and `RX_HALF_BIN=no` goes with every image from ba56bbf13 on; 4 m is a band of its own for watts, steps only, its TX off.
@@ -72,3 +43,30 @@ The other branches add none. Unmarked, so TX ends at once, as before: CW's gener
 1. The build: `fwrx batch-12 test_flash_store test_fwwriter test_ambench test_voicelim test_wattstab`. If bank 1 is under the floor, the next to move are the FT8 decoder (`fx_dec.c`, about 13 KB) and `FilterPathInfo` (4,224 B), once who reads it is checked.
 2. On the radio, never done yet: code and tables run from sectors 10-11 (WSPR, RTTY and FreeDV 700D received), the update by cable from test.15, and by stick from test.14, settings and channels kept.
 3. The release notes name test.15 as the first that can write this size over the cable: it has to be out first.
+
+## Batch-12-join-2 (25 Dec; branch `batch-12b`; no radio, no key-up, no firmware build)
+**1. `wspr-send` d13c69ea6, with `tx-timer-long`** (merge af089a9c8, then 9f7d6a5d3). Nine conflicts, both sides kept. `web/settings-table.js` was made again from `settings.c`.
+- A beacon's power is the watts a key-up really sends (`Pmr171EepromCal_PwrShow`): the figure set, held by the band's most and the protections. The row says "37 dBm, 5W".
+- Where those watts are only "about", or the power is a step, the last beacon's meter reading goes first ("by the meter"), else the "about" watts or the step's.
+- PTT while a beacon only waits now transmits at once and turns the beacon off. Before, the first press only turned it off. A press from the beacon's key-up on, and in the moment after it, is still only the stop.
+- What that changes besides: while a beacon waits, the app may swap the VFOs (it got "busy" before). A dial outside the WSPR window turns the beacon off, as before. An FT8 send that waits for its slot still takes the first press as a stop.
+- `test_send_glue --wspr` covers both: 14,820 checks.
+
+**2. `world-channels` 25588de2f** (merge 6e2ed3f0a). No conflict. `firmware/worldchan/` is in no firmware makefile, so nothing new is in flash. Its own checks: 15,013 in C, 48 in Python, 906 web tests with everything else.
+
+**3. `fix-15-fm28-path` (#318) is not merged.** The job reached its size limit. The merge was tried at 6e2ed3f0a and undone: 17 files in conflict.
+
+**Tests, on 6e2ed3f0a** (this file alone changed after it): all 104 host test programs that read a file changed since fc5483cf7 pass, `test_send_glue` among them; web 906 of 906; `tools/worldchan` 48; `armsyn.sh` plain, dev and rx, the 179 files the change reaches, 0 errors. panelsim rc=0 panelsim: host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 257/257 scenes pass. Flash and RAM cost: not known until it is built.
+
+## Next: #318 into `batch-12b`, from 6e2ed3f0a or later
+1. `git merge --no-ff origin/fix-15-fm28-path` (0ca37a67b). In code:
+   - `txcarrier.c`: `txc_fm_hi` keeps `!in->dsp_sound` and takes #318's edge, `in->fm_hi_hz ? in->fm_hi_hz : TXC_FM_HI_HZ`.
+   - `txcarrier.h`, `pmr171_txcarrier_glue.h`, `ui_configuration.h` (the `#error` list), `pmr171_uiapps_glue.c`, `test_txmove.c`: both sides.
+   - `pwrtab.h`: #318's five `pwrtab_remeasure`/`pwrtab_in_use` parts, not its `pwrtab_am_hold_step`, which this branch removed.
+   - `test_fmapp.c`: first unused id 1016, and `EEPROM_PMR171_PWRTAB_MARK` 995.
+   - `pmr171_eepromcal_glue.c` `tx_factor`: this branch's `wattset_tx_factor`. The points marked "measure again" must stay unread there: every place that hands `pmr171_pwrtab` to the watts (`wset_in` first) has to take `pwr_in_use`'s copy, or 10 m reads points measured on the direct path.
+   - `radio_management.c`, `test_txchain.c` and the documents: not looked at in detail.
+2. The PMR-171's edge becomes 30 MHz, so `Pmr171TxCarrier_FmByChip` is 0 on 10 m. "10 m FM: 15 W only" (`wattset_fm10_refused`, `WATTSET_FM10_*`, `chip_step_dw`, `chip_top_dw`, code 2 of `PwrWBad`, its text in `pmr171_txprotect_glue.c` 391) then never applies on this model: take it out, or say what still needs it. `dsp_sound` is still needed on 6 m. The simulator's `Pmr171TxCarrier_NarrowFmByChip` (`stubs.c` 292) says 28 MHz: 30.
+3. The mic's sound on the IF path (pre-emphasis, limiter, 2.5 kHz, sub-tones, DCS) with a test for each source, and the hold of 10 m FM in `txcarrier.c`.
+4. Documents. Don't write that the protections are blind on the direct path: it's most likely the key-up record's raw figure that reads low, on every path; @aramder is asked. Known issue 4 and manual 05, for versions before #318: on 10 m the heat guard's lower step does nothing for narrow FM from the mic, because about 14.5 W is that path's floor, and #318 mends it; the watts shown on 6 m have not been checked against an outside meter. Known issue 4 also: on the IF path 10 m FM meets the two windows of stray signals (steps 8-9 and 13-14 at 12.0 V). Changelog: "Measured by @aramder".
+5. From the TX review of `tx-timer-long` (nothing serious found), not done here: a test of the send limit's rules in `pmr171_txprotect_glue.c`; one case each with the timer at code 65 for the 60 s cap of the sweep, the tune and KISS, and for Bluetooth's 3 min cap; the words in manual 06 (step 10 holds until under 150 s of the last 5 minutes were keyed), the changelog, and a note on the screen for that drop.
