@@ -84,6 +84,7 @@ static int Pmr171ChanUi_TxOff(void) { return 0; }
 static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return 0; }   /* test_txmove */
 static void Pmr171ChanUi_MoveTaken(uint32_t hz, uint8_t taken, uint8_t back) { (void)hz; (void)taken; (void)back; }
 static float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float f) { (void)hz; (void)step; (void)cap; return f; }
+static void Pmr171AmLin_Power(void) {}         /* AM's map (test_ambench) */
 static uint8_t pmr171_step_now, pmr171_cap_now;
 static bool keyed_move(uint32_t dial_freq, uint8_t txrx_mode)
 {
