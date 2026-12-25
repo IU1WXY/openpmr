@@ -68,7 +68,7 @@ The rounds before join-5 (fix-4, join-2 to join-4): whole in this file at a2f872
 
 **The app's cargo tests** on a2f872af6: 120 passed, 0 failed, 55 of them the hub's.
 
-**Not done:** `window-guard` (its second review), the findings of `review-12c-final`, and so the build. No firmware source changed since 67cc9ec03, whose two images compiled.
+**Not done:** `window-guard` (its second review), F2 of `review-12c-final` (Low: the note "WSPR beacon in 10 s" can come with about 3 s left; its F1 is the false alarm above), and so the build. No firmware source changed since 67cc9ec03, whose two images compiled.
 
 ## Next
 1. When the second review is done: merge `origin/window-guard`. Tried without touching the tree at 7d68c082b, git finds no conflict; look at `test_cwstop.c`, where both added a line. Build every test that uses a changed header, run `armsyn.sh`, then queue `fwrx batch-12b test_tuner_glue test_wspr_glue test_drivewin test_pwrfloor_glue test_txprotect`.
