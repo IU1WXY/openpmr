@@ -61,7 +61,7 @@ No radio, no key-up, no firmware build, no pull request. The older test lists ar
 - Found on the way: 5 W set, then FM on 10 m, showed "5W" though the key-up was refused. Now "5W, no TX", as the manual said. A channel's editor goes by its own width and the TX source set now.
 - **FM is counted once and cleared once**: in every run of `test_fmdev` (voice, tones, packets, changes in mid-over) the level on the air stays the carrier's to 0.2 %, so the limiter and the low-pass move only the deviation. `test_voicelim` counts each filter's clears at a key-up: one each.
 - **60 m at 13.8 V** (@aramder, #406): set E in `readings.txt`. 0.34 dB under and 0.13 over, inside the 0.2 dB `watts-table.md` allows, so the table was not made again; made from the new file it comes out the same.
-- **4 m apart from 6 m**: all eight calls have a check now, with 6 m given 20 m's table in the test (`test_pwrfloor_glue`, `test_ambench`).
+- **4 m apart from 6 m**: all eight calls have a check now (seven proved by undoing them, `wset_in` not yet), with 6 m given 20 m's table in the test (`test_pwrfloor_glue`, `test_ambench`).
 - `test_pwrfloor_glue`'s old rows took 10 m FM as the microphone's and wanted the table's watts for a step; they now want 15 W there, and run FM by the IF path beside it.
 - **Not changed, for the next review**: with the VFO in steps, a channel's watts on a band not measured (range 0) read "5W", not "about 5W"; `Pmr171EepromCal_WattsRead` asks with no watts set. By the test, in FM on 10 m.
 - Tests: 37 programs passed at d7247acef; `voicelim`, `digsend`, `wattstab` and `fmdev` at 62f8a8c78. make check exit 0; armsyn exit 0: armsyn: 173 files, 0 with errors, d7247acef; armsyn rx exit 0: armsyn: 173 files, 0 with errors, d7247acef.
@@ -75,4 +75,5 @@ Stopped at the call budget. Not ready for a build: four test programs don't buil
 3. `test_pwrwords`: its cut of `pmr171_chanui_glue.c` lacks the new `chan_chip`: add the name to the Makefile's cut and a stand-in for `Pmr171TxCarrier_NarrowFmByChip`.
 4. The knob's rule (`PwrNext` by the path) has no test that fails without it. In `fm_paths` (`test_pwrfloor_glue.c`), after the 2 W row by the IF path: `CHECK(set_w(150) == NULL && Pmr171EepromCal_PwrNext(-9) < 120u);`, then undo the rule once.
 5. Also with no failing test yet: a band's most by the BK4819 under 15 W (`chip_top_dw`), and `wset_in`'s 4 m call, whose undoing did not build (add `(void)hz;`).
-6. Every other test program that cuts the changed glue, then the build line.
+6. `test_fmdev`'s level row: undoing it was not caught, by a change I judge too small to pass its 0.2 %. Undo it with a bigger one.
+7. Every other test program that cuts the changed glue, then the build line.
