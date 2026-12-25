@@ -443,6 +443,7 @@ uint8_t Pmr171EepromCal_WindowStep(uint8_t step) { return step; }   /* window-gu
 float Pmr171EepromCal_WindowRead(uint32_t hz, uint8_t step, uint8_t cap, uint32_t v10mv, float now) { (void)hz; (void)step; (void)cap; (void)v10mv; return now; }
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point) { (void)slot; (void)point; return 0; }   /* pwr-table: no store here; the rows show 0 */
 void Pmr171EepromCal_PwrPointSaved(uint8_t slot, uint8_t point) { (void)slot; (void)point; }   /* fix-318-3: no store here */
+uint8_t Pmr171EepromCal_StoreLevel(uint8_t level, uint16_t form) { (void)form; return level; }   /* count-freeze: nor watts set */
 int Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point) { (void)slot; (void)point; return 0; }
 void Pmr171EepromCal_PwrTabMark(void) { }   /* fix-318-3: no power table in the sim */
 int Pmr171EepromCal_LoadDefault(uint16_t id, int load_default, int marked) { (void)id; (void)marked; return load_default != 0; }   /* import-boot: no import here */

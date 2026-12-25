@@ -42,7 +42,9 @@ static float drive(uint8_t level)   /* a key-up at level */
 static void table(unsigned filled)      /* the harness's own, as test_pwrfloor_glue.c's old_table */
 {
     static const uint8_t s[5] = { 5, 10, 15, 20, 25 };
-    static const uint16_t w[5] = { 10, 45, 100, 160, 230 };
+    static const uint16_t ws[3][5] = { { 10, 45, 100, 160, 230 }, { 20, 80, 150, 200, 240 }, { 30, 100, 180, 220, 260 } };
+    const uint16_t *w = ws[filled == 2u || filled == 3u ? filled - 1u : 0u];
+    for (unsigned i = 0; i < sizeof pmr171_hfp.row / sizeof pmr171_hfp.row[0]; i++) pmr171_hfp.row[i] = filled == 4u ? (i & 1u ? 70u : 130u) : 100u;
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
     memset(pmr171_pwrtab, 0xFF, sizeof pmr171_pwrtab);
     for (uint8_t b = 0; filled && b < EEPROMCAL_HFP_SLOTS; b++) {
@@ -58,10 +60,11 @@ int main(int argc, char **argv)
 {
     FILE *in = argc > 1 ? fopen(argv[1], "r") : NULL;
     if (!in) { printf("pwr %s: no figures\n", OLD_NAME); return 1; }
-    unsigned k, range, hz, mode, store, level, b, e2, own, low, cap, n[3] = { 0, 0, 0 }, was = 0;
-    unsigned step_more = 0, chan_more = 0, chan_step = 0, on = 0, none = 0, differ = 0, step_up = 0, here = 0, shown = 0, am = 0, am_row = 0, am_over = 0, am_all = 0, guard = 0;
+    unsigned k, range, hz, mode, store, level, b, e2, own, low, cap, n[4] = { 0, 0, 0, 0 }, was = 0;
+    unsigned step_more = 0, rest_more = 0, chan_more = 0, chan_step = 0, on = 0, none = 0, differ = 0, step_up = 0, step_there = 0, here = 0, shown = 0, am = 0, am_row = 0, am_over = 0, am_all = 0, guard = 0;
     const bool same = strcmp(OLD_NAME, "b11") == 0;     /* batch 11 is the build to match: AM took the step set there (am-level), more than test.14 */
-    float f;
+    unsigned guard_lo = 99, guard_hi = 0;
+    float f, guard_most = 0;
     tn.lay = tun_layout(EEPROMCAL_MODEL_PMR171, 2);
     pmr171_board.model = pmr171_rfpath_model = EEPROMCAL_MODEL_PMR171;
     pmr171_board.a = 2;
@@ -69,10 +72,9 @@ int main(int argc, char **argv)
     pmr171_watt_w = 20;
     ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT;
     table(0);
-    for (unsigned i = 0; i < sizeof pmr171_hfp.row / sizeof pmr171_hfp.row[0]; i++) pmr171_hfp.row[i] = 100u;
     chan_init(&BE);
     chanui_power_steps(true);
-    while (fscanf(in, "%u %u %u %u %u %u %u %u %u %u %u %f", &k, &range, &hz, &mode, &store, &level, &b, &e2, &own, &low, &cap, &f) == 12 && k < 3u && mode < 7u) {
+    while (fscanf(in, "%u %u %u %u %u %u %u %u %u %u %u %f", &k, &range, &hz, &mode, &store, &level, &b, &e2, &own, &low, &cap, &f) == 12 && k < 4u && mode < 7u) {
         n[k]++;
         if (own != was) table(was = own);
         pmr171_txcal.range = (uint8_t)range; dial = hz; ts.dmod_mode = mode_of[mode]; pmr171_low_power = (uint8_t)low;
@@ -100,11 +102,17 @@ int main(int argc, char **argv)
         }
         on += pmr171_pwr_w != 0u;                       /* the figure read as a step: its mark is out of the row's range */
         step_more += k == 0u && d > f;
+        rest_more += k == 3u && d > f;                  /* count-freeze: the step kept once what the watts rest on changed */
+        if (k == 3u && d > f && rest_more < 5u) printf("  range %u %u Hz mode %u, store %u, step %u, table %u: here %.4f, there %.4f\n", range, hz, mode, store, 30u - level, own, (double)f, (double)d);
         /* window-guard: on range 1's 17 and 12 m a steady carrier inside the half-frequency window goes to its lower edge */
         const float lv = ts.dmod_mode == DEMOD_CW ? 1.0f : ts.dmod_mode == DEMOD_FM ? 0.875f : ts.dmod_mode == DEMOD_DIGI ? 1.037f : 0.0f;
         const float top = range != 1u ? 0.0f : hz >= 18068000u && hz <= 18168000u ? 0.1089f : hz >= 24890000u && hz <= 24990000u ? 0.0990f : 0.0f;
         const bool guarded = k == 1u && f < d && f * lv > 0.0791f && f * lv < 0.0793f && d * lv > 0.0792f && d * lv < top;
         guard += guarded;
+        if (guarded && d / f > guard_most) guard_most = d / f;
+        if (guarded && low && !cap && 30u - level < guard_lo) guard_lo = 30u - level;     /* as a save leaves them: Low power on */
+        if (guarded && low && !cap && 30u - level > guard_hi) guard_hi = 30u - level;
+        step_there += k == 1u && d > f && !guarded;     /* count-freeze: a step set here, on a radio put back: no more there */
         differ += k == 1u && d != f && !guarded;
         if (k == 1u && f > d) (same || ts.dmod_mode != DEMOD_AM) ? step_up++ : am++;   /* a step: more here than there */
         none += !(d > 0);                               /* it does drive: nothing refused */
@@ -116,10 +124,12 @@ int main(int argc, char **argv)
         if (s) chan_more += drive((uint8_t)(PMR171_POWER_STEPS - s)) > f;
     }
     fclose(in);
-    const bool bad = n[0] < 9000u || n[1] < 25000u || n[2] < 25000u || on || none || step_more || chan_more || chan_step || here || step_up || am_over || am_all < 3000u || (same && (differ || !guard)) || failures;
+    const bool bad = n[0] < 9000u || n[1] < 25000u || n[2] < 25000u || n[3] < 5000u || on || none || step_more || rest_more || guard_most > 1.22f || chan_more || chan_step || here || step_up || step_there || am_over || am_all < 3000u || (same && (differ || !guard)) || failures;
     printf("pwr %s: %u powers stored here: read as watts %u, more there %u, no drive %u, a channel's more %u, a channel with no step %u; "
-           "%u steps: not the same %u, more here %u; %u of its own powers here: more %u; AM, more here since batch 11: %u; AM in watts on a filled table: %u, more here %u, over the row's own %u%s\n",
-           OLD_NAME, n[0], on, step_more, none, chan_more, chan_step, n[1], differ, step_up, n[2], here, am, am_all, am_row, am_over, bad ? " FAILED" : "");
-    printf("pwr %s: %u steps at a drive window's lower edge here\n", OLD_NAME, guard);
+           "%u steps: not the same %u, more here %u, more there %u; %u of its own powers here: more %u; AM, more here since batch 11: %u; AM in watts on a filled table: %u, more here %u, over the row's own %u%s\n",
+           OLD_NAME, n[0], on, step_more, none, chan_more, chan_step, n[1], differ, step_up, step_there, n[2], here, am, am_all, am_row, am_over, bad ? " FAILED" : "");
+    printf("pwr %s: %u powers whose table, rows or Watt protection changed after they were set: more there %u\n", OLD_NAME, n[3], rest_more);
+    printf("pwr %s: %u steps, %u to %u, held at a drive window's lower edge here on 17 and 12 m, power range 1: there up to %.3f times the drive\n",
+           OLD_NAME, guard, guard_lo, guard_hi, (double)guard_most);
     return bad;
 }

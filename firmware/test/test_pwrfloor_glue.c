@@ -922,16 +922,20 @@ static void percent(void)
 /* watts-power-3: a channel's power, the VFO's own back, the computer's watts. to: batch 11's own code reads these
  * (test_pwr_b11.c): the store, the level, a channel's two bytes, and this build's drive for them */
 /* kind 0: a power this build stored, an older one may not drive more; 1: a step, the same to the bit in batch 11; 2: a
- * power an older build stored, or its settings file's watts set here: this build may not drive more. held: the cap's step */
-static void to_old(FILE *to, int kind, uint8_t b, uint8_t e2, bool filled, uint16_t store, uint8_t cap, float f)
+ * power an older build stored, or its settings file's watts set here: this build may not drive more. 3: as 0, with no
+ * channel: what the watts rest on changed after they were set (count-freeze). held: the cap's step */
+static void to_old(FILE *to, int kind, uint8_t b, uint8_t e2, unsigned filled, uint16_t store, uint8_t cap, float f)
 {
     if (to) fprintf(to, "%d %u %u %u %u %u %u %u %u %u %u %.9g\n", kind, pmr171_txcal.range, (unsigned)dial, ts.dmod_mode, store, ts.power_level,
                     b, e2, filled, pmr171_low_power, cap, (double)f);
 }
-static void old_table(bool filled)
+/* 0 empty, 1 to 3 points that read ever higher, 4 the first with the bands' own rows changed: test_pwr_b11.c's table() too */
+static void old_table(unsigned filled)
 {
     static const uint8_t s[5] = { 5, 10, 15, 20, 25 };
-    static const uint16_t w[5] = { 10, 45, 100, 160, 230 };
+    static const uint16_t ws[3][5] = { { 10, 45, 100, 160, 230 }, { 20, 80, 150, 200, 240 }, { 30, 100, 180, 220, 260 } };
+    const uint16_t *w = ws[filled == 2u || filled == 3u ? filled - 1u : 0u];
+    for (unsigned i = 0; i < sizeof pmr171_hfp.row / sizeof pmr171_hfp.row[0]; i++) pmr171_hfp.row[i] = filled == 4u ? (i & 1u ? 70u : 130u) : 100u;
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
     memset(pmr171_pwrtab, 0xFF, sizeof pmr171_pwrtab);
     for (uint8_t b = 0; filled && b < EEPROMCAL_HFP_SLOTS; b++) {
@@ -969,6 +973,66 @@ static void steps_and_old_stores(FILE *to)
             }
         }
     pmr171_low_power = 1;
+}
+/* count-freeze: watts set, then what they rest on changed: the points saved, the 10 m ones marked to be measured again, the bands' rows, Watt
+ * protection. The step a save keeps drives no more there than the watts do here now */
+static void rests_on(FILE *to)
+{
+    static const uint16_t dws[] = { 10, 20, 30, 50, 70, 100, 150, 200 };
+    unsigned lower = 0;
+    for (uint8_t range = 0; range < 2u; range++) for (unsigned i = 0; i < NB; i++) for (uint8_t mode = DEMOD_USB; mode <= DEMOD_DIGI; mode++)
+        for (unsigned k = 0; k < sizeof dws / sizeof dws[0]; k++) for (unsigned t = 1; t <= 6u; t++) {
+            pmr171_txcal.range = range; dial = bands[i]; ts.dmod_mode = mode; volts = k & 1u ? 12.2f : 0.0f; pmr171_low_power = 1;
+            old_table(0); pmr171_pwrtab_mark = 0; pmr171_watt_w = 20;
+            if (!can_w(dws[k])) continue;
+            CHECK(set_w(dws[k]) == NULL);
+            const uint16_t store = pmr171_pwr_store;
+            const uint8_t was = ts.power_level;
+            CHECK(Pmr171EepromCal_StoreLevel(was, store) == was);           /* nothing changed: the step set beside them */
+            const unsigned tab = t <= 4u ? t : t == 5u ? 1u : 0u;
+            old_table(tab);
+            if (t == 5u) pmr171_pwrtab_mark = (uint16_t)(PWRTAB_REMEASURE_DONE | 0x3Fu);
+            if (t == 6u) pmr171_watt_w = 3;
+            const uint8_t lv = Pmr171EepromCal_StoreLevel(was, store);
+            CHECK(pmr171_pwr_store == store && ts.power_level == was);
+            lower += lv > was;
+            const float f = key_up();
+            ts.power_level = lv;
+            to_old(to, 3, 0, 1, tab, store, 0u, f);
+            ts.power_level = was;
+            const uint8_t mark = pmr171_pwrtab_mark;
+            Pmr171EepromCal_PwrPointSaved(0, 0);                            /* the radio's own from then on, as after a restart */
+            CHECK(ts.power_level == lv && pmr171_pwr_store == store && pmr171_pwrtab_mark == (t == 5u ? (0x8000u | mark) : 0u));
+            if (t <= 5u) {                                                  /* the calibration not read: the points' drive isn't known */
+                pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_StoreLevel(was, store) == PMR171_POWER_STEPS - 1u); pmr171_txcal.ok = 1;
+                pmr171_hfp.b_ok = 0; CHECK(Pmr171EepromCal_StoreLevel(was, store) == PMR171_POWER_STEPS - 1u); pmr171_hfp.b_ok = 1;
+            }
+            pmr171_board.a = 9; CHECK(Pmr171EepromCal_StoreLevel(was, store) == PMR171_POWER_STEPS - 1u); pmr171_board.a = 2;   /* no table here */
+            CHECK(Pmr171EepromCal_StoreLevel(3, 0) == 3 && Pmr171EepromCal_StoreLevel(3, 80) == 3);   /* a step, and an older version's watts: as they are */
+        }
+    CHECK(lower > 1000u);
+    old_table(0); pmr171_pwrtab_mark = 0; pmr171_watt_w = 20; pmr171_txcal.range = 0;
+}
+/* count-freeze: TUNE at the watts in CW and FM on 17 and 12 m, whose drive windows hold it lower here: the older version's TUNE is the whole
+ * drive of the step a save keeps, no more than this one's at any figure, by any table and at either supply */
+static void tune_under(void)
+{
+    static const uint32_t hz[] = { 17900000u, 18100000u, 18200000u, 24800000u, 24900000u, 25200000u };
+    pmr171_txcal.range = 1; pmr171_low_power = 1; pmr171_watt_w = 20;
+    for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) for (unsigned fm = 0; fm < 2u; fm++) for (unsigned tab = 0; tab < 5u; tab++)
+        for (uint16_t dw = 10; dw <= 200u; dw++) {
+            float fs = 0;
+            dial = hz[i]; ts.dmod_mode = fm ? DEMOD_FM : DEMOD_CW; volts = dw & 1u ? 12.0f : 13.8f;
+            old_table(tab);
+            if (!can_w(dw)) continue;
+            CHECK(set_w(dw) == NULL);
+            const uint8_t lv = Pmr171EepromCal_StoreLevel(ts.power_level, pmr171_pwr_store);
+            tuning = true;
+            const float ft = key_up();
+            tuning = false;
+            CHECK(Pmr171EepromCal_HfFactor(dial, (uint8_t)(PMR171_POWER_STEPS - lv), &fs) > 0 && fs <= ft);
+        }
+    old_table(0); pmr171_txcal.range = 0;
 }
 static void forms(FILE *to)
 {
@@ -1014,6 +1078,8 @@ static void forms(FILE *to)
                     CHECK(pmr171_pwr_store == own && ts.power_level == lvl && key_up() == fown);
                 }
     steps_and_old_stores(to);
+    rests_on(to);
+    tune_under();
     dial = HZ_20; ts.dmod_mode = DEMOD_USB; pmr171_txcal.range = 0; volts = 0;
     CHECK(set_w(20) == NULL);
     const uint16_t w2 = pmr171_pwr_store;

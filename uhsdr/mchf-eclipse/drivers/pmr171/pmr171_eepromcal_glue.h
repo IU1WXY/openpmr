@@ -82,6 +82,9 @@ int Pmr171EepromCal_PctOn(void);            /* that, on a board with a built-in 
  * channel's: its watts byte (0 none), else its step, with own the VFO's form; ChanWatts: the byte for the power set now,
  * 0 not watts, and the step under it on either range; FormLess: 1 when that power drives strictly less at hz than now's */
 void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store);
+/* count-freeze: the level a save stores for a power held as level and form: beside watts set by this version, the step under
+ * them by the power table, the bands' rows and Watt protection as they are now, step 1 where that can't be told */
+uint8_t Pmr171EepromCal_StoreLevel(uint8_t level, uint16_t form);
 void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own);
 uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under);
 /* watts-app, for the link. WattsHere: this board has the built-in table. LinkDw: KeyedDw's figure for hz in the mode now
