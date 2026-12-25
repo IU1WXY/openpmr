@@ -12,7 +12,8 @@
  *         and 0.0990 -35 to -58 over seven key-ups, three of them worse than -46, so it is inside. At 13.2 V one
  *         reading was -49 and at 13.6 V one was -54; the supply figure hasn't been read beside a meter: clear over 13.6 V.
  *   12 m: over 0.0792 (0.30 W; not read by itself, the ramp's worst was at 0.0891) and under 0.0990 (clean). 0.0891 gave
- *         -34 to -37. Clear at 13.8 V; nothing was read between 12.0 and 13.8 V.
+ *         -34 to -37. It passed at 13.8 V, but nothing was read between 12.0 and 13.8 V and the supply figure hasn't been
+ *         read beside a meter, so no supply lets it go (@aramder's review of #432).
  * 15 m passes but for 0.02 W, and the windows of 10 m move with the frequency: no rows.
  * Under the windows, at 10 to 20 mW, the line is over the limit too (read on 15 and 10 m). The guard moves no drive there
  * and makes none there better. Nothing was read under 12.0 V, so there a row always holds in full.

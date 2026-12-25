@@ -41,9 +41,9 @@ static void steps(void)
             CHECK(s == 9u || s == 10u ? same(a, 0.0792f) : same(a, d));     /* 17 m: 9 and 10 go to 8's drive */
             CHECK(s == 9u ? same(b, 0.0792f) : same(b, d));                 /* 12 m: 9 alone */
         }
-    /* the supply: over the row's, never at it; the other band's row at 13.8 V */
+    /* the supply: over the row's, never at it; none lets 12 m go */
     CHECK(same(dwin_drive(r17, 0u, 1361u, step(9)), step(9)) && !same(dwin_drive(r17, 0u, 1360u, step(9)), step(9)));
-    CHECK(same(dwin_drive(r12, 0u, 1381u, step(9)), step(9)) && !same(dwin_drive(r12, 0u, 1380u, step(9)), step(9)));
+    for (unsigned u = 0; u <= 0xFFFFu; u++) CHECK(same(dwin_drive(r12, 0u, (uint16_t)u, step(9)), 0.0792f) && !dwin_clear(r12, 0u, (uint16_t)u));
     /* every drive: never up, never left inside, outside to the bit; the dead zone under 0.0792 as it is */
     for (unsigned k = 1; k < 30000u; k++) {
         const float d = (float)k / 100000.0f, a = dwin_drive(r17, 0u, 0u, d), b = dwin_drive(r12, 0u, 1200u, d);
