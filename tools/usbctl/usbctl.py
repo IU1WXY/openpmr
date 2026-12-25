@@ -210,7 +210,8 @@ LOW_POWER = 996                  # tuner-floor's "Low power" row: 0, a step unde
                                  # floor; 1, steps down to 1 as set. Images before it have no such row
 
 
-POWER_WATTS = 989                # the "Power in watts" row, 0.1 W, 0 at steps (settings.c): on, the step doesn't set the drive
+POWER_WATTS = 989                # the "Power in watts" row, 0.1 W, 0 at steps (settings.c): on, the watts set the drive until a step is set
+                                 # (watts-power; on a build before it the step doesn't set the drive)
 
 
 def link_guard(data: bytes, tx: bool, spare=frozenset(), text=b"") -> int:

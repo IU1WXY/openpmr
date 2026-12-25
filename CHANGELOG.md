@@ -6,6 +6,9 @@ Changes since test.14. Where a line does not say it was tried on the radio, no r
 
 ### Transmit and protection
 
+- The transmit power is now watts or a step, whichever you set last, at the radio, from a channel or from a program. If you use Power in watts on a band whose power table you filled in, a program's power (CAT 0x28, as Hamlib sends it) did nothing there before. Now it sets a step and ends the watts, and that can be more power than you had set. Tested on a computer. <!-- TX -->
+- A channel saved while the power is in watts keeps the watts. Leaving the channel brings back your own power, watts or step. Tested on a computer. <!-- TX -->
+- New setting, 100 % means 20 W, off by default. On, a program's 0 to 100 % is 0.2 W for each percent. Tested on a computer. <!-- TX -->
 - New setting, Hold TUNE, for an outside automatic tuner. On "Outside tuner", with the radio's own tuner off, holding TUNE sends a carrier of about 5 W for 3 s at most, and the SWR trip acts only above 10 for that time. It works on 160, 40, 20 and 17 m on a radio like the one measured (board variant 2, power range 0), and on any band whose power table you have filled in. Elsewhere it sends nothing and says so. After three tries without a match it waits 30 s. The default, "Radio's tuner", changes nothing. Tested on a computer. <!-- TX -->
 - The app's Stop also cancels an automatic tune that was about to start when you let go of PTT. Found by @aramder ([#414](https://github.com/picocryptfan/openpmr/pull/414)). Tested on a computer. <!-- TX -->
 - The app's Tune no longer takes over a tune that was started at the radio. It says the radio is transmitting, and that tune runs on when the app closes. The app's Stop still ends it. Found by @aramder ([#414](https://github.com/picocryptfan/openpmr/pull/414)). Tested on a computer. <!-- TX -->
