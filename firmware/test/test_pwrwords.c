@@ -98,6 +98,7 @@ int main(void)
         { "refused here", 50, 0, 1, NULL, WATTSET_SHOW_STEP, 0, 0, 0, 2, 14, "PA 5W, no TX", "Power", "5W, no TX", "5W, no TX" },
         { "a step, no table", 0, 0, 0, "not measured", WATTSET_SHOW_STEP, 0, 0, 0, 0, 5, "PA L 5", "Power", "step 5, not measured", "" },
         { "watts set, no table", 50, 0, 0, "not measured", WATTSET_SHOW_STEP, 0, 0, 14, 0, 14, "STEP 14, NOT MEASURED", "Power", "step 14, not measured", "5W" },
+        { "watts set, the user's table blank there", 50, 0, 1, NULL, WATTSET_SHOW_STEP, 0, 0, 14, 0, 14, "STEP 14, NOT MEASURED", "Power", "step 14, not measured", "5W" },
         { "calibration not read", 0, 0, 0, "calibration not read", WATTSET_SHOW_STEP, 0, 0, 0, 0, 5, "PA L 5", "Power", "step 5, calibration not read", "" },
         { "Power set by: Steps", 0, 1, 0, NULL, WATTSET_SHOW_STEP, 0, 0, 0, 0, 5, "PA L 5", "Power step", "5", "" },
         { "Steps, watts set before", 50, 1, 0, NULL, WATTSET_SHOW_SET, 50, 0, 0, 0, 14, "PA 5W", "Power", "5W", "5W" },
