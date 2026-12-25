@@ -205,7 +205,7 @@ static void rtty_stops(void)
         }
         printf("RTTY, %s%.2f stop bits: wrong %.3f clean, %.3f at +10, %.3f at +5, %.3f at 0, %.3f at -5 dB; the last letter out after %.2f s at the most\n", s >= 5 ? "our own send set to " : "", sb[s], e[0], e[1], e[2], e[3], e[4], late);
         for (int l = 0; l < 5; l++) CHECK(e[l] <= most[l], "RTTY, %.2f stop bits%s, %+.0f dB: %.3f wrong", sb[s], s >= 5 ? ", our own" : "", lv[l], e[l]);
-        CHECK(late < (sb[s] > 1 ? 0.55 : 0.9), "RTTY, %.2f stop bits: the last letter %.2f s late", sb[s], late);
+        CHECK(late < 0.45, "RTTY, %.2f stop bits: the last letter %.2f s late", sb[s], late);
     }
     rtty_ours = false; rtty_stop = 1.5;
 }

@@ -74,14 +74,9 @@ static void character(struct rttyrx *d, uint8_t code)
  *
  * Which path is best is asked once a bit, of the character under way too: the paths that end on a tick of the last
  * character, each with what has come since as a character begun there. Asked only of the paths that end now, a path of
- * wrong starts that happens to end there wins over the right one in the middle of a character.
- *
- * A character comes out when it is SETTLE_LEAST characters old (0.4 s) and every path within SETTLE_NEAR of the best goes
- * through its end: then the start is settled. A sender of two stop bits makes characters exactly eight bits long, and a
- * wrong start then fits until the text itself speaks against it; so it waits, SETTLE_MOST characters (0.8 s) at the most. */
-#define SETTLE_LEAST(d) (5u * (d)->at[7] / 2u)
-#define SETTLE_MOST(d) (5u * (d)->at[7])
-#define SETTLE_NEAR 4.0f                /* clear bits */
+ * wrong starts that happens to end there wins over the right one in the middle of a character: often with two stop bits,
+ * which make a character exactly eight bits long, so that a wrong start fits for longer. Characters come out once the
+ * path is 2.5 characters old (0.4 s), when later ones hardly change it. */
 #define V(back) d->v[(n - (back)) % RTTYRX_RING]
 #define S(back) d->s[(n - (back)) % RTTYRX_RING]
 /* the score of the path that ends k ticks before n, with what came since as a character under way */
@@ -97,32 +92,13 @@ static float under_way(const struct rttyrx *d, uint32_t n, unsigned k)
     }
     return S(k) + c - (k ? COST_CHAR * (float)d->tbit * fminf(1.0f, size / (float)k) : 0.0f);
 }
-/* the tick the best path ends on; *same: the last tick that it and all paths near it go through */
-static uint32_t best_end(const struct rttyrx *d, uint32_t n, uint32_t *same)
+/* the tick the best path ends on */
+static uint32_t best_end(const struct rttyrx *d, uint32_t n)
 {
-    float sc[RTTYRX_RING]; unsigned k0 = 0; const unsigned len = d->at[7];
-    for (unsigned k = 0; k < len; k++) { sc[k] = under_way(d, n, k); if (sc[k] > sc[k0]) k0 = k; }
-    if (!same) return n - k0;
-    /* all of them walked back together, the latest first, until one tick is left */
-    bool on[RTTYRX_RING] = { false }; unsigned left = 0;
-    const float least = sc[k0] - SETTLE_NEAR * (float)d->tbit;
-    for (unsigned k = 0; k < len; k++) if (sc[k] >= least) { on[(n - k) % RTTYRX_RING] = true; left++; }
-    uint32_t p = n;
-    for (; n - p < RTTYRX_TRACE - 1u; p--) {
-        if (!on[p % RTTYRX_RING]) continue;
-        if (left == 1u) break;
-        on[p % RTTYRX_RING] = false;
-        const uint32_t q = p - (d->how[p % RTTYRX_TRACE] & HOW_CHAR ? len : 1u);
-        if (on[q % RTTYRX_RING]) left--;
-        on[q % RTTYRX_RING] = true;
-    }
-    *same = p;
-    return n - k0;
+    float most = under_way(d, n, 0u); unsigned at = 0;
+    for (unsigned k = 1; k < d->at[7]; k++) { const float s = under_way(d, n, k); if (s > most) { most = s; at = k; } }
+    return n - at;
 }
-#define HOW_OPEN 0x40u                  /* the squelch was open */
-#define HOW_CLEAR 0x80u                 /* its seven bits are clear by themselves: the weaker tone little beside the stronger */
-#define HOW_WAITS 0x80u
-static void release(struct rttyrx *d) { for (unsigned i = 0; i < d->wn; i++) character(d, d->wait[i]); d->wn = 0; }
 /* back along the path that ends on tick p, and out with the characters up to tick old */
 static void print(struct rttyrx *d, uint32_t p, uint32_t old)
 {
@@ -174,11 +150,7 @@ static void tick(struct rttyrx *d, float v, float rest)
     d->s[n % RTTYRX_RING] = is ? chr : mark;
     d->how[n % RTTYRX_TRACE] = (uint8_t)((is ? HOW_CHAR | code : 0u) | (d->sq && r < 7u * REST_MAX ? HOW_OPEN : 0u) | (r < 7u * REST_CLEAR ? HOW_CLEAR : 0u));
     if (n % RTTYRX_RING == 0u) { const float g = d->s[0]; for (unsigned i = 0; i < RTTYRX_RING; i++) d->s[i] -= g; }
-    if (n % d->tbit == 0u && n >= 6u * d->at[7]) {                /* once a bit */
-        uint32_t same; const uint32_t p = best_end(d, n, &same), most = n - SETTLE_MOST(d), least = n - SETTLE_LEAST(d);
-        if ((int32_t)(same - most) < 0) same = most;
-        print(d, p, (int32_t)(same - least) < 0 ? same : least);
-    }
+    if (n % d->tbit == 0u && n >= 6u * d->at[7]) print(d, best_end(d, n), n - (5u * d->at[7] / 2u));   /* once a bit */
 }
 
 /* has the signal gone? The averages take seconds to say so, the longer the louder it was; this takes about a character, so
@@ -191,7 +163,7 @@ static void ended(struct rttyrx *d, float hi, float lo)
         if (d->seen <= 0.0f) { d->back0 = d->n; d->way0 = d->way; }
         if (d->seen > BACK_RUN * (float)d->tbit) {
             if (d->r0 > GAP_AFTER && d->way0 < GAP_LEVEL * (float)(d->back0 - d->zone)) {
-                print(d, best_end(d, d->n - 1u, NULL), d->end + END_BITS * d->tbit); d->wn = 0; d->from = d->back0;
+                print(d, best_end(d, d->n - 1u), d->end + END_BITS * d->tbit); d->wn = 0; d->from = d->back0;
             }
             release(d); d->over = d->doubt = false; d->sq = true; d->gone = 0.0f; d->end = d->n; d->hav = fmaxf(d->hav, SQ_OPEN * d->lav); }
         else if (d->n - d->end > BACK_WAIT * d->tbit) { d->doubt = false; d->wn = 0; d->sq = false; d->hav = fminf(d->hav, END_AGAIN * d->lav);
@@ -210,7 +182,7 @@ static void ended(struct rttyrx *d, float hi, float lo)
 /* what still waits, printed at once: before a transmission */
 void rttyrx_flush(struct rttyrx *d)
 {
-    if (d->n > 6u * d->at[7]) print(d, best_end(d, d->n - 1u, NULL), d->n - 1u);
+    if (d->n > 6u * d->at[7]) print(d, best_end(d, d->n - 1u), d->n - 1u);
     d->wn = 0;
 }
 
