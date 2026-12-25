@@ -257,14 +257,14 @@ static const char *not_now(struct wspr_bmsg *m)
     if (Pmr171Ft8_ClocksPart()) return "GPS and the app's time are 1 s apart";
     if (!Pmr171Ft8_ClockGood()) return "Clock not set: GPS or the app sets it";
     Pmr171Js8_Me(call, grid);
-    if (!call[0] || !grid[0]) return "No call sign and grid: Settings, FT8 station";
+    if (!call[0] || !grid[0]) return "No call sign or grid: see FT8 station";
     if (!window(&lo, &hi) || (user_tone && (user_tone < lo || user_tone > hi))) return "Outside the WSPR windows";
     const uint32_t hz = tx_hz();
     const uint16_t dw = Pmr171EepromCal_SendGives(hz, row_dw[row]);
     memset(m, 0, sizeof *m);
     const int dbm = dbm_now(dw, NULL, 0);
     if (wspr_bmsg_set(m, call, grid, dbm < 0 ? 0 : dbm) != WSPR_OK || !m->n) return "WSPR can't send this call sign or grid";
-    if (m->n != 1) return "This call sign needs two messages: not sent";   /* they'd take turns, and one alone says little */
+    if (m->n != 1) return "This call sign needs two messages";   /* they'd take turns, and one alone says little */
     watts_txt(row_dw[row], a, sizeof a);
     if (!dw) {
         snprintf(say, sizeof say, "No power known for %s W on this band", a);
@@ -272,7 +272,7 @@ static const char *not_now(struct wspr_bmsg *m)
     }
     if (over && was.row == row_dw[row] && was.mhz == hz / 1000000u) {
         watts_txt((uint32_t)(was.mw / 100.0f + 0.5f), b, sizeof b);
-        snprintf(say, sizeof say, "Last one read %s W, not %s: change Power", b, a);
+        snprintf(say, sizeof say, "It read %s W, not %s: change Power", b, a);
         return say;
     }
     const txp_result_t p = Pmr171TxPolicy_Check(hz, ts.dmod_mode);

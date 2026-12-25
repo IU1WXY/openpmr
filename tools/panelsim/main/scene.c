@@ -141,7 +141,7 @@ void Pmr171WsprTx_View(struct pmr171_wsprtx_view *v)
     if (!sim_wspr_tx) return;
     v->sent = 2;
     if (sim_wspr_tx == 1) { v->every = 5; v->run = WSPRT_WAIT; v->until_s = 252; v->tone = 1467; v->hours = 24; v->end_s = 86399; v->row_dw = 50; v->dw = 32; v->dbm = 35; v->last_dw = 32; v->last_swr = 187; }
-    if (sim_wspr_tx == 2) { v->no = "Last one read 1.3 W, not 0.5: change Power"; v->row_dw = v->dw = 5; v->dbm = 27; }
+    if (sim_wspr_tx == 2) { v->no = "It read 1.3 W, not 0.5: change Power"; v->row_dw = v->dw = 5; v->dbm = 27; }
     if (sim_wspr_tx == 3) { v->every = 5; v->run = WSPRT_SENDING; v->air_hz = 1467; v->left_s = 43; }
 }
 _Bool Pmr171WsprTx_Keyed(void) { return sim_wspr_tx == 3; }

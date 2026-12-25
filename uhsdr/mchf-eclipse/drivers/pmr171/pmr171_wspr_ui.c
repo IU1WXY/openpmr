@@ -337,7 +337,7 @@ static void panel(bool force)
     if (v.call[0] && v.dbm >= 0) snprintf(t[P_ROWS], sizeof t[0], "%s %s %d, 1:51 on the air", v.call, v.grid, v.dbm); else snprintf(t[P_ROWS], sizeof t[0], "%s %s", v.call, v.grid);
     snprintf(t[P_ROWS + 1], sizeof t[0], "%s", v.no ? v.no : "Ready. A key, PTT or the knob ends it");
     watts(v.last_dw, w, sizeof w);
-    if (v.last_dw) snprintf(t[P_ROWS + 2], sizeof t[0], "%u sent, the last read %s W, SWR %u.%02u", (unsigned)v.sent, w, v.last_swr / 100u, v.last_swr % 100u);
+    if (v.last_dw) snprintf(t[P_ROWS + 2], sizeof t[0], "%u sent, last %s W, SWR %u.%02u", (unsigned)v.sent, w, v.last_swr / 100u, v.last_swr % 100u);
     else snprintf(t[P_ROWS + 2], sizeof t[0], "%u sent since power-on, %u in the list", (unsigned)v.sent, (unsigned)n_h);
     uint32_t h32 = 2166136261u + pan_row;
     for (unsigned i = 0; i < P_ROWS + 3u; i++) for (const char *q = t[i]; ; q++) { h32 = (h32 ^ (uint8_t)*q) * 16777619u; if (!*q) break; }
