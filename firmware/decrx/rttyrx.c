@@ -99,6 +99,10 @@ static uint32_t best_end(const struct rttyrx *d, uint32_t n)
     for (unsigned k = 1; k < d->at[7]; k++) { const float s = under_way(d, n, k); if (s > most) { most = s; at = k; } }
     return n - at;
 }
+#define HOW_OPEN 0x40u                  /* the squelch was open */
+#define HOW_CLEAR 0x80u                 /* its seven bits are clear by themselves: the weaker tone little beside the stronger */
+#define HOW_WAITS 0x80u
+static void release(struct rttyrx *d) { for (unsigned i = 0; i < d->wn; i++) character(d, d->wait[i]); d->wn = 0; }
 /* back along the path that ends on tick p, and out with the characters up to tick old */
 static void print(struct rttyrx *d, uint32_t p, uint32_t old)
 {
