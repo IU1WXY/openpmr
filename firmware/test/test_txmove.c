@@ -9,6 +9,10 @@
 #include <stdio.h>
 #include "txpolicy.h"
 #include "txrefuse.h"
+/* am-bench: AM's map is made after each change of the factor: counted, with the factor it was made for */
+static int am_maps;
+static float am_pf;
+void Pmr171AmLin_Power(void);
 
 enum { TRX_MODE_RX, TRX_MODE_TX };
 static struct { uint8_t dmod_mode, txrx_mode; bool ptt_req, tune, tx_stop_req; float tx_power_factor; } ts;
@@ -66,6 +70,7 @@ static void setup(void)
     radioManagement_SwitchTxRx_running = would = false; seq = taken_n = taken_at = factor_at = 0; taken_hz = 0; taken_ok = taken_back = false;
 }
 
+void Pmr171AmLin_Power(void) { am_maps++; am_pf = (float)ts.tx_power_factor; }
 int main(void)
 {
     setup();                                    /* keyed onto a channel with TX on: the move goes on */
@@ -94,8 +99,9 @@ int main(void)
     CHECK(keyed_move(146520000u) && taken_n == 1 && taken_hz == 146520000u && !taken_ok && taken_back && factor_at == 0);
     CHECK(ts.txrx_mode == TRX_MODE_TX && ts.ptt_req && df.tune_new == 145500000u && ts.tx_power_factor == 0.4f);
     /* taken: the glue first (its lowering), the move's cap after */
-    setup(); ts.tx_power_factor = 0.4f;
+    setup(); ts.tx_power_factor = 0.4f; am_maps = 0;
     CHECK(!keyed_move(146520000u) && taken_n == 1 && taken_ok && taken_at < factor_at && ts.tx_power_factor == 0.2f);
+    CHECK(am_maps == 1 && am_pf == 0.2f);       /* am-bench: AM's map for the factor the move left */
     /* an unkeying refusal: "refused"; the key-up's own switch: no word */
     setup(); chan_off = true;
     CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok && !taken_back);

@@ -428,6 +428,10 @@ typedef struct SMeter
 //
 #define	AM_ALC_GAIN_CORRECTION	0.23			// This scales the output of the ALC for 100% modulation with respect to the carrier level
 #define	AM_CARRIER_LEVEL		5100			// This sets the AM carrier level in DAC units, scaled for proper ALC operation and 100% modulation
+// am-bench: I less Q to modulation, 1 being 100 %: the ALC's own limit gives 0.90 on a steady tone; and AM's drive, 1
+// the step's, to I and Q, whose length is 1.414 times either's: 32768 after AM_GAIN_COMP
+#define AM_MOD_SCALE        (0.941f / (2.0f * AM_CARRIER_LEVEL))
+#define AM_DRIVE_SCALE      (32768.0f * 0.70710678f / (float32_t)AM_GAIN_COMP)
 //
 // DO NOT change the above unless you know *EXACTLY* what you are doing!  If you screw with these numbers, you WILL wreck the
 // AM modulation!!!  (No, I'm not kidding!)

@@ -13,6 +13,10 @@
 #include "tuner.h"
 #include "txprotect.h"
 #include "txswitch.h"
+/* am-bench: AM's map is made after each change of the factor: counted, with the factor it was made for */
+static int am_maps;
+static float am_pf;
+void Pmr171AmLin_Power(void);
 
 static int failures, checks;
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -221,6 +225,7 @@ static uint16_t at(uint8_t mode, uint8_t watt, uint8_t floor)
     return Pmr171EepromCal_PwrWFloor(HZ_40, floor);
 }
 
+void Pmr171AmLin_Power(void) { am_maps++; am_pf = (float)ts.tx_power_factor; }
 int main(void)
 {
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);

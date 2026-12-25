@@ -7,6 +7,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+/* am-bench: AM's map is made after each change of the factor: counted, with the factor it was made for */
+static int am_maps;
+static float am_pf;
+void Pmr171AmLin_Power(void);
 uint8_t tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);
 uint8_t RadioManagement_PowerStepUse(uint8_t set);
 uint8_t RadioManagement_PowerStepDrive(uint8_t set);
@@ -161,6 +165,7 @@ static void key_up(uint32_t hz, uint8_t st)
     band_draws = 0;
 }
 
+void Pmr171AmLin_Power(void) { am_maps++; am_pf = (float)ts.tx_power_factor; }
 int main(void)
 {
     for (unsigned i = 0; i < PMR171_POWER_STEPS; i++)

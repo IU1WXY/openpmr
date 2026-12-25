@@ -37,6 +37,7 @@ extern arm_fir_decimate_instance_f32 DECIMATE_RX_Q;
 
 void 	AudioFilter_SetRxHilbertAndDecimationFIR(uint8_t dmod_mode);
 void 	AudioFilter_SetTxHilbertFIR(void);
+void 	AudioFilter_ClearTxHilbertFIR(void);   // from rest, the taps as they are (TxProcessor_PrepareRun)
 
 enum
 {

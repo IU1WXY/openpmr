@@ -178,6 +178,11 @@ static void AudioFilter_SetTxHilbertFIR(void)
 #include DSND_DDS                  /* dds_table.c, softdds.h, softdds.c: TUNE's tone */
 #include DSND_COMP                 /* pmr171_afx.c and audio_management.c: the compressor's levels */
 #include DSND_USB                  /* usbd_audio_if.c: the computer's audio, its buffer and its scale */
+/* am-bench: a key-up's reset of the Hilbert filter and the EQ, and AM's map, which nothing here sends through */
+static void AudioFilter_ClearTxHilbertFIR(void) { AudioFilter_SetTxHilbertFIR(); }
+static void Pmr171Afx_TxClear(void) {}
+static void Pmr171AmLin_Start(void) {}
+static void Pmr171AmLin_Block(float *a, unsigned n) { (void)a; (void)n; }
 #include DSND_TXP                  /* tx_processor.c, whole */
 #pragma GCC diagnostic pop
 
