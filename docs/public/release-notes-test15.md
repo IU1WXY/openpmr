@@ -89,6 +89,7 @@ No station or program has yet been recorded decoding this radio's own signal, in
 - The radio's SWR reads high into a good load: 1.3 to 2.6 into 50 ohm on a second radio ([#150](https://github.com/picocryptfan/openpmr/issues/150)). Trust an outside meter.
 - The watts come from one radio's curve, so yours may differ. At full power on 13.8 V or more, the 20 W limit can trip in normal use. Lower the step or raise the limit. <!-- TX -->
 - On 10 m and 6 m the radio can send weaker signals far from your frequency ([#411](https://github.com/picocryptfan/openpmr/issues/411)), and pairs of weaker signals a few kHz either side, seen on 6 m and 20 m. The cause isn't known. Measured by Aram. <!-- TX -->
+- On 17 and 12 m, near 1 W on a 12 V supply, the radio also sends a weaker signal at half your frequency. On 13.8 V it was about 50 dB or more under the carrier, so use 13.8 V there. Measured by Aram. <!-- TX -->
 - SSB is distorted at low power steps. <!-- TX -->
 - FreeDV goes out on the opposite sideband from the one you pick, and its 700D is 55.6 Hz off, sending and receiving. In 1600 you can hear others. Mended for the next version. <!-- TX -->
 - The KEYER app records and plays received audio, but can't send yet.
