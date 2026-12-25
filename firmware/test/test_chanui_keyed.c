@@ -83,6 +83,7 @@ STUB void set_split(uint32_t rx, uint32_t tx) { const bool w = tx && tx != rx; i
 /* as the glue's: a channel's path also becomes the mode's last used (filter mode: the demod mode here) */
 STUB void set_filter_path(uint16_t p) { if (p) ts.filter_path_mem[ts.dmod_mode % FILTER_MODE_MAX][0] = p; ts.filter_path = p; n_filter++; }
 STUB bool is_splitmode(void) { return split_on; }
+STUB int Pmr171Update_Up(void) { return 0; }   /* the update's question: test_undercover */
 STUB uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 STUB uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }
 static uint8_t steps_on;                       /* watts-power: the PMR-171's steps */

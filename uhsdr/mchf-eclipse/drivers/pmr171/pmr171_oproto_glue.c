@@ -278,6 +278,8 @@ int Pmr171Oproto_MenuPort(void) { return menu_port; }
 static int text_port = -1;   /* mode-row-push: the port whose SET_TEXT runs now */
 int Pmr171Oproto_AskPort(void) { return menu_port >= 0 ? menu_port : text_port; }
 int Pmr171Oproto_InControl(int port) { return inited && port >= 0 && port < OP_PORTS && ports[port].link.hello && ports[port].ctl.access == OPA_CONTROL; }
+/* in control now, and no line drop seen that the next pass has yet to act on */
+int Pmr171Oproto_Holds(int port) { return Pmr171Oproto_InControl(port) && ports[port].ctl.lines == (port == 0 ? op_lines : bt_drops); }
 int Pmr171Oproto_PortClaimed(void)  { return rts.hello; }
 int Pmr171Oproto_UsbGrantNow(void)  { return inited && opctl_grant_now(&ports[0].ctl, HAL_GetTick()); }
 
@@ -667,6 +669,12 @@ static void panel_poll(uint32_t now)
     const bool mic = !asking && Pmr171Bt_MicAsking();   /* a port's prompt first */
     const uint8_t want = asking ? 1 : mic ? 3 : notice ? 2 : 0;
     static bool told;
+    if (Pmr171Update_Up())   /* stock-back-4: the update's question or notice has the screen and the keys: this one waits, and its
+                              * answer counts from when it is drawn after it */
+    {
+        if (shown_what) { shown_what = 0; Pmr171Scope_Overlay(0, 0); }
+        return;
+    }
     if (Pmr171ChanUi_ListUp())   /* chan-draw: the channels list has the keys, so no question draws over it: its line says one waits */
     {
         if ((want == 1 || want == 3) && !told) { UiDriver_LcdBlankingStartTimer(); Pmr171ChanUi_Note("A link asks to transmit: close the list"); }
@@ -1736,6 +1744,8 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         b.size = m->u.upd_begin.size; memcpy(b.sha256, m->u.upd_begin.sha256, 32);
         b.model = m->u.upd_begin.model; b.variant = m->u.upd_begin.variant; b.chunk = m->u.upd_begin.chunk;
         memcpy(b.first, m->u.upd_begin.first, 32);
+        b.stock = (m->u.upd_begin.flags & OPROTO_UPD_FLAG_STOCK) ? 1u : 0u;
+        b.erase = (m->u.upd_begin.flags & OPROTO_UPD_FLAG_ERASE) ? 1u : 0u;
         uint8_t why = 0;
         const uint8_t st = Pmr171Update_SerialBegin(&b, (int)(P - ports), &why);
         upd_state_to((int)(P - ports), seq, st, why, 0, NULL);
@@ -2019,6 +2029,7 @@ static void port_closed(struct op_port *p, uint32_t count)
         Pmr171Menu_SetCancel();
     }
     run(opctl_lines(&p->ctl, &p->link, count));   /* drops a keyed PTT, closes the link */
+    Pmr171Update_LinkGone((int)(p - ports));   /* the question or notice it asked for goes with it, unanswered */
 }
 /* ctl-tune: a tune a link started ends when that link has no control (closed, taken back, given back), as its PTT does;
    a tune from the radio's own key is no link's and runs on. The PTT's keep-alive is not asked: a client that hangs with

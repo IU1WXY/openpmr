@@ -35,6 +35,7 @@
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_eepromcal_glue.h"   /* pmr171_txcal: the sweep's watts */
 #include "pmr171_fwupdate_glue.h"
+#include "fwupdate.h"
 #include "audio_filter.h"
 #include "spi.h"
 #include "pmr171_boot_pins.h"
@@ -266,7 +267,7 @@ extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
 #define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
-static const char* const UI_SCENES[] = { "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
+static const char* const UI_SCENES[] = { "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
                                            "rsopen", "rsrow", "rsask", "rsask2", "rsask3", "rsask4", "rsask5", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
                                            "rsleft", "rslong", "rsenc", "rslink", "rsrestore" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
@@ -1038,6 +1039,7 @@ static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV stat
 int sim_fu_up(void);   /* stubs.c */
 int sim_fu_gone(void);
 void sim_su_begin(void);
+void sim_su_stock(int goes);
 /* apps-fix: a SET group's place in the list by its name (A-CALL and Broadcast FM came after System) */
 static int sim_group(const char* name)
 {
@@ -1050,6 +1052,17 @@ static void fu_scene(const char* s)
     const int apps = !strncmp(s, "fuapps", 6) || !strcmp(s, "furow"), out = strstr(s, "out") != NULL || !strcmp(s, "fumain");
     sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
     steps(100);   /* a second of the main view and its scope */
+    if (strstr(s, "stock"))   /* stock-back: the question, up past the notice's 5 s; then the page while the store is erased */
+    {
+        const uint16_t lost = pmr171_text_lost;
+        sim_su_stock(strstr(s, "erase") || strstr(s, "go") ? FU_GOES_ALL : strstr(s, "file") ? FU_GOES_SETTINGS : FU_GOES_NOTHING);
+        if (!sim_fu_up()) { fprintf(stderr, "%s: the stock question is not up\n", s); host_exit(2); }
+        if (!strstr(s, "ref")) steps(600);
+        if (!sim_fu_up() || sim_fu_gone()) { fprintf(stderr, "%s: the stock question went by itself\n", s); host_exit(2); }
+        if (strstr(s, "go")) Pmr171UiApps_UpdateStockGo();
+        if (pmr171_text_lost != lost) { fprintf(stderr, "%s: the text does not fit\n", s); host_exit(2); }
+        return;
+    }
     if (apps)
     {
         Pmr171UiKeys_Event(false, KEY_MENU);   /* the apps grid, tile 8 (Settings), System */

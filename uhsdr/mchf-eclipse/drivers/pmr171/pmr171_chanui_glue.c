@@ -24,6 +24,7 @@
 #include "pmr171_vox_glue.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
+#include "pmr171_fwupdate_glue.h"  /* stock-back-4: Pmr171Update_Up */
 #include "pmr171_uimodes_glue.h"   /* chan-draw: a mode's screen closes under the list */
 #include "pmr171_font.h"
 #include "keys.h"
@@ -983,5 +984,6 @@ void Pmr171ChanUi_Tick(void)
     if (swap_pend && !want.set) { const uint8_t w = swap_pend; swap_pend = 0; ab_now(w); }   /* recall-keyed-14, -15: asked keyed (a guard, review-260l R3a), its RESTORE now in effect */
     /* recall-keyed-3: the draw waits while keyed or a key-up is asked, so a key's note in the asked window shows at RX,
      * once, not before the TX screen. An unkey clears ptt_req (Request_TxOff) and never sets it: no asked window at RX. */
-    if (cui_dirty && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req && !ts.menu_mode) { cui_dirty = 0; draw(); }
+    /* stock-back-4: nor over the update's question; its end draws the list again */
+    if (cui_dirty && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req && !ts.menu_mode && !Pmr171Update_Up()) { cui_dirty = 0; draw(); }
 }

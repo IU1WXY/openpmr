@@ -68,7 +68,7 @@ static void t_pins(void)
     memset(&h, 0xEE, sizeof h);
     for (unsigned m = 0; m < 256u; m++)
         if (m != TXSW_PMR171) CHECK(fwr_rx_pins(txsw_row((uint8_t)m, TXSW_ANY_VARIANT), &h) == 0 && h.rx_pins[0].port == 0xEEu);
-    CHECK(FW_HANDOFF_VERSION == 3u && sizeof h.hb == 44u);
+    CHECK(FW_HANDOFF_VERSION == 4u && sizeof h.hb == 44u);
     /* rx-lines: the receive chip's PB10 high, PE2 and PE6 low, the select first; none for a board the table doesn't know */
     memset(&h, 0xEE, sizeof h);
     CHECK(fwr_lo_lines(rxl_row(RXL_PMR171, RXL_ANY_VARIANT), &h) == 3u);

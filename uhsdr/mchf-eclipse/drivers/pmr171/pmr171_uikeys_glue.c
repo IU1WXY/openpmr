@@ -1045,6 +1045,11 @@ static void uncover_part(void)
 static void uncover_from(int clear, uint16_t x, uint16_t w)
 {
     list_drawn = -1;
+    if (Pmr171Update_Up())   /* stock-back-4: what closes under the update's question draws nothing over it; the question's end uncovers */
+    {
+        uc.part = UK_UC_NONE;
+        return;
+    }
     if (Pmr171ChanUi_ListUp())   /* chan-draw: a page over the channels list closed (a mode's screen, the update's question): the list again, not the main view */
     {
         uc.part = UK_UC_NONE;
@@ -1073,6 +1078,15 @@ static void uncover_flush(void)
 }
 
 void Pmr171UiKeys_Uncover(void) { uncover(); }
+/* stock-back-4: the update's question is coming up: a panel, a list or a typed frequency closes, and a mode's screen, which
+ * draws by itself, too (it opens again when the main view is back). The channels list stays under it (pmr171_chanui_glue.c). */
+void Pmr171UiKeys_Yield(void)
+{
+    st.panel = UK_P_NONE;
+    st.edit = 0;
+    st.entry_on = 0;
+    Pmr171UiModes_Cover();
+}
 void Pmr171UiKeys_Redraw(void)   /* screens-fix: after a note over it; menus: the lists (Band, Modes, the key directory) too */
 {
     if (!ready || st.panel == UK_P_NONE || Pmr171UiApps_Up())

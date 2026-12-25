@@ -40,7 +40,7 @@ test('the pages are the table\'s groups in the radio\'s order, each row with its
   assert.deepEqual(tx[1].item.desc.choices, ['filters', 'regional', 'wide open']);
   assert.equal(tx[3].item.desc.unit, ':1');
   assert.equal(tx[3].item.desc.count, 0);
-  assert.ok(tx[2].help.startsWith('Used by the regional TX range'));
+  assert.ok(tx[2].help.startsWith('1 Europe, Africa,'));
 });
 
 test('SET_DESC pages through the choices for a client whose longest payload is 64', async () => {

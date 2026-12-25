@@ -2616,6 +2616,8 @@ static void home(void)
  * and the mode screens hold, as under the Apps grid) and only its seconds line changes. ▶ says yes,
  * any other key no, 30 s no (pmr171_fwupdate_glue.c); the screen under it comes back whole. */
 static bool fu_up, fu_from_set, fu_serial, fu_note;   /* fu_note: the notice, not the question */
+static bool fu_stock;   /* the question is for the way back to the stock firmware */
+static uint8_t fu_goes;   /* and what of OpenPMR's store goes with it (FU_GOES_*) */
 static uint32_t fu_ms;
 static unsigned fu_secs;
 static char fu_who[48];
@@ -2668,10 +2670,19 @@ static void fu_page_draw(void)
         fu_left_draw();
         return;
     }
-    fu_centre(30, fu_title, fg, bg, F17B);
-    fu_centre(64, fu_who, fg, bg, F11);
-    for (unsigned i = 0; i < FU_LINES; i++) { fu_centre(84 + 20 * (int)i, l[i], fg, bg, F11); }
-    fu_key_box(128, fu_yes, true, fg, col(c->strip));
+    fu_centre(30, fu_stock ? fu_stock_title : fu_title, fg, bg, F17B);
+    if (fu_stock)
+    {
+        const char *const *n = fu_goes == FU_GOES_ALL ? fu_stock_lines : fu_goes == FU_GOES_SETTINGS ? fu_stock_file_lines : fu_stock_keep_lines;
+        fu_centre(49, fu_who, fg, bg, F11);
+        for (unsigned i = 0; i < FU_STOCK_LINES; i++) { fu_centre(66 + 16 * (int)i, n[i], fg, bg, F11); }
+    }
+    else
+    {
+        fu_centre(64, fu_who, fg, bg, F11);
+        for (unsigned i = 0; i < FU_LINES; i++) { fu_centre(84 + 20 * (int)i, l[i], fg, bg, F11); }
+    }
+    fu_key_box(128, fu_stock ? fu_stock_yes : fu_yes, true, fg, col(c->strip));
     fu_key_box(168, fu_no, false, fg, col(c->strip));
     fu_left_draw();
 }
@@ -2697,6 +2708,7 @@ void Pmr171UiApps_UpdateAsk(void)
         snprintf(fu_who, sizeof fu_who, "%s", fu_apps_who);
     else
         snprintf(fu_who, sizeof fu_who, FU_WHO_FMT, h ? h : "computer");
+    Pmr171UiKeys_Yield();
     fu_up = true;
     fu_ms = HAL_GetTick();
     fu_secs = fu_left_now();
@@ -2721,6 +2733,29 @@ void Pmr171UiApps_UpdateAskSerial(void)
 {
     fu_serial = true;
     Pmr171UiApps_UpdateAsk();
+}
+
+/* back to the stock firmware (stock-back): the question, then what happens on Yes */
+void Pmr171UiApps_UpdateAskStock(int goes)
+{
+    fu_stock = true;
+    fu_goes = (uint8_t)goes;
+    Pmr171UiApps_UpdateAskSerial();
+}
+
+static void fu_stock_go_draw(void)
+{
+    const mv_colours_t *c = C();
+    const uint16_t bg = col(c->bg), fg = col(c->fg);
+    rect(0, 0, W, 240, bg);
+    fu_centre(40, fu_stock_go_title, fg, bg, F17B);
+    for (unsigned i = 0; i < FU_STOCK_GO_LINES; i++) { fu_centre(84 + 24 * (int)i, fu_stock_go_lines[i], fg, bg, F11); }
+}
+
+void Pmr171UiApps_UpdateStockGo(void)
+{
+    if (C() != NULL)
+        banded(0, 240, fu_stock_go_draw);
 }
 
 static int fu_save_ok;
@@ -2753,13 +2788,20 @@ void Pmr171UiApps_UpdateGo(void)
         banded(0, 240, fu_go_draw);
 }
 
+static void ma_page_draw(void);
 /* The question gone: the screen under it again, as home() leaves the home screen. */
 void Pmr171UiApps_Restore(void)
 {
     rs_up = false;   /* store-v2-fix-5 4: no question outlives a redraw of its page; a RIGHT then edits */
     fu_up = false;
-    fu_serial = false;
+    fu_stock = false; fu_serial = false;
     fu_note = false;
+    if (ma_q)   /* stock-back-4: the model question was under it, and has the keys again */
+    {
+        if (C() != NULL)
+            banded(0, 240, ma_page_draw);
+        return;
+    }
     if (up)
     {
         draw();
@@ -2907,7 +2949,7 @@ void Pmr171UiApps_Redraw(void)
     if (fu_up || ma_q)
     {
         if (C() != NULL)
-            banded(0, 240, ma_q ? ma_page_draw : fu_page_draw);
+            banded(0, 240, fu_up ? fu_page_draw : ma_page_draw);   /* the update's lies over the model's, and has the keys */
     }
     else if (up)
         Pmr171UiApps_Restore();                 /* the page and its key line */

@@ -10,7 +10,7 @@
 #define FW_HANDOFF_ADDR     0x20000000u      /* DTCM's base; the writer's own data starts at 0x20001000 */
 #define FW_HANDOFF_SPACE    0x1000u          /* bytes reserved for the block */
 #define FW_HANDOFF_MAGIC    0x4D50464Fu      /* "OFPM" */
-#define FW_HANDOFF_VERSION  3u               /* 3: the rescue; #331's stock flag, 2 on its branch, joins it at the merge */
+#define FW_HANDOFF_VERSION  4u               /* 4: the rescue and the stock flag */
 #define FW_HANDOFF_PINS     4u               /* the two PTT lines, the PA's bias and drive */
 #define FW_HANDOFF_LO_LINES 3u               /* the receive chip's select, clock and data */
 #define FW_HANDOFF_HB       11u              /* pmr171_fault.h's words at the same address */
@@ -48,7 +48,9 @@ typedef struct {
     struct { uint8_t port, pin, high, pad; } lo_lines[FW_HANDOFF_LO_LINES];
     uint8_t store_in_use;                    /* the app has the CHS2 store in use as it hands over (Pmr171Chan_IsChs2): only */
                                              /*   then may any image go over an old settings page in 10-11; 0 in a rescue */
-    uint8_t pad1[3];
+    uint8_t stock;                           /* 1: UPDATE_BEGIN's stock flag, a known file, the radio's yes given */
+    uint8_t erase;                           /* with stock: OpenPMR's store goes too (12-13 erased already, 10-11 by the writer) */
+    uint8_t pad1[1];
     uint32_t fault_pc;                       /* with rescue: where the last fault was, 0 not recorded */
     uint32_t hb[FW_HANDOFF_HB];              /* with rescue: the app's heartbeat and fault record, which this block covers: */
                                              /*   the writer puts them back when it leaves */

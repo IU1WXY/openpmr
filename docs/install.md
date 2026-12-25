@@ -41,19 +41,19 @@ The first start of test.14 moves your settings, key slots and channels into flas
 
 ## Going back to stock
 
-1. Get the stock `FW-NEW.bin` for the version your radio ran before: it belongs to Guohetec and isn't here. If you don't have it, V3.7.6 is 1,134,380 bytes.
+1. Get the stock `FW-NEW.bin` for the version your radio ran before OpenPMR (one owner's radio lost VHF/UHF power and saved settings after moving between stock versions): it belongs to Guohetec and isn't here. If you don't have it, V3.7.6 is 1,134,380 bytes.
 2. Put it on the stick as `FW-NEW.bin` and follow "Steps" above.
-3. Your stock channels, settings and calibration stay as they were: OpenPMR never writes where the stock keeps them. V3.7.7 is about 1.37 MB and reaches sector 11, so it erases OpenPMR's settings, which start from defaults if you come back (see the table below).
+3. Your stock channels, settings and calibration stay as they were: OpenPMR never writes where the stock keeps them. V3.7.7 is about 1.37 MB and reaches sector 11. It doesn't reach the settings, keys and channels an OpenPMR keeps in sectors 12-13, and erases the ones an older build kept in 10-11 (see the table below).
 
-The app's "Go back to the stock firmware" (pull request #290) refuses every file for now, so use the stick. The app's ordinary update refuses the stock V3.7.7 file too. If the radio won't start at all, the SWD backup route is in the [README](../README.md#recovery-and-development-swd).
+From an OpenPMR build after test.13 the app can do it too, over the cable, with no stick: "Update the radio", then "Go back to the stock firmware". It takes Guohetec's V3.7.2, V3.7.6 and V3.7.7 files for the PMR-171 and refuses anything else. The radio asks first, on its own screen. OpenPMR's channels, settings and keys stay on the radio, as with the stick, unless you tick the box that erases them. Someone with a debug probe can read what stays, the keys too, so erase them before you sell or lend the radio. If the power goes before the radio says it is done, the erase may not be complete. From a computer without the app, `pmr171 fw update FW-NEW.bin` does the same with the stock file, and `--erase-openpmr` erases. It hasn't been tried on a radio yet; the builds up to test.13 refuse every file, so use the stick with those. The app's ordinary update refuses the stock files. If the radio won't start at all, the SWD backup route is in the [README](../README.md#recovery-and-development-swd).
 
 ## What each way keeps
 
 | | Our firmware, installed over stock | Stock, installed over ours |
 |---|---|---|
 | Firmware in sectors 1 up to the file's size | replaced | replaced |
-| Our older settings (flash sectors 10-11), used by builds before store-v3 | start from defaults: nothing is written there since the settings moved to 12-13, and stock code left there stays until a bigger firmware covers it | erased by a stock file of about 1.37 MB (V3.7.7), which reaches sector 11; a 1,134,380-byte one (V3.7.6) ends in sector 9 and leaves them |
-| Our settings, key slots and channels (flash sectors 12-13, store-v3 on) | the first boot of a store-v3 build moves the settings and key slots in from 10-11 (only read) and the channels from our older store or the stock's sector 14, once | kept: a stock file stays below sector 12; the stock doesn't read them |
+| Our older settings (flash sectors 10-11), used by builds before store-v3 | a build before store-v3 starts from defaults and erases whatever is there, stock code included; a later one only reads our own page there, and stock code left there stays until a bigger firmware covers it | erased by a stock file of about 1.37 MB (V3.7.7), which reaches sector 11; a 1,134,380-byte one (V3.7.6) ends in sector 9 and leaves them |
+| Our settings, key slots and channels (flash sectors 12-13, store-v3 on) | the first boot of a store-v3 build moves the settings and key slots in from 10-11 (only read) and the channels from our older store or the stock's sector 14, once | the stock file stays below sector 12; whether the stock firmware writes there while it runs isn't known |
 | Stock channels, APRS, DMR, network settings (sector 14) | kept, only read: its channels copied into ours once | kept: a stock file stays below sector 14 |
 | Stock settings and calibration (serial EEPROM) | kept | kept, as the stock left them |
 

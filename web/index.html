@@ -1735,7 +1735,15 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     </div>
     <details id="upd-stock">
       <summary>Go back to the stock firmware</summary>
-      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model. Back up first (step 1): that backup is OpenPMR as it is now. A file that reaches past sector 9, such as the PMR-171 V3.7.7 file, can't be written this way: use the USB stick. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model: for the PMR-171, V3.7.2, V3.7.6 and V3.7.7. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p class="hint">What stays: the stock's own channels, settings and calibration, as they were. OpenPMR's channels, settings and keys stay on the radio unless you tick the box below. Whether a stock version writes over them isn't known, so save them to files first. Someone with a debug probe can read them, the keys too, so tick it before you sell or lend the radio.</p>
+      <p class="hint">Take the version your radio had before OpenPMR. One owner's radio lost VHF/UHF power and saved settings after moving between stock versions.</p>
+      <p class="hint">V3.7.7 is a bigger file: on a radio that still keeps OpenPMR's settings in their older place it erases the settings and keys even with the box off. The page says so before it writes.</p>
+      <p><label><input id="upd-stock-erase" type="checkbox" autocomplete="off"> Also erase OpenPMR's channels, settings and keys</label></p>
+      <p class="hint">If the power goes during the erase, OpenPMR may start with old settings and keys from an earlier version, the TX lock as it was then too. Pick the stock file again to finish the erase.</p>
+      <p class="hint">Save to files first what you want again. The backup in step 1 is OpenPMR's firmware, not your channels. Crypt keys aren't in either file: note them yourself.</p>
+      <p class="row"><button id="upd-stock-ch" type="button">Save my channels</button> <button id="upd-stock-set" type="button">Save my settings</button></p>
+      <p class="hint">The radio then asks on its own screen, and only a yes there starts it. Keep the cable in and the battery charged until it's done. If it's cut off part-way, connect again and press "Continue the update". If the radio won't start, the USB stick with the same file brings it back.</p>
       <p><input id="upd-stock-file" type="file" accept=".bin"></p>
       <p id="upd-stock-why" role="status" aria-live="polite"></p>
       <p><button id="upd-stock-write" type="button" disabled>Write the stock firmware</button></p>

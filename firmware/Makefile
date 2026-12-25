@@ -805,18 +805,23 @@ build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 build/test_diaglink: fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.h test/test_diaglink.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -Iinclude -o $@ fwupdate/diaglink.c fwwriter/fwwriter.c test/test_diaglink.c
 
-build/test_serupd: fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c | build
-	$(CC) $(CFLAGS) -Ifwwriter -o $@ fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c
+build/test_serupd: fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c $(EEC) softi2c/softi2c.c test/test_serupd.c | build
+	$(CC) $(CFLAGS) -Ifwwriter -o $@ fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c $(EEC) softi2c/softi2c.c test/test_serupd.c
 
 # the serial update's glue and the save it runs, on stubs; its own line here keeps the test list above as it was
 FWUG_SRC ?= $(dir $(OPG_SRC))pmr171_fwupdate_glue.c
 FWUG_UI ?= $(dir $(OPG_SRC))../ui/ui_driver.c
 FWUG_T = $(if $(wildcard $(FWUG_SRC)),build/test_fwupdate_glue)
 test: $(FWUG_T)
-build/test_fwupdate_glue: test/test_fwupdate_glue.c $(FWUG_SRC) $(FWUG_UI) fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c | build
+build/test_fwupdate_glue: test/test_fwupdate_glue.c $(FWUG_SRC) $(FWUG_UI) $(OPG_SRC) $(dir $(OPG_SRC))pmr171_uikeys_glue.c opctl/opctl.h fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c | build
 	sed -e '/^#include "/d' -e '/^int Pmr171Update_Moment(/,/^}/d' $(FWUG_SRC) > build/fwupdate_glue.c   # Moment, the autosave's look, is not this test's
 	awk '/^bool UiDriver_SaveForRestart\(/{p=1} p{print} p&&/^}/{exit}' $(FWUG_UI) > build/fwupdate_save.c
-	$(CC) $(CFLAGS) -Ifwwriter -DGLUE='"$(abspath build/fwupdate_glue.c)"' -DUISAVE='"$(abspath build/fwupdate_save.c)"' -o $@ test/test_fwupdate_glue.c fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c
+	awk '/pmr171_knobdiag.acted\+\+/{p=1;next} p{print} p&&/^            continue;.*the firmware update.s confirm/{exit}' $(dir $(OPG_SRC))pmr171_uikeys_glue.c > build/fwupdate_key.c
+	@grep -q 'Pmr171Update_Key(k, l, a)' build/fwupdate_key.c || { echo "fwupdate glue: the key queue's lines not found"; exit 1; }
+	awk '/^    case OP_UPDATE_BEGIN:/{p=1} p{print} p&&/^    }$$/{exit}' $(OPG_SRC) > build/fwupdate_begin.c
+	@grep -q 'Pmr171Update_SerialBegin' build/fwupdate_begin.c || { echo "fwupdate glue: UPDATE_BEGIN's case not found"; exit 1; }
+	@awk '/^static void port_closed\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) | grep -q 'Pmr171Update_LinkGone(' || { echo "fwupdate glue: a closed port must take its question with it"; exit 1; }
+	$(CC) $(CFLAGS) -Ifwwriter -DGLUE='"$(abspath build/fwupdate_glue.c)"' -DUISAVE='"$(abspath build/fwupdate_save.c)"' -DKEYCASE='"$(abspath build/fwupdate_key.c)"' -DBEGINCASE='"$(abspath build/fwupdate_begin.c)"' -o $@ test/test_fwupdate_glue.c fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c
 
 build/test_oproto: $(OPR) oproto/oproto.h oproto/oprxaudio.c oproto/oprxaudio.h test/test_oproto.c oproto/vectors.json | build
 	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) oproto/oprxaudio.c test/test_oproto.c -o $@
@@ -1476,9 +1481,16 @@ build/test_restart_glue: test/test_restart_glue.c oproto/oprxaudio.c oproto/oprx
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DPMR171_CAT -Ifwwriter -Iinclude -DGLUE='"$(abspath build/restart_fns.c)"' -DUISAVE='"$(abspath build/restart_save.c)"' \
 	  test/test_restart_glue.c fwupdate/diaglink.c fwwriter/fwwriter.c oproto/oproto.c oproto/oprxaudio.c -o $@
 
-build/test_undercover: test/test_undercover.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c | build
+build/test_undercover: test/test_undercover.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c $(foreach g,uiapps uikeys chanui keys,$(dir $(OPG_SRC))pmr171_$(g)_glue.c) uikeys/uikeys.h fwupdate/fwupdate.c fwupdate/fwupdate.h | build
 	awk '/^static void (panel_poll|wefax_draw|sstv_draw)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c > build/undercover_fns.c
-	$(CC) $(CFLAGS) -DFNS='"$(abspath build/undercover_fns.c)"' test/test_undercover.c -o $@
+	awk '/^static void uncover_from\(|^void Pmr171UiKeys_Yield\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(OPG_SRC))pmr171_uikeys_glue.c > build/undercover_ask.c
+	awk '/^static void fu_page_draw\(void\)|^void Pmr171UiApps_(UpdateAsk|Restore|Redraw)\(void\)/{p=1} p{print} p&&/^}/{p=0}' $(dir $(OPG_SRC))pmr171_uiapps_glue.c >> build/undercover_ask.c
+	awk '/^#define CHAN_KEYS/{print} /^static unsigned key_screen\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(OPG_SRC))pmr171_keys_glue.c >> build/undercover_ask.c
+	sed -n 's/^    \(if (cui_dirty && ts.txrx_mode.*\)$$/static void list_tick(void) { \1 }/p' $(dir $(OPG_SRC))pmr171_chanui_glue.c >> build/undercover_ask.c
+	sed -n '/^int Pmr171Oproto_Holds(/p' $(OPG_SRC) >> build/undercover_ask.c
+	awk '/^int Pmr171Keys_Began\(/{p=1} p{print} p&&/^}/{p=0} /^    if \(km_state.active != km_active\)/{print "static void press_seen(uint32_t now) {"; q=1} q{print} q&&/^    }$$/{q=0; print "}"}' $(dir $(OPG_SRC))pmr171_keys_glue.c >> build/undercover_ask.c
+	@for f in fu_page_draw Pmr171Oproto_Holds Pmr171Keys_Began press_seen uncover_from Pmr171UiKeys_Yield Pmr171UiApps_UpdateAsk Pmr171UiApps_Restore Pmr171UiApps_Redraw key_screen list_tick; do grep -q "$$f(" build/undercover_ask.c || { echo "undercover: $$f not found"; exit 1; }; done
+	$(CC) $(CFLAGS) -Iuikeys -DFNS='"$(abspath build/undercover_fns.c)"' -DASK='"$(abspath build/undercover_ask.c)"' test/test_undercover.c fwupdate/fwupdate.c -o $@
 build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) $(WSET) $(WTAB) $(PWRT) $(EXP) $(EEC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
 	$(CC) $(CFLAGS) -Iwattset -Iwattstab -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c $(WSET) $(WTAB) $(PWRT) $(EXP) $(EEC) -o $@ -lm
@@ -2153,8 +2165,23 @@ test: run-fwprog
 .PHONY: run-fwprog
 run-fwprog: build/test_fwprog
 	timeout 300 ./build/test_fwprog
-build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c | build
-	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
+FWPM_SRC ?= $(dir $(OPG_SRC))fwprog/fwprog_main.c
+build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c $(FWPM_SRC) | build
+	awk '/^static char \*put_[us]\(|^static void show\(void\)/{p=1} p{print} p&&/^}|^static .*} *$$/{p=0}' $(FWPM_SRC) > build/fwprog_show.c
+	@tr -d '\n' < $(FWPM_SRC) | grep -q 'if (!rescue) { *fpr_update_adc(); *P.supply = supply_cb;[^;]*(void)fwp_start_handoff(&P, h); *}' || { echo "fwprog: its main must start the hand-off, with the battery read for a later one"; exit 1; }
+	$(CC) $(CFLAGS) -Ifwwriter -DSHOW='"$(abspath build/fwprog_show.c)"' $(filter-out $(FWPM_SRC),$(filter %.c,$^)) -o $@
+
+# the writer program's own flash driver, cut from fwprog_main.c: never sectors 0 or 12-15, in any mode. The program's I2C
+# goes through expander.c alone (the grep), which addresses only the expanders: never the serial EEPROM
+test: run-fwprog-flash
+.PHONY: run-fwprog-flash
+FWPF_DIR ?= $(dir $(OPG_SRC))fwprog
+run-fwprog-flash: $(if $(wildcard $(FWPF_DIR)/fwprog_main.c),build/test_fwprog_flash)
+	$(if $(wildcard $(FWPF_DIR)/fwprog_main.c),timeout 60 ./build/test_fwprog_flash,@echo "fwprog's flash driver: skipped, no $(FWPF_DIR)")
+build/test_fwprog_flash: test/test_fwprog_flash.c $(FWPF_DIR)/fwprog_main.c $(FWW) fwwriter/fwwriter.h | build
+	! grep -nE 'softi2c_(write|read)|[Ee]eprom|EEPROM' $(FWPF_DIR)/*.c $(FWPF_DIR)/*.h
+	awk '/^\/\* ---- the flash driver/{p=1} /^static int fw_flash_hw_read/{exit} p{print}' $(FWPF_DIR)/fwprog_main.c > build/fwprog_flash.c
+	$(CC) $(CFLAGS) -Wno-int-to-pointer-cast -Ifwwriter -DDRIVER='"$(abspath build/fwprog_flash.c)"' $(FWW) test/test_fwprog_flash.c -o $@
 
 # rxlines (rx-lines): the receive chip's lines at rest from our first step, and in each path that ends in a stop or a wait
 test: run-rxlines

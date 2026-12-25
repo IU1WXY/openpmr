@@ -564,7 +564,7 @@ BAD_PAYLOAD_14 = [
 ]
 
 # the serial update (1.5, docs/serial-update.md section 4): one of each message and the edges
-from pmr171.oproto import CAP_UPDATE, UPD_END, needs_control, encode_payload  # noqa: E402
+from pmr171.oproto import CAP_UPDATE, UPD_END, UPD_STOCK_END, needs_control, encode_payload  # noqa: E402
 import zlib  # noqa: E402
 
 _IMG = 996352                                     # 973 KiB, the 3 Dec image
@@ -605,6 +605,13 @@ SPECS_15 = [
     ("diag_hash", T.DIAG, 81, {"section": 3, "arg": 15, "data": _SHA}),
     ("restart", T.RESTART, 82, {"how": 0}),
     ("restart_not_saved", T.RESTART, 83, {"how": 2}),
+    ("update_state_stock", T.UPDATE_STATE, 40, {"state": 2, "reason": 10, "next": 0, "size": 0, "sha256": bytes(32),
+                                               "erased": 0, "to_erase": 0, "held": 0}),
+    ("update_begin_stock_erase", T.UPDATE_BEGIN, 51, {"size": 1369216, "sha256": _SHA, "model": 6, "variant": 255, "chunk": 992,
+                                                     "first": _FIRST, "flags": 3}),
+    ("update_begin_stock", T.UPDATE_BEGIN, 50, {"size": 1369216, "sha256": _SHA, "model": 6, "variant": 255, "chunk": 992,
+                                               "first": _FIRST, "flags": 1}),
+    ("update_chunk_end_of_11", T.UPDATE_CHUNK, 51, {"offset": UPD_STOCK_END - 32, "crc": zlib.crc32(_FF32), "data": _FF32}),
     # 1.6, app-rx-audio: the receive audio, format 2 (12 kHz), the counter at its wrap
     ("audio_12k", T.AUDIO, 0, {"counter": 65535, "format": 2,
                                "samples": struct.pack("<6h", 0, 1000, -1000, 32767, -32768, 1)}),
@@ -630,13 +637,16 @@ BAD_PAYLOAD_15 = [
     ("update_state_short", "bad_length", T.UPDATE_STATE, bytes(45)),
     ("update_state_long", "bad_length", T.UPDATE_STATE, bytes(47)),
     ("update_state_state", "bad_value", T.UPDATE_STATE, b"\x0a" + bytes(45)),
-    ("update_state_reason", "bad_value", T.UPDATE_STATE, b"\x08\x0a" + bytes(44)),
+    ("update_state_reason", "bad_value", T.UPDATE_STATE, b"\x08\x0b" + bytes(44)),
     ("update_chunk_no_data", "bad_length", T.UPDATE_CHUNK, bytes(8)),
     ("update_chunk_31", "bad_length", T.UPDATE_CHUNK, bytes(8 + 31)),
     ("update_chunk_48", "bad_length", T.UPDATE_CHUNK, bytes(8 + 48)),
     ("update_chunk_1000", "bad_length", T.UPDATE_CHUNK, bytes(8 + 1000)),
     ("update_chunk_offset_16", "bad_value", T.UPDATE_CHUNK, struct.pack("<II", 16, 0) + bytes(32)),
-    ("update_chunk_past_11", "bad_value", T.UPDATE_CHUNK, struct.pack("<II", UPD_END - 32, 0) + bytes(64)),
+    ("update_chunk_past_11", "bad_value", T.UPDATE_CHUNK, struct.pack("<II", UPD_STOCK_END - 32, 0) + bytes(64)),
+    ("update_begin_stock_past_11", "bad_value", T.UPDATE_BEGIN, _ub(size=UPD_STOCK_END + 1) + b"\x01"),
+    ("update_begin_flags_2", "bad_value", T.UPDATE_BEGIN, _ub() + b"\x02"),
+    ("update_begin_flag_byte_0", "bad_length", T.UPDATE_BEGIN, _ub() + b"\x00"),
     ("update_ack_short", "bad_length", T.UPDATE_ACK, bytes(4)),
     ("update_ack_long", "bad_length", T.UPDATE_ACK, bytes(6)),
     ("update_ack_status", "bad_value", T.UPDATE_ACK, bytes(4) + b"\x04"),
