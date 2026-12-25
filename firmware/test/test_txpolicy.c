@@ -402,9 +402,10 @@ static void t_services(void)
         CHECK(txp_check(&s, 27405001u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
         CHECK(txp_check(&s, 27500000u, TXP_MODE_AM) == TXP_REFUSED_REGION_BAND);
         CHECK(txp_check(&s, 156800000u, TXP_MODE_FM) == TXP_OK);            /* marine 16 */
-        CHECK(txp_check(&s, 156025000u, TXP_MODE_FM) == TXP_OK);            /* marine 60 */
+        const uint32_t sea = r == TXP_REGION_US ? 156050000u : 156025000u;  /* marine 01A in the US, else 60 */
+        CHECK(txp_check(&s, sea, TXP_MODE_FM) == TXP_OK);
         CHECK(txp_check(&s, 157425000u, TXP_MODE_FM) == TXP_OK);            /* marine 88 */
-        CHECK(txp_check(&s, 156024999u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, sea - 1u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
         CHECK(txp_check(&s, 157425001u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
         CHECK(txp_check(&s, 162400000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND); /* WX 2 */
         CHECK(txp_check(&s, 162025000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND); /* AIS 2 */
@@ -412,7 +413,12 @@ static void t_services(void)
         CHECK(txp_check(&s, 467712500u, TXP_MODE_FM) == TXP_OK);            /* FRS 14 */
         CHECK(txp_check(&s, 462549999u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
         CHECK(txp_check(&s, 462725001u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
-        CHECK(txp_check(&s, 467725001u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        const uint32_t g_lo = r == TXP_REGION_CANADA ? 467562500u : 467550000u, /* channels 8-14 in Canada */
+                       g_hi = r == TXP_REGION_CANADA ? 467712500u : 467725000u;
+        CHECK(txp_check(&s, g_lo, TXP_MODE_FM) == TXP_OK && txp_check(&s, g_hi, TXP_MODE_FM) == TXP_OK);
+        CHECK(txp_check(&s, g_lo - 1u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, g_hi + 1u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 477000000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND); /* UHF CB: ITU 3 */
         CHECK(txp_check(&s, 465000000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
         CHECK(txp_check(&s, 446006250u, TXP_MODE_FM)                        /* PMR446: ITU 1; */
               == (r == TXP_REGION_ITU2 ? TXP_REFUSED_REGION_BAND : TXP_OK)); /* 70 cm in CA, US */
@@ -444,6 +450,9 @@ static void t_services(void)
     s = locked_to(TXP_REGION_ITU3);
     CHECK(txp_check(&s, 26965000u, TXP_MODE_AM) == TXP_OK && txp_check(&s, 156800000u, TXP_MODE_FM) == TXP_OK);
     CHECK(txp_check(&s, 446006250u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+    CHECK(txp_check(&s, 476425000u, TXP_MODE_FM) == TXP_OK && txp_check(&s, 477412500u, TXP_MODE_FM) == TXP_OK);
+    CHECK(txp_check(&s, 476424999u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);   /* UHF CB, just outside */
+    CHECK(txp_check(&s, 477412501u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
     /* none: nothing extra; Regional with no region still refuses */
     CHECK(txp_services[TXP_REGION_NONE].count == 0 && txp_services[TXP_REGION_NONE].ranges == NULL);
     s.region = TXP_REGION_NONE;

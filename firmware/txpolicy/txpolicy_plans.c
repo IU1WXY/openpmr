@@ -195,27 +195,34 @@ const txp_plan_t txp_plans[TXP_REGION_COUNT] = {
 /* Services Regional allows besides the ham bands.  Each row runs from a
  * service's first channel to its last, in Hz, as firmware/chansets/chansets.c
  * gives them for the region, with FM's span either side, so every channel of
- * the set fits in FM or AM (test_chansets checks the two agree).  PMR446 has
- * no channel set: its 16 channels, 446.00625-446.19375 MHz (ECC/DEC/(15)05).
+ * the set fits in FM or AM (test_chansets checks the two agree).  Two have no
+ * channel set: PMR446, 16 channels, 446.00625-446.19375 MHz (ECC/DEC/(15)05),
+ * and UHF CB, 476.425-477.4125 MHz (Australia's CB class licence 2025, New
+ * Zealand's CB notice of 2 June 2011).  Marine starts at channel 60, 156.025
+ * MHz (ITU Appendix 18), in the US at channel 01A, 156.050 (47 CFR 80.371,
+ * 80.373).  FRS/GMRS at 467 MHz: in Canada channels 8-14 (RSS-210, Annex E).
  * Every row sits inside a row of the hardware bound, which is checked first. */
 #define CH(first, last, name) { (first) - FM_HALF, (last) + FM_HALF, name }
 #define SVC_CB     CH(26965000u, 27405000u, "CB")              /* channels 1-40 */
 #define SVC_MURS   CH(151820000u, 151940000u, "MURS 1-3"), \
                    CH(154570000u, 154600000u, "MURS 4-5")
 #define SVC_MARINE CH(156025000u, 157425000u, "Marine ship")   /* 60-88, 01-28 ship TX */
-#define SVC_FRS    CH(462550000u, 462725000u, "FRS/GMRS 462"), \
-                   CH(467550000u, 467725000u, "FRS/GMRS 467")  /* FRS 8-14, GMRS inputs */
+#define SVC_FRS_462 CH(462550000u, 462725000u, "FRS/GMRS 462")
+#define SVC_FRS_467 CH(467550000u, 467725000u, "FRS/GMRS 467")  /* FRS 8-14, GMRS inputs */
 
 static const txp_range_t svc_itu1[]  = { SVC_CB, SVC_MARINE,
                                          CH(446006250u, 446193750u, "PMR446") };
-static const txp_range_t svc_itu3[]  = { SVC_CB, SVC_MARINE };
-static const txp_range_t svc_us[]    = { SVC_CB, SVC_MURS, SVC_MARINE, SVC_FRS };  /* ITU 2 too */
-static const txp_range_t svc_canada[] = { SVC_CB, SVC_MARINE, SVC_FRS };
+static const txp_range_t svc_itu2[]  = { SVC_CB, SVC_MURS, SVC_MARINE, SVC_FRS_462, SVC_FRS_467 };
+static const txp_range_t svc_itu3[]  = { SVC_CB, SVC_MARINE, CH(476425000u, 477412500u, "UHF CB") };
+static const txp_range_t svc_us[]    = { SVC_CB, SVC_MURS, CH(156050000u, 157425000u, "Marine ship"),
+                                         SVC_FRS_462, SVC_FRS_467 };
+static const txp_range_t svc_canada[] = { SVC_CB, SVC_MARINE, SVC_FRS_462,
+                                          CH(467562500u, 467712500u, "FRS/GMRS 467") };
 
 const txp_plan_t txp_services[TXP_REGION_COUNT] = {
     [TXP_REGION_NONE]   = { "None",          NULL,       0 },
     [TXP_REGION_ITU1]   = { "ITU Region 1",  svc_itu1,   N(svc_itu1) },
-    [TXP_REGION_ITU2]   = { "ITU Region 2",  svc_us,     N(svc_us) },
+    [TXP_REGION_ITU2]   = { "ITU Region 2",  svc_itu2,   N(svc_itu2) },
     [TXP_REGION_ITU3]   = { "ITU Region 3",  svc_itu3,   N(svc_itu3) },
     [TXP_REGION_CANADA] = { "Canada",        svc_canada, N(svc_canada) },
     [TXP_REGION_US]     = { "United States", svc_us,     N(svc_us) },
