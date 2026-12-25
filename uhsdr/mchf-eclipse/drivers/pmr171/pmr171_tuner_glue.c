@@ -680,7 +680,9 @@ uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi)
 }
 uint8_t Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step)
 {
-    return setup() && step != 0u && floor_at(hz, 0xFFu) == step ? (uint8_t)((tn.lay->tune_dw[tun_band(hz)] + 5u) / 10u) : 0u;
+    if (!setup() || range_now() != tn.lay->floor_range || step <= 1u || step != tune_step_at(hz))
+        return 0;
+    return (uint8_t)((tun_tune_dw(tn.lay, pmr171_board.a, range_now(), hz) + 5u) / 10u);
 }
 /* fix-364d: the same key asked for by CAT, whose reply has no reason: only a refusal comes back, for the screen: Watt
  * protection's, or the outside tuner's carrier's (b11-fix: a long press takes the "Hold TUNE" row, as every other TUNE does) */

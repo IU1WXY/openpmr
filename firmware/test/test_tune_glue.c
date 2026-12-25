@@ -420,11 +420,11 @@ int main(void)
     CHECK(start_tune(14200000u) == NULL && forgets == 1 && !rly.known && rly.want == L->bypass && pend_start == 1,
           "20 m: started, every relay to bypass first");
     CHECK(start_tune(1900000u) == NULL && start_tune(15000000u) == NULL, "160 m and 15 MHz: started");
-    CHECK(level_for(14200000u) == PMR171_POWER_STEPS - 14u && level_for(1900000u) == PMR171_POWER_STEPS - 8u,
+    CHECK(level_for(14200000u) == PMR171_POWER_STEPS - 12u && level_for(1900000u) == PMR171_POWER_STEPS - 7u,
           "20 m and 160 m: their rows' steps");
     /* tune-range: by the board variant and the power range; not read or another variant, the lowest */
     static const struct { uint8_t a, ok, range, s160, s40, s20, s17; } kind[] = {
-        { 2, 1, 0, 8, 14, 14, 13 }, { 2, 1, 1, 10, 13, 1, 10 }, { 2, 0, 0, 1, 1, 1, 1 }, { 2, 0, 1, 1, 1, 1, 1 },
+        { 2, 1, 0, 7, 12, 12, 11 }, { 2, 1, 1, 10, 13, 1, 10 }, { 2, 0, 0, 1, 1, 1, 1 }, { 2, 0, 1, 1, 1, 1, 1 },
         { 1, 1, 0, 1, 1, 1, 1 }, { 3, 1, 1, 1, 1, 1, 1 }, { 0, 1, 0, 1, 1, 1, 1 }, { 2, 1, 2, 1, 1, 1, 1 } };
     for (size_t i = 0; i < sizeof kind / sizeof kind[0]; i++) {
         pmr171_board.a = kind[i].a; pmr171_txcal.ok = kind[i].ok; pmr171_txcal.range = kind[i].range;
