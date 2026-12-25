@@ -82,9 +82,9 @@
   }
   // What a start asks, once. v: { one, every, hours, dw, hz }
   function ask(v) {
-    const at = ' at ' + watts(v.dw) + (v.hz ? ' on ' + mhz(v.hz) : '');
-    return (v.one ? 'Send one WSPR beacon' + at + '? The radio transmits by itself in the next free slot, for 1 min 51 s.'
-      : 'Send WSPR beacons' + at + '? The radio transmits by itself in one slot of every ' + v.every + ' (a slot is 2 minutes), for ' + plural(v.hours, 'hour') + '. Each beacon is 1 min 51 s.')
+    const at = ' at up to ' + watts(v.dw) + (v.hz ? ' on ' + mhz(v.hz) : '');
+    return (v.one ? 'Send one WSPR beacon' + at + '? The radio transmits by itself, also with nobody there, in the next free slot, for 1 min 51 s.'
+      : 'Send WSPR beacons' + at + '? The radio transmits by itself, also with nobody there, in one slot of every ' + v.every + ' (a slot is 2 minutes), for ' + plural(v.hours, 'hour') + '. Each beacon is 1 min 51 s.')
       + ' Your call sign and grid go out in it. Stop or Esc ends it, and so does closing the app.';
   }
   // The radio's refusal of a start, in words. f: the WSPR_STATE it sends just before ERROR 9

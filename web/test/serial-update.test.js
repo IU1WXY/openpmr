@@ -394,14 +394,14 @@ test('a new firmware without UPDATE_GET: the writer\'s own check stands', async 
 // "Write the stock firmware" pressed, its handler cut from dfu-ui.js: what the question is asked with and what is written
 test('the stock button: the tick as it stands goes into the question and the write; a no writes nothing', async () => {
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../dfu-ui.js'), 'utf8');
-  const cut = src.match(/\$\('upd-stock-write'\)\.addEventListener\('click', (\(\) => \{[\s\S]*?\n  \})\);/);
+  const cut = src.match(/\$\('upd-stock-write'\)\.addEventListener\('click', (async \(\) => \{[\s\S]*?\n  \})\);/);
   assert.ok(cut, 'the handler is found');
   for (const erase of [false, true]) for (const yes of [true, false]) {
     const asked = [], wrote = [], stockFw = { image: new Uint8Array(8), model: 6, variant: 255, name: 'made-up stock' };
-    const press = new Function('stockFw', '$', 'S', 'session', 'window', 'updRun', 'updWrite', 'upd', 'onStep', 'return ' + cut[1])(stockFw,
+    const press = new Function('stockFw', '$', 'S', 'session', 'window', 'updRun', 'updWrite', 'upd', 'onStep', 'updAbout', 'updSay', 'sure', 'return ' + cut[1])(stockFw,
       id => { assert.equal(id, 'upd-stock-erase'); return { checked: erase }; }, { stockAsk: (i, e) => { asked.push(e); return 'q'; }, storeHere: () => true },
-      {}, { confirm: () => yes }, f => f(), f => f(), { write: (img, step, o) => wrote.push(o) }, null);
-    press();
+      {}, {}, f => f(), f => f(), { write: (img, step, o) => wrote.push(o) }, null, () => [], null, async (about, tell, words) => { assert.equal(words, 'q'); return yes; });
+    await press();
     assert.deepEqual(asked, [erase]);
     assert.deepEqual(wrote, yes ? [{ model: 6, variant: 255, release: 'made-up stock', stock: true, erase }] : []);
   }
@@ -812,7 +812,7 @@ function pageRig(r) {
   const $ = id => { if (!els.has(id)) els.set(id, el()); return els.get(id); };
   const D = require('../dfu.js');
   const win = { PmrDfu: Object.assign({}, D, { openStore: async () => r.store }), PmrFlow: require('../dfu-flow.js'), PmrSerial: S, PmrImage: I,
-    PmrStock: require('../stockimage.js'), Oproto: O, confirm: () => true,
+    PmrStock: require('../stockimage.js'), Oproto: O, pmrAsk: Object.assign(async () => true, { same: () => true }),
     PmrRelink: { updateSession: () => r.session(), updateReconnect: () => r.opts.reconnect, hold() {}, comeBack: async () => true } };
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../dfu-ui.js'), 'utf8');
   new Function('window', 'document', 'navigator', 'location', src)(win, { getElementById: $, createElement: el }, {}, { protocol: 'file:' });
