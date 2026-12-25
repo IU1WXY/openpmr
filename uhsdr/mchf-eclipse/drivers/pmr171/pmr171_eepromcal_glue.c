@@ -406,7 +406,10 @@ int Pmr171EepromCal_WattsRead(uint32_t hz)
     const uint8_t mid = rfp_board_known(&pmr171_board) ? pmr171_board.model : pmr171_rfpath_model;
     uint8_t other;
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
-    const wattset_in_t in = wset_in(mid, bi, other, PWRTAB_K_CW, hz);
+    wattset_in_t in = wset_in(mid, bi, other, PWRTAB_K_CW, hz);
+    in.set_dw = WATTSET_MAX_DW;     /* the band is asked about, not the VFO's power: with the VFO in steps a channel's
+                                     * watts on a band not measured read "5W" */
+    in.built = 1u;
     /* watts-join: with the user's own table on the band the watts are its readings, not a built-in row's */
     if (pmr171_txcal.ok && !wattset_on_table(&in) && !wattset_on_step(&in))
         return wattstab_band_at(mid, pmr171_board.a, hz) >= 0;

@@ -39,11 +39,13 @@ static const char *Pmr171EepromCal_NoWatts(uint32_t hz) { (void)hz; return now.n
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return now.bad; }
 static uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void) { return now.unm; }
 static uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t k, uint8_t step) { (void)hz; (void)k; return now.no == NULL ? (uint16_t)(step * 5u) : 0u; }
-static const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t k, uint8_t w, uint8_t s, char *t, size_t n)
+static const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t k, int chip, uint8_t w, uint8_t s, char *t, size_t n)
 {
-    (void)hz; (void)k; (void)s;
+    (void)k; (void)s;
+    if (now.no == NULL && w != 0u && wattset_fm10_refused(chip, hz, wattset_chan_dw(w))) return wattset_text(WATTSET_SHOW_NOTX, wattset_chan_dw(w), 0, t, (unsigned)n);
     return now.no != NULL || w == 0u ? NULL : wattset_text(WATTSET_SHOW_SET, wattset_chan_dw(w), 0, t, (unsigned)n);
 }
+static int Pmr171TxCarrier_NarrowFmByChip(uint32_t hz) { return hz >= 28000000u; }   /* the mic; test_txc_glue has the real one */
 static uint16_t KeyedDw;
 static uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most) { (void)hz; *most = 0; return KeyedDw; }
 static uint16_t next_dn, next_up, set_dw;
@@ -176,6 +178,7 @@ int main(void)
     const uint8_t w5 = wattset_chan_byte(50), w15 = wattset_chan_byte(150);
     CHECK(chanui_watts_text(29600000u, CAT_M_NFM, w5, 0, c, sizeof c) == c && strcmp(c, "5W, no TX") == 0);
     CHECK(chanui_watts_text(29600000u, CAT_M_NFM, w15, 0, c, sizeof c) == c && strcmp(c, "15W") == 0);
+    CHECK(chanui_watts_text(29600000u, CAT_M_WFM, w5, 0, c, sizeof c) == c && strcmp(c, "5W") == 0);      /* wide FM goes by the IF path */
     CHECK(chanui_watts_text(29600000u, CAT_M_USB, w5, 0, c, sizeof c) == c && strcmp(c, "5W") == 0);
     CHECK(chanui_watts_text(14200000u, CAT_M_NFM, w5, 0, c, sizeof c) == c && strcmp(c, "5W") == 0);
     CHECK(chanui_watts_text(29600000u, CAT_M_NFM, 0, 5, c, sizeof c) == NULL && chanui_watts_why(29600000u) == NULL);

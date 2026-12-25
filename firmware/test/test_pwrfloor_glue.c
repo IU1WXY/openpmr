@@ -855,7 +855,8 @@ static int same(const char *a, const char *b) { return a != NULL && b != NULL &&
 static void fm_paths(void)
 {
     char t[20];
-    uint16_t dw, asked, drive, top;
+    uint16_t dw, asked, drive, top, keep[PWRTAB_POINTS];
+    uint8_t under;
     pmr171_pwr_by = 0; cap_now = 0; pmr171_watt_w = 20; pmr171_low_power = 1; volts = 0; tuning = 0; dial = 28500000u;
     for (uint8_t range = 0; range < 2u; range++)
     {
@@ -871,6 +872,11 @@ static void fm_paths(void)
         CHECK(Pmr171EepromCal_PwrWBad(dial) == 0 && same(Pmr171EepromCal_PwrText(t, sizeof t), range ? "5W" : "about 5W"));
         CHECK(tx_kind() == PWRTAB_K_FM && 0.875f * key_up() - cw5 < 0.001f * cw5 && cw5 - 0.875f * key_up() < 0.001f * cw5);
         CHECK(set_w(20) == NULL && 0.875f * key_up() < 0.9f * cw5);     /* set there too, and the drive follows */
+        /* the knob's stops by the path, and a channel's by its own */
+        CHECK(set_w(150) == NULL && Pmr171EepromCal_PwrNext(-1) == 120u && Pmr171EepromCal_PwrNext(-9) < 120u);
+        CHECK(wattset_chan_dw(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_FM, 0, wattset_chan_byte(150), 0, -1, &under)) == 120u);
+        CHECK(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_FM, 1, wattset_chan_byte(150), 0, -1, &under) == 0u);
+        CHECK(set_w(20) == NULL);
         /* back at the mic with 2 W: refused, never 15 W for the packet's 2 */
         by_if = 0;
         CHECK(Pmr171EepromCal_PwrWBad(dial) == 2 && same(set_w(20), WATTSET_FM10_NOTE) && set_w(150) == NULL && Pmr171EepromCal_PwrWBad(dial) == 0);
@@ -888,6 +894,23 @@ static void fm_paths(void)
         const uint16_t one = Pmr171EepromCal_StepWatts(dial, PWRTAB_K_FM, 1);
         Pmr171EepromCal_LinkDw(dial, &drive, &top);
         CHECK(one != 0u && one < 20u && drive == one && Pmr171EepromCal_PwrShow(dial, &dw, &asked) == WATTSET_SHOW_ABOUT && dw == one);
+        /* a band whose most is under 15 W by the table (the user's own points, 12 W): the BK4819's is never told under 15 */
+        static const uint16_t uw[PWRTAB_POINTS] = { 10, 30, 60, 90, 120 };
+        const int r = pwrtab_row(pwrtab_model(EEPROMCAL_MODEL_PMR171, 2), Pmr171EepromCal_TxBandIndex(dial, NULL));
+        CHECK(r >= 0);
+        memcpy(keep, pmr171_pwrtab[r], sizeof keep);
+        for (unsigned i = 0; i < PWRTAB_POINTS; i++) pmr171_pwrtab[r][i] = pwrtab_pack((uint8_t)(5u + 5u * i), uw[i]);
+        for (by_if = 0; by_if < 2; by_if++)
+        {
+            uint8_t most;
+            CHECK(set_w(200) == NULL);
+            Pmr171EepromCal_LinkDw(dial, &drive, &top);
+            CHECK(by_if ? top < 150u : top == 150u);
+            dw = Pmr171EepromCal_KeyedDw(dial, &most);
+            CHECK(most == 1u && (by_if ? dw < 150u : dw == 150u));
+            CHECK(same(Pmr171EepromCal_ChanText(dial, PWRTAB_K_FM, !by_if, wattset_chan_byte(200), 0, t, sizeof t), by_if ? "12W MAX" : "about 15W MAX"));
+        }
+        memcpy(pmr171_pwrtab[r], keep, sizeof keep);
     }
     by_if = 0; pmr171_txcal.range = 0; ts.dmod_mode = DEMOD_CW;
 }
@@ -1090,6 +1113,9 @@ static void measured_bands(void)
                 CHECK(Pmr171EepromCal_PwrShow(dial, &dw, &asked) == (in ? WATTSET_SHOW_SET : WATTSET_SHOW_SET_NEAR) && asked == 50u);
                 cap_now = 0;
                 CHECK(RadioManagement_SetPowerStep(10) && Pmr171EepromCal_PwrText(t, sizeof t) != NULL && t[0] == '~');   /* a step says about already */
+                /* the VFO in steps: a channel's own watts read the same as with watts set */
+                CHECK(Pmr171EepromCal_WattsRead(dial) == in);
+                CHECK(same(Pmr171EepromCal_ChanText(dial, PWRTAB_K_SSB, Pmr171TxCarrier_FmByChip(dial), byte, 0, c, sizeof c), in ? "5W" : "about 5W"));
             }
     /* the drive: a just-outside dial on the band's own row drives as just inside it, the words apart */
     pmr171_txcal.range = 1;
