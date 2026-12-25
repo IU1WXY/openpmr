@@ -521,7 +521,7 @@ static const struct { const pin_t *p; size_t n; } pins[TXP_REGION_COUNT] = {
 };
 
 /* The regions whose plan leaves AM out of 60 m */
-static bool no_am_60(uint8_t r) { return r == TXP_REGION_CANADA || r == TXP_REGION_US; }
+static bool no_am_60(uint8_t r) { return r != TXP_REGION_NONE; }
 
 static txp_settings_t range_set(uint8_t range, uint8_t region)
 {
