@@ -168,8 +168,8 @@ static uint16_t pmr171_pwr_last_set;     /* fix-66-8: the figure that band ran o
 static pwrtab_kind_t tx_kind(void)
 {
     const int fm = ts.dmod_mode == DEMOD_FM;
-    return ts.dmod_mode == DEMOD_AM ? PWRTAB_K_AM
-         : RadioManagement_Tuning() ? (fm ? PWRTAB_K_FM_TUNE : PWRTAB_K_TUNE)
+    return RadioManagement_Tuning() ? (fm ? PWRTAB_K_FM_TUNE : PWRTAB_K_TUNE)   /* in AM too: a plain carrier */
+         : ts.dmod_mode == DEMOD_AM ? PWRTAB_K_AM
          : (ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_USB) ? PWRTAB_K_SSB
          : ts.dmod_mode == DEMOD_CW ? PWRTAB_K_CW
          : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI : fm ? PWRTAB_K_FM : PWRTAB_K_STEADY;

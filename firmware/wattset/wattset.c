@@ -184,7 +184,7 @@ int wattset_tx_factor(const wattset_in_t *in, float *f, pwrtab_drive_t *d)
     d->top_step = (uint8_t)ceilf(top.pos);
     d->top_dw = (uint16_t)(top.watts * 10.0f + 0.5f);
     d->peak_dw = w.watts * 10.0f;
-    d->carrier_dw = in->kind == PWRTAB_K_SSB ? 0.0f : pwrtab_table_dw(in->kind, d->peak_dw);
+    d->carrier_dw = pwrtab_carrier_dw(in->kind, d->peak_dw);
     d->hold_dw = pwrtab_hold_dw(pwrtab_model(in->model, in->variant), PWRTAB_CURRENT_READ);
     d->held = in->set_dw > most;
     d->hold_step = wattstab_drive(key_of(in, in->slot), in->kind, in->volts, (float)most / 10.0f).pos;

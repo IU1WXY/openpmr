@@ -1918,11 +1918,12 @@ run-ambench: $(AMB_T)
 	$(if $(AMB_T),timeout 120 ./build/test_ambench ../tools/watts/readings.txt,@echo "ambench: skipped, no $(TXPK_TX)")
 build/test_ambench: build/test_txpeak test/test_ambench.c $(AMB_FL) $(AMB_GD)/pmr171_amlin_glue.c $(AMLN) amlin/amlin.h ../tools/watts/readings.txt | build
 	grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iir_2k7_tx_bpf.c > build/amb_iir.c
-	(echo '#define IQ_TX_NUM_TAPS_MAX 201'; grep -E '^#define FIR_TX_HILBERT_STATE_SIZE|^static float +__MCHF_SPECIALMEM +Fir_Tx_Hilbert_State_' $(TXPK_D)/audio/audio_filter.c; awk -f test/glue_cut.awk -v re='^void AudioFilter_ClearTxHilbertFIR[(]' $(TXPK_D)/audio/audio_filter.c) > build/amb_state.c
+	(echo '#define IQ_TX_NUM_TAPS_MAX 201'; grep -E '^#define FIR_TX_HILBERT_STATE_SIZE|^static float +__MCHF_SPECIALMEM +Fir_Tx_Hilbert_State_' $(TXPK_D)/audio/audio_filter.c) > build/amb_state.c
 	awk -f test/glue_cut.awk -v re='^static (void TxProcessor_VoiceCompressor|bool TxProcessor_AM)[(]' $(TXPK_TX) > build/amb_code.c
 	awk -f test/glue_cut.awk -v re='^static (amlin_map_t|volatile uint8_t|amlin_t) ' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_glue.c
 	awk -f test/glue_cut.awk -v re='^void Pmr171AmLin_' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_mod.c
-	awk -f test/glue_cut.awk -v re='^void TxProcessor_PrepareRun[(]' $(TXPK_TX) >> build/amb_mod.c
+	awk -f test/glue_cut.awk -v re='^(void TxProcessor_PrepareRun|static void TxProcessor_SoundClear)[(].*[^;]$$' $(TXPK_TX) >> build/amb_mod.c
+	test $$(grep -rhE 'tx_power_factor[[:space:]]*=[^=]' --include=*.c $(TXPK_D) | wc -l) = 4   # each write of the factor has AM's map made after it (radio_management.c)
 	for f in $(AMB_CUT); do test $$(wc -l < build/amb_$$f.c) -gt 1 || { echo "ambench: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -Iamlin -Iwattstab $(foreach f,levels taps uhsdrlevel comp,-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') $(foreach f,$(AMB_CUT),-DAMB_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/amb_$(f).c)"') test/test_ambench.c $(AMLN) -o $@ -lm
 
@@ -2083,13 +2084,13 @@ test: run-voicelim
 .PHONY: run-voicelim
 run-voicelim: $(VLIM_T)
 	$(if $(VLIM_T),timeout 300 ./build/test_voicelim,@echo "voicelim: skipped, no $(DSND_TX)")
-build/test_voicelim: test/test_voicelim.c build/test_digsend $(DSND_D)/audio/filters/fir_rx_interpolate_16.c $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) $(AFX) $(DSND_P)/pmr171_afx.c | build
+build/test_voicelim: test/test_voicelim.c build/test_digsend $(DSND_D)/audio/filters/fir_rx_interpolate_16.c $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) $(AFX) $(AMLN) $(DSND_P)/pmr171_afx.c | build
 	awk '/^struct eq_bank/ { p = 1 } /UHSDR.s level, 0/ { exit } p { print }' $(DSND_P)/pmr171_afx.c > build/vlim_afx.c && grep -q Pmr171Afx_TxRest build/vlim_afx.c
 	(grep -h '^#define.*FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS' $(DSND_D)/audio/filters/*.h; echo 'static const float32_t fdv_taps[] = {'; awk '/Fir_TxFreeDV_Interpolate =/ { p = 1 } p && /^[ \t]*-?[0-9.]+,?[ \t]*\r?$$/ { print } p && /^};/ { exit }' $(DSND_D)/audio/filters/fir_rx_interpolate_16.c; echo '};') > build/vlim_fdv.c
 	echo 'typedef char fdv_taps_all[sizeof fdv_taps / sizeof *fdv_taps == FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS ? 1 : -1];' >> build/vlim_fdv.c
 	$(CC) -std=gnu11 -O2 -w -D_GNU_SOURCE $(F7D_DEF) -r -nostdlib -I$(F7D)/pmr171 -I$(F7D)/freedv $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) -o build/vlim_fdv.o   # the codec has an FFT of the FT8 library's names
 	objcopy -w --keep-global-symbol='freedv_*' --keep-global-symbol='Pmr171FdvCb_*' build/vlim_fdv.o
-	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DUSE_FREEDV -DDSND_AFX='"$(abspath build/vlim_afx.c)"' -DDSND_FDV='"$(abspath build/vlim_fdv.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') test/test_voicelim.c $(filter %.c %.o,$(DSND_LIB)) $(AFX) build/vlim_fdv.o -o $@ -lm
+	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DUSE_FREEDV -DDSND_AFX='"$(abspath build/vlim_afx.c)"' -DDSND_FDV='"$(abspath build/vlim_fdv.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') -Iamlin -Iwattstab test/test_voicelim.c $(filter %.c %.o,$(DSND_LIB)) $(AFX) $(AMLN) build/vlim_fdv.o -o $@ -lm
 
 # rsmp: the resampler between the decoders' tap and Olivia (olivia-glue); its own lines
 test: run-rsmp

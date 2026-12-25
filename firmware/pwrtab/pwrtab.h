@@ -148,8 +148,8 @@ uint16_t pwrtab_floor_dw(uint8_t model, uint8_t variant, uint8_t slot, const uin
 int pwrtab_factor_at(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t slot, uint8_t range,
                      float s, float *f);
 
-/* The figure the table is read at for kind: steady and SSB the set figure, AM a quarter. */
-float pwrtab_table_dw(pwrtab_kind_t kind, float set_dw);
+/* The carrier under a peak: AM's a quarter of it, SSB's none, else the peak itself. */
+float pwrtab_carrier_dw(pwrtab_kind_t kind, float peak_dw);
 
 /* The drive for set_dw (0.1 W, peak on SSB and AM) on slot, from its stored points pts and the
  * drive factors in t at range (eepromcal_hfp_factor's). user_step: the step a not-measured slot

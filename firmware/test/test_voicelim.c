@@ -156,7 +156,8 @@ static void quality(void)
     over(CEIL, 12, Y);
     const struct like w = look_at(Y, X);
     show("AM, low voice", 12, "held", &w);
-    CHECK(w.top <= CEIL * 1.00001 && w.top > 0.8, "AM peaks at %.3f", w.top);
+    CHECK(w.top <= 1.00001 && w.top > 0.8, "AM peaks at %.3f", w.top);
+    CHECK(memcmp(X, Y, sizeof X) == 0, "AM's envelope ends at the drive itself: the ceiling of %.3f never touches it", (double)CEIL);
     over(0.7f, 12, Y);
     CHECK(look_at(Y, X).top <= 0.7 * 1.00001, "AM peaks at %.3f with the ceiling at 0.7", look_at(Y, X).top);
     ts.dmod_mode = DEMOD_USB;

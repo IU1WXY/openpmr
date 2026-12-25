@@ -18,8 +18,6 @@
 #include "aprs.h"
 #include "ax25.h"
 /* am-bench: what else a key-up resets: the filters' sound, the EQ's and AM's; here only the voice filter's matters */
-static void AudioFilter_ClearTxHilbertFIR(void) {}
-static void Pmr171Afx_TxClear(void) {}
 static void Pmr171AmLin_Start(void) {}
 #ifndef M_PI
 #define M_PI 3.14159265358979323846

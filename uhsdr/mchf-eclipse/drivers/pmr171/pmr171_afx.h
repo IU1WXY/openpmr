@@ -24,7 +24,6 @@ void Pmr171Afx_SetTx(void);
 /* In the audio interrupt, at 48 kHz, in place; ch the audio channel. */
 void Pmr171Afx_RxEq(float32_t *buf, unsigned ch, unsigned n);
 void Pmr171Afx_TxEq(float32_t *buf, unsigned n);
-void Pmr171Afx_TxClear(void);                       /* the TX EQ from rest: each key-up's (TxProcessor_PrepareRun) */
 
 /* The TX compressor (afx_comp, full scale 32768): its level from row 655 on a
  * change, from the main loop; its block in the interrupt, after the TX EQ

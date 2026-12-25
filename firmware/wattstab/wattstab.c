@@ -66,9 +66,10 @@ int wattstab_measured(uint8_t model, uint8_t variant, uint8_t range, uint32_t hz
     return k >= 0 && row_read(model, variant, range, (unsigned)k);
 }
 
-/* Each kind's level at one drive against CW's (docs/reports/tx-power-b.md): SSB's and AM's at their peaks. */
+/* Each kind's level at one drive against CW's (docs/reports/tx-power-b.md): SSB's and AM's at their peaks, AM's the
+ * drive itself since firmware/amlin makes its envelope. */
 static const float level[PWRTAB_KINDS] = {
-    [PWRTAB_K_STEADY] = 0.875f, [PWRTAB_K_SSB] = 1.037f, [PWRTAB_K_AM] = 0.976f, [PWRTAB_K_CW] = 1.0f,
+    [PWRTAB_K_STEADY] = 0.875f, [PWRTAB_K_SSB] = 1.037f, [PWRTAB_K_AM] = 1.0f, [PWRTAB_K_CW] = 1.0f,
     [PWRTAB_K_DIGI] = 1.037f, [PWRTAB_K_TUNE] = 1.037f, [PWRTAB_K_FM] = 0.875f, [PWRTAB_K_FM_TUNE] = 1.037f,
 };
 
@@ -150,7 +151,7 @@ wattstab_drive_t wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float vo
     }
     float w = logf(watts), end = c.p[0][c.n[0] - 1u], held = logf(WATTSTAB_POS_MAX * level[kind]);
     if (held < end)
-        end = held;             /* FM and AM at position 25 are under CW's */
+        end = held;             /* FM at position 25 is under CW's */
     float top = curve_at(&c, end);
     d.st = w > top ? WATTSTAB_MAX : WATTSTAB_OK;
     d.watts = w > top ? expf(top) : watts;

@@ -123,10 +123,10 @@ static void test_interpolation(void)
     CHECK(pwrtab_drive(P6, 2, &t, 3, 0, pts, PWRTAB_K_STEADY, 10, 0, &d) == PWRTAB_OK && near(d.step, 1.0f));
     /* Q3: SSB at the peak, no carrier; AM's carrier a quarter */
     square_law(pts);
-    CHECK(pwrtab_table_dw(PWRTAB_K_AM, 200.0f) == 50.0f && pwrtab_table_dw(PWRTAB_K_SSB, 200.0f) == 200.0f);
+    CHECK(pwrtab_carrier_dw(PWRTAB_K_AM, 200.0f) == 50.0f && pwrtab_carrier_dw(PWRTAB_K_SSB, 200.0f) == 0.0f && pwrtab_carrier_dw(PWRTAB_K_FM, 200.0f) == 200.0f);
     CHECK(pwrtab_drive(P6, 2, &t, 3, 0, pts, PWRTAB_K_SSB, 200, 0, &d) == PWRTAB_OK && near(d.step, sqrtf(250.0f))
           && near(d.peak_dw, 200.0f) && d.carrier_dw == 0.0f);
-    CHECK(pwrtab_drive(P6, 2, &t, 3, 0, pts, PWRTAB_K_AM, 200, 0, &d) == PWRTAB_OK && near(d.step, sqrtf(62.5f))
+    CHECK(pwrtab_drive(P6, 2, &t, 3, 0, pts, PWRTAB_K_AM, 200, 0, &d) == PWRTAB_OK && near(d.step, sqrtf(250.0f))
           && near(d.peak_dw, 200.0f) && near(d.carrier_dw, 50.0f));
     /* no factor (TX values not known): refused */
     t.row_ok = 0u;
@@ -158,7 +158,7 @@ static void test_top(void)
               && d.top_step == 15u && d.top_dw == 180u && near(d.peak_dw, 180.0f));
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 180, 0, &d) == PWRTAB_OK && near(d.step, 15.0f));
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_AM, 250, 0, &d) == PWRTAB_MAX && near(d.peak_dw, 180.0f)
-              && near(d.carrier_dw, 45.0f) && near(d.step, 7.5f));
+              && near(d.carrier_dw, 45.0f) && near(d.step, 15.0f));
     }
     /* one step under 7.2 % alone doesn't end it */
     const uint8_t s2[] = { 5, 10, 15, 20, 25 };
@@ -430,10 +430,11 @@ static void test_watts(void)
     CHECK(pwrtab_tx_factor(P6, 2, &none, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 25, &f, NULL) == 0);
     CHECK(pwrtab_tx_factor(P6, 2, &none, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 0, 25, &f, NULL) == 0);
 
-    /* Q3: SSB reads the table at the set peak, AM at a quarter (the carrier) */
+    /* Q3: SSB and AM read the table at the set peak, each at its own level at one factor: the same drive (batch-12) */
     pwrtab_drive_t ds, da;
     CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_SSB, 320, 25, &fa, &ds) == 1 && near(ds.step, 20.0f));
-    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_AM, 320, 25, &fb, &da) == 1 && near(da.step, 10.0f) && fb < fa);
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_AM, 320, 25, &fb, &da) == 1 && near(da.step, 20.0f)
+          && fabsf(fb * 1.0f - fa * 1.037f) < 1e-4f && da.carrier_dw == 80.0f);
 
     /* the 28 MHz FM loop's target: the set watts, the slot's top past it, never above the stock's 20 W */
     CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 125, 25, &f, &o) == 1);
@@ -800,7 +801,7 @@ static void test_hold(void)
 }
 
 /* am-level: AM on every slot, power ranges 0 and 1, each of steps 1 to 30 and a cap at each of 0, 1, 6, 14 and 25. In steps its
- * factor is SSB's own; in watts (measured points) no more than the step cap's, and its peak (0.976 of the factor) never over
+ * factor is SSB's own; in watts (measured points) no more than the step cap's, and its peak (the factor itself) never over
  * SSB's (1.037) at the same figure and cap, but at the lowest step, where both are 1 W or less */
 static void test_am_limits(void)
 {
@@ -830,7 +831,7 @@ static void test_am_limits(void)
                         pwrtab_drive_t d;
                         CHECK(pwrtab_tx_factor_held(P6, 2, &t, range, tb, slot, EEPROMCAL_NO_BAND, PWRTAB_K_AM, (uint16_t)dw, s, caps[c], PWRTAB_CURRENT_READ, &a, &d) == 1);
                         CHECK(pwrtab_tx_factor_held(P6, 2, &t, range, tb, slot, EEPROMCAL_NO_BAND, PWRTAB_K_SSB, (uint16_t)dw, s, caps[c], PWRTAB_CURRENT_READ, &u, NULL) == 1);
-                        CHECK(d.step <= 1.0f || a * 0.976f <= u * 1.037f);
+                        CHECK(d.step <= 1.0f || a <= u * 1.037f);
                         if (caps[c]) CHECK(a <= k);
                     }
                 }
@@ -839,7 +840,7 @@ static void test_am_limits(void)
     CHECK(n >= 2u * 10u * 5u * 30u && w >= 2u * 10u * 5u * 20u);
 }
 
-/* pwr-hold-20: AM in watts: the carrier a quarter of the set peak. am-level: in steps AM runs on the step set */
+/* pwr-hold-20: AM in watts: the figure is the peak, the carrier a quarter of it (batch-12). am-level: in steps AM runs on the step set */
 static void test_am_watts(void)
 {
     eepromcal_hfp_t t;
@@ -852,19 +853,19 @@ static void test_am_watts(void)
     while (pwrtab_row(m, slot) < 0)
         slot++;
     const uint16_t (*tb)[PWRTAB_POINTS] = (const uint16_t (*)[PWRTAB_POINTS])tab;
-    pwrtab_drive_t p5, d;
+    pwrtab_drive_t p20, d;
     float f = 0, f2 = 0, f1 = 0;
-    CHECK(pwrtab_drive(P6, 2, &t, slot, 0, tab[pwrtab_row(m, slot)], PWRTAB_K_STEADY, 50, 25, &p5) == PWRTAB_OK);
+    CHECK(pwrtab_drive(P6, 2, &t, slot, 0, tab[pwrtab_row(m, slot)], PWRTAB_K_STEADY, 200, 25, &p20) == PWRTAB_OK);
     CHECK(eepromcal_hfp_factor(P6, 2, &t, slot, 0, eepromcal_hfp_step(2, 0), &f2));
     CHECK(eepromcal_hfp_factor(P6, 2, &t, slot, 0, eepromcal_hfp_step(1, 0), &f1));
-    /* watts, 20 W set: the table's 5 W carrier drive, peak 20 W; more than step 2 gave */
+    /* watts, 20 W set: the table's 20 W, read in FM at 0.875 of the factor where AM peaks at 1; more than step 2 gave */
     CHECK(pwrtab_tx_factor_held(P6, 2, &t, 0, tb, slot, EEPROMCAL_NO_BAND, PWRTAB_K_AM, 200, 2,
                                 0, PWRTAB_CURRENT_READ, &f, &d) == 1);
-    CHECK(near(f, p5.factor) && near(d.step, p5.step) && near(d.carrier_dw, 50.0f) && near(d.peak_dw, 200.0f)
+    CHECK(near(f, p20.factor * 0.875f) && near(d.step, p20.step) && near(d.carrier_dw, 50.0f) && near(d.peak_dw, 200.0f)
           && !d.capped && f > f2);
-    /* over the hold (a stored 32 W): the same 5 W carrier */
+    /* over the hold (a stored 32 W): the same 20 W peak */
     CHECK(pwrtab_tx_factor_held(P6, 2, &t, 0, tb, slot, EEPROMCAL_NO_BAND, PWRTAB_K_AM, 320, 2,
-                                0, PWRTAB_CURRENT_READ, &f, &d) == 1 && near(f, p5.factor) && d.held);
+                                0, PWRTAB_CURRENT_READ, &f, &d) == 1 && near(f, p20.factor * 0.875f) && d.held);
     /* a lower level asked for still wins: the temperature step-down or a tune at step 1 */
     CHECK(pwrtab_tx_factor_held(P6, 2, &t, 0, tb, slot, EEPROMCAL_NO_BAND, PWRTAB_K_AM, 200, 2, 1,
                                 PWRTAB_CURRENT_READ, &f, &d) == 1 && near(f, f1) && d.capped);
@@ -1176,7 +1177,7 @@ static void test_floor_dw(void)
     CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_STEADY, 14) == 157u);   /* 0.8 x 14 x 14 = 156.8 */
     CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_FM, 10) == 80u);        /* on a point */
     CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_SSB, 4) == 13u);        /* under the lowest point: 12.8 */
-    CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_AM, 10) == 320u);       /* AM: the peak, 4 x the carrier */
+    CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_AM, 10) == 80u);        /* AM: its peak, on the point */
     CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_STEADY, 1) == 10u);     /* never under the setting's 1 W */
     CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_STEADY, 0) == 0u && pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_STEADY, 26) == 0u);
     CHECK(pwrtab_floor_dw(M, 2, 3, none, PWRTAB_K_STEADY, 14) == 0u && pwrtab_floor_dw(0, 2, 3, pts, PWRTAB_K_STEADY, 14) == 0u);

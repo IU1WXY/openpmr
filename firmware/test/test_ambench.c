@@ -48,7 +48,10 @@ static uint8_t pmr171_tx_comp;
 #define PMR171_EQ_PEAKS 3
 static int pmr171_eq_tx[PMR171_EQ_PEAKS];
 static int eq_clears;
-static void Pmr171Afx_TxClear(void) { eq_clears++; }
+static void Pmr171Afx_TxRest(void) { eq_clears++; }
+static void UsbdAudio_TxRest(void) {}
+static void TxProcessor_LimiterClear(void) {}
+static float32_t fm_hpf_prev_a, fm_hpf_prev_b;
 static void FreqShift(float32_t *i, float32_t *q, int n, int hz) { (void)i; (void)q; (void)n; (void)hz; }   /* only turns I and Q */
 #define pow10f(x) powf(10.0f, (x))
 static void arm_scale_f32(const float32_t *a, float32_t k, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = a[i] * k; }
@@ -108,7 +111,7 @@ static struct { uint8_t model, a; } pmr171_board = { EEPROMCAL_MODEL_PMR171, 2u 
 static struct { uint8_t ok, range; } pmr171_txcal = { 1u, 1u };
 static uint8_t band_now = 5;
 static float volts_now = 12.0f, factor25 = 0.303f;
-static uint32_t Pmr171Meters_Supply10mv(void) { return (uint32_t)(volts_now * 100.0f + 0.5f); }
+static float Pmr171Meters_RxVolts(void) { static float v; if (ts.txrx_mode == TRX_MODE_RX) v = volts_now; return v; }   /* rxvolts.h */
 static uint32_t RadioManagement_GetTXDialFrequency(void) { return 14200000u; }
 static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *f) { (void)hz; *f = factor25 * (float)step / 25.0f; return factor25 > 0 ? 1 : -1; }
 static uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *o) { (void)hz; (void)o; return band_now; }
@@ -383,6 +386,43 @@ static void test_glue(void)
         }
 }
 
+/* batch-12: AM asked for in watts, as wattset asks the table: the figure is the peak, the carrier about a quarter */
+static void test_watts(void)
+{
+    static const double ask[] = { 1, 5, 10, 20 };
+    for (int v = 0; v < 2; v++)
+        for (int b = 0; b < 10; b++)
+            for (int i = 0; i < 4; i++) {
+                const struct pa *p = &pas[v ? 1 : b == 2 ? 3 : 0][b];
+                if (!p->n) continue;
+                const float volts = v ? 13.8f : 12.0f;
+                const wattstab_drive_t w = wattstab_drive((wattstab_key_t){ EEPROMCAL_MODEL_PMR171, 2u, 1u, (uint8_t)b }, PWRTAB_K_AM, volts, (float)ask[i]);
+                set_drive(b, volts, w.pos);
+                over(NULL, 4800, 0);
+                const double c = pa_watts(p, w.pos * env[4700]);
+                over(tone, 19200, .7079);
+                const struct meas m = measure(env + 14400, p, w.pos, 1);
+                if (verbose || b == 5)
+                    printf("ambench: %d m, %.1f V, %.0f W asked: peak %.2f W, carrier %.2f W, a full tone %.0f %%%s\n", metres[b], (double)volts, ask[i],
+                           m.pep, c, 100 * m.mod, w.st == WATTSTAB_MAX ? " (the band's most)" : "");
+                /* 13.8 V was read from step 13 up: under it the readings are 12.0 V's, so 1 W comes out lower */
+                CHECK(m.pep <= w.watts * 1.06 && m.pep >= w.watts * (v ? .8 : .87), "%d m %.1f V %.0f W: peak %.2f W of %.2f", metres[b], (double)volts, ask[i], m.pep, (double)w.watts);
+                CHECK(fabs(db(c, w.watts / 4)) <= 1, "%d m %.1f V %.0f W: carrier %.2f W of a peak of %.2f", metres[b], (double)volts, ask[i], c, (double)w.watts);
+            }
+    /* the drive changed while keyed: until the new map is made (time not measured) and out of the limiter, 2 ms more, the old one
+     * goes with the new factor: its peak is still the new drive's, no more */
+    set_drive(5, 12.0, 25);
+    for (int i = 0; i < 4; i++) {
+        const float pos = wattstab_drive((wattstab_key_t){ EEPROMCAL_MODEL_PMR171, 2u, 1u, 5u }, PWRTAB_K_AM, 12.0f, (float)ask[i]).pos;
+        double top = 0;
+        over(tone, 19200, 1);                              /* the map is step 25's still */
+        for (int k = 0; k < 19200; k++) top = fmax(top, env[k]);
+        const struct meas m = measure(env + 14400, &pas[0][5], pos, 1);
+        printf("ambench: 20 m, step 25's map at %.0f W's drive: peak %.2f W, carrier %.2f W\n", ask[i], m.pep, m.c);
+        CHECK(top <= 1.00001 && m.pep <= pa_watts(&pas[0][5], pos) * 1.0001, "an old map: %.4f of the drive", top);
+    }
+}
+
 int main(int argc, char **argv)
 {
     static const int st[] = { 10, 13, 16, 20, 25 };
@@ -418,6 +458,7 @@ int main(int argc, char **argv)
         say("no table, steps 10 and 20");
         pmr171_board.a = 2u;
     }
+    test_watts();
     test_keyup();
     test_limit();
     test_glue();

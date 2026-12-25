@@ -79,7 +79,8 @@ static void TxProcessor_LimiterClear(void);
 /**
  * @brief Nothing of the over before, nor of what was received, is left where sound waits on its way out: the USB
  * buffer, the voice and Hilbert filters, the EQ, our compressor's gain, FM's pre-emphasis and FreeDV's frames. A
- * release comes in mid-sound, and what stayed went out at the next key-up (docs/reports/voice-limiter.md)
+ * release comes in mid-sound, and what stayed went out at the next key-up (docs/reports/voice-limiter.md): the Hilbert
+ * filter alone sent about 2.5 ms of it, at full level, in every voice mode (@aramder, #421)
  */
 static void TxProcessor_SoundClear(void)
 {
@@ -115,14 +116,7 @@ void TxProcessor_PrepareRun()
     TxProcessor_LimiterClear();
     ads.alc_val = 1;    // here, not in the main loop (ui_driver.c): late there, it let spikes through on audio already running
 #ifdef PMR171_BOARD
-    // am-bench: every filter from rest. They kept the end of the last over, and the Hilbert filter alone sent about 2.5 ms
-    // of it at the next key-up, at full level, in every voice mode (@aramder, #421)
-    memset(iir_tx_state, 0, sizeof iir_tx_state);
-    AudioFilter_ClearTxHilbertFIR();
-#ifdef PMR171_CAT       // pmr171_afx.c is in the CAT list
-    Pmr171Afx_TxClear();
-#endif
-    Pmr171AmLin_Start();
+    Pmr171AmLin_Start();    // AM's own block and gain, and the carrier's rise
 #endif
 }
 

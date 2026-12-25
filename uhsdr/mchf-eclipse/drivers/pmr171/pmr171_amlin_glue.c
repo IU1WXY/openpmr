@@ -29,16 +29,12 @@ void Pmr171AmLin_Block(float *a, unsigned n)
 void Pmr171AmLin_Power(void)
 {
     static struct { wattstab_key_t key; float volts, pos; uint8_t made; } last;
-    static float idle_v;    /* the supply before the key-up, as the table has it: not the one the PA pulls down */
 
-    if (ts.txrx_mode == TRX_MODE_RX)
-    {
-        idle_v = (float)(Pmr171Meters_Supply10mv() / 10u) * 0.1f;   /* to 0.1 V: a map is not made again for less */
-    }
     if (ts.dmod_mode != DEMOD_AM)
     {
         return;
     }
+    const float idle_v = Pmr171Meters_RxVolts();    /* as read in receive: the same the watts set are worked out with */
     const uint32_t hz = RadioManagement_GetTXDialFrequency();
     const int known = rfp_board_known(&pmr171_board) && pmr171_txcal.ok;
     float f25 = 0;          /* the drive goes straight with the step, so the factor is a position (wattstab.h) */

@@ -67,7 +67,6 @@ static inline void eq_run(struct eq_bank *b, float32_t *buf, unsigned ch, unsign
 
 void Pmr171Afx_RxEq(float32_t *buf, unsigned ch, unsigned n) { eq_run(&rx_bank, buf, ch, n); }
 void Pmr171Afx_TxEq(float32_t *buf, unsigned n) { eq_run(&tx_bank, buf, 0, n); }
-void Pmr171Afx_TxClear(void) { memset(tx_bank.st, 0, sizeof tx_bank.st); }
 
 /* the compressor: two copies, the idle one gets the live one's running gain
  * and the new level, then one byte store makes it live */

@@ -1060,9 +1060,8 @@ static void four_rules(void)
     CHECK(wattset_chan_dw(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, wattset_chan_byte(10), 0, -1, &under)) == 7u);
 }
 
-int main(int argc, char **argv)
 void Pmr171AmLin_Power(void) { am_maps++; am_pf = (float)ts.tx_power_factor; }
-int main(void)
+int main(int argc, char **argv)
 {
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
     const int r = pwrtab_row(m, SLOT_40);
@@ -1085,8 +1084,9 @@ int main(void)
     CHECK(at(DEMOD_CW, 20, 14) == 157u);     /* 0.8 x 14 x 14 = 156.8, up */
     CHECK(at(DEMOD_FM, 20, 10) == 80u);
     CHECK(at(DEMOD_USB, 20, 4) == 13u && at(DEMOD_LSB, 20, 4) == 13u);
-    CHECK(at(DEMOD_AM, 20, 5) == 80u);       /* AM: the peak, 4 x the carrier's 2.0 W */
+    CHECK(at(DEMOD_AM, 20, 5) == 20u);       /* AM: its peak, as every mode */
     tuning = true;
+    ts.dmod_mode = DEMOD_AM; CHECK(tx_kind() == PWRTAB_K_TUNE);    /* a tune in AM is a plain carrier at TUNE's level */
     CHECK(at(DEMOD_FM, 20, 10) == 80u && at(DEMOD_USB, 20, 10) == 80u);
     tuning = false;
     CHECK(at(DEMOD_CW, 20, 0) == 0u);        /* no floor: Low power on, or a band not measured */
