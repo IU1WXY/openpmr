@@ -15,7 +15,7 @@ In CW, a filter path that doesn't pass the pitch with 50 Hz to spare is replaced
 
 `test_cwfilt` runs all 32 CW paths, read from `audio_filter.c`, at pitches of 400 to 2000 Hz through the lines of `pmr171_afx.c`: 2,595 checks, 0 failed. With the follow line put out of use, 439 of 2,117 fail. `test_afxbp`: 40 checks, 0 failed. ARM syntax over 747 files: one error, `js8_tables.c`, which only the full build makes. No firmware build, no panelsim run, and the mend has not run on the radio.
 
-For review: with the pitch at 750, six choices change (300 Hz at 500 to 600 or 900 to 950 Hz, 500 Hz at 550 or 950): each missed the pitch and now sits on it. The filter's name on the screen still gives its old middle.
+For review: with the pitch at 750, six choices change (300 Hz at 500, 550, 600, 900 or 950 Hz, and 1.8 kHz at 1.7 kHz): each missed the pitch or had under 50 Hz to spare, and is now centred on it. The filter's name on the screen still gives its old middle.
 
 ## On the radio
 
