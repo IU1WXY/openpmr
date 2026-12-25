@@ -565,11 +565,12 @@ impl Shared {
         }
     }
 
-    /// Whether the radio takes a program's percent as watts. A radio without the row refuses its item: no.
+    /// Whether the radio takes a program's percent as watts. A radio without the row refuses its item (3): no.
+    /// Any other refusal (7, busy) is an error: a percent sent as a step then could key more than its watts.
     fn percent_is_watts(&self) -> Result<bool, i32> {
         match self.link.call(Op::GetSetting { item: PCT_ITEM }) {
             Ok(a) => Ok(a.value == Some(1)),
-            Err(LinkErr::Radio { .. }) => Ok(false),
+            Err(LinkErr::Radio { code: 3 }) => Ok(false),
             Err(e) => Err(e.code()),
         }
     }
