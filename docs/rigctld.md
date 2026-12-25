@@ -12,6 +12,8 @@ It is off by default, and only in the desktop app (a browser page can't listen o
 
 Reads (frequency, mode, meters) work while the app only listens. Tuning, mode changes and PTT need the app to have control, and answer "rejected" without it.
 
+On the radio, set "TX audio from" (Settings › Transmit) to USB audio before you send from any of these programs. It starts on mic, and then the radio sends the microphone, in DIG-U and DIG-L too. <!-- TX -->
+
 ## WSJT-X and JS8Call
 
 Settings, Radio:
@@ -19,7 +21,7 @@ Settings, Radio:
 - Rig: `Hamlib NET rigctl`
 - Network Server: `127.0.0.1:4532`
 - PTT Method: `CAT`
-- Mode: `Data/Pkt` for DIG-U (or `USB`; the sideband is your choice)
+- Mode: `Data/Pkt` for DIG-U (or `USB`; the sideband is your choice). Up to test.15 use `USB`: in DIG-U and DIG-L those builds key the radio and send nothing. <!-- TX -->
 - Split Operation: `Fake It` or `None`. The link can't turn the radio's split on or off, so `Rig` works only when you've set split on the radio yourself.
 
 Then press "Test CAT".
