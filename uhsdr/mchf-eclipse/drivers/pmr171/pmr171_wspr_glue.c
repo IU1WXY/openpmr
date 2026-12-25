@@ -380,7 +380,12 @@ const char *Pmr171WsprTx_Next(void) { return start_next(-1); }
 const char *Pmr171WsprTx_LinkStart(int port, uint8_t every, _Bool next)
 {
     const char *w = every || !next ? start(port, every) : NULL;
-    return w || !next ? w : start_next(port);
+    if (!w && next) w = start_next(port);
+    if (w && RUN.run == WSPRT_IDLE) {        /* nothing on: the state the app gets says why */
+        RUN.stop = WSPRT_S_NOT;
+        snprintf(ended, sizeof ended, "%s", w);
+    }
+    return w;
 }
 void Pmr171WsprTx_Page(void) { page_ms = HAL_GetTick(); }
 
@@ -424,6 +429,7 @@ void Pmr171WsprTx_View(struct pmr171_wsprtx_view *v)
     v->every = RUN.every;
     v->next = RUN.next;
     v->run = RUN.run;
+    v->by_link = RUN.run != WSPRT_IDLE && by_port >= 0;
     v->hours = row_h[hrow];
     v->row_dw = row_dw[row];
     v->dw = mode_ok() ? Pmr171EepromCal_SendGives(tx_hz(), row_dw[row]) : 0u;

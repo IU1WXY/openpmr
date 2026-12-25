@@ -90,6 +90,87 @@ static void ws_ready(void)
 }
 static bool ws_says(const char *w, const char *want) { return w && strstr(w, want); }
 
+/* the link: the real wspr_state, wspr_ctl and wspr_poll, cut from pmr171_oproto_glue.c */
+static bool inited = true, ws_open = true;   /* ws_open: a session is there to push to */
+int Pmr171Oproto_PushAll(const struct oproto_msg *a) { if (ws_open) ws_sent(a, -1); return ws_open; }
+#include WSPRCUT
+/* WSPR_CTL from a port's client, over the wire and the link's own rule for who may (oproto_link_rx: ERROR 4) */
+static int ws_ctl(int port, uint8_t action, uint8_t every, uint8_t hours, uint16_t dw, uint16_t tone)
+{
+    struct oproto_msg m = { .type = OP_WSPR_CTL }, d;
+    uint8_t b[16];
+    m.u.wspr_ctl.action = action; m.u.wspr_ctl.every = every; m.u.wspr_ctl.hours = hours; m.u.wspr_ctl.dw = dw; m.u.wspr_ctl.tone = tone;
+    const int n = oproto_msg_encode(&m, b, sizeof b), e = oproto_msg_decode(OP_WSPR_CTL, b, (uint16_t)n, &d);
+    if (e) return e;
+    if (oproto_needs_control(&d) && !in_ctl[port]) return OPE_LISTEN_ONLY;
+    P = &ports[port];
+    err = 0;
+    wspr_ctl(&d, 7);
+    return err;
+}
+/* the state that went out last, checked for the station's call sign and grid */
+static struct oproto_msg ws_state(void)
+{
+    static struct oproto_msg d;
+    static char t[OPROTO_WSPR_TEXT_MAX + 1u];
+    CHECK(ws_n >= (int)OPROTO_WSPR_STATE_LEN && oproto_msg_decode(OP_WSPR_STATE, ws_b, (uint16_t)ws_n, &d) == OPE_OK, "a state went out");
+    for (int i = 0; i + 4 <= ws_n; i++) CHECK(memcmp(&ws_b[i], "K1AB", 4) && memcmp(&ws_b[i], "FN42", 4), "no call sign or grid in it");
+    memcpy(t, d.u.wspr_state.text, d.u.wspr_state.len);
+    t[d.u.wspr_state.len] = 0;
+    d.u.wspr_state.text = (const uint8_t *)t;
+    return d;
+}
+static void ws_poll_for(uint32_t ms) { for (uint32_t k = 0; k < ms; k += 100) { ws_pass(100); wspr_poll(); } }
+static void ws_link(void)
+{
+    struct oproto_msg s;
+    const char *w;
+    ws_ready();
+    CHECK(ws_ctl(1, 1, 10, 4, 5, 0) == OPE_LISTEN_ONLY && ws_ctl(1, 2, 0, 4, 5, 0) == OPE_LISTEN_ONLY && !Pmr171WsprTx_Sending(), "no control: no start");
+    in_ctl[1] = true;
+    int n0 = ws_msgs;
+    CHECK(ws_ctl(1, 1, 10, 4, 5, 1500) == 0 && ws_msgs == n0 + 1 && ws_seq == 7, "a start is answered with the state");
+    s = ws_state();
+    CHECK(s.u.wspr_state.run == WSPRT_WAIT && s.u.wspr_state.flags == OPROTO_WSPR_F_LINK && s.u.wspr_state.every == 10 && s.u.wspr_state.hours == 4 && s.u.wspr_state.dw == 5
+          && s.u.wspr_state.gives_dw == 5 && s.u.wspr_state.tone == 1500 && s.u.wspr_state.end_s == 4u * 3600u && s.u.wspr_state.next_s <= 2400u && !s.u.wspr_state.len,
+          "one slot in 10, 0.5 W, 4 h: run %u, flags %u, end %u, next %u", s.u.wspr_state.run, s.u.wspr_state.flags, (unsigned)s.u.wspr_state.end_s, s.u.wspr_state.next_s);
+    /* a stop from a client with no control, and what the push says */
+    CHECK(ws_ctl(0, 0, 0, 0, 0, 0) == 0 && ws_seq == 7, "anyone's stop");
+    ws_poll_for(600); s = ws_state();
+    CHECK(!Pmr171WsprTx_Sending() && ws_seq == -1 && s.u.wspr_state.run == 0 && s.u.wspr_state.stop == WSPRT_S_REMOTE && s.u.wspr_state.flags == 0
+          && s.u.wspr_state.next_s == OPROTO_WSPR_NO_TIME && s.u.wspr_state.end_s == 0xFFFFFFFFu && ws_says((const char *)s.u.wspr_state.text, "program stopped it"), "off, and why: '%s'", (const char *)s.u.wspr_state.text);
+    /* one beacon, sent: its watts and SWR */
+    CHECK(ws_ctl(1, 2, 0, 2, 10, 0) == 0 && (ws_state().u.wspr_state.flags & OPROTO_WSPR_F_NEXT), "one beacon");
+    const uint16_t had = ws_state().u.wspr_state.sent;
+    ws_poll_for(40000); s = ws_state();
+    CHECK(s.u.wspr_state.run == WSPRT_SENDING && s.u.wspr_state.next_s > 60 && s.u.wspr_state.next_s < 95 && s.u.wspr_state.air_hz >= 1410, "on the air, %u s left", s.u.wspr_state.next_s);
+    ws_poll_for(85000); s = ws_state();
+    CHECK(s.u.wspr_state.run == 0 && s.u.wspr_state.stop == WSPRT_S_DONE && s.u.wspr_state.last_dw == 10 && s.u.wspr_state.last_swr == 125 && s.u.wspr_state.sent == had + 1u && !s.u.wspr_state.len, "sent: %u x 0.1 W, SWR %u", s.u.wspr_state.last_dw, s.u.wspr_state.last_swr);
+    n0 = ws_msgs; ws_poll_for(30000); CHECK(ws_msgs == n0, "off and nothing new: no push");
+    ws_open = false; CHECK(ws_ctl(1, 1, 10, 2, 10, 0) == 0, "on"); n0 = ws_msgs; ws_poll_for(1000); CHECK(ws_msgs == n0, "no session"); ws_open = true;
+    ws_poll_for(600); CHECK(ws_msgs == n0 + 1, "the change goes to the session that comes"); ws_poll_for(20000); CHECK(ws_msgs >= n0 + 2 && ws_msgs <= n0 + 4, "the seconds: every 10 s, %d", ws_msgs - n0);
+    CHECK(ws_ctl(1, 0, 0, 0, 0, 0) == 0, "off"); ws_pass(20);
+    /* each refusal of the page's: ERROR 9, the words in the state before it, nothing keyed */
+    static const char *const say[] = { "TX lock", "Outside", "Needs USB" };
+    for (int i = 0; i < 4; i++) {
+        ws_ready(); in_ctl[1] = true;
+        if (i == 0) policy = TXP_REFUSED_TX_LOCK; else if (i == 1) df.tune_new = 14200000; else if (i == 2) ts.dmod_mode = DEMOD_FM; else crypt_on = 1;
+        const uint32_t r0 = requests;
+        for (uint8_t a = 1; a < 3; a++) {
+            n0 = ws_msgs;
+            CHECK(ws_ctl(1, a, 2, 2, 10, 0) == OPE_TX_REFUSED && ws_msgs == n0 + 1 && ws_seq == -1, "%d: refused", i);
+            s = ws_state();
+            CHECK(s.u.wspr_state.run == 0 && s.u.wspr_state.stop == WSPRT_S_NOT && ws_says((const char *)s.u.wspr_state.text, i == 0 ? txr_text(TXR_TX_LOCK) : i == 3 ? "Crypt" : say[i]), "%d: '%s'", i, (const char *)s.u.wspr_state.text);
+        }
+        ws_pass(130000);
+        CHECK(requests == r0 && !Pmr171WsprTx_Sending(), "%d: nothing keyed", i);
+        ts.dmod_mode = DEMOD_USB;
+    }
+    /* the page's own is the page's: no app's flag */
+    ws_ready(); CHECK(Pmr171WsprTx_Every(10) == NULL, "on"); wspr_push_here(); CHECK(!(ws_state().u.wspr_state.flags & OPROTO_WSPR_F_LINK), "the page's own");
+    Pmr171WsprTx_Every(0); ws_pass(20); (void)Pmr171WsprTx_Ended(&w);
+}
+
 static void test_wspr_send(void)
 {
     static uint8_t mem[256u * 1024u] __attribute__((aligned(32)));
@@ -209,7 +290,7 @@ static void test_wspr_send(void)
         static const char *const what[] = { "PTT", "a key", "the dial", "a trip", "CAT's TX", "another mode", "LSB", "the row", "the knob on the page", "a program's stop", "the app gone" };
         ws_ready();
         in_ctl[1] = i == 10;
-        if (i == 10) CHECK(Pmr171WsprTx_LinkStart(1, 2, true) == NULL, "on, by the app");
+        if (i == 10) CHECK(ws_ctl(1, 1, 2, 2, 10, 0) == 0 && ws_ctl(1, 2, 0, 2, 10, 0) == 0, "on, by the app's message");
         else CHECK(Pmr171WsprTx_Every(2) == NULL && Pmr171WsprTx_Next() == NULL, "on");
         ws_pass(st == 0 ? 500 : 2000);
         if (st) for (int k = 0; k < 2000 && !ts.ptt_req; k += 10) ws_pass(10);
@@ -241,7 +322,7 @@ static void test_wspr_send(void)
         case 5: pmr171_ft8_mode = 1; break;
         case 6: ts.dmod_mode = DEMOD_LSB; break;
         case 7: Pmr171WsprTx_Every(0); break;
-        case 9: Pmr171WsprTx_Stop(); break;
+        case 9: CHECK(ws_ctl(0, 0, 0, 0, 0, 0) == 0, "any client's stop"); break;
         case 10: in_ctl[1] = false; break;
         default: CHECK(Pmr171WsprTx_PanelKey(UK_TURN, 0, 1), "the turn is only the stop"); break;
         }
@@ -259,6 +340,7 @@ static void test_wspr_send(void)
         ws_pass(130000);   /* past the next even minute */
         CHECK(requests == r0 && !Pmr171WsprTx_Sending(), "%s: stays off", what[i]);
     }
+    ws_link();
     /* a stop asked for before a start isn't that start's; the page's own schedule outlives every link */
     ws_ready(); Pmr171WsprTx_Stop();
     CHECK(Pmr171WsprTx_Every(10) == NULL, "on"); in_ctl[0] = in_ctl[1] = true; ws_pass(100); in_ctl[0] = in_ctl[1] = false; ws_pass(100);
@@ -270,7 +352,7 @@ static void test_wspr_send(void)
     ws_pass(130000); CHECK(!Pmr171WsprTx_Sending() && Pmr171WsprTx_Ended(&w) && ws_says(w, "its 1 h are up"), "'%s'", w ? w : "");
     for (int k = 0; k < 2; k++) {
         ws_ready(); in_ctl[0] = true;
-        CHECK((k ? Pmr171WsprTx_LinkStart(0, 10, false) : Pmr171WsprTx_Every(10)) == NULL, "on");
+        CHECK(k ? ws_ctl(0, 1, 10, 1, 10, 0) == 0 : Pmr171WsprTx_Every(10) == NULL, "on");
         ws_page = false; ws_pass(k ? 100000u : 11000u); ws_page = true;
         CHECK(Pmr171WsprTx_Sending() == (k == 1), "the page left, %d", k);
         if (!k) CHECK(Pmr171WsprTx_Ended(&w) && ws_says(w, "page was left"), "'%s'", w ? w : "");

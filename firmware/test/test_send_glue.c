@@ -115,7 +115,11 @@ volatile uint8_t pmr171_txr_last, pmr171_txpr_trip_last;
 /* the link's JS8_SEND, as pmr171_oproto_glue.c handles it */
 static struct { bool ft8_on; } ports[2], *P = ports;
 static void send_error(uint8_t e, uint8_t type, uint8_t seq) { (void)type; (void)seq; err = e; }
-__attribute__((unused)) static void reply_send(const struct oproto_msg *a, uint8_t seq) { (void)seq; replied++; if (a->type == OP_JS8_TX) reply_flags = a->u.js8_tx.flags; }
+/* WSPR_STATE as it went out: its bytes, how it went (a push -1), and how many */
+static uint8_t ws_b[160];
+static int ws_n, ws_seq, ws_msgs;
+static void ws_sent(const struct oproto_msg *a, int seq) { ws_n = oproto_msg_encode(a, ws_b, sizeof ws_b); ws_seq = seq; ws_msgs++; }
+__attribute__((unused)) static void reply_send(const struct oproto_msg *a, int seq) { if (a->type == OP_WSPR_STATE) { ws_sent(a, seq); return; } replied++; if (a->type == OP_JS8_TX) reply_flags = a->u.js8_tx.flags; }
 static void dispatch(const struct oproto_msg *m, uint8_t seq)
 {
     switch (m->type) {

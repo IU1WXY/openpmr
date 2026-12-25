@@ -180,9 +180,9 @@ static pwrtab_kind_t tx_kind(void)
 }
 
 /* wspr-send-2: a beacon's own power while one is on the air (SendStart): in watts, or at a step with dw 0 */
-static struct send_pwr { uint8_t on, step; uint16_t dw; } snd;
-static uint16_t form_dw(void) { return snd.on ? snd.dw : pmr171_pwr_w; }
-static uint8_t form_built(void) { return snd.on ? 1u : pmr171_pwr_built; }
+static struct send_pwr { uint8_t own, step; uint16_t dw; } snd;
+static uint16_t form_dw(void) { return snd.own ? snd.dw : pmr171_pwr_w; }
+static uint8_t form_built(void) { return snd.own ? 1u : pmr171_pwr_built; }
 
 /* watts-power: what wattset works a slot's drive out from: the power set, the supply read in receive, the watt protection.
  * A calibration not read is no power range (0xFF): the built-in table answers none */
@@ -254,7 +254,7 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     uint16_t set = m != NULL && m->store_first == EEPROM_PMR171_PWRTAB
                        ? pwrtab_watts_set(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a, pwrtab_watts_slot(bi, hz), form_dw()) : 0u;
     const pwrtab_kind_t kind = tx_kind();
-    if (snd.on && snd.step != 0u) step = snd.step;
+    if (snd.own && snd.step != 0u) step = snd.step;
     /* tuner-floor: a lower step asked for by a protection wins. sweep-power-3: a tune or a sweep on a step of its own is
      * raised as a key-up is, in steps too, and that step (never over a protection's) still holds the factor below */
     const bool own_step = RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT;
@@ -267,7 +267,7 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     {
         if (own_step) set = 0u;
     }
-    else if (set != 0u && !snd.on && (cap == 0u || own_step))   /* a beacon's power is never raised */
+    else if (set != 0u && !snd.own && (cap == 0u || own_step))   /* a beacon's power is never raised */
     {
         /* watts-screen: the tuner's own tune, on the band's tune step, keeps its power however little is set */
         const uint8_t tf = own_step ? Pmr171Tuner_TuneFloor(hz) : 0u;
@@ -397,14 +397,14 @@ static uint16_t send_form(uint32_t hz, uint16_t dw)
         const pwrtab_model_t *m = pwrtab_model(in.model, in.variant);
         if (!wattset_on_table(&in) && dw < m->set_min_dw)
             return 0u;                      /* the user's own table starts at 1 W */
-        snd.on = 1;
+        snd.own = 1;
         snd.dw = dw;
         gives = Pmr171EepromCal_KeyedDw(hz, &most);
     }
     else if (Pmr171EepromCal_HfFactor(hz, 1u, NULL) > 0)     /* V/UHF: the step does nothing there */
     {
         gives = Pmr171Tuner_ReadStep(hz, &step);
-        snd.on = 1;
+        snd.own = 1;
         snd.step = step;
     }
     if (gives == 0u || gives > dw)

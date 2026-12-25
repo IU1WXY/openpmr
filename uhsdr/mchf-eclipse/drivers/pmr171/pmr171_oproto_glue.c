@@ -1128,6 +1128,84 @@ static void scan_poll(void)
     if (Pmr171Oproto_PushAll(&a) != 0) { memcpy(was, is, sizeof was); was_mem = mem; was_hz = hz; sent_ms = now; }
 }
 
+#ifndef PMR171_RX_ONLY
+/* WSPR_STATE (second word, bit 6): the beacon as its page shows it, without the station's call sign and grid */
+static void wspr_state(struct oproto_msg *a)
+{
+    struct pmr171_wsprtx_view v;
+    Pmr171WsprTx_View(&v);
+    const char *t = v.no ? v.no : v.ended;
+    const int32_t s = v.run == 3u ? v.left_s : v.until_s;     /* WSPRT_SENDING */
+    memset(a, 0, sizeof *a);
+    a->type = OP_WSPR_STATE;
+    a->u.wspr_state.run = v.run;
+    a->u.wspr_state.flags = (uint8_t)((v.next ? OPROTO_WSPR_F_NEXT : 0u) | (v.by_link ? OPROTO_WSPR_F_LINK : 0u) | (v.no ? OPROTO_WSPR_F_NOT : 0u));
+    a->u.wspr_state.every = v.every;
+    a->u.wspr_state.hours = v.hours;
+    a->u.wspr_state.stop = v.stop;
+    a->u.wspr_state.dw = v.row_dw;
+    a->u.wspr_state.gives_dw = v.dw;
+    a->u.wspr_state.last_dw = v.last_dw;
+    a->u.wspr_state.last_swr = v.last_swr;
+    a->u.wspr_state.tone = v.tone;
+    a->u.wspr_state.air_hz = v.air_hz;
+    a->u.wspr_state.sent = v.sent;
+    a->u.wspr_state.next_s = s < 0 ? OPROTO_WSPR_NO_TIME : (uint16_t)s;
+    a->u.wspr_state.end_s = (uint32_t)v.end_s;                /* -1: none */
+    a->u.wspr_state.text = (const uint8_t *)t;
+    const size_t len = strlen(t);
+    a->u.wspr_state.len = (uint16_t)(len < OPROTO_WSPR_TEXT_MAX ? len : OPROTO_WSPR_TEXT_MAX);
+}
+static void wspr_push_here(void)
+{
+    struct oproto_msg a;
+    wspr_state(&a);
+    (void)reply_send(&a, -1);
+}
+/* a start for this link's client, in control by now (oproto_needs_control): its leaving ends it (Pmr171WsprTx_Tick) */
+static void wspr_ctl(const struct oproto_msg *m, uint8_t seq)
+{
+    const uint8_t act = m->u.wspr_ctl.action;
+    if (act == OPROTO_WSPR_STOP) Pmr171WsprTx_Stop();         /* off in the next pass: the push says so */
+    else if (Pmr171WsprTx_Rows(m->u.wspr_ctl.dw, m->u.wspr_ctl.hours, m->u.wspr_ctl.tone)) {
+        send_error(OPE_BAD_VALUE, m->type, seq);
+        return;
+    } else if (Pmr171WsprTx_LinkStart((int)(P - ports), act == OPROTO_WSPR_START ? m->u.wspr_ctl.every : 0u, act == OPROTO_WSPR_NEXT)) {
+        wspr_push_here();                                     /* the words, before the refusal */
+        send_error(OPE_TX_REFUSED, m->type, seq);
+        return;
+    }
+    struct oproto_msg a;
+    wspr_state(&a);
+    (void)reply_send(&a, seq);
+}
+/* on a change to every session, asked twice a second; the seconds alone every 10 s while it is on */
+static void wspr_poll(void)
+{
+    static uint32_t was, asked_ms, sent_ms;
+    const uint32_t now = HAL_GetTick();
+    if (!inited || now - asked_ms < 500u) return;
+    asked_ms = now;
+    struct oproto_msg a;
+    uint8_t b[OPROTO_WSPR_STATE_LEN + OPROTO_WSPR_TEXT_MAX];
+    wspr_state(&a);
+    const uint16_t next_s = a.u.wspr_state.next_s;
+    const uint32_t end_s = a.u.wspr_state.end_s;
+    a.u.wspr_state.next_s = 0;
+    a.u.wspr_state.end_s = 0;
+    const int n = oproto_msg_encode(&a, b, sizeof b);
+    uint32_t h = 2166136261u;                                 /* FNV-1a */
+    for (int i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+    if (h == was && (!a.u.wspr_state.run || now - sent_ms < 10000u)) return;
+    a.u.wspr_state.next_s = next_s;
+    a.u.wspr_state.end_s = end_s;
+    if (Pmr171Oproto_PushAll(&a) != 0) { was = h; sent_ms = now; }
+}
+#else
+#define wspr_push_here() ((void)0)
+#define wspr_poll() ((void)0)
+#endif
+
 /* NOISE_STATE (cap bit 24): the noise tools as the DSP box shows them */
 static void noise_state(struct oproto_msg *a)
 {
@@ -1305,7 +1383,7 @@ static void restart_poll(uint32_t now)
 static void vox_stop(const struct oproto_msg *m)
 {
     const uint8_t t = m->type;
-    if ((t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_TEXT_SEND || t == OP_SSTV_SEND)
+    if ((t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_TEXT_SEND || t == OP_SSTV_SEND || t == OP_WSPR_CTL)
         && !oproto_needs_control(m)) {
         Pmr171Vox_TxOffCmd();
         Pmr171WsprTx_Stop();          /* wspr-send-2: "stop sending", whichever mode's */
@@ -1340,7 +1418,7 @@ static bool link_stop(const struct oproto_msg *m)
     if (t == OP_HELLO || t == OP_BYE) return true;
     if (t == OP_CONTROL) return m->u.control.want == 0;
     return (t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_SSTV_SEND || t == OP_TEXT_SEND || t == OP_SAT_CTL
-            || t == OP_TUNER_CTL || t == OP_SCAN_CTL)
+            || t == OP_TUNER_CTL || t == OP_SCAN_CTL || t == OP_WSPR_CTL)
         && !oproto_needs_control(m);
 }
 
@@ -1395,6 +1473,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         sat_push_here();
         noise_push_here();
         scan_push_here();
+        wspr_push_here();
         break;
     }
     case OP_BYE:
@@ -1412,6 +1491,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         sat_push_here();
             noise_push_here();
             scan_push_here();
+            wspr_push_here();
         }
         break;
     case OP_STATE_GET:
@@ -1821,6 +1901,13 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         oproto_link_send(l, &a, seq);
         break;
     }
+    case OP_WSPR_CTL:                       /* wspr-send-3: the link lets a start through only in control, a stop from any */
+#ifdef PMR171_RX_ONLY
+        send_error(OPE_RX_ONLY, m->type, seq);   /* no send code in this image; its capability bit is off */
+#else
+        wspr_ctl(m, seq);
+#endif
+        break;
     case OP_SAT_CTL: {                      /* the link takes a track in control only, a stop from any */
         static struct oproto_msg a;
         Pmr171Sat_Ctl(m->u.sat_ctl.action, m->u.sat_ctl.slot, m->u.sat_ctl.down_hz, m->u.sat_ctl.up_hz,
@@ -1859,6 +1946,7 @@ static uint32_t caps2_now(void)
 {
     uint32_t c = OPROTO_CAP2_DIAG | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
 #ifndef PMR171_RX_ONLY
+    c |= OPROTO_CAP2_WSPR;                              /* wspr-send-3 */
     if (Pmr171Tuner_Present()) c |= OPROTO_CAP2_TUNE;   /* ctl-tune */
 #endif
     if (Pmr171EepromCal_WattsHere()) c |= OPROTO_CAP2_WATTS;   /* watts-app */
@@ -2170,6 +2258,7 @@ void Pmr171Oproto_Poll(int connected)
     const bool hashing = upd_hash.busy;
     tune_owner_check();
     scan_poll();
+    wspr_poll();
     upd_hash_poll();
     if (dl_hash.busy && !hashing) diag_hash_poll();   /* one hash's slice a poll, up to three a pass */
     const uint32_t now = HAL_GetTick();

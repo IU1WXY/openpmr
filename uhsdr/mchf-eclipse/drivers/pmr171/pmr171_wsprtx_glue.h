@@ -8,6 +8,7 @@ struct pmr171_wsprtx_view {
     char     call[12], grid[5];
     uint8_t  every, next;        /* one slot in every, 0 off; one beacon asked for */
     uint8_t  run;                /* enum wsprt_run */
+    uint8_t  by_link;            /* on, and an app started it */
     uint8_t  hours;              /* the schedule ends this long after its start */
     int8_t   dbm;                /* the message's, -1 not known */
     char     by[20];             /* where it comes from: "1W", "by the meter" */
