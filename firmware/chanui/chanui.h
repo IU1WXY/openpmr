@@ -166,6 +166,8 @@ void chanui_set_scan(struct chanui *u, uint8_t range, uint16_t from, uint16_t to
 /* A memory scan's context (NULL all channels) and first channel. */
 const struct chanui_range *chanui_scan_ctx(const struct chanui *u);
 uint16_t chanui_scan_first(const struct chanui *u);
+/* What it runs over: a built-in list when it starts on one of its channels in channel mode, else the user's own */
+void chanui_scan_span(const struct chanui *u, uint16_t *first, uint16_t *count);
 /* The priority channel (config 560, 1-based, 0 off): false when off or empty. */
 bool chanui_prio(uint16_t prio, struct scan_target *t);
 uint16_t chanui_filter(uint16_t idx);                                    /* 0: the mode's */

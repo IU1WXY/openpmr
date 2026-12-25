@@ -313,7 +313,9 @@ static bool scan_begin(bool mem)
     int e;
     if (mem) {
         const struct chanui_range *g = chanui_scan_ctx(&cui);   /* SET's two channels, or all */
-        e = scan_start_memory(&cui_scan, &c, scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
+        uint16_t first, count;
+        chanui_scan_span(&cui, &first, &count);                 /* on a built-in channel its list, else the user's own */
+        e = scan_start_memory(&cui_scan, &c, scan_mem, (void *)(uintptr_t)g, first, count, chanui_scan_first(&cui), now);
     } else {
         const rfp_tune_limits_t l = Pmr171Tune_Limits();
         uint32_t lo = ts.band->tune, hi = ts.band->tune + ts.band->size;
@@ -560,7 +562,7 @@ void Pmr171ChanUi_ScanInfo(uint8_t *state, uint8_t *kind, uint8_t *stop, uint8_t
     *kind = sc_mem ? 1u : 0u;
     *stop = on ? (uint8_t)SCAN_STOP_NONE : sc_stop;
     *flags = on && sc_prio ? 1u : 0u;
-    *mem = sc_mem ? sc_at : SCAN_NO_MEM;
+    *mem = sc_mem && sc_at < CHAN_COUNT ? sc_at : SCAN_NO_MEM;   /* none for a built-in channel: the link's numbers are the user's */
     *hz = sc_hz;
 }
 

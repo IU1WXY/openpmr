@@ -11,7 +11,6 @@
 #include "cat_proto.h"
 #include "worldchan.h"
 
-#define SAY_SCAN "Scan: My channels only"   /* until a built-in list has a scan (world-scan) */
 static void ext_read(uint16_t idx, uint8_t e[CHAN_EXT_SIZE]);
 static void name_of(uint16_t idx, char out[CHAN_NAME_LEN + 1]);
 
@@ -49,9 +48,9 @@ bool chanui_scan_mem(void *ctx, uint16_t idx, struct scan_target *t)
 {
     const struct chanui_range *g = ctx;           /* SET's two channels, or NULL: all */
     if (g && (idx < g->lo || idx > g->hi)) return false;
-    if (!chanui_in_use(idx)) return false;
-    const chan_record_t *r = chan_get(idx);
-    if (r->flags & CHAN_FLAG_SKIP) return false;
+    if (!chanui_usable(idx)) return false;
+    const chan_record_t *r = wc_get(idx);
+    if (r->flags & CHAN_FLAG_SKIP) return false;       /* a built-in list's data channels have it too */
     t->hz = r->rx_hz;
     t->mode = r->rx_mode;
     return true;
@@ -173,7 +172,15 @@ const struct chanui_range *chanui_scan_ctx(const struct chanui *u)
 uint16_t chanui_scan_first(const struct chanui *u)
 {
     if (chanui_scan_ctx(u) && (u->cur < u->range.lo || u->cur > u->range.hi)) return u->range.lo;
-    return wc_is(u->cur) ? 0 : u->cur;               /* a scan runs over the user's channels */
+    return wc_is(u->cur) && u->state != CUI_CHAN ? 0 : u->cur;   /* from the VFO: the user's channels */
+}
+
+/* What a channel scan runs over: the built-in list of the channel it starts on, else the user's own */
+void chanui_scan_span(const struct chanui *u, uint16_t *first, uint16_t *count)
+{
+    const bool list = u->state == CUI_CHAN && wc_is(u->cur);
+    *first = list ? (uint16_t)(u->cur & 0xFF00u) : 0;
+    *count = list ? wc_count(u->cur) : u->count;
 }
 
 static bool power_steps;
@@ -680,7 +687,7 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
         if (wc_is(u->cur)) {                                  /* a built-in one: read only, no menu and no store */
             if (key == CUI_K_MENU) return say(u, "Built in: ▶ copies it to edit");
             if (key == CUI_K_RIGHT) return chanui_copy(u, u->cur);
-            return lr ? say(u, SAY_SCAN) : CUI_A_NONE;
+            if (!lr) return CUI_A_NONE;                        /* held: its list scanned, below */
         }
         if (key == CUI_K_MENU) { u->state = CUI_MENU; u->item = 0; return CUI_A_DRAW; }
         if (key == CUI_K_LEFT || key == CUI_K_RIGHT) { u->state = CUI_PICK; u->pick = u->cur; return CUI_A_DRAW; }
@@ -699,7 +706,7 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
         if (wc_is(u->cur)) {
             u->at = u->cur;
             if (key == CUI_K_RIGHT) return chanui_copy(u, u->cur);
-            if (lr) return say(u, SAY_SCAN);
+            if (lr) return say(u, "MENU goes to it, then hold to scan");
         }
         if (key == CUI_K_MENU && !chanui_usable(u->cur)) {   /* save here: the name entry next */
             u->pick = u->cur;
@@ -1110,7 +1117,7 @@ const char *const *chanui_bar(const struct chanui *u, unsigned *n)
 {
     static const char *const scan[] = { "◀", "down", "▶", "up", "any other", "stop" };
     static const char *const chan[] = { "knob", "ch", "▶", "save", "hold ▶", "scan", "A/B", "VFO" };   /* MENU is on the channel's own line; 32 bytes fit in 3 or 4 pairs */
-    static const char *const built[] = { "knob", "ch", "▶", "copy", "hold BAND", "list", "A/B", "VFO" };
+    static const char *const built[] = { "knob", "ch", "▶", "copy", "hold ▶", "scan", "A/B", "VFO" };
     static const char *const pick[] = { "knob", "ch", "MENU", "save here", "◀", "back", "A/B", "VFO" };
     static const char *const name[] = { "knob", "pick", "◀▶", "move", "MENU", "save", "A/B", "VFO" };
     static const char *const menu[] = { "knob", "row", "MENU", "change", "◀", "back", "A/B", "VFO" };

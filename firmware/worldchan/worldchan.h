@@ -65,6 +65,7 @@ bool wc_has(uint16_t idx);                                /* a built-in channel 
 const chan_record_t *wc_get(uint16_t idx);
 void wc_number(uint16_t idx, char out[WC_NO_LEN + 1]);    /* its own number, empty for none */
 const char *wc_title(uint16_t idx);                       /* its list's name */
+uint16_t wc_count(uint16_t idx);                          /* its list's channels, the first at idx & 0xFF00; 0 for WC_KEPT or no such channel */
 uint16_t wc_step(uint16_t idx, int delta);                /* delta places on in its list, round its ends */
 const char *wc_place(uint16_t idx);                       /* the part of its list's places that has it ("Canada only"), empty for all */
 uint8_t wc_bits(uint16_t idx);                            /* its WC_DATA, WC_UNSURE and the rest, 0 for no such channel */

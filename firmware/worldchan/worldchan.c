@@ -114,6 +114,12 @@ void wc_number(uint16_t idx, char out[WC_NO_LEN + 1])
     if (r) (void)say(out, WC_NO_LEN + 1u, &wc_text[r->text], r->first_no + at);
 }
 
+uint16_t wc_count(uint16_t idx)
+{
+    unsigned at;
+    return run_of(idx, &at) ? wc_sets[(idx >> 8) & 0x7Fu].channels : 0;
+}
+
 const char *wc_title(uint16_t idx)
 {
     unsigned at;

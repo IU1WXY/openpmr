@@ -52,8 +52,12 @@ enum { VFO_A, VFO_B };
 typedef uint8_t vfo_name_t;
 static struct { VfoReg band[MAX_BANDS]; } vfo[2];   /* UHSDR's band memory, VFO A in use */
 #define vfo_other (vfo[VFO_B].band[1])         /* the TX VFO in split: the other VFO's slot on the VFO's band */
-static uint8_t pmr171_scan_range, pmr171_scan_slevel;
-static uint16_t pmr171_scan_from, pmr171_scan_to;
+static uint8_t pmr171_scan_range, pmr171_scan_slevel, pmr171_scan_on_sig, pmr171_scan_wait, pmr171_scan_time;
+static uint16_t pmr171_scan_from, pmr171_scan_to, pmr171_scan_prio;
+typedef struct { uint32_t lo_hz, hi_hz; } rfp_tune_limits_t;
+static rfp_tune_limits_t Pmr171Tune_Limits(void) { return (rfp_tune_limits_t){ 100000u, 2000000000u }; }
+static uint32_t now_ms;
+static uint32_t HAL_GetTick(void);
 
 /* what the glue asked of UHSDR */
 static unsigned n_mode, n_filter, n_tones, n_split, n_power, n_read, n_draw, n_step;
@@ -175,7 +179,9 @@ STUB void Pmr171ModeKey_OwnSave(void) { mk_save++; }
 STUB void Pmr171ModeKey_OwnBack(void) { mk_back++; }
 #include CKG_DECL
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
-STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
+static bool real_begin;                        /* world-scan: the glue's own start, cut out as the rest */
+#include CKG_BEGIN
+STUB bool scan_begin(bool mem) { return real_begin ? scan_begin_real(mem) : !scan_fail; }
 uint8_t pmr171_region;
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
 STUB void saved_note(uint16_t idx) { (void)idx; }   /* chan-draw: the list line that names a save */
@@ -627,7 +633,7 @@ static void c_prio_look(void)   /* scan.c's own step: a key-up asked in the prio
     ts.fm_sql_threshold = 5; ads.fm_conf.squelched = true;          /* nothing heard */
     struct scan_cfg c;
     scan_defaults(&c);
-    CHECK(scan_start_memory(&cui_scan, &c, only5, NULL, CHAN_COUNT, 5, now_ms) == 0);
+    CHECK(scan_start_memory(&cui_scan, &c, only5, NULL, 0, CHAN_COUNT, 5, now_ms) == 0);
     const struct scan_target pt = { 147000000u, 2 };
     scan_set_priority(&cui_scan, &pt);
     scan_set_priority_mem(&cui_scan, 9);
@@ -733,7 +739,7 @@ static void mem_to(bool chan, uint16_t from, uint16_t to)   /* a memory scan of 
     struct scan_cfg c;
     scan_defaults(&c);
     if (mem_resume != 0xFFu) c.resume = mem_resume;
-    CHECK(scan_start_memory(&cui_scan, &c, rom_mem, NULL, CHAN_COUNT, from, now_ms) == 0);
+    CHECK(scan_start_memory(&cui_scan, &c, rom_mem, NULL, 0, CHAN_COUNT, from, now_ms) == 0);
     sc_mem = 1; sc_last = SCAN_NO_MEM;
     chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     for (int i = 0; i < 1000 && !(cui_scan.idx == to && df.tune_new == ROM[to].rx_hz); i++) tick();
@@ -1656,6 +1662,84 @@ static void k_own_restart(void)
         CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == VFO_HZ && !split_on && !memcmp(&wc_last[1], gone, 2));
         wc_boot(); CHECK(cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO);   /* left before the power went: the VFO */
     }
+}
+/* world-scan: held on a built-in channel, LEFT and RIGHT scan its list and nothing else, as the app's Scan does */
+static void info(uint8_t *kind, uint8_t *fl, uint16_t *mem)
+{
+    uint8_t st, stop; uint32_t hz;
+    Pmr171ChanUi_ScanInfo(&st, kind, &stop, fl, mem, &hz);
+}
+static void k_list_scan(void)
+{
+    uint8_t kind, fl; uint16_t mem;
+    unsigned none = 0;
+    for (unsigned s = 0; s < wc_nsets; s++) {                       /* each list once round, up and down, by the key and by the app */
+        const unsigned nch = wc_sets[s].channels;
+        const bool down = s % 2u != 0;
+        setup2(false); real_scan = real_begin = true; quiet(); pmr171_scan_prio = 0;
+        const uint16_t from = WC_ADDR(s, nch / 2u);
+        wc_recall(from);
+        if (s % 3u) key(KEYS_EV_LONG, down ? KEY_LEFT : KEY_RIGHT);
+        else CHECK(Pmr171ChanUi_LinkScan(CUI_LS_START, s % 2u ? CUI_LS_KEYS : CUI_LS_CHANNELS, down) == 0);
+        unsigned voice = 0, seen = 0, wrong = 0;
+        for (unsigned n = 0; n < nch; n++) voice += !(wc_bits(WC_ADDR(s, n)) & WC_DATA);
+        if (!voice) { tick(); CHECK(!cui.scanning && cui.on == from); none++; continue; }
+        static uint8_t hit[256];
+        memset(hit, 0, sizeof hit);
+        uint16_t was = SCAN_NO_MEM;
+        for (unsigned t = 0; t < 7u * (voice + 2u) + 5u; t++) {
+            tick();
+            if (cui.scan_on == was || cui.scan_on == CHANUI_ON_NONE) continue;
+            was = cui.scan_on;
+            const unsigned n = was & 0xFFu;
+            if ((was & 0xFF00u) != WC_ADDR(s, 0) || n >= nch || (wc_bits(was) & WC_DATA)) { wrong++; continue; }
+            if (df.tune_new != wc_get(was)->rx_hz || ts.dmod_mode != wc_get(was)->rx_mode) wrong++;
+            if (cui.cur != was || cui.state != CUI_CHAN) wrong++;
+            seen += !hit[n]; hit[n] = 1;
+        }
+        CHECK(cui.scanning && wrong == 0 && seen == voice);
+        info(&kind, &fl, &mem);
+        CHECK(kind == 1 && fl == 0 && mem == SCAN_NO_MEM);          /* the link's channel numbers are the user's */
+        key(KEYS_EV_SHORT, KEY_MENU); tick();
+        const uint16_t at = cui.scan_on;                            /* where it is as the key is read */
+        tick();                                              /* any other key: it stays there, the channel in full */
+        CHECK(!cui.scanning && cui.on == at && cui.cur == at && cui.state == CUI_CHAN && df.tune_new == wc_get(at)->rx_hz);
+        CHECK(own_saved());                                         /* the VFO's own is not the list's */
+    }
+    CHECK(none < wc_nsets / 2u);
+    /* the user's priority channel, 10 in the list: looked at in a list scan, by its own number; heard, a key-up goes out on it */
+    setup2(false); real_scan = real_begin = true; quiet(); pmr171_scan_prio = 10;
+    const uint16_t a = wc_at(156800000u);
+    wc_recall(a);
+    key(KEYS_EV_LONG, KEY_RIGHT);
+    for (int i = 0; i < 1000 && !cui_scan.on_prio; i++) tick();
+    info(&kind, &fl, &mem);
+    CHECK(cui_scan.on_prio && df.tune_new == ROM[9].rx_hz && cui.scan_on == 9 && kind == 1 && fl == 1 && mem == 9);
+    for (int i = 0; i < 1000 && cui_scan.on_prio; i++) tick();
+    tick(); CHECK(cui.scanning && (cui.scan_on & 0xFF00u) == (a & 0xFF00u) && cui.scan_on != a);   /* back in the list */
+    for (int i = 0; i < 1000 && !cui_scan.on_prio; i++) tick();
+    ads.fm_conf.squelched = false; sm.s_count = 40;
+    for (int i = 0; i < 1000 && cui_scan.phase != SCAN_HOLD; i++) tick();
+    key_up();
+    CHECK(!cui.scanning && keyed_on.n == 1 && keyed_on.hz == ROM[9].rx_hz && cui.on == 9 && cui.cur == 9);
+    /* from the VFO, a built-in channel being the last one used: SET's Scan range as before, the user's channels only */
+    for (uint8_t range = 1; range <= 2; range++) {
+        setup2(false); real_scan = real_begin = true; quiet(); pmr171_scan_prio = 0;
+        pmr171_scan_range = range; pmr171_scan_from = 9; pmr171_scan_to = 12;
+        wc_recall(a);
+        key(KEYS_EV_SHORT, KEY_AB); tick(); tick();
+        CHECK(cui.state == CUI_VFO && cui.cur == a && cui.on == CHANUI_ON_NONE);
+        key(KEYS_EV_LONG, KEY_RIGHT);
+        bool five = false, nine = false, other = false;
+        for (int i = 0; i < 60; i++) {
+            tick();
+            five |= cui.scan_on == 5; nine |= cui.scan_on == 9; other |= cui.scan_on != 5 && cui.scan_on != 9 && cui.scan_on != CHANUI_ON_NONE;
+        }
+        CHECK(cui.scanning && nine && five == (range == 2) && !other);
+        key(KEYS_EV_SHORT, KEY_MENU); tick(); tick();
+    }
+    pmr171_scan_range = 0; pmr171_scan_from = 1; pmr171_scan_to = 1000;
+    real_scan = real_begin = false;
 }
 /* world-list: the region setting changed with the list of lists up; an answer on the line, and its end */
 static void k_lists(void)
@@ -2654,6 +2738,7 @@ int main(void)
     run("world-read: a restart with a list this version lacks", k_wc_gone);
     run("world-list: one of the user's own after a restart", k_own_restart);
     run("world-list: the list of lists, the region, an answer, a digit", k_lists);
+    run("world-scan: a built-in list scanned, the priority channel, the VFO as before", k_list_scan);
     run("world-read: a key-up on every built-in channel", k_wc_tx);
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;

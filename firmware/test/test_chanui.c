@@ -1047,7 +1047,9 @@ static void t_builtin(void)
     CHECK(chanui_next(a, 1, CHAN_COUNT) == a + 1 && chanui_next(a, -1, CHAN_COUNT) == a - 1);
     CHECK(chanui_next((uint16_t)(a & 0xFF00u), -1, CHAN_COUNT) == (a & 0xFF00) + wc_sets[(a >> 8) & 0x7F].channels - 1);
     struct scan_target st1;
-    CHECK(!chanui_scan_mem(NULL, a, &st1) && !chanui_prio((uint16_t)(a + 1u), &st1));   /* the user's own only */
+    CHECK(!chanui_prio((uint16_t)(a + 1u), &st1));                 /* the user's own only */
+    CHECK(chanui_scan_mem(NULL, a, &st1) && st1.hz == 156800000u && st1.mode == wc_get(a)->rx_mode);
+    CHECK(!chanui_scan_mem(NULL, WC_ADDR(125, 0), &st1));
     struct chanui u;
     char lab[9], line[CHANUI_LINE + 1];
     int cur;
@@ -1061,13 +1063,37 @@ static void t_builtin(void)
     chanui_scan_on(&u, a); u.scanning = true;
     CHECK(u.scan_on == a && !chanui_tx_off(&u));
     chanui_scan_state(&u, false, SCAN_STOP_NONE, a);
-    CHECK(u.cur == a && chanui_scan_first(&u) == 0);
+    uint16_t sf = 1, sn = 1;
+    chanui_scan_span(&u, &sf, &sn);
+    CHECK(u.cur == a && u.state == CUI_CHAN && chanui_scan_first(&u) == a && sf == (a & 0xFF00u) && sn == wc_sets[(a >> 8) & 0x7Fu].channels);
+    u.state = CUI_VFO; chanui_scan_span(&u, &sf, &sn);
+    CHECK(chanui_scan_first(&u) == 0 && sf == 0 && sn == CHAN_COUNT);   /* from the VFO: the user's own */
+    u.state = CUI_CHAN; u.cur = 999; chanui_scan_span(&u, &sf, &sn);
+    CHECK(chanui_scan_first(&u) == 999 && sf == 0 && sn == CHAN_COUNT);
+    u.cur = WC_KEPT; chanui_scan_span(&u, &sf, &sn); CHECK(sn == 0);     /* a channel this version lacks: no list */
+    u.cur = a;
+    /* every list: its data channels passed over, the rest given as they are */
+    unsigned n_data = 0;
+    for (unsigned s = 0; s < wc_nsets; s++) for (unsigned n = 0; n < wc_sets[s].channels; n++) {
+        const uint16_t i = WC_ADDR(s, n);
+        const bool data = (wc_bits(i) & WC_DATA) != 0;
+        CHECK(chanui_scan_mem(NULL, i, &st1) == !data && (data || (st1.hz == wc_get(i)->rx_hz && st1.mode == wc_get(i)->rx_mode)));
+        CHECK(wc_count(i) == wc_sets[s].channels);
+        n_data += data;
+    }
+    CHECK(n_data > 50 && wc_count(5) == 0 && wc_count(WC_KEPT) == 0 && wc_count(WC_NONE) == 0);
     chanui_set_on(&u, WC_ADDR(125, 0)); CHECK(u.on == CHANUI_ON_NONE);
     /* the keys: steps in its list; no menu, no store (RIGHT copies: t_copy) */
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_SAY && !strcmp(u.say, "Built in: ▶ copies it to edit") && chanui_key(&u, CUI_K_LEFT) == CUI_A_NONE && u.state == CUI_CHAN);
-    CHECK(chanui_key(&u, CUI_K_LEFT_LONG) == CUI_A_SAY && !strcmp(u.say, "Scan: My channels only") && chanui_key(&u, CUI_K_RIGHT_LONG) == CUI_A_SAY && u.state == CUI_CHAN && !u.scanning);
+    for (int up = 0; up < 2; up++) {                               /* held: a channel scan, as on the user's own; the app's too */
+        u.scan_chan = 0;
+        CHECK(chanui_key(&u, up ? CUI_K_RIGHT_LONG : CUI_K_LEFT_LONG) == CUI_A_SCAN_MEM && u.scan_chan == 1 && u.scan_dir == (up ? 1 : -1) && u.state == CUI_CHAN && u.cur == a);
+        u.scan_chan = 0; u.scan_dir = 0;
+        CHECK(chanui_link_scan(&u, CUI_LS_START, CUI_LS_KEYS, !up) == CUI_A_SCAN_MEM && u.scan_chan == 1 && u.scan_dir == (up ? 1 : -1) && u.cur == a);
+    }
     CHECK(chanui_key(&u, CUI_K_UP) == CUI_A_RECALL && u.cur == a + 1 && chanui_turn(&u, -1) == CUI_A_RECALL && u.cur == a);
     CHECK(olist(&u) && u.cur == a);        /* its own list, on it */
+    CHECK(chanui_key(&u, CUI_K_RIGHT_LONG) == CUI_A_SAY && !strcmp(u.say, "MENU goes to it, then hold to scan") && u.state == CUI_LIST && u.cur == a);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_RECALL && u.state == CUI_CHAN && u.cur == a);
     CHECK(chanui_cat_mode(&u, 1) == CUI_A_RECALL && u.cur == a);
     CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO);
