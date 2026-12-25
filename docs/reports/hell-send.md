@@ -20,10 +20,7 @@ The brief asks for "the same keys and text entry Olivia and PSK31 have" on the r
 
 ## Level, heat and the window guard
 
-- One fixed level, like the other own sends. A mark is 1.037 of CW's amplitude at the same step; the mean over a text is 0.439, because the letters are mostly gaps.
-- Past 500 Hz from the tone the whole chain is 39.8 dB down. The sender alone is 38.8 dB down, so the chain adds nothing.
-- The heat hold counts keyed time whole, so it treats Hell as a steady carrier. That is on the safe side and needed no change.
-- The guard that keeps a steady tone out of the 17 m and 12 m window gets Hell's tone, as it does for the other own sends.
+One fixed level, like the other own sends. A mark is 1.037 of CW's amplitude at the same step; the mean over a text is 0.439, because the letters are mostly gaps. Past 500 Hz from the tone the whole chain is 39.8 dB down. The sender alone is 38.8 dB down, so the chain adds nothing. The heat hold counts keyed time whole, so it treats Hell as a steady carrier. That is on the safe side and needed no change. The guard that keeps a steady tone out of the 17 m and 12 m window gets Hell's tone, as it does for the other own sends.
 
 ## Refusals and stops
 
@@ -31,29 +28,33 @@ These refuse or end a send as they do Olivia's: TX lock, the TX range, the SWR t
 
 ## Tests
 
-| Check | Result |
-|---|---|
-| `test_hell_glue`: text through the send, read by our decoder on USB and LSB | 318 checks, 0 failed (35b7d77b3) |
-| `test_digsend` whole; `--hell` alone | 4548, 0 failed (6fd9e7d1e); 168, 0 failed (35b7d77b3) |
-| `test_dec_glue`, `test_acall_text`, `test_pttstop_glue`, `test_digitx`, `test_uikeys`, `test_hell`, `test_decrx`, `test_menuwalk` | 0 failed (6fd9e7d1e) |
-| `test_cwtext_glue`, `test_send_glue`, `test_settings`, `test_oproto`, `test_cwstop`, `test_pttover`, `test_tuneoff`, `test_tune_glue`, `test_tuner_glue`, `test_unknown_board`, `test_usbkbd` | 0 failed (35b7d77b3) |
-| Web tests, all | 914 passed, 1 failed (35b7d77b3): a radio update test, "after FAILED: leave the radio on", got no answer to UPDATE_BEGIN within 2000 ms, with the computer at a load of about 17. This branch doesn't touch that code. Its file run again alone: 56 passed, 0 failed. All 915 passed on the tree before the first commit |
-| `armsyn.sh` plain, dev and rx | 176 files each, 0 with errors (6fd9e7d1e; only a test changed since) |
-| fldigi, fed the sound of the whole chain | its screen shows the text clearly at 1000 Hz |
-| Broken copies | 55 made, 55 caught by their tests. Four did not compile at first (a name left unused) and were made again so that they did |
-
-Not run: panelsim, because a merge check was running; the app's cargo tests, where `hub_tests.rs` changed; a firmware build; anything on the radio.
+At 35b7d77b3, before the review: 0 failed in the 20 host tests that touch this, `test_digsend` whole (4548) among them, and fldigi's screen showed the text of the whole chain clearly at 1000 Hz. Of 55 broken copies, 55 were caught. One web test, a radio update's, failed once at a load of about 17 and passed alone. Not run: the app's cargo tests here (the review ran them: 120 passed); anything on the radio.
 
 Expected values changed because target 5 now exists: `test_oproto`, `vectors.json`, `oproto.test.js` and `hub_tests.rs` use 6 as the target nobody has, and `test_settings` allows A-CALL mode 3. In `test_digsend`, Hell skips the check against each sender's level from before the own-gain change, since Hell was never sent then. The other senders keep it. **A reviewer should look at these.**
 
 ## Known limits
 
+- The signs `[ \ ] ^ _ { | } ~` and the backtick go out as blanks: the font ends at Z.
 - 255 characters take 1 min 45 s, longer than the TX timer's default of 60 s, which then ends the send.
-- `tools/swd/mode_send.py` has no Hell row yet, as the brief says.
+
+## The review's mends (f230aae5f to 6a206d131)
+
+| Finding | Mend | Commit |
+|---|---|---|
+| Panelsim didn't link | The stand-in, and a scene `acallhell` that starts A-CALL on HELL (6a206d131). `test_acall_glue` didn't link either, for the same reason: mended | ee531e483 |
+| A long press of 1 to 4 | The keys down at a run's start don't end it until each is let go for 40 ms. Any new key ends it as it goes down | ee531e483 |
+| Found beside it | On the A-CALL screen, a slot's key pressed to stop a HELL send stopped it, and its own event at the release then started a new run, by reading the code. That event is now taken, up to 0.3 s after the release | ee531e483 |
+| Settings fixture | As at 8e7682f23 | 45b3f8b56 |
+| A backup with HELL on an older radio | A choice past the radio's own list is left out and named, in every list row | 5f27fd59d |
+| Help text | A-CALL's setting and its tile name Hell | ee531e483 |
+| Accents | Olivia's and PSK31's sends turn each byte into a blank, so there was no rule to follow. In Hell a letter with an accent goes as its plain letter, anything else as one blank, by the same table on the radio and in the app. Olivia and PSK31 are unchanged | ee531e483 |
+| Signs | fldigi's Feld Hell fonts have them, so `" # $ % & ; < > @` and `*` have our own drawings on the 5 x 7 grid, read back through our decoder | ee531e483 |
+
+Checks at eea26dd3e: `test_hell`, `test_hell_glue` (390), `test_acall_text` (7904), `test_acall_glue` (305), `test_settings` (6447621), `test_uiapps` (68968), `test_decrx`, `test_dec_glue` (23): 0 failed. All web tests: 917 passed, 0 failed. `armsyn.sh` plain, dev and rx since f230aae5f: 12 files each, 0 with errors. Panelsim whole at 6a206d131: rc 0, 258/258 scenes pass. The older scene `acallrun` gives the simulator no model, so it shows a refusal, not a run; left as it was.
+
+15 broken copies of these mends, all caught; one didn't compile at first and was made again. Not caught by a test: the old fixture line (proved by an empty diff against 8e7682f23) and the tile's text. Panelsim's missing stand-in was shown by the review's own failed build.
 
 ## Next
 
-1. Panelsim, once no merge check runs: `cd ~/Work/pmr171-wt/hell-send && nice -n 15 ~/Work/pmr171-open-source/tools/capped.sh 2G ~/Work/.venv/bin/python -I tools/panelsim/check.py`. No scene opens A-CALL on HELL yet.
-2. The app's cargo tests, in a checkout that already has a `target` folder.
-3. A review of 8e7682f23 to this branch's head.
-4. On the radio, at the lowest step, with the owner's OK: a short text on 40 m from the app and from A-CALL, read on another receiver.
+1. The build queue's `fwrx` line, then a second review of f230aae5f..6a206d131.
+2. On the radio, at the lowest step: a short text on 40 m from the app and from A-CALL, read on another receiver. `mode_send.py` has no Hell row yet.
