@@ -77,6 +77,10 @@ New in test.13: the shown forward watts come from a curve measured on one PMR-17
 
 <!-- source: README.md, docs/public/release-notes-test11.md -->
 
+## How wide FM goes
+
+The FM deviation setting, 2.5 or 5 kHz, is the most your signal moves: voice, sound over USB, a sub-tone, the tone burst and packets together stay inside it, whatever the mic gain and compressor are set to. Test.14 and before let loud speech past it. From 28 MHz up narrow FM is made by another chip, and whether that chip holds the limit is not known. Worked out on a computer, not yet measured on a radio. <!-- TX -->
+
 ## Your first key-up
 
 Never key up without an antenna or a dummy load connected. A dummy load rated for the power is the safest load for your first test. Use an antenna matched for the band, a clear frequency, and be ready to stop. <!-- TX -->
