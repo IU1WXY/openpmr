@@ -46,8 +46,9 @@ static const tun_layout_t layouts[] = {
       /* a tune's steps, by power range. A tune keys in CW, at the step's whole drive (1.000): never a figure read in
        * another mode at the same step. FM sends 0.875 of it, USB 1.037. test_tuner.c works every row out from the readings */
       { /* tune-range-2: range 0, read in FM only: CW step s gives what FM step s / 0.875 gave on the owner's meter. The
-         * lowest step at 0.25 W or more on our meter: 160 m 7 (0.32 W), 40 m 12 (0.27), 20 m 12 (0.30), 17 m 11 (0.32).
-         * 80 m 11, under its drive cap (0.32 by the sum; on the radio on 25 Dec 2026 FM steps 10 and 12, the drive of CW 8.75 and
+         * lowest step at 0.25 W or more on our meter: 160 m 7 (0.32 W), 40 m 12 (0.27; by FM step 14's 0.27 W of
+         * 24 Dec 0.25, the limit itself), 20 m 12 (0.30), 17 m 11 (0.32).
+         * 80 m 11, under its drive cap (0.34 by the sum; on the radio on 25 Dec 2026 FM steps 10 and 12, the drive of CW 8.75 and
          * 10.5, read 0.13 and 0.25 W, so 9 and 10 are too little) */
         { 0, { 7, 11, 0, 12, 0, 12, 11, 0, 0, 0, 0, 0 }, { 52, 53, 0, 40, 0, 49, 50, 0, 0, 0, 0, 0 } },
         /* tune-range: range 1, one radio at 12.0 and 13.8 V (tools/watts/readings.txt, and the forward readings in
@@ -826,9 +827,9 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             }
             /* fix-133-11 (Aram's review of #133, point 2): no measured step, so the tune keys at step 1;
              * a dwell read under TUN_MIN_CALC_W ends it at once, bypassed, instead of keying on to a limit.
-             * tune-range-2: at a measured step, TUN_LOW_DWELLS of them in a row do */
+             * tune-range-3: at a measured step, TUN_LOW_DWELLS of them in a row do, and only before the first one read */
             t->low_n = t->n_read && !read ? (uint8_t)(t->low_n + 1u) : 0u;
-            if (t->low_n >= (in->step_known ? TUN_LOW_DWELLS : 1u)) {
+            if (t->low_n >= (in->step_known ? TUN_LOW_DWELLS : 1u) && !(in->step_known && t->got_reading)) {
                 t->trying = 0; end_abort(t, TUN_RES_LOW_POWER); break;
             }
             if (t->trying == TUN_TRY_BYP) {   /* bypass read: now the tried match */

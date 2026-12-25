@@ -70,7 +70,8 @@
 #define TUN_READ_WAIT_MS    250u    /* past the dwell: the longest wait for a reading (TXPR_SWR_STALL_MS) */
 #define TUN_PREP_MAX_MS     1000u   /* the lowest power step and the key-up must come by then */
 #define TUN_MIN_CALC_W      0.25f   /* UHSDR's SWR_MIN_CALC_POWER: under it, unread */
-#define TUN_LOW_DWELLS      3u      /* tune-range-2: dwells in a row under it that end a tune at a measured step */
+#define TUN_LOW_DWELLS      10u     /* tune-range-3: dwells in a row under it that end a tune at a measured step, while none has been read yet:
+                                     * the forward power moves with the load, so a set that reads low says nothing after one that read */
 #define TUN_RANGES          2u      /* the stock's power ranges a tune's steps were read on */
 #define TUN_SWR_INF         0xFFFFu /* reflected at or above forward, or unread */
 #define TUN_SWR_FAILED      0u      /* the auto trigger: a failed reading (NaN or infinite watts) */
