@@ -206,7 +206,7 @@ uint8_t wattset_step_under(uint8_t model, uint8_t variant, uint8_t range, const 
                                                           supply[v], watts);
                 if (w.st == WATTSTAB_NONE)
                     return 0u;
-                if (w.st != WATTSTAB_BADARG && w.pos < p)   /* a band that can't give dw too: 60 m on range 1 ends at 14.5 */
+                if (w.pos < p)      /* a band whose row ends under it, too: its end keys less than p (review-watts-fix 1) */
                     p = w.pos;
             }
     uint8_t s = p < 1.0f ? 1u : (uint8_t)p;
