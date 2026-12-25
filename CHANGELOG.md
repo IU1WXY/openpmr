@@ -23,6 +23,8 @@ Changes since test.14. Where a line does not say it was tried on the radio, no r
 - Hold TUNE for an outside tuner never uses a power step whose figure is over 8 W, whatever your own power table holds. A CAT program's long TUNE now sends the same carrier, where it ran the radio's own tuner. A tune started by holding TUNE in the app ends when the app loses control. Letting go before an SWR was read counts as one of the three tries. Found by @aramder ([#421](https://github.com/picocryptfan/openpmr/pull/421)). Tested on a computer. <!-- TX -->
 - A USB keyboard can no longer turn on KISS TNC, PTT by USB RTS, RS-232 CAT, or Allow under USB control: each lets a program or a cable key the radio. Use the radio's own keys. Found by @aramder ([#421](https://github.com/picocryptfan/openpmr/pull/421)). Tested on a computer. <!-- TX -->
 - ESC stops a send even when it is the first key a USB keyboard reports after you plug it in, and no key on a USB keyboard answers the question about the radio's model. Found by @aramder ([#421](https://github.com/picocryptfan/openpmr/pull/421)). Tested on a computer. <!-- TX -->
+- Moving the dial while transmitting no longer leaves receive on the old frequency after you let go. Tested on a computer. By @IU1WXY ([#422](https://github.com/picocryptfan/openpmr/pull/422)). <!-- TX -->
+- Loading a channel set no longer leaves an old channel's power step and DCS code on the new channel. Tested on a computer. By @IU1WXY ([#422](https://github.com/picocryptfan/openpmr/pull/422)). <!-- TX -->
 
 ### Digital modes
 
@@ -37,10 +39,13 @@ Changes since test.14. Where a line does not say it was tried on the radio, no r
 - FM squelch 19 and 20 open on a strong clean signal. Before, FM was silent at both. An APRS beacon or a KISS frame now waits for a clear channel whatever the squelch is set to, off included, and waits for a packet too weak to open the squelch while APRS receive is on. Tested on a computer only (`docs/reports/squelch-top.md`).
 - When the clock is put back while the radio sends a JS8 message, by GPS or the app, the rest of the message is not sent and the radio says "Stopped: missed its slot". Before, the rest went out late: 35 seconds after the part before it when the clock went back 20 seconds. Tested on a computer. <!-- TX -->
 - FT8 and FT4 CQ runs and JS8 messages go on when the radio has been on for 49.7 days, where its internal count of milliseconds starts again at 0. Before, that stopped them. Tested on a computer. <!-- TX -->
+- FT8 and FT4 calls and contacts work with calls such as EA8/K1ABC, K1ABC/M and K1ABC/QRP. Before, the radio transmitted and sent nothing. Tested on a computer. By @IU1WXY ([#422](https://github.com/picocryptfan/openpmr/pull/422)). <!-- TX -->
+- RTTY: a text that starts with figures is read right from its first character, also after a send you stopped. Tested on a computer. By @IU1WXY ([#422](https://github.com/picocryptfan/openpmr/pull/422)). <!-- TX -->
 
 ### The app
 
 - A program that sets the mode and then a frequency on another band, through the app's rigctld server, keeps the mode it asked for. Before, USB then 7.150 MHz ended in LSB. Tested on a computer.
+- New tool, `tools/emulator`: runs the real firmware on a computer, with the radio's screen, keys and knob in a browser page, so you can try menus and apps without a radio. It needs Renode, and it doesn't transmit. By @IU1WXY ([#410](https://github.com/picocryptfan/openpmr/pull/410)).
 
 ### Settings, key slots and channels
 
