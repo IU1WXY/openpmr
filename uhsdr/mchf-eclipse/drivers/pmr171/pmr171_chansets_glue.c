@@ -13,7 +13,9 @@ _Static_assert(PMR171_OLDSETS_TEXT == CHANSETS_TEXT, "the callers' buffer");
 unsigned Pmr171Chan_OldSets(int run, char *t)
 {
     struct chansets_count c;
-    chansets_clear(run && ts.txrx_mode != TRX_MODE_TX, &c);
+    const bool ends = pmr171_scan_range == 1;   /* Scan range: between two channels */
+    const struct chansets_scan s = { pmr171_scan_prio, ends ? pmr171_scan_from : 0u, ends ? pmr171_scan_to : 0u };
+    chansets_clear(run && ts.txrx_mode != TRX_MODE_TX, &s, &c);
     chansets_text(run, &c, t);
     if (c.cleared) Pmr171ChanUi_ChanTouched(PMR171_CHANUI_ALL);   /* recall-keyed-8: the channel applied, from its new record */
     return c.left;

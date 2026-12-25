@@ -945,7 +945,7 @@ static void __attribute__ ((noinline)) UiReadSettingEEPROM_UInt8(uint16_t addr, 
     if(ConfigStorage_ReadVariable(addr, &value) == 0)
     {
         *val_ptr = value;
-        if (*val_ptr < min_val || *val_ptr > max_val || load_default)
+        if (value < min_val || value > max_val || load_default)
         {
             *val_ptr = default_val;
         }
@@ -1664,6 +1664,18 @@ void UiConfiguration_FixDefaultsNotLoadedIssue()
     }
 }
 
+#ifdef PMR171_BOARD
+/* world-lows: the store holds settings of ours, this version's, an older one's or a later one's. A later one's entries that
+ * this version doesn't know are read by nothing here and stay in the store, and a value out of this version's range loads its
+ * default. So an id never changes its meaning: a setting that means something else takes a new id. */
+static bool UiConfiguration_HasRecord(void)
+{
+    uint16_t n = 0;
+    const uint16_t st = ConfigStorage_ReadVariable(EEPROM_NUMBER_OF_ENTRIES, &n);
+    return mv_cfg_has_record(ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH, st, n, NB_OF_VAR) != 0;
+}
+#endif
+
 /**
  * Loads values stored in non-volatile memory into ram.
  * @param load_freq_mode_defaults if true, frequency default values will be loaded instead of EEPROM values, all other values are untouched.
@@ -1679,9 +1691,7 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
     /* rx-sound: a store without our record (blank, the stock's sectors after a restore)
      * or no store at all gives every setting its default at once */
     {
-        uint16_t n = 0;
-        const uint16_t st = ConfigStorage_ReadVariable(EEPROM_NUMBER_OF_ENTRIES, &n);
-        const bool rec = mv_cfg_has_record(ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH, st, n, EEPROM_FIRST_UNUSED);
+        const bool rec = UiConfiguration_HasRecord();
         if (!rec) { load_eeprom_defaults = true; }
         uint16_t mark = 0;   /* import-boot: the import's values stay in RAM on a defaults load (ReadConfigEntries) */
         pmr171_cal_marked = ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH

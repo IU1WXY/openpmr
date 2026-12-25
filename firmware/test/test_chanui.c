@@ -1233,6 +1233,48 @@ static void t_page(void)
     CHECK(with > 5 && without > 5);
 }
 
+/* world-lows: each way out of a built-in list keeps its place for the next time; what its marks mean is worked out once */
+static unsigned bits_read;
+uint8_t __real_wc_bits(uint16_t idx);
+uint8_t __wrap_wc_bits(uint16_t idx) { bits_read++; return __real_wc_bits(idx); }
+static void t_leave_list(void)
+{
+    static const uint8_t out[] = { CUI_K_AF_LONG, CUI_K_AB, CUI_K_LEFT };
+    struct chanui u;
+    for (unsigned k = 0; k < sizeof out; k++) {
+        chanui_init(&u, CHAN_COUNT);
+        CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LISTS);
+        u.sel = 0;
+        CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_LIST && u.cur == WC_ADDR(0, 0));
+        CHECK(chanui_turn(&u, 3) == CUI_A_DRAW && u.cur == WC_ADDR(0, 3));
+        CHECK(chanui_key(&u, out[k]) == CUI_A_DRAW && u.state == (out[k] == CUI_K_LEFT ? CUI_LISTS : CUI_VFO));
+        if (u.state == CUI_VFO) CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LISTS && u.sel == 0);
+        CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_LIST && u.cur == WC_ADDR(0, 3));
+    }
+    const char *a[CHANUI_LEGENDS], *b[CHANUI_LEGENDS];
+    chanui_init(&u, CHAN_COUNT);
+    u.state = CUI_LIST;
+    for (unsigned s = 0; s < wc_nsets; s++) {
+        u.cur = WC_ADDR(s, 0);
+        const unsigned n = chanui_legend(&u, a);
+        bits_read = 0;
+        for (int d = 0; d < 5; d++) {
+            chanui_turn(&u, 1);
+            CHECK(chanui_legend(&u, b) == n);
+            for (unsigned i = 0; i < n; i++) CHECK(!strcmp(a[i], b[i]));
+        }
+        CHECK(bits_read == 0);
+        /* right after another list, the user's own or a built-in one: this one's own marks */
+        uint8_t any = 0;
+        for (unsigned i = 0; i < wc_sets[s].channels; i++) any |= wc_bits(WC_ADDR(s, i));
+        bool q = false, d = false, t = false;
+        for (unsigned i = 0; i < n; i++) { q |= a[i][0] == '?'; d |= a[i][0] == 'K'; t |= a[i][0] == 'T'; }
+        CHECK(q == ((any & WC_UNSURE) != 0) && d == ((any & WC_DATA) != 0) && t == (WC_TONE(any) != 0));
+    }
+    u.cur = 0;
+    CHECK(chanui_legend(&u, a) == 4 && !strcmp(a[3], "K skip"));
+}
+
 /* world-list: a built-in channel copied to the user's own */
 static void t_copy(void)
 {
@@ -1288,6 +1330,7 @@ int main(void)
     t_store();
     t_menu();
     t_list();
+    t_leave_list();
     t_filter();
     t_scanrange();
     t_cat();

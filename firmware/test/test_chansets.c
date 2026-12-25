@@ -116,9 +116,9 @@ static void t_clear(void)
     struct chansets_count c;
     char t[CHANSETS_TEXT];
     fresh(); keep();                                          /* an empty store: nothing to ask, nothing written */
-    chansets_clear(0, &c); CHECK(c.cleared == 0 && c.left == 0);
+    chansets_clear(0, NULL, &c); CHECK(c.cleared == 0 && c.left == 0);
     chansets_text(0, &c, t); CHECK(!strcmp(t, "No old set channels to clear"));
-    chansets_clear(1, &c); CHECK(c.cleared == 0 && c.left == 0 && stores == 0);
+    chansets_clear(1, NULL, &c); CHECK(c.cleared == 0 && c.left == 0 && stores == 0);
     chansets_text(1, &c, t); CHECK(!strcmp(t, "No old set channels to clear"));
     /* each region's sets in a store with every other channel in use, one of them a set's channel copied elsewhere: they
      * are counted, then cleared, and every other row is the same byte for byte, its extension too */
@@ -139,16 +139,16 @@ static void t_clear(void)
         if (reg == CA) CHECK(n == 137);
         if (reg == US) CHECK(n == 149);
         keep();
-        chansets_clear(0, &c);
+        chansets_clear(0, NULL, &c);
         CHECK(c.left == n && c.cleared == 0 && stores == 0 && !memcmp(was, store, sizeof was));
-        chansets_clear(1, &c);
+        chansets_clear(1, NULL, &c);
         CHECK(c.left == 0 && c.cleared == n && stores == n);
         for (unsigned s = 0; s < CHAN_COUNT; s++) {
             struct chansets_entry e;
             if (in_blocks(s) && chansets_entry_at(reg, (uint16_t)s, &e)) CHECK(store[s].rx_hz == 0 && !store[s].name[0]);
             else CHECK(same_slot(s));
         }
-        stores = 0; chansets_clear(1, &c); CHECK(c.cleared == 0 && c.left == 0 && stores == 0);   /* a second time: nothing */
+        stores = 0; chansets_clear(1, NULL, &c); CHECK(c.cleared == 0 && c.left == 0 && stores == 0);   /* a second time: nothing */
     }
     /* every single change to a set's channel keeps it, and only it */
     static const char *const what[] = { "name", "a letter's case", "RX", "TX", "RX mode", "TX mode", "TX tone", "RX tone", "skip", "TX off", "filter",
@@ -158,7 +158,7 @@ static void t_clear(void)
         const uint16_t slot = split ? 874 : 805;              /* marine 85A or 85, simplex or duplex by region; CB 06 */
         for (unsigned s = 800; s < CHAN_COUNT; s++) if (in_blocks(s)) put_set(reg, (uint16_t)s, 0);
         CHECK(chansets_untouched(slot));
-        chansets_clear(0, &c);
+        chansets_clear(0, NULL, &c);
         const unsigned n = c.left;
         chan_record_t r = *chan_get(slot);
         uint8_t x[CHAN_EXT_SIZE] = { 1 };
@@ -183,7 +183,7 @@ static void t_clear(void)
         }
         CHECK((w >= 13 ? chan_write_record_ext(slot, &r, x) : chan_write_record(slot, &r)) == 0);
         keep();
-        chansets_clear(1, &c);
+        chansets_clear(1, NULL, &c);
         const bool ok = c.cleared == n - 1u && c.left == 0 && same_slot(slot) && store[slot].rx_hz != 0;
         CHECK(ok);
         if (!ok) printf("  not kept: region %u, slot %u, %s\n", reg, slot, what[w]);
@@ -197,16 +197,62 @@ static void t_clear(void)
     /* the store refuses: counted, said, and the rest are still there for another try */
     fresh(); for (unsigned s = 800; s < CHAN_COUNT; s++) if (in_blocks(s)) put_set(US, (uint16_t)s, 0);
     refuse_from = 990; keep();
-    chansets_clear(1, &c);
+    chansets_clear(1, NULL, &c);
     CHECK(c.left == 10 && c.cleared == 139);
     for (unsigned s = 990; s < CHAN_COUNT; s++) CHECK(same_slot(s));
     chansets_text(1, &c, t); CHECK(!strcmp(t, "Cleared 139 of 149: try again"));
-    refuse_from = -1; chansets_clear(1, &c); CHECK(c.left == 0 && c.cleared == 10);
+    refuse_from = -1; chansets_clear(1, NULL, &c); CHECK(c.left == 0 && c.cleared == 10);
+    /* world-lows: the priority channel or a Scan end among the cleared ones is told, 1 to 1000 as Settings has them */
+    static const struct { struct chansets_scan s; uint8_t want; } sc[] = {
+        { { 0, 0, 0 }, 0 }, { { 806, 0, 0 }, CHANSETS_PRIO }, { { 805, 0, 0 }, 0 }, { { 7, 1, 1000 }, 0 }, { { 0, 801, 1000 }, CHANSETS_END },
+        { { 0, 1, 840 }, CHANSETS_END }, { { 1000, 805, 820 }, CHANSETS_PRIO | CHANSETS_END }, { { 999, 805, 805 }, CHANSETS_PRIO } };
+    for (unsigned i = 0; i < sizeof sc / sizeof sc[0]; i++) {
+        fresh(); for (unsigned k = 800; k < CHAN_COUNT; k++) if (in_blocks(k)) put_set(US, (uint16_t)k, 0);
+        chan_record_t mine = *chan_get(804);                /* 805 was changed: the user's */
+        mine.name[0] = 'M';
+        CHECK(chan_write_record(804, &mine) == 0);
+        chansets_clear(0, &sc[i].s, &c); CHECK(c.scan == 0 && c.left == 148);
+        refuse_from = 804; chansets_clear(1, &sc[i].s, &c); CHECK(c.scan == (sc[i].s.from == 801 ? CHANSETS_END : 0));   /* the store refused the rest */
+        refuse_from = -1;
+        fresh(); for (unsigned k = 800; k < CHAN_COUNT; k++) if (in_blocks(k)) put_set(US, (uint16_t)k, 0);
+        CHECK(chan_write_record(804, &mine) == 0);
+        chansets_clear(1, &sc[i].s, &c); CHECK(c.scan == sc[i].want && c.cleared == 148);
+        chansets_clear(1, &sc[i].s, &c); CHECK(c.scan == 0 && c.cleared == 0);
+    }
     /* the texts, 32 characters at most with every slot counted */
     static const struct { int run; struct chansets_count c; const char *t; } say[] = {
-        { 0, { 0, 137 }, "Clears 137 channels, yours stay" }, { 0, { 0, 1 }, "Clears 1 channel, yours stay" }, { 1, { 137, 0 }, "Cleared 137 channels" },
-        { 1, { 1, 0 }, "Cleared 1 channel" }, { 1, { 0, 180 }, "Cleared 0 of 180: try again" }, { 1, { 0, 0 }, "No old set channels to clear" } };
+        { 0, { 0, 137, 0 }, "Clears 137 channels, yours stay" }, { 0, { 0, 1, 0 }, "Clears 1 channel, yours stay" }, { 1, { 137, 0, 0 }, "Cleared 137 channels" },
+        { 1, { 1, 0, 0 }, "Cleared 1 channel" }, { 1, { 0, 180, 0 }, "Cleared 0 of 180: try again" }, { 1, { 0, 0, 0 }, "No old set channels to clear" },
+        { 1, { 200, 0, CHANSETS_PRIO }, "Cleared 200, priority one too" }, { 1, { 200, 0, CHANSETS_END }, "Cleared 200, a Scan end too" },
+        { 1, { 200, 0, CHANSETS_PRIO | CHANSETS_END }, "Cleared 200, Scan channels too" }, { 1, { 5, 1, CHANSETS_PRIO }, "Cleared 5 of 6: try again" } };
     for (unsigned i = 0; i < sizeof say / sizeof say[0]; i++) { chansets_text(say[i].run, &say[i].c, t); CHECK(!strcmp(t, say[i].t) && strlen(t) <= 32); }
+}
+
+/* world-lows: the radio's own call: Settings' priority channel, and the two channels only when a scan runs between them */
+enum { TRX_MODE_RX, TRX_MODE_TX, PMR171_CHANUI_ALL };
+static struct { int txrx_mode; } ts;
+static uint8_t pmr171_scan_range;
+static uint16_t pmr171_scan_from, pmr171_scan_to, pmr171_scan_prio;
+static unsigned touched;
+static void Pmr171ChanUi_ChanTouched(int what) { touched += what == PMR171_CHANUI_ALL; }
+#include CSG_C
+static void t_glue(void)
+{
+    static const struct { uint8_t range; uint16_t prio, from, to; const char *t; } g[] = {
+        { 0, 0, 805, 820, "Cleared 149 channels" }, { 1, 0, 805, 1000, "Cleared 149, a Scan end too" }, { 1, 0, 1, 820, "Cleared 149, a Scan end too" },
+        { 2, 0, 805, 820, "Cleared 149 channels" }, { 1, 0, 1, 1000, "Cleared 149 channels" }, { 0, 806, 805, 820, "Cleared 149, priority one too" },
+        { 1, 806, 805, 820, "Cleared 149, Scan channels too" } };
+    for (unsigned i = 0; i < sizeof g / sizeof g[0]; i++) {
+        char t[CHANSETS_TEXT];
+        fresh(); for (unsigned k = 800; k < CHAN_COUNT; k++) if (in_blocks(k)) put_set(TXP_REGION_US, (uint16_t)k, 0);
+        pmr171_scan_range = g[i].range; pmr171_scan_prio = g[i].prio; pmr171_scan_from = g[i].from; pmr171_scan_to = g[i].to;
+        touched = 0;
+        CHECK(Pmr171Chan_OldSets(0, t) == 149 && !strcmp(t, "Clears 149 channels, yours stay") && !touched);
+        ts.txrx_mode = TRX_MODE_TX;                         /* never while it transmits */
+        CHECK(Pmr171Chan_OldSets(1, t) == 149 && !touched && store[805].rx_hz);
+        ts.txrx_mode = TRX_MODE_RX;
+        CHECK(Pmr171Chan_OldSets(1, t) == 0 && !strcmp(t, g[i].t) && touched == 1 && !store[805].rx_hz);
+    }
 }
 
 int main(void)
@@ -302,6 +348,7 @@ int main(void)
     CHECK(count(TXP_REGION_COUNT, 2) == count(NO, 2));
     /* loading: first start keeps a slot in use; the menu replaces and clears */
     t_clear();
+    t_glue();
     t_regional_agrees();
     printf("chansets: %d checks, %d failed\n", checks, fails);
     return fails != 0;

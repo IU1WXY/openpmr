@@ -1178,7 +1178,7 @@ build/storedump: ../tools/swd/storedump.c chanstore/chanstore.c chanstore/chs2.c
 # ui_driver.c, over the real store on test_flash_store.c's flash
 SR_CFG = $(SR_UI:ui_driver.c=ui_configuration.c)
 SR_MAIN = $(dir $(FLASH_SRC))../../src/uhsdr_main.c
-build/test_save_result: $(SR_MAIN) test/test_save_result.c test/test_flash_store.c test/glue_cut.awk uitime/uitime.h chanstore/chanstore.c chanstore/chs2.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(SR_UI) $(SR_CFG) $(SR_UI:ui_driver.c=radio_management.c) | build
+build/test_save_result: mainview/mainview.c $(SR_MAIN) test/test_save_result.c test/test_flash_store.c test/glue_cut.awk uitime/uitime.h chanstore/chanstore.c chanstore/chs2.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(SR_UI) $(SR_CFG) $(SR_UI:ui_driver.c=radio_management.c) | build
 	awk '/^static uint16_t UiWriteSettingEEPROM_UInt16\(uint16_t addr, uint16_t set_val\)/{p=1} p&&/^#ifdef PMR171_BOARD/{exit} p{print}' $(SR_CFG) > build/sr_save.c
 	awk '/^static uint16_t __attribute__ \(\(noinline\)\) UiWriteSettingEEPROM_UInt32_16/{p=1} p&&/^#if 0/{exit} p{print}' $(SR_CFG) >> build/sr_save.c
 	awk '/^static uint16_t UiWriteSettingEEPROM_Filter\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
@@ -1186,6 +1186,8 @@ build/test_save_result: $(SR_MAIN) test/test_save_result.c test/test_flash_store
 	awk '/^\/\/ save-result: a save.s result/||/^uint16_t UiConfiguration_WriteConfigEntries\(/{p=1} p&&/^#ifdef PMR171_BOARD/{exit} p{print}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint32_t UiConfiguration_SettingsHash\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint16_t UiConfiguration_SaveEepromValues\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
+	awk -f test/glue_cut.awk -v re='^int mv_cfg_has_record[(]' mainview/mainview.c > build/sr_load.c
+	awk -f test/glue_cut.awk -v re='^(static )?(void|bool|int32_t) (__attribute__ [(][(]noinline[)][)] )?(UiReadSettingEEPROM_(UInt8|UInt8x2|UInt16|Int16|UInt32_16|Int32_16)|UiConfiguration_(ReadConfigEntryData|ReadConfigEntries|NeedsDefaultIndex|HasRecord))[(]' $(SR_CFG) >> build/sr_load.c
 	awk '/^\/\/ parity-fix-2: the settings saved once they/{p=1} p&&/^#define UI_NOTE_HOLD_MS/{exit} p{print}' $(SR_UI) > build/sr_auto.c
 	awk -f test/glue_cut.awk -v re='^(static )?(bool|void) UiDriver_(TellNotSaved|SaveConfiguration|SaveForRestart|PowerDownCleanup)[(]' $(SR_UI) > build/sr_off.c
 	awk '/^bool RadioManagement_TxStale\(/{p=1} p{print} p&&/^}/{exit}' $(SR_UI:ui_driver.c=radio_management.c) > build/sr_ptt.c
@@ -1194,7 +1196,7 @@ build/test_save_result: $(SR_MAIN) test/test_save_result.c test/test_flash_store
 	@test -s build/sr_start.c || { echo "save result: the store's start not found"; exit 1; }
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -Itest -Iuitime -I$(dir $(FLASH_SRC)) -I$(dir $(FLASH_SRC))../../drivers/pmr171 \
 	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' -DCONFIG_STORAGE_SRC='"$(abspath $(dir $(FLASH_SRC))../config_storage.h)"' \
-	  -DSR_SAVE_C='"$(abspath build/sr_save.c)"' -DSR_AUTO_C='"$(abspath build/sr_auto.c)"' -DSR_PTT_C='"$(abspath build/sr_ptt.c)"' -DSR_START_C='"$(abspath build/sr_start.c)"' -DSR_OFF_C='"$(abspath build/sr_off.c)"' test/test_save_result.c chanstore/chanstore.c chanstore/chs2.c -o $@
+	  -DSR_SAVE_C='"$(abspath build/sr_save.c)"' -DSR_LOAD_C='"$(abspath build/sr_load.c)"' -DSR_AUTO_C='"$(abspath build/sr_auto.c)"' -DSR_PTT_C='"$(abspath build/sr_ptt.c)"' -DSR_START_C='"$(abspath build/sr_start.c)"' -DSR_OFF_C='"$(abspath build/sr_off.c)"' test/test_save_result.c chanstore/chanstore.c chanstore/chs2.c -o $@
 
 # firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
 SIM = ../tools/catsim/catsim.c ../tools/catsim/catsim_bound.c
@@ -1434,13 +1436,16 @@ build/test_chanstore: $(CHS) $(CAL) test/test_chanstore.c | build
 build/test_chs2: $(CHS) $(CAL) test/test_chs2.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_chansets: $(CST) $(TXP) channel/channel_manager.c test/test_chansets.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+CSG = ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_chansets_glue.c
+build/test_chansets: $(CST) $(TXP) channel/channel_manager.c test/test_chansets.c test/glue_cut.awk $(CSG) | build
+	awk -f test/glue_cut.awk -v re='^unsigned Pmr171Chan_OldSets[(]' $(CSG) > build/chansets_glue.c
+	@test -s build/chansets_glue.c || { echo "chansets: the glue's clear not found"; exit 1; }
+	$(CC) $(CFLAGS) -DCSG_C='"$(abspath build/chansets_glue.c)"' $(filter-out test/glue_cut.awk $(CSG),$^) -o $@
 
 build/test_memmap: $(MMP) $(CUI) $(WCN) channel/channel_manager.c $(OPR) test/test_memmap.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_chanui: $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) test/test_chanui.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(CFLAGS) -Wl,--wrap=wc_bits $^ -o $@
 build/test_cwtext: $(CWT) test/test_cwtext.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_acall: acall/acall.c $(CWT) test/test_acall.c | build

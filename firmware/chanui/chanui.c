@@ -666,6 +666,7 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
         return key == CUI_K_RIGHT ? CUI_A_SCAN_UP : CUI_A_SCAN_DOWN;
     }
     u->last_stop = SCAN_STOP_NONE;
+    if (u->state == CUI_LIST && wc_is(u->cur)) u->at = u->cur;   /* its list is left on it, whichever key closes it */
     if (u->list && key == CUI_K_AF_LONG) return list_close(u);
     if (u->list && key == CUI_K_AB) return list_vfo(u);
     if (key == CUI_K_AB && u->state != CUI_VFO) { u->state = CUI_VFO; return CUI_A_LEAVE; }   /* chan-fix: from the pick, name entry and menus too */
@@ -704,7 +705,6 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
         u->typed = 0;
         if (ud) return chanui_turn(u, ud);
         if (wc_is(u->cur)) {
-            u->at = u->cur;
             if (key == CUI_K_RIGHT) return chanui_copy(u, u->cur);
             if (lr) return say(u, "MENU goes to it, then hold to scan");
         }
@@ -1046,13 +1046,18 @@ unsigned chanui_legend(const struct chanui *u, const char *part[CHANUI_LEGENDS])
         part[0] = "T tone"; part[1] = "D DCS"; part[2] = "S split"; part[3] = "K skip";
         return 4;
     }
-    bool unsure = false, two = false, data = false, tone = false;
-    for (uint16_t i = 0; i < count; i++) {
-        const uint8_t b = wc_bits((uint16_t)(base + i));
-        unsure |= (b & WC_UNSURE) != 0u;
-        data |= (b & WC_DATA) != 0u;
-        tone |= WC_TONE(b) != 0u;
-        two |= (wc_get((uint16_t)(base + i))->flags & CHAN_FLAG_SPLIT) != 0u;
+    static uint16_t of = WC_NONE;                    /* world-lows: the list these are of. The table never changes, so once a list */
+    static bool unsure, two, data, tone;
+    if (of != base) {
+        unsure = two = data = tone = false;
+        for (uint16_t i = 0; i < count; i++) {
+            const uint8_t b = wc_bits((uint16_t)(base + i));
+            unsure |= (b & WC_UNSURE) != 0u;
+            data |= (b & WC_DATA) != 0u;
+            tone |= WC_TONE(b) != 0u;
+            two |= (wc_get((uint16_t)(base + i))->flags & CHAN_FLAG_SPLIT) != 0u;
+        }
+        of = base;
     }
     if (unsure) part[n++] = "? 1 source";
     if (two)    part[n++] = "S 2 freq";

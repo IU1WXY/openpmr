@@ -49,10 +49,15 @@ int chansets_entry_at(uint8_t region, uint16_t slot, struct chansets_entry *e);
  * field but its number and band, and no power, watts, step or DCS code of its own. */
 int chansets_untouched(uint16_t slot);
 
-struct chansets_count { uint16_t cleared, left; };
+/* world-lows: Settings' channels to scan with, 1 to 1000, 0 for none: the priority channel, and the two ends */
+struct chansets_scan { uint16_t prio, from, to; };
+#define CHANSETS_PRIO 1u
+#define CHANSETS_END  2u
+struct chansets_count { uint16_t cleared, left; uint8_t scan; };   /* scan: CHANSETS_PRIO and _END, those it cleared */
 /* The channels of chansets_untouched: with run 0 only counted, in left; else cleared through chan_write_record, left the
- * ones the store refused. Nothing else in the store is written. */
-void chansets_clear(int run, struct chansets_count *c);
+ * ones the store refused. Nothing else in the store is written. An end at 1000, the last there is, bounds a scan whether it
+ * holds a channel or not, so it isn't told of. s may be NULL. */
+void chansets_clear(int run, const struct chansets_scan *s, struct chansets_count *c);
 /* What the action says, on the radio's page and to a link: before it runs (its question, or that there is nothing to
  * clear), and after. At most 32 characters. */
 #define CHANSETS_TEXT 48u            /* what the compiler counts */

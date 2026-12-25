@@ -210,18 +210,24 @@ int chansets_untouched(uint16_t slot)
     return 0;
 }
 
-void chansets_clear(int run, struct chansets_count *c)
+void chansets_clear(int run, const struct chansets_scan *scan, struct chansets_count *c)
 {
     static const chan_record_t none;
     c->cleared = c->left = 0;
+    c->scan = 0;
     for (unsigned b = 0; b < CHANSETS_BLOCKS; b++)
         for (uint16_t s = chansets_blocks[b].first; s < chansets_blocks[b].first + chansets_blocks[b].slots; s++) {
             if (!chansets_untouched(s))
                 continue;
-            if (run && chan_write_record(s, &none) == 0)
-                c->cleared++;
-            else
+            if (!run || chan_write_record(s, &none) != 0) {
                 c->left++;
+                continue;
+            }
+            c->cleared++;
+            if (scan && scan->prio == s + 1u)
+                c->scan |= CHANSETS_PRIO;
+            if (scan && s + 1u < CHAN_COUNT && (scan->from == s + 1u || scan->to == s + 1u))
+                c->scan |= CHANSETS_END;
         }
 }
 
@@ -230,6 +236,9 @@ void chansets_text(int run, const struct chansets_count *c, char t[CHANSETS_TEXT
     const unsigned n = c->cleared, l = c->left;
     if (run && l)
         snprintf(t, CHANSETS_TEXT, "Cleared %u of %u: try again", n, n + l);
+    else if (run && n && c->scan)
+        snprintf(t, CHANSETS_TEXT, "Cleared %u, %s too", n, c->scan == CHANSETS_PRIO ? "priority one"
+                 : c->scan == CHANSETS_END ? "a Scan end" : "Scan channels");
     else if (run && n)
         snprintf(t, CHANSETS_TEXT, "Cleared %u channel%s", n, n == 1u ? "" : "s");
     else if (l)

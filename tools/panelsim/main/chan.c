@@ -59,7 +59,7 @@ extern int sim_n_chan_sets;
 unsigned Pmr171Chan_OldSets(int run, char *t)
 {
     static uint16_t there = 137;
-    const struct chansets_count c = { run ? there : 0, run ? 0 : there };
+    const struct chansets_count c = { run ? there : 0, run ? 0 : there, 0 };
     if (run) { there = 0; sim_n_chan_sets++; }
     chansets_text(run, &c, t);
     return c.left;

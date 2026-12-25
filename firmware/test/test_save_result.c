@@ -12,7 +12,7 @@ int flash_store_main(void);
 /* ---- what the cut code uses ---- */
 enum { ConfigEntry_Stop = 0, ConfigEntry_UInt8, ConfigEntry_UInt16, ConfigEntry_UInt32_16, ConfigEntry_Int32_16,
        ConfigEntry_Int16, ConfigEntry_Int32, ConfigEntry_UInt8x2, ConfigEntry_TypeMask = 0xFFFF };
-typedef struct { int typeId; uint16_t id; volatile void *val_ptr; } ConfigEntryDescriptor;
+typedef struct { int typeId; uint16_t id; volatile void *val_ptr; int32_t val_default, val_min, val_max; } ConfigEntryDescriptor;
 typedef struct { uint32_t dial_value; uint8_t decod_mode, digital_mode; } VfoReg;
 typedef struct { uint32_t band_mode; } BandInfo;
 enum { TRX_MODE_RX, TRX_MODE_TX };
@@ -62,10 +62,10 @@ static uint32_t s_u32;
 static int32_t s_i32, s_wide;
 static const ConfigEntryDescriptor ConfigEntryInfo[] =
 {
-    { ConfigEntry_UInt8, 100, &s_u8 }, { ConfigEntry_UInt16, 101, &s_u16 }, { ConfigEntry_UInt32_16, 102, &s_u32 },
-    { ConfigEntry_Int32_16, 103, &s_i32 }, { ConfigEntry_Int16, 104, &s_i16 }, { ConfigEntry_UInt8x2, 105, &s_x2 },
-    { ConfigEntry_Int32, 106, &s_wide }, { ConfigEntry_UInt8, ID_REGION, &region }, { ConfigEntry_UInt16, ID_LAST, &s_last },
-    { ConfigEntry_Stop, 0, NULL },
+    { ConfigEntry_UInt8, 100, &s_u8, 7, 0, 200 }, { ConfigEntry_UInt16, 101, &s_u16, 8, 0, 50000 }, { ConfigEntry_UInt32_16, 102, &s_u32, 9, 0, 0xFFFF },
+    { ConfigEntry_Int32_16, 103, &s_i32, 0, -32768, 32767 }, { ConfigEntry_Int16, 104, &s_i16, 0, -32768, 32767 }, { ConfigEntry_UInt8x2, 105, &s_x2, 0, 0, 0xFFFF },
+    { ConfigEntry_Int32, 106, &s_wide, 0, 0, 0xFFFF }, { ConfigEntry_UInt8, ID_REGION, &region, 0, 0, 5 }, { ConfigEntry_UInt16, ID_LAST, &s_last, 0, 0, 0xFFFF },
+    { ConfigEntry_Stop, 0, NULL, 0, 0, 0 },
 };
 static uint32_t now_ms;
 static uint32_t HAL_GetTick(void) { return now_ms; }
@@ -92,6 +92,14 @@ uint16_t ConfigStorage_WriteVariable(uint16_t addr, uint16_t value)
 }
 
 #include SR_SAVE_C                       /* ui_configuration.c's save and hash */
+
+/* world-lows: the load of the same values, ui_configuration.c's own, with mainview.c's check of the count */
+#define EEPROM_NUMBER_OF_ENTRIES 407
+static bool pmr171_cal_marked;
+static int Pmr171EepromCal_LoadDefault(uint16_t id, int d, int marked) { (void)id; (void)marked; return d; }
+static int32_t UiConfiguration_CompareConfigBuildVersions(uint32_t a, uint32_t b, uint32_t c) { (void)a; (void)b; (void)c; return 0; }
+uint16_t ConfigStorage_ReadVariable(uint16_t addr, uint16_t *v) { return Flash_ReadVariable(addr, v); }
+#include SR_LOAD_C
 
 static uitime_note_t ui_note;
 static unsigned notes, turn_notes;       /* "Settings are not being saved"; the turn-over's own note */
@@ -208,6 +216,35 @@ static void fill_free(uint32_t free)     /* saves of one value until at most `fr
 static bool sr_region_is(uint16_t want) { uint16_t v = 0xFFFF; return Flash_ReadVariable(ID_REGION, &v) == 0 && v == want; }
 static void sr_run(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 500u) { now_ms += 500u; UiDriver_AutoSave(); } }
 
+/* world-lows: going back to this version from a later one: a count above its own keeps the settings, the later one's entries
+ * are left alone, and its values out of this version's range load their defaults */
+static void case_newer_store(void)
+{
+    enum { OWN = MAX_VAR_ADDR + 1u };
+    static const struct { uint16_t n; bool keeps; } cnt[] = {
+        { 1, true }, { OWN, true }, { OWN + 3u, true }, { NB_OF_VAR, true }, { NB_OF_VAR + 1u, false }, { 0x8000u, false }, { 0xFFFEu, false }, { 0xFFFFu, false }, { 0, false } };
+    CHECK(sr_start() && !UiConfiguration_HasRecord());   /* no count at all */
+    for (unsigned c = 0; c < sizeof cnt / sizeof cnt[0]; c++)
+    {
+        CHECK(sr_start());
+        sr_values(3);
+        CHECK(UiConfiguration_SaveEepromValues() == 0);
+        CHECK(Flash_UpdateVariable(EEPROM_NUMBER_OF_ENTRIES, cnt[c].n) == HAL_OK);
+        for (uint16_t k = 0; k < 3u; k++) CHECK(Flash_UpdateVariable((uint16_t)(OWN + k), (uint16_t)(0x5A00u + k)) == HAL_OK);
+        CHECK(Flash_UpdateVariable(ID_REGION, 6) == HAL_OK && Flash_UpdateVariable(100, 300) == HAL_OK);   /* a seventh region; a wider value */
+        sr_values(4);
+        const bool rec = UiConfiguration_HasRecord();
+        CHECK(rec == cnt[c].keeps);
+        UiConfiguration_ReadConfigEntries(!rec, UiConfiguration_NeedsDefaultIndex());
+        CHECK(s_u16 == (rec ? 3u : 8u) && s_u32 == (rec ? 3u : 9u) && s_x2 == (rec ? 3u : 0u) && s_last == (rec ? 3u : 0u));
+        CHECK(s_i16 == (rec ? 3 : 0) && s_i32 == (rec ? 3 : 0) && s_wide == (rec ? 0x30003 : 0));
+        CHECK(region == 0 && s_u8 == 7);
+        CHECK(UiConfiguration_SaveEepromValues() == 0);
+        for (uint16_t k = 0; k < 3u; k++) { uint16_t v = 0; CHECK(Flash_ReadVariable((uint16_t)(OWN + k), &v) == 0 && v == 0x5A00u + k); }
+    }
+    ts.configstore_in_use = CONFIGSTORE_IN_USE_ERROR;
+    CHECK(Flash_UpdateVariable(EEPROM_NUMBER_OF_ENTRIES, OWN) == HAL_OK && !UiConfiguration_HasRecord());
+}
 static void case_all_ok(void)
 {
     CHECK(sr_start());
@@ -689,6 +726,7 @@ static void case_cat_band(void)
 static const struct { const char *name; void (*fn)(void); } sr_cases[] =
 {
     { "a save that works says so, and writes nothing twice", case_all_ok },
+    { "world-lows: a later version's store keeps its settings", case_newer_store },
     { "each value failing alone: said, the rest saved, the next save finishes", case_each_fails },
     { "the first failure is the one reported; a second ends the save", case_first_kept },
     { "keyed or a key-up asked for: nothing written; saved after", case_keyed },
