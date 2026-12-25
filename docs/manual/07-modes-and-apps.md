@@ -36,6 +36,8 @@ Gap: the sources don't say which of the "built" modes have been seen decoding a 
 
 <!-- source: README.md, docs/public/release-notes-test11.md, docs/coverage.md, docs/deferred-features.md, commits fbda15b0, 47f054c6, f8f2b266, 981b0a0a, pull requests #72, #130, #160, #164, #166, #170, #179, #181, #183, #187 -->
 
+You don't have to change "TX audio from" for a send the radio makes itself (FT8, FT4, JS8, WSPR, Olivia, SSTV, Hellschreiber, A-CALL): it works on mic, and your microphone works at the next PTT. In test.15 and before, set it to USB audio first. <!-- TX -->
+
 A program on the computer can also key the radio by its sound alone, with VOX on and TX audio from USB (in plain DIGI, mic will do too). Make another device the computer's default sound output first, and give the radio's to your program only, or the computer's own sounds go out on the air too ([how, on Linux and Windows](05-transmitting.md#vox)). VOX did not work in earlier test builds. After the radio starts, or USB comes back, wait for 3 seconds of quiet before the first send: a send begun during that wait is not transmitted. If the program keys the radio by CAT or the RTS line, keep VOX off: the end of its first transmission locks VOX. [Chapter 5](05-transmitting.md#vox) says how to set the level for your computer, what locks VOX and how to open it. Built, tested on a computer, not yet on a radio. <!-- TX -->
 
 ## Station aids
