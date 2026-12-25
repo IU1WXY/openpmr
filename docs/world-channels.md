@@ -4,7 +4,7 @@
 
 Every known channel plan, ready to tune: 1,693 channels in 77 lists. The plans come from the public pages named at the end; only frequencies, numbers and tones were taken from them.
 
-A list marked "?" has channels not confirmed by a second source (327 channels in all): each rests on one page that isn't a regulator's own. To correct or add a channel, edit `tools/worldchan/channels.tsv`, name its source in `sources.tsv` and run `python3 -I tools/worldchan/gen.py`.
+A list marked "?" has channels not confirmed by a second source (329 channels in all): each rests on one page that isn't a regulator's own. To correct or add a channel, edit `tools/worldchan/channels.tsv`, name its source in `sources.tsv` and run `python3 -I tools/worldchan/gen.py`.
 
 Left out on purpose: the whole airband, broadcast bands, repeaters, and trunked, police and company channels.
 
@@ -95,7 +95,7 @@ Left out on purpose: the whole airband, broadcast bands, repeaters, and trunked,
 | FT8 | The dial for each band | 13 | 44 |
 | FT4 | The dial for each band | 11 | 44 |
 | JS8 | The dial for each band | 11 | 45 |
-| WSPR beacons | The dial for each band | 18 | 44, 46 |
+| WSPR beacons ? (2 of them) | The dial for each band | 18 | 44, 46 |
 | PSK31 | The dial for each band | 10 | 47, 62 |
 | RTTY, long distance | 80 and 40 m | 2 | 52 |
 | SSTV pictures | The centre for each band | 5 | 48, 49 |

@@ -1601,8 +1601,8 @@ amateur-wspr-dials	1	WSPR 0.136	136000		USB	-			46,44	yes
 amateur-wspr-dials	2	WSPR 0.474	474200		USB	-			46,44	yes
 amateur-wspr-dials	3	WSPR 1.837	1836600		USB	-			46,44	yes
 amateur-wspr-dials	4	WSPR 3.569	3568600		USB	-			46,44	yes
-amateur-wspr-dials	5	WSPR 5.287	5287200		USB	-			46,44	yes
-amateur-wspr-dials	6	WSPR 5.365	5364700		USB	-			46,44	yes
+amateur-wspr-dials	5	WSPR 5.287	5287200		USB	-			46	no
+amateur-wspr-dials	6	WSPR 5.365	5364700		USB	-			46	no
 amateur-wspr-dials	7	WSPR 7.039	7038600		USB	-			46,44	yes
 amateur-wspr-dials	8	WSPR 10.139	10138700		USB	-			46,44	yes
 amateur-wspr-dials	9	WSPR 14.096	14095600		USB	-			46,44	yes
