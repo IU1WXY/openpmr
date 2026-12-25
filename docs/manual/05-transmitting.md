@@ -35,6 +35,8 @@ Gap: the outer limits of Wide open ("TX off: outside wide open") aren't given in
 
 <!-- source: docs/settings-app.md §1, firmware/txpolicy/txpolicy.c, firmware/txrefuse/txrefuse.c, README.md -->
 
+4 m (70.0 to 70.5 MHz) shows in the BAND list when the region is ITU Region 1. Filters and Regional don't transmit there yet: its power, its SWR reading and which antenna socket it uses have not been measured on a radio.
+
 ## Power
 
 - The power is a step from 1 to 30. The stock firmware sets 1 to 25, and step 25 is its full drive. Steps 26 to 30 are ours, and they show red wherever the step is shown (the main screen, the PA key's Power panel, Tune power). A new setting starts at step 5. Set it in the PA key's Power panel: Settings › Transmit has no row for it. The panel and Tune power offer steps up to the radio's top for the mode: 30, or 25 in FM and on the board variants that stop at 25. The main screen shows "PA H" at that top and "PA L" below it.

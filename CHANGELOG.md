@@ -6,6 +6,7 @@ Changes since test.14. Where a line does not say it was tried on the radio, no r
 
 ### Transmit and protection
 
+- 4 m (70.0 to 70.5 MHz) is in the BAND list when the region is ITU Region 1, with its FT8 (70.154) and WSPR (70.091) frequencies. Filters and Regional still don't transmit there: nothing has been measured on 4 m yet. With any other region the BAND list is as before. Tested on a computer. <!-- TX -->
 - New setting, Hold TUNE, for an outside automatic tuner. On "Outside tuner", with the radio's own tuner off, holding TUNE sends a carrier of about 5 W for 3 s at most, and the SWR trip acts only above 10 for that time. It works on 160, 40, 20 and 17 m on a radio like the one measured (board variant 2, power range 0), and on any band whose power table you have filled in. Elsewhere it sends nothing and says so. After three tries without a match it waits 30 s. The default, "Radio's tuner", changes nothing. Tested on a computer. <!-- TX -->
 - The app's Stop also cancels an automatic tune that was about to start when you let go of PTT. Found by @aramder ([#414](https://github.com/picocryptfan/openpmr/pull/414)). Tested on a computer. <!-- TX -->
 - The app's Tune no longer takes over a tune that was started at the radio. It says the radio is transmitting, and that tune runs on when the app closes. The app's Stop still ends it. Found by @aramder ([#414](https://github.com/picocryptfan/openpmr/pull/414)). Tested on a computer. <!-- TX -->
