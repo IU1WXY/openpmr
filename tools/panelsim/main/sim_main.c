@@ -2074,7 +2074,7 @@ static void ui_scene(const char* s)
         if (sim_wspr_tx)   /* wspr-send: the beacon panel, on its Tone row; and the strip and status line */
         {
             if (sim_wspr_tx <= 2) Pmr171UiModes_Key(UK_MENU, false, 0);
-            for (int i = 0; sim_wspr_tx == 1 && i < 2; i++) Pmr171UiModes_Key(UK_UD, false, -1);
+            for (int i = 0; sim_wspr_tx == 1 && i < 3; i++) Pmr171UiModes_Key(UK_UD, false, -1);
             steps(30);
         }
         if (!strcmp(s, "wsprfull"))   /* a second slot on top of the first, then â¼ three times */
