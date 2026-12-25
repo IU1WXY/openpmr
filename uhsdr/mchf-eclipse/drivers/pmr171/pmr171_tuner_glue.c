@@ -1480,6 +1480,7 @@ int Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s)
 #else
 
 const char *Pmr171Tuner_Key(int is_long) { (void)is_long; return "The tune transmits: off in this receive-only image"; }
+const char *Pmr171Tuner_KeyFrom(int src) { (void)src; return Pmr171Tuner_Key(PMR171_TUNE_KEY_HELD); }
 const char *Pmr171Tuner_CatKey(int is_long) { (void)is_long; return NULL; }
 int         Pmr171Tuner_LinkStart(int src) { (void)src; return OPE_RX_ONLY << 8; }
 int         Pmr171Tuner_Stop(int src) { (void)src; return 0; }
