@@ -391,12 +391,12 @@ static void prepare(int s, bool lsb, uint32_t lead_ms)
 }
 
 static void silent(void) { hv_audio = hv_done = 0; ov_audio = js_audio = tx_audio = t_keyed = t_state = 0; wv_audio = 0; }
-static const char hell_text[] = "...CQ TEST DE TEST... ";    /* as pmr171_hell_glue.c sends it, dots and all: 8.4 s */
+static const char hell_sent[] = "...CQ TEST DE TEST... ";    /* as pmr171_hell_glue.c sends it, dots and all: 8.4 s */
 static void hell_begin(bool lsb)
 {
     silent();
     if (!hell_tx_init(&H, 48000.0f, sbflip_hz(lsb, 1000.0f), 1.0f, 1.0f)) { printf("FAIL: Hell doesn't start\n"); exit(1); }
-    hell_tx_start(&H, hell_text);
+    hell_tx_start(&H, hell_sent);
     hv_audio = 2;
 }
 /* s, or for SENDERS a WSPR beacon at 1500 Hz, or after it Feld Hell, from its first sample */
@@ -996,7 +996,7 @@ static const char *hell_read(bool lsb)
         if (s > most) { most = s; at = sh; }
     }
     size_t k = 0;
-    for (; k < strlen(hell_text) && at + (int)(k + 1) * 98 <= (int)hcols * HELL_ROWS; k++) {
+    for (; k < strlen(hell_sent) && at + (int)(k + 1) * 98 <= (int)hcols * HELL_ROWS; k++) {
         double top = -1e9;
         for (char ch = ' '; ch <= 'Z'; ch++) {
             double s = 0;
@@ -1025,7 +1025,7 @@ static void hell_row(void)
     static const float hz[2] = { 1000, 2000 };
     ts.tx_audio_source = TX_AUDIO_DIG;
     ts.tx_filter = 0;
-    len = (int)(sizeof hell_text - 1) * 98 * 48000 / 245 + 480;
+    len = (int)(sizeof hell_sent - 1) * 98 * 48000 / 245 + 480;
     for (int lsb = 0; lsb < 2; lsb++) for (int16_t comp = -1; comp <= 12; comp++) {
         ts.dmod_mode = lsb ? DEMOD_LSB : DEMOD_USB;
         hell_begin(lsb);
@@ -1047,7 +1047,7 @@ static void hell_row(void)
         const double own = hell_stray(1, hz[lsb], &own_in);
         CHECK(in > 0.99 && stray < own + 0.5 && own < -38, "Hell, %s, compressor %d: %.4f of it within 250 Hz, %.1f dB past 500 Hz, its own %.1f", lsb ? "LSB" : "USB", comp, in, stray, own);
         const char *const got = hell_read(lsb);
-        CHECK(!strncmp(got, hell_text, sizeof hell_text - 3), "Hell, %s, compressor %d: our decoder reads \"%s\"", lsb ? "LSB" : "USB", comp, got);
+        CHECK(!strncmp(got, hell_sent, sizeof hell_sent - 3), "Hell, %s, compressor %d: our decoder reads \"%s\"", lsb ? "LSB" : "USB", comp, got);
         if (comp == 2) printf("Hell %s: marks %.3f to %.3f of CW's, mean %.3f, %.1f dB past 500 Hz (its own %.1f), read \"%s\"\n", lsb ? "LSB" : "USB", lo, hi, mean_of(0, len), stray, own, got);
         if (hell_out && !lsb && comp == 2) {
             FILE *f = fopen(hell_out, "wb");
