@@ -509,7 +509,7 @@ int main(void)
         tn.port.fm_hi = fm_hi_at;
         rly.want = 0x5u;
         const char *say = start_tune(28400000u);
-        CHECK(say && !strcmp(say, "No tune in FM from 28 MHz") && end_res == TUN_RES_FM_HI && end_res == 20
+        CHECK(say && !strcmp(say, "No tune in narrow FM here") && end_res == TUN_RES_FM_HI && end_res == 20
               && !pend_start && !forgets && rly.want == 0x5u, "FM at 28.4 MHz: refused, nothing moved (%s)", say ? say : "started");
         CHECK(start_tune(14200000u) == NULL && pend_start == 1, "FM rule off below 28 MHz: started");
     }

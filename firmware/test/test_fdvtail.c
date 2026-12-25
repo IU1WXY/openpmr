@@ -202,6 +202,7 @@ static uint8_t pmr171_step_now, pmr171_cap_now;
 #define Pmr171TxCarrier_MoveRefused(hz) false
 #define Pmr171ChanUi_TxOff() chan_off_now
 #define Pmr171TxCarrier_SpurRefused(hz) spur_now
+#define Pmr171TxCarrier_PathMoved(hz) 0   /* fix-318-3 */
 #define Pmr171ChanUi_MoveTaken(hz, taken, back) ((void)0)
 #define Pmr171Oproto_TxRefused(r) ((void)(r))
 #define RadioManagement_Tune(on) false

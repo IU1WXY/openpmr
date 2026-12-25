@@ -756,7 +756,8 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_APP_USE_7                     991     // PMR-171 keyer-ui-2: apps 14 and 15 use counts (KEYER is 14; Apps shown, used ones first); 989-990 claimed by open branches
 #define EEPROM_PMR171_SB_KEEP                       992     // PMR-171 sb-poweroff: 992-994 each mode's last sideband, 2 bits a mode (firmware/uikeys uk_sb_keep), 0 none; 964-991 claimed by open branches
 #define PMR171_SB_KEEP_IDS                          3
-#define EEPROM_PMR171_LOW_POWER                     996     // PMR-171 tuner-floor: 1 allows power steps under the tuner's lowest, 0 (the default) not; 995 is #318's
+#define EEPROM_PMR171_PWRTAB_MARK                   995     // PMR-171 fix-318-3: 0x8000 once 10 m's power table points from before #318 were marked, bit i: point i of band index 9 to be measured again (firmware/pwrtab)
+#define EEPROM_PMR171_LOW_POWER                     996     // PMR-171 tuner-floor: 1 allows power steps under the tuner's lowest, 0 (the default) not
 #define EEPROM_PMR171_JS8_INFO                      997     // PMR-171 js8-keypad: 997-1011 JS8's INFO text, 15 ids, 2 characters an id, low byte first (empty: the model and OPENPMR)
 #define PMR171_JS8_INFO_IDS                         15
 #define EEPROM_PMR171_SPUR_TX                       1012    // PMR-171 spur-guard: 1 allows TX on 10 m and 6 m, 0 (the default) not
@@ -771,7 +772,8 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
     || EEPROM_PMR171_TUNER_SEARCH >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PA_TEMP_LIMIT >= EEPROM_FIRST_UNUSED \
     || EEPROM_PMR171_TUNER_MEM >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_LOW_POWER >= EEPROM_FIRST_UNUSED \
     || EEPROM_PMR171_SPUR_TX >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_TUNE_HOLD >= EEPROM_FIRST_UNUSED \
-    || EEPROM_PMR171_PWR_PCT >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PWR_BY >= EEPROM_FIRST_UNUSED
+    || EEPROM_PMR171_PWR_PCT >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PWR_BY >= EEPROM_FIRST_UNUSED \
+    || EEPROM_PMR171_PWRTAB_MARK >= EEPROM_FIRST_UNUSED
 #error "a PMR-171 store id at or above EEPROM_FIRST_UNUSED"
 #endif
 #if EEPROM_PMR171_METER_SCALE >= EEPROM_PMR171_TUNER_SWR && EEPROM_PMR171_METER_SCALE < EEPROM_PMR171_TUNER_SWR + 24

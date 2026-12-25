@@ -626,7 +626,7 @@ static void test_fm_hi(void)
     T.port.fm_hi = fm_hi_at;
     CHECK(tun_start_check(&T, 28400000u) == TUN_RES_FM_HI && tun_start(&T, 28400000u) == TUN_RES_FM_HI
           && T.state != TUN_TUNING, "FM at 28.4 MHz: refused at the start");
-    CHECK(!strcmp(tun_result_text(TUN_RES_FM_HI), "No tune in FM from 28 MHz"), "FM from 28 MHz: its text");
+    CHECK(!strcmp(tun_result_text(TUN_RES_FM_HI), "No tune in narrow FM here"), "FM on the direct path: its text");
     CHECK(tun_start(&T, 14200000u) == TUN_RES_NONE && T.state == TUN_TUNING, "14.2 MHz: started");
     char b[48];
     CHECK(!strcmp(tun_end_text(TUN_RES_LOW_POWER, 1, b, sizeof b), "Bypassed: low power"), "%s", b);

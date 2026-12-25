@@ -996,7 +996,7 @@ const char *tun_result_text(tun_result_t r)
         "PTT pressed", "Power not lowest", "Radio left TX", "No forward power",
         "No tuner on this model", "Outside the tuner's range", "Tuning", "Bad tuner setting",
         "Bypass within limit", "No tune step", "Low power",
-        "No tune in FM from 28 MHz",
+        "No tune in narrow FM here",
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
 }

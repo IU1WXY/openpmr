@@ -73,7 +73,9 @@ It restarts itself for this again only once the audio has run for 10 minutes wit
 | TX off: Crypt can't seal mode | The encryption can't be used in this mode. |
 | TX off: TX switching failed, unkey failed, restart | The radio's switching didn't work. Turn the radio off and on. |
 | TX off: TX IF not known | Your radio's TX value is missing or out of range. |
-| TX off: V/UHF drive not known, FM >28 MHz not known, meter cal not known | A value for this band isn't known yet. |
+| TX off: V/UHF drive not known, FM direct path not known, meter cal not known | A value for this band isn't known yet. |
+| TX off: FM IF path not known | FM below 30 MHz goes through the IF path, and how that path works on this board isn't known yet: on the PMR-171 it's known only for board variant A 2. |
+| TX off: FM path changes here | You moved the dial across 30 MHz while keyed in FM. FM takes another path there, so TX stops; key again at the new frequency. |
 | TX off: CW practice | CW practice is on. Key-ups are refused while it is. |
 | TX off: stray signals, 10/6 m | The radio can send stray signals on 10 m and 6 m ([chapter 5](05-transmitting.md), TX range and region). For a dummy load or tests, turn on Settings › Transmit › 10 m and 6 m TX. |
 | TX off: set off for channel | The channel you are on has its TX row set to off in the channel programmer ([chapter 3](03-keys-and-screens.md), Channel mode). Turn the row on, pick another channel or go to the VFO. |
@@ -91,7 +93,8 @@ Gap: the meaning column is written from the message table and the notes beside e
 
 Since test.11 (built, not seen on a radio unless a line says so): <!-- TX -->
 
-- Narrow FM on 10 m from 28 MHz (from the next build, your voice from the microphone only): the power loop stops at each power step's share of the band's level (pull request #36, issue #15), but a key-up still starts at the loop's lowest level, so expect about 15 W or more at any step. <!-- TX -->
+- Your voice from the microphone in narrow FM on 6 m goes out by a chip of its own, which has a power loop. The loop stops at each power step's share of the band's level (pull request #36, issue #15), but a key-up starts at the loop's lowest level, so expect a few watts at any step: 3.0 W at step 10 at first, on one radio. The watts shown on 6 m haven't been checked against an outside meter, in any mode. <!-- TX -->
+- Up to test.15, voice in narrow FM from the microphone on 10 m went the same way, and its lowest level is about 14.5 W. So when the radio is hot, the heat guard's lower step does nothing there. The other protections read the real power on 10 m. With #318 10 m FM takes the same path as the other modes, and the step and the heat guard hold. Tested on a computer, not on a radio. <!-- TX -->
 - The Power meter scale no longer lowers the noise floors, so a high scale no longer reads noise as a high SWR, and the watt limit stays at the stock's own factor at any scale (pull request #30). <!-- TX -->
 - High reflected power with no forward power reads as a fault and counts toward the SWR trip (pull request #67). <!-- TX -->
 - No false NO_SWR trip from the time before a key-up (pull request #86). <!-- TX -->

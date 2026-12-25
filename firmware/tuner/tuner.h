@@ -169,7 +169,7 @@ typedef enum {
     TUN_RES_NO_STEP,      /* not returned since fix-133-10 (no row tunes at step 1); kept so TUNER_STATE's end codes stay */
     TUN_RES_LOW_POWER,    /* fix-133-11: the band table has no row and a dwell read forward under TUN_MIN_CALC_W; or it has
                            * one and TUN_LOW_DWELLS in a row did (tune-range-2) */
-    TUN_RES_FM_HI,        /* fix-133-12: FM from 28 MHz (tun_port_t.fm_hi, #191's test): refused at the start, nothing moved */
+    TUN_RES_FM_HI,        /* fix-133-12: FM from the direct-FM edge (txsw_fm_hi_hz; tun_port_t.fm_hi, #191's test): refused at the start, nothing moved */
     TUN_RES_COUNT
 } tun_result_t;
 
@@ -178,7 +178,7 @@ typedef struct {
      * switch's selection, in the mode the tune keys). */
     txp_result_t (*check)(void *ctx, uint32_t hz);
     void *ctx;
-    /* fix-133-12: 1 when a tune at hz would key FM from 28 MHz (the glue: Pmr171TxCarrier_FmHiRefused with the
+    /* fix-133-12: 1 when a tune at hz would key FM from the direct-FM edge (txsw_fm_hi_hz; the glue: Pmr171TxCarrier_FmHiRefused with the
      * tune flag set, #191's test); NULL: never.  Asked at the start, before any relay moves or key-up. */
     int (*fm_hi)(void *ctx, uint32_t hz);
 } tun_port_t;

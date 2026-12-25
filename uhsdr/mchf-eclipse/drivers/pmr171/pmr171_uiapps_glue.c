@@ -1247,7 +1247,7 @@ static int pt_save(const char **msg)
     uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
     const int r = pwrtab_point_save(m, pmr171_board.a, &pt_edit, pt_edit_on, ts.txrx_mode == TRX_MODE_TX || ts.ptt_req, p);
-    if (r == PWRTAB_SAVE_DONE) pt_edit_on = 0u;
+    if (r == PWRTAB_SAVE_DONE) { pt_edit_on = 0u; Pmr171EepromCal_PwrPointSaved(pt_slot, (uint8_t)(pt_point - 1u)); }   /* fix-318-3 */
     *msg = r == PWRTAB_SAVE_BUSY ? busy : r == PWRTAB_SAVE_NONE ? m_ptnone : r == PWRTAB_SAVE_SAME ? m_ptsame
          : r == PWRTAB_SAVE_DONE ? m_ptsaved : m_ptwatts;
     return r;
@@ -1420,6 +1420,8 @@ static void set_help_draw(void)
     const int e = page && s.row < sp_n ? sp_idx[s.row] : -1;
     const char *wn = e == (int)ST_R_PWR_W ? Pmr171EepromCal_PwrWNote(RadioManagement_GetTXDialFrequency()) : NULL;   /* fix-66-8 */
     if (wn == NULL && e == (int)ST_R_PWR_W) wn = Pmr171Tuner_PowerNote();   /* watts-screen */
+    if ((e == (int)ST_R_PT_STEP || e == (int)ST_R_PT_WATTS) && Pmr171EepromCal_PwrPointRemeasure(pt_slot, (uint8_t)(pt_point - 1u)))
+        wn = "Measure this point again: stored when FM on 10 m took the direct path. Not used until saved.";   /* fix-318-3 */
     const char *h = s.msg ? s.msg : wn ? wn : e >= 0 ? st_help((unsigned)e, row_get(NULL, (unsigned)e))
                                            : st_groups[s.group < ST_GROUPS ? s.group : 0].desc;
     char line[48];

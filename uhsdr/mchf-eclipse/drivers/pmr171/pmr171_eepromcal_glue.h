@@ -59,6 +59,11 @@ extern uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS];
 /* The point (0-5) of drive slot slot (the band index 0-16) for this board's model, or NULL: a slot with
  * no row, a model not in pwrtab's table. */
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point);
+/* fix-318-3: 10 m's points from before #318 marked to be measured again (pwrtab_remeasure_mark), once, at the load */
+extern uint16_t pmr171_pwrtab_mark;
+void Pmr171EepromCal_PwrTabMark(void);
+int  Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point);   /* 1: marked, not used until saved again */
+void Pmr171EepromCal_PwrPointSaved(uint8_t slot, uint8_t point);       /* Save point stored it: the mark goes */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf);   /* power-steps: our step 1-25 */
 /* pwr-watts: the power setting in watts, 0.1 W; 0 steps (off: the step alone, as before) */
 extern uint16_t pmr171_pwr_w;
@@ -139,9 +144,9 @@ const char *Pmr171EepromCal_PwrWNote(uint32_t hz);
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n);
 /* fix-66-4 (Q2): power in watts set and this band's table not measured: the step it keys at, else 0 */
 uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void);
-/* pwr-watts: the 28 MHz FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */
+/* pwr-watts: the direct-FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);
-/* fix-66-2: the 28 MHz FM loop's cap step, pwrtab_loop_cap_step on the last drive worked out */
+/* fix-66-2: the direct-FM loop's cap step, pwrtab_loop_cap_step on the last drive worked out */
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap);
 /* pwr-watts-up-2: 1 when the loop's target is the table's watts (pwrtab_loop_fit): the loop reads meter-fit's watts */
 int Pmr171EepromCal_LoopFit(void);

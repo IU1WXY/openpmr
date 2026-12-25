@@ -447,7 +447,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 /* Tuner (cap bit 23): TUNER_STATE (0xA8) pushed when it changes, after HELLO and on taking control.
    state as tuner.h's state byte (0 bypassed, 1 matched, 2 tuning); band 0-11 (160-4 m) or 0xFF none;
    end as tuner.h's tun_result_t (0 running or none ... 16 bad config, 17 bypass within limit, 18 tune power
-   not measured, 19 low power, 20 FM from 28 MHz): OPROTO_TUNER_END_MAX is TUN_RES_COUNT - 1 (test_tune_glue checks it) */
+   not measured, 19 low power, 20 FM on the direct path, txsw_fm_hi_hz): OPROTO_TUNER_END_MAX is TUN_RES_COUNT - 1 (test_tune_glue checks it) */
 #define OPROTO_CAP_TUNER        (1u << 23)
 #define OPROTO_TUNER_STATE_LEN  7u
 #define OPROTO_TUNER_BANDS      12u

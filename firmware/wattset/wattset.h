@@ -97,7 +97,9 @@ wattset_show_t wattset_show_at(wattset_show_t kind, int measured);
 uint16_t wattset_shown(wattset_show_t kind, uint16_t dw);
 const char *wattset_text(wattset_show_t kind, uint16_t dw, uint16_t asked, char *out, unsigned n);
 
-/* 10 m FM can't be driven under about 14.5 W (#318): 1 when dw, set in watts, is refused at hz. */
+/* 10 m FM by the BK4819 itself can't be driven under about 14.5 W: 1 when dw, set in watts, is refused at hz. */
+/* For a radio whose narrow FM from the mic goes by the BK4819 itself on 10 m: a model row with no direct-FM edge of its own
+ * (txsw_fm_hi_hz: the stock's 28 MHz). On the PMR-171 that path starts at 30 MHz since #318, so nothing here applies */
 #define WATTSET_FM10_MIN_DW 150u
 #define WATTSET_FM10_NOTE   "10 m FM: 15 W only"
 int wattset_fm10_refused(int fm, uint32_t hz, uint16_t dw);

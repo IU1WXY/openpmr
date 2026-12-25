@@ -1051,6 +1051,63 @@ static void test_step_top(void)
     CHECK(n > 0u);
 }
 
+/* fix-318-3 (review of #318, item 1): 10 m's points stored before #318 came from the direct FM path (about
+ * 14.5 W at any step). They are marked once at the store's load, kept, and no drive reads them until each is
+ * saved again; points measured after the marking stay as they are. All watts made up. */
+static void test_remeasure(void)
+{
+    eepromcal_hfp_t t;
+    hfp_fill(&t);
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    uint8_t o;
+    CHECK(eepromcal_band_index_tx(P6, EEPROMCAL_ANY_VARIANT, 0, 28500000u, &o) == PWRTAB_REMEASURE_SLOT);
+    CHECK(eepromcal_band_index_tx(P6, EEPROMCAL_ANY_VARIANT, 0, 29600000u, &o) == PWRTAB_REMEASURE_SLOT);
+    static uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], use[PWRTAB_ROWS][PWRTAB_POINTS];
+    memset(tab, 0xFF, sizeof tab);
+    const int r9 = pwrtab_row(m, PWRTAB_REMEASURE_SLOT), r8 = pwrtab_row(m, 8);
+    CHECK(r9 >= 0 && r8 >= 0 && r8 != r9);
+    if (r9 < 0 || r8 < 0)
+        return;
+    const uint8_t s[] = { 1, 5, 10, 25 };
+    const uint16_t w[] = { 140, 145, 150, 155 };   /* a direct-path table: nearly flat */
+    set(tab[r9], s, w, 4);
+    tab[r9][5] = 0u;                                /* point 6 empty */
+    square_law(tab[r8]);
+    uint16_t mark = 0u;                             /* absent from an earlier build's store: 0 */
+    CHECK(pwrtab_remeasure_mark(m, tab, &mark) == 1 && mark == (PWRTAB_REMEASURE_DONE | 0x0Fu));
+    CHECK(pwrtab_remeasure_mark(m, tab, &mark) == 0 && mark == (PWRTAB_REMEASURE_DONE | 0x0Fu));   /* one shot */
+    for (uint8_t i = 0; i < PWRTAB_POINTS; i++)
+        CHECK(pwrtab_remeasure(mark, PWRTAB_REMEASURE_SLOT, i) == (i < 4u) && !pwrtab_remeasure(mark, 8, i));
+    CHECK(tab[r9][0] == pwrtab_pack(1, 140) && tab[r9][3] == pwrtab_pack(25, 155));   /* kept, not erased */
+    pwrtab_in_use(m, tab, mark, use);
+    for (unsigned i = 0; i < PWRTAB_POINTS; i++)
+        CHECK(use[r9][i] == (i < 4u ? 0xFFFFu : tab[r9][i]));
+    CHECK(memcmp(use[r8], tab[r8], sizeof use[r8]) == 0);
+    /* watts mode on 10 m: the old table would be read as measured; marked, the user's step, not measured */
+    pwrtab_drive_t d;
+    float f = 0, sf = 0;
+    CHECK(pwrtab_tx_factor_held(P6, 2, &t, 0, tab, 9, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 5, 0, 0, &f, &d) && d.measured);
+    CHECK(pwrtab_tx_factor_held(P6, 2, &t, 0, use, 9, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 5, 0, 0, &f, &d));
+    CHECK(!d.measured && d.st == PWRTAB_UNMEASURED && d.hold_step == 0.0f);
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 9, 0, eepromcal_hfp_step(5, 0), &sf) && near(f, sf));
+    CHECK(pwrtab_tx_refused(P6, 2, &t, 0, use, 9, PWRTAB_K_STEADY, 200, 5, 0) == PWRTAB_OK);
+    /* 15 m is read as before */
+    CHECK(pwrtab_tx_factor_held(P6, 2, &t, 0, use, 8, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 5, 0, 0, &f, &d) && d.measured);
+    /* a point saved again is used; the rest stay marked */
+    tab[r9][0] = pwrtab_pack(1, 20);
+    pwrtab_remeasure_clear(&mark, PWRTAB_REMEASURE_SLOT, 0);
+    CHECK(mark == (PWRTAB_REMEASURE_DONE | 0x0Eu) && !pwrtab_remeasure(mark, PWRTAB_REMEASURE_SLOT, 0));
+    pwrtab_in_use(m, tab, mark, use);
+    CHECK(use[r9][0] == pwrtab_pack(1, 20) && use[r9][1] == 0xFFFFu);
+    /* a fresh store, or points measured after the marking: nothing marked */
+    uint16_t fresh = 0u;
+    static uint16_t none[PWRTAB_ROWS][PWRTAB_POINTS];
+    CHECK(pwrtab_remeasure_mark(m, none, &fresh) == 1 && fresh == PWRTAB_REMEASURE_DONE);
+    CHECK(pwrtab_remeasure_mark(m, tab, &fresh) == 0 && fresh == PWRTAB_REMEASURE_DONE);
+    for (uint8_t i = 0; i < PWRTAB_POINTS; i++)
+        CHECK(!pwrtab_remeasure(fresh, PWRTAB_REMEASURE_SLOT, i));
+}
+
 /* pwr-watts-top30 (the owner's yes to question 92, 22 Dec 2026): one top for both modes. On A 2 a table measured
  * to step 30 is accepted and the drive reaches it; FM, and FM's tune key-up with tune power on keep-current,
  * stop at FM's top (eepromcal_step_top(model, variant, 1), the one source StepInEffect uses); A 0, 1 and 3 keep 25. */
@@ -1211,6 +1268,7 @@ int main(void)
     test_off_unchanged();
     test_watts_top();
     test_step_top();
+    test_remeasure();
     test_top30();
     printf("pwrtab: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
