@@ -61,6 +61,7 @@ Changes since test.14. Where a line does not say it was tried on the radio, no r
 
 ### Settings, key slots and channels
 
+- The channel sets follow today's plans: Canada's marine channels 01, 03 and 23 are on two frequencies and 04A and 62A on one, marine 27 and 28 are on one frequency outside North America (named 1027 and 1028), the Canadian FRS set has the 22 simplex channels, and the US marine set starts at 01A. Channels already in your radio stay as they are until you use "Load channel sets". Tested on a computer.
 - When writing the store keeps failing, the radio stops trying after three failed copies, until the next start. Before, each save could erase the sector again and hold the radio up. Saves that still fit go in; the others are refused, as after three failed erases. Found by @aramder ([#414](https://github.com/picocryptfan/openpmr/pull/414)). Tested on a computer.
 - A settings restore sets Preamp before RF gain. Before, an RF gain over 48 could come back as 48 when the radio was on preamp B. Found by @aramder ([#414](https://github.com/picocryptfan/openpmr/pull/414)). Tested on a computer.
 - The app shows the radio's RIT and XIT offsets, and its R/X key turns the last offset back on. Before, it always read them as 0. Found during the review of [#414](https://github.com/picocryptfan/openpmr/pull/414). Tested on a computer.
