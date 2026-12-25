@@ -67,9 +67,9 @@
 #ifdef PMR171_BOARD
 #ifdef PMR171_CAT
 #include "pmr171_hop_glue.h"
-#include "pmr171_fdv.h"
 #include "pmr171_crypt_clear.h"
 #endif
+#include "pmr171_fdv.h"   // freedv-tail: Pmr171Fdv_Ready, asked with or without the USB link
 #include "pmr171_txrefuse_glue.h"
 #include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_TxOff
 #include "pmr171_modekey_glue.h"
