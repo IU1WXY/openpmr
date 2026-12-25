@@ -43,7 +43,7 @@ static const um_pair_t bar[] = { { "knob", "tune" }, { "\xE2\x96\xB2\xE2\x96\xBC
 #define pan 0
 static void panel(bool force) { (void)force; }
 #else
-static const um_pair_t bar[] = { { "knob", "tune" }, { "\xE2\x96\xB2\xE2\x96\xBC", "scroll" }, { "MENU", "beacon, hold: apps" } };   /* ▲▼ */
+static const um_pair_t bar[] = { { "knob", "tune" }, { "\xE2\x96\xB2\xE2\x96\xBC", "scroll" }, { "MENU", "send" }, { "hold", "apps" } };   /* ▲▼ */
 static const um_pair_t bar_pan[] = { { "\xE2\x96\xB2\xE2\x96\xBC", "row" }, { "\xE2\x97\x80\xE2\x96\xB6", "or knob: change" }, { "MENU", "close" } };
 static const um_pair_t bar_next[] = { { "\xE2\x96\xB2\xE2\x96\xBC", "row" }, { "MENU", "send one beacon" } };
 enum { P_SEND = 0, P_POWER, P_TONE, P_NEXT, P_ROWS };
@@ -226,7 +226,11 @@ static void status(bool force)
     snprintf(b, sizeof b, "next %lu:%02lu   %s   %u heard", (unsigned long)(left / 60u), (unsigned long)(left % 60u), st, (unsigned)n_h);
 #ifndef PMR171_RX_ONLY
     struct pmr171_wsprtx_view v;
+    static uint8_t kind;
+    const uint8_t kind_was = kind;
     Pmr171WsprTx_View(&v);
+    kind = v.run >= WSPRT_KEYING ? 1u : note ? 2u : v.run != WSPRT_IDLE && v.until_s >= 0 ? 3u : v.sent ? 4u : 0u;
+    if (kind != kind_was) force = true;   /* another sentence: the old one cleared first */
     if (v.run == WSPRT_SENDING || v.run == WSPRT_KEYING)
         snprintf(b, sizeof b, "Sending on %u Hz   %ld:%02ld left", (unsigned)v.air_hz, (long)(v.left_s / 60), (long)(v.left_s % 60));
     else if (note) snprintf(b, sizeof b, "%s", note);
@@ -238,7 +242,7 @@ static void status(bool force)
         return;
     snprintf(shown_line, sizeof shown_line, "%s", b);
     const uint16_t bg = col(c->panel);
-    if (force) rect(0, 208, W, 16, bg);   /* else the new text over the old, then the rest of the line */
+    if (force) rect(0, 207, W, 17, bg);   /* from the text's own top row; else the new text over the old, then the rest of the line */
     const int e = text(4, 220, b, col(c->dim), bg, F11, 0, W - 8);
     if (!force) rect(e, 208, W - e, 16, bg);
     line_n++;
@@ -306,7 +310,7 @@ static void panel(bool force)
     snprintf(t[P_NEXT], sizeof t[0], "%s", v.run >= WSPRT_KEYING ? "sending" : v.next ? "asked for" : "MENU: one beacon");
     if (v.call[0] && v.dbm >= 0) snprintf(t[P_ROWS], sizeof t[0], "%s %s %d, 1:51 on the air", v.call, v.grid, v.dbm); else snprintf(t[P_ROWS], sizeof t[0], "%s %s", v.call, v.grid);
     snprintf(t[P_ROWS + 1], sizeof t[0], "%s", v.no ? v.no : "Ready. A key, PTT or the knob ends it");
-    snprintf(t[P_ROWS + 2], sizeof t[0], "%u sent, %u heard since power-on", (unsigned)v.sent, (unsigned)n_h);
+    snprintf(t[P_ROWS + 2], sizeof t[0], "%u sent since power-on, %u in the list", (unsigned)v.sent, (unsigned)n_h);
     uint32_t h32 = 2166136261u + pan_row;
     for (unsigned i = 0; i < P_ROWS + 3u; i++) for (const char *q = t[i]; ; q++) { h32 = (h32 ^ (uint8_t)*q) * 16777619u; if (!*q) break; }
     if (!force && h32 == pan_h) return;
