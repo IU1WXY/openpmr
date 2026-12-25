@@ -140,6 +140,13 @@ int main(void)
     CHECK(!chansets_entry_at(US, 878, &e) && at(US, 850, "MARINE 01A", 156050000, 156050000, CAT_M_WFM));
     CHECK(at(CA, 878, "MARINE 60", 160625000, 156025000, CAT_M_WFM) && at(R2, 878, "MARINE 60", 160625000, 156025000, CAT_M_WFM));
     CHECK(!chansets_entry_at(R1, 970, &e) && !chansets_entry_at(R3, 970, &e));
+    /* Canada's marine channels that aren't the US ones; ITU 27 and 28 on one frequency, not in North America */
+    CHECK(at(CA, 850, "MARINE 01", 160650000, 156050000, CAT_M_WFM) && at(CA, 852, "MARINE 03", 160750000, 156150000, CAT_M_WFM));
+    CHECK(at(CA, 853, "MARINE 04A", 156200000, 156200000, CAT_M_WFM) && at(CA, 872, "MARINE 23", 161750000, 157150000, CAT_M_WFM));
+    CHECK(at(CA, 880, "MARINE 62A", 156125000, 156125000, CAT_M_WFM) && at(US, 880, "MARINE 62", 160725000, 156125000, CAT_M_WFM));
+    CHECK(at(US, 852, "MARINE 03A", 156150000, 156150000, CAT_M_WFM) && at(US, 872, "MARINE 23A", 157150000, 157150000, CAT_M_WFM));
+    CHECK(at(R1, 876, "MARINE 1027", 157350000, 157350000, CAT_M_WFM) && at(R2, 877, "MARINE 1028", 157400000, 157400000, CAT_M_WFM));
+    CHECK(at(CA, 876, "MARINE 27", 161950000, 157350000, CAT_M_WFM) && at(US, 877, "MARINE 28", 162000000, 157400000, CAT_M_WFM));
     /* counts per region: CB, marine, ham, MURS, FRS */
     static const unsigned want[TXP_REGION_COUNT][5] = {
         [TXP_REGION_NONE] = { 40, 66, 17, 5, 30 }, [TXP_REGION_ITU1] = { 40, 59, 9, 0, 0 },
