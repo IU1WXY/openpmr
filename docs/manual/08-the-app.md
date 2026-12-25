@@ -109,11 +109,11 @@ Digital, WSPR. The radio sends the beacon; the app sets it up, starts it and sho
 2. Press Set clock, unless the radio takes its time from GPS.
 3. Save your call sign and grid, if the radio doesn't have them. FT8, FT4 and JS8 use the same ones.
 4. Pick the power (0.2 to 5 W), how often (one slot in 2, 3, 5 or 10) and for how long (1 to 24 hours).
-5. Press Start beacons, or Send one for a single beacon. The app asks once, with the power, the frequency and the time, and the radio starts when you say yes.
+5. Press Start beacons, or Send one for a single beacon. The app asks once, with the most power it sends, the frequency and the time, and the radio starts when you press the button that says so. Cancel or Esc starts nothing. If the frequency changed while the question was open, nothing starts and the app says so.
 
 The box at the top says what the radio does: waiting, with the time to the next beacon; sending, with the time left; or off, with why it stopped. Under it are the last beacon's watts and SWR by the radio's own meter. While a beacon can't start, the line under the buttons says why: TX lock is on, the clock is not set, or the app has no control, for example.
 
-Stop, the red button in the bar or Esc ends it at once. An app that only listens can stop a beacon too, but not start one. A beacon started from the app also ends when the app closes, loses the link or gives control back. The app never starts it again by itself: after a reconnect, press Start beacons. With older or receive-only firmware the view says that the radio can't do it.
+Stop, the red button in the bar or Esc ends it at once. An app that only listens can stop a beacon too, but not start one. A beacon started from the app also ends when the app closes, loads its page again, loses the link or gives control back. The app never starts it again by itself: after a reconnect, press Start beacons. With older or receive-only firmware the view says that the radio can't do it.
 
 ## Safety in the page
 
