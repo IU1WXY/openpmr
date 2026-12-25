@@ -6,6 +6,7 @@ Changes since test.14. Where a line does not say it was tried on the radio, no r
 
 ### Transmit and protection
 
+- An apostrophe in RTTY text goes out as an apostrophe. It went out as the bell, which other stations' programs don't print. Tested on a computer, with fldigi reading the radio's own RTTY. <!-- TX -->
 - The ham bands of the Regional TX range are up to date. Canada and the United States have the whole 60 m band, 5351.5 to 5366.5 kHz, and USB voice on the four other 60 m channels, with the dial at 5330.5, 5346.5, 5371.5 or 5403.5 kHz. IARU region 3's 40 m is 7000 to 7200 kHz, in the band list too. Canada's 1.25 m is 219 to 220 and 222 to 225 MHz. The Region setting's help now says which region to pick. The default TX range, filters, is the same as before. Tested on a computer. <!-- TX -->
 - With the Regional TX range and Canada or the United States, AM is refused on 60 m. A signal there may be 2.8 kHz wide at most, and AM is wider. Found by @aramder ([#427](https://github.com/picocryptfan/openpmr/pull/427)). Tested on a computer. <!-- TX -->
 - In the United States the limit from 5351.5 to 5366.5 kHz is 9.15 W ERP, and the radio doesn't hold its power to it. The manual now says so. Found by @aramder ([#427](https://github.com/picocryptfan/openpmr/pull/427)). <!-- TX -->
