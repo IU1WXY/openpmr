@@ -38,7 +38,8 @@ typedef struct { int band_mode; } BandInfo;
 static const BandInfo band_any;
 typedef float float32_t;
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
-static struct { uint8_t tune, power_temp, dmod_mode, power_level, txrx_mode, tune_power_level; int32_t power; bool power_modified;
+enum { TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ, TX_AUDIO_NUM };
+static struct { uint8_t tx_audio_source, tune, power_temp, dmod_mode, power_level, txrx_mode, tune_power_level; int32_t power; bool power_modified;
                 const BandInfo *band;
                 float32_t tx_power_factor; } ts;
 static rfp_board_t pmr171_board;
@@ -1039,6 +1040,16 @@ static void four_rules(void)
     pmr171_watt_w = 5; CHECK(Pmr171EepromCal_KeyedDw(dial, &most) == 50u && !most && same(Pmr171EepromCal_PwrText(t, sizeof t), "5W"));
     const float at5 = key_up();
     pmr171_watt_w = 20; CHECK(set_w(50) == NULL && at5 == key_up());
+    /* the computer's own I and Q in FM: a carrier at the step's whole drive, where the modulator's is 0.875 of 1.037 */
+    ts.dmod_mode = DEMOD_FM; CHECK(set_w(50) == NULL);
+    const float fm = key_up();
+    for (uint8_t a = 0; a < TX_AUDIO_NUM; a++) {
+        ts.tx_audio_source = a;
+        const float want = a == TX_AUDIO_DIGIQ ? fm * 0.875f / 1.037f : fm, got = key_up();
+        CHECK(fm > 0.0f && got - want < 0.015f * fm && want - got < 0.015f * fm);
+    }
+    ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_DIGIQ; CHECK(tx_kind() == PWRTAB_K_SSB);
+    ts.tx_audio_source = TX_AUDIO_MIC; ts.dmod_mode = DEMOD_CW;
     /* only refused stops left: the knob gets the first, so the reason can be shown */
     dial = 28500000u; ts.dmod_mode = DEMOD_FM; CHECK(set_w(150) == NULL && Pmr171EepromCal_PwrNext(-1) == 120u && Pmr171EepromCal_PwrNext(-9) == 120u);
     CHECK(same(Pmr171EepromCal_SetPwrW(120, b, sizeof b), WATTSET_FM10_NOTE) && pmr171_pwr_w == 150u);

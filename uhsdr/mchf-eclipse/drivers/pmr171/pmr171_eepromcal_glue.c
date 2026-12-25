@@ -164,7 +164,9 @@ static pwrtab_drive_t pmr171_pwr_last;   /* pwr-watts: the key-up band's drive, 
 static uint16_t pmr171_pwr_last_set;     /* fix-66-8: the figure that band ran on, 0 steps */
 
 /* review-66 finding 3: the kind's drive ratio (pwrtab's model table). pwr-watts-top30: FM, and a tune key-up in
- * FM, take kinds of their own, which the drive holds to FM's step top (eepromcal_step_top(model, variant, 1)) */
+ * FM, take kinds of their own, which the drive holds to FM's step top (eepromcal_step_top(model, variant, 1)).
+ * The computer's own I and Q in FM skip the FM modulator and reach the step's whole drive (TX_PEAK_MAX_USB_IQ, 1.0),
+ * a steady carrier: they count as FM's tune, 1.037, not as FM's 0.875 */
 static pwrtab_kind_t tx_kind(void)
 {
     const int fm = ts.dmod_mode == DEMOD_FM;
@@ -172,7 +174,8 @@ static pwrtab_kind_t tx_kind(void)
          : ts.dmod_mode == DEMOD_AM ? PWRTAB_K_AM
          : (ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_USB) ? PWRTAB_K_SSB
          : ts.dmod_mode == DEMOD_CW ? PWRTAB_K_CW
-         : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI : fm ? PWRTAB_K_FM : PWRTAB_K_STEADY;
+         : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI
+         : fm ? (ts.tx_audio_source == TX_AUDIO_DIGIQ ? PWRTAB_K_FM_TUNE : PWRTAB_K_FM) : PWRTAB_K_STEADY;
 }
 
 /* watts-power: what wattset works a slot's drive out from: the power set, the supply read in receive, the watt protection.
