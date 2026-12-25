@@ -96,7 +96,7 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
 
 bool meters_fwd_none(const meters_board_t *b, float fwd_count)
 {
-    return fwd_count < (float)b->fwd_none_count;   /* at rest 50 to 68 on two radios; 100 is about 0.18 W on the curve */
+    return fwd_count < (float)b->fwd_none_count;   /* at rest 45 to 68 on two radios; 100 is about 0.18 W on the curve */
 }
 
 bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count)
