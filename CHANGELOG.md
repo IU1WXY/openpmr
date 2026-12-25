@@ -38,6 +38,8 @@ Changes since test.15. Where a line does not say it was tried on the radio, no r
 
 ### The app
 
+- New in the app, under Digital: WSPR. It starts and stops the WSPR beacons the radio sends by itself. You pick the band, the power, how often and for how long, and the app asks once before the radio starts. It shows the time to the next beacon or the time left of this one, the last one's watts and SWR, and why it stopped. It never starts one by itself, after a reconnect either. Tested against the app's demo radio, not on a radio. <!-- TX -->
+- The app's Receive panel has one control to a row. At some window widths Volume, RF gain, Preamp and Squelch ran into each other.
 - New on the Channels page: Channels by region. Pick where you will use the radio and tick the lists you want, or single channels: CB, walkie-talkies, marine, weather and time, ham radio and aviation, 1,492 different channels in 62 lists. What countries share is listed once. They go into empty places only, after you check the list, and your own channels stay as they are. Search by name or MHz. [All the lists and their sources](docs/world-channels.md). Tested in the demo, not on a radio.
 
 ### Going back to the stock firmware
