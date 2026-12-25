@@ -436,6 +436,8 @@
           continue;
         }
         if (i.item === POWER_WATTS && n > 0 && n < 10 && !this.byId.get(POWER_PCT)) { missing.push(s); continue; }   // watts-app
+        // a choice this radio's list hasn't got (A-CALL's Feld Hell on an older build): left out, never turned into its last one
+        if (i.desc && i.desc.choices && i.desc.choices.length && n > i.value.max) { missing.push(s); continue; }
         // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
         // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
         const lo = i.value.min, hi = i.value.max, v = n < lo ? lo : n > hi ? hi : n;

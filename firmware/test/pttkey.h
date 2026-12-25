@@ -38,6 +38,10 @@ enum { KY_PSK_OFF, KY_PSK_ON, KY_PSK_POST };
 #define Pmr171Aprs_Sending() 0
 #define Pmr171Aprs_Holding() 0
 #endif
+#ifndef KY_HELL
+#define Pmr171Hell_Sending() 0
+#define Pmr171Hell_PttStop() ((void)0)
+#endif
 #ifndef KY_OLIVIA
 #define Pmr171Olivia_Sending() 0
 #define Pmr171Olivia_PttStop() ((void)0)
@@ -61,6 +65,9 @@ enum { KY_PSK_OFF, KY_PSK_ON, KY_PSK_POST };
 #define Pmr171Ft8_TxHz(a, b) ((void)(a), (void)(b))     /* window-guard: where the sends lie */
 #define Pmr171Js8_TxHz(a, b) ((void)(a), (void)(b))
 #define Pmr171Olivia_TxHz(a, b) ((void)(a), (void)(b))
+#ifndef KY_HELL
+#define Pmr171Hell_TxHz(a, b) ((void)(a), (void)(b))
+#endif
 #define Pmr171Sstv_PttStop() ((void)0)
 #endif
 #ifndef KY_CARRIER                                         /* TUNE is ts.tune; the tuner's tune and the SWR sweep */

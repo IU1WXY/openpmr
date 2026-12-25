@@ -65,12 +65,13 @@ static uint32_t Pmr171Meters_Supply10mv(void) { return 1380u; }
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
 static _Bool carr_due, carr_none, carr_rev;   /* tx-guards */
-static int cat_ptt, beacon_on, cwtext_on, olivia_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
+static int cat_ptt, beacon_on, cwtext_on, olivia_on, hell_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
 static int CatDriver_CatPttActive(void) { return cat_ptt; }
 static int Board_PttDahLinePressed(void) { return 0; }
 static int Pmr171CwBeacon_Running(void) { return beacon_on; }
 static int Pmr171CwText_Busy(void) { return cwtext_on; }
 static _Bool Pmr171Olivia_Keyed(void) { return olivia_on; }
+static _Bool Pmr171Hell_Keyed(void) { return hell_on; }
 static int Pmr171Aprs_Holding(void) { return aprs_on; }
 static int Pmr171Keyer_Holding(void) { return keyer_on; }   /* refusal-ends-tune (review 2, L3): the voice keyer's clip */
 static uint8_t keyup_by = TXSW_BY_LINE;   /* Aram's review of #233, point 2: the tag radio_management.c latched */
@@ -529,7 +530,7 @@ int main(void)
     ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_MIC;
     CHECK(!auto_source_held(), "the operator's key-up, mic audio: not held");
     {
-        int *const src[6] = { &cat_ptt, &beacon_on, &cwtext_on, &olivia_on, &aprs_on, &keyer_on };
+        int *const src[7] = { &cat_ptt, &beacon_on, &cwtext_on, &olivia_on, &hell_on, &aprs_on, &keyer_on };
         const char *const nm[6] = { "CAT's PTT", "the beacon", "a text sender", "Olivia's send", "an APRS send",
                                     "a voice keyer clip" };
         for (int k = 0; k < 6; k++) {

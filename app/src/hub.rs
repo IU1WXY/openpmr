@@ -121,10 +121,10 @@ const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE, t::WSPR_STATE, t::SUB
 /// Radio frames every client gets whatever their sequence number. AUDIO goes to those who asked (`listens`).
 const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG];
 
-/// The frame only stops something: a first byte 0 of `STOPS`, or a text's plain clear for one of its four targets.
+/// The frame only stops something: a first byte 0 of `STOPS`, or a text's plain clear for one of its five targets.
 fn is_stop(ty: u8, p: &[u8]) -> bool {
     if ty == t::TEXT_SEND {
-        return matches!(p, [1..=4, TEXT_CLEAR]);
+        return matches!(p, [1..=5, TEXT_CLEAR]);
     }
     STOPS.contains(&ty) && p.first().copied().unwrap_or(0) == 0
 }
@@ -284,7 +284,7 @@ struct Route {
     audio: bool,
 }
 
-/// What a client can start that goes on sending by itself; the text's with its target (CW, RTTY, PSK, Olivia).
+/// What a client can start that goes on sending by itself; the text's with its target (CW, RTTY, PSK, Olivia, Hell).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Ft8,

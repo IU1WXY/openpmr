@@ -505,6 +505,7 @@ int oproto_vfo_ctl_check(uint8_t action, int16_t value);   /* 0: VFO_CTL's actio
    SWR x 100, u16 tone set, u16 the tone on the air, u16 beacons sent, u16 seconds to the next one (run 3: left of this
    one), u32 seconds to the schedule's end, text. Never the call sign or grid. */
 #define OPROTO_CAP2_WSPR        (1u << 6)
+#define OPROTO_CAP2_HELL        (1u << 7)   /* hell-send: TEXT_SEND target 5, Feld Hell */
 #define OPROTO_WSPR_CTL_LEN     7u
 #define OPROTO_WSPR_STATE_LEN   25u         /* and the text */
 #define OPROTO_WSPR_TEXT_MAX    64u

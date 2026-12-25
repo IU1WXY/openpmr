@@ -88,6 +88,9 @@ void Pmr171Ft8_TxHz(uint16_t *a, uint16_t *b) { *a = *b = 1500; }
 void Pmr171Js8_TxHz(uint16_t *a, uint16_t *b) { *a = *b = 1500; }
 void Pmr171Olivia_TxHz(uint16_t *a, uint16_t *b) { *a = *b = 1500; }
 void Pmr171Olivia_PttStop(void) { }
+_Bool Pmr171Hell_Sending(void) { return 0; }
+void Pmr171Hell_TxHz(uint16_t *a, uint16_t *b) { *a = *b = 1000; }
+void Pmr171Hell_PttStop(void) { }
 void Pmr171CwText_PttStop(void) { }
 void Pmr171Keyer_PttPress(void) { }
 void Pmr171Acall_PttStop(void) { }

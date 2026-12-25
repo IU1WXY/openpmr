@@ -120,6 +120,14 @@ int Pmr171Olivia_Poll(uint32_t n, struct oproto_msg *a) { (void)n; (void)a; retu
 void Pmr171Olivia_TextState(struct oproto_msg *a) { (void)a; }
 int Pmr171Olivia_Send(int p, uint8_t f, const uint8_t *t, uint16_t l) { (void)p; (void)f; (void)t; (void)l; return 0; }
 void Pmr171Olivia_PttStop(void) {}
+int Pmr171Hell_Send(int p, uint8_t f, const uint8_t *t, uint16_t l) { (void)p; (void)f; (void)t; (void)l; return 0; }
+void Pmr171Hell_TextState(struct oproto_msg *a) { (void)a; }
+int Pmr171Hell_Poll(uint32_t n, struct oproto_msg *a) { (void)n; (void)a; return -1; }
+void Pmr171Hell_PttPress(void) {}
+_Bool Pmr171Hell_TakeDrop(void) { return 0; }
+void Pmr171Hell_PttStop(void) {}
+_Bool Pmr171Hell_Sending(void) { return 0; }
+void Pmr171Hell_TxHz(uint16_t *a, uint16_t *b) { (void)a; (void)b; }
 void Pmr171Keyer_PttPress(void) {}
 static int acall_stops;
 void Pmr171Acall_PttStop(void) { acall_stops++; }

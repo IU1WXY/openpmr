@@ -57,6 +57,7 @@
 #include "pmr171_txcarrier_glue.h"
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_hell_glue.h"
 #include "pmr171_aprs_glue.h"
 #include "pmr171_keyer_glue.h"
 #include "pmr171_txswitch_glue.h"
@@ -1110,7 +1111,7 @@ static const char *auto_start(uint32_t hz, _Bool lowest)
 static _Bool auto_source_held(void)
 {
     const uint8_t by = RadioManagement_KeyUpBy();
-    return (by != TXSW_BY_LINE && by != TXSW_BY_PADDLE) || CatDriver_CatPttActive() || Pmr171CwBeacon_Running() || Pmr171CwText_Busy() || Pmr171Olivia_Keyed()
+    return (by != TXSW_BY_LINE && by != TXSW_BY_PADDLE) || CatDriver_CatPttActive() || Pmr171CwBeacon_Running() || Pmr171CwText_Busy() || Pmr171Olivia_Keyed() || Pmr171Hell_Keyed()
            || Pmr171Aprs_Holding() || Pmr171Keyer_Holding() || ts.dmod_mode == DEMOD_DIGI || ts.tx_audio_source == TX_AUDIO_DIG
            || ts.tx_audio_source == TX_AUDIO_DIGIQ
 #ifdef PMR171_CAT

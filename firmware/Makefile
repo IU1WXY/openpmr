@@ -1916,6 +1916,17 @@ build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h
 	cp $(OLG_SRC) build/olg_src.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
 
+# hell glue: Feld Hell's send, TEXT_SEND target 5 (hell-send); its own lines
+HLG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_hell_glue.c
+HLG_T = $(if $(wildcard $(HLG_SRC)),build/test_hell_glue)
+test: run-hell-glue
+.PHONY: run-hell-glue
+run-hell-glue: $(HLG_T)
+	$(if $(HLG_T),timeout 120 ./build/test_hell_glue,@echo "hell glue: skipped, no $(HLG_SRC)")
+build/test_hell_glue: test/test_hell_glue.c $(wildcard test/olvglue_stub/*.h) $(HLG_SRC) $(HELL) hell/hell.h hell/font.inc sbflip/sbflip.c | build
+	cp $(HLG_SRC) build/hlg_src.c
+	$(CC) $(CFLAGS) -Itest/olvglue_stub -I$(dir $(HLG_SRC)) -Ioproto -DHLG_SRC='"$(abspath build/hlg_src.c)"' test/test_hell_glue.c $(HELL) sbflip/sbflip.c -lm -o $@
+
 # the WSPR glue, copied so the send test's stub headers come before the fork's
 build/wspr_src.c: $(dir $(FT8G_SRC))pmr171_wspr_glue.c | build
 	cp $< $@
@@ -1952,10 +1963,11 @@ test: run-acall-text
 .PHONY: run-acall-text
 run-acall-text: $(AGX_T)
 	$(if $(AGX_T),timeout 60 ./build/test_acall_text,@echo "acall text: skipped, no $(AGL_SRC)")
-build/test_acall_text: test/test_acall_text.c $(wildcard test/acallglue_stub/*.h test/cwglue_stub/*.h) $(AGL_SRC) $(CWG_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) | build
+build/test_acall_text: test/test_acall_text.c $(wildcard test/acallglue_stub/*.h test/cwglue_stub/*.h) $(AGL_SRC) $(CWG_SRC) $(HLG_SRC) $(HELL) hell/hell.h hell/font.inc sbflip/sbflip.h acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) | build
 	cp $(AGL_SRC) build/agx_acall.c
 	cp $(CWG_SRC) build/agx_cwtext.c
-	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agx_acall.c)"' -DCWG_SRC='"$(abspath build/agx_cwtext.c)"' test/test_acall_text.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@
+	cp $(HLG_SRC) build/agx_hell.c
+	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agx_acall.c)"' -DCWG_SRC='"$(abspath build/agx_cwtext.c)"' -DHLG_SRC='"$(abspath build/agx_hell.c)"' test/test_acall_text.c $(HELL) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@ -lm
 
 # dec glue: a packet's way from the decoder's queue to the links, over a close and an open (sec-fixes-4); its own lines
 DECPG_T = $(if $(wildcard $(DECG_SRC)),build/test_dec_glue)
@@ -2072,10 +2084,10 @@ DSND_D  ?= ../uhsdr/mchf-eclipse/drivers
 DSND_TX  = $(DSND_D)/audio/tx_processor.c
 DSND_P   = $(DSND_D)/pmr171
 DSND_FIL = $(addprefix $(DSND_D)/audio/filters/,iir_2k7_tx_bpf.c iir_2k7_tx_bpf_fm.c iq_tx_filter.h iq_tx_filter.c)
-DSND_SRC = $(DSND_TX) $(DSND_TX:.c=.h) $(DSND_FIL) $(DSND_D)/../hardware/uhsdr_board.h $(DSND_D)/audio/audio_driver.h $(DSND_D)/audio/audio_management.c $(wildcard $(DSND_D)/audio/softdds/*.[ch]) $(DSND_D)/usb/app/usbd_audio_if.c $(addprefix $(DSND_P)/,pmr171_aprs_glue.h pmr171_afx.c pmr171_ft8_glue.c pmr171_js8_glue.c pmr171_dec_glue.c pmr171_olivia_glue.c)
+DSND_SRC = $(DSND_TX) $(DSND_TX:.c=.h) $(DSND_FIL) $(DSND_D)/../hardware/uhsdr_board.h $(DSND_D)/audio/audio_driver.h $(DSND_D)/audio/audio_management.c $(wildcard $(DSND_D)/audio/softdds/*.[ch]) $(DSND_D)/usb/app/usbd_audio_if.c $(addprefix $(DSND_P)/,pmr171_aprs_glue.h pmr171_afx.c pmr171_ft8_glue.c pmr171_js8_glue.c pmr171_dec_glue.c pmr171_olivia_glue.c pmr171_hell_glue.c)
 DSND_T   = $(if $(wildcard $(DSND_TX)),build/test_digsend)
-DSND_CUT = ceil levels taps dds comp usb txp ft8 js8 sstv olv
-DSND_LIB = $(ARN) sbflip/sbflip.c $(FX) $(FTL_OBJ) $(JS8) $(JS8_TAB) $(OLV) $(RSM) sstv/sstv.c
+DSND_CUT = ceil levels taps dds comp usb txp ft8 js8 sstv olv hell
+DSND_LIB = $(ARN) sbflip/sbflip.c $(HELL) $(FX) $(FTL_OBJ) $(JS8) $(JS8_TAB) $(OLV) $(RSM) sstv/sstv.c
 test: run-digsend
 .PHONY: run-digsend
 run-digsend: $(DSND_T)
@@ -2093,6 +2105,7 @@ build/test_digsend: test/test_digsend.c wattset/drivewin.c wattset/drivewin.h $(
 	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Js8_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_js8_glue.c > build/dsnd_js8.c
 	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Sstv_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_dec_glue.c > build/dsnd_sstv.c
 	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Olivia_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_olivia_glue.c > build/dsnd_olv.c
+	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Hell_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_hell_glue.c > build/dsnd_hell.c
 	for f in $(DSND_CUT); do test $$(wc -l < build/dsnd_$$f.c) -gt 1 || { echo "digsend: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -O3 -I. -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') test/test_digsend.c -Iwattset wattset/drivewin.c $(filter %.c %.o,$(DSND_LIB)) -o $@ -lm
 

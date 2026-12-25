@@ -195,7 +195,7 @@ Model check says what the radio does when its saved model names another radio. A
 
 ### 12 A-CALL
 
-A-CALL mode (CW, RTTY or PSK31; the radio must be in that mode), A-CALL count (1 to 99), A-CALL delay (1 to 60 s), and eight slots, each with an on switch and a text of up to 32 characters. The slots start empty. Sending is TX and goes through every TX rule and protection. <!-- TX -->
+A-CALL mode (CW, RTTY, PSK31 or Feld Hell; the radio must be in that mode), A-CALL count (1 to 99), A-CALL delay (1 to 60 s), and eight slots, each with an on switch and a text of up to 32 characters. The slots start empty. Sending is TX and goes through every TX rule and protection. <!-- TX -->
 
 ### 13 Broadcast FM
 
