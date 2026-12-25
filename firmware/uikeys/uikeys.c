@@ -267,19 +267,20 @@ const uk_band_t uk_bands[] = {
     {"30m",   10136000,  10100000,  10150000}, {"20m",   14074000,  14000000,  14350000},
     {"17m",   18100000,  18068000,  18168000}, {"15m",   21074000,  21000000,  21450000},
     {"12m",   24915000,  24890000,  24990000}, {"10m",   28074000,  28000000,  29700000},
-    {"6m",    50313000,  50000000,  54000000}, {"2m",   145000000, 144000000, 148000000},
+    {"6m",    50313000,  50000000,  54000000}, {"4m",    70154000,  70000000,  70500000},
+    {"2m",   145000000, 144000000, 148000000},
     {"70cm", 433000000, 420000000, 450000000},
 };
 const unsigned uk_band_count = sizeof uk_bands / sizeof uk_bands[0];
 /* WSJT-X's WSPR dials; 60 m's 5287.2 kHz is outside the list's 60 m, so none there */
 const uint32_t uk_wspr_dial_hz[] = {
     1836600, 3568600, 0, 7038600, 10138700, 14095600, 18104600, 21094600, 24924600, 28124600,
-    50293000, 144489000, 0,
+    50293000, 70091000, 144489000, 0,
 };
 _Static_assert(sizeof uk_wspr_dial_hz / sizeof uk_wspr_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "a WSPR dial per band");
 const uint32_t uk_ft8_dial_hz[] = {
     1840000, 3573000, 5357000, 7074000, 10136000, 14074000, 18100000, 21074000, 24915000, 28074000,
-    50313000, 144174000, 0,
+    50313000, 70154000, 144174000, 0,
 };
 _Static_assert(sizeof uk_ft8_dial_hz / sizeof uk_ft8_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "an FT8 dial per band");
 uint32_t uk_ft8_dial(uint32_t hz)
@@ -646,6 +647,12 @@ static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 static void open_list(uk_state_t *s, uk_out_t *o)
 {
     s->nb = (uint8_t)uk_band_list(s->lo, s->hi, s->band, UK_LIST_MAX);
+    if (!s->band_4m) {   /* band-4m: listed only where the region's plan has it */
+        unsigned n = 0;
+        for (unsigned i = 0; i < s->nb; i++)
+            if (uk_bands[s->band[i]].lo != UK_4M_LO_HZ) s->band[n++] = s->band[i];
+        s->nb = (uint8_t)n;
+    }
     if (s->nb == 0) { o->act = UK_A_NONE; s->msg = UK_MSG_NONE; return; }
     s->row = 0;
     for (unsigned i = 0; i < s->nb; i++)

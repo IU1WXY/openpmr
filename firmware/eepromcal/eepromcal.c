@@ -424,6 +424,13 @@ uint8_t eepromcal_band_index_tx(uint8_t model, uint8_t variant, uint8_t plan, ui
     const uint8_t k = eepromcal_band_index(model, variant, plan, freq_hz);
     if (other)
         *other = EEPROMCAL_NO_BAND;
+    if (k == EEPROMCAL_NO_BAND && plan == EEPROMCAL_PLAN_ITU1 && freq_hz >= 70000000u && freq_hz <= 70500000u) {
+        /* band-4m: the stock's ITU 1 list has no 70 MHz slot (its "4m" is 26-28 MHz).  The slot its ALL list uses
+         * there, and as the other its ITU 2 list's, so the drive takes the lower of the two */
+        if (other)
+            *other = eepromcal_band_index(model, variant, EEPROMCAL_PLAN_ITU2, freq_hz);
+        return eepromcal_band_index(model, variant, EEPROMCAL_PLAN_ALL, freq_hz);
+    }
     if (k != EEPROMCAL_NO_BAND || freq_hz >= 60000000u)
         return k;
     const band_row_t *r = band_row(model, variant);

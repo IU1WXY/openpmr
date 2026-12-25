@@ -100,6 +100,7 @@ unsigned uk_menu_key(unsigned key, int is_long, int arg, int *d);
 
 typedef struct { const char *name; uint32_t hz, lo, hi; } uk_band_t;
 extern const uk_band_t uk_bands[];
+#define UK_4M_LO_HZ 70000000u   /* 4 m's row in uk_bands */
 extern const unsigned uk_band_count;
 /* The bands whose edges lie inside [lo, hi] (the model's tuning limits): their indexes
  * into idx, at most max; returns the count. */
@@ -304,6 +305,7 @@ unsigned uk_over_mode(unsigned key, int is_long);   /* menus: the key as a mode'
 typedef struct {
     uint8_t screen, step, panel, row, asleep, bar_always, entry_on;
     uint8_t nb, band[UK_LIST_MAX];  /* the band list shown: indexes into uk_bands */
+    uint8_t band_4m;                /* 1: the region's plan has 4 m, so the band list shows it (the glue sets it) */
     char entry[UK_ENTRY_MAX + 2];
     uint32_t bar_ms;                /* the key line's time left */
     uint32_t lo, hi;                /* tuning limits */

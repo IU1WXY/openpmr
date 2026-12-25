@@ -250,7 +250,7 @@ static void test_bands(void)
     unsigned n = uk_band_list(100000, 2000000000u, idx, UK_LIST_MAX);
     CHECK(n == uk_band_count);
     n = uk_band_list(100000, 74000000, idx, UK_LIST_MAX);   /* an HF-only model */
-    CHECK(n == 11 && idx[10] == 10);
+    CHECK(n == 12 && idx[11] == 11);   /* band-4m: 4 m is the table's twelfth row */
     uk_state_t s;
     uk_init(&s, 100000, 2000000000u);
     s.hz_now = 14074000;
@@ -261,7 +261,7 @@ static void test_bands(void)
     o = uk_press(&s, UK_UD, 0, 1);   /* up: one row back */
     CHECK(o.act == UK_A_LIST_ROW && s.row == 6);
     o = uk_press(&s, UK_TURN, 0, 100);
-    CHECK(s.row == uk_band_count - 1);
+    CHECK(s.row == s.nb - 1 && s.nb == uk_band_count - 1);   /* band-4m: 4 m not listed without the region */
     o = uk_press(&s, UK_TURN, 0, -100);
     CHECK(s.row == 0);
     o = uk_press(&s, UK_ENC, 0, 0);

@@ -496,7 +496,7 @@ static void test_xit(void)
                  { 5371600u, 5374400u }, { 5403600u, 5406400u }
 typedef struct { uint32_t lo, hi; } pin_t;
 static const pin_t pin_itu1[] = { { KH(1810), KH(2000) }, { KH(3500), KH(3800) }, PIN_60ITU, { KH(7000), KH(7200) },
-    PIN_HF6, { MH(50), MH(52) }, { MH(144), MH(146) }, { MH(430), MH(440) } };
+    PIN_HF6, { MH(50), MH(52) }, { MH(70), KH(70500) }, { MH(144), MH(146) }, { MH(430), MH(440) } };
 static const pin_t pin_itu2[] = { { KH(1800), KH(2000) }, { KH(3500), KH(4000) }, PIN_60ITU, { KH(7000), KH(7300) },
     PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(220), MH(225) }, { MH(430), MH(440) } };
 static const pin_t pin_itu3[] = { { KH(1800), KH(2000) }, { KH(3500), KH(3900) }, PIN_60ITU, { KH(7000), KH(7300) },
