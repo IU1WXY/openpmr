@@ -426,9 +426,12 @@ static void send_state(int seq)
 {
     struct oproto_msg m = { .type = OP_STATE };
     fill_state(&m.u.state);
-    P->last_state = m.u.state;          /* without the two below: the supply moves them, and STATE is pushed when it differs */
+    P->last_state = m.u.state;          /* without the four below: the supply moves them, and STATE is pushed when it differs */
     if (Pmr171EepromCal_WattsHere())    /* watts-app */
-        Pmr171EepromCal_LinkDw(m.u.state.tx_hz, m.u.state.power_step, &m.u.state.drive_dw, &m.u.state.top_dw);
+    {
+        Pmr171EepromCal_LinkDw(m.u.state.tx_hz, &m.u.state.drive_dw, &m.u.state.top_dw);
+        Pmr171Tuner_PowerLimits(m.u.state.tx_hz, &m.u.state.trip_dw, &m.u.state.tune_dw);
+    }
     oproto_link_send(&P->link, &m, seq);
 }
 

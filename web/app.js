@@ -366,6 +366,8 @@
     powerWatts = !!view && !view.steps;
     if (inWatts && powerAsked !== session) askPowerBy();
     if (pn) { pn.textContent = view ? view.note : ''; pn.hidden = !pn.textContent; }
+    const plo = document.getElementById('power-low');
+    if (plo) { plo.textContent = view ? view.low : ''; plo.hidden = !plo.textContent; }
     if (view && !view.steps) {
       if (pl) pl.textContent = view.label;
       ui.power.min = view.min; ui.power.max = view.max; ui.power.step = 'any';

@@ -419,7 +419,7 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
             raise OprotoError(Err.BAD_VALUE, f"release: {len(rel)} bytes")
         out = encode_payload(mtype, {k: v for k, v in fields.items() if k not in ("release", "caps2")})
         return out + bytes((len(rel),)) + rel + (struct.pack("<I", fields["caps2"]) if fields.get("caps2") else b"")
-    offs, tops, dws = ("rit_hz", "xit_hz"), ("step_top", "step_fm_top"), ("drive_dw", "top_dw")
+    offs, tops, dws = ("rit_hz", "xit_hz"), ("step_top", "step_fm_top"), ("drive_dw", "top_dw", "trip_dw", "tune_dw")
     if mtype == T.STATE and any(k in fields for k in ("power_step", *offs, *tops, *dws)):   # 1.6: a radio in steps adds u8 power step
         rest = {k: v for k, v in fields.items() if k not in ("power_step", *offs, *tops, *dws)}
         out = encode_payload(mtype, rest)
@@ -431,8 +431,10 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
             out += struct.pack("<hh", fields.get("rit_hz", 0), fields.get("xit_hz", 0))
         if top:
             out += bytes((top, fields.get("step_fm_top", 0)))
-            if any(fields.get(k, 0) for k in dws):   # what the power gives and the band's most, 0.1 W
-                out += struct.pack("<HH", *(fields.get(k, 0) for k in dws))
+            for n in (4, 2):   # 0.1 W: what the power gives and the band's most; then, if known, the least for the SWR trip and an auto tune
+                if any(fields.get(k, 0) for k in dws[n - 2:]):
+                    out += struct.pack(f"<{n}H", *(fields.get(k, 0) for k in dws[:n]))
+                    break
         return out
     """The payload of one message from its fields (names as in docs/protocol.md)."""
     mtype = T(mtype)
@@ -505,6 +507,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
             out["step_top"], out["step_fm_top"] = p[19], p[20]
         if len(p) >= 25:
             out["drive_dw"], out["top_dw"] = struct.unpack("<HH", p[21:25])
+        if len(p) >= 29:
+            out["trip_dw"], out["tune_dw"] = struct.unpack("<HH", p[25:29])
         return out
     """The fields of one message; OprotoError with the radio's error code when it can't be read."""
     try:

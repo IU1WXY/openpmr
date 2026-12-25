@@ -608,33 +608,23 @@ uint8_t Pmr171EepromCal_ChanByte(uint16_t dw, uint8_t *level)
 
 uint16_t Pmr171EepromCal_ChanDw(uint8_t byte) { return wattset_chan_dw(byte); }
 
-void Pmr171EepromCal_LinkDw(uint32_t hz, uint8_t step, uint16_t *drive, uint16_t *top)
+void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *drive, uint16_t *top)
 {
     const uint8_t mid = rfp_board_known(&pmr171_board) ? pmr171_board.model : pmr171_rfpath_model;
-    uint8_t other;
+    uint8_t other, most;
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
     wattset_in_t in = wset_in(mid, bi, other, tx_kind());
-    const uint16_t set = in.set_dw;
     pwrtab_drive_t d;
     float f;
     *drive = *top = 0u;
-    in.step = step;
+    if (!Pmr171EepromCal_WattsHere())
+        return;                         /* a board or a calibration not known */
+    *drive = Pmr171EepromCal_KeyedDw(hz, &most);
+    in.step = RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());
     in.set_dw = WATTSET_MAX_DW;
     in.built = 1u;
-    if (!Pmr171EepromCal_WattsHere() || wattset_on_step(&in) || !wattset_tx_factor(&in, &f, &d))
-        return;                         /* no table here: V/UHF, 6 m, a board or a calibration not known */
-    *top = (uint16_t)(d.peak_dw + 0.5f);
-    if (set == 0u)
-    {
-        const uint8_t eff = Pmr171EepromCal_StepInEffect(step, ts.dmod_mode == DEMOD_FM);
-        /* in still asks for 20 W: with 0 set, floor_dw doesn't see that the band is on the built-in table, and gave 0 */
-        *drive = wattset_on_table(&in) ? wattset_step_dw(&in, eff) : floor_dw(mid, bi, tx_kind(), eff);
-        return;
-    }
-    in.set_dw = set;
-    in.built = pmr171_pwr_built;
-    if (wattset_tx_factor(&in, &f, &d))
-        *drive = (uint16_t)(d.peak_dw + 0.5f);
+    if (!wattset_on_step(&in) && wattset_tx_factor(&in, &f, &d))    /* else no table there: V/UHF, 6 m */
+        *top = (uint16_t)(d.peak_dw + 0.5f);
 }
 
 _Static_assert(CHANUI_WATTS_BIT == WATTSET_CHAN_BIT && CHANUI_WATTS_N == WATTSET_CHAN_N, "watts-power: a channel's watts byte");

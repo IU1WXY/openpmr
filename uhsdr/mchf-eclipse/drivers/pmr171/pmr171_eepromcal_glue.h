@@ -79,11 +79,11 @@ int Pmr171EepromCal_PctOn(void);            /* that, on a board with a built-in 
 void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store);
 void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own);
 uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under);
-/* watts-app, for the link. WattsHere: this board has the built-in table. LinkDw: what the power set gives at hz in the mode now
+/* watts-app, for the link. WattsHere: this board has the built-in table. LinkDw: KeyedDw's figure for hz in the mode now
  * and the most 20 W set would give there, under the hold and the watt protection, by the tables, 0.1 W (the peak in SSB and
  * AM); 0 not known. ChanByte: a channel's byte for dw and the level under it, 0 none. */
 int Pmr171EepromCal_WattsHere(void);
-void Pmr171EepromCal_LinkDw(uint32_t hz, uint8_t step, uint16_t *drive, uint16_t *top);
+void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *drive, uint16_t *top);
 uint8_t Pmr171EepromCal_ChanByte(uint16_t dw, uint8_t *level);
 uint16_t Pmr171EepromCal_ChanDw(uint8_t byte);
 int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store);

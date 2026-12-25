@@ -150,7 +150,7 @@ static uint8_t Pmr171EepromCal_StepTop(int fm) { return eepromcal_step_top(EEPRO
 uint8_t chanui_power_from_step(uint8_t s) { return s >= 25 ? 5 : s >= 6 ? 4 : s >= 2 ? 3 : 1; }   /* chanui.c's */
 int Pmr171EepromCal_WattsHere(void);
 uint8_t Pmr171EepromCal_ChanByte(uint16_t dw, uint8_t *level);
-void Pmr171EepromCal_LinkDw(uint32_t hz, uint8_t step, uint16_t *drive, uint16_t *top);
+void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *drive, uint16_t *top);
 static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st, int fm) { return eepromcal_step_in_effect(st, EEPROMCAL_MODEL_PMR171, pmr171_txcal.range, pmr171_board.a, fm); }
 static bool refuse_ok;   /* the drive may be refused: none */
 static bool RadioManagement_SetBandPowerFactor(const BandInfo *b, int32_t p)   /* its PMR-171 HF line */
@@ -417,11 +417,12 @@ static void watts_by_table(void)
         ts.dmod_mode = DEMOD_USB;
         volts = 13.0f;
         pmr171_low_power = 1;
+        CHECK(RadioManagement_SetPowerStep(20));
+        Pmr171EepromCal_LinkDw(dial, &w20, &most);
         CHECK(RadioManagement_SetPowerStep(5));
-        Pmr171EepromCal_LinkDw(dial, 20, &w20, &most);
-        Pmr171EepromCal_LinkDw(dial, 5, &w5, &most);
+        Pmr171EepromCal_LinkDw(dial, &w5, &most);
         told += most != 0;
-        CHECK(most == 0 ? w5 == 0 && w20 == 0 : w5 > 0 && (w20 == 0 || w5 < w20) && w5 < most);   /* 0: a step over the hold or the watt protection isn't told */
+        CHECK(most == 0 ? w5 == 0 && w20 == 0 : w5 > 0 && w5 < w20 && w5 < most);
     }
     CHECK(told >= 8);
     const uint8_t range = pmr171_txcal.range;
@@ -461,9 +462,12 @@ static void watts_by_table(void)
                     const float top = wattstab_drive((wattstab_key_t){ EEPROMCAL_MODEL_PMR171, 2, pmr171_txcal.range, bi },
                                                      tx_kind(), volts, 20.0f).watts;
                     uint16_t use = 9, most = 9;
-                    Pmr171EepromCal_LinkDw(dial, under, &use, &most);
-                    CHECK(use == (uint16_t)(w.watts * 10.0f + 0.5f) && most == (uint16_t)(top * 10.0f + 0.5f) && use <= dws[k] && use <= most);
-                    Pmr171EepromCal_LinkDw(145500000, under, &use, &most);
+                    uint8_t at = 9;
+                    Pmr171EepromCal_LinkDw(dial, &use, &most);
+                    CHECK(use == Pmr171EepromCal_KeyedDw(dial, &at) && (at ? use < dws[k] : use == dws[k]));   /* the figure the radio's screen has, */
+                    CHECK((float)use < w.watts * 10.0f + 1.0f && (float)use > w.watts * 10.0f - 1.0f);                                        /* and what the drive gives */
+                    CHECK(most == (uint16_t)(top * 10.0f + 0.5f) && use <= most);
+                    Pmr171EepromCal_LinkDw(145500000, &use, &most);
                     CHECK(use == 0 && most == 0);          /* V/UHF: not known */
                     uint8_t lv = 9;
                     const uint8_t cb = Pmr171EepromCal_ChanByte(dws[k], &lv);

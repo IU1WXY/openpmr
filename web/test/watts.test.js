@@ -19,6 +19,28 @@ test('the numbers of the link', () => {
   assert.equal(old.drive_dw, undefined); assert.equal(old.top_dw, undefined); assert.equal(old.step_fm_top, 25);
   const now = O.decodePayload(T.STATE, O.encodePayload(T.STATE, Object.assign({ drive_dw: 48, top_dw: 145 }, st)));
   assert.equal(now.drive_dw, 48); assert.equal(now.top_dw, 145); assert.equal(now.power_dw, 50); assert.equal(now.power_step, 12);
+  assert.equal(now.trip_dw, undefined); assert.equal(now.tune_dw, undefined);
+  const lim = O.decodePayload(T.STATE, O.encodePayload(T.STATE, Object.assign({ drive_dw: 10, top_dw: 145, trip_dw: 13, tune_dw: 24 }, st)));
+  assert.deepEqual([lim.drive_dw, lim.top_dw, lim.trip_dw, lim.tune_dw], [10, 145, 13, 24]);
+  const one = O.decodePayload(T.STATE, O.encodePayload(T.STATE, Object.assign({ tune_dw: 24 }, st)));   // no watts known, one limit
+  assert.deepEqual([one.drive_dw, one.top_dw, one.trip_dw, one.tune_dw, one.step_fm_top], [0, 0, 0, 24, 25]);
+});
+
+test('the low-power line: the radio\'s words, only when the power is under a limit the radio gave', () => {
+  const low = (drive_dw, trip_dw, tune_dw) => O.powerLow({ drive_dw, trip_dw, tune_dw });
+  assert.equal(low(10, 13, 24), 'Under 1.3 W: no SWR trip or auto tune');
+  assert.equal(low(10, 13, 0), 'Under 1.3 W: no SWR trip');
+  assert.equal(low(12, 13, 12), 'Under 1.3 W: no SWR trip');
+  assert.equal(low(13, 13, 24), 'Under 2.4 W: no auto tune');
+  assert.equal(low(23, 0, 200), 'Under 20.0 W: no auto tune');
+  assert.equal(low(24, 13, 24), ''); assert.equal(low(0, 13, 24), ''); assert.equal(low(10, 0, 0), ''); assert.equal(O.powerLow({}), '');
+  const st = { power_dw: 10, power_step: 3, drive_dw: 10, top_dw: 145, trip_dw: 13, tune_dw: 24, step_top: 30, step_fm_top: 25 };
+  assert.equal(O.wattsView(st, false, false).low, 'Under 1.3 W: no SWR trip or auto tune'); assert.equal(O.wattsView(st, false, false).note, '');
+  assert.equal(O.wattsView(Object.assign({}, st, { power_dw: 0 }), true, false).low, 'Under 1.3 W: no SWR trip or auto tune');   // steps too
+  // the same words as the firmware's, read from its source
+  const c = require('fs').readFileSync(require('path').join(__dirname, '../../firmware/tuner/tuner.c'), 'utf8');
+  const f = c.slice(c.indexOf('const char *tun_power_note('), c.indexOf('const char *tun_floor_note('));
+  assert.deepEqual(f.match(/"[^"]*"/g), ['"Under %u.%u W: no SWR trip%s"', '" or auto tune"', '""', '"Under %u.%u W: no auto tune"']);
 });
 
 test('a channel over 20 W is not a channel\'s watts', () => {

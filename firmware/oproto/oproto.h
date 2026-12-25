@@ -265,7 +265,7 @@ enum oproto_key {                       /* the key map's names (firmware/keys/ke
 #define OPROTO_SCALE_DBM        0x01u   /* SPECTRUM scale: calibrated dBm (0: dB relative to full scale) */
 
 struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; int16_t rit_hz, xit_hz; uint8_t step_top, step_fm_top;
-                      uint16_t drive_dw, top_dw; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0; step_top, step_fm_top
+                      uint16_t drive_dw, top_dw, trip_dw, tune_dw; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0; step_top, step_fm_top
  * (steps-30-fix): STATE only, the highest step the radio offers outside FM and in FM, sent after RIT and XIT
  * when step_top is not 0; 0 from an older radio (a client takes 25) */
 
@@ -452,7 +452,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
    TUNER_STATE as it stands, or refused at once with ERROR 7 and an OPROTO_TUNE_BUSY_* detail, or ERROR 9 whose detail
    is PTT_STATE's code for the reason under OPROTO_TUNE_NO, else an OPROTO_TUNE_NO_*. TX lock is asked before all else. */
 #define OPROTO_CAP2_TUNE        (1u << 3)
-#define OPROTO_CAP2_WATTS       (1u << 5)   /* watts-app: STATE_SET takes watts, STATE ends with drive_dw and top_dw, CHAN has WATTS */
+#define OPROTO_CAP2_WATTS       (1u << 5)   /* watts-app: STATE_SET takes watts, STATE ends with drive_dw, top_dw, trip_dw and tune_dw, CHAN has WATTS */
 #define OPROTO_TUNER_CTL_LEN    1u
 #define OPROTO_TUNE_STOP        0u
 #define OPROTO_TUNE_START       1u

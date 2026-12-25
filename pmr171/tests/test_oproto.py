@@ -747,6 +747,7 @@ SPECS_16 = [
     # watts-app: 5 W set, 4.8 W given, 14.5 W the band's most; a step; and a channel in watts beside its step
     ('state_watts', T.STATE, 72, 'c35a19002148c0acd800c0acd8000100600932000a000000001e19300091002995', dict(_ST, power_dw=50, power_step=10, drive_dw=48, top_dw=145)),
     ('state_step_drive', T.STATE, 73, 'c35a19002149c0acd800c0acd80001006009000009000000001e19200091000feb', dict(_ST, power_dw=0, power_step=9, drive_dw=32, top_dw=145)),
+    ('state_low_power', T.STATE, 77, 'c35a1d00214dc0acd800c0acd800010060090a0003000000001e190a0091000d0018008a10', dict(_ST, power_dw=10, power_step=3, drive_dw=10, top_dw=145, trip_dw=13, tune_dw=24)),
     ('state_set_watts', T.STATE_SET, 74, 'c35a0300224a103200d843', {'mask': 0x10, 'power_dw': 50}),
     ('chan_watts', T.CHAN, 75, 'c35a1800664b04000104c0acd8000204c0acd8000301010d010a0e0232009bc2', {'index': 4, 'rx_hz': 14200000, 'tx_hz': 14200000, 'mode': 1, 'power_step': 10, 'watts_dw': 50}),
     ('chan_set_watts', T.CHAN_SET, 76, 'c35a06006c4c04000e0232006228', {'index': 4, 'watts_dw': 50}),
@@ -781,6 +782,9 @@ def test_state_watts():
     assert len(p) == 25 and p[21:] == struct.pack("<HH", 48, 145)
     assert "drive_dw" not in decode_payload(T.STATE, p[:21]) and decode_payload(T.STATE, p[:21])["step_top"] == 30
     assert "step_top" not in decode_payload(T.STATE, p[:19])
+    assert "trip_dw" not in decode_payload(T.STATE, p)
+    p = encode_payload(T.STATE, dict(_ST, power_step=10, tune_dw=24))   # one limit, no watts known
+    assert p[21:] == struct.pack("<HHHH", 0, 0, 0, 24) and decode_payload(T.STATE, p)["tune_dw"] == 24
     with pytest.raises(OprotoError):
         decode_payload(T.CHAN_SET, bytes((4, 0, 0x0E, 2)) + struct.pack("<H", 201))
 
