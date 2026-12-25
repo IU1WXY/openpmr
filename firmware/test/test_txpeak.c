@@ -89,7 +89,8 @@ static float voice_block(uint8_t dmod_mode)
     AudioSample_t *const src = NULL;
     const uint16_t blockSize = AUDIO_BLOCK_SIZE;
     float iq_gain_comp = 0;
-    bool signal_active = false;
+    bool signal_active = false, limited = false;     /* limited: test_voicelim */
+    (void)limited;
     if (dmod_mode > DEMOD_AM) return 0;
 #include TXPK_BRANCH       /* TxProcessor_Run: the SSB and AM branches */
     return signal_active ? iq_gain_comp : 0;
