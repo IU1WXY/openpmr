@@ -37,6 +37,7 @@
 #include "uhsdr_math.h"
 #include "tx_processor.h"
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+#include "../pmr171/pmr171_aprs_glue.h"   // APRS_TX_LEVEL
 void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);   // pmr171_ft8_glue.c
 int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);      // pmr171_aprs_glue.c; an int, not bool: one type on both sides (pmr171_vox_glue.h)
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);     // pmr171_keyer_glue.c
@@ -600,6 +601,14 @@ static bool TxProcessor_SSB(audio_block_t a_block, iq_buffer_t* iq_buf_p, const 
 
 #define FM_ALC_GAIN_CORRECTION  0.95
 
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+// packet-bench: own packet's peak deviation, Hz, the same for 1200 and 2200 Hz: no pre-emphasis. The FM setting is its limit, and a
+// sub-tone sent with it comes off that: 3 kHz in wide FM, 2.5 kHz in narrow, less the tone's
+#define FM_PACKET_DEV_HZ    3000.0f
+#define FM_HZ_PER_UNIT      ((float32_t)FM_MOD_SCALING * IQ_SAMPLE_RATE / FM_MOD_ACC_MAX_VALUE)   // Hz for 1 in a_blocks[1], in narrow FM
+#define FM_TONE_PEAK        32767.0f    // DDS_TABLE's
+#endif
+
 /**
  * Runs FM modulation on audio input signal, including sub tone and tone burst generation. This signal is correctly shifted away from center frequency by the receive frequency shift both by absolute value and direction
  * Audio sidetone is stored in a_block
@@ -608,10 +617,10 @@ static bool TxProcessor_SSB(audio_block_t a_block, iq_buffer_t* iq_buf_p, const 
  * @param iq_buf        iq output buffer
  * @param blockSize     size of iq / audio buffers
  * @param translate_freq signed frequency shift value in Hertz
- * @param dont_care     not used, sideband selection
+ * @param packet        a_blocks[0] is own packet's tones, APRS_TX_LEVEL at their peak: sent flat at FM_PACKET_DEV_HZ, no tone burst with them
  * @return always true, to indicate permanent signal generation
  */
-static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint16_t blockSize, const int32_t translate_freq)
+static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint16_t blockSize, const int32_t translate_freq, const bool packet)
 {
     static float32_t    hpf_prev_a, hpf_prev_b;
     static uint32_t fm_mod_accum = 0;
@@ -619,6 +628,19 @@ static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint
     // Fill I and Q buffers with left channel(same as right)
     const float32_t fm_mod_mult = RadioManagement_FmDevIs5khz() ? 2 : 1;
 
+    const bool tone_burst = ads.fm_conf.tone_burst_active && !packet;
+
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+    if (packet)
+    {
+        const float32_t tone_hz = ads.fm_conf.subaudible_tone_gen_freq > 0 ? FM_TONE_PEAK * (float32_t)FM_SUBAUDIBLE_TONE_AMPLITUDE_SCALING * fm_mod_mult * fm_mod_mult * FM_HZ_PER_UNIT : 0;
+        const float32_t room_hz = 2500.0f * fm_mod_mult - tone_hz;
+        const float32_t dev_hz = room_hz < FM_PACKET_DEV_HZ ? room_hz : FM_PACKET_DEV_HZ;
+        arm_scale_f32(a_blocks[0], dev_hz / (APRS_TX_LEVEL * FM_HZ_PER_UNIT * fm_mod_mult), a_blocks[1], blockSize);
+        hpf_prev_a = hpf_prev_b = 0;
+    }
+    else
+#endif
     // Do differentiating high-pass filter to provide 6dB/octave pre-emphasis - which also removes any DC component!
     for(int i = 0; i < blockSize; i++)
     {
@@ -632,13 +654,13 @@ static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint
     }
 
     // do tone generation using the NCO (a.k.a. DDS) method.  This is used for subaudible tone generation and, if necessary, summing the result in "a".
-    if((ads.fm_conf.subaudible_tone_gen_freq > 0) && (!ads.fm_conf.tone_burst_active))        // generate tone only if it is enabled (and not during a tone burst)
+    if((ads.fm_conf.subaudible_tone_gen_freq > 0) && (!tone_burst))        // generate tone only if it is enabled (and not during a tone burst)
     {
         softdds_addSingleTone(&ads.fm_conf.subaudible_tone_dds, a_blocks[1], blockSize, FM_SUBAUDIBLE_TONE_AMPLITUDE_SCALING * fm_mod_mult);
      }
 
     // do tone  generation using the NCO (a.k.a. DDS) method.  This is used for tone burst ("whistle-up") generation, summing the result in "a".
-    if(ads.fm_conf.tone_burst_active)                // generate tone burst only if it is enabled
+    if(tone_burst)                // generate tone burst only if it is enabled
     {
         softdds_addSingleTone(&ads.fm_conf.tone_burst_dds, a_blocks[1], blockSize, FM_TONE_BURST_AMPLITUDE_SCALING);
     }
@@ -1132,20 +1154,21 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
         //  is frequency translation active (No FM possible unless in frequency translate mode!)
         if (iq_freq_mode)
         {
+            bool packet = false;
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-            // own packet replaces the audio of every source but USB I/Q, which never comes here (APRS doesn't start there): its level sets the deviation (APRS_TX_LEVEL), so only
-            // the TX filter runs on it, not the source's gain, the EQ, the compressors or the ALC
-            if (!tune && Pmr171Aprs_TxAudio(adb.a_buffer[0], blockSize))
+            // own packet replaces the audio of every source but USB I/Q, which never comes here (APRS doesn't start there). The modulator sets its deviation
+            // (FM_PACKET_DEV_HZ), so nothing else runs on it: not the TX filter, whose gain differs between the tones, the source's gain, the EQ, the compressors or the ALC
+            packet = !tune && Pmr171Aprs_TxAudio(adb.a_buffer[0], blockSize);
+            if (packet)
             {
                 ads.peak_audio = Math_absmax(adb.a_buffer[0], blockSize);
-                TxProcessor_FilterAudio(true, false, adb.a_buffer[0], adb.a_buffer[0], blockSize);
             }
             else
 #endif
             {
                 TxProcessor_PrepareVoice(adb.a_buffer[0], src, blockSize, FM_ALC_GAIN_CORRECTION, true);
             }
-            signal_active = TxProcessor_FM(adb.a_buffer, &adb.iq_buf, blockSize, AudioDriver_GetTranslateFreq());
+            signal_active = TxProcessor_FM(adb.a_buffer, &adb.iq_buf, blockSize, AudioDriver_GetTranslateFreq(), packet);
             iq_gain_comp = FM_MOD_AMPLITUDE_SCALING;
         }
     }

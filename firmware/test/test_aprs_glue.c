@@ -407,6 +407,25 @@ int main(void)
     CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == OPE_TX_REFUSED, "link: not FM refused");
     ts.dmod_mode = DEMOD_FM;
     CHECK(Pmr171Aprs_SendFrame(2, 5, want, 10) == OPE_BAD_VALUE, "link: short refused");
+    /* the longest frames (docs/protocol.md, PACKET): 256 bytes of information whatever the path, so 272 with no
+     * digipeater and 328 with eight. 316 with no digipeater is 300 of information: refused (#421) */
+    for (int k = 0; k < 5; k++) {
+        static const struct { uint16_t n; uint8_t digis; bool ok; } big[] = { { 272, 0, true }, { 273, 0, false }, { 316, 0, false }, { 328, 8, true }, { 316, 6, false } };
+        static uint8_t f[OPROTO_PACKET_MAX];
+        const size_t h = 7u * (2u + big[k].digis);
+        memset(f, 0, sizeof f);
+        for (size_t i = 0; i < h; i++) f[i] = i % 7u == 6u ? (uint8_t)(0x60u | (i + 1u == h)) : (uint8_t)('A' << 1);
+        f[h] = 0x03;
+        f[h + 1u] = 0xF0;
+        memset(f + h + 2u, 0xFF, big[k].n - h - 2u);     /* the most stuffing */
+        heard_n = 0;
+        const int e = Pmr171Aprs_SendFrame(2, 5, f, big[k].n);
+        CHECK(e == (big[k].ok ? 0 : OPE_BAD_VALUE), "link: %u bytes, %u digipeaters: %d", big[k].n, big[k].digis, e);
+        if (e == 0) {
+            pass(5000);
+            CHECK(last_stop == APRS_S_DONE && heard_n == big[k].n && !memcmp(heard, f, heard_n), "link: %u bytes heard as %zu, stop %u", big[k].n, heard_n, last_stop);
+        }
+    }
     const int p0 = pushes;
     fresh();
     CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == 0, "link: accepted");

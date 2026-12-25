@@ -1850,7 +1850,7 @@ FMDV_TX  = $(FMDV_D)/audio/tx_processor.c
 FMDV_GL  = $(FMDV_D)/pmr171/pmr171_aprs_glue.c
 FMDV_CFG = $(FMDV_D)/../hardware/uhsdr_board_config.h
 FMDV_UI  = $(FMDV_D)/ui/ui_driver.c
-FMDV_SRC = $(FMDV_TX) $(FMDV_GL) $(FMDV_CFG) $(FMDV_UI) $(FMDV_D)/audio/audio_management.c $(FMDV_D)/audio/audio_driver.h $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c $(FMDV_D)/pmr171/pmr171_afx.c $(wildcard $(FMDV_D)/audio/softdds/*.[ch])
+FMDV_SRC = $(FMDV_TX) $(FMDV_GL) $(FMDV_GL:.c=.h) $(FMDV_CFG) $(FMDV_UI) $(FMDV_D)/audio/audio_management.c $(FMDV_D)/audio/audio_driver.h $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c $(FMDV_D)/pmr171/pmr171_afx.c $(wildcard $(FMDV_D)/audio/softdds/*.[ch])
 FMDV_T   = $(if $(wildcard $(FMDV_TX)),build/test_fmdev)
 FMDV_CUT = bits dds levels taps uhsdrlevel comp glue code branch
 FMDV_LIB = packet/afsk.c packet/ax25.c packet/aprs.c $(AFX)
@@ -1866,7 +1866,7 @@ build/test_fmdev: test/test_fmdev.c test/glue_cut.awk $(FMDV_SRC) $(FMDV_LIB) pa
 	grep -v '^#include' $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c > build/fmdv_taps.c
 	awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(FMDV_D)/pmr171/pmr171_afx.c > build/fmdv_uhsdrlevel.c
 	awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(FMDV_D)/audio/audio_management.c > build/fmdv_comp.c
-	(grep '^#define APRS_TX_LEVEL' $(FMDV_GL); awk -f test/glue_cut.awk -v re='^(void|bool|int) Pmr171Aprs_TxAudio[(]' $(FMDV_GL)) > build/fmdv_glue.c
+	(grep '^#define APRS_TX_LEVEL' $(FMDV_GL:.c=.h); awk -f test/glue_cut.awk -v re='^(void|bool|int) Pmr171Aprs_TxAudio[(]' $(FMDV_GL)) > build/fmdv_glue.c
 	(grep -E '^#define[[:space:]]+FM_' $(FMDV_TX); awk -f test/glue_cut.awk -v re='^(static )?(void TxProcessor_(PrepareRun|VoiceCompressor|AudioBufferFill|FilterAudio|PrepareVoice)|bool TxProcessor_FM)[(]' $(FMDV_TX)) > build/fmdv_code.c
 	(echo 'if (0) {}'; awk '/^    else if\(dmod_mode == DEMOD_FM\)/ { p = 1; print "    else"; next } p { print } p && /^    }$$/ { exit }' $(FMDV_TX)) > build/fmdv_branch.c
 	for f in $(FMDV_CUT); do test $$(wc -l < build/fmdv_$$f.c) -gt 1 || { echo "fmdev: nothing cut for $$f"; exit 1; }; done
