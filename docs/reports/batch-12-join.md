@@ -2,15 +2,7 @@
 
 Branch `batch-12` from `origin/watts` (8db45c8d1). Firmware at 600c3f76c; tests and lists at d932b99b4. No radio, no key-up, no firmware build, no pull request.
 
-The rounds before fix-4: whole in this file at cd60703bc.
-
-## Batch-12-fix-4 (25 Dec; whole in this file at cd60703bc)
-The three tests that failed were gaps in the tests. `PAST_9=1`: sectors 8-11 carry code and tables, and the layout check fails a build with under 65,536 B free in bank 1. `make-update.py` and `release-files.sh` take such an image. From test.15 the cable works; from test.14 test.15 goes on first; a USB stick keeps the settings from both. `batch-12a` 142f11b7c merged. 194 host programs, web 889 and panelsim passed on c45a434bd.
-
-## Batch-12-join-2 to join-4 (25 Dec; branch `batch-12b`; whole in this file at d55f20938)
-- **join-2**: `wspr-send` d13c69ea6 (af089a9c8, 9f7d6a5d3) and `world-channels` 25588de2f (6e2ed3f0a).
-- **join-3**: `master` 193ab06b8, `tune-range-2` (12d5b4c4d) and #318 (1aefbce83). On the PMR-171 narrow FM on 10 m takes the IF path.
-- **join-4**: the FT8, DSC, NAVTEX and fax decoders moved to sectors 8-11 (7bde018b8), the timer review (39d38baf7, 887f4eae6), `fdv-mend` 5ec0aab02 (583225ecb), the mic on 10 m (7c3b2f779). `test_pwr_b11` counts AM in watts on a filled table apart (fba2d27b3).
+The rounds before join-5 (fix-4, join-2 to join-4): whole in this file at a2f872af6.
 
 ## Batch-12-join-5 (25 Dec; branch `batch-12c`; no radio, no key-up)
 `batch-12b` holds a stray commit (f53c5130d, put back by 9a92f110c) and is not used again. The review of 4ac4da448: `review-batch-12b.md`, with the coordinator. That head built: 98,028 B free in bank 1 (the review's L6).
@@ -57,9 +49,29 @@ The three tests that failed were gaps in the tests. `PAST_9=1`: sectors 8-11 car
 - On 0478d3a2b: `armsyn.sh` plain, dev and rx since d55f20938, 3 files each, 0 errors.
 - d55f20938 built (the coordinator's queue, 10:38Z): text 1,171,168. **Not run on a later head:** the firmware build, the web tests, panelsim.
 
+## Batch-12-join-8 (25 Dec; branch `batch-12c`; no radio, no key-up)
+`wspr-send-2` ee2d0642d (merge 625343c0f, no conflict): the WSPR beacon with a power of its own, over the link too. The stray f53c5130d is not in it. It brings the review's L4: a beacon that the duty hold would cut waits.
+- **Two test programs no longer built** after the merge, `test_cwstop` and `test_vox_glue_rx`: the PTT stop now ends a beacon, and they had no stand-in for that, or an unused one. Mended in d4eceaea8, tests only.
+- **Read, not mended:** join-7's rule in `tx_factor` (a tune on the user's own table runs on the Watt protection's figure) doesn't look at whether a beacon's power is in force; the line before it does. A tune and a beacon end each other, so both at once can last a moment at most, and the drive is then the tune's own, never over the protection. No test has it. For the review.
+
+**Tests**
+- On 625343c0f: 154 run lines of the 152 test programs whose rule or source reaches a file the merge changed; 152 pass, the other two are those above. `test_pwrfloor_glue` 760,517 checks, `test_send_glue --wspr` 4,073, `test_send_glue` 4,003, `test_tuner_glue` 12,703, `test_wspr_page` 281, `test_wspr_tx` 111,743, `test_wspr_glue` 11, `test_dec_glue` 23, `test_txprotect`: 0 failed.
+- On the tree committed as d4eceaea8: `test_cwstop`, `test_cwkeep`, `test_vox_glue`, `test_vox_glue_rx` pass.
+- On d4eceaea8: web 909 of 909, load 1.8 to 2.5; panelsim: 257 of 257 scenes, load 2.5 to 4.4; `armsyn.sh` whole: plain, dev and rx, 753 files each, 0 errors; `test_oproto.py`: 29 passed.
+- **Not run:** the app's cargo tests (the merge changes `hub.rs`), the firmware build (queued).
+
+## Batch-12-join-9 (25 Dec; branch `batch-12c`; no radio, no key-up)
+**The layout check's false alarm** (a2f872af6). The receive-only image of 67cc9ec03 compiled, and check 5 refused it: four bytes of `js8_jsc_hi`, packed numbers, are 0x0814bce1, `st_find`'s address. `tools/bank2-plain-tables.txt` now lists three packed tables (`js8_jsc_hi`, `_lo`, `_blob`), each with its reason. `tools/check-bank2plain.py` proves at every run that the header declares each once, as a constant array of 8- or 16-bit integers, and that the image has one object of that name. A 32-bit array can't be listed, since C can put an address in one; so `fdv_cb_words` (43,624 B) is still looked at, and could give the same alarm. `st_find` is on no list.
+- Undone one at a time, in a copy: 9 of 9 caught.
+- `bank2-negtest.sh` on a2f872af6: 57 of 57 (its last line said 38 whatever ran; it counts now). Among them: the same word in another table, over a listed table's edge, a real pointer beside it, and the listed table declared as pointers or as 32-bit numbers all fail.
+- Both images of 67cc9ec03 pass the check on a2f872af6; with an empty list the receive-only one fails as before.
+
+**The app's cargo tests** on a2f872af6: 120 passed, 0 failed, 55 of them the hub's.
+
+**Not done:** `window-guard` (its second review), F2 of `review-12c-final` (Low: the note "WSPR beacon in 10 s" can come with about 3 s left; its F1 is the false alarm above), and so the build. No firmware source changed since 67cc9ec03, whose two images compiled.
+
 ## Next
-1. `origin/wspr-send-2`, at the head the coordinator names: ee2d0642d merges with 0478d3a2b with no conflict (tried with `git merge-tree`, not committed). First check that `git merge-base --is-ancestor f53c5130d <branch>` says no.
-2. Every test program that merge touches, all web tests at a load under 8, panelsim once, `armsyn.sh`; then the queue: `fwrx batch-12b test_tuner_glue test_wspr_glue test_send_glue test_dec_glue test_txprotect`.
-3. A review of `tx_factor`, `Pmr171Tuner_Tick` and `Pmr171Fault_StartCount` before an image with them keys.
-4. When `release-15` is in `master`: merge it, and put the changelog's newer lines under the version after test.15; compare known issue 41 with test.15's pages.
-5. On the radio, never done yet: code run from sectors 8-11, the mic on 10 m, the long-sending note.
+1. When the second review is done: merge `origin/window-guard`. Tried without touching the tree at 7d68c082b, git finds no conflict; look at `test_cwstop.c`, where both added a line. Build every test that uses a changed header, run `armsyn.sh`, then queue `fwrx batch-12b test_tuner_glue test_wspr_glue test_drivewin test_pwrfloor_glue test_txprotect`.
+2. A review of `tx_factor` (with a beacon's power in it now), `Pmr171Tuner_Tick` and `Pmr171Fault_StartCount` before an image with them keys.
+3. When `release-15` is in `master`: merge it, and put the changelog's newer lines under the version after test.15; compare known issue 41 with test.15's pages.
+4. On the radio, never done yet: code run from sectors 8-11, the mic on 10 m, the long-sending note, a WSPR beacon from this branch.

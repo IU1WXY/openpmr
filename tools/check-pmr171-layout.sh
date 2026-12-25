@@ -103,6 +103,8 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # literal, a movw/movt pair into one register, a word in a data section; odd, a Thumb function
 # pointer: an even one is data, such as the end of .bank2_ro that crt's frame_dummy holds) only where
 # tools/bank2-addr-allow.txt lists it, reviewed by hand: a call through a pointer is not followed.
+# A word that lies whole in a table of tools/bank2-plain-tables.txt is no address: each is an array of 8- or
+# 16-bit integers, which tools/check-bank2plain.py proves from its header at every run.
 # No bank-2 function reaches a store write by direct calls, and Flash_Erase and Flash_Program
 # reach no bank-2 function. The channel manager calls the channel store through its backend's
 # pointers, so its writers (CHAN_STORE: every function of firmware/channel/channel_manager.c that
@@ -191,6 +193,12 @@ while read -r text; do [ -z "$text" ] || bad "an interrupt reaches bank 2 throug
 [ $rc -eq 0 ] || [ $rc -eq 3 ] || bad "check-bank2ptr.py did not run (exit $rc)"
 allow=${BANK2_ALLOW:-$(dirname "${BASH_SOURCE[0]}")/bank2-addr-allow.txt}
 [ -r "$allow" ] || bad "no bank-2 address allowlist $allow"
+tools=$(dirname "${BASH_SOURCE[0]}") plain=""
+tables=$(python3 -I "$tools/check-bank2plain.py" "${BANK2_PLAIN:-$tools/bank2-plain-tables.txt}" <($NM -S "$elf") "${BANK2_ROOT:-$tools/..}"); rc=$?
+[ $rc -eq 0 ] || [ $rc -eq 3 ] || bad "check-bank2plain.py did not run (exit $rc)"
+while read -r what text; do
+  case $what in at) plain="$plain $text" ;; bad) bad "a table that may hold an address in the plain list: $text" ;; esac
+done <<<"$tables"
 while IFS=$'\t' read -r what text; do
   case $what in
     addr) bad "a bank-2 function's address taken off ${allow##*/}: $text" ;;
@@ -237,11 +245,14 @@ done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" -v chan="$CHAN_STORE" '
     for (g in fn) if (g ~ /^chanui_tx_off(\.|$)/) { p = (g in b2) ? g : walk(g, "", 2); if (p != "") print "txoff\t" p }
   }' <(for s in $($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; next }
                                          name != "" { if (/LOAD/ && /CONTENTS/ && !/CODE/) print name; name = "" }'); do
-       $OBJDUMP -s -j "$s" "$elf" | awk -v s="$s" -v lo=$B2_LO -v hi=$B2_HI -v b1=$APP_LO '
+       $OBJDUMP -s -j "$s" "$elf" | awk -v s="$s" -v lo=$B2_LO -v hi=$B2_HI -v b1=$APP_LO -v plain="$plain" '
+         function h(s,  i, n) { n = 0; for (i = 1; i <= length(s); i++) n = n * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1; return n }
+         function in_plain(a,  i) { for (i = 1; i < np; i += 2) if (a >= pl[i] + 0 && a + 4 <= pl[i + 1] + 0) return 1; return 0 }
+         BEGIN { np = split(plain, pl, " ") }
          /^ [0-9a-f]+ / { for (i = 2; i <= 5; i++) if (length($i) == 8 && $i ~ /^[0-9a-f]+$/) {
              w = substr($i, 7, 2) substr($i, 5, 2) substr($i, 3, 2) substr($i, 1, 2); v = 0
              for (k = 1; k <= 8; k++) v = v * 16 + index("0123456789abcdef", substr(w, k, 1)) - 1
-             if (v % 2 == 1 && v < hi && (v >= lo || (s ~ /^\.bank2/ && v >= b1))) print v, s } }'
+             if (v % 2 == 1 && v < hi && (v >= lo || (s ~ /^\.bank2/ && v >= b1)) && !in_plain(h($1) + 4 * (i - 2))) print v, s } }'
      done; echo) <($OBJDUMP -d --no-show-raw-insn "$elf") | sort -u | head -20)
 
 if [ $noflash -eq 1 ]; then
