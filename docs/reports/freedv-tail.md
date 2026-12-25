@@ -8,7 +8,7 @@ Branch `freedv-tail` from `voice-limiter` (604bcb26a). Code at fe12859fd. No rad
 - A lost link, a closed port and the app's PTT off all used the same request, so the handler could not tell a release from a stop.
 
 ## What it does now
-- Whoever asks for TX off right after a plain release says so (`RadioManagement_Released`): the CAT and FT-817 PTT-off commands, RTS let go, the app's PTT off, VOX's (the Bluetooth mic's release was meant to, and doesn't: After the review, Found 1) 0.5 s of quiet. The mic's PTT line counts as one when the line keyed TX. Every request without that call ends TX at once, so a path I missed behaves as before.
+- Whoever asks for TX off right after a plain release says so (`RadioManagement_Released`): the CAT and FT-817 PTT-off commands, RTS let go, the app's PTT off, the Bluetooth mic's release, VOX's 0.5 s of quiet. The mic's PTT line counts as one when the line keyed TX. Every request without that call ends TX at once, so a path I missed behaves as before.
 - After a release the microphone is off, the part frame is filled with silence and coded, what waits goes out, then 8 blocks (5.3 ms) of silence empty the filters, then the unkey. The cap is three frames and 10 ms on SysTick, looked at every 10 ms: 490 ms in 700D, 130 in 1600.
 - At once, also inside the tail: a trip and the TX timer (they switch to receive themselves, and TX counts as keyed until then), TX lock and the TX range (asked each pass), the PTT press that stops a send, ESC, another mode or codec, the link that keyed the over gone (USB or Bluetooth), the app's Stop once it sends its FT8, JS8, text or SSTV stop.
 - Keying again inside the tail: receive first, then a new key-up through every check, at the next pass. The app can key in it too; it was refused as "another source".
@@ -16,7 +16,7 @@ Branch `freedv-tail` from `voice-limiter` (604bcb26a). Code at fe12859fd. No rad
 - VOX no longer takes the tail for another path's TX (it would have locked for 3 s of quiet).
 
 ## What to know
-- Mode, VFO, split and CAT frequency changes are refused while TX is on, as before, so for up to 0.5 s after a release in FreeDV too. A dial move the TX check refuses: After the review, 1 and Found 2.
+- Mode, VFO, split and CAT frequency changes are refused while TX is on, as before, so for up to 0.5 s after a release in FreeDV too. A dial move the TX check refuses ends TX: The two findings mended, 1.
 - The app's PTT off is the same message for letting go and for its Stop: with nothing else sent after it, that Stop gets the last words too.
 - VOX: sound that comes back inside the tail keys the next over after it, not inside it.
 - The voice keyer's clip in FreeDV, and TAB on a USB keyboard, still end at once: the brief names mic, CAT, link and VOX.
@@ -42,9 +42,7 @@ Branch `freedv-tail` from `voice-limiter` (604bcb26a). Code at fe12859fd. No rad
    A power off sent while the PTT is held is still dropped, and one asked in receive never outlives a key-up.
 5. Done: a row for `line_up && line_tx` (CAT's flag dropped with no stop asked).
 
-### Found, not changed: for the next review
-1. **The Bluetooth mic never gets its last words.** `rel_scan` (`btmod.c`) sees the release's third byte before `mic_frame` does and unkeys first, with `let_go` still 0, so every release reads as a stop. TX ends at once, as before this branch. Probe in a copy: with `&& !(b->split == SP_MIC && b->mic_n == 2)` added to `rel_scan`'s test, the mic passes every row the other ways do (4483 checks, 0 failed). Not put in: no review has looked at it, and it adds TX time.
-2. **A refused retune doesn't end TX while the app's PTT or the Bluetooth mic is held** and this pass can't switch. The handler takes no stop while `CatDriver_CatPttActive()` is true, and that counts both; `CatDriver_DropPtt` clears neither. Probe: TX still on 1 s later, on the old frequency, for a move off the TX switch band. By the code (read) it is the same for a channel with TX off and the spur guard; the TX policy's own refusal drops the app's PTT, not the mic's. The TX recheck asked once does the same, but it is asked again each main-loop pass; whether one of those can switch was not checked. The handler's condition is the same text at 604bcb26a, so it is older than this branch.
+### Found in that job, mended in the next: below
 
 ### Tests
 - At 2cce74897: `test_fdvtail` 4227 checks (longest tail 126 ms in 1600, 480 ms in 700D); `test_acall_glue` 305; `test_chanui_keyed`, `test_digsend` 1324, `test_send_glue_fdv` 4020: 0 failed. `test_acall_glue` and `test_chanui_keyed` had not built: the first from this job's change, the second since the tail's own commits, which count `tx_offs`. Both have their stand-in now.
@@ -53,5 +51,33 @@ Branch `freedv-tail` from `voice-limiter` (604bcb26a). Code at fe12859fd. No rad
 - `test_pttover`'s stand-in for the recheck's last branch now asks as the code does. No assertion was dropped. The rows named "ESC or a sender's end" are "a sender's end", and ESC has its own, through the keyboard's code.
 - ARM syntax check since fe12859fd: 61 files, 0 with errors. No firmware build, no radio.
 
+## The two findings mended (code at bf428f436)
+### 1. A refused retune with the app's PTT or the Bluetooth mic held (TX safety; the same text is in test.14)
+The main loop retunes with TX/RX switching held off: the dial's turn, and `STATE_UPDATE_FREQUENCY`, which takes any other change of the dial frequency (`ui_driver.c`, read). A refusal there can't switch in its own pass: it always asks. So this was the usual case, not a rare one. Not every other caller was read.
+
+| Pass | Before | Now |
+|---|---|---|
+| N, the retune refused | TX off asked; CAT's PTT dropped, the app's and the mic's not | the same, and the request is marked as a refusal's (`PTTPIN_STOP_REFUSED` in `tx_offs`) |
+| N+1, the PTT handler | `CatDriver_CatPttActive()` is true: the request isn't looked at. TX stays on at the old frequency | the mark is looked at first: switch to receive, the request taken |
+| N+1 or N+2, the app's and the mic's poll | TX still on: nothing | they see TX gone: the app is told, the mic is blocked until its release |
+| Later | the same until the PTT is let go, the keep-alive lapses or the TX timer trips | receive; a new press goes through every check |
+
+- Mended in `RadioManagement_HandlePttOnOff`, where the request was passed over. The TX recheck (TX lock, the TX range) marks its request too.
+- A PTT on asked for between the refusal and the handler used to cancel the refusal. Now TX ends first, then that key-up meets every check.
+- A refusal ends an RTTY or PSK over with no closing tone, as a switch in the same pass always did.
+- Another sender's TX off while the app or the mic holds TX still leaves it on, as before.
+- The radio's own mic after a refusal (`test_pttrefuse`): it keys by its edge, so a held one keys nothing. The app and the Bluetooth mic now do the same.
+- `ts.tune` (a carrier) goes its own way in the refusal and is not touched.
+
+### 2. The Bluetooth mic's last words
+`rel_scan` leaves the release to `mic_frame` when it is the mic's own frame; that unkeys on the same byte with `let_go` set. A release inside another frame, the time-out, a trip, a lost link and a broken line are still no release, and end TX at once.
+
+### Tests
+- `test_fdvtail` has 6039 checks: 8 ways to key by 5 refusals by 3 modes (FreeDV, USB, CW), each with the PTT held 2 s after, let go and pressed again; the Bluetooth mic in every row the other ways have. `test_pttover`: RTTY, PSK and CW at 60 points of an over. `test_btmod`: what each unkey says it is.
+- Undone once each in a copy: 14 broken copies, 9 rules and 2 made-up misreadings of a mic's end. 13 caught (exit 1): 12 at 5ab7d9527; the request left standing after the switch passed there, and a new row catches it at bf428f436. The other, `mic_n == 2` taken out of `rel_scan`'s test, changes nothing: with 04 00 just read and a mic frame open, `mic_n` is always 2. With the marks or the handler's look taken out, or `rel_scan` as it was, the new rows fail: that is the code before the fix.
+- `test_txmove` and `test_refusal_send` have a stand-in for `tx_offs`; `test_pttover`'s for the recheck's last branch sets the mark, as the code does. No assertion dropped or weakened.
+- 47 test binaries built and run at 5ab7d9527 with `test_fdvtail`'s last row, 0 failed: the seven the brief names (`test_fdvtail`, `test_btmod`, `test_pttrefuse`, `test_vox_glue`, `test_txmove`, `test_chanui_keyed`, `test_tuneoff`) and 40 more that use the handler, the requests, the mic or CAT's PTT. `test_fdvtail` again at bf428f436, which adds only that row: 0 failed.
+- ARM syntax check since dabe6fb60 at bf428f436: 11 files, 0 with errors; the receive-only image: 11 files, 0 with errors. No firmware build, no radio.
+
 ## Next
-The coordinator merges the new head into `batch-12`, then the firmware build: `fw freedv-tail test_fdvtail test_fdvframe test_vox_glue test_btmod test_tuneoff test_txmove`. Then a TX review of 8f818ae8f..2cce74897 and the two findings.
+The coordinator merges the head into `batch-12`, then the firmware build: `fw freedv-tail test_fdvtail test_btmod test_pttrefuse test_pttover test_txmove test_tuneoff`. Then a TX review of 8f818ae8f..bf428f436. On a radio, with the owner there: hold the app's PTT, turn the dial to another band, and see TX end.
