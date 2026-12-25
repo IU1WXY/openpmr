@@ -98,7 +98,7 @@ static float32_t junk;
 static bool CwGen_ProcessTx(float32_t *i, float32_t *q, float32_t *a, uint32_t n) { for (uint32_t k = 0; k < n; k++) i[k] = q[k] = a[k] = junk; return junk_on; }
 static void AudioManagement_CalcSubaudibleGenFreq(float32_t f) { (void)f; }
 static void AudioManagement_LoadToneBurstMode(void) { }
-bool Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
+int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
 int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);
 int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n) { (void)a; (void)n; return 0; }

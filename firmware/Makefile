@@ -1902,7 +1902,7 @@ build/test_digsend: test/test_digsend.c test/glue_cut.awk build/audio_bits.h $(D
 	(grep '^#define USB_AUDIO_OUT_' $(DSND_D)/usb/app/usbd_audio_if.c; awk -f test/glue_cut.awk -v re='^(static volatile (int16_t out_buffer[[]|uint16_t out_buffer_)|static void audio_out_(put_buffer|buffer_pop_pkt)[(]|uint16_t audio_out_buffer_fill[(]|volatile int16_t[*] audio_out_buffer_next_pkt[(]|void UsbdAudio_(FillTxBuffer|TxRest)[(])' $(DSND_D)/usb/app/usbd_audio_if.c) > build/dsnd_usb.c
 	grep -vE '^[[:space:]]*#include' $(DSND_TX) > build/dsnd_txp.c
 	grep -E '^(#define TX_CEILING_VOICE|extern volatile float32_t tx_voice_ceiling)' $(DSND_TX:.c=.h) > build/dsnd_ceil.c
-	(grep '^#define FT8_TX_LEVEL' $(DSND_P)/pmr171_ft8_glue.c; awk -f test/glue_cut.awk -v re='^bool Pmr171Ft8_TxAudio[(]' $(DSND_P)/pmr171_ft8_glue.c) > build/dsnd_ft8.c
+	(grep '^#define FT8_TX_LEVEL' $(DSND_P)/pmr171_ft8_glue.c; awk -f test/glue_cut.awk -v re='^int Pmr171Ft8_TxAudio[(]' $(DSND_P)/pmr171_ft8_glue.c) > build/dsnd_ft8.c
 	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Js8_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_js8_glue.c > build/dsnd_js8.c
 	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Sstv_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_dec_glue.c > build/dsnd_sstv.c
 	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Olivia_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_olivia_glue.c > build/dsnd_olv.c
