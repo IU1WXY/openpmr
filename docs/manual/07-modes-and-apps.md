@@ -102,6 +102,8 @@ The up and down arrows pick the row; the left and right arrows or the knob chang
 - One clock. With GPS on, the app's time has to be within 1 second of it.
 - A call sign that fits one WSPR message. One with a stroke, like K1ABC/P, needs two and is refused.
 - The last beacon's power. If the radio's meter read 25 % or more over the Power row, the next one doesn't start until you change the row.
+- This beacon's power. If the meter reads over 1.5 times the Power row, and at least 0.5 W over it, for one second, the beacon ends at once and the schedule stops.
+- The band. A schedule stays on the band you started it on. If the dial goes to another band while it waits, the schedule ends.
 
 PTT, any key or a turn of the knob ends a beacon at once and turns Send off. So does a protection trip, a refused transmission, TX lock, another program keying the radio, or a program's PTT off or stop. Leaving the WSPR page for 10 seconds turns Send off too, and a menu, a list or an app opened over it counts as leaving. Unplugging USB doesn't. The status line keeps the reason until you press a key. While Send waits for its slot you can still scroll the list; a PTT press then transmits at once, as it does with no beacon on, and turns Send off.
 
