@@ -1013,6 +1013,27 @@ static void rests_on(FILE *to)
     CHECK(lower > 1000u);
     old_table(0); pmr171_pwrtab_mark = 0; pmr171_watt_w = 20; pmr171_txcal.range = 0;
 }
+/* count-freeze: TUNE at the watts in CW and FM on 17 and 12 m, whose drive windows hold it lower here: the older version's TUNE is the whole
+ * drive of the step a save keeps, no more than this one's at any figure, by any table and at either supply */
+static void tune_under(void)
+{
+    static const uint32_t hz[] = { 17900000u, 18100000u, 18200000u, 24800000u, 24900000u, 25200000u };
+    pmr171_txcal.range = 1; pmr171_low_power = 1; pmr171_watt_w = 20;
+    for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) for (unsigned fm = 0; fm < 2u; fm++) for (unsigned tab = 0; tab < 5u; tab++)
+        for (uint16_t dw = 10; dw <= 200u; dw++) {
+            float fs = 0;
+            dial = hz[i]; ts.dmod_mode = fm ? DEMOD_FM : DEMOD_CW; volts = dw & 1u ? 12.0f : 13.8f;
+            old_table(tab);
+            if (!can_w(dw)) continue;
+            CHECK(set_w(dw) == NULL);
+            const uint8_t lv = Pmr171EepromCal_StoreLevel(ts.power_level, pmr171_pwr_store);
+            tuning = true;
+            const float ft = key_up();
+            tuning = false;
+            CHECK(Pmr171EepromCal_HfFactor(dial, (uint8_t)(PMR171_POWER_STEPS - lv), &fs) > 0 && fs <= ft);
+        }
+    old_table(0); pmr171_txcal.range = 0;
+}
 static void forms(FILE *to)
 {
     static const uint8_t lvl_step[6] = { 0, 1, 1, 2, 6, 25 };    /* chanui_power_step's */
@@ -1058,6 +1079,7 @@ static void forms(FILE *to)
                 }
     steps_and_old_stores(to);
     rests_on(to);
+    tune_under();
     dial = HZ_20; ts.dmod_mode = DEMOD_USB; pmr171_txcal.range = 0; volts = 0;
     CHECK(set_w(20) == NULL);
     const uint16_t w2 = pmr171_pwr_store;

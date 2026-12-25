@@ -874,7 +874,8 @@ static uint8_t step_under_win(uint8_t s, uint16_t dw)
 {
     const struct { pwrtab_kind_t kind; dwin_level_t l; } c[] = {
         { PWRTAB_K_CW, DWIN_L_TUNE_CW }, { PWRTAB_K_FM, DWIN_L_TUNE_FM }, { PWRTAB_K_DIGI, DWIN_L_RTTY },
-        { PWRTAB_K_DIGI, DWIN_L_TUNE }, { PWRTAB_K_SSB, DWIN_L_TUNE } };
+        { PWRTAB_K_DIGI, DWIN_L_TUNE }, { PWRTAB_K_SSB, DWIN_L_TUNE },
+        { PWRTAB_K_TUNE, DWIN_L_TUNE_CW }, { PWRTAB_K_FM_TUNE, DWIN_L_TUNE_FM } };
     const dwin_row_t *r;
     for (unsigned n = 0; (r = dwin_nth(pmr171_board.model, pmr171_board.a, pmr171_txcal.range, n)) != NULL; n++)
         for (unsigned i = 0; i < 2u * sizeof c / sizeof c[0]; i++) {
