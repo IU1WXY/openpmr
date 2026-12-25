@@ -43,7 +43,7 @@ Treat it as the test. Use an antenna matched for the band, or a dummy load rated
 
 Low steps can give more power than in test.11: <!-- TX -->
 
-- With Low power off, a PMR-171 with board variant 2 on power range 0 doesn't go below step 8 on 160 m, 9 on 80 m, 14 on 40 and 20 m and 13 on 17 m. Those gave 4.3 to 6.3 W on my meter on 16 Dec 2026. If you had step 5 set, you now transmit at the higher one. If the Power panel offers steps up to 30 outside FM, yours is variant 2. Other radios still go down to step 1. <!-- TX -->
+- With Low power off, a PMR-171 with board variant 2 on power range 0 doesn't go below step 8 on 160 m, 9 on 80 m, 14 on 40 and 20 m and 13 on 17 m. Those gave 4.3 to 6.3 W in FM on my meter on 16 Dec 2026. CW and SSB give more at the same step, about 12 W on 20 and 17 m by our own sums. If you had step 5 set, you now transmit at the higher one. If the Power panel offers steps up to 30 outside FM, yours is variant 2. Other radios still go down to step 1. <!-- TX -->
 - Power range 1 now reaches full power. A step from 13 to 25 that you set on such a radio, or saved in a channel, gives far more at the first key-up: in FM on 40 m my outside meter read 1.8 W at step 12 and 23 W at step 25. <!-- TX -->
 - FM on 10 m from 28 MHz puts out about 15 W or more at any step. <!-- TX -->
 
