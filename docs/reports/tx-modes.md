@@ -34,7 +34,7 @@ Not modes, but on the radio: the voice KEYER can't send. Its recordings come fro
 ## Modes that only listen
 | Mode | Use on the ham bands | To send it |
 |---|---|---|
-| Hellschreiber | Yes: a keyboard mode hams use, and fldigi has it | Small. The sender is written and tested on the host (`firmware/hell/hell.c:89` to `:124`). It needs the glue Olivia has, a TEXT_SEND target, a level row in `test_digsend` and the app's send line |
+| Hellschreiber | Yes: a keyboard mode hams use, and fldigi has it | Built since, on branch `hell-send` ([report](hell-send.md)). It was: small. The sender is written and tested on the host (`firmware/hell/hell.c:89` to `:124`). It needs the glue Olivia has, a TEXT_SEND target, a level row in `test_digsend` and the app's send line |
 | WeFax | Little: a weather station's own broadcast. SSTV already sends pictures | A picture sender from nothing; one picture takes many minutes keyed |
 | NAVTEX | None as NAVTEX: a coast station's own broadcast | An encoder and glue |
 | DSC | None: a marine calling signal | An encoder and glue |

@@ -68,7 +68,7 @@ Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's
 | TUNE, press | turned the radio's tuner on or off | the same, and with the tuner on, auto tune is set at SWR 2.0 |
 | TUNE, hold | refused | starts a tune, or recalls a saved match |
 
-- PTT stops whatever the radio is sending by itself: FT8, FT4, JS8, Olivia, APRS, SSTV, CW or keyed text, the beacon, A-CALL. That press doesn't transmit. Let go, then press again to talk. <!-- TX -->
+- PTT stops whatever the radio is sending by itself: FT8, FT4, JS8, Olivia, Hellschreiber, APRS, SSTV, CW or keyed text, the beacon, A-CALL. That press doesn't transmit. Let go, then press again to talk. <!-- TX -->
 - In a panel, the knob moves between rows and a press opens the row to change it. Hold the knob or MENU to go back.
 - Channel mode shows what its keys do on the bottom line, and asks before it clears or replaces a channel. A/B takes you back to the VFO from anywhere in it.
 - A key you hold while the radio starts does nothing until you let go and press it again.
