@@ -147,7 +147,7 @@ static void one_down(void)
 /* a sweep, the carrier for an outside tuner and a tune as the TX power: never over the watts set, each as the carrier it is */
 static void sweeps(void)
 {
-    unsigned n = 0, over = 0, low = 0, chan = 0;
+    unsigned n = 0, over = 0, low = 0, chan = 0, old = 0;
     rx();
     for (unsigned t = 0; t < 2u; t++) {
         table(t != 0u);
@@ -172,12 +172,18 @@ static void sweeps(void)
             pmr171_watt_w = 5;
             const float c = key_up();
             if (can_w(50)) { CHECK(set_w(50) == NULL); chan += c != key_up(); }
+            if (t != 0u && can_w(50)) {         /* and watts an older build stored, without this build's mark */
+                const float five = key_up();
+                pmr171_pwr_w = 200u; pmr171_pwr_built = 0u;
+                old += key_up() > five;
+                CHECK(set_w(50) == NULL);
+            }
             pmr171_watt_w = 20;
         }
     }
     table(false);
-    printf("sweeps and carriers: %u, over the watts from 1 W up %u, under 1 W %u; a channel's watts over the protection %u\n", n, over, low, chan);
-    CHECK(n > 4000u && over == 0u && chan == 0u && low == 0u);
+    printf("sweeps and carriers: %u, over the watts from 1 W up %u, under 1 W %u; a channel's watts over the protection %u, an older build's %u\n", n, over, low, chan, old);
+    CHECK(n > 4000u && over == 0u && chan == 0u && old == 0u && low == 0u);
 }
 
 static uint32_t seed = 20261225u;
