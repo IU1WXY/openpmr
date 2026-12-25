@@ -1,6 +1,6 @@
 # World channel lists (25 Dec 2026)
 
-Branch `world-channels`, from `docs-12a` (e9a40994d). The table by region and the app's page are done. Nothing was tried on a radio, and no image was built.
+Branch `world-channels`, from `docs-12a` (e9a40994d), with `batch-12a` at 142f11b7c merged in (a91a179e7). The table by region and the app's page are done. Nothing was tried on a radio, and no image was built.
 
 ## The table by region (de409bedb)
 - 62 lists in seven areas (North America, Everywhere, Europe, Asia, Australia and New Zealand, South and Central America, Africa), merged from the 77 by country as the owner's review page has them. 1,492 different channels; 1,601 rows, since some lists of one area share channels with another's.
@@ -27,9 +27,9 @@ Branch `world-channels`, from `docs-12a` (e9a40994d). The table by region and th
 - Just before writing, the page reads those places on the radio again. If one was filled meanwhile, nothing is written.
 - The page's write also sends edits already waiting in the table, as the repeater import does. The confirm step says so.
 
-## Tests (on the last commit of this branch)
-- `pytest tools/worldchan`: 48 pass. `make run-worldchan`: 15,013 checks, 0 failed. `make check-worldchan` passes.
-- `node --test web/test/world.test.js`: 17 pass. All web tests: 870 of 871 pass. The one that fails, the settings pages against the radio's table, failed before this work; `fix-427` mends it, and `batch-12a` didn't have it yet at e62376209.
+## Tests (on a91a179e7; only this report changed after it)
+- `pytest tools/worldchan`: 48 pass. `make run-worldchan`: 15,013 checks, 0 failed. `make check` passes.
+- `node --test web/test/world.test.js`: 17 pass. All web tests: 871 of 871 pass; the one that failed before, the settings pages against the radio's table, came mended with `batch-12a`.
 - Each rule broken once in a copy: 43 for the table, 36 for the app, all caught.
 - Pictures at 390 and 1280 px, from the demo: nothing goes past the edge.
 
@@ -39,7 +39,6 @@ Branch `world-channels`, from `docs-12a` (e9a40994d). The table by region and th
 - Looked for and not found: a second page for UK M and M2, LPD433, Taiwan, India, South Africa 29 MHz, Sweden 69 MHz, Norway hunting, EBC, VOLMET, 60 m in Ireland and Bahrain. 293 rows are marked as not confirmed.
 
 ## Next
-1. Merge `origin/batch-12a` once `fix-427` is in it, then run the web tests again.
-2. The owner's choices of lists to leave out: one line each in `lists.tsv`, then `python3 -I tools/worldchan/gen.py`.
-3. The app's page against the radio itself: read, add one short list, read again.
-4. The radio's own screens (`world-read` and after, in the design).
+1. The owner's choices of lists to leave out: one line each in `lists.tsv`, then `python3 -I tools/worldchan/gen.py`.
+2. The app's page against the radio itself: read, add one short list, read again.
+3. The radio's own screens (`world-read` and after, in the design).
