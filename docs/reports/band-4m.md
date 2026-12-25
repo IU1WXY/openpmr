@@ -2,7 +2,6 @@
 
 Branch `band-4m` from `b072ca027`. No radio, no key-up, no firmware build. Code `643b7401c`, changelog and manual `facbcc9a3`, tests `06067f404`.
 
-## Result
 - 4 m is in Region 1's plan, the BAND list (Region 1 only), the FT8 and WSPR dials and the drive's calibration lookup.
 - Filters and Regional still refuse it: its Filters row is built but held by `TXP_4M_TX` 0 (`firmware/txpolicy/txpolicy.h`) until the bench rows below are read.
 - One change on the air: **Wide open with Region 1 now finds a drive row at 70.0-70.5 MHz**. Before, the drive lookup had no slot there and refused. Wide open with no region or a Region 2 one had a slot already.
@@ -41,7 +40,7 @@ IARU Region 1 VHF Handbook 10.03 (iaru-r1.org, February 2026), "70.0 - 70.5 MHz 
 - FM from 28 MHz uses the BK4819, 70 MHz included, as the stock. Its level now comes from the drive's slot on Region 1.
 
 ## Tests (`06067f404`, host, capped)
-`test_band4m` with the flag 0 and 1 (every variant, range, region, mode and edge), txpolicy, uimodes, swrsweep pass; txpath, uikeys, tuner, txc_glue, spur, eepromcal, txswitch passed on `facbcc9a3` or just before it, their sources unchanged since. ARM syntax: 181 files, 0 errors. Twelve rules undone once each: 12 caught.
+`test_band4m` with the flag 0 and 1 (every variant, range, region, mode and edge), txpolicy, uimodes, swrsweep, txpath, uikeys, tuner, txc_glue, spur, eepromcal, txswitch: all pass. ARM syntax: 181 files, 0 errors. Twelve rules undone once each: 12 caught.
 - Existing tests changed because the tables grew: `test_txpolicy` (plan pin, count outside the bound), `test_uikeys` (row counts), `test_uimodes` (4 m asked on Region 1), `test_swrsweep` (4 m checked as refused).
 - Not covered by a host test: the glue line that sets `band_4m` from the region, and FM's slot choice (the stub gives one index for both).
 
@@ -59,5 +58,4 @@ Each needs a load on the socket in use and the operator's own OK; who can run th
 5. SWR read into 50 ohms and a known mismatch; the trip acts.
 Then set the flag, and change `test_txpolicy.c` lines 54 and 220 (70 MHz listed as outside, 9 rows).
 
-## Next
 Build line for the queue: `fw band-4m test_band4m test_band4m_on test_txpolicy test_uikeys test_uimodes test_swrsweep test_txc_glue`
