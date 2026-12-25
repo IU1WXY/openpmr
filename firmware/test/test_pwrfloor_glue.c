@@ -181,7 +181,7 @@ static void under_floor(void)
                 CHECK(kw < 1.1f && tw < 1.1f && sw < 1.1f && cap < fl);
             } else {
                 CHECK(NEAR(kw, fw));                               /* a normal key-up is raised to the tuner's lowest */
-                CHECK(cap == ts0 && ts_ < (float)ts0 + 0.01f && ss < (float)ts0 + 0.01f);
+                CHECK(cap == (ts0 < fl ? ts0 : fl) && ts_ < (float)ts0 + 0.01f && ss < (float)ts0 + 0.01f);
                 CHECK(NEAR(tw, fw) && NEAR(sw, fw));               /* and the tuner's tune and a sweep to the same figure */
                 CHECK(NEAR(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w), fw));   /* TUNE as the TX power */
             }

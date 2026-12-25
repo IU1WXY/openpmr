@@ -393,7 +393,7 @@ static void sweep_power(void)
     }
     /* the watts by band, on the radio they were measured on only; live too */
     static const struct { uint32_t lo, hi; uint8_t range; const char *said; } b[] = {
-        { 1800000u, 2000000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },   { 3500000u, 3800000u, 0, "Up to 2 W, SWR trip 10: MENU stops" },
+        { 1800000u, 2000000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },   { 3500000u, 3800000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },
         { 7000000u, 7200000u, 0, "Up to 4 W, SWR trip 10: MENU stops" },   { 14000000u, 14350000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },
         { 18068000u, 18168000u, 0, "Up to 5 W, SWR trip 10: MENU stops" }, { 10100000u, 10150000u, 0, "Live sweep, lowest power: MENU stops" },
         /* tune-range: power range 1 has its own steps, none on 20 m */

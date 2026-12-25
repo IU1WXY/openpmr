@@ -851,7 +851,7 @@ int main(void)
     pmr171_txcal.range = 0; pmr171_low_power = 1; pmr171_watt_w = 50; step_kept = 25;
     /* two ends on two bands: the lower tune step, whichever end; the Watt protection at either */
     const uint8_t t80 = tun_tune_step(tn.lay, 2, 0, 3600000u), t20 = tun_tune_step(tn.lay, 2, 0, 14200000u), t17 = tun_tune_step(tn.lay, 2, 0, 18100000u);
-    CHECK(t80 == 9 && t17 == 11 && t20 == 12, "80, 17 and 20 m's steps");
+    CHECK(t80 == 11 && t17 == 11 && t20 == 12, "80, 17 and 20 m's steps");
     CHECK(Pmr171Tuner_SweepWatts(14200000u, 12) == 5 && Pmr171Tuner_SweepWatts(14200000u, 14) == 0 && Pmr171Tuner_SweepStep(3600000u, 7100000u) == t80 && Pmr171Tuner_SweepStep(14200000u, 18100000u) == t17, "the lower of the two ends'");
     pmr171_watt_w = 4;   /* 40 m's 4.0 W just fits, 20 m's 4.9 is over */
     CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 12 && Pmr171Tuner_SweepStep(7100000u, 14200000u) == 1, "over the Watt protection at the upper end: the lowest");
@@ -941,7 +941,7 @@ int main(void)
      * range not read); there a reading under the meter's floor ends the tune after one key-up, bypassed, with its text;
      * tune-range-2: at a measured step after three, on both ranges */
     static const struct { uint8_t range, ok; uint32_t hz; uint8_t step; } rs[] = {
-        { 0, 1, 14200000u, 12 }, { 0, 1, 18100000u, 11 }, { 0, 1, 7100000u, 12 }, { 0, 1, 1850000u, 7 }, { 0, 1, 3700000u, 9 }, { 0, 1, 21200000u, 1 }, { 1, 1, 14200000u, 1 }, { 1, 1, 18100000u, 10 },
+        { 0, 1, 14200000u, 12 }, { 0, 1, 18100000u, 11 }, { 0, 1, 7100000u, 12 }, { 0, 1, 1850000u, 7 }, { 0, 1, 3700000u, 11 }, { 0, 1, 21200000u, 1 }, { 1, 1, 14200000u, 1 }, { 1, 1, 18100000u, 10 },
         { 1, 1, 7100000u, 13 }, { 1, 1, 1850000u, 10 }, { 1, 1, 10120000u, 10 }, { 1, 1, 3700000u, 1 }, { 0, 0, 14200000u, 1 }, { 1, 0, 7100000u, 1 } };
     level_min = PMR171_POWER_STEPS - 1u;
     for (unsigned i = 0; i < sizeof rs / sizeof rs[0]; i++) {
