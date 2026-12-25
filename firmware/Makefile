@@ -1973,7 +1973,7 @@ FT_T = $(if $(and $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),$(wildcard $(RM_SRC)
 FT_D = build/fdvtail
 FT_INC = $(foreach f,enum handle tx clear rm drv cat app,-DFT_$(shell echo $(f) | tr a-z A-Z)='"$(abspath $(FT_D)/$(f).c)"') -DFT_RMH='"$(abspath $(FT_D)/rm.h)"'
 FT_CC = $(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -Itest/fdv700_stub -I$(dir $(FFR_RB)) $(FT_INC)
-FT_C = $(FFR_RB) opctl/opctl.c test/pttover_guard.c $(TXP) $(PTTP) txrefuse/txrefuse.c
+FT_C = $(sort $(FFR_RB) opctl/opctl.c test/pttover_guard.c $(TXP) txprotect/txprotect.c $(PTTP) txrefuse/txrefuse.c)
 test: run-fdvtail
 .PHONY: run-fdvtail
 run-fdvtail: $(FT_T)

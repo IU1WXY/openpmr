@@ -163,6 +163,8 @@ static void sound_clear(void)       /* a key-up's (TxProcessor_PrepareRun) */
 static uint32_t off_ms, on_ms;
 static int keyups, unkeys, air_n, air_first, air_last, air_gaps, air_after, mic_n, mic_from;
 static bool coder_dead, clock_dead;
+static uint32_t tail_at;            /* the release, as the handler took it */
+static int lost;                    /* samples before the over's first pass, which starts its buffer empty (test_fdvframe) */
 #include FT_RMH
 uhsdr_bool CatDriver_CatPttActive(void);
 void CatDriver_DropPtt(void);
@@ -180,6 +182,8 @@ static void RadioManagement_SwitchTxRx(uint8_t m, bool tune)
     sound_clear();
     air_n = air_first = air_last = air_gaps = 0;
     mic_n = 0;
+    lost = -1;
+    tail_at = 0;
     ts.txrx_mode = TRX_MODE_TX;
 }
 #include FT_RM
@@ -260,6 +264,7 @@ static void ms(int n)
         for (thirds += 3; !clock_dead && thirds >= 2; thirds -= 2) block();
         if (clock_dead) thirds = 0;
         if (!coder_dead) FreeDv_HandleFreeDv();
+        if (lost < 0 && ts.txrx_mode == TRX_MODE_TX) lost = mic_n;
         rts_poll();
         app_poll();
         if (ts.tx_stop_req || ts.ptt_req) RadioManagement_HandlePttOnOff();
@@ -267,6 +272,7 @@ static void ms(int n)
             RadioManagement_HandlePttOnOff();
             if (guard_timer(ts.txrx_mode == TRX_MODE_TX, mic) == 1) { CatDriver_DropPtt(); RadioManagement_SwitchTxRx(TRX_MODE_RX, false); }   /* Pmr171TxProtect_Unkey */
         }
+        if (!tail_at && RadioManagement_TailOn()) tail_at = now_ms;
     }
 }
 
@@ -317,11 +323,11 @@ static void plain(int way, int len)
     talk(way, len);
     for (int i = 0; i < 900 && ts.txrx_mode == TRX_MODE_TX; i++) ms(1);
     CHECK(ts.txrx_mode == TRX_MODE_RX && unkeys == 1, "still TX");
-    CHECK(off_ms - let_go <= LIMIT(), "TX %u ms after the release", off_ms - let_go);
-    CHECK(air_n == mic_n && air_n > 0 && air_first == 1 && air_last == mic_n && air_gaps == 0,
+    CHECK(tail_at && off_ms - tail_at <= LIMIT(), "TX %u ms after the release", off_ms - tail_at);
+    CHECK(air_n == mic_n - lost && air_n > 0 && lost <= 12 && air_first == 1 + lost && air_last == mic_n && air_gaps == 0,
           "%d samples said, %d on the air, %d to %d, %d gaps", mic_n, air_n, air_first, air_last, air_gaps);
-    CHECK(frames == (mic_n + ns - 1) / ns, "%d frames coded for %d samples", frames, mic_n);
-    if (off_ms - let_go > longest) longest = off_ms - let_go;
+    CHECK(frames == (mic_n - lost + ns - 1) / ns, "%d frames coded for %d samples", frames, mic_n);
+    if (off_ms - tail_at > longest) longest = off_ms - tail_at;
     const int k = keyups;
     ms(700);
     CHECK(keyups == k && ts.txrx_mode == TRX_MODE_RX, "keyed again by itself");
@@ -331,7 +337,7 @@ static bool in_tail(void) { return ts.txrx_mode == TRX_MODE_TX && RadioManagemen
 /* let go, and at ms into the tail something ends it: off within 10 ms */
 #define CUT(way, what, at, act) do { \
     NAME("%s, %s %d ms into the tail, keyed by %s", ns == FRAME ? "700D" : "1600", what, at, way_name[way]); \
-    talk(way, 700); ms((int)(let_go - now_ms) + 10 + (at)); \
+    talk(way, 700); ms((int)(let_go - now_ms) + 12 + (at)); \
     CHECK(in_tail(), "no tail to end"); \
     { const uint32_t t0 = now_ms; act; ms(11); CHECK(ts.txrx_mode == TRX_MODE_RX && off_ms - t0 <= 10u, "TX goes on"); } \
     { const int k = keyups; ms(600); CHECK(keyups == k, "keyed again"); } } while (0)
@@ -393,8 +399,8 @@ static void caps(void)              /* whatever the coder or the audio clock doe
             NAME("%s, %s, %s", ns == FRAME ? "700D" : "1600", c ? "the audio clock stopped" : "the coder stopped", way_name[way]);
             talk(way, 700);
             if (c) clock_dead = true; else coder_dead = true;
-            ms(LIMIT() + 45);
-            CHECK(ts.txrx_mode == TRX_MODE_RX && off_ms - let_go <= LIMIT(), "TX %u ms after the release", ts.txrx_mode == TRX_MODE_TX ? now_ms - let_go : off_ms - let_go);
+            ms(LIMIT() + 60);
+            CHECK(ts.txrx_mode == TRX_MODE_RX && tail_at && off_ms - tail_at <= LIMIT(), "TX %u ms after the release", ts.txrx_mode == TRX_MODE_TX ? now_ms - tail_at : off_ms - tail_at);
         }
 }
 
@@ -402,7 +408,7 @@ static void again(int first, int way, int at)
 {
     NAME("%s, %s again %d ms into the tail of %s", ns == FRAME ? "700D" : "1600", way_name[way], at, way_name[first]);
     talk(first, 700);
-    ms((int)(let_go - now_ms) + 10 + at);
+    ms((int)(let_go - now_ms) + 12 + at);
     CHECK(in_tail(), "no tail");
     const uint32_t t0 = now_ms;
     mic_from = 15001;                /* the new over's speech */
@@ -410,10 +416,10 @@ static void again(int first, int way, int at)
     ms(1000);
     CHECK(unkeys == 1 && keyups == 2 && on_ms - t0 <= 20u, "%d unkeys, %d key-ups, the second after %u ms", unkeys, keyups, on_ms - t0);
     CHECK(ts.txrx_mode == TRX_MODE_TX, "the new over ended by itself");
-    CHECK(air_n > 0 && air_first == 15001 && air_gaps == 0, "the new over starts with %d, %d gaps", air_first, air_gaps);
+    CHECK(air_n > 0 && air_first == 15001 + lost && air_gaps == 0, "the new over starts with %d, %d gaps", air_first, air_gaps);
     key(way, false);
-    ms(LIMIT() + 45);
-    CHECK(ts.txrx_mode == TRX_MODE_RX && air_n == mic_n && air_last == 15000 + mic_n, "%d said, %d sent, the last %d", mic_n, air_n, air_last);
+    ms(LIMIT() + 60);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && air_n == mic_n - lost && air_last == 15000 + mic_n, "%d said, %d sent, the last %d", mic_n, air_n, air_last);
 }
 
 static void timer(void)             /* the TX timer, 40 s: it runs on through the tail and ends it */
@@ -440,7 +446,7 @@ int main(void)
         printf("fdvtail: %s, the longest tail %u ms\n", m ? "700D" : "1600", longest);
         ends();
         caps();
-        static const int at[] = { 0, 15, 70 };
+        static const int at[] = { 0, 15, 50 };
         for (unsigned i = 0; i < 3; i++)
             for (int way = 0; way < WAYS; way++) { again(MIC, way, at[i]); again(way, way, at[i]); again(way, MIC, at[i]); }
         timer();

@@ -3,6 +3,7 @@
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 #include "uhsdr_board.h"
 #include "radio_management.h"
+#include "cat_dispatch.h"   /* enum cat_iface */
 #include "pmr171_bt_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_txpolicy_glue.h"
