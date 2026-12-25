@@ -1035,7 +1035,7 @@ int main(void)
             for (size_t i = 0; i < sizeof rw / sizeof rw[0]; i++) {
                 setup(&T, &pc, sr ? &cs : &cfg);
                 const _Bool low = rw[i].fwd < TUN_MIN_CALC_W;
-                const unsigned after = tun_tune_step_known(L, 2, 0, rw[i].hz) ? 3u : 1u;
+                const unsigned after = tun_tune_step_known(L, 2, 0, rw[i].hz) ? TUN_LOW_DWELLS : 1u;
                 const tun_result_t r = tun_start(&T, rw[i].hz);
                 tun_in_t in; tun_out_t o; memset(&in, 0, sizeof in); memset(&o, 0, sizeof o);
                 for (int k = 0; k < 6000 && T.state == TUN_TUNING; k++) {
@@ -1060,17 +1060,17 @@ int main(void)
                           "%s, %u Hz at %.2f W: start %d, end %d after %u readings (as before)",
                           sr ? "stock" : "ours", rw[i].hz, rw[i].fwd, r, res, reads);
             }
-        for (int sr = 0; sr < 2; sr++)   /* tune-range-2: two in a row under it, then one over: never three, the tune runs on */
-            for (unsigned run = 2; run <= 3u; run++) {
+        for (int sr = 0; sr < 2; sr++)   /* tune-range-3: one short of TUN_LOW_DWELLS under it, then one over: the tune runs on, whatever reads low after that */
+            for (unsigned run = TUN_LOW_DWELLS - 1u; run <= TUN_LOW_DWELLS; run++) {
                 setup(&T, &pc, sr ? &cs : &cfg);
                 CHECK(tun_start(&T, 14200000u) == TUN_RES_NONE, "started");
                 tun_in_t in; tun_out_t o; memset(&in, 0, sizeof in); memset(&o, 0, sizeof o);
                 for (int k = 0; k < 6000 && T.state == TUN_TUNING; k++) {
                     in.dt_ms = 10; in.keyed = o.key; in.power_is_lowest = 1; in.step_known = 1; in.tot_s = 61;
-                    in.reading = in.keyed; in.fwd_w = T.reads % (run + 1u) == run ? 1.0f : 0.2f; in.rev_w = in.fwd_w * 0.444f;
+                    in.reading = in.keyed; in.fwd_w = T.reads == run ? 1.0f : 0.2f; in.rev_w = in.fwd_w * 0.444f;
                     tun_tick(&T, &in, &o);
                 }
-                CHECK(run == 2u ? T.result != TUN_RES_LOW_POWER && T.reads > 6u : T.result == TUN_RES_LOW_POWER && T.reads == 3u,
+                CHECK(run < TUN_LOW_DWELLS ? T.result != TUN_RES_LOW_POWER && T.reads > 2u * TUN_LOW_DWELLS : T.result == TUN_RES_LOW_POWER && T.reads == TUN_LOW_DWELLS,
                       "%s, %u unread then one read: end %d after %u", sr ? "stock" : "ours", run, T.result, T.reads);
             }
         CHECK(!strcmp(tun_result_text(TUN_RES_LOW_POWER), "Low power"), "too little power: its text");
@@ -1565,6 +1565,33 @@ int main(void)
     setup(&T, &pc, &cfg); tun_start(&T, 14200000u); run(&T, &weak, 0, 0, TXPR_OK, &pc);
     CHECK(T.result == TUN_RES_LOW_POWER && T.reads == TUN_LOW_DWELLS && T.state == TUN_BYPASSED,   /* tune-range-2: was "no reading", after the whole search */
           "0.1 W forward at a measured step: end %d after %u readings", T.result, T.reads);
+
+    /* tune-range-3 (review of tune-range-2, M3): a transmitter that isn't 50 ohm inside gives less into some loads, so its forward
+     * reading dips under the limit in a tune that would match. 240 antennas on 20 m, 22 % over the limit into 50 ohm: few of
+     * those that can be matched end as low power (88 % did with three such dwells at any time) */
+    unsigned tunes = 0, low = 0, found = 0;
+    for (int k = 0; k < 240; k++) {
+        const double sw = 2.0 + (k % 12), gl = (sw - 1.0) / (sw + 1.0);
+        const double complex g = gl * cexp(I * 0.314159265358979 * (k / 12)), src = 0.33 * cexp(I * 0.314159265358979 * ((k * 7) % 20));
+        sim_t ant = { 14.2e6, 50.0 * (1.0 + g) / (1.0 - g), 1.0f };
+        if (brute(&ant) > 1.5) continue;
+        c2 = cfg; c2.search = TUN_SEARCH_LONG;
+        setup(&T, &pc, &c2); tun_start(&T, 14200000u);
+        tun_in_t mi; tun_out_t mo; memset(&mi, 0, sizeof mi); memset(&mo, 0, sizeof mo); mo.relays = T.relays;
+        for (int i = 0; i < 20000 && T.state == TUN_TUNING; i++) {
+            mi.dt_ms = 10; mi.keyed = mi.reading = mo.key; mi.power_is_lowest = mi.step_known = 1; mi.tot_s = 61;
+            if (mi.keyed) {
+                uint8_t sd, lm, cm; double complex zi = ant.z;
+                if (tun_decode(L, mo.relays, &sd, &lm, &cm)) zi = zin(ant.hz, ant.z, sd, bank_val(L->l_nh, L->n_l, lm), bank_val(L->c_pf, L->n_c, cm));
+                const double complex gi = (zi - 50.0) / (zi + 50.0);
+                const double a = cabs(1.0 - src * gi);
+                mi.fwd_w = (float)(1.22 * TUN_MIN_CALC_W / (a * a)); mi.rev_w = mi.fwd_w * (float)(cabs(gi) * cabs(gi));
+            }
+            tun_tick(&T, &mi, &mo);
+        }
+        tunes++; low += T.result == TUN_RES_LOW_POWER; found += T.state == TUN_MATCHED;
+    }
+    CHECK(tunes > 200u && low * 100u < tunes * 12u && found * 100u > tunes * 80u, "the forward power moves with the load: %u tunes, %u low power, %u matched", tunes, low, found);
 
     /* the auto trigger */
     setup(&T, &pc, &cfg);

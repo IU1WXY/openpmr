@@ -948,7 +948,7 @@ int main(void)
     }
     /* tune-range: TUNE held, keyed at the step of the radio's own power range, the lowest where none was measured (or the
      * range not read); there a reading under the meter's floor ends the tune after one key-up, bypassed, with its text;
-     * tune-range-2: at a measured step after three, on both ranges */
+     * tune-range-3: at a measured step after TUN_LOW_DWELLS, on both ranges */
     static const struct { uint8_t range, ok; uint32_t hz; uint8_t step; } rs[] = {
         { 0, 1, 14200000u, 12 }, { 0, 1, 18100000u, 11 }, { 0, 1, 7100000u, 12 }, { 0, 1, 1850000u, 7 }, { 0, 1, 3700000u, 11 }, { 0, 1, 21200000u, 1 }, { 1, 1, 14200000u, 1 }, { 1, 1, 18100000u, 10 },
         { 1, 1, 7100000u, 13 }, { 1, 1, 1850000u, 10 }, { 1, 1, 10120000u, 10 }, { 1, 1, 3700000u, 1 }, { 0, 0, 14200000u, 1 }, { 1, 0, 7100000u, 1 } };
@@ -969,7 +969,7 @@ int main(void)
         }
         char what[80];
         snprintf(what, sizeof what, "range %u read %u, %u Hz, step %u: %u key-ups, end %d", rs[i].range, rs[i].ok, (unsigned)rs[i].hz, rs[i].step, keyups, end_res);
-        CHECK(n < 6000u && keyups == (rs[i].step > 1u ? 3u : 1u) && !over && end_res == TUN_RES_LOW_POWER && tn.state == TUN_BYPASSED
+        CHECK(n < 6000u && keyups == (rs[i].step > 1u ? TUN_LOW_DWELLS : 1u) && !over && end_res == TUN_RES_LOW_POWER && tn.state == TUN_BYPASSED
               && !strcmp(Pmr171Tuner_StatusText(), "Bypassed: low power"), what);
     }
     level_min = 0; step_kept = 5; pmr171_txcal.ok = 1; reset(0);
