@@ -22,6 +22,7 @@ _Bool ky_taken(void);
 #define ky_on 0
 #endif
 struct stub_ts ts;
+volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 struct stub_reg stub_reg;
 uint32_t stub_cycles;
 static uint32_t now_ms = 1000;
@@ -61,7 +62,12 @@ bool RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale() || ts
 volatile pmr171_linkdiag_t pmr171_linkdiag;   /* ft8-stall-3: the stop pass's counter, not read here */
 void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0) { (void)max; (void)t0; }
 void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0) { (void)max; (void)t0; *calls += 1u; }   /* ft8-stall-5: the ft8 glue times its switch here */
+#ifdef PMR171_RX_ONLY
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; }
+#else
+_Bool Pmr171Ft8_OwnKeyUp(void);
+void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; pmr171_own_src = Pmr171Ft8_OwnKeyUp(); }   /* own-source: as the switch that follows */
+#endif
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; if (ky_on) ts.tx_stop_req = true; else ts.txrx_mode = TRX_MODE_RX; }
 static bool cat_ptt;
 bool CatDriver_CatPttActive(void) { return cat_ptt; }
@@ -588,12 +594,10 @@ static void test_js8(void)
     CHECK(RUN.run == JS8R_IDLE, "no reply with the link down");
     in_ctl[1] = 1;
     ts.tx_audio_source = TX_AUDIO_MIC;
-    auto_reply("K1ABC SNR?", now_ms);
-    CHECK(RUN.run == JS8R_IDLE, "no reply with TX audio not USB");
-    ts.tx_audio_source = TX_AUDIO_DIG;
     r0 = requests;
     auto_reply("K1ABC SNR?", now_ms);
-    CHECK(RUN.run != JS8R_IDLE && RUN.autoreply, "a reply with the setting on and the link up");
+    CHECK(RUN.run != JS8R_IDLE && RUN.autoreply, "a reply with the setting on and the link up, TX audio from the mic");
+    ts.tx_audio_source = TX_AUDIO_DIG;
     CHECK(until_keyed(16000) && requests == r0 + 1, "the reply keys up through the same request");
     in_ctl[1] = 0;
     pass(10);
@@ -972,6 +976,19 @@ static void test_sstv_tune(void)
     ts.tx_audio_source = TX_AUDIO_DIGIQ; sv_fills = 0;   /* changed since: its samples are I and Q, no audio goes there */
     Pmr171Ft8_TxAudio(a, 8);
     CHECK(sv_fills == 0 && a[3].l == 0 && a[7].r == 0, "USB I/Q picked: silence, no picture");
+    /* own-source: the operator's PTT with a picture armed, whatever is picked; and the end of a send another source holds on */
+    for (uint8_t from = TX_AUDIO_MIC; from <= TX_AUDIO_DIGIQ; from++) {
+        ts.tx_audio_source = from; sv_ret = 2; sv_fills = 0;
+        pmr171_own_src = Pmr171Ft8_OwnKeyUp();
+        CHECK(pmr171_own_src, "source %u: a picture armed is not the key-up's sound", from);
+        for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
+        CHECK(Pmr171Ft8_TxAudio(a, 8) && sv_fills > 0 && a[3].l == 0, "source %u: the picture not sent", from);
+        sv_ret = 0;
+        for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
+        CHECK(!Pmr171Ft8_TxAudio(a, 8) && a[0].l == (from == TX_AUDIO_DIG ? 1000 : 0) && a[7].r == a[0].l, "source %u: after the send %d goes out", from, (int)a[0].l);
+        pmr171_own_src = Pmr171Ft8_OwnKeyUp();
+        CHECK(!pmr171_own_src, "source %u: a key-up with nothing to send is the voice's", from);
+    }
     ts.tx_audio_source = TX_AUDIO_DIG;
     ts.txrx_mode = TRX_MODE_RX; sv_ret = 0;
 }
@@ -1584,6 +1601,7 @@ uint32_t Pmr171Hell_TxFill(float *out, uint32_t n) { (void)out; return n; }
 /* SSTV send (pmr171_dec_glue.c): armed in test_sstv_tune only */
 #ifndef PMR171_RX_ONLY
 uint8_t Pmr171Sstv_TxAudio(void) { return sv_ret; }   /* 2 in test_sstv_tune only */
+_Bool Pmr171Sstv_OwnKeyUp(void) { return sv_ret == 2; }
 uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n) { sv_fills++; for (uint32_t i = 0; i < n; i++) out[i] = 0.0f; return n; }
 #endif
 

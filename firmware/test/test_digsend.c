@@ -65,6 +65,7 @@ enum { FREQ_IQ_CONV_MODE_OFF };
 enum { IQ_TRANS_OFF, IQ_TRANS_ON, IQ_TRANS_NUM };
 #define FLAGS1_AM_TX_FILTER_DISABLE 0x08
 #define FLAGS1_SSB_TX_FILTER_DISABLE 0x40
+static volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 #define DRIVE 0.5f                 /* ts.tx_power_factor: any step's; it only scales */
 static struct {
     uint8_t dmod_mode, digital_mode, txrx_mode, tx_audio_source, tx_mic_boost, tx_filter, cw_keyer_mode, stream_tx_audio, fm_subaudible_tone_gen_select;
@@ -588,6 +589,36 @@ static void sources(void)
             run(0, 0);
             CHECK(!memcmp(was, I[0], sizeof was), "%s, source %u: the send changed what goes out", name[s], src_n);
             CHECK((top_of(0, len) == 0) == (src_n == TX_AUDIO_DIGIQ), "%s, source %u: %.3f", name[s], src_n, top_of(0, len));
+        }
+    /* own-source: in the send's own key-up it goes out sample for sample as with USB audio, whatever is picked, though the
+     * microphone, the line in and the computer play; once it has ended, silence; and the voice after it is as before it */
+    static float usb[2][4800], voice[4800];
+    for (int s = 0; s < SENDERS; s++)
+        for (uint8_t src_n = 0; src_n < TX_AUDIO_NUM; src_n++) {
+            ts.tx_audio_source = TX_AUDIO_DIG;
+            prepare(s, false, 0);
+            key_up(2, 0);
+            run(0, 0);
+            memcpy(usb[0], I[0], sizeof usb[0]); memcpy(usb[1], Q[0], sizeof usb[1]);
+            CHECK(top_of(0, len) > 0.5, "%s with USB audio: %.3f", name[s], top_of(0, len));
+            ts.tx_audio_source = src_n;
+            ov_audio = js_audio = tx_audio = t_state = t_keyed = 0;
+            key_up(2, 0);
+            run(0, 0);
+            memcpy(voice, I[0], sizeof voice);
+            pmr171_own_src = 1;
+            prepare(s, false, 0);
+            key_up(2, 0);
+            run(0, 0);
+            CHECK(!memcmp(usb[0], I[0], sizeof usb[0]) && !memcmp(usb[1], Q[0], sizeof usb[1]), "%s, an own key-up, source %u: %.3f, not as with USB audio", name[s], src_n, top_of(0, len));
+            ov_audio = js_audio = tx_audio = t_state = t_keyed = 0;
+            key_up(2, 0);
+            run(0, 0);
+            CHECK(src_n == TX_AUDIO_DIG || top_of(0, len) == 0, "%s ended, its key-up held, source %u: %.3f goes out", name[s], src_n, top_of(0, len));
+            pmr171_own_src = 0;
+            key_up(2, 0);
+            run(0, 0);
+            CHECK(!memcmp(voice, I[0], sizeof voice), "the voice after %s, source %u: changed", name[s], src_n);
         }
     ts.tx_audio_source = TX_AUDIO_DIG;
     prepare(FT8, false, 0);

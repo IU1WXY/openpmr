@@ -76,6 +76,7 @@ static int Pmr171Aprs_Holding(void) { return aprs_on; }
 static int Pmr171Keyer_Holding(void) { return keyer_on; }   /* refusal-ends-tune (review 2, L3): the voice keyer's clip */
 static uint8_t keyup_by = TXSW_BY_LINE;   /* Aram's review of #233, point 2: the tag radio_management.c latched */
 static uint8_t RadioManagement_KeyUpBy(void) { return keyup_by; }
+static volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 enum { DEMOD_USB = 1, DEMOD_DIGI = 7, TX_AUDIO_MIC = 0, TX_AUDIO_DIG = 3, TX_AUDIO_DIGIQ = 4 };   /* test values */
 #include HELD
 static int CwGen_SenderBusy(void) { return 0; }
@@ -547,6 +548,9 @@ int main(void)
     ts.tx_audio_source = TX_AUDIO_DIGIQ;
     CHECK(auto_source_held(), "the computer's IQ: held");
     ts.tx_audio_source = TX_AUDIO_MIC;
+    pmr171_own_src = 1;
+    CHECK(auto_source_held(), "own-source: a picture on the operator's PTT: held");
+    pmr171_own_src = 0;
     /* Aram's review of #233, point 2: the key-up's tag, latched at the key-up: only LINE and PADDLE arm */
     {
         const uint8_t by[6] = { TXSW_BY_LINE, TXSW_BY_PADDLE, TXSW_BY_OTHER, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_TUNE };

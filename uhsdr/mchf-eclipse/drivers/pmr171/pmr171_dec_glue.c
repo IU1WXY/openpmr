@@ -421,7 +421,7 @@ static uint32_t t_arm_ms;                  /* HAL_GetTick at the arm */
 static struct { uint8_t state; uint16_t want, row, late; } t_pushed = { 0xFFu, 0, 0, 0 };
 
 /* sideband-free round 3: SSTV sends on either sideband, its tones as they are (LSB SSTV uses the same audio tones) */
-static bool ssb_dig(void) { return (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && ts.tx_audio_source == TX_AUDIO_DIG; }
+static bool ssb_now(void) { return ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB; }
 static bool t_live(uint8_t s) { return s == OPROTO_SSTV_ARMED || s == OPROTO_SSTV_SENDING; }
 
 static void sstv_send_close(void)
@@ -435,7 +435,7 @@ int Pmr171Sstv_Send(int port, uint8_t action, uint8_t mode)
 {
     if (!action) { if (t_live(t_state)) t_state = OPROTO_SSTV_STOPPED; return 0; }
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV)) return OPE_TX_REFUSED;   /* Crypt on: SSTV isn't sealed */
-    if (open_mode != DECRX_SSTV || !S || !ssb_dig() || RadioManagement_IsTxDisabled()) return OPE_TX_REFUSED;
+    if (open_mode != DECRX_SSTV || !S || !ssb_now() || RadioManagement_IsTxDisabled()) return OPE_TX_REFUSED;
     if (t_state == OPROTO_SSTV_SENDING) return OPE_BUSY;
     const struct sstv_mode *md = sstv_mode_get(mode);
     if (!md) return OPE_BAD_VALUE;
@@ -495,6 +495,8 @@ void Pmr171Sstv_SessionEnd(int port) { if (port == t_port) t_gone = 1; }
 /* a picture on the air. One only armed goes out on the operator's or the link's TX, so a press then keys */
 _Bool Pmr171Sstv_Sending(void) { return t_state == OPROTO_SSTV_SENDING; }
 _Bool Pmr171Sstv_Armed(void) { return t_live(t_state); }
+/* own-source: the next key-up sends the picture, not the microphone: one armed, its session there, the mode one it goes out in */
+_Bool Pmr171Sstv_OwnKeyUp(void) { return t_live(t_state) && !t_gone && ssb_now(); }
 void Pmr171Sstv_PttStop(void)
 {
     if (t_state != OPROTO_SSTV_SENDING) return;
@@ -502,12 +504,12 @@ void Pmr171Sstv_PttStop(void)
     RadioManagement_Request_TxOff();
 }
 
-/* each pass: the state from what the interrupt did, a stop on a mode, source, Crypt change, its session's end or
+/* each pass: the state from what the interrupt did, a stop on a mode or Crypt change, its session's end or
  * the arm's time limit, SSTV_TX on a change */
 static void sstv_send_tick(void)
 {
     const bool on = ts.txrx_mode == TRX_MODE_TX;
-    const bool stop = t_gone || !ssb_dig() || !T || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV);
+    const bool stop = t_gone || !ssb_now() || !T || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV);
     const uint8_t s = sstv_send_step(t_state, t_keyed, t_done, on, stop, HAL_GetTick() - t_arm_ms);   /* firmware/sstv/sstv_send.h */
     t_state = s;
     if (!on) t_keyed = 0;

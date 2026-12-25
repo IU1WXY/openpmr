@@ -89,7 +89,7 @@ static void ws_ready(void)
     static const uint8_t st[] = "K1ABC FN42";
     const char *w;
     ts.tx_disable = 0; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; keys = 0; mic = 0; ts.tune = 0;
-    ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_DIG; ts.power_level = 20;
+    ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_MIC; ts.power_level = 20;
     df.tune_new = 14095600;
     pmr171_ft8_mode = 7;
     static const struct stub_band b20 = { 5 };
@@ -417,7 +417,6 @@ static void test_wspr_send(void)
     WS_NOT(df.tune_new = 5287200, "Outside the WSPR windows");   /* no 60 m window in the band list */
     WS_NOT(df.tune_new = 14095600 + 185, "Outside the WSPR windows");
     WS_NOT(ts.dmod_mode = DEMOD_CW, "Needs USB or LSB");
-    WS_NOT(ts.tx_audio_source = TX_AUDIO_MIC, "Needs USB or LSB");
     WS_NOT(ts.tx_disable = 1, "TX");
     /* one beacon, on USB (the watts set) and on LSB (3 kHz up, the watts only near: the first one's by the meter): one key-up, its place in the slot, our decoder on its samples */
     for (int lsb = 0; lsb < 2; lsb++) {

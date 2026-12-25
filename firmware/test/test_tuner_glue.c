@@ -23,6 +23,7 @@ static int checks, failed;
 
 /* ---- the radio, as the glue sees it ---- */
 struct stub_ts ts;
+volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 struct stub_df df;
 /* the tune's CW carrier (#27): the mode set and given back, the filter path kept */
 #ifndef TUNEOFF   /* test_tuneoff.c takes this file with the PTT stop, the sweep and the PTT handler as they are */

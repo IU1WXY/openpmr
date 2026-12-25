@@ -275,7 +275,7 @@ int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const 
 {
     if (action == OPROTO_FT8_STOP) { fx_run_stop(&RUN, FXR_S_LINK); return 0; }
     if (action == OPROTO_FT8_TEXT && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on */
-    if (!E || !open_mode || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB) || ts.tx_audio_source != TX_AUDIO_DIG)
+    if (!E || !open_mode || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB))
         return OPE_TX_REFUSED;   /* sideband-free: either sideband */
     char text[FX_TEXT_LEN];
     if (n >= sizeof text) return OPE_BAD_VALUE;
@@ -345,11 +345,16 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
     const uint8_t ov = ts.tune ? 0u : Pmr171Olivia_TxAudio();   /* an Olivia send (pmr171_olivia_glue.c), the same */
     const uint8_t wv = ts.tune ? 0u : Pmr171WsprTx_Audio();   /* a WSPR beacon (pmr171_wspr_glue.c), the same */
     const uint8_t hv = ts.tune ? 0u : Pmr171Hell_TxAudio();   /* a Feld Hell send (pmr171_hell_glue.c), the same */
-    if (!tx_audio && !js && !sv && !ov && !wv && !hv) return false;
+    if (!tx_audio && !js && !sv && !ov && !wv && !hv) {
+        /* own-source: the send has ended and another source (CAT, the link, VOX) holds its key-up. The microphone and the
+         * line in were never opened in it, so silence to its end; the computer's sound only when it is the user's choice */
+        if (pmr171_own_src && TX_SOURCE_SET != TX_AUDIO_DIG) memset(a, 0, n * sizeof *a);
+        return false;
+    }
     struct fx_tx *const t = tx_buf;
     uint16_t i = 0;
-    /* dig-send: silence on USB I/Q (the source changed, the main loop has yet to stop the send): it takes no audio */
-    if (ts.txrx_mode == TRX_MODE_TX && ts.tx_audio_source == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : hv ? hv == 2u : wv ? wv == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
+    /* dig-send: silence on the computer's I/Q (a key-up that isn't the send's): it takes no audio */
+    if (ts.txrx_mode == TRX_MODE_TX && TX_SOURCE_NOW == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : hv ? hv == 2u : wv ? wv == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
         float f[32];
         while (i < n) {
             const uint32_t k = n - i < 32u ? n - i : 32u;
@@ -393,12 +398,16 @@ bool Pmr171Ft8_Holding(void)
     return fx_run_keyed(&RUN) || Pmr171Js8_Keyed() || Pmr171Olivia_Keyed() || Pmr171Hell_Keyed() || Pmr171WsprTx_Keyed();
 }
 
+/* own-source: the key-up about to be made is one of the radio's own digital sends, or the operator's own with an SSTV
+ * picture armed: its source is the send, whatever "TX audio from" is. RadioManagement_SwitchTxRx asks, once a key-up */
+_Bool Pmr171Ft8_OwnKeyUp(void) { return Pmr171Ft8_Holding() || Pmr171Sstv_OwnKeyUp(); }
+
 uint8_t Pmr171Ft8_Others(void) { return (uint8_t)((other_tx() ? 1u : 0u) | (other_holds() ? 2u : 0u)); }
 
 static void send_tick(uint32_t now, int64_t utc)
 {
     if (RUN.run != FXR_IDLE && (!E || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB)
-                                || (ts.dmod_mode == DEMOD_LSB) != run_lsb || ts.tx_audio_source != TX_AUDIO_DIG
+                                || (ts.dmod_mode == DEMOD_LSB) != run_lsb
                                 || RUN.mode != (open_mode == 2u ? FX_FT4 : FX_FT8)))
         fx_run_stop(&RUN, FXR_S_MODE);
     static uint32_t erases;

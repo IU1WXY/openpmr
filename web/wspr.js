@@ -18,7 +18,9 @@
     'a program stopped it', 'the app that started it left or lost control', 'its hours are up'];
   // The radio's reasons that name its own screen, in the page's words; any other is shown as the radio says it.
   const REASONS = new Map([
-    ['Needs USB or LSB with DIG audio', 'The radio is not in WSPR mode. Pick a band above.'],
+    ['Needs USB or LSB', 'The radio is not in WSPR mode. Pick a band above.'],
+    // test.15 and before also asked for the setting
+    ['Needs USB or LSB with DIG audio', 'The radio is not in WSPR mode, or "TX audio from" is not on USB audio, which this version of the radio needs for a beacon. Pick a band above, or change the setting in Radio settings.'],
     ['Outside the WSPR windows', 'The dial is not on a WSPR frequency. Pick a band above.'],
     ['Clock not set: GPS or the app sets it', 'The radio’s clock is not set. Press Set clock, or turn on GPS.'],
     ['No call sign or grid: see FT8 station', 'The radio has no call sign and grid. Save them below first.'],

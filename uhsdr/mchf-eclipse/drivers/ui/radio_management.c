@@ -1704,6 +1704,8 @@ static bool RadioManagement_MuteWait(void)
     return true;
 }
 
+volatile uint8_t pmr171_own_src; // own-source: this key-up is one of the radio's own digital sends (TX_SOURCE_NOW)
+
 void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 {
 #ifdef PMR171_BOARD
@@ -2025,6 +2027,9 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             // We mute the audio BEFORE we activate the PTT.
             // This is necessary since U3 is switched the instant that we do so,
             // rerouting audio paths and causing all sorts of disruption including CLICKs and squeaks.
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+            pmr171_own_src = !tune_mode && Pmr171Ft8_OwnKeyUp(); // own-source: before anything below asks for the source
+#endif
             Codec_PrepareTx(ts.txrx_mode); // 5ms
 #ifdef PMR171_BOARD
             codec_tx = true;
@@ -2196,6 +2201,10 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             ts.rx_gain[RX_AUDIO_SPKR].value_old = 0; // force the volume's update, as at the start
         }
 #endif
+    }
+    if (ts.txrx_mode != TRX_MODE_TX)
+    {
+        pmr171_own_src = 0; // own-source: receive is back, or the key-up was refused
     }
     radioManagement_SwitchTxRx_running = false;
 }
