@@ -47,7 +47,7 @@ Class: **R** receive-only rows may send it; **O** only with someone at the radio
 | Model write | none | 0x67 (the reported byte only) | SET_VALUE Model check 671 | 0x53 | N: model tables are the radio's identity |
 | Calibration write | none | 0x55-0x64 with d0 != 0 (id 1 is the band's TX power table, live) | power table rows, Power meter scale 876 | 0x55-0x64 query | N |
 | Channel write | none | 0x40 | CHAN_SET, MEM_SET | read back | O: overwrites a channel |
-| Channel or log wipe, import | none | none | SET_STEP on Import channels, Load channel sets; LOG_ADD | n/a | N |
+| Channel or log wipe, import | none | none | SET_STEP on Import channels, Clear channel sets; LOG_ADD | n/a | N |
 | Encryption keys | none | none | KEY_SET, KEY_CLEAR (KEY_LIST reads) | KEY_LIST | N |
 | Firmware update, flash | none | none | FW_UPDATE, UPDATE_BEGIN/CHUNK/END; the Firmware update row | UPDATE_STATE | N; FLASH_READ (sectors 1-9, read only) is R |
 

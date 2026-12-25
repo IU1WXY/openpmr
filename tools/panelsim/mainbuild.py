@@ -28,7 +28,7 @@ TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txp
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c", ROOT / "firmware/scope/scope.c"]  # the main view's layout table
 TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c", ROOT / "firmware/rfpath/rfp_startup.c",  # the receive tuning limits
         ROOT / "firmware/rfpath/rfpath.c"]  # fix-133-8: the relay scenes' filter selection (stubs.c)
-CHANUI = [ROOT / "firmware/chanui/chanui.c", ROOT / "firmware/worldchan/worldchan.c", ROOT / "firmware/worldchan/wc_table.c", ROOT / "firmware/memmap/memmap.c", ROOT / "firmware/channel/channel_manager.c", ROOT / "firmware/oproto/oproto.c"]  # menus: channel mode's text and keys (the glue itself through main/chan.c)
+CHANUI = [ROOT / "firmware/chansets/chansets.c", ROOT / "firmware/chanui/chanui.c", ROOT / "firmware/worldchan/worldchan.c", ROOT / "firmware/worldchan/wc_table.c", ROOT / "firmware/memmap/memmap.c", ROOT / "firmware/channel/channel_manager.c", ROOT / "firmware/oproto/oproto.c"]  # menus: channel mode's text and keys (the glue itself through main/chan.c)
 UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("scan", "uikeys", "uiapps", "settings", "uimodes", "aprsapp", "fmapp", "musicapp", "keyerapp", "acall", "cwtext", "t9")] + [ROOT / "firmware/t9/t9_words.c", ROOT / "firmware/t9/t9_noen.c", ROOT / "firmware/cwtext/ita2.c"]  # the key map, apps and mode screens
 MONO = ROOT / "firmware/third_party/monocypher/src"
 KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscreen.c", ROOT / "firmware/crypt/crypt.c",

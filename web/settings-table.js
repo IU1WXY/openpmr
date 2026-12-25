@@ -228,7 +228,7 @@
     [4146,53259,5,1,"Reset store",0,0,1,1,"","",["press the knob"],"Shown when the store can't be used. Switch off and on first; else this erases it after a confirm.",0],
     [17055,53259,1,3,"Model check",0,3,1,1,"","",["not asked","PMR-171","TX at own risk","receive only"],"The answer when the saved model names another radio. A radio whose saved model matches is never asked.",0],
     [4105,53259,5,1,"Import channels",0,0,1,1,"","",["press the knob"],"The stock firmware's channels again, replacing every channel stored now. Press twice. Not in TX.",0],
-    [4106,53259,5,1,"Load channel sets",0,0,1,1,"","",["press the knob"],"Writes the region's CB, marine, 2 m, 70 cm, MURS and FRS/GMRS channels over 801-1000. Press twice.",0],
+    [4106,53259,5,1,"Clear channel sets",0,0,1,1,"","",["press the knob"],"Clears the set channels earlier versions put in 801-1000, only as they were. Press twice. Not in TX.",0],
     [4107,53259,4,1,"Firmware",0,0,1,1,"","-",null,"This firmware's version.",0],
     [4108,53259,4,1,"Based on",0,0,1,1,"","-",null,"The open firmware this one is built on, and its version.",0],
     [4109,53259,4,1,"Build",0,0,1,1,"","-",null,"When this firmware was built.",0],

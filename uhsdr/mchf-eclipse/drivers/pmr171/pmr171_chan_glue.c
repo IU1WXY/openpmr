@@ -38,7 +38,7 @@ static struct chs2 cs;          /* store-v2: channels, settings and keys in one 
 static bool cs_open;
 static bool cs_closed;            /* faults in a row at boot (PMR171_FAULTS_CLOSE): not opened */
 static bool looked, moved, move_due;     /* store-next: the store opened (read only) at this start; its move not run yet */
-static bool first_start;          /* no store of ours at this boot: the channel sets go in */
+static bool first_start;          /* no store of ours at this boot */
 static const char *note;           /* for the screen, once */
 static uint16_t import_skipped;    /* records out of range at the last import */
 static struct { uint16_t idx; chan_record_t rec; } waiting[CHAN_WAIT];
@@ -444,11 +444,6 @@ int Pmr171Chan_PowerOff(void)
     (void)chs2_service(&cs, true);
     store_out();
     return ok ? 1 : 0;
-}
-
-int Pmr171Chan_FirstStart(void)
-{
-    return first_start ? 1 : 0;
 }
 
 uint16_t Pmr171Chan_ImportSkipped(void)

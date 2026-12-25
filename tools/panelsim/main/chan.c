@@ -56,6 +56,8 @@ void sim_chan_real(void)
 /* world-list: the built-in lists. The list of lists on list `title`, and MENU then opens it on number `no` */
 void sim_wl_full(void) { chan_full = 1; chan_init(&real_be); }
 const char *sim_wl_say(void) { return cui.say; }
+/* world-scan: a channel scan runs, on a channel of the list it started in */
+int sim_wl_scan(uint16_t *at) { *at = cui.scan_on; return cui.scanning && cui.scan_chan && wc_has(cui.scan_on) && (cui.scan_on & 0xFF00u) == (cui.on & 0xFF00u); }
 int sim_wl_state(void) { return cui.state; }
 int sim_wl_to(const char *title, const char *no)
 {

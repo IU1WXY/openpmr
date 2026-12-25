@@ -1,5 +1,5 @@
-/* Host tests for chansets: the plans' anchors, the blocks, and loading through the
- * channel manager into a RAM backend. */
+/* Host tests for chansets: the plans' anchors, the blocks, and clearing them through the
+ * channel manager out of a RAM backend. */
 #include "chansets.h"
 #include "cat_proto.h"
 #include "txpolicy.h"
@@ -83,6 +83,130 @@ static void t_regional_agrees(void)
                 CHECK(edge_lo[k] > 0 && edge_hi[k] > 0);
     }
     CHECK(txp_services[TXP_REGION_NONE].count == 0);
+}
+
+/* A slot as a set wrote it, by the old loader's own steps (chansets_load, up to test.15): with an extension, one of all 0 */
+static void put_set(uint8_t reg, uint16_t slot, int with_ext)
+{
+    struct chansets_entry e;
+    chan_record_t r;
+    static const uint8_t vfo[CHAN_EXT_SIZE] = { 1 };
+    if (!chansets_entry_at(reg, slot, &e)) return;
+    memset(&r, 0, sizeof r);
+    memcpy(r.name, e.name, CHAN_NAME_LEN);
+    r.rx_hz = e.rx_hz; r.tx_hz = e.tx_hz;
+    r.rx_mode = r.tx_mode = e.mode;
+    CHECK((with_ext ? chan_write_record_ext(slot, &r, vfo) : chan_write_record(slot, &r)) == 0);
+}
+static bool in_blocks(unsigned s)
+{
+    for (unsigned b = 0; b < CHANSETS_BLOCKS; b++)
+        if (s >= chansets_blocks[b].first && s < chansets_blocks[b].first + chansets_blocks[b].slots) return true;
+    return false;
+}
+static chan_record_t was[CHAN_COUNT];
+static uint8_t was_x[CHAN_COUNT][CHAN_EXT_SIZE];
+static void fresh(void) { memset(store, 0, sizeof store); memset(xt, 0, sizeof xt); refuse_from = -1; chan_init(&be); }
+static void keep(void) { memcpy(was, store, sizeof was); memcpy(was_x, xt, sizeof was_x); stores = 0; }
+static bool same_slot(unsigned s) { return !memcmp(&was[s], &store[s], sizeof was[s]) && !memcmp(was_x[s], xt[s], CHAN_EXT_SIZE); }
+static uint8_t band_of(uint32_t hz) { return hz > 100000000u ? 9 : 3; }
+static void t_clear(void)
+{
+    const uint8_t US = TXP_REGION_US, CA = TXP_REGION_CANADA, R1 = TXP_REGION_ITU1;
+    struct chansets_count c;
+    char t[CHANSETS_TEXT];
+    fresh(); keep();                                          /* an empty store: nothing to ask, nothing written */
+    chansets_clear(0, &c); CHECK(c.cleared == 0 && c.left == 0);
+    chansets_text(0, &c, t); CHECK(!strcmp(t, "No old set channels to clear"));
+    chansets_clear(1, &c); CHECK(c.cleared == 0 && c.left == 0 && stores == 0);
+    chansets_text(1, &c, t); CHECK(!strcmp(t, "No old set channels to clear"));
+    /* each region's sets in a store with every other channel in use, one of them a set's channel copied elsewhere: they
+     * are counted, then cleared, and every other row is the same byte for byte, its extension too */
+    for (uint8_t reg = 0; reg < TXP_REGION_COUNT; reg++) for (int full = 0; full < 2; full++) {
+        fresh();
+        unsigned n = 0;
+        for (unsigned b = 0; b < CHANSETS_BLOCKS; b++) n += count(reg, b);
+        for (unsigned s = 0; full && s < CHAN_COUNT; s++) {
+            chan_record_t r;
+            memset(&r, 0, sizeof r);
+            r.rx_hz = r.tx_hz = 145000000u + s * 12500u; r.rx_mode = r.tx_mode = CAT_M_NFM;
+            memcpy(r.name, "MINE", 4);
+            if (s == 100) { r.rx_hz = r.tx_hz = 26965000u; r.rx_mode = r.tx_mode = CAT_M_AM; memcpy(r.name, "CB 01", 5); }
+            CHECK(chan_write_record((uint16_t)s, &r) == 0);
+            xt[s][0] = 1; xt[s][2] = 3;
+        }
+        for (unsigned s = 0; s < CHAN_COUNT; s++) if (in_blocks(s)) { if (full) put_set(reg, (uint16_t)s, 1); else put_set(reg, (uint16_t)s, 0); }
+        if (reg == CA) CHECK(n == 137);
+        if (reg == US) CHECK(n == 149);
+        keep();
+        chansets_clear(0, &c);
+        CHECK(c.left == n && c.cleared == 0 && stores == 0 && !memcmp(was, store, sizeof was));
+        chansets_clear(1, &c);
+        CHECK(c.left == 0 && c.cleared == n && stores == n);
+        for (unsigned s = 0; s < CHAN_COUNT; s++) {
+            struct chansets_entry e;
+            if (in_blocks(s) && chansets_entry_at(reg, (uint16_t)s, &e)) CHECK(store[s].rx_hz == 0 && !store[s].name[0]);
+            else CHECK(same_slot(s));
+        }
+        stores = 0; chansets_clear(1, &c); CHECK(c.cleared == 0 && c.left == 0 && stores == 0);   /* a second time: nothing */
+    }
+    /* every single change to a set's channel keeps it, and only it */
+    static const char *const what[] = { "name", "a letter's case", "RX", "TX", "RX mode", "TX mode", "TX tone", "RX tone", "skip", "TX off", "filter",
+                                        "DMR", "a stock field", "power", "power step", "DCS code", "DCS side" };
+    for (uint8_t reg = 0; reg < TXP_REGION_COUNT; reg++) for (unsigned w = 0; w < sizeof what / sizeof what[0]; w++) for (int split = 0; split < 2; split++) {
+        fresh();
+        const uint16_t slot = split ? 874 : 805;              /* marine 85A or 85, simplex or duplex by region; CB 06 */
+        for (unsigned s = 800; s < CHAN_COUNT; s++) if (in_blocks(s)) put_set(reg, (uint16_t)s, 0);
+        CHECK(chansets_untouched(slot));
+        chansets_clear(0, &c);
+        const unsigned n = c.left;
+        chan_record_t r = *chan_get(slot);
+        uint8_t x[CHAN_EXT_SIZE] = { 1 };
+        switch (w) {
+        case 0: r.name[5] = 'X'; break;
+        case 1: r.name[0] = (char)(r.name[0] + 32); break;
+        case 2: r.rx_hz += 2500u; break;
+        case 3: r.tx_hz += 2500u; break;
+        case 4: r.rx_mode = CAT_M_USB; break;
+        case 5: r.tx_mode = CAT_M_USB; break;
+        case 6: r.tx_ctcss = 12; break;
+        case 7: r.rx_ctcss = 12; break;
+        case 8: r.flags |= CHAN_FLAG_SKIP; break;
+        case 9: r.flags |= CHAN_FLAG_TX_OFF; break;
+        case 10: r.filter_path = 40; break;
+        case 11: r._pre[0x26] = 1; break;
+        case 12: r._pad3[3] = 7; break;
+        case 13: x[2] = 5; break;
+        case 14: x[5] = 1; break;
+        case 15: x[3] = 9; break;
+        default: x[4] = 1; break;
+        }
+        CHECK((w >= 13 ? chan_write_record_ext(slot, &r, x) : chan_write_record(slot, &r)) == 0);
+        keep();
+        chansets_clear(1, &c);
+        const bool ok = c.cleared == n - 1u && c.left == 0 && same_slot(slot) && store[slot].rx_hz != 0;
+        CHECK(ok);
+        if (!ok) printf("  not kept: region %u, slot %u, %s\n", reg, slot, what[w]);
+    }
+    /* what isn't an edit: the store's number, the band the manager works out, an extension of all as the VFO */
+    fresh(); put_set(US, 805, 1); store[805]._pre[0x24] = 6; store[805]._pre[0x25] = 3; store[805].band = band_of(27000000u); chan_init(&be);
+    CHECK(chansets_untouched(805));
+    /* another region's channel in the slot is an old set's too; a set's channel in another slot of the blocks is not */
+    fresh(); put_set(R1, 805, 0); store[806] = store[805]; chan_init(&be);
+    CHECK(chansets_untouched(805) && !chansets_untouched(806));
+    /* the store refuses: counted, said, and the rest are still there for another try */
+    fresh(); for (unsigned s = 800; s < CHAN_COUNT; s++) if (in_blocks(s)) put_set(US, (uint16_t)s, 0);
+    refuse_from = 990; keep();
+    chansets_clear(1, &c);
+    CHECK(c.left == 10 && c.cleared == 139);
+    for (unsigned s = 990; s < CHAN_COUNT; s++) CHECK(same_slot(s));
+    chansets_text(1, &c, t); CHECK(!strcmp(t, "Cleared 139 of 149: try again"));
+    refuse_from = -1; chansets_clear(1, &c); CHECK(c.left == 0 && c.cleared == 10);
+    /* the texts, 32 characters at most with every slot counted */
+    static const struct { int run; struct chansets_count c; const char *t; } say[] = {
+        { 0, { 0, 137 }, "Clears 137 channels, yours stay" }, { 0, { 0, 1 }, "Clears 1 channel, yours stay" }, { 1, { 137, 0 }, "Cleared 137 channels" },
+        { 1, { 1, 0 }, "Cleared 1 channel" }, { 1, { 0, 180 }, "Cleared 0 of 180: try again" }, { 1, { 0, 0 }, "No old set channels to clear" } };
+    for (unsigned i = 0; i < sizeof say / sizeof say[0]; i++) { chansets_text(say[i].run, &say[i].c, t); CHECK(!strcmp(t, say[i].t) && strlen(t) <= 32); }
 }
 
 int main(void)
@@ -177,44 +301,7 @@ int main(void)
         }
     CHECK(count(TXP_REGION_COUNT, 2) == count(NO, 2));
     /* loading: first start keeps a slot in use; the menu replaces and clears */
-    chan_init(&be);
-    store[800].rx_hz = 7100000; memcpy(store[800].name, "MINE", 4);
-    store[799].rx_hz = 1000000; store[1].rx_hz = 2000000;
-    static const uint8_t own[CHAN_EXT_SIZE] = { 1, 0, 5, 7, 1, 25 };   /* each saved at step 25 with a DCS code, but for 802 */
-    for (unsigned i = 0; i < CHAN_COUNT; i++) if (i != 802) memcpy(xt[i], own, sizeof own);
-    struct chansets_count c;
-    CHECK(chansets_load(US, 0, &c) == 0);
-    CHECK(c.kept == 1 && c.written == 40 + 65 + 9 + 5 + 30 - 1 && c.cleared == 0 && c.failed == 0);
-    CHECK(store[800].rx_hz == 7100000 && store[801].rx_hz == 26975000 && strncmp(store[801].name, "CB 02", 12) == 0);
-    CHECK(store[875].rx_hz == 161900000 && store[875].tx_hz == 157300000 && (store[875].flags & CHAN_FLAG_SPLIT));
-    CHECK(store[801].rx_mode == CAT_M_AM && store[801].tx_mode == CAT_M_AM && !(store[801].flags & CHAN_FLAG_SPLIT));
-    CHECK(store[799].rx_hz == 1000000 && store[1].rx_hz == 2000000 && store[948].rx_hz == 0);
-    static const uint8_t none[CHAN_EXT_SIZE], vfo[CHAN_EXT_SIZE] = { 1 };   /* a set's channel sends as the VFO, never as the old channel */
-    CHECK(memcmp(xt[801], vfo, sizeof vfo) == 0 && memcmp(xt[999], vfo, sizeof vfo) == 0);
-    CHECK(memcmp(xt[802], none, sizeof none) == 0);           /* had none: none is written, it would cost space */
-    CHECK(xt[800][5] == 25 && xt[799][5] == 25 && xt[1][5] == 25);   /* a kept channel's stays */
-    stores = 0;
-    CHECK(chansets_load(R1, 1, &c) == 0);                     /* region now ITU 1 */
-    CHECK(c.kept == 0 && c.written == 40 + 59 + 9 && c.cleared == 7 + 8 + 5 + 30 && c.failed == 0);
-    CHECK(stores == c.written + c.cleared);
-    CHECK(store[800].rx_hz == 26965000 && store[800].rx_mode == CAT_M_NFM && store[909].rx_hz == 0);
-    CHECK(memcmp(xt[800], vfo, sizeof vfo) == 0 && memcmp(xt[909], vfo, sizeof vfo) == 0 && xt[799][5] == 25);
-    CHECK(store[940].rx_hz == 0 && store[948].rx_hz == 145500000 && store[970].rx_hz == 0);
-    CHECK(store[799].rx_hz == 1000000 && store[1].rx_hz == 2000000);
-    refuse_from = 990;                                        /* the store refuses: counted, -1 */
-    CHECK(chansets_load(US, 1, &c) == -1 && c.failed == 10 && c.written == 40 + 65 + 9 + 5 + 20);
-    /* channels an earlier build's set put on the radio: the first-start load writes nothing where a set has
-     * no channel, so they stay as they are; only the menu's load, asked for, clears them */
-    refuse_from = CHAN_COUNT;
-    for (unsigned r = 0; r < 2; r++) {
-        const uint8_t reg = r ? US : CA;
-        const uint16_t slot = r ? 878 : 992;
-        chan_record_t old;
-        store[slot].rx_hz = r ? 160625000 : 462550000; store[slot].tx_hz = r ? 156025000 : 467550000;
-        memcpy(&old, &store[slot], sizeof old);
-        CHECK(chansets_load(reg, 0, &c) == 0 && c.cleared == 0 && memcmp(&old, &store[slot], sizeof old) == 0);
-        CHECK(chansets_load(reg, 1, &c) == 0 && store[slot].rx_hz == 0);
-    }
+    t_clear();
     t_regional_agrees();
     printf("chansets: %d checks, %d failed\n", checks, fails);
     return fails != 0;
