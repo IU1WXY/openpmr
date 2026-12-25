@@ -21,6 +21,11 @@ test('the numbers of the link', () => {
   assert.equal(now.drive_dw, 48); assert.equal(now.top_dw, 145); assert.equal(now.power_dw, 50); assert.equal(now.power_step, 12);
 });
 
+test('a channel over 20 W is not a channel\'s watts', () => {
+  assert.equal(O.chanParse(O.chanTags({ watts_dw: 200 }), true).watts_dw, 200);
+  assert.throws(() => O.chanParse(O.chanTags({ watts_dw: 201 }), true));
+});
+
 test('the power box: watts, a saved step, steps by the radio\'s row, and a band that gives less', () => {
   const st = { power_dw: 50, power_step: 9, drive_dw: 50, top_dw: 145, step_top: 30, step_fm_top: 25 };
   let v = O.wattsView(st, false, false);
