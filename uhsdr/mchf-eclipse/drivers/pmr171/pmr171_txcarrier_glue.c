@@ -44,11 +44,9 @@ static int txc_tune_keyup;   /* tune-fm28: RadioManagement_Tune's key-up under w
 
 uint8_t pmr171_spur_tx;      /* spur-guard: EEPROM_PMR171_SPUR_TX, 0: 10 m and 6 m refused */
 
-/* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
- * at the stock's reset value; FM from 28 MHz's PA and bandwidth words not known. */
-static int txc_fill(txc_in_t *in, uint32_t hz)
+/* What txc_fm_hi reads, the one place that says which path makes the key-up's signal: the mode, the width, the source */
+static void txc_path_in(txc_in_t *in, uint32_t hz)
 {
-    rfp_variant_t v;
     memset(in, 0, sizeof *in);
     in->dial_hz = hz;
     switch (ts.dmod_mode)
@@ -62,6 +60,37 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     default:        in->mode = TXC_OTHER; break;   /* SAM: UHSDR has no SAM TX (TXC_NK_MODE) */
     }
     in->fm_5k = (ts.flags2 & FLAGS2_FM_MODE_DEVIATION_5KHZ) != 0;
+    in->tune = (ts.tune || txc_tune_keyup) ? 1u : 0u;
+    /* packet-bench-2: only the mic's sound can reach the BK4819's own FM (txc_fm_hi); a tune is left as it was */
+    in->dsp_sound = txc_keyed ? txc_dsp
+        : (!in->tune && (ts.tx_audio_source != TX_AUDIO_MIC || Pmr171Aprs_Sound() || Pmr171Keyer_Sound())) ? 1u : 0u;
+}
+
+/* batch-12: 1 when a key-up at hz now, or the one going out, is FM made by the BK4819: about 15 W or more, whatever the
+ * power table and the power set say. Everything else follows the drive, narrow FM from 28 MHz by the IF path too */
+int Pmr171TxCarrier_FmByChip(uint32_t hz)
+{
+    txc_in_t in;
+    txc_path_in(&in, hz);
+    return txc_fm_hi(&in);
+}
+
+/* The same for narrow FM at hz whatever the mode is now: a channel's, from the TX source set now */
+int Pmr171TxCarrier_NarrowFmByChip(uint32_t hz)
+{
+    txc_in_t in;
+    txc_path_in(&in, hz);
+    in.mode = TXC_FM;
+    in.fm_5k = 0;
+    return txc_fm_hi(&in);
+}
+
+/* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
+ * at the stock's reset value; FM from 28 MHz's PA and bandwidth words not known. */
+static int txc_fill(txc_in_t *in, uint32_t hz)
+{
+    rfp_variant_t v;
+    txc_path_in(in, hz);
     /* txc-cw-tone: the tone in 0.1 Hz from ours's table (the stock's, index for index); an index past it is
      * 0xFFFF, refused (TXC_NK_TONE) */
     in->tone_dhz = ts.fm_subaudible_tone_gen_select == 0 ? 0u
@@ -69,10 +98,6 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         ? (uint16_t)(fm_subaudible_tone_table[ts.fm_subaudible_tone_gen_select] * 10.0f + 0.5f) : 0xFFFFu;
     in->cw_offset_mode = ts.cw_offset_mode;   /* the stock's 0x080454a8 inputs: ts+0x1f4, +0x1f5, +0x142, +0x120 */
     in->cw_lsb = 0u;   /* CW has no side (cw-r-cat): ts.cw_lsb never moves the carrier */
-    in->tune = (ts.tune || txc_tune_keyup) ? 1u : 0u;
-    /* packet-bench-2: only the mic's sound can reach the BK4819's own FM (txc_fm_hi); a tune is left as it was */
-    in->dsp_sound = txc_keyed ? txc_dsp
-        : (!in->tune && (ts.tx_audio_source != TX_AUDIO_MIC || Pmr171Aprs_Sound() || Pmr171Keyer_Sound())) ? 1u : 0u;
     in->cw_sidetone_hz = ts.cw_sidetone_freq;
     in->xtal_hz = SI5351_CLK0_HZ;   /* CLK0 is the crystal itself (si5351_plan.h) */
     /* txif-import: the unit's TX IF (stock ids 74 and 73), 0 when not loaded or out of range: a key-up that

@@ -196,8 +196,55 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
 static int aprs_sound, keyer_sound;
 int Pmr171Aprs_Sound(void) { return aprs_sound; }
 int Pmr171Keyer_Sound(void) { return keyer_sound; }
+/* batch-12: FmByChip says which path a key-up takes, as the key-up itself then does: the watts are shown and refused by
+ * it. The stock's power loop runs for the BK4819's own FM alone, so txc_fmpl_on is the path the key-up took */
+static void t_path(void)
+{
+    static const uint8_t modes[] = { DEMOD_FM, DEMOD_AM };
+    static const uint32_t at[] = { 21200000u, 27999000u, 28000000u, 29000000u, 50200000u };
+    static const uint8_t from[] = { TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_DIG, TX_AUDIO_DIGIQ };
+    const __typeof__(ts) was = ts;
+    const uint32_t flags = ts.flags2;
+    unsigned chip = 0, dsp = 0;
+    ts.iq_freq_mode = 0;
+    for (unsigned m = 0; m < 2u; m++)
+        for (unsigned h = 0; h < 5u; h++)
+            for (unsigned k = 0; k < 4u * 2u * 2u * 2u; k++)
+            {
+                ts.dmod_mode = modes[m];
+                ts.tx_audio_source = from[k & 3u];
+                aprs_sound = (k >> 2) & 1u;
+                keyer_sound = (k >> 3) & 1u;
+                ts.flags2 = (k >> 4) & 1u ? flags | FLAGS2_FM_MODE_DEVIATION_5KHZ : flags & ~(uint32_t)FLAGS2_FM_MODE_DEVIATION_5KHZ;
+                const int mic = (k & 15u) == 0u, narrow = (k >> 4) == 0u, hi = at[h] >= 28000000u;
+                const int want = modes[m] == DEMOD_FM && narrow && mic && hi;
+                CHECK(Pmr171TxCarrier_FmByChip(at[h]) == want, "mode %u, %u Hz, case %u: by the %s", m, (unsigned)at[h], k, want ? "chip" : "IF path");
+                CHECK(Pmr171TxCarrier_NarrowFmByChip(at[h]) == (mic && hi), "a channel in narrow FM at %u Hz, case %u", (unsigned)at[h], k);
+                nev = 0;
+                if (!Pmr171TxSwitch_HfKeyed(at[h]))
+                    continue;           /* 6 m is no HF path in this test */
+                CHECK(Pmr171TxCarrier_Refused(at[h]) == 0u && Pmr171TxCarrier_Key(at[h]) == 0, "mode %u, %u Hz, case %u: keys (%u)", m, (unsigned)at[h], k, Pmr171TxCarrier_Refused(at[h]));
+                CHECK(txc_fmpl_on == want, "mode %u, %u Hz, case %u: keyed by the %s", m, (unsigned)at[h], k, want ? "chip" : "IF path");
+                *(want ? &chip : &dsp) += 1u;
+                /* the source changed, a packet begun or ended while keyed: the path stays, and so does what is told */
+                ts.tx_audio_source = mic ? TX_AUDIO_DIG : TX_AUDIO_MIC;
+                aprs_sound = keyer_sound = 0;
+                CHECK(Pmr171TxCarrier_FmByChip(at[h]) == want, "%u Hz, case %u: the path told is the one going out", (unsigned)at[h], k);
+                unkey();
+            }
+    CHECK(chip >= 2u && dsp > 60u, "keyed: %u by the chip, %u by the IF path", chip, dsp);
+    ts.dmod_mode = DEMOD_FM;
+    ts.tx_audio_source = TX_AUDIO_MIC;
+    ts.flags2 = flags & ~(uint32_t)FLAGS2_FM_MODE_DEVIATION_5KHZ;
+    ts.tune = 1;
+    CHECK(Pmr171TxCarrier_FmByChip(28500000u) == 1, "a tune in narrow FM: the chip's, refused as before");
+    ts = was;
+    aprs_sound = keyer_sound = 0;
+}
+
 int main(void)
 {
+    t_path();
     t_cw_tx();
     t_lineout();
     /* tx-review-5 finding 1: the exciter's mirror not known on any board (the model table): SSB

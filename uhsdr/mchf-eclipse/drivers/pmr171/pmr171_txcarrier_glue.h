@@ -22,6 +22,10 @@ void     Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n);
 uint16_t Pmr171TxCarrier_LineOutReg(uint8_t txrx_mode, uint16_t lov);   /* fix-130-4: register 3, 0 in CW TX */
 void     Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode);   /* fix-130-2: TxProcessor_CW's block */   /* cw-fix: CW's envelope on 0 Hz (txc_cw_envelope) */
 int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from 28 MHz with a BK4819 direct value not known */
+/* batch-12: which path makes FM at hz, a key-up now or the one going out: 1 the BK4819, about 15 W or more at any power
+ * (the mic in narrow FM from 28 MHz), 0 the IF path, which follows the drive. Narrow: a channel's narrow FM, any mode now */
+int      Pmr171TxCarrier_FmByChip(uint32_t hz);
+int      Pmr171TxCarrier_NarrowFmByChip(uint32_t hz);
 /* Step 8 after the switch keyed an HF path (none otherwise): 0 done or not needed,
  * 1 refused or a write failed (the caller unkeys). */
 int      Pmr171TxCarrier_Key(uint32_t hz);

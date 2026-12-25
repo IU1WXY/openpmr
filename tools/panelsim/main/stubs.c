@@ -289,6 +289,7 @@ int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the sc
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 uint8_t pmr171_spur_tx;   /* spur-guard: off, as the radio's default */
 int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return !pmr171_spur_tx && txr_spur(hz); }
+int Pmr171TxCarrier_NarrowFmByChip(uint32_t hz) { return hz >= 28000000u; }   /* the mic, the sim's source */
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
 static int tune_keyup;
 void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
@@ -492,10 +493,10 @@ const char *Pmr171EepromCal_PwrText(char *out, size_t n)
     const wattset_show_t k = Pmr171EepromCal_PwrShow(0, &dw, &asked);
     return k == WATTSET_SHOW_STEP ? NULL : wattset_text(k, dw, asked, out, (unsigned)n);
 }
-uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, int delta, uint8_t *under)
-{ (void)hz; (void)kind; (void)watts; (void)step; (void)delta; (void)under; return 0xFFu; }
-const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, char *out, size_t n)
-{ (void)hz; (void)kind; (void)watts; (void)step; (void)out; (void)n; return NULL; }
+uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, int chip, uint8_t watts, uint8_t step, int delta, uint8_t *under)
+{ (void)hz; (void)kind; (void)chip; (void)watts; (void)step; (void)delta; (void)under; return 0xFFu; }
+const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, int chip, uint8_t watts, uint8_t step, char *out, size_t n)
+{ (void)hz; (void)kind; (void)chip; (void)watts; (void)step; (void)out; (void)n; return NULL; }
 uint8_t Pmr171EepromCal_FreshW(uint16_t dw) { (void)dw; return 0; }
 int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }   /* tuner-floor: power in steps here */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor) { (void)hz; (void)floor; return 0; }

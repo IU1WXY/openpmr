@@ -111,9 +111,10 @@ const char *Pmr171EepromCal_NoWatts(uint32_t hz);   /* why hz has no watts, NULL
 uint16_t Pmr171EepromCal_PwrNext(int dir);
 uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t kind, uint8_t step);     /* what a step gives, 0 not known */
 /* A channel's power by the stops: watts its byte (0: step) on hz; the new byte, 0 as the VFO, 0xFF in steps here.
- * *under the step that goes beside it. ChanText: its words, NULL for a step */
-uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, int delta, uint8_t *under);
-const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, char *out, size_t n);
+ * *under the step that goes beside it. ChanText: its words, NULL for a step. chip: its FM is the BK4819's
+ * (Pmr171TxCarrier_NarrowFmByChip) */
+uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, int chip, uint8_t watts, uint8_t step, int delta, uint8_t *under);
+const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, int chip, uint8_t watts, uint8_t step, char *out, size_t n);
 uint8_t Pmr171EepromCal_FreshW(uint16_t dw);    /* a new store starts at dw: the step beside it, 0 nothing set */
 /* tune-outside: step's power as a tune's carrier at hz by the radio's own power table, 0.1 W, in steps too; 0 no points */
 uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step);

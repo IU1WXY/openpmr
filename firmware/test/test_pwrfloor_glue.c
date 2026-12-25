@@ -58,8 +58,13 @@ static bool RadioManagement_Tuning(void) { return tuning; }
 #define HZ_20 14200000u
 #define HZ_2M 145000000u
 #define SLOT_40 3u
+#define SLOT_20 5u
+static int six20;   /* 6 m as it will be once measured: a slot with a table (20 m's), which 4 m shares and must not read */
+static uint8_t six_slot(uint8_t slot, uint32_t hz) { return six20 && slot == SLOT_20 && hz >= 60000000u ? PWRTAB_SLOT_4M : pwrtab_watts_slot(slot, hz); }
+#define pwrtab_watts_slot six_slot
 static uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *other)
 {
+    if (six20 && hz >= 50000000u && hz < 80000000u) { if (other) *other = EEPROMCAL_NO_BAND; return SLOT_20; }
     return eepromcal_band_index_tx(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_PLAN_ITU2, hz, other);
 }
 static struct { int ok; uint8_t range; } pmr171_txcal = { 1, 0 };
@@ -76,6 +81,8 @@ uint8_t Pmr171Tuner_TuneFloor(uint32_t hz);
 uint8_t RadioManagement_PowerStepSet(void);
 static uint8_t pmr171_low_power;
 int Pmr171EepromCal_PwrWBad(uint32_t hz);
+const char *Pmr171EepromCal_PwrWNote(uint32_t hz);
+uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void);
 int Pmr171EepromCal_PwrWBuilt(uint32_t hz);
 int Pmr171EepromCal_PwrTableBad(uint32_t hz);
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n);
@@ -119,8 +126,8 @@ int Pmr171EepromCal_ByWatts(uint32_t hz);
 const char *Pmr171EepromCal_NoWatts(uint32_t hz);
 uint16_t Pmr171EepromCal_PwrNext(int dir);
 uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t kind, uint8_t step);
-uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, int delta, uint8_t *under);
-const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, uint8_t watts, uint8_t step, char *out, size_t n);
+uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, int chip, uint8_t watts, uint8_t step, int delta, uint8_t *under);
+const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, int chip, uint8_t watts, uint8_t step, char *out, size_t n);
 uint8_t Pmr171EepromCal_FreshW(uint16_t dw);
 uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most);
 uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under);
@@ -129,6 +136,9 @@ void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store);
 void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own);
 uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under);
 int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store);
+/* narrow FM from the mic by the BK4819 (test_txc_glue has the real one): by_if as with a packet, a clip, USB, line in, wide FM */
+static int by_if;
+static int Pmr171TxCarrier_FmByChip(uint32_t hz) { return ts.dmod_mode == DEMOD_FM && !by_if && hz >= 28000000u; }
 #include WFLOOR_FNS
 
 /* radio_management.c's side: in steps, the hold and the step-down as the TX protection says */
@@ -328,7 +338,7 @@ static const uint32_t others[] = { 6000000u, 12000000u, 16000000u, 27185000u, 50
 static char note[64];
 static uint16_t blank[32][PWRTAB_POINTS];
 static const char *set_w(uint16_t dw) { return Pmr171EepromCal_SetPwrW(dw, note, sizeof note); }
-static bool can_w(uint16_t dw) { return !wattset_fm10_refused(ts.dmod_mode == DEMOD_FM, dial, dw); }
+static bool can_w(uint16_t dw) { return !wattset_fm10_refused(Pmr171TxCarrier_FmByChip(dial), dial, dw); }
 
 /* the key-up's own call, made before ts.txrx_mode turns TX */
 static float key_up(void)
@@ -374,9 +384,10 @@ static void shown_is_keyed(void)
     const float f = key_up();
     const uint16_t k = Pmr171EepromCal_KeyedDw(dial, &most);
     CHECK(k != 0u && most == 0u);
-    if (k > 1u && k <= 200u && can_w((uint16_t)(k - 1u)))
+    if (Pmr171TxCarrier_FmByChip(dial)) CHECK(k == 150u);      /* batch-12: 10 m FM by the BK4819: no step's figure drives it */
+    else if (k > 1u && k <= 200u && can_w((uint16_t)(k - 1u)))
         CHECK(set_w((uint16_t)(k - 1u)) == NULL && key_up() <= f);
-    if (k < 200u && can_w((uint16_t)(k + 1u))) {
+    if (!Pmr171TxCarrier_FmByChip(dial) && k < 200u && can_w((uint16_t)(k + 1u))) {
         CHECK(set_w((uint16_t)(k + 1u)) == NULL && key_up() > 0);
         (void)Pmr171EepromCal_KeyedDw(dial, &most);
         CHECK(most || ts.tx_power_factor >= f);
@@ -840,32 +851,102 @@ static void forms(FILE *to)
 /* ---- watts-screen: what the screens show, the knob's stops, a channel's editor ---- */
 static int same(const char *a, const char *b) { return a != NULL && b != NULL && strcmp(a, b) == 0; }
 
+/* batch-12: FM on 10 m has two paths, and only the one that carries the key-up says what power it makes */
+static void fm_paths(void)
+{
+    char t[20];
+    uint16_t dw, asked, drive, top;
+    pmr171_pwr_by = 0; cap_now = 0; pmr171_watt_w = 20; pmr171_low_power = 1; volts = 0; tuning = 0; dial = 28500000u;
+    for (uint8_t range = 0; range < 2u; range++)
+    {
+        pmr171_txcal.range = range; by_if = 0; ts.dmod_mode = DEMOD_CW;
+        CHECK(set_w(50) == NULL);
+        const float cw5 = key_up();
+        /* 5 W set, then FM: the voice's key-up is refused and every screen says so; a packet's goes out by the table, FM's
+         * carrier at 0.875 of the factor where CW's is at 1, so both have the same drive */
+        ts.dmod_mode = DEMOD_FM;
+        CHECK(Pmr171EepromCal_PwrWBad(dial) == 2 && Pmr171EepromCal_PwrShow(dial, &dw, &asked) == WATTSET_SHOW_STEP && dw == 0u);
+        CHECK(Pmr171EepromCal_PwrText(t, sizeof t) == NULL);
+        by_if = 1;
+        CHECK(Pmr171EepromCal_PwrWBad(dial) == 0 && same(Pmr171EepromCal_PwrText(t, sizeof t), range ? "5W" : "about 5W"));
+        CHECK(tx_kind() == PWRTAB_K_FM && 0.875f * key_up() - cw5 < 0.001f * cw5 && cw5 - 0.875f * key_up() < 0.001f * cw5);
+        CHECK(set_w(20) == NULL && 0.875f * key_up() < 0.9f * cw5);     /* set there too, and the drive follows */
+        /* back at the mic with 2 W: refused, never 15 W for the packet's 2 */
+        by_if = 0;
+        CHECK(Pmr171EepromCal_PwrWBad(dial) == 2 && same(set_w(20), WATTSET_FM10_NOTE) && set_w(150) == NULL && Pmr171EepromCal_PwrWBad(dial) == 0);
+        /* steps: what each path gives, on the screen, in the link's STATE and in a channel */
+        CHECK(RadioManagement_SetPowerStep(1));
+        CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "~15W"));
+        Pmr171EepromCal_LinkDw(dial, &drive, &top);
+        CHECK(drive == 150u && top >= 150u);
+        CHECK(same(Pmr171EepromCal_ChanText(dial, PWRTAB_K_FM, 1, 0, 1, t, sizeof t), "~15W"));
+        CHECK(set_w(150) == NULL);
+        CHECK(same(Pmr171EepromCal_ChanText(dial, PWRTAB_K_FM, 1, wattset_chan_byte(50), 0, t, sizeof t), "5W, no TX"));
+        CHECK(same(Pmr171EepromCal_ChanText(dial, PWRTAB_K_FM, 0, wattset_chan_byte(50), 0, t, sizeof t), range ? "5W" : "about 5W"));
+        by_if = 1;
+        CHECK(RadioManagement_SetPowerStep(1));
+        const uint16_t one = Pmr171EepromCal_StepWatts(dial, PWRTAB_K_FM, 1);
+        Pmr171EepromCal_LinkDw(dial, &drive, &top);
+        CHECK(one != 0u && one < 20u && drive == one && Pmr171EepromCal_PwrShow(dial, &dw, &asked) == WATTSET_SHOW_ABOUT && dw == one);
+    }
+    by_if = 0; pmr171_txcal.range = 0; ts.dmod_mode = DEMOD_CW;
+}
+
+/* batch-12: 4 m keys by 6 m's drive row and takes nothing from its table, whoever asks: 6 m given 20 m's here */
+static void four_metres(void)
+{
+    const uint32_t six = 50100000u, four = 70200000u;
+    const int r = pwrtab_row(pwrtab_model(EEPROMCAL_MODEL_PMR171, 2), SLOT_20);
+    static const uint16_t uw[PWRTAB_POINTS] = { 20, 80, 180, 320, 500 };
+    uint16_t keep[PWRTAB_POINTS], set;
+    pwrtab_drive_t d;
+    float f = 0, step = 0;
+    six20 = 1; ts.dmod_mode = DEMOD_CW; volts = 0;
+    CHECK(Pmr171EepromCal_NoWatts(six) == NULL && same(Pmr171EepromCal_NoWatts(four), "not measured"));     /* wset_in */
+    CHECK(Pmr171EepromCal_PwrWNote(six) == NULL && Pmr171EepromCal_PwrWNote(four) != NULL);
+    memcpy(keep, pmr171_pwrtab[r], sizeof keep);
+    for (unsigned i = 0; i < PWRTAB_POINTS; i++) pmr171_pwrtab[r][i] = pwrtab_pack((uint8_t)(5u + 5u * i), uw[i]);   /* the user's own points */
+    CHECK(Pmr171EepromCal_StepDw(six, 10) != 0u && Pmr171EepromCal_StepDw(four, 10) == 0u);
+    CHECK(floor_dw(EEPROMCAL_MODEL_PMR171, SLOT_20, PWRTAB_K_CW, 10, six) != 0u && floor_dw(EEPROMCAL_MODEL_PMR171, SLOT_20, PWRTAB_K_CW, 10, four) == 0u);
+    dial = 14200000u; CHECK(set_w(50) == NULL);
+    pmr171_pwr_built = 0;       /* watts an older build set: they run on the user's points alone */
+    CHECK(pwr_set_at(six) == 50u && pwr_set_at(four) == 0u);
+    CHECK(tx_factor(six, 10, 0, &f, &d, &set) == 1 && set == 50u);
+    CHECK(tx_factor(four, 10, 0, &f, &d, &set) == 1 && set == 0u);
+    pmr171_pwr_w = 0u; CHECK(tx_factor(four, 10, 0, &step, &d, &set) == 1 && f == step); pmr171_pwr_w = 50u;
+    dial = six; CHECK(Pmr171EepromCal_PwrUnmeasuredStep() == 0u);
+    dial = four; CHECK(Pmr171EepromCal_PwrUnmeasuredStep() != 0u);
+    memcpy(pmr171_pwrtab[r], keep, sizeof keep);
+    pmr171_pwr_built = 1; six20 = 0; dial = 14200000u;
+}
+
 static void screens(void)
 {
-    static const uint8_t modes[] = { DEMOD_USB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI };
-    static const pwrtab_kind_t kinds[] = { PWRTAB_K_SSB, PWRTAB_K_CW, PWRTAB_K_AM, PWRTAB_K_FM, PWRTAB_K_DIGI };
+    static const uint8_t modes[] = { DEMOD_USB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI, DEMOD_FM };   /* the last FM by the IF path */
+    static const pwrtab_kind_t kinds[] = { PWRTAB_K_SSB, PWRTAB_K_CW, PWRTAB_K_AM, PWRTAB_K_FM, PWRTAB_K_DIGI, PWRTAB_K_FM };
     char t[20], c[20], b[48];
     uint16_t dw, asked;
     uint8_t most, under;
     pmr171_pwr_by = 0; cap_now = 0; pmr171_watt_w = 20; pmr171_low_power = 1; volts = 0;
     for (uint8_t range = 0; range < 2u; range++)
         for (unsigned i = 0; i < sizeof bands / sizeof bands[0]; i++)
-            for (unsigned m = 0; m < 5u; m++)
+            for (unsigned m = 0; m < 6u; m++)
             {
+                by_if = m == 5u;
                 pmr171_txcal.range = range; dial = bands[i]; ts.dmod_mode = modes[m];
                 /* watts-join: range 0 was read on 160, 80, 40, 20 and 17 m; the others say "about" */
                 const uint32_t mhz = dial / 1000000u;
-                const int rd = range == 1u || mhz < 5u || mhz == 7u || mhz == 14u || mhz == 18u;
-                const int fm10 = modes[m] == DEMOD_FM && dial >= 28000000u;
+                const int fm10 = modes[m] == DEMOD_FM && dial >= 28000000u && !by_if;    /* by the BK4819: "about", 15 W at any step */
+                const int rd = !fm10 && (range == 1u || mhz < 5u || mhz == 7u || mhz == 14u || mhz == 18u);
                 CHECK(Pmr171EepromCal_ByWatts(dial) && Pmr171EepromCal_NoWatts(dial) == NULL);
                 /* a step: "~", what KeyedDw says of it; by steps, no watts for a step */
                 CHECK(RadioManagement_SetPowerStep(10) && Pmr171EepromCal_PwrShow(dial, &dw, &asked) == WATTSET_SHOW_ABOUT
-                      && dw == Pmr171EepromCal_KeyedDw(dial, &most) && dw == Pmr171EepromCal_StepWatts(dial, kinds[m], 10) && asked == 0u);
+                      && dw == Pmr171EepromCal_KeyedDw(dial, &most) && dw == (fm10 ? 150u : Pmr171EepromCal_StepWatts(dial, kinds[m], 10)) && asked == 0u);
                 CHECK(Pmr171EepromCal_PwrText(t, sizeof t) != NULL && t[0] == '~');
-                CHECK(same(Pmr171EepromCal_ChanText(dial, kinds[m], 0, 10, c, sizeof c), t));   /* a channel at that step reads the same */
+                CHECK(same(Pmr171EepromCal_ChanText(dial, kinds[m], Pmr171TxCarrier_FmByChip(dial), 0, 10, c, sizeof c), t));   /* a channel at that step reads the same */
                 pmr171_pwr_by = 1;
                 CHECK(Pmr171EepromCal_PwrText(t, sizeof t) == NULL && !Pmr171EepromCal_ByWatts(dial)
-                      && Pmr171EepromCal_ChanTurn(dial, kinds[m], 0, 10, 1, &under) == 0xFFu);
+                      && Pmr171EepromCal_ChanTurn(dial, kinds[m], Pmr171TxCarrier_FmByChip(dial), 0, 10, 1, &under) == 0xFFu);
                 pmr171_pwr_by = 0;
                 /* the knob: down from the step is less drive, up is more; then every stop to each end */
                 for (int dir = -1; dir <= 1; dir += 2)
@@ -887,7 +968,7 @@ static void screens(void)
                         const uint16_t kd = Pmr171EepromCal_KeyedDw(dial, &most);
                         CHECK(dw == kd && asked == 0u && k == (rd ? most ? WATTSET_SHOW_MOST : WATTSET_SHOW_SET : most ? WATTSET_SHOW_MOST_NEAR : WATTSET_SHOW_SET_NEAR) && (most ? dw < to : dw == to));
                         const uint8_t byte = Pmr171EepromCal_ChanWatts(&under);
-                        CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), Pmr171EepromCal_ChanText(dial, kinds[m], byte, 0, c, sizeof c)));
+                        CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), Pmr171EepromCal_ChanText(dial, kinds[m], Pmr171TxCarrier_FmByChip(dial), byte, 0, c, sizeof c)));
                     }
                     CHECK(dir > 0 ? n == 0u || to == 0u : to == 0u || fm10);
                     CHECK(n < 20u);
@@ -898,7 +979,14 @@ static void screens(void)
                 cap_now = 3;
                 const uint16_t held = Pmr171EepromCal_StepWatts(dial, kinds[m], 3);
                 (void)Pmr171EepromCal_KeyedDw(dial, &most);
-                CHECK(held != 0u && Pmr171EepromCal_PwrShow(dial, &dw, &asked) == (rd ? WATTSET_SHOW_SET : WATTSET_SHOW_SET_NEAR) && dw == held
+                if (fm10) {     /* a protection can't hold the BK4819 under its 15 W either */
+                    CHECK(set_w(200) == NULL);
+                    const uint16_t kd = Pmr171EepromCal_KeyedDw(dial, &most);
+                    CHECK(kd >= 150u && held < 150u);
+                    (void)Pmr171EepromCal_PwrShow(dial, &dw, &asked);
+                    CHECK(dw == 150u && asked == (kd > 150u ? kd : 0u));
+                }
+                else CHECK(held != 0u && Pmr171EepromCal_PwrShow(dial, &dw, &asked) == (rd ? WATTSET_SHOW_SET : WATTSET_SHOW_SET_NEAR) && dw == held
                       && asked == Pmr171EepromCal_KeyedDw(dial, &most) && Pmr171EepromCal_PwrText(t, sizeof t) != NULL && strchr(t, '(') != NULL);
                 cap_now = 0;
                 /* a channel's editor: every stop once and "as VFO", both ways; the step beside it never drives more */
@@ -906,7 +994,7 @@ static void screens(void)
                 {
                     uint8_t w = 0; unsigned n = 0; uint16_t last = dir > 0 ? 0u : 999u;
                     do {
-                        w = Pmr171EepromCal_ChanTurn(dial, kinds[m], w, 0, dir, &under);
+                        w = Pmr171EepromCal_ChanTurn(dial, kinds[m], Pmr171TxCarrier_FmByChip(dial), w, 0, dir, &under);
                         if (w == 0u) break;
                         const uint16_t d = wattset_chan_dw(w);
                         CHECK(d != 0u && (dir > 0 ? d > last : d < last) && !wattset_stray(dial, d) && !(fm10 && d < 150u));
@@ -915,18 +1003,20 @@ static void screens(void)
                     } while (++n < 20u);
                     CHECK(n == (fm10 ? 2u : dial == 18100000u ? 11u : 17u));
                 }
-                const uint8_t one = Pmr171EepromCal_ChanTurn(dial, kinds[m], 0, 10, -1, &under);   /* from a step, down is less */
+                const uint8_t one = Pmr171EepromCal_ChanTurn(dial, kinds[m], Pmr171TxCarrier_FmByChip(dial), 0, 10, -1, &under);   /* from a step, down is less */
                 CHECK(fm10 ? one == 0u : wattset_chan_dw(one) < Pmr171EepromCal_StepWatts(dial, kinds[m], 10));
             }
-    pmr171_txcal.range = 0; ts.dmod_mode = DEMOD_CW;
+    pmr171_txcal.range = 0; ts.dmod_mode = DEMOD_CW; by_if = 0;
+    fm_paths();
+    four_metres();
     /* the Watt protection caps the knob and the editor */
     dial = HZ_20; pmr171_watt_w = 5;
     CHECK(set_w(40) == NULL && Pmr171EepromCal_PwrNext(1) == 50u && Pmr171EepromCal_PwrNext(9) == 50u);
-    CHECK(wattset_chan_dw(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, 0, 0, -1, &under)) == 50u);
+    CHECK(wattset_chan_dw(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, Pmr171TxCarrier_FmByChip(dial), 0, 0, -1, &under)) == 50u);
     pmr171_watt_w = 20;
     /* no watts there: why, and in steps */
     dial = 145500000u; CHECK(same(Pmr171EepromCal_NoWatts(dial), "not measured") && !Pmr171EepromCal_ByWatts(dial) && Pmr171EepromCal_PwrNext(1) == 0u);
-    CHECK(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_FM, 0, 5, 1, &under) == 0xFFu && Pmr171EepromCal_ChanText(dial, PWRTAB_K_FM, 0, 5, c, sizeof c) == NULL);
+    CHECK(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_FM, Pmr171TxCarrier_FmByChip(dial), 0, 5, 1, &under) == 0xFFu && Pmr171EepromCal_ChanText(dial, PWRTAB_K_FM, Pmr171TxCarrier_FmByChip(dial), 0, 5, c, sizeof c) == NULL);
     dial = HZ_20; pmr171_board.a = 9; CHECK(same(Pmr171EepromCal_NoWatts(dial), "not measured"));
     pmr171_board.a = 2; pmr171_txcal.ok = 0; CHECK(same(Pmr171EepromCal_NoWatts(dial), "calibration not read")); pmr171_txcal.ok = 1;
     /* a band on the user's own table: stops from 1 W, down still less */
@@ -994,7 +1084,7 @@ static void measured_bands(void)
                 if (Pmr171EepromCal_NoWatts(dial) != NULL) { CHECK(k == 0u && i == 9u); continue; }   /* 27.9 MHz: a slot with no table */
                 CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), in ? "5W" : "about 5W"));
                 const uint8_t byte = Pmr171EepromCal_ChanWatts(&under);
-                CHECK(same(Pmr171EepromCal_ChanText(dial, PWRTAB_K_SSB, byte, 0, c, sizeof c), t));
+                CHECK(same(Pmr171EepromCal_ChanText(dial, PWRTAB_K_SSB, Pmr171TxCarrier_FmByChip(dial), byte, 0, c, sizeof c), t));
                 CHECK(pmr171_pwr_w == 50u && Pmr171EepromCal_KeyedDw(dial, &most) == 50u && !most);   /* CAT's figure */
                 cap_now = 3;                                       /* held by a protection */
                 CHECK(Pmr171EepromCal_PwrShow(dial, &dw, &asked) == (in ? WATTSET_SHOW_SET : WATTSET_SHOW_SET_NEAR) && asked == 50u);
@@ -1074,11 +1164,11 @@ static void four_rules(void)
     own.apart = 1; CHECK(wattset_on_step(&own));       /* nor the user's own points, on a dial apart from the slot */
     CHECK(RadioManagement_SetPowerStep(1) && Pmr171EepromCal_PwrNext(1) >= 10u && Pmr171EepromCal_PwrNext(-1) == 0u);
     CHECK(RadioManagement_SetPowerStep(8) && Pmr171EepromCal_PwrNext(-9) == 10u);
-    CHECK(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, wattset_chan_byte(10), 0, -1, &under) == 0u);
-    CHECK(wattset_chan_dw(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, 0, 0, 1, &under)) == 10u);
+    CHECK(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, Pmr171TxCarrier_FmByChip(dial), wattset_chan_byte(10), 0, -1, &under) == 0u);
+    CHECK(wattset_chan_dw(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, Pmr171TxCarrier_FmByChip(dial), 0, 0, 1, &under)) == 10u);
     memcpy(pmr171_pwrtab[r], keep, sizeof keep);
     CHECK(set_w(10) == NULL && Pmr171EepromCal_PwrNext(-1) == 7u);     /* the built-in table goes on down */
-    CHECK(wattset_chan_dw(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, wattset_chan_byte(10), 0, -1, &under)) == 7u);
+    CHECK(wattset_chan_dw(Pmr171EepromCal_ChanTurn(dial, PWRTAB_K_CW, Pmr171TxCarrier_FmByChip(dial), wattset_chan_byte(10), 0, -1, &under)) == 7u);
 }
 
 void Pmr171AmLin_Power(void) { am_maps++; am_pf = (float)ts.tx_power_factor; }
