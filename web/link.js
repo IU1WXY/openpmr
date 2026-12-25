@@ -34,6 +34,7 @@
     if (type === T.TEXT_SEND && (f.text || f.flags & O.TS.NOW)) return { id: TEXT_IDS[f.target], shown: !!(f.flags & O.TS.NOW), target: f.target, off: { target: f.target, flags: O.TS.CLEAR, text: '' } };
     if (isCallKey(type, f)) return { id: 'key', shown: false, apart: true };
     if (type === T.SSTV_SEND && f.action !== 0) return { id: 'sstv', shown: true, off: { action: 0, mode: 0 } };
+    if (type === T.WSPR_CTL && f.action !== 0) return { id: 'wspr', shown: true, off: { action: 0, every: 0, hours: 0, dw: 0, tone: 0 } };
     return null;
   }
   // A press or hold of the front panel's 1 to 8 sends that slot on the radio's A-CALL screen. The page can't see which
@@ -50,6 +51,7 @@
     if (type === T.FT8_SEND || type === T.SSTV_SEND || type === T.JS8_SEND) {
       return f.action !== 0 ? null : type === T.FT8_SEND ? 'ft8' : type === T.JS8_SEND ? 'js8' : 'sstv';
     }
+    if (type === T.WSPR_CTL) return f.action === 0 ? 'wspr' : null;
     return type === T.TEXT_SEND && f.flags === O.TS.CLEAR && !f.text ? TEXT_IDS[f.target] : null;
   }
 
