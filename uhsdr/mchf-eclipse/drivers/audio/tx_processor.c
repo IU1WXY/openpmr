@@ -358,8 +358,9 @@ static void TxProcessor_CwInputForDigitalModes(audio_block_t* a_blocks, uint16_t
 
 // voice-limiter: the ceiling before that one, held without cutting (docs/reports/voice-limiter.md). 1 is the step's
 // drive, as above. The voice's is a variable, for a power set in watts to give its own; the figure is what the 80 m cap
-// and the watts count for SSB (eepromcal.h). Our own FT8, JS8, SSTV and Olivia sends peak at 1.17 at the most
-#define TX_CEILING_SENDS    1.25f
+// and the watts count for SSB (eepromcal.h). Our own FT8, JS8, SSTV and Olivia sends would peak at up to 1.17: they are
+// held to the same figure, whatever the voice's variable says, so a send's peak is the power set
+#define TX_CEILING_SENDS    1.037f
 volatile float32_t tx_voice_ceiling = TX_CEILING_VOICE;
 
 #define TX_LIM_BOX          49                      // the gain is smoothed by two running means of this many samples
