@@ -1177,7 +1177,8 @@ static void t_page(void)
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.cur == left + 1);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_RECALL && u.state == CUI_CHAN && u.cur == left + 1);
     unsigned nb;
-    CHECK(!strcmp(chanui_bar(&u, &nb)[3], "copy") && nb == 4);
+    const char *const *bb = chanui_bar(&u, &nb);
+    CHECK(bb && nb == 4 && !strcmp(bb[3], "copy"));
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && chanui_key(&u, CUI_K_LEFT) == CUI_A_DRAW && chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LISTS && u.sel == (a >> 8 & 0x7F));   /* from the VFO: the list used last */
     CHECK(chanui_cat_mode(&u, 0) == CUI_A_DRAW && u.state == CUI_VFO && !u.list);
