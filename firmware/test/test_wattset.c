@@ -249,6 +249,7 @@ static void test_rxvolts(void)
     rxvolts_tick(&q, ms, 1, 1150);                          /* an average part keyed is dropped, the next is not */
     CHECK(rxvolts_get(&q) == 0.0f);
     rxvolts_tick(&q, ms + 80u, 1, 1210);
+    rxvolts_tick(&q, ms + 90u, 1, 1190);                    /* two in one second: the higher */
     CHECK(rxvolts_get(&q) == 12.1f);
     rxvolts_tick(&q, ms + 60000u, 1, 0);                    /* a minute with no tick: nothing left */
     CHECK(rxvolts_get(&q) == 0.0f);
