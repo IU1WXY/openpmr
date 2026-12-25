@@ -1338,8 +1338,10 @@ static void wl_scene(const char* s)
             uint16_t at = 0, a2 = 0;
             Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_RIGHT);
             steps(5);
+            chan_key(KEY_RIGHT);   /* a signal holds it here: on, twice; with no scan running RIGHT copies, and sim_wl_scan says no */
             int ok = sim_wl_scan(&at);
-            for (int k = 0; k < 40 && ok && (a2 == 0 || a2 == at); k++) { steps(5); ok = sim_wl_scan(&a2); }
+            chan_key(KEY_RIGHT);
+            ok = ok && sim_wl_scan(&a2);
             if (!ok || a2 == at) { fprintf(stderr, "wlscan: no scan of the list, %x then %x\n", at, a2); host_exit(2); }
             steps(300);
         }
