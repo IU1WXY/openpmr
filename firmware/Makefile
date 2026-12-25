@@ -515,6 +515,16 @@ build/test_txmove: test/test_txmove.c build/txmove_frag.c | build
 	@test "$$(grep -c 'Pmr171ChanUi_TxOff()' build/txmove_frag.c)" = 1 || { echo "txmove: the keyed move's text not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -Itxpolicy -Itxrefuse -DFRAG='"$(abspath build/txmove_frag.c)"' test/test_txmove.c txrefuse/txrefuse.c -o $@
 
+# the receive LO after a dial move while transmitting: the frequency change as it is built, cut out of radio_management.c
+RXLO_T = $(if $(wildcard $(RM_SRC)),build/test_rxlo)
+test: run-rxlo
+.PHONY: run-rxlo
+run-rxlo: $(RXLO_T)
+	$(if $(RXLO_T),timeout 60 ./build/test_rxlo,@echo "rxlo: skipped, no $(RM_SRC)")
+build/test_rxlo: test/test_rxlo.c $(RM_SRC) | build
+	awk '/^static bool radioManagement_rx_lo_stale;/{print} /^(uint32_t RadioManagement_Dial2TuneFrequency|bool RadioManagement_ChangeFrequency)\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/rxlo_frag.c || { echo "rxlo: the frequency change not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/rxlo_frag.c)"' test/test_rxlo.c -o $@
+
 # cw-key-memory: what is keyed while TX comes up goes out late, not lost: cw_gen.c whole, over empty headers, with
 # radio_management.c's requests and HandlePttOnOff and the key lines' glue cut out of the fork's text (test_cwkeep.c)
 CWK_D = $(dir $(RM_SRC))..
