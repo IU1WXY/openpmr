@@ -640,6 +640,8 @@ static void t_outside_421(void)
     OCHECK(keyups == 1u, "one that starts at 7.9 W: sent");
     o_idle(); memset(out_table, 0, sizeof out_table); out_table[1] = 79; pmr171_watt_w = 5; o_hold(); (void)keyed_ms(1.4f);
     OCHECK(keyups == 0u && said && strstr(said, "Watt protection"), "7.9 W over a Watt protection of 5 W: says so: %s", said ? said : "none");
+    o_idle(); memset(out_table, 0, sizeof out_table); out_table[9] = 90; out_table[13] = 50; step_kept = 9; o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 0u && said && strncmp(said, "No 5 W step known", 17) == 0, "a table out of order, 9 W at the step set: none sent: %s", said ? said : "none");
     /* a link's long press of TUNE is its port's: that port's loss of control ends it, another's doesn't */
     o_idle(); (void)Pmr171Tuner_KeyFrom(1);
     for (int i = 0; i < 50 && !o_up(); i++) { drive_at = now_ms + 10u; o_pass(0.0f); }
