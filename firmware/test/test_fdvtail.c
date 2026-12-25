@@ -334,10 +334,11 @@ static void plain(int way, int len)
 }
 
 static bool in_tail(void) { return ts.txrx_mode == TRX_MODE_TX && RadioManagement_TailOn(); }
+static void to_tail(int at) { for (int i = 0; i < 60 && !in_tail(); i++) ms(1); ms(at); }   /* the mic: its contact up for 3 ticks */
 /* let go, and at ms into the tail something ends it: off within 10 ms */
 #define CUT(way, what, at, act) do { \
     NAME("%s, %s %d ms into the tail, keyed by %s", ns == FRAME ? "700D" : "1600", what, at, way_name[way]); \
-    talk(way, 700); ms((int)(let_go - now_ms) + 12 + (at)); \
+    talk(way, 700); to_tail(at); \
     CHECK(in_tail(), "no tail to end"); \
     { const uint32_t t0 = now_ms; act; ms(11); CHECK(ts.txrx_mode == TRX_MODE_RX && off_ms - t0 <= 10u, "TX goes on"); } \
     { const int k = keyups; ms(600); CHECK(keyups == k, "keyed again"); } } while (0)
@@ -408,7 +409,7 @@ static void again(int first, int way, int at)
 {
     NAME("%s, %s again %d ms into the tail of %s", ns == FRAME ? "700D" : "1600", way_name[way], at, way_name[first]);
     talk(first, 700);
-    ms((int)(let_go - now_ms) + 12 + at);
+    to_tail(at);
     CHECK(in_tail(), "no tail");
     const uint32_t t0 = now_ms;
     mic_from = 15001;                /* the new over's speech */
