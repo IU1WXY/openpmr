@@ -93,11 +93,29 @@ static size_t gen_cw(const char *t, double wpm, double wpm2, double f)
 
 /* ---- RTTY ---- */
 static const char TL[] = "\1E\1A SIU\1DRJNFCKTZLWHYPQOBG\1MXV\1", TF[] = "\1" "3\1- \1" "87\1$4',!:(5\")2#6019?&\1./;\1";
+static double rtty_stop = 1.5;          /* stop bits */
+static bool rtty_ours;                  /* the bits as our own modulator makes them (rtty.c's Rtty_BaudotAdd, cut out of it) */
+enum { RTTY_STOP_1, RTTY_STOP_1_5, RTTY_STOP_2 };
+static struct { int stopbits; } send_cfg;
+static struct { __typeof__(send_cfg) *config_p; } rttyDecoderData = { &send_cfg };
+static struct { uint8_t char_bit_idx; uint16_t char_bits; } rtty_tx;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+#include RTTY_SEND_BITS
+#pragma GCC diagnostic pop
 static size_t fsk_bits(size_t n, unsigned code, double baud, double fm, double fsp, double *ph, double *acc)
 {
+    if (rtty_ours) {
+        rtty_tx.char_bits = 0; rtty_tx.char_bit_idx = 0; Rtty_BaudotAdd((uint8_t)code);
+        for (unsigned b = 0; b < rtty_tx.char_bit_idx; b++) {
+            *acc += FS / baud;
+            for (; (double)n < *acc && n < NMAX; n++) { sig[n] = (float)sin(*ph); *ph += 6.283185307 * (rtty_tx.char_bits >> b & 1 ? fm : fsp) / FS; }
+        }
+        return n;
+    }
     unsigned bits[8] = { 0, code & 1, code >> 1 & 1, code >> 2 & 1, code >> 3 & 1, code >> 4 & 1, 1, 1 };
     for (unsigned b = 0; b < 8; b++) {
-        const double len = b == 7 ? 0.5 : 1.0;           /* 1.5 stop bits */
+        const double len = b == 7 ? rtty_stop - 1.0 : 1.0;
         *acc += len * FS / baud;
         for (; (double)n < *acc && n < NMAX; n++) { sig[n] = (float)sin(*ph); *ph += 6.283185307 * (bits[b] ? fm : fsp) / FS; }
     }
@@ -145,6 +163,51 @@ static size_t gen_psk(const char *t, double f, double t0)
         }
     }
     return n;
+}
+
+/* the letters wrong, left out or too many, for one sent */
+static double wrong(const char *sent)
+{
+    static unsigned short D[2][4096]; const size_t a = strlen(sent);
+    for (size_t j = 0; j <= ngot; j++) D[0][j] = (unsigned short)j;
+    for (size_t i = 1; i <= a; i++) {
+        D[i & 1][0] = (unsigned short)i;
+        for (size_t j = 1; j <= ngot; j++) {
+            const unsigned x = D[~i & 1][j - 1] + (sent[i - 1] != got[j - 1] ? 1u : 0u), y = D[~i & 1][j] + 1u, z = D[i & 1][j - 1] + 1u, m = x < y ? x : y;
+            D[i & 1][j] = (unsigned short)(m < z ? m : z);
+        }
+    }
+    return (double)D[a & 1][ngot] / (double)a;
+}
+/* every length of stop bit senders use, and our own send at its three settings, both speeds, after an idle mark and at
+ * once out of noise (from the second word on: the squelch is still opening in the first). Two stop bits make a character
+ * exactly eight bits long, and a wrong start then fits for longer: "W1AW" was read "WC1AW", by @IU1WXY's finding */
+static void rtty_stops(void)
+{
+    static const char *const T[4] = { "CQ TEST DE W1AW 599 001 K", "TU 599 14 TU", "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG", "RYRYRY DE VE1XYZ TOM TOM OTTAWA 73" };
+    static const double sb[8] = { 1, 1.42, 1.5, 1.75, 2, 1, 1.5, 2 }, lv[5] = { 60, 10, 5, 0, -5 }, most[5] = { 0.012, 0.015, 0.015, 0.03, 0.06 };
+    for (int s = 0; s < 8; s++) {
+        double e[5] = { 0 }, late = 0; rtty_ours = s >= 5; rtty_stop = sb[s]; send_cfg.stopbits = s - 5;
+        for (int l = 0; l < 5; l++) for (int k = 0; k < 16; k++) {
+            const char *t = T[k & 3]; const double baud = k & 4 ? 50 : 45.45; rs = 1200u + 31u * (uint32_t)k;
+            size_t n = gen_rtty(t, baud, 170, false, true);
+            if (k & 8) { memmove(sig + 18000, sig + 6000, (n - 6000) * sizeof sig[0]); memset(sig, 0, 18000 * sizeof sig[0]); n += 12000; }
+            const size_t end = n; memset(sig + n, 0, 18000 * sizeof sig[0]); n += 18000; add_noise(n, lv[l]);
+            const struct rttyrx_cfg c = { (float)baud, 170, 915, false, true };
+            rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, n);
+            if (k & 8) { t = strchr(t, ' ') + 1; const char *q = strchr(got, ' '); if (q) { ngot -= (size_t)(q + 1 - got); memmove(got, q + 1, ngot + 1); } }
+            const double w = wrong(t); e[l] += w / 16; if (getenv("TEXTRX_V") && w > 0) printf("  %.2f stop bits, %g baud, %+.0f dB: <%s>\n", sb[s], baud, lv[l], got);
+            if (l == 0) {                   /* how long after its end the last letter is out: three shifts follow it */
+                rttyrx_init(&dec.rt, &c, cb, NULL); ngot = 0; size_t at = 0;
+                for (size_t i = 0; i < n; i += 32) { const size_t was = ngot; rttyrx_feed(&dec.rt, sig + i, 32); if (ngot > was) at = i; }
+                late = fmax(late, ((double)at - ((double)end - 3 * (6 + (s >= 5 ? s == 5 ? 1 : 2 : sb[s])) * FS / baud)) / FS);
+            }
+        }
+        printf("RTTY, %s%.2f stop bits: wrong %.3f clean, %.3f at +10, %.3f at +5, %.3f at 0, %.3f at -5 dB; the last letter out after %.2f s at the most\n", s >= 5 ? "our own send set to " : "", sb[s], e[0], e[1], e[2], e[3], e[4], late);
+        for (int l = 0; l < 5; l++) CHECK(e[l] <= most[l], "RTTY, %.2f stop bits%s, %+.0f dB: %.3f wrong", sb[s], s >= 5 ? ", our own" : "", lv[l], e[l]);
+        CHECK(late < (sb[s] > 1 ? 0.55 : 0.9), "RTTY, %.2f stop bits: the last letter %.2f s late", sb[s], late);
+    }
+    rtty_ours = false; rtty_stop = 1.5;
 }
 
 /* an over, then 6 s of noise: how many characters come after its last three, the mean of 8 runs. how: 0 it stops at once, 1 an
@@ -272,6 +335,7 @@ static void beside(const char *a, const char *a2, double gap, double fa, const c
 }
 int main(void)
 {
+    if (getenv("TEXTRX_STOPS")) { rtty_stops(); return fails != 0; }
     static const char CQ[] = "CQ CQ DE VE1XYZ VE1XYZ K";
     static const char PAR[] = "PARIS PARIS 73";
     printf("SNR dB in 2500 Hz:   +10    +5     0    -5   -10   -15\n");
@@ -452,6 +516,7 @@ int main(void)
     }
 
     /* RTTY */
+    rtty_stops();
     static const char RT[] = "CQ TEST DE W1AW 599 001 K";
     const double baud[2] = { 45.45, 50 }, shift[2] = { 170, 450 };
     for (int b = 0; b < 2; b++) for (int h = 0; h < 2; h++) {

@@ -2149,8 +2149,10 @@ check: check-textrx
 .PHONY: run-textrx run-textglue check-textrx
 # UHSDR's PSK table, for the TX table's test (uhsdr/, gitignored): skipped when it isn't there
 OLD_PSK ?= ../uhsdr/mchf-eclipse/drivers/audio/psk.c
-build/test_textrx: $(TEXTRX) decrx/textrx.h decrx/varicode.inc test/test_textrx.c | build
-	$(CC) $(CFLAGS) -DOLD_PSK='"$(OLD_PSK)"' $(TEXTRX) test/test_textrx.c -o $@ -lm
+RTTY_SEND := ../uhsdr/mchf-eclipse/drivers/audio/rtty.c
+build/test_textrx: $(TEXTRX) decrx/textrx.h decrx/varicode.inc test/test_textrx.c $(RTTY_SEND) | build
+	awk '/^static void Rtty_BaudotAdd\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=1}' $(RTTY_SEND) > build/rtty_send_bits.c || { echo "textrx: Rtty_BaudotAdd not found in $(RTTY_SEND)"; exit 1; }
+	$(CC) $(CFLAGS) -DRTTY_SEND_BITS='"$(abspath build/rtty_send_bits.c)"' -DOLD_PSK='"$(OLD_PSK)"' $(TEXTRX) test/test_textrx.c -o $@ -lm
 TEXTGLUE := ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_textrx_glue.c
 build/test_textglue: $(TEXTRX) $(TEXTGLUE) decrx/textrx.h decrx/varicode.inc $(wildcard test/textglue_stub/*.h) test/test_textglue.c | build
 	$(CC) $(CFLAGS) -Itest/textglue_stub -Idecrx $(TEXTRX) $(TEXTGLUE) test/test_textglue.c -o $@ -lm
