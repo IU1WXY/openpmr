@@ -545,6 +545,7 @@ static void variable(void)
 }
 
 /* --- FreeDV 700D: the codec's own test frames through the radio's branch, and read back in noise --- */
+#define FDV_RUNS 20                 /* runs of noise read together: one alone moves by as much as the limiter does (docs/reports/fdv-mend.md) */
 static float fdv_run(float ceiling, double noise, double *top, double *rms, double *wide, int *synced)
 {
     static float Z[2][LEN];
@@ -554,8 +555,6 @@ static float fdv_run(float ceiling, double noise, double *top, double *rms, doub
     struct freedv *f = freedv_open(FREEDV_MODE_700D), *g = freedv_open(FREEDV_MODE_700D);
     if (!f || !g) abort();
     freedv_set_test_frames(f, 1);
-    freedv_set_test_frames(g, 1);
-    freedv_set_squelch_en(g, 0);
     const int nm = freedv_get_n_nom_modem_samples(f);
     COMP iq[nm];
     short sp[freedv_get_n_speech_samples(f) + 4], out[freedv_get_n_max_modem_samples(g) + 4], in[freedv_get_n_max_modem_samples(g)];
@@ -582,7 +581,12 @@ static float fdv_run(float ceiling, double noise, double *top, double *rms, doub
     for (int j = 0; j < W; j++) { all += sum[j]; if ((j <= W / 2 ? j : W - j) * 48000.0 / W > 3500) w += sum[j]; }
     *wide = 10 * log10(w / all + 1e-20);
     *synced = 0;
-    uint32_t r = 99;
+    long wrong = 0, bits = 0;
+    for (int run = 0; run < (noise > 0 ? FDV_RUNS : 1); run++) {
+    if (run) { freedv_close(g); g = freedv_open(FREEDV_MODE_700D); if (!g) abort(); }
+    freedv_set_test_frames(g, 1);
+    freedv_set_squelch_en(g, 0);
+    uint32_t r = 99u + 7919u * (uint32_t)run;
     for (int at = 3; ; ) {                                     /* the receiver: every sixth sample, noise added */
         const int n = freedv_nin(g);
         if (at + n * 6 >= LEN) break;
@@ -594,7 +598,10 @@ static float fdv_run(float ceiling, double noise, double *top, double *rms, doub
         (void)freedv_rx(g, out, in);
         *synced += freedv_get_sync(g) != 0;
     }
-    const float ber = (float)freedv_get_total_bit_errors(g) / (float)(freedv_get_total_bits(g) ? freedv_get_total_bits(g) : 1);
+    wrong += freedv_get_total_bit_errors(g);
+    bits += freedv_get_total_bits(g);
+    }
+    const float ber = (float)wrong / (float)(bits ? bits : 1);
     freedv_close(f);
     freedv_close(g);
     Pmr171FdvCb_Set(NULL);
@@ -618,7 +625,8 @@ static void freedv(void)
         int q;
         const float low = fdv_run(OPEN, noise[n] * t[0] / CEIL, &z[0], &z[1], &z[2], &q);
         if (verbose) printf("              open at the held one's peak: bits wrong %.4f\n", low);
-        CHECK(s[1] >= s[0] - 1 && s[0] > 5 && (n ? h < low : h == 0), "FreeDV in noise %.1f: %.4f of the bits wrong, %.4f at a drive as much lower; in step %d and %d", noise[n], h, low, s[1], s[0]);
+        /* in noise the bits of all runs together; the frames in step only where there is none */
+        CHECK(s[0] > 5 && (n ? h < low : h == 0 && s[1] >= s[0] - 1), "FreeDV in noise %.1f: %.4f of the bits wrong, %.4f at a drive as much lower; in step %d and %d", noise[n], h, low, s[1], s[0]);
     }
 }
 

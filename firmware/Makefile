@@ -2384,6 +2384,25 @@ run-textglue: build/test_textglue
 	timeout 60 ./build/test_textglue
 run-textrx: build/test_textrx
 	timeout 300 ./build/test_textrx
+# fdvair: FreeDV 1600 and 700D between this radio's I and Q and codec2's own FreeDV behind an SSB radio, both sidebands, both
+# ways (fdv-mend); test_digsend's stubs and cuts, voicelim's codec, codec2's library with its names hidden; its own lines
+FDA_AD = $(DSND_D)/audio/audio_driver.c
+FDA_T  = $(if $(wildcard $(FDA_AD)),build/test_fdvair)
+test: run-fdvair
+.PHONY: run-fdvair
+run-fdvair: $(FDA_T)
+	$(if $(FDA_T),timeout 300 ./build/test_fdvair,@echo "fdvair: skipped, no $(FDA_AD)")
+build/test_fdvair: test/test_fdvair.c test/fdvair_rx.c test/fdvair_c2.c test/fdvair.h test/glue_cut.awk build/test_voicelim $(FDA_AD) $(DSND_D)/audio/freq_shift.c $(DSND_D)/audio/filters/iq_rx_filter.c $(C2_LIB) $(AFX) $(AMLN) | build
+	awk -f test/glue_cut.awk -v re='^static bool AudioDriver_RxProcessorFreeDV' $(FDA_AD) > build/fdvair_fn.c
+	awk '/else if \(RadioManagement_LSBActive\(dmod_mode\)\)/{p=1} /at this point we have our demodulated audio/{exit} p{print}' $(FDA_AD) > build/fdvair_ssb.c
+	grep -E '^const float [iq]_rx_FREEDV_700D_coeffs' $(DSND_D)/audio/filters/iq_rx_filter.c | sed 's/^/static /' > build/fdvair_taps.c
+	grep -v '^#include' $(DSND_D)/audio/freq_shift.c | sed 's/^void FreqShift(/static &/' > build/fdvair_shift.c
+	test "$$(cat build/fdvair_fn.c | wc -l)" -gt 50 -a "$$(wc -l < build/fdvair_taps.c)" -eq 2 && grep -q arm_sub_f32 build/fdvair_ssb.c && grep -q arm_add_f32 build/fdvair_ssb.c && grep -q '^static void FreqShift' build/fdvair_shift.c
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -O3 -DFDVAIR_FN='"$(abspath build/fdvair_fn.c)"' -DFDVAIR_SSB='"$(abspath build/fdvair_ssb.c)"' -DFDVAIR_TAPS='"$(abspath build/fdvair_taps.c)"' -DFDVAIR_SHIFT='"$(abspath build/fdvair_shift.c)"' -c test/fdvair_rx.c -o build/fdvair_rx.o
+	$(CC) $(CFLAGS) -Itest -isystem $(C2_DIR)/src -c test/fdvair_c2.c -o build/fdvair_c2_.o
+	$(CC) -r -nostdlib build/fdvair_c2_.o $(C2_LIB) -o build/fdvair_c2.o && objcopy --keep-global-symbol=c2_send --keep-global-symbol=c2_read build/fdvair_c2.o
+	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DUSE_FREEDV -DDSND_AFX='"$(abspath build/vlim_afx.c)"' -DDSND_FDV='"$(abspath build/vlim_fdv.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') -Iamlin -Iwattstab test/test_fdvair.c $(filter %.c %.o,$(DSND_LIB)) $(AFX) $(AMLN) build/vlim_fdv.o build/fdvair_rx.o build/fdvair_c2.o -o $@ -lm
+
 check-textrx:
 	$(CC) $(CFLAGS) -fsyntax-only $(TEXTRX)
 # arm-sin: the DSP library's fast sine and cosine, from the H7 image's own sources, against the computer's; and FreeDV 1600
