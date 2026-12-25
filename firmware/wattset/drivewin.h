@@ -45,7 +45,10 @@ const dwin_row_t *dwin_row(uint8_t model, uint8_t variant, uint8_t range, uint32
  * edge by the most, so that no carrier's edge is inside. test_digsend reads each of these from the radio's own audio path. */
 typedef struct { float lo, hi; } dwin_level_t;
 #define DWIN_L_TUNE ((dwin_level_t){ 1.037f, 1.053f })  /* TUNE: 1.038 with the TX compressor OFF, 1.052 at 12 */
-#define DWIN_L_RTTY ((dwin_level_t){ 1.109f, 1.110f })  /* RTTY's own generator, whatever the compressor */
+#define DWIN_L_TUNE_CW ((dwin_level_t){ 1.0f, 1.0f })       /* TUNE in CW */
+#define DWIN_L_TUNE_FM ((dwin_level_t){ 0.875f, 0.875f })   /* and in FM, FM's own carrier */
+#define DWIN_L_RTTY ((dwin_level_t){ 1.109f, 1.110f })  /* RTTY's own generator, whatever the compressor, and in TUNE */
+#define DWIN_GAIN_BEACON 2.5f                           /* a WSPR beacon's gain, whatever the compressor: its default's (tx_processor.c) */
 #define DWIN_L_PATH 1.037f                              /* the most the SSB path gives: its ALC holds the tones there */
 /* The radio's own tones in USB and LSB, from from_hz to to_hz of audio. gain: the compressor's before the ALC, 1 when it is
  * OFF or our own is on, where the tones reach about half of CW's level. swings: Olivia's and SSTV's, whose level moves */
@@ -60,9 +63,11 @@ float dwin_factor(const dwin_row_t *r, uint8_t bias_pct, uint16_t supply_10mv, d
 float dwin_drive(const dwin_row_t *r, uint8_t bias_pct, uint16_t supply_10mv, float drive);    /* the same, a drive as CW's */
 
 /* One key-up: the supply read in it, and the lift, the one time its power comes up again from the edge once the supply clears
- * the window. The lift is DWIN_LIFT in drive a supply read (80 ms): at most 1 dB of power, 17 m's whole window in 1.4 s, so
- * the SWR trip and the watt protection read every step of it (at a high SWR the trip takes 0.16 s). After it the guard goes
- * on: a read that no longer clears the window brings the edge back at once, to the unkey. Main loop only. */
+ * the window. The lift is DWIN_LIFT in drive a supply read (80 ms): at most 1 dB of power, 17 m's whole window in 1.4 s. The
+ * watt protection reads every step of it. The SWR trip does not: its time starts at 0.25 W on the stock's scale, which is
+ * about 1.6 W shown at a trim of 100 (1.1 to 2.7 W at trims 140 to 60), and under that only its count of 25 results in a
+ * row works, as in any key-up at that power. From there up a high SWR trips it in about 0.16 s, two steps. After the lift the
+ * guard goes on: a read that no longer clears the window brings the edge back at once, to the unkey. Main loop only. */
 #define DWIN_LIFT      1.02f
 typedef struct {
     uint16_t v[DWIN_READS];

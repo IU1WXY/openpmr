@@ -562,7 +562,9 @@ static void due_note(uint32_t now, int64_t utc, bool can)
     if (s < 1 || s > DUE_S) { said = false; return; }
     if (said || now - page_ms < 1000u) return;
     said = true;
-    Pmr171UiKeys_Note("WSPR beacon in 10 s: Send off stops it");
+    char t[48];                                     /* the seconds left: an app can start one just before its slot */
+    snprintf(t, sizeof t, "WSPR beacon in %d s: Send off stops it", (int)s);
+    Pmr171UiKeys_Note(t);
 }
 
 void Pmr171WsprTx_Tick(uint32_t now, int64_t off)

@@ -385,15 +385,17 @@ static int win_steady(void)
 static dwin_level_t win_level(void)
 {
     uint16_t a = 1400u, b = 1600u;      /* a WSPR beacon's, before it is keyed too */
-    if (RadioManagement_Tuning())
-        return DWIN_L_TUNE;
-    if (snd.own || ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB)
+    if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY)
+        return DWIN_L_RTTY;             /* TUNE's too: its own generator goes on */
+    if (RadioManagement_Tuning())       /* window-guard-3: by the mode it goes out in */
+        return ts.dmod_mode == DEMOD_CW ? DWIN_L_TUNE_CW : ts.dmod_mode == DEMOD_FM ? DWIN_L_TUNE_FM : DWIN_L_TUNE;
+    if (snd.own)                        /* a beacon: the same whatever the compressor is */
+        return dwin_tones(0, a, b, DWIN_GAIN_BEACON);
+    if (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB)
     {
-        const int swings = !snd.own && Pmr171PttStop_SteadyTones(&a, &b) == 2;
+        const int swings = Pmr171PttStop_SteadyTones(&a, &b) == 2;
         return dwin_tones(swings, a, b, (float)ts.alc_tx_postfilt_gain_var / 2.0f + 0.5f);   /* as TxProcessor_VoiceCompressor */
     }
-    if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY)
-        return DWIN_L_RTTY;
     const float k = wattstab_level(tx_kind());
     return (dwin_level_t){ k, k };
 }

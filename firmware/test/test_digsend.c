@@ -270,9 +270,17 @@ static volatile uint8_t ov_audio, ov_done;
 static uint8_t ov_oi, ov_on_n;
 static float ov_o[32];
 static volatile uint32_t pmr171_olivia_fill_cyc;
-/* a WSPR beacon (pmr171_wspr_glue.c): none here, test_send_glue --wspr has it */
-uint8_t Pmr171WsprTx_Audio(void) { return 0; }
-uint32_t Pmr171WsprTx_Fill(float *out, uint32_t n) { (void)out; return n; }
+/* a WSPR beacon (pmr171_wspr_glue.c, itself in test_send_glue --wspr): its synth's samples, +-1, wv_hz up by a tone's 1.46 Hz
+ * every 0.1 s and round again. wv_audio 0: none */
+static uint8_t wv_audio;
+static double wv_hz = 1500, wv_ph;
+static uint32_t wv_n;
+uint8_t Pmr171WsprTx_Audio(void) { return wv_audio; }
+uint32_t Pmr171WsprTx_Fill(float *out, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++, wv_n++) out[i] = (float)sin(wv_ph += 2 * M_PI * (wv_hz + 1.46484375 * (wv_n / 4800u % 4u)) / 48000);
+    return n;
+}
 uint8_t Pmr171Olivia_TxAudio(void);
 uint32_t Pmr171Olivia_TxFill(float *out, uint32_t n);
 #define T ov_t
@@ -576,6 +584,80 @@ static void guard_levels(void)
     ov_audio = js_audio = tx_audio = t_state = 0;
 }
 
+/* window-guard-3: a WSPR beacon goes out alike, sample for sample, whatever the TX compressor is: OFF, 0 to 12, the custom one,
+ * or our own; as with the default, 2, which its watts and its message are worked out with. The user's setting stays */
+static float bI[6 * 48000], bQ[6 * 48000];
+static void beacon(void)
+{
+    static const double hz[] = { 1410, 1500, 1590 };
+    ts.tx_audio_source = TX_AUDIO_DIG;
+    len = (int)(sizeof bI / sizeof *bI) - TAIL;
+    for (int m = 0; m < 2; m++) for (int h = m; h < 3 - m; h++) for (int c = -2; c <= TX_AUDIO_COMPRESSION_MAX + 3; c++) {
+        /* -2: the default, to compare with; then -1 to 13; then our own at 1, 5 and 10 */
+        const int16_t comp = (int16_t)(c == -2 ? TX_AUDIO_COMPRESSION_DEFAULT : c > TX_AUDIO_COMPRESSION_MAX ? 12 : c);
+        const uint8_t ours = c <= TX_AUDIO_COMPRESSION_MAX ? 0 : c == TX_AUDIO_COMPRESSION_MAX + 1 ? 1 : c == TX_AUDIO_COMPRESSION_MAX + 2 ? 5 : 10;
+        ts.dmod_mode = m ? DEMOD_LSB : DEMOD_USB;
+        ov_audio = js_audio = tx_audio = t_state = 0;
+        wv_audio = 1;                                   /* silence, as in the first blocks of a beacon's key-up */
+        wv_hz = hz[h]; wv_ph = 0; wv_n = 0;
+        key_up(comp, ours);
+        const int l0 = len;
+        len = 48000 - TAIL; run(0, 0); len = l0;        /* the last TX's samples out of the delay line */
+        CHECK(top_of(0, 48000) < 0.01 || c == -2, "a beacon's silence: %.3f", top_of(0, 48000));
+        wv_audio = 2;
+        const uint32_t g = ts.alc_tx_postfilt_gain_var, d = ts.alc_decay_var;
+        run(0, 0);
+        double off = 0, lo = 9, hi = 0;
+        for (int i = 0; i < len; i++) {
+            const double e = hypot(I[0][i], Q[0][i]);
+            if (c == -2) { bI[i] = I[0][i]; bQ[i] = Q[0][i]; }
+            off = fmax(off, hypot(I[0][i] - bI[i], Q[0][i] - bQ[i]));
+            if (i >= 4 * 48000) {   /* the ALC up from the least the last TX can leave */ lo = fmin(lo, e); hi = fmax(hi, e); }
+        }
+        const dwin_level_t l = dwin_tones(0, 1400, 1600, DWIN_GAIN_BEACON);     /* as pmr171_eepromcal_glue.c's win_level */
+        if (verbose && h == 1) printf("beacon, %s, compressor %d, ours %u: %.3f to %.3f of CW's\n", m ? "LSB" : "USB", comp, ours, lo, hi);
+        CHECK(off < 1e-6, "a beacon, compressor %d, ours %u, at %.0f Hz: %.4f off the default's", comp, ours, hz[h], off);
+        /* wattstab's SSB level, 1.037: 2 %% of drive is 0.2 dB of power */
+        CHECK(lo > 1.037 * 0.98 && hi < 1.037 * 1.004, "a beacon, compressor %d, ours %u: %.3f to %.3f of CW's", comp, ours, lo, hi);
+        CHECK(lo >= l.lo && hi <= l.hi * 1.004, "a beacon's level, %.3f to %.3f, the guard's %.3f to %.3f", lo, hi, l.lo, l.hi);
+        CHECK(ts.tx_comp_level == comp && pmr171_tx_comp == ours && ts.alc_tx_postfilt_gain_var == g && ts.alc_decay_var == d, "the user's compressor, %d, was changed", comp);
+        CHECK((float)alc_params[TX_AUDIO_COMPRESSION_DEFAULT].tx_postfilt_gain / 2.0f + 0.5f == DWIN_GAIN_BEACON, "the default's gain");
+    }
+    wv_audio = 0;
+    pmr171_tx_comp = 0;
+    ts.dmod_mode = DEMOD_USB;
+}
+
+/* window-guard-3: TUNE's level in each mode it goes out in, against the figure the guard has for it (win_level) */
+static void tunes(void)
+{
+    static const struct { const char *what; uint8_t mode, digital; bool wide; dwin_level_t l; } t[] = {
+        { "USB", DEMOD_USB, 0, false, DWIN_L_TUNE }, { "LSB", DEMOD_LSB, 0, false, DWIN_L_TUNE },
+        { "CW", DEMOD_CW, 0, false, DWIN_L_TUNE_CW },
+        { "FM", DEMOD_FM, 0, false, DWIN_L_TUNE_FM }, { "wide FM", DEMOD_FM, 0, true, DWIN_L_TUNE_FM },
+        { "RTTY", DEMOD_DIGI, DigitalMode_RTTY, false, DWIN_L_RTTY },
+        { "AM", DEMOD_AM, 0, false, DWIN_L_TUNE }, { "PSK", DEMOD_DIGI, DigitalMode_BPSK, false, { 0, 0 } },   /* PSK: no guard */
+    };
+    len = 24000;
+    for (unsigned k = 0; k < sizeof t / sizeof *t; k++)
+        for (int16_t comp = -1; comp <= 12; comp++) {
+            ts.dmod_mode = t[k].mode; ts.digital_mode = t[k].digital; ts.dvmode = t[k].mode == DEMOD_DIGI;
+            fm_wide = t[k].wide;
+            ts.tune = true;
+            key_up(comp, 0);
+            run(0, 0);
+            double lo = 9;
+            for (int i = 9600; i < len; i++) lo = fmin(lo, hypot(I[0][i], Q[0][i]));
+            const double hi = top_of(9600, len);
+            if (verbose && (comp < 1 || comp == 2 || comp == 12)) printf("TUNE in %-8s compressor %-3d %.3f to %.3f\n", t[k].what, comp, lo, hi);
+            if (t[k].l.hi > 0 && t[k].mode != DEMOD_AM) level_is(t[k].l, lo, hi, t[k].what, 0, comp);
+        }
+    ts.tune = ts.dvmode = false;
+    ts.digital_mode = DigitalMode_None;
+    ts.dmod_mode = DEMOD_USB;
+    fm_wide = false;
+}
+
 /* what the radio makes itself past the samples' format: TUNE, RTTY's and PSK's generators at their int16 full scale */
 static void others(void)
 {
@@ -789,6 +871,8 @@ int main(int argc, char **argv)
     ends();
     sources();
     others();
+    tunes();
+    beacon();
     guard_levels();
     usb_iq();
     tx_voice_ceiling = TX_PEAK_MAX;    /* the last cut alone (test_voicelim: the limiter before it) */

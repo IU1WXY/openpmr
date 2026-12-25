@@ -333,7 +333,8 @@ int Pmr171Ft8_TxMsg(struct oproto_msg *m)
     return true;
 }
 
-/* the audio interrupt, TX from USB audio: while a send is keyed it replaces the samples (true) */
+/* the audio interrupt, TX from USB audio: while a send is keyed it replaces the samples (true; 2 for a WSPR beacon, whose
+ * gain tx_processor.c keeps, whatever the TX compressor) */
 int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
 {
     const uint8_t js = Pmr171Js8_TxAudio();         /* a JS8 send (pmr171_js8_glue.c): 1 silence, 2 its samples */
@@ -360,7 +361,7 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
         }
     }
     for (; i < n; i++) a[i].l = a[i].r = 0;
-    return true;
+    return wv && !sv && !ov ? 2 : true;
 }
 
 int Pmr171Keyer_Holding(void);   /* pmr171_keyer_glue.c */

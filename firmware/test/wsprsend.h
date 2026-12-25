@@ -29,7 +29,16 @@ static int ws_key_port = -1, ws_notes;
 static char ws_note[64];
 int Pmr171UiKeys_KeyLink(void) { return ws_key_port >= 0; }
 int Pmr171Oproto_KeyPort(void) { return ws_key_port; }
-void Pmr171UiKeys_Note(const char *s) { ws_notes++; snprintf(ws_note, sizeof ws_note, "%s", s); }
+static int ws_due = -1;                /* the seconds the last "WSPR beacon in N s" named */
+void Pmr171UiKeys_Note(const char *s)
+{
+    struct pmr171_wsprtx_view v;
+    ws_notes++;
+    snprintf(ws_note, sizeof ws_note, "%s", s);
+    if (sscanf(s, "WSPR beacon in %d s", &ws_due) != 1) return;
+    Pmr171WsprTx_View(&v);
+    CHECK(ws_due > 0 && ws_due <= 10 && ws_due == v.until_s, "said in %d s, it is %d s to go", ws_due, (int)v.until_s);
+}
 static uint32_t limit_ms, limits, limit_at;
 static bool limit_no;                  /* the TX protection refuses the ask */
 int Pmr171TxProtect_SendLimit(uint32_t ms)
@@ -62,7 +71,8 @@ static void ws_pass(uint32_t ms)
         Pmr171Ft8_Tick();
         AudioSample_t a[480];
         for (int i = 0; i < 480; i++) a[i].l = a[i].r = 7;
-        Pmr171Ft8_TxAudio(a, 480);
+        const int kind = Pmr171Ft8_TxAudio(a, 480);
+        CHECK(kind == (Pmr171WsprTx_Audio() ? 2 : 0), "a beacon's samples are told apart, for its gain: %d", kind);
         const uint32_t into = ws_into();
         if (ts.txrx_mode == TRX_MODE_TX && into < 114000u) for (int i = 0; i < 120; i++) {
             ws_pc |= a[4 * i].l == 7;
@@ -340,6 +350,16 @@ static void ws_app(void)
         CHECK(Pmr171WsprTx_Sending(), "%d: still on", k);
         Pmr171WsprTx_Every(0); ws_pass(20);        /* Send off, on the page: as the words say */
         CHECK(!Pmr171WsprTx_Sending() && ts.txrx_mode == TRX_MODE_RX, "%d: Send off stops it", k);
+    }
+    for (int k = 0; k < 2; k++) {                          /* review-12c-final F2: started just before its slot: the seconds that are left */
+        ws_ready(); in_ctl[1] = true; ws_page = false; ws_due = -1;
+        ws_pass(60000);                                    /* one with a minute to go and stopped: the note is owed again */
+        CHECK(ws_ctl(1, 2, 0, 2, 10, 0) == 0, "on"); ws_pass(200); Pmr171WsprTx_Every(0);
+        ws_pass(k ? 53800u : 57800u);                      /* 8.5 s to its minute, or 4.5 s */
+        CHECK(ws_ctl(1, 2, 0, 2, 10, 0) == 0, "on");       /* one, in the next slot */
+        ws_pass(2000);
+        CHECK(k ? ws_due > 5 && ws_due < 10 : ws_due > 0 && ws_due < 6, "%d: said in %d s", k, ws_due);
+        ws_page = true; Pmr171WsprTx_Every(0); ws_pass(20);
     }
     ws_page = true;
 }

@@ -39,7 +39,7 @@
 #include "tx_processor.h"
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
 #include "../pmr171/pmr171_aprs_glue.h"   // APRS_TX_LEVEL
-int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);   // pmr171_ft8_glue.c
+int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);   // pmr171_ft8_glue.c: 0 none, 1 a send of ours, 2 a WSPR beacon
 int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);      // pmr171_aprs_glue.c; an int, not bool: one type on both sides (pmr171_vox_glue.h)
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);     // pmr171_keyer_glue.c
 #endif
@@ -244,6 +244,13 @@ static void TxProcessor_FillSideToneAudioBuffer(audio_block_t const src, AudioSa
 }
 #endif
 
+// window-guard-3: a WSPR beacon's watts, and the power its message gives, are worked out with the TX compressor at its
+// default, 2. With it OFF, or our own on, the same drive gave 0.1 to 0.33 W of 5. So a beacon always gets the default's gain
+// and ALC decay (alc_params[2] in audio_management.c); the user's setting is neither read nor changed. test_digsend compares them
+#define TX_BEACON_GAIN      2.5f            // DWIN_GAIN_BEACON in firmware/wattset/drivewin.h
+#define TX_BEACON_ALC_DECAY 3.1622777e-5f   // 10^-4.5, as AudioManagement_CalcALCDecay has it for a decay of 10
+static bool tx_beacon;                      // this block is a beacon's; set and read in the audio interrupt only
+
 /**
  * @brief audio speech compressor (look-ahead type) by KA7OEI
  * @param buffer input (and output) buffer for audio samples
@@ -254,6 +261,7 @@ static void TxProcessor_FillSideToneAudioBuffer(audio_block_t const src, AudioSa
 static void TxProcessor_VoiceCompressor(audio_block_t a_block, int16_t blockSize, float gain_scaling)
 {
     static uint32_t alc_delay_inbuf = 0, alc_delay_outbuf;
+    const float32_t alc_decay = tx_beacon ? TX_BEACON_ALC_DECAY : ads.alc_decay;
 
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)   // pmr171_afx.c is in the CAT list
     if (Pmr171Afx_UhsdrCompLevel(ts.tx_comp_level) > -1)   // 0 while our compressor is on and for OFF: the ALC always runs
@@ -265,7 +273,7 @@ static void TxProcessor_VoiceCompressor(audio_block_t a_block, int16_t blockSize
         {
             // perform post-filter gain operation
             // this is part of the compression
-            float32_t gain_calc = ((float32_t)ts.alc_tx_postfilt_gain_var)/2.0 +0.5 ;
+            float32_t gain_calc = tx_beacon ? TX_BEACON_GAIN : ((float32_t)ts.alc_tx_postfilt_gain_var)/2.0 +0.5 ;
 
             // get post-filter gain setting
             // offset it so that 2 = unity
@@ -289,7 +297,7 @@ static void TxProcessor_VoiceCompressor(audio_block_t a_block, int16_t blockSize
                 {
                     // alc_var is a negative value, so the resulting expression is negative
                     // but we want to increase the alc_val -> we subtract it
-                    ads.alc_val -= ads.alc_val * ads.alc_decay * alc_var;   // (ALC DECAY) Yes - Increase gain slowly
+                    ads.alc_val -= ads.alc_val * alc_decay * alc_var;   // (ALC DECAY) Yes - Increase gain slowly
                 }
                 else
                 {
@@ -1323,7 +1331,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     float32_t peak_max = TX_PEAK_MAX;
     bool limited = false;       // a mode for the limiter
     bool fm_limited = false;    // FM's voice, which has its own (TxProcessor_FmLimiter)
-    bool own_send = false;      // our own FT8, JS8, SSTV or Olivia
+    int own_send = 0;           // our own FT8, JS8, SSTV or Olivia; 2 a WSPR beacon
 
     bool signal_active = false; // unless this is set to true, zero output will be generated
 
@@ -1345,6 +1353,8 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
         own_send = Pmr171Ft8_TxAudio(srcUSB, blockSize);   // an FT8 or FT4 send replaces the USB audio
 #endif
     }
+
+    tx_beacon = own_send == 2;
 
     if (external_mute)
     {

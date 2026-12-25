@@ -1490,12 +1490,12 @@ static void window_keyed(void)
                 ts.alc_tx_postfilt_gain_var = comp ? 1 : 4;
                 const uint16_t page = Pmr171EepromCal_SendGives(dial, rows[r]);
                 CHECK(Pmr171EepromCal_SendStart(dial, rows[r]) == page);
-                const float f = rm_key(9), l = comp ? 0.566f : 1.037f;
+                const float f = rm_key(9);
                 CHECK(Pmr171EepromCal_SendGives(dial, rows[r]) == page);
-                CHECK(f * l <= 0.0793f || f * (comp ? 0.50f : 1.037f) >= (i ? 0.0989f : 0.1088f));
+                CHECK(f * 1.037f <= 0.0793f || f * 1.0f >= (i ? 0.0989f : 0.1088f));    /* the compressor OFF too */
                 CHECK(same_f(rm_read(1400, 30), f) && same_f(rm_call(9), f) && same_f(rm_read(1400, 30), f));
                 CHECK(Pmr171EepromCal_SendGives(dial, rows[r]) == page);
-                if (!comp) CHECK(page == (r == 0u ? 2u : r == 4u ? 50u : i ? 3u : 4u));
+                CHECK(page == (r == 0u ? 2u : r == 4u ? 50u : i ? 3u : 4u));
                 char s[24];
                 const char *t = Pmr171EepromCal_PwrText(s, sizeof s);
                 if (!comp && r == 2u) printf("beacon at 1 W on %u: gives %u, factor %.4f, the screen %s\n", (unsigned)(dial / 1000000u), page, (double)f, t ? t : "(step)");
@@ -1503,10 +1503,32 @@ static void window_keyed(void)
                 Pmr171EepromCal_SendEnd();
             }
     ts.alc_tx_postfilt_gain_var = 4;
+    /* the manual's figures: a beacon at 12.0 and 13.8 V in receive, and plain TUNE in USB by step, at the bench radio's own drives */
+    const float v0 = volts;
+    for (unsigned i = 0; i < 2u; i++)
+        for (unsigned v = 0; v < 2u; v++) {
+            dial = two[i];
+            volts = v ? 13.8f : 12.0f;
+            printf("%u m, %.1f V, beacon rows give, 0.1 W:", i ? 12u : 17u, (double)volts);
+            for (unsigned r = 0; r < 5u; r++) printf(" %u", Pmr171EepromCal_SendGives(dial, rows[r]));
+            printf("; TUNE at steps 7 to 14, W:");
+            tuning = true;
+            for (uint8_t st = 7; st <= 14u; st++) {
+                float f25 = 0;
+                uint8_t other;
+                const wattstab_key_t key = { EEPROMCAL_MODEL_PMR171, 2, 1, Pmr171EepromCal_TxBandIndex(dial, &other) };
+                (void)Pmr171EepromCal_HfFactor(dial, 25, &f25);
+                printf(" %.2f", (double)wattstab_watts(key, PWRTAB_K_CW, volts, 25.0f * key_f(dial, st) * 1.040f / f25));
+            }
+            printf("\n");
+            tuning = false;
+        }
+    volts = v0;
     /* a cap still over the edge cuts nothing off a beacon, one under it does */
     CHECK(!Pmr171EepromCal_SendCut(HZ_17, 10, 9) && Pmr171EepromCal_SendCut(HZ_17, 10, 3));
     ts.dmod_mode = DEMOD_CW;
 }
+static void move_factor(void);
 static void window_guard(void)
 {
     static const uint32_t all[] = { 1850000u, 3700000u, 5360000u, 7100000u, 10120000u, 14200000u, 17900000u, HZ_17, 18200000u,
@@ -1599,6 +1621,27 @@ static void window_guard(void)
     ts.dmod_mode = DEMOD_CW; tuning = true;
     ts.tune_power_level = PMR171_POWER_STEPS - 10u; CHECK(same_f(key_f(HZ_17, 10), plain(HZ_17, 10)));
     ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT; CHECK(key_f(HZ_17, 10) < plain(HZ_17, 10));
+
+    /* window-guard-3: TUNE by the level of the mode it goes out in (test_digsend reads them): never inside a window on the air,
+     * and what is outside is left alone */
+    static const struct { uint8_t mode, digital; float lo, hi; } tn[] = {
+        { DEMOD_USB, DigitalMode_None, 1.037f, 1.053f }, { DEMOD_LSB, DigitalMode_None, 1.037f, 1.053f }, { DEMOD_CW, DigitalMode_None, 1.0f, 1.0f },
+        { DEMOD_FM, DigitalMode_None, 0.875f, 0.875f }, { DEMOD_DIGI, DigitalMode_RTTY, 1.109f, 1.110f } };
+    for (unsigned k = 0; k < sizeof tn / sizeof tn[0]; k++)
+        for (unsigned i = 0; i < 2u; i++)
+            for (unsigned w = 0; w < 46u; w++) {        /* steps 1 to 25, then watts, 0.5 to 10 W by 0.5 */
+                const uint32_t hz = i ? HZ_12 : HZ_17;
+                const float from = 0.0792f, to = i ? 0.0990f : 0.1089f;
+                const uint8_t st = w < 25u ? (uint8_t)(w + 1u) : 9u;
+                pmr171_pwr_w = w < 25u ? 0u : (uint16_t)(5u * (w - 25u));
+                pmr171_pwr_built = pmr171_pwr_w != 0u;
+                ts.dmod_mode = tn[k].mode; ts.digital_mode = tn[k].digital;
+                const float f = plain(hz, st), g = key_f(hz, st);
+                const bool in = f * tn[k].hi > from + 0.00005f && f * tn[k].lo < to - 0.00005f;
+                CHECK(f > 0.0f && (in ? g < f && g * tn[k].hi > 0.0791f && g * tn[k].hi < 0.0793f : same_f(f, g)));
+            }
+    pmr171_pwr_w = 0; pmr171_pwr_built = 0;
+    ts.dmod_mode = DEMOD_CW; ts.digital_mode = DigitalMode_None;
     tuning = false;
 
     /* keyed: the supply. Four reads over 13.6 V bring back what was taken, by the lift; one at 13.6 V takes it again to the unkey */
@@ -1636,6 +1679,7 @@ static void window_guard(void)
     bias_pct = 0;
 
     window_keyed();
+    move_factor();
     /* watts: 1 W on either band gives the edge's, 0.4 or 0.3 W, and says "0.4W (1)"; 5 W, SSB and range 0 are as before */
     static const uint32_t two[] = { HZ_17, HZ_12 };
     uint16_t dw, asked;
@@ -1663,6 +1707,35 @@ static void window_guard(void)
     }
     pmr171_pwr_w = 0; pmr171_pwr_built = 0;
 }
+/* window-guard-3: the dial moved while keyed (Pmr171EepromCal_MoveFactor): the factor in use, or what a key-up there would get
+ * when that is less; never up, a cap held, a window's edge where the kept factor is inside, and 0 where the drive isn't known */
+static void move_factor(void)
+{
+    static const uint32_t hz[] = { 3700000u, 7100000u, 14200000u, HZ_17, 21200000u, HZ_12, 28500000u };
+    const uint8_t range = pmr171_txcal.range, mode = ts.dmod_mode, rx = ts.txrx_mode;
+    const float was = ts.tx_power_factor;
+    ts.dmod_mode = DEMOD_CW;
+    unsigned kept = 0, lower = 0, edge = 0;
+    for (unsigned rg = 0; rg < 2u; rg++) for (unsigned from = 0; from < 7u; from++) for (unsigned to = 0; to < 7u; to++) for (uint8_t st = 1; st <= 25u; st++) {
+        pmr171_txcal.range = (uint8_t)rg;
+        const float k = key_f(hz[from], st), there = plain(hz[to], st), capped = st > 3u ? plain(hz[to], 3) : there;
+        ts.txrx_mode = TRX_MODE_TX;
+        ts.tx_power_factor = k;
+        const float f = Pmr171EepromCal_MoveFactor(hz[to], st, 0, k), least = there < k ? there : k;
+        const bool in = rg == 1u && ((hz[to] == HZ_17 && least > 0.07925f && least < 0.10885f) || (hz[to] == HZ_12 && least > 0.07925f && least < 0.09895f));
+        CHECK(k > 0.0f && there > 0.0f && f <= k && (in ? f > 0.0791f && f < 0.0793f : same_f(f, least)));
+        kept += same_f(f, k); lower += f < k; edge += in;
+        const float c = Pmr171EepromCal_MoveFactor(hz[to], st, 3, k);
+        CHECK(c <= f && c <= capped + 1e-6f);
+        ts.txrx_mode = TRX_MODE_RX;
+    }
+    printf("keyed moves: %u keep the factor, %u lower it, %u of them to a window's edge\n", kept, lower, edge);
+    CHECK(kept > 500u && lower > 100u && edge > 10u);
+    /* no calibration read: no drive, not the one in use */
+    pmr171_txcal.ok = 0; CHECK(same_f(Pmr171EepromCal_MoveFactor(HZ_17, 9, 0, 0.09f), 0.0f)); pmr171_txcal.ok = 1;
+    pmr171_txcal.range = range; ts.dmod_mode = mode; ts.txrx_mode = rx; ts.tx_power_factor = was;
+}
+
 /* wspr-send-2: a beacon's own power: its row's watts whatever power is set, watts or a step, and the power set after it */
 static float beacon_f(void) { (void)RadioManagement_SetPowerLevel(&band_any, ts.power_level); return ts.tx_power_factor; }
 static void beacon_power(void)
@@ -1703,6 +1776,43 @@ static void beacon_power(void)
         }
     }
     CHECK(full >= 400u);
+    /* window-guard-3: every row on both ranges and at three supplies, with the TX compressor OFF, 0 to 12, custom or our own on (the
+     * gains those leave in alc_tx_postfilt_gain_var): one drive, one figure on the page, and the watts at the level the beacon
+     * has on the air (test_digsend: 0.98 of 1.037 or more with each of those) are the row's, or the band's most, or the edge's */
+    static const uint8_t gains[] = { 4, 1, 2, 6, 7, 8, 10, 12, 15, 17, 20, 25 };
+    static const float supply[] = { 12.0f, 13.2f, 13.8f };
+    const float v0 = volts;
+    unsigned at_row = 0, all_rows = 0;
+    CHECK(same_f(wattstab_level(PWRTAB_K_SSB), DWIN_L_PATH));
+    for (unsigned rg = 0; rg < 2u; rg++) for (unsigned b = 0; b < 9u; b++) for (unsigned v = 0; v < 3u; v++) for (unsigned r = 0; r < 5u; r++) {
+        float f2 = 0, f25 = 0;
+        uint16_t g2 = 0;
+        pmr171_txcal.range = (uint8_t)rg;
+        dial = hz[b];
+        volts = supply[v];
+        for (unsigned c = 0; c < sizeof gains; c++) {
+            ts.alc_tx_postfilt_gain_var = gains[c];
+            const uint16_t g = Pmr171EepromCal_SendStart(dial, rows[r]);
+            const float f = beacon_f();
+            const dwin_level_t l = win_level();
+            if (!c) { f2 = f; g2 = g; }
+            CHECK(g != 0u && g == g2 && same_f(f, f2) && l.lo >= 0.99f && same_f(l.hi, DWIN_L_PATH));
+            Pmr171EepromCal_SendEnd();
+        }
+        uint8_t other;
+        const wattstab_key_t key = { EEPROMCAL_MODEL_PMR171, 2, (uint8_t)rg, Pmr171EepromCal_TxBandIndex(dial, &other) };
+        CHECK(Pmr171EepromCal_HfFactor(dial, 25, &f25) == 1);
+        const float hi = wattstab_watts(key, PWRTAB_K_CW, volts, 25.0f * f2 * 1.037f / f25), lo = wattstab_watts(key, PWRTAB_K_CW, volts, 25.0f * f2 * 1.037f * 0.98f / f25);
+        const float say = (float)g2 / 10.0f;            /* the message's figure is this one's nearest dBm */
+        if (g2 != 2u) CHECK(hi < say * 1.16f + 0.01f && lo > say * 0.80f - 0.01f);
+        else CHECK(hi < 0.26f);
+        if (r == 4u && v == 2u) printf("beacon, 5 W row, %.1f MHz, range %u, 13.8 V: gives %u, on the air %.2f to %.2f W with any compressor\n", (double)dial / 1e6, rg, g2, (double)lo, (double)hi);
+        at_row += g2 == rows[r];
+        all_rows++;
+    }
+    printf("beacon: %u of %u rows give their own figure\n", at_row, all_rows);
+    ts.alc_tx_postfilt_gain_var = 4;
+    volts = v0;
     pmr171_txcal.range = 0;
     dial = HZ_40;
     CHECK(Pmr171EepromCal_SendCut(HZ_40, 50, 10) && !Pmr171EepromCal_SendCut(HZ_40, 2, 10) && !Pmr171EepromCal_SendCut(HZ_40, 50, 0));
