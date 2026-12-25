@@ -111,6 +111,14 @@ const txp_span_t txp_mode_span[TXP_MODE_COUNT] = {
     { 5371500u, 5374500u, "60 m ch 4" }, \
     { 5403500u, 5406500u, "60 m ch 5" }
 
+/* 60 m, the band and the channels alike: 2.8 kHz at most in the US and Canada (the
+ * sources above), which AM with its two sidebands doesn't fit.  FM fits no 60 m row. */
+#define R(r)  (1u << (r))
+const txp_narrow_t txp_narrow[] = {
+    { 5330500u, 5406500u, R(TXP_REGION_CANADA) | R(TXP_REGION_US), R(TXP_MODE_AM) },
+};
+const size_t txp_narrow_count = N(txp_narrow);
+
 /* The ITU plans hold what the table gives a whole region.  Bands and edges the
  * Regulations give named countries only (6 m up to 54 MHz in Region 1, 70 cm
  * 420-450 MHz) are left out of them; a country's own plan has its own.
