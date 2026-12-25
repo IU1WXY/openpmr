@@ -20,7 +20,10 @@ One test's wording changed: `txstop.test.js` line 80 used 'wspr' as its example 
 A fault found in the first pictures and fixed: with `wspr.js` loaded after `demo.js`, Try the demo pressed before the page had finished loading failed with "require is not defined". It now loads first, and a test holds the order.
 
 ## Tests
-TESTS
+On b2174cb91 (only this report changed after it):
+- Web tests: 920 passed, 0 failed. The run before it was cut off by its own 110 s limit on the loaded computer (load 15 to 25), with three files unfinished and one failure in `stops.test.js` ("a stop goes out at once with three requests ahead of it: the sound's": the sound read off, not on). It passed in the full rerun; why it failed is not known.
+- Browser check (`tools/web-smoke.js`): 52 passed, 0 failed. New: the Receive panel at the three widths, the WSPR view.
+- App (`cargo test`): 121 passed, 0 failed. The two tests of the guest's rows are among them.
 
 ## Not tested
 A real radio, and the Tauri window (the confirm is the browser's own, as Settings uses).
