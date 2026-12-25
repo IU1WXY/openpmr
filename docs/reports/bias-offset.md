@@ -3,12 +3,12 @@
 A key-up on 10 or 17 m can send a signal at half its own frequency, in windows of drive (#411). On Aram's bench, raising the pre-PA bias toward the radio's own 80 m value left one weaker window of the three, by 17 to 23 dB. This adds the firmware's way to do that, with nothing switched on. No bias value of any radio is in the code, the tests or here. Branch `bias-offset`, from `batch-12b`. No radio was used.
 
 ## What is there
-- The rule (`txsw_drive_bias`, `firmware/txswitch`): on a table's bands the HF step channel (channel 2) keys at a percentage of the way from the band's own value to the unit's own 80 m value, both worked out from its calibration. Never below the band's own, never above 80 m's or the stock's cap for the band.
+- The rule (`txsw_drive_bias`, `firmware/txswitch`): on a table's bands the HF step channel (channel 2) keys at a percentage of the way from the band's own value to the unit's own 80 m value, both worked out from its calibration. Never below the band's own, never above 80 m's, twice the band's own, or the stock's cap for the band. Twice is the stock's own doubling, under 10.1 MHz: without it one wrong 80 m trim, still one the loader takes, carried a made-up unit's 10 m to 4.4 times its own value (the review's finding).
 - The table: PMR-171, board variant 2, power range 1, 17 m and 10 m, one line each, both at 0 percent. At 0 every band writes what it wrote before. No reading exists for another variant or for range 0, so they have no row.
-- It goes by the stock's band index, as the bias itself does, so a move inside the band keeps the key-up's value.
+- It goes by the stock's band index, as the bias itself does, so a move inside the band keeps the key-up's value. The two indexes reach past the ham bands: 18.07 to 21.0 and 28 to 50 MHz on the ALL list, 16.2 to 19.6 and 28 to 39.9 MHz on the ITU lists.
 - 80 m's value not higher, 80 m's part of the calibration missing, or the variant not known: the band's own. A calibration that refuses a key-up today still refuses it.
 - The bench image, `tools/build-uhsdr.sh firmware-pmr171-devbias`: Settings › Transmit has the row "10 and 17 m bias" (off, half, full). Off is the table alone. It is in RAM, off at every start, read at the key-up, and can't be changed while keyed. The version reads "dev-bias-" and the commit.
-- Every other build lacks the row. `check-pmr171-layout.sh` fails any other image that has it, and `release-files.sh`, `tester-zip.sh` and `publish-firmware.sh` refuse the bench file.
+- Every other build lacks the row. `check-pmr171-layout.sh` fails any other image that has it, and `release-files.sh`, `tester-zip.sh` and `publish-firmware.sh` refuse the bench file. The update tools, the app and the web page refuse it by its text on the branch `vubench-refusals` (`tools/test-images.txt`, the one list), not on this one. When the two meet, the list's check replaces this branch's line in each of the three scripts.
 - The row's key is 0x1000 + 64 (`codes.md`).
 
 ## Heat
@@ -29,6 +29,8 @@ Extra heat, taking the same extra current at every voltage (13.8 and 15 V are ar
 - The temperature limit still ends TX at its setting, 70 °C at most. Its earlier step-downs help less here: a lower step cuts the drive, not the standing current.
 - At step 25, 4.3 A and 0.5 A more is 4.8 A at 12.0 V.
 
+The review doubts that the 0.75 A is standing current: more bias on 80 m drew only 0.09 A more than 15 and 20 m with almost no output (#15). The first bench row, with no drive, settles it.
+
 Not known: how fast the PA warms in 60 or 110 s, how far its sensor is from the transistors, the current at 13.8 and 15 V, the split between the stages, and all of it on another radio. A thermocouple on the case over 60 s, with the supply current each second, settles the first two; the same at each voltage, the third.
 
 ## The step and watts tables
@@ -39,10 +41,11 @@ Not known: how fast the PA warms in 60 or 110 s, how far its sensor is from the 
 
 ## Tests, on the commit named in the hand-back
 - `test_biasoff`: 8 models, 6 variants, both ranges, 16 band indexes and 4 settings of the row over 60 made-up calibrations. Outside the table the same words as `txsw_drive_cal`; inside, channel 1 the same and channel 2 between the band's own and 80 m's. Run with the table as it is, and with 30 and 100 percent in it.
+- `test_biasoff` also has a made-up unit with every 80 m trim from 103 to 220 in turn, the others right: full stays at twice the band's own. The rule before this mend fails it, and so do two other broken caps.
 - `test_txrxswitch_dev`: the whole key-up and unkey through the glue, off, half and full, on variant 2, on another variant and on range 0. The unkey is the same, step for step, and a change while keyed moves nothing.
 - `test_biasrow`: the row, its words and its key. `test_keyup_ops`: the recorded key-ups still match.
 - 18 broken copies of the rule and the glue were each caught.
 - The rows check (`tools/settings-rows-check.py`) fails on store id 995, #318's, on `batch-12b` before this too.
 
 ## Before any band has more than 0
-A TX review by someone else, Aram's bench rows, the watts read again, and the owner's yes.
+The TX review is done (its one finding on the rule is the cap at twice). Still to come: Aram's bench rows, the watts read again, and the owner's yes.
