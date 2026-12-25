@@ -208,6 +208,7 @@ static uint8_t pmr171_step_now, pmr171_cap_now;
 #define RadioManagement_SwitchTxRx_Possible() false
 #define RadioManagement_Pmr171SignalHz(hz, m) (hz)
 #define Pmr171EepromCal_MoveFactor(hz, s, cap, k) ((void)(s), (void)(cap), (k))
+#define Pmr171AmLin_Power() ((void)0)      /* AM's map (test_ambench) */
 static bool retune(uint32_t dial_freq)
 {
     const uint8_t txrx_mode = ts.txrx_mode;
