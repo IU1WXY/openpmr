@@ -14,9 +14,14 @@
   const sectorOf = a => Math.floor((a - FLASH) / SECTOR);
 
 
-  // the unknown-board test image's text (firmware/rfpath/rfp_board.c; test row A9): installed by probe only, never sent
-  const UNKNOWN_MARK = 'PMR171 UNKNOWN BOARD TEST IMAGE';
-  const VUB_MARK = 'PMR171 VUHF BENCH TEST IMAGE';   // the branch vu-bench only: by probe on one bench
+  // tools/test-images.txt, copied (the page ships without it): the test images, by probe only, never sent, and what the
+  // refusal says
+  const TEST_IMAGES = [
+    ['PMR171 CRASH TEST IMAGE', 'the crash test image: it stops at start-up on purpose'],
+    ['PMR171 UNKNOWN BOARD TEST IMAGE', 'the unknown-board test image: receive only on every radio, never a release'],
+    ['PMR171 VUHF BENCH TEST IMAGE', 'the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release'],
+    ['PMR171 DEV BIAS TEST IMAGE', 'the bias test image: it can raise the transmitter\'s bias on 10 and 17 m, for one bench only, never a release'],
+  ];
   function hasText(img, text) {
     const t = Array.from(text, c => c.charCodeAt(0));
     for (let i = img.indexOf(t[0]); i >= 0; i = img.indexOf(t[0], i + 1)) if (t.every((c, k) => img[i + k] === c)) return true;
@@ -49,8 +54,7 @@
     while (used > 0 && padded[used - 1] === 0xFF) used--;
     const keep = Math.min(padded.length, Math.max(SECTOR, Math.ceil(used / SECTOR) * SECTOR));
     info.blankTail = padded.length - keep;
-    if (hasText(img, UNKNOWN_MARK)) errs.push('this is the unknown-board test image: receive only on every radio, never a release');
-    if (hasText(img, VUB_MARK)) errs.push('this is the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release');
+    for (const [text, what] of TEST_IMAGES) if (hasText(img, text)) errs.push('this is ' + what);
     if (!(sp > SP_LOW && sp < SP_HIGH)) errs.push('stack pointer ' + hex(sp) + ' outside ' + hex(SP_LOW) + '-' + hex(SP_HIGH));
     if (!(reset & 1)) errs.push('reset vector ' + hex(reset) + ' is not a Thumb address');
     else if (!((reset & ~1) >>> 0 >= APP_BASE && ((reset & ~1) >>> 0) < APP_BASE + Math.min(img.length, keep)))
@@ -248,7 +252,7 @@
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
   }
 
-  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, past9, radioRefusal, notOurs, partOnly, checkFile, KEPT, OTHER, stickAsk, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
+  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, past9, radioRefusal, notOurs, partOnly, checkFile, KEPT, OTHER, stickAsk, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, TEST_IMAGES, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
     heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName };
   root.PmrImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

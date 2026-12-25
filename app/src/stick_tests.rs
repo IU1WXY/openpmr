@@ -47,12 +47,16 @@ fn update_file_pads_and_refuses_as_make_update_py() {
     let f = update_file(&firmware(300_010, 1)).unwrap();
     assert_eq!(f.len(), 300_032);
     assert!(f[300_010..].iter().all(|&b| b == 0xFF));
-    let mut unknown = firmware(4096, 1);
-    unknown[2001..2001 + UNKNOWN_MARK.len()].copy_from_slice(UNKNOWN_MARK);
-    assert!(update_file(&unknown).unwrap_err()[0].contains("unknown-board test image"));
-    let mut bench = firmware(4096, 1);
-    bench[2001..2001 + VUB_MARK.len()].copy_from_slice(VUB_MARK);
-    assert!(update_file(&bench).unwrap_err()[0].contains("V/UHF bench image"));
+    for name in ["CRASH", "UNKNOWN BOARD", "VUHF BENCH", "DEV BIAS"] {
+        assert!(test_images().any(|(t, _)| t == format!("PMR171 {name} TEST IMAGE")), "{name} is on the list");
+    }
+    for (text, what) in test_images() {
+        let mut img = firmware(4096, 1);
+        img[2001..2001 + text.len()].copy_from_slice(text.as_bytes());
+        assert_eq!(update_file(&img).unwrap_err(), [format!("this is {what}")]);
+        img[2001] = b'p';
+        assert!(update_file(&img).is_ok(), "{text} broken: taken");
+    }
     let mut bad = firmware(1024, 1);
     bad[3] = 0x20; // sp 0x20080000
     assert!(update_file(&bad).unwrap_err()[0].contains("stack pointer"));

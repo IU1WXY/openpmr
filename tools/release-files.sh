@@ -5,7 +5,7 @@
 # `sha256sum -c` there. Refuses: R inside a repository, R/out already there, FW-NEW.bin missing or
 # over 1,441,792 bytes (past sector 11), or over 1,179,648 (past sector 9) without --past-9, anything but one
 # pmr171-open-source-*.tar.gz (and the archive script's SHA256SUMS) in
-# R/source, the unknown-board test image, the V/UHF bench image,
+# R/source, a test image (tools/test-images.txt),
 # and an image without this checkout's release name (pmr171_release.h) in it. Nothing is written on a refusal; on a later failure R/out is removed.
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_CEILING_DIRECTORIES
@@ -21,8 +21,7 @@ if git -C "$up" rev-parse --git-dir >/dev/null 2>&1; then die "refused: $r is in
 size=$(stat -c %s "$r/FW-NEW.bin")
 [ "$size" -le 1441792 ] || die "refused: FW-NEW.bin is $size bytes, over 1,441,792: past sector 11, and the stock loader would erase sector 12 on (docs/reports/stock-377-8.md)"
 [ "$size" -le 1179648 ] || [ $past9 = 1 ] || die "refused: FW-NEW.bin is $size bytes, over 1,179,648: past sector 9, where no release goes yet (PAST_9 in tools/check-pmr171-layout.sh); --past-9 allows it"
-! LC_ALL=C grep -qaF 'PMR171 UNKNOWN BOARD TEST IMAGE' "$r/FW-NEW.bin" || die "refused: FW-NEW.bin is the unknown-board test image (test row A9), never a release"
-! LC_ALL=C grep -qaF 'PMR171 VUHF BENCH TEST IMAGE' "$r/FW-NEW.bin" || die "refused: FW-NEW.bin is the V/UHF bench image, never a release"
+why=$("$(dirname "$0")/not-test-image.sh" "$r/FW-NEW.bin" 2>&1) || die "refused: $why"
 rel=$(sed -n 's/^#define PMR171_RELEASE_NAME "\(.*\)"$/\1/p' "$(dirname "$0")/../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h")
 why=$("$(dirname "$0")/image-has-name.sh" "$r/FW-NEW.bin" "$rel" 2>&1) || die "refused: $why"
 [ -d "$r/source" ] || die "refused: $r/source is missing"
