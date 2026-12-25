@@ -17,6 +17,7 @@
 #ifndef PMR171_RX_ONLY
 static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
 static void test_key_ups(void);
+static void test_stops_at_switch(void);
 _Bool ky_taken(void);
 #else
 #define ky_on 0
@@ -62,12 +63,20 @@ bool RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale() || ts
 volatile pmr171_linkdiag_t pmr171_linkdiag;   /* ft8-stall-3: the stop pass's counter, not read here */
 void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0) { (void)max; (void)t0; }
 void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0) { (void)max; (void)t0; *calls += 1u; }   /* ft8-stall-5: the ft8 glue times its switch here */
-#ifdef PMR171_RX_ONLY
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; }
-#else
-_Bool Pmr171Ft8_OwnKeyUp(void);
-void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; pmr171_own_src = Pmr171Ft8_OwnKeyUp(); }   /* own-source: as the switch that follows */
-#endif
+/* own-source: RadioManagement_SwitchTxRx decides the source when it switches, a pass or more after the request; what it
+ * decided, and how many times it switched. The flag goes once receive is back */
+static int sw_n, sw_own;
+static bool ptt_line;                         /* the mic's PTT is down, and stopped no send */
+bool Board_PttDahLinePressed(void) { return ptt_line; }
+static void at_switch(void)
+{
+    if (ts.txrx_mode != TRX_MODE_TX) pmr171_own_src = 0;
+    if (!ts.ptt_req || ts.tx_disable) return;
+    if (ts.txrx_mode != TRX_MODE_TX) { sw_n++; sw_own = pmr171_own_src = Pmr171Ft8_OwnKeyUp(); }
+    ts.txrx_mode = TRX_MODE_TX;
+    ts.ptt_req = false;
+}
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; if (ky_on) ts.tx_stop_req = true; else ts.txrx_mode = TRX_MODE_RX; }
 static bool cat_ptt;
 bool CatDriver_CatPttActive(void) { return cat_ptt; }
@@ -151,7 +160,7 @@ static int js8_send(int port, uint8_t action, uint16_t value, const char *text)
 static void pass(int ms)
 {
     for (int k = 0; k < ms; k += 10) {
-        if (ts.ptt_req && !ts.tx_disable) { ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = false; }
+        at_switch();
         Pmr171Ft8_Tick();
 #ifndef PMR171_RX_ONLY
         AudioSample_t a[480];
@@ -1471,6 +1480,7 @@ int main(int argc, char **argv)
 #ifndef PMR171_RX_ONLY
     if (argc == 2 && !strcmp(argv[1], "--wspr")) {   /* a run of its own: the link sets the clock, which test_midnight must not have had */
         test_wspr_send();
+        test_stops_at_switch();
         printf("test_send_glue --wspr: %d checks, %d failed\n", checks, fails);
         return fails != 0;
     }

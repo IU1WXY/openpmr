@@ -398,9 +398,17 @@ bool Pmr171Ft8_Holding(void)
     return fx_run_keyed(&RUN) || Pmr171Js8_Keyed() || Pmr171Olivia_Keyed() || Pmr171Hell_Keyed() || Pmr171WsprTx_Keyed();
 }
 
+/* own-source: a send stopped after it asked for TX leaves its request up until its next tick, which unkeys. A key-up made
+ * of that request is still the send's: silence, never the microphone. One that the PTT, a program, the link, VOX or a
+ * KEYER clip asks for in that time is theirs */
+static bool stopped_ask(void)
+{
+    return (RUN.unkey || Pmr171Js8_Unkeys() || Pmr171WsprTx_Unkeys()) && !other_holds() && !Board_PttDahLinePressed();
+}
+
 /* own-source: the key-up about to be made is one of the radio's own digital sends, or the operator's own with an SSTV
  * picture armed: its source is the send, whatever "TX audio from" is. RadioManagement_SwitchTxRx asks, once a key-up */
-_Bool Pmr171Ft8_OwnKeyUp(void) { return Pmr171Ft8_Holding() || Pmr171Sstv_OwnKeyUp(); }
+_Bool Pmr171Ft8_OwnKeyUp(void) { return Pmr171Ft8_Holding() || stopped_ask() || Pmr171Sstv_OwnKeyUp(); }
 
 uint8_t Pmr171Ft8_Others(void) { return (uint8_t)((other_tx() ? 1u : 0u) | (other_holds() ? 2u : 0u)); }
 

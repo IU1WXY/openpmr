@@ -672,6 +672,7 @@ int Pmr171Js8_TxMsg(struct oproto_msg *m)
 }
 
 bool Pmr171Js8_Keyed(void) { return js8_run_keyed(&RUN); }
+bool Pmr171Js8_Unkeys(void) { return RUN.unkey != 0u; }
 _Bool Pmr171Js8_Sending(void) { return RUN.run != JS8R_IDLE; }
 void Pmr171Js8_TxHz(uint16_t *from_hz, uint16_t *to_hz) { *from_hz = RUN.hz; *to_hz = (uint16_t)(RUN.hz + 250u); }   /* Ultra's eight tones: 220 Hz */
 uint8_t Pmr171Js8_TxAudio(void) { return tx_audio == 2u && tx_done ? 1u : tx_audio; }

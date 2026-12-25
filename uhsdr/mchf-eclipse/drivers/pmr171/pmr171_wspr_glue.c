@@ -471,6 +471,7 @@ void Pmr171WsprTx_View(struct pmr171_wsprtx_view *v)
 }
 
 _Bool Pmr171WsprTx_Keyed(void) { return wspr_run_keyed(&RUN); }
+_Bool Pmr171WsprTx_Unkeys(void) { return RUN.unkey != 0u; }
 _Bool Pmr171WsprTx_Sending(void) { return RUN.run != WSPRT_IDLE; }
 uint8_t Pmr171WsprTx_Audio(void) { return tx_audio == 2u && tx_done ? 1u : tx_audio; }
 uint32_t Pmr171WsprTx_Fill(float *out, uint32_t n)

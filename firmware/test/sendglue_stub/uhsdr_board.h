@@ -26,6 +26,7 @@ extern volatile uint8_t pmr171_own_src;   /* own-source: RadioManagement_SwitchT
 struct stub_df { uint32_t tune_new; };   /* the dial, for the TX range check */
 extern struct stub_df df;
 uint32_t HAL_GetTick(void);
+bool Board_PttDahLinePressed(void);       /* the mic's PTT, down and not one that stopped a send */
 #define __DSB() do { } while (0)
 /* the registers the glue touches: RTC, RCC, the cycle counter */
 struct stub_reg { volatile uint32_t TR, DR, AHB2ENR, DEMCR, LAR, CTRL, CYCCNT; };
