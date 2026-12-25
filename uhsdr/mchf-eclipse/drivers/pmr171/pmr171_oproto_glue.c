@@ -361,9 +361,17 @@ void Pmr171Oproto_SendError(int port, uint8_t code, uint8_t type, uint8_t seq)
 /* ctl-tune: a start taken from this port, refused at the next tick (the radio changed in between): told as the answer
    to its TUNER_CTL would have been */
 static uint8_t tune_seq[OP_PORTS];
+static bool    tune_asked[OP_PORTS];   /* its tune was asked for by TUNER_CTL, not by a key press: a refusal is answered */
+static int8_t  key_port;               /* the port the last KEY came from */
+/* b11-fix: that port, whose long press of TUNE is about to start a tune: its refusal is the screen's alone */
+int Pmr171Oproto_KeyTunes(void)
+{
+    tune_asked[key_port] = false;
+    return key_port;
+}
 void Pmr171Oproto_TuneRefused(int port, int why)
 {
-    if (!inited || port < 0 || port >= OP_PORTS || !ports[port].link.hello) return;
+    if (!inited || port < 0 || port >= OP_PORTS || !ports[port].link.hello || !tune_asked[port]) return;
     struct op_port *const was = P;
     P = &ports[port];
     send_error_why((uint8_t)(why >> 8), OP_TUNER_CTL, tune_seq[port], (uint8_t)why);
@@ -959,6 +967,7 @@ static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
         send_error(7u, m->type, seq);
         return;
     }
+    key_port = (int8_t)(P - ports);
     if (act == OPKA_TURN)
         lk_turn += m->u.key.steps;
     else if (act == OPKA_PRESS || act == OPKA_HOLD) {
@@ -1536,6 +1545,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             if (no < 0) { send_error(OPE_UNKNOWN_TYPE, m->type, seq); break; }   /* no tuner on this board */
             if (no) { send_error_why((uint8_t)(no >> 8), m->type, seq, (uint8_t)no); break; }
             tune_seq[P - ports] = seq;
+            tune_asked[P - ports] = true;
         }
         struct oproto_msg a = { .type = OP_TUNER_STATE };
         if (!Pmr171Tuner_State(&a.u.tuner_state.state, &a.u.tuner_state.band, &a.u.tuner_state.swr_x100,

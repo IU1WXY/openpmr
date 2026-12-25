@@ -628,6 +628,43 @@ static const char *o_two(float swr, float fwd, float swr2, float fwd2)
     for (int i = 0; i < 210; i++) o_pass(0.0f);
     return end ? end : "none";
 }
+/* b11-fix (Aram, #421) */
+static void t_outside_421(void)
+{
+    /* no step over 8 W, whatever the unit's own table offers and Watt protection lets by */
+    static const uint16_t to8[31] = { [9] = 40, [10] = 80 }, over8[31] = { [9] = 10, [10] = 81 };
+    OCHECK(tun_out_step(to8, 30, 20) == 9u && tun_out_step(over8, 30, 20) == 9u, "8.1 W is never the nearest");
+    o_idle(); memset(out_table, 0, sizeof out_table); out_table[1] = 81; o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 0u && said && strncmp(said, "No 5 W step known", 17) == 0, "a table that starts at 8.1 W: none sent: %s", said ? said : "none");
+    o_idle(); memset(out_table, 0, sizeof out_table); out_table[1] = 79; o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 1u, "one that starts at 7.9 W: sent");
+    o_idle(); memset(out_table, 0, sizeof out_table); out_table[1] = 79; pmr171_watt_w = 5; o_hold(); (void)keyed_ms(1.4f);
+    OCHECK(keyups == 0u && said && strstr(said, "Watt protection"), "7.9 W over a Watt protection of 5 W: says so: %s", said ? said : "none");
+    /* a link's long press of TUNE is its port's: that port's loss of control ends it, another's doesn't */
+    o_idle(); (void)Pmr171Tuner_KeyFrom(1);
+    for (int i = 0; i < 50 && !o_up(); i++) { drive_at = now_ms + 10u; o_pass(0.0f); }
+    OCHECK(o_up() && tune_src == 1, "a link's key: keyed, port 1's");
+    OCHECK(Pmr171Tuner_Stop(0) == 0, "port 0 has none"); o_pass(2.0f); OCHECK(o_up(), "and port 1's goes on");
+    (void)Pmr171Tuner_Stop(1); o_pass(2.0f); OCHECK(!o_up(), "port 1 without control: off in the next tick");
+    o_idle(); o_keyed(); OCHECK(tune_src == PMR171_TUNE_RADIO && Pmr171Tuner_Stop(1) == 0 && o_up(), "the radio's own key after it: no port's");
+    o_idle(); pmr171_tune_hold = 0; (void)Pmr171Tuner_KeyFrom(1); OCHECK(start_req && tune_src == 1, "the radio's own tuner: a link's key is its port's too");
+    (void)Pmr171Tuner_Stop(1); OCHECK(!start_req, "and goes with it");
+    /* a CAT long TUNE takes the "Hold TUNE" row */
+    o_idle(); OCHECK(Pmr171Tuner_CatKey(1) == NULL && out_st == OUT_ASKED && !start_req, "CAT's long TUNE: the outside tuner's carrier");
+    OCHECK(keyed_ms(1.4f) == 3000u && keyups == 1u, "3 s, once");
+    const char *const w = Pmr171Tuner_CatKey(1);
+    OCHECK(w && strcmp(w, "Tune: wait 2 s, hold again") == 0 && out_st == OUT_IDLE, "again at once: refused, and the screen says why: %s", w ? w : "none");
+    o_idle(); pmr171_tune_hold = 0; OCHECK(Pmr171Tuner_CatKey(1) == NULL && out_st == OUT_IDLE && start_req, "Radio's tuner: its own tune"); (void)Pmr171Tuner_Stop(PMR171_TUNE_ANY);
+    /* taps let go before an SWR is read are tries */
+    o_idle();
+    for (int k = 0; k < 4; k++) {
+        o_hold();
+        for (int i = 0; i < 50 && !o_up(); i++) { drive_at = now_ms + 10u; o_pass(0.0f); }
+        tune_down = 0; for (int i = 0; i < 210; i++) o_pass(0.0f);
+    }
+    OCHECK(keyups == 3u && out_miss == TUN_OUT_TRIES, "four taps: the fourth waits: %u key-ups, %u tries", keyups, out_miss);
+    o_idle();
+}
 static void t_outside_read(void)
 {
     const char *s;
@@ -753,6 +790,7 @@ int main(void)
     t_outside();
     t_outside_bands();
     t_outside_ends();
+    t_outside_421();
     t_outside_tries(); t_outside_read();
     o_idle(); pmr171_tune_hold = 0; pmr171_watt_w = 50; step_kept = 0; pmr171_low_power = 0; swrm.fwd_pwr = 5.0f; reset(0);
 #endif

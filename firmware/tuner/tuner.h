@@ -265,6 +265,7 @@ uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-powe
  * by the radio's own table (0 not measured), s 1 to top. The step nearest 5 W, at most one step over the last one that is
  * not over 5 W, never one over watt_w; 0: none measured fits. */
 #define TUN_OUT_DW      50u
+#define TUN_OUT_MAX_DW  80u      /* no step whose figure is over 8 W is keyed, whatever the user's own table offers */
 #define TUN_OUT_MS      3000u    /* the carrier, at most (TXPR_OUT_HOLD_MS) */
 #define TUN_OUT_GAP_MS  2000u    /* before another */
 /* tune-outside-3: forward from here up gives this carrier an SWR: the meter's own floor (METERS_SWR_FWD_MIN_W), not
