@@ -1428,9 +1428,9 @@ build/test_restart_glue: test/test_restart_glue.c oproto/oprxaudio.c oproto/oprx
 build/test_undercover: test/test_undercover.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c | build
 	awk '/^static void (panel_poll|wefax_draw|sstv_draw)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c > build/undercover_fns.c
 	$(CC) $(CFLAGS) -DFNS='"$(abspath build/undercover_fns.c)"' test/test_undercover.c -o $@
-build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
+build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) $(WSET) $(WTAB) $(PWRT) $(EXP) $(EEC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
-	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@
+	$(CC) $(CFLAGS) -Iwattset -Iwattstab -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c $(WSET) $(WTAB) $(PWRT) $(EXP) $(EEC) -o $@ -lm
 build/test_rmsteps_glue: test/test_rmsteps_glue.c $(RMG_SRC) $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) tuner/tuner.h $(TXP) | build
 	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepShown|PowerStepUse|PowerStepDrive|PowerStep|PowerIsHigh|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/rmsteps_fns.c
 	grep -E '^#define[[:space:]]+(ALC_KNEE|SSB_GAIN_COMP|AM_GAIN_COMP|AM_CARRIER_LEVEL|AM_ALC_GAIN_CORRECTION)[[:space:]]' $(dir $(RMG_SRC))../audio/audio_driver.h > build/rmsteps_lvl.h
@@ -1447,7 +1447,7 @@ build/test_vfoctl_glue: test/test_vfoctl_glue.c $(OPG_SRC) $(OPR) $(OPC) $(TXP) 
 	$(CC) $(CFLAGS) -DVFOCTL='"$(abspath build/vfoctl_fns.c)"' test/test_vfoctl_glue.c $(OPR) $(OPC) $(TXP) -o $@
 
 build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(RMG_SRC) $(TUNG_SRC) $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) tuner/tuner.h | build
-	awk '/^(static )?(int|uint16_t|pwrtab_kind_t|wattset_in_t|void|bool|const char \*) ?(tx_kind|floor_dw|pwr_set_at|tx_factor|wset_in|pwr_form|own_level|Pmr171EepromCal_(PwrWFloor|PwrWBuilt|PwrWOn|TxFactor|PwrStoreRead|StepForm|SetPwrW|PwrWHoldRefused|PwrWBad|PwrTableBad))\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
+	awk '/^(static )?(int|uint16_t|pwrtab_kind_t|wattset_in_t|void|bool|const char \*|uint8_t) ?(tx_kind|floor_dw|pwr_set_at|tx_factor|wset_in|pwr_form|own_level|step_under|pwr_w_check|Pmr171EepromCal_(RemotePwrW|PctOn|PutForm|PutChan|ChanWatts|FormLess|PwrWFloor|PwrWBuilt|PwrWOn|TxFactor|PwrStoreRead|StepForm|SetPwrW|PwrWHoldRefused|PwrWBad|PwrTableBad))\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
 	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepUse|PowerStepDrive|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/wfloor_rm.c
 	awk '/^#else/&&n{exit} /^(static )?(uint8_t|const char \*) ?\*?(floor_at|floor_on|level_for|tune_over|keyup_step|Pmr171Tuner_PowerFloor|Pmr171Tuner_LowPowerNote|Pmr171Tuner_SweepStep)\([^;]*$$|^(static )?uint8_t (floor_on|Pmr171Tuner_PowerFloor)\(/{p=1;n++} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(TUNG_SRC) > build/wfloor_tun.c
 	$(CC) $(CFLAGS) -Ituner -Iwattset -Iwattstab -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' -DRMSTEPS='"$(abspath build/wfloor_rm.c)"' -DTUNFNS='"$(abspath build/wfloor_tun.c)"' test/test_pwrfloor_glue.c $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) -o $@ -lm

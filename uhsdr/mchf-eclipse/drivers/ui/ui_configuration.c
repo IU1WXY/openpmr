@@ -98,6 +98,7 @@ uint8_t pmr171_pwr_steps; // EEPROM_PMR171_PWR_STEPS: the store holds the power 
 uint16_t pmr171_pwr_store; // EEPROM_PMR171_PWR_W as stored (watts-power)
 uint16_t pmr171_pwr_w; // the power setting in watts from it, 0.1 W, 0 steps (pwr-watts)
 uint8_t pmr171_pwr_built; // from it: 1 watts set by this build (watts-power)
+uint8_t pmr171_pwr_pct; // EEPROM_PMR171_PWR_PCT: 1, CAT 0x28's 100 % is 20 W
 uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS]; // EEPROM_PMR171_PWRTAB: the power table (pwr-table)
 #if EEPROM_PMR171_PWRTAB + PWRTAB_ROWS * PWRTAB_POINTS > EEPROM_FIRST_UNUSED || PWRTAB_ROWS * PWRTAB_POINTS != 84
 #error "pwr-table: the power table's store ids"
@@ -737,6 +738,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 46, &pmr171_dial_keep[46], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 47, &pmr171_dial_keep[47], 0, 0, 0xffff},
     { ConfigEntry_UInt8, EEPROM_PMR171_LOW_POWER, &pmr171_low_power, 0, 0, 1},   /* tuner-floor: off, the tuner's lowest step holds */
+    { ConfigEntry_UInt8, EEPROM_PMR171_PWR_PCT, &pmr171_pwr_pct, 0, 0, 1},   /* watts-power: off, CAT's percent is the stock's step */
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNE_HOLD, &pmr171_tune_hold, 0, 0, 1},   /* tune-outside: a held TUNE works the radio's own tuner */
     { ConfigEntry_UInt8, EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1},   /* spur-guard: off, no TX on 10 m or 6 m */
     { ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, &pmr171_pwr_store, 0, 0, PMR171_PWR_W_STORE_MAX},   /* pwr-watts: 0 steps (off), else 10-500 (0.1 W); watts-power: or bit 15 and 1-200 */
@@ -1456,11 +1458,13 @@ uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_p
 static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
 {
     uint8_t u8;
+    uint16_t u16;
     uint32_t u32;
     ConfigEntryDescriptor d = *ced_ptr;
     switch (ced_ptr->id)
     {
     case EEPROM_TX_POWER_LEVEL:         u8 = save_own.power; d.val_ptr = &u8; break;
+    case EEPROM_PMR171_PWR_W:           u16 = save_own.pwr; d.val_ptr = &u16; break;   // watts-power: watts or a step, with that level
     case EEPROM_DIGI_MODE_CONF:         u8 = save_own.digital; d.val_ptr = &u8; break;   // recall-keyed-13 (review-260h 3)
     case EEPROM_FREQ_CONV_MODE:         u32 = save_own.iq; d.val_ptr = &u32; break;   // recall-keyed-14 (review-260i 4)
     case EEPROM_FM_SUBAUDIBLE_TONE_GEN: u32 = save_own.gen; d.val_ptr = &u32; break;

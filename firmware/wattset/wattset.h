@@ -67,6 +67,12 @@ uint8_t wattset_step_under(uint8_t model, uint8_t variant, uint8_t range, const 
 uint16_t wattset_percent_dw(uint8_t percent);
 uint8_t wattset_dw_percent(uint16_t dw);
 
+/* STATE_SET's power (docs/protocol.md): each field sent or not, against what the last STATE told. Both sent: the one
+ * that changed, watts when both did, neither when none did, so a STATE sent back whole never turns one form into the
+ * other. One sent alone is set. Watts of 0 mean "by step": alone they set nothing. */
+typedef enum { WATTSET_LINK_NONE, WATTSET_LINK_STEP, WATTSET_LINK_WATTS } wattset_link_t;
+wattset_link_t wattset_link_pick(int step_sent, uint8_t step, int dw_sent, uint16_t dw, uint8_t told_step, uint16_t told_dw);
+
 /* The knob's next stop on in's band, up (dir > 0) or down, from watts or from a saved step: the figure, or 0 for no
  * stop that way. Down is never more drive, up never less, and up stops at the hold and the watt protection. */
 uint16_t wattset_next(const wattset_in_t *in, int dir);

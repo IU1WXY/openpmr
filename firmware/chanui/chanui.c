@@ -97,6 +97,8 @@ void chanui_name_done(const struct chanui_name *n, char out[CHAN_NAME_LEN])
     memcpy(out, n->c, len);
 }
 
+static bool is_watts(uint8_t b) { return (b & CHANUI_WATTS_BIT) != 0u && (b & 0x7Fu) < CHANUI_WATTS_N; }
+
 /* ---- the store ---------------------------------------------------------------------- */
 int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[CHAN_NAME_LEN])
 {
@@ -122,6 +124,10 @@ int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[C
     const bool st = v->step && v->step <= CHANUI_STEPS;          /* chan-steps: the VFO's step as it is */
     x[CHANUI_EXT_STEP] = st ? v->step : chanui_power_step(lv);
     x[CHANUI_EXT_POWER] = st ? chanui_power_from_step(v->step) : lv;
+    if (is_watts(v->watts) && lv) {                  /* watts-power: the watts, over a level at or under them */
+        x[CHANUI_EXT_STEP] = v->watts;
+        x[CHANUI_EXT_POWER] = lv;
+    }
     /* chan-capacity: the record and a changed ext stored together, or neither */
     return memcmp(o, x, sizeof x) ? chan_write_record_ext(idx, &r, x) : chan_write_record(idx, &r);
 }
@@ -199,7 +205,14 @@ uint8_t chanui_ext_step(uint16_t idx)
 {
     uint8_t e[CHAN_EXT_SIZE];
     ext_read(idx, e);
-    return e[CHANUI_EXT_STEP];
+    return is_watts(e[CHANUI_EXT_STEP]) ? chanui_power_step(e[CHANUI_EXT_POWER]) : e[CHANUI_EXT_STEP];
+}
+
+uint8_t chanui_ext_watts(uint16_t idx)
+{
+    uint8_t e[CHAN_EXT_SIZE];
+    ext_read(idx, e);
+    return is_watts(e[CHANUI_EXT_STEP]) ? e[CHANUI_EXT_STEP] : 0u;
 }
 
 int chanui_set_step(uint16_t idx, uint8_t step) { return chanui_link_ext(idx, false, step); }
@@ -219,7 +232,9 @@ int chanui_ext_next(uint16_t idx, bool fresh, int step, uint8_t e[CHAN_EXT_SIZE]
     ext_read(idx, e);
     memcpy(o, e, sizeof o);
     if (fresh) memset(e + 1, 0, CHAN_EXT_SIZE - 1);              /* chan-steps-3: as chanui_store_vfo */
-    if (step >= 0) {
+    /* watts-power: the step CHAN told for a channel in watts, sent back with the rest: the watts stay */
+    const bool told = is_watts(e[CHANUI_EXT_STEP]) && step == (int)chanui_power_step(e[CHANUI_EXT_POWER]);
+    if (step >= 0 && !told) {
         e[CHANUI_EXT_STEP] = (uint8_t)step;
         e[CHANUI_EXT_POWER] = step ? chanui_power_from_step((uint8_t)step) : 0;
     }
@@ -238,9 +253,10 @@ static void ext_read(uint16_t idx, uint8_t e[CHAN_EXT_SIZE])
         memset(e, 0, CHAN_EXT_SIZE);
     if (e[CHANUI_EXT_POWER] > CHANUI_POWERS) e[CHANUI_EXT_POWER] = 0;
     const uint8_t s = e[CHANUI_EXT_STEP];
+    e[0] = CHANUI_EXT_VERSION;
+    if (is_watts(s) && e[CHANUI_EXT_POWER]) return;      /* watts-power: kept as they are, for a write of another byte too */
     const bool kept = s >= 1 && s <= CHANUI_STEPS && chanui_power_from_step(s) == e[CHANUI_EXT_POWER];
     e[CHANUI_EXT_STEP] = kept ? s : chanui_power_step(e[CHANUI_EXT_POWER]);
-    e[0] = CHANUI_EXT_VERSION;
 }
 
 int chanui_edit(uint16_t idx, uint8_t item, int delta)
@@ -279,6 +295,7 @@ int chanui_edit(uint16_t idx, uint8_t item, int delta)
     case CUI_I_POWER:
         if (power_steps) {   /* chan-steps: a step to the radio's top for the channel's mode (steps-30-fix), 0 as the VFO */
             const uint8_t top = mode_top(&r);
+            if (is_watts(e[CHANUI_EXT_STEP])) e[CHANUI_EXT_STEP] = chanui_power_step(e[CHANUI_EXT_POWER]);   /* watts-power: on from the step under them */
             const uint8_t s = e[CHANUI_EXT_STEP] > top ? top : e[CHANUI_EXT_STEP];   /* a step above it goes on from the top */
             e[CHANUI_EXT_STEP] = (uint8_t)wrap(s + delta, top + 1);
             e[CHANUI_EXT_POWER] = e[CHANUI_EXT_STEP] ? chanui_power_from_step(e[CHANUI_EXT_STEP]) : 0;

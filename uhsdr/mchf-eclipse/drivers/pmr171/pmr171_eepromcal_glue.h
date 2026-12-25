@@ -69,6 +69,16 @@ extern uint16_t pmr171_pwr_store;
 void Pmr171EepromCal_PwrStoreRead(void);    /* after a settings load: the two from pmr171_pwr_store */
 /* The one setter for watts, 0.1 W, 0 steps (the step in use stays): NULL taken, else why not (buf may hold it) */
 const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n);
+const char *Pmr171EepromCal_RemotePwrW(uint16_t dw);   /* watts-power-3: the same for the link and CAT; a scan ends first */
+extern uint8_t pmr171_pwr_pct;              /* EEPROM_PMR171_PWR_PCT: 1, CAT 0x28's 100 % is 20 W; 0, the stock's step */
+int Pmr171EepromCal_PctOn(void);            /* that, on a board with a built-in table */
+/* A power kept whole: ts.power_level and the form beside it, as pmr171_pwr_store holds it. PutForm sets both; PutChan a
+ * channel's: its watts byte (0 none), else its step, with own the VFO's form; ChanWatts: the byte for the power set now,
+ * 0 not watts, and the step under it on either range; FormLess: 1 when that power drives strictly less at hz than now's */
+void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store);
+void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own);
+uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under);
+int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store);
 /* A step is about to be set by the user, a program or a link (RadioManagement_SetPowerStep, the power key): steps from
  * now on. Never from RadioManagement_SetPowerLevel, which the protections, a tune and a band change call. */
 void Pmr171EepromCal_StepForm(void);

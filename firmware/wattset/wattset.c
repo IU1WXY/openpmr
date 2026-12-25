@@ -36,6 +36,17 @@ uint16_t wattset_chan_dw(uint8_t byte)
     return (byte & WATTSET_CHAN_BIT) && i < WATTSET_CHAN_N ? chan_dw(i) : 0u;
 }
 
+wattset_link_t wattset_link_pick(int step_sent, uint8_t step, int dw_sent, uint16_t dw, uint8_t told_step, uint16_t told_dw)
+{
+    if (!step_sent)
+        return dw_sent && dw != 0u ? WATTSET_LINK_WATTS : WATTSET_LINK_NONE;
+    if (!dw_sent)
+        return WATTSET_LINK_STEP;
+    if (dw != told_dw)
+        return dw != 0u ? WATTSET_LINK_WATTS : WATTSET_LINK_STEP;
+    return step != told_step ? WATTSET_LINK_STEP : WATTSET_LINK_NONE;
+}
+
 static wattstab_key_t key_of(const wattset_in_t *in, uint8_t slot)
 {
     return (wattstab_key_t){ in->model, in->variant, in->range, slot };

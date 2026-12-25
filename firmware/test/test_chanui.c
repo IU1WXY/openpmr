@@ -157,7 +157,7 @@ static void t_store(void)
     struct chanui u;
     three();
     chanui_init(&u, CHAN_COUNT);
-    const struct chanui_vfo v = { 145500000, 145500000 - 600000, 5, 12, 0, 0, 0, 0 };
+    const struct chanui_vfo v = { 145500000, 145500000 - 600000, 5, 12, 0, 0, 0, 0, 0 };
     chanui_set_vfo(&u, &v);
     CHECK(enter(&u, 5) == CUI_A_ENTER);
     CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_DRAW && u.state == CUI_PICK && u.pick == 5);
@@ -326,7 +326,7 @@ static void t_list(void)
     reset();
     three();
     chanui_init(&u, CHAN_COUNT);
-    const struct chanui_vfo v = { 7074000, 7074000, 0, 0, 0, 42, 3, 0 };
+    const struct chanui_vfo v = { 7074000, 7074000, 0, 0, 0, 42, 3, 0, 0 };
     chanui_set_vfo(&u, &v);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && chanui_in_list(&u) && u.cur == 0);
     CHECK(chanui_owns_keys(&u) && chanui_text(&u, lab, line, &cur) == CUI_C_NORMAL && strstr(line, "save the VFO"));
@@ -515,7 +515,7 @@ static void t_steps(void)
         CHECK(chanui_set_step(7, s) == 0 && chanui_ext_step(7) == s && EXT[7][CHANUI_EXT_STEP] == s);
         CHECK(EXT[7][0] == 1 && old_sees(7, s));
         CHECK(chanui_set_step(7, 0) == 0 && chanui_ext_step(7) == 0);
-        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 0, s };
+        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 0, s, 0 };
         CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == s &&
               chanui_ext_power(7) == (s ? chanui_power_from_step(s) : 0) && old_sees(7, s));
     }
@@ -531,13 +531,13 @@ static void t_steps(void)
         CHECK(chanui_set_step(7, CHANUI_STEPS) == 0);
     }
     for (uint8_t s = 26; s <= 30; s++) {   /* steps-30-fix (M2): a channel saved at 26-30 comes back at its own step */
-        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, s };
+        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, s, 0 };
         /* a 1-25 build finds 26-30 past its top and reads byte 2, level 5 (full): step 25 */
         CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == s && chanui_ext_power(7) == 5 && EXT[7][CHANUI_EXT_POWER] == 5);
         CHECK(chanui_set_step(7, 0) == 0 && chanui_set_step(7, s) == 0 && chanui_ext_step(7) == s && EXT[7][CHANUI_EXT_STEP] == s);
     }
     {   /* steps-30-fix round 2: the programmer offers steps to the radio's top for the channel's mode */
-        struct chanui_vfo v = { 14200000, 14200000, CAT_M_USB, 0, 0, 0, 0, 25 };
+        struct chanui_vfo v = { 14200000, 14200000, CAT_M_USB, 0, 0, 0, 0, 25, 0 };
         chanui_step_tops(30, 25);
         CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_edit(7, CUI_I_POWER, 1) == 0 && chanui_ext_step(7) == 26);
         chanui_step_tops(25, 25);   /* a variant whose 26-30 add no drive: 25 wraps to as VFO */
@@ -553,7 +553,7 @@ static void t_steps(void)
     }
     CHECK(chanui_set_step(7, 31) == -1 && chanui_ext_step(7) == 30 && chanui_set_step(8, 5) == -1);   /* 8 empty */
     {
-        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, 31 };   /* no step: the level's */
+        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, 31, 0 };   /* no step: the level's */
         CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == 6 && chanui_ext_power(7) == 4);
         const uint8_t bad[CHAN_EXT_SIZE] = { CHANUI_EXT_VERSION, 0, 9, 0, 0, 26 };
         CHECK(chan_set_ext(7, bad) == 0 && chanui_ext_step(7) == 0 && chanui_ext_power(7) == 0);
@@ -657,7 +657,7 @@ static void t_txoff(void)
     u.state = CUI_CHAN; chanui_set_on(&u, CHAN_COUNT);
     CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
     /* a new channel stored over an empty record: TX on */
-    const struct chanui_vfo v = { 147000000, 147000000, 5, 0, 0, 0, 0, 0 };
+    const struct chanui_vfo v = { 147000000, 147000000, 5, 0, 0, 0, 0, 0, 0 };
     char nm[CHAN_NAME_LEN] = "NEW";
     CHECK(chanui_store_vfo(5, &v, nm) == 0 && ROM[5].rx_hz == 147000000 && !(ROM[5].flags & CHAN_FLAG_TX_OFF));
     /* the TX row turned back: TX on */
@@ -757,7 +757,7 @@ static void t_stepmark(void)   /* chan-step-mark: the programmer row marks a sto
     three();
     chanui_power_steps(true);
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
-        const struct chanui_vfo v = { 14200000, 14200000, rows[i].mode, 0, 0, 0, 0, rows[i].step };
+        const struct chanui_vfo v = { 14200000, 14200000, rows[i].mode, 0, 0, 0, 0, rows[i].step, 0 };
         chanui_step_tops(rows[i].top, rows[i].fm_top);
         CHECK(chanui_store_vfo(5, &v, name) == 0 && chanui_ext_step(5) == rows[i].step);
         chanui_init(&u, CHAN_COUNT);
@@ -790,7 +790,7 @@ static void t_chanfix(void)
     struct chanui u;
     char lab[9], line[CHANUI_LINE + 1];
     int cur;
-    const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 0, 0 };
+    const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 0, 0, 0 };
     unsigned nb = 0;
     static const uint8_t to[] = { CUI_CHAN, CUI_PICK, CUI_NAME, CUI_MENU, CUI_EDIT, CUI_CONFIRM };
     for (unsigned i = 0; i < sizeof to; i++) {
@@ -886,6 +886,33 @@ static void t_linkscan(void)   /* ctl-scan: the link's SCAN_CTL gives what the s
     CHECK(chanui_link_scan(&u, CUI_LS_SKIP, 0, 0) == CUI_A_SCAN_UP && u.scan_dir == 1);
 }
 
+/* watts-power: a channel in watts keeps them through every write but a power's own */
+static void t_watts(void)
+{
+    static const char nm[CHAN_NAME_LEN] = "W";
+    uint8_t e[CHAN_EXT_SIZE], n[CHAN_EXT_SIZE];
+    chanui_power_steps(true);
+    struct chanui_vfo v = { 14200000, 14200000, CAT_M_USB, 0, 0, 0, 3, 9, 0x99 };
+    CHECK(chanui_store_vfo(40, &v, nm) == 0 && chan_get_ext(40, e) == 0);
+    CHECK(e[CHANUI_EXT_STEP] == 0x99 && e[CHANUI_EXT_POWER] == 3);
+    CHECK(chanui_ext_watts(40) == 0x99 && chanui_ext_power(40) == 3 && chanui_ext_step(40) == 2);
+    CHECK(chanui_edit(40, CUI_I_DCS, 1) == 0 && chanui_ext_watts(40) == 0x99);      /* another byte written */
+    CHECK(chanui_ext_next(40, false, 2, n) == 0 && n[CHANUI_EXT_STEP] == 0x99);     /* the step told, sent back */
+    CHECK(chanui_ext_next(40, false, -1, n) == 0);
+    CHECK(chanui_ext_next(40, false, 3, n) == 1 && n[CHANUI_EXT_STEP] == 3 && n[CHANUI_EXT_POWER] == 3);
+    CHECK(chanui_ext_next(40, false, 0, n) == 1 && n[CHANUI_EXT_STEP] == 0 && n[CHANUI_EXT_POWER] == 0);
+    CHECK(chanui_ext_next(40, true, 2, n) == 1 && n[CHANUI_EXT_STEP] == 2);         /* a new channel: the step */
+    CHECK(chanui_edit(40, CUI_I_POWER, 1) == 0 && chanui_ext_watts(40) == 0 && chanui_ext_step(40) == 3);
+    v.watts = 0x80 + 46;                                                            /* no figure: the step */
+    CHECK(chanui_store_vfo(40, &v, nm) == 0 && chanui_ext_watts(40) == 0 && chanui_ext_step(40) == 9);
+    v.watts = 0x80 + 45;
+    CHECK(chanui_store_vfo(40, &v, nm) == 0 && chanui_ext_watts(40) == 0xAD);
+    chan_get_ext(40, e);
+    e[CHANUI_EXT_POWER] = 0;                                                        /* no level under them: as the VFO */
+    CHECK(chan_set_ext(40, e) == 0 && chanui_ext_watts(40) == 0 && chanui_ext_step(40) == 0);
+    chanui_power_steps(false);
+}
+
 int main(void)
 {
     t_stepmark();
@@ -903,6 +930,7 @@ int main(void)
     t_txoff();
     t_gone();
     t_linkscan();
+    t_watts();
     printf("test_chanui: %d failed\n", fails);
     return fails != 0;
 }

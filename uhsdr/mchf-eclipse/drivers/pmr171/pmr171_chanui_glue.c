@@ -40,7 +40,7 @@ uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio = 0;
 static struct chanui cui;
 static uint8_t cui_ready, cui_dirty, list_up;
 static const char *cui_note;
-static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
+static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter, pwr; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
 static volatile uint8_t keyed_move;   /* recall-follow-2: a keyed move off a channel, waiting for ChangeFrequency's word */
 static volatile uint32_t keyed_to;    /* recall-follow-2: that move's frequency, clamped as ChangeFrequency's */
 static uint8_t own_kept;   /* recall-keyed-8: vfo_own taken at a scan start: the stop's apply keeps it */
@@ -175,12 +175,12 @@ static void recall_body(uint16_t idx)
     set_split(r->rx_hz, r->tx_hz);
     set_tones(r->tx_ctcss, r->rx_ctcss);
     if (Pmr171EepromCal_PowerSteps()) {             /* chan-steps: the stored step 1-25, as the VFO's step path */
-        const uint8_t st = chanui_ext_step(idx);
-        if (st && st <= PMR171_POWER_STEPS) RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - st));
-        else if (!st) RadioManagement_SetPowerLevel(ts.band, (power_level_t)vfo_own.power);
+        const uint8_t st = chanui_ext_step(idx);   /* watts-power: or its watts */
+        if (st && st <= PMR171_POWER_STEPS) Pmr171EepromCal_PutChan(chanui_ext_watts(idx), st, vfo_own.pwr);
+        else if (!st) Pmr171EepromCal_PutForm(vfo_own.power, vfo_own.pwr);
     } else {
         const uint8_t p = chanui_ext_power(idx);    /* 1 minimal .. 5 full; 0 the VFO's own */
-        RadioManagement_SetPowerLevel(ts.band, (power_level_t)(p ? CHANUI_POWERS - p : vfo_own.power));
+        Pmr171EepromCal_PutForm((uint8_t)(p ? CHANUI_POWERS - p : vfo_own.power), vfo_own.pwr);
     }
 }
 
@@ -198,6 +198,9 @@ static void read_vfo(struct chanui_vfo *v)
     v->step = step <= PMR171_POWER_STEPS ? step : 0;     /* chan-steps: stored as it is */
     if (step) v->power = chanui_power_from_step(step);
     else v->power = ts.power_level < CHANUI_POWERS ? (uint8_t)(CHANUI_POWERS - ts.power_level) : 0;
+    uint8_t under = 0;
+    v->watts = step ? Pmr171EepromCal_ChanWatts(&under) : 0;   /* watts-power: and a level under them for older builds */
+    if (v->watts) v->power = chanui_power_from_step(under);
 }
 
 _Static_assert(CHANUI_ON_NONE == 0xFFFFu && SCAN_NO_MEM == 0xFFFFu, "Pmr171ModeKey_NotPick: no channel");
@@ -213,6 +216,7 @@ static void vfo_snap(void)
     vfo_own.gen = (uint8_t)ts.fm_subaudible_tone_gen_select;
     vfo_own.det = (uint8_t)ts.fm_subaudible_tone_det_select;
     vfo_own.power = ts.power_level;
+    vfo_own.pwr = pmr171_pwr_store;      /* watts-power: watts or a step, the form that level goes with */
     vfo_own.filter = ts.filter_path;
     vfo_own.digital = ts.digital_mode;   /* recall-keyed-13 (review-260h 1, 3): set_cat_mode's DIGI, set_filter_path's */
     vfo_own.digi_lsb = ts.digi_lsb;      /* memory and set_split's slot, the other VFO's on the VFO's band */
@@ -375,6 +379,7 @@ int Pmr171ChanUi_SaveOwn(struct pmr171_own *o)
     o->gen = named ? vfo_own.gen : (uint32_t)ts.fm_subaudible_tone_gen_select;
     o->det = named ? vfo_own.det : (uint32_t)ts.fm_subaudible_tone_det_select;
     o->power = named ? vfo_own.power : (uint8_t)ts.power_level;
+    o->pwr = named ? vfo_own.pwr : pmr171_pwr_store;
     return 1;
 }
 
@@ -491,9 +496,9 @@ void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back)
     }
     if (!taken || cui.on == CHANUI_ON_NONE || ts.txrx_mode != TRX_MODE_TX) return;
     set_tones(vfo_own.gen, vfo_own.det);
-    if (vfo_own.power > ts.power_level) {
+    if (Pmr171EepromCal_FormLess(dial_hz, vfo_own.power, vfo_own.pwr)) {   /* watts-power: by the drive where either is watts */
         pmr171_pf_cap = ts.tx_power_factor;
-        RadioManagement_SetPowerLevel(ts.band, (power_level_t)vfo_own.power);
+        Pmr171EepromCal_PutForm(vfo_own.power, vfo_own.pwr);
         pmr171_pf_cap = -1.0f;
     }
 }
@@ -711,6 +716,7 @@ static void apply_named(void)
             vfo_own.gen = (uint8_t)ts.fm_subaudible_tone_gen_select;
             vfo_own.det = (uint8_t)ts.fm_subaudible_tone_det_select;
             vfo_own.power = ts.power_level;
+            vfo_own.pwr = pmr171_pwr_store;
         }
         recall_body(ch);
     } else {
@@ -735,7 +741,7 @@ static void apply_named(void)
             if (how == W_RESTORE) set_split(vfo_own.rx, vfo_own.split ? vfo_own.other : vfo_own.rx);
             else set_split(df.tune_new, df.tune_new);
             set_tones(vfo_own.gen, vfo_own.det);
-            RadioManagement_SetPowerLevel(ts.band, (power_level_t)vfo_own.power);
+            Pmr171EepromCal_PutForm(vfo_own.power, vfo_own.pwr);
         }
         ch = CHANUI_ON_NONE;
     }
@@ -773,6 +779,7 @@ static void cat_mode_act(bool to_vfo)
 static void rem_apply(void)
 {
     const uint8_t have = rem.have, scan = rem.scan, power = ts.power_level;
+    const uint16_t pwr = pmr171_pwr_store;
     const bool split = is_splitmode();
     const uint32_t gen = ts.fm_subaudible_tone_gen_select, det = ts.fm_subaudible_tone_det_select;
     const uint32_t b = vfo[vfo_own.ov].band[vfo_own.band].dial_value;
@@ -780,7 +787,7 @@ static void rem_apply(void)
     if ((have & PMR171_RK_SPLIT) && split != is_splitmode()) UiDriver_SetSplitMode(split);
     if (have & (PMR171_RK_GEN | PMR171_RK_DET))
         set_tones(have & PMR171_RK_GEN ? gen : ts.fm_subaudible_tone_gen_select, have & PMR171_RK_DET ? det : ts.fm_subaudible_tone_det_select);
-    if (have & PMR171_RK_POWER) RadioManagement_SetPowerLevel(ts.band, (power_level_t)power);
+    if (have & PMR171_RK_POWER) Pmr171EepromCal_PutForm(power, pwr);
     rem.b = b;
     rem.have = cui.on == CHANUI_ON_NONE ? have & PMR171_RK_B : have;
     rem.scan = scan && cui.on != CHANUI_ON_NONE;

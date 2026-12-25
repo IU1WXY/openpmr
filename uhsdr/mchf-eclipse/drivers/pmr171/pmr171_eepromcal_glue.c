@@ -18,6 +18,8 @@
 #include "txprotect.h"
 #include "pmr171_meters_glue.h"     /* watts-power: Pmr171Meters_RxVolts */
 #include "wattset.h"
+#include "pmr171_chanui_glue.h"      /* RemoteWill (watts-power) */
+#include "chanui.h"                  /* CHANUI_WATTS_* */
 #include "radio_management.h"
 
 volatile uint8_t pmr171_eepromcal_result = PMR171_EEPROMCAL_NOT_RUN;
@@ -336,36 +338,122 @@ void Pmr171EepromCal_StepForm(void)
         pwr_form(0u, 0);
 }
 
-const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n)
+/* The step kept beside dw on this radio, 0 with no built-in table on its board. any: under dw on both power ranges, as a
+ * calibration not read needs, and a channel, which may be read on another radio */
+static uint8_t step_under(uint16_t dw, int any)
 {
     const int known = rfp_board_known(&pmr171_board);
-    const uint8_t mid = known ? pmr171_board.model : pmr171_rfpath_model;
-    const pwrtab_model_t *m = pwrtab_model(mid, pmr171_board.a);
-    const uint8_t range = pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu;   /* not read: the step is under dw on both ranges */
-    uint8_t under = 0u;                 /* the step beside the figure; 0: no built-in table on this board */
+    const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
+    if (dw == 0u || dw > WATTSET_MAX_DW || !known || m == NULL || m->store_first != EEPROM_PMR171_PWRTAB
+            || (pmr171_txcal.ok && pmr171_txcal.range > 1u))
+        return 0u;
+    return wattset_step_under(pmr171_board.model, pmr171_board.a, any || !pmr171_txcal.ok ? 0xFFu : pmr171_txcal.range, &pmr171_hfp,
+                              (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, dw);
+}
+
+/* Why dw can't be set now, NULL when it can; *under: the step that goes beside it */
+static const char *pwr_w_check(uint16_t dw, char *buf, size_t n, uint8_t *under)
+{
     const char *no;
-    if (dw != 0u && dw <= WATTSET_MAX_DW && known && m != NULL && m->store_first == EEPROM_PMR171_PWRTAB
-            && (!pmr171_txcal.ok || range <= 1u))
-        under = wattset_step_under(mid, pmr171_board.a, range, &pmr171_hfp,
-                                   (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, dw);
-    if (dw != 0u && dw < 10u && under == 0u)
+    *under = step_under(dw, 0);
+    if (dw != 0u && dw < 10u && *under == 0u)
         return "1 W at least, or steps";
     if ((no = Pmr171EepromCal_PwrWHoldRefused(dw, buf, n)) != NULL)         /* pwr-hold-20 */
         return no;
     if ((no = txpr_pwr_w_refused(dw, pmr171_watt_w, buf, n)) != NULL)       /* Q10 */
         return no;
-    if (under != 0u)
+    if (*under != 0u)
     {
         if (wattset_fm10_refused(ts.dmod_mode == DEMOD_FM, RadioManagement_GetTXDialFrequency(), dw))
             return WATTSET_FM10_NOTE;
         if (own_level())
             return "Stop the tune first";   /* its end would put the old step back, not the one beside dw */
-        Pmr171TxProtect_RestoreNow();       /* nor a step-down's restore still to come */
+        if (ts.txrx_mode == TRX_MODE_TX && !Pmr171TxProtect_LevelTakes((uint8_t)(PMR171_POWER_STEPS - *under)))
+            return "Unkey first";           /* a hot PA's hold: its end would put the old step back, as a tune's */
     }
+    return NULL;
+}
+
+const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n)
+{
+    uint8_t under;                      /* the step beside the figure; 0: no built-in table on this board */
+    const char *no = pwr_w_check(dw, buf, n, &under);
+    if (no != NULL)
+        return no;
+    if (under != 0u)
+        Pmr171TxProtect_RestoreNow();       /* no step-down's restore still to come */
     pwr_form(dw, under != 0u);
     RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new),
                                   under != 0u ? (power_level_t)(PMR171_POWER_STEPS - under) : ts.power_level);
     return NULL;
+}
+
+/* watts-power-3: watts from the computer (the link, CAT's percent): refused, no scan ends; else a running scan ends
+ * first, as for a step, and the figure goes on the channel it ended on */
+const char *Pmr171EepromCal_RemotePwrW(uint16_t dw)
+{
+    static char buf[48];
+    uint8_t under;
+    const char *no = pwr_w_check(dw, buf, sizeof buf, &under);
+    if (no != NULL)
+        return no;
+    Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, under != 0u ? (uint8_t)(PMR171_POWER_STEPS - under) : ts.power_level);
+    return Pmr171EepromCal_SetPwrW(dw, buf, sizeof buf);
+}
+
+int Pmr171EepromCal_PctOn(void)
+{
+    return pmr171_pwr_pct != 0u && step_under(WATTSET_MAX_DW, 0) != 0u;
+}
+
+_Static_assert(CHANUI_WATTS_BIT == WATTSET_CHAN_BIT && CHANUI_WATTS_N == WATTSET_CHAN_N, "watts-power: a channel's watts byte");
+
+void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store)
+{
+    pmr171_pwr_store = store;           /* the form first: the one call below works the drive out from both */
+    Pmr171EepromCal_PwrStoreRead();
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)level);
+}
+
+void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own)
+{
+    const uint16_t dw = wattset_chan_dw(watts);
+    const uint8_t under = step_under(dw, 0);
+    if (under != 0u)
+    {
+        Pmr171EepromCal_PutForm((uint8_t)(PMR171_POWER_STEPS - under), wattset_pack(dw, 1));
+        return;
+    }
+    uint8_t built;                      /* watts an older build set go on over a channel's step, as they did there */
+    const uint16_t was = wattset_unpack(own, &built);
+    Pmr171EepromCal_PutForm((uint8_t)(PMR171_POWER_STEPS - step), was != 0u && !built ? own : 0u);
+}
+
+uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under)
+{
+    const uint8_t b = pmr171_pwr_built ? wattset_chan_byte(pmr171_pwr_w) : 0u;
+    *under = b != 0u ? step_under(wattset_chan_dw(b), 1) : 0u;
+    return *under != 0u ? b : 0u;
+}
+
+int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store)
+{
+    uint8_t built;
+    const uint16_t dw = wattset_unpack(store, &built), w = pmr171_pwr_w;
+    const uint8_t b = pmr171_pwr_built;
+    const int by_level = level > ts.power_level;    /* a higher level is less power */
+    if (dw == 0u && w == 0u)
+        return by_level;
+    pwrtab_drive_t d;
+    uint16_t set;
+    float now = 0, own = 0;
+    const int rn = tx_factor(hz, RadioManagement_PowerStepDrive((uint8_t)(PMR171_POWER_STEPS - ts.power_level)), 0, &now, &d, &set);
+    pmr171_pwr_w = dw;                  /* for the sum alone: the main loop's, no interrupt reads them */
+    pmr171_pwr_built = built;
+    const int ro = tx_factor(hz, RadioManagement_PowerStepDrive((uint8_t)(PMR171_POWER_STEPS - level)), 0, &own, &d, &set);
+    pmr171_pwr_w = w;
+    pmr171_pwr_built = b;
+    return rn > 0 && ro > 0 ? own < now : by_level;   /* V/UHF and a refused drive: by the steps */
 }
 
 const char *Pmr171EepromCal_PwrWNote(uint32_t hz)

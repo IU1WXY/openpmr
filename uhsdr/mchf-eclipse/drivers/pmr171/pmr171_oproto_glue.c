@@ -32,6 +32,8 @@
 #include "pmr171_cat_glue.h"
 #include "pmr171_mainview_glue.h"   /* ctl-vfo: the strip shows split, RIT and XIT */
 #include "pmr171_txpolicy_glue.h"
+#include "wattset.h"   /* the link's watts or step (watts-power) */
+#include "pmr171_eepromcal_glue.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txcarrier_glue.h"   /* spur-guard */
 #include "pmr171_rfpath_glue.h"
@@ -411,7 +413,8 @@ static void fill_state(struct oproto_state *s)
              | (pmr171_region_lock ? 16u : 0u);
     if (ts.filter_path < AUDIO_FILTER_PATH_NUM)
         s->filter_hz = FilterInfo[FilterPathInfo[ts.filter_path].id].width;
-    s->power_dw = ts.power > 0 ? (uint16_t)(ts.power / 100) : 0;
+    s->power_dw = RadioManagement_PowerLevels() != &mchf_power_levelsInfo ? pmr171_pwr_w   /* watts-power: the watts set, 0 by step */
+                : ts.power > 0 ? (uint16_t)(ts.power / 100) : 0;
     s->power_step = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());   /* power-steps (1.6): the step set, 0 not steps; tuner-floor: raised to the floor */
     s->step_top = RadioManagement_PowerStepTopIn(0);   /* steps-30-fix: the picker's tops, 0 not steps */
     s->step_fm_top = RadioManagement_PowerStepTopIn(1);
@@ -539,13 +542,21 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
     if ((mask & OPROTO_SET_FILTER) && ts.txrx_mode != TRX_MODE_TX)
         set_filter(v->filter_hz);           /* STATE answers with the path's own width */
     const int in_steps = RadioManagement_PowerLevels() != &mchf_power_levelsInfo;   /* tx-review-5 finding 5: by the table */
-    if ((mask & OPROTO_SET_STEP) && in_steps) {   /* fix-374-2: a running scan ends first; the step held as the setter holds it */
+    /* watts-power: in steps, the watts or the step: which one, against the STATE last told (docs/protocol.md) */
+    const wattset_link_t pick = !in_steps ? WATTSET_LINK_STEP
+        : wattset_link_pick((mask & OPROTO_SET_STEP) != 0, v->power_step, (mask & OPROTO_SET_POWER) != 0, v->power_dw,
+                            P->last_state.power_step, P->last_state.power_dw);
+    if (pick == WATTSET_LINK_WATTS && Pmr171EepromCal_RemotePwrW(v->power_dw) != NULL) {
+        send_error(OPE_BAD_VALUE, m->type, seq);    /* the power stays; what came before it in the message is set */
+        return false;
+    }
+    if ((mask & OPROTO_SET_STEP) && in_steps && pick == WATTSET_LINK_STEP) {   /* fix-374-2: a running scan ends first; the step held as the setter holds it */
         const uint8_t top = RadioManagement_PowerStepTop(), st = v->power_step < 1u ? 1u : v->power_step > top ? top : v->power_step;
         Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)(PMR171_POWER_STEPS - st));
     }
-    if (mask & OPROTO_SET_STEP)   /* pa-panel: the setter the PA panel shares; it holds the step to the model's 1-PMR171_POWER_STEPS */
+    if ((mask & OPROTO_SET_STEP) && pick == WATTSET_LINK_STEP)   /* pa-panel: the setter the PA panel shares; it holds the step to the model's 1-PMR171_POWER_STEPS */
         (void)RadioManagement_SetPowerStep(v->power_step);   /* steps-usb: 26-30 as the radio's keys set them (radio-rx-3 R4 read 25) */
-    if ((mask & OPROTO_SET_POWER) && !in_steps) {   /* power-steps: watts ignored in steps, by the table */
+    if ((mask & OPROTO_SET_POWER) && !in_steps) {   /* power-steps: UHSDR's nearest level */
         uint32_t best = 0;
         int32_t best_d = INT32_MAX;
         for (uint32_t i = 0; i < mchf_power_levelsInfo.count; i++) {

@@ -8,6 +8,8 @@
 #include "codec.h"   /* Codec_VolumeLineOut: HVOL (dead-settings) */
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_chanui_glue.h"
+#include "wattset.h"
+#include "pmr171_eepromcal_glue.h"   /* watts-power: the percent as watts */
 #include "pmr171_cat_glue.h"
 #include "pmr171_modekey_glue.h"   /* sb-digi: Pmr171ModeKey_DigiStart */
 #include "pmr171_cwtext_glue.h"
@@ -910,6 +912,11 @@ static void glue_set_level(uint8_t cmd, int32_t v)
          * the levels table, never a UHSDR level there (a step 0 is held to step 1 by SetPowerLevel) */
         if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
         {   /* tuner-floor: the link's and the panel's setter; fix-374-2: a running scan ends first, as for the link's */
+            if (Pmr171EepromCal_PctOn())   /* watts-power: "100 % means 20 W": 0.2 W each; refused, the power stays */
+            {
+                (void)Pmr171EepromCal_RemotePwrW(wattset_percent_dw((uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v)));
+                break;
+            }
             const uint8_t st = cat_power_step(pmr171_pwr_range, (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v));
             Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)(PMR171_POWER_STEPS - st));
             (void)RadioManagement_SetPowerStep(st);

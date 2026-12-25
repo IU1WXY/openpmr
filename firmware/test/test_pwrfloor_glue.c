@@ -76,6 +76,19 @@ static uint32_t RadioManagement_GetTXDialFrequency(void) { return dial; }
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return &band_any; }
 static int restores;
 static void Pmr171TxProtect_RestoreNow(void) { restores++; }
+static int takes = 1, will_n;
+static uint8_t will_v;
+static int Pmr171TxProtect_LevelTakes(uint8_t level) { (void)level; return takes; }
+#define PMR171_RK_POWER 0x04u
+static void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v) { CHECK(what == PMR171_RK_POWER); will_n++; will_v = v; }
+static uint8_t pmr171_pwr_pct;
+uint8_t RadioManagement_PowerStepDrive(uint8_t set);
+const char *Pmr171EepromCal_RemotePwrW(uint16_t dw);
+int Pmr171EepromCal_PctOn(void);
+void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store);
+void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own);
+uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under);
+int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store);
 #include WFLOOR_FNS
 
 /* radio_management.c's side: in steps, the hold and the step-down as the TX protection says */
@@ -520,7 +533,73 @@ static uint16_t at(uint8_t mode, uint8_t watt, uint8_t floor)
     return Pmr171EepromCal_PwrWFloor(HZ_40, floor);
 }
 
-int main(void)
+/* watts-power-3: a channel's power, the VFO's own back, the computer's watts. to: batch 11's own code reads these
+ * (test_pwr_b11.c): the store, the level, a channel's two bytes, and this build's drive for them */
+static void forms(FILE *to)
+{
+    static const uint8_t lvl_step[6] = { 0, 1, 1, 2, 6, 25 };    /* chanui_power_step's */
+    memset(pmr171_pwrtab, 0xFF, sizeof pmr171_pwrtab);
+    pmr171_board.model = pmr171_rfpath_model = EEPROMCAL_MODEL_PMR171;
+    pmr171_board.a = 2;
+    pmr171_watt_w = 20; pmr171_txcal.ok = 1; pmr171_low_power = 1;
+    held = stepped = 0; refuse_ok = false; ts.txrx_mode = TRX_MODE_RX; takes = 1;
+    ts.band = &band_any;
+    for (uint8_t range = 0; range < 2u; range++)
+        for (unsigned i = 0; i < NB + NO; i++)
+            for (uint8_t mode = DEMOD_USB; mode <= DEMOD_DIGI; mode++)
+                for (unsigned k = 0; k < WATTSET_CHAN_N; k++) {
+                    const uint8_t b = (uint8_t)(WATTSET_CHAN_BIT | k), st = (uint8_t)(k % 30u + 1u);
+                    const uint16_t dw = wattset_chan_dw(b);
+                    uint8_t u = 0;
+                    pmr171_txcal.range = range; dial = i < NB ? bands[i] : others[i - NB]; ts.dmod_mode = mode;
+                    volts = k & 1u ? 12.2f : 0.0f;
+                    if (!can_w(50)) CHECK(set_w(150) == NULL); else CHECK(set_w(50) == NULL);
+                    const uint16_t own = pmr171_pwr_store;
+                    const uint8_t lvl = ts.power_level;
+                    const float fown = key_up();
+                    Pmr171EepromCal_PutChan(b, 3, own);
+                    const float f = key_up();
+                    CHECK(pmr171_pwr_store == (WATTSET_BUILT | dw) && Pmr171EepromCal_ChanWatts(&u) == b && u >= 1u);
+                    CHECK(u <= PMR171_POWER_STEPS - ts.power_level);      /* under them on both ranges */
+                    if (to) {
+                        uint8_t e2 = 1;
+                        for (uint8_t p = 1; p <= 5u; p++) if (lvl_step[p] <= u && lvl_step[p] > lvl_step[e2]) e2 = p;
+                        fprintf(to, "%u %u %u %u %u %u %u %.9g\n", range, (unsigned)dial, mode, pmr171_pwr_store, ts.power_level, b, e2, (double)f);
+                    }
+                    if (can_w(dw)) CHECK(set_w(dw) == NULL && key_up() == f);
+                    Pmr171EepromCal_PutChan(0, st, own);                  /* a step's: as the step set there */
+                    const float fs = key_up();
+                    CHECK(pmr171_pwr_store == 0u && RadioManagement_PowerStepSet() == st && fs == batch11());
+                    Pmr171EepromCal_PutChan(0, st, 80u);                  /* an older build's watts go on over it */
+                    CHECK(pmr171_pwr_store == 80u && pmr171_pwr_w == 80u && RadioManagement_PowerStepSet() == st);
+                    Pmr171EepromCal_PutForm(lvl, own);
+                    CHECK(pmr171_pwr_store == own && ts.power_level == lvl && key_up() == fown);
+                }
+    dial = HZ_20; ts.dmod_mode = DEMOD_USB; pmr171_txcal.range = 0; volts = 0;
+    CHECK(set_w(20) == NULL);
+    const uint16_t w2 = pmr171_pwr_store;
+    const uint8_t l2 = ts.power_level;
+    CHECK(set_w(100) == NULL);                                            /* a keyed move: the lower drive, watts or a step */
+    CHECK(Pmr171EepromCal_FormLess(dial, l2, w2) == 1 && pmr171_pwr_w == 100u && pmr171_pwr_built == 1u);
+    CHECK(Pmr171EepromCal_FormLess(dial, ts.power_level, pmr171_pwr_store) == 0);
+    CHECK(Pmr171EepromCal_FormLess(dial, 0, 0) == 0 && Pmr171EepromCal_FormLess(dial, PMR171_POWER_STEPS - 1u, 0) == 1);
+    CHECK(Pmr171EepromCal_FormLess(dial, ts.power_level, 0) == 1);        /* the step beside them, alone: under them */
+    CHECK(RadioManagement_SetPowerStep(25) && Pmr171EepromCal_FormLess(dial, l2, w2) == 1);
+    CHECK(Pmr171EepromCal_FormLess(dial, 4, 0) == 0 && Pmr171EepromCal_FormLess(dial, 6, 0) == 1);   /* both steps: the level */
+    will_n = 0; pmr171_watt_w = 5;                                        /* the computer's: refused, no scan ends */
+    CHECK(Pmr171EepromCal_RemotePwrW(60) != NULL && will_n == 0 && pmr171_pwr_w == 0u);
+    CHECK(Pmr171EepromCal_RemotePwrW(50) == NULL && will_n == 1 && will_v == ts.power_level && pmr171_pwr_store == (WATTSET_BUILT | 50u));
+    pmr171_watt_w = 20;
+    ts.txrx_mode = TRX_MODE_TX; takes = 0;                                /* a hot PA's hold: its end would undo it */
+    CHECK(set_w(20) != NULL && pmr171_pwr_w == 50u && Pmr171EepromCal_RemotePwrW(20) != NULL && will_n == 1);
+    takes = 1; CHECK(set_w(20) == NULL && pmr171_pwr_w == 20u);
+    ts.txrx_mode = TRX_MODE_RX; takes = 0; CHECK(set_w(30) == NULL); takes = 1;
+    CHECK(!Pmr171EepromCal_PctOn()); pmr171_pwr_pct = 1; CHECK(Pmr171EepromCal_PctOn());
+    pmr171_board.a = 9; CHECK(!Pmr171EepromCal_PctOn());                  /* no built-in table: the stock's step */
+    pmr171_board.a = 2; pmr171_pwr_pct = 0;
+}
+
+int main(int argc, char **argv)
 {
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
     const int r = pwrtab_row(m, SLOT_40);
@@ -559,6 +638,10 @@ int main(void)
     CHECK(!Pmr171EepromCal_PwrWOn(HZ_40) && at(DEMOD_CW, 20, 14) == 0u);
     under_floor();
     built_in();
+    FILE *to = argc > 1 ? fopen(argv[1], "w") : NULL;
+    CHECK(argc < 2 || to != NULL);
+    forms(to);
+    CHECK(!to || fclose(to) == 0);
     printf("pwrfloor glue: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }
