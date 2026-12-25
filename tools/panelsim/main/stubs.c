@@ -216,6 +216,7 @@ void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0) { (void)max; (void)
 void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0) { (void)max; (void)t0; *calls += 1u; }   /* linked-off: the uiapps glue times its staged draws here (pmr171_keys_glue.c is not in panelsim) */
 volatile pmr171_knobdiag_t pmr171_knobdiag;   /* enc-step: the uikeys glue counts knob presses here */
 uint32_t Pmr171Keys_Physical(void) { return 0u; }
+int Pmr171Keys_TuneHeld(void) { return 0; }   /* tune-outside: TUNE is never held in the simulator */
 _Bool Pmr171Keys_AnyDown(void) { return 0; }       /* no panel key held: start-up warnings run their full time */
 uint32_t Pmr171Keys_Scan(uint32_t *raw) { if (raw) { *raw = 0u; } return 0u; }
 int32_t Pmr171Keys_DialSteps(void) { return 0; }   /* dial-own: no knob turned */
@@ -290,6 +291,7 @@ int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu:
 static int tune_keyup;
 void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
 int Pmr171TxCarrier_TuneKeyUpOn(void) { return tune_keyup; }   /* pwr-watts: kept as the radio's (review-345-adds) */
+uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0u; }   /* tune-outside: no table, so the outside carrier is refused */
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }        /* txc-fm-digi-2: the FM power loop */
@@ -306,6 +308,7 @@ unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
 const char *sim_txprotect_txt;   /* store-v2-fix-4: a note scene's text, shown once through the notes' path */
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tripped; sim_tripped = NULL; if (t == NULL) { t = sim_txprotect_txt; sim_txprotect_txt = NULL; } return t; }
+uint32_t Pmr171TxProtect_DriveMs(void) { return 0u; }   /* tune-outside: no drive went on */
 int Pmr171TxProtect_RestorePending(void) { return 0; }   /* chan-draw: the channel glue asks before a recall */
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
 void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }   /* band-drive-3 */
