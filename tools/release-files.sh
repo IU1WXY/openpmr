@@ -6,7 +6,8 @@
 # over 1,441,792 bytes (past sector 11), or over 1,179,648 (past sector 9) without --past-9 unless PAST_9 is 1 in
 # tools/check-pmr171-layout.sh beside this script and the image has the OpenPMR model mark, anything but one
 # pmr171-open-source-*.tar.gz (and the archive script's SHA256SUMS) in
-# R/source, and the unknown-board test image. Nothing is written on a refusal; on a later failure R/out is removed.
+# R/source, a test image (tools/test-images.txt),
+# and an image without this checkout's release name (pmr171_release.h) in it. Nothing is written on a refusal; on a later failure R/out is removed.
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_CEILING_DIRECTORIES
 die() { echo "$1" >&2; exit 2; }
@@ -27,8 +28,9 @@ if [ "$size" -gt 1179648 ] && [ $past9 != 1 ]; then
   # vector word 7's top three bytes, "OPM" (firmware/fwwriter/fw_mark.h)
   [ "$(od -An -tx1 -j29 -N3 "$r/FW-NEW.bin" | tr -d ' ')" = 4f504d ] || die "$over and has no OpenPMR model mark, as a stock firmware file; --past-9 allows it"
 fi
-! LC_ALL=C grep -qaF 'PMR171 UNKNOWN BOARD TEST IMAGE' "$r/FW-NEW.bin" || die "refused: FW-NEW.bin is the unknown-board test image (test row A9), never a release"
-! LC_ALL=C grep -qaF 'PMR171 DEV BIAS TEST IMAGE' "$r/FW-NEW.bin" || die "refused: FW-NEW.bin is the bias test image (bias-offset), never a release"
+why=$("$(dirname "$0")/not-test-image.sh" "$r/FW-NEW.bin" 2>&1) || die "refused: $why"
+rel=$(sed -n 's/^#define PMR171_RELEASE_NAME "\(.*\)"$/\1/p' "$(dirname "$0")/../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h")
+why=$("$(dirname "$0")/image-has-name.sh" "$r/FW-NEW.bin" "$rel" 2>&1) || die "refused: $why"
 [ -d "$r/source" ] || die "refused: $r/source is missing"
 mapfile -t files < <(ls -A -- "$r/source")
 main=()

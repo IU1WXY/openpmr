@@ -8,7 +8,7 @@ opens; never commit it). What the stock bootloader does with the file (docs/repo
 - the last flash word is written whole: past the file's end it takes stale bytes from its read buffer, so
   this tool pads the image with 0xFF to a multiple of 32 bytes;
 - before it jumps to the app it checks only the initial stack pointer (word 0), against 0x24000000-0x24100000.
-Refused (exit 1): an empty image, a stack pointer not strictly inside that range, a reset vector (word 1)
+Refused (exit 1): a test image (tools/test-images.txt), an empty image, a stack pointer not strictly inside that range, a reset vector (word 1)
 that is not a Thumb address inside the image, and an image that would reach past our app's sectors 1-11
 (0x08180000, layout-11: sectors 12-13 hold our store, 14-15 the unit's own store). An image past sector 9 (over 1,179,648
 bytes) is taken when this tree's images may go there (PAST_9=1 in tools/check-pmr171-layout.sh beside this file) and it has
@@ -21,8 +21,7 @@ import sys
 
 APP_BASE = 0x08020000
 APP_END = 0x08180000          # end of sector 11 (layout-11); sectors 12-15 are never ours to erase by stick
-CRASH_MARK = b"PMR171 CRASH TEST IMAGE"   # firmware-pmr171-crash only (pmr171_fault.c)
-UNKNOWN_MARK = b"PMR171 UNKNOWN BOARD TEST IMAGE"   # firmware-pmr171-unknown only (firmware/rfpath/rfp_board.c)
+TEST_IMAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-images.txt")   # the one list of their texts
 OLD_SETTINGS = 0x08140000     # sector 10: releases to 1.0-beta1-test.13 kept settings and keys in 10-11
 LAYOUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check-pmr171-layout.sh")
 MODEL_MARK = 0x4D504F         # "OPM", vector word 7's top three bytes (firmware/fwwriter/fw_mark.h); the lowest is the models
@@ -49,13 +48,19 @@ def ours(img):
     return len(img) >= 32 and struct.unpack_from("<I", img, 28)[0] >> 8 == MODEL_MARK
 
 
+def test_images():
+    """[(text, what)] of tools/test-images.txt; no list, no update file."""
+    with open(TEST_IMAGES, encoding="ascii") as f:
+        rows = [ln.rstrip("\n").split("\t") for ln in f if ln.strip() and not ln.startswith("#")]
+    if not rows:
+        sys.exit("no test image in %s" % TEST_IMAGES)
+    return [(text.encode(), what) for text, what in rows]
+
+
 def check(img, past_9=False, opened=False):
     """Returns (padded image, list of problems). past_9: --past-9; opened: past_9_open()."""
     errs = []
-    if CRASH_MARK in img:
-        errs.append("this is the crash test image: it stops at start-up on purpose")
-    if UNKNOWN_MARK in img:
-        errs.append("this is the unknown-board test image: receive only on every radio, never a release")
+    errs += ["this is " + what for text, what in test_images() if text in img]
     if len(img) < 8:
         return img, ["image too short for a vector table (%d bytes)" % len(img)]
     sp, reset = struct.unpack_from("<II", img, 0)
