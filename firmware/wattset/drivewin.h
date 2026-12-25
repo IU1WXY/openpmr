@@ -44,15 +44,14 @@ const dwin_row_t *dwin_row(uint8_t model, uint8_t variant, uint8_t range, uint32
 /* The level of what is sent, against CW's at one factor: the least and the most it has. A window is judged by both, and its
  * edge by the most, so that no carrier's edge is inside. test_digsend reads each of these from the radio's own audio path. */
 typedef struct { float lo, hi; } dwin_level_t;
-#define DWIN_L_TUNE ((dwin_level_t){ 1.037f, 1.053f })  /* TUNE: 1.038 with the TX compressor OFF, 1.052 at 12 */
+#define DWIN_L_TUNE ((dwin_level_t){ 1.037f, 1.053f })  /* TUNE: 1.040 (own-gain); kept as wide as it was with the user's compressor */
 #define DWIN_L_TUNE_CW ((dwin_level_t){ 1.0f, 1.0f })       /* TUNE in CW */
 #define DWIN_L_TUNE_FM ((dwin_level_t){ 0.875f, 0.875f })   /* and in FM, FM's own carrier */
 #define DWIN_L_RTTY ((dwin_level_t){ 1.109f, 1.110f })  /* RTTY's own generator, whatever the compressor, and in TUNE */
-#define DWIN_GAIN_BEACON 2.5f                           /* a WSPR beacon's gain, whatever the compressor: its default's (tx_processor.c) */
 #define DWIN_L_PATH 1.037f                              /* the most the SSB path gives: its ALC holds the tones there */
-/* The radio's own tones in USB and LSB, from from_hz to to_hz of audio. gain: the compressor's before the ALC, 1 when it is
- * OFF or our own is on, where the tones reach about half of CW's level. swings: Olivia's and SSTV's, whose level moves */
-dwin_level_t dwin_tones(int swings, uint16_t from_hz, uint16_t to_hz, float gain);
+/* The radio's own tones in USB and LSB, from from_hz to to_hz of audio. own-gain: one level, whatever the TX compressor is set
+ * to, since tx_processor.c gives them a gain of their own (TX_OWN_GAIN). lo is SSTV's and Olivia's mean level too: they swing */
+dwin_level_t dwin_tones(uint16_t from_hz, uint16_t to_hz);
 
 /* 1 when the supply read (10 mV, 0 not known), or the bias, leaves r with no window */
 int dwin_clear(const dwin_row_t *r, uint8_t bias_pct, uint16_t supply_10mv);

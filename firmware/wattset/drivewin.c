@@ -20,13 +20,11 @@ const dwin_row_t *dwin_row(uint8_t model, uint8_t variant, uint8_t range, uint32
     return NULL;
 }
 
-dwin_level_t dwin_tones(int swings, uint16_t from_hz, uint16_t to_hz, float gain)
+dwin_level_t dwin_tones(uint16_t from_hz, uint16_t to_hz)
 {
     /* the TX filters' and the sideband's ends take some off; the ALC holds the most at DWIN_L_PATH */
     const int mid = from_hz >= 600u && to_hz <= 2550u, in = from_hz >= 300u && to_hz <= 2800u;
-    const float lo = (mid ? 0.48f : in ? 0.40f : 0.19f) * gain, top = mid ? 1.0f : in ? 0.80f : 0.48f;
-    const float hi = (swings ? 0.62f : 0.57f) * gain;
-    return (dwin_level_t){ lo < top ? lo : top, hi < DWIN_L_PATH ? hi : DWIN_L_PATH };
+    return (dwin_level_t){ mid ? 1.0f : in ? 0.80f : 0.475f, DWIN_L_PATH };
 }
 
 static const dwin_win_t *window(const dwin_row_t *r, uint8_t bias_pct, uint16_t supply_10mv)

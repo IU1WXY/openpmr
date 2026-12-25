@@ -80,13 +80,12 @@ static void levels(void)
         { "CW", { 1.0f, 1.0f } }, { "FM", { 0.875f, 0.875f } }, { "TUNE", DWIN_L_TUNE }, { "RTTY", DWIN_L_RTTY } };
     for (unsigned b = 0; b < 2u; b++) {
         const dwin_row_t *r = dwin_row(PMR, 2u, 1u, b ? 24940000u : 18100000u);
-        for (unsigned i = 0; i < sizeof k / sizeof k[0] + 6u; i++) {
+        for (unsigned i = 0; i < sizeof k / sizeof k[0] + 3u; i++) {
             dwin_level_t l;
             if (i < sizeof k / sizeof k[0]) l = k[i].l;
             else {
-                static const float gain[] = { 1.0f, 1.5f, 2.5f };
-                const unsigned j = i - (unsigned)(sizeof k / sizeof k[0]);
-                l = dwin_tones(j >= 3u, 1500u, 1600u, gain[j % 3u]);
+                static const uint16_t hz[] = { 1500u, 300u, 200u };
+                l = dwin_tones(hz[i - (unsigned)(sizeof k / sizeof k[0])], 1600u);
             }
             CHECK(l.lo > 0.0f && l.lo <= l.hi && l.hi < 1.2f);
             for (unsigned n = 1; n < 3000u; n++) {
@@ -100,14 +99,13 @@ static void levels(void)
             }
         }
     }
-    /* 17 m, by hand: RTTY steps 8 and 9 (10 gives 0.1098); FT8 at 1500 Hz with the compressor at 2 steps 8 to 10, OFF 15 to
-     * 22 and nothing at 8 to 10; tones at the ends of the filter are judged by what is left of them */
+    /* 17 m, by hand: RTTY steps 8 and 9 (10 gives 0.1098); FT8 at 1500 Hz steps 8 to 10, whatever the compressor
+     * is (own-gain); tones at the ends of the filter are judged by what is left of them */
     const dwin_row_t *r = dwin_row(PMR, 2u, 1u, 18100000u);
-    const dwin_level_t ft = dwin_tones(0, 1500u, 1600u, 2.5f), off = dwin_tones(0, 1500u, 1600u, 1.0f), low = dwin_tones(0, 300u, 400u, 2.5f);
+    const dwin_level_t ft = dwin_tones(1500u, 1600u), low = dwin_tones(300u, 400u);
     for (unsigned s = 1; s <= 25u; s++) {
         CHECK(same(dwin_factor(r, 0u, 0u, DWIN_L_RTTY, step(s)), step(s)) == !(s == 8u || s == 9u));
         CHECK(same(dwin_factor(r, 0u, 0u, ft, step(s)), step(s)) == !(s >= 8u && s <= 10u));
-        CHECK(same(dwin_factor(r, 0u, 0u, off, step(s)), step(s)) == !(s >= 15u && s <= 22u));
         CHECK(same(dwin_factor(r, 0u, 0u, low, step(s)), step(s)) == !(s >= 8u && s <= 13u));
     }
     CHECK(same(dwin_factor(r, 0u, 0u, (dwin_level_t){ 0.0f, 0.0f }, step(9)), step(9)));     /* no level: nothing goes out */

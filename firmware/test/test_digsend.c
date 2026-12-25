@@ -4,6 +4,7 @@
  * to the I and Q of the DAC, against the same tones as 16-bit samples through usbd_audio_if.c's own buffer. The Makefile
  * takes both from the fork (DSND_D), with the sample format, the levels, the filters' taps, the compressor's levels and
  * the glue's fills; only CMSIS-DSP, the settings and the generators no send uses are made here.
+ * And each of them, and a WSPR beacon, is the same sample for sample whatever the TX compressor is (own-gain).
  * And USB I/Q as the source sits where USB sound does, and nothing any source gives leaves over the drive (digiq).
  *   test_digsend        the tests
  *   test_digsend -v     and the table */
@@ -257,7 +258,14 @@ static void Pmr171AmLin_Block(float *a, unsigned n) { amlin_run(&am_state, &am_m
 static void Pmr171AmLin_Start(void) {}
 static void Pmr171AmLin_Block(float *a, unsigned n) { (void)a; (void)n; }
 #endif
+/* own-gain: as_today sends as before it: no send of ours is told of, so its samples get the user's compressor, as an app's do
+ * (the two ceilings are one figure, 1.037) */
+static bool as_today;
+int own_or_app(AudioSample_t *a, uint16_t n);
+int own_or_app(AudioSample_t *a, uint16_t n) { const int r = Pmr171Ft8_TxAudio(a, n); return as_today ? 0 : r; }
+#define Pmr171Ft8_TxAudio own_or_app
 #include DSND_TXP                  /* tx_processor.c, whole */
+#undef Pmr171Ft8_TxAudio
 #pragma GCC diagnostic pop
 
 /* --- the senders: their engines' fills as the glue has them --- */
@@ -372,6 +380,16 @@ static void prepare(int s, bool lsb, uint32_t lead_ms)
     if (rc) { printf("FAIL: %s doesn't start\n", name[s]); exit(1); }
 }
 
+static void silent(void) { ov_audio = js_audio = tx_audio = t_keyed = t_state = 0; wv_audio = 0; }
+/* s, or for SENDERS a WSPR beacon at 1500 Hz, from its first sample */
+static const char *begin(int s, bool lsb)
+{
+    silent();
+    if (s < SENDERS) { prepare(s, lsb, 100); return name[s]; }
+    wv_hz = 1500; wv_ph = 0; wv_n = 0; wv_audio = 2;
+    return "WSPR";
+}
+
 /* the sender's samples as its engine gives them, amplitude 1 */
 static uint32_t engine(int s, float *f, uint32_t n)
 {
@@ -384,6 +402,7 @@ static uint32_t engine(int s, float *f, uint32_t n)
 static float src[MAXN];            /* what an app would send for the same tones, amplitude 1 */
 static float I[2][MAXN], Q[2][MAXN], alc[2][MAXN / IQ_BLOCK_SIZE];   /* 0 ours, 1 USB audio's */
 static int len;                    /* samples of the send, or as much of it as is looked at */
+static int sent[SENDERS];          /* the same for each, whole */
 
 static void key_up(int16_t comp, uint8_t ours)
 {
@@ -395,6 +414,8 @@ static void key_up(int16_t comp, uint8_t ours)
     ads.alc_val = 0.05f;               /* what the last TX left */
     TxProcessor_PrepareRun();
 }
+
+static int cut_in = -1, cut_out, cut_s;     /* a send of ours in the middle of the computer's audio, blocks; -1 none */
 
 /* one key-up of len and TAIL samples. usb: from the computer, src at -6 dBFS; else the glue's own send */
 static void run(int k, int mute)
@@ -414,6 +435,8 @@ static void run(int k, int mute)
         if (k)
             for (int j = 0; j < IQ_BLOCK_SIZE; j++, fed++)
                 for (int c = 0; c < 2; c++) audio_out_put_buffer((int16_t)lrintf((fed < len ? src[fed] : 0.0f) * 16384.0f));
+        if (cut_in >= 0 && b == cut_in) (void)begin(cut_s, false);
+        if (cut_in >= 0 && b == cut_out) silent();
         TxProcessor_Run(mic, dst, side, IQ_BLOCK_SIZE, b < mute);
         for (int j = 0; j < IQ_BLOCK_SIZE; j++) {
             I[k][b * IQ_BLOCK_SIZE + j] = (float)(dst[j].l / (65536.0 * 32768.0 * DRIVE));
@@ -554,7 +577,6 @@ static void sources(void)
 
 /* window-guard: the level each send has against CW's is what wattset/drivewin.c says it is, so that its window on 17 and 12 m
  * is judged by the drive the bench would see. from, to: the audio Hz the sender's glue gives (pmr171_pttstop_glue.c) */
-static float path_gain(void) { return (float)ts.alc_tx_postfilt_gain_var / 2.0f + 0.5f; }
 static void level_is(dwin_level_t l, double least, double most, const char *what, float hz, int comp)
 {
     CHECK(most <= l.hi * 1.004 && most > l.hi * 0.75, "%s at %.0f Hz, compressor %d: %.3f of CW's, the guard's most %.3f", what, hz, comp, most, l.hi);
@@ -576,7 +598,7 @@ static void guard_levels(void)
                 run(0, 0);
                 double lo = 9;
                 for (int i = 9600; i < len; i++) lo = fmin(lo, hypot(I[0][i], Q[0][i]));
-                level_is(dwin_tones(0, (uint16_t)ft_hz, (uint16_t)(ft_hz + 100), path_gain()), lo, top_of(9600, len), "FT8", ft_hz, comp);
+                level_is(dwin_tones((uint16_t)ft_hz, (uint16_t)(ft_hz + 100)), lo, top_of(9600, len), "FT8", ft_hz, comp);
             }
     ft_hz = 1500;
     ts.tx_filter = 0;
@@ -586,14 +608,14 @@ static void guard_levels(void)
 
 /* window-guard-3: a WSPR beacon goes out alike, sample for sample, whatever the TX compressor is: OFF, 0 to 12, the custom one,
  * or our own; as with the default, 2, which its watts and its message are worked out with. The user's setting stays */
-static float bI[6 * 48000], bQ[6 * 48000];
+static float bI[MAXN], bQ[MAXN];
 static void beacon(void)
 {
     static const double hz[] = { 1410, 1500, 1590 };
     ts.tx_audio_source = TX_AUDIO_DIG;
-    len = (int)(sizeof bI / sizeof *bI) - TAIL;
+    len = 6 * 48000 - TAIL;
     for (int m = 0; m < 2; m++) for (int h = m; h < 3 - m; h++) for (int c = -2; c <= TX_AUDIO_COMPRESSION_MAX + 3; c++) {
-        /* -2: the default, to compare with; then -1 to 13; then our own at 1, 5 and 10 */
+        /* -2: the default, as it went out before own-gain, to compare with; then -1 to 13; then our own at 1, 5 and 10 */
         const int16_t comp = (int16_t)(c == -2 ? TX_AUDIO_COMPRESSION_DEFAULT : c > TX_AUDIO_COMPRESSION_MAX ? 12 : c);
         const uint8_t ours = c <= TX_AUDIO_COMPRESSION_MAX ? 0 : c == TX_AUDIO_COMPRESSION_MAX + 1 ? 1 : c == TX_AUDIO_COMPRESSION_MAX + 2 ? 5 : 10;
         ts.dmod_mode = m ? DEMOD_LSB : DEMOD_USB;
@@ -601,6 +623,7 @@ static void beacon(void)
         wv_audio = 1;                                   /* silence, as in the first blocks of a beacon's key-up */
         wv_hz = hz[h]; wv_ph = 0; wv_n = 0;
         key_up(comp, ours);
+        as_today = c == -2;
         const int l0 = len;
         len = 48000 - TAIL; run(0, 0); len = l0;        /* the last TX's samples out of the delay line */
         CHECK(top_of(0, 48000) < 0.01 || c == -2, "a beacon's silence: %.3f", top_of(0, 48000));
@@ -614,18 +637,124 @@ static void beacon(void)
             off = fmax(off, hypot(I[0][i] - bI[i], Q[0][i] - bQ[i]));
             if (i >= 4 * 48000) {   /* the ALC up from the least the last TX can leave */ lo = fmin(lo, e); hi = fmax(hi, e); }
         }
-        const dwin_level_t l = dwin_tones(0, 1400, 1600, DWIN_GAIN_BEACON);     /* as pmr171_eepromcal_glue.c's win_level */
+        const dwin_level_t l = dwin_tones(1400, 1600);     /* as pmr171_eepromcal_glue.c's win_level */
         if (verbose && h == 1) printf("beacon, %s, compressor %d, ours %u: %.3f to %.3f of CW's\n", m ? "LSB" : "USB", comp, ours, lo, hi);
         CHECK(off < 1e-6, "a beacon, compressor %d, ours %u, at %.0f Hz: %.4f off the default's", comp, ours, hz[h], off);
         /* wattstab's SSB level, 1.037: 2 %% of drive is 0.2 dB of power */
         CHECK(lo > 1.037 * 0.98 && hi < 1.037 * 1.004, "a beacon, compressor %d, ours %u: %.3f to %.3f of CW's", comp, ours, lo, hi);
         CHECK(lo >= l.lo && hi <= l.hi * 1.004, "a beacon's level, %.3f to %.3f, the guard's %.3f to %.3f", lo, hi, l.lo, l.hi);
         CHECK(ts.tx_comp_level == comp && pmr171_tx_comp == ours && ts.alc_tx_postfilt_gain_var == g && ts.alc_decay_var == d, "the user's compressor, %d, was changed", comp);
-        CHECK((float)alc_params[TX_AUDIO_COMPRESSION_DEFAULT].tx_postfilt_gain / 2.0f + 0.5f == DWIN_GAIN_BEACON, "the default's gain");
+        CHECK((float)alc_params[TX_AUDIO_COMPRESSION_DEFAULT].tx_postfilt_gain / 2.0f + 0.5f == TX_OWN_GAIN, "the default's gain");
     }
     wv_audio = 0;
+    as_today = false;
     pmr171_tx_comp = 0;
     ts.dmod_mode = DEMOD_USB;
+}
+
+/* own-gain: every send of ours as it was at compressor 2, sample for sample, with the compressor OFF, 0 to 12, custom at its
+ * hardest or its softest, and our own at 1, 5 and 10; the user's settings stay. The whole send with it OFF, 3 s with the
+ * rest. And never more than it was at 2 to 10, by its peak and by its mean */
+static double mean_of(int from, int to) { double p = 0; for (int i = from; i < to; i++) p += (double)I[0][i] * I[0][i] + (double)Q[0][i] * Q[0][i]; return sqrt(p / (to - from)); }
+static void alike(void)
+{
+    static const struct { int16_t comp; uint8_t ours, gain, decay; } set[] = {
+        { -1, 0, 0, 0 }, { 0, 0, 0, 0 }, { 1, 0, 0, 0 }, { 2, 0, 0, 0 }, { 3, 0, 0, 0 }, { 4, 0, 0, 0 }, { 5, 0, 0, 0 }, { 6, 0, 0, 0 }, { 7, 0, 0, 0 },
+        { 8, 0, 0, 0 }, { 9, 0, 0, 0 }, { 10, 0, 0, 0 }, { 11, 0, 0, 0 }, { 12, 0, 0, 0 }, { TX_AUDIO_COMPRESSION_SV, 0, 25, 0 },
+        { TX_AUDIO_COMPRESSION_SV, 0, 1, 20 }, { -1, 1, 0, 0 }, { 2, 5, 0, 0 }, { 12, 10, 0, 0 } };
+    ts.tx_audio_source = TX_AUDIO_DIG;
+    for (int s = 0; s <= SENDERS; s++) for (int lsb = 0; lsb < 2; lsb++) {
+        ts.dmod_mode = lsb ? DEMOD_LSB : DEMOD_USB;
+        const char *const what = begin(s, lsb);
+        const int whole = s < SENDERS ? sent[s] : 6 * 48000, part = whole < 3 * 48000 ? whole : 3 * 48000;
+        as_today = true;
+        key_up(TX_AUDIO_COMPRESSION_DEFAULT, 0);
+        len = whole;
+        run(0, 0);
+        as_today = false;
+        memcpy(bI, I[0], (size_t)whole * sizeof(float));
+        memcpy(bQ, Q[0], (size_t)whole * sizeof(float));
+        const double top = top_of(0, part), mean = mean_of(0, part);
+        CHECK(top > 1.0, "%s: nothing to compare with, %.3f", what, top);
+        for (unsigned c = 0; c < sizeof set / sizeof *set; c++) {
+            len = c ? part : whole;
+            begin(s, lsb);
+            ts.alc_tx_postfilt_gain = set[c].gain; ts.alc_decay = set[c].decay;
+            key_up(set[c].comp, set[c].ours);
+            const uint32_t g = ts.alc_tx_postfilt_gain_var, d = ts.alc_decay_var;
+            const float32_t dv = ads.alc_decay;
+            run(0, 0);
+            CHECK(!memcmp(I[0], bI, (size_t)len * sizeof(float)) && !memcmp(Q[0], bQ, (size_t)len * sizeof(float)), "%s, %s, compressor %d, ours %u: not as at 2 before", what, lsb ? "LSB" : "USB", set[c].comp, set[c].ours);
+            CHECK(ts.tx_comp_level == set[c].comp && pmr171_tx_comp == set[c].ours && ts.alc_tx_postfilt_gain_var == g && ts.alc_decay_var == d && ads.alc_decay == dv, "%s: the user's compressor, %d, was changed", what, set[c].comp);
+        }
+        for (int16_t comp = -1; comp <= 10; comp++) {
+            begin(s, lsb);
+            as_today = true;
+            key_up(comp, 0);
+            len = part;
+            run(0, 0);
+            as_today = false;
+            const double t = top_of(0, part), e = mean_of(0, part);
+            if (verbose && !lsb && (comp < 0 || comp == 2 || comp == 10)) printf("%-15s before, compressor %-3d peak %.3f mean %.3f; now %.3f %.3f\n", what, comp, t, e, top, mean);
+            CHECK(comp < 2 || (top <= t * 1.0002 && mean <= e * 1.0002), "%s, compressor %d: peak %.4f was %.4f, mean %.4f was %.4f", what, comp, top, t, mean, e);
+        }
+    }
+    silent();
+    ts.alc_tx_postfilt_gain = ts.alc_decay = 0;
+    pmr171_tx_comp = 0;
+    ts.dmod_mode = DEMOD_USB;
+}
+
+/* own-gain: what one leaves the other. A key-up starts from rest: a send after loud voice, and an app's audio after a send, are
+ * sample for sample as after silence. And a send that starts and ends inside one key-up of the computer's loudest audio, with
+ * the look-ahead and the ALC full of the other's: no sample over the ceiling both have */
+static void carry(void)
+{
+    static const int16_t comps[] = { -1, 0, 2, 12 };
+    uint32_t r = 1;
+    ts.dmod_mode = DEMOD_USB;
+    for (int s = 0; s <= SENDERS; s++) for (unsigned c = 0; c < 5; c++) {
+        const int16_t comp = c < 4 ? comps[c] : -1;
+        const uint8_t ours = c < 4 ? 0 : 10;
+        const char *what = "";
+        len = 48000;
+        for (int i = 0; i < len + TAIL + 2 * (int)USB_AUDIO_OUT_BUF_SIZE; i++) {     /* square, then noise, then a tone, at full scale */
+            r = r * 1664525u + 1013904223u;
+            src[i] = i / 6000 % 3 == 0 ? (i & 32 ? 1.999f : -1.999f) : i / 6000 % 3 == 1 ? (float)((int32_t)r / 2147483648.0 * 1.999) : (float)(1.999 * sin(2 * M_PI * i / 48));
+        }
+        ts.tx_audio_source = TX_AUDIO_DIG;
+        silent();
+        key_up(comp, ours);
+        for (int loud = 0; loud < 2; loud++) {
+            silent();
+            if (loud) { TxProcessor_PrepareRun(); run(1, 0); ts.tx_audio_source = TX_AUDIO_MIC; TxProcessor_PrepareRun(); run(0, 0); ts.tx_audio_source = TX_AUDIO_DIG; }
+            what = begin(s, false);
+            TxProcessor_PrepareRun();
+            run(0, 0);
+            if (!loud) { memcpy(bI, I[0], sizeof bI); memcpy(bQ, Q[0], sizeof bQ); }
+        }
+        CHECK(!memcmp(I[0], bI, (size_t)len * sizeof(float)) && !memcmp(Q[0], bQ, (size_t)len * sizeof(float)), "%s after loud voice, compressor %d, ours %u: not as after silence", what, comp, ours);
+        silent();
+        TxProcessor_PrepareRun(); run(1, 0);            /* the app's after that send, then after its own */
+        memcpy(bI, I[1], sizeof bI); memcpy(bQ, Q[1], sizeof bQ);
+        TxProcessor_PrepareRun(); run(1, 0);
+        CHECK(!memcmp(I[1], bI, (size_t)len * sizeof(float)) && !memcmp(Q[1], bQ, (size_t)len * sizeof(float)), "an app's audio after %s, compressor %d, ours %u: not as after its own", what, comp, ours);
+        double most = 0;
+        int at = 0;
+        cut_s = s;
+        for (cut_in = 300; cut_in < 900; cut_in += 187) {   /* in the square, the noise and the tone */
+            cut_out = cut_in + 400;
+            silent();
+            TxProcessor_PrepareRun();
+            run(1, 0);
+            for (int i = 0; i < len + TAIL; i++) { const double e = hypot(I[1][i], Q[1][i]); if (e > most) { most = e; at = i / IQ_BLOCK_SIZE - cut_in; } }
+        }
+        cut_in = -1;
+        if (verbose) printf("%-15s inside an app's audio, compressor %d, ours %u: the most %.4f, %d blocks after its start\n", what, comp, ours, most, at);
+        CHECK(most <= TX_CEILING_SENDS * 1.001 && most > 1.0, "%s inside an app's audio, compressor %d, ours %u: %.4f, %d blocks after its start", what, comp, ours, most, at);
+    }
+    silent();
+    pmr171_tx_comp = 0;
 }
 
 /* window-guard-3: TUNE's level in each mode it goes out in, against the figure the guard has for it (win_level) */
@@ -638,9 +767,11 @@ static void tunes(void)
         { "RTTY", DEMOD_DIGI, DigitalMode_RTTY, false, DWIN_L_RTTY },
         { "AM", DEMOD_AM, 0, false, DWIN_L_TUNE }, { "PSK", DEMOD_DIGI, DigitalMode_BPSK, false, { 0, 0 } },   /* PSK: no guard */
     };
+    double lo2 = 0, hi2 = 0;
     len = 24000;
     for (unsigned k = 0; k < sizeof t / sizeof *t; k++)
-        for (int16_t comp = -1; comp <= 12; comp++) {
+        for (int16_t c = -2; c <= 12; c++) {
+            const int16_t comp = c < -1 ? 2 : c;            /* the default first: own-gain has the rest the same */
             ts.dmod_mode = t[k].mode; ts.digital_mode = t[k].digital; ts.dvmode = t[k].mode == DEMOD_DIGI;
             fm_wide = t[k].wide;
             ts.tune = true;
@@ -649,7 +780,10 @@ static void tunes(void)
             double lo = 9;
             for (int i = 9600; i < len; i++) lo = fmin(lo, hypot(I[0][i], Q[0][i]));
             const double hi = top_of(9600, len);
-            if (verbose && (comp < 1 || comp == 2 || comp == 12)) printf("TUNE in %-8s compressor %-3d %.3f to %.3f\n", t[k].what, comp, lo, hi);
+            if (c < -1) { lo2 = lo; hi2 = hi; }
+            CHECK(t[k].mode == DEMOD_AM || (fabs(lo - lo2) < 2e-4 && fabs(hi - hi2) < 2e-4), "TUNE in %s, compressor %d: %.4f to %.4f, at 2 %.4f to %.4f", t[k].what, comp, lo, hi, lo2, hi2);
+            CHECK(hi < 1.0405 || t[k].digital, "TUNE in %s, compressor %d: %.4f, it was 1.040 at 2 before", t[k].what, comp, hi);
+            if (verbose && c > -2 && (comp < 1 || comp == 2 || comp == 12)) printf("TUNE in %-8s compressor %-3d %.3f to %.3f\n", t[k].what, comp, lo, hi);
             if (t[k].l.hi > 0 && t[k].mode != DEMOD_AM) level_is(t[k].l, lo, hi, t[k].what, 0, comp);
         }
     ts.tune = ts.dvmode = false;
@@ -834,11 +968,12 @@ int main(int argc, char **argv)
                 prepare(s, lsb, 100);
                 len = 0;
                 for (uint32_t got; len < MAXN - TAIL - 32 && (got = engine(s, src + len, 32)) != 0; ) len += (int)got;
+                sent[s] = len;
                 voiced = 0;
                 tx_voice_ceiling = TX_CEILING_SENDS;   /* the computer's audio under the sends' own ceiling */
                 for (int k = 0; k < 2; k++) {
                     prepare(s, lsb, 100);
-                    key_up(set[c].comp, set[c].ours);
+                    key_up(k ? 2 : set[c].comp, k ? 0 : set[c].ours);     /* own-gain: ours at any setting is the app's at 2 */
                     if (k) ov_audio = js_audio = tx_audio = t_state = 0;   /* no send of ours: the computer's audio */
                     run(k, 0);
                     r[k] = look(k, s);
@@ -857,10 +992,10 @@ int main(int argc, char **argv)
                 CHECK(r[0].width < band[s].hi - band[s].lo + (s == SSTV ? 200 : 0) && r[0].out < r[1].out + 1, AT "%.0f Hz wide, %.1f dB outside", ATV, r[0].width, r[0].out);
                 CHECK(r[0].top_edge < r[0].top * 1.10 && r[0].out_edge < r[1].out_edge + 1, AT "a spike at an end, %.3f (%.3f), %.1f dB outside", ATV, r[0].top_edge, r[0].top, r[0].out_edge);
                 {
-                    const bool wide = s == SSTV || s >= OLIVIA;     /* their level swings: the mean over the least, the peak at the most */
+                    /* SSTV's and Olivia's level swings: the mean over the least, the peak at the most */
                     const uint16_t a = s == SSTV ? 1200 : s == OLIVIA ? 1000 : s == NBEMS ? 1250 : 1500;
                     const uint16_t b = s == SSTV ? 2300 : s == OLIVIA ? 2000 : s == NBEMS ? 1750 : s <= FT4 ? 1600 : 1750;
-                    const dwin_level_t l = dwin_tones(wide, a, b, path_gain());
+                    const dwin_level_t l = dwin_tones(a, b);
                     CHECK(r[0].top <= l.hi * 1.004 && r[0].top > l.hi * 0.80, AT "level %.3f, the guard's most %.3f", ATV, r[0].top, l.hi);
                     CHECK(r[0].rms >= l.lo * (s >= OLIVIA ? 0.80 : 0.95), AT "level %.3f, the guard's least %.3f", ATV, r[0].rms, l.lo);
                 }
@@ -873,6 +1008,8 @@ int main(int argc, char **argv)
     others();
     tunes();
     beacon();
+    alike();
+    carry();
     guard_levels();
     usb_iq();
     tx_voice_ceiling = TX_PEAK_MAX;    /* the last cut alone (test_voicelim: the limiter before it) */

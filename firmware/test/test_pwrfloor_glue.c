@@ -1443,6 +1443,49 @@ static float key_f(uint32_t hz, uint8_t st)          /* a key-up's own call, fro
     ts.txrx_mode = TRX_MODE_RX;
     return Pmr171EepromCal_TxFactor(hz, st, 0, &f) == 1 ? f : -1;     /* -1: refused, as before */
 }
+/* own-gain: the radio's own sends, every step and watt, on both ranges, every band and three supplies: one drive whatever gain
+ * the TX compressor's setting leaves, and never more than before at 2 to 10, by the level the guard gave them then */
+static dwin_level_t tones_before(int swings, float gain)       /* dwin_tones before own-gain, for 1500 to 1600 Hz */
+{
+    const float lo = 0.48f * gain, hi = (swings ? 0.62f : 0.57f) * gain;
+    return (dwin_level_t){ lo < 1.0f ? lo : 1.0f, hi < 1.037f ? hi : 1.037f };
+}
+static void own_gain(const uint32_t *hz, unsigned n)
+{
+    static const uint8_t gains[] = { 4, 6, 7, 8, 10, 12, 15, 17, 20, 1, 2, 25 };       /* 2 to 10, then OFF, 1, and 11, 12 */
+    static const float supply[] = { 12.0f, 13.2f, 13.8f };
+    const float v0 = volts;
+    const uint8_t mode0 = ts.dmod_mode;
+    unsigned seen = 0, held_n = 0;
+    for (unsigned rg = 0; rg < 2u; rg++) for (unsigned i = 0; i < n; i++) for (unsigned v = 0; v < 3u; v++)
+        for (unsigned w = 0; w < 230u; w++) for (unsigned sw = 1; sw < 3u; sw++) {     /* steps 1 to 30, then 0.1 to 20 W */
+            const uint8_t st = w < 30u ? (uint8_t)(w + 1u) : 9u;
+            pmr171_txcal.range = (uint8_t)rg;
+            volts = supply[v];
+            tones = (uint8_t)sw;
+            ts.dmod_mode = w & 1u ? DEMOD_LSB : DEMOD_USB;
+            pmr171_pwr_w = w < 30u ? 0u : (uint16_t)(w - 29u);
+            pmr171_pwr_built = pmr171_pwr_w != 0u;
+            ts.alc_tx_postfilt_gain_var = gains[0];
+            const float f = plain(hz[i], st), g = key_f(hz[i], st);
+            if (!(f > 0.0f)) continue;
+            const dwin_row_t *r = dwin_row(EEPROMCAL_MODEL_PMR171, 2, (uint8_t)rg, hz[i]);
+            for (unsigned c = 0; c < sizeof gains; c++) {
+                ts.alc_tx_postfilt_gain_var = gains[c];
+                CHECK(same_f(key_f(hz[i], st), g));
+                const dwin_level_t l = tones_before(sw == 2u, (float)gains[c] / 2.0f + 0.5f);
+                if (c < 9u) CHECK(g <= dwin_factor(r, 0, 0, l, f));
+            }
+            seen++;
+            held_n += g < f;
+        }
+    printf("own-gain: %u key-ups compared, %u held at an edge\n", seen, held_n);
+    CHECK(seen > 20000u && held_n > 100u);
+    pmr171_pwr_w = 0; pmr171_pwr_built = 0; tones = 0; volts = v0;
+    ts.alc_tx_postfilt_gain_var = 4;
+    ts.dmod_mode = mode0;
+    pmr171_txcal.range = 1;
+}
 /* a key-up and a power call through the radio's own RadioManagement_SetPowerLevel, and a supply read through its own
  * RadioManagement_WindowDrive, which Pmr171Meters_Tick calls with each keyed read (test_meters_glue.c): the drive after each */
 static float rm_call(uint8_t st) { RadioManagement_SetPowerLevel(&band_any, (power_level_t)(PMR171_POWER_STEPS - st)); return ts.tx_power_factor; }
@@ -1569,6 +1612,8 @@ static void window_guard(void)
     pmr171_board.a = 2;
     pmr171_txcal.range = 1;
 
+    own_gain(all, sizeof all / sizeof all[0]);
+
     /* CW: 17 m's steps 9 and 10 at step 8's drive, 12 m's 9; FM and DIGI by their own level */
     static const struct { uint8_t mode; uint32_t hz; uint8_t lo, hi; } t[] = {
         { DEMOD_CW, HZ_17, 9, 10 }, { DEMOD_CW, HZ_12, 9, 9 }, { DEMOD_FM, HZ_17, 10, 12 }, { DEMOD_FM, HZ_12, 10, 11 },
@@ -1593,8 +1638,7 @@ static void window_guard(void)
     ts.digital_mode = DigitalMode_BPSK; CHECK(same_f(key_f(HZ_17, 9), plain(HZ_17, 9)));
     ts.dmod_mode = DEMOD_USB;
     CHECK(same_f(key_f(HZ_17, 9), plain(HZ_17, 9)));
-    /* each by the drive it really has: FT8 with the compressor at 2 steps 8 to 10; OFF about half of it, so 15 to 22, and 8 to
-     * 10 are left alone; RTTY 8 and 9. What is on the air is at or under the lower edge, or past the upper */
+    /* each by the drive it really has: FT8 steps 8 to 10, with the compressor OFF too (own-gain); RTTY 8 and 9. What is on the air is at or under the lower edge, or past the upper */
     for (uint8_t st = 1; st <= 25u; st++) {
         ts.dmod_mode = DEMOD_USB;
         tones = 1;
@@ -1603,7 +1647,7 @@ static void window_guard(void)
         CHECK(same_f(f, g) == !(st >= 8u && st <= 10u) && (g * 1.037f <= 0.0793f || g >= 0.1088f));
         ts.alc_tx_postfilt_gain_var = 1;
         g = key_f(HZ_17, st);
-        CHECK(same_f(f, g) == !(st >= 15u && st <= 22u) && (g * 0.566f <= 0.0793f || g * 0.50f >= 0.1088f));
+        CHECK(same_f(f, g) == !(st >= 8u && st <= 10u) && (g * 1.037f <= 0.0793f || g >= 0.1088f));
         ts.alc_tx_postfilt_gain_var = 4;
         tones = 0;
         ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY;

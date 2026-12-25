@@ -72,7 +72,7 @@ static void ws_pass(uint32_t ms)
         AudioSample_t a[480];
         for (int i = 0; i < 480; i++) a[i].l = a[i].r = 7;
         const int kind = Pmr171Ft8_TxAudio(a, 480);
-        CHECK(kind == (Pmr171WsprTx_Audio() ? 2 : 0), "a beacon's samples are told apart, for its gain: %d", kind);
+        CHECK((kind != 0) == (Pmr171WsprTx_Audio() != 0), "a beacon's samples are the radio's own, for their gain: %d", kind);
         const uint32_t into = ws_into();
         if (ts.txrx_mode == TRX_MODE_TX && into < 114000u) for (int i = 0; i < 120; i++) {
             ws_pc |= a[4 * i].l == 7;

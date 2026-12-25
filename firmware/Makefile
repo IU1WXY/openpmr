@@ -2005,7 +2005,7 @@ build/test_txpeak: build/audio_bits.h test/test_txpeak.c test/glue_cut.awk $(TXP
 	(grep -hE '^#define.*NUM_TAPS' $(TXPK_D)/audio/filters/iq_tx_filter.h; grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iq_tx_filter.c) > build/txpk_taps.c
 	awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(TXPK_D)/pmr171/pmr171_afx.c > build/txpk_uhsdrlevel.c
 	awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(TXPK_D)/audio/audio_management.c > build/txpk_comp.c
-	(grep -E '^(#define TX_BEACON_|static bool tx_beacon;)' $(TXPK_TX); awk -f test/glue_cut.awk -v re='^static (void TxProcessor_(VoiceCompressor|PrepareVoice)|bool TxProcessor_(SSB|AM))[(]' $(TXPK_TX)) > build/txpk_code.c
+	(grep -E '^(#define TX_OWN_|static bool tx_own;)' $(TXPK_TX); awk -f test/glue_cut.awk -v re='^static (void TxProcessor_(VoiceCompressor|PrepareVoice)|bool TxProcessor_(SSB|AM))[(]' $(TXPK_TX)) > build/txpk_code.c
 	(echo 'if (0) {}'; awk '/^    else if\(is_ssb\(dmod_mode\)\)/ { p = 1 } /^    else if\(dmod_mode == DEMOD_FM\)/ { exit } p { print }' $(TXPK_TX)) > build/txpk_branch.c
 	for f in $(TXPK_CUT); do test $$(wc -l < build/txpk_$$f.c) -gt 1 || { echo "txpeak: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -I. -Iaudiofx -DPMR171_CAT -DPMR171_BOARD $(foreach f,$(TXPK_CUT),-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') -Iamlin -Iwattstab test/test_txpeak.c $(AFX) $(AMLN) -o $@ -lm
@@ -2023,7 +2023,7 @@ run-ambench: $(AMB_T)
 build/test_ambench: build/test_txpeak test/test_ambench.c $(AMB_FL) $(AMB_GD)/pmr171_amlin_glue.c $(AMLN) amlin/amlin.h ../tools/watts/readings.txt | build
 	grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iir_2k7_tx_bpf.c > build/amb_iir.c
 	(echo '#define IQ_TX_NUM_TAPS_MAX 201'; grep -E '^#define FIR_TX_HILBERT_STATE_SIZE|^static float +__MCHF_SPECIALMEM +Fir_Tx_Hilbert_State_' $(TXPK_D)/audio/audio_filter.c) > build/amb_state.c
-	(grep -E '^(#define TX_BEACON_|static bool tx_beacon;)' $(TXPK_TX); awk -f test/glue_cut.awk -v re='^static (void TxProcessor_VoiceCompressor|bool TxProcessor_AM)[(]' $(TXPK_TX)) > build/amb_code.c
+	(grep -E '^(#define TX_OWN_|static bool tx_own;)' $(TXPK_TX); awk -f test/glue_cut.awk -v re='^static (void TxProcessor_VoiceCompressor|bool TxProcessor_AM)[(]' $(TXPK_TX)) > build/amb_code.c
 	awk -f test/glue_cut.awk -v re='^static (amlin_map_t|volatile uint8_t|amlin_t) ' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_glue.c
 	awk -f test/glue_cut.awk -v re='^void Pmr171AmLin_' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_mod.c
 	awk -f test/glue_cut.awk -v re='^(void TxProcessor_PrepareRun|static void TxProcessor_SoundClear)[(].*[^;]$$' $(TXPK_TX) >> build/amb_mod.c
@@ -2054,7 +2054,7 @@ build/test_fmdev: test/test_fmdev.c test/glue_cut.awk $(FMDV_SRC) $(FMDV_LIB) pa
 	awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(FMDV_D)/pmr171/pmr171_afx.c > build/fmdv_uhsdrlevel.c
 	awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(FMDV_D)/audio/audio_management.c > build/fmdv_comp.c
 	(grep '^#define APRS_TX_LEVEL' $(FMDV_GL:.c=.h); awk -f test/glue_cut.awk -v re='^(void|bool|int) Pmr171Aprs_TxAudio[(]' $(FMDV_GL)) > build/fmdv_glue.c
-	(grep -E '^(#define[[:space:]]+(FM_|TX_LIM_|TX_BEACON_)|static bool tx_beacon;)' $(FMDV_TX); awk -f test/glue_cut.awk -v re='^(static struct$$|static arm_biquad_casd_df1_inst_f32 fm_lpf |(static )?(void TxProcessor_(PrepareRun|LimiterClear|FmLimiter|VoiceCompressor|AudioBufferFill|FilterAudio|PrepareVoice)|inline float32_t TxProcessor_LimiterGain|bool TxProcessor_FM)[(])' $(FMDV_TX)) > build/fmdv_code.c
+	(grep -E '^(#define[[:space:]]+(FM_|TX_LIM_|TX_OWN_)|static bool tx_own;)' $(FMDV_TX); awk -f test/glue_cut.awk -v re='^(static struct$$|static arm_biquad_casd_df1_inst_f32 fm_lpf |(static )?(void TxProcessor_(PrepareRun|LimiterClear|FmLimiter|VoiceCompressor|AudioBufferFill|FilterAudio|PrepareVoice)|inline float32_t TxProcessor_LimiterGain|bool TxProcessor_FM)[(])' $(FMDV_TX)) > build/fmdv_code.c
 	(echo 'if (0) {}'; awk '/^    else if\(dmod_mode == DEMOD_FM\)/ { p = 1; print "    else"; next } p { print } p && /^    }$$/ { exit }' $(FMDV_TX)) > build/fmdv_branch.c
 	for f in $(FMDV_CUT); do test $$(wc -l < build/fmdv_$$f.c) -gt 1 || { echo "fmdev: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -Iaudiofx -DPMR171_CAT -DPMR171_BOARD -DFMDV_MOD_INIT="$$(grep -oE 'afsk_mod_init\(&M, &c, [A-Z0-9_.f]+\)' $(FMDV_GL))" $(foreach f,$(FMDV_CUT),-DFMDV_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/fmdv_$(f).c)"') test/test_fmdev.c $(FMDV_LIB) -o $@ -lm

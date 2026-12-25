@@ -389,12 +389,12 @@ static dwin_level_t win_level(void)
         return DWIN_L_RTTY;             /* TUNE's too: its own generator goes on */
     if (RadioManagement_Tuning())       /* window-guard-3: by the mode it goes out in */
         return ts.dmod_mode == DEMOD_CW ? DWIN_L_TUNE_CW : ts.dmod_mode == DEMOD_FM ? DWIN_L_TUNE_FM : DWIN_L_TUNE;
-    if (snd.own)                        /* a beacon: the same whatever the compressor is */
-        return dwin_tones(0, a, b, DWIN_GAIN_BEACON);
+    if (snd.own)
+        return dwin_tones(a, b);
     if (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB)
     {
-        const int swings = Pmr171PttStop_SteadyTones(&a, &b) == 2;
-        return dwin_tones(swings, a, b, (float)ts.alc_tx_postfilt_gain_var / 2.0f + 0.5f);   /* as TxProcessor_VoiceCompressor */
+        (void)Pmr171PttStop_SteadyTones(&a, &b);
+        return dwin_tones(a, b);        /* own-gain: the same whatever the TX compressor is */
     }
     const float k = wattstab_level(tx_kind());
     return (dwin_level_t){ k, k };
