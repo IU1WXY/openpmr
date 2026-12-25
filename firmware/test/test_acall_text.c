@@ -83,7 +83,8 @@ static char out[400];
 
 /* Feld Hell's send, the real one: the decoder picked, no send of the radio's own beside it */
 uint8_t pmr171_decoder;
-uint32_t Pmr171Keys_Physical(void) { return 0; }
+static uint32_t panel;                        /* the panel keys down */
+uint32_t Pmr171Keys_Physical(void) { return panel; }
 _Bool Pmr171Ft8_Sending(void) { return 0; }
 _Bool Pmr171Js8_Sending(void) { return 0; }
 _Bool Pmr171Olivia_Sending(void) { return 0; }
@@ -191,7 +192,7 @@ static void fresh(void)
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = ts.tx_stop_req = false;
     df.tune_new = 14070000u;
     op_line = op_dit = op_prog = crypt = link_ctl = false; policy = TXP_OK; refuse = TXR_NONE; in_send = NULL;
-    takes = reads = on_scr = true;
+    takes = reads = on_scr = true; panel = 0; key_ate = 0;
     mod = M_OFF; mod_ms = 0; db_t = db_h;
     (void)Pmr171CwText_Poll(now_ms, &a);
     (void)Pmr171CwText_TakeDrop();
@@ -417,6 +418,68 @@ static void start_rows(void)
     CHECK(keyups == 0 && (HELLM ? hv_on : dt_on));              /* and stays held */
 }
 
+/* ---- the panel's keys, down and up, their events as pmr171_uikeys_glue.c gives them ------------------------------ */
+static unsigned sent_n(void) { return DIGI ? outn : downs; }
+static void long_start(unsigned slot, unsigned calls)         /* a long press on the main screen: acts at 1.5 s, the key still down */
+{
+    fresh();
+    for (unsigned i = 1; i < 4; i++) CHECK(Pmr171Acall_SetText(i, "CQ DE {CALL} K") == 0);
+    Pmr171Acall_Set(1, (int32_t)calls);
+    panel = 2u << slot;
+    passes(1500);
+    Pmr171Acall_Ui((int)(UA_ACL_SEND + slot), 0);
+    CHECK(acl_running(&run));
+}
+static void to_end(unsigned calls)
+{
+    for (int i = 0; i < 9000 && acl_running(&run); i++) pass();
+    CHECK(!acl_running(&run) && run.end == ACL_E_DONE && keyups == calls);
+    if (DIGI) CHECK(outn == 14u * calls && !strncmp(out, "CQ DE VE1XYZ K", 14));
+    panel = 0;
+    passes(12000);
+    CHECK(keyups == calls && !ts.ptt_req && ts.txrx_mode == TRX_MODE_RX);
+}
+static void let_go(uint32_t key)              /* with a bounce */
+{
+    panel &= ~key; pass(); panel |= key; pass(); panel &= ~key;
+}
+static void key_rows(void)
+{
+    for (unsigned slot = 0; slot < 4; slot++) {
+        const int f0 = fails;
+        long_start(slot, 1); passes(200); let_go(2u << slot); to_end(1);
+        long_start(slot, 1); to_end(1);          /* held for the whole send */
+        long_start(slot, 2); to_end(2);   /* and for two calls */
+        if (fails != f0) printf("  %s: a long press of %u\n", mn[md], slot + 1u);
+        /* a second press: the same key again, or another with the first still down; short, its event at the release, or held, at 1.5 s */
+        for (int how = 0; how < 4; how++) {
+            const int f1 = fails;
+            const bool same = how & 1, held = how & 2;
+            const unsigned s2 = same ? slot : (slot + 1u) % 4u;
+            long_start(slot, 1);
+            if (same) { passes(200); let_go(2u << slot); }
+            for (int i = 0; i < 300 && sent_n() < 3u; i++) pass();
+            CHECK(acl_running(&run) && keyups == 1);
+            panel |= 2u << s2;
+            passes(20);
+            if (HELLM) CHECK(!acl_running(&run) && run.end == ACL_E_KEY && !Pmr171CwText_Busy());   /* as the key goes down */
+            passes(held ? 1480 : 80);
+            if (held) Pmr171Acall_Ui(UA_ACL_KEY, 0);
+            let_go(2u << s2);
+            passes(30);
+            if (!held) Pmr171Acall_Ui((int)(UA_ACL_SEND + s2), 0);
+            CHECK(!acl_running(&run) && run.end == ACL_E_KEY);
+            panel = 0;
+            const unsigned n = sent_n();
+            passes(12000);
+            CHECK(keyups == 1 && sent_n() == n && !ts.ptt_req && ts.txrx_mode == TRX_MODE_RX);
+            go();                             /* a later press starts a run again */
+            CHECK(acl_running(&run));
+            if (fails != f1) printf("  %s: a long press of %u ended by %s key, %s\n", mn[md], slot + 1u, same ? "the same" : "another", held ? "held" : "short");
+        }
+    }
+}
+
 int main(void)
 {
     pmr171_acl_on[0] = 1;
@@ -465,6 +528,7 @@ int main(void)
                     }
             start_rows();
             stop_rows();
+            key_rows();
         }
     }
     printf("test_acall_text: %d checks, %d failed\n", checks, fails);

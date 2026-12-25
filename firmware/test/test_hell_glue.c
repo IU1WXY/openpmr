@@ -23,6 +23,8 @@ int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return pol; }
 static uint32_t keys;
 uint32_t Pmr171Keys_Physical(void) { return keys; }
+static uint32_t held;                     /* the key A-CALL's run was started with, still down */
+uint32_t Pmr171Acall_KeysHeld(void) { return held; }
 static int crypt;
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; return crypt; }
 _Bool Pmr171Ft8_Sending(void) { return other == 1; }
@@ -111,7 +113,6 @@ static void read_back(bool lsb, char *out, uint32_t cap, uint32_t want)
     for (; n + 1u < cap && n < want; n++) {
         double top = -1e9; char ch = '?';
         for (char k = ' '; k <= 'Z'; k++) {
-            if (k > ' ' && strchr("\"#$%&;<>@", k)) continue;     /* blank in the font */
             double s = 0;
             hell_glyph(k, g);
             for (long i = 0; i < 98; i++) { const long at = best + (3 + (long)n) * 98 + i; const double v = at < np ? p[at] - 128.0 : -128.0; s += (g[i / 14] >> (i % 14) & 1) ? v : -v; }
@@ -122,14 +123,13 @@ static void read_back(bool lsb, char *out, uint32_t cap, uint32_t want)
     out[n] = 0;
 }
 
-static void whole(int port, bool lsb)
+static void whole(int port, bool lsb, const char *sent, const char *txt)   /* txt: what goes out, a character each */
 {
-    static const char txt[] = "cq cq de test test 0123456789 K";
     char got[64];
     reset();
     if (lsb) ts.dmod_mode = DEMOD_LSB;
     uint16_t a = 0, b = 0;
-    keyup(port, txt);
+    keyup(port, sent);
     Pmr171Hell_TxHz(&a, &b);
     CHECK(a == (lsb ? 2000u : 1000u) && b == a);
     /* the queue counts the text down, the dots not in it; nothing of it says over before the text is out */
@@ -259,9 +259,34 @@ static void stops(int port)
     CHECK(!ts.ptt_req && !Pmr171Hell_Keyed() && Pmr171Hell_TxAudio() == 0u);
 }
 
+/* the room is in characters, not bytes; and a key down since A-CALL's start ends A-CALL's send only once it is let go */
+static void room_and_held(void)
+{
+    static char s[260];
+    for (int over = 0; over < 2; over++) {
+        reset();
+        memset(s, 'A', sizeof s);
+        memcpy(s + 254 + over, "\xC3\x89", 3);
+        CHECK(send_text(1, OPROTO_TS_NOW, s) == (over ? OPE_BUSY : 0));
+        Pmr171Hell_TextState(&m);
+        CHECK(m.u.text_state.queued == (over ? 0u : 255u));
+    }
+    for (int port = -1; port < 2; port += 2) {
+        reset(); held = 2u;
+        keyup(port, "CQ TEST");
+        keys = 2u; (void)poll();
+        CHECK(Pmr171Hell_Sending() == (port < 0));      /* an app's send: any key ends it */
+        if (port < 0) { keys = 6u; (void)poll(); CHECK(!Pmr171Hell_Sending() && toff == 1); }
+        held = 0;
+    }
+}
+
 int main(void)
 {
-    whole(1, false); whole(0, true); whole(-1, false);
+    static const char cq[] = "cq cq de test test 0123456789 K";
+    whole(1, false, cq, cq); whole(0, true, cq, cq); whole(-1, false, cq, cq);
+    whole(1, false, "\"#$%&;<>@* 73 *", "\"#$%&;<>@* 73 *"); whole(1, true, "\xC3\x89t\xC3\xA9 e\xCC\x81 \xE2\x82\xAC.", "Ete e  .");
+    room_and_held();
     refusals();
     stops(1); stops(-1);
     CHECK(irq_on == 0 && stub_primask == 0);           /* each TX request inside the lock the interrupt's press waits for */

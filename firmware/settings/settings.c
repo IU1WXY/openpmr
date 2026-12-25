@@ -629,7 +629,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "In digital IQ mode, CAT reports: on, the frequency shown; off, the centre frequency." },   /* menu-out-fix-2 */
     /* acall: the A-CALL app (firmware/acall); 675-685, then each slot's text 16 ids from 686 */
     { 675, 11, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "A-CALL mode", "", "", o_aclmode, NULL,
-      "How A-CALL sends: CW, RTTY or PSK31. The radio must be in that mode." },
+      "How A-CALL sends: CW, RTTY, PSK31 or Feld Hell. The radio must be in that mode." },
     { 676, 11, ST_NUM, 0, A, 1, 1, 99, 1, "A-CALL count", "", "", NULL, NULL,
       "Sends per press of 1-8. The stock stores 1-99." },
     { 677, 11, ST_NUM, 0, A, 1, 1, 60, 1, "A-CALL delay", "s", "", NULL, NULL,

@@ -11,6 +11,7 @@
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_hell_glue.h"
 #include "pmr171_dec_glue.h"
+#include "pmr171_keys_glue.h"
 #include "oproto.h"
 #include "txrefuse.h"
 #include "uikeys.h"
@@ -45,6 +46,13 @@ static int8_t ed_slot = -1;
 static volatile uint8_t ptt_stop;        /* the operator's PTT, from its interrupt: the calls end at the next poll */
 static uint32_t presses;                 /* Pmr171Ptt_Presses at the run's start: a press since ends it, a tap between two polls too */
 static uint16_t ed_seen;
+/* A Hell run ends as a panel key goes down (pmr171_hell_glue.c), the other modes' at the key's event. So a Hell run keeps
+ * the keys that were down at its start, each until it's let go; and the event of a key that ended it comes later, with
+ * nothing running, and is taken here: a slot's key would start a new run. */
+#define KEY_UP_MS    40u                 /* up this long is let go, not a bounce */
+#define KEY_EVENT_MS 300u                /* after the release: the event has come by then */
+static uint32_t key_held, key_last, key_ms, ate_ms;
+static uint8_t key_ate;
 _Static_assert((int)T9_KNEXT == (int)UA_T9_NEXT && (int)T9_KACCEPT == (int)UA_T9_ACCEPT && (int)T9_KDEL == (int)UA_T9_DEL
                && (int)T9_KMODE == (int)UA_T9_MODE && (int)T9_KPHRASE == (int)UA_T9_PHRASE, "uiapps' A-CALL entry codes are t9's keys");
 _Static_assert(UA_ACL_R_ON1 == 3u, "A-CALL's slot rows start at 3, as Pmr171Acall_Set's");
@@ -104,6 +112,15 @@ int Pmr171Acall_RowSetText(unsigned row, const char *t)
 {
     const int s = row_slot(row, 1);
     return s < 0 ? -1 : Pmr171Acall_SetText((unsigned)s, t);
+}
+
+uint32_t Pmr171Acall_KeysHeld(void) { return key_held; }
+static bool new_key(uint32_t now)        /* a panel key pressed since the run's start is down */
+{
+    const uint32_t k = Pmr171Keys_Physical();
+    if (k != key_last) { key_last = k; key_ms = now; }
+    else if (now - key_ms >= KEY_UP_MS) key_held &= k;
+    return (k & ~key_held) != 0u;
 }
 
 static void load(void)
@@ -251,6 +268,7 @@ int Pmr171Acall_Ui(int code, unsigned row)
         ed_slot = -1;
         return 0;
     }
+    if (key_ate) return 0;               /* the key that ended a Hell run */
     note = NULL;
     if (code == UA_ACL_EDIT) {
         if (row < UA_ACL_R_ON1 || row >= UA_ACL_ROWS) return 0;
@@ -294,6 +312,8 @@ int Pmr171Acall_Ui(int code, unsigned row)
         at_dig = ts.digital_mode;
         at_dec = cfg.mode == ACL_HELL ? pmr171_decoder : 0u;
         at_band = band_now();
+        key_held = key_last = Pmr171Keys_Physical();
+        key_ms = HAL_GetTick();
         send();
         return 0;
     }
@@ -337,6 +357,8 @@ int Pmr171Acall_Poll(int on_screen)
         const int tx = ts.txrx_mode == TRX_MODE_TX || ts.ptt_req;
         /* the operator's PTT, key or paddle, or a program's PTT: they own TX now, and no call follows */
         const int pressed = ptt_stop || Pmr171Ptt_Presses() != presses || Board_PttDahLinePressed() || Board_DitLinePressed();
+        const bool key = at_dec && new_key(now);
+        if (key) { key_ate = 1; ate_ms = now; }   /* it ends the run, below */
         if (!on_screen) stop(ACL_E_LEAVE);
         else if (pmr171_txpr_trip_count != trip_at || pmr171_txr_count != txr_at) {   /* a protection or the TX timer took TX down, or a key-up was refused */
             const txr_reason_t why = pmr171_txpr_trip_count != trip_at ? txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last)
@@ -344,6 +366,7 @@ int Pmr171Acall_Poll(int on_screen)
             stop(why == TXR_TOT ? ACL_E_TXTIMER : ACL_E_TRIP);
             note = txr_text(why);
         }
+        else if (key && !pressed) stop(ACL_E_KEY);
         else if (dropped && !pressed) stop(ACL_E_DROP);
         else if (pressed || (run.phase == ACL_P_WAIT && tx)) stop(ACL_E_PTT);
         else if (ts.dmod_mode != at_mode || ts.digital_mode != at_dig || (at_dec && pmr171_decoder != at_dec)) stop(ACL_E_MODE);
@@ -357,6 +380,10 @@ int Pmr171Acall_Poll(int on_screen)
             load();
             if (acl_poll(&run, &cfg, busy, &fl, now) == ACL_A_SEND) send();
         }
+    }
+    if (key_ate) {
+        if (Pmr171Keys_Physical() != 0u) ate_ms = now;
+        else if (now - ate_ms >= KEY_EVENT_MS) key_ate = 0;
     }
     uint16_t seen = 0;
     if (ed_slot >= 0) {

@@ -296,6 +296,18 @@
     }
     busy() { return this.onAir ? 'Busy: a send is on air, and Hell takes its text whole. Wait for it to end, or Stop it.' : ''; }
   }
+  // the text as the radio sends it (hell_text in firmware/hell/hell.c): an accented letter as its plain one, any other
+  // character outside ASCII as one blank, so what is counted and echoed here is what goes out
+  const HELL_PLAIN = { 'Ø': 'O', 'ø': 'o', 'Ł': 'L', 'ł': 'l', 'Đ': 'D', 'đ': 'd', 'Ð': 'D', 'ð': 'd', 'Ħ': 'H', 'ħ': 'h', 'Ŧ': 'T', 'ŧ': 't', 'ı': 'i' };
+  function hellText(text) {
+    let out = '';
+    for (const c of String(text)) {
+      if (/[\u0300-\u036f]/.test(c)) continue;
+      const p = /[\u00c0-\u024f\u1e00-\u1eff]/.test(c) ? HELL_PLAIN[c] || c.normalize('NFD')[0] : c;
+      out += /[ -~]/.test(p) ? p : ' ';
+    }
+    return out;
+  }
   // seconds on air: 2.5 characters a second, with the three dots before the text and three and a space after it
   const hellTime = chars => (chars > 0 ? (chars + 7) / 2.5 : 0);
   function hellError(code) {
@@ -339,7 +351,7 @@
     clear() { this.list = []; this.navtex = this.hell = null; }
   }
 
-  const api = { DECODER_LABEL, decoderItem, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, TEXT_SOURCE, TextLog, TextSend, textSendError, SEND_ROOM, HELL_TARGET, HELL_ROOM, HellSend, hellTime, hellError, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
+  const api = { DECODER_LABEL, decoderItem, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, TEXT_SOURCE, TextLog, TextSend, textSendError, SEND_ROOM, HELL_TARGET, HELL_ROOM, HellSend, hellText, hellTime, hellError, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
   root.OprotoDecoders = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

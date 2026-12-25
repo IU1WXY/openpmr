@@ -29,6 +29,10 @@
 /* one character's 7 columns, bit 0 the bottom pixel; unknown characters are blank */
 void hell_glyph(char c, uint16_t cols[HELL_COLS_PER_CHAR]);
 
+/* UTF-8 text as Hell sends it, a character for each of its own: an accented letter as its plain letter, anything else
+ * outside ASCII 32 to 126 as one blank. Returns the characters, which are never more than n; out NULL only counts. */
+size_t hell_text(char *out, const uint8_t *t, size_t n);
+
 struct hell_cfg { float fs; float centre_hz; int32_t slant_ppm; };
 void hell_cfg_default(struct hell_cfg *c, float fs);   /* 1000 Hz, no slant */
 

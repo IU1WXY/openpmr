@@ -36,6 +36,21 @@ test('the echo is what the radio says went out, and a drop is kept', () => {
   assert.equal(D.hellTime(18), 10);        // 25 characters with the dots and the space, 2.5 a second
 });
 
+test('an accented letter goes as its plain one, anything else as one blank, the same as on the radio', () => {
+  assert.equal(D.hellText('été e\u0301 Øł €😀Æ\n73 "@"'), 'ete e Ol     73 "@"');
+  const c = fs.readFileSync(path.join(__dirname, '../../firmware/hell/hell.c'), 'utf8');
+  const table = name => [...c.slice(c.indexOf('char ' + name)).split(';')[0].matchAll(/"([^"]*)"/g)].map(m => m[1]).join('');
+  const lo = table('plain_c0'), hi = table('plain_1e00');
+  assert.deepEqual([lo.length, hi.length], [0x190, 0x100]);
+  const off = [];
+  for (let u = 0x80; u < 0x10000; u++) {
+    if (u >= 0xD800 && u < 0xE000) continue;
+    const radio = u >= 0x300 && u < 0x370 ? '' : u >= 0xC0 && u < 0x250 ? lo[u - 0xC0] : u >= 0x1E00 && u < 0x1F00 ? hi[u - 0x1E00] : ' ';
+    if (D.hellText(String.fromCharCode(u)).toUpperCase() !== radio) off.push(u.toString(16));
+  }
+  assert.deepEqual(off, []);
+});
+
 test('target 5 goes over the link and 6 does not', () => {
   assert.ok(O.Cap2.HELL === 128);
   const f = O.encode ? O.encode(O.T.TEXT_SEND, 21, { target: 5, flags: 1, text: 'CQ' }) : null;
@@ -91,6 +106,13 @@ test('the page: Send goes to target 5, the text comes back as it goes out, Stop 
   assert.deepEqual(s.sent.at(-1), [O.T.TEXT_SEND, 5, O.TS.CLEAR]);
   assert.equal(p.reports.hell, false);
   s.emit('textstate', { target: 5, queued: 0, room: 255 });
+  p.$('hell-text').value = 'é'.repeat(200); p.$('hell-text').ls.input();
+  assert.match(p.$('hell-air').textContent, /for 200 characters/);
+  send(); await tick();
+  assert.deepEqual(s.sent.at(-1), [O.T.TEXT_SEND, 5, O.TS.NOW, 'e'.repeat(200)]);
+  assert.equal(p.sources.hell(), true);
+  s.emit('textstate', { target: 5, queued: 0, room: 255 });
+  p.$('hell-text').value = 'more';
   s.answer = { code: O.Err.TX_REFUSED }; send(); await tick();
   assert.match(p.$('hell-why').textContent, /refused/);
   assert.equal(p.$('hell-text').value, 'more');      // kept, to send again

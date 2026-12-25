@@ -14,6 +14,7 @@
 #include "pmr171_oproto_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_keys_glue.h"
+#include "pmr171_acall_glue.h"
 #include "pmr171_crypt_clear.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_pttstop_glue.h"
@@ -24,7 +25,7 @@
 #define HV_TARGET  5u
 #define HV_DECODER 4u       /* pmr171_decoder's Feld Hell */
 #define HV_HZ      1000.0f  /* hell_cfg_default's centre */
-#define HV_ROOM    255u     /* characters a send takes: 1 min 42 s, past the TX timer's shortest settings */
+#define HV_ROOM    255u     /* characters a send takes: 1 min 45 s with the dots, past the TX timer's shortest settings */
 #define HV_WAIT_MS 1500u    /* no TX this long after asking: the TX check refused it */
 #define HV_PUSH_MS 500u
 #define HV_LEAD    3u       /* the dots before the text */
@@ -104,11 +105,12 @@ static void hv_move(uint32_t now)
 int Pmr171Hell_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len)
 {
     const bool stop = flags == OPROTO_TS_CLEAR && len == 0;   /* any link's, no control needed */
+    const size_t n = hell_text(NULL, text, len);              /* characters, not bytes: an accented letter is one */
     if (hv_on && port != hv_owner && !stop) return OPE_BUSY;   /* another link's send, or A-CALL's */
     if (flags & OPROTO_TS_CLEAR)
         hv_cancel(true);
     const bool busy = ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || hv_others();   /* TX up or asked for another reason */
-    if (len == 0) {
+    if (n == 0) {
         if ((flags & OPROTO_TS_NOW) && hv_on) {
             if (hv_state == HV_IDLE && busy) return OPE_BUSY;
             hv_held = 0;
@@ -118,15 +120,12 @@ int Pmr171Hell_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len)
     if (!Pmr171Hell_ModeOk() || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* another mode, not USB or LSB with the digital source, TX lock, TX range */
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: Hell isn't sealed */
-    if (hv_state != HV_IDLE || ((flags & OPROTO_TS_NOW) && busy) || (uint32_t)hv_qn + len > HV_ROOM)
+    if (hv_state != HV_IDLE || ((flags & OPROTO_TS_NOW) && busy) || hv_qn + n > HV_ROOM)
         return OPE_BUSY;             /* a send on air, TX up or asked, no room: the text not added */
     const uint32_t pm = __get_PRIMASK();
     __disable_irq();
     const bool was = hv_on;
-    for (uint16_t i = 0; i < len; i++) {
-        const uint8_t c = text[i];
-        hv_q[hv_qn++] = (char)(c < 0x20u || c >= 0x7Fu ? ' ' : c);   /* a line end too: Hell has none */
-    }
+    hv_qn = (uint16_t)(hv_qn + hell_text(hv_q + hv_qn, text, len));   /* a line end is a blank: Hell has none */
     hv_on = 1;                       /* a cut send's drop push stays pending (Poll) */
     __set_PRIMASK(pm);
     hv_owner = port;
@@ -153,6 +152,12 @@ void Pmr171Hell_TextState(struct oproto_msg *a)
     a->u.text_state.room = Pmr171Hell_ModeOk() && hv_state == HV_IDLE ? (uint16_t)(HV_ROOM - hv_qn) : 0u;
 }
 
+/* the panel keys that end a send: for A-CALL's own, not the key that started it (a long press acts with the key down) */
+static uint32_t keys_down(void)
+{
+    return Pmr171Keys_Physical() & ~(hv_owner < 0 ? Pmr171Acall_KeysHeld() : 0u);
+}
+
 int Pmr171Hell_Poll(uint32_t now, struct oproto_msg *a)
 {
     const bool tx = ts.txrx_mode == TRX_MODE_TX;
@@ -162,7 +167,7 @@ int Pmr171Hell_Poll(uint32_t now, struct oproto_msg *a)
         const bool stop = !Pmr171Hell_ModeOk()                           /* the mode or source changed */
             || op || ts.tune                                             /* the radio's own PTT, key or TUNE */
             || (hv_state != HV_IDLE && hv_lsb != (ts.dmod_mode == DEMOD_LSB))        /* the sideband flipped */
-            || ((hv_state != HV_IDLE || !hv_held) && Pmr171Keys_Physical() != 0u)    /* a panel key, as FT8's send */
+            || ((hv_state != HV_IDLE || !hv_held) && keys_down() != 0u)    /* a panel key, as FT8's send */
             || (hv_owner >= 0 && !Pmr171Oproto_InControl(hv_owner))      /* session ended, control taken back */
             || (hv_state == HV_RUN && !tx && !hv_eot)                    /* TX dropped: a protection, the TX timer */
             || (hv_state == HV_WAIT && !tx && (int32_t)(now - hv_wait_ms) >= (int32_t)HV_WAIT_MS)    /* refused */

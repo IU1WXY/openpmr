@@ -22,6 +22,42 @@ void hell_glyph(char c, uint16_t cols[HELL_COLS_PER_CHAR])
     }
 }
 
+/* the accented letters of U+00C0 to U+024F and U+1E00 to U+1EFF, each as its plain capital; ' ' where there is none
+ * (hellText in web/decoders.js gives the same, web/test/hellsend.test.js) */
+static const char plain_c0[] =
+    "AAAAAA CEEEEIIIIDNOOOOO OUUUUY  AAAAAA CEEEEIIIIDNOOOOO OUUUUY Y"
+    "AAAAAACCCCCCCCDDDDEEEEEEEEEEGGGGGGGGHHHHIIIIIIIIII  JJKK LLLLLL "
+    " LLNNNNNN   OOOOOO  RRRRRRSSSSSSSSTTTTTTUUUUUUUUUUUUWWYYYZZZZZZ "
+    "                                OO             UU               "
+    "             AAIIOOUUUUUUUUUU AAAA    GGKKOOOO  J   GG  NNAA    "
+    "AAAAEEEEIIIIOOOORRRRUUUUSSTT  HH      AAEEOOOOOOOOYY            "
+    "                ";
+static const char plain_1e00[] =
+    "AABBBBBBCCDDDDDDDDDDEEEEEEEEEEFFGGHHHHHHHHHHIIIIKKKKKKLLLLLLLLMM"
+    "MMMMNNNNNNNNOOOOOOOOPPPPRRRRRRRRSSSSSSSSSSTTTTTTTTUUUUUUUUUUVVVV"
+    "WWWWWWWWWWXXXXYYZZZZZZHTWY      AAAAAAAAAAAAAAAAAAAAAAAAEEEEEEEE"
+    "EEEEEEEEIIIIOOOOOOOOOOOOOOOOOOOOOOOOUUUUUUUUUUUUUUYYYYYYYY      ";
+
+size_t hell_text(char *out, const uint8_t *t, size_t n)
+{
+    size_t k = 0;
+    for (size_t i = 0; i < n;) {
+        const uint8_t b = t[i];
+        const size_t more = b >= 0xF0u && b < 0xF5u ? 3u : b >= 0xE0u && b < 0xF0u ? 2u : b >= 0xC2u && b < 0xE0u ? 1u : 0u;
+        uint32_t c = more ? b & (0x3Fu >> more) : b;
+        size_t j = 1;
+        while (j <= more && i + j < n && (t[i + j] & 0xC0u) == 0x80u) c = c << 6 | (t[i + j++] & 0x3Fu);
+        if (j <= more) { c = 0; j = 1; }                      /* not UTF-8: a blank for this byte */
+        i += j;
+        if (more && c >= 0x300u && c < 0x370u) continue;      /* an accent on its own, after its letter */
+        const char p = c >= 0x20u && c < 0x7Fu ? (char)c : !more ? ' '
+            : c >= 0xC0u && c < 0x250u ? plain_c0[c - 0xC0u] : c >= 0x1E00u && c < 0x1F00u ? plain_1e00[c - 0x1E00u] : ' ';
+        if (out) out[k] = p;
+        k++;
+    }
+    return k;
+}
+
 void hell_cfg_default(struct hell_cfg *c, float fs) { c->fs = fs; c->centre_hz = 1000.0f; c->slant_ppm = 0; }
 
 static void lp(float *co, float fc, float fs, float q)

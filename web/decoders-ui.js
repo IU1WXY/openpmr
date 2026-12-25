@@ -54,7 +54,7 @@
   const hellHere = () => !!(session && session.connected && session.has2 && session.has2(O.Cap2.HELL));
   const hellWhy = () => hx.why({ connected: !!(session && session.connected), textSend: hellHere(), control: control() });
   function hellAir() {
-    const n = $('hell-text').value.length;
+    const n = D.hellText($('hell-text').value).length;
     $('hell-air').textContent = hx.busy() || (n ? 'About ' + Math.round(D.hellTime(n)) + ' s on air for ' + n + (n === 1 ? ' character.' : ' characters.') + ' The TX timer ends a longer send.' : '');
   }
   function hellShow() {
@@ -69,7 +69,7 @@
   }
   function hellAsk() { if (hellHere() && session.has(O.Cap.TEXT_STATE)) session.send(O.T.TEXT_STATE_GET, { target: D.HELL_TARGET }); }
   async function hellSend() {
-    const text = $('hell-text').value;
+    const text = D.hellText($('hell-text').value);
     if (hellWhy()) { hellShow(); return; }
     if (hx.busy()) { hellSay(hx.busy()); return; }
     if (!text) return;
