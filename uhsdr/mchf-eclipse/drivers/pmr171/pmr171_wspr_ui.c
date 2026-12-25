@@ -1,7 +1,7 @@
 /* PMR-171: WSPR's own screen (the mockup's vWspr): the strip, the two-minute slot's bar,
  * the decodes newest first (UTC, dB, dt, Hz, drift, call, grid, dBm) and the status line
  * (the next slot, the last decode's time, the count heard). MENU opens the beacon panel over the list: Send,
- * Power, Tone and Send next (pmr171_wsprtx_glue.c keys); a receive-only image has no panel.
+ * Power, Tone and Send next (pmr171_wspr_glue.c keys); a receive-only image has no panel.
  * P171 Mono, the main view's colours. The rows come from Pmr171Wspr_Decodes, one slot a time;
  * this keeps the last HIST of them, the newest slot on top. */
 #include "uhsdr_board.h"

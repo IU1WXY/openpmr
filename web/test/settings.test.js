@@ -252,6 +252,13 @@ test('review-n9-c 6: a TX timer above the row\'s top is left out, never clamped 
   st.byId = new Map(st.items.map(i => [i.item, i]));
   const p = v => { const q = st.plan([{ item, label: 'Transmit / TX timer', value: v, text: v + ' s' }]); return [q.changes.map(c => c.value), q.missing.length]; };
   assert.deepEqual([p(120), p(62), p(61), p(45), p(10)], [[[], 1], [[], 1], [[61], 0], [[45], 0], [[40], 0]]);
+  // tx-timer-long: a file's words, onto a radio to test.14 and onto one with the longer choices
+  const w = (v, text) => { const q = st.plan([{ item, label: 'Transmit / TX timer', value: v, text }]); return [q.changes.map(c => [c.value, c.after]), q.missing.length, (q.refused || []).length]; };
+  assert.deepEqual([w(64, '5 min'), w(61, 'off'), w(45, '45 s')], [[[], 1, 0], [[[61, 'off']], 0, 0], [[[45, '45 s']], 0, 0]]);
+  const choices = [...Array.from({ length: 21 }, (_, n) => 40 + n + ' s'), 'off', '2 min', '3 min', '5 min', '10 min'];
+  st.items[1] = { kind: 1, item, parent: 0xD003, label: 'TX timer', tx: true, desc: { choices, step: 1, unit: '', help: '' }, value: { item, min: 40, max: 65, value: 60, text: '60 s' } };
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  assert.deepEqual([w(64, '5 min'), w(61, 'off'), w(45, '45 s'), w(66, '20 min')], [[[[64, '5 min']], 0, 0], [[[61, 'off']], 0, 0], [[[45, '45 s']], 0, 0], [[], 1, 0]]);
 });
 
 test('a lost SET_DESC reply after a range change: the choices are read again, never old names on the new range', async () => {

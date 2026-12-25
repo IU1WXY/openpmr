@@ -328,7 +328,7 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
      * no key-up counted, the tune tone goes out */
     const uint8_t sv = ts.tune ? 0u : Pmr171Sstv_TxAudio();
     const uint8_t ov = ts.tune ? 0u : Pmr171Olivia_TxAudio();   /* an Olivia send (pmr171_olivia_glue.c), the same */
-    const uint8_t wv = ts.tune ? 0u : Pmr171WsprTx_Audio();   /* a WSPR beacon (pmr171_wsprtx_glue.c), the same */
+    const uint8_t wv = ts.tune ? 0u : Pmr171WsprTx_Audio();   /* a WSPR beacon (pmr171_wspr_glue.c), the same */
     if (!tx_audio && !js && !sv && !ov && !wv) return false;
     struct fx_tx *const t = tx_buf;
     uint16_t i = 0;

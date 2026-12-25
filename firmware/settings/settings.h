@@ -25,7 +25,7 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 #define ST_F_RESTART 2u   /* takes effect after a restart */
 #define ST_F_STORED  4u   /* stored only: nothing in this image acts on it yet, drawn with " *" */
 #define ST_F_GLUE   32u   /* settings-g11: the value's text from the glue (st_row_text), e.g. a satellite's next pass */
-#define ST_F_HIOFF  16u   /* hi shown as the zero text (the TX timer: 61 is off) */
+#define ST_F_HIOFF  16u   /* hi shown as the zero text (RX codec gain: 9 is auto) */
 #define ST_F_HAND   64u   /* settings-time: shown on the page only while the clock (552) is set by hand */
 #define ST_F_REV     8u   /* a number shown as hi - stored (brightness: 0 stored is brightest) */
 

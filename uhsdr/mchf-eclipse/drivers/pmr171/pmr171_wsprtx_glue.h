@@ -1,11 +1,8 @@
-/* PMR-171: sending WSPR beacons from the radio (firmware/wspr/wspr_tx.c). The FT8 glue ticks it and its TX audio
+/* PMR-171: sending WSPR beacons from the radio (firmware/wspr/wspr_tx.c), in pmr171_wspr_glue.c. The FT8 glue ticks it and its TX audio
  * hook takes its samples; the WSPR page sets it. Off at each power-up: nothing here is saved. */
 #ifndef PMR171_WSPRTX_GLUE_H
 #define PMR171_WSPRTX_GLUE_H
 #include <stdint.h>
-/* one key-up of up to ms (115 s at most) past the user's TX timer, asked for just before it: pmr171_txprotect_glue.c's
- * (branch tx-timer-long). Until that is merged a weak stand-in here does nothing, so a timer under 112 s ends a beacon. */
-void Pmr171TxProtect_SendLimit(uint32_t ms);
 
 struct pmr171_wsprtx_view {
     char     call[12], grid[5];

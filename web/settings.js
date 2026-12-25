@@ -36,7 +36,7 @@
   function rowText(i) { mulOf(i.item); const t = i.value.text || ''; return t && t === ZEROS.get(i.item) ? '' : t; }
   // fix-344-5: a row whose range moves with the mode or the board (the table's live rows, settings.c row_lo, row_hi)
   let LIVE = null;
-  // Rows whose top shows the zero word too (TX timer, RX codec gain), rows in 0.1 W, rows the radio words as it goes
+  // Rows whose top shows the zero word too (RX codec gain), rows in 0.1 W, rows the radio words as it goes
   let HIOFF = null, TENTHS = null, GLUE = null, ROWS = null;
   function liveOf(item) { mulOf(item); return LIVE.has(item); }
   // A number row's value both ways (#77 round 3): to the value as shown (back false), or from a typed shown value to
@@ -50,7 +50,7 @@
     return i.value ? Math.min(hi, Math.max(lo, r)) : r;
   }
 
-  const TX_TIMER = 0x4000 + 437;   // settings.c: 40 to 60 s, 61 off
+  const TX_TIMER = 0x4000 + 437, TX_TIMER_OFF = 61;   // settings.c: 40 to 60 s, 61 off, then 2, 3, 5 and 10 min; to test.14 a number row that ends at off
   const TUNE_POWER = 0x4000 + 313, POINT_STEP = 0x1000 + 56, POWER_WATTS = 0x4000 + 989;
   // A number row's value as the radio shows it: the rows in 0.1 W in watts
   const numberOf = (i, v) => (mulOf(i.item), TENTHS.has(i.item) ? v / 10 : shownValue(i, v));
@@ -64,6 +64,7 @@
         if (c && c.length) return c[x - i.value.min] === undefined ? null : c[x - i.value.min];
         return i.kind === 3 ? (x ? 'on' : 'off') : null;
       }
+      if (i.item === TX_TIMER && x === TX_TIMER_OFF) return 'off';   // a radio to test.14, where the timer is a number row
       const shown = numberOf(i, x), zero = ZEROS_OFF.get(i.item) || '';
       if (zero && (shown === 0 || (HIOFF.has(i.item) && x === i.value.max))) return zero;
       if (TENTHS.has(i.item)) return shown.toFixed(1) + ' W';
@@ -419,6 +420,8 @@
         }
         const n = typeof s.value === 'string' && s.value.trim() !== '' ? Number(s.value) : s.value;
         if (typeof n !== 'number' || !Number.isFinite(n)) { missing.push(s); continue; }
+        // a timer this radio doesn't have (2 min and up, to test.14): left out, never clamped to its top, which is "off"
+        if (i.item === TX_TIMER && n > i.value.max) { missing.push(s); continue; }
         // the words of a version 1 row that went to another row with its value turned round (V1) are not this row's
         if ((s !== s0 && i.item === TUNE_POWER) || movedSince(i, n, s.text, newer)) { moved.push({ item: i.item, label: this.path(i) }); continue; }
         if (s === s0 || s.value === s0.value) if (disagrees(i, n, s.text, s !== s0)) { refused.push({ item: i.item, label: this.path(i) }); continue; }
@@ -428,7 +431,6 @@
           out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + n : after, value: n, clamped: null, tx: i.tx, own: false, auto: false, crypt: false, restart: i.restart, live: true });
           continue;
         }
-        if (i.item === TX_TIMER && n > i.value.max) { missing.push(s); continue; }   // its top is "off": never turned off by a clamp
         // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
         // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
         const lo = i.value.min, hi = i.value.max, v = n < lo ? lo : n > hi ? hi : n;

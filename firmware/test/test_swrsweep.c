@@ -449,6 +449,7 @@ static void test_tot_live(void)
     sws_port_t p = port_of(&pc2);
     sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
     c.points = 256; c.dwell_ms = 200;
+    CHECK(SWS_KEY_CAP_S == TXPR_TOT_MAX && txpr_tot_short_s(TXPR_TOT_10MIN) == TXPR_TOT_MAX, "a longer TX timer: 60 s all the same");
     sws_init(&s); rig_reset(&r); r.in.tot_s = 40;
     sws_start(&s, &c, &p);
     run_until_idle(&s, &r, 1000000);

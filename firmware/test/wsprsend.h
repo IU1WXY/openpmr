@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * wspr-send: WSPR beacons through the real pmr171_wsprtx_glue.c, FT8 glue and receiver, over the test's clock. Included by
+ * wspr-send: WSPR beacons through the real pmr171_wspr_glue.c, FT8 glue and receiver, over the test's clock. Included by
  * test_send_glue.c, last, and run by its --wspr. The beacon's own samples, out of the TX audio hook, go through our decoder. */
 #include "pmr171_wsprtx_glue.h"
 #include "pmr171_wspr_glue.h"
@@ -10,7 +10,13 @@ SWRMeter swrm;
 uint16_t pmr171_pwr_w;
 int Pmr171Meters_VuUncal(void) { return 0; }
 static uint32_t limit_ms, limits, limit_at;
-void Pmr171TxProtect_SendLimit(uint32_t ms) { limit_ms = ms; limits++; limit_at = requests; }
+static bool limit_no;                  /* the TX protection refuses the ask */
+int Pmr171TxProtect_SendLimit(uint32_t ms)
+{
+    if (ms) { limits++; limit_at = requests; }
+    limit_ms = limit_no ? 0u : ms;
+    return ms != 0u && !limit_no;
+}
 static float ws_air[114 * 12000];      /* one slot at 12 kHz */
 static uint32_t ws_first, ws_off;      /* ms into the slot: the first sample that isn't silence, TX off */
 static bool ws_pc;                     /* the PC's audio went out while keyed */
@@ -148,6 +154,7 @@ static void test_wspr_send(void)
         ws_pass(20);
         ts.tx_disable = 0;
         CHECK(!Pmr171WsprTx_Sending() && !Pmr171WsprTx_Keyed() && !ts.ptt_req && ts.txrx_mode == TRX_MODE_RX, "%s, state %d: ended at once", what[i], st);
+        if (st == 1) CHECK(limit_ms == 0u, "%s: the ask for a long key-up taken back", what[i]);
         if (i == 1) { CHECK(Pmr171WsprTx_PanelKey(UK_MENU, 0, 1) && !Pmr171WsprTx_PanelKey(UK_MENU, 0, 1), "the press was the stop; the next is its own"); }
         CHECK(Pmr171WsprTx_Ended(&w) && w && w[0], "%s: says '%s'", what[i], w ? w : "");
         mic = 0; keys = 0; cat_ptt = 0;
@@ -155,6 +162,11 @@ static void test_wspr_send(void)
         ws_pass(130000);   /* past the next even minute */
         CHECK(requests == r0 && !Pmr171WsprTx_Sending(), "%s: stays off", what[i]);
     }
+    /* the TX protection refuses the long key-up: nothing keys, and it is off */
+    ws_ready(); limit_no = true;
+    { const uint32_t q0 = requests; CHECK(Pmr171WsprTx_Next() == NULL, "taken"); ws_pass(8000);
+      CHECK(requests == q0 && !Pmr171WsprTx_Sending() && Pmr171WsprTx_Ended(&w) && ws_says(w, "refused"), "no limit, no key-up: '%s'", w ? w : ""); }
+    limit_no = false;
     /* one slot in 2 for 40 minutes: half of them sent, the receiver has the rest */
     ws_ready();
     const uint32_t r0 = requests, s0 = pmr171_wspr_time.slots;

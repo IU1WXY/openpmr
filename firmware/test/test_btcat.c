@@ -12,6 +12,7 @@
 #include "kissport.h"
 #include "oproto.h"
 #include "rtsrule.h"
+#include "txprotect.h"   /* txpr_tot_s: the TX timer in the poll */
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)

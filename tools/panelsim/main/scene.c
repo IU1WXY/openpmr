@@ -125,7 +125,7 @@ const struct wspr_hit *Pmr171Wspr_Decodes(int *n, uint32_t *gen)
     return whit;
 }
 void Pmr171Wspr_StatusText(char *out, size_t cap) { snprintf(out, cap, "decode 3.2 s"); }
-/* wspr-send: the beacon the page's panel sets (pmr171_wsprtx_glue.c stood in for). sim_wspr_tx: 0 off, 1 the panel over
+/* wspr-send: the beacon the page's panel sets (pmr171_wspr_glue.c stood in for). sim_wspr_tx: 0 off, 1 the panel over
  * the list with one slot in 5 on, 2 the same with no clock, 3 a beacon on the air, 4 what ended one */
 int sim_wspr_tx;
 void Pmr171WsprTx_View(struct pmr171_wsprtx_view *v)
