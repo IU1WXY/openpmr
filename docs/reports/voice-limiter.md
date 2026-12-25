@@ -1,0 +1,57 @@
+# voice-limiter: voice peaks held to the power asked for, without splatter (25 Dec 2026)
+
+Branch `voice-limiter` from `origin/batch-11` (4a008bef8), no pull request. The limiter and its tests: 46bb1b206 (then e5e0cf35f, 93643a985 and 443e0c44e, small mends); the changelog line: 93643a985, by mistake with a test mend. The radio's own code run on a computer and compiled for ARM: no radio, no key-up, no firmware build, no watts measured.
+
+## What it does
+- `TxProcessor_Limiter` in `tx_processor.c`, on the finished I and Q, after the filters whose overshoot makes the peaks. The gain comes down over 2 ms before a peak and goes back to exactly 1 within 2 ms after it, so it can't pump. Under the ceiling the samples are unchanged, 2 ms later.
+- For SSB voice, USB sound in SSB, FreeDV and AM. Not CW, TUNE, FM, packets, RTTY, PSK or USB I/Q: those clear it. The last hard cut (1.6; USB I/Q 1.0) stays behind it, unchanged.
+- **The ceiling is one variable**: `tx_voice_ceiling` (`tx_processor.h`), 1 = the step's drive, set any time from the main loop. It starts at 1.037 (`TX_CEILING_VOICE`). Outside 0.1 to 1.6, or NaN, it counts as 1.037.
+- Our own FT8, FT4, JS8, SSTV and Olivia sends have their own ceiling, 1.25, whatever the variable says (`Pmr171Ft8_TxAudio` now returns whether it filled the block). Where the key-up's mute lifts mid-tone they reached 1.29; now 1.25.
+
+## Before and after, SSB, 1 = the step's drive (before: 4a008bef8's `tx_processor.c`)
+Two made-up voices; "loudness" is the average at the same peak; "past 3.5 kHz" is stray power against the whole; "inside" is distortion from 300 to 2700 Hz.
+
+| Sound, compressor | Peak | Average, dB | Loudness, dB | Past 3.5 kHz, dB | 99.9 % of the power within, Hz | Inside, dB |
+|---|---|---|---|---|---|---|
+| Low voice, OFF | 1.203 to 1.037 | -13.9 to -14.0 | -15.5 to -14.3 | -80.8 to -79.8 | 2906, 2906 | -30.8 |
+| Low voice, 2 | 1.364 to 1.037 | -11.0 to -11.5 | -13.7 to -11.8 | -80.0 to -74.9 | 2918, 2906 | -23.9 |
+| Low voice, 6 | 1.541 to 1.037 | -10.2 to -10.9 | -13.9 to -11.2 | -77.8 to -72.2 | 2930, 2930 | -21.7 |
+| Low voice, 12 | 1.600 to 1.037 | -7.7 to -9.0 | -11.8 to -9.3 | -59.2 to -65.5 | 3035, 3059 | -18.6 |
+| High voice, OFF | 1.172 to 1.037 | -11.4 to -11.5 | -12.8 to -11.8 | -79.4 to -78.6 | 2918, 2906 | -32.2 |
+| High voice, 2 | 1.388 to 1.037 | -9.1 to -9.5 | -12.0 to -9.8 | -78.4 to -75.4 | 2918, 2918 | -25.1 |
+| High voice, 6 | 1.450 to 1.037 | -8.4 to -8.9 | -11.6 to -9.2 | -75.8 to -73.2 | 2941, 2941 | -23.6 |
+| High voice, 12 | 1.550 to 1.037 | -6.5 to -7.3 | -10.3 to -7.6 | -69.9 to -66.8 | 3035, 3047 | -21.8 |
+| Two tones, 2 | 1.064 to 1.037 | -2.5 to -2.7 | -3.0 to -3.0 | -109.4 to -107.7 | 1922, 1922 | -63.4 |
+| Two tones, 12 | 1.122 to 1.037 | -2.1 to -2.7 | -3.1 to -3.1 | -94.5 to -92.8 | 1922, 1922 | -46.5 |
+
+- A hard cut at 1.037 instead gives -30 to -37 dB past 3.5 kHz on the two voices. Pauses in speech: 0.000 dB of change from 20 ms after the last sound.
+- Steps 5, 10, 20 and 25: the same signal, scaled (checked at 20 m's four drives), so one table serves them all up to the DAC.
+- AM peaked at 1.05 to 1.25; now 1.037, its average 0.1 dB lower at most.
+- FreeDV 700D, the codec's test frames: peak 1.53 to 1.037, average 0.6 dB lower, stray power the same. At the same step it needs a somewhat better signal: with noise added, 5.2 % of raw bits wrong became 8.2 %, 9.8 became 11.3, 13.2 became 18.5 (about 36 frames each, so rough). With the peak brought down by a lower drive instead: 12.0, 20.5, 25.8 %.
+- How the 2 ms was picked: 1 ms leaves -54 to -64 dB past 3.5 kHz on the two voices, 2 ms -61 to -75, 3 ms -61 to -79. Longer costs loudness and delay.
+
+## Steps: I recommend 1.037 there too (the code's default; the coordinator picks)
+- For: at the same peak, voice is 1.0 to 2.7 dB louder; the 80 m cap and the watt figures, sized for 1.037, hold for voice; compressor 12 no longer meets the hard cut.
+- Against: at the same step the average is 0.1 to 1.2 dB lower at the DAC, and more on the air at low steps. A sum with #411's CW watts as the PA (no memory, crude, not a measurement), compressor 2: step 10 on 20 m peaks at 2.8 W, was 9.4 to 9.7, and its average falls by a third to over a half; step 20 peaks at 14.5 W, was 15.0, average 10 to 14 % less; step 25 6 to 9 % less. A user can go up a step, except at the top.
+- **It doesn't clean up the PA.** In that sum the PA's own stray power is -14 to -23 dB past 3.5 kHz from step 10 up, within 2.5 dB the same before and after. How wide voice really is on the air is not known: a spectrum of voice at steps 10 and 20 would tell.
+- Today's behaviour for steps is `tx_voice_ceiling = TX_PEAK_MAX` (1.6), made softly where it was a cut.
+
+## Cost
+- Delay 96 samples, 2 ms, on top of about 8 ms from the ALC and the filter. At the release the last 10 ms are lost where it was 8; a sound that starts 15 ms before the release still goes out, and one at the key-up is heard within 12 ms. The key-up, a mute and TUNE each clear it, so nothing of the over before is in it. A frequency-hop mute drops 2 ms more.
+- At most 144 ARM instructions a sample, square root and division included, so about 4,600 a block of 32, which has 266,667 cycles (counted in the compiler's output, not timed). Flash 912 bytes, RAM 2,216, by `tx_processor.o`.
+
+## Tests
+- New `test_voicelim`, 182 checks, 0 failed; it also has NaN, infinity, too-big numbers and silence. `test_digsend` 1324, `test_fmdev` 540 (new: a packet armed under TUNE waits, whole), `test_aprs_glue` 295 (new: none of the mic left in a packet's blocks), all 0 failed at 93643a985.
+- `test_aprs_glue_rx`, `test_txpeak`, `test_cwkeep`, `test_cwstop`, `test_ft817mode`, `test_pttover`, `test_vox_glue`, `test_send_glue`, `test_send_glue_fdv`, `test_fdv700`: 0 failed at 443e0c44e (the first at 93643a985; between the two only `test_txpeak.c` changed).
+- Rules undone one at a time in copies: 24 of 25 caught (built, ran, exit 1), the two missing tests' among them. The one not caught, running while muted, was a second check of what the branch already does; I removed it.
+- `test_digsend` compares our sends with the computer's audio under one ceiling (1.25) now, and its last-cut part runs with the limiter at 1.6, since 1.037 would hide the cut.
+- ARM syntax check since 4a008bef8: armsyn: 162 files, 0 with errors, 443e0c44e. No full suite.
+
+## Not changed, for the coordinator
+- The TX filter's own memory (about 4 ms) isn't cleared at key-up (review-sends finding 6): as before.
+- FT8 from a computer over USB is held at 1.037 like any USB sound: 0.13 dB less at compressor 12 (Olivia 0.32), 0.06 dB or less at 2.
+
+Queue line, not queued: `fw voice-limiter test_voicelim test_digsend test_fmdev test_aprs_glue test_txpeak test_send_glue`
+
+## Next
+The coordinator's build, the choice for steps, a TX review of 4a008bef8..head, then `tx_voice_ceiling` from the watts job.
