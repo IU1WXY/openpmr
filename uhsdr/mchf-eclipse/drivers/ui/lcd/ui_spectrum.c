@@ -17,6 +17,9 @@
 #include "ui_spectrum.h"
 #include "ui_lcd_hy28.h"
 // For spectrum display struct
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+#include "../../pmr171/pmr171_afx.h"
+#endif
 #include "audio_driver.h"
 #include "ui_driver.h"
 #include "ui_menu.h"
@@ -2521,7 +2524,11 @@ static void UiSpectrum_CalculateDBm()
         const float32_t bin_BW = IQ_SAMPLE_RATE_F * 2.0 / (buff_len * (1 << sd.magnify)) ;
 
         float32_t width = FilterInfo[ts.filters_p->id].width;
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+        float32_t offset = Pmr171Afx_PathOffset(ts.filters_p->offset);
+#else
         float32_t offset = ts.filters_p->offset;
+#endif
 
         if (offset == 0)
         {
