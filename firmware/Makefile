@@ -1579,7 +1579,7 @@ run-tuner: build/test_tuner
 	./build/test_tuner
 check-tuner:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(ATU)
-build/test_tuner: $(ATU) tuner/tuner.h $(TXP) $(TXSW) test/test_tuner.c ../tools/watts/readings.txt test/data/meter-fit-78.txt | build
+build/test_tuner: $(ATU) tuner/tuner.h $(TXP) $(TXSW) test/test_tuner.c ../tools/watts/readings.txt test/data/meter-fit-78.txt ../docs/reports/power-steps-16dec.md eepromcal/eepromcal.h | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
 
 build/test_tuner_glue: test/test_tuner_glue.c $(wildcard test/tunerglue_stub/*.h) $(TUNG_SRC) $(ATU) tuner/tuner.h $(TXP) $(BRD) txrefuse/txrefuse.c | build

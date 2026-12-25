@@ -116,7 +116,7 @@ static float drive_w(float *step)
     *step = 25.0f * ts.tx_power_factor / f25;
     const float s = *step * 10000.0f / (float)m->drive_x10000[tx_kind()];
     const uint8_t b = tun_band(dial);
-    return tn.lay->tune_dw[b] / 10.0f * s * s / (float)(tn.lay->tune_step[b] * tn.lay->tune_step[b]);
+    return tn.lay->floor_dw[b] / 10.0f * s * s / (float)(tn.lay->floor_step[b] * tn.lay->floor_step[b]);
 }
 static const BandInfo band_any;
 static float key_w(float *step)   /* a normal key-up */
@@ -160,8 +160,9 @@ static void under_floor(void)
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) {
         uint8_t other;
         dial = hz[i];
-        const uint8_t b = tun_band(dial), slot = Pmr171EepromCal_TxBandIndex(dial, &other), fl = tn.lay->tune_step[b];
-        const float fw = tn.lay->tune_dw[b] / 10.0f;
+        const uint8_t b = tun_band(dial), slot = Pmr171EepromCal_TxBandIndex(dial, &other), fl = tn.lay->floor_step[b],
+                      ts0 = tun_tune_step(tn.lay, 2, 0, dial);   /* tune-range-2: the tune's own step, CW's */
+        const float fw = tn.lay->floor_dw[b] / 10.0f;
         CHECK(fl > 1u && pwrtab_row(m, slot) >= 0);
         pmr171_hfp.row[slot] = 100u;
         for (unsigned k = 0; k < PWRTAB_POINTS; k++)
@@ -180,7 +181,7 @@ static void under_floor(void)
                 CHECK(kw < 1.1f && tw < 1.1f && sw < 1.1f && cap < fl);
             } else {
                 CHECK(NEAR(kw, fw));                               /* a normal key-up is raised to the tuner's lowest */
-                CHECK(cap == fl);
+                CHECK(cap == ts0 && ts_ < (float)ts0 + 0.01f && ss < (float)ts0 + 0.01f);
                 CHECK(NEAR(tw, fw) && NEAR(sw, fw));               /* and the tuner's tune and a sweep to the same figure */
                 CHECK(NEAR(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w), fw));   /* TUNE as the TX power */
             }
@@ -200,7 +201,7 @@ static void under_floor(void)
             pmr171_pwr_w = 80;
             CHECK(NEAR(key_w(&w), 8.0f));
             const float t8 = tune_w(level_for(dial), &w);
-            CHECK(t8 < 8.4f && w < (float)fl + 0.01f);
+            CHECK(t8 < 8.4f && w < (float)ts0 + 0.01f);
         }
     }
     /* a Watt protection under the tuner's lowest: no floor, the set 1 W stands everywhere, and no tune starts there */
@@ -208,7 +209,7 @@ static void under_floor(void)
     dial = 7165000u;
     pmr171_low_power = 0;
     pmr171_pwr_w = 10;
-    pmr171_watt_w = 4;
+    pmr171_watt_w = 3;   /* 40 m's tune step gives 4.0 W, the floor's 4.3 in FM */
     CHECK(Pmr171Tuner_PowerFloor() == 0u && tune_over(dial) != NULL && Pmr171Tuner_SweepStep(dial, dial) == 1u);
     CHECK(key_w(&w) < 1.1f && tune_w(level_for(dial), &w) < 1.1f);
     /* another power range than the one the steps were read on: no floor, as in steps */
