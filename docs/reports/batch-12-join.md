@@ -2,42 +2,10 @@
 
 Branch `batch-12` from `origin/watts` (8db45c8d1). Firmware at 600c3f76c; tests and lists at d932b99b4. No radio, no key-up, no firmware build, no pull request.
 
-## The merges
-`freedv-tail` 489aa3b8b, no conflict. `cw-live` 99a45fead: the Makefile's test list. `am-bench` 7005dcd0c: five files, both sides kept; the manual's AM lines written anew. `batch-11` 52a5545ad: none. The mends: b2a11f75f.
+The rounds before fix-4: whole in this file at cd60703bc.
 
-## 1 to 4: AM's figure is its peak, what a key-up clears, AM's map, the unkey paths
-Whole in this file at fc5483cf7. AM with a filled power table has more drive than before; the double clears of three filters are gone; only a power change while keyed meets the old map, for a moment and never over the new drive.
-
-## Later rounds, in short (whole in this file at f643025e2)
-- After the review: USB I/Q in FM counts as TUNE does; our own sends stop at 1.037 of the step's amplitude; Hamlib's "no such row" is code 3 only; SPECTRUM's centre is the points' true middle, and `RX_HALF_BIN=no` goes with every image from ba56bbf13 on; 4 m is a band of its own for watts, steps only, its TX off.
-- The last joins: 10 m FM goes by the path that carries the key-up; the two 60 m readings at 13.8 V fit the table within 0.34 dB, on the safe side, and 0.13.
-- Finished and joined: `tx-guards`, `region-plans`, `stock-back-12`; "about 5W" for a channel is asked with a figure of its own.
-
-## Batch-12-fix-4 (25 Dec; no radio, no key-up, no firmware build)
-**1. The three tests** (e803a4927). All three were gaps in the tests, not faults in the firmware.
-- `test_unknown_board`: `unkboard_forced.c` builds `rfp_board.c` a second time under other names, and `stock-back-12` had added `rfp_board_saved_match` without its other name there. The unknown-board image is not hit: it builds `rfp_board.c` once, with a flag (`tools/build-uhsdr.sh` 313), and `unkboard_forced.c` is only in the host test's recipe.
-- `test_usbq` now also checks that a closed port tells the update question which port went.
-
-**2. `PAST_9=1`** (31c422db4, f8c8e81dd).
-- 9 checks of 38 in `bank2-negtest.sh` failed with it, and all nine were old expectations: four wanted the closed layout's limits (SECTOR10, BIG, FLOOR and B2_ROOM at sector 9 and 24 KB), five the line printed when the environment opened 10-11. None found a fault. The four run on a copy of the check with `PAST_9=0` now, the rest on the check as it is.
-- `BANK2_PAST_9` is gone: nothing in the environment can loosen the check of a release.
-- **Room**: `tx-guards`' image, watts in it, had 22,488 B free in bank 1, so 65,536 needs more than the setting. To sectors 8-11 go FreeDV 700D's packed codebooks (43,624 B), the start-up tables (7,808), the WSPR decode (about 5,700) and `decrx_feed` (about 6,600), by their sizes in that image: about 63.7 KB. In it no interrupt handler reaches any of them by direct calls, and none reaches a store write. **What this image leaves free is not known until it is built**; the layout check fails the build under 65,536.
-- `make-update.py` and `release-files.sh` read `PAST_9` and take an image past sector 9 with no flag when it has the OpenPMR model mark. A file with no mark (the stock V3.7.7), or a tree with `PAST_9=0`, is refused with that reason; `--past-9` still allows it. Both print what the release notes must say, with the releases named.
-- The update path:
-
-| From | Cable | USB stick |
-|---|---|---|
-| test.15 | goes: `web/test/serial-update.test.js` 765, `pmr171/tests/test_fwupdate_cli.py` 676; the radio's writer `test_fwwriter.c` 638-644 | settings kept |
-| test.14 | refused before anything is sent, in words that say to put a release on first: the same tests, 757 and 665. **test.15 goes on first** | settings kept |
-| test.13 or older | refused | settings and keys lost, unless test.14 or test.15 was started once |
-
-- "Settings kept" is `test_flash_store.c`'s new case: a store as test.14 and test.15 leave it, then an image over all of 10-11; the first start reads the same settings, erases nothing and saves on.
-- Sectors 0, 14 and 15: the writer's and the flash guard's limits are not touched (`test_fwwriter`, the layout check's guard rule). A stick writes from sector 1, and the tools refuse a file past sector 11.
-- The app's other way in, the chip's USB updater (`dfu.js`), still stops at sector 9, so it can't put this version on. The page says to use the cable or a stick.
-
-**3. `batch-12a` 142f11b7c merged** (c45a434bd), 13 files in conflict. AM keeps batch-12a's limit and its carrier at half the drive where there is no table, with this branch's watts. Known issues and the README tell what test.14 does and what the next build mends; the manual tells what this version does. The manual said our own sends may reach 1.25 times the step's amplitude; it is 1.04 since e62f81f08, and now says so.
-
-**4. Tests**: on the firmware of c45a434bd (c20104c8e adds this file only): 194 host test programs, every one that reads a file changed since f643025e2, all pass (`test_ambench` run with its readings file, 1,400 checks); web 889 of 889; `pmr171` update and protocol 78; `make check` exit 0; layout negative tests 38 of 38; at 31c422db4 `romtab-negtest.sh` 19 of 19, make-update 25 of 25, release-files 15 of 15. `armsyn.sh` plain, dev and rx: 752 files each, one error, the same each time: `js8_tables.c` isn't there, a file only the build makes. panelsim rc=0: panelsim: host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 253/253 scenes pass.
+## Batch-12-fix-4 (25 Dec; whole in this file at cd60703bc)
+The three tests that failed were gaps in the tests. `PAST_9=1`: sectors 8-11 carry code and tables, and the layout check fails a build with under 65,536 B free in bank 1. `make-update.py` and `release-files.sh` take such an image. From test.15 the cable works; from test.14 test.15 goes on first; a USB stick keeps the settings from both. `batch-12a` 142f11b7c merged. 194 host programs, web 889 and panelsim passed on c45a434bd.
 
 ## Batch-12-join-2 (25 Dec; branch `batch-12b`; no radio, no key-up, no firmware build)
 **1. `wspr-send` d13c69ea6, with `tx-timer-long`** (merge af089a9c8, then 9f7d6a5d3). Nine conflicts, both sides kept. `web/settings-table.js` was made again from `settings.c`.
@@ -77,12 +45,35 @@ Whole in this file at fc5483cf7. AM with a filled power table has more drive tha
 **5. The mic on 10 m** (7c3b2f779). `test_voicelim`: at 28.0 to 29.7 MHz the mic's narrow FM takes the IF path, and a 1 kHz tone into the mic swings the I and Q 2,229 Hz loud, 223.0 at a tenth, 111.6 at a twentieth; 0 from a silent mic. 3 breaks, 3 caught. The codec and the mic's wiring are not covered.
 **6. `release-15`** isn't in `master` yet, so the changelog is not split.
 
-**Tests.** Each program named above passed on the tree its commit was made from, and with them `test_fxdec` 1,249, `test_decrx`, `test_dsc`, `test_navtex`, `test_wefax`, `test_fmdev`, `test_modekey_glue`, `test_undercover`, `test_pwrcap_glue`, the 13- and 14-build power comparisons, and for `fdv-mend` `test_fdvair` 56, `test_fdv700` 419, `test_fdvtail` 6,039, `test_digsend` 1,324, `test_rttytx` 100, `test_txc_glue`, `test_txpeak` 540, `test_ambench` 1,400. `armsyn.sh` plain since 3c1b73645, on fba2d27b3: 171 files, 0 errors (only tests changed after it).
-**Still running at the job's end, on 7c3b2f779:** every host test whose rule names a changed file, web, `armsyn.sh` plain, dev and rx, then panelsim. Their results are not in this report: Next, 1.
+The results of join-4's last full run (7c3b2f779) were never in this report; join-6's below replace them.
+
+## Batch-12-join-5 (25 Dec; branch `batch-12c`; no radio, no key-up)
+`batch-12b` holds a stray commit (f53c5130d, put back by 9a92f110c) and is not used again. The review of 4ac4da448: `review-batch-12b.md`, with the coordinator. That head built: 98,028 B free in bank 1 (the review's L6).
+- **M1** (fcfa59723): a tune on the user's own power table runs at its step's drive, whatever power is set, on both ranges, and still under the watt protection.
+- **M2** (fcfa59723): while the power is held under the tune's step no tune starts: "Tune: wait, PA cooling", before any relay moves, and an auto tune keeps its turn. On the link ERROR 9, detail 136.
+- **L1** (fcfa59723, cd60703bc): a row of the watts table that isn't one gives no drive (`test_wattstab_bad`).
+
+## Batch-12-join-6 (25 Dec; branch `batch-12c`; no radio, no key-up)
+**The review's other Lows** (88afbe866, c480bfe00)
+- **L2, in part.** The image ends with a word of its own (the linker script). A USB stick is written upwards after the whole erase, so a write that stopped leaves the word blank. It is read once, at the start. Without it there is no TX at all with that image: "TX off: firmware not complete", PTT_STATE 78. A spot written wrong before the end is not seen: that needs a CRC put into the file after the link, which is not built.
+- **L3.** The long-sending note says "LONG TX: TAKE A BREAK SOON" where the BK4819 makes the FM (narrow FM from the mic on 6 m, VHF and UHF). Whether the hold lowers the power there is still not known; a power reading would settle it.
+- **L4** is not mended here: `wspr-send-2` refuses a beacon that the hold would cut (`Pmr171TxProtect_DutyAhead`), so it comes with that merge.
+- **L5.** The writer in sector 8 is looked at before an update or the rescue jumps into it: its stack, its first address, and an end that isn't blank. The rescue doesn't open without it, and the start goes on.
+
+**`bias-offset` 38a0918e2** (merge a304b96b9, no conflict). Both percentages are 0. Its settings key is 64, as in the shared list. It broke one web test, "fix-344-5": the table's generator left out the bench image's row only when it wrote the file. Now it does so every time.
+
+**Mends undone one at a time, in a copy.** Caught: 3 of M1's, 2 of M2's, 2 of L2's, L3's, L5's. Not caught: M1's `fl != 0u`. With the watt protection under the tune's need, `Pmr171Tuner_TuneFloor` is 0 already, so the guard is not reached there; no case that needs it was found. `test_pwrfloor_glue` has that case now.
+
+**Tests**
+- On a304b96b9: all 130 host programs whose rule or source reaches a file changed since cd60703bc pass, `test_pwrfloor_glue` 672,092 checks and `test_pwrcap_glue` 1,000,165 among them. `test_pwr_b11`, `_t13` and `_t14` pass with their argument `build/pwr_forms.txt`; the failures of join-4's last run were its script's, which left it out.
+- On c480bfe00 (one name changed after the 130): `test_fault`, `test_rxlines`, `test_fwrescue` pass; `armsyn.sh` plain, dev and rx since 4ac4da448, 74 files each, 0 errors; `settings-rows-check.py` 0 failing.
+- Web: only the files that read what changed, 183 of 184 at a load of 13; the one is "fix-344-5", and `settings-table.test.js` passes with its mend. **Not run:** all of web (it waits for a load under 6), panelsim, the layout check on an image with the end word.
 
 ## Next
-1. Read `~/.cache/tmp/b12j4/final.log`, `ps.log` and `q.log`. When all pass, `q.sh` puts `fw batch-12b test_meters_glue test_voicelim test_dec_glue test_btcat` in the build queue itself; else `q.log` says it didn't. The build says the room in bank 1 and whether the layout check takes what moved.
-2. Then the joined TX review, by someone else.
-3. When `release-15` is in `master`: merge it, and put the changelog's newer lines under the version after test.15; compare known issue 41 with test.15's pages.
-4. `wspr-send-2` after its next job and its review.
-5. On the radio, never done yet: code run from sectors 8-11 (FT8, DSC, NAVTEX and fax received), the mic on 10 m, the long-sending note.
+1. The build queued as `fwrx batch-12b`: it says the room in bank 1 and whether the layout check takes the image with its new last word.
+2. `origin/wspr-send-2` (0359a4e10 when this was written, no conflict in a trial merge with 88afbe866) once the coordinator says it is ready; then the host tests it touches.
+3. All web tests on a quiet machine, and panelsim.
+4. A review of L2's refusal and L5's look at the writer: both came after the TX review.
+5. When `release-15` is in `master`: merge it, and put the changelog's newer lines under the version after test.15; compare known issue 41 with test.15's pages.
+6. On the radio, never done yet: code run from sectors 8-11, the mic on 10 m, the long-sending note.
+
