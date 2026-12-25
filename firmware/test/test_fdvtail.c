@@ -157,6 +157,7 @@ static float32_t fir_i[2], fir_q[2];
 static arm_fir_instance_f32 Fir_TxFreeDV_Interpolate_I = { 2, fir_i }, Fir_TxFreeDV_Interpolate_Q = { 2, fir_q };
 static void arm_fir_f32(arm_fir_instance_f32 *f, const float32_t *a, float32_t *b, uint32_t n) { (void)f; (void)a; (void)b; (void)n; }
 static bool RadioManagement_LSBActive(uint16_t m) { (void)m; return true; }
+static int Pmr171TxCarrier_InvertSb(void) { return 0; }    /* the side is test_fdvair's */
 #include FT_HANDLE
 #include FT_TX
 static void sound_clear(void)       /* a key-up's (TxProcessor_PrepareRun) */
