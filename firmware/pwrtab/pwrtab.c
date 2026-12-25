@@ -631,3 +631,43 @@ pwrtab_status_t pwrtab_tx_refused(uint8_t model, uint8_t variant, const eepromca
                                             h != 0u && set_dw > h ? h : set_dw, user_step, &d);
     return st == PWRTAB_FALLING || st == PWRTAB_NOFACTOR || st == PWRTAB_BADARG ? st : PWRTAB_OK;
 }
+
+int pwrtab_remeasure_mark(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t *mark)
+{
+    if (!mark || (*mark & PWRTAB_REMEASURE_DONE))
+        return 0;
+    uint16_t v = PWRTAB_REMEASURE_DONE;
+    const int r = m && tab ? pwrtab_row(m, PWRTAB_REMEASURE_SLOT) : -1;
+    if (r >= 0 && (unsigned)r < PWRTAB_ROWS)
+        for (unsigned i = 0; i < PWRTAB_POINTS; i++)
+            if (pwrtab_unpack(tab[r][i], NULL, NULL))
+                v = (uint16_t)(v | 1u << i);
+    *mark = v;
+    return 1;
+}
+
+int pwrtab_remeasure(uint16_t mark, uint8_t slot, uint8_t point)
+{
+    return slot == PWRTAB_REMEASURE_SLOT && point < PWRTAB_POINTS && (mark >> point & 1u) != 0u;
+}
+
+void pwrtab_remeasure_clear(uint16_t *mark, uint8_t slot, uint8_t point)
+{
+    if (mark && slot == PWRTAB_REMEASURE_SLOT && point < PWRTAB_POINTS)
+        *mark = (uint16_t)(*mark & ~(1u << point));
+}
+
+void pwrtab_in_use(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t mark,
+                   uint16_t out[PWRTAB_ROWS][PWRTAB_POINTS])
+{
+    if (!out)
+        return;
+    if (!tab) {
+        memset(out, 0xFF, sizeof(uint16_t) * PWRTAB_ROWS * PWRTAB_POINTS);
+        return;
+    }
+    const int r = m ? pwrtab_row(m, PWRTAB_REMEASURE_SLOT) : -1;
+    for (int b = 0; b < (int)PWRTAB_ROWS; b++)
+        for (uint8_t i = 0; i < PWRTAB_POINTS; i++)
+            out[b][i] = b == r && pwrtab_remeasure(mark, PWRTAB_REMEASURE_SLOT, i) ? 0xFFFFu : tab[b][i];
+}

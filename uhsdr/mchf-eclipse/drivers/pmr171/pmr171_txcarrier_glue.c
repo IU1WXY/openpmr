@@ -31,8 +31,10 @@ static uint8_t txc_keyed;       /* step 8 began: the unkey undoes it */
 static uint8_t txc_dsp;         /* packet-bench-2: the key-up's dsp_sound, kept to its unkey: the source may change meanwhile */
 static uint8_t txc_move_failed; /* a keyed move failed: every move refused, so the caller unkeys at once */
 static uint32_t txc_key_hz;
+static uint8_t txc_key_fm_hi;   /* fix-318: the key-up's FM path, direct (txc_fm_hi) or the IF */
+_Static_assert(TXSW_FM_HI_DEFAULT == TXC_FM_HI_HZ, "fix-318: one default direct-FM edge");
 static txc_seq_t txc_seq;
-/* txc-fm-digi-2: the stock's power loop for FM from 28 MHz (txc_fmpl_step): P, the keyed band's level and 0x36's
+/* txc-fm-digi-2: the stock's power loop for FM on the direct path (txc_fmpl_step): P, the keyed band's level and 0x36's
  * bits, and 0x36 as last written; the last txc_fill's level and bits, copied at a key-up */
 static uint8_t txc_fmpl_on;
 static uint16_t txc_fmpl_p;
@@ -49,6 +51,9 @@ static void txc_path_in(txc_in_t *in, uint32_t hz)
 {
     memset(in, 0, sizeof *in);
     in->dial_hz = hz;
+    /* fix-318 (review-318 items 3 and 4): the direct-FM edge from txswitch's one record, by the model the switch
+     * glue looks its own row up by, so the two can't drift; no row: the stock's 28 MHz */
+    in->fm_hi_hz = txsw_fm_hi_hz(Pmr171TxSwitch_Model());
     switch (ts.dmod_mode)
     {
     case DEMOD_USB:
@@ -67,7 +72,8 @@ static void txc_path_in(txc_in_t *in, uint32_t hz)
 }
 
 /* batch-12: 1 when a key-up at hz now, or the one going out, is FM made by the BK4819: about 15 W or more, whatever the
- * power table and the power set say. Everything else follows the drive, narrow FM from 28 MHz by the IF path too */
+ * power table and the power set say. Everything else follows the drive, narrow FM by the IF path too: on the PMR-171 all
+ * of 10 m (its edge is 30 MHz, txsw_fm_hi_hz), on a model with no edge of its own the mic's from 28 MHz isn't */
 int Pmr171TxCarrier_FmByChip(uint32_t hz)
 {
     txc_in_t in;
@@ -111,7 +117,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         return 0;
     }
     in->code_swap = v.a == 2 || v.a == 3;
-    /* txc-fm-digi: FM from 28 MHz, 0x36 as the stock's 0x0805f2e8 at key-up: the band's level (0x0804591c's index)
+    /* txc-fm-digi: FM on the direct path, 0x36 as the stock's 0x0805f2e8 at key-up: the band's level (0x0804591c's index)
      * x +0x2e0; in tune that value wasn't read, so refused. txc-fm-digi-2: +0x2e0 at key-up is ours's TXC_FMPL_START
      * (the stock's 100), then the power loop trims it per reading (Pmr171TxCarrier_Reading) */
     if (txc_fm_hi(in) && !in->tune)
@@ -133,7 +139,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
 }
 
 /* tune-fm28 (#133 review): set over RadioManagement_Tune's key-up, before ts.tune is set from its return: the
- * key-up checks then know it's a tune, so FM from 28 MHz is refused as one and every tune-only rule holds */
+ * key-up checks then know it's a tune, so FM on the direct path is refused as one and every tune-only rule holds */
 void Pmr171TxCarrier_TuneKeyUp(int on)
 {
     txc_tune_keyup = on != 0;
@@ -182,7 +188,7 @@ void Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n)
 int Pmr171TxCarrier_IfRefused(uint32_t hz)
 {
     txc_in_t in;
-    (void)txc_fill(&in, hz);    /* the mode and the IF are set before anything that can fail */
+    (void)txc_fill(&in, hz);    /* the mode, the IF and the FM edge are set before anything that can fail */
     return !txc_fm_hi(&in) && !txc_if_ok(in.tx_if_hz);
 }
 
@@ -196,6 +202,12 @@ int Pmr171TxCarrier_FmHiRefused(uint32_t hz)
 {
     txc_in_t in;
     return txc_fill(&in, hz) && txc_fm_hi_unknown(&in);
+}
+
+int Pmr171TxCarrier_FmIqRefused(uint32_t hz)
+{
+    txc_in_t in;
+    return txc_fill(&in, hz) && txc_fm_iq_unknown(&in);
 }
 
 unsigned Pmr171TxCarrier_Refused(uint32_t hz)
@@ -308,6 +320,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     txc_keyed = 1;
     txc_move_failed = 0;
     txc_key_hz = hz;
+    txc_key_fm_hi = (uint8_t)txc_fm_hi(&in);
     txc_inv_sb = (uint8_t)txc_invert_sb(in.iq_path);
     txc_fmpl_on = 0;
     const int r = txc_run(0, txc_seq.n, 1, 1);
@@ -323,7 +336,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     return r;
 }
 
-/* txc-fm-digi-2: a new forward reading (the meters glue, the UI loop): keyed FM from 28 MHz, one step of the
+/* txc-fm-digi-2: a new forward reading (the meters glue, the UI loop): keyed FM on the direct path, one step of the
  * stock's loop on the power step set now, and 0x36 rewritten when its value changes (the stock's 0x08048c64).
  * A write that fails keeps P and 0x36 as they were, so the next reading tries again. */
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
@@ -396,12 +409,25 @@ void Pmr171TxCarrier_Unkey(int part)
     }
 }
 
+/* fix-318 (review-318 item 1): keyed, a move to where FM needs the other path (direct or the IF, txc_fm_hi)
+ * than the key-up's: the retune writes only the Si5351 and 0x38/0x39, so the key-up's path setup would stay */
+static int txc_path_moved(uint32_t hz)
+{
+    txc_in_t in;
+    return !txc_fill(&in, hz) || (uint8_t)txc_fm_hi(&in) != txc_key_fm_hi;
+}
+
 int Pmr171TxCarrier_Move(uint32_t hz)
 {
     txc_in_t in;
     if (!txc_keyed || hz == txc_key_hz)
     {
         return 0;
+    }
+    if (txc_path_moved(hz))
+    {
+        txc_move_failed = 1;    /* fix-318: the other FM path: nothing written, refused, the caller unkeys */
+        return 1;
     }
     /* tx-review-4 finding 5: a TX move the checks let through re-runs the frequency set,
      * as the stock does: the Si5351 TX state, then 0x38/0x39 at the new dial */
@@ -424,9 +450,14 @@ int Pmr171TxCarrier_InvertSb(void)
     return txc_keyed && txc_inv_sb;
 }
 
+int Pmr171TxCarrier_PathMoved(uint32_t hz)
+{
+    return txc_keyed && hz != txc_key_hz && txc_path_moved(hz);
+}
+
 int Pmr171TxCarrier_MoveRefused(uint32_t hz)
 {
-    return txc_keyed && (txc_move_failed || (hz != txc_key_hz && Pmr171TxCarrier_Refused(hz) != 0u));
+    return txc_keyed && (txc_move_failed || (hz != txc_key_hz && (Pmr171TxCarrier_Refused(hz) != 0u || txc_path_moved(hz))));
 }
 
 void Pmr171TxCarrier_Abort(void (*rx_tune)(void))

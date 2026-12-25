@@ -137,6 +137,38 @@ uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point)
     return &pmr171_pwrtab[r][point];
 }
 
+/* fix-318-3: the store's layout is the PMR-171's, so its rows are the PMR-171 table's */
+static const pwrtab_model_t *pwr_store_model(void)
+{
+    return pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
+}
+
+void Pmr171EepromCal_PwrTabMark(void)
+{
+    (void)pwrtab_remeasure_mark(pwr_store_model(), (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, &pmr171_pwrtab_mark);
+}
+
+int Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point)
+{
+    const uint16_t *p = Pmr171EepromCal_PwrPoint(slot, point);
+    return p != NULL && pwrtab_unpack(*p, NULL, NULL) && pwrtab_remeasure(pmr171_pwrtab_mark, slot, point);
+}
+
+void Pmr171EepromCal_PwrPointSaved(uint8_t slot, uint8_t point)
+{
+    pwrtab_remeasure_clear(&pmr171_pwrtab_mark, slot, point);
+}
+
+/* fix-318-3: the table as the drive, the watts and their texts read it, the marked points empty. No mark: the store's own */
+static pwrtab_tab_t pwr_use(void)
+{
+    static uint16_t use[PWRTAB_ROWS][PWRTAB_POINTS];
+    if ((pmr171_pwrtab_mark & (uint16_t)~PWRTAB_REMEASURE_DONE) == 0u)
+        return (pwrtab_tab_t)pmr171_pwrtab;
+    pwrtab_in_use(pwr_store_model(), (pwrtab_tab_t)pmr171_pwrtab, pmr171_pwrtab_mark, use);
+    return (pwrtab_tab_t)use;
+}
+
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
 {
     /* hf-fix: a board not known on the PMR-171's TX row (the TX switch's row()) is refused, -1 */
@@ -190,7 +222,7 @@ static wattset_in_t wset_in(uint8_t mid, uint8_t bi, uint8_t other, pwrtab_kind_
 {
     const pwrtab_model_t *m = pwrtab_model(mid, pmr171_board.a);
     return (wattset_in_t){ .model = mid, .variant = pmr171_board.a, .range = pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu,
-        .slot = bi, .other = other, .apart = pwrtab_watts_slot(bi, hz) != bi, .kind = kind, .t = &pmr171_hfp, .tab = (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab,
+        .slot = bi, .other = other, .apart = pwrtab_watts_slot(bi, hz) != bi, .kind = kind, .t = &pmr171_hfp, .tab = pwr_use(),
         .volts = Pmr171Meters_RxVolts(), .set_dw = m != NULL && m->store_first == EEPROM_PMR171_PWRTAB ? form_dw() : 0u,
         .built = form_built(), .limit_dw = (uint16_t)(pmr171_watt_w * 10u) };
 }
@@ -207,7 +239,7 @@ static uint16_t floor_dw(uint8_t mid, uint8_t bi, pwrtab_kind_t kind, uint8_t fl
     const wattset_in_t in = wset_in(mid, bi, EEPROMCAL_NO_BAND, kind, hz);
     if (wattset_on_table(&in))
         return wattset_step_dw(&in, floor);     /* watts-power: the step's watts by the built-in table, the same limits */
-    const uint16_t dw = pwrtab_floor_dw(mid, pmr171_board.a, bi, pmr171_pwrtab[r], kind, floor);
+    const uint16_t dw = pwrtab_floor_dw(mid, pmr171_board.a, bi, pwr_use()[r], kind, floor);
     return dw == 0u || pwrtab_watts_set(mid, pmr171_board.a, bi, dw) != dw || txpr_pwr_w_refused(dw, pmr171_watt_w, buf, sizeof buf)
            || pwrtab_hold_refused(m, PWRTAB_CURRENT_READ, dw, buf, sizeof buf) ? 0u : dw;
 }
@@ -234,7 +266,7 @@ uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step)
     const pwrtab_model_t *m = pwrtab_model(mid, pmr171_board.a);
     const int r = pwrtab_row(m, pwrtab_watts_slot(bi, hz));
     return step == 0u || r < 0 || m->store_first != EEPROM_PMR171_PWRTAB ? 0u
-         : pwrtab_floor_dw(mid, pmr171_board.a, bi, pmr171_pwrtab[r], PWRTAB_K_TUNE, step);
+         : pwrtab_floor_dw(mid, pmr171_board.a, bi, pwr_use()[r], PWRTAB_K_TUNE, step);
 }
 
 static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_drive_t *d, uint16_t *set_out)
@@ -609,7 +641,7 @@ static uint8_t step_under(uint16_t dw, int any)
             || (pmr171_txcal.ok && pmr171_txcal.range > 1u))
         return 0u;
     return wattset_step_under(pmr171_board.model, pmr171_board.a, any || !pmr171_txcal.ok ? 0xFFu : pmr171_txcal.range, &pmr171_hfp,
-                              (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, dw);
+                              pwr_use(), dw);
 }
 
 uint8_t Pmr171EepromCal_FreshW(uint16_t dw)
@@ -859,7 +891,7 @@ int Pmr171EepromCal_PwrTableBad(uint32_t hz)
     uint8_t other;
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
     return (int)pwrtab_tx_refused(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
-                                  (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, tx_kind(), set,
+                                  pwr_use(), bi, tx_kind(), set,
                                   RadioManagement_PowerStep(), PWRTAB_CURRENT_READ);
 }
 

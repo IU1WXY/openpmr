@@ -101,6 +101,8 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 
 The Power meter scale and PA temp limit rows are not in the design. Power meter scale is test.11's. Watt protection (one row, always on) and PA temp limit are new in test.13 (pull requests #61 and #48). The PA key's Power panel has the Power step, Watt protection, TX range and Tune power rows. The Transmit page also holds the power table's rows: Power table band (0 to 16, the drive's band index) and Power table point (1 to 6) pick one of a band's six measured points, and Point step (0 to 25, empty: the point isn't used) and Point watts (the forward power an outside meter read at that step on FM) show or set it. Arming VOX is refused while transmitting. Turning it off or down never is. <!-- TX -->
 
+After an update to a build with pull request #318, each 10 m point (Power table band 9) saved before it is marked once to be measured again, and its help line says so: those readings came from FM's direct path, which 10 m no longer uses. Watts mode doesn't use a marked point, so 10 m keys at the power step until the point is saved again. <!-- TX -->
+
 ### 4 Receive
 
 | Setting | Values | Default |

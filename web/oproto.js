@@ -171,6 +171,8 @@
     'Crypt can\'t seal this mode', 'a TX switching step failed',
     'a write at the last unkey failed: restart the radio', 'TX IF not known'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
   TX_CHECKS_MORE[61] = 'band filter not set for the TX frequency'; // bandpath-fix (firmware/txrefuse)
+  TX_CHECKS_MORE[67] = 'FM path changes here: TX stopped'; // fix-318-3: a keyed FM move across the direct-FM edge
+  TX_CHECKS_MORE[68] = 'FM IF path not known on this board'; // fix-318-4
   // 57-60 and 62 are on master (docs/protocol.md); 63 is #255, 64 #251, 65 #283, 66 #299: a text for a code the
   // firmware doesn't send yet is harmless (refusal-texts)
   TX_CHECKS_MORE[57] = 'VHF/UHF drive values not confirmed yet';

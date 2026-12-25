@@ -79,6 +79,10 @@ static const txsw_row_t rows[] = {
                 { 300000000u, 520000000u, TXSW_VU } },
       .dac_bias_ch = F1(PMR171_DAC_ROLES), .dac_drive_ch = F2(PMR171_DAC_ROLES),
       .dac_step_ch = { 2u, 1u },
+      /* fix-15-fm28 (issue #15, fm28-analysis): the direct FM path's lowest 0x36 (0xFF90) gave about 14.5 W at
+       * 28.5 MHz at every step (Aram, 20 Dec 2026); the IF path follows the step on 10 m in USB and on FM below
+       * 28 MHz. FM at 2.5 kHz takes the IF path to 30 MHz: all of 10 m. 6 m stays direct (not measured on the IF path). */
+      .fm_hi_hz = 30000000u,
       .dac_bias = { F1(PMR171_DAC_HF), F1(PMR171_DAC_VU) },
       .dac_drive = { F2(PMR171_DAC_HF), F2(PMR171_DAC_VU) },
       .known = KN(TXSW_K_DAC_ROLES, PMR171_DAC_ROLES) | KN(TXSW_K_DAC_HF, PMR171_DAC_HF)
@@ -93,6 +97,12 @@ const txsw_row_t *txsw_row(uint8_t model, uint8_t variant)
                 && (rows[i].variant == TXSW_ANY_VARIANT || rows[i].variant == variant))
             return &rows[i];
     return NULL;
+}
+
+uint32_t txsw_fm_hi_hz(uint8_t model)
+{
+    const txsw_row_t *r = txsw_row(model, TXSW_ANY_VARIANT);
+    return r != NULL && r->fm_hi_hz != 0u ? r->fm_hi_hz : TXSW_FM_HI_DEFAULT;
 }
 
 txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz)

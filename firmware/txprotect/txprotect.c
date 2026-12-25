@@ -539,6 +539,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     out->power_min = keyed && p->hot_keyed;
     out->hold_next = !keyed && p->hot_idle;
     out->step_max  = (p->duty_cap && b->duty_cap_step < p->t_cap) ? b->duty_cap_step : p->t_cap;   /* pa-derate */
+    out->long_tx   = keyed && p->duty_cap && b->duty_cap_step <= p->t_cap;
     if (!keyed) {
         p->watt_pass = 0;
         p->pass_ms = 0;

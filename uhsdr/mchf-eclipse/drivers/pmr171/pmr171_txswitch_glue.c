@@ -29,12 +29,16 @@ __attribute__((used)) volatile uint16_t pmr171_txsw_unkey_fails;
 static txsw_latch_t latch;              /* the last check's frequency, and the keyed one: steps 4-6
                                            ran, the unkey undoes them (latched: tx-recheck finding A) */
 
+uint8_t Pmr171TxSwitch_Model(void)
+{
+    return pmr171_rfpath_model;
+}
 static volatile uint8_t guard_keyed;   /* the stall guard's keyed: set with the latch, cleared once the unkey's steps have run */
 static uint8_t unkey_run;              /* 1: UnkeyOps built the unkey's steps; Run's end (Pmr171TxSwitch_Ran) clears guard_keyed */
 
 static const txsw_row_t *row(void)
 {
-    return txsw_row(pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    return txsw_row(Pmr171TxSwitch_Model(), TXSW_ANY_VARIANT);
 }
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */

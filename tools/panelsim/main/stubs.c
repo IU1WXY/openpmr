@@ -289,8 +289,10 @@ int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the sc
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 uint8_t pmr171_spur_tx;   /* spur-guard: off, as the radio's default */
 int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return !pmr171_spur_tx && txr_spur(hz); }
-int Pmr171TxCarrier_NarrowFmByChip(uint32_t hz) { return hz >= 28000000u; }   /* the mic, the sim's source */
+int Pmr171TxCarrier_NarrowFmByChip(uint32_t hz) { return hz >= 30000000u; }   /* the mic, the sim's source; the PMR-171's edge (txsw_fm_hi_hz) */
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
+int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return 0; }   /* fix-318-4: no carrier here */
+int Pmr171TxCarrier_PathMoved(uint32_t hz) { (void)hz; return 0; }   /* fix-318-3 */
 static int tune_keyup;
 void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
 int Pmr171TxCarrier_TuneKeyUpOn(void) { return tune_keyup; }   /* pwr-watts: kept as the radio's (review-345-adds) */
@@ -434,6 +436,9 @@ int Pmr171TxProtect_Stepped(void) { return 0; }   /* review-66 */   /* tx-vu-4: 
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */
 int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point) { (void)slot; (void)point; return 0; }   /* pwr-table: no store here; the rows show 0 */
+void Pmr171EepromCal_PwrPointSaved(uint8_t slot, uint8_t point) { (void)slot; (void)point; }   /* fix-318-3: no store here */
+int Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point) { (void)slot; (void)point; return 0; }
+void Pmr171EepromCal_PwrTabMark(void) { }   /* fix-318-3: no power table in the sim */
 int Pmr171EepromCal_LoadDefault(uint16_t id, int load_default, int marked) { (void)id; (void)marked; return load_default != 0; }   /* import-boot: no import here */
 uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm) { (void)fm; return step; }
 uint8_t Pmr171EepromCal_StepTop(int fm) { return fm ? 25u : 30u; }

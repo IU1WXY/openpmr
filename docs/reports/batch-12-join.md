@@ -58,15 +58,20 @@ Whole in this file at fc5483cf7. AM with a filled power table has more drive tha
 
 **Tests, on 6e2ed3f0a** (this file alone changed after it): all 104 host test programs that read a file changed since fc5483cf7 pass, `test_send_glue` among them; web 906 of 906; `tools/worldchan` 48; `armsyn.sh` plain, dev and rx, the 179 files the change reaches, 0 errors. panelsim rc=0 panelsim: host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 257/257 scenes pass. Flash and RAM cost: not known until it is built.
 
-## Next: #318 into `batch-12b`, from 6e2ed3f0a or later
-1. `git merge --no-ff origin/fix-15-fm28-path` (0ca37a67b). In code:
-   - `txcarrier.c`: `txc_fm_hi` keeps `!in->dsp_sound` and takes #318's edge, `in->fm_hi_hz ? in->fm_hi_hz : TXC_FM_HI_HZ`.
-   - `txcarrier.h`, `pmr171_txcarrier_glue.h`, `ui_configuration.h` (the `#error` list), `pmr171_uiapps_glue.c`, `test_txmove.c`: both sides.
-   - `pwrtab.h`: #318's five `pwrtab_remeasure`/`pwrtab_in_use` parts, not its `pwrtab_am_hold_step`, which this branch removed.
-   - `test_fmapp.c`: first unused id 1016, and `EEPROM_PMR171_PWRTAB_MARK` 995.
-   - `pmr171_eepromcal_glue.c` `tx_factor`: this branch's `wattset_tx_factor`. The points marked "measure again" must stay unread there: every place that hands `pmr171_pwrtab` to the watts (`wset_in` first) has to take `pwr_in_use`'s copy, or 10 m reads points measured on the direct path.
-   - `radio_management.c`, `test_txchain.c` and the documents: not looked at in detail.
-2. The PMR-171's edge becomes 30 MHz, so `Pmr171TxCarrier_FmByChip` is 0 on 10 m. "10 m FM: 15 W only" (`wattset_fm10_refused`, `WATTSET_FM10_*`, `chip_step_dw`, `chip_top_dw`, code 2 of `PwrWBad`, its text in `pmr171_txprotect_glue.c` 391) then never applies on this model: take it out, or say what still needs it. `dsp_sound` is still needed on 6 m. The simulator's `Pmr171TxCarrier_NarrowFmByChip` (`stubs.c` 292) says 28 MHz: 30.
-3. The mic's sound on the IF path (pre-emphasis, limiter, 2.5 kHz, sub-tones, DCS) with a test for each source, and the hold of 10 m FM in `txcarrier.c`.
-4. Documents. Don't write that the protections are blind on the direct path: it's most likely the key-up record's raw figure that reads low, on every path; @aramder is asked. Known issue 4 and manual 05, for versions before #318: on 10 m the heat guard's lower step does nothing for narrow FM from the mic, because about 14.5 W is that path's floor, and #318 mends it; the watts shown on 6 m have not been checked against an outside meter. Known issue 4 also: on the IF path 10 m FM meets the two windows of stray signals (steps 8-9 and 13-14 at 12.0 V). Changelog: "Measured by @aramder".
-5. From the TX review of `tx-timer-long` (nothing serious found), not done here: a test of the send limit's rules in `pmr171_txprotect_glue.c`; one case each with the timer at code 65 for the 60 s cap of the sweep, the tune and KISS, and for Bluetooth's 3 min cap; the words in manual 06 (step 10 holds until under 150 s of the last 5 minutes were keyed), the changelog, and a note on the screen for that drop.
+## Batch-12-join-3 (25 Dec; branch `batch-12b`; no radio, no key-up, no firmware build)
+**1. `master` 193ab06b8 and `tune-range-2`** (12d5b4c4d), then 80 m's step 11 (0c32759a0, 09e3157ff) and what ends a tune for low power (58d9f8639, b0f73ec61). A tune, Hold TUNE and the sweep use CW's steps by power range. The power you set is still never raised. "Under 5.0 W: no auto tune" goes by the watts our meter needs, as before. On a band whose power table the user filled in, the tune runs at the table's watts at CW's step, on either range (`Pmr171Tuner_TuneFloor`).
+**2. #318** (1aefbce83). On the PMR-171 narrow FM on 10 m takes the IF path for every source, a tune too; the edge is 30 MHz, read in one place (`txc_path_in`) by the key-up and by what is told of it.
+- 10 m points marked "measure again" are read by nothing: the drive, the watts, the texts and the step kept beside them take `pwr_use()`. New case in `test_pwrfloor_glue`; `test_txc_glue`'s path test runs on both edges.
+- "10 m FM: 15 W only" stays in the code, for a model whose edge is the stock's 28 MHz. On the PMR-171 nothing reaches it. The simulator's edge is 30 MHz now.
+- 6 m narrow FM from the mic still goes by the BK4819 and its loop.
+**3. The timer review is not done**: the job reached its size limit. The WSPR review's findings are another job's (`wspr-send-2`).
+
+**Tests.** 131 host test programs read a file #318's merge changed: 130 pass (five needed the new calls in their stand-ins). The six tuner programs pass again on 58d9f8639. Web 906 of 906 before 1aefbce83's commit. `armsyn.sh` plain, dev and rx at b0f73ec61, since 98ee6d962: 68 files each, 0 errors. panelsim, with the stand-in it needed (16e153a48): host build 0 warnings, 257 of 257 scenes.
+- **`test_pwr_b11` fails, and did at 98ee6d962 too**, against what the section above says. All 3,312 figures are AM in watts on a table the user filled in, where this build gives more than batch 11. That is `am-bench`'s change (the whole figure, not a quarter). The test counts AM as the same only for steps. It is left as it is: the coordinator decides whether its rule changes (counting AM on a filled table apart in its line 85: tried, it passes).
+- 12d5b4c4d was committed and pushed with that test failing, by a script of mine that hid its exit code; mended.
+
+## Next
+1. The timer review (`~/.local/state/openpmr/reviews/review-tx-timer.md`): M1, a test of `OtherKey`, `SendLimit` and the tick's two lines in `pmr171_txprotect_glue.c`; M2, one case each with the timer at 65 for the sweep, the tune, KISS and Bluetooth's 3 min cap; L1 to L5 (manual 06, changelog, a note on the screen for the drop to step 10, the makefile guard).
+2. The mic's sound on the IF path (pre-emphasis, limiter, 2.5 kHz, sub-tones, DCS) with a test for each source above 28 MHz: only the path is tested here. No sound code under `uhsdr/mchf-eclipse/drivers` names 28 MHz.
+3. The changelog: test.15's own entry is on `release-15`. Once that is in `master`, only what is new since test.15 stays under "Not released yet"; here both are still in one list.
+4. The build: `fwrx batch-12b test_pwrfloor_glue test_txc_glue test_tuner_glue test_txmove test_wattset`. Flash and RAM are not known until then.

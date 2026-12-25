@@ -1130,7 +1130,8 @@ static void alert_poll(void)
 void Pmr171UiKeys_Alert(const char *txt)
 {
     char line[UK_ALERT_MAX + 1];
-    const bool warn = strcmp(txt, TXPR_WATT_PASS_TEXT) == 0 || strcmp(txt, TXPR_HOT_MIN_TEXT) == 0;   /* the texts given while keyed, again and again */
+    const bool warn = strcmp(txt, TXPR_WATT_PASS_TEXT) == 0 || strcmp(txt, TXPR_HOT_MIN_TEXT) == 0
+                      || strncmp(txt, TXPR_LONG_TX, sizeof TXPR_LONG_TX - 1u) == 0;   /* the texts given while keyed, again and again */
     if (strcmp(txt, UK_ALERT_LOST) == 0)
         snprintf(line, sizeof line, "%s", UK_ALERT_LOST_LINE);
     else

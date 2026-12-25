@@ -51,6 +51,7 @@ static float Pmr171Meters_RxVolts(void) { return volts; }
 static uint8_t steps_model(void) { return EEPROMCAL_MODEL_PMR171; }   /* tx-guards: HfFactor asks it */
 static uint8_t pmr171_watt_w;
 static uint16_t pmr171_pwrtab[32][PWRTAB_POINTS];
+static uint16_t pmr171_pwrtab_mark;     /* fix-318-3 */
 #define EEPROM_PMR171_PWRTAB 880u   /* ui_configuration.h */
 static bool tuning;
 static bool RadioManagement_Tuning(void) { return tuning; }
@@ -226,7 +227,7 @@ static float drive_w(float *step)
     *step = 25.0f * ts.tx_power_factor / f25;
     const float s = *step * 10000.0f / (float)m->drive_x10000[tx_kind()];
     const uint8_t b = tun_band(dial);
-    return tn.lay->tune_dw[b] / 10.0f * s * s / (float)(tn.lay->tune_step[b] * tn.lay->tune_step[b]);
+    return tn.lay->floor_dw[b] / 10.0f * s * s / (float)(tn.lay->floor_step[b] * tn.lay->floor_step[b]);
 }
 static float key_w(float *step)   /* a normal key-up */
 {
@@ -269,9 +270,11 @@ static void under_floor(void)
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) {
         uint8_t other;
         dial = hz[i];
-        const uint8_t b = tun_band(dial), slot = Pmr171EepromCal_TxBandIndex(dial, &other), fl = tn.lay->tune_step[b];
-        const float fw = tn.lay->tune_dw[b] / 10.0f;
-        CHECK(fl > 1u && pwrtab_row(m, slot) >= 0);
+        const uint8_t b = tun_band(dial), slot = Pmr171EepromCal_TxBandIndex(dial, &other), fl = tn.lay->floor_step[b],
+                      ts0 = tun_tune_step(tn.lay, 2, 0, dial);   /* tune-range-2: the tune's own step, CW's */
+        const float fw = tn.lay->floor_dw[b] / 10.0f, tfw = fw * ts0 * ts0 / (float)(fl * fl),   /* the table's watts at each */
+                    sfw = ts0 < fl ? tfw : fw;             /* a sweep: never over the raised key-up (80 m: the tune's step is the higher) */
+        CHECK(fl > 1u && ts0 > 1u && pwrtab_row(m, slot) >= 0);
         pmr171_hfp.row[slot] = 100u;
         for (unsigned k = 0; k < PWRTAB_POINTS; k++)
             pmr171_pwrtab[pwrtab_row(m, slot)][k] =
@@ -287,12 +290,12 @@ static void under_floor(void)
                    (unsigned)dial, low ? "on " : "off", (double)kw, (double)tw, cap, (double)sw, (double)ks, (double)ts_, (double)ss);
             if (low) {
                 CHECK(kw < 1.1f && sw < 1.1f && cap < fl);
-                CHECK(NEAR(tw, fw));                               /* watts-screen: the tuner's tune keeps its own power */
+                CHECK(NEAR(tw, tfw));                              /* watts-screen: the tuner's tune keeps its own power */
                 CHECK(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w) < 1.1f);  /* TUNE as the TX power: the watts set */
             } else {
                 CHECK(NEAR(kw, fw));                               /* a normal key-up is raised to the tuner's lowest */
-                CHECK(cap == fl);
-                CHECK(NEAR(tw, fw) && NEAR(sw, fw));               /* and the tuner's tune and a sweep to the same figure */
+                CHECK(cap == (ts0 < fl ? ts0 : fl) && ts_ < (float)ts0 + 0.01f && ss < (float)cap + 0.01f);
+                CHECK(NEAR(tw, tfw) && NEAR(sw, sfw));             /* the tuner's tune at CW's own step, a sweep at the lower of the two */
                 CHECK(NEAR(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w), fw));   /* TUNE as the TX power */
             }
             /* a tune's own step under the lowest is never raised past that step */
@@ -311,7 +314,7 @@ static void under_floor(void)
             pmr171_pwr_w = 80;
             CHECK(NEAR(key_w(&w), 8.0f));
             const float t8 = tune_w(level_for(dial), &w);
-            CHECK(t8 < 8.4f && w < (float)fl + 0.01f);
+            CHECK(t8 < 8.4f && w < (float)ts0 + 0.01f);
         }
     }
     /* a Watt protection under the tuner's lowest: no floor, the set 1 W stands everywhere, and no tune starts there */
@@ -319,7 +322,7 @@ static void under_floor(void)
     dial = 7165000u;
     pmr171_low_power = 0;
     pmr171_pwr_w = 10;
-    pmr171_watt_w = 4;
+    pmr171_watt_w = 3;   /* 40 m's tune step gives 4.0 W, the floor's 4.3 in FM */
     CHECK(Pmr171Tuner_PowerFloor() == 0u && tune_over(dial) != NULL && Pmr171Tuner_SweepStep(dial, dial) == 1u);
     CHECK(key_w(&w) < 1.1f && tune_w(level_for(dial), &w) < 1.1f);
     /* another power range than the one the steps were read on: no floor for a key-up; the tuner's own tune keeps its
@@ -331,10 +334,44 @@ static void under_floor(void)
         const float t1 = tune_w(level_for(dial), &w);
         pmr171_pwr_w = 0;
         const float ts1 = tune_w(level_for(dial), &w);   /* the same tune with a step set */
-        CHECK(t1 > 1.1f && t1 <= ts1 * 1.001f && w <= (float)tun_tune_step(tn.lay, dial) + 0.01f);
+        CHECK(t1 > 1.1f && t1 <= ts1 * 1.001f && w <= (float)tun_tune_step(tn.lay, 2, 1, dial) + 0.01f);
         pmr171_pwr_w = 10;
     }
     pmr171_txcal.range = 0;
+}
+
+/* fix-318-3: 10 m's points marked "measure again" (from before #318, FM on the direct path) are read by nothing: the drive
+ * and the watts told are those of an empty row, a point measured since is read, and no other band changes */
+static void remeasure(void)
+{
+    static const uint8_t s[5] = { 5, 10, 15, 20, 25 };
+    static const uint32_t at[2] = { 28500000u, 14200000u };
+    const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
+    const uint16_t was_w = pmr171_pwr_w;
+    pmr171_watt_w = 20;
+    for (unsigned i = 0; i < 2u; i++) {
+        uint8_t other;
+        float w, f[4];
+        uint16_t dw[4];
+        dial = at[i];
+        const uint8_t slot = Pmr171EepromCal_TxBandIndex(dial, &other);
+        uint16_t *const row = pmr171_pwrtab[pwrtab_row(m, slot)];
+        CHECK((slot == PWRTAB_REMEASURE_SLOT) == (i == 0u));
+        pmr171_hfp.row[slot] = 100u;
+        pmr171_pwr_w = 80;
+        for (unsigned c = 0; c < 4u; c++) {     /* full; full and marked; the last point measured since; empty */
+            for (unsigned k = 0; k < PWRTAB_POINTS; k++) row[k] = c < 3u && k < 5u ? pwrtab_pack(s[k], (uint16_t)(6u * s[k])) : 0xFFFFu;
+            pmr171_pwrtab_mark = (uint16_t)(PWRTAB_REMEASURE_DONE | (c == 1u ? 0x1Fu : c == 2u ? 0x0Fu : 0u));
+            (void)key_w(&w);
+            f[c] = ts.tx_power_factor;
+            dw[c] = Pmr171EepromCal_StepDw(dial, 25);
+        }
+        CHECK(dw[0] != 0u && dw[3] == 0u && f[0] != f[3]);
+        CHECK(i == 0u ? dw[1] == 0u && f[1] == f[3] && dw[2] == dw[0] : dw[1] == dw[0] && f[1] == f[0] && f[2] == f[0]);
+        for (unsigned k = 0; k < PWRTAB_POINTS; k++) row[k] = 0xFFFFu;
+    }
+    pmr171_pwrtab_mark = 0;
+    pmr171_pwr_w = was_w;
 }
 
 /* ---- watts-power: watts or a step, whichever was set last ---- */
@@ -1337,6 +1374,7 @@ int main(int argc, char **argv)
     pmr171_board.model = pmr171_rfpath_model = 0;                                             /* another model */
     CHECK(!Pmr171EepromCal_PwrWOn(HZ_40) && at(DEMOD_CW, 20, 14) == 0u);
     under_floor();
+    remeasure();
     built_in();
     FILE *to = argc > 1 ? fopen(argv[1], "w") : NULL;
     CHECK(argc < 2 || to != NULL);

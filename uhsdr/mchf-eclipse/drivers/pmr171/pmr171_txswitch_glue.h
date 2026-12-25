@@ -21,6 +21,7 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by); /* steps 4-6; by (txsw_b
 unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops);  /* step 10 */
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops);  /* the unkey's steps; none unless keyed */
 int Pmr171TxSwitch_SpkMayOn(void);                 /* spkamp-tx: 0 while a key-up holds the speaker amp off */
+uint8_t  Pmr171TxSwitch_Model(void);          /* fix-318: the model the switch's row is looked up by (txsw_row) */
 int      Pmr171TxSwitch_Keyed(void);           /* 1: from the key-up's steps until the unkey's have run: the stall guard's keyed */
 void     Pmr171TxSwitch_Ran(void);             /* Run's end: after the unkey's steps, the guard and the keyed IWDG stand down */
 int      Pmr171TxSwitch_HfKeyed(uint32_t hz);     /* 1: steps 4-6 ran and hz is on an HF path the switch allows */
