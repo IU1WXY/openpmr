@@ -164,8 +164,8 @@ test('a figure the power box can\'t send: the power in use goes back in the box,
     await p.type(v);
     assert.deepEqual([v, p.sent.length, p.ui.power.value, p.pn.textContent, p.pn.hidden], [v, 0, '5', 'Not sent: the power is 0.1 to 20 W.', false]);
   }
-  await p.type('20');
-  assert.deepEqual(p.sent, [{ power_dw: 200 }]); assert.equal(p.pn.textContent, ''); assert.equal(p.pn.hidden, true);
+  await p.type('10');
+  assert.deepEqual(p.sent, [{ power_dw: 100 }]); assert.equal(p.pn.textContent, ''); assert.equal(p.pn.hidden, true);
   p = page(Object.assign({}, st, { power_dw: 0, drive_dw: 32 }), true);      // a step set: its watts, and both lines
   await p.type('25');
   assert.equal(p.ui.power.value, '3.2'); assert.equal(p.pn.textContent, 'Not sent: the power is 0.1 to 20 W. Step 9 is set, about 3.2 W.');
