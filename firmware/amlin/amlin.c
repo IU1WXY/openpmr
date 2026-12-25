@@ -69,11 +69,12 @@ void amlin_run(amlin_t *s, const amlin_map_t *m, const float *in, float *out, un
     for (unsigned i = 0; i < n; i++) {
         const float x = in[i];
         g += step;
-        float v = (1.0f + s->held[i] * g) * (1.0f / (1.0f + AMLIN_DEPTH));
+        float v = (1.0f + s->held[i] * g) * (1.0f / (1.0f + AMLIN_DEPTH)), rise = 1.0f;
         s->held[i] = x;
         if (s->up < AMLIN_RAMP) {
             const float r = (float)++s->up / (float)AMLIN_RAMP;
-            v *= r * r * (3.0f - 2.0f * r);
+            rise = r * r * (3.0f - 2.0f * r);
+            v *= rise;
         }
         if (!(v > 0.0f))        /* so written, not a number comes in here too */
             v = 0.0f;
@@ -83,7 +84,8 @@ void amlin_run(amlin_t *s, const amlin_map_t *m, const float *in, float *out, un
         unsigned k = (unsigned)v;
         if (k >= AMLIN_N)
             k = AMLIN_N - 1u;
-        out[i] = m->f[k] + (v - (float)k) * (m->f[k + 1u] - m->f[k]);
+        const float d = m->f[k] + (v - (float)k) * (m->f[k + 1u] - m->f[k]);
+        out[i] = d < rise ? d : rise;       /* the plain map gives 0.7 for no volts: the drive rises too */
     }
     s->g = to;
     s->need = need;

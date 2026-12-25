@@ -425,6 +425,28 @@ static void test_watts(void)
     }
 }
 
+/* the carrier's 5 ms rise holds the drive too, on the plain map as well (it gives 0.7 of the drive for no volts) */
+static void test_rise(void)
+{
+    static amlin_t a;
+    static float in[AMLIN_BLOCK], out[AMLIN_BLOCK];
+    amlin_map_t m;
+    amlin_map_plain(&m);
+    amlin_start(&a);
+    unsigned n = 0;
+    float last = 0.0f, first = 1.0f;
+    while (n < 2u * AMLIN_RAMP) {
+        amlin_run(&a, &m, in, out, AMLIN_BLOCK);
+        for (unsigned i = 0; i < AMLIN_BLOCK; i++, n++) {
+            const float r = n + 1u < AMLIN_RAMP ? (float)(n + 1u) / (float)AMLIN_RAMP : 1.0f;
+            if (n == 0) first = out[i];
+            CHECK(out[i] >= last - 1e-6f && out[i] <= r * r * (3.0f - 2.0f * r) + 1e-6f, "the rise at sample %u: %.3f", n, (double)out[i]);
+            last = out[i];
+        }
+    }
+    CHECK(first < 0.001f && last > 0.8f, "the plain map's rise: %.3f to %.3f", (double)first, (double)last);
+}
+
 int main(int argc, char **argv)
 {
     static const int st[] = { 10, 13, 16, 20, 25 };
@@ -436,6 +458,7 @@ int main(int argc, char **argv)
     AudioManagement_CalcTxCompLevel();
     filters();
     test_model();
+    test_rise();
     fresh();
     for (int b = 0; b < 10; b++)
         for (int s = 0; s < 5; s++) {
