@@ -106,6 +106,7 @@ int Pmr171TxProtect_KeyUpAnswer(void) { return (int)txpr_keyup(Pmr171TxProtect_S
 int Pmr171TxProtect_RestorePending(void) { return step.stepped; }
 
 int Pmr171TxProtect_LevelHeld(void) { return level_cap; }
+uint8_t Pmr171TxProtect_DutyAhead(uint32_t ms) { return txpr_duty_ahead(Pmr171TxProtect_State(), ms); }
 
 /* fix-374-2: the unkeyed tick's own restore, now: before a set by the computer in the 10 ms after an unkey, so the set
  * comes on top of it. In the main loop, as the tick; keyed, or with a tune's key-up under way, nothing */

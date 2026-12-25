@@ -106,7 +106,8 @@ bool is_splitmode(void) { return split; }
 bool is_vfo_b(void) { return vfo_b; }
 static int key_answer;          /* a trip's hold */
 int Pmr171TxProtect_KeyUpAnswer(void) { return key_answer; }
-int32_t Pmr171UiKeys_XitHz(void) { return 0; }
+static int32_t xit_hz;
+int32_t Pmr171UiKeys_XitHz(void) { return xit_hz; }
 volatile uint32_t pmr171_txr_count, pmr171_txpr_trip_count;
 volatile uint8_t pmr171_txr_last, pmr171_txpr_trip_last;
 #endif

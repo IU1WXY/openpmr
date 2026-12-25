@@ -98,6 +98,11 @@ static uint32_t RadioManagement_GetTXDialFrequency(void) { return dial; }
 static int32_t xit;                                     /* watts-about: R/X's XIT, 0 off (pmr171_uikeys_glue.c) */
 static int32_t Pmr171UiKeys_XitHz(void) { return xit; }
 int Pmr171EepromCal_WattsRead(uint32_t hz);
+uint16_t Pmr171Tuner_ReadStep(uint32_t hz, uint8_t *step);
+uint16_t Pmr171EepromCal_SendGives(uint32_t hz, uint16_t dw);
+uint16_t Pmr171EepromCal_SendStart(uint32_t hz, uint16_t dw);
+void Pmr171EepromCal_SendEnd(void);
+int Pmr171EepromCal_SendCut(uint32_t hz, uint16_t dw, uint8_t cap);
 int Pmr171EepromCal_PwrRead(void);
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return &band_any; }
 static int restores;
@@ -140,6 +145,7 @@ int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store);
 /* narrow FM from the mic by the BK4819 (test_txc_glue has the real one): by_if as with a packet, a clip, USB, line in, wide FM */
 static int by_if;
 static int Pmr171TxCarrier_FmByChip(uint32_t hz) { return ts.dmod_mode == DEMOD_FM && !by_if && hz >= 28000000u; }
+static int Pmr171TxProtect_LevelHeld(void);
 #include WFLOOR_FNS
 
 /* radio_management.c's side: in steps, the hold and the step-down as the TX protection says */
@@ -1239,6 +1245,58 @@ static void carrier_w(void)
     pmr171_txcal.ok = ok; pmr171_txcal.range = range; volts = v; ts.tx_power_factor = pf0; ts.dmod_mode = mode;
 }
 
+/* wspr-send-2: a beacon's own power: its row's watts whatever power is set, watts or a step, and the power set after it */
+static float beacon_f(void) { (void)RadioManagement_SetPowerLevel(&band_any, ts.power_level); return ts.tx_power_factor; }
+static void beacon_power(void)
+{
+    static const uint32_t hz[] = { 1836600, 3568600, 7038600, 10138700, 14095600, 18104600, 21094600, 24924600, 28124600 };
+    static const uint16_t rows[] = { 2, 5, 10, 20, 50 }, sets[] = { 0, 1, 10, 50, 200 };
+    memset(pmr171_pwrtab, 0xFF, sizeof pmr171_pwrtab);
+    for (unsigned k = 0; k < sizeof pmr171_hfp.row / sizeof pmr171_hfp.row[0]; k++)
+        pmr171_hfp.row[k] = 100u;
+    pmr171_board.model = pmr171_rfpath_model = EEPROMCAL_MODEL_PMR171;
+    pmr171_board.a = 2;
+    pmr171_watt_w = 20;
+    ts.dmod_mode = DEMOD_USB;
+    ts.txrx_mode = TRX_MODE_RX;
+    tuning = false; held = 0; stepped = 0;
+    unsigned full = 0;
+    for (unsigned rg = 0; rg < 2u; rg++) for (unsigned b = 0; b < 9u; b++) for (unsigned r = 0; r < 5u; r++) {
+        pmr171_txcal.range = (uint8_t)rg;
+        dial = hz[b];
+        float first = 0;
+        for (unsigned s = 0; s < 5u; s++) {
+            if (sets[s]) CHECK(set_w(sets[s]) == NULL); else CHECK(RadioManagement_SetPowerStep(20));
+            const float f0 = beacon_f(), f25 = (Pmr171EepromCal_HfFactor(dial, 25, &first), first);
+            const uint16_t w0 = pmr171_pwr_w, st0 = pmr171_pwr_store;
+            const uint8_t l0 = ts.power_level;
+            const uint16_t g = Pmr171EepromCal_SendStart(dial, rows[r]);
+            const float f = beacon_f();
+            uint8_t other;
+            const wattstab_key_t key = { EEPROMCAL_MODEL_PMR171, 2, (uint8_t)rg, Pmr171EepromCal_TxBandIndex(dial, &other) };
+            const float w = wattstab_watts(key, PWRTAB_K_SSB, volts, 25.0f * f / f25);
+            CHECK(g != 0u && g <= rows[r]);
+            CHECK(f > 0.0f && w <= (float)rows[r] * 0.102f);                       /* never more than the row */
+            CHECK(g < rows[r] || w >= (float)rows[r] * 0.095f || rows[r] == 2u);   /* and that much where the band can */
+            full += g == rows[r];
+            CHECK(pmr171_pwr_w == w0 && pmr171_pwr_store == st0 && ts.power_level == l0);   /* the power set isn't touched */
+            Pmr171EepromCal_SendEnd();
+            CHECK(beacon_f() == f0);
+        }
+    }
+    CHECK(full >= 400u);
+    pmr171_txcal.range = 0;
+    dial = HZ_40;
+    CHECK(Pmr171EepromCal_SendCut(HZ_40, 50, 10) && !Pmr171EepromCal_SendCut(HZ_40, 2, 10) && !Pmr171EepromCal_SendCut(HZ_40, 50, 0));
+    held = PMR171_POWER_STEPS - 5u;
+    CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) < 50u);       /* a hot PA's hold: what it gives */
+    held = 0;
+    pmr171_watt_w = 1; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 10u); pmr171_watt_w = 20;   /* the watt protection */
+    CHECK(Pmr171EepromCal_SendStart(HZ_2M, 50) == 0u);        /* nothing known there: nothing in force */
+    pmr171_board.a = 1; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 0u); pmr171_board.a = 2;    /* nor on another board */
+    pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 0u); pmr171_txcal.ok = 1;
+}
+
 int main(int argc, char **argv)
 {
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
@@ -1289,6 +1347,7 @@ int main(int argc, char **argv)
     measured_bands();
     four_rules();
     carrier_w();
+    beacon_power();
     printf("pwrfloor glue: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

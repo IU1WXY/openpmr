@@ -3,6 +3,9 @@
  * the PTT handler's gate cut out of radio_management.c (the Makefile), eight senders of one flag each. What each
  * real sender does with the stop is in its own glue's test. */
 #include <stdio.h>
+void Pmr171WsprTx_Stop(void);
+int wspr_stops;
+void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "uhsdr_board.h"
 #include "radio_management.h"
 #include "pmr171_pttpin_glue.h"

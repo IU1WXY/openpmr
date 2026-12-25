@@ -1810,6 +1810,16 @@ static void test_duty(void)
     ticks(3999); CHECK(out.step_max == 10, "389.99 s: 150 s in the window, 50 %%: still capped");
     tick(); CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_OK, "390 s: under 50 %%, no cap");
     CHECK(!strcmp(txpr_text(TXPR_PA_DUTY), "NO TX: DUTY LIMIT, PA COOLING"), "the refusal's text");
+    {   /* wspr-send-2: a send of 113 s from now: held to step 10 only once the window's half is reached before its end */
+        txpr_t q = p;
+        memset(q.duty_b, 0, sizeof q.duty_b);
+        q.duty_ms = q.duty_part_ms = 0; q.duty_cap = 0; q.duty_i = 0;
+        CHECK(txpr_duty_ahead(&q, 113000u) == 0u, "an empty window has room");
+        q.duty_b[0] = 10000u; q.duty_b[29] = 10000u; q.duty_ms = 20000u;
+        CHECK(txpr_duty_ahead(&q, 113000u) == 0u, "20 s before it: room");
+        q.duty_b[28] = q.duty_b[27] = 10000u; q.duty_ms = 40000u;
+        CHECK(txpr_duty_ahead(&q, 113000u) == 10u && q.duty_ms == 40000u, "40 s: cut at 150 s, and nothing changed");
+    }
     /* review on #299, point 8: the duty cap held while the share falls under 50 % mid-TX; gone at the unkey */
     fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(15000);
     CHECK(out.step_max == 10, "150 s keyed: capped");

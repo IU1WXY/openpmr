@@ -211,8 +211,45 @@ static void control(void)
     wspr_run_stop(&r, WSPRT_S_USER); CHECK(!wspr_run_audio_free(&r, &in), "silence until the unkey"); step(10); CHECK(wspr_run_audio_free(&r, &in), "then the source's");
 }
 
+/* wspr-send-2: a free slot after every beacon, "Send next" too, and still about as often as asked; one held back by the duty rule goes
+ * in the next slot with room */
+static void test_spacing(void)
+{
+    static const uint8_t ev[] = { 2, 3, 5, 10 };
+    for (unsigned e = 0; e < 4u; e++) {
+        unsigned near = 0, sent = 0, told = 0;
+        for (uint32_t seed = 0; seed < 100u; seed++) {
+            struct wspr_run r;
+            memset(&r, 0, sizeof r);
+            wspr_run_set(&r, ev[e], seed * 7919u);
+            uint32_t last = 0;
+            for (uint32_t s = 100; s < 400u; s++) {
+                const int64_t t = (int64_t)s * WSPR_SLOT_MS;
+                uint32_t lead = 0;
+                if (s % 37u == 0u) wspr_run_next(&r);
+                struct wspr_run_in in = { .utc_ms = t + 100, .hold = s % 50u == 0u };
+                (void)wspr_run_tick(&r, &in, &lead);
+                const int32_t u = wspr_run_until(&r, t + 100);
+                in.utc_ms = t + 650;
+                if (wspr_run_tick(&r, &in, &lead) != WSPRT_KEY) { told += u == 1 && !in.hold; continue; }
+                told += u != 1;
+                near += last && s - last < 2u;
+                CHECK(!in.hold, "none in a slot the duty rule would cut");
+                last = s;
+                sent++;
+                in.tx_on = 1; in.utc_ms = t + 700; CHECK(wspr_run_tick(&r, &in, &lead) == WSPRT_AUDIO, "on");
+                in.audio_done = 1; in.utc_ms = t + 111600; CHECK(wspr_run_tick(&r, &in, &lead) == WSPRT_UNKEY, "off");
+            }
+        }
+        CHECK(near == 0u, "1 in %u: %u right after another", ev[e], near);
+        CHECK(told == 0u, "1 in %u: the countdown wrong %u times", ev[e], told);
+        CHECK(sent >= 30000u / ev[e] * 8u / 10u, "1 in %u: %u of 30000 slots", ev[e], sent);
+    }
+}
+
 int main(int argc, char **argv)
 {
+    test_spacing();
     if (argc == 3 && !strcmp(argv[1], "--raw")) {
         struct wspr_hit h[8];
         FILE *f = fopen(argv[2], "wb");

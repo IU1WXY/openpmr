@@ -13,6 +13,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+void Pmr171WsprTx_Stop(void);
+int wspr_stops;
+void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include GLUE_SRC
 
 static int checks, failed;

@@ -10,6 +10,7 @@
 #include "pmr171_uimodes_glue.h"  /* ctl-scan: Pmr171UiModes_Up */
 #include "pmr171_aprs_glue.h"
 #include "pmr171_vox_glue.h"
+#include "pmr171_wsprtx_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_pttstop_glue.h"
@@ -1307,6 +1308,7 @@ static void vox_stop(const struct oproto_msg *m)
     if ((t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_TEXT_SEND || t == OP_SSTV_SEND)
         && !oproto_needs_control(m)) {
         Pmr171Vox_TxOffCmd();
+        Pmr171WsprTx_Stop();          /* wspr-send-2: "stop sending", whichever mode's */
         if (t != OP_PTT)
             RadioManagement_TailStop();   /* freedv-tail: the app's Stop sends these too, after its PTT off: off now */
     }

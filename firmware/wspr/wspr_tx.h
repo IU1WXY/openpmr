@@ -4,7 +4,8 @@
  * starts the audio one second into the even minute, unkeys and says what stopped it. Portable
  * C11, no hardware: the glue ticks it each main-loop pass and keys through the same TX check
  * as an FT8 send. It never keys late, never tries a refused or ended key-up again, and any stop
- * but the message's own end turns the beacon off altogether. */
+ * but the message's own end turns the beacon off altogether. A slot always stays free after a beacon: one due there
+ * goes in the next slot after it. */
 #ifndef WSPR_TX_H
 #define WSPR_TX_H
 #include <stdbool.h>
@@ -42,13 +43,16 @@ bool wspr_every_ok(uint8_t every);   /* 0, 2, 3, 5 or 10 */
 enum wsprt_run  { WSPRT_IDLE = 0, WSPRT_WAIT, WSPRT_KEYING, WSPRT_SENDING };
 enum wsprt_act  { WSPRT_NONE = 0, WSPRT_KEY, WSPRT_AUDIO, WSPRT_UNKEY };
 enum wsprt_stop { WSPRT_S_NONE = 0, WSPRT_S_DONE, WSPRT_S_USER, WSPRT_S_PTT, WSPRT_S_OTHER, WSPRT_S_DIAL,
-                  WSPRT_S_REFUSED, WSPRT_S_ENDED, WSPRT_S_LATE, WSPRT_S_NOT /* the glue's own reason, in->no */ };
+                  WSPRT_S_REFUSED, WSPRT_S_ENDED, WSPRT_S_LATE, WSPRT_S_NOT /* the glue's own reason, in->no */,
+                  WSPRT_S_REMOTE /* a program's stop */, WSPRT_S_LINK /* the app that started it is gone */,
+                  WSPRT_S_HOURS /* its hours are up */ };
 struct wspr_run {
     uint8_t  every, next;        /* the user's: one slot in every; one beacon in the next slot */
     uint8_t  run, stop, no;      /* no: the in->no that stopped it */
     uint8_t  unkey, unkeyed, off_wait, held;
     uint8_t  one;                /* the beacon under way is the "next" one */
-    uint32_t slot, seen, seed;
+    uint8_t  aired, owed;        /* one went on the air, in slot last; one is due, held back to a later slot */
+    uint32_t slot, seen, seed, last;
     uint16_t sent;               /* whole beacons since power-on */
 };
 struct wspr_run_in {
@@ -58,6 +62,7 @@ struct wspr_run_in {
     uint8_t ptt, other, other_tx;   /* as fx_run_in's: a PTT that stopped it; any key or source; another source's TX */
     uint8_t dial;                /* the TX frequency moved since the key-up */
     uint8_t wait;                /* no key-up is taken for now (a flash erase) */
+    uint8_t hold;                /* a beacon in this slot would be cut down part-way (the duty rule): a later one */
     uint8_t no;                  /* why it can't send now, 0 nothing: mode, clock, station, window */
 };
 void wspr_run_set(struct wspr_run *r, uint8_t every, uint32_t seed);   /* 0 stops it, a beacon under way too */

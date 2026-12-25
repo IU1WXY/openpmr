@@ -585,6 +585,12 @@ uint8_t Pmr171Tuner_TuneFloor(uint32_t hz)
     return pmr171_txcal.ok ? tun_floor_step(tn.lay, pmr171_board.a, tn.lay != NULL ? tn.lay->floor_range : 0xFFu, pmr171_watt_w, hz) : 0u;
 }
 
+uint16_t Pmr171Tuner_ReadStep(uint32_t hz, uint8_t *step)
+{
+    *step = pmr171_txcal.ok ? tun_floor_step(tn.lay, pmr171_board.a, pmr171_txcal.range, pmr171_watt_w, hz) : 0u;
+    return *step != 0u ? tun_read_dw(tn.lay, hz) : 0u;
+}
+
 void Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tune_dw)
 {
     const uint16_t part = ts.dmod_mode == DEMOD_AM ? 4u : 1u;   /* the meters see AM's carrier, a quarter of the peak set */

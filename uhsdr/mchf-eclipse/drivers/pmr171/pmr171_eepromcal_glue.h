@@ -118,6 +118,16 @@ const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, int chip, 
 uint8_t Pmr171EepromCal_FreshW(uint16_t dw);    /* a new store starts at dw: the step beside it, 0 nothing set */
 /* tune-outside: step's power as a tune's carrier at hz by the radio's own power table, 0.1 W, in steps too; 0 no points */
 uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step);
+/* wspr-send-2: a beacon's own power, dw at most (0.1 W), whatever power is set. It stands beside the power set, which
+ * nothing here changes or saves, so there is nothing to put back: SendEnd, a crash or a restart ends it.
+ * SendGives: what a key-up at hz in the mode now gives, by the band's power table, else at the highest step read on a
+ * watt meter that gives no more; under a hot PA's hold, that. 0: not known, and no beacon goes. No change.
+ * SendStart: the same, and every key-up is at it from here to SendEnd (0: nothing started).
+ * SendCut: 1 when the step cap would hold it lower. Main loop only. */
+uint16_t Pmr171EepromCal_SendGives(uint32_t hz, uint16_t dw);
+uint16_t Pmr171EepromCal_SendStart(uint32_t hz, uint16_t dw);
+void Pmr171EepromCal_SendEnd(void);
+int Pmr171EepromCal_SendCut(uint32_t hz, uint16_t dw, uint8_t cap);
 /* pwr-watts: as Pmr171EepromCal_HfFactor, the factor for the key-up: with pmr171_pwr_w set, the band's
  * power table's drive for it (pwrtab_tx_factor), the mode from ts.dmod_mode; a band not measured, step. */
 float Pmr171EepromCal_CarrierW(uint32_t hz);   /* tx-guards */
