@@ -615,14 +615,7 @@ int main(int argc, char **argv)
                   "%s, burst %d: the packet at %.0f Hz, the sub-tone %.0f, the burst %.0f", w ? "wide" : "narrow", b, tone(2200), tone(100), tone(1750));
             CHECK(top() < 5000 * half + 47, "%s, burst %d: a packet and a sub-tone peak at %.0f Hz", w ? "wide" : "narrow", b, top());
         }
-        /* the next voice after a packet is as without one, and nothing of the one before waits in the limiter meanwhile */
-        aud = 0;
-        sine(2200, 1);
-        run();
-        const bool held = tx_lim.used;
-        packet(PK_SPACE);
-        run();
-        CHECK(held && !tx_lim.used, "%s: the limiter has %s", w ? "wide" : "narrow", held ? "a packet" : "no voice");
+        /* the next voice after a packet is as without one */
         aud = 0;
         ads.fm_conf.subaudible_tone_gen_freq = 0;
         ads.fm_conf.tone_burst_active = false;
@@ -630,6 +623,11 @@ int main(int argc, char **argv)
         sine(1000, 0.5);
         run();
         CHECK(fabs(tone(1000) - 4611 * half) < 10, "%s: voice after a packet at %.0f Hz", w ? "wide" : "narrow", tone(1000));
+        /* and nothing of a voice waits in the limiter while a packet goes out */
+        const bool held = tx_lim.used;
+        packet(PK_SPACE);
+        run();
+        CHECK(held && !tx_lim.used, "%s: the limiter has %s", w ? "wide" : "narrow", held ? "a packet" : "no voice");
 
         /* the burst about 2/3 of the deviation in both; CTCSS as it was */
         fresh(&def, w);
