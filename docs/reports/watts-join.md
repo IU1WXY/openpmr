@@ -43,7 +43,7 @@ Branch `watts`, from `watts-about` (7da7f057e). No radio, no key-up, no firmware
 - Web: 868 passed, 0 failed. `pmr171/tests/test_oproto.py`: 28 passed; the rest of the Python tests were not run.
 - `armsyn.sh` over all 750 files: 0 errors.
 - Each of this job's 14 rules undone alone in a copy: 14 caught (built, ran, exit 1).
-- **panelsim was not run**: a merge check was running each time. Its command: `python3 tools/panelsim/check.py wattlow wattmain wattmax wattnear wattnearp wattpa wattstep`. Whether `check.py` takes scene names was not tried.
+- **panelsim was not run**: a merge check was running each time. Its command: `python3 tools/panelsim/check.py`, which reads no scene names, so it runs every scene; the seven to look for are wattlow, wattmain, wattmax, wattnear, wattnearp, wattpa and wattstep.
 
 ## Not done, not known
 - **Rust: the changed test has not been run.** There is no cargo `target` in this worktree and the rules allow no new one: `cd app && cargo test`.
