@@ -502,6 +502,15 @@ static void inside(void)
             CHECK(fabs(20 * log10(tone(1000) / was[k].hz[w])) < 0.5, "%s, compressor %d: 1 kHz at %.0f Hz, was %.0f", w ? "wide" : "narrow", c.uhsdr, tone(1000), was[k].hz[w]);
         }
 
+        /* narrow on the air, our compressor at its loudest too: what is past the channel's half and the next one's edge */
+        for (int v = V_NOISE; v <= V_HISS; v++)
+            for (int l = 0; l < 2; l++) {
+                const struct setting c = { l ? 0 : 12, l ? 1 : 0 };
+                fresh(&c, w); source(TX_AUDIO_MIC, 25); voice(v); run(); spectrum();
+                CHECK(past(w ? 8000 : 5500) < -28 && past(w ? 12500 : 8250) < -50, "%s, voice %d, compressor %d/%u: %.1f dB past Carson's edge, %.1f in the next channel",
+                      w ? "wide" : "narrow", v, c.uhsdr, c.our, past(w ? 8000 : 5500), past(w ? 12500 : 8250));
+            }
+
         /* a loud 2.2 kHz tone gets the whole setting, and the voice never moves a sub-tone sent with it */
         static const struct setting def = { TX_AUDIO_COMPRESSION_DEFAULT, 0 };
         fresh(&def, w); source(TX_AUDIO_MIC, 25); sine(2200, 1); run();
@@ -606,7 +615,8 @@ int main(int argc, char **argv)
                   "%s, burst %d: the packet at %.0f Hz, the sub-tone %.0f, the burst %.0f", w ? "wide" : "narrow", b, tone(2200), tone(100), tone(1750));
             CHECK(top() < 5000 * half + 47, "%s, burst %d: a packet and a sub-tone peak at %.0f Hz", w ? "wide" : "narrow", b, top());
         }
-        /* the next voice after a packet is as without one */
+        /* the next voice after a packet is as without one, and nothing waited in the limiter meanwhile */
+        CHECK(!tx_lim.used, "%s: the limiter has a packet", w ? "wide" : "narrow");
         aud = 0;
         ads.fm_conf.subaudible_tone_gen_freq = 0;
         ads.fm_conf.tone_burst_active = false;

@@ -869,8 +869,6 @@ static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint
         arm_scale_f32(a_blocks[0], (room < flat ? room : flat) / APRS_TX_LEVEL, a_blocks[1], blockSize);
         arm_add_f32(a_blocks[1], tones, a_blocks[1], blockSize);
         fm_hpf_prev_a = fm_hpf_prev_b = 0;
-        memset(fm_lpf.pState, 0, 4 * FM_LPF_STAGES * sizeof(float32_t));
-        TxProcessor_LimiterClear();     // a packet doesn't wait, and no voice from before it comes after it
     }
     else
 #endif
@@ -1286,7 +1284,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
 
     float32_t peak_max = TX_PEAK_MAX;
     bool limited = false;       // a mode for the limiter
-    bool fm_limited = false;    // FM, which has its own (TxProcessor_FmLimiter)
+    bool fm_limited = false;    // FM's voice, which has its own (TxProcessor_FmLimiter)
     bool own_send = false;      // our own FT8, JS8, SSTV or Olivia
 
     bool signal_active = false; // unless this is set to true, zero output will be generated
@@ -1405,7 +1403,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
             }
             signal_active = TxProcessor_FM(adb.a_buffer, &adb.iq_buf, blockSize, AudioDriver_GetTranslateFreq(), packet);
             iq_gain_comp = FM_MOD_AMPLITUDE_SCALING;
-            fm_limited = true;
+            fm_limited = !packet;   // a packet doesn't wait in it
         }
     }
 

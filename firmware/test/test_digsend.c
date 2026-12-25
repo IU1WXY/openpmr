@@ -81,7 +81,8 @@ static const float32_t fm_subaudible_tone_table[1];
 static bool is_ssb(uint8_t m) { return m == DEMOD_USB || m == DEMOD_LSB; }
 static bool is_demod_psk(void) { return false; }
 static bool RadioManagement_IsTxAtZeroIF(uint8_t m, uint8_t d) { (void)m; (void)d; return false; }
-static bool RadioManagement_FmDevIs5khz(void) { return false; }
+static bool fm_wide;
+static bool RadioManagement_FmDevIs5khz(void) { return fm_wide; }
 static bool RadioManagement_LSBActive(uint8_t m) { return m == DEMOD_LSB; }
 static bool __attribute__((unused)) RadioManagement_UsesTxSidetone(void) { return false; }
 static int32_t AudioDriver_GetTranslateFreq(void) { return 0; }   /* the shift only turns I and Q */
@@ -126,6 +127,19 @@ static void arm_scale_f32(const float32_t *a, float32_t k, float32_t *b, uint32_
 static void arm_fill_f32(float32_t k, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = k; }
 static void arm_copy_f32(const float32_t *a, float32_t *b, uint32_t n) { memmove(b, a, n * sizeof *a); }
 static void arm_mult_f32(const float32_t *a, const float32_t *c, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = a[i] * c[i]; }
+static void arm_biquad_cascade_df1_f32(const arm_biquad_casd_df1_inst_f32 *S, const float32_t *in, float32_t *out, uint32_t n)
+{
+    memmove(out, in, n * sizeof *in);
+    for (uint32_t s = 0; s < S->numStages; s++) {
+        const float32_t *c = S->pCoeffs + 5 * s;
+        float32_t *z = S->pState + 4 * s;
+        for (uint32_t i = 0; i < n; i++) {
+            const float32_t x = out[i], y = c[0] * x + c[1] * z[0] + c[2] * z[1] + c[3] * z[2] + c[4] * z[3];
+            z[1] = z[0]; z[0] = x; z[3] = z[2]; z[2] = y;
+            out[i] = y;
+        }
+    }
+}
 static void __attribute__((unused)) arm_add_f32(const float32_t *a, const float32_t *c, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = a[i] + c[i]; }
 static void arm_fir_f32(arm_fir_instance_f32 *f, const float32_t *a, float32_t *b, uint32_t n)
 {
@@ -184,19 +198,6 @@ static void arm_biquad_cascade_df1_init_f32(arm_biquad_casd_df1_inst_f32 *S, uin
 {
     S->numStages = stages; S->pCoeffs = c; S->pState = st;
     memset(st, 0, 4u * stages * sizeof *st);
-}
-static void arm_biquad_cascade_df1_f32(const arm_biquad_casd_df1_inst_f32 *S, const float32_t *in, float32_t *out, uint32_t n)
-{
-    memmove(out, in, n * sizeof *in);
-    for (uint32_t s = 0; s < S->numStages; s++) {
-        const float32_t *c = S->pCoeffs + 5 * s;
-        float32_t *z = S->pState + 4 * s;
-        for (uint32_t i = 0; i < n; i++) {
-            const float32_t x = out[i], y = c[0] * x + c[1] * z[0] + c[2] * z[1] + c[3] * z[2] + c[4] * z[3];
-            z[1] = z[0]; z[0] = x; z[3] = z[2]; z[2] = y;
-            out[i] = y;
-        }
-    }
 }
 #include DSND_AFX                  /* pmr171_afx.c: the EQ and our compressor, whole */
 #endif
