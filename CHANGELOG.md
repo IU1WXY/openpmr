@@ -54,6 +54,10 @@ Changes since test.15. Where a line does not say it was tried on the radio, no r
 
 ### Settings, key slots and channels
 
+- New: the channel plans of the world are in the radio, 1,601 channels in 62 lists: CB, walkie-talkies, marine, weather and time, ham radio and aviation. Hold BAND for the page of lists. My channels comes first, then the lists of the Region you set, then the rest under headings. ▶ copies a channel to My channels, where you can edit it. They use none of your 1000 places. Tested on a computer.
+- Saving the VFO to a channel from the list takes one press more: hold BAND, then MENU on My channels, then MENU on an empty line. Tested on a computer.
+- In a channel list, typing a number goes to that channel. Tested on a computer.
+- A radio switched off on a channel starts on that channel again. Before, it started on the VFO. Your VFO is kept, and A/B goes back to it. Tested on a computer.
 - This version may be bigger than the radio on test.14 can write over the cable: put 1.0-beta1-test.15 on first, or use a USB stick. From test.13 or older, install test.15 first and start it once, or a stick install loses your settings and keys ([how to install](docs/install.md)). Not tried on a radio yet.
 
 ## 1.0-beta1-test.15 - 2026-12-25
