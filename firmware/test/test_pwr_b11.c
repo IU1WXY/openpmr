@@ -59,7 +59,7 @@ int main(int argc, char **argv)
     FILE *in = argc > 1 ? fopen(argv[1], "r") : NULL;
     if (!in) { printf("pwr %s: no figures\n", OLD_NAME); return 1; }
     unsigned k, range, hz, mode, store, level, b, e2, own, low, cap, n[3] = { 0, 0, 0 }, was = 0;
-    unsigned step_more = 0, chan_more = 0, chan_step = 0, on = 0, none = 0, differ = 0, step_up = 0, here = 0, shown = 0, am = 0, am_row = 0, am_over = 0, am_all = 0, guard = 0;
+    unsigned step_more = 0, chan_more = 0, chan_step = 0, on = 0, none = 0, differ = 0, step_up = 0, step_there = 0, here = 0, shown = 0, am = 0, am_row = 0, am_over = 0, am_all = 0, guard = 0;
     const bool same = strcmp(OLD_NAME, "b11") == 0;     /* batch 11 is the build to match: AM took the step set there (am-level), more than test.14 */
     float f;
     tn.lay = tun_layout(EEPROMCAL_MODEL_PMR171, 2);
@@ -105,6 +105,7 @@ int main(int argc, char **argv)
         const float top = range != 1u ? 0.0f : hz >= 18068000u && hz <= 18168000u ? 0.1089f : hz >= 24890000u && hz <= 24990000u ? 0.0990f : 0.0f;
         const bool guarded = k == 1u && f < d && f * lv > 0.0791f && f * lv < 0.0793f && d * lv > 0.0792f && d * lv < top;
         guard += guarded;
+        step_there += k == 1u && d > f && !guarded;     /* count-freeze: a step set here, on a radio put back: no more there */
         differ += k == 1u && d != f && !guarded;
         if (k == 1u && f > d) (same || ts.dmod_mode != DEMOD_AM) ? step_up++ : am++;   /* a step: more here than there */
         none += !(d > 0);                               /* it does drive: nothing refused */
@@ -116,10 +117,10 @@ int main(int argc, char **argv)
         if (s) chan_more += drive((uint8_t)(PMR171_POWER_STEPS - s)) > f;
     }
     fclose(in);
-    const bool bad = n[0] < 9000u || n[1] < 25000u || n[2] < 25000u || on || none || step_more || chan_more || chan_step || here || step_up || am_over || am_all < 3000u || (same && (differ || !guard)) || failures;
+    const bool bad = n[0] < 9000u || n[1] < 25000u || n[2] < 25000u || on || none || step_more || chan_more || chan_step || here || step_up || step_there || am_over || am_all < 3000u || (same && (differ || !guard)) || failures;
     printf("pwr %s: %u powers stored here: read as watts %u, more there %u, no drive %u, a channel's more %u, a channel with no step %u; "
-           "%u steps: not the same %u, more here %u; %u of its own powers here: more %u; AM, more here since batch 11: %u; AM in watts on a filled table: %u, more here %u, over the row's own %u%s\n",
-           OLD_NAME, n[0], on, step_more, none, chan_more, chan_step, n[1], differ, step_up, n[2], here, am, am_all, am_row, am_over, bad ? " FAILED" : "");
+           "%u steps: not the same %u, more here %u, more there %u; %u of its own powers here: more %u; AM, more here since batch 11: %u; AM in watts on a filled table: %u, more here %u, over the row's own %u%s\n",
+           OLD_NAME, n[0], on, step_more, none, chan_more, chan_step, n[1], differ, step_up, step_there, n[2], here, am, am_all, am_row, am_over, bad ? " FAILED" : "");
     printf("pwr %s: %u steps at a drive window's lower edge here\n", OLD_NAME, guard);
     return bad;
 }
