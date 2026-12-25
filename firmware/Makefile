@@ -1476,7 +1476,7 @@ build/test_send_glue: build/audio_bits.h test/test_send_glue.c test/ft8_air.h te
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps.h
-	awk -f test/glue_cut.awk -v re='^static void wspr_(state|push_here|ctl|poll)[(]' $(OPG_SRC) > build/sendg_wspr.c
+	awk -f test/glue_cut.awk -v re='^static (void wspr_(state|push_here|ctl|poll)[(]|bool wspr_told_on;)' $(OPG_SRC) > build/sendg_wspr.c
 	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' -DWSPRCUT='"$(abspath build/sendg_wspr.c)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
 build/test_acall_glue: test/test_acall_glue.c $(wildcard test/acallglue_stub/*.h) $(AGL_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) test/pttkey.h $(KEYUP) | build
 	cp $(AGL_SRC) build/agl_src.c

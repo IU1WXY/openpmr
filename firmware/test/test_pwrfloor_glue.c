@@ -150,7 +150,11 @@ int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store);
 static int by_if;
 static int Pmr171TxCarrier_FmByChip(uint32_t hz) { return ts.dmod_mode == DEMOD_FM && !by_if && hz >= 28000000u; }
 static int Pmr171TxProtect_LevelHeld(void);
+static bool watts_refused;   /* the built-in table refuses any watts, never a step */
+static int factor_or_not(const wattset_in_t *in, float *f, pwrtab_drive_t *d) { return watts_refused && in->set_dw != 0u ? 0 : wattset_tx_factor(in, f, d); }
+#define wattset_tx_factor factor_or_not
 #include WFLOOR_FNS
+#undef wattset_tx_factor
 
 /* radio_management.c's side: in steps, the hold and the step-down as the TX protection says */
 static bool radioManagement_SwitchTxRx_running;
@@ -1388,6 +1392,17 @@ static void beacon_power(void)
             dial = 14095600;
             CHECK(beacon_f() > 0.0f);
         }
+    }
+    /* its table refused once it is on: no drive either, where a key-up at the watts set falls back to the step beside them */
+    for (unsigned s = 0; s < 2u; s++) {
+        if (s) CHECK(set_w(200) == NULL); else CHECK(RadioManagement_SetPowerStep(25));
+        CHECK(Pmr171EepromCal_SendStart(dial, 10) == 10u && beacon_f() > 0.0f);
+        watts_refused = refuse_ok = true;
+        float pf = 0;
+        CHECK(beacon_f() == 0.0f && Pmr171EepromCal_TxFactor(dial, 25, 0, &pf) == -1);
+        Pmr171EepromCal_SendEnd();
+        CHECK(beacon_f() > 0.0f);
+        watts_refused = refuse_ok = false;
     }
     dial = HZ_40;
     pmr171_board.a = 1; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 0u); pmr171_board.a = 2;    /* nor on another board */

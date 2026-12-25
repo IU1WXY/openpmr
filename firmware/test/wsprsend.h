@@ -161,6 +161,17 @@ static void ws_link(void)
     ws_open = false; CHECK(ws_ctl(1, 1, 10, 2, 10, 0) == 0, "on"); n0 = ws_msgs; ws_poll_for(1000); CHECK(ws_msgs == n0, "no session"); ws_open = true;
     ws_poll_for(600); CHECK(ws_msgs == n0 + 1, "the change goes to the session that comes"); ws_poll_for(20000); CHECK(ws_msgs >= n0 + 2 && ws_msgs <= n0 + 4, "the seconds: every 10 s, %d", ws_msgs - n0);
     CHECK(ws_ctl(1, 0, 0, 0, 0, 0) == 0, "off"); ws_pass(20);
+    /* on and off again between two looks, the end just as the one before it: whoever was told "on" hears "off", once */
+    for (int k = 0; k < 24; k++) {
+        ws_poll_for(1000u + 100u * (uint32_t)(k % 6)); n0 = ws_msgs;
+        if (k < 12) CHECK(ws_ctl(1, k & 1 ? 2 : 1, 10, 2, 10, 0) == 0 && ws_state().u.wspr_state.run == WSPRT_WAIT, "on");
+        else { CHECK(Pmr171WsprTx_Every(10) == NULL, "on"); wspr_push_here(); CHECK(ws_state().u.wspr_state.run == WSPRT_WAIT, "told on"); }
+        ws_pass(100);
+        if (k < 12) Pmr171WsprTx_Stop(); else Pmr171WsprTx_Every(0);
+        ws_poll_for(1000); s = ws_state();
+        CHECK(!Pmr171WsprTx_Sending() && ws_msgs > n0 + 1 && ws_seq == -1 && s.u.wspr_state.run == 0 && s.u.wspr_state.stop == (k < 12 ? WSPRT_S_REMOTE : WSPRT_S_USER), "%d: the end after a start: run %u, %d messages", k, s.u.wspr_state.run, ws_msgs - n0);
+        n0 = ws_msgs; ws_poll_for(3000); CHECK(ws_msgs == n0, "%d: and no more", k);
+    }
     /* each refusal of the page's: ERROR 9, the words in the state before it, nothing keyed */
     static const char *const say[] = { "TX lock", "Outside", "Needs USB" };
     for (int i = 0; i < 4; i++) {
@@ -239,6 +250,28 @@ static void ws_hot(void)
     }
 }
 
+/* 6b: low results among high ones take some off the count, not all: in n results the first `high` read hi, the rest 1 W */
+static void ws_hot_mixed(void)
+{
+    static const struct { float hi; unsigned high, n; uint32_t ms; bool ends; } c[] = {
+        { 6.0f, 9, 10, 5000, true }, { 6.0f, 19, 20, 5000, true }, { 6.0f, 4, 5, 5000, true }, { 1.6f, 4, 5, 5000, true },
+        { 6.0f, 1, 2, 90000, false }, { 6.0f, 1, 3, 90000, false }, { 6.0f, 1, 10, 90000, false }, { 6.0f, 1, 20, 90000, false }, { 1.6f, 1, 5, 90000, false },
+    };
+    const char *w;
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) for (unsigned at = 0; at < 2; at++) {   /* the cycle from its start, and from its low one */
+        ws_ready();
+        CHECK(Pmr171WsprTx_Next() == NULL, "on");
+        swrm.fwd_pwr = 1.0f;
+        ws_pass(6000);
+        CHECK(ts.txrx_mode == TRX_MODE_TX, "on the air");
+        uint32_t t = 0;
+        for (unsigned k = at ? c[i].high : 0u; t < c[i].ms && Pmr171WsprTx_Keyed(); t += 50, k++) { swrm.fwd_pwr = k % c[i].n < c[i].high ? c[i].hi : 1.0f; ws_pass(50); }
+        CHECK(Pmr171WsprTx_Keyed() == !c[i].ends && (ts.txrx_mode == TRX_MODE_TX) == !c[i].ends, "%.1f W in %u of %u results: %s after %u ms", (double)c[i].hi, c[i].high, c[i].n, c[i].ends ? "on" : "off", (unsigned)t);
+        if (c[i].ends) CHECK(t >= 1000 && Pmr171WsprTx_Ended(&w) && ws_says(w, c[i].hi > 2.0f ? "read 6 W, not 1" : "read 1.6 W, not 1"), "%u: %u ms, '%s'", i, (unsigned)t, w ? w : "");
+        Pmr171WsprTx_Every(0); ws_pass(20);
+    }
+}
+
 /* M2: a schedule stays on the band it was started on; its own XIT, split and moves inside the window are no reason */
 static void ws_band(void)
 {
@@ -303,8 +336,10 @@ static void ws_app(void)
         const uint32_t r0 = requests;
         ws_pass(900000u);
         const int n = ws_notes - n0, sent = (int)(requests - r0);
-        CHECK(sent >= 2 && (k ? n == 0 : n >= sent - 1 && n <= sent + 1 && ws_says(ws_note, "PTT stops it")), "%d: said %d times for %d", k, n, sent);
-        Pmr171WsprTx_Every(0); ws_pass(20);
+        CHECK(sent >= 2 && (k ? n == 0 : n >= sent - 1 && n <= sent + 1 && ws_says(ws_note, "Send off stops it") && !strstr(ws_note, "PTT")), "%d: said %d times for %d: '%s'", k, n, sent, ws_note);
+        CHECK(Pmr171WsprTx_Sending(), "%d: still on", k);
+        Pmr171WsprTx_Every(0); ws_pass(20);        /* Send off, on the page: as the words say */
+        CHECK(!Pmr171WsprTx_Sending() && ts.txrx_mode == TRX_MODE_RX, "%d: Send off stops it", k);
     }
     ws_page = true;
 }
@@ -490,6 +525,7 @@ static void test_wspr_send(void)
     }
     ws_link();
     ws_hot();
+    ws_hot_mixed();
     ws_band();
     ws_app();
     /* a stop asked for before a start isn't that start's; the page's own schedule outlives every link */

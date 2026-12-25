@@ -175,7 +175,8 @@ void    Pmr171UiKeys_Note(const char *s);
 #define MEAS_W    0.3f      /* under this the meter's watts say nothing (meters.h) */
 #define HOT_W     0.5f      /* a beacon ends at over 1.5 times its row and this much over it, */
 #define HOT_MS    1000u     /* read for this long, */
-#define HOT_N     10u       /* in this many new meter results in a row at least (one about every 50 ms) */
+#define HOT_N     10u       /* in this many new meter results at least (one about every 50 ms), */
+#define HOT_LOW   2u        /* each one that isn't over taking this many off: it goes on under two over in three */
 #define DUE_S     10        /* an app's beacon is told on the screen this long before it */
 #define PAGE_MS   10000u    /* the page not drawn for this long: left */
 #define KEY_EVENT_MS 300u   /* after a key's release: its event has come by then */
@@ -203,7 +204,7 @@ static const char *key_no;                   /* why the key-up itself wasn't ask
 static char ended[64];
 static bool told = true;
 static struct { float sum; uint32_t n; } meas;
-static struct { float sum; uint32_t n, seen, ms; } hot;   /* the readings in a row far over the row */
+static struct { float sum; uint32_t n, seen, ms; } hot;   /* the readings far over the row, less those that are not */
 static struct { float mw; uint32_t mhz; uint16_t row, swr; } was;   /* the last beacon's watts by the meter, and at what row */
 static bool over;                            /* they were 25 % over that row or more */
 
@@ -513,7 +514,12 @@ static void measure(uint32_t now)
     const uint32_t res = pmr171_meter_results;
     if (res == hot.seen) return;
     hot.seen = res;
-    if (w <= (float)air_row * 0.15f || w < (float)air_row * 0.1f + HOT_W) { hot.n = 0; return; }   /* air_row: 0.1 W */
+    if (w <= (float)air_row * 0.15f || w < (float)air_row * 0.1f + HOT_W) {   /* air_row: 0.1 W */
+        const uint32_t n = hot.n > HOT_LOW ? hot.n - HOT_LOW : 0u;
+        if (n) hot.sum *= (float)n / (float)hot.n;  /* their mean stays */
+        hot.n = n;
+        return;
+    }
     if (w > 99.0f) w = 99.0f;
     if (!hot.n++) { hot.ms = now; hot.sum = 0.0f; }
     hot.sum += w;
@@ -548,7 +554,7 @@ static uint8_t wait_ends(uint32_t now)
     return WSPRT_S_NONE;
 }
 
-/* an app's beacon is due and its page isn't up: said once before each */
+/* an app's beacon is due and its page isn't up: said once before each. PTT is no stop to name: in the wait it transmits */
 static void due_note(uint32_t now, int64_t utc, bool can)
 {
     static bool said;
@@ -556,7 +562,7 @@ static void due_note(uint32_t now, int64_t utc, bool can)
     if (s < 1 || s > DUE_S) { said = false; return; }
     if (said || now - page_ms < 1000u) return;
     said = true;
-    Pmr171UiKeys_Note("WSPR beacon in 10 s: PTT stops it");
+    Pmr171UiKeys_Note("WSPR beacon in 10 s: Send off stops it");
 }
 
 void Pmr171WsprTx_Tick(uint32_t now, int64_t off)

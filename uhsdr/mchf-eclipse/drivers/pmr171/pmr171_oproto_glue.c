@@ -1158,10 +1158,12 @@ static void wspr_state(struct oproto_msg *a)
     const size_t len = strlen(t);
     a->u.wspr_state.len = (uint16_t)(len < OPROTO_WSPR_TEXT_MAX ? len : OPROTO_WSPR_TEXT_MAX);
 }
+static bool wspr_told_on;   /* a port was told of a beacon since the last push to all: the next one goes out, changed or not */
 static void wspr_push_here(void)
 {
     struct oproto_msg a;
     wspr_state(&a);
+    wspr_told_on |= a.u.wspr_state.run != 0u;
     (void)reply_send(&a, -1);
 }
 /* a start for this link's client, in control by now (oproto_needs_control): its leaving ends it (Pmr171WsprTx_Tick) */
@@ -1179,6 +1181,7 @@ static void wspr_ctl(const struct oproto_msg *m, uint8_t seq)
     }
     struct oproto_msg a;
     wspr_state(&a);
+    wspr_told_on |= a.u.wspr_state.run != 0u;
     (void)reply_send(&a, seq);
 }
 /* on a change to every session, asked twice a second; the seconds alone every 10 s while it is on */
@@ -1198,10 +1201,10 @@ static void wspr_poll(void)
     const int n = oproto_msg_encode(&a, b, sizeof b);
     uint32_t h = 2166136261u;                                 /* FNV-1a */
     for (int i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
-    if (h == was && (!a.u.wspr_state.run || now - sent_ms < 10000u)) return;
+    if (h == was && !wspr_told_on && (!a.u.wspr_state.run || now - sent_ms < 10000u)) return;
     a.u.wspr_state.next_s = next_s;
     a.u.wspr_state.end_s = end_s;
-    if (Pmr171Oproto_PushAll(&a) != 0) { was = h; sent_ms = now; }
+    if (Pmr171Oproto_PushAll(&a) != 0) { was = h; sent_ms = now; wspr_told_on = false; }
 }
 #else
 #define wspr_push_here() ((void)0)
