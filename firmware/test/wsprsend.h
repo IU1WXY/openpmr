@@ -8,6 +8,24 @@
 #include "../sbflip/sbflip.h"
 SWRMeter swrm;
 uint16_t pmr171_pwr_w;
+#include "../wattset/wattset.h"
+wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked);   /* pmr171_eepromcal_glue.h: its switch names are pttkey.h numbers */
+const char *Pmr171EepromCal_PwrText(char *out, size_t n);
+static wattset_show_t ws_kind = WATTSET_SHOW_SET;   /* watts from bench readings */
+static uint16_t ws_dw;                 /* the watts a key-up sends, held or a step's; 0: pmr171_pwr_w's */
+uint32_t RadioManagement_GetTXDialFrequency(void) { return df.tune_new; }
+wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked)
+{
+    CHECK(hz == df.tune_new, "the watts of the TX dial");
+    *asked = 0; *dw = ws_dw ? ws_dw : pmr171_pwr_w;
+    return *dw ? ws_kind : WATTSET_SHOW_STEP;
+}
+const char *Pmr171EepromCal_PwrText(char *out, size_t n)
+{
+    if (ws_kind == WATTSET_SHOW_STEP) return NULL;
+    snprintf(out, n, "%sW", ws_dw == 50 ? "5" : "0.5");
+    return out;
+}
 int Pmr171Meters_VuUncal(void) { return 0; }
 static uint32_t limit_ms, limits, limit_at;
 static bool limit_no;                  /* the TX protection refuses the ask */
@@ -54,6 +72,7 @@ static void ws_ready(void)
     df.tune_new = 14095600;
     pmr171_ft8_mode = 7;
     pmr171_pwr_w = 5;                  /* 0.5 W */
+    ws_kind = WATTSET_SHOW_SET; ws_dw = 0;
     CHECK(Pmr171Ft8_SetStation(st, sizeof st - 1) == 0, "station");
     Pmr171WsprTx_Every(0);
     Pmr171Ft8_SetUtc(43200000u - 3000u);   /* 3 s before noon, an even minute */
@@ -86,10 +105,10 @@ static void test_wspr_send(void)
     WS_NOT(ts.dmod_mode = DEMOD_CW, "Needs USB or LSB");
     WS_NOT(ts.tx_audio_source = TX_AUDIO_MIC, "Needs USB or LSB");
     WS_NOT(ts.tx_disable = 1, "TX");
-    /* one beacon, on USB (the watts set) and on LSB (3 kHz up, the watts the first one measured): one key-up, its place in the slot, our decoder on its samples */
+    /* one beacon, on USB (the watts set) and on LSB (3 kHz up, the watts only near: the first one's by the meter): one key-up, its place in the slot, our decoder on its samples */
     for (int lsb = 0; lsb < 2; lsb++) {
         ws_ready();
-        if (lsb) { ts.dmod_mode = DEMOD_LSB; df.tune_new += 3000; ws_pass(200); }
+        if (lsb) { ws_kind = WATTSET_SHOW_SET_NEAR; ts.dmod_mode = DEMOD_LSB; df.tune_new += 3000; ws_pass(200); }
         const uint32_t r0 = requests, l0 = limits;
         const int o0 = offs;
         swrm.fwd_pwr = 1.02f;
@@ -115,9 +134,15 @@ static void test_wspr_send(void)
         Pmr171WsprTx_View(&v);
         CHECK(n == 1 && !strcmp(h[0].call, "K1ABC") && !strcmp(h[0].grid, "FN42") && h[0].dbm == (lsb ? 30 : 27) && fabsf(h[0].hz - (float)v.air_hz) < 1.0f && fabsf(h[0].dt) < 0.1f,
               "%s: %d decodes, %s %s %d at %.1f (%u), dt %.2f", lsb ? "LSB" : "USB", n, h[0].call, h[0].grid, h[0].dbm, h[0].hz, v.air_hz, h[0].dt);
-        CHECK(v.air_hz >= 1410 && v.air_hz <= 1590 && v.dbm == 30 && !v.dbm_user, "the next one says what the meter read: %d dBm", v.dbm);
+        CHECK(v.air_hz >= 1410 && v.air_hz <= 1590 && v.dbm == (lsb ? 30 : 27) && !v.dbm_user && !strcmp(v.by, lsb ? "by the meter" : "0.5W"),
+              "the next one: %d dBm, %s", v.dbm, v.by);
+        ws_kind = WATTSET_SHOW_SET_NEAR; Pmr171WsprTx_View(&v); CHECK(v.dbm == 30 && !strcmp(v.by, "by the meter"), "about: what the meter read, %d dBm, %s", v.dbm, v.by);
+        ws_kind = WATTSET_SHOW_STEP; Pmr171WsprTx_View(&v); CHECK(v.dbm == 30, "a step: what the meter read, %d dBm", v.dbm);
         ts.power_level = 21; Pmr171WsprTx_View(&v); CHECK(v.dbm == 27, "another power: the watts set again, %d", v.dbm);
     }
+    /* the watts a key-up really sends: held under the figure set, or a step's */
+    ws_ready(); ws_dw = 50; pmr171_pwr_w = 100; Pmr171WsprTx_View(&v); CHECK(v.dbm == 37 && !strcmp(v.by, "5W") && !v.no, "10 W held to 5: %d dBm, %s", v.dbm, v.by);
+    pmr171_pwr_w = 0; ws_kind = WATTSET_SHOW_STEP; Pmr171WsprTx_View(&v); CHECK(v.dbm == 37 && !strcmp(v.by, "by the step") && !v.no, "a step's: %d dBm, %s", v.dbm, v.by);
     /* the user's own figure and tone; a dial 60 Hz high leaves a narrower part of the window */
     ws_ready();
     Pmr171WsprTx_PowerStep(9); Pmr171WsprTx_ToneStep(19); Pmr171WsprTx_View(&v);
@@ -138,6 +163,20 @@ static void test_wspr_send(void)
         CHECK(v.run == (st == 0 ? WSPRT_WAIT : st == 1 ? WSPRT_KEYING : WSPRT_SENDING), "%s: state %u", what[i], v.run);
         if ((st == 0 && (i == 1 || i == 2 || i == 3 || i == 6 || i == 8)) || (st == 1 && (i == 2 || i == 3))) continue;
         const uint32_t r0 = requests;
+        CHECK(Pmr171Ft8_Sending() == (st != 0), "PTT is a beacon's stop only from its key-up on (state %d)", st);
+        if (st == 0 && i == 0) {               /* waiting: the press is the operator's own key-up, and the beacon goes off */
+            const uint32_t l0 = limits;
+            ts.ptt_req = true;
+            ws_pass(300);
+            CHECK(ts.txrx_mode == TRX_MODE_TX && !Pmr171WsprTx_Sending() && Pmr171WsprTx_Audio() == 0u && limits == l0, "PTT in the wait: on the air at once, its own audio and limit");
+            ws_pass(130000);
+            CHECK(ts.txrx_mode == TRX_MODE_TX && !Pmr171WsprTx_Sending(), "PTT held past the slot: the beacon does nothing to it");
+            ts.txrx_mode = TRX_MODE_RX;
+            CHECK(Pmr171WsprTx_Ended(&w) && w && w[0], "PTT in the wait: says why");
+            ws_pass(130000);
+            CHECK(requests == r0 && !Pmr171WsprTx_Sending(), "PTT in the wait: stays off");
+            continue;
+        }
         switch (i) {
         case 0: mic = 1; break;
         case 1: keys = 1; break;

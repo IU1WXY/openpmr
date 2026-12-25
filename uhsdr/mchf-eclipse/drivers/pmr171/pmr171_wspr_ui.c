@@ -305,7 +305,7 @@ static void panel(bool force)
     char t[P_ROWS + 3][48];
     Pmr171WsprTx_View(&v);
     if (v.every) snprintf(t[P_SEND], sizeof t[0], "1 slot in %u, at random", (unsigned)v.every); else snprintf(t[P_SEND], sizeof t[0], "off");
-    if (v.dbm < 0) snprintf(t[P_POWER], sizeof t[0], "not known: set it"); else snprintf(t[P_POWER], sizeof t[0], "%d dBm, %s", v.dbm, v.dbm_user ? "yours" : "by the radio");
+    if (v.dbm < 0) snprintf(t[P_POWER], sizeof t[0], "not known: set it"); else snprintf(t[P_POWER], sizeof t[0], "%d dBm, %s", v.dbm, v.by);
     if (v.tone) snprintf(t[P_TONE], sizeof t[0], "%u Hz", (unsigned)v.tone); else snprintf(t[P_TONE], sizeof t[0], "a free one");
     snprintf(t[P_NEXT], sizeof t[0], "%s", v.run >= WSPRT_KEYING ? "sending" : v.next ? "asked for" : "MENU: one beacon");
     if (v.call[0] && v.dbm >= 0) snprintf(t[P_ROWS], sizeof t[0], "%s %s %d, 1:51 on the air", v.call, v.grid, v.dbm); else snprintf(t[P_ROWS], sizeof t[0], "%s %s", v.call, v.grid);

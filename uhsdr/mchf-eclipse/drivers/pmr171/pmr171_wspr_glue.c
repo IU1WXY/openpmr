@@ -208,12 +208,22 @@ static bool window(uint16_t *lo, uint16_t *hi)
     return *lo <= *hi;
 }
 
-/* the message's power: the user's figure, the last beacon's by the meter at this setting and band, or the watts set */
-static int dbm_now(void)
+/* the message's power: the user's figure, else the watts a key-up sends here (PwrShow: the figure set, held by the
+ * band's most and the protections), from bench readings. Where those are only near ("about", a step), the last
+ * beacon's by the meter at this setting and band goes first. by: where it comes from, for the panel. -1: not known */
+static int dbm_now(char *by, size_t n)
 {
+    uint16_t dw, asked_dw;
+    if (by) snprintf(by, n, "yours");
     if (user_dbm >= 0) return user_dbm;
-    if (was.mw > 0.0f && was.mhz == tx_hz() / 1000000u && was.pwr_w == pmr171_pwr_w && was.level == ts.power_level) return wspr_dbm_near(was.mw);
-    return pmr171_pwr_w ? wspr_dbm_near((float)pmr171_pwr_w * 100.0f) : -1;   /* 0.1 W */
+    const wattset_show_t k = Pmr171EepromCal_PwrShow(RadioManagement_GetTXDialFrequency(), &dw, &asked_dw);
+    const bool read = k == WATTSET_SHOW_SET || k == WATTSET_SHOW_MOST;
+    if (!read && was.mw > 0.0f && was.mhz == tx_hz() / 1000000u && was.pwr_w == pmr171_pwr_w && was.level == ts.power_level) {
+        if (by) snprintf(by, n, "by the meter");
+        return wspr_dbm_near(was.mw);
+    }
+    if (by && !Pmr171EepromCal_PwrText(by, n)) snprintf(by, n, "by the step");
+    return dw ? wspr_dbm_near((float)dw * 100.0f) : -1;   /* 0.1 W */
 }
 
 static bool mode_ok(void)
@@ -229,7 +239,7 @@ static uint8_t not_now(struct wspr_bmsg *m)
     if (!Pmr171Ft8_ClockGood()) return N_CLOCK;
     Pmr171Js8_Me(call, grid);
     if (!call[0] || !grid[0]) return N_CALL;
-    const int dbm = dbm_now();
+    const int dbm = dbm_now(NULL, 0);
     memset(m, 0, sizeof *m);
     if (wspr_bmsg_set(m, call, grid, dbm < 0 ? 0 : dbm) != WSPR_OK || !m->n) return N_FIT;
     if (dbm < 0) return N_POWER;
@@ -317,7 +327,7 @@ void Pmr171WsprTx_View(struct pmr171_wsprtx_view *v)
     v->next = RUN.next;
     v->run = RUN.run;
     v->dbm_user = user_dbm >= 0;
-    v->dbm = (int8_t)dbm_now();
+    v->dbm = (int8_t)dbm_now(v->by, sizeof v->by);
     v->tone = user_tone;
     v->air_hz = air_hz;
     v->sent = RUN.sent;

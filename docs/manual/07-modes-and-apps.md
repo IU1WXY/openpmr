@@ -89,7 +89,7 @@ A beacon sends your call sign, grid and power in one transmission of 1 min 51 s,
 | Row | What it does |
 |---|---|
 | Send | Off, or one slot in 2, 3, 5 or 10. The slot is picked at random in each group, so you don't fall in step with another station. The radio receives in the others. Off again each time the radio is turned on. |
-| Power | The figure in the message, in dBm. "By the radio" is what the meter read during the last beacon at this setting and band, or the watts you set. If it says "not known", pick the figure yourself, or set the power in watts. This row doesn't change the power sent. |
+| Power | The figure in the message, in dBm. It comes from the power set, which stands beside it: "37 dBm, 5W". Where the watts are only "about", or the power is a step, "by the meter" is what the meter read during the last beacon at this setting and band. If it says "not known", pick the figure yourself, or set the power in watts. This row doesn't change the power sent. |
 | Tone | Where in the 200 Hz window the beacon goes: "a free one", clear of what the receiver last heard, or your own from 1410 to 1590 Hz. |
 | Send next | MENU here sends one beacon in the next slot. |
 
@@ -99,6 +99,6 @@ The up and down arrows pick the row; the left and right arrows or the knob chang
 - The clock. GPS or the app must have set it in the last 12 hours. A time set by hand isn't close enough.
 - The dial. It has to be on a WSPR frequency, for example 14.0956 MHz on USB. There is no WSPR window on 60 m or 70 cm in the radio's list.
 
-PTT, any key or a turn of the knob ends a beacon at once and turns Send off. So does a protection trip, a refused transmission, or another program keying the radio. The status line keeps the reason until you press a key. While Send waits for its slot you can still scroll the list; a PTT press then only turns it off, and the next press transmits.
+PTT, any key or a turn of the knob ends a beacon at once and turns Send off. So does a protection trip, a refused transmission, or another program keying the radio. The status line keeps the reason until you press a key. While Send waits for its slot you can still scroll the list; a PTT press then transmits at once, as it does with no beacon on, and turns Send off.
 
 The power is the one you set, for 1 min 51 s without a break. Start low.

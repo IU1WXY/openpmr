@@ -137,7 +137,7 @@ void Pmr171WsprTx_View(struct pmr171_wsprtx_view *v)
     v->until_s = -1;
     if (!sim_wspr_tx) return;
     v->sent = 2;
-    if (sim_wspr_tx == 1) { v->every = 5; v->run = WSPRT_WAIT; v->until_s = 252; v->tone = 1467; v->dbm = 23; v->dbm_user = 1; }
+    if (sim_wspr_tx == 1) { v->every = 5; v->run = WSPRT_WAIT; v->until_s = 252; v->tone = 1467; v->dbm = 23; v->dbm_user = 1; snprintf(v->by, sizeof v->by, "yours"); }
     if (sim_wspr_tx == 2) { v->no = "Clock not set: GPS or the app sets it"; v->dbm = -1; }
     if (sim_wspr_tx == 3) { v->every = 5; v->run = WSPRT_SENDING; v->air_hz = 1467; v->left_s = 43; }
 }

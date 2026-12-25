@@ -362,7 +362,7 @@ static bool other_tx(void)
 {
     return Pmr171Keys_Physical() != 0u || Pmr171PttStop_Taken() || other_holds();
 }
-_Bool Pmr171Ft8_Sending(void) { return RUN.run != FXR_IDLE || Pmr171WsprTx_Sending(); }   /* a WSPR beacon too, its slots to come */
+_Bool Pmr171Ft8_Sending(void) { return RUN.run != FXR_IDLE || Pmr171WsprTx_Keyed(); }   /* a WSPR beacon too; while it only waits, up to 20 min, PTT sends at once and turns it off */
 
 /* a send keyed, from its key-up until its unkey: the PTT handler holds TX on, as for VOX */
 bool Pmr171Ft8_Holding(void)
