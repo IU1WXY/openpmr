@@ -854,6 +854,7 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
     /* the old copy is kept unerased until it is the target (store-v2-fix-3 3): one erase a copy, and
      * none at a boot that copies nothing; the v1 store is kept the same way (fix 3) */
     s->active = (int8_t)t;
+    s->copy_fails = 0;                            /* b11-fix: only tries in a row count (Aram, #421) */
     s->v1 = -1;
     s->dirty[t] = false;
     s->src = NULL;

@@ -84,7 +84,7 @@ struct chs2 {
     uint16_t gap_from;             /* fix-6-2 2: a cut's bad words start here; the next save marks them */
     bool     migrating;            /* chs2_migrate was called: a copy may build the first base */
     uint8_t  erase_fails[2];
-    uint8_t  copy_fails;           /* L3 (Aram, #414): copies a flash fault ended since the open, each an erase or two; */
+    uint8_t  copy_fails;           /* L3 (Aram, #414): copies in a row a flash fault ended since the open, each an erase or two; */
     uint8_t  copy_stuck;           /* at CHS2_COPY_TRIES no more are tried: the sector the last was for */
     uint32_t gen;
     uint16_t next;                 /* next free word of the active sector */
