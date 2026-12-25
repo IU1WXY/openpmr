@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The soft I2C bus, its chips, the keys and the knob on a bare STM32H743, without firmware. See README.md.
+include @models/SoftI2CBus.cs
+include @models/Pmr171Keys.cs
+mach create "i2ctest"
+machine LoadPlatformDescription @platforms/cpus/stm32h743.repl
+machine LoadPlatformDescriptionFromString "i2c: Miscellaneous.SoftI2CBus @ sysbus <0x4F000000, +0x4> { port: gpioPortH }"
+machine LoadPlatformDescriptionFromString "keys: Miscellaneous.Pmr171Keys @ sysbus <0x4F000010, +0x4> { gpioB: gpioPortB; gpioC: gpioPortC; gpioD: gpioPortD; gpioE: gpioPortE; gpioG: gpioPortG; gpioH: gpioPortH }"
+include @selftest.py
+i2c_selftest
+# one clockwise detent, 5 ms a state: at 7 ms A=1 B=0, at 27 ms back at rest
+cpu IsHalted true
+keys Turn 1
+emulation RunFor "0.007"
+python "b = monitor.Machine.SystemBus.ReadDoubleWord(0x58020C10); print('ENC 7ms A=%d B=%d (want 1 0)' % ((b >> 4) & 1, (b >> 5) & 1))"
+emulation RunFor "0.020"
+python "b = monitor.Machine.SystemBus.ReadDoubleWord(0x58020C10); print('ENC 27ms A=%d B=%d (want 1 1)' % ((b >> 4) & 1, (b >> 5) & 1))"
+quit
