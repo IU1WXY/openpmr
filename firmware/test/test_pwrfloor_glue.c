@@ -48,6 +48,7 @@ static uint16_t pmr171_pwr_w, pmr171_pwr_store;
 static uint8_t pmr171_pwr_built;
 static float volts;                         /* the supply read in receive (pmr171_meters_glue.c) */
 static float Pmr171Meters_RxVolts(void) { return volts; }
+static uint8_t steps_model(void) { return EEPROMCAL_MODEL_PMR171; }   /* tx-guards: HfFactor asks it */
 static uint8_t pmr171_watt_w;
 static uint16_t pmr171_pwrtab[32][PWRTAB_POINTS];
 #define EEPROM_PMR171_PWRTAB 880u   /* ui_configuration.h */
@@ -1198,6 +1199,46 @@ static void four_rules(void)
 }
 
 void Pmr171AmLin_Power(void) { am_maps++; am_pf = (float)ts.tx_power_factor; }
+/* tx-guards: the table's watts at the drive in effect, -1 where they aren't known */
+static void carrier_w(void)
+{
+    static uint16_t keep[32][PWRTAB_POINTS];
+    const uint8_t ok = pmr171_txcal.ok, range = pmr171_txcal.range;
+    const float v = volts, pf0 = ts.tx_power_factor;
+    const int mode = ts.dmod_mode;
+    memcpy(keep, pmr171_pwrtab, sizeof keep);
+    memset(pmr171_pwrtab, 0xFF, sizeof pmr171_pwrtab);
+    pmr171_txcal.ok = 1; pmr171_txcal.range = 1; volts = 12.0f; ts.dmod_mode = DEMOD_CW;
+    static const uint32_t hz[10] = { 1850000u, 3650000u, 5357000u, 7100000u, 10120000u, 14200000u, 18120000u, 21200000u, 24940000u, 28500000u };
+    float low = 99.0f;
+    for (unsigned b = 0; b < 10u; b++) {
+        float f25 = 0;
+        if (Pmr171EepromCal_HfFactor(hz[b], 25u, &f25) <= 0 || !(f25 > 0)) continue;
+        ts.tx_power_factor = f25 * 10.0f / 25.0f;
+        const float w = Pmr171EepromCal_CarrierW(hz[b]);
+        ts.tx_power_factor *= 0.5f;             /* held down by a protection: the drive in effect counts */
+        CHECK(w > 0.0f && Pmr171EepromCal_CarrierW(hz[b]) < w * 0.5f);
+        if (w < low) low = w;
+    }
+    printf("carrier: position 10 gives at least %.2f W, range 1 at 12.0 V\n", (double)low);
+    float f25 = 0;
+    CHECK(low < 99.0f && Pmr171EepromCal_HfFactor(hz[3], 25u, &f25) > 0);
+    ts.tx_power_factor = f25;
+    CHECK(Pmr171EepromCal_CarrierW(hz[3]) > 5.0f);
+    volts = 11.4f; CHECK(Pmr171EepromCal_CarrierW(hz[3]) < 0.0f);       /* a low supply */
+    volts = 0.0f;  CHECK(Pmr171EepromCal_CarrierW(hz[3]) < 0.0f);       /* or one not read */
+    volts = 12.0f;
+    pmr171_txcal.range = 2; CHECK(Pmr171EepromCal_CarrierW(hz[3]) < 0.0f);   /* a range with no table */
+    pmr171_txcal.range = 1;
+    pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_CarrierW(hz[3]) < 0.0f);      /* the calibration not loaded */
+    pmr171_txcal.ok = 1;
+    CHECK(Pmr171EepromCal_CarrierW(145000000u) < 0.0f && Pmr171EepromCal_CarrierW(52000000u) < 0.0f && Pmr171EepromCal_CarrierW(70200000u) < 0.0f);   /* no table: 2 m, 6 m, 4 m */
+    pmr171_pwrtab[pwrtab_row(pwrtab_model(EEPROMCAL_MODEL_PMR171, 2), SLOT_40)][0] = pwrtab_pack(5, 20);
+    CHECK(Pmr171EepromCal_CarrierW(hz[3]) < 0.0f && Pmr171EepromCal_CarrierW(hz[1]) > 0.0f);   /* the user's own, on its band */
+    memcpy(pmr171_pwrtab, keep, sizeof keep);
+    pmr171_txcal.ok = ok; pmr171_txcal.range = range; volts = v; ts.tx_power_factor = pf0; ts.dmod_mode = mode;
+}
+
 int main(int argc, char **argv)
 {
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
@@ -1247,6 +1288,7 @@ int main(int argc, char **argv)
     screens();
     measured_bands();
     four_rules();
+    carrier_w();
     printf("pwrfloor glue: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

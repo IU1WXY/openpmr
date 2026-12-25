@@ -110,6 +110,12 @@ static void t_cw_tx(void)
     zero_if = 1; Pmr171TxCarrier_CwTx(j, r, 2, 1, 0, 0); zero_if = 0;   /* zero IF */
     tr_hz = 0; Pmr171TxCarrier_CwTx(j, r, 2, 1, 0, 0); tr_hz = 6000;    /* no translation */
     CHECK(nshift == 1u && j[0] == 0.3f && r[1] == 0.2f, "CW TX: untouched without signal, at zero IF or 0 Hz translate (%u)", nshift);
+    /* tx-guards: a block without the carrier is kept until it is asked for, whatever came after it */
+    CHECK(Pmr171TxCarrier_CwGap() == 1 && Pmr171TxCarrier_CwGap() == 0, "a gap, then the carrier: told once");
+    Pmr171TxCarrier_CwTx(j, r, 2, 0, 0, 0);
+    CHECK(Pmr171TxCarrier_CwGap() == 1 && Pmr171TxCarrier_CwGap() == 1, "the carrier off now: told each time");
+    Pmr171TxCarrier_CwTx(j, r, 2, 1, 0, 0);
+    CHECK(Pmr171TxCarrier_CwGap() == 0, "the carrier on, no block without it since the last ask");
 }
 
 /* fix-130-4 (the owner's Q29): the handset's line out (register 3) is 0 while CW is keyed, back at the unkey, and
@@ -576,15 +582,25 @@ int main(void)
             const int key = Pmr171TxCarrier_Key(28500000u);   /* 10 m: the switch stub keys HF under 30 MHz */
             const uint8_t eff = c[k].now ? c[k].now : c[k].set;
             unsigned over = 0;
-            for (unsigned i = 0; i < 200u; i++)
+            for (unsigned i = 0; i < 200u; i++)     /* tx-guards: no power read, no climb */
+                Pmr171TxCarrier_Reading(i % 2u ? 0.079f : 0.01f, 0.01f);
+            CHECK(txc_fmpl_p == TXC_FMPL_START && find(EV_BK, 0x36, txc_fm_pa36(7, 20, 6, 0) & 0xFFFFu, 0) < 0,
+                  "FM 28.5 MHz, step set %u: P %u after 200 results with no power read", c[k].set, txc_fmpl_p);
+            CHECK(Pmr171TxCarrier_FmLowW() == TXC_FMPL_LOW_W, "10 m FM's least watts while it is keyed");
+            for (unsigned i = 0; i < 200u; i++)     /* a real reading, at the floor: it climbs, to the cap */
             {
-                Pmr171TxCarrier_Reading(0.01f, 0.01f);
+                Pmr171TxCarrier_Reading(0.08f, 0.08f);
                 over += txc_fmpl_p > txc_fmpl_cap(eff);
             }
             const int w36 = find(EV_BK, 0x36, txc_fm_pa36(7, txc_fmpl_cap(eff), 6, 0) & 0xFFFFu, 0);
             CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(eff) && (eff > 2u ? w36 >= 0 : 1),
                   "FM 28.5 MHz, step set %u in effect %u, meter blind: key %d, P %u (cap %u), %u over, 0x36 %d",
                   c[k].set, c[k].now, key, txc_fmpl_p, txc_fmpl_cap(eff), over, w36);
+            Pmr171TxCarrier_Abort(rx_tune);
+            CHECK(Pmr171TxCarrier_FmLowW() == 0.0f, "10 m FM unkeyed: no least watts");
+            /* the 14.5 W is the chip's FM only, while its loop runs: any other 10 m path gives the step's own power */
+            ts.dmod_mode = DEMOD_USB;
+            CHECK(Pmr171TxCarrier_Key(28500000u) == 0 && !txc_fmpl_on && Pmr171TxCarrier_FmLowW() == 0.0f, "28.5 MHz by the IF path: the step's own power");
             Pmr171TxCarrier_Abort(rx_tune);
         }
         /* fix-66-2 (review-protect finding 1): power in watts set, the step set 1 or 25: a meter that can't see
@@ -606,7 +622,7 @@ int main(void)
             unsigned over = 0;
             for (unsigned i = 0; i < 200u; i++)
             {
-                Pmr171TxCarrier_Reading(0.01f, NAN);   /* pwr-watts-up-2: no curve, the stock's F floor: P climbs */
+                Pmr171TxCarrier_Reading(0.08f, NAN);   /* pwr-watts-up-2: no curve, the stock's F at the floor: P climbs */
                 over += txc_fmpl_p > txc_fmpl_cap(wc[k].cap);
             }
             CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(wc[k].cap),

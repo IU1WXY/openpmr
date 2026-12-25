@@ -4518,3 +4518,9 @@ def test_a_dry_run_measures_the_probe_for_10_s(xrig):
     code, out = run("--max-step", "2", "--dry", "--swr-blind-ok", "40m")
     lines = [x for x in out.splitlines() if x.startswith("DRY X: watch held 10.")]
     assert code == 0 and len(lines) == 1 and "10.0 a second, 100 ms apart (longest 100 ms)" in lines[0], out
+
+
+def test_ptt_why_no_power():
+    """The no-power trip's number, 77, comes with its words, as 76 does."""
+    assert "check 77: no power measured" in U.ptt_why(bytes([0, 1, 77]))
+    assert U.ptt_why(bytes([0, 1, 78])).endswith("check 78)")

@@ -57,6 +57,7 @@ typedef enum {
     TXR_PTT_LATE = TXR_AT(73), /* fix-376: a CAT PTT on that waited over 1 s, or whose port closed meanwhile: 73 */
     TXR_FDV_SHUT = TXR_AT(75), /* flash-700d: FreeDV 700D is shut: another mode has its memory, or its tables are bad: 75 */
     TXR_SPUR = TXR_AT(76), /* spur-guard: 10 m or 6 m, with the "10 m and 6 m TX" row off (txr_spur): 76 */
+    TXR_NO_POWER = TXR_AT(77), /* tx-guards: a steady carrier unkeyed, no power read at the output (TXPR_NO_POWER): 77 */
     TXR_COUNT
 } txr_reason_t;
 

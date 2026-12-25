@@ -335,10 +335,11 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1); pwr-watts: toward the power
      * in watts, under the cap of the step pwrtab worked out for it (fix-66-2, review-protect finding 1) */
     const uint8_t set = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), now = RadioManagement_PowerStep();
-    const uint16_t p = txc_fmpl_held_w(txc_fmpl_p, Pmr171EepromCal_LoopTargetW(txc_fmpl_target_w(set),
+    const uint16_t q = txc_fmpl_held_w(txc_fmpl_p, Pmr171EepromCal_LoopTargetW(txc_fmpl_target_w(set),
                                                      txc_fmpl_target_w(TXC_FMPL_STEPS)),
                                        Pmr171EepromCal_LoopCapStep(now < set ? now : set),
                                        txc_fmpl_reading(fwd_w, fit_w, Pmr171EepromCal_LoopFit()), 1);   /* pwr-watts-up-2 */
+    const uint16_t p = txc_fmpl_seen(txc_fmpl_p, q, fwd_w);     /* tx-guards: no climb while no power is read */
     const int32_t v = txc_fm_pa36(txc_fmpl_lvl, p, txc_fmpl_b, txc_fmpl_itu);
     if (v < 0)
     {
@@ -353,6 +354,12 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
         txc_fmpl_36 = v;
     }
     txc_fmpl_p = p;
+}
+
+/* tx-guards: the least 10 m FM gives, whatever the power set, while its loop runs; 0: not that path */
+float Pmr171TxCarrier_FmLowW(void)
+{
+    return txc_keyed && txc_fmpl_on ? TXC_FMPL_LOW_W : 0.0f;
 }
 
 void Pmr171TxCarrier_Unkey(int part)
@@ -440,6 +447,16 @@ int32_t AudioDriver_GetTranslateFreq(void);                                     
 void FreqShift(float *i_buffer, float *q_buffer, size_t blockSize, int32_t shift);   /* freq_shift.h */
 static volatile int txc_cw_signal;   /* cw-meter: the CW generator's last block had the carrier on */
 
+static volatile int txc_cw_gap;      /* tx-guards: a block had it off since the last ask */
+
+/* tx-guards: 1 when CW's carrier was off in any audio block since the last call, so no gap between two reads is missed */
+int Pmr171TxCarrier_CwGap(void)
+{
+    const int gap = txc_cw_gap;
+    txc_cw_gap = 0;
+    return gap || !txc_cw_signal;
+}
+
 int Pmr171TxCarrier_CwSignal(void)
 {
     return txc_cw_signal;
@@ -448,6 +465,8 @@ int Pmr171TxCarrier_CwSignal(void)
 void Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode)
 {
     txc_cw_signal = signal_active != 0;
+    if (!signal_active)
+        txc_cw_gap = 1;
     const int32_t translate_freq = AudioDriver_GetTranslateFreq();
     if (signal_active && translate_freq != 0 && RadioManagement_IsTxAtZeroIF(dmod_mode, digital_mode) == false)
     {

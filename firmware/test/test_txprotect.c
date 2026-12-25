@@ -1899,8 +1899,28 @@ static void test_tune_out(void)
 #undef OUT_UP
 }
 
+/* tx-guards: a steady carrier with no power read: half a second of one key-up. A key-up of 0.4 s leaves nothing to the next
+ * one, though no result comes between them */
+static void test_no_power(void)
+{
+    fresh();
+    ticks(20);
+    in.carrier_due = 1; in.fwd_none = 1;
+    for (unsigned k = 0; k < 3u; k++) {
+        in.keyed = 1;
+        for (unsigned i = 0; i < 40u; i++) { tick(); CHECK(out.tripped == TXPR_OK, "key-up %u of 0.4 s: tripped %d at %u ms", k, (int)out.tripped, i * 10u); }
+        in.keyed = 0;
+        swr_auto = 0; tick(); tick(); swr_auto = 1; swr_n = 0;
+    }
+    in.keyed = 1;
+    unsigned at = 0;
+    for (unsigned i = 1; i <= 100u && !at; i++) { tick(); if (out.tripped == TXPR_NO_POWER) at = i * 10u; }
+    CHECK(at >= TXPR_NOPWR_MS && at <= 620u, "one key-up held: tripped at %u ms", at);
+}
+
 int main(void)
 {
+    test_no_power();
     test_q10();
     test_tune_out();
     test_step_watts();

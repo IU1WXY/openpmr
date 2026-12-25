@@ -74,6 +74,11 @@
 #define TXPR_TEMP_MIN     40u    /* PA TEMP LIMIT, degC (thermal-review section 4) */
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
+/* tx-guards: a steady carrier whose drive must give a clear forward reading, and neither detector shows one: results in a
+ * row for this long, from the first of them, trip. A blocked signal (a stuck filter relay, a broken cable before the
+ * meter) and a dead forward detector read the same, so the words name both. No setting, as the SWR trip has none */
+#define TXPR_NOPWR_MS     500u
+#define TXPR_NOPWR_N      5u
 #define TXPR_OUT_HOLD_MS  3000u  /* tune-outside (the owner, 24 Dec 2026, Q148): the outside tuner's carrier, at most */
 #define TXPR_TUNE_FLOOR_W 0.25f  /* fix-133-5: during a tune, a result under this shown forward power (shown_w, the
                                   * tuner's TUN_MIN_CALC_W on the stock's own watts, fwd_x1_w, no meter scale; fix-133-8)
@@ -110,6 +115,7 @@ typedef enum {
     TXPR_TX_PATH_UNKNOWN, /* no TX path known at this frequency (txswitch's paths) */
     TXPR_WATT_HIGH,      /* forward power over the band's watt limit (a trip) */
     TXPR_PA_DUTY,        /* pa-derate: the duty budget spent: the next key-up refused, never an unkey */
+    TXPR_NO_POWER,       /* tx-guards: a steady carrier that must read forward power reads none (a trip) */
     TXPR_REASON_COUNT
 } txpr_reason_t;
 
@@ -187,6 +193,13 @@ typedef struct {
                               * tune floor reads it; NaN is not under the floor */
     float    swr_fwd_w;      /* that result's forward in the stock's own watts (the meter's fwd_x1_w, the larger
                               * trim), W: under the row's floor it moves no SWR time; NaN: unknown, it does */
+    _Bool    carrier_due;    /* tx-guards: that result, from its first read to its last, was a steady carrier at a drive that
+                              * must read forward power clearly */
+    _Bool    fwd_none;       /* tx-guards: that result's forward count was a detector's at rest (meters_fwd_none) */
+    _Bool    rev_seen;       /* tx-guards: that result's reflected detector showed power, and the SWR trip counts it (forward under
+                              * 0.05 W: the no-forward fault), or it is TUNE, a tune or a sweep, where a match far
+                              * off is usual: the SWR trip's, not this one's. Else in CW and FM it is no excuse: forward at
+                              * rest beside it is a blocked or dead forward detector, whose SWR may stay the last one */
     uint8_t  watt_w;         /* the watt protection, TXPR_WATT_MIN-MAX W, every band, always on (watt-protect) */
     uint8_t  temp_limit_c;   /* PA TEMP LIMIT, TXPR_TEMP_MIN-MAX degC; out of range: refused, the row's ceiling acts */
 } txpr_in_t;
@@ -235,6 +248,8 @@ typedef struct {
     _Bool    watt_vu;        /*   and 1 when the V/UHF cap set it */
     _Bool    watt_timed;     /*   and 1 when the pass's TXPR_WATT_PASS_MS ran out (fix-134-2) */
     uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W; TXPR_WATT_READ_NONE: not known) */
+    uint32_t nopwr_ms;       /* tx-guards: results in a row with no power read on a carrier that must read: their time */
+    uint8_t  nopwr_n;        /*   and how many */
     uint32_t tx_ms;
     uint32_t out_ms;         /* tune-outside: this key-up's keyed time, with the TX timer off too */
     uint32_t tune_tx_ms;     /* fix-133-watt: during a tune, the keyed time across its key-ups; 0 outside a tune */

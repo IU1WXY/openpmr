@@ -234,6 +234,8 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         p->hot_keyed = keyed && p->hot_idle;   /* band-drive-3: hot at the last unkeyed tick: held from the key-up */
         p->swr_wait_ms = 0;
         p->watt_wait_ms = 0;
+        p->nopwr_ms = 0;
+        p->nopwr_n = 0;
     }
     /* a trip holds until TXPR_RELEASE_MS pass unkeyed with no key request, so a
      * sender that asks again at once (the CW text, one request a character) can't key */
@@ -472,6 +474,22 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             if (p->tx_ms >= (uint32_t)tot * 1000u || p->tune_tx_ms >= (uint32_t)tot * 1000u)
                 p->latch = TXPR_TOT;
         }
+        /* tx-guards: no power read on a steady carrier that must read. Last, so every other trip keeps its order and
+         * its words. The time runs from the first such result, whose reads can hold the drive's start; any other
+         * result (a reading, reflected power, a gap, a lower drive, a reading not a number) starts it again */
+        if (p->latch == TXPR_OK && in->swr_new) {
+            if (!in->carrier_due || in->rev_seen || !in->fwd_none) {
+                p->nopwr_ms = 0;
+                p->nopwr_n = 0;
+            } else {
+                if (p->nopwr_n != 0)
+                    p->nopwr_ms = sat_add(p->nopwr_ms, wgap);
+                if (p->nopwr_n < 0xffu)
+                    p->nopwr_n++;
+                if (p->nopwr_n >= TXPR_NOPWR_N && p->nopwr_ms >= TXPR_NOPWR_MS)
+                    p->latch = TXPR_NO_POWER;
+            }
+        }
         if (p->latch != TXPR_OK)
             out->tripped = p->latch;
         if (temp_ok && in->temp_c >= tlim - b->temp_drop_k)
@@ -531,6 +549,7 @@ const char *txpr_text(txpr_reason_t r)
         [TXPR_TX_PATH_UNKNOWN] = "NO TX: TX PATH NOT KNOWN HERE",
         [TXPR_WATT_HIGH]    = "TX OFF: WATT PROTECTION",
         [TXPR_PA_DUTY]      = "NO TX: DUTY LIMIT, PA COOLING",
+        [TXPR_NO_POWER]     = "TX OFF: NO POWER MEASURED\nFILTER, CABLE OR METER FAULT?",
     };
     return ((unsigned)r < TXPR_REASON_COUNT) ? text[r] : "NO TX";
 }

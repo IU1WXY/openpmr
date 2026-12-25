@@ -334,6 +334,25 @@ uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most)
     return top;
 }
 
+/* tx-guards: the watts a steady carrier gives in the mode now by the built-in table, at the drive in effect (a
+ * protection's lower one too) and the supply read in receive. -1: not known: no table for the board, range or band, the
+ * user's own table on the band, V/UHF, the calibration not loaded, or a supply under the table's */
+float Pmr171EepromCal_CarrierW(uint32_t hz)
+{
+    uint8_t other;
+    float f25 = 0;      /* the drive goes straight with the step, so the factor is a position (wattstab.h) */
+    if (!rfp_board_known(&pmr171_board) || Pmr171EepromCal_HfFactor(hz, 25u, &f25) <= 0 || !(f25 > 0.0f))
+        return -1.0f;
+    const pwrtab_kind_t kind = tx_kind();
+    wattset_in_t in = wset_in(pmr171_board.model, Pmr171EepromCal_TxBandIndex(hz, &other), EEPROMCAL_NO_BAND, kind, hz);
+    in.set_dw = WATTSET_MAX_DW;     /* as Pmr171EepromCal_KeyedDw: is the band on the built-in table */
+    in.built = 1u;
+    if (!wattset_on_table(&in) || !(in.volts >= 11.5f))   /* the table's lowest supply is 12.0 V */
+        return -1.0f;
+    const wattstab_key_t key = { in.model, in.variant, in.range, in.slot };
+    return wattstab_watts(key, kind, in.volts, 25.0f * ts.tx_power_factor / f25);
+}
+
 int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
 {
     return tx_factor(hz, step, cap, pf, &pmr171_pwr_last, &pmr171_pwr_last_set);
