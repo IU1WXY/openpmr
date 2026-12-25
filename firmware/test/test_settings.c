@@ -194,6 +194,8 @@ static void test_tx(void)
     CHECK(st_table[ST_R_REGION].lo == 0 && st_table[ST_R_REGION].hi == TXP_REGION_COUNT - 1, "Region: the policy's range");
     CHECK(!strcmp(st_table[ST_R_REGION].opt[TXP_REGION_NONE], "not set") && !strcmp(st_table[ST_R_REGION].opt[TXP_REGION_CANADA], "Canada")
           && !strcmp(st_table[ST_R_REGION].opt[TXP_REGION_US], "United States"), "Region: the policy's order");
+    CHECK(strstr(st_help(ST_R_REGION, 0), "1 Europe") && strstr(st_help(ST_R_REGION, 0), "2 Americas") && strstr(st_help(ST_R_REGION, 0), "3 Asia"),
+          "Region: the help says which to pick");
     CHECK(st_table[ST_R_SWR].lo == 2 && st_table[ST_R_SWR].hi == 10, "SWR trip 2-10: never off");
     CHECK(st_table[ST_R_TXLOCK].key == 169 && st_table[ST_R_TXRANGE].key == 490 && st_table[ST_R_REGION].key == 433
           && st_table[ST_R_SWR].key == 426, "the TX rows' store ids");

@@ -27,6 +27,10 @@ The TX range has three choices, in Settings › Transmit and the PA key's Power 
 
 Region (Settings › Transmit) is not set, IARU 1, IARU 2, IARU 3, Canada or United States. With Regional chosen and no region set, a key-up says "TX off: pick a region first". Custom regions are coming (README), and aren't built.
 
+Which region to pick: Canada and the United States have their own. IARU 1 is Europe, Africa, the Middle East, Turkey, Russia, Central Asia and Mongolia. IARU 2 is the rest of the Americas, with Greenland and Hawaii. IARU 3 is the rest of Asia, with Iran, Australia and the Pacific islands.
+
+60 m with Regional and Canada or the United States: the band from 5351.5 to 5366.5 kHz, and four channels. For voice on a channel, set USB and the dial to exactly 5330.5, 5346.5, 5371.5 or 5403.5 kHz. Data modes work in the band, with the dial from 5354.5 to 5363.5 kHz (FT8's 5357 is inside), and not on the channels. <!-- TX -->
+
 The refusals read "TX off: outside the filters", "TX off: outside your TX range", "TX off: outside wide open" and "TX off: unknown TX range". The SWR trip and every other protection hold in all three choices. <!-- TX -->
 
 On 10 m (28.0 to 29.7 MHz) and 6 m (50.0 to 54.0 MHz) the radio can send stray signals away from your frequency, so a key-up there is refused, in any mode, with "TX off: stray signals, 10/6 m". Settings › Transmit › 10 m and 6 m TX allows it, for a dummy load or tests; it is off by default, until a later build fixes the signals. With it on, voice in narrow FM on 10 m puts out about 15 W or more at any step. With split or XIT, the frequency that would go out counts, and with a transverter the one that leaves the radio, not the one on the dial. <!-- TX -->

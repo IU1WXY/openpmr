@@ -150,7 +150,7 @@ static const BandInfo bi_80m_r2 =      { .tune = 3500000,      .size = 500000,  
 static const BandInfo bi_80m_r3 =      { .tune = 3500000,      .size = 400000,     .name = "80m",   BAND_MODE_80};
 static const BandInfo bi_60m_gen =     { .tune = 5250000,      .size = 200000,     .name = "60m",   BAND_MODE_60};
 static const BandInfo bi_40m_r1 =      { .tune = 7000000,      .size = 200000,     .name = "40m",   BAND_MODE_40};
-static const BandInfo bi_40m_r2_3 =    { .tune = 7000000,      .size = 300000,     .name = "40m",   BAND_MODE_40};
+static const BandInfo bi_40m_r2 =      { .tune = 7000000,      .size = 300000,     .name = "40m",   BAND_MODE_40};
 static const BandInfo bi_30m_all =     { .tune = 10100000,     .size = 50000,      .name = "30m",   BAND_MODE_30};
 static const BandInfo bi_20m_all =     { .tune = 14000000,     .size = 350000,     .name = "20m",   BAND_MODE_20};
 static const BandInfo bi_17m_all =     { .tune = 18068000,     .size = 100000,     .name = "17m",   BAND_MODE_17};
@@ -180,7 +180,7 @@ static const BandInfo *bandInfo_combined[MAX_BAND_NUM] =
 {
     &bi_80m_r2,
     &bi_60m_gen,
-    &bi_40m_r2_3,
+    &bi_40m_r2,
     &bi_30m_all,
     &bi_20m_all,
     &bi_17m_all,
@@ -224,7 +224,7 @@ static const BandInfo* bandInfo_region2[MAX_BAND_NUM] =
 {
         &bi_80m_r2,
         &bi_60m_gen, // should cover all regions
-        &bi_40m_r2_3,
+        &bi_40m_r2,
         &bi_30m_all,
         &bi_20m_all,
         &bi_17m_all,
@@ -246,7 +246,7 @@ static const BandInfo* bandInfo_region3[MAX_BAND_NUM] =
 {
         &bi_80m_r3,
         &bi_60m_gen, // should cover all regions
-        &bi_40m_r2_3,
+        &bi_40m_r1,
         &bi_30m_all,
         &bi_20m_all,
         &bi_17m_all,
