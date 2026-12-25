@@ -56,7 +56,7 @@ Changes since test.14. Where a line does not say it was tried on the radio, no r
 - FT8 and FT4 calls and contacts work with calls such as EA8/K1ABC, K1ABC/M and K1ABC/QRP. Before, the radio transmitted and sent nothing. Tested on a computer. By @IU1WXY ([#422](https://github.com/picocryptfan/openpmr/pull/422)). <!-- TX -->
 - RTTY: a text that starts with figures is read right from its first character, also after a send you stopped. Tested on a computer. By @IU1WXY ([#422](https://github.com/picocryptfan/openpmr/pull/422)). <!-- TX -->
 - FreeDV goes out on the sideband you pick, in 1600 and 700D. Before, it went out on the other one, so nobody on your sideband could read you, another OpenPMR radio included. FreeDV receive was already on the right side. Tested on a computer against FreeDV's own code, not on the air. <!-- TX -->
-- FreeDV 700D works with other stations' FreeDV programs, sending and receiving. Before, every carrier was 55.6 Hz too high, and neither side could read the other. A radio on an older version and one on this version can't hear each other in 700D, so update both. In 1600 they can, with one of them set to the other sideband. Tested on a computer against FreeDV's own code, not on the air. <!-- TX -->
+- FreeDV 700D works with other stations' FreeDV programs, sending and receiving. Before, every carrier was 55.6 Hz too high, and neither side could read the other. A radio on an older version and one on this version can't hear each other in 700D, so update both. In 1600 the older one reads you as it is, and you read it with your radio on the other sideband. Tested on a computer against FreeDV's own code, not on the air. <!-- TX -->
 
 ### The app
 
