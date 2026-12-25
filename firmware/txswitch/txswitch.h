@@ -252,8 +252,9 @@ unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, co
  * (the stock's "PRE PA Bias", channel 2 on the PMR-171) shrinks it. A rule, never a value: on the bands of the table in
  * txswitch.c (model, board variant A, power range, the stock's band index) that channel keys at a fraction, in percent,
  * of the way from the band's own value to the unit's own 80 m value, both from the unit's calibration. Never below the
- * band's own, never above 80 m's, nor above the stock's cap for the band; a unit whose 80 m value isn't higher, or
- * can't be worked out, keys at the band's own. Every row is 0 percent, the stock's bias, until the owner says so. */
+ * band's own, never above 80 m's, twice the band's own (the stock's doubling on band indexes 0 to 3) or the stock's cap
+ * for the band, whichever is lowest; a unit whose 80 m value isn't higher, or can't be worked out, keys at the band's
+ * own. Every row is 0 percent, the stock's bias, until the owner says so. */
 #define TXSW_BI_80M 1u               /* the stock's band index of 80 m, on every band list */
 typedef struct { uint8_t model, variant, range, band_index, pct; } txsw_bias_t;
 /* The percent for a key-up: 0 for a band with no row; else pick when it isn't 0 (the developer row, a test image only),

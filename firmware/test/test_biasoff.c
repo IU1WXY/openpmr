@@ -3,7 +3,9 @@
  * Built twice: as the firmware has the table (every row 0 percent), and with -DPMR171_BIAS_PCT_17M and _10M set, as a
  * table with something in it would be. Compared with txsw_drive_cal, the steps before the rule:
  * - every board model and variant, both ranges, every band index, with the developer row off, half and full: outside the
- *   table the same words; inside it only the HF step channel moves, never above 80 m's own and never below the band's;
+ *   table the same words; inside it only the HF step channel moves, never above 80 m's own or twice the band's, and never below
+ *   the band's;
+ * - one 80 m trim wrong, still inside what the loader takes: never past twice the band's own;
  * - a calibration missing, refused or without 80 m's part: as before;
  * - the band indexes of 80, 17 and 10 m on every band list. */
 #include <stdio.h>
@@ -58,7 +60,7 @@ static void sweep(void)
 {
     static const uint8_t picks[] = { 0u, 50u, 100u, 255u };
     const txsw_row_t *p = txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT);
-    unsigned moved = 0, held = 0, in = 0;
+    unsigned moved = 0, held = 0, in = 0, twice = 0;
     CHECK(p != NULL && p->dac_step_ch[TXSW_HF] == 2u, "the PMR-171's row, the HF step on channel 2");
     if (p == NULL) return;
     for (unsigned t = 0; t < 60u; t++)
@@ -84,17 +86,46 @@ static void sweep(void)
                             CHECK(same(was, n, now, m, row ? 3u : 99u), "model %u variant %u range %u index %u pick %u: the same words", model, variant, range, bi, picks[k]);
                             if (!row || m != 4u) continue;
                             in++;
-                            const unsigned own = was[3].v, e80 = top[3].v, v = now[3].v, to = e80 < 200u ? e80 : 200u;
+                            const unsigned own = was[3].v, e80 = top[3].v, v = now[3].v, cap = e80 < 200u ? e80 : 200u, to = cap < 2u * own ? cap : 2u * own;
                             CHECK(now[3].kind == TXSW_OP_DAC && now[3].a == 2u, "channel 2 still");
                             CHECK(v >= own && (v <= e80 || v == own) && v <= 200u, "index %u pick %u: %u between %u and %u", bi, picks[k], v, own, e80);
                             CHECK(v == (to > own ? own + (to - own) * pct / 100u : own), "index %u pick %u: %u from %u to %u", bi, picks[k], v, own, e80);
-                            if (pct == 100u && to > own) CHECK(v == to, "all of the way is 80 m's own");
+                            CHECK(v <= 2u * own, "index %u pick %u: %u over twice %u", bi, picks[k], v, own);
+                            if (pct == 100u && to > own) CHECK(v == to, "all of the way is 80 m's own, or twice the band's");
+                            if (pct == 100u && cap > 2u * own) twice++;
                             if (v > own) moved++;
                             else held++;
                         }
                     }
                 }
     CHECK(in >= 480u && moved > 40u && held > 40u, "both ways round seen: %u lifted, %u left as they were", moved, held);
+    CHECK(twice > 20u, "80 m's over twice the band's own seen: %u", twice);
+}
+
+/* a made-up unit whose trims are all 100, so 80 m's is twice the others', then its 80 m trim alone wrong */
+static void wrong_trim(void)
+{
+    const txsw_row_t *p = txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT);
+    if (p == NULL) return;
+    for (unsigned b = 0; b < 2u; b++) {
+        const uint8_t bi = b ? 9u : 6u;
+        txsw_op_t own[TXSW_MAX_OPS], e80[TXSW_MAX_OPS], half[TXSW_MAX_OPS], full[TXSW_MAX_OPS];
+        txsw_cal_t c;
+        fill(&c, 1u);
+        c.hf_power = 20u;
+        memset(c.trim, 100, sizeof c.trim);
+        memset(c.level, 100, sizeof c.level);
+        CHECK(txsw_drive_cal(p, hz_of[bi], bi, &c, own) == 4u && txsw_drive_cal(p, 3600000u, TXSW_BI_80M, &c, e80) == 4u, "keys");
+        CHECK(e80[3].v == 2u * own[3].v, "80 m's %u, twice %u", e80[3].v, own[3].v);
+        CHECK(txsw_drive_bias(p, hz_of[bi], bi, &c, 2u, 100u, full) == 4u && full[3].v == e80[3].v, "the right trim: full is 80 m's own");
+        for (unsigned t = 103u; t <= 220u; t++) {   /* 101 and 102 round down to the same value */
+            c.trim[TXSW_BI_80M] = (uint8_t)t;
+            CHECK(txsw_drive_cal(p, 3600000u, TXSW_BI_80M, &c, e80) == 4u && e80[3].v > 2u * own[3].v && e80[3].v <= 200u, "80 m trim %u: %u, inside the stock's cap", t, e80[3].v);
+            CHECK(txsw_drive_bias(p, hz_of[bi], bi, &c, 2u, 100u, full) == 4u && full[3].v == 2u * own[3].v, "80 m trim %u: full %u, the band's own %u", t, full[3].v, own[3].v);
+            CHECK(txsw_drive_bias(p, hz_of[bi], bi, &c, 2u, 50u, half) == 4u && half[3].v == own[3].v + own[3].v / 2u, "80 m trim %u: half %u, the band's own %u", t, half[3].v, own[3].v);
+        }
+        CHECK(e80[3].v > 4u * own[3].v, "the worst trim: 80 m's over 4 times the band's own, %u and %u", e80[3].v, own[3].v);
+    }
 }
 
 static void bad_cal(void)
@@ -154,6 +185,7 @@ int main(void)
               && eepromcal_band_index(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, plan, 18100000u) == 6u
               && eepromcal_band_index(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, plan, 28500000u) == 9u, "band list %u: 80, 17 and 10 m", plan);
     sweep();
+    wrong_trim();
     bad_cal();
     lift();
     printf("biasoff: 17 m %u, 10 m %u percent: %d checks, %d failed\n", (unsigned)PCT17, (unsigned)PCT10, checks, fails);

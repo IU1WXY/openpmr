@@ -548,8 +548,12 @@ unsigned txsw_drive_bias(const txsw_row_t *r, uint32_t hz, uint8_t band_index, c
     const uint8_t pct = txsw_band(r, hz) == TXSW_HF ? txsw_bias_pct(r->model, variant, c->range, band_index, pick) : 0u;
     if (pct != 0u && txsw_hf_cal(r, TXSW_BI_80M, c, w) == 0) {   /* 80 m's own not known: the band's own */
         const unsigned ch = r->dac_step_ch[TXSW_HF] == 1u ? 0u : 1u;
-        const uint8_t cap = c->range == 1u && band_index > 3u ? 200u : 250u;   /* txsw_stock_drive's for the index */
-        v[ch] = txsw_bias_lift(v[ch], w[ch] < cap ? w[ch] : cap, pct);
+        const unsigned cap = c->range == 1u && band_index > 3u ? 200u : 250u;   /* txsw_stock_drive's for the index */
+        const unsigned twice = 2u * v[ch];    /* one wrong 80 m trim can't take another band past the stock's own doubling */
+        unsigned top = w[ch] < cap ? w[ch] : cap;
+        if (top > twice)
+            top = twice;
+        v[ch] = txsw_bias_lift(v[ch], (uint8_t)top, pct);
     }
     return drive_put(v, ops);
 }

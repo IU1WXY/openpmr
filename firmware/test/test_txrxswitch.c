@@ -347,12 +347,12 @@ static void bias_offset(void)
             CHECK(txsw_drive_cal(txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT), hz[f], bi, &pmr171_txcal, o) == 4u && o[3].v == own,
                   "%u: the row off, the table alone: the band's own", hz[f]);
 #ifdef PMR171_DEV_BIAS
-            const unsigned top = bias_key(3600000u, 0u, k, u);
+            const unsigned e80 = bias_key(3600000u, 0u, k, u), top = e80 < 2u * own ? e80 : 2u * own;   /* never over twice the band's own */
             const int row = on == 0u && (bi == 6u || bi == 9u);
             const unsigned half = bias_key(hz[f], 1u, k, u);
-            CHECK(half == (row ? own + (top - own) / 2u : own) && !strcmp(u, u0), "%u: half %u, own %u, 80 m %u; the unkey the same", hz[f], half, own, top);
+            CHECK(half == (row ? own + (top - own) / 2u : own) && !strcmp(u, u0), "%u: half %u, own %u, 80 m %u; the unkey the same", hz[f], half, own, e80);
             const unsigned full = bias_key(hz[f], 2u, k, u);
-            CHECK(full == (row ? top : own) && !strcmp(u, u0), "%u: full %u, own %u, 80 m %u; the unkey the same", hz[f], full, own, top);
+            CHECK(full == (row ? top : own) && !strcmp(u, u0), "%u: full %u, own %u, 80 m %u; the unkey the same", hz[f], full, own, e80);
             CHECK(row ? top > own && strcmp(k, k0) : !strcmp(k, k0), "%u: the key-up's own steps", hz[f]);
             pmr171_dev_bias = 3u;   /* never a value of the row: the table alone */
             df.tune_new = hz[f];
