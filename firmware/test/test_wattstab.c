@@ -82,7 +82,7 @@ static void test_readings(const char *path)
     while (f && fgets(line, sizeof line, f)) {
         int head = !strncmp(line, "steps ", 6);
         char *s = strtok(head ? line + 6 : line, " \n");
-        if (!s || s[0] < 'A' || s[0] > 'D')
+        if (!s || s[0] < 'A' || s[0] > 'E')
             continue;
         unsigned b = head ? 0 : band_of(atoi(strtok(NULL, " \n")));
         if (!head && s[0] == 'A' && b == 2u)
@@ -105,14 +105,14 @@ static void test_readings(const char *path)
                 CHECKF(db(got, w) >= -0.8f && (b > 1u || db(got, w) <= 0.8f), "C %d m step %.0f: %.2f W, the table %.2f",
                        metres[b], (double)steps[i], (double)w, (double)got);
             } else if (s[0] != 'C' && w >= 0.2f) {
-                float volts = s[0] == 'B' ? 13.8f : 12.0f;
+                float volts = s[0] == 'B' || s[0] == 'E' ? 13.8f : 12.0f;
                 float got = wattstab_watts(key(1, b), PWRTAB_K_CW, volts, steps[i]);
                 used++;
                 CHECKF(fabsf(db(w, got)) <= 0.6f, "%c %d m step %.0f: %.2f W, the table %.2f", s[0], metres[b],
                        (double)steps[i], (double)w, (double)got);
             }
             if (!head && s[0] != 'C' && w >= 0.1f) {
-                float p = wattstab_drive(key(1, b), PWRTAB_K_CW, s[0] == 'B' ? 13.8f : 12.0f, w).pos;
+                float p = wattstab_drive(key(1, b), PWRTAB_K_CW, s[0] == 'B' || s[0] == 'E' ? 13.8f : 12.0f, w).pos;
                 strict++;
                 CHECKF(p <= steps[i] + 2e-3f, "%c %d m %.3f W: position %.3f, read at %.0f", s[0], metres[b], (double)w,
                        (double)p, (double)steps[i]);
@@ -120,7 +120,7 @@ static void test_readings(const char *path)
         }
         ns += head;
     }
-    CHECKF(ns == 6u && used == 123u && own == 85u && small == 12u && strict == 128u, "%u %u %u %u %u", ns, used, own, small, strict);
+    CHECKF(ns == 7u && used == 125u && own == 85u && small == 12u && strict == 130u, "%u %u %u %u %u", ns, used, own, small, strict);
     if (f)
         fclose(f);
 }
