@@ -63,6 +63,10 @@ static bool pmr171_txsw_pins_up;
 static int hdac;
 static uint32_t HAL_DAC_GetValue(int *h, int ch) { (void)h; return (uint32_t)ch; }
 static uint32_t rx_hz = 14074000u;
+/* watts-app: the supply moves the band's most between two passes: told, never a reason to push STATE */
+static uint16_t most_now;
+static int Pmr171EepromCal_WattsHere(void) { return 1; }
+static void Pmr171EepromCal_LinkDw(uint32_t hz, uint8_t step, uint16_t *d, uint16_t *t) { (void)hz; (void)step; *d = 5; *t = ++most_now; }
 static void fill_state(struct oproto_state *s) { memset(s, 0, sizeof *s); s->rx_hz = rx_hz; s->tx_hz = rx_hz; }
 static uint8_t mode_out(void) { return 1u; }
 static uint32_t freq_delta(void) { return 0; }

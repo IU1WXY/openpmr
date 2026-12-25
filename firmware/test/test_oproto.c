@@ -168,6 +168,13 @@ static void t_messages(void)
         memset(&b, 0, sizeof b);
         CHECK(oproto_msg_decode(OP_STATE, g + 6, (size_t)(n3 - 8), &b) == OPE_OK && b.u.state.power_step == 28
               && b.u.state.step_top == 30 && b.u.state.step_fm_top == 25 && b.u.state.rit_hz == 0, "STATE: the step tops read back");
+        a.u.state.drive_dw = 30; a.u.state.top_dw = 145;   /* watts-app: the watts in use and the band's most */
+        const int n5 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
+        CHECK(n5 == n3 + 4, "STATE: the two watts add four");
+        memset(&b, 0, sizeof b);
+        CHECK(oproto_msg_decode(OP_STATE, g + 6, (size_t)(n5 - 8), &b) == OPE_OK && b.u.state.drive_dw == 30
+              && b.u.state.top_dw == 145 && b.u.state.step_fm_top == 25, "STATE: the two watts read back");
+        a.u.state.drive_dw = 0; a.u.state.top_dw = 0;
         a.u.state.step_top = 0; a.u.state.step_fm_top = 0;
         const int n4 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
         memset(&b, 0, sizeof b);
