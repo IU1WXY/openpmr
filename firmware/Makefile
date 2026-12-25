@@ -1971,15 +1971,20 @@ build/test_fdvframe: test/test_fdvframe.c test/fdv700_stub/uhsdr_board.h $(F7D)/
 # audio, and each release's own code, cut out of the fork's text (test_fdvtail.c)
 FT_T = $(if $(and $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),$(wildcard $(RM_SRC))),build/test_fdvtail)
 FT_D = build/fdvtail
-FT_INC = $(foreach f,enum handle tx clear rm drv cat app,-DFT_$(shell echo $(f) | tr a-z A-Z)='"$(abspath $(FT_D)/$(f).c)"') -DFT_RMH='"$(abspath $(FT_D)/rm.h)"'
+FT_INC = $(foreach f,enum handle tx clear rm drv cat app move check power bt kbd,-DFT_$(shell echo $(f) | tr a-z A-Z)='"$(abspath $(FT_D)/$(f).c)"') -DFT_RMH='"$(abspath $(FT_D)/rm.h)"'
 FT_CC = $(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -Itest/fdv700_stub -I$(dir $(FFR_RB)) $(FT_INC)
-FT_C = $(sort $(FFR_RB) opctl/opctl.c test/pttover_guard.c $(TXP) txprotect/txprotect.c $(PTTP) txrefuse/txrefuse.c)
+FT_C = $(sort $(FFR_RB) $(BTM) opctl/opctl.c test/pttover_guard.c $(TXP) txprotect/txprotect.c $(PTTP) txrefuse/txrefuse.c)
 test: run-fdvtail
 .PHONY: run-fdvtail
 run-fdvtail: $(FT_T)
 	$(if $(FT_T),timeout 120 ./build/test_fdvtail,@echo "fdvtail: skipped, no $(F7D)")
-build/test_fdvtail: test/test_fdvtail.c $(FT_C) opctl/opctl.h $(RM_SRC) $(CATG_SRC) $(CATDRV_SRC) $(FT817_SRC) $(F7D)/pmr171/pmr171_oproto_glue.c $(F7D)/audio/freedv_uhsdr.c $(F7D)/audio/freedv_uhsdr.h $(F7D)/audio/tx_processor.c | build
+build/test_fdvtail: test/test_fdvtail.c $(FT_C) opctl/opctl.h $(RM_SRC) $(CATG_SRC) $(CATDRV_SRC) $(FT817_SRC) $(F7D)/pmr171/pmr171_oproto_glue.c $(F7D)/audio/freedv_uhsdr.c $(F7D)/audio/freedv_uhsdr.h $(F7D)/audio/tx_processor.c $(F7D)/pmr171/pmr171_bt_glue.c $(F7D)/pmr171/pmr171_usbkbd_glue.c $(F7D)/ui/ui_driver.c btmod/btmod.h tools/txmove_cut.awk | build
 	@mkdir -p $(FT_D)
+	awk -v f="$(abspath $(RM_SRC))" -f tools/txmove_cut.awk $(RM_SRC) > $(FT_D)/move.c
+	awk '/^void RadioManagement_Pmr171TxRecheck\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > $(FT_D)/check.c
+	{ tr -d '\r' < $(F7D)/ui/ui_driver.c | awk '/^static volatile bool ui_cat_power_off;|^void UiDriver_PowerOffRequest\(void\) \{/{print} /const bool off_key = Pmr171Power_Poll\(\);/{p=1; print "static void power_pass(void) {"} p&&/^#endif/{print "}"; exit} p{print}'; } > $(FT_D)/power.c
+	awk '/^static uint8_t started, keyed,/{print} /^static void ptt\(void \*u, int on\)/{p=1} p{print} p&&/^}/{p=0} /^static int in_tx\(void/{print}' $(F7D)/pmr171/pmr171_bt_glue.c > $(FT_D)/bt.c
+	awk '/^static void stop_any\(void\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/pmr171/pmr171_usbkbd_glue.c > $(FT_D)/kbd.c
 	awk '/^enum \{ FDV_TAIL_OFF/||/^#define FDV_TAIL_REST/||/^extern volatile uint8_t fdv_tail/' $(F7D)/audio/freedv_uhsdr.h > $(FT_D)/enum.c
 	awk '/^void FreeDv_HandleFreeDv\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/freedv_uhsdr.c | sed 's/^void FreeDv_HandleFreeDv()/static void FreeDv_HandleFreeDv(void)/' > $(FT_D)/handle.c
 	awk '/^(static bool  *fdv_buffer_filled|volatile uint8_t  *fdv_tail|static uint8_t  *fdv_rest)/{print} /^static bool TxProcessor_FreeDV /{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/tx_processor.c > $(FT_D)/tx.c
@@ -1990,8 +1995,8 @@ build/test_fdvtail: test/test_fdvtail.c $(FT_C) opctl/opctl.h $(RM_SRC) $(CATG_S
 	{ echo "static void rts_poll(void) {"; awk '/handle emulated serial PTT Pin/{p=1} p&&/^#endif/{exit} p{print}' $(CATDRV_SRC); echo "}"; } >> $(FT_D)/drv.c
 	{ echo "static void ft817_cmd(uint8_t cmd, uint8_t *resp) { int bc = 0; switch (cmd) {"; awk '/^        case FT817_(PTT_ON|PTT_OFF|READ_TX_STATE|PTT_STATE):/{p=1} /^        case FT817_(PWR_ON|A7|READ_RX_STATE|NOOP):/{p=0} p{print}' $(CATDRV_SRC); echo "} (void)bc; }"; } >> $(FT_D)/drv.c
 	awk '/^void Ft817Cat_DropPtt\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(FT817_SRC) > $(FT_D)/cat.c
-	awk '/^(static )?(void|uhsdr_bool) (glue_set_ptt|glue_ptt_cmd|cat_link_gone|CatDriver_CatPttActive|CatDriver_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0} /^void Pmr171Cat_Ft817Released\(void\) \{/{print}' $(CATG_SRC) >> $(FT_D)/cat.c
-	awk '/^static void (radio|run|vox_stop|ctl_msg)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(F7D)/pmr171/pmr171_oproto_glue.c > $(FT_D)/app.c
+	awk '/^(static )?(void|uhsdr_bool) (glue_set_ptt|glue_ptt_cmd|glue_power_off|cat_link_gone|CatDriver_CatPttActive|CatDriver_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0} /^void Pmr171Cat_Ft817Released\(void\) \{/{print}' $(CATG_SRC) >> $(FT_D)/cat.c
+	awk '/^static (void|bool) (radio|run|key_in|vox_stop|ctl_msg)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(F7D)/pmr171/pmr171_oproto_glue.c > $(FT_D)/app.c
 	$(FT_CC) test/test_fdvtail.c $(FT_C) -o $@ -lm
 
 # voicelim: voice peaks held to tx_voice_ceiling without splatter (voice-limiter); test_digsend's stubs and cuts, with

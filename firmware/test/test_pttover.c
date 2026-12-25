@@ -1412,7 +1412,7 @@ static const char *const endn[W_N] = { "a program's TX off", "a program's TX off
     "a trip", "the TX timer", "the TX lock turned on", "a refusal whose switch must wait", "pulled out", "ESC", "TAB" };
 static void w_cmd(void) { RadioManagement_Request_TxOffCmd(); }
 static void w_rekey(void) { RadioManagement_Request_TxOffCmd(); cat_on(); }
-static void w_late(void) { ts.ptt_req = false; CwGen_AbortSending(); ts.tx_stop_req = true; }   /* RadioManagement_Pmr171TxRecheck's last branch */
+static void w_late(void) { ts.ptt_req = false; CwGen_AbortSending(); RadioManagement_Request_TxOff(); }   /* RadioManagement_Pmr171TxRecheck's last branch */
 int guard_timer(int keyed, int asked);
 void guard_timer_start(void);
 static void ends(int mode, int w)

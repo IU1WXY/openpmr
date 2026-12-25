@@ -1215,7 +1215,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             }
             else
             {
-                ts.tx_stop_req = true;
+                RadioManagement_Request_TxOff(); // a stop, never a release: no last words (freedv-tail)
             }
             if ((off_band || chan_off || spur) && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
             {
@@ -1558,7 +1558,7 @@ void RadioManagement_Pmr171TxRecheck(void)
     }
     else
     {
-        ts.tx_stop_req = true;
+        RadioManagement_Request_TxOff(); // a stop, never a release: no last words (freedv-tail)
     }
 }
 #endif
@@ -2812,10 +2812,25 @@ bool RadioManagement_TailOn(void)
     return tail_on && ts.txrx_mode == TRX_MODE_TX;
 }
 
+// the PTT is let go and TX is still up: the last words go out, or the handler hasn't taken the release yet
+bool RadioManagement_LettingGo(void)
+{
+    return RadioManagement_TailOn() || (ts.txrx_mode == TRX_MODE_TX && ts.tx_stop_req && tx_offs == 0u);
+}
+
+// a stop that asks for no TX off when nothing sends (ESC, the app's Stop, the take-back key): no last words after it
+void RadioManagement_TailStop(void)
+{
+    if (RadioManagement_LettingGo())
+    {
+        RadioManagement_Request_TxOff();
+    }
+}
+
 // link by (1 + enum cat_iface) went: the last words of an over it had keyed don't go on without it
 void RadioManagement_TailLinkGone(uint8_t by)
 {
-    if (RadioManagement_TailOn() && released_by == by)
+    if (RadioManagement_LettingGo() && released_by == by)
     {
         tx_offs = 1u;            // first: with the stop alone it would read as a second release
         ts.tx_stop_req = true;

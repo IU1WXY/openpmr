@@ -43,6 +43,7 @@ static bool is_splitmode(void) { return false; }
 static bool is_demod_psk(void) { return false; }
 static bool is_demod_rtty(void) { return false; }
 static bool CatDriver_PTTKeyPressed(void) { return rts; }
+static const struct { bool dtr; } cdcvcp_ctrllines = { true };   /* the port stays open: a closed one is test_fdvtail's */
 static bool mic;
 bool Board_PttDahLinePressed(void) { return mic; }
 bool RadioManagement_IsTxDisabled(void) { return tx_lock; }

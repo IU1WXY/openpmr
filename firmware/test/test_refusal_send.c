@@ -57,6 +57,7 @@ static void put(const char *s) { while (*s) dbuf[dhead++] = (uint8_t)*s++; }
 
 static int asks, keyups;
 static void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; asks++; }
+static void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; }
 
 static int kept_drops;   /* what a key's over hasn't sent (test_cwkeep) */
 static void CwGen_DropKept(void) { kept_drops++; }

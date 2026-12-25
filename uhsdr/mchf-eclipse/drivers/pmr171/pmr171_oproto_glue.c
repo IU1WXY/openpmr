@@ -696,6 +696,7 @@ static bool key_in(uint8_t key, uint32_t press_ms, bool hold, uint32_t now)
             notice = true;
             notice_ms = now;
             notice_port = P;
+            RadioManagement_TailStop();     /* freedv-tail: let go a moment before: its last words end too */
         }
         any = any || used;
     }
@@ -1280,8 +1281,8 @@ static void vox_stop(const struct oproto_msg *m)
     if ((t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_TEXT_SEND || t == OP_SSTV_SEND)
         && !oproto_needs_control(m)) {
         Pmr171Vox_TxOffCmd();
-        if (t != OP_PTT && RadioManagement_TailOn())   /* freedv-tail: the app's Stop sends these too: off now */
-            RadioManagement_Request_TxOff();
+        if (t != OP_PTT)
+            RadioManagement_TailStop();   /* freedv-tail: the app's Stop sends these too, after its PTT off: off now */
     }
     if (t == OP_PTT && !m->u.ptt.on)
         Pmr171PttStop_ProgramOff();   /* tune-cat-stop: with no key-up of the app's own, opctl asks for no TX off */

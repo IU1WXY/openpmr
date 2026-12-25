@@ -80,6 +80,7 @@ void RadioManagement_Released(uint8_t by)
     CHECK(by == 1 && pmr171_vox_en && pmr171_vox_threshold && vox_locked(&vox) == VOX_OPEN, "a stop is called a release");
 }
 bool RadioManagement_TailOn(void) { return false; }
+void RadioManagement_TailStop(void) {}   /* test_fdvtail */
 const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return true; }
 

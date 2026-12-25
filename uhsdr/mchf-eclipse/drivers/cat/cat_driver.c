@@ -1001,7 +1001,10 @@ void CatDriver_HandleProtocol()
             if (CatDriver_CatPttActive() == true)
             {
                 CatDriver_CatEnableTX(false);
-                CAT_PTT_RELEASED(); // RTS let go; with the cable pulled cat_link_gone ends TX at once
+                if (cdcvcp_ctrllines.dtr) // a closed port takes RTS with it: no release
+                {
+                    CAT_PTT_RELEASED(); // RTS let go; with the cable pulled cat_link_gone ends TX at once
+                }
             }
             else
             {

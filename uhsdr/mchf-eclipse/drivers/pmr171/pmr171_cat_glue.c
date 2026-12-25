@@ -859,10 +859,11 @@ static int glue_vfo_ab_busy(uint8_t d0)
 }
 
 /* cat-fill-2: 0x0C d0 0, after the echo: the next main-loop pass saves the store and powers off as the
- * power key's 3 s hold does (UiDriver_PowerDownCleanup(true), Board_HandlePowerDown); RX only, as the key */
+ * power key's 3 s hold does (UiDriver_PowerDownCleanup(true), Board_HandlePowerDown); RX only, as the key;
+ * freedv-tail: asked after the PTT was let go, it waits for RX */
 static void glue_power_off(void)
 {
-    if (ts.txrx_mode == TRX_MODE_RX)
+    if (ts.txrx_mode == TRX_MODE_RX || RadioManagement_LettingGo())
         UiDriver_PowerOffRequest();
 }
 
