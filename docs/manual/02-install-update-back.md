@@ -64,11 +64,15 @@ Neither way touches the bootloader. Keep the stock file and a good stick where y
 
 <!-- source: docs/install.md, docs/tester-guide.md, README.md -->
 
-### The first start of test.14, and going back
+### The first start from test.13 or older, and going back
 
-The first start of test.14 moves your settings, key slots and channels into flash sectors 12-13 and keeps them. Don't switch the radio off during it. If the power is cut, the old copies are still whole and the next start tries again. Make a backup in the app first: Settings › Back up and Channels › Back up.
+The first start of test.14 or later moves your settings, key slots and channels into flash sectors 12-13 and keeps them. Don't switch the radio off during it. If the power is cut, the old copies are still whole and the next start tries again. Make a backup in the app first: Settings › Back up and Channels › Back up.
 
-Going back to test.13 or older changes your settings with no message on the radio. The older build starts from your settings and key slots as they were at that first start, so a TX lock set since is gone and a key cleared since is back. It can't save channels, and once test.14 has copied its store over, the older build finds no channel list. When you update again, test.14 carries on from its own copy and drops what you changed on the older build. The app and `pmr171 fw update` ask before they write an older build; an update from a stick can't. Check the TX lock and your settings after each step. <!-- TX -->
+Going back to test.13 or older changes your settings with no message on the radio. The older build starts from your settings and key slots as they were at that first start, so a TX lock set since is gone and a key cleared since is back. It can't save channels, and once the newer build has copied its store over, the older build finds no channel list. When you update again, the newer build carries on from its own copy and drops what you changed on the older build. The app and `pmr171 fw update` ask before they write an older build; an update from a stick can't. Check the TX lock and your settings after each step. <!-- TX -->
+
+Going back from test.15 to test.14 keeps your settings, key slots and channels: both read the same store. That comes from the code, not from trying it.
+
+Install test.15 before the version that comes after it: test.14 and older can't take that one over the cable ([install notes](../install.md)).
 
 ## If a stick update fails
 
