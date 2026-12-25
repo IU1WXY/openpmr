@@ -96,13 +96,13 @@ static void caps_down(void)
             over += o != 0u;
             ts.txrx_mode = TRX_MODE_RX;
             tick(30, 0);
-            back += ts.power_level != lvl || key_up() != f0;
+            back += ts.power_level != lvl || ts.tx_power_factor != f0 || key_up() != f0;   /* the drive too, at the unkey */
             /* the hold on the lowest step from the start of a key-up */
             tick(30, 1); key(); tick(30, 1);
             over += ts.tx_power_factor > at_step(1);
             ts.txrx_mode = TRX_MODE_RX;
             tick(30, 0);
-            back += ts.power_level != lvl || key_up() != f0;
+            back += ts.power_level != lvl || ts.tx_power_factor != f0 || key_up() != f0;   /* the drive too, at the unkey */
             /* Watt protection, its one setter (pmr171_uiapps_glue.c): never under the watts in use, keyed or not */
             prot += (txpr_watt_refused(5, pmr171_pwr_w, note, sizeof note) != NULL) != (dws[w] > 50u);
         }
