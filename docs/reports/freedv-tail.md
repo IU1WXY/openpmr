@@ -1,6 +1,6 @@
 # freedv-tail: the last words of a FreeDV over (25 Dec 2026)
 
-Branch `freedv-tail` from `voice-limiter` (604bcb26a). Code at 3cb64b07e. No radio, no firmware build.
+Branch `freedv-tail` from `voice-limiter` (604bcb26a). Code at fe12859fd. No radio, no firmware build.
 
 ## What the radio did (read at 604bcb26a)
 - Mic PTT: up for 30 ms in the 10 ms PTT handler (`RadioManagement_HandlePttOnOff`), then `RadioManagement_SwitchTxRx(TRX_MODE_RX)`. CAT, RTS, the app and VOX ask with `RadioManagement_Request_TxOff`, taken at the next main-loop pass, with no wait.
@@ -23,11 +23,11 @@ Branch `freedv-tail` from `voice-limiter` (604bcb26a). Code at 3cb64b07e. No rad
 - The coder's own time in 700D is not known. It adds to the delay, so where the part frame is nearly empty the cap could cut the end of the last frame. Timing it on the radio settles it.
 - The Bluetooth mic's release has no test row of its own.
 
-## Tests (at 3cb64b07e)
-- `test_fdvtail`, new, on the fork's own text: fdvtail: 1600, the longest tail 126 ms; fdvtail: 700D, the longest tail 480 ms; fdvtail: 3563 checks, 0 failed.
-- Rules undone once each, in copies (built, ran, exit 1): NOT CAUGHT: sent, and TX stays to the cap, exit 0; mutants: 24 of 25 caught
-- Also: `test_fdvtail` 3563 checks; `test_vox` ok; `test_vox_glue` ok; `test_vox_glue_rx` ok; `test_fdvframe` 226 checks; `test_pttrefuse` 2493 checks; `test_tuneoff` 1225 checks; `test_pttover` 1936 checks; `test_pttkey` 941 checks; `test_catptt_glue` ok; `test_usbrx_glue` 1192 checks; `test_usbq` 419 checks; `test_linkburst_glue` 1005 checks; `test_linktxoff_glue` 0 failed; `test_setstate_glue` ok; `test_opports` ok; `test_btmod` 0 failed; `test_btcat` 14431 checks; `test_cwkeep` 162208 checks; `test_cwstop` 78 checks; `test_stopkeys` 0 failed; `test_spur` ok; `test_pttwait` 0 failed; `test_aprs_glue` 295 checks; `test_send_glue` 4003 checks; `test_send_glue_fdv` 4020 checks; `test_fdv700` 419 checks; `test_digsend` 1324 checks; `test_voicelim` 862 checks; `test_txpeak` 540 checks; `test_fmdev` 540 checks.
-- Failed: none. ARM syntax check: armsyn: 63 files, 0 with errors, 3cb64b07e.
+## Tests (at 3cb64b07e; `test_fdvtail` at fe12859fd, which changes only that test)
+- `test_fdvtail`, new, on the fork's own text: fdvtail: 1600, the longest tail 126 ms; fdvtail: 700D, the longest tail 480 ms; fdvtail: 3953 checks, 0 failed.
+- Each of 25 rules undone once in a copy (built, ran, exit 1): 24 caught at 3cb64b07e. The other, TX kept up to the cap though all is sent, passed; a new check, that TX ends within 18 ms of the frame's end, catches it at fe12859fd. The 24 were not run again.
+- Also: `test_vox` ok; `test_vox_glue` ok; `test_vox_glue_rx` ok; `test_fdvframe` 226 checks; `test_pttrefuse` 2493 checks; `test_tuneoff` 1225 checks; `test_pttover` 1936 checks; `test_pttkey` 941 checks; `test_catptt_glue` ok; `test_usbrx_glue` 1192 checks; `test_usbq` 419 checks; `test_linkburst_glue` 1005 checks; `test_linktxoff_glue` 0 failed; `test_setstate_glue` ok; `test_opports` ok; `test_btmod` 0 failed; `test_btcat` 14431 checks; `test_cwkeep` 162208 checks; `test_cwstop` 78 checks; `test_stopkeys` 0 failed; `test_spur` ok; `test_pttwait` 0 failed; `test_aprs_glue` 295 checks; `test_send_glue` 4003 checks; `test_send_glue_fdv` 4020 checks; `test_fdv700` 419 checks; `test_digsend` 1324 checks; `test_voicelim` 862 checks; `test_txpeak` 540 checks; `test_fmdev` 540 checks.
+- Failed: none. ARM syntax check: armsyn: 63 files, 0 with errors, fe12859fd.
 
 ## Next
-Not done. Put right what is listed under Tests as failed, missing or not caught (`firmware/test/test_fdvtail.c`, `make build/test_fdvtail`), undo each rule once again, then the changelog line, the build line and a TX review.
+The coordinator's build, queued: `fw freedv-tail test_fdvtail test_fdvframe test_vox test_vox_glue test_voicelim test_tuneoff`. Then a TX review of 604bcb26a..fe12859fd.
