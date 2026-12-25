@@ -22,7 +22,7 @@ Before your first key-up, set a low power and use a band your antenna is matched
 ## The main changes
 
 - **Power in watts.** The radio and the app show and set watts on the bands that have a power table. "5W" is what you set, "15W MAX" the most the band gives, and "about 5W" means the figure is a guess between measured bands. Other bands stay in steps. A new radio starts at 5 W. <!-- TX -->
-- **The radio's own FT8, FT4, JS8, SSTV, Olivia, WSPR and Feld Hell sends work whatever "TX audio from" is set to.** Before, they needed USB audio. Your setting doesn't change. <!-- TX -->
+- **The radio's own FT8, FT4, JS8, SSTV and Olivia sends work whatever "TX audio from" is set to,** and so do its new WSPR and Feld Hell sends. Up to test.15 they needed USB audio. <!-- TX -->
 - **Plain DIGI sends the computer's sound.** DIG-U and DIG-L, which WSJT-X picks as `Data/Pkt`, used to key the radio and send nothing. The microphone is never sent there. With VOX on, any sound the computer plays to the radio can key it. <!-- TX -->
 - **WSPR beacons** sent by the radio itself, at 0.2 to 5 W, for 1 to 24 hours, from the WSPR page's MENU or the app. It needs your call sign, grid and a set clock. PTT, any key or the dial ends it. <!-- TX -->
 - **Feld Hell.** Pick it from the modes list, then send text from the app, a program or a stored A-CALL. <!-- TX -->
@@ -108,7 +108,7 @@ By USB stick, from the stock firmware (V3.6.0 or later) or an OpenPMR build (fro
 
 From the stock firmware, turn the radio off and on once more before you use it. [The install notes](../install.md) have what to do if it fails.
 
-By cable, from OpenPMR test.15: press "Update the radio" in the app, or run `pmr171 fw update FW-NEW.bin`. Update the app along with the radio.
+By cable, from OpenPMR test.15 on: press "Update the radio" in the app, or run `pmr171 fw update FW-NEW.bin`. Update the app along with the radio.
 
 ## Going back
 
