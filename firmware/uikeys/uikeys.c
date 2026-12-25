@@ -84,11 +84,11 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
         NUM("Notch", " Hz", 200, 5000, 5, 800, MENU, UK_MENU_NOTCH_F),          /* the menu's bounds and step */
         NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
         OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
-    [UK_P_PA] = { "Power", UK_PA, UK_ROWS(11) {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
+    [UK_P_PA] = { "Power", UK_PA, UK_ROWS(10) {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
         NUM("Power step", "", 1, 30, 1, 5, PWR, UK_PWR_STEP),
         /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 673, 490, 313); watt-protect: one watt row */
         NUM("Watt protection", " W", 1, 50, 1, 20, SET, UK_SET_WATT), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
-        OPT("Tune power", o_tunepwr, 30, SET, UK_SET_TUNE_PWR), OPT("Low power", o_onoff, 0, SET, UK_SET_LOW_POWER),   /* tuner-floor: 996 */
+        OPT("Tune power", o_tunepwr, 30, SET, UK_SET_TUNE_PWR),
         /* menus-fix (the owner, 21 Dec 2026): the protections and the tuner, the Settings rows themselves (one config id each,
          * settings.c 426, 437, 878, 566-568, their stored ranges, shown in their own words by the glue). def is only what shows
          * before the panel first reads the rows: the Settings value replaces it at each open. */
@@ -158,9 +158,9 @@ int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u)
 
 unsigned uk_set_key(unsigned ctl)
 {
-    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79, 673, 490, 313, 426, 437, 878, 566, 567, 568, 996 };   /* Line out level, FM tone burst, USB to the PC, Line in gain;
+    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79, 673, 490, 313, 426, 437, 878, 566, 567, 568 };   /* Line out level, FM tone burst, USB to the PC, Line in gain;
                                                                     * keys-ind: Watt protection (watt-protect), TX range, Tune power;
-                                                                    * menus-fix: SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR; tuner-floor: Low power */
+                                                                    * menus-fix: SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR */
     return ctl < UK_SETS ? key[ctl] : 0u;
 }
 

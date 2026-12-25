@@ -465,7 +465,6 @@ static int32_t row_get(void *ctx, unsigned row)
             return row == ST_R_PT_STEP ? (int32_t)pt_edit.step : (int32_t)pt_edit.dw;
         return row == ST_R_PT_STEP ? (int32_t)(v >> PWRTAB_STEP_SHIFT) : (int32_t)(v & PWRTAB_DW_MASK);
     }
-    case ST_R_LOW_POWER: return pmr171_low_power;
     case ST_R_SPUR_TX:   return pmr171_spur_tx;
     case ST_R_TUNE_PWR:  return ts.tune_power_level;
     case ST_R_MIC_SRC:   return ts.tx_audio_source;
@@ -948,10 +947,6 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off; the TX protection reads it */
     case ST_R_PWR_W:                                       /* pwr-watts: 0 steps, else 1-50 W; the factor again */
         if ((refused = Pmr171EepromCal_SetPwrW((uint16_t)v, hold_note, sizeof hold_note)) != NULL) return 1;   /* watts-power: the one setter */
-        break;
-    case ST_R_LOW_POWER:                                   /* tuner-floor: the kept step, or raised to the floor again */
-        pmr171_low_power = v != 0;
-        RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
         break;
     case ST_R_SPUR_TX:   pmr171_spur_tx = v != 0; break;    /* spur-guard: every key-up reads it */
     case ST_R_WATT:                                        /* watt-protect: the TX protection reads it, 1-50 W, every band */

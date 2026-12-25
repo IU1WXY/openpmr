@@ -1474,7 +1474,7 @@ static void ui_scene(const char* s)
          * step 10 (the step STATE reads, the main view's "PA L 10"), then the app's step 12 shows in the open panel */
         extern int sim_power_steps;
         sim_power_steps = 1;
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 1);   /* tuner-floor: any step may be set, whatever band the dial is on */
+        pmr171_low_power = 1u;   /* tuner-floor: any step may be set, whatever band the dial is on */
         if (!RadioManagement_SetPowerStep(7u) || RadioManagement_PowerStepSet() != 7u)
         { fprintf(stderr, "papanel: the link's setter left step %u\n", (unsigned)RadioManagement_PowerStepSet()); host_exit(2); }
         steps(50);
@@ -1645,32 +1645,32 @@ static void ui_scene(const char* s)
         sim_power_steps = 1;
         /* fix-364: the board and power range the floor was measured on; the sim reads no expanders */
         pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a };
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 0);
+        pmr171_low_power = 0u;
         (void)Pmr171Tuner_Tick(200000u);   /* the glue finds its layout, as at the radio's start */
         const unsigned fl = Pmr171Tuner_PowerFloor();
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 1);
+        pmr171_low_power = 1u;
         if (fl <= 3u || Pmr171Tuner_PowerFloor() != 0u || !RadioManagement_SetPowerStep(3u) || RadioManagement_PowerStepShown() != 3u)
         { fprintf(stderr, "palow: floor %u, step %u shown with Low power on\n", fl, (unsigned)RadioManagement_PowerStepShown()); host_exit(2); }
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 0);
-        if (RadioManagement_PowerStepShown() != fl || RadioManagement_PowerStepSet() != 3u || Pmr171Tuner_LowPowerNote() != NULL)
+        pmr171_low_power = 0u;
+        if (RadioManagement_PowerStepShown() != fl || RadioManagement_PowerStepSet() != 3u)
         { fprintf(stderr, "palow: row off: step %u shown, %u kept, floor %u\n", (unsigned)RadioManagement_PowerStepShown(),
                   (unsigned)RadioManagement_PowerStepSet(), fl); host_exit(2); }
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 1);
+        pmr171_low_power = 1u;
         Pmr171UiKeys_Event(false, KEY_PA);
         steps(50);
-        const char* n = Pmr171Tuner_LowPowerNote();
+        const char* n = Pmr171Tuner_PowerNote();
         const char* m = Pmr171UiKeys_Message();
         if (n == NULL || m == NULL || strcmp(m, n) != 0)
         { fprintf(stderr, "palow: the note '%s', the panel says '%s'\n", n ? n : "none", m ? m : "nothing"); host_exit(2); }
     }
     else if (!strncmp(s, "pafloor", 7))
-    {   /* fix-364c: the Power panel at the tuner's lowest, Low power off, turned down once: nothing moves, the key line says why.
+    {   /* watts-screen: the Power panel at the tuner's lowest step, turned down once: one step less, the key line says what it is too low for.
          * pafloortx: then a refused auto tune's note, as the main loop hands it on (this image's relays are off, so no tune starts here).
          * pafloorend: the 5 s over with Key labels hidden: the line is black again (fix-364d) */
         extern int sim_power_steps;
         sim_power_steps = 1;
         pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a };
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 0);
+        pmr171_low_power = 0u;
         (void)Pmr171Tuner_Tick(200000u);
         const unsigned fl = Pmr171Tuner_PowerFloor();
         (void)RadioManagement_SetPowerStep((uint8_t)fl);
@@ -1682,7 +1682,7 @@ static void ui_scene(const char* s)
         Pmr171UiKeys_TakeTurn(-1);
         steps(50);
         const char* m = Pmr171UiKeys_Message();
-        if (fl < 2u || RadioManagement_PowerStepShown() != fl || RadioManagement_PowerStepSet() != 1u || m == NULL || strcmp(m, "Tuner's lowest; see Low power") != 0)
+        if (fl < 2u || RadioManagement_PowerStepShown() != fl - 1u || RadioManagement_PowerStepSet() != fl - 1u || Pmr171Tuner_PowerNote() == NULL || m == NULL || strcmp(m, Pmr171Tuner_PowerNote()) != 0)
         { fprintf(stderr, "pafloor: floor %u, step %u kept, the panel says '%s'\n", fl, (unsigned)RadioManagement_PowerStepSet(), m ? m : "nothing"); host_exit(2); }
         if (!strcmp(s, "pafloorend"))
         {
@@ -2030,7 +2030,7 @@ extern int sim_power_steps;
 static void pwrstep_set(void)
 {
     sim_power_steps = 1;
-    Pmr171UiApps_RowSet(ST_R_LOW_POWER, 1);   /* tuner-floor: step 7 is under some bands' lowest */
+    pmr171_low_power = 1u;   /* tuner-floor: step 7 is under some bands' lowest */
     const BandInfo* b = RadioManagement_GetBand(df.tune_new);
     (void)RadioManagement_SetPowerLevel(b, (power_level_t)(PMR171_POWER_STEPS - 7u));
     char pw[24];

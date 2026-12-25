@@ -737,7 +737,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 45, &pmr171_dial_keep[45], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 46, &pmr171_dial_keep[46], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 47, &pmr171_dial_keep[47], 0, 0, 0xffff},
-    { ConfigEntry_UInt8, EEPROM_PMR171_LOW_POWER, &pmr171_low_power, 0, 0, 1},   /* tuner-floor: off, the tuner's lowest step holds */
+    { ConfigEntry_UInt8, EEPROM_PMR171_LOW_POWER, &pmr171_low_power, 1, 0, 1},   /* watts-screen: no row since the owner's yes of 24 Dec 2026. 0, stored by an older build: its power keeps the tuner's lowest step until it is next set; no row, or any power set here: 1, which an older build reads as on */
     { ConfigEntry_UInt8, EEPROM_PMR171_PWR_PCT, &pmr171_pwr_pct, 0, 0, 1},   /* watts-power: off, CAT's percent is the stock's step */
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNE_HOLD, &pmr171_tune_hold, 0, 0, 1},   /* tune-outside: a held TUNE works the radio's own tuner */
     { ConfigEntry_UInt8, EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1},   /* spur-guard: off, no TX on 10 m or 6 m */

@@ -88,6 +88,18 @@ float Pmr171Meters_RxVolts(void)
     return rxvolts_get(&rx_volts);
 }
 
+/* watts-screen: txprotect times an SWR over the limit only from its swr_time_fwd_mw up, in the stock's own watts */
+uint16_t Pmr171Meters_TripFloorDw(uint32_t hz)
+{
+    const txpr_board_t *tpb = txpr_board(pmr171_rfpath_model, TXPR_ANY_VARIANT);
+    if (!tpb || hz >= tpb->vu_from_hz)
+        return 0u;
+    uint16_t trim, other;
+    Pmr171EepromCal_FwdTrimsTx(hz, &trim, &other);
+    const float w = meters_x1_shown_w(Pmr171Meters_State()->b, swrm.sensor_null, trim, (float)tpb->swr_time_fwd_mw / 1000.0f);
+    return w > 0.0f && w < 100.0f ? (uint16_t)(w * 10.0f + 0.999f) : 0u;
+}
+
 int Pmr171Meters_Tick(uint32_t ms)
 {
     meters_t *m = Pmr171Meters_State();

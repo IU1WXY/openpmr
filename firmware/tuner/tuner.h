@@ -295,6 +295,12 @@ uint8_t      tun_tune_needs_w(const tun_layout_t *lay, uint8_t watt_w, uint32_t 
 uint8_t      tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);
 /* What a step under the floor costs, for the screen; NULL at the floor or over it, or with no floor. */
 const char  *tun_floor_note(uint8_t floor, uint8_t step);
+/* watts-screen: the power a match is read at on hz's band (tune_dw), or on one not measured the highest of those that
+ * are; 0: no tuner here */
+uint16_t     tun_read_dw(const tun_layout_t *lay, uint32_t hz);
+/* One line when the power set, dw at its peak and dw / part as the meters see it (AM's carrier: 4), is under what the
+ * SWR trip (trip_dw) or an auto tune (read_dw) needs; 0 in any: not known, nothing said of it. NULL: nothing to say. */
+const char  *tun_power_note(uint16_t dw, uint8_t part, uint16_t trip_dw, uint16_t read_dw, char *buf, unsigned n);
 tun_result_t tun_start(tun_t *t, uint32_t hz);      /* TUN_RES_NONE: started */
 tun_result_t tun_start_check(tun_t *t, uint32_t hz);   /* fix-133-3: tun_start's refusals, nothing started or moved
                                                           (only tun_t.refused set): TUN_RES_NONE, it would start */

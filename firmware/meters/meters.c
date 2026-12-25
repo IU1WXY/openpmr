@@ -183,6 +183,21 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
     }
 }
 
+float meters_x1_shown_w(const meters_board_t *b, uint8_t sensor_null, uint16_t fwd_trim, float x1_w)
+{
+    meters_power_t p = { 0 };
+    uint16_t lo = 0, hi = 4095;     /* forward never falls as its count rises */
+    if (b == NULL || !(b->fwd_curve_a > 0.0f))
+        return 0.0f;
+    while (lo < hi) {
+        const uint16_t mid = (uint16_t)((lo + hi) / 2u);
+        meters_power(b, mid, 0.0f, sensor_null, 100, fwd_trim, &p);
+        if (p.fwd_x1_w >= x1_w) hi = mid; else lo = (uint16_t)(mid + 1u);
+    }
+    meters_power(b, lo, 0.0f, sensor_null, 100, fwd_trim, &p);
+    return p.fwd_x1_w >= x1_w ? p.shown_w : 0.0f;
+}
+
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
 {
     if (!(low_power_config & 0x80u))

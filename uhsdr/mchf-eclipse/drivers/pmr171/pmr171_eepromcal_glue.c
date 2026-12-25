@@ -274,6 +274,33 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     return 1;
 }
 
+/* watts-screen: what the power set gives at hz in the mode now, 0.1 W, by the sum a key-up's drive comes from: the
+ * figure, or *most 1 and the band's most where it can't give it, or the step's. 0: not known (no table, V/UHF, refused) */
+uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most)
+{
+    pwrtab_drive_t d;
+    uint16_t set;
+    uint8_t other;
+    const uint8_t step = RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());
+    *most = 0;
+    if (step == 0u || tx_factor(hz, step, 0, NULL, &d, &set) != 1)
+        return 0u;
+    const uint8_t mid = rfp_board_known(&pmr171_board) ? pmr171_board.model : pmr171_rfpath_model;
+    wattset_in_t in = wset_in(mid, Pmr171EepromCal_TxBandIndex(hz, &other), EEPROMCAL_NO_BAND, tx_kind());
+    if (set == 0u)
+    {   /* wattset asks for a figure to say whether the band is on the built-in table */
+        in.set_dw = WATTSET_MAX_DW;
+        in.built = 1u;
+        return wattset_on_table(&in) ? wattset_pos_dw(&in, step) : Pmr171EepromCal_StepDw(hz, step);
+    }
+    if (pmr171_pwr_built && in.limit_dw != 0u && set > in.limit_dw)
+        set = in.limit_dw;                  /* Watt protection turned down since: no more than it is asked for */
+    if (d.st != PWRTAB_MAX || d.top_dw == 0u || d.top_dw >= set)
+        return set;
+    *most = 1;
+    return d.top_dw;
+}
+
 int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
 {
     return tx_factor(hz, step, cap, pf, &pmr171_pwr_last, &pmr171_pwr_last_set);
@@ -315,8 +342,11 @@ int Pmr171EepromCal_PwrWBuilt(uint32_t hz)
 
 _Static_assert(PMR171_PWR_W_STORE_MAX == WATTSET_STORE_MAX, "watts-power: the store's row takes the mark and the figure");
 
+/* Every power set by hand, an app or CAT comes here, no recall and no load: it is keyed as set, here and in an older
+ * build, so the tuner's lowest step, which that build's Low power off held it up to, ends (watts-screen) */
 static void pwr_form(uint16_t dw, int built)
 {
+    pmr171_low_power = 1;
     pmr171_pwr_store = wattset_pack(dw, built);
     pmr171_pwr_w = wattset_unpack(pmr171_pwr_store, &pmr171_pwr_built);
 }

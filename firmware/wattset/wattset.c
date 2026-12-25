@@ -97,6 +97,15 @@ static uint16_t most_dw(const wattset_in_t *in)
     return in->limit_dw != 0u && in->limit_dw < m ? in->limit_dw : m;
 }
 
+uint16_t wattset_pos_dw(const wattset_in_t *in, uint8_t pos)
+{
+    if (pos == 0u || !wattset_on_table(in))
+        return 0u;
+    const float p = (float)pos > WATTSTAB_POS_MAX ? WATTSTAB_POS_MAX : (float)pos;
+    const float w = wattstab_watts(key_of(in, in->slot), in->kind, in->volts, p) * 10.0f + 0.5f;
+    return w < 1.0f ? 1u : (uint16_t)w;
+}
+
 uint16_t wattset_step_dw(const wattset_in_t *in, uint8_t pos)
 {
     if (pos == 0u || (float)pos > WATTSTAB_POS_MAX || !wattset_on_table(in))

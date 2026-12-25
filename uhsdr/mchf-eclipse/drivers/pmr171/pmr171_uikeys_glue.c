@@ -712,8 +712,6 @@ static void panel_load(void)
         else if (r->src == UK_SRC_PWR)   /* pa-panel: the step in use (0, not in steps, shows as 1) */
         {
             st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
-            const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor: a saved step under the tuner's */
-            if (low != NULL) st.msg = low;
         }
         else if (r->src == UK_SRC_RXO)   /* dead-keys: the RIT or XIT offset */
         {
@@ -750,16 +748,10 @@ static bool panel_set(unsigned i)
     else if (r->src == UK_SRC_PWR)
     {   /* pa-panel: the link's STATE_SET setter, then what the radio took */
         const uint8_t ask = (uint8_t)st.val[st.panel][i];
-        const bool under = RadioManagement_PowerStepUse(ask) > ask;   /* fix-364: turned down at the tuner's lowest: */
-        (void)RadioManagement_SetPowerStep(under ? 1u : ask);         /* "the lowest" kept, each band's own */
+        (void)RadioManagement_SetPowerStep(ask);
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
-        const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor */
+        const char *low = Pmr171Tuner_PowerNote();   /* watts-screen: too low for the protections */
         if (low != NULL) st.msg = low;
-        else if (under)
-        {
-            st.msg = "Tuner's lowest; see Low power";
-            Pmr171Tuner_RaisedSaid();   /* fix-364c: said here, so the tuner's own note doesn't take its place */
-        }
     }
     else if (r->src == UK_SRC_RXO)
     {   /* dead-keys: the offset, to 20 Hz; RIT heard at once, XIT at the next key-up (every TX check sees it) */
@@ -780,8 +772,6 @@ static bool panel_set(unsigned i)
             if (Pmr171UiApps_RowSetLink((unsigned)row, st.val[st.panel][i]) != 0 && Pmr171UiApps_LinkWhy(&note))
                 st.msg = note;   /* fix-66-4 (Q10): why the watts were refused, on the key line */
         }
-        const char *low = r->ctl == UK_SET_LOW_POWER ? Pmr171Tuner_LowPowerNote() : NULL;   /* tuner-floor */
-        if (low != NULL) st.msg = low;
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
     }
 #ifdef USE_FREEDV

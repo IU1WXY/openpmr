@@ -206,6 +206,32 @@ uint8_t tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap)
     return cap != 0u && st > cap ? cap : st;
 }
 
+uint16_t tun_read_dw(const tun_layout_t *lay, uint32_t hz)
+{
+    uint16_t most = 0;
+    if (!lay || tun_band(hz) >= TUN_BANDS)
+        return 0u;
+    if (tun_tune_step_known(lay, hz))
+        return lay->tune_dw[tun_band(hz)];
+    for (unsigned b = 0; b < TUN_BANDS; b++)
+        if (lay->tune_step[b] && lay->tune_dw[b] > most) most = lay->tune_dw[b];
+    return most;
+}
+
+const char *tun_power_note(uint16_t dw, uint8_t part, uint16_t trip_dw, uint16_t read_dw, char *buf, unsigned n)
+{
+    const unsigned trip = (unsigned)trip_dw * part, read = (unsigned)read_dw * part;
+    if (dw == 0u)
+        return NULL;
+    if (dw < trip)
+        snprintf(buf, n, "Under %u.%u W: no SWR trip%s", trip / 10u, trip % 10u, dw < read ? " or auto tune" : "");
+    else if (dw < read)
+        snprintf(buf, n, "Under %u.%u W: no auto tune", read / 10u, read % 10u);
+    else
+        return NULL;
+    return buf;
+}
+
 const char *tun_floor_note(uint8_t floor, uint8_t step)
 {
     return step != 0u && step < floor ? "Low power: no SWR, no auto tune" : NULL;
