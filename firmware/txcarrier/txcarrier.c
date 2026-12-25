@@ -24,7 +24,7 @@ static void bk(txc_seq_t *s, uint8_t reg, uint16_t v)
 
 int txc_fm_hi(const txc_in_t *in)
 {
-    return in->mode == TXC_FM && !in->fm_5k && in->dial_hz >= TXC_FM_HI_HZ;
+    return in->mode == TXC_FM && !in->fm_5k && !in->dsp_sound && in->dial_hz >= TXC_FM_HI_HZ;
 }
 
 static uint8_t fmpl_step_held(uint8_t step)   /* steps-30: 26-30 as 25 */

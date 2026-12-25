@@ -28,6 +28,7 @@ enum { APRS_S_NONE = 0, APRS_S_STOP, APRS_S_REFUSED, APRS_S_ENDED, APRS_S_OTHER,
 extern uint8_t pmr171_aprs_int, pmr171_aprs_ssid, pmr171_aprs_path, pmr171_aprs_sym, pmr171_kiss_tnc;
 
 void Pmr171Aprs_Tick(void);                     /* the main loop, each pass */
+int  Pmr171Aprs_Sound(void);                    /* a send has the TX sound, from before its key-up to its end */
 int  Pmr171Aprs_Holding(void);                  /* a send keyed, from its key-up to its unkey */
 void Pmr171Aprs_Stop(void);                     /* the link's PTT off: ends a send, as any */
 /* PACKET with flags bit 0 from a link in control: 0, or an OPE_ error (nothing sent); a key-up

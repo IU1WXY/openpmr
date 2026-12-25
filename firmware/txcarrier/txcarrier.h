@@ -80,6 +80,7 @@ typedef struct {
     uint32_t dial_hz;
     uint8_t  mode;        /* txc_mode_t */
     uint8_t  fm_5k;       /* ts+0x1e6 bit 1, UHSDR's FLAGS2_FM_MODE_DEVIATION_5KHZ */
+    uint8_t  dsp_sound;   /* packet-bench-2: the sound is made or taken in by the DSP (USB, line in, a packet, a voice clip), not the mic */
     uint16_t tone_dhz;    /* the sub-tone in 0.1 Hz, 0 off (ts+0x22c, the stock's table index) */
     uint8_t  cw_offset_mode; /* ts+0x1f4, UHSDR's ts.cw_offset_mode: 6-8 the SHIFT modes */
     uint8_t  cw_lsb;      /* ts+0x1f5, UHSDR's ts.cw_lsb */
@@ -95,7 +96,10 @@ typedef struct {
     int32_t  bw43_fm_hi;  /* FM from 28 MHz: 0x0805f454(2)'s 0x43 word, -1 not known */
 } txc_in_t;
 
-int txc_fm_hi(const txc_in_t *in);                  /* no IF: FM from 28 MHz, 2.5 kHz deviation */
+/* no IF: FM from 28 MHz, 2.5 kHz deviation, the mic's sound. The BK4819 then makes the FM from its own audio input, while
+ * the codec gets our FM as I/Q 12 kHz off (the stock's too), so nothing the DSP makes reaches the air: about 30 Hz of a
+ * packet's 2.5 kHz on the bench (docs/reports/packet-bench-2.md). Such sound takes the IF path, our own modulator's. */
+int txc_fm_hi(const txc_in_t *in);
 /* txc-fm-digi: the stock's 0x36 in FM from 28 MHz (0x0805f2e8; V3.7.7 0x0805f456): 0xFF80 | clamp((level x pct
  * / 100) & 0xFF, 0, 7) | 0x38 when model B (ts+0x5a2) is 0-3 and the region (ts+0x5bd) ITU 1-3, else | 0x10.
  * level: the band's store +0x2a8 + k (eepromcal_fm_pa_levels), pct: +0x2e0. -1 for a level outside 0-7. */
