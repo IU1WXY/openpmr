@@ -804,6 +804,7 @@
     ch.export.disabled = !used;
     ch.chirp.disabled = ch.backup.disabled = !edit || !used;
     ch.import.disabled = ch.restore.disabled = !edit;
+    if (window.pmrWorld) window.pmrWorld.count();   // the world's lists: the free places beside the ticks
   }
   function chShow() {
     const body = ch.table.tBodies[0], diff = new Set(C.changed(chStored, chWork).map(c => c.index));
@@ -962,8 +963,8 @@
     save('channels-backup.json', window.pmrViews ? window.pmrViews.withSettings(C.backup(chStored, chRadio)) : C.backup(chStored, chRadio), 'application/json'); // settings beside the channels, once read
     chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.'));
   });
-  // for the repeater list import (repeaters-ui.js): the table, the radio's limits, the confirm step and the write
-  window.pmrChannels = { work: () => chWork, info: () => chInfo, showPlan, write: chWrite, say: chSay, errors: chErrors };
+  // for the repeater list import and the world's lists (repeaters-ui.js, world-ui.js): the table, the radio's limits, the confirm step and the write
+  window.pmrChannels = { work: () => chWork, info: () => chInfo, pending: () => C.changed(chStored, chWork).length, showPlan, write: chWrite, say: chSay, errors: chErrors };
   ch.import.addEventListener('change', async () => {
     const file = ch.import.files[0];
     ch.import.value = '';
