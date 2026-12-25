@@ -4545,4 +4545,9 @@ def test_a_dry_run_measures_the_probe_for_10_s(xrig):
 def test_ptt_why_no_power():
     """The no-power trip's number, 77, comes with its words, as 76 does."""
     assert "check 77: no power measured" in U.ptt_why(bytes([0, 1, 77]))
-    assert U.ptt_why(bytes([0, 1, 78])).endswith("check 78)")
+    assert U.ptt_why(bytes([0, 1, 79])).endswith("check 79)")
+
+
+def test_ptt_why_image_cut():
+    """An image whose end is missing, 78, says so and what to do."""
+    assert "check 78: the firmware in the radio is not complete: write it again)" in U.ptt_why(bytes([0, 1, 78]))
