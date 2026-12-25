@@ -1601,6 +1601,7 @@ static void ui_scene(const char* s)
             steps(50);
             if (!Pmr171ChanUi_ListUp()) { fprintf(stderr, "bandtip: BAND held: no channels list\n"); host_exit(2); }
             if (Pmr171UiKeys_Covers()) { fprintf(stderr, "bandtip: BAND held: the Band list is still open underneath\n"); host_exit(2); }
+            sim_chan_key(KEY_MENU, false);       /* world-list: My channels */
             sim_chan_turn(-3);
             sim_chan_key(KEY_MENU, false);   /* channel mode on CH001 */
             steps(2000);
@@ -1655,6 +1656,7 @@ static void ui_scene(const char* s)
         sim_chan_long();
         Pmr171UiKeys_Event(true, KEY_BAND);
         steps(20);
+        sim_chan_key(KEY_MENU, false);       /* world-list: My channels */
         sim_chan_turn(-4);                   /* from the first empty line back past CH001 to CH1000 */
         sim_chan_key(KEY_MENU, false);       /* channel mode, */
         sim_chan_key(KEY_MENU, false);       /* its menu, */
@@ -1674,6 +1676,7 @@ static void ui_scene(const char* s)
         steps(50);
         Pmr171UiApps_RowSet(ST_R_TXLOCK, 0);   /* as txoffnote: a tester build starts with it on */
         sim_chan_key(KEY_BAND, true);    /* the list on its first empty line, up three to CH001, MENU: channel mode on it */
+        sim_chan_key(KEY_MENU, false);       /* world-list: My channels */
         sim_chan_turn(-3);
         sim_chan_key(KEY_MENU, false);
         steps(20);
