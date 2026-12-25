@@ -291,7 +291,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     CONFIGFLAGS += -DUSE_LEAKY_LMS
     FTL = $(PMR171_FW)/third_party/ft8_lib
     SRC += drivers/pmr171/pmr171_ft8_glue.c $(PMR171_FW)/sbflip/sbflip.c $(PMR171_FW)/arena/arena.c $(PMR171_FW)/ft8/fx_engine.c $(PMR171_FW)/ft8/fx_dec.c $(PMR171_FW)/ft8/fx_code.c $(PMR171_FW)/ft8/fx_ring.c $(PMR171_FW)/ft8/fx_clock.c
-    SRC += drivers/pmr171/pmr171_wspr_glue.c drivers/pmr171/pmr171_wspr_ui.c $(PMR171_FW)/wspr/wspr_enc.c $(PMR171_FW)/wspr/wspr_rx.c   # WSPR receive, id 523's mode 7
+    SRC += drivers/pmr171/pmr171_wspr_glue.c drivers/pmr171/pmr171_wspr_ui.c $(PMR171_FW)/wspr/wspr_enc.c $(PMR171_FW)/wspr/wspr_rx.c drivers/pmr171/pmr171_wsprtx_glue.c $(PMR171_FW)/wspr/wspr_tx.c   # WSPR receive, id 523's mode 7
     SRC += drivers/pmr171/pmr171_olivia_glue.c $(PMR171_FW)/olivia/ol_core.c $(PMR171_FW)/olivia/ol_rx.c $(PMR171_FW)/olivia/ol_tx.c $(PMR171_FW)/rsmp/rsmp.c   # Olivia and Contestia receive, id 523's mode 8; ol_tx.c unreferenced, dropped by --gc-sections
     SRC += drivers/pmr171/pmr171_romtab.c   # tables main builds in ITCM (flash-room); the rules below drop their plain ones
     COMPILEFLAGS += -DPMR171_ROMTAB

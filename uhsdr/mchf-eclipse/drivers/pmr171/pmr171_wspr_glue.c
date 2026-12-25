@@ -22,6 +22,8 @@ static struct wspr_hit work[WSPR_HITS], shown[WSPR_HITS];
 static int shown_n;
 static uint32_t shown_gen, dec_t0, dec_end, slice_cyc;
 static uint64_t dec_cyc;
+static float heard[WSPR_MAX_CAND + WSPR_HITS];
+static uint8_t heard_n;
 
 bool Pmr171Wspr_Open(struct arena *a, uint32_t rate)
 {
@@ -34,6 +36,7 @@ bool Pmr171Wspr_Open(struct arena *a, uint32_t rate)
     w_acc_n = 0;
     dec_on = false;
     shown_n = 0;
+    heard_n = 0;
     pmr171_wspr_time.magic = PMR171_WSPR_MAGIC;
     pmr171_wspr_time.bytes = (uint32_t)wspr_rx_bytes();
     return true;
@@ -105,6 +108,9 @@ void Pmr171Wspr_Run(bool tx)
     t->slots++;
     memcpy(shown, work, (size_t)r * sizeof shown[0]);
     shown_n = r;
+    heard_n = 0;
+    for (unsigned i = 0; i < W.npk; i++) heard[heard_n++] = W.pk[i];
+    for (int i = 0; i < r; i++) heard[heard_n++] = work[i].hz;   /* a weak one under a strong one, read in a later pass */
     shown_gen++;
     dec_on = false;
 }
@@ -114,6 +120,13 @@ const struct wspr_hit *Pmr171Wspr_Decodes(int *n, uint32_t *gen)
     *gen = shown_gen;
     *n = w_open ? shown_n : 0;
     return *n ? shown : NULL;
+}
+
+unsigned Pmr171Wspr_Heard(const float **hz) { *hz = heard; return w_open ? heard_n : 0u; }
+
+void Pmr171Wspr_Skip(void)
+{
+    if (w_open && W.state == WSPR_RX_REC) W.state = WSPR_RX_IDLE;   /* the next even minute starts a new one */
 }
 
 void Pmr171Wspr_StatusText(char *out, size_t cap)
