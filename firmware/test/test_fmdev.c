@@ -615,7 +615,11 @@ int main(int argc, char **argv)
                   "%s, burst %d: the packet at %.0f Hz, the sub-tone %.0f, the burst %.0f", w ? "wide" : "narrow", b, tone(2200), tone(100), tone(1750));
             CHECK(top() < 5000 * half + 47, "%s, burst %d: a packet and a sub-tone peak at %.0f Hz", w ? "wide" : "narrow", b, top());
         }
-        /* the next voice after a packet is as without one, and nothing waited in the limiter meanwhile */
+        /* the next voice after a packet is as without one, and nothing of the one before waits in the limiter meanwhile */
+        sine(2200, 1);
+        run();
+        packet(PK_SPACE);
+        run();
         CHECK(!tx_lim.used, "%s: the limiter has a packet", w ? "wide" : "narrow");
         aud = 0;
         ads.fm_conf.subaudible_tone_gen_freq = 0;
