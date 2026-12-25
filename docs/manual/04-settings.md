@@ -81,12 +81,15 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | TX range | filters, regional, wide open | filters |
 | Region | not set, IARU 1, 2, 3, Canada, United States | not set |
 | TX timer | off, 40-60 s | 60 s |
+| Power set by | Watts, Steps: what the knob and the screens use ([the words](05-transmitting.md)) | Watts |
+| Power in watts | steps, or 0.5 W and up by 0.5 W; the same power as the PA key's Power panel | 5W |
+| 100 % means 20 W | off, on: a program's power percent as watts, 0.2 W each, or as steps | off |
 | Watt protection | 1-50 W, one limit for every band, always on; VHF and UHF stop at 6 W at most | 20 W |
 | PA temp limit | 40-70 °C | 70 |
 | Power meter scale | 50-5000 % | 100 |
 | 10 m and 6 m TX ([what it's for](05-transmitting.md#tx-range-and-region)) | off, on | off |
 | SWR trip | 2-10, never off | 3 |
-| Tune power | steps 30 down to 1 (26-30 show red), or as TX power | as TX power |
+| Tune power | steps 30 down to 1 (26-30 show red), shown as about the watts each gives on this band ("~3W"), or as TX power | as TX power |
 | Mic gain; line in gain; TX audio from | 2-99; 3-31; mic, line in left, line in right, USB audio, USB I/Q | 15; 12; mic |
 | TX compressor | off, 1-10 | off |
 | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | -20 to 5 dB; -20 to 20 dB | 4, 4; 0 |
