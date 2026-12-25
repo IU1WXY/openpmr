@@ -30,6 +30,7 @@ typedef unsigned long ulong_t;
 enum { FM_HIGH, FM_LOW, FM_CTR };
 enum { DEMOD_FM = 1 };
 #define FM_SQUELCH_DEFAULT 12
+enum { PMR171_DEC_FM_OFF, PMR171_DEC_FM_DEEMPH, PMR171_DEC_FM_FLAT };       /* pmr171_dec_glue.h */
 typedef struct { int a; float32_t b, sin, cos, r, buf[3]; } Goertzel;
 typedef struct { uint16_t numStages; float32_t *pState, *pkCoeffs, *pvCoeffs; } arm_iir_lattice_instance_f32;
 static struct { uint8_t iq_freq_mode, fm_sql_threshold; } ts;
@@ -56,6 +57,7 @@ static void arm_iir_lattice_f32(const arm_iir_lattice_instance_f32 *S, const flo
         out[i] = acc + f * S->pvCoeffs[S->numStages];
     }
 }
+__attribute__((unused)) static void arm_copy_f32(const float32_t *in, float32_t *out, uint32_t n) { memcpy(out, in, n * sizeof *in); }
 static void arm_scale_f32(const float32_t *in, float32_t k, float32_t *out, uint32_t n) { for (uint32_t i = 0; i < n; i++) out[i] = in[i] * k; }
 
 #include GOERTZEL          /* audio_filter.c: the tone detector */
@@ -112,6 +114,7 @@ static void rx_block(float *spk)
     const bool external_mute = false;
     bool signal_active = true;
     float32_t *fm_dec = NULL;
+    bool fm_dec_flat = false;
     fir(fir_i, adb.iq_buf.i_buffer);
     fir(fir_q, adb.iq_buf.q_buffer);
     switch (DEMOD_FM) {
@@ -120,6 +123,7 @@ static void rx_block(float *spk)
 #include FMTAP             /* audio_driver.c: the scale and the tap */
 #include MUTE              /* audio_driver.c: do_mute_output */
     (void)fm_dec;
+    (void)fm_dec_flat;
     for (int i = 0; i < blockSize; i++) spk[i] = do_mute_output ? 0.0f : adb.a_buffer[1][i];
 }
 
@@ -219,6 +223,7 @@ static void step(float *spk)
 }
 static void quiet(int blocks) { float spk[AUDIO_BLOCK_SIZE]; carrier_ms = -1.0f; while (blocks--) { air(NULL, 0.0f, -99.0f, 0.0f); step(spk); } }
 
+static bool sent_flat;          /* packets() sends both tones alike, as a radio's data jack does; else with pre-emphasis */
 /* n packets, each after a second with no carrier; flags: the preamble (15: 100 ms); tone: a CTCSS tone sent with them */
 static struct got packets(uint8_t mode, int n, float cnr, unsigned flags, uint8_t threshold, float want_tone, float tone, uint64_t seed)
 {
@@ -232,10 +237,11 @@ static struct got packets(uint8_t mode, int n, float cnr, unsigned flags, uint8_
     rng = seed;
     phase = tone_ph = 0.0f;
     rx_init(threshold, want_tone);
+    air_blocks += 75u;                                  /* 50 ms: a lock held since the last run is let go */
     dec_set(mode);
     afsk_cfg_bell202(&c, 48000.0f);
     afsk_mod_init(&m, &c, 1.0f);
-    afsk_mod_twist(&m, 1200.0f / 2200.0f, 1.0f);        /* pre-emphasis, as an FM radio sends it */
+    if (!sent_flat) afsk_mod_twist(&m, 1200.0f / 2200.0f, 1.0f);    /* pre-emphasis, as an FM radio sends it */
     quiet(1500);
     for (int i = 0; i < n; i++) {
         char info[48];
@@ -353,7 +359,7 @@ static int hiss(uint8_t mode, unsigned seconds, uint64_t seed, double *ns)
     CHECK(R.overruns == 0u, "the ring overran: %u", (unsigned)R.overruns);
     CHECK(G.leaks == 0u && G.spk_sq == 0.0, "noise at the speaker with the squelch closed: %u blocks", G.leaks);
     /* the packet decoder locks onto noise for moments: a beacon waits them out (it gives up its turn after 10 s) */
-    CHECK(mode == DECRX_APRS ? G.busy < G.blocks / 4u && G.busy_run < 300u : G.busy == 0u, "env_busy in noise: %u of %u blocks, %u in a row", G.busy, G.blocks, G.busy_run);
+    CHECK(mode == DECRX_APRS ? G.busy < G.blocks / 8u && G.busy_run < 300u : G.busy == 0u, "env_busy in noise: %u of %u blocks, %u in a row", G.busy, G.blocks, G.busy_run);
     if (mode == DECRX_APRS) printf("  env_busy in noise, packet decoder on: %.1f %% of the time, %.0f ms at the longest\n", 100.0 * G.busy / G.blocks, G.busy_run / 1.5);
     if (ns) *ns = 1e9 * feed_s / (48000.0 * seconds);
     dec_set(0);
@@ -452,7 +458,22 @@ int main(int argc, char **argv)
     printf("  tone squelch, its tone sent: %d of %d\n", g.right, N);
     CHECK(g.right == N && g.spk_sq > 0.0, "tone squelch, its tone: %d of %d, sound %g", g.right, N, g.spk_sq);
 
-    /* the packet decoder's lock: held 50 ms past its last pass, none with another decoder or none on */
+    /* aprs-flat: packets near the decoder's limit, from before the de-emphasis (after it: 23 and 55 of these 100) */
+    static const struct { const char *name; bool flat; float cnr; int least; } W[] = { { "sent flat, 8 dB", true, 8.0f, 60 }, { "sent with pre-emphasis, 9 dB", false, 9.0f, 70 } };
+    for (size_t i = 0; i < sizeof W / sizeof W[0]; i++) {
+        sent_flat = W[i].flat;
+        g = packets(DECRX_APRS, 100, W[i].cnr, 45, 12, 0.0f, 0.0f, S + 77u);
+        printf("  %s: %d of 100\n", W[i].name, g.right);
+        CHECK(g.right >= W[i].least && g.other == 0, "%s: %d of 100, %d wrong or twice", W[i].name, g.right, g.other);
+        CHECK(g.missed == 0u && g.on_busy == g.on_air, "%s: env_busy on for %u of the packets' %u blocks", W[i].name, g.on_busy, g.on_air);
+    }
+    sent_flat = false;
+    dec_set(DECRX_DSC_VHF);                 /* DSC gains nothing from it: the sound it had */
+    CHECK(Pmr171Dec_FmOn() == PMR171_DEC_FM_DEEMPH, "DSC's sound: %u", Pmr171Dec_FmOn());
+    dec_set(0);
+    CHECK(Pmr171Dec_FmOn() == PMR171_DEC_FM_OFF, "no decoder on, and a sound for one: %u", Pmr171Dec_FmOn());
+
+    /* the packet decoder's lock: held 43 ms past its last pass, none with another decoder or none on */
     rx_init(12, 0.0f);
     dec_set(DECRX_APRS);
     D.u.pkt.m.s[0].dcd = 1.0f;
