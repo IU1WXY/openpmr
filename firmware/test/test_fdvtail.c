@@ -339,7 +339,7 @@ static void ms(int n)
     }
 }
 
-enum { MIC, CAT, CAT_BT, FT817, RTS, APP, APP_BT, WAYS, BT_MIC = WAYS };   /* the Bluetooth mic: only what ends its over at once (report) */
+enum { MIC, CAT, CAT_BT, FT817, RTS, APP, APP_BT, BT_MIC, WAYS };
 static const char *const way_name[] = { "mic", "CAT", "CAT on Bluetooth", "FT-817 CAT", "RTS", "app", "app on Bluetooth", "Bluetooth mic" };
 static void key(int way, bool on)
 {
@@ -443,6 +443,10 @@ static void ends(void)
         CUT(CAT_BT, "Bluetooth gone", a, cat_link_gone(CAT_IF_BT));
         CUT(APP_BT, "Bluetooth gone", a, cat_link_gone(CAT_IF_BT));
         CUT(MIC, "700D's tables shut", a, ready = false);
+        CUT(BT_MIC, "a trip", a, RadioManagement_SwitchTxRx(TRX_MODE_RX, false));
+        CUT(BT_MIC, "TX lock", a, tx_lock = true);
+        CUT(BT_MIC, "Bluetooth gone", a, cat_link_gone(CAT_IF_BT));
+        CUT(BT_MIC, "a retune off the TX switch band", a, (sw_ref = true, retune(14300000u)));
     }
     END(MIC, "a stop", RadioManagement_Request_TxOff());
     END(MIC, "a PTT press that stops", stop_press = true);
@@ -494,6 +498,59 @@ static void ends(void)
     /* no USB cable: its lost link is seen at every pass, and is not the mic's or Bluetooth's */
     NAME("mic, no USB cable"); talk(MIC, 700); ms(40); cat_link_gone(CAT_IF_USB); ms(12); CHECK(in_tail(), "no last words");
     NAME("CAT on Bluetooth, no USB cable"); talk(CAT_BT, 700); ms(12); cat_link_gone(CAT_IF_USB); ms(12); CHECK(in_tail(), "no last words");
+}
+
+/* refused-held: the TX check says no while keyed, in a pass that can't switch: TX ends at the next one whoever holds the PTT,
+ * in every mode, with no last words, and the PTT still held keys nothing until it is let go and pressed again */
+enum { R_BAND, R_CHAN, R_SPUR, R_POLICY, R_RECHECK, R_N };
+static const char *const why_name[R_N] = { "off the TX switch band", "onto a channel with TX off", "into a spur", "past the TX range, in range again", "TX lock on and off" };
+static void refuse(int why)
+{
+    if (why == R_BAND) sw_ref = true;
+    if (why == R_CHAN) chan_off_now = true;
+    if (why == R_SPUR) spur_now = true;
+    if (why == R_POLICY) off_range = true;
+    if (why == R_RECHECK) { tx_lock = true; RadioManagement_Pmr171TxRecheck(); } else (void)retune(28000000u);
+    tx_lock = off_range = sw_ref = chan_off_now = spur_now = false;   /* so only the refusal itself can end TX, or stop a key-up */
+}
+static void refused_held(void)
+{
+    static const uint8_t modes[] = { DEMOD_DIGI, DEMOD_USB, DEMOD_CW };
+    for (unsigned m = 0; m < sizeof modes; m++)
+        for (int way = 0; way < WAYS; way++)
+            for (int why = 0; why < R_N; why++) {
+                NAME("mode %u, %s, %s held", modes[m], why_name[why], way_name[way]);
+                rest(); ts.dmod_mode = modes[m];
+                key(way, true); ms(300);
+                CHECK(ts.txrx_mode == TRX_MODE_TX && keyups == 1, "not keyed");
+                refuse(why);
+                CHECK(ts.txrx_mode == TRX_MODE_TX && ts.tx_stop_req, "this pass can't switch");
+                ms(2);
+                CHECK(ts.txrx_mode == TRX_MODE_RX && unkeys == 1 && !tail_at, "TX goes on, on the old frequency");
+                for (int i = 0; i < 40; i++) {
+                    if (way == APP || way == APP_BT || way == BT_MIC) key(way, true);   /* held, they say so again */
+                    ms(50);
+                }
+                CHECK(keyups == 1 && ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req, "the held PTT keyed again: %d key-ups", keyups);
+                key(way, false); ms(50);
+                key(way, true); ms(50);
+                CHECK(keyups == 2 && ts.txrx_mode == TRX_MODE_TX, "let go and pressed again: %d key-ups", keyups);
+                key(way, false);
+                if (way == MIC && modes[m] == DEMOD_CW) RadioManagement_Request_TxOff();   /* the keyer's, at its break time */
+                ms(LIMIT() + 60);
+                CHECK(ts.txrx_mode == TRX_MODE_RX, "the next over goes on");
+            }
+    /* asked for again before the handler has run: the refusal still ends TX first, and the key-up goes through its checks */
+    NAME("a program's PTT on right after the refusal"); rest(); key(CAT, true); ms(300); refuse(R_BAND); key(CAT, true); ms(1);
+    CHECK(unkeys == 1, "the refusal cancelled"); ms(30); CHECK(keyups == 2, "%d key-ups", keyups);
+    NAME("the same, refused"); rest(); key(CAT, true); ms(300); refuse(R_BAND); key(CAT, true); tx_lock = true; ms(30);
+    CHECK(unkeys == 1 && keyups == 1 && ts.txrx_mode == TRX_MODE_RX, "%d unkeys, %d key-ups", unkeys, keyups);
+    /* another's TX off, while the app's PTT holds TX: it goes on, as before */
+    NAME("another's TX off, the app's PTT held"); rest(); key(APP, true); ms(300); RadioManagement_Request_TxOff(); ms(100);
+    CHECK(ts.txrx_mode == TRX_MODE_TX && unkeys == 0, "the app's TX ended");
+    /* a refusal, and TX gone some other way before the handler runs: nothing is left of it for the next over */
+    NAME("a refusal, then a trip"); rest(); key(CAT, true); ms(300); refuse(R_BAND); RadioManagement_SwitchTxRx(TRX_MODE_RX, false); ms(30);
+    CHECK(tx_offs == 0 && !ts.tx_stop_req, "left behind"); key(CAT, true); ms(300); CHECK(ts.txrx_mode == TRX_MODE_TX && unkeys == 1, "the next over ended");
 }
 
 static void power(void)             /* CAT's power off after its PTT off: once, in receive, with the last words out */
@@ -569,6 +626,7 @@ int main(void)
             for (int len = way == MIC ? 1 : 13; len < 900; len += way == MIC ? 7 : 83) plain(way, len);
         printf("fdvtail: %s, the longest tail %u ms\n", m ? "700D" : "1600", longest);
         ends();
+        refused_held();
         power();
         caps();
         static const int at[] = { 0, 15, 50 };

@@ -22,7 +22,7 @@ static void f_baud(void *u, uint32_t b) { (void)u; bauds[nbaud++ & 15] = b; }
 static int f_route(void *u, unsigned e, uint16_t m, uint16_t v)
 { (void)u; routes[nroute & 15].exp = e; routes[nroute & 15].mask = m; routes[nroute++ & 15].value = v; return 0; }
 static int f_check(void *u) { (void)u; return check_result; }
-static void f_ptt(void *u, int on) { (void)u; ptt_on = on; ptt_calls++; }
+static void f_ptt(void *u, int on);
 /* fakes of the two decoders: our frame is 8 bytes, an A5 frame 6 */
 static int f_op(void *u, uint8_t b) { (void)u; op_got[op_n++ & 63] = b; return ++op_in < 8 ? 1 : (op_in = 0); }
 static int f_cat(void *u, uint8_t b) { (void)u; cat_got[cat_n++ & 63] = b; return ++cat_in < 6 ? 1 : (cat_in = 0); }
@@ -44,6 +44,8 @@ static const bt_ops_t glue_ops = { f_send, f_baud, f_route, f_check, f_ptt, f_op
 #endif
 
 static bt_t bt; static uint32_t now;
+static int let_go = -1;        /* the last unkey: 1: said to be the mic's own release */
+static void f_ptt(void *u, int on) { (void)u; ptt_on = on; ptt_calls++; let_go = on ? -1 : bt.let_go; }
 static void reset(uint8_t model)
 {
     nsent = nbaud = nroute = ptt_on = ptt_calls = op_in = op_n = cat_in = cat_n = 0;
@@ -105,7 +107,7 @@ static void test_chain(void)
         ptt_calls = 0;
         CHECK(held(200, e) && bt.saw_tx && ptt_calls == 1, "chain %u: a press keys", e);
         PI.temp_c = 70; held(100, e);
-        CHECK(!radio_tx && !bt.keyed && ptt_on == 0 && ptt_calls == 2, "chain %u: the trip unkeys the mic", e);
+        CHECK(!radio_tx && !bt.keyed && ptt_on == 0 && ptt_calls == 2 && let_go == 0, "chain %u: the trip unkeys the mic, and is no release", e);
         PI.temp_c = 50;
         CHECK(!held(3000, e) && ptt_calls == 2, "chain %u: a press held through the trip and past %u ms: no re-key (%d)",
               e, TXPR_RELEASE_MS, ptt_calls);
@@ -257,6 +259,16 @@ int main(void)
         CHECK(ptt_on == 1 && ptt_calls == 1, "a press after the accept keys");
         bt_rx(&bt, release, 3, now);
         CHECK(ptt_on == 0 && ptt_calls == 2, "release unkeys");
+        CHECK(let_go == 1 && bt.let_go == 0, "the mic's own release says so (FreeDV's last words)");
+        bt_rx(&bt, press, 3, now); bt_rx(&bt, release, 1, now); bt_rx(&bt, release + 1, 1, now);
+        CHECK(ptt_on == 1, "two bytes of a release are none");
+        bt_rx(&bt, release + 2, 1, now);
+        CHECK(ptt_on == 0 && ptt_calls == 4 && let_go == 1, "a release a byte at a time: one unkey, a release");
+        bt_rx(&bt, press, 3, now); bt_rx(&bt, (const uint8_t[]){ 0x04, 0x04, 0x00, 0x01 }, 4, now);
+        CHECK(ptt_on == 0 && ptt_calls == 6, "a release after a stray 04 unkeys");
+        bt_rx(&bt, press, 3, now); bt_rx(&bt, (const uint8_t[]){ 0x04, 0x00, 0x04, 0x00, 0x01 }, 5, now);
+        CHECK(ptt_on == 0 && ptt_calls == 8, "a release after half a frame unkeys");
+        ptt_calls = 2;
         check_result = 1;
         bt_rx(&bt, press, 3, now);
         CHECK(ptt_calls == 2 && ptt_on == 0, "a refused check never keys");
@@ -265,7 +277,7 @@ int main(void)
         bt_rx(&bt, press, 3, now); wait_ms(BT_TOT_CAP_MS - 1);
         CHECK(ptt_on == 1, "keyed inside the time-out");
         wait_ms(1);
-        CHECK(ptt_on == 0, "no release within the time-out unkeys");
+        CHECK(ptt_on == 0 && let_go == 0, "no release within the time-out unkeys, and is no release");
         bt_rx(&bt, press, 3, now); wait_ms(10);
         CHECK(ptt_on == 0 && ptt_calls == 4, "bt-need-off: after the time-out a press keys nothing until a release");
         bt_rx(&bt, release, 3, now);
@@ -329,7 +341,7 @@ int main(void)
                 bt_rx(&bt, opens[i], on[i], now); wait_ms(10);
                 CHECK(bt.split != 0, "%s: the frame is open", names[i]);
                 bt_rx(&bt, release, 3, now);
-                CHECK(bt.keyed == 0 && ptt_on == 0, "%s: a release inside the frame unkeys", names[i]);
+                CHECK(bt.keyed == 0 && ptt_on == 0 && let_go == 0, "%s: a release inside the frame unkeys, at once", names[i]);
                 bt_rx(&bt, closes[i], cn[i], now); wait_ms(10);
                 CHECK(bt.split == 0, "%s: the frame closed", names[i]);
             }
@@ -383,7 +395,7 @@ int main(void)
         wait_ms(1);
         CHECK(!bt_mic_asking(&bt) && ptt_on == 0, "an unanswered prompt refuses");
         wait_ms(BT_MIC_REFUSE_MS); allow(); bt_rx(&bt, press, 3, now); bt_link_lost(&bt);
-        CHECK(ptt_on == 0 && bt.mic_ok == BT_MIC_ASK, "the glue's link drop (line errors) unkeys");
+        CHECK(ptt_on == 0 && let_go == 0 && bt.mic_ok == BT_MIC_ASK, "the glue's link drop (line errors) unkeys, and is no release");
         allow(); bt_rx(&bt, press, 3, now); bt_mic_drop(&bt);
         CHECK(ptt_on == 0 && bt.mic_ok == BT_MIC_ASK, "our port's 5 s silence close unkeys");
         allow(); bt_rx(&bt, press, 2, now); wait_ms(BT_MIC_IDLE_MS); bt_rx(&bt, press + 2, 1, now);
