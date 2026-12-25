@@ -16,6 +16,10 @@
 #define APRS_SYM_MAX        5u
 #define KISS_TNC_DEFAULT    0u      /* KISS TNC: frames from a KISS program sent on the air; off */
 
+/* the tones' peak as Pmr171Aprs_TxAudio gives them. Only a scale: the TX processor's FM modulator turns it into the
+ * packet's deviation (FM_PACKET_DEV_HZ in tx_processor.c), so both sides read it here */
+#define APRS_TX_LEVEL   9800.0f
+
 /* why the last send ended */
 enum { APRS_S_NONE = 0, APRS_S_STOP, APRS_S_REFUSED, APRS_S_ENDED, APRS_S_OTHER, APRS_S_LINK, APRS_S_MODE,
        APRS_S_OFF, APRS_S_DONE, APRS_S_TIME, APRS_S_FREQ, APRS_S_PATH,

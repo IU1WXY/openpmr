@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * test_fmdev: how far FM swings on TX, narrow (2.5 kHz) and wide (5 kHz), at every compressor level (packet-dev).
- * Own packet goes out at the level the code sets, whatever the TX source, mic gain, EQ, compressor or ALC; the tone burst
- * at the same share of the deviation in both; voice as it was. The FM branch of TxProcessor_Run, the audio's fill, the
+ * Own packet goes out at 3 kHz in wide and 2.5 kHz in narrow, 1200 and 2200 Hz alike (packet-bench), whatever the TX source,
+ * mic gain, EQ, compressor or ALC; the tone burst at the same share of the deviation in both; voice as it was. The FM branch of TxProcessor_Run, the audio's fill, the
  * filter, the ALC, the FM modulator, the tone generator, the packet glue's audio and the radio's own sample format are
  * cut out of the fork by the Makefile (FMDV_D). The deviation is read back from the I and Q the modulator gives.
  *   test_fmdev           the tests
@@ -300,11 +300,11 @@ int main(int argc, char **argv)
     verbose = argc > 1 && !strcmp(argv[1], "-v");
     if (verbose) table();
 
-    /* own packet: one level, a frame at 3 to 3.5 kHz at its highest in wide FM and half that in narrow, with the TX source,
-     * the mic gain, the EQ, the compressor and what the ALC did before all changed; and it is heard */
+    /* own packet: both tones at 3 kHz in wide FM and 2.5 kHz in narrow and a frame no higher, with the TX source, the mic
+     * gain, the EQ, the compressor and what the ALC did before all changed; and it is heard */
     static const struct { uint8_t s; uint32_t g; } srcs[] = { { TX_AUDIO_MIC, 0 }, { TX_AUDIO_MIC, 25 }, { TX_AUDIO_LINEIN_L, 0 }, { TX_AUDIO_DIG, 0 } };
     for (int w = 0; w < 2; w++) {
-        const double half = w ? 1 : 0.5;
+        const double half = w ? 1 : 0.5, pk = w ? 3000 : 2500;
         for (int l = -1; l <= 14; l++)
             for (unsigned s = 0; s < sizeof srcs / sizeof *srcs; s++) {
                 const struct setting c = { l > 12 ? -1 : (int16_t)l, l == 13 ? 1 : l == 14 ? 10 : 0 };
@@ -319,17 +319,41 @@ int main(int argc, char **argv)
                     run();
                     t[k] = tone(k ? 2200 : 1200);
                 }
-                CHECK(t[1] > 2700 * half && t[1] < 3000 * half, "%s, compressor %d, source %u: 2200 Hz at %.0f Hz", w ? "wide" : "narrow", l, s, t[1]);
-                CHECK(t[1] / t[0] > 1.6 && t[1] / t[0] < 2.1, "%s, compressor %d, source %u: the tones %.0f and %.0f Hz", w ? "wide" : "narrow", l, s, t[0], t[1]);
+                CHECK(fabs(t[0] - pk) < 15 && fabs(t[1] - pk) < 15, "%s, compressor %d, source %u: the tones at %.0f and %.0f Hz", w ? "wide" : "narrow", l, s, t[0], t[1]);
                 fresh(&c, w);
                 source(srcs[s].s, srcs[s].g);
                 packet(PK_FRAME);
                 run();
                 const double m = top_in(0, N);     /* its start and end too */
-                CHECK(m > 3000 * half && m < 3500 * half + 47, "%s, compressor %d, source %u: a frame peaks at %.0f Hz", w ? "wide" : "narrow", l, s, m);
+                CHECK(m > pk - 47 && m < pk + 47, "%s, compressor %d, source %u: a frame peaks at %.0f Hz", w ? "wide" : "narrow", l, s, m);
                 CHECK(aud_done && hears(), "%s, compressor %d, source %u: the frame is not heard (%zu)", w ? "wide" : "narrow", l, s, heard_n);
             }
         eq_up = 1.0f;
+
+        /* the channel by Carson's rule, 2 x (peak + the higher tone): 11.25 kHz of a 12.5 kHz channel in narrow, 16 kHz of 25 in wide */
+        CHECK(2 * (pk + 2200) < (w ? 16000 : 11250), "%s: %.0f Hz wide", w ? "wide" : "narrow", 2 * (pk + 2200));
+
+        /* a sub-tone goes with it at its own level, inside the setting's deviation; a tone burst held on doesn't */
+        for (int b = 0; b < 2; b++) {
+            const double sub = w ? 691 : 173, want = pk + sub > 5000 * half ? 5000 * half - sub : pk;
+            fresh(&def, w);
+            silence();
+            ctcss(100);
+            if (b) burst(1750);
+            packet(PK_SPACE);
+            run();
+            CHECK(fabs(tone(2200) - want) < 15 && fabs(tone(100) - sub) < 10 && tone(1750) < 10,
+                  "%s, burst %d: the packet at %.0f Hz, the sub-tone %.0f, the burst %.0f", w ? "wide" : "narrow", b, tone(2200), tone(100), tone(1750));
+            CHECK(top() < 5000 * half + 47, "%s, burst %d: a packet and a sub-tone peak at %.0f Hz", w ? "wide" : "narrow", b, top());
+        }
+        /* the next voice after a packet is as without one */
+        aud = 0;
+        ads.fm_conf.subaudible_tone_gen_freq = 0;
+        ads.fm_conf.tone_burst_active = false;
+        source(TX_AUDIO_DIG, 1);
+        sine(1000, 0.5);
+        run();
+        CHECK(fabs(tone(1000) - 4611 * half) < 10, "%s: voice after a packet at %.0f Hz", w ? "wide" : "narrow", tone(1000));
 
         /* the burst about 2/3 of the deviation in both; CTCSS as it was */
         fresh(&def, w);
