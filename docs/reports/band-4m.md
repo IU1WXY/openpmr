@@ -57,5 +57,4 @@ Each needs a load on the socket in use and the operator's own OK; who can run th
 4. Harmonics at 140 and 210 MHz and stray signals near the carrier: CW, SSB, then FM.
 5. SWR read into 50 ohms and a known mismatch; the trip acts.
 Then set the flag, and change `test_txpolicy.c` lines 54 and 220 (70 MHz listed as outside, 9 rows).
-
 Build line for the queue: `fw band-4m test_band4m test_band4m_on test_txpolicy test_uikeys test_uimodes test_swrsweep test_txc_glue`
