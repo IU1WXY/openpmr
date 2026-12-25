@@ -5,8 +5,9 @@
 _Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXR_STORE == (int)TXP_REFUSED_STORE
                && TXP_REFUSED_STORE + 1 == TXP_RESULT_COUNT,
                "the TX policy's reasons are txr's first, in the same numbers");
-_Static_assert(TXR_WATT_HIGH - TXR_VSWR_HIGH + 2 == (int)TXPR_PA_DUTY && TXPR_PA_DUTY + 1 == TXPR_REASON_COUNT,
-               "every TX protection reason has its txr reason (pa-derate: TXPR_PA_DUTY's is TXR_PA_DUTY)");
+_Static_assert(TXR_WATT_HIGH - TXR_VSWR_HIGH + 2 == (int)TXPR_PA_DUTY && TXPR_NO_POWER == TXPR_PA_DUTY + 1
+               && TXPR_NO_POWER + 1 == TXPR_REASON_COUNT,
+               "every TX protection reason has its txr reason (pa-derate, tx-guards: TXPR_PA_DUTY's is TXR_PA_DUTY, TXPR_NO_POWER's TXR_NO_POWER)");
 
 static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_NONE]            = { "", 0 },
@@ -66,6 +67,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
     [TXR_SPUR]            = { "TX off: stray signals, 10/6 m", 1 },   /* spur-guard */
+    [TXR_NO_POWER]        = { "TX off: no power measured", 0 },   /* tx-guards: the protection shows its own two lines */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 
@@ -78,6 +80,8 @@ txr_reason_t txr_from_txpr(txpr_reason_t r)
 {
     if (r > TXPR_OK && r <= TXPR_WATT_HIGH)
         return (txr_reason_t)(TXR_VSWR_HIGH + (int)r - 1);
+    if (r == TXPR_NO_POWER)
+        return TXR_NO_POWER;   /* tx-guards: 77 */
     return r == TXPR_PA_DUTY ? TXR_PA_DUTY : TXR_NONE;   /* pa-derate: 33-47 are full, so it takes 66 */
 }
 

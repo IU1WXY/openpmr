@@ -134,8 +134,50 @@ float Pmr171Meters_SwrGateW(void)
     return meters_swr_gate_w(&Pmr171Meters_State()->pwr);
 }
 
+/* tx-guards: 1 when the key-up now is a steady carrier whose drive must read forward well over the meter's floor: CW with
+ * the key down, FM, TUNE, the tuner's and the sweep's carriers. Never SSB, AM or the digital modes, whose power comes and
+ * goes, nor the carrier for an outside tuner; nor V/UHF (another meter), a radio, band or supply the built-in power table
+ * doesn't cover, a band with the user's own table, or a drive (the one in effect, held down or not) under the margin.
+ * cw_gap: CW's carrier was off since the read before. In the main loop, at each full result */
+#define CARRIER_MARGIN      2.0f    /* the table's watts over the floor's: step 10 reads 2.5 times it on its lowest band */
+#define CARRIER_SUPPLY_MIN  1100u   /* 10 mV, the running average: under it the watts are not the table's */
+_Static_assert(TXPR_NOPWR_FWD_W == METERS_SWR_FWD_MIN_W, "tx-guards: the guard's floor is the meter's");
+static int carrier_steady(void)
+{
+#ifdef PMR171_RX_ONLY
+    return 0;
+#else
+    const int gap = Pmr171TxCarrier_CwGap();     /* asked every read, so one from before the key-up never counts */
+    if (ts.txrx_mode != TRX_MODE_TX)
+        return 0;
+    if (ts.tune)
+        return !Pmr171Tuner_OutCarrier();
+    return ts.dmod_mode == DEMOD_CW ? !gap : ts.dmod_mode == DEMOD_FM;
+#endif
+}
+
+static int carrier_due(const meters_t *m, uint32_t tx_hz, uint16_t trim)
+{
+    static struct { const meters_board_t *b; uint16_t trim; uint8_t null, made; float w; } fl;
+    if (m->vu || Pmr171Meters_Supply10mv() < CARRIER_SUPPLY_MIN)
+        return 0;
+    if (!fl.made || fl.b != m->b || fl.trim != trim || fl.null != swrm.sensor_null) {
+        fl.b = m->b;
+        fl.trim = trim;
+        fl.null = swrm.sensor_null;
+        fl.made = 1u;
+        fl.w = meters_x1_shown_w(m->b, fl.null, trim, METERS_SWR_FWD_MIN_W);   /* a search over the counts: once a band */
+    }
+    if (!(fl.w > 0.0f))
+        return 0;
+    const float table = Pmr171EepromCal_CarrierW(tx_hz), fm = Pmr171TxCarrier_FmLowW();
+    return table >= 0.0f && (fm > 0.0f ? fm : table) >= CARRIER_MARGIN * fl.w;
+}
+
 int Pmr171Meters_UpdatePowerAndVSWR(void)
 {
+    static uint8_t broken;      /* tx-guards: a read of this result had no steady carrier */
+    broken |= !carrier_steady();
     meters_t *m = Pmr171Meters_State();
     meters_key(m, ts.txrx_mode == TRX_MODE_TX);   /* meter-reads: the first TX result holds TX reads only */
     uint16_t fwd = Pmr171Meters_ReadCount(m->b->in.fwd_adc, m->b->in.fwd_ch);
@@ -158,6 +200,8 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
+    const int steady = !broken;
+    broken = 0;
     swrm.fwd_pwr = m->pwr.shown_w;   /* meter-fit: the counts curve; the SWR sweep and the tuner keep fwd_w, beside rev_w */
     swrm.rev_pwr = m->pwr.rev_w;
     swrm.fwd_dbm = m->pwr.fwd_dbm;
@@ -182,6 +226,8 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     swrm.vswr = shown >= 1.0f ? shown : 1.0f;   /* clamped only for the bar and UHSDR's uses */
     /* the trips count results; NaN counts as over; the tune floor reads the stock's own watts, without the Power meter
      * scale (fix-133-8, Aram's review of 334d76c3): a scaled reading could lift a first result over it. One line: test_tune_glue cuts it out */
+    Pmr171TxProtect_Carrier(steady && carrier_due(m, tx_hz, trim < trim_other ? trim : trim_other),
+                            meters_rev_seen(m->b, swrm.sensor_null, m->pwr.rev_count));   /* tx-guards */
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w);
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);

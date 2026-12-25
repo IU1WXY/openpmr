@@ -139,6 +139,12 @@ uint16_t txc_fmpl_held_w(uint16_t p, float target_w, uint8_t cap_step, float fwd
  * x1 (fit_w) as the F that txc_fmpl_meas_w takes back to them; else, or fit_w not a number (no curve), the stock's
  * F (fwd_w), as before */
 float    txc_fmpl_reading(float fwd_w, float fit_w, int fit);
+/* tx-guards: the loop's new P (next) is never above the one before (was) while forward (the stock's F, x1) reads under the
+ * meter's floor: no power read is no reason for more. Lowering goes on as before, and the climb from the first real
+ * reading. The stock climbs there. Level 0, where P starts, gave 14.5 W on 10 m, far over the floor (fm10-power.md) */
+#define TXC_FMPL_SEEN_W  0.08f      /* METERS_SWR_FWD_MIN_W */
+#define TXC_FMPL_LOW_W   14.5f      /* 10 m FM's watts at level 0, measured on one PMR-171 */
+uint16_t txc_fmpl_seen(uint16_t was, uint16_t next, float fwd_w);
 /* The CW carrier offset added to the BK4819's TX frequency, the stock's 0x080454a8(1). The stock shifts by the
  * sidetone in the SHIFT modes (cw_offset_mode 6-8); cw-fix: 0 in every mode, the carrier on the dial (the
  * owner's yes, 17 Dec 2026), since CW's baseband no longer holds the pitch (txc_cw_envelope). */

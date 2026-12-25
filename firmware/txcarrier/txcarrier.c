@@ -122,6 +122,11 @@ float txc_fmpl_reading(float fwd_w, float fit_w, int fit)
     return fit_w / txc_fmpl_meas_w(1.0f);
 }
 
+uint16_t txc_fmpl_seen(uint16_t was, uint16_t next, float fwd_w)
+{
+    return next > was && !(fwd_w >= TXC_FMPL_SEEN_W) ? was : next;
+}
+
 uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
 {
     return txc_fmpl_held(p, step, step, fwd_w, fresh);

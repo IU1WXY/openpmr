@@ -58,6 +58,7 @@ static uint8_t prot_model = 0xff;      /* the model prot was set up for */
 static _Bool  prot_ready;
 static _Bool  swr_new;
 static float  swr_last = 1.0f;
+static _Bool  carr_due, carr_rev;   /* tx-guards: Pmr171TxProtect_Carrier's, of the last result */
 static uint32_t last_ms;               /* HAL_GetTick() at the last tick */
 static uint32_t drive_ms;              /* HAL_GetTick() when the key-up's drive went on */
 static _Bool  drive_set;               /* drive_ms not yet taken by a keyed tick */
@@ -161,6 +162,13 @@ void Pmr171TxProtect_Refused(int reason)
     {
         pending = (txpr_reason_t)reason;
     }
+}
+
+/* tx-guards: before SwrResult, the same result: a carrier that must read forward power, and power seen reflected */
+void Pmr171TxProtect_Carrier(int due, int rev_seen)
+{
+    carr_due = due != 0;
+    carr_rev = rev_seen != 0;
 }
 
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w)
@@ -289,6 +297,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .fwd_w = fwd_last,
         .shown_w = shown_last,          // fix-133-6: the tune floor's, the tuner's watts
         .swr_fwd_w = fwd_x1_last,
+        .carrier_due = carr_due,     // tx-guards
+        .rev_seen = carr_rev,
         .watt_w = pmr171_watt_w,
         .temp_limit_c = pmr171_pa_temp_limit,
     };

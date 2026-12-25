@@ -53,7 +53,7 @@ uint32_t HAL_GetTick(void);
 #define PMR171_POWER_STEPS 30u
 #endif
 
-enum { DEMOD_CW = 2 };   /* the real enum's value; cw-meter reads ts.dmod_mode */
+enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };   /* the real enum's value; cw-meter reads ts.dmod_mode */
 
 struct stub_ts {
     uint8_t txrx_mode, dmod_mode;

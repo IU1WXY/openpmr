@@ -36,6 +36,8 @@ int      Pmr171TxCarrier_Faulted(void);          /* an unkey BK4819 write failed
 int      Pmr171TxCarrier_Move(uint32_t hz);
 void     Pmr171TxCarrier_Reading(float fwd_w, float fit_w);   /* txc-fm-digi-2: a new forward W; keyed FM from 28 MHz, the power loop;
                                                                 * pwr-watts-up-2: fit_w meter-fit's watts at x1, read with power in watts */
+int      Pmr171TxCarrier_CwGap(void);            /* tx-guards */
+float    Pmr171TxCarrier_FmLowW(void);           /* tx-guards */
 int      Pmr171TxCarrier_CwSignal(void);         /* cw-meter: CW's last audio block had the carrier on (break-in time: 0) */
 int      Pmr171TxCarrier_InvertSb(void);         /* keyed on a plain exciter: UHSDR's SSB sideband inverted */
 int      Pmr171TxCarrier_MoveRefused(uint32_t hz); /* keyed: step 8 can't be set at hz, or a move failed */

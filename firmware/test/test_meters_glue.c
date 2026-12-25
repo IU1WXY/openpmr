@@ -83,6 +83,11 @@ int Pmr171Tuner_OutCarrier(void) { return out_carrier; }
 void Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int Pmr171Tuner_TrimApplies(int keyed) { (void)keyed; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }
+static int cw_gap;                  /* tx-guards: CW's carrier off since the last read */
+static float table_w = -1.0f, fm_low_w;   /* the built-in table's watts at the drive now, and 10 m FM's least */
+int Pmr171TxCarrier_CwGap(void) { const int g = cw_gap; cw_gap = 0; return g; }
+float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
+float Pmr171EepromCal_CarrierW(uint32_t hz) { (void)hz; return table_w; }
 int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, so no break-in time */
 int Pmr171TxCarrier_TuneKeyingUp(void) { return 0; }   /* band-drive-3: no tune key-up running */
 uint8_t Pmr171EepromCal_BandIndex(uint32_t freq_hz) { (void)freq_hz; return 0xff; }
@@ -356,6 +361,83 @@ static void t_rx_volts(void)
     good_adc1();
 }
 
+/* tx-guards: a carrier that must read forward power and reads none. One key-up: the counts, for ms at most; every gap_ms
+ * a gap in CW's carrier, every good_ms one full result with power in it. Returns the ms to the unkey, 0 none */
+typedef struct { int mode, tune, out; float w, fm; uint16_t f, r; unsigned ms, gap_ms, good_ms; } np_t;
+static const char *np_text;
+static unsigned np_run(np_t c)
+{
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tune = false;
+    sweep_scan = tuner_held = out_carrier = cw_gap = 0;
+    set_pwr(62, 61);                     /* both detectors at rest */
+    for (unsigned i = 0; i < 100u; i++) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }
+    ts.dmod_mode = c.mode; table_w = c.w; fm_low_w = c.fm;
+    CHECK(Pmr171TxProtect_KeyUp() == TXPR_OK, "no power: key-up refused");
+    ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = !c.tune; ts.tune = c.tune != 0; out_carrier = c.out;
+    Pmr171TxProtect_DriveOn();
+    const unsigned u0 = unkeys;
+    unsigned at = 0;
+    for (unsigned t = 10u; t <= c.ms && at == 0u; t += 10u) {
+        const int good = c.good_ms && t % c.good_ms < 100u;    /* 100 ms holds one whole result of 50 */
+        set_pwr(good ? 300u : c.f, good ? 30u : c.r);
+        if (c.gap_ms && t % c.gap_ms == 0u) cw_gap = 1;
+        tick(); (void)Pmr171TxProtect_Tick(now_ms);
+        if (unkeys != u0) at = t;
+    }
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tune = false; out_carrier = 0;
+    tick();
+    const char *t = Pmr171TxProtect_Tick(now_ms);
+    np_text = t ? t : "";
+    table_w = -1.0f; fm_low_w = 0.0f; ts.dmod_mode = DEMOD_USB;
+    return at;
+}
+static void t_no_power(void)
+{
+    ts.vswr_protection_threshold = 3;
+    const float fl = meters_x1_shown_w(bd(), 100, 100, METERS_SWR_FWD_MIN_W);
+    printf("no power: the floor is %.2f W, the guard from %.2f W\n", (double)fl, (double)(fl * CARRIER_MARGIN));
+    CHECK(fl > 0.1f && fl < 0.4f, "the floor in watts: %.2f", (double)fl);
+    const float w = fl * CARRIER_MARGIN * 1.02f, lo = fl * CARRIER_MARGIN * 0.98f;
+    static const struct { int mode, tune; const char *n; } on[] = { { DEMOD_CW, 0, "CW" }, { DEMOD_FM, 0, "FM" },
+        { DEMOD_CW, 1, "TUNE in CW" }, { DEMOD_USB, 1, "TUNE in USB" }, { DEMOD_FM, 1, "TUNE in FM" } };
+    for (unsigned i = 0; i < sizeof on / sizeof on[0]; i++) {
+        const unsigned at = np_run((np_t){ .mode = on[i].mode, .tune = on[i].tune, .w = w, .f = 62, .r = 61, .ms = 2000 });
+        CHECK(at >= 500u && at <= 620u, "%s, no power read: unkeyed at %u ms", on[i].n, at);
+        CHECK(!strcmp(np_text, txpr_text(TXPR_NO_POWER)) && strstr(np_text, "NO POWER MEASURED"), "%s: \"%s\"", on[i].n, np_text);
+        CHECK(pmr171_txpr_trip_last == TXPR_NO_POWER, "%s: the trip's reason %u", on[i].n, pmr171_txpr_trip_last);
+        CHECK(!np_run((np_t){ .mode = on[i].mode, .tune = on[i].tune, .w = lo, .f = 62, .r = 61, .ms = 3000 }), "%s, drive under the margin: tripped", on[i].n);
+        CHECK(!np_run((np_t){ .mode = on[i].mode, .tune = on[i].tune, .w = -1, .f = 62, .r = 61, .ms = 3000 }), "%s, no table: tripped", on[i].n);
+        CHECK(!np_run((np_t){ .mode = on[i].mode, .tune = on[i].tune, .w = 20, .f = 300, .r = 30, .ms = 3000 }), "%s, power read: tripped", on[i].n);
+    }
+    static const int off[] = { DEMOD_USB, DEMOD_LSB, DEMOD_AM, DEMOD_DIGI };
+    for (unsigned i = 0; i < sizeof off / sizeof off[0]; i++)
+        CHECK(!np_run((np_t){ .mode = off[i], .w = 20, .f = 62, .r = 61, .ms = 5000 }), "mode %d, silence: tripped", off[i]);
+    CHECK(!np_run((np_t){ .mode = DEMOD_CW, .tune = 1, .out = 1, .w = 20, .f = 62, .r = 61, .ms = 3000 }), "the outside tuner's carrier: tripped");
+    CHECK(!np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 62, .r = 61, .ms = 5000, .gap_ms = 400 }), "CW keyed, a gap each 0.4 s: tripped");
+    CHECK(!np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 62, .r = 61, .ms = 5000, .good_ms = 450 }), "a reading each 0.45 s: tripped");
+    CHECK(!np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 62, .r = 61, .ms = 450 }), "a 0.45 s key-up: tripped");
+    /* reflected high and forward at rest is the SWR's: with forward under 0.05 W its own trip, never this one's words */
+    const unsigned at = np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 40, .r = 300, .ms = 3000 });
+    CHECK(at != 0u && !strcmp(np_text, txpr_text(TXPR_VSWR_HIGH)), "reflected only: at %u, \"%s\"", at, np_text);
+    CHECK(!np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 100, .r = 200, .ms = 3000 }) || strcmp(np_text, txpr_text(TXPR_NO_POWER)), "reflected seen: this trip's words");
+    /* 10 m FM: its least watts count, not the drive's, but only where the board has a table */
+    CHECK(np_run((np_t){ .mode = DEMOD_FM, .w = 0, .fm = 14.5f, .f = 62, .r = 61, .ms = 2000 }), "10 m FM at step 1, no power read: not unkeyed");
+    CHECK(!np_run((np_t){ .mode = DEMOD_FM, .w = -1, .fm = 14.5f, .f = 62, .r = 61, .ms = 2000 }), "10 m FM, no table: tripped");
+    const uint32_t hz = dial_hz;
+    dial_hz = 145000000u;
+    CHECK(!np_run((np_t){ .mode = DEMOD_FM, .w = 20, .f = 62, .r = 61, .ms = 2000 }) || strcmp(np_text, txpr_text(TXPR_NO_POWER)), "V/UHF: this trip");
+    dial_hz = hz;
+    /* the supply under 11 V: the watts aren't the table's */
+    const uint32_t v = Pmr171Meters_State()->battery_10mv;
+    CHECK(!carrier_due(&(meters_t){ .b = bd() }, hz, 100) , "no table: due");
+    table_w = 20;
+    CHECK(carrier_due(&(meters_t){ .b = bd() }, hz, 100) && !carrier_due(&(meters_t){ .b = bd(), .vu = true }, hz, 100), "due at 20 W, never on V/UHF");
+    Pmr171Meters_State()->battery_10mv = 1090u;
+    CHECK(!carrier_due(&(meters_t){ .b = bd() }, hz, 100), "supply 10.9 V: due");
+    Pmr171Meters_State()->battery_10mv = v;
+    table_w = -1.0f;
+}
+
 int main(void)
 {
     CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
@@ -371,6 +453,7 @@ int main(void)
     t_volt_cal();
     t_scan_lift();
     t_out_trip();
+    t_no_power();
     t_rx_volts();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;

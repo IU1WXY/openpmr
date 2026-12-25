@@ -113,6 +113,9 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
                   uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
                   meters_power_t *p);
 
+/* tx-guards: the reflected detector shows power (METERS_REV_FAULT_W, before the coupling factor), whatever forward reads */
+bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count);
+
 /* Thresholds: answers only. */
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config); /* bit 7 on, bits 0-6 + 30 in 0.1 V */
 /* The PA temperature limit: firmware/txprotect, from the PA TEMP LIMIT setting (pa-temp-limit). */

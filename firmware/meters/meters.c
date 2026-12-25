@@ -94,6 +94,13 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
     meters_power_scaled(b, fwd_avg, rev_avg, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, p);
 }
 
+bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count)
+{
+    float w, dbm;
+    power_from_adc(b, rev_count, (float)((sensor_null - 100.0) / 1000.0), 0.0f, &w, &dbm);
+    return w >= METERS_REV_FAULT_W;
+}
+
 void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
                          uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
                          uint16_t meter_scale, meters_power_t *p)
