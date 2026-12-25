@@ -138,6 +138,7 @@ bool RadioManagement_Tune(bool on)
 #include TO_RMH
 #include TO_RM
 #define CatDriver_CatPttActive Ft817Cat_CatPttActive
+#define CAT_PTT_RELEASED() RadioManagement_Released(1u)
 #include TO_DRV
 #undef CatDriver_CatPttActive
 #include TO_CAT

@@ -136,6 +136,7 @@ static void RadioManagement_SwitchTxRx(uint8_t m, bool tune)
 }
 #include PR_RM
 #define CatDriver_CatPttActive Ft817Cat_CatPttActive
+#define CAT_PTT_RELEASED() RadioManagement_Released(1u)
 #include PR_DRV
 #undef CatDriver_CatPttActive
 #include PR_GLUE

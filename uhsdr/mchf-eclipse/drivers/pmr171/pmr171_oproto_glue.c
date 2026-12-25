@@ -480,7 +480,8 @@ static void radio(struct opctl_radio *r)
 {
     /* fix-368-3: a carrier (TUNE, a tune, the sweep) is no other source: the link's PTT stops it, as CAT's does, and is
      * on the air once it has ended. Until then that carrier's TX isn't the link's either */
-    const bool own = Pmr171PttStop_ProgramWaits() || (!P->ctl.ptt && Pmr171PttStop_Carrier());
+    /* freedv-tail: nor is TX that is up only for the last words of an over let go: a PTT on then starts the next */
+    const bool own = Pmr171PttStop_ProgramWaits() || RadioManagement_TailOn() || (!P->ctl.ptt && Pmr171PttStop_Carrier());
     r->on_air = Pmr171PttStop_OnAir();   /* fix-368-4: another question: may the dial move */
     r->tx = ts.txrx_mode == TRX_MODE_TX && !own;
     r->tx_req = ts.ptt_req && !own;
@@ -802,7 +803,10 @@ static void ctl_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
 {
     struct opctl_radio r;
     radio(&r);
-    run(opctl_msg(&P->ctl, l, seq, m, &r, now));
+    const uint8_t tx = opctl_msg(&P->ctl, l, seq, m, &r, now);
+    run(tx);
+    if (tx == OPCTL_TX_OFF && m->type == OP_PTT)   /* the PTT let go; every other end of the link's TX is at once */
+        RadioManagement_Released(P == &ports[1] ? 1u + CAT_IF_BT : 1u + CAT_IF_USB);
 }
 
 /* ---- keys and settings from the link ---------------------------------------- */
@@ -1292,8 +1296,11 @@ static void vox_stop(const struct oproto_msg *m)
 {
     const uint8_t t = m->type;
     if ((t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_TEXT_SEND || t == OP_SSTV_SEND)
-        && !oproto_needs_control(m))
+        && !oproto_needs_control(m)) {
         Pmr171Vox_TxOffCmd();
+        if (t != OP_PTT && RadioManagement_TailOn())   /* freedv-tail: the app's Stop sends these too: off now */
+            RadioManagement_Request_TxOff();
+    }
     if (t == OP_PTT && !m->u.ptt.on)
         Pmr171PttStop_ProgramOff();   /* tune-cat-stop: with no key-up of the app's own, opctl asks for no TX off */
 }

@@ -72,6 +72,14 @@ void RadioManagement_Request_TxOnVox(void) { in_vox = 1; RadioManagement_Request
 static void tx(void) { ts.txrx_mode = TRX_MODE_TX; Pmr171Fault_KeyedMark(1); }
 static void rx(void) { ts.txrx_mode = TRX_MODE_RX; Pmr171Fault_KeyedMark(0); }
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; rx(); }
+/* freedv-tail: only the PC's quiet is a release; what ends VOX's TX otherwise locks VOX or turned it off */
+static int released;
+void RadioManagement_Released(uint8_t by)
+{
+    released++;
+    CHECK(by == 1 && pmr171_vox_en && pmr171_vox_threshold && vox_locked(&vox) == VOX_OPEN, "a stop is called a release");
+}
+bool RadioManagement_TailOn(void) { return false; }
 const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return true; }
 
@@ -638,6 +646,9 @@ int main(void)
     off_on(); amp = 32000; loop(300, 10);
     CHECK(ts.txrx_mode != TRX_MODE_TX && Pmr171Vox_Locked(), "TX lock: never keys, locked");
     CHECK(plain == 0, "VOX keyed through Request_TxOn %d times, not Request_TxOnVox", plain);
+#ifndef PMR171_RX_ONLY
+    CHECK(released > 0, "VOX's release is never called one");
+#endif
     printf("test_vox_glue%s: %s\n",
 #ifdef PMR171_RX_ONLY
            "_rx",

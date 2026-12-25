@@ -37,6 +37,8 @@ struct stub_dwt stub_dwt;
 static struct { int af_disabled; } ads;
 struct freedv *f_FREEDV;
 static int Pmr171Fdv_Ready(void) { return 1; }
+enum { FDV_TAIL_OFF, FDV_TAIL_CODE, FDV_TAIL_SEND };          /* the over's end: test_fdvtail */
+static volatile uint8_t fdv_tail;
 
 typedef struct { int16_t real, imag; } COMP_int16_t;            /* as freedv_uhsdr.h */
 typedef COMP_int16_t fdv_iq_rb_item_t;
