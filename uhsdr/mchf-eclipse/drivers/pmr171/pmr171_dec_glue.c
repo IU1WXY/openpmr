@@ -494,6 +494,7 @@ uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n)
 void Pmr171Sstv_SessionEnd(int port) { if (port == t_port) t_gone = 1; }
 /* a picture on the air. One only armed goes out on the operator's or the link's TX, so a press then keys */
 _Bool Pmr171Sstv_Sending(void) { return t_state == OPROTO_SSTV_SENDING; }
+_Bool Pmr171Sstv_Armed(void) { return t_live(t_state); }
 void Pmr171Sstv_PttStop(void)
 {
     if (t_state != OPROTO_SSTV_SENDING) return;

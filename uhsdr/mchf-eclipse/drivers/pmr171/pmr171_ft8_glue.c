@@ -377,6 +377,13 @@ static bool other_tx(void)
 }
 _Bool Pmr171Ft8_Sending(void) { return RUN.run != FXR_IDLE || Pmr171WsprTx_Keyed(); }   /* a WSPR beacon too; while it only waits, up to 20 min, PTT sends at once and turns it off */
 
+void Pmr171Ft8_TxHz(uint16_t *from_hz, uint16_t *to_hz)
+{
+    const bool own = RUN.run != FXR_IDLE;       /* else a WSPR beacon: its window */
+    *from_hz = own ? RUN.hz : 1400u;
+    *to_hz = own ? (uint16_t)(RUN.hz + 100u) : 1600u;   /* FT4's four tones: 63 Hz */
+}
+
 /* a send keyed, from its key-up until its unkey: the PTT handler holds TX on, as for VOX */
 bool Pmr171Ft8_Holding(void)
 {

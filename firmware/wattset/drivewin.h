@@ -5,11 +5,12 @@
  * inside goes to the window's lower edge, never up. SSB and AM swing through every level, so the guard does nothing for
  * them (a steady tone in USB gave the same line as CW); there only the supply helps: at 13.8 V every point read passed.
  *
- * A drive is the amplifier's, x 10000 of full: the factor (eepromcal_hfp_factor) times the kind's level against CW's
- * (wattstab_level), as the windows were read in CW. The rows are @aramder's readings of 24 and 25 Dec 2026 on one PMR-171,
+ * A drive is the amplifier's, x 10000 of full: the factor (eepromcal_hfp_factor) times the level what is sent has against
+ * CW's (dwin_level_t), as the windows were read in CW. The rows are @aramder's readings of 24 and 25 Dec 2026 on one PMR-171,
  * board variant 2, power range 1, 12.0 V. No reading, no row: another model, variant, range or band drives as before.
  *   17 m: over 0.0792 (-55 dBc, 0.34 W) and under 0.1089 (-62 or lower, about 4 W). Between them 0.0891 gave -26 to -33,
- *         and 0.0990 -35 to -58 over seven key-ups, three of them worse than -46, so it is inside. Clear at 13.2 V.
+ *         and 0.0990 -35 to -58 over seven key-ups, three of them worse than -46, so it is inside. At 13.2 V one
+ *         reading was -49 and at 13.6 V one was -54; the supply figure hasn't been read beside a meter: clear over 13.6 V.
  *   12 m: over 0.0792 (0.30 W; not read by itself, the ramp's worst was at 0.0891) and under 0.0990 (clean). 0.0891 gave
  *         -34 to -37. Clear at 13.8 V; nothing was read between 12.0 and 13.8 V.
  * 15 m passes but for 0.02 W, and the windows of 10 m move with the frequency: no rows.
@@ -40,24 +41,45 @@ typedef struct {
 /* The row for hz, NULL for none. */
 const dwin_row_t *dwin_row(uint8_t model, uint8_t variant, uint8_t range, uint32_t hz);
 
-/* The drive (1 full) a steady carrier gets for drive: the lower edge inside r's window, else drive itself, to the bit.
- * bias_pct: the band's percentage now. supply_10mv: read in this key-up, 0 not known. At 0, or under DWIN_MIN_10MV, the
- * window at the stock's bias holds in full, so it holds from a key-up's first drive. */
-float dwin_drive(const dwin_row_t *r, uint8_t bias_pct, uint16_t supply_10mv, float drive);
+/* The level of what is sent, against CW's at one factor: the least and the most it has. A window is judged by both, and its
+ * edge by the most, so that no carrier's edge is inside. test_digsend reads each of these from the radio's own audio path. */
+typedef struct { float lo, hi; } dwin_level_t;
+#define DWIN_L_TUNE ((dwin_level_t){ 1.037f, 1.053f })  /* TUNE: 1.038 with the TX compressor OFF, 1.052 at 12 */
+#define DWIN_L_RTTY ((dwin_level_t){ 1.109f, 1.110f })  /* RTTY's own generator, whatever the compressor */
+#define DWIN_L_PATH 1.037f                              /* the most the SSB path gives: its ALC holds the tones there */
+/* The radio's own tones in USB and LSB, from from_hz to to_hz of audio. gain: the compressor's before the ALC, 1 when it is
+ * OFF or our own is on, where the tones reach about half of CW's level. swings: Olivia's and SSTV's, whose level moves */
+dwin_level_t dwin_tones(int swings, uint16_t from_hz, uint16_t to_hz, float gain);
 
-/* One key-up: the supply read in it, and what the guard took off, so that it alone is given back when the supply clears
- * the window. Given back once; if the supply then falls, the edge holds to the unkey. Main loop only. */
+/* 1 when the supply read (10 mV, 0 not known), or the bias, leaves r with no window */
+int dwin_clear(const dwin_row_t *r, uint8_t bias_pct, uint16_t supply_10mv);
+/* The factor a steady carrier of level l gets for factor f: the one that puts its most on the lower edge inside r's window,
+ * else f itself, to the bit. bias_pct: the band's percentage now. supply_10mv: read in this key-up, 0 not known. At 0, or
+ * under DWIN_MIN_10MV, the window at the stock's bias holds in full, so it holds from a key-up's first drive. */
+float dwin_factor(const dwin_row_t *r, uint8_t bias_pct, uint16_t supply_10mv, dwin_level_t l, float f);
+float dwin_drive(const dwin_row_t *r, uint8_t bias_pct, uint16_t supply_10mv, float drive);    /* the same, a drive as CW's */
+
+/* One key-up: the supply read in it, and the lift, the one time its power comes up again from the edge once the supply clears
+ * the window. The lift is DWIN_LIFT in drive a supply read (80 ms): at most 1 dB of power, 17 m's whole window in 1.4 s, so
+ * the SWR trip and the watt protection read every step of it (at a high SWR the trip takes 0.16 s). After it the guard goes
+ * on: a read that no longer clears the window brings the edge back at once, to the unkey. Main loop only. */
+#define DWIN_LIFT      1.02f
 typedef struct {
     uint16_t v[DWIN_READS];
-    uint8_t n, at, lifted, fell;
-    float put, from;            /* the factor the guard left, and the most it may go back to; put 0: it took nothing */
+    uint8_t n, at;
+    uint8_t lifted, fell;       /* a carrier went into the window on a clear supply; that supply fell since */
+    float put, from;            /* the factor the guard left, and the most the lift may bring it to */
 } dwin_key_t;
-/* A factor was worked out: set as asked, got what the guard leaves of it, now the one in use. keyed 0: a new key-up. */
-void dwin_note(dwin_key_t *k, int keyed, float set, float got, float now);
+/* A factor was worked out: set as asked, got what the guard leaves of it with the supply read, edge what it leaves with none.
+ * now: the one in use; keyed 0: a new key-up. may: the call may raise the power. Returns the factor to use: a call while
+ * keyed never goes further into a window than the lift has. */
+float dwin_note(dwin_key_t *k, int keyed, int may, float set, float got, float edge, float now);
 void dwin_read(dwin_key_t *k, uint32_t v10mv);          /* one supply read, keyed */
 uint16_t dwin_supply(const dwin_key_t *k);              /* the lowest of the last DWIN_READS, 0 not known or fallen since */
-/* After a read: the factor to use, from now and got, what the guard leaves with this supply. Lower at once; higher only
- * from the very factor the guard put there, and never over what was set. */
-float dwin_after(dwin_key_t *k, float now, float got);
+void dwin_judge(dwin_key_t *k, int clear);              /* after a read: clear is dwin_clear's word for dwin_supply */
+/* After a read: the factor to use, from set, as asked, and now, the one in use. supply_10mv: dwin_supply's, or 0 for a carrier
+ * that keeps the edge to its unkey. Lower at once, whatever put the factor in the window; higher only by the lift, on a supply
+ * that clears it, from the very factor the guard left, and never over what was set */
+float dwin_after(dwin_key_t *k, const dwin_row_t *r, uint8_t bias_pct, uint16_t supply_10mv, dwin_level_t l, float set, float now);
 
 #endif

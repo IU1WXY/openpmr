@@ -87,6 +87,30 @@ _Bool Pmr171CwText_Sending(void) { return send[4]; }
 _Bool Pmr171Keyer_Sending(void) { return send[5]; }
 _Bool Pmr171Acall_Sending(void) { return send[6]; }
 _Bool Pmr171Sstv_Sending(void) { return send[7]; }
+static _Bool sstv_armed;                /* window-guard: not on the air yet: no send for the PTT, but the next key-up's */
+_Bool Pmr171Sstv_Armed(void) { return sstv_armed || send[7]; }
+void Pmr171Ft8_TxHz(uint16_t *a, uint16_t *b) { *a = 1500; *b = 1600; }
+void Pmr171Js8_TxHz(uint16_t *a, uint16_t *b) { *a = 1000; *b = 1250; }
+void Pmr171Olivia_TxHz(uint16_t *a, uint16_t *b) { *a = 1100; *b = 1900; }
+/* which sends are steady tones, and where: an armed picture counts before its key-up works the drive out */
+static int steady_tones(void)
+{
+    static const uint8_t want[8] = { 1, 1, 0, 2, 0, 0, 0, 2 };
+    static const uint16_t from[8] = { 1500, 1000, 0, 1100, 0, 0, 0, 1200 }, to[8] = { 1600, 1250, 0, 1900, 0, 0, 0, 2300 };
+    uint16_t a = 0, b = 0;
+    int bad = Pmr171PttStop_SteadyTones(&a, &b) != 0;
+    for (unsigned i = 0; i < 8u; i++) {
+        const uint8_t was = send[i];
+        a = b = 0;
+        send[i] = 1;
+        bad += Pmr171PttStop_SteadyTones(&a, &b) != want[i] || a != from[i] || b != to[i];
+        send[i] = was;
+    }
+    sstv_armed = 1;
+    bad += Pmr171PttStop_SteadyTones(&a, &b) != 2 || a != 1200u || b != 2300u || Pmr171PttStop_Sending();
+    sstv_armed = 0;
+    return bad;
+}
 void Pmr171Olivia_PttStop(void) { stops[3]++; }
 void Pmr171CwText_PttStop(void) { stops[4]++; inside(); }
 void Pmr171Keyer_PttPress(void) { stops[5]++; }
@@ -357,6 +381,7 @@ int main(void)
     Pmr171PttPin_Init();
     Pmr171PttStop_ProgramOff();
     CHECK(wspr_stops == 1, "a program's PTT off, with nothing on the air, stops a waiting beacon (%d)", wspr_stops);
+    CHECK(steady_tones() == 0, "steady tones: a send named wrongly, or an armed picture missed (%d)", steady_tones());
     line(true);
     CHECK(held() && asks == 1 && presses == 1, "nothing sent: the PTT keys (asks %d, presses %d); model row found", asks, presses);
     for (int s = 0; s < 8; s++) {

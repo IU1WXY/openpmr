@@ -87,6 +87,11 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171Keyer_Sending() 0
 #define Pmr171Acall_Sending() 0
 #define Pmr171Sstv_Sending() 0
+#define Pmr171Sstv_Armed() 0
+#define Pmr171WsprTx_Stop() ((void)0)   /* its own test: test_pttstop_glue.c */
+#define Pmr171Ft8_TxHz(a, b) ((void)(a), (void)(b))     /* window-guard: where the sends lie */
+#define Pmr171Js8_TxHz(a, b) ((void)(a), (void)(b))
+#define Pmr171Olivia_TxHz(a, b) ((void)(a), (void)(b))
 #define Pmr171PttPin_Raw(l) line_ptt
 #define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() 0

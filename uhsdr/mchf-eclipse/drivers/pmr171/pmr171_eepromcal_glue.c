@@ -365,33 +365,54 @@ static uint16_t chip_top_dw(int chip, uint32_t hz, uint16_t dw)
 }
 
 /* ---- window-guard (drivewin.h): a steady carrier out of the half-frequency windows of 17 and 12 m ---- */
-static dwin_key_t win;      /* this key-up's supply and what the guard took off */
+static dwin_key_t win;      /* this key-up's supply and what the guard left */
 
 /* 1 when what goes out holds one level: CW, FM, RTTY and plain DIGI, and the radio's own tones in SSB. Never voice, AM,
  * FreeDV or PSK, which swing through every level, nor sound from a computer in USB or LSB, whose kind isn't known. A tune
  * or a sweep on a step of its own keeps it: it was picked for our meter to read an SWR, which the edge is too little for */
 static int win_steady(void)
 {
+    uint16_t a, b;
     if (RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
         return 0;
     if (ts.dmod_mode == DEMOD_DIGI)
         return ts.digital_mode == DigitalMode_RTTY || ts.digital_mode == DigitalMode_None;
-    return RadioManagement_Tuning() || ts.dmod_mode == DEMOD_CW || ts.dmod_mode == DEMOD_FM
-        || ((ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && Pmr171PttStop_SteadyTones());
+    return RadioManagement_Tuning() || ts.dmod_mode == DEMOD_CW || ts.dmod_mode == DEMOD_FM || snd.own
+        || ((ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && Pmr171PttStop_SteadyTones(&a, &b));
 }
 
-/* The supply read in this key-up, 0 in receive: a key-up's first drive always has the window's edge */
-static uint16_t win_supply(void) { return ts.txrx_mode == TRX_MODE_TX ? dwin_supply(&win) : 0u; }
+/* The level of what goes out against CW's, where win_steady says it holds one */
+static dwin_level_t win_level(void)
+{
+    uint16_t a = 1400u, b = 1600u;      /* a WSPR beacon's, before it is keyed too */
+    if (RadioManagement_Tuning())
+        return DWIN_L_TUNE;
+    if (snd.own || ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB)
+    {
+        const int swings = !snd.own && Pmr171PttStop_SteadyTones(&a, &b) == 2;
+        return dwin_tones(swings, a, b, (float)ts.alc_tx_postfilt_gain_var / 2.0f + 0.5f);   /* as TxProcessor_VoiceCompressor */
+    }
+    if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY)
+        return DWIN_L_RTTY;
+    const float k = wattstab_level(tx_kind());
+    return (dwin_level_t){ k, k };
+}
+
+/* The supply read in this key-up, 0 in receive: a key-up's first drive always has the window's edge. A WSPR beacon has it to
+ * its unkey: its message was made with that power */
+static uint16_t win_supply(void) { return ts.txrx_mode == TRX_MODE_TX && !snd.own ? dwin_supply(&win) : 0u; }
+
+static const dwin_row_t *win_row(uint32_t hz)
+{
+    return rfp_board_known(&pmr171_board) && pmr171_txcal.ok && win_steady()
+         ? dwin_row(pmr171_board.model, pmr171_board.a, pmr171_txcal.range, hz) : NULL;
+}
 
 /* What the guard leaves of the factor f at hz: f itself, to the bit, but inside a window */
 static float win_guard(uint32_t hz, float f, uint16_t supply)
 {
-    const dwin_row_t *r = rfp_board_known(&pmr171_board) && pmr171_txcal.ok && win_steady()
-                              ? dwin_row(pmr171_board.model, pmr171_board.a, pmr171_txcal.range, hz) : NULL;
-    if (r == NULL)
-        return f;
-    const float k = wattstab_level(tx_kind()), d = f * k, e = dwin_drive(r, Pmr171TxSwitch_BiasPct(hz), supply, d);
-    return e < d && e / k < f ? e / k : f;
+    const dwin_row_t *r = win_row(hz);
+    return r == NULL ? f : dwin_factor(r, Pmr171TxSwitch_BiasPct(hz), supply, win_level(), f);
 }
 
 /* The watts of the edge where the guard acts on the power set, 0.1 W, by the built-in table; 0: it doesn't */
@@ -407,7 +428,8 @@ static uint16_t win_dw(uint32_t hz, uint8_t step)
     if (!(g < f) || Pmr171EepromCal_HfFactor(hz, 25u, &f25) <= 0 || !(f25 > 0.0f))
         return 0u;
     const wattstab_key_t key = { pmr171_board.model, pmr171_board.a, pmr171_txcal.range, Pmr171EepromCal_TxBandIndex(hz, &other) };
-    const float w = wattstab_watts(key, tx_kind(), Pmr171Meters_RxVolts(), 25.0f * g / f25);
+    /* the drive at the edge, as CW's: the level the table has for the kind isn't always the one sent */
+    const float w = wattstab_watts(key, PWRTAB_K_CW, Pmr171Meters_RxVolts(), 25.0f * g * win_level().hi / f25);
     return !(w > 0.0f) ? 0u : w < 0.1f ? 1u : (uint16_t)(w * 10.0f + 0.5f);
 }
 
@@ -423,16 +445,19 @@ uint8_t Pmr171EepromCal_WindowStep(uint8_t step)
     return !(g < f) || s >= step ? step : s < 1u ? 1u : s;
 }
 
-/* One supply read, keyed, 10 mV: the factor to use, from now, the one in use. Up only to what the guard took off */
+/* One supply read, keyed, 10 mV: the factor to use, from now, the one in use. Up only by the lift, to what the guard took off */
 float Pmr171EepromCal_WindowRead(uint32_t hz, uint8_t step, uint8_t cap, uint32_t v10mv, float now)
 {
     pwrtab_drive_t d;
     uint16_t set;
     float f = 0;
     dwin_read(&win, v10mv);
-    if (!(win.put > 0.0f) || tx_factor(hz, step, cap, &f, &d, &set) != 1)
+    const dwin_row_t *r = win_row(hz);
+    if (r != NULL)
+        dwin_judge(&win, dwin_clear(r, Pmr171TxSwitch_BiasPct(hz), dwin_supply(&win)));
+    if (tx_factor(hz, step, cap, &f, &d, &set) != 1)
         return now;
-    return dwin_after(&win, now, win_guard(hz, f, dwin_supply(&win)));
+    return r == NULL ? now : dwin_after(&win, r, Pmr171TxSwitch_BiasPct(hz), win_supply(), win_level(), f, now);
 }
 
 /* watts-screen: what the power set gives at hz in the mode now, 0.1 W, by the sum a key-up's drive comes from: the
@@ -493,16 +518,21 @@ float Pmr171EepromCal_CarrierW(uint32_t hz)
     return wattstab_watts(key, kind, in.volts, 25.0f * ts.tx_power_factor / f25);
 }
 
-int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
+static int key_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, int may)
 {
     float f = 0;
     const int r = tx_factor(hz, step, cap, &f, &pmr171_pwr_last, &pmr171_pwr_last_set);
     if (r != 1 || pf == NULL)
         return r;
     const int keyed = ts.txrx_mode == TRX_MODE_TX;      /* the key-up's own call comes before it */
-    *pf = win_guard(hz, f, win_supply());
-    dwin_note(&win, keyed, f, *pf, ts.tx_power_factor);
+    *pf = dwin_note(&win, keyed, may, f, win_guard(hz, f, win_supply()), win_guard(hz, f, 0u), ts.tx_power_factor);
     return r;
+}
+
+/* pmr171_pf_cap: the caller's cap on a call that may not raise the power (RadioManagement_SetPowerLevel) */
+int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
+{
+    return key_factor(hz, step, cap, pf, pmr171_pf_cap < 0.0f);
 }
 
 /* watts-screen: wattset's input for hz with dw as this build's figure; 0: hz has no watts on this board */
@@ -577,7 +607,8 @@ int Pmr171EepromCal_SendCut(uint32_t hz, uint16_t dw, uint8_t cap)
     float a = 0, b = 0;
     const uint8_t step = RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());
     const int cut = cap != 0u && send_form(hz, dw) != 0u && tx_factor(hz, step, 0, &a, &d, &set) > 0
-                    && tx_factor(hz, step, cap, &b, &d, &set) > 0 && b < a;
+                    && tx_factor(hz, step, cap, &b, &d, &set) > 0
+                    && win_guard(hz, b, 0u) < win_guard(hz, a, 0u);     /* window-guard: held at an edge, a cap over it cuts nothing */
     snd = was;
     return cut;
 }
@@ -1176,8 +1207,8 @@ void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *oth
 float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed)
 {
     float pf = 0;
-    const int r = Pmr171EepromCal_TxFactor(hz, step, cap, &pf);   /* pwr-watts: the setting's drive */
-    return eepromcal_hfp_move(keyed, r, pf);
+    const int r = key_factor(hz, step, cap, &pf, 0);   /* pwr-watts: the setting's drive */
+    return win_guard(hz, eepromcal_hfp_move(keyed, r, pf), win_supply());    /* window-guard: the factor kept, into a window */
 }
 
 void __attribute__((noinline)) Pmr171EepromCal_Import(void)

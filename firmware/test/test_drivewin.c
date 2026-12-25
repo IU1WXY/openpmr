@@ -34,7 +34,7 @@ static void table(void)
 static void steps(void)
 {
     const dwin_row_t *r17 = dwin_row(PMR, 2u, 1u, 18100000u), *r12 = dwin_row(PMR, 2u, 1u, 24940000u);
-    static const uint16_t v[] = { 0u, 900u, 1199u, 1200u, 1280u, 1320u };
+    static const uint16_t v[] = { 0u, 900u, 1199u, 1200u, 1280u, 1320u, 1360u };
     for (unsigned i = 0; i < sizeof v / sizeof v[0]; i++)
         for (unsigned s = 1; s <= 30u; s++) {
             const float d = step(s), a = dwin_drive(r17, 0u, v[i], d), b = dwin_drive(r12, 0u, v[i], d);
@@ -42,7 +42,7 @@ static void steps(void)
             CHECK(s == 9u ? same(b, 0.0792f) : same(b, d));                 /* 12 m: 9 alone */
         }
     /* the supply: over the row's, never at it; the other band's row at 13.8 V */
-    CHECK(same(dwin_drive(r17, 0u, 1321u, step(9)), step(9)) && !same(dwin_drive(r17, 0u, 1320u, step(9)), step(9)));
+    CHECK(same(dwin_drive(r17, 0u, 1361u, step(9)), step(9)) && !same(dwin_drive(r17, 0u, 1360u, step(9)), step(9)));
     CHECK(same(dwin_drive(r12, 0u, 1381u, step(9)), step(9)) && !same(dwin_drive(r12, 0u, 1380u, step(9)), step(9)));
     /* every drive: never up, never left inside, outside to the bit; the dead zone under 0.0792 as it is */
     for (unsigned k = 1; k < 30000u; k++) {
@@ -73,50 +73,185 @@ static void bias(void)
     CHECK(same(dwin_drive(&mv, 30u, 1301u, step(8)), step(8)));
 }
 
-/* one key-up on 17 m at step 9's drive, supply read by read; the factor after each */
+/* each way of sending by the level it really has: what is on the air is never inside, and only what would be is moved */
+static void levels(void)
+{
+    static const struct { const char *what; dwin_level_t l; } k[] = {
+        { "CW", { 1.0f, 1.0f } }, { "FM", { 0.875f, 0.875f } }, { "TUNE", DWIN_L_TUNE }, { "RTTY", DWIN_L_RTTY } };
+    for (unsigned b = 0; b < 2u; b++) {
+        const dwin_row_t *r = dwin_row(PMR, 2u, 1u, b ? 24940000u : 18100000u);
+        for (unsigned i = 0; i < sizeof k / sizeof k[0] + 6u; i++) {
+            dwin_level_t l;
+            if (i < sizeof k / sizeof k[0]) l = k[i].l;
+            else {
+                static const float gain[] = { 1.0f, 1.5f, 2.5f };
+                const unsigned j = i - (unsigned)(sizeof k / sizeof k[0]);
+                l = dwin_tones(j >= 3u, 1500u, 1600u, gain[j % 3u]);
+            }
+            CHECK(l.lo > 0.0f && l.lo <= l.hi && l.hi < 1.2f);
+            for (unsigned n = 1; n < 3000u; n++) {
+                const float f = (float)n / 10000.0f, g = dwin_factor(r, 0u, 0u, l, f);
+                CHECK(g <= f);
+                for (unsigned p = 0; p <= 8u; p++) {        /* whatever level in between it has */
+                    const float d = g * (l.lo + (l.hi - l.lo) * (float)p / 8.0f);
+                    CHECK(d <= 0.07926f || d * 10000.0f >= (float)r->own.hi - 0.51f);
+                }
+                if (f * l.hi <= 0.0792f || f * l.lo >= (float)r->own.hi / 10000.0f) CHECK(same(f, g));
+            }
+        }
+    }
+    /* 17 m, by hand: RTTY steps 8 and 9 (10 gives 0.1098); FT8 at 1500 Hz with the compressor at 2 steps 8 to 10, OFF 15 to
+     * 22 and nothing at 8 to 10; tones at the ends of the filter are judged by what is left of them */
+    const dwin_row_t *r = dwin_row(PMR, 2u, 1u, 18100000u);
+    const dwin_level_t ft = dwin_tones(0, 1500u, 1600u, 2.5f), off = dwin_tones(0, 1500u, 1600u, 1.0f), low = dwin_tones(0, 300u, 400u, 2.5f);
+    for (unsigned s = 1; s <= 25u; s++) {
+        CHECK(same(dwin_factor(r, 0u, 0u, DWIN_L_RTTY, step(s)), step(s)) == !(s == 8u || s == 9u));
+        CHECK(same(dwin_factor(r, 0u, 0u, ft, step(s)), step(s)) == !(s >= 8u && s <= 10u));
+        CHECK(same(dwin_factor(r, 0u, 0u, off, step(s)), step(s)) == !(s >= 15u && s <= 22u));
+        CHECK(same(dwin_factor(r, 0u, 0u, low, step(s)), step(s)) == !(s >= 8u && s <= 13u));
+    }
+    CHECK(same(dwin_factor(r, 0u, 0u, (dwin_level_t){ 0.0f, 0.0f }, step(9)), step(9)));     /* no level: nothing goes out */
+}
+
+/* one key-up on 17 m, supply read by read, as the glue does it; the factor after each */
+static const dwin_row_t *r17_(void) { return dwin_row(PMR, 2u, 1u, 18100000u); }
 static float run(dwin_key_t *k, float now, float set, uint32_t v)
 {
-    const dwin_row_t *r = dwin_row(PMR, 2u, 1u, 18100000u);
     dwin_read(k, v);
-    return dwin_after(k, now, dwin_drive(r, 0u, dwin_supply(k), set));
+    dwin_judge(k, dwin_clear(r17_(), 0u, dwin_supply(k)));
+    return dwin_after(k, r17_(), 0u, dwin_supply(k), (dwin_level_t){ 1.0f, 1.0f }, set, now);
+}
+/* a power call: a key-up's own, or one while keyed */
+static float call(dwin_key_t *k, int keyed, int may, float set, float now)
+{
+    return dwin_note(k, keyed, may, set, dwin_drive(r17_(), 0u, keyed ? dwin_supply(k) : 0u, set), dwin_drive(r17_(), 0u, 0u, set), now);
+}
+/* reads at v until it stops rising: at most 2 % of drive each, and 1 dB of power by the bench table */
+static float lift(dwin_key_t *k, float f, float set, uint32_t v, unsigned *reads)
+{
+    const wattstab_key_t k17 = { PMR, 2u, 1u, 6u };
+    float g;
+    for (*reads = 0; (g = run(k, f, set, v)) > f && *reads < 99u; f = g, ++*reads) {
+        CHECK(g <= f * 1.0201f && g <= set);
+        CHECK(wattstab_watts(k17, PWRTAB_K_CW, 12.0f, g / step(1)) < 1.26f * wattstab_watts(k17, PWRTAB_K_CW, 12.0f, f / step(1)));
+    }
+    CHECK(!(g < f));
+    return f;
 }
 
 static void key_up(void)
 {
     dwin_key_t k;
     const float set = step(9), lo = 0.0792f;
+    unsigned n;
     memset(&k, 0xFF, sizeof k);                 /* whatever the last key-up left */
-    dwin_note(&k, 0, set, lo, 0.3f);
-    CHECK(dwin_supply(&k) == 0u);
-    float f = lo;
+    float f = call(&k, 0, 1, set, 0.3f);
+    CHECK(same(f, lo) && dwin_supply(&k) == 0u);
     for (unsigned i = 0; i < 3u; i++) { f = run(&k, f, set, 1380u); CHECK(same(f, lo)); }
-    f = run(&k, f, set, 1380u); CHECK(same(f, set));        /* four reads over 13.2 V: what was set, no more */
-    f = run(&k, f, set, 1320u); CHECK(same(f, lo));         /* one at 13.2 V: the edge at once */
+    f = lift(&k, f, set, 1380u, &n); CHECK(same(f, set) && n == 6u);     /* four reads over 13.6 V, then up to what was set */
+    f = run(&k, f, set, 1360u); CHECK(same(f, lo));         /* one at 13.6 V: the edge at once */
     for (unsigned i = 0; i < 20u; i++) { f = run(&k, f, set, 1400u); CHECK(same(f, lo)); }   /* and to the unkey: no pumping */
 
-    dwin_note(&k, 0, set, lo, lo);              /* the next key-up starts afresh */
+    f = call(&k, 0, 1, step(10), lo);           /* the next key-up starts afresh; the longest lift */
     CHECK(dwin_supply(&k) == 0u && !k.fell && !k.lifted);
-    f = lo;
-    for (unsigned i = 0; i < 40u; i++) { f = run(&k, f, set, i % 4u == 3u ? 1319u : 1400u); CHECK(same(f, lo)); }     /* one low read in four */
+    for (unsigned i = 0; i < 3u; i++) f = run(&k, f, step(10), 1400u);
+    f = lift(&k, f, step(10), 1400u, &n); CHECK(same(f, step(10)) && n == 12u);
+    f = call(&k, 0, 1, set, f);
+    for (unsigned i = 0; i < 40u; i++) { f = run(&k, f, set, i % 4u == 3u ? 1359u : 1400u); CHECK(same(f, lo)); }     /* one low read in four */
 
-    dwin_note(&k, 0, set, lo, lo);              /* a protection or a cap put less there: never given back */
+    (void)call(&k, 0, 1, set, lo);              /* a protection or a cap put less there: never given back */
     f = 0.05f;
     for (unsigned i = 0; i < 9u; i++) { f = run(&k, f, set, 1400u); CHECK(same(f, 0.05f)); }
 
-    dwin_note(&k, 0, set, lo, lo);              /* keyed, a recall of more power may not raise it: nor does the supply */
-    dwin_note(&k, 1, step(10), lo, lo);
-    f = lo;
-    for (unsigned i = 0; i < 4u; i++) f = run(&k, f, step(10), 1400u);
+    /* power calls while keyed. The same power set again, at every read of the lift, neither jumps it nor ends it, and after
+     * the lift the guard is still on (review-window-guard, 3) */
+    f = call(&k, 0, 1, set, lo);
+    for (unsigned i = 0; i < 12u; i++) {
+        const float was = f;
+        f = run(&k, f, set, 1400u);
+        CHECK(f <= was * 1.0201f);
+        const float g = call(&k, 1, 0, set, f);
+        CHECK(same(f, g));
+    }
     CHECK(same(f, set));
-    dwin_note(&k, 0, step(8), step(8), step(8));    /* set at the edge itself, then the same recall */
-    dwin_note(&k, 1, step(10), lo, lo);
-    f = lo;
-    for (unsigned i = 0; i < 9u; i++) f = run(&k, f, step(10), 1400u);
-    CHECK(same(f, lo));
+    f = run(&k, f, set, 1250u); CHECK(same(f, lo));
+    for (unsigned i = 0; i < 20u; i++) { f = call(&k, 1, i & 1u, set, f); CHECK(same(f, lo)); f = run(&k, f, set, 1400u); CHECK(same(f, lo)); }
+    f = call(&k, 1, 1, step(12), f); CHECK(same(f, step(12)));      /* out of the window by hand: as set */
+    f = call(&k, 1, 1, set, f); CHECK(same(f, lo));                 /* and back: the edge, for good */
+    f = run(&k, f, set, 1400u); CHECK(same(f, lo));
 
-    dwin_note(&k, 0, step(12), step(12), 0.0f);     /* outside the window: nothing taken, nothing given */
-    f = step(12);
-    for (unsigned i = 0; i < 9u; i++) { f = run(&k, f, step(12), 1400u); CHECK(same(f, step(12))); }
+    /* the supply falls while the power is set outside: no second lift inside either */
+    f = call(&k, 0, 1, set, lo);
+    for (unsigned i = 0; i < 12u; i++) f = run(&k, f, set, 1400u);
+    f = call(&k, 1, 1, step(12), f);
+    f = run(&k, f, step(12), 1250u); CHECK(same(f, step(12)));
+    for (unsigned i = 0; i < 5u; i++) f = run(&k, f, step(12), 1400u);
+    f = call(&k, 1, 1, set, f); CHECK(same(f, lo));
+    for (unsigned i = 0; i < 9u; i++) { f = run(&k, f, set, 1400u); CHECK(same(f, lo)); }
+
+    /* more power by hand, on a clear supply: through the window by the lift, never at once */
+    f = call(&k, 0, 1, step(3), 0.0f);
+    for (unsigned i = 0; i < 9u; i++) { f = run(&k, f, step(3), 1400u); CHECK(same(f, step(3))); }
+    f = call(&k, 1, 1, set, f); CHECK(same(f, lo));
+    f = lift(&k, f, set, 1400u, &n); CHECK(same(f, set));
+    f = call(&k, 1, 1, step(10), f); CHECK(same(f, set));
+    f = lift(&k, f, step(10), 1400u, &n); CHECK(same(f, step(10)));
+    f = call(&k, 1, 1, set, f); CHECK(same(f, set));                /* less: at once */
+
+    f = call(&k, 0, 1, set, lo);                /* keyed, a recall of more power may not raise it: nor does the supply */
+    f = call(&k, 1, 0, step(10), f);
+    for (unsigned i = 0; i < 3u; i++) f = run(&k, f, step(10), 1400u);
+    f = lift(&k, f, step(10), 1400u, &n);
+    CHECK(same(f, set));
+    f = call(&k, 0, 1, step(8), step(8));       /* set at the edge itself, then the same recall, capped as the radio caps it */
+    f = call(&k, 1, 0, step(10), f);
+    f = f < step(8) ? f : step(8);
+    for (unsigned i = 0; i < 9u; i++) f = run(&k, f, step(10), 1400u);
+    CHECK(f <= step(8));
+
+    /* a recall to a power past the window, capped at one inside it by the lift: a low read still brings the edge */
+    f = call(&k, 0, 1, set, lo);
+    for (unsigned i = 0; i < 12u; i++) f = run(&k, f, set, 1400u);
+    (void)call(&k, 1, 0, step(12), f);
+    CHECK(same(f, set) && same(run(&k, f, step(12), 1250u), lo));
+    /* and a factor kept from another band by a move, inside on a supply that doesn't clear it: the edge at the next read, never up */
+    (void)call(&k, 0, 1, step(12), 0.0f);
+    f = 0.095f;
+    for (unsigned i = 0; i < 9u; i++) { f = run(&k, f, step(12), 1250u); CHECK(same(f, lo)); }
+
+    f = call(&k, 0, 1, step(12), 0.0f);         /* outside the window: nothing taken, nothing given */
+    for (unsigned i = 0; i < 9u; i++) { f = run(&k, f, step(12), i & 1u ? 1400u : 1200u); CHECK(same(f, step(12))); }
+
+    /* any calls and reads at all: inside the window only after four clear reads, never after a low one; never over what is
+     * set; up only by the lift or a call that may */
+    uint32_t x = 1u;
+    for (unsigned t = 0; t < 20000u; t++) {
+        float s = step(1u + (x = x * 1664525u + 1013904223u) / 300000000u);
+        unsigned good = 0, low = 0, in = 0;
+        f = call(&k, 0, 1, s, f);
+        for (unsigned i = 0; i < 40u; i++) {
+            const float was = f;
+            x = x * 1664525u + 1013904223u;
+            if ((x >> 28) < 3u) {
+                const int may = (x >> 20) & 1u;
+                const float to = step(1u + ((x >> 8) & 0xFFu) % 14u);
+                f = call(&k, 1, may, to, f);
+                if (!may && f > was) f = was;
+                if (f > was) CHECK(may);
+                s = to;
+            } else {
+                const uint32_t v = (x >> 24 & 15u) == 0u ? 1300u : 1400u;
+                good = v == 1400u ? good + 1u : 0u;
+                low |= v == 1300u && in;
+                f = run(&k, f, s, v);
+                CHECK(f <= was * 1.0201f);
+            }
+            CHECK(f <= s + 1e-6f || f <= was);
+            const int inside = f > 0.07925f && f < 0.10885f;
+            in |= (unsigned)inside;
+            CHECK(!inside || (good >= 4u && !low));
+        }
+    }
 }
 
 int main(void)
@@ -124,6 +259,7 @@ int main(void)
     table();
     steps();
     bias();
+    levels();
     key_up();
     printf("drivewin: %d checks, %d failures\n", checks, failures);
     return failures != 0;

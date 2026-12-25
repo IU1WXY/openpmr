@@ -225,6 +225,7 @@ static void case_crypt(void)
     reset();
 }
 
+_Bool Pmr171Sstv_Armed(void) { return 0; }    /* window-guard */
 int main(void)
 {
     struct oproto_msg m;

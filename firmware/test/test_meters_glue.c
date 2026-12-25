@@ -332,6 +332,25 @@ static int supply_run(uint16_t volts_10mv, uint32_t live, uint32_t *shown)
     *shown = pwmt.voltage;
     return Pmr171TxProtect_KeyUpAnswer();
 }
+/* window-guard: each supply read while keyed goes on to RadioManagement_WindowDrive as it was read, one every 80 ms; none in
+ * receive. From there to the drive: test_pwrfloor_glue.c, over the radio's own RadioManagement_WindowDrive */
+static void t_window_reads(void)
+{
+    static const uint16_t volts[] = { 1200u, 1320u, 1360u, 1380u };
+    uint32_t shown;
+    for (unsigned k = 0; k < sizeof volts / sizeof volts[0]; k++) {
+        win_reads = win_v = 0;
+        (void)supply_run(volts[k], 100u, &shown);
+        CHECK(win_reads == 0u, "%u supply reads for the window guard in receive", (unsigned)win_reads);
+        const uint32_t t0 = now_ms;
+        ts.txrx_mode = TRX_MODE_TX;
+        while (now_ms - t0 < 1600u) tick();
+        CHECK(win_reads >= 18u && win_reads <= 21u, "%u supply reads for the window guard in 1.6 s of TX", (unsigned)win_reads);
+        CHECK(win_v >= volts[k] && win_v < volts[k] + 6u, "%u.%02u V read as %u", volts[k] / 100u, volts[k] % 100u, (unsigned)win_v);
+        ts.txrx_mode = TRX_MODE_RX;
+        tick();
+    }
+}
 static void t_volt_cal(void)
 {
     static const uint32_t live[] = { 100u, 0u, 200u };
@@ -637,6 +656,8 @@ int main(void)
     t_results();
     t_coupling();
     t_volt_cal();
+    volt_saved = 100;
+    t_window_reads();
     t_scan_lift();
     t_out_trip();
     t_no_power();

@@ -52,7 +52,7 @@ void  Pmr171PttStop_NewCarrier(void) { }
 _Bool Pmr171PttStop_ProgramWaits(void) { return 0; }
 _Bool Pmr171PttStop_OnAir(void) { return 0; }
 _Bool Pmr171PttStop_Sending(void) { return 0; }
-_Bool Pmr171PttStop_SteadyTones(void) { return 0; }
+uint8_t Pmr171PttStop_SteadyTones(uint16_t *from_hz, uint16_t *to_hz) { (void)from_hz; (void)to_hz; return 0; }
 void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 #else
 #include "cat_driver.h"
@@ -96,10 +96,13 @@ static _Bool sending(void)
 
 _Bool Pmr171PttStop_Sending(void) { return sending(); }
 
-_Bool Pmr171PttStop_SteadyTones(void)
+uint8_t Pmr171PttStop_SteadyTones(uint16_t *from_hz, uint16_t *to_hz)
 {
-    return Pmr171Ft8_Sending() || Pmr171Js8_Sending() || Pmr171Olivia_Sending()
-        || Pmr171Aprs_Sending() || Pmr171Sstv_Sending();
+    if (Pmr171Ft8_Sending()) { Pmr171Ft8_TxHz(from_hz, to_hz); return 1; }
+    if (Pmr171Js8_Sending()) { Pmr171Js8_TxHz(from_hz, to_hz); return 1; }
+    if (Pmr171Olivia_Sending()) { Pmr171Olivia_TxHz(from_hz, to_hz); return 2; }
+    if (Pmr171Sstv_Armed()) { *from_hz = 1200; *to_hz = 2300; return 2; }
+    return 0;
 }
 
 static _Bool link_tx(void) { return CatDriver_CatPttActive() || Pmr171Oproto_PttActive(); }

@@ -920,7 +920,8 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 
 #ifdef PMR171_BOARD
 /* window-guard: on 17 and 12 m a steady carrier starts at a drive window's lower edge (firmware/wattset/drivewin.h). When the
- * supply read in this key-up clears the window, what the guard took off comes back; when it falls again, the edge */
+ * supply read in this key-up clears the window, what the guard took off comes back, 2 % of drive a read; when it falls again,
+ * the edge, at once and to the unkey */
 void RadioManagement_WindowDrive(uint32_t v10mv)
 {
     const float32_t now = ts.tx_power_factor;

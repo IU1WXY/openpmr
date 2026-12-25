@@ -57,6 +57,10 @@ enum { KY_PSK_OFF, KY_PSK_ON, KY_PSK_POST };
 #endif
 #ifndef KY_SSTV
 #define Pmr171Sstv_Sending() 0
+#define Pmr171Sstv_Armed() 0
+#define Pmr171Ft8_TxHz(a, b) ((void)(a), (void)(b))     /* window-guard: where the sends lie */
+#define Pmr171Js8_TxHz(a, b) ((void)(a), (void)(b))
+#define Pmr171Olivia_TxHz(a, b) ((void)(a), (void)(b))
 #define Pmr171Sstv_PttStop() ((void)0)
 #endif
 #ifndef KY_CARRIER                                         /* TUNE is ts.tune; the tuner's tune and the SWR sweep */

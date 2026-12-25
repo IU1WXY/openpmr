@@ -1438,6 +1438,7 @@ static void test_js8_heard_slots(void)
 #ifndef PMR171_RX_ONLY
 static void test_wspr_send(void);
 #endif
+_Bool Pmr171Sstv_Armed(void) { return 0; }    /* window-guard */
 int main(int argc, char **argv)
 {
 #ifndef PMR171_RX_ONLY

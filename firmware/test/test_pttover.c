@@ -140,6 +140,10 @@ void Pmr171Sstv_PttStop(void) {}
 static bool c_acall;                     /* A-CALL sends: between two texts its stop is all that ends it */
 #define Pmr171Acall_Sending() c_acall
 #define Pmr171Sstv_Sending() 0
+#define Pmr171Sstv_Armed() 0
+#define Pmr171Ft8_TxHz(a, b) ((void)(a), (void)(b))     /* window-guard: where the sends lie */
+#define Pmr171Js8_TxHz(a, b) ((void)(a), (void)(b))
+#define Pmr171Olivia_TxHz(a, b) ((void)(a), (void)(b))
 #define Pmr171PttPin_Raw(l) ptt_down()
 #define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() c_tuner

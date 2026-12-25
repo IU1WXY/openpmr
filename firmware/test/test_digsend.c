@@ -20,6 +20,7 @@
 #include "rsmp.h"
 #include "sstv.h"
 #include "audiofx.h"
+#include "drivewin.h"
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -328,6 +329,7 @@ static const struct { float lo, hi; bool steady; } band[SENDERS] = {
 };
 static const char form[] = "[WRAP:beg][WRAP:lf][WRAP:fn test.txt]<flmsg>4.0 plaintext :ti:4 test :mg:5 hello[WRAP:chksum 0000][WRAP:end]";
 
+static float ft_hz = 1500;         /* where FT8 and FT4 go out */
 static uint8_t robot36(void)       /* the shortest picture: whole in SECS */
 {
     uint8_t m = 0;
@@ -341,7 +343,7 @@ static void prepare(int s, bool lsb, uint32_t lead_ms)
     ov_audio = ov_done = js_audio = js_done = tx_audio = tx_done = t_keyed = t_done = 0;
     t_state = OPROTO_SSTV_IDLE;
     if (s <= FT4) {
-        rc = fx_tx_prepare(&fx, s == FT4 ? FX_FT4 : FX_FT8, "CQ TEST AA00", 1500, AUDIO_SAMPLE_RATE, lead_ms);
+        rc = fx_tx_prepare(&fx, s == FT4 ? FX_FT4 : FX_FT8, "CQ TEST AA00", ft_hz, AUDIO_SAMPLE_RATE, lead_ms);
         fx_tx_sideband(&fx, lsb);
         tx_audio = 2;
     } else if (s <= JS8U) {
@@ -542,6 +544,38 @@ static void sources(void)
     ov_audio = js_audio = tx_audio = t_state = 0;
 }
 
+/* window-guard: the level each send has against CW's is what wattset/drivewin.c says it is, so that its window on 17 and 12 m
+ * is judged by the drive the bench would see. from, to: the audio Hz the sender's glue gives (pmr171_pttstop_glue.c) */
+static float path_gain(void) { return (float)ts.alc_tx_postfilt_gain_var / 2.0f + 0.5f; }
+static void level_is(dwin_level_t l, double least, double most, const char *what, float hz, int comp)
+{
+    CHECK(most <= l.hi * 1.004 && most > l.hi * 0.75, "%s at %.0f Hz, compressor %d: %.3f of CW's, the guard's most %.3f", what, hz, comp, most, l.hi);
+    CHECK(least >= l.lo * 0.996, "%s at %.0f Hz, compressor %d: %.3f of CW's, the guard's least %.3f", what, hz, comp, least, l.lo);
+}
+static void guard_levels(void)
+{
+    ts.dmod_mode = DEMOD_USB;
+    ts.tx_audio_source = TX_AUDIO_DIG;
+    ts.tx_filter = 0;
+    for (int f = 0; f < 5; f++)             /* each TX filter, and none */
+        for (ft_hz = 300; ft_hz <= 2700; ft_hz += 150)
+            for (int16_t comp = -1; comp <= 2; comp++) {
+                ts.tx_filter = (uint8_t)(f < 4 ? f : 0);
+                ts.flags1 = f == 4 ? FLAGS1_SSB_TX_FILTER_DISABLE : 0;
+                len = 24000;
+                prepare(FT8, false, 0);
+                key_up(comp, 0);
+                run(0, 0);
+                double lo = 9;
+                for (int i = 9600; i < len; i++) lo = fmin(lo, hypot(I[0][i], Q[0][i]));
+                level_is(dwin_tones(0, (uint16_t)ft_hz, (uint16_t)(ft_hz + 100), path_gain()), lo, top_of(9600, len), "FT8", ft_hz, comp);
+            }
+    ft_hz = 1500;
+    ts.tx_filter = 0;
+    ts.flags1 = 0;
+    ov_audio = js_audio = tx_audio = t_state = 0;
+}
+
 /* what the radio makes itself past the samples' format: TUNE, RTTY's and PSK's generators at their int16 full scale */
 static void others(void)
 {
@@ -558,6 +592,7 @@ static void others(void)
             run(0, 0);
             const double t = top_of(4800, len);
             if (verbose) printf("%-15s %-8d %.3f\n", o == 0 ? "TUNE" : o == 1 ? "RTTY" : "PSK", comp, t);
+            if (o < 2) level_is(o ? DWIN_L_RTTY : DWIN_L_TUNE, t, t, o ? "RTTY" : "TUNE", 0, comp);
             CHECK(t > 0.85 && t < 1.2, "%s, compressor %d: %.3f", o == 0 ? "TUNE" : o == 1 ? "RTTY" : "PSK", comp, t);
         }
     ts.tune = ts.dvmode = false;
@@ -739,6 +774,14 @@ int main(int argc, char **argv)
                 CHECK(r[0].alc_hi / r[0].alc_lo < (band[s].steady ? 1.15 : 1.35), AT "the ALC pumps, %.3f to %.3f", ATV, r[0].alc_lo, r[0].alc_hi);
                 CHECK(r[0].width < band[s].hi - band[s].lo + (s == SSTV ? 200 : 0) && r[0].out < r[1].out + 1, AT "%.0f Hz wide, %.1f dB outside", ATV, r[0].width, r[0].out);
                 CHECK(r[0].top_edge < r[0].top * 1.10 && r[0].out_edge < r[1].out_edge + 1, AT "a spike at an end, %.3f (%.3f), %.1f dB outside", ATV, r[0].top_edge, r[0].top, r[0].out_edge);
+                {
+                    const bool wide = s == SSTV || s >= OLIVIA;     /* their level swings: the mean over the least, the peak at the most */
+                    const uint16_t a = s == SSTV ? 1200 : s == OLIVIA ? 1000 : s == NBEMS ? 1250 : 1500;
+                    const uint16_t b = s == SSTV ? 2300 : s == OLIVIA ? 2000 : s == NBEMS ? 1750 : s <= FT4 ? 1600 : 1750;
+                    const dwin_level_t l = dwin_tones(wide, a, b, path_gain());
+                    CHECK(r[0].top <= l.hi * 1.004 && r[0].top > l.hi * 0.80, AT "level %.3f, the guard's most %.3f", ATV, r[0].top, l.hi);
+                    CHECK(r[0].rms >= l.lo * (s >= OLIVIA ? 0.80 : 0.95), AT "level %.3f, the guard's least %.3f", ATV, r[0].rms, l.lo);
+                }
                 CHECK(voiced == 0, AT "the voice EQ or compressor ran", ATV);
                 CHECK(r[0].tail < 1e-3, AT "%.1e after the send's end", ATV, r[0].tail);
             }
@@ -746,6 +789,7 @@ int main(int argc, char **argv)
     ends();
     sources();
     others();
+    guard_levels();
     usb_iq();
     tx_voice_ceiling = TX_PEAK_MAX;    /* the last cut alone (test_voicelim: the limiter before it) */
     ceiling();
