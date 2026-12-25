@@ -17,6 +17,8 @@ sysbus Tag <0x40015834 4> "SAI1B_SR" 0x20000
 sysbus Tag <0x40015C14 4> "SAI2A_SR" 0x20000
 sysbus Tag <0x40015C34 4> "SAI2B_SR" 0x20000
 sysbus LoadELF @../../build/emulator/fw.elf
+# Renode guesses where the vector table is from the ELF, and a block for ITCM in it makes the guess wrong
+sysbus.cpu VectorTableOffset 0x08020000
 logLevel 3
 # These three keep it at real time on a desktop PC. The real core does up to 400 million instructions a
 # second, this gives 50, and the audio stream at half rate leaves the screen enough of them, so what the
