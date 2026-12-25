@@ -7,6 +7,8 @@
 #include "txprotect.h"
 #include "eepromcal.h"
 #include "tuner.h"
+#include <math.h>
+#include TXLVL   /* audio_driver.h's AM and SSB levels */
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -40,11 +42,10 @@ static const pa_power_levels_info_t mchf_power_levelsInfo = { mchf_levels, 5 };
 static power_level_desc_t step_levels[PMR171_POWER_STEPS];
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { step_levels, PMR171_POWER_STEPS };
 static uint8_t pmr171_step_now;
-/* pwr-watts (#66): SetPowerLevel's lower step asked for (the cap); no tune, no protection step, no AM hold here */
+/* pwr-watts (#66): SetPowerLevel's lower step asked for (the cap); no tune, no protection step here */
 static uint8_t pmr171_cap_now;
 static bool RadioManagement_Tuning(void) { return tuning != 0; }
 static bool Pmr171TxProtect_Stepped(void) { return stepped != 0; }
-static uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { (void)am; return 0; }
 
 /* the board: model, variant and power range, as the eepromcal glue reads them */
 static int steps_on = 1;
@@ -72,6 +73,60 @@ bool RadioManagement_SetPowerLevel(const BandInfo *band, power_level_t power_lev
 
 static void board(uint8_t a, uint8_t mode) { variant = a; ts.dmod_mode = mode; }
 
+/* am-level: AM on the step set: at every step, on power ranges 0 and 1 and every board variant, with the tuner's floor and
+ * each cap (a tune's own level, the heat's and the duty's hold and step-down, the SWR trip) AM drives, shows and caps as SSB */
+typedef struct { uint8_t now, cap, drive, use, shown, step; bool modified, high; int32_t power; } got_t;
+static got_t key(uint8_t mode, uint8_t s, unsigned c)
+{
+    static const uint8_t lv1 = PMR171_POWER_STEPS - 1u;
+    got_t g;
+    ts.dmod_mode = mode;
+    held = stepped = tuning = 0; swrm.high_vswr_detected = false; ts.txrx_mode = TRX_MODE_RX; ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT;
+    uint8_t lv = (uint8_t)(PMR171_POWER_STEPS - s);
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)lv);
+    if (c != 0u) ts.txrx_mode = TRX_MODE_TX;
+    if (c == 1u) { held = lv1; stepped = 1; }                              /* the hot PA: step 1 */
+    if (c == 2u) held = (int)PMR171_POWER_STEPS - 10;                      /* the duty's cap at 10 */
+    if (c == 3u) { tuning = 1; ts.tune_power_level = lv = (uint8_t)(PMR171_POWER_STEPS - 6u); }   /* a tune at 6 */
+    if (c == 5u) { stepped = 1; lv = lv1; }                                /* cooled while keyed: still stepped down */
+    if (c == 4u) { swrm.high_vswr_detected = true; lv = lv1; }             /* the SWR trip's step 1 */
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)lv);
+    g = (got_t){ pmr171_step_now, pmr171_cap_now, RadioManagement_PowerStepDrive(s), RadioManagement_PowerStepUse(s),
+                 RadioManagement_PowerStepShown(), RadioManagement_PowerStep(), ts.power_modified, RadioManagement_PowerIsHigh(), ts.power };
+    held = stepped = tuning = 0; swrm.high_vswr_detected = false; ts.txrx_mode = TRX_MODE_RX;
+    return g;
+}
+static void test_am_level(void)
+{
+    static const uint8_t fl[] = { 0, 9, 14 };
+    unsigned n = 0;
+    for (range = 0; range <= 1u; range++)
+        for (variant = 0; variant <= 3u; variant++)
+            for (unsigned f = 0; f < 3u; f++)
+                for (unsigned c = 0; c <= 5u; c++)
+                    for (uint8_t s = 1; s <= PMR171_POWER_STEPS; s++, n++) {
+                        tun_floor = fl[f];
+                        const got_t a = key(DEMOD_AM, s, c), u = key(DEMOD_USB, s, c);
+                        CHECK(a.now == u.now && a.cap == u.cap && a.drive == u.drive && a.use == u.use && a.shown == u.shown
+                              && a.step == u.step && a.modified == u.modified && a.high == u.high && a.power == u.power);
+                        const uint8_t top = eepromcal_step_top(model, variant, 0), want = s < fl[f] ? fl[f] : s;
+                        if (c == 0u) CHECK(a.now == (want > top ? top : want) && a.cap == 0u);
+                        if (c == 1u) CHECK(a.now == 1u && a.cap == 1u);
+                        if (c == 2u) CHECK(a.now <= 10u && a.cap == 10u);
+                        if (c == 3u) CHECK(a.now == 6u && a.cap == 6u);
+                        if (c == 4u) CHECK(a.now == 1u);
+                        if (c == 5u) CHECK(a.now == 1u && a.cap == 1u);
+                    }
+    CHECK(n == 2u * 4u * 3u * 6u * 30u);
+    range = 0; variant = 2; tun_floor = 0;
+    /* at one factor AM's peak (the carrier, 2 x its level on I and Q, and both sidebands at the ALC's knee) is under SSB's,
+     * and its carrier a quarter of the peak's power (tx-power-b.md: 0.976, 1.037 and 0.499 of full scale) */
+    const double ssb = ALC_KNEE * SSB_GAIN_COMP / 32768.0, car = sqrt(2.0) * 2.0 * AM_CARRIER_LEVEL * AM_GAIN_COMP / 32768.0;
+    const double peak = car + 2.0 * ALC_KNEE * AM_ALC_GAIN_CORRECTION * AM_GAIN_COMP / 32768.0;
+    CHECK(peak < ssb && fabs(peak - 0.976) < 0.001 && fabs(car - 0.499) < 0.001);
+    CHECK(car * car / (peak * peak) > 0.25 && car * car / (peak * peak) < 0.27);
+}
+
 int main(void)
 {
     static const BandInfo b40 = { 0 };
@@ -93,9 +148,10 @@ int main(void)
     RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 28u));   /* a channel's or a kept 28 */
     CHECK(RadioManagement_PowerStepSet() == 28 && pmr171_step_now == 25 && ts.power_modified);
     CHECK(RadioManagement_PowerStepShown() == 25 && RadioManagement_PowerStep() == 25);
-    board(2, DEMOD_AM);    /* AM keeps UHSDR's limit as its step, 2 */
+    board(2, DEMOD_AM);    /* am-level: AM on the step set (was UHSDR's AM limit as a step, 2) */
     RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 20u));
-    CHECK(pmr171_step_now == 2 && ts.power_modified);
+    CHECK(pmr171_step_now == 20 && !ts.power_modified && ts.power == 0);
+    test_am_level();
 
     /* chan-step-30 (release audit item 40): a channel's recall, as pmr171_chanui_glue.c's recall_body sets its stored
      * step (level 30 - step, no clamp of its own). A 2 outside FM: 26, 28 and 30 come back at that step. A 0, 1 and 3:
@@ -192,9 +248,9 @@ int main(void)
     RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 1u));
     CHECK(pmr171_step_now == 1);
     swrm.high_vswr_detected = false;
-    /* AM in steps keeps its step 2 over the floor, and the note's step follows the mode at once */
+    /* am-level: AM in steps on the step set, raised to the floor as every mode (was held at step 2) */
     board(2, DEMOD_AM);
-    CHECK(RadioManagement_PowerStepDrive(20) == 2 && RadioManagement_PowerStepDrive(5) == 2);
+    CHECK(RadioManagement_PowerStepDrive(20) == 20 && RadioManagement_PowerStepDrive(5) == 14);
     board(2, DEMOD_USB);
     CHECK(RadioManagement_PowerStepDrive(20) == 20 && RadioManagement_PowerStepDrive(5) == 14 && RadioManagement_PowerStepDrive(0) == 0);
     tun_floor = 0;                                        /* Low power on, or a band not measured */
@@ -208,6 +264,9 @@ int main(void)
     CHECK(RadioManagement_PowerStepTop() == 0 && RadioManagement_PowerIsHigh());
     ts.power_level = PA_LEVEL_HIGH;
     CHECK(!RadioManagement_PowerIsHigh());
+    board(2, DEMOD_AM);                                   /* and UHSDR's AM limit with them: 2 W */
+    RadioManagement_SetPowerLevel(&b40, PA_LEVEL_HIGH);
+    CHECK(ts.power == 2000 && ts.power_modified);
 
     printf("rmsteps glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

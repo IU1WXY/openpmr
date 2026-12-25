@@ -9,7 +9,7 @@
  * chunk held in RAM, SHA-256 over the image, the held chunk's other words,
  * word 0 (stack pointer and reset vector) last, and the whole image hashed
  * again from flash. Every erase and program goes through the update guard
- * (sectors 1-9, 0x08020000-0x0813FFFF) inside this module. */
+ * (sectors 1-11, 0x08020000-0x0817FFFF) inside this module. */
 #ifndef FWWRITER_H
 #define FWWRITER_H
 #include <stddef.h>
@@ -19,8 +19,14 @@
 #define FW_FLASH_BASE   0x08000000u
 #define FW_SECTOR_SIZE  0x20000u
 #define FW_APP_BASE     0x08020000u          /* sector 1: offsets count from here */
-#define FW_APP_END      0x08140000u          /* exclusive: the end of sector 9 */
-#define FW_IMAGE_MAX    (FW_APP_END - FW_APP_BASE)   /* 1,179,648 bytes */
+#define FW_APP_END      0x08180000u          /* exclusive: the end of sector 11 (layout-11) */
+#define FW_IMAGE_MAX    (FW_APP_END - FW_APP_BASE)   /* 1,441,792 bytes */
+/* layout-11: the older builds (to 1.0-beta1-test.13) kept settings and keys in pages in sectors 10-11, and the move to the
+ * store in 12-13 leaves them there. A sector that starts with their mark holds no image: it is never read out (the key
+ * slots are in it), and an image that doesn't reach it leaves it as it is. An image that does is refused unless the
+ * firmware that handed the update over had the CHS2 store in 12-13 in use: else the settings and keys may never have moved, and this would erase the
+ * only copy. In a rescue no firmware has looked at the store, so there it is refused whenever a page is there. */
+#define FW_OLD_LO       0x08140000u          /* sector 10 */
 #define FW_WORD         32u                  /* one flash word */
 #define FW_CHUNK_MAX    992u
 #define FW_SP_LOW       0x24000000u          /* the bootloader's stack check, strictly inside */
@@ -40,7 +46,7 @@ enum fw_reason { FW_R_NONE = 0, FW_R_TX = 1, FW_R_TX_PENDING = 2, FW_R_BATTERY =
 /* UPDATE_ACK's status */
 enum fw_ack_status { FW_A_OK = 0, FW_A_CRC = 1, FW_A_OFFSET = 2, FW_A_FLASH = 3 };
 
-/* The update guard: nonzero only for sectors 1-9, and for [addr, addr + len) wholly inside them. */
+/* The update guard: nonzero only for sectors 1-11, and for [addr, addr + len) wholly inside them. */
 int fw_guard_sector(uint32_t sector);
 int fw_guard_range(uint32_t addr, uint32_t len);
 
@@ -60,6 +66,8 @@ typedef struct {
     uint8_t model, variant;        /* this radio's, from the handoff block */
     uint16_t floor_mv;             /* battery floor: 0 (the default) is not set, and refuses every BEGIN */
     uint8_t takeover_links;        /* bit n: link n may take over an update begun on another (default 0) */
+    uint8_t store_in_use;          /* the firmware that handed over said its CHS2 store is in use: fw_room_why's in_use, for */
+                                   /*   every BEGIN; default 0, so a rescue or a hand-over that says nothing refuses */
     uint32_t idle_ms;              /* no chunk this long while receiving: waiting (default 10 s, 0 never) */
 } fw_config_t;
 void fw_config_default(fw_config_t *c, uint8_t model, uint8_t variant);
@@ -77,7 +85,7 @@ typedef struct {                   /* UPDATE_STATE */
     uint32_t next, size;
     uint8_t sha256[32];
     uint8_t erased, to_erase;
-    uint16_t held;                 /* bit n: sector n of 1-9 isn't blank */
+    uint16_t held;                 /* bit n: sector n of 1-11 isn't blank (an old settings page counts as blank) */
     uint8_t flash_sector;          /* with FW_R_FLASH: the sector for "Flash error in sector N" */
 } fw_status_t;
 
@@ -93,15 +101,20 @@ uint32_t fw_crc32(uint32_t crc, const void *p, size_t n);     /* IEEE (zlib's); 
  * FW_R_IMAGE. For the app's BEGIN too. An image with no mark passes: the client has asked the person. */
 uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant);
 
+int fw_old_page(const fw_ops_t *ops, uint32_t sector);        /* 1: 10 or 11, and an older build's settings page is there */
+/* May an image of size bytes go over sectors 10-11: 0, or FW_R_IMAGE. in_use: a running firmware has the CHS2 store in
+ * use (Pmr171Chan_IsChs2); its header is looked at all the same. Reads one flash word at a time. */
+uint8_t fw_room_why(const fw_ops_t *ops, uint32_t size, int in_use);
+
 typedef struct {
     fw_ops_t ops;
     fw_config_t cfg;
     fw_begin_t img;
     uint32_t padded, next, last_ms, bad_at, chunk0_len, guard_refused;
-    uint16_t held;
+    uint16_t held, ours;           /* ours: bit n, this writer erased sector n */
     uint8_t state, reason, owner, link_up, flash_sector, have0;
-    uint8_t erase_list[9], n_erase, n_erased, bad_tries, sha_tries;
-    uint8_t flash_errs[10];
+    uint8_t erase_list[11], n_erase, n_erased, bad_tries, sha_tries;
+    uint8_t flash_errs[12];        /* by sector, 1-11 */
     uint8_t chunk0[FW_CHUNK_MAX];  /* the first chunk, held until the vectors */
 } fw_t;
 
@@ -119,7 +132,8 @@ int fw_hello(fw_t *w, uint8_t link);
 void fw_link_lost(fw_t *w, uint8_t link);
 void fw_poll(fw_t *w);             /* one erase step, the idle time-out, the watchdog */
 void fw_status(const fw_t *w, fw_status_t *st);
-/* FLASH_READ (0, or -1 outside sectors 1-9: ERROR 3) and UPDATE_GET's hash of size bytes */
+/* FLASH_READ (0, or -1 outside sectors 1-11: ERROR 3) and UPDATE_GET's hash of size bytes; sectors 10-11 read as blank
+ * until this writer has erased them */
 int fw_read(fw_t *w, uint32_t offset, uint8_t *dst, uint32_t len);
 int fw_hash(fw_t *w, uint32_t size, uint8_t out[32]);
 /* The only way to the flash's erase and program: guarded, -1 when refused. */

@@ -158,8 +158,8 @@ enum arena_rc fx_close(struct fx *e)
 void fx_set_offset(struct fx *e, int64_t offset_ms) { e->cfg.offset_ms = offset_ms; }
 
 /* A cut drops the slot TX keyed in, and the one before it when the audio is still a little behind the clock. It
- * doesn't reach further back: at midnight the UTC offset drops by a day and the slots start again near 0, far below
- * a cut from before it, and those must decode. */
+ * doesn't reach further back: when the clock is put back the slots start again below a cut from before it, and those
+ * must decode. Midnight UTC is no such step: the offset's days are added back and the slots count on. */
 #define CUT_BACK 2
 static bool cut_covers(const struct fx *e, int64_t slot)
 {

@@ -47,6 +47,9 @@ static int carrier;
 static bool Pmr171PttStop_Carrier(void) { return carrier != 0; }   /* TUNE, a tune, the sweep: on the air */
 static int on_air;
 static bool Pmr171PttStop_OnAir(void) { return on_air != 0; }
+static int tx_keyed, sending;
+static int Pmr171TxRefuse_Keyed(void) { return tx_keyed; }         /* a key-up held on any route */
+static bool Pmr171PttStop_Sending(void) { return sending != 0; }   /* a send in hand, between two key-ups too */
 static uint8_t tx_policy(void *ctx, uint32_t hz) { (void)ctx; (void)hz; return 0; }
 static uint8_t tx_protect(void *ctx) { (void)ctx; return 0; }
 static void send_error(uint8_t code, uint8_t type, uint8_t seq) { (void)type; (void)seq; errors++; last_error = code; }
@@ -113,7 +116,7 @@ int main(void)
     ab_keyed = 1;                                  /* tuning, another port's PTT, VOX: ERROR 7, nothing done */
     actions = 0;
     CHECK(!vfo_ctl(&m, 2) && actions == 0 && errors == 1 && last_error == OPE_BUSY);
-    m.u.vfo_ctl.action = OPROTO_VFO_SWAP;          /* A/B keeps its own rule: opctl_may_retune only */
+    m.u.vfo_ctl.action = OPROTO_VFO_SWAP;          /* A/B: not the A=B key's test, but the rules below */
     CHECK(vfo_ctl(&m, 3) && actions == 1 && last_action == P171_UA_SWAP);
     ab_keyed = 0; errors = 0; actions = 0;
     ts.ptt_req = true;                             /* a key-up asked for: every action busy */
@@ -138,6 +141,18 @@ int main(void)
         m.u.vfo_ctl.action = all[i]; m.u.vfo_ctl.value = 0;
         CHECK(!vfo_ctl(&m, 5) && errors == (int)i + 1 && last_error == OPE_BUSY && actions == 0);
     }
+    on_air = 0;
+    /* Aram's review of #414: PTT held by CAT, Bluetooth, VOX or the keyer, or typed CW between its elements or FT8 before
+     * its slot: the next key-up would move, so every action is busy, as a scan's start is; after it, taken */
+    for (int how = 0; how < 3; how++) {
+        tx_keyed = how == 0; sending = how == 1; split = 0; errors = 0; actions = 0;
+        for (unsigned i = 0; i < sizeof all; i++) {
+            m.u.vfo_ctl.action = all[i]; m.u.vfo_ctl.value = all[i] == OPROTO_VFO_SPLIT;
+            CHECK(vfo_ctl(&m, 7) == (how == 2) && errors == (how == 2 ? 0 : (int)i + 1));
+        }
+        CHECK(split == (how == 2) && (how == 2 || (last_error == OPE_BUSY && actions == 0)));
+    }
+    tx_keyed = sending = split = 0; errors = 0; actions = 0;
 
     printf("vfoctl glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

@@ -10,7 +10,9 @@ static int fails;
 
 #define TRX_MODE_TX 1
 #define FLAGS1_CAT_IN_SANDBOX 0x0100
-static struct { uint32_t flags1; uint8_t txrx_mode, dmod_mode; } ts;
+typedef struct { uint8_t band_mode; } BandInfo;
+static BandInfo band_now;
+static struct { uint32_t flags1; uint8_t txrx_mode, dmod_mode; const BandInfo *band; } ts = { .band = &band_now };
 static int carrier;                 /* a tune or the sweep, between two of its key-ups */
 static int Pmr171PttStop_OnAir(void) { return ts.txrx_mode == TRX_MODE_TX || carrier; }
 static struct { uint32_t tune_new; } df;
@@ -23,6 +25,8 @@ static uint32_t freq_delta(void) { return 0; }
 static void sandbox_note(void) { notes++; }
 static VfoReg *other_vfo(void) { oth_after_tune = tune_calls > 0; return &other; }
 static void Pmr171UiKeys_TuneBand(uint32_t hz) { tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
+static int keeps;   /* am-level: the band moves that keep the mode a program just set */
+static void Pmr171UiKeys_TuneBandKeep(uint32_t hz) { keeps++; Pmr171UiKeys_TuneBand(hz); }
 /* scan-remote-stop: a set ends a running scan first (Pmr171ChanUi_RemoteSet), before it reads the dial or the mode:
  * the scan's end may move them (a priority look goes back). stop_hz: where the scan's end leaves the dial, 0 no move */
 static int stops, applies, bands;
@@ -50,6 +54,42 @@ static int get_active_vfo(void) { return 0; }
 static void UiDriver_SelectBandMemory(int v, uint8_t b) { (void)v; (void)b; bands++; df.tune_new = 21074000u; }
 
 #include CATFREQ
+
+/* am-level: 0x0A then 0x09: the mode holds through the next frequency, then the band's side is picked again */
+static void test_mode_then_freq(void)
+{
+#define FRESH() do { cat_kept = 0; stop_hz = 0; chan_tx = split_set = on_b = carrier = 0; taken = 1; ts.flags1 = 0; ts.txrx_mode = 0; \
+                     keeps = 0; tune_calls = 0; ts.dmod_mode = 1; df.tune_new = 14200000u; band_now.band_mode = 5; \
+                     other.decod_mode = 1; other.dial_value = 14250000u; } while (0)
+    FRESH(); glue_set_freq(7150000u, 0);                      /* no mode set: the band's side */
+    CHECK(tune_calls == 1 && keeps == 0);
+    FRESH(); glue_set_mode(1, 1); glue_set_freq(7150000u, 0); /* the mode in use set again counts too */
+    CHECK(tune_calls == 1 && keeps == 1);
+    glue_set_freq(3700000u, 0);                               /* only the next one */
+    CHECK(tune_calls == 2 && keeps == 1);
+    FRESH(); glue_set_mode(3, 1); glue_set_freq(14200000u, 0);/* the dial it is on is no new frequency */
+    CHECK(tune_calls == 0); glue_set_freq(7150000u, 0); CHECK(keeps == 1);
+    FRESH(); glue_set_mode(1, 77); glue_set_freq(7150000u, 0);/* Hamlib's 0xFF for the other VFO */
+    CHECK(keeps == 1);
+    FRESH(); glue_set_mode(1, 0); glue_set_freq(7150000u, 0); /* the other VFO's mode set, this one's sent as read */
+    CHECK(tune_calls == 1 && keeps == 0);
+    FRESH(); glue_set_mode(1, 1); ts.dmod_mode = 0; glue_set_freq(7150000u, 0);      /* the user's pick since */
+    CHECK(tune_calls == 1 && keeps == 0);
+    FRESH(); glue_set_mode(1, 1); band_now.band_mode = 7; glue_set_freq(7150000u, 0);/* a band change since */
+    CHECK(tune_calls == 1 && keeps == 0);
+    FRESH(); glue_set_mode(77, 1); glue_set_freq(7150000u, 0);                       /* no mode of the radio's */
+    CHECK(tune_calls == 1 && keeps == 0);
+    /* am-level-2: the dial or the band moved by hand since, and back: seen by the main loop's passes in between */
+    FRESH(); glue_set_mode(1, 1); (void)cat_kept_now(); (void)cat_kept_now(); glue_set_freq(7150000u, 0);
+    CHECK(keeps == 1);                                                               /* passes with no move */
+    FRESH(); glue_set_mode(1, 1); df.tune_new += 100u; (void)cat_kept_now(); df.tune_new -= 100u; glue_set_freq(7150000u, 0);
+    CHECK(tune_calls == 1 && keeps == 0);
+    FRESH(); glue_set_mode(1, 1); df.tune_new = 7100000u; band_now.band_mode = 1; (void)cat_kept_now();
+    df.tune_new = 14200000u; band_now.band_mode = 5; glue_set_freq(7150000u, 0);
+    CHECK(tune_calls == 1 && keeps == 0);
+    FRESH(); glue_set_mode(1, 1); df.tune_new += 100u; glue_set_freq(7150000u, 0);   /* moved in the same pass */
+    CHECK(tune_calls == 1 && keeps == 0);
+}
 
 int main(void)
 {
@@ -126,6 +166,7 @@ int main(void)
     taken = 1; glue_set_mode(3, 77);
     CHECK(stops == 1);
 
+    test_mode_then_freq();
     printf("catfreq glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

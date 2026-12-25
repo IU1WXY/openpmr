@@ -352,3 +352,18 @@ test('the CW stop sends the radio\'s clear without control', () => {
   assert.match(app, /if \(!session \|\| !session\.connected\) \{ cwStop\(\); return false; \}\n    const n = cwSender\.clear\(\), cancel = session\.has\(O\.Cap\.TEXT_STATE\);/);
   assert.doesNotMatch(app, /cancel = control\(\) &&/);
 });
+
+// Aram's review of #414: nothing the link throws may skip a stop
+test('a transport that throws in the one stop skips none of the stops after it', () => {
+  for (const bad of ['stopStart', 'takeBack', 'keyJustSent']) {
+    const { h, called } = hubWith();
+    const starts = [{ id: 'ft8', sent: true, shown: true }, { id: 'cw', sent: true, shown: true }];
+    const link = { starts, stopStart: () => false, takeBack: () => [], keyJustSent: () => false, [bad]: () => { throw new Error('the port is gone'); } };
+    h.link = () => link;
+    for (const id of ['ft8', 'cw', 'sstv']) h.report(id, true, null, 0);
+    let r;
+    assert.doesNotThrow(() => { r = h.stop(1); }, bad);
+    assert.deepEqual(called, ['ft8', 'cw', 'sstv'], bad);
+    assert.deepEqual([r.failed, r.cannot], [[], []], bad);
+  }
+});

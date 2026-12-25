@@ -171,8 +171,8 @@ int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, u
  * (the setting, or the slot's top past it), never above max_w (the stock's own target at step 25).
  * step_w (the stock's step x 20 / 25) when PWR-W is off (set_dw 0), or d not measured or refused. */
 /* review-66 finding 1: as pwrtab_tx_factor, with cap_step a lower level asked for (0 none): the PA
- * temperature step-down while keyed, the SWR sweep's and the tuner's carriers, the user's own tune power,
- * AM's hold at step 2. The factor is the lower of the setting's and cap_step's (eepromcal_hfp_step(cap_step)
+ * temperature step-down while keyed, the SWR sweep's and the tuner's carriers, the user's own tune
+ * power. The factor is the lower of the setting's and cap_step's (eepromcal_hfp_step(cap_step)
  * on the slot, and on other when known); cap_step's factor not known: refused. out->lower set. */
 int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
                          const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
@@ -233,9 +233,4 @@ int pwrtab_tx_factor_held(uint8_t model, uint8_t variant, const eepromcal_hfp_t 
                           const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
                           pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step, int current_read,
                           float *f, pwrtab_drive_t *out);
-/* pwr-hold-20 (the owner's Q10 yes, 16 Dec 2026): AM's hold at am_step (UHSDR's max_am_power) as a cap step: kept
- * in steps (set_dw 0), lifted with power in watts, where AM's set figure is the peak and the carrier a quarter of
- * it (pwrtab_table_dw). 0: no cap. A band not measured still takes the user's step, which the caller holds at
- * AM's step. */
-uint8_t pwrtab_am_hold_step(uint16_t set_dw, uint8_t am_step);
 #endif

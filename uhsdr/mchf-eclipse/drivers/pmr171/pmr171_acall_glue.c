@@ -241,6 +241,12 @@ int Pmr171Acall_Ui(int code, unsigned row)
             ed_slot = -1;
             return 0;
         }
+        if (code >= UA_ACL_CHAR)   /* usb-kbd: a USB keyboard's character */
+        {
+            const char c = (char)(code - UA_ACL_CHAR), put[2] = { c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c, '\0' };
+            if (!t9_put(&ed, put))
+                note = t9_left(&ed) <= 0 ? "32 characters at most" : "That character isn't used here";
+        }
         if (code >= UA_ACL_T9 && code < UA_ACL_T9 + 16 && !t9_key(&ed, code - UA_ACL_T9, HAL_GetTick()))
             note = t9_left(&ed) <= 0 ? "32 characters at most" : "That key does nothing here";
         return 1;

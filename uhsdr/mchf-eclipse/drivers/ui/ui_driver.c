@@ -3061,6 +3061,7 @@ void UiDriver_ChangeTuningStep(uchar is_up)
 void Pmr171Cat_ServiceMid(void);   // pmr171_cat_glue.c (parity-fix-2)
 #include "uhsdr_flash.h"   // Pmr171Flash_FreeSlots (pf2-fix)
 #include "pmr171_keys_glue.h"
+#include "pmr171_usbkbd_glue.h"
 #include "pmr171_tuner_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_sat_glue.h"
@@ -3256,6 +3257,20 @@ static void UiDriver_ShowTrip(const char *txt)
     UiDriver_ShowTxProtect(txt);
 #endif
 }
+#ifdef PMR171_CAT
+// the channel store's note: a second; that settings were lost at the move (layout-11) until a key, as a trip
+static void UiDriver_StoreNote(const char *note)
+{
+    if (strcmp(note, UK_ALERT_LOST) == 0)
+    {
+        UiDriver_ShowTrip(note);
+    }
+    else
+    {
+        UiDriver_ShowNote(note);
+    }
+}
+#endif
 #if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
 // chan-draw-3: the main screen's part of it, each pass: drawn once, again after the spectrum was started under it
 static void UiDriver_TripNote(void)
@@ -3766,7 +3781,6 @@ static void UiDriver_TimeScheduler()
 			// we just switched to TX
 			if((ts.dmod_mode != DEMOD_CW))        // did we just enter TX mode in voice mode?
 			{
-				ads.alc_val = 1;    // re-init AGC value
 				ads.peak_audio = 0; // clear peak reading of audio meter
 			}
 		}
@@ -6936,10 +6950,10 @@ static void Pmr171_StartupStrip(const char* state, uint16_t clr, bool model)
 {
     /* model: the board found at start-up (rfp_board), never the saved setting; the setting is loaded by now */
     const char* name = model ? rfp_board_name(&pmr171_board) : NULL;
-    if (model && name == NULL && !startUpError)
+    if (model && name == NULL)   /* the warning takes the strip: it and "Starting up" don't fit side by side */
     {
-        state = "Unknown board: receive only";   /* the warning takes the strip: it and "Starting up" don't fit side by side */
-        clr = SU_AMB;
+        state = startUpError ? "Unknown board: any key goes on" : "Unknown board: receive only";   /* red rows below, and the hold for a key: "RX only" goes at the right */
+        if (!startUpError) { clr = SU_AMB; }   /* red with problems, as before */
     }
     UiLcdHy28_DrawFullRect(0, 0, 16, 320, SU_STRIP);
     const uint16_t x = Pmr171Font_Print(4, 0, state, clr, SU_STRIP, P171_FONT_14);   /* the 16 rows of the strip, 0-15 */
@@ -6949,7 +6963,7 @@ static void Pmr171_StartupStrip(const char* state, uint16_t clr, bool model)
     }
     else if (model && startUpError && x + 8 + Pmr171Font_Width("RX only", P171_FONT_14) <= 316)
     {
-        Pmr171Font_PrintRight(316, 0, "RX only", SU_AMB, SU_STRIP, P171_FONT_14);   /* unknown board, problems below */
+        Pmr171Font_PrintRight(316, 0, "RX only", SU_AMB, SU_STRIP, P171_FONT_14);   /* with problems in the rows below */
     }
 }
 #define SU_TEXT_W 288   /* a row's text, x 16 to 304 */
@@ -7193,6 +7207,9 @@ void UiDriver_StartUpScreenFinish()
 	if (ts.configstore_in_use == CONFIGSTORE_IN_USE_ERROR && ts.ee_init_stat != HAL_OK) { Pmr171_StartupSet(SU_STORE, "error", SU_RED); }
 #endif
 	Pmr171_StartupChecks();
+#ifdef PMR171_TEST_UNKNOWN_BOARD
+	Pmr171_StartupLine("Test image: board forced unknown", "", SU_AMB);   /* never a release (test row A9) */
+#endif
 #else
 	bool osc_present_problem = osc->isPresent() == false;
 
@@ -7857,6 +7874,7 @@ static void UiAction_ToggleTuneMode()
 }
 #endif
 
+#if !defined(PMR171_BOARD) // usb-kbd: only a USB keyboard's F5-F7 reached these
 static void UiAction_PlayKeyerBtnN(int8_t n)
 {
 	uint8_t* pmacro;
@@ -7969,6 +7987,7 @@ static void UiAction_RecordKeyerBtn3()
 {
 	UiAction_RecordKeyerBtnN(KEYER_BUTTON_3);
 }
+#endif
 
 #if !defined(PMR171_BOARD) // legacy-keys: K1
 static void UiAction_ToggleBufferedTXMode()
@@ -8570,6 +8589,7 @@ void UiDriver_Callback_AudioISR()
 
 }
 
+#if !defined(PMR171_BOARD) // usb-kbd: the stock's keys, pmr171_usbkbd_glue.c
 static void UiDriver_HandleUSB_Keyboard()
 {
 #ifdef USE_USBKEYBOARD
@@ -8638,11 +8658,7 @@ static void UiDriver_HandleUSB_Keyboard()
                         UiDriver_TextMsgClear();
                       break;
                     case KEY_F1:
-#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-                      RadioManagement_Request_TxOnKeyboard();
-#else
                       RadioManagement_Request_TxOn();
-#endif
                       break;
                     case KEY_F2:
                       RadioManagement_Request_TxOff();
@@ -8677,7 +8693,6 @@ static void UiDriver_HandleUSB_Keyboard()
                             UiAction_PlayKeyerBtn3();
                         }
                         break;
-#if !defined(PMR171_BOARD) // legacy-keys: K1, the actions are out of the PMR-171 build
                     case KEY_F8:
                         if (k_pinfo->lshift)
                         {
@@ -8688,7 +8703,6 @@ static void UiDriver_HandleUSB_Keyboard()
                             UiAction_ToggleKeyerMode();
                         }
                       break;
-#endif
 
                     }
 
@@ -8710,14 +8724,9 @@ static void UiDriver_HandleUSB_Keyboard()
             memcpy( keys_buffer, k_pinfo->keys, sizeof(k_pinfo->keys));
         }
     }
-#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-    else if (RadioManagement_KeyboardLetGo())
-    {
-        RadioManagement_Request_TxOff();   // as KEY_F2
-    }
-#endif
 #endif // USE_USBKEYBOARD
 }
+#endif
 
 void UiDriver_TaskHandler_MainTasks()
 {
@@ -8816,7 +8825,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *note = Pmr171Chan_Note();   // a save refused, the store read only or closed
 	            if (note != NULL)
 	            {
-	                UiDriver_ShowNote(note);
+	                UiDriver_StoreNote(note);
 	            }
 	        }
 #endif
@@ -8911,7 +8920,17 @@ void UiDriver_TaskHandler_MainTasks()
 		    Codec_RestartI2S();
 		    ts.twinpeaks_tested = TWINPEAKS_WAIT;
 		}
+#ifdef PMR171_BOARD
+        {
+            const char *kn = Pmr171UsbKbd_Poll();   // a USB keyboard, with the stock's keys
+            if (kn != NULL)
+            {
+                UiDriver_ShowTxProtect(kn);
+            }
+        }
+#else
         UiDriver_HandleUSB_Keyboard();
+#endif
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 		Pmr171LinkDiag_Block(2u, df.tune_new, df.tune_old, HAL_GetTick() - lkd_t0);
 #endif

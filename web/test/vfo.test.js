@@ -15,6 +15,17 @@ test('VFO_CTL is 0xA3, cap bit 21, control, u8 action and s16 value', () => {
   assert.throws(() => O.decodePayload(O.T.VFO_CTL, Uint8Array.from([0, 0])), e => e.code === O.Err.BAD_LENGTH);
 });
 
+test("STATE's RIT and XIT are read, as the radio sends them after the power step", () => {
+  const base = O.encodePayload(O.T.STATE, { rx_hz: 7100000, tx_hz: 7100060, mode: 1, flags: 0, filter_hz: 2400, power_dw: 0 });
+  const state = (...tail) => O.decodePayload(O.T.STATE, Uint8Array.from([...base, ...tail]));
+  for (const tops of [[], [30, 25]]) {
+    const m = state(0, 0xAC, 0xFE, 60, 0, ...tops);          // not in steps: 0, then -340 and +60 Hz
+    assert.equal(m.rit_hz, -340); assert.equal(m.xit_hz, 60);
+    assert.equal(V.view(m).rit, -340); assert.equal(V.view(m).xit, 60);
+  }
+  assert.equal(V.view(state()).xit, 0); assert.equal(V.view(state(12)).xit, 0);   // an older radio, or both off
+});
+
 test('the controls ask for what the radio keys do, offsets as the radio keeps them', () => {
   assert.deepEqual(V.request('swap'), { action: 0, value: 0 });
   assert.deepEqual(V.request('b'), { action: 2, value: 0 });
@@ -69,13 +80,13 @@ test('the demo radio takes VFO_CTL as the radio does: swap and back, copy, split
 
 // app.js's own setState, tune and vfo, cut out by name and run over the real Session, on a stand-in radio with two VFOs
 // that answers when told to
-function dial(opts) {
+function dial(rxKey = null) {
   const fs = require('node:fs'), path = require('node:path'), L = require('../link.js');
   const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   const cut = head => { const i = src.indexOf('\n  ' + head); assert.ok(i > 0, head); return src.slice(i, src.indexOf('\n  }\n', i) + 5); };
-  const make = new Function('window', 'session', 'O', 'ui', 'state0', 'log', 'may', `
+  const make = new Function('window', 'session', 'O', 'ui', 'state0', 'log', 'may', 'rxKey', 'xit', `
     let state = state0, busy = false, wanted = null, stepDown = 0;
-    const control = () => may.on, showState = () => {}, showVfo = () => {}, sayPower = () => {}, say = t => log.push(t), fmtHz = h => String(h);
+    const control = () => may.on, showState = () => {}, showVfo = () => { if (rxKey) rxKey.see(Object.assign({}, state, { xit_hz: xit() })); }, sayPower = () => {}, say = t => log.push(t), fmtHz = h => String(h);
     ${cut('function setState(fields)') + cut('function tune(dir)') + cut('async function vfo(what, value)')}
     return { setState, tune, vfo, get state() { return state; }, get left() { return [busy, wanted]; } };`);
   const r = { vfos: [14200000, 7100000], filter: 2400, cur: 0, held: [], seen: [], refuse: false };
@@ -87,6 +98,7 @@ function dial(opts) {
       r.seen.push(O.NAMES[fr.type]);
       if (r.refuse && fr.type === O.T.VFO_CTL) { s.feed(O.encode(O.T.ERROR, fr.seq, { code: O.Err.BUSY, about_type: fr.type, about_seq: fr.seq, detail: 0 })); return; }
       if (fr.type === O.T.VFO_CTL && f.action === 0) r.cur ^= 1;
+      if (fr.type === O.T.VFO_CTL && f.action === 6) r.xit = f.value;
       if (fr.type === O.T.VFO_CTL && f.action === 3) r.vfos[r.cur ^ 1] = r.vfos[r.cur];
       if (fr.type === O.T.STATE_SET) { if (f.rx_hz !== undefined) r.vfos[r.cur] = f.rx_hz; if (f.filter_hz !== undefined) r.filter = f.filter_hz; }
       s.feed(O.encode(O.T.STATE, fr.seq, st()));
@@ -95,7 +107,7 @@ function dial(opts) {
   } });
   s.connected = true; s.radio = { caps: 0xFFFFFFFF, caps2: 0 }; s.access = 2;
   const log = [], may = { on: true }, ui = { step: { value: '1000' }, freq: { value: '' } };
-  const a = make({ OprotoVfo: V }, s, O, ui, st(), log, may);
+  const a = make({ OprotoVfo: V }, s, O, ui, st(), log, may, rxKey, () => r.xit || 0);   // XIT straight from the radio: oproto.js leaves STATE's RIT and XIT out
   const settle = () => new Promise(ok => setTimeout(ok, 30));   // past vfo()'s own 20 ms look at a frequency on its way
   const answer = async () => { await settle(); while (r.held.length) { r.held.shift()(); await settle(); } };
   return { a, r, log, may, settle, answer };
@@ -130,4 +142,16 @@ test('A=B, split and the offsets keep the VFO: a step made meanwhile goes out af
   await d.settle(); d.a.tune(1); d.may.on = false;
   await d.answer(); await p; await d.answer();
   assert.deepEqual([d.r.seen, d.a.left], [['VFO_CTL'], [false, null]], 'control gone: nothing kept to go out later');
+});
+
+test('an XIT this page turned off is kept for R/X; one that goes to 0 by itself, or after a refused press, is not', async () => {
+  const k = new V.RxKey(), d = dial(k);
+  const ask = async (what, v) => { const p = d.a.vfo(what, v); await d.answer(); return p; };
+  assert.equal(await ask('xit', 300), true); assert.equal(await ask('xit', 0), true);
+  assert.deepEqual(k.next({}), { what: 'xit', value: 300 });
+  assert.equal(await ask('xit', 300), true);
+  d.r.refuse = true; assert.equal(await ask('xit', 0), false);
+  assert.equal(k.mine, false, 'the press is over');
+  k.see({ xit_hz: 0 });                                // zeroed at the radio
+  assert.equal(k.next({}), null);
 });

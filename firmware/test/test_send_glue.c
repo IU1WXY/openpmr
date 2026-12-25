@@ -27,11 +27,25 @@ uint32_t stub_cycles;
 static uint32_t now_ms = 1000;
 static int fails, checks, requests, offs, keys, in_ctl[2] = { 1, 1 }, err, replied;
 static int peak __attribute__((unused));   /* the TX audio's peak while TX is on */
+#define PEAK_OK (peak > 990000000 && peak <= 1 << 30)   /* of the radio's 32-bit samples: 6 dB under full scale (dig-send) */
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 volatile uint32_t pmr171_txpr_trip_count, pmr171_txr_count;   /* trip-beacons: the protection's trips and the refusals noted */
 volatile uint8_t pmr171_txpr_trip_last, pmr171_txr_last;
-uint32_t HAL_GetTick(void) { return now_ms; }
+/* the RTC, when ts.rtc_present says it runs: now_ms is UTC; rtc_n counts the seconds seen, as the glue does (midnight.h) */
+static uint32_t rtc_n;
+static uint64_t tick_hi;                  /* 2^32 once now_ms, the tick, has started again (midnight.h's test_tick_wrap) */
+static uint64_t true_ms(void) { return tick_hi + now_ms; }
+uint32_t HAL_GetTick(void)
+{
+    static uint32_t last = UINT32_MAX;
+    const uint32_t s = (uint32_t)(true_ms() / 1000u % 86400u), h = s / 3600u, m = s / 60u % 60u, c = s % 60u;
+    if (!ts.rtc_present) return now_ms;
+    if (last != UINT32_MAX && s != last) rtc_n++;
+    last = s;
+    stub_reg.TR = (h / 10u) << 20 | (h % 10u) << 16 | (m / 10u) << 12 | (m % 10u) << 8 | (c / 10u) << 4 | c % 10u;
+    return now_ms;
+}
 /* fix-366-3: a flash erase held the main loop for ms: the requests asked before its end are dropped, and for `settle` ms
  * more none is taken (radio_management.c's TxStale and TxWait; test_stopkeys has their own text) */
 static uint32_t erases, settle_t0, settle;
@@ -62,7 +76,16 @@ static bool link_stuck;     /* a link that is open but takes no JS8_MSG */
 static int msg_pushes;
 int Pmr171Oproto_PushFt8(const struct oproto_msg *m) { if (m->type == OP_FT8_LIST) return air_list(m); if (m->type == OP_JS8_MSG && link_stuck) return 0; if (m->type == OP_JS8_MSG) { msg_pushes++; memcpy(got_msg, m->u.js8_msg.text, m->u.js8_msg.len); got_msg[m->u.js8_msg.len] = 0; } if (m->type == OP_JS8_TX) { tx_pushes++; push_flags = m->u.js8_tx.flags; } return 1; }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
-int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
+static int gps_utc;                       /* GPS has the time: now_ms is UTC (midnight.h) */
+static uint32_t gps_back;                 /* and it is this far behind */
+int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at)
+{
+    if (!gps_utc) return 0;
+    const uint32_t age = tick_hi || now_ms > 0xF0000000u ? (uint32_t)(true_ms() % 1000u) : 0u;   /* once a second there, as a real one */
+    *utc_ms = (uint32_t)((true_ms() - age - gps_back) % 86400000u);
+    *at = now_ms - age;
+    return 1;
+}
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
 int Pmr171Vox_Holding(void) { return 0; }
 static int keyer_hold;
@@ -126,6 +149,7 @@ static void pass(int ms)
             for (int i = 0; i < 480; i++) if (abs(a[i].l) > peak) peak = abs(a[i].l);
 #endif
         now_ms += 10;
+        if (now_ms < 10u) tick_hi += (uint64_t)1 << 32;
     }
 }
 
@@ -333,7 +357,7 @@ static void test_ft8(void)
     CHECK(until_keyed(31000) && requests == r0 + 1, "FT8 keys up once in its slot");
     peak = 0;
     pass(1500);
-    CHECK(peak > 1000, "FT8's tones go out: peak %d", peak);
+    CHECK(PEAK_OK, "FT8's tones go out: peak %d", peak);
     CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0) == 0, "FT8 stop taken");
     pass(10);
     CHECK(ts.txrx_mode == TRX_MODE_RX && offs == o0 + 1 && !Pmr171Ft8_Holding() && ft8_stop() == FXR_S_LINK,
@@ -399,7 +423,7 @@ static void test_ft8_stop(void)
         if (SW[i].late) { slot += 30000u; to(slot + 300u); CHECK(ts.txrx_mode == TRX_MODE_TX, "FT8 stop %d %u: its next slot", asked, i); }
         CHECK(requests == r0 + asked + 1, "FT8 stop %d %u: asked once more, %d", asked, i, requests - r0);
         peak = 0; pass(1500);
-        CHECK(peak > 1000, "FT8 stop %d %u: its tones go out", asked, i);
+        CHECK(PEAK_OK, "FT8 stop %d %u: its tones go out", asked, i);
     }
     ts.tx_disable = 1;                      /* a real refusal after a stop is still one */
     slot += 30000u; to(slot - 200u); stop_for(100, 50);
@@ -482,7 +506,7 @@ static void test_js8(void)
     CHECK(until_keyed(16000) && requests == r0 + 1 && Pmr171Js8_Keyed(), "JS8 keys up once in its slot");
     peak = 0;
     pass(1000);
-    CHECK(peak > 1000, "JS8's tones go out: peak %d", peak);
+    CHECK(PEAK_OK, "JS8's tones go out: peak %d", peak);
     CHECK(js8_send(1, OPROTO_JS8_STOP, 0, "") == 0, "JS8 stop taken from either link");
     pass(10);
     CHECK(ts.txrx_mode == TRX_MODE_RX && offs == o0 + 1 && !Pmr171Js8_Keyed() && RUN.stop == JS8R_S_LINK,
@@ -923,11 +947,17 @@ static void test_sstv_tune(void)
     AudioSample_t a[8];
     for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
     ts.txrx_mode = TRX_MODE_TX; ts.tune = true; sv_ret = 2; sv_fills = 0;
+    ts.tx_audio_source = TX_AUDIO_DIG;           /* an armed picture's only source (sstv_send_tick) */
     Pmr171Ft8_TxAudio(a, 8);
     CHECK(sv_fills == 0 && a[3].l == 1000 && a[7].r == 1000, "tune: the picture untouched, the tone kept");
     ts.tune = false;
     Pmr171Ft8_TxAudio(a, 8);
     CHECK(sv_fills > 0 && a[3].l == 0, "a key-up sends it");
+    for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
+    ts.tx_audio_source = TX_AUDIO_DIGIQ; sv_fills = 0;   /* changed since: its samples are I and Q, no audio goes there */
+    Pmr171Ft8_TxAudio(a, 8);
+    CHECK(sv_fills == 0 && a[3].l == 0 && a[7].r == 0, "USB I/Q picked: silence, no picture");
+    ts.tx_audio_source = TX_AUDIO_DIG;
     ts.txrx_mode = TRX_MODE_RX; sv_ret = 0;
 }
 #endif
@@ -1003,7 +1033,7 @@ static void test_panel_js8(void)
     CHECK(Pmr171Js8_TxView(&run, &f, &n, &t, &a) && n >= 2 && !a && !strcmp(t, "Q2DEF GOOD MORNING FROM THE RADIO ALONE"), "shown: %u of %u '%s'", f, n, t);
     peak = 0;
     pass((n + 1) * 15000 + 500);
-    CHECK(requests == r0 + n && peak > 1000 && ts.txrx_mode == TRX_MODE_RX, "each frame keyed once, with no link: %d of %u, peak %d", requests - r0, n, peak);
+    CHECK(requests == r0 + n && PEAK_OK && ts.txrx_mode == TRX_MODE_RX, "each frame keyed once, with no link: %d of %u, peak %d", requests - r0, n, peak);
     CHECK(!strcmp(panel_end(), "sent") && !strcmp(panel_end(), "-"), "sent, said once");
     pass(31000);
     CHECK(requests == r0 + n, "never again by itself");
@@ -1399,6 +1429,7 @@ static void test_js8_heard_slots(void)
 }
 #endif
 
+#include "midnight.h"
 int main(void)
 {
 #ifndef PMR171_RX_ONLY
@@ -1461,6 +1492,7 @@ int main(void)
 #ifndef PMR171_RX_ONLY
     test_ft8_busy();
 #endif
+    test_midnight();                                    /* last: from here on the RTC is the clock */
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY
            "_rx",
@@ -1471,13 +1503,8 @@ int main(void)
     return fails != 0;
 }
 
-/* WSPR (pmr171_wspr_glue.c, id 523's mode 7): not opened in these tests */
-#include "pmr171_wspr_glue.h"
-bool Pmr171Wspr_Open(struct arena *a, uint32_t rate) { (void)a; (void)rate; return false; }
-void Pmr171Wspr_Close(void) {}
-bool Pmr171Wspr_IsOpen(void) { return false; }
-void Pmr171Wspr_Feed(const float *x, uint32_t n, int64_t utc_ms) { (void)x; (void)n; (void)utc_ms; }
-void Pmr171Wspr_Run(bool tx) { (void)tx; }
+/* WSPR (id 523's mode 7) is the real pmr171_wspr_glue.c, for midnight.h */
+uint32_t SystemCoreClock = 400000000u;
 
 #ifdef USE_FREEDV
 /* flash-700d: FreeDV 700D's turn at the arena (pmr171_fdv700.c's rules; test_fdv700.c has the real one) */

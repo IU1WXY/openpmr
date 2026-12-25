@@ -1,28 +1,29 @@
 #!/usr/bin/env bash
 # Check that a firmware ELF fits the PMR-171 flash layout (128 KB sectors):
-# sector 0 stock bootloader, 1-9 the app (0x08020000-0x0813FFFF),
-# 10-13 the config store (0x08140000-0x081BFFFF), 14-15 the unit's calibration.
-# Fails unless every loadable section lies in sectors 1-9, the vector table sits
+# sector 0 stock bootloader, 1-11 the app (0x08020000-0x0817FFFF, layout-11),
+# 12-13 the store (0x08180000-0x081BFFFF), 14-15 the unit's calibration.
+# Fails unless every loadable section lies in sectors 1-11, the vector table sits
 # at 0x08020000 (where the stock bootloader jumps) with its reset vector inside
 # the app, and the config store and the flash guard's window (the
-# pmr171_flash_layout table, uhsdr misc/v_eprom/uhsdr_flash.c) lie in 10-13.
+# pmr171_flash_layout table, uhsdr misc/v_eprom/uhsdr_flash.c) lie in 12-13.
 # With --no-flash-writes (the boot test image) the image must instead hold no flash
 # writer at all: no pmr171_flash_layout table, no Flash_Erase, Flash_Program or
 # HAL_FLASH_Program/HAL_FLASHEx_Erase.
 # Usage: tools/check-pmr171-layout.sh <elf> [--no-flash-writes]
 set -u
-elf=${1:?usage: $0 <elf> [--no-flash-writes|--crash-test]}
-noflash=0 crash=0
+elf=${1:?usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test]}
+noflash=0 crash=0 unknown=0
 case ${2:-} in
   '') ;;
   --no-flash-writes) noflash=1 ;;
   --crash-test) crash=1 ;;
-  *) echo "usage: $0 <elf> [--no-flash-writes|--crash-test]"; exit 2 ;;
+  --unknown-board-test) unknown=1 ;;
+  *) echo "usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test]"; exit 2 ;;
 esac
 [ -r "$elf" ] || { echo "layout: cannot read $elf"; exit 2; }
 OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
 command -v $OBJDUMP >/dev/null || { echo "layout: $OBJDUMP not found"; exit 2; }
-APP_LO=$((0x08020000)) APP_HI=$((0x08140000)) CFG_LO=$((0x08180000)) CFG_HI=$((0x081C0000))
+APP_LO=$((0x08020000)) APP_HI=$((0x08180000)) CFG_LO=$((0x08180000)) CFG_HI=$((0x081C0000))
 fail=0
 bad() { echo "layout FAIL: $*"; fail=1; }
 hex() { printf '0x%08x' "$1"; }
@@ -36,7 +37,7 @@ words() {
     while read -r w; do [ ${#w} -eq 8 ] && echo $((0x${w:6:2}${w:4:2}${w:2:2}${w:0:2})); done
 }
 
-# 1. every loadable section (by load address) in sectors 1-9
+# 1. every loadable section (by load address) in sectors 1-11
 lowest=$((0xFFFFFFFF)) n=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
@@ -76,7 +77,7 @@ else
   [ $((0x$eda - 0x$sda)) -eq $((0x$dsz)) ] || bad "_edata - _sdata is $((0x$eda - 0x$sda)), .data is $((0x$dsz)) bytes"
 fi
 
-# 3. config store and guard window in sectors 10-13 (or, with --no-flash-writes, no writer)
+# 3. config store and guard window in sectors 12-13 (or, with --no-flash-writes, no writer)
 # the mode arena (0x30008000-0x30047fff: SRAM1 from 32k, SRAM2, SRAM3) holds pmr171_fx_arena alone
 AR_LO=$((0x30008000)) AR_HI=$((0x30048000)) ar=""
 while read -r a _ s; do
@@ -90,9 +91,9 @@ while read -r _ sn sz vma _; do
   lo=$((0x$vma)) hi=$((0x$vma + 0x$sz)); [ $((0x$sz)) -gt 0 ] && [ $lo -lt $AR_HI ] && [ $hi -gt $AR_LO ] && ar="$ar$sn "
 done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 [ -z "$ar" ] || bad "in the mode arena $(hex $AR_LO)-$(hex $((AR_HI - 1))): ${ar% }"
-# 5. flash sectors 8-9 (bank 2, 0x08100000-0x0813ffff) hold read-only tables (.bank2_ro in the
+# 5. flash sectors 8-11 (bank 2, 0x08100000-0x0817ffff) hold read-only tables (.bank2_ro in the
 # linker script) and main-loop-only code (.bank2_text, BANK2_CODE in firmware/include/bank2.h):
-# no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff) and 4 KB in sectors 8-9, and no bank-2 read,
+# no other code there, at least B1_MIN_FREE free in bank 1 (0x08020000-0x080fffff) and 4 KB in sectors 8-9 (8-11 with PAST_9), and no bank-2 read,
 # no bank-2 function and no store write (Flash_Erase, Flash_Program, the HAL's erase and program)
 # reachable from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler, and the HAL's DMA
 # callbacks, *_DMA*Cplt and *_DMA*Error, which the DMA handler calls through pointers: the audio
@@ -108,23 +109,42 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # source) count as store writes for a bank-2 caller; its reads (chan_get) don't. chanui_tx_off, which
 # the TX check asks, is not in bank 2 and reaches no bank-2 function. A function that reaches a store
 # write may not have its address in bank 2 either (a callback table among a moved file's read-only data,
-# or a pointer a bank-2 function builds): bank-2 code could call it there. Misses other calls through a
+# or a pointer a bank-2 function builds): bank-2 code could call it there. An interrupt that gets to bank 2 through a pointer in an
+# object is found by tools/check-bank2ptr.py, run here too. Misses other calls through a
 # pointer (a callback table in RAM, a pointer a caller passes in), a CHAN_STORE function inlined into a bank-2 one (LTO: chanui.c and chansets.c are built
 # without it), a pointer built otherwise (movw and
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
 CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
-B2_LO=$((0x08100000)) B2_HI=$((0x08140000)) B1_MIN_FREE=65536 B2_MIN_FREE=4096 end1=$APP_LO end2=$B2_LO b2=0
+B2_LO=$((0x08100000)) B2_HI=$((0x08180000)) B2_MIN_FREE=4096
+# Bank 1's floor is room for the next round of merges (docs/flash-design.md, 5). It was 64 KB. It is 24 KB for one release, the last that ends in
+# sector 9: the one after it opens sectors 10-11 (256 KB, PAST_9 below), and tables and main-loop code move there. So it is 24 KB only while PAST_9 is 0, and 64 KB again with it on (set below).
+# layout-11: the image ends in sector 9 until a release whose writer takes sectors 1-11 is out: no older radio can write a
+# longer one over the cable, and by USB stick a longer one erases the settings a release up to 1.0-beta1-test.13 keeps in 10-11
+# (docs/reports/layout-11.md). PAST_9=1 here, when the owner decides it, opens sectors 10-11 and the 4 KB floor moves there.
+# BANK2_PAST_9 in the environment is for the negative tests, and a line says so when it opened them.
+PAST_9=0
+if [ "$PAST_9" != 1 ] && [ "${BANK2_PAST_9:-0}" = 1 ]; then
+  PAST_9=1; echo "layout: sectors 10-11 opened by BANK2_PAST_9=1 in the environment, not by PAST_9: no build to release"
+fi
+B2_END=$B2_HI B1_MIN_FREE=65536
+if [ "$PAST_9" != 1 ]; then B2_END=$((0x08140000)) B1_MIN_FREE=24576; fi
+end1=$APP_LO end2=$B2_LO b2=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
   if [ "$lma" -lt $B2_LO ]; then [ $((lma + size)) -gt $end1 ] && end1=$((lma + size))
   elif [ "$lma" -lt $B2_HI ]; then b2=$((b2 + size)); [ $((lma + size)) -gt $end2 ] && end2=$((lma + size)); fi
 done < <($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; size = $3; lma = $5; next }
                                    /LOAD/ && name != "" { print name, size, lma; name = "" }')
-echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-9 $b2 B, $((B2_HI - end2)) B free"
+echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-$(((B2_END - 0x08000000) / 0x20000 - 1)) $b2 B, $((B2_END - end2)) B free"
 [ $((B2_LO - end1)) -ge $B1_MIN_FREE ] ||
   bad "$((B2_LO - end1)) B free in bank 1 (image ends at $(hex $end1)), under $B1_MIN_FREE"
-[ $((B2_HI - end2)) -ge $B2_MIN_FREE ] ||
-  bad "$((B2_HI - end2)) B free in sectors 8-9 (they end at $(hex $end2)), under $B2_MIN_FREE"
+[ $((B2_END - end2)) -ge $B2_MIN_FREE ] ||
+  bad "$((B2_END - end2)) B free in bank 2 up to $(hex $((B2_END - 1))) (the image ends at $(hex $end2)), under $B2_MIN_FREE"
+# the firmware reads the old settings pages, and answers FLASH_READ, by _ebank2 (the linker script): it must be the real end,
+# or a section linked after .bank2_text would be taken for a page's room
+eb2=$($NM "$elf" | awk '$3 == "_ebank2" { print $1 }')
+if [ -z "$eb2" ]; then bad "no _ebank2: the firmware can't tell where its image ends"
+elif [ $((0x$eb2)) -ne $end2 ]; then bad "_ebank2 is $(hex $((0x$eb2))), but the image ends at $(hex $end2)"; fi
 code=$($OBJDUMP -h "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
   function h(s,  i, n, c) { n = 0; s = tolower(s)
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
@@ -137,7 +157,7 @@ code=$code$($OBJDUMP -t "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
     return n }
   $1 ~ /^[0-9a-f]+$/ && substr($0, 16, 1) == "F" && $0 !~ /[ \t]\.bank2_text[ \t]/ { a = h($1); if (a >= lo && a < hi) print $NF }' | tr '\n' ' ')
-[ -z "$code" ] || bad "code in bank 2 (sectors 8-9): ${code% }"
+[ -z "$code" ] || bad "code in bank 2 (sectors 8-11): ${code% }"
 while IFS=$'\t' read -r what path; do
   bad "$what reachable from an interrupt: ${path//>/ > }"
 done < <($OBJDUMP -d --no-show-raw-insn "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
@@ -166,6 +186,10 @@ done < <($OBJDUMP -d --no-show-raw-insn "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
       for (j = 1; j <= m; j++) if (!(c[j] in seen)) { seen[c[j]] = 1; via[c[j]] = via[g] ">" ((c[j] in nm) ? nm[c[j]] : c[j]); q[n++] = c[j] }
     }
   }' | sort -u | sed 's/^bank-2-read/a bank-2 read/; s/^bank-2-code/bank-2 code/; s/^store-write/a store write/' | head -20)
+# the same through a pointer in an object a handler names, as the image first sets it (check-bank2ptr.py says what it misses)
+ptr=$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-bank2ptr.py" "$elf"); rc=$?
+while read -r text; do [ -z "$text" ] || bad "an interrupt reaches bank 2 through a pointer: $text"; done <<<"$ptr"
+[ $rc -eq 0 ] || [ $rc -eq 3 ] || bad "check-bank2ptr.py did not run (exit $rc)"
 allow=${BANK2_ALLOW:-$(dirname "${BASH_SOURCE[0]}")/bank2-addr-allow.txt}
 [ -r "$allow" ] || bad "no bank-2 address allowlist $allow"
 while IFS=$'\t' read -r what text; do
@@ -277,6 +301,10 @@ fi
 crashfn=$($NM "$elf" | awk '$3 ~ /^Pmr171Crash_TestImage/ { print $3 }')
 [ -z "$crashfn" ] || [ $crash -eq 1 ] || bad "a crash test image (Pmr171Crash_TestImage): never a release"
 [ -n "$crashfn" ] || [ $crash -eq 0 ] || bad "--crash-test, but the image has no Pmr171Crash_TestImage"
+# test row A9: an image whose board check is forced to unknown is only ever the unknown-board test image
+unkfn=$($NM "$elf" | awk '$3 ~ /^Pmr171UnknownBoard_TestImage/ { print $3 }')
+[ -z "$unkfn" ] || [ $unknown -eq 1 ] || bad "an unknown-board test image (Pmr171UnknownBoard_TestImage): never a release"
+[ -n "$unkfn" ] || [ $unknown -eq 0 ] || bad "--unknown-board-test, but the image has no Pmr171UnknownBoard_TestImage"
 blob=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob" { print $1 }')
 blobend=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob_end" { print $1 }')
 if [ $noflash -eq 1 ]; then

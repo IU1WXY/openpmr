@@ -48,7 +48,9 @@ uint16_t pmr171_ft8_station[8];
 static uint8_t pushed_mode = 0xFFu;     /* FT8_STATE pushed when the mode changes, the menu's too */
 #ifndef PMR171_RX_ONLY
 static bool run_lsb;                    /* sideband-free: the send's sideband, a flip stops it */
-#define FT8_TX_LEVEL 16384.0f           /* the send's peak, int16 full scale -6 dB, as USB audio at -6 dBFS */
+/* the send's peak, 6 dB under the sample's full scale, as USB audio at -6 dBFS (I2S_Int16_2_AudioSample);
+ * dig-send: without the scale the 32-bit samples were 96 dB under it */
+#define FT8_TX_LEVEL (16384.0f * AUDIO_BIT_SCALE_UP)
 static struct fx_run RUN;
 static int run_port = -1;               /* the link port that started it; -1 the panel */
 static uint8_t panel_on;                /* a run the panel started, its end not yet told */
@@ -119,7 +121,18 @@ void Pmr171Ft8_AudioTap(const float *x, uint16_t n, uint32_t rate)
     fx_ring_push(&R, x, n, HAL_GetTick());
 }
 
-/* the RTC's seconds edge sets the offset; the largest of 64 edges is the one seen soonest */
+/* HAL_GetTick starts again at 0 after 49.7 days on. The offsets taken before that are moved past it, so tick + offset goes
+ * on: the FT8 tick, the link's time and clock_src all read the tick here */
+#define TICK_WRAP ((int64_t)1 << 32)
+static uint32_t tick_last;
+static uint32_t tick_now(void)
+{
+    const uint32_t now = HAL_GetTick();
+    if (now < tick_last) { rtc_off += TICK_WRAP; link_off += TICK_WRAP; clk.sync_off += TICK_WRAP; }
+    return tick_last = now;
+}
+
+/* the RTC's seconds edge sets the offset; the largest of 64 edges is the one seen soonest. */
 static void clock_tick(uint32_t now)
 {
     if (!ts.rtc_present) return;
@@ -137,22 +150,31 @@ static void clock_tick(uint32_t now)
     rtc_edges = (uint8_t)((rtc_edges + 1u) & 63u);
 }
 
+/* a time of day starts again at 00:00 UTC. The offset handed out does not: the days are added back, so the slots count on, and
+ * a window, a contact or a message over midnight goes on. Nobody may take now + off for a time of day without % a day.
+ * last is a time, not an offset: that would fall by 49.7 days, and the slots with it, when the tick starts again */
 static uint8_t clock_src(int64_t *off)
 {
+    static int64_t last;
+    const uint32_t now = tick_now();                /* first: it moves the offsets read below */
     uint32_t g_utc, g_at;
     struct fx_clock_in in = { .link_ok = link_ok, .rtc_ok = rtc_ok, .link_off = link_off, .rtc_off = rtc_off };
     if (Pmr171Gps_ClockSync(&g_utc, &g_at)) {
         in.gps_ok = 1;
-        in.gps_off = (int64_t)g_utc - (int64_t)g_at;
+        in.gps_off = (int64_t)g_utc + (int32_t)(now - g_at) - (int64_t)now;   /* its tick may be from before the wrap */
     }
-    return fx_clock_pick(&clk, &in, HAL_GetTick(), off);
+    const uint8_t src = fx_clock_pick(&clk, &in, now, off);
+    const int64_t t = (int64_t)now + *off;
+    if (t < last - FX_CLOCK_DAY_MS / 2) *off += (last - t + FX_CLOCK_DAY_MS / 2) / FX_CLOCK_DAY_MS * FX_CLOCK_DAY_MS;
+    last = (int64_t)now + *off;
+    return src;
 }
 
 void Pmr171Ft8_SetMode(uint8_t mode) { pmr171_ft8_mode = mode <= FT8_MODE_MAX ? mode : 0u; }
 
 void Pmr171Ft8_SetUtc(uint32_t utc_ms_of_day)
 {
-    link_off = (int64_t)utc_ms_of_day - (int64_t)HAL_GetTick();
+    link_off = (int64_t)utc_ms_of_day - (int64_t)tick_now();
     link_ok = true;
 }
 
@@ -161,7 +183,7 @@ uint8_t Pmr171Ft8_State(uint8_t *clock, uint32_t *utc_ms_of_day, uint32_t *slice
     *slice_cycles = Pmr171Js8_IsOpen() ? Pmr171Js8_SliceMax() : slice_max;
     int64_t off;
     *clock = clock_src(&off);
-    int64_t t = ((int64_t)HAL_GetTick() + off) % (int64_t)OPROTO_FT8_DAY_MS;
+    int64_t t = ((int64_t)tick_last + off) % (int64_t)OPROTO_FT8_DAY_MS;
     *utc_ms_of_day = (uint32_t)(t < 0 ? t + OPROTO_FT8_DAY_MS : t);
     return pmr171_ft8_mode;
 }
@@ -289,7 +311,8 @@ void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
     if (!tx_audio && !js && !sv && !ov) return;
     struct fx_tx *const t = tx_buf;
     uint16_t i = 0;
-    if (ts.txrx_mode == TRX_MODE_TX && (sv ? sv == 2u : ov ? ov == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
+    /* dig-send: silence on USB I/Q (the source changed, the main loop has yet to stop the send): it takes no audio */
+    if (ts.txrx_mode == TRX_MODE_TX && ts.tx_audio_source == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
         float f[32];
         while (i < n) {
             const uint32_t k = n - i < 32u ? n - i : 32u;
@@ -508,7 +531,7 @@ int Pmr171Ft8_ArenaUsed(void) { return a_ok && A.owner != ARENA_FREE; }
 
 void Pmr171Ft8_Tick(void)
 {
-    const uint32_t now = HAL_GetTick();
+    uint32_t now = tick_now();
     if (!a_ok) {                                    /* once, at boot: SRAM1, SRAM2 and SRAM3 clocks on, then the arena */
         RCC->AHB2ENR |= (1u << 29) | (1u << 30) | (1u << 31);
         (void)RCC->AHB2ENR;
@@ -545,6 +568,7 @@ void Pmr171Ft8_Tick(void)
     }
     int64_t off;
     clock_src(&off);
+    now = tick_last;                                /* the tick this offset goes with */
 #ifndef PMR171_RX_ONLY
     if (!E) dec_busy = false;
     send_tick(now, (int64_t)now + off);

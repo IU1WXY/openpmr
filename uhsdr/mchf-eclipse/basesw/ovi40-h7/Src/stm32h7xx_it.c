@@ -195,6 +195,7 @@ void Pmr171Hop_Tick1ms(void);
 #endif
 #if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
 int Pmr171TxSwitch_Keyed(void);
+void Pmr171Tuner_OutTick1ms(void);
 /* the body of SysTick_Handler, whose entry (below) passes it the stacked frame; used: only that asm calls it */
 __attribute__((used)) void Pmr171_SysTickC(const uint32_t *frame)
 #else
@@ -215,6 +216,7 @@ void SysTick_Handler(void)
 #endif
 #ifndef BOOTLOADER_BUILD
   Pmr171Stall_Tick(frame, Pmr171TxSwitch_Keyed());   // the stall guard (issue #152): keyed and no main loop pass for 1 s
+  Pmr171Tuner_OutTick1ms();   // tune-outside: the outside tuner's carrier off at 3 s, whatever the main loop does
 #endif
 #endif
 

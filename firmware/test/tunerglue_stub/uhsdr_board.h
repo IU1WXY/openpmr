@@ -12,7 +12,7 @@ struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, vswr_pr
                  tx_audio_source;
                  bool cw_lsb, digi_lsb; uint8_t digital_mode; uint16_t filter_path;   /* the tune's CW carrier: the user's mode kept */
                  uint16_t filter_path_mem[TUNG_STUB_FILTER_MODES][5];
-                 bool tx_stop_req, cw_text_entry; uint8_t cw_keyer_mode; uint16_t cw_sidetone_freq; };   /* test_tuneoff */
+                 bool tx_stop_req, cw_text_entry; uint8_t cw_keyer_mode; uint32_t cw_sidetone_freq; };   /* test_tuneoff */
 /* tune-arms-auto's auto_source_held: test values */
 #define TX_AUDIO_MIC   0
 #define TX_AUDIO_DIG   3
@@ -24,6 +24,9 @@ bool Board_DitLinePressed(void);
  * PB1 and PA9), which the board header brings in through the HAL: declared only, never written here */
 typedef struct { volatile uint32_t ODR; } GPIO_TypeDef;
 uint32_t HAL_GetTick(void);
+typedef struct { float fwd_pwr, vswr_dampened; } SWRMeter;   /* radio_management.h's, what the glue reads */
+extern SWRMeter swrm;
+void Board_SetPaBiasValue(uint16_t v);
 static inline uint32_t __get_PRIMASK(void) { return 0; }
 static inline void __set_PRIMASK(uint32_t x) { (void)x; }
 static inline void __disable_irq(void) { }

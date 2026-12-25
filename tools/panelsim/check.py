@@ -754,6 +754,33 @@ def scene_results(jobs, worker=None):
                 yield j[0], [f"{j[0]}: sim failed: its worker ended ({type(e).__name__}: {str(e)[:120]})"], 1, None, [], None
 
 
+# the USB keyboard's run (main/kbd.c), its shorter form, in two parts side by side: every key on seven pages in CW and FT8 against
+# the front keys, then the keyboard's own faults on the main view and 1,500 random keys, TX lock on and off. All of it, by hand:
+# main-kbd/sim_main.elf usbkbd presses=20000 /dev/null (many minutes)
+KBD_RUNS = ("quick=1,edges=0,presses=0", "rows=0,epage=0,presses=1500")
+
+
+def check_kbd():
+    """after mainbuild.build(): how many of the run's two parts fail"""
+    ok, warn, msg = mainbuild.build_kbd()
+    if not ok or warn:
+        print("usbkbd build failed: " + msg[:600] + "".join("\n  " + w for w in warn[:10]))
+        return len(KBD_RUNS)
+    runs = [subprocess.Popen(["qemu-arm-static", msg, "usbkbd", what, "/dev/null"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, stdin=subprocess.DEVNULL) for what in KBD_RUNS]
+    bad = 0
+    for run, what in zip(runs, KBD_RUNS):
+        try:
+            said = run.communicate(timeout=300)[0]
+        except subprocess.TimeoutExpired:
+            run.kill()
+            said = run.communicate()[0] + f"usbkbd: FAIL: {what} not done in 300 s\n"
+        good = run.returncode == 0 and said.rstrip().endswith(" checks, 0 failed")
+        print(said.rstrip())
+        bad += not good
+    return bad
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     warnings = build()
@@ -784,13 +811,14 @@ def main():
         if sh is not None:
             shown[scene] = sh
         failed += bad1
+    failed += check_kbd() if ok and not fork_w else len(KBD_RUNS)
     failed += check_differ(shown)
     failed += check_grid_clean(frames)
     failed += check_apps_grid(frames)
     failed += check_fu(frames)
     failed += check_alerts(frames)
     failed += check_about_scroll(frames)
-    n = len(SCENES) + len(MAIN_SCENES) + len(RELAY_SCENES)
+    n = len(SCENES) + len(MAIN_SCENES) + len(RELAY_SCENES) + len(KBD_RUNS)
     if covers:
         print(f"text later covered (listed, not failing): {len(covers)} distinct")
         for c in sorted(covers)[:40]:

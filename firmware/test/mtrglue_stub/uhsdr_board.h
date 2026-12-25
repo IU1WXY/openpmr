@@ -50,17 +50,18 @@ uint32_t HAL_GetTick(void);
 #define PA_LEVEL_TUNE_KEEP_CURRENT 0xffu
 #define SWR_COUPLING_DEFAULT 100
 #ifndef PMR171_POWER_STEPS
-#define PMR171_POWER_STEPS 25u
+#define PMR171_POWER_STEPS 30u
 #endif
 
 enum { DEMOD_CW = 2 };   /* the real enum's value; cw-meter reads ts.dmod_mode */
 
 struct stub_ts {
     uint8_t txrx_mode, dmod_mode;
-    bool ptt_req, tune;
+    uint8_t tune;
+    bool ptt_req;
     uint8_t power_level, power_temp, tune_power_level;
     float tx_power_factor;
-    uint16_t voltmeter_calibrate;
+    uint32_t voltmeter_calibrate;
     uint8_t vswr_protection_threshold;
     uint32_t sysclock;
 };

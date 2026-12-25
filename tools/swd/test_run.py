@@ -177,7 +177,7 @@ def test_dry_run_read_rows(rig):
         "heartbeat": ["init", "mdw 0x20000000 11", "sleep 1000", "mdw 0x20000000 11",
                       "mdw 0xe000edf0", "mdw 0xe000101c", "mdw 0xe000101c", "mdw 0xe000101c",
                       "shutdown"],
-        "verify-app": ["init", "dump_image {<tmp>/app-readback.bin} 0x08020000 0x120000",
+        "verify-app": ["init", "dump_image {<tmp>/app-readback.bin} 0x08020000 0x160000",
                        "shutdown"],
         "tune": ["init", "mdw 0x24000b20 8", "mdw 0x2405d208 9", "mdw 0x40013400 4",
                  "mdw 0x2405d3ec", "mdw 0x2405d598", "mdb 0x2405d3bd 1", "mdb 0x2405d3bf 1",
@@ -213,7 +213,7 @@ def test_dry_run_write_rows(rig):
         "flash write_image erase {<tmp>/write-1.bin} 0x08100000 bin",
         "verify_image {<tmp>/write-1.bin} 0x08100000 bin",
         "dump_image {<tmp>/readback-0.bin} 0x08020000 0xe0000",
-        "dump_image {<tmp>/readback-1.bin} 0x08100000 0x40000",
+        "dump_image {<tmp>/readback-1.bin} 0x08100000 0x80000",
         "reset run", "shutdown"]
     assert dry(p, "reads before the write: ") == WRITE_READS
     elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, app(10836)), (0x20000000, 40)])
@@ -362,12 +362,12 @@ def test_backup_size_checked(rig):
 
 def test_verify_app_match_and_mismatch(rig):
     p = rig.run("verify-app")
-    assert p.returncode == 3 and "sectors 1, 2, 3, 4, 5, 6, 7, 8, 9 differ" in p.stdout
+    assert p.returncode == 3 and "sectors 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 differ" in p.stdout
     assert (rig.runs / "backup.sha256").read_text().startswith(
         hashlib.sha256(pattern(0)).hexdigest())
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app")
-    assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout
+    assert p.returncode == 0 and "sectors 1-11 match the backup" in p.stdout
     recs = rig.records()
     assert len(recs) == 2 and all(n.endswith("Z-verify-app.txt") or ".2-verify-app" in n for n in recs)
 
@@ -381,9 +381,9 @@ def test_restore_app(rig):
     assert "stock app restored and verified" in p.stdout
     got, bk = rig.flash.read_bytes(), pattern(0)
     for n in range(16):
-        assert sector(got, n) == (sector(bk, n) if 1 <= n <= 9 else sector(bytes(dev), n)), n
-    assert rig.calls()[1] == WRITE_READS
-    cmds = rig.calls()[2]
+        assert sector(got, n) == (sector(bk, n) if 1 <= n <= 11 else sector(bytes(dev), n)), n   # never 0, 12-15
+    assert write_calls(rig, "restore-app")[1] == WRITE_READS
+    cmds = write_calls(rig, "restore-app")[2]
     assert cmds[:2] == ["init", "reset halt"] and cmds[-2:] == ["reset run", "shutdown"]
 
 
@@ -425,14 +425,24 @@ def write_args(rig, row):
     return [row, str(make_elf(rig.tmp / "boot.elf", [(0x08020000, app(100))])), "--write"]
 
 
+def write_calls(rig, row):
+    """The run's sessions without restore-app's look at sectors 10-13 (layout-11), which must be the first after the guards
+    and only read."""
+    c = rig.calls()
+    if row != "restore-app":
+        return c
+    assert len(c[1]) == 6 and all(x.startswith("dump_image ") for x in c[1][1:5]), c[1]
+    return c[:1] + c[2:]
+
+
 @pytest.mark.parametrize("row", ["restore-app", "restore-store", "flash-boot-test"])
 def test_write_rows_read_refresh_then_program(rig, row):
     """Reads before anything runs the loader; a refresh just before each program step."""
     record_hash(rig)
     p = rig.run(*write_args(rig, row))
     assert p.returncode == 0, p.stdout
-    assert rig.calls()[1] == WRITE_READS
-    cmds = rig.calls()[2]
+    assert write_calls(rig, row)[1] == WRITE_READS
+    cmds = write_calls(rig, row)[2]
     writes = [i for i, c in enumerate(cmds) if c.startswith("flash write_image")]
     assert cmds[:3] == ["init", "reset halt", KICK] and not [c for c in cmds if c.startswith("md")]
     assert "RCC_RSR 0x00000000: IWDG1RSTF clear" in p.stdout
@@ -474,7 +484,7 @@ def test_write_runs_after_a_failed_read_session(rig):
     assert ("the read session before the write failed (Error: stand-in failure at "
             "mdw 0x20000000 11); going on to the write") in p.stdout, p.stdout
     assert "restore-app: stock app restored and verified" in p.stdout
-    assert len(rig.calls()) == 3 and rig.calls()[1] == WRITE_READS
+    assert len(write_calls(rig, "restore-app")) == 3 and write_calls(rig, "restore-app")[1] == WRITE_READS
     assert sector(rig.flash.read_bytes(), 1) == sector(pattern(0), 1)
 
 
@@ -533,9 +543,12 @@ class Rec:
 
 @pytest.mark.parametrize("chunks,todo", [
     ([(0x08020000, b"\1" * 0xa0000)], "run restore-app --write"),                 # sectors 1-5
-    ([(0x08140000, b"\1" * 100)], "run restore-store --write"),                   # sector 10
+    ([(0x08140000, b"\1" * 100)], "run restore-app --write"),                     # sector 10: image (layout 11)
     ([(0x08020000, b"\1" * 100), (0x08140000, b"\1" * 100)],
-     "run restore-store --write then restore-app --write")])                     # 1 and 10
+     "run restore-app --write"),                                                 # 1 and 10
+    ([(0x08180000, b"\1" * 100)], "run restore-store --write"),                   # sector 12: the store
+    ([(0x08020000, b"\1" * 100), (0x08180000, b"\1" * 100)],
+     "run restore-store --write then restore-app --write")])                     # 1 and 12
 def test_readback_differs_names_the_restore_by_sectors(chunks, todo):
     run = load_run()
     run.write_before = lambda row, rec: ([], False, False, None)
@@ -559,7 +572,7 @@ def test_write_rows_stop_after_a_watchdog_reset(rig, row):
             "power the radio off and on, then run %s again"
             % (row, "flash-boot-test ELF --write" if row == "flash-boot-test"
                else row + " --write")) in p.stdout, p.stdout
-    assert len(rig.calls()) == 2 and rig.flash.read_bytes() == before
+    assert len(write_calls(rig, row)) == 2 and rig.flash.read_bytes() == before
 
 
 def test_write_runs_when_rsr_unknown(rig):
@@ -578,11 +591,11 @@ def test_write_runs_when_rsr_unknown(rig):
     ("flash-boot-test", "mww 0x58004800", "no write confirmed; an erase of sectors 1 may have "
      "begun: the core may be left halted with a part-written image; run restore-app --write"),
     ("restore-app", "flash write_image", "no write confirmed; an erase of sectors 1,2,3,4,5,6,7,"
-     "8,9 may have begun: the core may be left halted with a part-written image; run "
+     "8,9,10,11 may have begun: the core may be left halted with a part-written image; run "
      "restore-app --write"),
     ("restore-store", "verify_image", "an erase or write of sectors 10,11,12,13 began: the core "
      "may be left halted with a part-written image; run restore-store --write"),
-    ("restore-app", "verify_image", "an erase or write of sectors 1,2,3,4,5,6,7,8,9 began: the core "
+    ("restore-app", "verify_image", "an erase or write of sectors 1,2,3,4,5,6,7,8,9,10,11 began: the core "
      "may be left halted with a part-written image; run restore-app --write"),
     ("flash-boot-test", "dump_image", "an erase or write of sectors 1 began: the core may be "
      "left halted with a part-written image; run restore-app --write")])
@@ -596,14 +609,18 @@ def test_write_failure_names_the_next_row(rig, row, fail, line):
 
 def test_write_failure_across_both_regions():
     run = load_run()
-    ctx = {"chunks": [(0x08120000, b"\0" * 0x40000, "", "")]}       # sectors 9 and 10
-    out = "wrote 262144 bytes from file /t/w.bin in 2.1s (121.9 KiB/s)\nError: x\n"
+    ctx = {"chunks": [(0x08120000, b"\0" * 0x80000, "", "")]}       # sectors 9 to 12
+    out = "wrote 524288 bytes from file /t/w.bin in 2.1s (121.9 KiB/s)\nError: x\n"
     line = run.next_after_failure("flash-boot-test", ctx, out)
-    assert line.startswith("an erase or write of sectors 9,10 began"), line
+    assert line.startswith("an erase or write of sectors 9,10,11,12 began"), line
     assert line.endswith("run restore-store --write then restore-app --write"), line
     line = run.next_after_failure("flash-boot-test", ctx, "Error: x\n")
-    assert line.startswith("no write confirmed; an erase of sectors 9,10 may have begun"), line
+    assert line.startswith("no write confirmed; an erase of sectors 9,10,11,12 may have begun"), line
     assert line.endswith("run restore-store --write then restore-app --write"), line
+    ctx = {"chunks": [(0x08120000, b"\0" * 0x40000, "", "")]}       # 9 and 10: restore-app covers both (layout-11)
+    line = run.next_after_failure("flash-boot-test", ctx, "Error: x\n")
+    assert line.startswith("no write confirmed; an erase of sectors 9,10 may have begun"), line
+    assert line.endswith("part-written image; run restore-app --write"), line
 
 
 def test_write_rows_send_only_the_refresh():
@@ -967,7 +984,7 @@ def test_reset_rows_refusals(rig, row):
 
 RESET_BAD = ["flash write_image erase {x.bin} 0x08020000 bin", "mww 0x08140000 0",
              "mww 0x52002008 0x08192a3b", "mww 0x2001ff00 0", "mwb 0x24070000 0",
-             "load_image {x.bin} 0x24000000", "bp 0x00000000 2 hw", "bp 0x08140000 2 hw",
+             "load_image {x.bin} 0x24000000", "bp 0x00000000 2 hw", "bp 0x08180000 2 hw",
              "rbp 0x08020001", "reset halt", "mdw 0x2001ff00 3; mww 0x52002008 0",
              "flash erase_sector 1 14 14", "reg pc 0x08000000", "mww 0x58004800 0x00005555"]
 
@@ -1622,8 +1639,8 @@ def test_write_must_land(rig, mode, why):
     assert p.returncode == 3, p.stdout
     assert ("restore-app: write did not land: sectors 1,2,3,4,5,6,7 (0x08020000 +0xe0000): "
             + (why if mode != "short" else "openocd wrote 458752 bytes")) in p.stdout, p.stdout
-    assert ("restore-app: write did not land: sectors 8,9 (0x08100000 +0x40000): "
-            + (why if mode != "short" else "openocd wrote 131072 bytes")) in p.stdout, p.stdout
+    assert ("restore-app: write did not land: sectors 8,9,10,11 (0x08100000 +0x80000): "
+            + (why if mode != "short" else "openocd wrote 262144 bytes")) in p.stdout, p.stdout
     assert "then run restore-app --write" in p.stdout and "restored and verified" not in p.stdout
 
 
@@ -3755,12 +3772,12 @@ def test_store_fault(rig, fault, line):
     (["--sym", "Reset_Handler"], None),
     ([], None)])
 def test_store_fault_refused(rig, args, line):
-    elf = sf_elf(rig, 0x08140000 if line is None and not args else SF_STOP)
+    elf = sf_elf(rig, 0x08180000 if line is None and not args else SF_STOP)
     p = rig.run("store-fault", elf, "--reset", *args)
     if args == ["--sym", "Reset_Handler"]:          # a stop the row allows: its own list
         assert p.returncode == 0, p.stdout
         return
-    want = line or "Pmr171Chan_Init at 0x08140000 is not in sectors 1-9"
+    want = line or "Pmr171Chan_Init at 0x08180000 is not in sectors 1-11"
     assert p.returncode == 2 and want in p.stdout, p.stdout
     assert rig.calls() == [] or all(c == GUARDS for c in rig.calls())
     assert "needs --reset" in rig.run("store-fault", sf_elf(rig)).stdout
@@ -3902,6 +3919,183 @@ def test_older_image_with_its_own_stores_needs_no_flag(rig):
     assert len(rig.calls()) == n
     p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--allow-older-image", "--write")
     assert p.returncode == 0, p.stdout
+
+
+# layout-11: an image past sector 9 over the settings pages of an older build
+def big_elf(rig, sectors=9):
+    return make_elf(rig.tmp / "big.elf", [(0x08020000, app_image(b"\1") + struct.pack("<4I", *NEW_LAY)),
+                                          (0x08020000 + sectors * SEC - 64, bytes(range(96)))])
+
+
+@pytest.mark.parametrize("page", [10, 11])
+@pytest.mark.parametrize("s12,s13,ok", [(BLANK, BLANK, False), (GOOD3, BLANK, False), (torn(CHS2, 20), BLANK, False), (torn(CHS2, 40), BLANK, False), (CHS2[:32] + BLANK[32:], BLANK, False),
+                                        (CHS2, GOOD3, True), (BLANK, CHS2, True)],
+                         ids=["blank", "test13", "torn", "damaged-base", "header-only", "12", "13"])
+def test_image_past_sector_9_never_over_settings_that_did_not_move(rig, page, s12, s13, ok):
+    record_hash(rig)
+    d = bytearray(rig.flash.read_bytes())
+    d[10 * SEC:12 * SEC] = b"\xff" * (2 * SEC)
+    mark = load_run().OLD_MARK
+    assert mark[:12] == b"P171storrecv"
+    d[page * SEC:page * SEC + 32] = mark
+    rig.flash.write_bytes(bytes(d))
+    put_store(rig, s12, s13)
+    before = rig.flash.read_bytes()
+    p = rig.run("flash-boot-test", str(big_elf(rig)), "--write")
+    if ok:
+        assert p.returncode == 0 and "no settings left to move" in p.stdout, p.stdout
+        assert rig.flash.read_bytes()[12 * SEC:] == before[12 * SEC:]
+    else:
+        assert p.returncode == 2 and "the radio has settings in sectors 10-11 that never moved" in p.stdout, p.stdout
+        assert rig.flash.read_bytes() == before and not wrote(rig)
+        f = saved_stores(rig, before[10 * SEC:14 * SEC])
+        p = rig.run("flash-boot-test", str(big_elf(rig)), "--from", str(f), "--write")
+        assert p.returncode == 2 and "the --from file has settings in sectors 10-11" in p.stdout and not wrote(rig), p.stdout
+        assert rig.run("flash-boot-test", str(big_elf(rig, 8)), "--write").returncode == 0       # ends in sector 9: goes on
+
+
+def unmoved_radio(rig, backup_blank, page=10, store=BLANK):
+    """The backup (its sectors 10-11 blank or not) recorded, then a radio with an older build's page in 10 and no new store."""
+    bk = bytearray(pattern(0))
+    if backup_blank:
+        bk[10 * SEC:12 * SEC] = b"\xff" * (2 * SEC)
+    rig.backup.write_bytes(bytes(bk))
+    rig.flash.write_bytes(bytes(bk))
+    assert rig.run("verify-app").returncode == 0
+    d = bytearray(pattern(0x5A))
+    d[10 * SEC:14 * SEC] = b"\xff" * (4 * SEC)
+    d[page * SEC:page * SEC + 64] = load_run().OLD_MARK + b"settings and keys, the only copy"
+    d[12 * SEC:13 * SEC] = store
+    rig.flash.write_bytes(bytes(d))
+    return bytes(d)
+
+
+@pytest.mark.parametrize("blank", [True, False], ids=["backup-in-9", "backup-past-9"])
+def test_restore_app_never_over_settings_that_did_not_move(rig, blank):
+    was = unmoved_radio(rig, blank)
+    p = rig.run("restore-app", "--write")
+    assert p.returncode == 2 and "settings in sectors 10-11 that never moved" in p.stdout, p.stdout
+    assert "save-store --span 10-13" in p.stdout and ("--keep-10-11" in p.stdout) == blank, p.stdout
+    assert rig.flash.read_bytes() == was and not wrote(rig)
+    f = saved_stores(rig, was[10 * SEC:11 * SEC] + torn(BLANK, 9) + 2 * BLANK)        # a copy of other sectors 10-11 is no copy
+    p = rig.run("restore-app", "--write", "--store-dir", str(f.parent.parent))
+    assert p.returncode == 2 and not wrote(rig), p.stdout
+    data = was[10 * SEC:14 * SEC]
+    f.write_bytes(data)
+    p = rig.run("restore-app", "--write", "--store-dir", str(f.parent.parent))         # its .sha256 is the other copy's
+    assert p.returncode == 2 and not wrote(rig), p.stdout
+    (f.parent / (f.name + ".sha256")).write_text("%s  %s\n" % (hashlib.sha256(data).hexdigest(), f.name))
+    p = rig.run("restore-app", "--write", "--store-dir", str(f.parent.parent))
+    assert p.returncode == 0 and "saved in %s: going on" % f in p.stdout, p.stdout
+    assert rig.flash.read_bytes()[SEC:12 * SEC] == rig.backup.read_bytes()[SEC:12 * SEC]
+
+
+@pytest.mark.parametrize("page", [10, 11])
+def test_plain_restore_app_leaves_the_page_of_a_radio_whose_settings_moved(rig, page):
+    was = unmoved_radio(rig, True, page, CHS2)
+    p = rig.run("restore-app", "--write")
+    got, bk = rig.flash.read_bytes(), rig.backup.read_bytes()
+    assert p.returncode == 0 and got[10 * SEC:] == was[10 * SEC:] and got[SEC:10 * SEC] == bk[SEC:10 * SEC], p.stdout
+    assert "left as they are, sectors 1-9 written only" in p.stdout and "no settings left to move" not in p.stdout, p.stdout
+    rig.env["STANDIN_FAIL_AT"] = "flash write_image"           # and one that fails names the restore that leaves it too
+    p = rig.run("restore-app", "--write")
+    assert p.returncode == 3 and "run restore-app --keep-10-11 --write" in p.stdout, p.stdout
+    assert rig.flash.read_bytes()[10 * SEC:] == was[10 * SEC:]
+
+
+def test_plain_restore_app_past_9_wants_a_copy_of_a_moved_radios_page(rig):
+    was = unmoved_radio(rig, False, 10, CHS2)
+    p = rig.run("restore-app", "--write")
+    assert p.returncode == 2 and "of the day the settings moved" in p.stdout and "save-store --span 10-13" in p.stdout, p.stdout
+    assert "never moved" not in p.stdout and rig.flash.read_bytes() == was and not wrote(rig)
+    f = saved_stores(rig, was[10 * SEC:14 * SEC])
+    p = rig.run("restore-app", "--write", "--store-dir", str(f.parent.parent))
+    assert p.returncode == 0 and "saved in %s: going on" % f in p.stdout and "starts on default settings after this" in p.stdout, p.stdout
+    assert rig.flash.read_bytes()[SEC:12 * SEC] == rig.backup.read_bytes()[SEC:12 * SEC]
+
+
+def test_restore_app_keeps_10_and_11_when_told(rig):
+    was = unmoved_radio(rig, True)
+    p = rig.run("restore-app", "--keep-10-11", "--write")
+    got = rig.flash.read_bytes()
+    assert p.returncode == 0 and got[10 * SEC:] == was[10 * SEC:] and got[SEC:10 * SEC] == rig.backup.read_bytes()[SEC:10 * SEC], p.stdout
+    p = rig.run("verify-app", "--keep-10-11")
+    assert p.returncode == 2 and "only restore-app takes --keep-10-11" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("flag", [[], ["--keep-10-11"]], ids=["whole", "keep"])
+@pytest.mark.parametrize("fail", ["flash write_image", "watchdog"])
+def test_a_failed_restore_app_names_itself(rig, flag, fail):
+    was = unmoved_radio(rig, True)
+    if not flag:                       # nothing to keep: the whole restore goes on, and its first part fails
+        rig.flash.write_bytes(was[:10 * SEC] + 2 * BLANK + was[12 * SEC:])
+    if fail == "watchdog":
+        rig.mem["words"][RSR] = 0x04000000
+    else:
+        rig.env["STANDIN_FAIL_AT"] = fail
+    p = rig.run("restore-app", "--write", *flag)
+    assert p.returncode == 3 and "run " + " ".join(["restore-app"] + flag + ["--write"]) in p.stdout, p.stdout
+
+
+def test_restore_app_keep_refused_when_the_backup_goes_past_9(rig):
+    was = unmoved_radio(rig, False)
+    p = rig.run("restore-app", "--keep-10-11", "--write")
+    assert p.returncode == 2 and "only part of it" in p.stdout and rig.flash.read_bytes() == was, p.stdout
+
+
+def test_restore_app_stops_when_10_to_13_cannot_be_read(rig):
+    was = unmoved_radio(rig, True)
+    rig.env["STANDIN_FAIL_AT"] = "dump_image"
+    p = rig.run("restore-app", "--write")
+    assert p.returncode == 2 and "couldn't be read" in p.stdout and "--keep-10-11" in p.stdout, p.stdout
+    assert rig.flash.read_bytes() == was and not wrote(rig)
+
+
+def test_failed_flash_in_9_names_a_restore_that_leaves_10_and_11(rig):
+    was = unmoved_radio(rig, True)
+    rig.env["STANDIN_BAD_WRITE"] = "1"
+    p = rig.run("flash-boot-test", str(big_elf(rig, 8)), "--write")
+    assert p.returncode == 3 and "run restore-app --keep-10-11 --write" in p.stdout, p.stdout
+    del rig.env["STANDIN_BAD_WRITE"]
+    p = rig.run("restore-app", "--keep-10-11", "--write")
+    assert p.returncode == 0 and rig.flash.read_bytes()[10 * SEC:] == was[10 * SEC:], p.stdout
+
+
+@pytest.mark.parametrize("chunks,todo", [
+    ([(0x08020000, 0x120000)], ["restore-app --keep-10-11 --write"]),                                      # 1-9
+    ([(0x08020000, 0xE0000), (0x08100000, 0x40001)], ["restore-app --write"]),                             # 1-10
+    ([(0x08140000, 0x80000), (0x08020000, 0xE0000)], ["restore-store --write", "restore-app --keep-10-11 --write"]),   # --from
+    ([(0x08180000, 0x40000), (0x08020000, 0xE0000), (0x08100000, 0x40001)], ["restore-store --write", "restore-app --write"]),
+    ([(0x08140000, 0x80000)], ["restore-store --write"])])
+def test_restores_names_no_more_than_the_parts_reach(chunks, todo):
+    run = load_run()
+    parts = [(a, b"\0" * n, "", "") for a, n in chunks]
+    bk = b"\0" * (10 * SEC) + b"\xff" * (2 * SEC) + b"\0" * (4 * SEC)
+    assert run.restores(parts, bk)[1] == todo
+    past = [t.replace("--keep-10-11 ", "") for t in todo]
+    assert run.restores(parts, bk[:11 * SEC] + b"\0" + bk[11 * SEC + 1:])[1] == past and run.restores(parts)[1] == past
+
+
+def test_image_into_the_store_refused(rig):
+    record_hash(rig)
+    elf = make_elf(rig.tmp / "far.elf", [(0x08020000, app_image(b"\1")), (0x08180000 - 32, bytes(33))])
+    p = rig.run("flash-boot-test", str(elf), "--write")
+    assert p.returncode == 2 and "reaches 0x08180000: an image ends in sector 11 at most" in p.stdout and rig.calls() == [], p.stdout
+
+
+def test_image_past_sector_9_stops_when_the_sectors_cannot_be_read(rig):
+    record_hash(rig)
+    rig.env["STANDIN_FAIL_AT"] = "dump_image"
+    p = rig.run("flash-boot-test", str(big_elf(rig)), "--write")
+    assert p.returncode == 2 and "couldn't be read" in p.stdout and not wrote(rig), p.stdout
+
+
+def test_image_past_sector_9_with_moved_stores_writes_12_and_13_from_the_file(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[10 * SEC:12 * SEC] + CHS2 + BLANK)
+    p = rig.run("flash-boot-test", str(big_elf(rig)), "--from", str(f), "--write")
+    got = rig.flash.read_bytes()
+    assert p.returncode == 0 and got[12 * SEC:14 * SEC] == CHS2 + BLANK and got[10 * SEC:10 * SEC + 32] == bytes(range(64, 96)), p.stdout
 
 
 def test_older_image_flag_belongs_to_its_row_and_shows_dry(rig):
@@ -4376,7 +4570,7 @@ def test_probe_type_jlink_verify_app(rig):
     # the read path the backup check takes: whole-sector dumps, compared with the backup
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app", "--probe-type", "jlink")
-    assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout, p.stdout
+    assert p.returncode == 0 and "sectors 1-11 match the backup" in p.stdout, p.stdout
 
 
 # tune-compare (tuner-gap J2): run.py tune-compare, the stock's search against ours; stand-in openocd and gdb

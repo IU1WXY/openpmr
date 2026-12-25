@@ -22,7 +22,7 @@ static char what[160];
 
 typedef float float32_t;
 enum { TRX_MODE_RX, TRX_MODE_TX };
-enum { DEMOD_USB, DEMOD_CW };
+enum { DEMOD_USB, DEMOD_CW = 2 };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
 enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE };
 enum { TX_DISABLE_RXMODE = 1, PSK_MOD_OFF, PSK_MOD_INACTIVE, PSK_MOD_PREAMBLE, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW, RTTY, BPSK };
@@ -107,6 +107,7 @@ static bool Board_DitLinePressed(void);
 static void Pmr171TxRefuse_Note(uint8_t r);
 _Bool Pmr171PttPin_Held(pttpin_line_t line);
 _Bool Pmr171PttPin_Raw(pttpin_line_t line);
+bool RadioManagement_KeyboardHolds();   /* usb-kbd: a USB keyboard's TAB holds TX: radio_management.c's own, below */
 #include CW_SRC
 
 static void Pmr171TxRefuse_Note(uint8_t r) { (void)r; notes++; CwGen_AbortSending(); }

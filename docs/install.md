@@ -45,14 +45,14 @@ The first start of test.14 moves your settings, key slots and channels into flas
 2. Put it on the stick as `FW-NEW.bin` and follow "Steps" above.
 3. Your stock channels, settings and calibration stay as they were: OpenPMR never writes where the stock keeps them. V3.7.7 is about 1.37 MB and reaches sector 11, so it erases OpenPMR's settings, which start from defaults if you come back (see the table below).
 
-The app's "Go back to the stock firmware" (pull request #290) refuses every file for now, so use the stick. If the radio won't start at all, the SWD backup route is in the [README](../README.md#recovery-and-development-swd).
+The app's "Go back to the stock firmware" (pull request #290) refuses every file for now, so use the stick. The app's ordinary update refuses the stock V3.7.7 file too. If the radio won't start at all, the SWD backup route is in the [README](../README.md#recovery-and-development-swd).
 
 ## What each way keeps
 
 | | Our firmware, installed over stock | Stock, installed over ours |
 |---|---|---|
 | Firmware in sectors 1 up to the file's size | replaced | replaced |
-| Our older settings (flash sectors 10-11), used by builds before store-v3 | start from defaults: our first boot erases whatever is there, stock code included | erased by a stock file of about 1.37 MB (V3.7.7), which reaches sector 11; a 1,134,380-byte one (V3.7.6) ends in sector 9 and leaves them |
+| Our older settings (flash sectors 10-11), used by builds before store-v3 | start from defaults: nothing is written there since the settings moved to 12-13, and stock code left there stays until a bigger firmware covers it | erased by a stock file of about 1.37 MB (V3.7.7), which reaches sector 11; a 1,134,380-byte one (V3.7.6) ends in sector 9 and leaves them |
 | Our settings, key slots and channels (flash sectors 12-13, store-v3 on) | the first boot of a store-v3 build moves the settings and key slots in from 10-11 (only read) and the channels from our older store or the stock's sector 14, once | kept: a stock file stays below sector 12; the stock doesn't read them |
 | Stock channels, APRS, DMR, network settings (sector 14) | kept, only read: its channels copied into ours once | kept: a stock file stays below sector 14 |
 | Stock settings and calibration (serial EEPROM) | kept | kept, as the stock left them |
@@ -61,9 +61,17 @@ Going back to a build before store-v3, then updating again, changes settings wit
 
 A key slot you clear or change keeps its old bytes readable in flash for a while: in the store's log and its older copy in 12-13 until the store is next copied and the old sector erased, and in 10-11 until a later build reuses them. Anyone with the radio open and an SWD probe could read them.
 
-Reset store (a row in SET, there only while the store can't be used) erases 12-13 and moves the settings in from 10-11 again, as they were at the first store-v3 boot. It leaves the key slots there: they are from before the move, and one of them may be a key you cleared since. So after it every key slot is empty, and you enter the keys you use again. Two cases keep them: a store that never moved in, whose slots in 10-11 are the newest there are, and a damaged store with a good copy of ours beside it, which goes on from that copy (a key cleared only in the damaged one is there again). If the power goes off during Reset store's own restart, before the new store is written, the slots in 10-11 are moved in after all: look at your key slots then.
+Reset store (a row in SET, there only while the store can't be used) erases 12-13 and moves the settings in from 10-11 again, as they were at the first store-v3 boot. It leaves the key slots there: they are from before the move, and one of them may be a key you cleared since. So after it every key slot is empty, and you enter the keys you use again. Two cases keep them: a store that never moved in, whose slots in 10-11 are the newest there are, and a damaged store with a good copy of ours beside it, which goes on from that copy (a key cleared only in the damaged one is there again). If the power goes off during Reset store's own restart, before the new store is written, the slots in 10-11 are moved in after all: look at your key slots then. A firmware file past sector 9 leaves nothing in 10-11 to move in: after one, Reset store starts on default settings, unless a good copy of ours is in the store.
 
-The bootloader erases from sector 1 up to the sector holding the file's last byte, so a bigger file erases more. A file over 1,703,936 bytes would also erase sectors 14 and 15. `tools/make-update.py` refuses anything past sector 9.
+The bootloader erases from sector 1 up to the sector holding the file's last byte, so a bigger file erases more. A file over 1,703,936 bytes would also erase sectors 14 and 15. `tools/make-update.py` refuses anything past sector 11.
+
+Bigger firmware (flash layout 11): the firmware may fill flash sectors 1-11, up to 1,441,792 bytes. Releases up to 1.0-beta1-test.13 keep the settings and key slots in sectors 10-11; a later release moves them to sectors 12-13 the first time it starts. The release notes say when a file reaches past sector 9 (1,179,648 bytes), and which release to install first.
+
+- Coming from 1.0-beta1-test.13 or older: install the release that moves the settings, start it once, then install the bigger one. A file that ends in sector 9 moves them itself and needs no step between.
+- By USB stick, a file that goes past sector 9 erases the settings and key slots of a radio whose settings have not moved to the new store yet. Its first start then says "SETTINGS, KEYS LOST", but only if the radio had ever saved a channel. One that never did starts on the default settings and says nothing. Check TX lock, TX range and your region after such an update, and load the app's backup.
+- By cable, the web app and `pmr171 fw` refuse a bigger file while the radio's firmware can't write it or its new settings store isn't in use, and the radio refuses while old settings are there and the store isn't in use. In its updater after a failed start, the radio refuses a bigger file whenever old settings are still in sectors 10-11, moved or not: write one that ends in sector 9 and start it once. If a bigger update was cut off early, the app then lets you choose a smaller release or your backup under "Firmware to write".
+- By USB stick, the radio's own updater writes without looking. A bigger file put straight over 1.0-beta1-test.13 or older erases the settings and keys. The channels stay. The first start of a release that moves the settings then shows "SETTINGS, KEYS LOST" and "CHECK TX LOCK, USE BACKUP" until you press a key: check that TX lock is as you want it, restore the settings from the app's backup, and type the keys again. A stock file past sector 9 (V3.7.7) in between does the same. The app asks before it makes such a stick.
+- The app's other path, the chip's own USB updater, writes files up to the end of sector 9 only and reads back only that much, so it can't write a bigger firmware or put one back. Use the cable update or the stick.
 
 ## If it fails
 

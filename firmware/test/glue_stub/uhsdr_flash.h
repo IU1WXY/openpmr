@@ -7,6 +7,7 @@ int Pmr171Flash_ChanErase(uint32_t sector);
 int Pmr171Flash_ChanReadable(uint32_t addr);
 int Pmr171Flash_Readable(uint32_t addr, uint32_t len);
 int Pmr171Flash_V1Begin(void);
+uint32_t Pmr171Flash_ImageEnd(void);
 int Pmr171Flash_V1Whole(void);
 uint32_t Pmr171Flash_Stuck(void);
 int Pmr171Flash_V1Setting(uint16_t id, uint16_t* value);

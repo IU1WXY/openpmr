@@ -85,7 +85,7 @@ static void on_hello(fwp_t *p, uint8_t link, uint8_t seq)
     m.u.hello_ack.max_payload = OPROTO_PAYLOAD_MAX;
     m.u.hello_ack.model = p->fw.cfg.model;
     m.u.hello_ack.variant = p->fw.cfg.variant;
-    m.u.hello_ack.caps = OPROTO_CAP_UPDATE;
+    m.u.hello_ack.caps = OPROTO_CAP_UPDATE | OPROTO_CAP_UPD11;
     m.u.hello_ack.access = r == 0 ? OPA_CONTROL : OPA_LISTEN;
     m.u.hello_ack.name_len = (uint8_t)(sizeof FWP_RELEASE - 1);
     m.u.hello_ack.name = (const uint8_t *)FWP_RELEASE;

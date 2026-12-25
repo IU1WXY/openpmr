@@ -15,6 +15,7 @@ static const st_opt_t o_lsbusb[] ST_BANK2 = { "off", "on", "on, USB on 60m", "" 
 static const st_opt_t o_iqmode[] ST_BANK2 = { "off", "+6 kHz", "-6 kHz", "+12 kHz", "-12 kHz", "" };   /* UHSDR's RX/TX freq xlate */
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_thold[] ST_BANK2 = { "Radio's tuner", "Outside tuner", "" };   /* tune-outside */
 static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "" };   /* tuner-stock-search: TUN_SEARCH_STOCK, _LONG */
 static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };   /* settings-g11: PMR171_CALIB_IMPORTED */
 static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: sends at once, back after the TX to RX delay */
@@ -450,6 +451,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "2.0 by default. Tuner on: a TX over this tunes after the unkey, never one by CAT, the app, data or beacon." },
     { 568, 8, ST_LIST, ST_F_TX, A, 1, 15, 80, 1, "Tuner accepts SWR", "", "", o_swr + 1, NULL,
       "The highest SWR a tune keeps as a match (5 % more with the stock search)." },
+    { 1013, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Hold TUNE", "", "", o_thold, NULL,
+      "Outside tuner: with Tuner off, a held TUNE sends about 5 W, 3 s at most, on 160, 40, 20 and 17 m." },
     { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
       "Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2." },
     { 569, 8, ST_NUM, ST_F_TX, A, 1, 2, 40, 1, "Tuner time limit", " s", "", NULL, NULL,
@@ -836,6 +839,17 @@ const char *st_help(unsigned row, int32_t stored)
         return "";
     const st_entry_t *r = &st_table[row];
     return r->helps ? r->helps[st_clamp(row, stored) - r->lo] : r->help;
+}
+
+int st_arms_tx(unsigned row)
+{
+    switch (row) {
+    case ST_R_BEACON_ON: case ST_R_APRS_INT: case ST_R_VOX: case ST_R_VOX_LEVEL:   /* by itself, or on the PC's sound */
+    case ST_R_KISS: case ST_R_PTT_RTS: case ST_R_RS232: case ST_R_USB_CONTROL:     /* a program or a cable keys it */
+        return 1;
+    default:
+        return 0;
+    }
 }
 
 int st_find(unsigned key)

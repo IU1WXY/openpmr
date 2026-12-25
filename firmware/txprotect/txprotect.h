@@ -74,6 +74,7 @@
 #define TXPR_TEMP_MIN     40u    /* PA TEMP LIMIT, degC (thermal-review section 4) */
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
+#define TXPR_OUT_HOLD_MS  3000u  /* tune-outside (the owner, 24 Dec 2026, Q148): the outside tuner's carrier, at most */
 #define TXPR_TUNE_FLOOR_W 0.25f  /* fix-133-5: during a tune, a result under this shown forward power (shown_w, the
                                   * tuner's TUN_MIN_CALC_W on the stock's own watts, fwd_x1_w, no meter scale; fix-133-8)
                                   * neither adds to the tune's SWR
@@ -159,6 +160,9 @@ typedef struct {
     _Bool    swr_tune;       /* a tune runs (tun_swr_trip_held): the SWR trip only over the board's swr_tune_max,
                               * its count kept across the tune's key-ups; no SWR watchdog, as in the scan;
                               * the watt trip's count and the TX timer kept across them too (fix-133-watt) */
+    _Bool    tune_out;       /* tune-outside: the carrier for an outside tuner: for this key-up's first TXPR_OUT_HOLD_MS the
+                              * SWR trip acts over swr_tune_max; then over the user's setting, whoever failed to unkey.
+                              * Everything else, the SWR watchdog too, as in any key-up */
     _Bool    tune_other;     /* fix-133-4: keyed while swr_tune, but not by the tune (no ts.tune): this key-up gets
                               * the normal SWR trip, watchdog, watt count and timer; the tune's counts wait, kept */
     _Bool    temp_known;
@@ -232,6 +236,7 @@ typedef struct {
     _Bool    watt_timed;     /*   and 1 when the pass's TXPR_WATT_PASS_MS ran out (fix-134-2) */
     uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W; TXPR_WATT_READ_NONE: not known) */
     uint32_t tx_ms;
+    uint32_t out_ms;         /* tune-outside: this key-up's keyed time, with the TX timer off too */
     uint32_t tune_tx_ms;     /* fix-133-watt: during a tune, the keyed time across its key-ups; 0 outside a tune */
     txpr_reason_t keyup;
     _Bool    watt_pass;      /* vu-uncal: out.watt_pass, held for the rest of the TX */

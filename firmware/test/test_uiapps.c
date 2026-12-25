@@ -1056,15 +1056,21 @@ static void test_rs_moved(void)
 static void test_rs_kept(void)
 {
     char all[160] = "";
-    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_text(4)[i]); strcat(all, " "); }
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_text(4, 0)[i]); strcat(all, " "); }
     CHECK(strstr(all, "Keeps the good copy") && strstr(all, "Only changes saved in the damaged one are lost") && !strstr(all, "before the move")
           && !strstr(all, "later changes"), "Reset store's text, a good copy kept: %s", all);
-    CHECK(ua_rs_text(1) == ua_rs_lines && ua_rs_text(2) == ua_rs_other && ua_rs_text(3) == ua_rs_moved, "the other offers' texts");
+    CHECK(ua_rs_text(1, 0) == ua_rs_lines && ua_rs_text(2, 0) == ua_rs_other && ua_rs_text(3, 0) == ua_rs_moved, "the other offers' texts");
+    /* layout-11: the image over the old settings: nothing from before the move to go back to; the good copy and the other build's stay as said */
+    for (unsigned k = 1; k <= 5u; k++) {
+        all[0] = 0;
+        for (unsigned i = 0; i < UA_RS_LINES; i++) { CHECK(strlen(ua_rs_text(k, 1)[i]) <= 34, "over: offer %u line %u", k, i); strcat(all, ua_rs_text(k, 1)[i]); }
+        CHECK((strstr(all, "defaults") != NULL) == (k != 2u && k != 4u) && (k == 2u || k == 4u || !strstr(all, "before the move")), "over: offer %u", k);
+    }
     all[0] = 0;                              /* store-next-7: damaged, none of ours beside it */
-    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_text(5)[i]); strcat(all, " "); }
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_text(5, 0)[i]); strcat(all, " "); }
     CHECK(!strstr(all, "Switch off") && strstr(all, "Erases the damaged copy, all keys, changes since the move, channels not in the app's backup."), "Reset store's damaged text: %s", all);
     for (unsigned k = 1; k <= 5; k++)
-        for (unsigned i = 0; i < UA_RS_LINES; i++) CHECK(strlen(ua_rs_text(k)[i]) <= 34, "offer %u line %u: %s", k, i, ua_rs_text(k)[i]);
+        for (unsigned i = 0; i < UA_RS_LINES; i++) CHECK(strlen(ua_rs_text(k, 0)[i]) <= 34, "offer %u line %u: %s", k, i, ua_rs_text(k, 0)[i]);
 }
 int main(void)
 {

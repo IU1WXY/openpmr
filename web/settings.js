@@ -175,6 +175,7 @@
     ['tuner time', [569]], ['tuner steps', [570]], ['low voltage shutdown', [0x1008]], ['low voltage threshold', [387, v => v + 30]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
+  const RF_GAIN = 0x1000 + 59, PREAMP = 0x1000 + 62;   // settings.c ST_R_RF_GAIN, ST_R_PREAMP
   // fix-344-4: what a row's live range follows on the radio (settings.c row_lo, row_hi): the mode (Tune power's lowest
   // is 5 in FM, 0 outside it on a top-30 board) and the board's step tops, as STATE gives them
   const boundKey = s => (s ? [s.mode, s.step_top, s.step_fm_top].join('/') : '');
@@ -406,6 +407,7 @@
       return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
     }
     plan(list) {
+      const preamp = list.some(s0 => { const s = this.alias(s0), i = this.match(s); return !!i && i.item === PREAMP && !!i.value && Number(s.value) !== i.value.value; });   // the file changes it
       const out = [], missing = [], clamped = [], refused = [], moved = [], vox = this.voxIn(list), newer = list.some(s => s.item === POWER_WATTS);   // no version with it counts Tune power from 25
       for (const s0 of list) {
         const s = this.alias(s0), i = this.match(s);
@@ -421,6 +423,11 @@
         if ((s !== s0 && i.item === TUNE_POWER) || movedSince(i, n, s.text, newer)) { moved.push({ item: i.item, label: this.path(i) }); continue; }
         if (s === s0 || s.value === s0.value) if (disagrees(i, n, s.text, s !== s0)) { refused.push({ item: i.item, label: this.path(i) }); continue; }
         if (n === i.value.value) continue;   // as the radio stores it, out of the mode's live range or not (Tune power's 0 in FM)
+        if (i.item === RF_GAIN && preamp) {   // held to the range the radio gives after its new preamp: restore()
+          const after = wordsOf(i, n);
+          out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + n : after, value: n, clamped: null, tx: i.tx, own: false, auto: false, crypt: false, restart: i.restart, live: true });
+          continue;
+        }
         if (i.item === TX_TIMER && n > i.value.max) { missing.push(s); continue; }   // its top is "off": never turned off by a clamp
         // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
         // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
@@ -430,6 +437,8 @@
         const auto = this.startsTx(i, v, vox), crypt = this.changesCrypt(i, v), own = auto || crypt, after = wordsOf(i, v);
         if (i.value.value !== v) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + v : after, value: v, clamped: to, tx: i.tx || own, own, auto, crypt, restart: i.restart });
       }
+      const at = id => out.findIndex(c => c.item === id), p = at(PREAMP), g = at(RF_GAIN);
+      if (g >= 0 && p > g) out.splice(g, 0, ...out.splice(p, 1));   // preamp B holds RF gain to 48, so the preamp goes first (Aram, #414)
       return { changes: out, missing, clamped, refused, moved };
     }
     // Sets each change; TX-related ones only when withTx, or withTx(change) when it is a function. Returns { done, skipped, crypt, errors: [{ label, error }],
@@ -441,7 +450,9 @@
         if (c.tx && !(typeof withTx === 'function' ? withTx(c) : withTx)) { r.skipped++; if (c.crypt) r.crypt.push(String(c.label).split(' / ').pop()); continue; }
         if (stopped() !== stops && (c.auto || this.starts(c.item, c.value))) { r.errors.push({ label: c.label, error: 'Cancelled before it was sent.' }); continue; }
         try {
-          const i = await (c.settext === undefined ? this.set(session, c.item, c.value) : this.setText(session, c.item, c.settext));
+          let v = c.value;
+          if (c.live) { const m = (await this.refresh(session, c.item)).value; v = Math.max(m.min, Math.min(m.max, v)); if (m.value === c.value) { r.done++; continue; } }
+          const i = await (c.settext === undefined ? this.set(session, c.item, v) : this.setText(session, c.item, c.settext));
           if (c.settext === undefined && i && i.value && i.value.value !== c.value) r.held.push({ label: c.label, text: i.value.text }); else r.done++;
         } catch (e) { r.errors.push({ label: c.label, error: errorText(e) }); }
       }

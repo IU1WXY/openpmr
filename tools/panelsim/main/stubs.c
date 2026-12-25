@@ -216,6 +216,7 @@ void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0) { (void)max; (void)
 void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0) { (void)max; (void)t0; *calls += 1u; }   /* linked-off: the uiapps glue times its staged draws here (pmr171_keys_glue.c is not in panelsim) */
 volatile pmr171_knobdiag_t pmr171_knobdiag;   /* enc-step: the uikeys glue counts knob presses here */
 uint32_t Pmr171Keys_Physical(void) { return 0u; }
+int Pmr171Keys_TuneHeld(void) { return 0; }   /* tune-outside: TUNE is never held in the simulator */
 _Bool Pmr171Keys_AnyDown(void) { return 0; }       /* no panel key held: start-up warnings run their full time */
 uint32_t Pmr171Keys_Scan(uint32_t *raw) { if (raw) { *raw = 0u; } return 0u; }
 int32_t Pmr171Keys_DialSteps(void) { return 0; }   /* dial-own: no knob turned */
@@ -290,6 +291,7 @@ int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu:
 static int tune_keyup;
 void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
 int Pmr171TxCarrier_TuneKeyUpOn(void) { return tune_keyup; }   /* pwr-watts: kept as the radio's (review-345-adds) */
+uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0u; }   /* tune-outside: no table, so the outside carrier is refused */
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }        /* txc-fm-digi-2: the FM power loop */
@@ -306,6 +308,7 @@ unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
 const char *sim_txprotect_txt;   /* store-v2-fix-4: a note scene's text, shown once through the notes' path */
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tripped; sim_tripped = NULL; if (t == NULL) { t = sim_txprotect_txt; sim_txprotect_txt = NULL; } return t; }
+uint32_t Pmr171TxProtect_DriveMs(void) { return 0u; }   /* tune-outside: no drive went on */
 int Pmr171TxProtect_RestorePending(void) { return 0; }   /* chan-draw: the channel glue asks before a recall */
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
 void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }   /* band-drive-3 */
@@ -314,6 +317,7 @@ float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.
 int sim_store_closed, sim_store_resets, sim_restarts;   /* sim_store_closed: Reset store's offer, 1-5 (store-next-7) */
 int Pmr171Chan_Closed(void) { return sim_store_closed == 1 || sim_store_closed >= 4; }   /* as the glue: 2 and 3 are open stores */
 int Pmr171Chan_ResetOffer(void) { return sim_store_closed; }   /* store-asks 3 */
+uint32_t Pmr171Flash_ImageEnd(void) { return 0x08130000u; }   /* layout-11: the image ends in sector 9 */
 int Pmr171Chan_IsChs2(void) { return 1; }   /* store-v3-2: HELLO_ACK bit 30 */
 int Pmr171Chan_NewStore(void) { return 1; }   /* store-next-7: its second word's bit 4 */
 int Pmr171Chan_ResetStore(void) { if (!sim_store_closed) return 0; sim_store_resets++; return 1; }
@@ -433,7 +437,6 @@ const char *Pmr171EepromCal_PwrWNote(uint32_t hz) { (void)hz; return NULL; }   /
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n) { (void)dw; (void)buf; (void)n; return NULL; }   /* pwr-hold-20: taken */
 int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }   /* tuner-floor: power in steps here */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor) { (void)hz; (void)floor; return 0; }
-uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { return am; }   /* pwr-hold-20: as pwrtab_am_hold_step with power in watts off */
 
 /* The MODE key sets FT8, JS8 or WSPR (id 523) through the FT8 glue, which panelsim doesn't build: the
  * glue's own store, so a pick from the mode list turns the decoder off here as on the radio. */
@@ -571,6 +574,7 @@ static int sim_fu_went;   /* notices that went ahead (no restart here) */
 int sim_fu_up(void) { return sim_fu.up; }
 int sim_fu_gone(void) { return sim_fu_went; }
 int Pmr171Update_Up(void) { return fu_local_only(&sim_fu); }   /* a link's keys refused while it is up */
+int Pmr171Update_NoticeUp(void) { return sim_fu.up && sim_fu.notice; }
 /* The serial update's BEGIN as the glue runs it with every check passing: the same question, its own lines. */
 void sim_su_begin(void)
 {
@@ -769,6 +773,7 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
 { (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
 void Pmr171CwText_Cancel(void) { }
 int Pmr171CwText_Busy(void) { return 0; }
+int Pmr171CwText_InQueue(void) { return 0; }
 void Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }   /* fix-368-3: no PTT in a scene */
 /* page-roll: RadioManagement_TxStale: no flash erase holds a scene up, so nothing is dropped */
 uint32_t Pmr171Flash_Erases(void) { return 0u; }
@@ -814,3 +819,6 @@ void Pmr171Cat_CalDrop(const volatile void *cell) { (void)cell; }   /* cat-cal-f
 void Pmr171Cat_SetSplit(int on) { (void)on; }   /* dead-keys: the SPLIT key calls it (pmr171_cat_glue.c); a no-op here, no scene presses SPLIT */
 
 uint16_t pmr171_meter_scale = 100;   /* tx-meter */
+/* usb-kbd: no USB keyboard in a scene; the usbkbd run has the real one (kbd.c) */
+#include "pmr171_usbkbd_glue.h"
+const char *Pmr171UsbKbd_Poll(void) { return NULL; }

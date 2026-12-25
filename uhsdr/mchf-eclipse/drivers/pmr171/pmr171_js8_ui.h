@@ -19,6 +19,7 @@ size_t Pmr171Js8Ui_Bar(const um_pair_t **p);          /* the key line's pairs */
 /* js8-keypad: a key on the JS8 screen; true: taken, *msg what the key line says (NULL nothing). sel, sort: the row picked */
 bool Pmr171Js8Ui_Key(unsigned key, bool is_long, int arg, uint8_t sel, uint8_t sort, const char **msg);
 void Pmr171Js8Ui_Closed(void);     /* the mode left JS8: the writing's pages close, the draft kept */
+bool Pmr171Js8Ui_TextOpen(void);   /* usb-kbd: a message is being written: it takes UK_CHAR */
 bool Pmr171Js8Ui_BarStays(void);   /* the key line is up while a message is written or sent, key labels or not */
 bool Pmr171Js8Ui_BarStale(void);   /* it isn't the one last given out */
 #endif

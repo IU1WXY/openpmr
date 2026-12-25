@@ -68,7 +68,7 @@ static const uint8_t *rrest(struct rd *r, uint16_t *len)
     return rbytes(r, *len);
 }
 
-/* the serial update's bounds (docs/serial-update.md §4): sizes and spans inside sectors 1-9, chunks of 32 to 992 by 32 */
+/* the serial update's bounds (docs/serial-update.md §4): sizes and spans inside sectors 1-11, chunks of 32 to 992 by 32 */
 static bool upd_size_ok(uint32_t size) { return size >= 1u && size <= OPROTO_UPD_END; }
 static bool upd_chunk_ok(uint32_t c) { return c >= OPROTO_UPD_CHUNK_MIN && c <= OPROTO_UPD_CHUNK_MAX && c % OPROTO_UPD_ALIGN == 0u; }
 /* DIAG: the sector in section 3, nothing else yet; whole words, a hash of 32 bytes */
@@ -1125,7 +1125,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (n != 6u) return OPE_BAD_LENGTH;
         m->u.flash_read.offset = r32(&r); m->u.flash_read.len = r16(&r);
         if (m->u.flash_read.len == 0u || m->u.flash_read.len > OPROTO_UPD_READ_MAX
-            || !upd_span_ok(m->u.flash_read.offset, m->u.flash_read.len)) return OPE_BAD_VALUE;   /* inside sectors 1-9 only */
+            || !upd_span_ok(m->u.flash_read.offset, m->u.flash_read.len)) return OPE_BAD_VALUE;   /* inside sectors 1-11 only */
         break;
     case OP_FLASH_DATA:
         if (n < 5u || n - 4u > OPROTO_UPD_READ_MAX) return OPE_BAD_LENGTH;

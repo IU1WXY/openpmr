@@ -117,6 +117,10 @@ static uint32_t tick;
 static uint32_t HAL_GetTick(void) { return tick; }
 static bool Pmr171Oproto_InControl(int port) { (void)port; return true; }
 static bool fw_guard_range(uintptr_t at, uint32_t n) { return at + n <= FW_APP_BASE + sizeof flash; }
+#define FW_SECTOR_SIZE 256u                  /* layout-11: the image ends in sector `last` of these */
+static uint32_t last = 9;
+static uint32_t Pmr171Flash_ImageEnd(void) { return 0; }
+static uint32_t su_last(uint32_t end) { (void)end; return last; }
 static void send_error(uint8_t code, uint8_t type, uint8_t seq)
 {
     struct oproto_msg e = { .type = OP_ERROR };
@@ -290,6 +294,12 @@ static void test_audio_msgs(void)
     CHECK(type_before == OP_SUBSCRIBED && last_type == OP_FLASH_DATA, "before its FLASH_DATA");
     on_msg(0, &f, 1500);
     CHECK(sent[0][OP_SUBSCRIBED] == 2 && sent[0][OP_FLASH_DATA] == 2, "told once");
+    last = 9; f.u.flash_read.offset = 9u * 256u - 32u;                       /* layout-11: past the image, an old build's settings may be */
+    on_msg(0, &f, 1500);
+    CHECK(sent[0][OP_FLASH_DATA] == 2 && last_err == OPE_BAD_VALUE, "a read past the image's last sector: ERROR 3");
+    last = 10; on_msg(0, &f, 1500);
+    CHECK(sent[0][OP_FLASH_DATA] == 3, "the image reaches the next sector: read");
+    sent[0][OP_ERROR] = 0;
     sub_audio(0, 1, 1600);
     CHECK(sent[0][OP_ERROR] == 1 && last_err == OPE_BUSY && !rxa.on, "a SUBSCRIBE during it: ERROR 7");
     pass(2499);

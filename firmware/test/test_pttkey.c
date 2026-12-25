@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include "sstv_send.h"
 enum { TRX_MODE_RX, TRX_MODE_TX };
-enum { DEMOD_USB, DEMOD_CW };
+enum { DEMOD_USB, DEMOD_CW = 2 };
 static struct { uint8_t dmod_mode, txrx_mode; bool ptt_req, tx_stop_req, tune, cw_text_entry; } ts;
 static uint32_t now_ms = 5000;
 static uint32_t HAL_GetTick(void) { return now_ms; }

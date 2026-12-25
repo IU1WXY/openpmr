@@ -66,8 +66,12 @@ enum { F_DC = 1, F_CS_HIGH = 2, F_OTHER_SEL_LOW = 4, F_NOT_MODE0 = 8 };
 
 static uint8_t rec[24u << 20];
 static size_t rec_len;
+void (*sim_spi_tap)(uint8_t b, int dc);   /* the usbkbd run (kbd.c): the panel's bytes go there, none recorded */
+int sim_spi_none;                           /* its random runs: nor there */
+int sim_kbd_run(const char* what) __attribute__((weak));
 static void put(uint8_t tag, uint8_t v)
 {
+    if (sim_spi_tap) { return; }
     if (rec_len + 2 > sizeof rec) { fprintf(stderr, "record full\n"); host_exit(2); }
     rec[rec_len++] = tag;
     rec[rec_len++] = v;
@@ -198,6 +202,7 @@ void MX_FMC_Init(void) { fprintf(stderr, "parallel bus started\n"); host_exit(2)
 
 static void spi_byte(uint8_t b)
 {
+    if (sim_spi_tap) { sim_spi_tap(b, level(PMR171_BOOT_LCD_DC_PORT, PMR171_BOOT_LCD_DC_PIN)); return; }
     uint8_t f = 0;
     if (level(PMR171_BOOT_LCD_DC_PORT, PMR171_BOOT_LCD_DC_PIN)) { f |= F_DC; }
     if (level(PMR171_BOOT_LCD_CS_PORT, PMR171_BOOT_LCD_CS_PIN)) { f |= F_CS_HIGH; }
@@ -212,6 +217,7 @@ HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef* h, uint8_t* tx, uin
 {
     (void)timeout;
     if (h != &hspi2) { fprintf(stderr, "not SPI2\n"); host_exit(2); }
+    if (sim_spi_none) { memset(rx, 0, n); return HAL_OK; }
     for (uint16_t i = 0; i < n; i++) { spi_byte(tx[i]); rx[i] = 0; }
     return HAL_OK;
 }
@@ -302,7 +308,7 @@ static void set_write_check(void)
         ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7: the value alone, no side effect */
         ST_R_CW_PRACTICE, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,
         ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,
-        ST_R_TUNER_SEARCH, ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT,
+        ST_R_TUNE_HOLD, ST_R_TUNER_SEARCH, ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT,
         ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS, ST_R_USB_CONTROL,
         ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID, ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END,
         ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE, ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD };   /* settings-g7-10: group 7, the value alone */   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
@@ -409,7 +415,7 @@ static void set_write_check(void)
         Pmr171UiApps_RowSet(ST_R_CLOCK, clk); sim_n_rtcset = 0;
     }
     {   /* settings-g89: a TX row of groups 8 and 9 is refused while transmitting, its value kept */
-        static const uint8_t txr[] = { ST_R_PTT_RTS, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNER_SEARCH, ST_R_TUNER_TIME, ST_R_TUNER_STEPS };
+        static const uint8_t txr[] = { ST_R_PTT_RTS, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNE_HOLD, ST_R_TUNER_SEARCH, ST_R_TUNER_TIME, ST_R_TUNER_STEPS };
         const uint8_t m0 = ts.txrx_mode;
         for (unsigned k = 0; k < sizeof txr; k++) {
             const unsigned r = txr[k]; const int32_t was = Pmr171UiApps_RowGet(r);
@@ -2135,6 +2141,7 @@ int main(int argc, char** argv)
     const int rly = !strcmp(scene, "rlykeys") ? 1 : !strcmp(scene, "rlyauto") ? 2 : !strcmp(scene, "rlyfail") ? 3 : !strcmp(scene, "rlywait") ? 4 : !strcmp(scene, "rlystrobe") ? 5 : 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
+    if (!strcmp(scene, "usbkbd")) ui = scene;   /* usb-kbd-2: the run of kbd.c, no picture of its own */
     if (!strncmp(scene, "setwalk", 7)) ui = scene;   /* fix-338: its parts, checked where the walk runs */
     stream_path = argv[2];
     if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !rly && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && !pwrstep && !prompt && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
@@ -2210,6 +2217,7 @@ int main(int argc, char** argv)
     UiDriver_SelectBandMemory(v, band->band_mode);
     UiDriver_FrequencyUpdateLOandDisplay(true);
     AudioDriver_SetProcessingChain(ts.dmod_mode, false);    /* as AudioDriver_Init */
+    if (ui && !strcmp(ui, "usbkbd")) { return sim_kbd_run ? sim_kbd_run(argv[2]) : 2; }   /* usb-kbd-2: kbd.c, in its own build */
 
     /* the main loop for TICKS system ticks; the audio interrupt's part is done here:
      * the tick, the scope and waterfall rate counters, and a new block of samples */

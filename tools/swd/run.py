@@ -53,6 +53,7 @@ WRITE_HI = FLASH_BASE + 14 * SECTOR    # end of sector 13 (exclusive)
 APP_LO = WRITE_LO                      # the stock app: sectors 1-9
 APP_HI = FLASH_BASE + 10 * SECTOR
 STORE_LO, STORE_HI = APP_HI, FLASH_END # sectors 10-15: the stock's stores and calibration
+IMG_HI = FLASH_BASE + 12 * SECTOR      # layout-11: our image (and stock V3.7.7's) may reach sector 11
 BACKUP_SIZE = 16 * SECTOR
 
 # Target voltage at P6 pin 3V3 (sense only): the board's own 3.3 V rail, fed
@@ -276,6 +277,7 @@ SPANS = {"14": (0x08000000 + 14 * 0x20000, 0x20000, "sector14.bin", "sector 14",
          "10-13": (STORE_LO, STORE_W_HI - STORE_LO, "sectors10-13.bin", "sectors 10-13", "s10-13")}
 # restore-store: what it writes, and the command a failure names (--from sets both)
 _STORE_RESTORE = {"cmd": "restore-store --write", "what": "stock stores (sectors 10-13) restored"}
+_APP_RESTORE = {"cmd": "restore-app --write"}   # with --keep-10-11: names the flag
 _BOOT_AGAIN = {"cmd": "flash-boot-test ELF --write"}   # with --from: names the file
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
@@ -978,6 +980,102 @@ OLDER_SO = ("Nothing written. Give it its own stores (--from the sectors10-13.bi
             "--allow-older-image")
 
 
+# layout-11: an image past sector 9 goes over the settings pages of an older build (uhsdr_flash.c's receive mark opens one)
+OLD_MARK = b"".join(w.to_bytes(4, "little") for w in (0x31373150, 0x726F7473, 0x76636572, 1, 0xCEC8CEAF, 0x8D908B8C, 0x899C9A8D,
+                                                       0xFFFFFFFE))
+OLD_KEPT = ("%s reaches sector %d, and %s settings in sectors 10-11 that never moved to the new store: it would erase the "
+            "only copy. Nothing written. ")
+OLD_FLASH = "Flash an image that ends in sector 9 first, and start it once"
+OLD_SAVE = "Save them first (save-store --span 10-13), then run restore-app --write again"
+OLD_LEFT = ("sectors 10-11 still hold the settings and keys of the day the settings moved to 12-13, all that %s or older reads, and "
+            "the backup has nothing for them: left as they are, sectors 1-9 written only") % "1.0-beta1-test.13"
+OLD_MOVED = ("%s reaches sector %d, and sectors 10-11 still hold the settings and keys of the day the settings moved to 12-13, all "
+             "that 1.0-beta1-test.13 or older reads. Nothing written. ")
+OLD_GONE = ("the settings and keys of the day of the move, in sectors 10-11, are saved in %s: going on. 1.0-beta1-test.13 or "
+            "older starts on default settings after this, until restore-store --from that file")
+OLD_KEEP = ". Or restore-app --keep-10-11 --write, which leaves sectors 10-11 as they are"
+
+
+def unmoved(secs):
+    """Sectors 10-13 whole: an older build's settings page is there and no new store that can be used: a good header over a
+    damaged copy (a power cut in an erase leaves one) is not a move."""
+    return any(s[:32] == OLD_MARK for s in secs[:2]) and not any(chs_header(s)[0] == 3 for s in secs[2:])
+
+
+def page_there(secs):
+    return any(s[:32] == OLD_MARK for s in secs[:2])
+
+
+def leave_10_11(ctx):
+    """restore-app planned again over sectors 1-9 only; its write session is then ctx["cmds"]."""
+    img = b"".join(d for _, d, _, _ in ctx["chunks"])[:APP_HI - APP_LO]
+    ctx["chunks"] = plan_chunks([(APP_LO, img)], os.path.dirname(ctx["chunks"][0][2]))
+    ctx["cmds"] = write_cmds(ctx["chunks"])
+    _APP_RESTORE["cmd"] = "restore-app --keep-10-11 --write"
+
+
+def room_reads(files):
+    return ["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl_path(f), STORE_LO + i * SECTOR, SECTOR) for i, f in enumerate(files)] + ["shutdown"]
+
+
+def saved_copy(store_dir, old):
+    """The save-store --span 10-13 copy, whole by its .sha256, that holds exactly these sectors 10-11; or None."""
+    for p in sorted(glob.glob(os.path.join(store_dir, "store-*", "sectors10-13.bin")), reverse=True):
+        d = read_file(p)
+        try:
+            with open(p + ".sha256") as f:
+                want = f.read().split()[:1]
+        except OSError:
+            continue
+        if d is not None and len(d) == 4 * SECTOR and d[:2 * SECTOR] == old and [hashlib.sha256(d).hexdigest()] == want:
+            return p
+    return None
+
+
+def read_heads(row, cmds, files, rec, what, size=32):
+    """(the files' first size bytes each, why they couldn't be read or None)"""
+    check_ops(row, cmds)
+    heads = []
+    try:
+        rc, out = openocd(cmds, 60, rec, what)
+        err = first_error(out) if rc != 0 else None
+        for f in files if rc == 0 else ():
+            with open(f, "rb") as fh:
+                heads.append(fh.read())
+        if not err and [len(h) for h in heads] != [size] * len(files):
+            err = "short read"
+    except (OSError, RunError) as e:
+        err = str(e)
+    return heads, err
+
+
+def check_room(ctx, rec):
+    """Before sectors 10-11 are written, by an image or by restore-app: stops when the radio's settings never moved, or
+    that can't be read. restore-app goes on once save-store has a copy of the very same sectors 10-11. A page left there after
+    the move is an older build's only settings: restore-app leaves it, or, when the backup's app needs the room, wants the copy."""
+    secs, err = read_heads("store-check", room_reads(ctx["room"]), ctx["room"], rec, "sectors 10-13", SECTOR)
+    keep = OLD_KEEP if ctx.get("keep") else ""
+    if err:
+        raise Refused("%s reaches sector %d, and whether the radio still has settings there couldn't be read (%s). Nothing written%s"
+                      % (ctx["elf"], ctx["last"], err, keep))
+    if unmoved(secs):
+        if "keep" not in ctx:
+            raise Refused(OLD_KEPT % (ctx["elf"], ctx["last"], "the radio has") + OLD_FLASH)
+        copy = saved_copy(ctx["store_dir"], secs[0] + secs[1])
+        if not copy:
+            raise Refused(OLD_KEPT % (ctx["elf"], ctx["last"], "the radio has") + OLD_SAVE + keep)
+        return "the settings in sectors 10-11 never moved; saved in %s: going on" % copy
+    if "keep" in ctx and page_there(secs):
+        if ctx["keep"]:
+            leave_10_11(ctx)
+            return OLD_LEFT
+        copy = saved_copy(ctx["store_dir"], secs[0] + secs[1])
+        if not copy:
+            raise Refused(OLD_MOVED % (ctx["elf"], ctx["last"]) + OLD_SAVE)
+        return OLD_GONE % copy
+    return "the image reaches sector %d: no settings left to move in sectors 10-11; going on" % ctx["last"]
+
+
 def older_reads(heads):
     return ["init"] + ["dump_image %s 0x%08x 0x20" % (tcl_path(f), STORE_NEW_LO + i * SECTOR)
                        for i, f in enumerate(heads)] + ["shutdown"]
@@ -985,19 +1083,7 @@ def older_reads(heads):
 
 def check_older(ctx, rec):
     """Before an older image is written: stops when the radio has the new store, or when that can't be read."""
-    cmds, err = older_reads(ctx["heads"]), None
-    check_ops("store-check", cmds)
-    try:
-        rc, out = openocd(cmds, 60, rec, "the store's headers")
-        err = first_error(out) if rc != 0 else None
-        heads = []
-        for f in ctx["heads"] if rc == 0 else ():
-            with open(f, "rb") as fh:
-                heads.append(fh.read())
-        if not err and [len(h) for h in heads] != [32, 32]:
-            err = "short read"
-    except (OSError, RunError) as e:
-        err = str(e)
+    heads, err = read_heads("store-check", older_reads(ctx["heads"]), ctx["heads"], rec, "the store's headers")
     if err:
         raise Refused("%s is an image from before the settings moved to sectors 12-13, and whether the radio has the new "
                       "store couldn't be read (%s). %s" % (ctx["elf"], err, OLDER_SO))
@@ -1033,6 +1119,9 @@ def elf_image(path):
         check_bound(a, len(b))
     lo = min(a for a, _ in segs)
     hi = max(a + len(b) for a, b in segs)
+    if hi > IMG_HI:                            # layout-11: 12-13 are the store's, never an image's
+        raise Refused("%s reaches 0x%08x: an image ends in sector 11 at most (0x%08x); 12-13 hold the settings, keys and channels"
+                      % (path, hi - 1, IMG_HI - 1))
     if lo != APP_LO:
         raise Refused("image starts at 0x%08x, not 0x%08x where the stock "
                       "bootloader jumps" % (lo, APP_LO))
@@ -2307,7 +2396,7 @@ def check_ops(row, cmds):
                 continue
             m = BP_FORM.fullmatch(c) if row in ("dtcm-reset", "store-fault") else None
             a = int(m.group(1) or m.group(2), 16) if m else None
-            if a is None or not (APP_LO <= a < APP_HI and a % 2 == 0):
+            if a is None or not (APP_LO <= a < IMG_HI and a % 2 == 0):
                 raise Refused("internal: %r is not one of row %s's commands" % (c, row))
         return
     ops = WRITE_OPS if row in WRITE_ROWS else READ_OPS
@@ -2386,6 +2475,8 @@ def prepare(args, tmp, dry_run):
         raise Refused("only save-store takes --span")
     if getattr(args, "allow_other_radio", False) and not getattr(args, "from_file", None):
         raise Refused("--allow-other-radio goes only with --from")
+    if getattr(args, "keep_10_11", False) and row != "restore-app":
+        raise Refused("only restore-app takes --keep-10-11")
     if getattr(args, "allow_older_image", False) and row != "flash-boot-test":
         raise Refused("only flash-boot-test takes --allow-older-image")
     if getattr(args, "from_file", None) and row not in ("restore-store", "flash-boot-test"):
@@ -2621,8 +2712,8 @@ def prepare(args, tmp, dry_run):
                 raise Refused("%s: no %s in its symbols" % (args.elf, n))
         stop, entry = syms[name][0] & ~1, syms["Reset_Handler"][0] & ~1
         for n, a in ((name, stop), ("Reset_Handler", entry)):
-            if not APP_LO <= a < APP_HI:
-                raise Refused("%s at 0x%08x is not in sectors 1-9" % (n, a))
+            if not APP_LO <= a < IMG_HI:
+                raise Refused("%s at 0x%08x is not in sectors 1-11" % (n, a))
         ctx.update(sf_sym=name, stop=stop, entry=entry)
         return store_fault_cmds(stop, entry), ctx
     if row == "reset-run":
@@ -2655,7 +2746,7 @@ def prepare(args, tmp, dry_run):
     if row == "verify-app":
         ctx["dump"] = os.path.join(tmp, "app-readback.bin")
         return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), APP_LO,
-                                                       APP_HI - APP_LO), "shutdown"], ctx
+                                                       IMG_HI - APP_LO), "shutdown"], ctx
     if row == "verify-store":
         ctx["dump"] = os.path.join(tmp, "store-readback.bin")
         ctx["store_dir"] = args.store_dir
@@ -2668,7 +2759,15 @@ def prepare(args, tmp, dry_run):
                                                            SECTOR) for n, d in ctx["dumps"]]
                 + ["shutdown"]), ctx
     if row == "restore-app":
-        lo, img = APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
+        lo, img = APP_LO, backup[APP_LO - FLASH_BASE:IMG_HI - FLASH_BASE]   # layout-11-2: 1-11, stock V3.7.7's too
+        ctx.update(elf="the stock app", last=11, keep=app_in_9(backup), store_dir=args.store_dir)
+        if getattr(args, "keep_10_11", False):
+            if not ctx["keep"]:
+                raise Refused("the backup's app goes on into sectors 10-11: --keep-10-11 would leave only part of it")
+            img = img[:APP_HI - APP_LO]
+            _APP_RESTORE["cmd"] = "restore-app --keep-10-11 --write"
+        else:                                  # layout-11: 10-11 may hold the only copy of an older build's settings
+            ctx["room"] = [os.path.join(tmp, "room-%d.bin" % n) for n in range(10, 14)]
     elif row == "restore-store":  # the config and channel stores our image writes
         lo, img = STORE_LO, (store_file(args.from_file) if getattr(args, "from_file", None)
                              else backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE])
@@ -2688,10 +2787,19 @@ def prepare(args, tmp, dry_run):
                     raise Refused(OLDER % (ctx["elf"], "the --from file holds", " and ".join(map(str, found))) + OLDER_SO)
             else:
                 ctx["heads"] = [os.path.join(tmp, "head-%d.bin" % n) for n in (12, 13)]
+        if lo + len(img) > APP_HI and not getattr(args, "from_file", None):
+            ctx["room"] = [os.path.join(tmp, "room-%d.bin" % n) for n in range(10, 14)]
+            ctx["last"] = (lo + len(img) - 1 - FLASH_BASE) // SECTOR
         if allow:
             _BOOT_AGAIN["cmd"] = "flash-boot-test %s --allow-older-image --write" % args.elf
         if getattr(args, "from_file", None):   # one halted session: the saved stores, then the app
-            parts = [(STORE_LO, store_file(args.from_file)), (lo, img)]
+            st = store_file(args.from_file)
+            if lo + len(img) > APP_HI:         # layout-11: the image is in 10-11 too: only the new store of the file is written
+                if unmoved([st[n * SECTOR:(n + 1) * SECTOR] for n in range(4)]):
+                    raise Refused(OLD_KEPT % (ctx["elf"], (lo + len(img) - 1 - FLASH_BASE) // SECTOR, "the --from file has") + OLD_FLASH)
+                parts = [(STORE_NEW_LO, st[2 * SECTOR:]), (lo, img)]
+            else:
+                parts = [(STORE_LO, st), (lo, img)]
             ctx["stores"] = os.path.basename(args.from_file)
             _BOOT_AGAIN["cmd"] = "flash-boot-test %s --from %s%s --write" % (args.elf, args.from_file,
                                                                               " --allow-older-image" if allow else "")
@@ -2699,6 +2807,12 @@ def prepare(args, tmp, dry_run):
         parts = [(lo, img)]
     if row in ("restore-app", "restore-all"):
         check_vectors(APP_LO, dict(parts)[APP_LO], "the backup's app")
+    ctx["chunks"] = plan_chunks(parts, tmp, dry_run)
+    return write_cmds(ctx["chunks"]), ctx
+
+
+def plan_chunks(parts, tmp, dry_run=False):
+    """One (address, data, file to write, file read back) per part and flash bank, the files to write made."""
     chunks = []
     for i, (addr, data) in enumerate(x for a, b in parts for x in split_banks(a, b)):
         check_bound(addr, len(data))
@@ -2708,8 +2822,7 @@ def prepare(args, tmp, dry_run):
             with open(f, "wb") as fh:
                 fh.write(data)
         chunks.append((addr, data, f, rb))
-    ctx["chunks"] = chunks
-    return write_cmds(chunks), ctx
+    return chunks
 
 
 def decode_gpio(reads, rec, label):
@@ -3535,9 +3648,9 @@ def run_watch(cmds, ctx, rec):
 
 def decode_verify(ctx, rec):
     got = read_file(ctx["dump"])
-    want = ctx["backup"][APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
+    want = ctx["backup"][APP_LO - FLASH_BASE:IMG_HI - FLASH_BASE]
     if got is None or len(got) != len(want):
-        raise RunError("readback of sectors 1-9 missing or short")
+        raise RunError("readback of sectors 1-11 missing or short")
     bad = []
     for i in range(len(want) // SECTOR):
         g = hashlib.sha256(got[i * SECTOR:(i + 1) * SECTOR]).hexdigest()
@@ -3548,8 +3661,8 @@ def decode_verify(ctx, rec):
     h = hashlib.sha256(got).hexdigest()
     if bad:
         return 3, ["verify-app: sectors %s differ from the backup" % ", ".join(bad),
-                   "device sectors 1-9 sha256 %s" % h]
-    return 0, ["verify-app: sectors 1-9 match the backup", "sha256 %s" % h]
+                   "device sectors 1-11 sha256 %s" % h]
+    return 0, ["verify-app: sectors 1-11 match the backup", "sha256 %s" % h]
 
 
 def newest_copy(store_dir):
@@ -4260,8 +4373,8 @@ def run_dtcm(rec):
         rec.add(*s)
         return 0, s + ["dtcm-reset: DTCM kept over a reset; stock running"]
     v = vec[0]
-    if not (v & 1 and APP_LO <= v - 1 < APP_HI):
-        s.append("the app's reset vector 0x%08x isn't a Thumb address in sectors 1-9: "
+    if not (v & 1 and APP_LO <= v - 1 < IMG_HI):
+        s.append("the app's reset vector 0x%08x isn't a Thumb address in sectors 1-11: "
                  "pass 2 not run" % v)
         rec.add(*s)
         return 3, s + ["dtcm-reset: DTCM not kept by the time the stock ran; stock running"]
@@ -4518,20 +4631,32 @@ POWER_CYCLE = ("power the radio off and on now: the IWDG a fault started keeps r
 
 def again(row):
     return (_BOOT_AGAIN["cmd"] if row == "flash-boot-test" else
-            _STORE_RESTORE["cmd"] if row == "restore-store" else row + " --write")
+            _STORE_RESTORE["cmd"] if row == "restore-store" else
+            _APP_RESTORE["cmd"] if row == "restore-app" else row + " --write")
 
 
-def restores(chunks):
-    """The restores for the sectors these parts reach, in the plan's order: the stores first."""
+def app_in_9(backup):
+    """The backup's app ends in sector 9: sectors 10-11 are blank, so nothing of it goes there."""
+    return not backup[APP_HI - FLASH_BASE:IMG_HI - FLASH_BASE].strip(b"\xff")
+
+
+def restores(chunks, backup=None):
+    """The restores for the sectors these parts reach, in the plan's order: the stores first. Parts that end in sector 9
+    left 10-11 alone, and so does their restore when the backup has nothing there."""
     secs = sorted({x for addr, data, _, _ in chunks for x in sectors(addr, len(data))})
-    return secs, (([_STORE_RESTORE["cmd"]] if any(x >= 10 for x in secs) else [])
-                  + (["restore-app --write"] if any(x <= 9 for x in secs) else []))
+    # layout-11: restore-app covers 1-11 and restore-store 10-13, so 10 and 11 beside 12 or 13 need no restore-app of their own
+    store = any(x >= 12 for x in secs)
+    app = any(x <= (9 if store else 11) for x in secs)
+    keep = backup is not None and app_in_9(backup) and not any(x in (10, 11) for a, d, _, _ in chunks
+                                                              if a < APP_HI for x in sectors(a, len(d)))
+    keep = keep and (store or not any(x in (10, 11) for x in secs))
+    return secs, ([_STORE_RESTORE["cmd"]] if store else []) + (["restore-app %s--write" % ("--keep-10-11 " if keep else "")] if app else [])
 
 
-def todo(row, chunks):
-    """The restores to name after a failure: restore-all redoes itself."""
-    secs, t = restores(chunks)
-    return secs, (["restore-all --write"] if row == "restore-all" else t)
+def todo(row, chunks, backup=None):
+    """The restores to name after a failure: restore-all and restore-app redo themselves."""
+    secs, t = restores(chunks, backup)
+    return secs, ([again(row)] if row in ("restore-all", "restore-app") else t)
 
 
 def landed(ctx, out):
@@ -4558,7 +4683,7 @@ def next_after_failure(row, ctx, out):
     first failure). The restores in the plan's order: the stores first."""
     n = len(re.findall(r"^wrote [0-9]+ bytes from file", out, re.M))
     chunks = ctx["chunks"] if n == 0 else ctx["chunks"][:n + 1]
-    secs, todo_ = todo(row, chunks)
+    secs, todo_ = todo(row, chunks, ctx.get("backup"))
     what = ("no write confirmed; an erase of sectors %s may have begun" if n == 0
             else "an erase or write of sectors %s began")
     return ((what + ": the core may be left halted with a part-written image; run %s")
@@ -4595,7 +4720,7 @@ def run_write(row, cmds, ctx, rec):
         rec.add("write did not land: " + "; ".join(bad))
         return 3, s + ["%s: write did not land: %s" % (row, b) for b in bad] + [
             "%s: the flash may hold old or erased data; check the bank setup (DUAL_BANK), "
-            "then run %s" % (row, " then ".join(todo(row, ctx["chunks"])[1]))] + tail
+            "then run %s" % (row, " then ".join(todo(row, ctx["chunks"], ctx.get("backup"))[1]))] + tail
     for addr, data, _, rb in ctx["chunks"]:
         got = read_file(rb)
         ok = got == data
@@ -4604,7 +4729,7 @@ def run_write(row, cmds, ctx, rec):
                                                     "read back ok" if ok else "READBACK DIFFERS"))
         if not ok:
             return 3, s + ["%s: readback differs; run %s"
-                           % (row, " then ".join(todo(row, ctx["chunks"])[1]))] + tail
+                           % (row, " then ".join(todo(row, ctx["chunks"], ctx.get("backup"))[1]))] + tail
     rec.add(*s[-len(ctx["chunks"]):])
     what = {"restore-app": "stock app restored", "restore-store": _STORE_RESTORE["what"],
             "restore-all": "stock stores (sectors 10-13) then app (sectors 1-9) restored in "
@@ -4899,6 +5024,8 @@ def row_main(argv):
     ap.add_argument("--allow-other-radio", action="store_true",
                     help="restore-store, flash-boot-test --from: write a file saved from another radio, or "
                          "one with no FILE.unit record; it brings that radio's PA bias and meter trims")
+    ap.add_argument("--keep-10-11", action="store_true",
+                    help="restore-app: write sectors 1-9 only; refused when the backup's app goes on into sectors 10-11")
     ap.add_argument("--allow-older-image", action="store_true",
                     help="flash-boot-test: write an image from before the settings moved to sectors 12-13 over the new "
                          "store: it starts with the settings of the day of the move and can't save channels")
@@ -4981,6 +5108,10 @@ def row_main(argv):
             if args.row in WRITE_ROWS:
                 if ctx.get("heads"):
                     print("an older image: refused if these find the new store: " + "; ".join(older_reads(ctx["heads"])))
+                if ctx.get("room"):
+                    print("sectors 10-11 written: refused if these find settings that never moved: " + "; ".join(room_reads(ctx["room"])))
+                    if ctx.get("keep"):
+                        print("sectors 10-11 left as they are if these find an older build's settings that did move")
                 print("reads before the write: " + "; ".join(WRITE_READS))
             print("row %s: %s" % (args.row, "; ".join(cmds) if cmds else "(guards only)"))
             if args.row == "iwdg-reset":
@@ -5023,6 +5154,9 @@ def row_main(argv):
                 check_ops(args.row, cmds)
                 code, s = run_watch(cmds, ctx, rec)
             elif args.row in WRITE_ROWS:
+                if ctx.get("room"):
+                    summary.append(check_room(ctx, rec))
+                    cmds = ctx.get("cmds", cmds)
                 if ctx.get("heads"):
                     summary.append(check_older(ctx, rec))
                 elif ctx.get("older") and args.allow_older_image:

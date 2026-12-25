@@ -77,7 +77,9 @@
 #define KISS_HOLD_NO_TOT_MS 30000u
 #define KISS_REST_MS        10000u
 #define APRS_KEY_MS     1000u       /* TX not on this long after the request: refused */
-#define APRS_TX_LEVEL   16384.0f    /* the peak, full scale -6 dB, as FT8's */
+/* the tones' peak into FM's TX filter, past the source's gain, the EQ and the ALC: a frame peaks at about 3.4 kHz
+ * deviation in wide FM and 1.7 in narrow, a steady 2200 Hz is 2.8 and 1.4, 1200 Hz 1.5 and 0.8 (test_fmdev) */
+#define APRS_TX_LEVEL   9800.0f
 #define APRS_BAUD       1200u
 /* past the frame's own time: the key-up mute that holds the first samples back (tens of ms), a
  * main-loop pass or two before the end is seen, and the codec's buffers; a 328-byte frame ends by
@@ -121,8 +123,12 @@ static bool env_other(void)
     return Pmr171Keys_Physical() != 0u || CatDriver_CatPttActive() || Pmr171Oproto_PttActive()
            || Pmr171Vox_Holding() || ts.tune || Pmr171Ft8_Holding() || Pmr171Keyer_Holding();
 }
-/* a signal on the channel: the FM squelch open (with the squelch off, nothing counts as busy) */
-static bool env_busy(void) { return ts.fm_sql_threshold != 0u && !ads.fm_conf.squelched; }
+/* a signal on the channel, whatever the squelch is set to: the noise reading over the default squelch's level, or a
+ * packet the decoder is locked onto (APRS receive on). The squelch open counts too: one set lower opens on less */
+static bool env_busy(void)
+{
+    return ads.fm_conf.carrier || (ts.fm_sql_threshold != 0u && !ads.fm_conf.squelched) || Pmr171Dec_PacketHeard();
+}
 static bool env_fix(int32_t *lat_e7, int32_t *lon_e7)
 {
     struct gps_fix f;
@@ -317,7 +323,7 @@ static int start(uint8_t w, int port, uint32_t now)
     const size_t nb = hdlc_tx_build(frame, flen, pre_of(w), tail_of(w), lv, sizeof lv * 8u);
     struct afsk_cfg c;
     afsk_cfg_bell202(&c, (float)AUDIO_SAMPLE_RATE);
-    if (nb == 0u || !afsk_mod_init(&M, &c, 1.0f)) return OPE_BAD_VALUE;
+    if (nb == 0u || !afsk_mod_init(&M, &c, APRS_TX_LEVEL)) return OPE_BAD_VALUE;
     afsk_mod_start(&M, lv, nb);
     send_ms = aprs_send_ms(nb);
     aud_done = 0;
@@ -496,23 +502,17 @@ int Pmr171Aprs_KissAccess(const struct kiss_settings *s)
     return 0;
 }
 
-/* the TX processor's FM branch, in the audio interrupt: while a send is keyed it replaces the samples */
-void Pmr171Aprs_TxAudio(AudioSample_t *a, uint16_t n)
+/* the TX processor's FM branch, in the audio interrupt: while a send is keyed the modulator's audio comes from here (true) */
+int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n)   /* 1 or 0; not bool: the TX processor has UHSDR's, this file <stdbool.h>'s */
 {
-    if (!aud) return;
+    if (!aud) return false;
     uint16_t i = 0;
     if (aud == 2u && !aud_done && ts.txrx_mode == TRX_MODE_TX) {
-        float x[32];
-        while (i < n) {
-            const size_t left = (size_t)n - i;
-            const size_t k = left < 32u ? left : 32u;
-            const size_t got = afsk_mod_render(&M, x, k);
-            for (size_t j = 0; j < got; j++) a[i + j].l = a[i + j].r = (__typeof__(a->l))(x[j] * APRS_TX_LEVEL);
-            i += (uint16_t)got;
-            if (got < k) { aud_done = 1; break; }
-        }
+        i = (uint16_t)afsk_mod_render(&M, a, n);
+        if (i < n) aud_done = 1;
     }
-    for (; i < n; i++) a[i].l = a[i].r = 0;
+    for (; i < n; i++) a[i] = 0;
+    return true;
 }
 #else
 /* receive only: no send code, nothing to tick, hold or stop */

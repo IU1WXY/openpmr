@@ -22,6 +22,7 @@
 #include "calib.h"
 #include "cat_proto.h"
 #include "pmr171_tune_glue.h"
+#include "alertline.h"        /* layout-11: UK_ALERT_LOST */
 #include "pmr171_fault.h"
 #include "settings.h"          /* store-asks 1: a lost setting's row name */
 #include <string.h>
@@ -102,7 +103,8 @@ static bool import_stock(void)
     return ok;
 }
 
-/* store-v2: the migration's sources, read only (uhsdr_flash.c, sectors 10-11) */
+/* store-v2: the migration's sources, read only (uhsdr_flash.c, sectors 10-11). layout-11: the image may fill 10-11;
+ * a page in a sector it reaches reads as absent, so an image that ends in sector 9 still moves the old settings. */
 static bool v1_setting(void *c, uint16_t id, uint16_t *v) { (void)c; return Pmr171Flash_V1Setting(id, v) == 1; }
 /* after Reset store: none. The old page keeps each key as it was at the first move, one cleared since included (review of #414) */
 static int v1_key(void *c, uint8_t slot, uint8_t rec[48])
@@ -191,7 +193,7 @@ static void chan_move(void)
 {
     if (move_due) {
         move_due = false;
-        (void)Pmr171Flash_V1Begin();
+        const bool had = Pmr171Flash_V1Begin() != 0;
         first_start = chs2_import_ok(&cs);        /* only when neither sector holds our magic */
         if (first_start && import_ready()) {
             const rfp_tune_limits_t t = Pmr171Tune_Limits();
@@ -205,6 +207,11 @@ static void chan_move(void)
         }
         if (r != CHS_OK)
             note = "STORE NOT MOVED, TX OFF: RESTART";   /* the old stores stay whole: the next boot tries again */
+        /* layout-11: an earlier OpenPMR's channels and no settings page: those releases always have one, so something
+         * was written over it (a USB stick with a bigger file, ours or the stock's). Said once, at the start that moves
+         * the channels, whatever this image's size: until a key (UiDriver_StoreNote). */
+        else if (!had && !first_start)
+            note = UK_ALERT_LOST;
         import_skipped = mig_im.skipped;
         no_keys_done();
     }
@@ -386,7 +393,7 @@ static bool flush(bool erase_ok)
 }
 
 /* pf2-fix, for SWD: the sector (12 or 13) whose erase failed CHANSTORE_ERASE_TRIES (3) times in a
- * row and is no longer tried until the next boot; 0 none. Saves that need it are refused. */
+ * row, or the copies into it CHS2_COPY_TRIES (3), and is no longer tried until the next boot; 0 none. Saves that need it are refused. */
 volatile uint32_t pmr171_chan_erase_stuck __attribute__((used));
 
 void Pmr171Chan_Poll(void)

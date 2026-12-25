@@ -76,6 +76,7 @@ static int CwGen_SenderBusy(void) { return 0; }
 static int sw_scan, sw_raised;   /* the sweep is keyed; over the lowest step */
 static int Pmr171SwrSweep_Scan(void) { return sw_scan; }
 __attribute__((unused)) static int Pmr171SwrSweep_Raised(void) { return sw_scan && sw_raised; }
+static int Pmr171Tuner_OutCarrier(void) { return 0; }
 static int Pmr171Tuner_SwrHeld(void) { return tun_swr_trip_held(&tn); }   /* the glue's, over this tn */
 static int pwr_failing;   /* meter-reads: meters_pwr_failing, as the meters glue gives it */
 static int Pmr171Meters_PwrFailing(void) { return pwr_failing; }

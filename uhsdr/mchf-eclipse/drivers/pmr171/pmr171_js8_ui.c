@@ -11,6 +11,7 @@
 #include "pmr171_js8_glue.h"
 #include "pmr171_js8_ui.h"
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_uikeys_glue.h"
 #include "pmr171_font.h"
 #include "pmr171_txrefuse_glue.h"
 #include "mainview.h"
@@ -563,6 +564,7 @@ static BANK2_CODE void sender(uint8_t sel, char *out, size_t n, int8_t *snr)
     const char *t = ln[i].text, *e = strchr(t, ':');
     if (e && (size_t)(e - t) < n) { memcpy(out, t, (size_t)(e - t)); out[e - t] = 0; }
 }
+bool Pmr171Js8Ui_TextOpen(void) { return wr.state == JS8C_EDIT; }
 void Pmr171Js8Ui_Closed(void) { if (wr_up) js8c_close(&wr); }
 BANK2_CODE bool Pmr171Js8Ui_Key(unsigned key, bool is_long, int arg, uint8_t sel, uint8_t sort, const char **msg)
 {
@@ -593,7 +595,7 @@ BANK2_CODE bool Pmr171Js8Ui_Key(unsigned key, bool is_long, int arg, uint8_t sel
         {
             char m[JS8C_OUT];
             const uint8_t how = js8c_text(&wr, &in, m, sizeof m, msg);
-            if (how) *msg = Pmr171Js8_PanelSend(how, m, wr.hz);
+            if (how) *msg = Pmr171UiKeys_KbdNoTx() ? PMR171_KBD_NO_TX : Pmr171Js8_PanelSend(how, m, wr.hz);
             if (how && *msg == NULL)       /* on its way: the decodes again, with the send on the strip and the line */
             {
                 wr.sent = wr.state == JS8C_EDIT && how == JS8R_TEXT;

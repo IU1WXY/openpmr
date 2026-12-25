@@ -240,7 +240,7 @@ def main(argv=None):
                        help="go on when the radio's HELLO_ACK lacks capability bit 28 (for the device runs only)")
     fw = sub.add_parser("fw", help="back up or update the firmware over the radio's own link")
     fws = fw.add_subparsers(dest="fw", required=True)
-    b = fws.add_parser("backup", parents=[force], help="read sectors 1-9 into a file (blank ones as 0xFF)")
+    b = fws.add_parser("backup", parents=[force], help="read the firmware's sectors into a file (blank ones as 0xFF)")
     b.add_argument("file", nargs="?", help="a new file (default pmr171-backup-<UTC time>.bin); never overwritten")
     u = fws.add_parser("update", parents=[force], help="write an image; a backup first; carries on after a lost link")
     u.add_argument("file")

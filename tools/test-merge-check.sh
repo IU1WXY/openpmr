@@ -24,7 +24,7 @@ case "$a" in *" build/uhsdr/fw-i40h7.elf"*) echo "pins FAIL: PD4"; exit 1 ;; arm
 # STUB_LOG: each call, and for each build whether the merge-check lock is held and PMR171_MERGE_CHECK is set
 [ -n "$STUB_LOG" ] && { echo "$a"; case "$a" in build-uhsdr.sh*) flock -n -s "$PMR171_MC_LOCK" true && echo "mclock free" || echo "mclock held, merge check ${PMR171_MERGE_CHECK:-unset}" ;; esac; } >>"$STUB_LOG"
 echo "warnings=0 errors=0"
-case "$a" in check-pmr171-layout.sh*) echo "layout: bank 1 x x x 1000 x x x x 2000" ;; esac
+case "$a" in check-pmr171-layout.sh*) echo "layout: bank 1 9 B used, 1000 B free; sectors 8-9 5 B, 2000 B free" ;; esac
 exit 0'
 for f in "$T/venv/bin/python" "$T"/bin/{python3,make,node,cargo,arm-none-eabi-nm} "$R"/tools/{build-uhsdr.sh,check-pmr171-layout.sh,make-twice.sh}; do echo "$stub" >"$f"; done
 # a join that loses the lines matching STUB_JOIN_DROP from lane STUB_JOIN and fails, as a full disk would

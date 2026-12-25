@@ -213,6 +213,8 @@ void decrx_feed(struct decrx *d, const float *x, size_t n)
     }
 }
 
+bool decrx_packet_locked(const struct decrx *d) { return d->mode == DECRX_APRS && afsk_demod_dcd(&d->u.pkt.m); }
+
 static void put(char *out, size_t *n, size_t max, const char *s)
 {
     for (; *s && *n + 1u < max; s++) out[(*n)++] = *s;

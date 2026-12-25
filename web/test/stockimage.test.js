@@ -32,7 +32,7 @@ test('the maker\'s file for this model: taken whole, padded with 0xFF to 32, the
   for (const [file, name] of [[A, 'the test stock 1.0'], [C, 'the test stock 0.9']]) {
     const r = await K.recognise(file, radio, { known });
     assert.ok(r.ok, r.why); assert.equal(r.form, 'file'); assert.equal(r.name, name);
-    assert.deepEqual(r.image, pad32(file));
+    assert.ok(Buffer.compare(r.image, pad32(file)) === 0, 'the same bytes');
     assert.equal(r.model, MINE); assert.equal(r.variant, 0xFF);
     assert.ok(I.checkImage(r.image).ok && I.checkImage(r.image).info.lastSector === 9);
   }
@@ -46,11 +46,11 @@ test('a whole 2 MB flash read and a copy of sectors 1-9: cut to the maker\'s fil
   dump.fill(0x44, 10 * SECTOR, 12 * SECTOR);                           // OpenPMR's store, left in 10-11
   dump.fill(0x55, 14 * SECTOR, 16 * SECTOR);                           // the unit's sectors 14-15
   const d = await K.recognise(dump, radio, { known });
-  assert.ok(d.ok, d.why); assert.equal(d.form, 'dump'); assert.deepEqual(d.image, pad32(A));
+  assert.ok(d.ok, d.why); assert.equal(d.form, 'dump'); assert.ok(Buffer.compare(d.image, pad32(A)) === 0, 'the same bytes');
   const area = dump.slice(SECTOR, 10 * SECTOR);
   assert.equal(area.length, K.AREA);
   const a = await K.recognise(area, radio, { known });
-  assert.ok(a.ok, a.why); assert.equal(a.form, 'area'); assert.deepEqual(a.image, pad32(A));
+  assert.ok(a.ok, a.why); assert.equal(a.form, 'area'); assert.ok(Buffer.compare(a.image, pad32(A)) === 0, 'the same bytes');
 });
 
 test('refused: another model\'s file, an unknown or changed file, a cut file, a file past sector 9, no radio, empty', async () => {

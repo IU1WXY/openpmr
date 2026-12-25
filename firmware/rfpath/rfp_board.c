@@ -18,11 +18,28 @@ static const rfp_board_row_t *row_for(const rfp_board_t *b)
     return NULL;
 }
 
+#ifdef PMR171_TEST_UNKNOWN_BOARD
+/* The unknown-board test image only (tools/build-uhsdr.sh firmware-pmr171-unknown, test row A9): no row matches
+ * whatever start-up read, so every radio is an unknown board. The update tools and the release scripts refuse a file
+ * with this text in it, and the layout check fails any other image that has the function. */
+static const char unknown_board_mark[] = "PMR171 UNKNOWN BOARD TEST IMAGE";
+int Pmr171UnknownBoard_TestImage(void);
+int __attribute__((noinline, used)) Pmr171UnknownBoard_TestImage(void)
+{
+    const char *m = unknown_board_mark;
+    __asm__ volatile ("" : "+r"(m));   /* kept in the image, and the answer not known to the compiler */
+    return m != NULL;
+}
+#endif
+
 /* the one row the variant and the expanders match, the saved model aside; NULL for none or two */
 static const rfp_board_row_t *board_row(const rfp_board_inputs_t *in)
 {
     const rfp_board_row_t *hit = NULL;
     int hits = 0;
+#ifdef PMR171_TEST_UNKNOWN_BOARD
+    if (Pmr171UnknownBoard_TestImage()) return NULL;
+#endif
     if (in == NULL || in->a_status != RFP_OK || in->a < 1u || in->a > 3u) return NULL;
     for (size_t i = 0; i < rfp_board_row_count; i++) {
         const rfp_board_row_t *r = &rfp_board_rows[i];

@@ -107,8 +107,8 @@ static uint16_t Flash_PageTransfer(uint16_t VirtAddress);
 #if defined(PMR171_BOARD)
 /* Flash_Erase and Flash_Program are this firmware's only flash writers; both go
  * through the guard in pmr171_flash_guard.h, which refuses anything outside
- * sectors 12-13: sector 0 (stock bootloader), 1-9 (this firmware), 10-11 (the old
- * settings page, read once by the migration) and 14-15 (the unit's calibration)
+ * sectors 12-13: sector 0 (stock bootloader), 1-11 (this firmware, and past its end in
+ * 10-11 an older build's settings pages) and 14-15 (the unit's calibration)
  * can never be erased or written. */
 #define PMR171_SECTORS_PER_BANK ((FLASH_BANK2_BASE - FLASH_BANK1_BASE) / FLASH_SECTOR_SIZE) /* 8 */
 
@@ -400,6 +400,8 @@ static inline const volatile uint32_t* pmr171_flash_ptr(uint32_t addr)
  * inside the guard: each load reaches the flash, and no line is left for a later load.
  * The lines are never dirty (write-through, and nothing writes bank 2 through the cache),
  * so an invalidate loses nothing. */
+/* layout-11: from sector 10 still, for the older builds' settings pages where this image doesn't reach them
+ * (pmr171_page_state); storedump reads them too. The image's own code and tables there are read directly. */
 #define PMR171_PROBE_START ((uint32_t)0x08140000)   /* sector 10 */
 #define PMR171_PROBE_END   ((uint32_t)0x081E0000)   /* exclusive: sector 14, read only, is the last */
 
@@ -815,12 +817,23 @@ int Pmr171Flash_ChanErase(uint32_t sector)
 }
 
 
+/* layout-11: where this image ends in flash (the linker script; the host tests set it) */
+#ifndef PMR171_IMAGE_END
+extern const uint8_t _ebank2[];
+#define PMR171_IMAGE_END ((uint32_t)(uintptr_t)_ebank2)
+#endif
+uint32_t Pmr171Flash_ImageEnd(void) { return PMR171_IMAGE_END; }
+
 /* ERASED means only that both marks are blank: the page is erased before use */
 static pmr171_page_state_t pmr171_page_state(uint8_t page)
 {
     uint32_t base = pmr171_page_base(page);
     pmr171_page_state_t state = PMR171_PG_OTHER;
 
+    if (base < PMR171_IMAGE_END)               /* layout-11: the image is in this sector, so no page is */
+    {
+        return state;
+    }
     if (pmr171_fw_blank(base) && pmr171_fw_blank(base + PMR171_FW_BYTES))
     {
         state = PMR171_PG_ERASED;

@@ -1656,6 +1656,57 @@ static void t_there(void)
     #undef THERE
 }
 
+/* Aram's review of #414, L3: a flash whose programs keep failing costs CHS2_COPY_TRIES copies a start, not one (an erase
+ * and its stall) at every save; then a save that needs a copy is refused, one that fits the log goes in, and the next start tries again */
+static bool prog_off;
+static int o_prog(void *c, unsigned sec, uint32_t off, const uint8_t w[32]) { return prog_off ? -1 : f_prog(c, sec, off, w); }
+static void t_copy_cap(void)
+{
+    const struct chanstore_flash O = { NULL, f_map, o_prog, f_erase, f_read };
+    const uint16_t id = 9;
+    uint16_t g = 0, v = 100;
+    for (int moved = 0; moved < 2; moved++) {            /* the move itself, then a copy of ours */
+        make_v1(&A);
+        boot();
+        if (moved) CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK && chs2_turn(&st, true) == CHS_OK);
+        const int from = moved ? st.active : st.v1;
+        st.fl = &O;
+        prog_off = true;
+        CHECK(chs2_erase_stuck(&st) == 0);
+        for (unsigned k = 0; k < CHS2_COPY_TRIES; k++) {
+            CHECK(chs2_erase_stuck(&st) == 0);
+            CHECK((moved ? chs2_turn(&st, true) : chs2_migrate(&st, &SRC, true)) == CHS_ERR_FLASH);
+        }
+        CHECK(chs2_erase_stuck(&st) == 12u + (unsigned)(1 - from));
+        const long was = n_erase;
+        for (int k = 0; k < 10; k++)
+            CHECK((moved ? chs2_turn(&st, true) : chs2_migrate(&st, &SRC, true)) == CHS_ERR_FLASH && !chs2_service(&st, true));
+        CHECK(n_erase == was);
+        prog_off = false;
+        if (moved) {
+            for (; chs2_log_room(&st) > 0; v++) CHECK(chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+            const uint16_t more = 7;
+            CHECK(chs2_set_put(&st, &id, &more, 1, true) == CHS_ERR_FLASH && n_erase == was && st.active == from);
+        }
+        boot();
+        CHECK(chs2_erase_stuck(&st) == 0 && (moved ? st.active : st.v1) == from);
+        if (moved) CHECK(chs2_set_get(&st, id, &g) && g == v - 1u);
+        CHECK((moved ? chs2_turn(&st, true) : chs2_migrate(&st, &SRC, true)) == CHS_OK && st.active == 1 - from);
+    }
+    /* b11-fix (Aram, #421): a copy that worked clears the count: faults far apart never add up to the stop */
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    for (unsigned k = 0; k < 3u * CHS2_COPY_TRIES; k++) {
+        st.fl = &O;
+        prog_off = true;
+        CHECK(chs2_turn(&st, true) == CHS_ERR_FLASH);
+        prog_off = false;
+        CHECK(chs2_turn(&st, true) == CHS_OK && chs2_erase_stuck(&st) == 0);
+    }
+    wipe();
+}
+
 static void fix62(void)
 {
     t_lost_name();
@@ -1686,6 +1737,7 @@ int main(int argc, char **argv)
         t_erase_left();
         t_gen_word();
         t_twice();
+        t_copy_cap();
         t_landed();
         t_gen_word_2();
         t_there();
@@ -1725,6 +1777,7 @@ int main(int argc, char **argv)
     t_erase_left();
     t_gen_word();
     t_twice();
+    t_copy_cap();
     t_landed();
     t_gen_word_2();
     t_there();

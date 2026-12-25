@@ -140,6 +140,22 @@ void DigiModes_TxBufferPutSign( const char* s, digi_buff_consumer_t source )
     DigiModes_TxBufferPutChar( '>', source );
 }
 
+#ifdef PMR171_BOARD
+/* the last character put in goes, if it has not been sent; false: nothing waits */
+bool DigiModes_TxBufferBack(void)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();                      /* the modulators take from it in the audio interrupt */
+    const bool any = digimodes_tx_buffer_head != digimodes_tx_tail;
+    if (any)
+    {
+        digimodes_tx_buffer_head = (digimodes_tx_buffer_head + DIGIMODES_TX_BUFFER_SIZE - 1) % DIGIMODES_TX_BUFFER_SIZE;
+    }
+    __set_PRIMASK(primask);
+    return any;
+}
+#endif
+
 void DigiModes_TxBufferReset()
 {
     digimodes_tx_tail = digimodes_tx_buffer_head;

@@ -440,12 +440,14 @@
     if (!session || !control()) return false;
     busy = true;   // and one tuned from here on waits for the answer: it is reckoned from a dial that may be the other VFO's
     let ok = false;
+    if (rxKey) rxKey.mine = what === 'rit' || what === 'xit';   // either may turn XIT off: this page's doing, until the answer is shown
     try { state = await session.vfo(V.request(what, value)); ok = true; } catch (e) { say(e.message); }
     busy = false;
     if (what === 'swap' && wanted) delete wanted.rx_hz;
     if (wanted && (!session || !control() || !Object.keys(wanted).length)) wanted = null;
     if (wanted) setState({});
     showState(); showVfo(true);
+    if (rxKey) rxKey.mine = false;
     return ok;
   }
   if (vfoEl('vfo-row')) {

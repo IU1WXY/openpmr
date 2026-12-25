@@ -22,7 +22,7 @@ static int fails;
 static const char *what = "";
 
 enum { TRX_MODE_RX, TRX_MODE_TX };
-enum { DEMOD_USB, DEMOD_CW };
+enum { DEMOD_USB, DEMOD_CW = 2 };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
 enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE };
 enum { TX_DISABLE_RXMODE = 1, PSK_MOD_OFF, PSK_MOD_INACTIVE, PSK_MOD_PREAMBLE, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW, RTTY, BPSK };
@@ -160,6 +160,7 @@ static void softdds_setFreqDDS(soft_dds_t *d, float f, uint32_t rate, uint8_t sm
 static void softdds_configRunIQ(float f[2], uint32_t rate, uint8_t smooth) { (void)f; (void)rate; (void)smooth; }
 static void softdds_genIQSingleTone(soft_dds_t *d, float *i, float *q, uint16_t n) { (void)d; for (; n; n--) *i++ = *q++ = 1.0f; }
 static void softdds_runIQ(float32_t *i, float32_t *q, uint32_t n) { for (; n; n--) *i++ = *q++ = 1.0f; }
+bool RadioManagement_KeyboardHolds();   /* usb-kbd: a USB keyboard's TAB holds TX: radio_management.c's own, below */
 #include SK_CW_C
 static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode);
 #include SK_RM_C

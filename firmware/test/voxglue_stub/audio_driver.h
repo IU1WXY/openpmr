@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Host stub of UHSDR's audio_driver.h for test_vox_glue: the TX buffer's sample.
+ * Host stub of UHSDR's audio_driver.h for test_vox_glue: the TX buffer's sample, the radio's own type and scale.
  */
 #ifndef VOXGLUE_STUB_AUDIO_DRIVER_H
 #define VOXGLUE_STUB_AUDIO_DRIVER_H
 #include <stdint.h>
-typedef struct { int32_t l, r; } AudioSample_t;
-#define I2S_Int16_2_AudioSample(x) (x)
+#include "build/audio_bits.h"
 #endif

@@ -45,6 +45,8 @@ const LINK_MODES: [(u8, &str); 7] =
 pub const TUNER_ITEM: u16 = 0x4000 + 566;
 /// The radio's power steps (STATE's power step, 1.6): RFPOWER 1.0 is step 25.
 const POWER_STEPS: u8 = 25;
+/// Ham bands lie further apart than this: a dial moved by less since a mode was set is taken as on the same band.
+const BANDS_APART_HZ: u32 = 1_000_000;
 /// METERS older than this (the app takes them at 5 Hz) count as none.
 const METERS_MAX_AGE_MS: u32 = 2000;
 /// The default quiet time: a client's key-up ends when the client has sent nothing for this long; there is no other
@@ -175,8 +177,25 @@ impl State {
     }
     fn transmitting(&self) -> bool { self.flags & 1 != 0 }
     fn split(&self) -> bool { self.flags & 2 != 0 }
-    fn vfo(&self) -> &'static str { if self.flags & 4 != 0 { "VFOB" } else { "VFOA" } }
-    fn other_vfo(&self) -> &'static str { if self.flags & 4 != 0 { "VFOA" } else { "VFOB" } }
+    fn vfo_b(&self) -> bool { self.flags & 4 != 0 }
+    fn vfo(&self) -> &'static str { if self.vfo_b() { "VFOB" } else { "VFOA" } }
+    fn other_vfo(&self) -> &'static str { if self.vfo_b() { "VFOA" } else { "VFOB" } }
+}
+
+/// A mode a program set: it holds through the next frequency set, onto another band too, where a frequency alone lets
+/// the radio pick the band's sideband. The radio's own CAT does the same (0x0A, then 0x09).
+#[derive(Clone, Copy, PartialEq)]
+struct SetMode {
+    mode: u8,
+    vfo_b: bool,
+    rx_hz: u32,
+}
+
+impl SetMode {
+    /// Not once the mode, the VFO or the band was changed since, at the radio, in the app or by another program.
+    fn holds(&self, s: &State) -> bool {
+        s.mode == self.mode && s.vfo_b() == self.vfo_b && s.rx_hz.abs_diff(self.rx_hz) < BANDS_APART_HZ
+    }
 }
 
 /// What a command gives back: labelled values (none for a set), or text sent as it is.
@@ -228,6 +247,8 @@ struct Shared {
     until: Mutex<Option<(Instant, Duration)>>,
     /// The quiet time for the next key-up; None: Off. A key-up keeps the one it started with.
     quiet: Mutex<Option<Duration>>,
+    /// The mode a program set last, until the next frequency set moves the radio. One for all programs: one radio.
+    set_mode: Mutex<Option<SetMode>>,
     /// The clock: `Instant::now`, or a test's.
     now: Box<dyn Fn() -> Instant + Send + Sync>,
     /// Key-ups asked of the link and not answered yet: `Server::stop` unkeys while any is.
@@ -246,6 +267,7 @@ impl Shared {
             ptt: Mutex::new(None),
             until: Mutex::new(None),
             quiet: Mutex::new(quiet),
+            set_mode: Mutex::new(None),
             now,
             keying: AtomicUsize::new(0),
             clients: Mutex::new(HashMap::new()),
@@ -358,7 +380,22 @@ impl Shared {
             "get_info" => one("Info", "OpenPMR"),
             "get_freq" => one("Frequency", self.state()?.rx_hz),
             "set_freq" => {
-                self.set_state(SetFields { rx_hz: Some(hz(args.last().copied().ok_or(EINVAL)?)?), ..Default::default() })?;
+                let rx_hz = hz(args.last().copied().ok_or(EINVAL)?)?;
+                // Copied out: the lock is never held over a link call.
+                let set_mode = *lock(&self.set_mode);
+                let Some(m) = set_mode else {
+                    self.set_state(SetFields { rx_hz: Some(rx_hz), ..Default::default() })?;
+                    return set();
+                };
+                let s = self.state()?;
+                // The radio takes a message's frequency first, then its mode.
+                let mode = m.holds(&s).then_some(m.mode);
+                self.set_state(SetFields { rx_hz: Some(rx_hz), mode, ..Default::default() })?;
+                // The frequency it is on is no move. A mode another program set meanwhile stays.
+                let mut kept = lock(&self.set_mode);
+                if rx_hz != s.rx_hz && *kept == Some(m) {
+                    *kept = None;
+                }
                 set()
             }
             "get_mode" => {
@@ -379,7 +416,9 @@ impl Shared {
                     w if (1..=u16::MAX as i64).contains(&w) => Some(w as u16),
                     _ => return Err(EINVAL),
                 };
-                self.set_state(SetFields { mode: Some(mode), filter_hz, ..Default::default() })?;
+                let s = self.set_state(SetFields { mode: Some(mode), filter_hz, ..Default::default() })?;
+                *lock(&self.set_mode) =
+                    (s.mode == mode).then(|| SetMode { mode, vfo_b: s.vfo_b(), rx_hz: s.rx_hz });
                 set()
             }
             "get_vfo" => one("VFO", self.state()?.vfo()),

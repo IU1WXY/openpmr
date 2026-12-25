@@ -50,6 +50,7 @@
 #ifdef PMR171_BOARD
 void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize);
 void Pmr171TextRx_Psk(float32_t * const src, int16_t blockSize);
+void Pmr171TextRx_End(void);
 void Pmr171Oproto_RxAudioTap(const float *x, unsigned n);   // app-rx-audio (pmr171_oproto_glue.h)
 void Pmr171Keyer_RxAudio(const float *a, uint16_t n, int muted, float gain);   // pmr171_keyer_glue.c
 int Pmr171Keyer_SpkAudio(float *a, uint16_t n, float gain);                   // pmr171_keyer_glue.c
@@ -499,6 +500,7 @@ static void AudioDriver_FM_Rx_Init(fm_conf_t* fm)
     // RX
     fm->sql_avg = 0;         // init FM squelch averaging
     fm->squelched = true;    // TRUE if FM receiver audio is to be squelched, we start squelched.
+    fm->carrier = false;
 
     fm->subaudible_tone_detected = false; // TRUE if subaudible tone has been detected
     AudioManagement_CalcSubaudibleDetFreq(fm_subaudible_tone_table[ts.fm_subaudible_tone_det_select]);        // RX load/set current FM subaudible tone settings for detection
@@ -1465,6 +1467,7 @@ static void AudioDriver_RxProcessor_Bpsk(float32_t * const src, int16_t blockSiz
 //
 #define FM_RX_SQL_SMOOTHING 0.005           // Smoothing factor for IIR squelch noise averaging
 #define FM_SQUELCH_HYSTERESIS   3           // Hysteresis for FM squelch
+#define FM_SQUELCH_OPEN_TOP     21          // what opens the squelch at 18 and up: the reading ends at 22, which only a signal with no noise at all gives
 #define FM_SQUELCH_PROC_DECIMATION  ((uint32_t)(1/FM_RX_SQL_SMOOTHING))     // Number of times we go through the FM demod algorithm before we do a squelch calculation
 
 
@@ -1493,6 +1496,36 @@ typedef struct
 
 demod_fm_data_t fm_data;
 
+/* squelch-top: the squelch's next state from the noise reading (22: none, down to -2) and a setting of 1 to FM_SQUELCH_MAX */
+static bool AudioDriver_FmSquelch(bool squelched, uint8_t setting, float32_t reading)
+{
+    if (squelched)
+    {
+        const int open = setting + FM_SQUELCH_HYSTERESIS;
+        return !(reading >= (float32_t)(open < FM_SQUELCH_OPEN_TOP ? open : FM_SQUELCH_OPEN_TOP));
+    }
+    // a setting no higher than the hysteresis closes at itself
+    return reading < (float32_t)(setting > FM_SQUELCH_HYSTERESIS ? setting - FM_SQUELCH_HYSTERESIS : setting);
+}
+
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+/* aprs-squelch: an FM decoder's sound, never muted by the squelch or the tone squelch. DSC channel 70 has the same
+ * de-emphasised sound through the same high-pass as the speaker's below. Its filter's state is its own, so what the
+ * speaker, the headphones and the links get is the same to the bit with a decoder on or off. Packet has the demodulator's
+ * sound as it comes, before the de-emphasis (aprs-flat: docs/reports/aprs-flat.md). */
+static float32_t fm_dec_buf[AUDIO_BLOCK_SIZE];
+static void AudioDriver_FmDecSound(const float32_t* a, float32_t* out, const uint16_t blockSize)
+{
+    static float32_t prev_a, prev_b;
+    for (uint16_t i = 0; i < blockSize; i++)
+    {
+        prev_b = (float32_t)FM_RX_HPF_ALPHA * (prev_b + a[i] - prev_a);
+        prev_a = a[i];
+        out[i] = prev_b;
+    }
+}
+#endif
+
 /**
  * FM Demodulator, runs at IQ_SAMPLE_RATE and outputs at same rate, does subtone detection
  *
@@ -1501,10 +1534,12 @@ demod_fm_data_t fm_data;
  * @param i_buffer
  * @param q_buffer
  * @param a_buffer
+ * @param dec_buffer the sound before the squelch and the tone squelch, for a decoder; NULL: none is on
+ * @param dec_flat dec_buffer is before the de-emphasis too
  * @param blockSize
  * @return
  */
- static bool AudioDriver_DemodFM(const float32_t* i_buffer, const float32_t* q_buffer, float32_t* a_buffer, const int16_t blockSize)
+ static bool AudioDriver_DemodFM(const float32_t* i_buffer, const float32_t* q_buffer, float32_t* a_buffer, float32_t* dec_buffer, const bool dec_flat, const int16_t blockSize)
 {
 	float32_t goertzel_buf[blockSize], squelch_buf[blockSize];
 
@@ -1553,6 +1588,23 @@ demod_fm_data_t fm_data;
 			fm_data.i_prev = i_buffer[i];
 		}
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		if (dec_buffer != NULL)
+		{
+			if (dec_flat)
+			{
+				arm_copy_f32(squelch_buf, dec_buffer, blockSize);	// before the squelch's filter below overwrites it
+			}
+			else
+			{
+				AudioDriver_FmDecSound(goertzel_buf, dec_buffer, blockSize);
+			}
+		}
+#else
+		(void)dec_buffer;
+		(void)dec_flat;
+#endif
+
 		// *** Squelch Processing ***
 		arm_iir_lattice_f32(&IIR_Squelch_HPF, squelch_buf, squelch_buf,
 				blockSize);	// Do IIR high-pass filter on audio so we may detect squelch noise energy
@@ -1595,31 +1647,9 @@ demod_fm_data_t fm_data;
 			}
 			else
 			{
-			    if (ads.fm_conf.squelched == true)	 	// are we squelched?
-			    {
-			        if (scaled_sql_avg >= (float) (ts.fm_sql_threshold + FM_SQUELCH_HYSTERESIS))	// yes - is average above threshold plus hysteresis?
-			        {
-			            ads.fm_conf.squelched = false;		//  yes, open the squelch
-			        }
-			    }
-			    else	 	// is the squelch open (e.g. passing audio)?
-			    {
-			        if (ts.fm_sql_threshold > FM_SQUELCH_HYSTERESIS)// is setting higher than hysteresis?
-			        {
-			            if (scaled_sql_avg < (float) (ts.fm_sql_threshold - FM_SQUELCH_HYSTERESIS))// yes - is average below threshold minus hysteresis?
-			            {
-			                ads.fm_conf.squelched = true;	// yes, close the squelch
-			            }
-			        }
-			        else	 // setting is lower than hysteresis so we can't use it!
-			        {
-			            if (scaled_sql_avg < (float) ts.fm_sql_threshold)// yes - is average below threshold?
-			            {
-			                ads.fm_conf.squelched = true;	// yes, close the squelch
-			            }
-			        }
-			    }
+			    ads.fm_conf.squelched = AudioDriver_FmSquelch(ads.fm_conf.squelched, ts.fm_sql_threshold, scaled_sql_avg);
 			}
+			ads.fm_conf.carrier = !AudioDriver_FmSquelch(!ads.fm_conf.carrier, FM_SQUELCH_DEFAULT, scaled_sql_avg);
 		}
 
 		//
@@ -2719,6 +2749,8 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
 
             const uint16_t blockSizeIQ = use_decimatedIQ? blockSizeDecim: blockSize;
             const uint32_t sampleRateIQ = use_decimatedIQ? ads.decimated_freq: IQ_SAMPLE_RATE;
+            float32_t* fm_dec = NULL;   // FM: where a decoder's sound goes, NULL with none on
+            bool fm_dec_flat = false;   // and whether it's from before the de-emphasis
 
             // in some case we decimate the IQ before passing to demodulator, in some don't
             // in any case, we do audio filtering on decimated data
@@ -2760,7 +2792,11 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
                     AudioDriver_DemodSAM(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, adb.a_buffer, blockSizeIQ, sampleRateIQ); // lowpass filtering, decimation, and SAM demodulation
                     break;
                 case DEMOD_FM:
-                    signal_active = AudioDriver_DemodFM(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, adb.a_buffer[0], blockSize);
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+                    fm_dec_flat = Pmr171Dec_FmOn() == PMR171_DEC_FM_FLAT;
+                    fm_dec = (Pmr171Dec_FmOn() && ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF) ? fm_dec_buf : NULL;   // DemodFM does nothing without the conversion
+#endif
+                    signal_active = AudioDriver_DemodFM(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, adb.a_buffer[0], fm_dec, fm_dec_flat, blockSize);
                     break;
 #ifdef USE_TWO_CHANNEL_AUDIO
                 case DEMOD_IQ:  // leave I & Q as they are!
@@ -2829,7 +2865,11 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
                         adb.a_buffer[1],
                         blockSize);  // apply fixed amount of audio gain scaling to make the audio levels correct along with AGC
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
-                Pmr171Dec_AudioTap(adb.a_buffer[1], blockSize, AUDIO_SAMPLE_RATE, 1u);   // DSC channel 70: the FM audio before AGC, a copy only
+                if (fm_dec != NULL)
+                {
+                    arm_scale_f32(fm_dec, RadioManagement_FmDevIs5khz() ? FM_RX_SCALING_5K : FM_RX_SCALING_2K5, fm_dec, blockSize);
+                }
+                Pmr171Dec_AudioTap(fm_dec != NULL ? fm_dec : adb.a_buffer[1], blockSize, AUDIO_SAMPLE_RATE, 1u);   // packet, DSC channel 70: the FM audio before the squelch and AGC, a copy only
 #endif
                 AudioAgc_RunAgcWdsp(blockSize, adb.a_buffer, false); // FM is not using stereo
             }
@@ -3065,6 +3105,9 @@ void AudioDriver_I2SCallback(AudioSample_t *audio, IqSample_t *iq, AudioSample_t
         if (to_tx)
         {
             TxProcessor_PrepareRun(); // last actions before we go live
+#ifdef PMR171_BOARD
+            Pmr171TextRx_End();       // the received characters that still wait
+#endif
         }
         if((to_tx) || (ts.audio_processor_input_mute_counter > 0) || ts.audio_dac_muting_flag || PMR171_HOP_MUTE || ts.audio_dac_muting_buffer_count > 0)	 	// the first time back to TX, or TX audio muting timer still active - clear the buffers to reduce the "crash"
         {

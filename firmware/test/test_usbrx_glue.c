@@ -130,6 +130,7 @@ static void Pmr171Oproto_Poll(int connected);
 static void Pmr171Oproto_PassStart(void);
 static void Pmr171Pll_Poll(void) {}
 static void Pmr171Cat_Init(void) {}
+static bool cat_kept_now(void) { return false; }   /* the CAT mode's hold (test_catfreq_glue) */
 static void Pmr171Chan_Poll(void) {}
 static void Pmr171Bt_Poll(void) {}
 static void Pmr171Fm_Poll(void) {}

@@ -34,6 +34,8 @@
 #include "uikeys.h"
 #include "fwupdate.h"
 #include "serupd.h"
+#include "pmr171_chan_glue.h"   /* layout-11: Pmr171Chan_IsChs2 */
+#include "uhsdr_flash.h"
 #include "oproto.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_meters_glue.h"
@@ -70,7 +72,14 @@ static void go_saved(void *x, int ok)
     if (!ok) su_tell(OPROTO_UPD_CONFIRM, FW_R_NOT_SAVED);
     HAL_Delay(1000);   /* then the writer's screen */
 }
-static void go_handoff(void *x) { Pmr171Update_Handoff(x); }
+/* layout-11: the writer sees no more of the store than its header, so it is told here, after the save, whatever the
+ * image: a second BEGIN on the writer may bring one past sector 9 that SerialBegin never saw */
+static void go_handoff(void *x)
+{
+    fw_handoff_t *h = x;
+    h->store_in_use = Pmr171Chan_IsChs2() ? 1 : 0;
+    Pmr171Update_Handoff(h);
+}
 
 /* The confirm's Yes: the writer's block from the BEGIN, then su_yes: the power-off save, then the writer
  * (pmr171_fwprog.c). Port 0 is USB, 1 Bluetooth. Returns only when this image carries no writer: refused, no
@@ -173,12 +182,24 @@ uint8_t Pmr171Update_Notice(uint8_t *why)
     return a;
 }
 
+/* layout-11: fw_room_why's reads, a flash word at a time through the store's guarded read (a torn word reads as unreadable) */
+static int room_read(void *x, uint32_t a, uint8_t *d, uint32_t n)
+{
+    uint32_t w[8];
+    (void)x;
+    if (n != sizeof w || !Pmr171Flash_HashRead(a, w)) return -1;
+    memcpy(d, w, sizeof w);
+    return 0;
+}
+
 uint8_t Pmr171Update_SerialBegin(const void *img, int port, uint8_t *why)
 {
     const fw_begin_t *b = img;
     fu_env_t e;
     env(&e);
     uint8_t w = su_begin_why(&e, b, pmr171_rfpath_model, 0, battery_mv());
+    const fw_ops_t room = { .read = room_read };
+    if (w == FW_R_NONE) w = fw_room_why(&room, b->size, Pmr171Chan_IsChs2());   /* the writer looks at the header again */
     if (w == FW_R_NONE && fu_notice(&fu, &e, HAL_GetTick(), &w) == FU_OK)
     {
         su_up = 1; su_port = port; su_img = *b;
@@ -229,6 +250,7 @@ int Pmr171Update_Key(unsigned key, int is_long, int arg)
 }
 
 int Pmr171Update_SerialUp(void) { return su_up; }
+int Pmr171Update_NoticeUp(void) { return fu.up && fu.notice; }
 
 int Pmr171Update_Up(void)
 {

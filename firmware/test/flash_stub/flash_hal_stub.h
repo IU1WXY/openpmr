@@ -49,6 +49,10 @@ typedef struct { uint32_t ErrorCode; } FLASH_ProcessTypeDef;
 uint32_t stub_sr2_read(void);
 uint32_t stub_tick(void);                      /* review-362 M3: ms, moved by each poll of a stuck bank */
 #define PMR171_FLASH_TICK() stub_tick()
+/* layout-11: where the image ends in bank 2 (the linker's on the radio); below sector 10, unless a test says */
+#ifndef PMR171_IMAGE_END
+#define PMR171_IMAGE_END 0x08130000u
+#endif
 #define PMR171_FLASH_SR2() stub_sr2_read()
 #define FLASH_CR_PG                 0x00000002u   /* store-16: PG2, FLASH_CR2 bit 1 (RM0433; the fork's stm32h743xx.h) */
 uint32_t stub_cr2_read(void);

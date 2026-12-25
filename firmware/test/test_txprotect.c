@@ -1878,9 +1878,31 @@ static void test_derate_ranges(void)
     CHECK(out.keyup == TXPR_PA_DUTY, "20 m: the duty budget");
 }
 
+/* tune-outside: the outside tuner's carrier: over 10 only for its first 3 s, then the user's threshold; all else as ever */
+static void test_tune_out(void)
+{
+#define OUT_UP() do { fresh(); swr_auto = 0; in.fwd_w = in.shown_w = in.swr_fwd_w = 5.0f; tick(); in.tune = 1; in.tune_out = 1; key(); } while (0)
+    OUT_UP(); swr(9.0f, 295); CHECK(!out.unkey, "outside tuner: SWR 9 for 2.95 s, threshold 3: no trip");
+    swr(9.0f, 40); CHECK(p.latch == TXPR_VSWR_HIGH, "still keyed past 3 s: the user's trip");
+    OUT_UP(); swr(14.0f, 25); CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "outside tuner: over 10 trips");
+    OUT_UP(); swr(NAN, 25); CHECK(out.unkey, "outside tuner: an unknown SWR counts as over");
+    OUT_UP(); ticks(26); CHECK(p.latch == TXPR_NO_SWR, "outside tuner: the SWR watchdog stays");
+    OUT_UP(); in.tune_out = 0; swr(9.0f, 25); CHECK(out.unkey, "any other carrier: the user's trip at SWR 9");
+    OUT_UP(); in.tot_s = TXPR_TOT_OFF; swr(9.0f, 340); CHECK(p.latch == TXPR_VSWR_HIGH, "TX timer off: the 3 s still count");
+    /* tune-outside-2: every other limit, each inside this carrier (swr_auto: a good SWR read every 50 ms) */
+    OUT_UP(); swr_auto = 1; ticks(50); CHECK(!out.unkey && p.latch == TXPR_OK, "outside tuner: 0.5 s at SWR 1: keyed");
+    in.temp_c = 75; ticks(1); CHECK(out.unkey && out.tripped == TXPR_HIGH_TEMP, "outside tuner: a hot PA ends it at once");
+    OUT_UP(); watt(21.5f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "outside tuner: over Watt protection trips");
+    OUT_UP(); swr_auto = 1; in.tot_s = TXPR_TOT_MIN; ticks(TXPR_TOT_MIN * 100u - 5u); CHECK(p.latch == TXPR_OK, "still keyed: not before the TX timer");
+    ticks(10); CHECK(p.latch == TXPR_TOT, "outside tuner: the TX timer");
+    OUT_UP(); swr_auto = 1; clock_stop = 1; ticks(TXPR_CLOCK_STALL_MS / 10u + 2u); CHECK(p.latch == TXPR_NO_CLOCK, "outside tuner: the audio clock watchdog"); clock_stop = 0;
+#undef OUT_UP
+}
+
 int main(void)
 {
     test_q10();
+    test_tune_out();
     test_step_watts();
     CHECK(TXPR_WATT_HF_DEFAULT == 20 && txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the watt protection: 20 W by default (21 Dec 2026), V/UHF cap 6 W");
     test_meters_fed();

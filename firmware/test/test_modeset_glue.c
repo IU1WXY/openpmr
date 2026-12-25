@@ -387,6 +387,23 @@ int main(void)
         CHECK(!((seen >> DEMOD_CW) & 1u));     /* the MODE key still honours the rows */
         CHECK(!((seen >> DEMOD_DIGI) & 1u));
     }
+    /* am-level: a mode a program just set by CAT holds through its next frequency (glue_set_freq's TuneBandKeep), LSB or USB
+     * onto a new band, and USB into the air band; the frequency after it picks the band's side, as the link's STATE_SET does */
+    reset(UM_RG_ITU2, 14200000u);
+    vfo[VFO_A].band[0].dial_value = 7100000u; vfo[VFO_A].band[0].decod_mode = DEMOD_LSB;
+    vfo[VFO_A].band[1].dial_value = 14200000u; vfo[VFO_A].band[1].decod_mode = DEMOD_USB;
+    ts.dmod_mode = DEMOD_USB;
+    Pmr171UiKeys_TuneBandKeep(7150000u);
+    CHECK(ts.dmod_mode == DEMOD_USB && df.tune_new == 7150000u && ts.band->band_mode == 0);
+    Pmr171UiKeys_TuneBand(14200000u); Pmr171UiKeys_TuneBand(7150000u);
+    CHECK(ts.dmod_mode == DEMOD_LSB);
+    Pmr171UiKeys_TuneBandKeep(14200000u);
+    CHECK(ts.dmod_mode == DEMOD_LSB && ts.band->band_mode == 1);
+    ts.dmod_mode = DEMOD_AM; Pmr171UiKeys_TuneBandKeep(7150000u); CHECK(ts.dmod_mode == DEMOD_AM);
+    reset(UM_RG_ITU2, 7100000u);                          /* SSTV keeps its own side, kept or not */
+    CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1);
+    { const uint8_t h = (uint8_t)Pmr171ModeKey_Now(); Pmr171UiKeys_TuneBandKeep(14230000u);
+      CHECK(h == UK_MD_SSTV && ts.dmod_mode == DEMOD_USB); }
     /* the band memory recall (UiDriver_SelectBandMemory) has its own path and never read the rows: CW comes back */
     reset(UM_RG_ITU2, 7030000u);
     ts.demod_mode_disable = DEMOD_CW_DISABLE | DEMOD_DIGI_DISABLE;

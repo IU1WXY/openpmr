@@ -1568,6 +1568,8 @@ static void test_alertline(void)
 {
     uk_alert_t a = { 0 };
     CHECK(uk_alert_text(&a, false) == NULL && uk_alert_main(&a, true) == UK_AM_NONE);
+    /* layout-11: the lost settings' note, whole in a page's line, each of its two lines whole on the main screen */
+    CHECK(strlen(UK_ALERT_LOST_LINE) <= UK_ALERT_MAX && strchr(UK_ALERT_LOST, '\n') - UK_ALERT_LOST <= 32 && strlen(strchr(UK_ALERT_LOST, '\n') + 1) <= 32);
     CHECK(uk_alert_note(&a, "SWR TRIP", false, 1000));
     CHECK(!uk_alert_note(&a, "SWR TRIP", false, 1900));   /* the same again: not drawn again */
     uk_alert_tx(&a, false);

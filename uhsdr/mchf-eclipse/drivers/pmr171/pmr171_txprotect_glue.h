@@ -44,6 +44,7 @@ uint8_t     Pmr171TxProtect_Band(uint32_t hz);
 /* The tick, every 10 ms of HAL_GetTick() (ms): feeds the module and does the trip
  * actions.  Returns a status text to show in the TX status area, or NULL. */
 const char *Pmr171TxProtect_Tick(uint32_t ms);
+uint32_t    Pmr171TxProtect_DriveMs(void);   /* tune-outside: HAL_GetTick() when the last key-up's drive went on */
 
 /* The fault handlers' TX-off: PaOff's steps, no tick needed. */
 void Pmr171TxProtect_FaultOff(void);

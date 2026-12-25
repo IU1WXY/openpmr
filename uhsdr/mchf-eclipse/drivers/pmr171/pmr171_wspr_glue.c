@@ -20,7 +20,7 @@ static uint32_t w_rate, w_div, w_acc_n;
 static float w_acc;
 static struct wspr_hit work[WSPR_HITS], shown[WSPR_HITS];
 static int shown_n;
-static uint32_t shown_gen, dec_t0, slice_cyc;
+static uint32_t shown_gen, dec_t0, dec_end, slice_cyc;
 static uint64_t dec_cyc;
 
 bool Pmr171Wspr_Open(struct arena *a, uint32_t rate)
@@ -48,11 +48,20 @@ void Pmr171Wspr_Close(void)
 
 bool Pmr171Wspr_IsOpen(void) { return w_open; }
 
+/* 12 kHz audio to the receiver. The window full, the decode has until half a second into the next slot, before
+ * its stations start: counted from the audio's UTC, as sending over the window's end fills it late */
+static void feed12(const float *x, uint32_t n, int64_t utc_ms)
+{
+    if (wspr_rx_feed(&W, x, n, utc_ms) != WSPR_EV_FULL) return;
+    const int64_t late = utc_ms + n / (WSPR_FS / 1000u) - W.win_ms - WSPR_WIN_MS, left = WSPR_SLOT_MS - WSPR_WIN_MS + 500;
+    dec_end = HAL_GetTick() + (uint32_t)(late <= 0 ? left : late < left ? left - late : 0);
+}
+
 /* to 12 kHz by averaging w_div samples (the band's 1.4-1.6 kHz is far below the fold) */
 void Pmr171Wspr_Feed(const float *x, uint32_t n, int64_t utc_ms)
 {
     if (!w_open) return;
-    if (w_div == 1u) { (void)wspr_rx_feed(&W, x, n, utc_ms); return; }
+    if (w_div == 1u) { feed12(x, n, utc_ms); return; }
     static float b[256];
     uint32_t m = 0, first = 0;
     for (uint32_t i = 0; i < n; i++) {
@@ -63,11 +72,11 @@ void Pmr171Wspr_Feed(const float *x, uint32_t n, int64_t utc_ms)
         w_acc = 0.0f;
         w_acc_n = 0;
         if (m == sizeof b / sizeof b[0] || i + 1u == n) {
-            (void)wspr_rx_feed(&W, b, m, utc_ms + (int64_t)first * 1000 / (int64_t)w_rate);
+            feed12(b, m, utc_ms + (int64_t)first * 1000 / (int64_t)w_rate);
             m = 0;
         }
     }
-    if (m) (void)wspr_rx_feed(&W, b, m, utc_ms + (int64_t)first * 1000 / (int64_t)w_rate);
+    if (m) feed12(b, m, utc_ms + (int64_t)first * 1000 / (int64_t)w_rate);
 }
 
 static uint32_t cyc_to(uint64_t c, uint32_t per_s) { return (uint32_t)(c * per_s / (SystemCoreClock ? SystemCoreClock : 1u)); }
@@ -76,6 +85,8 @@ void Pmr171Wspr_Run(bool tx)
 {
     if (!w_open || tx || W.state != WSPR_RX_FULL) return;
     if (!dec_on) { dec_on = true; dec_t0 = HAL_GetTick(); dec_cyc = 0; slice_cyc = 0; }
+    /* out of time: the list ends with what is read, so a slow decode never costs the next slot */
+    if ((int32_t)(HAL_GetTick() - dec_end) > 0) W.spent = W.slices;
     const uint32_t c0 = DWT->CYCCNT;
     const int r = wspr_rx_step(&W, work, (int)WSPR_HITS);
     const uint32_t dc = DWT->CYCCNT - c0;

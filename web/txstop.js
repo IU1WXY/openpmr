@@ -134,9 +134,10 @@
     stop(now) {
       const t = now === undefined ? Date.now() : now;
       const s = this.link && this.link();
-      const key = !!(s && s.keyJustSent && s.keyJustSent());
+      const safe = f => { try { return f(); } catch (e) { return undefined; } };   // nothing the link throws may skip a stop (Aram, #414)
+      const key = !!(s && s.keyJustSent && safe(() => s.keyJustSent()));
       const ends = this.radioKeyed || this.sending() || this.starts().length > 0 || key || !!(s && s.keep && s.keep.held);   // held: PTT asked for
-      const out = { stopped: [], sent: [], cannot: [], failed: [] }, back = s && s.takeBack ? s.takeBack() : [];
+      const out = { stopped: [], sent: [], cannot: [], failed: [] }, back = (s && s.takeBack && safe(() => s.takeBack())) || [];
       if (back.length) out.back = back;
       // the starts on the wire, answered in time or not; stopped: a stop of this press went out after it
       const open = () => this.starts().filter(y => y.sent && !y.apart && !y.stopped);
@@ -152,7 +153,7 @@
           if (!fn) { out.cannot.push(id); continue; }
           let r;
           try { r = fn(); } catch (e) { r = false; }
-          for (const y of open()) if (y.id === id && s.stopStart(y) && early) r = true;   // its page's stop went by another mode, or had none
+          for (const y of open()) if (y.id === id && safe(() => s.stopStart(y)) && early) r = true;   // its page's stop went by another mode, or had none
           if (r && typeof r.then === 'function') {
             this.asked.set(id, t); out.sent.push(id);
             r.then(ok => this.settle(id, ok === true), () => this.settle(id, false));

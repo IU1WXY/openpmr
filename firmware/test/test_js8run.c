@@ -182,6 +182,30 @@ static void t_stops(void)
     CHECK(r.stop == JS8R_S_LATE && r.run == JS8R_IDLE && rd.keys == 1, "missed slot: stop 7, %u", r.stop);
     in.tx_on = 0;
     no_more(&r, &in, &rd, "missed slot");
+    /* the clock put back between two frames: stopped at once as late, unkeyed, not sent when the slot comes round again */
+    for (int k = 0; k < 6; k++) {
+        static const uint32_t back[3] = { 20000u, 47000u, 3600000u };
+        const bool held = k >= 3;                                      /* a flash erase asked for just then */
+        js8_run_init(&r);
+        setup(&in, &rd, 15000LL * 1000 - 500);
+        js8_run_start(&r, 0, JS8R_TEXT, "VE1ABC", "FN74", 1500, "@ALLCALL THIS IS A TEST OF JS8 FROM THE RADIO", 6, in.ms, in.tx_on || in.pending);
+        run_ms(&r, &in, &rd, 14000);
+        CHECK(r.i == 1 && r.run == JS8R_WAIT && rd.keys == 1 && !in.tx_on, "between two frames");
+        if (held) { in.wait = 1; run_ms(&r, &in, &rd, 100); }
+        in.utc_ms -= back[k % 3];
+        pass(&r, &in, &rd);
+        if (!held) {
+            CHECK(r.stop == JS8R_S_LATE && r.run == JS8R_IDLE && rd.keys == 1 && !in.tx_on && !in.pending, "clock %u ms back: stop 7, run %u stop %u", back[k % 3], r.run, r.stop);
+            no_more(&r, &in, &rd, "clock back");
+        } else {                                                       /* as when the erase takes the slot: again from the first frame */
+            CHECK(r.i == 0 && r.run == JS8R_WAIT, "clock %u ms back in an erase: from the first frame", back[k % 3]);
+            in.wait = 0;
+            const int n = r.n;
+            run_ms(&r, &in, &rd, (uint32_t)(n + 1) * 15000u);
+            CHECK(r.stop == JS8R_S_DONE && rd.keys == 1 + n && rd.slots[n] == rd.slots[1] + n - 1, "and whole, %d keys of %d", rd.keys, n);
+        }
+        js8_run_stop(&r, JS8R_S_DONE);
+    }
     /* a restart while keyed unkeys first */
     js8_run_init(&r);
     setup(&in, &rd, 15000LL * 1000 - 500);

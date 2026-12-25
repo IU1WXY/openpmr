@@ -84,6 +84,7 @@ bool decrx_open_wefax(struct decrx *d, uint32_t tap_rate, struct wefax_rx *rx, u
                       wefax_row_cb row, void *user);
 uint32_t decrx_rate_ok(uint8_t mode, uint32_t tap_rate);   /* the stages + 1, or 0 when it can't run */
 void decrx_feed(struct decrx *d, const float *x, size_t n);
+bool decrx_packet_locked(const struct decrx *d);            /* packet: its bit clock is locked onto a signal */
 void decrx_flush(struct decrx *d);                          /* the record being filled into the queue */
 const struct decrx_rec *decrx_peek(const struct decrx *d);  /* the oldest record, or NULL */
 void decrx_pop(struct decrx *d);

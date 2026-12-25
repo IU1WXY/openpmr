@@ -11,6 +11,7 @@
  **  Licence:       GNU GPLv3                                                      **
  ************************************************************************************/
 #include <assert.h>
+#include <float.h>
 #include "uhsdr_board.h"
 #ifdef PMR171_BOARD
 #include "pmr171_txcarrier_glue.h"
@@ -37,7 +38,7 @@
 #include "tx_processor.h"
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
 void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);   // pmr171_ft8_glue.c
-void Pmr171Aprs_TxAudio(AudioSample_t *a, uint16_t n);  // pmr171_aprs_glue.c
+int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);      // pmr171_aprs_glue.c; an int, not bool: one type on both sides (pmr171_vox_glue.h)
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);     // pmr171_keyer_glue.c
 #endif
 #include "fm_subaudible_tone_table.h"
@@ -74,6 +75,7 @@ static float32_t   __MCHF_SPECIALMEM audio_delay_buffer    [AUDIO_DELAY_BUFSIZE]
 void TxProcessor_PrepareRun()
 {
     arm_fill_f32(0, audio_delay_buffer, AUDIO_DELAY_BUFSIZE);
+    ads.alc_val = 1;    // here, not in the main loop (ui_driver.c): late there, it let spikes through on audio already running
 }
 
 /**
@@ -194,7 +196,7 @@ static void TxProcessor_VoiceCompressor(audio_block_t a_block, int16_t blockSize
     static uint32_t alc_delay_inbuf = 0, alc_delay_outbuf;
 
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)   // pmr171_afx.c is in the CAT list
-    if (Pmr171Afx_UhsdrCompLevel(ts.tx_comp_level) > -1)   // held at 0 while our compressor is on
+    if (Pmr171Afx_UhsdrCompLevel(ts.tx_comp_level) > -1)   // 0 while our compressor is on and for OFF: the ALC always runs
 #else
     if (ts.tx_comp_level > -1)
 #endif
@@ -292,6 +294,41 @@ static void TxProcessor_CwInputForDigitalModes(audio_block_t* a_blocks, uint16_t
     }
 }
 
+// digiq: the most a sample's envelope may be, 1 the step's drive. The computer's own I and Q: that drive, no more. All
+// else: speech in SSB peaks at up to 1.58 (the Hilbert filter's envelope), and cutting it lower widens it
+// (test_digsend). FreeDV's rare peaks, to about 2.3, are cut to it. At the 0.55 drive ceiling 1.6 is 0.88 of the DAC's full scale
+#define TX_PEAK_MAX_USB_IQ  1.0f
+#define TX_PEAK_MAX         1.6f
+
+/**
+ * @brief The last word on the level, for every mode and source: no sample's envelope over peak_max times the step's
+ * drive. One over it is scaled down, I and Q alike, so a steady carrier only gets weaker; NaN, infinity or a number
+ * too big to square is silence. (digiq)
+ *
+ * @param iq_buf_p the modulated I and Q
+ * @param scaling the mode's gain, still to be applied
+ * @param peak_max TX_PEAK_MAX or TX_PEAK_MAX_USB_IQ
+ * @param blockSize number of samples
+ */
+static void TxProcessor_LimitPeak(iq_buffer_t* iq_buf_p, const float32_t scaling, const float32_t peak_max, const uint16_t blockSize)
+{
+    const float32_t peak = peak_max * 32768.0f / scaling;
+    const float32_t peak_sq = peak * peak;
+
+    for (int i = 0; i < blockSize; i++)
+    {
+        const float32_t i_val = iq_buf_p->i_buffer[i], q_val = iq_buf_p->q_buffer[i];
+        const float32_t mag_sq = i_val * i_val + q_val * q_val;
+
+        if (!(mag_sq <= peak_sq))   // so written, NaN comes in here too
+        {
+            const float32_t k = mag_sq <= FLT_MAX ? peak / sqrtf(mag_sq) : 0;
+            iq_buf_p->i_buffer[i] = k > 0 ? i_val * k : 0;
+            iq_buf_p->q_buffer[i] = k > 0 ? q_val * k : 0;
+        }
+    }
+}
+
 /**
  * @brief Equalize based on band and simultaneously apply I/Q gain AND phase adjustments
  * The input is IQ data in the adb.iq.i_buffer and adb.iq.q_buffer
@@ -305,6 +342,10 @@ static void TxProcessor_CwInputForDigitalModes(audio_block_t* a_blocks, uint16_t
 static void TxProcessor_IqFinalProcessing(float32_t scaling, bool swap, iq_buffer_t* iq_buf_p, IqSample_t* const dst, const uint16_t blockSize)
 {
     int16_t trans_idx;
+
+    // the drive ceiling holds here too, whoever wrote the factor; NaN is no drive
+    const float32_t factor = ts.tx_power_factor;
+    const float32_t drive = factor > (float32_t)TX_POWER_FACTOR_MAX_INTERNAL ? (float32_t)TX_POWER_FACTOR_MAX_INTERNAL : factor > 0 ? factor : 0;
 
     scaling *= IQ_BIT_SCALE_UP;
     // this aligns resulting signal with 16 or 32 bit width integer MSB, see comment in
@@ -321,8 +362,8 @@ static void TxProcessor_IqFinalProcessing(float32_t scaling, bool swap, iq_buffe
 
     float32_t *final_i_buffer, *final_q_buffer;
 
-    float32_t final_i_gain = ts.tx_power_factor * ts.tx_adj_gain_var[trans_idx].i * scaling;
-    float32_t final_q_gain = ts.tx_power_factor * ts.tx_adj_gain_var[trans_idx].q * scaling;
+    float32_t final_i_gain = drive * ts.tx_adj_gain_var[trans_idx].i * scaling;
+    float32_t final_q_gain = drive * ts.tx_adj_gain_var[trans_idx].q * scaling;
 
     // Output I and Q as stereo data
     if(swap == false)               // the resulting iq is "identical" to the original iq
@@ -555,7 +596,7 @@ static bool TxProcessor_SSB(audio_block_t a_block, iq_buffer_t* iq_buf_p, const 
 #define FM_SUBAUDIBLE_TONE_AMPLITUDE_SCALING    0.00045 // Scaling factor for subaudible tone modulation - not pre-emphasized -to produce approx +/- 300 Hz deviation in 2.5kHz mode
 
 
-#define FM_TONE_BURST_AMPLITUDE_SCALING (FM_MOD_SCALING/4266.0) // scale tone modulation (which is NOT pre-emphasized) for approx. 2/3rds of system modulation
+#define FM_TONE_BURST_AMPLITUDE_SCALING (FM_MOD_SCALING/4266.0) // scale tone modulation (which is NOT pre-emphasized) for approx. 2/3rds of system modulation; fm_mod_mult comes once, with the audio's
 
 #define FM_ALC_GAIN_CORRECTION  0.95
 
@@ -599,7 +640,7 @@ static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint
     // do tone  generation using the NCO (a.k.a. DDS) method.  This is used for tone burst ("whistle-up") generation, summing the result in "a".
     if(ads.fm_conf.tone_burst_active)                // generate tone burst only if it is enabled
     {
-        softdds_addSingleTone(&ads.fm_conf.tone_burst_dds, a_blocks[1], blockSize, FM_TONE_BURST_AMPLITUDE_SCALING * fm_mod_mult);
+        softdds_addSingleTone(&ads.fm_conf.tone_burst_dds, a_blocks[1], blockSize, FM_TONE_BURST_AMPLITUDE_SCALING);
     }
 
     // do audio frequency modulation using the NCO (a.k.a. DDS) method, carrier at selected shift.
@@ -992,6 +1033,8 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
 
     float32_t iq_gain_comp = 1.0; // some modes require a gain compensation of the generate IQ data in order to have same power level
 
+    float32_t peak_max = TX_PEAK_MAX;
+
     bool signal_active = false; // unless this is set to true, zero output will be generated
 
 
@@ -1026,9 +1069,11 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
         // Output I and Q as stereo, fill buffer
         for(int i = 0; i < blockSize; i++)                  // Copy to single buffer
         {
-            adb.iq_buf.i_buffer[i] = src[i].l;
-            adb.iq_buf.q_buffer[i] = src[i].r;
+            // digiq: 32-bit samples to the 16-bit scale every mode's I and Q have here; the final gain takes them up again
+            adb.iq_buf.i_buffer[i] = I2S_correctHalfWord(src[i].l) * (float32_t)AUDIO_BIT_SCALE_DOWN;
+            adb.iq_buf.q_buffer[i] = I2S_correctHalfWord(src[i].r) * (float32_t)AUDIO_BIT_SCALE_DOWN;
         }
+        peak_max = TX_PEAK_MAX_USB_IQ;
         signal_active = true;
     }
     else if (ts.dvmode == true)
@@ -1088,9 +1133,18 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
         if (iq_freq_mode)
         {
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-            Pmr171Aprs_TxAudio(src, blockSize);   // an APRS send replaces the audio, whatever the source
+            // own packet replaces the audio of every source but USB I/Q, which never comes here (APRS doesn't start there): its level sets the deviation (APRS_TX_LEVEL), so only
+            // the TX filter runs on it, not the source's gain, the EQ, the compressors or the ALC
+            if (!tune && Pmr171Aprs_TxAudio(adb.a_buffer[0], blockSize))
+            {
+                ads.peak_audio = Math_absmax(adb.a_buffer[0], blockSize);
+                TxProcessor_FilterAudio(true, false, adb.a_buffer[0], adb.a_buffer[0], blockSize);
+            }
+            else
 #endif
-            TxProcessor_PrepareVoice(adb.a_buffer[0], src, blockSize, FM_ALC_GAIN_CORRECTION, true);
+            {
+                TxProcessor_PrepareVoice(adb.a_buffer[0], src, blockSize, FM_ALC_GAIN_CORRECTION, true);
+            }
             signal_active = TxProcessor_FM(adb.a_buffer, &adb.iq_buf, blockSize, AudioDriver_GetTranslateFreq());
             iq_gain_comp = FM_MOD_AMPLITUDE_SCALING;
         }
@@ -1142,6 +1196,8 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
             UsbdAudio_PutSample(adb.a_buffer[1][i]);
         }
     }
+
+    TxProcessor_LimitPeak(&adb.iq_buf, iq_gain_comp, peak_max, blockSize);   // before the I/Q trims: after them it would undo their balance
 
     // now do the final processing including adjusting the IQ according to the calibration data
     TxProcessor_IqFinalProcessing(iq_gain_comp, false, &adb.iq_buf, dst, blockSize);

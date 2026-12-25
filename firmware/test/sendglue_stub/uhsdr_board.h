@@ -6,12 +6,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM };
+enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX };
-enum { TX_AUDIO_MIC = 0, TX_AUDIO_LINEIN_L, TX_AUDIO_DIG };
+enum { TX_AUDIO_MIC = 0, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ };
 struct stub_ts {
     uint8_t dmod_mode, txrx_mode, tx_disable, tx_audio_source;
-    bool tune, ptt_req, tx_stop_req, rtc_present, cw_text_entry;
+    uint8_t tune;
+    bool ptt_req, tx_stop_req, rtc_present, cw_text_entry;
     const struct stub_band { uint8_t band_mode; } *band;
 };
 enum { VFO_A = 0, VFO_B };
@@ -27,6 +28,7 @@ uint32_t HAL_GetTick(void);
 /* the registers the glue touches: RTC, RCC, the cycle counter */
 struct stub_reg { volatile uint32_t TR, DR, AHB2ENR, DEMCR, LAR, CTRL, CYCCNT; };
 extern struct stub_reg stub_reg;
+extern uint32_t SystemCoreClock;          /* the WSPR glue times its decode by it */
 #define RTC (&stub_reg)
 #define RCC (&stub_reg)
 #define CoreDebug (&stub_reg)

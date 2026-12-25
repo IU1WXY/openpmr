@@ -67,6 +67,7 @@ int main(void)
             hello(seq++);
             CHECK(ack_caps2 == (OPROTO_CAP2_DIAG | (new_store ? OPROTO_CAP2_STORE : 0u) | tune));
             CHECK((ack_caps & OPROTO_CAP_CHS2) == (chs2 ? OPROTO_CAP_CHS2 : 0u) && (ack_caps & 0x1FFu) == 0x1FFu);
+            CHECK(ack_caps & OPROTO_CAP_UPD11);          /* layout-11: the writer takes sectors 1-11, at every HELLO */
         }
     }
     printf("helloack glue: %d checks, %d failed\n", checks, fails);

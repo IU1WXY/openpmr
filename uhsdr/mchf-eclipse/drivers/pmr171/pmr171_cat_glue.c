@@ -431,6 +431,17 @@ static uint32_t tell_b(uint32_t hz)
     return hz;
 }
 
+/* am-level: the mode a program just set by CAT (0x0A) holds through the next frequency it sets (0x09), onto a new band too,
+ * whose sideband (or the air band's AM) would else be picked. Not once the mode, the band, the VFO or the dial was changed
+ * since, even back again: looked at each pass of the main loop (am-level-2) */
+static uint32_t cat_kept, cat_kept_band, cat_kept_hz;   /* the demod + 1, 0 none, the band and the dial it was set on */
+static bool cat_kept_now(void)
+{
+    if (cat_kept != ts.dmod_mode + 1u || cat_kept_band != ts.band->band_mode || cat_kept_hz != df.tune_new)
+        cat_kept = 0;
+    return cat_kept != 0;
+}
+
 static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
 {
     const bool on_b = is_vfo_b();
@@ -444,11 +455,15 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
         const uint32_t f = act - freq_delta();
         oth_chan = Pmr171ChanUi_RemoteSet(f);   /* scan-remote-stop: a running scan ends */
         if (f != df.tune_new) {
+            const bool keep = cat_kept_now();
+            cat_kept = 0;
             Pmr171ChanUi_FreqMoved(df.tune_new, f);   /* chan-txoff (review-251 F3): no channel's frequency */
             if (ts.flags1 & FLAGS1_CAT_IN_SANDBOX) {
                 sandbox_note();
                 df.tune_new = f;          /* applied by the main loop; the sandbox keeps the band memory out */
-            } else
+            } else if (keep)
+                Pmr171UiKeys_TuneBandKeep(f);
+            else
                 Pmr171UiKeys_TuneBand(f); /* dial-fix-2: as the link's STATE_SET, the band memory moves with the frequency */
             Pmr171ChanUi_RemoteApply();   /* before the other VFO, and a power or split set in the same pass */
         }
@@ -480,14 +495,23 @@ static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
     Pmr171Cat_ModeNow(ts.dmod_mode, &s);
     if (cat_rsel_from_cat(on_b ? b_mode : a_mode, &s) && Pmr171Cat_ModeTaken(&s))
         (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE);   /* scan-remote-stop: a refused mode ends no scan */
+    const uint8_t was = ts.dmod_mode, oth_was = other_vfo()->decod_mode;
     Pmr171Cat_ModeNow(other_vfo()->decod_mode, &s);
     if (cat_rsel_from_cat(on_b ? a_mode : b_mode, &s))
         other_vfo()->decod_mode = Pmr171Cat_ModeDemod(s.mode);
 
     Pmr171Cat_ModeNow(ts.dmod_mode, &s);   /* cat-modes: the link's rule (cat_mode_applies), AM included */
-    if (cat_rsel_from_cat(on_b ? b_mode : a_mode, &s) && Pmr171Cat_ModeApply(&s, 0)) {
+    if (!cat_rsel_from_cat(on_b ? b_mode : a_mode, &s))
+        return;
+    if (Pmr171Cat_ModeApply(&s, 0)) {
         sandbox_note();
         UiDriver_UpdateDisplayAfterParamChange();
+    }
+    /* Hamlib sends both VFOs' modes: only the other one's new is no set of this one's */
+    if (ts.dmod_mode == Pmr171Cat_ModeDemod(s.mode) && (ts.dmod_mode != was || other_vfo()->decod_mode == oth_was)) {
+        cat_kept = ts.dmod_mode + 1u;
+        cat_kept_band = ts.band->band_mode;
+        cat_kept_hz = df.tune_new;   /* after the mode: CW's shift moves the dial */
     }
 }
 
@@ -517,6 +541,7 @@ static void glue_select_vfo(bool want_b)
         return;   /* tx-vu-3: no VFO swap in TX (the dispatcher drops it too); UiAction_ToggleVfoAB refuses it as well */
     if (want_b != is_vfo_b()) {
         b_told = b_set = b_held = 0;   /* fix-374-2: the other VFO is another one now */
+        cat_kept = 0;
         UiAction_ToggleVfoAB();
     }
 }
@@ -1407,6 +1432,7 @@ void CatDriver_HandleProtocol(void)
     pass_ms = HAL_GetTick();
     Pmr171Pll_Poll();      /* a gain change held through TX */
     Pmr171Cat_Init();
+    (void)cat_kept_now();  /* a mode set by CAT holds no longer than the dial stays */
 #ifdef PMR171_BOARD
     Pmr171Chan_Poll();     /* a channel save that waited for TX to end */
     Pmr171Bt_Poll();       /* the Bluetooth module: probe, set-up, USART1 stream */

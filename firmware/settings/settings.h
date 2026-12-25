@@ -90,7 +90,7 @@ enum st_row {
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
     ST_R_CLOCK, ST_R_SECS, ST_R_DST, ST_R_TZ, ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S, ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS,                                                                      /* 7 Position and time */
     ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_CAT_SANDBOX, ST_R_USB_CONTROL,                                            /* 8 Links (settings-g89) */
-    ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNER_SEARCH,    /* 9 Radio (settings-g89) */
+    ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNE_HOLD, ST_R_TUNER_SEARCH,    /* 9 Radio (settings-g89) */
     ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_TUNER_STATE, ST_R_TUNER_CLEAR, ST_R_LOWV_ON, ST_R_LOWV_AT,   /* integ-11: the TCXO rows out (nothing in the image reads the field) */
     ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID,                  /* 10 Crypt and hopping (settings-g7-10) */
     ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END, ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE,
@@ -157,6 +157,9 @@ int32_t st_clock_src(void);
 int st_shown(unsigned row);
 /* The row with this key, or -1. */
 int st_find(unsigned key);
+/* b11-fix: rows that, turned on, make the radio transmit by itself, or let something else key it: a USB keyboard's keys turn
+ * none of them on (row_set, pmr171_uiapps_glue.c). app/src/hub.rs STARTS_TX, a guest's, is among them (test_usbkbd.c). */
+int st_arms_tx(unsigned row);
 /* The rows of a group (0-10) on a model, in order, into out (up to max): their count. */
 unsigned st_rows(unsigned group, unsigned model, uint16_t *out, unsigned max);   /* apps-join: row indices are 16 bits, the table may pass 256 rows */
 /* The choices a list row names ("" ends them). */

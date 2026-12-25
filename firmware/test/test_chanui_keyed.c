@@ -1584,6 +1584,7 @@ static void Pmr171UiKeys_TuneBand(uint32_t hz)
     }
     df.tune_new = hz;
 }
+static void Pmr171UiKeys_TuneBandKeep(uint32_t hz) { Pmr171UiKeys_TuneBand(hz); }   /* am-level: this stub keeps the mode either way */
 static int carrier_up;   /* #368: TUNE, a tune or the sweep, between two of its key-ups */
 STUB int Pmr171PttStop_OnAir(void) { return ts.txrx_mode == TRX_MODE_TX || carrier_up; }
 #include CKG_CATSET

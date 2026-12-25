@@ -1302,6 +1302,16 @@ def test_x_reads_on_for_a_trip_recorded_late(xrig, tmp_path, late, ends):
     assert not radio.tx and (radio.keyups == 2 if late < 1 else code == 2 and radio.keyups == 1)
 
 
+def test_x_counts_a_late_trip_from_when_tx_went_off(xrig, tmp_path):
+    """Aram's review of #414: a trip just before 1 s, its reason read after it, was taken as one past the first second."""
+    radio, run = xrig
+    radio.events.append((0.8, lambda r: (r.unkey("swr"), setattr(r, "swr_said_at", r.clock() + 0.35))))
+    code, out = run()
+    rows = x_keyups(tmp_path)
+    assert rows[0]["stop"].startswith("the radio's SWR trip in the first second; keying again"), (code, rows[0]["stop"])
+    assert not radio.tx and radio.keyups == 2
+
+
 def test_x_says_when_its_own_swr_limit_ended_the_keyup(xrig, tmp_path):
     """24 Dec 2026: the row said the radio had tripped, but its record said "no trip": this script's limit came first."""
     radio, run = xrig

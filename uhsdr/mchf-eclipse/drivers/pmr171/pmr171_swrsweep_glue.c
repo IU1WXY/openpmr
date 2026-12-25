@@ -61,11 +61,13 @@ static void mode_back(void)
     }
 }
 
+static uint8_t spur_off;   /* spur-guard: check's last refusal was TXR_SPUR's, as the tuner glue's: EndText says so */
 static txp_result_t check(void *ctx, uint32_t hz)
 {
     (void)ctx;
     const txp_result_t r = Pmr171TxPolicy_CheckTx(hz, DEMOD_CW, NULL);   /* the mode it keys in */
-    return r == TXP_OK && Pmr171TxCarrier_SpurRefused(hz) ? TXP_REFUSED_TX_LOCK : r;   /* spur-guard: Start says why */
+    spur_off = r == TXP_OK && Pmr171TxCarrier_SpurRefused(hz);
+    return spur_off ? TXP_REFUSED_TX_LOCK : r;
 }
 
 static _Bool select_of(void *ctx, uint32_t hz, txp_sel_t *sel)
@@ -257,7 +259,7 @@ const char *Pmr171SwrSweep_EndText(void)
     case SWS_STOP_NONE:    return NULL;
     case SWS_STOP_DONE:    return sws_stop_text(sw.stop);
     case SWS_STOP_KEY:     return "Sweep stopped";
-    case SWS_STOP_POLICY:  return txr_text(txr_from_txp(sw.refused));
+    case SWS_STOP_POLICY:  return txr_text(spur_off ? TXR_SPUR : txr_from_txp(sw.refused));
     case SWS_STOP_PROTECT: return txr_text(txr_from_txpr(sw.tripped));
     case SWS_STOP_UNKEYED:
         if (pmr171_txr_count != refusals)

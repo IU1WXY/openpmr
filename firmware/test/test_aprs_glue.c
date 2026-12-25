@@ -107,14 +107,14 @@ static void pass(int ms)
     for (int k = 0; k < ms; k += 10) {
         if (ts.ptt_req && !ts.tx_disable) { ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = false; }
         Pmr171Aprs_Tick();
-        AudioSample_t a[480];
-        for (int i = 0; i < 480; i++) a[i].l = a[i].r = 7;     /* the mic */
+        float a[480];
+        for (int i = 0; i < 480; i++) a[i] = 7;                /* the mic */
 #ifndef PMR171_RX_ONLY
         if (!no_audio) Pmr171Aprs_TxAudio(a, 480);   /* no_audio: a path that skips the FM branch */
 #endif
         if (ts.txrx_mode == TRX_MODE_TX)
             for (int i = 0; i < 480; i++) {
-                const int b = afsk_demod_feed(&D, (float)a[i].l / 32768.0f);
+                const int b = afsk_demod_feed(&D, a[i] / 32768.0f);
                 if (b >= 0) hdlc_rx_bit(&H, b, got, NULL);
             }
         autosave();
@@ -321,9 +321,8 @@ int main(void)
     CHECK(heard_n == wn && memcmp(heard, want, wn) == 0, "the TX audio decodes to the frame (%zu)", heard_n);
     CHECK(offs == 1 && ts.txrx_mode == TRX_MODE_RX && !Pmr171Aprs_Holding(), "unkeyed at the end");
     pass(20);
-    AudioSample_t a[4] = { {7, 7}, {7, 7}, {7, 7}, {7, 7} };
-    Pmr171Aprs_TxAudio(a, 4);
-    CHECK(a[0].l == 7, "the mic back after");
+    float a[4] = { 7, 7, 7, 7 };
+    CHECK(!Pmr171Aprs_TxAudio(a, 4) && a[0] == 7, "the mic back after");
 
     /* ptt-stops-send: the operator's PTT on the air ends the packet at once; the next beacon comes at its interval */
     {
@@ -845,7 +844,7 @@ int main(void)
 static void aprs_pass(void)
 {
     static uint32_t t;
-    AudioSample_t a[480];
+    float a[480];
     Pmr171Aprs_Tick();
     if (now_ms - t >= 10u) { t = now_ms; Pmr171Aprs_TxAudio(a, 480); }
 }

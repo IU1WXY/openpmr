@@ -109,6 +109,11 @@
     async load() { this.mark = this.o.store ? await this.o.store.getMark() : null; return this.mark; }
     // a write started over the link that didn't finish, with its image kept
     waiting() { return !!(this.mark && this.mark.path === 'serial' && this.mark.image); }
+    // layout-11: the radio's updater said no to the update that is waiting (its old settings are where the image goes, a
+    // writer that stops at sector 9), and would again: the page lets the person write another file. Not a stock write.
+    stuck() { return this.waiting() && !!this.mark.refused && !this.mark.stock; }
+    // the very file it refused
+    refusedFile(img) { return this.stuck() && !!img && same(img, this.mark.image); }
     // a write of the stock firmware sent whole, whose end the page didn't see (STOCK_LOST); not a write cut off part-way,
     // whose mark keeps "Continue the update"
     stockWaiting() { return this.waiting() && !!this.mark.stock && !!this.mark.ended; }
@@ -177,12 +182,14 @@
       await this.load();
       if (this.mark && this.mark.stock) await this.dropStale(s);
       if (this.mark) throw new Error('An update didn\'t finish: the backup from before it is the one to keep');
-      let held = ALL;
-      if (s.has(O.Cap.UPDATE)) held = ((await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE])).held & ALL) || ALL;   // none held from a running app: read all
+      const wide = s.has(O.Cap.UPD11), mask = wide ? 0xFFE : ALL, last = wide ? 11 : 9;   // layout-11-2: 1-11 with bit 31
+      let held = mask;
+      if (s.has(O.Cap.UPDATE)) held = ((await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE])).held & mask) || mask;   // none held from a running app: read all
       const sectors = [];
-      for (let n = 1; n <= 9; n++) if (held & (1 << n)) sectors.push(n);
+      for (let n = 1; n <= last; n++) if (held & (1 << n)) sectors.push(n);
       const most = Math.min(O.UPD_READ_MAX, ((s.radio && s.radio.max_payload) || O.PAYLOAD_MAX) - 4);
-      const bytes = new Uint8Array(SIZE).fill(0xFF), total = sectors.length * SECTOR;
+      let bytes = new Uint8Array(wide ? I.APP_END_11 - I.APP_BASE : SIZE).fill(0xFF);
+      const total = sectors.length * SECTOR;
       let done = 0;
       for (const n of sectors) {
         for (let off = (n - 1) * SECTOR; off < n * SECTOR;) {
@@ -192,6 +199,7 @@
           if (progress) progress(done, total);
         }
       }
+      if (bytes.subarray(SIZE).every(x => x === 0xFF)) bytes = bytes.slice(0, SIZE);   // nothing in 10-11: the size every release reads
       const rec = Object.assign({ time: this.now(), name: I.backupName(new Date(this.now())), bytes, via: 'link' }, I.backupVerdict(bytes, false));
       rec.id = this.backupId = await store.add(rec);
       for (const k of I.pruneBackups(await store.all(), null)) if (k !== rec.id) await store.remove(k);
@@ -216,7 +224,8 @@
     async write(img, progress, opts) {
       opts = opts || {};
       if (!this.o.store) throw new UpdateError('This browser\'s storage isn\'t open yet.', 'refused');
-      if (!this.backupId && !this.noBackup) throw new UpdateError('Back up the radio first.', 'refused');
+      const stuck = this.stuck();                            // the flash is part-written: the backup from before it is the one
+      if (!this.backupId && !this.noBackup && !stuck) throw new UpdateError('Back up the radio first.', 'refused');
       const c = I.checkImage(img);
       if (!c.ok) throw new UpdateError('This firmware can\'t be written: ' + c.errs.join('; ') + '.', 'refused');
       const image = c.padded, sha = await sha256(image);
@@ -229,6 +238,8 @@
       } else if (k) throw new UpdateError('This file is ' + k.name + ', the stock firmware: write it with "Go back to the ' +
         'stock firmware". Nothing was written.', 'refused');
       else {                                                 // the image's model mark; opts.sure: the person said yes to ask
+        const other = I.notOurs(image);
+        if (other) throw new UpdateError(other + ' Nothing was written.', 'refused');
         const m = I.modelCheck(image, radio ? radio.model : undefined);
         if (m.no) throw new UpdateError(m.no + ' Nothing was written.', 'refused');
         if (m.ask && !opts.sure && (radio || !m.models)) throw new UpdateError(m.ask + ' Nothing was written.', 'refused');
@@ -237,7 +248,7 @@
         if (older && !opts.older) throw new UpdateError(older + ' Nothing was written.', 'refused');
       }
       this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock };
-      this.mark = Object.assign({ time: this.now(), backup: this.backupId, path: 'serial' }, this.job);
+      this.mark = Object.assign({ time: this.now(), backup: stuck ? this.mark.backup : this.backupId, path: 'serial' }, this.job);
       await this.o.store.setMark(this.mark);
       this.ended = false;
       await this.begin(await this.link(), progress);
@@ -263,20 +274,29 @@
     chunk(s) { return Math.max(O.UPD_CHUNK_MIN, Math.min(CHUNK, (((s.radio && s.radio.max_payload) || O.PAYLOAD_MAX) - 8) & ~31)); }
     async begin(s, progress) {
       const j = this.job;
+      const why = s.radio ? I.radioRefusal(j.image, s.radio.caps || 0, s.radio.release === UPDATER) : '';   // layout-11
+      if (why) throw await this.refusal(s, why + ' Nothing was written.');
       let st;
       try {
         st = await s.request(T.UPDATE_BEGIN, { size: j.size, sha256: j.sha, model: j.model, variant: j.variant, chunk: this.chunk(s),
           first: j.image.subarray(0, 32) }, [T.UPDATE_STATE]);
       } catch (e) {
         if (!s.connected) throw new UpdateError(WAITING, 'waiting');
-        await this.forget(s);
-        throw new UpdateError('The radio didn\'t take the update: ' + e.message, 'refused');
+        throw await this.refusal(s, 'The radio didn\'t take the update: ' + e.message);
       }
       this.note(st); this.confirmEnd = this.now() + this.o.confirmMs;
-      if (st.state === ST.REFUSED || st.state === ST.IDLE) { await this.forget(s); throw new UpdateError(stateWords(st), 'refused'); }
+      if (st.state === ST.REFUSED || st.state === ST.IDLE)
+        throw await this.refusal(s, st.state === ST.REFUSED && st.reason === 6 && I.past9(j.size) ? I.KEPT : stateWords(st));
+      if (this.mark && this.mark.refused) { this.mark.refused = false; await this.o.store.setMark(this.mark); }   // taken this time
       if (progress && st.state === ST.CONFIRM) progress({ step: 'confirm' });
     }
-    // a refusal from the radio's own firmware: it runs, so its flash is whole and the mark goes
+    // The radio didn't take the update. From its own firmware: it runs, so its flash is whole and the mark goes. From its
+    // updater: the mark stays, noted as refused, so the page offers another file beside "Continue the update".
+    async refusal(s, words) {
+      await this.forget(s);
+      if (this.mark && !this.mark.stock) { this.mark.refused = true; await this.o.store.setMark(this.mark); }
+      return new UpdateError(words + (this.stuck() ? (/[.!?]$/.test(words) ? ' ' : '. ') + I.OTHER : ''), 'refused');
+    }
     async forget(s) {
       if (s.radio && s.radio.release === UPDATER) return;
       this.job = null; this.mark = null; await this.o.store.clearMark();
@@ -309,8 +329,7 @@
             break;
           case ST.IDLE: case ST.REFUSED:
             if (this.ended) break;                              // the new firmware, before its HELLO again
-            await this.forget(s);
-            throw new UpdateError(stateWords(st), 'refused');
+            throw await this.refusal(s, stateWords(st));
           case ST.ERASING: say({ step: 'erase', done: st.erased, total: st.to_erase }); break;
           case ST.RECEIVING: case ST.WAITING:
             if (st.size !== this.job.size || !same(st.sha256, this.job.sha)) { await this.begin(s, progress); continue; }

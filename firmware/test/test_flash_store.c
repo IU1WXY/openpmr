@@ -17,6 +17,8 @@
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
+static unsigned image_end = 0x08130000u;       /* layout-11: the image's end */
+#define PMR171_IMAGE_END image_end
 #include "flash_hal_stub.h"
 static uint32_t fl_us;                          /* review-362 M3: the flash's own clock: 1 us a look at SR2 */
 uint32_t stub_tick(void) { return fl_us / 1000u; }
@@ -1413,6 +1415,24 @@ static void case_image_k_next_boot(void)
     CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
     CHECK(Flash_Init() == HAL_OK && erases_all() == 1 && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
 }
+/* layout-11: the image's end. Up to the end of sector 9 the page in 10 moves; one byte over, sector 10 is the image's,
+ * whatever it holds, and the page in 11 still moves; into 11, neither is read */
+static void case_image_end(void)
+{
+    static const struct { unsigned end; uint16_t page[2]; } t[] = {
+        { 0x08140000u, { PAGE0, PAGE1 } }, { 0x08140001u, { NO_VALID_PAGE, PAGE1 } }, { 0x08160000u, { NO_VALID_PAGE, PAGE1 } },
+        { 0x08160001u, { NO_VALID_PAGE, NO_VALID_PAGE } }, { 0x08180000u, { NO_VALID_PAGE, NO_VALID_PAGE } } };
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++)
+        for (int p = 0; p < 2; p++)
+        {
+            flash_blank();
+            v1_page_marks(p, 1);
+            image_end = t[i].end;
+            CHECK(Pmr171Flash_V1Begin() == (t[i].page[p] != NO_VALID_PAGE) && pmr171_v1_page == t[i].page[p]);
+            CHECK(Pmr171Flash_ImageEnd() == t[i].end);
+        }
+    image_end = 0x08130000u;
+}
 /* store-13, image O: every second program ends after the HAL's wait (EOP set late) and reads
  * blank for 5 reads: passed on a later read, never issued again, and [2] says so */
 static void case_image_o_late(void)
@@ -1813,6 +1833,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "storedump: the old stores as the migration reads them", case_storedump_old },
     { "storedump: the compare after the migration, and each change it names", case_storedump_compare },
     { "storedump: no CHS1 store, the channels not checked", case_storedump_no_chs1 },
+    { "layout-11: a page the image reaches is never read", case_image_end },
 };
 
 #define LONG_CPU_S  900    /* seconds of CPU time for a long case */

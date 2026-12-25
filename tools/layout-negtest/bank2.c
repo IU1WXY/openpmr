@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Test ELFs for check 5 of tools/check-pmr171-layout.sh (sectors 8-9, bank 2), built by
+ * Test ELFs for check 5 of tools/check-pmr171-layout.sh (sectors 8-11, bank 2), built by
  * tools/layout-negtest/bank2-negtest.sh. Without a -D the image is the positive case: a
  * bank-2 table read and a store erase from the main loop only. Never run. */
 #define B2 __attribute__((section(".bank2_ro.t"), used))
@@ -83,6 +83,29 @@ __attribute__((noinline)) static void SAI_DMARxHalfCplt(void) { Helper(); }
 static void (*volatile half)(void) = SAI_DMARxHalfCplt;
 void DMA1_Stream0_IRQHandler(void) { half(); sink++; }
 #endif
+#ifdef ISR_PTR   /* a table in bank 2 read through a pointer in RAM, as the codec's codebooks would be */
+static const unsigned *volatile book = tab;
+void PendSV_Handler(void) { sink = book[sink & 63]; }
+#endif
+#ifdef ISR_PTR2   /* the same one object further: a pointer to a constant that holds the pointer */
+static const struct { unsigned n; const unsigned *t; } set2 = { 64, tab };
+static const void *volatile cur2 = &set2;
+void PendSV_Handler(void) { sink = ((const unsigned *const *)cur2)[1][sink & 63]; }
+#endif
+#ifdef ISR_FPTR   /* a bank-1 function called through a table, which reads bank 2 */
+static void (*volatile step[2])(void) = { Reader, Reader };
+void PendSV_Handler(void) { step[sink & 1](); sink++; }
+#endif
+#ifdef ISR_FWRITE   /* and one that writes the store */
+static void (*volatile step[2])(void) = { Saver, Saver };
+void PendSV_Handler(void) { step[sink & 1](); sink++; }
+#endif
+#ifdef MAIN_PTR   /* the pointer beside a handler that doesn't name it: allowed */
+static const unsigned *volatile book = tab;
+static const unsigned mine[4] = { 1, 2, 3, 4 };
+__attribute__((noinline, used)) void MainBook(void) { sink = book[sink & 63]; }
+void PendSV_Handler(void) { sink = mine[sink & 3]; }
+#endif
 #ifdef ISR_WRITE
 void EXTI0_IRQHandler(void) { Saver(); }
 #endif
@@ -92,12 +115,18 @@ __attribute__((section(".bank2_code"), noinline, used)) void In_Bank2(void) { si
 #ifdef SECTOR10
 __attribute__((section(".s10"), used)) const unsigned in_s10[4] = { 1 };
 #endif
-#ifdef B2_BIG   /* .bank2_text (at 0x08120000, the last section there): Cold and this end under 4 KB before sector 10 */
-__asm__(".section .bank2_text,\"ax\"\n.space 0x1f000\n.text");
+#ifdef B2_BIG   /* .bank2_text (at 0x08120000, the last section there): Cold and this end under 4 KB before sector 12 */
+__asm__(".section .bank2_text,\"ax\"\n.space 0x5f000\n.text");
 #endif
 #ifdef B2_ROOM   /* the same with 256 B fewer: 4 KB and a little stay free, allowed */
-__asm__(".section .bank2_text,\"ax\"\n.space 0x1ef00\n.text");
+__asm__(".section .bank2_text,\"ax\"\n.space 0x5ef00\n.text");
 #endif
-#ifdef BIG
+#ifdef SECTOR12
+__attribute__((section(".s12"), used)) const unsigned in_s12[4] = { 1 };
+#endif
+#ifdef BIG   /* under 24 KB left in bank 1: under either floor */
+__attribute__((used)) const unsigned char big[880 * 1024] = { 1 };
+#endif
+#ifdef FLOOR   /* about 36 KB left: enough only while the image ends in sector 9 */
 __attribute__((used)) const unsigned char big[860 * 1024] = { 1 };
 #endif

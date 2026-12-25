@@ -41,6 +41,9 @@ static const tun_layout_t layouts[] = {
       /* fix-364: read on one radio, variant 2 on power range 0 (its steps over 12 gave more on 16 Dec, when range 1
        * was still held at 12); the owner's meter at those steps, 0.1 W */
       2, 0, { 52, 50, 0, 43, 0, 54, 63, 0, 0, 0, 0, 0 },
+      /* tune-outside-2: 160, 40, 20 and 17 m.  Not 80 m: its 5.0 W is from before its drive cap (cap-80m), and the radio
+       * read 0.6 W at that step on 24 Dec 2026 */
+      1u << 0 | 1u << 3 | 1u << 5 | 1u << 6,
       &rly_pmr171 },
 };
 
@@ -123,6 +126,60 @@ uint8_t tun_tune_step(const tun_layout_t *lay, uint32_t hz)
 {
     const uint8_t b = tun_band(hz);
     return lay && b < TUN_BANDS && lay->tune_step[b] ? lay->tune_step[b] : 1u;
+}
+
+uint8_t tun_out_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz, uint16_t *dw)
+{
+    const uint8_t b = tun_band(hz);
+    if (!lay || b >= TUN_BANDS || !(lay->out_bands >> b & 1u) || variant != lay->floor_variant || range != lay->floor_range)
+        return 0;
+    *dw = lay->tune_dw[b];
+    return lay->tune_step[b];
+}
+
+const char *tun_out_none_text(char *buf, size_t n, uint32_t hz)
+{
+    static const uint8_t metres[TUN_BANDS] = { 160, 80, 60, 40, 30, 20, 17, 15, 12, 10, 6, 4 };
+    const uint8_t b = tun_band(hz);
+    if (b < TUN_BANDS) snprintf(buf, n, "No 5 W step known on %u m:\nset the power and key CW", (unsigned)metres[b]);
+    else               snprintf(buf, n, "No 5 W step known here:\nset the power and key CW");
+    return buf;
+}
+
+uint8_t tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w)
+{
+    uint8_t under = 0, best = 0;
+    for (uint8_t s = 1; s <= top; s++)
+        if (dw[s] != 0u && dw[s] <= TUN_OUT_DW)
+            under = s;
+    for (uint8_t s = 1; s <= top && s <= under + 1u; s++) {
+        if (dw[s] == 0u || dw[s] > watt_w * 10u || dw[s] > TUN_OUT_MAX_DW)
+            continue;
+        const unsigned off = dw[s] > TUN_OUT_DW ? dw[s] - TUN_OUT_DW : TUN_OUT_DW - dw[s];
+        const unsigned was = !best ? 0xFFFFu : dw[best] > TUN_OUT_DW ? dw[best] - TUN_OUT_DW : TUN_OUT_DW - dw[best];
+        if (off < was)
+            best = s;
+    }
+    return best;
+}
+
+const char *tun_out_text(char *buf, size_t n, uint16_t dw, uint8_t step, uint16_t swr_x100, uint16_t good_x100, _Bool rest)
+{
+    const char *const again = rest ? "\n3 tries: wait 30 s" : ", hold TUNE again";
+    char at[20];
+    if (dw >= 10u) snprintf(at, sizeof at, "Tune %u W", (unsigned)((dw + 5u) / 10u));
+    else if (dw)   snprintf(at, sizeof at, "Tune 0.%u W", (unsigned)dw);
+    else if (step) snprintf(at, sizeof at, "Tune step %u", (unsigned)step);
+    else           snprintf(at, sizeof at, "Tune");
+    if (swr_x100 == 0u)
+        snprintf(buf, n, "%s: SWR not read%s", at, rest ? again : "");
+    else if (swr_x100 > 1000u)
+        snprintf(buf, n, "SWR over 10: no match%s", again);
+    else if (swr_x100 > good_x100)
+        snprintf(buf, n, "SWR %u.%u: no match%s", swr_x100 / 100u, swr_x100 / 10u % 10u, again);
+    else
+        snprintf(buf, n, "%s: SWR %u.%u", at, swr_x100 / 100u, swr_x100 / 10u % 10u);
+    return buf;
 }
 
 _Bool tun_tune_step_known(const tun_layout_t *lay, uint32_t hz)
@@ -211,12 +268,22 @@ _Bool tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side, uint8_
     return 1;
 }
 
-uint16_t tun_swr_x100(float fwd_w, float rev_w)
+static uint16_t swr_ratio(float fwd_w, float rev_w)
 {
-    if (fwd_w < TUN_MIN_CALC_W || rev_w >= fwd_w) return TUN_SWR_INF;
+    if (rev_w >= fwd_w) return TUN_SWR_INF;
     if (rev_w < 0) rev_w = 0;
     float g = sqrtf(rev_w / fwd_w), s = (1.0f + g) / (1.0f - g) * 100.0f;
     return s >= 65000.0f ? (uint16_t)65000u : (uint16_t)(s + 0.5f);
+}
+
+uint16_t tun_swr_x100(float fwd_w, float rev_w)
+{
+    return fwd_w < TUN_MIN_CALC_W ? TUN_SWR_INF : swr_ratio(fwd_w, rev_w);
+}
+
+uint16_t tun_out_swr_x100(float fwd_w, float rev_w)
+{
+    return isfinite(fwd_w) && isfinite(rev_w) && fwd_w >= TUN_OUT_MIN_W ? swr_ratio(fwd_w, rev_w) : 0u;
 }
 
 /* Coarse level k of a bank of count combinations: 0, then geometric. */

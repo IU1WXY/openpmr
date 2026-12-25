@@ -358,6 +358,11 @@ static void ft_send(uint8_t what)
         s.msg = "Sends from here: FT8 and FT4 only";
         return;
     }
+    if (Pmr171UiKeys_KbdNoTx())
+    {
+        s.msg = PMR171_KBD_NO_TX;
+        return;
+    }
     uint8_t act = OPROTO_FT8_CQ;
     uint16_t hz = FT_CQ_HZ;
     const char *t = "";
@@ -679,6 +684,15 @@ void Pmr171UiModes_Note(const char *msg) { pend_msg = msg; }
 void Pmr171UiModes_Redraw(void) { if (up) draw(); }   /* screens-fix: after a note over it */
 const char *Pmr171UiModes_Msg(void) { return s.msg; }
 bool Pmr171UiModes_TakesTurn(void) { return up && s.home == UM_H_FT8 && !Pmr171UiApps_Up(); }
+
+bool Pmr171UiModes_TextOpen(void)
+{
+#ifndef PMR171_RX_ONLY
+    return Pmr171UiModes_Up() && s.home == UM_H_FT8 && Pmr171Js8Ui_On() && Pmr171Js8Ui_TextOpen();
+#else
+    return false;
+#endif
+}
 
 bool Pmr171UiModes_Key(unsigned key, bool is_long, int arg)
 {

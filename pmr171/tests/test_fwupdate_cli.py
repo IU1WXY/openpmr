@@ -11,7 +11,7 @@ import zlib
 import pytest
 
 from pmr171 import cli, fwupdate as fu
-from pmr171.oproto import T, Err, Decoder, CAP_UPDATE, CAP_CHS2, CAP2_DIAG, CAP2_STORE, encode, frame, decode_payload, UPD_END
+from pmr171.oproto import T, Err, Decoder, CAP_UPDATE, CAP_CHS2, CAP_UPD11, CAP2_DIAG, CAP2_STORE, encode, frame, decode_payload, UPD_END
 
 SECTOR = fu.SECTOR
 
@@ -238,10 +238,17 @@ def test_image_checks():
     assert any("stack pointer" in e for e in errs) and any("Thumb" in e for e in errs)
     struct.pack_into("<II", bad, 0, 0x24001000, fu.APP_BASE + 0x100001)
     assert any("outside the image" in e for e in fu.check_image(bytes(bad))[2])
-    assert any("past sector 9" in e for e in fu.check_image(image(UPD_END + 32))[2])
+    assert any("past sector 11" in e for e in fu.check_image(image(UPD_END + 32))[2])   # layout-11-2: no radio
+    assert any("past sector 9" in e for e in fu.check_image(image(fu.APP_END - fu.APP_BASE + 32), fu.APP_END)[2])
     ok, padded, _, info = fu.check_image(image(1000) + b"\xff" * (2 * SECTOR))
     assert ok and len(padded) == SECTOR and info["blank_tail"] == 1000 + 2 * SECTOR + 24 - SECTOR
     assert len(fu.check_image(image(1001))[1]) == 1024
+
+
+def test_unknown_board_test_image_refused():
+    """Test row A9's image (firmware-pmr171-unknown) installs by probe only: never sent as an update."""
+    ok, _, errs, _ = fu.check_image(image(4096) + b"PMR171 UNKNOWN BOARD TEST IMAGE\0")
+    assert not ok and errs == ["this is the unknown-board test image: receive only on every radio, never a release"]
 
 
 # ---- the whole update: the order, the window, the restart and its check ----
@@ -407,7 +414,7 @@ def test_cli_backup_skips_blank_sectors_and_never_overwrites(fake_cli, tmp_path,
     assert cli.main(["fw", "backup", str(f)]) == 0
     data = f.read_bytes()
     reads = [x for x in fake_cli["radio"].log if x[1] == T.FLASH_READ]
-    assert len(data) == UPD_END and data[2 * SECTOR:] == b"\xff" * (UPD_END - 2 * SECTOR)
+    assert len(data) == fu.APP_END - fu.APP_BASE and data[2 * SECTOR:] == b"\xff" * (fu.APP_END - fu.APP_BASE - 2 * SECTOR)   # the backup: sectors 1-9
     assert len(reads) == -(-2 * SECTOR // 1020)               # sectors 1 and 2 only, 1020 bytes a read
     assert hashlib.sha256(data).hexdigest() in capsys.readouterr().out
     assert cli.main(["fw", "backup", str(f)]) == 1 and "exists" in capsys.readouterr().err
@@ -524,13 +531,13 @@ def test_cli_asks_before_an_older_store_over_the_new_one(fake_cli, tmp_path, cap
         reply[:] = [words]
         code, r, wrote = run(laid(OLDER), new)
         assert code == 1 and len(asked) == 1 and not wrote
-        assert "a TX lock set since then is off" in r.out and "nothing was written (--allow-older-image" in r.err
+        assert "check TX lock after it" in r.out and "nothing was written (--allow-older-image" in r.err
         assert T.UPDATE_BEGIN not in [t for _, t in fake_cli["radio"].log]
     reply[:] = ["yes"]
     code, r, wrote = run(laid(OLDER), new)
     assert code == 0 and len(asked) == 1 and wrote
     code, r, wrote = run(laid(OLDER), new, "--allow-older-image")
-    assert code == 0 and not asked and wrote and "a TX lock set since then is off" in r.out
+    assert code == 0 and not asked and wrote and "check TX lock after it" in r.out
     for data, caps in ((laid(NEWER), new), (image(), new), (laid(OLDER), CAP_UPDATE)):
         code, r, wrote = run(data, caps)
         assert code == 0 and not asked and wrote and "older" not in r.out, r.out
@@ -618,3 +625,67 @@ def test_after_a_crash_the_update_starts_with_no_backup(named, fake_cli, tmp_pat
     assert "updated: the radio runs 1.5.1" in out and written(fake_cli["radio"], image())
     assert ("last start ended in a crash: no backup, the update starts now" in out) != named
     assert [p.name for p in sorted(tmp_path.glob("p*.bin"))] == (["pre.bin"] if named else [])
+
+
+# ---- layout-11: an image past sector 9 goes only where nothing is left in sectors 10-11 (bits 31 and 30, or the updater's look) ----
+def begins(radio):
+    return sum(x[1] == T.UPDATE_BEGIN for x in radio.log)
+
+
+BIG = 9 * SECTOR + 4096
+
+
+@pytest.mark.parametrize("caps,words", [(CAP_UPDATE, "too big for the one on the radio"), (CAP_UPDATE | CAP_CHS2, "too big for the one on the radio"),
+                                        (CAP_UPDATE | CAP_UPD11, "may still keep its settings and keys.*Reset store")])
+def test_layout11_past_sector_9_refused(caps, words):
+    big = image(BIG)
+    assert fu.check_image(big)[0] and not fu.check_image(big, fu.APP_END)[0] and not fu.check_image(image(11 * SECTOR + 32))[0]
+    radio, u, _ = setup(caps=caps)
+    with pytest.raises(fu.UpdateError, match=words + ".*Nothing was written") as e:
+        run_update(u, big)
+    assert e.value.kind == "refused" and begins(radio) == 0
+
+
+def test_layout11_past_sector_9_written_once_moved():
+    radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2 | CAP_UPD11)
+    assert run_update(u, image(BIG))["release"] == "1.5.1" and written(radio, image(BIG))
+
+
+def test_layout11_every_radio_takes_an_image_in_1_to_9():
+    for caps in (0, CAP_UPDATE, CAP_UPDATE | CAP_UPD11):
+        assert fu.radio_refusal(image(9 * SECTOR), {"caps": caps}) == ""
+
+
+def test_layout11_the_updater_looks_for_itself():
+    """In the updater there is no bit 30; with bit 31 the radio's own look decides, without it its writer stops at sector 9."""
+    big = image(BIG)
+    assert fu.radio_refusal(big, {"caps": CAP_UPDATE | CAP_UPD11, "release": fu.UPDATER}) == ""
+    assert "too big" in fu.radio_refusal(big, {"caps": CAP_UPDATE, "release": fu.UPDATER})
+    assert "1.0-beta1-test.13 or older" in fu.KEPT and "start it once" in fu.KEPT
+
+
+def test_layout11_backup_reads_1_to_11_with_bit31():
+    radio, u, _ = setup(caps=CAP_UPDATE | CAP_UPD11, held=(1, 11))
+    buf, secs = u.backup()
+    assert len(buf) == 11 * SECTOR and secs == [1, 11] and buf[10 * SECTOR:] == bytes([11]) * SECTOR
+    radio, u, _ = setup(caps=CAP_UPDATE, held=(1, 11))
+    buf, secs = u.backup()
+    assert len(buf) == 9 * SECTOR and secs == [1]
+
+
+@pytest.mark.parametrize("held,secs", [((1, 2), [1, 2]), ((), list(range(1, 10)))])   # none held: all read, 10-11 blank
+def test_layout11_backup_with_10_and_11_blank_keeps_the_size_every_release_reads(held, secs):
+    radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2 | CAP_UPD11, held=held)
+    buf, got = u.backup()
+    assert len(buf) == fu.APP_END - fu.APP_BASE and got == secs and bytes(buf) == bytes(radio.flash[:9 * SECTOR])
+
+
+def test_layout11_a_file_with_only_part_of_a_firmware_is_refused():
+    big, blank = image(9 * SECTOR + 4096), b"\xff"
+    for part, why in ((big[:9 * SECTOR], "only part of it"), (big[:9 * SECTOR] + blank * 2 * SECTOR, "gave sectors 10-11 as blank")):
+        radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2 | CAP_UPD11)
+        with pytest.raises(fu.UpdateError, match="can't be written: .*" + why) as e:
+            run_update(u, part)
+        assert e.value.kind == "refused" and begins(radio) == 0
+    for whole in (big + blank * (11 * SECTOR - len(big)), big[:9 * SECTOR - 32] + blank * 32, big[:9 * SECTOR - 32] + blank * (2 * SECTOR + 32)):
+        setup()[1].prepare(whole)

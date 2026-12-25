@@ -10,7 +10,7 @@ What it fixes: the app's Stop now ends most of what the app didn't start too, su
 
 What it brings: the app's front panel keys work, and it has Tune, VFOs, split, RIT, XIT, scan, preamp and the radio's receive audio over USB. FT8, FT4, JS8 and APRS hear weaker stations, about 4 dB weaker in FT8 and 5 dB in FT4 on a fading signal, and JS8 Slow is now about 1 dB ahead of JS8Call on made-up signals. Those figures were measured on a computer, not on the air.
 
-Known: AM transmits almost no power for now (the fix is in the next build), and steps 1 to 5 give very little on most bands. The release notes say what ran on a radio. 2 m and 70 cm TX are still refused.
+Known: AM transmits almost no power for now (the fix is in the next build), and steps 1 to 5 give very little on most bands. The radio's own FT8, FT4, JS8, SSTV, Olivia and APRS sends also put out almost nothing, by my reading of the code. I found that just after this release and the fix is under way. Sending from a program on your computer through the radio's USB sound isn't affected. The release notes say what ran on a radio. 2 m and 70 cm TX are still refused.
 
 Thank you to Aram (@aramder) for the teardown, the bench measurements, the code reviews and the review that shaped the new settings store. Thank you to @IU1WXY for tracing the stock firmware, and for the CAT calibration commands.
 

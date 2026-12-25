@@ -532,3 +532,33 @@ test('the import page: a tick of its own for each TX row, and no file word in th
   assert.match(ui, /settings\.restore\(session, plan, c => !!c\.ticked\)/);
   assert.match(ui, /\$\('set-plan-tx'\)\.checked = false/);
 });
+
+// Aram's review of #414: preamp B holds RF gain to 48, so a gain over it, set first or held to the range of the radio's
+// present preamp, came back as 48 or not at all
+test('a restore sets the preamp before RF gain, and holds the gain to the range the radio gives then', async () => {
+  const GAIN = 0x1000 + 59, AMP = 0x1000 + 62;
+  for (const narrows of [false, true])                 // the radio's range for the row: 0 to 100 always, or to 48 with preamp B
+    for (const [was, saved] of [[[1, 48], [0, 60]], [[1, 20], [0, 60]], [[0, 80], [1, 40]], [[1, 48], [0, 200]]]) {
+      const held = { [AMP]: was[0], [GAIN]: was[1] }, asked = [];
+      const top = id => (id === AMP ? 1 : narrows && held[AMP] ? 48 : 100);
+      const row = id => ({ item: id, flags: O.SF.NUMBER, value: held[id], min: 0, max: top(id), text: id === AMP ? 'AB'[held[id]] : held[id] + '' });
+      const session = { stops: 0, request: async (type, f) => {
+        if (type === O.T.SET_VALUE) {
+          asked.push(f.item);
+          assert.ok(f.value <= top(f.item), 'a value past the range is an ERROR');
+          held[f.item] = f.value;
+          if (held[AMP]) held[GAIN] = Math.min(48, held[GAIN]);
+        }
+        return row(f.item);
+      } };
+      const st = new S.Settings();
+      st.items = [[GAIN, 'RF gain', 2], [AMP, 'Preamp', 1]].map(([item, label, kind]) => ({ item, parent: 0, kind, label, flags: O.MF.ON, on: true, tx: false, restart: false, value: row(item) }));
+      st.byId = new Map(st.items.map(i => [i.item, i]));
+      const plan = st.plan([{ item: GAIN, label: 'RF gain', value: saved[1], text: saved[1] + '' }, { item: AMP, label: 'Preamp', value: saved[0], text: 'AB'[saved[0]] }]);
+      const r = await st.restore(session, plan, false), what = JSON.stringify([narrows, was, saved]);
+      assert.equal(asked[0], AMP, what);
+      assert.deepEqual([held[AMP], held[GAIN]], [saved[0], Math.min(100, saved[1])], what);
+      assert.deepEqual([r.errors.length, r.held.length], [0, saved[1] > 100 ? 1 : 0], what + ': only a gain past the radio is said to be held');
+      assert.equal(st.plan([{ item: GAIN, label: 'RF gain', value: held[GAIN], text: held[GAIN] + '' }]).changes.length, 0, 'and the page knows what it holds');
+    }
+});

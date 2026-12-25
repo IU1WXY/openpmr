@@ -20,6 +20,7 @@ _Bool Pmr171PttStop_Press(void);
 _Bool Pmr171PttStop_PressSince(uint32_t up_ms);
 void  Pmr171PttStop_OtherKey(void);  /* the press to come is another key's than the one held: never its contact's bounce */
 _Bool Pmr171PttStop_Taken(void);     /* such a press, until the PTT is let go, every send has ended and TX is off */
+_Bool Pmr171PttStop_Tail(void);      /* a send has ended and the TX it leaves up is not off yet: a CW break, a closing tone */
 const char *Pmr171PttStop_Note(void);   /* for the screen as long as that lasts, else NULL */
 _Bool Pmr171PttStop_Drops(void);     /* the PTT handler: a TX request now is the stopped send's (or VOX's): dropped */
 void  Pmr171PttStop_TuneKeyUp(_Bool on);   /* RadioManagement_Tune, round its key-up: a press then stops the carrier */
@@ -31,6 +32,7 @@ _Bool Pmr171PttStop_ProgramStops(void);  /* that stop, until the carrier has end
 _Bool Pmr171PttStop_Carrier(void);   /* a carrier is on, or its tune or sweep runs */
 _Bool Pmr171PttStop_OnAir(void);     /* TX, a carrier, or its tune or sweep between two: no program or app moves the dial, the
                                         mode, the band or split then. Not the question a program's PTT asks */
+_Bool Pmr171PttStop_Sending(void);   /* a carrier, or any sender below with a send in hand: its next key-up is on the dial then */
 _Bool Pmr171PttStop_ProgramWaits(void);   /* that program isn't on the air yet */
 void  Pmr171PttStop_Tick(uint32_t ms);   /* the main loop, each pass, after the senders */
 

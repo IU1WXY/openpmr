@@ -31,6 +31,7 @@
 #include "pmr171_hop_glue.h"   /* the HFSS app: Pmr171Hop_Screen, _Ui */
 #include "pmr171_chanui_glue.h"
 #include "pmr171_chan_glue.h"   /* store-v2-fix-4: Reset store */
+#include "uhsdr_flash.h"        /* layout-11: Pmr171Flash_ImageEnd */
 #include "pmr171_lights_glue.h"
 #include "pmr171_cat_glue.h"   /* pmr171_hvol */
 #include "pmr171_afx.h"
@@ -524,6 +525,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_TUNER_TIME: return pmr171_tuner_time;
     case ST_R_TUNER_STEPS: return pmr171_tuner_steps;
     case ST_R_TUNER_SEARCH: return pmr171_tuner_search;
+    case ST_R_TUNE_HOLD: return pmr171_tune_hold;
     /* menu-out-fix-5: the last ROW_NEXT fields; a bit field's row reads its own bits */
     case ST_R_TXLINE_COL: return ts.spectrum_centre_line_colour;
     case ST_R_SM_ATTACK: return sm.config.alphaSplit.AttackAlpha;
@@ -673,6 +675,12 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     {
         Pmr171Acall_Set(3u + (unsigned)Pmr171Acall_RowOn(row), v);
         return 0;
+    }
+    if (Pmr171UiKeys_KbdNoTx()                       /* usb-kbd: nor does it arm what then transmits by itself; off and down it may */
+        && st_arms_tx(row) && v && !row_get(NULL, row) && (row != ST_R_VOX_LEVEL || pmr171_vox_en))
+    {
+        refused = PMR171_KBD_NO_TX;
+        return 1;
     }
     if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req)   /* on or asked for */
     {   /* VOX and its level: only arming it is refused, never off or down */
@@ -1067,6 +1075,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TUNER_TIME: pmr171_tuner_time = (uint8_t)v; break;
     case ST_R_TUNER_STEPS: pmr171_tuner_steps = (uint8_t)v; break;
     case ST_R_TUNER_SEARCH: pmr171_tuner_search = (uint8_t)v; break;
+    case ST_R_TUNE_HOLD: pmr171_tune_hold = v != 0; break;
     /* menu-out-fix-5: each bit field or half of a pair changes only its own bits */
     case ST_R_TXLINE_COL: ts.spectrum_centre_line_colour = (uint8_t)v; break;
     case ST_R_SM_ATTACK: sm.config.alphaSplit.AttackAlpha = (uint8_t)v; break;
@@ -2051,7 +2060,8 @@ static void ka_apply(int32_t arg)
     case KA_DO_LOOP:
         ka_note = NULL;
         Pmr171Keyer_LoopSet(ka_st.sends, ka_st.gap_ms);
-        rc = Pmr171Keyer_Send(ka_st.row, d == KA_DO_LOOP);
+        if (Pmr171UiKeys_KbdNoTx()) ka_note = PMR171_KBD_NO_TX;
+        else rc = Pmr171Keyer_Send(ka_st.row, d == KA_DO_LOOP);
         break;
     case KA_DO_REFUSE:  ka_note = ka_refuse_text(rf); break;
     default: break;
@@ -2873,6 +2883,7 @@ static void ft8_back(bool apps)
         UiDriver_FrequencyUpdateLOandDisplay(true);
     }
 }
+bool Pmr171UiApps_Question(void) { return fu_up || ma_q || rs_up; }   /* usb-kbd: the update's (or its notice), the model's, Reset store's */
 bool Pmr171UiApps_Up(void) { return up || fu_up || ma_q || rs_up; }   /* store-v3: the model question and Reset store's */
 /* screens-fix: after a note over it; the update's question and the model's too (review-next-image L1) */
 void Pmr171UiApps_Redraw(void)
@@ -2938,7 +2949,7 @@ static void rs_page_draw(void)
     const uint16_t bg = col(c->bg), fg = col(c->fg);
     rect(0, 0, W, FU_LEFT_Y, bg);
     fu_centre(30, ua_rs_title, fg, bg, F17B);
-    const char *const *ln = ua_rs_text(s.store_closed);
+    const char *const *ln = ua_rs_text(s.store_closed, Pmr171Flash_ImageEnd() > 0x08140000u);
     for (unsigned i = 0; i < UA_RS_LINES; i++) { fu_centre(62 + 20 * (int)i, ln[i], fg, bg, F11); }
     fu_key_box(128, ua_rs_yes, true, fg, col(c->strip));
     fu_key_box(168, fu_no, false, fg, col(c->strip));
@@ -2974,6 +2985,7 @@ static void rs_answer(bool yes)
     draw();
 }
 bool Pmr171UiApps_ResetStoreUp(void) { return rs_up; }
+bool Pmr171UiApps_ModelAskUp(void) { return ma_q != 0; }
 
 
 void Pmr171UiApps_Open(void)
@@ -3142,7 +3154,8 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
 #ifndef PMR171_RX_ONLY
         if (o.tx && s.view == UA_V_SWR)   /* MENU: one sweep, DOT: live; either stops a running one */
         {
-            s.msg = Pmr171SwrSweep_Start(s.band_lo, s.band_hi, o.arg == 1);
+            s.msg = Pmr171UiKeys_KbdNoTx() && !Pmr171SwrSweep_Running() ? PMR171_KBD_NO_TX
+                  : Pmr171SwrSweep_Start(s.band_lo, s.band_hi, o.arg == 1);
             draw_swr();
             break;
         }
@@ -3359,6 +3372,22 @@ void Pmr171UiApps_Poll(bool home_free)
 void Pmr171UiApps_LocalTime(uint8_t* h, uint8_t* m)
 {
     st_local_hm(st_zone_q(pmr171_tz, pmr171_dst), h, m);
+}
+
+bool Pmr171UiApps_TextOpen(void)
+{
+    return Pmr171UiApps_Up() && !ma_q && !fu_up && (ua_text_open(&s) || (s.view == UA_V_KEYS && kscr.page == KS_ENTRY));
+}
+
+bool Pmr171UiApps_AcallKey(unsigned slot)
+{
+    if (!Pmr171UiApps_Up() || s.view == UA_V_LINKED)
+        return false;   /* the linked view closes on the key, which goes on, as the keypad's */
+    if (s.view == UA_V_ACALL && !s.acl_edit)
+        (void)Pmr171UiApps_Key(UK_NUM, false, (int)slot);
+    else
+        (void)Pmr171UiApps_Note("Leave this screen first for A-CALL");
+    return true;
 }
 
 /* dead-keys: long 1-4 on the main screen: A-CALL opens as its tile does and starts the slot as its

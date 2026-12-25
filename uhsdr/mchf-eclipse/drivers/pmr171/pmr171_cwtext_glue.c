@@ -620,4 +620,5 @@ void Pmr171Ptt_LinkPress(void)
         CwGen_AbortSending();
 }
 int Pmr171CwText_Busy(void) { return cwt_sending(&snd) || ct_state != CT_IDLE || dt_on || dt_state != CT_IDLE; }
+int Pmr171CwText_InQueue(void) { return dt_on && dt_state != CT_IDLE; }
 #endif

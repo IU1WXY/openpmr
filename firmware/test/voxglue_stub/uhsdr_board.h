@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stddef.h>
 enum { TX_AUDIO_MIC = 0, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ };
-enum { RX_IQ_CODEC = 0, RX_IQ_DIG, RX_IQ_DIGIQ };
+enum { RX_IQ_CODEC = 0, RX_IQ_DIGIQ, RX_IQ_DIG };
 enum { RX_AUDIO_SPKR = 0, RX_AUDIO_DIG };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX };
 #define USE_FREEDV 1
@@ -21,7 +21,8 @@ struct stub_ts {
     uint8_t tx_audio_source, txrx_mode, tx_disable, rx_iq_source, tx_gain[TX_AUDIO_DIGIQ + 1];
     struct { uint8_t value; } rx_gain[RX_AUDIO_DIG + 1];
     uint8_t dmod_mode, digital_mode;
-    bool tune, ptt_req, dvmode, cw_text_entry;
+    uint8_t tune;
+    bool ptt_req, dvmode, cw_text_entry;
     const struct BandInfo *band;
 };
 extern struct stub_ts ts;

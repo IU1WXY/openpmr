@@ -91,7 +91,6 @@ static int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, floa
     return 1;
 }
 static bool RadioManagement_Tuning(void) { return false; }
-static uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { (void)am; return 0; }
 static uint8_t txpr_level_held(uint8_t level, bool steps_on) { (void)steps_on; return level; }
 /* steps-30-fix-5: the glue's two (pmr171_eepromcal_glue.c) over the real eepromcal, a PMR-171 on board variant
  * bd_variant with its cal read, range 0 */

@@ -40,6 +40,7 @@ _Bool Pmr171PttStop_PressSince(uint32_t up) { (void)up; return 0; }
 void  Pmr171PttStop_OtherKey(void) {}
 _Bool Pmr171PttStop_Taken(void) { return 0; }
 _Bool Pmr171PttStop_Drops(void) { return 0; }
+_Bool Pmr171PttStop_Tail(void) { return 0; }
 const char *Pmr171PttStop_Note(void) { return 0; }
 void  Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }
 void  Pmr171PttStop_Program(void) { }
@@ -49,6 +50,7 @@ _Bool Pmr171PttStop_ProgramStops(void) { return 0; }
 void  Pmr171PttStop_NewCarrier(void) { }
 _Bool Pmr171PttStop_ProgramWaits(void) { return 0; }
 _Bool Pmr171PttStop_OnAir(void) { return 0; }
+_Bool Pmr171PttStop_Sending(void) { return 0; }
 void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 #else
 #include "cat_driver.h"
@@ -84,8 +86,13 @@ static _Bool carrier(void) { return ts.tune || tune_keyup || Pmr171Tuner_Busy() 
 static _Bool sending(void)
 {
     return carrier() || Pmr171Ft8_Sending() || Pmr171Js8_Sending() || Pmr171Aprs_Sending() || Pmr171Olivia_Sending()
+#ifndef PMR171_RX_ONLY
+        || (ts.dmod_mode == DEMOD_CW && RadioManagement_KeyboardHolds())   /* a USB keyboard's CW over, between two letters too */
+#endif
         || Pmr171CwText_Sending() || Pmr171Keyer_Sending() || Pmr171Acall_Sending() || Pmr171Sstv_Sending();
 }
+
+_Bool Pmr171PttStop_Sending(void) { return sending(); }
 
 static _Bool link_tx(void) { return CatDriver_CatPttActive() || Pmr171Oproto_PttActive(); }
 
@@ -127,6 +134,7 @@ _Bool Pmr171PttStop_PressSince(uint32_t up)      /* the main loop, as the tick i
 }
 
 _Bool Pmr171PttStop_Taken(void) { return taken != 0; }
+_Bool Pmr171PttStop_Tail(void) { return tail != TAIL_NONE; }
 _Bool Pmr171PttStop_Drops(void) { return taken != 0 && !link_tx(); }
 const char *Pmr171PttStop_Note(void) { return taken ? "stopped: let go, then press to talk" : 0; }
 

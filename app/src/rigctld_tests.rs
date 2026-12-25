@@ -57,6 +57,10 @@ impl Link for Fake {
             Op::SetState { fields: f } => {
                 let split = st.flags.unwrap() & 2 != 0;
                 if let Some(rx) = f.rx_hz {
+                    // onto another band: voice on the band's own side, before the message's mode, as the firmware does
+                    if rx.abs_diff(st.rx_hz.unwrap()) > 1_000_000 && st.mode.unwrap() < 2 {
+                        st.mode = Some((rx >= 10_000_000) as u8);
+                    }
                     st.rx_hz = Some(rx);
                     if !split {
                         st.tx_hz = Some(rx); // without split TX is RX, as the firmware keeps it
@@ -154,6 +158,55 @@ fn mode_and_passband() {
     assert_eq!(ask(&sh, "M ?\n"), "LSB USB CW AM FM PKTLSB PKTUSB\n");
     f.st.lock().unwrap().mode = Some(9);
     assert_eq!(ask(&sh, "m\n"), "RPRT -8\n");
+}
+
+/// `lines` to a radio on 14.074 MHz in USB, `touch` before the last of them; the mode it ends in.
+fn mode_after(lines: &[&str], touch: impl Fn(&mut Answer)) -> String {
+    let f = fake();
+    f.st.lock().unwrap().mode = Some(1);
+    let sh = shared(f.clone());
+    let (last, first) = lines.split_last().unwrap();
+    for l in first {
+        assert_eq!(ask(&sh, l), "RPRT 0\n", "{l}");
+    }
+    touch(&mut f.st.lock().unwrap());
+    assert_eq!(ask(&sh, last), "RPRT 0\n", "{last}");
+    ask(&sh, "m").lines().next().unwrap().to_string()
+}
+
+#[test]
+fn a_mode_set_holds_through_the_next_frequency() {
+    let same = |_: &mut Answer| {};
+    assert_eq!(mode_after(&["M USB 0", "F 7150000"], same), "USB"); // the mode in use set again counts too
+    assert_eq!(mode_after(&["M LSB 0", "F 21200000"], same), "LSB");
+    assert_eq!(mode_after(&["M AM 0", "F 7150000"], same), "AM");
+    // F alone, and F then M, as before
+    assert_eq!(mode_after(&["F 7150000"], same), "LSB");
+    assert_eq!(mode_after(&["F 7150000", "M USB 0"], same), "USB");
+    // only the next one; the frequency it is on already is none
+    assert_eq!(mode_after(&["M USB 0", "F 7150000", "F 3700000"], same), "LSB");
+    assert_eq!(mode_after(&["M USB 0", "F 14100000", "F 7150000"], same), "LSB");
+    assert_eq!(mode_after(&["M USB 0", "F 14074000", "F 7150000"], same), "USB");
+    // not once the mode, the band or the VFO was changed since; a dial turned within the band changes nothing
+    assert_eq!(mode_after(&["M USB 0", "F 7150000"], |s| s.rx_hz = Some(14_250_000)), "USB");
+    assert_eq!(mode_after(&["M LSB 0", "F 21200000"], |s| s.mode = Some(1)), "USB");
+    assert_eq!(mode_after(&["M USB 0", "F 7150000"], |s| s.rx_hz = Some(21_200_000)), "LSB");
+    assert_eq!(mode_after(&["M USB 0", "F 7150000"], |s| s.flags = Some(4)), "LSB");
+}
+
+#[test]
+fn a_mode_set_is_kept_for_a_frequency_that_failed() {
+    let f = fake();
+    let sh = shared(f.clone());
+    assert_eq!(ask(&sh, "M USB 0"), "RPRT 0\n");
+    *f.fail.lock().unwrap() = Some(LinkErr::Radio { code: 7 }); // busy: transmitting
+    assert_eq!(ask(&sh, "F 7150000"), "RPRT -9\n");
+    assert_eq!(ask(&sh, "M LSB 0"), "RPRT -9\n"); // refused: no mode was set
+    *f.fail.lock().unwrap() = None;
+    assert_eq!(ask(&sh, "F 7150000"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { rx_hz: Some(7_150_000), mode: Some(1), ..Default::default() } });
+    assert_eq!(ask(&sh, "F 3700000"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { rx_hz: Some(3_700_000), ..Default::default() } });
 }
 
 #[test]

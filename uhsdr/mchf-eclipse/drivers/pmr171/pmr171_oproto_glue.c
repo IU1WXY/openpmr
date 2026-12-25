@@ -361,9 +361,17 @@ void Pmr171Oproto_SendError(int port, uint8_t code, uint8_t type, uint8_t seq)
 /* ctl-tune: a start taken from this port, refused at the next tick (the radio changed in between): told as the answer
    to its TUNER_CTL would have been */
 static uint8_t tune_seq[OP_PORTS];
+static bool    tune_asked[OP_PORTS];   /* its tune was asked for by TUNER_CTL, not by a key press: a refusal is answered */
+static int8_t  key_port;               /* the port the last KEY came from */
+/* b11-fix: that port, whose long press of TUNE is about to start a tune: its refusal is the screen's alone */
+int Pmr171Oproto_KeyTunes(void)
+{
+    tune_asked[key_port] = false;
+    return key_port;
+}
 void Pmr171Oproto_TuneRefused(int port, int why)
 {
-    if (!inited || port < 0 || port >= OP_PORTS || !ports[port].link.hello) return;
+    if (!inited || port < 0 || port >= OP_PORTS || !ports[port].link.hello || !tune_asked[port]) return;
     struct op_port *const was = P;
     P = &ports[port];
     send_error_why((uint8_t)(why >> 8), OP_TUNER_CTL, tune_seq[port], (uint8_t)why);
@@ -561,7 +569,9 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
 
 /* ctl-vfo: VFO_CTL through the code the radio's own keys run: A/B (UK_A_SWAP_AB), A=B (A/B held,
    UK_A_COPY_AB), SPLIT (UK_A_SPLIT: CAT's setter) and R/X's RIT and XIT (CAT's setters, 20 Hz steps). Each moves
-   the RX or TX frequency, so none while keyed or a key-up is asked (ERROR 7), as STATE_SET's frequencies. A key-up
+   the RX or TX frequency, so none while keyed or a key-up is asked on any route (ERROR 7), as a scan's start, nor with
+   a send in hand between two key-ups (typed CW, a beacon, FT8 before its slot): its next one keys on the dial, split
+   and XIT of that moment, and RIT picked turns XIT off. A key-up
    in split or with XIT is checked later by RadioManagement_SwitchTxRx on the frequency it keys, as any key-up.
    false: refused with an ERROR, nothing changed.  ctl-vfo-2: A=B is also refused whenever the A=B key's own test
    refuses it (a tune, CAT, Bluetooth or another port's PTT, VOX holding), so the app never hears done for no copy */
@@ -575,7 +585,7 @@ static bool vfo_ctl(const struct oproto_msg *m, uint8_t seq)
 {
     struct opctl_radio r;
     radio(&r);
-    if (!opctl_may_retune(&P->ctl, &r)) {
+    if (!opctl_may_retune(&P->ctl, &r) || Pmr171TxRefuse_Keyed() || Pmr171PttStop_Sending()) {
         send_error(OPE_BUSY, m->type, seq);
         return false;
     }
@@ -957,6 +967,7 @@ static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
         send_error(7u, m->type, seq);
         return;
     }
+    key_port = (int8_t)(P - ports);
     if (act == OPKA_TURN)
         lk_turn += m->u.key.steps;
     else if (act == OPKA_PRESS || act == OPKA_HOLD) {
@@ -1534,6 +1545,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             if (no < 0) { send_error(OPE_UNKNOWN_TYPE, m->type, seq); break; }   /* no tuner on this board */
             if (no) { send_error_why((uint8_t)(no >> 8), m->type, seq, (uint8_t)no); break; }
             tune_seq[P - ports] = seq;
+            tune_asked[P - ports] = true;
         }
         struct oproto_msg a = { .type = OP_TUNER_STATE };
         if (!Pmr171Tuner_State(&a.u.tuner_state.state, &a.u.tuner_state.band, &a.u.tuner_state.swr_x100,
@@ -1657,9 +1669,10 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         reply_send(m, seq);                 /* the frame as it goes; PACKET again when it is sent */
         break;
     }
-    case OP_FLASH_READ: {                   /* the backup: sectors 1-9 only (the link checked the span too) */
+    case OP_FLASH_READ: {                   /* the backup: sectors 1-9, and 10-11 as far as the image goes (su_last) */
         if (!Pmr171Oproto_InControl((int)(P - ports))) { send_error(OPE_LISTEN_ONLY, m->type, seq); break; }
-        if (!fw_guard_range(FW_APP_BASE + m->u.flash_read.offset, m->u.flash_read.len)) { send_error(OPE_BAD_VALUE, m->type, seq); break; }
+        if (!fw_guard_range(FW_APP_BASE + m->u.flash_read.offset, m->u.flash_read.len)
+            || m->u.flash_read.offset + m->u.flash_read.len > su_last(Pmr171Flash_ImageEnd()) * FW_SECTOR_SIZE) { send_error(OPE_BAD_VALUE, m->type, seq); break; }
         struct oproto_msg a = { .type = OP_FLASH_DATA };
         a.u.flash_data.offset = m->u.flash_read.offset; a.u.flash_data.len = m->u.flash_read.len;
         a.u.flash_data.data = (const uint8_t *)(FW_APP_BASE + m->u.flash_read.offset);
@@ -1678,16 +1691,16 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         break;
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
         if (!m->u.upd_get.has_size) {       /* the notice up after a BEGIN: confirm, so the app waits on it */
-            static uint16_t held;           /* sectors 1-9 don't change while the app runs: read once */
+            static uint16_t held;           /* the image doesn't change while the app runs: read once */
             static bool held_read;
-            if (!held_read) { held = su_held((const uint8_t *)FW_APP_BASE, FW_SECTOR_SIZE); held_read = true; }
+            if (!held_read) { held = su_held((const uint8_t *)FW_APP_BASE, FW_SECTOR_SIZE, su_last(Pmr171Flash_ImageEnd())); held_read = true; }
             struct oproto_msg a = { .type = OP_UPDATE_STATE };
             a.u.upd_state.state = Pmr171Update_SerialUp() ? OPROTO_UPD_CONFIRM : OPROTO_UPD_IDLE;
             a.u.upd_state.held = held;      /* the backup reads these; 0 read as none held (6 Dec 2026) */
             oproto_link_send(&P->link, &a, seq);
             break;
         }
-        if (su_hash_start(&upd_hash, m->u.upd_get.size) != 0) { send_error(OPE_BAD_VALUE, m->type, seq); break; }
+        if (m->u.upd_get.size > su_last(Pmr171Flash_ImageEnd()) * FW_SECTOR_SIZE || su_hash_start(&upd_hash, m->u.upd_get.size) != 0) { send_error(OPE_BAD_VALUE, m->type, seq); break; }
         upd_hash_port = (int)(P - ports); upd_hash_seq = seq;   /* a later GET takes over a hash under way */
         upd_hash_poll();
         break;
@@ -1818,6 +1831,7 @@ static uint32_t link_caps(void *ctx, uint32_t caps)
 {
     struct op_port *p = ctx;                  /* link_ack reads caps2 after this call */
     p->link.caps2 = caps2_now();
+    caps |= OPROTO_CAP_UPD11;                 /* layout-11: this image's writer takes sectors 1-11 */
     return Pmr171Chan_IsChs2() ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2;
 }
 static const struct oproto_handlers handlers = { link_send, on_msg, on_ptt_drop, link_room, link_caps };

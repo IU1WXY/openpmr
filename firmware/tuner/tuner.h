@@ -103,6 +103,8 @@ typedef struct {
     uint8_t  floor_variant, floor_range;   /* fix-364: the board variant and the stock's power range tune_step was
                                      * read on: tune_step is the floor there only (tun_floor_step) */
     uint8_t  tune_dw[TUN_BANDS];    /* fix-364: the owner's watt meter at tune_step, 0.1 W */
+    uint16_t out_bands;             /* tune-outside-2: the bands (bit, tun_band) whose tune_dw holds today: the carrier for an
+                                     * outside tuner may use tune_step as its step for about 5 W there (tun_out_known) */
     const tun_rlymap_t *rly;        /* fix-26-5: the relays' coil codes, groups and start; NULL: none driven */
 } tun_layout_t;
 
@@ -259,6 +261,27 @@ uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
 uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-power: the tune's power step, 1 without data */
+/* tune-outside: the carrier an outside tuner matches on (the owner, 24 Dec 2026, Q148). dw[s] is step s's power, 0.1 W,
+ * by the radio's own table (0 not measured), s 1 to top. The step nearest 5 W, at most one step over the last one that is
+ * not over 5 W, never one over watt_w; 0: none measured fits. */
+#define TUN_OUT_DW      50u
+#define TUN_OUT_MAX_DW  80u      /* no step whose figure is over 8 W is keyed, whatever the user's own table offers */
+#define TUN_OUT_MS      3000u    /* the carrier, at most (TXPR_OUT_HOLD_MS) */
+#define TUN_OUT_GAP_MS  2000u    /* before another */
+/* tune-outside-3: forward from here up gives this carrier an SWR: the meter's own floor (METERS_SWR_FWD_MIN_W), not
+ * TUN_MIN_CALC_W: about 5 W reads as little as 0.27 W on the stock's scale (40 m, 24 Dec 2026). Safe: this SWR only judges
+ * the match, the count of tries and the words. The trips take the meters' own SWR, and the radio's own tune its own floor */
+#define TUN_OUT_MIN_W   0.08f
+#define TUN_OUT_TRIES   3u       /* tune-outside-2: this many in a row without a match, whoever asked for them, */
+#define TUN_OUT_REST_MS 30000u   /* and the next waits this long; a match clears the count, and so does this long without one */
+/* the step measured for about 5 W on hz's band, and its power, 0.1 W: only on the board variant and power range it was read
+ * on, and only while that reading holds (out_bands). 0: none known, and *dw as it was */
+uint8_t      tun_out_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz, uint16_t *dw);
+const char  *tun_out_none_text(char *buf, size_t n, uint32_t hz);   /* why nothing is sent there, and what to do: two lines */
+uint8_t      tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w);
+/* the end's line: the watts the radio's meter read, 0.1 W (0: none, the step is said), the last SWR x 100 (0 none read),
+ * the highest SWR taken as a match, and 1 when the next one waits TUN_OUT_REST_MS */
+const char  *tun_out_text(char *buf, size_t n, uint16_t dw, uint8_t step, uint16_t swr_x100, uint16_t good_x100, _Bool rest);
 _Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix-133-tune: a measured step for hz's band */
 /* tuner-floor: the lowest power step the tuner can work with at hz: tune_step, the one table (a band's reading goes
  * there, with tune_dw's). 0, no floor: not measured, another board variant or power range than the one read, or (fix-364)
@@ -297,6 +320,7 @@ uint32_t     tun_pattern(const tun_layout_t *lay, uint8_t side, uint8_t l_mask, 
 _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
 uint16_t     tun_swr_x100(float fwd_w, float rev_w);
+uint16_t     tun_out_swr_x100(float fwd_w, float rev_w);   /* the same from TUN_OUT_MIN_W up; 0 not read */
 const char  *tun_result_text(tun_result_t r);
 /* fix-133-12: a tune's end in words: "Bypassed: <reason>" when it ended with the relays at bypass (the
  * reason's own ": bypassed" dropped), else the reason's text.  Writes buf (n bytes) and returns it. */

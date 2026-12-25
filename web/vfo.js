@@ -38,10 +38,19 @@
   // The front panel's R/X key. The radio's steps off, RIT, XIT, off and keeps both offsets (firmware/uikeys/uikeys.c
   // uk_rx_next), but STATE reads 0 for one that is off, so the offsets last seen on are kept here. An offset not known is
   // passed over: at 0 it moves nothing, and VFO_CTL can't pick it.
+  // XIT moves TX, so one that goes to 0 with no change of the page's own on its way (mine) is forgotten: the operator
+  // may have zeroed it at the radio, and R/X must not bring it back (Aram, #414). STATE can't tell that from the
+  // radio's own R/X key turning it off, which forgets it too; nor show one zeroed while it was off already.
   class RxKey {
     constructor() { this.clear(); }
-    clear() { this.rit = 0; this.xit = 0; }
-    see(s) { const v = view(s); if (v.rit) this.rit = v.rit; if (v.xit) this.xit = v.xit; }
+    clear() { this.rit = 0; this.xit = 0; this.on = false; this.mine = false; }
+    see(s) {
+      const v = view(s);
+      if (v.rit) this.rit = v.rit;
+      if (v.xit) this.xit = v.xit;
+      else if (this.on && !this.mine) this.xit = 0;
+      this.on = !!v.xit;
+    }
     typed(what, hz) { if (!offset(hz)) this[what] = 0; }   // set to 0 in its box: the radio's own is 0 now too
     next(s) {   // { what, value } to ask for, or null with no offset to turn on
       const v = view(s);

@@ -388,7 +388,12 @@ static void v1_ext(const struct chs2 *s, const uint8_t *e, uint8_t x[CHANSTORE_E
  * It writes that header before the save that asked for the copy, so a cut copy differs in nothing, and an old
  * sector whose erase was cut differs in the saves made since, as a rule that one. What is lost in the worst case: every
  * save to that one channel since the copy, not only the newest, when the sector passed over was the newer one after
- * all (its header failed later, by a flash fault, with the older copy still there). Uses s->chan and s->ext, which index_store fills after it. */
+ * all (its header failed later, by a flash fault, with the older copy still there). Uses s->chan and s->ext, which index_store fills after it.
+ * Left as it is (Aram, #414 L1): an older t whose cut erase ended inside an entry, or two channels or more behind, stops
+ * the start. Nothing tells it for certain from a newer t with flash faults: the generation was in the header that is gone,
+ * and these builds wrote it nowhere else; and the other sector not being full, so never copied from for want of room,
+ * proves nothing, as Import channels makes a newer copy at any time, unlike the other in any number of channels.
+ * Reset store keeps the other sector, so an older t costs nothing. */
 static bool v1_cut_copy(struct chs2 *s, int t)
 {
     const int o = 1 - t;
@@ -795,6 +800,8 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
         return CHS_BUSY;                          /* thousands of programs: never in TX */
     const int from = cur(s);
     const int t = from < 0 ? (s->dirty[0] && !s->dirty[1] ? 1 : 0) : 1 - from;
+    if (s->copy_fails >= CHS2_COPY_TRIES)
+        return CHS_ERR_FLASH;                     /* L3: no more tries, and no more erases, until the next start */
     if (!s->fresh[t])
         s->dirty[t] = true;                       /* not erased this boot: it may only read as erased (fix 4) */
     int r = ready_other(s, t, may_erase);
@@ -839,11 +846,15 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
             r = CHS_OK;
         s->magic[t] = m;                          /* as the open found it: the next try's import depends on it */
     }
-    if (r != CHS_OK)
+    if (r != CHS_OK) {
+        if (r == CHS_ERR_FLASH && ++s->copy_fails >= CHS2_COPY_TRIES)   /* a store too full isn't a fault */
+            s->copy_stuck = s->sector[t];
         return r;                                 /* t erased, or still dirty and erased before reuse */
+    }
     /* the old copy is kept unerased until it is the target (store-v2-fix-3 3): one erase a copy, and
      * none at a boot that copies nothing; the v1 store is kept the same way (fix 3) */
     s->active = (int8_t)t;
+    s->copy_fails = 0;                            /* b11-fix: only tries in a row count (Aram, #421) */
     s->v1 = -1;
     s->dirty[t] = false;
     s->src = NULL;
@@ -1109,5 +1120,5 @@ unsigned chs2_erase_stuck(const struct chs2 *s)
     for (int i = 0; s && i < 2; i++)
         if (s->erase_fails[i] >= CHANSTORE_ERASE_TRIES)
             return s->sector[i];
-    return 0;
+    return s ? s->copy_stuck : 0u;
 }

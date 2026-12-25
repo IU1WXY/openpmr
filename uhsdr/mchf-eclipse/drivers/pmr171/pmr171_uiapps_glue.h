@@ -38,6 +38,9 @@ bool Pmr171UiApps_Note(const char *msg);   /* chan-draw: msg (kept by the caller
 void Pmr171UiApps_AlertDraw(void);   /* chan-draw-2: the page's bottom line again: Pmr171UiKeys_AlertText, or its own */
 bool Pmr171UiApps_Up(void);      /* one of our screens covers the main view */
 bool Pmr171UiApps_Linked(void);  /* the linked view alone is up: a knob turn closes it and tunes (encoder-fix) */
+bool Pmr171UiApps_Question(void);             /* a question of its own page covers the screen */
+bool Pmr171UiApps_TextOpen(void);             /* usb-kbd: a text entry is open: a Settings text row, an A-CALL slot, the Keys screen */
+bool Pmr171UiApps_AcallKey(unsigned slot);    /* usb-kbd: ALT+F1-F5 (slot 1-5) with an apps screen up: true when it ends here */
 void Pmr171UiApps_AcallSlot(unsigned slot);   /* dead-keys: long 1-4, A-CALL's slot 0-3 */
 void Pmr171UiApps_Redraw(void);  /* screens-fix: the apps screen again whole (after a note over it); not the update or model question */
 void Pmr171UiApps_Open(void);    /* hold MENU on the main screen */
@@ -55,6 +58,7 @@ void Pmr171UiApps_UpdateSaving(void);   /* its save: a clear screen for the save
 void Pmr171UiApps_UpdateSaved(int ok);  /* the save's result under the notice's title, a second, then the writer */
 void Pmr171UiApps_UpdateAskSerial(void);   /* the serial update's question: the same page, its own lines */
 void Pmr171UiApps_Restore(void);
+bool Pmr171UiApps_ModelAskUp(void);     /* the board question up (owner-asks): a USB keyboard's keys are dropped */
 bool Pmr171UiApps_ResetStoreUp(void);   /* Reset store's question up: the key loop drops a link's keys */     /* the question gone: the screen under it again */
 
 #endif

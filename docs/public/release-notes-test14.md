@@ -76,11 +76,9 @@ test.11 can't read test.13's or this build's settings and starts from its defaul
 
 ## Tried on a radio
 
-Nothing here was run on this exact build.
+On my radio, receive only, 24 Dec 2026, this exact firmware file, over an image of the same code but for the version name, whose settings had already moved to the new store:
 
-On my radio, receive only, 24 Dec 2026, on an image of this build's code but for the version name:
-
-- It went on over the USB cable. After that and after two restarts, 209 settings and 35 channels read the same, the older copy in sectors 10-11 was unchanged, sectors 0, 14 and 15 matched the copies saved before, and the receiver heard.
+- It went on over the USB cable, and the radio read it back as the file. After that and after two restarts, 209 settings and 35 channels read the same, the older copy in sectors 10-11 was unchanged, sectors 0, 14 and 15 matched the copies saved before, and the receiver heard.
 - The radio had no keys saved, so moving key slots has not been seen.
 
 Earlier the same day, receive only, on a build from before the last app and documentation changes, the move itself was run from test.13: the 209 settings and 35 channels were the same after it and after two restarts.
@@ -98,6 +96,9 @@ No key-up with this build's changes is recorded. What earlier builds did on a ra
 
 ## Known not to work
 
+- Leave the speech compressor on (it is by default, at 2). With it OFF, nothing limits loud audio in SSB, so a high mic gain distorts and drives the transmitter harder than it should. A fix is being checked for a later build. <!-- TX -->
+- The radio's own FT8, FT4, JS8, SSTV, Olivia and APRS sends key the transmitter but put out almost nothing, by my reading of the code: the audio they give it is far too weak. @aramder has measured it since: an FT8 send at step 10 on 20 m gave nothing above the floor. A program that sends through the radio's USB sound isn't affected. I found this just after the release, and a fix is being worked on. <!-- TX -->
+- Don't transmit with Settings › Transmit › TX audio from set to USB I/Q. By my reading of the code, it drives the transmitter to its limit whatever power step you set. The default (mic) and USB audio aren't affected. Also found just after the release. <!-- TX -->
 - AM transmits almost no power at any step: 0.5 mW, measured on a bench. A fix is being checked for a later build. <!-- TX -->
 - Steps 1 to 5 give very little on most bands, and on 40, 20 and 17 m steps 1 to 6 gave no power. Power hardly rises above step 20. <!-- TX -->
 - Transmitting on 2 m and 70 cm is refused. <!-- TX -->

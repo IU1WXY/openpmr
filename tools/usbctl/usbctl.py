@@ -3498,7 +3498,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
                 raise Stop(f"{SWR_BAD}, flags 0x{fl:x}")
             swr_trip = reason == TRIP_SWR or fl & TXL_SWR_ACTED
             if reason or fl & TXL_LIMITS or swr > X_SWR_MAX:
-                if el <= X_TRY_S and (swr_trip or swr > X_SWR_MAX) and reason in (0, TRIP_SWR) \
+                if (el if t_off is None else t_off - t_key) <= X_TRY_S and (swr_trip or swr > X_SWR_MAX) and reason in (0, TRIP_SWR) \
                         and not fl & (TXL_LIMITS & ~TXL_SWR_ACTED):
                     res["kind"] = "swr"
                     res["why"] = "the radio's SWR trip" if swr_trip else f"SWR {swr:.2f}, over this script's limit of {X_SWR_MAX:g},"

@@ -344,6 +344,8 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/txrefuse/txrefuse.c \
 	drivers/pmr171/pmr171_sai.c \
 	drivers/pmr171/pmr171_keys_glue.c \
+	drivers/pmr171/pmr171_usbkbd_glue.c \
+	$(PMR171_FW)/keys/usbkbd.c \
 	drivers/pmr171/pmr171_pll_glue.c \
 	drivers/pmr171/pmr171_rxlines_glue.c \
 	drivers/pmr171/pmr171_eepromcal_glue.c \
@@ -572,6 +574,7 @@ PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
 # monocypher-ed25519.c, pmr171_acall_glue.c); a keyed pass's (gps.c, menuwalk.c, pmr171_font.c, pmr171_nor_glue.c,
 # stm32h7xx_hal_rtc.c).
 PMR171_OS_FW += dsc/dsc wefax/wefax_rx scan/scan
+PMR171_OS_FW += navtex/navtex   # as the DSC decoder: the main loop feeds it (decrx_feed), in receive only
 PMR171_OS_FW += ft8/fx_dec ft8/fx_code   # their loops take 1.4 % more instructions so (counted on a PC), in the main loop only
 PMR171_OS_FW += wspr/wspr_rx   # WSPR's receiver: Pmr171Ft8_Tick feeds and runs it in receive only (its wtx), a slice a pass
 PMR171_OS_FW += scope/scope    # the scope's sums and columns: called by pmr171_scope_glue.c alone, at -Os already

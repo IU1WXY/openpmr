@@ -264,7 +264,10 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
      * across TUNE key-ups, so a run of short presses into SWR 3 to 10 trips as one long press does.
      * review-n9-a M1: no key gives plain TUNE now (holding TUNE runs the tuner, which sets swr_tune). L2, before one
      * does again: tx_ms counts only with the TX timer on, so with it off the hold's first budget never ends */
-    const _Bool tune_plain = in->tune && in->lowest_step && !in->swr_tune && b && b->swr_tune_hold_ms;
+    const _Bool tune_plain = in->tune && in->lowest_step && !in->swr_tune && !in->tune_out && b && b->swr_tune_hold_ms;
+    /* tune-outside: this key-up's own time, so the raised trip ends at 3 s whatever else ends the carrier */
+    p->out_ms = keyed ? sat_add(p->out_ms, in->dt_ms > pre ? in->dt_ms - pre : 0u) : 0u;
+    const _Bool out_hold = in->tune_out && !in->swr_tune && p->out_ms <= TXPR_OUT_HOLD_MS;
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
@@ -371,7 +374,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             const uint32_t used = tune_plain ? win_sum(p) : 0u;
             const _Bool tune_hold = tune_plain && used <= budget && p->tx_ms < budget;
             const _Bool win_trip = tune_plain && over && timed && used > budget;
-            const uint8_t thr = !tune_hold ? in->swr_threshold
+            const uint8_t thr = !tune_hold && !out_hold ? in->swr_threshold
                               : b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
             if (!swr_over(in->swr, thr)) {
                 p->swr_count = 0;

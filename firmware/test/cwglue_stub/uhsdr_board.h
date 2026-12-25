@@ -5,10 +5,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
-enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI };
+enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX };
 enum { CW_KEYER_MODE_IAM_B = 0, CW_KEYER_MODE_STRAIGHT = 2 };
-struct stub_ts { uint8_t cw_keyer_mode, dmod_mode, txrx_mode, cw_keyer_speed, digital_mode; uint32_t cw_sidetone_freq; bool ptt_req, tx_stop_req, tune, cw_text_entry; };
+struct stub_ts { uint8_t cw_keyer_mode, dmod_mode, txrx_mode, cw_keyer_speed, digital_mode; uint32_t cw_sidetone_freq; uint8_t tune; bool ptt_req, tx_stop_req, cw_text_entry; };
 struct stub_df { uint32_t tune_new; };
 extern struct stub_ts ts;
 extern struct stub_df df;

@@ -29,6 +29,10 @@
   const endText = e => (e === 0 ? 'none' : ENDS[e] || 'reason ' + e);
   const bandText = b => (b < BANDS.length ? BANDS[b] : 'none');
   const swrText = x => (x ? (x / 100).toFixed(2) : '-');
+  // the line a tune's end gets. End 0 after a tune is the full 3 s of the carrier for an outside tuner (Hold TUNE), which
+  // the radio doesn't call matched or not: its last SWR is said. 0 none read, 0xFFFF as much reflected as sent
+  const doneText = f => (f.end !== 0 ? 'The tune ended: ' + endText(f.end) + '.'
+    : 'The carrier ended after 3 s: ' + (!f.swr_x100 ? 'SWR not read.' : f.swr_x100 > 1000 ? 'SWR over 10.' : 'SWR ' + (f.swr_x100 / 100).toFixed(1) + '.'));
 
   // The T from TUNER_STATE frames and the on setting, frame by frame: failed holds from a tune's failed end until a
   // match, a band change, the tuner switched off, or a later tune's own end.
@@ -79,9 +83,12 @@
   }
   // why the radio refused a start (docs/protocol.md, TUNER_CTL): ERROR 7's detail, and ERROR 9's past PTT_STATE's codes
   const BUSY = { 1: 'the radio is transmitting, or something asks it to', 2: 'the SWR sweep is running',
-    3: 'a scan is running: stop it first', 4: 'a channel or frequency change is still going in: press again' };
+    3: 'a scan is running: stop it first', 4: 'a channel or frequency change is still going in: press again',
+    5: 'the last carrier ended under 2 s ago: wait, then press again',
+    6: '3 tries without a match: wait 30 s, then press again' };
   const NO = { 129: "the tuner's relays failed", 130: "this board's tuner relays are not tested yet", 131: "outside the tuner's range",
-    132: 'no tune in FM from 28 MHz', 133: 'the tune needs more power than Watt protection allows', 134: 'a tuner setting is out of range' };
+    132: 'no tune in FM from 28 MHz', 133: 'the tune needs more power than Watt protection allows', 134: 'a tuner setting is out of range',
+    135: 'no 5 W step is known on this band: set the power and key CW instead' };
   function refusal(code, detail) {
     const O = root.Oproto || require('./oproto.js');
     if (code === O.Err.BUSY && BUSY[detail]) return BUSY[detail];
@@ -145,7 +152,7 @@
         return;
       }
       this.hub.report('tune', false);
-      if (was && this.mine) this.say('The tune ended: ' + endText(f.end) + '.');
+      if (was && this.mine) this.say(doneText(f));
       if (was) this.mine = false;
     }
     // an ERROR about TUNER_CTL, the answer or a later one (the radio changed before it could start)
@@ -161,7 +168,7 @@
     }
     closed() { this.asked = null; this.start = -1; this.tuning = this.mine = false; this.hub.drop('tune'); this.hub.noSource('tune'); }
   }
-  const api = { BUSY, NO, refusal, ANSWER_MS, Control, STATES, BANDS, ENDS, FAILED, LABELS, T_TEXT, endText, bandText, swrText, Tracker, find, setOn };
+  const api = { BUSY, NO, refusal, ANSWER_MS, Control, STATES, BANDS, ENDS, FAILED, LABELS, T_TEXT, endText, doneText, bandText, swrText, Tracker, find, setOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OprotoTuner = api;
 })(typeof window !== 'undefined' ? window : globalThis);

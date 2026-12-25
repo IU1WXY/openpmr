@@ -21,7 +21,7 @@
 
 typedef bool uhsdr_bool;
 enum { TRX_MODE_RX, TRX_MODE_TX };
-enum { DEMOD_USB, DEMOD_CW };
+enum { DEMOD_USB, DEMOD_CW = 2 };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
 enum { PSK_MOD_OFF, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, PSK_MOD_INACTIVE, PSK_MOD_PREAMBLE };
 enum cat_iface { IF_USB, IF_SERIAL };
@@ -104,6 +104,7 @@ static volatile bool line_tx;
 #define CwGen_TypedBusy() false
 #define Rtty_Modulator_Sending() false
 #define CwGen_Over(x) ((void)(x))
+#define CwGen_AbortSending() ((void)0)
 #define CwGen_TxOff() ((void)0)
 #define CwGen_TypedNext(x) ((void)(x), false)
 #define CwGen_KeysKept() false

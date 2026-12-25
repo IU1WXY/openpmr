@@ -84,6 +84,8 @@ struct chs2 {
     uint16_t gap_from;             /* fix-6-2 2: a cut's bad words start here; the next save marks them */
     bool     migrating;            /* chs2_migrate was called: a copy may build the first base */
     uint8_t  erase_fails[2];
+    uint8_t  copy_fails;           /* L3 (Aram, #414): copies in a row a flash fault ended since the open, each an erase or two; */
+    uint8_t  copy_stuck;           /* at CHS2_COPY_TRIES no more are tried: the sector the last was for */
     uint32_t gen;
     uint16_t next;                 /* next free word of the active sector */
     uint16_t chan[CHANSTORE_MAX_CHANNELS];   /* record's byte offset / 4, 0 none */
@@ -157,6 +159,9 @@ int  chs2_key_get(const struct chs2 *s, uint8_t slot, uint8_t rec[CHS2_KEY_SIZE]
 int  chs2_key_put(struct chs2 *s, uint8_t slot, const uint8_t *rec, bool may_erase);
 
 bool     chs2_service(struct chs2 *s, bool may_erase);
+/* The sector no longer tried until the next start: CHANSTORE_ERASE_TRIES failed erases in a row, or CHS2_COPY_TRIES
+ * failed copies. 0 none. A save that needs a copy is refused then (CHS_ERR_FLASH); one that fits the log still goes in. */
+#define CHS2_COPY_TRIES 3u
 unsigned chs2_erase_stuck(const struct chs2 *s);
 uint32_t chs2_live_words(const struct chs2 *s);   /* a copy's words now, its header and generation word included */
 uint32_t chs2_free_words(const struct chs2 *s);   /* log words left in the active sector */

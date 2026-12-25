@@ -1423,12 +1423,12 @@ fn old_replies_go_off_when_a_new_session_starts_in_control_and_the_pages_own_are
 
 /// app-next-8, finding 2: a guest presses no key and switches on nothing that transmits by itself. The page may.
 #[test]
-fn a_guest_presses_no_key_and_switches_on_nothing_that_sends_by_itself() {
+fn a_guest_presses_no_key_and_sets_nothing_that_sends_by_itself_or_holds_tx() {
     let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(guests));
     let a = Got::attach(&hub, Role::Remote);
     a.send(&hub, t::CONTROL, 1, &[1]);
     let mut tries: Vec<(u8, Vec<u8>)> = vec![(t::KEY, vec![5, 1])];
-    for row in STARTS_TX {
+    for row in STARTS_TX.iter().chain(HOLDS_TX) {
         let [lo, hi] = row.to_le_bytes();
         tries.push((t::SET_VALUE, vec![lo, hi, 1, 0, 0, 0]));
         tries.push((t::SET_STEP, vec![lo, hi, 1]));
@@ -1480,6 +1480,17 @@ fn every_settings_row_that_can_start_a_transmission_is_on_the_guests_list() {
     list.sort();
     assert!(rows > 250, "{rows} rows read");
     assert_eq!(found, list);
+}
+
+/// Aram's review of #414: the three rows are the settings table's TX lock, TX range and Watt protection, by name.
+#[test]
+fn the_rows_that_hold_tx_are_the_settings_tables_own() {
+    let table = include_str!("../../web/settings-table.js");
+    let mut found: Vec<u16> = table.lines().map(str::trim)
+        .filter(|l| ["\"TX lock\"", "\"TX range\"", "\"Watt protection\""].iter().any(|n| l.splitn(6, ',').nth(4) == Some(*n)))
+        .filter_map(|l| l.strip_prefix('[')?.split(',').next()?.parse().ok()).collect();
+    found.sort();
+    assert_eq!(found, HOLDS_TX);
 }
 
 /// app-next-8, finding 5: what a guest did to the radio's streams ends with its lend, whichever way that ends.

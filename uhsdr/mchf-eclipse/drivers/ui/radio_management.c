@@ -758,15 +758,13 @@ uint8_t RadioManagement_PowerStepUse(uint8_t set)
 #endif
 }
 
-/* tuner-floor: the step a kept step drives at in the mode now: raised to the floor, AM held to its step (max_am_power /
- * 1000, step 2) and the mode's top; 0 not in steps */
+/* tuner-floor: the step a kept step drives at in the mode now: raised to the floor, held to the mode's top; 0 not in
+ * steps. am-level: AM on the step set, as every mode (SetPowerLevel) */
 uint8_t RadioManagement_PowerStepDrive(uint8_t set)
 {
 #ifdef PMR171_BOARD
     const uint8_t use = RadioManagement_PowerStepUse(set);
-    const uint8_t am = (uint8_t)(mchf_pa.max_am_power / 1000);
-    return use == 0u ? 0u : Pmr171EepromCal_StepInEffect((ts.dmod_mode == DEMOD_AM && use > am) ? am : use,
-                                                         ts.dmod_mode == DEMOD_FM);   /* steps-30-fix-3: FM's top on every way in */
+    return use == 0u ? 0u : Pmr171EepromCal_StepInEffect(use, ts.dmod_mode == DEMOD_FM);   /* steps-30-fix-3: FM's top on every way in */
 #else
     return set;
 #endif
@@ -838,7 +836,15 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
         }
 #endif
 
+#ifdef PMR171_BOARD
+        /* am-level: UHSDR's AM limit is the mcHF PA's (2 W carrier of 10 W): with UHSDR's levels only. In steps the set
+         * step is AM's peak: at one factor its modulator peaks at 0.976 of full scale against SSB's 1.037, its carrier at
+         * 0.499, half the peak's drive (docs/reports/tx-power-b.md). The SWR trip, the PA temperature step-down,
+         * the duty cap and the range's and board's top hold as in every mode */
+        if (ts.dmod_mode == DEMOD_AM && lv == &mchf_power_levelsInfo)
+#else
         if(ts.dmod_mode == DEMOD_AM)                // in AM mode?
+#endif
         {
             if(power > mchf_pa.max_am_power || power == 0)     // yes, power over am limits?
             {
@@ -854,22 +860,18 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 
 
 #ifdef PMR171_BOARD
-        /* power-steps: the step in effect: AM keeps UHSDR's AM limit as the step it gave (max_am_power / 1000, step 2),
-         * and the stock's power range holds it at its top (eepromcal_hfp_stepmax: 25 on ranges 0 and 1 since range-1-hold);
-         * either marks the power modified */
+        /* power-steps: the step in effect: the stock's power range holds it at its top (eepromcal_hfp_stepmax: 25 on
+         * ranges 0 and 1 since range-1-hold), which marks the power modified */
         pmr171_step_now = 0;
         pmr171_cap_now = 0;
         if (lv != &mchf_power_levelsInfo)
         {
             const uint8_t set = (uint8_t)(PMR171_POWER_STEPS - power_level);
-            const uint8_t am = (uint8_t)(mchf_pa.max_am_power / 1000);
             const uint8_t st = RadioManagement_PowerStepDrive(set);   /* tuner-floor: a kept step under the floor drives at the floor */
             power_modified |= st != RadioManagement_PowerStepUse(set);
             pmr171_step_now = st;
             /* review-66 findings 1 and 2: a lower level asked for wins over the power in watts: the tune's own
-             * level (SWR sweep, tuner, the user's tune power), the PA temperature step-down while keyed, and
-             * AM's hold at step 2 in steps only: with power in watts AM's set figure is the peak and the carrier a quarter
-             * of it (the owner's Q10 yes, pwr-hold-20); a band not measured there still runs on st, held at AM's step */
+             * level (SWR sweep, tuner, the user's tune power) and the PA temperature step-down while keyed */
             if (RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
             {
                 pmr171_cap_now = st;
@@ -881,11 +883,6 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
             else if (Pmr171TxProtect_Stepped())
             {
                 pmr171_cap_now = st;
-            }
-            const uint8_t am_cap = Pmr171EepromCal_AmHoldStep(am);
-            if (ts.dmod_mode == DEMOD_AM && am_cap != 0 && (pmr171_cap_now == 0 || pmr171_cap_now > am_cap))
-            {
-                pmr171_cap_now = am_cap;
             }
         }
 #endif
@@ -2614,6 +2611,20 @@ void RadioManagement_Request_TxOn()
 #endif
 }
 
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+static volatile bool kbd_tx; // below: a USB keyboard's TAB holds TX
+// usb-kbd: any stop ends TAB's over in CW, whoever asks (CAT, a link, FT-817), with its letters: the CW sender asks for TX
+// again for a letter left in its queue, in receive too, and a request newer than the stop cancels it
+static void RadioManagement_KeyboardStop()
+{
+    if (kbd_tx && ts.dmod_mode == DEMOD_CW)
+    {
+        kbd_tx = false;
+        CwGen_AbortSending();
+    }
+}
+#endif
+
 /**
  * Call this to switch off transmit as soon as possible
  * Please note, this is an asynchronous request, there may be a delay until TX is switched off!
@@ -2621,6 +2632,9 @@ void RadioManagement_Request_TxOn()
 void RadioManagement_Request_TxOff()
 {
 
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+    RadioManagement_KeyboardStop();
+#endif
     // we have to do both here to handle a potential race condition if
     // the CAT code deasserts RTS before we actually switched to TX.
     ts.ptt_req = false;
@@ -2682,14 +2696,19 @@ const int32_t ptt_debounce_time = 3; // n*10ms, delay for debouncing manually st
 
 #define PTT_BREAK_IDLE (-1)
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-static volatile bool kbd_tx; // a USB keyboard's F1 is its PTT until F2: its text is typed at the hand's speed
+static volatile bool kbd_tx; // a USB keyboard's TAB is its PTT until TAB again: its text is typed at the hand's speed
 void RadioManagement_Request_TxOnKeyboard()
 {
     RadioManagement_Request_TxOn();
     kbd_tx = ts.ptt_req;
 }
 
-// fix-368-5: the keyboard was pulled out, or its port is off: nobody is left to press F2
+bool RadioManagement_KeyboardHolds()
+{
+    return kbd_tx;
+}
+
+// fix-368-5: TAB again, or the keyboard was pulled out or its port is off: nobody is left to press it
 bool RadioManagement_KeyboardLetGo()
 {
     const bool held = kbd_tx;

@@ -230,6 +230,11 @@ void Pmr171TxProtect_DriveOn(void)
     drive_set = 1;
 }
 
+uint32_t Pmr171TxProtect_DriveMs(void)
+{
+    return drive_ms;
+}
+
 const char *Pmr171TxProtect_Tick(uint32_t ms)
 {
     txpr_t *p = Pmr171TxProtect_State();
@@ -260,6 +265,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171SwrSweep_Raised() && !Pmr171Meters_PwrFailing(),
         // a tune runs: the trip only over the board's tune limit (fix-133-tune); the sweep over the lowest step too (sweep-power-2)
         .swr_tune = Pmr171Tuner_SwrHeld() != 0 || Pmr171SwrSweep_Raised() != 0,
+        // tune-outside: the carrier for an outside tuner: the trip over 10 for its first 3 s only
+        .tune_out = ts.tune != 0 && Pmr171Tuner_OutCarrier() != 0,
         // fix-133-4: a key-up not the tune's (the tuner's keyed is TX and ts.tune) gets the normal limits; meter-reads:
         // failing power reads lift the tune's watchdog hold through tune_other, and keep the tune's counts
         .tune_other = (keyed && !ts.tune) || Pmr171Meters_PwrFailing(),

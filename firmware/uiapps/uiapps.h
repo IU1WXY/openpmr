@@ -104,6 +104,7 @@ typedef struct {
 
 /* A text row's edit as shown: the character at the entry's place in brackets, "[_]" past the end. */
 void ua_text_shown(const ua_state_t *s, char *buf, size_t n);
+int ua_text_open(const ua_state_t *s);   /* a text row's edit or an A-CALL slot's is open: it takes UK_CHAR */
 
 enum ua_act {
     UA_A_NONE = 0,
@@ -136,6 +137,7 @@ enum ua_act {
 enum { UA_ACL_R_MODE = 0, UA_ACL_R_COUNT, UA_ACL_R_DELAY, UA_ACL_R_ON1, UA_ACL_ROWS = UA_ACL_R_ON1 + 8 };
 enum { UA_ACL_SEND = 0x10, UA_ACL_UP = 0x20, UA_ACL_DOWN, UA_ACL_ROW, UA_ACL_KEY,
        UA_ACL_EDIT, UA_ACL_SAVE, UA_ACL_CANCEL,   /* acall-2: the picked slot's text entry: open, set, leave as it was */
+       UA_ACL_CHAR = 0x100,                       /* + a USB keyboard's character */
        UA_ACL_T9 = 0x30 };                        /* + a t9 key (t9.h): 0-9, then NEXT, ACCEPT, DEL, MODE, PHRASE */
 enum { UA_T9_NEXT = 10, UA_T9_ACCEPT, UA_T9_DEL, UA_T9_MODE, UA_T9_PHRASE };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
@@ -161,7 +163,7 @@ extern const char ua_rs_title[], ua_rs_yes[], ua_rs_refused[], ua_rs_going[];
 extern const char *const ua_rs_lines[UA_RS_LINES];
 extern const char *const ua_rs_other[UA_RS_LINES];   /* store-asks 3: store_closed 2, another build's store */
 extern const char *const ua_rs_moved[UA_RS_LINES];   /* fix-123-1 1: store_closed 3, not moved */
-const char *const *ua_rs_text(unsigned offer);      /* store-next-4: the question's lines for store_closed */
+const char *const *ua_rs_text(unsigned offer, int over);      /* store-next-4: the question's lines for store_closed */
 /* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
 int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);

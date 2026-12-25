@@ -40,6 +40,8 @@ static const char *info = "";
 void Pmr171Js8_InfoText(char *b, size_t n) { snprintf(b, n, "%s", info); }
 static const char *from;
 const char *Pmr171Js8_From(int i, int8_t *snr) { if (i || !from) return NULL; *snr = -17; return from; }
+int Pmr171UiKeys_KbdNoTx(void);
+int Pmr171UiKeys_KbdNoTx(void) { return 0; }   /* usb-kbd: the radio's own keys */
 const char *Pmr171Js8_PanelSend(uint8_t how, const char *t, uint16_t hz) { sends++; sent_hz = hz; sent_how = how; snprintf(air_text, sizeof air_text, "%s", t); return refuse; }
 bool Pmr171Js8_PanelEnd(const char **why) { *why = end_why; const bool e = ended_now != 0; ended_now = 0; return e; }
 void Pmr171Acall_Text(unsigned slot, char *buf, size_t n) { snprintf(buf, n, slot == 1 ? "" : "CQ TEST {CALL}"); }

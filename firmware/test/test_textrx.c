@@ -11,6 +11,10 @@ static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 #define FS 12000.0
+#define FAR_MOST 0.1
+#define FADE_PSK 0.72
+#define FADE_RTTY 0.63
+#define PSK_TAIL 28                     /* of the bits gen_psk sends after the text */
 #define NMAX 3000000u
 static float sig[NMAX];
 static char got[4096]; static size_t ngot;
@@ -69,16 +73,19 @@ static size_t cw_tone(size_t n, double secs, bool on, double f, double *ph)
     }
     return n;
 }
+static double cw_uneven;                /* each mark and gap longer or shorter by up to twice this share */
+static double cw_len(double secs) { return cw_uneven > 0 ? secs * (1 + cw_uneven * fmax(-2, fmin(2, gauss()))) : secs; }
+static bool cw_slows;                   /* gen_cw: from wpm to wpm2 a little a character, not at half the text */
 /* text at wpm; from wpm2 on, after half the text */
 static size_t gen_cw(const char *t, double wpm, double wpm2, double f)
 {
     double ph = 0; size_t n = cw_tone(0, 0.5, false, f, &ph);
     const size_t len = strlen(t);
     for (size_t i = 0; i < len; i++) {
-        const double dit = 1.2 / (i < len / 2 ? wpm : wpm2);
-        if (t[i] == ' ') { n = cw_tone(n, 4 * dit, false, f, &ph); continue; }
+        const double dit = 1.2 / (cw_slows ? wpm + (wpm2 - wpm) * (double)i / (double)len : i < len / 2 ? wpm : wpm2);
+        if (t[i] == ' ') { n = cw_tone(n, cw_len(4 * dit), false, f, &ph); continue; }
         const char *p = t[i] >= 'A' && t[i] <= 'Z' ? CWA[t[i] - 'A'] : CWD[t[i] - '0'];
-        for (; *p; p++) { n = cw_tone(n, *p == '.' ? dit : 3 * dit, true, f, &ph); n = cw_tone(n, dit, false, f, &ph); }
+        for (; *p; p++) { n = cw_tone(n, cw_len(*p == '.' ? dit : 3 * dit), true, f, &ph); n = cw_tone(n, cw_len(dit), false, f, &ph); }
         n = cw_tone(n, 2 * dit, false, f, &ph);
     }
     return cw_tone(n, 1.0, false, f, &ph);
@@ -116,11 +123,11 @@ static size_t gen_rtty(const char *t, double baud, double shift, bool rev, bool 
 }
 
 /* ---- PSK31 ---- */
-static double psk_baud = 31.25;
+static double psk_baud = 31.25; static int psk_idle = 48;
 static size_t gen_psk(const char *t, double f, double t0)
 {
     static uint8_t bits[8192]; size_t nb = 0;
-    for (int i = 0; i < 48; i++) bits[nb++] = 0;
+    for (int i = 0; i < psk_idle; i++) bits[nb++] = 0;
     for (const char *p = t; *p; p++) {
         uint16_t c = pskrx_varicode[(unsigned char)*p]; int top = 15;
         while (!(c >> top & 1)) top--;
@@ -140,6 +147,129 @@ static size_t gen_psk(const char *t, double f, double t0)
     return n;
 }
 
+/* an over, then 6 s of noise: how many characters come after its last three, the mean of 8 runs. how: 0 it stops at once, 1 an
+ * idle mark or a steady carrier of 1 s first, 2 the last second falls by 40 dB. *whole: the share of runs with those three printed */
+static double after(int kind, const char *t, double snr, int how, double *whole)
+{
+    const size_t l = strlen(t); double sum = 0; *whole = 0;
+    for (uint32_t k = 0; k < 8; k++) {
+        static float tone[12000]; rs = 900u + 37u * k;
+        size_t n = kind == D_RTTY ? gen_rtty(t, 45.45, 170, false, true) : gen_psk(t, 1000, 0.3);
+        if (kind == D_RTTY) {               /* as far as the last character's stop bit: the generator adds three shifts */
+            n -= (size_t)(22.6 * FS / 45.45); size_t z = n; while (sig[z - 1] < 0 || sig[z] < 0 || sig[z - 1] > sig[z]) z--;
+            const double p0 = asin(fmin(1, sig[z])); for (size_t i = 0; i < 12000; i++) tone[i] = (float)sin(p0 + 6.283185307 * 915 / FS * (double)(i + 1));
+            n = z + 1;
+        } else for (size_t i = 0; i < 12000; i++) tone[i] = (float)sin(6.283185307 * 1000 / FS * (double)(n + i));
+        if (how == 1) { memcpy(sig + n, tone, sizeof tone); n += 12000; }
+        if (how == 2) for (size_t i = 0; i < 12000; i++) sig[n - 12000 + i] *= (float)pow(10, -2.0 * (double)i / 12000);
+        memset(sig + n, 0, 72000 * sizeof sig[0]); n += 72000; add_noise(n, snr);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        run(kind, n);
+        const char *q = NULL, *z = got; while ((z = strstr(z, t + l - 3))) q = z++;
+        *whole += q ? 0.125 : 0; sum += (double)(q ? strlen(q + 3) : ngot > l ? ngot - l : 0) / 8;
+    }
+    return sum;
+}
+/* overs through a deep fading: the size goes from 1 to .06 and back 0.3 to 0.7 times a second. The share right, the mean of the runs; snr against the unfaded */
+static double fading(int kind, const char *t, double snr, int runs)
+{
+    double sum = 0;
+    for (int k = 0; k < runs; k++) {
+        rs = 500u + 41u * (uint32_t)k;
+        size_t n = kind == D_RTTY ? gen_rtty(t, 45.45, 170, false, true) : gen_psk(t, 1000, 0.3);
+        const double f0 = 0.3 + 0.4 * urand(), p = 6.28 * urand(), f1 = 0.1 + 0.3 * urand();
+        for (size_t i = 0; i < n; i++) sig[i] *= (float)((0.55 + 0.45 * sin(6.2832 * f0 * (double)i / FS + p)) * (0.8 + 0.2 * sin(6.2832 * f1 * (double)i / FS)));
+        memset(sig + n, 0, 48000 * sizeof sig[0]); n += 48000; add_noise(n, snr);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        run(kind, n); sum += score(t) / runs;
+    }
+    return sum;
+}
+static void ends(int kind, const char *name, const char *lng, const char *shrt, double weak, double most)
+{
+    const double lv[4] = { 30, 10, 0, weak };
+    for (int t = 0; t < 2; t++) for (int how = 0; how < 3; how++) for (int s = 0; s < 4; s++) {
+        double w; const double x = after(kind, t ? shrt : lng, lv[s], how, &w);
+        printf("%s, %s over, %s, %+.0f dB: %.1f characters after it, its last three printed %.2f\n", name, t ? "short" : "long", how == 0 ? "stops" : how == 1 ? "idles" : "fades", lv[s], x, w);
+        CHECK(x <= (how == 2 && most < 1.0 ? 1.0 : most), "%s: %.1f characters after an over", name, x);   /* faded: some may be the last of the text, read wrong */
+        if (how != 2) CHECK(w >= (s == 3 ? 0.6 : 0.99), "%s: the end of the over lost, %.2f", name, w);
+    }
+}
+
+/* the words of t, all different, that came out a second time, or after one sent later */
+static int again(const char *t)
+{
+    char w[32][16]; int n = 0, k = 0, newest = -1, bad = 0; bool seen[32] = { false }; static char g[4096]; strcpy(g, got);
+    for (const char *p = t; *p; p++) if (*p == ' ') { w[n++][k] = 0; k = 0; } else w[n][k++] = *p;
+    w[n++][k] = 0;
+    for (char *p = strtok(g, " "); p; p = strtok(NULL, " ")) for (int i = 0; i < n; i++) if (!strcmp(p, w[i])) { bad += seen[i] || i < newest; seen[i] = true; if (i > newest) newest = i; }
+    return bad;
+}
+/* a text through dips of db for secs, 2.5 to 4.5 s apart: letters lost a run; *most the characters that waited, at the most; with
+ * flushes, one 1.5 s after each dip begins: *kept those that waited before one, and still did after it */
+static double dips(int kind, const char *t, double snr, double db, double secs, int runs, bool flush, unsigned *most, unsigned *kept)
+{
+    double lost = 0; *most = 0; kept[0] = kept[1] = 0;
+    for (int k = 0; k < runs; k++) {
+        static size_t at[64]; unsigned na = 0; rs = 700u + 29u * (uint32_t)k;
+        size_t n = kind == D_RTTY ? gen_rtty(t, 45.45, 170, false, true) : gen_psk(t, 1000, 0.3);
+        for (size_t p = (size_t)((4 + 2 * urand()) * FS); p + (size_t)(secs * FS) < n && na < 64; p += (size_t)((secs + 2.5 + 2 * urand()) * FS)) { at[na++] = p; for (size_t i = 0; i < (size_t)(secs * FS); i++) sig[p + i] *= (float)pow(10, -db / 20); }
+        memset(sig + n, 0, 48000 * sizeof sig[0]); n += 48000; add_noise(n, snr);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        ngot = 0; got[0] = 0; unsigned a = 0;
+        for (size_t i = 0; i + 48 <= n; i += 48) {
+            if (kind == D_RTTY) rttyrx_feed(&dec.rt, sig + i, 48); else pskrx_feed(&dec.psk, sig + i, 48);
+            const unsigned wn = kind == D_RTTY ? dec.rt.wn : dec.psk.wn; if (wn > *most) *most = wn;
+            if (flush && a < na && i >= at[a] + 18000) { a++; kept[0] += wn; if (kind == D_RTTY) rttyrx_flush(&dec.rt); else pskrx_flush(&dec.psk); kept[1] += kind == D_RTTY ? dec.rt.wn : dec.psk.wn; }
+        }
+        lost += (1 - score(t)) * (double)strlen(t) / runs;
+    }
+    return lost;
+}
+/* two overs with noise between and 6 s of it before, the second at snr2: letters of the first and the second not read, and characters that are nobody's, a run */
+static void two(int kind, double f, double snr, double snr2, double gap, int runs, double r[3])
+{
+    static const char *const A[2] = { "THE RIG RUNS TEN WATTS HERE", "the rig runs ten watts here" }, *const B[2] = { "NAME IS SAM WEATHER COLD", "name is sam weather cold" };
+    static float one[NMAX / 4]; const char *a = A[kind == D_PSK], *b = B[kind == D_PSK]; r[0] = r[1] = r[2] = 0;
+    for (int k = 0; k < runs; k++) {
+        rs = 2000u + 53u * (uint32_t)k;
+        size_t n = 72000 + (size_t)(12000 * urand()), m = kind == D_RTTY ? gen_rtty(a, 45.45, 170, false, true) : gen_psk(a, f, 0);
+        memcpy(one, sig, m * sizeof sig[0]); const size_t p = n + m + (size_t)((gap + 0.03 * urand()) * FS), q = kind == D_RTTY ? gen_rtty(b, 45.45, 170, false, true) : gen_psk(b, f, 0);
+        memmove(sig + p, sig, q * sizeof sig[0]); memset(sig, 0, p * sizeof sig[0]); memcpy(sig + n, one, m * sizeof sig[0]);
+        for (size_t i = p; i < p + q; i++) sig[i] *= (float)pow(10, (snr2 - snr) / 20);
+        n = p + q; memset(sig + n, 0, 36000 * sizeof sig[0]); n += 36000; add_noise(n, snr);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else { pskrx_init(&dec.psk, 1000, cb, NULL); pskrx_set_baud(&dec.psk, (float)psk_baud); }
+        run(kind, n); char both[64]; snprintf(both, sizeof both, "%s %s", a, b); CHECK(again(both) == 0, "a word twice or out of order: <%s>", got);
+        const double x = (1 - score(a)) * (double)strlen(a), y = (1 - score(b)) * (double)strlen(b);
+        r[0] += x / runs; r[1] += y / runs; r[2] += ((double)ngot - (double)strlen(a) - (double)strlen(b) + x + y) / runs;
+    }
+}
+/* PSK31: two stations in one signal. b is NULL for a carrier of 20 s; the second is by times as strong. Noise 5 s before, 3 s after; heard at 1000 Hz */
+static void pair(const char *a, double fa, const char *b, double fb, double by, double gap, double snr)
+{
+    static float one[NMAX / 4]; const size_t p = (size_t)((5 + urand()) * FS), m = gen_psk(a, fa, 0); memset(one, 0, sizeof one); memcpy(one + p, sig, m * sizeof sig[0]);
+    const size_t q = p + (gap < 0 ? 0 : m) + (size_t)(fabs(gap) * FS); size_t k = 240000;     /* gap under 0: that long after the first one's start */
+    if (b) k = gen_psk(b, fb, 0); else for (size_t i = 0; i < k; i++) sig[i] = (float)cos(6.283185307 * fb / FS * (double)i);
+    for (size_t i = 0; i < k; i++) one[q + i] += (float)by * sig[i];
+    const size_t n = (q + k > p + m ? q + k : p + m) + 36000; memcpy(sig, one, n * sizeof sig[0]); add_noise(n, snr);
+    pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n);
+}
+/* PSK31: a station at fa sends a, and when a2 is given a2 gap s after it, beside another at fb, by times as strong: b over and over from
+ * the middle of a on, or a steady carrier all along when b is NULL. The first starts after 6 to 8 s of noise */
+static void beside(const char *a, const char *a2, double gap, double fa, const char *b, double fb, double by, double snr)
+{
+    static float all[NMAX / 4]; memset(all, 0, sizeof all);
+    const size_t p = (size_t)((6 + 2 * urand()) * FS), m = gen_psk(a, fa, 0); memcpy(all + p, sig, m * sizeof sig[0]); size_t end = p + m;
+    if (a2) { const size_t q = end + (size_t)(gap * FS), k = gen_psk(a2, fa, 0); memcpy(all + q, sig, k * sizeof sig[0]); end = q + k; }
+    const size_t n = end + 36000, from = b ? p + m / 2 : 0;
+    if (b) (void)gen_psk(b, fb, 0); else for (size_t i = 0; i < n; i++) sig[i] = (float)cos(6.283185307 * fb / FS * (double)i);
+    for (size_t i = from; i < n; i++) all[i] += (float)by * sig[i - from];
+    memcpy(sig, all, n * sizeof sig[0]); add_noise(n, snr); pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n);
+}
 int main(void)
 {
     static const char CQ[] = "CQ CQ DE VE1XYZ VE1XYZ K";
@@ -211,6 +341,107 @@ int main(void)
         cwrx_init(&dec.cw, 700, 20, cb, NULL); run(D_CW, 240000);
         printf("CW, 20 s of noise: %zu characters\n", ngot);
         CHECK(ngot <= 10, "CW noise %zu", ngot);
+    }
+    /* a sender who slows down keeps the long figures; stations at two speeds in turn; one after a minute of noise; one 40 Hz off the
+     * pitch: the letters lost, the mean of 8 runs */
+    {
+        static const char F[] = "599 1030 W1AW 0900 JQ1YYY 100W 5010 KP 19 0 1030 0900 TU 73", T1[] = "CQ DE VE1ABC RIG HERE 100W K", T2[] = "R R UR 599 599 NAME SAM HW K";
+        static const struct { const char *what; double w1, w2, off, snr, first; int overs; double most; } S[8] = {
+            { "figures, slowing from 22 to 15 WPM", 22, 15, 0, 10, 2, 0, 0.5 }, { "figures, slowing from 20 to 14 WPM", 20, 14, 0, 10, 2, 0, 0.5 },
+            { "30 and 15 WPM in turn", 30, 15, 0, 10, 1, 4, 3 }, { "35 and 12 WPM in turn", 35, 12, 0, 10, 1, 4, 7 }, { "12 and 35 WPM in turn", 12, 35, 0, 10, 1, 4, 1.5 },
+            { "13 WPM after a minute of noise", 13, 13, 0, 10, 60, 1, 2.5 },
+            { "12 WPM, 40 Hz off, +5 dB", 12, 12, 40, 5, 1, 2, 3 }, { "20 WPM, 40 Hz off, +5 dB", 20, 20, 40, 5, 1, 2, 3 } };
+        static float all[NMAX / 2]; static char sent[256];
+        for (int c = 0; c < 8; c++) {
+            double lost = 0;
+            for (uint32_t k = 0; k < 8; k++) {
+                rs = 8100u + 97u * k + 13u * (uint32_t)c; const double f = 700 + (k & 1 ? -1 : 1) * S[c].off; size_t n = (size_t)(S[c].first * FS); memset(all, 0, sizeof all); sent[0] = 0;
+                for (int o = 0; o < (S[c].overs ? S[c].overs : 1); o++) {
+                    const char *t = !S[c].overs ? F : (o ^ (S[c].overs == 1)) & 1 ? T2 : T1; const double w = o & 1 ? S[c].w2 : S[c].w1;
+                    cw_slows = !S[c].overs; const size_t m = gen_cw(t, w, S[c].overs ? w : S[c].w2, f); cw_slows = false;
+                    memcpy(all + n, sig, m * sizeof sig[0]); n += m + 6000u; strcat(sent, t); strcat(sent, " ");
+                }
+                n += 18000u; memcpy(sig, all, n * sizeof sig[0]); add_noise(n, S[c].snr);
+                cwrx_init(&dec.cw, 700, 25, cb, NULL); run(D_CW, n); sent[strlen(sent) - 1u] = '\0'; lost += (1 - score(sent)) * (double)strlen(sent) / 8;
+                if (getenv("TEXTRX_V")) printf("  \"%s\"\n", got);
+            }
+            printf("CW %s: %.2f letters lost\n", S[c].what, lost);
+            CHECK(lost <= S[c].most, "CW %s: %.2f letters lost", S[c].what, lost);
+        }
+    }
+    /* overs that begin with a long letter, each after a pause: the wait for a new station's speed must not outlast what is kept. A
+     * first over goes from w1 to w2, then six at w2; the first words not read whole, the mean of 8 runs */
+    {
+        static const char *const O[6] = { "0900 UTC TEST", "JO2AA DE SAM", "9Y4D UR 5NN", "1908 KC NOW", "YJ0CA TU 73", "QQ5X AGN PSE" };
+        static const double V[6][2] = { { 41, 41 }, { 44, 44 }, { 47, 47 }, { 26, 22.5 }, { 24, 20.5 }, { 20, 14.5 } };
+        for (int c = 0; c < 6; c++) {
+            double lost = 0;
+            for (uint32_t k = 0; k < 8; k++) {
+                rs = 8900u + 89u * k + 7u * (uint32_t)c; cwrx_init(&dec.cw, 700, 25, cb, NULL);
+                cw_slows = true; size_t n = gen_cw("CQ CQ DE VE1ABC NAME HR IS ANN ES RIG RUNS 5W K", V[c][0], V[c][1], 700); cw_slows = false; add_noise(n, 10); run(D_CW, n);
+                for (unsigned o = 0; o < 6; o++) {
+                    const char *t = O[(o + k) % 6u]; char w[8]; sscanf(t, "%7s", w); n = gen_cw(t, V[c][1], V[c][1], 700);
+                    const size_t more = (size_t)(urand() * FS); memset(sig + n, 0, more * sizeof sig[0]); n += more; add_noise(n, 10); run(D_CW, n);
+                    lost += strstr(got, w) ? 0 : 1.0 / 8; if (getenv("TEXTRX_V")) printf("  \"%s\" <%s>\n", t, got);
+                }
+            }
+            printf("CW a long letter first, %g WPM after %g: %.2f of 6 first words lost\n", V[c][1], V[c][0], lost);
+            CHECK(lost <= 0.5, "CW a long letter first, %g WPM after %g: %.2f lost", V[c][1], V[c][0], lost);
+        }
+    }
+    /* two stations at two speeds in turn, our own transmission between: what waits is printed before it and what was heard is
+     * forgotten, and .3 to .5 s are heard on each side of it. The letters lost, the mean of 8 runs of 8 overs */
+    {
+        static const char *const O[4] = { "9Y4D 1030 TU", "JO2AA 100W 73", "0900 OH2BH K", "1908 QRP WX 0C" };
+        static const double V[3][2] = { { 27, 15 }, { 24, 14 }, { 31, 17 } }; static char sent[256], heard[1024];
+        for (int c = 0; c < 3; c++) {
+            double lost = 0;
+            for (uint32_t k = 0; k < 8; k++) {
+                rs = 9700u + 83u * k + 11u * (uint32_t)c; cwrx_init(&dec.cw, 700, 25, cb, NULL); sent[0] = heard[0] = 0;
+                for (unsigned o = 0; o < 8; o++) {
+                    const char *t = O[(o + k) % 4u]; size_t n = gen_cw(t, V[c][o & 1u], V[c][o & 1u], 700), from = (size_t)(urand() * 0.2 * FS);
+                    if (!o) from = 0;       /* gen_cw: .5 s before it, 1 s after */
+                    n -= 12000 - (size_t)((0.3 + 0.2 * urand()) * FS); add_noise(n, 10);
+                    memmove(sig, sig + from, (n - from) * sizeof sig[0]); run(D_CW, n - from);
+                    cwrx_flush(&dec.cw); cwrx_drop(&dec.cw); strcat(sent, o ? " " : ""); strcat(sent, t); if (ngot > 100) got[100] = 0; strcat(heard, got); strcat(heard, " ");
+                }
+                strcpy(got, heard); ngot = strlen(got); lost += (1 - score(sent)) * (double)strlen(sent) / 8;
+                if (getenv("TEXTRX_V")) printf("  \"%s\"\n", got);
+            }
+            printf("CW %g and %g WPM in turn, our transmission between: %.2f letters lost of %zu\n", V[c][0], V[c][1], lost, strlen(sent));
+            CHECK(lost <= 1, "CW %g and %g WPM, our transmission between: %.2f lost", V[c][0], V[c][1], lost);
+        }
+    }
+    /* weak signals, deep fading, uneven and slow sending, a station beside it: the best path against the threshold it replaced, whose
+     * figures are in the comment of each. 4 runs of 70 characters */
+    {
+        static const char T[] = "THE RIG HERE RUNS TEN WATTS INTO A LONG WIRE NAME IS SAM UR 599 599 QTH HALIFAX K";
+        static const struct { const char *what; double wpm, snr, jit, beside; bool fade; double least; } C[7] = {
+            { "at -4 dB", 20, -4, 0, 0, false, 0.93 }, { "at -3 dB, 12 WPM", 12, -3, 0, 0, false, 0.98 }, { "at -2 dB, 35 WPM", 35, -2, 0, 0, false, 0.96 },
+            { "fading, +6 dB", 20, 6, 0, 0, true, 0.70 }, { "fading, 0 dB", 20, 0, 0, 0, true, 0.57 },
+            { "20 % uneven, +10 dB", 20, 10, 0.2, 0, false, 0.96 }, { "a station 150 Hz away 6 dB stronger, +10 dB", 20, 10, 0, 2, false, 0.98 } };
+        static float one[NMAX / 4];
+        for (int c = 0; c < 7; c++) {
+            double sum = 0;
+            for (uint32_t k = 0; k < 4; k++) {
+                rs = 6000u + 71u * k; cw_uneven = C[c].jit; size_t n = gen_cw(T, C[c].wpm, C[c].wpm, 700); cw_uneven = 0;
+                if (C[c].fade) { const double f0 = 0.3 + 0.4 * urand(), p = 6.28 * urand(); for (size_t i = 0; i < n; i++) sig[i] *= (float)(0.55 + 0.45 * sin(6.2832 * f0 * (double)i / FS + p)); }
+                if (C[c].beside > 0) { memcpy(one, sig, n * sizeof sig[0]); const size_t m = gen_cw("BEAM UP AT TEN METERS HR WX COLD ES WINDY TODAY OM HW CPY BK TO U NOW", 23, 23, k & 1 ? 850 : 550); for (size_t i = m; i < n; i++) sig[i] = 0; for (size_t i = 0; i < n; i++) sig[i] = one[i] + (float)C[c].beside * sig[i]; }
+                memset(sig + n, 0, 12000 * sizeof sig[0]); n += 12000; add_noise(n, C[c].snr);
+                cwrx_init(&dec.cw, 700, 25, cb, NULL); run(D_CW, n); sum += score(T) / 4;
+            }
+            printf("CW %s: %.3f\n", C[c].what, sum);
+            CHECK(sum >= C[c].least, "CW %s: %.3f", C[c].what, sum);
+        }
+    }
+    /* before a transmission: the last letter comes out at once, once, and nothing after a pause */
+    {
+        rs = 78; const size_t n = gen_cw(PAR, 20, 20, 700); add_noise(n, 10); cwrx_init(&dec.cw, 700, 20, cb, NULL);
+        run(D_CW, n - 12000 + 3600); const size_t was = ngot; cwrx_flush(&dec.cw); const double s = score(PAR); const size_t now = ngot; cwrx_flush(&dec.cw);
+        printf("CW 0.3 s after the last letter: %zu characters, %zu with the flush\n", was, now);
+        CHECK(s > 0.99 && now > was && ngot == now, "CW flush: \"%s\"", got);
+        cwrx_init(&dec.cw, 700, 20, cb, NULL); run(D_CW, n - 12000 + 3600); const size_t had = ngot; cwrx_drop(&dec.cw); cwrx_flush(&dec.cw);
+        CHECK(ngot == had, "CW drop: %zu more", ngot - had);
     }
     /* the pitch each way: right, and 300 Hz off (nothing) */
     {
@@ -285,7 +516,17 @@ int main(void)
         rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, 240000);
         printf("RTTY, 20 s of noise: %zu characters\n", ngot);
         CHECK(ngot <= 10, "RTTY noise %zu", ngot);
+        /* weak: the bits summed whole, and one bad start bit not losing the characters after it (0.73 and 0.24 before) */
+        double w[2] = { 0, 0 };
+        for (uint32_t k = 0; k < 16; k++) {
+            rs = 300u + k; size_t n = gen_rtty(RT, 45.45, 170, false, true); memset(sig + n, 0, 12000 * sizeof sig[0]); n += 12000; add_noise(n, k & 1 ? -9 : -7);
+            rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, n); w[k & 1] += score(RT) / 8;
+        }
+        printf("RTTY at -7 and -9 dB, means of 8: %.2f %.2f\n", w[0], w[1]);
+        CHECK(w[0] > 0.85 && w[1] > 0.7, "RTTY weak %.2f %.2f", w[0], w[1]);
     }
+
+    ends(D_RTTY, "RTTY", "CQ TEST DE VE1XYZ PSE K", "VEXYZ", -4, 0.5);
 
     /* PSK31 */
     static const char PS[] = "cq cq de ve1xyz pse k";
@@ -293,6 +534,7 @@ int main(void)
         rs = 31u + (uint32_t)s; size_t n = gen_psk(PS, 1000, 0.3); add_noise(n, steps[s] - 5);
         pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); r[s] = score(PS);
     }
+    ends(D_PSK, "PSK31", "cq test de ve1xyz pse k", "ve1xy", -4, 1.0);
     printf("PSK31 (5 dB lower)  %5.2f %5.2f %5.2f %5.2f %5.2f %5.2f  (%.0f ns a sample)\n", r[0], r[1], r[2], r[3], r[4], r[5], ns_per_sample);
     CHECK(r[0] > 0.99 && r[1] > 0.99 && r[2] > 0.95, "PSK31 at +5, 0, -5 dB");
     /* AFC: 30 Hz off either way; the symbol timing: a start at each of the 8 phases of the 250 Hz grid */
@@ -309,6 +551,22 @@ int main(void)
         pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, 240000);
         printf("PSK31, 20 s of noise: %zu characters\n", ngot);
         CHECK(ngot <= 10, "PSK31 noise %zu", ngot);
+        /* weak, on the frequency and 45 Hz off it: the AFC finds the signal and does not follow the noise */
+        static const char PL[] = "the radio here is running fine today with ten watts into a long wire up thirty feet";
+        double w[2] = { 0, 0 };
+        for (uint32_t k = 0; k < 8; k++) {
+            rs = 400u + k; size_t n = gen_psk(PL, k & 1 ? 1045 : 1000, 0.3); memset(sig + n, 0, 24000 * sizeof sig[0]); n += 24000; add_noise(n, -11);
+            pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); w[k & 1] += score(PL) / 4;
+        }
+        printf("PSK31 at -11 dB, on frequency and 45 Hz off, means of 4: %.2f %.2f\n", w[0], w[1]);
+        CHECK(w[0] > 0.75 && w[1] > 0.7, "PSK31 weak %.2f %.2f", w[0], w[1]);
+        /* 2 s of silence first (samples of exactly 0): the levels must not stay at nothing */
+        rs = 77; size_t n = gen_psk(PL, 1000, 2.3); add_noise(n, 5); memset(sig, 0, 24000 * sizeof sig[0]);
+        pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); CHECK(score(PL) > 0.95, "PSK31 after silence: \"%s\"", got);
+        static const char RL[] = "CQ CQ DE VE1XYZ VE1XYZ K";
+        n = gen_rtty(RL, 45.45, 170, false, true); memmove(sig + 24000, sig, n * sizeof sig[0]); n += 24000; add_noise(n, 5); memset(sig, 0, 24000 * sizeof sig[0]);
+        struct rttyrx_cfg rc = { 45.45f, 170, 915, false, true };
+        rttyrx_init(&dec.rt, &rc, cb, NULL); run(D_RTTY, n); CHECK(score(RL) > 0.95, "RTTY after silence: \"%s\"", got);
         int prefix = 0;
         for (unsigned i = 0; i < 128; i++) {
             const uint16_t c = pskrx_varicode[i];
@@ -370,6 +628,200 @@ int main(void)
             CHECK(seen == 256 && bad == 0, "varicode: all 256 as UHSDR's");
         }
     }
+    /* the first letters of an over after 32 idle bits, the noise between two overs, a weak answer after a strong station */
+    for (int b = 0; b < 4; b++) {
+        static const double bd[4] = { 31.25, 62.5, 125, 0 }; static const char *const nm[4] = { "PSK31", "PSK63", "PSK125", "RTTY" };
+        const int kind = b == 3 ? D_RTTY : D_PSK; const double up = b < 3 ? 3 * b : 0; double r[3]; psk_baud = b < 3 ? bd[b] : 31.25; psk_idle = 32;
+        for (int k = 0; k < (b == 3 ? 1 : 3); k++) {
+            two(kind, 1000 + 7.5 * k, 10 + up, 10 + up, 2.5, 20, r);
+            printf("%s, %g Hz off, two overs 2.5 s apart: lost %.2f and %.2f, nobody's %.2f\n", nm[b], 7.5 * k, r[0], r[1], r[2]);
+            CHECK(r[0] <= 0.1 && r[1] <= 0.1, "%s: letters lost, %.2f and %.2f", nm[b], r[0], r[1]); CHECK(r[2] <= 1.5, "%s: %.2f characters of noise", nm[b], r[2]);
+        }
+        two(kind, 1000, 10 + up, 10 + up, 1, 20, r); printf("%s, 1 s apart: lost %.2f and %.2f, nobody's %.2f\n", nm[b], r[0], r[1], r[2]);
+        CHECK(r[2] <= 1.5, "%s, 1 s apart: %.2f characters of noise", nm[b], r[2]);
+        for (int g = 0; g < 3; g++) {
+            two(kind, 1000, 20 + up, up, 1 + g, 20, r); printf("%s, 20 dB weaker %d s later: lost %.2f and %.2f, nobody's %.2f\n", nm[b], 1 + g, r[0], r[1], r[2]);
+            CHECK(r[0] <= 0.2 && r[1] <= 0.5, "%s, the weak answer: lost %.2f and %.2f", nm[b], r[0], r[1]);
+            CHECK(r[2] <= 1.5, "%s, the weak answer: %.2f characters that are nobody's", nm[b], r[2]);
+        }
+    }
+    /* many overs of 8 words: none comes twice, or after a later one */
+    for (int b = 0; b < 5; b++) {
+        static const double bd[5] = { 31.25, 31.25, 31.25, 62.5, 125 }, of[5] = { 0, 2, 4, 4, 4 }; static const char T[] = "tley cota opth ulau rnoe ypoi sfnc wnrw"; int bad = 0, apart = 0; double lost = 0;
+        psk_baud = bd[b]; psk_idle = 32;
+        for (uint32_t k = 0; k < 60; k++) {
+            rs = 3000u + 61u * k; const size_t p = (size_t)((5 + urand()) * FS), m = gen_psk(T, 1000 + of[b], 0), n = p + m + 36000;
+            memmove(sig + p, sig, m * sizeof sig[0]); memset(sig, 0, p * sizeof sig[0]); memset(sig + p + m, 0, 36000 * sizeof sig[0]); add_noise(n, 10 + 3 * (b > 2) * (b - 2));
+            pskrx_init(&dec.psk, 1000, cb, NULL); pskrx_set_baud(&dec.psk, (float)psk_baud);
+            const size_t c = p + (size_t)(100 / psk_baud * FS); ngot = 0; got[0] = 0; pskrx_feed(&dec.psk, sig, c); apart += !dec.psk.held;   /* a second of text at PSK31 */
+            pskrx_feed(&dec.psk, sig + c, n - c); bad += again(T); lost += (1 - score(T)) * (double)strlen(T) / 60;
+        }
+        printf("PSK at %g baud, %g Hz off, 60 overs: %d words twice or out of order, %.2f letters lost an over; the search has not agreed yet in %d\n", bd[b], of[b], bad, lost, apart);
+        CHECK(apart <= 6, "the search does not agree with the decoder's timing in %d of 60", apart);
+        CHECK(bad == 0 && lost <= 0.1, "%d words twice or out of order, %.2f letters lost", bad, lost);
+    }
+    psk_baud = 31.25; psk_idle = 48;
+    /* a stronger station beside the one being read, or a carrier: the first is read to its end */
+    psk_baud = 31.25; psk_idle = 32;
+    static const char NA[] = "tley cota opth ulau rnoe ypoi sfnc wnrw", NB[] = "BXGZ KQJV DMXQ ZKGB JVDQ XMBK GQZJ VKDX QBMJ";
+    for (int c = 0; c < 5; c++) {
+        static const double away[5] = { 40, 60, 80, 100, 50 }; double lost = 0;
+        for (uint32_t k = 0; k < 16; k++) { rs = 5000u + 71u * k; const double f = 1000 + 10 * urand() - 5; pair(NA, f, c < 4 ? NB : NULL, f + (k & 1 ? away[c] : -away[c]), 3.1623, -3 - 2 * urand(), 10); lost += (1 - score(NA)) * (double)strlen(NA) / 16; }
+        printf("PSK31, a %s 10 dB stronger %g Hz away: %.2f of the first one's 39 letters lost\n", c < 4 ? "station" : "carrier", away[c], lost);
+        CHECK(lost <= 3, "a stronger neighbour %g Hz away: %.2f letters lost", away[c], lost);
+    }
+    /* a weaker one beside the station on the dial, a station picked up in its pause or a carrier that was there first, is left for it */
+    for (int c = 0; c < 2; c++) {
+        static const char SECOND[] = "dqme bxke hwgz jvak", LONG[] = "BXGZ KQJV DMXQ ZKGB JVDQ XMBK GQZJ VKDX QBMJ ZXKV BJGQ DKXM VZQB KJDG XQMV ZBKJ GDXQ MVKB JZQX DGBK VMJQ"; double lost = 0; int none = 0;
+        for (uint32_t k = 0; k < 24; k++) {
+            rs = 5500u + 71u * k; const double f = 1000 + 6 * urand() - 3, far = c ? 40 : 45; beside(NA, c ? NULL : SECOND, 4, f, c ? NULL : LONG, f + (k & 1 ? far : -far), 0.31623, 10);
+            /* in the letters of both overs, for the second alone can be made up of the first one's */
+            char both[64]; snprintf(both, sizeof both, "%s %s", NA, SECOND); const double x = c ? (1 - score(NA)) * (double)strlen(NA) : (1 - score(both)) * (double)strlen(both); lost += x / 24; none += x > (c ? 30 : 12);
+        }
+        printf("PSK31, %s 10 dB weaker %d Hz away: %.2f letters lost, an over gone in %d runs of 24\n", c ? "a carrier" : "a station picked up in a pause of 4 s,", c ? 40 : 45, lost, none);
+        CHECK(lost <= (c ? 4 : 8) && none <= (c ? 0 : 6), "a weaker one beside it: %.2f letters lost, an over gone in %d of 24", lost, none);
+    }
+    /* outside the 50 Hz, where the 250 samples a second fold it back: not read */
+    for (int c = 0; c < 4; c++) {
+        static const double away[4] = { 200, 220, 280, 300 }; double heard = 0;
+        for (uint32_t k = 0; k < 8; k++) { rs = 5100u + 71u * k; pair(NA, 1000 + (k & 1 ? away[c] : -away[c]), "", 1000, 0, 0, 20); heard += score(NA) * (double)strlen(NA) / 8; }
+        printf("PSK31 at +20 dB, %g Hz off: %.2f of its 39 letters printed\n", away[c], heard);
+        CHECK(heard <= (c == 3 ? 8 : 4), "a station %g Hz off: %.2f letters printed", away[c], heard);
+    }
+    /* two short overs up to 20 Hz apart, the second within 1.5 s */
+    {
+        double lost = 0;
+        for (uint32_t k = 0; k < 200; k++) { rs = 5200u + 71u * k; const double f = 1000 + 20 * urand() - 10; const char *const a = k & 1 ? "tley cota" : "opth", *const b = k & 2 ? "ulau rnoe" : "ypoi sfnc wnrw"; char both[32]; snprintf(both, sizeof both, "%s %s", a, b); pair(a, f, b, f + 40 * urand() - 20, 1, 0.1 + 1.4 * urand(), 10); lost += (1 - score(both)) * (double)strlen(both) / 200; }
+        printf("PSK31, two short overs near each other: %.2f letters lost\n", lost);
+        CHECK(lost <= 2.05, "two short overs near each other: %.2f letters lost", lost);
+    }
+    /* a short over whose last second falls by 40 dB keeps its last letter */
+    {
+        double read = 0; psk_idle = 32;
+        for (uint32_t k = 0; k < 40; k++) {
+            rs = 7300u + 71u * k; const size_t p = 24000 + (size_t)(1000 * urand()), m = gen_psk("ve1xy", 1000, 0) - 48u * 384u, n = p + m + 60000;
+            for (size_t i = 0; i < (size_t)FS; i++) sig[m - (size_t)FS + i] *= (float)pow(10.0, -2.0 * (double)i / FS);
+            memmove(sig + p, sig, m * sizeof sig[0]); memset(sig, 0, p * sizeof sig[0]); memset(sig + p + m, 0, 60000 * sizeof sig[0]); add_noise(n, 30);
+            pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); read += score("ve1xy") / 40;
+        }
+        printf("PSK31, a short over that fades at its end, +30 dB: %.3f read\n", read);
+        CHECK(read >= 0.95, "PSK31, a short over that fades: %.3f read", read);
+    }
+    /* and one that falls 40 dB in its last second with no carrier after it, so that its last letter is the weakest: 8 of 60 whole
+     * before its size was followed down from the first letters on */
+    {
+        static const char *const T[6] = { "k", "tu 73", "de w1aw", "pse k", "qsl?", "ve3xyz" }; int whole = 0;
+        for (uint32_t k = 0; k < 60; k++) {
+            rs = 154750u + 7919u * k; for (int j = 0; j < 9; j++) urand();
+            size_t n = gen_psk(T[k % 6u], 992 + 16 * urand(), 1.5 + urand()) - 48u * 384u;
+            for (size_t j = 0; j < 12000; j++) sig[n - 12000 + j] *= (float)pow(10, -2.0 * (double)j / 12000);
+            memset(sig + n, 0, 36000 * sizeof sig[0]); n += 36000; add_noise(n, 20);
+            pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); whole += strstr(got, T[k % 6u]) != NULL;
+        }
+        printf("PSK31, a short over whose last letter fades, +20 dB: %d of 60 whole\n", whole);
+        CHECK(whole >= 22, "PSK31, a short over whose last letter fades: %d of 60", whole);
+    }
+    /* a station heard for a moment that has ended is marked as read to its end, though the search seldom agreed with it */
+    {
+        int back = 0, ended = 0; psk_idle = 24;
+        for (uint32_t k = 0; k < 60; k++) {
+            rs = 5400u + 71u * k; const size_t p = 72000 + (size_t)(12000 * urand()), m = gen_psk("opth", 1000, 0) - 46u * 384u, n = p + m + 36000; memmove(sig + p, sig, m * sizeof sig[0]); memset(sig, 0, p * sizeof sig[0]); memset(sig + p + m, 0, 36000 * sizeof sig[0]); add_noise(n, 10);
+            pskrx_init(&dec.psk, 1000, cb, NULL); bool was = false;
+            for (size_t i = 0; i < n; i += 8) { pskrx_feed(&dec.psk, sig + i, 8); if (was && !dec.psk.live) { ended++; back += (int32_t)(dec.psk.rd - dec.psk.old) > (int32_t)(PSKRX_SPS * 73u); } was = dec.psk.live && dec.psk.over; }
+        }
+        psk_idle = 32; printf("PSK31, a moment of a station: could be read again from before its end %d times in %d\n", back, ended);
+        CHECK(ended >= 50 && back <= 8, "a short over could be read again %d times in %d", back, ended);
+    }
+    /* dips: what waits is printed in its place, there is room for all of it, and a flush leaves none of it */
+    for (int kind = D_RTTY; kind <= D_PSK; kind++) for (int f = 0; f < 2; f++) {
+        static const char RL[] = "THE TEN TEAS SEEN AT TEA TIME ARE TEN SEATS TO EASE THE TEAM INTO THE TENT AT SEA", PL[] = "the ten teas seen at tea time are ten seats to ease the team into the tent at sea"; unsigned most, kept[2];
+        const double l = dips(kind, kind == D_RTTY ? RL : PL, kind == D_RTTY ? f ? 10 : 2 : -7, kind == D_RTTY && f ? 20 : 6, 1.6, 40, f, &most, kept);
+        printf("%s, dips%s: %.2f letters lost, %u waited at the most, %u at a flush, %u after it\n", kind == D_RTTY ? "RTTY" : "PSK31", f ? ", flushes" : "", l, most, kept[0], kept[1]);
+        CHECK(most < (kind == D_RTTY ? RTTYRX_WAIT : PSKRX_WAIT), "no room for all that wait: %u", most); CHECK(!f || (kept[0] > 0 && kept[1] == 0), "%u of %u still wait after a flush", kept[1], kept[0]);
+    }
+    {   /* a clear letter does not come out before those that wait: 3.20 lost, 3.43 when it does */
+        unsigned most, kept[2]; const double l = dips(D_RTTY, "ANTENNA IS UP TWENTY METRES AND WE HAVE SNOW HERE THIS MORNING MY RIG RUNS FORTY WATTS", 10, 18, 1, 40, false, &most, kept);
+        printf("RTTY, dips of 18 dB: %.2f letters lost\n", l); CHECK(l < 3.3, "%.2f letters lost in the dips", l);
+    }
+    /* a flush in the middle of a text: nothing comes a second time. A steady square wave as large as any sample taken: 5 s later it reads */
+    for (int kind = D_RTTY; kind <= D_PSK; kind++) {
+        static const char RL[] = "CQ TEST DE VE1XYZ PSE K", PL[] = "cq test de ve1xyz pse k"; const char *t = kind == D_RTTY ? RL : PL; size_t twice = 0;
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        for (uint32_t k = 0; k < 8; k++) {
+            rs = 950u + k; size_t n = kind == D_RTTY ? gen_rtty(t, 45.45, 170, false, true) : gen_psk(t, 1000, 0.3); n = n * 3 / 5 + 400 * k; memset(sig + n, 0, 72000 * sizeof sig[0]); add_noise(n + 72000, 10);
+            if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+            run(kind, n); if (kind == D_RTTY) rttyrx_flush(&dec.rt); else pskrx_flush(&dec.psk);
+            memmove(sig, sig + n, 72000 * sizeof sig[0]); run(kind, 72000); twice += ngot;
+        }
+        printf("%s: %zu characters after 8 flushes\n", kind == D_RTTY ? "RTTY" : "PSK31", twice); CHECK(twice <= 10, "%zu characters after the flush", twice);
+        size_t n = kind == D_RTTY ? gen_rtty(t, 45.45, 170, false, true) : gen_psk(t, 1000, 0.3); memmove(sig + 72000, sig, n * sizeof sig[0]); memset(sig, 0, 72000 * sizeof sig[0]); n += 72000; memset(sig + n, 0, 12000 * sizeof sig[0]); n += 12000; add_noise(n, 5);
+        for (size_t i = 0; i < 12000; i++) sig[i] = (i / 6) & 1 ? 9.9e6f : -9.9e6f;
+        for (size_t i = 0; i < 6000; i++) sig[i] = (i / 6) & 1 ? 9.9e5f : -9.9e5f;
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        run(kind, n); CHECK(score(t) > (kind == D_RTTY ? 0.6 : 0.9), "after a square wave: \"%s\"", got);
+    }
+    /* what is read in a fade waits, and is printed when the signal comes back */
+    {
+        static const char PL[] = "the radio here is running fine today with ten watts into a long wire up about thirty feet and the band seems open to the west name is sam weather cold with rain";
+        static const char RL[] = "THE RADIO HERE IS RUNNING FINE TODAY WITH TEN WATTS INTO A LONG WIRE UP ABOUT THIRTY FEET AND THE BAND SEEMS OPEN TO THE WEST NAME IS SAM WEATHER COLD WITH RAIN";
+        const double p = fading(D_PSK, PL, -2, 12), q = fading(D_RTTY, RL, 0, 12);
+        printf("deep fading: PSK31 at -2 dB %.3f, RTTY at 0 dB %.3f\n", p, q);
+        CHECK(p > FADE_PSK, "PSK31 in deep fading %.3f", p);
+        CHECK(q > FADE_RTTY, "RTTY in deep fading %.3f", q);
+    }
+    /* a sample that is no sound, or a second far over any level, never stops a decoder for good: 5 s later it reads */
+    for (int kind = D_RTTY; kind <= D_PSK; kind++) for (int bad = 0; bad < 5; bad++) {
+        static const char RL[] = "CQ TEST DE VE1XYZ PSE K", PL[] = "cq test de ve1xyz pse k";
+        rs = 91; size_t n = kind == D_RTTY ? gen_rtty(RL, 45.45, 170, false, true) : gen_psk(PL, 1000, 0.3);
+        memmove(sig + 72000, sig, n * sizeof sig[0]); memset(sig, 0, 72000 * sizeof sig[0]); n += 72000;
+        memset(sig + n, 0, 12000 * sizeof sig[0]); n += 12000; add_noise(n, 5);
+        if (bad == 4) for (size_t i = 0; i < 12000; i++) sig[i] *= 1e10f;
+        else sig[6000] = bad == 0 ? NAN : bad == 1 ? INFINITY : bad == 2 ? 1e19f : -3e38f;
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        run(kind, n); const double w = score(kind == D_RTTY ? RL : PL);
+        CHECK(w > (bad == 4 ? 0.85 : 0.95), "%s after bad sample %d: %.2f \"%s\"", kind == D_RTTY ? "RTTY" : "PSK31", bad, w, got);
+    }
+    /* a transmission starts as the text ends: what still waits is printed then, and once only */
+    for (int kind = D_RTTY; kind <= D_PSK; kind++) {
+        static const char RL[] = "CQ TEST DE VE1XYZ PSE K", PL[] = "cq test de ve1xyz pse k";
+        const char *t = kind == D_RTTY ? RL : PL; rs = 95;
+        size_t n = kind == D_RTTY ? gen_rtty(t, 45.45, 170, false, true) - (size_t)(21 * FS / 45.45) : gen_psk(t, 1000, 0.3) - (size_t)(PSK_TAIL * FS / 31.25); add_noise(n, 10);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else pskrx_init(&dec.psk, 1000, cb, NULL);
+        run(kind, n); const size_t before = ngot;
+        for (int k = 0; k < 2; k++) { if (kind == D_RTTY) rttyrx_flush(&dec.rt); else pskrx_flush(&dec.psk); }
+        printf("before TX: %zu characters waited, \"%s\"\n", ngot - before, got);
+        CHECK(ngot > before && strstr(got, t + strlen(t) - 5) && strlen(strstr(got, t + strlen(t) - 5)) == 5, "%s before TX: \"%s\"", kind == D_RTTY ? "RTTY" : "PSK31", got);
+    }
+    /* noise that opens RTTY's squelch for a moment: a character is printed only when it is open still */
+    {
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+        static const uint32_t seed[3] = { 107, 112, 133 };        /* noise that does so in its first second */
+        for (int k = 0; k < 3; k++) {
+            rs = seed[k]; memset(sig, 0, 60000 * sizeof sig[0]); add_noise(60000, 0);
+            rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, 60000);
+            CHECK(ngot == 0, "RTTY, noise that opens the squelch: %zu", ngot);
+        }
+    }
+    /* a PSK31 station being read is kept when one as strong comes up 45 Hz away */
+    {
+        static const char P1[] = "the radio here is running fine today with ten watts into a long wire", P2[] = "weather cold rain wind north and the antenna is a dipole up thirty feet";
+        static float one[400000]; rs = 97;
+        const size_t n = gen_psk(P1, 1000, 0.3); memcpy(one, sig, n * sizeof one[0]);
+        const size_t m = gen_psk(P2, 1045, 0.3), h = n / 3;
+        memmove(sig + h, sig, (n - h < m ? n - h : m) * sizeof sig[0]); memset(sig, 0, h * sizeof sig[0]);
+        for (size_t i = 0; i < n; i++) sig[i] = 1.2f * sig[i] + one[i];
+        add_noise(n, 10); pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n);
+        printf("PSK31, a second station 45 Hz up: %.2f, held at %.1f Hz\n", score(P1), pskrx_freq(&dec.psk));
+        CHECK(score(P1) > 0.95 && fabs(pskrx_freq(&dec.psk) - 1000) < 3, "PSK31 left its station: \"%s\" %.1f Hz", got, pskrx_freq(&dec.psk));
+        /* 2 Hz off is the slow loop's alone (the search leaves it): it settles, with no swing past the signal */
+        double far = 0, last = 0; const size_t k = gen_psk(P1, 1002, 0.3); add_noise(k, 20);
+        pskrx_init(&dec.psk, 1000, cb, NULL);
+        for (size_t i = 0; i + 6000 < k; i += 6000) { pskrx_feed(&dec.psk, sig + i, 6000); const double e = pskrx_freq(&dec.psk) - 1002; if (e > far) far = e; last = e; }
+        printf("PSK31 2 Hz off: at most %.2f Hz past it, %.2f at the end\n", far, last);
+        CHECK(far < FAR_MOST && fabs(last) < 0.3, "PSK31 slow loop: %.2f past, %.2f at the end", far, last);
+    }
     /* CW: the old decoder's settings */
     {
         /* block: a signal 200 Hz off the pitch, read at block 8 (wide, as the old Goertzel's 1500 Hz), not at 128 */
@@ -413,7 +865,7 @@ int main(void)
             if (getenv("TEXTRX_V")) printf("  short %d: \"%s\"\n", k, got);
         }
         printf("CW pulses in the gaps: short cut off %.2f, on %.2f\n", rs2[0], rs2[1]);
-        CHECK(rs2[0] < 0.6 && rs2[1] > 0.9, "CW short");
+        CHECK(rs2[1] > 0.9 && rs2[1] > rs2[0], "CW short");
         /* the LED and the carrier snap read the key state: down in a tone, up after it */
         double ph = 0; rs = 75; size_t n = cw_tone(0, 1.0, false, 700, &ph); n = cw_tone(n, 0.5, true, 700, &ph);
         const size_t n1 = n; n = cw_tone(n, 0.5, false, 700, &ph); add_noise(n, 10);

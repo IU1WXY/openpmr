@@ -43,6 +43,26 @@ test('a press sends one start; the one stop shows it from the press and Stop end
   assert.match(r.last(), /The tune ended: Stopped/);
 });
 
+test('the carrier for an outside tuner: its end says the SWR; every refusal of its own in words', () => {
+  const O7 = O.Err.BUSY, O9 = O.Err.TX_REFUSED;
+  for (const [swr, want] of [[140, 'The carrier ended after 3 s: SWR 1.4.'], [600, 'The carrier ended after 3 s: SWR 6.0.'],
+    [0, 'The carrier ended after 3 s: SWR not read.'], [0xFFFF, 'The carrier ended after 3 s: SWR over 10.']]) {
+    const r = rig();
+    r.c.press();
+    r.c.state(TS(2), r.seq());
+    r.c.state(Object.assign(TS(0, 0), { swr_x100: swr }), 200);
+    assert.equal(r.last(), want);
+    assert.equal(r.hub.sending(), false);
+  }
+  for (const [code, detail, want] of [[O7, 5, /under 2 s ago: wait/], [O7, 6, /3 tries without a match: wait 30 s/], [O9, 135, /no 5 W step is known on this band: set the power and key CW/]]) {
+    const r = rig();
+    r.c.press();
+    r.c.error({ about_type: O.T.TUNER_CTL, about_seq: r.seq(), code, detail });
+    assert.match(r.last(), want);
+    assert.equal(r.c.busy(), false);
+  }
+});
+
 test('a stop needs no control and works for a tune this page did not start', () => {
   const r = rig({ access: O.Access.LISTEN });
   assert.equal(r.c.press(), false);

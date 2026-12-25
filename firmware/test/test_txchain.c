@@ -16,7 +16,7 @@
 #include "txrefuse.h"
 #include "txprotect.h"
 
-enum { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI };
+enum { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
 enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY };
 #define OSC_TUNE_IMPOSSIBLE 0
 #define OSC_OK 1

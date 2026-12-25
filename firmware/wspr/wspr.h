@@ -22,14 +22,17 @@
 #define WSPR_WIN_N     (WSPR_WIN_MS / 1000 * WSPR_BB_FS)  /* 42750 samples */
 #define WSPR_LATE_MS   1500          /* audio starting later than this skips the slot */
 #define WSPR_JUMP_MS   20            /* a time step over this is a jump */
+#define WSPR_BACK_MS   500           /* a window goes on when the clock goes back by up to this: its audio has no gap */
 #define WSPR_MAX_CAND  32            /* spectral peaks tried a slot */
-#define WSPR_FANO_CYC  3000          /* Fano cycles allowed a bit */
+#define WSPR_FANO_CYC  300           /* Fano cycles allowed a bit in a short try; ten times that in a long one */
+#define WSPR_PASSES    3             /* searches of the band, each after what the last read is taken out */
+#define WSPR_SLICES    1100           /* calls of wspr_rx_step a slot at most: about 1.15 G instructions on a PC */
 #define WSPR_DRIFT_MAX 4             /* Hz over the message, searched either way */
 /* wspr_rx_step's work a slice, so no slice runs long (about 3 ms on a PC) */
-#define WSPR_SLICE_FFT  80           /* 512-point spectra in the band search */
-#define WSPR_SLICE_COLS 64           /* coarse columns (a 512-point spectrum each, half a symbol apart) */
-#define WSPR_SLICE_FINE 6            /* fine sync trials, of 48 a candidate (each on 16-sample blocks) */
-#define WSPR_SLICE_FANO 100000u      /* Fano cycles */
+#define WSPR_SLICE_FFT  12           /* 512-point spectra in the band search */
+#define WSPR_SLICE_COLS 110          /* coarse columns (a 32-point spectrum each, half a symbol apart) */
+#define WSPR_SLICE_FINE 2            /* fine sync trials, of 48 or 54 a candidate */
+#define WSPR_SLICE_FANO 25000u       /* Fano cycles */
 #define WSPR_CALL_MAX  10            /* a compound call: prefix/call or call/suffix */
 #define WSPR_CALLS_N   32            /* the call hash table's entries */
 
@@ -111,18 +114,22 @@ struct wspr_rx {
     float c1[48], c2[64];             /* the two low-pass filters */
     float gain;               /* baseband to int16, 32768 by default */
     uint32_t cand, fano_ok;   /* last decode: candidates tried, Fano successes */
-    uint8_t passes;           /* 2 by default: decoded signals taken out, then searched again */
+    uint8_t passes;           /* 3 by default: decoded signals taken out, then searched again */
     /* speed settings, set at open to the defaults below; a value out of range counts as the default's bound */
     uint8_t cand_max;         /* candidates tried a pass, 1 to WSPR_MAX_CAND (0: WSPR_MAX_CAND) */
     uint8_t drift_max;        /* the coarse drift search, whole Hz either way, 0 to WSPR_DRIFT_MAX */
-    uint16_t fano_cyc;        /* Fano cycles allowed a bit (0: WSPR_FANO_CYC) */
+    uint16_t fano_cyc;        /* Fano cycles allowed a bit in a short try (0: WSPR_FANO_CYC) */
+    uint16_t slices;          /* wspr_rx_step calls a slot may take; what is read by then is the list */
+    uint16_t spent;           /* those it took so far; set to slices, the decode ends at the next call */
     uint8_t stage, pass;      /* wspr_rx_step's place: 0 the tables next, 1 a pass's peaks, 2 a candidate */
+    uint8_t deep;             /* the last search: every try at a candidate, not the first few */
     int16_t c, nc, nh, fresh;
     uint16_t col;             /* the spectra or coarse columns done so far */
     struct {                  /* the candidate's place: 0 coarse, 1 drift, 2 fine, 3 soft, 4 Fano, 5 the hit */
-        uint8_t ph, probe;
-        int8_t dof;           /* the fine search's blocks: their offset (lag mod 16), -1 none yet */
+        uint8_t ph, probe, ntry;
+        int8_t dof;           /* the blocks: their offset (lag mod 16), -1 none yet */
         float f0, dr, bf, bdr, bs;
+        float b0, bb;         /* how far its drift turns back, Hz: by the coarse search, the best */
         float rf, rdr;        /* the blocks' reference frequency and drift */
         int32_t lag, bl, rl;  /* rl: the blocks' reference lag */
         struct wspr_fano_st fano;
