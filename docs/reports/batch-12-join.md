@@ -57,9 +57,19 @@ The three tests that failed were gaps in the tests. `PAST_9=1`: sectors 8-11 car
 - On 0478d3a2b: `armsyn.sh` plain, dev and rx since d55f20938, 3 files each, 0 errors.
 - d55f20938 built (the coordinator's queue, 10:38Z): text 1,171,168. **Not run on a later head:** the firmware build, the web tests, panelsim.
 
+## Batch-12-join-8 (25 Dec; branch `batch-12c`; no radio, no key-up)
+`wspr-send-2` ee2d0642d (merge 625343c0f, no conflict): the WSPR beacon with a power of its own, over the link too. The stray f53c5130d is not in it. It brings the review's L4: a beacon that the duty hold would cut waits.
+- **Two test programs no longer built** after the merge, `test_cwstop` and `test_vox_glue_rx`: the PTT stop now ends a beacon, and they had no stand-in for that, or an unused one. Mended in d4eceaea8, tests only.
+- **Read, not mended:** join-7's rule in `tx_factor` (a tune on the user's own table runs on the Watt protection's figure) doesn't look at whether a beacon's power is in force; the line before it does. A tune and a beacon end each other, so both at once can last a moment at most, and the drive is then the tune's own, never over the protection. No test has it. For the review.
+
+**Tests**
+- On 625343c0f: 154 run lines of the 152 test programs whose rule or source reaches a file the merge changed; 152 pass, the other two are those above. `test_pwrfloor_glue` 760,517 checks, `test_send_glue --wspr` 4,073, `test_send_glue` 4,003, `test_tuner_glue` 12,703, `test_wspr_page` 281, `test_wspr_tx` 111,743, `test_wspr_glue` 11, `test_dec_glue` 23, `test_txprotect`: 0 failed.
+- On the tree committed as d4eceaea8: `test_cwstop`, `test_cwkeep`, `test_vox_glue`, `test_vox_glue_rx` pass.
+- On d4eceaea8: web 909 of 909, load 1.8 to 2.5; panelsim: 257 of 257 scenes, load 2.5 to 4.4; `armsyn.sh` whole: plain, dev and rx, 753 files each, 0 errors; `test_oproto.py`: 29 passed.
+- **Not run:** the app's cargo tests (the merge changes `hub.rs`), the firmware build (queued).
+
 ## Next
-1. `origin/wspr-send-2`, at the head the coordinator names: ee2d0642d merges with 0478d3a2b with no conflict (tried with `git merge-tree`, not committed). First check that `git merge-base --is-ancestor f53c5130d <branch>` says no.
-2. Every test program that merge touches, all web tests at a load under 8, panelsim once, `armsyn.sh`; then the queue: `fwrx batch-12b test_tuner_glue test_wspr_glue test_send_glue test_dec_glue test_txprotect`.
-3. A review of `tx_factor`, `Pmr171Tuner_Tick` and `Pmr171Fault_StartCount` before an image with them keys.
-4. When `release-15` is in `master`: merge it, and put the changelog's newer lines under the version after test.15; compare known issue 41 with test.15's pages.
-5. On the radio, never done yet: code run from sectors 8-11, the mic on 10 m, the long-sending note.
+1. The queued build: `fwrx batch-12b test_tuner_glue test_wspr_glue test_send_glue test_dec_glue test_txprotect`, and the app's cargo tests.
+2. A review of `tx_factor` (with a beacon's power in it now), `Pmr171Tuner_Tick` and `Pmr171Fault_StartCount` before an image with them keys.
+3. When `release-15` is in `master`: merge it, and put the changelog's newer lines under the version after test.15; compare known issue 41 with test.15's pages.
+4. On the radio, never done yet: code run from sectors 8-11, the mic on 10 m, the long-sending note, a WSPR beacon from this branch.
