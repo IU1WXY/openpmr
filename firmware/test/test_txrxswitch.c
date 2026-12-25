@@ -211,12 +211,13 @@ static void Pmr171TxProtect_DriveOn(void) { step("watch "); }
 
 /* own-source: what the switch decided when each codec call came; own_ret: the glue's answer now */
 static uint8_t own_ret;
-static bool own_tune;
 static int own_asks, own_prepare = -1, own_codec = -1;
 static uint8_t Pmr171Ft8_OwnKeyUp(void) { own_asks++; return own_ret; }
+static void own_seen(int prepare) { *(prepare ? &own_prepare : &own_codec) = pmr171_own_src; }
 #include SWITCH
 
 #ifndef TXRX_POLICY
+static bool own_tune;
 /* ---- one run */
 static uint32_t took;
 static void run(uint8_t to, bool stop_clock, char *log)
@@ -394,8 +395,6 @@ static void speaker(uint32_t hz)
     }
     ts.dmod_mode = DEMOD_USB; ts.dvmode = false;
 }
-
-static void own_seen(int prepare) { *(prepare ? &own_prepare : &own_codec) = pmr171_own_src; }
 
 /* own-source: a key-up is the radio's own send's from before the codec is set until receive is back, asked for once; what the
  * glue says later in the key-up changes nothing, and a voice key-up or TUNE stays what it is */
