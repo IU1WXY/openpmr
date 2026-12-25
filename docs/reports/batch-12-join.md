@@ -37,21 +37,6 @@ Branch `batch-12` from `origin/watts` (8db45c8d1). Firmware at 600c3f76c; tests 
 ## 4. Unkey paths
 The other branches add none. Unmarked, so TX ends at once, as before: CW's generator and typed CW, RTTY, PSK, packet, FT8, JS8, Olivia, the decoders' sends, the voice keyer, a USB keyboard, the app's stop and lost link, and two in `ui_driver.c` (8015, 8667).
 
-## 5. The changelog
-Every line of the five branches is there once, credits kept. Changed: AM's (watts and steps), and the key-up burst, which two lines told; it stays in the one that names @aramder.
-
-## Tests changed, and why
-- `test_pwrtab`, `test_pwrfloor_glue`, `test_wattstab`: AM at the figure and at level 1.0, where they wanted a quarter and 0.976.
-- `test_chanui_keyed` and `test_vfoctl_glue` didn't build: they lacked `freedv-tail`'s names. Stand-ins added.
-- `make check` failed on `watts` too: the dropped Low power row's store id (996) was on no list. Listed, and named in `hidden-settings.md`.
-
-## Tests
-- 34 of the 60 tests the branches name passed on 600c3f76c; `test_chanui_keyed` and `test_vfoctl_glue` did not build there and pass at d932b99b4. **Not finished when this was written**: `test_send_glue_fdv`, `test_cwkeep`, `test_vox`, `test_vox_glue`, `test_vox_glue_rx`, `test_pttrefuse`, `test_tuneoff`, `test_pttover`, `test_pttkey`, `test_catptt_glue`, `test_usbrx_glue`, `test_usbq`, `test_linkburst_glue`, `test_linktxoff_glue`, `test_opports`, `test_btmod`, `test_btcat`, `test_cwstop`, `test_stopkeys`, `test_spur`, `test_pttwait`, `test_settings`, `test_fmapp`, `test_uiapps` (`all.log`).
-- `make check`: exit 2 at 600c3f76c, the settings row above; its row check has 0 failing since, the whole of it not run again when this was written (`late.log`).
-- ARM syntax at 600c3f76c: 752 files, one error, the missing `js8_tables.c`; that file not checked when this was written (`late.log`).
-- Each of 11 rules undone alone in a copy: 0 of 11 run, 0 caught, when this was written; the rest are in `mut.log`.
-- Not run: the firmware build, panelsim, cargo, the Python tests. The web tests: `web/` is as on `watts`, no merge changed it.
-
 ## After the review (code at e9c801577)
 The review is `review-watts-join.md`. No radio, no key-up, no firmware build, no pull request.
 1. **USB I/Q in FM** (d1921c339): `tx_kind` counts it as FM's tune, 1.037, so 5 W set takes 0.844 of the drive it took. Other sources and modes as before. A source changed while keyed counts from the next time the power is worked out.
@@ -69,17 +54,25 @@ The review is `review-watts-join.md`. No radio, no key-up, no firmware build, no
    - 6 m has no top yet, so nothing differs today. The tests hold the helper, `wset_in` and `wattset`; the helper's other calls in the glue (`pwr_set_at`, `tx_factor`, `StepDw`, the note, "not measured", AM's map) have no test that would fail without them.
 7. **The two 60 m readings at 13.8 V are not in `readings.txt`.** #421's comment of 02:29 UTC doesn't have them, and a search of the issues, pull requests, reviews and discussions found neither, so the frequency and mode are not known. The brief's figures against the table, if they are CW in the 60 m slot: step 13 reads 10.83 W, the table says 11.70 (0.34 dB less than asked, the safe side); step 25 reads 21.52 W, the table 20.87 (0.13 dB more, inside the 0.2 dB the report allows). The table was not made again.
 
-### Tests
-- `cargo test`: 120 passed, 0 failed, at ba56bbf13 (`app/` unchanged since). The new target folder was 2.4G, deleted.
-- At e9c801577, 0 failed: `test_voicelim`, `test_digsend`, `test_streams_glue`, `test_wattstab`, and `test_pwrtab`, `test_wattset`, `test_pwrfloor_glue` (667,299), `test_pwrcap_glue` (1,000,165), `test_ambench` (689), `test_band4m`, `test_chanui`, `test_rmsteps_glue`. ARM syntax since 60af4972f: 185 files, 0 errors.
-- At the 4 m merge: `test_band4m_on`, `test_txpolicy`, `test_uikeys`, `test_uimodes`, `test_swrsweep`, `test_txc_glue`, `test_spur`, `test_eepromcal`.
-- Nine rules undone once each, all nine caught.
+## The last joins (code at 03a0477d2, tests at 62f8a8c78)
+No radio, no key-up, no firmware build, no pull request. The older test lists are in this file at 7fcf1cf32.
+- **Merged**: `master` 3c8966423 (no conflict), `freedv-tail` 567c635bf (changelog), `packet-bench-2` 7384f547b (changelog, one comment). `tx_processor.c` is the same file as on `batch-12a`; the packet and clip test rows are from there (67f7e3cbc).
+- **10 m FM goes by the path** (03a0477d2): `Pmr171TxCarrier_FmByChip` reads what the key-up reads, and keeps the answer while keyed. The IF path (packets, tones, clips, USB, line in, wide FM) reads FM's row of the table, 0.875, or 1.037 for TUNE and USB I/Q. No row is the BK4819's (the microphone, narrow FM, from 28 MHz): under 15 W it is refused at the key-up, whatever path the figure was set for, and a step shows "~15W". TUNE there stays refused.
+- Found on the way: 5 W set, then FM on 10 m, showed "5W" though the key-up was refused. Now "5W, no TX", as the manual said. A channel's editor goes by its own width and the TX source set now.
+- **FM is counted once and cleared once**: in every run of `test_fmdev` (voice, tones, packets, changes in mid-over) the level on the air stays the carrier's to 0.2 %, so the limiter and the low-pass move only the deviation. `test_voicelim` counts each filter's clears at a key-up: one each.
+- **60 m at 13.8 V** (@aramder, #406): set E in `readings.txt`. 0.34 dB under and 0.13 over, inside the 0.2 dB `watts-table.md` allows, so the table was not made again; made from the new file it comes out the same.
+- **4 m apart from 6 m**: all eight calls have a check now, with 6 m given 20 m's table in the test (`test_pwrfloor_glue`, `test_ambench`).
+- `test_pwrfloor_glue`'s old rows took 10 m FM as the microphone's and wanted the table's watts for a step; they now want 15 W there, and run FM by the IF path beside it.
+- **Not changed, for the next review**: with the VFO in steps, a channel's watts on a band not measured (range 0) read "5W", not "about 5W"; `Pmr171EepromCal_WattsRead` asks with no watts set. By the test, in FM on 10 m.
+- Tests: 37 programs passed at d7247acef; `voicelim`, `digsend`, `wattstab` and `fmdev` at 62f8a8c78. make check exit 0; armsyn exit 0: armsyn: 173 files, 0 with errors, d7247acef; armsyn rx exit 0: armsyn: 173 files, 0 with errors, d7247acef.
+- Rules undone once each: 20 caught. Failed or missed: BAD nobuild fdvtail ['/home/user/Work/pmr171-wt/batch-12/uhsdr/mchf-eclipse/drivers/ui/radio_management.c:1257:126: error: implicit declaration of function ‘Pmr; BAD nobuild refusal_send ['/home/user/Work/pmr171-wt/batch-12/firmware/build/rsnd_move.c:83:126: error: implicit declaration of function ‘Pmr171AmLin_Power’ [-W; BAD nobuild chanui_keyed ['test/test_chanui_keyed.c:73:41: error: conflicting type qualifiers for ‘tx_offs’']; BAD nobuild pwrwords ['/home/user/Work/pmr171-wt/batch-12/firmware/build/pwrwords_fn.c:52:64: error: implicit declaration of function ‘chan_chip’; did you mean ; MISSED (0) the knob by the mode ['range 0: steps 0, watts 0, tunes 0, floors and refusals 0 failed']; MISSED (0) the chip's most at the table ['range 0: steps 0, watts 0, tunes 0, floors and refusals 0 failed']; MISSED (nobuild) 4 m wset_in ['/home/user/Work/pmr171-wt/batch-12/firmware/build/wfloor_fns.c:11:98: error: unused parameter ‘hz’ [-Werror=un']; MISSED (0) FM's level with its sound ['test_fmdev: 3428 checks, 0 failed'].
+- Not run: the firmware build, panelsim (its stubs changed), cargo (`app/` came changed only from `master`).
 
 ## Next
-Not started, the call budget was used up. For a fresh job, in this order:
-1. Merge `origin/freedv-tail` 567c635bf (final).
-2. Merge `origin/packet-bench-2` 7384f547b, then `review-fm.md`'s Medium 2: one helper that asks the path, not the mode, for 10 m FM (the refusal and the watts shown). Medium 1's test row comes from `batch-12a`.
-3. Answer the brief's points 2 and 7 for FM: does anything count or clear twice, and which row of the table a BK4819 key-up and an IF-path key-up each use.
-4. The two 60 m readings, once their source is named.
-Then the build, not queued:
-`fwrx batch-12 test_ambench test_wattstab test_wattset test_pwrtab test_pwrfloor_glue test_pwrcap_glue test_rmsteps_glue test_banddrive test_txmove test_txpeak test_voicelim test_digsend test_streams_glue test_fmdev test_fdvtail test_fdvframe test_cwfilt test_afxbp test_tuner_glue test_chanui_keyed test_vfoctl_glue test_send_glue_fdv test_settings test_band4m test_band4m_on test_txpolicy test_uikeys test_uimodes test_swrsweep test_txc_glue`
+Stopped at the call budget. Not ready for a build: four test programs don't build here. In this order:
+1. `test_fdvtail`, `test_refusal_send`: no stand-in for `Pmr171AmLin_Power`. `git cherry-pick 25223e657` (from `batch-12a`) adds it.
+2. `test_chanui_keyed`: line 73, conflicting type qualifiers for `tx_offs`. Cause not looked at.
+3. `test_pwrwords`: its cut of `pmr171_chanui_glue.c` lacks the new `chan_chip`: add the name to the Makefile's cut and a stand-in for `Pmr171TxCarrier_NarrowFmByChip`.
+4. The knob's rule (`PwrNext` by the path) has no test that fails without it. In `fm_paths` (`test_pwrfloor_glue.c`), after the 2 W row by the IF path: `CHECK(set_w(150) == NULL && Pmr171EepromCal_PwrNext(-9) < 120u);`, then undo the rule once.
+5. Also with no failing test yet: a band's most by the BK4819 under 15 W (`chip_top_dw`), and `wset_in`'s 4 m call, whose undoing did not build (add `(void)hz;`).
+6. Every other test program that cuts the changed glue, then the build line.
