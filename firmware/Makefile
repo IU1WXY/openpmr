@@ -660,8 +660,8 @@ TXRX_T = $(if $(wildcard $(RM_SRC)),build/test_txrxswitch)
 test: run-txrxswitch
 run-txrxswitch: $(TXRX_T)
 	$(if $(TXRX_T),timeout 60 ./build/test_txrxswitch,@echo "txrxswitch: skipped, no $(RM_SRC)")
-build/test_txrxswitch: test/test_txrxswitch.c $(RM_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(TXP) txrefuse/txrefuse.c rfpath/bandfollow.h | build
-	awk '/^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/txrxswitch_rm.c || { echo "txrxswitch: the TX switch not found in $(RM_SRC)"; exit 1; }
+build/test_txrxswitch: build/tx_source.h test/test_txrxswitch.c $(RM_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(TXP) txrefuse/txrefuse.c rfpath/bandfollow.h | build
+	awk 'NR==FNR{print; next} /^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' build/tx_source.h $(RM_SRC) > build/txrxswitch_rm.c || { echo "txrxswitch: the TX switch not found in $(RM_SRC)"; exit 1; }
 	sed '/^#include/d' $(TXRX_G).h > build/txrxswitch_glue.h
 	sed '/^#include/d' $(TXRX_G).c > build/txrxswitch_glue.c
 	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
@@ -693,8 +693,8 @@ UNKB_F = ../uhsdr/mchf-eclipse
 test: run-unknown-board
 run-unknown-board: $(UNKB_T)
 	$(if $(UNKB_T),timeout 60 ./build/test_unknown_board,@echo "unknown board: skipped, no $(RM_SRC)")
-build/test_unknown_board: test/test_unknown_board.c test/unkboard_policy.c test/unkboard_forced.c test/unkboard.h test/test_txrxswitch.c $(wildcard test/txpglue_stub/*.h) $(RM_SRC) $(TXPG_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c rfpath/bandfollow.h FORCE_UNKB | build
-	awk '/^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/unkboard_rm.c
+build/test_unknown_board: build/tx_source.h test/test_unknown_board.c test/unkboard_policy.c test/unkboard_forced.c test/unkboard.h test/test_txrxswitch.c $(wildcard test/txpglue_stub/*.h) $(RM_SRC) $(TXPG_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c rfpath/bandfollow.h FORCE_UNKB | build
+	awk 'NR==FNR{print; next} /^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' build/tx_source.h $(RM_SRC) > build/unkboard_rm.c
 	awk '/^static (bool tx_refused|volatile uint32_t tx_offs);/{print} /^(void|bool) RadioManagement_(Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOnVox|TxOnKeyboard)|Tune)\([^;]*$$/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=7}' $(RM_SRC) > build/unkboard_ask.c
 	@test "$$(grep -rhoE --include=*.c 'SwitchTxRx\(TRX_MODE_TX' $(UNKB_F)/drivers $(UNKB_F)/src $(UNKB_F)/hardware | wc -l) $$(grep -cE 'SwitchTxRx\(TRX_MODE_TX' $(RM_SRC))" = "2 2" || { echo "unknown board: a new caller switches to TX: add it to the test"; exit 1; }
 	@test "$$(grep -rhoE --include=*.c --include=*.h 'ts\.ptt_req *= *(true|1)' $(UNKB_F)/drivers $(UNKB_F)/src $(UNKB_F)/hardware | wc -l) $$(grep -cE 'ts\.ptt_req *= *(true|1)' $(RM_SRC))" = "2 2" || { echo "unknown board: a new writer of the PTT request: add it to the test"; exit 1; }
