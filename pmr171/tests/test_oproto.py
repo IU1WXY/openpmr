@@ -748,6 +748,8 @@ SPECS_16 = [
     ('state_watts', T.STATE, 72, 'c35a19002148c0acd800c0acd8000100600932000a000000001e19300091002995', dict(_ST, power_dw=50, power_step=10, drive_dw=48, top_dw=145)),
     ('state_step_drive', T.STATE, 73, 'c35a19002149c0acd800c0acd80001006009000009000000001e19200091000feb', dict(_ST, power_dw=0, power_step=9, drive_dw=32, top_dw=145)),
     ('state_low_power', T.STATE, 77, 'c35a1d00214dc0acd800c0acd800010060090a0003000000001e190a0091000d0018008a10', dict(_ST, power_dw=10, power_step=3, drive_dw=10, top_dw=145, trip_dw=13, tune_dw=24)),
+    # watts-join: flag bit 6, the watts are a guess on 14.351 MHz
+    ('state_about', T.STATE, 80, 'c35a19002150404b4c0098fada000140600932000a000000001e19320091000af2', dict(_ST, rx_hz=5000000, tx_hz=14351000, flags=0x40, power_dw=50, power_step=10, drive_dw=50, top_dw=145)),
     ('state_set_watts', T.STATE_SET, 74, 'c35a0300224a103200d843', {'mask': 0x10, 'power_dw': 50}),
     ('chan_watts', T.CHAN, 75, 'c35a1800664b04000104c0acd8000204c0acd8000301010d010a0e0232009bc2', {'index': 4, 'rx_hz': 14200000, 'tx_hz': 14200000, 'mode': 1, 'power_step': 10, 'watts_dw': 50}),
     ('chan_set_watts', T.CHAN_SET, 76, 'c35a06006c4c04000e0232006228', {'index': 4, 'watts_dw': 50}),

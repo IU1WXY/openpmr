@@ -75,6 +75,7 @@ CAP_UPD11 = 1 << 31                               # the writer and FLASH_READ ta
 CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF (1.5)
 CAP2_TUNE = 1 << 3                                # TUNER_CTL (ctl-tune)
 CAP2_DIAG = 1 << 0                                # HELLO_ACK's second word: DIAG_GET, DIAG, RESTART
+STATE_ABOUT = 0x40                                # STATE flags: the watts on the TX frequency are a guess, not measured there
 CAP2_WATTS = 1 << 5                               # STATE_SET takes watts, STATE tells them, a channel has WATTS
 CAP2_STORE = 1 << 4                               # the new store is in sectors 12-13, open or not, or can't be told
 DIAG_START, DIAG_KEYUP, DIAG_STORE, DIAG_SECTOR = 0, 1, 2, 3   # DIAG_GET's sections

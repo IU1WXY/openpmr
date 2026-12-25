@@ -66,7 +66,9 @@ static uint32_t rx_hz = 14074000u;
 /* watts-app: the supply moves the band's most between two passes: told, never a reason to push STATE */
 static uint16_t most_now;
 static int Pmr171EepromCal_WattsHere(void) { return 1; }
-static void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *d, uint16_t *t) { (void)hz; *d = 5; *t = ++most_now; }
+static int no_watts, pwr_read = 1;
+static void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *d, uint16_t *t) { (void)hz; *d = no_watts ? 0 : 5; *t = ++most_now; if (no_watts) *t = 0; }
+static int Pmr171EepromCal_PwrRead(void) { return pwr_read; }
 static void Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip, uint16_t *tune) { (void)hz; *trip = most_now; *tune = 7; }
 static void fill_state(struct oproto_state *s) { memset(s, 0, sizeof *s); s->rx_hz = rx_hz; s->tx_hz = rx_hz; }
 static uint8_t mode_out(void) { return 1u; }
@@ -203,6 +205,16 @@ static void test_full_ring(void)
     CHECK(sent[0][OP_TX_STATE] >= tx + 2, "TX_STATE resumes at 5 Hz once the ring drains");
     CHECK(overruns == 0, "no overrun after the drain");
     CHECK(sent[1][OP_STATE] == 0 && sent[1][OP_TX_STATE] == 0, "a port with no streams gets none");
+    /* watts-join: "about", as the radio's screens say it; with no watts known there is nothing to say it of */
+    CHECK(!(sent_state.flags & OPROTO_STATE_ABOUT), "measured here: no about");
+    for (int n = 0; n < 2; n++) {
+        const int had = sent[0][OP_STATE];
+        pwr_read = 0; no_watts = n; rx_hz += 1000u;
+        for (uint32_t end = now + 800; now < end; now += 10) { pass(now); CDC_Tx_PtrOut = CDC_Tx_PtrIn; }
+        CHECK(sent[0][OP_STATE] == had + 1 && ((sent_state.flags & OPROTO_STATE_ABOUT) != 0) == (n == 0) && !(P->last_state.flags & OPROTO_STATE_ABOUT),
+              "a guess here: the flag goes with the watts, and is no reason to push");
+    }
+    pwr_read = 1; no_watts = 0;
 }
 
 /* USB and Bluetooth both take METERS while keyed: each gets TX_STATE at 5 Hz. */

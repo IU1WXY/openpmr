@@ -434,11 +434,13 @@ static void send_state(int seq)
 {
     struct oproto_msg m = { .type = OP_STATE };
     fill_state(&m.u.state);
-    P->last_state = m.u.state;          /* without the four below: the supply moves them, and STATE is pushed when it differs */
+    P->last_state = m.u.state;          /* without the five below: the supply moves them, and STATE is pushed when it differs */
     if (Pmr171EepromCal_WattsHere())    /* watts-app */
     {
         Pmr171EepromCal_LinkDw(m.u.state.tx_hz, &m.u.state.drive_dw, &m.u.state.top_dw);
         Pmr171Tuner_PowerLimits(m.u.state.tx_hz, &m.u.state.trip_dw, &m.u.state.tune_dw);
+        if ((m.u.state.drive_dw != 0u || m.u.state.top_dw != 0u) && !Pmr171EepromCal_PwrRead())
+            m.u.state.flags |= OPROTO_STATE_ABOUT;      /* watts-join: as the radio's screens say "about" */
     }
     oproto_link_send(&P->link, &m, seq);
 }

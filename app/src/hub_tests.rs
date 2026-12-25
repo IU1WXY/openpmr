@@ -1612,6 +1612,9 @@ fn state_with_watts() {
     assert_eq!(read(&p), Some((Some(10), Some(50), Some(304))));
     p.extend([13, 0, 24, 0]);
     assert_eq!(read(&p), Some((Some(10), Some(50), Some(304)))); // the two limits after them
+    p[9] = 0x49; // watts-join: "about" (0x40) beside transmitting and TX lock: the flags pass as sent, the watts the same
+    assert_eq!(state_answer(&p).ok().and_then(|a| a.flags), Some(0x49));
+    assert_eq!(read(&p), Some((Some(10), Some(50), Some(304))));
     p[12] = 0;
     p[21..23].fill(0);
     assert_eq!(read(&p), Some((Some(10), None, None))); // 0: a step set, the watts not known

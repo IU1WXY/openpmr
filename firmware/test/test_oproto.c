@@ -182,6 +182,9 @@ static void t_messages(void)
         memset(&b, 0, sizeof b);
         CHECK(n6 == n5 + 4 && oproto_msg_decode(OP_STATE, g + 6, (size_t)(n6 - 8), &b) == OPE_OK && b.u.state.drive_dw == 0
               && b.u.state.top_dw == 0 && b.u.state.trip_dw == 13 && b.u.state.tune_dw == 24, "STATE: the two limits read back");
+        a.u.state.flags = 9u | OPROTO_STATE_ABOUT;         /* watts-join: "about", beside the other flags, no longer */
+        CHECK((int)oproto_frame_msg(&a, 0, g, sizeof g) == n6 && oproto_msg_decode(OP_STATE, g + 6, (size_t)(n6 - 8), &b) == OPE_OK
+              && b.u.state.flags == 0x49u, "STATE: the about flag read back");
         a.u.state.step_top = 0; a.u.state.step_fm_top = 0;
         CHECK((int)oproto_frame_msg(&a, 0, g, sizeof g) == n1, "STATE: no watts without the tops before them");
         a.u.state.trip_dw = 0; a.u.state.tune_dw = 0;

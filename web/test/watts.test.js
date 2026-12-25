@@ -54,6 +54,13 @@ test('the power box: watts, a saved step, steps by the radio\'s row, and a band 
   assert.deepEqual([v.label, v.value, v.steps, v.note], ['Power, W', '5', false, '']);
   v = O.wattsView(Object.assign({}, st, { power_dw: 200, drive_dw: 145 }), false, false);
   assert.equal(v.value, '20'); assert.equal(v.note, 'This band gives 14.5 W at most.');
+  // watts-join: a guess here, by STATE's flag: said of the watts and of the band's most, and once of a step
+  const far = more => O.wattsView(Object.assign({}, st, { flags: 0x49 }, more), false, false).note;
+  assert.equal(far({}), 'Gives about 5 W here: a guess, not measured.');
+  assert.equal(far({ drive_dw: 40 }), 'Gives about 4 W here: a guess, not measured.');     // held by the watt protection
+  assert.equal(far({ power_dw: 200, drive_dw: 145 }), 'This band gives about 14.5 W at most.');
+  assert.equal(far({ power_dw: 0, drive_dw: 32 }), 'Step 9 is set, about 3.2 W.');
+  assert.equal(O.wattsView(Object.assign({}, st, { flags: 0x3F }), false, false).note, '');
   v = O.wattsView(Object.assign({}, st, { power_dw: 0, drive_dw: 32 }), false, false);
   assert.equal(v.value, '3.2'); assert.equal(v.note, 'Step 9 is set, about 3.2 W.');
   v = O.wattsView({ power_dw: 0, power_step: 9 }, false, false);           // 2 m: the radio doesn't say
@@ -135,4 +142,39 @@ test('a backup: watts restored, an older file as before, and to an older radio t
   assert.match(C.changeText(chan({ watts_dw: 50, power_step: 6 }), p[0].after, NEW), /power in watts 5 W to by step/);
   p = C.restorePlan(old, [blank[0], blank[1], blank[2], chan({ watts_dw: 0, power_step: 6 })], R, NEW);
   assert.equal(p.length, 0);                                               // nothing differs
+});
+
+test('a figure the power box can\'t send: the power in use goes back in the box, the reason beside it', async () => {
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'app.js'), 'utf8');
+  const set = app.match(/ {2}let stepDown = 0;[^]*?\n {2}}\n/)[0], box = app.match(/ {2}let arrows = false;[^]*?\n {2}};\n/)[0];
+  const note = app.match(/ {4}if \(pn\) \{ pn\.textContent = [^\n]*\n/)[0];
+  const st = { mode: 1, power_dw: 50, power_step: 9, drive_dw: 50, top_dw: 145, step_top: 30, step_fm_top: 25 };
+  const page = (state, watts) => {
+    const sent = [], pn = {}, ui = { power: { value: '', addEventListener() {} } };
+    const session = { setState: async f => { sent.push(f); return Object.assign({}, state, f); } };
+    // showState leaves the box alone, as it does while the box has the focus
+    const type = new Function('O', 'ui', 'session', 'state', 'pn', 'control', 'sayPower', 'say', 'watts',
+      'let wanted = null, busy = false, powerSteps = true;' + set + box + 'powerWatts = watts;'
+      + 'function showState() { const view = watts ? O.wattsView(state, false, state.mode === 5) : null;\n' + note + '}'
+      + 'return async v => { ui.power.value = v; ui.power.onchange(); await new Promise(r => setTimeout(r, 5)); };')(O, ui, session, state, pn, () => true, () => {}, assert.fail, watts);
+    return { sent, pn, ui, type };
+  };
+  let p = page(st, true);
+  for (const v of ['25', '20.1', '0', '0.04', '-1', '']) {
+    await p.type(v);
+    assert.deepEqual([v, p.sent.length, p.ui.power.value, p.pn.textContent, p.pn.hidden], [v, 0, '5', 'Not sent: the power is 0.1 to 20 W.', false]);
+  }
+  await p.type('20');
+  assert.deepEqual(p.sent, [{ power_dw: 200 }]); assert.equal(p.pn.textContent, ''); assert.equal(p.pn.hidden, true);
+  p = page(Object.assign({}, st, { power_dw: 0, drive_dw: 32 }), true);      // a step set: its watts, and both lines
+  await p.type('25');
+  assert.equal(p.ui.power.value, '3.2'); assert.equal(p.pn.textContent, 'Not sent: the power is 0.1 to 20 W. Step 9 is set, about 3.2 W.');
+  p = page(st, false);
+  await p.type('31');
+  assert.deepEqual([p.sent.length, p.ui.power.value, p.pn.textContent], [0, '9', 'Not sent: the step here is 1 to 30.']);
+  await p.type('30');
+  assert.deepEqual(p.sent, [{ power_step: 30 }]); assert.equal(p.pn.textContent, '');
+  p = page(Object.assign({}, st, { mode: 5 }), false);                       // FM's own top
+  await p.type('26');
+  assert.deepEqual([p.sent.length, p.ui.power.value, p.pn.textContent], [0, '9', 'Not sent: the step here is 1 to 25.']);
 });

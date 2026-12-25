@@ -365,7 +365,7 @@
     const inWatts = powerSteps && session && session.has2(O.Cap2.WATTS), view = inWatts ? O.wattsView(state, powerBy === 1, state.mode === 5) : null; // watts-app
     powerWatts = !!view && !view.steps;
     if (inWatts && powerAsked !== session) askPowerBy();
-    if (pn) { pn.textContent = view ? view.note : ''; pn.hidden = !pn.textContent; }
+    if (pn) { pn.textContent = [powerNo.of === session ? powerNo.why : '', view ? view.note : ''].filter(Boolean).join(' '); pn.hidden = !pn.textContent; }
     const plo = document.getElementById('power-low');
     if (plo) { plo.textContent = view ? view.low : ''; plo.hidden = !plo.textContent; }
     if (view && !view.steps) {
@@ -403,7 +403,9 @@
   }
   let stepDown = 0; // fix-364c: the step the power box's arrows went down to, 0 for a typed one
   let powerWatts = false; // watts-app: the power box holds watts, not steps
+  let powerNo = {}; // watts-join: why the box's last figure wasn't sent, on which session, till the next setting sent
   function setState(fields) {
+    powerNo = {};
     if (!control()) return;
     wanted = Object.assign(wanted || {}, fields);
     if (busy) return;
@@ -502,8 +504,18 @@
   let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
   ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
   ui.power.onchange = () => {
-    if (powerWatts) { const w = Math.round(parseFloat(ui.power.value) * 10); if (w >= 1 && w <= O.WATTS_MAX_DW) setState({ power_dw: w }); else showState(); return; } // watts-app
-    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.stepTop(state, state.mode === 5)) { stepDown = arrows && n < state.power_step ? n : 0; setState({ power_step: n }); } return; } // power-steps, steps-30
+    if (powerWatts || powerSteps) { // watts-app, power-steps, steps-30
+      const fm = state.mode === 5, p = O.powerTyped(ui.power.value, powerWatts, O.stepTop(state, fm));
+      if (p.why) { // watts-join: the power in use goes back in the box, which showState leaves alone while it has the focus
+        powerNo = { why: p.why, of: session };
+        ui.power.value = powerWatts ? O.wattsView(state, false, fm).value : String(state.power_step);
+        showState();
+        return;
+      }
+      if (!powerWatts) stepDown = arrows && p.fields.power_step < state.power_step ? p.fields.power_step : 0;
+      setState(p.fields);
+      return;
+    }
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
   // rigctl.js: other programs through the app's rigctld server, keyed through the same PTT path as the button
