@@ -47,14 +47,14 @@ What an older version saves replaces these. After coming back here, the tuner an
 
 ## Tests
 - `run-stepback` (`make test` runs it): 90 stores saved by this version's whole save, and 188 first saves over a test.15 or test.14 store, the power cut at every write, before it and in its middle. Loaded by this version, test.14 and test.15, each with its own rows, load and store code from its tag: 0 checks failed. test.14 took 82 of the cut ones and refused 106. The older stores are written by hand, not by the older versions' own save.
-- `test_pwr_t15`, `test_pwr_t14`: 9,660 powers in watts, 6,648 more whose table, marks, rows or Watt protection changed after they were set, and 25,200 steps: none gives more there, but the 124 steps above, which have a line and a limit (1.22) of their own.
-- `test_pwrfloor_glue` 1,842,919 checks (`tune_under`: TUNE in CW and FM at 191 figures, five tables; either pair of `step_under_win` undone fails it, 6 and 27 checks), `test_pwrcap_glue` 1,227,812, `test_drivewin` 2,919,085, `test_save_result` 23 of 23, `test_pwr_b11`, `test_pwr_t13`, `test_chanui_keyed`, `test_calhold`, `test_restart_save`: 0 failed.
+- `pwrold_t15`, `pwrold_t14`: 9,660 powers in watts, 6,648 more whose table, marks, rows or Watt protection changed after they were set, and 25,200 steps: none gives more there, but the 124 steps above, which have a line and a limit (1.22) of their own.
+- `test_pwrfloor_glue` 1,842,919 checks (`tune_under`: TUNE in CW and FM at 191 figures, five tables; either pair of `step_under_win` undone fails it, 6 and 27 checks), `test_pwrcap_glue` 1,227,812, `test_drivewin` 2,919,085, `test_save_result` 23 of 23, `test_pwr_b11`, `pwrold_t13`, `test_chanui_keyed`, `test_calhold`, `test_restart_save`: 0 failed.
 - `test_save_result`'s "no count at all" is asked before its first save now: the save writes the count.
 - `tools/merge-check.sh` runs them with `NEED_TAGS=1`: a missing tag of test.14 or test.15 fails there. A plain `make test` still skips them with a line.
 
 Each line undone in a clone, exit codes (1: the test ran and failed):
 - `run-stepback`, by the program for here / test.14 / test.15: the count in its table row 1 / 1 / 1; the save stores the step as it is in RAM 1 / 1 / 1; the count written after a failed write too 1 / 0 / 0; no count for a store with none after one 1 / 0 / 0.
-- `test_pwr_t15`: the step not worked out again 1 (2,341 powers give more there), Watt protection left out 1 (178), the drive windows left out 1 (8).
+- `pwrold_t15`: the step not worked out again 1 (2,341 powers give more there), Watt protection left out 1 (178), the drive windows left out 1 (8).
 - `test_pwrfloor_glue`: the calibration not read and the step kept 1, a saved point that leaves the step in RAM 1. `test_chanui_keyed`: the VFO's step as it was, on a channel 1.
 - Tags left out: `run-stepback` and the two power tests' lines end in an error with `NEED_TAGS=1`, and in 0 without.
 The first round's undone lines are in this file at cac1343c6.

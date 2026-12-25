@@ -164,7 +164,7 @@ OLD_t15 = $(shell git rev-parse -q --verify v1.0-beta1-test.15^{commit} 2>/dev/n
 OLD_H_t13 = $(OLD_t14)
 # count-freeze: with NEED_TAGS=1 (tools/merge-check.sh) a missing tag of test.14 or test.15 fails the step-back tests; else they are skipped
 NO_TAG = @echo "$(1): $(if $(NEED_TAGS),FAILED,skipped), the tag v1.0-beta1-test.$(2) is not in this clone"$(if $(NEED_TAGS),; exit 1)
-B11_T = $(if $(ECG_T),$(if $(shell git cat-file -e $(B11) 2>/dev/null && echo y),build/test_pwr_b11) $(if $(OLD_t15),build/test_pwr_t15) $(if $(OLD_t14),build/test_pwr_t14 $(if $(OLD_t13),build/test_pwr_t13)))
+B11_T = $(if $(ECG_T),$(if $(shell git cat-file -e $(B11) 2>/dev/null && echo y),build/pwrold_b11) $(if $(OLD_t15),build/pwrold_t15) $(if $(OLD_t14),build/pwrold_t14 $(if $(OLD_t13),build/pwrold_t13)))
 # ptt-stops-send: set here, before the test rule reads it (set after it, the list got nothing and the test was run unbuilt)
 PTTS_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttstop_glue.c
 PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
@@ -363,10 +363,10 @@ test: build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_b
 	$(if $(RMG_T),timeout 300 ./build/test_rmsteps_glue,@echo "rmsteps glue: skipped, no $(RMG_SRC)")
 	$(if $(ECG_T),timeout 300 ./build/test_pwrfloor_glue build/pwr_forms.txt,@echo "pwrfloor glue: skipped, no $(ECG_SRC)")
 	$(if $(ECG_T),timeout 300 ./build/test_pwrcap_glue,@echo "pwrcap glue: skipped, no $(ECG_SRC)")
-	$(if $(filter %_b11,$(B11_T)),timeout 300 ./build/test_pwr_b11 build/pwr_forms.txt,@echo "pwr b11: skipped, commit $(B11) not in this clone")
-	$(if $(filter %_t15,$(B11_T)),timeout 300 ./build/test_pwr_t15 build/pwr_forms.txt,$(call NO_TAG,pwr t15,15))
-	$(if $(filter %_t14,$(B11_T)),timeout 300 ./build/test_pwr_t14 build/pwr_forms.txt,$(call NO_TAG,pwr t14,14))
-	$(if $(filter %_t13,$(B11_T)),timeout 300 ./build/test_pwr_t13 build/pwr_forms.txt,@echo "pwr t13: skipped, its tag not in this clone")
+	$(if $(filter %_b11,$(B11_T)),timeout 300 ./build/pwrold_b11 build/pwr_forms.txt,@echo "pwr b11: skipped, commit $(B11) not in this clone")
+	$(if $(filter %_t15,$(B11_T)),timeout 300 ./build/pwrold_t15 build/pwr_forms.txt,$(call NO_TAG,pwr t15,15))
+	$(if $(filter %_t14,$(B11_T)),timeout 300 ./build/pwrold_t14 build/pwr_forms.txt,$(call NO_TAG,pwr t14,14))
+	$(if $(filter %_t13,$(B11_T)),timeout 300 ./build/pwrold_t13 build/pwr_forms.txt,@echo "pwr t13: skipped, its tag not in this clone")
 	$(if $(ECG_T),timeout 300 ./build/test_cplload_glue,@echo "cplload glue: skipped, no $(ECG_SRC)")
 	$(if $(SETSG_T),timeout 300 ./build/test_undercover,@echo "undercover: skipped, no $(OPG_SRC)")
 	$(if $(VFOG_T),timeout 300 ./build/test_vfoctl_glue,@echo "vfoctl glue: skipped, no $(OPG_SRC)")
@@ -1586,7 +1586,8 @@ build/test_vfoctl_glue: test/test_vfoctl_glue.c $(OPG_SRC) $(OPR) $(OPC) $(TXP) 
 	awk '/^static (uint32_t keyup_hz|void fill_state|void radio|int16_t vfo_steps|bool vfo_ctl)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/vfoctl_fns.c
 	$(CC) $(CFLAGS) -DVFOCTL='"$(abspath build/vfoctl_fns.c)"' test/test_vfoctl_glue.c $(OPR) $(OPC) $(TXP) -o $@
 
-build/test_pwr_b11 build/test_pwr_t13 build/test_pwr_t14 build/test_pwr_t15: build/test_pwr_%: test/test_pwr_b11.c test/pwr_old.sh Makefile | build
+# not named test_: compiled over an older build's own code by a script, so no dependency file, which tools/make-twice.sh asks of each test_
+build/pwrold_b11 build/pwrold_t13 build/pwrold_t14 build/pwrold_t15: build/pwrold_%: test/test_pwr_b11.c test/pwr_old.sh Makefile | build
 	CC_FLAGS='$(CFLAGS)' bash test/pwr_old.sh $* $(OLD_$*) $(or $(OLD_H_$*),$(OLD_$*)) $@ $(sort $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) $(CUI) $(MMP) channel/channel_manager.c $(OPR))
 
 # watts-fix: the same harness with the TX protection's own hold, its tick's caps and the settings load's own lines
