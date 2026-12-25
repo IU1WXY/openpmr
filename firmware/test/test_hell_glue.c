@@ -53,12 +53,14 @@ static void reset(void)
 /* the audio interrupt, 32 samples a block, into x at 12 kHz (every fourth); returns the samples at 48 kHz */
 static float x[12000 * 120], x12[12000 * 120];
 static uint32_t nx;
+static float pk;                          /* the most any sample was, at 48 kHz */
 static uint32_t air(uint32_t max)
 {
     float f[32];
     uint32_t n = 0;
     while (n < max && Pmr171Hell_TxAudio() == 2u) {
         const uint32_t g = Pmr171Hell_TxFill(f, 32);
+        for (uint32_t i = 0; i < g; i++) pk = fmaxf(pk, fabsf(f[i]));
         for (uint32_t i = 0; i < g; i++) if ((n + i) % 4u == 0u && nx < sizeof x / sizeof *x) x[nx++] = f[i];
         n += g;
         if (g < 32u) break;
@@ -68,7 +70,7 @@ static uint32_t air(uint32_t max)
 
 static void keyup(int port, const char *s)
 {
-    nx = 0;
+    nx = 0; pk = 0;
     CHECK(send_text(port, OPROTO_TS_NOW, s) == 0);
     (void)poll();
     CHECK(ton == 1 && hv_state == HV_WAIT && Pmr171Hell_Keyed() && Pmr171Hell_Sending());
@@ -145,8 +147,6 @@ static void whole(int port, bool lsb)
     CHECK(toff == 1 && Pmr171Hell_TxAudio() == 1u && !Pmr171Hell_Keyed());
     if (port >= 0) CHECK(ends >= 1 && last == 0);
     CHECK(Pmr171Hell_Sending());                       /* till TX is down: a press then still only stops */
-    float pk = 0;
-    for (uint32_t i = 0; i < nx; i++) pk = fmaxf(pk, fabsf(x[i]));
     CHECK(pk > 0.99f && pk <= 1.0f);                   /* the level the path's own gain is made for */
     /* 17.5 columns a second, 7 a character, 7 characters of dots and space round the text */
     const double s = (double)n / 48000.0, w = (double)(strlen(txt) + 7u) * 7.0 / 17.5;
