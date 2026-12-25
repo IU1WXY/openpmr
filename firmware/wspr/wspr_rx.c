@@ -314,6 +314,10 @@ static int peaks(struct wspr_rx *r, struct dec *d)
         d->cand[3 * at] = (float)b; d->cand[3 * at + 1] = snr; d->cand[3 * at + 2] = v;
     }
     r->cand += (uint32_t)nc;
+    if (r->pass == 0) {
+        r->npk = (uint8_t)nc;
+        for (int i = 0; i < nc; i++) r->pk[i] = WSPR_CENTER_HZ + (d->cand[3 * i] - 256.0f) * (WSPR_BB_FS / 512.0f);
+    }
     return nc;
 }
 

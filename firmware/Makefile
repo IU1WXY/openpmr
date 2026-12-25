@@ -1808,6 +1808,14 @@ build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h
 	cp $(OLG_SRC) build/olg_src.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
 
+# wspr-send: a beacon's samples through our receiver, its slots and every stop
+WSPRT    = wspr/wspr_tx.c sbflip/sbflip.c
+test: run-wspr-tx
+.PHONY: run-wspr-tx
+run-wspr-tx: build/test_wspr_tx
+	timeout 300 ./build/test_wspr_tx
+build/test_wspr_tx: test/test_wspr_tx.c wspr/wspr_tx.h wspr/wspr.h sbflip/sbflip.h $(ARN) $(WSPR) $(WSPRT) | build
+	$(CC) $(CFLAGS) -Iwspr -Isbflip test/test_wspr_tx.c $(ARN) $(WSPR) $(WSPRT) -lm -o $@
 # wspr glue: the decode's time limit, so the next slot is never lost (wspr-better-2); its own lines
 WSG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_wspr_glue.c
 WSG_T = $(if $(wildcard $(WSG_SRC)),build/test_wspr_glue)
