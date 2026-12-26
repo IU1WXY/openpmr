@@ -1,6 +1,8 @@
 # Changelog
 
-## Not released yet
+## 1.0-beta1-test.16 - 2026-12-26
+
+The fifteenth firmware build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test16.md) first: this build is bigger than test.15, so from test.14 or older put test.15 on first, or use a USB stick. Update the app along with the radio.
 
 Changes since test.15. Where a line does not say it was tried on the radio, no radio test is recorded here.
 
@@ -36,7 +38,7 @@ Changes since test.15. Where a line does not say it was tried on the radio, no r
 
 ### Digital modes
 
-- FT8, FT4, JS8, WSPR beacons, Olivia, SSTV and Hellschreiber sent by the radio itself now go out whatever "TX audio from" (Settings › Transmit) is set to. Before, the radio refused them unless it was on USB audio, and a new radio starts on mic. The setting stays as you left it, and the microphone works at your next PTT. An SSTV picture armed in the app goes out at your next PTT in place of your voice, or is dropped after 60 seconds. A KEYER clip sent in that time goes out as a clip, and a picture armed while you are transmitting waits for the next PTT. Tested on a computer, not on a radio. <!-- TX -->
+- FT8, FT4, JS8, WSPR beacons, Olivia, SSTV and Hellschreiber sent by the radio itself now go out whatever "TX audio from" (Settings › Transmit) is set to. Up to test.15 the radio refused its own sends unless it was on USB audio, and a new radio starts on mic. The setting stays as you left it, and the microphone works at your next PTT. An SSTV picture armed in the app goes out at your next PTT in place of your voice, or is dropped after 60 seconds. A KEYER clip sent in that time goes out as a clip, and a picture armed while you are transmitting waits for the next PTT. Tested on a computer, not on a radio. <!-- TX -->
 - FreeDV goes out on the sideband you pick, in 1600 and 700D. Before, it went out on the other one, so nobody on your sideband could read you, another OpenPMR radio included. FreeDV receive was already on the right side. Tested on a computer against FreeDV's own code, not on the air. <!-- TX -->
 - FreeDV 700D works with other stations' FreeDV programs, sending and receiving. Before, every carrier was 55.6 Hz too high, and neither side could read the other. A radio on an older version and one on this version can't hear each other in 700D, so update both. In 1600 the older one reads you as it is, and you read it with your radio on the other sideband. Tested on a computer against FreeDV's own code, not on the air. <!-- TX -->
 
