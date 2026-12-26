@@ -87,7 +87,7 @@
     if (builtIn && builtIn.ok && fw !== builtIn) {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = 'Use ' + builtIn.label + ' instead';
-      b.addEventListener('click', () => { fw = builtIn; fwWhy = ''; $('dfu-checks').replaceChildren(); update(); });
+      b.addEventListener('click', () => { if (busy || writing || updBusy) return; fw = builtIn; fwWhy = ''; $('dfu-checks').replaceChildren(); update(); });
       s.append(' ', b);
     }
     return s;
@@ -398,6 +398,7 @@
   $('dfu-file').addEventListener('change', async ev => {
     const f = ev.target.files[0];
     if (!f) return;
+    if (busy || writing || updBusy) return;   // the image is fixed once a step runs, as pmrFirmware.use guards
     const c = window.PmrImage.checkFile(new Uint8Array(await f.arrayBuffer()));
     const list = [li(f.name + ': ' + c.info.size + ' bytes' + (c.ok ? ', sectors 1 to ' + c.info.lastSector : ''))];
     if (c.ok && c.info.size === D.APP_END - D.APP_BASE) list.push(li('A backup of sectors 1-9: it goes back with the same ' +
