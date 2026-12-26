@@ -1155,7 +1155,7 @@ static _Bool auto_source_held(void)
     const uint8_t by = RadioManagement_KeyUpBy();
     return (by != TXSW_BY_LINE && by != TXSW_BY_PADDLE) || CatDriver_CatPttActive() || Pmr171CwBeacon_Running() || Pmr171CwText_Busy() || Pmr171Olivia_Keyed() || Pmr171Hell_Keyed()
            || Pmr171Aprs_Holding() || Pmr171Keyer_Holding() || ts.dmod_mode == DEMOD_DIGI || ts.tx_audio_source == TX_AUDIO_DIG
-           || ts.tx_audio_source == TX_AUDIO_DIGIQ
+           || ts.tx_audio_source == TX_AUDIO_DIGIQ || pmr171_own_src   /* own-source: an SSTV picture on the operator's PTT */
 #ifdef PMR171_CAT
            || Pmr171Oproto_PttActive()
 #endif

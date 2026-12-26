@@ -186,7 +186,7 @@ static void fresh(void)
     Pmr171CwText_Cancel();
     (void)Pmr171CwText_Send(0, 2, OPROTO_TS_CLEAR, (const uint8_t *)"", 0);
     (void)Pmr171CwText_Send(0, 5, OPROTO_TS_CLEAR, (const uint8_t *)"", 0);
-    ts.dmod_mode = dmod_of(); ts.tx_audio_source = TX_AUDIO_DIG; pmr171_decoder = HELLM ? 4 : 0;
+    ts.dmod_mode = dmod_of(); ts.tx_audio_source = TX_AUDIO_MIC; pmr171_decoder = HELLM ? 4 : 0;
     ts.digital_mode = md == ACL_RTTY ? DigitalMode_RTTY : md == ACL_PSK31 ? DigitalMode_BPSK : DigitalMode_None;
     db_cons = md == ACL_RTTY ? (uint32_t)RTTY : md == ACL_PSK31 ? (uint32_t)BPSK : (uint32_t)CW;
     ts.cw_keyer_speed = 25; ts.cw_keyer_mode = CW_KEYER_MODE_IAM_B;

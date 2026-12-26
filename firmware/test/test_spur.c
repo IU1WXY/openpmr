@@ -10,6 +10,7 @@
 #include <string.h>
 #include "rfpath.h"
 #include GLUE_SRC
+volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 #include "txpolicy.h"
 #include "txprotect.h"
 #define PMR171_BOARD 1
