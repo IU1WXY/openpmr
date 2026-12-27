@@ -29,7 +29,7 @@ The TX range is in Settings › Transmit and on the PA key's Power panel.
 |---|---|
 | Filters (the default) | What the radio's filters and power amplifier cover |
 | Regional | The bands of your region, inside what the filters cover |
-| Wide open | Anywhere the radio tunes, with no filter limit |
+| Wide open | Skips the filters' limit |
 
 Region (Settings › Transmit) is not set, IARU region 1, 2 or 3, Canada or United States. With Regional chosen and no region set, the radio says "TX off: pick a region first". IARU 1 is Europe, Africa, the Middle East, Turkey, Russia, Central Asia and Mongolia. IARU 2 is the rest of the Americas, with Greenland and Hawaii. IARU 3 is the rest of Asia, with Iran, Australia and the Pacific islands. The SWR trip and every other protection hold in all three choices. <!-- TX -->
 
