@@ -30,7 +30,7 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (27 Dec 2026 20:58 UTC)
 
-My last messages, 27 Dec 2026 UTC: about 03:45 "Stock needs to be measured to compare stray signals and yes for #2"; about 15:12 "we are a firmware project. We aren't going to modify radios"; 15:23 "Our manual will ultimately replace the manufacturers . so treat it that way"; 15:36 "my maim priority is having decoding work done and v/UHF working"; the last by 20:55: FreeDV out of the radio, Hell on hold, "a complete list of every digital mode and decoder. Broken up by companion app only or both" (the study runs: branch `modes-study`). Answers: `~/.local/state/openpmr/owner-questions.md`.
+My last messages, 27 Dec 2026 UTC: about 03:45 "Stock needs to be measured to compare stray signals and yes for #2"; about 15:12 "we are a firmware project. We aren't going to modify radios"; 15:23 "Our manual will ultimately replace the manufacturers . so treat it that way"; 15:36 "my maim priority is having decoding work done and v/UHF working"; the last by 21:15: "Don't build anything , just do a complete digital mode study" (done: `docs/reports/modes-study.md`). Answers: `~/.local/state/openpmr/owner-questions.md`.
 
 - **test.16 is out** (26 Dec 00:18Z): tag `v1.0-beta1-test.16` on 44b4e45cc (#437), files in `~/Work/rc/1.0-beta1-test.16/`. test.14 can't take it by cable: test.15 first, or a USB stick.
 - **Merged on 27 Dec**: #452 and #459 (2 m power control and its meter, about 3.5 W at most, shut three ways), #455 (RTTY prints nothing with no station), #456 (WSPR tile; a cut-short firmware file refused), #458. No open pull request of @IU1WXY's.
@@ -68,7 +68,7 @@ My last messages, 27 Dec 2026 UTC: about 03:45 "Stock needs to be measured to co
 
 ## Decisions in force
 - (27 Dec) 2 m transmit goes on once its stray signals are no stronger than the stock's own on the same radio (question 191, yes).
-- (27 Dec) FreeDV comes out of the radio, for good: companion app only (`docs/briefs/freedv-out.md`, starts Monday after the usage reset). Hell is on hold until its study is in.
+- (27 Dec) FreeDV comes out of the radio, for good: companion app only (`docs/briefs/freedv-out.md`, starts Monday after the usage reset). The modes study is in (`docs/reports/modes-study.md`, ranked by use): nothing from it is built until I say so, Hell too. No map work in the app for now.
 - (25 Dec) "swr on tx must always be below 2": every key-up of the coordinator's on my radio. "I hope your not keying long with swr above 2" (17:19Z) said it first.
 - (25 Dec) Own FT8, FT4, JS8 and WSPR sends from my radio on 40 and 20 m are allowed, 5 W or less (WSPR 1 W), once the antenna reads under 2; I'm told first.
 - (23 Dec) "Phone app will be 1.3".
