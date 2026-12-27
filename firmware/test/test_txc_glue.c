@@ -378,15 +378,17 @@ static void t_vu2m(void)
     Pmr171TxCarrier_Abort(rx_tune);
     CHECK(txc_vuf_was.ms == tick_ms && Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && fabsf(pf - now_f / 1.1f) < 1e-6f, "the next one from it: %f after %f", (double)pf, (double)now_f);
     /* a move while keyed: no step up for 250 ms there either */
-    ts.dmod_mode = DEMOD_FM, txc_vuf_was.f = 0.0f;
+    ts.dmod_mode = DEMOD_FM, txc_vuf_was.f = 0.0f, w_target = 2.5f;
     CHECK(Pmr171TxCarrier_Key(146520000u) == 0, "FM keyed");
     VU2M_RUN(160u);
     CHECK(Pmr171TxCarrier_Move(146600000u) == 0, "moved");
     const float at_move = ts.tx_power_factor;
-    for (unsigned i = 0; i < 4u; i++) VU2M_READ(2.0f);
+    for (unsigned i = 0; i < 4u; i++) VU2M_READ(1.5f);
     CHECK(ts.tx_power_factor == at_move, "a step up within 250 ms of a move");
+    for (unsigned i = 0; i < 4u; i++) VU2M_READ(1.5f);
+    CHECK(ts.tx_power_factor > at_move, "and none after it");
     Pmr171TxCarrier_Abort(rx_tune);
-    ts.dmod_mode = DEMOD_USB;
+    ts.dmod_mode = DEMOD_USB, w_target = -1.0f;
     /* TUNE is a steady carrier in any mode, its louder sound taken off the factor, so it stays under the row's top */
     ts.tune = 1, txc_vuf_was.f = 0.0f;
     CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && !txc_vuf.held && txc_vuf_amp == TXC_VUF_AMP_REST, "TUNE climbs");

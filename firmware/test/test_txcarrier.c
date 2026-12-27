@@ -545,6 +545,10 @@ static void test_vuf(void)
                 }
                 CHECK(most < TXC_VU_CAP_W - 0.3f && !l.low, "row %u, slope %.1f from %.4f: %.2f W", r, (double)s, (double)f0, (double)most);
             }
+    /* a radio weaker than the curve: little read at a factor where the curve is flatter; the step takes the steeper of the two slopes */
+    txc_vuf_start(&l, &b, 0.0300f, 4.0f, 0);
+    for (unsigned i = 0; i < 2u; i++) (void)txc_vuf_next(&l, 4.0f, 0.6f, 0);
+    VC(l.f > 0.0300f && 20.0f * log10f(l.f / 0.0300f) < 1.01f / 2.94f);
     /* within the settle time after a step: no step up; a reading high by TXC_VUF_HIGH is no reason to come down, more is; 6 W always is */
     txc_vuf_start(&l, &b, 0.0250f, 2.0f, 0);
     for (unsigned i = 0; i < 20u; i++) VC(txc_vuf_next(&l, 2.0f, 1.0f, 1) == 0.0250f && txc_vuf_next(&l, 2.0f, 3.2f, 1) == 0.0250f);
