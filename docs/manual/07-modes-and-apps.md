@@ -17,7 +17,7 @@ Sideband is your choice in every mode, digital modes too, and each mode starts o
 
 In SSB voice, a change of band puts you on the new band's side, whatever you left; a side you pick by hand holds until you change band. A side you pick for a digital mode is kept on every band, through power-off too. The digital screens show the side in use after the mode's name, as in `RTTY-L` or `FT8-U`. CW is its own mode with no sideband choice.
 
-<!-- source: docs/tester-guide.md, CLAUDE.md -->
+<!-- source: docs/tester-guide.md, firmware/settings/settings.c -->
 
 ## Every mode
 
