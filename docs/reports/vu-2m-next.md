@@ -40,3 +40,12 @@
 - If forward does read high for 250 ms after every step, more key-ups end with 79 than before: 5 % on this radio (1 % before), 15 to 17 % on one 2 to 3 dB stronger (1 to 4 %). Bench row 3 settles whether it does.
 - A keyed move lowers the factor to the top at the new frequency before the carrier moves. Before, the top was one figure for the band.
 - 5 W, or 4.5, needs to know how far other radios' meters are off: a second radio's counts beside an analyzer.
+
+## 3. SSB, AM, CW and data: the design
+1. **The fault.** Under a third of the peak's drive the amplifier gives next to nothing, so quiet speech is lost. `txc_vue` (in since #452, never called) puts the envelope through the inverse of the drive curve.
+2. **What a unit's curve is.** The bench's, moved: watts = a x curve(d x factor). The gain `a` drops out of the inverse, so only `d`, where the threshold sits, has to be learned.
+3. **Learning it.** Every steady carrier (FM, TUNE) climbs by the meter in steps of 1 dB, and each settled reading is a point on this unit's curve. Points go into 24 cells of 0.25 dB of factor, in RAM alone, each brought to one frequency by the band's slope. The fit picks `a` and `d` together, pulled toward the bench's curve. It needs three cells over 1 dB; else the bench's curve is used as it is.
+4. **The peak.** After a steady carrier within 500 kHz and 10 minutes: that carrier's factor less a tenth, as today. Otherwise the most at which a radio 3 dB stronger stays under 6 W peak, whether it needs 3 dB less drive or gives 3 dB more.
+5. **Every mode without a steady carrier** goes through it last, after the limiters, so RTTY, PSK and CW are held to the same peak.
+6. AM's own map is made for HF's amplifier. On 2 m it is a straight one, and the curve is undone once.
+7. What it can't know: how the phase moves with the level, and the true curve under 0.5 W on another radio.
