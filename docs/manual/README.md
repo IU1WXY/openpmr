@@ -2,6 +2,8 @@
 
 This is the manual for OpenPMR, open-source firmware for the Guohetec PMR-171, and its companion app. It describes the firmware and app on their way to 1.0. Some of it may be newer than the build you have; the [changelog](../../CHANGELOG.md) says which build has what.
 
+It is written to stand alone: with OpenPMR on the radio, this is the only manual you should need. If you had to look something up in Guohetec's, tell us what was missing.
+
 Start with [Your first hour](01-before-you-start.md#your-first-hour), and keep a way back to stock.
 
 ## Chapters
@@ -18,6 +20,7 @@ Start with [Your first hour](01-before-you-start.md#your-first-hour), and keep a
 | [8. The companion apps](08-the-app.md) | The web and desktop apps: connecting and what each page does |
 | [9. When something goes wrong](09-troubleshooting.md) | Start-up trouble, saved-settings warnings, reporting a problem |
 | [10. What it doesn't do yet](10-what-it-doesnt-do-yet.md) | What works in part and what isn't built |
+| [11. Sockets, power and battery](11-sockets-power-battery.md) | Every socket and its wiring, the two power sockets, the battery, the microphone's keys |
 
 ## How each state is written
 
