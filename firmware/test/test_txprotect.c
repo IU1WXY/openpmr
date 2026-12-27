@@ -1245,6 +1245,46 @@ static void test_reads_fail(void)
         CHECK(!out.unkey && n == 1000u, "control, %u of %u failing, the old in-a-row rule: no trip in 10 s", pat[k][1], pat[k][0]);
     }
 }
+/* vu-2m-mend: a forward count held 10 s, through the meter into the protection, as the glue passes it */
+static txpr_reason_t own_run(uint32_t hz, uint16_t count, uint8_t watt_w, _Bool row, _Bool early)
+{
+    fresh(); swr_auto = 0;
+    meters_init(&rd_m, METERS_PMR171, METERS_ANY_VARIANT);
+    rd_m.vu = 1, rd_m.vu_row = meters_vu_band(METERS_PMR171, 2u, hz);
+    in.watt_w = watt_w; in.freq_hz = hz; in.vu_row = row; in.watt_early = early;
+    tick(); key();
+    for (unsigned i = 0; i < 1000u && !out.unkey; i++) {
+        in.swr_new = meters_feed_pwr_trip(&rd_m, count, 62, 100, 100, 100, 100);
+        if (in.swr_new)
+            in.swr = rd_m.trip_swr, in.fwd_w = rd_m.trip_fwd_w, in.shown_w = rd_m.pwr.fwd_x1_w, in.swr_fwd_w = rd_m.trip_fwd_x1_w;
+        tick();
+    }
+    in.vu_row = 0; in.watt_early = 0;
+    return out.tripped;
+}
+static void test_vu_own_limit(void)
+{
+    static const struct { uint32_t mhz; uint16_t count; uint8_t watt_w, row, early, trips; } c[] = {
+        { 146, 279, 4, 1, 0, 0 },   /* 3.64 W true, 4.29 by the line */
+        { 146, 297, 4, 1, 0, 0 }, { 146, 299, 4, 1, 0, 1 }, { 146, 243, 3, 1, 0, 0 }, { 146, 246, 3, 1, 0, 1 }, { 146, 346, 5, 1, 0, 0 }, { 146, 352, 5, 1, 0, 1 },
+        { 146, 366, 20, 1, 0, 0 }, { 146, 367, 20, 1, 0, 1 }, { 146, 366, 6, 1, 0, 0 }, { 146, 367, 6, 1, 0, 1 },      /* the cap, where it was, whatever the limit */
+        { 146, 367, 5, 1, 0, 1 }, { 146, 367, 1, 1, 0, 1 },
+        { 146, 440, 4, 1, 1, 0 }, { 146, 460, 4, 1, 1, 1 },     /* the detector still settling */
+        { 146, 279, 4, 0, 0, 1 },   /* no row's watts: the stop's */
+        { 446, 180, 4, 1, 0, 0 }, { 446, 181, 4, 1, 0, 1 }, { 446, 240, 20, 1, 0, 0 }, { 446, 241, 20, 1, 0, 1 } };    /* 70 cm: the line alone, as it was */
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+        const txpr_reason_t r = own_run(c[i].mhz * 1000000u + 520000u, c[i].count, c[i].watt_w, c[i].row, c[i].early);
+        CHECK(r == (c[i].trips ? TXPR_WATT_HIGH : TXPR_OK), "%u MHz, %u counts, limit %u W: %d (%.2f W shown, stop %.2f)", (unsigned)c[i].mhz, c[i].count, c[i].watt_w, (int)r, (double)in.shown_w, (double)in.fwd_w);
+    }
+    /* on HF never, and a reading not known is over, whatever is shown */
+    for (unsigned i = 0; i < 4u; i++) {
+        fresh(); swr_auto = 0; in.watt_w = 4; in.freq_hz = i == 0u ? 14200000u : 146520000u; in.vu_row = 1;
+        tick(); key(); in.swr_new = 1; in.swr = 1.0f; in.fwd_w = i == 1u ? NAN : 5.0f; in.shown_w = i == 2u ? NAN : i == 3u ? 0.0f : 3.0f;
+        ticks(25);
+        CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "case %u: %d", i, (int)out.tripped);
+        in.vu_row = 0; in.swr_new = 0;
+    }
+}
 /* meter-reads: failing battery and NTC reads end unknown: keyed, the PA temperature trip unkeys; then refused */
 static uint16_t rd_adc1_fail(uint8_t adc, uint8_t ch)
 {
@@ -2084,6 +2124,7 @@ int main(void)
     test_reads_adc1_fail();
     test_reads_adc1_share();
     test_vu_uncal();
+    test_vu_own_limit();
     test_temp();
     test_temp_setting();
     test_temp_keyed();

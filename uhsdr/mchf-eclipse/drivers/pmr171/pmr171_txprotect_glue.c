@@ -320,6 +320,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .pre_next_ms = pre_next,        //   and of the second's, leaves out the time before the drive-on
         .fwd_w = fwd_last,
         .shown_w = shown_last,          // fix-133-6: the tune floor's, the tuner's watts
+        .vu_row = Pmr171Meters_VuRowOn() != 0,     // vu-2m-mend: a watt limit under the V/UHF cap goes by them
         .swr_fwd_w = fwd_x1_last,
         .carrier_due = carr_due,     // tx-guards
         .fwd_none = carr_none,

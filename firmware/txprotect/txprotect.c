@@ -165,6 +165,15 @@ uint32_t txpr_post_drive_ms(uint32_t now_ms, uint32_t drive_ms)
     return (int32_t)after > 0 ? after : 0u;
 }
 
+/* vu-2m-mend: the watts the watt limit takes.  A V/UHF row's stop reads the larger of its table and the old line, so the cap comes no
+ * later than it did; a user's own limit under the cap goes by the watts the meter shows, or 3.6 W true tripped a limit of 4.  Over the
+ * cap by the stop's watts, or with either not known, it is the stop's, whatever the limit: at the cap itself the two say the same */
+static float own_w(const txpr_board_t *b, const txpr_in_t *in)
+{
+    const float cap = (float)b->vu_watt_cap_w * (in->watt_early ? TXPR_EARLY_HIGH : 1.0f);
+    return in->vu_row && in->freq_hz >= b->vu_from_hz && in->fwd_w <= cap && in->shown_w > 0.0f ? in->shown_w : in->fwd_w;
+}
+
 /* pa-derate: the highest step at temp_c under the limit in force tlim: the lowest of the row's points reached */
 static uint8_t derate(const txpr_board_t *b, int16_t tlim, int16_t temp_c)
 {
@@ -451,7 +460,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         const uint32_t wgap = sat_add(p->watt_wait_ms, in->dt_ms - pre);
         p->watt_wait_ms = in->swr_new ? 0u : wgap;
         /* vu-join: a settling detector's result with the most it reads too high taken off: over is over, under says nothing */
-        const float fw = in->watt_early ? in->fwd_w / TXPR_EARLY_HIGH : in->fwd_w;
+        const float fo = own_w(b, in), fw = in->watt_early ? fo / TXPR_EARLY_HIGH : fo;
         if (p->latch == TXPR_OK && in->swr_new && !(in->watt_early && fw <= (float)lim)) {
             /* vu-uncal (the owner, 17 Dec 2026): until the V/UHF meter factor is measured, an unknown reading on
              * V/UHF passes at the lowest step only, with the SWR trip on and live (its forward over the meter's
