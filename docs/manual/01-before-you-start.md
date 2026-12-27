@@ -43,6 +43,16 @@ On a radio that isn't a PMR-171, the radio asks at start-up: "Is this radio a PM
 
 <!-- source: docs/tester-guide.md, README.md, docs/install.md -->
 
+## Warranty
+
+OpenPMR is free software under the GPL and comes with no warranty.
+
+Guohetec's warranty on the radio, as its manual gives it, is 12 months from the date of sale for the radio and 1 month for the battery, the accessories and the screen, with shipping at your cost. It leaves out damage from misuse, opening or modifying the radio, lightning, over-voltage, drops, and water or corrosion. Claims go to Guohetec or your dealer, so keep your proof of purchase.
+
+Whether installing OpenPMR changes what Guohetec will cover is not known. Its manual says nothing about other firmware. Ask your seller first if it matters to you.
+
+<!-- source: Guohetec's manual V2.1 -->
+
 ## What OpenPMR keeps from your radio
 
 OpenPMR never writes where the stock firmware keeps your channels and settings, and never writes the chip that holds your radio's calibration. It never touches the bootloader, the stock's small program at the start of the flash that installs `FW-NEW.bin` from a USB stick, so the stick stays a way back to stock. OpenPMR copies your stock channels into its own store once, at the first start, and keeps its own settings and channels in separate flash sectors.

@@ -196,6 +196,29 @@ Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87
 
 <!-- source: docs/settings-app.md §1, docs/tester-guide.md, docs/public/release-notes-test11.md, README.md -->
 
+## Coming from the stock SET menu
+
+| Stock item | In OpenPMR's Settings |
+|---|---|
+| KEY-LED; LED_BRIGHTNESS | Display › Key light; LED brightness |
+| BACKLIGHT; AUTO-SLEEP | Display › Brightness; Screen sleep |
+| KEY-VOLUME | Sound › Key beep |
+| OUT-BAND-EN | Nothing to switch on: the dial leaves the bands unless Receive › Band pull is on |
+| TX-EN | Transmit › TX lock, which works the other way round (on stops transmit). <!-- TX --> |
+| VSWR-THRESHOLD | Transmit › SWR trip, 2 to 10, never off. <!-- TX --> |
+| VSWR-TUNER | Radio › Auto tune at SWR (when a tune starts) and Tuner accepts SWR (what counts as matched). <!-- TX --> |
+| TOT-TIMER | Transmit › TX timer. <!-- TX --> |
+| VOX_EN, VOX_THRESHOLD | Transmit › VOX, VOX level. <!-- TX --> |
+| FAN-EN-TEMP, FAN-AUTO | Radio › Fan on at, Fan follows temp |
+| HOUR, MINUTE, SECOND | Position and time › Time, with Clock set by hand |
+| DBM_EN | Display › Signal in dBm |
+| EX_SQL (squelch in every mode) | None. Squelch is for FM and FreeDV |
+| GPS_TRANS (passes GPS data to the computer) | None |
+| FW-VERSION; ABOUT | The ABOUT tile |
+| ABOUT › CALLSIGN | Modes › FT8 station |
+
+<!-- source: docs/stock-firmware.md §3, docs/settings-app.md §1, development/hidden-settings.md -->
+
 ## Settings that are hidden or held
 
 Some of UHSDR's and the stock's settings are left out on purpose. Each is listed with its reason in `development/hidden-settings.md`. The ones you'll notice:

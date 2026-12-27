@@ -101,6 +101,8 @@ It can also serve Hamlib's rigctld on 127.0.0.1, so WSJT-X, JS8Call, fldigi and 
 
 <!-- source: docs/rigctld.md, web/README.md -->
 
+To write your own software, the radio's own protocol is in [protocol.md](../protocol.md). Programs written for the stock CAT commands use the same USB serial port; a few values they set, such as calibration, last only until the radio is switched off ([chapter 4](04-settings.md#8-links)).
+
 ## Update, back to stock, and the stock backup
 
 Radio › Update writes OpenPMR to the radio, backing it up first ([chapter 2](02-install-update-back.md)), and can put Guohetec's stock firmware back ([chapter 2](02-install-update-back.md#going-back-to-stock)). The app asks in its own page before anything risky: Cancel has the focus and Esc is No.

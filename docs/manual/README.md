@@ -21,6 +21,7 @@ Start with [Your first hour](01-before-you-start.md#your-first-hour), and keep a
 | [9. When something goes wrong](09-troubleshooting.md) | Start-up trouble, saved-settings warnings, reporting a problem |
 | [10. What it doesn't do yet](10-what-it-doesnt-do-yet.md) | What works in part and what isn't built |
 | [11. Sockets, power and battery](11-sockets-power-battery.md) | Every socket and its wiring, the two power sockets, the battery, the microphone's keys |
+| [12. Specifications](12-specifications.md) | Frequencies, modes, supply, weight, measured power by band |
 
 ## How each state is written
 

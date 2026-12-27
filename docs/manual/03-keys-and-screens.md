@@ -55,6 +55,47 @@ Built and tested on a computer; no USB keyboard has been tried on a radio yet.
 
 <!-- source: firmware/uikeys/uikeys.c (map_main), docs/stock-firmware.md §1, docs/public/release-notes-test11.md, docs/tester-guide.md -->
 
+## Turning on and off
+
+Hold the power key until the screen comes on; Guohetec's figure is about 3 seconds. To switch off, hold it for 3 seconds. OpenPMR saves your settings as it switches off and comes back where you left it.
+
+## Entering a frequency
+
+Type the frequency in kHz, then press MENU or the knob.
+
+| To get | Type |
+|---|---|
+| 7.074 MHz | 7074 |
+| 14.270 MHz | 14270 |
+| 14.0705 MHz | 14070.5 |
+| 145.670 MHz | 145670 |
+
+The `.` key puts in the decimal point, for parts of a kHz. You can type up to 8 digits. Hold MENU or the knob to give up. A frequency the radio can't tune says "Out of range for this radio". The stock manual shows another way of typing it (in MHz or Hz), which doesn't work here.
+
+<!-- source: firmware/uikeys/uikeys.c (entry_key, uk_entry_hz) -->
+
+## Typing on the number keys
+
+You can type words on the number keys (the radio's or the hand microphone's) in two places: an A-CALL slot, and a JS8 message ([chapter 7](07-modes-and-apps.md#writing-a-js8-message-on-the-radio)).
+
+| Key | Letters and signs |
+|---|---|
+| 0 | space, 0 |
+| 1 | . , ? / - ' ! : = + @ < > 1 |
+| 2 to 9 | ABC2, DEF3, GHI4, JKL5, MNO6, PQRS7, TUV8, WXYZ9 |
+
+MODE switches between three ways of typing:
+
+- ABC: press a key again within a second to step through its letters. Wait, or press ▶, to move on. An A-CALL slot starts this way, which suits call signs.
+- T9: press each letter's key once and the radio guesses the word. Turn the knob (or ▲ ▼) for another guess, and ▶ to take it.
+- 123: digits.
+
+◀ deletes. To write an A-CALL text, open the A-CALL tile, pick the slot, press ▶, type, and press MENU or the knob to keep it. Hold to leave the slot as it was. A slot holds 32 characters, and a sign the mode can't send is left out.
+
+Channel names, and your call sign and grid in Settings, are picked with the knob instead. A USB keyboard types into all of them except channel names. Tested on a computer; typing on the keys has not been checked on a radio for this manual.
+
+<!-- source: firmware/t9/t9.c, firmware/uiapps/uiapps.c (acall_key), uhsdr/mchf-eclipse/drivers/pmr171/pmr171_acall_glue.c -->
+
 ## Channel mode and the channel programmer
 
 Hold BAND to open Channels, a page of lists; a list, a panel or a decoder's screen that is open closes first. In the Apps grid and its screens, hold MENU to leave them first. My channels, the first line, holds your own 1000. Under it are the built-in lists: first those of the Region set in Settings, then the rest under headings.
@@ -91,6 +132,59 @@ A scan of a built-in list passes over its data channels (K in the list), such as
 The TX row is on or off. It is on for every channel unless you turn it off: old channels, new channels and any channel saved from the VFO all start with TX on. With TX off, the channel line shows " TXOFF", and every key-up on that channel is refused: PTT, the mic, CAT and the app's PTT, and TUNE. The screen shows "TX off: set off for channel", and the radio's links report it as refusal 64. The app's PTT gets it in the answer, before anything keys. The tuner's own refusal on that channel (TUNE, or the automatic trigger) shows the same text. In the app's channel table the row is the "TX off" box.
 
 TX off holds while the radio is on that channel. It lifts when you turn the row back on, when you pick another channel, and when you leave channel mode with A/B for the VFO. A frequency set that moves the radio off the channel's frequency also lifts it, because that set takes the radio out of channel mode to the VFO: CAT and Hamlib, the app's link, the knob, a band key or the keypad. A set to the frequency the radio is already on lifts nothing. TX off is a setting you pick: TX lock, the TX range and the protections are separate and unchanged. <!-- TX -->
+
+## Make and name a channel
+
+1. Set up the VFO as you want the channel: frequency, mode, filter.
+2. Hold BAND, turn to My channels and press MENU.
+3. Turn to an empty line and press MENU.
+4. Give it a name: the knob picks each character, ◀ ▶ move along, and MENU saves. The characters are capitals, digits, space, `-`, `/` and `.`.
+5. To change it later, go to the channel and press MENU. The channel programmer has these rows:
+
+| Row | What it sets |
+|---|---|
+| TX tone, RX tone | CTCSS tones for FM |
+| DCS | A DCS code, kept with the channel. OpenPMR doesn't send or check it |
+| Offset | How far the transmit frequency is from the receive one: 0, or plus or minus 100, 500, 600 kHz, 1, 1.6, 5 or 7.6 MHz |
+| Power | The channel's own power |
+| Skip | Leaves the channel out of a scan |
+| TX | Off refuses every key-up on this channel |
+| Name | As above |
+| Clear, Save over | Empties the channel, or writes the VFO over it |
+
+A channel copied from the stock radio may show as DMR. OpenPMR can't receive or send DMR voice.
+
+The app's Channels page does all of this on a bigger screen, and can fill empty places from the lists for your region ([chapter 8](08-the-app.md#channels-by-region)).
+
+<!-- source: firmware/chanui/chanui.c, firmware/chanui/chanui.h -->
+
+## If you know the stock keys
+
+Most keys do what they did. These don't:
+
+| Key | On the stock radio | On OpenPMR |
+|---|---|---|
+| MENU | press to confirm, hold for the apps | press for the Apps grid, hold for the key list |
+| AF, held | channel mode | mute. Channel mode is BAND held |
+| BAND, held | CW settings | channel mode. CW settings are in the MODE list: CW, then ▶ |
+| MODE, held | USB or LSB, FM width | the mode's own settings. LSB and USB are both in the MODE list |
+| PA, held | jumps between the 5 W and 20 W ranges | TX lock on or off. <!-- TX --> |
+| DSP, held | NR and NB off | noise reduction and the notches off |
+| `.`, held | 5 W carrier | nothing. For a tune carrier see [chapter 5](05-transmitting.md#an-outside-automatic-tuner). <!-- TX --> |
+
+<!-- source: docs/stock-firmware.md §1, firmware/uikeys/uikeys.c (map_main) -->
+
+## Getting the most from receive
+
+1. Pick the band, the mode and the frequency. Set the volume with AF.
+2. RF opens RF gain, IF gain, AGC, squelch and preamp. Turn the gains up for weak signals and down when strong ones distort or the noise is loud. More gain brings more noise with it. Guohetec advises keeping RF gain at 50 or less.
+3. BW narrows the filter to shut out neighbours. Press it, then turn the knob.
+4. NR turns noise reduction on. DSP has its strength, the noise blanker and the notches.
+5. Hold BW to set how much spectrum you see.
+
+The S-meter isn't checked against a known signal.
+
+<!-- source: docs/stock-firmware.md §3, chapter 4 -->
 
 ## The panels
 

@@ -53,6 +53,15 @@ A logging or digital-mode program can use the radio's USB audio and CAT. It can 
 
 <!-- source: docs/rigctld.md, docs/tester-guide.md -->
 
+For FT8 with a program such as WSJT-X:
+
+1. Connect the USB-C cable. The radio shows up as a sound card and a serial port.
+2. In the program, pick the radio's sound card for input and output, and set CAT as [rigctld.md](../rigctld.md) describes for your program.
+3. Set "TX audio from" to USB audio, or use the program's Data mode, which picks the radio's DIGI. <!-- TX -->
+4. Key at low power first and check the SWR. <!-- TX -->
+
+Wireless FT8 from a phone over Bluetooth, which the stock radio offers, isn't built.
+
 ## Notes on the modes
 
 - FT8 and FT4: decoding, free text, directed CQs, compound calls and the CQ call. The list comes in two parts, the strongest first in time for a reply, then the weaker ones up to about 5 seconds into the next slot.
@@ -71,6 +80,27 @@ Scanning, the SWR sweep, GPS time and grid squares, satellite tracking with Dopp
 The scope and waterfall are OpenPMR's own. Some frequencies show birdies, and the waterfall shows marks while you tune.
 
 <!-- source: README.md, docs/tester-guide.md -->
+
+## CW: set-up and automatic calls
+
+1. Plug the key or paddle into the 3.5 mm jack on the back ([chapter 11](11-sockets-power-battery.md#on-the-back)).
+2. Pick CW with MODE.
+3. In the Modes list, press ▶ on CW for the keyer: Speed (5 to 48 wpm), Keyer (iambic, reversed, straight), Pitch and Break-in. Set a straight key to straight. <!-- TX -->
+4. Settings › Modes has the rest: weight, paddles reversed, TX-to-RX delay (80 ms to start), the decoder and practice.
+5. To practise, turn CW practice on: the paddles sound at the pitch you set and every key-up is refused. Turn it off to transmit. The Koch trainer teaches the letters. <!-- TX -->
+
+OpenPMR has no sidetone while it transmits yet.
+
+The decoder prints what it hears on the text screen. To type CW and have the radio send it, use a USB keyboard or the app.
+
+Automatic calls (A-CALL) send stored texts in CW, RTTY, PSK31 or Feld Hell:
+
+1. Open the A-CALL tile, pick a slot and press ▶ to type its text ([typing](03-keys-and-screens.md#typing-on-the-number-keys)).
+2. In Settings › A-CALL set the mode, the count (1 to 99) and the delay between calls (1 to 60 s), and switch the slot on.
+3. Put the radio in that mode. On the A-CALL screen press 1 to 8, or on the main screen hold 1 to 4. <!-- TX -->
+4. PTT stops it. <!-- TX -->
+
+<!-- source: firmware/settings/settings.c, firmware/uiapps/uiapps.c, CHANGELOG.md -->
 
 ## Writing a JS8 message on the radio
 

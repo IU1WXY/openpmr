@@ -47,6 +47,12 @@ Built and tested on a computer, so treat the first use as a test: the scope and 
 | Q900 and TBR-119 | The tables are keyed by model, but no unit has been tried. |
 | Our own bootloader | Not scheduled. |
 
+## DMR
+
+DMR voice isn't built. The `.` key opens a DMR screen that is groundwork only, and the stock's DMR menu (call type, time slot, colour codes, IDs, tones) isn't there. Keep the stock firmware if you need DMR.
+
+The stock menu's Q-CHAT and MESSAGE entries, and the phone app that sends text and pictures over Bluetooth, have no counterpart in OpenPMR. MESSAGE does nothing on the stock radio either.
+
 ## Not planned
 
 Winlink through Pat and ARDOP, VARA and VarAC, M17, propagation and solar data. Later, with nothing built: TCI for SDR programs, SOTA spots in the app, flight and boat tracking. [coverage.md](../coverage.md) and [deferred-features.md](../deferred-features.md) give each one's reason.

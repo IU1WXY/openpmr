@@ -172,6 +172,38 @@ The radio takes about 0.16 seconds to get its carrier up. What you key in that t
 
 The CW keyer's settings (speed, type, pitch, break-in) are on MODE › CW › ▶. These timings are tested on a computer, not on a radio. <!-- TX -->
 
+## Setting up your voice
+
+1. In USB or LSB, hold MODE for Mic gain and Compressor. FM and AM have their own Mic gain there. "TX audio from" must be mic, and Mic type (Settings › Transmit) must suit your microphone: electret or dynamic. <!-- TX -->
+2. Key into a dummy load or a clear frequency and speak as you normally would, watching the watts. <!-- TX -->
+3. If the watts barely move on speech, raise Mic gain. If the radio shows power when you're keyed and saying nothing, lower it. <!-- TX -->
+4. Listen to yourself on a second receiver. If you sound rough, turn the compressor down or off and lower Mic gain. <!-- TX -->
+
+The stock manual's figures for mic gain and compression are on a different scale, so don't copy them. OpenPMR starts at Mic gain 15 and compressor 2. TX bass, treble and EQ are in Settings › Transmit. No mic setting has been judged by ear on a radio yet. <!-- TX -->
+
+## Working an FM repeater
+
+A repeater listens on one frequency and sends on another, and often wants a sub-tone. You receive on its output and transmit on its input. OpenPMR transmits FM on 10 m and 6 m once you allow it ([above](#10-m-and-6-m-off-until-you-allow-them)), and not yet on 2 m or 70 cm, so there you can set a repeater up and listen. No repeater has been worked with OpenPMR in any record we have. <!-- TX -->
+
+Take a repeater with output 29.660 MHz, input 29.560 MHz (100 kHz down) and an 88.5 Hz tone.
+
+With a channel, which you keep:
+
+1. Type 29660, press MENU, pick FM with MODE.
+2. Save it to My channels ([chapter 3](03-keys-and-screens.md#make-and-name-a-channel)).
+3. Press MENU on the channel. Set Offset to -100 kHz and TX tone to 88.5. Set RX tone only if the repeater sends one and you want to hear nothing else. <!-- TX -->
+
+With the two VFOs, for one visit:
+
+1. On VFO A type 29660 and pick FM.
+2. Press A/B, type 29560 and pick FM. Press A/B to go back to 29660.
+3. Press SPLIT. The screen says "Split on: TX on the other VFO". <!-- TX -->
+4. Hold SPLIT for the CTCSS panel and set TX tone to 88.5. Some repeaters open on a 1750 Hz tone burst instead: set Tone burst. <!-- TX -->
+
+Set the squelch with RF. Built and tested on a computer; the tones and the offset haven't been seen on a radio. <!-- TX -->
+
+<!-- source: firmware/chanui/chanui.c, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uikeys_glue.c, docs/coverage.md -->
+
 ## Stopping a send
 
 PTT stops anything the radio is sending by itself: FT8, FT4, JS8, Olivia, Hellschreiber, APRS, SSTV, CW, RTTY and PSK text, the CW beacon, A-CALL and KEYER clips. That press doesn't transmit: the screen says "stopped: let go, then press to talk". In CW, a paddle stops the send and transmits at once. PTT from a program or the app does the same. PTT also stops TUNE, a tune and the SWR sweep. PTT off from a program or the app ends those too, and some programs send it by themselves (JS8Call does when it disconnects). <!-- TX -->

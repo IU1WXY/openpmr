@@ -1,6 +1,6 @@
 # Manual: standing on its own
 
-Job: a reader with OpenPMR on the radio should never need the maker's manual (Guohetec's User Manual V2.1, 42 pages, kept local). Started from d5a9165f3. No build, radio or probe was used. Facts in our words only. Items 1 and 5 are one commit.
+A reader with OpenPMR should never need the maker's manual (V2.1, 42 pages, kept local). From d5a9165f3; no build or radio. Items 1 and 5 are one commit.
 
 ## Their topics and where ours covers them
 
@@ -73,9 +73,6 @@ Job: a reader with OpenPMR on the radio should never need the maker's manual (Gu
 
 ## Left
 
-- Still not known: size of the radio, receive current, sensitivity; the checks are in chapter 12.
-- Lines marked `decoder-proof` and `V/UHF TX: fill in` not touched. Chapter 12's 2 m and 70 cm row has the V/UHF marker too.
-
-## Next
-
-Write chapters (item 2), check claims (item 4), drawings (item 3).
+- Still not known: size of the radio, run time, receive current, sensitivity; the checks are in chapter 12.
+- 23 unclear points: 16 settled, 7 with something not known. Chapter 12's 2 m and 70 cm row carries the `V/UHF TX` marker.
+Next: drawings (item 3).

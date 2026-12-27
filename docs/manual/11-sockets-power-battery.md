@@ -26,7 +26,14 @@ The pack clips on the back of the radio and holds 5 Ah, by Guohetec's figure. Fu
 
 The voltage on the main screen turns yellow under 14.0 V and red under 13.2 V. Those colours are set for the battery, so a 13.8 V supply shows yellow and a 12 V supply red. Nothing is wrong when they do.
 
-Guohetec's advice: keep the pack out of the sun and the heat, use no other charger, and if you don't use it, charge it fully once a month.
+To look after it, Guohetec says:
+
+- keep the pack out of the sun and don't use it in high heat;
+- charge it only with the original charger;
+- if it sits unused, charge it fully once a month, or it can be damaged;
+- don't throw it in a fire or out with the household waste. Take a worn pack to a battery recycling point.
+
+OpenPMR can switch the radio off when the supply falls below a level you set (Settings › Radio, Low voltage cutoff). It is off to start. The level that is safe for this pack is not known.
 
 ## On the front
 
@@ -47,12 +54,12 @@ Each antenna socket has its own frequencies. The radio picks the socket by the f
 | Battery connector | the battery pack, nothing else |
 | DC input | see above |
 | USB-A | the USB stick for updates, a keyboard, an encoder wheel. It doesn't charge other devices |
-| USB-C | your computer: the app, CAT and sound |
+| USB-C | your computer: the app, CAT and sound. Guohetec's limit on the USB ports is 5 V |
 | Headphones | receive audio |
 | ACC | on the stock firmware, a PTT output for an amplifier. OpenPMR doesn't drive it yet, so it won't key one |
 | RS232 | serial CAT, 9600 baud unless you change it in Settings › Links. Built, not yet seen on a radio |
 | CW key, 3.5 mm | straight key: tip key, sleeve ground. Paddle: tip dot, ring dash, sleeve ground |
-| Network | nothing yet in OpenPMR |
+| Network | nothing in OpenPMR. The stock V3.7.7 uses it to connect the radio to Guohetec's remote service |
 
 If your paddle sends dashes for dots, turn on "paddles reversed" in Settings › Modes. <!-- TX -->
 
