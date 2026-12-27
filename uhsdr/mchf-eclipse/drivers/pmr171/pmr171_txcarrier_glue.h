@@ -13,7 +13,7 @@ int      Pmr171TxCarrier_PathMoved(uint32_t hz);   /* fix-318-3: keyed, 1 when F
 /* txif-import: 1 when a key-up at hz in the current mode uses the TX IF and the unit's is not loaded or
  * out of range (TXR_TX_IF_UNKNOWN); 0 otherwise. */
 int      Pmr171TxCarrier_IfRefused(uint32_t hz);
-/* spur-guard: 1 when hz, the frequency that would go out, is on 10 m or 6 m with the "10 m and 6 m TX" row off (TXR_SPUR). */
+/* spur-guard: 1 when hz, the frequency that would go out, is on 10 m or 6 m with the "10 m and 6 m TX" row off, or on 2 m (TXR_SPUR). */
 int      Pmr171TxCarrier_SpurRefused(uint32_t hz);
 extern uint8_t pmr171_spur_tx;             /* EEPROM_PMR171_SPUR_TX, that row: 1 allows it, 0 (the default) not */
 int32_t  Pmr171TxCarrier_CwOffset(uint32_t hz);   /* bandpath-fix part 3: the CW carrier's offset from the dial */
@@ -27,6 +27,7 @@ void     Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active,
 int      Pmr171TxCarrier_FmByChip(uint32_t hz);
 int      Pmr171TxCarrier_NarrowFmByChip(uint32_t hz);
 int      Pmr171TxCarrier_FmIqRefused(uint32_t hz);   /* fix-318-4: 1 for FM on the IF path with the board's I/Q row not known (txc_fm_iq_unknown) */
+uint8_t  Pmr171TxCarrier_VuNo(uint32_t hz);          /* vu-2m-numbers: 70 cm but FM, narrow, from the microphone: its txr_reason_t, 0 none */
 int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from the model's direct-FM edge (txsw_fm_hi_hz) with a BK4819 direct value not known */
 /* Step 8 after the switch keyed an HF path (none otherwise): 0 done or not needed,
  * 1 refused or a write failed (the caller unkeys). */
@@ -46,6 +47,9 @@ int      Pmr171TxCarrier_Move(uint32_t hz);
 void     Pmr171TxCarrier_Reading(float fwd_w, float fit_w);   /* txc-fm-digi-2: a new forward W; keyed FM on the direct path, the power loop;
                                                                 * pwr-watts-up-2: fit_w meter-fit's watts at x1, read with power in watts */
 int      Pmr171TxCarrier_CwGap(void);            /* tx-guards */
+/* vu-2m-drive: the I/Q factor on a V/UHF band that keys by the IF path (txc_vu_path): keyed, what its rule has it at; else where
+ * a key-up at hz starts.  0: hz isn't on such a band; -1: its row waits on the bench, no drive; 1: *pf */
+int      Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf);
 int      Pmr171TxCarrier_VuLow(void);            /* vu-join: 1 keyed on V/UHF with no drive level that gives the band's least watts */
 float    Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised);   /* vu-join: the watts a power step gives there, 0 where it isn't keyed */
 float    Pmr171TxCarrier_FmLowW(void);           /* tx-guards */

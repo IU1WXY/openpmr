@@ -25,13 +25,14 @@ enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY };
 static struct { uint8_t dmod_mode, digital_mode; bool cw_text_entry, ptt_req; } ts;
 
 /* the checks, in the chain's order */
-enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_VUMODE, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_FAULT, S_IF, S_VU, S_FMHI, S_FMIQ, S_CPL,
+enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_VUMODE, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_FAULT, S_IF, S_VU, S_VUNO, S_FMHI, S_FMIQ, S_CPL,
           S_SWITCH, S_HOP, S_CRYPT, S_N };
 static bool fdv_ready = true;   /* flash-700d: FreeDV 700D's codebooks in */
 static const char *const st_name[S_N] = { "freq", "tx-disable", "bound", "bad mode", "protection", "policy", "V/UHF mode",
-    "CW practice", "a start the rescue made", "channel TX off", "stray signals (76)", "unkey fault", "TX IF", "VHF/UHF", "FM high", "FM IF (68)", "coupling (59)", "switch", "hop", "crypt" };
+    "CW practice", "a start the rescue made", "channel TX off", "stray signals (76)", "unkey fault", "TX IF", "VHF/UHF", "70 cm but its FM (80)", "FM high", "FM IF (68)", "coupling (59)", "switch", "hop", "crypt" };
 static bool on[S_N];
 static int drops, notes, protect_asked;
+static txp_result_t vu_as = TXP_REFUSED_VU_MODE;   /* vu-2m-fix: or TXP_REFUSED_SPUR, on 2 m */
 static uint8_t noted;
 static const char *crypt_why;
 static int fails;
@@ -43,7 +44,7 @@ static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m)
 {
     (void)hz; (void)m;
     return on[S_BOUND] ? TXP_REFUSED_HW_BOUND : on[S_BADMODE] ? TXP_REFUSED_BAD_MODE
-         : on[S_POLICY] ? TXP_REFUSED_TX_LOCK : on[S_VUMODE] ? TXP_REFUSED_VU_MODE : TXP_OK;
+         : on[S_POLICY] ? TXP_REFUSED_TX_LOCK : on[S_VUMODE] ? vu_as : TXP_OK;
 }
 static int Pmr171TxProtect_KeyUp(void) { protect_asked++; return on[S_PROTECT] ? TXPR_VSWR_HIGH : TXPR_OK; }
 static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return on[S_SPUR]; }   /* test_spur has it */
@@ -52,6 +53,7 @@ static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return on[S_IF]; }
 static int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return on[S_VU]; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return on[S_FMHI]; }
 static int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return on[S_FMIQ]; }
+static uint8_t Pmr171TxCarrier_VuNo(uint32_t hz) { (void)hz; return on[S_VUNO] ? TXR_VU_MIC : 0u; }
 static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return !on[S_CPL]; }
 static int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return on[S_SWITCH] ? TXPR_TX_PATH_UNKNOWN : 0; }
 static int Pmr171Hop_TxRefuse(void) { return on[S_HOP]; }
@@ -101,6 +103,7 @@ static uint8_t reason_of(int s)
     case S_IF:      return TXR_TX_IF_UNKNOWN;
     case S_VU:      return TXR_VU_UNKNOWN;
     case S_VUMODE:  return TXR_VU_MODE;
+    case S_VUNO:    return TXR_VU_MIC;
     case S_FMHI:    return TXR_FM_HI_UNKNOWN;
     case S_FMIQ:    return TXR_FM_IQ_UNKNOWN;
     case S_CPL:     return TXR_PWR_CAL_UNKNOWN;
@@ -140,6 +143,9 @@ int main(void)
     held_by = PMR171_HELD_BUSY;                             /* image-sum: not known yet, bank 2 writing: busy, not incomplete */
     CHECK(!run(S_RESCUE, -1, DEMOD_USB, &pa) && notes == 1 && noted == TXR_BUSY && !ts.ptt_req && drops == 1);
     held_by = PMR171_HELD_RESCUE;
+    vu_as = TXP_REFUSED_SPUR;                               /* vu-2m-fix: 2 m off FM: 76, not "FM only", and the PTT ask dropped as with 70 */
+    CHECK(!run(S_VUMODE, -1, DEMOD_USB, &pa) && notes == 1 && noted == TXR_SPUR && !ts.ptt_req && drops == 1);
+    vu_as = TXP_REFUSED_VU_MODE;
     for (int a = 0; a < S_N; a++) {                         /* each check alone */
         const bool ok = run(a, -1, DEMOD_DIGI, &pa);
         if (ok || notes != 1 || noted != expect(a, -1))

@@ -8,6 +8,7 @@
 #include "pmr171_bk4819_glue.h"
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_eepromcal_glue.h"
+#include "pmr171_amlin_glue.h"
 #include "pmr171_txcarrier_glue.h"
 #include "rfpath.h"
 #include "txswitch.h"
@@ -33,6 +34,7 @@ static uint8_t txc_dsp;         /* packet-bench-2: the key-up's dsp_sound, kept 
 static uint8_t txc_move_failed; /* a keyed move failed: every move refused, so the caller unkeys at once */
 static uint32_t txc_key_hz;
 static uint8_t txc_key_fm_hi;   /* fix-318: the key-up's FM path, direct (txc_fm_hi) or the IF */
+static uint8_t txc_key_vu;      /* vu-2m-fix: and its V/UHF row's path, TXC_VU_NONE on HF */
 _Static_assert(TXSW_FM_HI_DEFAULT == TXC_FM_HI_HZ, "fix-318: one default direct-FM edge");
 static txc_seq_t txc_seq;
 /* txc-fm-digi-2: the stock's power loop for FM on the direct path (txc_fmpl_step): P, the keyed band's level and 0x36's
@@ -41,7 +43,12 @@ static uint8_t txc_fmpl_on;
 static uint8_t txc_vu_on;               /* vu-drive: keyed on 2 m or 70 cm, the level by txc_vu_next */
 static txc_vu_loop_t txc_vu;
 /* vu-join: what the last V/UHF key-up settled at, for the power panel; the same from the key-up now, taken over at its unkey */
-static struct { uint32_t hz; float aim_w, w; } txc_vu_was, txc_vu_now;
+static struct { uint32_t hz; float aim_w, w, f; } txc_vu_was, txc_vu_now;   /* f: 2 m's factor that gave w */
+static uint8_t txc_vuf_on;              /* vu-2m-drive: keyed on V/UHF by the IF path, the I/Q factor by txc_vuf_next */
+static txc_vuf_t txc_vuf;
+static float txc_vuf_amp;               /* the key-up's sound: its peak at the ALC's knee */
+static uint32_t txc_vuf_ms;             /* its last step, or its start: the forward reading may be high for TXC_VUF_SETTLE_MS */
+static txc_vuf_was_t txc_vuf_was;       /* what the last steady carrier settled at, for the next key-up's start */
 #define TXC_VU_NEAR_HZ 500000u     /* the same level's watts change by about a tenth over 1 MHz */
 static uint16_t txc_fmpl_p;
 static int txc_fmpl_lvl, txc_fill_lvl = -1;
@@ -52,7 +59,14 @@ static int txc_tune_keyup;   /* tune-fm28: RadioManagement_Tune's key-up under w
 
 uint8_t pmr171_spur_tx;      /* spur-guard: EEPROM_PMR171_SPUR_TX, 0: 10 m and 6 m refused */
 
-/* What txc_fm_hi reads, the one place that says which path makes the key-up's signal: the mode, the width, the source */
+/* vu-2m-drive: this board's V/UHF row at hz (its model and variant A, not the TX row's setting); NULL: none */
+static const txc_vu_t *vu_row(uint32_t hz)
+{
+    rfp_variant_t v;
+    return Pmr171RfPath_GetVariant(&v) ? txc_vu_band(Pmr171TxSwitch_Model(), v.a, hz) : NULL;
+}
+
+/* What txc_fm_hi reads, the one place that says which path makes the key-up's signal: the mode, the width, the source, V/UHF's row */
 static void txc_path_in(txc_in_t *in, uint32_t hz)
 {
     memset(in, 0, sizeof *in);
@@ -60,6 +74,8 @@ static void txc_path_in(txc_in_t *in, uint32_t hz)
     /* fix-318 (review-318 items 3 and 4): the direct-FM edge from txswitch's one record, by the model the switch
      * glue looks its own row up by, so the two can't drift; no row: the stock's 28 MHz */
     in->fm_hi_hz = txsw_fm_hi_hz(Pmr171TxSwitch_Model());
+    const txc_vu_t *vu = vu_row(hz);
+    in->vu_path = vu != NULL ? vu->path : (uint8_t)TXC_VU_NONE;
     switch (ts.dmod_mode)
     {
     case DEMOD_USB:
@@ -198,10 +214,19 @@ int Pmr171TxCarrier_IfRefused(uint32_t hz)
     return !txc_fm_hi(&in) && !txc_if_ok(in.tx_if_hz);
 }
 
-/* spur-guard: 10 m and 6 m, in every mode, unless the row allows them */
+/* spur-guard: 10 m and 6 m, in every mode, unless the row allows them; 2 m whatever it says (vu-2m-drive) */
 int Pmr171TxCarrier_SpurRefused(uint32_t hz)
 {
-    return pmr171_spur_tx == 0u && txr_spur(hz);
+    return (pmr171_spur_tx == 0u && txr_spur(hz)) || txr_spur_shut(hz);
+}
+
+/* vu-2m-numbers: a band keyed by the BK4819's own FM alone (70 cm), asked for something else: the reason that names what, 0 none */
+uint8_t Pmr171TxCarrier_VuNo(uint32_t hz)
+{
+    txc_in_t in;
+    (void)txc_fill(&in, hz);    /* the path, the mode, the width and the source are set before anything that can fail */
+    const txc_refuse_t r = txc_refused(&in);
+    return (uint8_t)(r == TXC_NK_VU_MIC ? TXR_VU_MIC : r == TXC_NK_VU_NARROW ? TXR_VU_NARROW : r == TXC_NK_VU ? TXR_VU_MODE : TXR_NONE);
 }
 
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz)
@@ -311,6 +336,52 @@ static int txc_run(unsigned from, unsigned to, int keyed, int stop)
     return failed;
 }
 
+/* The watts V/UHF's drive rules aim at now: the power set, in steps or watts, held to the step in effect */
+static float vu_target_w(void)
+{
+    const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), n = RadioManagement_PowerStep();
+    const float t = Pmr171EepromCal_LoopTargetW(txc_vu_target_w(s), TXC_VU_TOP_W), most = txc_vu_target_w(n);
+    return n < s && most < t ? most : t;   /* a step held down lowers it */
+}
+
+/* vu-2m-drive: where a key-up at hz starts, from the last steady one; *held: the mode has no steady carrier.  The computer's own I and Q
+ * in FM skip the FM modulator: its peak is the rest's (TX_PEAK_MAX_USB_IQ, as tx_kind has it), and it sends what the program sends */
+static float vuf_first(const txc_vu_t *b, const txc_in_t *in, float *aim_w, float *amp, int *held)
+{
+    const int fm = in->mode == TXC_FM && ts.tx_audio_source != TX_AUDIO_DIGIQ;
+    *held = !fm && !in->tune;
+    *amp = fm && !in->tune ? TXC_VUF_AMP_FM : TXC_VUF_AMP_REST;
+    *aim_w = txc_vuf_aim_w(b, vu_target_w(), *held);
+    return txc_vuf_first(b, &txc_vuf_was, in->dial_hz, HAL_GetTick(), *aim_w, *held);
+}
+
+int Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf)
+{
+    const txc_vu_t *b = vu_row(hz);
+    if (b == NULL || b->path != TXC_VU_IF)
+    {
+        return 0;
+    }
+    if (!txc_vu_ready(b))
+    {
+        return -1;
+    }
+    float f = txc_vuf.f, amp = txc_vuf_amp;
+    if (!txc_keyed || !txc_vuf_on)
+    {
+        txc_in_t in;
+        float aim;
+        int held;
+        txc_path_in(&in, hz);
+        f = vuf_first(b, &in, &aim, &amp, &held);
+    }
+    if (pf != NULL)
+    {
+        *pf = txc_vuf_out(f, amp);
+    }
+    return 1;
+}
+
 int Pmr171TxCarrier_Key(uint32_t hz)
 {
     txc_in_t in;
@@ -319,18 +390,32 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     {
         return 0;               /* the switch keyed no HF path (CW training, tx disabled): no carrier */
     }
-    if (!txc_fill(&in, hz) || (vu && !txc_fm_hi(&in)) || txc_key(&in, &txc_seq) != TXC_MAY)
+    if (!txc_fill(&in, hz) || (vu && !txc_vu_ready(vu_row(hz))) || txc_key(&in, &txc_seq) != TXC_MAY)
     {
-        return 1;               /* nothing written; V/UHF only by the BK4819's own FM, the way the bench read */
+        return 1;               /* nothing written; V/UHF only by its band's own path (TXC_NK_VU), its row ready */
     }
     txc_dsp = in.dsp_sound;
     txc_keyed = 1;
     txc_move_failed = 0;
     txc_key_hz = hz;
     txc_key_fm_hi = (uint8_t)txc_fm_hi(&in);
+    txc_key_vu = in.vu_path;
     txc_inv_sb = (uint8_t)txc_invert_sb(in.iq_path);
     txc_fmpl_on = 0;
     txc_vu_on = 0;
+    txc_vuf_on = 0;
+    if (vu && in.vu_path == TXC_VU_IF)
+    {   /* the sound scaled by this key-up's own factor before anything is written, never one left from another band */
+        const txc_vu_t *b = vu_row(hz);
+        float aim;
+        int held;
+        const float f = vuf_first(b, &in, &aim, &txc_vuf_amp, &held);
+        txc_vuf_start(&txc_vuf, b, f, aim, held);
+        txc_vuf_ms = HAL_GetTick();
+        ts.tx_power_factor = txc_vuf_out(txc_vuf.f, txc_vuf_amp);
+        txc_vu_now.w = 0.0f;
+        txc_vuf_on = 1;
+    }
     const int r = txc_run(0, txc_seq.n, 1, 1);
     if (r == 0 && txc_fm_hi(&in))
     {
@@ -352,16 +437,31 @@ int Pmr171TxCarrier_Key(uint32_t hz)
  * A write that fails keeps P and 0x36 as they were, so the next reading tries again. */
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
 {
+    if (txc_keyed && txc_vuf_on)
+    {   /* vu-2m-drive: 2 m by the IF path: fwd_w is its row's own watts, the I/Q factor the drive */
+        const float was = txc_vuf.f;
+        const uint32_t now = HAL_GetTick();
+        const float f = txc_vuf_next(&txc_vuf, vu_target_w(), fwd_w, now - txc_vuf_ms < TXC_VUF_SETTLE_MS);
+        ts.tx_power_factor = txc_vuf_out(f, txc_vuf_amp);
+        Pmr171AmLin_Power();    /* am-bench: AM's map for it (nothing to do when it hasn't changed) */
+        if (f != was)
+        {
+            txc_vuf_ms = now;
+        }
+        if (!txc_vuf.held && !txc_vuf.capped && txc_vuf.f == was && txc_vuf.n == 0u && txc_vuf.wait == 0u && fwd_w >= txc_vuf.b->least_w)
+        {
+            txc_vu_now.hz = txc_key_hz, txc_vu_now.aim_w = txc_vuf.aim_w, txc_vu_now.w = fwd_w, txc_vu_now.f = txc_vuf.f;
+        }
+        return;
+    }
     if (!txc_keyed || !txc_fmpl_on)
     {
         return;
     }
     if (txc_vu_on)
     {   /* vu-drive: fwd_w is the V/UHF row's own watts */
-        const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), n = RadioManagement_PowerStep();
-        const float t = Pmr171EepromCal_LoopTargetW(txc_vu_target_w(s), TXC_VU_TOP_W), most = txc_vu_target_w(n);
         const uint8_t was = txc_vu.level;
-        const uint8_t lvl = txc_vu_next(&txc_vu, n < s && most < t ? most : t, fwd_w);   /* a step held down lowers it */
+        const uint8_t lvl = txc_vu_next(&txc_vu, vu_target_w(), fwd_w);
         const int32_t w = txc_fm_pa36(lvl, 100u, txc_fmpl_b, txc_fmpl_itu);
         if (w >= 0 && w != txc_fmpl_36 && Pmr171Bk_WriteKeyed(0x36, (uint16_t)w, 1) == 0)
         {
@@ -399,14 +499,16 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
 
 int Pmr171TxCarrier_VuLow(void)
 {
-    return txc_keyed && txc_vu_on && txc_vu.low;
+    return txc_keyed && ((txc_vu_on && txc_vu.low) || (txc_vuf_on && txc_vuf.low));
 }
 
 /* The last key-up's own watts near there at the same aim; before one, what the rule aims at.  *raised: the step asks for less
  * than the band's least */
 float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised)
 {
-    const float least = Pmr171TxSwitch_VuLeastW(hz), t = txc_vu_target_w(step), aim = txc_vu_aim_w(t, least);
+    const float least = Pmr171TxSwitch_VuLeastW(hz), t = txc_vu_target_w(step);
+    const txc_vu_t *b = vu_row(hz);
+    const float aim = b != NULL && b->path == TXC_VU_IF ? txc_vuf_aim_w(b, t, 0) : txc_vu_aim_w(t, least);     /* 2 m's row gives less than step 25 asks */
     *raised = t < least;
     if (!(least > 0.0f) || !(t > 0.0f))
     {
@@ -474,7 +576,25 @@ void Pmr171TxCarrier_Unkey(int part)
         return;
     }
     txc_fmpl_on = 0;            /* txc-fm-digi-2: no 0x36 write once the unkey begins */
-    if (txc_vu_on && txc_vu_now.w > 0.0f)
+    if (txc_vuf_on && part == 0)
+    {   /* remembered when it settled; after one that was cut the next starts from the row's start; a held one that read over the aim leaves
+         * its lower one */
+        if (txc_vuf.capped || txc_vuf.low)
+        {
+            txc_vuf_was = (txc_vuf_was_t){ txc_key_hz, HAL_GetTick(), txc_vuf.b->f_start, txc_vuf.aim_w, 1u };
+        }
+        else if (txc_vu_now.w > 0.0f)
+        {
+            txc_vuf_was = (txc_vuf_was_t){ txc_vu_now.hz, HAL_GetTick(), txc_vu_now.f, txc_vu_now.w, 0u };
+        }
+        else if (txc_vuf.held && txc_vuf.cut)
+        {   /* no younger than the entry it lowers, but there also with none: the curve would start the next one too high again */
+            const uint32_t now = HAL_GetTick(), at = txc_vuf_was.hz, off = txc_key_hz > at ? txc_key_hz - at : at - txc_key_hz;
+            const int on = txc_vuf_was.f > 0.0f && now - txc_vuf_was.ms <= TXC_VUF_KEEP_MS && (txc_vuf_was.bad || off <= TXC_VUF_NEAR_HZ);
+            txc_vuf_was = (txc_vuf_was_t){ txc_key_hz, on ? txc_vuf_was.ms : now, txc_vuf.f, txc_vuf.aim_w, on ? txc_vuf_was.bad : 0u };
+        }
+    }
+    if ((txc_vu_on || txc_vuf_on) && txc_vu_now.w > 0.0f)
     {
         txc_vu_was = txc_vu_now;
         txc_vu_now.w = 0.0f;
@@ -516,11 +636,12 @@ void Pmr171TxCarrier_Unkey(int part)
 }
 
 /* fix-318 (review-318 item 1): keyed, a move to where FM needs the other path (direct or the IF, txc_fm_hi)
- * than the key-up's: the retune writes only the Si5351 and 0x38/0x39, so the key-up's path setup would stay */
+ * than the key-up's: the retune writes only the Si5351 and 0x38/0x39, so the key-up's path setup would stay.
+ * vu-2m-fix: FM between HF and 2 m too: both go by the IF, but by another PA and drive rule */
 static int txc_path_moved(uint32_t hz)
 {
     txc_in_t in;
-    return !txc_fill(&in, hz) || (uint8_t)txc_fm_hi(&in) != txc_key_fm_hi;
+    return !txc_fill(&in, hz) || (uint8_t)txc_fm_hi(&in) != txc_key_fm_hi || (in.mode == TXC_FM && in.vu_path != txc_key_vu);
 }
 
 int Pmr171TxCarrier_Move(uint32_t hz)
@@ -549,6 +670,9 @@ int Pmr171TxCarrier_Move(uint32_t hz)
      * path runs the full unkey at once, not the next PTT pass */
     txc_move_failed = txc_run(0, txc_seq.n, 1, 1) != 0;
     txc_vu_moved(&txc_vu);      /* the levels give other watts there */
+    txc_vuf_moved(&txc_vuf);    /* and the factors; txc_vuf.f stays, its next result says */
+    txc_vuf_ms = HAL_GetTick();
+    txc_vu_now.w = 0.0f;
     return txc_move_failed;
 }
 

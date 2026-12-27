@@ -78,7 +78,10 @@ It restarts itself for this again only once the audio has run for 10 minutes wit
 | TX off: FM IF path not known | FM below 30 MHz goes through the IF path, and how that path works on this board isn't known yet: on the PMR-171 it's known only for board variant A 2. |
 | TX off: FM path changes here | You moved the dial across 30 MHz while keyed in FM. FM takes another path there, so TX stops; key again at the new frequency. |
 | TX off: CW practice | CW practice is on. Key-ups are refused while it is. |
-| TX off: stray signals, 10/6 m | The radio can send stray signals on 10 m and 6 m ([chapter 5](05-transmitting.md), TX range and region). For a dummy load or tests, turn on Settings › Transmit › 10 m and 6 m TX. |
+| TX off: stray signals, 10/6/2 m | The radio can send stray signals on 10 m, 6 m and 2 m ([chapter 5](05-transmitting.md), TX range and region). For a dummy load or tests, turn on Settings › Transmit › 10 m and 6 m TX. No setting turns 2 m on yet. |
+| TX off: FM only on this band | This band sends in FM only. |
+| TX off: 70 cm needs mic audio | 70 cm sends the microphone's sound only. Set the TX audio source to the microphone. |
+| TX off: 70 cm: narrow FM only | 70 cm sends FM with the 2.5 kHz deviation only. Turn the 5 kHz deviation off. |
 | TX off: set off for channel | The channel you are on has its TX row set to off in the channel programmer ([chapter 3](03-keys-and-screens.md), Channel mode). Turn the row on, pick another channel or go to the VFO. |
 | NO TX: SETTING (TX off: SWR/timer/watt setting) | One of those settings is out of range. Set it again. |
 | NO TX: PA TEMP, NO TX: BATTERY, NO TX: FREQ (TX off: PA temp unknown, battery unknown, TX frequency unknown) | The reading is missing or out of its range (PA -40 to 125 °C, supply 1.00 to 50.00 V). |

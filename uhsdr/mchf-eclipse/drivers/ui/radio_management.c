@@ -1210,7 +1210,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // encoder, CAT): the key-up's check is asked again, and a refusal doesn't move and unkeys.
         const txp_result_t txp = Pmr171TxPolicy_Check(dial_freq, ts.dmod_mode);
         // vu-join: from HF onto V/UHF in a mode that band doesn't key in is a move off the band: it unkeys, the dial moves on
-        const bool vu_mode = txp == TXP_REFUSED_VU_MODE;
+        const bool vu_mode = txp == TXP_REFUSED_VU_MODE || txp == TXP_REFUSED_SPUR;
         // tx-fix: a move off the key-up's TX switch band (PB1 or PA9 and its drive values), or
         // where the path or a value is not known, unkeys fully first; the stock's own is not known.
         // tx-carrier-2: also where step 8's frequency set can't be redone (Pmr171TxCarrier_Move)
@@ -1872,6 +1872,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         const uint8_t why_uhsdr = why; // cat-modes: UHSDR's own refusal (frequency, TX disable): first match wins
         bool why_policy = false;       // except over the policy's and the protection's reason, as TX lock's
         int fault_held = 0;
+        uint8_t vu_no = 0;
         int txpr = TXPR_OK; // the protection is asked as before: not after the bound or an unknown mode
         if (txp == TXP_REFUSED_HW_BOUND || txp == TXP_REFUSED_BAD_MODE
                 || (txpr = Pmr171TxProtect_KeyUp()) != 0 || txp != TXP_OK)
@@ -1879,7 +1880,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tx_ok = false;
             why = txpr != TXPR_OK ? txr_from_txpr((txpr_reason_t)txpr) : txr_from_txp(txp);
             why_policy = true;
-            if (why == TXR_VU_MODE) // fix-333-2: VHF/UHF in a mode its band doesn't key in (txswitch.c vu_modes), 70: the request ends
+            if (why == TXR_VU_MODE || why == TXR_SPUR) // fix-333-2: VHF/UHF in a mode its band doesn't key in (txswitch.c vu_modes), 70, or 76 on 2 m: the request ends
             {
                 ts.ptt_req = false;
 #ifdef PMR171_CAT
@@ -1906,7 +1907,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tx_ok = false;
             why = TXR_CHAN_TX_OFF;
         }
-        else if (Pmr171TxCarrier_SpurRefused(tune_new)) // spur-guard: 10 m or 6 m, with the row off
+        else if (Pmr171TxCarrier_SpurRefused(tune_new)) // spur-guard: 10 m or 6 m, with the row off, or 2 m
         {
             tx_ok = false;
             ts.ptt_req = false;
@@ -1941,6 +1942,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             CatDriver_DropPtt();
 #endif
             why = TXR_VU_UNKNOWN; // 57 to the links, its text on the screen
+        }
+        else if ((vu_no = Pmr171TxCarrier_VuNo(tune_new)) != 0) // vu-2m-numbers: 70 cm but narrow FM from the microphone: what stops it, by name
+        {
+            tx_ok = false;
+            ts.ptt_req = false;
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = vu_no; // 80, 81 or 70
         }
         else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from the direct-FM edge (txsw_fm_hi_hz), a BK4819 direct value not known: its own reason
         {

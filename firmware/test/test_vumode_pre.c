@@ -15,6 +15,7 @@ static struct { uint8_t dmod_mode, txrx_mode; } ts;
 static struct { uint32_t tune_new; } df;
 static txp_result_t policy;
 static int vu_mode, disabled;
+static int vu_code = 70;   /* vu-2m-fix: the number the rule gives: 76 on 2 m, where stray signals shut FM too */
 static uint32_t vu_hz;
 static uint8_t vu_dmod;
 static int fails;
@@ -23,7 +24,7 @@ static int fails;
 static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);
 static txp_result_t vu_last(txp_result_t r, uint32_t hz, uint8_t m)
 {
-    return r == TXP_OK && Pmr171TxSwitch_VuModeRefused(hz, m) ? TXP_REFUSED_VU_MODE : r;
+    return r == TXP_OK ? (txp_result_t)Pmr171TxSwitch_VuModeRefused(hz, m) : r;
 }
 static uint32_t chk_hz, chk_lo, chk_hi = 0xFFFFFFFFu;   /* fix-333-14: where the TX check was asked; its range */
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m)
@@ -47,10 +48,10 @@ uint32_t txp_tx_hz(uint32_t dial_hz, int32_t xit_hz)   /* txpolicy.c's, saturati
 static bool RadioManagement_IsTxDisabled(void) { return disabled; }
 static uint32_t vu_from;   /* fix-333-9: the rule holds from here up */
 static uint32_t vu_to = 0xFFFFFFFFu, tx_hz;   /* fix-333-11: the rule holds up to here; the TX dial */
-static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode && hz >= vu_from && hz <= vu_to; }
+static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode && hz >= vu_from && hz <= vu_to ? vu_code : 0; }
 __attribute__((unused)) static int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod)
 {
-    vu_hz = lo; vu_dmod = dmod; return vu_mode && hi >= vu_from && lo <= vu_to;
+    vu_hz = lo; vu_dmod = dmod; return vu_mode && hi >= vu_from && lo <= vu_to ? vu_code : 0;
 }
 __attribute__((unused)) static uint32_t RadioManagement_GetTXDialFrequency(void) { return tx_hz; }
 static uint8_t noted;
@@ -82,6 +83,11 @@ int main(void)
     disabled = 0; vu_mode = 1; vu_from = 0; noted = 0;
     const char *no = vu_mode_no(144000000u, 148000000u);
     CHECK(no != NULL && strcmp(no, txr_text(TXR_VU_MODE)) == 0 && noted == (uint8_t)TXR_VU_MODE && vu_dmod == DEMOD_CW);
+    vu_code = 76; noted = 0;   /* vu-2m-fix: the stray signals: 76 to the link, on the screen and from the sweep's start */
+    no = vu_mode_no(144000000u, 148000000u);
+    CHECK(no != NULL && strcmp(no, txr_text(TXR_SPUR)) == 0 && noted == (uint8_t)TXR_SPUR);
+    CHECK(tx_policy(NULL, 145500000u) == 76u && tx_check(NULL) != 0);
+    vu_code = 70;
     vu_from = 148000000u; noted = 0;   /* the top end alone */
     CHECK(vu_mode_no(144000000u, 148000000u) != NULL && noted == (uint8_t)TXR_VU_MODE);
     vu_from = 144000000u; vu_to = 148000000u; noted = 0;   /* fix-333-11: both ends off 2 m, the span across it */
