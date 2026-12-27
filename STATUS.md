@@ -24,26 +24,25 @@ Lessons every session needs (one line each; add, don't remove):
 - Stock flash use (from the SWD backup): sector 0 bootloader, 1-9 app (`0x08020000`-`0x08133480`), 10-13 erased, 14-15 config and calibration (`0x081C0000` on). Our firmware never erases or writes sectors 0, 14 or 15.
 - The stock app is linked at `0x08020000` behind Guohetec's own bootloader; upstream UHSDR H7 links at `0x08060000`. Anything flashed must match the bootloader actually on the radio.
 
-Last pull request merged: #456
+Last pull request merged: #459
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (27 Dec 2026 15:13 UTC)
+## Pick up here (27 Dec 2026 18:12 UTC)
 
-My last messages, 27 Dec 2026 UTC: 03:43 "Catch me up"; about 03:45 "Stock needs to be measured to compare stray signals and yes for #2. You keep an eye on usage and keep working towards our goals. Manual and decode tests especially on the decoders we offer. And that js8 word list"; about 15:12 "we are a firmware project. We aren't going to modify radios" (no filter for 2 m: `docs/project-rules.md`). Answers: `~/.local/state/openpmr/owner-questions.md`.
+My last messages, 27 Dec 2026 UTC: about 03:45 "Stock needs to be measured to compare stray signals and yes for #2"; about 15:12 "we are a firmware project. We aren't going to modify radios"; 15:23 "Our manual will ultimately replace the manufacturers . so treat it that way"; 15:36 "my maim priority is having decoding work done and v/UHF working"; the last at 16:03, on V/UHF power. Answers: `~/.local/state/openpmr/owner-questions.md`.
 
 - **test.16 is out** (26 Dec 00:18Z): tag `v1.0-beta1-test.16` on 44b4e45cc (#437), files in `~/Work/rc/1.0-beta1-test.16/`. test.14 can't take it by cable: test.15 first, or a USB stick.
-- **Merged on 27 Dec**: #452 (2 m power control, shut three ways), #455 (RTTY prints nothing with no station), #456 (WSPR tile; a cut-short firmware file refused). No open pull request of @IU1WXY's.
-- **Radio**: on 14350f7f3 (test.16 name), TX lock on, the decoder rota (`rows-proof.txt`) running; `rota/proof.sh 2026-12-27T03:50` prints the results. The JS8 listener (`openpmr-proof-js8.timer`) from 20:00Z on 27 Dec to 10:00Z on 28 Dec; word counts after it. Heard on the air so far: FT8, FT4, JS8, WSPR, WeFax, DSC on HF, NAVTEX (`reviews/decoder-proof.md`). Way back: `b12-run/recover.sh`.
+- **Merged on 27 Dec**: #452 and #459 (2 m power control and its meter, about 3.5 W at most, shut three ways), #455 (RTTY prints nothing with no station), #456 (WSPR tile; a cut-short firmware file refused), #458. No open pull request of @IU1WXY's.
+- **Radio**: on 14350f7f3 (test.16 name), TX lock on, the decoder rota (`rows-proof.txt`) running; `rota/proof.sh 2026-12-27T03:50` prints the results. The JS8 listener (`openpmr-proof-js8.timer`) from 20:00Z on 27 Dec to 10:00Z on 28 Dec; word counts after it. Heard on the air so far: FT8, FT4, JS8, WSPR, WeFax, DSC on HF, NAVTEX, CW, Olivia 8/250; not yet RTTY, PSK31, SSTV, APRS, Hellschreiber, FreeDV (`reviews/decoder-proof.md`). Way back: `b12-run/recover.sh`.
 - **The focus is V/UHF transmit** (no release candidate without it, question 185). The six-line list and the held tasks in order: `~/.local/state/openpmr/paused-for-vuhf.md`. The manual, decoder tests and the JS8 word list go on beside it.
 - **10 m and 6 m** (@aramder's bench, #411): on 10 and 17 m a line at half the carrier inside narrow drive windows (`reviews/ten-cause.md`); near full power only at 29.3 to 29.7 MHz, clean from 28.0 to 29.0; on 6 m the IF at 49.950 MHz, 24.6 dB down. Both bands stay off by default.
-- **Manual for 1.0**: draft #454 (`manual-1-0`). Left: the decoder table and known issue 21 (`decoder-proof` marks) from the day's rows, then one merge check.
+- **Manual for 1.0**: draft #454 (`manual-1-0`), standing alone now (`docs/reports/manual-standalone.md` there). Left: the decoder table from the day's rows, `master` merged in, one merge check.
 - **Own TX is held** (`mode-send.stop`): my antenna may be broken. On 24 Dec the tuner got 40, 20 and 17 m to 1.4-1.7; on 25 Dec 2.2 and up, on the same firmware sums. Nothing keys until I've seen to it, and every key-up after that reads under SWR 2. The scripts are ready and reviewed: `own-tx-5/` (`reviews/own-tx-5.md`), `mode-send/air.sh`, `wspr-run/`.
-- **V/UHF** (@aramder's bench; readings in `ten/vubench-rows-25dec.md`): 2 m power control works, 0.05 to 4.9 W by the drive; its oscillator line (dial + IF) is 13 to 20 dB too strong. Asked of the bench: the stock's stray signals on 146.520 and 446.000 first, then rows 27 to 29 on image bd6690523 (a lower oscillator level), the rest of 26, row 13 (needs lossy coax). Then the code job `briefs/vu-2m-next.md`, and question 188 again with the numbers.
+- **V/UHF** (@aramder's bench; readings in `ten/vubench-rows-25dec.md`): 2 m power control works, 0.05 to 4.9 W by the drive; its oscillator line (dial + IF) is 13 to 20 dB too strong. Asked of the bench: the stock's stray signals on 146.520 and 446.000 first, then rows 27 to 29 and N1 to N10 on image e2b239d39 (branch `vu-bench-9`, its sheet `docs/reports/vu-bench-rows.md` at 20263178f); row 13 needs lossy coax. Then the code job `briefs/vu-2m-next.md`, and question 188 again with the numbers.
 - **Watts in place of steps**: my key-ups on my meter are on the sitting sheet (`sitting-28dec.md` 5b).
-- **Memory**: every command is held to 5 GB by `~/.local/bin/claude-job-cap` (the crashes of 24 Dec, mended in 020fccaff).
+- **Memory**: every command is held to 5 GB by `~/.local/bin/claude-job-cap`.
 - **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; I use it from the Claude app. `openpmr-chat-keep.timer` starts it again when it stops (`touch ~/.local/state/openpmr/chat-keep/off` keeps it stopped). Never start it a second time.
-- **Computer power setting**: always `performance` on the charger (me, 24 Dec: "The computer never needs to be on power saver").
 - **Facebook posts**: `~/.local/state/openpmr/fb-post-test13.txt`, `-test14.txt`, `-test15.txt`; I post them myself; then `docs/public/facebook-post.md` gets the text as posted.
 - **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-6.md`.
 
@@ -60,7 +59,7 @@ My last messages, 27 Dec 2026 UTC: 03:43 "Catch me up"; about 03:45 "Stock needs
   - Q89 (yes): is a USB stick seen under our firmware? You plug it in.
   - Older 15 and 16 Dec rows (meter scale, CW, tuner, V/UHF and the rest): `~/.local/state/openpmr/testing-list.md`. Not in it: the 15 Dec dot key-up and CAT 0x0C power off.
 - Stock sitting (power and chip readings, V/UHF key-ups, whether a band change on stock clicks the relays): recommended with you at the radio, after a no-key check that opening the port no longer keys the stock. Silent: it waits for you.
-- To do: an inline DC power meter, rated above 5 A, between supply and radio; one reading at step 25 on 80 m and 40 m lifts the 20 W hold.
+- To do: an inline DC power meter, above 5 A, between supply and radio; a reading at step 25 on 80 and 40 m lifts the 20 W hold.
 - From 16 Dec, no answer recorded, nothing changes if silent: (a) #50 holds 80 m to about 20 W SSB, 14 W FM, 12 W CW (calculated): give FM and CW their own cap? (b) cap the ALL region plan below 3.5 MHz too? (c) README "their own radio" to "his own radio" (@aramder's ask, public text, #59)? (d) add "a high meter scale can give false SWR trips at low power" to test.11's known issues?
 - (8 Dec) Port the stock's 60 s low-voltage power-down, off by default? Silent: not built.
 - (8 Dec) The 11 calibration values that guard transmit (SWR zero, 8 coupling factors, 2 PA bias): keep them out of Settings (recommended). Silent: they stay out.
@@ -153,5 +152,5 @@ My last messages, 27 Dec 2026 UTC: 03:43 "Catch me up"; about 03:45 "Stock needs
 - Usage gauge: user timer `usage-pace.timer` every 15 minutes runs the guides' `tools/usage-pace.sh` (no AI tokens); `--show` gives the advice (more, steady, ease, hold) before each agent start. Weekly home check: `home-audit.timer`, Sundays 06:00 Halifax, report `[work folder]/home-audit/latest.md`.
 
 ## Usage
-No limit since 23 Dec (Decisions). Gauge: `tools/usage-pace.sh --show`. Job lines: `docs/usage-log.md`; older readings: the status archive.
+This week's use goes to 1.0 work only, to last to Monday 28 Dec 09:00 Halifax (question 181). Gauge: `tools/usage-pace.sh --show`. Job lines: `docs/usage-log.md`; older readings: the status archive.
 - Owed to `docs/usage-log.md`, through a job branch: 16 Dec, tx-plan 41 requests, 0.69M, 7 min, PR #17; tuner-plan 34 requests, 0.55M, 7 min, PR #16; tx-docs 9 tool calls, 1 min, PR #18.
