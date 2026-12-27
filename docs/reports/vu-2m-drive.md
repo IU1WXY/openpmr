@@ -1,6 +1,6 @@
 # vu-2m-drive: 2 m by the IF path, its power rule and its modes, still switched off
 
-26 and 27 Dec 2026, branch `vu-2m-drive`, #452. No radio was used and no firmware was built. Nothing keys on 2 m or 70 cm: `PMR171_VU_CONFIRM` is 0 (57), 2 m's row isn't ready (`TXC_VU_2M_READY` 0), 2 m is refused for its stray signals (76), and no mode but FM is open there (70).
+26 and 27 Dec 2026, branch `vu-2m-drive`, #452. No radio was used and no firmware was built. Nothing keys on 2 m or 70 cm: `PMR171_VU_CONFIRM` is 0 (57), 2 m's row isn't ready (`TXC_VU_2M_READY` 0), 2 m is refused in every mode for its stray signals (76), and no mode but FM is open there or on 70 cm (70).
 
 ## 1. The path by band
 - `vu_bands` in `firmware/txcarrier/txcarrier.c`, by model and variant A. 2 m is `TXC_VU_IF`: the IF path HF uses, in every mode. 70 cm is `TXC_VU_CHIP`: the BK4819's own FM and nothing else. The key-up, a keyed move, the sub-tone, the power loop and the screens follow the row.
@@ -29,7 +29,13 @@ Also found and mended: TUNE's sound is 1.5 dB louder than FM's, so the old rule 
 
 **The first key-up, with no steady carrier in the last 10 minutes:** SSB, AM, CW and data start from the curve, 10 % of factor under their aim at the strong end. By the curve that is 0.5 W or more anywhere on the band (when 0.75 W or more is asked), and never over the aim. FM starts 3 dB under and climbs. After a key-up that ended at 6 W or with 79, every key-up on the band starts from 0.0195 or less for 10 minutes.
 
-**What it can't see:** in SSB, AM, CW and data nothing climbs, so a dead detector shows nothing. The curve's start is the bound.
+**What it can't see:** in SSB, AM, CW, data and the computer's own I and Q nothing climbs, so a dead detector shows nothing. The curve's start is the bound.
+
+**Mended after the TX review of 27 Dec** (`e5f0fe41b`, `57465e04d`, `7c7926f37`):
+- FM with the computer's own I and Q counts as a peak of 1.037 and as held. After a quiet part, full scale at 147.99 MHz stays between 2.5 and 3 W by the curve; the review had read 5.8 W.
+- The factor kept for the next key-up is the one that gave the watts kept with it. Before, it was the one in use at the unkey.
+- FM keyed on HF and moved to 2 m says 67 again. On 2 m every mode is told 76, never "FM only", also from FT8, JS8, the sweep and the links. AM's map is made again after each reading's write.
+- If the power falls back within a key-up because the PA got stronger, and the unkey comes before it settles again, the older, higher factor is kept with its watts. The next start is still under it by its margin.
 
 ## 4. SSB and AM: the curve undone (`d91dd9f18`), not called yet
 `txc_vue_set` and `txc_vue_apply` put the I/Q's envelope through the inverse of the curve, only on an IF-path row, never over the peak's factor. Third-order products in dB under one tone, two-tone sound, by the curve alone:
@@ -47,21 +53,27 @@ The 0 column only shows that the inverse is right. A radio 1 dB off gets about 2
 - CW by the chip's own carrier: possible, but each edge jumps from nothing to 2.2 W, and nobody has looked at it.
 
 ## 6. What the bench must still read
-1. Rows 27 to 29, the oscillator's level. Then the curve at the gain chosen, 0.0195 to 0.0378, at 146.520 and both ends.
-2. Forward after a step: zero span and the counts over one step at about 2 W. High for 250 ms or not?
+1. Rows 27 to 29, the oscillator's level. Then the curve at the gain chosen, 0.0195 to 0.0378, at 146.520 and both ends, **with the forward count beside the analyzer's watts at every factor from 0.0243 up** (B2 below).
+2. Forward after a step: zero span and the counts over one step at about 2 W, for the reading after it (B5 below). High for 250 ms or not?
 3. Sound from the computer in FM on 2 m: deviation, and the peak at the ALC.
 4. Both bands into a known 3:1: reflected counts a watt (59 refuses both bands until then).
 5. Two tones on 146.520 with the curve undone. CW's rise and fall, LSB, data, a CTCSS tone.
 
 ## Tests
-- On `f5984f7b4`: 66 host tests that use a changed file, 66 passed; web 958 of 958; `test_usbctl.py` 820 of 820.
-- ARM syntax on `f5984f7b4`: plain, dev and receive-only images, 30 changed files each, 0 errors.
+- On `57465e04d`: the 117 host tests that use a changed file, 117 passed; the screen check (panelsim) 273 of 273 scenes; ARM syntax in the plain, dev and receive-only images, 48 files each, 0 errors. On `f5984f7b4`, their files the same since: web 958 of 958, `test_usbctl.py` 820 of 820.
+- The review's mends and its six guards without a test, undone one by one in a copy (21 lines): all 21 fail a test.
 - Changed in older tests: 2 m was the example of an allowed frequency in `test_linktxoff_glue` (now 20 m, and 2 m is checked as refused); 80 was the example of a number without words in `test_usbctl.py` (now 90); the texts of 70 and 76.
 - 38 new lines undone one by one in a copy, 37 noticed. The other says which result after a step down counts first, and no test tells it apart.
-- Not run: a firmware build, the full host suite, panelsim.
+- Not run: a firmware build, the full host suite.
+
+## Open before the switch (the review's B2, B4, B5 and B6)
+- **B2, high: 2 m's meter has not been compared with the analyzer from 1 to 6 W.** Its row was fitted from 10.4 to 11.5 W, and the notes of rows 24 to 26 hold no counts. The 2 W least, the aim and the 6 W cap all rest on it. Section 6, line 1 settles it.
+- **B4, before any mode but FM opens:** speech and CW are held to the curve, and the 6 W cap reads averages, so a radio 3 dB stronger sends 6.6 W peaks for the whole over. RTTY and PSK skip the limiter: read their peaks first.
+- **B5:** if the detector reads high after each step, 2 % of FM key-ups end with 79 on this radio, and 10 to 12 % on one 2 to 3 dB stronger. Section 6, line 2 settles it. **B6, low:** a radio 2 dB weaker can't give 2 W at the low end of the band: 20 % of its key-ups end with 79.
+- **After B2 and B5, not built:** a top that follows the frequency by the row's two ends, held at the 4.5 W the rule already allows: about 4.5 W at 146.52 and 3.9 W at 144.01. How far other radios differ is not known: one was measured.
 
 ## Open
 - The stray refusal is by band, not by model, as it is for 10 m and 6 m.
 - The 2 m row in `eepromcal.c`'s V/UHF factor table is no longer used on variant 2.
 
-Next: a TX review of the branch, then the merge check. Then rows 27 to 29 and section 6.
+Next: the merge check. Then rows 27 to 29 and section 6.
