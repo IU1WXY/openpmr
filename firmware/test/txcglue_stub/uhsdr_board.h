@@ -34,4 +34,5 @@ extern volatile uint8_t pmr171_own_src;   /* own-source: RadioManagement_SwitchT
 #define FLAGS2_FM_MODE_DEVIATION_5KHZ 0x02u
 void HAL_Delay(uint32_t ms);
 uint32_t HAL_GetTick(void);
+#define __DMB() ((void)0)
 #endif

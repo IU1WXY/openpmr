@@ -1521,6 +1521,9 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
 
     TxProcessor_LimitPeak(&adb.iq_buf, iq_gain_comp, peak_max, blockSize);   // before the I/Q trims: after them it would undo their balance
 
+#ifdef PMR171_BOARD
+    Pmr171TxCarrier_Curve(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, blockSize, iq_gain_comp / 32768.0f);     // vu-2m-next: 2 m, the modes with no steady carrier
+#endif
     // now do the final processing including adjusting the IQ according to the calibration data
     TxProcessor_IqFinalProcessing(iq_gain_comp, false, &adb.iq_buf, dst, blockSize);
 

@@ -48,6 +48,9 @@ static uint8_t txc_vuf_on;              /* vu-2m-drive: keyed on V/UHF by the IF
 static txc_vuf_t txc_vuf;
 static float txc_vuf_amp;               /* the key-up's sound: its peak at the ALC's knee */
 static uint32_t txc_vuf_ms;             /* its last step, or its start: the forward reading may be high for TXC_VUF_SETTLE_MS */
+static txc_vul_t txc_vul;               /* vu-2m-next: this unit's curve, from its steady carriers */
+static txc_vue_t txc_vue[2];            /* and the curve undone for a mode without one: the main loop makes the idle table, one byte makes it live */
+static volatile uint8_t txc_vue_live, txc_vue_on;
 static txc_vuf_was_t txc_vuf_was;       /* what the last steady carrier settled at, for the next key-up's start */
 #define TXC_VU_NEAR_HZ 500000u     /* the same level's watts change by about a tenth over 1 MHz */
 static uint16_t txc_fmpl_p;
@@ -355,6 +358,42 @@ static float vuf_first(const txc_vu_t *b, const txc_in_t *in, float *aim_w, floa
     return txc_vuf_first(b, &txc_vuf_was, in->dial_hz, HAL_GetTick(), *aim_w, *held);
 }
 
+/* vu-2m-next: the table for the factor now.  A drive of 0 keeps the last one: nothing goes out by it */
+static void vue_make(void)
+{
+    if (!txc_vuf_on || !txc_vuf.held)
+    {
+        txc_vue_on = 0;
+        return;
+    }
+    if (txc_vuf.f > 0.0f)
+    {
+        const uint8_t k = txc_vue_live ^ 1u;
+        float drive;
+        (void)txc_vul_fit(&txc_vul, txc_vuf.b, &drive);
+        if (txc_vue_set(&txc_vue[k], txc_vuf.b, drive, txc_vuf.f, txc_vuf_amp))
+        {
+            __DMB();
+            txc_vue_live = k;
+            txc_vue_on = 1;
+        }
+    }
+}
+
+int Pmr171TxCarrier_CurveOn(void)
+{
+    return txc_vue_on;
+}
+
+/* the audio interrupt, the last thing on the level: scale takes i and q to 1 at the step's own (the mode's gain / 32768) */
+void Pmr171TxCarrier_Curve(float *i, float *q, uint16_t n, float scale)
+{
+    if (txc_vue_on)
+    {
+        txc_vue_apply(&txc_vue[txc_vue_live], i, q, n, scale);
+    }
+}
+
 int Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf)
 {
     const txc_vu_t *b = vu_row(hz);
@@ -410,12 +449,13 @@ int Pmr171TxCarrier_Key(uint32_t hz)
         float aim;
         int held;
         const float f = vuf_first(b, &in, &aim, &txc_vuf_amp, &held);
-        txc_vuf_start(&txc_vuf, b, hz, f, aim, held);
+        txc_vuf_start(&txc_vuf, b, hz, f, aim, held, txc_vuf_taught(&txc_vuf_was, hz, HAL_GetTick()));
         txc_vuf_ms = HAL_GetTick();
         ts.tx_power_factor = txc_vuf_out(txc_vuf.f, txc_vuf_amp);
         txc_vu_now.w = 0.0f;
         txc_vuf_on = 1;
     }
+    vue_make();
     const int r = txc_run(0, txc_seq.n, 1, 1);
     if (r == 0 && txc_fm_hi(&in))
     {
@@ -441,7 +481,16 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     {   /* vu-2m-drive: 2 m by the IF path: fwd_w is its row's own watts, fit_w the 6 W stop's, the I/Q factor the drive */
         const float was = txc_vuf.f;
         const uint32_t now = HAL_GetTick();
-        const float f = txc_vuf_next(&txc_vuf, vu_target_w(), fwd_w, fit_w, now - txc_vuf_ms < TXC_VUF_SETTLE_MS);
+        const int early = now - txc_vuf_ms < TXC_VUF_SETTLE_MS;
+        if (!txc_vuf.held && !early && !txc_vuf.capped && txc_vuf.wait == 0u)
+        {
+            txc_vul_add(&txc_vul, txc_vuf.b, txc_key_hz, was, fwd_w);
+        }
+        const float f = txc_vuf_next(&txc_vuf, vu_target_w(), fwd_w, fit_w, early);
+        if (f != was)
+        {
+            vue_make();
+        }
         ts.tx_power_factor = txc_vuf_out(f, txc_vuf_amp);
         Pmr171AmLin_Power();    /* am-bench: AM's map for it (nothing to do when it hasn't changed) */
         if (f != was)
@@ -671,6 +720,7 @@ int Pmr171TxCarrier_Move(uint32_t hz)
         txc_vuf_moved(&txc_vuf, hz);
         if (txc_vuf.f < was)
         {
+            vue_make();
             ts.tx_power_factor = txc_vuf_out(txc_vuf.f, txc_vuf_amp);
             Pmr171AmLin_Power();
         }
