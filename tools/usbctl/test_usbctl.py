@@ -4545,7 +4545,14 @@ def test_a_dry_run_measures_the_probe_for_10_s(xrig):
 def test_ptt_why_no_power():
     """The no-power trip's number, 77, comes with its words, as 76 does."""
     assert "check 77: no power measured" in U.ptt_why(bytes([0, 1, 77]))
-    assert U.ptt_why(bytes([0, 1, 80])).endswith("check 80)")
+    assert U.ptt_why(bytes([0, 1, 90])).endswith("check 90)")
+
+
+def test_ptt_why_70cm():
+    """70 cm but narrow FM from the microphone, 80 and 81, says which; 76 says 2 m has no setting."""
+    assert "check 80: 70 cm sends the microphone's sound only" in U.ptt_why(bytes([0, 1, 80]))
+    assert "check 81: 70 cm keys in narrow FM only" in U.ptt_why(bytes([0, 1, 81]))
+    assert "2 m stays off for now)" in U.ptt_why(bytes([0, 1, 76]))
 
 
 def test_ptt_why_vu_low():

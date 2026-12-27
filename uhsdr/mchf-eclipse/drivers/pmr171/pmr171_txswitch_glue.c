@@ -109,14 +109,21 @@ float Pmr171TxSwitch_VuLeastW(uint32_t hz)
     return b != NULL ? b->least_w : 0.0f;
 }
 
+/* vu-2m-fix: which of the two a refused mode is told as: the stray signals first, where they shut FM too */
+static int vu_mode_code(int spur)
+{
+    return spur ? (int)TXP_REFUSED_SPUR : (int)TXP_REFUSED_VU_MODE;
+}
+
 int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
 {
-    return txsw_vu_mode_refused(row(), hz, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u;
+    return txsw_vu_mode_refused(row(), hz, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u ? vu_mode_code(Pmr171TxCarrier_SpurRefused(hz)) : 0;
 }
 
 int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod)
 {
-    return txsw_vu_mode_refused_span(row(), lo, hi, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u;
+    return txsw_vu_mode_refused_span(row(), lo, hi, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u
+           ? vu_mode_code(Pmr171TxCarrier_SpurRefused(lo) || Pmr171TxCarrier_SpurRefused(hi)) : 0;
 }
 
 int Pmr171TxSwitch_VuPath(uint32_t hz)

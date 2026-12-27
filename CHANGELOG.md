@@ -6,18 +6,24 @@
 
 - On 10 m from 29.0 to 29.7 MHz, a steady carrier (CW, FM, RTTY and the radio's own digital sends) now stays out of the powers near full power where the radio sent a signal at half the frequency, 37 to 48 dB below the carrier. Set a power from about 5 to 14 W there and about 3 to 5 W goes out, and the screen says so: "4.8W (10)". On a 13.8 V supply 15 W is inside too. No supply brings the power back. Set 20 W for more. Below 29.0 MHz nothing changes. SSB and AM are not covered, since voice passes through every level, and the weaker signals at low power on 10 m are still there ([known issues](docs/known-issues.md), 4). Only on a PMR-171 with board variant 2 on power range 1, the one measured. TX on 10 m stays off until you turn it on. Measured by @aramder ([#411](https://github.com/picocryptfan/openpmr/issues/411)): 28.0, 28.5 and 29.0 MHz were clean near full power, and 29.2 to 29.7 MHz weren't. With the change, every line read on @aramder's radio at 29.6 MHz was 52 dB or more below the carrier, at the lower power and at 12 W. <!-- TX -->
 - The power on the main screen now changes when the dial crosses such a range's edge inside a band. Tested on a computer. <!-- TX -->
-- 2 m and 70 cm still don't transmit. A PTT there in any mode but FM now says so before anything else: "TX off: V/UHF FM only", on the screen and in the app. In FM it still says that the drive isn't known. Tested on a computer. <!-- TX -->
+- 2 m and 70 cm still don't transmit. On 2 m a PTT in any mode now says "TX off: stray signals, 10/6/2 m", on the screen and in the app. On 70 cm it says "TX off: FM only on this band" in the other modes, and in FM that the drive isn't known. Tested on a computer. <!-- TX -->
+- When 70 cm opens, FM there needs the microphone and the narrow deviation. "TX off: 70 cm needs mic audio" and "TX off: 70 cm: narrow FM only" are ready for that. Tested on a computer. <!-- TX -->
 - The SWR sweep doesn't start with split on, since it would have sent on the other VFO: "TX off: turn split off to sweep". Turning split on stops one that is running. Tested on a computer. <!-- TX -->
 - With split or XIT on, the keyer, CW text and its beacon, RTTY, PSK, Olivia, Feld Hell, FT8, JS8, TUNE, automatic calls, Bluetooth and the app check the frequency the radio would send on, not the one it listens on, before they start. Tested on a computer. <!-- TX -->
 - The TX IQ rows (off unless you set them) no longer raise the drive, whatever they are set to. The balance between I and Q is the same. With a row at the end of its range about 9% less power goes out. Above the highest of the rows you have set, that row's values are used as they are, not carried on past it: with only the 80 m and 40 m rows set, 20 m now sends with 40 m's. Receive is unchanged. Tested on a computer. <!-- TX -->
 
 ### Digital modes
 
+- RTTY no longer fills the screen with junk when there is no RTTY on the frequency. Carriers, FT8, Morse and crashes used to print up to 136 characters a minute; now text shows only when the tones change the way an RTTY station's do. The first letters of a call still show, and so does an over of a single letter. Tested on a computer, on made-up signals and on recordings from the radio.
 - JS8 hears Normal, Fast, Turbo and Slow at once. Each line on the radio's JS8 screen starts with its speed's letter: N, F, T or S. Sending stays on the speed you picked, and automatic replies go only to calls heard on that speed. When you answer a station heard on another speed, the screen says so. To hear one speed alone, turn off the new setting, All JS8 speeds. Tried on a radio for 10 minutes on an empty band, receive only: every slot of all four speeds was read. <!-- TX -->
 - Changing the frequency while the radio hears all JS8 speeds clears the JS8 list and drops the slots not read yet, so nothing from the old frequency shows on the new one. Tested on a computer.
 - The app's JS8 page joins each speed's messages on its own and names the speed of a message heard on another one. Tested on a computer.
 
 ### The app
+
+- The app's menu has a WSPR tile. Before, the menu had none and the way to WSPR was its tab on another digital page. The number keys open what they did. Tested on a computer.
+
+- The app and `pmr171 fw update` refuse a firmware file whose end is missing, before anything is erased, and say the download is incomplete. This covers files from 1.0-beta1-test.16 on: older files and the stock's hold no length to check, and are judged as before. Tested on a computer.
 
 - The app handles a dropped USB link more cleanly. A setting you had just changed is no longer re-sent on its own when the radio comes back by itself, and typing in the frequency box as the link drops no longer throws an error in the background. Both were edge cases on the reconnect path. By @IU1WXY (#442)
 - Picking another firmware file while a write is already running no longer changes what the app reports when that write finishes. Before, doing so could make a write that actually went through be announced as a failed restart, or name the wrong firmware. The bytes written were always the ones the write began with. By @IU1WXY (#442)

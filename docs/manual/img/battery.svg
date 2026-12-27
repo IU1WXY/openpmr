@@ -25,5 +25,6 @@
 <rect x="555" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
 <rect x="610" y="52" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
 <rect x="610" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
-<text x="360" y="156" font-size="12" text-anchor="middle" fill="#1d1d1b">Battery pack, side view</text>
+<text x="68" y="156" font-size="12" text-anchor="middle" fill="#1d1d1b">Battery pack</text>
+<text x="410" y="156" font-size="12" text-anchor="middle" fill="#1d1d1b">Radio</text>
 </svg>

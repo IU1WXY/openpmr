@@ -140,7 +140,7 @@ int32_t Pmr171UiKeys_XitHz(void) { return xit_hz; }
 volatile uint32_t pmr171_txr_count, pmr171_txpr_trip_count;
 volatile uint8_t pmr171_txr_last, pmr171_txpr_trip_last;
 #include "txrefuse.h"
-static int vu_mode;                       /* fix-333-9: the chain's V/UHF rule, and the refusal noted */
+static int vu_mode;                       /* fix-333-9: the chain's V/UHF rule (0, 70 or 76), and the refusal noted */
 static uint32_t vu_hz;
 static uint8_t vu_dmod, noted;
 int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode; }
@@ -865,11 +865,13 @@ static void test_vu_mode(void)
     pmr171_ft8_mode = 1;
     ts.dmod_mode = DEMOD_USB;
     pass(50);
-    vu_mode = 1; noted = 0; vu_hz = 0;
+    vu_mode = 70; noted = 0; vu_hz = 0;
     const int r0 = requests;
     CHECK(ft8_cq() == OPE_TX_REFUSED, "V/UHF off FM: FT8 CQ refused");
     CHECK(noted == (uint8_t)TXR_VU_MODE && vu_hz == 145175000u && vu_dmod == DEMOD_USB, "the rule at the TX dial plus XIT, code 70 noted (%u)", noted);
     CHECK(ft8_run() == 0, "V/UHF off FM: no run started");
+    vu_mode = 76;
+    CHECK(ft8_cq() == OPE_TX_REFUSED && noted == (uint8_t)TXR_SPUR && ft8_run() == 0, "2 m: FT8 CQ refused for the stray signals (%u)", noted);
     pass(31000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "V/UHF off FM: nothing keys");
     vu_mode = 0; noted = 0;
@@ -884,12 +886,15 @@ static void test_vu_mode_js8(void)
     pmr171_ft8_mode = 3;
     ts.dmod_mode = DEMOD_USB;
     pass(50);
-    vu_mode = 1; noted = 0; vu_hz = 0;
+    vu_mode = 70; noted = 0; vu_hz = 0;
     const int r0 = requests;
     CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED, "V/UHF off FM: JS8 send refused");
     CHECK(noted == (uint8_t)TXR_VU_MODE && vu_hz == Pmr171UiKeys_KeyUpHz() && vu_dmod == DEMOD_USB,
           "JS8: the rule at the TX dial plus XIT, code 70 noted (%u)", noted);
     CHECK(RUN.run == JS8R_IDLE, "V/UHF off FM: no JS8 run started");
+    vu_mode = 76;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED && noted == (uint8_t)TXR_SPUR && RUN.run == JS8R_IDLE,
+          "2 m: a JS8 send refused for the stray signals (%u)", noted);
     pass(16000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "V/UHF off FM: JS8 keys nothing");
     vu_mode = 0; noted = 0;

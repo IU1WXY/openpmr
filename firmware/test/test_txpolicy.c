@@ -243,6 +243,7 @@ static void t_tables(void)
     }
     CHECK(strcmp(txp_reason(TXP_RESULT_COUNT), "Refused") == 0);
     CHECK(strcmp(txp_reason(TXP_REFUSED_VU_MODE), "V/UHF: FM only") == 0);
+    CHECK(strcmp(txp_reason(TXP_REFUSED_SPUR), "Stray signals") == 0);
 }
 
 static void t_dmr(void)

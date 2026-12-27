@@ -95,6 +95,12 @@ UHSDR's CW decoder is replaced by ours (`firmware/decrx/cwrx.c`, report `docs/re
 - CW 3 Goertzel (0x1000 + 37): UHSDR's choice between the fixed threshold and three Goertzels for an adaptive one. Ours is always adaptive.
 The block, noise cut, spike cut, LED and snap rows act on ours as they did on UHSDR's (the report's Part 2). Since 24 Dec 2026 the text comes from a new decoder that doesn't use a threshold (`docs/reports/text-better.md`, Round 8); with the noise cut off, or a spike cut on, it comes from the threshold one, so those rows still do what they did.
 
+## RTTY speed and shift, PSK speed: no control on the PMR-171 (decoder-noise, 27 Dec 2026)
+UHSDR changes these with encoders the PMR-171 doesn't have (`ui_driver.c`: `rtty_ctrl_config.speed_idx`, `.shift_idx`, `psk_ctrl_config.speed_idx`), and no menu row or link setting does. So the radio stays on the values it starts with: RTTY at 45.45 baud with a 170 Hz shift, and PSK31.
+- RTTY speed (45 or 50 baud) and shift (85, 170, 200, 425, 450 or 850 Hz): the decoder reads 50 baud with 450 Hz as well, which weather stations use; it is tested on a computer only.
+- PSK speed (PSK31, PSK63 or PSK125).
+A control for each is kept for 1.1.
+
 ## CW offset row hidden (fix-130-2, 18 Dec 2026)
 - CW offset (id 173, choices TX, RX and shift; UHSDR's CW Freq. Offset): hidden (`ST_M_NONE`); its store id stays. Since #130's fix round 1 the carrier goes out on the dial, the receiver shifts by the pitch and the screen shows the dial in every offset mode, and since fix round 2 the keep-signal switch acts in every mode too. The row writes only the offset part on CW's one side (modes 0, 3 and 6), and nothing a user sees or hears differs between them. CW has no sideband choice (sideband-free round 5), so no choice is left for the row to make.
 

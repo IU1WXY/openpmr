@@ -2412,10 +2412,12 @@ def t_keyed(ctx, lock_want=0):
 
 PTT_WHY = {1: "refused by the TX check", 2: "listen-only", 3: "the keep-alive lapsed", 4: "another source is keying",
            5: "the link closed", 6: "the operator unkeyed"}      # PTT_STATE's reasons (docs/protocol.md 5)
-CHECK_WHY = {76: "10 m and 6 m TX is off because of stray signals: Settings, Transmit",
+CHECK_WHY = {76: "TX is off here because of stray signals: Settings, Transmit has a row for 10 m and 6 m, 2 m stays off for now",
              77: "no power measured at the output: a filter, a cable or the power meter may be faulty",
              78: "the firmware in the radio is not complete: write it again",
-             79: "too little power on this frequency for a bad SWR to show"}   # the TX check's, where the number needs words
+             79: "too little power on this frequency for a bad SWR to show",
+             80: "70 cm sends the microphone's sound only: set the TX audio source to the microphone",
+             81: "70 cm keys in narrow FM only: turn the 5 kHz deviation off"}   # the TX check's, where the number needs words
 
 
 def ptt_why(p):

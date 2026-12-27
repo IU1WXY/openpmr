@@ -22,7 +22,7 @@ The radio takes power in two places, and both take a 5.5 x 2.5 mm plug. A cord m
 
 ## Battery
 
-![Battery pack from the side: 1 charging jack](img/battery.svg)
+![The radio from the side, with the battery pack on its back: 1 charging jack on the pack](img/battery.svg)
 
 The pack clips on the back of the radio and holds 5 Ah, by Guohetec's figure. Fully charged it is 16.8 V.
 

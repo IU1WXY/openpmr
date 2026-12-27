@@ -279,8 +279,9 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n)
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): the TX dial plus XIT, as the key-up */
 static int vu_mode_no(void)
 {
-    if (!Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode)) return 0;
-    Pmr171TxRefuse_Note(TXR_VU_MODE);
+    const int no = Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode);
+    if (!no) return 0;
+    Pmr171TxRefuse_Note(txr_from_txp((txp_result_t)no));   /* vu-2m-fix: 76 on 2 m */
     return 1;
 }
 

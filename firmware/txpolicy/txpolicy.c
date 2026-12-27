@@ -188,6 +188,8 @@ const char *txp_reason(txp_result_t r)
     };
     if (r == TXP_REFUSED_VU_MODE)
         return "V/UHF: FM only";
+    if (r == TXP_REFUSED_SPUR)
+        return "Stray signals";
     return ((unsigned)r < TXP_RESULT_COUNT) ? text[r] : "Refused";
 }
 
