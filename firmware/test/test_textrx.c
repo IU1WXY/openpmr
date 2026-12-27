@@ -365,7 +365,7 @@ static void bands(void)
     for (int w = 0; w < 7; w++) {
         unsigned r = 0, p = 0; for (uint32_t k = 0; k < 4; k++) { r += band(D_RTTY, w, k); p += band(D_PSK, w, k); }
         printf("8 minutes of %s: RTTY prints %u characters, PSK31 %u\n", BAND[w], r, p);
-        CHECK(r <= (w == 5 ? 200u : 8u), "RTTY printed %u characters of %s", r, BAND[w]);   /* two tones in turns are nearly RTTY: over 1000 without the check */
+        CHECK(r <= (w == 5 ? 472u : 8u), "RTTY printed %u characters of %s", r, BAND[w]);   /* two tones in turns are nearly RTTY: fldigi's 59 a minute; 1087 without the check */
     }
 }
 /* the first characters of a call are all printed: those lost at its start, and how long after its first character is over the first is out; a mean of 16 */
@@ -386,6 +386,12 @@ static double begin(double baud, double shift, double snr, double *late)
 }
 static void begins(void)
 {
+    static const char *const O[4] = { "K", "TU", "73", "R 599" };           /* an over of one letter or two, and nothing after it, is printed too */
+    for (int s = 0; s < 2; s++) for (int o = 0; o < 4; o++) { int ok = 0; for (uint32_t k = 0; k < 20; k++) {
+        rs = 9000u + 77u * k; size_t n = gen_rtty(O[o], 45.45, 170, false, true) - (size_t)(22.6 * FS / 45.45); const size_t le = 60000 + (size_t)(9000 * urand());
+        memmove(sig + le, sig, n * sizeof sig[0]); memset(sig, 0, le * sizeof sig[0]); n += le; memset(sig + n, 0, 48000 * sizeof sig[0]); n += 48000; add_noise(n, s ? 0 : 15);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true }; rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, n); ok += strstr(got, O[o]) != NULL; }
+        CHECK(ok >= 19, "RTTY: \"%s\" alone printed %d times of 20", O[o], ok); }
     for (int b = 0; b < 2; b++) for (int s = 0; s < 4; s++) {
         static const double lv[4] = { 20, 0, -5, -8 }, most[4] = { 0, 0, 0.3, 2.3 }; double late; const double x = begin(b ? 50 : 45.45, b ? 450 : 170, lv[s], &late);
         printf("RTTY %s, %+.0f dB: %.2f characters lost at the start of a call, the first out after %.2f s\n", b ? "50/450" : "45/170", lv[s], x, late);

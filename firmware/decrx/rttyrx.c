@@ -38,7 +38,7 @@
 #define PROOF_CLEAR 3.5f                /* from this ratio of the tones' averages on, */
 #define PROOF_STEP 0.18f                /* so much less of it for each 1 more, */
 #define PROOF_LEAST 0.38f               /* down to this share */
-#define PROOF 0.5f
+#define PROOF 0.25f                     /* one clean letter alone is through */
 #define PROOF_MOST 1.5f
 #define PROOF_GAP 250u                  /* bits without a character (5 s) after which it is asked again */
 #define ATC_LEAST 0.3f                  /* a tone's level is taken as this share of the other's at the least */
