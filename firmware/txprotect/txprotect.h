@@ -235,8 +235,9 @@ typedef struct {
                               * later in the pass, VOX): the time from it to the drive-on, which the second
                               * keyed tick's dt_ms holds and the SWR watchdog doesn't count; 0: none */
     float    fwd_w;          /* the forward power of the swr_new result, W (NaN: unknown, counts as over) */
-    float    shown_w;        /* fix-133-6: the same result's shown forward watts, the tuner's (m->pwr.fwd_w): only the
-                              * tune floor reads it; NaN is not under the floor */
+    float    shown_w;        /* fix-133-6: the same result's shown forward watts, the tuner's (m->pwr.fwd_w): the tune floor
+                              * reads it, NaN is not under the floor; and with vu_row a watt limit under the V/UHF cap */
+    _Bool    vu_row;         /* vu-2m-mend: the result is a V/UHF row's own (meters_vu_t), shown_w by its table; 0: fwd_w alone counts */
     float    swr_fwd_w;      /* that result's forward in the stock's own watts (the meter's fwd_x1_w, the larger
                               * trim), W: under the row's floor it moves no SWR time; NaN: unknown, it does */
     _Bool    carrier_due;    /* tx-guards: that result, from its first read to its last, was a steady carrier at a drive that

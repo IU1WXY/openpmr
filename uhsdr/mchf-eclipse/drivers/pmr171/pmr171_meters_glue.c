@@ -133,6 +133,12 @@ int Pmr171Meters_VuUncal(void)
     return meters_vu_uncal(Pmr171Meters_State()->b);
 }
 
+int Pmr171Meters_VuRowOn(void)
+{
+    const meters_t *m = Pmr171Meters_State();
+    return m->vu && m->vu_row != NULL;
+}
+
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
 /* vu-drive: the board's own row above 60 MHz; NULL while the board is not known */
 static const meters_vu_t *vu_row(uint32_t hz)

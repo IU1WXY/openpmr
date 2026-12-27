@@ -37,6 +37,7 @@ int Pmr171Meters_SwrLive(void);
 extern volatile uint32_t pmr171_meter_results;   /* forward and reflected results so far, one about every 50 ms */
 int Pmr171Meters_VuKnown(uint32_t hz);   /* vu-drive: 1 when both detectors' watts are measured at hz, above 60 MHz, on this board */
 int Pmr171Meters_VuUncal(void);
+int Pmr171Meters_VuRowOn(void);    /* vu-2m-mend: the power results are a V/UHF row's own watts */
 /* meter-fit-4 (review of #198, 4): the forward watts the SWR display's gate compares (the stock's, meters_swr_gate_w) */
 float Pmr171Meters_SwrGateW(void);
 /* tx-meter: the power meter's scale (setting 876, % of the stock's watts) */
