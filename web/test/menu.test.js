@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const ctx = o => Object.assign({ menu: false, popup: false, keyed: false, field: false, control: false, current: N.HOME }, o);
 
 test('the tiles: the launcher\'s 12 and WSPR, four across, each an existing view, every group of the side list reached', () => {
-  assert.deepEqual(M.TILES.map(t => t.name), ['FT8 and FT4', 'JS8', 'Text modes', 'CW', 'Pictures', 'WSPR', 'Spots', 'Satellites', 'Channels', 'Log',
+  assert.deepEqual(M.TILES.map(t => t.name), ['FT8 and FT4', 'JS8', 'Text modes', 'CW', 'Pictures', 'Spots', 'Satellites', 'Channels', 'Log', 'WSPR',
     'Settings', 'Radio', 'SWR sweep']);
   assert.equal(M.COLS, 4);
   assert.equal(M.TILES.length, 13);

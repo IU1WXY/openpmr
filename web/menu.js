@@ -12,9 +12,9 @@
   // The tiles: the radio's app launcher (docs/screen-plan.md § 4), each opening a view of nav.js's GROUPS.
   const TILES = [
     { name: 'FT8 and FT4', addr: 'digital/ft8' }, { name: 'JS8', addr: 'digital/js8' }, { name: 'Text modes', addr: 'digital/keyboard' },
-    { name: 'CW', addr: 'operate/cw' }, { name: 'Pictures', addr: 'digital/pictures' }, { name: 'WSPR', addr: 'digital/wspr' }, { name: 'Spots', addr: 'operate/spots' },
+    { name: 'CW', addr: 'operate/cw' }, { name: 'Pictures', addr: 'digital/pictures' }, { name: 'Spots', addr: 'operate/spots' },
     { name: 'Satellites', addr: 'operate/satellites' }, { name: 'Channels', addr: 'channels/channels' }, { name: 'Log', addr: 'log/log' },
-    { name: 'Settings', addr: 'settings/radio' }, { name: 'Radio', addr: 'radio/connection' }, { name: 'SWR sweep', addr: 'radio/sweep' },
+    { name: 'WSPR', addr: 'digital/wspr' }, { name: 'Settings', addr: 'settings/radio' }, { name: 'Radio', addr: 'radio/connection' }, { name: 'SWR sweep', addr: 'radio/sweep' },
   ];
   const COLS = 4;
   const POPUP_KEYS = { F1: 'power', F3: 'filter', F6: 'mode' };   // the stock's USB keyboard: F1 PA, F3 BW, F6 MODE
