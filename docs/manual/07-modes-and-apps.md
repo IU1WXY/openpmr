@@ -57,6 +57,7 @@ A logging or digital-mode program can use the radio's USB audio and CAT. It can 
 
 - FT8 and FT4: decoding, free text, directed CQs, compound calls and the CQ call. The list comes in two parts, the strongest first in time for a reply, then the weaker ones up to about 5 seconds into the next slot.
 - JS8: the radio hears Normal, Fast, Turbo and Slow at once, and each row starts with its speed's letter: N, F, T or S. To hear one speed alone, turn off Settings › Modes, All JS8 speeds. It sends only on the speed you picked. A word outside the radio's list shows as "?" there, and the app shows it. Accented letters are sent and passed to the app correctly; the radio shows them as "?".
+- RTTY and PSK: RTTY is 45.45 baud with a 170 Hz shift, and PSK is PSK31. Neither has a setting for another speed yet. RTTY prints only while it hears a station, so a lone letter on a weak signal may not show.
 - Hellschreiber: capitals, 2.5 characters a second, 255 characters at most. That is 1 minute 45 seconds, longer than the TX timer's default, so raise the timer first. The tone is at 1000 Hz of audio on USB and 2000 Hz on LSB. <!-- TX -->
 - APRS: the APRS tile receives only. Mic-E, object, item and weather positions show as "no position". KISS TNC stays on over a restart, so a program left running on the computer can key the radio with its next packet. <!-- TX -->
 - FreeDV: both submodes work with FreeDV's own program on a computer, not tested on the air. A radio on an older test build can't use 700D with this one. <!-- TX -->

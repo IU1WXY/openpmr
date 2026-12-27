@@ -113,7 +113,7 @@ Radio › Connection can also read a radio still on the stock firmware into a ba
 
 ## WSPR beacons from the app
 
-The WSPR page is under Digital on a phone. On a wider screen the menu has no tile for it: pick WSPR from the list on the left before you connect. The radio sends the beacon; the app sets it up and shows what it does ([chapter 7](07-modes-and-apps.md#wspr-beacons) says what ends one). <!-- TX -->
+The WSPR page is under Digital on a phone, and a tile in the menu on a wider screen. The radio sends the beacon; the app sets it up and shows what it does ([chapter 7](07-modes-and-apps.md#wspr-beacons) says what ends one). <!-- TX -->
 
 1. Pick a band. The radio goes to WSPR on that band's frequency.
 2. Press Set clock, unless the radio takes its time from GPS.

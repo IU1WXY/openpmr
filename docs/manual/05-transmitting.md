@@ -41,7 +41,7 @@ On 60 m with Regional and Canada or the United States, you get the band from 535
 
 ### 10 m and 6 m: off until you allow them
 
-On 10 m and 6 m the radio can send weaker signals away from your frequency. So a key-up there is refused, in any mode, with "TX off: stray signals, 10/6 m". Settings › Transmit › 10 m and 6 m TX allows it, for a dummy load or tests. It is off by default. <!-- TX -->
+On 10 m and 6 m the radio can send weaker signals away from your frequency. So a key-up there is refused, in any mode, with "TX off: stray signals, 10/6/2 m". Settings › Transmit › 10 m and 6 m TX allows it, for a dummy load or tests. It is off by default. <!-- TX -->
 
 What has been measured, on one radio into a dummy load: <!-- TX -->
 
@@ -53,7 +53,7 @@ If you use these bands on the air, know that this is what may be going out. The 
 
 ### 2 m and 70 cm
 
-2 m and 70 cm are receive only for now. A PTT there says "TX off: V/UHF FM only" in any mode but FM, and "TX off: V/UHF drive not known" in FM. <!-- TX -->
+2 m and 70 cm are receive only for now. A PTT on 2 m says "TX off: stray signals, 10/6/2 m", and no setting opens that band. On 70 cm the text says what stands in the way: "FM only on this band", "70 cm needs mic audio", "70 cm: narrow FM only" or "V/UHF drive not known". <!-- TX -->
 
 <!-- V/UHF TX: fill in -->
 

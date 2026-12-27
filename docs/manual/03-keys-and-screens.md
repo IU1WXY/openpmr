@@ -140,7 +140,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | Tile | What it does |
 |---|---|
 | Settings | Every setting ([chapter 4](04-settings.md)) |
-| A-CALL | Sends a stored text in CW, RTTY, PSK31 or Hellschreiber from 8 slots. The slots start empty. <!-- TX --> |
+| A-CALL | Sends a stored text in CW, RTTY, PSK31 or Hellschreiber from 8 slots. On this screen, keys 1 to 8 each send their slot. The slots start empty. <!-- TX --> |
 | APRS | Stations heard, newest first, with distance and direction once the GPS has a fix. Receive only. |
 | FT8 | The FT8 screen. BAND tunes to the band's FT8 frequency; MENU calls CQ. <!-- TX --> |
 | TEXT | The CW, RTTY and PSK31 text screen |
