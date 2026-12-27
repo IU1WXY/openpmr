@@ -3,20 +3,20 @@
 A study only: nothing here is being built yet. 84 lines: 38 belong on the radio and in the app, 39 in the app only, 2 on the radio only by its DMR module, 5 in neither.
 - New decoders for the radio: about 62 KB of flash (estimates), against about 190 KB free, more once FreeDV leaves the radio.
 - Use, 1 to 5: 5 is 5,000 stations a day or 5% of logged contacts; 4 is 1,000 stations a day or 1,000 reports in 2 h; 3 is seen daily; 2 is a few a day or a weekly net; 1 is next to none. "~" marks a judgement with no count behind it.
-- Counts: PSK Reporter (2 h, 27 Dec 2026), Club Log (20 to 27 Dec 2026, 944,909 contacts), WSPR Live (24 h). One quiet week: contest weekends, pictures and FM talk are undercounted.
+- Counts: PSK Reporter (2 h, 27 Dec 2026), Club Log (20 to 27 Dec 2026, 944,909 contacts), WSPR Live (24 h). One quiet week: contest weekends, pictures and FM talk are undercounted. "Since February" is Ham Stats, which has collected PSK Reporter by mode since 10 Feb 2026. PSK Reporter took in about 12.5 billion reports in the last year (1.43 million an hour), and splits by mode only for the last two hours.
 - Receive: "should fit" means the signal is inside the 48 kHz the receiver takes and needs a decoder. How well the radio hears outside the amateur bands is not measured. SSB, AM and FM voice are left out: the radio has them.
 
 ## Amateur: contacts and chat
 
 | Mode | Use | Who and how many | Receive | Send | Where | Now | Size |
 |---|---|---|---|---|---|---|---|
-| FT8 (15 s) | 5 | 71.2% of logged contacts (678,540 in a week); 3.5 million reports in 2 h; HF to UHF, 50 Hz | Reads it now: read on the air | Sends now | Radio and app | have |  |
-| CW (Morse) (reads 5 to 50 WPM) | 5 | 14.5% of logged contacts (138,044); 31,024 reports in 2 h; HF to UHF | Reads it now: read on the air | Sends now | Radio and app | have |  |
-| FT4 (7.5 s) | 5 | 5.7% of logged contacts (54,478); 104,401 reports in 2 h; HF, VHF | Reads it now: read on the air | Sends now | Radio and app | have |  |
-| JS8 (Slow, Normal, Fast, Turbo) | 4 | 15,619 reports in 2 h; HF | Reads it now: read on the air | Sends now | Radio and app | have |  |
-| VARA HF, VarAC (closed program) | 4 | 3,907 reports in 2 h; 259 logged contacts; HF, up to 2.3 kHz | Closed: only its maker's Windows program can read it | Closed: the maker's program on a computer beside the radio, through USB sound (not tried) | Neither | closed |  |
-| FT2 (2.5 s signals, FT4 at twice the rate) | 3 | 919 logged contacts; 409 reports in 2 h; HF | Should fit: decoder written, on a computer only | Likely | Radio and app | missing | medium, 5 KB |
-| RTTY 45.45 baud, 170 Hz (the amateur standard) | 3 | 298 logged contacts and 139 reports in 2 h, in a week with no big contest; contest weekends are not counted here; HF | Reads it now: not read on the air yet: still trying | Sends now | Radio and app | have |  |
+| FT8 (15 s) | 5 | 71.2% of logged contacts (678,540 in a week); 3.5 million reports in 2 h; 6.68 billion reports since February; HF to UHF, 50 Hz | Reads it now: read on the air | Sends now | Radio and app | have |  |
+| CW (Morse) (reads 5 to 50 WPM) | 5 | 14.5% of logged contacts (138,044); 31,024 reports in 2 h; 35.3 million since February; HF to UHF | Reads it now: read on the air | Sends now | Radio and app | have |  |
+| FT4 (7.5 s) | 5 | 5.7% of logged contacts (54,478); 104,401 reports in 2 h; 183.1 million since February; HF, VHF | Reads it now: read on the air | Sends now | Radio and app | have |  |
+| JS8 (Slow, Normal, Fast, Turbo) | 4 | 15,619 reports in 2 h; 23.5 million since February; HF | Reads it now: read on the air | Sends now | Radio and app | have |  |
+| VARA HF, VarAC (closed program) | 4 | 3,907 reports in 2 h; 259 logged contacts; VarAC 12.2 million reports since February; HF, up to 2.3 kHz | Closed: only its maker's Windows program can read it | Closed: the maker's program on a computer beside the radio, through USB sound (not tried) | Neither | closed |  |
+| FT2 (2.5 s signals, FT4 at twice the rate) | 3 | 919 logged contacts; 409 reports in 2 h; 5.8 million since February; HF | Should fit: decoder written, on a computer only | Likely | Radio and app | missing | medium, 5 KB |
+| RTTY 45.45 baud, 170 Hz (the amateur standard) | 3 | 298 logged contacts and 139 reports in 2 h, in a week with no big contest; 651,160 reports since February; HF | Reads it now: not read on the air yet: still trying | Sends now | Radio and app | have |  |
 | PSK31 (31 baud) | 3 | 209 logged PSK contacts; 102 reports in 2 h; HF, 60 Hz | Reads it now: read on the air | Sends now | Radio and app | have |  |
 | Olivia, Contestia (8 pairs, 4/125 to 64/2000) | 2 | 37 reports in 2 h; HF | Reads it now: 8/250 read on the air | Sends now | Radio and app | have |  |
 | MFSK4 to MFSK128 (MFSK16 is the used one) | 2 | MFSK16: 124 logged contacts; HF | Should fit | Likely | App only | missing | medium |
@@ -40,11 +40,11 @@ A study only: nothing here is being built yet. 84 lines: 38 belong on the radio 
 
 | Mode | Use | Who and how many | Receive | Send | Where | Now | Size |
 |---|---|---|---|---|---|---|---|
-| WSPR (2 minutes) | 5 | 5,150 senders and 2,014 receivers in 24 h; HF, 6 Hz | Reads it now: read on the air | Sends now | Radio and app | have |  |
+| WSPR (2 minutes) | 5 | 5,150 senders and 2,014 receivers in 24 h; 304.8 million PSK Reporter reports since February; HF, 6 Hz | Reads it now: read on the air | Sends now | Radio and app | have |  |
 | FST4W (2 to 30 minutes) | 3 | 391 reports in 2 h; mostly 2200 and 630 m | Should fit | Likely | App only | missing | medium |
 | MSK144 (bursts under a second) | 3 | 213 logged contacts; 57 reports in 2 h; 6 m, 2 m, off meteor trails | Should fit | After V/UHF works: needs sideband above 30 MHz | App only | missing | medium |
 | Q65 (15 s to 5 minutes) | 3 | 211 logged contacts; 12 reports in 2 h; 6 m and up, moonbounce | Should fit | After V/UHF works: needs sideband above 30 MHz, and far more power for the moon | App only | missing | medium |
-| JT65 | 2 | 54 logged contacts; 30 reports in 2 h; HF, moonbounce | Should fit | Likely | App only | missing | medium |
+| JT65 | 2 | 54 logged contacts; 30 reports in 2 h; 96,535 since February; HF, moonbounce | Should fit | Likely | App only | missing | medium |
 | PI4 | 2 | 31 reports in 2 h; VHF beacons | Should fit | After V/UHF works: a beacon's mode | App only | missing | medium |
 | OHFD, Opera (OHFD 30, 60, 120) | 2 | OHFD 40, Opera 19 reports in 2 h; HF | Test first: specifications not read | Test first | App only | missing | not known |
 | JT9, JT4, FST4 | 1 | JT9 4, FST4 2 reports in 2 h; HF, microwave | Should fit | Likely | App only | missing | medium |
@@ -82,7 +82,7 @@ A study only: nothing here is being built yet. 84 lines: 38 belong on the radio 
 | DMR | 5 | 320,264 IDs issued; 2 m, 70 cm | Test first: the radio's own DMR module: bench work open | Test first: by the module, after V/UHF transmit | Radio, by its DMR module | part | large |
 | D-STAR | ~4 | 380 logged contacts; about 100,000 users by one estimate; 2 m, 70 cm | Test first: voice coder is proprietary: position and text could be read, voice not | Not likely: voice coder | App only | missing | large |
 | System Fusion (C4FM) | ~4 | 58 logged contacts; estimates from 80,000 to 200,000 users; 2 m, 70 cm | Test first: voice coder is proprietary | Not likely: voice coder | App only | missing | large |
-| FreeDV (RADE) (V1, V2) | 3 | 577 reports in 2 h; 78 stations on its live page when we looked; HF, 0.8 to 2.1 kHz | Should fit: too heavy for the radio's processor as far as we know | Likely | App only | leaving the radio | large |
+| FreeDV (RADE) (V1, V2) | 3 | 577 reports in 2 h; 78 stations on its live page when we looked; 375,213 reports since February; HF, 0.8 to 2.1 kHz | Should fit: too heavy for the radio's processor as far as we know | Likely | App only | leaving the radio | large |
 | P25, NXDN | ~3 | estimates: P25 15,000 to 40,000, NXDN 5,000 to 15,000 users; 2 m, 70 cm | Test first: voice coder is proprietary | Not likely: voice coder | App only | missing | large |
 | M17 (open voice) | ~2 | more than 170 reflectors; no user count found; 2 m, 70 cm | Should fit | After V/UHF works: needs the main transmit path above 30 MHz | App only | missing | large |
 | dPMR | ~1 | no count found; UHF | Test first: the DMR module does it too | Test first | Radio, by its DMR module | missing | large |
@@ -140,12 +140,12 @@ A study only: nothing here is being built yet. 84 lines: 38 belong on the radio 
 |---|---|---|---|---|---|---|
 | Amateur satellite telemetry (1200 and 9600 baud, several kinds) | ~2 | no count found; 2 m, 70 cm | Should fit: ISS packet and pictures already work by APRS and SSTV | App only | missing | medium |
 
-## Order to work down, when building starts
+## What to include, when building starts
 
-- Settings on decoders we already have, about 6 KB together: RTTY, other speeds and shifts (also gets the German weather bulletins); PSK63 and PSK125, then 250 and up; The other SSTV formats; Packet 300; Olivia and Contestia's other pairs; JS8 Ultra.
-- Popular and small enough for the radio, about 27 KB: AIS receive (after one recording proves the receive path); FT2; ACARS; SAME weather alerts; DTMF, DCS and the calling tones; SELCAL; POCSAG; RDS, if the radio's FM chip can give it (check first).
-- Worth having, fewer users, about 27 KB: IL2P and FX.25; Packet 9600; FSK Hell-105; 406 MHz beacons; Beacon names, WWV clock, ATIS, SITOR-A.
-- App first: MFSK16, JT65, MSK144, Q65, FST4W; RADE; Winlink by ARDOP and packet; Weather balloons, VDL mode 2, HFDL; ALE; M17; The rest, by use.
+- Put on the radio first, about 25 KB together: RTTY's other speeds, PSK63 and PSK125, the other SSTV formats, HF packet: settings on decoders we have; DTMF and DCS: ordinary FM repeaters use them; AIS receive: ships near you, with no computer; SAME weather alerts: the radio can sound an alarm by itself; FT2: the most used mode we don't have that is open; WWV clock: sets the time for FT8 with no GPS or internet; ACARS: the one busy air mode that is small enough.
+- On the radio later, if room and interest hold: SELCAL and pagers; IL2P, FX.25 and packet 9600; FSK Hell-105; Beacon names, ATIS, ship telex, 406 MHz; RDS, if the radio's FM chip can give it.
+- In the app, in this order: RADE voice; Winlink mail by ARDOP and packet; JT65, Q65, MSK144, FST4W and MFSK16; HF aircraft data, VDL mode 2 and weather balloons; ALE and M17; The rarely used modes last, to make the set complete.
+- Leave alone: VARA and PACTOR: closed; ADS-B, LoRa and weather satellites: too wide for this receiver; Military and trunked systems: mostly scrambled, as far as we know.
 
 ## Hell
 
@@ -167,9 +167,10 @@ It also needs each row printed twice, a tuning mark, a slant control, typing and
 
 ## Could the DMR chip run RADE?
 
-Not as things stand. The chip (SCT3258TD) loads its maker's firmware, and we found no published way to run our own code on it. With the maker's firmware it can't run RADE.
-RADE V1 needs about 332 million multiply-adds a second to receive. The radio's main processor runs at 480 MHz and has the rest of the radio to do, so it looks too tight, but nobody has measured it.
-Two things would settle it: asking the maker for a development kit, and timing RADE on a development board with the same processor family. Neither needs a radio.
+Not as far as we can find. A development kit does exist: the SCT3258 HDK, sold by CML. Its manual lists a board, a cable and control software for the maker's own firmware. It lists no compiler or code library for the chip's processor.
+Speed is the bigger problem. The chip's clock tops out at 110.592 MHz. RADE V1 needs about 332 million multiply-adds a second to receive, so the chip would have to do three on every tick with nothing else to do. How many it can do isn't published.
+The radio's main processor runs at 480 MHz and has the rest of the radio to run, so it looks tight too, but nobody has measured it. Timing RADE on a development board with the same processor family would settle that, with no radio needed.
+The one thing left to ask CML or Sicomm is whether they let a customer load their own code.
 
 ## Not known yet
 
@@ -210,4 +211,8 @@ Two things would settle it: asking the maker for a development kit, and timing R
 - [Hell frequencies](https://www.hellschreiber.com/hellschreiber-frequencies.htm)
 - [Hellschreiber, Wikipedia](https://en.wikipedia.org/wiki/Hellschreiber)
 - [fldigi's Hell source, feld.cxx](https://github.com/w1hkj/fldigi)
+- [PSK Reporter, totals by day, week and year](https://pskreporter.info/stats)
+- [PSK Reporter reports by mode, collected since February 2026 (Ham Stats)](https://ham-stats.com/sources/pskr/)
+- [SCT3258TD product brief (CML)](https://vyvoj.hw.cz/files/sct3258td_product_brief.pdf)
+- [SCT3258 datasheet](https://cdn.hackaday.io/files/1642237026116832/SCT3258_datasheet_v2_0.pdf)
 - [RADE V1 paper](https://arxiv.org/abs/2505.06671)
