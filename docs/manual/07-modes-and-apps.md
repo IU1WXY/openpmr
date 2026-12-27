@@ -32,12 +32,12 @@ In SSB voice, a change of band puts you on the new band's side, whatever you lef
 | WeFax | yes, pictures | no | MODE; set lines a minute and IOC under Settings › Modes | yes |
 | CW | yes, text decoder | yes | MODE; send with a key, the TEXT tile or a keyboard | yes <!-- TX --> |
 | RTTY | yes | yes | MODE or the TEXT tile | not yet shown <!-- decoder-proof --> <!-- TX --> |
-| PSK31 | yes | yes | MODE or the TEXT tile | not yet shown <!-- decoder-proof --> <!-- TX --> |
+| PSK31 | yes | yes | MODE or the TEXT tile | yes <!-- TX --> |
 | Olivia, Contestia | yes | text from the app | MODE; pick the pair under Settings › Modes | yes, Olivia 8/250; the other pairs not yet <!-- TX --> |
 | Hellschreiber | yes | text from the app or A-CALL | MODE › Feld Hell | not yet shown <!-- decoder-proof --> <!-- TX --> |
 | NavTex | yes | no | MODE › NavTex | yes |
 | DSC | yes | no | MODE › DSC | yes on HF; not yet on VHF |
-| SSTV | yes | a picture from the app | MODE; picture armed in the app | not yet shown <!-- decoder-proof --> <!-- TX --> |
+| SSTV | yes | a picture from the app | MODE; picture armed in the app | yes, Scottie 1; Martin 1, Robot 36 and PD120 not yet <!-- TX --> |
 | APRS and packet | yes | beacons, KISS TNC | the APRS tile, or MODE › APRS | not yet shown <!-- decoder-proof --> <!-- TX --> |
 | FreeDV (1600, 700D) | yes | yes | MODE; pick the submode by holding MODE | not yet shown <!-- decoder-proof --> <!-- TX --> |
 
@@ -69,7 +69,7 @@ Wireless FT8 from a phone over Bluetooth, which the stock radio offers, isn't bu
 - RTTY and PSK: RTTY is 45.45 baud with a 170 Hz shift, and PSK is PSK31. Neither has a setting for another speed yet. RTTY prints only while it hears a station, so a lone letter on a weak signal may not show.
 - Hellschreiber: capitals, 2.5 characters a second, 255 characters at most. That is 1 minute 45 seconds, longer than the TX timer's default, so raise the timer first. The tone is at 1000 Hz of audio on USB and 2000 Hz on LSB. <!-- TX -->
 - APRS: the APRS tile receives only. Mic-E, object, item and weather positions show as "no position". KISS TNC stays on over a restart, so a program left running on the computer can key the radio with its next packet. <!-- TX -->
-- FreeDV: both submodes work with FreeDV's own program on a computer, not tested on the air. A radio on an older test build can't use 700D with this one. <!-- TX -->
+- FreeDV: 1600 and 700D work with FreeDV's own code on a computer, not tested on the air. Expect to find few people on them: FreeDV's program changed to a new mode called RADE, and version 3.0 (December 2026) has only that one. The radio can't read or send RADE. To use it, run FreeDV on a computer with the radio's USB audio. A radio on an older test build can't use 700D with this one. <!-- TX -->
 
 <!-- source: CHANGELOG.md, docs/known-issues.md -->
 
