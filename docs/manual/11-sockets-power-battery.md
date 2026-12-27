@@ -22,6 +22,8 @@ The radio takes power in two places, and both take a 5.5 x 2.5 mm plug. A cord m
 
 ## Battery
 
+![Battery pack from the side: 1 charging jack](img/battery.svg)
+
 The pack clips on the back of the radio and holds 5 Ah, by Guohetec's figure. Fully charged it is 16.8 V.
 
 The voltage on the main screen turns yellow under 14.0 V and red under 13.2 V. Those colours are set for the battery, so a 13.8 V supply shows yellow and a 12 V supply red. Nothing is wrong when they do.
@@ -37,29 +39,35 @@ OpenPMR can switch the radio off when the supply falls below a level you set (Se
 
 ## On the front
 
-| Socket | Use |
-|---|---|
-| Lower antenna socket, marked 0.1-74 MHz | HF, 6 m and 4 m |
-| Upper antenna socket, marked for 74 MHz and up | VHF and UHF, to 520 MHz by Guohetec's figure |
-| GPS | an active GPS antenna, on a radio with the GPS module |
-| Headset | a tactical headset. On its plug: tip PTT, first ring speaker, second ring microphone, sleeve ground |
-| Mic | the hand microphone |
+![Front panel: 1 HF antenna, 2 VHF and UHF antenna, 3 GPS, 4 headset, 5 microphone](img/front.svg)
+
+The drawings are ours and schematic, not to scale. The places of the sockets follow Guohetec's drawings and haven't been checked against a radio for this manual.
+
+| No. | Socket | Use |
+|---|---|---|
+| 1 | Lower antenna socket, marked 0.1-74 MHz | HF, 6 m and 4 m |
+| 2 | Upper antenna socket, marked for 74 MHz and up | VHF and UHF, to 520 MHz by Guohetec's figure |
+| 3 | GPS | an active GPS antenna, on a radio with the GPS module |
+| 4 | Headset | a tactical headset. On its plug: tip PTT, first ring speaker, second ring microphone, sleeve ground |
+| 5 | Mic | the hand microphone |
 
 Each antenna socket has its own frequencies. The radio picks the socket by the frequency, so connect the antenna for the band you're on before you transmit. <!-- TX -->
 
 ## On the back
 
-| Socket | Use |
-|---|---|
-| Battery connector | the battery pack, nothing else |
-| DC input | see above |
-| USB-A | the USB stick for updates, a keyboard, an encoder wheel. It doesn't charge other devices |
-| USB-C | your computer: the app, CAT and sound. Guohetec's limit on the USB ports is 5 V |
-| Headphones | receive audio |
-| ACC | on the stock firmware, a PTT output for an amplifier. OpenPMR doesn't drive it yet, so it won't key one |
-| RS232 | serial CAT, 9600 baud unless you change it in Settings › Links. Built, not yet seen on a radio |
-| CW key, 3.5 mm | straight key: tip key, sleeve ground. Paddle: tip dot, ring dash, sleeve ground |
-| Network | nothing in OpenPMR. The stock V3.7.7 uses it to connect the radio to Guohetec's remote service |
+![Back: 1 battery connector, 2 DC input, 3 USB-A, 4 USB-C, 5 headphones, 6 ACC, 7 RS232, 8 CW key, 9 network](img/back.svg)
+
+| No. | Socket | Use |
+|---|---|---|
+| 1 | Battery connector | the battery pack, nothing else |
+| 2 | DC input | see above |
+| 3 | USB-A | the USB stick for updates, a keyboard, an encoder wheel. It doesn't charge other devices |
+| 4 | USB-C | your computer: the app, CAT and sound. Guohetec's limit on the USB ports is 5 V |
+| 5 | Headphones | receive audio |
+| 6 | ACC | on the stock firmware, a PTT output for an amplifier. OpenPMR doesn't drive it yet, so it won't key one |
+| 7 | RS232 | serial CAT, 9600 baud unless you change it in Settings › Links. Built, not yet seen on a radio |
+| 8 | CW key, 3.5 mm | straight key: tip key, sleeve ground. Paddle: tip dot, ring dash, sleeve ground |
+| 9 | Network | nothing in OpenPMR. The stock V3.7.7 uses it to connect the radio to Guohetec's remote service |
 
 If your paddle sends dashes for dots, turn on "paddles reversed" in Settings › Modes. <!-- TX -->
 

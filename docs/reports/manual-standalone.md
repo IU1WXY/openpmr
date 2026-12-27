@@ -75,4 +75,6 @@ A reader with OpenPMR should never need the maker's manual (V2.1, 42 pages, kept
 
 - Still not known: size of the radio, run time, receive current, sensitivity; the checks are in chapter 12.
 - 23 unclear points: 16 settled, 7 with something not known. Chapter 12's 2 m and 70 cm row carries the `V/UHF TX` marker.
-Next: drawings (item 3).
+- Drawings: `docs/manual/img/` front, back, battery, numbered as chapter 11's tables. Socket places follow their drawings, not checked on a radio.
+
+Next: nothing. A look at a radio would confirm the drawings' socket places.
