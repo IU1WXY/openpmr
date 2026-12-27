@@ -1026,9 +1026,35 @@ static void vu_first_test(const meters_vu_t *v7)
     CHECK(!lp.pwr.swr_none, "HF after V/UHF");
 }
 
+/* vu-2m-next: 2 m's table rises, reads 0 at the rest, and the limits' watts are never under the straight line's: the 6 W stop comes
+ * at the count it always came at, 366, a true 5.3 W here.  A detector that reads 1.5 dB low is stopped at 7.5 W as before; on the
+ * table alone it would be 8.5 W */
+static void vu_table_test(void)
+{
+    const meters_vu_t *v = meters_vu_band(METERS_PMR171, 2u, 146520000u);
+    float was = 0.0f, at = 0.0f, alone = 0.0f;
+    CHECK(meters_vu_fwd_w(v, 60.0f) == 0.0f && meters_vu_fwd_w(v, 20.0f) == 0.0f && meters_vu_stop_w(v, 60.0f) == 0.0f, "at rest");
+    for (float c = 60.5f; c < 4096.0f; c += 0.5f) {
+        const float w = meters_vu_fwd_w(v, c), s = meters_vu_stop_w(v, c), l = (c - METERS_VU_REST) / 51.0f;
+        CHECK(w > was && s >= w && s >= l * 0.99999f, "count %f: %f W, stop %f, line %f", (double)c, (double)w, (double)s, (double)l);
+        if (at <= 0.0f && s >= 6.0f)
+            at = w;
+        if (alone <= 0.0f && w >= 6.0f)
+            alone = w;
+        was = w;
+    }
+    CHECK(fabsf(at - 5.34f) < 0.02f && fabsf(alone - 6.0f) < 0.02f, "the 6 W stop at %f W by the analyzer, %f by the table alone", (double)at, (double)alone);
+    printf("  2 m, the 6 W stop, true watts: %.2f; radio reading 1.5 dB low %.2f (by the table alone %.2f and %.2f)\n", (double)at,
+           (double)(at * 1.4125f), (double)alone, (double)(alone * 1.4125f));
+    const meters_vu_t *u = meters_vu_band(METERS_PMR171, 2u, 446000000u);
+    CHECK(meters_vu_fwd_w(u, 127.0f) == meters_vu_stop_w(u, 127.0f) && fabsf(meters_vu_fwd_w(u, 127.0f) - 67.0f / 30.0f) < 1e-4f, "70 cm: the line");
+}
+
 static void vu_rows_test(void)
 {
+    vu_table_test();
     static const struct { uint32_t hz; uint16_t count; float w; } read[] = {   /* the analyzer's watts, 25 Dec 2026 */
+        { 146520000u, 81u, 0.318f }, { 146520000u, 134u, 1.161f }, { 146520000u, 241u, 2.925f }, { 146520000u, 348u, 4.944f },   /* 27 Dec */
         { 146520000u, 599u, 10.44f }, { 146520000u, 618u, 10.79f }, { 146520000u, 646u, 11.41f }, { 446000000u, 127u, 2.18f } };
     meters_t m;
     const meters_vu_t *v2 = meters_vu_band(METERS_PMR171, 2u, 146520000u), *v7 = meters_vu_band(METERS_PMR171, 2u, 446000000u);
@@ -1045,9 +1071,11 @@ static void vu_rows_test(void)
           && !meters_vu_band(METERS_PMR171, 2u, 50000000u) && !meters_vu_band(METERS_PMR171, 2u, 7100000u), "outside the rows");
     for (unsigned i = 0; i < sizeof read / sizeof read[0]; i++) {
         vu_feed(&m, meters_vu_band(METERS_PMR171, 2u, read[i].hz), read[i].count, 62, 20);
-        CHECK(fabsf(m.pwr.fwd_w / read[i].w - 1.0f) < 0.03f && m.trip_fwd_w == m.pwr.fwd_w && m.pwr.shown_w == m.pwr.fwd_w
-              && m.trip_fwd_x1_w == m.pwr.fwd_w, "count %u: %f W for %f", read[i].count, (double)m.pwr.fwd_w, (double)read[i].w);
+        CHECK(fabsf(m.pwr.fwd_w / read[i].w - 1.0f) < 0.03f && m.trip_fwd_w >= m.pwr.fwd_w && m.pwr.shown_w == m.pwr.fwd_w && m.loop_fwd_w == m.pwr.fwd_w
+              && m.trip_fwd_x1_w == m.trip_fwd_w && m.loop_fit_w == m.trip_fwd_w, "count %u: %f W for %f", read[i].count, (double)m.pwr.fwd_w, (double)read[i].w);
         CHECK(!m.trip_swr_live && m.trip_swr == 1.0f, "count %u: one result shows no SWR yet", read[i].count);
+        if (read[i].w < METERS_VU_SWR_MIN_W)
+            continue;
         for (unsigned j = 0; j < (METERS_VU_REV_FIRST - 1u) * METERS_PWR_SAMPLES; j++)
             meters_feed_pwr_trip(&m, read[i].count, 62, 100, 100, 20, 20);
         CHECK(m.trip_swr_live && m.trip_swr == 1.0f, "count %u: SWR %f", read[i].count, (double)m.trip_swr);
@@ -1074,7 +1102,8 @@ static void vu_rows_test(void)
     vu_feed(&m, v7, 60 + 4 * 30, 60 + 30, 100);
     CHECK(fabsf(m.trip_swr - 3.0f) < 0.01f && m.trip_swr_live, "70 cm at 3:1: %f", (double)m.trip_swr);
     vu_feed(&m, v2, 60 + 8 * 51, 60 + 2 * 51, 100);
-    CHECK(fabsf(m.trip_swr - 3.0f) < 0.01f, "2 m at 3:1: %f", (double)m.trip_swr);
+    /* forward by the table, a little under the line; reflected by the line until it is read: never under the true 3.0 */
+    CHECK(m.trip_swr >= 3.0f && m.trip_swr < 3.2f, "2 m at 3:1: %f", (double)m.trip_swr);
     vu_feed(&m, &k, 60 + 60, 60 + 60, 100);
     CHECK(m.trip_swr == m.b->swr_max, "all of it back: %f", (double)m.trip_swr);
     vu_feed(&m, v7, 62, 60 + 31, 100);

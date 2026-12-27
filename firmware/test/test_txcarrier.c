@@ -373,7 +373,7 @@ static float vuf_run(txc_vuf_t *l, const vuf_pa_t *p, float target, unsigned n, 
         const float f0 = l->f, now = vuf_w(p, f0);
         float r = i < p->late ? 0.0f : (was + now) / 2.0f * p->det;
         if (p->high && since < 5u) r *= TXC_VUF_HIGH;
-        const float f = txc_vuf_next(l, target, r > 0.01f ? r : 0.01f, since < 5u);
+        const float f = txc_vuf_next(l, target, r > 0.01f ? r : 0.01f, r > 0.01f ? r : 0.01f, since < 5u);
         const float w = vuf_w(p, f);
         CHECK(f == l->f && f <= l->b->f_top, "factor %.4f, top %.4f", (double)f, (double)l->b->f_top);
         CHECK(f <= f0 || (since >= 6u && 10.0f * log10f(txc_vuc_w(l->b, f) / txc_vuc_w(l->b, f0)) < TXC_VUF_STEP_DB * 1.02f),
@@ -508,7 +508,7 @@ static void test_vuf(void)
             float top = l.f;
             unsigned n = 0;
             for (unsigned since = 5u; !l.low && n < 100u; n++, since++) {
-                const float f0 = l.f, f = txc_vuf_next(&l, t, 0.01f, since < 5u);
+                const float f0 = l.f, f = txc_vuf_next(&l, t, 0.01f, 0.01f, since < 5u);
                 if (f > top) top = f;
                 if (f != f0) since = (unsigned)-1;
             }
@@ -517,18 +517,18 @@ static void test_vuf(void)
         }
     txc_vuf_start(&l, &b, 0.02f, 4.0f, 0);
     for (unsigned i = 0; i < TXC_VU_STUCK; i++)
-        VC(!l.low && l.f == 0.02f && txc_vuf_next(&l, 4.0f, __builtin_nanf(""), 0) <= 0.02f);
+        VC(!l.low && l.f == 0.02f && txc_vuf_next(&l, 4.0f, __builtin_nanf(""), __builtin_nanf(""), 0) <= 0.02f);
     VC(l.low && l.f == 0.0f);
     /* a remembered factor over where a dead detector ends it: it stays there while the detector may only be late, and goes on once it reads */
     txc_vuf_start(&l, &b, 0.0300f, 4.0f, 0);
-    for (unsigned i = 0; i + 1u < TXC_VU_STUCK; i++) VC(txc_vuf_next(&l, 4.0f, 0.01f, 0) == 0.0300f);
-    for (unsigned i = 0; i < 9u; i++) (void)txc_vuf_next(&l, 4.0f, 3.0f, 0);
+    for (unsigned i = 0; i + 1u < TXC_VU_STUCK; i++) VC(txc_vuf_next(&l, 4.0f, 0.01f, 0.01f, 0) == 0.0300f);
+    for (unsigned i = 0; i < 9u; i++) (void)txc_vuf_next(&l, 4.0f, 3.0f, 3.0f, 0);
     VC(!l.low && l.f > 0.0300f);
     /* what it reads in the settle time doesn't count towards the end, but the time a cut drive has been off does */
     txc_vuf_start(&l, &b, 0.0300f, 4.0f, 0);
-    for (unsigned i = 0; i < 20u; i++) VC(txc_vuf_next(&l, 4.0f, 0.01f, 1) == 0.0300f && !l.low);
-    (void)txc_vuf_next(&l, 4.0f, 6.0f, 1);
-    for (unsigned i = 0; i < TXC_VU_STUCK; i++) (void)txc_vuf_next(&l, 4.0f, 0.01f, 1);
+    for (unsigned i = 0; i < 20u; i++) VC(txc_vuf_next(&l, 4.0f, 0.01f, 0.01f, 1) == 0.0300f && !l.low);
+    (void)txc_vuf_next(&l, 4.0f, 6.0f, 6.0f, 1);
+    for (unsigned i = 0; i < TXC_VU_STUCK; i++) (void)txc_vuf_next(&l, 4.0f, 0.01f, 0.01f, 1);
     VC(l.low && l.f == 0.0f);
     /* point 2 of the review: 2.9 W read, 5 W wanted, a radio whose true slope there is 2.1 to 4.2 dB a dB: never 6 W.  Also on a row that lets it aim at 5 W */
     txc_vu_t five = b;
@@ -540,32 +540,32 @@ static void test_vuf(void)
                 txc_vuf_start(&l, rb, f0, txc_vuf_aim_w(rb, 5.0f, 0), 0);
                 float w = 2.9f, most = w;
                 for (unsigned i = 0; i < 300u; i++) {
-                    w = 2.9f * powf(txc_vuf_next(&l, 5.0f, w, i % 7u < 5u) / f0, 2.0f * s);
+                    w = 2.9f * powf(txc_vuf_next(&l, 5.0f, w, w, i % 7u < 5u) / f0, 2.0f * s);
                     most = w > most ? w : most;
                 }
                 CHECK(most < TXC_VU_CAP_W - 0.3f && !l.low, "row %u, slope %.1f from %.4f: %.2f W", r, (double)s, (double)f0, (double)most);
             }
     /* a radio weaker than the curve: little read at a factor where the curve is flatter; the step takes the steeper of the two slopes */
     txc_vuf_start(&l, &b, 0.0300f, 4.0f, 0);
-    for (unsigned i = 0; i < 2u; i++) (void)txc_vuf_next(&l, 4.0f, 0.6f, 0);
+    for (unsigned i = 0; i < 2u; i++) (void)txc_vuf_next(&l, 4.0f, 0.6f, 0.6f, 0);
     VC(l.f > 0.0300f && 20.0f * log10f(l.f / 0.0300f) < 1.01f / 2.94f);
     /* within the settle time after a step: no step up; a reading high by TXC_VUF_HIGH is no reason to come down, more is; 6 W always is */
     txc_vuf_start(&l, &b, 0.0250f, 2.0f, 0);
-    for (unsigned i = 0; i < 20u; i++) VC(txc_vuf_next(&l, 2.0f, 1.0f, 1) == 0.0250f && txc_vuf_next(&l, 2.0f, 3.2f, 1) == 0.0250f);
-    VC(txc_vuf_next(&l, 2.0f, 3.4f, 1) < 0.0250f);
+    for (unsigned i = 0; i < 20u; i++) VC(txc_vuf_next(&l, 2.0f, 1.0f, 1.0f, 1) == 0.0250f && txc_vuf_next(&l, 2.0f, 3.2f, 3.2f, 1) == 0.0250f);
+    VC(txc_vuf_next(&l, 2.0f, 3.4f, 3.4f, 1) < 0.0250f);
     txc_vuf_start(&l, &b, 0.0250f, 4.0f, 0);
-    VC(txc_vuf_next(&l, 4.0f, 6.0f, 1) == 0.0f && l.capped);
+    VC(txc_vuf_next(&l, 4.0f, 6.0f, 6.0f, 1) == 0.0f && l.capped);
     /* a step that jumps over the aim, steeper than any slope read: down at once, the least reached by the factor just over, held */
     txc_vuf_start(&l, &b, 0.0230f, 2.0f, 0);
-    (void)txc_vuf_next(&l, 1.0f, 1.2f, 0);
-    VC(l.f == 0.0230f && txc_vuf_next(&l, 1.0f, 1.2f, 0) > 0.0230f);
-    VC(txc_vuf_next(&l, 1.0f, 5.0f, 0) == 0.0230f);             /* the first result over it, half old or not */
-    VC(txc_vuf_next(&l, 1.0f, 4.0f, 0) == 0.0230f);             /* holds reads from before: not a second step down */
+    (void)txc_vuf_next(&l, 1.0f, 1.2f, 1.2f, 0);
+    VC(l.f == 0.0230f && txc_vuf_next(&l, 1.0f, 1.2f, 1.2f, 0) > 0.0230f);
+    VC(txc_vuf_next(&l, 1.0f, 5.0f, 5.0f, 0) == 0.0230f);             /* the first result over it, half old or not */
+    VC(txc_vuf_next(&l, 1.0f, 4.0f, 4.0f, 0) == 0.0230f);             /* holds reads from before: not a second step down */
     unsigned over = 0;
     for (unsigned i = 0; i < 300u; i++) {
         const float w = l.f >= 0.0236f ? 3.0f : 1.2f;
         over += i >= 250u && w > 2.2f;
-        (void)txc_vuf_next(&l, 1.0f, w, 0);
+        (void)txc_vuf_next(&l, 1.0f, w, w, 0);
     }
     VC(l.f >= 0.0236f && l.f < 0.0236f * TXC_VUF_GAP * TXC_VUF_GAP && over == 50u && !l.low);
     /* the same jump with the lower side at the least or more: the lower side is the last */
@@ -574,46 +574,46 @@ static void test_vuf(void)
     for (unsigned i = 0; i < 300u; i++) {
         const float w = l.f >= 0.0236f ? 5.5f : 2.3f;
         over += i >= 250u && w > 4.4f;
-        (void)txc_vuf_next(&l, 4.0f, w, 0);
+        (void)txc_vuf_next(&l, 4.0f, w, w, 0);
     }
     VC(l.f < 0.0236f && l.f * TXC_VUF_GAP * TXC_VUF_GAP > 0.0236f && over == 0u && !l.low);
     /* the 6 W stop: 0 at once, for this key-up, and low (79) */
     txc_vuf_start(&l, &b, 0.0230f, 2.0f, 0);
-    VC(txc_vuf_next(&l, 1.0f, TXC_VU_CAP_W, 0) == 0.0f);
+    VC(txc_vuf_next(&l, 1.0f, TXC_VU_CAP_W, TXC_VU_CAP_W, 0) == 0.0f);
     for (unsigned i = 0; i < TXC_VU_STUCK; i++)
-        VC(txc_vuf_next(&l, 5.0f, 0.0f, 0) == 0.0f);
+        VC(txc_vuf_next(&l, 5.0f, 0.0f, 0.0f, 0) == 0.0f);
     VC(l.low);
     /* the top gives less than the least: low, and no drive; the least or more, under the aim: it stays there */
     txc_vuf_start(&l, &b, b.f_top, 4.0f, 0);
-    for (unsigned i = 0; i < 20u; i++) (void)txc_vuf_next(&l, 5.0f, 1.9f, 0);
+    for (unsigned i = 0; i < 20u; i++) (void)txc_vuf_next(&l, 5.0f, 1.9f, 1.9f, 0);
     VC(l.low && l.f == 0.0f);
     txc_vuf_start(&l, &b, b.f_top, 4.0f, 0);
-    for (unsigned i = 0; i < 20u; i++) (void)txc_vuf_next(&l, 5.0f, 2.1f, 0);
+    for (unsigned i = 0; i < 20u; i++) (void)txc_vuf_next(&l, 5.0f, 2.1f, 2.1f, 0);
     VC(!l.low && l.f == b.f_top);
     /* the PA warms and falls under the least where a factor just over it had read too much: up again */
     txc_vuf_start(&l, &b, 0.0250f, 2.0f, 0);
     l.lo = 0.0250f, l.hi = 0.0255f;
-    for (unsigned i = 0; i < 2u; i++) (void)txc_vuf_next(&l, 1.0f, 1.8f, 0);
+    for (unsigned i = 0; i < 2u; i++) (void)txc_vuf_next(&l, 1.0f, 1.8f, 1.8f, 0);
     VC(l.f == 0.0255f);
-    for (unsigned i = 0; i < 6u; i++) (void)txc_vuf_next(&l, 1.0f, 1.8f, 0);
+    for (unsigned i = 0; i < 6u; i++) (void)txc_vuf_next(&l, 1.0f, 1.8f, 1.8f, 0);
     VC(l.f > 0.0255f);
     /* the first result after a step up holds reads from before it: no proof that the new factor is under the least */
     txc_vuf_start(&l, &b, 0.0250f, 2.0f, 0);
     l.lo = 0.0250f, l.hi = 0.0255f;
-    for (unsigned i = 0; i < 3u; i++) (void)txc_vuf_next(&l, 1.0f, 1.8f, 0);
-    for (unsigned i = 0; i < 10u; i++) VC(txc_vuf_next(&l, 1.0f, 3.0f, 0) == 0.0255f);
+    for (unsigned i = 0; i < 3u; i++) (void)txc_vuf_next(&l, 1.0f, 1.8f, 1.8f, 0);
+    for (unsigned i = 0; i < 10u; i++) VC(txc_vuf_next(&l, 1.0f, 3.0f, 3.0f, 0) == 0.0255f);
     /* held (SSB, AM, CW, data): never up whatever is read; down at once over the aim, or as the step is held down, both by the curve; no least */
     const float a5 = txc_vuf_aim_w(&b, 5.0f, 1);
     txc_vuf_start(&l, &b, 0.0290f, a5, 1);
     for (unsigned i = 0; i < 100u; i++)
-        VC(txc_vuf_next(&l, 5.0f, (float[]){ 0.0f, 0.3f, 1.0f, 4.0f, 4.5f }[i % 5u], i % 3u == 0u) == 0.0290f);
+        VC(txc_vuf_next(&l, 5.0f, (float[]){ 0.0f, 0.3f, 1.0f, 4.0f, 4.5f }[i % 5u], (float[]){ 0.0f, 0.3f, 1.0f, 4.0f, 4.5f }[i % 5u], i % 3u == 0u) == 0.0290f);
     VC(!l.low);
-    VC(NEARLY(txc_vuf_next(&l, 5.0f, 5.6f, 0), 0.0290f * txc_vuc_f(&b, a5) / txc_vuc_f(&b, 5.6f)) && vuf_w(&bench, l.f) / vuf_w(&bench, 0.0290f) <= a5 / 5.6f);
+    VC(NEARLY(txc_vuf_next(&l, 5.0f, 5.6f, 5.6f, 0), 0.0290f * txc_vuc_f(&b, a5) / txc_vuc_f(&b, 5.6f)) && vuf_w(&bench, l.f) / vuf_w(&bench, 0.0290f) <= a5 / 5.6f);
     const float cut = l.f;
-    VC(NEARLY(txc_vuf_next(&l, 1.0f, 1.0f, 0), cut * txc_vuc_f(&b, 1.0f) / txc_vuc_f(&b, a5)));      /* 1 W for 4.2: by the curve, not by the watts' own ratio */
+    VC(NEARLY(txc_vuf_next(&l, 1.0f, 1.0f, 1.0f, 0), cut * txc_vuc_f(&b, 1.0f) / txc_vuc_f(&b, a5)));      /* 1 W for 4.2: by the curve, not by the watts' own ratio */
     VC(FIRST(&none, hz, 5u, a5, 1) * txc_vuc_f(&b, 1.0f) / txc_vuc_f(&b, a5) > 0.0200f);     /* over 0.37 W from the curve's start, not 0.15 */
     const float f = l.f;
-    VC(txc_vuf_next(&l, 5.0f, 1.0f, 0) == f && txc_vuf_next(&l, 5.0f, 6.0f, 0) == 0.0f);
+    VC(txc_vuf_next(&l, 5.0f, 1.0f, 1.0f, 0) == f && txc_vuf_next(&l, 5.0f, 6.0f, 6.0f, 0) == 0.0f);
     /* from the last steady carrier, in place of the curve: for a radio that needs less drive too */
     txc_vuf_was_t w = { 146520000u, 1000u, 0.0260f, 4.0f, 0u };
     VC(NEARLY(FIRST(&w, hz, 5000u, 4.0f, 0), 0.0208f) && NEARLY(FIRST(&w, hz, 5000u, 4.2f, 0), 0.0208f));

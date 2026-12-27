@@ -4,6 +4,7 @@
 #include "txcarrier.h"
 #include <math.h>
 #include "bk4819.h"
+#include "vu_bench.h"
 
 static void op(txc_seq_t *s, uint8_t kind, uint8_t a, uint8_t b, uint8_t n, uint16_t v)
 {
@@ -133,10 +134,8 @@ uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
     return txc_fmpl_held(p, step, step, fwd_w, fresh);
 }
 
-/* vu-2m-drive: 2 m's drive curve by the IF path, from one PMR-171 of variant 2 in FM at 146.520, 26 Dec 2026 (rows 24 and 25 of
- * the bench).  Watts at one factor went up 1.7 dB from 144.010 to 147.990: 0.78 to 1.17 of these */
-static const txc_vuc_t vu_2m_curve[] = {
-    { 0.0125f, 0.002f }, { 0.0156f, 0.049f }, { 0.0195f, 0.318f }, { 0.0243f, 1.16f }, { 0.0303f, 2.93f }, { 0.0378f, 4.94f } };
+/* vu-2m-drive: 2 m's drive curve by the IF path, in FM at 146.520 (vu_bench.h) */
+static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
 /* The row's ready, start, top, ends and curve.  At the top the curve gives 3.6 W, 4.2 W at 148 MHz, 1.6 dB under the 6 W cap:
  * a radio takes 1.3 dB more drive than the one measured before it gets there with a dead detector.
  * TXC_VU_2M_READY stays 0, so 2 m is refused (57), until the bench has read what a step does to the forward reading, sound
@@ -144,11 +143,11 @@ static const txc_vuc_t vu_2m_curve[] = {
 #ifndef TXC_VU_2M_READY
 #define TXC_VU_2M_READY 0u
 #endif
-#define TXC_VU_2M_IF TXC_VU_2M_READY, 0.0195f, 0.0330f, 0.78f, 1.17f, vu_2m_curve, sizeof vu_2m_curve / sizeof vu_2m_curve[0]
+#define TXC_VU_2M_IF TXC_VU_2M_READY, VU2M_F_START, VU2M_F_LAST, VU2M_LO_G, VU2M_HI_G, vu_2m_curve, sizeof vu_2m_curve / sizeof vu_2m_curve[0]
 /* 2 m by the BK4819's own FM gave nothing or 8.9 W and up, at any level: no power control, so it keys by the IF path.
  * 70 cm's image by the IF path is 22-24 dB down, the stock's too, so it keeps the BK4819's own FM. */
 static const txc_vu_t vu_bands[] = {            /* the least watts: 1.8 and 3.0 W worked out, with reflected's counts a watt as forward's */
-    { 6u, 2u, 144000000u, 148000000u, 2.0f, TXC_VU_IF, TXC_VU_2M_IF },     /* 6: the PMR-171 (TXSW_PMR171) */
+    { 6u, 2u, 144000000u, 148000000u, VU2M_LEAST_W, TXC_VU_IF, TXC_VU_2M_IF },     /* 6: the PMR-171 (TXSW_PMR171) */
     { 6u, 2u, 430000000u, 450000000u, 3.0f, TXC_VU_CHIP, 1u, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0u },
 };
 
@@ -372,7 +371,7 @@ static float vuf_up(txc_vuf_t *l, float fwd_w, int seen)
     return f < top ? f : top;
 }
 
-float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, int early)
+float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, float stop_w, int early)
 {
     const txc_vu_t *b = l->b;
     const float aim = txc_vuf_aim_w(b, target_w, l->held);
@@ -386,7 +385,7 @@ float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, int early)
     }
     const float is_w = early ? fwd_w / TXC_VUF_HIGH : fwd_w;
     const _Bool num = fwd_w >= 0.0f, seen = fwd_w >= TXC_VU_SEEN_W, over = is_w > aim * TXC_VU_DOWN;
-    if (fwd_w >= TXC_VU_CAP_W) {
+    if (fwd_w >= TXC_VU_CAP_W || stop_w >= TXC_VU_CAP_W) {
         l->capped = 1u;
         l->f = 0.0f;
     }
@@ -664,7 +663,7 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
     }
     bk(s, 0x38, lo);
     bk(s, 0x39, hi);
-    bk(s, 0x36, fm_hi ? (uint16_t)in->pa36_fm_hi : 0xFFB8u);
+    bk(s, 0x36, fm_hi ? (uint16_t)in->pa36_fm_hi : in->vu_path == TXC_VU_IF ? (uint16_t)VU2M_PA36 : (uint16_t)0xFFB8u);
     bk(s, 0x37, 0x1D0F);
     bk(s, 0x52, 0x028F);
     bk(s, 0x30, 0x0000);

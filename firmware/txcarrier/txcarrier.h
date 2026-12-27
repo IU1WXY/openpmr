@@ -202,8 +202,9 @@ float   txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, 
 void    txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, float f, float aim_w, int held);
 void    txc_vuf_moved(txc_vuf_t *l);
 /* one meter result: the factor to use.  early: within TXC_VUF_SETTLE_MS of the last step: no step up, and over the aim only when it
- * still is with TXC_VUF_HIGH taken off; the 6 W cap takes every result as it is */
-float   txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, int early);
+ * still is with TXC_VUF_HIGH taken off; the 6 W cap takes every result as it is, by stop_w too (meters_vu_stop_w: never under fwd_w;
+ * a figure that isn't a number adds nothing) */
+float   txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, float stop_w, int early);
 /* vu-2m-numbers: the drive curve undone, for a sound whose envelope moves (SSB, AM, CW's edges): the I/Q's envelope through the
  * inverse of the band's curve, so the watts follow the square of the sound's.  Without it a third of the peak sends next to nothing.
  * f_peak: the rule's factor (FM's own), which the peak of the I/Q, peak, is sent at; nothing goes out over it, a louder sample

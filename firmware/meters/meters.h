@@ -56,11 +56,14 @@ typedef struct {
 } meters_board_t;
 
 /* vu-drive: the two detectors above 60 MHz, by model and the stock's variant A, no "any" row: another board's are not
- * known (docs/reports/vu-drive.md).  Watts are a straight line on the average count over the rest. */
+ * known (docs/reports/vu-drive.md).  Watts are a straight line on the average count over the rest, or, where the bench has read more
+ * points, straight lines between them (vu_bench.h).  The stop's watts are the larger of the two, so a table never lets the watt
+ * limit act later than the line did. */
 #define METERS_VU_REST       60.0f   /* both detectors at rest, 56-64 */
 #define METERS_VU_REV_REST   66.0f   /* reflected at or under this is the rest and its noise: none */
 #define METERS_VU_SWR_MIN_W  0.5f    /* forward under this gives no SWR */
 #define METERS_VU_FAULT_W    1.0f    /* reflected from here up with forward under METERS_VU_SWR_MIN_W: a fault, the most */
+typedef struct { float count, w; } meters_vuc_t;
 typedef struct {
     uint8_t  model, variant;
     uint32_t lo_hz, hi_hz;
@@ -69,6 +72,8 @@ typedef struct {
     uint16_t settle_ms;              /* vu-join: the forward detector reads high this long after the drive goes on; 0: it doesn't.
                                       * A result with a read from that time gives no SWR to show or keep, and the watt limit takes it
                                       * only where it is over after TXPR_EARLY_HIGH is taken off (firmware/txprotect) */
+    const meters_vuc_t *fwd;         /* vu-2m-next: the points, rising, over METERS_VU_REST; NULL: the line alone */
+    uint8_t  fwd_n;
 } meters_vu_t;
 /* vu-join: just over the cut, noise at rest and a small reflected power read the same in one result, and a watt or so into a
  * good load read SWR 2 and more.  Under METERS_VU_REV_SURE the average of the last METERS_VU_REV_MEAN keyed results (about
@@ -79,6 +84,8 @@ typedef struct {
 #define METERS_VU_REV_MEAN   8u
 #define METERS_VU_REV_FIRST  4u
 const meters_vu_t *meters_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* NULL: no row */
+float meters_vu_fwd_w(const meters_vu_t *v, float count);    /* the watts shown and aimed at; 0 at the rest and under it */
+float meters_vu_stop_w(const meters_vu_t *v, float count);   /* the watts the limits take: never under the line's */
 bool meters_vu_known(const meters_vu_t *v);   /* both slopes measured: until then a key-up is refused (59) */
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
@@ -247,7 +254,7 @@ typedef struct {
     float trip_fwd_x1_w;           /* swr-trip-2: the larger fwd_x1_w of the two trims, for the SWR time's floor */
     float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
     float loop_fit_w;              /* pwr-watts-up-2: meter-fit's curve watts at scale x1, for the loop with power in
-                                    * watts; NaN where the row has no curve (V/UHF, a row without one) */
+                                    * watts; NaN where the row has no curve (V/UHF, a row without one).  On a V/UHF row the stop's watts */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
     uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting (store id 988); meter-fit-2: on a row with a counts curve it trims the shown watts only */

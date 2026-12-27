@@ -438,10 +438,10 @@ int Pmr171TxCarrier_Key(uint32_t hz)
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
 {
     if (txc_keyed && txc_vuf_on)
-    {   /* vu-2m-drive: 2 m by the IF path: fwd_w is its row's own watts, the I/Q factor the drive */
+    {   /* vu-2m-drive: 2 m by the IF path: fwd_w is its row's own watts, fit_w the 6 W stop's, the I/Q factor the drive */
         const float was = txc_vuf.f;
         const uint32_t now = HAL_GetTick();
-        const float f = txc_vuf_next(&txc_vuf, vu_target_w(), fwd_w, now - txc_vuf_ms < TXC_VUF_SETTLE_MS);
+        const float f = txc_vuf_next(&txc_vuf, vu_target_w(), fwd_w, fit_w, now - txc_vuf_ms < TXC_VUF_SETTLE_MS);
         ts.tx_power_factor = txc_vuf_out(f, txc_vuf_amp);
         Pmr171AmLin_Power();    /* am-bench: AM's map for it (nothing to do when it hasn't changed) */
         if (f != was)
