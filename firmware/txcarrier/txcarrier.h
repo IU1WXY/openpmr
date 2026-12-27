@@ -168,8 +168,9 @@ uint8_t txc_vu_path(uint8_t model, uint8_t variant, uint32_t hz);     /* TXC_VU_
  * The top is the only bound when the detector reads low.  vu-2m-next: it follows the frequency (txc_vuf_top): where the curve, times
  * the row's two ends drawn straight in dB between them, gives TXC_VUF_TOP_W, and never past the last factor read, f_top.
  * held (SSB, AM, CW, data: no steady carrier, and a loop on the average would drive the peaks up): the factor set at
- * the key-up, from the last steady one or the curve, only ever lowered.  From the curve alone (vu-2m-next) it is txc_vuf_held_top at
- * most: there a radio that gives TXC_VUF_STRONG times the watts, or needs that much less drive, is still under the cap at its peaks. */
+ * the key-up, from the last steady one or the curve, only ever lowered, and never over txc_vuf_held_top: there a radio that gives
+ * TXC_VUF_STRONG times the watts, or needs that much less drive, is still under the cap at its peaks.  After a steady carrier too, as
+ * its watts were the detector's word (vu-2m-mend: one that reads half, on a radio that needs 3 dB less drive, sent 6.2 W for a whole over) */
 #define TXC_VUF_STRONG    1.9953f /* 3 dB */
 #define TXC_VUF_STEP_DB   1.0f
 #define TXC_VUF_BACK      1.25f   /* a steady carrier starts this much under the last one's factor, 1.9 dB */
@@ -177,7 +178,8 @@ uint8_t txc_vu_path(uint8_t model, uint8_t variant, uint32_t hz);     /* TXC_VU_
 #define TXC_VUF_MOST      0.55f   /* a row's f_top at most: the stock's own cap (EEPROMCAL_HFP_CAP) */
 #define TXC_VUF_TOP_W     4.2f    /* what the curve gives at the top at most, at any frequency: 1.6 dB under TXC_VU_CAP_W, as the one top had
                                      it at 148 MHz.  4.5 kept a radio 2 dB stronger with a low detector over 6 W for longer than that did */
-#define TXC_VUF_AIM_W     3.8f    /* and what any key-up aims at, at most: read by a detector 1.5 dB low, TXC_VU_DOWN over it is still a true 5.9 W */
+#define TXC_VUF_AIM_W     3.5f    /* and what any key-up aims at, at most: read TXC_VUF_HIGH times high after a step it is 5.25 W, under the 5.34
+                                     where the 6 W stop comes; read by a detector 1.5 dB low, TXC_VU_DOWN over it is a true 5.4 W */
 #define TXC_VUF_WEAK      1.26f   /* a radio may need this much more factor than the curve says, 2 dB (txc_vuf_blind) */
 #define TXC_VUF_SETTLE_MS 250u    /* the forward detector reads high this long after the drive goes on, and as long after each step
                                      until the bench has looked: the meters row's settle_ms */
@@ -197,7 +199,6 @@ typedef struct {
     uint32_t hz;
     float   lo, hi;            /* the highest factor that read at or under the aim and the lowest that read over it; 0 none */
     uint8_t n, stuck, wait;    /* wait: the next result can hold reads from before the last step, 1 up, 2 down */
-    uint8_t untaught;          /* held, and no steady carrier near here lately: txc_vuf_held_top is the top */
     uint8_t held, cut, force, capped, low;   /* cut: held, and a result over the aim lowered it; force: over the aim, as the factor just under it reads under least_w */
 } txc_vuf_t;
 /* What the last steady key-up settled at, in memory alone.  Used within TXC_VUF_NEAR_HZ and TXC_VUF_KEEP_MS, in place of the
@@ -208,9 +209,8 @@ typedef struct {
 #define TXC_VUF_KEEP_MS   600000u
 typedef struct { uint32_t hz, ms; float f, w; uint8_t bad; } txc_vuf_was_t;
 float   txc_vuf_aim_w(const txc_vu_t *b, uint32_t hz, float target_w, int held);   /* what txc_vuf_top gives at most; least_w at least for a steady carrier alone */
-int     txc_vuf_taught(const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms);      /* 1: was is used at hz */
 float   txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms, float aim_w, int held);
-void    txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held, int taught);   /* taught: for a held one alone */
+void    txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held);
 void    txc_vuf_moved(txc_vuf_t *l, uint32_t hz);      /* keyed, another frequency: over the top there, the factor comes down to it at once */
 /* one meter result: the factor to use.  early: within TXC_VUF_SETTLE_MS of the last step: no step up, and over the aim only when it
  * still is with TXC_VUF_HIGH taken off; the 6 W cap takes every result as it is, by stop_w too (meters_vu_stop_w: never under fwd_w;
@@ -230,14 +230,18 @@ void txc_vue_apply(const txc_vue_t *t, float *i, float *q, unsigned n, float sca
  * of TXC_VUL_DB of factor from the row's f_start up, taken to the curve's frequency by txc_vuf_gain.  The fit is the bench's curve moved,
  * watts = a x curve(drive x f): the drive and a that miss the cells least, each dB of drive or of watts away from the bench's costing as
  * much as a miss of TXC_VUL_PULL dB in one cell.  One cell alone can't tell the two apart and gets the least of both together; the next
- * key-up starts 1.9 dB under the last (TXC_VUF_BACK), and its climb does. */
+ * key-up starts 1.9 dB under the last (TXC_VUF_BACK), and its climb does.
+ * Cells that miss the fit by over TXC_VUL_MISS each (the root of the mean square), or a fit at the end of its range, are no one amplifier's:
+ * another antenna or a detector gone wrong, and cells no longer visited would keep the old one.  The fit drops them all, and the next
+ * steady carrier starts again; until then the bench's curve.  Asked at each key-up, before the carrier */
 #define TXC_VUL_N     24u
 #define TXC_VUL_DB    0.25f
 #define TXC_VUL_PULL  0.05f
 #define TXC_VUL_MOST  4.0f     /* dB of drive either way */
+#define TXC_VUL_MISS  0.7f     /* dB */
 typedef struct { float f_db[TXC_VUL_N], w_db[TXC_VUL_N]; uint8_t n[TXC_VUL_N]; } txc_vul_t;
 void txc_vul_add(txc_vul_t *u, const txc_vu_t *b, uint32_t hz, float f, float w);   /* a settled reading; out of the meter's or the row's range: nothing */
-int  txc_vul_fit(const txc_vul_t *u, const txc_vu_t *b, float *drive);              /* 0: nothing read, *drive 1 */
+int  txc_vul_fit(txc_vul_t *u, const txc_vu_t *b, float *drive);                    /* 0: nothing read, or dropped here: *drive 1 */
 /* txc-fm-digi-2: the stock's power loop (0x08048558), its FM branch (0x08048a2e, modes 2, 5, 6) on HF (0x0804ee70
  * false, so 10 m and 6 m) and the 20 W range (ts+0x128 0), one new forward reading:
  *   target W = the setting +0x2df (0x080485a6); ours: step x 20 / 25 (txc_fmpl_target_w)

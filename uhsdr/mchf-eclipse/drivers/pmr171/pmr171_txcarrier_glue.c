@@ -449,11 +449,16 @@ int Pmr171TxCarrier_Key(uint32_t hz)
         float aim;
         int held;
         const float f = vuf_first(b, &in, &aim, &txc_vuf_amp, &held);
-        txc_vuf_start(&txc_vuf, b, hz, f, aim, held, txc_vuf_taught(&txc_vuf_was, hz, HAL_GetTick()));
+        txc_vuf_start(&txc_vuf, b, hz, f, aim, held);
         txc_vuf_ms = HAL_GetTick();
         ts.tx_power_factor = txc_vuf_out(txc_vuf.f, txc_vuf_amp);
         txc_vu_now.w = 0.0f;
         txc_vuf_on = 1;
+        if (!held)
+        {   /* vu-2m-mend: readings that no longer fit one curve go before this carrier adds its own; a held one asks in vue_make */
+            float drive;
+            (void)txc_vul_fit(&txc_vul, b, &drive);
+        }
     }
     vue_make();
     const int r = txc_run(0, txc_seq.n, 1, 1);

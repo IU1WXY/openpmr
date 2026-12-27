@@ -137,7 +137,7 @@ uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
 /* vu-2m-drive: 2 m's drive curve by the IF path, in FM at 146.520 (vu_bench.h) */
 static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
 /* The row's ready, start, last factor, ends and curve.  The top gives 4.2 W by the curve (3.9 W at the weak end, where the last
- * factor read is the bound), 1.6 dB under the 6 W cap, and nothing aims over 3.8 W (TXC_VUF_AIM_W).
+ * factor read is the bound), 1.6 dB under the 6 W cap, and nothing aims over 3.5 W (TXC_VUF_AIM_W).
  * TXC_VU_2M_READY stays 0, so 2 m is refused (57), until the bench has read what a step does to the forward reading, sound
  * from the computer, and reflected's counts a watt (docs/reports/vu-2m-drive.md) */
 #ifndef TXC_VU_2M_READY
@@ -332,7 +332,14 @@ static float vuf_down(const txc_vu_t *b, float aim_w, float from_w)
     return aim_w < from_w ? txc_vuc_f(b, aim_w) / txc_vuc_f(b, from_w) : 1.0f;
 }
 
-int txc_vuf_taught(const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms)
+/* the most factor at hz for a key-up with a steady carrier, or held without one */
+static float vuf_top(const txc_vu_t *b, uint32_t hz, int held)
+{
+    return held ? txc_vuf_held_top(b, hz) : txc_vuf_top(b, hz);
+}
+
+/* 1: was is used at hz */
+static int vuf_taught(const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms)
 {
     const uint32_t off = hz > was->hz ? hz - was->hz : was->hz - hz;
     return was->f > 0.0f && was->w > 0.0f && (was->bad || off <= TXC_VUF_NEAR_HZ) && now_ms - was->ms <= TXC_VUF_KEEP_MS;
@@ -341,8 +348,7 @@ int txc_vuf_taught(const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms)
 float txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms, float aim_w, int held)
 {
     float f;
-    const int taught = txc_vuf_taught(was, hz, now_ms);
-    if (taught) {
+    if (vuf_taught(was, hz, now_ms)) {
         f = was->f * vuf_down(b, aim_w, was->w) / (held ? TXC_VU_DOWN : TXC_VUF_BACK);
     } else if (held) {
         /* the curve's factor for the aim at the band's strong end, less the margin; where the aim allows it, one that gives
@@ -356,32 +362,25 @@ float txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, ui
     }
     if (!held && !(f > b->f_start))
         f = b->f_start;
-    const float top = held && !taught ? txc_vuf_held_top(b, hz) : txc_vuf_top(b, hz);
+    const float top = vuf_top(b, hz, held);
     return f < top ? f : top;
-}
-
-static float vuf_top(const txc_vuf_t *l, const txc_vu_t *b, uint32_t hz)
-{
-    return l->untaught ? txc_vuf_held_top(b, hz) : txc_vuf_top(b, hz);
 }
 
 void txc_vuf_moved(txc_vuf_t *l, uint32_t hz)
 {
     if (l->b != NULL) {
-        if (l->held && (hz > l->hz ? hz - l->hz : l->hz - hz) > TXC_VUF_NEAR_HZ)
-            l->untaught = 1u;                   /* what the last steady carrier said doesn't reach here */
-        l->hz = l->held && !l->untaught ? l->hz : hz;   /* small moves add up from where it was keyed */
-        l->top = vuf_top(l, l->b, hz);
+        l->hz = hz;
+        l->top = vuf_top(l->b, hz, l->held);
         l->f = l->f < l->top ? l->f : l->top;
     }
     l->lo = l->hi = 0.0f;
     l->n = l->stuck = l->force = 0u;
 }
 
-void txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held, int taught)
+void txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held)
 {
-    *l = (txc_vuf_t){ .b = b, .hz = hz, .aim_w = aim_w, .held = held != 0, .untaught = held && !taught };
-    l->top = vuf_top(l, b, hz);
+    *l = (txc_vuf_t){ .b = b, .hz = hz, .aim_w = aim_w, .held = held != 0 };
+    l->top = vuf_top(b, hz, held);
     l->f = f < l->top ? f : l->top;
 }
 
@@ -496,10 +495,10 @@ void txc_vul_add(txc_vul_t *u, const txc_vu_t *b, uint32_t hz, float f, float w)
         u->n[k]++;
 }
 
-int txc_vul_fit(const txc_vul_t *u, const txc_vu_t *b, float *drive)
+int txc_vul_fit(txc_vul_t *u, const txc_vu_t *b, float *drive)
 {
     unsigned n = 0;
-    float best = 0.0f, at = 0.0f;
+    float best = 0.0f, at = 0.0f, off = 0.0f;
     for (unsigned k = 0; k < TXC_VUL_N; k++)
         n += u->n[k] != 0u;
     *drive = 1.0f;
@@ -518,7 +517,12 @@ int txc_vul_fit(const txc_vul_t *u, const txc_vu_t *b, float *drive)
         if (d <= -TXC_VUL_MOST || miss < best) {
             best = miss;
             at = d;
+            off = (sq - sum * sum / (float)n) / (float)n;
         }
+    }
+    if (!(off <= TXC_VUL_MISS * TXC_VUL_MISS) || !(fabsf(at) < TXC_VUL_MOST)) {
+        *u = (txc_vul_t){ 0 };
+        return 0;
     }
     *drive = powf(10.0f, at / 20.0f);
     return 1;
