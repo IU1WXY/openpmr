@@ -107,7 +107,7 @@ The bootloader doesn't check what it wrote. A flash write that failed shows no e
 
 Our firmware files say which radio they are for. The app, `pmr171 fw update` and the radio refuse a file for another model. The stock firmware and our older releases don't say, so the app and the command warn you and ask first. The USB stick doesn't check: make sure the file is for your radio.
 
-A file of ours that was cut short while downloading is refused too, by the app, `pmr171 fw update` and the page that makes a USB stick. That works for firmware from test.16 on. If it happens, download the file again.
+A file of ours that was cut short while downloading is refused too, by the app, also when it writes a USB stick, and by `pmr171 fw update`. That works for firmware from test.16 on. If it happens, download the file again.
 
 ## If the firmware keeps crashing: the rescue screen
 
