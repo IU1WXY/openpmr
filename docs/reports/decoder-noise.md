@@ -15,7 +15,7 @@ Code and tests: c1fb0707b, e256c5018. The brief names `rtty.c` and `psk.c`; the 
 | PSK31, NAVTEX, DSC, Olivia, 5 | 0 | 0 | 0 (0.2) | 0.5 (0.6) | 1.0 (1.8) | 0.4 (1.0) | 0 | 1.4 (2.8) | 0.2 (0.8) |
 | **all** | **19.2** | **0.0** | **2.1** | **1.6** | **2.6** | **0.6** | **0.5** | **1.5** | **0.4** |
 
-- RTTY at ten other places in the same sound: 14.4 before, 0.1 now; the worst 17.2, on a DSC signal, which is two tones 170 Hz apart as well.
+- RTTY at ten other places in the same sound: 14.3 before, 0.1 now; the worst 17.2, on a DSC signal, which is two tones 170 Hz apart as well.
 - NAVTEX: ours printed nothing on 28 recordings, fldigi nothing on the 6 it was run on.
 - PSK31, CW, Olivia and NAVTEX are unchanged: PSK31 and CW print no clear margin more than fldigi. Olivia prints about one character a minute more.
 - The Olivia recording has a real PSK31 station in it, at 500 Hz. Ours read 113 characters a minute and fldigi 111, so our PSK31 is now proven on a real signal, in the computer build. It is left out of the PSK31 columns.
