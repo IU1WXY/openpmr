@@ -688,7 +688,7 @@ static void t_vu_rows(void)
         }
         set_pwr(599, 62);
         (void)updates(2 * METERS_PWR_SAMPLES);
-        CHECK(m->vu && (m->vu_row != NULL) == (c == 0), "case %u: the row", c);
+        CHECK(m->vu && (m->vu_row != NULL) == (c == 0) && Pmr171Meters_VuRowOn() == (c == 0), "case %u: the row", c);
         if (c == 0) {
             CHECK(pmr171_txlast.swr_x100 == 100u, "the key-up's record reads SWR %u.%02u", (unsigned)pmr171_txlast.swr_x100 / 100u, (unsigned)pmr171_txlast.swr_x100 % 100u);
             CHECK(m->trip_fwd_w > 10.2f && m->trip_fwd_w < 10.8f && swrm.fwd_pwr == m->pwr.fwd_w && swrm.fwd_pwr > 10.42f && swrm.fwd_pwr < 10.46f && swrm.vswr == 1.0f, "watts %f, limit %f", (double)swrm.fwd_pwr, (double)m->trip_fwd_w);

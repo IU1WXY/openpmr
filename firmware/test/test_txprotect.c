@@ -1277,9 +1277,9 @@ static void test_vu_own_limit(void)
         CHECK(r == (c[i].trips ? TXPR_WATT_HIGH : TXPR_OK), "%u MHz, %u counts, limit %u W: %d (%.2f W shown, stop %.2f)", (unsigned)c[i].mhz, c[i].count, c[i].watt_w, (int)r, (double)in.shown_w, (double)in.fwd_w);
     }
     /* on HF never, and a reading not known is over, whatever is shown */
-    for (unsigned i = 0; i < 3u; i++) {
+    for (unsigned i = 0; i < 4u; i++) {
         fresh(); swr_auto = 0; in.watt_w = 4; in.freq_hz = i == 0u ? 14200000u : 146520000u; in.vu_row = 1;
-        tick(); key(); in.swr_new = 1; in.swr = 1.0f; in.fwd_w = i == 1u ? NAN : 5.0f; in.shown_w = i == 2u ? NAN : 3.0f;
+        tick(); key(); in.swr_new = 1; in.swr = 1.0f; in.fwd_w = i == 1u ? NAN : 5.0f; in.shown_w = i == 2u ? NAN : i == 3u ? 0.0f : 3.0f;
         ticks(25);
         CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "case %u: %d", i, (int)out.tripped);
         in.vu_row = 0; in.swr_new = 0;

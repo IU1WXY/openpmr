@@ -90,7 +90,8 @@ static int Pmr171Tuner_SwrHeld(void) { return tun_swr_trip_held(&tn); }   /* the
 static int pwr_failing;   /* meter-reads: meters_pwr_failing, as the meters glue gives it */
 static int Pmr171Meters_PwrFailing(void) { return pwr_failing; }
 static int Pmr171Meters_PaTempC(int16_t *c) { *c = 30; return 1; }
-static int Pmr171Meters_VuRowOn(void) { return 0; }
+static int vu_row_on;      /* vu-2m-mend: the meters glue's */
+static int Pmr171Meters_VuRowOn(void) { return vu_row_on; }
 static int Pmr171Meters_VuUncal(void) { return 1; }   /* fix-134-1: the factor not known, as on a new radio */
 static _Bool tk_keyed = 1;
 static txpr_in_t tick_in(void)
@@ -492,6 +493,8 @@ int main(void)
     static meters_t mt;
     mt.pwr.fwd_x1_w = 0.1f; mt.pwr.fwd_w = 0.4f; mt.trip_fwd_w = 0.6f; mt.trip_fwd_x1_w = 0.2f; mt.trip_swr = 1.5f;
     feed(&mt);
+    vu_row_on = 1; CHECK(tick_in().vu_row, "a V/UHF row's watts: the protection isn't told");
+    vu_row_on = 0; CHECK(!tick_in().vu_row, "none: told there is one");
     CHECK(floor_w == 0.1f && floor_w < TXPR_TUNE_FLOOR_W && mt.pwr.fwd_w > TXPR_TUNE_FLOOR_W && trip_w == 0.6f && x1_w == 0.2f,
           "the tune floor reads fwd_x1_w, not the scaled fwd_w: passed %.2f W, trip %.2f W", (double)floor_w, (double)trip_w);
 
