@@ -34,6 +34,7 @@ On a radio that isn't a PMR-171, the radio asks at start-up: "Is this radio a PM
 ## What you need
 
 - The radio, charged. A power cut part way through an update leaves no working firmware. An update needs 11.0 V or more, from the battery or a 12 V supply.
+- The right power socket. The charging jack and the DC input are both 5.5 x 2.5 mm, so a plug for one fits the other. The DC input runs the radio: 9 to 18 V, and Guohetec recommends 13.8 V at 6 A for full power. The charging jack only charges the battery, with the original charger (16.8 V): it doesn't run a radio with no battery fitted. Read the label by the socket before you plug in.
 - Stock V3.6.0 or later on the radio now. Guohetec says versions below V3.6.0 kept the factory data differently. OpenPMR hasn't been tried over one, so don't install it over one yet.
 - A copy of the stock `FW-NEW.bin` for the version your radio runs now.
 - A USB stick for the first install: the one that came with the radio. Only that stick has been tried. Another must be FAT32 and 8 GB or less ([chapter 2](02-install-update-back.md#install-by-usb-stick)).
