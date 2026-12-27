@@ -1110,6 +1110,17 @@ static void vu_rows_test(void)
     CHECK(m.trip_swr == m.b->swr_max && m.pwr.swr_fault, "reflected with no forward: %f", (double)m.trip_swr);
     vu_feed(&m, v7, 62, 62, 100);
     CHECK(m.pwr.fwd_w < 0.1f && !m.trip_swr_live && m.trip_swr == 1.0f, "at rest");
+    /* the 6 W stop where the watt protection and the drive rule read it: 366 counts on 2 m, a true 5.3 W, and 240 on 70 cm */
+    for (unsigned i = 0; i < 4u; i++) {
+        const uint16_t c = (uint16_t)((i < 2u ? 365u : 239u) + i % 2u);
+        vu_feed(&m, i < 2u ? v2 : v7, c, 62, 100);
+        CHECK((m.trip_fwd_w >= 6.0f) == (i % 2u != 0u) && m.trip_fwd_w > 5.9f && m.trip_fwd_w < 6.01f && m.loop_fit_w == m.trip_fwd_w && m.trip_fwd_x1_w == m.trip_fwd_w
+              && (i >= 2u || m.pwr.fwd_w < 5.4f), "%u counts: the stop reads %f W, shown %f", c, (double)m.trip_fwd_w, (double)m.pwr.fwd_w);
+    }
+    /* 2 m, 0.43 W shown and 0.55 by the line: an SWR is worked out, averaged and live from the line's half watt, as before the table */
+    vu_feed(&m, v2, 88, 70, 100);
+    for (unsigned i = 0; i < 5u * METERS_PWR_SAMPLES; i++) meters_feed_pwr_trip(&m, 88, 70, 100, 100, 100, 100);
+    CHECK(m.pwr.fwd_w < METERS_VU_SWR_MIN_W && m.vu_rev_n >= METERS_VU_REV_FIRST && m.trip_swr > 3.0f && m.pwr.swr > 3.0f && m.trip_swr_live, "SWR at %f W: %f, live %d", (double)m.pwr.fwd_w, (double)m.trip_swr, m.trip_swr_live);
     vu_first_test(v7);
     vu_low_power_test(v7);
     vu_feed(&m, v7, 62, 62, 100);
