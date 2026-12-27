@@ -553,7 +553,8 @@ txc_refuse_t txc_refused(const txc_in_t *in)
     }
     if (in->vu_path == TXC_VU_CHIP && !txc_fm_hi(in))
     {
-        return TXC_NK_VU;      /* vu-2m-drive: 70 cm: the BK4819's own FM, from the microphone, and nothing else */
+        /* vu-2m-drive: 70 cm: the BK4819's own FM, from the microphone, and nothing else; each cause its own refusal */
+        return in->mode != TXC_FM ? TXC_NK_VU : in->dsp_sound ? TXC_NK_VU_MIC : in->fm_5k ? TXC_NK_VU_NARROW : TXC_NK_VU;
     }
     if (!txc_fm_hi(in) && !txc_if_ok(in->tx_if_hz))
     {

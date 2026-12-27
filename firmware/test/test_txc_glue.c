@@ -410,7 +410,9 @@ static void t_vu2m(void)
         ts.dmod_mode = m < 6u ? mode[m] : DEMOD_FM, nev = 0;
         ts.flags2 = m == 6u ? FLAGS2_FM_MODE_DEVIATION_5KHZ : 0u, ts.tx_audio_source = m == 7u ? TX_AUDIO_DIG : TX_AUDIO_MIC;
         const unsigned r = Pmr171TxCarrier_Refused(446000000u);
-        CHECK(m == 0u ? r == 0u : r == TXC_NK_VU, "70 cm, case %u: %x", m, r);
+        CHECK(r == (m == 0u ? 0u : m == 6u ? (unsigned)TXC_NK_VU_NARROW : m == 7u ? (unsigned)TXC_NK_VU_MIC : (unsigned)TXC_NK_VU), "70 cm, case %u: %x", m, r);
+        CHECK(Pmr171TxCarrier_VuNo(446000000u) == (m == 0u ? 0u : m == 6u ? TXR_VU_NARROW : m == 7u ? TXR_VU_MIC : TXR_VU_MODE)
+              && Pmr171TxCarrier_VuNo(146520000u) == 0u && Pmr171TxCarrier_VuNo(14200000u) == 0u, "70 cm, case %u: %u by name", m, Pmr171TxCarrier_VuNo(446000000u));
         CHECK(Pmr171TxCarrier_Key(446000000u) == (m != 0u) && (m == 0u) == (nev != 0u) && !txc_vuf_on, "70 cm, case %u: %u writes", m, nev);
         CHECK(Pmr171TxCarrier_VuFactor(446000000u, &pf) == 0 && Pmr171TxCarrier_VuFactor(14200000u, &pf) == 0, "no factor off 2 m");
         Pmr171TxCarrier_Abort(rx_tune);

@@ -176,7 +176,8 @@ int main(void)
 {
     static const struct { uint32_t hz; int in; } edge[] = {
         { 27999000u, 0 }, { 27999999u, 0 }, { 28000000u, 1 }, { 29700000u, 1 }, { 29700001u, 0 }, { 29701000u, 0 },
-        { 49999000u, 0 }, { 50000000u, 1 }, { 54000000u, 1 }, { 54001000u, 0 }, { 24950000u, 0 }, { 14200000u, 0 } };
+        { 49999000u, 0 }, { 50000000u, 1 }, { 54000000u, 1 }, { 54001000u, 0 }, { 24950000u, 0 }, { 14200000u, 0 },
+        { 144000000u, 2 }, { 146520000u, 2 }, { 148000000u, 2 } };      /* 2: 2 m, refused with the row on too */
     static const struct { uint8_t mode; bool wide; const char *nm; } md[] = {
         { DEMOD_USB, 0, "USB" }, { DEMOD_LSB, 0, "LSB" }, { DEMOD_CW, 0, "CW" }, { DEMOD_AM, 0, "AM" },
         { DEMOD_DIGI, 0, "DIGI" }, { DEMOD_FM, 1, "FM 5 kHz" }, { DEMOD_FM, 0, "FM 2.5 kHz" } };
@@ -186,7 +187,7 @@ int main(void)
             for (int on = 0; on < 2; on++) {
                 set(md[m].mode, md[m].wide);
                 pmr171_spur_tx = (uint8_t)on;
-                const int want = on || !edge[i].in;
+                const int want = edge[i].in == 2 ? 0 : on || !edge[i].in;
                 const int got = key_by(by_line, edge[i].hz);
                 CHECK(got == want, "%s at %lu Hz, row %s: %d, want %d", md[m].nm, (unsigned long)edge[i].hz, on ? "on" : "off", got, want);
             }

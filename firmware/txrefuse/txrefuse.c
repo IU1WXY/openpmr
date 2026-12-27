@@ -65,14 +65,16 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_FM_PATH_MOVE]    = { "TX off: FM path changes here", 1 },
     [TXR_FM_IQ_UNKNOWN]   = { "TX off: FM IF path not known", 1 },
     [TXR_CAT_IDLE]        = { "TX off: no CAT poll for 120 s", 1 },
-    [TXR_VU_MODE]         = { "TX off: V/UHF FM only", 1 },
+    [TXR_VU_MODE]         = { "TX off: FM only on this band", 1 },
     [TXR_SWEEP_SPLIT]     = { "TX off: turn split off to sweep", 1 },
     [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
-    [TXR_SPUR]            = { "TX off: stray signals, 10/6 m", 1 },   /* spur-guard */
+    [TXR_SPUR]            = { "TX off: stray signals, 10/6/2 m", 1 },   /* spur-guard */
     [TXR_NO_POWER]        = { "TX off: no power measured", 0 },   /* tx-guards: the protection shows its own two lines */
     [TXR_VU_LOW]          = { "TX off: too little power here", 0 },   /* vu-join: the protection shows its own two lines */
+    [TXR_VU_MIC]          = { "TX off: 70 cm needs mic audio", 1 },
+    [TXR_VU_NARROW]       = { "TX off: 70 cm: narrow FM only", 1 },
     [TXR_IMAGE_CUT]       = { "TX off: firmware not complete", 1 },   /* join-6: write it again */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
@@ -121,7 +123,13 @@ int txr_screen(txr_reason_t r)
 int txr_spur(uint32_t tx_hz)
 {
     return (tx_hz >= TXR_SPUR_10M_LO_HZ && tx_hz <= TXR_SPUR_10M_HI_HZ) ||
-           (tx_hz >= TXR_SPUR_6M_LO_HZ && tx_hz <= TXR_SPUR_6M_HI_HZ);
+           (tx_hz >= TXR_SPUR_6M_LO_HZ && tx_hz <= TXR_SPUR_6M_HI_HZ) ||
+           (tx_hz >= TXR_SPUR_2M_LO_HZ && tx_hz <= TXR_SPUR_2M_HI_HZ);
+}
+
+int txr_spur_shut(uint32_t tx_hz)
+{
+    return TXR_SPUR_2M_SHUT && tx_hz >= TXR_SPUR_2M_LO_HZ && tx_hz <= TXR_SPUR_2M_HI_HZ;
 }
 
 int txr_keyed(const txr_keyed_t *k)

@@ -441,7 +441,14 @@ static void test_vuf(void)
         if (k < 4u) x.mode = (uint8_t[]){ TXC_SSB, TXC_AM, TXC_CW, TXC_DIGI }[k];
         if (k == 4u) x.fm_5k = 1;
         if (k == 5u) x.dsp_sound = 1;
-        CHECK(txc_refused(&x) == TXC_NK_VU, "70 cm, case %u: %d", k, (int)txc_refused(&x));
+        CHECK(txc_refused(&x) == (k < 4u ? TXC_NK_VU : k == 4u ? TXC_NK_VU_NARROW : TXC_NK_VU_MIC), "70 cm, case %u: %d", k, (int)txc_refused(&x));
+    }
+    {   /* both: the sound first; a mode before either */
+        txc_in_t x = in;
+        x.fm_5k = x.dsp_sound = 1;
+        VC(txc_refused(&x) == TXC_NK_VU_MIC);
+        x.mode = TXC_DIGI;
+        VC(txc_refused(&x) == TXC_NK_VU);
     }
     /* what a key-up starts at, with nothing remembered: a steady carrier 3 dB under its aim at the band's strong end, a held one a
      * margin under it, over TXC_VU_SEEN_W at the weak end, and neither over the aim nor the top */

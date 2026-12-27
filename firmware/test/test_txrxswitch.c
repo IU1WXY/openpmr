@@ -185,6 +185,7 @@ static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return 0; }   /*
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return 0; }   /* fix-318-4 */
+static uint8_t Pmr171TxCarrier_VuNo(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }
 static int Pmr171Hop_TxRefuse(void) { return 0; }
 enum { PMR171_CRYPT_NO_VOICE, PMR171_CRYPT_NO_DIGI };

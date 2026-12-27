@@ -212,10 +212,19 @@ int Pmr171TxCarrier_IfRefused(uint32_t hz)
     return !txc_fm_hi(&in) && !txc_if_ok(in.tx_if_hz);
 }
 
-/* spur-guard: 10 m and 6 m, in every mode, unless the row allows them */
+/* spur-guard: 10 m and 6 m, in every mode, unless the row allows them; 2 m whatever it says (vu-2m-drive) */
 int Pmr171TxCarrier_SpurRefused(uint32_t hz)
 {
-    return pmr171_spur_tx == 0u && txr_spur(hz);
+    return (pmr171_spur_tx == 0u && txr_spur(hz)) || txr_spur_shut(hz);
+}
+
+/* vu-2m-numbers: a band keyed by the BK4819's own FM alone (70 cm), asked for something else: the reason that names what, 0 none */
+uint8_t Pmr171TxCarrier_VuNo(uint32_t hz)
+{
+    txc_in_t in;
+    (void)txc_fill(&in, hz);    /* the path, the mode, the width and the source are set before anything that can fail */
+    const txc_refuse_t r = txc_refused(&in);
+    return (uint8_t)(r == TXC_NK_VU_MIC ? TXR_VU_MIC : r == TXC_NK_VU_NARROW ? TXR_VU_NARROW : r == TXC_NK_VU ? TXR_VU_MODE : TXR_NONE);
 }
 
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz)
