@@ -2497,8 +2497,8 @@ test: run-txcglue
 .PHONY: run-txcglue
 run-txcglue: $(TXCG_T)
 	$(if $(TXCG_T),timeout 300 ./build/test_txc_glue,@echo "txc glue: skipped, no $(TXCG_SRC)")
-# vu-2m-drive: the same file with made-up numbers in 2 m's row (they are no reading of any radio)
-VU2M_ON = -D'TXC_VU_2M_IF=1u, 0.01f, 0.40f, 3.7f'
+# vu-2m-drive: the same file with 2 m's row ready, as it is only once the bench has read what is left
+VU2M_ON = -DTXC_VU_2M_READY=1u
 VU2M_T = $(if $(wildcard $(TXCG_SRC)),build/test_vu2m)
 test: run-vu2m
 .PHONY: run-vu2m

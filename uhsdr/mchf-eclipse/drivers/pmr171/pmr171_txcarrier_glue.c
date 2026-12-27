@@ -45,6 +45,7 @@ static struct { uint32_t hz; float aim_w, w; } txc_vu_was, txc_vu_now;
 static uint8_t txc_vuf_on;              /* vu-2m-drive: keyed on V/UHF by the IF path, the I/Q factor by txc_vuf_next */
 static txc_vuf_t txc_vuf;
 static float txc_vuf_amp;               /* the key-up's sound: its peak at the ALC's knee */
+static uint32_t txc_vuf_ms;             /* its last step, or its start: the forward reading may be high for TXC_VUF_SETTLE_MS */
 static txc_vuf_was_t txc_vuf_was;       /* what the last steady carrier settled at, for the next key-up's start */
 #define TXC_VU_NEAR_HZ 500000u     /* the same level's watts change by about a tenth over 1 MHz */
 static uint16_t txc_fmpl_p;
@@ -337,8 +338,8 @@ static float vuf_first(const txc_vu_t *b, const txc_in_t *in, float *aim_w, floa
 {
     *held = in->mode != TXC_FM && !in->tune;
     *amp = in->mode == TXC_FM && !in->tune ? TXC_VUF_AMP_FM : TXC_VUF_AMP_REST;
-    *aim_w = txc_vuf_aim_w(vu_target_w(), b->least_w, *held);
-    return txc_vuf_first(b, &txc_vuf_was, in->dial_hz, HAL_GetTick(), *aim_w, *amp, *held);
+    *aim_w = txc_vuf_aim_w(b, vu_target_w(), *held);
+    return txc_vuf_first(b, &txc_vuf_was, in->dial_hz, HAL_GetTick(), *aim_w, *held);
 }
 
 int Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf)
@@ -352,18 +353,18 @@ int Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf)
     {
         return -1;
     }
-    float f = txc_vuf.f;
+    float f = txc_vuf.f, amp = txc_vuf_amp;
     if (!txc_keyed || !txc_vuf_on)
     {
         txc_in_t in;
-        float aim, amp;
+        float aim;
         int held;
         txc_path_in(&in, hz);
         f = vuf_first(b, &in, &aim, &amp, &held);
     }
     if (pf != NULL)
     {
-        *pf = f;
+        *pf = txc_vuf_out(f, amp);
     }
     return 1;
 }
@@ -396,7 +397,8 @@ int Pmr171TxCarrier_Key(uint32_t hz)
         int held;
         const float f = vuf_first(b, &in, &aim, &txc_vuf_amp, &held);
         txc_vuf_start(&txc_vuf, b, f, aim, held);
-        ts.tx_power_factor = txc_vuf.f;
+        txc_vuf_ms = HAL_GetTick();
+        ts.tx_power_factor = txc_vuf_out(txc_vuf.f, txc_vuf_amp);
         txc_vu_now.w = 0.0f;
         txc_vuf_on = 1;
     }
@@ -424,8 +426,14 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     if (txc_keyed && txc_vuf_on)
     {   /* vu-2m-drive: 2 m by the IF path: fwd_w is its row's own watts, the I/Q factor the drive */
         const float was = txc_vuf.f;
-        ts.tx_power_factor = txc_vuf_next(&txc_vuf, vu_target_w(), fwd_w);
-        if (!txc_vuf.held && !txc_vuf.capped && txc_vuf.f == was && txc_vuf.n == 0u && txc_vuf.wait == 0u && fwd_w >= txc_vuf.least_w)
+        const uint32_t now = HAL_GetTick();
+        const float f = txc_vuf_next(&txc_vuf, vu_target_w(), fwd_w, now - txc_vuf_ms < TXC_VUF_SETTLE_MS);
+        ts.tx_power_factor = txc_vuf_out(f, txc_vuf_amp);
+        if (f != was)
+        {
+            txc_vuf_ms = now;
+        }
+        if (!txc_vuf.held && !txc_vuf.capped && txc_vuf.f == was && txc_vuf.n == 0u && txc_vuf.wait == 0u && fwd_w >= txc_vuf.b->least_w)
         {
             txc_vu_now.hz = txc_key_hz, txc_vu_now.aim_w = txc_vuf.aim_w, txc_vu_now.w = fwd_w;
         }
@@ -483,7 +491,9 @@ int Pmr171TxCarrier_VuLow(void)
  * than the band's least */
 float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised)
 {
-    const float least = Pmr171TxSwitch_VuLeastW(hz), t = txc_vu_target_w(step), aim = txc_vu_aim_w(t, least);
+    const float least = Pmr171TxSwitch_VuLeastW(hz), t = txc_vu_target_w(step);
+    const txc_vu_t *b = vu_row(hz);
+    const float aim = b != NULL && b->path == TXC_VU_IF ? txc_vuf_aim_w(b, t, 0) : txc_vu_aim_w(t, least);     /* 2 m's row gives less than step 25 asks */
     *raised = t < least;
     if (!(least > 0.0f) || !(t > 0.0f))
     {
@@ -552,18 +562,21 @@ void Pmr171TxCarrier_Unkey(int part)
     }
     txc_fmpl_on = 0;            /* txc-fm-digi-2: no 0x36 write once the unkey begins */
     if (txc_vuf_on && part == 0)
-    {   /* remembered when it settled; forgotten after one that was cut; a held one that read over the aim leaves its lower one */
+    {   /* remembered when it settled; after one that was cut the next starts from the row's start; a held one that read over the aim leaves
+         * its lower one */
         if (txc_vuf.capped || txc_vuf.low)
         {
-            txc_vuf_was.amp = 0.0f;
+            txc_vuf_was = (txc_vuf_was_t){ txc_key_hz, HAL_GetTick(), txc_vuf.b->f_start, txc_vuf.aim_w, 1u };
         }
         else if (txc_vu_now.w > 0.0f)
         {
-            txc_vuf_was = (txc_vuf_was_t){ txc_vu_now.hz, HAL_GetTick(), txc_vuf.f * txc_vuf_amp, txc_vu_now.w };
+            txc_vuf_was = (txc_vuf_was_t){ txc_vu_now.hz, HAL_GetTick(), txc_vuf.f, txc_vu_now.w, 0u };
         }
-        else if (txc_vuf.held && txc_vuf.cut && txc_vuf_was.amp > 0.0f)
-        {
-            txc_vuf_was.amp = txc_vuf.f * txc_vuf_amp, txc_vuf_was.w = txc_vuf.aim_w;
+        else if (txc_vuf.held && txc_vuf.cut)
+        {   /* no younger than the entry it lowers, but there also with none: the curve would start the next one too high again */
+            const uint32_t now = HAL_GetTick(), at = txc_vuf_was.hz, off = txc_key_hz > at ? txc_key_hz - at : at - txc_key_hz;
+            const int on = txc_vuf_was.f > 0.0f && now - txc_vuf_was.ms <= TXC_VUF_KEEP_MS && (txc_vuf_was.bad || off <= TXC_VUF_NEAR_HZ);
+            txc_vuf_was = (txc_vuf_was_t){ txc_key_hz, on ? txc_vuf_was.ms : now, txc_vuf.f, txc_vuf.aim_w, on ? txc_vuf_was.bad : 0u };
         }
     }
     if ((txc_vu_on || txc_vuf_on) && txc_vu_now.w > 0.0f)
@@ -642,6 +655,7 @@ int Pmr171TxCarrier_Move(uint32_t hz)
     txc_move_failed = txc_run(0, txc_seq.n, 1, 1) != 0;
     txc_vu_moved(&txc_vu);      /* the levels give other watts there */
     txc_vuf_moved(&txc_vuf);    /* and the factors; txc_vuf.f stays, its next result says */
+    txc_vuf_ms = HAL_GetTick();
     txc_vu_now.w = 0.0f;
     return txc_move_failed;
 }
