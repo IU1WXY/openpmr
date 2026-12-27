@@ -74,7 +74,7 @@ Menu (or F9) opens twelve tiles, the first nine numbered: FT8 and FT4, JS8, Text
 | Channels | Read, edit, move, import and export the radio's channels and memories, and add channels by region (below) |
 | Log | QSOs, ADIF and POTA activation export |
 | Settings | Every setting with its help, Back up and Restore, and This app (key list, other programs) |
-| Radio | Connection, Update, GPS, SWR sweep and Encryption keys. [WSPR beacons](#wspr-beacons-from-the-app) are under Digital. |
+| Radio | Connection, Update, GPS, SWR sweep and Encryption keys. [WSPR beacons](#wspr-beacons-from-the-app) have their own page. |
 
 The keyboard: Space held transmits; up and down tune one step; left and right change the step; M and F pick the next mode and filter; G types a frequency; C asks for control; `[` and `]` step through the dashboards; F1, F3 and F6 open Power, Filter and Mode. Keys don't act while a text box has focus. <!-- TX -->
 
@@ -113,7 +113,7 @@ Radio › Connection can also read a radio still on the stock firmware into a ba
 
 ## WSPR beacons from the app
 
-Digital › WSPR. The radio sends the beacon; the app sets it up and shows what it does ([chapter 7](07-modes-and-apps.md#wspr-beacons) says what ends one). <!-- TX -->
+The WSPR page is under Digital on a phone. On a wider screen the menu has no tile for it: pick WSPR from the list on the left before you connect. The radio sends the beacon; the app sets it up and shows what it does ([chapter 7](07-modes-and-apps.md#wspr-beacons) says what ends one). <!-- TX -->
 
 1. Pick a band. The radio goes to WSPR on that band's frequency.
 2. Press Set clock, unless the radio takes its time from GPS.
