@@ -28,13 +28,13 @@ Last pull request merged: #459
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (27 Dec 2026 18:12 UTC)
+## Pick up here (27 Dec 2026 20:58 UTC)
 
-My last messages, 27 Dec 2026 UTC: about 03:45 "Stock needs to be measured to compare stray signals and yes for #2"; about 15:12 "we are a firmware project. We aren't going to modify radios"; 15:23 "Our manual will ultimately replace the manufacturers . so treat it that way"; 15:36 "my maim priority is having decoding work done and v/UHF working"; the last at 16:03, on V/UHF power. Answers: `~/.local/state/openpmr/owner-questions.md`.
+My last messages, 27 Dec 2026 UTC: about 03:45 "Stock needs to be measured to compare stray signals and yes for #2"; about 15:12 "we are a firmware project. We aren't going to modify radios"; 15:23 "Our manual will ultimately replace the manufacturers . so treat it that way"; 15:36 "my maim priority is having decoding work done and v/UHF working"; the last by 20:55: FreeDV out of the radio, Hell on hold, "a complete list of every digital mode and decoder. Broken up by companion app only or both" (the study runs: branch `modes-study`). Answers: `~/.local/state/openpmr/owner-questions.md`.
 
 - **test.16 is out** (26 Dec 00:18Z): tag `v1.0-beta1-test.16` on 44b4e45cc (#437), files in `~/Work/rc/1.0-beta1-test.16/`. test.14 can't take it by cable: test.15 first, or a USB stick.
 - **Merged on 27 Dec**: #452 and #459 (2 m power control and its meter, about 3.5 W at most, shut three ways), #455 (RTTY prints nothing with no station), #456 (WSPR tile; a cut-short firmware file refused), #458. No open pull request of @IU1WXY's.
-- **Radio**: on 14350f7f3 (test.16 name), TX lock on, the decoder rota (`rows-proof.txt`) running; `rota/proof.sh 2026-12-27T03:50` prints the results. The JS8 listener (`openpmr-proof-js8.timer`) from 20:00Z on 27 Dec to 10:00Z on 28 Dec; word counts after it. Heard on the air so far: FT8, FT4, JS8, WSPR, WeFax, DSC on HF, NAVTEX, CW, Olivia 8/250; not yet RTTY, PSK31, SSTV, APRS, Hellschreiber, FreeDV (`reviews/decoder-proof.md`). Way back: `b12-run/recover.sh`.
+- **Radio**: on 14350f7f3 (test.16 name), TX lock on, the decoder rota (`rows-proof.txt`) running; `rota/proof.sh 2026-12-27T03:50` prints the results. The JS8 listener (`openpmr-proof-js8.timer`) from 03:00Z to 10:00Z on 28 Dec; word counts after it. Heard on the air so far: FT8, FT4, JS8, WSPR, WeFax, DSC on HF, NAVTEX, CW, Olivia 8/250, PSK31, SSTV (Scottie 1); not yet RTTY, APRS (`reviews/decoder-proof.md`). Way back: `b12-run/recover.sh`.
 - **The focus is V/UHF transmit** (no release candidate without it, question 185). The six-line list and the held tasks in order: `~/.local/state/openpmr/paused-for-vuhf.md`. The manual, decoder tests and the JS8 word list go on beside it.
 - **10 m and 6 m** (@aramder's bench, #411): on 10 and 17 m a line at half the carrier inside narrow drive windows (`reviews/ten-cause.md`); near full power only at 29.3 to 29.7 MHz, clean from 28.0 to 29.0; on 6 m the IF at 49.950 MHz, 24.6 dB down. Both bands stay off by default.
 - **Manual for 1.0**: draft #454 (`manual-1-0`), standing alone now (`docs/reports/manual-standalone.md` there). Left: the decoder table from the day's rows, `master` merged in, one merge check.
@@ -47,7 +47,6 @@ My last messages, 27 Dec 2026 UTC: about 03:45 "Stock needs to be measured to co
 - **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-6.md`.
 
 ## Waiting on me
-- Question 191: is "no stronger than the stock's own stray signals on the same radio" what 2 m has to meet before its transmit goes on? Yes recommended; silent: 2 m stays off, the bench rows go on.
 - Question 188 (70 cm FM only for 1.0): asked again once the stock's stray signals are measured (27 Dec). Until then FM only.
 - First at the radio: my antenna, coax and tuner (the top of the sitting sheet). Then question 177: may the 3 s tuning carrier still start above SWR 2? Silent: no tuning carrier by the coordinator.
 - At the radio, one sitting, in order: `~/.local/state/openpmr/sitting-28dec-short.md` (details in `sitting-28dec.md`) (T4 is done, 23 Dec; #296's rows 6 to 9, #361's rescue steps, the USB watch's key-up, 700D, CW, VOX, JS8, #306, #213; does PTT give only the TX lock message).
@@ -68,9 +67,10 @@ My last messages, 27 Dec 2026 UTC: about 03:45 "Stock needs to be measured to co
 - Optional, two scratch folders' worth a permission check kept: `! rm -rf [agent folder]/jobs/sr4` and `! rm -rf [agent folder]/jobs/8d7d82b5/tmp/{sf-mut,sf-build,ks-mut}`.
 
 ## Decisions in force
+- (27 Dec) 2 m transmit goes on once its stray signals are no stronger than the stock's own on the same radio (question 191, yes).
+- (27 Dec) FreeDV comes out of the radio, for good: companion app only (`docs/briefs/freedv-out.md`, starts Monday after the usage reset). Hell is on hold until its study is in.
 - (25 Dec) "swr on tx must always be below 2": every key-up of the coordinator's on my radio. "I hope your not keying long with swr above 2" (17:19Z) said it first.
 - (25 Dec) Own FT8, FT4, JS8 and WSPR sends from my radio on 40 and 20 m are allowed, 5 W or less (WSPR 1 W), once the antenna reads under 2; I'm told first.
-- (24 Dec) "The computer never needs to be on power saver."
 - (23 Dec) "Phone app will be 1.3".
 - (23 Dec) SAFETY: no `tx-row` or `steptable` on an image with #364's floor until their low-step part is written (a tool that asks for step 1 could drive at up to step 14, about 4 W). `usbctl` checks the Low power row on every pass and is reviewed (#367).
 - (23 Dec) Small questions go in `~/.local/state/openpmr/feedback-questions.md` for a brainstorm or sitting; important ones at once: "don't be afraid to store questions for feedback . but you don't need to tell me every time".
@@ -83,10 +83,8 @@ My last messages, 27 Dec 2026 UTC: about 03:45 "Stock needs to be measured to co
 - (23 Dec) Picking CW after FT8 stays on the current frequency (from "cw mode switch shouldn't bring it to 7030").
 - (23 Dec) "The computer and phone app should be one in the same. The min difference is ui"; USB and Bluetooth on both.
 - (23 Dec) "If the licence is not stated you can use it." Name the source; a licence that forbids it is out.
-- (23 Dec) "Usage is infinite until I say otherwise BTW. Our only restriction is hardware." Idea studies welcome.
 - (23 Dec) Release plan: only what a stable release needs now, ideas in `~/.local/state/openpmr/ideas.md`; 1.1 USB stick storage, 1.2 networking; later Bluetooth keyboard, own bootloader.
 - (23 Dec) High priority, the radio usable without the ST-Link: "my biggest rush is to get this to a place the stlink isn't needed".
-- (23 Dec) "I want all of our work and changes on the next release" (test.13); USB stick storage after 1.0.
 - (22 Dec, @aramder's terms) Merge batches: base current master, one merge commit per member at the approved head, empty remerge-diff, one full check.
 - (21 Dec) SPI NOR isn't fitted on this unit: NOR work stops (#252). The app's Power key sends only the short press.
 - (21 Dec) The app is a dashboard: "Almost like a cleaner and better version of the radios screen."
