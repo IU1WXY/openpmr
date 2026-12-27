@@ -2120,7 +2120,7 @@ build/test_ambench: build/test_txpeak test/test_ambench.c $(AMB_FL) $(AMB_GD)/pm
 	awk -f test/glue_cut.awk -v re='^static (amlin_map_t|volatile uint8_t|amlin_t) ' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_glue.c
 	awk -f test/glue_cut.awk -v re='^void Pmr171AmLin_' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_mod.c
 	awk -f test/glue_cut.awk -v re='^(void TxProcessor_PrepareRun|static void TxProcessor_SoundClear)[(].*[^;]$$' $(TXPK_TX) >> build/amb_mod.c
-	test $$(grep -rhE 'tx_power_factor[[:space:]]*=[^=]' --include=*.c $(TXPK_D) | wc -l) = 8   # each write of the factor has AM's map made after it (radio_management.c)
+	test $$(grep -rhE 'tx_power_factor[[:space:]]*=[^=]' --include=*.c $(TXPK_D) | wc -l) = 9   # each write of the factor has AM's map made after it (radio_management.c)
 	for f in $(AMB_CUT); do test $$(wc -l < build/amb_$$f.c) -gt 1 || { echo "ambench: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -Iamlin -Iwattstab $(foreach f,levels taps uhsdrlevel comp,-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') $(foreach f,$(AMB_CUT),-DAMB_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/amb_$(f).c)"') test/test_ambench.c $(AMLN) -o $@ -lm
 
@@ -2504,6 +2504,8 @@ test: run-vu2m
 .PHONY: run-vu2m
 run-vu2m: $(VU2M_T) build/test_txswitch_2m
 	$(if $(VU2M_T),timeout 300 ./build/test_vu2m,@echo "vu 2 m: skipped, no $(TXCG_SRC)")
+	# vu-2m-next: 2 m's curve is undone once a block, after the last limit and before the factor
+	test ! -f $(TXPK_TX) || awk '/^    TxProcessor_LimitPeak\(/{a=NR} /^    Pmr171TxCarrier_Curve\(/{b=NR;n++} /^    TxProcessor_IqFinalProcessing\(/{c=NR} END{exit !(a && a<b && b<c && n==1)}' $(TXPK_TX)
 	./build/test_txswitch_2m
 build/test_vu2m: build/test_txc_glue
 	$(CC) $(CFLAGS) -Wno-unused-function -DVU2M_ON $(VU2M_ON) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm

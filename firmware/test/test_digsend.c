@@ -99,6 +99,14 @@ static void (*freq_shift)(float32_t *i, float32_t *q, size_t n, int32_t hz);    
 static void FreqShift(float32_t *i, float32_t *q, int n, int hz) { if (freq_shift) freq_shift(i, q, (size_t)n, hz); }
 static bool invert_sb;             /* the exciter's path is plain (txc_invert_sb) */
 static int Pmr171TxCarrier_InvertSb(void) { return invert_sb; }
+/* 2 m's curve, off here as on every other band: the block's most by the scale it is given.  run() holds it to what went out */
+static float curve_most;
+static unsigned curve_n;
+static void Pmr171TxCarrier_Curve(float *i, float *q, uint16_t n, float scale)
+{
+    curve_n++;
+    for (unsigned s = 0; s < n; s++) curve_most = fmaxf(curve_most, sqrtf(i[s] * i[s] + q[s] * q[s]) * scale);
+}
 static void Pmr171TxCarrier_CwTx(float32_t *i, float32_t *q, uint16_t n, bool on, uint8_t m, uint8_t d) { (void)i; (void)q; (void)n; (void)on; (void)m; (void)d; }
 static void UsbdAudio_PutSample(int16_t s) { (void)s; }
 static void CwGen_Init(void) { }
@@ -466,7 +474,11 @@ static void run(int k, int mute)
                 for (int c = 0; c < 2; c++) audio_out_put_buffer((int16_t)lrintf((fed < len ? src[fed] : 0.0f) * 16384.0f));
         if (cut_in >= 0 && b == cut_in) (void)begin(cut_s, false);
         if (cut_in >= 0 && b == cut_out) silent();
+        curve_most = 0.0f, curve_n = 0;
         TxProcessor_Run(mic, dst, side, IQ_BLOCK_SIZE, b < mute);
+        float went = 0.0f;
+        for (int j = 0; j < IQ_BLOCK_SIZE; j++) went = fmaxf(went, (float)(hypot(dst[j].l, dst[j].r) / (65536.0 * 32768.0 * ts.tx_power_factor)));
+        if (b >= mute) CHECK(curve_n <= 1u && fabsf(curve_most - went) <= 1e-3f * went + 1e-4f, "block %d, mode %u: 2 m's curve is told %f, %f goes out, %u calls", b, ts.dmod_mode, (double)curve_most, (double)went, curve_n);
         for (int j = 0; j < IQ_BLOCK_SIZE; j++) {
             I[k][b * IQ_BLOCK_SIZE + j] = (float)(dst[j].l / (65536.0 * 32768.0 * DRIVE));
             Q[k][b * IQ_BLOCK_SIZE + j] = (float)(dst[j].r / (65536.0 * 32768.0 * DRIVE));

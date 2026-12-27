@@ -116,6 +116,8 @@ static uint8_t six_slot(uint8_t slot, uint32_t hz) { return slot == 5u && hz >= 
 #define pwrtab_watts_slot six_slot
 static float volts_now = 12.0f, factor25 = 0.303f;
 static float Pmr171Meters_RxVolts(void) { static float v; if (ts.txrx_mode == TRX_MODE_RX) v = volts_now; return v; }   /* rxvolts.h */
+static int vu_curve;     /* vu-2m-next: on 2 m, whose curve is undone later: the volts go through as they are */
+static int Pmr171TxCarrier_CurveOn(void) { return vu_curve; }
 static uint32_t RadioManagement_GetTXDialFrequency(void) { return dial_now; }
 static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *f) { (void)hz; *f = factor25 * (float)step / 25.0f; return factor25 > 0 ? 1 : -1; }
 static uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *o) { (void)hz; (void)o; return band_now; }
@@ -384,6 +386,15 @@ static void test_glue(void)
     dial_now = 70250000u; set_drive(5, 12.0, 15);
     CHECK(memcmp(&am_map[am_live], &plain, sizeof plain) == 0, "4 m by that slot: the plain map");
     dial_now = 14200000u;
+    set_drive(5, 12.0, 15);
+    vu_curve = 1; Pmr171AmLin_Power();                    /* vu-2m-next: the same drive on 2 m: the volts as they are, the curve undone later */
+    double line = 0;
+    for (unsigned i = 0; i <= AMLIN_N; i++) line = fmax(line, fabs(am_map[am_live].f[i] - (double)i / AMLIN_N));
+    CHECK(line < 1e-6, "2 m: a straight map: %.4f off", line);
+    vu_curve = 0; Pmr171AmLin_Power();
+    line = 0;
+    for (unsigned i = 0; i <= AMLIN_N; i++) line = fmax(line, fabs(am_map[am_live].f[i] - (double)i / AMLIN_N));
+    CHECK(line > .01, "and HF's own again after it");
     const int d = builds;
     ts.dmod_mode = DEMOD_USB; ts.tx_power_factor = .1f;
     Pmr171AmLin_Power();

@@ -9,6 +9,7 @@
 #include "pmr171_eepromcal_glue.h"
 #include "pmr171_meters_glue.h"
 #include "pmr171_rfpath_glue.h"      /* pmr171_board */
+#include "pmr171_txcarrier_glue.h"
 #include "pmr171_amlin_glue.h"
 
 /* two maps: the main loop makes the idle one, then one byte store makes it live. All 0 before the first: no output */
@@ -28,7 +29,7 @@ void Pmr171AmLin_Block(float *a, unsigned n)
 
 void Pmr171AmLin_Power(void)
 {
-    static struct { wattstab_key_t key; float volts, pos; uint8_t made; } last;
+    static struct { wattstab_key_t key; float volts, pos; uint8_t made, curve; } last;
 
     if (ts.dmod_mode != DEMOD_AM)
     {
@@ -41,17 +42,26 @@ void Pmr171AmLin_Power(void)
     const float pos = Pmr171EepromCal_HfFactor(hz, 25u, &f25) > 0 && f25 > 0 ? 25.0f * ts.tx_power_factor / f25 : 0;
     const wattstab_key_t key = { pmr171_board.model, pmr171_board.a, known ? pmr171_txcal.range : 0xFFu,
                                  pwrtab_watts_slot(Pmr171EepromCal_TxBandIndex(hz, NULL), hz) };
-    if (last.made && last.volts == idle_v && last.pos == pos && last.key.model == key.model
+    const uint8_t curve = Pmr171TxCarrier_CurveOn() != 0;   /* vu-2m-next: 2 m's own curve is undone after this */
+    if (last.made && last.curve == curve && last.volts == idle_v && last.pos == pos && last.key.model == key.model
             && last.key.variant == key.variant && last.key.range == key.range && last.key.band == key.band)
     {
         return;
     }
     const uint8_t k = am_live ^ 1u;
-    (void)amlin_map_build(&am_map[k], key, idle_v, pos);
+    if (curve)
+    {
+        amlin_map_volts(&am_map[k]);
+    }
+    else
+    {
+        (void)amlin_map_build(&am_map[k], key, idle_v, pos);
+    }
     __DMB();
     am_live = k;
     last.key = key;
     last.volts = idle_v;
     last.pos = pos;
     last.made = 1u;
+    last.curve = curve;
 }
