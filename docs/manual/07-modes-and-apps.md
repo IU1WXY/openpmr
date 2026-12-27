@@ -30,13 +30,13 @@ In SSB voice, a change of band puts you on the new band's side, whatever you lef
 | JS8 | yes, all four speeds | yes | MODE; press a message to write one | yes <!-- TX --> |
 | WSPR | yes | beacons | MODE; MENU on its page for a beacon ([below](#wspr-beacons)) | yes <!-- TX --> |
 | WeFax | yes, pictures | no | MODE; set lines a minute and IOC under Settings › Modes | yes |
-| CW | yes, text decoder | yes | MODE; send with a key, the TEXT tile or a keyboard | not yet shown <!-- decoder-proof --> <!-- TX --> |
+| CW | yes, text decoder | yes | MODE; send with a key, the TEXT tile or a keyboard | yes <!-- TX --> |
 | RTTY | yes | yes | MODE or the TEXT tile | not yet shown <!-- decoder-proof --> <!-- TX --> |
 | PSK31 | yes | yes | MODE or the TEXT tile | not yet shown <!-- decoder-proof --> <!-- TX --> |
-| Olivia, Contestia | yes | text from the app | MODE; pick the pair under Settings › Modes | not yet shown <!-- decoder-proof --> <!-- TX --> |
+| Olivia, Contestia | yes | text from the app | MODE; pick the pair under Settings › Modes | yes, Olivia 8/250; the other pairs not yet <!-- TX --> |
 | Hellschreiber | yes | text from the app or A-CALL | MODE › Feld Hell | not yet shown <!-- decoder-proof --> <!-- TX --> |
-| NavTex | yes | no | MODE › NavTex | not yet shown <!-- decoder-proof --> |
-| DSC | yes | no | MODE › DSC | not yet shown <!-- decoder-proof --> |
+| NavTex | yes | no | MODE › NavTex | yes |
+| DSC | yes | no | MODE › DSC | yes on HF; not yet on VHF |
 | SSTV | yes | a picture from the app | MODE; picture armed in the app | not yet shown <!-- decoder-proof --> <!-- TX --> |
 | APRS and packet | yes | beacons, KISS TNC | the APRS tile, or MODE › APRS | not yet shown <!-- decoder-proof --> <!-- TX --> |
 | FreeDV (1600, 700D) | yes | yes | MODE; pick the submode by holding MODE | not yet shown <!-- decoder-proof --> <!-- TX --> |
