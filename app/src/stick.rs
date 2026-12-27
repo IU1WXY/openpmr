@@ -36,6 +36,23 @@ fn u32le(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
 
+/// As fwimage.js cutShort: the words for a file that ends before its firmware does, going by the record an image holds
+/// since 1.0-beta1-test.16; None for a whole one, and for an image with no record.
+fn cut_short(img: &[u8]) -> Option<String> {
+    const SECTOR: usize = 0x20000;
+    let head = &img[..img.len().min(SECTOR + 7)];
+    let at = head.windows(8).position(|w| w == b"OPMIMSUM")?;
+    if at + 24 > img.len() || u32le(img, at + 8) != APP_BASE {
+        return None;
+    }
+    let end = u32le(img, at + 12).max(u32le(img, at + 20));
+    let size = end.checked_sub(APP_BASE)? as usize;
+    if end > 0x0820_0000 || img.len() >= size {
+        return None;
+    }
+    Some(format!("the download is incomplete: the file has {} of the {size} bytes of its firmware. Download it again", img.len()))
+}
+
 /// FW-NEW.bin as tools/make-update.py makes it: the image padded with 0xFF to a whole flash word, or its refusals.
 pub fn update_file(img: &[u8]) -> Result<Vec<u8>, Vec<String>> {
     if img.len() < 8 {
@@ -57,6 +74,7 @@ pub fn update_file(img: &[u8]) -> Result<Vec<u8>, Vec<String>> {
             errs.push(format!("this is {what}"));
         }
     }
+    errs.extend(cut_short(img));
     let mut padded = img.to_vec();
     padded.resize(img.len() + (FLASH_WORD - img.len() % FLASH_WORD) % FLASH_WORD, 0xFF);
     let pend = APP_BASE as u64 + padded.len() as u64;

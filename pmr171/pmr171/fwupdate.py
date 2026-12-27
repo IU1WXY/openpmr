@@ -125,6 +125,20 @@ def part_only(b: bytes) -> str:
     return "" if b[nine:].strip(b"\xff") else "the firmware goes on past sector 9, and the radio gave sectors 10-11 as blank"
 
 
+def cut_short(img: bytes) -> str:
+    """As fwimage.js cutShort: the words for a file that ends before its firmware does, going by the record an image
+    holds since 1.0-beta1-test.16; '' for a whole one, and for an image with no record."""
+    at = img.find(b"OPMIMSUM", 0, SECTOR)
+    if at < 0 or at + 24 > len(img):
+        return ""
+    lo, end1, _, end2 = struct.unpack_from("<4I", img, at + 8)
+    end = max(end1, end2)
+    if lo != APP_BASE or end > FLASH + 0x200000 or len(img) >= end - APP_BASE:
+        return ""
+    return (f"the download is incomplete: the file has {len(img)} of the {end - APP_BASE} bytes of its firmware. "
+            "Download it again")
+
+
 def check_image(data: bytes, end: int = APP_END_11) -> tuple:
     """(ok, padded image, errors, info), as fwimage.js checkImage: padded to a flash word, a blank tail cut. end: where
     the image may reach, the end of sector 11 unless given; a stock file's is its model's."""
@@ -139,6 +153,7 @@ def check_image(data: bytes, end: int = APP_END_11) -> tuple:
     keep = min(len(padded), max(SECTOR, -(-used // SECTOR) * SECTOR))
     info["blank_tail"] = len(padded) - keep
     errs += ["this is " + what for text, what in TEST_IMAGES if text in img]
+    errs += [cut] if (cut := cut_short(img)) else []
     if not SP_LOW < sp < SP_HIGH:
         errs.append(f"stack pointer 0x{sp:08X} outside 0x{SP_LOW:08X}-0x{SP_HIGH:08X}")
     top = APP_BASE + min(len(img), keep)
