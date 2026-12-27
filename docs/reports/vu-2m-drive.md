@@ -1,63 +1,67 @@
 # vu-2m-drive: 2 m by the IF path, its power rule and its modes, still switched off
 
-26 Dec 2026, branch `vu-2m-drive` from `bd90f3495`. No radio was used and no firmware was built. `PMR171_VU_CONFIRM` stays 0, 2 m's row isn't ready (57), and no mode but FM is open there (70), so nothing keys on 2 m or 70 cm.
+26 and 27 Dec 2026, branch `vu-2m-drive`, #452. No radio was used and no firmware was built. Nothing keys on 2 m or 70 cm: `PMR171_VU_CONFIRM` is 0 (57), 2 m's row isn't ready (`TXC_VU_2M_READY` 0), 2 m is refused for its stray signals (76), and no mode but FM is open there (70).
 
 ## 1. The path by band
-- One table says it: `vu_bands` in `firmware/txcarrier/txcarrier.c`, by model and variant A. 2 m is `TXC_VU_IF`: the IF path HF uses, in every mode, FM included. 70 cm is `TXC_VU_CHIP`: the BK4819's own FM and nothing else.
-- `txc_fm_hi`, which already decided the path, now asks it. So the key-up, a keyed move, the sub-tone, the power loop and the screens' "FM by the chip" follow the row. The unkey is the same on both paths: carrier down first, then receive.
-- New: 70 cm refuses FM from the computer, wide FM and every other mode before anything is written (`TXC_NK_VU`). Before, the key-up began and failed at step 8.
+- `vu_bands` in `firmware/txcarrier/txcarrier.c`, by model and variant A. 2 m is `TXC_VU_IF`: the IF path HF uses, in every mode. 70 cm is `TXC_VU_CHIP`: the BK4819's own FM and nothing else. The key-up, a keyed move, the sub-tone, the power loop and the screens follow the row.
+- `test_vu2m`, built with the row ready, keys CW, USB, LSB, AM, DIGI and FM (wide and from the computer too) on 2 m. A CTCSS tone goes out in our own FM; no receiver has checked it.
 
-## 2. The drive rule, `txc_vuf_*`
-The aim in watts is the one 70 cm has: 1 to 5 W by the step or the watts set, held down by heat and duty, 2 W at least on 2 m, stop at 6 W.
+## 2. The numbers (bench rows 24 to 26)
+| factor | 0.0125 | 0.0156 | 0.0195 | 0.0243 | 0.0303 | 0.0378 |
+|---|---|---|---|---|---|---|
+| watts, FM, 146.520 | 0.002 | 0.049 | 0.318 | 1.16 | 2.93 | 4.94 |
 
-**A steady carrier (FM, and TUNE in any mode) follows the meter.**
-- It starts at the row's start factor, or from the last key-up (below). It climbs by a quarter at most, after two results. With power read, the step is also small enough that the row's steepest climb can't pass the aim.
-- A result over 1.1 times the aim brings it back down at once. It then halves between the two factors until they are 3 % apart.
-- If the lower of those two gives under 2 W, it stays on the upper one. No steady carrier settles under the least: it ends with 79 instead.
-- No power read: it climbs to the row's top, no further. There the drive goes to 0 and the key-up ends (79). At 6 W the drive goes to 0 for the rest of the key-up. A reading that isn't a number never climbs.
+- The curve is these six rows, straight in log watts over log factor. The band's ends give 0.78 and 1.17 times as much (row 25, read at one factor).
+- **Start 0.0195:** 0.37 W at the strong end. **Top 0.0330:** by the curve 3.6 W at 146.520, 4.2 W at 148 and 2.8 W at 144. **Least 2 W,** worked out, not read. So 2 m's most is about 3.6 W, not 5: an aim over what the top gives gets the top.
+- Why that top: it's the only bound when the detector reads low. It leaves 1.6 dB of watts under the 6 W cap at 148 MHz, about 1.3 dB of drive. How much more a hot PA gives is not known. A row that gives over 4.5 W at its top isn't ready.
+- **The numbers hold for the oscillator at its most (gain 7).** If rows 27 to 29 pick a lower gain, the curve must be read again.
+- `TXSW_VU_2M_OPEN` stays 0: rows 24 to 26 are FM only, and no other mode has been looked at.
 
-**SSB, AM, CW and data are held.** The factor is set once, from the last steady carrier, and only ever goes down: when a result reads over the aim, or when the step is held down. A loop on the average would drive speech peaks up, and CW's average depends on the sending. The factor is scaled so that their peaks give FM's carrier watts (0.875 to 1.037, `tx-power-b.md`). The 6 W limit acts on the same results as on HF.
+## 3. The drive rule, and the review's six points (@aramder, 26 Dec)
+1. **A dead detector** (`b73ccf7d2`). With nothing read the factor climbs to 0.0277 and no further: there a radio 2 dB of drive weaker than this one still reads 0.5 W. 8 results later the drive goes to 0 and the key-up ends (79). In the tests a dead detector stays under 6 W on a radio up to 2.5 dB stronger, and one that reads half up to 1 dB stronger (the top is the bound there). One 0.3 s late settles as usual.
+2. **`steep` is gone** (`b73ccf7d2`). A step gives 1 dB of output at most, by the steeper of the curve's slopes at the factor and at the watts read. It's also short enough that a slope of 4.2 dB a dB stays a tenth under the cap. 2.9 W read, 5 W wanted, true slope 1.0 to 4.2: never over 5.7 W.
+3. **Strays** (`ab979e2f1`): 2 m is in `txr_spur`. The "10 m and 6 m TX" row doesn't open it; only `TXR_SPUR_2M_SHUT` in the source does.
+4. **Sound from the computer:** a bench row, section 6. The row stays not ready until then.
+5. **After each step the rule waits 250 ms,** as at the key-up. In that time it never goes up, and comes down only for a reading over 1.5 times the limit. The 6 W cap takes every result as it is. So if the detector does read high after each step, aims over about 3.6 W can end with 79.
+6. **Lower aims are scaled by the curve** (`b73ccf7d2`), not by the ratio of the watts.
 
-**The remembered factor** is one entry in memory, never stored: frequency, time, factor times peak, watts.
-- Used within 500 kHz and 10 minutes. Gone at a restart, or after a key-up that ended at 6 W or with 79. A held key-up that read over its aim leaves its own lower factor.
-- FM starts a quarter under it (1.9 dB of drive), a held mode 1.1 times under (0.8 dB). The drive's gain can rise by that much before the start passes the watts it settled at. Past that nothing bounds the start but the row's top; the first result brings it down.
-- A lower aim lowers the factor by the ratio of the watts. That is more than enough unless the watts move by less than the factor does.
+Also found and mended: TUNE's sound is 1.5 dB louder than FM's, so the old rule could have passed the top by that much. The rule now works in FM's factor and turns it into the mode's at the end.
 
-The I/Q balance needs nothing new: on transmit it never raises the sound over the factor (`vu-join`).
+**The first key-up, with no steady carrier in the last 10 minutes:** SSB, AM, CW and data start from the curve, 10 % of factor under their aim at the strong end. By the curve that is 0.5 W or more anywhere on the band (when 0.75 W or more is asked), and never over the aim. FM starts 3 dB under and climbs. After a key-up that ended at 6 W or with 79, every key-up on the band starts from 0.0195 or less for 10 minutes.
 
-## 3. The modes on 2 m
-- One row in `firmware/txswitch/txswitch.c`, `TXSW_VU_2M_OPEN`, empty and marked waiting on the bench. Each mode opens by adding its name.
-- `test_vu2m` is the glue's own test built with made-up numbers in 2 m's row. It keys CW, USB, LSB, AM, DIGI and FM, FM wide and from the computer: BK4819 at dial + IF and muted, CLK2 with our translation, the sideband turned as on HF, CW on the dial.
-- **A CTCSS tone goes out by this path, by the code:** our FM modulator adds it to the sound (`tx_processor.c`), as in 10 m's narrow FM, and the test shows the BK4819's own tone stays off. No receiver has checked it on 2 m.
+**What it can't see:** in SSB, AM, CW and data nothing climbs, so a dead detector shows nothing. The curve's start is the bound.
 
-## 4. CW on 70 cm by the BK4819's own carrier
-**Possible, but not known to be clean.** With the deviation at 0 and the sound muted the chip should send a plain carrier; nobody has looked at one here.
-- Clicks: the least level gives 2.2 W at 446 MHz, and there are only eight levels. So each edge is a jump from nothing to 2.2 W, with no smooth 5 ms rise as HF's CW has. Channel 2 and the bias byte did nothing to 70 cm's watts, so neither can shape it.
-- Speed: a write is 24 bits on SPI2, which the screen shares, and a write is dropped while the screen has it. The element edges would move by however long that is; not measured.
-- It needs three readings: a carrier with the deviation at 0, the rise and fall when register 0x36 or 0x30 is switched, and the width of its clicks.
+## 4. SSB and AM: the curve undone (`d91dd9f18`), not called yet
+`txc_vue_set` and `txc_vue_apply` put the I/Q's envelope through the inverse of the curve, only on an IF-path row, never over the peak's factor. Third-order products in dB under one tone, two-tone sound, by the curve alone:
 
-## 5. What the bench must read, in this order
-1. **2 m at 146.520 in FM by the IF path, the factor up from the last one read, a quarter at a time, to 5.5 W** (rows 24 to 26). Watts and forward count at each. Gives the threshold and the steepest climb, dB a dB.
-2. **The same at 144.010 and 147.990.** Start: a factor under 0.5 W at all three. Top: one under 6 W at all three, since a dead meter would take the drive there. Steepest: the most of the three; the rule takes 5.5 at most.
-3. **Both bands into a known 3:1**, for the reflected counts a watt. Until they are in `meters.c`, 59 refuses both bands, and the least watts (2 and 3 W) are worked out, not read.
-4. **Does forward read high for a while after a step over the threshold,** as it does at the key-up? The rule waits 250 ms at the key-up only (`meters.c`). If it does, the rule comes down for nothing and climbs again.
-5. The wide sweep at 2 W and 5 W on 2 m: image, oscillator, harmonics.
-6. Then the numbers go on the one line `TXC_VU_2M_IF`, and after a TX review the switch goes on in a bench image: FM at steps 1, 13 and 25, cold, again at once, and after 10 minutes, with a CTCSS tone decoded.
-7. The modes, one by one: CW (rise and fall), USB with two tones, LSB, AM, data. A threshold cuts the quiet parts of speech, so SSB and AM may be too distorted to open.
+| radio's drive against the curve | -2 dB | -1 dB | 0 | +1 dB | +2 dB |
+|---|---|---|---|---|---|
+| top factor: without / with | 9 / 19 | 10 / 25 | 12 / 95 | 14 / 25 | 16 / 20 |
+| factor 0.0240: without / with | 6 / 19 | 7 / 27 | 8 / 100 | 9 / 26 | 10 / 22 |
+
+The 0 column only shows that the inverse is right. A radio 1 dB off gets about 25 dB, so the curve should be moved to the unit first, by the last steady carrier's factor and watts. The phase shift with level is not known. Left to do: that move, the call in `TxProcessor_IqFinalProcessing`, and the I/Q's peak there.
+
+## 5. 70 cm
+- Each cause has its own refusal: 80 "TX off: 70 cm needs mic audio", 81 "TX off: 70 cm: narrow FM only". Another mode is 70, now "TX off: FM only on this band": the brief's "70 cm FM only" would be wrong on 2 m while its modes are shut. While `PMR171_VU_CONFIRM` is 0, 57 comes first.
+- **5 kHz FM by the BK4819: not known.** Our code writes one deviation word, the stock's (0x40 = 0x34D0, with 0x43 = 0x3028). The stock sends 5 kHz FM by the IF path, so it never asks the chip for it. I found no document in this repository that says what the word's bits do. To settle it: the register's description, then a bench row with a 1 kHz tone, the deviation read at 0x34D0 and at a larger word, and the width of the signal.
+- CW by the chip's own carrier: possible, but each edge jumps from nothing to 2.2 W, and nobody has looked at it.
+
+## 6. What the bench must still read
+1. Rows 27 to 29, the oscillator's level. Then the curve at the gain chosen, 0.0195 to 0.0378, at 146.520 and both ends.
+2. Forward after a step: zero span and the counts over one step at about 2 W. High for 250 ms or not?
+3. Sound from the computer in FM on 2 m: deviation, and the peak at the ALC.
+4. Both bands into a known 3:1: reflected counts a watt (59 refuses both bands until then).
+5. Two tones on 146.520 with the curve undone. CW's rise and fall, LSB, data, a CTCSS tone.
 
 ## Tests
-- On `88cf7e447`, built afresh: the 28 host tests that use a changed file, 0 failed. New: `test_vu2m`, `test_txswitch_2m`, and the factor rule's cases in `test_txcarrier`.
-- The rule was run against made-up PAs: 1 W at 19 factors, four thresholds, three slopes above, 30 steps. None reached 6 W, and each that could reach its aim settled and stayed.
-- 49 new lines undone one by one in a copy, 49 caught: 40 on `e15524b48`, 9 on `88cf7e447`, one of them after a new test.
-- ARM syntax: 167 files, 0 errors, for the plain, dev and receive-only images, on `88cf7e447`.
-- One old check changed: the level cases in `test_txc_glue` at 145 MHz moved to 446 MHz, as 2 m has no BK4819 level any more.
-- Panelsim: 273 of 273 scenes pass, on `88cf7e447`.
-- Not run: a firmware build, the full host suite, the switch glue with the confirm switch on.
+- On `f5984f7b4`: 66 host tests that use a changed file, 66 passed; web 958 of 958; `test_usbctl.py` 820 of 820.
+- ARM syntax on `f5984f7b4`: plain, dev and receive-only images, 30 changed files each, 0 errors.
+- Changed in older tests: 2 m was the example of an allowed frequency in `test_linktxoff_glue` (now 20 m, and 2 m is checked as refused); 80 was the example of a number without words in `test_usbctl.py` (now 90); the texts of 70 and 76.
+- 38 new lines undone one by one in a copy, 37 noticed. The other says which result after a step down counts first, and no test tells it apart.
+- Not run: a firmware build, the full host suite, panelsim.
 
 ## Open
-- **Speech, CW or data first, with no steady carrier in the last 10 minutes,** goes out at the start factor: under 0.5 W. A short FM or TUNE carrier sets it. A refusal that says so would need a code of its own.
-- CW's sidetone level is worked out from the factor. How it sounds at 2 m's small factors is not known.
-- When a mode opens, the words "FM only" change: `txrefuse.c`, `txpolicy.c`, `web/oproto.js`.
+- The stray refusal is by band, not by model, as it is for 10 m and 6 m.
 - The 2 m row in `eepromcal.c`'s V/UHF factor table is no longer used on variant 2.
 
-Next: the bench's readings 1 to 3, then the two lines' numbers, then a TX review.
+Next: a TX review of the branch, then the merge check. Then rows 27 to 29 and section 6.
