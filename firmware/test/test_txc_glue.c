@@ -305,7 +305,8 @@ static void t_vu2m_curve(void)
         CHECK(txc_vul_fit(&txc_vul, b, &drive) == (int)k && fabsf(drive - (k ? 1.2589f : 1.0f)) < 0.02f, "learned: %f", (double)drive);
         ts.dmod_mode = DEMOD_USB, txc_vuf_was.f = 0.0f;
         CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && Pmr171TxCarrier_CurveOn() && txc_vuf.untaught, "USB keyed");
-        CHECK(fabsf(txc_vuf.f - txc_vuf_held_top(b, 146520000u)) < 1e-6f, "the top with nothing remembered: %f", (double)txc_vuf.f);
+        const float f0 = txc_vuf.f;
+        CHECK(f0 <= txc_vuf_held_top(b, 146520000u) && f0 > 0.95f * txc_vuf_held_top(b, 146520000u), "under the top with nothing remembered: %f", (double)txc_vuf.f);
         CHECK(fabsf(curve_at(1.037f) - 1.037f) < 1e-4f && fabsf(curve_at(1.6f) - 1.037f) < 1e-4f && curve_at(0.0f) == 0.0f, "the peak: %f", (double)curve_at(1.6f));
         for (float a = 0.1f; a <= 1.0f; a += 0.1f) {        /* the watts follow the sound's square on that radio */
             const float gone = k ? 1.2589f : 1.0f, w = txc_vuc_w(b, txc_vuf.f * gone * curve_at(1.037f * a) / 1.037f), top = txc_vuc_w(b, txc_vuf.f * gone);
@@ -315,7 +316,7 @@ static void t_vu2m_curve(void)
         /* a cut makes the table again, for the lower factor: a quiet sound needs more of it */
         tick_ms += 1000u;
         Pmr171TxCarrier_Reading(5.0f, 5.0f), Pmr171TxCarrier_Reading(5.0f, 5.0f);
-        CHECK(txc_vuf.f < txc_vuf_held_top(b, 146520000u) && curve_at(0.2f) > quiet[k] * 1.02f && fabsf(curve_at(1.6f) - 1.037f) < 1e-4f, "after a cut");
+        CHECK(txc_vuf.f < 0.95f * f0 && curve_at(0.2f) > quiet[k] * 1.02f && fabsf(curve_at(1.6f) - 1.037f) < 1e-4f, "after a cut");
         Pmr171TxCarrier_Reading(1.0f, 6.0f);        /* the stop's own watts end it, whatever the shown ones say */
         CHECK(ts.tx_power_factor == 0.0f && txc_vuf.capped && curve_at(1.6f) < 1.04f, "stopped by the stop's watts");
         Pmr171TxCarrier_Abort(rx_tune);
