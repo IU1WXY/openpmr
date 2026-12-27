@@ -32,6 +32,7 @@ static const char *const st_name[S_N] = { "freq", "tx-disable", "bound", "bad mo
     "CW practice", "a start the rescue made", "channel TX off", "stray signals (76)", "unkey fault", "TX IF", "VHF/UHF", "70 cm but its FM (80)", "FM high", "FM IF (68)", "coupling (59)", "switch", "hop", "crypt" };
 static bool on[S_N];
 static int drops, notes, protect_asked;
+static txp_result_t vu_as = TXP_REFUSED_VU_MODE;   /* vu-2m-fix: or TXP_REFUSED_SPUR, on 2 m */
 static uint8_t noted;
 static const char *crypt_why;
 static int fails;
@@ -43,7 +44,7 @@ static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m)
 {
     (void)hz; (void)m;
     return on[S_BOUND] ? TXP_REFUSED_HW_BOUND : on[S_BADMODE] ? TXP_REFUSED_BAD_MODE
-         : on[S_POLICY] ? TXP_REFUSED_TX_LOCK : on[S_VUMODE] ? TXP_REFUSED_VU_MODE : TXP_OK;
+         : on[S_POLICY] ? TXP_REFUSED_TX_LOCK : on[S_VUMODE] ? vu_as : TXP_OK;
 }
 static int Pmr171TxProtect_KeyUp(void) { protect_asked++; return on[S_PROTECT] ? TXPR_VSWR_HIGH : TXPR_OK; }
 static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return on[S_SPUR]; }   /* test_spur has it */
@@ -142,6 +143,9 @@ int main(void)
     held_by = PMR171_HELD_BUSY;                             /* image-sum: not known yet, bank 2 writing: busy, not incomplete */
     CHECK(!run(S_RESCUE, -1, DEMOD_USB, &pa) && notes == 1 && noted == TXR_BUSY && !ts.ptt_req && drops == 1);
     held_by = PMR171_HELD_RESCUE;
+    vu_as = TXP_REFUSED_SPUR;                               /* vu-2m-fix: 2 m off FM: 76, not "FM only", and the PTT ask dropped as with 70 */
+    CHECK(!run(S_VUMODE, -1, DEMOD_USB, &pa) && notes == 1 && noted == TXR_SPUR && !ts.ptt_req && drops == 1);
+    vu_as = TXP_REFUSED_VU_MODE;
     for (int a = 0; a < S_N; a++) {                         /* each check alone */
         const bool ok = run(a, -1, DEMOD_DIGI, &pa);
         if (ok || notes != 1 || noted != expect(a, -1))

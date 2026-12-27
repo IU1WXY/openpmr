@@ -80,6 +80,7 @@ int main(void)
     CHECK(txr_from_txp(TXP_OK) == TXR_NONE);
     CHECK(txr_from_txp(TXP_RESULT_COUNT) == TXR_NONE);
     CHECK(txr_from_txp(TXP_REFUSED_VU_MODE) == TXR_VU_MODE && txr_wire(TXR_VU_MODE) == (int)TXP_REFUSED_VU_MODE);   /* vu-join: sent as it is */
+    CHECK(txr_from_txp(TXP_REFUSED_SPUR) == TXR_SPUR && txr_wire(TXR_SPUR) == (int)TXP_REFUSED_SPUR);   /* vu-2m-fix: 76 the same */
     for (int p = TXP_OK + 1; p < TXP_RESULT_COUNT; p++) {
         const txr_reason_t r = txr_from_txp((txp_result_t)p);
         CHECK(r != TXR_NONE);

@@ -69,7 +69,7 @@ __attribute__((noinline, used)) void Pmr171TxPolicy_RxOnlyRefuse(void)
 #endif
 
 int Pmr171EepromCal_Loaded(void);   /* pmr171_eepromcal_glue.c: 1 once the stock's calibration is in our store */
-int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);   /* pmr171_txswitch_glue.c: 1 on V/UHF in a mode its band doesn't key in */
+int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);   /* pmr171_txswitch_glue.c: 0, or 70 or 76 on V/UHF in a mode its band doesn't key in */
 
 txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8_t *pa)
 {
@@ -93,7 +93,8 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8
      * TxProcessor_CW's envelope at the translate frequency), so the dial is the one frequency checked, as in other
      * modes; txc-cw-tone-2 also checked the dial plus and minus the sidetone and 750 Hz. */
     /* vu-join: V/UHF's modes by band, asked here for every key-up and every pre-check, after the policy's own answers */
-    if (r == TXP_OK && Pmr171TxSwitch_VuModeRefused(dial_freq, dmod_mode)) return TXP_REFUSED_VU_MODE;
+    const int no = r == TXP_OK ? Pmr171TxSwitch_VuModeRefused(dial_freq, dmod_mode) : 0;
+    if (no != 0) return (txp_result_t)no;
     return store_why(r);
 #endif
 }

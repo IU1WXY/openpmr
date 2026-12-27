@@ -158,6 +158,11 @@ txp_mode_t Pmr171TxPolicy_Mode(uint8_t dmod_mode);
 #else
 static txp_mode_t Pmr171TxPolicy_Mode(uint8_t m) { return m == DEMOD_FM ? TXP_MODE_FM : TXP_MODE_USB; }   /* only V/UHF's mode rule asks */
 #endif
+#ifdef TXRX_POLICY   /* vu-2m-fix: 2 m shut for its stray signals, as shipped; 10 m and 6 m are test_spur's */
+static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return txr_spur_shut(hz); }
+#else
+static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return 0; }   /* test_spur has it */
+#endif
 #include GLUEH
 #include GLUE
 
@@ -181,7 +186,6 @@ enum { PMR171_HELD_IMAGE = 2, PMR171_HELD_BUSY = 3 };
 static int Pmr171Fault_TxHeld(void) { return 0; }
 static int Pmr171ChanUi_TxOff(void) { return 0; }
 static int Pmr171TxCarrier_Faulted(void) { return 0; }
-static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return 0; }   /* test_spur has it */
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return 0; }   /* fix-318-4 */

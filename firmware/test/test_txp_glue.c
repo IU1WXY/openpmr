@@ -17,7 +17,8 @@ int Pmr171EepromCal_Loaded(void) { return cal_loaded; }
 /* the switch glue's rule over the real table (txswitch.c vu_modes) */
 int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
 {
-    return txsw_vu_mode_refused(txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT), hz, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u;
+    return txsw_vu_mode_refused(txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT), hz, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u
+           ? hz >= 144000000u && hz <= 148000000u ? 76 : 70 : 0;   /* vu-2m-fix: the stray signals first on 2 m; test_unknown_board runs the glue's own */
 }
 struct rfp_board pmr171_board = { .model = 6, .a = 2 };   /* this unit, as found at start-up */
 static int fails, variant_known = 1;
@@ -103,10 +104,10 @@ int main(void)
     CHECK(Pmr171TxPolicy_KeyUp(53000000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
     CHECK(Pmr171TxPolicy_KeyUp(145000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
     CHECK(Pmr171TxPolicy_KeyUp(435000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
-    /* vu-join: V/UHF's modes by band, from the one check every key-up and pre-check asks: 70 and no PA; HF not touched */
+    /* vu-join: V/UHF's modes by band, from the one check every key-up and pre-check asks: 70, or 76 on 2 m, and no PA; HF not touched */
     static const uint8_t dm[] = { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_DIGI };
     for (unsigned i = 0; i < sizeof dm; i++) {
-        CHECK(Pmr171TxPolicy_KeyUp(145000000u, dm[i]) == TXP_REFUSED_VU_MODE && pmr171_tx_pa == TXP_PA_NONE);
+        CHECK(Pmr171TxPolicy_KeyUp(145000000u, dm[i]) == TXP_REFUSED_SPUR && pmr171_tx_pa == TXP_PA_NONE);
         CHECK(Pmr171TxPolicy_Check(435000000u, dm[i]) == TXP_REFUSED_VU_MODE && !Pmr171TxPolicy_FreqOk(435000000u, dm[i]));
         CHECK(Pmr171TxPolicy_Check(50200000u, dm[i]) == TXP_OK && Pmr171TxPolicy_FreqOk(14200000u, dm[i]));
     }

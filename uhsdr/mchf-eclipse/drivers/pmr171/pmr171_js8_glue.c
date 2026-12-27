@@ -597,8 +597,9 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     if (action > OPROTO_JS8_CQ) return OPE_BAD_VALUE;
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8)) return OPE_TX_REFUSED;   /* Crypt on: JS8 isn't sealed */
     if (!ssb_now()) return OPE_TX_REFUSED;
-    if (Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode)) {   /* fix-333-13: with XIT */
-        Pmr171TxRefuse_Note(TXR_VU_MODE);   /* fix-333-11 (review-333-4 L2): the chain's 70 before a run starts, as FT8 */
+    const int vu_no = Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode);   /* fix-333-13: with XIT */
+    if (vu_no) {
+        Pmr171TxRefuse_Note(txr_from_txp((txp_result_t)vu_no));   /* vu-2m-fix: 76 on 2 m; fix-333-11 (review-333-4 L2): the chain's 70 before a run starts, as FT8 */
         return OPE_TX_REFUSED;
     }
     char text[JS8_TEXT_LEN], call[12], grid[5];

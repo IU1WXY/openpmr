@@ -83,6 +83,8 @@ txr_reason_t txr_from_txp(txp_result_t r)
 {
     if (r == TXP_REFUSED_VU_MODE)
         return TXR_VU_MODE;   /* vu-join: 70 */
+    if (r == TXP_REFUSED_SPUR)
+        return TXR_SPUR;      /* vu-2m-fix: 76 */
     return (r > TXP_OK && r < TXP_RESULT_COUNT) ? (txr_reason_t)r : TXR_NONE;
 }
 
