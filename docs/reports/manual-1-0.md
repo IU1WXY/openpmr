@@ -1,12 +1,12 @@
 # manual-1-0: the manual and known issues for 1.0
 
-Branch `manual-1-0`, brief: manual and known issues for 1.0. Docs only.
+Branch `manual-1-0`. Docs only: no code, radio or builds.
 
 ## Done
 
-- Chapter 1: rewritten with "Your first hour" (stock version and copy, install, call sign, TX range, receive, first transmit at 2 W with SWR shown, way back).
-- Chapter 2: 2,800 words cut; test-build history (7 Dec checks, per-version go-back detail) left to docs/install.md; stick, cable and app go-back steps kept.
+- Chapter 1: new "Your first hour". Chapters 2 to 10 rewritten or edited: test-build history and measurement records out, facts checked against code where named in each chapter source comment. Ch.5 from 10,200 to 4,300 words; ch.8 from #301 draft where master has it.
+- Fixed as wrong: TX compressor default is 2, not off (audio_driver.h); Apps grid tiles (uiapps.c); the app does ask GitHub for new firmware once a day (fwnotice.js), which the old text denied.
 
 ## Next
 
-- Chapter 5 rewrite to about 4,000 words, then 3, 4, 6, 7 (decoder table), 8, 9, 10, README, docs/known-issues.md, link check, draft PR.
+- docs/manual/README.md, docs/known-issues.md (about 2,000 words, grouped), link and anchor check, doc tests, draft PR.
