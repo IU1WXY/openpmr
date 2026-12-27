@@ -440,6 +440,41 @@ float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, int early)
     return l->f;
 }
 
+int txc_vue_set(txc_vue_t *t, const txc_vu_t *b, float f_peak, float peak)
+{
+    t->peak = 0.0f;
+    if (b == NULL || b->path != TXC_VU_IF || !vuf_row_ok(b) || !(f_peak > 0.0f) || !(peak > 0.0f))
+        return 0;
+    const float f = f_peak < b->f_top ? f_peak : b->f_top, w = txc_vuc_w(b, f);
+    t->x[0] = 0.0f;
+    for (unsigned k = 1; k <= TXC_VUE_N; k++) {
+        const float a = (float)k / (float)TXC_VUE_N, x = txc_vuc_f(b, a * a * w) / f;
+        t->x[k] = x < 1.0f ? x : 1.0f;
+    }
+    t->peak = peak;
+    return 1;
+}
+
+void txc_vue_apply(const txc_vue_t *t, float *i, float *q, unsigned n)
+{
+    if (!(t->peak > 0.0f))
+        return;
+    for (unsigned s = 0; s < n; s++) {
+        const float e = sqrtf(i[s] * i[s] + q[s] * q[s]), a = e / t->peak * (float)TXC_VUE_N;
+        float g;
+        if (!(e > 0.0f)) {
+            g = 0.0f;                           /* nothing, or not a number: no drive */
+        } else if (a >= (float)TXC_VUE_N) {
+            g = t->peak / e;
+        } else {
+            const unsigned k = (unsigned)a;
+            g = (t->x[k] + (t->x[k + 1u] - t->x[k]) * (a - (float)k)) * t->peak / e;
+        }
+        i[s] = g > 0.0f ? i[s] * g : 0.0f;
+        q[s] = g > 0.0f ? q[s] * g : 0.0f;
+    }
+}
+
 int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu)
 {
     if (level < 0 || level > 7)

@@ -204,6 +204,15 @@ void    txc_vuf_moved(txc_vuf_t *l);
 /* one meter result: the factor to use.  early: within TXC_VUF_SETTLE_MS of the last step: no step up, and over the aim only when it
  * still is with TXC_VUF_HIGH taken off; the 6 W cap takes every result as it is */
 float   txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, int early);
+/* vu-2m-numbers: the drive curve undone, for a sound whose envelope moves (SSB, AM, CW's edges): the I/Q's envelope through the
+ * inverse of the band's curve, so the watts follow the square of the sound's.  Without it a third of the peak sends next to nothing.
+ * f_peak: the rule's factor (FM's own), which the peak of the I/Q, peak, is sent at; nothing goes out over it, a louder sample
+ * is held to the peak.  NOT CALLED YET: SSB and AM stay shut on 2 m until a bench row shows it works, since how the phase moves
+ * with the level is not known (docs/reports/vu-2m-drive.md) */
+#define TXC_VUE_N 64u
+typedef struct { float peak; float x[TXC_VUE_N + 1u]; } txc_vue_t;   /* x[k]: the drive for k / TXC_VUE_N of the peak's amplitude, 1 the peak's */
+int  txc_vue_set(txc_vue_t *t, const txc_vu_t *b, float f_peak, float peak);   /* 0: not a TXC_VU_IF band with a curve, or no peak: nothing changed by _apply */
+void txc_vue_apply(const txc_vue_t *t, float *i, float *q, unsigned n);        /* in place; no powf: it runs in the sound's own interrupt */
 /* txc-fm-digi-2: the stock's power loop (0x08048558), its FM branch (0x08048a2e, modes 2, 5, 6) on HF (0x0804ee70
  * false, so 10 m and 6 m) and the 20 W range (ts+0x128 0), one new forward reading:
  *   target W = the setting +0x2df (0x080485a6); ours: step x 20 / 25 (txc_fmpl_target_w)

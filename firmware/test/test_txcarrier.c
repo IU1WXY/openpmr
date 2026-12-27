@@ -4,6 +4,7 @@
  * that list nothing. The FM-from-28-MHz PA and bandwidth words here are made up: their stock values are
  * not known (txcarrier.h). */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include "txcarrier.h"
@@ -637,9 +638,81 @@ static void test_vuf(void)
         }
 }
 
+/* vu-2m-numbers: a two-tone sound through the bench's curve, with and without its inverse, on a radio that needs drive_db less
+ * drive than the curve says: the third-order products under one tone, dB.  Level alone: the curve says nothing of the phase */
+static float vue_im3(const txc_vue_t *t, float f, float drive_db, float *peak_w)
+{
+    const vuf_pa_t p = { drive_db, 1.0f, 1.0f, 0u, 0u };
+    double c1 = 0.0, c3 = 0.0;
+    *peak_w = 0.0f;
+    for (unsigned k = 0; k < 4096u; k++) {
+        const double th = 6.283185307179586 * (k + 0.5) / 4096.0;
+        float i = 0.5f * (float)cos(th) * 0.6f, q = 0.5f * (float)cos(th) * 0.8f;       /* peak 0.5, off the I axis */
+        if (t != NULL) txc_vue_apply(t, &i, &q, 1u);
+        const float e = 0.6f * i + 0.8f * q, w = vuf_w(&p, f * fabsf(e) / 0.5f);
+        const double y = (e < 0.0f ? -1.0 : 1.0) * sqrt((double)w);
+        if (w > *peak_w) *peak_w = w;
+        c1 += y * cos(th), c3 += y * cos(3.0 * th);
+    }
+    return (float)(20.0 * log10(fabs(c1) / fabs(c3)));
+}
+static void test_vue(void)
+{
+    txc_vu_t b = *txc_vu_band(6, 2, 146520000u);
+    txc_vue_t t;
+    float w, w0;
+    /* only on a band by the IF path with a good row */
+    VC(!txc_vue_set(&t, txc_vu_band(6, 2, 446000000u), 0.03f, 0.5f) && !txc_vue_set(&t, NULL, 0.03f, 0.5f) && !txc_vue_set(&t, &b, 0.0f, 0.5f) && !txc_vue_set(&t, &b, 0.03f, 0.0f));
+    float i = 0.1f, q = 0.2f;
+    txc_vue_apply(&t, &i, &q, 1u);
+    VC(i == 0.1f && q == 0.2f);
+    b.lo_g = 0.0f;
+    VC(!txc_vue_set(&t, &b, 0.03f, 0.5f));
+    b.lo_g = 0.78f;
+    /* the watts follow the sound's square, the angle stays, and nothing is over the peak */
+    const vuf_pa_t bench = { 0.0f, 1.0f, 1.0f, 0u, 0u };
+    for (unsigned r = 0; r < 3u; r++) {
+        const float f = (float[]){ 0.0215f, 0.0280f, 0.0330f }[r], top = vuf_w(&bench, f);
+        VC(txc_vue_set(&t, &b, f, 0.5f));
+        float was = 0.0f;
+        for (unsigned k = 0; k <= 700u; k++) {
+            const float a = (float)k / 500.0f;
+            i = 0.5f * a * -0.6f, q = 0.5f * a * 0.8f;
+            txc_vue_apply(&t, &i, &q, 1u);
+            const float e = sqrtf(i * i + q * q) / 0.5f, out = vuf_w(&bench, f * e);
+            CHECK(e <= 1.000001f && e >= was - 1e-6f && fabsf(i * 0.8f + q * 0.6f) < 1e-6f, "factor %.4f, %.3f of the peak: drive %.4f after %.4f", (double)f, (double)a, (double)e, (double)was);
+            if (a >= 0.05f && a <= 1.0f)
+                CHECK(fabsf(sqrtf(out / top) - a) < 0.012f, "factor %.4f: %.3f of the peak comes out as %.3f", (double)f, (double)a, (double)sqrtf(out / top));
+            was = e;
+        }
+    }
+    i = __builtin_nanf(""), q = 0.1f;
+    txc_vue_apply(&t, &i, &q, 1u);
+    VC(i == 0.0f && q == 0.0f);
+    i = q = 0.0f;
+    txc_vue_apply(&t, &i, &q, 1u);
+    VC(i == 0.0f && q == 0.0f);
+    VC(txc_vue_set(&t, &b, 0.5f, 0.5f));        /* a factor over the row's top: the table is the top's */
+    const txc_vue_t top_t = t;
+    VC(txc_vue_set(&t, &b, b.f_top, 0.5f) && memcmp(&t, &top_t, sizeof t) == 0);
+    /* two tones */
+    for (unsigned r = 0; r < 2u; r++) {
+        const float f = r ? 0.0330f : 0.0240f;
+        VC(txc_vue_set(&t, &b, f, 0.5f));
+        for (int d = -2; d <= 2; d++) {
+            const float without = vue_im3(NULL, f, (float)d, &w0), with = vue_im3(&t, f, (float)d, &w);
+            if (getenv("VUE_SHOW"))
+                printf("factor %.4f, drive %+d dB: third order %.1f dB under a tone without, %.1f with; peak %.2f W\n", (double)f, d, (double)without, (double)with, (double)w);
+            CHECK(fabsf(w - w0) < 0.01f * w0 && with > without + 4.0f && (d != 0 || with > 35.0f), "factor %.4f, drive %+d dB: %.1f and %.1f dB, %.2f W", (double)f, d,
+                  (double)without, (double)with, (double)w);
+        }
+    }
+}
+
 int main(void)
 {
     test_vuf();
+    test_vue();
     vu_drive_test();
     vu_least_test();
     if (seen_bad() != 0) {
