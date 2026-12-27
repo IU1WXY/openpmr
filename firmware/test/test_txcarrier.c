@@ -398,7 +398,7 @@ static void test_vuf(void)
        && txc_vu_path(6, 2, 14200000u) == TXC_VU_NONE);
     VC(row->ready == 0u && !txc_vu_ready(row) && txc_vu_band(6, 2, 446000000u)->ready == 1u && txc_vu_ready(&b));
     static const txc_vuc_t fall[3] = { { 0.0125f, 0.002f }, { 0.02f, 2.0f }, { 0.0378f, 1.9f } }, back[3] = { { 0.0125f, 0.002f }, { 0.0378f, 0.3f }, { 0.0378f, 4.9f } };
-    for (unsigned k = 0; k < 16u; k++) {
+    for (unsigned k = 0; k < 17u; k++) {
         txc_vu_t x = b;
         if (k == 0) x.ready = 0u;
         if (k == 1) x.f_start = 0.0124f;        /* off the curve */
@@ -416,6 +416,7 @@ static void test_vuf(void)
         if (k == 13) x.curve = back, x.n = 3u;
         if (k == 14) x.f_start = __builtin_nanf("");
         if (k == 15) x.path = TXC_VU_NONE;
+        if (k == 16) x.n = 5u;                  /* the top past the last row, its watts still in bounds */
         CHECK(!txc_vu_ready(&x), "row with entry %u wrong: ready", k);
     }
     /* the settle time is the meters row's own */
@@ -523,6 +524,12 @@ static void test_vuf(void)
     for (unsigned i = 0; i + 1u < TXC_VU_STUCK; i++) VC(txc_vuf_next(&l, 4.0f, 0.01f, 0) == 0.0300f);
     for (unsigned i = 0; i < 9u; i++) (void)txc_vuf_next(&l, 4.0f, 3.0f, 0);
     VC(!l.low && l.f > 0.0300f);
+    /* what it reads in the settle time doesn't count towards the end, but the time a cut drive has been off does */
+    txc_vuf_start(&l, &b, 0.0300f, 4.0f, 0);
+    for (unsigned i = 0; i < 20u; i++) VC(txc_vuf_next(&l, 4.0f, 0.01f, 1) == 0.0300f && !l.low);
+    (void)txc_vuf_next(&l, 4.0f, 6.0f, 1);
+    for (unsigned i = 0; i < TXC_VU_STUCK; i++) (void)txc_vuf_next(&l, 4.0f, 0.01f, 1);
+    VC(l.low && l.f == 0.0f);
     /* point 2 of the review: 2.9 W read, 5 W wanted, a radio whose true slope there is 2.1 to 4.2 dB a dB: never 6 W.  Also on a row that lets it aim at 5 W */
     txc_vu_t five = b;
     five.f_top = 0.0378f, five.hi_g = 1.02f;
