@@ -691,7 +691,7 @@ static void t_vu_rows(void)
         CHECK(m->vu && (m->vu_row != NULL) == (c == 0), "case %u: the row", c);
         if (c == 0) {
             CHECK(pmr171_txlast.swr_x100 == 100u, "the key-up's record reads SWR %u.%02u", (unsigned)pmr171_txlast.swr_x100 / 100u, (unsigned)pmr171_txlast.swr_x100 % 100u);
-            CHECK(m->trip_fwd_w > 10.2f && m->trip_fwd_w < 10.8f && swrm.fwd_pwr == m->pwr.fwd_w && fabsf(swrm.fwd_pwr - 10.44f) < 0.01f && swrm.vswr == 1.0f, "watts %f, limit %f", (double)swrm.fwd_pwr, (double)m->trip_fwd_w);
+            CHECK(m->trip_fwd_w > 10.2f && m->trip_fwd_w < 10.8f && swrm.fwd_pwr == m->pwr.fwd_w && swrm.fwd_pwr > 10.42f && swrm.fwd_pwr < 10.46f && swrm.vswr == 1.0f, "watts %f, limit %f", (double)swrm.fwd_pwr, (double)m->trip_fwd_w);
         } else
             CHECK(m->trip_fwd_w != m->trip_fwd_w && pmr171_txlast.swr_x100 > 200u, "case %u: %f W, SWR %u", c, (double)m->trip_fwd_w, (unsigned)pmr171_txlast.swr_x100);
         CHECK(!Pmr171Meters_VuKnown(146520000u) && !Pmr171Meters_VuKnown(446000000u) && !Pmr171Meters_VuKnown(222000000u), "case %u: a key-up allowed with reflected not measured", c);

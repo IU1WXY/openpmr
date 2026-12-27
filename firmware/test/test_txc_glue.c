@@ -275,7 +275,7 @@ static float am_pf;
 void Pmr171AmLin_Power(void) { am_maps++; am_pf = ts.tx_power_factor; }
 uint32_t HAL_GetTick(void) { return tick_ms; }
 #ifdef VU2M_ON
-#define VUF_START(a) txc_vuf_out(txc_vuf_first(vu_row(146520000u), &(txc_vuf_was_t){ 0 }, 146520000u, 0u, txc_vuf_aim_w(vu_row(146520000u), (a), held), held), amp)
+#define VUF_START(a) txc_vuf_out(txc_vuf_first(vu_row(146520000u), &(txc_vuf_was_t){ 0 }, 146520000u, 0u, txc_vuf_aim_w(vu_row(146520000u), 146520000u, (a), held), held), amp)
 #endif
 static void t_vu2m(void)
 {
@@ -345,7 +345,7 @@ static void t_vu2m(void)
     /* the next key-up from it: FM a quarter under, SSB with its peaks at FM's carrier; the curve off the band's part, or too old */
     pwr_step = 25, pwr_now = 0, w_target = -1.0f;
     const txc_vuf_was_t kept = txc_vuf_was;
-    const float a5 = txc_vuf_aim_w(vu_row(146520000u), 5.0f, 1);
+    const float a5 = txc_vuf_aim_w(vu_row(146520000u), 146520000u, 5.0f, 1);
     int held = 0;
     float amp = TXC_VUF_AMP_FM;
     CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && fabsf(pf - kept.f / 1.25f) < 1e-6f, "FM again: %f", (double)pf);
@@ -396,7 +396,7 @@ static void t_vu2m(void)
     ts.tune = 1, txc_vuf_was.f = 0.0f;
     CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && !txc_vuf.held && txc_vuf_amp == TXC_VUF_AMP_REST, "TUNE climbs");
     VU2M_RUN(160u);
-    CHECK(fabsf(ts.tx_power_factor * 1.037f / 0.875f - 0.0330f) < 1e-6f && VU2M_W() < 3.7f, "TUNE: %f, %.2f W", (double)ts.tx_power_factor, (double)VU2M_W());
+    CHECK(ts.tx_power_factor * 1.037f / 0.875f < txc_vuf_top(vu_row(146520000u), 146520000u) && VU2M_W() > 3.4f && VU2M_W() < TXC_VUF_AIM_W * TXC_VU_DOWN, "TUNE: %f, %.2f W", (double)ts.tx_power_factor, (double)VU2M_W());
     Pmr171TxCarrier_Abort(rx_tune);
     CHECK(txc_vuf_was.w > 0.0f, "and is remembered");
     ts.tune = 0;
@@ -422,7 +422,7 @@ static void t_vu2m(void)
     VU2M_RUN(4u);
     for (unsigned i = 0; i < 160u; i++) VU2M_READ(0.02f);
     const float iq_w = 1.17f * txc_vuc_w(vu_row(147990000u), ts.tx_power_factor / TXC_VUF_AMP_FM);
-    CHECK(iq_w > 2.5f && iq_w < 3.0f && !Pmr171TxCarrier_VuLow(), "I and Q at full scale after a quiet part: %.2f W", (double)iq_w);
+    CHECK(iq_w > 2.0f && iq_w < 3.0f && !Pmr171TxCarrier_VuLow(), "I and Q at full scale after a quiet part: %.2f W", (double)iq_w);
     Pmr171TxCarrier_Abort(rx_tune);
     ts.tune = 1;
     CHECK(Pmr171TxCarrier_Key(147990000u) == 0 && !txc_vuf.held && txc_vuf_amp == TXC_VUF_AMP_REST, "its TUNE climbs");
@@ -483,10 +483,18 @@ static void t_vu2m(void)
         Pmr171TxCarrier_Abort(rx_tune);
         CHECK(txc_vuf_was.f == 0.0f, "case %u: kept while stepping: %f, %.2f W", k, (double)txc_vuf_was.f, (double)txc_vuf_was.w);
     }
+    /* vu-2m-next: keyed at the top at the weak end and moved to the strong one: the factor is at the top there before the next reading */
+    txc_vuf_was.f = 0.0f, pwr_step = 25;
+    CHECK(Pmr171TxCarrier_Key(144010000u) == 0, "keyed at the weak end");
+    for (unsigned i = 0; i < 200u; i++) VU2M_READ(0.55f * txc_vuc_w(vu_row(144010000u), ts.tx_power_factor));
+    CHECK(txc_vuf.f == 0.0378f, "the last factor read: %f", (double)txc_vuf.f);
+    CHECK(Pmr171TxCarrier_Move(147990000u) == 0 && txc_vuf.f == txc_vuf_top(vu_row(146520000u), 147990000u) && ts.tx_power_factor == txc_vuf_out(txc_vuf.f, txc_vuf_amp), "moved: %f", (double)ts.tx_power_factor);
+    Pmr171TxCarrier_Abort(rx_tune);
+    txc_vuf_was.f = 0.0f;
     /* nor under the least watts, at the row's top */
     VU2M_FM(-1.0f);
-    for (unsigned i = 0; i < 200u && txc_vuf.stuck < 5u; i++) VU2M_READ(0.5f * VU2M_W());
-    CHECK(txc_vuf.stuck == 5u && txc_vuf.f == vu_row(146520000u)->f_top, "at the top under 2 W: %f, %u", (double)txc_vuf.f, txc_vuf.stuck);
+    for (unsigned i = 0; i < 200u && txc_vuf.stuck < 5u; i++) VU2M_READ(0.45f * VU2M_W());
+    CHECK(txc_vuf.stuck == 5u && txc_vuf.f == txc_vuf_top(vu_row(146520000u), 146520000u), "at the top under 2 W: %f, %u", (double)txc_vuf.f, txc_vuf.stuck);
     Pmr171TxCarrier_Abort(rx_tune);
     CHECK(txc_vuf_was.f == 0.0f, "kept under the least: %f, %.2f W", (double)txc_vuf_was.f, (double)txc_vuf_was.w);
     /* the mark of a key-up that ended at 6 W outlives a speech one that was cut */

@@ -136,8 +136,8 @@ uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
 
 /* vu-2m-drive: 2 m's drive curve by the IF path, in FM at 146.520 (vu_bench.h) */
 static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
-/* The row's ready, start, top, ends and curve.  At the top the curve gives 3.6 W, 4.2 W at 148 MHz, 1.6 dB under the 6 W cap:
- * a radio takes 1.3 dB more drive than the one measured before it gets there with a dead detector.
+/* The row's ready, start, last factor, ends and curve.  The top gives 4.2 W by the curve (3.9 W at the weak end, where the last
+ * factor read is the bound), 1.6 dB under the 6 W cap, and nothing aims over 3.8 W (TXC_VUF_AIM_W).
  * TXC_VU_2M_READY stays 0, so 2 m is refused (57), until the bench has read what a step does to the forward reading, sound
  * from the computer, and reflected's counts a watt (docs/reports/vu-2m-drive.md) */
 #ifndef TXC_VU_2M_READY
@@ -200,6 +200,18 @@ float txc_vuc_f(const txc_vu_t *b, float w)
     return b->curve[i - 1u].f * powf(w / b->curve[i - 1u].w, 0.5f / vuc_seg(b, i));
 }
 
+float txc_vuf_gain(const txc_vu_t *b, uint32_t hz)
+{
+    const float x = hz <= b->lo_hz ? 0.0f : hz >= b->hi_hz ? 1.0f : (float)(hz - b->lo_hz) / (float)(b->hi_hz - b->lo_hz);
+    return b->lo_g * powf(b->hi_g / b->lo_g, x);
+}
+
+float txc_vuf_top(const txc_vu_t *b, uint32_t hz)
+{
+    const float f = txc_vuc_f(b, TXC_VUF_TOP_W / txc_vuf_gain(b, hz));
+    return f < b->f_top ? f : b->f_top;
+}
+
 float txc_vuf_blind(const txc_vu_t *b)
 {
     const float f = txc_vuc_f(b, TXC_VU_SEEN_W / b->lo_g) * TXC_VUF_WEAK;
@@ -214,13 +226,13 @@ float txc_vuf_out(float f, float amp)
 static int vuf_row_ok(const txc_vu_t *b)
 {
     if (b->curve == NULL || b->n < 2u || !(b->curve[0].f > 0.0f) || !(b->curve[0].w > 0.0f) || !(b->lo_g > 0.1f) || !(b->lo_g <= 1.0f)
-        || !(b->hi_g >= 1.0f))
+        || !(b->hi_g >= 1.0f) || !(b->hi_g <= 2.0f))
         return 0;
     for (unsigned i = 1; i < b->n; i++)
         if (!(b->curve[i].f > b->curve[i - 1u].f) || !(b->curve[i].w > b->curve[i - 1u].w))
             return 0;
     return b->f_start >= b->curve[0].f && b->f_top > b->f_start && b->f_top <= b->curve[b->n - 1u].f && b->f_top <= TXC_VUF_MOST
-           && txc_vuc_w(b, b->f_start) * b->hi_g < TXC_VU_SEEN_W && txc_vuc_w(b, b->f_top) * b->hi_g <= TXC_VUF_TOP_W;
+           && txc_vuc_w(b, b->f_start) * b->hi_g < TXC_VU_SEEN_W && txc_vuf_top(b, b->hi_hz) > b->f_start;
 }
 
 int txc_vu_ready(const txc_vu_t *b)
@@ -299,9 +311,10 @@ uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w)
     return l->level;
 }
 
-float txc_vuf_aim_w(const txc_vu_t *b, float target_w, int held)
+float txc_vuf_aim_w(const txc_vu_t *b, uint32_t hz, float target_w, int held)
 {
-    const float a = txc_vu_aim_w(target_w, held ? 0.0f : b->least_w), most = txc_vuc_w(b, b->f_top) * b->hi_g;
+    const float a = txc_vu_aim_w(target_w, held ? 0.0f : b->least_w), t = txc_vuc_w(b, txc_vuf_top(b, hz)) * txc_vuf_gain(b, hz);
+    const float most = t < TXC_VUF_AIM_W ? t : TXC_VUF_AIM_W;
     return a < most ? a : most;
 }
 
@@ -329,18 +342,25 @@ float txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, ui
     }
     if (!held && !(f > b->f_start))
         f = b->f_start;
-    return f < b->f_top ? f : b->f_top;
+    const float top = txc_vuf_top(b, hz);
+    return f < top ? f : top;
 }
 
-void txc_vuf_moved(txc_vuf_t *l)
+void txc_vuf_moved(txc_vuf_t *l, uint32_t hz)
 {
+    if (l->b != NULL) {
+        l->hz = hz;
+        l->top = txc_vuf_top(l->b, hz);
+        l->f = l->f < l->top ? l->f : l->top;
+    }
     l->lo = l->hi = 0.0f;
     l->n = l->stuck = l->force = 0u;
 }
 
-void txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, float f, float aim_w, int held)
+void txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held)
 {
-    *l = (txc_vuf_t){ .b = b, .f = f < b->f_top ? f : b->f_top, .aim_w = aim_w, .held = held != 0 };
+    const float top = txc_vuf_top(b, hz);
+    *l = (txc_vuf_t){ .b = b, .hz = hz, .top = top, .f = f < top ? f : top, .aim_w = aim_w, .held = held != 0 };
 }
 
 /* The next factor up from f, or f: none.  Two results under the aim have been read there */
@@ -367,21 +387,21 @@ static float vuf_up(txc_vuf_t *l, float fwd_w, int seen)
         } else if (f > sqrtf(l->f * l->hi))
             f = sqrtf(l->f * l->hi);
     }
-    const float top = seen ? b->f_top : txc_vuf_blind(b);
+    const float top = seen || l->top < txc_vuf_blind(b) ? l->top : txc_vuf_blind(b);
     return f < top ? f : top;
 }
 
 float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, float stop_w, int early)
 {
     const txc_vu_t *b = l->b;
-    const float aim = txc_vuf_aim_w(b, target_w, l->held);
+    const float aim = txc_vuf_aim_w(b, l->hz, target_w, l->held);
     if (aim < l->aim_w || aim > l->aim_w) {
         if (l->held && aim < l->aim_w) {
             l->f *= vuf_down(b, aim, l->aim_w); /* a step held down, or a lower power: at once; never back up in this key-up */
             l->wait = 2u;
         }
         l->aim_w = aim;
-        txc_vuf_moved(l);
+        txc_vuf_moved(l, l->hz);
     }
     const float is_w = early ? fwd_w / TXC_VUF_HIGH : fwd_w;
     const _Bool num = fwd_w >= 0.0f, seen = fwd_w >= TXC_VU_SEEN_W, over = is_w > aim * TXC_VU_DOWN;
@@ -390,7 +410,7 @@ float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, float stop_w, int 
         l->f = 0.0f;
     }
     const _Bool blind = !l->held && !seen && l->f >= txc_vuf_blind(b);
-    const _Bool end = l->capped || (!l->held && (!num || blind || (l->f >= b->f_top && !(fwd_w >= b->least_w))));
+    const _Bool end = l->capped || (!l->held && (!num || blind || (l->f >= l->top && !(fwd_w >= b->least_w))));
     if (!end)
         l->stuck = 0u;
     else if (l->stuck < TXC_VU_STUCK && (l->capped || !early))

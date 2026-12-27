@@ -351,7 +351,7 @@ static float vuf_first(const txc_vu_t *b, const txc_in_t *in, float *aim_w, floa
     const int fm = in->mode == TXC_FM && ts.tx_audio_source != TX_AUDIO_DIGIQ;
     *held = !fm && !in->tune;
     *amp = fm && !in->tune ? TXC_VUF_AMP_FM : TXC_VUF_AMP_REST;
-    *aim_w = txc_vuf_aim_w(b, vu_target_w(), *held);
+    *aim_w = txc_vuf_aim_w(b, in->dial_hz, vu_target_w(), *held);
     return txc_vuf_first(b, &txc_vuf_was, in->dial_hz, HAL_GetTick(), *aim_w, *held);
 }
 
@@ -410,7 +410,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
         float aim;
         int held;
         const float f = vuf_first(b, &in, &aim, &txc_vuf_amp, &held);
-        txc_vuf_start(&txc_vuf, b, f, aim, held);
+        txc_vuf_start(&txc_vuf, b, hz, f, aim, held);
         txc_vuf_ms = HAL_GetTick();
         ts.tx_power_factor = txc_vuf_out(txc_vuf.f, txc_vuf_amp);
         txc_vu_now.w = 0.0f;
@@ -508,7 +508,7 @@ float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised)
 {
     const float least = Pmr171TxSwitch_VuLeastW(hz), t = txc_vu_target_w(step);
     const txc_vu_t *b = vu_row(hz);
-    const float aim = b != NULL && b->path == TXC_VU_IF ? txc_vuf_aim_w(b, t, 0) : txc_vu_aim_w(t, least);     /* 2 m's row gives less than step 25 asks */
+    const float aim = b != NULL && b->path == TXC_VU_IF ? txc_vuf_aim_w(b, hz, t, 0) : txc_vu_aim_w(t, least);     /* 2 m's row gives less than step 25 asks */
     *raised = t < least;
     if (!(least > 0.0f) || !(t > 0.0f))
     {
@@ -665,12 +665,21 @@ int Pmr171TxCarrier_Move(uint32_t hz)
         return 1;
     }
     txc_key_hz = hz;
+    if (txc_vuf_on)
+    {   /* vu-2m-next: the top there first, before the carrier moves; under it txc_vuf.f stays, and its next result says */
+        const float was = txc_vuf.f;
+        txc_vuf_moved(&txc_vuf, hz);
+        if (txc_vuf.f < was)
+        {
+            ts.tx_power_factor = txc_vuf_out(txc_vuf.f, txc_vuf_amp);
+            Pmr171AmLin_Power();
+        }
+    }
     /* tx-review-5 finding 3: a write that failed (0x38 out, 0x39 not) leaves the BK4819 between two
      * frequencies at drive: every move is refused from here (MoveRefused), so the caller's off-band
      * path runs the full unkey at once, not the next PTT pass */
     txc_move_failed = txc_run(0, txc_seq.n, 1, 1) != 0;
     txc_vu_moved(&txc_vu);      /* the levels give other watts there */
-    txc_vuf_moved(&txc_vuf);    /* and the factors; txc_vuf.f stays, its next result says */
     txc_vuf_ms = HAL_GetTick();
     txc_vu_now.w = 0.0f;
     return txc_move_failed;

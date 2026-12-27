@@ -20,9 +20,10 @@
 #define VU2M_PA36     0xFFB8u
 /* the drive: the I/Q factor in FM, and the analyzer's watts at 146.520 (rows 24 and 25, 26 Dec 2026) */
 #define VU2M_DRIVE    { 0.0125f, 0.002f }, { 0.0156f, 0.049f }, { 0.0195f, 0.318f }, { 0.0243f, 1.16f }, { 0.0303f, 2.93f }, { 0.0378f, 4.94f }
-/* where a steady carrier starts; the last factor read, which no key-up passes */
+/* where a steady carrier starts; the last factor read, which no key-up passes anywhere on the band (the top at a
+ * frequency is txc_vuf_top's, mostly under it) */
 #define VU2M_F_START  0.0195f
-#define VU2M_F_LAST   0.0330f
+#define VU2M_F_LAST   0.0378f
 /* the watts at one factor at 144.010 and at 147.990, over those at 146.520 */
 #define VU2M_LO_G     0.78f
 #define VU2M_HI_G     1.17f
