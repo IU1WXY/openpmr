@@ -3,7 +3,7 @@
 Code and tests: c1fb0707b, e256c5018. The brief names `rtty.c` and `psk.c`; the receive decoders are `firmware/decrx/rttyrx.c`, `pskrx.c` and `cwrx.c`, and only `rttyrx.c` changed.
 
 ## Characters a minute with no signal of that mode
-29 kept recordings (2.5 to 20 minutes each), at the frequency each decoder listens on. The mean, and the worst recording in brackets. fldigi 4.2.06 as it installs, squelch on. No WeFax recording was kept.
+29 kept recordings (4 to 21 minutes each), at the frequency each decoder listens on. The mean, and the worst recording in brackets. fldigi 4.2.06 as it installs, squelch on. No WeFax recording was kept.
 
 | recordings | RTTY before | RTTY now | fldigi | PSK31 ours | fldigi | CW ours | fldigi | Olivia 8/250 ours | fldigi |
 |---|---|---|---|---|---|---|---|---|---|
@@ -15,7 +15,7 @@ Code and tests: c1fb0707b, e256c5018. The brief names `rtty.c` and `psk.c`; the 
 | PSK31, NAVTEX, DSC, Olivia, 5 | 0 | 0 | 0 (0.2) | 0.5 (0.6) | 1.0 (1.8) | 0.4 (1.0) | 0 | 1.4 (2.8) | 0.2 (0.8) |
 | **all** | **19.2** | **0.0** | **2.1** | **1.6** | **2.6** | **0.6** | **0.5** | **1.5** | **0.4** |
 
-- RTTY at ten other places in the same sound: 14.4 before, 0.2 now; the worst 17.2, on a DSC signal, which is two tones 170 Hz apart as well.
+- RTTY at ten other places in the same sound: 14.4 before, 0.1 now; the worst 17.2, on a DSC signal, which is two tones 170 Hz apart as well.
 - NAVTEX: ours printed nothing on 28 recordings, fldigi nothing on the 6 it was run on.
 - PSK31, CW, Olivia and NAVTEX are unchanged: PSK31 and CW print no clear margin more than fldigi. Olivia prints about one character a minute more.
 - The Olivia recording has a real PSK31 station in it, at 500 Hz. Ours read 113 characters a minute and fldigi 111, so our PSK31 is now proven on a real signal, in the computer build. It is left out of the PSK31 columns.
@@ -26,7 +26,7 @@ Code and tests: c1fb0707b, e256c5018. The brief names `rtty.c` and `psk.c`; the 
 
 ## Weak signals and starts, before and after
 - `decoder-compare-text`'s sweep, half length, 50 % / 90 %: steady -10.9 / -7.8 dB both; fading -9.1 / -2.0 before, -9.0 / -2.0 now.
-- Eight other texts in 1 dB steps, 45.45/170 and 50/450, steady and fading: the share right is within 0.004 at every step above 50 % copy.
+- Eight other texts in 1 dB steps, 45.45/170 and 50/450, steady and fading: the share right is within 0.005 at every step above 50 % copy.
 - Characters lost at the start of a call: 0 at +20 and 0 dB both; 0 (45/170) and 0.06 (50/450) at -5 dB both; at -8 dB 1.00 before and 1.12 now (45/170), 2.06 and 2.00 (50/450). The first one shows about 0.4 s after it ends, 0.7 s at -8 dB.
 - An over of one letter with no idle after it prints at 0 dB and up. At -5 dB a lone K printed once in 20, 18 before.
 - RAM 524 bytes more, flash 692 (the file alone, -O2). Time: 77 steps a character once it is printed, about 6 characters a second; no difference seen on the computer. Not measured on the radio.
