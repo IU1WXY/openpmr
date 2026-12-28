@@ -45,10 +45,10 @@ A made-up radio, row 26's with the factor drawn straight in log between the freq
 - Between 2 m and 70 cm a keyed move is refused in every mode once both are by the IF path. The PA switch sees one band there and would let it through.
 - Over a stretch's edge a keyed move is allowed: the new row's top is applied before the carrier moves, and the envelope table is made again.
 
-## Tests, on `40d93a4a7`
+## Tests, on `40d93a4a7` (after it only `test_txc_glue.c` changed)
 - 46 test programs that use a changed file: 46 passed. New: `test_vu70` (the rule and the made-up radio), `test_vu70g` and `test_vu70g2` (the glue ready, 2 m shut and ready), `test_txswitch_70`. The shut setting is in `test_txc_glue` and `test_vu2m`. ARM syntax: 21 files, 0 errors.
 - Old glue (`10426a874`) against new, 200,000 random key-ups a line, every write, factor and refusal in one hash, all equal: 70 cm shut; narrow FM on 70 cm, shut and ready; HF; 10 and 6 m; 2 m, shut and ready; moves between all bands, shut.
-- Broken copies: running, not finished.
+- Broken copies, one line undone in each: 18, of which 17 are caught. The 18th, clearing the held-width flag at the unkey, changes nothing: the flag is read only while keyed and each key-up sets it. One was missed at first (67 for FM between the two bands), so `db8e47c08` adds its check; the four glue programs it touches were run again on that commit and pass.
 - Changed stand-ins: `test_meters_glue` and `test_txrxswitch` gained one each. No assertion was changed.
 
 ## For the TX review
