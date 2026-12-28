@@ -450,7 +450,12 @@ def cable(a):
         r.radio.order("ptt 1")
         c.wait(lambda m: m["type"] == "state" and m["sending"], 3)
         r.ok(c.ask(type="stop")["type"] == "done" and not r.radio.keyed and set(r.sent(sim_radio.PTT)) == {b"\0"}, "--listen-only: stop ends what somebody else sends")
-        time.sleep(5)                           # past the hand's 5 s
+        time.sleep(0.5)
+        no = c.ask(type="tune", hz=7_112_000)
+        r.ok("Your radio was used. Tuning from here in 2:0" in no.get("why", ""), f"--listen-only, after a key-up at the radio: {no.get('why')}")
+        c.end()                                 # a new one knows of no key-up
+        c = r.talk(words=["--listen-only"])
+        c.radio()
         r.radio.order("quiet 1")
         r.ok(c.ask(6, type="tune", hz=7_112_000).get("why") == "The radio did not answer.", "a silent radio: the tune is refused")
 
