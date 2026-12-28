@@ -454,7 +454,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_REGION:    return pmr171_region;
     case ST_R_SWR:       return ts.vswr_protection_threshold;
     case ST_R_TOT:       return pmr171_tot_timer;
-    case ST_R_PWR_W:     return pmr171_pwr_w;              /* pwr-watts: 0.1 W, 0 steps */
+    case ST_R_PWR_W:     return Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency());              /* pwr-watts: 0.1 W, 0 steps */
     case ST_R_WATT:      return pmr171_watt_w;
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
@@ -1160,7 +1160,7 @@ void st_row_text(unsigned row, int32_t v, char *buf, size_t n)
     }
     if (row == ST_R_PWR_W && n && v >= 0) {   /* watts-screen: the Power panel's words, with the figure set where the band gives less */
         char t[20];
-        const char *now = v == (int32_t)pmr171_pwr_w ? Pmr171UiKeys_PwrText(t, sizeof t) : NULL;
+        const char *now = v == (int32_t)Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency()) ? Pmr171UiKeys_PwrText(t, sizeof t) : NULL;
         if (v == 0 && now != NULL) snprintf(buf, n, "steps, %s", now);
         else if (now != NULL && strstr(now, " MAX") != NULL) {
             char w[12];

@@ -116,11 +116,17 @@ STUB void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p)
 STUB uint8_t RadioManagement_PowerStepSet(void) { n_read++; return steps_on ? (uint8_t)(PMR171_POWER_STEPS - ts.power_level) : 0; }   /* read_vfo: a save from the radio */
 /* watts-power: the power's form beside the level, as pmr171_eepromcal_glue.c's PutForm keeps it (test_pwrfloor_glue runs the real ones) */
 static uint16_t pmr171_pwr_store;
-STUB void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { pmr171_pwr_store = store; RadioManagement_SetPowerLevel(ts.band, (power_level_t)level); }
+static uint8_t pmr171_vu_chan;    /* vu-watts */
+static uint16_t pmr171_vu_w, over_w;      /* vu-watts-2: the VFO's own, and what VuOver says they are after a computer's move off the channel */
+static uint8_t over_form = 1, over_mark;    /* and whether HF's form goes on too; the mark when it was asked */
+static uint32_t over_hz;
+STUB uint16_t Pmr171EepromCal_VuOver(uint32_t hz, uint8_t *form) { over_hz = hz, over_mark = pmr171_vu_chan; *form = over_form; return over_w; }
+STUB void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { pmr171_vu_chan = 0; pmr171_pwr_store = store; RadioManagement_SetPowerLevel(ts.band, (power_level_t)level); }
 STUB void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own)
 {
     if (watts) Pmr171EepromCal_PutForm(PMR171_POWER_STEPS - 4, (uint16_t)(0x8000u | watts));   /* any figure of its own */
     else Pmr171EepromCal_PutForm((uint8_t)(PMR171_POWER_STEPS - step), own && !(own & 0x8000u) ? own : 0);
+    pmr171_vu_chan = 1;
 }
 STUB uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under) { *under = 7; return pmr171_pwr_store & 0x8000u ? 0x85u : 0; }
 static int form_less = -1;                     /* -1: by the level, as both in steps */
@@ -2583,6 +2589,41 @@ static void w_own(uint16_t store, uint8_t level)
     CHECK(wr_val == 27 && store_form == store);
     store_lv = 0;
 }
+/* vu-watts-2: 2 m and 70 cm: a power the computer set on a channel stays the channel's over an apply, and goes out; when its next move
+ * leaves the channel it goes on as the VFO's, by VuOver, and the channel's mark ends */
+static void k_vuwatts(void)
+{
+    w_vfo(0x8096, 3);
+    CHECK(!Pmr171ChanUi_Applied());
+    vfo_snap(); own_kept = 1;                               /* a scan from the VFO: no channel applied */
+    CHECK(!Pmr171ChanUi_Applied()); own_kept = 0;
+    cui_ready = 0; const uint16_t on = cui.on; cui.on = 9;
+    CHECK(!Pmr171ChanUi_Applied()); cui.on = on; cui_ready = 1;
+    for (unsigned own = 0; own < 2u; own++) {               /* a channel "as the VFO", and one with a step of its own */
+        for (unsigned go = 0; go < 3u; go++) {
+            w_vfo(0x8096, 3);
+            if (!own) EXT[9][2] = EXT[9][5] = 0;
+            pmr171_vu_w = 0x2719; over_w = 0x2723; over_form = go == 2u; over_mark = 9; over_hz = 0;
+            w_on(9);
+            CHECK(Pmr171ChanUi_Applied() && pmr171_vu_chan == own && pmr171_vu_w == 0x2719);
+            const uint32_t tx_hz = df.tune_new;
+            Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, 8); pmr171_pwr_store = 0x8023; ts.power_level = 8; pmr171_vu_chan = 1;     /* as SetPwrW leaves it: 3.5 W */
+            CHECK(rem.have == PMR171_RK_POWER);
+            if (go != 0u) df.tune_new = tx_hz > 300000000u ? 146520000u : 446000000u;     /* vu-watts-3: the move's own frequency is on the dial by now (cat_driver.c) */
+            if (go == 0u) want_put(W_FULL, 9, 0, W_NO_MODE); else want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
+            rem_apply();
+            CHECK(over_mark == 1u && over_hz == tx_hz);     /* asked before the apply, which clears the mark; where it was set, not where the move goes */
+            if (go == 0u) CHECK(cui.on == 9 && pmr171_pwr_store == 0x8023 && ts.power_level == 8 && pmr171_vu_chan == 1u && pmr171_vu_w == 0x2719);
+            else CHECK(!Pmr171ChanUi_Applied() && pmr171_vu_chan == 0u && pmr171_vu_w == 0x2723
+                       && pmr171_pwr_store == (go == 2u ? 0x8023 : 0x8096) && ts.power_level == (go == 2u ? 8 : 3));
+        }
+        /* nothing set by the computer: the VFO's own, all of it */
+        w_vfo(0x8096, 3); w_on(9); pmr171_vu_w = 0x2719;
+        want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); rem_apply();
+        CHECK(pmr171_vu_w == 0x2719 && pmr171_vu_chan == 0u && pmr171_pwr_store == 0x8096 && ts.power_level == 3);
+    }
+    over_form = 1;
+}
 static void k_watts(void)
 {
     static const uint16_t form[] = { 0x8032, 80, 0 };       /* 5.0 W, an older build's 8 W, a step */
@@ -2734,6 +2775,7 @@ int main(void)
     run("0x1B select of the VFO in use", k_sel_inuse);
     run("review-260k R2: a swap, then a frequency before the Tick", k_swap_move);
     run("review-260k R2: A=B, then a frequency before the Tick", k_copy_move);
+    run("vu-watts-2: 2 m and 70 cm after a channel", k_vuwatts);
     run("watts-power: the VFO's own watts or step after a channel", k_watts);
     steps_on = 1;
     watts_here = 1; tick();

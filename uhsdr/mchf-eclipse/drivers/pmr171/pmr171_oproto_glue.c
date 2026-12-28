@@ -426,7 +426,7 @@ static void fill_state(struct oproto_state *s)
              | (pmr171_region_lock ? 16u : 0u);
     if (ts.filter_path < AUDIO_FILTER_PATH_NUM)
         s->filter_hz = FilterInfo[FilterPathInfo[ts.filter_path].id].width;
-    s->power_dw = RadioManagement_PowerLevels() != &mchf_power_levelsInfo ? pmr171_pwr_w   /* watts-power: the watts set, 0 by step */
+    s->power_dw = RadioManagement_PowerLevels() != &mchf_power_levelsInfo ? Pmr171EepromCal_PwrSetDw(s->tx_hz)   /* watts-power: the watts set, 0 by step; vu-watts: the band's own */
                 : ts.power > 0 ? (uint16_t)(ts.power / 100) : 0;
     s->power_step = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());   /* power-steps (1.6): the step set, 0 not steps; tuner-floor: raised to the floor */
     s->step_top = RadioManagement_PowerStepTopIn(0);   /* steps-30-fix: the picker's tops, 0 not steps */

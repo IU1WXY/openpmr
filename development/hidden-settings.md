@@ -80,6 +80,7 @@ Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 f
 - Other UHSDR boards keep UHSDR's levels (`eepromcal_power_steps`, by model id).
 - Not a setting: the store's mark `PMR171_PWRTAB_MARK` (995), which of 10 m's power table points are to be measured again (points from before #318, when FM there took another path). The radio sets it once and clears a point's bit when that point is measured.
 - Not a setting: the store's marker `PMR171_PWR_STEPS` (816), how the store holds the power (0 UHSDR's levels, 1 steps 1-20 from power-steps-2's builds, 2 steps 1-25), read once at start to carry an older store over to steps. STATE's 0.1 W field stays for old clients: `docs/protocol.md` (1.6).
+- No row of its own: `PMR171_VU_W` (503), the power in watts on 2 m (low byte) and 70 cm (high byte), in 0.1 W, 0 where none is set. The Power in watts row and the power keys set it while the radio is on those bands, and HF keeps its own figure (vu-watts).
 
 ## Key panel rows removed (dead-keys, 10 Dec 2026)
 Rows in the key panels (`firmware/uikeys/uikeys.c`) that had nothing behind them; brief `docs/briefs/dead-keys.md`.
