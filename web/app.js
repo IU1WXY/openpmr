@@ -49,6 +49,7 @@
     const row = +ui.mode.value, p = S.pick(row);
     session.request(p.type, p.fields, [O.T.SETTING]).then(f => {
       rowSaid(f);
+      if (session && session.has2(O.Cap2.HAND)) return;   // app-hand: the radio puts the mode on the user's pick or the band's own side
       const side = S.sideFor(row, sideKept);   // USB the first time, the user's own pick after that
       if (side && state && S.SIDE_OF_STATE[state.mode] !== side) setState({ mode: S.sideMode(state.mode, side) });
     }).catch(e => { say('Mode: ' + (e.message || e)); showMode(); });
@@ -57,7 +58,7 @@
     const m = +ui.sideband.value;
     sideKept = S.keep(sideKept, +ui.mode.value, S.SIDE_OF_STATE[m]);
     try { localStorage.setItem(SIDE_KEY, JSON.stringify(sideKept)); } catch (e) { /* storage off: kept for this visit */ }
-    setState({ mode: m });
+    setState({ mode: m, by: O.By.KEY });
   };
   // ctl-rx: Volume, RF gain and Squelch (the Receive view): the radio's own values, set on change, its answer shown
   const rxEl = {};
@@ -410,6 +411,7 @@
   function setState(fields) {
     powerNo = {};
     if (!control()) return;
+    if (fields.by && wanted && wanted.by === O.By.KEY && wanted.rx_hz !== undefined) fields = Object.assign({}, fields, { by: O.By.KEY });   // app-hand: a dial step on a typed frequency not sent yet
     wanted = Object.assign(wanted || {}, fields);
     if (busy) return;
     busy = true;
@@ -431,7 +433,7 @@
     const step = +ui.step.value, base = wanted && wanted.rx_hz !== undefined ? wanted.rx_hz : state.rx_hz;
     const hz = Math.round(base / step) * step + dir * step;
     ui.freq.value = fmtHz(hz);
-    setState({ rx_hz: hz });
+    setState({ rx_hz: hz, by: O.By.DIAL });
   }
   function parseFreq(text) {
     const n = parseFloat(text.replace(/[^\d.]/g, (c, i, all) => (c === '.' && all.indexOf('.') === i ? '.' : '')));
@@ -439,7 +441,7 @@
     return Math.round(n < 1000 ? n * 1e6 : n < 1e6 ? n * 1e3 : n);
   }
   ui.freq.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { const hz = parseFreq(ui.freq.value); if (hz) setState({ rx_hz: hz }); else say('Type a frequency in MHz (7.074) or kHz (7074).'); ui.freq.blur(); }
+    if (e.key === 'Enter') { const hz = parseFreq(ui.freq.value); if (hz) setState({ rx_hz: hz, by: O.By.KEY }); else say('Type a frequency in MHz (7.074) or kHz (7074).'); ui.freq.blur(); }
     if (e.key === 'Escape') { ui.freq.blur(); }
     e.stopPropagation();
   });
@@ -525,7 +527,7 @@
   window.pmrRig = { session: () => session, control: () => !!control(), sayPower,
     ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; },
     stop: () => { const sent = !!session && session.pttStop(); releasePtt(); return sent; } };   // a program's own unkey: the radio is told even when no key-up is held here
-  window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
+  window.pmrTune = { may: () => !!control(), set: f => setState(Object.assign({ by: O.By.KEY }, f)), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
   ui.up.onclick = () => tune(1);
   ui.down.onclick = () => tune(-1);
 
@@ -625,7 +627,7 @@
     if (!spectrum || !control()) return;
     const box = e.currentTarget.getBoundingClientRect(), x = (e.clientX - box.left) / box.width;
     const step = Math.min(+ui.step.value, 1000);
-    setState({ rx_hz: Math.round((spectrum.centre_hz + (x - 0.5) * spectrum.span_hz) / step) * step });
+    setState({ rx_hz: Math.round((spectrum.centre_hz + (x - 0.5) * spectrum.span_hz) / step) * step, by: O.By.DIAL });
   }
   ui.spectrum.addEventListener('click', tuneTo);
   ui.waterfall.addEventListener('click', tuneTo);
@@ -762,7 +764,7 @@
     }
     if (!control() && k.toLowerCase() !== 'c') return;
     switch (k.toLowerCase()) {
-      case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length }); break;
+      case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length, by: O.By.KEY }); break;
       case 'f': { const l = FILTERS[state.mode] || []; if (l.length) setState({ filter_hz: l[(l.indexOf(state.filter_hz) + 1) % l.length] }); break; }
       case 'g': e.preventDefault(); if (!(window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.typeIfShown())) ui.freq.focus(); break;
       case 'c': if (session && session.access === O.Access.LISTEN) session.askControl(); break;
