@@ -93,6 +93,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 - **The radio's own digital sends** (FT8, JS8, WSPR, SSTV, Olivia, Hell) are known as such before the key-up's checks, not after them: in sideband on 2 m and 70 cm they are refused with 80 before PA9 moves, and their own pre-checks (`Pmr171TxCarrier_OwnNo`) say so before a send starts. The walk asks for them as the radio does, by `Pmr171Ft8_OwnKeyUp`, so it sees when the flag is set. From 1.8 to 54 MHz the same walk finds each key-up in USB and LSB answered alike with and without a send, and the pre-check always silent.
 - **The 1750 Hz burst** starts nothing where the BK4819 makes the FM (6 m in narrow FM, 70 cm at bit 1), and says "No tone burst here in narrow FM". It was silent there before, with nothing shown.
 - **A bit lifts "values not known" on its own band alone** (`txsw_missing`).
+- **The second review's mends (28 Dec):** 24 of 24 broken copies caught, each mend undone alone. Two pre-checks have no test of their own, read only: WSPR's and A-CALL's for Hell. Their key-ups are refused by the same walked check.
 - **Not checked:** our stray signals at 449.990 by the BK4819's own FM: no row and no list asks for them, and the review of 28 Dec wants them before bit 1.
 
 ## 7. The bench image after its next merge of master
