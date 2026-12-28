@@ -37,6 +37,7 @@ CHAN_MODE_MAX = 10          # the eight modes, then 8 wide FM, 9 DMR, 10 packet
 CHAN_NAME_MAX = 32
 CHAN_RANGES = 4
 CHAN_POWERS = 8
+CHAN_STEP_MAX, WATTS_MAX_DW = 30, 200             # a channel's top step; the most watts, in 0.1 W
 CAP_CHANNELS = 1 << 9
 CAP_FT8 = 1 << 13
 CAP_PACKET = 1 << 15                              # PACKET (0x98): AX.25 frames heard
@@ -65,9 +66,22 @@ CAP_SSTV = 1 << 26                                # SSTV_ROW, SSTV_SEND, SSTV_PU
 CAP_CRYPT = 1 << 19                               # KEY_LIST, KEY_SET, KEY_CLEAR, CRYPT_STATE
 CAP_HOP = 1 << 20                                 # HOP_STATE, TIME_SET
 CAP_TUNER = 1 << 23                               # TUNER_STATE
+CAP_VFO = 1 << 21                                 # VFO_CTL (ctl-vfo)
 CAP_NOISE = 1 << 24                               # NOISE_STATE
+CAP_SCAN = 1 << 22                                # SCAN_CTL, SCAN_STATE (ctl-scan)
 CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
+CAP_CHS2 = 1 << 30                                # the store is CHS2 (store-v3-2)
+CAP_UPD11 = 1 << 31                               # the writer and FLASH_READ take sectors 1-11 (layout-11-2)
 CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF (1.5)
+CAP2_TUNE = 1 << 3                                # TUNER_CTL (ctl-tune)
+CAP2_DIAG = 1 << 0                                # HELLO_ACK's second word: DIAG_GET, DIAG, RESTART
+STATE_ABOUT = 0x40                                # STATE flags: the watts on the TX frequency are a guess, not measured there
+CAP2_WSPR = 1 << 6                                # WSPR_CTL, WSPR_STATE: the radio's WSPR beacons
+WSPR_TEXT_MAX = 64
+CAP2_WATTS = 1 << 5                               # STATE_SET takes watts, STATE tells them, a channel has WATTS
+CAP2_STORE = 1 << 4                               # the new store is in sectors 12-13, open or not, or can't be told
+DIAG_START, DIAG_KEYUP, DIAG_STORE, DIAG_SECTOR = 0, 1, 2, 3   # DIAG_GET's sections
+RESTART_SAVE, RESTART_UNSAVED, RESTART_NOT_SAVED = 0, 1, 2     # RESTART's how; 2 only from the radio: no restart
 KEY_SLOTS, KEY_NET_MAX, KEY_ALL, KEY_MASTER = 4, 12, 255, 32
 HOP_CH_MAX, HOP_RATE_MAX, HOP_TIME_MAX, CRYPT_RX_MAX = 1000, 50, 4, 6
 HOP_RATES = (1, 2, 4, 5, 8, 10, 20, 25, 40, 50)   # hops a second: the divisors of 1000 up to HOP_RATE_MAX
@@ -108,6 +122,7 @@ DCS = tuple(int(c, 8) for c in (
 TAGS = {0x01: ("rx_hz", "I"), 0x02: ("tx_hz", "I"), 0x03: ("mode", "B"), 0x04: ("rx_tone", "H"),
         0x05: ("tx_tone", "H"), 0x06: ("rx_dcs", "H"), 0x07: ("tx_dcs", "H"), 0x08: ("name", "s"),
         0x09: ("power", "B"), 0x0A: ("step_hz", "I"), 0x0B: ("offset_hz", "i"), 0x0C: ("flags", "B"),
+        0x0D: ("power_step", "B"), 0x0E: ("watts_dw", "H"),   # one is what the channel is set by (docs/protocol.md)
         0x10: ("dmr_own", "I"), 0x11: ("dmr_call", "I"), 0x12: ("dmr_type", "B"), 0x13: ("dmr_cc", "B"),
         0x14: ("dmr_slot", "B"), 0x7F: ("raw", "b")}
 TAG_OF = {name: t for t, (name, _) in TAGS.items()}
@@ -130,6 +145,7 @@ class T(enum.IntEnum):
     SUBSCRIBED = 0x25
     PTT = 0x30
     PTT_STATE = 0x31
+    TX_STATE = 0x34      # power-limit: our TX state while keyed, at 5 Hz on the METERS stream
     SPECTRUM = 0x40
     TEXT = 0x50
     TEXT_SEND = 0x51
@@ -181,8 +197,14 @@ class T(enum.IntEnum):
     CRYPT_STATE = 0xA5
     TIME_SET = 0xA6
     TUNER_MEM = 0xA7
+    VFO_CTL = 0xA3                               # ctl-vfo
     TUNER_STATE = 0xA8
     NOISE_STATE = 0xA9
+    TUNER_CTL = 0xD7                             # ctl-tune
+    SCAN_CTL = 0xD8                              # ctl-scan
+    SCAN_STATE = 0xD9                            # ctl-scan
+    WSPR_CTL = 0xDA                              # wspr-send-3
+    WSPR_STATE = 0xDB
     SAT_LIST = 0xAA
     SAT_SET = 0xAB
     SAT_CLEAR = 0xAC
@@ -203,6 +225,9 @@ class T(enum.IntEnum):
     FLASH_READ = 0xBD
     FLASH_DATA = 0xBE
     UPDATE_GET = 0xBF
+    DIAG_GET = 0xD0
+    DIAG = 0xD1
+    RESTART = 0xD2
 
 
 class Err(enum.IntEnum):
@@ -216,6 +241,7 @@ class Err(enum.IntEnum):
     WRONG_SIDE = 8
     TX_REFUSED = 9
     RX_ONLY = 14
+    LINK_REFUSED = 15
 
 
 class Link(enum.IntEnum):
@@ -257,6 +283,8 @@ _LAYOUT = {
     T.SUBSCRIBED: ("BBH", ("stream", "rate", "points"), None),
     T.PTT: ("B", ("on",), None),
     T.PTT_STATE: ("BBB", ("on", "reason", "txcheck"), None),
+    T.TX_STATE: ("BBHHHHHHhHIBB", ("band", "pins", "dac1", "dac2", "factor_x1000", "fwd_dw", "rev_dw", "swr_x100",
+                                   "pa_temp_x10", "supply_mv", "tx_hz", "mode", "watt_limit"), None),   # 24 bytes; pa_temp_x10 -32768: no reading
     T.SPECTRUM: ("HIIhBH", ("frame", "centre_hz", "span_hz", "floor_dbm_x10", "step_x10", "_n"),
                  ("points", "n16", SRC_POINTS, False)),
     T.TEXT: ("BB", ("source", "flags"), ("text", "rest", None, True)),
@@ -299,8 +327,14 @@ _LAYOUT = {
     T.HOP_STATE: ("BBHBBQI", ("on", "rate", "n", "time", "synced", "slot", "refused"), None),
     T.CRYPT_STATE: ("BBHBHBII", ("on", "slot", "id", "last", "last_id", "last_own", "bad_tags", "replays"), None),
     T.TIME_SET: ("QH", ("utc_ms", "rtt_ms"), None),
+    T.TUNER_CTL: ("B", ("action",), None),   # ctl-tune: 0 stop, 1 start
     T.TUNER_STATE: ("BBHHB", ("state", "band", "swr_x100", "readings", "end"), None),
     T.NOISE_STATE: ("BBIHH", ("flags", "nr_type", "nb_pulses", "notch_hz", "notch_bw_hz"), None),
+    T.SCAN_CTL: ("BBB", ("action", "kind", "dir"), None),   # 0 stop, 1 start, 2 skip; 0 as the keys, 1 band, 2 channels; 0 up, 1 down
+    T.SCAN_STATE: ("BBBBHI", ("state", "kind", "stop", "flags", "mem", "hz"), None),
+    T.WSPR_CTL: ("BBBHH", ("action", "every", "hours", "dw", "tone"), None),   # 0 stop, 1 start, 2 one beacon
+    T.WSPR_STATE: ("BBBBBHHHHHHHHI", ("run", "flags", "every", "hours", "stop", "dw", "gives_dw", "last_dw", "last_swr", "tone",
+                                      "air_hz", "sent", "next_s", "end_s"), ("text", "rest", WSPR_TEXT_MAX, True)),
     T.WEFAX_STATE: ("BHHhH", ("state", "lpm", "ioc", "offset_dhz", "lines"), None),
     T.SAT_CLEAR: ("B", ("slot",), None),
     T.TUNER_MEM_CLEAR: ("B", ("slot",), None),
@@ -310,6 +344,7 @@ _LAYOUT = {
     T.SSTV_ROW: ("BBHH", ("pic", "mode", "row", "x0"), ("pixels", "rest", None, False)),
     T.SSTV_PUT: ("BBHH", ("pic", "mode", "row", "x0"), ("pixels", "rest", None, False)),
     T.SSTV_SEND: ("BB", ("action", "mode"), None),
+    T.VFO_CTL: ("Bh", ("action", "value"), None),   # ctl-vfo
     T.SSTV_TX: ("BBHHH", ("state", "mode", "want", "row", "late"), None),
     T.FT8_TX: ("BBBBHH", ("run", "step", "stop", "parity", "hz", "wd_s"), ("text", "rest", FT8_TEXT_MAX, True)),
 }
@@ -322,8 +357,8 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
                  T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.SSTV_PUT,
-                 T.KEY_SET, T.KEY_CLEAR, T.TIME_SET,
-                 T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ}   # and PTT on; PACKET from a client sends it
+                 T.KEY_SET, T.KEY_CLEAR, T.TIME_SET, T.VFO_CTL,
+                 T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ, T.RESTART}   # and PTT on; PACKET from a client sends it
 
 
 DECODE_KINDS = {1: (0, 1, 2), 2: (0, 3), 3: (4,)}   # NavTex text, start, end; DSC text, call; Hell columns
@@ -360,16 +395,54 @@ def _decode_check(decoder: int, kind: int, raw: bytes) -> None:
         raise OprotoError(Err.BAD_LENGTH, f"DECODE Hell columns: {n} bytes")
 
 
+def _diag_decode(mtype: "T", p: bytes) -> dict:
+    """DIAG_GET, DIAG and RESTART, with the radio's length and value checks (as firmware/oproto)."""
+    ok = {T.DIAG_GET: len(p) == 2, T.RESTART: len(p) == 1}.get(mtype, len(p) > 2)
+    if mtype == T.DIAG and ok:
+        ok = len(p) == 34 if p[0] == DIAG_SECTOR else len(p) % 4 == 2 and len(p) <= 1022
+    if not ok:
+        raise OprotoError(Err.BAD_LENGTH, f"{mtype.name}: {len(p)} bytes")
+    if mtype == T.RESTART:
+        if p[0] > RESTART_NOT_SAVED:
+            raise OprotoError(Err.BAD_VALUE, f"RESTART: {p[0]}")
+        return {"how": p[0]}
+    if p[0] > DIAG_SECTOR or p[1] > (15 if p[0] == DIAG_SECTOR else 0):
+        raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: section {p[0]}, {p[1]}")
+    out = {"section": p[0], "arg": p[1]}
+    return out if mtype == T.DIAG_GET else dict(out, data=p[2:])
+
+
+def _diag_encode(mtype: "T", f: dict) -> bytes:
+    p = bytes((f["how"],)) if mtype == T.RESTART else bytes((f["section"], f.get("arg", 0))) + bytes(f.get("data", b""))
+    _diag_decode(mtype, p)
+    return p
+
+
 def encode_payload(mtype: int, fields: dict) -> bytes:
-    offs = ("rit_hz", "xit_hz")
-    if mtype == T.STATE and ("power_step" in fields or any(k in fields for k in offs)):   # 1.6: a radio in steps adds u8 power step
-        rest = {k: v for k, v in fields.items() if k != "power_step" and k not in offs}
+    if mtype in (T.DIAG_GET, T.DIAG, T.RESTART):
+        return _diag_encode(T(mtype), fields)
+    if mtype == T.HELLO_ACK and "release" in fields:   # 1.3: the release name; then the second capability word
+        rel = fields["release"].encode()
+        if len(rel) > NAME_MAX:
+            raise OprotoError(Err.BAD_VALUE, f"release: {len(rel)} bytes")
+        out = encode_payload(mtype, {k: v for k, v in fields.items() if k not in ("release", "caps2")})
+        return out + bytes((len(rel),)) + rel + (struct.pack("<I", fields["caps2"]) if fields.get("caps2") else b"")
+    offs, tops, dws = ("rit_hz", "xit_hz"), ("step_top", "step_fm_top"), ("drive_dw", "top_dw", "trip_dw", "tune_dw")
+    if mtype == T.STATE and any(k in fields for k in ("power_step", *offs, *tops, *dws)):   # 1.6: a radio in steps adds u8 power step
+        rest = {k: v for k, v in fields.items() if k not in ("power_step", *offs, *tops, *dws)}
         out = encode_payload(mtype, rest)
-        sent = any(fields.get(k, 0) for k in offs)   # vfo-keep: RIT and XIT in Hz, sent when either is not 0, as the radio
+        top = fields.get("step_top", 0)              # steps-30-fix: the step tops, after RIT and XIT
+        sent = top or any(fields.get(k, 0) for k in offs)   # vfo-keep: RIT and XIT in Hz, sent when either is not 0, as the radio
         if "power_step" in fields or sent:
             out += bytes((fields.get("power_step", 0),))
         if sent:
             out += struct.pack("<hh", fields.get("rit_hz", 0), fields.get("xit_hz", 0))
+        if top:
+            out += bytes((top, fields.get("step_fm_top", 0)))
+            for n in (4, 2):   # 0.1 W: what the power gives and the band's most; then, if known, the least for the SWR trip and an auto tune
+                if any(fields.get(k, 0) for k in dws[n - 2:]):
+                    out += struct.pack(f"<{n}H", *(fields.get(k, 0) for k in dws[:n]))
+                    break
         return out
     """The payload of one message from its fields (names as in docs/protocol.md)."""
     mtype = T(mtype)
@@ -422,11 +495,28 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
 
 
 def decode_payload(mtype: int, p: bytes) -> dict:
+    if mtype in (T.DIAG_GET, T.DIAG, T.RESTART):
+        return _diag_decode(T(mtype), bytes(p))
+    if mtype == T.HELLO_ACK and len(p) > 11:   # 1.3: the release name; then the second capability word; the rest ignored
+        end = 12 + p[11]
+        if p[11] > NAME_MAX or end > len(p):
+            raise OprotoError(Err.BAD_VALUE if p[11] > NAME_MAX else Err.BAD_LENGTH, f"release: {p[11]}")
+        out = decode_payload(mtype, p[:11])
+        out["release"] = bytes(p[12:end]).decode("utf-8", "replace")
+        if len(p) >= end + 4:
+            out["caps2"] = struct.unpack_from("<I", p, end)[0]
+        return out
     if mtype == T.STATE and len(p) > 14:   # 1.6: then u8 power step; vfo-keep: then i16 RIT, i16 XIT (Hz); the rest ignored
         out = decode_payload(mtype, p[:14])
         out["power_step"] = p[14]
         if len(p) >= 19:
             out["rit_hz"], out["xit_hz"] = struct.unpack("<hh", p[15:19])
+        if len(p) >= 21:
+            out["step_top"], out["step_fm_top"] = p[19], p[20]
+        if len(p) >= 25:
+            out["drive_dw"], out["top_dw"] = struct.unpack("<HH", p[21:25])
+        if len(p) >= 29:
+            out["trip_dw"], out["tune_dw"] = struct.unpack("<HH", p[25:29])
         return out
     """The fields of one message; OprotoError with the radio's error code when it can't be read."""
     try:
@@ -515,15 +605,15 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.SUBSCRIBE and not Stream.STATE <= f["stream"] <= Stream.GPS)
            or (mtype == T.PTT and f["on"] > 1)
            or (mtype == T.FT8_SEND and (f["action"] > 3 or f["parity"] > 1))
-           or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 4)
+           or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 5)
            or (mtype == T.MEM_SET and f["mode"] > MODE_MAX)
            or (mtype == T.CHAN_READ and f["count"] == 0)
-           or (mtype == T.AUDIO and f["format"] != 1)
+           or (mtype == T.AUDIO and f["format"] not in (1, 2))
            or (mtype == T.MENU_READ and f["count"] == 0)
            or (mtype == T.MENU_ITEM and f["kind"] >= len(MENU_KINDS))
            or (mtype == T.SET_STEP and f["steps"] == 0)
            or (mtype == T.KEY and (f["action"] > KA_TURN or (f["action"] == KA_TURN and f["steps"] == 0)))
-           or (mtype == T.TEXT_STATE_GET and not 1 <= f["target"] <= 4)
+           or (mtype == T.TEXT_STATE_GET and not 1 <= f["target"] <= 5)
            or (mtype == T.FT8_CTL and f["mode"] > 2 and f["mode"] != FT8_OLIVIA)
            or (mtype == T.JS8_SEND and (f["action"] > 4 or (f["action"] == 4 and f["value"] > JS8_AUTO_MAX)))
            or (mtype == T.JS8_CTL and (f["mode"] > len(JS8_SUBS) or abs(f["offset_ms"]) > JS8_OFFSET_MAX))
@@ -535,6 +625,13 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.TUNER_STATE and (f["state"] > TUNER_STATE_MAX or f["end"] > TUNER_END_MAX
                                            or (f["band"] >= TUNER_BANDS and f["band"] != TUNER_BAND_NONE)))
            or (mtype == T.NOISE_STATE and (f["flags"] & ~NOISE_FLAGS or f["nr_type"] > NOISE_NR_MAX))
+           or (mtype == T.TUNER_CTL and f["action"] > 1)
+           or (mtype == T.SCAN_CTL and (f["action"] > 2 or f["kind"] > 2 or f["dir"] > 1))
+           or (mtype == T.WSPR_CTL and (f["action"] > 2 or (f["action"] == 1 and f["every"] not in (2, 3, 5, 10))
+                or (f["action"] and (f["hours"] not in (1, 2, 4, 8, 24) or f["dw"] not in (2, 5, 10, 20, 50)
+                                     or (f["tone"] and not 1410 <= f["tone"] <= 1590)))))
+           or (mtype == T.WSPR_STATE and f["run"] > 3)
+           or (mtype == T.SCAN_STATE and (f["state"] > 2 or f["kind"] > 1 or f["stop"] > 4 or f["flags"] & ~1))
            or (mtype == T.WEFAX_STATE and f["state"] > WEFAX_STATE_MAX)
            or (mtype == T.SAT_CLEAR and f["slot"] >= SAT_SLOTS and f["slot"] != SAT_ALL)
            or (mtype == T.TUNER_MEM_CLEAR and f["slot"] >= TUNER_MEM_SLOTS and f["slot"] != TUNER_MEM_ALL)
@@ -544,6 +641,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.SAT_STATE and (f["state"] > SAT_STATE_MAX or f["time_src"] > 2 or f["pos_src"] > 2
                                          or f["az_x10"] >= 3600 or abs(f["el_x10"]) > 900 or f["peak_el"] > 90))
            or (mtype == T.SSTV_SEND and (f["action"] > 1 or (f["action"] and f["mode"] >= SSTV_MODES)))
+           or (mtype == T.VFO_CTL and vfo_ctl_bad(f["action"], f["value"]))
            or (mtype == T.SSTV_TX and (f["state"] > SSTV_STATE_MAX or f["mode"] >= SSTV_MODES)))
     if bad:
         raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {f}")
@@ -623,6 +721,7 @@ def chan_parse(p: bytes, values: bool = True) -> dict:
         name = out.get("name", "")
         bad = (out.get("mode", 0) > CHAN_MODE_MAX or len(name) > CHAN_NAME_MAX
                or any(not 0x20 <= ord(c) <= 0x7E for c in name)
+               or out.get("power_step", 0) > CHAN_STEP_MAX or out.get("watts_dw", 0) > WATTS_MAX_DW
                or out.get("rx_dcs", 0) & 0x7E00 or out.get("tx_dcs", 0) & 0x7E00
                or out.get("flags", 0) & ~(CF_SKIP | CF_TX_OFF) or out.get("dmr_type", 0) > 2
                or out.get("dmr_cc", 0) > 15 or ("dmr_slot" in out and out["dmr_slot"] not in (1, 2)))
@@ -675,13 +774,24 @@ def frame(mtype: int, seq: int, payload: bytes = b"") -> bytes:
     return SYNC + body + struct.pack("<H", crc16_ccitt(body))
 
 
+# VFO_CTL's actions: A/B, VFO A, VFO B, A=B, split (0 off, 1 on), RIT and XIT (Hz, +-1200, nearest 20, 0 off)
+VFO_SWAP, VFO_A, VFO_B, VFO_COPY, VFO_SPLIT, VFO_RIT, VFO_XIT = range(7)
+VFO_OFFSET_MAX = 1200
+
+
+def vfo_ctl_bad(action: int, value: int) -> bool:
+    """VFO_CTL's value checks, as firmware/oproto's oproto_vfo_ctl_check."""
+    return (action > VFO_XIT or (action == VFO_SPLIT and value not in (0, 1))
+            or (action in (VFO_RIT, VFO_XIT) and abs(value) > VFO_OFFSET_MAX))
+
+
 def encode(mtype: int, seq: int, fields: dict | None = None) -> bytes:
     """One whole frame."""
     return frame(mtype, seq, encode_payload(mtype, fields or {}))
 
 
 def needs_control(mtype: int, fields: dict) -> bool:
-    if mtype in (T.SAT_CTL, T.SSTV_SEND):               # a stop needs no control
+    if mtype in (T.SAT_CTL, T.SSTV_SEND, T.SCAN_CTL, T.TUNER_CTL, T.WSPR_CTL):   # a stop needs no control
         return fields.get("action", 0) != 0
     return mtype in CONTROL_TYPES or (mtype == T.PTT and fields.get("on", 0) != 0)
 
@@ -1092,13 +1202,17 @@ _JS8_CODEC[T.WEFAX_LINE] = (_wefax_line_encode, _wefax_line_decode)
 # ---- the serial update (1.5, cap bit 28; docs/serial-update.md section 4) ----
 # Offsets count from 0x08020000 (sector 1). Each payload has an exact length: short or long is ERROR 2.
 UPD_BASE = 0x08020000
-UPD_END = 0x120000                               # 1,179,648 bytes: the end of sector 9
+UPD_END = 0x160000                               # 1,441,792 bytes: the end of sector 11 (layout-11)
 UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX = 32, 32, 992
 UPD_READ_MAX = PAYLOAD_MAX - 4
 UPD_BEGIN_LEN, UPD_STATE_LEN = 72, 46
+UPD_STOCK_END = 0x160000                         # 1,441,792 bytes: the end of sector 11, stock mode's ceiling
+UPD_FLAG_STOCK = 0x01                            # UPDATE_BEGIN's flags byte (sent only when set): the maker's firmware
+UPD_FLAG_ERASE = 0x02                            # only with it: OpenPMR's channels, settings and keys erased too
 UPD_STATES = ("idle", "confirm up", "refused", "erasing", "receiving", "checking", "vectors", "done", "failed", "waiting")
 UPD_REASONS = ("none", "transmitting", "a TX request waits", "battery under the warning level",
-               "battery under the floor", "model", "image checks", "flash error", "SHA-256")
+               "battery under the floor", "model", "image checks", "flash error", "SHA-256",
+               "settings not saved", "a stock file without the stock flag")
 UPD_ACKS = ("OK", "bad CRC", "not the next offset", "flash error")
 _UPD_TYPES = {T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ, T.FLASH_DATA,
               T.UPDATE_GET}
@@ -1120,15 +1234,20 @@ def _upd_decode(mtype: T, p: bytes) -> dict:
         if not ok:
             raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {what}")
 
-    def span(off: int, n: int) -> None:
-        value(off <= UPD_END and n <= UPD_END - off, f"{n} bytes at 0x{off:x} leave sectors 1-9")
+    def span(off: int, n: int, end: int = UPD_END) -> None:
+        value(off <= end and n <= end - off, f"{n} bytes at 0x{off:x} leave sectors 1-11")
 
     if mtype == T.UPDATE_BEGIN:
-        length(len(p) == UPD_BEGIN_LEN)
-        size, sha, model, variant, chunk, first = struct.unpack(_UPD_BEGIN, p)
-        value(1 <= size <= UPD_END, f"size {size}")
+        flags = p[UPD_BEGIN_LEN] if len(p) == UPD_BEGIN_LEN + 1 else 0
+        length(len(p) == UPD_BEGIN_LEN or (len(p) == UPD_BEGIN_LEN + 1 and flags != 0))   # no flag: 72 bytes
+        value(flags in (0, UPD_FLAG_STOCK, UPD_FLAG_STOCK | UPD_FLAG_ERASE), f"flags {flags}")
+        size, sha, model, variant, chunk, first = struct.unpack(_UPD_BEGIN, p[:UPD_BEGIN_LEN])
+        value(1 <= size <= (UPD_STOCK_END if flags else UPD_END), f"size {size}")
         value(_upd_chunk_ok(chunk), f"chunk {chunk}")
-        return {"size": size, "sha256": sha, "model": model, "variant": variant, "chunk": chunk, "first": first}
+        f = {"size": size, "sha256": sha, "model": model, "variant": variant, "chunk": chunk, "first": first}
+        if flags:
+            f["flags"] = flags
+        return f
     if mtype == T.UPDATE_STATE:
         length(len(p) == UPD_STATE_LEN)
         f = dict(zip(_UPD_STATE_NAMES, struct.unpack(_UPD_STATE, p)))
@@ -1138,7 +1257,7 @@ def _upd_decode(mtype: T, p: bytes) -> dict:
         length(len(p) >= 8 and _upd_chunk_ok(len(p) - 8))
         offset, crc = struct.unpack_from("<II", p)
         value(offset % UPD_ALIGN == 0, f"offset 0x{offset:x}")
-        span(offset, len(p) - 8)
+        span(offset, len(p) - 8, UPD_STOCK_END)
         return {"offset": offset, "crc": crc, "data": p[8:]}
     if mtype == T.UPDATE_ACK:
         length(len(p) == 5)
@@ -1174,6 +1293,8 @@ def _upd_encode(mtype: T, f: dict) -> bytes:
     if mtype == T.UPDATE_BEGIN:
         p = struct.pack(_UPD_BEGIN, f["size"], bytes(f["sha256"]), f.get("model", 0xFF), f.get("variant", 0xFF),
                         f["chunk"], bytes(f["first"]))
+        if f.get("flags"):
+            p += bytes([f["flags"]])                  # the flags byte only when a flag is set
     elif mtype == T.UPDATE_STATE:
         p = struct.pack(_UPD_STATE, *(bytes(f.get(n, bytes(32))) if n == "sha256" else f.get(n, 0) for n in _UPD_STATE_NAMES))
     elif mtype == T.UPDATE_CHUNK:

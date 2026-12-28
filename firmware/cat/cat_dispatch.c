@@ -88,13 +88,13 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
         cat_parser_init(&c->parser[i]);
 }
 
-int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path)
+int cat_mode_applies(uint8_t cat_mode, int fm_path)
 {
     if (cat_mode == CAT_M_USB || cat_mode == CAT_M_LSB || cat_mode == CAT_M_AM)
         return 1;
     if (cat_mode == CAT_M_NFM)
         return fm_path != 0;
-    return enabled != 0;
+    return 1;   /* mode-hidden-cat: CW and DIGI, hidden from the Mode key or not */
 }
 
 int cat_rsel_from_cat(uint8_t m, struct cat_rsel *s)
@@ -137,9 +137,9 @@ uint8_t cat_rsel_to_link(const struct cat_rsel *s)
     return s->mode < CAT_RM_COUNT ? m[s->mode] : 1;
 }
 
-int cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int enabled, int fm_path)
+int cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int fm_path)
 {
-    if (!cat_mode_applies(cat_rsel_to_cat(want), enabled, fm_path))
+    if (!cat_mode_applies(cat_rsel_to_cat(want), fm_path))
         return 0;
     if (want->mode == now->mode && want->cw_lsb == now->cw_lsb && want->digi_lsb == now->digi_lsb)
         return 0;
@@ -187,6 +187,64 @@ static uint8_t remap(const cat_frame_t *fr)
     }
 }
 
+/* bt-cat-ask: by handler, as remap returns it (0 key, 1 unkey, 7 is 0x08's keyer speed) */
+#define K_SET(a)  [a] = CAT_K_SET
+#define K_READ(a) [a] = CAT_K_READ
+#define K_ECHO(a) [a] = CAT_K_ECHO
+#define K_GS(a)   [a] = CAT_K_GETSET
+static const uint8_t kinds[CAT_CMD_MAX + 1] = {
+    K_SET(0x00), [0x01] = CAT_K_UNKEY,
+    K_ECHO(0x02), K_ECHO(0x03), K_ECHO(0x04), K_ECHO(0x05), K_ECHO(0x06), K_SET(0x07), K_SET(0x08),
+    K_SET(CAT_SET_FREQ), K_SET(CAT_SET_MODE), K_READ(CAT_STATUS), K_SET(CAT_POWER),
+    K_SET(CAT_SPK_VOL), K_SET(CAT_HP_VOL), K_SET(CAT_MIC_GAIN), K_SET(CAT_COMPRESSION),
+    K_SET(CAT_BASS_EQ), K_SET(CAT_TREBLE_EQ), K_SET(CAT_RF_GAIN), K_SET(CAT_IF_GAIN),
+    K_SET(CAT_SQUELCH), K_SET(CAT_AGC), K_SET(CAT_PREAMP), K_SET(CAT_FILTER),
+    K_SET(CAT_NR), K_SET(CAT_NB), K_SET(CAT_VFO_AB), K_SET(CAT_SPLIT), K_SET(CAT_BAND),
+    K_SET(CAT_NR_THRESH), K_SET(CAT_NB_THRESH), K_SET(CAT_PEAK_THRESH), [CAT_ATU] = CAT_K_TUNE,
+    K_SET(CAT_SPAN), K_SET(CAT_REF_LEVEL), K_SET(CAT_SPEC_RATE), K_SET(CAT_SPEC_MODE), K_SET(CAT_CTCSS),
+    K_READ(CAT_DEVICE_TYPE), K_SET(CAT_POWER_LEVEL), K_SET(CAT_RIT), K_SET(CAT_XIT), K_ECHO(CAT_PRE),
+    K_SET(CAT_HPOWER), K_READ(CAT_METER), K_READ(CAT_PARAM_SYNC),
+    K_SET(CAT_KEY_MODE), K_SET(CAT_SIDETONE_GAIN), K_SET(CAT_SIDETONE_HZ), K_SET(CAT_LTIME), K_SET(CAT_CW_33),
+    K_SET(CAT_TRAINING), K_SET(CAT_CW_SPEED), K_SET(CAT_DECODE), K_SET(CAT_DECODE_THRESH),
+    K_ECHO(0x38), K_READ(CAT_SPECTRUM_REQ),
+    K_ECHO(0x3A), K_ECHO(0x3B), K_ECHO(0x3C), K_ECHO(0x3D), K_ECHO(0x3E), K_ECHO(0x3F),
+    K_SET(CAT_CHAN_WRITE), K_READ(CAT_CHAN_READ), K_SET(0x42), K_ECHO(0x43), K_READ(0x44),
+    K_ECHO(0x45), K_ECHO(0x46), K_ECHO(0x47), K_ECHO(0x48), K_SET(0x49),
+    K_ECHO(0x4A), K_ECHO(0x4B), K_ECHO(0x4C), K_ECHO(0x4D), K_ECHO(0x4E), K_ECHO(0x4F),
+    K_ECHO(0x50), K_ECHO(0x51), K_SET(0x52), K_READ(CAT_MODEL_INFO), K_GS(CAT_REGION),
+    K_GS(0x55), K_GS(0x56), K_GS(0x57), K_GS(0x58), K_GS(0x59),
+    K_ECHO(0x5A), K_ECHO(0x5B), K_ECHO(0x5C), K_ECHO(0x5D), K_ECHO(0x5E), K_ECHO(0x5F),
+    K_GS(0x60), K_GS(0x61), K_GS(0x62), K_GS(0x63), K_GS(0x64),
+    K_ECHO(0x65), K_READ(CAT_MODEL_TICK), K_SET(CAT_SET_MODEL),
+};
+
+enum cat_kind cat_kind_of(uint8_t h)
+{
+    return h <= CAT_CMD_MAX ? (enum cat_kind)kinds[h] : CAT_K_ECHO;   /* past the table: the echo, 0xF0 our identity */
+}
+
+/* bt-cat-ask: 1: this frame came from Bluetooth, would change something, and the owner hasn't allowed the
+ * connection: it does nothing and gets no reply, as a refused 0x40 (cat-trace). Asking is bt_allowed's. */
+static int held(const struct cat_ctx *c, uint8_t h, const cat_frame_t *fr)
+{
+    const struct cat_radio_ops *o = c->ops;
+    if (c->active != CAT_IF_BT && c->active != CAT_IF_BLE)
+        return 0;
+    switch (cat_kind_of(h)) {
+    case CAT_K_READ: case CAT_K_ECHO: case CAT_K_UNKEY:
+        return 0;
+    case CAT_K_GETSET:
+        if (!fr->data_len || !fr->data[0]) return 0;
+        break;
+    case CAT_K_TUNE:
+        if (o->tune_busy && o->tune_busy()) return 0;
+        break;
+    default:
+        break;
+    }
+    return !(o->bt_allowed && o->bt_allowed());
+}
+
 /* one parsed command --------------------------------------------------------- */
 static void handle(struct cat_ctx *c, const cat_frame_t *fr)
 {
@@ -211,6 +269,8 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         echo(c, fr);
         return;
     }
+    if (held(c, h, fr))
+        return;
 
     switch (h) {
 
@@ -250,6 +310,8 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         if (dl >= 1 && d[0] == 0 && o->power_off) o->power_off();  /* power */
         return;
     case CAT_VFO_AB:                           /* 0x1B: 0 A / 1 B / 2 A=B;  */
+        if (dl >= 1 && !in_tx(c) && o->vfo_ab_busy && o->vfo_ab_busy(d[0]))
+            return;                            /* recall-keyed-17: refused, no reply, as a refused 0x40 */
         echo(c, fr);                           /* cat-fill-2: the echo first */
         if (dl >= 1 && d[0] == 2 && o->vfo_copy && !in_tx(c))   /* stock 0x08057ff0 */
             o->vfo_copy();
@@ -290,7 +352,9 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_ATU:            if (dl) level(c, h, clampi(d[0], 0, 2));   break;
     case CAT_SPAN:           if (dl) level(c, h, clampi(d[0], 0, 5));   break;
     case CAT_REF_LEVEL:      if (dl) level(c, h, clampi(d[0], 1, 20));  break;
-    case CAT_SPEC_RATE:      if (dl) level(c, h, clampi(d[0], 1, 31));  break;   /* 31 off (cat-fill-2) */
+    case CAT_SPEC_RATE:      /* 31 off (cat-fill-2); any other d0 the stock's clamp to 1-30 (r6-speed) */
+        if (dl) level(c, h, d[0] == 31 ? 31 : clampi(d[0], 1, 30));
+        break;
     case CAT_POWER_LEVEL:    if (dl) level(c, h, clampi(d[0], 0, 100)); break;
     case CAT_RIT:            /* 0x29: d0 - 60, as 0x2A (bw-cat-trace)       */
         if (dl) level(c, h, clampi(d[0], 0, 120) - 60);
@@ -307,7 +371,7 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_CW_SPEED:  case CAT_DECODE:        case CAT_DECODE_THRESH:
         if (dl) level(c, h, d[0]);
         break;
-    case CAT_CTCSS:          /* 0x26: tx idx, rx idx, leading tone          */
+    case CAT_CTCSS:          /* 0x26: tx idx, rx idx, tone burst            */
         if (dl >= 3) level(c, h, (d[0] & 0xFF) | (d[1] << 8) | (d[2] << 16));
         break;
 
@@ -385,16 +449,18 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         break;
 
     /* 0x55-0x59, 0x60-0x64 (0x08058970, 0x08058a36): d0 0 gets, else sets d1
-     * (0x60, 0x61: d1 - 100); reply (d0 != 0), the value (0x60, 0x61: + 100) */
+     * (0x60-0x62: d1 - 100); reply (d0 != 0), then on a get the value (0x60-0x62:
+     * + 100), on a set the byte sent, not the clamped value (as the stock) */
     case 0x55: case 0x56: case 0x57: case 0x58: case 0x59:
     case 0x60: case 0x61: case 0x62: case 0x63: case 0x64: {
         const int id = cat_cal_id(h);
         if (id < 0 || !dl || !o->cal_get) return;
         const int32_t off = cat_cal_offset(h);
-        if (d[0] && dl >= 2 && o->cal_set)
+        const bool set = d[0] && dl >= 2 && o->cal_set;
+        if (set)
             o->cal_set((uint8_t)id, (int32_t)d[1] - off);
         uint8_t r[2] = { (uint8_t)(d[0] != 0),
-                         (uint8_t)clampi(o->cal_get((uint8_t)id) + off, 0, 255) };
+                         set ? d[1] : (uint8_t)clampi(o->cal_get((uint8_t)id) + off, 0, 255) };
         reply(c, h, r, 2);
         return;
     }
@@ -541,7 +607,7 @@ int cat_cal_id(uint8_t cmd)
 
 int32_t cat_cal_offset(uint8_t cmd)
 {
-    return (cmd == 0x60 || cmd == 0x61) ? 100 : 0;
+    return (cmd >= 0x60 && cmd <= 0x62) ? 100 : 0;
 }
 
 void cat_rx(struct cat_ctx *c, enum cat_iface iface,
@@ -551,9 +617,17 @@ void cat_rx(struct cat_ctx *c, enum cat_iface iface,
         return;
     c->active = iface;
     cat_frame_t fr;
-    for (size_t i = 0; i < n; i++)
-        if (cat_parser_feed(&c->parser[iface], bytes[i], &fr))
+    const bool timed = c->ops->now_ms != NULL;
+    const uint32_t now = timed ? c->ops->now_ms() : 0;
+    cat_parser_t *p = &c->parser[iface];
+    for (size_t i = 0; i < n; i++) {
+        bool got = timed ? cat_parser_feed_at(p, bytes[i], now, &fr)
+                         : cat_parser_feed(p, bytes[i], &fr);
+        while (got) {                          /* every frame the byte completed */
             handle(c, &fr);
+            got = cat_parser_next(p, &fr);
+        }
+    }
 }
 
 void cat_push_status(struct cat_ctx *c)
@@ -564,22 +638,45 @@ void cat_push_status(struct cat_ctx *c)
         reply(c, CAT_STATUS, p, n);
 }
 
-uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
+uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[3])
 {
     switch (cmd) {
     case CAT_COMPRESSION: out[0] = (struct cat_ctl_set){ CAT_CTL_COMP, v - 1 };          return 1;
     case CAT_FILTER:      out[0] = (struct cat_ctl_set){ CAT_CTL_FILTER, v };            return 1;
     case CAT_NR:          out[0] = (struct cat_ctl_set){ CAT_CTL_NR, v != 0 };           return 1;
     case CAT_NB:          out[0] = (struct cat_ctl_set){ CAT_CTL_NB, v != 0 };           return 1;
-    case CAT_SPEC_RATE:   out[0] = (struct cat_ctl_set){ CAT_CTL_SPEC_SPEED, 31 - v };   return 1;
+    case CAT_SPEC_RATE:   out[0] = (struct cat_ctl_set){ CAT_CTL_SPEC_SPEED, cat_spec_speed(v) }; return 1;
     case CAT_XIT:         out[0] = (struct cat_ctl_set){ CAT_CTL_XIT, v };               return 1;
     case CAT_ATU:         out[0] = (struct cat_ctl_set){ CAT_CTL_TUNE, v >= 2 };         return 1;
     case CAT_CTCSS:
         out[0] = (struct cat_ctl_set){ CAT_CTL_TONE_TX, v & 0xFF };
         out[1] = (struct cat_ctl_set){ CAT_CTL_TONE_RX, (v >> 8) & 0xFF };
-        return 2;
+        out[2] = (struct cat_ctl_set){ CAT_CTL_TONE_BURST, (v >> 16) & 0xFF };
+        return 3;
     default: return 0;
     }
+}
+
+int32_t cat_spec_speed(int32_t d)
+{
+    if (d == 31)
+        return 0;                                /* ours: off */
+    return 31 - (d < 1 ? 1 : d > 30 ? 30 : d);   /* the stock's 0x0805829c: 31 - clamp(d0, 1, 30) */
+}
+
+uint8_t cat_p_spec_speed(uint8_t speed)
+{
+    return speed <= 30 ? (uint8_t)(31 - speed) : 0;   /* the stock: 31 - stored; off (0) reads 31 */
+}
+
+uint8_t cat_ref_level(int32_t d)
+{
+    return (uint8_t)(d < 1 ? 1 : d > 20 ? 20 : d);
+}
+
+uint8_t cat_p_ref(uint8_t level)
+{
+    return level;   /* the stock stores 21 - d0 (0x08058266) and reports 21 - stored: d0 */
 }
 
 void cat_clock_clamp(const uint8_t d[6], uint8_t t[6])

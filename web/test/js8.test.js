@@ -75,6 +75,9 @@ test('JS8 against the demo radio: tables listen-only, the submode, frames and me
   assert.deepEqual(lists.map(l => l.slot), [0, 1]);
   assert.ok(lists.every(l => l.sub === 2 && l.lines.length && l.lines.every(x => x.text.length <= O.JS8_FRAME_MAX)));
   assert.ok(msgs.every(m => /^X\d(DEMO|TEST|FAKE)$/.test(m.from) && m.sub === 2));
+  for (let i = 0; i < 600; i++) { clock.t += 10; radio.tick(clock.t); }   // and a third: with it one of Slow's, heard beside it
+  await flush();
+  assert.deepEqual([lists.length, msgs.length, lists[3].sub, msgs[3].sub, lists[3].lines.length], [4, 4, 3, 3, 1]);
   tabs.length = 0; J.askTable(s, O.Js8Table.ACTIVITY); await flush();
   const t = new J.Tables(); tabs.forEach(x => t.add(x));
   assert.ok(t.rows(0).length >= 1 && t.rows(0).every(r => /^X\d/.test(r.call)));
@@ -88,9 +91,14 @@ test('JS8 sending: the TX line and the refusals made here', async () => {
   assert.equal(J.txLine({ run: 1, frame: 1, frames: 1, stop: 0, flags: J.JS8_TX_AUTO, hz: 1200, wd_s: 61, text: 'X1AB SNR -05' }),
     'Automatic reply. Waiting for its slot, frame 1 of 1 next at 1200 Hz. Watchdog: 1:01 left. On the air: X1AB SNR -05');
   assert.equal(J.txLine({ run: 0, frame: 2, frames: 3, stop: 2, flags: 0, hz: 1500, wd_s: 0, text: 'HI' }), 'Not sending. Last stop: TX refused. Last sent: HI');
+  assert.equal(J.txLine({ run: 0, frame: 2, frames: 3, stop: 10, flags: 0, hz: 1500, wd_s: 0, text: 'HI' }), 'Not sending. Last stop: a PTT stopped it. Last sent: HI');
   const s = { request: () => Promise.resolve('sent') };
   await assert.rejects(J.send(s, J.Js8Send.MSG, 1500, '  '), /No message/);
   await assert.rejects(J.send(s, J.Js8Send.MSG, 1500, 'A'.repeat(160)), /159 characters/);
+  await assert.rejects(J.send(s, J.Js8Send.MSG, 1500, '\u00C9'.repeat(80)), /accented letter counts as two/);
+  const sent = { request: (t, m) => Promise.resolve(m.text) };
+  assert.equal(await J.send(sent, J.Js8Send.MSG, 1500, '\u00E9'.repeat(79)), '\u00C9'.repeat(79));
+  assert.equal(await J.send(sent, J.Js8Send.MSG, 1500, 'ole\u0301'), 'OL\u00C9');   // a separate accent joined to its letter
   await assert.rejects(J.send(s, J.Js8Send.CQ, 100, ''), /200 to 2900/);
   await assert.rejects(J.send(s, J.Js8Send.AUTO, 1500, ''), /No JS8 send action/);
   assert.equal(await J.send(s, J.Js8Send.HB, 1500, 'ignored'), 'sent');

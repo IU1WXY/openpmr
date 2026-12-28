@@ -50,7 +50,9 @@
     }
     return s.request(T.FT8_SEND, { action, parity: parity ? 1 : 0, hz: Math.round(hz) || 0, text: action === O.Ft8Send.STOP ? '' : text }, [T.FT8_TX]);
   }
-  function stop(s, parity, hz) { return send(s, O.Ft8Send.STOP, parity || 0, hz || 0, ''); }
+  // Stop: sent at once, waits on nothing and needs no control; the state comes back as an 'ft8tx' event.
+  // The sequence number, or -1 when not connected.
+  function stop(s, parity, hz) { return s.send(T.FT8_SEND, { action: O.Ft8Send.STOP, parity: parity ? 1 : 0, hz: Math.round(hz) || 0, text: '' }); }
   // FT8_TX as one line: the run, the step, the watchdog and why the last one stopped
   function txLine(f) {
     const mmss = n => Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
@@ -118,7 +120,15 @@
   // FT8_STATE's mode by name: FT8_CTL's, JS8's submodes while JS8 runs, WSPR (7) and Olivia (8)
   const MODE_NAMES = ['off', 'FT8', 'FT4', 'JS8 Normal', 'JS8 Fast', 'JS8 Turbo', 'JS8 Slow', 'WSPR', 'Olivia or Contestia'];
   const modeName = m => MODE_NAMES[m] || 'mode ' + m;
-  const api = { MODE_NAMES, modeName, STATION_LABEL, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
+  // FT8 and FT4 dial frequencies (kHz) by band, the one list for the FT8 page's band menu and the spots page's tune-to-dial.
+  // Source: WSJT-X's default frequency list, models/FrequencyList.cpp at sourceforge.net/p/wsjt/wsjtx commit 2e3c37d7,
+  // entries common to all regions. 0: no entry. Left out: FT4 3568 (80 m, IARU region 3 only), FT8 50323 (a second 6 m
+  // entry), FT8 70154 (4 m, region 1 only): the page has no region setting to pick them by. 60 m's 5357 is not in WSJT-X's
+  // defaults and is not checked against anything: it is kept as the FT8 frequency in common use there.
+  const DIALS = [['160 m', 1840, 0], ['80 m', 3573, 3575], ['60 m', 5357, 0], ['40 m', 7074, 7047.5], ['30 m', 10136, 10140],
+    ['20 m', 14074, 14080], ['17 m', 18100, 18104], ['15 m', 21074, 21140], ['12 m', 24915, 24919], ['10 m', 28074, 28180],
+    ['6 m', 50313, 50318], ['2 m', 144174, 144170]];
+  const api = { MODE_NAMES, modeName, DIALS, STATION_LABEL, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
     HZ_MIN, HZ_MAX, checkCall, checkGrid, parseStation, setStation, send, stop, txLine, caller };
   root.OprotoFt8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

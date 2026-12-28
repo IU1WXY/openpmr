@@ -51,6 +51,7 @@
   }
 
   // ---- the DfuSe memory-layout string: "@Internal Flash  /0x08000000/16*128Kg" ----
+  const MAX_COUNT = 1024;   // sectors in one "count*size": the text comes from the device, so it is checked before a list is made from it
   function parseLayout(name) {
     const m = /^@([^/]*?)\s*\/(.*)$/.exec(String(name || '').trim());
     if (!m) throw new DfuError('not a DfuSe layout string: "' + name + '"');
@@ -64,6 +65,7 @@
       for (const seg of parts[i + 1].split(',')) {
         const s = /^\s*(\d+)\s*\*\s*(\d+)\s*([ BKM]?)([a-g])\s*$/i.exec(seg);
         if (!s) throw new DfuError('bad sector list in layout: "' + seg + '"');
+        if (+s[1] > MAX_COUNT) throw new DfuError('the layout lists ' + s[1].slice(0, 12) + ' sectors in a row, more than any flash this page knows');
         const size = +s[2] * ({ K: 1024, M: 1048576 }[s[3].toUpperCase()] || 1), type = s[4].toLowerCase().charCodeAt(0) - 96;
         for (let n = 0; n < +s[1]; n++, addr += size)
           sectors.push({ addr, size, read: !!(type & 1), erase: !!(type & 2), write: !!(type & 4) });
@@ -283,7 +285,7 @@
     // hooks.started runs before the first erase (the caller's "write started" mark), hooks.verified after the vector
     // table reads back the same (the mark cleared); a failure in started stops the job with nothing erased.
     async write(image, progress, hooks) {
-      const chk = checkImage(image);
+      const chk = checkImage(image, APP_END);             // the ROM updater path stays in 1-9
       this.phase = keepUnfinished(this.phase); this.verified = false;
       if (!chk.ok) throw new DfuError('The image is refused: ' + chk.errs.join('; ') + '.', this.phase);
       if (!this.backup || this.backup.length !== APP_END - APP_BASE) throw new DfuError('refused: no backup of sectors 1-9 taken on this connection', this.phase);

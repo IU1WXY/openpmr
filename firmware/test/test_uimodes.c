@@ -73,6 +73,67 @@ static void test_stats(void)
     CHECK(b[0] == 0, "none for other modes");
 }
 
+static void test_stage(void)
+{
+    for (unsigned sel = 0; sel < 10u; sel++)
+    {
+        unsigned seen = 0;
+        CHECK(um_stage_row(0, sel, 10) == sel, "the selected row first (%u)", sel);
+        for (unsigned k = 0; k < 10u; k++) seen |= 1u << um_stage_row(k, sel, 10);
+        CHECK(seen == 0x3FFu, "each row once (%u)", sel);
+    }
+    CHECK(um_stage_row(1, 3, 10) == 0 && um_stage_row(3, 3, 10) == 2 && um_stage_row(4, 3, 10) == 4, "the rest top down");
+    CHECK(um_stage_row(0, 12, 10) == 0 && um_stage_row(9, 12, 10) == 9, "a selection off the rows: top down");
+}
+
+/* the glue's own load of the FT8 screen's list, over a made-up decoder's */
+#include "fx.h"
+static struct { uint8_t sel, sort; unsigned lines; } s;
+static uint32_t ft_gen;
+static struct fx_decode heard[FX_MAX_DECODES];
+static int heard_n;
+static uint32_t heard_gen;
+static const struct fx_decode *Pmr171Ft8_Decodes(int *n, uint32_t *gen) { *n = heard_n; *gen = heard_gen; return heard; }
+#include FTLOAD
+static void hear(int8_t snr, const char *text)
+{
+    memset(&heard[heard_n], 0, sizeof heard[0]);
+    heard[heard_n].snr = snr;
+    snprintf(heard[heard_n++].text, FX_TEXT_LEN, "%s", text);
+    heard_gen++;
+}
+static const char *picked(void) { return s.sel < ft_n ? ft_l[ft_idx[s.sel]].text : "-"; }
+/* a slot's list is loaded twice: the picked row stays on its station whatever the late lines and the order */
+static void test_ft8_pick(void)
+{
+    static const char *const T[] = { "CQ Q1ABC IO91", "Q4XYZ Q2DEF R-12", "CQ DX Q7JKL PM95", "Q8MNO Q1PQR RR73" };
+    static const int8_t S[] = { -8, -15, 3, -3 };
+    for (uint8_t sort = 0; sort < UM_SORTS; sort++)
+        for (uint8_t sel = 0; sel < 4; sel++) {
+            s.sort = sort; s.sel = 0; heard_n = 0;
+            for (int i = 0; i < 4; i++) hear(S[i], T[i]);
+            ft_load();
+            CHECK(ft_n == 4 && s.lines == 4, "loaded");
+            s.sel = sel;
+            char was[FX_TEXT_LEN];
+            snprintf(was, sizeof was, "%s", picked());
+            hear(20, "CQ Q9LATE JO22"); hear(-20, "Q5AAA Q6BBB 73"); hear(-4, "CQ Q6WEAK JO33");
+            ft_load();
+            CHECK(ft_n == 7 && !strcmp(picked(), was), "%s, row %u: '%s' is now '%s'", um_sort_name[sort], sel, was, picked());
+            const uint8_t row = s.sel;
+            heard_n = 0;                             /* the next list hasn't got it: the row stays, as before */
+            for (int i = 0; i < 6; i++) { char t[FX_TEXT_LEN]; snprintf(t, sizeof t, "Q%dNEW Q3XYZ RR73", i); hear((int8_t)-i, t); }
+            ft_load();
+            CHECK(s.sel == (row < 6 ? row : 5), "gone: row %u, was %u", s.sel, row);
+            heard_n = 2;
+            ft_load();
+            CHECK(s.sel <= 1, "a shorter list: its last row at most");
+            heard_n = 0;
+            ft_load();
+            CHECK(s.sel == 0 && s.lines == 0, "an empty one: the first");
+        }
+}
+
 static void test_ft8(void)
 {
     um_slot_t sl = um_ft8_slot(0, 15000);
@@ -118,6 +179,8 @@ static void test_keys(void)
 #endif
     o = um_press(&s, UK_MENU, 1, 0);
     CHECK(o.act == UM_A_PASS && o.covers && !o.tx && !s.msg, "hold MENU: the apps, over the screen");
+    o = um_press(&s, UK_BAND, 1, 0);
+    CHECK(o.act == UM_A_PASS && o.covers && !o.tx, "hold BAND: the channels list, over the screen");   /* fix-359-2 */
     o = um_press(&s, UK_TURN, 0, 1);
     CHECK(o.act == UM_A_PASS && !o.covers, "the knob tunes on the text screen");
     o = um_press(&s, UK_MODE, 0, 0);
@@ -399,11 +462,29 @@ static void test_dial(void)
         if (r->mode == UK_MD_WSPR) CHECK(uk_wspr_dial(r->dial) == r->dial, "row %u: WSPR as uk_wspr_dial", i);
     }
     for (unsigned b = 0; b < uk_band_count; b++)
-        if (uk_wspr_dial_hz[b]) CHECK(um_dial_start(UK_MD_WSPR, UM_RG_ITU2, uk_wspr_dial_hz[b], NULL).hz == uk_wspr_dial_hz[b], "WSPR band %u", b);
+        if (uk_wspr_dial_hz[b]) CHECK(um_dial_start(UK_MD_WSPR, uk_bands[b].lo == UK_4M_LO_HZ ? UM_RG_ITU1 : UM_RG_ITU2, uk_wspr_dial_hz[b], NULL).hz == uk_wspr_dial_hz[b], "WSPR band %u", b);
+}
+
+static void test_strip_fit(void)
+{
+    static const uint8_t drop[] = { 4, 3 };
+    const int w[] = { 42, 84, 17, 34, 34 };   /* FT8-U 14.074.000 RX even 15 s: 211 px */
+    uint32_t k;
+    CHECK(um_strip_fit(w, 5, drop, 2, 239, &k) == 7 && k == 0x1Fu, "all, 7 px apart");
+    CHECK(um_strip_fit(w, 5, drop, 2, 400, &k) == 7 && k == 0x1Fu, "never wider than 7");
+    CHECK(um_strip_fit(w, 5, drop, 2, 223, &k) == 3 && k == 0x1Fu, "all, 3 px apart");
+    CHECK(um_strip_fit(w, 5, drop, 2, 222, &k) == 7 && k == 0x0Fu, "one px less: the first of drop leaves, whole");
+    CHECK(um_strip_fit(w, 5, drop, 2, 185, &k) == 7 && k == 0x07u, "then the second");
+    CHECK(um_strip_fit(w, 5, drop, 2, 100, &k) == 3 && k == 0x07u, "nothing more may leave");
+    const int e[] = { 42, 0, 17 };
+    CHECK(um_strip_fit(e, 3, NULL, 0, 66, &k) == 7 && k == 0x05u, "an empty item takes no gap");
+    CHECK(um_strip_fit(w, 1, NULL, 0, 42, &k) == 7 && k == 1u, "one item");
+    CHECK(!strcmp(um_side(1), "-L") && !strcmp(um_side(0), "-U"), "the side's mark");
 }
 
 int main(void)
 {
+    test_strip_fit();
     test_exit();
     test_dial();
     test_dial_keep();
@@ -412,6 +493,8 @@ int main(void)
     test_text();
     test_stats();
     test_ft8();
+    test_ft8_pick();
+    test_stage();
     test_keys();
     test_wrap();
     printf("test_uimodes: %d checks, %d failed\n", checks, failed);

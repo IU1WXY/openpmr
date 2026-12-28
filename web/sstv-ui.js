@@ -1,7 +1,7 @@
 /* The SSTV panel: the picture building as SSTV_ROW comes (decoder 6 on the radio), finished pictures kept in the
  * browser (pmr171-sstv) with a PNG each; a picture from this phone or laptop, fitted to the mode with black bars,
  * sent as SSTV_PUT rows in step with SSTV_TX's want (sstv.js Sender). Arm needs control; the radio sends it only while
- * the operator holds TX in USB with the digital source. Stop is one click and needs no control. Without cap bit 26 the
+ * the operator holds TX in USB or LSB. Stop is one click and needs no control. Without cap bit 26 the
  * section says the radio doesn't do SSTV. Hooks into app.js's pmrViews beside js8-ui.js. */
 (function () {
   const O = window.Oproto, V = window.PmrSstv, T = O.T;
@@ -10,7 +10,7 @@
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const has = () => !!(session && session.connected && session.has(O.Cap.SSTV));
   const sayTx = t => { $('sstv-tx-state').textContent = t; };
-  const ERR = { [O.Err.TX_REFUSED]: 'The radio refused: SSTV needs decoder 6 (SSTV) on, USB with the digital source, TX allowed and Crypt off.',
+  const ERR = { [O.Err.TX_REFUSED]: 'The radio refused: SSTV needs decoder 6 (SSTV) on, USB or LSB, TX allowed and Crypt off. A radio on test.15 or before also needs "TX audio from" on USB audio.',
     [O.Err.RX_ONLY]: 'This radio\'s firmware is receive only: it doesn\'t send SSTV.', [O.Err.BUSY]: 'The radio is sending a picture now.' };
   const why = e => (e && ERR[e.code]) || (e && e.message) || String(e);
 
@@ -31,10 +31,12 @@
     if (!all.length) { const li = document.createElement('li'); li.textContent = 'None yet.'; ul.append(li); return; }
     for (const r of all.reverse()) {
       const li = document.createElement('li');
-      li.textContent = new Date(r.time).toLocaleString() + ', ' + r.name + ', ' + r.rowsIn + ' of ' + r.rows + ' rows ';
+      const c = document.createElement('canvas'), cap = document.createElement('span');   // the gallery: a picture each
+      paint(c, r); c.setAttribute('aria-label', r.name + ' picture');
+      cap.textContent = new Date(r.time).toLocaleString() + ', ' + r.name + ', ' + r.rowsIn + ' of ' + r.rows + ' rows ';
       const s = document.createElement('button'); s.textContent = 'PNG'; s.onclick = () => png(r, fname(r));
       const d = document.createElement('button'); d.textContent = 'Delete'; d.onclick = async () => { await store.remove(r.id); listSaved(); };
-      li.append(s, ' ', d); ul.append(li);
+      li.append(c, cap, s, ' ', d); ul.append(li);
     }
   }
   async function keep(p) { if (p && p.rowsIn() && store) { await store.add(p.record()); listSaved(); } }
@@ -57,8 +59,8 @@
   function onTx(s) {
     const st = V.TX_STATES[s.state] || 'unknown';
     sayTx('SSTV send ' + st + (s.state ? ': ' + V.MODES[s.mode].name + ', row ' + s.row + ', ' + s.late + ' late.' : '.')
-      + (s.state === 1 ? ' Key the radio (PTT) in USB with the digital source to start.' : '') + (s.state === 3 ? ' Unkey the radio.' : ''));
-    $('sstv-stop').classList.toggle('on', s.state === 1 || s.state === 2);
+      + (s.state === 1 ? ' Key the radio (PTT) in USB or LSB to start.' : '') + (s.state === 3 ? ' Unkey the radio.' : ''));
+    window.pmrTxStop.report('sstv', s.state === 1 || s.state === 2);
     if (!sender || !session) return;
     for (const m of sender.onTx(s)) session.send(T.SSTV_PUT, m);   // no answer: the next SSTV_TX's want says what came
   }
@@ -82,18 +84,21 @@
     $('sstv-none').hidden = on || !(session && session.connected);
     $('sstv-arm').disabled = !(on && control() && picked);
     $('sstv-mode').disabled = $('sstv-file').disabled = !on;
-    $('sstv-stop').disabled = !on;   // no control needed: a refusal never blocks a stop
   }
 
   $('sstv-mode').onchange = $('sstv-file').onchange = () => { fitPicked().catch(e => sayTx('That picture doesn\'t open: ' + why(e))); };
   $('sstv-arm').onclick = async () => {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
     if (!picked) return;
-    sender = new V.Sender(picked.mode, picked.rgba);
-    try { onTx(await session.request(T.SSTV_SEND, { action: 1, mode: picked.mode }, [T.SSTV_TX])); }
-    catch (e) { sender = null; sayTx(why(e)); }
+    const mine = sender = new V.Sender(picked.mode, picked.rgba);
+    const s = session, stops = s.stops;
+    try {
+      const f = await s.request(T.SSTV_SEND, { action: 1, mode: picked.mode }, [T.SSTV_TX]);
+      if (s.stops === stops) onTx(f);   // else a Stop since: this answer is older than it, and SSTV_TX has shown both
+    }
+    catch (e) { if (sender === mine) sender = null; sayTx(why(e)); }   // not the picture armed after it
   };
-  $('sstv-stop').onclick = () => { if (session && session.send(T.SSTV_SEND, { action: 0, mode: 0 }) >= 0) sayTx('Stop sent.'); };
+  window.pmrTxStop.source('sstv', () => { if (!session || session.send(T.SSTV_SEND, { action: 0, mode: 0 }) < 0) return false; sayTx('Stop sent.'); return true; });   // the one stop
   $('sstv-save').onclick = () => { const p = rx.cur; if (p) png(p.record(), fname(p)); };
 
   V.openStore(window.indexedDB).then(s => { store = s; listSaved(); });
@@ -108,6 +113,6 @@
       s.on('sstvrow', onRow).on('sstvtx', onTx).on('access', enable);
       enable();
     },
-    closed() { if (views.closed) views.closed(); session = null; sender = null; keep(rx.finish()); enable(); sayTx('Not connected.'); },
+    closed() { if (views.closed) views.closed(); session = null; sender = null; window.pmrTxStop.report('sstv', false); keep(rx.finish()); enable(); sayTx('Not connected.'); },
   });
 })();

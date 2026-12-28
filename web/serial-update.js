@@ -7,11 +7,13 @@
   'use strict';
   const O = root.Oproto || require('./oproto.js');
   const I = root.PmrImage || require('./fwimage.js');
+  const Stock = () => root.PmrStock || require('./stockimage.js');   // loaded after this file in the page
   const T = O.T;
   const SIZE = I.APP_END - I.APP_BASE, SECTOR = I.SECTOR, ALL = 0x3FE;   // sectors 1-9, a bit each
   const CHUNK = 992, WINDOW = { usb: 16, bluetooth: 4 }, TRIES = 5, UPDATER = 'updater';
   const ST = { IDLE: 0, CONFIRM: 1, REFUSED: 2, ERASING: 3, RECEIVING: 4, CHECKING: 5, VECTORS: 6, DONE: 7, FAILED: 8, WAITING: 9 };
   const WRITER = new Set([ST.ERASING, ST.RECEIVING, ST.CHECKING, ST.VECTORS, ST.DONE, ST.FAILED, ST.WAITING]);
+  const HOLDS = new Set([...WRITER].filter(s => s !== ST.FAILED));   // it can carry on; after FAILED it takes only a new UPDATE_BEGIN
 
   // UPDATE_STATE's reasons (fu_why's codes, then the writer's), as the user reads them
   const REASON = {
@@ -23,14 +25,83 @@
     6: 'the firmware file didn\'t pass the radio\'s checks. Use another file',
     7: 'the radio\'s flash gave an error. Write again; if it happens again, use the USB stick',
     8: 'the firmware didn\'t arrive whole. Write again, or write your backup',
+    9: 'its settings weren\'t saved; the update goes on, and changes since the last save are lost',
+    10: 'this is a stock firmware file, which the radio takes only through "Go back to the stock firmware"',
   };
   const reasonWords = r => REASON[r] || 'for a reason this page doesn\'t know (' + r + ')';
-  function stateWords(f) {
+  // an older layout's page in 10-11 outlives the store in 12-13 when the power goes between the two erases
+  const GONE = 'OpenPMR\'s channels, settings and keys on the radio may already be erased, or old settings and keys from an ' +
+    'earlier OpenPMR may be back, the TX lock as it was then too: look at them there, and load your saved files if they are ' +
+    'gone or old.';
+  // the writer has the radio, and sector 1 may be blank: off, only the stick starts it
+  const KEEP_ON = 'Leave the radio on and don\'t take its battery out: if it goes off now, it may start only from the USB stick.';
+  const TWELVE_V = KEEP_ON + ' Connect 12 V power to its DC input (not the charger jack), then press "Continue the update".';
+  // stock: the write was stock mode's; erase: with OpenPMR's store to go too, whose refusal with reason 7 comes after that
+  // erase began; updater: the radio's writer answered, not its firmware
+  function stateWords(f, stock, erase, updater) {
+    const w = plainWords(f, stock, erase, updater);
+    // the radio may have erased the store in a try before this one, which the power cut short
+    return stock && erase && w.includes('Nothing changed') ? w + ' If an earlier try stopped part-way, ' + GONE : w;
+  }
+  function plainWords(f, stock, erase, updater) {
+    if (f.state === ST.REFUSED && !f.reason) return 'The radio said no, with no reason given: another question may be ' +
+      'up on its screen, or this firmware has no writer for an update over the link. Nothing changed.';
+    if (f.state === ST.REFUSED && stock && erase && f.reason === 7) return 'The radio\'s flash gave an error while it erased ' +
+      'OpenPMR\'s settings and channels in its flash, so they may be gone. The stock firmware wasn\'t written; OpenPMR still runs. ' +
+      'Switch the radio off and on (old settings and keys from an earlier OpenPMR may be back then), then try again; if it happens again, use the USB stick.';
+    if (f.state === ST.REFUSED && stock && f.reason === 5) return 'The radio said no: it couldn\'t confirm it is a ' +
+      'PMR-171. It reads its model from its own memory chip at power-on, and that model wasn\'t read or names another ' +
+      'radio. Nothing changed; OpenPMR still runs. To go back to the stock firmware, write the stock file with the USB ' +
+      'stick (FW-NEW.bin at power-on, see the install guide), or write your own backup with the ST-Link.';
+    if (f.state === ST.REFUSED && stock && updater && f.reason === 6 && f.size) return 'The radio is part-way through another ' +
+      'file, so it didn\'t take this one. Pick that file again, or write the stock file with the USB stick (FW-NEW.bin, see ' +
+      'the install guide).';
+    if (f.state === ST.REFUSED && stock && f.reason === 6) return 'The radio said no: it doesn\'t know this file as a ' +
+      'stock release, or it is in its updater, which takes a stock file only after the radio itself asked you and you ' +
+      'said yes. Nothing changed. Start OpenPMR and try again, or write the stock file with the USB stick (FW-NEW.bin, ' +
+      'see the install guide).';
+    if (f.state === ST.REFUSED && updater && f.reason === 4) return 'The radio said no: its battery is too low to write ' +
+      'again. ' + TWELVE_V;
     if (f.state === ST.REFUSED) return 'The radio said no: ' + reasonWords(f.reason) + '.';
-    if (f.state === ST.FAILED) return 'The update stopped: ' + reasonWords(f.reason) + '.';
+    if (f.state === ST.FAILED) return 'The update stopped: ' + reasonWords(f.reason) + '. ' + KEEP_ON + ' Press "Continue the update" ' +
+      'to write it again from the start; if it stops again, use the USB stick (FW-NEW.bin, see the install guide).';
+    if (f.state === ST.IDLE && stock && erase) return 'The radio isn\'t writing the stock firmware. If you said no on its ' +
+      'screen, nothing changed. If you said yes and it then lost power, ' + GONE + ' To go back to the stock firmware, pick ' +
+      'its file again.';
     if (f.state === ST.IDLE) return 'The update was cancelled on the radio. Nothing changed.';
     return 'The radio is ' + (O.UPD_STATES[f.state] || 'in state ' + f.state) + '.';
   }
+  const noFor = st => st.state === ST.REFUSED && st.reason === 4 ? 'battery' : 'file';   // refusal's why
+  // What of OpenPMR's goes with the stock firmware: 'all' with the tick; 'settings' for a file past sector 9 on a radio of
+  // the older layout (storeHere false), whose settings and keys are in sectors 10-11 and channels in 12-13; else ''
+  function stockGoes(image, erase, store) {
+    return erase ? 'all' : image.length > SIZE && store === false ? 'settings' : '';
+  }
+  // what the page asks before the write (store: storeHere's answer)
+  const VERSION = 'Take the version your radio had before OpenPMR: one owner\'s radio lost VHF/UHF power and saved settings ' +
+    'after moving between stock versions.';
+  function stockAsk(image, erase, store) {
+    const goes = stockGoes(image, erase, store);
+    return 'Write the stock firmware to the radio? It replaces OpenPMR. ' + (goes === 'all' ? 'OpenPMR\'s channels, settings ' +
+      'and keys on the radio are erased: save the ones you want first, with the buttons above. If the power goes before the ' +
+      'radio says it is done, the erase may not be complete: OpenPMR may then start with old settings and keys from an earlier ' +
+      'version, the TX lock as it was then too. Pick the stock file again to finish.' : goes ? 'This file also covers ' +
+      'the place where this radio keeps OpenPMR\'s settings and keys, so those are erased even with the box off: save the ' +
+      'settings first, with the button above, and note your keys. OpenPMR\'s channels stay on the radio.' : 'OpenPMR\'s ' +
+      'channels, settings and keys stay on the radio. Whether a stock version writes over them isn\'t known: save them to files ' +
+      'first, with the buttons above. If you put OpenPMR back and it can tell that part of them is gone, it says "STORE MAY BE ' +
+      'OLD" or "STORE DAMAGED" when it starts. Someone with a debug probe can read them, the keys too: if you are selling or lending the radio, press Cancel and tick the box first.') +
+      ' The stock\'s own channels, settings and calibration stay as they are. ' + VERSION + ' The radio asks for a yes on its own screen, ' +
+      'checks the whole file, then restarts into the stock firmware. This page can\'t write to the stock firmware, so the ' +
+      'way back to OpenPMR is the USB stick (see the install guide).';
+  }
+  const STOCK_LOST = 'The link went before the radio said the stock firmware was written. If the radio now starts the ' +
+    'stock firmware, it is done: the radio checks the whole image before it restarts. If it switches off at power-on, ' +
+    'write the stock file with the USB stick (FW-NEW.bin, see the install guide). The page leaves the port alone until ' +
+    'you press Connect. Once the stock firmware has started, press "The stock firmware started" to clear this.';
+  const stale = erase => 'The radio runs OpenPMR with no update on the way, so the stock firmware write that didn\'t finish was ' +
+    'dropped. ' + (erase ? 'You had asked for the erase: ' + GONE : 'Nothing was written.') + ' To go back to the stock ' +
+    'firmware, pick its file again.';
   const WAITING = 'The link to the radio was lost. The radio is waiting with what it has: connect again (Connect, at the ' +
     'top of the page), then press "Continue the update".';
 
@@ -46,7 +117,31 @@
   const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
 
   // Which path "Update the radio" takes: the radio's own writer when its HELLO_ACK has bit 28, else the ROM updater.
+  // DIAG section 0's last word (docs/protocol.md): not 0, the radio's last start ended in a crash. False when it can't say.
+  async function crashed(s) {
+    if (!s || !s.connected || !s.has2 || !s.has2(O.Cap2.DIAG)) return false;
+    try {
+      const d = (await s.request(O.T.DIAG_GET, { section: 0, arg: 0 }, [O.T.DIAG])).data;
+      return d.byteLength >= 136 && new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(132, true) !== 0;
+    } catch (e) { return false; }
+  }
   function pathFor(s) { return s && s.connected && s.has(O.Cap.UPDATE) ? 'serial' : 'rom'; }
+  // store-v3-2: HELLO_ACK bit 30, the radio's store is CHS2 (an image past sector 9 is to go only to such a radio).
+  function storeWords(s) {
+    if (!s || !s.connected || !s.radio) return '';
+    // fix-6-1 4: going back to an older build and updating again changes settings with no message on the radio
+    return s.has(O.Cap.CHS2) ? 'Settings store: CHS2 (settings, key slots and channels in sectors 12 and 13).'
+        + ' An older build put on this radio starts from the settings as they were at the first update to CHS2,'
+        + ' so a TX lock set since is gone, and what is changed on it is dropped at the next update. Check the TX lock and settings after each.'
+      : 'Settings store: the older layout (the radio doesn\'t report CHS2).'
+        + ' If this radio has run a CHS2 build before, updating brings back the settings saved on it and drops changes made since. Check the TX lock and settings after.';
+  }
+  // What storeAsk is to ask about: true the new store is in use; 'shut' it is there, closed or damaged, or the radio can't
+  // say (its updater runs); false the older layout.
+  function storeHere(s) {
+    if (!s || !s.connected || !s.radio) return false;
+    return s.has(O.Cap.CHS2) ? true : ((s.radio.caps2 & O.Cap2.STORE) || s.radio.release === UPDATER) ? 'shut' : false;
+  }
   // Whether the radio answers FLASH_READ (bit 28, or tried once): then the backup needs no ROM updater.
   const readable = new WeakMap();
   async function canRead(s) {
@@ -65,7 +160,7 @@
 
   // o: session() (the page's link or null), reconnect() (opens it again, no picker; resolves true when up),
   // bluetooth(session), store (fwimage.js's), save(rec), now(), sleep(ms), and for the tests ackMs, linkCapMs,
-  // confirmMs, doneMs.
+  // confirmMs, doneMs, known (stockimage.js's list); hold() (relink.js: no reconnect, rejoin or HELLO to the port).
   class SerialUpdate {
     constructor(o) {
       this.o = Object.assign({ now: () => Date.now(), sleep: ms => new Promise(r => setTimeout(r, ms)), ackMs: 3000,
@@ -77,6 +172,29 @@
     async load() { this.mark = this.o.store ? await this.o.store.getMark() : null; return this.mark; }
     // a write started over the link that didn't finish, with its image kept
     waiting() { return !!(this.mark && this.mark.path === 'serial' && this.mark.image); }
+    // layout-11: the radio's updater said no to the update that is waiting (its old settings are where the image goes, a
+    // writer that stops at sector 9), and would again: the page lets the person write another file. Not a stock write,
+    // and not a low battery, which refuses every file alike. mark.refused: 'size', 'battery' or 'file' (any other reason).
+    stuck() { return this.waiting() && !!this.mark.refused && this.mark.refused !== 'battery' && !this.mark.stock; }
+    // what a page opened again says of that refusal; '' with none
+    refusedWords() {
+      if (this.waiting() && !this.mark.stock && this.mark.refused === 'battery') return 'The radio\'s updater refused the ' +
+        'update that is waiting: its battery was too low to write. ' + TWELVE_V;
+      return this.stuck() ? 'The radio\'s updater refused the update that was waiting. ' + this.other() : '';
+    }
+    other() { return this.mark.refused === 'size' ? I.OTHER : I.ANOTHER; }
+    // the very file it refused
+    refusedFile(img) { return this.stuck() && !!img && same(img, this.mark.image); }
+    // a write of the stock firmware sent whole, whose end the page didn't see (STOCK_LOST); not a write cut off part-way,
+    // whose mark keeps "Continue the update"
+    stockWaiting() { return this.waiting() && !!this.mark.stock && !!this.mark.ended; }
+    // the person saw the stock firmware start: the radio checked the whole image before it restarted, so the mark
+    // goes. Only a stock job's mark: an OpenPMR update's mark stays for "Continue the update".
+    async stockStarted() {
+      if (!this.stockWaiting()) throw new UpdateError('No write of the stock firmware is waiting.', 'refused');
+      this.job = null; this.mark = null; this.ended = false;
+      await this.o.store.clearMark();
+    }
 
     note(f) { this.st = f; this.stN++; if (this.stWait) this.stWait(); }
     ack(f) { if (this.ackWait) this.ackWait(f); else this.acks.push(f); }
@@ -92,6 +210,11 @@
     }
     // the page's link, opened again by itself if it went; else the radio is left waiting
     async link(capMs) {
+      if (this.stockEnded()) {                                  // the stock firmware may run now: no reopen, no HELLO
+        const s = this.o.session();
+        if (s && s.connected) { this.attach(s); return s; }
+        throw new UpdateError(STOCK_LOST, 'check');
+      }
       const end = this.now() + (capMs || this.o.linkCapMs);
       for (;;) {
         const s = this.o.session();
@@ -101,6 +224,12 @@
         if (!up) await this.o.sleep(1000);
       }
     }
+    stockEnded() { return !!(this.job && this.job.stock && this.ended); }
+    // a stock job's mark keeps whether its image was sent whole, so a reload knows a finished write from a cut one
+    async markEnded(on) {
+      if (this.job && this.job.stock && this.mark && !!this.mark.ended !== on) { this.mark.ended = on; await this.o.store.setMark(this.mark); }
+    }
+    hush() { if (this.job && this.job.stock && this.o.hold) this.o.hold(); }   // before a stock job's UPDATE_END
     async ask(s, size) {
       try { this.note(await s.request(T.UPDATE_GET, size === undefined ? {} : { size }, [T.UPDATE_STATE])); return true; } catch (e) { return false; }
     }
@@ -122,13 +251,16 @@
       if (!store) throw new Error('This browser\'s storage isn\'t open yet');
       if (!s || !s.connected) throw new Error('Connect the radio first');
       await this.load();
+      if (this.mark && this.mark.stock) await this.dropStale(s);
       if (this.mark) throw new Error('An update didn\'t finish: the backup from before it is the one to keep');
-      let held = ALL;
-      if (s.has(O.Cap.UPDATE)) held = ((await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE])).held & ALL) || ALL;   // none held from a running app: read all
+      const wide = s.has(O.Cap.UPD11), mask = wide ? 0xFFE : ALL, last = wide ? 11 : 9;   // layout-11-2: 1-11 with bit 31
+      let held = mask;
+      if (s.has(O.Cap.UPDATE)) held = ((await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE])).held & mask) || mask;   // none held from a running app: read all
       const sectors = [];
-      for (let n = 1; n <= 9; n++) if (held & (1 << n)) sectors.push(n);
+      for (let n = 1; n <= last; n++) if (held & (1 << n)) sectors.push(n);
       const most = Math.min(O.UPD_READ_MAX, ((s.radio && s.radio.max_payload) || O.PAYLOAD_MAX) - 4);
-      const bytes = new Uint8Array(SIZE).fill(0xFF), total = sectors.length * SECTOR;
+      let bytes = new Uint8Array(wide ? I.APP_END_11 - I.APP_BASE : SIZE).fill(0xFF);
+      const total = sectors.length * SECTOR;
       let done = 0;
       for (const n of sectors) {
         for (let off = (n - 1) * SECTOR; off < n * SECTOR;) {
@@ -138,6 +270,7 @@
           if (progress) progress(done, total);
         }
       }
+      if (bytes.subarray(SIZE).every(x => x === 0xFF)) bytes = bytes.slice(0, SIZE);   // nothing in 10-11: the size every release reads
       const rec = Object.assign({ time: this.now(), name: I.backupName(new Date(this.now())), bytes, via: 'link' }, I.backupVerdict(bytes, false));
       rec.id = this.backupId = await store.add(rec);
       for (const k of I.pruneBackups(await store.all(), null)) if (k !== rec.id) await store.remove(k);
@@ -158,53 +291,97 @@
 
     // ---- write: the mark, UPDATE_BEGIN, the radio's 5 s notice, the chunks, UPDATE_END, the restart and its check ----
     // img: checkImage's padded image. opts: model, variant (0xFF when not stated), release (the name the new
-    // firmware should report). progress({ step: confirm, erase, write, check or restart, done, total }).
+    // firmware should report), stock and erase (the stock firmware, and OpenPMR's store to go with it), sure and older
+    // (the person said yes to modelCheck's and storeAsk's question). progress({ step: confirm, erase, write, check or restart, done, total }).
     async write(img, progress, opts) {
       opts = opts || {};
       if (!this.o.store) throw new UpdateError('This browser\'s storage isn\'t open yet.', 'refused');
-      if (!this.backupId) throw new UpdateError('Back up the radio first.', 'refused');
-      const c = I.checkImage(img);
+      const stuck = this.stuck();                            // the flash is part-written: the backup from before it is the one
+      if (!this.backupId && !this.noBackup && !stuck) throw new UpdateError('Back up the radio first.', 'refused');
+      const s00 = this.o.session(), m0 = opts.stock && s00 && s00.connected && s00.radio ? s00.radio.model : null;
+      const c = I.checkImage(img, m0 === null ? undefined : Stock().stockEnd(m0));   // stock: the model's row, else 1-11
       if (!c.ok) throw new UpdateError('This firmware can\'t be written: ' + c.errs.join('; ') + '.', 'refused');
       const image = c.padded, sha = await sha256(image);
-      this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release };
-      this.mark = Object.assign({ time: this.now(), backup: this.backupId, path: 'serial' }, this.job);
+      // every write asks the stock list: a stock image goes only through the stock path, for the connected model
+      const k = await Stock().match(image, { known: this.o.known }), s0 = this.o.session(), radio = s0 && s0.connected ? s0.radio : null;
+      if (opts.stock) {
+        if (!k || !radio || k.model !== radio.model) throw new UpdateError('The page writes the stock firmware only from a ' +
+          'file it knows as a stock release for the connected radio' + (radio && typeof radio.model === 'number' ? ' (it ' +
+          'checks the model the radio reports: model ' + radio.model + ', its model setting)' : '') + '. Nothing was written.', 'refused');
+        opts = Object.assign({}, opts, { model: k.model, variant: Stock().NOT_STATED });
+      } else if (k) throw new UpdateError('This file is ' + k.name + ', the stock firmware: write it with "Go back to the ' +
+        'stock firmware". Nothing was written.', 'refused');
+      else {                                                 // the image's model mark; opts.sure: the person said yes to ask
+        const other = I.notOurs(image);
+        if (other) throw new UpdateError(other + ' Nothing was written.', 'refused');
+        const m = I.modelCheck(image, radio ? radio.model : undefined);
+        if (m.no) throw new UpdateError(m.no + ' Nothing was written.', 'refused');
+        if (m.ask && !opts.sure && (radio || !m.models)) throw new UpdateError(m.ask + ' Nothing was written.', 'refused');
+        // store-next-3: an image from before CHS2 on a radio that has it
+        const older = I.storeAsk(image, storeHere(s0));
+        if (older && !opts.older) throw new UpdateError(older + ' Nothing was written.', 'refused');
+      }
+      this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock,
+        erase: !!(opts.stock && opts.erase) };
+      this.mark = Object.assign({ time: this.now(), backup: stuck ? this.mark.backup : this.backupId, path: 'serial' }, this.job);
       await this.o.store.setMark(this.mark);
       this.ended = false;
       await this.begin(await this.link(), progress);
       return this.drive(progress);
     }
-    // "Continue the update": the same image, at the radio's next offset when its writer holds it, else begun again
+    // "Continue the update": the same image, at the radio's next offset when its writer holds it, else (it failed, or holds none) begun again
     async resume(progress) {
       await this.load();
       if (!this.waiting()) throw new UpdateError('No update is waiting to carry on.', 'refused');
       const m = this.mark;
-      this.job = { image: m.image, sha: m.sha, size: m.size, model: m.model, variant: m.variant, release: m.release };
+      this.job = { image: m.image, sha: m.sha, size: m.size, model: m.model, variant: m.variant, release: m.release, stock: !!m.stock, erase: !!m.erase };
       this.ended = false;
+      await this.markEnded(false);
       const s = await this.link();
+      if (m.stock && await this.dropStale(s)) throw new UpdateError(stale(m.erase), 'refused');
       this.needState = false;
       await this.ask(s);
       const st = this.st;
-      if (!(st && WRITER.has(st.state) && st.size === this.job.size && same(st.sha256, this.job.sha))) await this.begin(s, progress);
+      if (!(st && HOLDS.has(st.state) && st.size === this.job.size && same(st.sha256, this.job.sha))) await this.begin(s, progress);
       return this.drive(progress);
     }
     // data bytes a chunk: 992, or less when the radio's HELLO_ACK gives a smaller payload (a multiple of 32)
     chunk(s) { return Math.max(O.UPD_CHUNK_MIN, Math.min(CHUNK, (((s.radio && s.radio.max_payload) || O.PAYLOAD_MAX) - 8) & ~31)); }
     async begin(s, progress) {
-      const j = this.job;
+      const j = this.job, updater = !!s.radio && s.radio.release === UPDATER;
+      // layout-11, an image of ours past sector 9; a stock file has the radio's own question
+      const why = s.radio && !j.stock ? I.radioRefusal(j.image, s.radio.caps || 0, updater) : '';
+      if (why) throw await this.refusal(s, why + ' Nothing was written.', 'size');
       let st;
       try {
         st = await s.request(T.UPDATE_BEGIN, { size: j.size, sha256: j.sha, model: j.model, variant: j.variant, chunk: this.chunk(s),
-          first: j.image.subarray(0, 32) }, [T.UPDATE_STATE]);
+          first: j.image.subarray(0, 32), flags: j.stock ? O.UPD_FLAG_STOCK | (j.erase ? O.UPD_FLAG_ERASE : 0) : 0 }, [T.UPDATE_STATE]);
       } catch (e) {
         if (!s.connected) throw new UpdateError(WAITING, 'waiting');
-        await this.forget(s);
-        throw new UpdateError('The radio didn\'t take the update: ' + e.message, 'refused');
+        throw await this.refusal(s, 'The radio didn\'t take the update: ' + e.message + (j.stock ? '. An OpenPMR build from before ' +
+          'this way back can\'t do it: update OpenPMR first, or use the USB stick.' : ''));
       }
-      this.note(st); this.confirmEnd = this.now() + this.o.confirmMs;
-      if (st.state === ST.REFUSED || st.state === ST.IDLE) { await this.forget(s); throw new UpdateError(stateWords(st), 'refused'); }
+      this.note(st); // stock: the radio asks for 30 s, then saves or erases its store with nothing answered meanwhile
+      this.confirmEnd = this.now() + this.o.confirmMs * (j.stock ? 2 : 1);
+      if (st.state === ST.REFUSED && j.stock && st.reason === 6 && updater) {
+        this.job = null; this.mark = null; await this.o.store.clearMark();   // its writer never held this file: nothing to continue
+        throw new UpdateError(stateWords(st, true, j.erase, true), 'refused');
+      }
+      if (st.state === ST.REFUSED || st.state === ST.IDLE) {
+        const kept = !j.stock && st.state === ST.REFUSED && st.reason === 6 && I.past9(j.size);
+        throw await this.refusal(s, kept ? I.KEPT : stateWords(st, j.stock, j.erase, updater), kept ? 'size' : noFor(st));
+      }
+      if (this.mark && this.mark.refused) { this.mark.refused = false; await this.o.store.setMark(this.mark); }   // taken this time
       if (progress && st.state === ST.CONFIRM) progress({ step: 'confirm' });
     }
-    // a refusal from the radio's own firmware: it runs, so its flash is whole and the mark goes
+    // The radio didn't take the update. From its own firmware: it runs, so its flash is whole and the mark goes. From its
+    // updater: the mark stays, noted with why (stuck's words for it), so the page offers another file beside "Continue
+    // the update", but for a low battery.
+    async refusal(s, words, why) {
+      await this.forget(s);
+      if (this.mark && !this.mark.stock) { this.mark.refused = why || 'file'; await this.o.store.setMark(this.mark); }
+      return new UpdateError(words + (this.stuck() ? (/[.!?]$/.test(words) ? ' ' : '. ') + this.other() : ''), 'refused');
+    }
     async forget(s) {
       if (s.radio && s.radio.release === UPDATER) return;
       this.job = null; this.mark = null; await this.o.store.clearMark();
@@ -212,7 +389,15 @@
     async drive(progress) {
       const say = p => { if (progress) progress(p); };
       for (;;) {
-        const s = await this.link(this.ended ? Math.max(1000, this.doneEnd - this.now()) : 0);
+        // back to the stock firmware: it has no open protocol, so nothing answers after the restart, and the writer's
+        // done ends the job (it hashed the image before writing the vectors, and the whole image again after them)
+        if (this.job && this.job.stock && this.st && this.st.state === ST.DONE && this.st.size === this.job.size &&
+          same(this.st.sha256, this.job.sha)) return this.stockDone();
+        let s;
+        try { s = await this.link(this.ended ? Math.max(1000, this.doneEnd - this.now()) : 0); } catch (e) {
+          if (this.ended && this.job && this.job.stock) throw new UpdateError(STOCK_LOST, 'check');
+          throw e;
+        }
         if (this.ended && this.fresh.has(s) && s.radio && s.radio.release !== UPDATER) return this.verify(s, say);
         if (this.ended && this.now() > this.doneEnd)
           throw new UpdateError('The radio hasn\'t come back after the update. Turn it off and on, then press Connect.', 'check');
@@ -222,23 +407,26 @@
         switch (st.state) {
           case ST.CONFIRM:
             if (this.now() > this.confirmEnd) {
+              const stock = !!(this.job && this.job.stock);
               await this.forget(s);
-              throw new UpdateError('The radio didn\'t start the update, so nothing changed. Press the button again.', 'refused');
+              throw new UpdateError(stock ? 'The radio didn\'t start the write of the stock firmware. Look at its screen, ' +
+                'then press the button again.' : 'The radio didn\'t start the update, so nothing changed. Press the button again.', 'refused');
             }
             say({ step: 'confirm' });
             break;
           case ST.IDLE: case ST.REFUSED:
             if (this.ended) break;                              // the new firmware, before its HELLO again
-            await this.forget(s);
-            throw new UpdateError(stateWords(st), 'refused');
+            { const j = this.job || {}; throw await this.refusal(s, stateWords(st, !!j.stock, !!j.erase, s.radio && s.radio.release === UPDATER), noFor(st)); }
           case ST.ERASING: say({ step: 'erase', done: st.erased, total: st.to_erase }); break;
           case ST.RECEIVING: case ST.WAITING:
             if (st.size !== this.job.size || !same(st.sha256, this.job.sha)) { await this.begin(s, progress); continue; }
-            if (this.ended && st.next < this.job.size) this.ended = false;   // the writer asks for the image again
+            if (this.ended && st.next < this.job.size) { this.ended = false; await this.markEnded(false); }   // the writer asks for the image again
             if (!this.ended) {
               if (await this.send(s, st.next, say) !== 'sent') continue;
+              this.hush();
               s.send(T.UPDATE_END, {});
               this.ended = true; this.doneEnd = this.now() + this.o.doneMs; this.endAt = this.now();
+              await this.markEnded(true);
             } else if (st.next >= this.job.size && this.now() - this.endAt > 3000) {   // UPDATE_END lost on the way: again
               s.send(T.UPDATE_END, {}); this.endAt = this.now();
               this.st = Object.assign({}, st, { state: ST.CHECKING });
@@ -248,11 +436,13 @@
           case ST.CHECKING: case ST.VECTORS: say({ step: 'check' }); break;
           case ST.DONE:
             say({ step: 'restart' });
-            if (!this.ended) { this.ended = true; this.doneEnd = this.now() + this.o.doneMs; }
+            if (!this.ended) { this.hush(); this.ended = true; this.doneEnd = this.now() + this.o.doneMs; await this.markEnded(true); }
             await this.o.sleep(1500);
-            if (s.connected && !this.fresh.has(s)) await this.rehello(s);   // a link that stayed up (Bluetooth)
+            if (s.connected && !this.fresh.has(s) && !this.stockEnded()) await this.rehello(s);   // a link that stayed up (Bluetooth)
             continue;
-          case ST.FAILED: throw new UpdateError(stateWords(st), 'stopped');
+          case ST.FAILED:
+            await this.markEnded(false);                        // not written: "Continue the update", never "The stock firmware started"
+            throw new UpdateError(stateWords(st), 'stopped');
           default: break;
         }
         await this.poll(s);
@@ -306,6 +496,30 @@
       }
       return 'sent';
     }
+    // the stock firmware: the writer said done; the page can't ask the stock firmware anything
+    async stockDone() {
+      const name = this.job.release || 'the stock firmware', s = this.o.session();
+      this.job = null; this.mark = null; this.ended = false;
+      await this.o.store.clearMark();
+      if (s && s.connected) await s.close({ bye: false }).catch(() => {});   // a link that stays up (Bluetooth): closed, RTS low
+      return { release: name, checked: 'radio', matches: true, stock: true };
+    }
+    // A stock write's mark while the radio answers as OpenPMR with its writer idle: the stock image isn't on the way
+    // (OpenPMR went back by stick, or the write never began), so the mark goes and Continue can't write the stock
+    // firmware over it. True when dropped.
+    async dropStale(s) {
+      if (!this.o.store || !s || !s.connected || !s.radio || s.radio.release === UPDATER) return false;
+      await this.load();
+      if (!(this.mark && this.mark.stock)) return false;
+      if (s.has(O.Cap.UPDATE)) {
+        let f = null;
+        try { f = await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE]); } catch (err) { return false; }
+        if (f.state !== ST.IDLE) return false;
+      }
+      this.job = null; this.mark = null; this.ended = false;
+      await this.o.store.clearMark();
+      return true;
+    }
     // the new firmware: its release name, and the hash of what it runs against the file's
     async verify(s, say) {
       say({ step: 'check' });
@@ -327,7 +541,7 @@
     }
   }
 
-  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, pathFor, canRead, SerialUpdate };
+  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, stockGoes, stockAsk, UpdateError, crashed, pathFor, storeWords, storeHere, canRead, SerialUpdate };
   root.PmrSerial = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

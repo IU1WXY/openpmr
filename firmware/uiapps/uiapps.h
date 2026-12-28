@@ -84,6 +84,7 @@ typedef struct {
     uint8_t view, app;
     uint16_t row;             /* row: Settings, the picked row on the group's page (apps-join: 16 bits, as the table's indices) */
     uint8_t group, model;     /* Settings: the picked group (0-11); the model (settings.h ST_M_*) */
+    uint8_t store_closed;     /* Settings: Reset store offered (the glue sets it): 1 closed, 2 another build's store (store-asks 3), 3 not moved (fix-123-1), 4 damaged with a good copy kept (store-next-4), 5 damaged with none of ours (store-next-7) */
     uint8_t edit, typing;     /* Settings: editing the row; digits typed into a number */
     int32_t undo, typed;      /* the value from before the edit; the number typed so far */
     uint8_t linked_seen;     /* the linked view was dismissed for this hold of control */
@@ -103,6 +104,7 @@ typedef struct {
 
 /* A text row's edit as shown: the character at the entry's place in brackets, "[_]" past the end. */
 void ua_text_shown(const ua_state_t *s, char *buf, size_t n);
+int ua_text_open(const ua_state_t *s);   /* a text row's edit or an A-CALL slot's is open: it takes UK_CHAR */
 
 enum ua_act {
     UA_A_NONE = 0,
@@ -129,11 +131,13 @@ enum ua_act {
     , UA_A_MUSIC     /* MUSIC: arg mu_pack(mu_key(...)); the glue applies it (musicapp.h) */
     , UA_A_KEYER     /* KEYER: arg ka_pack(ka_key(...)), every key: the glue applies it with ka_step (keyerapp.h) */
     , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
+    , UA_A_RESETSTORE  /* store-v2-fix-4: SET's Reset store row (only while the store is closed): the glue asks for the confirm */
 };
 /* A-CALL: the fields the knob changes: the mode, COUNT, DELAY, then each slot's enable */
 enum { UA_ACL_R_MODE = 0, UA_ACL_R_COUNT, UA_ACL_R_DELAY, UA_ACL_R_ON1, UA_ACL_ROWS = UA_ACL_R_ON1 + 8 };
 enum { UA_ACL_SEND = 0x10, UA_ACL_UP = 0x20, UA_ACL_DOWN, UA_ACL_ROW, UA_ACL_KEY,
        UA_ACL_EDIT, UA_ACL_SAVE, UA_ACL_CANCEL,   /* acall-2: the picked slot's text entry: open, set, leave as it was */
+       UA_ACL_CHAR = 0x100,                       /* + a USB keyboard's character */
        UA_ACL_T9 = 0x30 };                        /* + a t9 key (t9.h): 0-9, then NEXT, ACCEPT, DEL, MODE, PHRASE */
 enum { UA_T9_NEXT = 10, UA_T9_ACCEPT, UA_T9_DEL, UA_T9_MODE, UA_T9_PHRASE };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
@@ -153,6 +157,13 @@ int ua_stage_step(ua_stage_t *t, int band, int height, int *y, int *h);   /* 1: 
 /* One key (uikeys.h's uk_key), short or long. io for SET; keys and args as uk_press. */
 /* Settings: the rows of the picked group, in order (table rows): their count. */
 unsigned ua_set_rows(const ua_state_t *s, uint16_t *out);
+/* store-v2-fix-4: Reset store's question, drawn by the glue like the firmware update's */
+#define UA_RS_LINES 3u
+extern const char ua_rs_title[], ua_rs_yes[], ua_rs_refused[], ua_rs_going[];
+extern const char *const ua_rs_lines[UA_RS_LINES];
+extern const char *const ua_rs_other[UA_RS_LINES];   /* store-asks 3: store_closed 2, another build's store */
+extern const char *const ua_rs_moved[UA_RS_LINES];   /* fix-123-1 1: store_closed 3, not moved */
+const char *const *ua_rs_text(unsigned offer, int over);      /* store-next-4: the question's lines for store_closed */
 /* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
 int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);
@@ -162,9 +173,11 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
 typedef struct { uint8_t on, mode, to; uint32_t hz, set; } ua_ft8_t;   /* to: the mode the tile set (FT8, or TEXT's) */
 void ua_ft8_begin(ua_ft8_t *t, unsigned mode, uint32_t hz, uint32_t set);
 /* Leaving FT8 (or TEXT's mode), mode_now the uk_mode heard (still t->to when MENU opened the apps) and hz_now the dial.
- * Tuned in FT8 (hz_now not the dial the tile set): nothing put back. Else MENU puts the mode back, a mode
- * the operator picked stays, and the dial goes back. *mode UK_MODES and *hz 0 leave each; 0: nothing to do. */
+ * Tuned in FT8 (hz_now not the dial the tile set), or a mode picked: nothing put back, the frequency stays.
+ * Else (MENU) the mode and the dial go back. *mode UK_MODES and *hz 0 leave each; 0: nothing to do. */
 int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, uint32_t *hz);
+/* fix-359-2: asked before ua_ft8_end: 1 when a mode was picked on the dial the tile moved to, which stays: the screen says so. */
+int ua_ft8_stays(const ua_ft8_t *t, unsigned mode_now, uint32_t hz_now);
 /* The TEXT tile (app-text): the text mode it sets, last (a uk_mode) if CW, RTTY or PSK31, else CW. */
 unsigned ua_text_mode(unsigned last);
 /* The TEXT tile set mode to, from mode at dial hz (the dial stays): ua_ft8_end puts it back as FT8's. */
@@ -178,7 +191,7 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **out);
 enum ua_cal { UA_CAL_NOT_RUN = 0, UA_CAL_IMPORTED, UA_CAL_KEPT, UA_CAL_NO_STORE, UA_CAL_STORE_FAILED, UA_CAL_CHECK_FAILED };
 typedef struct {
     const char *release, *main_commit, *fork_commit, *built;   /* "" or NULL: not known */
-    const char *board;      /* rfp_board_name: NULL when no board was found */
+    const char *board;      /* rfp_board_label: NULL when no board was found ("not known") */
     uint32_t uid[3];        /* the MCU's 96-bit unique id, word 0 first */
     uint8_t cal;            /* ua_cal */
 } ua_about_t;

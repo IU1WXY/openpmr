@@ -16,6 +16,10 @@
 #define APRS_SYM_MAX        5u
 #define KISS_TNC_DEFAULT    0u      /* KISS TNC: frames from a KISS program sent on the air; off */
 
+/* the tones' peak as Pmr171Aprs_TxAudio gives them. Only a scale: the TX processor's FM modulator turns it into the
+ * packet's deviation (FM_PACKET_DEV_HZ in tx_processor.c), so both sides read it here */
+#define APRS_TX_LEVEL   9800.0f
+
 /* why the last send ended */
 enum { APRS_S_NONE = 0, APRS_S_STOP, APRS_S_REFUSED, APRS_S_ENDED, APRS_S_OTHER, APRS_S_LINK, APRS_S_MODE,
        APRS_S_OFF, APRS_S_DONE, APRS_S_TIME, APRS_S_FREQ, APRS_S_PATH,
@@ -24,6 +28,7 @@ enum { APRS_S_NONE = 0, APRS_S_STOP, APRS_S_REFUSED, APRS_S_ENDED, APRS_S_OTHER,
 extern uint8_t pmr171_aprs_int, pmr171_aprs_ssid, pmr171_aprs_path, pmr171_aprs_sym, pmr171_kiss_tnc;
 
 void Pmr171Aprs_Tick(void);                     /* the main loop, each pass */
+int  Pmr171Aprs_Sound(void);                    /* a send has the TX sound, from before its key-up to its end */
 int  Pmr171Aprs_Holding(void);                  /* a send keyed, from its key-up to its unkey */
 void Pmr171Aprs_Stop(void);                     /* the link's PTT off: ends a send, as any */
 /* PACKET with flags bit 0 from a link in control: 0, or an OPE_ error (nothing sent); a key-up
@@ -34,7 +39,7 @@ int  Pmr171Aprs_SendFrame(int port, uint8_t seq, const uint8_t *frame, uint16_t 
 int  Pmr171Aprs_SendKiss(int port, const uint8_t *frame, uint16_t len);
 struct kiss_settings;
 /* KISS's TX delay, persistence, slot time and TX tail, held to bounds; the beacon's too; not stored */
-void Pmr171Aprs_KissAccess(const struct kiss_settings *s);
+int Pmr171Aprs_KissAccess(const struct kiss_settings *s);
 /* The port (0 USB, 1 Bluetooth) closed: its queued KISS frame dropped, a KISS send from it ended */
 void Pmr171Aprs_KissClosed(int port);
 const char *Pmr171Aprs_PathName(uint8_t i);
@@ -43,4 +48,7 @@ const char *Pmr171Aprs_SymbolName(uint8_t i);
 void Pmr171Aprs_FrameRx(const uint8_t *f, uint16_t n);
 struct aa_screen;
 void Pmr171Aprs_Screen(struct aa_screen *v);
+/* trip-beacons: why a trip, a drop or a refusal turned the beacon off (the refusal's text), until it's
+ * turned on again; NULL otherwise and on a receive-only image */
+const char *Pmr171Aprs_BeaconStop(void);
 #endif

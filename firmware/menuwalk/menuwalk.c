@@ -232,21 +232,74 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
     return r;
 }
 
+/* The rows an FT-817 write never sets, the grant or not (review of #347): one 5-byte command with no question asked, and
+ * some FT-817 programs write the EEPROM blind. The Transmit page (TX lock, TX range, Region, the SWR, watt and heat
+ * trips, the TX timer, VOX), the Links page (RS-232, PTT by RTS, the CAT sandbox, USB control), A-CALL, and the two
+ * other rows that make the radio send by itself or for a computer. A new row on those pages is refused too.
+ * ft817-supply: and the calibrations, saved like any row: the voltmeter's is what the TX supply check reads, "Low
+ * voltage at" is the firmware update's battery limit, the rest are UHSDR's Calib_Val rows. And the two rows that say
+ * which radio this is, which pick the power tables and relays: the RX filter model, and Model check, whose answer
+ * lets a radio with another model's settings transmit. And the FT8 TX watchdog, a send limit like the TX timer. */
+static bool mw_ee_cal(unsigned row)
+{
+    return row == ST_R_VOLT_CAL || row == ST_R_LOWV_AT || row == ST_R_DBM_CAL || row == ST_R_FREQ_CAL
+        || row == ST_R_RTC_CAL || (row >= ST_R_RXIQ0 && row <= ST_R_TXIQ19);
+}
+
+static bool mw_ee_never(unsigned row)
+{
+    const unsigned group = st_table[row].group;
+    return mw_ee_cal(row) || row == ST_R_RX_MODEL || row == ST_R_MODEL_ASK || group == st_table[ST_R_TXLOCK].group || group == st_table[ST_R_USB_CONTROL].group
+        || group == st_table[ST_R_ACL_MODE].group || row == ST_R_APRS_INT || row == ST_R_KISS || row == ST_R_FT8_WD;
+}
+
+int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool granted, mw_ee_set_fn set)
+{
+    if (!granted)
+        return MW_ERR_LISTEN;
+    if (keyed)
+        return MW_ERR_BUSY;
+    if (slot >= ST_KEY_NONE)                    /* ST_KEY_NONE + n: a row with no store slot */
+        return MW_ERR_BAD;
+    for (unsigned i = 0; i < ST_ROWS; i++)
+    {
+        const st_entry_t *r = &st_table[i];
+        if (r->key != slot || !(r->models & model))
+            continue;
+        if (mw_ee_never(i))                     /* fix-347-2: USB control, the grant's own setting, first */
+            return MW_ERR_BAD;
+        if (r->lo < INT16_MIN || r->hi > (int32_t)UINT16_MAX)
+            return MW_ERR_BAD;
+        int32_t v = r->lo < 0 ? (int32_t)(int16_t)raw : (int32_t)raw;   /* a signed row is stored as int16 */
+        const int x = mw_row_value(i, keyed, &v);
+        return x ? x : set(i, v);
+    }
+    return MW_ERR_BAD;
+}
+
+const char *mw_ee_note(unsigned model, uint16_t slot)
+{
+    for (unsigned i = 0; slot < ST_KEY_NONE && i < ST_ROWS; i++)
+        if (st_table[i].key == slot && (st_table[i].models & model) && mw_ee_never(i))
+            return mw_ee_cal(i) ? "FT-817 CAT: calibration not changed" : "FT-817 CAT: that setting not changed";
+    return NULL;
+}
+
 int mw_action_step(struct mw_arm *a, unsigned row, int port, int steps, bool tx_busy, uint32_t now_ms)
 {
     const bool asked = a->on && a->row == row && a->port == port && now_ms - a->at_ms <= MW_ARM_MS;
     a->on = 0;
-    if (row != ST_R_CHAN_IMPORT && row != ST_R_CHAN_SETS) return MW_ERR_BAD;   /* the others open a page */
+    if (row != ST_R_CHAN_IMPORT && row != ST_R_CHAN_SETS && row != ST_R_PT_SAVE) return MW_ERR_BAD;   /* the others open a page */
     if (steps != 1) return MW_ERR_BAD;
     if (tx_busy) return MW_ERR_BUSY;
-    if (asked) return MW_ACT_RUN;
+    if (asked || row == ST_R_PT_SAVE) return MW_ACT_RUN;   /* #66 round 7: Save point runs at once, as its page does */
     a->on = 1; a->port = (int8_t)port; a->row = (uint16_t)row; a->at_ms = now_ms;
     return MW_ACT_ASK;
 }
 
 const char *mw_action_text(unsigned row)
 {
-    return row == ST_R_CHAN_IMPORT ? "Replaces every channel stored" : row == ST_R_CHAN_SETS ? "Writes over channels 801-1000" : "";
+    return row == ST_R_CHAN_IMPORT ? "Replaces every channel stored" : "";
 }
 
 int mw_row_text(unsigned row, bool tx_busy, unsigned n)

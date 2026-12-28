@@ -1,6 +1,6 @@
 # PMR-171 GPIO pin map
 
-What the stock firmware (V3.7.6, the app in the SWD backup, linked at `0x08020000`) sets up on each GPIO pin, read statically from the image on 27 Nov 2026. No device was used. The setup columns are facts from the code; the use column is our reading, and the confidence column says how far to trust it.
+What the stock firmware (V3.7.2, the app in the SWD backup, linked at `0x08020000`) sets up on each GPIO pin, read statically from the image on 27 Nov 2026. No device was used. The setup columns are facts from the code; the use column is our reading, and the confidence column says how far to trust it.
 
 Reproduce (the image stays local):
 
@@ -108,13 +108,13 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PB13 | out-pp down | 0802f6e4 | 0805f242 0805f29c 0805f2aa | chip select (active low) of the BK4819 transceiver on SPI2 (board-chips) | cleared and set around each 24-bit register write; the other SPI2 selects are set first. Ours: low only in `Pmr171Bk_Send`, which sends nothing while SPI2 is busy or the display (PD7) is selected (bk4819) | two | differs (OVI40: LCD_SCK) |
 | PB14 | af-pp AF12 | 08030c12 | - | USB OTG_HS D- (internal FS PHY) | clock USB1OTGHS; OVI40 main | two | same |
 | PB15 | af-pp AF12 | 08030c12 | - | USB OTG_HS D+ (internal FS PHY) | clock USB1OTGHS; OVI40 main | two | same |
-| PC0 | analog | 0802f3da | - | ADC3 input 10: the hand mic's keys, read at 0806daf0 and 0806db50 (adc-meters) | ADC/DAC clock | two | differs |
+| PC0 | analog | 0802f3da | - | ADC3 input 10: the hand mic's keys, read at 0806db50 (adc-meters) | ADC/DAC clock | two | differs |
 | PC1 | af-pp AF11 | 08065828 | - | Ethernet MDC | AF11 with the other RMII pins, one setup function | one | differs (OVI40: BUTTON_M3) |
 | PC2 | in-irq-fall up | 0802f752 | - | key input (PTT, dit or dah candidate) | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs (OVI40: LCD_MISO) |
 | PC4 | af-pp AF11 | 08065828 | - | Ethernet RMII RXD0 | AF11 with the other RMII pins, one setup function | one | differs (OVI40: BUTTON_STEPM) |
 | PC5 | af-pp AF11 | 08065828 | - | Ethernet RMII RXD1 | AF11 with the other RMII pins, one setup function | one | differs (OVI40: BUTTON_STEPP) |
 | PC7 | out-pp | 0808f1ce | - | output, use not traced | - | guess | differs (OVI40: FREQ_ENC_CH2) |
-| PC8 | in | 0806cbb2 | - | key, own pin, low = pressed (code 16): power-button candidate | read in the scan 0x0806dcfc (keys) | guess | same |
+| PC8 | in | 0806cbb2 | - | key, own pin, low = pressed (code 16): the Power key, its long press runs the power-off routine (stock-376-rows-15-20-44-56 § 1, V3.7.6 static); seen on a radio, 30 Nov 2026 (`rx-power-run.md` row 8) | read in the scan 0x0806dcfc (keys) | high | same |
 | PC9 | af-pp AF0; out-pp; in | 0802f932 0808f11c 0808f2cc +1 | 0808f2d8 | SCT3258 host port D0 when DMR runs (the same byte routines, GPIOH address minus 0x1400); other set-ups also present (MCO2) | dmr-1 | high | differs (OVI40: IQ_CLOCK_DIV4_SIG) |
 | PC10 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SCT3258 host port D1 when DMR runs, as PC9; also set up as SPI3_SCK | dmr-1; `__FILE__` spi.c | high | same |
 | PC11 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SCT3258 host port D2 when DMR runs, as PC9; also set up as SPI3_MISO | dmr-1; `__FILE__` spi.c | high | same |
@@ -139,7 +139,7 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PF2 | out-pp down | 0802f7de | - | step attenuator latch | stock-376-pins (V3.7.6); OVI40 main | medium | same |
 | PF6 | af-pp AF6; af-pp up AF7 | 0802ff6c 08093f92 | - | UART7_RX or SAI1_SD_B: both set up | `__FILE__` sai.c,usart.c; clock SAI1/UART7; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF7 | af-pp AF6; af-pp up AF7 | 0802ff6c 08093f92 | - | UART7_TX or SAI1_MCLK_B: both set up | `__FILE__` sai.c,usart.c; clock SAI1/UART7; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
-| PF8 | analog; in up; af-pp AF6 | 0802f3ca 0802f7cc 0802ff6c | - | ADC3 input 7, the hand mic's keys (read at 0806daf0, 0806db50); SAI1_SCK_B or input: three setups | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
+| PF8 | analog; in up; af-pp AF6 | 0802f3ca 0802f7cc 0802ff6c | - | ADC3 input 7, the hand mic's keys (read at 0806db50); SAI1_SCK_B or input: three setups | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF9 | analog; af-pp AF6 | 0802f3ae 0802ff6c | - | ADC3 input 2: reflected power, read with forward (ADC3 input 1, the analog-only pad PC3_C) at 08046638 and 0805cf90 into UHSDR's SWR meter (adc-meters); or SAI1_FS_B | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF10 | out-pp | 0808f1f2 | - | set high in the DMR module start-up before the reset pulse; role not known (unknowns row 55) | dmr-1 | low | differs (OVI40: BUTTON_E3) |
 | PG3 | out-pp | 0802f7f4 | 0806c47e 0806c680 | chip select (active low) of the SPI NOR flash on SPI2 (board-chips); not the display RS | set and cleared around the 25-series commands (06, 03, 02, 20, 35) | two | same pin as OVI40 LCD_RS, different use |
@@ -148,7 +148,7 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PG9 | in up | 0802f81c | - | MENU key or the encoder push, own pin, low = pressed (code 10) | read in the scan 0x0806dcfc; F9 and ENTER send code 10 (keys) | one | differs |
 | PG10 | in-irq-fall up | 0802f830 | - | key input on EXTI line 10 (PTT, dit or dah candidate); shares the line with PA10 | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs |
 | PG11 | out-pp | 0808f176 | - | SCT3258 data strobe, pulsed low once per byte both ways | dmr-1 | medium-high | differs (OVI40: BUTTON_G4) |
-| PG12 | out-pp up; af-pp AF5 | 0802f80a 08030372 | - | SPI6_MISO, or an output: both set up | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init | two | same |
+| PG12 | out-pp up; af-pp AF5 | 0802f80a 08030372 | - | an output (the fan); the SPI6 set-up never runs, no SPI6 init (stock-376-rows-15-20-44-56 § 6, V3.7.6 static) | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init | two | same |
 | PG13 | af-pp AF5; af-pp AF11 | 08030372 08065836 | - | Ethernet RMII TXD0; SPI6_SCK also set up | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init; AF11 with the other RMII pins, one setup function | two | same |
 | PG14 | af-pp AF5; af-pp AF11 | 08030372 08065836 | - | Ethernet RMII TXD1; SPI6_MOSI also set up | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init; AF11 with the other RMII pins, one setup function | two | same |
 | PH1 | out-pp up | 0806cbd8 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_S18) |

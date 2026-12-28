@@ -1,6 +1,8 @@
 /* NavTex, DSC and Feld Hell receive on the radio: see decrx.h */
 #include <string.h>
 #include "decrx.h"
+#include "pktrx.h"
+#include "bank2.h"   /* BANK2_CODE: decrx_feed, called by Pmr171Dec_Tick in the main loop only */
 
 void decrx_ring_init(struct decrx_ring *r) { r->head = r->tail = 0; r->overruns = 0; }
 
@@ -156,8 +158,9 @@ bool decrx_open(struct decrx *d, uint8_t mode, uint32_t tap_rate, decrx_text_cb 
     case DECRX_DSC_HF: { struct dsc_cfg c; dsc_cfg_hf(&c, (float)d->fs); return dsc_init(&d->u.dsc, &c, decrx_dsc_call, d); }
     case DECRX_DSC_VHF: { struct dsc_cfg c; dsc_cfg_vhf(&c, (float)d->fs); return dsc_init(&d->u.dsc, &c, decrx_dsc_call, d); }
     case DECRX_APRS: { struct afsk_cfg c; afsk_cfg_bell202(&c, (float)d->fs);
-        hdlc_multi_init(&d->u.pkt.h, AFSK_SLICERS, (uint32_t)(HDLC_MULTI_BITS * c.fs / c.baud), decrx_packet_frame, d);
-        return afsk_demod_init(&d->u.pkt.m, &c) && afsk_demod_slicers(&d->u.pkt.m, AFSK_SLICERS); }
+        const unsigned k = afsk_demod_packet(&d->u.pkt.m, &d->u.pkt.f, &c);
+        hdlc_multi_init(&d->u.pkt.h, k, (uint32_t)(HDLC_MULTI_BITS * c.fs / c.baud), decrx_packet_frame, d);
+        return k > 0u; }
     default: { struct hell_cfg c; hell_cfg_default(&c, (float)d->fs); return hell_rx_init(&d->u.hell, &c, NULL, 0, decrx_hell_col, d); }
     }
 }
@@ -183,7 +186,7 @@ bool decrx_open_wefax(struct decrx *d, uint32_t tap_rate, struct wefax_rx *rx, u
     return wefax_rx_init(rx, (float)d->fs, lpm, width, row, user);
 }
 
-void decrx_feed(struct decrx *d, const float *x, size_t n)
+BANK2_CODE void decrx_feed(struct decrx *d, const float *x, size_t n)
 {
     float a[128], b[64];
     while (n) {
@@ -211,6 +214,8 @@ void decrx_feed(struct decrx *d, const float *x, size_t n)
     }
 }
 
+bool decrx_packet_locked(const struct decrx *d) { return d->mode == DECRX_APRS && afsk_demod_dcd(&d->u.pkt.m); }
+
 static void put(char *out, size_t *n, size_t max, const char *s)
 {
     for (; *s && *n + 1u < max; s++) out[(*n)++] = *s;
@@ -237,18 +242,26 @@ size_t decrx_aprs_line(const struct ax25_frame *f, char *out, size_t max)
 /* a good frame: one PACKET record, and its line to the screen (not a DECODE text record) */
 void decrx_packet_frame(void *user, const uint8_t *frame, size_t len)
 {
+    decrx_packet_rx(user, frame, len, 0u);
+}
+
+void decrx_packet_rx(void *user, const uint8_t *frame, size_t len, unsigned flags)
+{
     struct decrx *d = user;
     static struct ax25_frame f;         /* 352 bytes: off the main loop's stack */
     if (len > AX25_FRAME_MAX || !ax25_decode(frame, len, &f)) return;
     decrx_flush(d);
     d->cur.decoder = (uint8_t)DECRX_DEC_PACKET; d->cur.kind = 0;
-    d->cur.b[0] = 0; d->cur.b[1] = 0;   /* port 0 (RF), heard */
+    d->cur.b[0] = 0;                    /* port 0 (RF), heard */
+    d->cur.b[1] = (flags & PK_RX_LOW_FEC) ? (uint8_t)DECRX_PKT_LOW_FEC : 0u;
     memcpy(d->cur.b + 2, frame, len);
     d->cur.len = (uint16_t)(2u + len);
     decrx_flush(d);
     if (!d->text) return;
     char line[DECRX_APRS_LINE + 1u];
-    const size_t n = decrx_aprs_line(&f, line, sizeof line);
+    size_t n = 0;
+    if (flags & PK_RX_LOW_FEC) put(line, &n, sizeof line, "[low FEC] ");   /* no CRC: may be wrong */
+    n += decrx_aprs_line(&f, line + n, sizeof line - n);
     for (size_t i = 0; i < n; i++) d->text(d->user, line[i]);
     d->text(d->user, '\n');
 }

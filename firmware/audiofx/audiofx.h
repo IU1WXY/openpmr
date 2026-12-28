@@ -113,4 +113,10 @@ unsigned afx_comp_mults(const struct afx_comp *c, unsigned n);
  * the edges used go to *lo and *hi.  Cost: the count, in multiplies a sample. */
 unsigned afx_bp_design(int *lo, int *hi, float fs, float h[AFX_BP_TAPS_MAX]);
 
+/* CW: a station on the dial is heard at the pitch.  1 when a filter width Hz wide around centre (0: from 0 Hz up) does not
+ * pass the pitch with AFX_CW_INSIDE Hz to spare; *lo and *hi are then edges as far apart with the pitch in the middle, or from
+ * 0 Hz up.  0, and nothing written, when it does. */
+#define AFX_CW_INSIDE 50
+int afx_cw_edges(int centre, int width, int pitch, int *lo, int *hi);
+
 #endif

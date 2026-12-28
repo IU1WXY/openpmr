@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The emulated PMR-171. run.sh starts it from this folder, so every path here is relative to it.
+include @models/H7Spi.cs
+include @models/H7Dma.cs
+include @models/FastDwt.cs
+include @models/ST7789.cs
+include @models/SoftI2CBus.cs
+include @models/Pmr171Keys.cs
+include @models/Pmr171Web.cs
+mach create "pmr171"
+machine LoadPlatformDescription @../../build/emulator/stm32h7.repl
+machine LoadPlatformDescription @pmr171.repl
+machine PyDevFromFile @adc12.py 0x40022000 0x400 True "adc12"
+# No SAI model: its data moves by DMA alone. The HAL waits up to a second at each start for a FIFO level.
+sysbus Tag <0x40015814 4> "SAI1A_SR" 0x20000
+sysbus Tag <0x40015834 4> "SAI1B_SR" 0x20000
+sysbus Tag <0x40015C14 4> "SAI2A_SR" 0x20000
+sysbus Tag <0x40015C34 4> "SAI2B_SR" 0x20000
+sysbus LoadELF @../../build/emulator/fw.elf
+# Renode guesses where the vector table is from the ELF, and a block for ITCM in it makes the guess wrong
+sysbus.cpu VectorTableOffset 0x08020000
+logLevel 3
+# These three keep it at real time on a desktop PC. The real core does up to 400 million instructions a
+# second, this gives 50, and the audio stream at half rate leaves the screen enough of them, so what the
+# firmware times by audio blocks takes twice as long. For right audio timing: 60 and 48000, about 1.2
+# times slower than real time on the PC this was written on.
+emulation SetGlobalQuantum "0.001"
+sysbus.cpu PerformanceInMips 50
+sysbus.dma2 SampleRate 24000
+# When the firmware restarts itself, Renode would start it again from address 0 and report a power-on. The
+# restart keeps the RAM, so the firmware must see that this is none: RMVF clears the reset flags in RCC_RSR.
+macro reset
+"""
+    sysbus.cpu VectorTableOffset 0x08020000
+    sysbus WriteDoubleWord 0x580244D0 0x00010000
+"""
+sysbus.web Start $port
+start

@@ -11,7 +11,8 @@
  *      setting the switch selects for the frequency must be the ones the row
  *      was derived from (txp_hw_path); Wide open takes what the switch picks;
  *   3. TX lock (a setting, off by default);
- *   4. Regional only: inside one allocation of the selected region.
+ *   4. Regional only: inside one allocation of the selected region, in a mode the
+ *      region's plan doesn't leave out there (txp_narrow).
  * The span is the frequency plus the mode's width on each side.  The PA comes
  * from the row (Wide open: the stock's ALL table, HF below 74 MHz), never
  * from a separate frequency compare.  txp_check() is steps 1, 3 and 4 alone,
@@ -44,7 +45,14 @@ typedef enum {
     TXP_REFUSED_RX_ONLY,        /* the receive-only image (PMR171_RX_ONLY)      */
     TXP_REFUSED_BOARD_UNKNOWN,  /* a board the image does not know (rfp_board)  */
     TXP_REFUSED_NO_CALIB,       /* no calibration loaded (eepromcal): TX off    */
-    TXP_RESULT_COUNT
+    TXP_REFUSED_STORE,          /* TX lock not known: no settings loaded (store) */
+    TXP_RESULT_COUNT,
+    /* vu-join: V/UHF in a mode its band doesn't key in (txswitch.c vu_modes), from Pmr171TxPolicy_CheckTx alone, after
+     * txp_check's own answers.  Past the count: the number is the wire's (TXR_VU_MODE, 70), so it goes out as it is. */
+    TXP_REFUSED_VU_MODE = 70,
+    /* vu-2m-fix: the same refusal on a band shut for its stray signals in every mode (2 m): 76, TXR_SPUR's, since "FM only"
+     * would send the user to FM, which is refused there too */
+    TXP_REFUSED_SPUR = 76
 } txp_result_t;
 
 typedef enum {
@@ -82,6 +90,12 @@ typedef enum {
 #endif
 #ifndef TXP_WIDE_HI
 #define TXP_WIDE_HI 520000000u
+
+/* band-4m: 1 puts 70.0-70.5 MHz (4 m) in the hardware bound, so Filters and Regional let it transmit.  0 until the
+ * bench rows of docs/reports/band-4m.md are measured; Wide open doesn't read the bound. */
+#ifndef TXP_4M_TX
+#define TXP_4M_TX 0
+#endif
 #endif
 /* The stock's ALL PA table: HF below this, VHF/UHF from it (tx-bound, PA). */
 #define TXP_PA_VU_FROM_HZ 74000000u
@@ -135,6 +149,13 @@ extern const txp_plan_t  txp_plans[TXP_REGION_COUNT];
  * MURS, FRS/GMRS and PMR446, from the channel sets (firmware/chansets).  Same
  * index; entry 0 (none) is empty.  No mode or bandwidth rule of their own. */
 extern const txp_plan_t  txp_services[TXP_REGION_COUNT];
+
+/* A stretch of band where the plans of these regions (bit r for txp_region_t r) leave
+ * out these modes (bit m for txp_mode_t m), being wider than the plan's source allows
+ * there.  Regional only: a signal that touches the stretch is refused. */
+typedef struct { uint32_t lo_hz, hi_hz; uint8_t regions, modes; } txp_narrow_t;
+extern const txp_narrow_t txp_narrow[];
+extern const size_t      txp_narrow_count;
 
 /* Occupied width below and above the frequency for each mode, in Hz. */
 typedef struct { uint32_t below_hz, above_hz; } txp_span_t;

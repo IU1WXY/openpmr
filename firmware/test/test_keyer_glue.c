@@ -20,6 +20,8 @@ static uint8_t ka_mine;
 #include LEAVE_SRC
 #endif
 
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
 struct stub_ts ts;
 static uint32_t now_ms = 1000, keys, freq = 14200000u;
 static int fails, checks, requests, offs, ptt, other, path = 1, music, latch, protect_refuse, stick, no_audio;
@@ -30,13 +32,24 @@ static txp_settings_t S;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 uint32_t HAL_GetTick(void) { return now_ms; }
-int RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
+/* fix-366-3: a flash erase held the main loop for ms: the requests asked before its end are dropped, and for `settle` ms
+ * more none is taken (radio_management.c's TxStale and TxWait; test_stopkeys has their own text) */
+static uint32_t erases, settle_t0, settle;
+static int RadioManagement_TxStale(void) { return now_ms - settle_t0 < settle; }
+int RadioManagement_TxWait(uint32_t *seen) { const int s = erases != *seen; *seen = erases; return RadioManagement_TxStale() || s; }
+__attribute__((unused)) static void stop_for(uint32_t ms, uint32_t more)
+{
+    now_ms += ms; erases++; settle_t0 = now_ms; settle = more;
+    if (ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = 0;
+}
+int RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale() || ts.tx_disable != 0; }
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = 1; }
 /* TX off at once, or as the PTT handler does: after off_ticks ticks, unless a PTT request comes first */
 void RadioManagement_Request_TxOff(void)
 {
     offs++;
     ts.ptt_req = 0;
+    if (ky_on) { ts.tx_stop_req = 1; return; }
     if (off_ticks && ts.txrx_mode == TRX_MODE_TX) { ts.tx_stop_req = 1; off_left = off_ticks; }
     else ts.txrx_mode = TRX_MODE_RX;
 }
@@ -70,6 +83,7 @@ static uint32_t txn, mic_in_tx, loud_silence;
 
 /* RadioManagement_SwitchTxRx's key-up (the policy, then the protection), then the PTT handler's chain,
  * the stubbed trip, the glue's tick and 10 ms of TX audio */
+static int ups_sound, ups_none, left_on;   /* the clip's key-ups with it told to the path rule (txc_fill), without; TX off and still told */
 static void pass(int ms)
 {
     for (int k = 0; k < ms; k += 10) {
@@ -80,8 +94,10 @@ static void pass(int ms)
             if (switch_latch) { latch = switch_latch; latch_at = now_ms; switch_latch = 0; }   /* Pmr171TxProtect_Refused */
             else if (latch) latch_at = now_ms;  /* a key request keeps the latch */
             if (!ts.tx_disable && txp_check(&S, freq, tmode()) == TXP_OK && !protect_refuse && latch == TXPR_OK
-                && !keyup_ans)
+                && !keyup_ans) {
+                if (Pmr171Keyer_Holding()) { if (Pmr171Keyer_Sound() == 1) ups_sound++; else ups_none++; }
                 ts.txrx_mode = TRX_MODE_TX;
+            }
         }
         if (ts.tx_stop_req && ts.txrx_mode == TRX_MODE_TX) {
             if (ts.ptt_req) ts.tx_stop_req = ts.ptt_req = 0;   /* a PTT request cancels the stop */
@@ -91,6 +107,7 @@ static void pass(int ms)
         if (ts.txrx_mode == TRX_MODE_TX && !Pmr171Keyer_Holding() && !other && !ptt && !ts.tx_stop_req) ts.txrx_mode = TRX_MODE_RX;
         if (trip_at && now_ms >= trip_at && ts.txrx_mode == TRX_MODE_TX) { ts.txrx_mode = TRX_MODE_RX; latch = trip_why; latch_at = now_ms; trip_at = 0; }
         Pmr171Keyer_Tick();
+        left_on += ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req && !Pmr171Keyer_Holding() && Pmr171Keyer_Sound() != 0;
         if (!no_audio) {
             float a[480];
             for (int i = 0; i < 480; i++) a[i] = 1234.0f;      /* the mic */
@@ -178,6 +195,7 @@ int main(void)
     keys = 0;
     pass(1200);
     CHECK(ts.txrx_mode == TRX_MODE_RX && offs == 1 && !Pmr171Keyer_Holding(), "unkeyed once at the clip's end");
+    CHECK(ups_sound == 1 && ups_none == 0 && Pmr171Keyer_Sound() == 0, "the path rule knows of the clip at its key-up, not after TX");
     CHECK(Pmr171Keyer_State() == KEYER_STOPPED && Pmr171Keyer_Why() == KEYER_WHY_DONE, "stopped, done");
     CHECK(txn >= 48000u + PMR171_KEYER_TAIL * KEYER_UP && txn <= 48000u + PMR171_KEYER_TAIL * KEYER_UP + 960u,
           "the clip and its 20 ms tail took %u samples at 48 kHz", txn);
@@ -346,6 +364,20 @@ int main(void)
     pass(30000);
     CHECK(requests == 1, "no key-up after");
 
+    /* ptt-stops-send: the mic's press as the interrupt gives it (the line reads as up), on the air and in the gap */
+    for (int st = 0; st < 2; st++) {
+        fresh();
+        CHECK(!Pmr171Keyer_Sending(), "nothing sent");
+        Pmr171Keyer_Send(0, 1);
+        pass(st ? 1500 : 400);
+        CHECK(Pmr171Keyer_Sending() && (ts.txrx_mode == TRX_MODE_TX) == (st == 0), "a clip %s", st ? "in the loop's gap" : "on the air");
+        Pmr171Keyer_PttPress();
+        pass(10);
+        CHECK(Pmr171Keyer_Why() == KEYER_WHY_PTT && offs == 1 && ts.txrx_mode == TRX_MODE_RX, "PTT ends it at once: why %u offs %d", Pmr171Keyer_Why(), offs);
+        pass(30000);
+        CHECK(requests == 1 && !Pmr171Keyer_Sending(), "the loop doesn't go on");
+    }
+
     /* any PTT source (Pmr171Ptt_Press): Bluetooth's PTT mid-clip; TX left to it, with the mic */
     fresh();
     Pmr171Keyer_Send(0, 0);
@@ -454,6 +486,8 @@ int main(void)
     CHECK(Pmr171Keyer_Why() == KEYER_WHY_KEY, "the starting key, let go and pressed again: stopped");
 
     /* the TX timer bounds the clip up front */
+    fresh(); tot_s = 65; CHECK(tot_ms() == 60000u, "10 min: 60 s at most"); tot_s = 62; CHECK(tot_ms() == 60000u, "2 min: 60 s at most");
+    tot_s = 61; CHECK(tot_ms() == 0u, "off: no limit from the timer");
     fresh(); tot_s = 40;
     Pmr171Keyer_Send(0, 0);
     CHECK(K.max_ms == 40000u, "TOT 40 s: clips up to 40 s");
@@ -488,6 +522,34 @@ int main(void)
         pass(30000);
         CHECK(ts.txrx_mode == TRX_MODE_RX && requests == 1, "mic PTT case %d: let go, RX and no key-up after", lp);
     }
+
+    /* fix-366-3: a repeat due as a flash erase holds the main loop, or a send whose request it dropped, waits for its end:
+     * the whole clip goes out and the loop runs on */
+    for (int asked = 0; asked < 2; asked++) for (int more = 0; more <= 2000; more += more ? 1950 : 50) {
+        fresh();
+        keyer_loop_set(&K, 3, 2000);
+        CHECK(Pmr171Keyer_Send(0, 1) == KEYER_OK, "stop %d %d: a loop of 3", asked, more);
+        pass(1500);
+        CHECK(requests == 1 && ts.txrx_mode == TRX_MODE_RX && Pmr171Keyer_State() == KEYER_GAP, "stop %d %d: in the gap", asked, more);
+        const uint32_t whole = txn;             /* the first send, with no stop */
+        while (now_ms < K.gap_t0 + K.gap_ms - 100u) pass(10);
+        for (int k = 0; asked && requests == 1 && k < 60; k++) pass(10);
+        CHECK(requests == 1 + asked, "stop %d %d: asked %d", asked, more, requests);
+        stop_for(700, (uint32_t)more);
+        pass(more);
+        CHECK(requests == 1 + asked && Pmr171Keyer_Refused() == PMR171_KEYER_R_NONE, "stop %d %d: waits, refused %d", asked, more, Pmr171Keyer_Refused());
+        txn = 0;
+        pass(1500);
+        CHECK(requests == 2 + asked && whole > 40000u && txn == whole, "stop %d %d: the clip whole: %u", asked, more, (unsigned)txn);
+        pass(8000);
+        CHECK(Pmr171Keyer_Why() == KEYER_WHY_CAP && keyer_sends(&K) == 3u && ts.txrx_mode == TRX_MODE_RX, "stop %d %d: the loop to its end, why %d", asked, more, Pmr171Keyer_Why());
+    }
+    fresh();
+    CHECK(Pmr171Keyer_Send(0, 0) == KEYER_OK, "stop: a send");
+    stop_for(700, 50);
+    ts.tx_disable = 1;
+    pass(200);
+    CHECK(Pmr171Keyer_Why() == KEYER_WHY_REFUSED && ts.txrx_mode == TRX_MODE_RX, "a refusal after a stop is still one");
 
     /* review 165, 2: a loop ends when the frequency, band or mode changes (the panel's dial and CAT
      * both write df.tune_new and ts.dmod_mode; the host has the one variable for each) */
@@ -751,6 +813,25 @@ int main(void)
 #else
     printf("keyer glue: the leave test skipped, no uiapps glue\n");
 #endif
+    test_key_ups();
+    CHECK(ups_sound > 1 && ups_none == 0 && left_on == 0, "every key-up of a clip known to the path rule: %d, not known %d, left on after TX %d", ups_sound, ups_none, left_on);
     printf("keyer glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
+}
+
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+#define KY_KEYER
+#include "pttkey.h"
+static void clip_pass(void)
+{
+    float a[144] = { 0 };
+    Pmr171Keyer_Tick();
+    (void)Pmr171Keyer_TxAudio(a, 144);
+}
+static bool st_clip(void) { fresh(); return Pmr171Keyer_Send(0, 0) == KEYER_OK; }
+static bool st_loop(void) { fresh(); return Pmr171Keyer_Send(0, 1) == KEYER_OK; }
+static void test_key_ups(void)
+{
+    ky_steps("a voice keyer clip", st_clip, clip_pass);
+    ky_steps("a voice keyer loop", st_loop, clip_pass);
 }

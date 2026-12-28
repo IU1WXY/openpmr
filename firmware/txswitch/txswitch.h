@@ -66,6 +66,8 @@ typedef struct {
     uint8_t    dac_bias_ch, dac_drive_ch;          /* 1 or 2: TXSW_K_DAC_ROLES */
     uint8_t    dac_bias[TXSW_BANDS], dac_drive[TXSW_BANDS];   /* 8-bit right-aligned, as the stock writes DHR8R1/2: TXSW_K_DAC_HF/VU */
     uint8_t    dac_step_ch[TXSW_BANDS]; /* the channel the stock's power step drives: HF 2 (0x08045f54), VHF/UHF 1 (0x08045590) */
+    uint32_t   fm_hi_hz;                /* fix-15-fm28: FM at 2.5 kHz deviation keys the BK4819 direct, no IF, from
+                                           here up (txc_fm_hi); 0: the stock's TXC_FM_HI_HZ, 28 MHz */
     uint32_t   known;                   /* bit per txsw_known_t */
 } txsw_row_t;
 
@@ -77,6 +79,9 @@ typedef struct {
 } txsw_op_t;
 
 const txsw_row_t *txsw_row(uint8_t model, uint8_t variant);   /* NULL: no row */
+#define TXSW_FM_HI_DEFAULT 28000000u      /* the stock's direct-FM edge (V3.7.7; txcarrier's TXC_FM_HI_HZ) */
+uint32_t txsw_fm_hi_hz(uint8_t model);    /* fix-318: the one record of the direct-FM edge, read by txcarrier and hop:
+                                             the model row's fm_hi_hz, else TXSW_FM_HI_DEFAULT */
 /* The band of the path this frequency keys; TXSW_BANDS when none is known for it. */
 txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz);
 /* The known bits this frequency's band needs and lacks; all bits with no row.  0: may key. */
@@ -88,6 +93,14 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
 /* tx-vu: 1 when hz is on the VHF/UHF path and its drive values are not confirmed (TXSW_K_DAC_VU not
  * known, or vu_confirm 0): the key-up's own reason (txrefuse's TXR_VU_UNKNOWN), never a guessed value. */
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
+/* fix-333-2, vu-join: 1 when hz is on the VHF/UHF path and mode (a txp_mode_t) isn't open on that band: the one table
+ * is txswitch.c's vu_modes, a row a band, FM only today (only FM's keyed drive was read there: eepromcal_vup_factor).
+ * The key-up is refused (txrefuse's TXR_VU_MODE, 70); a mode set while keyed is refused (RadioManagement_SetDemodMode,
+ * #311), so the radio stays keyed in the mode it keyed in.  A V/UHF frequency in no row, or a mode out of range: 1.
+ * 0 on HF, off the paths, or with no row. */
+unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, uint8_t mode);
+/* fix-333-11: 1 when any V/UHF frequency of r from lo to hi (either order) is refused in mode: the same table over a span */
+unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint8_t mode);
 /* Steps 4-6, none while anything is missing: the source code, its strobe low, then (except on HF with
  * TXSW_SRC_CW) the wait and the strobe high, as the stock's latch 0x0805cc00; PB1 (HF) or PA9,
  * on HF PA9 too when source has TXSW_SRC_LINE and the row's hf_vu_pin is 1; the stock's exp 2 bits (txsw_exp2_stock); exp 1 bits 8-10 by source & 3
@@ -96,8 +109,8 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
 #define TXSW_SRC_CW   0x40u   /* the mode is CW and the tune flag is not already 1 (the stock's ts+0xb3 2, ts+0x142 not 1;
                                  ts+0x142 is UHSDR's ts.tune, set by the TUNE and the SWR sweep only after their key-up,
                                  so their own key-ups hold it low too, tune-strobe): the HF strobe stays low the whole
-                                 key-up (0x0805cc2e-0x0805cc44). This is the stock; ours also clears it during an SWR
-                                 sweep's scan (pmr171_txswitch_glue.c, "cw") */
+                                 key-up (0x0805cc2e-0x0805cc44), as the stock; the tune and the SWR sweep key in CW,
+                                 as the stock's helper 0x08057234 (tune-ui) */
 #define TXSW_SRC_CAT  2u      /* source & 3: a CAT key-up, the stock's ts+0x1c 2 (0x08094ecc): exp 1 bits 8-10 not written */
 /* tx-review-3 finding 5: the key-up's source from its caller.  from_line: the key-up came from a line on
  * the radio (the mic's PTT or the paddle), never a CAT, link or tune key-up; dah: the mic's PTT line is
@@ -241,6 +254,26 @@ unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, 
  * step is an input (docs/reports/drive-gate.md). */
 unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
                         txsw_op_t *ops);
+
+/* ---- bias-offset: more pre-PA bias on a few bands ----
+ * 10 and 17 m send a signal at half the carrier's frequency at some drive levels, and more bias on the HF step channel
+ * (the stock's "PRE PA Bias", channel 2 on the PMR-171) shrinks it. A rule, never a value: on the bands of the table in
+ * txswitch.c (model, board variant A, power range, the stock's band index) that channel keys at a fraction, in percent,
+ * of the way from the band's own value to the unit's own 80 m value, both from the unit's calibration. Never below the
+ * band's own, never above 80 m's, twice the band's own (the stock's doubling on band indexes 0 to 3) or the stock's cap
+ * for the band, whichever is lowest; a unit whose 80 m value isn't higher, or can't be worked out, keys at the band's
+ * own. Every row is 0 percent, the stock's bias, until the owner says so. */
+#define TXSW_BI_80M 1u               /* the stock's band index of 80 m, on every band list */
+typedef struct { uint8_t model, variant, range, band_index, pct; } txsw_bias_t;
+/* The percent for a key-up: 0 for a band with no row; else pick when it isn't 0 (the developer row, a test image only),
+ * else the row's. 100 at most. */
+uint8_t txsw_bias_pct(uint8_t model, uint8_t variant, uint8_t range, uint8_t band_index, uint8_t pick);
+/* own + pct percent of the way to top, rounded down; own when top isn't higher */
+uint8_t txsw_bias_lift(uint8_t own, uint8_t top, uint8_t pct);
+/* txsw_drive_cal with the rule: the same steps, the HF step channel's value lifted; the same refusals. variant: the
+ * board's A, TXSW_ANY_VARIANT when not known (no row, so the band's own). */
+unsigned txsw_drive_bias(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c, uint8_t variant,
+                         uint8_t pick, txsw_op_t *ops);
 
 /* The check without TX (tx-cal-2): the inputs loaded and the values at hz, read over SWD in
  * receive against the stock's live ones.  Fixed layout, byte offsets in the comments. */

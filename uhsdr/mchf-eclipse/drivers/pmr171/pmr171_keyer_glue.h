@@ -38,6 +38,7 @@ int  Pmr171Keyer_Send(unsigned slot, unsigned loop);   /* keyer_send's results (
 void Pmr171Keyer_Stop(void);    /* a stop from the app: as a panel key */
 void Pmr171Keyer_PttPress(void);/* any PTT source (Pmr171Ptt_Press), interrupts too: the next tick stops the send */
 void Pmr171Keyer_Tick(void);    /* the main loop: stop causes, the key-up's outcome, the clip's end, a loop's gap */
+int  Pmr171Keyer_Sound(void);   /* a clip has the TX sound, from before its key-up to its end */
 int  Pmr171Keyer_Holding(void); /* 1 from a granted key-up to its unkey: the PTT handler holds TX on */
 uint8_t Pmr171Keyer_State(void);     /* enum keyer_state */
 uint8_t Pmr171Keyer_Why(void);       /* enum keyer_why of the last stop */

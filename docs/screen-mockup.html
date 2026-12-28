@@ -299,7 +299,7 @@ const SETR=[
  {l:'Apps shown',o:['all','used ones first'],i:0,h:'The order of the apps screen.'},
  {l:'TX lock',o:['off','on'],i:0,h:'Off by default. On, the radio will not transmit at all until you turn it off here.'},
  {l:'TX range',o:['filters','regional','wide open'],i:0,hs:['Transmit wherever the radio\'s filters and PA cover. The default.','Only the bands of the region set below, inside what the filters cover.','Anywhere the radio tunes. The SWR trip and the other protections still hold.']},
- {l:'Region',o:['not set','IARU region 1','IARU region 2','IARU region 3'],i:0,h:'Used by the regional TX range and the band list.'},
+ {l:'Region',o:['not set','IARU region 1','IARU region 2','IARU region 3'],i:0,h:'1 Europe, Africa, Mideast, Russia, Mongolia; 2 Americas, Greenland, Hawaii; 3 Asia, Iran, Pacific'},
  {l:'Clock',o:['from GPS','from the laptop','set by hand'],i:0,h:'Where the time comes from. FT8 needs it right to within a second.'},
  {l:'Scan range',o:['the band','two channels','channels list'],get i(){return SCS.range},set i(v){SCS.range=v},h:'What a scan covers in VFO mode: the band, between the two channels below, or your channels list.'},
  {l:'Scan from channel',get v(){return SCS.from},set v(x){SCS.from=x},min:1,max:1000,h:'The first channel of a scan between two channels.'},

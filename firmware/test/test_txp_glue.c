@@ -5,12 +5,21 @@
  */
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "rfpath.h"
+#include "txswitch.h"
 #include GLUE_SRC
 
 struct stub_ts ts;
 static int cal_loaded = 1;
 int Pmr171EepromCal_Loaded(void) { return cal_loaded; }
+/* the switch glue's rule over the real table (txswitch.c vu_modes) */
+int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
+{
+    return txsw_vu_mode_refused(txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT), hz, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u
+           ? hz >= 144000000u && hz <= 148000000u ? 76 : 70 : 0;   /* vu-2m-fix: the stray signals first on 2 m; test_unknown_board runs the glue's own */
+}
 struct rfp_board pmr171_board = { .model = 6, .a = 2 };   /* this unit, as found at start-up */
 static int fails, variant_known = 1;
 static int rechecks;
@@ -51,13 +60,60 @@ static void t_cw_carrier(void)
     ts.cw_sidetone_freq = 0;
 }
 
+/* region-plans: the band list's 40 m ends where the region's plan does.  Read from radio_management.c: the row each
+ * region's set names, then that row's start and size. */
+static void t_band_list_40m(void)
+{
+    static char c[400000];
+    FILE *f = fopen("../uhsdr/mchf-eclipse/drivers/ui/radio_management.c", "rb");
+    CHECK(f != NULL);
+    if (!f) return;
+    const size_t n = fread(c, 1, sizeof c - 1u, f);
+    fclose(f);
+    CHECK(n > 0 && n < sizeof c - 1u);
+    c[n] = 0;
+    for (uint8_t r = TXP_REGION_ITU1; r <= TXP_REGION_ITU3; r++)
+    {
+        char key[48], row[32] = "";
+        snprintf(key, sizeof key, "bandInfo_region%u[MAX_BAND_NUM]", (unsigned)r);
+        const char *p = strstr(c, key);
+        p = p ? strstr(p, "&bi_40m_") : NULL;
+        CHECK(p && sscanf(p, "&%30[a-z0-9_]", row) == 1);
+        snprintf(key, sizeof key, "BandInfo %s =", row);
+        p = strstr(c, key);
+        const char *t = p ? strstr(p, ".tune = ") : NULL, *z = p ? strstr(p, ".size = ") : NULL;
+        CHECK(t && z);
+        if (!t || !z) continue;
+        const uint32_t lo = (uint32_t)strtoul(t + 8, NULL, 10), hi = lo + (uint32_t)strtoul(z + 8, NULL, 10);
+        unsigned seen = 0;
+        for (size_t i = 0; i < txp_plans[r].count; i++)
+            if (!strcmp(txp_plans[r].ranges[i].name, "40 m"))
+            {
+                seen++;
+                CHECK(txp_plans[r].ranges[i].lo_hz == lo && txp_plans[r].ranges[i].hi_hz == hi);
+            }
+        CHECK(seen == 1);
+    }
+}
+
 int main(void)
 {
+    ts.configstore_in_use = CONFIGSTORE_IN_USE_FLASH;   /* the settings loaded */
     /* Filters, the default: the PA the row names. */
     CHECK(Pmr171TxPolicy_KeyUp(14200000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
     CHECK(Pmr171TxPolicy_KeyUp(53000000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
     CHECK(Pmr171TxPolicy_KeyUp(145000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
     CHECK(Pmr171TxPolicy_KeyUp(435000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
+    /* vu-join: V/UHF's modes by band, from the one check every key-up and pre-check asks: 70, or 76 on 2 m, and no PA; HF not touched */
+    static const uint8_t dm[] = { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_DIGI };
+    for (unsigned i = 0; i < sizeof dm; i++) {
+        CHECK(Pmr171TxPolicy_KeyUp(145000000u, dm[i]) == TXP_REFUSED_SPUR && pmr171_tx_pa == TXP_PA_NONE);
+        CHECK(Pmr171TxPolicy_Check(435000000u, dm[i]) == TXP_REFUSED_VU_MODE && !Pmr171TxPolicy_FreqOk(435000000u, dm[i]));
+        CHECK(Pmr171TxPolicy_Check(50200000u, dm[i]) == TXP_OK && Pmr171TxPolicy_FreqOk(14200000u, dm[i]));
+    }
+    ts.tx_disable = TX_DISABLE_ALWAYS;   /* the policy's own answers come first */
+    CHECK(Pmr171TxPolicy_Check(145000000u, DEMOD_USB) == TXP_REFUSED_TX_LOCK);
+    ts.tx_disable = 0;
     CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_HW_BOUND && pmr171_tx_pa == TXP_PA_NONE);
     CHECK(Pmr171TxPolicy_KeyUp(14200000u, 200) == TXP_REFUSED_BAD_MODE);
     /* No selection (variant unknown): refused in every TX range. */
@@ -83,6 +139,16 @@ int main(void)
     ts.tx_disable = TX_DISABLE_ALWAYS;
     CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_TX_LOCK && pmr171_tx_pa == TXP_PA_NONE);
     ts.tx_disable = 0;
+    /* store-v2-fix 1: no settings loaded (the store closed or not moved), so TX lock is not known: TX off */
+    ts.configstore_in_use = CONFIGSTORE_IN_USE_ERROR;
+    /* store-v2-fix-3 1: refused with the store as its reason, and the Transmit row's lock reads on */
+    CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_STORE && pmr171_tx_pa == TXP_PA_NONE);
+    CHECK(Pmr171TxPolicy_Check(100000000u, DEMOD_FM) == TXP_REFUSED_STORE && Pmr171TxPolicy_LockOn() == 1);
+    ts.tx_disable = TX_DISABLE_ALWAYS;   /* the user's own lock as well: that is the reason given */
+    CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_TX_LOCK);
+    ts.tx_disable = 0;
+    ts.configstore_in_use = CONFIGSTORE_IN_USE_FLASH;
+    CHECK(Pmr171TxPolicy_LockOn() == 0);
     /* Regional needs a region; its mirror follows the choice. */
     CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_REGIONAL) == TXP_REFUSED_NO_REGION && pmr171_tx_range == TXP_RANGE_WIDE);
     CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_COUNT) == TXP_REFUSED_BAD_RANGE);
@@ -96,7 +162,7 @@ int main(void)
     {
         static const struct { uint32_t hz; uint8_t mode; } f[] = {
             { 50200000u, DEMOD_FM }, { 52525000u, DEMOD_FM }, { 146520000u, DEMOD_FM }, { 147420000u, DEMOD_FM },
-            { 446000000u, DEMOD_FM }, { 445950000u, DEMOD_FM }, { 50125000u, DEMOD_USB }, { 144200000u, DEMOD_USB } };
+            { 446000000u, DEMOD_FM }, { 445950000u, DEMOD_FM }, { 50125000u, DEMOD_USB }, { 144200000u, DEMOD_FM } };   /* vu-join: USB there is 70, above */
         for (unsigned i = 0; i < sizeof f / sizeof f[0]; i++)
             for (uint8_t r = TXP_RANGE_FILTERS; r < TXP_RANGE_COUNT; r++)
                 CHECK(Pmr171TxPolicy_SetTxRange(r) == TXP_OK && Pmr171TxPolicy_FreqOk(f[i].hz, f[i].mode));
@@ -166,6 +232,7 @@ int main(void)
     }
     CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_COUNT) != TXP_OK && bandinfo_idx == want[pmr171_region]);
     t_cw_carrier();
+    t_band_list_40m();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("txp glue: all passed\n");
     return 0;

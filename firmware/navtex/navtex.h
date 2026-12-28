@@ -10,15 +10,15 @@
  * Each character is a 7-bit word with four B and three Y elements (35 words),
  * sent first bit = most significant. Every character goes out twice: the DX
  * copy, and the RX copy five character slots later, DX and RX slots
- * alternating. The receiver locks to the 7-bit boundary that gives the most
- * valid words, learns which slots are DX from the phasing signals and from
- * copies that match, and takes the DX copy when it is valid, else the RX copy,
- * else prints '*'. Messages are framed by "ZCZC B1B2B3B4" and "NNNN"; one with
+ * alternating. The receiver keeps each bit's strength, not only its sign: it
+ * adds the two copies and takes the four strongest of the seven as the B's (each
+ * of the 35 such words is a character), or prints '*' when the choice is close to
+ * even. It locks to the place in the 14-bit cycle where the copies agree and
+ * make good words, or the phasing signals stand. Messages are framed by "ZCZC B1B2B3B4" and "NNNN"; one with
  * no NNNN is closed, marked incomplete, after a set time with no characters.
  *
- * The bits come from fsk/fsk.c, the two-tone energy detector: packet/afsk.c's
- * discriminator was tried first and failed 3 dB sooner. Portable C11, no
- * allocation.
+ * Each tone is summed over exactly one bit (the matched filter); a slow bit
+ * clock follows where those sums are largest. Portable C11, no allocation.
  */
 #ifndef NAVTEX_H
 #define NAVTEX_H
@@ -26,7 +26,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "fsk.h"
 
 /* the 35 symbols, in table order */
 enum { NTX_CR = 26, NTX_LF, NTX_LTRS, NTX_FIGS, NTX_SP, NTX_BLANK, NTX_ALPHA, NTX_BETA, NTX_RQ, NTX_NSYM };
@@ -55,16 +54,23 @@ enum navtex_ev { NAVTEX_CHAR, NAVTEX_MSG_START, NAVTEX_MSG_END };
  * carry the message header (and at the end, its counts) */
 typedef void (*navtex_cb)(void *user, enum navtex_ev ev, char c, const struct navtex_msg *m);
 
+#define NAVTEX_BOX 24u        /* samples a bit after the first sums, at most: 15 from 12 kHz */
 struct navtex_rx {
-    struct fsk_rx dm;
+    float osc[2], rot[2], tosc[2], trot[2];   /* mixers: to the centre, and the half shift at the lower rate */
+    float ai, aq;            /* sums of samples to one at about 1500 Hz */
+    float box[NAVTEX_BOX][4], sum[4], fresh[4];   /* the B and Y tones, complex, summed over the last bit */
+    float phase_b, step, zi, zq;   /* the bit clock, and where in a bit the sums are largest */
+    float soft[64];          /* the last bits, B (+) or Y (-), as heard */
+    float right[14];         /* how well each place in the 14-bit cycle does as the end of an RX slot */
+    float now; uint8_t gap;  /* the last characters' fit; how many in a row were too poor to print */
+    uint32_t nb;             /* bits so far */
+    uint8_t k, dec, bp, nbox;
+    bool invert;
     navtex_cb cb;
     void *user;
-    float score[7];          /* how often each bit phase gives a valid word */
-    float par;               /* > 0: odd slots carry the RX copies */
-    uint32_t slot, idle, timeout;
-    int8_t phase;            /* locked bit phase, -1 when not locked */
-    uint8_t sr, bitn, figs, state, hdr_n;
-    uint8_t ring[8];         /* the last slots' words */
+    uint32_t idle, timeout;
+    int8_t phase;            /* the place that ends the RX slots, -1 when not locked */
+    uint8_t figs, state, hdr_n;
     char win[4], hdr[4];
     struct navtex_msg msg;
 };

@@ -1,5 +1,5 @@
 /* The key slots (firmware/keyslot) over the config store's key records
- * (Pmr171Flash_KeyPut, Pmr171Flash_KeyGet: sectors 10-11). */
+ * (Pmr171Flash_KeyPut, Pmr171Flash_KeyGet: the store in sectors 12-13; 10-11 hold the slots from before the move). */
 #ifndef PMR171_CRYPT_GLUE_H
 #define PMR171_CRYPT_GLUE_H
 #include "keyslot.h"

@@ -9,7 +9,7 @@ enum { ST_COARSE = 0, ST_FINE, ST_POLISH, ST_LINE, ST_STOCK };
 
 /* PMR-171 (model 6, any variant): the stock's relay table (tuner job).  Relays
  * 0-3 configuration, 4-11 inductors, 12-19 capacitors.  Every value here is a
- * wanted position, as the planner pulses it (TUN_RLY_START); the stock's four
+ * wanted position, as the planner pulses it (the row's start, rly_pmr171); the stock's four
  * configuration patterns are its latched copy, and the wanted positions are
  * their inverse (docs/hardware-unknowns.md row 45).  Bypass: relays 0-3 at
  * 1 1 0 1 and every bank relay at 0, the positions the stock's start-up and
@@ -18,15 +18,48 @@ enum { ST_COARSE = 0, ST_FINE, ST_POLISH, ST_LINE, ST_STOCK };
  * third, 1 1 1 1 (wanted 0 0 0 0), is left out until traced.  Polarity 1 = in: a
  * guess (it fits bypass wanting every bank relay at 0 if bypass takes every
  * element out; not read). */
+/* fix-26-5 (#26 review, M3): the PMR-171's relay coils, the planner's old constants as a row: 20 relays in groups
+ * 0-3, 4-11 and 12-19, each relay's base code (+1 for position 1; in group 1, for position 0), and the start-up
+ * sequence's positions (relays 0, 1 and 3 at 1).  Another model's layout names its own, or none. */
+static const tun_rlymap_t rly_pmr171 = {
+    20u,
+    { 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2 },
+    { 0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10 },
+    1u << 1,
+    0x0000Bu,
+};
+
 static const tun_layout_t layouts[] = {
     { TUN_PMR171, 0, 1, 1800000u, 74000000u, 8, 8,
       { 4, 5, 6, 7, 8, 9, 10, 11 }, { 12, 13, 14, 15, 16, 17, 18, 19 },
       { 160, 200, 260, 320, 620, 1100, 2100, 4000 },
       { 15, 25, 45, 88, 155, 330, 660, 1200 },
       0x0000Bu, 2, { 0x8u, 0xCu, 0 }, 0xFu, 0, 5000u,   /* reach +-0.5 %: a default, not measured */
-      /* tune-power: docs/reports/power-steps-16dec.md, our forward meter's first step at 0.25 W or more:
+      /* the power floor (tune-power): docs/reports/power-steps-16dec.md, our forward meter's first step at 0.25 W or more, in FM:
        * 160 m 8 (0.32 W), 80 m 9 (0.32), 40 m 14 (0.29), 20 m 14 (0.34), 17 m 13 (0.40); no data elsewhere */
-      { 8, 9, 0, 14, 0, 14, 13, 0, 0, 0, 0, 0 } },
+      { 8, 9, 0, 14, 0, 14, 13, 0, 0, 0, 0, 0 },
+      /* fix-364: read on one radio, variant 2 on power range 0 (its steps over 12 gave more on 16 Dec, when range 1
+       * was still held at 12); the owner's meter at those steps, 0.1 W. FM's figures: CW and SSB send more at the same step */
+      2, 0, { 52, 50, 0, 43, 0, 54, 63, 0, 0, 0, 0, 0 },
+      /* tune-outside-2: 160, 40, 20 and 17 m.  Not 80 m: its readings are from before its drive cap (cap-80m) */
+      1u << 0 | 1u << 3 | 1u << 5 | 1u << 6,
+      /* tune-seven: that carrier's step nearest 7 W, in CW by the same sum as range 0's row below. None on 20 and 17 m: step
+       * 12 gives 4.9 W on 20 m and 13 8.5 W, step 11 5.0 W on 17 m and 12 8.5 W: the tune's step there, as before */
+      { 8, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0 }, { 70, 0, 0, 68, 0, 0, 0, 0, 0, 0, 0, 0 },
+      /* a tune's steps, by power range. A tune keys in CW, at the step's whole drive (1.000): never a figure read in
+       * another mode at the same step. FM sends 0.875 of it, USB 1.037. test_tuner.c works every row out from the readings */
+      { /* tune-range-2: range 0, read in FM only: CW step s gives what FM step s / 0.875 gave on the owner's meter. The
+         * lowest step at 0.25 W or more on our meter: 160 m 7 (0.32 W), 40 m 12 (0.27; by FM step 14's 0.27 W of
+         * 24 Dec 0.25, the limit itself), 20 m 12 (0.30), 17 m 11 (0.32).
+         * 80 m 11, under its drive cap (0.34 by the sum; on the radio on 25 Dec 2026 FM steps 10 and 12, the drive of CW 8.75 and
+         * 10.5, read 0.13 and 0.25 W, so 9 and 10 are too little) */
+        { 0, { 7, 11, 0, 12, 0, 12, 11, 0, 0, 0, 0, 0 }, { 52, 53, 0, 40, 0, 49, 50, 0, 0, 0, 0, 0 } },
+        /* tune-range: range 1, one radio at 12.0 and 13.8 V (tools/watts/readings.txt, and the forward readings in
+         * test/data/meter-fit-78.txt): the lowest step read there that gives 0.25 W on our meter and 5 W or less. 160 m 10
+         * (0.26 W) and 17 m 10 (0.25 to 0.26) sit on that limit, 40 m 13 (0.36 or more), 30 m 10 (0.29). None on 20, 15, 12
+         * and 10 m (step 10 reads under 0.25 W, step 13 gives 6.6 W or more), 80 m (step 13 not read on our meter) and 60 m */
+        { 1, { 10, 0, 0, 13, 10, 0, 10, 0, 0, 0, 0, 0 }, { 24, 0, 0, 42, 34, 0, 27, 0, 0, 0, 0, 0 } } },
+      &rly_pmr171 },
 };
 
 static const uint32_t band_edges[TUN_BANDS][2] = {
@@ -104,16 +137,169 @@ uint8_t tun_band(uint32_t hz)
     return TUN_NO_BAND;
 }
 
-uint8_t tun_tune_step(const tun_layout_t *lay, uint32_t hz)
+/* tune-range: the one choice of a tune's step: the row read on this board variant and power range; 0 no row, or none on
+ * hz's band. *dw: its power, 0.1 W */
+static uint8_t step_row(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz, uint8_t *dw)
 {
     const uint8_t b = tun_band(hz);
-    return lay && b < TUN_BANDS && lay->tune_step[b] ? lay->tune_step[b] : 1u;
+    *dw = 0;
+    if (!lay || b >= TUN_BANDS || variant != lay->floor_variant) return 0;
+    for (unsigned i = 0; i < TUN_RANGES; i++)
+        if (range == lay->tune[i].range) { *dw = lay->tune[i].dw[b]; return lay->tune[i].step[b]; }
+    return 0;
 }
 
-_Bool tun_tune_step_known(const tun_layout_t *lay, uint32_t hz)
+uint8_t tun_tune_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz)
+{
+    uint8_t dw;
+    const uint8_t st = step_row(lay, variant, range, hz, &dw);
+    return st ? st : 1u;
+}
+
+uint8_t tun_out_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz, uint16_t *dw)
 {
     const uint8_t b = tun_band(hz);
-    return lay && b < TUN_BANDS && lay->tune_step[b];
+    if (!lay || b >= TUN_BANDS || !(lay->out_bands >> b & 1u) || variant != lay->floor_variant || range != lay->floor_range)
+        return 0;
+    if (lay->out_step[b] && lay->out_dw[b] <= watt_w * 10u) {
+        *dw = lay->out_dw[b];
+        return lay->out_step[b];
+    }
+    uint8_t w;
+    const uint8_t st = step_row(lay, variant, range, hz, &w);
+    *dw = w;
+    return st;
+}
+
+uint8_t tun_tune_dw(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz)
+{
+    uint8_t dw;
+    (void)step_row(lay, variant, range, hz, &dw);
+    return dw;
+}
+
+const char *tun_out_none_text(char *buf, size_t n, uint32_t hz)
+{
+    static const uint8_t metres[TUN_BANDS] = { 160, 80, 60, 40, 30, 20, 17, 15, 12, 10, 6, 4 };
+    const uint8_t b = tun_band(hz);
+    if (b < TUN_BANDS) snprintf(buf, n, "No 7 W step known on %u m:\nset the power and key CW", (unsigned)metres[b]);
+    else               snprintf(buf, n, "No 7 W step known here:\nset the power and key CW");
+    return buf;
+}
+
+uint8_t tun_out_step(const uint16_t *dw, uint8_t top, uint8_t watt_w)
+{
+    uint8_t under = 0, best = 0;
+    for (uint8_t s = 1; s <= top; s++)
+        if (dw[s] != 0u && dw[s] <= TUN_OUT_DW)
+            under = s;
+    for (uint8_t s = 1; s <= top; s++) {
+        if (dw[s] == 0u)
+            continue;
+        const unsigned off = dw[s] > TUN_OUT_DW ? dw[s] - TUN_OUT_DW : TUN_OUT_DW - dw[s];
+        const unsigned was = !best ? 0xFFFFu : dw[best] > TUN_OUT_DW ? dw[best] - TUN_OUT_DW : TUN_OUT_DW - dw[best];
+        if (dw[s] <= watt_w * 10u && dw[s] <= TUN_OUT_MAX_DW && off < was)
+            best = s;
+        if (s > under)
+            break;
+    }
+    return best;
+}
+
+const char *tun_out_start_text(char *buf, size_t n, uint8_t step, uint16_t dw, uint8_t held)
+{
+    static const char *const why[] = { [TUN_OUT_BY_POWER] = "set 7W or more", [TUN_OUT_BY_WATT] = "see Watt protection", [TUN_OUT_BY_HEAT] = "PA cooling" };
+    if (dw != 0u && dw < TUN_OUT_LOW_DW && held != TUN_OUT_FULL && held <= TUN_OUT_BY_HEAT) {
+        if (dw >= 10u) snprintf(buf, n, "Tune at %uW: %s", (unsigned)((dw + 5u) / 10u), why[held]);
+        else           snprintf(buf, n, "Tune at 0.%uW: %s", (unsigned)dw, why[held]);
+        return buf;
+    }
+    if (dw >= TUN_OUT_LOW_DW || (step == 0u && dw == 0u))
+        snprintf(buf, n, "Tune carrier: let go to stop");
+    else if (dw >= 10u)
+        snprintf(buf, n, "Tune at about %u W: let go to stop", (unsigned)((dw + 5u) / 10u));
+    else if (dw)
+        snprintf(buf, n, "Tune at 0.%u W: let go to stop", (unsigned)dw);
+    else
+        snprintf(buf, n, "Tune at step %u: let go to stop", (unsigned)step);
+    return buf;
+}
+
+const char *tun_out_text(char *buf, size_t n, uint16_t dw, uint8_t step, uint16_t swr_x100, uint16_t good_x100, _Bool rest)
+{
+    const char *const again = rest ? "\n3 tries: wait 30 s" : ", hold TUNE again";
+    char at[20];
+    if (dw >= 10u) snprintf(at, sizeof at, "Tune %u W", (unsigned)((dw + 5u) / 10u));
+    else if (dw)   snprintf(at, sizeof at, "Tune 0.%u W", (unsigned)dw);
+    else if (step) snprintf(at, sizeof at, "Tune step %u", (unsigned)step);
+    else           snprintf(at, sizeof at, "Tune");
+    if (swr_x100 == 0u)
+        snprintf(buf, n, "%s: SWR not read%s", at, rest ? again : "");
+    else if (swr_x100 > 1000u)
+        snprintf(buf, n, "SWR over 10: no match%s", again);
+    else if (swr_x100 > good_x100)
+        snprintf(buf, n, "SWR %u.%u: no match%s", swr_x100 / 100u, swr_x100 / 10u % 10u, again);
+    else
+        snprintf(buf, n, "%s: SWR %u.%u", at, swr_x100 / 100u, swr_x100 / 10u % 10u);
+    return buf;
+}
+
+_Bool tun_tune_step_known(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint32_t hz)
+{
+    uint8_t dw;
+    return step_row(lay, variant, range, hz, &dw) != 0u;
+}
+
+uint8_t tun_floor_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz)
+{
+    const uint8_t b = tun_band(hz);
+    if (!lay || b >= TUN_BANDS || variant != lay->floor_variant || range != lay->floor_range)
+        return 0;
+    return lay->floor_dw[b] <= watt_w * 10u ? lay->floor_step[b] : 0u;
+}
+
+uint8_t tun_tune_needs_w(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz)
+{
+    uint8_t dw;
+    (void)step_row(lay, variant, range, hz, &dw);
+    return dw > watt_w * 10u ? (uint8_t)((dw + 9u) / 10u) : 0u;
+}
+
+uint8_t tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap)
+{
+    const uint8_t st = set != 0u && set < floor ? floor : set;
+    return cap != 0u && st > cap ? cap : st;
+}
+
+uint16_t tun_read_dw(const tun_layout_t *lay, uint32_t hz)
+{
+    uint16_t most = 0;
+    if (!lay || tun_band(hz) >= TUN_BANDS)
+        return 0u;
+    if (lay->floor_step[tun_band(hz)])
+        return lay->floor_dw[tun_band(hz)];
+    for (unsigned b = 0; b < TUN_BANDS; b++)
+        if (lay->floor_step[b] && lay->floor_dw[b] > most) most = lay->floor_dw[b];
+    return most;
+}
+
+const char *tun_power_note(uint16_t dw, uint8_t part, uint16_t trip_dw, uint16_t read_dw, char *buf, unsigned n)
+{
+    const unsigned trip = (unsigned)trip_dw * part, read = (unsigned)read_dw * part;
+    if (dw == 0u)
+        return NULL;
+    if (dw < trip)
+        snprintf(buf, n, "Under %u.%u W: no SWR trip%s", trip / 10u, trip % 10u, dw < read ? " or auto tune" : "");
+    else if (dw < read)
+        snprintf(buf, n, "Under %u.%u W: no auto tune", read / 10u, read % 10u);
+    else
+        return NULL;
+    return buf;
+}
+
+const char *tun_floor_note(uint8_t floor, uint8_t step)
+{
+    return step != 0u && step < floor ? "Low power: no SWR, no auto tune" : NULL;
 }
 
 /* tune-power: a new set goes out unkeyed: the key drops, the relays move and settle, the key-up comes back
@@ -173,12 +359,22 @@ _Bool tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side, uint8_
     return 1;
 }
 
-uint16_t tun_swr_x100(float fwd_w, float rev_w)
+static uint16_t swr_ratio(float fwd_w, float rev_w)
 {
-    if (fwd_w < TUN_MIN_CALC_W || rev_w >= fwd_w) return TUN_SWR_INF;
+    if (rev_w >= fwd_w) return TUN_SWR_INF;
     if (rev_w < 0) rev_w = 0;
     float g = sqrtf(rev_w / fwd_w), s = (1.0f + g) / (1.0f - g) * 100.0f;
     return s >= 65000.0f ? (uint16_t)65000u : (uint16_t)(s + 0.5f);
+}
+
+uint16_t tun_swr_x100(float fwd_w, float rev_w)
+{
+    return fwd_w < TUN_MIN_CALC_W ? TUN_SWR_INF : swr_ratio(fwd_w, rev_w);
+}
+
+uint16_t tun_out_swr_x100(float fwd_w, float rev_w)
+{
+    return isfinite(fwd_w) && isfinite(rev_w) && fwd_w >= TUN_OUT_MIN_W ? swr_ratio(fwd_w, rev_w) : 0u;
 }
 
 /* Coarse level k of a bank of count combinations: 0, then geometric. */
@@ -579,6 +775,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     t->phase = P_PREP;
     t->phase_ms = t->keyed_ms = t->run_ms = 0;
     t->reads = 0;
+    t->low_n = 0;
     t->got_reading = 0;
     t->was_keyed = 0;
     t->stage = ST_COARSE; t->side = 0; t->grid = 0; t->li = 0; t->ci = 0;
@@ -628,13 +825,20 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     const uint32_t all_ms = in->dt_ms + in->busy_ms;
     t->run_ms += all_ms;
     if (in->keyed) { t->keyed_ms += all_ms; t->was_keyed = 1; }
-    uint32_t cap = (in->tot_s >= 40u && in->tot_s <= TXPR_TOT_MAX ? in->tot_s : TXPR_TOT_MAX) * 1000u;
+    const uint32_t short_s = txpr_tot_short_s(in->tot_s);   /* tx-timer-long: never over 60 s */
+    uint32_t cap = (short_s ? short_s : TXPR_TOT_MAX) * 1000u;
     if (t->cfg.time_limit_ms < cap) cap = t->cfg.time_limit_ms;
 
     if (in->tripped != TXPR_OK) { t->tripped = in->tripped; end_abort(t, TUN_RES_PROTECT); }
+    else if (in->key_refused) end_abort(t, TUN_RES_UNKEYED);   /* refusal-ends-tune: a refused key-up is never asked again */
     else if (in->ptt) end_abort(t, TUN_RES_PTT);
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
     else if (in->hz && in->hz != t->hz) end_abort(t, TUN_RES_STOP);   /* fix-133-13: moved (dial, BAND, CAT, recall) in a gap: no key-up at the old band's step */
+    /* tune-keyed-band: moved while keyed (the panel's LEFT/RIGHT, a typed frequency: RadioManagement_ChangeFrequency lets a TX
+     * move inside the key-up's filter go on): ends, as in a gap (#226, Aram's review). Not moved, keyed_hz is t->hz to the
+     * hertz: the glue's tx_hz adds XIT only in receive, the key-up having put it in the TX dial; the CW offset is 0
+     * (txc_cw_offset); the key-up's clamp (100 kHz-2 GHz) is outside the tuner's range. */
+    else if (in->keyed && in->keyed_hz && in->keyed_hz != t->hz) end_abort(t, TUN_RES_STOP);
     else if (t->phase >= P_SETTLE && !in->keyed) end_abort(t, TUN_RES_UNKEYED);
     else if ((t->phase >= P_KEY || in->keyed) && !in->power_is_lowest) end_abort(t, TUN_RES_POWER);
     else if (t->keyed_ms >= cap || t->run_ms >= t->cfg.time_limit_ms) end_search(t, TUN_RES_TIME);   /* TOT on the keyed time */
@@ -676,9 +880,11 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             if (t->trying && !t->n_read) {   /* #68's rule on the try path too: any dwell unread ends the tune */
                 t->trying = 0; end_abort(t, TUN_RES_NO_READING); break;
             }
-            /* fix-133-11 (Aram's review of #133, point 2): the band table has no row, so the tune keys at step 1;
-             * a dwell read under TUN_MIN_CALC_W ends it at once, bypassed, instead of keying on to a limit */
-            if (t->n_read && !read && !tun_tune_step_known(t->lay, t->hz)) {
+            /* fix-133-11 (Aram's review of #133, point 2): no measured step, so the tune keys at step 1;
+             * a dwell read under TUN_MIN_CALC_W ends it at once, bypassed, instead of keying on to a limit.
+             * tune-range-3: at a measured step, TUN_LOW_DWELLS of them in a row do, and only before the first one read */
+            t->low_n = t->n_read && !read ? (uint8_t)(t->low_n + 1u) : 0u;
+            if (t->low_n >= (in->step_known ? TUN_LOW_DWELLS : 1u) && !(in->step_known && t->got_reading)) {
                 t->trying = 0; end_abort(t, TUN_RES_LOW_POWER); break;
             }
             if (t->trying == TUN_TRY_BYP) {   /* bypass read: now the tried match */
@@ -777,14 +983,36 @@ _Bool tun_trim_applies(const tun_t *t, _Bool keyed)
     return t->lay && keyed && t->state == TUN_MATCHED;
 }
 
-_Bool tun_auto_want(tun_t *t, uint32_t hz, uint16_t swr_x100)
+void tun_auto_restart(tun_t *t)
 {
-    if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE) return 0;
+    t->auto_run = 0;
+    t->auto_held = 0;
+}
+
+void tun_auto_hold(tun_t *t)
+{
+    t->auto_run = 0;
+    t->auto_held = 1;
+}
+
+/* autotune-run: one result can show a ratio neither level had (forward and reflected are
+ * read one after the other, on SSB voice too): only a run of results starts a tune */
+_Bool tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100)
+{
+    const uint8_t run = t->auto_run;
+    t->auto_run = 0;   /* any result that does not count starts the run again */
+    if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE || t->auto_held) return 0;
+    if (!(fwd_w >= TUN_MIN_CALC_W)) return 0;   /* an SSB pause reads as infinite SWR: no reading, no tune */
+    if (swr_x100 == TUN_SWR_FAILED) return 0;
     if (hz < t->lay->lo_hz || hz > t->lay->hi_hz || swr_x100 <= t->cfg.auto_x100) return 0;
     uint8_t b = tun_band(hz);
     if (b == TUN_NO_BAND) return 0;
     if (b == t->auto_band && (hz > t->auto_hz ? hz - t->auto_hz : t->auto_hz - hz) <= tun_reach_hz(t, t->auto_hz))
         return 0;   /* once per part */
+    t->auto_run = (run && b == t->auto_run_band) ? run + 1u : 1u;
+    t->auto_run_band = b;
+    if (t->auto_run < TUN_AUTO_RUN) return 0;
+    t->auto_run = 0;
     t->auto_band = b; t->auto_hz = hz;
     return 1;
 }
@@ -797,10 +1025,53 @@ const char *tun_result_text(tun_result_t r)
         "PTT pressed", "Power not lowest", "Radio left TX", "No forward power",
         "No tuner on this model", "Outside the tuner's range", "Tuning", "Bad tuner setting",
         "Bypass within limit", "No tune step", "Low power",
-        "No tune in FM from 28 MHz",
+        "No tune in narrow FM here",
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
 }
+
+/* ---- the tune carrier's mode ------------------------------------------------ */
+void tun_mode_arm(tun_modekeep_t *k, const tun_radio_t *now)
+{
+    k->saved = *now;
+    k->held = 1;
+    k->cw = 0;
+}
+
+static int radio_same(const tun_radio_t *a, const tun_radio_t *b)
+{
+    return a->mode == b->mode && a->cw_lsb == b->cw_lsb && a->digi_lsb == b->digi_lsb && a->digital == b->digital
+        && a->filter == b->filter && a->dial_hz == b->dial_hz;
+}
+
+int tun_mode_take(tun_modekeep_t *k, const tun_radio_t *now, uint8_t cw_mode, tun_radio_t *set)
+{
+    if (k->held && k->cw)
+        return 0;
+    if (!k->held || !radio_same(now, &k->saved)) {   /* the user moved the dial, band or mode since the start */
+        k->held = k->cw = 0;
+        return -1;
+    }
+    k->cw = 1;
+    *set = *now;
+    set->mode = cw_mode;
+    set->filter = 0;
+    set->dial_hz = k->saved.dial_hz;   /* the dial stays where the user left it */
+    return 1;
+}
+
+int tun_mode_give(tun_modekeep_t *k, tun_radio_t *back)
+{
+    const int was_cw = k->held && k->cw;
+    if (was_cw)
+        *back = k->saved;
+    k->held = k->cw = 0;
+    return was_cw;
+}
+
+int tun_mode_cw_held(const tun_modekeep_t *k) { return k->held && k->cw; }
+
+int tun_end_drops_ptt(tun_result_t r) { return r == TUN_RES_PTT; }
 
 const char *tun_end_text(tun_result_t r, int bypassed, char *buf, unsigned n)
 {
@@ -819,22 +1090,26 @@ const char *tun_end_text(tun_result_t r, int bypassed, char *buf, unsigned n)
 }
 
 /* ---- the relay planner ------------------------------------------------------ */
-static const uint8_t rly_base[TUN_RLY_N] = { 0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10 };
-
-unsigned tun_rly_group(unsigned relay) { return relay < 4u ? 0u : relay < 12u ? 1u : 2u; }
-
-uint8_t tun_rly_code(unsigned relay, unsigned on)
+uint32_t tun_rly_all(const tun_rlymap_t *m)
 {
-    if (relay >= TUN_RLY_N)
-        return 0u;
-    const unsigned up = tun_rly_group(relay) == 1u ? !on : !!on;
-    return (uint8_t)(rly_base[relay] + up);
+    return !m ? 0u : m->n >= 32u ? 0xFFFFFFFFu : (1u << m->n) - 1u;
 }
 
-void tun_rly_startup(tun_rly_t *r)
+unsigned tun_rly_group(const tun_rlymap_t *m, unsigned relay) { return m && relay < m->n ? m->group[relay] : 0u; }
+
+uint8_t tun_rly_code(const tun_rlymap_t *m, unsigned relay, unsigned on)
 {
-    r->want = r->latched = TUN_RLY_START;
-    r->known = (1u << TUN_RLY_N) - 1u;
+    if (!m || relay >= m->n)
+        return 0u;
+    const unsigned up = (m->up0_groups >> m->group[relay]) & 1u ? !on : !!on;
+    return (uint8_t)(m->base[relay] + up);
+}
+
+void tun_rly_startup(tun_rly_t *r, const tun_rlymap_t *m)
+{
+    r->map = m;   /* fix-26-5: NULL (no row): no relay is ever pulsed */
+    r->want = r->latched = m ? m->start : 0u;
+    r->known = tun_rly_all(m);
     r->hold = 0;
     r->quiet_ms = 0xFFFFu;   /* the start-up sequence ended long before */
 }
@@ -850,6 +1125,46 @@ void tun_rly_dead(tun_rly_t *r)
     r->failed = TUN_RLY_DEAD;
     r->hold = 0;
     r->tries = 0;
+}
+
+_Bool tun_rly_unknown(const tun_rly_t *r, _Bool rest_due)
+{
+    return rest_due || (r->failed == TUN_RLY_DEAD && (r->known & tun_rly_all(r->map)) != tun_rly_all(r->map));
+}
+
+_Bool tun_rly_retry(tun_rly_t *r)
+{
+    if (r->failed != TUN_RLY_DEAD || (r->known & tun_rly_all(r->map)) == tun_rly_all(r->map))
+        return 0;
+    r->failed = TUN_RLY_FALLBACK;
+    r->want = r->safe;
+    r->tries = 0;
+    return 1;
+}
+
+unsigned tun_rly_gate(tun_rly_t *r, tun_rly_clk_t *c, const tun_rly_gate_in_t *in)
+{
+    if (in->vu)   /* relay-rest-hf: V/UHF keys outside the HF tuner's relays; relay-vuhf (the owner, 22 Dec 2026):
+                   * so it never waits for them to move or settle, nor for the next recall */
+        return TUN_RGATE_GO;
+    if (in->rest_due)
+        return TUN_RGATE_UNKNOWN;
+    if (!in->inited)
+        return TUN_RGATE_GO;
+    if ((r->known & tun_rly_all(r->map)) == tun_rly_all(r->map)) {
+        c->set = 0;
+        c->gap = 0;
+    }
+    if (!tun_rly_unknown(r, 0))
+        return TUN_RGATE_ON;
+    const _Bool due = !c->set || in->now_ms - c->at >= c->gap;
+    if (!in->keyed && due && (!in->probe || in->probe(in->ctx)) && tun_rly_retry(r)) {
+        c->gap = !c->set ? TUN_RLY_RETRY_MS
+               : c->gap >= TUN_RLY_RETRY_MAX_MS / 2u ? TUN_RLY_RETRY_MAX_MS : 2u * c->gap;
+        c->set = 1;
+        c->at = in->now_ms;
+    }
+    return TUN_RGATE_UNKNOWN;
 }
 
 tun_gate_t tun_key_gate(tun_kwait_t *w, uint32_t now_ms, _Bool quiet, _Bool due, uint32_t limit_ms)
@@ -878,9 +1193,9 @@ _Bool tun_recall_due(const tun_t *t, const tun_due_in_t *d)
     return d->on != d->last_on || tun_band(d->hz) != d->last_band || d->recall_req || moved;
 }
 
-uint32_t tun_key_wait_ms(uint16_t settle_ms)
+uint32_t tun_key_wait_ms(const tun_rlymap_t *m, uint16_t settle_ms)
 {
-    return 2u * TUN_RLY_N * TUN_RLY_HOLD_MS + settle_ms + TUN_KEY_SPARE_MS;
+    return 2u * (m ? m->n : 0u) * TUN_RLY_HOLD_MS + settle_ms + TUN_KEY_SPARE_MS;
 }
 
 _Bool tun_rly_quiet(const tun_rly_t *r, uint16_t settle_ms)
@@ -896,7 +1211,7 @@ uint32_t tun_tx_hz(uint32_t tx_dial_hz, _Bool keyed, int32_t xit_hz, int32_t cw_
 
 static uint32_t rly_todo(const tun_rly_t *r)
 {
-    return ((r->want ^ r->latched) | ~r->known) & ((1u << TUN_RLY_N) - 1u);
+    return ((r->want ^ r->latched) | ~r->known) & tun_rly_all(r->map);
 }
 
 _Bool tun_rly_busy(const tun_rly_t *r) { return r->failed != TUN_RLY_DEAD && (r->hold || rly_todo(r) != 0u); }
@@ -920,12 +1235,12 @@ void tun_rly_step(tun_rly_t *r, _Bool allowed, tun_rly_act_t *act)
     unsigned n = 0;
     while (!(todo & (1u << n)))
         n++;
-    const unsigned g = tun_rly_group(n);
+    const unsigned g = tun_rly_group(r->map, n);
     act->kind = TUN_RLY_PULSE;
     act->group = (uint8_t)g;
     act->relay = (uint8_t)n;
     act->on = (uint8_t)((r->want >> n) & 1u);
-    act->code = tun_rly_code(n, act->on);
+    act->code = tun_rly_code(r->map, n, act->on);
     r->g = (uint8_t)g;
     r->hold = 1;   /* released on the next tick: held at least one 10 ms tick */
     r->quiet_ms = 0;
@@ -935,6 +1250,8 @@ void tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok)
 {
     if (!ok) {
         r->fails++;
+        if (act->kind == TUN_RLY_PULSE)   /* relay-gate-2 (review-255, 1.2): the strobe may have gone low: moved */
+            r->known &= ~(1u << act->relay);
         if (act->kind == TUN_RLY_RELEASE)
             r->hold = 1;   /* fix-104-1 (point 6): the coil may still be driven: released again, no settle yet */
         if (++r->tries >= TUN_RLY_TRIES) {   /* fix-104-1 (point 4): give up on it */
@@ -986,6 +1303,11 @@ tun_icon_t tun_icon(const tun_t *t, int on)
     if (t->phase != P_IDLE) return TUN_ICON_ON;
     if (t->state == TUN_MATCHED) return TUN_ICON_MATCHED;
     return t->failed ? TUN_ICON_FAILED : TUN_ICON_ON;
+}
+
+tun_icon_t tun_icon_tx(const tun_t *t, int on, int keyed)
+{
+    return t->lay && keyed ? TUN_ICON_KEYED : tun_icon(t, on);
 }
 
 _Bool tun_swr_trip_held(const tun_t *t)

@@ -16,12 +16,28 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch);
 /* The battery and NTC reads on the meters' cadence (meters_tick: every 80 ms), called each
  * main-loop tick with HAL_GetTick() before the TX protection's: pwmt.voltage in 10 mV; true when it changed. */
 int Pmr171Meters_Tick(uint32_t ms);
+/* The same reading for the checks (TX protection, firmware update): by the saved voltmeter calibration, while
+ * pwmt.voltage, the one shown, follows CAT 0x63's too. In 10 mV, 0 before the first reading. */
+uint32_t Pmr171Meters_Supply10mv(void);
+/* watts-power: the supply a key-up's drive is worked out with, in volts: the highest average read wholly in receive over
+ * the last 10 s of receiving; 0 none (the 13.8 V row) */
+float Pmr171Meters_RxVolts(void);
+/* watts-screen: the watts, 0.1 W rounded up, under which the SWR trip's time doesn't run at hz: txprotect's own forward
+ * floor through the meter's curve and the band's trim; 0 not known (V/UHF, no curve) */
+uint16_t Pmr171Meters_TripFloorDw(uint32_t hz);
 /* RadioManagement_UpdatePowerAndVSWR on this board: the swrm readings. */
 int Pmr171Meters_UpdatePowerAndVSWR(void);
+/* meter-reads: forward or reflected reads failing in a row (meters_pwr_failing) */
+int Pmr171Meters_PwrFailing(void);
+/* meter-reads: restart the forward and reflected average (the SWR sweep's points) */
+void Pmr171Meters_PwrRestart(void);
 /* vu-uncal: the last result's SWR came from a forward over the meter's floor (meters_t.trip_swr_live) */
 int Pmr171Meters_SwrLive(void);
 /* fix-134-1: the V/UHF watt factor is not known (meters_vu_uncal) */
+extern volatile uint32_t pmr171_meter_results;   /* forward and reflected results so far, one about every 50 ms */
+int Pmr171Meters_VuKnown(uint32_t hz);   /* vu-drive: 1 when both detectors' watts are measured at hz, above 60 MHz, on this board */
 int Pmr171Meters_VuUncal(void);
+int Pmr171Meters_VuRowOn(void);    /* vu-2m-mend: the power results are a V/UHF row's own watts */
 /* meter-fit-4 (review of #198, 4): the forward watts the SWR display's gate compares (the stock's, meters_swr_gate_w) */
 float Pmr171Meters_SwrGateW(void);
 /* tx-meter: the power meter's scale (setting 876, % of the stock's watts) */
@@ -37,7 +53,8 @@ int Pmr171Meters_FanTempC(int16_t *deg_c);
 /* true when the PA temperature was converted and failed (not just not yet) */
 int Pmr171Meters_PaTempFailed(void);
 /* The start-up row: the NTC read 4 times, as for the fan's first value, into a state of
- * its own; "ok", or "failed" (open or shorted NTC: TX stays refused). */
+ * its own; "ok", or "failed" (open or shorted NTC: TX stays refused). A failed read is
+ * read again, up to 3 times; a 4th failure ends it "failed" (meter-glue-tests). */
 const char *Pmr171Meters_StartupTempRow(void);
 
 #endif

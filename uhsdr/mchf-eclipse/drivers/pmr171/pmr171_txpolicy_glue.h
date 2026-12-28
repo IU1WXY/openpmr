@@ -35,12 +35,15 @@ txp_mode_t   Pmr171TxPolicy_Mode(uint8_t dmod_mode);
 
 /* The one check (txp_check_tx): TX range, the filters the switch selects,
  * TX lock, then the region in Regional.  dmod_mode is a UHSDR DemodModes_t;
- * unknown modes are refused.  *pa (if pa isn't NULL): the row's PA. */
+ * unknown modes are refused.  *pa (if pa isn't NULL): the row's PA.
+ * Last, V/UHF's modes by band (Pmr171TxSwitch_VuModeRefused): TXP_REFUSED_VU_MODE or _SPUR. */
 txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8_t *pa);
 txp_result_t Pmr171TxPolicy_Check(uint32_t dial_freq, uint8_t dmod_mode);
 /* tx-vu: 1 when Pmr171TxPolicy_Check allows dial_freq: RadioManagement_ValidateFrequencyForTX's whole
  * frequency rule on the PMR-171 (no 1.8-32 MHz PA range) */
 int          Pmr171TxPolicy_FreqOk(uint32_t dial_freq, uint8_t dmod_mode);
+/* 1: TX lock on, the user's or because no settings loaded (TXP_REFUSED_STORE); the Transmit row reads it */
+int Pmr171TxPolicy_LockOn(void);
 /* The key-up: the check, and pmr171_tx_pa set from the row. */
 txp_result_t Pmr171TxPolicy_KeyUp(uint32_t dial_freq, uint8_t dmod_mode);
 /* The DMR module's PTT gate (txp_check_dmr): any path that keys the module

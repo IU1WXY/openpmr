@@ -1,6 +1,6 @@
 # bw-cat-trace: the BW key, the WFM check and the CAT commands still unread
 
-Brief: `docs/briefs/bw-cat-trace.md`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts outside the repository; fork `pmr171` read only. No device, no build of the fork, no code changed. Written 29 Nov 2026 UTC. `ts` is the stock state struct `0x2405d3a0`; d0 is the first data byte (`ts+0x51a`), d1 the second.
+Brief: `docs/briefs/bw-cat-trace.md`. Static reading of the V3.7.2 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts outside the repository; fork `pmr171` read only (corrected 23 Dec 2026: the backup is V3.7.2). No device, no build of the fork, no code changed. Written 29 Nov 2026 UTC. `ts` is the stock state struct `0x2405d3a0`; d0 is the first data byte (`ts+0x51a`), d1 the second.
 
 ## Commits
 `33666f8` `docs/stock-firmware.md` (BW bullet, CAT 0x28-0x37 sub-bullet); then the commit holding this report.
@@ -20,7 +20,7 @@ Not traced (budget). The rx-dsp finding stands: MODE long press toggles the 5 kH
 ## 3. CAT 0x28-0x37 (all echo the request unless said), high unless marked
 - 28 TX power (TX side): with power range `ts+0x128` = 1, `0x24017014+0x2de` = clamp(d0/10, 0, 10); with range 0 and the TX check `0x0804ee70` clear, `+0x2df` = clamp(d0/5, 0, 20); then the power label ("%u W") redraws. Medium on the units.
 - 29 RIT: `ts+4` (s16) = clamp(d0, 0, 120) - 60; on flag `ts+0xba` = (value != 0); `ts+0x282` = 1. 2A XIT: the same on `ts+6`. UHSDR's RIT/XIT values.
-- 2C (TX side): when d0 equals the power range `ts+0x128`, the lock `ts+0x5d` is clear and the TX check passes, calls `0x08056c1c` (guess: toggles the range). Medium.
+- 2C (TX side): when d0 equals the power range `ts+0x128`, the lock `ts+0x5d` is clear and the TX check passes, calls `0x08056c1c` (guess: toggles the range). Medium. V3.7.6: that call is the power range toggle, which also swaps the PRE PA Bias values (`stock-376-pa-bias`, static).
 - 2D meter (cat-fix). 2E: the parameter block, below. 2F-37: the CW_SET panel:
 - 2F KEY MODE: clamp(d0, 0, 2): 0 -> `ts+0x11a` = 1, `+0x11c` = 0 (AUTO-L); 1 -> 1, 1 (AUTO-R); 2 -> 2, 0 (KEY). BUG is on the panel only. UHSDR keyer mode (1 iambic A, 2 straight) and paddle reverse (medium).
 - 30 STG (sidetone gain): `ts+0x21` = clamp(d0, 0, 15). 31 STF: `ts+0x120` (u32) = clamp(10 d0, 400, 2000) Hz, UHSDR's sidetone frequency.
@@ -30,7 +30,7 @@ Not traced (budget). The rx-dsp finding stands: MODE long press toggles the 5 kH
 
 ## 4. Other replies
 - 0x2E reply, 30 data bytes in order: volume, HVOL-50, mic, CMP+1, bass+20, treble+20, RFG, AGC threshold+20, SQL, AGC mode+1 (OFF reports 0), A/B, NR strength, NB, peak/50 (/100 with the 10 kHz flag), a byte at `0x24010fe0+0xbfd`, 21-`ts+0x148`, 31-`ts+0x150`, four bytes `ts+0x22c`, `+0x23c`, `+0x230`, `+0x238` (setters not traced), key mode (AUTO-L 1, AUTO-R 2, KEY 0; any other value leaves the byte stale), TX->RX delay, training, STF/10, STG, speed, decode, threshold/1000, `ts+0x131`-1. So 2E reads back 0D-17, 1E-20, 23, 24 and 2F-37. The key-mode code differs between set (2F) and report: kept as found. High for order, medium for the unknown bytes.
-- 0x55-0x59, 0x62-0x64 (`0x08058970`) and 0x60, 0x61 (`0x08058a36`): get/set of a calibration parameter for the current band `ts+0xa9`. Ids: 55->8, 56->1, 57->9, 58->2, 59->4, 62->5, 63->6, 64->10, 60->3, 61->7. d0 0 gets, else sets the value d1 (60, 61: d1-100); reply cmd, (d0 != 0), value byte (60, 61: value+100). Id 1 is the per-band TX power table (`ts+0x16d` or `+0x17f` by range); the others are per-band or per-mode words (unknown). The setter only clamps and stores in RAM (`0x08049010`, clamps by `0x08047a7c`); a later save not traced. Medium.
+- 0x55-0x59, 0x62-0x64 (`0x08058970`) and 0x60, 0x61 (`0x08058a36`): get/set of a calibration parameter for the current band `ts+0xa9`. Ids: 55->8, 56->1, 57->9, 58->2, 59->4, 62->5, 63->6, 64->10, 60->3, 61->7. d0 0 gets, else sets the value d1 (60, 61: d1-100); reply cmd, (d0 != 0), value byte (60, 61: value+100). Id 1 is the per-band TX power table (`ts+0x16d` or `+0x17f` by range); the others are per-band or per-mode words (unknown; their fields, and 0x62's + 100: cat-cal-fields). The setter only clamps and stores in RAM (`0x08049010`, clamps by `0x08047a7c`); a later save not traced. Medium.
 - 0x39, 0x44, 0x04's reply: not traced (budget). d17: the stock truncates (cat-fix); recommendation: truncate, so the PC software shows the stock's number.
 
 ## Ours beside the stock (`firmware/cat`)

@@ -1,62 +1,53 @@
 # 9. When something goes wrong
 
-## Known issues
-
-From the README and test.11's release notes, with the changes merged on `master` since, as of 20 Dec 2026. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
-
-Transmit (see [chapter 5](05-transmitting.md)):
-
-- The radio's power meter reads far below the real output until you set the Power meter scale. <!-- TX -->
-- Range 1 radios: after the update that lets range 1 run to step 25, a radio left at step 13 to 25 gets the higher power at the first key-up (see [chapter 5](05-transmitting.md), Power). Set the step low first. <!-- TX -->
-- FM from 28 MHz on 10 m can put out several watts at any step. The cap since test.11 fixes it only in part. <!-- TX -->
-- A recalled channel can come up in another mode than the one saved. Pull request #98 is open. <!-- TX -->
-- The radio showed no SWR where an outside meter read 1.9. <!-- TX -->
-- CW gave about 10 W where FM gave 23 to 25 W at the same step. The cause isn't found. <!-- TX -->
-- SSB hasn't been measured at full power, and which sideband it goes out on hasn't been checked on a receiver. <!-- TX -->
-- Whether test.10's change to the PA9 line fixed the current a tester's radio drew with no power out is not known. <!-- TX -->
-- The power, SWR and S-meter trims from your radio's calibration are shown read only, so a wrong imported trim can't be corrected from OpenPMR. <!-- TX -->
-
-Everything else:
-
-- The radio's own tuner can't tune yet.
-- In test.10, the web app and the desktop app didn't start: a script error at load left every button doing nothing. Fixed in test.11.
-- The Settings app has drawing faults on some screens. The Apps grid's help line was cut off in test.6, and later builds haven't been looked at on a radio.
-- PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 decoded real signals on the radio on 10 Dec 2026 (receive only); the other digital decoders have no recorded real signal decoded on the radio.
-- The USB audio panel drives nothing yet.
-- The S-meter uses your radio's own calibration and isn't checked against a known signal. Noise reduction hasn't been listened to.
-- Some frequencies show birdies, and the waterfall shows marks while you tune.
-- Within 12 kHz of a filter edge, the receive filter is chosen by the radio's internal oscillator, not the signal's. Which it should follow isn't settled.
-- A channel's power step can come back stale after an older build changes or saves over that channel.
-- The sideband you pick for each digital mode is lost at power-off.
-- The first start after installing over the stock firmware can fail to set up the settings store. Turn the radio off and on again.
-- Whether your radio has a GPS or compass module is not known; without one the GPS app says "No GPS data".
-
-<!-- source: README.md, docs/public/release-notes-test11.md, docs/tester-guide.md, CHANGELOG.md -->
+Start with the [known issues](../known-issues.md): what you may meet, grouped by transmit, receive, digital modes, the app and updating, and what to do about each.
 
 ## If the radio won't start
 
-- After a failed stick update, see [chapter 2](02-install-update-back.md): turn the radio on with a good stick in, or hold the update key.
-- If that fails, restore from your backup over the debug link.
+- If the screen says OPENPMR RESCUE, the firmware crashed three times in a row. Write one that works over the USB-C cable ([chapter 2](02-install-update-back.md#if-the-firmware-keeps-crashing-the-rescue-screen)).
+- After a failed stick update, turn the radio on with a good stick in, or hold the update key ([chapter 2](02-install-update-back.md#if-a-stick-update-fails)).
+- If that fails, restore from your own backup over the debug link.
 
-<!-- source: docs/install.md -->
+If the receiver hears nothing after a crash or a long stay on the rescue screen, hold POWER for 3 seconds to switch off, then turn it on. A restart or an update doesn't cure it.
+
+<!-- source: docs/install.md, docs/known-issues.md -->
+
+## Warnings about your saved settings
+
+The radio shows these at start. With the first four, it doesn't transmit. Switch off and on before doing anything else. <!-- TX -->
+
+| What you see | What it means | What to do |
+|---|---|---|
+| "STORE DAMAGED, TX OFF" | The newest copy of your saved settings failed its check. Nothing in it is used, moved or erased. | Run Reset store (Settings › System; a short ▶ confirms, and the radio restarts). Its confirm says what you lose. Don't put an older version over it. <!-- TX --> |
+| "STORE CLOSED, TX OFF" / "SWITCH OFF AND ON" | The radio crashed on two starts in a row. | Switch off and on: nothing is lost. Run Reset store only if it closes again; it erases the key slots too. <!-- TX --> |
+| "STORE READ ONLY, TX OFF" | Another version wrote the settings and this one can't write to them. | Install that version again to keep them. Reset store erases your channels, settings and keys. <!-- TX --> |
+| "STORE NOT MOVED, TX OFF: RESTART" | Moving your settings to their new place failed twice. The old copies are untouched. | Restart. If Reset store is offered, it erases the channels an earlier version saved (except what is in the app's backup) and keeps settings and keys. <!-- TX --> |
+| "SAVE LOST: OLDER VALUE USED", once | One saved change failed its check, so the value before it is used. You can still transmit. | Check TX lock, power and your other settings. <!-- TX --> |
+
+After Reset store every key slot is usually empty, so enter the ones you use again, and check your settings, TX lock and channels. <!-- TX -->
+
+## When transmit stops right after you key
+
+With an outside automatic tuner on a band it hasn't matched yet, the radio's SWR trip may end that key-up while the tuner is still looking. Let go and key again. <!-- TX -->
+
+For any other refusal, the screen says why ([chapter 6](06-protections.md#why-a-key-up-is-refused)).
 
 ## Report a problem
 
 Send:
 
 - a photo of the screen, with the serial number covered if it shows (the ABOUT page shows it);
-- what you did, what you expected, and what happened;
-- the firmware name, from the radio's ABOUT page;
-- the radio model and its hardware version.
+- what you did, what you expected and what happened;
+- the firmware name, from the ABOUT page;
+- the radio model and its hardware version. If you have had the radio open, give the board's marking too, since the ABOUT screen doesn't show it;
+- after a crash, the file from Save a report for the developers in the app ([chapter 8](08-the-app.md#reports-and-the-command-line)), saved before you turn the radio off.
 
 Send it as a GitHub issue on the OpenPMR repository, post it in the OpenPMR group on Facebook, or join the SimpleX group (the link is in the README).
-
-If you've had your radio open, say the board's marking as well as what the ABOUT screen says. The stock firmware doesn't report the board's version correctly.
 
 <!-- source: README.md -->
 
 ## Licence and source
 
-OpenPMR is licensed GPLv3 or later. Each build's source is published with it, as two archives and a `SHA256SUMS` file: the project and the UHSDR fork it is built on.
+OpenPMR is licensed GPLv3 or later. Each build's source is published with it.
 
 <!-- source: README.md, docs/tester-guide.md -->

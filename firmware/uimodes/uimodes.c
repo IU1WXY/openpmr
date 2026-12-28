@@ -153,6 +153,20 @@ void um_ft8_order(const um_ft8_line_t *l, unsigned n, unsigned sort, uint8_t *id
     }
 }
 
+uint8_t um_ft8_find(const um_ft8_line_t *l, unsigned n, const uint8_t *idx, const char *text, uint8_t row)
+{
+    for (unsigned k = 0; k < n; k++)
+        if (strcmp(l[idx[k]].text, text) == 0)
+            return (uint8_t)k;
+    return row < n ? row : n ? (uint8_t)(n - 1u) : 0u;
+}
+
+unsigned um_stage_row(unsigned step, unsigned sel_row, unsigned rows)
+{
+    if (sel_row >= rows) return step;
+    if (step == 0u) return sel_row;
+    return step <= sel_row ? step - 1u : step;
+}
 void um_ft8_row(char *buf, size_t n, const um_ft8_line_t *l)
 {
     snprintf(buf, n, "%3d %4u %s", (int)l->snr, (unsigned)l->hz, l->text ? l->text : "");
@@ -213,7 +227,7 @@ static um_out_t pass(unsigned key, int is_long)
     if (e)
     {
         const unsigned a = is_long ? e->l : e->s;
-        o.covers = a == UK_A_APPS || a == UK_A_ENTRY || a == UK_A_PANEL || a == UK_A_RIT;
+        o.covers = a == UK_A_APPS || a == UK_A_ENTRY || a == UK_A_PANEL || a == UK_A_RIT || a == UK_A_CHANNELS;
         o.tx = is_long && e->ltx;
     }
     return o;
@@ -419,6 +433,7 @@ int um_fdv_put(um_fdv_t *f, char c, const char *at, int8_t snr)
 #define B12   24890000u,  24990000u
 #define B10   28000000u,  29700000u
 #define B6    50000000u,  54000000u
+#define B4    70000000u,  70500000u   /* 4 m, ITU 1 only: WSJT-X's region 1 dials; JS8Call and FT4 have none */
 #define B2   144000000u, 148000000u
 #define B70  420000000u, 450000000u   /* 70 cm: ITU 2's 420-450 MHz, ITU 1 and 3's 430-440 inside */
 #define DR(m, itu, sb, ...) { UK_MD_##m, itu, UM_SB_##sb, __VA_ARGS__ }   /* ...: lo, hi (a B* span), dial */
@@ -427,7 +442,7 @@ UM_BANK2 const um_dial_row_t um_dial_rows[] = {
     DR(FT8, 0, USB, B40, 7074000u), DR(FT8, 0, USB, B30, 10136000u), DR(FT8, 0, USB, B20, 14074000u),
     DR(FT8, 0, USB, B17, 18100000u), DR(FT8, 0, USB, B15, 21074000u), DR(FT8, 0, USB, B12, 24915000u),
     DR(FT8, 0, USB, B10, 28074000u), DR(FT8, 0, USB, B6, 50313000u), DR(FT8, 0, USB, B2, 144174000u),
-    DR(FT8, 0, USB, B70, 432174000u),
+    DR(FT8, 0, USB, B70, 432174000u), DR(FT8, 1, USB, B4, 70154000u), DR(WSPR, 1, USB, B4, 70091000u),
     DR(FT4, 0, USB, B80, 3575000u), DR(FT4, 0, USB, B40, 7047500u), DR(FT4, 0, USB, B30, 10140000u),
     DR(FT4, 0, USB, B20, 14080000u), DR(FT4, 0, USB, B17, 18104000u), DR(FT4, 0, USB, B15, 21140000u),
     DR(FT4, 0, USB, B12, 24919000u), DR(FT4, 0, USB, B10, 28180000u), DR(FT4, 0, USB, B6, 50318000u),
@@ -490,6 +505,26 @@ um_dial_t um_dial_start(unsigned mode, unsigned region, uint32_t hz, const uint3
     d.sb = r->sb;
     d.width = r->sb == UM_SB_FM ? 0u : (uint16_t)UM_DIAL_BW;
     return d;
+}
+
+const char *um_side(int lsb) { return lsb ? "-L" : "-U"; }
+
+int um_strip_fit(const int *w, unsigned n, const uint8_t *drop, unsigned nd, int room, uint32_t *keep)
+{
+    *keep = 0;
+    for (unsigned i = 0; i < n; i++)
+        if (w[i] > 0) *keep |= 1u << i;
+    for (unsigned d = 0;; d++) {
+        int sum = 0, k = 0;
+        for (unsigned i = 0; i < n; i++)
+            if (*keep & (1u << i)) { sum += w[i]; k++; }
+        const int g = k > 1 ? (room - sum) / (k - 1) : 7;
+        if (sum <= room && g >= 3)
+            return g < 7 ? g : 7;
+        if (d >= nd)
+            return 3;   /* nothing more may leave: the caller's text() cuts at the end */
+        *keep &= ~(1u << drop[d]);
+    }
 }
 
 void um_dial_leave(unsigned mode, unsigned region, uint32_t hz, uint32_t *mem)

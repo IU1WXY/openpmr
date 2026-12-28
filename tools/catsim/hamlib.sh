@@ -52,9 +52,12 @@ row() {
     n=$((n + 1))
     local before; before=$(wc -l < "$OUT/sim.log")
     local got
-    got=$(timeout 30 "$RIGCTL" -m "$MODEL" -r "$PTY" -s 115200 -vvvvv "$@" < /dev/null \
-          2> "$OUT/$n-$name.trace" | grep -v '^Opened rig model' | paste -sd '|' -)
-    local rc=${PIPESTATUS[0]}
+    # rigctl's exit read straight from it: PIPESTATUS after got=$(a | b) is the
+    # substitution's last command, so a failed open passed as exit 0
+    timeout 30 "$RIGCTL" -m "$MODEL" -r "$PTY" -s 115200 -vvvvv "$@" < /dev/null \
+        > "$OUT/$n-$name.out" 2> "$OUT/$n-$name.trace"
+    local rc=$?
+    got=$(grep -v '^Opened rig model' "$OUT/$n-$name.out" | paste -sd '|' -)
     tail -n +"$((before + 1))" "$OUT/sim.log" > "$OUT/$n-$name.sim"
     local ok=1
     [ "$rc" = 0 ] || ok=0
@@ -73,12 +76,13 @@ row() {
 for f in 100000 1840000 14074000 56000000 98000000 145000000 433000000 470000000; do
     row "freq-$f" "$f" "FREQ $f " F "$f" f
 done
-# modes in Hamlib's table round-trip; the rest are sent as 0xFF (no entry in
-# the driver's table) and the radio keeps the mode it had
+# modes in Hamlib's table round-trip, but CW (0x03, CW-L) reads back as CW-R, the radio's one CW, and WFM, no mode of
+# the radio's, keeps the mode before it (AM); the rest are sent as 0xFF (no entry in the driver's table) and keep it too
 mode_id() { case $1 in USB) echo 0;; LSB) echo 1;; CWR) echo 2;; CW) echo 3;; AM) echo 4;;
     WFM) echo 5;; FM) echo 6;; PKTUSB) echo 7;; esac; }
 for m in USB LSB CWR CW AM WFM FM PKTUSB; do
-    row "mode-$m" "$m|0" "MODE $(mode_id "$m") " M "$m" 0 m
+    case $m in CW) got=CWR ;; WFM) got=AM ;; *) got=$m ;; esac
+    row "mode-$m" "$got|0" "MODE $(mode_id "$m") " M "$m" 0 m
 done
 for m in RTTY PKTLSB FM-D PSK PSKR; do
     row "mode-$m" "USB|0" "MODE 255 " M USB 0 M "$m" 0 m
@@ -107,6 +111,10 @@ row split-mode "LSB|0" "MODE " S 1 VFOB X LSB 0 x
 # § 5) and as Hamlib reads it.
 row vfo-B "VFOB" "VFO 1" V VFOB v
 row vfo-A "VFOA" "VFO 0" V VFOA v
+# G TOGGLE (remote-ctl-plan gap 6): the caps list RIG_OP_TOGGLE but the driver
+# has no vfo_op, so Hamlib answers "Feature not available" and sends no frame
+# but status polls and the identify: any other command reaching the radio fails.
+row vfo-toggle "|Feature not available||VFOA" '!RX cmd (0[^B]|[1-9A-E].|F[^0])' G TOGGLE v
 if [ $levels = 1 ]; then
     # RFPOWER: 0x28 carries Hamlib's 0-1 x 100; read back from the driver's own
     # record (the radio has no read for it)

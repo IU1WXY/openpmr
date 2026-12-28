@@ -37,6 +37,10 @@ const txp_plan_t txp_plans[TXP_REGION_COUNT] = {
     [TXP_REGION_US]     = { "US",     NULL, 0 },
 };
 
+/* No mode left out anywhere: the harness has no region plans. */
+const txp_narrow_t txp_narrow[1] = { { 0, 0, 0, 0 } };
+const size_t txp_narrow_count = 0;
+
 const txp_span_t txp_mode_span[TXP_MODE_COUNT] = {
     [TXP_MODE_CW]   = {  250,  250 },
     [TXP_MODE_LSB]  = { 3000,    0 },

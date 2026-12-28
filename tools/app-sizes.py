@@ -3,9 +3,9 @@
 
   tools/app-sizes.py ELF [--base ELF] [--top N] [--src DIR] [--markdown]
 
-Bank 1 is sectors 1-7 (0x08020000-0x080fffff), sectors 8-9 are 0x08100000-0x0813ffff; the totals
+Bank 1 is sectors 1-7 (0x08020000-0x080fffff), sectors 8-11 are 0x08100000-0x0817ffff; the totals
 are the layout check's (tools/check-pmr171-layout.sh check 5): bank 1 from 0x08020000 to the end of
-the last loadable section below 0x08100000, sectors 8-9 the sum of the loadable sections there.
+the last loadable section below 0x08100000, sectors 8-11 the sum of the loadable sections there.
 RAM is every allocated section outside flash (.data counts in bank 1 for its image and in RAM).
 
 Attribution, per symbol of `arm-none-eabi-nm -S -l` (the build writes no map file):
@@ -27,7 +27,7 @@ import re
 import subprocess
 import sys
 
-APP_LO, B2_LO, B2_HI = 0x08020000, 0x08100000, 0x08140000
+APP_LO, B2_LO, B2_HI = 0x08020000, 0x08100000, 0x08180000
 FLASH_LO, FLASH_HI = 0x08000000, 0x08200000
 COLS = ("bank1", "b2", "ram")
 NA_SEVERAL = "not attributed: name defined in several parts"
@@ -64,7 +64,7 @@ def parse_nm(text):
 
 
 def totals(sections):
-    """The layout check's bank 1 and sectors 8-9 figures, and RAM."""
+    """The layout check's bank 1 and sectors 8-11 figures, and RAM."""
     end1, b2, ram = APP_LO, 0, 0
     for name, size, vma, lma, load in sections:
         if load and APP_LO <= lma < B2_LO:
@@ -238,10 +238,10 @@ def fmt(n, sign=False):
 
 
 def table(rows, tot, base=None, top=None, markdown=False):
-    head = ["Part", "Bank 1", "Sectors 8-9", "RAM"]
+    head = ["Part", "Bank 1", "Sectors 8-11", "RAM"]
     if base is not None:
         brows, btot = base
-        head += ["Bank 1 change", "8-9 change", "RAM change"]
+        head += ["Bank 1 change", "8-11 change", "RAM change"]
     keys = order(rows)
     if base is not None:
         keys += [p for p in order(brows) if p not in rows]

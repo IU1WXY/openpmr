@@ -228,14 +228,16 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
 	drivers/pmr171/pmr171_ft817.c \
 	$(PMR171_FW)/cat/cat_proto.c \
 	$(PMR171_FW)/cat/cat_dispatch.c \
+	$(PMR171_FW)/cat/cal_hold.c \
 	$(PMR171_FW)/cat/cat_status.c \
 	$(PMR171_FW)/cat/cat_ports.c \
 	$(PMR171_FW)/spidma/spidma.c \
+	$(PMR171_FW)/scrhold/scrhold.c \
 	$(PMR171_FW)/dspctl/dspctl.c \
 	$(PMR171_FW)/rxpanel/rxpanel.c \
 	$(PMR171_FW)/rxpanel/cwpanel.c \
 	$(PMR171_FW)/channel/channel_manager.c
-  INC_DIRS += -I$(ROOTLOC)/drivers/pmr171 -I$(PMR171_FW)/cwprac -I$(PMR171_FW)/cat -I$(PMR171_FW)/rxpanel -I$(PMR171_FW)/dspctl -I$(PMR171_FW)/spidma -I$(PMR171_FW)/channel -I$(PMR171_FW)/power
+  INC_DIRS += -I$(ROOTLOC)/drivers/pmr171 -I$(PMR171_FW)/cwprac -I$(PMR171_FW)/cat -I$(PMR171_FW)/rxpanel -I$(PMR171_FW)/dspctl -I$(PMR171_FW)/spidma -I$(PMR171_FW)/scrhold -I$(PMR171_FW)/channel -I$(PMR171_FW)/power
   ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
     SRC += drivers/pmr171/pmr171_uart_glue.c   # CAT on the RS-232 jack, UART7
     SRC += drivers/pmr171/pmr171_bt_glue.c $(PMR171_FW)/btmod/btmod.c   # the Bluetooth module, USART1
@@ -252,17 +254,17 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     INC_DIRS += -I$(PMR171_FW)/cryptdata -I$(PMR171_FW)/cryptlink -I$(PMR171_FW)/rng -I$(PMR171_FW)/hop -I$(PMR171_FW)/aprsapp
     SRC += drivers/pmr171/pmr171_fwprog.c drivers/pmr171/fwprog/fwprog_blob.S   # the serial update's writer, carried in sectors 8-9, and its handoff (fwprog)
     INC_DIRS += -I$(PMR171_FW)/fwwriter
-    SRC += drivers/pmr171/pmr171_oproto_glue.c $(PMR171_FW)/oproto/oproto.c $(PMR171_FW)/rtsrule/rtsrule.c $(PMR171_FW)/opctl/opctl.c $(PMR171_FW)/packet/kiss.c $(PMR171_FW)/packet/kissport.c   # the open protocol on USB; KISS beside it
-    SRC += drivers/pmr171/pmr171_chan_glue.c $(PMR171_FW)/chanstore/chanstore.c $(PMR171_FW)/chanstore/chanimport.c $(PMR171_FW)/calib/calib.c $(PMR171_FW)/memmap/memmap.c drivers/pmr171/pmr171_chansets_glue.c $(PMR171_FW)/chansets/chansets.c   # channels in sectors 12-13, MEM, the channel sets
-    SRC += drivers/pmr171/pmr171_chanui_glue.c $(PMR171_FW)/chanui/chanui.c $(PMR171_FW)/scan/scan.c   # channel mode, memory and band scan
+    SRC += drivers/pmr171/pmr171_oproto_glue.c $(PMR171_FW)/oproto/oproto.c $(PMR171_FW)/oproto/usbq.c $(PMR171_FW)/oproto/oprxaudio.c $(PMR171_FW)/rtsrule/rtsrule.c $(PMR171_FW)/opctl/opctl.c $(PMR171_FW)/packet/kiss.c $(PMR171_FW)/packet/kissport.c   # the open protocol on USB; KISS beside it
+    SRC += drivers/pmr171/pmr171_chan_glue.c $(PMR171_FW)/chanstore/chanstore.c $(PMR171_FW)/chanstore/chs2.c $(PMR171_FW)/chanstore/chanimport.c $(PMR171_FW)/calib/calib.c $(PMR171_FW)/memmap/memmap.c drivers/pmr171/pmr171_chansets_glue.c $(PMR171_FW)/chansets/chansets.c   # channels in sectors 12-13, MEM, the channel sets
+    SRC += drivers/pmr171/pmr171_chanui_glue.c $(PMR171_FW)/chanui/chanui.c $(PMR171_FW)/worldchan/worldchan.c $(PMR171_FW)/worldchan/wc_table.c $(PMR171_FW)/scan/scan.c   # channel mode, memory and band scan
     SRC += drivers/pmr171/pmr171_fm_glue.c $(PMR171_FW)/fmchip/fmchip.c $(PMR171_FW)/fmapp/fmapp.c $(PMR171_FW)/musicapp/musicapp.c $(PMR171_FW)/keyerapp/keyerapp.c   # KEYER (keyer-ui); broadcast FM; MUSIC (Bluetooth audio), the RDA5807-class chip on the expander bus
     INC_DIRS += -I$(PMR171_FW)/fmchip -I$(PMR171_FW)/fmapp -I$(PMR171_FW)/musicapp -I$(PMR171_FW)/keyerapp -I$(PMR171_FW)/keyer
     SRC += drivers/pmr171/pmr171_mainview_glue.c $(PMR171_FW)/mainview/mainview.c   # the main view: layout table, strip, S-meter, key labels
     SRC += drivers/pmr171/pmr171_scope_glue.c $(PMR171_FW)/scope/scope.c   # scope-draw: the scope and waterfall from the model
     INC_DIRS += -I$(PMR171_FW)/scope
-    SRC += drivers/pmr171/pmr171_font.c drivers/pmr171/pmr171_font_tables.c   # the main view's antialiased text (tools/fonts/)
+    SRC += drivers/pmr171/pmr171_font.c drivers/pmr171/pmr171_font_tables.c drivers/pmr171/pmr171_font_big.c   # the main view's antialiased text (tools/fonts/)
     INC_DIRS += -I$(PMR171_FW)/mainview
-    SRC += drivers/pmr171/pmr171_uikeys_glue.c drivers/pmr171/pmr171_modekey_glue.c $(PMR171_FW)/uikeys/uikeys.c drivers/pmr171/pmr171_uiapps_glue.c $(PMR171_FW)/uiapps/uiapps.c $(PMR171_FW)/settings/settings.c drivers/pmr171/pmr171_fwupdate_glue.c $(PMR171_FW)/fwupdate/fwupdate.c $(PMR171_FW)/fwupdate/serupd.c $(PMR171_FW)/fwwriter/fwwriter.c $(PMR171_FW)/keyscreen/keyscreen.c drivers/pmr171/pmr171_uimodes_glue.c $(PMR171_FW)/uimodes/uimodes.c   # the apps screens, our key map on the main screen, the hand mic keys
+    SRC += drivers/pmr171/pmr171_uikeys_glue.c drivers/pmr171/pmr171_modekey_glue.c $(PMR171_FW)/uikeys/uikeys.c drivers/pmr171/pmr171_uiapps_glue.c $(PMR171_FW)/uiapps/uiapps.c $(PMR171_FW)/settings/settings.c drivers/pmr171/pmr171_fwupdate_glue.c $(PMR171_FW)/fwupdate/fwupdate.c $(PMR171_FW)/fwupdate/serupd.c $(PMR171_FW)/fwupdate/diaglink.c $(PMR171_FW)/fwwriter/fwwriter.c $(PMR171_FW)/keyscreen/keyscreen.c drivers/pmr171/pmr171_uimodes_glue.c $(PMR171_FW)/uimodes/uimodes.c   # the apps screens, our key map on the main screen, the hand mic keys
     INC_DIRS += -I$(PMR171_FW)/uikeys -I$(PMR171_FW)/uiapps -I$(PMR171_FW)/settings -I$(PMR171_FW)/fwupdate -I$(PMR171_FW)/fwwriter -I$(PMR171_FW)/uimodes -I$(PMR171_FW)/keyscreen
     SRC += drivers/pmr171/pmr171_about_glue.c   # the About screen's reads: the MCU's id, the calibration's state
     # the About screen: the main repository's commit (no comment after it: make keeps the spaces before one)
@@ -288,22 +290,27 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     SRC += drivers/pmr171/pmr171_kbdrx_glue.c   # the CW, RTTY and PSK decoders' text to the link (TEXT, stream 4; kbd-rx); both images
     CONFIGFLAGS += -DUSE_LEAKY_LMS
     FTL = $(PMR171_FW)/third_party/ft8_lib
-    SRC += drivers/pmr171/pmr171_ft8_glue.c $(PMR171_FW)/sbflip/sbflip.c $(PMR171_FW)/arena/arena.c $(PMR171_FW)/ft8/fx_engine.c $(PMR171_FW)/ft8/fx_ring.c $(PMR171_FW)/ft8/fx_clock.c
-    SRC += drivers/pmr171/pmr171_wspr_glue.c drivers/pmr171/pmr171_wspr_ui.c $(PMR171_FW)/wspr/wspr_enc.c $(PMR171_FW)/wspr/wspr_rx.c   # WSPR receive, id 523's mode 7
+    SRC += drivers/pmr171/pmr171_ft8_glue.c $(PMR171_FW)/sbflip/sbflip.c $(PMR171_FW)/arena/arena.c $(PMR171_FW)/ft8/fx_engine.c $(PMR171_FW)/ft8/fx_dec.c $(PMR171_FW)/ft8/fx_code.c $(PMR171_FW)/ft8/fx_ring.c $(PMR171_FW)/ft8/fx_clock.c
+    SRC += drivers/pmr171/pmr171_wspr_glue.c drivers/pmr171/pmr171_wspr_ui.c $(PMR171_FW)/wspr/wspr_enc.c $(PMR171_FW)/wspr/wspr_rx.c $(PMR171_FW)/wspr/wspr_tx.c   # WSPR receive, id 523's mode 7
     SRC += drivers/pmr171/pmr171_olivia_glue.c $(PMR171_FW)/olivia/ol_core.c $(PMR171_FW)/olivia/ol_rx.c $(PMR171_FW)/olivia/ol_tx.c $(PMR171_FW)/rsmp/rsmp.c   # Olivia and Contestia receive, id 523's mode 8; ol_tx.c unreferenced, dropped by --gc-sections
+    SRC += drivers/pmr171/pmr171_hell_glue.c   # Feld Hell's send (hell-send); hell.c comes with the decoders; empty in the receive-only image
+    SRC += drivers/pmr171/pmr171_romtab.c   # tables main builds in ITCM (flash-room); the rules below drop their plain ones
+    COMPILEFLAGS += -DPMR171_ROMTAB
+    SRC := $(filter-out drivers/freedv/codebooknewamp1.c,$(SRC)) drivers/pmr171/pmr171_fdv_cb.c drivers/pmr171/pmr171_fdv700.c   # FreeDV 700D's codebooks packed (tools/freedv/pack_newamp1.py), in the mode arena while it is on
     SRC += $(PMR171_FW)/ft8/fx_tx.c $(PMR171_FW)/ft8/fx_seq.c $(PMR171_FW)/ft8/fx_run.c   # the send: unreferenced in the receive-only image, so dropped by --gc-sections
     # ft8_lib: objects in build-ftl/ (the submodule tree stays clean), its own warnings off (not ours to fix)
-    FTL_SRC := $(FTL)/ft8/constants.c $(FTL)/ft8/crc.c $(FTL)/ft8/decode.c $(FTL)/ft8/encode.c $(FTL)/ft8/ldpc.c $(FTL)/ft8/message.c $(FTL)/ft8/text.c   # FT8/FT4 decoding, the send's encoder too; no fx_seq.c (encode.c: the SNR estimate re-makes the tones); KISS FFT is FreeDV's copy (drivers/freedv), already linked
+    FTL_SRC := $(FTL)/ft8/constants.c $(FTL)/ft8/crc.c $(FTL)/ft8/encode.c $(FTL)/ft8/message.c $(FTL)/ft8/text.c   # FT8/FT4 decoding, the send's encoder too; no fx_seq.c (encode.c: the SNR estimate re-makes the tones); KISS FFT is FreeDV's copy (drivers/freedv), already linked
     INC_DIRS += -I$(PMR171_FW)/arena -I$(PMR171_FW)/sbflip -I$(PMR171_FW)/ft8 -I$(FTL) -I$(PMR171_FW)/wspr -I$(PMR171_FW)/olivia -I$(PMR171_FW)/rsmp
-    # JS8 receive; its tables generated from the js8call submodule with JSC's 10 800 most common words (about 150 KB:
-    # docs/reports/js8-rx.md); the full list stays with the phone or laptop
+    # JS8 receive; its tables generated from the js8call submodule with the words of JSC's list radio_words.txt keeps
+    # and its grids by rule (docs/reports/js8-words-step1.md); the full list stays with the phone or laptop
     JS8_TAB = $(PMR171_FW)/build/radio/js8_tables.c
     SRC += drivers/pmr171/pmr171_js8_glue.c drivers/pmr171/pmr171_js8_ui.c $(PMR171_FW)/js8/js8_modem.c $(PMR171_FW)/js8/js8_msg.c $(PMR171_FW)/js8/js8_station.c $(JS8_TAB)
+    SRC += $(PMR171_FW)/js8/js8_compose.c   # js8-keypad: messages written on the radio; unreferenced in the receive-only image
     SRC += $(PMR171_FW)/js8/js8_run.c   # the send: unreferenced in the receive-only image, so dropped by --gc-sections
     INC_DIRS += -I$(PMR171_FW)/js8
-$(JS8_TAB): $(PMR171_FW)/../tools/js8/gen_tables.py
+$(JS8_TAB): $(PMR171_FW)/../tools/js8/gen_tables.py $(PMR171_FW)/../tools/js8/radio_words.txt
 	mkdir -p $(dir $@)
-	python3 -I $< $(PMR171_FW)/third_party/js8call $@ --words 10800
+	python3 -I $< $(PMR171_FW)/third_party/js8call $@ --keep $(word 2,$^)
     SRC += drivers/pmr171/pmr171_dec_glue.c $(PMR171_FW)/decrx/decrx.c $(PMR171_FW)/fsk/fsk.c $(PMR171_FW)/navtex/navtex.c $(PMR171_FW)/dsc/dsc.c $(PMR171_FW)/hell/hell.c $(PMR171_FW)/sstv/sstv.c $(PMR171_FW)/sstv/sstv_rx.c $(PMR171_FW)/wefax/wefax_rx.c $(PMR171_FW)/packet/afsk.c $(PMR171_FW)/packet/ax25.c   # NavTex, DSC, Feld Hell, APRS receive
     # CW, RTTY and PSK31 receive of our own (decoders-own); the TX encoders stay in rtty.c, psk.c and cw_gen.c
     SRC := $(filter-out drivers/audio/cw/cw_decoder.c,$(SRC)) drivers/pmr171/pmr171_textrx_glue.c $(PMR171_FW)/decrx/cwrx.c $(PMR171_FW)/decrx/rttyrx.c $(PMR171_FW)/decrx/pskrx.c
@@ -312,7 +319,7 @@ $(JS8_TAB): $(PMR171_FW)/../tools/js8/gen_tables.py
     SRC += drivers/pmr171/pmr171_keyer_glue.c $(PMR171_FW)/keyer/keyer.c $(PMR171_FW)/keyer/keyer_up.c $(PMR171_FW)/keyer/keyer_down.c   # the voice keyer: a clip keyed through the TX check (keyer-tx)
     INC_DIRS += -I$(PMR171_FW)/keyer
     INC_DIRS += -I$(PMR171_FW)/decrx -I$(PMR171_FW)/fsk -I$(PMR171_FW)/navtex -I$(PMR171_FW)/dsc -I$(PMR171_FW)/hell -I$(PMR171_FW)/packet -I$(PMR171_FW)/sstv -I$(PMR171_FW)/wefax
-    INC_DIRS += -I$(PMR171_FW)/menuwalk -I$(PMR171_FW)/oproto -I$(PMR171_FW)/rtsrule -I$(PMR171_FW)/opctl -I$(PMR171_FW)/chanstore -I$(PMR171_FW)/calib -I$(PMR171_FW)/memmap -I$(PMR171_FW)/chanui -I$(PMR171_FW)/chansets -I$(PMR171_FW)/scan
+    INC_DIRS += -I$(PMR171_FW)/menuwalk -I$(PMR171_FW)/oproto -I$(PMR171_FW)/rtsrule -I$(PMR171_FW)/opctl -I$(PMR171_FW)/chanstore -I$(PMR171_FW)/calib -I$(PMR171_FW)/memmap -I$(PMR171_FW)/chanui -I$(PMR171_FW)/chansets -I$(PMR171_FW)/worldchan -I$(PMR171_FW)/scan
   endif
 endif
 
@@ -338,15 +345,23 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/txrefuse/txrefuse.c \
 	drivers/pmr171/pmr171_sai.c \
 	drivers/pmr171/pmr171_keys_glue.c \
+	drivers/pmr171/pmr171_usbkbd_glue.c \
+	$(PMR171_FW)/keys/usbkbd.c \
 	drivers/pmr171/pmr171_pll_glue.c \
+	drivers/pmr171/pmr171_rxlines_glue.c \
 	drivers/pmr171/pmr171_eepromcal_glue.c \
+	drivers/pmr171/pmr171_amlin_glue.c \
 	drivers/pmr171/pmr171_meters_glue.c \
 	drivers/pmr171/pmr171_txprotect_glue.c \
 	drivers/pmr171/pmr171_pttpin_glue.c \
+	drivers/pmr171/pmr171_pttstop_glue.c \
 	drivers/pmr171/pmr171_txswitch_glue.c \
 	drivers/pmr171/pmr171_txcarrier_glue.c \
 	drivers/pmr171/pmr171_fault.c \
+	drivers/pmr171/pmr171_imgsum_glue.c \
+	$(PMR171_FW)/imgsum/imgsum.c \
 	drivers/pmr171/pmr171_power_glue.c \
+	drivers/pmr171/pmr171_cpuload_glue.c \
 	$(PMR171_FW)/power/power_key.c \
 	drivers/ui/lcd/ui_lcd_st7789.c \
 	$(PMR171_FW)/txpolicy/txpolicy.c \
@@ -364,11 +379,17 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/rfpath/rfp_exp4.c \
 	$(PMR171_FW)/rfpath/rfp_tune.c \
 	$(PMR171_FW)/rfpath/rfp_board.c \
+	$(PMR171_FW)/rfpath/rfp_relays.c \
 	$(PMR171_FW)/bk4819/bk4819.c \
 	$(PMR171_FW)/usbid/usb_ident.c \
 	$(PMR171_FW)/meters/meters.c \
 	$(PMR171_FW)/txprotect/txprotect.c \
 	$(PMR171_FW)/pwrtab/pwrtab.c \
+	$(PMR171_FW)/wattstab/wattstab.c \
+	$(PMR171_FW)/wattset/wattset.c \
+	$(PMR171_FW)/wattset/drivewin.c \
+	$(PMR171_FW)/wattset/rxvolts.c \
+	$(PMR171_FW)/amlin/amlin.c \
 	$(PMR171_FW)/pttpin/pttpin.c \
 	$(PMR171_FW)/txswitch/txswitch.c \
 	$(PMR171_FW)/txcarrier/txcarrier.c \
@@ -382,8 +403,10 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
   INC_DIRS += -I$(ROOTLOC)/drivers/pmr171 -I$(PMR171_FW)/txpolicy \
 	-I$(PMR171_FW)/softi2c -I$(PMR171_FW)/expander -I$(PMR171_FW)/rfpath \
 	-I$(PMR171_FW)/si5351 -I$(PMR171_FW)/keys -I$(PMR171_FW)/spipll -I$(PMR171_FW)/eepromcal -I$(PMR171_FW)/norflash -I$(PMR171_FW)/bk4819 -I$(PMR171_FW)/txcarrier \
-	-I$(PMR171_FW)/usbid -I$(PMR171_FW)/meters -I$(PMR171_FW)/codec -I$(PMR171_FW)/txprotect -I$(PMR171_FW)/pwrtab -I$(PMR171_FW)/txrefuse -I$(PMR171_FW)/swrsweep -I$(PMR171_FW)/uitime -I$(PMR171_FW)/filtsel -I$(PMR171_FW)/tuner -I$(PMR171_FW)/sat -I$(PMR171_FW)/pttpin -I$(PMR171_FW)/txswitch
+	-I$(PMR171_FW)/usbid -I$(PMR171_FW)/imgsum -I$(PMR171_FW)/meters -I$(PMR171_FW)/codec -I$(PMR171_FW)/txprotect -I$(PMR171_FW)/pwrtab -I$(PMR171_FW)/wattstab -I$(PMR171_FW)/wattset -I$(PMR171_FW)/amlin -I$(PMR171_FW)/txrefuse -I$(PMR171_FW)/swrsweep -I$(PMR171_FW)/uitime -I$(PMR171_FW)/cpuload -I$(PMR171_FW)/filtsel -I$(PMR171_FW)/tuner -I$(PMR171_FW)/sat -I$(PMR171_FW)/pttpin -I$(PMR171_FW)/txswitch
 $(FIRMWARE).elf : LDFLAGS = ${LDFLAGS_H7} -T$(LINKERLOC)/arm-gcc-link_h7_pmr171.ld
+# the sum over the whole image goes into the ELF right after the link, so the .bin and .dfu made from it have it too
+IMAGE_SUM := python3 -I $(ROOTLOC)/../../tools/image_sum.py --put
 endif
 
 # The serial update's writer (drivers/pmr171/fwprog, docs/serial-update.md §1): its own link for
@@ -391,13 +414,16 @@ endif
 # tools/check-pmr171-layout.sh checks fwprog.elf (copied beside the image by tools/build-uhsdr.sh).
 FWPROG_DIR := drivers/pmr171/fwprog
 FWPROG_FW ?= ../../firmware
-FWPROG_SRC := $(FWPROG_DIR)/fwprog_main.c $(FWPROG_DIR)/fwprog_usb.c $(FWPROG_DIR)/fwprog_lcd.c \
+FWPROG_SRC := $(FWPROG_DIR)/fwprog_main.c $(FWPROG_DIR)/fwprog_usb.c $(FWPROG_DIR)/fwprog_lcd.c $(FWPROG_DIR)/fwprog_rescue.c \
+	$(FWPROG_FW)/fwwriter/fwrescue.c $(FWPROG_FW)/expander/expander.c $(FWPROG_FW)/softi2c/softi2c.c $(FWPROG_FW)/power/power_key.c \
 	$(FWPROG_FW)/fwwriter/fwwriter.c $(FWPROG_FW)/fwwriter/fwprog.c $(FWPROG_FW)/oproto/oproto.c
 FWPROG_CFLAGS := $(MACHFLAGS_H7) -std=gnu11 -Os -g -Wall -Wextra -ffreestanding -ffunction-sections -fdata-sections \
-	-fno-tree-loop-distribute-patterns -fno-common -I$(FWPROG_DIR) -I$(FWPROG_FW)/fwwriter -I$(FWPROG_FW)/oproto \
+	-fno-tree-loop-distribute-patterns -fno-common -I$(FWPROG_DIR) -Idrivers/pmr171 -I$(FWPROG_FW)/fwwriter -I$(FWPROG_FW)/oproto \
+	-I$(FWPROG_FW)/expander -I$(FWPROG_FW)/softi2c -I$(FWPROG_FW)/power \
 	-Ibasesw/ovi40-h7/Drivers/CMSIS/Device/ST/STM32H7xx/Include -Ibasesw/ovi40-h7/Drivers/CMSIS/Include
 $(FWPROG_DIR)/fwprog.elf: $(FWPROG_SRC) $(wildcard $(FWPROG_DIR)/*.h) $(FWPROG_DIR)/fwprog.ld $(FWPROG_FW)/fwwriter/fwwriter.h \
-	$(FWPROG_FW)/fwwriter/fwprog.h $(FWPROG_FW)/fwwriter/fw_handoff.h $(FWPROG_FW)/oproto/oproto.h
+	$(FWPROG_FW)/fwwriter/fwprog.h $(FWPROG_FW)/fwwriter/fw_handoff.h $(FWPROG_FW)/oproto/oproto.h \
+	$(FWPROG_FW)/fwwriter/fwrescue.h $(FWPROG_FW)/fwwriter/startcount.h $(FWPROG_FW)/fwwriter/keepram.h drivers/pmr171/pmr171_panel_start.h
 	$(CC) $(FWPROG_CFLAGS) -nostdlib -Wl,--gc-sections -Wl,-T,$(FWPROG_DIR)/fwprog.ld -Wl,-Map,$(FWPROG_DIR)/fwprog.map $(FWPROG_SRC) -lgcc -o $@
 $(FWPROG_DIR)/fwprog.bin: $(FWPROG_DIR)/fwprog.elf
 	$(PREFIX)arm-none-eabi-objcopy -O binary $< $@
@@ -439,6 +465,8 @@ ifneq (,$(findstring -DPMR171_BOOT_TEST,$(CONFIGFLAGS)))
 	drivers/ui/lcd/ui_lcd_hy28_fonts.c
   INC_DIRS += -I$(ROOTLOC)/drivers/pmr171
 $(FIRMWARE).elf : LDFLAGS = ${LDFLAGS_H7} -T$(LINKERLOC)/arm-gcc-link_h7_pmr171_boot.ld
+# no sum record in it: its own sources and linker script
+IMAGE_SUM :=
 endif
 
 ifdef VERBOSE
@@ -492,28 +520,84 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # flash sectors 8-9 with the table. A string literal can't carry a section attribute and LTO hides an object's
 # sections, so settings.c is built without LTO and its string sections renamed into .bank2_ro (the linker's
 # *(.bank2_ro*)). Only main-loop code reads them, as it reads st_table (tools/check-pmr171-layout.sh check 5).
+# flash-room-4: code to sectors 8-9 too, beside the text and tables it reads: every .text.* section of the object
+# renamed into .bank2_text (firmware/include/bank2.h's rule, layout check 5). Only for files none of whose functions
+# is reached from an interrupt handler, reaches the store's erase or program, or has its address taken: so not
+# uiapps.c and keyscreen.c (they reach the store) nor fmapp.c and musicapp.c (reached from the PTT interrupt).
+# In these files two groups stay in bank 1 (B2_KEEP): chanui_tx_off with what it calls, the channel's TX off, with
+# the TX check that asks it; and what saves a channel, for the channel manager's writers reach the store's erase
+# through the backend's pointers (review-352). The layout check's check 5 fails a build where either lands in 8-9.
+B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_copy|chanui_link_ext|chanui_set_step|chansets_clear|memmap_set|memmap_chan_set
+# settings.c's code goes there too, by its own rule below (the same B2_TEXT), so it isn't in this list.
+# js8_compose.c (the JS8 keypad) and memmap.c (channels as the app reads and writes them): called only by the screens,
+# the key poll and the link's messages, and no pointer to one is held (flash-room, from the image). The two that save
+# a channel for the app, memmap_set and memmap_chan_set, stay in bank 1 (B2_KEEP).
+# The FT8 and FT4 decoder (fx_dec.c, fx_code.c) and the DSC, NAVTEX and fax decoders (flash-room, batch 12): the main loop feeds and
+# steps them in receive (Pmr171Ft8_Tick through fx_engine.c, decrx_feed), nothing sends through them and no pointer to
+# one is held. JS8's glue (Pmr171Js8_Run) stays in bank 1: it arms JS8's answers, a key-up.
+ROOM_B2_RX := ft8/fx_dec ft8/fx_code dsc/dsc navtex/navtex wefax/wefax_rx
+ROOM_B2_CODE := chanui/chanui worldchan/worldchan chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
+B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
+# flash-room: tables that repeat themselves are held once and built in ITCM at start (drivers/pmr171/pmr171_romtab.h).
+# Their own sources are built under other names, which nothing reads; pmr171_romtab.c without LTO, so its RAM
+# tables meet the readers' const ones by name only.
+ifneq (,$(findstring -DPMR171_ROMTAB,$(COMPILEFLAGS)))   # only where pmr171_romtab.c is in the image
+ROMTAB_PLAIN := drivers/audio/filters/iq_rx_filter.o drivers/audio/filters/iq_rx_filter_am.o $(patsubst %.c,%.o,$(filter %/arm_common_tables.c,$(DSPLIB_SRC)))
+$(ROMTAB_PLAIN): CFLAGS += -include $(CURDIR)/drivers/pmr171/pmr171_romtab_names.h
+drivers/pmr171/pmr171_romtab.o: CFLAGS += -fno-lto -Os
+endif
 build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 	$(ECHO) "  [CC] $@ (no LTO, strings to .bank2_ro)"
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -fno-lto -MT $@ -MMD -MP -MF $(@:.o=.d) -std=gnu11 -c ${INC_DIRS} $< -o $@
-	$(OC) --rename-section .rodata.str1.1=.bank2_ro.st_str1 --rename-section .rodata.str1.4=.bank2_ro.st_str4 $@
+	$(OC) --rename-section .rodata.str1.1=.bank2_ro.st_str1 --rename-section .rodata.str1.4=.bank2_ro.st_str4 $(B2_TEXT) $@
 # room: the app screens' text and tables to flash sectors 8-9, the same way: these files draw and edit screens
 # from the main loop only (layout check 5), so each is built without LTO and every .rodata* section renamed
-# into .bank2_ro (unused ones are still dropped by --gc-sections).
-ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod
+# into .bank2_ro (unused ones are still dropped by --gc-sections). js8_msg.c, the JS8 text and word list code, the same.
+ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui worldchan/worldchan worldchan/wc_table chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
 $(patsubst %,build-fw/%.o,$(ROOM_B2)): build-fw/%.o: $(PMR171_FW)/%.c
 	$(ECHO) "  [CC] $@ (no LTO, read-only data to .bank2_ro)"
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -fno-lto -MT $@ -MMD -MP -MF $(@:.o=.d) -std=gnu11 -c ${INC_DIRS} $< -o $@
-	$(OC) $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.rodata/ { printf " --rename-section %s=.bank2_ro.ui%s", $$2, $$2 }') $@
+	$(OC) $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.rodata/ { printf " --rename-section %s=.bank2_ro.ui%s", $$2, $$2 }') \
+		$(if $(filter $(ROOM_B2_CODE),$*),$(B2_TEXT)) $@
 # flash-room-3: -Os for cold code only (screens, menus, settings, key UI, CAT and link parsing), all run from the
 # main loop. The DSP, audio, interrupt handlers, TX switching and TX protection stay -O2: ui_driver.c (it holds
 # the audio interrupt's callback), radio_management.c, the GPS and other UART glue (their IRQ handlers) are not here.
 # Under -flto GCC keeps each function's compile-time optimization level, so the setting holds at link time.
-PMR171_OS_FW := oproto/oproto uiapps/uiapps chanui/chanui uikeys/uikeys uimodes/uimodes cat/cat_dispatch aprsapp/aprsapp \
+PMR171_OS_FW := oproto/oproto ft8/fx_engine uiapps/uiapps chanui/chanui uikeys/uikeys uimodes/uimodes cat/cat_dispatch aprsapp/aprsapp \
 	keyscreen/keyscreen chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp settings/settings
 PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimodes_glue chanui_glue menu_glue
-$(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os
+# flash-quick: more of the same: the JS8 and WSPR screens, MEM map, the main view's layout
+# and the mode key. None has a function reached from an interrupt handler by direct calls, and none is TX switching
+# or protection. Kept at -O2: pmr171_fm_glue.c (at -Os its close stops being inlined into RadioManagement_FmClose,
+# in the TX ops table), and what runs on every keyed main-loop pass before Pmr171TxProtect_Tick, so the SWR trip
+# waits no longer: satellite tracking (pmr171_sat_glue.c, sat.c, sat_look.c: Pmr171Sat_Tick), the BT module
+# (btmod.c: Pmr171Bt_Poll) and the channel store (pmr171_chan_glue.c, chanstore.c: Pmr171Chan_Poll).
+# Also kept at -O2: t9.c, which grew at -Os (by 838 B). js8_msg.c grew too, under -flto; built without it
+# (ROOM_B2) it takes 7.7 KB at -Os against 10.4 KB. It makes and reads JS8's text. A message is never built while
+# keyed: one sent while the radio transmits, over JS8's own too, is built once TX is off (js8_run_start).
+PMR171_OS_FW += memmap/memmap mainview/mainview js8/js8_msg js8/js8_compose
+PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
+# flash-room-6: the spectrum and scope (drawn in receive only; UiSpectrum_Pmr171Bins and _Pmr171Scale, which CAT and
+# the app can ask for while keyed, stay at -O2 by their attribute), the DSC and fax decoders (fed in receive only), the
+# scan, the update screen and the USB host's enumeration. The rule for adding a file: no function of it may run in
+# an interrupt, in the key-up, unkey or TX protection code, or on each keyed main-loop pass before
+# Pmr171TxProtect_Tick, by calls or through pointers, read from the sources (the linked image hides inlined calls).
+# Kept at -O2 by it: the audio interrupt's (pmr171_dec_glue.c, pmr171_js8_glue.c, pmr171_aprs_glue.c,
+# pmr171_koch_glue.c, stm32h7xx_hal_sai.c), the hop timer's (pmr171_crypt_glue.c), the USB host interrupt's
+# (usbh_hid.c), the PTT interrupt's by a pointer (fmchip.c); TX's (stm32h7xx_hal_adc.c, audio_management.c,
+# channel_manager.c, eepromcal.c, pmr171_eepromcal_glue.c, si5351_plan.c, message.c, cryptdata.c,
+# monocypher-ed25519.c, pmr171_acall_glue.c); a keyed pass's (gps.c, menuwalk.c, pmr171_font.c, pmr171_nor_glue.c,
+# stm32h7xx_hal_rtc.c).
+PMR171_OS_FW += dsc/dsc wefax/wefax_rx scan/scan
+PMR171_OS_FW += navtex/navtex   # as the DSC decoder: the main loop feeds it (decrx_feed), in receive only
+PMR171_OS_FW += ft8/fx_dec ft8/fx_code   # their loops take 1.4 % more instructions so (counted on a PC), in the main loop only
+PMR171_OS_FW += wspr/wspr_rx   # WSPR's receiver: Pmr171Ft8_Tick feeds and runs it in receive only (its wtx), a slice a pass
+PMR171_OS_FW += scope/scope    # the scope's sums and columns: called by pmr171_scope_glue.c alone, at -Os already
+PMR171_OS_DRV += scope_glue fwupdate_glue
+PMR171_OS_OBJ := drivers/ui/lcd/ui_spectrum.o $(patsubst %.c,%.o,$(filter %/usbh_ctlreq.c,$(SRC) $(HAL_SRC)))
+$(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)) $(PMR171_OS_OBJ): EXTRA_CFLAGS += -Os
 endif
 
 ifneq ($(FTL_SRC),)
@@ -633,6 +717,7 @@ $(FIRMWARE).elf:  $(HAL_OBJS) $(DSPLIB_OBJS) $(OBJS)
 	$(ECHO) "  [LD] $@"
 	@$(file > ./firmware_obj_list.lst,$^)
 	$(CXX) $(LDFLAGS) -Xlinker --gc-sections -Llibs -Wl,-Map,$(FIRMWARE).map -o$@ @./firmware_obj_list.lst $(LIBS)
+	$(if $(IMAGE_SUM),$(VPRE)$(IMAGE_SUM) $@ || { rm -f $@; exit 1; })
 	$(RM) $(call FixPath,firmware_obj_list.lst)
 
 # compilation

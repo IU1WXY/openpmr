@@ -52,6 +52,7 @@ int32_t  DigiModes_TxBufferPutChar( uint8_t c, digi_buff_consumer_t source );
 void     DigiModes_TxBufferPutSign( const char* s, digi_buff_consumer_t source );
 
 void     DigiModes_TxBufferReset( );
+bool     DigiModes_TxBufferBack( void );   /* PMR-171: BACKSPACE on a USB keyboard */
 
 uint32_t DigiModes_TxBufferGetCurrentConsumer( void );   /* PMR-171: the text link checks the reader */
 #if defined(_UNIT_TEST_)

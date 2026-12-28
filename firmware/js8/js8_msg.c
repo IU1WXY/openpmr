@@ -32,7 +32,9 @@ static int from_air(const struct js8_air *a, uint8_t bits[72])
     return 0;
 }
 static int an(char c) { const char *p = c ? strchr(js8_an, c) : NULL; return p ? (int)(p - js8_an) : -1; }
-static void upcase(char *d, const char *s, size_t max) { size_t i = 0; for (; s[i] && i + 1 < max; i++) d[i] = (char)toupper((unsigned char)s[i]); d[i] = 0; }
+/* JS8's characters are Latin-1, the accented capitals among them; a small accented letter goes as its capital */
+static int up(char c) { const uint8_t u = (uint8_t)c; return u >= 0xE0u && u <= 0xFEu && u != 0xF7u ? u - 0x20 : toupper(u); }
+static void upcase(char *d, const char *s, size_t max) { size_t i = 0; for (; s[i] && i + 1 < max; i++) d[i] = (char)up(s[i]); d[i] = 0; }
 
 /* ---- fields ---- */
 uint32_t js8_call_pack(const char *call, bool *portable)
@@ -212,7 +214,7 @@ const char *js8_cmd_name(int value)
 }
 static uint8_t cmd_flags(int value) { for (int i = 0; i < js8_ncmds; i++) if (js8_cmds[i].value == value) return js8_cmds[i].flags; return 0; }
 
-static unsigned pack_num(int num) { if (num == JS8_NO_NUM) return 0; if (num < -30) num = -30; if (num > 31) num = 31; return (unsigned)(num + 31); }
+static unsigned pack_num(int num) { if (num == JS8_NO_NUM) return 0; if (num < JS8_SNR_MIN) num = JS8_SNR_MIN; if (num > JS8_SNR_MAX) num = JS8_SNR_MAX; return (unsigned)(num + 31); }
 static int unpack_num(unsigned v) { return v ? (int)v - 31 : JS8_NO_NUM; }
 static unsigned pack_cmd(int cmd, int num)
 {
@@ -286,6 +288,7 @@ int js8_pack_data(enum js8_sub s, const char *text, uint8_t i3, struct js8_air *
     return jc;
 }
 
+static int jsc_decode(const uint8_t *bits, int n, char *out, int max, bool *blank);
 int js8_frame_unpack(const struct js8_air *a, struct js8_frame *f)
 {
     uint8_t bits[72];
@@ -294,12 +297,12 @@ int js8_frame_unpack(const struct js8_air *a, struct js8_frame *f)
     if (from_air(a, bits)) return -1;
     if (a->i3 & JS8_I3_DATA) {
         f->kind = JS8_K_FAST_DATA;
-        return js8_jsc_decode(bits, unpad(bits), f->text, sizeof f->text) < 0 ? -1 : 0;
+        return jsc_decode(bits, unpad(bits), f->text, sizeof f->text, &f->blank) < 0 ? -1 : 0;
     }
     if (bits[0]) {
         int n = unpad(bits) - 2;
         f->kind = bits[1] ? JS8_K_DATA_JSC : JS8_K_DATA;
-        int r = bits[1] ? js8_jsc_decode(bits + 2, n, f->text, sizeof f->text) : js8_huff_decode(bits + 2, n, f->text, sizeof f->text);
+        int r = bits[1] ? jsc_decode(bits + 2, n, f->text, sizeof f->text, &f->blank) : js8_huff_decode(bits + 2, n, f->text, sizeof f->text);
         return r < 0 ? -1 : 0;
     }
     int p = 0;
@@ -357,11 +360,11 @@ int js8_huff_encode(const char *text, uint8_t *bits, int max, int *chars)
     int n = 0, c = 0;
     for (const char *p = text; *p; p++) {   /* JS8Call's packHuffMessage: no Huffman frame when any character has no code */
         int k = 0;
-        while (k < js8_nhuff && js8_huff[k].ch != toupper((unsigned char)*p)) k++;
+        while (k < js8_nhuff && js8_huff[k].ch != up(*p)) k++;
         if (k == js8_nhuff) return -1;
     }
     for (; text[c]; c++) {
-        int ch = toupper((unsigned char)text[c]), k = 0;
+        int ch = up(text[c]), k = 0;
         while (k < js8_nhuff && js8_huff[k].ch != ch) k++;
         if (n + js8_huff[k].len >= max + 1) break;   /* JS8Call keeps a bit for the pad */
         put(bits, &n, js8_huff[k].code, js8_huff[k].len);
@@ -390,32 +393,166 @@ int js8_huff_decode(const uint8_t *bits, int n, char *out, int max)
     return o;
 }
 
-/* word i: its checkpoint's offset (js8_tables.h), then the words before it in its group of JS8_JSC_STEP */
-static const char *word_of(uint32_t i)
+/* the bits from bit p of b on, first bit highest: 25 or more of them. Reads 4 bytes: the tables end in 3 bytes of
+ * padding */
+static inline uint32_t jsc_win(const uint8_t *b, uint32_t p)
 {
-    uint32_t k = i / JS8_JSC_STEP, hi = 0;
-    while (hi < js8_jsc_nseg && js8_jsc_seg[hi] <= k) hi++;
-    const char *p = js8_jsc_blob + (hi << 16) + js8_jsc_ck[k];
-    for (uint32_t r = i % JS8_JSC_STEP; r; r--) p += strlen(p) + 1;
-    return p;
+    const uint8_t *q = b + (p >> 3);
+    return ((uint32_t)q[0] << 24 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 8 | q[3]) << (p & 7u);
 }
-/* the dictionary word equal to s[0..len), or -1: a binary search in byte order */
-static int32_t jsc_find(const char *s, size_t len)
+#ifndef JSC_COUNT
+#define JSC_COUNT(what)   /* test_js8_words.c counts the reads */
+#endif
+/* ---- the grids, by rule (js8_tables.h) ---- */
+static uint32_t bits_in(uint32_t v) { uint32_t n = 0; for (; v; v &= v - 1u) n++; return n; }
+/* the list's index of the grid at s, 4 characters, or -1: not one the list has by the rule */
+static int32_t grid_index(const char *s)
 {
-    uint32_t lo = 0, hi = js8_jsc_n;
-    while (lo < hi) {
-        uint32_t mid = (lo + hi) / 2;
-        const char *w = word_of(js8_jsc_sorted[mid]);
-        int c = strncmp(w, s, len);
-        if (c == 0 && w[len]) c = 1;
-        if (c == 0) return (int32_t)js8_jsc_sorted[mid];
-        if (c < 0) lo = mid + 1; else hi = mid;
+    const uint32_t a = (uint8_t)s[0] - 'A', b = (uint8_t)s[1] - 'A', c = (uint8_t)s[2] - '0', d = (uint8_t)s[3] - '0';
+    if (a > 17u || b > 17u || c > 9u || d > 9u || !(js8_grid_f[a] >> b & 1u)) return -1;
+    uint32_t f = bits_in(js8_grid_f[a] & ((1u << b) - 1u));
+    for (uint32_t k = 0; k < a; k++) f += bits_in(js8_grid_f[k]);
+    const uint32_t i = JS8_GRID0 + 100u * f + 10u * c + d;
+    return i - JS8_GRID_HOLE < JS8_GRID_HOLES ? -1 : (int32_t)i;
+}
+/* the grid at index i into w, or false */
+static bool grid_word(uint32_t i, char w[5])
+{
+    if (i < JS8_GRID0 || i - JS8_GRID_HOLE < JS8_GRID_HOLES) return false;
+    i -= JS8_GRID0;
+    uint32_t f = i / 100u, a = 0, b = 0;
+    for (; a < 18u; a++) { const uint32_t n = bits_in(js8_grid_f[a]); if (f < n) break; f -= n; }
+    if (a > 17u) return false;
+    for (; !(js8_grid_f[a] >> b & 1u) || f--; b++) ;
+    w[0] = (char)('A' + a); w[1] = (char)('A' + b); w[2] = (char)('0' + i / 10u % 10u); w[3] = (char)('0' + i % 10u); w[4] = 0;
+    return true;
+}
+
+/* ---- the words (js8_tables.h): in byte order, each beside its index in JS8Call's list. Main loop only, as the
+ * tables' flash sectors are; a word's text is the caller's, on its stack ---- */
+struct jsc_w { uint32_t p; uint32_t len; char w[JS8_JSC_WMAX + 1]; };   /* the bit after the word, and the word */
+/* the symbol of the code at bit *p, in Huffman table k */
+static inline uint32_t jsc_sym(uint32_t k, uint32_t *p)
+{
+    const uint16_t *lim = js8_jsc_lim[k];
+    const uint32_t v = jsc_win(js8_jsc_blob, *p) >> (32 - JS8_JSC_LMAX);
+    uint32_t n = 1;
+    while (v >= lim[n]) n++;   /* lim[JS8_JSC_LMAX] is past every v: the code is complete */
+    *p += n;
+    return js8_jsc_sym[k][js8_jsc_cum[k][n] - 1u - ((lim[n] - 1u - v) >> (JS8_JSC_LMAX - n))];
+}
+/* the next word of a group, given the one before it; a group's first is whole */
+static void jsc_next(struct jsc_w *t, bool first)
+{
+    uint32_t p = t->p, o = first ? 0 : jsc_sym(JS8_JSC_CTX, &p);
+    for (;;) {
+        JSC_COUNT(codes);
+        const uint32_t before = o ? (uint32_t)(uint8_t)t->w[o - 1u] - 'A' : 26u;
+        uint32_t c = jsc_sym(js8_jsc_ctx[before < 26u ? before : 26u], &p);
+        if (c == 1u) { c = jsc_win(js8_jsc_blob, p) >> 24; p += 8; }
+        if (!c || o >= JS8_JSC_WMAX) break;
+        t->w[o++] = (char)c;
     }
+    t->w[o] = 0;
+    t->len = o;
+    t->p = p;
+}
+/* the first word of group k */
+static void jsc_first(struct jsc_w *t, uint32_t k)
+{
+    uint32_t hi = 0;
+    while (hi < js8_jsc_nseg && js8_jsc_seg[hi] <= k) hi++;
+    t->p = ((hi << 16) + js8_jsc_ck[k]) * 8u;
+    jsc_next(t, true);
+}
+/* the index in JS8Call's list of the k-th word */
+static uint32_t index_at(uint32_t k)
+{
+    return (jsc_win(js8_jsc_hi, k * js8_jsc_hbits) >> (32u - js8_jsc_hbits)) << 8 | js8_jsc_lo[k];
+}
+static inline uint32_t four(const uint8_t *q) { uint32_t v; memcpy(&v, q, 4); return v; }
+/* where the word with index i is, or -1: the low bytes read through once, sixteen at a time, the rest only where one
+ * is right (about 1 in 256) */
+static int32_t jsc_place(uint32_t i)
+{
+    const uint32_t pat = (i & 0xFFu) * 0x01010101u;
+    uint32_t k = 0;
+#define JSC_HIT(x) (((x ^ pat) - 0x01010101u) & ~(x ^ pat))   /* bit 7 of a byte set where it is i's */
+    for (; k + 16u <= js8_jsc_n; k += 16u) {
+        const uint8_t *q = js8_jsc_lo + k;
+        const uint32_t a = four(q), b = four(q + 4), c = four(q + 8), d = four(q + 12);
+        JSC_COUNT(rows);
+        if (!((JSC_HIT(a) | JSC_HIT(b) | JSC_HIT(c) | JSC_HIT(d)) & 0x80808080u)) continue;
+        for (uint32_t j = k; j < k + 16u; j++) if (js8_jsc_lo[j] == (uint8_t)i && index_at(j) == i) return (int32_t)j;
+    }
+#undef JSC_HIT
+    for (; k < js8_jsc_n; k++) if (index_at(k) == i) return (int32_t)k;
     return -1;
+}
+/* the text of index i into w, or false: a word this list doesn't hold */
+static bool jsc_text(uint32_t i, char w[JS8_JSC_WMAX + 1])
+{
+    if (grid_word(i, w)) return true;
+    const int32_t k = jsc_place(i);
+    if (k < 0) return false;
+    struct jsc_w t;
+    jsc_first(&t, (uint32_t)k / JS8_JSC_STEP);
+    for (uint32_t r = (uint32_t)k % JS8_JSC_STEP; r; r--) jsc_next(&t, false);
+    memcpy(w, t.w, t.len + 1u);
+    return true;
+}
+/* w against s[0..len) in byte order */
+static int jsc_cmp(const struct jsc_w *t, const char *s, uint32_t len)
+{
+    const int c = memcmp(t->w, s, t->len < len ? t->len : len);
+    return c ? c : (t->len > len) - (t->len < len);
+}
+/* the last word at or before s[0..len) in byte order into *t, and its place, or -1 */
+static int32_t jsc_floor(const char *s, uint32_t len, struct jsc_w *t)
+{
+    uint32_t lo = 0, hi = (js8_jsc_n + JS8_JSC_STEP - 1u) / JS8_JSC_STEP;   /* the groups before lo start at or before s, those from hi on after it */
+    while (lo < hi) {
+        const uint32_t mid = (lo + hi) / 2u;
+        jsc_first(t, mid);
+        if (jsc_cmp(t, s, len) <= 0) lo = mid + 1u; else hi = mid;
+    }
+    if (!lo) return -1;
+    uint32_t k = (lo - 1u) * JS8_JSC_STEP;
+    jsc_first(t, lo - 1u);
+    for (uint32_t e = k + JS8_JSC_STEP; k + 1u < js8_jsc_n && k + 1u < e; k++) {
+        struct jsc_w u = *t;
+        jsc_next(&u, false);
+        if (jsc_cmp(&u, s, len) > 0) break;
+        *t = u;
+    }
+    return (int32_t)k;
+}
+/* the index of the longest word s[0..len) starts with, its length in *L, or -1. Any word that s starts with is at or
+ * before the last word w that isn't after s, so w starts with it too: when w itself isn't one, the answer is in what
+ * w and s share, and that is shorter each time */
+static int32_t jsc_longest(const char *s, uint32_t len, uint32_t *L)
+{
+    const int32_t g = len >= 4u ? grid_index(s) : -1;
+    if (len > js8_jsc_maxlen) len = js8_jsc_maxlen;
+    while (len > (g < 0 ? 0u : 4u)) {
+        struct jsc_w t;
+        const int32_t k = jsc_floor(s, len, &t);
+        if (k < 0) break;
+        uint32_t m = 0;
+        while (m < t.len && m < len && t.w[m] == s[m]) m++;
+        if (m == t.len) {
+            if (g >= 0 && m <= 4u) break;
+            *L = m;
+            return (int32_t)index_at((uint32_t)k);
+        }
+        len = m;
+    }
+    *L = 4;
+    return g;
 }
 
 #define JSC_S 7u
-#define JS8_JSC_FULL 262144u   /* JS8Call's list; the radio may carry the first part only */
+#define JS8_JSC_FULL 262144u   /* JS8Call's list; the radio carries part of it */
 #define JSC_C 9u
 static int jsc_word(uint32_t index, bool sep, uint8_t *bits, int n, int max)
 {
@@ -445,11 +582,9 @@ int js8_jsc_encode(const char *text, uint8_t *bits, int max, int *chars)
         if (we == ws && !last_word) { space = true; }
         size_t cur = ws, end = space ? ws + 1 : we;
         while (cur < end) {
-            size_t L = end - cur < js8_jsc_maxlen ? end - cur : js8_jsc_maxlen;
-            int32_t idx = -1;
-            for (; L > 0 && idx < 0; L--) idx = jsc_find(t + cur, L);
+            uint32_t L;
+            const int32_t idx = jsc_longest(t + cur, (uint32_t)(end - cur), &L);
             if (idx < 0) { *chars = used; return used ? n : -1; }
-            L++;
             bool fin = cur + L >= end;
             bool sep = fin && !space && !last_word;
             int r = jsc_word((uint32_t)idx, sep, bits, n, max);
@@ -464,7 +599,7 @@ int js8_jsc_encode(const char *text, uint8_t *bits, int max, int *chars)
     return n;
 }
 
-int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max)
+static int jsc_decode(const uint8_t *bits, int n, char *out, int max, bool *blank)
 {
     uint32_t base[8] = { 0 };
     for (int k = 1, m = JSC_S; k < 8; k++, m *= JSC_C) base[k] = base[k - 1] + (uint32_t)m;
@@ -478,7 +613,8 @@ int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max)
         p++;
         uint32_t idx = j * JSC_S + b + base[k];
         if (idx >= JS8_JSC_FULL) return -1;
-        const char *w = idx < js8_jsc_n ? word_of(idx) : "?";   /* a word past a capped list */
+        char w[JS8_JSC_WMAX + 1] = "?";   /* a word this list doesn't hold */
+        if (!jsc_text(idx, w)) *blank = true;
         size_t L = strlen(w);
         if (o + (int)L + 2 > max) return -1;
         memcpy(out + o, w, L); o += (int)L;
@@ -488,16 +624,129 @@ int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max)
     out[o] = 0;
     return o;
 }
+int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max) { bool blank; return jsc_decode(bits, n, out, max, &blank); }
+
+bool js8_word_known(const char *w)
+{
+    const uint32_t n = (uint32_t)strlen(w);
+    uint32_t L = 0;
+    return n && jsc_longest(w, n, &L) >= 0 && L == n;
+}
+
+/* the phone key of a letter or digit, 0 for the rest */
+static uint8_t phone_key(char c)
+{
+    static const char K[27] = "22233344455566677778889999";
+    return c >= 'A' && c <= 'Z' ? (uint8_t)(K[c - 'A'] - '0') : c >= '2' && c <= '9' ? (uint8_t)(c - '0') : 0u;
+}
+unsigned js8_words_keys(const uint8_t *key, unsigned n, char (*out)[16], unsigned max, bool stem)
+{
+    /* what the last exact search that found none passed on its way: the start of the longer word that comes first. The keypad
+     * asks for that next (review-363 L9), and a second pass over the list would find the same */
+    static struct { uint8_t key[15], n; uint32_t x; char w[16]; } far;
+    uint32_t ix[16];
+    unsigned m = 0;
+    if (!n || n > 15u || !max) return 0;
+    if (max > 16u) max = 16u;
+    if (stem && max == 1u && far.n == n && !memcmp(far.key, key, n)) {
+        if (far.x == UINT32_MAX) return 0;
+        memcpy(out[0], far.w, 16u);
+        return 1;
+    }
+    if (!stem) { far.n = 0; far.x = UINT32_MAX; }
+    JSC_COUNT(scans);
+    for (char c = '2'; c <= 'Z'; c++) {     /* only the words that start with one of the first key's */
+        if (phone_key(c) != key[0]) continue;
+        struct jsc_w t;
+        int32_t at = jsc_floor(&c, 1, &t);
+        uint32_t k = at < 0 ? 0u : (uint32_t)at;
+        if (at < 0) jsc_first(&t, 0);
+        while (t.w[0] <= c) {
+            if (t.w[0] == c && (stem ? t.len > n : t.len == n || (t.len > n && !m))) {
+                unsigned i = 1;
+                while (i < n && phone_key(t.w[i]) == key[i]) i++;
+                if (i == n && !stem && t.len > n) {
+                    const uint32_t x = index_at(k);
+                    if (x < far.x) { far.x = x; memcpy(far.w, t.w, n); far.w[n] = 0; }
+                } else if (i == n) {
+                    const uint32_t x = index_at(k);
+                    unsigned p = m;
+                    while (p && ix[p - 1u] > x) p--;
+                    if (p < max) {
+                        if (m < max) m++;
+                        for (unsigned j = m - 1u; j > p; j--) { ix[j] = ix[j - 1u]; memcpy(out[j], out[j - 1u], 16u); }
+                        ix[p] = x;
+                        memcpy(out[p], t.w, n);
+                        out[p][n] = 0;
+                    }
+                }
+            }
+            if (++k >= js8_jsc_n) break;
+            if (k % JS8_JSC_STEP) jsc_next(&t, false); else jsc_first(&t, k / JS8_JSC_STEP);
+        }
+    }
+    if (!stem && !m) { memcpy(far.key, key, n); far.n = (uint8_t)n; }
+    return m;
+}
 
 int js8_text_check(enum js8_sub s, const char *text)
 {
+    (void)s;   /* every character the Huffman code has is in the word list too (gen_tables.py checks it) */
     for (int i = 0; text[i]; i++) {
-        char c = (char)toupper((unsigned char)text[i]);
-        bool ok = jsc_find(&c, 1) >= 0;
-        if (s == JS8_NORMAL) for (int k = 0; k < js8_nhuff && !ok; k++) ok = js8_huff[k].ch == (uint8_t)c;
-        if (!ok) return i + 1;
+        const uint8_t c = (uint8_t)up(text[i]);
+        if (!(js8_jsc_ok[c >> 3] >> (c & 7u) & 1u)) return i + 1;
     }
     return 0;
+}
+
+int js8_from_utf8(const uint8_t *in, size_t n, char *out, size_t max)
+{
+    size_t o = 0;
+    for (size_t i = 0; i < n; i++) {
+        uint8_t c = in[i];
+        if (c >= 0x80u) {   /* C2 and C3 start U+0080 to U+00FF; anything else is past Latin-1 or not UTF-8 */
+            if ((c != 0xC2u && c != 0xC3u) || i + 1u >= n || (in[i + 1u] & 0xC0u) != 0x80u) return -1;
+            c = (uint8_t)((c & 3u) << 6 | (in[++i] & 0x3Fu));
+        }
+        if (o + 1u >= max) return -1;
+        out[o++] = (char)c;
+    }
+    if (o >= max) return -1;
+    out[o] = 0;
+    return (int)o;
+}
+
+size_t js8_to_utf8(const char *in, char *out, size_t max)
+{
+    size_t o = 0;
+    for (; *in; in++) {
+        const uint8_t c = (uint8_t)*in;
+        if (o + (c < 0x80u ? 1u : 2u) >= max) break;
+        if (c >= 0x80u) out[o++] = (char)(0xC0u | c >> 6);
+        out[o++] = (char)(c < 0x80u ? c : 0x80u | (c & 0x3Fu));
+    }
+    if (max) out[o] = 0;
+    return o;
+}
+
+/* ---- the check characters ---- */
+/* CRC-16 Kermit in base 41, as varicode.cpp's checksum16 and pack16bits (v2.3.1, lines 479 and 725) */
+static uint16_t kermit(uint16_t c, uint8_t b)
+{
+    c ^= b;
+    for (int i = 0; i < 8; i++) c = (uint16_t)(c & 1u ? c >> 1 ^ 0x8408u : c >> 1);
+    return c;
+}
+void js8_check(const char *text, bool utf8, char out[4])
+{
+    static const char set[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./?";
+    uint16_t c = 0;
+    for (; *text; text++) {
+        const uint8_t u = (uint8_t)*text;
+        if (utf8 && u >= 0x80u) { c = kermit(c, 0xC0u | u >> 6); c = kermit(c, 0x80u | (u & 0x3Fu)); }
+        else c = kermit(c, u);
+    }
+    out[0] = set[c / (41u * 41u)]; out[1] = set[c / 41u % 41u]; out[2] = set[c % 41u]; out[3] = 0;
 }
 
 /* ---- a message to frames ---- */
@@ -550,20 +799,72 @@ static size_t hb_match(const char *s, bool *cq, uint8_t *num, char grid[5])
     return 0;
 }
 
+/* JS8Call's buildMessageFrames (AUTO_REMOVE_MYCALL) takes my call and its space or colon off the front of every line,
+ * then the spaces after it: how many characters that is, 0 when the line doesn't start with it */
+size_t js8_text_mine(const char *mycall, const char *text)
+{
+    size_t n = 0;
+    while (mycall[n] && up(text[n]) == up(mycall[n])) n++;
+    if (!n || mycall[n] || (text[n] != ':' && text[n] != ' ')) return 0;
+    for (n++; spc(text[n]); n++) ;
+    return n;
+}
+
+/* "TO CMD" at rest, in the line t: as JS8Call's directed_re, an optional @ and [A-Z0-9/]+, then a command; directed only
+ * when JS8Call's isValidCallsign() takes the word, else the whole line is free text with its first word kept. The command
+ * or -99; *num a report's number as typed, *after what follows */
+static int directed(enum js8_sub s, const char *me, const char *t, const char *rest, char to[JS8_CALL_LEN], int *num, const char **after)
+{
+    const size_t at = rest[0] == '@';
+    const size_t tl = at + strspn(rest + at, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/");
+    *num = JS8_NO_NUM;
+    if (tl <= at || tl >= JS8_CALL_LEN) return -99;
+    memcpy(to, rest, tl); to[tl] = 0;
+    int cl = 0;
+    const int cmd = match_cmd(rest + tl, &cl);
+    bool pt = false;
+    if (cmd == -99 || !strcmp(to, me) || !js8_call_valid(to) || !(js8_call_pack(to, &pt) || js8_an50_pack(to)) || js8_text_check(s, t)) return -99;
+    *after = rest + tl + cl;
+    if ((cmd_flags(cmd) & JS8_CF_SNR) && **after == ' ') {
+        char *e;
+        const long v = strtol(*after + 1, &e, 10);
+        if (e != *after + 1) { *num = v > 9999 ? 9999 : v < -9999 ? -9999 : (int)v; *after = e; }
+    }
+    return cmd;
+}
+
+unsigned js8_text_look(enum js8_sub s, const char *mycall, const char *text)
+{
+    char t[JS8_TEXT_LEN + 1], me[JS8_CALL_LEN], to[JS8_CALL_LEN], grid[5];
+    upcase(t, text, sizeof t);
+    upcase(me, mycall, sizeof me);
+    const char *rest = t + js8_text_mine(me, t), *after;
+    const size_t ml = strlen(me);
+    bool cq;
+    uint8_t hbn;
+    int num;
+    unsigned r = 0;
+    struct js8_air a;
+    for (size_t hl; (hl = hb_match(rest, &cq, &hbn, grid)) != 0 && !js8_pack_heartbeat(me, grid, cq, hbn, 0, &a); rest += hl) r = JS8_LOOK_NAMED;
+    if (directed(s, me, t, rest, to, &num, &after) != -99)
+        return JS8_LOOK_NAMED | (num != JS8_NO_NUM && (num < JS8_SNR_MIN || num > JS8_SNR_MAX) ? JS8_LOOK_NUM : 0u);
+    for (const char *p = rest; ml && (p = strstr(p, me)) != NULL; p++)   /* in the text itself, as a word */
+        if ((p == rest || !isalnum((unsigned char)p[-1])) && !isalnum((unsigned char)p[ml])) return JS8_LOOK_NAMED;
+    return r;
+}
+
 int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char *text, struct js8_air *out, int max)
 {
-    char t[JS8_TEXT_LEN + 1], me[JS8_CALL_LEN], to[JS8_CALL_LEN];
-    upcase(t, text, sizeof t);
+    char t[JS8_TEXT_LEN + 1 + 4], me[JS8_CALL_LEN], to[JS8_CALL_LEN];   /* 4: a space and the check characters */
+    upcase(t, text, JS8_TEXT_LEN + 1);
     upcase(me, mycall, sizeof me);
     int nf = 0;
     const char *rest = t;
     bool cq, sent = false;
     uint8_t hbn;
     char grid[5];
-    {   /* JS8Call's buildMessageFrames (AUTO_REMOVE_MYCALL) takes my call and its space or colon off the front of
-         * every line, then the spaces after it; a line that then starts with a heartbeat loses its end spaces too */
-        size_t ml = strlen(me);
-        if (ml && !strncmp(t, me, ml) && (t[ml] == ':' || t[ml] == ' ')) for (rest = t + ml + 1; spc(*rest); rest++) ;
+    {   /* my call off the front (js8_text_mine); a line that then starts with a heartbeat loses its end spaces too */
+        rest = t + js8_text_mine(me, t);
         if (hb_match(rest, &cq, &hbn, grid)) {
             size_t L = strlen(t);
             while (L && spc(t[L - 1])) t[--L] = 0;
@@ -581,33 +882,23 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
         sent = true;   /* JS8Call: heartbeats first, again after each, then a directed frame, then data only */
         size_t hl = hb_match(rest, &cq, &hbn, grid);
         if (hl && !js8_pack_heartbeat(me, grid, cq, hbn, 0, &out[nf])) { nf++; rest += hl; sent = false; continue; }
-        /* "TO CMD": as JS8Call's directed_re, an optional @ and [A-Z0-9/]+, then a command; directed only when
-         * JS8Call's isValidCallsign() takes the word, else the whole line is free text with its first word kept */
-        size_t at = rest[0] == '@';
-        size_t tl = at + strspn(rest + at, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/");
-        if (tl > 0 && tl < JS8_CALL_LEN) {
-            memcpy(to, rest, tl); to[tl] = 0;
-            int cl = 0;
-            int cmd = match_cmd(rest + tl, &cl);
-            bool pt = false;
-            bool to_ok = tl > at && strcmp(to, me) && js8_call_valid(to) && (js8_call_pack(to, &pt) || js8_an50_pack(to));
-            if (cmd != -99 && to_ok && js8_text_check(s, t) == 0) {
-                const char *after = rest + tl + cl;
-                int num = JS8_NO_NUM;
-                if ((cmd_flags(cmd) & JS8_CF_SNR) && *after == ' ') {
-                    char *e;
-                    long v = strtol(after + 1, &e, 10);
-                    if (e != after + 1) { num = (int)v; after = e; }
-                }
-                /* JS8Call: when either call is compound, my call and grid as a compound frame, then the call
-                 * it goes to with the command as a compound directed frame; else one directed frame */
-                if (nf + 2 > max) return -1;
-                if (js8_call_compound(me) || js8_call_compound(to)) {
-                    if (js8_pack_compound(me, mygrid, -99, 0, 0, &out[nf++])) return -1;
-                    if (js8_pack_compound(to, NULL, cmd, num, 0, &out[nf++])) return -1;
-                } else if (js8_pack_directed(me, to, cmd, num, 0, &out[nf++])) return -1;
-                rest = after;
-                while (*rest == ' ') rest++;
+        int num;
+        const char *after;
+        const int cmd = directed(s, me, t, rest, to, &num, &after);
+        if (cmd != -99) {
+            /* JS8Call: when either call is compound, my call and grid as a compound frame, then the call
+             * it goes to with the command as a compound directed frame; else one directed frame */
+            if (nf + 2 > max) return -1;
+            if (js8_call_compound(me) || js8_call_compound(to)) {
+                if (js8_pack_compound(me, mygrid, -99, 0, 0, &out[nf++])) return -1;
+                if (js8_pack_compound(to, NULL, cmd, num, 0, &out[nf++])) return -1;
+            } else if (js8_pack_directed(me, to, cmd, num, 0, &out[nf++])) return -1;
+            rest = after;
+            while (*rest == ' ') rest++;
+            if (*rest && (cmd_flags(cmd) & JS8_CF_SUM)) {   /* JS8Call drops a message without them (mainwindow.cpp 8487-8516) */
+                char *const end = t + strlen(t);
+                js8_check(rest, true, end + 1);
+                *end = ' ';
             }
         }
     }
@@ -618,30 +909,166 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
 }
 
 /* ---- joining ---- */
+_Static_assert(JS8_JOINS == JS8_MAX_DECODES, "a place for every frame of a slot");
 void js8_join_init(struct js8_join *j) { memset(j, 0, sizeof *j); }
 
 static void cat(char *d, const char *s) { size_t L = strlen(d); snprintf(d + L, JS8_TEXT_LEN - L, "%s", s); }
 
+/* May a frame be this message's next, by where its last one was? The engine's Hz were within 1 of the truth in Normal and
+ * Slow, 1.4 in Fast and 2.2 in Turbo, its times within 30 ms (js8-slow.md): twice that, 2 Hz for a radio that drifts, and
+ * the rest of the 150 ms for the sender's own timing */
+#define JOIN_CS 15
+static bool join_near(const struct js8_join *j, int i, int hz, int cs)
+{
+    static const uint8_t most[JS8_NSUB] = { [JS8_NORMAL] = 5, [JS8_FAST] = 6, [JS8_TURBO] = 8, [JS8_SLOW] = 5, [JS8_ULTRA] = 8 };
+    return j->b[i].m.sub == j->sub && abs((int)j->b[i].hz - hz) <= most[j->sub] && abs((int)j->b[i].dt - cs) <= JOIN_CS;
+}
+
+const char *js8_join_from(const struct js8_join *j, uint16_t hz, int64_t slot, int8_t *snr)
+{
+    int k = -1, d = 0;                          /* a message just finished keeps its place until another takes it */
+    bool two = false;
+    for (int i = 0; i < JS8_JOINS; i++) {
+        const int e = abs((int)j->b[i].hz - (int)hz);
+        if (j->b[i].m.sub != j->sub || j->b[i].last != slot || !j->b[i].hz || e > 10) continue;
+        two = k >= 0 && (two || e == d) && e >= d;
+        if (k < 0 || e < d) { k = i; d = e; }
+    }
+    if (k < 0 || two || j->b[k].dim || !j->b[k].m.from[0] || j->b[k].m.from[0] == '<') return NULL;
+    *snr = j->b[k].m.snr;
+    return j->b[k].m.from;
+}
+
+/* a message whose station began another: a first frame right at its place, in a slot that gave it none */
+static bool join_over(const struct js8_join *j, int i, int64_t slot)
+{
+    for (int k = 0; k < JS8_JOINS; k++)
+        if (j->b[k].used && j->b[k].first && j->b[k].m.sub == j->b[i].m.sub && j->b[k].m.slot > j->b[i].last && j->b[k].m.slot < slot
+            && abs((int)j->b[k].hz - (int)j->b[i].hz) <= 2 && abs((int)j->b[k].dt - (int)j->b[i].dt) <= 6) return true;
+    return false;
+}
+
+/* The message that a frame, not a first one, goes on: its place, -1 no message's, -2 it may be one of several's. Then none
+ * of them gets it, nor any after it, as they can't be told apart from here on: each keeps what it has, marked lost */
+static int join_find(struct js8_join *j, const struct js8_rx *rx, bool last)
+{
+    int k = -1, n = 0, open = 0;
+    bool in[JS8_JOINS];
+    for (int i = 0; i < JS8_JOINS; i++) {
+        /* one not told apart has had no frame for sure: it still waits */
+        in[i] = j->b[i].used && !j->b[i].over && (j->b[i].last < rx->slot || (j->b[i].dim && j->b[i].last == rx->slot)) && rx->slot - j->b[i].last <= JS8_JOIN_GAP
+                && join_near(j, i, rx->hz, rx->dt_cs) && !join_over(j, i, rx->slot);
+        if (in[i]) { k = i; n++; }
+    }
+    if (n == 1 && !j->b[k].dim) return k;
+    /* none waits for it: beside a message that already went on in this slot, one of the two frames is another station's.
+     * A message's first frame is its own for sure */
+    for (int i = 0; i < JS8_JOINS && !n; i++)
+        in[i] = j->b[i].used && !j->b[i].over && j->b[i].last == rx->slot && (j->b[i].dim || !j->b[i].first || j->b[i].m.slot != rx->slot)
+                && join_near(j, i, rx->hz, rx->dt_cs);
+    for (int i = 0; i < JS8_JOINS; i++) {
+        if (!in[i]) continue;
+        k = -2;
+        if (!j->b[i].dim) {
+            if (j->b[i].last == rx->slot) j->b[i].m.text[j->b[i].undo] = 0;
+            cat(j->b[i].m.text, "...");
+            j->b[i].dim = j->b[i].m.lost = true;
+        }
+        j->b[i].last = rx->slot;
+        if (last && !j->b[i].ended) { last = false; j->b[i].ended = true; }
+    }
+    for (int i = 0; i < JS8_JOINS; i++) open += j->b[i].used && j->b[i].m.sub == j->sub && j->b[i].dim && !j->b[i].ended && abs((int)j->b[i].hz - (int)rx->hz) <= 20;
+    for (int i = 0; i < JS8_JOINS && k == -2 && !open; i++) if (in[i]) j->b[i].over = true;   /* as many ends as messages */
+    return k;
+}
+
+/* a text longer than is kept ends on "...", as a link's does */
+static void join_mark(struct js8_msg *b) { if (b->cut) memcpy(b->text + JS8_TEXT_LEN - 4, "...", 4); }
+
+/* message i ends without its last frame: out of its place and into *m, marked lost */
+static void join_out(struct js8_join *j, int i, int64_t slot, struct js8_msg *m)
+{
+    const int64_t ago = slot - j->b[i].last;
+    j->b[i].used = false;
+    if (!j->b[i].dim) cat(j->b[i].m.text, "...");
+    *m = j->b[i].m;
+    if (strlen(m->text) == JS8_TEXT_LEN - 1) join_mark(m);
+    m->lost = true;
+    m->ago = (uint8_t)(ago < 0 ? 0 : ago > 255 ? 255 : ago);
+}
+
+/* The check characters at the end of a whole message whose command has them: right, they come off the text; wrong or
+ * missing, it is marked as damaged and stays as heard, them too. With a word this list doesn't hold, or its end cut off, it
+ * can't be checked: it stays as heard and isn't marked */
+static void join_check(struct js8_msg *b)
+{
+    if (b->lost || b->cut || b->blank || !(cmd_flags(b->cmd) & JS8_CF_SUM)) return;
+    char *t = b->text + b->at, had[4], u[4], w[4];
+    while (spc(*t)) t++;
+    size_t n = strlen(t);
+    while (n && spc(t[n - 1])) n--;
+    if (!n) return;                             /* a command alone has none */
+    if (n > 4 && t[n - 4] == ' ') {
+        memcpy(had, t + n - 3, 3); had[3] = 0;
+        t[n - 4] = 0;
+        js8_check(t, true, u);
+        js8_check(t, false, w);
+        if (!strcmp(had, u) || !strcmp(had, w)) return;
+        t[n - 4] = ' ';
+    }
+    b->lost = true;
+}
+
+static const uint16_t per_ms[JS8_NSUB] = JS8_PERIODS_MS;
+/* a slot of the speed at hand as message i's speed counts them */
+static int64_t slot_for(const struct js8_join *j, int i, int64_t slot)
+{
+    const uint8_t its = j->b[i].m.sub;
+    return its == j->sub ? slot : slot * per_ms[j->sub] / per_ms[its];
+}
+/* when its last frame's slot ended, ms */
+static int64_t last_ms(const struct js8_join *j, int i) { return (j->b[i].last + 1) * per_ms[j->b[i].m.sub]; }
+
 int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8_rx *rx, struct js8_msg *m)
 {
-    /* a frame belongs to the buffer at its offset (10 Hz either way) whose last frame was a slot or two back */
-    int k = -1;
-    for (int i = 0; i < JS8_JOINS; i++)
-        if (j->b[i].used && (j->b[i].hz > rx->hz ? j->b[i].hz - rx->hz : rx->hz - j->b[i].hz) <= 10) k = i;
-    if (f->i3 & JS8_I3_FIRST || k < 0) {
-        if (k < 0) for (int i = 0; i < JS8_JOINS && k < 0; i++) if (!j->b[i].used) k = i;
-        if (k < 0) { k = 0; for (int i = 1; i < JS8_JOINS; i++) if (j->b[i].last < j->b[k].last) k = i; }
-        memset(&j->b[k], 0, sizeof j->b[k]);
-        j->b[k].used = true; j->b[k].hz = rx->hz;
-        struct js8_msg *b = &j->b[k].m;
-        b->cmd = -99; b->num = JS8_NO_NUM; b->hz = rx->hz; b->snr = rx->snr; b->slot = rx->slot;
-        b->lost = !(f->i3 & JS8_I3_FIRST);
-    } else if (rx->slot != j->b[k].last + 1) {
-        j->b[k].m.lost = true;
-        cat(j->b[k].m.text, "...");
+    const bool first = (f->i3 & JS8_I3_FIRST) != 0, last = (f->i3 & JS8_I3_LAST) != 0;
+    int k = first ? -1 : join_find(j, rx, last);
+    if (k == -2) return 0;
+    const bool more = k >= 0;                   /* of a message under way */
+    for (int i = 0; i < JS8_JOINS && k < 0; i++) if (!j->b[i].used && !j->b[i].kept) k = i;
+    if (k < 0 && !(first && last)) {            /* full, and a message of one frame needs no place */
+        /* one that only waits to be taken makes room, else the one silent for longest, one to us only when all are; a
+         * frame without a name takes no name's */
+        for (int i = 0; i < JS8_JOINS && first; i++) {
+            if (!j->b[i].kept) continue;
+            j->b[i].kept = false;
+            *m = j->b[i].m;
+            return 3;
+        }
+        for (int i = 0; i < JS8_JOINS; i++) {
+            if (!first && j->b[i].m.from[0]) continue;
+            const bool us = j->me[0] && !strcmp(j->b[i].m.to, j->me), best = k >= 0 && j->me[0] && !strcmp(j->b[k].m.to, j->me);
+            if (k < 0 || (us != best ? best : last_ms(j, i) < last_ms(j, k))) k = i;
+        }
+        if (k < 0) return 0;
+        join_out(j, k, slot_for(j, k, rx->slot), m);
+        return 2;
     }
-    j->b[k].last = rx->slot;
-    struct js8_msg *b = &j->b[k].m;
+    struct js8_msg *const b = k >= 0 ? &j->b[k].m : m;
+    if (!more) {
+        if (k >= 0) { memset(&j->b[k], 0, sizeof j->b[k]); j->b[k].used = true; j->b[k].first = first; }
+        else memset(m, 0, sizeof *m);
+        b->sub = j->sub;
+        b->cmd = -99; b->num = JS8_NO_NUM; b->hz = rx->hz; b->snr = rx->snr; b->slot = rx->slot;
+        b->lost = !first;
+    } else {
+        j->b[k].undo = (uint8_t)strlen(b->text);
+        if (rx->slot != j->b[k].last + 1) {
+            b->lost = true;
+            cat(b->text, "...");
+        }
+    }
+    if (k >= 0) { j->b[k].last = rx->slot; j->b[k].hz = rx->hz; j->b[k].dt = rx->dt_cs; }
     switch (f->kind) {
     case JS8_K_HEARTBEAT:
         snprintf(b->from, sizeof b->from, "%s", f->call); snprintf(b->grid, sizeof b->grid, "%s", f->grid);
@@ -667,10 +1094,41 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
         b->cmd = f->cmd; b->num = f->num;
         break;
     default:
+        if (strlen(b->text) + strlen(f->text) >= JS8_TEXT_LEN) b->cut = true;
+        b->blank = b->blank || f->blank;
         cat(b->text, f->text);
     }
-    if (!(f->i3 & JS8_I3_LAST)) return 0;
-    *m = *b;
-    j->b[k].used = false;
+    if (f->cmd != -99) b->at = (uint8_t)strlen(b->text);
+    if (!last) return 0;
+    join_check(b);
+    join_mark(b);
+    if (k >= 0) { *m = *b; j->b[k].used = false; }
+    return 1;
+}
+
+/* js8_join_late's, and the place it was in, or -1 */
+static int join_late(struct js8_join *j, int64_t slot, struct js8_msg *m)
+{
+    for (int i = 0; i < JS8_JOINS; i++) {
+        if (!j->b[i].used || j->b[i].m.sub != j->sub || (!j->b[i].over && slot - j->b[i].last <= JS8_JOIN_GAP && j->b[i].last <= slot)) continue;
+        join_out(j, i, slot, m);
+        if (m->from[0] && m->from[0] != '<') return i;
+    }
+    return -1;
+}
+
+int js8_join_late(struct js8_join *j, int64_t slot, struct js8_msg *m)
+{
+    for (int i = 0; i < JS8_JOINS; i++)
+        if (j->b[i].kept) { j->b[i].kept = false; *m = j->b[i].m; return 1; }
+    return join_late(j, slot, m) >= 0;
+}
+
+int js8_join_kept(struct js8_join *j, int64_t slot, struct js8_msg *m)
+{
+    const int i = join_late(j, slot, m);
+    if (i < 0) return 0;
+    j->b[i].m = *m;
+    j->b[i].kept = true;
     return 1;
 }

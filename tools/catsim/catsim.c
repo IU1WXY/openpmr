@@ -68,11 +68,16 @@ static txp_mode_t txp_mode(uint8_t m)
 }
 
 static void op_freq(uint32_t a, uint32_t b) { r.fa = a; r.fb = b; ev("FREQ %u %u", (unsigned)a, (unsigned)b); }
+/* the radio's own rule (cat_dispatch.c): CW-L sets CW, and WFM, PKT, DMR and anything past DMR keep the mode */
+static void set_mode(uint8_t v, uint8_t *m)
+{
+    struct cat_rsel s = {0};
+    if (cat_rsel_from_cat(v, &s)) *m = cat_rsel_to_cat(&s);
+}
 static void op_mode(uint8_t a, uint8_t b)
 {
-    /* the stub keeps the old mode for a value outside enum cat_mode */
-    if (a <= CAT_M_DMR) r.ma = a;
-    if (b <= CAT_M_DMR) r.mb = b;
+    set_mode(a, &r.ma);
+    set_mode(b, &r.mb);
     ev("MODE %u %u", a, b);
 }
 static void op_vfo(bool b)   { r.vfo_b = b; ev("VFO %d", b); }
@@ -95,6 +100,12 @@ static void op_level(uint8_t cmd, int32_t v)
     if (cmd == CAT_ATU)                 /* a short TUNE press: toggles, either value */
         r.tuner = !r.tuner;
     ev("LEVEL %02X %d", cmd, (int)v);
+}
+static uint32_t op_now_ms(void)          /* the parser's idle drop (CAT_IDLE_MS) */
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)((uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u);
 }
 static uint8_t op_status(uint8_t out[27])
 {
@@ -150,6 +161,7 @@ int main(int argc, char **argv)
     ops.set_freq = op_freq; ops.set_mode = op_mode; ops.set_ptt = op_ptt;
     ops.select_vfo = op_vfo; ops.set_split = op_split; ops.fill_status = op_status;
     ops.in_tx = op_in_tx; ops.power_off = op_power_off; ops.set_level = op_level;
+    ops.now_ms = op_now_ms;
     static struct cat_ctx c;
     cat_ctx_init(&c, &ops, op_send);
 

@@ -1,105 +1,144 @@
 # 8. The companion apps
 
-There is one app page, `web/`, and it comes two ways: opened in your browser from files on your own computer (the web app), and built into a window of its own (the desktop app). Both control and update the radio over its USB-C cable. Neither needs a server on the internet. Linux is first.
+There is one app, and it comes two ways: opened in your browser from files on your own computer (the web app), or built into a window of its own (the desktop app). Both control and update the radio over its USB-C cable. Linux comes first.
 
 | App | State |
 |---|---|
-| Web app, in Chrome, Chromium or Edge | built. Its start-up error in test.10 was fixed in test.11. Whether test.11's web app was run on a radio is not known. The pages are tested against the demo radio and in a stand-in page. |
-| Web app in Firefox 151 or later | built; untested |
-| Desktop app on Linux (`.deb`, AppImage) | works. Connecting, the "allow control?" question and control were seen on a radio, and so was the update from it (6 and 7 Dec 2026). Its other pages are built, not seen. |
-| Desktop app on Windows | later. The build isn't scheduled, and the Windows start script has not been tried. |
-| Desktop app on Mac | later. Last priority; nothing is built or signed. |
-| Safari, iPhone, iPad, Firefox on Android | later. These browsers have no Web Serial. The plan is for them to reach the radio through a LAN page the radio serves, which is not built. |
-| Android app | later |
+| Desktop app on Linux (`.deb`, AppImage) | works: connecting, control and the update have been seen on a radio |
+| Web app in Chrome, Chromium or Edge | built; tested against the demo radio |
+| Desktop app on Windows (`-setup.exe`, `.msi`) | to try: not signed, so expect a warning, and not yet tried on Windows |
+| Web app in Firefox 151 or later | may work, untested |
+| Mac, Safari, iPhone, iPad, Android | later |
 
-<!-- source: README.md, web/README.md, app/tauri.conf.json, docs/deferred-features.md -->
+<!-- source: README.md, web/README.md, docs/deferred-features.md -->
 
 ## Start it
 
-- Linux, from the web files: run `./start-linux.sh`. It needs `python3`. It offers to install the rule the updater needs, in a password window.
-- Linux, desktop app: install the `.deb` or the AppImage from the Releases page. The app is the same page in its own window, with the radio's firmware built in.
-- Windows: double-click `start-windows.bat`. It uses PowerShell and opens Edge. This script has not been tried on Windows yet, so tell the project if it fails. The WinUSB driver is needed only when the app updates through the chip's own updater, for a radio on a build before test.3 ([chapter 2](02-install-update-back.md)).
-- Either script serves the app on your own computer only (127.0.0.1) and opens an app window in Chromium, Chrome or Edge, whichever is installed. If none is found, it prints an address to open yourself.
-- The page also opens straight from disk: open `index.html` in desktop Chrome or Edge (version 89 or later), with every `.js` file beside it. Tested in headless Chromium on Linux.
+- Desktop app: install the `.deb` or the AppImage from the Releases page.
+- Linux, from the web files: run `./start-linux.sh`. It needs `python3`.
+- Windows, from the web files: double-click `start-windows.bat`. Not yet tried on Windows, so tell the project if it fails.
+- Or open `index.html` from disk in desktop Chrome or Edge (version 89 or later), with the `.js` files beside it.
 
-Use Chrome, Chromium or Edge. Firefox 151 and later may work and is untested. Safari and phones aren't supported yet.
+The scripts serve the app to your own computer only and open it in Chromium, Chrome or Edge.
 
-Gap: the `.deb` and AppImage install steps aren't in the sources for this draft.
-
-<!-- source: docs/tester-guide.md, README.md, web/README.md, app/src/main.rs -->
+<!-- source: web/README.md, app/src/main.rs -->
 
 ## Connect
 
-Press Connect radio, with control. The radio asks "Allow control?". From test.10, USB control is allowed by default on USB with no question. Bluetooth and other links still ask. Settings › Links › USB control, "Ask on the radio", brings the question back.
+Press Connect radio, with control. On USB, control is allowed with no question by default. Settings › Links › USB control, "Ask on the radio", brings the question back. Bluetooth and other links always ask on the radio before they can change anything or transmit. Connect radio works only on a radio running OpenPMR.
 
-To try the app with no radio, press Try the demo. The demo radio is in the page and answers with made-up signals. Nothing goes on the air. Press Ask for control, then Allow on the demo radio's screen.
+To try the app with no radio, press Try the demo. The demo radio answers with made-up signals, and nothing goes on the air.
 
-Connect radio works only on a radio running OpenPMR. With the stock firmware the radio doesn't answer, and after a second the page says so. That case hasn't been tried.
+<!-- source: docs/tester-guide.md, web/README.md -->
 
-<!-- source: README.md, docs/tester-guide.md, docs/public/release-notes-test11.md, web/README.md -->
+## The bar and Hold to transmit
 
-## Back up the stock radio
+On a laptop, desktop or tablet one bar runs across the top: Radio, FT8, JS8, Text, CW and Pictures; Menu; the link state and the time in UTC; and Hold to transmit at the right end. Radio is the way back from anywhere. <!-- TX -->
 
-Since test.11, built (pull request #161): the page can read a radio still on the stock firmware, over its USB-C port, into a backup file. It reads the model, the region, 30 audio, receive and CW settings, and all 1000 channels (frequencies, modes, tones, the first 12 letters of each name and the DMR fields). It only reads. Before you start, turn SET › TX-EN off on the radio, and any setting that lets the serial port's RTS line key PTT: opening a port can raise RTS for a moment, and the page sets RTS low as soon as the port opens. Open a saved backup from the same section. Whether this has been tried on a stock radio is not known.
+Hold to transmit is also the one stop. While anything sends, the button fills red and names it, as in "Sending FT8. Stop", and a click or Esc stops it. Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms; if it doesn't within 3 seconds, it says the stop was not confirmed. <!-- TX -->
 
-Writing a backup back to a stock radio is later: planned, not built.
+- When something this page didn't start has the radio transmitting, the button says "Keyed elsewhere. Stop". It ends an A-CALL slot, an APRS packet, VOX and another program's text. It can't end the radio's own PTT, or a CW beacon the app didn't start: press PTT on the radio. If the radio stays keyed, the page says "Still keyed: stop it at the radio". <!-- TX -->
+- Stop and Esc also switch off the APRS beacon and JS8's automatic replies, and a Stop while VOX is on locks VOX. <!-- TX -->
 
-<!-- source: web/index.html (stock-backup), web/README.md, git log 2396c404, 8d34aa73 -->
+<!-- source: web/README.md, web/txstop.js -->
 
-## What it does
+## The Radio dashboard
 
-Each line is built unless it says otherwise.
+The radio's screen, larger, with its keys around it.
 
-- Control strip: the dial, Mode, Sideband, Filter, Power, the meters and Hold to transmit in one strip, at the top on a laptop and at the bottom on a phone. Control from the desktop app was seen on a radio. <!-- TX -->
-- Spectrum and waterfall, DSP, and a front panel that mirrors the radio's keys. A hold on keys 1 to 4 on the app's front panel starts an A-CALL slot, which can transmit. <!-- TX -->
-- Settings: Read settings shows the radio's own list, with the same refusals. Back up and Restore. The watt protection has no off in the app either.
-- Update the radio, with a backup first ([chapter 2](02-install-update-back.md)). Works (seen on a radio, 6 and 7 Dec 2026).
-- Channels: read the radio's channels, edit one, move one, export CSV and import one. Memories read and edit.
-- CW: the decoder's text, a send box with message buttons, and the Koch trainer, which needs no radio. Sending needs control.
-- FT8 and FT4: each slot's decodes, and a send panel (Call CQ, Answer, Send once; standard and nonstandard messages, no free text from the page). The page never sends on its own. <!-- TX -->
-- JS8: receive only in the page (decode, messages, heard stations, frames). Sending from the page is later.
-- Olivia and Contestia, NavTex, DSC, Hell and APRS, SSTV pictures and weather fax views.
-- NBEMS forms: ICS-213, radiogram and plain-text forms in flmsg's file format, sent through the radio's PSK sender. Not yet tried against flmsg itself. <!-- TX -->
-- Log: QSOs, ADIF, and POTA activation export, one file per park and UTC day.
-- Spots and tune links: POTA and WWFF activators from their public lists. Nothing is fetched until you press Refresh. Tune sets the frequency and mode for receive and never keys. Spot me (POTA) shows what goes to the POTA service and sends it only when you press Send. SOTA is left out for now.
-- Satellites: pass tracking with Doppler, from a list you open yourself.
-- GPS: the radio's position and clock, when it has a GPS.
-- Keys: the radio's four key slots for Crypt. You enter a net name and a passphrase, make a key, and send it to a slot.
-- SWR sweep: opens a sweep saved as CSV, or the made-up stand-in sweep, and draws SWR or return loss with the 2:1 band, the lowest point and the 2:1 and 1.5:1 bandwidths. Save sweeps in the browser, draw saved ones over each other and download CSV. Since test.11 (pull request #167). It sends nothing to the radio. Reading a sweep from the radio is coming: the firmware side is in open pull requests #160 and #166. <!-- TX -->
-- Back up the stock radio, above.
+- The status line has Mode, VFO, Filter, NR, NB, PA and the battery. Mode, VFO, Filter and PA open a small popup; NR and NB open the DSP section.
+- Tune the frequency digit by digit: pick a digit, then use the wheel, a drag or the arrow keys. Typing a number opens the frequency box (7.074 is MHz, 7074 is kHz). A/B, A=B, Split, RIT and XIT are there too.
+- The S-meter shows S units and dBm, and forward power and SWR while keyed. A click or tap on the spectrum tunes. <!-- TX -->
+- Receive: Volume, RF gain, Squelch and Preamp (B holds RF gain to 48), then DSP and Scan. Changing anything needs control.
+- Listen plays the radio's receive audio on your computer.
+- Tune and Stop in the tuner section do what holding TUNE on the radio does, so Tune transmits unless a stored match fits. <!-- TX -->
 
-Lists you open yourself (park activation spots and satellite data) are the only time the app goes online. Nothing else leaves your computer.
+### The front panel
 
-A knob turn from the app moves by every step it carries. One case of a knob turn failed in a radio check, and control can end during a key press sent from the app.
+The keys are drawn around the screen (under 40 rem it is its own view, Operate › Front panel). A key drawn dashed has no command on the link yet and says why. The number keys, MODE, BAND, RF, BW, AF, PA, MENU, the arrows and the knob act. Keys that open something only the radio's screen shows do so there. The app sends a short press only for keys 1 to 4 and PA, so A-CALL and TX lock aren't reachable from them. PTT here is the same as Hold to transmit. Turn the knob by dragging its ring or cap, with the wheel or with the arrow keys. <!-- TX -->
 
-After an update, the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer. While the radio is muted, the app shows the volume as 0.
+<!-- source: web/README.md, web/face.js -->
 
-Keys in the web page: Space held transmits; the up and down arrows tune one step; left and right make the step smaller or larger; M and F pick the next mode and filter; G types a frequency (7.074 is MHz, 7074 is kHz); C asks for control; Esc stops transmitting. <!-- TX -->
+## Menu and pages
 
-Gap: which pages were checked on a real radio, beyond connecting, control, settings read and the update, is not in the sources.
+Menu (or F9) opens twelve tiles, the first nine numbered: FT8 and FT4, JS8, Text modes, CW, Pictures, Spots, Satellites, Channels, Log, Settings, Radio and SWR sweep. Esc goes back.
 
-<!-- source: web/README.md, web/index.html, docs/tester-guide.md, docs/public/release-notes-test11.md, README.md -->
+| Page | What it does |
+|---|---|
+| FT8 and FT4 | Band activity, RX frequency and a Send box with Tx1 to Tx6, Auto sequence and Enable TX. A tap on a decode fills in the message and sends nothing. The page never sends on its own. <!-- TX --> |
+| JS8 | Stations heard, traffic by group and #tag, inbox, a send box with heartbeat, CQ, SNR?, check-in and position lines, and Ask again for a lost frame. Automatic replies are off until you turn them on, and the radio sends none while the app has no control. <!-- TX --> |
+| Text modes | RTTY, PSK, Olivia, Contestia, NBEMS forms, NavTex, DSC, Hell and APRS: the decoded text, a send line with macros (they only fill the line) and the APRS station list. <!-- TX --> |
+| CW | The decoder's text, a send box and the keyer, and a Koch trainer that needs no radio. <!-- TX --> |
+| Pictures | SSTV and weather fax, with a gallery kept in your browser <!-- TX --> |
+| Spots and Satellites | POTA and WWFF activators (fetched when you press Refresh; Tune only receives; Spot me sends only when you press Send), and satellite passes with Doppler |
+| Channels | Read, edit, move, import and export the radio's channels and memories, and add channels by region (below) |
+| Log | QSOs, ADIF and POTA activation export |
+| Settings | Every setting with its help, Back up and Restore, and This app (key list, other programs) |
+| Radio | Connection, Update, GPS, SWR sweep and Encryption keys. [WSPR beacons](#wspr-beacons-from-the-app) have their own page. |
+
+The keyboard: Space held transmits; up and down tune one step; left and right change the step; M and F pick the next mode and filter; G types a frequency; C asks for control; `[` and `]` step through the dashboards; F1, F3 and F6 open Power, Filter and Mode. Keys don't act while a text box has focus. <!-- TX -->
+
+SWR sweep opens a sweep saved as a CSV file and draws it, with the 2:1 and 1.5:1 bandwidths. It doesn't read a sweep from the radio yet.
+
+<!-- source: web/menu.js, web/nav.js, web/index.html, web/README.md -->
+
+## Channels by region
+
+1. On the Channels page press Read channels, then Channels by region.
+2. Pick where you will use the radio. The radio's Region setting makes the first guess. You see that region's lists, then the ones used everywhere: CB, walkie-talkies, marine, weather and time, ham radio and aviation.
+3. Tick a region, a type, a list or one channel. Lists for digital radios only, lists no longer in use and channels only one source gives start unticked. Find looks for a name or frequency.
+4. Press Add to empty places, check the list, then Write to the radio (needs control). Your own channels are never written over, a channel you already have isn't added twice, and data channels such as marine 70 are set to be skipped in a scan.
+
+The lists and their sources are in [world-channels.md](../world-channels.md). Tested in the demo, not on a radio.
+
+<!-- source: web/README.md, docs/world-channels.md -->
+
+## Other programs: the hub and rigctld
+
+The desktop app owns the radio's USB link and shares it. It lends control to one holder at a time, and sends PTT off when whatever keyed the radio goes away. <!-- TX -->
+
+It can also serve Hamlib's rigctld on 127.0.0.1, so WSJT-X, JS8Call, fldigi and loggers use the radio through the app. It is off until you tick "Let other programs on this computer use the radio" in Settings › This app. In the program pick Hamlib's "NET rigctl" with 127.0.0.1:4532. The radio's TX lock, TX range and protections apply. A program's key-up ends when it unkeys, disconnects, or has sent nothing for the quiet time you set (2 minutes by default; set a longer one for fldigi, which sends nothing while it transmits). The server has no password, so turn it off when nothing needs it. Built, not seen on a radio. The steps for each program are in [rigctld.md](../rigctld.md). <!-- TX -->
+
+<!-- source: docs/rigctld.md, web/README.md -->
+
+To write your own software, the radio's own protocol is in [protocol.md](../protocol.md). Programs written for the stock CAT commands use the same USB serial port; a few values they set, such as calibration, last only until the radio is switched off ([chapter 4](04-settings.md#8-links)).
+
+## Update, back to stock, and the stock backup
+
+Radio › Update writes OpenPMR to the radio, backing it up first ([chapter 2](02-install-update-back.md)), and can put Guohetec's stock firmware back ([chapter 2](02-install-update-back.md#going-back-to-stock)). The app asks in its own page before anything risky: Cancel has the focus and Esc is No.
+
+The app tells you when there is newer firmware: when it connects, at most once a day, it asks GitHub for our newest release. This is on by default. Turn it off, or choose stable or testing, in Radio › Update. Nothing else leaves your computer, except the spot and satellite lists you open yourself and firmware you download from GitHub.
+
+Radio › Connection can also read a radio still on the stock firmware into a backup file: model, region, settings and all 1000 channels. It only reads. Before you start, turn SET › TX-EN off on the radio, and any setting that lets the serial port's RTS line key PTT. Writing a backup back to a stock radio is planned, not built.
+
+<!-- source: web/fwnotice.js, web/fwlib.js, web/index.html, web/README.md -->
+
+## WSPR beacons from the app
+
+The WSPR page is under Digital on a phone, and a tile in the menu on a wider screen. The radio sends the beacon; the app sets it up and shows what it does ([chapter 7](07-modes-and-apps.md#wspr-beacons) says what ends one). <!-- TX -->
+
+1. Pick a band. The radio goes to WSPR on that band's frequency.
+2. Press Set clock, unless the radio takes its time from GPS.
+3. Save your call sign and grid, if the radio doesn't have them.
+4. Pick the power (0.2 to 5 W), how often (one slot in 2, 3, 5 or 10) and for how long (1 to 24 hours).
+5. Press Start beacons, or Send one. The app asks once, with the most power, frequency and time, and the radio starts when you press the button that says so.
+
+The box at the top says whether it is waiting, sending or off, and why, with the last beacon's watts and SWR. Stop, the red button or Esc ends it at once. A beacon the app started also ends when the app closes, loses the link or gives up control, and it is never started again by itself. Tested against the demo radio, not on a radio. <!-- TX -->
 
 ## Safety in the page
 
-- The page lowers RTS as soon as the port opens, twice, because on Windows one call left it high until the port closed. It never raises it. Only PTT frames key the radio.
-- While you hold transmit, the page repeats PTT every 250 ms from a background worker. If the repeats stop (a crashed tab, a pulled cable, a phone out of range), the radio unkeys within a second.
-- Every key-up still passes the radio's own TX check. The page can't remove any of it. <!-- TX -->
+While you hold transmit the app repeats PTT every quarter second, so if it crashes, the cable is pulled or a phone goes out of range, the radio unkeys within a second. The page lowers the serial port's RTS line as soon as the port opens and never raises it. Every key-up still passes the radio's own checks: the app can't remove any of them. <!-- TX -->
 
 <!-- source: web/README.md -->
 
-## Coming
+## Reports and the command line
 
-In open pull requests, not in any build:
+If the radio crashed or restarted by itself, connect before you turn it off and press Radio › Connection › Save a report for the developers. You get a small text file to attach to a bug report, and nothing is sent. It has the firmware's name, the model, why it restarted, the last crash and transmission, temperatures, supply and settings-memory use. It has no calibration, call sign, position or keys.
 
-- The app reconnecting by itself after a replug (pull request #95), and the front panel's main button only, with pointer capture and a let-go when the panel is hidden (#99).
-- The front panel drawn from a table by model and variant (#81).
-- A refused client too small for a receive-audio frame, and the audio pausing during a flash backup (#96).
+Without the app, the `pmr171` command does the same from a terminal:
 
-<!-- source: pull requests #81, #95, #96, #99 -->
+- `pmr171 fw update FW-NEW.bin` backs up, writes and checks, and carries on where it stopped.
+- `pmr171 restart` saves the settings and restarts the radio. It refuses while the radio transmits or tunes.
+- `pmr171 diag` prints what the report holds. `pmr171 diag --full` adds your radio's calibration and transmit frequency: don't post that one in public.
 
-## The command line
-
-`pmr171 fw update FW-NEW.bin` updates a radio from a computer without the app. It backs up first, then writes and checks, and it carries on where it stopped if the cable comes out. Works (seen on a radio, 6 and 7 Dec 2026).
-
-<!-- source: README.md, docs/tester-guide.md -->
+<!-- source: docs/protocol.md, pmr171/pmr171/cli.py -->

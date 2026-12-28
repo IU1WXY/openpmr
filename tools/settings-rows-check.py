@@ -21,7 +21,7 @@ ALIAS = {
     '"OLIVIA CENTRE"': ['Olivia centre'], '"RTC Hour"': ['Time: hour'], '"RTC Min"': ['Time: minute'], '"RTC Seconds"': ['Time: second'],
     '"PTT via virtual RTS"': ['PTT by USB RTS'], '"TUNER"': ['Antenna tuner'], '"TUNER AUTO"': ['Auto tune at SWR'], '"VSWR-TUNER"': ['Tuner accepts SWR'],
     '"TUNER TIME"': ['Tuner time limit'], '"TUNER STEPS"': ['Tuner readings'], '"Low Voltage Threshold"': ['Low voltage cutoff', 'Low voltage at'],
-    "today's SET row": ['Firmware update'], 'CONFIG_PMR171_CHAN_IMPORT': ['Import channels'], '_CHAN_SETS': ['Load channel sets'],
+    "today's SET row": ['Firmware update'], 'CONFIG_PMR171_CHAN_IMPORT': ['Import channels'], '_CHAN_SETS': ['Clear channel sets'],
     "System Info's lines": ['Firmware', 'Based on', 'Build', 'Bootloader', 'CPU', 'Flash', 'RF board'],
 }
 IGNORE = {'FLAGS2_KEY_BEEP_ENABLE', 'TX_DISABLE_ALWAYS', 'R', 'TX'}   # a flag bit and a bit value inside a named store; the words R? and TX
@@ -81,6 +81,8 @@ INTERNAL = [
     'TScal0_High', 'TScal1_High', 'TScal2_High', 'TScal3_High', 'TScal4_High', 'TScal5_High',
     # power-steps-3: the one-time marker of how the store holds the power (0 levels, 1 steps 1-20, 2 steps 1-25)
     'PMR171_PWR_STEPS',
+    # fix-318-3: which of 10 m's power table points are to be measured again, a mark the radio sets once and clears itself
+    'PMR171_PWRTAB_MARK',
     'PMR171_HVOL_MARK',
     'Freq_Display_Font',
     'PMR171_APP_USE_0',
@@ -91,6 +93,7 @@ INTERNAL = [
     'PMR171_APP_USE_5',
     'PMR171_APP_USE_6',
     'PMR171_APP_USE_7',
+    'PMR171_LOW_POWER',   # watts-screen: the row is gone by the owner's word, the id kept for older builds (development/hidden-settings.md)
     # menu-out-fix-2: set by the panel's span and range keys (pmr171_uikeys_glue.c), the main view's layout at start
     # (pmr171_mainview_glue.c), the panel's compressor item (pmr171_menu_glue.c), the mode keys and apps (ts.digital_mode);
     # the TX range's Regional mirror and the one-time SWR step flag (ui_configuration.c); the notch buffer and taps, whose
@@ -122,8 +125,8 @@ NOT_READ = [
     'PA_BIAS', 'PA_CW_BIAS',
 ]
 # HELD (menu-out-fix-2; menu-out-fix-3, the coordinator's call): read by the image, but a wrong value can weaken a
-# protection, so these get no row: the SWR sensor null and coupling factors feed the power and SWR the trip reads
-# (pmr171_meters_glue.c). (The PA bias pair moved to NOT_READ in legacy-startup.) Their saved
+# protection, so these get no row: the SWR sensor null feeds the power and SWR the trip reads (pmr171_meters_glue.c).
+# The coupling factors did too, until stock-cpl: the meter takes the stock's 11 from the calibration chip. (The PA bias pair moved to NOT_READ in legacy-startup.) Their saved
 # or imported values are kept: the store loads and saves them as before. A list of its own, never folded into another.
 HELD = [
     'SENSOR_NULL', 'DETECTOR_COUPLING_COEFF_2200M', 'DETECTOR_COUPLING_COEFF_630M',

@@ -194,6 +194,7 @@ static void test_set(void)
         ua_init(&s);
         s.view = UA_V_SET;
         s.group = (uint8_t)g;
+        s.store_closed = 1;   /* store-v2-fix-4: Reset store shown too */
         ua_press(&s, UK_ENC, 0, 0, &io);
         uint16_t idx[ST_ROWS];
         const unsigned n = ua_set_rows(&s, idx);
@@ -204,7 +205,7 @@ static void test_set(void)
             if (w->kind == ST_ACTION) {
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);
-                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : r == ST_R_FWUPDATE ? UA_A_FWUPDATE : UA_A_ACT) && sets == 0 && !s.edit, "action row %u", r);
+                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : r == ST_R_RESETSTORE ? UA_A_RESETSTORE : r == ST_R_FWUPDATE ? UA_A_FWUPDATE : UA_A_ACT) && sets == 0 && !s.edit, "action row %u", r);
             } else if (w->kind == ST_INFO || w->kind == ST_TEXT) {   /* settings-move-8: no edit (text: no text_set in this io) */
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);
@@ -232,7 +233,7 @@ static void test_set(void)
         }
         CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
     }
-    CHECK(seen == ST_ROWS - 5u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2) on a page: %u", seen);
+    CHECK(seen == ST_ROWS - 9u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2), SAM on Mode (mode-rows), FM on Mode (fm-recall), AM on Mode (am-fm-always), 75 Freq. calibration (freqcal-hide) on a page: %u", seen);
     {   /* settings-time: with the clock from GPS the Time rows leave group 7's page, the rest kept */
         uint16_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
         ua_clock = 0; ua_init(&s); s.group = 6;
@@ -240,6 +241,33 @@ static void test_set(void)
         for (unsigned i = 0; i < n6; i++) hid += ix[i] >= ST_R_TIME_H && ix[i] <= ST_R_TIME_S;
         CHECK(hid == 0 && n6 + 3u == a6, "the Time rows hidden unless set by hand: %u of %u", n6, a6);
         ua_clock = 2;
+    }
+    /* store-v2-fix-4: System's Reset store row only while the store is closed; its press asks for the confirm */
+    for (int closed = 0; closed < 2; closed++) {
+        ua_init(&s);
+        s.view = UA_V_SET;
+        s.group = 10;   /* System (settings.c st_groups) */
+        s.store_closed = (uint8_t)closed;
+        ua_press(&s, UK_ENC, 0, 0, &io);
+        uint16_t idx[ST_ROWS];
+        const unsigned n = ua_set_rows(&s, idx);
+        unsigned has = 0;
+        for (unsigned i = 0; i < n; i++)
+            has += idx[i] == ST_R_RESETSTORE;
+        CHECK(has == (unsigned)closed, "Reset store row %u times with the store %s", has, closed ? "closed" : "open");
+        for (unsigned i = 0; i < n; i++) {   /* store-v3: each row from a fresh page (System has more rows on master) */
+            ua_init(&s);
+            s.view = UA_V_SET;
+            s.group = 10;
+            s.store_closed = (uint8_t)closed;
+            ua_press(&s, UK_ENC, 0, 0, &io);
+            s.row = (uint16_t)i;
+            sets = 0;
+            o = ua_press(&s, UK_ENC, 0, 0, &io);
+            CHECK(closed || o.act != UA_A_RESETSTORE, "store open: no row asks for Reset store");
+            if (idx[i] == ST_R_RESETSTORE)
+                CHECK(o.act == UA_A_RESETSTORE && sets == 0, "store closed: the row asks for the confirm");
+        }
     }
     /* a number typed as shown, clamped; up and down step by 10 */
     ua_init(&s);
@@ -580,17 +608,17 @@ static void test_about(void)
     CHECK(!strcmp(r[0].label, "Version") && !strcmp(r[0].value, "1.0-beta1-test.6"), "about: version %s", r[0].value);
     CHECK(!strcmp(r[1].value, "22f9adf8") && !strcmp(r[2].value, "not known"), "about: commits %s %s", r[1].value, r[2].value);
     CHECK(!strcmp(r[3].value, "Dec 7 2026 15:40:00"), "about: built, one space: %s", r[3].value);
-    CHECK(!strcmp(r[4].value, "unknown: receive only"), "about: no board %s", r[4].value);
+    CHECK(!strcmp(r[4].value, "not known: receive only"), "about: no board %s", r[4].value);
     CHECK(!strcmp(r[5].label, "Serial number") && !strcmp(r[5].value, "003900213438510A30363630"), "about: serial %s", r[5].value);
     CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "kept from an earlier start"), "about: cal %s / %s", r[6].value, r[7].value);
     CHECK(!strcmp(r[8].value, "github.com/picocryptfan/openpmr") && !strcmp(r[9].value, "GPL-3.0-or-later; based on UHSDR"), "about: source and licence");
     for (unsigned i = 0; i < UA_ABOUT_ROWS; i++)
         CHECK(r[i].label && r[i].label[0] && strlen(r[i].value) > 0 && strlen(r[i].value) <= 32, "about: row %u fits", i);
-    in.board = "PMR-171 (A)";
+    in.board = "PMR-171, board variant A 2";
     in.release = NULL;
     in.built = "";
     ua_about_rows(&in, r);
-    CHECK(!strcmp(r[4].value, "PMR-171 (A)") && !strcmp(r[0].value, "not known") && !strcmp(r[3].value, "not known"), "about: board and the not-known values");
+    CHECK(!strcmp(r[4].value, "PMR-171, board variant A 2") && !strcmp(r[0].value, "not known") && !strcmp(r[3].value, "not known"), "about: board and the not-known values");
     /* every state: the unit's own only once imported or kept, a word for each, and one past the end */
     for (unsigned c = 0; c <= UA_CAL_CHECK_FAILED + 1u; c++) {
         const char *src, *st;
@@ -674,9 +702,24 @@ static void test_ft8(void)
     CHECK(ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && m == UK_MD_LSB && hz == 7150000 && !t.on, "ft8: MENU puts the mode and dial back");
     CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz), "ft8: only once");
     ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
-    CHECK(ua_ft8_end(&t, UK_MD_CW, 7074000, &m, &hz) && m == UK_MODES && hz == 7150000, "ft8: a mode picked stays, the dial goes back");
+    CHECK(!ua_ft8_end(&t, UK_MD_CW, 7074000, &m, &hz) && m == UK_MODES && hz == 0 && !t.on, "ft8: a mode picked keeps the frequency too (the owner)");
+    CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && hz == 0, "ft8: and the old dial is forgotten");
+    for (unsigned k = 0; k < UK_MODES; k++) {
+        ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+        const int back = ua_ft8_end(&t, k, 7074000, &m, &hz);
+        CHECK(k == UK_MD_FT8 ? back && m == UK_MD_LSB && hz == 7150000 : !back && m == UK_MODES && hz == 0, "ft8: mode %u picked", k);
+    }
     ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
     CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7076000, &m, &hz) && m == UK_MODES && hz == 0, "ft8: tuned in FT8, nothing put back");
+    /* fix-359-2: a mode picked on the dial the tile moved to: the screen says the dial stays, once */
+    CHECK(!ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: not in FT8, nothing to say");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(ua_ft8_stays(&t, UK_MD_USB, 7074000) && ua_ft8_stays(&t, UK_MD_FM, 7074000) && ua_ft8_stays(&t, UK_MD_CW, 7074000), "stays: a voice mode and CW say so");
+    CHECK(!ua_ft8_stays(&t, UK_MD_FT8, 7074000), "stays: MENU held, the dial goes back");
+    CHECK(!ua_ft8_stays(&t, UK_MD_RTTY, 7080000), "stays: a mode with a dial of its own, or tuned since");
+    CHECK(!ua_ft8_end(&t, UK_MD_USB, 7074000, &m, &hz) && hz == 0 && !ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: said once");
+    ua_ft8_begin(&t, UK_MD_LSB, 7074000, 7074000);
+    CHECK(!ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: the tile did not move the dial");
     ua_ft8_begin(&t, UK_MD_USB, 9000000, 9000000);
     CHECK(ua_ft8_end(&t, UK_MD_FT8, 9000000, &m, &hz) && m == UK_MD_USB && hz == 0, "ft8: no band dial, only the mode back");
     ua_ft8_begin(&t, UK_MD_FT8, 14074000, 14074000);
@@ -984,13 +1027,62 @@ static void test_open_kind(void)
     CHECK(ua_open_kind(&s, UA_K_NOT_BUILT + 200u) == -1 && s.view != UA_V_ACALL, "dead-keys");
 }
 
+/* store-v2-fix-5 1: Reset store's question says settings go back to before the move; review of #414: and that every key goes */
+static void test_rs_text(void)
+{
+    char all[160] = "";
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_lines[i]); strcat(all, " "); }
+    CHECK(strstr(all, "Erases all keys, changes since the move, channels not in the app's backup.") && strstr(all, "off and on first"),
+          "Reset store's text: %s", all);
+}
+/* store-asks 3: for another build's store the question says it erases the store that build wrote */
+static void test_rs_other(void)
+{
+    char all[160] = "";
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_other[i]); strcat(all, " "); }
+    CHECK(strstr(all, "Erases the store the other build wrote") && strstr(all, "To keep it, install that build"),   /* fix-123-2: the other build keeps its store */
+          "Reset store's other text: %s", all);
+}
+/* fix-123-1 1: not moved: the question says it erases the earlier build's channels */
+static void test_rs_moved(void)
+{
+    char all[160] = "";
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_moved[i]); strcat(all, " "); }
+    CHECK(strstr(all, "Erases channels the earlier build") && strstr(all, "app's backup"), "Reset store's moved text: %s", all);
+}
+/* store-next-4: damaged with a good copy beside: the question says the good one is kept and only what was saved in the
+ * damaged one goes, nothing of before the move; each offer has its own text, no line over the 34
+ * characters the page has room for (store-next-5; panelsim draws each, rsask to rsask4) */
+static void test_rs_kept(void)
+{
+    char all[160] = "";
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_text(4, 0)[i]); strcat(all, " "); }
+    CHECK(strstr(all, "Keeps the good copy") && strstr(all, "Only changes saved in the damaged one are lost") && !strstr(all, "before the move")
+          && !strstr(all, "later changes"), "Reset store's text, a good copy kept: %s", all);
+    CHECK(ua_rs_text(1, 0) == ua_rs_lines && ua_rs_text(2, 0) == ua_rs_other && ua_rs_text(3, 0) == ua_rs_moved, "the other offers' texts");
+    /* layout-11: the image over the old settings: nothing from before the move to go back to; the good copy and the other build's stay as said */
+    for (unsigned k = 1; k <= 5u; k++) {
+        all[0] = 0;
+        for (unsigned i = 0; i < UA_RS_LINES; i++) { CHECK(strlen(ua_rs_text(k, 1)[i]) <= 34, "over: offer %u line %u", k, i); strcat(all, ua_rs_text(k, 1)[i]); }
+        CHECK((strstr(all, "defaults") != NULL) == (k != 2u && k != 4u) && (k == 2u || k == 4u || !strstr(all, "before the move")), "over: offer %u", k);
+    }
+    all[0] = 0;                              /* store-next-7: damaged, none of ours beside it */
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_text(5, 0)[i]); strcat(all, " "); }
+    CHECK(!strstr(all, "Switch off") && strstr(all, "Erases the damaged copy, all keys, changes since the move, channels not in the app's backup."), "Reset store's damaged text: %s", all);
+    for (unsigned k = 1; k <= 5; k++)
+        for (unsigned i = 0; i < UA_RS_LINES; i++) CHECK(strlen(ua_rs_text(k, 0)[i]) <= 34, "offer %u line %u: %s", k, i, ua_rs_text(k, 0)[i]);
+}
 int main(void)
 {
+    test_rs_kept();
+    test_rs_moved();
     test_open_kind();
+    test_rs_other();
     test_aprs();
     test_acall_keys();
     test_ft8();
     test_text();
+    test_rs_text();
     test_about();
     test_gps();
     test_rows_past_256();

@@ -45,3 +45,12 @@ unsigned afx_bp_design(int *lo, int *hi, float fs, float h[AFX_BP_TAPS_MAX])
     }
     return n;
 }
+
+int afx_cw_edges(int centre, int width, int pitch, int *lo, int *hi)
+{
+    const int half = width / 2, from = centre ? centre - half : 0;
+    if (pitch >= from + AFX_CW_INSIDE && pitch <= from + width - AFX_CW_INSIDE) return 0;
+    *lo = pitch > half ? pitch - half : 0;
+    *hi = *lo + width;
+    return 1;
+}

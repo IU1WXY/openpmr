@@ -14,13 +14,16 @@
 #include "radio_management.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_txpolicy_glue.h"
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
 #include "pmr171_keys_glue.h"
+#include "pmr171_crypt_clear.h"
 #endif
 #include "arena.h"
 #include "olivia.h"
 #include "rsmp.h"
 #include "pmr171_kbdrx_glue.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_pttstop_glue.h"
 #ifndef PMR171_RX_ONLY
 #include "oproto.h"
 #endif
@@ -201,8 +204,7 @@ volatile uint32_t pmr171_olivia_fill_cyc __attribute__((used));   /* SWD: --sym 
 
 static bool ov_mode_ok(void)
 {
-    return (O || T) && !Pmr171Olivia_Stale() && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB)
-        && ts.tx_audio_source == TX_AUDIO_DIG;   /* sideband-free: either sideband */
+    return (O || T) && !Pmr171Olivia_Stale() && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB);   /* sideband-free: either sideband */
 }
 
 /* the send ended; TX let go if it asked, unless the operator's own PTT or key stopped it. Also the EXTI's. */
@@ -288,8 +290,9 @@ int Pmr171Olivia_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len
         }
         return 0;
     }
-    if (!ov_mode_ok() || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
-        return OPE_TX_REFUSED;       /* Olivia off or refused, not USB with the digital source, TX lock, TX range */
+    if (!ov_mode_ok() || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
+        return OPE_TX_REFUSED;       /* Olivia off or refused, not USB or LSB, TX lock, TX range */
+    if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: Olivia isn't sealed */
     if (ov_state != OV_IDLE || ((flags & OPROTO_TS_NOW) && busy) || (uint32_t)ov_qn + len > OV_ROOM)
         return OPE_BUSY;             /* a burst on air, TX up or asked, no room: the text not added */
     const uint32_t pm = __get_PRIMASK();
@@ -333,14 +336,15 @@ int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a)
     if (ov_on) {
         if (ov_state == OV_WAIT && tx) ov_state = OV_RUN;
         const bool op = Board_PttDahLinePressed() || Board_DitLinePressed();
-        const bool stop = !ov_mode_ok()                                  /* the mode, pair, centre or source changed */
+        const bool stop = !ov_mode_ok()                                  /* the mode, pair or centre changed */
             || op || ts.tune                                             /* the radio's own PTT, key or TUNE */
             || (T && T->starved)                                         /* a block not encoded in time */
             || (T && ov_state != OV_IDLE && T->lsb != (ts.dmod_mode == DEMOD_LSB))   /* the sideband flipped */
             || ((ov_state != OV_IDLE || !ov_held) && Pmr171Keys_Physical() != 0u)   /* a panel key, as FT8's send */
             || !Pmr171Oproto_InControl(ov_owner)                         /* session ended, control taken back */
             || (ov_state == OV_RUN && !tx && !ov_eot)                    /* TX dropped: a protection, the TX timer */
-            || (ov_state == OV_WAIT && !tx && (int32_t)(now - ov_wait_ms) >= (int32_t)OV_WAIT_MS);   /* refused */
+            || (ov_state == OV_WAIT && !tx && (int32_t)(now - ov_wait_ms) >= (int32_t)OV_WAIT_MS)    /* refused */
+            || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8);             /* Crypt came on: waiting or on the air */
         if (stop) {
             ov_cancel(!op);
         } else if (ov_state == OV_RUN && !tx) {
@@ -359,7 +363,7 @@ int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a)
             }
             __set_PRIMASK(pm);
         } else if (ov_state == OV_IDLE && !ov_held) {   /* a Send from receive */
-            if (tx || ts.ptt_req || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
+            if (tx || ts.ptt_req || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
                 ov_cancel(false);    /* TX came up or was asked since: dropped, never waits to key */
             else if (!T && !ov_audio)
                 ov_move(now);        /* else the last burst's sender and silence go first, below */
@@ -398,6 +402,18 @@ void Pmr171Olivia_PttPress(void)
     if (!ov_on) return;
     if (ov_state == OV_WAIT && ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = false;
     ov_cancel(false);
+}
+
+/* text held (typed, its Send not asked) isn't a send: a press keys, and drops the text as before */
+_Bool Pmr171Olivia_Sending(void) { return ov_on && (ov_state != OV_IDLE || !ov_held); }
+void Pmr171Olivia_PttStop(void) { if (ov_on) ov_cancel(true); }
+void Pmr171Olivia_TxHz(uint16_t *from_hz, uint16_t *to_hz)
+{
+    uint8_t k;
+    uint16_t t, b;
+    pair_of(t_pair, &k, &t, &b);
+    *from_hz = t_centre > b / 2u ? (uint16_t)(t_centre - b / 2u) : 0u;
+    *to_hz = (uint16_t)(t_centre + b / 2u);
 }
 
 _Bool Pmr171Olivia_Keyed(void) { return ov_asked != 0; }

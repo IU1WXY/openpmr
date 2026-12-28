@@ -135,6 +135,14 @@ test('the layout string: the H7 ROM\'s forms parse to 16 sectors of 128 KB', () 
   }
 });
 
+test('a sector count no flash has is refused before any sector is listed', () => {
+  const l = n => '@Internal Flash  /0x08000000/' + n + '*128Kg';
+  assert.equal(D.parseLayout(l(1024)).regions[0].sectors.length, 1024);
+  assert.throws(() => D.parseLayout(l(1025)), e => e instanceof D.DfuError && /1025 sectors/.test(e.message));   // first: the next would hang without the limit
+  assert.throws(() => D.parseLayout(l(999999999)), D.DfuError);
+  assert.throws(() => D.parseLayout(l('9'.repeat(400))), D.DfuError);
+});
+
 test('a wrong layout string is refused before any alt setting is selected', async () => {
   const wrong = ['@Internal Flash  /0x08000000/04*016Kg,01*064Kg,07*128Kg', '@Internal Flash  /0x08000000/8*128Kg',
     '@Internal Flash  /0x08100000/16*128Kg', '@Internal Flash  /0x08000000/01*128Kg,09*128Ka,06*128Kg',
@@ -185,12 +193,23 @@ test('a bad image is refused before anything is erased, with make-update.py\'s r
     [image(0x08140000 - 0x08020000 + 1), /past sector 9/],
   ];
   for (const [img, why] of cases) {
-    assert.match(D.checkImage(img).errs.join(';'), why);
+    assert.match(D.checkImage(img, 0x08140000).errs.join(';'), why);   // layout-11-2: the ROM updater path's end, sector 9
     const rom = new MockRom();
     const dfu = await connect(rom);
     await dfu.takeBackup();
     await assert.rejects(dfu.write(img), e => why.test(e.message) && e.phase === 'none' && /Nothing on the radio/.test(e.state));
     assert.equal(ops(rom, 'erase').length, 0);
+  }
+  // the test images: the page's copy of the list is tools/test-images.txt, and each is refused by its text alone
+  const list = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../tools/test-images.txt'), 'utf8')
+    .split('\n').filter(l => l && l[0] !== '#').map(l => l.split('\t'));
+  assert.ok(list.length >= 4);
+  assert.deepEqual(require('../fwimage.js').TEST_IMAGES, list);
+  for (const [text, what] of list) {
+    const img = image(4096); img.set(Buffer.from(text), 2001);
+    assert.deepEqual(D.checkImage(img).errs, ['this is ' + what]);
+    img[2001] = 0x70;
+    assert.equal(D.checkImage(img).ok, true);
   }
   const ok = D.checkImage(image(1000));
   assert.ok(ok.ok); assert.equal(ok.padded.length, 1024); assert.equal(ok.padded[1000], 0xFF);
@@ -700,6 +719,14 @@ test('flow: the steps come in order, one main button each', () => {
   assert.equal(at({ done: true }).step, 'done'); assert.equal(at({ done: true }).main, null);
 });
 
+test('layout-11: a file past sector 9 is turned away before the radio restarts into this updater, and before the write', () => {
+  const fw = n => ({ fw: { ok: true, label: 'big', img: new Uint8Array(n) } }), nine = D.APP_END - D.APP_BASE;
+  assert.equal(at(fw(nine)).ask.disabled, false);
+  assert.match(at(fw(nine + 32)).ask.why, /too big for this updater/);
+  assert.equal(at(Object.assign({ serialOpen: false, dfu: backedUp }, fw(nine))).write.disabled, false);
+  assert.match(at(Object.assign({ serialOpen: false, dfu: backedUp }, fw(nine + 32))).write.why, /too big for this updater/);
+});
+
 test('flow: no step before the one it needs; every shut button says why, in plain words', () => {
   const vs = { start: at({}), noLink: at({ serialOpen: false, linked: false }), noControl: at({ linked: false }), asked: at({ asked: true }),
     connect: at({ asked: true, serialOpen: false }), backup: at({ serialOpen: false, dfu: connected }),
@@ -778,7 +805,7 @@ test('flow: no updater known: the search gives up at its cap; leaving without wr
 
 test('flow: a write that didn\'t finish: the kept backup stands in, no new backup, no leaving, and writing again clears it', async () => {
   const rom = updater(), store = D.memoryStore();
-  const b = image(D.APP_END - D.APP_BASE);
+  const b = image(D.APP_END - D.APP_BASE).fill(0xFF, D.APP_END - D.APP_BASE - 32);   // layout-11: data to the very end reads as cut off
   const id = await store.add(Object.assign({ time: 1, name: 'b.bin', bytes: b, serial: null }, D.backupVerdict(b)));
   await store.setMark({ time: 2, serial: null, backup: id });
   const f = flowWith(fakeUsb([rom]), store);

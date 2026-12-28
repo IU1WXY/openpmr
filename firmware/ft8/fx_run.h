@@ -21,13 +21,17 @@
 enum fxr_run  { FXR_IDLE = 0, FXR_WAIT = 1, FXR_KEYING = 2, FXR_SENDING = 3 };
 enum fxr_how  { FXR_STOP = 0, FXR_CQ = 1, FXR_ANSWER = 2, FXR_TEXT = 3 };
 enum fxr_stop { FXR_S_NONE = 0, FXR_S_LINK = 1, FXR_S_REFUSED = 2, FXR_S_ENDED = 3, FXR_S_OTHER = 4,
-                FXR_S_LINK_LOST = 5, FXR_S_WATCHDOG = 6, FXR_S_LATE = 7, FXR_S_DONE = 8, FXR_S_MODE = 9 };
+                FXR_S_LINK_LOST = 5, FXR_S_WATCHDOG = 6, FXR_S_LATE = 7, FXR_S_DONE = 8, FXR_S_MODE = 9,
+                FXR_S_PTT = 10 /* the PTT stopped it */ };
 enum fxr_act  { FXR_NONE = 0, FXR_KEY = 1, FXR_AUDIO = 2, FXR_UNKEY = 3 };
 enum fxr_err  { FXR_OK = 0, FXR_E_CALL = 1, FXR_E_VALUE = 2 };
 
 struct fx_run {
     struct fx_seq seq;
     uint8_t mode, run, stop, how, parity, unkey, off_wait;
+    uint8_t held;              /* keying, and a flash erase dropped the request: asked again after it */
+    struct fx_seq seq0;        /* the sequence before this slot's text, for a slot such a stop took; until then, before rx_slot's lines */
+    int64_t rx_slot;           /* the slot whose lines the sequence took last, INT64_MIN once it was asked for a text */
     uint8_t unkeyed;           /* the last tick returned FXR_UNKEY: its pending is stale (the unkey clears the request) */
     uint16_t hz;
     uint32_t wd_ms, last_cmd;  /* the local clock (ms) of the operator's last command */
@@ -44,6 +48,8 @@ struct fx_run_in {
     uint8_t  link_up;     /* the link that started it still holds control */
     uint8_t  decoding;    /* the last slot's decode isn't done yet */
     uint8_t  other_tx;    /* another source holds TX (CAT, the link's PTT, VOX, tune): not a plain panel key */
+    uint8_t  ptt;         /* a PTT press that stopped a send (Pmr171PttStop_Taken): said before other */
+    uint8_t  wait;        /* no key-up is taken for now, and one asked was dropped: a flash erase, not a refusal */
 };
 
 void fx_run_init(struct fx_run *r);
@@ -61,6 +67,9 @@ int fx_run_start(struct fx_run *r, const struct fx_seq_cfg *c, uint8_t mode, uin
 void fx_run_stop(struct fx_run *r, uint8_t why);
 /* a slot's decode list, after it is decoded: the sequencer takes the other side's slots */
 void fx_run_rx(struct fx_run *r, int64_t slot, const struct fx_decode *list, int n);
+/* the same slot's list once more, longer now: the sequence stands as if it had come whole the first time, so a late
+ * line is an answer and the slot still counts once. Nothing changes once a key-up was asked for or the run is another */
+void fx_run_rx_more(struct fx_run *r, int64_t slot, const struct fx_decode *list, int n);
 /* each pass: what to do now. FXR_AUDIO: start the samples with *lead_ms of silence first */
 enum fxr_act fx_run_tick(struct fx_run *r, const struct fx_run_in *in, uint32_t *lead_ms);
 /* a send is keyed, from its key-up request until its unkey: the PTT handler holds TX on.

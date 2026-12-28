@@ -48,6 +48,9 @@
 #include "tx_processor.h"
 #ifdef PMR171_BOARD
 #include "pmr171_menu_glue.h"
+#ifdef PMR171_CAT
+#include "pmr171_cat_glue.h"   /* cat-cal-ram: Pmr171Cat_CalDrop */
+#endif
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_koch_glue.h"
 #include "pmr171_modekey_glue.h"
@@ -512,6 +515,9 @@ bool __attribute__ ((noinline)) UiDriverMenuBandPowerAdjust(int var, MenuProcess
 
         if(tchange)	 		// did something change?
         {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171Cat_CalDrop(adj_ptr);   // cat-cal-ram: the user's own value saves
+#endif
             RadioManagement_SetPowerLevel(band, pa_level);	// yes, update the power factor
         }
     }
@@ -842,6 +848,9 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
                                             0,
                                             1
                                            );
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        if(var_change) { Pmr171Cat_CalDrop(&ts.dbm_constant); }   // cat-cal-fields: the user's own value saves
+#endif
         snprintf(options, 32, "  %lddB", ts.dbm_constant);
         break;
 
@@ -2123,6 +2132,9 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
                                                POWER_VOLTMETER_CALIBRATE_DEFAULT,
                                                1
                                               );
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        if(var_change) { Pmr171Cat_CalDrop(&ts.voltmeter_calibrate); }   // cat-cal-fields: the user's own value saves
+#endif
         snprintf(options,32, "  %u", (unsigned int)ts.voltmeter_calibrate);
         break;
 
@@ -2182,6 +2194,9 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
         }
         if(var_change)
         {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171Cat_CalDrop(&ts.freq_cal);   // cat-cal-fields: the user's own value saves
+#endif
             osc->setPPM(((float32_t)ts.freq_cal)/10.0);
             // Update LO PPM (will automatically adjust frequency)
             // this is a little trick
@@ -3488,28 +3503,6 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
 
         break;
 */
-        case MENU_DEBUG_CLONEOUT:
-        txt_ptr = " Do it!";
-        clr = White;
-        if(var>=1)
-        {
-            CatDriver_CloneOutStart();
-            txt_ptr = "Working";
-            var = 1;
-            clr = Green;
-        }
-        break;
-     case MENU_DEBUG_CLONEIN:
-        txt_ptr = " Do it!";
-        clr = White;
-        if(var>=1)
-        {
-            CatDriver_CloneInStart();
-            txt_ptr = "Waiting";
-            var = 1;
-            clr = Green;
-        }
-        break;
         //     case MENU_DEBUG_NEW_NB:
         //         var_change = UiDriverMenuItemChangeEnableOnOffBool(var, mode, &ts.new_nb,0,options,&clr);
         //         break;//

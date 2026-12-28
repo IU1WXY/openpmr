@@ -62,7 +62,7 @@ const CASES = {
     const script = c.serial ? '' : 'delete Navigator.prototype.serial; delete navigator.serial;';
     const added = script ? (await send('Page.addScriptToEvaluateOnNewDocument', { source: script })).result.identifier : null;
     errs.length = 0;
-    const load = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error(name + ': no load event in 15 s')), 15000); });
+    const load = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error(name + ': no load event in 60 s')), 60000); });
     await send('Page.navigate', { url: page });
     await load;
     await wait(500);

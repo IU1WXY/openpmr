@@ -1,6 +1,6 @@
 # rx-panels: the stock's RF, DSP and AF panel values, and what each sets
 
-Job: `docs/briefs/rx-panels.md`. Branch `rx-panels`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts; fork `pmr171` read only. No device, no build. Written 29 Nov 2026 UTC. Values are the code's limits and its settings-table defaults, not this unit's saved settings.
+Job: `docs/briefs/rx-panels.md`. Branch `rx-panels`. Static reading of the V3.7.2 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts; fork `pmr171` read only (corrected 23 Dec 2026: the backup is V3.7.2). No device, no build. Written 29 Nov 2026 UTC. Values are the code's limits and its settings-table defaults, not this unit's saved settings.
 
 ## Method and main finding
 
@@ -29,7 +29,7 @@ SVOL has a second path: with `0x2405e1ec[1]` set (a receive mode named in bk4819
 
 ## CAT levels reached (cmd, data byte d; each also redraws its panel item)
 
-0D: volume `ts+0x08` = d. 0E: HVOL = clamp(d + 50, 50, 80). 0F: mic `ts+0x138` = d. 10: `ts+0x140` = d - 1. 11: bass = d - 20. 12: treble = d - 20. 13: RFG = clamp(d, 0, 100), SPI gain. 14: AGC threshold = d - 20. 15: SQL = d. 16: AGC mode = d - 1, `switch_mode` = 1. 17: A/B = d, expander. 1E: NR strength (sets `ts+0x1a9` = 1 first). 1F: NB = clamp(d, 0, 15) (`ts+0x1a9` = 2). 20: peak frequency, limit 200 (`ts+0x1a9` = 3; scale not read). 23: `ts+0x148` = clamp(d, 1, 20); 24: `ts+0x150` and `+0x160` = clamp(d, 1, 30) (fields unknown). 18-1D, 21, 22, 25, 26: other actions, not levels or not read. 28-37: not read (budget). High for the stores, medium for the NR and peak scale.
+0D: volume `ts+0x08` = d. 0E: HVOL = clamp(d + 50, 50, 80). 0F: mic `ts+0x138` = d. 10: `ts+0x140` = d - 1. 11: bass = d - 20. 12: treble = d - 20. 13: RFG = clamp(d, 0, 100), SPI gain. 14: AGC threshold = d - 20. 15: SQL = d. 16: AGC mode = d - 1, `switch_mode` = 1. 17: A/B = d, expander. 1E: NR strength (sets `ts+0x1a9` = 1 first). 1F: NB = clamp(d, 0, 15) (`ts+0x1a9` = 2). 20: peak frequency, limit 200 (`ts+0x1a9` = 3; scale not read). 23: `ts+0x148` = 21 - clamp(d, 1, 20) (`0x08058258`, `rsb` at `0x08058266`); 24: `ts+0x150` and `+0x160` = 31 - clamp(d, 1, 30) (`0x0805829c`, `rsb` at `0x080582aa`) (fields unknown; the 0x2E bytes 15 and 16 report the inverse, see `rx-fixes.md`). 18-1D, 21, 22, 25, 26: other actions, not levels or not read. 28-37: not read (budget). High for the stores, medium for the NR and peak scale.
 
 ## Fork change list (for the next job, whole)
 

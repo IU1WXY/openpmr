@@ -125,7 +125,7 @@ static uint8_t named_mask(size_t i)
     if (i >= offsetof(chan_record_t, rx_hz) && i < offsetof(chan_record_t, rx_hz) + 8) return 0xFF;
     if (i == offsetof(chan_record_t, rx_mode) || i == offsetof(chan_record_t, tx_mode)) return 0xFF;
     if (i == offsetof(chan_record_t, flags)) return (uint8_t)CHAN_FLAG_SPLIT;
-    if (i == offsetof(chan_record_t, flags) + 3) return (uint8_t)(CHAN_FLAG_SKIP >> 24);
+    if (i == offsetof(chan_record_t, flags) + 3) return (uint8_t)((CHAN_FLAG_SKIP | CHAN_FLAG_TX_OFF) >> 24);
     if (i >= offsetof(chan_record_t, tx_ctcss) && i < offsetof(chan_record_t, tx_ctcss) + 8) return 0xFF;
     if (i == offsetof(chan_record_t, band)) return 0xFF;
     return 0;
@@ -159,13 +159,14 @@ void memmap_chan_info(const struct memmap_chan_limits *lim, struct oproto_chan_i
     memset(o, 0, sizeof *o);
     o->count = CHAN_COUNT; o->name_len = CHAN_NAME_LEN; o->raw_len = CHAN_RECORD_SIZE; o->fields = MEMMAP_CHAN_FIELDS;
     if (chanui_power_steps_on()) o->fields |= OPROTO_TAG_BIT(OPT_POWER_STEP);   /* chan-steps */
+    if (chanui_watts_on()) o->fields |= OPROTO_TAG_BIT(OPT_WATTS);   /* watts-app */
     for (unsigned i = 0; i < OPROTO_TONES; i++)
         if (memmap_tone_index(oproto_tones[i]) > 0) o->tones[i / 8] |= (uint8_t)(1u << (i % 8));
     o->n_ranges = lim->n_ranges > OPROTO_CHAN_RANGES ? OPROTO_CHAN_RANGES : lim->n_ranges;
     for (unsigned i = 0; i < o->n_ranges; i++) { o->range[i].lo_hz = lim->range[i].lo_hz; o->range[i].hi_hz = lim->range[i].hi_hz; }
 }
 
-int memmap_to_chan(const chan_record_t *r, bool with_raw, int step, uint8_t *p, size_t cap)
+int memmap_to_chan(const chan_record_t *r, bool with_raw, int step, int dw, uint8_t *p, size_t cap)
 {
     struct oproto_chan c;
     memset(&c, 0, sizeof c);
@@ -178,8 +179,9 @@ int memmap_to_chan(const chan_record_t *r, bool with_raw, int step, uint8_t *p, 
         c.rx_hz = r->rx_hz; c.tx_hz = r->tx_hz; c.offset_hz = (int32_t)(r->tx_hz - r->rx_hz);
         c.mode = b[R_DMR] ? 9 : memmap_chan_mode_to_op(r->rx_mode);
         c.rx_tone = memmap_tone_dhz(r->rx_ctcss); c.tx_tone = memmap_tone_dhz(r->tx_ctcss);
-        c.flags = (r->flags & CHAN_FLAG_SKIP) ? OPROTO_CF_SKIP : 0;
+        c.flags = (uint8_t)(((r->flags & CHAN_FLAG_SKIP) ? OPROTO_CF_SKIP : 0) | ((r->flags & CHAN_FLAG_TX_OFF) ? OPROTO_CF_TX_OFF : 0));
         if (step >= 0) { c.have |= OPROTO_TAG_BIT(OPT_POWER_STEP); c.power_step = (uint8_t)step; }
+        if (dw >= 0) { c.have |= OPROTO_TAG_BIT(OPT_WATTS); c.watts_dw = (uint16_t)dw; }
         if (b[R_DMR]) {
             c.have |= OPROTO_TAG_BIT(OPT_DMR_OWN) | OPROTO_TAG_BIT(OPT_DMR_CALL) | OPROTO_TAG_BIT(OPT_DMR_TYPE) |
                       OPROTO_TAG_BIT(OPT_DMR_CC) | OPROTO_TAG_BIT(OPT_DMR_SLOT);
@@ -243,7 +245,10 @@ int memmap_from_chan(chan_record_t *rec, const struct oproto_chan *c, const stru
     }
     if (HAS(OPT_RX_TONE)) { int i = memmap_tone_index(c->rx_tone); if (i < 0) return OPE_BAD_VALUE; t.rx_ctcss = (uint32_t)i; }
     if (HAS(OPT_TX_TONE)) { int i = memmap_tone_index(c->tx_tone); if (i < 0) return OPE_BAD_VALUE; t.tx_ctcss = (uint32_t)i; }
-    if (HAS(OPT_FLAGS)) { if (c->flags & OPROTO_CF_SKIP) t.flags |= CHAN_FLAG_SKIP; else t.flags &= ~CHAN_FLAG_SKIP; }
+    if (HAS(OPT_FLAGS)) {
+        if (c->flags & OPROTO_CF_SKIP) t.flags |= CHAN_FLAG_SKIP; else t.flags &= ~CHAN_FLAG_SKIP;
+        if (c->flags & OPROTO_CF_TX_OFF) t.flags |= CHAN_FLAG_TX_OFF; else t.flags &= ~CHAN_FLAG_TX_OFF;   /* chan-txoff */
+    }
     if (b[R_DMR]) {
         if (HAS(OPT_NAME) && c->name_len) return OPE_BAD_VALUE;   /* a DMR channel's fields overlay the name */
         if (HAS(OPT_MODE) && !rec_is_dmr(rec)) memset(b + R_NAME, 0, R_DMR_END - R_NAME);
@@ -271,8 +276,9 @@ int memmap_chan_get(uint16_t idx, uint8_t *buf, size_t cap, struct oproto_msg *a
 {
     if (idx >= CHAN_COUNT) return OPE_BAD_VALUE;
     const int st = chanui_power_steps_on() ? chanui_ext_step(idx) : -1;   /* chan-steps */
-    int n = memmap_to_chan(chan_get(idx), true, st, buf, cap);
-    if (n < 0) n = memmap_to_chan(chan_get(idx), false, st, buf, cap);
+    const int dw = chanui_watts_on() ? chanui_ext_dw(idx) : -1;            /* watts-app */
+    int n = memmap_to_chan(chan_get(idx), true, st, dw, buf, cap);
+    if (n < 0) n = memmap_to_chan(chan_get(idx), false, st, dw, buf, cap);
     if (n < 0) return OPE_BAD_LENGTH;
     memset(answer, 0, sizeof *answer);
     answer->type = OP_CHAN; answer->u.chan.index = idx; answer->u.chan.len = (uint16_t)n; answer->u.chan.tags = buf;
@@ -292,13 +298,14 @@ int memmap_chan_set(const struct oproto_msg *set, const struct memmap_chan_limit
     e = memmap_from_chan(&r, &c, lim);
     if (e != OPE_OK) return e;
     const bool step = (c.have & OPROTO_TAG_BIT(OPT_POWER_STEP)) && chanui_power_steps_on();   /* chan-steps */
+    const bool watts = (c.have & OPROTO_TAG_BIT(OPT_WATTS)) && chanui_watts_on();              /* watts-app */
     /* chan-capacity: the record and its ext are stored together or not at all, so NOT_STORED
      * means nothing changed (docs/protocol.md, CHAN_SET) */
     uint8_t x[CHAN_EXT_SIZE];
     int xs = 0;
-    if (r.rx_hz && (fresh || step)) {
+    if (r.rx_hz && (fresh || step || watts)) {
         if (r.rx_hz == 0xFFFFFFFFu) return OPE_BAD_VALUE;   /* not in use: as chanui_link_ext */
-        xs = chanui_ext_next(idx, fresh, step ? c.power_step : -1, x);
+        xs = chanui_ext_power_next(idx, fresh, step ? c.power_step : -1, watts ? c.watts_dw : -1, x);
         if (xs < 0) return OPE_BAD_VALUE;
     }
     const int w = xs ? chan_write_record_ext(idx, &r, x) : chan_write_record(idx, &r);

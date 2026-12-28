@@ -2,7 +2,8 @@
  * review-fixes-2: the link's keys in pmr171_oproto_glue.c (key_msg, link_keys_*, keydone_*),
  * taken out of the glue (Makefile) and run against stand-ins: KEY_DONE only after the scan and
  * the key queue have acted, no ERROR for the last session's key on HELLO, KEY_DONE (not ERROR 7)
- * for a key that acted when control ends, and a RELEASE of a key not held answered at once. */
+ * for a key that acted when control ends, a RELEASE of a key not held answered at once, and a
+ * second HOLD of a key whose first still runs answered ERROR busy. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -16,10 +17,10 @@ static int fails;
 
 #define OP_PORTS 2
 #define LK_HOLD_MS 5000u
-struct op_port { struct oproto_link link; struct oproto_keydone kd; };
+struct op_port { struct oproto_link link; struct oproto_keydone kd; struct { uint8_t access; } ctl; };
 static struct op_port ports[OP_PORTS];
 static struct op_port *P = &ports[0];
-static uint8_t lk_code = KEYS_NONE;
+static uint8_t lk_code = KEYS_NONE, lk_hold = KEYS_NONE;
 static uint32_t lk_until;
 static int32_t lk_turn;
 
@@ -47,12 +48,20 @@ static void Pmr171Oproto_SendError(int port, uint8_t code, uint8_t type, uint8_t
 static void send_error(uint8_t code, uint8_t type, uint8_t seq) { rec((int)(P - ports), OP_ERROR, seq, code, type); }
 static int key_code(uint8_t k) { return k >= OPKEY_MODE && k <= OPKEY_RIGHT ? k - OPKEY_MODE : -1; }
 #define oproto_link_send t_link_send
+static int stop_calls[OP_PORTS], stop_n;   /* ctl-tune: tune_owner_check's calls */
+static int Pmr171Tuner_Stop(int src) { if (src >= 0 && src < OP_PORTS) stop_calls[src]++; stop_n++; return 0; }
+static bool inited = true, tune_asked[OP_PORTS];   /* b11-fix: whose TUNE press it is, and that its refusal has no ERROR */
+static uint8_t tune_seq[OP_PORTS];
+static int8_t key_port;
+static void send_error_why(uint8_t code, uint8_t type, uint8_t seq, uint8_t why) { (void)why; send_error(code, type, seq); }
+int Pmr171Oproto_KeyTunes(void);
+void Pmr171Oproto_TuneRefused(int port, int why);
 #include GLUE_FNS
 
 static void reset(void)
 {
     memset(ports, 0, sizeof ports);
-    lk_code = KEYS_NONE; lk_until = 0; lk_turn = 0;
+    lk_code = lk_hold = KEYS_NONE; lk_until = 0; lk_turn = 0;
     s_scan = 0; s_update = 0; s_left = 0; s_queued = false; nsent = 0;
 }
 static void key(int port, uint8_t k, uint8_t act, int8_t steps, uint8_t seq, uint32_t now)
@@ -63,10 +72,32 @@ static void key(int port, uint8_t k, uint8_t act, int8_t steps, uint8_t seq, uin
     P = &ports[port];
     key_msg(&ports[port].link, seq, &m, now);
 }
+static bool busy(int i, int seq) { return i < nsent && sent[i].type == OP_ERROR && sent[i].code == 7 && sent[i].about == OP_KEY && sent[i].seq == seq; }
 static bool done(int i, int seq) { return i < nsent && sent[i].type == OP_KEY_DONE && sent[i].seq == seq; }
 
 int main(void)
 {
+    ports[0].ctl.access = OPA_CONTROL; ports[1].ctl.access = OPA_LISTEN;   /* ctl-tune: a link's tune ends with its control */
+    tune_owner_check();
+    CHECK(stop_n == 1 && stop_calls[1] == 1 && stop_calls[0] == 0, "a port without control: its tune stopped; one in control: kept");
+    ports[0].ctl.access = OPA_WAITING; stop_n = 0;
+    tune_owner_check();
+    CHECK(stop_n == 2 && stop_calls[0] == 1, "control lost (asking again): its tune stopped");
+    ports[0].ctl.access = OPA_LISTEN;
+    /* b11-fix (Aram, #421): a tune belongs to the port its key press came from, and only a TUNER_CTL's refusal is answered */
+    for (int p = OP_PORTS - 1; p >= 0; p--) {
+        reset();
+        ports[p].link.hello = 1;
+        tune_asked[p] = true; tune_seq[p] = 9;
+        Pmr171Oproto_TuneRefused(p, 0x0702);
+        CHECK(nsent == 1 && sent[0].port == p && sent[0].code == 7 && sent[0].about == OP_TUNER_CTL && sent[0].seq == 9, "a tune by TUNER_CTL: its refusal is answered");
+        key(p, OPKEY_MODE, OPKA_HOLD, 0, 10, 1000);
+        nsent = 0;
+        CHECK(Pmr171Oproto_KeyTunes() == p, "a key's tune is the port's the key came from");
+        Pmr171Oproto_TuneRefused(p, 0x0702);
+        CHECK(nsent == 0, "a tune by a key press: no ERROR to a request never made");
+    }
+    reset();
     const uint32_t press = keys_default_timing.debounce_ms + 100u;
     /* finding 2: a short press's KEY_DONE waits for the scan's release and the key queue */
     reset();
@@ -91,6 +122,33 @@ int main(void)
     s_scan = PMR171_LINK_BUSY | PMR171_LINK_LONG;
     link_keys_poll(4010u, true);
     CHECK(nsent == 1 && done(0, 6), "hold: KEY_DONE at the scan's long");
+    /* a second HOLD of that key while the first runs: ERROR busy, and the first is left as it was */
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 20, 4500);
+    CHECK(nsent == 2 && busy(1, 20), "hold twice: the second busy, after the first's KEY_DONE");
+    link_keys_poll(5000u, true);
+    CHECK(lk_code == KEYS_NONE && nsent == 2, "hold twice: let go 5 s from the first, no KEY_DONE for the second");
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 21, 5001);
+    CHECK(nsent == 3 && busy(2, 21) && lk_code == KEYS_NONE, "hold again before the scan's release: busy");
+    s_scan = 0;
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 22, 5100);
+    CHECK(nsent == 3 && lk_code != KEYS_NONE && ports[0].kd.held, "hold again once the key is up: a hold of its own");
+    s_scan = PMR171_LINK_BUSY | PMR171_LINK_LONG;
+    link_keys_poll(6700u, true);
+    CHECK(nsent == 4 && done(3, 22), "and its own KEY_DONE");
+    reset();
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 23, 0);
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 24, 10);
+    CHECK(nsent == 1 && busy(0, 24) && ports[0].kd.held && ports[0].kd.seq == 23, "hold twice before the long: the first's KEY_DONE still owed");
+    s_scan = PMR171_LINK_BUSY | PMR171_LINK_LONG;
+    link_keys_poll(1600u, true);
+    CHECK(nsent == 2 && done(1, 23), "the first's KEY_DONE at its long");
+    key(0, OPKEY_BAND, OPKA_HOLD, 0, 25, 1700);
+    CHECK(nsent == 2 && ports[0].kd.held && ports[0].kd.key == OPKEY_BAND, "a hold of another key: taken, as before");
+    reset();
+    key(0, OPKEY_MENU, OPKA_PRESS, 0, 26, 0);
+    s_scan = PMR171_LINK_BUSY;
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 27, 20);
+    CHECK(nsent == 1 && done(0, 26) && ports[0].kd.seq == 27, "a hold after a press of the key: taken, as before");
     /* a turn the band list takes: its UK_TURN queued */
     reset();
     key(0, OPKEY_ENCODER, OPKA_TURN, 3, 7, 0);

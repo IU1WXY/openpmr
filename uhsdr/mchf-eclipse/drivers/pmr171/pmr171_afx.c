@@ -102,17 +102,24 @@ void Pmr171Afx_TxComp(float32_t *buf, unsigned n)
     if (c->on) afx_comp_process(c, buf, n);
 }
 
+/* A key-up starts from rest: nothing of the over before in the EQ, and the
+ * compressor's gain at 1, not where the last sound left it. Called in the
+ * audio interrupt, as the two above are. */
+void Pmr171Afx_TxRest(void)
+{
+    memset(tx_bank.st[tx_bank.live], 0, sizeof tx_bank.st[0]);
+    comp[comp_live].g = 1.0f;
+}
+
 /* UHSDR's level, 0 (the gentlest: unity post-filter gain, the ALC as a
- * limiter) while ours is on, and also while both are off and a TX peak band
- * is above 0 dB: those go to +20 dB, past UHSDR's +5 dB shelves, and need a
- * limiter ahead of the modulator.  With every peak at 0 dB nothing differs. */
+ * limiter) while ours is on and for OFF too.  UHSDR's OFF skipped the ALC and
+ * the mode's audio scale with it: AM then peaked up to 7.6 dB over SSB at one
+ * step, and in SSB, AM and FM the mic gain and the TX EQ's bass and treble went
+ * on unlimited; only an EQ peak band over 0 dB brought the ALC in (am-level-2;
+ * test_txpeak).  Audio under the limit passes as it did in SSB. */
 int16_t Pmr171Afx_UhsdrCompLevel(int16_t level)
 {
-    if (pmr171_tx_comp) return 0;
-    if (level < 0)
-        for (unsigned i = 0; i < PMR171_EQ_PEAKS; i++)
-            if (pmr171_eq_tx[i] > 0) return 0;
-    return level;
+    return pmr171_tx_comp || level < 0 ? 0 : level;
 }
 
 /* the receive passband edges: two sets of taps and FIR state, the interrupt
@@ -127,18 +134,27 @@ static struct {
     float32_t st[2][NUM_AUDIO_CHANNELS][AFX_BP_TAPS_MAX + EDGE_BLOCK_MAX - 1u];
     arm_fir_instance_f32 fir[2][NUM_AUDIO_CHANNELS];   /* numTaps 0 until the first design: pass-through */
     volatile uint8_t live;
+    volatile uint16_t moved;                           /* CW: the path is not "Custom", and the FIR stands in for it, its middle here; else 0 */
 } bp;
+
+bool Pmr171Afx_EdgesOn(void) { return ts.filter_path == PMR171_PATH_CUSTOM || bp.moved != 0u; }
+uint16_t Pmr171Afx_PathOffset(uint16_t offset) { const uint16_t m = bp.moved; return m ? m : offset; }
 
 void Pmr171Afx_SetEdges(bool cw)
 {
-    if (ts.filter_path != PMR171_PATH_CUSTOM)
-        return;
-    const unsigned b = cw ? 2u : 0u;
-    int lo = pmr171_rx_edge[b], hi = pmr171_rx_edge[b + 1u];
-    const int top = pmr171_edge_max[b + 1u];
-    if (hi - lo < PMR171_EDGE_MIN_WIDTH) {              /* clamped, never refused */
-        hi = lo + PMR171_EDGE_MIN_WIDTH;
-        if (hi > top) { hi = top; lo = hi - PMR171_EDGE_MIN_WIDTH; }
+    int lo, hi;
+    if (ts.filter_path == PMR171_PATH_CUSTOM) {
+        const unsigned b = cw ? 2u : 0u;
+        lo = pmr171_rx_edge[b]; hi = pmr171_rx_edge[b + 1u];
+        const int top = pmr171_edge_max[b + 1u];
+        if (hi - lo < PMR171_EDGE_MIN_WIDTH) {          /* clamped, never refused */
+            hi = lo + PMR171_EDGE_MIN_WIDTH;
+            if (hi > top) { hi = top; lo = hi - PMR171_EDGE_MIN_WIDTH; }
+        }
+        bp.moved = 0u;
+    } else {
+        const FilterPathDescriptor *p = &FilterPathInfo[ts.filter_path];
+        if (!cw || !afx_cw_edges(p->offset, FilterInfo[p->id].width, (int)ts.cw_sidetone_freq, &lo, &hi)) { bp.moved = 0u; return; }   /* key: follow */
     }
     const uint8_t k = bp.live ^ 1u;
     const unsigned nt = afx_bp_design(&lo, &hi, EDGE_FS, bp.h[k]);
@@ -146,6 +162,7 @@ void Pmr171Afx_SetEdges(bool cw)
         arm_fir_init_f32(&bp.fir[k][ch], (uint16_t)nt, bp.h[k], bp.st[k][ch], EDGE_BLOCK_MAX);   /* zeroes the state */
     __DMB();
     bp.live = k;
+    if (ts.filter_path != PMR171_PATH_CUSTOM) bp.moved = (uint16_t)((lo + hi) / 2);
 }
 
 void Pmr171Afx_RxEdges(float32_t *buf, unsigned ch, unsigned n)

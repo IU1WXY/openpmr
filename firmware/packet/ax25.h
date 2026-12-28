@@ -44,7 +44,7 @@ void hdlc_rx_bit(struct hdlc_rx *h, int bit, hdlc_frame_cb cb, void *ctx);
  * delivered, and a copy with the same FCS and length that ends within
  * window ticks of it is dropped (slicers' copies end a few bits apart; a
  * real repeat needs a whole frame more) */
-#define HDLC_MULTI_MAX 3
+#define HDLC_MULTI_MAX 9
 #define HDLC_MULTI_BITS 32u                 /* the window in bit times */
 struct hdlc_multi {
     struct hdlc_rx h[HDLC_MULTI_MAX];
@@ -91,5 +91,9 @@ bool   ax25_ui(struct ax25_frame *f, const char *dest, const char *src, const ch
                const uint8_t *info, size_t info_len);
 size_t ax25_encode(const struct ax25_frame *f, uint8_t *out, size_t max);  /* 0 on error */
 bool   ax25_decode(const uint8_t *p, size_t n, struct ax25_frame *f);
+/* a well-formed address field at the start of p: 2 to 10 addresses, the
+ * extension bit on the last only, callsigns of A-Z and 0-9 padded with
+ * trailing spaces, a control byte after them. Its length, or 0. */
+size_t ax25_addr_len(const uint8_t *p, size_t n);
 
 #endif

@@ -54,6 +54,13 @@
 #if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
 #include "pmr171_fault.h"
 #include "pmr171_power_glue.h"
+#include "pmr171_rxlines_glue.h"
+#ifdef PMR171_CAT
+void Pmr171Rescue_Open(void);   /* pmr171_fwprog.c */
+#endif
+#ifdef PMR171_ROMTAB
+#include "pmr171_romtab.h"
+#endif
 #endif
 #include "stm32h7xx_hal.h"
 #include "adc.h"
@@ -135,7 +142,18 @@ int main(void)
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
 #if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
   Pmr171Power_HoldEarly(); /* PC13 high first, as the stock does */
+  Pmr171RxLines_Hold(); /* then the receive chip's lines, which float from the reset on; the rescue below too */
   Pmr171Hb_Start(); /* the heartbeat at 0x20000000: stage clocks */
+#ifdef PMR171_CAT
+  if (Pmr171Fault_StartCount(pmr171_diag.rcc_rsr))
+  {
+    Pmr171Rescue_Open(); /* 3 starts in a row didn't finish: the update writer, before the clocks and HAL_Init */
+  }
+#endif
+#ifdef PMR171_ROMTAB
+  Pmr171RomTab_Start(); /* the constant tables in ITCM: after the count, so a fault in here is a start that didn't
+                         * finish; nothing above reads one (tools/check-romtab.py fails a build where it does) */
+#endif
 #endif
   HAL_Init();
 
@@ -458,11 +476,9 @@ void MPU_Config(void)
   MPU_InitStruct.IsBufferable = MPU_ACCESS_NOT_BUFFERABLE;
   HAL_MPU_ConfigRegion(&MPU_InitStruct);
 
-  /* Sectors 8-9 of bank 2 (the linker's rom2: .bank2_ro tables, .bank2_text code), above
-   * region 2: normal memory, cacheable (write-through) and executable. 512 KB over 8-11 with
-   * subregions 4-7 (sectors 10-11) off, so 10-11 fall back to region 2, uncached, while they
-   * still hold the settings store the app writes; layout-11 turns them on (SubRegionDisable
-   * 0) once the store has left them. The app never writes 8-9; the serial update's writer,
+  /* Sectors 8-11 of bank 2 (the linker's rom2: .bank2_ro tables, .bank2_text code), above
+   * region 2: normal memory, cacheable (write-through) and executable. layout-11: all eight
+   * subregions on, as the store has left 10-11 for 12-13 (store-v3). The app never writes 8-11; the serial update's writer,
    * which does, cleans the D-cache and turns both caches off before it runs
    * (pmr171_fwprog.c, SCB_CleanDCache, SCB_DisableDCache, SCB_DisableICache), and the reset
    * after it starts with them invalidated. */
@@ -470,7 +486,7 @@ void MPU_Config(void)
   MPU_InitStruct.Number = MPU_REGION_NUMBER3;
   MPU_InitStruct.BaseAddress = 0x08100000;
   MPU_InitStruct.Size = MPU_REGION_SIZE_512KB;
-  MPU_InitStruct.SubRegionDisable = 0xF0;
+  MPU_InitStruct.SubRegionDisable = 0x0;
   MPU_InitStruct.TypeExtField = MPU_TEX_LEVEL0;
   MPU_InitStruct.AccessPermission = MPU_REGION_FULL_ACCESS;
   MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_ENABLE;
@@ -495,6 +511,9 @@ void _Error_Handler(char *file, int line)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
+#if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
+  Pmr171RxLines_Hold(); /* the wait for the watchdog, about 32 s */
+#endif
   while(1) 
   {
   }

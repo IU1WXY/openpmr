@@ -19,6 +19,9 @@
 
 void UhsdrHwI2s_Codec_StartDMA(void);
 void UhsdrHwI2s_Codec_StopDMA(void);
+#ifdef PMR171_BOARD
+void UhsdrHwI2s_Codec_RestartDMA(void);
+#endif
 
 void UhsdrHwI2s_Codec_ClearTxDmaBuffer(void);
 

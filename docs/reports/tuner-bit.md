@@ -40,3 +40,11 @@ now replies "OPMR" and a layout version (1: d21 bit 6 is the tuner). The stock e
 (`docs/hardware-reference.md`, CAT protocol). Code `c3592d4f`, test `t_identify` in `firmware/test/test_cat.c`
 (committed first in `94da6635`, where it failed 4 checks; passes with the handler). The Hamlib driver asks once at
 open (`docs/reports/hamlib-upstream.md` on `hamlib-drv`).
+
+## Build and radio results (22 Dec 2026, head 006756a2)
+
+- Build and host test (the coordinator's runner): firmware build ok, `test_cat` passes. This replaces "Not run" under Tests above.
+- Radio, receive only, nothing keyed (run folder `20261222T001244Z-rx9`, local; installs verified: sectors 1-9 read back, sectors 0 and 15 match, sector 14 as in rx-5, diag problems none):
+  - R10 6/6 level reads and power-step sets, step restored.
+  - R11 4/4: `U TUNER` presses and the 0x0B d21 bit 6 read 1, 1, 0, 1 with the probe. The bit follows each press and ends as found. CAT 0xF0 identify answered.
+  - R12 94/94 CAT gap commands, restored. R13 16/16 band selects, frequency and mode restored.

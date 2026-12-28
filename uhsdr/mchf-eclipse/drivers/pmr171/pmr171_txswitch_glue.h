@@ -12,14 +12,30 @@
 /* After every other TX check: 1 (refused, the reason shown, nothing switched) while a
  * value the band of hz needs is not known or DAC1 isn't started. */
 int      Pmr171TxSwitch_VuRefused(uint32_t hz);      /* tx-vu: 1 on VHF/UHF while its drive is not confirmed */
+int      Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod);   /* fix-333-11: over lo-hi, the same numbers */
+int      Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);   /* fix-333-2, vu-join: 0, or the txp_result_t (70; 76 where stray signals shut FM too, vu-2m-fix) on VHF/UHF in a mode its band's row (txswitch.c vu_modes) hasn't open: FM only today.
+                                                                        Pmr171TxPolicy_CheckTx asks it, so every TX pre-check does */
+float    Pmr171TxSwitch_VuLeastW(uint32_t hz);      /* vu-join: the least watts a key-up may settle at on VHF/UHF, 0 where it isn't keyed */
+int      Pmr171TxSwitch_VuPath(uint32_t hz);         /* relay-rest-hf: 1 when hz keys the V/UHF path */
 int      Pmr171TxSwitch_KeyUpRefused(uint32_t hz);   /* 0: may key; else the txpr_reason_t shown */
 unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by); /* steps 4-6; by (txsw_by_t): LINE the mic's PTT (or the
                                                    shared PTT/dah line), CAT and VOX the stock's source 2 (exp 1 bits
                                                    8-10 not written), OTHER a link or an app, PADDLE and TUNE the last
                                                    key-up's source (vu-exp2) */
 unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops);  /* step 10 */
+uint8_t  Pmr171TxSwitch_BiasPct(uint32_t hz);      /* window-guard: the percent DriveOps lifts the bias by on hz's band, 0 none */
+#ifdef PMR171_DEV_BIAS
+/* bias-offset: the developer row "10 and 17 m bias", in the firmware-pmr171-devbias test image only: 0 off (the table
+ * alone), 1 half, 2 all of the way to the unit's own 80 m value. In RAM, off at every start; the key-up reads it. */
+#define PMR171_DEV_BIAS_MAX 2u
+extern uint8_t pmr171_dev_bias;
+#endif
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops);  /* the unkey's steps; none unless keyed */
 int Pmr171TxSwitch_SpkMayOn(void);                 /* spkamp-tx: 0 while a key-up holds the speaker amp off */
+uint8_t  Pmr171TxSwitch_Model(void);          /* fix-318: the model the switch's row is looked up by (txsw_row) */
+int      Pmr171TxSwitch_Keyed(void);           /* 1: from the key-up's steps until the unkey's have run: the stall guard's keyed */
+void     Pmr171TxSwitch_Ran(void);             /* Run's end: after the unkey's steps, the guard and the keyed IWDG stand down */
+int      Pmr171TxSwitch_VuKeyed(uint32_t hz);     /* vu-drive: the same on 2 m and 70 cm, never while PMR171_VU_CONFIRM is 0 */
 int      Pmr171TxSwitch_HfKeyed(uint32_t hz);     /* 1: steps 4-6 ran and hz is on an HF path the switch allows */
 int      Pmr171TxSwitch_Other(const txsw_op_t *o); /* a tuner, expander, wait or DAC step: 0 done, 1 failed */
 extern uint8_t pmr171_txsw_pins_up;
@@ -86,6 +102,7 @@ static inline __attribute__((always_inline)) unsigned Pmr171TxSwitch_Run(const t
         pmr171_txsw_unkey_fails = txsw_count_add(pmr171_txsw_unkey_fails, fails);
     }
 #endif
+    Pmr171TxSwitch_Ran();                        /* the unkey's steps have run: the stall guard stands down */
     return first;
 }
 

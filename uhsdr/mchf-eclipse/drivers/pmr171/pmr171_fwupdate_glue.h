@@ -6,6 +6,8 @@
 
 /* Asks for the restart: shows the confirm and answers fu_answer, the reason in *why. */
 uint8_t Pmr171Update_Request(uint8_t *why);
+/* page-roll: may the main loop stop over a second for an erase: uitime.h's UITIME_MOMENT_ */
+int Pmr171Update_Moment(void);
 /* A key while the confirm is up: nonzero when it took the key (its key restarts, any other cancels). */
 int     Pmr171Update_Key(unsigned key, int is_long, int arg);
 /* The serial update's UPDATE_BEGIN from link port (0 USB, 1 Bluetooth): the checks (serupd.h), then the
@@ -17,7 +19,9 @@ uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port);
 /* Nonzero while either question (the ROM update's or the serial update's) is up: only the radio's
  * own keys answer it then, never a link's (fwupdate.h fu_local_only). */
 int     Pmr171Update_Up(void);
+int     Pmr171Update_NoticeUp(void);   /* the 5 s notice, not a question: any key cancels it, a USB keyboard's too */
 int     Pmr171Update_SerialUp(void);   /* a link's UPDATE_BEGIN notice is up: UPDATE_GET says confirm */
+void Pmr171Update_LinkGone(int port);   /* the port closed: the question or notice it asked for goes, unanswered */
 void    Pmr171Update_Poll(void);   /* the confirm's 30 s, the notice's 5 s */
 uint8_t Pmr171Update_Notice(uint8_t *why);   /* a link's FW_UPDATE: the notice, fu_answer, the reason in *why */
 /* The restart itself: refuses (returns the reason) while TX is on or asked for, or on a low

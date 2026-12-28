@@ -27,10 +27,25 @@ txp_mode_t Pmr171TxPolicy_Mode(uint8_t dmod_mode)
     }
 }
 
+/* store-v2-fix-3 1: TX off because no settings loaded (the store closed or not moved) says so */
+static txp_result_t store_why(txp_result_t r)
+{
+    return r == TXP_REFUSED_TX_LOCK && (ts.tx_disable & TX_DISABLE_ALWAYS) == 0
+           && ts.configstore_in_use != CONFIGSTORE_IN_USE_FLASH ? TXP_REFUSED_STORE : r;
+}
+
+int Pmr171TxPolicy_LockOn(void)
+{
+    txp_settings_t s;
+    Pmr171TxPolicy_GetSettings(&s);
+    return s.tx_lock ? 1 : 0;
+}
+
 void Pmr171TxPolicy_GetSettings(txp_settings_t *s)
 {
     txp_settings_default(s);
-    s->tx_lock = (ts.tx_disable & TX_DISABLE_ALWAYS) != 0;
+    /* store-v2-fix 1: with the config store not loaded (closed, not moved) TX lock is not known: TX off */
+    s->tx_lock = (ts.tx_disable & TX_DISABLE_ALWAYS) != 0 || ts.configstore_in_use != CONFIGSTORE_IN_USE_FLASH;
     s->tx_range = pmr171_tx_range;
     /* A saved region lock "on" from before the TX range reads back as
      * Regional: the lock is Regional's mirror, cleared by any other choice. */
@@ -54,6 +69,7 @@ __attribute__((noinline, used)) void Pmr171TxPolicy_RxOnlyRefuse(void)
 #endif
 
 int Pmr171EepromCal_Loaded(void);   /* pmr171_eepromcal_glue.c: 1 once the stock's calibration is in our store */
+int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);   /* pmr171_txswitch_glue.c: 0, or 70 or 76 on V/UHF in a mode its band doesn't key in */
 
 txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8_t *pa)
 {
@@ -76,7 +92,10 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8
     /* fix-130-2: in CW the carrier goes out on the dial in every offset mode, tune included (txc_cw_offset 0,
      * TxProcessor_CW's envelope at the translate frequency), so the dial is the one frequency checked, as in other
      * modes; txc-cw-tone-2 also checked the dial plus and minus the sidetone and 750 Hz. */
-    return r;
+    /* vu-join: V/UHF's modes by band, asked here for every key-up and every pre-check, after the policy's own answers */
+    const int no = r == TXP_OK ? Pmr171TxSwitch_VuModeRefused(dial_freq, dmod_mode) : 0;
+    if (no != 0) return (txp_result_t)no;
+    return store_why(r);
 #endif
 }
 
@@ -108,7 +127,7 @@ txp_result_t Pmr171TxPolicy_DmrPtt(uint32_t hz)
 #else
     txp_settings_t s;
     Pmr171TxPolicy_GetSettings(&s);
-    return txp_check_dmr(&s, hz);
+    return store_why(txp_check_dmr(&s, hz));
 #endif
 }
 

@@ -7,6 +7,8 @@
 #include <math.h>
 #include <time.h>
 #include "uhsdr_board.h"
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
 struct stub_ts ts;
 struct stub_df df;
 struct stub_dwt stub_dwt;
@@ -18,12 +20,17 @@ bool Board_PttDahLinePressed(void) { return ptt; }
 bool Board_DitLinePressed(void) { return false; }
 static int ton, toff, ctl = 1, pol;
 void RadioManagement_Request_TxOn(void) { ton++; ts.ptt_req = true; }
-void RadioManagement_Request_TxOff(void) { toff++; }
-int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
-int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return pol; }
+void RadioManagement_Request_TxOff(void) { toff++; if (ky_on) { ts.ptt_req = false; ts.tx_stop_req = true; } }
+int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   /* as the real one: no port (-1) holds nothing */
+static uint32_t f_lo, f_hi = 0xFFFFFFFFu, ku_hz;   /* fix-333-14: a TX range; split's TX VFO, 0 the dial */
+int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; return f < f_lo || f > f_hi ? 1 : pol; }
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return ku_hz ? ku_hz : df.tune_new; }
 void Pmr171KbdRx_Char(uint8_t s, char c) { (void)s; (void)c; }
 static uint32_t keys;
 uint32_t Pmr171Keys_Physical(void) { return keys; }
+static int crypt, crypt_said;                 /* Crypt on; the refusals shown on the strip */
+static const char *crypt_why = "";
+int Pmr171Crypt_ClearRefuse(const char *why) { if (!crypt) return 0; crypt_why = why; crypt_said++; return 1; }
 #include OLG_SRC
 
 static int fails, checks;
@@ -43,9 +50,9 @@ static void reset(void)
     Pmr171Olivia_Close();
     memset(&ts, 0, sizeof ts);
     ts.dmod_mode = DEMOD_USB;
-    ts.tx_audio_source = TX_AUDIO_DIG;
+    { static uint8_t from; ts.tx_audio_source = from; from = (uint8_t)((from + 1u) % 5u); }   /* own-source: each start with the next setting */
     (void)poll(&m);
-    ptt = false; ctl = 1; pol = 0; ton = toff = 0;
+    ptt = false; ctl = 1; pol = 0; ton = toff = 0; crypt = crypt_said = 0; crypt_why = "";
     ov_owner = -1; ov_drop = 0; ov_had = 0; ov_audio = 0;
     pmr171_olivia_pair = 6; pmr171_olivia_centre = 1500;
     arena_init(&A, mem, sizeof mem);
@@ -185,9 +192,55 @@ static void case_take(void)
     CHECK(Pmr171Olivia_Open(&A, 12000) == OLIVIA_OK && A.owner == ARENA_OLIVIA);
 }
 
+/* sec-fixes-4: Crypt on refuses Olivia and Contestia as it does JS8 and FT8 free text; a send stops, waiting or on the air */
+static void case_crypt(void)
+{
+    struct oproto_msg m;
+    for (int c = 0; c < 2; c++) {                  /* Olivia 32/1000, Contestia 8/500 */
+        reset();
+        if (c) { pmr171_olivia_pair = 11; Pmr171Olivia_Close(); CHECK(Pmr171Olivia_Open(&A, 12000) == OLIVIA_OK); }
+        crypt = 1;
+        CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
+        CHECK(Pmr171Olivia_Send(1, 0, U("AB"), 2) == OPE_TX_REFUSED);
+        CHECK(crypt_said == 2 && !strcmp(crypt_why, "Crypt: no text"));
+        for (int i = 0; i < 5; i++) (void)poll(&m);
+        CHECK(!ov_on && ov_qn == 0 && ton == 0 && O && !T && crypt_said == 2);
+        CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0);   /* a stop is never refused */
+        crypt = 0;
+        CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0);
+        (void)poll(&m);
+        CHECK(ton == 1);
+    }
+    reset(); CHECK(Pmr171Olivia_Send(1, 0, U("AB"), 2) == 0); (void)poll(&m); (void)poll(&m);
+    CHECK(ov_on && ov_held);
+    crypt = 1; dropped(__LINE__, 0); CHECK(ton == 0 && crypt_said == 1);          /* typed ahead, no send asked */
+    reset(); CHECK(Pmr171Olivia_Send(1, 0, U("AB"), 2) == 0); (void)poll(&m); crypt = 1;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, NULL, 0) == 0); dropped(__LINE__, 0); CHECK(ton == 0);   /* its send asked after */
+    reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0);
+    crypt = 1; dropped(__LINE__, 0); CHECK(ton == 0);                             /* before TX is asked */
+    reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); (void)poll(&m);
+    CHECK(ton == 1 && ov_state == OV_WAIT);
+    crypt = 1; dropped(__LINE__, 1);                                              /* TX asked, not up */
+    reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); (void)poll(&m);
+    crypt = 1; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX; dropped(__LINE__, 1);   /* TX up in the same pass */
+    reset(); keyup("HELLO"); crypt = 1; dropped(__LINE__, 1); CHECK(crypt_said == 1);   /* on the air: TX let go, as SSTV */
+    reset();
+}
+
+_Bool Pmr171Sstv_Armed(void) { return 0; }    /* window-guard */
 int main(void)
 {
     struct oproto_msg m;
+    /* fix-333-14: the send asks at the key-up's frequency (split's TX VFO, XIT), not the RX dial */
+    reset();
+    f_lo = 14000000u; f_hi = 14350000u;
+    df.tune_new = 14070000u; ku_hz = 7070000u;      /* RX inside, TX outside: refused */
+    CHECK(Pmr171Olivia_Send(1, 0, U("HI"), 2) == OPE_TX_REFUSED);
+    df.tune_new = 7070000u; ku_hz = 14070000u;      /* RX outside, TX inside: taken */
+    CHECK(Pmr171Olivia_Send(1, 0, U("HI"), 2) == 0);
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0);
+    df.tune_new = 0; ku_hz = 0; f_lo = 0; f_hi = 0xFFFFFFFFu;
+    reset();
     /* 1: a whole burst, decoded back */
     reset();
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("CQ TEST DE VE1ABC"), 17) == 0);
@@ -253,8 +306,6 @@ int main(void)
     /* 3: refused */
     reset(); pol = 1;
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
-    reset(); ts.tx_audio_source = TX_AUDIO_MIC;
-    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
     reset(); ts.dmod_mode = DEMOD_AM;   /* sideband-free: USB or LSB */
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
     reset(); Pmr171Olivia_Close();
@@ -269,12 +320,18 @@ int main(void)
     reset(); ts.dmod_mode = DEMOD_LSB; keyup("HELLO"); CHECK(T && T->lsb == 1);        /* sent on LSB, tones turned over */
     ts.dmod_mode = DEMOD_USB; dropped(__LINE__, 1);                                  /* and flipped back */
     reset(); keyup("HELLO"); ts.dmod_mode = DEMOD_AM; dropped(__LINE__, 1);           /* a mode change */
-    reset(); keyup("HELLO"); ts.tx_audio_source = TX_AUDIO_MIC; dropped(__LINE__, 1); /* the source */
+    reset(); keyup("HELLO"); ts.tx_audio_source ^= 1u; { struct oproto_msg q; for (int k = 0; k < 5; k++) (void)poll(&q); } CHECK(Pmr171Olivia_Sending() && Pmr171Olivia_Keyed()); /* own-source: the setting ends nothing */
     reset(); keyup("HELLO"); pmr171_olivia_pair = 2; dropped(__LINE__, 1);           /* a pair change */
     reset(); keyup("HELLO"); pmr171_olivia_centre = 1000; dropped(__LINE__, 1);      /* the centre */
     reset(); keyup("HELLO"); ts.tune = true; dropped(__LINE__, 1);                   /* TUNE */
     reset(); keyup("HELLO"); ts.txrx_mode = TRX_MODE_RX; dropped(__LINE__, 1);       /* a protection, the TX timer */
     reset(); keyup("HELLO"); Pmr171Olivia_Close(); dropped(__LINE__, 1);             /* Olivia off (pmr171_ft8_glue.c) */
+    /* ptt-stops-send: the mic's PTT as a stop lets TX go too, on the air and asked for; held text isn't a send */
+    reset(); CHECK(!Pmr171Olivia_Sending()); keyup("HELLO"); CHECK(Pmr171Olivia_Sending());
+    Pmr171Olivia_PttStop(); CHECK(ov_audio == 1u); dropped(__LINE__, 1); CHECK(!Pmr171Olivia_Sending());
+    reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); CHECK(Pmr171Olivia_Sending()); (void)poll(&m);
+    CHECK(Pmr171Olivia_Sending() && ts.ptt_req); Pmr171Olivia_PttStop(); dropped(__LINE__, 1);
+    reset(); CHECK(Pmr171Olivia_Send(1, 0, U("AB"), 2) == 0); CHECK(!Pmr171Olivia_Sending());
     /* 5: stops before TX is up */
     reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); (void)poll(&m);
     now_ms += OV_WAIT_MS; dropped(__LINE__, 1);                                      /* TX refused */
@@ -288,7 +345,22 @@ int main(void)
     case_starve();
     case_key();
     case_take();
+    case_crypt();
     printf("olivia tx: %.0f ns a 32-sample block mean, %.0f max (host)\n", blk_n ? blk_ns / blk_n : 0.0, blk_max);
+    test_key_ups();
     printf("test_olivia_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
+
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+#define KY_OLIVIA
+#include "pttkey.h"
+static void olv_pass(void)
+{
+    struct oproto_msg m;
+    float pk = 0;
+    (void)Pmr171Olivia_Poll(now_ms, &m);
+    if (ts.txrx_mode == TRX_MODE_TX) (void)air(96, &pk);
+}
+static bool st_olv(void) { reset(); return Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("HELLO"), 5) == 0; }
+static void test_key_ups(void) { ky_steps("Olivia", st_olv, olv_pass); }

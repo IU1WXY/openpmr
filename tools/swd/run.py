@@ -22,10 +22,12 @@ an argument), 3 the row ran and a check failed.
 
 import argparse
 import atexit
+import contextlib
 import datetime
 import glob
 import hashlib
 import os
+import random
 import re
 import shutil
 import signal
@@ -40,6 +42,7 @@ import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import stockaddrs  # noqa: E402
+import testguard  # noqa: E402
 
 FLASH_BASE = 0x08000000
 SECTOR = 0x20000                       # 128 KiB, 16 sectors, two banks of 8
@@ -50,6 +53,7 @@ WRITE_HI = FLASH_BASE + 14 * SECTOR    # end of sector 13 (exclusive)
 APP_LO = WRITE_LO                      # the stock app: sectors 1-9
 APP_HI = FLASH_BASE + 10 * SECTOR
 STORE_LO, STORE_HI = APP_HI, FLASH_END # sectors 10-15: the stock's stores and calibration
+IMG_HI = FLASH_BASE + 12 * SECTOR      # layout-11: our image (and stock V3.7.7's) may reach sector 11
 BACKUP_SIZE = 16 * SECTOR
 
 # Target voltage at P6 pin 3V3 (sense only): the board's own 3.3 V rail, fed
@@ -63,6 +67,7 @@ CPUID = 0xE000ED00
 IDCODE = 0x5C001000                    # DBGMCU_IDC
 OPTSR_CUR = 0x5200201C                 # FLASH_OPTSR_CUR, RDP in bits 15:8
 DEV_IDS = {0x450: "STM32H742/743/753/750"}
+UID_ADDR = 0x1FF1E800                 # RM0433: the 96-bit unique device ID; fix-6-1 3: which radio a store file is from
 IWDG1_SW_BIT, SWAP_BANK_BIT = 4, 31    # in FLASH_OPTSR_CUR; write and reset rows need 1, 0
 
 # reset rows: chanstore-reread's device checks 3 (DTCM over a reset), 4 (a system reset
@@ -82,7 +87,8 @@ TEST_CODE, TEST_LOAD, LOCKUP_PC = 0x24070000, 0x00200000, 0xEFFFFFFE
 HB_ADDR, HB_WORDS = 0x20000000, 11
 DHCSR, DWT_PCSR = 0xE000EDF0, 0xE000101C   # read only, never halting: the core's state, a PC sample
 HB_CORE = (["mdw 0x%08x" % DHCSR] + ["mdw 0x%08x" % DWT_PCSR] * 3)
-EXCEPTIONS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault"}
+EXCEPTIONS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault",
+              15: "SysTick: the stall guard, a keyed main loop held up (issue #152)"}
 HB_MAGIC, HB_FAULT = 0x31373150, 0xFA17FA17
 STAGES = {1: "power hold", 2: "clocks", 3: "pins", 4: "SPI2",
           5: "panel started", 6: "looping",
@@ -91,6 +97,11 @@ STAGES = {1: "power hold", 2: "clocks", 3: "pins", 4: "SPI2",
           0x11: "bus and expanders", 0x12: "panel", 0x13: "PLL and receive",
           0x18: "config and channel stores", 0x14: "audio", 0x15: "main loop running"}
 HB_LOOPING = (6, 0x15)  # the boot test's last stage, the full image's
+# diag only (issue #153): the system exceptions EXCEPTIONS doesn't name; EXCEPTIONS wins
+SYS_EXCEPTIONS = {11: "SVCall", 12: "DebugMonitor", 14: "PendSV", 15: "SysTick"}
+# the boot-fault count at DTCM_REC: magic, n, ~n (pmr171_fault.c count_get: n past 99 is no count;
+# PMR171_FAULTS_CLOSE in pmr171_fault.h: 2 in a row keep the store closed)
+BF_MAGIC, BF_MAX, BF_CLOSE = DTCM_VALS[0], 99, 2
 
 GPIO_BASE, PORTS = 0x58020000, "ABCDEFGHIJK"
 RCC_AHB4ENR = 0x580244E0
@@ -253,13 +264,21 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
              "watch", "diag", "key-code", "flash-state", "symbol", "rom-check",
-             "verify-protected", "store-check", "settings-read")
+             "verify-protected", "store-check", "settings-read", "relay-start")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
 FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state",
               "verify-protected", "store-check", "settings-read") + WRITE_ROWS     # need RDP level 0
-RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
+RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state",
+              "store-fault", "reset-run")  # need --reset, level 0
+# save-store --span: (start, length, file, words, temporary name)
+SPANS = {"14": (0x08000000 + 14 * 0x20000, 0x20000, "sector14.bin", "sector 14", "s14"),
+         "10-13": (STORE_LO, STORE_W_HI - STORE_LO, "sectors10-13.bin", "sectors 10-13", "s10-13")}
+# restore-store: what it writes, and the command a failure names (--from sets both)
+_STORE_RESTORE = {"cmd": "restore-store --write", "what": "stock stores (sectors 10-13) restored"}
+_APP_RESTORE = {"cmd": "restore-app --write"}   # with --keep-10-11: names the flag
+_BOOT_AGAIN = {"cmd": "flash-boot-test ELF --write"}   # with --from: names the file
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
                         "verify_image ", IWDG_KICK)
@@ -341,7 +360,29 @@ FAULT_CMDS = ["init", "halt", "mdw 0x%08x" % CFSR, "mwh 0x%08x 0x6808" % TEST_CO
               "reg faultmask 1", "mmw 0x%08x 0x00000100 0" % CCR,
               "reg pc 0x%08x" % TEST_CODE, "step", "reg pc", "mdw 0x%08x" % CFSR,
               "mdw 0x%08x" % BFAR, "reset run", "shutdown"]
+# store-fault (store-v2-review-2 finding 4): pmr171_fault.c's DTCM words. [0]-[2] the fault count
+# (magic, n, ~n), [4] the store's mark, [5]-[6] the store's fault count (n, ~n)
+STORE_MARK, FAULT_MAGIC = 0x53544F52, 0x464C5431
+SF_SYM = "Pmr171Chan_Init"   # a stop in the boot's store step (stage 0x18): thread mode, boot not done
+SF_WAIT_MS, SF_SETTLE_MS = 30000, 3000
+
+
+def store_fault_cmds(stop, entry):
+    """Stop at `stop` from a reset, set the store's mark, fetch from a reserved address (a bus
+    fault in thread mode, which the fault path counts as the store's), then stop at the app's
+    reset vector `entry` after the fault path's restart and read the words the restart left."""
+    rd = "mdw 0x%08x 8" % DTCM_REC
+    return ["init", "halt", "bp 0x%08x 2 hw" % stop, "reset run", "wait_halt %d" % SF_WAIT_MS,
+            "reg pc", rd, "rbp 0x%08x" % stop, "mww 0x%08x 0x%08x" % (DTCM_REC + 16, STORE_MARK),
+            rd, "bp 0x%08x 2 hw" % entry, "reg pc 0x%08x" % TEST_LOAD, "resume",
+            "sleep %d" % SF_SETTLE_MS, "halt", "reg pc", rd, "mdw 0x%08x" % RCC_RSR,
+            "rbp 0x%08x" % entry, "resume", "shutdown"]
+
+
+RESET_RUN_CMDS = ["init", "reset run", "shutdown"]   # reset-run: tools/usbctl's L5 and its last TX backstop
 RESET_ALLOWED = {
+    "store-fault": {c for c in store_fault_cmds(APP_LO, APP_LO) if not c.startswith(("bp ", "rbp "))},
+    "reset-run": set(RESET_RUN_CMDS),
     "dtcm-reset": set(dtcm_cmds()) | {c for c in dtcm_cmds(APP_LO)
                                       if not c.startswith(("bp ", "rbp "))},
     "iwdg-reset": set(iwdg_cmds(False)) | set(iwdg_cmds(True)),
@@ -407,7 +448,76 @@ def load_screen():
         "pmr171_screen", os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
+    m.PASS_FDS = RL.fds()           # its openocd holds the radio's lock too
     return m
+
+
+def screen_hold(elf, sym):
+    """(address, line) of the firmware's screen hold (firmware/scrhold) in elf; address None
+    when no ELF is named or it lacks sym (an image before the hold): the halts as before."""
+    if not elf:
+        return None, "hold: none, no ELF named: halts until SPI2 is idle"
+    addr, _, rc = nm_symbol(elf, sym)
+    if addr is None:
+        return None, "hold: %s has no %s (nm exit %s): halts until SPI2 is idle" % (elf, sym, rc)
+    return addr, "hold: %s at 0x%08x, refreshed each band, ended after" % (sym, addr)
+
+
+def screen_tx(elf, sym):
+    """sym's address (screen.TX_SYM, or MODEL_SYM for the key lines' row) in elf: screen halts the
+    core, so it reads the TX state first and at every halt, and refuses while keyed (#342).
+    Refused when no ELF is named or it lacks sym: a key-up couldn't be seen."""
+    if not elf:
+        raise Refused("screen halts the core, so it reads the TX state (%s) first: name the running "
+                      "image's ELF" % sym)
+    addr, _, rc = nm_symbol(elf, sym)
+    if addr is None:
+        raise Refused("%s has no %s (nm exit %s): screen halts the core only when it can read the TX "
+                      "state" % (elf, sym, rc))
+    return addr
+
+
+# the compiler's date and time in an image: the boot screen's, and uhsdr_version.h's with " - " between them
+BUILD_TIME = re.compile(rb"[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}(?: - | )[0-9]{2}:[0-9]{2}:[0-9]{2}")
+
+
+def image_differs(bus, sc, elf, n=16):
+    """None when the radio runs elf: the first and the last n words of its image (the vector table,
+    and the end, which moves when the length does) and every build date-time string read back from
+    flash as the ELF has them. Else why not: the TX record's, the model's and the hold's addresses are
+    the ELF's, so another image is refused, and so is an ELF with no date-time string to tell by."""
+    try:
+        lo, img, _ = elf_image(elf)
+    except Refused as e:
+        return "can't check the radio's image against %s (%s)" % (elf, e)
+    end = max(0, (len(img) - 4 * n) & ~3)
+    times = {o for m in BUILD_TIME.finditer(img) for o in range(m.start() & ~3, m.end(), 4)}
+    if not times:
+        return "can't check the radio's image against %s (no build date-time string in it)" % elf
+    offs = sorted(o for o in times | {o + 4 * k for o in (0, end) for k in range(n)} if o + 4 <= len(img))
+    got = bus.exec([sc.R(lo + o) for o in offs])
+    for o, v in zip(offs, got):
+        want = struct.unpack_from("<I", img, o)[0]
+        if v & 0xFFFFFFFF != want:
+            return "the radio's image differs from %s at 0x%08x%s (0x%08x, the ELF 0x%08x)" % (
+                elf, lo + o, ", its build date-time" if o in times else "", v & 0xFFFFFFFF, want)
+    if len(got) != len(offs):
+        return "read %d of %d words of the radio's image" % (len(got), len(offs))
+    return None
+
+
+def load_radiolock():
+    """tools/radiolock.py: the one lock every program that talks to the radio holds."""
+    if "openpmr_radiolock" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("openpmr_radiolock", os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "radiolock.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        sys.modules["openpmr_radiolock"] = m
+    return sys.modules["openpmr_radiolock"]
+
+
+RL = load_radiolock()
 
 
 def screen_row(args, rec, tmp):
@@ -425,46 +535,76 @@ def screen_row(args, rec, tmp):
         rows = getattr(args, "band", None) or sc.BAND_ROWS
         regions = sc.band_regions(region, rows) if kind == "frame" else [region]
         n = sum(sc.op_count(kind, r) for r in regions)
+        hold, hold_line, tx = None, "hold: off (--no-hold): halts until SPI2 is idle", None
+        if kind != "frame":
+            hold_line = None
+        elif not getattr(args, "no_hold", False):
+            hold, hold_line = screen_hold(getattr(args, "elf", None), sc.HOLD_SYM)
+        if hold_line:
+            print(hold_line)
         if args.dry_run:
             print("dry run, nothing sent")
-            print("screen %s: halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
-                  "high, pin modes; PD7 held low if the firmware left it low; a frame band only on an idle bus: SPE 0, receive FIFO empty, PD7 high; else resume, a random wait, retry, up to %d tries); frames %s, %d register accesses; "
-                  "restore and read back; resume; %d halt(s)" % (kind, sc.IDLE_TRIES if kind == "frame" else sc.GUARD_TRIES, ", ".join(
+            print("screen %s: the radio's image is the ELF's; TX off at the start, before each band and first in each halt (the "
+                  "model's TX key lines low, PB1 and PA9 on the PMR-171, and %s not keyed), else refused, a halt resumed at once; "
+                  "halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
+                  "high, pin modes; PD7 held low if the firmware left it low; a frame band only on an idle bus: SPE 0, a stale receive FIFO drained, PD7 high; else resume, a random wait, retry, up to %d tries); frames %s, %d register accesses; "
+                  "restore and read back; resume; %d halt(s). A PTT press held during a halt keys the radio when the halt ends, "
+                  "up to 4 s late" % (kind, sc.TX_SYM, sc.IDLE_TRIES if kind == "frame" else sc.GUARD_TRIES, ", ".join(
                       "0x%02x" % c for c, _, _ in frames), n, len(regions)))
             return 0, []
         if not args.write:
             raise Refused("screen drives PI1, PI3, PI8 and PD7 with the core halted: it needs --write")
+        exe = openocd_exe()
+        tx_at = screen_tx(getattr(args, "elf", None), sc.TX_SYM)
+        model_at = screen_tx(args.elf, sc.MODEL_SYM)
         g, line = run_guards(rec)
         pids = other_openocd()
         if pids:
             raise Refused("another openocd started (pid %s)" % ", ".join(pids))
-        exe = shutil.which("openocd")
-        if not exe:
-            raise RunError("openocd not found on PATH")
         bus = sc.OcdTcl(exe, OPENOCD_CFG, os.path.join(tmp, "sr-openocd.log"))
         t0 = time.monotonic()
         bands = []
+        seq = random.randint(1, 0x7FFF0000)            # a request the idle word can't hold from before
         try:
-            for r in regions:                              # a frame: one halt a band, the core runs between
-                info = {}
-                st, out, ok = sc.session(bus, kind, r, info=info)
-                bands.append((r, st, out, ok, info))
+            why = image_differs(bus, sc, args.elf)
+            if why:
+                raise Refused("%s: screen reads the TX state at the ELF's addresses, so it needs the running "
+                              "image's ELF; nothing halted or written" % why)
+            tx = sc.TxCheck(tx_at, sc.model_pins(bus, model_at))
+            bands = sc.read_bands(bus, kind, regions, hold=hold, seq=seq, tx=tx)   # a frame: one halt a band, the core runs between
         finally:
             rc, log = bus.close()
             rec.session("screen", bus.argv, rc, log)
+            if tx is not None:
+                rec.add(tx.field())
+            if bus.unresumed is not None:
+                raise bus.unresumed
         png = None
         if region:
             png = args.out or os.path.join(os.path.expanduser(args.runs_dir),
                                            "screen-%s.png" % utc("%Y%m%dT%H%M%SZ"))
         if kind == "frame":
+            ok = all(b[3] for b in bands)                  # #342: every band's restore read back as saved
             lines = sc.frame_summary(bands, args.dummy, png)
+            if hold is not None:
+                lines.append("hold: %d of %d bands held before the halt" % (
+                    sum(1 for b in bands if b[4].get("held")), len(bands)))
         else:
+            _, st, out, ok, info = bands[0]                # a region or the probe: its one session
             lines = sc.summary(kind, st, out, ok, region, args.dummy, png)
             lines.append("halt %.2f s" % info.get("halt_s", 0.0))
     except sc.Refused as e:
         raise Refused(str(e))
+    except sc.ResumeFailed as e:
+        if bus.late:
+            raise RunError("%d resumes failed, then one at the close worked: the core runs, the read was given up"
+                           % sc.RESUME_TRIES)
+        with contextlib.suppress(OSError):             # a closed terminal: the record still gets it
+            print("\n*** %s ***\n" % e, file=sys.stderr, flush=True)
+        raise RunError(str(e))
     except sc.RunError as e:
         raise RunError(str(e))
+    lines.insert(0, tx.line())                             # first: a long read's last lines are only in the record
     lines.append("%d register accesses in %.1f s" % (n, time.monotonic() - t0))
     for ln in lines:
         rec.add(ln)
@@ -794,6 +934,165 @@ def split_banks(addr, data):
     return out
 
 
+def check_vectors(lo, img, what):
+    """An app image starts with its vector table: a stack pointer where the stock bootloader takes
+    one, and a reset vector (Thumb) inside the image. Anything else is refused before an erase."""
+    sp, rv = struct.unpack_from("<2I", img) if len(img) >= 8 else (0, 0)
+    if not ROM_SP_LO <= sp < ROM_SP_HI:
+        raise Refused("%s has no valid vector table: stack pointer 0x%08x is outside "
+                      "0x%08x-0x%08x" % (what, sp, ROM_SP_LO, ROM_SP_HI))
+    if not rv & 1 or not lo + 8 <= rv - 1 < lo + len(img):
+        raise Refused("%s has no valid vector table: reset vector 0x%08x is not Thumb code inside "
+                      "the image (0x%08x-0x%08x)" % (what, rv, lo, lo + len(img) - 1))
+
+
+# store-next-3: pmr171_flash_layout (uhsdr_flash.c) in an image, just after its vectors: the store's start and end, the
+# flash guard's start and end. The store starts at 0x08180000 since it moved to sectors 12-13 (CHS2), at 0x08140000 before.
+STORE_NEW_LO = FLASH_BASE + 12 * SECTOR
+
+
+def image_store(img):
+    """Where the image keeps its settings, from its layout table; None without one (stock, a boot test)."""
+    import struct
+    end = struct.pack("<I", STORE_W_HI)
+    at = img.find(end)
+    while at >= 0:
+        if at >= 12 and at % 4 == 0:
+            a, b, lo = struct.unpack_from("<3I", img, at - 12)
+            if lo in (STORE_LO, STORE_NEW_LO) and lo <= a < b <= STORE_W_HI and not (a | b) % SECTOR:
+                return a
+        at = img.find(end, at + 1)
+    return None
+
+
+def new_store_in(heads):
+    """The sectors (12, 13) whose first 32 bytes, in order, are the header of a store newer than layout 3."""
+    import struct
+    return [12 + i for i, h in enumerate(heads)
+            if h[:4] == struct.pack("<I", CHS_MAGIC) and struct.unpack_from("<I", h, 28)[0] == zlib.crc32(h[:28])
+            and h[14] not in CHS_LAYOUTS]
+
+
+OLDER = ("%s is an image from before the settings moved to sectors 12-13, and %s the new store (sector %s): it would start with "
+         "the settings and keys of the day of the move, and channels it can't save; what is changed on it is dropped at the next "
+         "newer image. ")
+OLDER_SO = ("Nothing written. Give it its own stores (--from the sectors10-13.bin saved before the move), or name "
+            "--allow-older-image")
+
+
+# layout-11: an image past sector 9 goes over the settings pages of an older build (uhsdr_flash.c's receive mark opens one)
+OLD_MARK = b"".join(w.to_bytes(4, "little") for w in (0x31373150, 0x726F7473, 0x76636572, 1, 0xCEC8CEAF, 0x8D908B8C, 0x899C9A8D,
+                                                       0xFFFFFFFE))
+OLD_KEPT = ("%s reaches sector %d, and %s settings in sectors 10-11 that never moved to the new store: it would erase the "
+            "only copy. Nothing written. ")
+OLD_FLASH = "Flash an image that ends in sector 9 first, and start it once"
+OLD_SAVE = "Save them first (save-store --span 10-13), then run restore-app --write again"
+OLD_LEFT = ("sectors 10-11 still hold the settings and keys of the day the settings moved to 12-13, all that %s or older reads, and "
+            "the backup has nothing for them: left as they are, sectors 1-9 written only") % "1.0-beta1-test.13"
+OLD_MOVED = ("%s reaches sector %d, and sectors 10-11 still hold the settings and keys of the day the settings moved to 12-13, all "
+             "that 1.0-beta1-test.13 or older reads. Nothing written. ")
+OLD_GONE = ("the settings and keys of the day of the move, in sectors 10-11, are saved in %s: going on. 1.0-beta1-test.13 or "
+            "older starts on default settings after this, until restore-store --from that file")
+OLD_KEEP = ". Or restore-app --keep-10-11 --write, which leaves sectors 10-11 as they are"
+
+
+def unmoved(secs):
+    """Sectors 10-13 whole: an older build's settings page is there and no new store that can be used: a good header over a
+    damaged copy (a power cut in an erase leaves one) is not a move."""
+    return any(s[:32] == OLD_MARK for s in secs[:2]) and not any(chs_header(s)[0] == 3 for s in secs[2:])
+
+
+def page_there(secs):
+    return any(s[:32] == OLD_MARK for s in secs[:2])
+
+
+def leave_10_11(ctx):
+    """restore-app planned again over sectors 1-9 only; its write session is then ctx["cmds"]."""
+    img = b"".join(d for _, d, _, _ in ctx["chunks"])[:APP_HI - APP_LO]
+    ctx["chunks"] = plan_chunks([(APP_LO, img)], os.path.dirname(ctx["chunks"][0][2]))
+    ctx["cmds"] = write_cmds(ctx["chunks"])
+    _APP_RESTORE["cmd"] = "restore-app --keep-10-11 --write"
+
+
+def room_reads(files):
+    return ["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl_path(f), STORE_LO + i * SECTOR, SECTOR) for i, f in enumerate(files)] + ["shutdown"]
+
+
+def saved_copy(store_dir, old):
+    """The save-store --span 10-13 copy, whole by its .sha256, that holds exactly these sectors 10-11; or None."""
+    for p in sorted(glob.glob(os.path.join(store_dir, "store-*", "sectors10-13.bin")), reverse=True):
+        d = read_file(p)
+        try:
+            with open(p + ".sha256") as f:
+                want = f.read().split()[:1]
+        except OSError:
+            continue
+        if d is not None and len(d) == 4 * SECTOR and d[:2 * SECTOR] == old and [hashlib.sha256(d).hexdigest()] == want:
+            return p
+    return None
+
+
+def read_heads(row, cmds, files, rec, what, size=32):
+    """(the files' first size bytes each, why they couldn't be read or None)"""
+    check_ops(row, cmds)
+    heads = []
+    try:
+        rc, out = openocd(cmds, 60, rec, what)
+        err = first_error(out) if rc != 0 else None
+        for f in files if rc == 0 else ():
+            with open(f, "rb") as fh:
+                heads.append(fh.read())
+        if not err and [len(h) for h in heads] != [size] * len(files):
+            err = "short read"
+    except (OSError, RunError) as e:
+        err = str(e)
+    return heads, err
+
+
+def check_room(ctx, rec):
+    """Before sectors 10-11 are written, by an image or by restore-app: stops when the radio's settings never moved, or
+    that can't be read. restore-app goes on once save-store has a copy of the very same sectors 10-11. A page left there after
+    the move is an older build's only settings: restore-app leaves it, or, when the backup's app needs the room, wants the copy."""
+    secs, err = read_heads("store-check", room_reads(ctx["room"]), ctx["room"], rec, "sectors 10-13", SECTOR)
+    keep = OLD_KEEP if ctx.get("keep") else ""
+    if err:
+        raise Refused("%s reaches sector %d, and whether the radio still has settings there couldn't be read (%s). Nothing written%s"
+                      % (ctx["elf"], ctx["last"], err, keep))
+    if unmoved(secs):
+        if "keep" not in ctx:
+            raise Refused(OLD_KEPT % (ctx["elf"], ctx["last"], "the radio has") + OLD_FLASH)
+        copy = saved_copy(ctx["store_dir"], secs[0] + secs[1])
+        if not copy:
+            raise Refused(OLD_KEPT % (ctx["elf"], ctx["last"], "the radio has") + OLD_SAVE + keep)
+        return "the settings in sectors 10-11 never moved; saved in %s: going on" % copy
+    if "keep" in ctx and page_there(secs):
+        if ctx["keep"]:
+            leave_10_11(ctx)
+            return OLD_LEFT
+        copy = saved_copy(ctx["store_dir"], secs[0] + secs[1])
+        if not copy:
+            raise Refused(OLD_MOVED % (ctx["elf"], ctx["last"]) + OLD_SAVE)
+        return OLD_GONE % copy
+    return "the image reaches sector %d: no settings left to move in sectors 10-11; going on" % ctx["last"]
+
+
+def older_reads(heads):
+    return ["init"] + ["dump_image %s 0x%08x 0x20" % (tcl_path(f), STORE_NEW_LO + i * SECTOR)
+                       for i, f in enumerate(heads)] + ["shutdown"]
+
+
+def check_older(ctx, rec):
+    """Before an older image is written: stops when the radio has the new store, or when that can't be read."""
+    heads, err = read_heads("store-check", older_reads(ctx["heads"]), ctx["heads"], rec, "the store's headers")
+    if err:
+        raise Refused("%s is an image from before the settings moved to sectors 12-13, and whether the radio has the new "
+                      "store couldn't be read (%s). %s" % (ctx["elf"], err, OLDER_SO))
+    found = new_store_in(heads)
+    if found:
+        raise Refused(OLDER % (ctx["elf"], "the radio holds", " and ".join(map(str, found))) + OLDER_SO)
+    return "older image: the radio has no new store in sectors 12-13; going on"
+
+
 def elf_image(path):
     """The loadable bytes of a 32-bit ARM ELF as one span padded with 0xFF."""
     import struct
@@ -820,6 +1119,9 @@ def elf_image(path):
         check_bound(a, len(b))
     lo = min(a for a, _ in segs)
     hi = max(a + len(b) for a, b in segs)
+    if hi > IMG_HI:                            # layout-11: 12-13 are the store's, never an image's
+        raise Refused("%s reaches 0x%08x: an image ends in sector 11 at most (0x%08x); 12-13 hold the settings, keys and channels"
+                      % (path, hi - 1, IMG_HI - 1))
     if lo != APP_LO:
         raise Refused("image starts at 0x%08x, not 0x%08x where the stock "
                       "bootloader jumps" % (lo, APP_LO))
@@ -830,6 +1132,7 @@ def elf_image(path):
             raise Refused("%s has overlapping segments" % path)
         img[a - lo:a - lo + len(b)] = b
         used[a - lo:a - lo + len(b)] = b"\x01" * len(b)
+    check_vectors(lo, bytes(img), path)
     return lo, bytes(img), segs
 
 
@@ -876,24 +1179,79 @@ def other_openocd():
     return found
 
 
-def openocd(cmds, timeout, rec, title):
-    exe = shutil.which("openocd")
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+
+@contextlib.contextmanager
+def stop_after(title, timeout):
+    """A stop signal in the block is kept until the block ends, then unwinds as on_stop does. It is kept
+    before anything is said: with the terminal or pipe closed the message fails, and an error raised here
+    would end openocd with the core halted (review-342-5 medium 1)."""
+    got = []
+
+    def keep(signum, frame):
+        got.append(signum)
+        if len(got) == 1:
+            with contextlib.suppress(OSError):
+                os.write(2, ("stop asked during %s: it halts the core, so run.py ends once openocd's session has "
+                             "(%d s at most)\n" % (title, timeout)).encode())
+    held = [s for s in STOP_SIGNALS if signal.getsignal(s) is on_stop]
+    for s in held:
+        signal.signal(s, keep)
+    try:
+        yield
+    finally:
+        for s in held:
+            signal.signal(s, on_stop)
+        if got:
+            on_stop(got[0], None)
+
+
+def probe_exe(name):
+    """A probe program's full path, or None; in a test only its stand-in (tools/testguard.py)."""
+    try:
+        return testguard.exe(name)
+    except testguard.Refused as e:
+        raise Refused(str(e))
+
+
+def hide_words(out, addr, n):
+    """fix-6-5 2: out with each read line inside addr..addr+4n replaced, for the run record."""
+    keep = []
+    for line in out.splitlines():
+        m = LINE.match(line.strip())
+        keep.append("0x%s: (not recorded)" % m.group(1) if m and addr <= int(m.group(1), 16) < addr + 4 * n else line)
+    return "\n".join(keep)
+
+
+def openocd_exe():
+    exe = probe_exe("openocd")
     if not exe:
         raise RunError("openocd not found on PATH")
+    return exe
+
+
+def openocd(cmds, timeout, rec, title, hide=None):
+    """hide: (addr, n words) whose read is kept out of the run record (fix-6-5 2). One openocd session. One that halts the core resumes or resets it by its own last commands, so a
+    stop never cuts it short (review-342-4 medium 1): openocd is in a session of its own, out of
+    reach of a signal to the run's process group, and the run waits for it, then ends."""
+    exe = openocd_exe()
     argv = [exe] + OPENOCD_CFG
     for c in cmds:
         argv += ["-c", c]
+    halts = "halt" in cmds or "reset halt" in cmds
     try:
-        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, timeout=timeout)
+        with stop_after(title, timeout) if halts else contextlib.nullcontext():
+            p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, timeout=timeout, pass_fds=RL.fds(), start_new_session=halts)
     except subprocess.TimeoutExpired as e:
         out = e.output or ""
         out = out if isinstance(out, str) else out.decode()
-        rec.session(title, argv, "timeout", out)
+        rec.session(title, argv, "timeout", hide_words(out, *hide) if hide else out)
         err = RunError("openocd took longer than %d s and was stopped" % timeout)
         err.out = out
         raise err
-    rec.session(title, argv, p.returncode, p.stdout)
+    rec.session(title, argv, p.returncode, hide_words(p.stdout, *hide) if hide else p.stdout)
     return p.returncode, p.stdout
 
 
@@ -941,11 +1299,17 @@ def first_error(out):
     return "no error line from openocd"
 
 
-def run_guards(rec):
+def unit_hash(words):
+    """fix-6-1 3: the chip's unique ID as a short hash (the ID itself is never written out)."""
+    return hashlib.sha256(b"".join(w.to_bytes(4, "little") for w in words)).hexdigest()[:16]
+
+
+def run_guards(rec, unit=False):
     pids = other_openocd()
     if pids:
         raise Refused("another openocd is running (pid %s)" % ", ".join(pids))
-    rc, out = openocd(GUARD_CMDS, 60, rec, "guards")
+    rc, out = openocd(GUARD_CMDS[:-1] + ["mdw 0x%08x 3" % UID_ADDR, "shutdown"] if unit else GUARD_CMDS,
+                      60, rec, "guards", hide=(UID_ADDR, 3) if unit else None)
     alive, volt, failed = PROBE_LINES[PROBE]
     if failed in out or not re.search(alive, out):
         raise Refused("probe not answering: %s" % first_error(out))
@@ -978,7 +1342,32 @@ def run_guards(rec):
             "RDP level %d (0x%02x), IWDG1_SW %d, SWAP_BANK %d"
             % (v, (cpuid >> 20) & 0xF, cpuid & 0xF, idc[0] & 0xFFF, idc[0] >> 16,
                DEV_IDS[idc[0] & 0xFFF], level, rdp, sw, swap))
+    if unit:
+        u = words_at(reads, UID_ADDR, 3)
+        if u is None:
+            raise Refused("the chip's unique ID (0x%08x) not readable: can't tell which radio this is" % UID_ADDR)
+        g["unit"] = unit_hash(u)
     return g, line
+
+
+def check_unit(path, unit, allow, rec):
+    """fix-6-1 3: a store file goes back only to the radio it was saved from. save-store keeps a hash
+    of the chip's unique ID beside it (FILE.unit, local only): another radio's file would bring its PA
+    bias, its meter trims and its mark that the calibration is imported."""
+    try:
+        with open(path + ".unit") as f:
+            was = f.read().split()[0]
+    except (OSError, IndexError):
+        was = None
+    if was == unit:
+        rec.add("unit %s: %s saved from this radio" % (unit, path))
+        return "unit: %s was saved from this radio (chip ID hash %s)" % (os.path.basename(path), unit)
+    why = ("%s.unit missing: no record of which radio it came from" % path if was is None
+           else "%s was saved from another radio (chip ID hash %s, this one %s)" % (path, was, unit))
+    if not allow:
+        raise Refused(why + ": nothing written; --allow-other-radio writes it anyway, with that radio's calibration")
+    rec.add(why + "; --allow-other-radio given")
+    return why + "; --allow-other-radio given: written anyway"
 
 
 def load_backup(args, need_record, dry_run):
@@ -1048,6 +1437,13 @@ MODER_NAMES = ("input", "output", "alternate", "analog")
 def nm_symbol(elf, sym):
     """(address, size, nm's exit code) of sym in elf from the toolchain's nm; address None
     when the ELF has no such symbol."""
+    hits, rc = nm_symbols(elf, sym)
+    return (hits[0][0], hits[0][1], rc) if hits else (None, 0, rc)
+
+
+def nm_symbols(elf, sym, lto=False):
+    """Every (address, size) the toolchain's nm lists for sym (statics can share a name), and
+    nm's exit code; lto: also sym.lto_priv.N, the name the link-time optimizer gives a static."""
     nm = shutil.which("arm-none-eabi-nm")
     if not nm:
         raise Refused("arm-none-eabi-nm not found on PATH")
@@ -1058,11 +1454,9 @@ def nm_symbol(elf, sym):
                            timeout=60)
     except subprocess.TimeoutExpired:
         raise Refused("arm-none-eabi-nm took longer than 60 s")
-    for line in p.stdout.splitlines():
-        f = line.split()
-        if len(f) == 4 and f[3] == sym:
-            return int(f[0], 16), int(f[1], 16), p.returncode
-    return None, 0, p.returncode
+    hits = [(int(f[0], 16), int(f[1], 16)) for f in (line.split() for line in p.stdout.splitlines())
+            if len(f) == 4 and (f[3] == sym or lto and re.fullmatch(re.escape(sym) + r"\.lto_priv\.[0-9]+", f[3]))]
+    return hits, p.returncode
 
 
 def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
@@ -1090,18 +1484,38 @@ WSPR_TIME_FIELDS = ("magic", "slots", "last_ms", "worst_ms", "wall_ms", "wall_wo
                     "slice_us", "slice_worst_us", "hits", "cand", "bytes")
 
 
-def symbol_span(elf, sym, offset=0, words=None):
-    """(address, words) of sym in elf from byte offset on: word-aligned RAM inside the symbol,
-    SYM_MAX_WORDS unless words asks for more (link-keys), never past SYM_CAP_WORDS."""
+def symbol_span(elf, sym, offset=0, words=None, nbytes=None):
+    """(address, words, first byte, bytes) of sym in elf from byte offset on: word-aligned RAM
+    inside the symbol, SYM_MAX_WORDS unless words asks for more (link-keys), never past
+    SYM_CAP_WORDS; bytes None. With nbytes, a byte range: the aligned words that cover it, the
+    range's first byte in them and its length (any offset, any length, inside the symbol). A
+    symbol under 4 bytes or not word-aligned reads whole as such a range, and one whose size
+    isn't a multiple of 4 from offset on, when nothing is asked in words."""
     elf_symbols(elf)                                        # refuses a file that is no ARM ELF
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", sym):
         raise Refused("%r is not a symbol name" % sym)
     addr, size, rc = nm_symbol(elf, sym)
     if addr is None:
         raise Refused("%s has no %s symbol (nm exit %s)" % (elf, sym, rc))
+    if nbytes is not None and words is not None:
+        raise Refused("--bytes or --words, not both")
+    if size <= 0:
+        raise Refused("%s has size 0 in %s: nothing of its own to read" % (sym, elf))
+    if nbytes is None and (addr % 4 or size < 4):         # a byte symbol: read whole
+        if offset or words is not None:
+            raise Refused("%s at 0x%08x is %d bytes, not a word symbol: no --offset or --words "
+                          "(--bytes reads any byte range)" % (sym, addr, size))
+        n = ((addr + size + 3 & ~3) - (addr & ~3)) // 4
+        if n > SYM_MAX_WORDS:
+            raise Refused("%s at 0x%08x, %d bytes: %d words, past the %d a byte or unaligned symbol can read "
+                          "whole (--bytes reads any byte range)" % (sym, addr, size, n, SYM_MAX_WORDS))
+        return symbol_bytes(sym, addr, size, 0, size)
+    if nbytes is not None or words is None and size % 4:
+        return symbol_bytes(sym, addr, size, offset, nbytes)
     total = max(size // 4, 1)
     if offset < 0 or offset % 4 or offset // 4 >= total:
-        raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words" % (offset, sym, total))
+        raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words (--bytes reads any byte range)"
+                      % (offset, sym, total))
     left = total - offset // 4
     if words is None:
         n = min(left, SYM_MAX_WORDS)
@@ -1113,17 +1527,55 @@ def symbol_span(elf, sym, offset=0, words=None):
     a = addr + offset
     if addr % 4 or not any(lo <= a and a + 4 * n <= hi for lo, hi in RAM_SPANS):
         raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
-    return a, n
+    return a, n, 0, None
+
+
+def symbol_bytes(sym, addr, size, offset, nbytes):
+    """A byte range of sym (symbol_span): the aligned words that cover it."""
+    if not 0 <= offset < size:
+        raise Refused("--offset 0x%x: inside %s's %d bytes" % (offset, sym, size))
+    left = size - offset
+    n_b = min(left, 4 * SYM_MAX_WORDS) if nbytes is None else nbytes
+    if not 1 <= n_b <= left:
+        raise Refused("--bytes %d: 1 to %d (not past %s's end)" % (n_b, left, sym))
+    a = addr + offset
+    lo_w, hi_w = a & ~3, (a + n_b + 3) & ~3
+    n = (hi_w - lo_w) // 4
+    if n > SYM_CAP_WORDS:
+        raise Refused("--bytes %d: %d words cover it, at most %d" % (n_b, n, SYM_CAP_WORDS))
+    if not any(lo <= lo_w and hi_w <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x is not RAM" % (sym, addr))
+    return lo_w, n, a - lo_w, n_b
+
+
+def word_bytes(ws):
+    """Words as read (little-endian) to their bytes in address order."""
+    return b"".join(w.to_bytes(4, "little") for w in ws)
 
 
 def decode_symbol(reads, ctx, rec):
     """The symbol's two reads: pmr171_wspr_time field by field, any other as words."""
     a, n, sym, off = ctx["sym_a"], ctx["sym_n"], ctx["sym"], ctx.get("sym_off", 0)
     w0, w = words_at(reads, a, n, 0), words_at(reads, a, n, 1)
-    if w is None:
+    if w0 is None or w is None:
         raise RunError("the reads of %s missing in openocd output" % sym)
     rec.add("%s 0x%08x, %d words, first read: %s" % (sym, a, n, hexes(w0)))
     rec.add("%s 0x%08x, %d words, 1 s later: %s" % (sym, a, n, hexes(w)))
+    if ctx.get("sym_len") is not None:
+        b0, nb = ctx["sym_b0"], ctx["sym_len"]
+
+        def pick(ws):
+            return word_bytes(ws)[b0:b0 + nb]
+        name = "%s%s" % (sym, "+0x%x" % off if off else "")
+        if nb <= 4:                                     # a flag or a short value: both reads, and as a number
+            return 0, ["symbol: %s at 0x%08x, %d byte%s (in %d word%s from 0x%08x)" % (
+                name, a + b0, nb, "s" * (nb > 1), n, "s" * (n > 1), a)] + [
+                "%s: %s (%d)" % (when, " ".join("%02x" % c for c in pick(ws)), int.from_bytes(pick(ws), "little"))
+                for when, ws in (("first read", w0), ("1 s later", w))]
+        bs = pick(w)
+        head = "symbol: %s at 0x%08x, %d bytes (read as %d words from 0x%08x)" % (name, a + b0, nb, n, a)
+        return 0, [head] + ["+%03x: %s" % (off + i, " ".join("%02x" % c for c in bs[i:i + 16]))
+                            for i in range(0, nb, 16)]
     head = "symbol: %s%s at 0x%08x, %d words" % (sym, "+0x%x" % off if off else "", a, n)
     if sym != SYM_DEFAULT or off:
         return 0, [head] + ["+%03x: %s" % (off + 4 * i, hexes(w[i:i + 8])) for i in range(0, n, 8)]
@@ -1203,6 +1655,73 @@ def decode_keylog(reads, ctx, rec):
          % (w[4] & 0xFFFF, w[4] >> 16)] if len(w) > 4 else [])
 
 
+# relay-start: the normal image (firmware-pmr171, built with PMR171_TUNER_RELAYS) in receive: did the tuner relay
+# start-up run to its end, and has the relay planner given up? Two symbols read twice 1 s apart, no halt, no write.
+# pmr171_expanders is expander_t (firmware/expander/expander.h, 32 bytes since fix-26-7): byte 20 started (bit n:
+# expander n took its start-up), byte 28 relays_set. expander_relays_set (expander.c) wants relays_set and rows 5
+# and 6 (EXP_ROW_STROBE, EXP_ROW_LATCH) started. rly is the tuner glue's static tun_rly_t (firmware/tuner/tuner.h,
+# 40 bytes): word 2 known, byte 32 tries, byte 33 failed (TUN_RLY_OK 0, _FALLBACK 1, _DEAD 2).
+RSTART_EXP_WORDS, RSTART_RLY_SYM, RSTART_RLY_WORDS = 8, "rly", 10
+RSTART_ROWS = 1 << 5 | 1 << 6
+RSTART_FAILED = {0: "TUN_RLY_OK", 1: "TUN_RLY_FALLBACK, fell back to bypass", 2: "TUN_RLY_DEAD, stopped for good"}
+
+
+def rstart_symbol(elf, sym, words, lto):
+    """sym's address: listed once by nm (lto: or as sym.lto_priv.N), at least words words, word-aligned RAM."""
+    hits, rc = nm_symbols(elf, sym, lto)
+    if not hits:
+        raise Refused("%s has no %s symbol (nm exit %s): not the normal image (firmware-pmr171) with the "
+                      "tuner relays" % (elf, sym, rc))
+    if len(hits) != 1:
+        raise Refused("%s lists %s %d times, not once: can't tell which to read" % (elf, sym, len(hits)))
+    a, n = hits[0]
+    if n < 4 * words:
+        raise Refused("%s is %d bytes in %s, not %d: an image before fix-26-7" % (sym, n, elf, 4 * words))
+    if a % 4 or not any(lo <= a and a + 4 * words <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, a))
+    return a
+
+
+def rstart_state(e, r):
+    """(started, relays_set, known, tries, failed) from one read of each symbol."""
+    return e[5] & 0xFF, e[7] & 0xFF, r[2], r[8] & 0xFF, r[8] >> 8 & 0xFF
+
+
+def rstart_bad(st):
+    started, rset, _, _, failed = st
+    bad = []
+    if not rset or started & RSTART_ROWS != RSTART_ROWS:
+        bad.append("the relay start-up did not run to its end (relays_set %d, rows 5 and 6 %s): no relay "
+                   "position is known" % (rset, "started" if started & RSTART_ROWS == RSTART_ROWS else "not both started"))
+    if failed:
+        bad.append("rly.failed is %d (%s): the planner gave up on a relay write"
+                   % (failed, RSTART_FAILED.get(failed, "not a TUN_RLY_ value")))
+    return bad
+
+
+def decode_relay_start(reads, ctx, rec):
+    """Both reads must show the start-up ran to its end (expander_relays_set's test) and rly.failed clear."""
+    got = []
+    for nth in (0, 1):
+        e = words_at(reads, ctx["exps"], RSTART_EXP_WORDS, nth)
+        r = words_at(reads, ctx["rly"], RSTART_RLY_WORDS, nth)
+        if e is None or r is None:
+            raise RunError("the reads of %s or %s missing in openocd output" % (EXPS_SYM, RSTART_RLY_SYM))
+        rec.add("%s 0x%08x, read %d: %s" % (EXPS_SYM, ctx["exps"], nth + 1, hexes(e)))
+        rec.add("%s 0x%08x, read %d: %s" % (RSTART_RLY_SYM, ctx["rly"], nth + 1, hexes(r)))
+        got.append(rstart_state(e, r))
+    started, rset, known, tries, failed = got[1]
+    out = ["relay-start: expanders started 0x%02x, relays_set %d" % (started, rset),
+           "relays: known 0x%08x, rly.tries %d, rly.failed %d (%s)"
+           % (known, tries, failed, RSTART_FAILED.get(failed, "not a TUN_RLY_ value"))]
+    if got[0] != got[1]:
+        out.append("1 s earlier: started 0x%02x, relays_set %d, known 0x%08x, rly.tries %d, rly.failed %d" % got[0])
+    bad = rstart_bad(got[0]) + [b for b in rstart_bad(got[1]) if b not in rstart_bad(got[0])]
+    if bad:
+        return 3, out + bad
+    return 0, out + ["the relay start-up ran to its end and rly.failed is clear: as expected"]
+
+
 def rsr_names(v):
     names = [n for b, n in RSR_BITS if v >> b & 1]
     known = sum(1 << b for b, _ in RSR_BITS) | (1 << 16)
@@ -1223,7 +1742,7 @@ def decode_diag(reads, ctx, rec):
     if bad:
         return 3, ["diag: no magic in read %s (0x%08x, 0x%08x; want 0x%08x): main has not run "
                    "this image, or the ELF is not the one in flash"
-                   % (" and ".join(map(str, bad)), w1[0], w2[0], DIAG_MAGIC)]
+                   % (" and ".join(map(str, bad)), w1[0], w2[0], DIAG_MAGIC), hb_diag_line(reads, rec)]
     log = []
     if ctx.get("lcdlog") is not None:
         lw = words_at(reads, ctx["lcdlog"], LCDLOG_WORDS, 0)
@@ -1246,7 +1765,8 @@ def decode_diag(reads, ctx, rec):
     code = disp >> 16
     return 0, [
         "diag: magic ok at 0x%08x" % a,
-        "reset cause RCC_RSR 0x%08x at main: %s" % (rsr, rsr_names(rsr)),
+        # issue #153: on the reset cause's line, since the summary's 20 lines are full
+        "reset cause RCC_RSR 0x%08x at main: %s; %s" % (rsr, rsr_names(rsr), hb_diag_line(reads, rec)),
         # 1500 a second: 48 kHz SAI2 frames, a DMA interrupt at each half of a 2 x 32-frame buffer
         "dim_ticks %d -> %d: %s" % (w1[2], w2[2], "went down: the image restarted between the reads"
                                     if d >= 0x80000000 else
@@ -1264,7 +1784,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + txlast_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + txlast_lines(reads, ctx) + cpu_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1328,6 +1848,38 @@ LKD_SYM, LKD_WORDS, LKD_MAGIC = "pmr171_linkdiag", 48, 0x4C4B4431   # the fork's
 LKD_WORDS_OLD = 35                                     # dial-own before linked-off-3: dial words 30-34
 KNOB_SYM, KNOB_WORDS, KNOB_MAGIC = "pmr171_knobdiag", 16, 0x4B4E4232   # the fork's pmr171_keys_glue.h (enc-step, KNB2 from part 2)
 
+JS8D_SYM, JS8D_WORDS, JS8D_MAGIC = "pmr171_js8diag", 12, 0x4A533831   # pmr171_js8_glue.h (fix-370)
+JS8D_WORDS_ALL = 33                                    # js8-all-speeds: each speed's slots, longest slice and decode
+JS8D_SPEEDS = ("Normal", "Fast", "Turbo", "Slow")
+
+
+def js8_lines(reads, ctx):
+    """fix-370: the JS8 slots since the submode was turned on, and every one that gave no list, by its cause."""
+    if ctx.get("js8d") is None:
+        return []
+    n = ctx.get("js8d_n") or JS8D_WORDS
+    w = words_at(reads, ctx["js8d"], n, 0)
+    if w is None:
+        return ["js8: the read of %s missing" % JS8D_SYM]
+    if w[0] != JS8D_MAGIC:
+        return ["js8: %s magic 0x%08x, not 0x%08x" % (JS8D_SYM, w[0], JS8D_MAGIC)]
+    sub, slots, decoded, lost, late, dropped, cut, short, missed, hurried, cyc = w[1:12]
+    if not slots:
+        return ["js8: no slot yet"]
+    more = []
+    if n >= JS8D_WORDS_ALL:                                 # the chosen speed's own slots are in the lines above these
+        read, short_, gone, one, whole = (w[i:i + 4] for i in (13, 17, 21, 25, 29))
+        more = ["js8 speeds: %s heard" % ("all" if w[12] else "the chosen one alone")]
+        more += ["js8 %s: %slongest slice %d cycles, longest decode %d"
+                 % (JS8D_SPEEDS[i], "" if i == sub else "%d slots read, %d of them cut short, %d lost (by TX too); "
+                    % (read[i], short_[i], gone[i]), one[i], whole[i]) for i in range(4) if w[12] or i == sub]
+    return ["js8 %s: %d slots, %d decoded, %d lost, %d in hand; longest slice %d cycles"
+            % (JS8D_SPEEDS[sub] if sub < 4 else "submode %d" % sub, slots, decoded, lost,
+               max(0, slots - decoded - lost), cyc),
+            "js8 lost: %d by TX, %d late (one: it was turned on in that slot), %d dropped, %d short, %d with no sample"
+            ", %d with no reason; %d decodes hurried"
+            % (cut, late, dropped, short, missed, max(0, lost - cut - late - dropped - short - missed), hurried)] + more
+
 
 def knob_lines(reads, ctx):
     """enc-step: the knob press from the pin to a screen, and what dropped any."""
@@ -1363,9 +1915,55 @@ def dial_lines(reads, ctx):
             "main loop: longest pass %d ms since boot, %d ms since the link's last clear" % (w[d + 4], w[25])]
 
 
+# cpu-idle: the processor's load in 1 s windows, the fork's pmr171_cpuload (firmware/cpuload/cpuload.h cpuload_t)
+CPU_SYM, CPU_WORDS, CPU_MAGIC = "pmr171_cpuload", 19, 0x43505531
+CPU_WORDS_BLK = 23      # audio-late (issue #153): words 19-22, the audio blocks' period, late, missed, longest gap
+CPU_OVER = 0xFFFFFFFF   # pass_max: a pass longer than the counter can time (8 s)
+
+
+def cpu_time(cyc, hz):
+    """Cycles as time at hz: us under 10 ms, ms above; cycles when hz is not known."""
+    if not hz:
+        return "%d cycles" % cyc
+    us = cyc * 1e6 / hz
+    return "%.1f us" % us if us < 10000 else "%.1f ms" % (us / 1000.0)
+
+
+def cpu_lines(reads, ctx):
+    """cpu-idle: free time and the audio handler's and PendSV's shares of the last window, and the peaks."""
+    if ctx.get("cpu") is None:
+        return []
+    w = words_at(reads, ctx["cpu"], ctx.get("cpu_n", CPU_WORDS), 0)
+    if w is None:
+        return ["cpu: the read of %s missing" % CPU_SYM]
+    if w[0] != CPU_MAGIC:
+        return ["cpu: %s magic 0x%08x, not 0x%08x: the main loop has not run a pass" % (CPU_SYM, w[0], CPU_MAGIC)]
+    hz, wins, win, a, p, an, pn, passes, ash, psh, free, apk, ppk, bpk, amax, pmax, pass_max, dropped = w[1:19]
+    pc = lambda v: "%.2f %%" % (v / 100.0)
+    drop = "; %d windows over 8 s dropped" % dropped if dropped else ""
+    if wins == 0:
+        now = "cpu: %d MHz, the first window still open%s" % (hz // 1000000, drop)
+    else:
+        now = ("cpu: free %s in the last %s (window %d): audio handler %s in %d blocks, PendSV %s in %d entries; "
+               "%d main-loop passes%s" % (pc(free), cpu_time(win, hz), wins, pc(ash), an, pc(psh), pn, passes, drop))
+    out = [now,
+           "cpu peaks since boot: audio %s, PendSV %s, both %s; longest audio block %s, longest PendSV %s, "
+           "longest main-loop pass %s" % (pc(apk), pc(ppk), pc(bpk), cpu_time(amax, hz), cpu_time(pmax, hz),
+                                          "over 8 s" if pass_max == CPU_OVER else cpu_time(pass_max, hz))]
+    if len(w) >= CPU_WORDS_BLK:                                # an image before audio-late has 19 words: no line
+        per, late, missed, gap = w[19:23]
+        sat = lambda v: "%d or more" % v if v == CPU_OVER else "%d" % v   # the counts saturate
+        out.append("cpu audio blocks since boot: not timed yet" if not per else
+                   "cpu audio blocks since boot: %s late (a gap over 1.5 periods of %s), %s missed; longest gap %s"
+                   % (sat(late), cpu_time(per, hz), sat(missed), cpu_time(gap, hz)))
+    return out
+
+
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
-TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C33   # 15: the words every image since TXL2 has
+TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C34   # 15: the words every image since TXL2 has
 TXL_WORDS_RAW = 20          # "TXL3", txlast-raw (issue #15): words 15-19, the detectors' counts at rest, first, steady, now
+TXL_WORDS_SUPPLY = 22       # "TXL4", pa-record-2: words 20-21, the supply before and while keyed
+TXL_MAGIC_20 = 0x54584C33   # "TXL3": an image before pa-record-2's supply words, 20 words
 TXL_MAGIC_15 = 0x54584C32   # "TXL2": an image before txlast-raw, 15 words
 TXL_MAGIC_14 = 0x54584C31   # "TXL1": an image before meter-users' counts word, 14 words
 TXL_TRIPS = {1: "SWR trip", 2: "TX timer", 3: "PA too hot", 4: "battery low", 5: "battery high", 11: "audio clock stopped",
@@ -1379,9 +1977,12 @@ def txlast_lines(reads, ctx):
     w = words_at(reads, ctx["txl"], ctx.get("txl_n", TXL_WORDS), 0)
     if w is None:
         return ["last key-up: the read of %s missing" % TXL_SYM]
-    if w[0] not in (TXL_MAGIC, TXL_MAGIC_15, TXL_MAGIC_14):
+    if w[0] not in (TXL_MAGIC, TXL_MAGIC_20, TXL_MAGIC_15, TXL_MAGIC_14):
         return ["last key-up: %s magic 0x%08x, not 0x%08x" % (TXL_SYM, w[0], TXL_MAGIC)]
-    raw = w[0] == TXL_MAGIC and len(w) >= TXL_WORDS_RAW
+    if w[0] == TXL_MAGIC and len(w) < TXL_WORDS_SUPPLY:   # a TXL4 record in a smaller symbol: the ELF is not the image's
+        return ["last key-up: %s magic 0x%08x in a %d-word symbol, not %d: the ELF is not the running image's"
+                % (TXL_SYM, w[0], len(w), TXL_WORDS_SUPPLY)]
+    raw = w[0] in (TXL_MAGIC, TXL_MAGIC_20) and len(w) >= TXL_WORDS_RAW
     if w[1] == 0:
         return ["last key-up: none since start" + ("; detector counts now: forward %d, reflected %d"
                                                     % (w[19] & 0xFFFF, w[19] >> 16) if raw else "")]
@@ -1403,7 +2004,20 @@ def txlast_lines(reads, ctx):
             "steady %d/%d (the last %d of %d results), now %d/%d; step %d at the first result"
             % ("%d/%d" % (w[15] & 0xFFFF, w[15] >> 16) if w[15] else "not read", w[16] & 0xFFFF, w[16] >> 16,
                w[17] & 0xFFFF, w[17] >> 16, w[18] >> 8 & 0xFF, w[18] >> 16, w[19] & 0xFFFF, w[19] >> 16, w[18] & 0xFF)]
-            if raw else [])
+            if raw else []) + txl_supply(w)
+
+
+def txl_supply(w):
+    """pa-record: the supply before and while keyed, in volts, from a TXL4 record; none from an older one."""
+    if w[0] != TXL_MAGIC:
+        return []
+    rx, kd, lo, k = w[20] & 0xFFFF, w[20] >> 16, w[21] & 0xFFFF, w[21] >> 16
+    before = "%.2f V" % (rx / 100.0) if rx else "not read"
+    if not k:
+        return ["last key-up supply: receive before the key-up %s; no keyed read" % before]
+    return ["last key-up supply: receive before the key-up %s, keyed mean %.2f V, keyed low %.2f V (%d reads)%s"
+            % (before, kd / 100.0, lo / 100.0, k,
+               "; drop %.2f V mean, %.2f V at the low" % ((rx - kd) / 100.0, (rx - lo) / 100.0) if rx else "")]
 
 
 def txl_temp(v):
@@ -1665,6 +2279,8 @@ PROBLEM_FIELDS = (
     ("band path variant reads failed", r"^band path: .* (\d+) variant reads failed", _n()),
     ("panel DMA fallbacks", r"^panel DMA: runs \d+, fallbacks (\d+),", _n()),
     ("panel DMA timed out", r"^panel DMA: .*timed out (\d+),", _n()),
+    ("js8 slots lost, not by TX", r"^js8 lost: \d+ by TX, (\d+) late .*?, (\d+) dropped, (\d+) short, .* (\d+) with no reason;",
+     lambda m: max(0, int(m.group(1)) - 1) + sum(int(m.group(i)) for i in (2, 3, 4))),
     ("scope FFT frames dropped", r"^scope: (\d+) FFT frames dropped", _n()),
     ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
     ("band path not the signal's", r"^band path for the signal: (applied \d+ Hz, signal \d+ Hz), .*apart",
@@ -1677,6 +2293,8 @@ PROBLEM_FIELDS = (
     ("store failure", r"^store failure (0x\w+ 0x\w+: .*)$", lambda m: None),
     ("store read missing", r"^(store state: the read of .* missing)$", lambda m: None),
     ("no magic", r"^diag: (no magic in read .*?) \(", lambda m: None),
+    ("fault since power-on", r"; last fault since power-on: (PC .*?)(?:;|$)", lambda m: None),
+    ("boot faults", r"; boot faults: (\d+) in a row", _n()),
     ("a read failed", r"^error: (.*)$", lambda m: None),
     ("refused", r"^refused: (.*)$", lambda m: None),
 )
@@ -1786,9 +2404,9 @@ def check_ops(row, cmds):
         for c in cmds:
             if c in RESET_ALLOWED[row]:
                 continue
-            m = BP_FORM.fullmatch(c) if row == "dtcm-reset" else None
+            m = BP_FORM.fullmatch(c) if row in ("dtcm-reset", "store-fault") else None
             a = int(m.group(1) or m.group(2), 16) if m else None
-            if a is None or not (APP_LO <= a < APP_HI and a % 2 == 0):
+            if a is None or not (APP_LO <= a < IMG_HI and a % 2 == 0):
                 raise Refused("internal: %r is not one of row %s's commands" % (c, row))
         return
     ops = WRITE_OPS if row in WRITE_ROWS else READ_OPS
@@ -1863,6 +2481,16 @@ def prepare(args, tmp, dry_run):
     stock_select(args)
     if getattr(args, "since", None) and row != "diag":
         raise Refused("only diag takes --since")
+    if getattr(args, "span", "14") != "14" and row != "save-store":
+        raise Refused("only save-store takes --span")
+    if getattr(args, "allow_other_radio", False) and not getattr(args, "from_file", None):
+        raise Refused("--allow-other-radio goes only with --from")
+    if getattr(args, "keep_10_11", False) and row != "restore-app":
+        raise Refused("only restore-app takes --keep-10-11")
+    if getattr(args, "allow_older_image", False) and row != "flash-boot-test":
+        raise Refused("only flash-boot-test takes --allow-older-image")
+    if getattr(args, "from_file", None) and row not in ("restore-store", "flash-boot-test"):
+        raise Refused("only restore-store takes --from (and flash-boot-test: the stores, then its ELF)")
     if row in WRITE_ROWS and not args.write and not dry_run:
         raise Refused("%s writes flash: it needs --write" % row)
     value = getattr(args, "value", None)
@@ -1881,10 +2509,10 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode"):
+    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode", "store-fault", "relay-start"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
-    elif args.elf and row != "core-state":
+    elif args.elf and row not in ("core-state", "store-fault"):
         raise Refused("only flash-boot-test, diag, key-code and core-state take a file")
     if row == "gpio" and not args.label:
         raise Refused("gpio needs --label (rx, tx or a key name)")
@@ -1987,7 +2615,8 @@ def prepare(args, tmp, dry_run):
     if row == "symbol":
         ctx["sym"] = args.sym or SYM_DEFAULT
         ctx["sym_off"] = args.offset or 0
-        ctx["sym_a"], ctx["sym_n"] = symbol_span(args.elf, ctx["sym"], ctx["sym_off"], args.words)
+        ctx["sym_a"], ctx["sym_n"], ctx["sym_b0"], ctx["sym_len"] = symbol_span(
+            args.elf, ctx["sym"], ctx["sym_off"], args.words, getattr(args, "bytes", None))
         rd = "mdw 0x%08x %d" % (ctx["sym_a"], ctx["sym_n"])
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
     if row == "diag":
@@ -2032,18 +2661,39 @@ def prepare(args, tmp, dry_run):
                 if " bytes in " not in str(ex):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
-        for n in (TXL_WORDS_RAW, TXL_WORDS):                              # txlast-raw: 20 words; before it 15
+        for n in (JS8D_WORDS_ALL, JS8D_WORDS):                            # js8-all-speeds: 33 words; before it 12
+            try:
+                ctx["js8d"], ctx["js8d_n"] = diag_symbol(args.elf, JS8D_SYM, n, need=False), n   # an image before fix-370: none
+                break
+            except Refused as ex:
+                if " bytes in " not in str(ex) or n == JS8D_WORDS:
+                    raise
+        for n in (TXL_WORDS_SUPPLY, TXL_WORDS_RAW, TXL_WORDS):            # pa-record-2: 22 words; txlast-raw 20; before 15
             try:
                 ctx["txl"], ctx["txl_n"] = diag_symbol(args.elf, TXL_SYM, n, need=False), n   # tx-meter; None before it
                 break
             except Refused as ex:
                 if " bytes in " not in str(ex) or n == TXL_WORDS:
                     raise
+        for n in (CPU_WORDS_BLK, CPU_WORDS):                              # audio-late: 23 words; before it 19
+            try:
+                ctx["cpu"], ctx["cpu_n"] = diag_symbol(args.elf, CPU_SYM, n, need=False), n   # cpu-idle; None before it or built out
+                break
+            except Refused as ex:
+                if " bytes in " not in str(ex) or n == CPU_WORDS:
+                    raise
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], ctx["txl_n"]))
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], ctx["js8d_n"]), (ctx["txl"], ctx["txl_n"]),
+                                                      (ctx["cpu"], ctx["cpu_n"]))
                 if x is not None]
+        log += ["mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 3" % DTCM_REC]   # issue #153
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
+    if row == "relay-start":
+        ctx["exps"] = rstart_symbol(args.elf, EXPS_SYM, RSTART_EXP_WORDS, False)
+        ctx["rly"] = rstart_symbol(args.elf, RSTART_RLY_SYM, RSTART_RLY_WORDS, True)
+        rd = ["mdw 0x%08x %d" % (ctx["exps"], RSTART_EXP_WORDS), "mdw 0x%08x %d" % (ctx["rly"], RSTART_RLY_WORDS)]
+        return ["init"] + rd + ["sleep 1000"] + rd + ["shutdown"], ctx
     if row == "key-code":
         ctx["keylog"] = a = diag_symbol(args.elf, KEYLOG_SYM, KEYLOG_WORDS)
         ctx["keylog_n"] = KEYLOG_WORDS
@@ -2071,6 +2721,19 @@ def prepare(args, tmp, dry_run):
         return iwdg_cmds(False), ctx
     if row == "fault-ignore":
         return list(FAULT_CMDS), ctx
+    if row == "store-fault":
+        syms, name = elf_symbols(args.elf), args.sym or SF_SYM
+        for n in (name, "Reset_Handler"):
+            if n not in syms:
+                raise Refused("%s: no %s in its symbols" % (args.elf, n))
+        stop, entry = syms[name][0] & ~1, syms["Reset_Handler"][0] & ~1
+        for n, a in ((name, stop), ("Reset_Handler", entry)):
+            if not APP_LO <= a < IMG_HI:
+                raise Refused("%s at 0x%08x is not in sectors 1-11" % (n, a))
+        ctx.update(sf_sym=name, stop=stop, entry=entry)
+        return store_fault_cmds(stop, entry), ctx
+    if row == "reset-run":
+        return list(RESET_RUN_CMDS), ctx
     if row == "core-state":
         ctx["syms"] = elf_symbols(args.elf) if args.elf else None
         ctx["tick"] = ctx["syms"].get("uwTick", (None,))[0] if ctx["syms"] else None
@@ -2082,8 +2745,9 @@ def prepare(args, tmp, dry_run):
         ctx["folder"] = os.path.join(args.store_dir, "store-" + ctx["stamp"])
         if os.path.exists(ctx["folder"]):
             raise Refused("%s exists: not overwriting it" % ctx["folder"])
-        ctx["dumps"] = [os.path.join(tmp, "s14-%d.bin" % i) for i in (1, 2)]
-        return (["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), S14_LO, SECTOR)
+        ctx["span"] = lo, n, _, _, tag = SPANS[getattr(args, "span", "14")]
+        ctx["dumps"] = [os.path.join(tmp, "%s-%d.bin" % (tag, i)) for i in (1, 2)]
+        return (["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), lo, n)
                             for d in ctx["dumps"]] + ["shutdown"]), ctx
     if row == "store-check":  # keyslot-fix: read only, judged on its own, no backup needed
         ctx["dump"] = os.path.join(tmp, "chanstore-readback.bin")
@@ -2092,13 +2756,13 @@ def prepare(args, tmp, dry_run):
     if row == "settings-read":  # settings-check: read only, no backup; key slots never print their bytes
         ctx.update(dump=os.path.join(tmp, "settings-readback.bin"), ids=args.ids or [], dials=args.dials)
         return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), SET_LO,
-                                                       len(SET_SECTORS) * SECTOR), "shutdown"], ctx
+                                                       (len(SET_SECTORS) + len(CHS_SECTORS)) * SECTOR), "shutdown"], ctx
     backup, h = load_backup(args, row in WRITE_ROWS, dry_run)
     ctx["backup"], ctx["hash"] = backup, h
     if row == "verify-app":
         ctx["dump"] = os.path.join(tmp, "app-readback.bin")
         return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), APP_LO,
-                                                       APP_HI - APP_LO), "shutdown"], ctx
+                                                       IMG_HI - APP_LO), "shutdown"], ctx
     if row == "verify-store":
         ctx["dump"] = os.path.join(tmp, "store-readback.bin")
         ctx["store_dir"] = args.store_dir
@@ -2111,17 +2775,60 @@ def prepare(args, tmp, dry_run):
                                                            SECTOR) for n, d in ctx["dumps"]]
                 + ["shutdown"]), ctx
     if row == "restore-app":
-        lo, img = APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
+        lo, img = APP_LO, backup[APP_LO - FLASH_BASE:IMG_HI - FLASH_BASE]   # layout-11-2: 1-11, stock V3.7.7's too
+        ctx.update(elf="the stock app", last=11, keep=app_in_9(backup), store_dir=args.store_dir)
+        if getattr(args, "keep_10_11", False):
+            if not ctx["keep"]:
+                raise Refused("the backup's app goes on into sectors 10-11: --keep-10-11 would leave only part of it")
+            img = img[:APP_HI - APP_LO]
+            _APP_RESTORE["cmd"] = "restore-app --keep-10-11 --write"
+        else:                                  # layout-11: 10-11 may hold the only copy of an older build's settings
+            ctx["room"] = [os.path.join(tmp, "room-%d.bin" % n) for n in range(10, 14)]
     elif row == "restore-store":  # the config and channel stores our image writes
-        lo, img = STORE_LO, backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE]
+        lo, img = STORE_LO, (store_file(args.from_file) if getattr(args, "from_file", None)
+                             else backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE])
     elif row == "restore-all":    # one halted session: the stores, then the app
         parts = [(STORE_LO, backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE]),
                  (APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE])]
     else:
         lo, img, segs = elf_image(args.elf)
         ctx["segs"] = segs
-    if row != "restore-all":
+        at, allow = image_store(img), getattr(args, "allow_older_image", False)
+        ctx["elf"], ctx["older"] = os.path.basename(args.elf), at is not None and at < STORE_NEW_LO
+        if ctx["older"] and not allow:         # store-next-3: over the new store only with the flag
+            if getattr(args, "from_file", None):
+                st = store_file(args.from_file)
+                found = new_store_in([st[n * SECTOR:n * SECTOR + 32] for n in (2, 3)])
+                if found:
+                    raise Refused(OLDER % (ctx["elf"], "the --from file holds", " and ".join(map(str, found))) + OLDER_SO)
+            else:
+                ctx["heads"] = [os.path.join(tmp, "head-%d.bin" % n) for n in (12, 13)]
+        if lo + len(img) > APP_HI and not getattr(args, "from_file", None):
+            ctx["room"] = [os.path.join(tmp, "room-%d.bin" % n) for n in range(10, 14)]
+            ctx["last"] = (lo + len(img) - 1 - FLASH_BASE) // SECTOR
+        if allow:
+            _BOOT_AGAIN["cmd"] = "flash-boot-test %s --allow-older-image --write" % args.elf
+        if getattr(args, "from_file", None):   # one halted session: the saved stores, then the app
+            st = store_file(args.from_file)
+            if lo + len(img) > APP_HI:         # layout-11: the image is in 10-11 too: only the new store of the file is written
+                if unmoved([st[n * SECTOR:(n + 1) * SECTOR] for n in range(4)]):
+                    raise Refused(OLD_KEPT % (ctx["elf"], (lo + len(img) - 1 - FLASH_BASE) // SECTOR, "the --from file has") + OLD_FLASH)
+                parts = [(STORE_NEW_LO, st[2 * SECTOR:]), (lo, img)]
+            else:
+                parts = [(STORE_LO, st), (lo, img)]
+            ctx["stores"] = os.path.basename(args.from_file)
+            _BOOT_AGAIN["cmd"] = "flash-boot-test %s --from %s%s --write" % (args.elf, args.from_file,
+                                                                              " --allow-older-image" if allow else "")
+    if row != "restore-all" and not ctx.get("stores"):
         parts = [(lo, img)]
+    if row in ("restore-app", "restore-all"):
+        check_vectors(APP_LO, dict(parts)[APP_LO], "the backup's app")
+    ctx["chunks"] = plan_chunks(parts, tmp, dry_run)
+    return write_cmds(ctx["chunks"]), ctx
+
+
+def plan_chunks(parts, tmp, dry_run=False):
+    """One (address, data, file to write, file read back) per part and flash bank, the files to write made."""
     chunks = []
     for i, (addr, data) in enumerate(x for a, b in parts for x in split_banks(a, b)):
         check_bound(addr, len(data))
@@ -2131,8 +2838,7 @@ def prepare(args, tmp, dry_run):
             with open(f, "wb") as fh:
                 fh.write(data)
         chunks.append((addr, data, f, rb))
-    ctx["chunks"] = chunks
-    return write_cmds(chunks), ctx
+    return chunks
 
 
 def decode_gpio(reads, rec, label):
@@ -2331,6 +3037,50 @@ def exc_text(n):
     return "%d %s" % (n, EXCEPTIONS.get(n) or ("IRQ %d" % (n - 16) if n >= 16 else "unknown"))
 
 
+def fault_text(b, exc=exc_text):
+    """The heartbeat's fault record (words 5-10): stacked PC and LR, CFSR, HFSR, BFAR, IPSR."""
+    return ("PC 0x%08x LR 0x%08x CFSR 0x%08x HFSR 0x%08x BFAR 0x%08x" % tuple(b[5:10])
+            + ", exception %s" % exc(b[10]))
+
+
+def diag_exc_text(n):
+    n &= 0x1FF
+    return (exc_text(n) if n in EXCEPTIONS or n >= 16
+            else "%d %s" % (n, SYS_EXCEPTIONS.get(n, "unknown")))
+
+
+def uptime_text(ms):
+    return "%d h %02d min %02d s" % (ms // 3600000, ms // 60000 % 60, ms // 1000 % 60)
+
+
+def hb_diag_line(reads, rec):
+    """diag (issue #153), one line: the heartbeat once, its fault record (kept until power-off)
+    and the boot-fault count. A missing read or block is said, never an error: older images."""
+    b, c = words_at(reads, HB_ADDR, HB_WORDS), words_at(reads, DTCM_REC, 3)
+    for name, a, w in (("heartbeat", HB_ADDR, b), ("boot-fault count", DTCM_REC, c)):
+        if w is not None:
+            rec.add("%s 0x%08x: %s" % (name, a, hexes(w)))
+    if b is None:
+        s = ["heartbeat: not read"]
+    elif b[0] != HB_MAGIC:
+        s = ["heartbeat: no magic (0x%08x), no uptime or fault record" % b[0]]
+    else:
+        s = ["heartbeat: %s, loops %d, %s"
+             % (stage_text(b[1]), b[2], "uptime %s (tick %d ms at the last loop pass)"
+                % (uptime_text(b[3]), b[3]) if b[2] else "no main loop pass yet"),
+             "last fault since power-on: %s"
+             % (fault_text(b, diag_exc_text) if b[4] == HB_FAULT else "none")]
+    if c is None:
+        s.append("boot faults: not read")
+    elif c[0] == BF_MAGIC and c[1] == ~c[2] & 0xFFFFFFFF and c[1] <= BF_MAX:
+        s.append("boot faults: %d in a row (count valid%s)"
+                 % (c[1], ", the store stays closed" if c[1] >= BF_CLOSE else ""))
+    else:
+        s.append("boot faults: no valid count (magic 0x%08x, n 0x%08x, ~n 0x%08x), the image reads 0"
+                 % tuple(c))
+    return "; ".join(s)
+
+
 def core_text(reads):
     d = words_at(reads, DHCSR, 1)
     if d is None:
@@ -2406,8 +3156,7 @@ def decode_heartbeat(reads, rec):
          % (a[2], b[2], "moving" if moving else "stopped", a[3], b[3])]
     fault = b[4] == HB_FAULT
     if fault:
-        s.append("fault: PC 0x%08x LR 0x%08x CFSR 0x%08x HFSR 0x%08x BFAR 0x%08x"
-                 % tuple(b[5:10]) + ", exception %s" % exc_text(b[10]))
+        s.append("fault: " + fault_text(b))
     else:
         s.append("fault record: none (0x%08x)" % b[4])
     if not moving:
@@ -2476,14 +3225,12 @@ def ms_utc(ms):
 
 def openocd_poll(cmds, timeout, rec, title, press):
     """openocd with its output read as it comes: the press line shows at the first poll."""
-    exe = shutil.which("openocd")
-    if not exe:
-        raise RunError("openocd not found on PATH")
+    exe = openocd_exe()
     argv = [exe] + OPENOCD_CFG
     for c in cmds:
         argv += ["-c", c]
     p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True)
+                         stderr=subprocess.STDOUT, text=True, pass_fds=RL.fds())
     killed = []
     timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
     timer.start()
@@ -2869,9 +3616,7 @@ def watch_summary(w, ctx, rec):
 def run_watch(cmds, ctx, rec):
     """The watch loop, its output read as it comes: the act line shows when the baseline
     ends, and a stop file ends the loop after --events events."""
-    exe = shutil.which("openocd")
-    if not exe:
-        raise RunError("openocd not found on PATH")
+    exe = openocd_exe()
     argv = [exe] + OPENOCD_CFG
     for c in cmds:
         argv += ["-c", c]
@@ -2881,7 +3626,7 @@ def run_watch(cmds, ctx, rec):
               ctx.get("stuck_s", WATCH_STUCK_S) * 1000)
     timeout = ctx["cap"] + 60
     p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True)
+                         stderr=subprocess.STDOUT, text=True, pass_fds=RL.fds())
     killed = []
     timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
     timer.start()
@@ -2919,9 +3664,9 @@ def run_watch(cmds, ctx, rec):
 
 def decode_verify(ctx, rec):
     got = read_file(ctx["dump"])
-    want = ctx["backup"][APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
+    want = ctx["backup"][APP_LO - FLASH_BASE:IMG_HI - FLASH_BASE]
     if got is None or len(got) != len(want):
-        raise RunError("readback of sectors 1-9 missing or short")
+        raise RunError("readback of sectors 1-11 missing or short")
     bad = []
     for i in range(len(want) // SECTOR):
         g = hashlib.sha256(got[i * SECTOR:(i + 1) * SECTOR]).hexdigest()
@@ -2932,8 +3677,8 @@ def decode_verify(ctx, rec):
     h = hashlib.sha256(got).hexdigest()
     if bad:
         return 3, ["verify-app: sectors %s differ from the backup" % ", ".join(bad),
-                   "device sectors 1-9 sha256 %s" % h]
-    return 0, ["verify-app: sectors 1-9 match the backup", "sha256 %s" % h]
+                   "device sectors 1-11 sha256 %s" % h]
+    return 0, ["verify-app: sectors 1-11 match the backup", "sha256 %s" % h]
 
 
 def newest_copy(store_dir):
@@ -2972,32 +3717,58 @@ def decode_protected(ctx, rec):
     return 0, s + ["verify-protected: sectors 0, 14, 15 match the backup"]
 
 
+def store_file(path):
+    """restore-store --from: a save-store --span 10-13 file, checked against its .sha256. Exactly
+    sectors 10-13 long, so no byte of it can reach sector 14 or 15."""
+    data, n = read_file(path), STORE_W_HI - STORE_LO
+    if data is None:
+        raise Refused("can't read %s" % path)
+    if len(data) != n:
+        raise Refused("%s is %d bytes, not 0x%x (sectors 10-13): one longer would reach sector 14;"
+                      " nothing written" % (path, len(data), n))
+    try:
+        with open(path + ".sha256") as f:
+            want = f.read().split()[0]
+    except (OSError, IndexError):
+        raise Refused("%s.sha256 missing or empty: nothing written" % path)
+    if hashlib.sha256(data).hexdigest() != want:
+        raise Refused("%s doesn't match its .sha256: nothing written" % path)
+    _STORE_RESTORE.update(cmd="restore-store --from %s --write" % path,
+                          what="stores (sectors 10-13) restored from %s" % os.path.basename(path))
+    return data
+
+
 def decode_save(ctx, rec):
+    lo, n, name, what, _ = ctx.get("span", SPANS["14"])
     a, b = read_file(ctx["dumps"][0]), read_file(ctx["dumps"][1])
-    if a is None or b is None or len(a) != SECTOR or len(b) != SECTOR:
-        raise RunError("readback of sector 14 missing or short")
+    if a is None or b is None or len(a) != n or len(b) != n:
+        raise RunError("readback of %s missing or short" % what)
     ha, hb = hashlib.sha256(a).hexdigest(), hashlib.sha256(b).hexdigest()
-    rec.add("sector 14 read 1 sha256 %s, read 2 %s" % (ha[:16], hb[:16]))
+    rec.add("%s read 1 sha256 %s, read 2 %s" % (what, ha[:16], hb[:16]))
     if a != b:
-        return 3, ["save-store: the two reads of sector 14 differ (%s, %s): nothing saved"
-                   % (ha[:16], hb[:16])]
+        return 3, ["save-store: the two reads of %s differ (%s, %s): nothing saved"
+                   % (what, ha[:16], hb[:16])]
     try:
         os.makedirs(ctx["folder"])
-        p = os.path.join(ctx["folder"], "sector14.bin")
+        p = os.path.join(ctx["folder"], name)
         with open(p, "wb") as f:
             f.write(a)
         with open(p + ".sha256", "w") as f:
-            f.write("%s  sector14.bin\n" % ha)
+            f.write("%s  %s\n" % (ha, name))
+        if ctx.get("unit"):   # fix-6-1 3: which radio it came from
+            with open(p + ".unit", "w") as f:
+                f.write("%s  chip unique ID, sha256 first 16 hex\n" % ctx["unit"])
     except OSError as e:
         raise RunError("can't save to %s: %s" % (ctx["folder"], e.strerror))
     rec.add("saved %s sha256 %s" % (p, ha[:16]))
-    return 0, ["save-store: sector 14 read twice, identical; sha256 %s" % ha[:16],
+    return 0, ["save-store: %s read twice, identical; sha256 %s" % (what, ha[:16]),
                "saved: %s" % p]
 
 
 # store-check (keyslot-fix): ours' channel store in sectors 12-13, judged by the checks the
 # firmware's own store code makes (firmware/chanstore/chanstore.c: header_kind, chanstore_open's
-# pick of the active sector, scan_active). Read only. A word the flash's ECC can't read faults the
+# pick of the active sector, scan_active; store-v3-2: the CHS2 store, firmware/chanstore/chs2.c
+# header_kind, chs2_open's pick and scan_log). Read only. A word the flash's ECC can't read faults the
 # firmware's read and is skipped there; here it fails the dump instead.
 CHS_SECTORS = (12, 13)
 CHS_LO = FLASH_BASE + CHS_SECTORS[0] * SECTOR
@@ -3012,16 +3783,20 @@ CHS_MODEL = 1                   # CHANSTORE_MODEL_PMR171
 def chs_header(sec, model=CHS_MODEL):
     """header_kind: (0, None, None) no header (blank or torn), (1, generation, layout) ours, layout
     2 or 3, (2, None, None) ours, magic and CRC good, of another layout or model (the firmware
-    opens it read only)."""
+    opens it read only), (3, generation, 0x83) CHS2 with a base that checks (store-v3-2)."""
     if sec[:4] != struct.pack("<I", CHS_MAGIC):
         return 0, None, None
     if struct.unpack_from("<I", sec, 28)[0] != zlib.crc32(sec[:28]):
         return 0, None, None
     n, size = CHS_MODELS[model]
-    if (struct.unpack_from("<HH", sec, 8) != (n, size)
-            or tuple(sec[12:14]) != (model, CHS_EXT) or sec[14] not in CHS_LAYOUTS):
+    same = struct.unpack_from("<HH", sec, 8) == (n, size) and tuple(sec[12:14]) == (model, CHS_EXT)
+    if same and sec[14] in CHS_LAYOUTS:
+        return 1, struct.unpack_from("<I", sec, 4)[0], sec[14]
+    if not same or sec[14] != CHS2_LAYOUT or struct.unpack_from("<H", sec, 22)[0] != CHS2_SETTINGS:
         return 2, None, None
-    return 1, struct.unpack_from("<I", sec, 4)[0], sec[14]
+    if chs2_header(sec, model) is None:   # store-v3-2: a CHS2 header over a base that doesn't check
+        return 0, None, None
+    return 3, struct.unpack_from("<I", sec, 4)[0], CHS2_LAYOUT
 
 
 def chs_scan(sec, model=CHS_MODEL, layout=CHS_LAYOUT_CHANX):
@@ -3057,6 +3832,128 @@ def chs_scan(sec, model=CHS_MODEL, layout=CHS_LAYOUT_CHANX):
     return len(chan), len(ext), bad, words - nxt, len(chanx)
 
 
+# store-v3-2: CHS2 (chs2.h): header byte 14 0x83, a base after the header (setting map and values, the
+# key slots, the channel, ext and inline maps, the records, the exts), then a log of entries.
+CHS2_LAYOUT, CHS2_V2BASE = 0x83, 0x82   # 0x82: store-v2's base, never released: another layout, read only
+CHS2_SETTINGS, CHS2_KEYS, CHS2_KEY, CHS2_PAIRS, CHS2_MAPB = 1024, 4, 48, 6, 128
+CHS2_SETVAL = CHS2_SETTINGS // 8
+CHS2_KEYS_AT = CHS2_SETVAL + 2 * CHS2_SETTINGS
+CHS2_CHMAP = CHS2_KEYS_AT + CHS2_KEYS * CHS2_KEY
+CHS2_EXMAP, CHS2_INMAP, CHS2_RECS = CHS2_CHMAP + CHS2_MAPB, CHS2_CHMAP + 2 * CHS2_MAPB, CHS2_CHMAP + 3 * CHS2_MAPB
+CHS2_CHAN, CHS2_EXT, CHS2_KEYE, CHS2_SET, CHS2_CHANX, CHS2_CHANI = 1, 2, 3, 4, 5, 6
+CHS2_GAP = 7   # T_GAP: marks the bad words before it as a cut's, not a fault
+CHS2_GEN = 8   # T_GEN: the copy's generation, its log's first word (store-next-5)
+CHS_INLINE, CHS_MAX_REC = 4, 4 * CHS_FW - 8   # CHANSTORE_EXT_INLINE, CHANSTORE_MAX_REC
+
+
+def chs_bits(m, n):
+    return [i for i in range(n) if m[i >> 3] >> (i & 7) & 1]
+
+
+def chs2_base_bytes(model, nch, nx, nin):
+    return CHS2_RECS + nch * CHS_MODELS[model][1] + nin * CHS_INLINE + (nx - nin) * CHS_EXT
+
+
+def chs2_header(sec, model=CHS_MODEL):
+    """chs2.c header_kind for a header of layout 0x83: (bw, nch, nx, nin) when its base checks,
+    None when it doesn't (a torn copy, never read)."""
+    n_ch, words = CHS_MODELS[model][0], len(sec) // CHS_FW
+    bw, nch, nx = struct.unpack_from("<HHH", sec, 16)
+    if nch > n_ch or nx > n_ch or bw < -(-chs2_base_bytes(model, 0, 0, 0) // CHS_FW) or 1 + bw > words:
+        return None
+    b = sec[CHS_FW:CHS_FW * (1 + bw)]
+    m = lambda off: b[off:off + CHS2_MAPB]
+    nin = len(chs_bits(m(CHS2_INMAP), n_ch))
+    if any(i & ~x & 0xFF for i, x in zip(m(CHS2_INMAP), m(CHS2_EXMAP))):
+        return None   # an inline bit with no ext
+    size = chs2_base_bytes(model, nch, nx, nin)
+    if (nin > nx or bw != -(-size // CHS_FW) or zlib.crc32(b[:size]) != struct.unpack_from("<I", sec, 24)[0]
+            or len(chs_bits(m(CHS2_CHMAP), n_ch)) != nch or len(chs_bits(m(CHS2_EXMAP), n_ch)) != nx):
+        return None
+    return bw, nch, nx, nin
+
+
+def chs2_scan(sec, model=CHS_MODEL):
+    """chs2.c index_store and scan_log: the live settings, key slots, channels and exts, the log's
+    entries by kind, entries skipped, words free at the end. Key slots are counted, never shown."""
+    n_ch, rec = CHS_MODELS[model]
+    words = len(sec) // CHS_FW
+    bw = chs2_header(sec, model)[0]
+    b = sec[CHS_FW:]
+    sets = set(chs_bits(b[:CHS2_SETVAL], CHS2_SETTINGS))
+    keys = {k for k in range(CHS2_KEYS) if b[CHS2_KEYS_AT + k * CHS2_KEY]}   # byte 0 zero: empty
+    chan = set(chs_bits(b[CHS2_CHMAP:], n_ch))
+    inl = set(chs_bits(b[CHS2_INMAP:], n_ch))
+    ext = {c: c in inl for c in chs_bits(b[CHS2_EXMAP:], n_ch)}   # channel: its ext is inline
+    room = rec + CHS_INLINE <= CHS_MAX_REC
+
+    def words_of(t):
+        if t == CHS2_CHAN:
+            return 4
+        if t in (CHS2_CHANI, CHS2_CHANX):
+            return (8 + rec + (CHS_INLINE if t == CHS2_CHANI else CHS_EXT) + CHS_FW - 1) // CHS_FW
+        return 2 if t == CHS2_KEYE else 1
+    kinds = dict.fromkeys((CHS2_CHAN, CHS2_EXT, CHS2_KEYE, CHS2_SET, CHS2_CHANX, CHS2_CHANI), 0)
+    vals = {i: struct.unpack_from("<H", b, CHS2_SETVAL + 2 * i)[0] for i in sets}
+    bad, w, nxt, gap, lost = 0, 1 + bw, 1 + bw, -1, 0
+    while w < words:
+        e = sec[w * CHS_FW:(w + 1) * CHS_FW]
+        if e == b"\xff" * CHS_FW:
+            w += 1
+            continue
+        n = min(words_of(e[1]) if e[0] == CHS_TAG else 1, words - w)
+        e, k = sec[w * CHS_FW:(w + n) * CHS_FW], n * CHS_FW - 4
+        t, a = e[1], struct.unpack_from("<H", e, 2)[0]
+        both = t == CHS2_CHANX or (t == CHS2_CHANI and room)
+        ok = (e[0] == CHS_TAG and (both or CHS2_CHAN <= t <= CHS2_SET or t in (CHS2_GAP, CHS2_GEN)) and n == words_of(t)
+              and struct.unpack_from("<I", e, k)[0] == zlib.crc32(e[:k]))
+        if not ok and w == 1 + bw and e[0] == CHS_TAG and t == CHS2_GEN:
+            pass                    # store-next-7: the generation word holds no save: none is lost with it
+        elif not ok and gap < 0:    # fix-6-2 2: scan_log's run of words that didn't check
+            gap = w
+        elif ok and gap >= 0:       # a cut tears only the last write, which the next save marks with a T_GAP
+            lost += not (t == CHS2_GAP and w - gap <= a)
+            gap = -1
+        used = True
+        if ok and t == CHS2_CHAN and a < n_ch:
+            chan.add(a)
+        elif ok and t == CHS2_EXT and a < n_ch:
+            ext[a] = False
+        elif ok and both and a < n_ch:
+            chan.add(a)
+            ext[a] = t == CHS2_CHANI
+        elif ok and t == CHS2_KEYE and a < CHS2_KEYS:
+            (keys.add if e[4] else keys.discard)(a)
+        elif ok and t == CHS2_SET and 1 <= e[2] <= CHS2_PAIRS and e[3] == 0:
+            for j in range(e[2]):
+                i = struct.unpack_from("<H", e, 4 + 4 * j)[0]
+                if i < CHS2_SETTINGS:
+                    sets.add(i)
+                    vals[i] = struct.unpack_from("<H", e, 6 + 4 * j)[0]
+        elif ok and t in (CHS2_GAP, CHS2_GEN):
+            used = False
+            bad -= 1
+        else:
+            used = False
+        if used:
+            kinds[t] += 1
+        else:
+            bad += 1
+        w += n
+        nxt = w
+    return {"settings": len(sets), "keys": len(keys), "channels": len(chan), "exts": len(ext),
+            "inline": sum(ext.values()), "kinds": kinds, "bad": bad, "free": words - nxt,
+            "lost": lost, "vals": vals, "keyset": sorted(keys)}
+
+
+def chs_newer(kinds, good):
+    """chs2_open and chanstore_open's pick: the newer generation, as (int32_t)(gen[1] - gen[0]) > 0."""
+    if all(good):
+        d = (kinds[1][1] - kinds[0][1]) & 0xFFFFFFFF
+        return 1 if 0 < d < 0x80000000 else 0
+    return 0 if good[0] else 1
+
+
 def store_verdict(secs, model=CHS_MODEL):
     """(code, lines) for sectors 12 and 13's bytes: 0 valid, 3 not."""
     kinds = [chs_header(s, model) for s in secs]
@@ -3066,21 +3963,39 @@ def store_verdict(secs, model=CHS_MODEL):
         k, g, lay = kinds[i]
         lines.append("sector %d: %s" % (n, "blank" if blank[i]
                      else "header good, generation %d, layout %d" % (g, lay) if k == 1
+                     else "header good, CHS2 (layout 0x83), generation %d" % g if k == 3
+                     else "header good, layout byte 0x82: store-v2's base, never released, read only"
+                     if k == 2 and secs[i][14] == CHS2_V2BASE
                      else "header good, another layout or model (layout byte %d)" % secs[i][14] if k == 2
+                     else "CHS2 header good, base doesn't check (a torn copy: never read)"
+                     if secs[i][:4] == struct.pack("<I", CHS_MAGIC) and secs[i][14] == CHS2_LAYOUT
+                     and struct.unpack_from("<I", secs[i], 28)[0] == zlib.crc32(secs[i][:28])
                      else "our magic, header torn (CRC fails)" if secs[i][:4] == struct.pack("<I", CHS_MAGIC)
                      else "no header, not blank"))
     if any(k == 2 for k, _, _ in kinds):
         return 3, lines + ["store-check: not valid for this firmware: another layout or model, "
                            "which it opens read only"]
+    v2 = [k == 3 for k, _, _ in kinds]
+    if any(v2):   # chs2_open: a CHS2 copy first; a v1 sector beside it is kept for a downgrade
+        a = chs_newer(kinds, v2)
+        r = chs2_scan(secs[a], model)
+        lines.append("active: sector %d, CHS2, %d settings, %d key slots in use, %d channels, %d exts (%d inline), "
+                     "%d entries skipped (bad tag or CRC), %d words free"
+                     % (CHS_SECTORS[a], r["settings"], r["keys"], r["channels"], r["exts"], r["inline"], r["bad"],
+                        r["free"]))
+        n = r["kinds"]
+        lines.append("log: %d channel, %d ext, %d key, %d settings, %d chan+ext 5-word, %d chan+ext 4-word entries"
+                     % tuple(n[t] for t in (CHS2_CHAN, CHS2_EXT, CHS2_KEYE, CHS2_SET, CHS2_CHANX, CHS2_CHANI)))
+        if kinds[1 - a][0] == 1:
+            lines.append("sector %d: layout %d store kept for a downgrade" % (CHS_SECTORS[1 - a], kinds[1 - a][2]))
+        elif not blank[1 - a]:
+            lines.append("sector %d: not active and not blank: the firmware erases it later" % CHS_SECTORS[1 - a])
+        return 0, lines + ["store-check: valid (CHS2)"]
     good = [k == 1 for k, _, _ in kinds]
     if not any(good):
         return 3, lines + ["store-check: not valid: %s" % ("both sectors blank, no store yet"
                            if all(blank) else "no sector with a good header")]
-    if all(good):   # the newer generation, as (int32_t)(gen[1] - gen[0]) > 0
-        d = (kinds[1][1] - kinds[0][1]) & 0xFFFFFFFF
-        a = 1 if 0 < d < 0x80000000 else 0
-    else:
-        a = 0 if good[0] else 1
+    a = chs_newer(kinds, good)
     ch, ex, bad, free, cx = chs_scan(secs[a], model, kinds[a][2])
     lines.append("active: sector %d, %d channels, %d exts, %d entries skipped (bad tag or CRC), "
                  "%d words free" % (CHS_SECTORS[a], ch, ex, bad, free))
@@ -3104,7 +4019,8 @@ def decode_store_check(ctx, rec):
     return code, lines
 
 
-# settings-read (settings-check): ours' settings store in sectors 10-11, judged by the fork's own
+# settings-read (settings-check; fix-6-4: the live CHS2 store in sectors 12-13 first, settings_v3; this is the
+# old copy in sectors 10-11, read only when 12-13 hold no CHS2 store): judged by the fork's own
 # store code (misc/v_eprom/uhsdr_flash.c, the PMR171_BOARD part: pmr171_page_state,
 # pmr171_valid_page, Flash_InitA, pmr171_next_free_slot, pmr171_find, pmr171_key_find) and
 # keyslot.c's load. Read only. The sectors hold the key slots' masters: a slot prints only its
@@ -3220,6 +4136,25 @@ def set_boot_action(states):
     return "the next start erases sector %d if needed and marks sector %d valid" % (o, b)
 
 
+def store_dial_lines(find):
+    """the --dials lines, from a finder: id -> the latest value or None."""
+    lines = []
+    lines.append("dials, per band: VFO, the stored 32-bit dial value, mode (digital mode); "
+                 "- nothing stored, the firmware loads its default")
+    bands = []
+    for b in range(DIAL_BANDS):
+        vfo = []
+        for name, mode_id, hi_id, lo_id in DIAL_IDS:
+            m, hi, lo = (find(x + b) for x in (mode_id, hi_id, lo_id))
+            dial = "-" if hi is None or lo is None else "%d" % (hi << 16 | lo)
+            mode = "-" if m is None else "%s (%d)" % (
+                SET_DEMODS[m >> 8] if m >> 8 < len(SET_DEMODS) else "mode %d" % (m >> 8), m & 0xFF)
+            vfo.append("%s %s %s" % (name, dial, mode))
+        bands.append("band %d: %s" % (b, ", ".join(vfo)))
+    lines += ["; ".join(bands[k:k + 2]) for k in range(0, len(bands), 2)]
+    return lines
+
+
 def settings_verdict(secs, ids=(), dials=False):
     """(code, lines) for sectors 10 and 11's bytes: 0 a valid page, 3 none."""
     states = [set_page_state(s) for s in secs]
@@ -3245,25 +4180,123 @@ def settings_verdict(secs, ids=(), dials=False):
         lines.append("id %d: %s" % (i, "nothing stored (the firmware loads its default)" if v is None
                                     else "%d (0x%04x)" % (v, v)))
     if dials:
-        lines.append("dials, per band: VFO, the stored 32-bit dial value, mode (digital mode); "
-                     "- nothing stored, the firmware loads its default")
-        bands = []
-        for b in range(DIAL_BANDS):
-            vfo = []
-            for name, mode_id, hi_id, lo_id in DIAL_IDS:
-                m, hi, lo = (set_find(sec, x + b, end) for x in (mode_id, hi_id, lo_id))
-                dial = "-" if hi is None or lo is None else "%d" % (hi << 16 | lo)
-                mode = "-" if m is None else "%s (%d)" % (
-                    SET_DEMODS[m >> 8] if m >> 8 < len(SET_DEMODS) else "mode %d" % (m >> 8), m & 0xFF)
-                vfo.append("%s %s %s" % (name, dial, mode))
-            bands.append("band %d: %s" % (b, ", ".join(vfo)))
-        lines += ["; ".join(bands[k:k + 2]) for k in range(0, len(bands), 2)]
+        lines += store_dial_lines(lambda i: set_find(sec, i, end))
     keys = []
     for k in range(KEY_SLOTS):
         v, torn = key_verdict(sec, k, end)
         keys.append("%d %s%s" % (k + 1, v, " (%d torn parts skipped)" % torn if torn else ""))
     lines.append("key slots (1-4, as the Keys screen names them): " + ", ".join(keys))
     return 0, lines + ["settings-read: valid, live sector %d" % SET_SECTORS[live]]
+
+
+H_NONE, H_NOHDR, H_OTHER, H_V1, H_V2, H_DAMAGED = range(6)   # chs2.c header_kind's results
+H_NAMES = ("no store", "our magic, header torn (CRC fails)", "another layout or model", "CHS1",
+           "CHS2", "CHS2 header good, base doesn't check")
+CHS_T_V1CHANX = 3   # chs2.c T_V1_CHANX
+
+
+def chs2_has_entry(sec, model=CHS_MODEL):
+    """chs2.c has_entry: an entry of ours (CHS2 or CHS1 sizes) that checks, anywhere past word 0."""
+    rec, words = CHS_MODELS[model][1], len(sec) // CHS_FW
+    room = rec + CHS_INLINE <= CHS_MAX_REC
+    for w in range(1, words):
+        e = sec[w * CHS_FW:(w + 1) * CHS_FW]
+        if e[0] != CHS_TAG:
+            continue
+        for v1 in (False, True):
+            t = e[1]
+            both = t == CHS_T_V1CHANX if v1 else t == CHS2_CHANX or (t == CHS2_CHANI and room)
+            if not both and not (CHS2_CHAN <= t <= (CHS2_EXT if v1 else CHS2_SET)) and (v1 or t not in (CHS2_GAP, CHS2_GEN)):
+                continue
+            n = 4 if t == CHS2_CHAN or (v1 and t == CHS_T_V1CHANX) else 1 if v1 else \
+                (8 + rec + (CHS_INLINE if t == CHS2_CHANI else CHS_EXT) + CHS_FW - 1) // CHS_FW \
+                if t in (CHS2_CHANI, CHS2_CHANX) else 2 if t == CHS2_KEYE else 1
+            if w + n <= words:
+                k = n * CHS_FW - 4
+                f = sec[w * CHS_FW:(w + n) * CHS_FW]
+                if struct.unpack_from("<I", f, k)[0] == zlib.crc32(f[:k]):
+                    return True
+    return False
+
+
+def chs2_gen_word(sec):
+    """chs2.c gen_word: the generation the copy's own log word gives, whatever became of its header; None without one."""
+    for w in range(1, len(sec) // CHS_FW):
+        e = sec[w * CHS_FW:(w + 1) * CHS_FW]
+        if e[0] == CHS_TAG and e[1] == CHS2_GEN and struct.unpack_from("<I", e, CHS_FW - 4)[0] == zlib.crc32(e[:CHS_FW - 4]):
+            return struct.unpack_from("<I", e, 4)[0]
+    return None
+
+
+def chs2_kind(sec, model=CHS_MODEL):
+    """chs2.c header_kind: (kind, generation)."""
+    def none():
+        return (H_NOHDR if chs2_has_entry(sec, model) else H_NONE), 0
+    if sec[:4] != struct.pack("<I", CHS_MAGIC):
+        return (H_NONE, 0) if sec[:CHS_FW] == b"\xff" * CHS_FW else none()
+    if struct.unpack_from("<I", sec, 28)[0] != zlib.crc32(sec[:28]):
+        return none()
+    k, g, _ = chs_header(sec, model)
+    gen = struct.unpack_from("<I", sec, 4)[0]
+    if k == 1:
+        return H_V1, gen
+    if k == 3:
+        return H_V2, gen
+    if k == 2:
+        return H_OTHER, gen
+    return H_DAMAGED, gen   # chs_header 0 with a good CRC: a CHS2 header over a base that doesn't check
+
+
+def settings_v3(secs, ids=(), dials=False, model=CHS_MODEL):
+    """settings-read for sectors 12 and 13's bytes: None when they hold no CHS2 store (the settings
+    are then the old copy in sectors 10-11), else (code, lines) as chs2_open picks and the glue shows:
+    STORE DAMAGED (no values), SAVE LOST (the older values), CH STORE READ ONLY."""
+    kg = [chs2_kind(s, model) for s in secs]
+    k = [x[0] for x in kg]
+    lines = ["; ".join("sector %d: %s" % (n, H_NAMES[x] + (", generation %d" % g if x in (H_V1, H_V2, H_DAMAGED) else ""))
+                       for n, (x, g) in zip(CHS_SECTORS, kg))]
+    for i in (0, 1):   # chs2_open: a copy with no good header beside our good one is the older one when its generation word says so
+        g = chs2_gen_word(secs[i]) if k[i] == H_NOHDR and k[1 - i] == H_V2 else None
+        if g is not None and not 0 < ((g - kg[1 - i][1]) & 0xFFFFFFFF) < 0x80000000:
+            k[i] = H_NONE
+            lines.append("sector %d: passed over, an older copy (generation %d), its header gone" % (CHS_SECTORS[i], g))
+        elif k[i] == H_NOHDR and k[1 - i] == H_V2 and g is None:
+            lines.append("sector %d: no generation word: the firmware compares the two copies there, not done here, and may "
+                         "pass it over" % CHS_SECTORS[i])
+    damaged = H_NOHDR in k
+    for i in (0, 1):
+        if k[i] == H_DAMAGED:
+            if k[1 - i] == H_V2 and 0 < ((kg[1 - i][1] - kg[i][1]) & 0xFFFFFFFF) < 0x80000000:
+                k[i] = H_NONE   # an older damaged copy beside a good newer one: an old copy
+            else:
+                damaged = True
+    if damaged:
+        return 3, lines + ["STORE DAMAGED, TX OFF: no copy is read (a damaged newest copy; the firmware "
+                           "reads no setting until the user picks Reset store)",
+                           "settings-read: not valid: store damaged, no value to show"]
+    if H_V2 not in k:
+        if H_OTHER in k:
+            return 3, lines + ["STORE READ ONLY, TX OFF: another layout, no CHS2 copy, so no settings load",
+                               "settings-read: not valid: store read only, no value to show"]
+        return None
+    a = chs_newer([(0, g) for _, g in kg], [x == H_V2 for x in k])
+    r = chs2_scan(secs[a], model)
+    if H_OTHER in k:
+        lines.append("CH STORE READ ONLY: another layout beside the CHS2 copy; saves are refused")
+    if r["lost"]:
+        lines.append("SAVE LOST: OLDER VALUE USED (%d save%s in the log failed its check; the values "
+                     "below are the older ones)" % (r["lost"], "" if r["lost"] == 1 else "s"))
+    lines.append("live: sector %d, CHS2 copy, generation %d (the newest good copy), %d settings stored, "
+                 "%d key slots in use, %d log entries skipped" % (CHS_SECTORS[a], kg[a][1], r["settings"], r["keys"], r["bad"]))
+    for i in ids:
+        v = r["vals"].get(i)
+        lines.append("id %d: %s" % (i, "nothing stored (the firmware loads its default)" if v is None
+                                    else "%d (0x%04x)" % (v, v)))
+    if dials:
+        lines += store_dial_lines(r["vals"].get)
+    lines.append("key slots (1-4, as the Keys screen names them): " + ", ".join(
+        "%d %s" % (j + 1, "in use" if j in r["keyset"] else "empty") for j in range(KEY_SLOTS)))
+    return 0, lines + ["settings-read: valid, live sector %d (CHS2 store, generation %d)" % (CHS_SECTORS[a], kg[a][1])]
 
 
 def decode_settings(ctx, rec):
@@ -3274,10 +4307,16 @@ def decode_settings(ctx, rec):
             os.remove(ctx["dump"])      # it holds the key slots' masters
         except OSError:
             pass
-    if got is None or len(got) != len(SET_SECTORS) * SECTOR:
-        raise RunError("readback of sectors 10-11 missing or short")
-    code, lines = settings_verdict([got[i * SECTOR:(i + 1) * SECTOR] for i in range(len(SET_SECTORS))],
-                                   ctx["ids"], ctx["dials"])
+    if got is None or len(got) != (len(SET_SECTORS) + len(CHS_SECTORS)) * SECTOR:
+        raise RunError("readback of sectors 10-13 missing or short")
+    sec = [got[i * SECTOR:(i + 1) * SECTOR] for i in range(len(SET_SECTORS) + len(CHS_SECTORS))]
+    v3 = settings_v3(sec[2:], ctx["ids"], ctx["dials"])
+    if v3 is not None:
+        code, lines = v3
+    else:
+        code, lines = settings_verdict(sec[:2], ctx["ids"], ctx["dials"])
+        lines.insert(0, "sectors 12-13 hold no CHS2 store: reading sectors 10-11, the old copy (a firmware "
+                        "with the CHS2 store keeps its live settings in sectors 12-13)")
     del got
     for line in lines:
         rec.add(line)
@@ -3350,8 +4389,8 @@ def run_dtcm(rec):
         rec.add(*s)
         return 0, s + ["dtcm-reset: DTCM kept over a reset; stock running"]
     v = vec[0]
-    if not (v & 1 and APP_LO <= v - 1 < APP_HI):
-        s.append("the app's reset vector 0x%08x isn't a Thumb address in sectors 1-9: "
+    if not (v & 1 and APP_LO <= v - 1 < IMG_HI):
+        s.append("the app's reset vector 0x%08x isn't a Thumb address in sectors 1-11: "
                  "pass 2 not run" % v)
         rec.add(*s)
         return 3, s + ["dtcm-reset: DTCM not kept by the time the stock ran; stock running"]
@@ -3423,6 +4462,46 @@ def run_fault(rec):
     return 0, s + ["fault-ignore: BFHFNMIGN ignores it; %s; core reset, stock running"
                    % ("CFSR records it" if rec_bits else "CFSR doesn't record it: SR2's "
                       "flag decides alone")]
+
+
+def sf_words(w):
+    """Words [4]-[6] of the fault record, decoded as pmr171_fault.c reads them."""
+    mark = {STORE_MARK: "the store's mark", 0: "0", 0x5354524C: "the late mark"}.get(w[4], "0x%08x" % w[4])
+    ok = w[0] == FAULT_MAGIC and w[5] == ~w[6] & 0xFFFFFFFF and w[5] <= 99
+    return "[4] %s, [5]-[6] %08x %08x (%s)" % (mark, w[5], w[6], "store faults %d" % w[5] if ok
+                                               else "no store count: store_get reads 0")
+
+
+def run_store_fault(rec, cmds, ctx):
+    check_ops("store-fault", cmds)
+    stop, entry, name = ctx["stop"], ctx["entry"], ctx["sf_sym"]
+    rc, out = openocd(cmds, 120, rec, "store-fault")
+    if rc != 0:
+        raise RunError("openocd failed: %s; the core may be left halted, or running with a "
+                       "breakpoint set: run probe, and power-cycle the radio if it isn't running"
+                       % first_error(out))
+    reads = parse_reads(out)
+    pcs = [int(v, 16) for v in re.findall(r"^\s*pc \(/\d+\): (0x[0-9a-fA-F]+)", out, re.M)]
+    w = [words_at(reads, DTCM_REC, 8, i) for i in (0, 1, 2)]
+    rsr = words_at(reads, RCC_RSR, 1)
+    if len(pcs) < 3 or None in w or rsr is None:
+        raise RunError("store-fault reads missing in openocd output")
+    s = ["stop at %s 0x%08x: pc 0x%08x; 0x%08x-1f: %s" % (name, stop, pcs[0], DTCM_REC, hexes(w[0])),
+         "mark set: %s" % sf_words(w[1]),
+         "after the restart, stop at the app's reset vector 0x%08x: pc 0x%08x; %s; RCC_RSR 0x%08x"
+         % (entry, pcs[2], hexes(w[2]), rsr[0]), "words at the app's entry: " + sf_words(w[2])]
+    rec.add(*s)
+    if pcs[0] != stop:
+        return 3, s + ["store-fault: the core didn't stop at %s: the fault was forced elsewhere; "
+                       "not settled" % name]
+    if pcs[2] != entry:
+        return 3, s + ["store-fault: the core didn't stop at the app's reset vector after the "
+                       "restart: the words are as the boot left them; not settled"]
+    kept = w[2][5] == w[1][5] + 1 and w[2][6] == ~w[2][5] & 0xFFFFFFFF and w[2][0] == FAULT_MAGIC
+    return 0, s + ["store-fault: %s; run diag for the count the boot reads"
+                   % ("[5]-[6] kept over the restart and the bootloader, the store fault counted"
+                      if kept else "[5]-[6] not as the fault path left them: changed by the "
+                      "restart or the bootloader, or the fault not counted")]
 
 
 def elf_symbols(path):
@@ -3517,7 +4596,13 @@ def run_core(rec, cmds, ctx):
     return 0, s
 
 
-RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault}
+def run_reset_run(rec):
+    """`reset run` and nothing else: the core restarts from flash as at power-on."""
+    reset_pass("reset-run", RESET_RUN_CMDS, rec, "pass 1", "reset")
+    return 0, ["reset-run: reset run sent; the radio restarts"]
+
+
+RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault, "reset-run": run_reset_run}
 
 
 def write_before(row, rec):
@@ -3561,20 +4646,33 @@ POWER_CYCLE = ("power the radio off and on now: the IWDG a fault started keeps r
 
 
 def again(row):
-    return "flash-boot-test ELF --write" if row == "flash-boot-test" else row + " --write"
+    return (_BOOT_AGAIN["cmd"] if row == "flash-boot-test" else
+            _STORE_RESTORE["cmd"] if row == "restore-store" else
+            _APP_RESTORE["cmd"] if row == "restore-app" else row + " --write")
 
 
-def restores(chunks):
-    """The restores for the sectors these parts reach, in the plan's order: the stores first."""
+def app_in_9(backup):
+    """The backup's app ends in sector 9: sectors 10-11 are blank, so nothing of it goes there."""
+    return not backup[APP_HI - FLASH_BASE:IMG_HI - FLASH_BASE].strip(b"\xff")
+
+
+def restores(chunks, backup=None):
+    """The restores for the sectors these parts reach, in the plan's order: the stores first. Parts that end in sector 9
+    left 10-11 alone, and so does their restore when the backup has nothing there."""
     secs = sorted({x for addr, data, _, _ in chunks for x in sectors(addr, len(data))})
-    return secs, ((["restore-store --write"] if any(x >= 10 for x in secs) else [])
-                  + (["restore-app --write"] if any(x <= 9 for x in secs) else []))
+    # layout-11: restore-app covers 1-11 and restore-store 10-13, so 10 and 11 beside 12 or 13 need no restore-app of their own
+    store = any(x >= 12 for x in secs)
+    app = any(x <= (9 if store else 11) for x in secs)
+    keep = backup is not None and app_in_9(backup) and not any(x in (10, 11) for a, d, _, _ in chunks
+                                                              if a < APP_HI for x in sectors(a, len(d)))
+    keep = keep and (store or not any(x in (10, 11) for x in secs))
+    return secs, ([_STORE_RESTORE["cmd"]] if store else []) + (["restore-app %s--write" % ("--keep-10-11 " if keep else "")] if app else [])
 
 
-def todo(row, chunks):
-    """The restores to name after a failure: restore-all redoes itself."""
-    secs, t = restores(chunks)
-    return secs, (["restore-all --write"] if row == "restore-all" else t)
+def todo(row, chunks, backup=None):
+    """The restores to name after a failure: restore-all and restore-app redo themselves."""
+    secs, t = restores(chunks, backup)
+    return secs, ([again(row)] if row in ("restore-all", "restore-app") else t)
 
 
 def landed(ctx, out):
@@ -3601,7 +4699,7 @@ def next_after_failure(row, ctx, out):
     first failure). The restores in the plan's order: the stores first."""
     n = len(re.findall(r"^wrote [0-9]+ bytes from file", out, re.M))
     chunks = ctx["chunks"] if n == 0 else ctx["chunks"][:n + 1]
-    secs, todo_ = todo(row, chunks)
+    secs, todo_ = todo(row, chunks, ctx.get("backup"))
     what = ("no write confirmed; an erase of sectors %s may have begun" if n == 0
             else "an erase or write of sectors %s began")
     return ((what + ": the core may be left halted with a part-written image; run %s")
@@ -3638,7 +4736,7 @@ def run_write(row, cmds, ctx, rec):
         rec.add("write did not land: " + "; ".join(bad))
         return 3, s + ["%s: write did not land: %s" % (row, b) for b in bad] + [
             "%s: the flash may hold old or erased data; check the bank setup (DUAL_BANK), "
-            "then run %s" % (row, " then ".join(todo(row, ctx["chunks"])[1]))] + tail
+            "then run %s" % (row, " then ".join(todo(row, ctx["chunks"], ctx.get("backup"))[1]))] + tail
     for addr, data, _, rb in ctx["chunks"]:
         got = read_file(rb)
         ok = got == data
@@ -3647,11 +4745,12 @@ def run_write(row, cmds, ctx, rec):
                                                     "read back ok" if ok else "READBACK DIFFERS"))
         if not ok:
             return 3, s + ["%s: readback differs; run %s"
-                           % (row, " then ".join(todo(row, ctx["chunks"])[1]))] + tail
+                           % (row, " then ".join(todo(row, ctx["chunks"], ctx.get("backup"))[1]))] + tail
     rec.add(*s[-len(ctx["chunks"]):])
-    what = {"restore-app": "stock app restored", "restore-store": "stock stores (sectors 10-13) restored",
+    what = {"restore-app": "stock app restored", "restore-store": _STORE_RESTORE["what"],
             "restore-all": "stock stores (sectors 10-13) then app (sectors 1-9) restored in "
-                           "one halted session"}.get(row, "image written" if len(ctx["chunks"]) > 1 else "boot-test image written")
+                           "one halted session"}.get(row, "stores (sectors 10-13) from %s, then the image, "
+                           "written in one halted session" % ctx["stores"] if ctx.get("stores") else "image written" if len(ctx["chunks"]) > 1 else "boot-test image written")
     return 0, s + ["%s: %s and verified; core reset and running" % (row, what)] + tail
 
 
@@ -3854,27 +4953,46 @@ class Stopped(SystemExit):
 def on_stop(signum, frame):
     """SIGTERM, SIGINT, SIGHUP (timeout, Ctrl-C, a closed terminal): unwind, so subprocess.run
     kills and waits for openocd and every finally removes its dump before the process ends."""
-    signal.signal(signum, signal.SIG_IGN)    # one unwind; a second signal can't cut the cleanup
+    for s in STOP_SIGNALS:
+        signal.signal(s, signal.SIG_IGN)     # one unwind; a second signal, of any kind, can't cut the cleanup
     raise Stopped(128 + signum)
 
 
 def main(argv=None):
+    """The row under the radio's lock (tools/radiolock.py) for the whole run, openocd included;
+    a dry run or a help request sends nothing, so it takes no lock."""
     av = sys.argv[1:] if argv is None else argv
-    if av[:1] == ["tx-row"]:        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py
+    if "--dry-run" in av or "-h" in av or "--help" in av:
+        return row_main(av)
+    try:
+        with RL.hold("run.py " + " ".join(av)):
+            return row_main(av)
+    except RL.Busy as e:
+        print("refused: %s" % e)
+        return 2
+
+
+def row_main(argv):
+    av = argv
+    if av[:1] in (["tx-row"], ["tune-compare"]):        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py; tune-compare: tunecompare.py
         spec = importlib.util.spec_from_file_location("pmr171_txrows", os.path.join(os.path.dirname(
-            os.path.abspath(__file__)), "txrows.py"))
+            os.path.abspath(__file__)), "txrows.py" if av[0] == "tx-row" else "tunecompare.py"))
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         return m.main(av[1:])
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
-    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read; without it, the whole screen")
+    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read; without it, the whole screen. "
+                    "Refused while the radio is keyed. The core is halted for up to 4 s at a time: a PTT press held "
+                    "during a halt keys the radio when the halt ends, up to 4 s late")
     ap.add_argument("--probe", action="store_true", help="screen: RDDID only")
     ap.add_argument("--out", help="screen: the PNG to write (default in --runs-dir)")
     ap.add_argument("--dummy", type=int, choices=range(9), help="screen: dummy clocks before the pixels "
                     "(default: 8 for a frame read, the best guess from the data for a small region)")
     ap.add_argument("--band", type=int, help="screen: rows a halt for a frame read (default 8)")
+    ap.add_argument("--no-hold", action="store_true", help="screen: no screen hold, even when the ELF "
+                    "has pmr171_scrhold: only halts until SPI2 is idle")
     ap.add_argument("--nor-dir", default=DEFAULT_NOR, help="nor-read: the folder for the dump (outside the repository)")
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "
@@ -3913,10 +5031,28 @@ def main(argv=None):
                     help="watch: a bit changed for longer than this moves to the baseline "
                          "(default %d)" % WATCH_STUCK_S)
     ap.add_argument("--value", type=int, help="ft8-mode: the value to write (0-%d), with --write" % FT8_MODE_MAX)
+    ap.add_argument("--span", choices=tuple(SPANS), default="14",
+                    help="save-store: the sectors to save (default 14; 10-13 the stores our image writes)")
+    ap.add_argument("--from", dest="from_file",
+                    help="restore-store: write sectors 10-13 from this save-store --span 10-13 file "
+                         "(checked against its .sha256) instead of the backup; flash-boot-test: write "
+                         "them first, then the ELF, in one halted session with one reset")
+    ap.add_argument("--allow-other-radio", action="store_true",
+                    help="restore-store, flash-boot-test --from: write a file saved from another radio, or "
+                         "one with no FILE.unit record; it brings that radio's PA bias and meter trims")
+    ap.add_argument("--keep-10-11", action="store_true",
+                    help="restore-app: write sectors 1-9 only; refused when the backup's app goes on into sectors 10-11")
+    ap.add_argument("--allow-older-image", action="store_true",
+                    help="flash-boot-test: write an image from before the settings moved to sectors 12-13 over the new "
+                         "store: it starts with the settings of the day of the move and can't save channels")
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
-                    "field by field); address and size from the ELF" % SYM_DEFAULT)
+                    "field by field); address and size from the ELF. A word-aligned symbol reads as its words in hex; "
+                    "a byte or unaligned one (at most %d words; more with --bytes) as the aligned words holding it, then its "
+                    "bytes and, up to 4 bytes, its value" % (SYM_DEFAULT, SYM_MAX_WORDS))
     ap.add_argument("--offset", type=lambda v: int(v, 0), help="symbol: the byte offset into it to start "
-                    "at (a multiple of 4, e.g. 0x190)")
+                    "at (a multiple of 4, e.g. 0x190; any byte with --bytes)")
+    ap.add_argument("--bytes", type=int, help="symbol: bytes to read from --offset, any start and "
+                    "length inside the symbol (read as the words that cover them)")
     ap.add_argument("--words", type=int, help="symbol: words to read (default up to %d; at most %d, "
                     "never past the symbol's end)" % (SYM_MAX_WORDS, SYM_CAP_WORDS))
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
@@ -3955,7 +5091,7 @@ def main(argv=None):
                                              utc("%Y-%m-%d %H:%M:%S UTC")))
     if not args.dry_run:
         tmp_sweep()
-        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        for sig in STOP_SIGNALS:
             signal.signal(sig, on_stop)
     tmp = "<tmp>" if args.dry_run else tempfile.mkdtemp(prefix="%s%d-" % (TMP_PREFIX, os.getpid()))   # 0700
     if not args.dry_run:
@@ -3986,6 +5122,12 @@ def main(argv=None):
             print("openocd " + " ".join(OPENOCD_CFG))
             print("guards: " + "; ".join(GUARD_CMDS))
             if args.row in WRITE_ROWS:
+                if ctx.get("heads"):
+                    print("an older image: refused if these find the new store: " + "; ".join(older_reads(ctx["heads"])))
+                if ctx.get("room"):
+                    print("sectors 10-11 written: refused if these find settings that never moved: " + "; ".join(room_reads(ctx["room"])))
+                    if ctx.get("keep"):
+                        print("sectors 10-11 left as they are if these find an older build's settings that did move")
                 print("reads before the write: " + "; ".join(WRITE_READS))
             print("row %s: %s" % (args.row, "; ".join(cmds) if cmds else "(guards only)"))
             if args.row == "iwdg-reset":
@@ -3998,7 +5140,8 @@ def main(argv=None):
                       "to %d s, record its interface strings" % (USB_DEVICES, ROM_WAIT_S))
                 print("leave (always, whatever happened): " + "; ".join(ROM_LEAVE_CMDS))
             return 0
-        g, line = run_guards(rec)
+        from_file = getattr(args, "from_file", None)
+        g, line = run_guards(rec, unit=args.row == "save-store" or bool(from_file))
         summary.append(line)
         if cmds:
             if args.row in FLASH_ROWS + RESET_ROWS + RAM_ROWS and g["level"] != 0:
@@ -4009,6 +5152,9 @@ def main(argv=None):
                 raise Refused("IWDG1_SW %d, SWAP_BANK %d: write and reset rows need IWDG1_SW "
                               "1 (IWDG started by software) and SWAP_BANK 0 (banks not swapped)"
                               % (g["iwdg1_sw"], g["swap_bank"]))
+            ctx["unit"] = g.get("unit")
+            if from_file:   # fix-6-1 3: before any write
+                summary.append(check_unit(from_file, g["unit"], args.allow_other_radio, rec))
             pids = other_openocd()
             if pids:
                 raise Refused("another openocd started (pid %s)" % ", ".join(pids))
@@ -4016,12 +5162,21 @@ def main(argv=None):
                 code, s = run_core(rec, cmds, ctx)
             elif args.row == "rom-dfu":
                 code, s = run_rom_dfu(rec, cmds)
+            elif args.row == "store-fault":
+                code, s = run_store_fault(rec, cmds, ctx)
             elif args.row in RESET_ROWS:
                 code, s = RESET_RUNS[args.row](rec)
             elif args.row == "watch":
                 check_ops(args.row, cmds)
                 code, s = run_watch(cmds, ctx, rec)
             elif args.row in WRITE_ROWS:
+                if ctx.get("room"):
+                    summary.append(check_room(ctx, rec))
+                    cmds = ctx.get("cmds", cmds)
+                if ctx.get("heads"):
+                    summary.append(check_older(ctx, rec))
+                elif ctx.get("older") and args.allow_older_image:
+                    summary.append("older image: written over whatever store the radio has (--allow-older-image)")
                 code, s = run_write(args.row, cmds, ctx, rec)
             else:
                 check_ops(args.row, cmds)
@@ -4054,6 +5209,8 @@ def main(argv=None):
                     code, s = decode_rom_check(parse_reads(out), rec)
                 elif args.row == "key":
                     code, s = decode_key(parse_reads(out), ctx["word"])
+                elif args.row == "relay-start":
+                    code, s = decode_relay_start(parse_reads(out), ctx, rec)
                 elif args.row == "symbol":
                     code, s = decode_symbol(parse_reads(out), ctx, rec)
                 elif args.row == "ft8-mode":

@@ -13,7 +13,7 @@
  * Nothing stores or sends an app's position, so the shift moves no number on the wire or in the store. */
 const ua_app_t ua_apps[UA_APPS] = {
     { "DMR", "DMR", "Digital voice on DMR. The stock app, kept.", UA_K_NOT_BUILT },
-    { "A-CALL", "ACL", "Auto-call texts in CW, RTTY or PSK31, sent from keys 1-8.", UA_K_ACALL },
+    { "A-CALL", "ACL", "Auto-call texts in CW, RTTY, PSK31 or Hell, sent from keys 1-8.", UA_K_ACALL },
     { "GPS", "GPS", "Position, compass and time.", UA_K_GPS },
     { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_HOP },
     { "MUSIC", "MUS", "A phone's music over Bluetooth to the speaker.", UA_K_MUSIC },
@@ -236,9 +236,51 @@ unsigned ua_set_rows(const ua_state_t *s, uint16_t *o)   /* settings-time: a row
     uint16_t a[ST_ROWS]; unsigned k = 0;
     const unsigned n = st_rows(s->group, s->model ? s->model : ST_M_PMR171, a, ST_ROWS);
     for (unsigned i = 0; i < n; i++)
-        if (st_shown(a[i])) o[k++] = a[i];
+        if (st_shown(a[i]) && (a[i] != ST_R_RESETSTORE || s->store_closed))   /* store-v2-fix-4: Reset store only while closed */
+            o[k++] = a[i];
     return k;
 }
+const char ua_rs_title[] = "Reset store, restart?";
+const char *const ua_rs_lines[UA_RS_LINES] = {
+    "Switch off and on first. Erases",    /* fix-123-1 3: a power-off clears the count */
+    "all keys, changes since the move,",  /* review of #414: a cleared key never comes back, so none does */
+    "channels not in the app's backup.",
+};
+const char *const ua_rs_other[UA_RS_LINES] = {   /* store-asks 3: READ ONLY, TX OFF or not moved */
+    "Erases the store the other build",
+    "wrote: channels, settings, keys.",    /* store-next-5: 34 characters fit the page's margin */
+    "To keep it, install that build.",     /* fix-123-2: its store is kept when it is installed again */
+};
+const char *const ua_rs_moved[UA_RS_LINES] = {   /* fix-123-1 1: not moved, the earlier build's channels */
+    "Erases channels the earlier build",
+    "saved: those not in the app's",
+    "backup lost; settings, keys kept.",
+};
+static const char *const ua_rs_kept[UA_RS_LINES] = {   /* store-next-4: damaged, the other sector's good copy kept */
+    "Keeps the good copy, erases the",
+    "damaged one. Only changes saved in",
+    "the damaged one are lost.",
+};
+static const char *const ua_rs_damaged[UA_RS_LINES] = {   /* store-next-7: off and on doesn't help a damaged store */
+    "Erases the damaged copy, all keys,",
+    "changes since the move, channels",
+    "not in the app's backup.",
+};
+static const char *const ua_rs_gone[UA_RS_LINES] = {   /* layout-11: the image is where the settings from before the move were */
+    "Erases settings, keys, channels.",
+    "Starts on defaults. Check TX lock.",
+    "Then restore the app's backup.",
+};
+/* over: the image reaches sector 10, so there is nothing from before the move to go back to */
+const char *const *ua_rs_text(unsigned offer, int over)
+{
+    if (over && offer != 2u && offer != 4u)
+        return ua_rs_gone;
+    return offer == 5u ? ua_rs_damaged : offer == 2u ? ua_rs_other : offer == 3u ? ua_rs_moved : offer == 4u ? ua_rs_kept : ua_rs_lines;
+}
+const char ua_rs_yes[] = "Yes, reset";
+const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";
+const char ua_rs_going[] = "Store reset, restarting";
 
 int ua_set_entry(const ua_state_t *s)
 {
@@ -353,9 +395,30 @@ static ua_out_t text_key(ua_state_t *s, unsigned e, unsigned key, int is_long, i
         s->edit = 0;
         s->msg = NULL;
         return out(UA_A_VALUE, s->row);
+    case UK_CHAR: {   /* a USB keyboard's: put in at the place; the row's own characters only */
+        char c = (char)arg;
+        if (c == '\b')
+            return text_key(s, e, UK_LR, 0, -1, io);
+        if (c >= 'a' && c <= 'z')
+            c = (char)(c - 'a' + 'A');
+        if (c == 0 || strchr(st_text_chars, c) == NULL || len >= (unsigned)st_table[e].hi || len >= ST_TEXT_MAX || s->tpos > len)
+            return none(s);
+        memmove(s->text + s->tpos + 1, s->text + s->tpos, len - s->tpos + 1);
+        s->text[s->tpos++] = c;
+        s->msg = NULL;
+        return out(UA_A_VALUE, s->row);
+    }
     default:
         return none(s);
     }
+}
+
+int ua_text_open(const ua_state_t *s)
+{
+    if (s->view == UA_V_ACALL)
+        return s->acl_edit != 0;
+    const int e = s->view == UA_V_SETPAGE && s->edit ? ua_set_entry(s) : -1;
+    return e >= 0 && st_table[e].kind == ST_TEXT;
 }
 
 static ua_out_t edit_key(ua_state_t *s, unsigned e, unsigned key, int is_long, int arg, const ua_io_t *io)
@@ -429,6 +492,8 @@ static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, cons
             return out(UA_A_CW_PANEL, 0);
         if (e == ST_R_FWUPDATE)
             return out(UA_A_FWUPDATE, 0);
+        if (e == ST_R_RESETSTORE)
+            return out(UA_A_RESETSTORE, 0);
         if (st_table[e].kind == ST_ACTION && e != ST_R_CWKEYER)   /* settings-g11 */
             return out(UA_A_ACT, (int32_t)e);
         if (!ok || st_table[e].kind == ST_ACTION || st_table[e].kind == ST_INFO || (st_table[e].kind == ST_TEXT && io->text_set == NULL))
@@ -597,6 +662,8 @@ static ua_out_t acall_key(ua_state_t *s, unsigned key, int is_long, int arg)
         else if (key == UK_LR && arg != 0) k = arg > 0 ? UA_T9_ACCEPT : UA_T9_DEL;
         else if (key == UK_MODE) k = UA_T9_MODE;
         else if (key == UK_DOT) k = UA_T9_PHRASE;
+        else if (key == UK_CHAR && arg == '\b') k = UA_T9_DEL;
+        else if (key == UK_CHAR && arg > 0 && arg < 0x80) return out(UA_A_ACALL, UA_ACL_CHAR + arg);
         return k < 0 ? none(s) : out(UA_A_ACALL, UA_ACL_T9 + k);
     }
     if (key == UK_LR && arg > 0 && s->acl_row >= UA_ACL_R_ON1 && s->acl_row < UA_ACL_ROWS) {   /* the picked slot's text */
@@ -845,7 +912,7 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
     about_put(&o[1], "OpenPMR commit", in->main_commit);
     about_put(&o[2], "UHSDR fork commit", in->fork_commit);
     about_put(&o[3], "Built", in->built);
-    about_put(&o[4], "Board", in->board ? in->board : "unknown: receive only");
+    about_put(&o[4], "Board", in->board ? in->board : "not known: receive only");
     about_put(&o[5], "Serial number", uid);
     about_put(&o[6], "Calibration from", src);
     about_put(&o[7], "Calibration", state);
@@ -950,13 +1017,18 @@ int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, 
     if (!t->on)
         return 0;
     t->on = 0;
-    if (hz_now != t->set)
-        return 0;   /* tuned in FT8: the radio is the operator's now */
-    if (mode_now == t->to && t->mode != t->to)
+    if (hz_now != t->set || mode_now != t->to)
+        return 0;   /* tuned in FT8, or a mode picked (the owner, 23 Dec 2026): the radio is the operator's now, the frequency stays */
+    if (t->mode != t->to)
         *mode = t->mode;   /* MENU: the mode back (UK_MODES, one not in the list, stays) */
     if (t->hz != hz_now)
         *hz = t->hz;
     return *mode < UK_MODES || *hz != 0;
+}
+
+int ua_ft8_stays(const ua_ft8_t *t, unsigned mode_now, uint32_t hz_now)
+{
+    return t->on && mode_now != t->to && hz_now == t->set && t->hz != t->set;
 }
 
 unsigned ua_text_mode(unsigned last)

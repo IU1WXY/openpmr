@@ -26,6 +26,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | TX meter (menu-out-fix: the lower meter while transmitting) | METER_MODE (156) | SWR, audio, ALC | SWR |
 | | Knobs follow TX (menu-out-fix: on TX and back, the on-screen knob items switch between their RX and TX ones) | FLAGS1 (170), `bit TX_AUTOSWITCH_UI_DISABLE`, on = bit clear | off, on | on |
 | 2 Sound | Key beep; beep pitch | BEEP_LOUDNESS with FLAGS2_KEY_BEEP_ENABLE; KEYBOARD_BEEP_FREQ | off, 1-20; Hz | store (10) |
+| | Volume: the Audio panel's, 0 mutes (ctl-rx) | `ts.rx_gain[RX_AUDIO_SPKR].value`, no store id of its own | 0-30 | 16 |
 | | Volume limit; handset volume | MAX_VOLUME; PMR171_HVOL | UHSDR's; 50-80 in 2 | store (16); 73 |
 | | Line out level | LINEOUT_GAIN | UHSDR's | store |
 | | RX bass, treble | BASS_GAIN, TREBLE_GAIN | -20 to 20 dB | 2, 0 |
@@ -35,10 +36,13 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | 3 Transmit | TX lock (TX) | TX_DISABLE (`ts.tx_disable` TX_DISABLE_ALWAYS) | off, on | off |
 | | TX range (TX) | PMR171_TX_RANGE | filters, regional, wide open | filters |
 | | Region (TX) | PMR171_REGION | not set, IARU 1, 2, 3, Canada, United States | not set |
-| | TX timer (TX) | "TOT-TIMER" | off, 40-60 s | store (60 s) |
-| | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (25 W) |
+| | TX timer (TX) | "TOT-TIMER" | 40-60 s, off, 2, 3, 5, 10 min | store (60 s) |
+| | Power in watts (TX) | none: ours (pwr-watts) | steps, 1-50 W in 0.5 W | store 989 (steps) |
+| | 100 % means 20 W (TX) | none: ours (watts-power) | off, on: CAT 0x28's percent as 0.2 W each | store 1014 (off) |
+| | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (20 W) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
 | | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, 5 C under it step 1, key-up again from 6 C under it | store 878 (70 C) |
+| | 10 m and 6 m TX (TX) | none: ours (spur-guard) | off: no TX from 28.0 to 29.7 MHz, or from 50.0 to 54.0 MHz | store 1012 (off) |
 | | Tune power (TX) | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |
 | | Mic gain; line in gain; mic or line (TX) | MIC_GAIN; LINE_GAIN; "Mic/Line Select" | UHSDR's; line in gain also sets the TX gain of the source picked (line in right, USB audio, USB I/Q) | store |
 | | TX compressor | PMR171_TX_COMP (655) | off, 1-10 | off |
@@ -50,6 +54,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | AM TX filter (TX): off sends AM TX audio unfiltered | FLAGS1 (170), `bit AM_TX_FILTER_DISABLE`, on = bit clear | off, on | on |
 | | TX mutes line out (TX): off, with translation off or in CW, the line out carries a TX channel; on mutes it | FLAGS1 (170), `bit MUTE_LINEOUT_TX` | off, on | off |
 | 4 Receive | Tuning step | CONFIG_PMR171_TUNE_STEP (`uikeys`' table) | 1 Hz to 1 MHz, 7 steps | 100 Hz |
+| | RF gain: the RF and IF panel's (ctl-rx) | `pmr171_rfg`, no store id of its own | 0-100 in 2; 0-48 with preamp B | 54 |
+| | Preamp: the RF and IF panel's Preamp A/B (preamp-row); B only limits RF gain | `pmr171_ab`, no store id of its own | A, B | A |
 | | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
 | | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
 | | NR strength; NR type; LMS gain | DSP_NR_STRENGTH; PMR171_NR_TYPE; PMR171_LMS_GAIN | UHSDR's; spectral, leaky LMS; 1 to max | store; spectral; store |
@@ -85,8 +91,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | LSB/USB auto | LSB_USB_AUTO_SELECT (175) | off, on, on with USB on 60m | store |
 | | CW decoder block | CW_DECODER_BLOCKSIZE (411) | 8-128 | store |
 | | CW keyer: opens the keyer screen (speed, keyer, pitch, break-in; MODE twice, turn to CW, right arrow does the same) | `no store id`, an action | press the knob | - |
-| | AM on Mode; CW on Mode; Digital on Mode: off, the Mode key skips that mode | AM_MODE_DISABLE (152), `ts.demod_mode_disable` bits `AM, CW, DIGI`, on = bit clear; `CW and Digital have no store id of their own` | off, on, each | off; on; on |
-| | FM on Mode; SAM on Mode: off, the Mode key skips that mode (FM stays reachable on 10m with LSB/USB auto on) | `FLAGS2 bit FM_MODE_ENABLE`; `FLAGS1 bit SAM_ENABLE`, no store id of their own | off, on, each | off; off |
+| | CW on Mode; Digital on Mode: off, the Mode key's list leaves out that mode (Digital: DIGI, RTTY, PSK31 and FreeDV), except the mode in use; channels stored in it still come back in it | AM_MODE_DISABLE (152), `ts.demod_mode_disable` bits `CW, DIGI`, on = bit clear; `CW and Digital have no store id of their own` | off, on, each | on; on |
+| | AM on Mode, FM on Mode and SAM on Mode: hidden since am-fm-always, fm-recall and mode-rows (`development/hidden-settings.md`); the MODE key's list, the channel screen's MODE step, channel recall and CAT always set AM and FM; AM on Mode is the `AM` bit of 152 (on by default since mode-rows); SAM on Mode is hidden because SAM is reached by holding MODE in AM on the channel screen, which doesn't read that row | `FLAGS2 bit FM_MODE_ENABLE`; `FLAGS1 bit SAM_ENABLE`, no store id of their own | off, on, each | on; off; off |
 | | CW decoder: noise cut; spike cut; 3 Goertzel; tune helper; LED | CW_DECODER_FLAGS (430): `bit 0, bits 1-2, bit 3, bit 4, bit 5`; only noise cut has the store id as its row | off, on; off, spike, short pulse; off, on; off, on (the yellow line into the green box); off, on | on; off; off; on; on |
 | 6 Scan | Range, from, to | 554-556 | the band, two channels, channels list; 1-1000 | the band; 1; 1000 |
 | | On a signal, wait after, time on, stop level, priority channel | 557-560, PMR171_SCAN_SLEVEL (491) | 3 choices; 1-10 s; 1-30 s; S1-S15; off, 1-1000 | wait until it drops; 2 s; 5 s; store; off |
@@ -103,17 +109,18 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | CAT in sandbox: on, frequency changes by CAT do not switch bands or change the frequencies set by hand | FLAGS1 (170), `bit CAT_IN_SANDBOX`, no store id of its own | off, on | off |
 | 9 Radio | Fan on at; fan follows temperature | PMR171_FAN_TEMP; PMR171_FAN_AUTO | 30-70 °C; off, on | store (45 °C; on) |
 | | Tuner: on, auto, SWR matched, time, steps | "TUNER", "TUNER AUTO", "VSWR-TUNER", "TUNER TIME", "TUNER STEPS" | UHSDR's; 1.5-8.0 | store (3.0) |
+| | Hold TUNE: with the radio's own tuner off, a held TUNE works that tuner all the same, or sends about 7 W for an outside tuner, 3 s at most and never over the power set, on the bands with a power table (tune-outside, tune-watts) | PMR171_TUNE_HOLD (1013) | Radio's tuner, Outside tuner | store (Radio's tuner) |
 | | Tuner search: the stock's (bypass read first, then stops at the first SWR within 5 % of SWR matched) or ours (long, on towards 1.2) | PMR171_TUNER_SEARCH (877) | stock, long | store (stock) |
 | | Low voltage threshold | "Low Voltage Threshold" | UHSDR's | store |
 | | Tuner state (TX): what the tuner is doing now, read only | PMR171_TUNER_MATCH (571) | info: bypassed, a band's match, or none | none |
 | | Clear tuner memory (TX group): clears every saved tuner match after a second press; refused during TX and during a tune. The memory: 24 matches, one for each part of a band (±0.5 % of the frequency it was stored at), in ids 571-618, 2 each; 879 marks the form. Today's one match per band is carried over as that band's fallback | none (an action) | action | none |
 | 10 Crypt and hopping | Crypt on, key slot, receive, own id, target id (keys stay in the Keys app) | PMR171_CRYPT, _CRYPT_KEY, _CRYPT_RX, _OWN_ID, _TARGET_ID | off, on; 1-4; off, on; 1-255; 0-255 | store |
 | | Hop on, set, start, end, step, first and last channel, rate, pattern, time, hold | PMR171_HOP_* | off, on; a range, memories; start 0-999999 kHz (0 is the dial); end 0-999999 kHz (0 is 19 steps above the start); step 1-1000 kHz; first and last memory 1-1000; rate 1-50 a second (1, 2, 4, 5, 8, 10, 20, 25, 40, 50); keyed, stock order; auto, GPS only, bursts only; hold 5-300 s in 5 | off; a range; dial; auto; 25 kHz; 1; 10; 10; keyed; auto; 30 s |
-| 11 System | Firmware update (USB); import channels; load channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
+| 11 System | Firmware update (USB); import channels; clear old channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
 | | About: firmware, based on, build, bootloader, CPU, flash, RF board | System Info's lines | info | - |
 | | Calibration: frequency, S-meter, voltmeter, per-band power and SWR trims | imported from the stock (PMR171_CALIB_IMPORTED) | info, read only (question 2) | - |
 | | Frequency calibration (TX), dBm calibration, voltmeter calibration (menu-out-fix: UHSDR's values the image still reads, ranges as its menu; in System, not a 12th group, whose id 0xD00C must stay unused) | FREQ_CAL (75), DBM_CALIBRATE (379), VOLTMETER_CALIBRATE (178) | -1499 to 1499 tenths of a ppm; -100 to 100 dB; 0-200 | store |
-| | Frequency translation (TX), RX codec gain, TX start muting (TX) | FREQ_CONV_MODE (174), RX_CODEC_GAIN (9), TXRX_SWITCH_AUDIO_MUTE_DELAY (297) | off, +6, -6, +12, -12 kHz; 0-8, auto; 0-250 ms in 10 | store |
+| | Frequency translation (TX; AM, FM and CW need it, so picking one turns it on at -12 kHz and off is refused in them), RX codec gain, TX start muting (TX) | FREQ_CONV_MODE (174), RX_CODEC_GAIN (9), TXRX_SWITCH_AUDIO_MUTE_DELAY (297) | off, +6, -6, +12, -12 kHz; 0-8, auto; 0-250 ms in 10 | store |
 | | ALC release, ALC input gain (TX; set only at the custom compressor level, as the menu) | ALC_DECAY_TIME (157), ALC_POSTFILT_TX_GAIN (158) | 0-20; 1-25 | store |
 | | Model check (TX): the answer when the saved model names another radio; a matching radio is never asked | PMR171_MODEL_ASK (671) | not asked (receive only until asked at the next start), PMR-171, TX at own risk, receive only | not asked |
 | | About: RAM size, audio codec found, clock found, licence (GPLv3 text in the source archive), GPS fix (satellites and 6-character grid, NO FIX, or OFF) | `no store id`, info lines | info | - |
@@ -135,7 +142,7 @@ Dropped, with why (UHSDR's ids, so nothing else changes):
 - XVTR offsets (2; the factor is in System), Koch lessons (4) and CW beacon (3) now in Modes, FM radio in Sound (menu-out-fix; questions 4 and 5). SAT TRACK and SAT LIST, GPS FIX, TUNER STATE, Bluetooth family: moved to their apps, not dropped. Hall of Fame: in About.
 
 Lists the rows check keeps (`tools/settings-rows-check.py`), each with why a store field or flag bit has no row:
-- HELD, 11 calibration fields and 2 band-scale bits: the image reads them, but a wrong value can weaken a protection, so they get no row and the store keeps their saved or imported values. SENSOR_NULL and the 8 DETECTOR_COUPLING_COEFF fields (2200m, 630m, 160m, 80m, 40m, 20m, 15m, 6m) feed the power and SWR the trip reads; PA_BIAS and PA_CW_BIAS go to the PA bias DAC, which the TX drive also uses. The two bits, FLAGS2 LOW_BAND_BIAS_REDUCE (below 8 MHz) and HIGH_BAND_BIAS_REDUCE (8 MHz up), say how a band's power calibration is read: off, it is divided by 100 and not 400, so one toggle quadruples the drive against the calibration. A row for any of them fails the check.
+- HELD, 11 calibration fields and 2 band-scale bits: the image reads them, but a wrong value can weaken a protection, so they get no row and the store keeps their saved or imported values. SENSOR_NULL feeds the power and SWR the trip reads. The 8 DETECTOR_COUPLING_COEFF fields (2200m, 630m, 160m, 80m, 40m, 20m, 15m, 6m) did too; the meter now takes the stock's factors from the calibration chip at every start (`docs/reports/stock-cpl.md`), and the fields stay on the list with no row. PA_BIAS and PA_CW_BIAS go to the PA bias DAC, which the TX drive also uses. The two bits, FLAGS2 LOW_BAND_BIAS_REDUCE (below 8 MHz) and HIGH_BAND_BIAS_REDUCE (8 MHz up), say how a band's power calibration is read: off, it is divided by 100 and not 400, so one toggle quadruples the drive against the calibration. A row for any of them fails the check.
 - NOT_READ, 25 store fields and 7 flag bits: the image never reads the stored value (no use has a line in the built image's line table), so a row would do nothing. Some were only read by UHSDR's menu or code this build leaves out; the step size and the two I2C speeds are overwritten at start; TCXO_STATE came off the rows when legacy-temp put the temperature code under the board switch. The 7 bits are the band-button and FWD/REV swaps, the frequency limit relax, the scope light, UHSDR's TX outside bands (our TX range governs that), the touch screen's X/Y flip and menu inverse scrolling.
 - Touch-only bits, 2: FLAGS1 REVERSE_X_TOUCHSCREEN and REVERSE_Y_TOUCHSCREEN are read only to set up a touch panel, and none is fitted. They are kept apart from NOT_READ, so a future touch board shows up here.
 - INTERNAL, 30 store fields that are no setting: bookkeeping (the entry count, the version, the zero location), state the panel's own keys and knobs set (audio gain, TX power, DSP mode, memory mode, the manual notch and peak, RF gain, A/B, spectrum magnify, scale, size and graticule, the compressor level, the digital mode), the six touch panel calibration words (no touch panel), the TX range's Regional mirror and the one-time SWR step flag, the notch buffer length and taps (one value each), and BAND_REGION, which follows our region setting.

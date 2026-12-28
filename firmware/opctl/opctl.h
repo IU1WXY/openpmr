@@ -12,9 +12,13 @@
 #include "oproto.h"
 #include "opctl_usb.h"   /* the "USB control" setting's values and default */
 
+
 #define OPCTL_TX_WAIT_MS   500u    /* a key-up not seen in TX by then was refused by the TX check */
 #define OPCTL_PROMPT_MS    60000u  /* an unanswered prompt refuses */
+/* A press that may answer a question on the screen (the control prompt, the way back to the stock): begun
+ * OPCTL_KEY_GUARD_MS or later after it was drawn, across the tick's wrap. */
 #define OPCTL_KEY_GUARD_MS 300u    /* a press must begin this long after the prompt was drawn */
+static inline bool opctl_press_counts(uint32_t press_ms, uint32_t shown_ms) { return (int32_t)(press_ms - shown_ms) >= (int32_t)OPCTL_KEY_GUARD_MS; }
 #define OPCTL_REFUSE_MS    10000u  /* after a refusal, CONTROL is refused at once for this long */
 
 enum opctl_tx { OPCTL_TX_KEEP = 0, OPCTL_TX_ON = 1, OPCTL_TX_OFF = 2 };
@@ -42,6 +46,7 @@ struct opctl {
 struct opctl_radio {
     bool tx;                  /* in TX */
     bool tx_req;              /* a key-up asked for, not yet done (ts.ptt_req) */
+    bool on_air;              /* any TX or carrier, the TUNE, tune or sweep a PTT may take over included: no retune */
     bool tx_disabled;
     bool split;
     uint32_t rx_hz, tx_hz;
@@ -57,6 +62,10 @@ void    opctl_share(struct opctl *c, const struct opctl *const *ports, uint8_t n
 /* The port's kind and the "USB control" setting: with usb and OPCTL_USB_ALLOW a CONTROL is granted
  * without the prompt (still one port at a time, still the refusal's hold-off).  Call it each pass. */
 void    opctl_usb_control(struct opctl *c, bool usb, uint8_t setting);
+/* fix-347-2: whether this port holds control now, or a CONTROL on it would be granted now with no prompt (as
+ * opctl_msg grants it: "USB control" Allow on the cable, no port engaged, no refusal's hold-off). A client that can't
+ * wait on the prompt (UHSDR's FT-817 EEPROM write) goes on only then. */
+bool    opctl_grant_now(const struct opctl *c, uint32_t now);
 /* Whether this port holds control, waits on the prompt or keys. */
 bool    opctl_engaged(const struct opctl *c);
 /* Whether this port holds control now: a SET_VALUE or SET_STEP in progress goes on only

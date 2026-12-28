@@ -178,6 +178,8 @@ static void k_reset(void)
     k.tx_hz = 14074000u;
 }
 
+static int bt_yes(void) { return 1; }          /* bt-cat-ask: the owner allowed the Bluetooth connection */
+
 static void t_echo(void)
 {
     k_reset();
@@ -306,7 +308,14 @@ static void t_badcrc_port(void)
     /* each reply goes out on its own frame's interface */
     CHECK(send1(CAT_IF_USB, CAT_MODEL_INFO, NULL, 0) == 1 && sent_if == CAT_IF_USB);
     CHECK(send1(CAT_IF_RS232, CAT_MODEL_INFO, NULL, 0) == 1 && sent_if == CAT_IF_RS232);
+    CHECK(send1(CAT_IF_BT, CAT_SPK_VOL, D(3)) == 0);   /* bt-cat-ask: a set from Bluetooth needs the owner's allow (test_btcat) */
+    CHECK(send1(CAT_IF_BLE, CAT_SPK_VOL, D(3)) == 0);
+    const struct cat_radio_ops *const was = kc.ops;
+    struct cat_radio_ops allowed = *was;
+    allowed.bt_allowed = bt_yes;
+    kc.ops = &allowed;
     CHECK(send1(CAT_IF_BT, CAT_SPK_VOL, D(3)) == 1 && sent_if == CAT_IF_BT && is_echo());
+    kc.ops = was;
     CHECK(send1(CAT_IF_USB, CAT_STATUS, NULL, 0) == 1 && sent_if == CAT_IF_USB);
 }
 
@@ -343,6 +352,11 @@ static void t_channel_refused(void)
     const int refused_replies = send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32);
     be_refuse = 0;
     CHECK(refused_replies == 0);
+    /* a number past 999 is refused with no reply, never written over channel 999 (bt-cat-ask) */
+    CHECK(chan_write_wire(CHAN_COUNT, w) == -1 && chan_write_wire(0xFFFF, w) == -1 && !memcmp(&store_cell, &was, sizeof was));
+    w[0] = CHAN_COUNT >> 8; w[1] = CHAN_COUNT & 0xFF;
+    CHECK(send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32) == 0 && !memcmp(&store_cell, &was, sizeof was));
+    w[0] = 0; w[1] = 42;
     CHECK(send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32) == 1 && is_echo());
 }
 
@@ -600,6 +614,7 @@ static void t_hamlib(void)
 static int32_t cal_vals[11]; static int cal_sets; static uint8_t cal_last_id;
 static int32_t k_cal_get(uint8_t id) { return id < 11 ? cal_vals[id] : 0; }
 static void k_cal_set(uint8_t id, int32_t v) { cal_sets++; cal_last_id = id; if (id < 11) cal_vals[id] = v; }
+static void k_cal_set_clamp(uint8_t id, int32_t v) { (void)v; k_cal_set(id, 0); }   /* a hook that clamps */
 static uint8_t k_params(uint8_t out[30])
 {
     static const uint8_t pos[] = { CAT_P_SVOL, CAT_P_HVOL, CAT_P_MIC, CAT_P_CMP, CAT_P_BASS,
@@ -656,10 +671,10 @@ static void t_cw_cat(void)
     CHECK(w[CAT_P_KEY_MODE] == 2 && w[CAT_P_DELAY] == 9 && w[CAT_P_TRAINING] == 1
           && w[CAT_P_STF] == 75 && w[CAT_P_STG] == 7 && w[CAT_P_SPEED] == 22
           && w[CAT_P_DECODE] == 1 && w[CAT_P_THRESH] == 32 && w[CAT_P_33] == 1);
-    /* 0x55-0x64: get (d0 0) and set (d0 != 0) per id; 0x60, 0x61 carry + 100 */
+    /* 0x55-0x64: get (d0 0) and set (d0 != 0) per id; 0x60-0x62 carry + 100 */
     static const struct { uint8_t cmd, id; int off; } cal[] = {
         { 0x55, 8, 0 }, { 0x56, 1, 0 }, { 0x57, 9, 0 }, { 0x58, 2, 0 }, { 0x59, 4, 0 },
-        { 0x60, 3, 100 }, { 0x61, 7, 100 }, { 0x62, 5, 0 }, { 0x63, 6, 0 }, { 0x64, 10, 0 },
+        { 0x60, 3, 100 }, { 0x61, 7, 100 }, { 0x62, 5, 100 }, { 0x63, 6, 0 }, { 0x64, 10, 0 },
     };
     for (unsigned i = 0; i < sizeof cal / sizeof cal[0]; i++) {
         CHECK(cat_cal_id(cal[i].cmd) == cal[i].id && cat_cal_offset(cal[i].cmd) == cal[i].off);
@@ -670,6 +685,11 @@ static void t_cw_cat(void)
               && sent_data[0] == 1 && sent_data[1] == 150 && cal_sets == 1 && cal_last_id == cal[i].id
               && cal_vals[cal[i].id] == 150 - cal[i].off);
     }
+    /* a set replies with the byte sent, not the value the hook kept (as the stock) */
+    ops.cal_set = k_cal_set_clamp;
+    CHECK(send1(CAT_IF_USB, 0x63, D(1, 250)) == 1 && sent_data[0] == 1 && sent_data[1] == 250
+          && cal_vals[6] == 0);
+    ops.cal_set = k_cal_set;
     CHECK(cat_cal_id(0x5A) == -1 && cat_cal_id(0x54) == -1 && cat_cal_id(0x65) == -1);
     CHECK(send1(CAT_IF_USB, 0x5A, D(1, 2)) == 1 && is_echo());   /* not one: echo */
     ops.cal_get = NULL;
@@ -766,14 +786,16 @@ static void t_spectrum_reply(void)
 /* tx-vu: a CAT mode set applies LSB and USB on any frequency; the others as the radio's enable says */
 static void t_cat_mode(void)
 {
-    CHECK(cat_mode_applies(CAT_M_USB, 0, 0) == 1 && cat_mode_applies(CAT_M_LSB, 0, 0) == 1);
-    CHECK(cat_mode_applies(CAT_M_USB, 1, 1) == 1);
+    CHECK(cat_mode_applies(CAT_M_USB, 0) == 1 && cat_mode_applies(CAT_M_LSB, 0) == 1);
+    CHECK(cat_mode_applies(CAT_M_USB, 1) == 1);
     /* cat-modes (tx-review-7 item 4): AM applies with UHSDR's AM enable off, its default */
-    CHECK(cat_mode_applies(CAT_M_AM, 0, 1) == 1 && cat_mode_applies(CAT_M_CWR, 0, 1) == 0);
-    CHECK(cat_mode_applies(CAT_M_AM, 1, 0) == 1 && cat_mode_applies(CAT_M_DIGI, 1, 0) == 1);
+    CHECK(cat_mode_applies(CAT_M_AM, 1) == 1 && cat_mode_applies(CAT_M_CWR, 1) == 1);
+    /* mode-hidden-cat (the owner, 22 Dec 2026): CW and DIGI hidden from the Mode key still apply */
+    CHECK(cat_mode_applies(CAT_M_CWR, 0) == 1 && cat_mode_applies(CAT_M_DIGI, 0) == 1);
+    CHECK(cat_mode_applies(CAT_M_AM, 0) == 1 && cat_mode_applies(CAT_M_DIGI, 0) == 1);
     /* tx-vu-2: NFM at 7.165 MHz with "FM on Mode" off (its default): applies; without the FM path, not */
-    CHECK(cat_mode_applies(CAT_M_NFM, 0, 1) == 1 && cat_mode_applies(CAT_M_NFM, 1, 1) == 1);
-    CHECK(cat_mode_applies(CAT_M_NFM, 1, 0) == 0 && cat_mode_applies(CAT_M_NFM, 0, 0) == 0);
+    CHECK(cat_mode_applies(CAT_M_NFM, 1) == 1 && cat_mode_applies(CAT_M_NFM, 1) == 1);
+    CHECK(cat_mode_applies(CAT_M_NFM, 0) == 0 && cat_mode_applies(CAT_M_NFM, 0) == 0);
 }
 
 /* tx-vu-2 (tx-review-6 finding 1): a 0x0A while keyed changes nothing; the echo still goes */
@@ -850,6 +872,8 @@ static int cf_off, cf_copy_echoed, cf_off_echoed;
 static void cf_vfo_copy(void) { cf_copy++; cf_copy_echoed = is_echo(); }   /* cat-fill-2: echo first */
 static void cf_power_off(void) { cf_off++; cf_off_echoed = is_echo(); }
 static void cf_select(bool b) { cf_sel = b; }
+static int cf_busy;
+static int cf_ab_busy(uint8_t d0) { (void)d0; return cf_busy; }   /* recall-keyed-17 */
 static void cf_set_clock(const uint8_t t[6]) { memcpy(cf_clock, t, 6); cf_clock_n++; }
 static bool cf_in_tx(void) { return cf_tx; }
 static void cf_level(uint8_t cmd, int32_t v) { cf_lcmd = cmd; cf_lv = v; }
@@ -882,7 +906,7 @@ static void t_cat_fill(void)
     cat_status_encode(&s, o);
     CHECK(o[22] == (0x80 | 0x15) && o[23] == ((2 << 6) | 0x3F) && o[14] == 120 && o[16] == 0);
 
-    struct cat_ctl_set m[2];
+    struct cat_ctl_set m[3];
     CHECK(cat_ctl_map(CAT_COMPRESSION, 0, m) == 1 && m[0].ctl == CAT_CTL_COMP && m[0].v == -1);
     CHECK(cat_ctl_map(CAT_COMPRESSION, 14, m) == 1 && m[0].v == 13);
     CHECK(cat_ctl_map(CAT_FILTER, 40, m) == 1 && m[0].ctl == CAT_CTL_FILTER && m[0].v == 40);
@@ -890,6 +914,24 @@ static void t_cat_fill(void)
     CHECK(cat_ctl_map(CAT_NB, 0, m) == 1 && m[0].ctl == CAT_CTL_NB && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_SPEC_RATE, 1, m) == 1 && m[0].ctl == CAT_CTL_SPEC_SPEED && m[0].v == 30);
     CHECK(cat_ctl_map(CAT_SPEC_RATE, 31, m) == 1 && m[0].v == 0);   /* cat-fill-2: off */
+    /* rx-fixes: 0x23 and 0x24 read back in 0x2E as the stock does. The stock's 0x23 (0x08058258) stores
+     * 21 - clamp(d0, 1, 20) and its 0x24 (0x0805829c) 31 - clamp(d0, 1, 30); 0x2E reports 21 - and 31 -
+     * the stored byte (bw-cat-trace.md:32), so both read back the clamped d0. Ours: 0x24 d0 31 is off. */
+    for (int d = 0; d <= 22; d++) {
+        uint8_t want = (uint8_t)(d < 1 ? 1 : d > 20 ? 20 : d);
+        CHECK(cat_ref_level(d) == want && cat_p_ref(cat_ref_level(d)) == want);
+    }
+    for (int d = 0; d <= 33; d++) {
+        uint8_t want = (uint8_t)(d == 31 ? 31 : d < 1 ? 1 : d > 30 ? 30 : d);
+        CHECK(cat_ctl_map(CAT_SPEC_RATE, d, m) == 1 && m[0].v >= 0 && m[0].v <= 30
+              && cat_p_spec_speed((uint8_t)m[0].v) == want);
+    }
+    CHECK(cat_spec_speed(31) == 0 && cat_p_spec_speed(0) == 31);    /* off reads 31, as set */
+    CHECK(cat_spec_speed(32) == 1 && cat_p_spec_speed(1) == 30);    /* the stock's clamp to 30 */
+    /* r6-speed-2 (through rx-fixes' cat_p_spec_speed): 0x2E byte 16 reads off as 31, so a read written back by 0x24 keeps it off */
+    CHECK(cat_p_spec_speed(0) == 31 && cat_p_spec_speed(1) == 30 && cat_p_spec_speed(30) == 1);
+    for (int32_t s = 0; s <= 30; s++)
+        CHECK(cat_ctl_map(CAT_SPEC_RATE, cat_p_spec_speed(s), m) == 1 && m[0].v == s);
     /* cat-fill-2: the stock's power bar, W x 16 (range 0) or x 70 (range 1), truncated, at most 127 */
     CHECK(cat_po_bar(0, 1.0f) == 16 && cat_po_bar(0, 2.5f) == 40 && cat_po_bar(0, 7.9f) == 126);
     CHECK(cat_po_bar(0, 0.06f) == 0 && cat_po_bar(0, 8.0f) == 127 && cat_po_bar(0, 20.0f) == 127);
@@ -901,13 +943,14 @@ static void t_cat_fill(void)
     CHECK(cat_ctl_map(CAT_XIT, -7, m) == 1 && m[0].ctl == CAT_CTL_XIT && m[0].v == -7);
     CHECK(cat_ctl_map(CAT_ATU, 1, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_ATU, 2, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 1);
-    CHECK(cat_ctl_map(CAT_CTCSS, 5 | (7 << 8) | (1 << 16), m) == 2 && m[0].ctl == CAT_CTL_TONE_TX
-          && m[0].v == 5 && m[1].ctl == CAT_CTL_TONE_RX && m[1].v == 7);
+    CHECK(cat_ctl_map(CAT_CTCSS, 5 | (7 << 8) | (1 << 16), m) == 3 && m[0].ctl == CAT_CTL_TONE_TX
+          && m[0].v == 5 && m[1].ctl == CAT_CTL_TONE_RX && m[1].v == 7
+          && m[2].ctl == CAT_CTL_TONE_BURST && m[2].v == 1);
     CHECK(cat_ctl_map(CAT_REF_LEVEL, 5, m) == 0);
 
     static struct cat_radio_ops fo;
     memset(&fo, 0, sizeof fo);
-    fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.set_clock = cf_set_clock;
+    fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.vfo_ab_busy = cf_ab_busy; fo.set_clock = cf_set_clock;
     fo.in_tx = cf_in_tx; fo.set_level = cf_level; fo.power_off = cf_power_off;
     fo.chan_mode = cf_chan_mode;
     fo.spec_type = cf_spec_type;
@@ -918,9 +961,17 @@ static void t_cat_fill(void)
     CHECK(send1(CAT_IF_USB, CAT_POWER, D(1)) == 1 && is_echo() && cf_off == 0);
     CHECK(send1(CAT_IF_USB, CAT_POWER, D(0)) == 1 && is_echo() && cf_off == 1 && cf_off_echoed);
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(31)) == 1 && cf_lcmd == CAT_SPEC_RATE && cf_lv == 31);
-    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 31);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(32)) == 1 && cf_lv == 30);   /* r6-speed: the stock's clamp, */
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 30);   /* not off                      */
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(0)) == 1 && cf_lv == 1);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(1)) == 1 && cf_lv == 1);   /* r6-speed-2: the edges */
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(30)) == 1 && cf_lv == 30);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(255)) == 1 && cf_lv == 30);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && cf_sel == 1 && cf_copy == 1);
+    cf_busy = 1;                            /* recall-keyed-17: a swap or A=B refused: no reply, nothing done */
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(0)) == 0 && cf_sel == 1);
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 0 && cf_copy == 1);
+    cf_busy = 0;
     cf_tx = true;
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && cf_copy == 1);   /* never in TX */
     cf_tx = false;
@@ -963,6 +1014,269 @@ static void t_cat_fill(void)
     CHECK(send1(CAT_IF_USB, 0x49, D(1)) == 1 && is_echo() && cf_hop_n == 4);   /* no hook: echo only */
 }
 
+/* -- cat-idle: the parser's idle drop and LEN cap (cat_parser_feed_at) -- */
+/* feeds b at *t, *t + step, ...; counts good status polls, and other frames in *bad */
+static int idle_feed(cat_parser_t *p, const uint8_t *b, size_t n, uint32_t *t, uint32_t step, int *bad)
+{
+    int good = 0;
+    cat_frame_t fr;
+    for (size_t i = 0; i < n; i++, *t += step)
+        if (cat_parser_feed_at(p, b[i], *t, &fr)) {
+            if (fr.crc_ok && fr.cmd == CAT_STATUS && fr.data_len == 0) good++;
+            else (*bad)++;
+        }
+    return good;
+}
+static uint32_t idle_clock;
+static uint32_t idle_now(void) { return idle_clock; }
+
+static void t_idle(void)
+{
+    uint8_t poll[CAT_MAX_FRAME];
+    const size_t np = cat_frame_build(poll, CAT_STATUS, NULL, 0);
+    static const uint8_t h255[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0xFF, 0x0B };   /* usbctl L6 */
+    static const uint8_t h60[]  = { 0xA5, 0xA5, 0xA5, 0xA5, 0x60, 0x0B };   /* a LEN in range */
+    cat_parser_t p;
+    uint32_t t = 1000;
+    int bad = 0;
+
+    /* LEN 255: no real command's, dropped at once; the next poll is answered with no gap */
+    cat_parser_init(&p);
+    CHECK(idle_feed(&p, h255, sizeof h255, &t, 1, &bad) == 0);
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 0 && p.len == 0);
+
+    /* LEN 0x60 with nothing behind it: a poll inside the gap is held, then answered
+     * late at the gap with the first after it (the idle hunt, Aram's review of #225) */
+    cat_parser_init(&p);
+    CHECK(idle_feed(&p, h60, sizeof h60, &t, 1, &bad) == 0);
+    t += 100;
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 0);
+    t += CAT_IDLE_MS;
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 2 && bad == 0 && p.len == 0);
+
+    /* a poll split across a pause just under the gap, bytes 1 ms apart (RS-232 at 9600 8N1),
+     * across the clock's wrap: still parsed */
+    cat_parser_init(&p);
+    t = 0xFFFFFF00u;
+    CHECK(idle_feed(&p, poll, 5, &t, 1, &bad) == 0);
+    t += CAT_IDLE_MS - 2;                        /* the next byte comes 499 ms after the last */
+    CHECK(idle_feed(&p, poll + 5, np - 5, &t, 1, &bad) == 1 && bad == 0 && p.len == 0);
+    /* the same split at the gap: the first part dropped, nothing parsed */
+    cat_parser_init(&p);
+    CHECK(idle_feed(&p, poll, 5, &t, 1, &bad) == 0);
+    t += CAT_IDLE_MS - 1;                        /* 500 ms */
+    CHECK(idle_feed(&p, poll + 5, np - 5, &t, 1, &bad) == 0 && bad == 0);
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 0);
+
+    /* a bad CRC still drops: handed on as crc_ok false, and the next poll parses */
+    uint8_t bc[CAT_MAX_FRAME];
+    memcpy(bc, poll, np);
+    bc[np - 1] ^= 0xFF;
+    cat_parser_init(&p);
+    CHECK(idle_feed(&p, bc, np, &t, 1, &bad) == 0 && bad == 1);
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 1 && p.len == 0);
+
+    /* a run of six A5: the frame syncs on the last four */
+    static const uint8_t a5[] = { 0xA5, 0xA5 };
+    cat_parser_init(&p);
+    bad = 0;
+    CHECK(idle_feed(&p, a5, sizeof a5, &t, 1, &bad) == 0);
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 0);
+
+    /* LEN CAT_MAX_LEN still waits and parses; one more is dropped */
+    static uint8_t big[CAT_MAX_FRAME], d[CAT_MAX_LEN - 2];
+    for (size_t i = 0; i < sizeof d; i++) d[i] = (uint8_t)i;
+    size_t nb = cat_frame_build(big, 0x40, d, CAT_MAX_LEN - 3);
+    cat_frame_t fr;
+    bool got = false;
+    cat_parser_init(&p);
+    for (size_t i = 0; i < nb; i++, t++) got = cat_parser_feed_at(&p, big[i], t, &fr);
+    CHECK(got && fr.crc_ok && fr.cmd == 0x40 && fr.data_len == CAT_MAX_LEN - 3 && p.len == 0);
+    nb = cat_frame_build(big, 0x40, d, CAT_MAX_LEN - 2);
+    int frames = 0;
+    for (size_t i = 0; i < nb; i++, t++) frames += cat_parser_feed_at(&p, big[i], t, &fr);
+    CHECK(frames == 0);
+
+    /* cat_rx stamps the bytes with ops->now_ms; without one, no idle drop (as before) */
+    struct cat_radio_ops ops = {0};
+    ops.fill_status = op_status; ops.now_ms = idle_now;
+    struct cat_ctx c;
+    cat_ctx_init(&c, &ops, my_send);
+    int before = sent_count;
+    idle_clock = 100; cat_rx(&c, CAT_IF_BT, h60, sizeof h60);
+    idle_clock = 300; cat_rx(&c, CAT_IF_BT, poll, np);
+    CHECK(sent_count == before);
+    idle_clock = 800; cat_rx(&c, CAT_IF_BT, poll, np);
+    CHECK(sent_count == before + 2 && sent_cmd == CAT_STATUS && sent_if == CAT_IF_BT);   /* held poll too */
+    ops.now_ms = NULL;
+    cat_ctx_init(&c, &ops, my_send);
+    before = sent_count;
+    cat_rx(&c, CAT_IF_USB, h60, sizeof h60);
+    cat_rx(&c, CAT_IF_USB, poll, np);
+    cat_rx(&c, CAT_IF_USB, poll, np);
+    CHECK(sent_count == before);
+}
+
+/* -- cat-resync: after a bad CRC the hunt goes on from the byte after its first
+ * sync byte, so real frames among a false frame's bytes are still answered -- */
+static void t_resync(void)
+{
+    uint8_t poll[CAT_MAX_FRAME];
+    const size_t np = cat_frame_build(poll, CAT_STATUS, NULL, 0);
+    static const uint8_t h60[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x60, 0x0B };   /* LEN 0x60: 101 bytes */
+
+    /* a false header, then polls 10 ms apart (under CAT_IDLE_MS): the 11 polls
+     * inside its 95 bytes are held, the 12th completes it, its CRC fails, and
+     * all 12 are answered then; every poll after it at once */
+    struct cat_radio_ops ops = {0};
+    ops.fill_status = op_status; ops.now_ms = idle_now;
+    struct cat_ctx c;
+    cat_ctx_init(&c, &ops, my_send);
+    const int before = sent_count;
+    idle_clock = 5000; cat_rx(&c, CAT_IF_USB, h60, sizeof h60);
+    for (int i = 1; i <= 11; i++) { idle_clock += 10; cat_rx(&c, CAT_IF_USB, poll, np); }
+    CHECK(sent_count == before);
+    idle_clock += 10; cat_rx(&c, CAT_IF_USB, poll, np);
+    CHECK(sent_count == before + 12 && sent_cmd == CAT_STATUS && sent_if == CAT_IF_USB);
+    int ok = 1;
+    for (int i = 13; i <= 30; i++) {
+        idle_clock += 10; cat_rx(&c, CAT_IF_USB, poll, np);
+        ok &= sent_count == before + i && sent_cmd == CAT_STATUS;
+    }
+    CHECK(ok && c.parser[CAT_IF_USB].len == 0);
+
+    /* the same with the polls split across the header and one byte at a time */
+    cat_ctx_init(&c, &ops, my_send);
+    int b2 = sent_count;
+    for (size_t i = 0; i < sizeof h60; i++) { idle_clock++; cat_rx(&c, CAT_IF_BT, &h60[i], 1); }
+    for (int k = 0; k < 20; k++)
+        for (size_t i = 0; i < np; i++) { idle_clock++; cat_rx(&c, CAT_IF_BT, &poll[i], 1); }
+    CHECK(sent_count == b2 + 20 && c.parser[CAT_IF_BT].len == 0);
+
+    /* a bad CRC with real frames inside: a SET_FREQ and a poll in an 0x3A
+     * frame's data.  The 0x3A is handed on as crc_ok false, then each inner
+     * frame with its data intact while bytes still follow it */
+    static const uint8_t fq[8] = { 0, 0xD6, 0xC0, 0x90, 0, 0x6B, 0xF9, 0x28 };
+    uint8_t inner[2 * CAT_MAX_FRAME], outer[3 * CAT_MAX_FRAME];
+    size_t ni = cat_frame_build(inner, CAT_SET_FREQ, fq, sizeof fq);
+    ni += cat_frame_build(inner + ni, CAT_STATUS, NULL, 0);
+    size_t no = cat_frame_build(outer, 0x3A, inner, ni);
+    outer[no - 1] ^= 0x5A;
+    cat_parser_t p;
+    cat_parser_init(&p);
+    cat_frame_t fr;
+    int seen = 0, order_ok = 1;
+    for (size_t i = 0; i < no; i++) {
+        bool got = cat_parser_feed(&p, outer[i], &fr);
+        while (got) {
+            if (seen == 0)      order_ok &= fr.cmd == 0x3A && !fr.crc_ok && fr.data_len == ni;
+            else if (seen == 1) order_ok &= fr.cmd == CAT_SET_FREQ && fr.crc_ok && fr.data_len == 8
+                                            && memcmp(fr.data, fq, 8) == 0;
+            else if (seen == 2) order_ok &= fr.cmd == CAT_STATUS && fr.crc_ok && fr.data_len == 0;
+            seen++;
+            got = cat_parser_next(&p, &fr);
+        }
+    }
+    CHECK(seen == 3 && order_ok && p.len == 0);
+    /* through cat_rx: the bad 0x3A unanswered, the poll answered */
+    cat_ctx_init(&c, &ops, my_send);
+    b2 = sent_count;
+    cat_rx(&c, CAT_IF_USB, outer, no);
+    CHECK(sent_count == b2 + 2 && sent_cmd == CAT_STATUS);
+    /* with a good CRC the 0x3A is taken whole and its data is only data: one echo */
+    no = cat_frame_build(outer, 0x3A, inner, ni);
+    b2 = sent_count;
+    cat_rx(&c, CAT_IF_USB, outer, no);
+    CHECK(sent_count == b2 + 1 && sent_cmd == 0x3A && c.parser[CAT_IF_USB].len == 0);
+
+    /* junk too short for a header goes at once; a lone sync byte is kept */
+    cat_parser_init(&p);
+    CHECK(!cat_parser_feed(&p, 0x00, &fr) && p.len == 0);
+    CHECK(!cat_parser_feed(&p, 0xA5, &fr) && p.len == 1);
+    CHECK(!cat_parser_feed(&p, 0x7E, &fr) && p.len == 1);   /* A5 7E: no sync run */
+    CHECK(!cat_parser_next(&p, &fr) && p.len == 1);
+}
+
+/* -- cat-idle-hunt: at the idle point a false header's frames are hunted, not
+ * cleared (Aram's review of #225) -- */
+/* feeds b from *t, 1 ms apart, as cat_rx does (cat_parser_next to false); puts
+ * each frame's cmd in cmds (0xFF a bad CRC, 0xFE a PTT that is not "off") */
+static int hunt_feed(cat_parser_t *p, const uint8_t *b, size_t n, uint32_t *t, uint8_t *cmds)
+{
+    int k = 0;
+    cat_frame_t fr;
+    for (size_t i = 0; i < n; i++, (*t)++) {
+        bool got = cat_parser_feed_at(p, b[i], *t, &fr);
+        while (got) {
+            uint8_t c = fr.crc_ok ? fr.cmd : 0xFF;
+            if (c == CAT_PTT && !(fr.data_len == 1 && fr.data[0] == 1)) c = 0xFE;
+            if (k < 8) cmds[k] = c;
+            k++;
+            got = cat_parser_next(p, &fr);
+        }
+    }
+    return k;
+}
+
+static void t_idle_hunt(void)
+{
+    static const uint8_t h60[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x60, 0x0B };   /* a LEN in range */
+    static const uint8_t off[] = { 1 };                                    /* 0x07 d0 1: unkey */
+    static const uint8_t junk[] = { 0x00 };
+    uint8_t ptt[CAT_MAX_FRAME], poll[CAT_MAX_FRAME], s[64], cmds[8];
+    const size_t nt = cat_frame_build(ptt, CAT_PTT, off, sizeof off);
+    const size_t np = cat_frame_build(poll, CAT_STATUS, NULL, 0);
+    cat_parser_t p;
+    cat_frame_t fr;
+    uint32_t t = 5000;
+    size_t ns;
+
+    /* Aram's case: LEN 0x60, a real PTT off, 500 ms quiet, one byte: the PTT off
+     * is handed out at that byte, the stale rest dropped, the byte kept */
+    memcpy(s, h60, sizeof h60);
+    memcpy(s + sizeof h60, ptt, nt);
+    ns = sizeof h60 + nt;
+    cat_parser_init(&p);
+    CHECK(hunt_feed(&p, s, ns, &t, cmds) == 0);
+    t += CAT_IDLE_MS - 1;                        /* 500 ms after the last byte */
+    CHECK(hunt_feed(&p, poll, 1, &t, cmds) == 1 && cmds[0] == CAT_PTT);
+    CHECK(p.len == 1 && !p.pend);
+    /* that byte began a poll: the rest of it is answered */
+    CHECK(hunt_feed(&p, poll + 1, np - 1, &t, cmds) == 1 && cmds[0] == CAT_STATUS && p.len == 0);
+
+    /* two frames behind the header and a partial third: both handed out in
+     * order, the partial dropped; a junk byte after the quiet goes too */
+    memcpy(s, h60, sizeof h60);
+    ns = sizeof h60;
+    memcpy(s + ns, ptt, nt);  ns += nt;
+    memcpy(s + ns, poll, np); ns += np;
+    memcpy(s + ns, poll, 5);  ns += 5;
+    cat_parser_init(&p);
+    CHECK(hunt_feed(&p, s, ns, &t, cmds) == 0);
+    t += CAT_IDLE_MS - 1;
+    CHECK(hunt_feed(&p, junk, 1, &t, cmds) == 2 && cmds[0] == CAT_PTT && cmds[1] == CAT_STATUS);
+    CHECK(p.len == 0 && !p.pend);
+    CHECK(hunt_feed(&p, poll, np, &t, cmds) == 1 && cmds[0] == CAT_STATUS && p.len == 0);
+
+    /* 499 ms quiet: no idle point, the header still waits for its LEN */
+    memcpy(s, h60, sizeof h60);
+    memcpy(s + sizeof h60, ptt, nt);
+    ns = sizeof h60 + nt;
+    cat_parser_init(&p);
+    CHECK(hunt_feed(&p, s, ns, &t, cmds) == 0);
+    t += CAT_IDLE_MS - 2;
+    CHECK(hunt_feed(&p, junk, 1, &t, cmds) == 0 && p.len == ns + 1);
+
+    /* a caller that stops before cat_parser_next returns false: the next byte
+     * ends the hunt first, so the byte after the quiet still comes before it */
+    cat_parser_init(&p);
+    CHECK(hunt_feed(&p, s, ns, &t, cmds) == 0);
+    t += CAT_IDLE_MS - 1;
+    CHECK(cat_parser_feed_at(&p, poll[0], t, &fr) && fr.cmd == CAT_PTT && fr.crc_ok && p.pend);
+    t++;
+    CHECK(hunt_feed(&p, poll + 1, np - 1, &t, cmds) == 1 && cmds[0] == CAT_STATUS && p.len == 0);
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
@@ -970,7 +1284,7 @@ int main(void)
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
     t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed(); t_cat_vfo_keyed();
-    t_cat_fill();
+    t_cat_fill(); t_idle(); t_resync(); t_idle_hunt();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;

@@ -30,6 +30,7 @@ enum decrx_mode { DECRX_OFF = 0, DECRX_NAVTEX = 1, DECRX_DSC_HF = 2, DECRX_DSC_V
 enum { DECRX_DEC_NAVTEX = 1, DECRX_DEC_DSC = 2, DECRX_DEC_HELL = 3 };
 /* an AX.25 frame: not a DECODE but the payload of PACKET (0x98): u8 port (0 RF), u8 flags, the frame without its FCS */
 #define DECRX_DEC_PACKET 0x98u
+#define DECRX_PKT_LOW_FEC 0x02u         /* PACKET record flags (b[1]): IL2P at the lower FEC level; stays on the radio */
 #define DECRX_APRS_LINE 64u             /* characters of a frame's screen line, SRC>DEST,PATH:info cut to fit */
 enum { DECRX_K_TEXT = 0, DECRX_K_MSG_START = 1, DECRX_K_MSG_END = 2, DECRX_K_DSC_CALL = 3, DECRX_K_HELL = 4 };
 #define DECRX_TEXT_MAX  64u             /* characters a text record */
@@ -63,7 +64,7 @@ struct decrx {
     uint32_t rate, fs;                  /* the tap's rate, the decoder's */
     struct decrx_half h[2];
     union { struct navtex_rx nav; struct dsc_rx dsc; struct hell_rx hell;
-            struct { struct afsk_demod m; struct hdlc_multi h; } pkt; } u;
+            struct { struct afsk_demod m; struct afsk_fir f; struct hdlc_multi h; } pkt; } u;
     struct sstv_rx *sstv;               /* SSTV (13.6 KB): the caller's RAM (the mode arena), never the union */
     struct wefax_rx *wefax;             /* WeFax (7 KB): the same */
     struct decrx_rec cur;               /* the text or Hell record being filled (len 0: none) */
@@ -83,6 +84,7 @@ bool decrx_open_wefax(struct decrx *d, uint32_t tap_rate, struct wefax_rx *rx, u
                       wefax_row_cb row, void *user);
 uint32_t decrx_rate_ok(uint8_t mode, uint32_t tap_rate);   /* the stages + 1, or 0 when it can't run */
 void decrx_feed(struct decrx *d, const float *x, size_t n);
+bool decrx_packet_locked(const struct decrx *d);            /* packet: its bit clock is locked onto a signal */
 void decrx_flush(struct decrx *d);                          /* the record being filled into the queue */
 const struct decrx_rec *decrx_peek(const struct decrx *d);  /* the oldest record, or NULL */
 void decrx_pop(struct decrx *d);
@@ -91,6 +93,8 @@ void decrx_navtex_ev(void *user, enum navtex_ev ev, char c, const struct navtex_
 void decrx_dsc_call(void *user, const struct dsc_call *c);
 void decrx_hell_col(void *user, uint32_t col, const uint8_t px[HELL_ROWS]);
 void decrx_packet_frame(void *user, const uint8_t *frame, size_t len);   /* FCS checked and cut */
+/* the same from pk_rx (pk_frame_cb): PK_RX_LOW_FEC marks the record and starts its line "[low FEC] " */
+void decrx_packet_rx(void *user, const uint8_t *frame, size_t len, unsigned flags);
 /* "SRC>DEST,PATH:info", unprintable bytes as dots, cut to max - 1; NUL ended, its length */
 size_t decrx_aprs_line(const struct ax25_frame *f, char *out, size_t max);
 #endif

@@ -17,10 +17,15 @@
 #include "oproto.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_dec_glue.h"
+#include "pmr171_pttstop_glue.h"
+#include "pmr171_mainview_glue.h"   /* chan-draw: Pmr171MainView_Covered */
+#include "pmr171_uikeys_glue.h"     /* chan-draw-3: Pmr171UiKeys_TripUp */
 #include "pmr171_crypt_glue.h"
 #include "pmr171_hop_glue.h"
 #include "pmr171_ft8_glue.h"
+#include "pmr171_fdv.h"
 #include "arena.h"
+#include "bank2.h"   /* BANK2_CODE: the receive side of the tick, in the main loop only */
 #include "sstv.h"
 #include "wefax.h"
 #include "pmr171_aprs_glue.h"   /* the APRS app: frames heard */
@@ -52,6 +57,28 @@ void Pmr171Dec_AudioTap(const float *x, uint16_t n, uint32_t rate, uint8_t fm)
     if (!tap_on || (fm != 0u) != tap_fm || rate != tap_rate) return;
     decrx_ring_push(&R, x, n);
 }
+
+/* the audio interrupt: while a decoder takes the FM sound, which it gets from before the squelch (audio_driver.c), which
+ * sound that is. Packet reads weak signals better from before the de-emphasis; DSC channel 70 doesn't (docs/reports/aprs-flat.md) */
+uint8_t Pmr171Dec_FmOn(void)
+{
+    if (!tap_on || !tap_fm) return PMR171_DEC_FM_OFF;
+    return open_mode == DECRX_APRS ? PMR171_DEC_FM_FLAT : PMR171_DEC_FM_DEEMPH;
+}
+
+/* squelch-top: a packet on the channel, for the check before a send. The lock drops for up to 37 ms inside a weak packet
+ * (docs/reports/squelch-top.md, aprs-flat.md), so it is held past that; noise locks it about 2 % of the time, 53 ms at the
+ * longest seen. The sound from before the de-emphasis locks a little more often: 43 ms keeps a clear channel's share of busy time */
+#define DEC_LOCK_HOLD_MS 43u
+static uint32_t lock_at;
+static bool lock_held;
+static bool dec_locked(void) { return tap_on && open_mode == DECRX_APRS && decrx_packet_locked(&D); }
+static void dec_lock(uint32_t now)          /* each pass, after the feed */
+{
+    if (dec_locked()) { lock_held = true; lock_at = now; }
+    else if (now - lock_at >= DEC_LOCK_HOLD_MS) lock_held = false;
+}
+uint8_t Pmr171Dec_PacketHeard(void) { return dec_locked() || (lock_held && HAL_GetTick() - lock_at < DEC_LOCK_HOLD_MS); }
 
 static void screen(void *user, char c)
 {
@@ -121,7 +148,7 @@ static void wefax_draw(uint16_t row, const uint8_t *g, uint16_t w)
 {
     static uint16_t line[320];
     const UiArea_t *a = &ts.Layout->SpectrumWindow;
-    if (!a->w || !a->h || !w || ts.menu_mode) return;
+    if (!a->w || !a->h || !w || ts.menu_mode || Pmr171MainView_Covered() || Pmr171UiKeys_TripUp()) return;
     const uint32_t dw = a->w > 320u ? 320u : a->w;
     if (row == 0u) UiLcdHy28_DrawFullRect(a->x, a->y, a->h, a->w, Black);
     const uint32_t y = (uint32_t)row * dw / w;
@@ -232,7 +259,7 @@ static void sstv_draw(const struct sstv_mode *m, uint16_t row, const uint16_t *p
 {
     static uint16_t line[320];
     const UiArea_t *a = &ts.Layout->SpectrumWindow;
-    if (!a->w || !a->h || ts.menu_mode) return;
+    if (!a->w || !a->h || ts.menu_mode || Pmr171MainView_Covered() || Pmr171UiKeys_TripUp()) return;
     uint32_t dw = a->w, dh = (uint32_t)a->w * m->rows / m->width;
     if (dh > a->h) { dh = a->h; dw = (uint32_t)a->h * m->width / m->rows; }
     if (dw > 320u) dw = 320u;
@@ -298,8 +325,14 @@ static void dec_close(void)
     open_mode = 0;
 }
 
+/* the packet record already sent as KISS: once, however long the links wait */
+static const struct decrx_rec *kissed;
+/* the packet record opened (Crypt receive, the Target ID filter): once, so a wait isn't a replay */
+static const struct decrx_rec *opened;
+
 static void dec_open(uint8_t mode, uint32_t rate)
 {
+    kissed = opened = NULL;      /* the queue starts empty: its first record may be where a waiting one was */
     const bool ok = mode == DECRX_SSTV ? sstv_open(rate) : mode == DECRX_WEFAX ? wefax_open(rate) : decrx_open(&D, mode, rate, screen, NULL);
     if (!ok) { fail_mode = mode; fail_rate = rate; fail_cfg = wefax_cfg(); return; }   /* not tried again until either changes */
     fail_mode = 0;
@@ -311,15 +344,12 @@ static void dec_open(uint8_t mode, uint32_t rate)
     UiDriver_TextMsgClear();
 }
 
-/* the packet record already sent as KISS: once, however long the links wait */
-static const struct decrx_rec *kissed;
-/* the packet record opened (Crypt receive, the Target ID filter): once, so a wait isn't a replay */
-static const struct decrx_rec *opened;
 static uint8_t ob[328];                     /* OPROTO_PACKET_MAX */
 static uint16_t obn;
 static int opass;
 
 /* one record a pass: sent, or dropped when no session wants it; kept when the link has no room */
+static BANK2_CODE void push_rec(void);
 static void push_rec(void)
 {
     const struct decrx_rec *r = decrx_peek(&D);
@@ -328,7 +358,7 @@ static void push_rec(void)
     if (r->decoder == DECRX_DEC_PACKET) {   /* an AX.25 frame: PACKET (0x98), port, flags, the frame */
         m.type = OP_PACKET;
         m.u.packet.port = r->b[0];
-        m.u.packet.flags = r->b[1];
+        m.u.packet.flags = r->b[1] & OPROTO_PACKET_OWN;   /* DECRX_PKT_LOW_FEC stays on the radio: PACKET has no bit for it */
         if (opened != r) {
             Pmr171Hop_FrameRx(r->b + 2, (uint16_t)(r->len - 2u));   /* a sync burst on the rendezvous channel (receive only) */
             opass = Pmr171Crypt_Open(r->b + 2, (uint16_t)(r->len - 2u), ob, sizeof ob, &obn);
@@ -387,11 +417,12 @@ static volatile uint8_t t_state, t_keyed, t_done;  /* OPROTO_SSTV_*; samples sen
 static uint8_t t_mode;
 static int t_port = -1;                    /* the link port that armed it */
 static volatile uint8_t t_gone;            /* its session ended (the oproto glue) */
+static volatile uint8_t t_next;            /* armed in an over: it changes nothing there and waits for the next key-up */
 static uint32_t t_arm_ms;                  /* HAL_GetTick at the arm */
 static struct { uint8_t state; uint16_t want, row, late; } t_pushed = { 0xFFu, 0, 0, 0 };
 
 /* sideband-free round 3: SSTV sends on either sideband, its tones as they are (LSB SSTV uses the same audio tones) */
-static bool ssb_dig(void) { return (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && ts.tx_audio_source == TX_AUDIO_DIG; }
+static bool ssb_now(void) { return ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB; }
 static bool t_live(uint8_t s) { return s == OPROTO_SSTV_ARMED || s == OPROTO_SSTV_SENDING; }
 
 static void sstv_send_close(void)
@@ -405,7 +436,7 @@ int Pmr171Sstv_Send(int port, uint8_t action, uint8_t mode)
 {
     if (!action) { if (t_live(t_state)) t_state = OPROTO_SSTV_STOPPED; return 0; }
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV)) return OPE_TX_REFUSED;   /* Crypt on: SSTV isn't sealed */
-    if (open_mode != DECRX_SSTV || !S || !ssb_dig() || RadioManagement_IsTxDisabled()) return OPE_TX_REFUSED;
+    if (open_mode != DECRX_SSTV || !S || !ssb_now() || RadioManagement_IsTxDisabled()) return OPE_TX_REFUSED;
     if (t_state == OPROTO_SSTV_SENDING) return OPE_BUSY;
     const struct sstv_mode *md = sstv_mode_get(mode);
     if (!md) return OPE_BAD_VALUE;
@@ -419,6 +450,7 @@ int Pmr171Sstv_Send(int port, uint8_t action, uint8_t mode)
     t_done = 0;
     t_port = port;
     t_gone = 0;
+    t_next = ts.txrx_mode == TRX_MODE_TX;
     t_arm_ms = HAL_GetTick();
     __DSB();
     t_state = OPROTO_SSTV_ARMED;
@@ -447,7 +479,7 @@ void Pmr171Sstv_TxMsg(struct oproto_msg *m)
 
 uint8_t Pmr171Sstv_TxAudio(void)
 {
-    if (t_live(t_state)) return t_done ? 1u : 2u;
+    if (t_live(t_state) && !t_next) return t_done ? 1u : 2u;
     return t_keyed ? 1u : 0u;               /* ended or stopped while TX is held: silence, never the PC's audio */
 }
 
@@ -462,16 +494,27 @@ uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n)
 
 /* the session that armed a send ended (HELLO again on its port, BYE, DTR falling, the link lost): the send stops */
 void Pmr171Sstv_SessionEnd(int port) { if (port == t_port) t_gone = 1; }
+/* a picture on the air. One only armed goes out on the operator's or the link's TX, so a press then keys */
+_Bool Pmr171Sstv_Sending(void) { return t_state == OPROTO_SSTV_SENDING; }
+_Bool Pmr171Sstv_Armed(void) { return t_live(t_state); }
+/* own-source: the next key-up sends the picture, not the microphone: one armed, its session there, the mode one it goes out in */
+_Bool Pmr171Sstv_OwnKeyUp(void) { return t_live(t_state) && !t_next && !t_gone && ssb_now(); }
+void Pmr171Sstv_PttStop(void)
+{
+    if (t_state != OPROTO_SSTV_SENDING) return;
+    t_gone = 1;
+    RadioManagement_Request_TxOff();
+}
 
-/* each pass: the state from what the interrupt did, a stop on a mode, source, Crypt change, its session's end or
+/* each pass: the state from what the interrupt did, a stop on a mode or Crypt change, its session's end or
  * the arm's time limit, SSTV_TX on a change */
 static void sstv_send_tick(void)
 {
     const bool on = ts.txrx_mode == TRX_MODE_TX;
-    const bool stop = t_gone || !ssb_dig() || !T || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV);
-    const uint8_t s = sstv_send_step(t_state, t_keyed, t_done, on, stop, HAL_GetTick() - t_arm_ms);   /* firmware/sstv/sstv_send.h */
+    const bool stop = t_gone || !ssb_now() || !T || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV);
+    const uint8_t s = sstv_send_step(t_state, t_keyed && !t_next, t_done, on, stop, HAL_GetTick() - t_arm_ms);   /* firmware/sstv/sstv_send.h */
     t_state = s;
-    if (!on) t_keyed = 0;
+    if (!on) t_keyed = t_next = 0;
     struct oproto_msg m;
     Pmr171Sstv_TxMsg(&m);
     if (t_pushed.state == 0xFFu && s == OPROTO_SSTV_IDLE) return;  /* nothing sent yet: nothing to say */
@@ -505,15 +548,19 @@ static bool dec_flip(float *x, uint32_t n, bool lsb)
     return true;
 }
 
-void Pmr171Dec_Tick(void)
+/* flash-room: in bank 2 (bank2.h), with what it calls inlined. SSTV's send is not: sstv_send_tick ends a key-up */
+static BANK2_CODE void dec_rx_tick(void)
 {
-    sstv_send_tick();
     const uint8_t want = pmr171_decoder <= DECODER_MAX ? pmr171_decoder : 0u;
     const bool fm = want == DECRX_DSC_VHF || want == DECRX_APRS;
     const uint32_t rate = fm ? seen_fm : seen_ssb;
     const uint8_t cfg = wefax_cfg();      /* WeFax: a new lpm or IOC opens it again */
     if (open_mode && (want != open_mode || rate != open_rate || (open_mode == DECRX_WEFAX && cfg != w_cfg))) dec_close();
     if (!want) fail_mode = 0;
+#ifdef USE_FREEDV
+    static uint32_t fdv_gave;
+    if (fdv_gave != Pmr171Fdv700_Gave()) { fdv_gave = Pmr171Fdv700_Gave(); fail_mode = 0; }   /* FreeDV 700D gave the arena back */
+#endif
     if (!open_mode && want && rate && !(want == fail_mode && rate == fail_rate && (want != DECRX_WEFAX || cfg == fail_cfg))) dec_open(want, rate);
     if (!open_mode) return;
 
@@ -531,8 +578,15 @@ void Pmr171Dec_Tick(void)
         if (!dec_flip(blk, got, lsb && dec_mirror(open_mode))) continue;
         decrx_feed(&D, blk, got);
     }
+    dec_lock(now);
     if ((int32_t)(now - flush_at) >= 0) { decrx_flush(&D); flush_at = now + DEC_FLUSH_MS; }
     push_rec();
     if (open_mode == DECRX_SSTV) sstv_push();
     if (open_mode == DECRX_WEFAX) { wefax_tick(); wefax_state_push(); wefax_push(); }
+}
+
+void Pmr171Dec_Tick(void)
+{
+    sstv_send_tick();
+    dec_rx_tick();
 }

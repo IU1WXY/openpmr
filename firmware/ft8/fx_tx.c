@@ -135,6 +135,8 @@ static bool std_call(const char *c)
     return pack_basecall(c, n) >= 0;
 }
 
+bool fx_msg_std_call(const char *c) { return std_call(c); }
+
 /* CQ's modifier: 3 digits or 1 to 4 letters */
 static bool cq_mod(const char *w)
 {
@@ -173,6 +175,8 @@ static uint32_t hash22(const char *c, ftx_callsign_hash_interface_t *h)
     if (h) h->save_hash(c, n22);
     return n22;
 }
+
+uint32_t fx_msg_hash22(const char *c) { return hash22(c, NULL); }
 
 /* type 4: 12-bit hash, 58-bit call, iflip, nrpt, icq, i3 = 4 (pack77_4) */
 static bool type4(ftx_message_t *m, ftx_callsign_hash_interface_t *h, const char *to, const char *de, const char *x)

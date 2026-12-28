@@ -174,8 +174,10 @@
   // send(target, text, flags) resolves to the radio's TEXT_STATE answer, or rejects with its error.
   class Feeder {
     constructor(send) { this.send = send; this.reset(); }
-    reset() { this.target = 0; this.rest = ''; this.room = 0; this.busy = false; this.sent = 0; this.total = 0; this.error = null; this.done = false; }
+    reset() { this.run = (this.run || 0) + 1; this.target = 0; this.rest = ''; this.room = 0; this.busy = false; this.sent = 0; this.total = 0; this.error = null; this.done = false; this.left = 0; this.over = false; }
     get active() { return !!this.target && !this.done; }
+    // left: what the radio still holds of it by its TEXT_STATE, up to 126 characters after the last piece is given
+    get sending() { return this.active || this.left > 0; }
     start(target, text, room) {
       if (this.active) return false;
       this.reset();
@@ -185,27 +187,36 @@
     // a TEXT_STATE pushed by the radio: false when it isn't this send's, else a promise that settles when the pieces it
     // let in are given
     state(f) {
+      if (f && this.target && f.target === this.target && !this.over && (this.error === null || this.left > 0)) { this.left = f.queued; this.over = this.done && !f.queued; }
       if (!this.active || !f || f.target !== this.target) return false;
       this.room = f.room;
       if (f.queued === 0 && f.room === 0 && this.rest && !this.busy) { this.fail('ended'); return Promise.resolve(false); }
       return this.pump();
     }
+    // a piece's answer that comes after its form was stopped and another started (run) is the old form's: ignored
     async pump() {
+      const run = this.run;
       while (this.active && this.rest && !this.busy && this.room > 0) {
         const piece = this.rest.slice(0, this.room);
         this.busy = true;
         try {
           const a = await this.send(this.target, piece, 1);
+          if (run !== this.run) return false;
           this.rest = this.rest.slice(piece.length); this.sent += piece.length;
           this.room = a && typeof a.room === 'number' ? a.room : 0;
-        } catch (e) { this.busy = false; this.fail(e && e.code !== undefined ? e.code : 'error'); return false; }
+        } catch (e) {
+          if (run !== this.run) return false;
+          this.busy = false;
+          if (this.error === null) this.fail(e && e.takenBack ? 'stopped' : e && e.code !== undefined ? e.code : 'error');
+          return false;
+        }
         this.busy = false;
       }
       if (this.active && !this.rest) this.done = true;
       return !this.error;
     }
     fail(why) { this.error = why; this.rest = ''; this.done = true; }
-    stop() { const was = this.active; this.fail('stopped'); return was; }
+    stop() { const was = this.sending; this.fail('stopped'); return was; }
   }
 
   const api = { BEG, END, FLMSG_VERSION, FORMS, crc16, clean, check, buildForm, fileName, wrap, unwrap, parseForm, Scanner, airtime, carries, Feeder };

@@ -12,7 +12,7 @@
   const DEMO_MEMS = 100, DEMO_NAME_MAX = 12, TONES_ALL = O.TONES;
   // Made up for the demo: every tag but raw, one range, four power levels.
   const DEMO_INFO = { count: DEMO_MEMS, name_len: DEMO_NAME_MAX, raw_len: 0,
-    fields: Object.keys(O.TAGS).map(Number).filter(t => t !== 0x7F && t !== 0x0D).reduce((a, t) => (a | (1 << t)) >>> 0, 0),
+    fields: Object.keys(O.TAGS).map(Number).filter(t => t !== 0x7F && t !== O.TAG_OF.power_step && t !== O.TAG_OF.watts_dw).reduce((a, t) => (a | (1 << t)) >>> 0, 0),
     tones: O.bitmap([...Array(55).keys()], 7), dcs: O.bitmap([...Array(104).keys()], 13),
     ranges: [[100000, 470000000]], power_dw: [10, 50, 100, 200] };
   const DEMO_SEED = [[146520000, 146520000, 5, 0, 'Simplex', 0], [147060000, 147660000, 5, 1000, 'Demo rptr', 0],
@@ -38,30 +38,26 @@
   // The demo's made-up menu: [id, parent, kind, flags, label, value, min or list, max, unit]. Kinds as docs/protocol.md:
   // 0 group, 1 list, 2 number, 3 on/off, 4 info, 5 action. Flags: 1 shown now, 2 TX-related, 4 needs a restart.
   const ON = 1, TXR = 3, RS = 5;
-  // First the settings table as the radio lists it (settings-link): groups 0xD000 + number, rows 0x4000 + store id,
-  // each with a help (the 10th field) for SET_DESC, at the radio's own group ids (A-CALL 0xD00C, Broadcast FM 0xD00D);
+  // First the settings table as the radio lists it (settings-link): every group and row of firmware/settings/settings.c,
+  // from web/settings-table.js (made by tools/settings-table.js, app-settings-rows), with the demo's own values below;
   // then UHSDR's tree under "UHSDR menu", as an older radio sent it after its table's groups (apps-fix-2).
   const U = 0xD00E, R = k => 0x4000 + k;
+  const TABLE = root.OprotoSettingsTable || require('./settings-table.js');
+  // The demo's values for some table rows; any other row starts at 0 inside its range, a text row empty.
+  const DEMO_VALUES = new Map([[R(497), 5], [R(309), 5], [R(426), 3], [O.MODE_ROW, 7], [R(4), 3], [R(525), 'X1DEMO FN00'],
+    [R(513), 9690], [R(514), 8], [R(686), 'CQ CQ DE {CALL} {CALL} K'], ...[0, 1, 2, 3].map(n => [R(678 + n), 1])]);
+  const tableMenu = () => TABLE.groups.map(([item, label]) => ({ item, parent: 0, kind: 0, flags: ON, label, help: '', value: 0, list: null, info: null, min: 0, max: 0, unit: '' }))
+    .concat(TABLE.rows.map(([item, parent, kind, flags, label, lo, hi, step, mul, unit, zero, choices, help, rev]) => {
+      const v = DEMO_VALUES.has(item) ? DEMO_VALUES.get(item) : kind === 6 ? '' : Math.max(lo, Math.min(hi, 0));
+      return { item, parent, kind, flags, label, help, value: v, list: kind === 1 ? choices : null, info: kind === 4 ? 'demo' : null,
+        min: kind === 6 ? 0 : lo, max: hi, step, mul, unit, zero, rev: !!rev, hioff: TABLE.hioff.includes(item), tenths: TABLE.tenths.includes(item) };
+    }))
+    .sort((x, y) => (x.parent || x.item) - (y.parent || y.item) || (x.parent ? 1 : 0) - (y.parent ? 1 : 0));   // each group before its rows
   // app-strip: the Mode row (O.MODE_ROW) and STATE's mode follow each other; a stand-in, not measured on the radio:
   // each row's STATE mode (the digital modes on DIG-U, APRS on FM), and each STATE mode's row (DIG-L and DIG-U are DIGI)
   const DEMO_ROW_STATE = [0, 1, 2, 4, 5, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 5, 7, 7];
   const DEMO_STATE_ROW = [0, 1, 2, 2, 3, 4, 11, 11];
   const DEMO_MENU = [
-    [0xD001, 0, 0, ON, 'Display'], [R(497), 0xD001, 2, ON, 'Brightness', 5, 0, 5, '', 'How bright the screen is.'],
-    [R(177), 0xD001, 2, ON, 'Screen sleep', 0, 0, 15, ' s', 'The screen goes dark after this long with no key; off keeps it on.'],
-    [0xD002, 0, 0, ON, 'Sound'], [R(309), 0xD002, 2, ON, 'Key beep', 5, 0, 20, '', 'How loud a key beeps; off for none.'],
-    [0xD003, 0, 0, ON, 'Transmit'], [R(169), 0xD003, 3, TXR, 'TX lock', 0, 0, 1, '', 'Off by default. When on, the radio does not transmit at all.'],
-    [R(490), 0xD003, 1, TXR, 'TX range', 0, ['Filters', 'Regional', 'Wide open'], 0, '', 'Filters by default: TX wherever the filters and PA cover.'],
-    [R(433), 0xD003, 1, TXR, 'Region', 0, ['not set', 'ITU 1', 'ITU 2', 'ITU 3', 'Canada', 'USA'], 0, '',
-      'The band plan Regional TX range uses, with its CB, marine, MURS and FRS services; not set refuses TX in Regional.'],
-    [R(426), 0xD003, 2, TXR, 'SWR trip', 3, 2, 10, ':1', 'The PA backs off at this SWR, in every TX range.'],
-    [0xD004, 0, 0, ON, 'Receive'], [O.MODE_ROW, 0xD004, 1, ON, 'Mode', 7, O.RADIO_MODES.concat(['other']), 0, '', 'The mode and its decoder, as the Mode key picks them. Other: a mode not in the list.'], [R(4), 0xD004, 1, ON, 'Tuning step', 2, ['1 Hz', '10 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '1 MHz'], 0, '', 'The knob\'s step.'],
-    [0xD005, 0, 0, ON, 'Modes'], [R(525), 0xD005, 6, TXR, 'FT8 station', 'X1DEMO FN00', 0, 16, '', 'Your call and 4-character grid, as FT8 sends them.'],   // a text row (kind 6), up to 16 characters
-    [0xD00B, 0, 0, ON, 'System'], [0x1002, 0xD00B, 5, ON, 'Firmware update', 0, 0, 0, '', 'Asks before it starts.'],
-    [0xD00C, 0, 0, ON, 'A-CALL'], ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(n => [[R(678 + n), 0xD00C, 3, ON, 'Slot ' + (n + 1) + ' on', n < 4 ? 1 : 0, 0, 1, '', 'Keys 1-8 send only the slots that are on.'],
-      [R(686 + 16 * n), 0xD00C, 6, ON, 'Slot ' + (n + 1) + ' text', n === 0 ? 'CQ CQ DE {CALL} {CALL} K' : '', 0, 32, '', 'What the slot sends, up to 32 characters.']]),   // acall: the slots, as the radio's group 12
-    [0xD00D, 0, 0, ON, 'Broadcast FM'], [R(513), 0xD00D, 2, ON, 'FM station', 9690, 8750, 10800, ' kHz', 'The broadcast station RADIO plays.'],
-    [R(514), 0xD00D, 2, ON, 'FM volume', 8, 0, 15, '', 'How loud RADIO plays.'],
     [U, 0, 0, ON, 'UHSDR menu'],
     [1, U, 0, ON, 'Receive'], [2, U, 0, ON, 'Transmit'], [3, U, 0, ON, 'CW'], [4, U, 0, ON, 'Display'], [5, U, 0, ON, 'System'],
     [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
@@ -94,18 +90,20 @@
     }
     constructor(opts) {
       opts = opts || {};
-      this.model = opts.model || 0;
+      this.model = opts.model === undefined ? 6 : opts.model;   // the PMR-171's link model id (pmr171_rfpath_glue.h)
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
-      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
+      this.caps = O.Cap.STATE | O.Cap.VFO | O.Cap.SCAN | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
         | O.Cap.SETTINGS | O.Cap.SETTAB | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | O.Cap.CRYPT | O.Cap.HOP | O.Cap.GPS | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.keySlots = [null, null, null, null]; // each { net, id }: the net name and the key id only, never a master
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
+      this.caps2 = opts.caps2 !== undefined ? opts.caps2 : this.rxOnly ? 0 : O.Cap2.WSPR;   // HELLO_ACK's second word
+      this.wspr = { every: 0, hours: 2, stop: 0, dw: 10, last_dw: 0, last_swr: 0, tone: 0, air_hz: 0, sent: 0 }; this.wsprPlan = null; this.wsprSent = ''; this.wsprAt = 0;
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
-      this.menu = DEMO_MENU.map(([item, parent, kind, flags, label, value, a, b, unit, help]) => ({ item, parent, kind, flags, label, help: help || '',
+      this.menu = tableMenu().concat(DEMO_MENU.map(([item, parent, kind, flags, label, value, a, b, unit, help]) => ({ item, parent, kind, flags, label, help: help || '',
         value: value === undefined ? 0 : value, list: Array.isArray(a) ? a : null, info: typeof value === 'string' ? value : null,
-        min: Array.isArray(a) ? 0 : kind === 3 ? 0 : a || 0, max: Array.isArray(a) ? a.length - 1 : kind === 3 ? 1 : b || 0, unit: unit || '' }));
+        min: Array.isArray(a) ? 0 : kind === 3 ? 0 : a || 0, max: Array.isArray(a) ? a.length - 1 : kind === 3 ? 1 : b || 0, unit: unit || '' })));
       this.keysDone = []; this.tsAt = 0;
     this.cwWpm = 20; this.cwEff = 0; // the demo's keyer speed: the page sets it from its own settings
     this.mems = [];
@@ -113,6 +111,7 @@
     this.ext = this.mems.map(() => ({}));
     DEMO_SEED.forEach(([rx_hz, tx_hz, mode, tone_dhz, name, skip], i) => { this.mems[i] = { index: i, flags: 1 | skip, rx_hz, tx_hz, mode, tone_dhz, name }; });
       this.state = { rx_hz: 14074000, tx_hz: 14074000, mode: 7, flags: 0x20, filter_hz: 3000, power_dw: 50 };
+      this.other = { rx_hz: 7074000, mode: 7 };   // the VFO not in use
       this.out = null;
       this.random = rng(opts.seed || 171);
       this.onAsk = null; // the page shows the demo's "operator" prompt
@@ -134,13 +133,15 @@
     }
     reset() {
       this.dec = new O.Decoder();
-      this.hello = false; this.access = O.Access.LISTEN; this.clientName = '';
+      this.hello = false; this.access = O.Access.LISTEN; this.clientName = ''; this.acceptNext = false;
+      this.scan = { state: 0, kind: 0, stop: 0, flags: 0, mem: 0xFFFF, hz: 0 }; this.scanDir = 1; this.scanFrom = this.scanAt = 0;
       this.streams = {}; this.frameNo = 0; this.pushSeq = 0; this.keyed = false; this.lastPtt = 0;
       this.cwq = ''; this.cwNext = 0;
       this.js8Linked = false; if (this.js8) this.js8.last = null; // JS8 pushes start once a link sent FT8_CTL, JS8_CTL or JS8_TABLE
       this.ft8Linked = false; if (this.ft8) this.ft8.last = null; // FT8_LIST goes to a link once it sent FT8_CTL or FT8_CLOCK
       this.state.flags &= ~1;
       this.sstv = null;
+      this.wsprEnd(11);   // what a client started ends when it leaves
     }
     connect(send) { this.reset(); this.out = send; }
     disconnect() { this.unkey(null); this.reset(); this.out = null; } // the link dropped: unkey at once
@@ -166,11 +167,15 @@
         case T.HELLO: {
           const ack = { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: O.PAYLOAD_MAX,
             model: this.model, variant: this.variant, caps: this.caps, access: O.Access.LISTEN };
+          if (this.caps2) Object.assign(ack, { release: '', caps2: this.caps2 });
           this.reply(T.HELLO_ACK, seq, ack);
           if (f.major !== O.VERSION.major) { this.hello = false; return this.error(Err.VERSION, type, seq); }
           this.hello = true; this.access = O.Access.LISTEN; this.clientName = f.name; this.frameNo = 0;
           this.push(T.NOISE_STATE, this.noiseState());
+          this.push(T.SCAN_STATE, this.scan);
           this.pushCrypt();
+          if (this.caps & O.Cap.JS8_TX) this.push(T.JS8_TX, this.js8TxState()); // as the radio does after HELLO
+          if (this.caps2 & O.Cap2.WSPR) this.push(T.WSPR_STATE, this.wsprState(now));
           return;
         }
         case T.KEY_LIST: case T.KEY_SET: case T.KEY_CLEAR: return this.keyMessage(type, f, seq);
@@ -215,17 +220,42 @@
         case T.CONTROL:
           if (f.want) {
             if (this.access === O.Access.CONTROL) return this.reply(T.ACCESS, seq, { access: 2, reason: 0 });
+            if (this.acceptNext) { this.acceptNext = false; this.access = O.Access.CONTROL; return this.reply(T.ACCESS, seq, { access: 2, reason: 1 }); }   // the page's opening ask (app-mode-demo-2)
             this.access = O.Access.WAITING;
             this.reply(T.ACCESS, seq, { access: 1, reason: 0 });
             if (this.onAsk) this.onAsk(this.clientName);
           } else {
-            this.unkey(5); this.cwq = ''; // control ended: the text queue goes too (§6.4)
+            this.unkey(5); this.cwq = ''; this.wsprEnd(11); // control ended: the text queue goes too (§6.4)
             this.access = O.Access.LISTEN;
             this.reply(T.ACCESS, seq, { access: 0, reason: 5 });
           }
           return;
         case T.STATE_GET: return this.reply(T.STATE, seq, this.state);
+        case T.SCAN_CTL: {   // a made-up scan over 40 kHz, 1 kHz each quarter second
+          const c = this.scan;
+          if (f.action && (this.keyed || this.cwSending())) return this.error(Err.BUSY, type, seq);
+          if (f.action === 1 && c.state) return this.error(Err.BUSY, type, seq);
+          if (f.action === 1) { this.scan = { state: 1, kind: f.kind === 2 ? 1 : 0, stop: 0, flags: 0, mem: 0xFFFF, hz: this.state.rx_hz }; this.scanFrom = this.state.rx_hz; this.scanAt = now; }
+          if (f.action) this.scanDir = f.dir ? -1 : 1;
+          else if (c.state) Object.assign(c, { state: 0, stop: 1 });
+          return this.reply(T.SCAN_STATE, seq, this.scan);
+        }
+        case T.VFO_CTL: {   // A/B, A=B and split; the demo's STATE has no RIT or XIT, so those are refused
+          const s = this.state, b = !!(s.flags & 4), o = this.other;
+          if (this.keyed || this.cwSending()) return this.error(Err.BUSY, type, seq);
+          if (f.action >= 5) return this.error(Err.NOT_STORED, type, seq);
+          if (f.action === 0 || (f.action === 1 && b) || (f.action === 2 && !b)) {
+            this.other = { rx_hz: s.rx_hz, mode: s.mode };
+            s.rx_hz = o.rx_hz; s.mode = o.mode; s.flags ^= 4;
+            const row = this.menu.find(x => x.item === O.MODE_ROW);
+            if (row) row.value = DEMO_STATE_ROW[s.mode];
+          } else if (f.action === 3) this.other = { rx_hz: s.rx_hz, mode: s.mode };
+          else if (f.action === 4) s.flags = f.value ? s.flags | 2 : s.flags & ~2;
+          s.tx_hz = s.flags & 2 ? this.other.rx_hz : s.rx_hz;
+          return this.reply(T.STATE, seq, s);
+        }
         case T.STATE_SET: {
+          if (this.wsprPlan && this.wsprPlan.run === 3) return this.error(Err.BUSY, type, seq);   // no stop: the beacon goes on
           const s = this.state, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
           if (f.rx_hz !== undefined) s.rx_hz = clamp(f.rx_hz, 100000, 470000000);
           if (f.tx_hz !== undefined) s.tx_hz = clamp(f.tx_hz, 100000, 470000000);
@@ -249,6 +279,7 @@
           return;
         }
         case T.PTT:
+          this.wsprEnd(f.on ? 3 : 10);   // PTT ends a beacon, and so does any program's PTT off
           if (!f.on) { this.unkey(null); return this.reply(T.PTT_STATE, seq, { on: 0, reason: 0, txcheck: 0 }); }
           this.lastPtt = now;
           if (this.keyed) return; // a repeat: no answer
@@ -323,7 +354,7 @@
             left -= 2 + u.length + h.length;
           }
           for (let i = f.from; i < list.length; i++) { const n = enc(list[i]); if (1 + n.length > left) break; out.push(n.length, ...n); left -= 1 + n.length; }
-          return this.reply(T.SET_DESC_R, seq, { item: m.item, from: f.from, count: list.length, step: 1, raw: new Uint8Array(out) });
+          return this.reply(T.SET_DESC_R, seq, { item: m.item, from: f.from, count: list.length, step: m.step || 1, raw: new Uint8Array(out) });
         }
         case T.SET_TEXT: {   // as the radio: ERROR 3 for an id that isn't a text row or a text longer than it holds (max)
           const m = this.menu.find(x => x.item === f.item);
@@ -340,7 +371,11 @@
             const table = m.parent > 0xD000 && m.parent < U, v = table ? Math.max(m.min, Math.min(m.max, f.value)) : f.value; // a table row clamps, as the radio
             if (!(m.kind >= 1 && m.kind <= 3) || v < m.min || v > m.max) return this.error(Err.BAD_VALUE, type, seq);
             m.value = v;
-          } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + f.steps)); // stops at the end, as the encoder does
+          } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + (m.rev ? -f.steps : f.steps)));   // a reversed row: up as shown // stops at the end, as the encoder does
+          if (m.item === 0x1000 + 62 || m.item === 0x1000 + 59) {   // preamp-row: B keeps RF gain at 48 or less, as the radio
+            const row = n => this.menu.find(x => x.item === 0x1000 + n);
+            if (row(62).value === 1) row(59).value = Math.min(48, row(59).value);
+          }
           if (m.item === 30) this.cwWpm = m.value;
           if (m.item === O.MODE_ROW && type !== T.SET_GET && DEMO_ROW_STATE[m.value] !== undefined) {   // app-strip: STATE follows the row
             const want = DEMO_ROW_STATE[m.value], s = this.state;
@@ -364,6 +399,7 @@
           this.ft8.mode = f.mode; this.ft8Linked = true; this.js8.mode = 0; this.js8Linked = true; // FT8_CTL turns JS8 off
           return this.reply(T.FT8_STATE, seq, this.ft8State(now));
         case T.FT8_STATION: return this.ft8Station(f, seq);
+        case T.WSPR_CTL: return this.wsprCtl(f, seq, now);
         case T.FT8_SEND: return this.ft8Send(f, seq, now);
         case T.FT8_CLOCK:
           this.ft8.base = f.utc_ms - Math.floor(now); this.ft8.clock = 2; this.ft8.last = null; this.ft8Linked = true;
@@ -427,6 +463,50 @@
       const key = JSON.stringify([tx.run, tx.step, tx.stop, tx.text, Math.ceil(tx.wd_s / 60)]);
       if (key !== this.txSent) { this.txSent = key; this.push(T.FT8_TX, this.txState()); }
     }
+    // The radio's WSPR beacons (WSPR_CTL, WSPR_STATE): its own slots of 2 minutes, a beacon of 1 min 51 s, the refusals in
+    // the radio's own words (pmr171_wspr_glue.c not_now, txrefuse.c). Its meter readings are made up; nothing is on the air.
+    wsprNo() {
+      const W = globalThis.OprotoWspr || require('./wspr.js'), row = i => (this.menu.find(x => x.item === i) || {}).value;
+      if (row(O.MODE_ROW) !== W.ROW) return 'Needs USB or LSB';
+      if (!this.ft8.clock) return 'Clock not set: GPS or the app sets it';
+      if (!this.station.call) return 'No call sign or grid: see FT8 station';
+      if (!W.DIALS.some(d => Math.abs(this.state.tx_hz - d[1]) <= 200)) return 'Outside the WSPR windows';
+      return row(0x4000 + 169) ? 'TX lock is on' : '';
+    }
+    wsprState(now) {
+      const w = this.wspr, p = this.wsprPlan, no = this.wsprNo(), left = t => Math.max(0, Math.ceil((t - now) / 1000));
+      return { run: p ? p.run : 0, flags: (p && p.one ? 1 : 0) | (p ? 2 : 0) | (no ? 4 : 0), every: p && !p.one ? w.every : 0, hours: w.hours, stop: w.stop, dw: w.dw,
+        gives_dw: w.dw, last_dw: w.last_dw, last_swr: w.last_swr, tone: w.tone, air_hz: w.air_hz, sent: w.sent,
+        next_s: p ? left(p.run === 3 ? p.until : p.at) : 0xFFFF, end_s: p && !p.one ? left(p.end) : 0xFFFFFFFF, text: no };
+    }
+    wsprEnd(stop) { if (!this.wsprPlan) return; this.wsprPlan = null; this.wspr.stop = stop; }   // wsprTick tells the page
+    wsprCtl(f, seq, now) {
+      const w = this.wspr;
+      if (!(this.caps2 & O.Cap2.WSPR)) return this.error(Err.RX_ONLY, T.WSPR_CTL, seq);
+      if (!f.action) { this.wsprEnd(10); return this.reply(T.WSPR_STATE, seq, this.wsprState(now)); }
+      Object.assign(w, { hours: f.hours, dw: f.dw, tone: f.tone }, f.action === 1 ? { every: f.every } : {});
+      if (this.wsprNo()) { this.push(T.WSPR_STATE, this.wsprState(now)); return this.error(Err.TX_REFUSED, T.WSPR_CTL, seq); }
+      if (!this.wsprPlan) {
+        w.stop = 0;
+        this.wsprPlan = { run: 1, one: f.action === 2, at: now + 120000 - this.ft8Utc(now) % 120000 + 1000, end: now + f.hours * 3600000, until: 0, hz: this.state.tx_hz };
+      }
+      return this.reply(T.WSPR_STATE, seq, this.wsprState(now));
+    }
+    wsprTick(now) {
+      const w = this.wspr, p = this.wsprPlan;
+      if (p && p.run === 1 && !p.one && now >= p.end) this.wsprEnd(12);
+      else if (p && this.state.tx_hz !== p.hz) this.wsprEnd(5);
+      else if (p && this.wsprNo()) this.wsprEnd(6);
+      else if (p && p.run === 1 && now >= p.at) { p.run = 3; p.until = p.at + 111000; w.air_hz = w.tone || 1503; }
+      else if (p && p.run === 3 && now >= p.until) {
+        Object.assign(w, { sent: w.sent + 1, last_dw: w.dw, last_swr: 130 });
+        if (p.one) this.wsprEnd(1); else Object.assign(p, { run: 1, at: p.at + w.every * 120000 });
+      }
+      if (!this.out || !this.hello || !(this.caps2 & O.Cap2.WSPR)) return;
+      const s = this.wsprState(now), key = JSON.stringify([s.run, s.flags, s.stop, s.dw, s.every, s.hours, s.sent, s.text]);
+      if (key === this.wsprSent && !(s.run && now - this.wsprAt >= 10000)) return;
+      this.wsprSent = key; this.wsprAt = now; this.push(T.WSPR_STATE, s);
+    }
     // DECODER (menu number 272 here, found by label) on: a made-up NavTex message, DSC call, Hell columns or APRS packet every 20 s.
     decTick(now) {
       const m = this.menu.find(x => x.item === 272);
@@ -475,6 +555,12 @@
       this.push(T.JS8_MSG, m);
       if (j.auto && !this.js8Plan && this.station.call && m.to === this.station.call && now - this.js8Op < 6 * 60000)
         this.js8Start(m.from + ' SNR ' + (m.snr < 0 ? '' : '+') + m.snr, this.js8tx.hz || 1500, O.JS8_TX_AUTO || 1, now); // an automatic reply
+      if (done % 4 === 2) {   // the radio hears every speed at once: now and then one of the next speed's, in its own slot
+        const s2 = (sub + 1) % 4, at = Math.floor(((this.ft8Utc(now) + j.offset_ms) % 86400000 + 86400000) % 86400000 / [15000, 10000, 6000, 30000][s2]);
+        const o = { sub: s2, slot: Math.max(0, at - 1), flags: 0, snr: -11, hz: 2150, cmd: O.JS8_NO_CMD, num: 0, from: 'X7SPED', to: '', grid: '', text: 'ON ' + O.JS8_SUBS[s2].toUpperCase() };
+        this.push(T.JS8_LIST, { slot: o.slot, sub: s2, flags: O.FT8_LAST, lines: [{ snr: o.snr, dt_cs: 2, hz: o.hz, bits: 3, text: (o.from + ': ' + o.text).slice(0, 12) }] });
+        this.push(T.JS8_MSG, o);
+      }
       j.heard[m.from] = { snr: m.snr, hz: m.hz, t: now, grid: m.grid || (j.heard[m.from] || {}).grid || '', hb: !!(m.flags & O.Js8Flag.HEARTBEAT) };
       if (m.to === this.station.call) { j.inbox.unshift({ call: m.from, text: m.text, snr: m.snr, hz: m.hz, t: now }); j.inbox.length = Math.min(j.inbox.length, 20); }
     }
@@ -490,7 +576,7 @@
     // JS8 sending: JS8_SEND as the radio takes it (a receive-only image refuses all of it, a stop too), a frame a
     // slot from the next one, JS8_TX pushed as it changes; the watchdog 6 min from the operator's last JS8_SEND
     js8Send(f, seq, now) {
-      const tx = this.js8tx, me = this.station.call, grid = this.station.grid, state = () => Object.assign({}, tx);
+      const tx = this.js8tx, me = this.station.call, grid = this.station.grid, state = () => this.js8TxState();
       if (this.rxOnly) return this.error(Err.RX_ONLY, T.JS8_SEND, seq);
       if (f.action === 0) {
         if (this.js8Plan) Object.assign(tx, { run: 0, stop: 1, wd_s: 0 });
@@ -504,6 +590,8 @@
       this.js8Start(f.action === 1 ? f.text : f.action === 2 ? '@HB HEARTBEAT ' + grid : 'CQ CQ CQ ' + grid, f.value, 0, now);
       return this.reply(T.JS8_TX, seq, state());
     }
+    // JS8_TX as sent: flags 0x01 an automatic reply, bits 1-7 the automatic reply bits held (js8-auto-bit)
+    js8TxState() { return Object.assign({}, this.js8tx, { flags: (this.js8tx.flags & 1) | ((this.js8.auto & 0x7F) << 1) }); }
     js8Start(text, hz, flags, now) {
       this.js8Plan = { slot: this.js8Slot(now), wdEnd: this.js8Op + 6 * 60000 };
       Object.assign(this.js8tx, { run: 1, frame: 1, frames: Math.max(1, Math.ceil(text.length / 10)), stop: 0, flags, hz, wd_s: 360, text });
@@ -521,8 +609,8 @@
         else if (tx.run === 3) tx.frame++;
         else tx.run = 3;
       }
-      const key = JSON.stringify([tx.run, tx.frame, tx.stop, tx.text, Math.ceil(tx.wd_s / 60)]);
-      if (key !== this.js8Sent) { this.js8Sent = key; this.push(T.JS8_TX, Object.assign({}, tx)); }
+      const key = JSON.stringify([tx.run, tx.frame, tx.stop, tx.text, Math.ceil(tx.wd_s / 60), this.js8.auto]);
+      if (key !== this.js8Sent) { this.js8Sent = key; this.push(T.JS8_TX, this.js8TxState()); }
     }
     // JS8_TABLE: the table asked for, in two parts when it has more than one row, as the radio answers a long one
     js8Table(f, seq, now) {
@@ -572,7 +660,7 @@
     cwSending() { return this.cwq.length > 0; }
     textState() { return { target: 1, wpm: this.cwWpm, queued: this.cwq.length, room: 512 - this.cwq.length }; }
     setting(m, pushed) {
-      const text = m.kind === 6 && m.value === '' && /^Slot \d text$/.test(m.label) ? 'empty' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value] : m.value + m.unit;
+      const text = m.kind === 6 ? m.value || m.zero || '' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value - m.min] : ((m.rev ? m.max - m.value : m.value) === 0 || (m.hioff && m.value === m.max)) && m.zero ? m.zero : m.tenths ? (m.value / 10).toFixed(1) + ' W' : (m.rev ? m.max - m.value : m.value) * (m.mul || 1) + m.unit;   // as the radio's page: a list from its lo, a number times its mul
       const has = m.kind >= 1 && m.kind <= 3;
       return { item: m.item, flags: (has ? O.SF.NUMBER : 0) | pushed, value: has ? m.value : 0, min: has ? m.min : 0, max: has ? m.max : 0, text };
     }
@@ -644,7 +732,7 @@
     // What the demo's operator does on the radio's screen.
     operatorAccept() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.CONTROL; this.push(T.ACCESS, { access: 2, reason: 1 }); }
     operatorRefuse() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 2 }); }
-    operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.cwq = ''; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
+    operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.cwq = ''; this.wsprEnd(11); this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
 
     wefaxDemo() {   // a made-up 120-line chart at IOC 576, as the radio would stream it
       const W = (typeof window !== 'undefined' && window.PmrWefax) || require('./wefax.js');
@@ -678,6 +766,15 @@
       this.push(T.SSTV_TX, this.sstvTx());
     }
     tick(now) {
+      if (this.scan.state && this.out) {
+        if (this.keyed) { Object.assign(this.scan, { state: 0, stop: 2 }); this.push(T.SCAN_STATE, this.scan); }
+        else if (now - this.scanAt >= 250) {
+          this.scanAt = now;
+          this.scan.hz = this.state.rx_hz = this.scanFrom + (this.scan.hz - this.scanFrom + 1000 * this.scanDir) % 40000;
+          if (!(this.state.flags & 2)) this.state.tx_hz = this.state.rx_hz;
+          this.push(T.SCAN_STATE, this.scan); this.push(T.STATE, this.state);
+        }
+      }
       this.sstvTick(now);
       if (this.keyed && now - this.lastPtt >= O.PTT_TIMEOUT_MS) this.unkey(3);
       this.sendCw(now);
@@ -685,6 +782,7 @@
       this.js8Tick(now);
       this.ft8TxTick(now);
       this.js8TxTick(now);
+      this.wsprTick(now);
       this.decTick(now);
       for (const id of Object.keys(this.streams)) {
         const st = this.streams[id];

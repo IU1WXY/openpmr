@@ -42,15 +42,15 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   settings), sector 15 an older copy in the same format (`docs/reports/calib-format.md`).
   A stick update erases sector 1 up to the sector holding the file's last byte, never sector 0:
   a 1.37 MB stock file erases 1-11, a file over 1,703,936 bytes reaches 14-15
-  (`docs/reports/usb-update.md`). Our image stays in 1-9 (`tools/make-update.py`).
+  (`docs/reports/usb-update.md`). Our image stays in 1-9 up to 1.0-beta1-test.15 and may use 1-11 after it (`PAST_9` in `tools/check-pmr171-layout.sh`, `tools/make-update.py`, `docs/flash-design.md` §4).
   Sectors 12-13 (`0x08180000`) are our channel store, sector 14's channels copied in at the first boot (`docs/reports/channels-store.md`).
   Layout rule: a sector header with our magic and a good CRC is never erased or imported over, whatever its layout, model or sizes. A store of another layout opens read only and refuses saves until a migration for it exists; each layout change ships one, with a host test that keeps every channel. The stock import runs only when neither sector holds our magic (`docs/reports/chanstore-fix.md`).
-  Nothing is linked in bank 2 (sectors 8-15): a program or erase there holds up the main loop (display, knobs, CAT, key-up), not code fetches; interrupts run on from bank 1. Bank 2 is not cacheable (MPU region 2).
+  Sectors 8-11, in bank 2 with the stores, hold tables, text and code that only the main loop reads and runs, or the start before any store write (`firmware/include/bank2.h`); nothing is linked in sectors 12-15. A program or erase in bank 2 holds up the main loop (display, knobs, CAT, key-up), which waits for it in bank 1; interrupts run on from bank 1. Sectors 12-15 are not cacheable (MPU region 2), 8-11 are.
 - **Calibration:** not in flash. The stock keeps it in UHSDR's config store on an I2C
   serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
   frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
   RX/TX IQ gain and phase per band (17-20, 139-142, 168, 300-301, 358, 414-425), TX
-  power per band at 5 W and full (97-131), SWR coupling per band group (91-96, 311-312),
+  power per band at 5 W and full (97-131), SWR coupling per band (56-58, 91-96, 311-312),
   RTC (382). The ids match upstream 2.12.2. The flash dump can't show the values: an
   SWD read of the RAM cache (`0x2405d994`, 0x49A bytes) or of the EEPROM can.
 - **Calibration read (ours, `firmware/eepromcal/`):** once, at boot, while our setting
@@ -78,7 +78,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   strobe PG11, status PH14, reset PI10. It detects the module on PI9 (an input, apps-trace).
   At a DMR key-up the stock's frequency-set routine hands the key to the DMR stack and skips
   the BK4819 tune; with DMR on it sets bit 10 of the expander object at `0x24000B3C`
-  (expander 5 if the objects are 12 bytes apart: medium). USART1 still carries a packet
+  (expander 7: the objects are 4 bytes apart). USART1 still carries a packet
   server's and debug replies (dmr-trace); PB9 and PB12's DMR role is not traced.
 - **DMR module, fitted on this unit** (owner's photos, 30 Nov 2026, kept locally): a
   shielded board of its own, soldered to the main board by its edge pads. On it: an
@@ -157,9 +157,10 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   input and output by `0x0808f2a0` (read as one byte): not the keys, the DMR module's host
   port (dmr-1).
 - **Interrupt inputs** (stock): EXTI lines 2 (PC2), 4 (PD4, both edges), 5 (PB5, rising),
-  8 (PB8), 9 (PI9), 10 (PA10/PG10) and 12 (PG12; the stock also sets PG12 up as a
-  push-pull output its fan routine writes, `docs/pin-map.md` PG12 row and
-  `docs/reports/image-review.md` item 3, so line 12's port is a device check). Lines 2, 8 and 10 are the PTT and paddle
+  8 (PB8), 9 (PI9) and 10 (PG10: set up after PA10, so port G). The handler also asks about
+  line 12, but no pin 12 is set up as an interrupt and nothing else arms the line, so PG12 is
+  only the fan output (stock-376-rows-15-20-44-56 § 6, V3.7.6 static; `docs/pin-map.md` PG12 row,
+  `docs/reports/image-review.md` item 3). Lines 2, 8 and 10 are the PTT and paddle
   candidates (board-chips); PD4's is the encoder (below); PB5's resets a timer counter and
   sends a command: it restarts the frequency-hopping pattern (dmr-trace; a GPS
   one-pulse-per-second input is a guess). TIM4 is the hop timer, its update rate the hop
@@ -184,7 +185,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   code). Expected: BAND sets bit 3 (PB2 low), MENU bit 10, MODE bit 15, BW bit 4, AF bit 8,
   RF bit 0, PA bit 1, the D-pad bits 6, 7, 17, 18, digit d bit 19 + d. Unknown, to name:
   bits 2, 5, 9, 11, 12, 14, 16 (PC8), 29, 30 (the encoder push is PG9, above; digits 0
-  and 1 read as bits 19 and 20, 30 Nov 2026). Power: hold 3 s and see whether PC8 goes low.
+  and 1 read as bits 19 and 20, 30 Nov 2026). PC8 is the Power key (held 3 s on a radio, 30 Nov 2026: `docs/reports/rx-power-run.md` row 8), and in V3.7.6 its long press runs the power-off routine (stock-376-rows-15-20-44-56 § 1, static).
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the
@@ -198,9 +199,10 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
     In our firmware the CDC port carries both protocols, the stock CAT (A5 A5) and the open
     protocol (C3 5A, `docs/protocol.md`), sorted per packet (`docs/reports/oproto-usb.md`).
   - USB-A host: OTG_HS on its internal full-speed PHY, PB14/PB15 (AF12).
-- **Power:** battery only. A separate 5.5×2.5 mm DC barrel jack (16.8 V, 3 A, original
-  charger only) recharges the battery — neither it nor USB powers the radio directly
-  without a battery fitted.
+- **Power:** the battery, or the DC input: 9 to 18 V, 6 A for full power (the manual, p. 9-10,
+  `docs/stock-firmware.md`; the second maintainer's radio runs from a 12.0 V bench supply on it).
+  The separate 5.5x2.5 mm charging jack (16.8 V, 3 A, original charger only) recharges the
+  battery: neither it nor USB powers the radio without a battery fitted.
 - **Chips** (from the stock image, tool `tools/boardchips/`; report `docs/reports/board-chips.md`):
 
   | chip | bus | evidence | conf. | marking to look for |
@@ -265,8 +267,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   forward power and input 2 (PF9) reflected, read on UHSDR's mcHF bridge curve; inputs 7
   (PF8) and 10 (PC0) are the hand mic's keys. Every read is one software-started 12-bit
   conversion, 1.5-cycle sampling, no DMA. The power
-  button's path to PC13 is not traced; guess: PC8 (OVI40 `POWER_DOWN`, here an input) in
-  the polling function above. The manual's hold time is 3 s. Off is the MCU without power:
+  button is PC8 (OVI40 `POWER_DOWN`, here an input), read in the polling function above;
+  its long press ends in the cut, PC13 last (`docs/reports/power-trace.md` § 1). The manual's hold time is 3 s. Off is the MCU without power:
   the ST-Link does not power it, and SWD gets no answer from a radio the stock turned off
   (the owner, 30 Nov 2026). Ours driving PC13 low left the rail on (SWD answered 60 s after
   the release, `docs/reports/rx-power-run.md` B), so PC13 alone does not cut it. The
@@ -346,8 +348,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   key and a settings-reset routine store 45 000 000, so the default is 45 MHz (two anchors
   for the unit and range, one for the default). The mode offset (`0x08032fd4`) comes from
   settings `+0x1f8`: 1, 2, 3, 4 give +6, -6, +12, -12 kHz, anything else 0; it is left out
-  for two modes (`0x0804552c`). What `+0x1f8` names is not traced (synth-match). The flag `0x24016f8c` (set from three bytes at `0x2400dd04`) skips both Si5351
-  steps; what sets those bytes is not traced.
+  for two modes (`0x0804552c`). `+0x1f8` is store id 174, the RX/TX frequency translation (stock-376-rows-15-20-44-56 § 2; V3.7.6 static, name inferred). The flag `0x24016f8c` (set from three bytes at `0x2400dd04`) skips both Si5351
+  steps; those bytes are the CAT 0x49 FHSS block's +0 (on), +8 and +0x14 (stock-376-rows-15-20-44-56 § 3); who writes +8 and +0x14 is not traced.
 - **Si5351 output rule** (`0x08045188`, CLK2): the R divider is /64 up to 500 kHz and /8
   up to 4 MHz; above 270 MHz the output is a third of the asked value and above 810 MHz a
   fifth (so the 4x IF of a 200 MHz setting is asked as 266.7 MHz, a third of 800 MHz; the synth job's 160 MHz was wrong). The PLL is reset when
@@ -364,6 +366,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   and 0x30 0xC1FE (FM) or 0xC0FA (else), which set the TX DSP, PA gain and, for FM, mic ADC
   bits. The PA write `0x0805f2e8` (0x36, PA enable bit 7 and bias 0xFF) goes out at start-up
   and on power changes, in receive too. Sub-tone 0x51/0x07 is sent only in FM transmit.
+  In its own FM it hardly hears what the codec sends, which is I/Q and not sound: a packet gave about 30 Hz of deviation
+  and USB sound 15 (@aramder's bench, 28.5 MHz, 25 Dec 2026). What its audio input is wired to is not known
+  (`docs/reports/packet-bench-2.md`).
   Role in receive: switched on but never tuned; where its audio goes is unknown; our guess
   is none. Ours (`firmware/bk4819`) sends the start-up without the PA write and the
   receive-on after each SPI4 tune, refuses 0x30 with bits 1-3 and 0x36 with any value but
@@ -445,8 +450,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   the last codes written, likely idle while the strobes are high; whether a strobe low drives
   the coil (enable) or latches it (edge) is not settled (guess: enable, since every relay has
   two codes and a group of 8 has no spare one). Exp 5 bits 9 and 13: the source code only.
-  Our firmware: the tuner glue's relay writes are held off unless built with
-  `PMR171_TUNER_RELAYS` (tuner-4): with them off it writes neither exp 5 nor exp 6 after
+  Our firmware: the tuner glue writes the relays when built with `PMR171_TUNER_RELAYS`,
+  which `tools/build-uhsdr.sh` sets for firmware-pmr171 (since #133; no relay has been seen
+  to move on a radio yet). Built without it, the glue writes neither exp 5 nor exp 6 after
   start-up, and no tune starts. Start-up runs the stock's relay sequence once (tuner-start,
   row 45): 5 ms, group 0 codes 1, 11, 8, 15, 5 ms, group 1 codes 1, 3, 5, 7, 13, 15, 9, 11,
   group 2 codes 0, 2, 4, 6, 12, 14, 8, 10, 10 ms after each, then group 0 codes 6 and 4 and
@@ -775,6 +781,23 @@ The questions the brief asked, each with both sides:
 - Ethernet/LwIP integration, Bluetooth AT-command glue: not yet reconstructed as open
   code (stock behavior documented at a protocol level only).
 - RF-side band-filter switching and PA control: Guohetec-specific, not yet reconstructed.
+
+## Front panel
+
+Read from the owner's photo of the front, 16 Dec 2026. The screen sits in the middle, with a block of 15 keys on each side, 3 across and 5 down:
+
+| Left of the screen | | | Right of the screen | | |
+|---|---|---|---|---|---|
+| power | BAND | SPLIT | AF | RF | R/X |
+| 1 | 2 | 3 | MODE | up | TUNE |
+| 4 | 5 | 6 | left | MENU | right |
+| 7 | 8 | 9 | A/B | down | NR |
+| PTT | 0 | . | DSP | PA | BW |
+
+- The tuning knob is at the upper right, next to R/X. The MIC socket is at the lower right.
+- Two antenna sockets are on the left side. Cables hide part of their labels: the upper one starts "74-" and the lower one "0.1-", both in MHz; the full ranges were not read.
+- That makes 30 keys and the knob. The firmware's key map (`firmware/keys/keys_map.c`) names 26 of them: the digits, `.`, MODE, BAND, MENU, RF, BW, AF, PA, the four arrows, SPLIT, R/X, DSP and A/B. Power, PTT, TUNE and NR have no name there. By count they are likely the four codes the map leaves unnamed (11, 14, 16 and 30); the panel alone doesn't say which key is which code (the mic keys above give code 14 as TUNE and 11 as NR, likely).
+- PTT and TUNE key up the radio. The app's panel (`web/settings.js` `PANELS`) draws every key in this layout, but only keys with a link id act; the rest, TUNE among them, do nothing and say so. Its PTT key keys the radio while held, as the bar's Hold to transmit does. Keys 1 to 4 and PA take a short press only from the app: their long press starts an A-CALL slot, which can transmit, or switches the TX lock.
 
 ## Lights and fan as our firmware drives them
 

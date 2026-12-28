@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What the PMR-171 has around its STM32H743. run.sh loads this on top of Renode's own stm32h7.repl.
+spi1: SPI.H7Spi @ sysbus 0x40013000
+    IRQ -> nvic@35
+spi2: SPI.H7Spi @ sysbus 0x40003800
+    IRQ -> nvic@36
+spi3: SPI.H7Spi @ sysbus 0x40003C00
+    IRQ -> nvic@51
+spi5: SPI.H7Spi @ sysbus 0x40015000
+    IRQ -> nvic@85
+spi6: SPI.H7Spi @ sysbus 0x58001400
+    IRQ -> nvic@86
+
+// panel: D/C PI8, select PD7, backlight PD2 (docs/hardware-reference.md, Panel)
+lcd: Video.PMR171_ST7789V @ spi2
+gpioPortI:
+    8 -> lcd@0
+gpioPortD:
+    7 -> lcd@1
+    2 -> lcd@2
+
+// The three below are not on the bus: a 4-byte dummy region is how the monitor gets a name for them.
+// soft I2C on PH7 (SCL) and PH8 (SDA) with its chips
+i2c: Miscellaneous.SoftI2CBus @ sysbus <0x4F000000, +0x4>
+    port: gpioPortH
+
+keys: Miscellaneous.Pmr171Keys @ sysbus <0x4F000010, +0x4>
+    gpioB: gpioPortB
+    gpioC: gpioPortC
+    gpioD: gpioPortD
+    gpioE: gpioPortE
+    gpioG: gpioPortG
+    gpioH: gpioPortH
+
+web: Miscellaneous.Pmr171Web @ sysbus <0x4F000020, +0x4>
+    lcd: lcd
+    keys: keys

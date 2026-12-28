@@ -10,6 +10,21 @@
   let busy = false, writing = false, asked = false, skipRestart = false, done = false, searching = false, askTimer = null;
 
   const say = t => { $('dfu-why').textContent = t; };
+  // ask.js's question; a yes counts only while what about() lists (the file, the radio, the choices) is as when it was asked
+  const MOVED = 'Nothing was written: the file, the radio or a choice changed while the question was open. Look at them, then press the button again.';
+  async function sure(about, tell, words, yes, title, moved) {
+    const was = about();
+    if (!(await window.pmrAsk(words, yes, title))) return false;
+    if (window.pmrAsk.same(was, about())) return true;
+    tell(moved || MOVED);
+    return false;
+  }
+  // the image's model mark against the radio: false when it is another model's (said through tell) or the person says no
+  async function modelSure(img, model, tell, about) {
+    const m = window.PmrImage.modelCheck(img, model);
+    if (m.no) { tell(m.no + ' Nothing was written.'); return false; }
+    return !m.ask || sure(about, tell, m.ask, 'Write this firmware');
+  }
   const serialOpen = () => !!(session && session.connected);
   const linked = () => serialOpen() && !!window.Oproto && session.access === window.Oproto.Access.CONTROL;
   const dfu = () => flow && flow.dfu;
@@ -38,7 +53,9 @@
     write: 'Step 4 of 4. Keep the cable in and the radio on until the page says it\'s done.',
     done: 'Done. The radio restarts into the new firmware, and this page connects to it again by itself.',
   };
+  let lastModel;                                             // the last connected radio's, for the ROM updater, which can't say
   function update() {
+    if (session && session.connected && session.radio) lastModel = session.radio.model;
     const v = F.view(state());
     for (const n of $('dfu-steps').children) {
       const k = F.STEPS.indexOf(n.dataset.step) + 1;
@@ -70,7 +87,7 @@
     if (builtIn && builtIn.ok && fw !== builtIn) {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = 'Use ' + builtIn.label + ' instead';
-      b.addEventListener('click', () => { fw = builtIn; fwWhy = ''; $('dfu-checks').replaceChildren(); update(); });
+      b.addEventListener('click', () => { if (busy || writing || updBusy) return; fw = builtIn; fwWhy = ''; $('dfu-checks').replaceChildren(); update(); });
       s.append(' ', b);
     }
     return s;
@@ -163,7 +180,7 @@
   }
 
   // ---- the serial update: the radio's own writer, over this page's link (serial-update.js) ----
-  let upd = null, updBusy = false, updStep = 'backup';
+  let upd = null, updBusy = false, updStep = 'backup', stockFw = null;
   const serialPath = () => S.pathFor(session) === 'serial';
   const serialReady = () => !!upd && (serialPath() || (upd.waiting() && serialOpen()));
   const bluetooth = s => { const p = s && s.t && s.t.port, i = p && p.getInfo ? p.getInfo() : null; return !!i && !i.usbVendorId; };
@@ -179,19 +196,23 @@
     restart: 'The radio is restarting into the new firmware. The page connects to it again by itself.' };
   function updDraw() {
     if (!upd) return;
-    const steps = ['backup', 'write', 'done'], k = steps.indexOf(updStep), waiting = upd.waiting();
+    const steps = ['backup', 'write', 'done'], k = steps.indexOf(updStep), waiting = upd.waiting(), stuck = upd.stuck();
     for (const n of $('upd-steps').children) { const i = steps.indexOf(n.dataset.step); n.className = i < k ? 'done' : i === k ? 'now' : ''; }
     $('upd-say').textContent = UPD_WORDS[updStep];
+    $('upd-store').textContent = S.storeWords(session);
     const w = $('upd-write'), c = $('upd-continue');
     const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
       !linked() ? 'The page needs control of the radio first: take control at the top of the page.' :
-      !(fw && fw.ok) ? (fwWhy || 'No firmware to write: use another file.') : !upd.backupId ? 'Back up the radio first.' : '';
-    w.hidden = waiting || updStep !== 'write'; w.disabled = updBusy || !!why; w.title = why;
+      !(fw && fw.ok) ? (fwWhy || 'No firmware to write: use another file.') : stuck ? (upd.refusedFile(fw.img) ? 'The radio refused this firmware: choose another one under "Firmware to write".' : '') :
+      !upd.backupId && !upd.noBackup ? 'Back up the radio first.' : '';
+    w.hidden = (waiting && !stuck) || updStep !== 'write'; w.disabled = updBusy || !!why; w.title = why;
     w.textContent = 'Write ' + (fw && fw.ok ? fw.label : 'the firmware');
+    $('upd-stock-seen').hidden = !upd.stockWaiting(); $('upd-stock-seen').disabled = updBusy;
     c.hidden = !waiting; c.disabled = updBusy || !serialOpen(); c.title = serialOpen() ? '' : 'Connect the radio first (Connect, at the top of the page).';
     $('upd-backup').hidden = waiting || updStep === 'done' || updBusy; $('upd-backup').disabled = updBusy || !serialOpen();
     $('upd-close').disabled = updBusy; $('upd-close').title = updBusy ? 'Wait until the page says it\'s done.' : '';
     $('upd-off').textContent = !w.hidden && why ? why : !c.hidden && c.title ? c.title : '';
+    stockDraw();
   }
   function updShow(open) { $('upd-flow').hidden = !open; $('dfu-start').hidden = open; if (open) $('dfu-flow').hidden = true; }
   function updProgress(text, d, t) {
@@ -201,7 +222,7 @@
   }
   const onStep = p => {
     if (p.total) updProgress(STEP_WORDS[p.step], p.done, p.total);
-    else { $('upd-progress').hidden = true; updSay(STEP_WORDS[p.step]); }
+    else { $('upd-progress').hidden = true; updSay(p.step === 'confirm' && upd.job && upd.job.stock ? STOCK_CONFIRM : STEP_WORDS[p.step]); }
   };
   async function updRun(work) { updBusy = true; updDraw(); try { await work(); } finally { updBusy = false; update(); } }
   async function updBackup() {
@@ -217,7 +238,9 @@
     try {
       const r = await go();
       updStep = 'done'; $('upd-progress').hidden = true;
-      updSay('Done. The radio runs ' + (r.release || 'the new firmware') + (r.checked === 'radio' ? ', checked by the radio.' :
+      // the stock firmware names no OpenPMR release, so writing it clears the name this app last wrote
+      if (window.pmrFwNotice) window.pmrFwNotice.wrote(r.stock ? null : (r.release || (fw && (fw.release || fw.version)) || null));
+      updSay(r.stock ? STOCK_DONE : 'Done. The radio runs ' + (r.release || 'the new firmware') + (r.checked === 'radio' ? ', checked by the radio.' :
         ', and what it runs matches the file.') + (r.matches ? '' : ' Its name isn\'t the one the file gives (' + (fw && fw.release) + ').'));
     } catch (e) { $('upd-progress').hidden = true; updSay(e.message); }
     await drawKept();
@@ -226,18 +249,78 @@
     reset(); updShow(true);
     if (upd.waiting()) {
       updStep = 'write';
-      updSay('An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: press "Continue the update".');
+      updSay(upd.refusedWords() || 'An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: press "Continue the update".');
       updDraw();
       return;
     }
-    updStep = 'backup'; $('upd-saved').replaceChildren();
-    updRun(updBackup);
+    updStep = 'backup'; $('upd-saved').replaceChildren(); upd.noBackup = false;
+    updRun(async () => {
+      // a firmware that crashed may not run long enough for a backup: straight to the write
+      if (!(await S.crashed(session))) { await updBackup(); return; }
+      upd.noBackup = true; updStep = 'write';
+      updSay('The radio\'s last start ended in a crash, so the page skips the backup: write the firmware now. "Back up again" still makes one.');
+    });
   }
   $('upd-backup').addEventListener('click', () => updRun(updBackup));
-  $('upd-write').addEventListener('click', () => updRun(() => updWrite(() =>
-    upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant }))));
+  // what a write's question is about: the file, the radio on this link and what it keeps, control, and where the update stands
+  const updAbout = () => [fw, fw && fw.img, session, session && session.radio ? session.radio.model : undefined, S.storeHere(session), linked(),
+    updBusy, updStep, !!upd.waiting(), upd.backupId];
+  $('upd-write').addEventListener('click', async () => {
+    if (!(await modelSure(fw.img, session && session.radio ? session.radio.model : undefined, updSay, updAbout))) return;
+    const older = window.PmrImage.storeAsk(fw.img, S.storeHere(session));
+    if (older && !(await sure(updAbout, updSay, older, 'Write the older firmware'))) return;
+    updRun(() => updWrite(() => upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant, sure: true, older: !!older })));
+  });
   $('upd-continue').addEventListener('click', () => updRun(() => updWrite(() => upd.resume(onStep))));
   $('upd-close').addEventListener('click', () => { updShow(false); updSay(''); });
+  $('upd-stock-seen').addEventListener('click', async () => {
+    const about = () => [session, upd.mark, upd.stockWaiting(), updBusy];
+    if (!(await sure(about, updSay, 'Has the radio started the stock firmware? Only then is the write done. If it switches off at ' +
+      'power-on instead, press Cancel and write the stock file with the USB stick (see the install guide).', 'It started: mark it done', 'Is the write done?',
+      'Not marked done: the link or the update changed while the question was open.'))) return;
+    updRun(async () => {
+      try { await upd.stockStarted(); updStep = 'done'; updSay(STOCK_DONE); } catch (e) { updSay(e.message); }
+    });
+  });
+
+  // ---- back to the stock firmware: the maker's file, recognised by stockimage.js, written by the same writer ----
+  const STOCK_CONFIRM = 'The radio asks on its own screen: press \u25B6 on it for yes within 30 seconds. Any other key, or no ' +
+    'answer, means no, and nothing changes.';
+  const STOCK_DONE = 'Done. The radio checked the stock firmware and restarted into it. The stock firmware doesn\'t answer ' +
+    'this page, so the page closed the link and leaves the port alone until you press Connect. OpenPMR never writes the ' +
+    'flash sector where the stock keeps its channels and settings (an ST-Link install may have).';
+  function stockDraw() {
+    const b = $('upd-stock-write');
+    const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
+      !linked() ? 'The page needs control of the radio first: take control at the top of the page.' :
+      !(stockFw && stockFw.ok) ? 'Pick the stock firmware file first.' : !upd.backupId ? 'Back up the radio first.' :
+      upd.waiting() ? 'Finish the update that is waiting first.' : '';
+    b.disabled = updBusy || !!why || updStep !== 'write'; b.title = why;
+    $('upd-stock-erase').disabled = updBusy;
+  }
+  $('upd-stock-file').addEventListener('change', async ev => {
+    const f = ev.target.files && ev.target.files[0];
+    stockFw = null; $('upd-stock-why').textContent = '';
+    if (f) {
+      const r = await window.PmrStock.recognise(new Uint8Array(await f.arrayBuffer()), session && session.radio);
+      stockFw = r.ok ? r : null;
+      $('upd-stock-why').textContent = r.ok ? f.name + ' is ' + r.name + ' (' + r.image.length + ' bytes).' : f.name + ': ' + r.why;
+    }
+    updDraw();
+  });
+  // what the tick erases, saved with the same buttons as on the Channels and Settings pages
+  for (const [id, from, where] of [['upd-stock-ch', 'ch-backup', 'Channels'], ['upd-stock-set', 'set-backup', 'Settings']])
+    $(id).addEventListener('click', () => {
+      const b = $(from);
+      if (b.disabled) { $('upd-stock-why').textContent = 'The page hasn\'t read them from the radio yet: open ' + where + ', let it read, then come back.'; return; }
+      b.click();
+    });
+  $('upd-stock-write').addEventListener('click', async () => {
+    const s = stockFw, erase = $('upd-stock-erase').checked;
+    const about = () => [stockFw, $('upd-stock-erase').checked, ...updAbout()];
+    if (!s || !(await sure(about, updSay, S.stockAsk(s.image, erase, S.storeHere(session)), erase ? 'Erase and write the stock firmware' : 'Write the stock firmware'))) return;
+    updRun(() => updWrite(() => upd.write(s.image, onStep, { model: s.model, variant: s.variant, release: s.name, stock: true, erase })));
+  });
 
   $('dfu-start').addEventListener('click', async () => {
     if (serialReady()) { openSerial(); return; }
@@ -284,12 +367,17 @@
 
   $('dfu-backup').addEventListener('click', () => run(backup));
 
-  $('dfu-write').addEventListener('click', () => { writing = true; run(async () => {
+  const dfuAbout = () => [fw, fw && fw.img, dfu(), lastModel, busy, writing, F.view(state()).write.disabled];
+  $('dfu-write').addEventListener('click', async () => { if (!(await modelSure(fw.img, lastModel, say, dfuAbout))) return;
+    const older = window.PmrImage.storeAsk(fw.img, 'shut');   // the ROM's updater can't say what the store is
+    if (older && !(await sure(dfuAbout, say, older, 'Write the older firmware'))) return;
+    writing = true; run(async () => {
     recover(null);
     const names = { erase: 'Erasing', write: 'Writing', verify: 'Checking', vectors: 'Writing the start of the firmware' };
     try {
       await flow.write(fw.img, p => progress(names[p.step], p.done, p.total));
       done = true; $('dfu-progress').hidden = true;
+      if (window.pmrFwNotice) window.pmrFwNotice.wrote(fw.release || fw.version || null);
       say('Written and checked. The radio is restarting into ' + fw.label + '.');
     } catch (e) {
       if (flow.written) { done = true; say('Written and checked, but the restart didn\'t go: turn the radio off and on.'); }
@@ -309,23 +397,29 @@
   $('dfu-other').addEventListener('click', ev => { ev.preventDefault(); $('dfu-file').click(); });
   $('dfu-file').addEventListener('change', async ev => {
     const f = ev.target.files[0];
+    ev.target.value = '';   // clear first, so picking the same file again later still fires a change
     if (!f) return;
-    const c = D.checkImage(new Uint8Array(await f.arrayBuffer()));
+    if (busy || writing || updBusy) return;   // the image is fixed once a step runs, as pmrFirmware.use guards
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const c = window.PmrImage.checkFile(bytes);
+    const stock = c.ok && window.PmrStock ? await window.PmrStock.match(c.padded) : null;   // only through the stock path
+    if (busy || writing || updBusy) return;   // a step may have started during the awaits above: the page and the image stay its own
     const list = [li(f.name + ': ' + c.info.size + ' bytes' + (c.ok ? ', sectors 1 to ' + c.info.lastSector : ''))];
     if (c.ok && c.info.size === D.APP_END - D.APP_BASE) list.push(li('A backup of sectors 1-9: it goes back with the same ' +
       'checks and the same order as an update.'));
     for (const e of c.errs) list.push(li(e, true));
     $('dfu-checks').replaceChildren(...list);
     if (window.pmrFwChoice) window.pmrFwChoice.picked();
-    if (c.ok) { fw = { ok: true, label: f.name, img: c.padded }; fwWhy = ''; }
-    else { fw = null; fwWhy = f.name + ' can\'t be written: ' + c.errs.join(' '); $('dfu-details').open = true; }
-    ev.target.value = '';
-    show(true); update();
+    if (c.ok && !stock) { fw = { ok: true, label: f.name, img: c.padded }; fwWhy = ''; }
+    else { fw = null; fwWhy = f.name + ' can\'t be written: ' + (stock ? 'it is ' + stock.name + ', the stock firmware. Use "Go back ' +
+      'to the stock firmware" under the serial update, or the USB stick.' : c.errs.join(' ')); $('dfu-details').open = true; }
+    if (upd && upd.stuck()) updShow(true); else show(true);   // another file for the update the updater refused
+    update();
   });
 
   // the firmware choice (fwlib-ui.js): what is built in, the kept backups offered for this radio, and the chosen image
   window.pmrFirmware = {
-    builtIn: () => builtIn, builtInWhy: () => builtInWhy,
+    builtIn: () => builtIn, builtInWhy: () => builtInWhy, chosen: () => fw,   // chosen: the image the update stick gets too
     kept: () => keptPlan ? [keptPlan.offer, ...keptPlan.others].filter(r => r && r.bootable) : [],
     use(c, why) {                                       // never while a step runs: the image is fixed by then
       if (busy || writing || updBusy) return false;
@@ -339,7 +433,7 @@
       if (views.connected) views.connected(s);
       session = s; s.on('access', update);
       if (upd && upd.waiting() && !updBusy && s.radio && s.radio.release === S.UPDATER) {
-        updShow(true); updStep = 'write'; updSay('The radio is waiting for the rest of the update: press "Continue the update".');
+        updShow(true); updStep = 'write'; updSay(upd.refusedWords() || 'The radio is waiting for the rest of the update: press "Continue the update".');
       }
       update();
     },
@@ -385,12 +479,12 @@
     store = s;
     flow = new F.Flow(D, { usb: navigator.usb, store: s, save: rec => link(rec).click() });
     upd = new S.SerialUpdate({ store: s, session: () => window.PmrRelink.updateSession(window, session), bluetooth, save: rec => link(rec).click(),
-      reconnect: window.PmrRelink.updateReconnect(window) });
+      reconnect: window.PmrRelink.updateReconnect(window), hold: () => window.PmrRelink.hold() });
     await upd.load();
     await drawKept();                                    // the kept backups survive a closed tab
     if (upd.waiting()) {
       updShow(true); updStep = 'write';
-      updSay('An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: connect it (Connect, at the ' +
+      updSay(upd.refusedWords() || 'An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: connect it (Connect, at the ' +
         'top of the page), then press "Continue the update".');
     } else if (flow.mark) {
       show(true); $('dfu-details').open = true; skipRestart = true;

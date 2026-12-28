@@ -23,7 +23,11 @@ uint8_t pmr171_cw_beacon_dot = PMR171_CW_BEACON_DOT_DEFAULT;
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_hell_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_keyer_glue.h"
+#include "pmr171_crypt_clear.h"
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
 
 #define CT_TARGET   1u      /* TEXT_SEND's CW keyer */
 #define CT_WAIT_MS  1500u   /* no TX this long after asking: the TX check refused it, the queue goes */
@@ -34,6 +38,7 @@ static struct cwt_sender snd;        /* the interrupt steps it; the main loop ch
 static volatile uint8_t ct_state;
 static uint8_t ct_held;              /* text queued without "send now" waits for one */
 static int ct_owner = -1;            /* the port whose text it is */
+static uint8_t ct_app;               /* text from a link is in it, not A-CALL's or the beacon's alone: Crypt stops it */
 static uint32_t ct_wait_ms, ct_push_ms;
 static uint8_t ct_had;               /* the last push saw text: one more when the queue empties */
 static uint8_t ct_inited;
@@ -84,7 +89,7 @@ static void ct_release(bool drop)
     __set_PRIMASK(primask);
 }
 
-static void ct_cancel(bool drop)
+static void ct_end(bool drop, bool keyer)
 {
     if (!ct_inited) return;
     const uint32_t primask = __get_PRIMASK();
@@ -93,9 +98,10 @@ static void ct_cancel(bool drop)
     ct_state = CT_IDLE;            /* the next block's tick sees no key: the falling edge starts */
     ct_held = 0;
     __set_PRIMASK(primask);
-    CwGen_AbortSending();
+    if (keyer) CwGen_AbortSending();
     ct_release(drop);
 }
+static void ct_cancel(bool drop) { ct_end(drop, true); }
 
 void Pmr171CwText_Cancel(void) { ct_cancel(true); }
 
@@ -124,7 +130,7 @@ int Pmr171CwText_Tick(void)
 
 int Pmr171CwText_TakeDrop(void)
 {
-    const int d = any_drop;
+    const int d = Pmr171Hell_TakeDrop() || any_drop;
     any_drop = 0;
     return d;
 }
@@ -132,8 +138,12 @@ int Pmr171CwText_TakeDrop(void)
 
 int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
 {
+    if (port >= 0 && flags == OPROTO_TS_CLEAR && len == 0)
+        any_drop = 1;                /* an app's Stop ends A-CALL's run too, between two calls as well */
     if (target == 4)
         return Pmr171Olivia_Send(port, flags, text, len);   /* Olivia, Contestia: pmr171_olivia_glue.c */
+    if (target == 5)
+        return Pmr171Hell_Send(port, flags, text, len);     /* Feld Hell: pmr171_hell_glue.c */
     if (target == 2 || target == 3)
         return dt_send(port, target, flags, text, len);
     if (target != CT_TARGET)
@@ -150,8 +160,9 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
         if (flags & OPROTO_TS_NOW) ct_held = 0;
         return 0;
     }
-    if (ts.dmod_mode != DEMOD_CW || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
+    if (ts.dmod_mode != DEMOD_CW || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* as a hand key would be: TX lock, TX range, the mode */
+    if (port >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: the app's text; A-CALL's is port -1 */
     if (len > CWT_QUEUE) return OPE_BUSY;
     char buf[CWT_QUEUE + 1];
     for (uint16_t i = 0; i < len; i++)
@@ -164,6 +175,8 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
     __set_PRIMASK(primask);
     if (!ok) return OPE_BUSY;        /* all of it or nothing */
     ct_owner = port;
+    if (port >= 0) ct_app = 1;
+    else if (!was) ct_app = 0;
     if (flags & OPROTO_TS_NOW) ct_held = 0;
     else if (!was) ct_held = 1;      /* type-ahead: it waits for a send now */
     return 0;
@@ -177,6 +190,10 @@ void Pmr171CwText_State(uint8_t target, struct oproto_msg *a)
     }
     if (target == 4) {
         Pmr171Olivia_TextState(a);
+        return;
+    }
+    if (target == 5) {
+        Pmr171Hell_TextState(a);
         return;
     }
     const bool cw = target == CT_TARGET;
@@ -200,12 +217,16 @@ int Pmr171CwText_Poll(uint32_t now, struct oproto_msg *a)
     struct oproto_msg o2;
     const int v2 = Pmr171Olivia_Poll(now, &o2);   /* Olivia's send, its own rules */
     if (v2 >= 0) { o = o2; v = v2; }
+    static struct oproto_msg h;      /* and Hell's */
+    static int vh = -1;
+    const int v3 = Pmr171Hell_Poll(now, &o2);
+    if (v3 >= 0) { h = o2; vh = v3; }
     const int c = ct_poll(now, a);
     if (c >= 0) return c;
     if (d >= 0) { *a = b; return d; }
-    const int p = v;
-    if (p >= 0) { *a = o; v = -1; }
-    return p;
+    if (v >= 0) { const int p = v; *a = o; v = -1; return p; }
+    if (vh >= 0) { const int p = vh; *a = h; vh = -1; return p; }
+    return -1;
 }
 
 static int ct_poll(uint32_t now, struct oproto_msg *a)
@@ -242,6 +263,9 @@ static int ct_poll(uint32_t now, struct oproto_msg *a)
         if (stop) {
             ct_cancel(!op);
             bc_on = 0;
+            any_drop = 1;            /* A-CALL's run ends, a TX that never came included */
+        } else if (ct_app && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) {   /* Crypt came on: held or going out */
+            ct_end(true, !DigiModes_TxBufferHasData() && !CwGen_SenderBusy());   /* a keyer memory's text isn't ours */
         } else if (ct_state == CT_IDLE && !ct_held) {
             struct cwt_cfg c;
             ct_cfg(&c);
@@ -281,12 +305,13 @@ static const char *bc_start(bool next)
     char call[32];
     if (pmr171_cw_beacon_mode == 0) return "MODE OFF";
     if (ts.dmod_mode != DEMOD_CW) return "NOT CW";
-    if (Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK) return "TX REFUSED";
+    const uint32_t hz = Pmr171UiKeys_KeyUpHz();   /* fix-333-14: the key-up's frequency, not the RX dial */
+    if (Pmr171TxPolicy_Check(hz, ts.dmod_mode) != TXP_OK) return "TX REFUSED";
     if (pmr171_cw_beacon_mode == 2) {   /* DFCW's dash is the shift off the dial; its sign by sideband
                                          * not traced here: both sides checked */
         const uint32_t sh = (uint32_t)PMR171_DFCW_SHIFT_HZ;
-        if (Pmr171TxPolicy_Check(df.tune_new + sh, ts.dmod_mode) != TXP_OK
-            || Pmr171TxPolicy_Check(df.tune_new - sh, ts.dmod_mode) != TXP_OK)
+        if (Pmr171TxPolicy_Check(hz + sh, ts.dmod_mode) != TXP_OK
+            || Pmr171TxPolicy_Check(hz - sh, ts.dmod_mode) != TXP_OK)
             return "TX REFUSED";
     }
     ct_init();
@@ -309,6 +334,7 @@ static const char *bc_start(bool next)
     if (ok) {
         ct_owner = owner;
         bc_on = 1;
+        ct_app = 0;
         ct_held = 0;
     }
     __set_PRIMASK(primask);
@@ -411,8 +437,9 @@ static int dt_send(int port, uint8_t target, uint8_t flags, const uint8_t *text,
         }
         return 0;
     }
-    if (!dt_mode_ok(target) || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
+    if (!dt_mode_ok(target) || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* the wrong mode for the target, TX lock, the TX range */
+    if (port >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_DIGI)) return OPE_TX_REFUSED;   /* Crypt on: the app's text; A-CALL's is port -1 */
     if (!dt_reader_ok(target)) return OPE_BUSY;   /* the radio records a keyer macro */
     if (dt_eot || len > DT_ROOM) return OPE_BUSY;
     uint8_t buf[DT_ROOM];
@@ -466,7 +493,7 @@ static int dt_poll(uint32_t now, struct oproto_msg *a)
         const bool op = Board_PttDahLinePressed() || Board_DitLinePressed();
         const bool stop = !dt_mode_ok(dt_target)                         /* the mode changed */
             || op                                                        /* the radio's own PTT or key */
-            || !Pmr171Oproto_InControl(dt_owner)                         /* session ended, control taken back */
+            || (dt_owner >= 0 && !Pmr171Oproto_InControl(dt_owner))      /* session ended, control taken back; A-CALL's is port -1 */
             || (dt_state == CT_RUN && !tx && !(dt_eot && n == 0))        /* TX dropped: a protection, the TX timer */
             || (dt_state == CT_WAIT && !tx && (int32_t)(now - dt_wait_ms) >= (int32_t)CT_WAIT_MS)   /* refused */
             || (dt_state == CT_RUN && tx && (int32_t)(now - dt_moved_ms) >= (int32_t)DT_STALL_MS);
@@ -477,6 +504,8 @@ static int dt_poll(uint32_t now, struct oproto_msg *a)
             dt_state = CT_IDLE;
             dt_asked = 0;
             dt_eot = 0;
+        } else if (dt_owner >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_DIGI)) {   /* Crypt came on: held or going out */
+            dt_cancel(true);
         } else if (dt_state == CT_RUN && n == 0 && !dt_eot) {
             const uint32_t primask = __get_PRIMASK();
             __disable_irq();
@@ -488,7 +517,7 @@ static int dt_poll(uint32_t now, struct oproto_msg *a)
             __set_PRIMASK(primask);
         } else if (dt_state == CT_IDLE && !dt_held) {   /* a Send from receive: the move, its own TX */
             if (tx || ts.ptt_req     /* TX came up, or was asked, for another reason since: never waits */
-                || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK || !dt_reader_ok(dt_target)) {
+                || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK || !dt_reader_ok(dt_target)) {
                 dt_cancel(false);    /* dropped with the drop push; the policy or a macro recording too */
             } else {
                 const uint32_t primask = __get_PRIMASK();
@@ -554,12 +583,56 @@ void Pmr171Ptt_Press(void)
         dt_cancel(false);
     }
     Pmr171Olivia_PttPress();         /* Olivia's send too */
+    Pmr171Hell_PttPress();           /* and Hell's */
     Pmr171Keyer_PttPress();          /* and a voice keyer clip, at its next tick */
 #endif
 }
 
 uint32_t Pmr171Ptt_Presses(void) { return ptt_presses; }
 
-#ifndef PMR171_RX_ONLY
-int Pmr171CwText_Busy(void) { return cwt_sending(&snd) || ct_state != CT_IDLE || dt_on || dt_state != CT_IDLE; }
+#ifdef PMR171_RX_ONLY
+void Pmr171Ptt_LinkPress(void) { Pmr171Ptt_Press(); }
+#else
+/* a keyer button's text (UHSDR's macros) or a USB keyboard's, still in UHSDR's own queue. In receive the queue is a send
+ * only with its TX asked for, or in CW with a keyer, which reads it there and asks; else it waits for the operator's PTT */
+static bool macro_busy(void)
+{
+    const bool cw = ts.dmod_mode == DEMOD_CW;
+    return (cw || is_demod_rtty() || is_demod_psk()) && (DigiModes_TxBufferHasData() || CwGen_SenderBusy())
+        && (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || (cw && ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT));
+}
+_Bool Pmr171CwText_Sending(void)
+{
+    return bc_on || ct_state != CT_IDLE || (cwt_sending(&snd) && !ct_held) || (dt_on && (dt_state != CT_IDLE || !dt_held))
+        || macro_busy();
+}
+/* the operator's PTT as a stop: TX goes too, since the press takes nothing over. Typed CW that has keyed an
+ * element ends by cw_gen.c's break timer, as at its own end. */
+void Pmr171CwText_PttStop(void)
+{
+    ptt_presses++;
+    /* the app's unsent text (dt_state CT_IDLE) is in dt_q: what UHSDR's own queue holds is then the keyer button's */
+    const bool macro = macro_busy() && dt_state == CT_IDLE && ct_state == CT_IDLE;
+    bc_on = 0;
+    if (ct_inited && (ct_state != CT_IDLE || cwt_sending(&snd)))
+        ct_cancel(true);
+    if (dt_on)
+        dt_cancel(true);
+    if (macro) {
+        CwGen_AbortSending();
+        RadioManagement_Request_TxOff();
+    }
+}
+/* a program's PTT: every send ends, and TX is the program's from here; over a carrier once that has ended. Not in
+ * Pmr171Ptt_Press: a paddle in RTTY or PSK types into the same queue. */
+void Pmr171Ptt_LinkPress(void)
+{
+    Pmr171PttStop_Program();
+    const bool macro = macro_busy() && dt_state == CT_IDLE && ct_state == CT_IDLE;
+    Pmr171Ptt_Press();
+    if (macro)
+        CwGen_AbortSending();
+}
+int Pmr171CwText_Busy(void) { return cwt_sending(&snd) || ct_state != CT_IDLE || dt_on || dt_state != CT_IDLE || Pmr171Hell_Sending(); }
+int Pmr171CwText_InQueue(void) { return dt_on && dt_state != CT_IDLE; }
 #endif

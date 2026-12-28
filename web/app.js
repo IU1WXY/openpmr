@@ -16,6 +16,9 @@
   const FILTERS = { 0: [1800, 2400, 2700, 3000], 1: [1800, 2400, 2700, 3000], 2: [250, 500, 1000, 2400], 3: [250, 500, 1000, 2400],
     4: [4000, 6000, 9000], 5: [6250, 12500], 6: [2400, 3000, 4000], 7: [2400, 3000, 4000] };
   const STEPS = [10, 100, 1000, 5000, 12500, 25000];
+  // app-mode-demo-2: Try the demo starts holding control, as no real radio is there to protect; the demo radio accepts
+  // that first ask at once, later asks wait on its screen. false: the demo starts listen-only, as a real radio does.
+  const DEMO_STARTS_WITH_CONTROL = true;
   let session = null, demo = null, state = null, spectrum = null, busy = false, wanted = null, ticker = null, colours = null;
 
   const say = text => { ui.status.textContent = text; };
@@ -42,7 +45,7 @@
   let sideKept = {};
   try { sideKept = JSON.parse(localStorage.getItem(SIDE_KEY) || '{}') || {}; } catch (e) { sideKept = {}; }
   ui.mode.onchange = () => {
-    if (!control()) return;
+    if (!control()) { showMode(); return; }   // app-mode-demo: the list goes back to the radio's mode
     const row = +ui.mode.value, p = S.pick(row);
     session.request(p.type, p.fields, [O.T.SETTING]).then(f => {
       rowSaid(f);
@@ -56,7 +59,49 @@
     try { localStorage.setItem(SIDE_KEY, JSON.stringify(sideKept)); } catch (e) { /* storage off: kept for this visit */ }
     setState({ mode: m });
   };
+  // ctl-rx: Volume, RF gain and Squelch (the Receive view): the radio's own values, set on change, its answer shown
+  const rxEl = {};
+  let rxFor = null;   // the session the three were read for
+  for (const c of S.RX_ALL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
+  let preWas = null;  // preamp-row: the preamp last shown; an older radio has no such row, so its list stays hidden
+  const rxHold = {}, rxLater = {};   // fix-78: the control being dragged, and the push that came meanwhile
+  function rxShow(f) {
+    const s0 = S.rxShown(f), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
+    if (s0 && !s) rxLater[s0.key] = f;
+    if (!e || !e.input) return;
+    e.input.min = s.min; e.input.max = s.max; e.input.value = s.value;
+    if (s.key === 'pre') {
+      const again = S.rxAgain(preWas, s);
+      preWas = s.value; document.getElementById('rx-pre-lab').hidden = false;
+      if (again) rxRead(again);
+      return;
+    }
+    e.input.setAttribute('aria-valuetext', s.text);
+    e.out.textContent = s.text;
+  }
+  function rxRead(key) {
+    if (!session || !session.has(O.Cap.SETTINGS)) return;
+    const c = S.rxCtl(key);
+    session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
+  }
+  for (const c of S.RX_ALL) if (rxEl[c.key].input) {
+    rxEl[c.key].input.oninput = () => { rxHold[c.key] = true; };
+    rxEl[c.key].input.onblur = () => {   // a drag let go on its start value sends nothing: show what came meanwhile
+      if (!rxHold[c.key]) return;
+      rxHold[c.key] = false;
+      const f = rxLater[c.key]; rxLater[c.key] = null;
+      if (f) rxShow(f);
+    };
+  }
+  for (const c of S.RX_ALL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
+    rxHold[c.key] = false; rxLater[c.key] = null;
+    if (!control()) { rxRead(c.key); return; }
+    const p = S.rxSet(c.key, +e.target.value);
+    session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
+  };
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
+    if (!session) return;   // a blur as the link drops can land here with no session
+    if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); }
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
     session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));
@@ -89,11 +134,13 @@
     return 'OpenPMR, ' + (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'browser');
   }
   // Two radios on USB in the app: ask which, by port and serial number.
-  function choosePort(ports) {
-    const list = ports.map((p, i) => (i + 1) + ': ' + p.path + (p.serial ? ', serial ' + p.serial : '')).join('\n');
-    const n = parseInt(window.prompt('Radios on USB:\n' + list + '\nConnect to which one?', '1'), 10);
-    return ports[n - 1];
+  async function choosePort(ports) {
+    const n = await window.pmrAsk.pick('There are ' + ports.length + ' radios on USB. Connect to which one?',
+      ports.map(p => 'Connect to ' + p.path + (p.serial ? ', serial ' + p.serial : '')), 'Which radio?');
+    return ports[n];   // a no is -1: none
   }
+  let look = null, dropped = null; // fix-358-2: when this session's radio started, and the look and port of one whose link dropped
+  let cameBack = '';   // ' restarted and is' when the radio did while its link was down
   let lastPort = null; // the serial port last used (its USB ids and serial number), so the page finds it again after a restart
   // opts.quiet (a reconnect after a restart): no "Connecting" and no failure line; the failure is kept for why()
   async function connect(useDemo, port, opts = {}) {
@@ -119,20 +166,22 @@
     }
     cwSender.radio(null);
     session = new Session(transport, { name: browserName() });
+    if (rxKey) rxKey.clear();
     const faults = new Set(); // each failing handler is reported once a session
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
     session.on('state', s => { state = s; showState(); })
       .on('meters', showMeters)
-      .on('txstate', showTxState)
+      .on('txstate', f => { showTxState(f); txHub.keyed(); })
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
       .on('access', showAccess)
-      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); })
+      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); powerByIs(f); rxShow(f); })
       .on('ptt', showPtt)
-      .on('text', cwText)
+      .on('starts', e => txHub.changed(e))
       .on('drops', showDrops)
       .on('crypt', showSecure)
       .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
+      .on('error', cwRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('close', ({ why }) => closed(why));
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
@@ -150,12 +199,24 @@
         if (session.has(O.Cap.TEXT)) await session.subscribe(O.Stream.TEXT, 1, 0);
         cwSpeed();
         if (window.pmrViews) window.pmrViews.connected(session);
+        if (demo && DEMO_STARTS_WITH_CONTROL) { demo.acceptNext = true; await session.askControl(); }
       });
-      say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.'
-        : 'Connected to the radio\'s updater on the ' + transport.label + '. The update carries on.');
+      const s = session, port = transport.port || null;
+      look = app && !demo ? await R.startLook(s) : null;
+      if (session !== s) return;   // dropped meanwhile: closed() has said so
+      cameBack = dropped && look && (port === dropped.port || R.same(dropped.port, port)) && R.restarted(dropped.look, look) ? ' restarted and is' : '';
+      if (look) { look.port = port; dropped = null; }
+      say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.' + (cameBack && ' The radio restarted while the link was down.')
+        : 'Connected to the radio\'s updater on the ' + transport.label + '. An update that was under way carries on. If the radio shows OPENPMR RESCUE, press Update the radio.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
+      if (!app) {                                              // fix-361-2: a rescue's count, and its way out
+        const at = id => document.getElementById(id);
+        at('rescue-start').onclick = () => R.startNow(s).then(() => say('The radio is starting.'), e => say('The radio didn\'t start: ' + e.message));
+        R.watchRescue({ session: s, show: t => { at('rescue').hidden = !t; at('rescue-say').textContent = t; } });
+      }
       chLink(ack);
+      if (app && window.pmrFwNotice) window.pmrFwNotice.connected(ack, !!demo);   // release-notice
     } catch (e) {
       if (session) await session.close().catch(() => {});
       const msg = ((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.');
@@ -183,39 +244,63 @@
   }
   // In a cable update the radio hands over to its writer, then restarts into the new firmware, and each time its
   // serial port comes back with the same USB ids: connect to it again with no picker (the browser remembers the
-  // permission). Resolves true once connected.
-  function reconnect() {
+  // permission). Resolves true once connected. One at a time: the update's link and rejoin share a try (R.once).
+  const listPorts = () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []);
+  const reconnect = R.once(() => {
     quietWhy = '';
-    return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o),
-      ports: () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []) });
-  }
+    return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o), ports: listPorts });
+  });
+  // app-replug: after a dropped link, the page reconnects by itself (R.rejoin) until the radio is back or the user
+  // presses Disconnect, Connect or Demo; auto is that wait ({ stopped }) while it runs
+  let auto = null;
+  const stopAuto = () => { if (auto) auto.stopped = true; };
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
   function closed(why) {
-    const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
+    txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
+    for (const id of ['ptt', 'tune']) txHub.report(id, false);
+    txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
+    const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
+    const again = why === 'lost' && !hush && !demo && R.findable(lastPort);   // app-replug: back by itself when the radio is back
+    if (why === 'lost' && look) dropped = { look, port: look.port };
+    look = null;
     stopTicker();
+    if (window.pmrFwNotice) window.pmrFwNotice.closed();
     ui.drops.textContent = ''; ui.drops.hidden = true;
     ui.secure.textContent = ''; ui.secure.hidden = true;
+    ui['ptt-why'].textContent = '';   // nav-stop: cleared first, so each sender's "ended" line stays: a lost link ends no send silently
     if (window.pmrViews) window.pmrViews.closed();
-    showPttButton(false);
-    ui['ptt-why'].textContent = '';
+    showPttButton();
     ui.connect.hidden = ui.demo.hidden = false;
     ui.disconnect.hidden = true;
     chLink(null);
     ui.access.hidden = ui.operator.hidden = true;
     cwStop();
-    session = null; demo = null; modeRow = null; rowAt = -1;
+    session = null; demo = null; modeRow = null; rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
     enableControls();
-    if (!hush) say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.' : 'Disconnected.');
-    if (had && why === 'lost') {      // usb-control: a restart or a pulled cable: back on its own, control asked again
-      R.rejoin({ had, why, reconnect, session: () => session, open: () => !!(session && session.connected), capMs: 60000 })
-        .then(r => { if (r === 'asked') say('The radio is back. Control asked for again.'); });
+    if (!hush) say(why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again));
+    if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
+      const me = auto = { stopped: false };
+      R.rejoin({ had, why, reconnect, last: lastPort, ports: listPorts, session: () => session,
+        open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped })
+        .then(r => {
+          if (r === 'asked') say('The radio' + (cameBack || ' is') + ' back. Control asked for again.');
+          if (auto === me) auto = null;
+          if (!session) ui.disconnect.hidden = true;
+        });
     }
+    ui.disconnect.hidden = !(auto && !auto.stopped);   // while it waits, Disconnect stops the tries
   }
-  ui.connect.onclick = () => connect(false);
-  ui.demo.onclick = () => connect(true);
-  ui.disconnect.onclick = () => session && session.close();
+  // the buttons first end a running automatic try and close what it opened (R.userTakes); Connect by hand is also
+  // the only way back to a port after a stock write (R.free)
+  const take = act => R.userTakes({ stop: stopAuto, reconnect, session: () => session, act });
+  ui.connect.onclick = () => take(() => { R.free(); return connect(false); });
+  ui.demo.onclick = () => take(() => connect(true));
+  ui.disconnect.onclick = () => {
+    const waiting = auto && !auto.stopped;
+    take().then(() => { if (waiting) { ui.disconnect.hidden = true; say('Disconnected. It won\'t reconnect by itself.'); } });
+  };
   window.addEventListener('pagehide', () => { if (session) session.close(); });
 
   // --- access ------------------------------------------------------------------------------------------
@@ -247,19 +332,28 @@
   ui['op-takeback'].onclick = () => demo && demo.operatorTakeBack();
 
   // --- state and settings ------------------------------------------------------------------------------
+  function showModeWhy() {   // app-mode-demo: why the Mode list is shut, beside it and on hover
+    const why = S.modeWhy({ connected: !!(session && session.connected), access: session && session.access });
+    $('mode-why').textContent = why;
+    ui.mode.title = why;
+  }
   function enableControls() {
     const on = control();
+    showModeWhy();
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
     if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
     S.dock(document.body, on);   // app-strip: the notices folded while control is held
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
-    ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
+    ui.ptt.disabled = !(on && session.has(O.Cap.PTT)) && !txHub.sending();   // the one stop needs no control
+    for (const k in rxEl) if (rxEl[k].input) rxEl[k].input.disabled = !(on && session.has(O.Cap.SETTINGS));   // ctl-rx
     cwEnable();
+    if (window.PmrScreen && state) window.PmrScreen.state(state);   // dash-screen: the dial, VFO, split and status line
   }
   function showState() {
     if (!state) return;
     if (document.activeElement !== ui.freq) ui.freq.value = fmtHz(state.rx_hz);
     ui.txfreq.textContent = state.tx_hz !== state.rx_hz ? 'TX ' + fmtHz(state.tx_hz) : '';
+    showVfo();
     if (state.mode !== rowAt) readRow();
     showMode();
     const list = (FILTERS[state.mode] || []).slice();
@@ -267,15 +361,52 @@
     list.sort((a, b) => a - b);
     ui.filter.replaceChildren(...list.map(hz => new Option(hz >= 1000 ? (hz / 1000) + ' kHz' : hz + ' Hz', hz)));
     ui.filter.value = state.filter_hz;
-    powerSteps = state.power_step > 0; // power-steps: the PMR-171's step 1-25, never watts
-    const pl = document.getElementById('power-label');
-    if (pl) pl.textContent = powerSteps ? 'Power step, 1-25' : 'Power, W';
-    ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? 25 : 20; ui.power.step = powerSteps ? 1 : 0.5;
+    powerSteps = state.power_step > 0; // power-steps: the PMR-171's step 1-30, never watts
+    const pl = document.getElementById('power-label'), pn = document.getElementById('power-note');
+    const inWatts = powerSteps && session && session.has2(O.Cap2.WATTS), view = inWatts ? O.wattsView(state, powerBy === 1, state.mode === 5) : null; // watts-app
+    powerWatts = !!view && !view.steps;
+    if (inWatts && powerAsked !== session) askPowerBy();
+    if (pn) { pn.textContent = [powerNo.of === session ? powerNo.why : '', view ? view.note : ''].filter(Boolean).join(' '); pn.hidden = !pn.textContent; }
+    const plo = document.getElementById('power-low');
+    if (plo) { plo.textContent = view ? view.low : ''; plo.hidden = !plo.textContent; }
+    if (view && !view.steps) {
+      if (pl) pl.textContent = view.label;
+      ui.power.min = view.min; ui.power.max = view.max; ui.power.step = 'any';
+      if (document.activeElement !== ui.power) ui.power.value = view.value;
+      ui.power.style.color = '';
+      enableControls();
+      return;
+    }
+    if (pl) pl.textContent = powerSteps ? 'Power step, 1-' + O.stepTop(state, state.mode === 5) : 'Power, W';
+    ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? O.stepTop(state, state.mode === 5) : 20; ui.power.step = powerSteps ? 1 : 0.5;
     if (document.activeElement !== ui.power) ui.power.value = powerSteps ? String(state.power_step) : (state.power_dw / 10).toFixed(1);
+    ui.power.style.color = powerSteps && O.powerStepRed(state.power_step, O.stepStock(state)) ? 'var(--tx)' : ''; // steps-30: red above the stock's top, as the radio draws it
     enableControls();
   }
+  // watts-app: the radio's row "Power set by" says whether the box holds watts or steps; a radio without it: watts
+  let powerBy = 0, powerAsked = null;
+  function askPowerBy() {
+    const s = powerAsked = session;
+    powerBy = 0;
+    s.request(O.T.SET_GET, { item: O.POWER_BY }, [O.T.SETTING]).then(f => { if (s === session) powerByIs(f); }, () => {});
+  }
+  function powerByIs(f) { if (f.item === O.POWER_BY && powerBy !== f.value) { powerBy = f.value; if (state) showState(); } }
   // Settings go one request at a time; a newer wish replaces an older one still waiting.
+  // fix-364b: the status line says why the radio runs at a higher power step than the page, or a program on the
+  // rigctld server, asked for; the next step taken as asked replaces that line.
+  let powerSaid = '';
+  function sayPower(asked, st) {
+    if (!asked || !(asked.power_step > 0)) return;
+    const why = O.powerWhy(asked, st);
+    if (why) say(why);
+    else if (powerSaid && ui.status.textContent === powerSaid) say('Power step ' + st.power_step + '.');
+    powerSaid = why || '';
+  }
+  let stepDown = 0; // fix-364c: the step the power box's arrows went down to, 0 for a typed one
+  let powerWatts = false; // watts-app: the power box holds watts, not steps
+  let powerNo = {}; // watts-join: why the box's last figure wasn't sent, on which session, till the next setting sent
   function setState(fields) {
+    powerNo = {};
     if (!control()) return;
     wanted = Object.assign(wanted || {}, fields);
     if (busy) return;
@@ -283,7 +414,11 @@
     const go = async () => {
       while (wanted && session) {
         const f = wanted; wanted = null;
-        try { state = await session.setState(f); showState(); } catch (e) { say(e.message); }
+        try { state = await session.setState(f); showState(); sayPower(f, state);
+          const low = O.stepLowest(stepDown, f, state);
+          if (f.power_step && !(wanted && wanted.power_step)) stepDown = 0; // fix-364d: a newer press waiting keeps its own
+          if (low && !(wanted && wanted.power_step)) wanted = Object.assign({ power_step: 1 }, wanted);
+        } catch (e) { say(f.power_dw && e.code === O.Err.BAD_VALUE ? O.wattsText(f.power_dw) + ' refused: over the radio\'s watt protection or 20 W, under 15 W for FM on 10 m, or a tune is running.' : e.message); showState(); }
       }
       busy = false;
     };
@@ -309,10 +444,85 @@
   ui.freq.addEventListener('focus', () => ui.freq.select());
   ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
+  // ctl-vfo: A/B, A=B, split, RIT and XIT by VFO_CTL (cap bit 21), as the radio's own keys; STATE answers, and the
+  // controls show what it says, after a refusal too
+  const vfoEl = id => document.getElementById(id);
+  const rxKey = window.OprotoVfo ? new window.OprotoVfo.RxKey() : null;   // the front panel's R/X: the offsets last on, this link's
+  function showVfo(all) {   // all: the box being typed in too, once the radio has answered it
+    const row = vfoEl('vfo-row'), V = window.OprotoVfo;
+    if (!row || !V) return;
+    row.hidden = !(session && session.has(O.Cap.VFO));
+    const v = V.view(state);
+    rxKey.see(state);
+    vfoEl('vfo-now').textContent = V.summary(state);
+    vfoEl('vfo-split').setAttribute('aria-pressed', String(v.split));
+    for (const [id, hz] of [['vfo-rit', v.rit], ['vfo-xit', v.xit]]) if (all || document.activeElement !== vfoEl(id)) vfoEl(id).value = String(hz);
+    for (const e of row.querySelectorAll('button, input')) e.disabled = !control();
+  }
+  async function vfo(what, value) {
+    const V = window.OprotoVfo;
+    if (!V || !session || !control()) return false;
+    while (busy) await new Promise(r => setTimeout(r, 20));   // a frequency still going out belongs to the VFO it was tuned on
+    if (!session || !control()) return false;
+    busy = true;   // and one tuned from here on waits for the answer: it is reckoned from a dial that may be the other VFO's
+    let ok = false;
+    if (rxKey) rxKey.mine = what === 'rit' || what === 'xit';   // either may turn XIT off: this page's doing, until the answer is shown
+    try { state = await session.vfo(V.request(what, value)); ok = true; } catch (e) { say(e.message); }
+    busy = false;
+    if (what === 'swap' && wanted) delete wanted.rx_hz;
+    if (wanted && (!session || !control() || !Object.keys(wanted).length)) wanted = null;
+    if (wanted) setState({});
+    showState(); showVfo(true);
+    if (rxKey) rxKey.mine = false;
+    return ok;
+  }
+  if (vfoEl('vfo-row')) {
+    vfoEl('vfo-swap').onclick = () => vfo('swap');
+    vfoEl('vfo-copy').onclick = () => vfo('copy');
+    vfoEl('vfo-split').onclick = () => vfo('split', !window.OprotoVfo.view(state).split);
+    for (const what of ['rit', 'xit']) vfoEl('vfo-' + what).onchange = async e => { const hz = e.target.value; if (await vfo(what, hz)) rxKey.typed(what, hz); };
+  }
+  // The front panel's A/B and SPLIT keys (settings-ui.js), on a radio with VFO_CTL
+  window.pmrVfo = name => (name === 'AB' ? vfo('swap') : vfo('split', !window.OprotoVfo.view(state).split));
+  // Its R/X and point keys. R/X held opens the boxes, as the radio's opens its RIT and XIT panel.
+  function rxBoxes() {
+    if (window.PmrStrip && window.PmrStrip.wired) window.PmrStrip.wired.show('freq');
+    vfoEl('vfo-rit').focus(); vfoEl('vfo-rit').select();
+    return 'RIT and XIT: type an offset in Hz.';
+  }
+  async function rxPress() {
+    const to = rxKey.next(state);
+    if (!to) { rxBoxes(); return 'No RIT or XIT offset yet: type one in Hz.'; }
+    if (!(await vfo(to.what, to.value))) throw new Error(ui.status.textContent || 'no answer');
+    return window.OprotoVfo.rxText(state) + '.';
+  }
+  let rxLast = Promise.resolve();   // one press at a time: each is reckoned from the answer to the one before
+  window.pmrAppKeys = Object.assign(window.pmrAppKeys || {}, {
+    RX: { cap: O.Cap.VFO, press: () => { const p = rxLast.then(rxPress); rxLast = p.catch(() => null); return p; }, hold: rxBoxes },
+    '.': { press: () => (window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.point()
+      ? 'Point typed in the app\'s frequency box.' : 'Ask for control first: a frequency can\'t be typed yet.') },
+  });
+  let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
+  ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
   ui.power.onchange = () => {
-    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= 25) setState({ power_step: n }); return; } // power-steps
+    if (powerWatts || powerSteps) { // watts-app, power-steps, steps-30
+      const fm = state.mode === 5, p = O.powerTyped(ui.power.value, powerWatts, O.stepTop(state, fm));
+      if (p.why) { // watts-join: the power in use goes back in the box, which showState leaves alone while it has the focus
+        powerNo = { why: p.why, of: session };
+        ui.power.value = powerWatts ? O.wattsView(state, false, fm).value : String(state.power_step);
+        showState();
+        return;
+      }
+      if (!powerWatts) stepDown = arrows && p.fields.power_step < state.power_step ? p.fields.power_step : 0;
+      setState(p.fields);
+      return;
+    }
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
+  // rigctl.js: other programs through the app's rigctld server, keyed through the same PTT path as the button
+  window.pmrRig = { session: () => session, control: () => !!control(), sayPower,
+    ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; },
+    stop: () => { const sent = !!session && session.pttStop(); releasePtt(); return sent; } };   // a program's own unkey: the radio is told even when no key-up is held here
   window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
   ui.up.onclick = () => tune(1);
   ui.down.onclick = () => tune(-1);
@@ -326,6 +536,7 @@
     ui['m-swr'].textContent = m.swr_x100 ? (m.swr_x100 / 100).toFixed(2) : '–';
     ui['m-bat'].textContent = (m.battery_mv / 1000).toFixed(2) + ' V';
     ui['m-pa'].textContent = (m.pa_temp_x10 / 10).toFixed(1) + ' °C';
+    if (window.PmrScreen) window.PmrScreen.meters(m);   // dash-screen: the S-meter, Forward and SWR, the battery
   }
 
   // power-limit: the TX panel, filled from TX_STATE while keyed; hidden 1 s after the last one
@@ -338,7 +549,7 @@
     }));
     t.hidden = false;
     clearTimeout(txStateTimer);
-    txStateTimer = setTimeout(() => { t.hidden = true; }, 1000);
+    txStateTimer = setTimeout(() => { t.hidden = true; txHub.unkeyed(); }, 1000);
   }
 
   // --- spectrum and waterfall ----------------------------------------------------------------------------
@@ -436,34 +647,102 @@
       ticker = { stop: () => clearInterval(t) };
     }
   }
+  let pttClient = false; // a rigctld program keyed (web/rigctl.js): leaving the page doesn't unkey it
   function stopTicker() { if (ticker) { ticker.stop(); ticker = null; } }
-  function showPttButton(on) {
+  // nav-stop: the button is the one stop (txstop.js). Every sender reports there; while any sends the button is red,
+  // names it and stops it on a click or Esc. Held PTT still stops on release.
+  const txHub = window.pmrTxStop;
+  function showPttButton() {
+    const on = txHub.sending();
     ui.ptt.classList.toggle('on', on);
     ui.ptt.setAttribute('aria-pressed', String(on));
-    ui.ptt.textContent = on ? 'Transmitting. Release to stop' : 'Hold to transmit';
+    ui.ptt.textContent = txHub.label();
+    if (on) ui.ptt.disabled = false;
+    else if (session) ui.ptt.disabled = !(control() && session.has(O.Cap.PTT));
+    if (on && !txHub.asked.size) stopNote = '';   // a new send: the note was the last Stop's
+    const said = txHub.take();
+    if (said) stopSay(said);
   }
+  // The Stop's own line, and what it did to the APRS beacon after it: PTT off's answer doesn't write over them (showPtt)
+  let stopLine = '', stopNote = '', stopNo = 0;
+  const stopShown = () => [stopLine, stopNote].filter(Boolean).join(' ');
+  function stopSay(line) { stopLine = line; ui['ptt-why'].textContent = stopShown(); }
+  txHub.listen(showPttButton).source('ptt', () => { releasePtt(); return true; });
+  txHub.link = () => session;   // stop-takes-back: a start still waiting in the session's queue counts, and the stop takes it back
+  txHub.source('remote', () => !!(session && session.connected) && session.stopAny());   // what this page didn't start
+  function oneStop() { stopLine = stopNote = ''; stopNo++; txHub.stop(); releasePtt(); }
+  // Every Stop sends the text clear for target 1 too: a CW beacon just switched on, or A-CALL in its pause between two
+  // calls, keys the radio next and shows the page nothing yet. It leaves queued RTTY, PSK and Olivia text alone.
+  txHub.also(() => { if (session && session.connected && session.has(O.Cap.TEXT_SEND) && !txHub.radioKeyed) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }); });
+  // A Stop that ends or cancels something switches the APRS beacon's setting off, as it does JS8's automatic replies:
+  // nothing goes out by itself after it. Esc with nothing sending, waiting or keyed changes no setting. Asked and switched
+  // off in one go, so a slow radio does both; the page says how often it was on.
+  const APRS_BEACON = 0x4220;
+  txHub.also(ends => {
+    const s = session, n = stopNo, ctl = control();
+    if (!ends || !s || !s.connected || !s.has(O.Cap.SETTINGS)) return;
+    const ask = (type, f, more = 3) => s.requestNow(type, f, [O.T.SETTING]).then(r => ({ value: r.value, again: more < 3 }), e => {   // busy: past what the radio reads in one pass
+      const busy = e.code === O.Err.BUSY;
+      return busy && more && n === stopNo ? ask(type, f, more - 1) : { refused: e.code !== undefined && !busy, lost: busy || e.code === undefined };
+    });
+    Promise.all([ask(O.T.SET_GET, { item: APRS_BEACON }), ctl ? ask(O.T.SET_VALUE, { item: APRS_BEACON, value: 0 }) : { refused: true }]).then(([was, off]) => {
+      if (session !== s || !s.connected || n !== stopNo || was.refused) return;   // refused: no such setting on this radio
+      if (was.value === 0 && !(was.again && off.value === 0)) return;   // off already; asked again, it may read the off just sent
+      const every = was.value ? 'every ' + (was.value === 1 ? 'minute' : was.value + ' minutes') : '';
+      if (off.value === 0) stopNote = every ? 'APRS beacon off, it was ' + every + '.' : 'The APRS beacon is off.';
+      else if (was.lost) stopNote = 'The radio did not answer: check that its APRS beacon is off.';
+      else stopNote = 'The APRS beacon is still on, ' + every + ': ' + (ctl ? '' : 'ask for control and switch it off in Settings, or ') + 'switch it off on the radio.';
+      stopSay(stopLine);
+    });
+  });
+  // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
+  // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.
+  function stopFirst() { cwShowQueue(); const c = txHub.current(); if (!c || c.id === 'ptt') return false; oneStop(); return true; }
   function pressPtt() {
+    pttClient = false;
     if (!control() || !session.pttOn()) return;
     startTicker();
+    stopLine = stopNote = '';
     ui['ptt-why'].textContent = 'Asking the radio to transmit...';
   }
+  let pttHeld = null;   // the PTT key held now and its pointer ({ b, id }), until let go
   function releasePtt() {
+    pttClient = false;
+    pttHeld = null;
     if (session) session.pttOff();
-    showPttButton(false);
+    txHub.report('ptt', false);
   }
   function showPtt(p) {
-    showPttButton(!!p.on);
+    txHub.report('ptt', !!p.on);
     if (p.on) ui['ptt-why'].textContent = 'On the air at ' + (state ? fmtHz(state.tx_hz) : '') + '.';
-    else {
-      ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + (O.TX_CHECKS[p.txcheck] || O.TX_CHECKS_MORE[p.txcheck] || 'check ' + p.txcheck) + ').' : '.') : 'Not transmitting.';
+    else if (p.reason || !stopShown() || ui['ptt-why'].textContent !== stopShown()) {
+      ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + O.txCheckText(p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
-  ui.ptt.addEventListener('pointerdown', e => { if (e.button !== 0) return; ui.ptt.setPointerCapture(e.pointerId); pressPtt(); e.preventDefault(); });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.ptt.addEventListener(ev, releasePtt);
-  ui.ptt.addEventListener('contextmenu', e => e.preventDefault());
-  ui.ptt.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
-  window.addEventListener('blur', releasePtt);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) releasePtt(); });
+  // Esc from any box; Space or Enter on #ptt or the panel's PTT key only ever stops what sends, and never keys
+  const pttKeys = PmrTxStop.keys(document, ui.ptt, { stop: oneStop, stopFirst });
+  // #ptt and the front panel's PTT key (settings-ui.js, by window.pmrPtt.bind) on the one path: the main button only; a
+  // press while another send is on is its stop; else the pointer is held and pressPtt asks, refused as it refuses.
+  function bindPtt(b) {
+    pttKeys.add(b);
+    b.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } b.setPointerCapture(e.pointerId); pttHeld = { b, id: e.pointerId }; pressPtt(); e.preventDefault(); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, releasePtt);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  // A redraw (the 40rem change, a connect) takes the panel's keys out of the page: a held PTT key then gets no pointerup
+  // or capture loss of its own (the capture's loss goes to the page, the finger lifts over something else). So the panel
+  // lets go of a hold of its own PTT key before each redraw (window.pmrPtt.release, settings-ui.js drawPanel and every
+  // letGoAll), and the page lets go when the hold's pointer ends anywhere. #ptt is never redrawn: its hold stays.
+  function letGoPanelPtt() { if (pttHeld && pttHeld.b !== ui.ptt) releasePtt(); }
+  function pttPointerEnd(e) { if (pttHeld && e.pointerId === pttHeld.id) releasePtt(); }
+  bindPtt(ui.ptt);
+  window.pmrPtt = { bind: bindPtt, release: letGoPanelPtt };
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) document.addEventListener(ev, pttPointerEnd);
+  // Leaving the page ends the page's own PTT. A program's key-up through rigctld goes on, as that program is in
+  // front while it keys; the server ends it at the program's unkey or disconnect, after its quiet time with nothing from it (2 min unless changed), or when it stops.
+  const leavePage = () => { if (!pttClient) releasePtt(); };
+  window.addEventListener('blur', leavePage);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leavePage(); });
 
   // --- keys -----------------------------------------------------------------------------------------------
   document.addEventListener('keydown', e => {
@@ -471,8 +750,7 @@
     const tag = e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     const k = e.key;
-    if (k === ' ') { e.preventDefault(); if (!e.repeat) pressPtt(); return; }
-    if (k === 'Escape') { releasePtt(); return; }
+    if (k === ' ') { if (!PmrTxStop.spaceKeys(e.target)) return; e.preventDefault(); if (!e.repeat) pressPtt(); return; }
     if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); tune(k === 'ArrowUp' ? 1 : -1); return; }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       e.preventDefault();
@@ -484,12 +762,12 @@
     switch (k.toLowerCase()) {
       case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length }); break;
       case 'f': { const l = FILTERS[state.mode] || []; if (l.length) setState({ filter_hz: l[(l.indexOf(state.filter_hz) + 1) % l.length] }); break; }
-      case 'g': e.preventDefault(); ui.freq.focus(); break;
+      case 'g': e.preventDefault(); if (!(window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.typeIfShown())) ui.freq.focus(); break;
       case 'c': if (session && session.access === O.Access.LISTEN) session.askControl(); break;
       default: break;
     }
   });
-  document.addEventListener('keyup', e => { if (e.key === ' ') { e.preventDefault(); releasePtt(); } });
+  document.addEventListener('keyup', e => { if (e.key === ' ') { if (PmrTxStop.spaceKeys(e.target)) e.preventDefault(); releasePtt(); } });   // a focused control keeps its own Space press
 
   // --- channels: protocol 1.1 (CHAN_*), or MEM on a 1.0 radio for a CSV export ------------------------------
   const M = window.OprotoMem, C = window.OprotoChan;
@@ -500,13 +778,15 @@
   let chStored = [], chWork = [], chProto = null, chInfo = null, chRadio = null, chPending = null;
   const chSel = new Set();
   const HEAD = { name: 'Name', rx_hz: 'RX MHz', tx_hz: 'TX MHz', mode: 'Mode', tx_tone: 'TX tone', rx_tone: 'RX tone', tx_dcs: 'TX DCS',
-    rx_dcs: 'RX DCS', power: 'Power', skip: 'Skip' };
+    rx_dcs: 'RX DCS', power: 'Power', skip: 'Skip', txoff: 'TX off' };
   const chSay = t => { ch.why.textContent = t; };
   const full = () => chProto === '1.1';
   const clone = c => Object.assign({}, c);
   const toneText = t => t ? (t / 10).toFixed(1) : '';
   function toneIn(t) { t = String(t).trim(); if (!t || t === '0') return 0; const v = Math.round(Number(t) * 10); return O.TONES.includes(v) ? v : NaN; }
   const label = c => C.inUse(c) ? (c.name ? c.name + ', ' : '') + M.mhz(c.rx_hz) + ' MHz ' + O.CHAN_MODES[c.mode || 0] : 'empty';
+  // sec-fixes-3: a list to check before a write says where a channel transmits too, the old beside the new
+  const becomes = (a, b) => { const more = C.changeText(a, b, chInfo); return label(a) + ' becomes ' + label(b) + (more ? ' (' + more + ')' : ''); };
   for (const t of O.TONES) ch.tones.append(new Option((t / 10).toFixed(1)));
   ch.fmode.add(new Option('any', ''));
   O.CHAN_MODES.forEach((m, i) => ch.fmode.add(new Option(m, i)));
@@ -532,16 +812,15 @@
     tr.insertCell().append(sel);
     tr.insertCell().textContent = i;
     for (const [k, size, list] of [['name', 10], ['rx_hz', 10], ['tx_hz', 10], ['mode'], ['tx_tone', 5, 'ch-tones'], ['rx_tone', 5, 'ch-tones'],
-      ['tx_dcs', 5], ['rx_dcs', 5], ['power'], ['skip']]) {
+      ['tx_dcs', 5], ['rx_dcs', 5], ['power'], ['skip'], ['txoff']]) {
       let el;
       if (k === 'mode' || k === 'power') {
         el = document.createElement('select');
         if (k === 'mode') O.CHAN_MODES.forEach((m, n) => el.add(new Option(m, n)));
-        else C.powerOptions(chInfo).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
-        el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.steps(chInfo) ? (c.power_step === undefined ? 0 : c.power_step)
-          : c.power === undefined ? '' : c.power;
-      } else if (k === 'skip') {
-        el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & O.CF_SKIP);
+        else C.powerOptions(chInfo, O.stepTop(state, c.mode === 5 || c.mode === 8)).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
+        el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.powerValue(c, chInfo);
+      } else if (k === 'skip' || k === 'txoff') {
+        el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & (k === 'skip' ? O.CF_SKIP : O.CF_TX_OFF));
       } else {
         el = document.createElement('input'); el.value = shown(c, k); el.size = size;
         if (list) el.setAttribute('list', list);
@@ -561,6 +840,7 @@
     ch.export.disabled = !used;
     ch.chirp.disabled = ch.backup.disabled = !edit || !used;
     ch.import.disabled = ch.restore.disabled = !edit;
+    if (window.pmrWorld) window.pmrWorld.count();   // the world's lists: the free places beside the ticks
   }
   function chShow() {
     const body = ch.table.tBodies[0], diff = new Set(C.changed(chStored, chWork).map(c => c.index));
@@ -585,7 +865,7 @@
     try {
       const r = await C.readAll(session, i => { if (i % 50 === 0) chSay('Reading memory ' + i + '...'); });
       chProto = r.proto; chInfo = r.info; chStored = r.chans; chWork = r.chans.map(clone); chSel.clear(); chErrors([]);
-      ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo);
+      ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo, O.stepTop(state, false));
       chShow();
       const used = chWork.filter(C.inUse).length;
       chSay(full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
@@ -612,9 +892,9 @@
       const hz = v === '' ? c.rx_hz : M.hzOf(v);
       if (!(hz > 0)) bad = 'type the frequency in MHz, such as 146.52.'; else c.tx_hz = hz;
     } else if (k === 'mode') c.mode = +el.value;
-    else if (k === 'power' && C.steps(chInfo)) c.power_step = +el.value; // chan-steps
-    else if (k === 'power') { if (el.value === '') delete c.power; else c.power = +el.value; }
+    else if (k === 'power') C.setPower(c, el.value, chInfo); // chan-steps, watts-app
     else if (k === 'skip') c.flags = ((c.flags || 0) & ~O.CF_SKIP) | (el.checked ? O.CF_SKIP : 0);
+    else if (k === 'txoff') c.flags = ((c.flags || 0) & ~O.CF_TX_OFF) | (el.checked ? O.CF_TX_OFF : 0); // chan-txoff
     else if (k.endsWith('tone')) { const t = toneIn(v); if (Number.isNaN(t)) bad = 'that tone is not in the radio’s 55-tone table.'; else c[k] = t; }
     else { const d = C.dcsOf(v); if (Number.isNaN(d)) bad = 'that is not one of the 104 standard DCS codes, such as D023N.'; else c[k] = d; }
     if (bad) { chSay('Channel ' + i + ': ' + bad); if (el.type !== 'checkbox' && el.tagName === 'INPUT') el.value = shown(chWork[i], k); return; }
@@ -669,7 +949,7 @@
       if (!(s > 0)) { chSay('Type the step in kHz, such as 12.5.'); return; }
       f = { step_hz: s };
     } else {
-      f = C.bulkPower(v, chInfo); // chan-steps: a step 1-25 on a radio in steps, else watts to the nearest level
+      f = C.bulkPower(v, chInfo, O.stepTop(state, false)); // chan-steps: a step 1-25 on a radio in steps, else watts to the nearest level
       if (f.error) { chSay(f.error); return; }
     }
     if (f) for (const i of list) chWork[i] = clone(chWork[i]);
@@ -684,7 +964,7 @@
   }
   async function chWrite() {
     chSay('Writing...');
-    const out = await C.writeChanged(session, chStored, chWork, chProto);
+    const out = await C.writeChanged(session, chStored, chWork, chProto, chInfo);
     for (const b of out.stored) chWork[b.index] = clone(b);
     chErrors(out.errors.map(x => 'Channel ' + x.index + ': ' + x.error));
     chShow();
@@ -694,7 +974,7 @@
   ch.write.addEventListener('click', () => {
     const list = C.changed(chStored, chWork);
     showPlan('Writing sends these ' + list.length + ' channels to the radio:',
-      list.map(c => 'Channel ' + c.index + ': ' + label(chStored[c.index]) + ' becomes ' + label(c)), chWrite);
+      list.map(c => 'Channel ' + c.index + ': ' + becomes(chStored[c.index], c)), chWrite);
   });
   ch['plan-go'].addEventListener('click', async () => {
     if (!control()) { chSay('Ask for control first: writing channels changes the radio.'); return; }
@@ -718,13 +998,13 @@
     save('channels-backup.json', window.pmrViews ? window.pmrViews.withSettings(C.backup(chStored, chRadio)) : C.backup(chStored, chRadio), 'application/json'); // settings beside the channels, once read
     chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.'));
   });
-  // for the repeater list import (repeaters-ui.js): the table, the radio's limits, the confirm step and the write
-  window.pmrChannels = { work: () => chWork, info: () => chInfo, showPlan, write: chWrite, say: chSay, errors: chErrors };
+  // for the repeater list import and the world's lists (repeaters-ui.js, world-ui.js): the table, the radio's limits, the confirm step and the write
+  window.pmrChannels = { work: () => chWork, info: () => chInfo, pending: () => C.changed(chStored, chWork).length, showPlan, write: chWrite, say: chSay, errors: chErrors };
   ch.import.addEventListener('change', async () => {
     const file = ch.import.files[0];
     ch.import.value = '';
     if (!file) return;
-    const rows = C.parseCsv(await file.text(), chInfo), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
+    const rows = C.parseCsv(await file.text(), chInfo, state), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
     for (const r of good) chWork[r.chan.index] = r.chan;
     chErrors(bad.map(r => 'Line ' + r.line + ': ' + r.error));
     chShow();
@@ -736,10 +1016,11 @@
     ch.restore.value = '';
     if (!file) return;
     let plan;
-    try { plan = C.restorePlan(await file.text(), chStored, chRadio); } catch (e) { chSay(e.message); return; }
-    if (!plan.length) { chSay('The radio already holds what this backup holds: nothing to write.'); return; }
+    try { plan = C.restorePlan(await file.text(), chStored, chRadio, chInfo, state); } catch (e) { chSay(e.message); return; }
+    chErrors(plan.refused.map(r => 'Channel ' + r.index + ' stays as it is: ' + r.error));
+    if (!plan.length) { chSay(plan.refused.length ? 'Nothing to write: the backup\'s channels that differ were refused, listed with the reason.' : 'The radio already holds what this backup holds: nothing to write.'); return; }
     showPlan('Restoring this backup writes these ' + plan.length + ' channels; edits in the table not yet written are dropped:',
-      plan.map(p => 'Channel ' + p.index + ', ' + p.what + ': ' + label(p.before) + ' becomes ' + label(p.after)), async () => {
+      plan.map(p => 'Channel ' + p.index + ', ' + p.what + ': ' + becomes(p.before, p.after)), async () => {
         chWork = chStored.map(clone);
         for (const p of plan) chWork[p.index] = Object.assign(clone(p.after), { index: p.index });
         await chWrite();
@@ -758,32 +1039,31 @@
   function cwEnable() {
     const on = control() && session.has(O.Cap.TEXT_SEND);
     $('cw-send').disabled = !on;
-    for (const b of $('cw-presets').children) b.disabled = !on || !b.dataset.text;
     $('cw-slot-save').disabled = !(session && session.has(O.Cap.TEXT_SEND));
-    if (session && !cwSlotsRead) { cwSlotsRead = true; cwSlotsShow(); }
+    if (window.pmrCwDraw) window.pmrCwDraw();
   }
   function cwShowQueue() {
     const now = performance.now();
     $('cw-queue').textContent = cwSender.queued || (cwSender.sending(now) ? 'the radio is sending the last word' : 'empty');
-    $('cw-clear').disabled = !cwSender.queued;
+    txHub.report('cw', !!(cwSender.queued || cwSender.sending(now)));
   }
-  function cwStop() { cwSender.clear(); cwShowQueue(); }
+  function cwStop() { cwSender.lost(); cwShowQueue(); }
+  function cwRefused(f) {   // the last word this page sent for the keyer, refused: the rest is not sent, and the button lets go
+    if (!session || f.about_type !== O.T.TEXT_SEND || f.code !== O.Err.TX_REFUSED || f.about_seq !== session.textSeq) return;
+    cwStop();
+    cwSay('The radio refused: it is not in CW, or TX lock or the TX range stops it here.');
+  }
   window.pmrCwQueue = cwQueue;   // the contest panel sends its exchange through the same queue
-  function cwText(f) {
-    if (f.source !== 1) return;
-    const el = $('cw-rx');
-    el.textContent = (el.textContent + f.text + (f.flags & 1 ? '\n' : '')).slice(-2000);
-    el.scrollTop = el.scrollHeight;
-  }
   function cwQueue(text) {
     if (!control()) { cwSay('Ask for control first: sending CW transmits.'); return false; }
     if (!session.has(O.Cap.TEXT_SEND)) { cwSay('This radio takes no text to send.'); return false; }
     if (!cwSender.add(text)) return false;
+    txHub.again('cw');
     cwSender.tick(performance.now());
     if (!cwTimer) cwTimer = setInterval(() => {
       const now = performance.now();
       cwSender.tick(now); cwShowQueue();
-      if (!cwSender.sending(now)) { clearInterval(cwTimer); cwTimer = null; }
+      if (!cwSender.sending(now)) { clearInterval(cwTimer); cwTimer = null; cwShowQueue(); }   // nav-stop: the end reaches the one stop
     }, 50);
     cwShowQueue();
     return true;
@@ -803,47 +1083,23 @@
     const t = $('cw-text').value;
     if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); }
   });
-  $('cw-clear').addEventListener('click', () => {
-    const n = cwSender.clear(), cancel = control() && session.has(O.Cap.TEXT_STATE);
-    if (cancel) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }); // the radio drops what it holds too
+  txHub.source('cw', () => {   // the one stop: clears the queue, and the radio's too
+    if (!session || !session.connected) { cwStop(); return false; }
+    const n = cwSender.clear(), cancel = session.has(O.Cap.TEXT_STATE);   // no control needed
+    const sent = !cancel || session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) >= 0; // the radio drops what it holds too
     cwShowQueue();
-    cwSay(cancel ? 'Cleared, and the radio stopped sending.' : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
+    cwSay(!sent ? 'The radio did not take the clear: stop it at the radio.' : cancel ? 'Cleared, and the radio stopped sending.'
+      : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
+    return sent;
   });
-  // The presets are A-CALL's eight slots on the radio (Cw.readSlots): read when the link opens and again at each press
-  let cwSlotsRead = false;
-  async function cwSlotsShow() {
-    const slots = session ? await Cw.readSlots(session, O.T).catch(() => null) : null;
-    for (const b of $('cw-presets').children) {
-      const s = slots && slots[+b.dataset.n];
-      b.dataset.text = s ? s.text : '';
-      b.textContent = (+b.dataset.n + 1) + (s && s.text ? ': ' + s.text : ': empty');
-      b.title = s && s.text ? s.text : 'Empty: set it below or on the radio’s A-CALL screen.';
-    }
-    if (!slots && session) cwSay('This radio has no A-CALL slots, so there are no presets.');
-    cwEnable();
-  }
+  // The presets (A-CALL's slots) are cw-ui.js's: a press queues the text through pmrCwQueue; pmrCwSlots reads them again, pmrCwDraw redraws them
   $('cw-slot-save').addEventListener('click', async () => {
     const n = +$('cw-slot').value;
     try { const t = await Cw.writeSlot(session, O.T, n, $('cw-slot-text').value); cwSay('Slot ' + (n + 1) + ' saved on the radio: ' + (t || 'empty') + '.'); }
     catch (e) { cwSay('The radio refused it: ' + (e.message || 'letters, digits and signs only, 32 at most') + '.'); }
-    cwSlotsShow();
+    if (window.pmrCwSlots) window.pmrCwSlots();
   });
-  for (let n = 0; n < Cw.SLOTS; n++) {
-    $('cw-slot').add(new Option('Slot ' + (n + 1), n));
-    const b = document.createElement('button');
-    b.type = 'button'; b.dataset.n = n; b.dataset.text = ''; b.textContent = (n + 1) + ': empty'; b.disabled = true;
-    b.addEventListener('click', async () => {
-      let p;
-      try { p = await Cw.readSlot(session, O.T, n); } catch (e) { cwSay('The radio did not answer for slot ' + (n + 1) + '.'); return; }
-      if (!p.text) { cwSay('Slot ' + (n + 1) + ' is empty.'); cwSlotsShow(); return; }
-      const r = Cw.expand(p.text, { call: cwSet.call, grid: cwSet.grid, utcMin: Cw.utcMin(new Date()), serial: cwSet.nr });
-      if (r.missing.length) { cwSay('Set your ' + r.missing.join(' and ') + ' in CW settings first.'); return; }
-      if (!cwQueue(r.text)) return;
-      if (r.usedNr) { cwSet.nr = Math.min(9999, cwSet.nr + 1); $('cw-nr').value = cwSet.nr; cwSave(); }
-      cwSay('Queued: ' + r.text);
-    });
-    $('cw-presets').append(b);
-  }
+  for (let n = 0; n < Cw.SLOTS; n++) $('cw-slot').add(new Option('Slot ' + (n + 1), n));
   const kl = $('koch-lesson');
   for (let n = 1; n <= Cw.LESSONS; n++) kl.add(new Option(n === 1 ? '1: K M' : n + ': adds ' + Cw.KOCH[n], n));
   kl.value = cwSet.koch.lesson;

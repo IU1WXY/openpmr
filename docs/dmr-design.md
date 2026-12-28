@@ -1,6 +1,6 @@
 # DMR on OpenPMR: the module and the plan
 
-Design only (dmr-1, 9 Dec 2026). Sources: a static reading of the stock V3.7.6 app from this unit's SWD backup (addresses below are in it), and the chip maker's public SCT3258 datasheet (v2.0) and CT3258 packet document, read but not copied. No device, no build. Confidence: high, medium or low on each finding; what is not known says so.
+Design only (dmr-1, 9 Dec 2026). Sources: a static reading of the stock V3.7.2 app from this unit's SWD backup (addresses below are in it), and the chip maker's public SCT3258 datasheet (v2.0) and CT3258 packet document, read but not copied. No device, no build. Confidence: high, medium or low on each finding; what is not known says so.
 
 ## The module
 
@@ -29,13 +29,13 @@ The stock drives the SCT3258's HPI by bit-banging GPIOs. dmr-trace and apps-trac
 - Framing (high: the stock's packets and the datasheet agree): 3 start bytes `84 A9 61`, 2-byte length of the fields, a type byte (bit 7 vocoder bypass, bit 6 codec bypass, bit 5 read, bit 4 far end, bits 3-0: 0 control, 3 dPMR, 4 program, 5 DMR), then fields (an id byte and its data), an optional parity pair, padded to an even count. Every packet is answered: the reply echoes the last field's id and `00`.
 - The stock's sender `0x0807E112` writes the 6-byte header, then the padded fields, through `0x0808EF54`.
 - Who starts (medium): the host writes whenever it needs to; it reads only when HOBIB shows the chip has data, polled in `0x08080128`. No interrupt on PH14 was found. The poll rate is not known.
-- Boot code (high for the code, medium for the meaning; dmr-static-2): `0x08080168` sends the 2048-byte block at `0x080EBB98` (offset 0xCBB98 in the app image, 0xEBB98 in the flash dump) in one of four forms, picked by the state byte `0x2405FAD5`. The setter `0x080829E8` takes a form number: given 0 or 4, it picks form 3 when the digital mode byte `0x24000F79` is 1 (dPMR) and form 0 when it is 2 (DMR); other values are kept as given, and only the caller at `0x0808476E` passes one (not traced). `0x08080128` is the reply poll, not the sender. The same 2048 bytes are in every vendor update file on hand (PMR-171, Q900, TBR-119, the stick original), each at its own offset: checked by content. The changed bytes' values are in the stock's code at the addresses below; only hashes go in our repository.
+- Boot code (high for the code, medium for the meaning; dmr-static-2): `0x08080168` sends the 2048-byte block at `0x080EBB98` (offset 0xCBB98 in the app image, 0xEBB98 in the flash dump) in one of four forms, picked by the state byte `0x2405FAD5`. The setter `0x080829E8` takes a form number: given 0 or 4, it picks form 3 when the digital mode byte `0x24000F79` is 1 (dPMR) and form 0 when it is 2 (DMR); other values are kept as given, and only the caller at `0x0808476E` passes one (traced in V3.7.6: stock-376-rows-15-20-44-56 § 5). `0x08080128` is the reply poll, not the sender. The same 2048 bytes are in every vendor update file on hand (PMR-171, Q900, TBR-119, the stick original), each at its own offset: checked by content. The changed bytes' values are in the stock's code at the addresses below; only hashes go in our repository.
 
 | Form | Used for | Sent by | Bytes changed (offsets) | SHA-256 of the 2048 bytes sent |
 |---|---|---|---|---|
 | 0 | DMR (as stored) | `0x080801EE` | none | `743515b9f7cd90737c1fff29b652b7558bc5a56487ec38df4fdea8877e7a619a` |
-| 1 | not known | `0x08080180` | 0x34C, 0x352, 0x45D | `2235cc3433d924a8b960da3a85fa41a60d37e2ca03e86ab1d2b5a388f709a354` |
-| 2 | not known | `0x080801C8` | 0x45C, 0x45D | `761012f781bd7e7ea8e3137566f47e80dbb55e7ff91f65bde6ea81069432d9d9` |
+| 1 | a start-up choice from a stored record (stock-376-rows-15-20-44-56 § 5); meaning not known | `0x08080180` | 0x34C, 0x352, 0x45D | `2235cc3433d924a8b960da3a85fa41a60d37e2ca03e86ab1d2b5a388f709a354` |
+| 2 | as form 1 (stock-376-rows-15-20-44-56 § 5); meaning not known | `0x080801C8` | 0x45C, 0x45D | `761012f781bd7e7ea8e3137566f47e80dbb55e7ff91f65bde6ea81069432d9d9` |
 | 3 | dPMR | `0x080801FA` | 0x34C, 0x352 | `5348d6ac5afe87b7bb4143e7d941cfe6d0ed65821b6980a0376d304621bd29ff` |
 
 - A packet server (medium; dmr-static-2): `0x0807E680` takes packets byte by byte (from `0x0806ED6A`) against the header template at `0x0807E0A8`; `0x0807E5A0` handles those whose type's low nibble is 0xF on the radio itself (its handlers, `0x0807E45C` to `0x0807E554`, answer with error field 0xFA or a status) and forwards every other packet to the module unchanged through the sender `0x0807E112`. dmr-1 took those handlers for the field wrappers; they are not. Where the bytes come from is not traced (its replies go to USART1, dmr-trace); our firmware doesn't need it.
@@ -77,7 +77,7 @@ No sender was found for the own and called ids (0x50, 0x51, BCD 0x7D, 0x7E), the
 ## Audio, RF and key-up on the main board
 
 - Key-up (medium-high, static; dmr-static-2): the stock's keying routine `0x0804781C` calls the frequency set `0x08046FD4` (through `0x080473E8`); with DMR on (`0x2405E1EC` byte 1) it calls `0x08072BF4`(1), which reaches the dispatcher (`0x08084150`, `0x0808398C`, `0x080837B8`, `0x08083440`) and the key-up case above, then branches past the BK4819 tune (`0x0805F580`). With the module up it also drives the SPI4 PLL and expander 4 (`docs/reports/rf-switch.md`). Which TX relays, PA supply and power the main board sets for a DMR key-up, and whether the TX range and watt checks run on this path, were not traced (row 10).
-- Audio (medium): with the module up and `0x24016F8C` clear, the frequency set writes the DMR-on flag to bit 10 of expander object `0x24000B3C` (`0x08047326`), likely expander 5, whose bits select the receive audio source (radio-trace); what the bit switches is not known (row 59). PB9 and PB12 were not traced (row 38).
+- Audio (medium): with the module up and `0x24016F8C` clear, the frequency set writes the DMR-on flag to bit 10 of expander object `0x24000B3C` (`0x08047326`): expander 7, not expander 5 (the objects sit at `0x24000b20` + 4 x number, `docs/hardware-reference.md`; V3.7.6, static, row 59); what the bit switches is not known (row 59). PB9 and PB12 were not traced (row 38).
 - RF (not known): receive comes in on the module's u.FL "RX"; transmit leaves on a u.FL lead to `P3`, "DMR TX". The stock sends the module no frequency or power and doesn't tune the PB13 BK4819 at a DMR key-up, so how the module's frequency is set is still open (rows 16, 57); `P3`'s silkscreen reads "LO2=IF+FO".
 
 ## What DMR on OpenPMR does first
