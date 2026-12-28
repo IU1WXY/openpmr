@@ -462,7 +462,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 1013, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Hold TUNE", "", "", o_thold, NULL,
       "Outside tuner: with Tuner off, a held TUNE sends about 1 W, more as the SWR falls, 10 s at most." },
     { 502, 8, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "Outside tuner W", "", "", o_oneeds, NULL,
-      "The power it is given when 1 W starts nothing. 5 W only up to 13.8 V, 2.5 W up to 15 V." },
+      "About the power given when 1 W starts nothing. 5 W only up to 13.8 V, 2.5 W up to 15 V." },
     { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
       "Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2." },
     { 569, 8, ST_NUM, ST_F_TX, A, 1, 2, 40, 1, "Tuner time limit", " s", "", NULL, NULL,
