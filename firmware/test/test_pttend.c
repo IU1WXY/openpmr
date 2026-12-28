@@ -464,7 +464,7 @@ static void again(int first, int way)
 {
     NAME("mode %u, %s right after %s let go", mode, way_name[way], way_name[first]);
     talk(first, 700);
-    if (first != MIC && way != APP && way != APP_BT) {   /* in the same pass, before the handler looks: the over goes on, as one */
+    if (way == first && way != MIC && way != APP && way != APP_BT) {   /* in the same pass, before the handler looks: the over goes on, as one */
         key(way, true);
         ms(500);
         CHECK(ts.txrx_mode == TRX_MODE_TX && unkeys == 0 && keyups == 1, "one pass: %d unkeys, %d key-ups", unkeys, keyups);
