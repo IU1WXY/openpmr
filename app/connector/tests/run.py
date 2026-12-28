@@ -635,7 +635,7 @@ def lossy(a):
                     r.radio.pcm, r.radio.at = x + bytes(480 * 100), 0
                     t0 = time.monotonic()
                     time.sleep(len(x) / 24000 + 1.5)
-                    kept += len(ears.ft8(work, b"".join(p.tobytes() for p in Ear(r, c, t0).pcm)) & w)
+                    kept += len(ears.ft8(work, b"".join(p.tobytes() for p in Ear(r, c, t0).pcm)[:360_000]) & w)
                 print(f"         FT8: {kept} of {sum(map(len, was))} messages read from the far sound", flush=True)
         tc("qdisc", "del", "dev", "lo", "root")
 

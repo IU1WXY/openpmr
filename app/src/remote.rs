@@ -7,7 +7,7 @@
 //! bound to the TLS session it runs in. A connection that closes, stalls or falls behind is dropped, and the hub takes
 //! back all it held.
 use crate::hub::{frame, t, Decoder, Delivery, Frame, Hub, Level, Sink, Slot, STREAM_AUDIO};
-use crate::sound::{Heard, Talker, FORMAT, MARK, PAYLOAD};
+use crate::sound::{Heard, Talker, FORMAT, MARK, PACK, PAYLOAD};
 use ring::digest::{digest, SHA256};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::{hkdf, hmac};
@@ -779,9 +779,9 @@ impl Outbox {
         Some(g.sound.drain(..k).collect())
     }
     /// Waits for something to send, `QUICK` at the most. A line that is behind (`held`) takes words alone.
-    fn wait(&self, held: bool, n: usize) {
+    fn wait(&self, held: bool) {
         let g = lock(&self.0);
-        if g.words.is_empty() && (held || (g.streams.is_empty() && g.sound.len() < n)) {
+        if g.words.is_empty() && (held || (g.streams.is_empty() && g.sound.len() < PACK)) {
             drop(self.1.wait_timeout(g, QUICK));
         }
     }
@@ -981,7 +981,7 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
         // device's own thread, so that neither the hub nor another device waits for it.
         let held = listens && talker.held(Instant::now());
         if listens {
-            out.wait(held, talker.frames());
+            out.wait(held);
         }
         if let Some(why) = *lock(end) {
             return why;
@@ -1032,7 +1032,7 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
         for _ in 0..BATCH {
             // Words first, then the sound, then the pictures.
             let b = if listens {
-                out.word().or_else(|| if held { None } else { out.sound(talker.frames()).and_then(|l| talker.pack(&l)).or_else(|| out.stream()) })
+                out.word().or_else(|| if held { None } else { out.sound(PACK).and_then(|l| talker.pack(&l)).or_else(|| out.stream()) })
             } else {
                 out.take()
             };

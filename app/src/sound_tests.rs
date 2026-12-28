@@ -186,9 +186,9 @@ fn a_late_line_gets_less_and_a_calm_one_more_again() {
     t.echoed(&no, ms(100));
     assert!(t.echo(ms(300)).is_none() && !t.held(ms(3000)), "not before its time; and nothing out, nothing late");
     let no = t.echo(ms(1000)).unwrap();
-    assert!(!t.held(ms(1490)) && t.frames() == 1);
+    assert!(!t.held(ms(1490)) && t.step == 0);
     assert!(t.held(ms(1510)), "100 ms at best, and 400 more");
-    assert_eq!((t.step, t.frames()), (1, 2));
+    assert_eq!(t.step, 1);
     assert!(t.held(ms(2000)) && t.step == 1, "a step at a time");
     assert!(t.held(ms(4600)) && t.step == 2 && t.held(ms(9000)) && t.step == 2);
     t.echoed(&no, ms(9100));
@@ -203,14 +203,15 @@ fn a_late_line_gets_less_and_a_calm_one_more_again() {
 
 #[test]
 fn the_steps_carry_what_they_say() {
-    for (step, (bits, n)) in STEPS.iter().enumerate() {
+    let n = PACK;
+    for (step, bits) in STEPS.iter().enumerate() {
         let mut t = Talker::new(Instant::now());
         t.step = step;
         let mut bytes = 0;
         for i in 0..150usize {
             // a tone in noise, as a band sounds
             let mut x = i as u32 + 1;
-            let l: Vec<Heard> = (0..*n)
+            let l: Vec<Heard> = (0..n)
                 .map(|k| {
                     let pcm = tone(1000.0, (i * n + k) * SAMPLES, SAMPLES).into_iter().flat_map(|v| {
                         x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -220,7 +221,7 @@ fn the_steps_carry_what_they_say() {
                 })
                 .collect();
             let m = t.pack(&l).unwrap();
-            assert_eq!(unpack(&m).unwrap().2.len(), *n);
+            assert_eq!(unpack(&m).unwrap().2.len(), n);
             bytes += m.len() - HEAD - n;
         }
         let got = bytes as f64 * 8.0 / (150 * n) as f64 / 0.02;

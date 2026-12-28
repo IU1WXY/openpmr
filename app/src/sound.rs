@@ -5,7 +5,7 @@
 //!
 //! A message is not a frame of the link's protocol (it starts with `MARK`, not SYNC0), so an app that doesn't know it
 //! skips it, and the home end closes the line of a device that sends one. After the mark: the first frame's counter
-//! (u16), when the radio's frame reached the app at home (u32, ms, that computer's own clock), then 1 to `PACK_MAX`
+//! (u16), when the radio's frame reached the app at home (u32, ms, that computer's own clock), then 1 to `PACK`
 //! frames in a row, each a length (u8) and its Opus bytes.
 use crate::hub::{frame, t, Hub};
 use opus::{Application, Bitrate, Channels, Decoder, Encoder};
@@ -21,12 +21,14 @@ pub const PAYLOAD: usize = 3 + 2 * SAMPLES;
 pub const FORMAT: u8 = 2;
 const STEP: f64 = 20.0;
 const HEAD: usize = 7;
-const PACK_MAX: usize = 3;
+/// Frames a message. One a message would cost three times what the sound itself does in the line's own wrapping (33 MB
+/// an hour for 11, measured); three wait 40 ms for each other.
+pub const PACK: usize = 3;
 /// A frame's Opus bytes at the most: its length is one byte. Opus keeps to it.
 const OPUS_MAX: usize = 255;
 
-/// Bits a second, and frames a message: with one a message, the line's own wrapping costs more than the sound does.
-pub const STEPS: [(i32, usize); 3] = [(24_000, 1), (16_000, 2), (12_000, 3)];
+/// Bits a second: on a line that keeps up, and the steps down on one that doesn't.
+pub const STEPS: [i32; 3] = [24_000, 16_000, 12_000];
 /// The echo of a mark in the line comes back this much later than the quickest did: what waits in the line is late, and
 /// nothing more is put behind it.
 const HOLD: Duration = Duration::from_millis(400);
@@ -72,7 +74,6 @@ impl Talker {
     pub fn new(now: Instant) -> Talker {
         Talker { enc: None, step: 0, since: now, out: None, no: 0, asked: None, best: None, stepped: None, calm: now }
     }
-    pub fn frames(&self) -> usize { STEPS[self.step].1 }
     /// The line is behind: what is still at home waits there, where the oldest of it can be dropped.
     pub fn held(&mut self, now: Instant) -> bool {
         let held = match (self.out, self.best) {
@@ -94,7 +95,7 @@ impl Talker {
     }
     fn rate(&mut self) {
         if let Some(e) = &mut self.enc {
-            let _ = e.set_bitrate(Bitrate::Bits(STEPS[self.step].0));
+            let _ = e.set_bitrate(Bitrate::Bits(STEPS[self.step]));
         }
     }
     /// The number to send through the line and back, when it is time to ask.
@@ -125,7 +126,7 @@ impl Talker {
     pub fn pack(&mut self, l: &[Heard]) -> Option<Vec<u8>> {
         let first = l.first()?;
         if self.enc.is_none() {
-            self.enc = Some(encoder(KIND, STEPS[self.step].0).ok()?);
+            self.enc = Some(encoder(KIND, STEPS[self.step]).ok()?);
         }
         let e = self.enc.as_mut()?;
         let ms = first.at.saturating_duration_since(self.since).as_millis() as u32;
@@ -152,7 +153,7 @@ pub fn unpack(m: &[u8]) -> Option<(u16, u32, Vec<&[u8]>)> {
     }
     let (mut l, mut rest) = (Vec::new(), &m[HEAD..]);
     while let Some((&n, r)) = rest.split_first() {
-        if n == 0 || r.len() < n as usize || l.len() == PACK_MAX {
+        if n == 0 || r.len() < n as usize || l.len() == PACK {
             return None;
         }
         let (a, b) = r.split_at(n as usize);
@@ -271,15 +272,15 @@ impl Buffer {
             };
             self.last = Some((counter, ms, raw, at));
             self.late(now, now - at);
-            if !self.started {
-                self.started = true;
-                self.line = self.base + START;
-            }
             if self.q.len() >= WAIT_MAX {
                 self.q.pop_front();
                 self.counts.skipped += 1;
             }
             self.q.push_back(Item { at, what: What::Opus(b.to_vec()) });
+        }
+        if !self.started && !self.q.is_empty() {
+            self.started = true;
+            self.line = self.base + START;
         }
     }
     fn late(&mut self, now: f64, late: f64) {
