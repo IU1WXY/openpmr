@@ -45,7 +45,6 @@
 void Pmr171Js8_InfoText(char *buf, size_t n);   /* pmr171_js8_glue.h, which takes <stdbool.h>: this file has UHSDR's bool */
 extern uint8_t pmr171_js8_all;                  /* its too: hear all JS8 speeds */
 int  Pmr171Js8_SetInfo(const char *t);
-#include "pmr171_fdv.h"   /* FreeDV's panel controls: the table's FreeDV rows */
 #include "pmr171_olivia_glue.h"
 #include "pmr171_dec_glue.h"   /* pmr171_decoder, _wefax_lpm, _ioc */
 #include "codec.h"
@@ -117,7 +116,7 @@ _Static_assert(UA_ID_SCAN_RANGE == EEPROM_PMR171_SCAN_RANGE && UA_ID_SCAN_FROM =
                && UA_ID_SCAN_WAIT == EEPROM_PMR171_SCAN_WAIT && UA_ID_SCAN_TIME == EEPROM_PMR171_SCAN_TIME
                && UA_ID_SCAN_PRIO == EEPROM_PMR171_SCAN_PRIO && UA_ID_SCAN_LEVEL == EEPROM_PMR171_SCAN_SLEVEL, "SET's scan ids");
 _Static_assert(UA_ID_LAYOUT == UA_ID_SCAN_END && UA_ID_LAYOUT == EEPROM_PMR171_SCREEN_LAYOUT, "the layout id follows the scan's");
-_Static_assert(UA_ID_LAYOUT + 1u == EEPROM_PMR171_FDV_SQL && EEPROM_PMR171_FDV_SQL + 1u == EEPROM_PMR171_NR_TYPE, "FreeDV squelch follows the layout id, then the noise tools' ids");
+_Static_assert(UA_ID_LAYOUT + 1u == EEPROM_PMR171_FDV_SQL && EEPROM_PMR171_FDV_SQL + 1u == EEPROM_PMR171_NR_TYPE, "the reserved id 562 (FreeDV's squelch) follows the layout id, then the noise tools' ids");
 _Static_assert(UK_STEPS == 8, "SET's step row has eight choices");
 
 #define W 320
@@ -627,11 +626,6 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_FM_TONE_RX:    return (int32_t)ts.fm_subaudible_tone_det_select;
     case ST_R_FM_BURST:      return ts.fm_tone_burst_mode;
     case ST_R_CW_PRACTICE:   return pmr171_cw_practice;   /* settings-move-8 */
-#ifdef USE_FREEDV
-    case ST_R_FDV_MODE:      return Pmr171Fdv_PanelGet(PMR171_FDV_SUB);
-    case ST_R_FDV_SQL:       return Pmr171Fdv_PanelGet(PMR171_FDV_SQL);
-    case ST_R_FDV_LVL:       return Pmr171Fdv_PanelGet(PMR171_FDV_LVL);
-#endif
     case ST_R_FT8:           return pmr171_ft8_mode;
     case ST_R_FT8_WD:        return pmr171_ft8_wd;
     case ST_R_JS8_ALL:       return pmr171_js8_all;       /* js8-all-speeds */
@@ -894,16 +888,8 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         ads.fm_conf.tone_burst_active = 0;
         AudioManagement_LoadToneBurstMode();
         break;
-    /* settings-move-8: CW practice stored only; FreeDV through its panel's setter, as UHSDR's menu and the panel set it */
+    /* settings-move-8: CW practice stored only */
     case ST_R_CW_PRACTICE:   pmr171_cw_practice = (uint8_t)v; break;
-#ifdef USE_FREEDV
-    case ST_R_FDV_MODE:      /* a TX row; FreeDV_SetMode, as the menu's FreeDV mode; one this build lacks stays as it was */
-        Pmr171Fdv_PanelSet(PMR171_FDV_SUB, v);
-        if (Pmr171Fdv_PanelGet(PMR171_FDV_SUB) != v) { refused = no_build; return 1; }
-        break;
-    case ST_R_FDV_SQL:       Pmr171Fdv_PanelSet(PMR171_FDV_SQL, v); break;   /* FreeDV_Squelch_Update, the level kept */
-    case ST_R_FDV_LVL:       Pmr171Fdv_PanelSet(PMR171_FDV_LVL, v); break;
-#endif
     /* settings-move-7: as UHSDR's menu set them, the value alone; each runner reads it in the main loop */
     case ST_R_FT8:   /* ft8-stall-2: no new decoder while keyed or tuning (its screen's open is one long pass); off, a stop, goes through */
         if (txr_mode_busy(Pmr171TxRefuse_Keyed(), (uint8_t)v, pmr171_ft8_mode)) { refused = busy; return 1; }

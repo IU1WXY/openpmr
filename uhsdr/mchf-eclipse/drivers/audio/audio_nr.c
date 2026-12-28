@@ -342,9 +342,8 @@ void AudioNr_HandleNoiseReduction()
 
         // inside here do all the necessary noise reduction stuff!!!!!
         // here are the current input samples:  input_buf->samples
-        // NR_output samples have to be placed here: fdv_iq_buff[NR.current_buffer_idx].samples
+        // NR_output samples have to be placed here: mmb.nr_audio_buff[NR.current_buffer_idx].samples
         // but starting at an offset of NR_FFT_SIZE as we are using the same buffer for in and out
-        // here is the only place where we are referring to fdv_iq... as this is the name of the used freedv buffer
 
         //profileTimedEventStart(ProfileTP8);
 
