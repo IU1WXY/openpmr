@@ -177,8 +177,9 @@ static USBH_StatusTypeDef  DeInitStateMachine(USBH_HandleTypeDef *phost)
   phost->gState = HOST_IDLE;
   phost->EnumState = ENUM_IDLE;
   phost->RequestState = CMD_SEND;
-  phost->Timer = 0;  
-  
+  phost->Timer = 0;
+  phost->WaitOn = USBH_WAIT_NONE;
+
   phost->Control.state = CTRL_SETUP;
   phost->Control.pipe_size = USBH_MPS_DEFAULT;  
   phost->Control.errorcount = 0;
@@ -389,8 +390,33 @@ USBH_StatusTypeDef  USBH_ReEnumerate   (USBH_HandleTypeDef *phost)
 }
 
 /**
-  * @brief  USBH_Process 
-  *         Background process of the USB Core.
+  * @brief  USBH_Waited
+  *         A wait of ms milliseconds that holds nobody up: the first call starts it, and a later one says it is over.
+  * @param  phost: Host Handle
+  * @retval 1 once, when the time is up; else 0
+  */
+static uint8_t USBH_Waited(USBH_HandleTypeDef *phost, USBH_WaitTypeDef what, uint32_t ms)
+{
+  const uint32_t now = USBH_LL_GetTick();
+
+  if (phost->WaitOn != what)
+  {
+    phost->WaitOn = what;
+    phost->WaitFrom = now;
+    return 0;
+  }
+  if ((now - phost->WaitFrom) <= ms)   /* as HAL_Delay: never short of ms */
+  {
+    return 0;
+  }
+  phost->WaitOn = USBH_WAIT_NONE;
+  return 1;
+}
+
+/**
+  * @brief  USBH_Process
+  *         Background process of the USB Core. No step of it waits: each returns at once, and a wait is counted
+  *         by the clock over the next calls.
   * @param  phost: Host Handle
   * @retval USBH Status
   */
@@ -398,7 +424,24 @@ USBH_StatusTypeDef  USBH_Process(USBH_HandleTypeDef *phost)
 {
   __IO USBH_StatusTypeDef status = USBH_FAIL;
   uint8_t idx = 0;
-  
+
+  /* The port's reset ends on time in any state, and at once when the device is pulled out */
+  if (phost->WaitOn == USBH_WAIT_RESET)
+  {
+    const uint8_t gone = phost->gState == HOST_DEV_DISCONNECTED;
+
+    if (!gone && !USBH_Waited(phost, USBH_WAIT_RESET, 100))
+    {
+      return USBH_OK;
+    }
+    phost->WaitOn = USBH_WAIT_NONE;
+    USBH_LL_ResetPortEnd(phost);
+    if (!gone)
+    {
+      return USBH_OK;
+    }
+  }
+
   switch (phost->gState)
   {
   case HOST_IDLE :
@@ -406,9 +449,13 @@ USBH_StatusTypeDef  USBH_Process(USBH_HandleTypeDef *phost)
     if (phost->device.is_connected)  
     {
       /* Wait for 200 ms after connection */
-      phost->gState = HOST_DEV_WAIT_FOR_ATTACHMENT; 
-      USBH_Delay(200); 
-      USBH_LL_ResetPort(phost);
+      if (!USBH_Waited(phost, USBH_WAIT_PLUG, 200))
+      {
+        break;
+      }
+      phost->gState = HOST_DEV_WAIT_FOR_ATTACHMENT;
+      USBH_LL_ResetPortStart(phost);
+      (void)USBH_Waited(phost, USBH_WAIT_RESET, 100);
 #if (USBH_USE_OS == 1)
       osMessagePut ( phost->os_event, USBH_PORT_EVENT, 0);
 #endif
@@ -419,12 +466,14 @@ USBH_StatusTypeDef  USBH_Process(USBH_HandleTypeDef *phost)
     break;    
     
   case HOST_DEV_ATTACHED :
-    
-    USBH_UsrLog("USB Device Attached");  
-      
+
     /* Wait for 100 ms after Reset */
-    USBH_Delay(100); 
-          
+    if (!USBH_Waited(phost, USBH_WAIT_PORT, 100))
+    {
+      break;
+    }
+    USBH_UsrLog("USB Device Attached");
+
     phost->device.speed = USBH_LL_GetSpeed(phost);
     
     phost->gState = HOST_ENUMERATION;
@@ -514,7 +563,7 @@ USBH_StatusTypeDef  USBH_Process(USBH_HandleTypeDef *phost)
     {
       phost->pActiveClass = NULL;
       
-      for (idx = 0; idx < USBH_MAX_NUM_SUPPORTED_CLASS ; idx ++)
+      for (idx = 0; idx < phost->ClassNumber ; idx ++)   /* the ones registered: past the last there is no class to look at */
       {
         if(phost->pClass[idx]->ClassCode == phost->device.CfgDesc.Itf_Desc[0].bInterfaceClass)
         {
@@ -655,9 +704,12 @@ static USBH_StatusTypeDef USBH_HandleEnum (USBH_HandleTypeDef *phost)
    
   case ENUM_SET_ADDR: 
     /* set address */
-    if ( USBH_SetAddress(phost, USBH_DEVICE_ADDRESS) == USBH_OK)
+    if ( phost->WaitOn == USBH_WAIT_ADDR || USBH_SetAddress(phost, USBH_DEVICE_ADDRESS) == USBH_OK)
     {
-      USBH_Delay(2);
+      if (!USBH_Waited(phost, USBH_WAIT_ADDR, 2))
+      {
+        break;
+      }
       phost->device.address = USBH_DEVICE_ADDRESS;
       
       /* user callback for device address assigned */

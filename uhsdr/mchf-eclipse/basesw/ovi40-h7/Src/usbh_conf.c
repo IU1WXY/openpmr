@@ -349,34 +349,35 @@ USBH_SpeedTypeDef USBH_LL_GetSpeed(USBH_HandleTypeDef *phost)
 }
 
 /**
-  * @brief  Reset the Host port of the low level driver.
+  * @brief  The Host port's reset, on or off. The HAL's own holds it for 100 ms with the main loop standing still.
   * @param  phost: Host handle
   * @retval USBH status
   */
-USBH_StatusTypeDef USBH_LL_ResetPort(USBH_HandleTypeDef *phost)
+static void USBH_LL_PortReset(USBH_HandleTypeDef *phost, uint32_t on)
 {
-  HAL_StatusTypeDef hal_status = HAL_OK;
-  USBH_StatusTypeDef usb_status = USBH_OK;
+  const uint32_t USBx = (uint32_t)((HCD_HandleTypeDef *)phost->pData)->Instance;   /* USBx_HPRT0 looks for this name */
+  uint32_t hprt0 = USBx_HPRT0;
 
-  hal_status = HAL_HCD_ResetPort(phost->pData);
-  switch (hal_status) {
-    case HAL_OK :
-      usb_status = USBH_OK;
-    break;
-    case HAL_ERROR :
-      usb_status = USBH_FAIL;
-    break;
-    case HAL_BUSY :
-      usb_status = USBH_BUSY;
-    break;
-    case HAL_TIMEOUT :
-      usb_status = USBH_FAIL;
-    break;
-    default :
-      usb_status = USBH_FAIL;
-    break;
-  }
-  return usb_status;
+  /* Written as 0, the flags a 1 would clear stay as they are, and the port stays on */
+  hprt0 &= ~(USB_OTG_HPRT_PENA | USB_OTG_HPRT_PCDET | USB_OTG_HPRT_PENCHNG | USB_OTG_HPRT_POCCHNG | USB_OTG_HPRT_PRST);
+  USBx_HPRT0 = hprt0 | on;
+}
+
+USBH_StatusTypeDef USBH_LL_ResetPortStart(USBH_HandleTypeDef *phost)
+{
+  USBH_LL_PortReset(phost, USB_OTG_HPRT_PRST);
+  return USBH_OK;
+}
+
+USBH_StatusTypeDef USBH_LL_ResetPortEnd(USBH_HandleTypeDef *phost)
+{
+  USBH_LL_PortReset(phost, 0);
+  return USBH_OK;
+}
+
+uint32_t USBH_LL_GetTick(void)
+{
+  return HAL_GetTick();
 }
 
 /**

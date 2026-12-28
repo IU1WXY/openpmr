@@ -124,7 +124,9 @@ USBH_StatusTypeDef   USBH_LL_Stop         (USBH_HandleTypeDef *phost);
 USBH_StatusTypeDef   USBH_LL_Connect      (USBH_HandleTypeDef *phost);
 USBH_StatusTypeDef   USBH_LL_Disconnect   (USBH_HandleTypeDef *phost);
 USBH_SpeedTypeDef    USBH_LL_GetSpeed     (USBH_HandleTypeDef *phost);
-USBH_StatusTypeDef   USBH_LL_ResetPort    (USBH_HandleTypeDef *phost);
+USBH_StatusTypeDef   USBH_LL_ResetPortStart (USBH_HandleTypeDef *phost);   /* neither waits: USBH_Process counts the 100 ms */
+USBH_StatusTypeDef   USBH_LL_ResetPortEnd   (USBH_HandleTypeDef *phost);
+uint32_t             USBH_LL_GetTick        (void);                          /* ms */
 uint32_t             USBH_LL_GetLastXferSize   (USBH_HandleTypeDef *phost, uint8_t ); 
 USBH_StatusTypeDef   USBH_LL_DriverVBUS   (USBH_HandleTypeDef *phost, uint8_t );
 
