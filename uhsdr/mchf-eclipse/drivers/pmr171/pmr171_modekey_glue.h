@@ -6,6 +6,7 @@
 #ifndef PMR171_MODEKEY_GLUE_H
 #define PMR171_MODEKEY_GLUE_H
 #include <stdint.h>
+#include <stdbool.h>
 #define PMR171_MODE_KEYS_DEF 0xFFFu   /* uikeys.h UK_MODE_KEYS_DEF: every mode */
 #define PMR171_MODE_KEYS_ALL 0xFFFu   /* DIGI bit 11, WSPR bit 10, bit 9 was FreeDV; RTTY to JS8 keep bits 5 to 8 */
 void Pmr171ModeKey_CwStart(void);   /* ts.cw_lsb cleared: CW's one side, the upper (sideband-free round 5) */
@@ -25,6 +26,8 @@ void Pmr171ModeKey_DigiFlip(void);   /* sb-rtty: the DIGI side toggled, noted as
 void Pmr171ModeKey_NotPick(uint16_t ch);   /* the side in use was set by a channel (ch, 0xFFFF none) or a scan: no pick */
 void Pmr171ModeKey_OwnSave(void);    /* dec-chan: the VFO left for a channel or a scan, voice's side on it kept */
 void Pmr171ModeKey_OwnBack(void);    /* and back: voice on it when the decoder it was left with is gone */
+void Pmr171ModeKey_ProgSide(void);   /* sb-pick: after a program (CAT, the link) set the mode or its side */
+void Pmr171ModeKey_Prog(bool on);    /* sb-pick: true before a program's band change or VFO swap, false after: its side stays */
 int Pmr171ModeKey_Back(unsigned mode);   /* Set for the end of a tile's mode: LSB and USB are voice, never a flip */
 unsigned Pmr171ModeKey_Now(void);     /* the uk_mode heard, UK_MODES for one not in the list */
 int Pmr171ModeKey_Set(unsigned mode); /* 0: refused (sending or tuning, as UHSDR's own MODE); 1 set;

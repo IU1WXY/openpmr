@@ -419,6 +419,7 @@ int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
     if (into_digi && !digi_named)
         Pmr171ModeKey_DigiStart();   /* sb-digi: plain DIGI's own pick, USB until one, never a side another mode left */
     RadioManagement_SetDemodMode(d);
+    Pmr171ModeKey_ProgSide();   /* sb-pick: remembered by the user's rule, at the dial it was set at */
     return 1;
 }
 
@@ -555,7 +556,9 @@ static void glue_select_vfo(bool want_b)
     if (want_b != is_vfo_b()) {
         b_told = b_set = b_held = 0;   /* fix-374-2: the other VFO is another one now */
         cat_kept = 0;
+        Pmr171ModeKey_Prog(true);    /* sb-pick: a side the program set stays */
         UiAction_ToggleVfoAB();
+        Pmr171ModeKey_Prog(false);
     }
 }
 
@@ -1102,7 +1105,9 @@ static void glue_set_band(uint8_t b)
         return;
     (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_BAND);
     const uint32_t was = df.tune_new;
+    Pmr171ModeKey_Prog(true);    /* sb-pick: a side the program set stays */
     UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
+    Pmr171ModeKey_Prog(false);
     Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
     Pmr171ChanUi_RemoteApply();
 }

@@ -14,6 +14,9 @@ enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };   /* review-333-3 L5: Pmr171ModeKey_D
 static struct { uint8_t dmod_mode, digi_lsb, digital_mode, iq_freq_mode, tx_audio_source, txrx_mode; bool cw_lsb; const struct { uint8_t band_mode; } *band; } ts;
 static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
+static uint32_t sb_old;                            /* sb-pick: modes with an older build's pick */
+static uint8_t sb_hold = UK_MODES, sb_hold_lsb;   /* sb-pick: a side a program holds */
+static bool sb_prog;
 static uint8_t voice_dm, voice_band = 0xFFu;   /* decoder-side 2 */
 static uint16_t on_chan = 0xFFFFu, voice_ch;   /* dec-chan */
 static uint8_t stop_owed;   /* stop-keyed: Now leaves voice_dm while it is set */
@@ -126,6 +129,7 @@ int main(void)
     pmr171_ft8_mode = 0; pmr171_decoder = 0;
     ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY;
     ts.digi_lsb = 1; sb_start(UK_MD_RTTY, 50300000u); CHECK(carries(UK_MD_RTTY, 0));         /* the first start on 6 m: USB (sb-rtty) */
+    df.tune_new = 7085000u;   /* sb-pick: the picks made on 40 m, where USB is against the rule and kept */
     ts.dmod_mode = sb_set(UK_MD_RTTY, 1); CHECK(carries(UK_MD_RTTY, 1));           /* MODE key or Mode row: LSB */
     ts.digi_lsb = 0; CHECK(carries(UK_MD_RTTY, 0));                                /* UHSDR's menu: USB, noted */
     ts.digi_lsb = 1; sb_start(UK_MD_RTTY, 7085000u); CHECK(carries(UK_MD_RTTY, 0));          /* so back in RTTY: USB */
@@ -162,7 +166,7 @@ int main(void)
     {
         for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
         for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = 0;
-        sb_auto = UK_MODES; pmr171_decoder = 0;
+        sb_auto = UK_MODES; pmr171_decoder = 0; df.tune_new = 0;   /* no band: RTTY's own side is USB */
         ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 1;
         CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY);                       /* RTTY picked on LSB (UHSDR's menu) */
         ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 0;
@@ -178,7 +182,7 @@ int main(void)
         ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 0;
         Pmr171ModeKey_SbLoad();
         CHECK(ts.digi_lsb == 1);                                        /* back in RTTY on its LSB */
-        CHECK(uk_sb_pick(sb_mem, UK_MD_RTTY) == 1 && sb_mem[UK_MD_PSK] == 1 && uk_sb_pick(sb_mem, UK_MD_FT8) == 1);
+        CHECK(uk_sb_pick(sb_mem, UK_MD_RTTY) == 1 && sb_mem[UK_MD_PSK] == 0 && uk_sb_pick(sb_mem, UK_MD_FT8) == 1);   /* sb-pick: PSK's USB is its own */
         CHECK(sb_mem[UK_MD_SSTV] == 0 && sb_mem[UK_MD_JS8] == 0 && sb_mem[UK_MD_CW] == 0);   /* none picked: none */
         ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 1; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 0);
         ts.digital_mode = DigitalMode_RTTY; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 1);
@@ -236,7 +240,7 @@ int main(void)
         CHECK(ts.digi_lsb == 0 && Pmr171ModeKey_Now() == UK_MD_RTTY);   /* RTTY: its own USB */
         ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 1; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 0);
         ts.digital_mode = DigitalMode_None; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 1);   /* back to DIGI's LSB */
-        ts.dmod_mode = sb_set(UK_MD_DIGI, 0); CHECK(carries(UK_MD_DIGI, 0) && sb_mem[UK_MD_DIGI] == 1u);
+        ts.dmod_mode = sb_set(UK_MD_DIGI, 0); CHECK(carries(UK_MD_DIGI, 0) && sb_mem[UK_MD_DIGI] == 0u);   /* sb-pick: USB is its own */
         ts.dmod_mode = sb_set(UK_MD_DIGI, 1); CHECK(carries(UK_MD_DIGI, 1));
         uint16_t store[UK_SB_KEEP_IDS];                                 /* power off */
         memcpy(store, pmr171_sb_keep, sizeof store);
@@ -306,14 +310,15 @@ int main(void)
         for (unsigned k = 0; k < sizeof am / sizeof am[0]; k++)
             for (unsigned j = 0; j < sizeof at / sizeof at[0]; j++)
                 for (int c = 0; c < 3; c++)
-                {   /* c 0: no pick, on the table's side; 1: no pick, on the other; 2: LSB picked and saved */
+                {   /* c 0: no pick, on the table's side; 1: no pick, on the other; 2: LSB picked and saved, by an older
+                     * build (no mark): over at the first look where LSB is the recommended side (sb-pick) */
                     const unsigned m = am[k];
                     const uint32_t hz = at[j];
                     const int rec = uk_sb_rec(m, hz);
                     const int want = c == 2 ? 1 : rec;
                     const int side = c == 1 ? !rec : want;
                     memset(sb_mem, 0, sizeof sb_mem);
-                    for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = c == 2 ? 0xaaaau : 0;
+                    for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = c == 2 ? i ? 0xaaaau : 0xaaa8u : 0;
                     sb_auto = UK_MODES; df.tune_new = hz;   /* power on: the settings loaded */
                     pmr171_ft8_mode = uk_mode_523(m, 1, 3); pmr171_decoder = uk_mode_dec(m, hz);
                     if (uk_sb_kind(m) == UK_SB_DIGI)
@@ -327,7 +332,7 @@ int main(void)
                     }
                     Pmr171ModeKey_SbLoad();
                     const unsigned h = Pmr171ModeKey_Now();
-                    if (rec < 0 || h != m || sb_now(m) != want || sb_mem[m] != (c == 2 ? 2u : 0u))
+                    if (rec < 0 || h != m || sb_now(m) != want || sb_mem[m] != (c == 2 && rec == 0 ? 2u : 0u))
                     {
                         printf("FAIL restart: mode %u at %lu Hz, case %d: heard %u, side %d (want %d), kept %u\n",
                                m, (unsigned long)hz, c, h, sb_now(m), want, sb_mem[m]);
@@ -342,7 +347,8 @@ int main(void)
         /* decoder-side: FT8 turned on by a link right after a start on voice LSB, before the first Now: no pick */
         Pmr171ModeKey_SbLoad(); pmr171_ft8_mode = 1;
         CHECK(Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 0);
-        ts.dmod_mode = DEMOD_USB; CHECK(Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 1u);   /* a flip after it is one */
+        ts.dmod_mode = DEMOD_USB; CHECK(Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 0u);   /* sb-pick: USB is its own */
+        ts.dmod_mode = DEMOD_LSB; CHECK(Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 2u);   /* a flip off it is a pick */
         pmr171_ft8_mode = 0;
     }
     printf("test_modekey_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
