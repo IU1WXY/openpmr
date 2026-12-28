@@ -291,7 +291,7 @@ USBH_StatusTypeDef USBH_LL_SubmitURB(USBH_HandleTypeDef *p, uint8_t n, uint8_t d
     h->ch_num = n; h->ep_is_in = dir; h->ep_type = type; h->xfer_buff = b; h->xfer_len = len; h->xfer_count = 0;
     (void)USB_HC_StartXfer(&regs, h, 0);
     const uint32_t size = hcr[n].HCTSIZ & USB_OTG_HCTSIZ_XFRSIZ;   /* the most the port takes */
-    if (dir == 1 && len != 0u) CHECK(size >= len && __asan_region_is_poisoned(b, size) == NULL, "%u bytes may come where there is no room", (unsigned)size);
+    if (dir == 1 && len != 0u) CHECK(size >= len && __asan_region_is_poisoned(b, size) == NULL, "the buffer for %u bytes", (unsigned)size);
     urb[n].buf = b; urb[n].len = len; urb[n].dir = dir; urb[n].type = type; urb[n].token = token;
     urb[n].st = USBH_URB_IDLE;
     urb[n].next = USBH_URB_DONE;
