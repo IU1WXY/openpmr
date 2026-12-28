@@ -720,7 +720,7 @@ static void t_vu70(void)
         ts.dmod_mode = mode[m];
         CHECK(Pmr171TxCarrier_Key(446100000u) == 0, "mode %u: keyed", m);
         txc_vuf.f = 0.2f;
-        CHECK(Pmr171TxCarrier_MoveRefused(146520000u) && Pmr171TxCarrier_PathMoved(14200000u) == (m == 0u), "mode %u: to 2 m", m);
+        CHECK(Pmr171TxCarrier_MoveRefused(146520000u) && Pmr171TxCarrier_PathMoved(14200000u) == (m == 0u) && Pmr171TxCarrier_PathMoved(146520000u) == (m == 0u), "mode %u: to 2 m, 67 for FM alone", m);
         CHECK(Pmr171TxCarrier_Move(445900000u) == 0 && txc_vuf.b == vu_row(445900000u) && txc_vuf.f <= txc_vuf_top(txc_vuf.b, 445900000u) && fabsf(ts.tx_power_factor - txc_vuf_out(txc_vuf.f, txc_vuf_amp)) < 1e-6f, "mode %u: to 445.9, %f", m, (double)txc_vuf.f);
         const float f = txc_vuf.f;
         const uint8_t live = txc_vue_live;
