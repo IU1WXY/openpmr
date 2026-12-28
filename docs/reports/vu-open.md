@@ -15,7 +15,6 @@
 **In no step:**
 - **FM by the IF path:** `PMR171_VU_FM_IF`, 0. Its stray signals are 6 to 8 dB over the stock's in FM on 2 m at 2 to 3.5 W, and 17 dB or more over on 70 cm. The cost: no FM on 2 m, and on 70 cm none with the 5 kHz deviation, from the computer, the voice keyer, APRS or packets, or from 430 MHz to `VU70_HZ_CHIP`.
 - **CW, AM and data:** nobody has read the stock's stray signals in them. Sideband from the computer, a program, the voice keyer or the radio's own tones counts as data here: `PMR171_VU_SB_SOUND`, 0. That is this job's choice, for the coordinator to change if it should open with sideband.
-- **2 m FM by the BK4819:** row 30, then a job of its own.
 - **The higher limits (2 m 15 W, 70 cm 8 W):** `TXC_VU_CAP_W` and `vu_watt_cap_w` are one figure for both bands, so each needs its own first, after the SWR trip has been seen to act on both (question 196). The 6 W stop is unchanged.
 - **The SWR sweep** on both bands: `TXSW_VU_SWEEP_OPEN`. It keys with the SWR trip at 10.
 
@@ -39,9 +38,8 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 4 | `VU70_SETTLE`, 250 ms | 41 | a slower climb | power turned down on a high reading, SWR read low that long |
 | 4 | `VU70_TONES_READ`, 0 | G | sideband opens unseen | - |
 
-- **It also stops on a number out of reason:** reflected under 0.7 or over 1.4 times forward's counts a watt; 6 counts or fewer back at SWR 2 and the least watts; a least of 4 W or more; `VU70_HZ_CHIP` not between 430 and 446 MHz. A wrong number inside those bounds still builds: the review and O1 to O3 are what is left for it. On a radio whose reflected detector reads as its forward one, any number inside them still trips on a 3:1.
+- **It also stops on a number out of reason:** reflected under 0.7 or over 1.4 times forward's counts a watt; 6 counts or fewer back at SWR 2 and the least watts; a least of 4 W or more; `VU70_HZ_CHIP` not between 430 and 446 MHz. A wrong number inside those bounds still builds: the review and O1 to O3 are what is left for it. Reflected at half of forward's counts a watt stops the build: every least would double, which the 6 W stop has no room for. On a radio whose reflected detector reads as its forward one, any number inside them still trips on a 3:1.
 - **A number the bench confirms as it stands** keeps its row in the list, with a 1 at its end, and the row and date beside it in `vu_bench.h`.
-- If reflected gives half of forward's counts a watt, the build stops: every least would double, which the 6 W stop has no room for.
 
 **The stray signals each step rests on,** dBm at the port of one radio on one bench, ours against the stock's strongest on that band in that mode. The build stops where ours is over, or either isn't read.
 
@@ -66,7 +64,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 
 ## 4. The order on the day
 1. The step's numbers and stray signals go into `vu_bench.h`, with their rows. `make run-vuopen` in `firmware`: the made-up numbers still pass, a step that has all its own is keyed on them, and one that hasn't lists what it waits on.
-2. `PMR171_VU_OPEN` up by the step's bit. `test_vu_open_own` then runs the switch as it stands on the file's own numbers. Two programs hold words as they ship (`test_txrefuse`, and with bit 2 or 4 `test_txpolicy`) and change with it; section 6 of `vu-open-2.md` has the others.
+2. `PMR171_VU_OPEN` up by the step's bit. `test_vu_open_own` then runs the switch as it stands on the file's own numbers. In a copy with made-up numbers typed in, `make run-vuopen` passed with bit 1 and with bit 2. What fails then is what tells of the image as shipped: `test_keyup_ops`, `test_meters`, `test_txrefuse`, `test_txswitch_2m`, `test_txswitch_70`, `test_unknown_board`; with bit 2 also `test_spur`, `test_linktxoff_glue`, `test_tuneoff`, `test_txp_glue`, `test_txpolicy`. Those are changed to the new step, never dropped. Bit 4 was not tried that way.
 3. The words (vu-open-words.md), the transmit review, the firmware build and its merge check.
 4. **The step's own pull request stays unmerged until O1 to O3 have passed on the image of its own head.** They are the first proof that the SWR trip acts. O3 failing means the step goes back to off.
 5. The rest of section 5, then the second radio. The next step only after they pass.
@@ -86,3 +84,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | O8 | Bits 2 and 4: speech, 3 s, with the wide sweep | no line stronger than the stock's strongest on that band |
 
 **Then on a second radio, on an antenna that reads under 2:** O1, O2 at the least watts, and one contact or a second receiver that hears a clean signal on each band. How far two radios differ is not known, and this is the first row that shows it.
+
+## 6. What was tested, with the switch at 0 in the image
+- `test_vu_open0` to `7`, `test_vu_ways0` to `7`: every sum of the bits, on made-up numbers. Every 5 kHz from 100 to 530 MHz in nine sounds by the cores; then PTT, paddle, CAT and the FT-817, VOX, keyboard, a link's or the radio's own send, TUNE, split (which a shift uses), XIT and keyed moves, 15 sounds at 21 frequencies, through the fork's own key-up text and the whole carrier glue. A scan and a channel set the dial and the sound, and are walked as that, not by their own code. 29 of 29 broken copies were caught (`6b29e9b7a`).
+- **Not checked:** the 1750 Hz burst, which the review expects to be missing on the BK4819's own FM; our stray signals at 449.990 by that FM.

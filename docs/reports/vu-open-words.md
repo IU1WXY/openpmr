@@ -5,9 +5,9 @@
 ## 1. The build picks these by itself
 | Reason | As it ships, and with bit 1 | With bit 2 or 4 |
 |---|---|---|
-| 70 | "TX off: FM only on this band" | "TX off: this mode not on this band" |
+| 70 | "TX off: FM only on this band" | "TX off: mode not on this band" |
 | 80 | "TX off: 70 cm needs mic audio" | "TX off: needs mic audio here" |
-| 76 | "TX off: stray signals, 10/6/2 m" | with bit 2: "TX off: stray signals, 10 and 6 m" |
+| 76 | "TX off: stray signals, 10/6/2 m" | with bit 2: "TX off: stray signals, 10/6 m" |
 | the policy's short 70 | "V/UHF: FM only" | "V/UHF: mode shut" |
 
 **What the user reads on a key-up that stays shut:**
@@ -15,12 +15,12 @@
 | Where | What | Says |
 |---|---|---|
 | 2 m, bit 2 off | anything | "stray signals, 10/6/2 m" |
-| 2 m, bit 2 on | FM of any kind, CW, AM, data | "this mode not on this band" |
+| 2 m, bit 2 on | FM of any kind, CW, AM, data | "mode not on this band" |
 | 2 m or 70 cm, sideband open | sideband from the computer or the voice keyer | "needs mic audio here" |
 | 70 cm | CW, AM, data, and sideband without bit 4 | 70's words |
 | 70 cm from EDGE, bit 1 on | 5 kHz FM; FM from the computer, the voice keyer, APRS or packets | "70 cm: narrow FM only"; 80's words |
 | 70 cm from EDGE, bit 1 off | narrow FM | "V/UHF drive not known" |
-| 430 MHz to EDGE | FM | "V/UHF drive not known"; with bit 4 "this mode not on this band" |
+| 430 MHz to EDGE | FM | "V/UHF drive not known"; with bit 4 "mode not on this band" |
 
 `firmware/test/test_txrefuse.c` holds 70's and 76's words as they ship, `test_txpolicy.c` the short one.
 
@@ -51,9 +51,9 @@ The app talks to radios of any version, so its words must fit both.
 
 **Text A (bit 1).** 70 cm transmits in FM from the microphone with the 2.5 kHz deviation, from EDGE to 450 MHz, at about 3 to 5 W. The radio needs about 3 W to see a bad antenna, so it goes no lower: with your watt protection set under that, it says what it needs. The watts on the screen are about right: the true power can be up to three tenths more. From 430 MHz to EDGE it says "V/UHF drive not known", since the least the radio can send there is over its limit. Sound from the computer, the voice keyer or APRS says "70 cm needs mic audio", the 5 kHz deviation "70 cm: narrow FM only", and any other mode "FM only on this band".
 
-**Text B (bit 2).** 2 m (144 to 148 MHz) transmits in LSB and USB from the microphone, at about 2 to 3.5 W on the peaks. The radio needs about 2 W to see a bad antenna. The watts on the screen are about right: the true power can be up to a quarter more. FM, CW, AM and data say "this mode not on this band", and sound from the computer or the voice keyer "needs mic audio here". There is no FM on 2 m yet, because the stray signals the radio sends with it are stronger than the original firmware's.
+**Text B (bit 2).** 2 m (144 to 148 MHz) transmits in LSB and USB from the microphone, at about 2 to 3.5 W on the peaks. The radio needs about 2 W to see a bad antenna. The watts on the screen are about right: the true power can be up to a quarter more. FM, CW, AM and data say "mode not on this band", and sound from the computer or the voice keyer "needs mic audio here". There is no FM on 2 m yet, because the stray signals the radio sends with it are stronger than the original firmware's.
 
-**Text C (bit 4).** 70 cm (430 to 450 MHz) transmits in LSB and USB from the microphone, at about 3 to 3.5 W on the peaks. The true power can be up to three tenths more than the screen shows. If the antenna or the supply is short of what the band needs, the key-up ends with "too little power here". CW, AM and data say "this mode not on this band". With bit 1 open too: narrow FM as in text A.
+**Text C (bit 4).** 70 cm (430 to 450 MHz) transmits in LSB and USB from the microphone, at about 3 to 3.5 W on the peaks. The true power can be up to three tenths more than the screen shows. If the antenna or the supply is short of what the band needs, the key-up ends with "too little power here". CW, AM and data say "mode not on this band". With bit 1 open too: narrow FM as in text A.
 
 **With two bands open:** Moving the dial from one to the other, or from HF to either, ends a key-up. The SWR sweep is for HF and 6 m only.
 
