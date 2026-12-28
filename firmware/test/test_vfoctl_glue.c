@@ -40,7 +40,9 @@ static bool RadioManagement_IsTxDisabled(void) { return false; }
 static const int mchf_power_levelsInfo, step_levels;
 static const int *levels = &mchf_power_levelsInfo;
 static const int *RadioManagement_PowerLevels(void) { return levels; }
-static uint16_t pmr171_pwr_w;                           /* watts-power */
+static uint16_t pmr171_pwr_w;
+static uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz) { (void)hz; return pmr171_pwr_w; }     /* vu-watts */
+                             /* watts-power */
 static uint8_t RadioManagement_PowerStepSet(void) { return 0; }
 static uint8_t RadioManagement_PowerStepUse(uint8_t s) { return s; }
 static uint8_t RadioManagement_PowerStepTopIn(int fm) { (void)fm; return 0; }

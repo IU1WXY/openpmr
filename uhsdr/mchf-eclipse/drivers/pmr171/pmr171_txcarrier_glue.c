@@ -24,6 +24,7 @@ int Pmr171Keyer_Sound(void);    /* pmr171_keyer_glue.c */
 #endif
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
+int Pmr171TxProtect_LevelHeld(void);             /* and the txprotect glue */
 
 __attribute__((used)) volatile uint16_t pmr171_txc_fails;
 __attribute__((used)) volatile uint16_t pmr171_txc_unkey_fails; /* unkey writes that never went out */
@@ -381,12 +382,58 @@ static int txc_run(unsigned from, unsigned to, int keyed, int stop)
     return failed;
 }
 
-/* The watts V/UHF's drive rules aim at now: the power set, in steps or watts, held to the step in effect */
-static float vu_target_w(void)
+/* The watts V/UHF's drive rules aim at at hz: the power set, in steps or watts, held to the step in effect.  vu-watts: watts are
+ * V/UHF's own figure, at most the band's top; the step kept beside HF's says nothing of it, so what a protection holds it to is asked for itself */
+static float vu_target_at(uint32_t hz)
 {
+    const uint16_t dw = Pmr171EepromCal_VuDw(hz);
+    if (dw != 0u)
+    {
+        const uint8_t cap = RadioManagement_PowerCap(), held = (uint8_t)Pmr171TxProtect_LevelHeld();
+        const float top = txc_vu_top_w(vu_row(hz));
+        float w = (float)dw / 10.0f < top ? (float)dw / 10.0f : top;
+        if (cap != 0u && txc_vu_target_w(cap) < w)
+            w = txc_vu_target_w(cap);
+        if (held != 0u && held < PMR171_POWER_STEPS && txc_vu_target_w((uint8_t)(PMR171_POWER_STEPS - held)) < w)
+            w = txc_vu_target_w((uint8_t)(PMR171_POWER_STEPS - held));
+        return w;
+    }
     const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), n = RadioManagement_PowerStep();
     const float t = Pmr171EepromCal_LoopTargetW(txc_vu_target_w(s), TXC_VU_TOP_W), most = txc_vu_target_w(n);
     return n < s && most < t ? most : t;   /* a step held down lowers it */
+}
+
+static float vu_target_w(void) { return vu_target_at(txc_key_hz); }     /* keyed */
+
+/* vu-watts: the row whose watts are shown at hz: narrow 1 or 0 for a channel's own width, -1 for the sound now.  None where V/UHF isn't keyed */
+static const txc_vu_t *vu_show_row(uint32_t hz, int narrow)
+{
+    rfp_variant_t v;
+    if (!(Pmr171TxSwitch_VuLeastW(hz) > 0.0f))
+        return NULL;
+    return narrow < 0 ? vu_row(hz) : Pmr171RfPath_GetVariant(&v) ? txc_vu_row(Pmr171TxSwitch_Model(), v.a, hz, narrow) : NULL;
+}
+
+int Pmr171TxCarrier_VuBand(uint32_t hz)
+{
+    const txc_vu_t *b = vu_show_row(hz, -1);
+    return b != NULL ? (int)b->band : -1;
+}
+
+uint16_t Pmr171TxCarrier_VuStop(uint32_t hz, int narrow, uint16_t dw, int dir)
+{
+    return txc_vu_stop(vu_show_row(hz, narrow), hz, dw, dir);
+}
+
+uint16_t Pmr171TxCarrier_VuTop(uint32_t hz)
+{
+    return (uint16_t)(txc_vu_top_w(vu_show_row(hz, -1)) * 10.0f + 0.5f);
+}
+
+uint16_t Pmr171TxCarrier_VuFit(uint32_t hz, int narrow, uint16_t dw)
+{
+    const txc_vu_t *b = vu_show_row(hz, narrow);
+    return b != NULL ? txc_vu_fit(b, hz, dw) : 0u;
 }
 
 /* vu-2m-drive: where a key-up at hz starts, from the last steady one; *held: the mode has no steady carrier.  The computer's own I and Q
@@ -396,7 +443,7 @@ static float vuf_first(const txc_vu_t *b, const txc_in_t *in, float *aim_w, floa
     const int fm = in->mode == TXC_FM && ts.tx_audio_source != TX_AUDIO_DIGIQ;
     *held = !fm && !in->tune;
     *amp = fm && !in->tune ? TXC_VUF_AMP_FM : TXC_VUF_AMP_REST;
-    *aim_w = txc_vuf_aim_w(b, in->dial_hz, vu_target_w(), *held);
+    *aim_w = txc_vuf_aim_w(b, in->dial_hz, vu_target_at(in->dial_hz), *held);
     return txc_vuf_first(b, vuf_was(b), in->dial_hz, HAL_GetTick(), *aim_w, *held);
 }
 

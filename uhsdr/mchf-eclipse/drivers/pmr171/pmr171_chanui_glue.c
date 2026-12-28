@@ -873,7 +873,11 @@ static void rem_apply(void)
     if ((have & PMR171_RK_SPLIT) && split != is_splitmode()) UiDriver_SetSplitMode(split);
     if (have & (PMR171_RK_GEN | PMR171_RK_DET))
         set_tones(have & PMR171_RK_GEN ? gen : ts.fm_subaudible_tone_gen_select, have & PMR171_RK_DET ? det : ts.fm_subaudible_tone_det_select);
-    if (have & PMR171_RK_POWER) Pmr171EepromCal_PutForm(power, pwr);
+    if (have & PMR171_RK_POWER) {
+        const uint8_t own = pmr171_vu_chan;     /* vu-watts: on the channel still: its figure, not the band's */
+        Pmr171EepromCal_PutForm(power, pwr);
+        pmr171_vu_chan = own;
+    }
     rem.b = b;
     rem.have = cui.on == CHANUI_ON_NONE ? have & PMR171_RK_B : have;
     rem.scan = scan && cui.on != CHANUI_ON_NONE;

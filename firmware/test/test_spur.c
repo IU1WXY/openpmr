@@ -43,6 +43,9 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed) { (void)reg; (void)v
 uint8_t Pmr171TxSwitch_Model(void) { return 6; }   /* fix-318: the PMR-171 */
 int Pmr171TxSwitch_VuKeyed(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }
+uint16_t Pmr171EepromCal_VuDw(uint32_t hz) { (void)hz; return 0u; }     /* vu-watts: V/UHF only */
+uint8_t RadioManagement_PowerCap(void) { return 0u; }
+int Pmr171TxProtect_LevelHeld(void) { return 0; }
 float Pmr171TxSwitch_VuLeastW(uint32_t hz) { (void)hz; return 0.0f; }   /* vu-join: V/UHF only, as the next */
 void Pmr171TxSwitch_PinsLow(void) { }
 void Pmr171AmLin_Power(void) { }

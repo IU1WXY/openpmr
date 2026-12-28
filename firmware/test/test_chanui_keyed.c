@@ -116,6 +116,7 @@ STUB void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p)
 STUB uint8_t RadioManagement_PowerStepSet(void) { n_read++; return steps_on ? (uint8_t)(PMR171_POWER_STEPS - ts.power_level) : 0; }   /* read_vfo: a save from the radio */
 /* watts-power: the power's form beside the level, as pmr171_eepromcal_glue.c's PutForm keeps it (test_pwrfloor_glue runs the real ones) */
 static uint16_t pmr171_pwr_store;
+static uint8_t pmr171_vu_chan;    /* vu-watts */
 STUB void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { pmr171_pwr_store = store; RadioManagement_SetPowerLevel(ts.band, (power_level_t)level); }
 STUB void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own)
 {

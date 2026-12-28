@@ -37,6 +37,11 @@ static uint8_t pwr_now;   /* fm-10m: the step in effect, 0 none (then the step s
 uint8_t RadioManagement_PowerStep(void) { return pwr_now ? pwr_now : pwr_step; }
 static float w_target = -1.0f;   /* fix-66-2: power in watts' loop target, -1 steps (then step_w) */
 static uint8_t w_cap;            /* and the cap step pwrtab worked out, 0 steps (then step_cap) */
+static uint16_t vu_dw_set;       /* vu-watts: V/UHF's figure, 0 steps; and what the protections hold */
+static uint8_t cap_step, held_level;
+uint16_t Pmr171EepromCal_VuDw(uint32_t hz) { return hz >= 118000000u ? vu_dw_set : 0u; }
+uint8_t RadioManagement_PowerCap(void) { return cap_step; }
+int Pmr171TxProtect_LevelHeld(void) { return held_level; }
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_w; return w_target >= 0.0f ? w_target : step_w; }
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return w_cap ? w_cap : step_cap; }
 int Pmr171EepromCal_LoopFit(void) { return w_target >= 0.0f; }   /* pwr-watts-up-2: the table's watts, the fit's reading */
@@ -863,9 +868,78 @@ static void t_vu70(void)
     var_a = 1, var_b = 0, sw_vu = 0, least_w = 0.0f, pwr_step = step, pwr_now = 0;
 }
 
+/* vu-watts: 2 m and 70 cm in watts: the stops, what a figure gives, and what the drive rules aim at for one */
+static void t_vuwatts(void)
+{
+    const uint8_t mode = ts.dmod_mode, step = pwr_step, a = var_a, b = var_b;
+    var_a = 2, var_b = 6, ts.dmod_mode = DEMOD_FM, ts.flags2 = 0, ts.tx_audio_source = TX_AUDIO_MIC;
+    least_w = 0.0f;
+    CHECK(Pmr171TxCarrier_VuBand(446000000u) == -1 && Pmr171TxCarrier_VuStop(446000000u, -1, 0, 1) == 0u && Pmr171TxCarrier_VuFit(446000000u, 1, 50) == 0u, "not keyed there: no watts");
+    least_w = 3.0f;
+    CHECK(Pmr171TxCarrier_VuBand(446000000u) == TXC_VU_70 && Pmr171TxCarrier_VuBand(146520000u) == TXC_VU_2M && Pmr171TxCarrier_VuBand(14200000u) == -1, "the bands");
+    /* 70 cm by the BK4819's own FM: one power everywhere: the first level at 3 W or more where they were read, else the top */
+    static const struct { uint32_t hz; uint16_t dw; } chip[5] = { { 446000000u, 39u }, { 446400000u, 39u }, { 430010000u, 50u }, { 440000000u, 50u }, { 449990000u, 50u } };
+    for (unsigned k = 0; k < 5u; k++) {
+        const uint32_t hz = chip[k].hz;
+        CHECK(Pmr171TxCarrier_VuStop(hz, 1, 0, 1) == chip[k].dw && Pmr171TxCarrier_VuStop(hz, 1, chip[k].dw, 1) == 0u && Pmr171TxCarrier_VuStop(hz, 1, chip[k].dw, -1) == 0u
+              && Pmr171TxCarrier_VuStop(hz, -1, 0xFFFFu, -1) == chip[k].dw, "chip %u: %u", k, Pmr171TxCarrier_VuStop(hz, 1, 0, 1));
+        CHECK(Pmr171TxCarrier_VuFit(hz, 1, 200u) == chip[k].dw && Pmr171TxCarrier_VuFit(hz, 1, 10u) == chip[k].dw && Pmr171TxCarrier_VuFit(hz, 1, chip[k].dw) == chip[k].dw, "chip %u: what it gives", k);
+    }
+    /* each band's top, under the 6 W limit; none without a row */
+    for (unsigned k = 0; k < 2u; k++) {
+        const float top = txc_vu_top_w(txc_vu_row(6, 2, k ? 446000000u : 146520000u, 1));
+        CHECK(top == 5.0f && top <= TXC_VU_TOP_W && top < TXC_VU_CAP_W, "band %u: the top %f", k, (double)top);
+    }
+    CHECK(txc_vu_top_w(NULL) == 0.0f, "no row");
+#ifdef VU2M_ON
+    /* 2 m by the I/Q factor: 2 W to what the rule aims at, by 0.5 W */
+    static const uint16_t up[5] = { 20u, 25u, 30u, 35u, 0u };
+    uint16_t dw = 0;
+    for (unsigned k = 0; k < 5u; k++) { dw = Pmr171TxCarrier_VuStop(146520000u, -1, dw, 1); CHECK(dw == up[k], "stop %u: %u", k, dw); }
+    for (unsigned k = 3u; k-- > 0u;) CHECK(Pmr171TxCarrier_VuStop(146520000u, -1, up[k + 1u], -1) == up[k], "down to %u", up[k]);
+    CHECK(Pmr171TxCarrier_VuStop(146520000u, -1, 20u, -1) == 0u && Pmr171TxCarrier_VuStop(146520000u, -1, 200u, -1) == 35u && Pmr171TxCarrier_VuStop(146520000u, -1, 27u, 1) == 30u && Pmr171TxCarrier_VuStop(146520000u, -1, 27u, -1) == 25u, "the ends, and between stops");
+    CHECK(Pmr171TxCarrier_VuFit(146520000u, -1, 200u) == 35u && Pmr171TxCarrier_VuFit(146520000u, -1, 10u) == 20u && Pmr171TxCarrier_VuFit(146520000u, -1, 27u) == 27u, "what a figure gives");
+    /* never more than asked: the start under it, no step at more than a tenth over it by the meter, at three supplies and both ends */
+    static const uint32_t at[3] = { 144010000u, 146520000u, 147990000u };
+    static const float volts[3] = { 0.85f, 1.0f, 1.23f };
+    sw_vu = 1, least_w = 2.0f, pwr_step = 25;           /* the step beside HF's watts says nothing here */
+    for (unsigned k = 0; k < 4u; k++)
+        for (unsigned h = 0; h < 9u; h++) {
+            const uint32_t hz = at[h % 3u];
+            const float ask = (float)up[k] / 10.0f;
+            vu_dw_set = up[k], txc_vuf_was.f = 0.0f, memset(&txc_vul, 0, sizeof txc_vul);
+            CHECK(Pmr171TxCarrier_Key(hz) == 0, "keyed at %.1f W", (double)ask);
+            CHECK(txc_vuf.aim_w <= ask + 1e-4f, "aims at %f of %f", (double)txc_vuf.aim_w, (double)ask);
+            float w = 0.0f;
+            for (unsigned i = 0; i < 200u; i++) {
+                w = volts[h / 3u] * txc_vuf_gain(vu_row(hz), hz) * txc_vuc_w(vu_row(hz), txc_vuf.f);
+                tick_ms += 50u;
+                Pmr171TxCarrier_Reading(w, w);
+            }
+            CHECK(w <= ask * TXC_VU_DOWN + 1e-3f && w > 0.7f * ask, "%.1f W asked at %u: %.2f", (double)ask, (unsigned)hz, (double)w);
+            Pmr171TxCarrier_Abort(rx_tune);
+        }
+    txc_vuf_was.f = 0.0f, memset(&txc_vul, 0, sizeof txc_vul);
+    sw_vu = 0, least_w = 3.0f;
+#endif
+    /* the figure, not the step; at most the top; a protection's hold wins over it, whatever HF's step is */
+    vu_dw_set = 35u, pwr_step = 1;
+    CHECK(vu_target_at(446000000u) == 3.5f && vu_target_at(14200000u) == txc_vu_target_w(1), "the figure on V/UHF alone: %f", (double)vu_target_at(446000000u));
+    vu_dw_set = 200u;
+    CHECK(vu_target_at(446000000u) == 5.0f, "20 W asked: the band's top");
+    cap_step = 5u;
+    CHECK(vu_target_at(446000000u) == txc_vu_target_w(5), "a cap");
+    cap_step = 0, held_level = PMR171_POWER_STEPS - 7u;
+    CHECK(vu_target_at(446000000u) == txc_vu_target_w(7), "the heat's hold");
+    held_level = 0, vu_dw_set = 0, pwr_step = 9;
+    CHECK(vu_target_at(446000000u) == txc_vu_target_w(9), "in steps: as before");
+    var_a = a, var_b = b, least_w = 0.0f, pwr_step = step, ts.dmod_mode = mode;
+}
+
 int main(void)
 {
     t_vu70();
+    t_vuwatts();
 #ifdef VU70_ON
     printf("vu 70 glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

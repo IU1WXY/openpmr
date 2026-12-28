@@ -153,6 +153,7 @@ uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under);
 int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store);
 /* narrow FM from the mic by the BK4819 (test_txc_glue has the real one): by_if as with a packet, a clip, USB, line in, wide FM */
 static int by_if;
+#include "vuwatts_stub.h"
 static int Pmr171TxCarrier_FmByChip(uint32_t hz) { return ts.dmod_mode == DEMOD_FM && !by_if && hz >= 28000000u; }
 static dwin_key_t win;                                  /* window-guard */
 static uint8_t tones;                                   /* 1 FT8 and the like, 2 Olivia or SSTV, at 1500 Hz */
@@ -2048,6 +2049,72 @@ static void beacon_power(void)
     pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 0u); pmr171_txcal.ok = 1;
 }
 
+/* vu-watts: 2 m and 70 cm hold a figure each; HF's own, and the step beside it, stay */
+static void t_vu_watts(void)
+{
+    const uint32_t two = 146520000u, seventy = 446000000u, hf = 14200000u, was = dial;
+    char t[40];
+    uint8_t under, most;
+    const bool ok = refuse_ok;
+    refuse_ok = true;                   /* V/UHF's factor is the tx-carrier glue's, not this one's */
+    pmr171_pwr_by = 0, pmr171_watt_w = 20u, ts.dmod_mode = DEMOD_FM, pmr171_vu_w = 0, pmr171_vu_chan = 0;
+    dial = hf;
+    CHECK(set_w(150) == NULL && pmr171_pwr_w == 150u);
+    const uint8_t level = ts.power_level;
+    const uint16_t store = pmr171_pwr_store;
+    /* as it ships: not keyed there, no watts */
+    CHECK(Pmr171EepromCal_VuDw(two) == 0u && !Pmr171EepromCal_PwrWOn(two) && Pmr171EepromCal_NoWatts(two) != NULL && Pmr171EepromCal_PwrSetDw(two) == 150u);
+    vu_keys = 1;
+    /* none set there: HF's, held to what the band gives */
+    dial = two;
+    CHECK(Pmr171EepromCal_ByWatts(two) && Pmr171EepromCal_PwrWOn(two) && Pmr171EepromCal_VuDw(two) == 150u);
+    CHECK(Pmr171EepromCal_KeyedDw(two, &most) == 35u && most == 1u && same(Pmr171EepromCal_PwrText(t, sizeof t), "about 4W MAX"));
+    /* the knob down, and set: that band's alone */
+    CHECK(Pmr171EepromCal_PwrNext(-1) == 30u && Pmr171EepromCal_PwrNext(1) == 0u && Pmr171EepromCal_PwrNext(-9) == 20u);
+    CHECK(set_w(25) == NULL && Pmr171EepromCal_VuDw(two) == 25u && same(Pmr171EepromCal_PwrText(t, sizeof t), "about 2.5W") && Pmr171EepromCal_PwrSetDw(two) == 25u);
+    CHECK(pmr171_pwr_store == store && pmr171_pwr_w == 150u && ts.power_level == level && Pmr171EepromCal_PwrSetDw(hf) == 150u && pmr171_vu_w == 25u);
+    CHECK(Pmr171EepromCal_PwrNext(1) == 30u && Pmr171EepromCal_PwrNext(-1) == 20u);
+    dial = seventy;
+    CHECK(Pmr171EepromCal_VuDw(seventy) == 150u && Pmr171EepromCal_PwrNext(1) == 0u && Pmr171EepromCal_PwrNext(-1) == 0u);
+    CHECK(set_w(200) == NULL && pmr171_vu_w == (25u | 50u << 8) && Pmr171EepromCal_KeyedDw(seventy, &most) == 39u && most == 1u);     /* the band's top at most */
+    CHECK(set_w(39) == NULL && same(Pmr171EepromCal_PwrText(t, sizeof t), "about 3.9W") && !Pmr171EepromCal_VuRaised(seventy));
+    CHECK(set_w(20) == NULL && Pmr171EepromCal_VuRaised(seventy) && Pmr171EepromCal_KeyedDw(seventy, &most) == 39u && most == 0u);     /* under the least: more goes out, and it says so */
+    /* what is refused on HF is refused here, and changes nothing */
+    const uint16_t both = pmr171_vu_w;
+    pmr171_watt_w = 3u;
+    CHECK(set_w(35) != NULL && pmr171_vu_w == both && Pmr171EepromCal_VuDw(two) == 25u);
+    pmr171_watt_w = 2u;
+    CHECK(Pmr171EepromCal_VuDw(two) == 20u);        /* the watt protection turned down since */
+    pmr171_watt_w = 20u;
+    /* the link: the band's figure and its most */
+    uint16_t drive, top;
+    dial = two;
+    Pmr171EepromCal_LinkDw(two, &drive, &top);
+    CHECK(drive == 25u && top == 35u && !Pmr171EepromCal_WattsRead(two));
+    /* a channel's own power counts alone, watts or a step, and the band's is there again after it */
+    Pmr171EepromCal_PutChan(wattset_chan_byte(30), 0, store);
+    CHECK(pmr171_vu_chan && Pmr171EepromCal_VuDw(two) == 30u && Pmr171EepromCal_ChanWatts(&under) == wattset_chan_byte(30));
+    CHECK(set_w(20) == NULL && Pmr171EepromCal_VuDw(two) == 20u && pmr171_vu_w == both);        /* turned on the channel: the channel's */
+    Pmr171EepromCal_PutChan(0, 10, store);
+    CHECK(Pmr171EepromCal_VuDw(two) == 0u && Pmr171EepromCal_KeyedDw(two, &most) == 25u && Pmr171EepromCal_FormLess(two, level, store) == 0);
+    Pmr171EepromCal_PutForm(level, store);
+    CHECK(!pmr171_vu_chan && Pmr171EepromCal_VuDw(two) == 25u && pmr171_pwr_w == 150u);
+    CHECK(Pmr171EepromCal_ChanWatts(&under) == wattset_chan_byte(25));      /* the VFO saved to a channel */
+    /* a channel's editor: round the band's stops by "the VFO's", never stuck on a figure the byte can't hold */
+    uint8_t b = 0;
+    static const uint16_t go[5] = { 20u, 25u, 30u, 35u, 0u };
+    for (unsigned k = 0; k < 5u; k++) { b = Pmr171EepromCal_ChanTurn(two, PWRTAB_K_FM, 0, b, 0, 1, &under); CHECK(wattset_chan_dw(b) == go[k] && (b == 0u || under != 0u)); }
+    b = Pmr171EepromCal_ChanTurn(seventy, PWRTAB_K_FM, 1, 0, 0, 1, &under);
+    CHECK(wattset_chan_dw(b) == 35u && Pmr171EepromCal_ChanTurn(seventy, PWRTAB_K_FM, 1, b, 0, 1, &under) == 0u);
+    CHECK(same(Pmr171EepromCal_ChanText(two, PWRTAB_K_FM, 0, wattset_chan_byte(100), 0, t, sizeof t), "about 4W MAX"));
+    /* a tune on a step of its own runs on it; a step set by hand is for every band */
+    CHECK(Pmr171EepromCal_VuDw(two) == 25u);
+    Pmr171EepromCal_StepForm();
+    CHECK(pmr171_vu_w == 0u && pmr171_pwr_w == 0u && Pmr171EepromCal_VuDw(two) == 0u && !Pmr171EepromCal_PwrWOn(two));
+    CHECK(set_w(30) == NULL && Pmr171EepromCal_VuDw(two) == 30u && pmr171_pwr_w == 0u && Pmr171EepromCal_PwrSetDw(hf) == 0u);     /* watts there, HF on its step */
+    vu_keys = 0, pmr171_vu_w = 0, dial = was, refuse_ok = ok;
+}
+
 int main(int argc, char **argv)
 {
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
@@ -2102,6 +2169,7 @@ int main(int argc, char **argv)
     carrier_w();
     window_guard();
     beacon_power();
+    t_vu_watts();
     printf("pwrfloor glue: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }
