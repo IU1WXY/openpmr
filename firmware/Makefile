@@ -2459,8 +2459,13 @@ run-txcglue: $(TXCG_T)
 	$(if $(TXCG_T),timeout 300 ./build/test_txc_glue,@echo "txc glue: skipped, no $(TXCG_SRC)")
 # vu-open: V/UHF's locks out of the way, for the tests that look at what lies behind them; the locks themselves: test_vu_open and test_vu_ways
 VU_IN = -DTXC_VU_70_CHIP_READY=1u -DPMR171_VU_FM_IF=1 -DPMR171_VU_SB_SOUND=1
+# and the switch off, on the numbers of before anything was read, which those tests were written on: a number typed into vu_bench.h, or a step
+# opened, is for test_vu_open_own and test_vu_ways_own, not for them
+VU_WAS = -DPMR171_VU_OPEN=0 -DVU70_CHIP_REV_LINE=0.0f -DVU70_CHIP_LEAST_W=3.0f -DVU70_HZ_CHIP=432000000u -DVU2M_REV_LINE=0.0f -DVU2M_LEAST_W=2.0f \
+    -DVU70_REV_LINE=0.0f -DVU70_LEAST_W=3.0f -DVU70_SETTLE=250u
 build/test_txcarrier build/test_txcarrier_hold build/test_txc_glue build/test_vu2m build/test_vu70 build/test_vu70g build/test_vu70g2 \
-    build/test_txrxswitch build/test_txrxswitch_70 build/test_txrxswitch_on: CFLAGS += $(VU_IN)
+    build/test_txrxswitch build/test_txrxswitch_70 build/test_txrxswitch_on: CFLAGS += $(VU_IN) $(VU_WAS)
+build/test_txswitch build/test_meters_glue: CFLAGS += $(VU_WAS)
 # vu-2m-drive: the same file with 2 m's row ready, as it is only once the bench has read what is left
 VU2M_ON = -DTXC_VU_2M_READY=1u
 VU2M_T = $(if $(wildcard $(TXCG_SRC)),build/test_vu2m)
@@ -2503,7 +2508,7 @@ VUO_T = $(VUO_N:%=build/test_vu_open%)
 # and the switch as it stands in the file, on the file's own numbers alone
 VUO_OWN = build/test_vu_open_own
 # every way in (the keys, CAT and the FT-817, the links, TUNE, VOX, split and a shift, XIT, a keyed move) at each sum of the steps: test_spur's cut-outs
-VUW_T = $(if $(wildcard $(TXCG_SRC)),$(VUO_N:%=build/test_vu_ways%))
+VUW_T = $(if $(wildcard $(TXCG_SRC)),$(VUO_N:%=build/test_vu_ways%) build/test_vu_ways_own)
 test: run-vuopen
 .PHONY: run-vuopen test_vu_waits
 run-vuopen: $(VUO_T) $(VUO_OWN) $(VUW_T) build/test_txcarrier_hold $(if $(TXRX_T),build/test_txrxswitch_open) test_vu_waits
@@ -2515,7 +2520,7 @@ $(VUO_T): build/test_vu_open%: $(VUO_SRC) $(MTR) $(BK) $(SIP) test/vu_made.inc m
 $(VUO_OWN): $(VUO_SRC) $(MTR) $(BK) $(SIP) meters/vu_bench.h meters/vu_open.h | build
 	$(CC) $(CFLAGS) -Itxcarrier $(sort $(filter %.c,$^)) -o $@ -lm
 $(VUW_T): build/test_vu_ways%: test/test_vu_ways.c test/test_spur.c build/test_spur test/vu_made.inc meters/vu_bench.h meters/vu_open.h $(MTR)
-	$(CC) $(CFLAGS) -Wno-unused-function -DVU_WAYS $(if $(filter 0,$*),,$(VU_MADE)) -DPMR171_VU_OPEN=$* -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/spur_glue.c)"' -DRMTUNE='"$(abspath build/spur_tune.c)"' -DREQS='"$(abspath build/spur_reqs.c)"' -DREQ='"$(abspath build/spur_req.c)"' -DHEAD='"$(abspath build/spur_head.c)"' test/test_vu_ways.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(MTR) $(TXP) $(BK) $(SIP) -o $@ -lm
+	$(CC) $(CFLAGS) -Wno-unused-function -DVU_WAYS $(if $(filter _own,$*),,$(if $(filter 0,$*),,$(VU_MADE)) -DPMR171_VU_OPEN=$*) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/spur_glue.c)"' -DRMTUNE='"$(abspath build/spur_tune.c)"' -DREQS='"$(abspath build/spur_reqs.c)"' -DREQ='"$(abspath build/spur_req.c)"' -DHEAD='"$(abspath build/spur_head.c)"' test/test_vu_ways.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(MTR) $(TXP) $(BK) $(SIP) -o $@ -lm
 build/test_txcarrier_hold: build/test_txcarrier
 	$(CC) $(CFLAGS) -DVU70_HOLD=1u -Itxcarrier -Imeters txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR) test/test_txcarrier.c -o $@ -lm
 build/test_txrxswitch_open: build/test_txrxswitch
