@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod hub;
+mod remote;
 mod rigctld;
 mod serial;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -131,6 +132,11 @@ fn main() {
                 }
             }
         })
+        .manage(remote::Remotes::default())
+        .setup(|app| {
+            remote::at_start(app.handle());
+            Ok(())
+        })
         .manage(rigctld::Rigctld::default())
         .manage(stick::Confirm::default())
         .invoke_handler(tauri::generate_handler![
@@ -138,6 +144,13 @@ fn main() {
             hub::hub_open,
             hub::hub_write,
             hub::hub_close,
+            remote::remote_status,
+            remote::remote_switch,
+            remote::remote_code,
+            remote::remote_level,
+            remote::remote_let,
+            remote::remote_remove,
+            remote::remote_cut,
             rigctld::rigctld_start,
             rigctld::rigctld_stop,
             rigctld::rigctld_reply,
@@ -147,6 +160,11 @@ fn main() {
             stick_confirm,
             stick_make
         ])
-        .run(tauri::generate_context!())
-        .expect("OpenPMR could not open its window");
+        .build(tauri::generate_context!())
+        .expect("OpenPMR could not open its window")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<remote::Remotes>().stop(); // each device hears that this computer is off, not a dead line
+            }
+        });
 }

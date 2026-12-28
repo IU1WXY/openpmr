@@ -1,72 +1,94 @@
-//! The remote server (docs/reports/remote-lan.md; the USB control plan, §3 and job 9): off until the app starts it,
-//! LAN only. A remote runs our app and reaches the hub through TLS with a self-signed certificate made on the first
-//! start and pinned by the remote at pairing. After the WebSocket handshake the remote sends one JSON text message,
-//! hello or pair, with its device key; from then on every binary message is one protocol frame, both ways, and the
-//! remote is a hub client like the page, with the role of its pairing record. The hub enforces the role; the radio
-//! checks again. A connection that closes, stalls or falls behind is dropped, and the hub unkeys at once on a dropped
-//! client or 1 s after its PTT repeats stop.
-use crate::hub::{frame, Decoder, Delivery, Frame, Grant, Hub, Level, Slot, Sink};
+//! The remote server (docs/reports/remote-link.md, and docs/reports/remote-lan.md, which it grew from): off until the
+//! person at the computer turns it on. A paired device runs our app and reaches the hub through TLS 1.3, each end with a
+//! key of its own that the other knows by its SHA-256. A key that isn't on the list gets TLS's own refusal and not a word
+//! more, unless a pairing code is open. After the WebSocket upgrade the device sends one JSON text message, hello or
+//! pair; from then on every binary message is one protocol frame, both ways, and the device is a client of the hub, which
+//! holds it to `hub::remote_rule`: listening and tuning, never sending. Pairing is a code of 8 digits through SPAKE2,
+//! bound to the TLS session it runs in. A connection that closes, stalls or falls behind is dropped, and the hub takes
+//! back all it held.
+use crate::hub::{frame, t, Decoder, Delivery, Frame, Hub, Level, Sink, Slot};
 use ring::digest::{digest, SHA256};
 use ring::rand::{SecureRandom, SystemRandom};
+use ring::{hkdf, hmac};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
-use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, ServerConfig, ServerConnection, SignatureScheme, StreamOwned};
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::{CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, DistinguishedName, ServerConfig, ServerConnection, SignatureScheme, StreamOwned};
 use serde::{Deserialize, Serialize};
+use spake2::{Ed25519Group, Identity, Password, Spake2};
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tungstenite::{Message, WebSocket};
 
-/// The port when the app's setting names none.
+/// The port when nothing names one.
 pub const PORT: u16 = 7171;
-/// Frames waiting for a remote: past this it has fallen behind, and the hub drops it.
-pub const QUEUE: usize = 256;
-/// No message from a remote for this long: the connection is dropped (its app PINGs every 2 s).
-pub const IDLE: Duration = Duration::from_secs(10);
+/// No message from a device for this long: the line is dropped (its app PINGs every 5 s).
+pub const IDLE: Duration = Duration::from_secs(15);
 /// TLS, the WebSocket upgrade and the hello or pair message must all be done within this: one deadline.
 const FIRST: Duration = Duration::from_secs(5);
-/// After a failed pairing or a key that isn't paired, that address is answered "wait" for `Config::backoff`, doubled
-/// for each further failure up to this; its count is forgotten this long after its last wait ends.
+/// The pairing's two messages after that.
+const PAIR_TIME: Duration = Duration::from_secs(10);
+/// How long a code is good, and how many devices may try it.
+pub const CODE_LIFE: Duration = Duration::from_secs(300);
+pub const CODE_TRIES: u8 = 3;
+/// After a failed pairing, that address is answered "wait" for `Config::backoff`, doubled for each further failure up
+/// to this; its count is forgotten this long after its last wait ends. A paired device's hello never waits.
 const BACKOFF_MAX: Duration = Duration::from_secs(300);
-/// The wait for each of the radio's answers when a revoke takes a device off its own list.
-pub const REVOKE_WAIT: Duration = Duration::from_secs(2);
-/// A write the remote doesn't take within this drops it.
-const WRITE_WAIT: Duration = Duration::from_millis(1000);
+/// A write the device doesn't take within this ends the line.
+const WRITE_WAIT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(20);
-/// Connections served at once; past this a new one is closed unanswered.
-const MAX_CONNS: usize = 16;
+/// Connections served at once, and from one address that hasn't shown a paired key yet; past these a new one is closed
+/// unanswered.
+const MAX_CONNS: usize = 24;
+const MAX_STRANGERS: usize = 8;
+/// Paired devices connected at once, and on the list.
+const MAX_LIVE: usize = 4;
+const MAX_PAIRED: usize = 16;
 /// The largest WebSocket message or frame taken: a protocol frame is at most 1032 bytes, the hello far less.
 const MAX_MESSAGE: usize = 2048;
-/// The radio's pair prompt times out at 60 s (OPCTL_PROMPT_MS); the wait is a little longer.
-const PAIR_WAIT: Duration = Duration::from_secs(65);
-const CERT: &str = "remote-cert.der";
-const KEY: &str = "remote-key.der";
-const PAIRS: &str = "remote-pairs.json";
+/// A device's frames a second, and how many may come at once: past them it waits, and the hub isn't asked.
+const RATE: f64 = 50.0;
+const BURST: f64 = 100.0;
+/// What waits for a slow device: the newest frames of what it can do without, and bytes of what it can't.
+pub const STREAM_FRAMES: usize = 8;
+pub const WORDS_MAX: usize = 256 * 1024;
+/// Frames written before the device is heard again.
+const BATCH: usize = 32;
+/// Bytes the system may hold for a device (what it holds is late when it comes).
+const SEND_BUFFER: usize = 32 * 1024;
+const KEY: &str = "remote-key.json";
+const PAIRS: &str = "remote-devices.json";
+const EXPORTER: &[u8] = b"EXPORTER-openpmr-remote-pair-1";
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 pub fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
 fn unhex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if s.len() % 2 != 0 || !s.is_ascii() {
         return None;
     }
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
 }
-/// Whether two key hashes match, in time that doesn't depend on where they differ.
-fn same(a: &str, b: &str) -> bool { a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |x, (p, q)| x | (p ^ q)) == 0 }
 
-/// Writes a file only its owner can read from its creation on (Unix); Windows: the folder's own access list.
+/// Writes a file only its owner can read from its creation on (Unix; Windows: the folder's own access list), whole or
+/// not at all.
 fn write_private(p: &Path, b: &[u8]) -> io::Result<()> {
-    use std::io::Write;
-    let _ = std::fs::remove_file(p);
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = p.with_extension("tmp");
+    match std::fs::remove_file(&tmp) {
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create_new(true);
     #[cfg(unix)]
@@ -74,13 +96,18 @@ fn write_private(p: &Path, b: &[u8]) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    o.open(p)?.write_all(b)
+    let mut f = o.open(&tmp)?;
+    f.write_all(b)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, p)
 }
 
-/// A peer the server answers: private, link-local or loopback IPv4; unique-local, link-local or loopback IPv6.
+/// A peer the server answers: private, link-local or loopback IPv4, and 100.64.0.0/10, the range private networks
+/// between one's own devices use; unique-local, link-local or loopback IPv6.
 pub fn lan(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v) => v.is_private() || v.is_link_local() || v.is_loopback(),
+        IpAddr::V4(v) => v.is_private() || v.is_link_local() || v.is_loopback() || (v.octets()[0] == 100 && v.octets()[1] & 0xc0 == 64),
         IpAddr::V6(v) => match v.to_ipv4_mapped() {
             Some(m) => lan(IpAddr::V4(m)),
             None => v.is_loopback() || v.segments()[0] & 0xfe00 == 0xfc00 || v.segments()[0] & 0xffc0 == 0xfe80,
@@ -94,110 +121,135 @@ pub fn sha256(b: &[u8]) -> [u8; 32] {
     o
 }
 
-/// A new device key: 32 random bytes the remote keeps; the computer keeps only its SHA-256.
-pub fn new_device_key() -> [u8; 32] {
-    let mut k = [0u8; 32];
-    SystemRandom::new().fill(&mut k).expect("system random");
-    k
+/// A name as the list shows it: printable, one line, at most 24 characters.
+pub fn clean_name(s: &str) -> String {
+    let odd = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let n: String = s.chars().filter(|&c| !odd(c)).take(24).collect();
+    let n = n.trim().to_string();
+    if n.is_empty() { "A device".into() } else { n }
 }
 
-/// The radio's id for a device (PAIR, REMOTE: two u32), from its key's hash.
-pub fn device_id(key_hash: &[u8; 32]) -> (u32, u32) {
-    let h = sha256(key_hash);
-    (u32::from_le_bytes([h[0], h[1], h[2], h[3]]), u32::from_le_bytes([h[4], h[5], h[6], h[7]]))
+/// One end's key and its self-signed certificate, which names nobody: the other end knows it by the certificate's SHA-256.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Own {
+    cert: String,
+    key: String,
 }
 
-/// One paired device, as kept in the app's config dir (never in the repository).
+impl Own {
+    pub fn make() -> io::Result<Own> {
+        let made = rcgen::generate_simple_self_signed(vec!["openpmr".to_string()]).map_err(io::Error::other)?;
+        Ok(Own { cert: hex(made.cert.der()), key: hex(&made.key_pair.serialize_der()) })
+    }
+    /// The key in `dir`, made there the first time. One that can't be read is an error, never made again: every paired
+    /// device knows the old one.
+    fn load(dir: Option<&Path>) -> io::Result<Own> {
+        let Some(p) = dir.map(|d| d.join(KEY)) else { return Own::make() };
+        match std::fs::read(&p) {
+            Ok(b) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600))?;
+                }
+                serde_json::from_slice(&b).map_err(|_| io::Error::other(format!("{KEY} can't be read")))
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                let own = Own::make()?;
+                write_private(&p, &serde_json::to_vec(&own).map_err(io::Error::other)?)?;
+                Ok(own)
+            }
+            Err(e) => Err(e),
+        }
+    }
+    fn parts(&self) -> io::Result<(CertificateDer<'static>, PrivateKeyDer<'static>)> {
+        let bad = || io::Error::other(format!("{KEY} can't be read"));
+        let (c, k) = (unhex(&self.cert).ok_or_else(bad)?, unhex(&self.key).ok_or_else(bad)?);
+        Ok((CertificateDer::from(c), PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(k))))
+    }
+    pub fn pin(&self) -> String { hex(&sha256(&unhex(&self.cert).unwrap_or_default())) }
+}
+
+/// One paired device, as kept in the app's config folder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Paired {
-    /// SHA-256 of the device key, hex.
+    /// SHA-256 of the device's certificate, hex.
     pub key_hash: String,
     pub name: String,
-    pub role: Level,
-    /// Unix s; 0 never.
-    pub expiry_s: u64,
-    /// The device's slot on the radio's paired list, from PAIR_RESULT; None in a record made before RELAY, whose
-    /// frames are refused until it pairs again.
+    pub level: Level,
+    /// Unix s: when it was paired, and when it was last connected (0 never).
+    pub paired_s: u64,
+    pub seen_s: u64,
+    /// Cut off by the person at the computer: refused until they let it in again.
     #[serde(default)]
-    pub radio_slot: Option<u8>,
-    /// Set when a full record was paired again at the radio's prompt, which pairs a guest; empty otherwise. In the
-    /// paired list (`remote_list`), so the person at the computer sees the change.
-    #[serde(default)]
-    pub note: String,
+    pub cut: bool,
 }
 
-/// The pairing records. Written whole to a temporary file and renamed, owner-only on Unix.
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Book {
+    on: bool,
+    devices: Vec<Paired>,
+}
+
+/// The switch and the pairing records. Written whole to a temporary file and renamed, for its owner only.
 pub struct PairStore {
     path: Option<PathBuf>,
-    list: Vec<Paired>,
-    /// When each guest record's first session began (this run of the app): its session cap counts from there.
-    first: HashMap<String, Instant>,
+    book: Book,
 }
 
 impl PairStore {
     /// The records at `path`, or none when it's missing; Err when it can't be read or doesn't parse, so the next
     /// pairing can't overwrite it. None: kept in memory only (tests).
     pub fn load(path: Option<PathBuf>) -> io::Result<PairStore> {
-        let list = match path.as_ref().map(std::fs::read) {
-            None => Vec::new(),
-            Some(Err(e)) if e.kind() == ErrorKind::NotFound => Vec::new(),
+        let book = match path.as_ref().map(std::fs::read) {
+            None => Book::default(),
+            Some(Err(e)) if e.kind() == ErrorKind::NotFound => Book::default(),
             Some(Err(e)) => return Err(e),
             Some(Ok(b)) => serde_json::from_slice(&b).map_err(|e| io::Error::other(format!("{PAIRS}: {e}")))?,
         };
-        Ok(PairStore { path, list, first: HashMap::new() })
+        Ok(PairStore { path, book })
     }
     pub fn save(&self) -> io::Result<()> {
         let Some(p) = &self.path else { return Ok(()) };
-        let tmp = p.with_extension("tmp");
-        write_private(&tmp, &serde_json::to_vec_pretty(&self.list).map_err(io::Error::other)?)?;
-        std::fs::rename(&tmp, p)
+        write_private(p, &serde_json::to_vec_pretty(&self.book).map_err(io::Error::other)?)
     }
-    pub fn list(&self) -> Vec<Paired> { self.list.clone() }
-    /// The record of this key hash, if it's paired and not past its expiry.
-    pub fn find(&self, key_hash: &str, now_s: u64) -> Result<Paired, &'static str> {
-        match self.list.iter().find(|p| same(&p.key_hash, key_hash)) {
-            None => Err("not paired"),
-            Some(p) if p.expiry_s != 0 && now_s >= p.expiry_s => Err("expired"),
-            Some(p) => Ok(p.clone()),
-        }
+    pub fn on(&self) -> bool { self.book.on }
+    pub fn list(&self) -> Vec<Paired> { self.book.devices.clone() }
+    pub fn find(&self, key_hash: &str) -> Option<&Paired> { self.book.devices.iter().find(|p| p.key_hash == key_hash) }
+    /// Changes a record; false when it isn't there or can't be written.
+    fn set(&mut self, key_hash: &str, f: impl FnOnce(&mut Paired)) -> io::Result<bool> {
+        let Some(p) = self.book.devices.iter_mut().find(|p| p.key_hash == key_hash) else { return Ok(false) };
+        f(p);
+        self.save().map(|_| true)
     }
     /// Adds a record, replacing one with the same key.
     pub fn add(&mut self, p: Paired) -> io::Result<()> {
-        self.list.retain(|x| x.key_hash != p.key_hash);
-        self.first.remove(&p.key_hash);
-        self.list.push(p);
-        self.save()
+        let was = self.book.devices.clone();
+        self.book.devices.retain(|x| x.key_hash != p.key_hash);
+        if self.book.devices.len() >= MAX_PAIRED {
+            self.book.devices = was;
+            return Err(io::Error::other("the list is full"));
+        }
+        self.book.devices.push(p);
+        self.save().map_err(|e| {
+            self.book.devices = was;
+            e
+        })
     }
-    /// Removes the records whose key hash or name is `who`, in memory only (`save` writes it); the key hashes removed.
-    pub fn remove(&mut self, who: &str) -> Vec<String> {
-        let gone: Vec<String> = self.list.iter().filter(|p| p.key_hash == who || p.name == who).map(|p| p.key_hash.clone()).collect();
-        self.list.retain(|p| !gone.contains(&p.key_hash));
-        self.first.retain(|k, _| !gone.contains(k));
-        gone
-    }
-}
-
-/// How a new device is let in: the radio's pair prompt (PAIR, protocol §2 5), or a confirm at the computer that picks
-/// the role, then the radio's prompt (the radio's own list holds every remote: RELAY names it by its slot).
-pub enum PairBy {
-    Radio,
-    Computer(Box<dyn Fn(&str, Level) -> bool + Send + Sync>),
 }
 
 pub struct Config {
-    /// The app's config dir: the TLS key and certificate and the pairing records.
+    /// The app's config folder: the key and the pairing records.
     pub dir: Option<PathBuf>,
     pub bind: SocketAddr,
-    pub pair_by: PairBy,
-    /// A guest's session ends after this (the guest cap), and its record expires after `guest_record`.
-    pub guest_session: Duration,
-    pub guest_record: Duration,
     /// Unix seconds now (the tests move it).
     pub wall: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// The pairing records, one store for every start of the server (the app's `Remotes`); None: loaded from `dir`.
     pub store: Option<Arc<Mutex<PairStore>>>,
     /// The first back-off of an address after a failure (zero: none); see `BACKOFF_MAX`.
     pub backoff: Duration,
+    pub idle: Duration,
+    pub code_life: Duration,
 }
 
 impl Config {
@@ -205,12 +257,11 @@ impl Config {
         Config {
             dir,
             bind,
-            pair_by: PairBy::Radio,
-            guest_session: Duration::from_secs(3600),
-            guest_record: Duration::from_secs(24 * 3600),
             wall: Arc::new(|| SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)),
             store: None,
             backoff: Duration::from_secs(5),
+            idle: IDLE,
+            code_life: CODE_LIFE,
         }
     }
 }
@@ -220,69 +271,101 @@ impl Config {
 #[allow(deprecated)]
 fn provider() -> Arc<CryptoProvider> { Arc::new(rustls::crypto::ring::default_provider()) }
 
-/// The server's key and certificate: read from `dir`, or made and written there on the first start.
-fn identity(dir: Option<&Path>) -> io::Result<(Vec<u8>, Vec<u8>)> {
-    if let Some(d) = dir {
-        if let (Ok(c), Ok(k)) = (std::fs::read(d.join(CERT)), std::fs::read(d.join(KEY))) {
-            return Ok((c, k));
-        }
-    }
-    let made = rcgen::generate_simple_self_signed(vec!["openpmr".to_string()]).map_err(io::Error::other)?;
-    let (c, k) = (made.cert.der().to_vec(), made.key_pair.serialize_der());
-    if let Some(d) = dir {
-        std::fs::create_dir_all(d)?;
-        let kp = d.join(KEY);
-        write_private(&kp, &k)?;
-        std::fs::write(d.join(CERT), &c)?;
-    }
-    Ok((c, k))
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
+/// What a device says first, and in a pairing.
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct Ask {
     pub op: String,
-    pub key: String,
     #[serde(default)]
     pub name: String,
+    /// SPAKE2's message, then the confirmation, hex.
     #[serde(default)]
-    pub role: Option<Level>,
+    pub code: String,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+/// The computer's answer, and its last word when it ends a session: `why` is "cut", "removed", "off", "no radio",
+/// "again" (the same device connected anew), "slow", "full", "wait" or "not saved".
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct Answer {
     pub ok: bool,
     #[serde(default)]
-    pub role: Option<Level>,
+    pub level: Option<Level>,
     #[serde(default)]
     pub why: String,
+    #[serde(default)]
+    pub code: String,
+}
+
+/// A pairing code on show: at most `CODE_TRIES` devices get to try it, and the first right one uses it up.
+struct Code {
+    digits: String,
+    until: Instant,
+    left: u8,
+    no: u64,
+}
+
+/// 8 digits, each of the 100,000,000 as likely as the next.
+fn new_digits() -> io::Result<String> {
+    loop {
+        let mut b = [0u8; 4];
+        SystemRandom::new().fill(&mut b).map_err(|_| io::Error::other("no random numbers"))?;
+        let n = u32::from_le_bytes(b);
+        if n < 4_200_000_000 {
+            return Ok(format!("{:08}", n % 100_000_000));
+        }
+    }
+}
+
+/// SPAKE2's two names: each end's key and the TLS session itself, so an answer passed on from another session is wrong.
+fn names(device: &[u8; 32], home: &[u8; 32], session: &[u8; 32]) -> (Identity, Identity) {
+    let id = |who: &[u8], key: &[u8; 32]| Identity::new(&[who, key, session].concat());
+    (id(b"openpmr device ", device), id(b"openpmr home ", home))
+}
+
+/// The two keys each end shows it holds with (RFC 9382's confirmation, by ring's HKDF and HMAC).
+fn confirmers(shared: &[u8], session: &[u8; 32]) -> Option<(hmac::Key, hmac::Key)> {
+    let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, session).extract(shared);
+    let key = |who: &[u8]| prk.expand(&[b"openpmr remote confirms ", who], hmac::HMAC_SHA256).ok().map(hmac::Key::from);
+    Some((key(b"device")?, key(b"home")?))
 }
 
 struct Live {
+    key_hash: String,
     hub: Arc<Hub>,
     id: u32,
-    stop: Arc<AtomicBool>,
+    /// Set once: the session ends, with this as its last word.
+    end: Arc<Mutex<Option<&'static str>>>,
+}
+
+impl Live {
+    /// Out of the hub at once, whatever the line does: all it held goes back before this returns.
+    fn stop(&self, why: &'static str) {
+        lock(&self.end).get_or_insert(why);
+        self.hub.detach(self.id);
+    }
 }
 
 struct Shared {
     slot: Slot,
-    /// Also the lock under which a hello is found and made live, and a revoke removes and drops.
+    /// Also the lock under which a device is found and made live, and a cut or a removal ends its session.
     store: Arc<Mutex<PairStore>>,
-    /// Held while a pairing waits for its answer: one at a time.
-    pairing: Mutex<()>,
-    conns: AtomicUsize,
-    /// Per address: failures since its last success, and when its back-off ends.
+    code: Mutex<Option<Code>>,
+    /// What became of the last code: "", "used", "wrong" (three tries) or "old".
+    fate: Mutex<&'static str>,
+    codes: Mutex<u64>,
+    /// Connections now, and those of each address that hasn't shown a paired key.
+    conns: Mutex<(usize, HashMap<IpAddr, usize>)>,
+    /// Per address: failed pairings since its last success, and when its back-off ends.
     failed: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    pin: [u8; 32],
     cfg: Config,
-    live: Mutex<HashMap<u64, (String, Live)>>,
-    next: Mutex<u64>,
+    live: Mutex<Vec<Live>>,
     stop: AtomicBool,
 }
 
-/// The running server. Dropping it stops it and drops every remote.
+/// The running server. Dropping it stops it and drops every device.
 pub struct Server {
     sh: Arc<Shared>,
     addr: SocketAddr,
-    pin: String,
     th: Option<JoinHandle<()>>,
 }
 
@@ -308,8 +391,8 @@ impl Timed {
     fn done(&self) {
         self.until.set(None);
         let _ = self.tcp.set_write_timeout(Some(WRITE_WAIT));
+        let _ = self.tcp.set_read_timeout(Some(POLL));
     }
-    fn set_read_timeout(&self, d: Option<Duration>) -> io::Result<()> { self.tcp.set_read_timeout(d) }
 }
 
 impl Read for Timed {
@@ -334,8 +417,8 @@ impl Write for Timed {
 impl Shared {
     /// Whether `ip` is still waiting out its back-off.
     fn backed_off(&self, ip: IpAddr) -> bool { lock(&self.failed).get(&ip).map_or(false, |f| Instant::now() < f.1) }
-    /// A failed pairing or a key that isn't paired, from `ip`: it waits `backoff`, doubled for each failure since its
-    /// last success, at most `BACKOFF_MAX`.
+    /// A failed pairing from `ip`: it waits `backoff`, doubled for each failure since its last success, at most
+    /// `BACKOFF_MAX`.
     fn fail(&self, ip: IpAddr) {
         if self.cfg.backoff.is_zero() {
             return;
@@ -348,19 +431,84 @@ impl Shared {
         g.insert(ip, (n, now + wait));
     }
     fn passed(&self, ip: IpAddr) { lock(&self.failed).remove(&ip); }
+
+    fn new_code(&self) -> io::Result<()> {
+        let digits = new_digits()?;
+        let no = {
+            let mut g = lock(&self.codes);
+            *g += 1;
+            *g
+        };
+        *lock(&self.fate) = "";
+        *lock(&self.code) = Some(Code { digits, until: Instant::now() + self.cfg.code_life, left: CODE_TRIES, no });
+        Ok(())
+    }
+    /// The code on show, its time checked.
+    fn code(&self) -> MutexGuard<'_, Option<Code>> {
+        let mut g = lock(&self.code);
+        if g.as_ref().map_or(false, |c| Instant::now() >= c.until) {
+            *g = None;
+            *lock(&self.fate) = "old";
+        }
+        g
+    }
+    /// One try at the code, counted before anything is said, so a line that breaks part-way has used it.
+    fn try_code(&self) -> Option<(String, u64)> {
+        let mut g = self.code();
+        let c = g.as_mut().filter(|c| c.left > 0)?;
+        c.left -= 1;
+        Some((c.digits.clone(), c.no))
+    }
+    /// The end of a try: right, it uses the code up; wrong, the last try kills it. False: another device was first.
+    fn tried(&self, no: u64, right: bool) -> bool {
+        let mut g = self.code();
+        let Some(c) = g.as_ref().filter(|c| c.no == no) else { return false };
+        if right || c.left == 0 {
+            *lock(&self.fate) = if right { "used" } else { "wrong" };
+            *g = None;
+        }
+        true
+    }
+    /// Whether TLS lets this key in at all: a paired one, or any while a code waits for a device.
+    fn admits(&self, key_hash: &str) -> bool {
+        lock(&self.store).find(key_hash).is_some() || self.code().as_ref().map_or(false, |c| c.left > 0)
+    }
+    fn unlive(&self, id: u32, hub: &Arc<Hub>) { lock(&self.live).retain(|l| !(l.id == id && Arc::ptr_eq(&l.hub, hub))); }
+}
+
+/// The server's side of the pins: a device must show a certificate, prove it holds its key, and be on the list, unless a
+/// pairing code is open.
+struct Door {
+    sh: Arc<Shared>,
+    p: Arc<CryptoProvider>,
+}
+
+impl std::fmt::Debug for Door {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Door") }
+}
+
+impl ClientCertVerifier for Door {
+    fn root_hint_subjects(&self) -> &[DistinguishedName] { &[] }
+    fn verify_client_cert(&self, end: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: UnixTime) -> Result<ClientCertVerified, rustls::Error> {
+        if self.sh.admits(&hex(&sha256(end.as_ref()))) {
+            Ok(ClientCertVerified::assertion())
+        } else {
+            Err(rustls::Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure))
+        }
+    }
+    fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(m, c, d, &self.p.signature_verification_algorithms)
+    }
+    fn verify_tls13_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(m, c, d, &self.p.signature_verification_algorithms)
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> { self.p.signature_verification_algorithms.supported_schemes() }
 }
 
 impl Server {
     pub fn start(slot: Slot, cfg: Config) -> io::Result<Server> {
-        let (cert, key) = identity(cfg.dir.as_deref())?;
-        let pin = hex(&sha256(&cert));
-        let tls = ServerConfig::builder_with_provider(provider())
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .map_err(io::Error::other)?
-            .with_no_client_auth()
-            .with_single_cert(vec![CertificateDer::from(cert)], PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)))
-            .map_err(io::Error::other)?;
-        let tls = Arc::new(tls);
+        let own = Own::load(cfg.dir.as_deref())?;
+        let (cert, key) = own.parts()?;
         let store = match cfg.store.clone() {
             Some(s) => s,
             None => Arc::new(Mutex::new(PairStore::load(cfg.dir.as_ref().map(|d| d.join(PAIRS)))?)),
@@ -371,95 +519,218 @@ impl Server {
         let sh = Arc::new(Shared {
             slot,
             store,
-            pairing: Mutex::new(()),
-            conns: AtomicUsize::new(0),
+            code: Mutex::new(None),
+            fate: Mutex::new(""),
+            codes: Mutex::new(0),
+            conns: Mutex::new((0, HashMap::new())),
             failed: Mutex::new(HashMap::new()),
+            pin: sha256(cert.as_ref()),
             cfg,
-            live: Mutex::new(HashMap::new()),
-            next: Mutex::new(0),
+            live: Mutex::new(Vec::new()),
             stop: AtomicBool::new(false),
         });
+        let p = provider();
+        let mut tls = ServerConfig::builder_with_provider(p.clone())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .map_err(io::Error::other)?
+            .with_client_cert_verifier(Arc::new(Door { sh: sh.clone(), p }))
+            .with_single_cert(vec![cert], key)
+            .map_err(io::Error::other)?;
+        // Every session is a whole handshake: nothing to resume, so nothing to replay, and a removed device has no ticket.
+        tls.send_tls13_tickets = 0;
+        tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+        let tls = Arc::new(tls);
         let s2 = sh.clone();
         let th = std::thread::Builder::new().name("remote-accept".into()).spawn(move || {
             while !s2.stop.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((tcp, peer)) => {
-                        // Off the LAN, or past the cap: closed unanswered.
-                        if !lan(peer.ip()) || s2.conns.load(Ordering::Relaxed) >= MAX_CONNS {
-                            continue;
+                        let ip = peer.ip();
+                        {
+                            // Off the private ranges, or past the caps: closed unanswered.
+                            let mut c = lock(&s2.conns);
+                            if !lan(ip) || c.0 >= MAX_CONNS || c.1.get(&ip).copied().unwrap_or(0) >= MAX_STRANGERS {
+                                continue;
+                            }
+                            c.0 += 1;
+                            *c.1.entry(ip).or_insert(0) += 1;
                         }
-                        s2.conns.fetch_add(1, Ordering::Relaxed);
-                        let (s3, t3) = (s2.clone(), tls.clone());
-                        let r = std::thread::Builder::new().name("remote-conn".into()).spawn(move || {
-                            serve(s3.clone(), t3, tcp, peer.ip());
-                            s3.conns.fetch_sub(1, Ordering::Relaxed);
-                        });
-                        if r.is_err() {
-                            s2.conns.fetch_sub(1, Ordering::Relaxed);
-                        }
+                        let seat = Seat { sh: s2.clone(), ip, stranger: Cell::new(true) };
+                        let t3 = tls.clone();
+                        // A thread that can't start drops the seat with the closure.
+                        let _ = std::thread::Builder::new().name("remote-conn".into()).spawn(move || serve(&seat, t3, tcp));
                     }
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(POLL),
                     Err(_) => std::thread::sleep(POLL),
                 }
             }
         })?;
-        Ok(Server { sh, addr, pin, th: Some(th) })
+        Ok(Server { sh, addr, th: Some(th) })
     }
     pub fn addr(&self) -> SocketAddr { self.addr }
-    /// The SHA-256 of the certificate, hex: what a remote pins.
-    pub fn pin(&self) -> String { self.pin.clone() }
-    pub fn list(&self) -> Vec<Paired> { lock(&self.sh.store).list() }
-    /// Revokes by key hash or name: drops that device's live sessions at once (the hub unkeys them and stops their
-    /// sends), then writes the records. All under the store's lock, which a hello holds from its find to going live.
-    pub fn revoke(&self, who: &str) -> io::Result<usize> { self.revoke_keys(who).map(|g| g.len()) }
-    /// As `revoke`, returning the key hashes removed (for the radio's own list: `radio_revoke`).
-    pub fn revoke_keys(&self, who: &str) -> io::Result<Vec<String>> {
-        let mut st = lock(&self.sh.store);
-        let gone = st.remove(who);
-        for l in lock(&self.sh.live).values().filter(|(h, _)| gone.contains(h)) {
-            l.1.stop.store(true, Ordering::Relaxed);
-            l.1.hub.detach(l.1.id);
-        }
-        st.save()?;
-        Ok(gone)
+    /// The SHA-256 of the certificate, hex: what a device pins.
+    pub fn pin(&self) -> String { hex(&self.sh.pin) }
+    /// A new code for one device, in place of any before it.
+    pub fn new_code(&self) -> io::Result<()> { self.sh.new_code() }
+    pub fn drop_code(&self) { *lock(&self.sh.code) = None; }
+    /// The code on show with the seconds it has left, and what became of the last one.
+    pub fn code(&self) -> (Option<(String, u64)>, &'static str) {
+        let c = self.sh.code().as_ref().map(|c| (c.digits.clone(), c.until.saturating_duration_since(Instant::now()).as_secs()));
+        (c, *lock(&self.sh.fate))
     }
-    /// Remote sessions open now.
-    pub fn sessions(&self) -> usize { lock(&self.sh.live).len() }
+    /// Ends the sessions of these keys now, each with `why` as its last word. Called with the store held, so no hello
+    /// falls between the records and the sessions.
+    fn end(&self, keys: &dyn Fn(&str) -> bool, why: &'static str) {
+        for l in lock(&self.sh.live).iter().filter(|l| keys(&l.key_hash)) {
+            l.stop(why);
+        }
+    }
+    /// The keys of the devices connected now, and the one that has the radio's control.
+    pub fn here(&self) -> (Vec<String>, Option<String>) {
+        let g = lock(&self.sh.live);
+        let live: Vec<&Live> = g.iter().filter(|l| lock(&l.end).is_none() && l.hub.has_client(l.id)).collect();
+        let holds = live.iter().find(|l| l.hub.holder() == Some(crate::hub::Holder::Remote(l.id))).map(|l| l.key_hash.clone());
+        (live.iter().map(|l| l.key_hash.clone()).collect(), holds)
+    }
+    /// Connections now, strangers' too.
+    pub fn conns(&self) -> usize { lock(&self.sh.conns).0 }
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
         self.sh.stop.store(true, Ordering::Relaxed);
-        for (_, l) in lock(&self.sh.live).values() {
-            l.stop.store(true, Ordering::Relaxed);
-            l.hub.detach(l.id);
-        }
+        self.end(&|_| true, "off");
         if let Some(th) = self.th.take() {
             let _ = th.join();
         }
     }
 }
 
-/// The sink the hub writes a remote's frames to: false (the hub drops it, unkeying it) once the remote has
-/// `QUEUE` frames it hasn't taken, or is gone.
-pub fn queue_sink(tx: SyncSender<Delivery>) -> Sink {
-    Box::new(move |d| match tx.try_send(d) {
-        Ok(()) => true,
-        Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => false,
-    })
+/// A connection's place in the counts, given up when its thread ends, however it ends.
+struct Seat {
+    sh: Arc<Shared>,
+    ip: IpAddr,
+    stranger: Cell<bool>,
 }
+
+impl Seat {
+    fn known(&self) {
+        if self.stranger.replace(false) {
+            let mut c = lock(&self.sh.conns);
+            let n = c.1.get(&self.ip).copied().unwrap_or(1) - 1;
+            if n == 0 {
+                c.1.remove(&self.ip);
+            } else {
+                c.1.insert(self.ip, n);
+            }
+        }
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        self.known();
+        lock(&self.sh.conns).0 -= 1;
+    }
+}
+
+/// What a paired device is told of the radio's frames, by type: the rest (its place, its keys, its menus, what others
+/// send) stays at home.
+fn tells(ty: u8, p: &[u8]) -> bool {
+    match ty {
+        t::HELLO_ACK | t::PONG | t::ERROR | t::ACCESS | t::STATE | t::METERS | t::SUBSCRIBED | t::PTT_STATE | t::TX_STATE
+        | t::SPECTRUM | t::TEXT | t::DECODE | t::FT8_LIST | t::JS8_LIST | t::JS8_MSG | t::MEM | t::CHAN_INFO | t::CHAN | t::CHAN_END => true,
+        t::SETTING => p.len() >= 2 && crate::hub::REMOTE_ROWS.iter().any(|r| r.0 == u16::from_le_bytes([p[0], p[1]])),
+        _ => false,
+    }
+}
+
+/// What the hub has for a device, until its line takes it. The hub only puts it here, so a slow line holds nobody: of
+/// the streams the oldest frame goes first, and past `WORDS_MAX` of the rest the hub drops the device.
+#[derive(Default)]
+pub struct Outbox(Mutex<Out>);
+
+#[derive(Default)]
+struct Out {
+    words: VecDeque<Vec<u8>>,
+    held: usize,
+    streams: VecDeque<Vec<u8>>,
+    /// The streams this device asked for, a bit each: the others' are not its business.
+    wants: u8,
+    lost: bool,
+    slow: bool,
+}
+
+impl Outbox {
+    pub fn put(&self, d: Delivery) -> bool {
+        let mut g = lock(&self.0);
+        let b = match d {
+            Delivery::Lost(_) => {
+                g.lost = true;
+                return true;
+            }
+            Delivery::Bytes(b) => b,
+        };
+        if b.len() < crate::hub::HEADER + 2 || !tells(b[4], &b[crate::hub::HEADER..b.len() - 2]) {
+            return true;
+        }
+        let stream = match b[4] {
+            t::METERS | t::TX_STATE => 2,
+            t::SPECTRUM => 3,
+            t::TEXT => 4,
+            _ => 0,
+        };
+        if stream != 0 && g.wants & (1 << stream) == 0 {
+            return true;
+        }
+        if stream == 2 || stream == 3 {
+            if g.streams.len() >= STREAM_FRAMES {
+                g.streams.pop_front();
+            }
+            g.streams.push_back(b);
+        } else if g.held + b.len() > WORDS_MAX {
+            g.slow = true;
+            return false;
+        } else {
+            g.held += b.len();
+            g.words.push_back(b);
+        }
+        true
+    }
+    fn wants(&self, stream: u8, on: bool) {
+        let mut g = lock(&self.0);
+        g.wants = if on { g.wants | 1 << stream } else { g.wants & !(1 << stream) };
+    }
+    fn take(&self) -> Option<Vec<u8>> {
+        let mut g = lock(&self.0);
+        if let Some(b) = g.words.pop_front() {
+            g.held -= b.len();
+            return Some(b);
+        }
+        g.streams.pop_front()
+    }
+    /// Why the hub is done with this device, once it is.
+    fn over(&self) -> &'static str {
+        let g = lock(&self.0);
+        if g.slow { "slow" } else { "no radio" }
+    }
+}
+
+pub fn queue_sink(o: Arc<Outbox>) -> Sink { Box::new(move |d| o.put(d)) }
 
 fn say(ws: &mut WebSocket<Tls>, a: &Answer) -> bool {
     ws.send(Message::Text(serde_json::to_string(a).unwrap_or_default())).is_ok()
 }
 
-fn refuse(ws: &mut WebSocket<Tls>, why: &str) {
-    say(ws, &Answer { ok: false, role: None, why: why.into() });
+/// The last word, then the close.
+fn part(ws: &mut WebSocket<Tls>, why: &str) {
+    if !why.is_empty() {
+        say(ws, &Answer { why: why.into(), ..Answer::default() });
+    }
     let _ = ws.close(None);
     let _ = ws.flush();
 }
 
-/// Reads one message, waiting at most `wait`. Ok(None): nothing yet.
+/// Reads one message. Ok(None): nothing yet.
 fn read(ws: &mut WebSocket<Tls>) -> Result<Option<Message>, ()> {
     match ws.read() {
         Ok(m) => Ok(Some(m)),
@@ -468,155 +739,11 @@ fn read(ws: &mut WebSocket<Tls>) -> Result<Option<Message>, ()> {
     }
 }
 
-/// Asks the radio's pair prompt through the hub, as a client of the person at the computer; the device's slot on
-/// the radio's paired list when paired.
-pub fn radio_pair(hub: &Hub, level: Level, key_hash: &[u8; 32], expiry_s: u64, name: &str, wait: Duration) -> Option<u8> {
-    let (tx, rx) = sync_channel::<Delivery>(64);
-    let me = hub.attach(crate::hub::Role::Local, queue_sink(tx));
-    let (lo, hi) = device_id(key_hash);
-    let mut nb: Vec<u8> = name.bytes().take(16).collect();
-    if nb.is_empty() {
-        nb.push(b'?');
+fn ask(ws: &mut WebSocket<Tls>) -> Option<Ask> {
+    match read(ws) {
+        Ok(Some(Message::Text(t))) => serde_json::from_str(&t).ok(),
+        _ => None,
     }
-    let mut p = vec![if level == Level::Full { 1 } else { 0 }];
-    p.extend_from_slice(&lo.to_le_bytes());
-    p.extend_from_slice(&hi.to_le_bytes());
-    p.extend_from_slice(&(expiry_s.min(u32::MAX as u64) as u32).to_le_bytes());
-    p.push(nb.len() as u8);
-    p.extend_from_slice(&nb);
-    hub.from_client(me, &frame(crate::hub::t::PAIR, 1, &p));
-    let t0 = Instant::now();
-    let mut dec = Decoder::default();
-    let mut slot = None;
-    while t0.elapsed() < wait {
-        match rx.recv_timeout(POLL) {
-            Ok(Delivery::Bytes(b)) => {
-                // Only the answer to this PAIR (sequence 1): its PAIR_RESULT, or an ERROR, which is a no.
-                use crate::hub::t;
-                let fs = dec.feed(&b, Instant::now());
-                let mine = |f: &&Frame| f.seq == 1 && (f.ty == t::PAIR_RESULT || (f.ty == t::ERROR && f.payload.get(1) == Some(&t::PAIR)));
-                if let Some(f) = fs.iter().find(mine) {
-                    // A slot on the list (255 is none), and the role the radio recorded is the one asked.
-                    if f.ty == t::PAIR_RESULT && f.payload.first() == Some(&0) && f.payload.get(2) == Some(&p[0]) {
-                        slot = f.payload.get(1).copied().filter(|&s| s < 8);
-                    }
-                    break;
-                }
-            }
-            Ok(Delivery::Lost(_)) => break,
-            Err(_) => {}
-        }
-    }
-    hub.detach(me);
-    slot
-}
-
-/// How long a "pair" from a known device waits for the radio's PAIR_ENTRY.
-const LIST_WAIT: Duration = Duration::from_secs(2);
-
-/// Whether the radio's paired list still holds the device in `slot` (PAIR_LIST): false when that slot is empty,
-/// holds another device, is past the list, or is past its expiry (bytes 12-15, by `now_s`; the radio refuses it then
-/// too, oppair_find), so a "pair" pairs again. True when the radio didn't answer or refused
-/// the read (another remote holds control): a pairing couldn't go then either.
-fn radio_holds(hub: &Hub, slot: u8, key_hash: &[u8; 32], now_s: u64, wait: Duration) -> bool {
-    use crate::hub::t;
-    if slot >= 8 {
-        return false;
-    }
-    let (lo, hi) = device_id(key_hash);
-    let (tx, rx) = sync_channel::<Delivery>(64);
-    let me = hub.attach(crate::hub::Role::Local, queue_sink(tx));
-    hub.from_client(me, &frame(t::PAIR_LIST, 1, &[slot]));
-    let mut dec = Decoder::default();
-    let mut held = true;
-    let t0 = Instant::now();
-    'wait: while t0.elapsed() < wait {
-        match rx.recv_timeout(POLL) {
-            Ok(Delivery::Bytes(b)) => {
-                for f in dec.feed(&b, Instant::now()) {
-                    if f.seq == 1 && f.ty == t::PAIR_ENTRY {
-                        let id = |i: usize| f.payload.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-                        held = f.payload.get(2) == Some(&1)
-                            && id(4) == Some(lo)
-                            && id(8) == Some(hi)
-                            && id(12).map_or(true, |e| e == 0 || now_s < u64::from(e));
-                        break 'wait;
-                    }
-                    if f.seq == 1 && f.ty == t::ERROR {
-                        break 'wait;
-                    }
-                }
-            }
-            Ok(Delivery::Lost(_)) => break,
-            Err(_) => {}
-        }
-    }
-    hub.detach(me);
-    held
-}
-
-/// Takes a revoked device off the radio's own paired list: PAIR_LIST finds its slots by device id, PAIR_REVOKE removes
-/// each, through the hub as a client of the person at the computer (PAIR_REVOKE needs the app to hold control).
-/// Ok(slots removed); Err when the radio refused or didn't answer within `wait`.
-pub fn radio_revoke(hub: &Hub, key_hash: &str, wait: Duration) -> Result<usize, String> {
-    use crate::hub::t;
-    let kh: [u8; 32] = unhex(key_hash).and_then(|k| k.try_into().ok()).ok_or_else(|| "bad key hash".to_string())?;
-    let (lo, hi) = device_id(&kh);
-    let (tx, rx) = sync_channel::<Delivery>(64);
-    let me = hub.attach(crate::hub::Role::Local, queue_sink(tx));
-    let mut dec = Decoder::default();
-    // Sends one frame and waits for its answer of type `want`, or an ERROR.
-    let mut ask = |ty: u8, seq: u8, p: &[u8], want: u8| -> Result<Vec<u8>, String> {
-        hub.from_client(me, &frame(ty, seq, p));
-        let t0 = Instant::now();
-        while t0.elapsed() < wait {
-            match rx.recv_timeout(POLL) {
-                Ok(Delivery::Bytes(b)) => {
-                    for f in dec.feed(&b, Instant::now()) {
-                        if f.seq == seq && f.ty == want {
-                            return Ok(f.payload);
-                        }
-                        if f.seq == seq && f.ty == t::ERROR {
-                            return Err(format!("radio error {}", f.payload.first().copied().unwrap_or(0)));
-                        }
-                    }
-                }
-                Ok(Delivery::Lost(_)) => return Err("radio lost".into()),
-                Err(_) => {}
-            }
-        }
-        Err("no answer".into())
-    };
-    let mut n = 0;
-    let mut out = Ok(());
-    for slot in 0..8u8 {
-        let e = match ask(t::PAIR_LIST, 1 + slot, &[slot], t::PAIR_ENTRY) {
-            Ok(e) => e,
-            Err(x) => {
-                out = Err(x);
-                break;
-            }
-        };
-        let id = |i: usize| e.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-        if e.get(2) == Some(&1) && id(4) == Some(lo) && id(8) == Some(hi) {
-            match ask(t::PAIR_REVOKE, 16 + slot, &[slot], t::PAIR_RESULT) {
-                Ok(r) if r.first() == Some(&5) => n += 1,
-                Ok(r) => {
-                    out = Err(format!("PAIR_RESULT {}", r.first().copied().unwrap_or(255)));
-                    break;
-                }
-                Err(x) => {
-                    out = Err(x);
-                    break;
-                }
-            }
-        }
-        if e.get(1).map_or(false, |&s| slot + 1 >= s) {
-            break;
-        }
-    }
-    hub.detach(me);
-    out.map(|_| n)
 }
 
 /// Whether the message is exactly one whole protocol frame.
@@ -630,234 +757,247 @@ fn one_frame(b: &[u8]) -> Option<Frame> {
     }
 }
 
-fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
+/// The pairing, after a device's "pair" message: SPAKE2's answer, the device's confirmation, and only then the
+/// computer's own, which tells the device that this is the computer showing the code. None: not paired, and nothing said
+/// about why, which a guesser could use; the device sees the line close.
+fn pair(seat: &Seat, ws: &mut WebSocket<Tls>, key: &[u8; 32], first: &Ask) -> Option<Answer> {
+    let sh = &seat.sh;
+    if sh.backed_off(seat.ip) {
+        part(ws, "wait");
+        return None;
+    }
+    let session: [u8; 32] = ws.get_ref().conn.export_keying_material([0u8; 32], EXPORTER, None).ok()?;
+    let theirs = unhex(&first.code)?;
+    let (digits, no) = sh.try_code()?;
+    let right = (|| {
+        let (device, home) = names(key, &sh.pin, &session);
+        let (state, mine) = Spake2::<Ed25519Group>::start_b(&Password::new(digits.as_bytes()), &device, &home);
+        let shared = state.finish(&theirs).ok()?;
+        let (from_device, from_home) = confirmers(&shared, &session)?;
+        if !say(ws, &Answer { ok: true, code: hex(&mine), ..Answer::default() }) {
+            return None;
+        }
+        let c = ask(ws).filter(|a| a.op == "confirm")?;
+        hmac::verify(&from_device, c.name.as_bytes(), &unhex(&c.code)?).ok()?;
+        Some((c.name, hex(hmac::sign(&from_home, b"home").as_ref())))
+    })();
+    let first_one = sh.tried(no, right.is_some());
+    let Some((name, code)) = right.filter(|_| first_one) else {
+        sh.fail(seat.ip);
+        return None;
+    };
+    sh.passed(seat.ip);
+    let mut st = lock(&sh.store);
+    // A server stopped meanwhile writes nothing: the store may belong to its next start by now.
+    if sh.stop.load(Ordering::Relaxed) {
+        return None;
+    }
+    // A device paired again keeps what the person at the computer let it do; a new one listens until they say more.
+    let level = st.find(&hex(key)).map_or(Level::Listen, |p| p.level);
+    let rec = Paired { key_hash: hex(key), name: clean_name(&name), level, paired_s: (sh.cfg.wall)(), seen_s: 0, cut: false };
+    if st.add(rec).is_err() {
+        drop(st);
+        part(ws, "not saved");
+        return None;
+    }
+    Some(Answer { ok: true, level: Some(level), code, ..Answer::default() })
+}
+
+type Session = (Arc<Hub>, u32, Arc<Outbox>, Arc<Mutex<Option<&'static str>>>, Level);
+
+/// A paired device made live, found and put in the hub under the store's lock, which a cut and a removal take too.
+fn enter(sh: &Shared, key_hash: &str) -> Result<Session, &'static str> {
+    let mut st = lock(&sh.store);
+    let level = match st.find(key_hash) {
+        None => return Err(""),
+        Some(p) if p.cut => return Err("cut"),
+        Some(p) => p.level,
+    };
+    if sh.stop.load(Ordering::Relaxed) {
+        return Err("off");
+    }
+    let hub = lock(&sh.slot).clone().filter(|h| h.session_open()).ok_or("no radio")?;
+    let mut live = lock(&sh.live);
+    // One session a device: a new one ends the old, which may be a line that broke without a word.
+    live.retain(|l| {
+        if l.key_hash == key_hash {
+            l.stop("again");
+        }
+        l.key_hash != key_hash
+    });
+    if live.len() >= MAX_LIVE {
+        return Err("full");
+    }
+    let out = Arc::new(Outbox::default());
+    let id = hub.attach_remote(level, queue_sink(out.clone()));
+    let end = Arc::new(Mutex::new(None));
+    live.push(Live { key_hash: key_hash.into(), hub: hub.clone(), id, end: end.clone() });
+    drop(live);
+    let now = (sh.cfg.wall)();
+    let _ = st.set(key_hash, |p| p.seen_s = now);
+    Ok((hub, id, out, end, level))
+}
+
+fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
+    let sh = &seat.sh;
     let _ = tcp.set_nonblocking(false);
     let _ = tcp.set_nodelay(true);
-    let _ = tcp.set_write_timeout(Some(WRITE_WAIT));
+    let _ = socket2::SockRef::from(&tcp).set_send_buffer_size(SEND_BUFFER);
     // One deadline for TLS, the WebSocket upgrade and the hello: a client trickling bytes can't hold the thread.
     let tcp = Timed { tcp, until: Cell::new(Some(Instant::now() + FIRST)) };
     let Ok(conn) = ServerConnection::new(tls) else { return };
+    let mut s = StreamOwned::new(conn, tcp);
+    while s.conn.is_handshaking() {
+        if s.conn.complete_io(&mut s.sock).is_err() {
+            return;
+        }
+    }
+    let Some(key) = s.conn.peer_certificates().and_then(|c| c.first()).map(|c| sha256(c.as_ref())) else { return };
+    let key_hash = hex(&key);
+    if lock(&sh.store).find(&key_hash).is_some() {
+        seat.known();
+    }
     let mut wc = tungstenite::protocol::WebSocketConfig::default();
     wc.max_message_size = Some(MAX_MESSAGE);
     wc.max_frame_size = Some(MAX_MESSAGE);
-    let Ok(mut ws) = tungstenite::accept_with_config(StreamOwned::new(conn, tcp), Some(wc)) else { return };
-    let ask: Option<Ask> = match read(&mut ws) {
-        Ok(Some(Message::Text(t))) => serde_json::from_str(&t).ok(),
-        _ => None,
-    };
-    ws.get_ref().get_ref().done();
-    if sh.backed_off(ip) {
-        return refuse(&mut ws, "wait");
+    let Ok(mut ws) = tungstenite::accept_with_config(s, Some(wc)) else { return };
+    let Some(first) = ask(&mut ws) else { return };
+    let mut hello = Answer { ok: true, ..Answer::default() };
+    match first.op.as_str() {
+        "hello" => {}
+        "pair" => {
+            ws.get_ref().sock.until.set(Some(Instant::now() + PAIR_TIME));
+            let Some(a) = pair(seat, &mut ws, &key, &first) else { return };
+            seat.known();
+            hello = a;
+        }
+        _ => return,
     }
-    let Some(ask) = ask else {
-        sh.fail(ip);
-        return refuse(&mut ws, "hello first");
-    };
-    let Some(key) = unhex(&ask.key).filter(|k| k.len() == 32) else {
-        sh.fail(ip);
-        return refuse(&mut ws, "bad key");
-    };
-    let kh = sha256(&key);
-    let khs = hex(&kh);
-    let Some(hub) = lock(&sh.slot).clone().filter(|h| h.session_open()) else { return refuse(&mut ws, "no radio") };
-    let now_s = (sh.cfg.wall)();
-    // A "pair" pairs when there is no record, or its record has no slot on the radio's list (paired before RELAY) or a
-    // slot the radio no longer holds for it (a settings reset, a revoke at the radio): what the radio's ERROR 16 says.
-    let known = if ask.op == "pair" { lock(&sh.store).find(&khs, now_s).ok() } else { None };
-    let pair_again = ask.op == "pair"
-        && known.as_ref().map_or(true, |r| r.radio_slot.map_or(true, |s| !radio_holds(&hub, s, &kh, now_s, LIST_WAIT)));
-    // A role never changes silently: said in the answer to the remote, and kept on the record for the paired list.
-    let mut note = String::new();
-    if pair_again {
-        // One pairing at a time: another is told "busy" at once.
-        let _one = match sh.pairing.try_lock() {
-            Ok(g) => g,
-            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return refuse(&mut ws, "busy"),
-        };
-        // The radio's prompt doesn't show the role: a yes there pairs a guest. Full only by a choice at the computer.
-        let level = match sh.cfg.pair_by {
-            PairBy::Radio => Level::Guest,
-            PairBy::Computer(_) => ask.role.unwrap_or(Level::Guest),
-        };
-        if matches!(sh.cfg.pair_by, PairBy::Radio) && level == Level::Guest && known.as_ref().map_or(false, |r| r.role == Level::Full) {
-            note = "was full: paired again at the radio as a guest; full again only by a choice at the computer".into();
-        }
-        let name: String = ask.name.chars().filter(|c| !c.is_control()).take(16).collect();
-        let expiry_s = if level == Level::Guest { now_s + sh.cfg.guest_record.as_secs() } else { 0 };
-        // The radio's paired list must hold the device too, with its role, as RELAY names it by its slot there: a yes
-        // at the computer goes on to the radio's prompt.
-        let slot = match &sh.cfg.pair_by {
-            PairBy::Computer(f) if !f(&name, level) => None,
-            _ => radio_pair(&hub, level, &kh, expiry_s, &name, PAIR_WAIT),
-        };
-        let Some(slot) = slot else {
-            sh.fail(ip);
-            return refuse(&mut ws, "refused");
-        };
-        let mut st = lock(&sh.store);
-        // A server stopped while the prompt was up writes nothing: the store may belong to its next start by now.
-        if sh.stop.load(Ordering::Relaxed) {
-            return refuse(&mut ws, "stopped");
-        }
-        if st.add(Paired { key_hash: khs.clone(), name, role: level, expiry_s, radio_slot: Some(slot), note: note.clone() }).is_err() {
-            return refuse(&mut ws, "not saved");
-        }
-    } else if ask.op != "hello" && ask.op != "pair" {
-        return refuse(&mut ws, "hello first");
+    ws.get_ref().sock.done();
+    let paired = !hello.code.is_empty();
+    if paired && !say(&mut ws, &hello) {
+        return;
     }
-    let (tx, rx) = sync_channel::<Delivery>(QUEUE);
-    let stop = Arc::new(AtomicBool::new(false));
-    // Found and made live under the store's lock, which revoke takes too: no revoke falls between the two.
-    let (id, n, role, slot0) = {
-        let mut st = lock(&sh.store);
-        let rec = match st.find(&khs, now_s) {
-            Ok(r) => r,
-            Err(why) => {
-                sh.fail(ip);
-                return refuse(&mut ws, why);
-            }
-        };
-        sh.passed(ip);
-        let now = Instant::now();
-        // A guest's cap counts from its record's first session, not from each reconnect.
-        let mut until = if rec.role == Level::Guest {
-            Some(*st.first.entry(khs.clone()).or_insert(now) + sh.cfg.guest_session)
-        } else {
-            None
-        };
-        if rec.expiry_s != 0 {
-            let left = now + Duration::from_secs(rec.expiry_s.saturating_sub(now_s));
-            until = Some(until.map_or(left, |u| u.min(left)));
-        }
-        if until.map_or(false, |u| u <= now) {
-            return refuse(&mut ws, "expired");
-        }
-        let id = hub.attach_remote(Grant { level: rec.role, until, slot: rec.radio_slot, device: device_id(&kh) }, queue_sink(tx));
-        let n = {
-            let mut g = lock(&sh.next);
-            *g += 1;
-            *g
-        };
-        lock(&sh.live).insert(n, (khs.clone(), Live { hub: hub.clone(), id, stop: stop.clone() }));
-        (id, n, rec.role, rec.radio_slot)
+    let (hub, id, out, end, level) = match enter(sh, &key_hash) {
+        Ok(x) => x,
+        Err("") => return, // removed since TLS let it in: a stranger again
+        Err(why) => return part(&mut ws, why),
     };
-    // The radio dropped this session's slot (the hub's `slot_answer`): the record loses it too, so a "pair" pairs again.
-    let dropped = || {
-        let mut st = lock(&sh.store);
-        let hit = st.list.iter_mut().find(|p| p.key_hash == khs && p.radio_slot == slot0).map(|p| p.radio_slot = None).is_some();
-        if hit {
-            let _ = st.save();
-        }
-    };
-    if say(&mut ws, &Answer { ok: true, role: Some(role), why: note }) {
-        let _ = ws.get_ref().get_ref().set_read_timeout(Some(POLL));
-        pump(&mut ws, &hub, id, &rx, &stop, &sh.stop, &dropped);
+    hello.level = Some(level);
+    let mut why = "";
+    if paired || say(&mut ws, &hello) {
+        why = pump(&mut ws, &hub, id, &out, &end, sh);
     }
     hub.detach(id);
-    lock(&sh.live).remove(&n);
-    let _ = ws.close(None);
-    let _ = ws.flush();
+    sh.unlive(id, &hub);
+    let now = (sh.cfg.wall)();
+    let _ = lock(&sh.store).set(&key_hash, |p| p.seen_s = now);
+    part(&mut ws, why);
 }
 
-/// Frames both ways until the remote goes, stalls for `IDLE`, falls behind, or is revoked.
-fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, rx: &Receiver<Delivery>, stop: &AtomicBool, all: &AtomicBool, dropped: &dyn Fn()) {
-    let mut heard = Instant::now();
+/// Frames both ways until the device goes, stalls for `Config::idle`, falls behind, or is ended from here; its last word.
+fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<Option<&'static str>>, sh: &Shared) -> &'static str {
+    let (mut heard, mut at, mut room) = (Instant::now(), Instant::now(), BURST);
     loop {
-        if stop.load(Ordering::Relaxed) || all.load(Ordering::Relaxed) || !hub.has_client(id) {
-            return;
+        if let Some(why) = *lock(end) {
+            return why;
         }
-        if hub.take_dropped(id) {
-            dropped();
+        if !hub.has_client(id) {
+            return out.over();
         }
-        match read(ws) {
-            Ok(Some(Message::Binary(b))) => {
-                heard = Instant::now();
-                if one_frame(&b).is_none() || !hub.from_client(id, &b) {
-                    return;
-                }
-            }
-            Ok(Some(Message::Close(_))) | Err(()) => return,
-            Ok(Some(_)) => heard = Instant::now(),
-            Ok(None) => {}
-        }
-        if heard.elapsed() >= IDLE {
-            return;
-        }
-        while let Ok(d) = rx.try_recv() {
-            match d {
-                Delivery::Bytes(b) => {
-                    if ws.write(Message::Binary(b)).is_err() {
-                        return;
+        let now = Instant::now();
+        room = (room + now.saturating_duration_since(at).as_secs_f64() * RATE).min(BURST);
+        at = now;
+        if room < 1.0 {
+            std::thread::sleep(POLL); // too many at once: the rest wait on its own line
+        } else {
+            match read(ws) {
+                Ok(Some(Message::Binary(b))) => {
+                    heard = Instant::now();
+                    room -= 1.0;
+                    let Some(f) = one_frame(&b) else { return "" };
+                    if let (t::SUBSCRIBE, [stream @ 1..=4, rate, _, _]) = (f.ty, &f.payload[..]) {
+                        out.wants(*stream, *rate != 0);
+                    }
+                    if !hub.from_client(id, &b) {
+                        continue; // gone from the hub: the top says why
                     }
                 }
-                Delivery::Lost(_) => return,
+                Ok(Some(Message::Ping(_) | Message::Pong(_))) => {
+                    heard = Instant::now();
+                    room -= 1.0;
+                }
+                Ok(Some(_)) | Err(()) => return "",
+                Ok(None) => {}
+            }
+        }
+        if heard.elapsed() >= sh.cfg.idle {
+            return "";
+        }
+        for _ in 0..BATCH {
+            let Some(b) = out.take() else { break };
+            if ws.write(Message::Binary(b)).is_err() {
+                return "";
             }
         }
         if ws.flush().is_err() {
-            return;
+            return "";
         }
     }
 }
 
-/// The remote's side of the pin: the server's certificate must hash to the pin; its signatures are checked as usual.
+/// The device's side of the pin: the server's certificate must hash to the pin, or to anything while pairing, where the
+/// code itself says whether it is the right computer; its signatures are checked as usual.
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug)]
 struct Pin {
-    want: [u8; 32],
+    want: Option<[u8; 32]>,
     p: Arc<CryptoProvider>,
 }
 
 impl ServerCertVerifier for Pin {
-    fn verify_server_cert(
-        &self,
-        end: &CertificateDer<'_>,
-        _: &[CertificateDer<'_>],
-        _: &ServerName<'_>,
-        _: &[u8],
-        _: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        if sha256(end.as_ref()) == self.want {
+    fn verify_server_cert(&self, end: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
+        if self.want.map_or(true, |w| sha256(end.as_ref()) == w) {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(rustls::Error::General("pin mismatch".into()))
         }
     }
-    fn verify_tls12_signature(
-        &self,
-        m: &[u8],
-        c: &CertificateDer<'_>,
-        d: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+    fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
         rustls::crypto::verify_tls12_signature(m, c, d, &self.p.signature_verification_algorithms)
     }
-    fn verify_tls13_signature(
-        &self,
-        m: &[u8],
-        c: &CertificateDer<'_>,
-        d: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+    fn verify_tls13_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
         rustls::crypto::verify_tls13_signature(m, c, d, &self.p.signature_verification_algorithms)
     }
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> { self.p.signature_verification_algorithms.supported_schemes() }
 }
 
-/// The remote's end of a connection (the remote app uses it; the tests too).
+/// The device's end of a connection: the tests use it today, and the app at the far end will (remote-2).
+#[cfg_attr(not(test), allow(dead_code))]
 pub struct Remote {
     ws: WebSocket<StreamOwned<ClientConnection, TcpStream>>,
-    dec: Decoder,
+    me: String,
+    /// The computer's last word, when it ended the session.
+    pub why: String,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 impl Remote {
-    /// Connects and checks the pin; Err names why (a pin mismatch among them).
-    pub fn connect(addr: SocketAddr, pin: &str) -> Result<Remote, String> {
-        let want: [u8; 32] = unhex(pin).and_then(|v| v.try_into().ok()).ok_or("bad pin")?;
+    /// Connects with this device's own key. With a pin, the computer must be that one; without, pair() finds out.
+    pub fn connect(addr: SocketAddr, pin: Option<&str>, own: &Own) -> Result<Remote, String> {
+        let want = match pin {
+            None => None,
+            Some(p) => Some(unhex(p).and_then(|v| v.try_into().ok()).ok_or("bad pin")?),
+        };
         let p = provider();
+        let (cert, key) = own.parts().map_err(|e| e.to_string())?;
         let cfg = ClientConfig::builder_with_provider(p.clone())
             .with_protocol_versions(&[&rustls::version::TLS13])
             .map_err(|e| e.to_string())?
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(Pin { want, p }))
-            .with_no_client_auth();
+            .with_client_auth_cert(vec![cert], key)
+            .map_err(|e| e.to_string())?;
         let name = ServerName::try_from("openpmr").map_err(|e| e.to_string())?;
         let conn = ClientConnection::new(Arc::new(cfg), name).map_err(|e| e.to_string())?;
         let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| e.to_string())?;
@@ -867,37 +1007,56 @@ impl Remote {
         while s.conn.is_handshaking() {
             s.conn.complete_io(&mut s.sock).map_err(|e| e.to_string())?;
         }
+        // The computer refuses an unknown key after this side's last handshake message: it shows in the next read.
         let (ws, _) = tungstenite::client("ws://openpmr/remote", s).map_err(|e| e.to_string())?;
-        Ok(Remote { ws, dec: Decoder::default() })
+        Ok(Remote { ws, me: own.pin(), why: String::new() })
     }
-    fn ask(&mut self, a: &Ask, wait: Duration) -> Result<Answer, String> {
+    fn ask(&mut self, a: &Ask) -> Result<Answer, String> {
         self.ws.send(Message::Text(serde_json::to_string(a).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
-        let _ = self.ws.get_ref().get_ref().set_read_timeout(Some(wait));
+        let _ = self.ws.get_ref().sock.set_read_timeout(Some(Duration::from_secs(5)));
         match self.ws.read().map_err(|e| e.to_string())? {
             Message::Text(t) => serde_json::from_str(&t).map_err(|e| e.to_string()),
             m => Err(format!("unexpected {m:?}")),
         }
     }
-    pub fn hello(&mut self, key: &[u8; 32]) -> Result<Answer, String> {
-        self.ask(&Ask { op: "hello".into(), key: hex(key), name: String::new(), role: None }, Duration::from_secs(5))
+    pub fn hello(&mut self) -> Result<Answer, String> { self.ask(&Ask { op: "hello".into(), ..Ask::default() }) }
+    /// Pairs with the code shown at the computer: its pin to keep, and what this device may do.
+    pub fn pair(&mut self, digits: &str, name: &str) -> Result<(String, Answer), String> {
+        let c = &self.ws.get_ref().conn;
+        let session: [u8; 32] = c.export_keying_material([0u8; 32], EXPORTER, None).map_err(|e| e.to_string())?;
+        let home = sha256(c.peer_certificates().and_then(|c| c.first()).ok_or("no certificate")?.as_ref());
+        let me: [u8; 32] = unhex(&self.me).and_then(|v| v.try_into().ok()).ok_or("bad key")?;
+        let (a, b) = names(&me, &home, &session);
+        let (state, mine) = Spake2::<Ed25519Group>::start_a(&Password::new(digits.as_bytes()), &a, &b);
+        let got = self.ask(&Ask { op: "pair".into(), code: hex(&mine), ..Ask::default() })?;
+        if !got.ok {
+            return Err(got.why);
+        }
+        let shared = state.finish(&unhex(&got.code).ok_or("bad answer")?).map_err(|e| e.to_string())?;
+        let (from_device, from_home) = confirmers(&shared, &session).ok_or("no keys")?;
+        let tag = hex(hmac::sign(&from_device, name.as_bytes()).as_ref());
+        let got = self.ask(&Ask { op: "confirm".into(), name: name.into(), code: tag })?;
+        if !got.ok {
+            return Err(got.why);
+        }
+        hmac::verify(&from_home, b"home", &unhex(&got.code).ok_or("bad answer")?).map_err(|_| "not the computer with the code")?;
+        Ok((hex(&home), got))
     }
-    pub fn pair(&mut self, key: &[u8; 32], name: &str, role: Level) -> Result<Answer, String> {
-        self.ask(&Ask { op: "pair".into(), key: hex(key), name: name.into(), role: Some(role) }, PAIR_WAIT)
-    }
-    pub fn send(&mut self, ty: u8, seq: u8, payload: &[u8]) -> Result<(), String> {
-        self.ws.send(Message::Binary(frame(ty, seq, payload))).map_err(|e| e.to_string())
-    }
-    /// The next frame, waiting at most `wait`; None on nothing or a closed link.
+    pub fn send(&mut self, ty: u8, seq: u8, payload: &[u8]) -> Result<(), String> { self.raw(frame(ty, seq, payload)) }
+    pub fn raw(&mut self, b: Vec<u8>) -> Result<(), String> { self.ws.send(Message::Binary(b)).map_err(|e| e.to_string()) }
+    /// The next frame, waiting at most `wait`; None on nothing or a closed line.
     pub fn recv(&mut self, wait: Duration) -> Option<Frame> {
-        let _ = self.ws.get_ref().get_ref().set_read_timeout(Some(wait.max(Duration::from_millis(1))));
         let t0 = Instant::now();
         loop {
+            let left = wait.saturating_sub(t0.elapsed()).max(Duration::from_millis(1));
+            let _ = self.ws.get_ref().sock.set_read_timeout(Some(left));
             match self.ws.read() {
                 Ok(Message::Binary(b)) => {
-                    if let Some(f) = self.dec.feed(&b, Instant::now()).pop() {
+                    if let Some(f) = one_frame(&b) {
                         return Some(f);
                     }
                 }
+                Ok(Message::Text(t)) => self.why = serde_json::from_str::<Answer>(&t).map(|a| a.why).unwrap_or_default(),
                 Ok(_) => {}
                 Err(_) => return None,
             }
@@ -910,7 +1069,7 @@ impl Remote {
     pub fn until(&mut self, ty: u8, wait: Duration) -> Option<Frame> {
         let t0 = Instant::now();
         while t0.elapsed() < wait {
-            match self.recv(wait - t0.elapsed()) {
+            match self.recv(wait.saturating_sub(t0.elapsed())) {
                 Some(f) if f.ty == ty => return Some(f),
                 Some(_) => {}
                 None => return None,
@@ -919,122 +1078,226 @@ impl Remote {
         None
     }
     /// Drops the TCP connection at once, with no WebSocket or TLS close: a cable pulled.
-    pub fn cut(self) { let _ = self.ws.get_ref().get_ref().shutdown(std::net::Shutdown::Both); }
+    pub fn cut(self) { let _ = self.ws.get_ref().sock.shutdown(std::net::Shutdown::Both); }
     pub fn close(mut self) {
         let _ = self.ws.close(None);
         let _ = self.ws.flush();
     }
 }
 
-// The app's commands: the server stays off until the setting starts it.
+/// This computer's address as another device on its network sees it: the one the system would send from. Nothing is sent.
+fn address() -> Option<IpAddr> {
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    s.local_addr().ok().map(|a| a.ip()).filter(|ip| lan(*ip) && !ip.is_loopback())
+}
+
+// The app's side: one store for every start of the server, and the server while the switch is on.
 #[derive(Default)]
 pub struct Remotes {
-    pub server: Mutex<Option<Server>>,
+    server: Mutex<Option<Server>>,
     store: Mutex<Option<Arc<Mutex<PairStore>>>>,
+    /// Why the server isn't running though the switch is on.
+    trouble: Mutex<String>,
 }
+
+#[derive(Serialize, Default)]
+pub struct Status {
+    pub on: bool,
+    /// What the other device needs: this computer's address, if known, and the port.
+    pub address: String,
+    pub port: u16,
+    pub trouble: String,
+    pub code: String,
+    pub code_s: u64,
+    pub code_fate: String,
+    pub devices: Vec<Seen>,
+}
+
+/// A device as the page lists it.
+#[derive(Serialize)]
+pub struct Seen {
+    #[serde(flatten)]
+    pub rec: Paired,
+    pub here: bool,
+    /// It has the radio's control now.
+    pub tuning: bool,
+}
+
 impl Remotes {
-    /// The one pairing store: shared by every start of the server, and read by list and revoke while it's off.
-    fn store(&self, app: &tauri::AppHandle) -> Result<Arc<Mutex<PairStore>>, String> {
-        use tauri::Manager;
+    pub fn store(&self, dir: &Path) -> Result<Arc<Mutex<PairStore>>, String> {
         let mut g = lock(&self.store);
         if let Some(s) = g.as_ref() {
             return Ok(s.clone());
         }
-        let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
         let s = Arc::new(Mutex::new(PairStore::load(Some(dir.join(PAIRS))).map_err(|e| e.to_string())?));
         *g = Some(s.clone());
         Ok(s)
     }
-}
-
-#[derive(Serialize)]
-pub struct Started {
-    pub port: u16,
-    pub pin: String,
-}
-
-#[tauri::command]
-pub async fn remote_start(
-    app: tauri::AppHandle,
-    hubs: tauri::State<'_, crate::hub::Hubs>,
-    remotes: tauri::State<'_, Remotes>,
-    port: Option<u16>,
-) -> Result<Started, String> {
-    use tauri::Manager;
-    let mut g = lock(&remotes.server);
-    if let Some(s) = g.as_ref() {
-        return Ok(Started { port: s.addr().port(), pin: s.pin() });
-    }
-    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    let bind = SocketAddr::from(([0, 0, 0, 0], port.unwrap_or(PORT)));
-    let mut cfg = Config::new(Some(dir), bind);
-    cfg.store = Some(remotes.store(&app)?);
-    let s = Server::start(hubs.slot.clone(), cfg).map_err(|e| e.to_string())?;
-    let out = Started { port: s.addr().port(), pin: s.pin() };
-    *g = Some(s);
-    Ok(out)
-}
-
-#[tauri::command]
-pub async fn remote_stop(remotes: tauri::State<'_, Remotes>) -> Result<(), String> {
-    lock(&remotes.server).take();
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn remote_list(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> Result<Vec<Paired>, String> {
-    let st = remotes.store(&app)?;
-    let list = lock(&st).list();
-    Ok(list)
-}
-
-#[tauri::command]
-pub async fn remote_revoke(
-    app: tauri::AppHandle,
-    hubs: tauri::State<'_, crate::hub::Hubs>,
-    remotes: tauri::State<'_, Remotes>,
-    who: String,
-) -> Result<Revoked, String> {
-    let server = lock(&remotes.server).as_ref().map(|s| s.revoke_keys(&who));
-    let gone = match server {
-        Some(r) => r.map_err(|e| e.to_string())?,
-        None => {
-            let st = remotes.store(&app)?;
+    /// The switch, kept for the next start of the app. On: the server starts, or `trouble` says why it doesn't.
+    pub fn switch(&self, slot: Slot, dir: &Path, bind: SocketAddr, on: bool) -> Result<(), String> {
+        let st = self.store(dir)?;
+        {
             let mut g = lock(&st);
-            let gone = g.remove(&who);
-            g.save().map_err(|e| e.to_string())?;
-            gone
-        }
-    };
-    let mut out = Revoked { removed: gone.len(), radio: 0, radio_error: String::new() };
-    // Bound first, so the slot's guard drops here and isn't held across the `.await` below.
-    let hub = lock(&hubs.slot).clone().filter(|h| h.session_open());
-    match hub {
-        None if !gone.is_empty() => out.radio_error = "no radio".into(),
-        None => {}
-        Some(h) => {
-            let r = tauri::async_runtime::spawn_blocking(move || {
-                gone.iter().try_fold(0, |n, k| radio_revoke(&h, k, REVOKE_WAIT).map(|m| n + m))
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-            match r {
-                Ok(n) => out.radio = n,
-                Err(e) => out.radio_error = e,
+            let was = std::mem::replace(&mut g.book.on, on);
+            if let Err(e) = g.save() {
+                g.book.on = was && on; // never left on by a file that can't be written
+                if on {
+                    return Err(e.to_string());
+                }
             }
         }
+        if on { self.run(slot, dir, bind) } else { self.stop() }
+        Ok(())
     }
-    Ok(out)
+    /// Starts the server if the switch is on and it isn't running.
+    pub fn run(&self, slot: Slot, dir: &Path, bind: SocketAddr) {
+        let mut g = lock(&self.server);
+        let started = self.store(dir).and_then(|st| {
+            if g.is_some() || !lock(&st).on() {
+                return Ok(());
+            }
+            let mut cfg = Config::new(Some(dir.into()), bind);
+            cfg.store = Some(st);
+            *g = Some(Server::start(slot, cfg).map_err(|e| e.to_string())?);
+            Ok(())
+        });
+        *lock(&self.trouble) = started.err().unwrap_or_default();
+    }
+    pub fn stop(&self) {
+        let s = lock(&self.server).take();
+        if let Some(s) = s {
+            let sh = s.sh.clone();
+            drop(s);
+            // The sessions say their last word on their own threads: a moment for it, as the app may be on its way out.
+            let t0 = Instant::now();
+            while lock(&sh.conns).0 > 0 && t0.elapsed() < Duration::from_millis(300) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        lock(&self.trouble).clear();
+    }
+    /// A change to one device's record, and to its session under the same lock. `f` None removes it.
+    fn change(&self, dir: &Path, who: &str, f: Option<&dyn Fn(&mut Paired)>, end: Option<&'static str>) -> Result<(), String> {
+        let st = self.store(dir)?;
+        let server = lock(&self.server);
+        let mut g = lock(&st);
+        // The session first: it ends even when the file can't be written.
+        if let (Some(s), Some(why)) = (server.as_ref(), end) {
+            s.end(&|k| k == who, why);
+        }
+        let r = match f {
+            Some(f) => g.set(who, f).map(|_| ()),
+            None => {
+                g.book.devices.retain(|p| p.key_hash != who);
+                g.save()
+            }
+        };
+        if let (Some(s), Some(p)) = (server.as_ref(), g.find(who)) {
+            for l in lock(&s.sh.live).iter().filter(|l| l.key_hash == who) {
+                l.hub.set_level(l.id, p.level);
+            }
+        }
+        r.map_err(|e| e.to_string())
+    }
+    pub fn remove(&self, dir: &Path, who: &str) -> Result<(), String> { self.change(dir, who, None, Some("removed")) }
+    pub fn level(&self, dir: &Path, who: &str, level: Level) -> Result<(), String> { self.change(dir, who, Some(&|p| p.level = level), None) }
+    pub fn let_in(&self, dir: &Path, who: &str) -> Result<(), String> { self.change(dir, who, Some(&|p| p.cut = false), None) }
+    /// The one key: every device connected now is out, and stays out until it is let in again. The code goes too.
+    pub fn cut(&self, dir: &Path) -> Result<(), String> {
+        let st = self.store(dir)?;
+        let server = lock(&self.server);
+        let Some(s) = server.as_ref() else { return Ok(()) };
+        s.drop_code();
+        let mut g = lock(&st);
+        let live: Vec<String> = lock(&s.sh.live).iter().map(|l| l.key_hash.clone()).collect();
+        s.end(&|_| true, "cut");
+        for p in g.book.devices.iter_mut().filter(|p| live.contains(&p.key_hash)) {
+            p.cut = true;
+        }
+        g.save().map_err(|e| e.to_string())
+    }
+    pub fn code(&self, on: bool) -> Result<(), String> {
+        match lock(&self.server).as_ref() {
+            Some(s) if on => s.new_code().map_err(|e| e.to_string()),
+            Some(s) => {
+                s.drop_code();
+                Ok(())
+            }
+            None => Err("off".into()),
+        }
+    }
+    pub fn status(&self, dir: &Path) -> Result<Status, String> {
+        let st = self.store(dir)?;
+        let server = lock(&self.server);
+        let (here, holds) = server.as_ref().map(|s| s.here()).unwrap_or_default();
+        let (code, fate) = server.as_ref().map_or((None, ""), |s| s.code());
+        let g = lock(&st);
+        let devices = g.list().into_iter().map(|rec| Seen { here: here.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
+        Ok(Status {
+            on: g.on(),
+            address: server.as_ref().and_then(|_| address()).map(|a| a.to_string()).unwrap_or_default(),
+            port: server.as_ref().map_or(PORT, |s| s.addr().port()),
+            trouble: lock(&self.trouble).clone(),
+            code_s: code.as_ref().map_or(0, |c| c.1),
+            code: code.map(|c| c.0).unwrap_or_default(),
+            code_fate: fate.into(),
+            devices: devices.collect(),
+        })
+    }
 }
 
-#[derive(Serialize)]
-pub struct Revoked {
-    /// Records removed from the app's file.
-    pub removed: usize,
-    /// Slots removed from the radio's own paired list.
-    pub radio: usize,
-    /// Why the radio's list wasn't changed ("no radio", its refusal, no answer); empty when it was or had none.
-    pub radio_error: String,
+fn dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    app.path().app_config_dir().map_err(|e| e.to_string())
+}
+fn every_address() -> SocketAddr { SocketAddr::from(([0, 0, 0, 0], PORT)) }
+
+/// The app starts: the server too, if the person at the computer left the switch on.
+pub fn at_start(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Ok(d) = dir(app) {
+        app.state::<Remotes>().run(app.state::<crate::hub::Hubs>().slot.clone(), &d, every_address());
+    }
+}
+
+// The page's commands. Each answers with the state after it.
+#[tauri::command(async)]
+pub fn remote_status(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> Result<Status, String> { remotes.status(&dir(&app)?) }
+#[tauri::command(async)]
+pub fn remote_switch(app: tauri::AppHandle, hubs: tauri::State<'_, crate::hub::Hubs>, remotes: tauri::State<'_, Remotes>, on: bool) -> Result<Status, String> {
+    let d = dir(&app)?;
+    remotes.switch(hubs.slot.clone(), &d, every_address(), on)?;
+    remotes.status(&d)
+}
+#[tauri::command(async)]
+pub fn remote_code(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, on: bool) -> Result<Status, String> {
+    remotes.code(on)?;
+    remotes.status(&dir(&app)?)
+}
+#[tauri::command(async)]
+pub fn remote_level(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who: String, tune: bool) -> Result<Status, String> {
+    let d = dir(&app)?;
+    remotes.level(&d, &who, if tune { Level::Tune } else { Level::Listen })?;
+    remotes.status(&d)
+}
+#[tauri::command(async)]
+pub fn remote_let(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who: String) -> Result<Status, String> {
+    let d = dir(&app)?;
+    remotes.let_in(&d, &who)?;
+    remotes.status(&d)
+}
+#[tauri::command(async)]
+pub fn remote_remove(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who: String) -> Result<Status, String> {
+    let d = dir(&app)?;
+    remotes.remove(&d, &who)?;
+    remotes.status(&d)
+}
+#[tauri::command(async)]
+pub fn remote_cut(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> Result<Status, String> {
+    let d = dir(&app)?;
+    remotes.cut(&d)?;
+    remotes.status(&d)
 }
 
 #[cfg(test)]

@@ -45,10 +45,15 @@ pub mod t {
     pub const TEXT_SEND: u8 = 0x51;
     pub const TEXT_STATE: u8 = 0x52;
     pub const TEXT_STATE_GET: u8 = 0x53;
+    pub const TEXT: u8 = 0x50;
     pub const AUDIO: u8 = 0x70;
     pub const MEM_GET: u8 = 0x60;
+    pub const MEM: u8 = 0x61;
     pub const CHAN_INFO_GET: u8 = 0x63;
+    pub const CHAN_INFO: u8 = 0x64;
     pub const CHAN_READ: u8 = 0x65;
+    pub const CHAN: u8 = 0x66;
+    pub const CHAN_END: u8 = 0x67;
     pub const LOG_GET: u8 = 0x68;
     pub const MENU_READ: u8 = 0x80;
     pub const SET_GET: u8 = 0x83;
@@ -56,6 +61,10 @@ pub mod t {
     pub const SET_STEP: u8 = 0x85;
     pub const SET_VALUE: u8 = 0x86;
     pub const SET_DESC: u8 = 0x87;
+    pub const FT8_LIST: u8 = 0x90;
+    pub const DECODE: u8 = 0x94;
+    pub const JS8_LIST: u8 = 0x9A;
+    pub const JS8_MSG: u8 = 0x9B;
     pub const FT8_SEND: u8 = 0x96;
     pub const FT8_TX: u8 = 0x97;
     pub const JS8_SEND: u8 = 0x9E;
@@ -85,17 +94,39 @@ pub const REASON_TAKEN_BACK: u8 = 6;
 pub const ERR_LISTEN_ONLY: u8 = 4;
 /// ERROR's busy code: a backup holds the receive audio.
 pub const ERR_BUSY: u8 = 7;
+pub const ERR_BAD_VALUE: u8 = 3;
+pub const ERR_TX_REFUSED: u8 = 9;
 /// SUBSCRIBE's stream 5, the radio's receive audio.
 pub const STREAM_AUDIO: u8 = 5;
 /// ERROR's not-on-this-link code; detail 1: RESTART is for a client near the radio (USB or Bluetooth), never one relayed.
 pub const ERR_LINK_REFUSED: u8 = 15;
 pub const WHY_NOT_NEAR: u8 = 1;
 
+/// The detail byte of the hub's own refusals of a paired device.
+pub mod why {
+    /// ERROR 15: the message is not on the list of what a paired device may send (`remote_rule`).
+    pub const NOT_FOR_REMOTES: u8 = 2;
+    /// ERROR 15: on the list, but this device may only listen.
+    pub const LISTENER: u8 = 3;
+    /// ERROR 3: a sequence at or behind the last one this connection sent.
+    pub const REPLAYED: u8 = 0xE1;
+    /// ERROR 9: PTT on after the hub or the radio ended this client's key-up; PTT off first.
+    pub const STALE: u8 = 0xE2;
+}
+
 pub const PING_EVERY: Duration = Duration::from_millis(2000);
 pub const PTT_LAPSE: Duration = Duration::from_millis(1000);
 pub const PTT_REPEAT: Duration = Duration::from_millis(250);
 /// Sound still coming in for nobody: its stop goes out again, this long after the last one.
 const HUSH_AGAIN: Duration = Duration::from_millis(1000);
+/// After a hand on the radio, or a change made at the computer, a paired device gets no control for this long.
+pub const HAND_HOLD: Duration = Duration::from_secs(5);
+/// The computer holds control and nobody there has changed anything for this long: a paired device may take it.
+pub const HOME_IDLE: Duration = Duration::from_secs(60);
+/// The radio's STATE this soon after a paired device's own change may still be that change settling.
+const SETTLE: Duration = Duration::from_millis(1000);
+/// How far a mode change alone may move the frequency shown (CW's pitch).
+const MODE_SHIFT: u32 = 1000;
 const ROUTE_AGE: Duration = Duration::from_secs(5);
 const REPLY_WAIT: Duration = Duration::from_millis(1000);
 /// What HubLink waits for; the rest (METERS, SPECTRUM, PONG) never reaches its queue.
@@ -227,6 +258,62 @@ pub enum Holder {
     Remote(u32),
 }
 
+/// What a paired device may do: listen, or listen and tune.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Listen,
+    Tune,
+}
+
+/// Whether a paired device may key the radio. Shut (the owner, 28 Dec 2026: listening and tuning first; sending only by
+/// their word). This one constant opens it, for a device that may tune; `every_type_is_refused_but_the_list` reads it.
+pub const REMOTE_MAY_SEND: bool = false;
+
+/// The two settings rows a paired device may set, with their largest value: Volume and FM squelch (web/settings-table.js).
+pub const REMOTE_ROWS: &[(u16, i32)] = &[(4154, 30), (16688, 20)];
+
+/// STATE_SET from a paired device: the receive frequency, the mode, the filter and who sets them (`by`), at their exact
+/// length. Not the TX frequency, the watts or the power step.
+fn remote_state(p: &[u8]) -> bool {
+    const FIELDS: [(u8, usize); 4] = [(0x01, 4), (0x04, 1), (0x08, 2), (0x40, 1)];
+    let Some(&mask) = p.first() else { return false };
+    let known = FIELDS.iter().fold(0, |m, f| m | f.0);
+    let len: usize = FIELDS.iter().filter(|f| mask & f.0 != 0).map(|f| f.1).sum();
+    mask & (known & !0x40) != 0 && mask & !known == 0 && p.len() == 1 + len
+}
+
+fn remote_row(p: &[u8]) -> Option<&'static (u16, i32)> {
+    let item = u16::from_le_bytes([*p.first()?, *p.get(1)?]);
+    REMOTE_ROWS.iter().find(|r| r.0 == item && !STARTS_TX.contains(&item) && !HOLDS_TX.contains(&item) && !LETS_IN.contains(&item))
+}
+
+/// What a paired device may send: this list, and nothing else, a type nobody has heard of included. Some((ERROR code,
+/// detail)) refuses the frame. The hub asks it for every frame of a paired device before it does anything with it.
+pub fn remote_rule(send: bool, level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8)> {
+    let first = p.first().copied().unwrap_or(0);
+    let (listed, tunes) = match ty {
+        t::HELLO | t::BYE | t::PING | t::PONG | t::STATE_GET | t::MEM_GET | t::CHAN_INFO_GET | t::CHAN_READ => (true, false),
+        t::SUBSCRIBE => (p.len() == 4 && (1..=4).contains(&first), false), // state, meters, spectrum, text
+        t::SET_GET => (p.len() == 2 && remote_row(p).is_some(), false),
+        t::CONTROL => (p.len() == 1, first != 0),
+        t::STATE_SET => (remote_state(p), true),
+        t::SET_VALUE => (
+            p.len() == 6 && remote_row(p).map_or(false, |r| (0..=r.1).contains(&i32::from_le_bytes([p[2], p[3], p[4], p[5]]))),
+            true,
+        ),
+        t::PTT => (send && p.len() == 1, true),
+        _ => (false, false),
+    };
+    if !listed {
+        Some((ERR_LINK_REFUSED, why::NOT_FOR_REMOTES))
+    } else if tunes && level != Level::Tune {
+        Some((ERR_LINK_REFUSED, why::LISTENER))
+    } else {
+        None
+    }
+}
+
 /// What the hub hands a client: a frame's bytes, or the link's end.
 #[derive(Debug)]
 pub enum Delivery {
@@ -266,6 +353,26 @@ struct Client {
     role: Role,
     sink: Sink,
     dec: Decoder,
+    /// A paired device's level (remote.rs); None for the page, rigctld and the tests' bare remotes.
+    grant: Option<Level>,
+    last_seq: Option<u8>,
+    /// Its key-up was ended by the hub or the radio: PTT on is refused until it sends PTT off.
+    latched: bool,
+}
+
+impl Client {
+    fn new(role: Role, sink: Sink, grant: Option<Level>) -> Client {
+        Client { role, sink, dec: Decoder::default(), grant, last_seq: None, latched: false }
+    }
+}
+
+/// A paired device's change as the radio answered it: when, the frequency and the mode, and whether it set the mode.
+#[derive(Clone, Copy)]
+struct Moved {
+    at: Instant,
+    rx: u32,
+    mode: u8,
+    set_mode: bool,
 }
 
 /// The radio's receive audio, as it last said for those who listen.
@@ -377,6 +484,22 @@ struct Inner {
     /// The page's last SUBSCRIBE of each stream, and the streams a guest has changed since.
     streams: BTreeMap<u8, Vec<u8>>,
     changed: BTreeSet<u8>,
+    /// What each paired device asked for of streams 1 to 4 (stream, client): the page's own wish goes first.
+    watch: BTreeMap<(u8, u32), Vec<u8>>,
+    /// A paired device took control from the computer, nobody having touched it for `HOME_IDLE`: it goes back after.
+    from_home: bool,
+    /// The last frame from the computer that changes something, and the last sign of a hand on the radio.
+    home_at: Option<Instant>,
+    hand_at: Option<Instant>,
+    /// The radio's last STATE (its first 15 bytes), and the paired device's changes: sent (number, sets the mode), answered.
+    state: Option<Vec<u8>>,
+    asked: Vec<(u8, bool)>,
+    moved: Vec<Moved>,
+    /// What runs on the radio by itself, as it last said (`runs`), and when TX_STATE last came.
+    runs: u8,
+    tx_at: Option<Instant>,
+    /// `REMOTE_MAY_SEND`; only a test sets another.
+    send: bool,
     /// Who asked for the receive audio, each with the hub's number of its start while the radio has not answered it.
     listens: BTreeMap<u32, Option<u8>>,
     sound: Sound,
@@ -553,9 +676,169 @@ impl Inner {
     /// A lend is over: the streams its guest changed go back to what the page asked for, or off.
     fn lend_over(&mut self) {
         self.holder = None;
+        self.from_home = false;
+        self.asked.clear();
         for s in std::mem::take(&mut self.changed) {
             let p = self.streams.get(&s).cloned().unwrap_or_else(|| vec![s, 0, 0, 0]);
             self.hub_send(t::SUBSCRIBE, &p);
+        }
+    }
+    /// A remote's lend is over by its own word, a hand on the radio or its going: control goes back to the computer, if
+    /// it had it.
+    fn lend_home(&mut self) {
+        let back = self.from_home && self.access == CONTROL && !self.closed;
+        self.lend_over();
+        if back {
+            self.holder = Some(Holder::Local);
+            self.tell_home(&[CONTROL, 0]);
+        }
+    }
+    fn tell_home(&mut self, access: &[u8]) {
+        for id in self.clients.iter().filter(|(_, c)| c.role == Role::Local).map(|(i, _)| *i).collect::<Vec<_>>() {
+            self.reply(id, t::ACCESS, 0, access);
+        }
+    }
+    /// Something is sent, or may go out by itself: a paired device changes nothing under it.
+    fn sending(&self, now: Instant) -> bool {
+        self.on_air || self.keyed_by.is_some() || self.tuned_by.is_some() || self.runs != 0
+            || self.sends.iter().any(|s| !matches!(s.what, Kind::Text(_)))
+            || self.tx_at.map_or(false, |a| now.saturating_duration_since(a) < SETTLE)
+            || self.state.as_ref().map_or(false, |s| s[9] & 1 != 0)
+    }
+    /// A paired device's frame before anything else: a doubled or older number, its list, a stale key-up, and nothing
+    /// changed under something being sent. Some refuses it.
+    fn remote_check(&mut self, id: u32, f: &Frame, now: Instant) -> Option<(u8, u8)> {
+        let (busy, send) = (self.sending(now), self.send);
+        let c = self.clients.get_mut(&id)?;
+        let level = c.grant?;
+        if let Some(last) = c.last_seq {
+            let d = f.seq.wrapping_sub(last);
+            if d == 0 || d > 127 {
+                return Some((ERR_BAD_VALUE, why::REPLAYED));
+            }
+        }
+        c.last_seq = Some(f.seq);
+        if let Some(no) = remote_rule(send, level, f.ty, &f.payload) {
+            return Some(no);
+        }
+        match f.ty {
+            t::HELLO if self.ack.is_none() => return Some((ERR_BUSY, 0)), // the page opens the radio's session, nobody else
+            t::STATE_SET | t::SET_VALUE if busy => return Some((ERR_BUSY, 0)),
+            t::PTT if f.payload.first() == Some(&0) => c.latched = false,
+            t::PTT if c.latched => return Some((ERR_TX_REFUSED, why::STALE)),
+            _ => {}
+        }
+        None
+    }
+    /// A paired device's SUBSCRIBE. The radio's streams are one set for every client and the page's wish goes first: one
+    /// that runs is joined as it is, one that doesn't is started, and the last one's going stops it.
+    fn watches(&mut self, id: u32, f: &Frame, now: Instant) {
+        let stream = f.payload[0];
+        if f.payload[1] == 0 {
+            self.reply(id, t::SUBSCRIBED, f.seq, &[stream, 0, 0, 0]);
+            self.unwatch(stream, id);
+            return;
+        }
+        let runs = self.wish(stream);
+        self.watch.insert((stream, id), f.payload.clone());
+        match runs {
+            Some(p) => self.reply(id, t::SUBSCRIBED, f.seq, &p),
+            None => {
+                self.forward(id, f, now);
+            }
+        }
+    }
+    /// What a stream should run as: the page's own, or the first paired device's.
+    fn wish(&self, stream: u8) -> Option<Vec<u8>> {
+        let page = self.streams.get(&stream).filter(|p| p.get(1).copied().unwrap_or(0) != 0);
+        page.or_else(|| self.watch.iter().find(|((s, _), _)| *s == stream).map(|(_, p)| p)).cloned()
+    }
+    fn unwatch(&mut self, stream: u8, id: u32) {
+        let before = self.wish(stream);
+        if self.watch.remove(&(stream, id)).is_some() {
+            let after = self.wish(stream);
+            if after != before {
+                self.hub_send(t::SUBSCRIBE, &after.unwrap_or_else(|| vec![stream, 0, 0, 0]));
+            }
+        }
+    }
+    /// The paired devices' streams that the page has off, asked for again: a new session on the radio, or the page's stop.
+    fn watch_again(&mut self, only: Option<u8>) {
+        for stream in 1..=4 {
+            let page = self.streams.get(&stream).map_or(false, |p| p.get(1).copied().unwrap_or(0) != 0);
+            if only.map_or(true, |s| s == stream) && !page {
+                if let Some(p) = self.wish(stream) {
+                    self.hub_send(t::SUBSCRIBE, &p);
+                }
+            }
+        }
+    }
+    /// A key or knob on the radio, or something sent there: a paired device's control ends, and it gets none for a while.
+    fn hand(&mut self, now: Instant) {
+        self.hand_at = Some(now);
+        let Some(Holder::Remote(r)) = self.holder else { return };
+        if self.clients.get(&r).map_or(true, |c| c.grant.is_none()) {
+            return;
+        }
+        if self.keyed_by == Some(r) {
+            self.unkey();
+        }
+        self.untune(r, now);
+        self.lend_home();
+        self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK]);
+    }
+    /// The radio's frames that show a hand on it, or something it does by itself.
+    fn watch_home(&mut self, f: &Frame, now: Instant) {
+        let first = f.payload.first().copied().unwrap_or(0);
+        let mine = |k: Option<u32>| k.is_some() && k.map(Holder::Remote) == self.holder;
+        let runs = |bit: u8, on: bool, was: u8| if on { was | bit } else { was & !bit };
+        self.moved.retain(|m| now.saturating_duration_since(m.at) < SETTLE);
+        let hand = match f.ty {
+            t::STATE if f.payload.len() >= 14 => {
+                let new = f.payload[..f.payload.len().min(15)].to_vec();
+                let (rx, mode) = (u32::from_le_bytes([new[0], new[1], new[2], new[3]]), new[8]);
+                let old = self.state.replace(new.clone());
+                // TX, split and which VFO: no change of a paired device's touches them, so no settling either
+                let flags = old.as_ref().map_or(false, |o| (o[9] ^ new[9]) & 7 != 0);
+                if let Some(i) = self.asked.iter().position(|a| a.0 == f.seq) {
+                    let (_, set_mode) = self.asked.remove(i);
+                    self.moved.push(Moved { at: now, rx, mode, set_mode });
+                    flags
+                } else if self.moved.is_empty() {
+                    old.map_or(false, |o| o != new)
+                } else {
+                    let near = |m: &Moved| m.rx == rx || (m.set_mode && m.rx.abs_diff(rx) <= MODE_SHIFT);
+                    flags || old != Some(new) && !self.moved.iter().any(|m| near(m) && m.mode == mode)
+                }
+            }
+            t::SETTING => f.payload.get(2).map_or(false, |x| x & 2 != 0) && self.moved.is_empty(),
+            t::PTT_STATE => first != 0 && !mine(self.keyed_by),
+            t::TX_STATE => {
+                self.tx_at = Some(now);
+                !mine(self.keyed_by)
+            }
+            t::TUNER_STATE => first == 2 && !mine(self.tuned_by.map(|x| x.0)),
+            t::SCAN_STATE => first != 0,
+            t::FT8_TX => {
+                self.runs = runs(1, first != 0, self.runs);
+                false
+            }
+            t::JS8_TX => {
+                self.runs = runs(2, first != 0 || f.payload.get(4).map_or(false, |x| x >> 1 != 0), self.runs);
+                false
+            }
+            t::WSPR_STATE => {
+                self.runs = runs(4, first != 0, self.runs);
+                false
+            }
+            t::SSTV_TX => {
+                self.runs = runs(8, first == 1 || first == 2, self.runs);
+                false
+            }
+            _ => false,
+        };
+        if hand {
+            self.hand(now);
         }
     }
     fn detach(&mut self, id: u32, now: Instant) {
@@ -570,8 +853,11 @@ impl Inner {
         }
         self.untune(id, now);
         self.unlisten(id, now);
+        for stream in self.watch.keys().filter(|k| k.1 == id).map(|k| k.0).collect::<Vec<_>>() {
+            self.unwatch(stream, id);
+        }
         if self.holder == Some(Holder::Remote(id)) {
-            self.lend_over();
+            self.lend_home();
         }
     }
     /// `id` goes, or its session ends: the last listener's going turns the radio's audio off.
@@ -667,6 +953,15 @@ impl Inner {
             Some(c) => c.role,
             None => return,
         };
+        if let Some((code, detail)) = self.remote_check(id, &f, now) {
+            self.reply(id, t::ERROR, f.seq, &[code, f.ty, f.seq, detail]);
+            return;
+        }
+        let paired = self.clients.get(&id).map_or(false, |c| c.grant.is_some());
+        if paired && f.ty == t::SUBSCRIBE {
+            self.watches(id, &f, now);
+            return;
+        }
         match f.ty {
             t::PING => self.reply(id, t::PONG, f.seq, &f.payload),
             t::BYE => self.end_session(id, now),
@@ -687,8 +982,19 @@ impl Inner {
                 }
                 let free = match role {
                     Role::Local => true,
-                    Role::Remote => self.holder.is_none() || self.holder == Some(Holder::Remote(id)),
+                    Role::Remote => {
+                        let idle = |at: Option<Instant>| at.map_or(true, |a| now.saturating_duration_since(a) >= HOME_IDLE);
+                        self.holder.is_none() || self.holder == Some(Holder::Remote(id))
+                            || (paired && self.holder == Some(Holder::Local) && idle(self.home_at) && !self.sending(now))
+                    }
                 };
+                if paired && self.hand_at.map_or(false, |a| now.saturating_duration_since(a) < HAND_HOLD) {
+                    self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_TAKEN_BACK]);
+                    return;
+                }
+                if role == Role::Local {
+                    self.home_at = Some(now);
+                }
                 if !free {
                     self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_OTHER]);
                     return;
@@ -703,10 +1009,15 @@ impl Inner {
                         self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_OTHER]);
                     }
                 }
+                let took = role == Role::Remote && self.holder == Some(Holder::Local);
                 self.holder = Some(match role {
                     Role::Local => Holder::Local,
                     Role::Remote => Holder::Remote(id),
                 });
+                if took {
+                    self.from_home = true;
+                    self.tell_home(&[LISTEN, REASON_OTHER]);
+                }
                 if self.access == CONTROL {
                     self.reply(id, t::ACCESS, f.seq, &[CONTROL, 0]);
                 } else {
@@ -730,7 +1041,7 @@ impl Inner {
                             self.unkey();
                         }
                         self.untune(id, now);
-                        self.lend_over();
+                        self.lend_home();
                     }
                     self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_GIVEN_BACK]);
                 }
@@ -772,6 +1083,7 @@ impl Inner {
                     if let Some(Holder::Remote(r)) = self.holder.take() {
                         self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_DROPPED]);
                     }
+                    self.from_home = false;
                     self.access = LISTEN;
                     self.streams.clear();
                     self.changed.clear();
@@ -790,7 +1102,22 @@ impl Inner {
                 if ty == t::TUNER_CTL && !read && self.tuned_by.is_none() {
                     self.tuned_by = Some((id, false));
                 }
+                if role == Role::Local && !read {
+                    self.home_at = Some(now);
+                }
                 let seq = self.forward(id, &f, now);
+                if paired && matches!(ty, t::STATE_SET | t::SET_VALUE) {
+                    self.asked.retain(|a| a.0 != seq);
+                    if ty == t::STATE_SET {
+                        self.asked.push((seq, f.payload.first().map_or(false, |m| m & 0x04 != 0)));
+                    } else if let Some(s) = &self.state {
+                        let (rx, mode) = (u32::from_le_bytes([s[0], s[1], s[2], s[3]]), s[8]);
+                        self.moved.push(Moved { at: now, rx, mode, set_mode: false });
+                    }
+                }
+                if ty == t::SUBSCRIBE && role == Role::Local && f.payload.get(1).copied().unwrap_or(0) == 0 {
+                    self.watch_again(f.payload.first().copied());
+                }
                 if let Some(what) = Kind::started(ty, &f.payload) {
                     let on = what != Kind::Js8Auto || f.payload.get(1) != Some(&0);
                     self.sends.retain(|s| s.taken || s.seq != seq); // a number come round: its answer was lost long ago
@@ -802,6 +1129,7 @@ impl Inner {
 
     fn radio_frame(&mut self, f: Frame, now: Instant) {
         self.send_seen(&f, now);
+        self.watch_home(&f, now);
         match f.ty {
             t::PING => {
                 self.to_radio(t::PONG, f.seq, &f.payload);
@@ -833,6 +1161,7 @@ impl Inner {
             t::HELLO_ACK => {
                 self.access = f.payload.get(10).copied().unwrap_or(LISTEN);
                 self.ack = Some(f.payload.clone());
+                self.watch_again(None);
                 if self.access == CONTROL {
                     self.replies_off(now);
                 }
@@ -857,7 +1186,10 @@ impl Inner {
             t::PTT_STATE => {
                 self.on_air = f.payload.first().copied().unwrap_or(0) != 0;
                 if !self.on_air {
-                    self.keyed_by = None;
+                    // the radio ended it (a trip, the TX timer, its operator): a paired device's next repeat keys nothing
+                    if let Some(c) = self.keyed_by.take().and_then(|k| self.clients.get_mut(&k)) {
+                        c.latched = c.grant.is_some();
+                    }
                 }
             }
             t::TUNER_STATE => {
@@ -947,6 +1279,16 @@ impl Hub {
                 replies_seq: None,
                 streams: BTreeMap::new(),
                 changed: BTreeSet::new(),
+                watch: BTreeMap::new(),
+                from_home: false,
+                home_at: None,
+                hand_at: None,
+                state: None,
+                asked: Vec::new(),
+                moved: Vec::new(),
+                runs: 0,
+                tx_at: None,
+                send: REMOTE_MAY_SEND,
                 listens: BTreeMap::new(),
                 sound: Sound::Off,
                 own_stop: None,
@@ -973,9 +1315,40 @@ impl Hub {
         let mut g = lock(&self.inner);
         g.next += 1;
         let id = g.next;
-        g.clients.insert(id, Client { role, sink, dec: Decoder::default() });
+        g.clients.insert(id, Client::new(role, sink, None));
         id
     }
+
+    /// A paired device (remote.rs): every frame it sends goes through `remote_rule` before anything else.
+    pub fn attach_remote(&self, level: Level, sink: Sink) -> u32 {
+        let mut g = lock(&self.inner);
+        g.next += 1;
+        let id = g.next;
+        g.clients.insert(id, Client::new(Role::Remote, sink, Some(level)));
+        id
+    }
+
+    /// The person at the computer changed what a paired device may do: one that may only listen loses its control now.
+    pub fn set_level(&self, id: u32, level: Level) {
+        let now = (self.clock)();
+        let mut g = lock(&self.inner);
+        if let Some(c) = g.clients.get_mut(&id).filter(|c| c.grant.is_some()) {
+            c.grant = Some(level);
+        }
+        if level == Level::Listen && g.holder == Some(Holder::Remote(id)) {
+            if g.keyed_by == Some(id) {
+                g.unkey();
+            }
+            g.untune(id, now);
+            g.lend_home();
+            g.reply(id, t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK]);
+        }
+        g.drop_gone(now);
+    }
+
+    /// The tests of the key-up rules, which stay for the day `REMOTE_MAY_SEND` opens.
+    #[cfg(test)]
+    pub fn open_sends(&self) { lock(&self.inner).send = true; }
 
     /// A client goes: PTT off at once if it was keyed, and a remote's hold ends.
     pub fn detach(&self, id: u32) {
@@ -1019,7 +1392,11 @@ impl Hub {
         let mut g = lock(&self.inner);
         g.routes.retain(|_, r| now.saturating_duration_since(r.at) < ROUTE_AGE);
         if g.keyed_by.is_some() && now.saturating_duration_since(g.ptt_at) >= PTT_LAPSE {
+            let k = g.keyed_by;
             g.unkey();
+            if let Some(c) = k.and_then(|k| g.clients.get_mut(&k)) {
+                c.latched = c.grant.is_some();
+            }
         }
         g.unsend_late(now);
         if g.ack.is_some() && !g.closed && g.ping_at.map_or(true, |p| now.saturating_duration_since(p) >= PING_EVERY) {
