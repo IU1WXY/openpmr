@@ -46,6 +46,7 @@ static uint8_t RadioManagement_PowerStepUse(uint8_t s) { return s; }
 static uint8_t RadioManagement_PowerStepTopIn(int fm) { (void)fm; return 0; }
 static int ab_wait;
 static int Pmr171ChanUi_AbBusy(void) { return ab_wait; }   /* a scan, or a request not yet applied */
+#define RadioManagement_LettingGo() false   /* app-hand: no release waits here: test_pttend */
 static bool Pmr171PttStop_ProgramWaits(void) { return false; }   /* no carrier and no program's send waits here */
 static int carrier;
 static bool Pmr171PttStop_Carrier(void) { return carrier != 0; }   /* TUNE, a tune, the sweep: on the air */

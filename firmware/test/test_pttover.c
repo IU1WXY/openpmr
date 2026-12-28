@@ -170,6 +170,7 @@ static bool c_acall;                     /* A-CALL sends: between two texts its 
 #define Pmr171PttStop_TuneKeyUp(on) ((void)0)
 #define Pmr171PttStop_ProgramWaits() false
 #define Pmr171PttStop_Carrier() false
+#define RadioManagement_LettingGo() false   /* app-hand: no release waits here: test_pttend */
 #else
 void Pmr171PttStop_TuneKeyUp(_Bool on);
 #endif

@@ -482,6 +482,34 @@ static void again(int first, int way)
     CHECK(ts.txrx_mode == TRX_MODE_RX && unkeys == 2, "TX goes on");
 }
 
+/* app-hand: the app's PTT on in the pass that has another holder's release: the over goes on, the app's, and ends with the
+ * app's own release, link or stop, in either order; nobody holding it, it ends within the handler's next pass */
+#define OFF(what) do { ms(11); CHECK(ts.txrx_mode == TRX_MODE_RX && !app_ptt(), "%s: TX goes on", what); ms(700); \
+    CHECK(ts.txrx_mode == TRX_MODE_RX && keyups == 1 && unkeys == 1, "%s: %d key-ups, %d unkeys", what, keyups, unkeys); } while (0)
+static void one_pass(int first, int way)
+{
+    const int port = way == APP ? 0 : 1;
+    NAME("mode %u, %s in the pass %s is let go", mode, way_name[way], way_name[first]);
+    talk(first, 700); key(way, true);
+    ms(1);
+    CHECK(app_ptt(), "the app's PTT was refused");
+    ms(500);
+    CHECK(ts.txrx_mode == TRX_MODE_TX && app_ptt() && unkeys == 0 && keyups == 1, "%d unkeys, %d key-ups", unkeys, keyups);
+    key(way, false); OFF("the app's release");
+    talk(first, 700); key(way, true); key(way, false); OFF("its release in the same pass");
+    talk(first, 700); key(way, true); app_send(port, OP_BYE, false); OFF("its link gone in the same pass");
+    talk(first, 700); key(way, true); ms(300); app_send(port, OP_BYE, false); OFF("its link gone later");
+    talk(first, 700); app_send(port, OP_BYE, false); key(way, true); OFF("its link gone before the press");
+    talk(first, 700); key(way, true); key_in(OPCTL_KEY_REFUSE, now_ms, false, now_ms); OFF("the take-back key in the same pass");
+    talk(first, 700); key(way, true); P = &ports[port]; run(opctl_drop(&P->ctl, OPP_LAPSED)); OFF("its link lapsed in the same pass");
+    talk(first, 700); key(way, true); ms(300); tx_lock = true; RadioManagement_Pmr171TxRecheck(); ms(1); tx_lock = false;
+    CHECK(ts.txrx_mode == TRX_MODE_RX && unkeys == 1, "a refusal: TX goes on"); key(way, false); OFF("a refusal, then the release");
+    talk(first, 700); RadioManagement_TailStop(); key(way, true); OFF("a stop before the press");
+    talk(first, 700); tx_lock = true; key(way, true); OFF("TX lock");
+    if (first == way) return;
+    rest(); key(first, true); ms(700); key(way, true); key(first, false); OFF("the press first, the release after it");
+}
+
 static void timer(void)             /* the TX timer, 40 s */
 {
     NAME("mode %u, the TX timer", mode);
@@ -506,6 +534,8 @@ int main(int argc, char **argv)     /* -v: when each over ended */
         power();
         for (int first = 0; first < WAYS; first++) for (int way = 0; way < WAYS; way++) again(first, way);
         timer();
+        static const int let[] = { CAT, CAT_BT, FT817, APP, APP_BT, BT_MIC };   /* a release that is a message, taken where it is read */
+        for (unsigned i = 0; i < sizeof let / sizeof let[0]; i++) for (int way = APP; way <= APP_BT; way++) one_pass(let[i], way);
     }
     refused_held();
     printf("pttend: %d checks, %d failed\n", checks, fails);
