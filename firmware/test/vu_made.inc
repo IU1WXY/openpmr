@@ -18,6 +18,12 @@
 #ifndef VU70_HOLD
 #define VU70_HOLD 1u
 #endif
+#ifndef VU70_EDGE_W
+#define VU70_EDGE_W 4.6f
+#endif
+#ifndef VU70_FM_EDGE_DBM
+#define VU70_FM_EDGE_DBM (-13.0f)
+#endif
 #ifndef VU70_FM_LOW_DBM
 #define VU70_FM_LOW_DBM (-12.0f)
 #endif
@@ -71,6 +77,6 @@
 #define VU70_TONES_READ 1u
 #endif
 #ifndef VU70_SB_STOCK_DBM
-#define VU70_SB_STOCK_DBM 12.0f
+#define VU70_SB_STOCK_DBM 13.0f
 #endif
 #endif

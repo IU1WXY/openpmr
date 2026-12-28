@@ -27,6 +27,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 1 | `VU70_CHIP_LEAST_W`, 3.0 W | 13, worked out | over 3.2 a level up could reach the 6 W stop | **SWR 2 doesn't show at the least power** |
 | 1 | `VU70_HZ_CHIP`, 432000000 Hz | 42 | a stretch stays shut that needn't | its lowest level is over 5 W there: key-ups end at the 6 W stop |
 | 1 | `VU70_HOLD`, 0 | 42 | 1 for nothing: 2.7 to 3 W stands, SWR 2 shows from about 2.1 | level 0 just under 3 W: level 1 follows, up to 5.4 W |
+| 1 | `VU70_EDGE_W`, 0 W: level 0 at `VU70_HZ_CHIP` itself | 42 | a stretch stays shut that needn't | key-ups at the edge end at the 6 W stop at 13.8 V |
 | 2 | `VU2M_REV_LINE`, 0 counts a watt | 14 | as bit 1's | as bit 1's |
 | 2 | `VU2M_LEAST_W`, 2.0 W | 14, worked out | 79 ("too little power here") where the drive is short | as bit 1's |
 | 2 | `VU2M_TONES_READ`, 0 | 43 | sideband opens unseen | - |
@@ -35,25 +36,27 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 4 | `VU70_LOW_READ`, 0 | 36 | the start is too strong | a slower climb |
 | 4 | `VU70_MID_READ`, 0 | 37 | over the aim until the meter turns it down | 79 between 430 and 446 MHz |
 | 4 | `VU70_SUPPLY_READ`, 0 | 40 | over 1.23 times: the first moment can pass 5 W | none |
-| 4 | `VU70_SETTLE`, 250 ms | 41 | a slower climb | power turned down on a high reading, SWR read low that long |
+| 4 | `VU70_SETTLE`, 250 ms: the meter's wait and the drive rule's, one number | 41 | a slower climb | power turned down on a high reading, SWR read low that long |
 | 4 | `VU70_TONES_READ`, 0 | G | sideband opens unseen | - |
 
-- **It also stops on a number out of reason:** reflected under 0.7 or over 1.4 times forward's counts a watt; 6 counts or fewer back at SWR 2 and the least watts; a least of 4 W or more; `VU70_HZ_CHIP` not between 430 and 446 MHz. A wrong number inside those bounds still builds: the review and O1 to O3 are what is left for it. Reflected at half of forward's counts a watt stops the build: every least would double, which the 6 W stop has no room for. On a radio whose reflected detector reads as its forward one, any number inside them still trips on a 3:1.
+- **It also stops on a number out of reason:** reflected under 0.7 or over 1.4 times forward's counts a watt; 6 counts or fewer back at SWR 2 and the least watts; a least of 4 W or more; `VU70_HZ_CHIP` not between 430 and 446 MHz; 1.23 times `VU70_EDGE_W` at 6 W or more; a settle time not between 100 and 1000 ms. A wrong number inside those bounds still builds: the review and O1 to O3 are what is left for it. Reflected at half of forward's counts a watt stops the build: every least would double, which the 6 W stop has no room for. On a radio whose reflected detector reads as its forward one, any number inside them still trips on a 3:1.
 - **A number the bench confirms as it stands** keeps its row in the list, with a 1 at its end, and the row and date beside it in `vu_bench.h`.
 
-**The stray signals each step rests on,** dBm at the port of one radio on one bench, ours against the stock's strongest on that band in that mode. The build stops where ours is over, or either isn't read.
+**The stray signals each step rests on,** dBm at the port of one radio on one bench, ours against the stock's strongest on that band in that mode. Each is the analyzer's figure with its 40 dB attenuator added back, never dBc, and the sweep's file is named beside it in `vu_bench.h` as it is typed in, so the reviewer can open it; the files behind the figures already there aren't named in this repository. The build stops where ours is over, where either isn't read, and where ours is more than 20 dB under the stock's: that is the 40 dB forgotten or dBc typed in, before it is a clean radio. A wrong sign, or the highest of several sweeps that scatter, still passes: the review looks at the sweeps. `test_vu_waits` holds the two stock figures already read a second time. The watts are checked too: sideband needs a row on each band at 3.5 W or more, the most a key-up aims at, and no row of narrow FM is under its least.
 
 | Bit | Name | Row, watts | Ours | Stock's |
 |---|---|---|---|---|
-| 1 | `VU70_FM_LOW_DBM` | 42, `VU70_HZ_CHIP` to 440 MHz, about 4.85 | **not read** | -11.0 (446.000, 6.8 W) |
+| 1 | `VU70_FM_EDGE_DBM` | 42, at `VU70_HZ_CHIP` itself, `VU70_EDGE_W` | **not read** | -11.0 (446.000, 6.8 W) |
+| 1 | `VU70_FM_LOW_DBM` | 42, above it to 440 MHz, about 4.85 | **not read** | -11.0 |
 | 1 | `VU70_FM_446_DBM` | 3, 446.000, 3.95 | -17.1 | -11.0 |
 | 2 | `VU2M_SB_WEAK_DBM` | the three key-ups asked after row 42, 146.520, 0.32 | **not read** | +4.8 (146.520 USB) |
 | 2 | `VU2M_SB_1W_DBM`, `VU2M_SB_3W_DBM`, `VU2M_SB_5W_DBM` | 27 and 28 Dec, 146.520, 1.18, 2.99, 5.03 | +4.5, +2.5, -2.5 | +4.8 |
 | 2 | `VU2M_SB_LO_1W_DBM`, `VU2M_SB_LO_3W_DBM` | 44, 144.010, 1.2 and 3 | **not read** | +4.8 |
 | 2 | `VU2M_SB_HI_1W_DBM`, `VU2M_SB_HI_3W_DBM` | 44, 147.990, 1.2 and 3 | **not read** | +4.8 |
 | 4 | `VU70_SB_430_DBM`, `VU70_SB_446_DBM`, `VU70_SB_449_DBM` | 26, 2.57, 2.72, 2.64 | +9.0, +8.4, +8.7 | **not read**: row C |
+| 4 | `VU70_SB_430_4W_DBM`, `VU70_SB_446_4W_DBM` | 26, 430.010 at 4.11, 446.000 at 4.16 | +12.7, +12.7 | **not read** |
 
-- 0.3 dB at 1.18 W is less than two runs of one line differ by (0.5 dB). Row 26 also has +12.7 at 4.1 W, more than bit 4 aims at (3.5 W).
+- 0.3 dB at 1.18 W is less than two runs of one line differ by (0.5 dB). Bit 4 aims at 3.5 W, and nothing was read between 2.7 and 4.1 W, so +12.7 is what the stock's has to reach.
 
 ## 3. What the build doesn't wait for
 | What | Where | Row | What it decides |
@@ -64,7 +67,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 
 ## 4. The order on the day
 1. The step's numbers and stray signals go into `vu_bench.h`, with their rows. `make run-vuopen` in `firmware`: the made-up numbers still pass, a step that has all its own is keyed on them, and one that hasn't lists what it waits on.
-2. `PMR171_VU_OPEN` up by the step's bit. `test_vu_open_own` then runs the switch as it stands on the file's own numbers. In a copy with made-up numbers typed in, `make run-vuopen` passed with bit 1 and with bit 2. What fails then is what tells of the image as shipped: `test_keyup_ops`, `test_meters`, `test_txrefuse`, `test_txswitch_2m`, `test_txswitch_70`, `test_unknown_board`; with bit 2 also `test_spur`, `test_linktxoff_glue`, `test_tuneoff`, `test_txp_glue`, `test_txpolicy`. Those are changed to the new step, never dropped. Bit 4 was not tried that way.
+2. `PMR171_VU_OPEN` up by the step's bit. `test_vu_open_own` then runs the switch as it stands on the file's own numbers. In a copy with made-up numbers typed in, `make run-vuopen` passed with bit 1 and with bit 2. What fails then is what tells of the image as shipped: `test_keyup_ops`, `test_meters`, `test_txrefuse`, `test_txswitch_2m`, `test_txswitch_70`, `test_unknown_board`; with bit 2 also `test_spur`, `test_linktxoff_glue`, `test_tuneoff`, `test_txp_glue`, `test_txpolicy`. Those are changed to the new step, never dropped. With bit 4 the review tried it: `run-vuopen` passes, and seven programs fail, all on what the shipped image says: `test_keyup_ops`, `test_txp_glue`, `test_txpolicy`, `test_txrefuse`, `test_txswitch_2m`, `test_txswitch_70` and `test_unknown_board` (its shipped-image part alone: an unknown board is still refused). Eight others didn't build in that copy, with the switch at 0 either, for want of libraries.
 3. The words (vu-open-words.md), the transmit review, the firmware build and its merge check.
 4. **The step's own pull request stays unmerged until O1 to O3 have passed on the image of its own head.** They are the first proof that the SWR trip acts. O3 failing means the step goes back to off.
 5. The rest of section 5, then the second radio. The next step only after they pass.
@@ -87,4 +90,10 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 
 ## 6. What was tested, with the switch at 0 in the image
 - `test_vu_open0` to `7`, `test_vu_ways0` to `7`: every sum of the bits, on made-up numbers. Every 5 kHz from 100 to 530 MHz in nine sounds by the cores; then PTT, paddle, CAT and the FT-817, VOX, keyboard, a link's or the radio's own send, TUNE, split (which a shift uses), XIT and keyed moves, 15 sounds at 21 frequencies, through the fork's own key-up text and the whole carrier glue. A scan and a channel set the dial and the sound, and are walked as that, not by their own code. 29 of 29 broken copies were caught (`6b29e9b7a`).
-- **Not checked:** the 1750 Hz burst, which the review expects to be missing on the BK4819's own FM; our stray signals at 449.990 by that FM.
+- **The radio's own digital sends** (FT8, JS8, WSPR, SSTV, Olivia, Hell) are known as such before the key-up's checks, not after them: in sideband on 2 m and 70 cm they are refused with 80 before PA9 moves, and their own pre-checks (`Pmr171TxCarrier_OwnNo`) say so before a send starts. The walk asks for them as the radio does, by `Pmr171Ft8_OwnKeyUp`, so it sees when the flag is set. From 1.8 to 54 MHz the same walk finds each key-up in USB and LSB answered alike with and without a send, and the pre-check always silent.
+- **The 1750 Hz burst** starts nothing where the BK4819 makes the FM (6 m in narrow FM, 70 cm at bit 1), and says "No tone burst here in narrow FM". It was silent there before, with nothing shown.
+- **A bit lifts "values not known" on its own band alone** (`txsw_missing`).
+- **Not checked:** our stray signals at 449.990 by the BK4819's own FM: no row and no list asks for them, and the review of 28 Dec wants them before bit 1.
+
+## 7. The bench image after its next merge of master
+Today's bench image isn't touched. Once its branch takes this one in, 70 cm is refused there (57), and so are FM by the IF path (70) and sideband from the computer (80): rows 14, 36 to 41, 43 and 44 can't key. It then needs three switches in its build: `PMR171_VU_CONFIRM` 3, `PMR171_VU_FM_IF` 1 and `PMR171_VU_SB_SOUND` 1. Two files conflict in that merge (the review's trial). They belong to the bench image alone, never to a release.

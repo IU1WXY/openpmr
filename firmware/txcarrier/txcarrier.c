@@ -174,11 +174,23 @@ VU_WAITS(VU_READ)
 VU_PAIRS(VU_PAIR)
 #undef VU_PAIR
 _Static_assert(VU70_HZ_CHIP > VU70_HZ_A && VU70_HZ_CHIP < VU70_HZ_B, "VU70_HZ_CHIP is out of reason: 430 to 446 MHz");
+_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_W * 1.23f < TXC_VU_CAP_W, "VU70_EDGE_W is too high: VU70_HZ_CHIP has to go up");
+_Static_assert(VU2M_SETTLE >= 100u && VU2M_SETTLE <= 1000u, "VU2M_SETTLE is out of reason: 100 to 1000 ms");
+_Static_assert(VU70_SETTLE >= 100u && VU70_SETTLE <= 1000u, "VU70_SETTLE is out of reason: 100 to 1000 ms");
+uint32_t txc_vuf_settle_ms(uint32_t hz) { return hz >= VU70_HZ_A ? VU70_SETTLE : VU2M_SETTLE; }
 #define VU_STRAY(bit, ours, watts, stock, row) \
     _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((ours) > VU_NOT_READ && (stock) > VU_NOT_READ), #ours " beside " #stock " is not read: " row); \
-    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (ours) <= (stock), #ours " is over " #stock ": " row);
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (ours) <= (stock), #ours " is over " #stock ": " row); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (ours) >= (stock) - 20.0f, #ours " is over 20 dB under " #stock ", the 40 dB left out or dBc? " row); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit) & VU_70_FM) || (watts) >= VU70_CHIP_LEAST_W, #ours " was read under the least watts of narrow FM: " row);
 VU_STRAYS(VU_STRAY)
 #undef VU_STRAY
+#define VU_AIM_2M(bit, ours, watts, stock, row) + ((bit) == VU_2M_SB && (watts) >= TXC_VUF_AIM_W)
+#define VU_AIM_70(bit, ours, watts, stock, row) + ((bit) == VU_70_SB && (watts) >= TXC_VUF_AIM_W)
+_Static_assert(0 VU_STRAYS(VU_AIM_2M) > 0, "2 m in sideband has no stray signal at the watts it aims at");
+_Static_assert(0 VU_STRAYS(VU_AIM_70) > 0, "70 cm in sideband has no stray signal at the watts it aims at");
+#undef VU_AIM_2M
+#undef VU_AIM_70
 static const txc_vuc_t vu_70_a[] = { VU70_DRIVE_A }, vu_70_b[] = { VU70_DRIVE_B }, vu_70_c[] = { VU70_DRIVE_C };
 #define VU70_IF(what, lo, hi, start, last, c) { 6u, 2u, TXC_VU_70, what, lo, hi, VU70_LEAST_W, TXC_VU_IF, TXC_VU_70_IF_READY, start, last, 1.0f, 1.0f, c, sizeof c / sizeof c[0] }
 static const txc_vu_t vu_bands[] = {            /* the least watts: 1.8 and 3.0 W worked out, with reflected's counts a watt as forward's */

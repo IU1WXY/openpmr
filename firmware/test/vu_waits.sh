@@ -12,12 +12,12 @@ build() { o=$1; shift; $cc -include test/vu_made.inc -DPMR171_VU_OPEN="$o" "$@" 
 stops() { o=$1 w=$2; shift 2; if build "$o" "$@"; then no "step $o with $*: builds"; fi; grep -qF -- "$w" "$dir/err" || { head -5 "$dir/err"; no "step $o with $*: stopped by something else than \"$w\""; }; }
 builds() { build "$@" || { head -5 "$dir/err"; no "step $*: doesn't build"; }; }
 
-numbers='1:VU70_CHIP_REV_LINE:0.0f 1:VU70_CHIP_LEAST_W:3.0f 1:VU70_HZ_CHIP:432000000u 1:VU70_HOLD:0u 2:VU2M_REV_LINE:0.0f 2:VU2M_LEAST_W:2.0f 2:VU2M_TONES_READ:0u
+numbers='1:VU70_CHIP_REV_LINE:0.0f 1:VU70_CHIP_LEAST_W:3.0f 1:VU70_HZ_CHIP:432000000u 1:VU70_HOLD:0u 1:VU70_EDGE_W:0.0f 2:VU2M_REV_LINE:0.0f 2:VU2M_LEAST_W:2.0f 2:VU2M_TONES_READ:0u
 4:VU70_REV_LINE:0.0f 4:VU70_LEAST_W:3.0f 4:VU70_LOW_READ:0u 4:VU70_MID_READ:0u 4:VU70_SUPPLY_READ:0u 4:VU70_SETTLE:250u 4:VU70_TONES_READ:0u'
-strays='1:VU70_FM_LOW_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_446_DBM:VU70_FM_STOCK_DBM 2:VU2M_SB_WEAK_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_1W_DBM:VU2M_SB_STOCK_DBM
+strays='1:VU70_FM_EDGE_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_LOW_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_446_DBM:VU70_FM_STOCK_DBM 2:VU2M_SB_WEAK_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_1W_DBM:VU2M_SB_STOCK_DBM
 2:VU2M_SB_3W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_5W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_3W_DBM:VU2M_SB_STOCK_DBM
 2:VU2M_SB_HI_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_HI_3W_DBM:VU2M_SB_STOCK_DBM 4:VU70_SB_430_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_446_DBM:VU70_SB_STOCK_DBM
-4:VU70_SB_449_DBM:VU70_SB_STOCK_DBM'
+4:VU70_SB_449_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_430_4W_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_446_4W_DBM:VU70_SB_STOCK_DBM'
 
 for o in 0 1 2 3 4 5 6 7; do builds $o; done
 n=0
@@ -55,16 +55,37 @@ out 2 "VU2M_LEAST_W: no room" -DVU2M_LEAST_W=21.0f
 out 1 "VU70_CHIP_LEAST_W: no room" -DVU70_CHIP_LEAST_W=4.0f
 out 4 "VU70_LEAST_W: no room" -DVU70_LEAST_W=26.0f
 for hz in 430000000u 446000000u 43300000u 4330000000u; do out 1 "VU70_HZ_CHIP is out of reason" -DVU70_HZ_CHIP=$hz; done
+out 1 "VU70_EDGE_W is too high" -DVU70_HZ_CHIP=430100000u -DVU70_EDGE_W=5.42f
+out 1 "VU70_EDGE_W is too high" -DVU70_EDGE_W=4.88f
+builds 1 -DVU70_EDGE_W=4.87f
+out 1 "VU70_FM_EDGE_DBM was read under the least watts of narrow FM" -DVU70_EDGE_W=2.8f
+for ms in 0u 25u 25000u; do out 4 "VU70_SETTLE is out of reason" -DVU70_SETTLE=$ms; done
+# the stock's two figures already read, held here a second time: with one typed wrong, ours beside it would pass
+for e in 'VU70_FM_STOCK_DBM (-11.0f)' 'VU2M_SB_STOCK_DBM 4.8f'; do grep -qF "#define $e " meters/vu_bench.h || no "vu_bench.h doesn't have $e"; done
+# the review's wrong ones: the 40 dB left out, dBc, and the stock's point lost
+out 2 "VU2M_SB_LO_1W_DBM is over 20 dB under" -DVU2M_SB_LO_1W_DBM='(-34.0f)'
+out 2 "VU2M_SB_LO_1W_DBM is over 20 dB under" -DVU2M_SB_LO_1W_DBM='(-36.0f)'
+out 2 "VU2M_SB_1W_DBM is over 20 dB under" -DVU2M_SB_STOCK_DBM=48.0f
+# the watts of the list: each set to 0.01, and the one row at the most a key-up aims at left out
+for e in 's/^\( *X(VU_[A-Z0-9_]*, [A-Z0-9_]*_DBM, \)[0-9.]*f/\10.01f/' 's/5\.03f/3.4f/' 's/4\.1[16]f/3.4f/'; do
+    mkdir -p "$dir/w" && cp meters/*.h "$dir/w/" && sed "$e" meters/vu_open.h > "$dir/w/vu_open.h"
+    if cmp -s meters/vu_open.h "$dir/w/vu_open.h"; then no "the list's watts: $e changes nothing"; fi
+    if ${cc%% *} -I"$dir/w" ${cc#* } -DPMR171_VU_OPEN=0 -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; then no "the list's watts: $e builds"; fi
+    grep -q 'in sideband has no stray signal at the watts it aims at' "$dir/err" || { head -5 "$dir/err"; no "the list's watts: stopped by something else"; }
+    wrong=$((wrong + 1))
+done
 builds 7 -DVU2M_REV_LINE=36.0f -DVU70_REV_LINE=41.9f -DVU70_CHIP_REV_LINE=21.1f
 
 s=0
 for e in $strays; do
     bit=${e%%:*} stock=${e##*:} name=${e#*:} name=${name%:*} s=$((s + 1))
-    row=$(sed -n "s/^ *X(\(VU_[A-Z0-9_]*\), $name, [0-9.]*f, \([A-Z0-9_]*\), \".*/\1 \2/p" meters/vu_open.h)
+    row=$(sed -n "s/^ *X(\(VU_[A-Z0-9_]*\), $name, [A-Z0-9_.]*f*, \([A-Z0-9_]*\), \".*/\1 \2/p" meters/vu_open.h)
     case "$bit $row" in "1 VU_70_FM $stock" | "2 VU_2M_SB $stock" | "4 VU_70_SB $stock") ;; *) no "$name isn't in vu_open.h's list at step $bit beside $stock: \"$row\"";; esac
     grep -q "\`$name\`" ../docs/reports/vu-open.md || no "$name isn't in docs/reports/vu-open.md"
     stops "$bit" "$name beside $stock is not read" "-D$name=VU_NOT_READ"
     stops "$bit" "$name is over $stock" "-D$name=($stock+0.1f)"
+    stops "$bit" "$name is over 20 dB under $stock" "-D$name=($stock-20.1f)"
+    builds "$bit" "-D$name=($stock-19.9f)"
     stops "$bit" "$name beside $stock is not read" "-D$stock=VU_NOT_READ"
     builds $((7 - bit)) "-D$name=VU_NOT_READ"
 done

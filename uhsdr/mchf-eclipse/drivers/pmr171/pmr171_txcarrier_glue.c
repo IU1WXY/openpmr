@@ -55,7 +55,7 @@ static struct { uint32_t hz; float aim_w, w, f; } txc_vu_was, txc_vu_now;   /* f
 static uint8_t txc_vuf_on;              /* vu-2m-drive: keyed on V/UHF by the IF path, the I/Q factor by txc_vuf_next */
 static txc_vuf_t txc_vuf;
 static float txc_vuf_amp;               /* the key-up's sound: its peak at the ALC's knee */
-static uint32_t txc_vuf_ms;             /* its last step, or its start: the forward reading may be high for TXC_VUF_SETTLE_MS */
+static uint32_t txc_vuf_ms;             /* its last step, or its start: the forward reading may be high for txc_vuf_settle_ms */
 static txc_vul_t txc_vul, txc_vul_70;   /* vu-2m-next: this unit's curve, from its steady carriers; vu-70-side: a band each */
 static txc_vue_t txc_vue[2];            /* and the curve undone for a mode without one: the main loop makes the idle table, one byte makes it live */
 static volatile uint8_t txc_vue_live, txc_vue_on;
@@ -271,11 +271,9 @@ int Pmr171TxCarrier_SpurRefused(uint32_t hz)
 }
 
 /* vu-2m-numbers: a band keyed by the BK4819's own FM alone (70 cm), asked for something else: the reason that names what, 0 none */
-uint8_t Pmr171TxCarrier_VuNo(uint32_t hz)
+static uint8_t vu_no(const txc_in_t *in, uint32_t hz)
 {
-    txc_in_t in;
-    (void)txc_fill(&in, hz);    /* the path, the mode, the width and the source are set before anything that can fail */
-    const txc_refuse_t r = txc_refused(&in);
+    const txc_refuse_t r = txc_refused(in);
     const uint8_t no = (uint8_t)(r == TXC_NK_VU_MIC ? TXR_VU_MIC : r == TXC_NK_VU_NARROW ? TXR_VU_NARROW : r == TXC_NK_VU ? TXR_VU_MODE : TXR_NONE);
     uint8_t limit_w;
     float need_w;
@@ -285,6 +283,25 @@ uint8_t Pmr171TxCarrier_VuNo(uint32_t hz)
         return (uint8_t)TXR_VU_WATT;
     }
     return no;
+}
+
+uint8_t Pmr171TxCarrier_VuNo(uint32_t hz)
+{
+    txc_in_t in;
+    (void)txc_fill(&in, hz);    /* the path, the mode, the width and the source are set before anything that can fail */
+    return vu_no(&in, hz);
+}
+
+/* vu-open: what VuNo will say at the key-up of one of the radio's own digital sends, whose sound is no microphone's whatever is picked: a
+ * send asks before it starts, so its user reads why at once */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz)
+{
+    txc_in_t in;
+    (void)txc_fill(&in, hz);
+    in.tune = 0u;
+    in.dsp_sound = 1u;
+    vu_path_in(&in);
+    return vu_no(&in, hz);
 }
 
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz)
@@ -686,7 +703,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
  * A write that fails keeps P and 0x36 as they were, so the next reading tries again. */
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
 {
-    if (txc_keyed && fwd_w >= 0.0f && HAL_GetTick() - txc_vuf_ms >= TXC_VUF_SETTLE_MS)
+    if (txc_keyed && fwd_w >= 0.0f && HAL_GetTick() - txc_vuf_ms >= txc_vuf_settle_ms(txc_key_hz))
     {
         txc_read_hz = txc_key_hz;   /* a result soon after a move can hold reads from before it */
     }
@@ -694,7 +711,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     {   /* vu-2m-drive: 2 m by the IF path: fwd_w is its row's own watts, fit_w the 6 W stop's, the I/Q factor the drive */
         const float was = txc_vuf.f;
         const uint32_t now = HAL_GetTick();
-        const int early = now - txc_vuf_ms < TXC_VUF_SETTLE_MS;
+        const int early = now - txc_vuf_ms < txc_vuf_settle_ms(txc_key_hz);
         if (!txc_vuf.held && !early && !txc_vuf.capped && txc_vuf.wait == 0u)
         {
             txc_vul_add(vul(txc_vuf.b), txc_vuf.b, txc_key_hz, was, fwd_w);

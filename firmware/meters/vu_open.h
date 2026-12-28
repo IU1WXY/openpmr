@@ -37,6 +37,7 @@ _Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 7, "PMR171_VU_OPEN: 0 to
     X(VU_70_FM, VU70_CHIP_LEAST_W, 3.0f, "row 13, worked out", 0) \
     X(VU_70_FM, VU70_HZ_CHIP, 432000000u, "row 42", 0) \
     X(VU_70_FM, VU70_HOLD, 0u, "row 42", 0) \
+    X(VU_70_FM, VU70_EDGE_W, 0.0f, "row 42, level 0 at VU70_HZ_CHIP", 0) \
     X(VU_2M_SB, VU2M_REV_LINE, 0.0f, "row 14", 0) \
     X(VU_2M_SB, VU2M_LEAST_W, 2.0f, "row 14, worked out", 0) \
     X(VU_2M_SB, VU2M_TONES_READ, 0u, "row 43", 0) \
@@ -58,9 +59,14 @@ _Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 7, "PMR171_VU_OPEN: 0 to
 
 /* What each step rests on: our strongest stray signal and the stock's strongest on the same band in the same mode, dBm at the port of one
  * radio on one bench (vu_bench.h), with the row and about the watts it was read at, or will be.  The owner's bar (28 Dec 2026): ours no
- * stronger.  With that bit the build stops where one is stronger, or either isn't read */
+ * stronger.  Each figure is the analyzer's with its 40 dB attenuator added back, and the sweep's file is named beside it in vu_bench.h, so a
+ * reviewer can open it.  With that bit the build stops where one is stronger, where either isn't read, or where ours is more than 20 dB
+ * under the stock's: that is the 40 dB forgotten, or dBc for dBm, before it is a clean radio.  A wrong sign can still pass: the review opens
+ * the sweeps.  The watts count too: 2 m and 70 cm in sideband each need a row at the most a key-up aims at (TXC_VUF_AIM_W) or over, and no
+ * row of narrow FM is under its least */
 #define VU_STRAYS(X) \
-    X(VU_70_FM, VU70_FM_LOW_DBM, 4.85f, VU70_FM_STOCK_DBM, "row 42, at VU70_HZ_CHIP and up to 440 MHz") \
+    X(VU_70_FM, VU70_FM_EDGE_DBM, VU70_EDGE_W, VU70_FM_STOCK_DBM, "row 42, at VU70_HZ_CHIP itself") \
+    X(VU_70_FM, VU70_FM_LOW_DBM, 4.85f, VU70_FM_STOCK_DBM, "row 42, above it, up to 440 MHz") \
     X(VU_70_FM, VU70_FM_446_DBM, 3.95f, VU70_FM_STOCK_DBM, "row 3, 446.000") \
     X(VU_2M_SB, VU2M_SB_WEAK_DBM, 0.32f, VU2M_SB_STOCK_DBM, "the three key-ups asked after row 42, 146.520") \
     X(VU_2M_SB, VU2M_SB_1W_DBM, 1.18f, VU2M_SB_STOCK_DBM, "row 27, 146.520") \
@@ -71,7 +77,9 @@ _Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 7, "PMR171_VU_OPEN: 0 to
     X(VU_2M_SB, VU2M_SB_HI_1W_DBM, 1.2f, VU2M_SB_STOCK_DBM, "row 44, 147.990") \
     X(VU_2M_SB, VU2M_SB_HI_3W_DBM, 3.0f, VU2M_SB_STOCK_DBM, "row 44, 147.990") \
     X(VU_70_SB, VU70_SB_430_DBM, 2.57f, VU70_SB_STOCK_DBM, "row 26, 430.010") \
+    X(VU_70_SB, VU70_SB_430_4W_DBM, 4.11f, VU70_SB_STOCK_DBM, "row 26, 430.010") \
     X(VU_70_SB, VU70_SB_446_DBM, 2.72f, VU70_SB_STOCK_DBM, "row 26, 446.000") \
+    X(VU_70_SB, VU70_SB_446_4W_DBM, 4.16f, VU70_SB_STOCK_DBM, "row 26, 446.000") \
     X(VU_70_SB, VU70_SB_449_DBM, 2.64f, VU70_SB_STOCK_DBM, "row 26, 449.990")
 
 #endif

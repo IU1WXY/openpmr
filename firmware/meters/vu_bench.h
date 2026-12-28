@@ -41,7 +41,7 @@
 #ifndef VU2M_REV_LINE
 #define VU2M_REV_LINE 0.0f     /* reflected's counts a watt: not read, so 2 m stays refused (59) */
 #endif
-#define VU2M_SETTLE   250u     /* ms that forward reads high after the drive goes on */
+#define VU2M_SETTLE   250u     /* ms that forward reads high after the drive goes on: the meter and the drive rule both wait it */
 #else
 #error "no bench row at this oscillator level: add its block"
 #endif
@@ -67,6 +67,11 @@
 /* The BK4819's own narrow FM (chip) there.  Reflected's counts a watt: not read, so refused (59); the least watts, worked out from it.
  * VU70_HOLD 1: txc_vu_next stays on a level under the least when the next would pass the band's 5 W top (by the line above, level 0 just
  * over 440 MHz gives a little under 3 W, and level 1 then up to 5.4).  Level 0 at 432.010, 433, 435 and 440 MHz (row 42) decides it */
+/* the analyzer's watts at level 0 at VU70_HZ_CHIP itself: the least the radio can send there.  1.23 times it, a supply of 13.8 V, must stay
+ * under the 6 W stop, or the build stops: with the edge moved, read it again */
+#ifndef VU70_EDGE_W
+#define VU70_EDGE_W 0.0f
+#endif
 #ifndef VU70_CHIP_REV_LINE
 #define VU70_CHIP_REV_LINE 0.0f
 #endif
@@ -118,13 +123,17 @@
 #endif
 
 /* vu-open: the strongest stray signal of each path and of the stock beside it, dBm at the port, 12.0 V, the 40 dB attenuator taken off (VU_STRAYS
- * in vu_open.h has the rows and the watts).  Read as single sweeps or max hold; two runs of one line differ by about 0.5 dB */
+ * in vu_open.h has the rows and the watts).  Read as single sweeps or max hold; two runs of one line differ by about 0.5 dB.  A figure typed in here: the analyzer's with the 40 dB added
+ * back, never dBc, and beside it the name of the sweep's file */
 #define VU_NOT_READ (-999.0f)
 #ifndef VU70_FM_STOCK_DBM
 #define VU70_FM_STOCK_DBM (-11.0f)     /* 2nd harmonic, 446.000, 6.8 W: -11 to -14 */
 #endif
 #ifndef VU70_FM_446_DBM
 #define VU70_FM_446_DBM (-17.1f)     /* 2nd harmonic, level 1 */
+#endif
+#ifndef VU70_FM_EDGE_DBM
+#define VU70_FM_EDGE_DBM VU_NOT_READ
 #endif
 #ifndef VU70_FM_LOW_DBM
 #define VU70_FM_LOW_DBM VU_NOT_READ
@@ -161,6 +170,12 @@
 #endif
 #ifndef VU70_SB_430_DBM
 #define VU70_SB_430_DBM 9.0f     /* dial less twice the IF */
+#endif
+#ifndef VU70_SB_430_4W_DBM
+#define VU70_SB_430_4W_DBM 12.7f     /* dial less twice the IF, as the next at 4 W: a key-up aims at 3.5 W, and between 2.6 and 4.1 W nothing was read */
+#endif
+#ifndef VU70_SB_446_4W_DBM
+#define VU70_SB_446_4W_DBM 12.7f
 #endif
 #ifndef VU70_SB_446_DBM
 #define VU70_SB_446_DBM 8.4f     /* the image */

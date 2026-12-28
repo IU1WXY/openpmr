@@ -171,7 +171,7 @@ static run_t run(uint32_t hz, uint8_t step, float drive, float volts_w, float me
         r.over_ms += w > 6.0f ? 50u : 0u;
         settled = w;
         if (l.low) break;
-        (void)txc_vuf_next(&l, t, meters_vu_fwd_w(m, c), meters_vu_stop_w(m, c), since < TXC_VUF_SETTLE_MS);
+        (void)txc_vuf_next(&l, t, meters_vu_fwd_w(m, c), meters_vu_stop_w(m, c), since < txc_vuf_settle_ms(446000000u));
         since = l.f != f ? 0u : since + 50u;
         CHECK(l.f <= txc_vuf_top(b, hz) + 1e-6f, "%u Hz: over the top", (unsigned)hz);
     }
@@ -243,8 +243,8 @@ static float climb(txc_vuf_t *l, uint32_t hz, uint8_t step, float drive, float v
     for (unsigned i = 0; i < n && !l->low; i++) {
         const float f = l->f, w = volts_w * radio(hz, f * drive), c = count_of(m, w);
         most = w > most ? w : most;
-        if (since >= TXC_VUF_SETTLE_MS) *read_hz = hz;
-        (void)txc_vuf_next(l, txc_vu_target_w(step), meters_vu_fwd_w(m, c), meters_vu_stop_w(m, c), since < TXC_VUF_SETTLE_MS);
+        if (since >= txc_vuf_settle_ms(hz)) *read_hz = hz;
+        (void)txc_vuf_next(l, txc_vu_target_w(step), meters_vu_fwd_w(m, c), meters_vu_stop_w(m, c), since < txc_vuf_settle_ms(hz));
         since = l->f != f ? 0u : since + 50u;
     }
     return most;

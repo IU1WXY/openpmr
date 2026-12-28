@@ -362,7 +362,7 @@ static void t_vu2m_curve(void)
         const float f = txc_vuf.f, w = txc_vuc_w(b, f) * txc_vuf_gain(b, 147990000u);
         tick_ms += 50u;
         const uint32_t since = tick_ms - txc_vuf_ms;
-        after = since < TXC_VUF_SETTLE_MS ? 0u : after + 1u;
+        after = since < txc_vuf_settle_ms(txc_key_hz) ? 0u : after + 1u;
         Pmr171TxCarrier_Reading(after < 2u ? 1.4f * w : w, after < 2u ? 1.4f * w : w);
         const int same = memcmp(&had, &txc_vul, sizeof had) == 0;
         CHECK(after >= 2u || same, "learned %u ms after a step, result %u", (unsigned)since, after);
@@ -452,7 +452,7 @@ static void t_vu2m(void)
         uint32_t step_ms = tick_ms;
         for (unsigned i = 0; i < 160u; i++) {       /* never up within 250 ms of the key-up or the last step */
             VU2M_READ(VU2M_W());
-            CHECK(ts.tx_power_factor <= f0 || tick_ms - step_ms >= TXC_VUF_SETTLE_MS, "case %u: up %u ms after a step", k, (unsigned)(tick_ms - step_ms));
+            CHECK(ts.tx_power_factor <= f0 || tick_ms - step_ms >= txc_vuf_settle_ms(txc_key_hz), "case %u: up %u ms after a step", k, (unsigned)(tick_ms - step_ms));
             step_ms = ts.tx_power_factor != f0 ? tick_ms : step_ms, f0 = ts.tx_power_factor;
         }
         const float w = VU2M_W();
@@ -816,7 +816,7 @@ static void t_vu70(void)
     for (unsigned i = 0; i < 160u; i++) {
         const float w = txc_vuc_w(vu_row(430010000u), txc_vuf.f);
         tick_ms += 50u; Pmr171TxCarrier_Reading(w, w);
-        CHECK(ts.tx_power_factor <= last || tick_ms - at_ms >= TXC_VUF_SETTLE_MS, "up %u ms after a step", (unsigned)(tick_ms - at_ms));
+        CHECK(ts.tx_power_factor <= last || tick_ms - at_ms >= txc_vuf_settle_ms(txc_key_hz), "up %u ms after a step", (unsigned)(tick_ms - at_ms));
         if (ts.tx_power_factor != last) last = ts.tx_power_factor, at_ms = tick_ms;
     }
     const float w = txc_vuc_w(vu_row(430010000u), txc_vuf.f);

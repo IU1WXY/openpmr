@@ -446,7 +446,7 @@ static void test_vuf(void)
         CHECK(!txc_vu_ready(&x), "row with entry %u wrong: ready", k);
     }
     /* the settle time is the meters row's own */
-    VC(meters_vu_band(METERS_PMR171, 2u, 146520000u)->settle_ms == TXC_VUF_SETTLE_MS);
+    VC(meters_vu_band(METERS_PMR171, 2u, 146520000u)->settle_ms == txc_vuf_settle_ms(146520000u) && txc_vuf_settle_ms(146520000u) == VU2M_SETTLE);
     /* the curve goes through the bench's rows both ways, and rises */
     const vuf_pa_t bench = { 0.0f, 1.0f, 1.0f, 0u, 0u };
     for (unsigned i = 0; i < b.n; i++)

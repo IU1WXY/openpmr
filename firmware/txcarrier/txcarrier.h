@@ -202,9 +202,9 @@ uint8_t txc_vu_path(uint8_t model, uint8_t variant, uint32_t hz);     /* narrow 
 #define TXC_VUF_AIM_W     3.5f    /* and what any key-up aims at, at most: read TXC_VUF_HIGH times high after a step it is 5.25 W, under the 5.34
                                      where the 6 W stop comes; read by a detector 1.5 dB low, TXC_VU_DOWN over it is a true 5.4 W */
 #define TXC_VUF_WEAK      1.26f   /* a radio may need this much more factor than the curve says, 2 dB (txc_vuf_blind) */
-#define TXC_VUF_SETTLE_MS 250u    /* the forward detector reads high this long after the drive goes on, and as long after each step
-                                     until the bench has looked: the meters row's settle_ms */
-#define TXC_VUF_HIGH      1.5f    /* by this much */
+#define TXC_VUF_HIGH      1.5f    /* the forward detector reads this much high for txc_vuf_settle_ms after the drive goes on, and as long after each
+                                     step until the bench has looked */
+uint32_t txc_vuf_settle_ms(uint32_t hz);    /* the band's own, the meters row's settle_ms: one number in vu_bench.h for both */
 #define TXC_VUF_AMP_FM    0.875f  /* the sound's peak at the ALC's knee: FM, and the rest with a tune (docs/reports/tx-power-b.md) */
 #define TXC_VUF_AMP_REST  1.037f
 float   txc_vuc_w(const txc_vu_t *b, float f);       /* the curve's watts; above its last row as the factor's square; 0 for no factor */
@@ -236,7 +236,7 @@ float   txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, 
 void    txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held);
 void    txc_vuf_moved(txc_vuf_t *l, uint32_t hz);      /* keyed, another frequency: over the top there, the factor comes down to it at once */
 void    txc_vuf_restart(txc_vuf_t *l, float first);    /* after txc_vuf_moved, a txc_vu_far move: down to first; held stays, its top is safe there */
-/* one meter result: the factor to use.  early: within TXC_VUF_SETTLE_MS of the last step: no step up, and over the aim only when it
+/* one meter result: the factor to use.  early: within txc_vuf_settle_ms of the last step: no step up, and over the aim only when it
  * still is with TXC_VUF_HIGH taken off; the 6 W cap takes every result as it is, by stop_w too (meters_vu_stop_w: never under fwd_w;
  * a figure that isn't a number adds nothing) */
 float   txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, float stop_w, int early);

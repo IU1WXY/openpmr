@@ -80,6 +80,10 @@ static void t_refusals(void)
     CHECK(chip->least_w == VU70_CHIP_LEAST_W && meters_vu_band(METERS_PMR171, 2u, 446000000u)->rev_counts_w == VU70_CHIP_REV_LINE, "the BK4819's own on 70 cm");
     CHECK(meters_vu_if(METERS_PMR171, 2u, 446000000u)->rev_counts_w == VU70_REV_LINE && meters_vu_if(METERS_PMR171, 2u, 146520000u)->rev_counts_w == VU2M_REV_LINE
           && meters_vu_if(METERS_PMR171, 2u, 446000000u)->settle_ms == VU70_SETTLE, "the IF path's meters");
+    static const uint32_t ends[] = { 144000000u, 148000000u, 430000000u, 450000000u };
+    for (unsigned i = 0; i < 4u; i++)
+        CHECK(meters_vu_if(METERS_PMR171, 2u, ends[i])->settle_ms == txc_vuf_settle_ms(ends[i]) && txc_vuf_settle_ms(ends[i]) == (i < 2u ? VU2M_SETTLE : VU70_SETTLE),
+              "%u Hz: the drive rule waits %u ms, the meter %u", (unsigned)ends[i], (unsigned)txc_vuf_settle_ms(ends[i]), meters_vu_if(METERS_PMR171, 2u, ends[i])->settle_ms);
     CHECK(txc_vu_row(6u, 2u, 146520000u, 0)->least_w == VU2M_LEAST_W && (!ON(4) || txc_vu_row(6u, 2u, 446000000u, 0)->least_w == VU70_LEAST_W), "the IF path's least");
     const txsw_row_t *r = txsw_row(TXSW_PMR171, 2u);
     CHECK(txsw_vu_mode_refused(r, 143990000u, TXP_MODE_USB) && txsw_vu_mode_refused(r, 451000000u, TXP_MODE_CW), "beside the bands: 70 at every step");
@@ -101,6 +105,9 @@ static void t_locks(void)
     CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 0)) == ON(4) && txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 1)) == ON(4), "70 cm's IF rows");
     CHECK((txc_vu_row(6u, 2u, 446000000u, 0)->path == TXC_VU_IF) == ON(4), "and at 446 MHz");
     CHECK(txsw_vu_unknown(r, 146520000u) == !ON(2) && txsw_vu_unknown(r, 446000000u) == !ON(5), "the confirm switch, a bit a band");
+    /* each band's values known by its own bits alone: at one shut nothing is ready to switch */
+    for (uint32_t h = 144000000u; h <= 450000000u; h += h == 148000000u ? 282000000u : 1000000u)
+        CHECK(((txsw_missing(r, h) & (1u << TXSW_K_DAC_VU)) == 0u) == (h < 300000000u ? ON(2) : ON(5)), "%u Hz: values missing %x", (unsigned)h, (unsigned)txsw_missing(r, h));
     CHECK(txr_spur_shut(146520000u) == !ON(2) && txr_spur_shut(144000000u) == !ON(2) && txr_spur_shut(148000000u) == !ON(2) && !txr_spur_shut(446000000u), "2 m's stray signals");
     for (uint8_t m = 0; m < TXP_MODE_COUNT; m++) {
         const int sb = m == TXP_MODE_USB || m == TXP_MODE_LSB, fm = m == TXP_MODE_FM;
@@ -181,7 +188,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
             if (chip) (void)txc_vu_next(&lv, ask, in.shown_w);
             else {
                 const float had = f.f;
-                if (txc_vuf_next(&f, ask, in.shown_w, stop, since < m->settle_ms) != had) since = 0;
+                if (txc_vuf_next(&f, ask, in.shown_w, stop, since < txc_vuf_settle_ms(hz)) != had) since = 0;
             }
             in.vu_low = chip ? lv.low : f.low;
         }
