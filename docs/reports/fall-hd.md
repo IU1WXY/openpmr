@@ -65,7 +65,7 @@ Real I/Q stays on the computer, outside the repository.
 
 ## The clips (made-up signals; in the owner's `look-mock/v4/`, not in the repository)
 `before-after-512.png` is the 512 points beside the new lines, same signals, same moment. The clips are the radio page in three looks, a phone upright and the FT8 page. Noise goes through a real window and transform; the older clips drew it as smooth blobs. The phone's key pads are folded away: with them open its waterfall is about 50 CSS pixels high.
-They were still being filmed when this was written, so they are not checked yet.
+`hd-night` was looked at after encoding: sharp at 24 kHz and zoomed in, and the sides are filled on the way back out. The other five were still being filmed at 20:22 UTC; only their stills were looked at. Zoomed in, the noise shows as short threads, not as grain.
 
 ## Still not sharp
 - **FT8 tones are tight**: at the page's 5 CSS pixels a second a tone lasts 0.8 of one, so its steps show as a fine zigzag. At twice the speed on a taller strip each step is plain (`hd-ft8-taller`): the owner's choice, the page is unchanged.
