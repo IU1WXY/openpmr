@@ -647,7 +647,9 @@ impl Con {
     /// The radio stopped sending.
     fn quiet(&mut self) {
         let asked = std::mem::take(&mut self.stopping);
-        self.ended = Some(self.word.take().unwrap_or(if asked.is_empty() { "radio" } else { "stop" }));
+        // The hub's and the radio's own second runs out with ours: whichever ends it first, the finger was gone
+        let lapsed = self.key.as_ref().map_or(false, |k| Instant::now() + Duration::from_millis(100) >= k.until);
+        self.ended = Some(self.word.take().unwrap_or(if !asked.is_empty() { "stop" } else if lapsed { "no-repeat" } else { "radio" }));
         self.key = None;
         self.say_state();
         for (id, _) in asked {

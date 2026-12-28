@@ -4,6 +4,7 @@
     python3 sim_radio.py    prints the port to open, then runs until its input ends. Orders, a line each:
                             knob HZ (a hand on the dial), ptt 1 or ptt 0 (a hand on the radio's key), quiet 1 or 0 (it stops answering)
 """
+import fcntl
 import os
 import select
 import struct
@@ -132,6 +133,9 @@ class Radio:
 
     def tick(self):
         now = time.monotonic()
+        # A program that is killed leaves its hold on the port (TIOCEXCL) as long as anybody has it open, which here is this
+        # file. On a real port nobody else has it, and the hold goes with the program.
+        fcntl.ioctl(self.slave, termios.TIOCNXCL)
         if self.keyed and not self.hand and now - self.last_ptt > 1:
             self.key(False, 2)                  # the radio ends a held key by itself 1 s after the last repeat
         if self.open and now - self.heard > 5:

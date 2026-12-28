@@ -380,6 +380,9 @@ def codes(a):
         r.ok("not taken" in c.radio(False)["why"] and c.p.wait(5) == 0, "a wrong code is said once, and never tried again by itself")
         r.ok(not (r.folder / "far" / "remote-homes.json").exists(), "nothing was kept")
         c = r.talk(code)
+        r.ok("pause after a wrong code" in c.radio(False)["why"] and c.p.wait(5) == 0, "straight after it, even the right one hears to wait")
+        time.sleep(5)                           # remote.rs Config::backoff, the first one
+        c = r.talk(code)
         r.ok(bool(c.radio()), "the right one still works")
         c.end()
         c = r.talk(code)
@@ -434,6 +437,10 @@ def cable(a):
         no = c.ask(type="send", press=1, on=True)
         tuned = c.ask(type="tune", hz=7_111_000)["type"]
         r.ok("send" not in can and no["type"] == "refused" and tuned == "done" and not r.sent(sim_radio.PTT), "--listen-only: tunes, and no PTT reaches the radio")
+        r.radio.order("ptt 1")
+        c.wait(lambda m: m["type"] == "state" and m["sending"], 3)
+        r.ok(c.ask(type="stop")["type"] == "done" and not r.radio.keyed and set(r.sent(sim_radio.PTT)) == {b"\0"}, "--listen-only: stop ends what somebody else sends")
+        time.sleep(5)                           # past the hand's 5 s
         r.radio.order("quiet 1")
         r.ok(c.ask(6, type="tune", hz=7_112_000).get("why") == "The radio did not answer.", "a silent radio: the tune is refused")
 
