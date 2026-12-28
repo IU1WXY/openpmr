@@ -781,6 +781,7 @@ static void t_stages_keyup(void)
         for (unsigned i = 0; i < 100u; i++) s_pass(0);
         (void)Pmr171Tuner_LinkStart(0);
         for (unsigned i = 0; i < 100u || (i < 6000u && (tuning || pend_start)); i++) s_pass(0);
+        OCHECK(said && !strcmp(said, "Matched") && Pmr171Tuner_EndWords(said), "key-up of %u ms, own tuner: said %s", kup, said ? said : "nothing");
         OCHECK(tn.result == TUN_RES_MATCHED && keyups > 3u && s_most > 2.2 && s_most <= 5.0 && s_gamma() <= 0.52 && ts.txrx_mode != TRX_MODE_TX,
                "key-up of %u ms, own tuner, SWR 4: result %d, %u key-ups, %.1f W, reflected %.2f", kup, tn.result, keyups, s_most, s_gamma());
         s_load = 0; s_wait(31000);
