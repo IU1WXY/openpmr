@@ -18,7 +18,7 @@ use rustls::{CertificateError, ClientConfig, ClientConnection, DigitallySignedSt
 use serde::{Deserialize, Serialize};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 use std::cell::Cell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -49,6 +49,8 @@ const POLL: Duration = Duration::from_millis(20);
 /// unanswered.
 const MAX_CONNS: usize = 24;
 const MAX_STRANGERS: usize = 8;
+/// Seats that only an address a paired device has come from may take.
+const KEPT: usize = 4;
 /// Paired devices connected at once, and on the list.
 const MAX_LIVE: usize = 4;
 const MAX_PAIRED: usize = 16;
@@ -57,6 +59,11 @@ const MAX_MESSAGE: usize = 2048;
 /// A device's frames a second, and how many may come at once: past them it waits, and the hub isn't asked.
 const RATE: f64 = 50.0;
 const BURST: f64 = 100.0;
+/// What a read that goes on to the radio counts for: 10 a second, 20 at once. The hub's numbers on the radio's link are
+/// one byte, so all devices together stay far under 256 in the time a slow answer takes.
+const READ_COST: f64 = 5.0;
+/// A read of the socket gives up this long after the pump last looked, whatever still comes in.
+const LOOK: Duration = Duration::from_millis(100);
 /// What waits for a slow device: the newest frames of what it can do without, and bytes of what it can't.
 pub const STREAM_FRAMES: usize = 8;
 pub const WORDS_MAX: usize = 256 * 1024;
@@ -64,8 +71,10 @@ pub const WORDS_MAX: usize = 256 * 1024;
 const BATCH: usize = 32;
 /// Bytes the system may hold for a device (what it holds is late when it comes).
 const SEND_BUFFER: usize = 32 * 1024;
-/// The page names the device that stopped a sending for this long, in s.
-const STOP_SHOWN: u64 = 60;
+/// "Cut them off" also takes the devices that were connected in the last 10 minutes, and `seen_s` is written at most this
+/// often, in s.
+const CUT_BACK: u64 = 600;
+const SEEN_EVERY: u64 = 60;
 const KEY: &str = "remote-key.json";
 const PAIRS: &str = "remote-devices.json";
 const EXPORTER: &[u8] = b"EXPORTER-openpmr-remote-pair-1";
@@ -131,7 +140,7 @@ pub fn clean_name(s: &str) -> String {
     if n.is_empty() { "A device".into() } else { n }
 }
 
-/// One end's key and its self-signed certificate, which names nobody: the other end knows it by the certificate's SHA-256.
+/// One end's key and its self-signed certificate, which names neither a person nor this program: the other end knows it by the certificate's SHA-256.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Own {
     cert: String,
@@ -140,7 +149,7 @@ pub struct Own {
 
 impl Own {
     pub fn make() -> io::Result<Own> {
-        let made = rcgen::generate_simple_self_signed(vec!["openpmr".to_string()]).map_err(io::Error::other)?;
+        let made = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).map_err(io::Error::other)?;
         Ok(Own { cert: hex(made.cert.der()), key: hex(&made.key_pair.serialize_der()) })
     }
     /// The key in `dir`, made there the first time. One that can't be read is an error, never made again: every paired
@@ -217,6 +226,12 @@ impl PairStore {
     }
     pub fn on(&self) -> bool { self.book.on }
     pub fn list(&self) -> Vec<Paired> { self.book.devices.clone() }
+    /// `name`, or with a number after it when another device has it already.
+    fn free_name(&self, key_hash: &str, name: &str) -> String {
+        let taken = |n: &str| self.book.devices.iter().any(|p| p.key_hash != key_hash && p.name == n);
+        let room = |tail: &str| name.chars().take(24 - tail.len()).collect::<String>().trim_end().to_string() + tail;
+        (1..=MAX_PAIRED + 1).map(|i| if i == 1 { name.to_string() } else { room(&format!(" {i}")) }).find(|n| !taken(n)).unwrap_or_else(|| name.to_string())
+    }
     pub fn find(&self, key_hash: &str) -> Option<&Paired> { self.book.devices.iter().find(|p| p.key_hash == key_hash) }
     /// Changes a record; false when it isn't there or can't be written.
     fn set(&mut self, key_hash: &str, f: impl FnOnce(&mut Paired)) -> io::Result<bool> {
@@ -357,6 +372,8 @@ struct Shared {
     codes: Mutex<u64>,
     /// Connections now, and those of each address that hasn't shown a paired key.
     conns: Mutex<(usize, HashMap<IpAddr, usize>)>,
+    /// Addresses a paired device has come from since the server started: `KEPT` seats are theirs.
+    homes: Mutex<HashSet<IpAddr>>,
     /// Per address: failed pairings since its last success, and when its back-off ends.
     failed: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     pin: [u8; 32],
@@ -383,6 +400,8 @@ type Tls = StreamOwned<ServerConnection, Timed>;
 struct Timed {
     tcp: TcpStream,
     until: Cell<Option<Instant>>,
+    /// Until when a read may go on for the pump (`LOOK`): a message in endless pieces never comes back by itself.
+    look: Cell<Option<Instant>>,
 }
 
 impl Timed {
@@ -406,6 +425,9 @@ impl Read for Timed {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
         if let Some(l) = self.left()? {
             self.tcp.set_read_timeout(Some(l))?;
+        }
+        if self.look.get().map_or(false, |l| Instant::now() >= l) {
+            return Err(ErrorKind::WouldBlock.into());
         }
         self.tcp.read(b)
     }
@@ -536,6 +558,7 @@ impl Server {
             fate: Mutex::new(""),
             codes: Mutex::new(0),
             conns: Mutex::new((0, HashMap::new())),
+            homes: Mutex::new(HashSet::new()),
             failed: Mutex::new(HashMap::new()),
             pin: sha256(cert.as_ref()),
             cfg,
@@ -558,13 +581,17 @@ impl Server {
         let s2 = sh.clone();
         let th = std::thread::Builder::new().name("remote-accept".into()).spawn(move || {
             while !s2.stop.load(Ordering::Relaxed) {
+                if let Some(h) = lock(&s2.slot).as_ref().filter(|h| !h.is_far()) {
+                    h.share(true);
+                }
                 match listener.accept() {
                     Ok((tcp, peer)) => {
                         let ip = peer.ip();
                         {
                             // Off the private ranges, or past the caps: closed unanswered.
+                            let most = if lock(&s2.homes).contains(&ip) { MAX_CONNS } else { MAX_CONNS - KEPT };
                             let mut c = lock(&s2.conns);
-                            if !lan(ip) || c.0 >= MAX_CONNS || c.1.get(&ip).copied().unwrap_or(0) >= MAX_STRANGERS {
+                            if !lan(ip) || c.0 >= most || c.1.get(&ip).copied().unwrap_or(0) >= MAX_STRANGERS {
                                 continue;
                             }
                             c.0 += 1;
@@ -609,11 +636,11 @@ impl Server {
     }
     /// The switch was turned off by a person: the last word is "off", and no device tries again by itself.
     fn turned_off(&self) { *lock(&self.sh.word) = "off"; }
-    /// Who ended what the radio was sending, for `STOP_SHOWN` s after it.
-    pub fn stopped(&self) -> String {
-        let now = (self.sh.cfg.wall)();
-        lock(&self.sh.stopped).as_ref().filter(|s| now.saturating_sub(s.1) < STOP_SHOWN).map(|s| s.0.clone()).unwrap_or_default()
-    }
+    /// Who last ended what the radio was sending, and when (Unix s), until the person at the computer has seen it.
+    pub fn stopped(&self) -> (String, u64) { lock(&self.sh.stopped).clone().unwrap_or_default() }
+    pub fn stop_seen(&self) { *lock(&self.sh.stopped) = None; }
+    /// `Hub::holds_off` of the radio that is shared.
+    fn holds_off(&self) -> String { lock(&self.sh.slot).as_ref().map(|h| h.holds_off()).unwrap_or_default() }
     /// Connections now, strangers' too.
     #[cfg(test)]
     pub fn conns(&self) -> usize { lock(&self.sh.conns).0 }
@@ -625,6 +652,9 @@ impl Drop for Server {
         self.end(&|_| true, *lock(&self.sh.word));
         if let Some(th) = self.th.take() {
             let _ = th.join();
+        }
+        if let Some(h) = lock(&self.sh.slot).as_ref() {
+            h.share(false);
         }
     }
 }
@@ -668,6 +698,19 @@ fn tells(ty: u8, p: &[u8]) -> bool {
     }
 }
 
+/// A channel as a paired device hears it: without the owner's DMR ID (tag 0x10) and the raw record that holds it too
+/// (0x7F). Tags are u8 tag, u8 length, value, after the channel's number; one cut short ends the list.
+fn channel_told(p: &[u8]) -> Vec<u8> {
+    let (mut told, mut at) = (p[..p.len().min(2)].to_vec(), 2);
+    while let Some(tag) = p.get(at + 1).and_then(|n| p.get(at..at + 2 + *n as usize)) {
+        if !matches!(tag[0], 0x10 | 0x7F) {
+            told.extend_from_slice(tag);
+        }
+        at += tag.len();
+    }
+    told
+}
+
 /// What the hub has for a device, until its line takes it. The hub only puts it here, so a slow line holds nobody: of
 /// the streams the oldest frame goes first, and past `WORDS_MAX` of the rest the hub drops the device.
 #[derive(Default)]
@@ -691,6 +734,9 @@ impl Outbox {
             Delivery::Lost(_) => {
                 g.lost = true;
                 return true;
+            }
+            Delivery::Bytes(b) if b.get(4) == Some(&t::CHAN) && b.len() >= crate::hub::HEADER + 2 => {
+                frame(t::CHAN, b[5], &channel_told(&b[crate::hub::HEADER..b.len() - 2]))
             }
             Delivery::Bytes(b) => b,
         };
@@ -802,11 +848,11 @@ fn pair(seat: &Seat, ws: &mut WebSocket<Tls>, key: &[u8; 32], first: &Ask) -> Op
             return None;
         }
         let c = ask(ws).filter(|a| a.op == "confirm")?;
-        hmac::verify(&from_device, c.name.as_bytes(), &unhex(&c.code)?).ok()?;
-        Some((c.name, hex(hmac::sign(&from_home, b"home").as_ref())))
+        hmac::verify(&from_device, b"device", &unhex(&c.code)?).ok()?;
+        Some(hex(hmac::sign(&from_home, b"home").as_ref()))
     })();
     let first_one = sh.tried(no, right.is_some());
-    let Some((name, code)) = right.filter(|_| first_one) else {
+    let Some(code) = right.filter(|_| first_one) else {
         sh.fail(seat.ip);
         return None;
     };
@@ -817,14 +863,23 @@ fn pair(seat: &Seat, ws: &mut WebSocket<Tls>, key: &[u8; 32], first: &Ask) -> Op
         return None;
     }
     // A device paired again keeps what the person at the computer let it do; a new one listens until they say more.
-    let level = st.find(&hex(key)).map_or(Level::Listen, |p| p.level);
-    let rec = Paired { key_hash: hex(key), name: clean_name(&name), level, paired_s: (sh.cfg.wall)(), seen_s: 0, cut: false };
+    let (level, name) = st.find(&hex(key)).map_or((Level::Listen, clean_name("")), |p| (p.level, p.name.clone()));
+    let name = st.free_name(&hex(key), &name);
+    let rec = Paired { key_hash: hex(key), name, level, paired_s: (sh.cfg.wall)(), seen_s: 0, cut: false };
     if st.add(rec).is_err() {
         drop(st);
         part(ws, "not saved");
         return None;
     }
     Some(Answer { ok: true, level: Some(level), code, ..Answer::default() })
+}
+
+/// The device is here now: written at most every `SEEN_EVERY`.
+fn seen(sh: &Shared, st: &mut PairStore, key_hash: &str) {
+    let now = (sh.cfg.wall)();
+    if st.find(key_hash).map_or(false, |p| now.saturating_sub(p.seen_s) >= SEEN_EVERY) {
+        let _ = st.set(key_hash, |p| p.seen_s = now);
+    }
 }
 
 type Session = (Arc<Hub>, u32, Arc<Outbox>, Arc<Mutex<Option<&'static str>>>, Level);
@@ -857,8 +912,7 @@ fn enter(sh: &Shared, key_hash: &str) -> Result<Session, &'static str> {
     let end = Arc::new(Mutex::new(None));
     live.push(Live { key_hash: key_hash.into(), hub: hub.clone(), id, end: end.clone() });
     drop(live);
-    let now = (sh.cfg.wall)();
-    let _ = st.set(key_hash, |p| p.seen_s = now);
+    seen(sh, &mut st, key_hash);
     Ok((hub, id, out, end, level))
 }
 
@@ -868,7 +922,7 @@ fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
     let _ = tcp.set_nodelay(true);
     let _ = socket2::SockRef::from(&tcp).set_send_buffer_size(SEND_BUFFER);
     // One deadline for TLS, the WebSocket upgrade and the hello: a client trickling bytes can't hold the thread.
-    let tcp = Timed { tcp, until: Cell::new(Some(Instant::now() + FIRST)) };
+    let tcp = Timed { tcp, until: Cell::new(Some(Instant::now() + FIRST)), look: Cell::new(None) };
     let Ok(conn) = ServerConnection::new(tls) else { return };
     let mut s = StreamOwned::new(conn, tcp);
     while s.conn.is_handshaking() {
@@ -878,8 +932,10 @@ fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
     }
     let Some(key) = s.conn.peer_certificates().and_then(|c| c.first()).map(|c| sha256(c.as_ref())) else { return };
     let key_hash = hex(&key);
-    if lock(&sh.store).find(&key_hash).is_some() {
+    // one that was cut off counts as a stranger
+    if lock(&sh.store).find(&key_hash).map_or(false, |p| !p.cut) {
         seat.known();
+        lock(&sh.homes).insert(seat.ip);
     }
     let mut wc = tungstenite::protocol::WebSocketConfig::default();
     wc.max_message_size = Some(MAX_MESSAGE);
@@ -893,15 +949,24 @@ fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
             ws.get_ref().sock.until.set(Some(Instant::now() + PAIR_TIME));
             let Some(a) = pair(seat, &mut ws, &key, &first) else { return };
             seat.known();
+            lock(&sh.homes).insert(seat.ip);
+            // The device's name comes last, once it has seen that this computer knows the code.
+            if !say(&mut ws, &a) {
+                return;
+            }
+            if let Some(n) = ask(&mut ws).filter(|n| n.op == "name") {
+                let mut st = lock(&sh.store);
+                let name = st.free_name(&key_hash, &clean_name(&n.name));
+                if !sh.stop.load(Ordering::Relaxed) {
+                    let _ = st.set(&key_hash, |p| p.name = name);
+                }
+            }
             hello = a;
         }
         _ => return,
     }
     ws.get_ref().sock.done();
     let paired = !hello.code.is_empty();
-    if paired && !say(&mut ws, &hello) {
-        return;
-    }
     let (hub, id, out, end, level) = match enter(sh, &key_hash) {
         Ok(x) => x,
         Err("") => return, // removed since TLS let it in: a stranger again
@@ -914,8 +979,7 @@ fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
     }
     hub.detach(id);
     sh.unlive(id, &hub);
-    let now = (sh.cfg.wall)();
-    let _ = lock(&sh.store).set(&key_hash, |p| p.seen_s = now);
+    seen(sh, &mut lock(&sh.store), &key_hash);
     part(&mut ws, why);
 }
 
@@ -935,11 +999,13 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
         if room < 1.0 {
             std::thread::sleep(POLL); // too many at once: the rest wait on its own line
         } else {
+            ws.get_ref().sock.look.set(Some(Instant::now() + LOOK));
             match read(ws) {
                 Ok(Some(Message::Binary(b))) => {
                     heard = Instant::now();
-                    room -= 1.0;
                     let Some(f) = one_frame(&b) else { return "" };
+                    let asks = matches!(f.ty, t::STATE_GET | t::SET_GET | t::MEM_GET | t::CHAN_INFO_GET | t::CHAN_READ);
+                    room -= if asks { READ_COST } else { 1.0 };
                     if let (t::SUBSCRIBE, [stream @ 1..=4, rate, _, _]) = (f.ty, &f.payload[..]) {
                         out.wants(*stream, *rate != 0);
                     }
@@ -1026,7 +1092,7 @@ impl Remote {
             .with_custom_certificate_verifier(Arc::new(Pin { want, p }))
             .with_client_auth_cert(vec![cert], key)
             .map_err(|e| e.to_string())?;
-        let name = ServerName::try_from("openpmr").map_err(|e| e.to_string())?;
+        let name = ServerName::try_from("localhost").map_err(|e| e.to_string())?;
         let conn = ClientConnection::new(Arc::new(cfg), name).map_err(|e| e.to_string())?;
         let _ = tcp.set_nodelay(true);
         let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
@@ -1062,12 +1128,14 @@ impl Remote {
         }
         let shared = state.finish(&unhex(&got.code).ok_or("bad answer")?).map_err(|e| e.to_string())?;
         let (from_device, from_home) = confirmers(&shared, &session).ok_or("no keys")?;
-        let tag = hex(hmac::sign(&from_device, name.as_bytes()).as_ref());
-        let got = self.ask(&Ask { op: "confirm".into(), name: name.into(), code: tag })?;
+        let tag = hex(hmac::sign(&from_device, b"device").as_ref());
+        let got = self.ask(&Ask { op: "confirm".into(), code: tag, ..Ask::default() })?;
         if !got.ok {
             return Err(got.why);
         }
         hmac::verify(&from_home, b"home", &unhex(&got.code).ok_or("bad answer")?).map_err(|_| "not the computer with the code")?;
+        let last = Ask { op: "name".into(), name: name.into(), ..Ask::default() };
+        self.ws.send(Message::Text(serde_json::to_string(&last).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
         Ok((hex(&home), got))
     }
     #[cfg(test)]
@@ -1157,8 +1225,11 @@ pub struct Status {
     pub code: String,
     pub code_s: u64,
     pub code_fate: String,
-    /// The device that just ended what the radio was sending, by name.
+    /// The device that last ended what the radio was sending, by name, and when, until the page's `stop_seen`.
     pub stopped: String,
+    pub stopped_s: u64,
+    /// Why no device may tune now (`Hub::holds_off`).
+    pub holds_off: String,
     pub devices: Vec<Seen>,
 }
 
@@ -1257,7 +1328,7 @@ impl Remotes {
     pub fn remove(&self, dir: &Path, who: &str) -> Result<(), String> { self.change(dir, who, None, Some("removed")) }
     pub fn level(&self, dir: &Path, who: &str, level: Level) -> Result<(), String> { self.change(dir, who, Some(&|p| p.level = level), None) }
     pub fn let_in(&self, dir: &Path, who: &str) -> Result<(), String> { self.change(dir, who, Some(&|p| p.cut = false), None) }
-    /// The one key: every device connected now is out, and stays out until it is let in again. The code goes too.
+    /// The one key: every device connected now or in the last 10 minutes is out, and stays out until it is let in again. The code goes too.
     pub fn cut(&self, dir: &Path) -> Result<(), String> {
         let st = self.store(dir)?;
         let server = lock(&self.server);
@@ -1266,10 +1337,17 @@ impl Remotes {
         let mut g = lock(&st);
         let live: Vec<String> = lock(&s.sh.live).iter().map(|l| l.key_hash.clone()).collect();
         s.end(&|_| true, "cut");
-        for p in g.book.devices.iter_mut().filter(|p| live.contains(&p.key_hash)) {
+        let now = (s.sh.cfg.wall)();
+        for p in g.book.devices.iter_mut().filter(|p| live.contains(&p.key_hash) || now.saturating_sub(p.seen_s) < CUT_BACK) {
             p.cut = true;
         }
         g.save().map_err(|e| e.to_string())
+    }
+    /// The person has read who stopped a sending.
+    pub fn stop_seen(&self) {
+        if let Some(s) = lock(&self.server).as_ref() {
+            s.stop_seen();
+        }
     }
     pub fn code(&self, on: bool) -> Result<(), String> {
         match lock(&self.server).as_ref() {
@@ -1286,6 +1364,7 @@ impl Remotes {
         let server = lock(&self.server);
         let (here, holds) = server.as_ref().map(|s| s.here()).unwrap_or_default();
         let (code, fate) = server.as_ref().map_or((None, ""), |s| s.code());
+        let stopped = server.as_ref().map(|s| s.stopped()).unwrap_or_default();
         let g = lock(&st);
         let devices = g.list().into_iter().map(|rec| Seen { here: here.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
         Ok(Status {
@@ -1296,7 +1375,9 @@ impl Remotes {
             code_s: code.as_ref().map_or(0, |c| c.1),
             code: code.map(|c| c.0).unwrap_or_default(),
             code_fate: fate.into(),
-            stopped: server.as_ref().map(|s| s.stopped()).unwrap_or_default(),
+            stopped: stopped.0,
+            stopped_s: stopped.1,
+            holds_off: server.as_ref().map(|s| s.holds_off()).unwrap_or_default(),
             devices: devices.collect(),
         })
     }

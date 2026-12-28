@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -72,6 +72,10 @@ pub mod t {
     pub const SAT_CTL: u8 = 0xAD;
     pub const SSTV_SEND: u8 = 0xB1;
     pub const SSTV_TX: u8 = 0xB3;
+    pub const UPDATE_BEGIN: u8 = 0xB8;
+    pub const UPDATE_CHUNK: u8 = 0xBA;
+    pub const UPDATE_ACK: u8 = 0xBB;
+    pub const UPDATE_END: u8 = 0xBC;
     pub const UPDATE_GET: u8 = 0xBF;
     pub const DIAG_GET: u8 = 0xD0;
     pub const TUNER_STATE: u8 = 0xA8;
@@ -112,6 +116,14 @@ pub mod why {
     pub const REPLAYED: u8 = 0xE1;
     /// ERROR 9: PTT on after the hub or the radio ended this client's key-up; PTT off first.
     pub const STALE: u8 = 0xE2;
+    /// ERROR 7: the hub doesn't know yet whether something at home is set to send by itself.
+    pub const NOT_KNOWN: u8 = 0xE4;
+    /// ERROR 7: the radio sends, or a schedule, a sequence or automatic replies run on it.
+    pub const SENDING: u8 = 0xE5;
+    /// ERROR 7: the computer at home updates the radio's firmware.
+    pub const UPDATING: u8 = 0xE6;
+    /// ERROR 7: a settings row at home that lets the radio send by itself is on: this plus its place in `STARTS_TX`.
+    pub const ROW: u8 = 0xE8;
 }
 
 pub const PING_EVERY: Duration = Duration::from_millis(2000);
@@ -123,6 +135,19 @@ const HUSH_AGAIN: Duration = Duration::from_millis(1000);
 pub const HAND_HOLD: Duration = Duration::from_secs(5);
 /// The computer holds control and nobody there has changed anything for this long: a paired device may take it.
 pub const HOME_IDLE: Duration = Duration::from_secs(60);
+/// After a key-up that a client at home made, a paired device gets no control for this long: the next over is near.
+pub const KEY_HOLD: Duration = HOME_IDLE;
+/// The same after a key-up the radio made by itself. Nothing says whether it was a hand on the mic, A-CALL (up to 60 s
+/// between its sends) or the voice keyer's loop (up to 120 s: firmware/keyer/keyer.h), so it outlasts the longest gap.
+pub const LOOP_HOLD: Duration = Duration::from_secs(125);
+/// The firmware is being updated: this long after the last frame of the update.
+const UPDATE_HOLD: Duration = Duration::from_secs(30);
+/// How many of a paired device's changes a second may explain a frequency or a settings row that moved by itself.
+const EXCUSES: usize = 2;
+/// A settings row that moves again this soon was turned by hand, not moved by a device's change.
+const ROW_ONCE: Duration = Duration::from_secs(5);
+/// The settings row "Mode": STATE shows it too, so a device's change of mode is told from a hand there.
+const MODE_ROW: u16 = 4145;
 /// The radio's STATE this soon after a paired device's own change may still be that change settling.
 const SETTLE: Duration = Duration::from_millis(1000);
 /// How far a mode change alone may move the frequency shown (CW's pitch).
@@ -293,7 +318,10 @@ fn remote_row(p: &[u8]) -> Option<&'static (u16, i32)> {
 pub fn remote_rule(send: bool, level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8)> {
     let first = p.first().copied().unwrap_or(0);
     let (listed, tunes) = match ty {
-        t::HELLO | t::BYE | t::PING | t::PONG | t::STATE_GET | t::MEM_GET | t::CHAN_INFO_GET | t::CHAN_READ => (true, false),
+        t::HELLO | t::BYE | t::PING | t::PONG => (true, false),
+        t::STATE_GET | t::CHAN_INFO_GET => (p.is_empty(), false), // the four reads at their exact length
+        t::MEM_GET => (p.len() == 2, false),
+        t::CHAN_READ => (p.len() == 4, false),
         t::SUBSCRIBE => (p.len() == 4 && (1..=4).contains(&first), false), // state, meters, spectrum, text
         t::SET_GET => (p.len() == 2 && remote_row(p).is_some(), false),
         t::CONTROL => (p.len() == 1, first != 0),
@@ -391,6 +419,8 @@ struct Moved {
     rx: u32,
     mode: u8,
     set_mode: bool,
+    /// Where the mode it set moved the frequency shown, once the radio said: a second place is a hand's.
+    shifted: Option<u32>,
 }
 
 /// The radio's receive audio, as it last said for those who listen.
@@ -489,6 +519,8 @@ struct Started {
 fn replies_none(p: &[u8]) -> bool { p.get(4).map_or(false, |f| f >> 1 == 0) }
 /// Refusals that say the radio has no automatic replies to turn off: unknown type, bad value, a receive-only image.
 const NO_REPLIES: &[u8] = &[1, 3, 14];
+/// Refusals of SET_GET that say the radio has no such row: unknown type, bad value.
+const NO_ROW: &[u8] = &[1, 3];
 
 struct Inner {
     clients: BTreeMap<u32, Client>,
@@ -525,6 +557,24 @@ struct Inner {
     /// What runs on the radio by itself, as it last said (`runs`), and when TX_STATE last came.
     runs: u8,
     tx_at: Option<Instant>,
+    /// The rows of `STARTS_TX` as the radio last told them, and the hub's own questions about them: those not answered
+    /// yet, and the numbers they went out under.
+    self_send: BTreeMap<u16, i32>,
+    unknown: BTreeSet<u16>,
+    row_asks: Vec<(u8, u16)>,
+    /// When they last went out, and whether the radio is shared, so that they go out before a device comes.
+    rows_at: Option<Instant>,
+    shared: bool,
+    /// The last key-up at home, and how long after it no paired device gets control.
+    key_at: Option<(Instant, Duration)>,
+    /// The antenna is being tuned, whoever started it.
+    tuning: bool,
+    /// Programs connected to rigctld.
+    programs: usize,
+    update_at: Option<Instant>,
+    /// When a paired device's changes explained something that moved by itself, and the rows they did it for.
+    excused: Vec<Instant>,
+    rows_moved: Vec<(u16, Instant)>,
     /// `REMOTE_MAY_SEND`; only a test sets another.
     send: bool,
     /// The paired device whose stop last ended something, until `Hub::took_stop` asks.
@@ -555,6 +605,8 @@ impl Inner {
         if self.replies_seq == Some(self.seq) {
             self.replies_seq = None;
         }
+        let s = self.seq;
+        self.row_asks.retain(|a| a.0 != s);
         self.seq
     }
     fn to_radio(&mut self, ty: u8, seq: u8, payload: &[u8]) {
@@ -734,10 +786,95 @@ impl Inner {
             || self.tx_at.map_or(false, |a| now.saturating_duration_since(a) < SETTLE)
             || self.state.as_ref().map_or(false, |s| s[9] & 1 != 0)
     }
+    /// Why a paired device may change nothing now, as ERROR 7's detail: something is sent or may go out by itself, or the
+    /// hub doesn't know yet, or the firmware is being updated.
+    fn in_the_way(&self, now: Instant) -> Option<u8> {
+        if self.updating(now) {
+            return Some(why::UPDATING);
+        }
+        if self.sending(now) {
+            return Some(why::SENDING);
+        }
+        if let Some(i) = STARTS_TX.iter().position(|r| self.self_send.get(r).map_or(false, |v| *v != 0)) {
+            return Some(why::ROW + i as u8);
+        }
+        (!self.unknown.is_empty()).then_some(why::NOT_KNOWN)
+    }
+    fn updating(&self, now: Instant) -> bool { self.update_at.map_or(false, |a| now.saturating_duration_since(a) < UPDATE_HOLD) }
+    /// Asks the radio for the rows of `STARTS_TX`, for as long as it is shared or a paired device is here: a row changed at the radio's
+    /// front panel shows within `PING_EVERY`, and the radio's own push of it often sooner.
+    fn ask_rows(&mut self, now: Instant) {
+        if self.ack.is_none() || self.updating(now) || !(self.shared || self.clients.values().any(|c| c.grant.is_some())) {
+            return;
+        }
+        self.rows_at = Some(now);
+        for row in STARTS_TX {
+            let s = self.next_seq();
+            self.row_asks.push((s, *row));
+            self.to_radio(t::SET_GET, s, &row.to_le_bytes());
+        }
+    }
+    /// The radio on a row of `STARTS_TX`. True: the answer to the hub's own question, for nobody else.
+    fn row_seen(&mut self, f: &Frame) -> bool {
+        let ask = self.row_asks.iter().position(|a| a.0 == f.seq);
+        match (f.ty, &f.payload[..]) {
+            (t::SETTING, [lo, hi, flags, rest @ ..]) => {
+                let row = u16::from_le_bytes([*lo, *hi]);
+                if STARTS_TX.contains(&row) {
+                    // one with no value to read counts as on
+                    let v = if flags & 1 != 0 { rest.get(..4).map_or(1, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])) } else { 1 };
+                    self.self_send.insert(row, v);
+                }
+                let mine = ask.filter(|i| self.row_asks[*i].1 == row);
+                if let Some(i) = mine {
+                    self.row_asks.remove(i);
+                    self.unknown.remove(&row);
+                }
+                mine.is_some()
+            }
+            (t::ERROR, [code, t::SET_GET, ..]) => {
+                let Some(i) = ask else { return false };
+                let (_, row) = self.row_asks.remove(i);
+                if NO_ROW.contains(code) {
+                    self.self_send.remove(&row); // this radio has no such row, so nothing of it sends
+                    self.unknown.remove(&row);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+    /// Whether a paired device's change may explain something that moved by itself: `EXCUSES` times a second at most.
+    fn excuse(&mut self, now: Instant) -> bool {
+        self.excused.retain(|a| now.saturating_duration_since(*a) < SETTLE);
+        let yes = self.excused.len() < EXCUSES;
+        if yes {
+            self.excused.push(now);
+        }
+        yes
+    }
+    /// A row the radio says was changed, while a paired device's change settles: that change may have moved it, once.
+    fn row_by_hand(&mut self, row: u16, now: Instant) -> bool {
+        if self.moved.is_empty() {
+            return true;
+        }
+        if row == MODE_ROW || REMOTE_ROWS.iter().any(|r| r.0 == row) {
+            return false;
+        }
+        self.rows_moved.retain(|r| now.saturating_duration_since(r.1) < ROW_ONCE);
+        if self.rows_moved.iter().any(|r| r.0 == row) {
+            return true;
+        }
+        self.rows_moved.push((row, now));
+        false
+    }
     /// A paired device's PTT off has gone to the radio while something was sent: the key-up it ended doesn't come back by
     /// its own repeats, and what a PTT off leaves running is stopped as well, whoever started it.
     fn stop_from_afar(&mut self, id: u32, now: Instant) {
         self.stopped_by = Some(id);
+        if self.tuning || self.tuned_by.take().is_some() {
+            self.hub_send(t::TUNER_CTL, &[0]);
+        }
         if let Some(c) = self.keyed_by.filter(|k| *k != id).and_then(|k| self.clients.get_mut(&k)) {
             c.stopped = Some(now);
             c.latched = c.grant.is_some();
@@ -763,7 +900,8 @@ impl Inner {
     /// A paired device's frame before anything else: a doubled or older number, its list, a stale key-up, and nothing
     /// changed under something being sent. Some refuses it.
     fn remote_check(&mut self, id: u32, f: &Frame, now: Instant) -> Option<(u8, u8)> {
-        let (busy, send) = (self.sending(now), self.send);
+        let (busy, send) = (self.in_the_way(now), self.send);
+        let updating = self.updating(now) && !(f.ty == t::PTT && self.on_air);
         let c = self.clients.get_mut(&id)?;
         let level = c.grant?;
         if let Some(last) = c.last_seq {
@@ -778,7 +916,11 @@ impl Inner {
         }
         match f.ty {
             t::HELLO if self.ack.is_none() => return Some((ERR_BUSY, 0)), // the page opens the radio's session, nobody else
-            t::STATE_SET | t::SET_VALUE if busy => return Some((ERR_BUSY, 0)),
+            // answered from here, nothing of it goes to the radio
+            t::PING | t::PONG | t::BYE | t::HELLO => {}
+            t::CONTROL if f.payload.first() == Some(&0) => {}
+            _ if updating => return Some((ERR_BUSY, why::UPDATING)),
+            t::STATE_SET | t::SET_VALUE | t::CONTROL if busy.is_some() => return Some((ERR_BUSY, busy.unwrap_or(0))),
             t::PTT if f.payload.first() == Some(&0) => c.latched = false,
             t::PTT if c.latched => return Some((ERR_TX_REFUSED, why::STALE)),
             _ => {}
@@ -857,22 +999,48 @@ impl Inner {
                 let flags = old.as_ref().map_or(false, |o| (o[9] ^ new[9]) & 7 != 0);
                 if let Some(i) = self.asked.iter().position(|a| a.0 == f.seq) {
                     let (_, set_mode) = self.asked.remove(i);
-                    self.moved.push(Moved { at: now, rx, mode, set_mode });
+                    // the same mode again moves nothing
+                    let set_mode = set_mode && old.as_ref().map_or(true, |o| o[8] != mode);
+                    self.moved.push(Moved { at: now, rx, mode, set_mode, shifted: None });
                     flags
                 } else if self.moved.is_empty() {
                     old.map_or(false, |o| o != new)
                 } else {
-                    let near = |m: &Moved| m.rx == rx || (m.set_mode && m.rx.abs_diff(rx) <= MODE_SHIFT);
-                    flags || old != Some(new) && !self.moved.iter().any(|m| near(m) && m.mode == mode)
+                    let there = |m: &Moved| m.mode == mode && (m.rx == rx || m.shifted == Some(rx));
+                    let may = |m: &Moved| m.mode == mode && m.set_mode && m.shifted.is_none() && m.rx.abs_diff(rx) <= MODE_SHIFT;
+                    if flags || old.as_ref() == Some(&new) || self.moved.iter().any(there) {
+                        flags
+                    } else if let Some(i) = self.moved.iter().rposition(may).filter(|_| self.excuse(now)) {
+                        self.moved[i].shifted = Some(rx);
+                        false
+                    } else {
+                        true
+                    }
                 }
             }
-            t::SETTING => f.payload.get(2).map_or(false, |x| x & 2 != 0) && self.moved.is_empty(),
-            t::PTT_STATE => first != 0 && !mine(self.keyed_by),
+            t::SETTING => matches!(f.payload[..], [lo, hi, x, ..] if x & 2 != 0 && self.row_by_hand(u16::from_le_bytes([lo, hi]), now)),
+            t::PTT_STATE => {
+                if first != 0 && !mine(self.keyed_by) {
+                    self.key_at = Some((now, if self.keyed_by.is_some() { KEY_HOLD } else { LOOP_HOLD }));
+                } else if first != 0 {
+                    self.key_at = None; // the device's own key-up
+                } else if let Some(k) = self.key_at.as_mut().filter(|_| self.on_air) {
+                    k.0 = now; // the over's end: the wait counts from here
+                }
+                first != 0 && !mine(self.keyed_by)
+            }
             t::TX_STATE => {
                 self.tx_at = Some(now);
                 !mine(self.keyed_by)
             }
-            t::TUNER_STATE => first == 2 && !mine(self.tuned_by.map(|x| x.0)),
+            t::TUNER_STATE => {
+                self.tuning = first == 2;
+                first == 2 && !mine(self.tuned_by.map(|x| x.0))
+            }
+            t::UPDATE_ACK => {
+                self.update_at = Some(now);
+                false
+            }
             t::SCAN_STATE => first != 0,
             t::FT8_TX => {
                 self.runs = runs(1, first != 0, self.runs);
@@ -1043,17 +1211,19 @@ impl Inner {
                     Role::Remote => {
                         let idle = |at: Option<Instant>| at.map_or(true, |a| now.saturating_duration_since(a) >= HOME_IDLE);
                         self.holder.is_none() || self.holder == Some(Holder::Remote(id))
-                            || (paired && self.holder == Some(Holder::Local) && idle(self.home_at) && !self.sending(now))
+                            || (paired && self.holder == Some(Holder::Local) && idle(self.home_at))
                     }
                 };
-                if paired && self.hand_at.map_or(false, |a| now.saturating_duration_since(a) < HAND_HOLD) {
+                let held = |at: Option<(Instant, Duration)>| at.map_or(false, |(a, d)| now.saturating_duration_since(a) < d);
+                if paired && (held(self.hand_at.map(|a| (a, HAND_HOLD))) || held(self.key_at)) {
                     self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_TAKEN_BACK]);
                     return;
                 }
                 if role == Role::Local {
                     self.home_at = Some(now);
                 }
-                if !free {
+                // a program at home sends on the frequency it left the radio on, and changes nothing before it does
+                if !free || (paired && self.programs > 0) {
                     self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_OTHER]);
                     return;
                 }
@@ -1173,6 +1343,9 @@ impl Inner {
                 if role == Role::Local && !read {
                     self.home_at = Some(now);
                 }
+                if role == Role::Local && matches!(ty, t::UPDATE_BEGIN | t::UPDATE_CHUNK | t::UPDATE_END) {
+                    self.update_at = Some(now);
+                }
                 let seq = self.forward(id, &f, now);
                 if stops {
                     self.stop_from_afar(id, now);
@@ -1184,7 +1357,7 @@ impl Inner {
                         self.asked.push((seq, f.payload.first().map_or(false, |m| m & 0x04 != 0)));
                     } else if let Some(s) = &self.state {
                         let (rx, mode) = (u32::from_le_bytes([s[0], s[1], s[2], s[3]]), s[8]);
-                        self.moved.push(Moved { at: now, rx, mode, set_mode: false });
+                        self.moved.push(Moved { at: now, rx, mode, set_mode: false, shifted: None });
                     }
                 }
                 if ty == t::SUBSCRIBE && role == Role::Local && f.payload.get(1).copied().unwrap_or(0) == 0 {
@@ -1201,7 +1374,11 @@ impl Inner {
 
     fn radio_frame(&mut self, f: Frame, now: Instant) {
         self.send_seen(&f, now);
+        let mine = self.row_seen(&f);
         self.watch_home(&f, now);
+        if mine {
+            return;
+        }
         match f.ty {
             t::PING => {
                 self.to_radio(t::PONG, f.seq, &f.payload);
@@ -1234,6 +1411,11 @@ impl Inner {
                 self.access = f.payload.get(10).copied().unwrap_or(LISTEN);
                 self.ack = Some(f.payload.clone());
                 self.watch_again(None);
+                // a new session: what the radio told before it, and its pushes, are over
+                self.self_send.clear();
+                self.unknown = STARTS_TX.iter().copied().collect();
+                self.row_asks.clear();
+                self.ask_rows(now);
                 if self.access == CONTROL {
                     self.replies_off(now);
                 }
@@ -1334,6 +1516,7 @@ pub struct Hub {
     closer: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// The radio is on another computer's cable: a road.rs line. It isn't this computer's to share on.
     far: AtomicBool,
+    shared: AtomicBool,
 }
 
 impl Hub {
@@ -1365,6 +1548,17 @@ impl Hub {
                 moved: Vec::new(),
                 runs: 0,
                 tx_at: None,
+                self_send: BTreeMap::new(),
+                unknown: STARTS_TX.iter().copied().collect(),
+                row_asks: Vec::new(),
+                rows_at: None,
+                shared: false,
+                key_at: None,
+                tuning: false,
+                programs: 0,
+                update_at: None,
+                excused: Vec::new(),
+                rows_moved: Vec::new(),
                 send: REMOTE_MAY_SEND,
                 stopped_by: None,
                 listens: BTreeMap::new(),
@@ -1384,6 +1578,7 @@ impl Hub {
             policy,
             closer: Mutex::new(None),
             far: AtomicBool::new(false),
+            shared: AtomicBool::new(false),
         })
     }
 
@@ -1404,7 +1599,37 @@ impl Hub {
         g.next += 1;
         let id = g.next;
         g.clients.insert(id, Client::new(Role::Remote, sink, Some(level)));
+        let now = (self.clock)();
+        if g.rows_at.map_or(true, |a| now.saturating_duration_since(a) > PING_EVERY * 2) {
+            g.unknown = STARTS_TX.iter().copied().collect(); // nobody asked lately, and a row may have been turned on
+        }
+        g.ask_rows(now);
         id
+    }
+
+    /// The radio is shared from now on, or no more: its rows are known before the first device asks for control.
+    pub fn share(&self, on: bool) {
+        if self.shared.swap(on, Ordering::Relaxed) != on {
+            let mut g = lock(&self.inner);
+            g.shared = on;
+            g.ask_rows((self.clock)());
+        }
+    }
+
+    /// How many programs are connected to rigctld: with one there, a paired device gets no control.
+    pub fn programs(&self, n: usize) { lock(&self.inner).programs = n; }
+
+    /// What keeps a paired device that may tune from tuning now, for the page at home: "", "program" or `in_the_way`'s.
+    pub fn holds_off(&self) -> String {
+        let g = lock(&self.inner);
+        match g.in_the_way((self.clock)()) {
+            Some(why::UPDATING) => "update".into(),
+            Some(why::SENDING | why::NOT_KNOWN) | None if g.programs > 0 => "program".into(),
+            Some(why::SENDING) => "sending".into(),
+            Some(why::NOT_KNOWN) => "unknown".into(),
+            Some(d) => STARTS_TX.get((d - why::ROW) as usize).map(|r| r.to_string()).unwrap_or_default(),
+            None => String::new(),
+        }
     }
 
     /// The person at the computer changed what a paired device may do: one that may only listen loses its control now.
@@ -1482,6 +1707,7 @@ impl Hub {
             g.ping_at = Some(now);
             let token = (now.saturating_duration_since(g.born).as_millis() as u32).to_le_bytes();
             g.hub_send(t::PING, &token);
+            g.ask_rows(now);
             g.send_replies_off(now);
         }
         g.drop_gone(now);
@@ -1574,6 +1800,8 @@ pub struct HubLink {
     slot: Slot,
     mine: Mutex<Option<Mine>>,
     wait: Duration,
+    /// Programs connected to rigctld, told to each hub.
+    programs: AtomicUsize,
 }
 
 struct Mine {
@@ -1679,7 +1907,7 @@ fn setting_value(p: &[u8]) -> Result<Answer, LinkErr> {
 }
 
 impl HubLink {
-    pub fn new(slot: Slot, wait: Duration) -> HubLink { HubLink { slot, mine: Mutex::new(None), wait } }
+    pub fn new(slot: Slot, wait: Duration) -> HubLink { HubLink { slot, mine: Mutex::new(None), wait, programs: AtomicUsize::new(0) } }
 
     pub fn with_slot(slot: Slot) -> HubLink { HubLink::new(slot, REPLY_WAIT) }
 
@@ -1723,6 +1951,12 @@ impl HubLink {
 }
 
 impl Link for HubLink {
+    fn clients(&self, n: usize) {
+        self.programs.store(n, Ordering::SeqCst);
+        if let Some(h) = lock(&self.slot).as_ref() {
+            h.programs(n);
+        }
+    }
     fn call(&self, op: Op) -> Result<Answer, LinkErr> {
         let hub = lock(&self.slot).clone().ok_or(LinkErr::Link)?;
         let mut g = lock(&self.mine);
@@ -1739,6 +1973,7 @@ impl Link for HubLink {
                 Delivery::Lost(_) => true,
             });
             let id = hub.attach(Role::Local, sink);
+            hub.programs(self.programs.load(Ordering::SeqCst));
             *g = Some(Mine { hub: hub.clone(), id, rx, seq: 0, keep: None });
         }
         let m = g.as_mut().ok_or(LinkErr::Link)?;

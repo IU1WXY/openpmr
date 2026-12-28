@@ -153,6 +153,7 @@ fn main() {
             commands::remote_let,
             commands::remote_remove,
             commands::remote_cut,
+            commands::remote_stop_seen,
             commands::home_list,
             commands::home_pair,
             commands::home_forget,

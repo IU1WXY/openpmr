@@ -171,6 +171,12 @@ pub fn remote_let(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who
     remotes.let_in(&d, &who)?;
     remotes.status(&d)
 }
+/// The person has read who stopped a sending: the line goes.
+#[tauri::command]
+pub fn remote_stop_seen(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> Result<Status, String> {
+    remotes.stop_seen();
+    remotes.status(&dir(&app)?)
+}
 #[tauri::command(async)]
 pub fn remote_remove(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who: String) -> Result<Status, String> {
     let d = dir(&app)?;
