@@ -704,11 +704,15 @@ static unsigned seven_bad(const uint16_t *t, uint8_t watt, _Bool order)
 static double s_most;          /* watts */
 static unsigned s_avg, s_keyed, s_first;
 static int s_restarts;
+static unsigned s_st, s_mixed;     /* the step before; steps changed with the meter's average going on */
 static void s_pass(double g)
 {
     static const double w20[31] = { 0, .001, .001, .001, .002, .007, .014, .03, .06, .14, .36, .79, 1.44, 2.6, 3.9, 6.6, 8.6, 10, 12, 13, 14, 14, 14, 15, 15, 16, 16, 16, 16, 16, 16 };
     now_ms += 10;
     const _Bool k = ts.txrx_mode == TRX_MODE_TX;
+    const unsigned now = k ? 30u - ts.power_level : 0u;
+    s_mixed += s_st && now && now != s_st && restarts == s_restarts;
+    s_st = now;
     if (!k || restarts != s_restarts) s_avg = 0;
     s_restarts = restarts;
     if (k) {
@@ -770,6 +774,7 @@ static void t_stages(void)
     for (unsigned i = 0; i < 1500u; i++) s_pass(0.2);
     OCHECK(keyups == 1u && s_first == 5u && s_most <= 2.2 && tn.result == TUN_RES_BYPASS_OK && !sg_on && ts.txrx_mode != TRX_MODE_TX,
            "stages, own tuner: %u key-ups from step %u, %.1f W, result %d", keyups, s_first, s_most, tn.result);
+    OCHECK(s_mixed == 0u, "stages: %u results of two steps", s_mixed);
     raw_known = 0; pmr171_tuner_on = 0; rx_volts = 13.0f;
     o_idle();
 }
