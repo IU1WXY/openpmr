@@ -31,7 +31,7 @@ Branch `app-hand`, cut from `sb-pick` (#475, 6715ffa98); the pull request comes 
 - `web/test/app-hand.test.js`: 6 tests, all 6 fail on the app before this.
 - Old checks changed because bit 6 is now known: the "unknown mask bit" in `test_oproto.c`, `test_oproto.py` and `oproto.test.js` is now bit 7; the vector counts; `test_helloack_glue`'s capability word.
 - Counts on 524a4c807: test_modeset_glue, _modekey_glue, _setstate_glue, _oproto, _catfreq_glue, _chanui_keyed, _vfoctl_glue, _cwkeep, _pttrefuse, _stopkeys, _pttover 0 failed; test_helloack_glue 96 and test_pttend 5151 checks, 0 failed; `test_oproto.py` 29 passed; the app's whole folder 969 of 969.
-- The review (80b08171d to 82dbe394e): the app's PTT was taken beside a holder that remained, or a press made since the release; the over is now free only with no other holder and no newer request. `test_pttend` has the 8 holders in every pair, both orders, and the app's press beside each: 9735 checks, 0 failed; 144 of them fail on ac9160b38's condition. 19 broken copies: the branch's tests caught 9, with the new rows 18; the one left (an old stop kept past a newer press) still ends TX.
+- The review (80b08171d to 82dbe394e): the app's PTT was taken beside a holder that remained, or a press made since the release; the over is now free only with no other holder and no newer request. `test_pttend` has the 8 holders in every pair, both orders, and the app's press beside each: 9735 checks, 0 failed; 180 of them fail on ac9160b38's condition (counted again on 2890ba479; the 144 here before was counted without the last two rows, the paddle's tap and the link's end). 19 broken copies: the branch's tests caught 9, with the new rows 18; the one left (an old stop kept past a newer press) still ends TX.
 - Counts on 0ae785476: test_vfoctl_glue, _setstate_glue, _helloack_glue, _modeset_glue, _oproto 0 failed; the app's whole folder on 36bf6e3b4 976 of 976. test_pttover, 1939 checks, 0 failed, ran on 80b08171d's text just before its commit. ARM syntax check on 82dbe394e: armsyn: 1 files, 0 with errors, 82dbe394e.
 - Not run: the full host suite, the firmware build (queued), the app's Rust tests (no Rust file changed), anything on a radio.
 
@@ -39,5 +39,5 @@ Branch `app-hand`, cut from `sb-pick` (#475, 6715ffa98); the pull request comes 
 1. App, SSTV on 3.845 MHz: USB, then LSB, then type 14.230: USB. 2. The same by Hamlib: LSB stays. 3. App, FT8 on 20 m, LSB, then 40 m in the FT8 page's band list: LSB. 4. Hold to transmit in the app as a CAT program unkeys (needs the TX rules).
 
 ## Next
-- Out of date: `sideband-auto.md` section 7 says the app's LSB and USB buttons act as a program. True before this.
+- After the review of #475 (5eca2f860): a frequency typed in the app that takes the radio off a channel counts as a hand to the end of the message (`Hand` now closes after `RemoteApply`). Every route is listed in `sideband-auto.md` section 7.
 - Merge after #475; the firmware build's result; the rows above.
