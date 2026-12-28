@@ -163,6 +163,8 @@ impl LinkErr {
 /// The link as the server sees it. One call, one answer; the page's Session queues them.
 pub trait Link: Send + Sync {
     fn call(&self, op: Op) -> Result<Answer, LinkErr>;
+    /// How many programs are connected now.
+    fn clients(&self, _n: usize) {}
 }
 
 /// STATE, as far as the server needs it.
@@ -705,7 +707,11 @@ impl Server {
                 }
                 let id = sh.next.fetch_add(1, Ordering::Relaxed) + 1;
                 let Ok(keep) = stream.try_clone() else { continue };
-                lock(&sh.clients).insert(id, keep);
+                {
+                    let mut g = lock(&sh.clients);
+                    g.insert(id, keep);
+                    sh.link.clients(g.len());
+                }
                 let c = sh.clone();
                 let _ = std::thread::Builder::new()
                     .name(format!("rigctld-{id}"))
@@ -757,6 +763,8 @@ impl Drop for ClientGuard {
             let _ = c.shutdown(Shutdown::Both);
         }
         self.shared.release(self.id);
+        let g = lock(&self.shared.clients);
+        self.shared.link.clients(g.len());
     }
 }
 

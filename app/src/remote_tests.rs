@@ -33,6 +33,10 @@ struct Radio {
     mode: u8,
     keyed: bool,
     seen: Vec<(Option<Instant>, Frame)>,
+    /// The rows of `STARTS_TX` that are on; the others read 0. `no_rows`: it has none of them, `quiet`: it doesn't answer.
+    rows: std::collections::BTreeMap<u16, i32>,
+    no_rows: bool,
+    quiet: bool,
 }
 
 impl Radio {
@@ -44,6 +48,13 @@ impl Radio {
             let a: Option<(u8, Vec<u8>)> = match f.ty {
                 t::HELLO => Some((t::HELLO_ACK, vec![1, 6, 0, 4, 1, 0, 4, 0, 0, 0, CONTROL])),
                 t::CONTROL if p[0] != 0 => Some((t::ACCESS, vec![CONTROL, 1])),
+                t::SET_GET if self.quiet => None,
+                t::SET_GET if self.no_rows => Some((t::ERROR, vec![3, t::SET_GET, f.seq, 0])),
+                t::SET_GET => {
+                    let v = self.rows.get(&u16::from_le_bytes([p[0], p[1]])).copied().unwrap_or(0);
+                    Some((t::SETTING, [&[p[0], p[1], 1][..], &v.to_le_bytes()].concat()))
+                }
+                t::UPDATE_CHUNK => Some((t::UPDATE_ACK, vec![p[0], p[1], p[2], p[3], 0])),
                 t::STATE_GET => Some((t::STATE, state(self.rx, self.mode, 0))),
                 t::STATE_SET => {
                     if p[0] & 1 != 0 {
@@ -123,9 +134,10 @@ impl Rig {
     fn count(&self, ty: u8, first: Option<u8>) -> usize {
         lock(&self.radio).seen.iter().filter(|(_, f)| f.ty == ty && first.map_or(true, |b| f.payload.first() == Some(&b))).count()
     }
-    /// The frames the radio got but the hub's own PING.
+    /// The frames the radio got but the hub's own PING and its questions about the rows of `STARTS_TX`.
     fn got(&self) -> Vec<(u8, Vec<u8>)> {
-        lock(&self.radio).seen.iter().filter(|(_, f)| f.ty != t::PING).map(|(_, f)| (f.ty, f.payload.clone())).collect()
+        let own = |f: &Frame| f.ty == t::PING || (f.ty == t::SET_GET && STARTS_TX.iter().any(|r| f.payload == r.to_le_bytes()));
+        lock(&self.radio).seen.iter().filter(|(_, f)| !own(f)).map(|(_, f)| (f.ty, f.payload.clone())).collect()
     }
     fn wait_off(&self, t0: Instant) -> Option<Duration> {
         let at = || lock(&self.radio).seen.iter().find(|(at, f)| *at >= Some(t0) && f.ty == t::PTT && f.payload[0] == 0).and_then(|x| x.0);
@@ -614,9 +626,9 @@ fn a_flood_waits_on_its_own_line() {
         d.tx(t::STATE_GET, &[]);
     }
     std::thread::sleep(Duration::from_millis(300));
-    let most = BURST + 5.0 + RATE * t0.elapsed().as_secs_f64();
+    let most = (BURST + RATE * t0.elapsed().as_secs_f64()) / READ_COST + 5.0;
     let n = rig.count(t::STATE_GET, None);
-    assert!(n >= 90 && (n as f64) <= most, "{n} of at most {most}");
+    assert!(n >= 18 && (n as f64) <= most, "{n} of at most {most}");
 }
 
 // ---- the person at home
@@ -793,6 +805,7 @@ fn nothing_changes_under_something_being_sent() {
         }
         assert_eq!(lock(&d.radio).seen.len(), n, "{what}");
         d.push(ty, &off);
+        d.later(crate::hub::LOOP_HOLD); // after a key-up of the radio's own
         d.dev(t::CONTROL, &[1]);
         d.dev(t::STATE_SET, &tune(1));
         assert_eq!(lock(&d.radio).rx, 1, "{what}");
@@ -871,16 +884,18 @@ fn the_page_says_who_stopped_it() {
     d.tx(t::PTT, &[0]);
     d.tx(t::PING, &[1, 2, 3, 4]);
     d.r.until(t::PONG, W).unwrap();
-    assert_eq!(s.stopped(), "", "nothing was sent");
+    assert_eq!(s.stopped().0, "", "nothing was sent");
     rig.hub.from_client(rig.page, &frame(t::CONTROL, 2, &[1]));
     rig.hub.from_client(rig.page, &frame(t::PTT, 3, &[1]));
     assert!(soon(|| rig.hub.on_air()));
     let t0 = Instant::now();
     d.tx(t::PTT, &[0]);
     assert!(rig.wait_off(t0).expect("PTT off at the radio") < Duration::from_millis(500));
-    assert!(soon(|| s.stopped() == "test device") && !rig.hub.on_air());
-    rig.wall.fetch_add(STOP_SHOWN, Ordering::Relaxed);
-    assert_eq!(s.stopped(), "");
+    assert!(soon(|| s.stopped().0 == "test device") && !rig.hub.on_air());
+    let at = rig.wall.fetch_add(8 * 3600, Ordering::Relaxed);
+    assert_eq!(s.stopped(), ("test device".to_string(), at), "still there in the morning, with its time");
+    s.stop_seen();
+    assert_eq!(s.stopped().0, "");
 }
 
 /// The radio has one set of streams. The page's wish goes first; a device joins what runs, starts what doesn't, and the
@@ -1480,3 +1495,6 @@ fn a_removed_device_and_the_pages_press_unkey_at_once() {
     assert_eq!(a.r.until(t::ACCESS, W).unwrap().payload, vec![LISTEN, REASON_OTHER]);
     assert_eq!(a.refused(t::PTT, &[1]), (ERR_LISTEN_ONLY, 0));
 }
+
+#[path = "remote_hold_tests.rs"]
+mod hold;

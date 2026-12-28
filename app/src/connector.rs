@@ -686,14 +686,14 @@ impl Con {
         let why = match code {
             _ if listener => LISTENS,
             ERR_LINK_REFUSED => "That is not available from here.",
-            ERR_BUSY => "The radio is sending, so it stays as it is.",
+            ERR_BUSY => "The radio is sending, or something at home is set to send by itself, so it stays as it is.",
             ERR_LISTEN_ONLY => "The radio did not give this program control.",
             hub::ERR_BAD_VALUE => "The radio does not take that value.",
             hub::ERR_TX_REFUSED => "The radio did not start sending. Its own screen says why.",
             _ => "The radio refused that.",
         };
         if ty == t::SUBSCRIBE && code == ERR_BUSY {
-            self.sound_again = Some(Instant::now() + Duration::from_secs(5)); // the radio's flash is being read
+            self.sound_again = Some(Instant::now() + Duration::from_secs(5)); // a backup or an update of the radio runs
             return;
         }
         if ty == t::CONTROL {
@@ -949,7 +949,7 @@ impl Con {
         }
         if self.sound_again.map_or(false, |a| now >= a) {
             if let Some(u) = &mut self.up {
-                u.streams.remove(&STREAM_AUDIO);
+                u.streams.clear(); // whichever was refused: all that are wanted are asked for again
             }
             self.subscribe();
         }
