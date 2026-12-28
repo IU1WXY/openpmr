@@ -18,7 +18,7 @@ Bluetooth keeps the 512 points: it carries 11,520 B/s. The firmware has no LAN p
 - **Weak signals in 16 bits**: each block of 32 samples has its own scale, up to 256 times. In the test a tone of 0.3 of a 16-bit step stands 46 dB over what the rounding adds.
 - **Where it is taken**: after the I/Q correction and before the shift to the dial, so its middle is the local oscillator, 12 kHz off the dial. Each frame carries that frequency.
 - **Replies come first**: a frame goes out only when the largest reply (1,032 bytes) still fits beside it, and after the receive audio. The radio never waits for the host; with nobody reading, whole frames are lost and counted.
-- **The USB buffer went from 2,048 to 4,096 bytes** (`usbd_cdc_if.c`). The radio starts a load every third USB frame, 3 ms. The old buffer held one I/Q frame beside a reply, about 211 KB/s by calculation against the 197 KB/s needed. Now three go in a load.
+- **The USB buffer went from 2,048 to 4,096 bytes** (`usbd_cdc_if.c`). The radio starts a load every third USB frame, 3 ms. The old buffer held one I/Q frame beside a reply, about 211 KB/s by calculation against the 197 KB/s needed. Now two go in a load (three until the mend below).
 - **The checksum** works four bits at a time instead of one. Same results on all 356 shared vectors.
 - **While sending** nothing goes out and what waited is dropped. The receive code that fills the ring doesn't run then. No TX path is changed.
 - **A flash backup** pauses it, as it does the receive audio.
@@ -42,6 +42,25 @@ Firmware build: queued, not seen.
 4. In the file: a known station on its right side and frequency. That proves I and Q aren't swapped and the centre is right.
 5. The floor of a quiet band in the file against the rounding.
 Real I/Q stays on the computer, outside the repository.
+
+## The mend (28 Dec 2026, 0dbe866d3 and 8f6e33324)
+Master is merged in (c8fb5aff9, 35 commits, 6 conflicts, both sides kept).
+1. **Nothing could start the I/Q.** The radio's parser refused SUBSCRIBE past stream 6 (GPS), so the request got ERROR 3; `oproto.py` and `web/oproto.js` stopped there too. The first job's tests began after the parser. All three now go by the end of the list of streams. Shared vectors: the request, stream 0, and the one past the last. The new tests send the client's bytes through decoder, parser and answer to the first 0xDC message: `test_streams_glue` (`test_wire`) and `pmr171/tests/test_record_iq.py`. Both failed on the old parsers.
+2. **Who has it.** The receive-only build has bit 9 and gives the I/Q (the same test, built as `test_streams_rx`). Bluetooth, and a build without the receive audio (`test_streams_noaudio`), have no bit and answer rate 0. A radio from before the I/Q answers ERROR 3. `record-iq.py` looks at the bit first and says so. A client that never asks gets none.
+3. **The desktop app's hub** (`hub.rs`) took an I/Q frame for an answer when its number matched a waiting request's, and gave it to that client alone: a hole in everyone else's picture. Now it goes to all, as SPECTRUM does.
+4. **After sending.** The frame half filled at the key-up went on with samples from after it, with no sign of the break; and in split, the first frame afterwards could carry the TX dial's frequency. Now that frame is dropped, one number is skipped, and the middle stays the receiver's.
+5. **Room for replies.** The I/Q left room for the largest reply (1,032 bytes), but the sound and a spectrum row could then take it: 577 bytes left at the worst in the test, and a reply that doesn't fit is dropped. It leaves 2,080 now: 1,631 at the worst, with every frame of all three streams through and the main loop held up 60 ms each second.
+
+Each mend was taken out in a copy and its test failed: 12 broken copies in C, Python and JavaScript, one in Rust.
+
+Read, and nothing found wrong:
+- **Who sends through the USB buffer**: the link, the stock CAT and the FT-817 commands, each only when the whole frame fits, all from the main loop. No log or updater writes to it by another way. Full, a frame is dropped and nothing waits. The interrupt only takes; in the linked image each byte is stored before the pointer that shows it. The stock CAT waits up to 20 ms when under a quarter is free, 1,024 bytes now instead of 512.
+- **The checksum** equals the old one on every length from 0 to 1,100 at 8 addresses (`test_oproto`).
+- **Memory**: ring and buffer are in the 512 KB at 0x24000000 (D1), none in D2 or in a region with its own cache rules, and USB runs without DMA. The build of 405b18f67 leaves 67,276 bytes between the end of `.bss` and the top, which the stack has; how much the stack uses is not known.
+- **While sending** the receive processor doesn't run, so nothing is worked out, and the main loop hands over none. What was in the USB buffer at the key-up, two I/Q frames at most, still leaves, by calculation within two loads (6 ms).
+
+Tests on 0dbe866d3: `test_streams_glue`, `_rx`, `_noaudio`, `test_oproto` (163 good vectors, 200 bad), `test_opiq` 23, `test_helloack_glue` and `_rx` 112 each, `test_restart_glue`: 0 failed. `test_oproto.py` and `test_record_iq.py` 34 passed. `web/test` 993 passed. The hub's 58 tests passed with `rustc` on a copy without the window's commands; `cargo test` itself is not run. ARM syntax, both builds: 45 files, 0 errors. Firmware builds: queued, not seen.
+For the radio run, besides the list above: first that SUBSCRIBED says 214, then one key-up during a recording, the owner's rules for it kept: one frame lost there, and none sent until it ends.
 
 ## Next (a fresh job, on this branch)
 1. `web/iq.js`: a class that takes IQ bodies and gives rows `{ centre, span, db }`, run in a worker, or in the page where there is none. Zero the gaps by the counter. 4,096 points for a view over 24 kHz, 8,192 to 12 kHz, 16,384 under it; about 47 rows a second; Hann or Blackman-Harris. Take out each block's mean (the oscillator's own line at 12 kHz off the dial). Per pixel, the larger of the mean power and the peak less 3 dB: noise gets even, a carrier stays.
