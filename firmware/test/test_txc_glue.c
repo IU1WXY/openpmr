@@ -985,7 +985,10 @@ static void t_vuwatts(void)
         ts.dmod_mode = modes[k];
         for (unsigned i = 0; i < 4u; i++) {
             const uint32_t hz = i % 2u ? 446000000u : 146520000u;
+            float before = 0.0f;                /* what the radio's own power sum is given before the key-up, the other band keyed last */
+            CHECK(txc_key_hz != hz && Pmr171TxCarrier_VuFactor(hz, &before) == 1, "the factor asked at %u", (unsigned)hz);
             CHECK(Pmr171TxCarrier_Key(hz) == 0 && txc_vuf_on, "keyed at %u", (unsigned)hz);
+            CHECK(before == ts.tx_power_factor, "%u in mode %u: %f before the key-up, %f in it", (unsigned)hz, k, (double)before, (double)ts.tx_power_factor);
             const float want = txc_vuf_aim_w(vu_row(hz), hz, i % 2u ? 3.5f : 2.5f, (int)k);
             CHECK(txc_vuf.aim_w == want && fabsf(txc_vuf_aim_w(vu_row(hz), hz, i % 2u ? 2.5f : 3.5f, (int)k) - want) > 0.1f, "%u in mode %u aims at %f, not %f", (unsigned)hz, k, (double)txc_vuf.aim_w, (double)want);
             Pmr171TxCarrier_Abort(rx_tune);
