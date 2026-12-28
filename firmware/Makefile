@@ -884,6 +884,16 @@ build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 # PEEK, with the flag a development build has; the link's own test (test_oproto) is built without it, as a release
 build/test_devpeek: devpeek/devpeek.c devpeek/devpeek.h oproto/oproto.c oproto/oproto.h test/test_devpeek.c | build
 	$(CC) $(CFLAGS) -DPMR171_DEV_PEEK -Idevpeek -Iinclude -o $@ devpeek/devpeek.c oproto/oproto.c test/test_devpeek.c
+# where the probe's screen hold and SCREEN_GET meet in a development image: ui_lcd_hy28.c's own lines
+SCRJ_SRC = ../uhsdr/mchf-eclipse/drivers/ui/lcd/ui_lcd_hy28.c
+SCRJ_GLUE = ../uhsdr/mchf-eclipse/drivers/pmr171
+.PHONY: run-scrjoint
+test: run-scrjoint
+run-scrjoint: build/test_scrjoint
+	./build/test_scrjoint
+build/test_scrjoint: $(SCRJ_SRC) $(SCRJ_GLUE)/pmr171_devpeek_glue.h devpeek/scrread.c scrhold/scrhold.c test/test_scrjoint.c | build
+	awk '/^#define PMR171_PANEL_KEPT/{d=1} /^static void UiLcdHy28_OpenBulkWrite\(/{d=0; f=1} /^uint8_t UiLcdHy28_Pmr171_ScreenRead\(/{f=1} d&&!/^#endif/{print} f{print} f&&/^}/{f=0}' $(SCRJ_SRC) > build/scrjoint_src.c
+	$(CC) $(CFLAGS) -DPMR171_DEV_PEEK -Idevpeek -Iscrhold -I$(SCRJ_GLUE) -DSCRJ_SRC='"$(abspath build/scrjoint_src.c)"' -o $@ devpeek/scrread.c scrhold/scrhold.c test/test_scrjoint.c
 build/test_scrread: devpeek/scrread.c devpeek/scrread.h oproto/oproto.c oproto/oproto.h test/test_scrread.c | build
 	$(CC) $(CFLAGS) -DPMR171_DEV_PEEK -Idevpeek -Iinclude -o $@ devpeek/scrread.c oproto/oproto.c test/test_scrread.c
 build/test_diaglink: fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.h test/test_diaglink.c | build
