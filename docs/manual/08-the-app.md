@@ -109,7 +109,9 @@ The desktop app can share its radio with your other devices, on the same network
 2. Press "Add a device". On the other device, open Connection, My radio at home, type the address shown at home and the 8 digits, give it a name and press Pair. The code works once, for 5 minutes, and dies after three wrong tries.
 3. A new device can listen: frequency, meters, waterfall, received text and channels. Tick "May tune" to let it change the frequency, mode, filter, volume and squelch.
 
-From then on, Connect on the other device offers the radio by that name. What isn't available from there says so: it works at the computer that has the radio. A line that breaks is tried again by itself; one that was ended at home isn't.
+From then on, Connect on the other device offers the radio by that name. What isn't available from there says so: it works at the computer that has the radio. A line that breaks is tried again by itself, and so is one that ended because the app at home was closed or its computer restarted. One that a person ended at home isn't: the switch turned off, "Cut them off", or Remove.
+
+Stop works from every paired device, also one that only listens: it ends what the radio is sending, whoever started it, and for a minute the app at home shows which device did. A PTT key somebody holds down on the radio itself may be out of its reach.
 
 No device can transmit through this, tune the antenna, change any other setting, write channels, or restart, update or back up the radio. <!-- TX -->
 
