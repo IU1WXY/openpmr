@@ -14,10 +14,10 @@
 - Left out, as the radio on `master` has no messages for them: RELAY, the radio's own paired list and its prompt, and the 11 tests on those. A guest's 1 h and 24 h limits went too, with 2 tests: Remove and "Cut them off" do that. Two more tests: a device's FT8, JS8 and text sends that stop with it (none can start one; `master`'s hub tests cover the stop), and a late unkey answer that must not latch the next key-up (it does now, the safe way round; it matters only once sending opens). Joining the radio's prompt later takes PAIR, PAIR_LIST and RELAY from `pair-prompt` and `remote-key` in the firmware, the hub's RELAY wrap back from d15940e98, and a radio slot kept with each device.
 
 ## What a device may send (`remote_rule` in `app/src/hub.rs`)
-- Any: HELLO, BYE, PING, PONG, CONTROL 0, STATE_GET, MEM_GET, CHAN_INFO_GET, CHAN_READ, SUBSCRIBE to streams 1 to 4 (state, meters, spectrum, text), SET_GET of Volume and FM squelch.
+- Any: PTT off (one byte, 0: the stop), HELLO, BYE, PING, PONG, CONTROL 0, STATE_GET, MEM_GET, CHAN_INFO_GET, CHAN_READ, SUBSCRIBE to streams 1 to 4 (state, meters, spectrum, text), SET_GET of Volume and FM squelch.
 - "May tune", with control: CONTROL 1, STATE_SET with the receive frequency, mode, filter and `by` only, SET_VALUE of Volume and FM squelch inside their limits.
 - Everything else gets ERROR 15 (detail 2; detail 3: listed, but this device only listens), types nobody knows included. The hub asks this for each frame before it does anything with it; the older `guests` policy still runs after it.
-- `REMOTE_MAY_SEND` is false: the one constant that would let a tuning device send PTT. A test fails if it opens. FT8, text, tune and the rest are not behind it: they are on no list.
+- `REMOTE_MAY_SEND` is false: the one constant that would let a tuning device send PTT on. A test fails if it opens. FT8, text, tune and the rest are not behind it: they are on no list.
 - It is told only state, meters, streams it asked for, received text and decodes, memories and channels. Its place (GPS), keys, menus and log stay at home.
 
 ## Pairing
@@ -29,7 +29,7 @@
 - "Cut them off" ends every session before the press returns, marks the devices, and drops the code. They stay out until "Let back in", after a restart too.
 
 ## Lines that break
-15 s without a frame ends a session. One session a device: a new one ends the old. Nothing is resumed (no TLS tickets), so nothing can be replayed. Limits: 24 connections, 8 from an address with no paired key shown, 4 devices at once, 16 on the list, 5 s for the handshake, 2 KiB a message, 50 frames a second (100 at once), 8 waiting stream frames, 256 KiB of the rest, 5 s for a write. The computer's last word: cut, removed, off, no radio, again, slow, full, wait, not saved.
+15 s without a frame ends a session. One session a device: a new one ends the old. Nothing is resumed (no TLS tickets), so nothing can be replayed. Limits: 24 connections, 8 from an address with no paired key shown, 4 devices at once, 16 on the list, 5 s for the handshake, 2 KiB a message, 50 frames a second (100 at once), 8 waiting stream frames, 256 KiB of the rest, 5 s for a write. The computer's last word: cut, removed, off (a person turned sharing off), closing (the app closes), no radio, again, slow, full, wait, not saved.
 
 ## Crates (all may go in a GPLv3 program)
 Direct: rustls 0.23.49 (Apache-2.0, ISC or MIT; TLS), ring 0.17.14 (Apache-2.0 and ISC; its cryptography, HKDF and HMAC), rcgen 0.13.2 (MIT or Apache-2.0; the certificate), tungstenite 0.24.0 (MIT or Apache-2.0; WebSocket), spake2 0.4.0 (MIT or Apache-2.0; the code), socket2 0.6.5 (MIT or Apache-2.0; the send buffer; in the lock already). `Cargo.lock` gained 26 names, curve25519-dalek 4.1.4 (BSD-3-Clause) among them. One download from crates.io. A check for known faults was **not run**: `cargo audit` isn't on this computer. The Windows build with ring was not tried here; `windows-app.yml` will show it.
@@ -40,26 +40,36 @@ Direct: rustls 0.23.49 (Apache-2.0, ISC or MIT; TLS), ring 0.17.14 (Apache-2.0 a
 - Broken copies: 21 rules undone one at a time, on 75aacddce's app code: 19 of the first 20 caught by a test that failed. The one missed was SPAKE2's names without the TLS session: the confirmation's keys hold the session as well, so the rule still stood. The test now checks the secret itself; undone again on 268efc731, that copy failed, as did one more rule, the radio's own take-back.
 - Page: `node --test web/test/` 983 passed, 0 failed. The list of what sits atop every view, in `nav.test.js`, now names the new line. Pictures of 8 views at two sizes: the line shows in each. Not run: `tools/layout-check.js`. #477's three looks aren't in `master`; the page uses the colours by name.
 
-## The far end (remote-2, 28 Dec 2026): written, NOT COMPILED
-A merge check held the computer from start to end of this job, so `cargo` never ran on it: the Rust below has not been compiled and not one of its cases has been run. The page's part is tested.
-- `app/src/road.rs`: the two roads to a radio, each with a hub at this end: `cable` (from `hub_open`) and `line` (TLS and WebSocket to the home app). It keeps the homes a device knows, in `remote-homes.json` (0600), says every fault in words, and whether to try again by itself.
-- `app/src/connector.rs`, the program `openpmr-connector`: Dashboard's messages on a pipe, one loop that never waits for the radio. With `--listen-only` on the cable it is a paired device of its own hub, so the list in `remote_rule` stands between it and the port.
-- `app/src/commands.rs`: the page's Tauri commands, moved out of hub, remote, rigctld and serial so that the connector builds without the window's library.
-- Home end, two changes: a paired device's HELLO_ACK names only the capabilities it may use, and a line to a radio at home is never shared on to a third device (`Hub::is_far`).
-- Page: `web/home-ui.js` (Connection, My radio at home), Connect by name, and "Not available from here" for a view, a refusal and the power box. The page tests: 7 files touched, 73 passed on e6d8cf6c4; the whole folder before the last edit 985 of 989 (3 were the extra call taken out since, 1 in `stops.test.js` passed when run again).
-- Packing: `cargo tauri build` should put both programs in the package, and `connector.json` goes to `/usr/share/radio-connectors/openpmr/`. Not tried. An AppImage hides the connector from Dashboard; where Dashboard looks on Windows is not known.
+## The far end (remote-2 and remote-2b, 28 Dec 2026): compiled and run on a computer
+`app/src/road.rs`: the cable and the line, each with a hub at this end; the homes a device knows (`remote-homes.json`, 0600); every fault in words. `app/src/connector.rs`: `openpmr-connector`, Dashboard's messages on a pipe. `app/src/commands.rs`: the page's commands, so that the connector builds without the window's library. Page: `web/home-ui.js`.
+- **Stop from afar** (428e9cc45): PTT off goes over from every paired device, listening ones too. While something is sent, the hub at home also stops the FT8, JS8 with its automatic replies, SSTV, WSPR or text that runs. The key-up it ended stays off while its finger's repeats go on. The page at home names the device for a minute. The connector answers `stop` only when the radio says it is off, or refuses it after 4 s.
+- **Home app closed** (428e9cc45): its last word is now `closing`, and the far end tries again after 3, 5, 10, 30, then every 60 s, the page as well (its older rule gave up after a minute). `off`, `cut`, `removed` and a wrong code stay final.
+- Mended on the way: `ended` could say "radio" when the finger's repeats ran out, as three clocks end at the same second (6c36c6e2d); the line on who is connected covered the group's tabs on a phone and on a short window (aa97387ef). It is now three lines at most, and in a window under 34 em tall it scrolls with the page.
 
-### Choices made, to look at
-1. "Turned off at home" is not tried again by itself (the agreed rule 6), and the home app says the same when it closes. So after the home computer restarts, the far end needs a press of Connect.
-2. Stop can't end what someone at home sends: `remote_rule` refuses PTT off too. The connector refuses `stop` with a reason, and its `state` stays `sending: true`; Dashboard may then kill and restart it after 1 s. Taking PTT off from a device would mend it, and is a change to what remote-1 holds.
-3. The connector sends on the cable (`send` in `can`), held to a finger's repeats; its ranges are the firmware's own table.
-4. No sound: that is `remote-3`. A distress call that the radio decodes (DSC) isn't passed on yet, only the text decoders.
-5. The spectrum's levels are the radio's own scale, not calibrated dBm.
+### What ran, on aa97387ef (no devices, no network but this computer's own)
+- `cargo test --offline`: 166 passed, 0 failed, 2 ignored (helpers other tests start). Web tests in three groups: 330, 252 and 411 passed, 0 failed.
+- `app/connector/tests/run.py`: 82 right, 0 failed: both roads, a line that stalls, is cut and loses either end, every reason a line ends, codes and addresses. A stop took 0.28 s with 0.12 s of delay each way; a stalled line was known after 15.0 s; a cut one was back after 4.3 to 4.4 s.
+- `check.py` (origin/radio-connector 84d8ed710) on the simulated radio: over the line 37 of 37, over the line only listening 29 of 29, cable only listening 29 of 29, cable sending 48 of 48 **with one line added to a copy of `check.py`**: before "Dashboard goes away" it starts a second program while its first still holds the cable, so as it stands it gives 46 right, 2 wrong. That line (`c.end()`) belongs on that branch.
+- Broken copies: 21 rules undone one at a time on 6c36c6e2d, 21 caught by a test that ran and failed.
+- `tools/layout-check.js` at 1366x768 and 390x844, 16 and 24 px, light and dark, on a copy of the page with a made-up app so that the new sections show: 160 cases pass.
+- **Not run**: `cargo audit` and `cargo deny` (not on this computer), a package (`cargo tauri` isn't here either), a Windows build, `tools/merge-check.sh`, a radio, two real computers.
+
+### Choices to look at
+1. A paired device that only listens can end what home sends, again and again. "Cut them off" is the answer to one that does.
+2. A stop also ends a WSPR schedule and JS8's automatic replies, not only what is on the air at that moment.
+3. After a wrong code the address waits 5 s, doubling to 5 min, and a right code in that time is refused with "Try again in a few minutes"; the connector then ends and has to be started again.
+
+## For Dashboard
+- Branch `remote-link` (draft #487) of the public repository. The program is `openpmr-connector`; `connector.json` in `app/connector/` describes it. A package should put it in `/usr/share/radio-connectors/openpmr/`; no package has been built yet, and where Dashboard looks on Windows is not known here.
+- Start it as any connector, with `--listen-only` where wanted. Settings in `hello`: `road` ("This computer's cable" or "My radio at home"), `port` (empty: found by itself), `address`, `code`. `folder` must be one it can keep: its key and the pairing live there.
+- Pairing: at home, Settings, This app, My other devices, "Add a device" shows an address and 8 digits. Enter both, and choose "My radio at home". The code works once, for 5 minutes and three tries; left in the settings afterwards it does no harm.
+- A new device listens: state, meter, supply, spectrum (5 rows a second at most), heard text, and `stop`. With "May tune" ticked at home it also tunes, sets mode and width, volume and FM squelch. `send` is refused over the line and works on the cable.
+- `stop` over the line answers `done` when the radio is off, with `ended: "stop"`; a key held down on the radio itself refuses it after 4 s. While `sending` stays true your 1 s rule would restart the connector, so please allow for that one case.
+- It tries again by itself: line broken or silent for 15 s, home app closed or its computer restarted, no radio there, too many devices, too slow, name not found, connection refused. It ends with 0 and a `note`: cut off, removed, sharing turned off, code wrong or dead, connected a second time, another computer at that address.
+- Not there yet: sound (`remote-3`), distress calls (DSC), position and time, the spectrum in calibrated dBm.
 
 ## Next
-1. When no merge check runs: `cd ~/Work/pmr171-wt/remote-link/app && ~/Work/pmr171-open-source/tools/capped.sh 4G cargo test --offline -j2` (its `target` is a copy of check-476's), and mend what doesn't compile.
-2. `python3 app/connector/tests/run.py app/target/debug/openpmr-connector app/target/debug/deps/openpmr-<hash> --check <tools/radio-connector/check.py of origin/radio-connector>`: both roads, `road.py`'s cases, the codes, and `check.py` four ways on a simulated radio (`sim_radio.py`).
-3. Broken copies of the new rules; `tools/layout-check.js` for the new section; a package built and looked into.
-4. `remote-3`: sound (Opus). Stream 5 is refused until then.
-5. A security review, with the four points at the top.
-6. On a radio: which changes on the front panel the hub sees, and the 60 s hand-over with the page open.
+1. The merge check, the Windows build and a package looked into; `cargo audit` once somebody installs it.
+2. `remote-3`: sound (Opus). Stream 5 is refused until then.
+3. A security review, with the four points at the top and choice 1.
+4. On a radio: which changes on the front panel the hub sees, the 60 s hand-over with the page open, and a stop from afar.
