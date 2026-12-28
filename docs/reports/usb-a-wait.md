@@ -1,6 +1,6 @@
 # usb-a-wait: nothing plugged into USB-A holds the radio up, and the port always takes the next device
 
-Briefs `usb-a-wait` and `usb-a-mend`, 28 Dec 2026, branch `usb-a-wait` (draft #481), `master` merged in at `8a8454c48` with no conflict. Job 1 of the USB stick (`usb-files-design.md` on branch `usb-files`), its waits only: no stick driver. Tested on a computer. No radio; the firmware build is queued, so the size is not known.
+Briefs `usb-a-wait` and `usb-a-mend`, 28 Dec 2026, branch `usb-a-wait` (draft #481), `master` merged in at `8a8454c48` with no conflict. Job 1 of the USB stick (`usb-files-design.md` on branch `usb-files`), its waits only: no stick driver. Tested on a computer. No radio; both firmware builds pass (5d87267e6), so the size is not known.
 
 **Result.** No main-loop pass of the USB-A host waits any more: the 200, 100, 100 and 2 ms a new device needs are counted by the clock over many passes. Any order of plugs and pulls that was tried ends in a port that takes the next device. A keyboard or mouse with long reports is handled.
 
@@ -45,7 +45,7 @@ At `cca967f7f`: `test_usbhost_wait` 6,839,782 checks, `test_usbhost_keyed` 390. 
 ## For the second reader, transmit
 1. The gate, `UiDriver_UsbHost`. A key-up can fall inside a new device's 400 ms, which it couldn't before. A reset under way then ends during the over, and the port starts its 1 ms frames.
 2. **What those frames cost a PTT edge: worked out, not measured.** The port's interrupt and the PTT pins share priority 14, so an edge waits for one run of it at most. A run with only a frame to count is about 150 instructions and 22 looks at the port's registers (read off the compiled code). What a look costs is not known. If it were 50 cycles, a run would be 3 µs, and at 100 cycles 6 µs, once a millisecond: under 1% of the time. The audio (priority 0) goes before it. A keyboard in use costs that today.
-3. A pull's interrupt runs `USB_StopHost`: two flushes of 0.5 ms at most, and 1,016 looks (0.13 ms at 50 cycles, 0.25 ms at 100). A PTT edge in that moment waits 1.3 ms at most by the same sum. Before, the flushes had no limit in time.
+3. A pull's interrupt runs `USB_StopHost`: two flushes of 0.5 ms at most, and 1,016 looks (0.13 ms at 50 cycles, 0.25 ms at 100). A PTT edge in that moment waits 1.3 ms at most by the same sum, and 1.9 ms when the interrupt and the main loop both see the pull (the figure the tests assume for a look, not measured). Before, the flushes had no limit in time.
 4. A keyboard in use: its TAB and A-CALL path is untouched, and a pull still ends its over by `gState` in the interrupt, before any pass.
 
 **Left as it was.** A device that answers nothing is asked again without end in receive, each time without a wait. One that is always busy brings an interrupt per try; that load is not known (row 4).
