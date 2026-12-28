@@ -146,6 +146,7 @@ static int vu_row = 1;   /* the V/UHF drive row: 1 this band and mode have one, 
 static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t s, float *p) { (void)hz; (void)s; if (p) *p = 0.0005f; return vu_row; }
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }
+static int Pmr171TxCarrier_VuNarrow(uint32_t hz) { (void)hz; return 1; }    /* vu-70-side */
 static unsigned Pmr171TxCarrier_Refused(uint32_t hz) { (void)hz; return 0; }
 static void Pmr171TxProtect_Refused(txpr_reason_t r) { (void)r; }
 static void CatDriver_DropPtt(void) { drops++; }

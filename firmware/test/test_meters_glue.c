@@ -99,6 +99,8 @@ float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
 static int left;   /* vu-join: V/UHF carrier off never heard */
 static int vu_low;
 int Pmr171TxCarrier_VuLow(void) { return vu_low; }
+static int vu_if;    /* vu-70-side: 70 cm by the IF path */
+int Pmr171TxCarrier_VuIf(uint32_t hz) { (void)hz; return vu_if; }
 int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return left; }
 float Pmr171EepromCal_CarrierW(uint32_t hz) { (void)hz; return table_w; }
 static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
