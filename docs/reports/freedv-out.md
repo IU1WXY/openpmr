@@ -53,8 +53,13 @@ A channel record holds a stock CAT mode, and `set_cat_mode` starts plain DIGI fo
 ## Flash and RAM (layout check)
 | | Before | After |
 |---|---|---|
-| Flash | waits for the build | waits for the build |
-| RAM | waits for the build | waits for the build |
+| Flash, sectors 1-7 (bank 1) | 851,064 B used, 66,440 B free | 786,804 B used, 130,700 B free |
+| Flash, sectors 8-11 | 395,619 B used, 128,668 B free | 347,807 B used, 176,476 B free |
+| RAM, `.data` and `.bss` | 443,908 B | 432,608 B |
+| Tables copied to the ITCM (`.romtab`) | 32,120 B | 25,360 B |
+
+Before is the release image of master's code (built in #454's merge check; only documents changed up to 10426a874), after is fd67c4e20. The flash used falls by 112,072 B. The one memory block the modes share stays at 262,144 B.
+The first build (f84015eda) failed at the link: the cut had taken out the file that held the noise reduction's buffers (`mmb`) and the copy of KISS FFT that FT8, FT4 and JS8 used. fd67c4e20 puts the buffers in `audio_nr.c` and links ft8_lib's own KISS FFT, the copy the host tests run. Both images then build with 0 errors.
 
 ## Tests
 On f84015eda, with nothing uncommitted: `armsyn.sh` for the plain, receive-only and dev images, 200 files each, 0 with errors; `test_t9`, `modeset_glue`, `modekey_glue`, `uikeys`, `settings`, `pttend`, `txchain`, `pttover`, `vox_glue` and `uiapps` pass; the app's node tests 963 of 963.
