@@ -834,6 +834,7 @@ static meters_raw_t tsg_now;
 static uint32_t tsg_drive, tsg_keyed_ms, tsg_match_ms, tsg_cool_ms;
 static uint16_t tsg_swr, tsg_swr_match;
 static float tsg_gain = 1.0f;
+static int tsg_words;            /* a tune's end words have the spectrum's place */
 void sim_tsg_raw(void *r) { *(meters_raw_t *)r = tsg_now; }
 uint32_t sim_tsg_drive(void) { if (!tsg_drive) tsg_drive = sim_ms; return tsg_drive; }
 static void tsg_meter(int k)
@@ -1024,7 +1025,15 @@ static void tsg_scene(const char *s)
             pmr171_board.model, pmr171_board.a, pmr171_pwr_w, (unsigned)tun_band(df.tune_new), ts.txrx_mode == TRX_MODE_TX);
     if (T[i].run_ms && 6u + Pmr171Font_Width("Tuner state", P171_FONT_16B) + 8u + Pmr171Font_Width(Pmr171Tuner_StatusText(), P171_FONT_14B) > 312u)
         { fprintf(stderr, "%s: '%s' runs over the Tuner state row's label\n", s, Pmr171Tuner_StatusText()); host_exit(2); }
-    if (T[i].run_ms) steps(4); else steps(T[i].own ? 110 : 30);
+    if (T[i].run_ms) steps(4); else steps(300);   /* the end words are still up 3 s later, in red over the spectrum's place */
+    if (T[i].says)
+    {
+        tsg_words = 1;
+        const unsigned wx = sd.Slayout->full.x, wy = sd.Slayout->full.y + sd.Slayout->full.h / 2 - 8, ww = sd.Slayout->full.w;
+        fprintf(man, "some words %u %u %u 20 %04X 3\n", wx, wy, ww, (unsigned)Red);   /* soft edges: few pixels of the full red */
+        fprintf(man, "most wordsalone %u %u %u 20 2000\n", wx, wy, ww);              /* no waterfall over them */
+        area("wordslit", wx, wy, ww, 20, 150);
+    }
     const unsigned said = T[i].says ? drawn(from, T[i].says, NULL) : 1u;
     (void)drawn(end, NULL, s);
     if (!tsg_keyed_ms || !tsg_now.kind || !said) { (void)drawn(from, NULL, s); fprintf(stderr, "%s: keyed %u ms, '%s' never drawn\n", s, (unsigned)tsg_keyed_ms, T[i].says ? T[i].says : ""); host_exit(2); }
@@ -2665,6 +2674,8 @@ int main(int argc, char** argv)
 #undef RLY_TICK
 #undef RLY_WANT
     }
+#else
+    if (rly) { fprintf(stderr, "%s: only in the relays build\n", scene); host_exit(2); }   /* never the main screen, passing for it */
 #endif
     if (tun)   /* the tuner's state as each scene's, then the strip's T as the tuner's tick redraws it */
     {
@@ -2794,7 +2805,7 @@ int main(int argc, char** argv)
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
     { const mv_layout_t* m = Pmr171MainView_Layout();   /* the main view's S-meter: no SM_IND in our layout (legacy-layouts) */
       area("smeter", m->smeter.x, m->smeter.y, m->smeter.w, m->smeter.h, 200); }
-    if (!wf_only) area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
+    if (!wf_only && !tsg_words) area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
     /* where the scenes' settings show, for check.py's comparison of the scenes */
     const uint32_t th = UiLcdHy28_TextHeight(0);
     region("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24);
@@ -2812,7 +2823,7 @@ int main(int argc, char** argv)
         /* the VFO line never shows the supply, red included (screen-diffs): no level colour there */
         fprintf(man, "none %u 50 %u 17 %04X %04X %04X\n", 316u - 10u * 9u, 10u * 9u, c[0], c[1], c[2]);
     }
-    if (!spec_only) area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
+    if (!spec_only && !tsg_words) area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
     dump();
     return 0;
 }
