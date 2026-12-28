@@ -251,6 +251,11 @@ int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
 int Pmr171Meters_SwrLive(void) { return 1; }   /* tx-readout: ui_driver.c reads it in transmit */
 float Pmr171Meters_SwrGateW(void) { return 0.0f; }   /* meter-fit-4: the SWR display's gate in the stock's watts (no carrier here) */
 const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NTC */
+/* tune-wire: no raw-count curve here, so a tune keys as on a board not measured */
+int Pmr171Meters_RawKnown(void) { return 0; }
+int Pmr171Meters_RawRest(float *fwd, float *rev) { *fwd = *rev = -1.0f; return 0; }
+void Pmr171Meters_RawNow(float fwd_rest, float rev_rest, void *r) { (void)fwd_rest; (void)rev_rest; (void)r; }
+float Pmr171Meters_RxVolts(void) { return 0.0f; }
 void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts the power average; no meter here */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
