@@ -41,7 +41,7 @@ With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or mor
 
 **38. 60 m in the United States.** The limit from 5351.5 to 5366.5 kHz is 9.15 W ERP, and the radio doesn't hold its power to it. Set a low enough power for your antenna. <!-- TX -->
 
-**11. The radio's own tuner hasn't matched an antenna.** The new tuning at about 1 W is tested on a computer only: an outside tuner that needs more may not start on every band. It is off by default. Use an outside tuner, or a band your antenna already matches. Hold TUNE only on a supply of 13.8 V or less. With an outside automatic tuner on a band it hasn't matched, the radio's SWR trip may end the first key-up: let go and key again. <!-- TX -->
+**11. The radio's own tuner hasn't matched an antenna.** The new tuning at about 1 W is tested on a computer only: an outside tuner that needs more may not start on every band, and on 60, 6 and 4 m neither tuner may tune yet. It is off by default. Use an outside tuner, or a band your antenna already matches. Hold TUNE only on a supply of 13.8 V or less. With an outside automatic tuner on a band it hasn't matched, the radio's SWR trip may end the first key-up: let go and key again. <!-- TX -->
 
 **12. A tune trips only over an SWR of 10.** Holding TUNE again and again at an SWR of 3 to 10 doesn't add up to a trip. Don't repeat TUNE into a bad load. <!-- TX -->
 
