@@ -186,11 +186,16 @@
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
       .on('error', cwRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
+      .on('held', ({ text }) => {   // cat-unkey-3: the page asks again by itself; Disconnect stops that
+        ui.connect.hidden = ui.demo.hidden = true;
+        ui.disconnect.hidden = false;
+        say(text + '. This page connects by itself when that ends; Disconnect stops the wait.');
+      })
       .on('close', ({ why }) => closed(why));
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
     if (!opts.quiet) say('Connecting to the ' + transport.label + '...');
     try {
-      const ack = await session.open();
+      const ack = await session.open({ wait: !opts.quiet });   // a quiet try is made again by its caller
       hush = false;
       // the update's writer answers only HELLO, PING, BYE and the update messages (anything else: ERROR 7, busy)
       const app = await R.startUp(ack, async () => {
@@ -221,8 +226,9 @@
       chLink(ack);
       if (app && window.pmrFwNotice) window.pmrFwNotice.connected(ack, !!demo);   // release-notice
     } catch (e) {
+      if (e && e.closed) return;   // Disconnect while it waited for another program's over: closed() has said so
       if (session) await session.close().catch(() => {});
-      const msg = ((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.');
+      const msg = ((e && e.message) || String(e)) + (useDemo || (e && e.detail === O.WHY_CAT_KEYED) ? '' : ' Check that the radio runs our firmware with the open protocol.');
       if (opts.quiet) quietWhy = msg; else say(msg);
     }
   }

@@ -120,3 +120,44 @@ test("a page handler that throws is reported once per frame and the link stays u
   assert.equal(s.connected, true);
   assert.equal(ev.close.length, 0);
 });
+
+// cat-unkey-3: a CAT program (WSJT-X, Hamlib) transmits over the same port: the radio refuses HELLO with ERROR 7, detail 1
+test('a HELLO refused while another program transmits: said once, asked again on the open port, connected after the over', async () => {
+  const setup1 = busy => {
+    const sent = [];
+    let opens = 0, s = null;
+    const t = {
+      async open() { opens++; }, async close() {}, write(b) {
+        const f = new O.Decoder().feed(b)[0];
+        sent.push(f.type);
+        if (f.type !== O.T.HELLO) return;
+        const refuse = busy-- > 0;
+        setImmediate(() => s.feed(refuse ? O.encode(O.T.ERROR, f.seq, { code: 7, about_type: O.T.HELLO, about_seq: f.seq, detail: 1 })
+          : O.encode(O.T.HELLO_ACK, f.seq, { major: 1, minor: 6, max_payload: 1024, model: 6, variant: 0, caps: 0, access: 0 })));
+      } };
+    s = new Session(t, { name: 'node test' });
+    const held = [];
+    s.on('held', e => held.push(e.text));
+    return { s, t, sent, held, opens: () => opens };
+  };
+  const a = setup1(3);
+  const ack = await a.s.open({ wait: true, stepMs: 5 });
+  assert.equal(ack.major, 1);
+  assert.deepEqual(a.held, ['Another program is transmitting over this cable']);
+  assert.equal(a.sent.filter(x => x === O.T.HELLO).length, 4);
+  assert.equal(a.opens(), 1);
+  assert.equal(a.t.shared, false);
+
+  const b = setup1(1000);   // Disconnect while it waits: no more tries, and no fault to show
+  const p = b.s.open({ wait: true, stepMs: 5 }).then(() => null, e => e);
+  while (!b.held.length) await flush();
+  await b.s.close();
+  const e = await p, n = b.sent.length;
+  assert.equal(e.closed, true);
+  assert.equal(b.t.shared, true);   // the lines stay as they are: DTR falling would end the other program's over
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(b.sent.length, n);
+
+  const c = setup1(1);      // a quiet try doesn't wait: its caller tries again
+  await assert.rejects(c.s.open(), /^Error: Another program is transmitting over this cable\.$/);
+});

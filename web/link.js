@@ -90,14 +90,32 @@
       this.keep = new O.PttKeepAlive(on => this.send(T.PTT, { on }));
     }
 
-    async open() {
+    // The first HELLO. While a CAT program transmits over the same port the radio refuses it (cat-unkey-3): with
+    // opts.wait the page keeps the port open and asks again every 2 s until that over ends ('held' says so once) or the
+    // session is closed (the error has closed: true). Without, it throws. The port stays open meanwhile, as opening and
+    // closing it moves its lines, which can end the other program's over.
+    async open(opts) {
       this.t.onData = b => this.feed(b);
       this.t.onClose = why => this.lost(why);
       await this.t.open();
       this.connected = true;
-      const helloAt = this.now();
-      const ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
-        max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
+      let ack = null, helloAt = 0;
+      for (let told = false; !ack;) {
+        helloAt = this.now();
+        try {
+          ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
+            max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
+        } catch (e) {
+          if (told && !this.connected) throw Object.assign(e, { closed: true });
+          if (e.code !== O.Err.BUSY || e.detail !== O.WHY_CAT_KEYED) throw e;
+          this.t.shared = true;
+          if (!opts || !opts.wait) throw Object.assign(new Error(O.CAT_KEYED_TEXT + '.'), { code: e.code, detail: e.detail });
+          if (!told) { told = true; this.emit('held', { text: O.CAT_KEYED_TEXT }); }
+          await new Promise(r => setTimeout(r, opts.stepMs || 2000));
+          if (!this.connected) throw Object.assign(new Error('Closed while it waited.'), { closed: true });
+        }
+      }
+      this.t.shared = false;
       if (ack.major !== O.VERSION.major) {
         const which = ack.major > O.VERSION.major ? 'this page' : "the radio's firmware";
         await this.close();
@@ -467,7 +485,8 @@
       try { await this.writer.ready; this.writer.releaseLock(); } catch (e) { /* port gone */ }
       try { await this.reader.cancel(); } catch (e) { /* port gone */ }
       await this.reading;
-      try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { /* port gone */ }
+      // shared: another program transmits over this port, and DTR falling would end its over
+      if (!this.shared) try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { /* port gone */ }
       try { await this.port.close(); } catch (e) { /* port gone */ }
     }
   }
