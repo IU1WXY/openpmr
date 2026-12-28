@@ -338,7 +338,9 @@ fn the_page_and_the_connector_say_the_same_about_what_is_in_the_way() {
         let q = if row { format!("0x{d:X}: row('{name}')") } else if said.contains('\'') { format!("0x{d:X}: \"{said}\"") } else { format!("0x{d:X}: '{said}'") };
         assert!(page.contains(&q), "{q}");
         assert!(!seen.contains(&said) && said != crate::hub::busy(0), "{d:X}");
+        assert!(!crate::hub::near(said).contains("home") && !crate::hub::near(said).contains("there"), "{d:X}");
         seen.push(said);
     }
     assert_eq!(crate::hub::used(100), "Your radio was used at home. Tuning from here in 1:40.");
+    assert_eq!(crate::hub::near(crate::hub::busy(why::ROW + 1)), "The APRS beacon is on. Turn it off to tune from here.");
 }

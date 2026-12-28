@@ -142,6 +142,11 @@ pub fn busy(detail: u8) -> &'static str {
         _ => "The radio is busy, so it stays as it is. Try again in a moment.",
     }
 }
+/// Words of `busy` and `used` for a radio on this computer's own cable, where there is no home to speak of.
+#[allow(dead_code)]
+pub fn near(why: &str) -> String {
+    why.replace("The computer at home doesn't know yet", "It isn't known yet").replace(" at home", "").replace(" there", "")
+}
 /// Control kept at home after a key-up or a hand there: how long still, when the home end says it.
 #[allow(dead_code)]
 pub fn used(left: u8) -> String {
