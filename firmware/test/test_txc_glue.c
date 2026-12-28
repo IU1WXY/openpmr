@@ -51,7 +51,8 @@ static void ev(int e, unsigned a, unsigned v)
 static uint8_t var_a = 1, var_b = 0;
 int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = var_a; v->b = var_b; return 1; }
 bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return zero_if; }   /* cw-fix: CW translated on the PMR-171 */
-void HAL_Delay(uint32_t ms) { delays++; busy_ms = busy_ms > ms ? busy_ms - ms : 0; }
+static uint32_t wait_ms; static unsigned wait_ev; static float wait_f;   /* vu-watts: the last wait, the writes before it and the factor then */
+void HAL_Delay(uint32_t ms) { delays++; wait_ms = ms, wait_ev = nev, wait_f = ts.tx_power_factor; busy_ms = busy_ms > ms ? busy_ms - ms : 0; }
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)val; if (si_fail) { si_fail--; return 1; } ev(EV_SI, reg, (unsigned)len); return 0; }
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
 {
@@ -754,10 +755,25 @@ static void t_vu70(void)
             for (unsigned i = 0; i < (k == 1u ? 4u : 6u); i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(w, w); }
             CHECK(txc_vuf.f == had, "nothing to change");
         }
+        nev = 0, wait_ms = 0;
         CHECK(Pmr171TxCarrier_Move(to) == 0 && txc_vuf.f == (k == 2u ? had : FIRST_70(to)) && ts.tx_power_factor == txc_vuf_out(txc_vuf.f, txc_vuf_amp), "case %u: %f after %f", k, (double)txc_vuf.f, (double)had);
+        /* vu-watts: the factor down, two sound blocks (2 of 1500 a second), then the first write of the new frequency */
+        CHECK(k == 2u ? wait_ms == 0u : wait_ms * 1500u >= 2000u && wait_ev == 0u && wait_f == ts.tx_power_factor && nev > 2u && bk_hz() == to + if_hz, "case %u: %u ms after %u writes, at %f", k, (unsigned)wait_ms, wait_ev, (double)wait_f);
         CHECK(txc_read_hz == (k == 2u ? 440600000u : to), "case %u: the place read: %u", k, (unsigned)txc_read_hz);
         const float now = txc_vuf.f;
         CHECK(Pmr171TxCarrier_Move(to + 400000u) == 0 && txc_vuf.f == now, "case %u: near where it started over", k);
+        Pmr171TxCarrier_Abort(rx_tune);
+    }
+    /* vu-watts: far over a stretch's edge: the start is the new place's own row's, never the old one's */
+    static const uint32_t edge[4][2] = { { 446600000u, 445400000u }, { 445400000u, 446600000u }, { 449400000u, 449990000u }, { 449990000u, 449400000u } };
+    for (unsigned k = 0; k < 4u; k++) {
+        const uint32_t from = edge[k][0], to = edge[k][1];
+        memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
+        CHECK(Pmr171TxCarrier_Key(from) == 0 && vu_row(from) != vu_row(to), "%u", (unsigned)from);
+        txc_vuf.f = 0.2f, ts.tx_power_factor = txc_vuf_out(0.2f, txc_vuf_amp), txc_read_hz = from - (to > from ? 600000u : 0u) + (to > from ? 0u : 600000u);
+        const float old = txc_vuf_first(vu_row(from), &txc_vuf_was_70, to, HAL_GetTick(), txc_vuf_aim_w(vu_row(from), to, vu_target_w(), 0), 0);
+        CHECK(fabsf(old / FIRST_70(to) - 1.0f) > 0.05f, "the two rows start apart: %f, %f", (double)old, (double)FIRST_70(to));
+        CHECK(Pmr171TxCarrier_Move(to) == 0 && txc_vuf.f == FIRST_70(to) && txc_vuf.b == vu_row(to), "%u to %u: %f", (unsigned)from, (unsigned)to, (double)txc_vuf.f);
         Pmr171TxCarrier_Abort(rx_tune);
     }
     /* the place is the key-up's own, not the last one's */
@@ -826,6 +842,23 @@ static void t_vu70(void)
     CHECK(Pmr171TxCarrier_Move(430010000u) == 1 && nev == 0u && txc_key_hz == 446000000u && Pmr171TxCarrier_MoveRefused(446010000u), "the write lost: %u writes", (unsigned)nev);
     busy_ms = 0;
     Pmr171TxCarrier_Abort(rx_tune);
+    /* vu-watts: the rule at level 0 and that step down never written: 0x36 still has level 1, so a far move writes level 0 first */
+    CHIP_UP(446000000u);
+    busy_ms = 1u;
+    Pmr171TxCarrier_Reading(6.5f, 6.5f);
+    busy_ms = 0;
+    CHECK(txc_vu.level == 0u && txc_vu.capped && txc_fmpl_36 == (int32_t)l1 && nev == 0u, "the step down lost: level %u", txc_vu.level);
+    CHECK(Pmr171TxCarrier_Move(430010000u) == 0 && find(EV_BK, 0x36, l0, 0) == 0 && find(EV_BK, 0x38, 0xFFFFFu, 0) > 0 && txc_fmpl_36 == (int32_t)l0, "written before the carrier moves");
+    Pmr171TxCarrier_Abort(rx_tune);
+    /* and HF's far move never writes 0x36: FM by the BK4819 on 10 and 6 m, and SSB */
+    static const struct { uint32_t key, to; uint8_t mode; } hf[3] = { { 28100000u, 29600000u, DEMOD_FM }, { 50100000u, 53000000u, DEMOD_FM }, { 50100000u, 53000000u, DEMOD_USB } };
+    for (unsigned k = 0; k < 3u; k++) {
+        ts.dmod_mode = hf[k].mode;
+        CHECK(Pmr171TxCarrier_Key(hf[k].key) == 0 && !txc_vu_on, "HF %u: keyed", k);
+        nev = 0, wait_ms = 0, txc_fmpl_36 = (int32_t)l1;    /* 0x36 at more than level 0 */
+        CHECK(Pmr171TxCarrier_Move(hf[k].to) == 0 && find(EV_BK, 0x36, 0xFFFFFu, 0) < 0 && find(EV_BK, 0x38, 0xFFFFFu, 0) >= 0 && wait_ms == 0u, "HF %u: 0x36 written, or a wait", k);
+        Pmr171TxCarrier_Abort(rx_tune);
+    }
     ts.flags2 = 0, ts.tx_audio_source = TX_AUDIO_MIC, ts.dmod_mode = DEMOD_USB;
     var_a = 1, var_b = 0, sw_vu = 0, least_w = 0.0f, pwr_step = step, pwr_now = 0;
 }

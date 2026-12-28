@@ -772,6 +772,11 @@ static int vu_level_0(void)
     return 0;
 }
 
+/* vu-watts: sound made before the factor came down is still on its way to the converter, two blocks of it at most: a keyed move
+ * waits them out, so the carrier never moves at the old drive, whatever the Si5351's writes take */
+#define TXC_MOVE_MS 2u
+_Static_assert(TXC_MOVE_MS * IQ_INTERRUPT_FREQ >= 2u * 1000u, "vu-watts: two sound blocks at least");
+
 int Pmr171TxCarrier_Move(uint32_t hz)
 {
     txc_in_t in;
@@ -816,6 +821,7 @@ int Pmr171TxCarrier_Move(uint32_t hz)
             vue_make();
             ts.tx_power_factor = txc_vuf_out(txc_vuf.f, txc_vuf_amp);
             Pmr171AmLin_Power();
+            HAL_Delay(TXC_MOVE_MS);
         }
     }
     /* tx-review-5 finding 3: a write that failed (0x38 out, 0x39 not) leaves the BK4819 between two

@@ -469,6 +469,9 @@ int main(void)
         CHECK(b != NULL && b == txc_vu_row(pmr171_rfpath_model, v.a, f, vu_narrow) && b->path == path && vu_ready(f), "%u Hz, narrow FM %d: its own row\n", (unsigned)f, vu_narrow);
     }
     vu_narrow = 1;
+    /* vu-watts: the sweep's lock, through the glue */
+    CHECK(Pmr171TxSwitch_VuSweepRefused(144000000u, 148000000u) == 1 && Pmr171TxSwitch_VuSweepRefused(430000000u, 450000000u) == 1
+          && Pmr171TxSwitch_VuSweepRefused(50000000u, 144000000u) == 1 && Pmr171TxSwitch_VuSweepRefused(1800000u, 54000000u) == 0, "the SWR sweep on 2 m and 70 cm refused, HF not\n");
     speaker(hz[1]);
 #ifdef PMR171_DEV_BIAS
     CHECK(pmr171_dev_bias == 0u, "the developer row is off at start");
