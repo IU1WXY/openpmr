@@ -76,7 +76,7 @@
 /* tune-wire: a tune on tunestage.c's stages searches at about 1 W, where a good match shows no reflected power, and reads
  * the sets that tied that way again at the finishing power */
 #define TUN_STAGE_MIN_W     0.2f    /* its least forward for a reading, from the raw counts (tunestage.c, fwd_least_w) */
-#define TUN_TIES            12u     /* sets kept for the finish (chosen): the finish starts when there are this many */
+#define TUN_TIES            4u      /* sets kept for the finish (chosen): the finish starts when there are this many */
 #define TUN_FIN_SWR         300u    /* the finish reads only a set at or under this (tunestage.c, ok_x100) */
 #define TUN_FIN_ROOM        10u     /* the long search: a finish that shows no reflected power is a match when what the meter can show there, x100,
                                      * is this far over the limit at most: 1.51 to 1.53 at D's highest step, for a limit of 1.5 */

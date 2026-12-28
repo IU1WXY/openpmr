@@ -358,7 +358,7 @@ int main(void)
     CHECK(n_unread == 0, "over 2.2 W into sets not read before for %u ms", n_unread * 10u);
     many(300, TUN_SEARCH_STOCK, 120, 100);
     many(150, TUN_SEARCH_STOCK, 120, 90);
-    many(150, TUN_SEARCH_LONG, 120, 65);         /* 51 of 72: the rest run into the 20 s keyed (62 of 76 with 40 s) */
+    many(150, TUN_SEARCH_LONG, 120, 65);         /* 52 of 72: the rest run into the 20 s, which no key-up takes a part of here (60 of 76 with 40 s) */
     over10("20 m", owner20, 5, TSG_NEED_2W5, 500, 2.5);
     over10("20 m", owner20, 5, TSG_NEED_5W, 500, 3.8);
     over10("160 m", owner160, 0, TSG_NEED_2W5, 500, 2.5);
