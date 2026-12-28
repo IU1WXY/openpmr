@@ -1,6 +1,6 @@
 # tune-wire: both tuners run on the power stages (28 Dec 2026)
 
-Branch `tune-wire`, pull request #471. No radio, no probe. Not tried on a radio, and the image isn't built yet.
+Branch `tune-wire`, pull request #471. No radio, no probe. Not tried on a radio.
 Marks: **F** read in the code or a record, **S** a sum of mine, **T** run in a host test.
 
 ## What it does
@@ -67,9 +67,18 @@ Expectations changed on purpose: C's old limits in `test_tunestage` (now asked a
 - **17 and 12 m stay as they are.** The guard leaves out a tune on a step of its own (F, `win_steady`), on every band. The manual and known issue 4 say so.
 - **5 W chosen on 12 m** (T, the code on the bench's range 1 watts of #411, steps between read ones filled in, 7 % either way, 12.0 and 13.8 V): 0.4 of 1.4 s, 1.75 of 3.7 s and 1.75 of 7.0 s are inside 0.3 to 2 W. At 14.0 V it can be 6.6 of 7.0 s. On 17 m, 5 W can still be inside for 6.6 of 7.0 s, so the manual claims it for 12 m only.
 
-## Tests on f1abe9bca, 0 failed (the last ones are in the pull request)
-tuner 428,610; tunestage 3,753,601; tunewire 4,584; tuner_glue 12,836 and 12,846; tuneoff 1,222; pwrfloor_glue 1,844,636; settings 6,447,299; tune_glue, meters, meters_glue and txprotect pass. ARM syntax check: 64 files, 0 errors. Before that commit, with the setting's new help: uimodes 594, uiapps 68,526, the web's settings and tuner tests 88.
+## 10 m, master and the simulator (28 Dec, later)
+- **10 m over 29.0 MHz, "5 W acts as 2.5 W": not built, since it would not keep the carrier under the held-back range.** The range starts over drive 0.1056, step 12, read at 2.6 to 3.4 W from 29.30 to 29.69 MHz and 3.8 W at 29.0 (F, `ten-window.md`). The manual's "about 5 W" is the watts table's figure. C at "2.5 W" may take 3.4 W, and D goes up to 5 W whatever is set, 1 W too.
+- T, the real `tunestage.c` in CW, 12.0 and 13.8 V, the bench's 10 m watts scaled so that the edge gives 2.6 to 5.0 W. Range 1's step size: C at 2.5 W ends on step 10 or 11, under the edge; D ends on step 13, inside, where the edge gives 2.6 W, and on 11 or 12 for the rest. Range 0's step size on 10 m isn't in the repository and the range was never read there, so 181 step sizes were tried: C at 2.5 W is inside in 0 to 31 of them, D in 7 to 140.
+- What would keep it under: on such a row, every stage held to the steps whose drive is at or under the edge (`dwin_row`'s, by model, variant, range and frequency). Range 0 has no row, so it needs a decision. Not built.
+- Master (54019f958) merged in da4d77a72, no conflicts.
+- **A mend from the pictures** (e4a96b680): the Tuner state row in Settings said "Tuning 188: 4.8 W, SWR under 2.8", 388 px of 312, over its label. Now the power and SWR alone.
+- The simulator (34daf3b64): `setout` and no tune scene pass and are in `check.py`. Left out of its list, since they still fail its checks: `tsgcool`, `tsgfar`, `tsgnone`, `tsgout`, `tsgown`, `tsgownno`, `tsgownrun`, `tsgrun`. Looked at: the setting and its help, a held TUNE keyed, "Tuned", "No match" with SWR very high, "PA cooling", "no power read", the radio's own tune running, matched and failed. The end words fit on one line. The SWR trip isn't in the simulator, so over SWR 10 it shows the tune run to its own end. The whole `check.py` was not run.
+- **Not mended.** The end words are on screen for 1 s (`UI_NOTE_HOLD_MS`, all notes): short for a power and an SWR. The radio's own tuner's end words are drawn as it ends and were gone from the picture 0.3 s later. Why, and whether master does it too, is not known.
+
+## Tests on 34daf3b64
+17 programs, 0 failed: tuner 428610; tunestage 3753609; tunewire 4598; tuner_glue 12846 (keyed mode); pwrfloor_glue 1844636; settings 6447299; txprotect, meters, meters_glue, tuneoff, tune_glue and the six that touch master's V/UHF files. ARM syntax check: 0 errors. The firmware built on 3226d8931; the build with master in is queued.
 
 ## Next
-1. The firmware build (queued) and the simulator, then the second look: `sg_dt` in `Pmr171Tuner_Tick`; `fits` and `nearest` in `tunestage.c`; the unkeyed part of `run` there; `good_at` in `tuner.c` (a match may be 0.1 over the user's limit, never over the trip).
+1. Decide 10 m (above) and how long the end words stay. Then the build's result, the whole `check.py`, and the second look: `sg_dt` in `Pmr171Tuner_Tick`; `fits` and `nearest` in `tunestage.c`; the unkeyed part of `run` there; `good_at` in `tuner.c` (a match may be 0.1 over the user's limit, never over the trip).
 2. The bench rows in `tune-wire-bench.md`: 1, 2, 5, 6 and 7 before the merge, 4 before a release.
