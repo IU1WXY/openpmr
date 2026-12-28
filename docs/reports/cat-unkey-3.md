@@ -12,10 +12,10 @@ Branch `cat-unkey-3`, from master at 0a6b5cc3a, 28 Dec 2026. No radio, no TX. Th
 
 ## Tests
 - On b5e2cf258: `test_usbq` 526 checks, 0 failed; 2,800 runs of 17 orders of the two programs' bytes, both CAT kinds, cut at every byte, with and without a pass between: none left keyed after the stop.
-- On e7172f27f (no firmware code has changed since), all 0 failed: usbrx_glue (on ccf204659's code), pttend, catptt_glue, opctl, oproto, rtsrule, stopkeys and 21 other tests that use the changed files. On 7a26aa0fc: the web's session, link-serial, relink, native-transport, hub-page, pages and refusal-texts.
+- On 125b68569, all passed: `test_usbq` and 28 more that use the changed files (usbrx_glue, pttend, catptt_glue, opctl, oproto, rtsrule, stopkeys and others). On e7172f27f, before the web part and two test cases: 15 more. On 7a26aa0fc: the web's session, link-serial, relink, native-transport, hub-page, pages and refusal-texts. The full suite is the merge check's.
 - Broken copies: 26 of 26 caught (22 on 7a26aa0fc, 4 on b5e2cf258 after two cases were added for the two first missed).
 - ccf204659 was pushed with 8 `test_pttend` checks failing; e7172f27f mended it (next item).
-- ARM syntax: see Next.
+- ARM syntax, 703 files, 0 with errors: release and receive only on 125b68569, dev on e7172f27f (no firmware code changed since).
 
 ## For the coordinator to decide
 - On Bluetooth, a CAT PTT off does not end the link's own key-up. `test_pttend` ("the other link's app") says a CAT release on Bluetooth leaves the app's over there, and the CAT's PTT off was never lost on Bluetooth, so that test stands and the code follows it. The brief's item 2 read widely would change both.
