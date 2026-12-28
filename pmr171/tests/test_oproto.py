@@ -16,7 +16,7 @@ from pmr171.oproto import (SYNC, T, Err, Link, Stream, OprotoError, Decoder, dec
                            stream_clamp, IDLE_MS, PAYLOAD_MAX, TAG_OF, bitmap, chan_parse, chan_tags, FT8_DAY_MS, FT8_LAST)
 
 VECTORS = Path(__file__).resolve().parents[2] / "firmware" / "oproto" / "vectors.json"
-BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs", "pixels", "master", "sha256", "first", "data")
+BYTE_FIELDS = ("points", "samples", "body", "raw", "extra", "tones", "dcs", "pixels", "master", "sha256", "first", "data")
 
 # made-up values only
 SPECS = [

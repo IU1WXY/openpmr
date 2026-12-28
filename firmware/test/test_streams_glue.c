@@ -16,7 +16,7 @@ static int fails;
 #define CHECK(c, what) do { if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, what); } } while (0)
 
 /* ---- the CDC ring, as usbd_cdc_if.c keeps it ---- */
-#define APP_TX_DATA_SIZE 2048u
+#define APP_TX_DATA_SIZE 4096u
 #define CDC_DATA_FS_IN_PACKET_SIZE 64u
 static uint32_t CDC_Tx_PtrIn, CDC_Tx_PtrOut;
 uint32_t CDC_Tx_Free(void);

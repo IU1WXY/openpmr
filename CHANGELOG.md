@@ -23,6 +23,7 @@
 
 ### The app
 
+- Over the USB cable the radio can now give a program the receiver's own I/Q, 48 kHz wide, for a finer spectrum and waterfall than the 512 points it sends today. The app doesn't use it yet; `tools/record-iq.py` records it. Tested on a computer.
 - The app's menu has a WSPR tile. Before, the menu had none and the way to WSPR was its tab on another digital page. The number keys open what they did. Tested on a computer.
 
 - The app and `pmr171 fw update` refuse a firmware file whose end is missing, before anything is erased, and say the download is incomplete. This covers files from 1.0-beta1-test.16 on: older files and the stock's hold no length to check, and are judged as before. Tested on a computer.
