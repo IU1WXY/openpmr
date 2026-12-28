@@ -4,12 +4,16 @@
  * hardware here: pmr171_tuner_glue.c keys, sets the step and reads (tune-wire).
  *
  *   A climb    from a low step to the first that reads 0.7 W
- *   B search   about 1 W, 2.2 W at most. SWR 3 or under, 3 results in a row: D. An outside tuner, 1.5 s with none: C
- *   C more     2.5 W at most (5 W by the user's choice, up to 13.8 V; none above 15 V), 5 s at most. Outside tuner only
- *   D match    up a step at a time, 5 W at most (2.5 W above 15 V); SWR over 3 or reflected over 1.25 W: back to B
+ *   B search   about 1 W, 2.2 W at most. SWR 3 or under, 3 results in a row: D. An outside tuner, 1.5 s with none: C,
+ *              0.3 s when the SWR reads over 10, since the SWR trip counts that from the first result on
+ *   C more     about 2.5 W (about 5 W by the user's choice, up to 13.8 V): the step nearest to it. 2.5 W at most from 13.8 to
+ *              15 V, none above. 5 s at most. Outside tuner only
+ *   D match    up a step at a time, 5 W at most (2.5 W above 15 V); SWR over 3 or reflected over 1.25 W: back to B. So does
+ *              the radio's own tuner's search going on after a finish: a set not read before is never keyed at D's power
  *
  * It asks for more power only on two results in a row at the step in use, and only when the most one step can add
- * (row.rise) to the larger of the two still ends inside the stage's limit. A reading missed or not known never raises it. Past the band's blind
+ * (row.rise) to the larger of the two still ends inside the stage's limit. By the row's own rise it must also stay under the
+ * watts that reach 30 V, whatever the radio's own watts per step say: a user's table may be wrong. A reading missed or not known never raises it. Past the band's blind
  * step it doesn't climb without 0.2 W of forward read, so power the sensor can't see stays small. The first step is
  * keyed before any reading, so a row needs its watts measured (0.94 W at most on this one).
  *
@@ -19,8 +23,9 @@
  *     that supply, less a margin (tsg_limit_w): 4.5 W on 160 m at 13.8 V, 3.8 W at 15 V.
  *  2. "Up to the last step under 5 W" can't be found by trying the next one, which may give twice as much. A step is taken
  *     only when the most it can give still fits, so D ends anywhere from 2.4 W to 5 W (2.0 W to 3.8 W on 160 m at 15 V).
- *  3. For the same reason C goes up only from 0.83 W or less, or from 1.0 to 1.2 W: from any other reading in B the next
- *     step might pass 2.5 W, and C stays at B's power. With the radio's own watts per step (tsg_unit) the step is judged by them.
+ *  3. Kept to 2.5 W that way, C would stay at 0.9 to 1.5 W on every band. So up to 13.8 V it takes the step that ends
+ *     nearest to 2.5 or 5 W (row.near), 3.4 or 6.8 W at most and never over 1's sum: 27.0 V at 3.4 W on 160 m at 13.8 V.
+ *     With the radio's own watts per step (tsg_unit) the step is judged by them.
  *  4. Step 10 is not "about 3 W or less" on every band: the bench read 4.4 W on 80 m and 3.5 W on 30 m there. 80 m's
  *     blind step is 8, which both radios' meters see. 30 m stays at 10: 3.5 W is 28 V even at 16.8 V.
  *  5. "Under 2" is not true below about 1.5 W: with nothing reflected showing at 0.7 W the SWR may be 2.8. The bound the
@@ -49,6 +54,7 @@ typedef enum {
     TSG_END_TRIP,         /* any protection */
     TSG_END_UNKEYED,      /* the radio left TX, or never keyed */
     TSG_END_SUPPLY,       /* the supply over the row's most, or not read at the start */
+    TSG_END_HELD,         /* a protection holds a lower step than the one asked for: 0.2 s of it */
     /* tsg_start only */
     TSG_END_NO_ROW,       /* this model, board variant or band isn't measured */
     TSG_END_WAIT,         /* the pause after the last try: tsg_wait_ms */
@@ -69,10 +75,12 @@ typedef struct {
     float    search_w, more_w, match_w, match_hi_w, back_rev_w;
     uint16_t ok_x100;
     uint16_t supply_all, supply_more, supply_max;   /* 10 mV */
-    struct { float up_to_w, times; } rise[4];       /* the most one step up multiplies forward by, from a reading up to up_to_w */
+    struct { float up_to_w, times, usual; } rise[4];   /* the most one step up multiplies forward by, from a reading up to up_to_w; and, for the nearest step, what it does */
+    float    near;                         /* C on the nearest step: a reading up to this many times its watts stays */
     float    fall;                         /* the least one step down divides it by */
     float    own_rise;                     /* over the ratio of the radio's own watts at two steps, the most the reading may rise */
     uint8_t  step_results, ok_results, back_results;
+    uint16_t far_x100, far_ms;             /* B with the SWR over the first: C after the second */
     uint16_t search_ms, more_ms, match_ms, hold_ms, no_read_ms, key_ms, out_ms, own_ms;
     uint16_t gap_ms, rest_ms;
     uint8_t  tries;
@@ -106,7 +114,7 @@ typedef struct {
     float    most_w;                       /* the user's Watt protection, 0 none */
     uint16_t own_dw[TSG_STEPS + 1u];       /* the radio's own watts per step, 0.1 W, 0 not known */
     uint8_t  step, top_step, b_step, over_step;   /* over_step: a step read over this stage's limit, 0 none */
-    uint8_t  n_at, n_ok, n_back;           /* results in a row: at this step, matched, and D's bad ones */
+    uint8_t  n_at, n_ok, n_back, n_far;    /* results in a row: at this step, matched, D's bad ones, and B's over far_x100 */
     uint8_t  tries;
     uint16_t supply;
     float    fwd_prev;                     /* the result before, at this step (n_at 2 or more) */

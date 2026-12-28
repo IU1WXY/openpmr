@@ -78,6 +78,8 @@
 #define TUN_STAGE_MIN_W     0.2f    /* its least forward for a reading, from the raw counts (tunestage.c, fwd_least_w) */
 #define TUN_TIES            12u     /* sets kept for the finish (chosen): the finish starts when there are this many */
 #define TUN_FIN_SWR         300u    /* the finish reads only a set at or under this (tunestage.c, ok_x100) */
+#define TUN_FIN_ROOM        10u     /* the long search: a finish that shows no reflected power is a match when what the meter can show there, x100,
+                                     * is this far over the limit at most: 1.51 to 1.53 at D's highest step, for a limit of 1.5 */
 #define TUN_FIN_MS          1200u   /* one set's finish at most: 3 results, then 4 steps up of 2 each, take 0.6 s */
 #define TUN_SIDE_BYP        0xFFu   /* tun_t.tie[].side: bypass */
 #define TUN_SWR_INF         0xFFFFu /* reflected at or above forward, or unread */
@@ -270,6 +272,7 @@ typedef struct {
     uint16_t      byp_swr;
     float         byp_rho;
     /* tune-wire: the finish */
+    _Bool         best_fin, byp_fin;   /* best_*, byp_*: read at the finishing power */
     uint8_t       fin, fin_try, n_tie, tie_i, sv_side, sv_li, sv_ci, d_side, d_li, d_ci;
     uint16_t      s_swr, d_swr;     /* the dwell's reading; the best at the finishing power */
     float         d_rho;

@@ -718,12 +718,19 @@ static void end_abort(tun_t *t, tun_result_t r)
 }
 
 /* The search ended (done, or a limit): keep the best within the accept limit. */
+/* within the user's limit; fin: read at the finishing power, where no reflected power shown may be a little over it (TUN_FIN_ROOM) */
+static _Bool good_at(const tun_t *t, uint16_t swr, float rho, _Bool fin)
+{
+    const uint16_t acc = tun_accept_x100(&t->cfg);
+    return swr <= acc || (fin && rho <= 0.0f && t->cfg.search == TUN_SEARCH_LONG && swr <= acc + TUN_FIN_ROOM
+                          && (!t->cfg.trip_x100 || swr <= t->cfg.trip_x100));
+}
+
 static void end_search(tun_t *t, tun_result_t above)
 {
     t->phase = P_IDLE;
-    uint16_t acc = tun_accept_x100(&t->cfg);
     _Bool byp_better = t->byp_read && t->byp_rho <= t->best_rho;   /* never a set worse than bypass */
-    if (t->got_reading && t->best_swr <= acc && !byp_better) {
+    if (t->got_reading && good_at(t, t->best_swr, t->best_rho, t->best_fin) && !byp_better) {
         uint8_t lm = t->l_sort[t->best_li], cm = t->c_sort[t->best_ci];
         set_relays(t, tun_pattern(t->lay, t->best_side, lm, cm));
         t->state = TUN_MATCHED;
@@ -734,7 +741,7 @@ static void end_search(tun_t *t, tun_result_t above)
         return;
     }
     if (t->got_reading && !t->try_open) note_bypassed(t);   /* nothing better here; a tried match with no reading isn't rejected */
-    if (t->byp_read && t->byp_swr <= acc) {
+    if (t->byp_read && good_at(t, t->byp_swr, t->byp_rho, t->byp_fin)) {
         go_bypass(t);
         t->result = TUN_RES_BYPASS_OK;
         t->failed = 0;
@@ -781,6 +788,7 @@ static void fin_take(tun_t *t)
 {
     if (t->fin && t->d_rho < 2.0f) {
         t->best_side = t->d_side; t->best_li = t->d_li; t->best_ci = t->d_ci; t->best_rho = t->d_rho; t->best_swr = t->d_swr;
+        t->best_fin = 1;
     }
     t->fin = 0;
 }
@@ -797,13 +805,13 @@ static void fin_dwell(tun_t *t, const tun_in_t *in)
     if (in->reading && in->final) {
         const float rho = in->fwd_w > 0.0f ? in->rev_w / in->fwd_w : 2.0f;
         t->reads++;
-        if (t->side == TUN_SIDE_BYP) { t->byp_rho = rho; t->byp_swr = in->swr_x100; }
+        if (t->side == TUN_SIDE_BYP) { t->byp_rho = rho; t->byp_swr = in->swr_x100; t->byp_fin = 1; }
         else if (rho < t->d_rho) { t->d_rho = rho; t->d_swr = in->swr_x100; t->d_side = t->side; t->d_li = t->li; t->d_ci = t->ci; }
     } else if (!(in->reading && !in->power_moving && in->swr_x100 > TUN_FIN_SWR) && t->phase_ms < TUN_FIN_MS)
         return;     /* still going up, and the set still reads good */
     const uint16_t acc = tun_accept_x100(&t->cfg), aim = t->cfg.search == TUN_SEARCH_STOCK ? acc : TUN_GOOD_X100;
     if (++t->tie_i < t->n_tie && t->d_swr > aim) { tie_go(t); return; }
-    const _Bool good = t->d_swr <= acc || (t->byp_read && t->byp_swr <= acc), again = t->reads < t->cfg.step_limit;
+    const _Bool good = good_at(t, t->d_swr, t->d_rho, 1) || (t->byp_read && good_at(t, t->byp_swr, t->byp_rho, t->byp_fin)), again = t->reads < t->cfg.step_limit;
     if (t->fin_try && !good && again) {     /* a miss's stored match: rejected, as in the search's own reading */
         t->fin = t->fin_try = 0; t->n_tie = 0;
         t->try_open = 0; note_bypassed(t);
@@ -853,6 +861,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     t->reads = 0;
     t->low_n = 0;
     t->fin = t->fin_try = t->n_tie = 0;
+    t->best_fin = t->byp_fin = 0;
     t->got_reading = 0;
     t->was_keyed = 0;
     t->stage = ST_COARSE; t->side = 0; t->grid = 0; t->li = 0; t->ci = 0;

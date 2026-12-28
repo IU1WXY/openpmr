@@ -504,7 +504,7 @@ _Static_assert(OUT_STAGED_MS == TXPR_OUT_LOW_MS, "the carrier's time and the rai
 static tsg_t sg;
 static tsg_out_t sgo;
 static uint8_t sg_init, sg_on, sg_step, sg_moved, sg_fin, sg_under;
-static uint32_t tick_dt;
+static uint32_t sg_dt;             /* the stages' time in this pass: keyed, from the drive's start */
 static float sg_rf, sg_rr;         /* the rest counts just before the first key-up */
 static meters_raw_t rd_raw;
 static char sg_note[64];
@@ -1189,7 +1189,7 @@ static const char *out_tick(uint32_t ms, uint32_t hz, int tx, int keyed, int oth
     }
     const _Bool staged = sg_on;
     if (staged && !done)
-        sg_run(tick_dt, 1, 0);
+        sg_run(sg_dt, 1, 0);
     const _Bool over = staged && sgo.end != TSG_END_NONE;   /* tune-wire: matched, or why not */
     if (!done && !over && !stop_req && !let_go && !ptt && hz == out_hz && !pmr171_tuner_on)
         return NULL;
@@ -1315,13 +1315,17 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
     last_ms = ms;
     if (!setup())
         return NULL;
-    tick_dt = dt;
     if (sg_init && !sg_on) {    /* tune-wire: the pause between tries */
         const tsg_in_t idle = { .dt_ms = dt };
         tsg_tick(&sg, &idle, &sgo);
     }
     const int tx = ts.txrx_mode == TRX_MODE_TX;
     const int keyed = tx && ts.tune;
+    sg_dt = dt;
+    if (keyed) {    /* a key-up holds the main loop for 0.16 s at least before its drive, more than the stages wait for a reading */
+        const int32_t since = (int32_t)(ms - Pmr171TxProtect_DriveMs());
+        sg_dt = since <= 0 ? 0u : (uint32_t)since < dt ? (uint32_t)since : dt;
+    }
     /* Aram's review of #233 (140222183), point 1: TX up and not the tune's (the dit paddle, an FT8, APRS or
      * keyer hold, USB VOX: none reach .ptt) ends a tune, pending or running, as PTT does: Tune(true) would
      * make that TX the tune's carrier.  The tune's own unkey is synchronous (ts.tune and RX together). */
@@ -1409,7 +1413,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         const int busy = rly_busy();
         wall_ms += dt;
         if (sg_on)
-            sg_run(busy ? 0u : dt, keyed, !sg_fin);
+            sg_run(busy ? 0u : sg_dt, keyed, !sg_fin);
         tun_in_t in = {
             .dt_ms = busy ? 0u : dt,
             .busy_ms = busy ? dt : 0u,   /* tune-timestop: the engine's run_ms keeps up with wall_ms */

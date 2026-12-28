@@ -221,6 +221,9 @@ static void test_missing(void)
     ENDED(TSG_END_NO_READING, "readings of no kind");
     go(B40, 0, TSG_NEED_2W5, 1300);
     for (unsigned i = 0; i < 4; i++) { tsg_in_t in = in_of(0.3f, 900); in.step = 4; tsg_tick(&t, &in, &o); CHECK(o.step <= 5, "a reading at another step raised it"); }
+    ENDED(TSG_END_HELD, "the radio holds a lower step");
+    go(B40, 0, TSG_NEED_2W5, 1300);
+    for (unsigned i = 0; i < 4; i++) { tsg_in_t in = in_of(0.3f, 900); in.step = 6; tsg_tick(&t, &in, &o); }
     ENDED(TSG_END_NO_READING, "the step asked for never came");
     /* the step before already read over the limit: the step up is taken back */
     go(B40, 0, TSG_NEED_2W5, 1300);
@@ -274,7 +277,7 @@ static void test_search(void)
     CHECK(o.step == 8 && o.stage == TSG_SEARCH, "0.5 W in B: step %u", o.step);
     /* one low reading after a steady spell raises nothing: the larger of the last two is judged */
     to_c(TSG_NEED_2W5, 1300);
-    res(1.5f, 900); res(0.8f, 900);
+    res(1.7f, 900); res(0.8f, 900);
     CHECK(o.step == 7, "up on one low reading: step %u", o.step);
     res(0.8f, 900);
     CHECK(o.step == 8, "0.8 W twice: step %u", o.step);
@@ -292,16 +295,26 @@ static void test_search(void)
 
 static void test_more(void)
 {
-    /* up only when the most one step can give still fits 2.5 W, 5 W for the user who chose it at 13.8 V or under */
+    /* up to 13.8 V: the step nearest to 2.5 W, or to 5 W for the user who chose it */
     to_c(TSG_NEED_2W5, 1300);
     res(0.83f, 900); res(0.83f, 900);
     CHECK(o.step == 8, "0.83 W under 2.5: step %u", o.step);
+    for (unsigned i = 0; i < 6; i++) res(1.7f, 900);
+    CHECK(o.step == 8, "1.7 W, 3.4 W from the next: step %u", o.step);
+    res(1.5f, 900); res(1.5f, 900);
+    CHECK(o.step == 9, "1.5 W, 3.15 W at most from the next: step %u", o.step);
+    res(3.39f, 900);
+    CHECK(o.step == 9, "3.39 W in C: step %u", o.step);
+    res(3.41f, 900);
+    CHECK(o.step == 8 && o.stage == TSG_MORE, "3.41 W in C: step %u", o.step);
+    /* over 13.8 V: up only when the most one step can give still fits 2.5 W */
+    to_c(TSG_NEED_2W5, 1381);
+    res(0.8f, 900); res(0.8f, 900); res(0.8f, 900);
+    CHECK(o.step == 8, "0.8 W at 13.81 V: step %u", o.step);
     for (unsigned i = 0; i < 6; i++) res(1.25f, 900);
-    CHECK(o.step == 8, "1.25 W under 2.5: step %u", o.step);
-    res(2.5f, 900);
-    CHECK(o.step == 8, "2.5 W in C: step %u", o.step);
+    CHECK(o.step == 8, "1.25 W at 13.81 V: step %u", o.step);
     res(2.51f, 900);
-    CHECK(o.step == 7 && o.stage == TSG_MORE, "2.51 W in C: step %u", o.step);
+    CHECK(o.step == 7 && o.stage == TSG_MORE, "2.51 W at 13.81 V: step %u", o.step);
     to_c(TSG_NEED_5W, 1380);
     for (unsigned i = 0; i < 2; i++) res(2.3f, 900);
     CHECK(o.step == 8, "2.3 W under 5: step %u", o.step);
@@ -335,6 +348,50 @@ static void test_more(void)
     while (n < 300 && o.key) { res(1.5f, 900); n++; }
     CHECK(n * MS == 5000, "C lasted %u ms", n * MS);
     ENDED(TSG_END_TIME, "5 s in C");
+}
+
+/* review of 28 Dec 2026: an SWR over 10 goes to C after 0.3 s, a failed finish leaves D, a wrong table and a held step */
+static void test_review(void)
+{
+    static const struct { _Bool own; uint8_t need; uint16_t supply, swr; unsigned ms; } far[] = {
+        { 0, TSG_NEED_2W5, 1300, 1100, 300 }, { 0, TSG_NEED_5W, 1500, 1100, 300 }, { 0, TSG_NEED_2W5, 1300, 1000, 1500 },
+        { 1, 0, 1300, 1100, 0 }, { 0, TSG_NEED_1W, 1300, 1100, 0 }, { 0, TSG_NEED_2W5, 1501, 1100, 0 } };
+    for (unsigned k = 0; k < sizeof far / sizeof far[0]; k++) {
+        to_b(B40, far[k].own, far[k].need, far[k].supply);
+        const uint32_t from = t.stage_ms;
+        unsigned n = 0;
+        while (n < 40 && o.stage == TSG_SEARCH) { res(0.9f, far[k].swr); n++; }
+        if (far[k].ms) CHECK(o.stage == TSG_MORE && from + n * MS == far[k].ms, "SWR over 10, case %u: C after %u ms", k, (unsigned)(from + n * MS));
+        else CHECK(o.stage == TSG_SEARCH && o.step == 7, "SWR over 10, case %u: stage %u", k, o.stage);
+    }
+    to_b(B40, 0, TSG_NEED_2W5, 1300);               /* two in a row, not one */
+    for (unsigned i = 0; i < 20; i++) { res(0.9f, i % 2 ? 1100 : 800); CHECK(o.stage == TSG_SEARCH, "C on one result over 10"); }
+
+    for (unsigned s = 0; s < 2; s++) {
+        to_d(B40, 1, 1300);
+        res(0.9f, 200); res(2.0f, 200); res(2.0f, 200);
+        CHECK(o.stage == TSG_MATCH && o.step == 9, "D at step %u", o.step);
+        const tsg_in_t off = { .dt_ms = MS, .searching = s != 0 };
+        tsg_tick(&t, &off, &o);
+        CHECK(o.key && (s ? o.stage == TSG_SEARCH && o.step == 7 : o.stage == TSG_MATCH && o.step == 9),
+              "carrier off, sets left %u: stage %u step %u", s, o.stage, o.step);
+    }
+
+    to_b(B160, 0, TSG_NEED_5W, 1380);
+    uint16_t own[TSG_STEPS + 1] = { 0 };             /* a table that says the next step gives 0.1 W more */
+    own[7] = 39; own[8] = 40;
+    tsg_unit(&t, own, 0);
+    for (unsigned i = 0; i < 40 && o.stage == TSG_SEARCH; i++) res(0.9f, 900);
+    t.step = o.step = 7; t.n_at = 0;                 /* the step the table is wrong at */
+    for (unsigned i = 0; i < 6; i++) res(3.9f, 900);
+    CHECK(o.stage == TSG_MORE && o.step == 7, "a wrong table: 3.9 W, up to step %u, 7.4 W by the row", o.step);
+
+    to_b(B40, 0, TSG_NEED_2W5, 1300);                /* the radio holds a lower step */
+    unsigned n = 0;
+    for (; n < 20 && o.key; n++) { tsg_in_t in = in_of(0.4f, 900); in.step = 6; tsg_tick(&t, &in, &o); }
+    char b[64];
+    CHECK(o.end == TSG_END_HELD && n * MS == 200 && strstr(tsg_text(b, sizeof b, &t, 0), "PA cooling") && tun_stage_result(TSG_END_HELD) == TUN_RES_POWER,
+          "a held step: end %u after %u ms: %s", o.end, n * MS, tsg_text(b, sizeof b, &t, 0));
 }
 
 static void test_match(void)
@@ -566,6 +623,28 @@ static float count(double w, float rest)
     return (float)(c > 4095.0 ? 4095.0 : c < 0.0 ? 0.0 : c);
 }
 
+/* What C gives by the owner's steps, with no match: the step nearest to 2.5 or 5 W, the 30 V sum on 160 m apart */
+static void test_nearest(void)
+{
+    /* the last row: 5 W with the radio's own table. 80 m stays at 3.6 W: 1.9 times that is over the 6.2 W that reach 30 V there */
+    static const double want[3][5] = { { 2.6, 2.4, 2.4, 2.6, 2.6 }, { 3.7, 3.6, 4.0, 3.9, 4.5 }, { 3.7, 3.6, 4.9, 3.9, 4.5 } };
+    for (unsigned k = 0; k < 2; k++) for (unsigned b = 0; b < 5; b++) for (unsigned tab = 0; tab < 2; tab++) {
+        double w[26] = { 0 }, most = 0;
+        uint16_t own[TSG_STEPS + 1] = { 0 };
+        for (unsigned s = 5; s <= 25; s++) { w[s] = 0.72 * owner[b].w[s - 5]; own[s] = (uint16_t)(w[s] * 10 + 0.5); }
+        CHECK(go(owner[b].band, 0, k ? TSG_NEED_5W : TSG_NEED_2W5, 1300) == TSG_END_NONE, "nearest: not started");
+        tsg_unit(&t, tab ? own : NULL, 0);
+        double last = 0;
+        for (unsigned i = 0; i < 300 && o.key; i++) {
+            const double p = w[o.step];
+            if (o.stage == TSG_MORE) { last = p; if (p > most) most = p; }
+            res((float)p, 900);
+        }
+        CHECK(fabs(last - want[k + (k && tab)][b]) < 0.06 && most <= last + 1e-9, "C at %s W, band %u, table %u: %.2f W, %.2f W at most", k ? "5" : "2.5", owner[b].band, tab, last, most);
+        if (!tab) printf("%s%.1f W%s", b ? ", " : k ? "C at 5 W, 160 80 40 20 17 m: " : "C at 2.5 W, 160 80 40 20 17 m: ", last, b == 4 ? "\n" : "");
+    }
+}
+
 static unsigned ends[TSG_END_BUSY + 1], stages[TSG_MATCH + 1];
 
 /* jumps: forward too goes up or down up to 3 times as the load changes, more than any record shows; the drain sum is not
@@ -655,6 +734,8 @@ int main(void)
     test_missing();
     test_search();
     test_more();
+    test_review();
+    test_nearest();
     test_match();
     test_ends();
     test_pauses();
