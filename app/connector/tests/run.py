@@ -249,7 +249,7 @@ def line_works(a):
         s = c.hz(7_050_000)
         r.ok(bool(s) and s["moved_by"] == "radio", "the knob turned at home moves the far end, moved_by radio")
         no = c.ask(type="tune", hz=7_060_000)
-        r.ok(no["type"] == "refused" and "radio itself" in no["why"], f"just after a hand on the radio: {no.get('why')}")
+        r.ok(no["type"] == "refused" and "used at home. Tuning from here in 0:0" in no["why"], f"just after a hand on the radio: {no.get('why')}")
         c.ask(type="want", list=["meter", {"stream": "spectrum", "points": 200, "per_second": 10}, "heard", "supply"])
         for kind in ("meter", "spectrum", "heard", "supply"):
             r.ok(bool(c.wait(lambda m, k=kind: m["type"] == k)), f"{kind} comes over the line")
@@ -266,6 +266,13 @@ def line_works(a):
         time.sleep(3)                           # past the hand's 5 s
         c.ask(type="set", control="volume", value=7)
         r.ok(sim_radio.ROWS[4154][0] == 7 and c.state()["controls"]["volume"] == 7, "the volume is set")
+        r.radio.order("row 16928 5")
+        time.sleep(0.5)
+        no = c.ask(type="tune", hz=7_065_000)
+        r.ok(no.get("why") == "The APRS beacon is on at home. Turn it off there to tune from here." and r.radio.hz != 7_065_000, f"a beacon at home: {no.get('why')}")
+        r.radio.order("row 16928 0")
+        time.sleep(5.5)                         # a row turned at the radio is a hand on it
+        r.ok(c.ask(type="tune", hz=7_066_000)["type"] == "done" and r.radio.hz == 7_066_000, "the beacon off: it tunes again")
         no = c.ask(type="send", press=1, on=True)
         c.say(type="send", press=1, on=True)
         r.ok(no["type"] == "refused" and not r.sent(sim_radio.PTT), f"send: {no.get('why')} Nothing reached the radio.")
@@ -279,6 +286,9 @@ def line_works(a):
         took = time.monotonic() - t0
         r.ok(yes["type"] == "done" and not r.radio.keyed and took < 1, f"stop ends it, after {took:.2f} s")
         r.ok(c.state()["sending"] is False and c.state()["ended"] == "stop", "the state says so, ended by stop")
+        time.sleep(0.5)
+        no = c.ask(type="tune", hz=7_071_000)
+        r.ok(no["type"] == "refused" and "Tuning from here in 2:0" in no["why"], f"after a key-up at home: {no.get('why')}")
         r.ok(r.sent(sim_radio.PTT) == [b"\0"], "one PTT off is all of that kind that went to the radio")
         r.ok(r.home.do("who") != "", "the page at home says who")
         r.home.do("listen")

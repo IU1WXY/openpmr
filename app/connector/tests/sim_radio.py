@@ -17,7 +17,8 @@ HELLO, ACK, BYE, PING, PONG, ERROR, CONTROL, ACCESS = 1, 2, 3, 4, 5, 6, 0x10, 0x
 STATE_GET, STATE, STATE_SET, METERS, SUBSCRIBE, SUBSCRIBED = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25
 PTT, PTT_STATE, SPECTRUM, TEXT, SET_GET, SETTING, SET_VALUE = 0x30, 0x31, 0x40, 0x50, 0x83, 0x84, 0x86
 CAPS = 1 | 2 | 4 | 8 | 16 | 1 << 10             # state, meters, PTT, spectrum, text, settings
-ROWS = {4154: [15, 0, 30], 16688: [3, 0, 20]}   # volume, FM squelch
+# Volume, FM squelch, and the rows that let the radio send by itself: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS
+ROWS = {4154: [15, 0, 30], 16688: [3, 0, 20], 4127: [0, 0, 1], 16928: [0, 0, 60], 16932: [0, 0, 1], 16890: [0, 0, 1], 16793: [0, 0, 1]}
 
 
 def crc(data):
@@ -160,6 +161,10 @@ class Radio:
         if word == "knob":
             self.hz = int(rest)
             self.state()
+        if word == "row":
+            item, v = map(int, rest.split())
+            ROWS[item][0] = v
+            self.setting(item)
         if word == "ptt":
             self.hand = rest == "1"
             self.key(self.hand)
