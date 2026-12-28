@@ -199,7 +199,15 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     static uint8_t broken;      /* tx-guards: a read of this result had no steady carrier */
     broken |= !carrier_steady();
     meters_t *m = Pmr171Meters_State();
+    /* vu-last-mends: a result is early by its own key-up's reads alone: one cut off by the unkey, or by the next key-up, leaves nothing */
+    static uint8_t early;
+    static uint32_t early_ms;
+    const bool was = m->keyed;
     meters_key(m, ts.txrx_mode == TRX_MODE_TX);   /* meter-reads: the first TX result holds TX reads only */
+    if (m->keyed != was || early_ms != Pmr171TxProtect_DriveMs()) {
+        early_ms = Pmr171TxProtect_DriveMs();
+        early = 0;
+    }
     uint16_t fwd = Pmr171Meters_ReadCount(m->b->in.fwd_adc, m->b->in.fwd_ch);
     uint16_t rev = Pmr171Meters_ReadCount(m->b->in.rev_adc, m->b->in.rev_ch);
     /* the shown SWR's trim for the stock's band index (x1 when never imported or in no band, the cautious side) */
@@ -221,7 +229,6 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     m->vu_row = m->vu ? vu_row(tx_hz) : NULL;   /* vu-drive: NULL keeps the stock's path, whose limit reads as over */
     /* vu-join: 2 m's forward detector reads about half as much again at first (settle_ms): no SWR to show or keep, no
      * reading for the drive rule, which would drop to its lowest level and stay there, and the watt limit takes that off it */
-    static uint8_t early;
     early |= ts.txrx_mode == TRX_MODE_TX && m->vu_row != NULL && HAL_GetTick() - Pmr171TxProtect_DriveMs() < m->vu_row->settle_ms;
     m->vu_early = early != 0;
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
