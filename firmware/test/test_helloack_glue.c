@@ -63,11 +63,11 @@ int main(void)
 #ifdef PMR171_RX_ONLY
         const uint32_t tune = 0u;                    /* the receive-only image: never offered */
 #else
-        const uint32_t tune = OPROTO_CAP2_HAND | OPROTO_CAP2_WSPR | OPROTO_CAP2_HELL | (tuner ? OPROTO_CAP2_TUNE : 0u);   /* and the WSPR beacons and Feld Hell */
+        const uint32_t tune = OPROTO_CAP2_WSPR | OPROTO_CAP2_HELL | (tuner ? OPROTO_CAP2_TUNE : 0u);   /* and the WSPR beacons and Feld Hell */
 #endif
         for (int again = 0; again < 2; again++) {    /* and at a second HELLO of the same start */
             hello(seq++);
-            CHECK(ack_caps2 == (OPROTO_CAP2_DIAG | (new_store ? OPROTO_CAP2_STORE : 0u) | tune));
+            CHECK(ack_caps2 == (OPROTO_CAP2_DIAG | OPROTO_CAP2_HAND | (new_store ? OPROTO_CAP2_STORE : 0u) | tune));
             watts_here = 1;                 /* watts-app */
             CHECK(caps2_now() == (ack_caps2 | OPROTO_CAP2_WATTS) && OPROTO_CAP2_WATTS == 32u);
             watts_here = 0;
