@@ -13,7 +13,7 @@ import tty
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_run import DIAG, Rig, diag_mem, diag_rig, load_run, symbol_rig  # noqa: E402
+from test_run import DIAG, Rig, app, diag_mem, diag_rig, load_run, symbol_rig  # noqa: E402
 
 M = load_run().load_usbpeek()
 rx = M.usbctl().rx
@@ -91,7 +91,7 @@ def rig(tmp_path):
 def radio(rig):
     made = []
 
-    def make(image=b"\x01" * 100, **kw):
+    def make(image=app(100), **kw):
         made.append(Radio(rig, image, **kw))
         return made[-1]
     yield make
@@ -152,7 +152,7 @@ def test_diag_prints_what_the_probe_prints(rig, radio):
     assert (M.PEEK, struct.pack("<IH", DIAG, 64)) in r.got
 
 
-@pytest.mark.parametrize("image", [b"\x02" * 100, b"\x01" * 101, b"\x01" * 99, b""])
+@pytest.mark.parametrize("image", [b"\x02" * 100, app(101), app(99), b""])
 def test_refused_when_the_image_is_not_the_elfs(rig, radio, image):
     r = radio(image)
     p = rig.run("symbol", symbol_rig(rig), "--sym", "ts", "--usb", "--port", r.path)

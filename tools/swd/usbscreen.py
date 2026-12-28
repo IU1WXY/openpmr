@@ -140,7 +140,7 @@ def read(path, region, opener=None):
                 again.append(st)
     except U.RadioRefused as e:
         raise Refused(refusal(e))
-    except (U.LinkLost, OSError) as e:
+    except (U.LinkLost, U.rx.Refused, OSError) as e:
         raise Failed("%s: %s" % (path, e))
     finally:
         if s:

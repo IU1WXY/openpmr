@@ -5138,7 +5138,8 @@ def row_main(argv):
                     "never past the symbol's end)" % (SYM_MAX_WORDS, SYM_CAP_WORDS))
     ap.add_argument("--usb", action="store_true", help="symbol, diag and screen: read over the radio's own USB cable, no probe; "
                     "the radio must run a development image (PMR171_DEV_PEEK=1), for symbol and diag the ELF's own")
-    ap.add_argument("--port", default="/dev/ttyACM0", help="--usb: the radio's port (default /dev/ttyACM0)")
+    ap.add_argument("--port", default=os.environ.get("OPENPMR_SHARE") or "/dev/ttyACM0", help="--usb: the radio's port "
+                    "(default /dev/ttyACM0, or the socket of usbshare.py run)")
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
     ap.add_argument("--id", dest="ids", type=int, action="append",
                     help="settings-read: a setting's id (0-%d) whose latest value to print; more than one allowed" % SET_ID_MAX)
