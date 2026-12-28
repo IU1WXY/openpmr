@@ -33,8 +33,9 @@
       const ok = can && s.has(O.Cap.AUDIO);
       $('rxa-play').disabled = !ok;
       $('rxa-note').textContent = !can ? 'Browsers play sound only from a secure page: open this page over https, or use the OpenPMR app.'
+        : ok && s.t && s.t.far ? 'Plays what the radio at home hears, up to a second late. The radio\'s own volume stays as it is.'
         : ok ? 'Plays what the radio hears. The radio\'s own volume stays as it is.'
-        : R.NO_SOUND;
+        : R.none(s);
     },
     closed() { if (views.closed) views.closed(); player.closed(); session = null; $('rxa').hidden = true; },
   });

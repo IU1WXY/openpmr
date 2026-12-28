@@ -128,6 +128,9 @@ test('a link that does not carry audio, or a radio without cap bit 8, says so an
   g.session.has = () => false;
   await g.p.start(g.session);
   assert.equal(g.p.state, 'off'); assert.equal(note, A.NO_SOUND); assert.equal(g.subs.length, 0);
+  g.session.t = { far: true };
+  await g.p.start(g.session);
+  assert.equal(note, A.NO_SOUND_HOME); assert.equal(g.subs.length, 0);
   near(A.gainOf(70, false), 0.49); assert.equal(A.gainOf('x', false), 0);
 });
 
