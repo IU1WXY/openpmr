@@ -90,7 +90,12 @@ done
 row ptt-on "1" "PTT 1 keyed 14074000" F 14074000 M USB 0 T 1 t
 row ptt-off "0" "PTT 0" T 0 t
 row ptt-outside "0" "PTT 1 refused 160000000" F 160000000 T 1 t
-row ptt-back "0" "PTT 0" F 14074000 T 0 t
+# V/UHF: 2 m and 70 cm key in FM, each let go before the next
+for f in 145000000 446000000; do
+    row "ptt-$f" "1" "PTT 1 keyed $f" F "$f" M FM 0 T 1 t
+    row "ptt-$f-off" "0" "PTT 0" T 0 t
+done
+row ptt-back "0" "PTT 0" F 14074000 M USB 0 T 0 t
 # The driver's levels: a rigctl built with tools/hamlib/pmr171-levels.patch
 # lists RFPOWER_METER among the levels it gets; 4.7.2's lists none.
 levels=0
@@ -137,6 +142,15 @@ if [ $levels = 1 ]; then
     # split off first: split-freq and split-mode leave it on, and with split on
     # the radio keys on VFO B (14080000)
     row meters-tx "0.251969|-54|1.500000" "PTT 1 keyed 14074000" S 0 VFOA F 14074000 M USB 0 T 1 l RFPOWER_METER l STRENGTH l SWR T 0
+    # a refused key-up: the radio echoes 0x07 as if it keyed, so the driver
+    # (patch 7 of 7, driver 20261223.0) reads 0x0B, finds no TX in 500 ms, sends
+    # PTT off (these rows send none of their own) and returns "rejected". A
+    # driver built before patch 7 fails the first two: build the patch again.
+    row ptt-refused "" '^PTT 0' F 160000000 T 1
+    row ptt-refused-vu "" '^PTT 0' F 162550000 M FM 0 T 1
+    # one the radio takes gets no such off
+    row ptt-kept "1" '!^PTT 0' F 14074000 M USB 0 T 1 t
+    row ptt-kept-off "0" "PTT 0" T 0 t
     # TUNER on our firmware: the driver sends 0xF0 at open and reads the tuner
     # from 0x0B d21 bit 6 (off at the harness's start), so no config is needed,
     # a set presses only when the state differs, and a stale config gives way
