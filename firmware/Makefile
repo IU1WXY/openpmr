@@ -2488,7 +2488,27 @@ build/test_txrxswitch_70: build/test_txrxswitch
 	$(CC) $(CFLAGS) -DVU70_ON $(VU70_ON) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 # vu-open: and with the confirm switch at 1, the 70 cm IF rows still shut: 57 under 432 MHz is then the row's own doing
 build/test_txrxswitch_on: build/test_txrxswitch
-	$(CC) $(CFLAGS) -DPMR171_VU_CONFIRM=1 -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+	$(CC) $(CFLAGS) -DPMR171_VU_CONFIRM=3 -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+# vu-open: the one switch at each of its steps, on made-up bench numbers (test/vu_made.inc): what is refused, and key-ups through the drive
+# rule, the meter and the protection; the switch glue wide open; the hold under the top; and, for each number the switch waits on
+# (vu_open.h), a build with that one alone left as nobody has read it, which must stop and say its name
+VU_MADE = -include test/vu_made.inc
+VUO_SRC = test/test_vu_open.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c txprotect/txprotect.c $(TXP)
+VUO_T = build/test_vu_open0 build/test_vu_open1 build/test_vu_open2 build/test_vu_open3
+test: run-vuopen
+.PHONY: run-vuopen test_vu_waits
+run-vuopen: $(VUO_T) build/test_txcarrier_hold $(if $(TXRX_T),build/test_txrxswitch_open) test_vu_waits
+	@for t in $(VUO_T); do ./$$t || exit 1; done
+	./build/test_txcarrier_hold
+	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_open)
+$(VUO_T): build/test_vu_open%: $(VUO_SRC) $(MTR) $(BK) $(SIP) test/vu_made.inc meters/vu_bench.h meters/vu_open.h | build
+	$(CC) $(CFLAGS) $(if $(filter 0,$*),,$(VU_MADE)) -DPMR171_VU_OPEN=$* -Itxcarrier $(sort $(filter %.c,$^)) -o $@ -lm
+build/test_txcarrier_hold: build/test_txcarrier
+	$(CC) $(CFLAGS) -DVU70_HOLD=1u -Itxcarrier -Imeters txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR) test/test_txcarrier.c -o $@ -lm
+build/test_txrxswitch_open: build/test_txrxswitch
+	$(CC) $(CFLAGS) -DVU70_ON $(VU_MADE) -DPMR171_VU_OPEN=3 -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+test_vu_waits: | build
+	@sh test/vu_waits.sh "$(CC) $(CFLAGS) -Itxcarrier" 
 build/test_txswitch_70: $(TXSW) test/test_txswitch.c | build
 	$(CC) $(CFLAGS) -DTXSW_VU_70_OPEN=0x3Fu $^ -o $@
 build/test_txswitch_2m: $(TXSW) test/test_txswitch.c | build

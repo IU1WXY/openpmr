@@ -8,6 +8,7 @@
 #include <string.h>
 #include <stdint.h>
 #include "txcarrier.h"
+#include "vu_bench.h"
 #include "bk4819.h"
 #include "eepromcal.h"
 #include "meters.h"
@@ -326,8 +327,12 @@ static void vu_least_test(void)
                 uint8_t end;
                 for (unsigned i = 0; i < 8; i++) lvl[i] = p0 * g[i];
                 const float most = vu_run_w(lvl, own, least, step, 80, &end), t = txc_vu_aim_w(txc_vu_target_w(step), least);
-                const int can = lvl[own] >= least;
-                CHECK(vu_low == !can && (vu_low || lvl[end] >= least) && most < TXC_VU_CAP_W, "level 0 %.2f W, own %d, step %u: level %u, %.2f W, most %.2f, low %d", (double)p0, own, step, end, (double)lvl[end], (double)most, vu_low);
+                /* vu-open: with VU70_HOLD a level just under the least stays when the next would pass the top: from 2.7 W */
+                int can = lvl[own] >= least, held = 0;
+                for (int i = 0; i < own; i++) held |= VU70_HOLD != 0u && lvl[i] < least && lvl[i] * TXC_VU_UP > TXC_VU_TOP_W;
+                can |= held;
+                CHECK(!held || (vu_low == 0u && lvl[end] >= TXC_VU_TOP_W / TXC_VU_UP && lvl[end] < least && most <= least), "level 0 %.2f W, own %d: held at %.2f, most %.2f", (double)p0, own, (double)lvl[end], (double)most);
+                CHECK(vu_low == !can && (vu_low || held || lvl[end] >= least) && most < TXC_VU_CAP_W, "level 0 %.2f W, own %d, step %u: level %u, %.2f W, most %.2f, low %d", (double)p0, own, step, end, (double)lvl[end], (double)most, vu_low);
                 CHECK(vu_low || end == 0u || lvl[end] <= t * TXC_VU_DOWN || lvl[end - 1u] < least, "level 0 %.2f W, own %d, step %u: %.2f W, over what is needed", (double)p0, own, step, (double)lvl[end]);
                 if (vu_low) lows++; else keyed++;
             }

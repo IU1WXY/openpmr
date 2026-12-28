@@ -201,7 +201,7 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
 static const meters_vuc_t vu_2m_fwd[] = { VU2M_FWD };
 static const meters_vu_t vu_rows[] = {
     { METERS_PMR171, 2u, 144000000u, 148000000u, VU2M_FWD_LINE, VU2M_REV_LINE, VU2M_SETTLE, vu_2m_fwd, sizeof vu_2m_fwd / sizeof vu_2m_fwd[0] },
-    { METERS_PMR171, 2u, 430000000u, 450000000u, 30.0f, 0.0f, 0u, NULL, 0u },
+    { METERS_PMR171, 2u, 430000000u, 450000000u, 30.0f, VU70_CHIP_REV_LINE, 0u, NULL, 0u },
 };
 
 /* vu-70-side: 70 cm by the IF path (vu_bench.h) */

@@ -2,6 +2,21 @@
  * PMR-171 open firmware: the key-up refusal reasons' table (txrefuse.h). */
 #include <stdio.h>
 #include "txrefuse.h"
+#include "vu_open.h"
+#ifndef TXR_SPUR_2M_SHUT
+#define TXR_SPUR_2M_SHUT   (PMR171_VU_OPEN < 1)
+#endif
+/* vu-open: FM alone until the other modes open; then what is left of 70 is another mode beside the two bands */
+#if PMR171_VU_OPEN >= 1
+#define SPUR_SAYS "TX off: stray signals, 10 and 6 m"
+#else
+#define SPUR_SAYS "TX off: stray signals, 10/6/2 m"
+#endif
+#if PMR171_VU_OPEN >= 3
+#define VU_MODE_SAYS "TX off: this mode not on this band"
+#else
+#define VU_MODE_SAYS "TX off: FM only on this band"
+#endif
 
 _Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXR_STORE == (int)TXP_REFUSED_STORE
                && TXP_REFUSED_STORE + 1 == TXP_RESULT_COUNT,
@@ -69,12 +84,12 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_FM_PATH_MOVE]    = { "TX off: FM path changes here", 1 },
     [TXR_FM_IQ_UNKNOWN]   = { "TX off: FM IF path not known", 1 },
     [TXR_CAT_IDLE]        = { "TX off: no CAT poll for 120 s", 1 },
-    [TXR_VU_MODE]         = { "TX off: FM only on this band", 1 },
+    [TXR_VU_MODE]         = { VU_MODE_SAYS, 1 },
     [TXR_SWEEP_SPLIT]     = { "TX off: turn split off to sweep", 1 },
     [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* sent by no image since freedv-out */
-    [TXR_SPUR]            = { "TX off: stray signals, 10/6/2 m", 1 },   /* spur-guard */
+    [TXR_SPUR]            = { SPUR_SAYS, 1 },   /* spur-guard */
     [TXR_NO_POWER]        = { "TX off: no power measured", 0 },   /* tx-guards: the protection shows its own two lines */
     [TXR_VU_LOW]          = { "TX off: too little power here", 0 },   /* vu-join: the protection shows its own two lines */
     [TXR_VU_MIC]          = { "TX off: 70 cm needs mic audio", 1 },
@@ -139,7 +154,7 @@ int txr_spur(uint32_t tx_hz)
 {
     return (tx_hz >= TXR_SPUR_10M_LO_HZ && tx_hz <= TXR_SPUR_10M_HI_HZ) ||
            (tx_hz >= TXR_SPUR_6M_LO_HZ && tx_hz <= TXR_SPUR_6M_HI_HZ) ||
-           (tx_hz >= TXR_SPUR_2M_LO_HZ && tx_hz <= TXR_SPUR_2M_HI_HZ);
+           txr_spur_shut(tx_hz);     /* vu-open: 2 m only while it is shut */
 }
 
 int txr_spur_shut(uint32_t tx_hz)

@@ -21,6 +21,7 @@
 #include "txrefuse.h"
 #include "txswitch.h"
 #include "txcarrier.h"   /* vu-drive: txc_vu_band */
+#include "vu_bench.h"
 
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
@@ -437,7 +438,7 @@ static void own_source(uint32_t hz)
     own_ret = false;
 }
 
-#if defined(PMR171_VU_CONFIRM) && PMR171_VU_CONFIRM
+#if PMR171_VU_OPEN >= 2 || (defined(PMR171_VU_CONFIRM) && PMR171_VU_CONFIRM)
 static const int vu_on = 1;
 #else
 static const int vu_on = 0;
@@ -466,7 +467,7 @@ int main(void)
     for (unsigned k = 0; k < 12u; k++)
     {
         const uint32_t f = in70[k % 6u];
-        const int low = f < 432000000u;     /* vu-last-mends: narrow FM by the IF path too, or shut */
+        const int low = f < VU70_HZ_CHIP;     /* vu-last-mends: narrow FM by the IF path too, or shut */
         rfp_variant_t v;
         vu_narrow = k < 6u;
         CHECK(Pmr171RfPath_GetVariant(&v), "the board's variant");

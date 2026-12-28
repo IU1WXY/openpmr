@@ -146,7 +146,7 @@ static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
  * TXC_VU_2M_READY stays 0, so 2 m is refused (57), until the bench has read what a step does to the forward reading, sound
  * from the computer, and reflected's counts a watt (docs/reports/vu-2m-drive.md) */
 #ifndef TXC_VU_2M_READY
-#define TXC_VU_2M_READY 0u
+#define TXC_VU_2M_READY (PMR171_VU_OPEN >= 1 ? 1u : 0u)
 #endif
 #define TXC_VU_2M_IF TXC_VU_2M_READY, VU2M_F_START, VU2M_F_LAST, VU2M_LO_G, VU2M_HI_G, vu_2m_curve, sizeof vu_2m_curve / sizeof vu_2m_curve[0]
 /* 2 m by the BK4819's own FM gave nothing or 8.9 W and up, at any level: no power control, so it keys by the IF path.
@@ -157,13 +157,17 @@ static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
  * vu-last-mends: under VU70_HZ_CHIP the BK4819's lowest level is over the band's top, so narrow FM goes by the IF path there too, by a
  * row of its own; with TXC_VU_70_IF_READY 0 no sound has a ready row there, and that end of the band is refused (57) */
 #ifndef TXC_VU_70_IF_READY
-#define TXC_VU_70_IF_READY 0u
+#define TXC_VU_70_IF_READY (PMR171_VU_OPEN >= 3 ? 1u : 0u)
 #endif
+/* vu-open: an open band with a number nobody has read stops the build, here */
+#define VU_READ(step, name, was, row) _Static_assert(PMR171_VU_OPEN < (step) || (name) != (was), #name " still waits on the bench: " row);
+VU_WAITS(VU_READ)
+#undef VU_READ
 static const txc_vuc_t vu_70_a[] = { VU70_DRIVE_A }, vu_70_b[] = { VU70_DRIVE_B }, vu_70_c[] = { VU70_DRIVE_C };
 #define VU70_IF(what, lo, hi, start, last, c) { 6u, 2u, TXC_VU_70, what, lo, hi, VU70_LEAST_W, TXC_VU_IF, TXC_VU_70_IF_READY, start, last, 1.0f, 1.0f, c, sizeof c / sizeof c[0] }
 static const txc_vu_t vu_bands[] = {            /* the least watts: 1.8 and 3.0 W worked out, with reflected's counts a watt as forward's */
     { 6u, 2u, TXC_VU_2M, TXC_VU_ALL, 144000000u, 148000000u, VU2M_LEAST_W, TXC_VU_IF, TXC_VU_2M_IF },     /* 6: the PMR-171 (TXSW_PMR171) */
-    { 6u, 2u, TXC_VU_70, TXC_VU_NARROW, VU70_HZ_CHIP, VU70_HZ_END, 3.0f, TXC_VU_CHIP, 1u, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0u },
+    { 6u, 2u, TXC_VU_70, TXC_VU_NARROW, VU70_HZ_CHIP, VU70_HZ_END, VU70_CHIP_LEAST_W, TXC_VU_CHIP, 1u, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0u },
     VU70_IF(TXC_VU_NARROW, VU70_HZ_A, VU70_HZ_CHIP - 1u, VU70_START_A, VU70_LAST_A, vu_70_a),
     VU70_IF(TXC_VU_REST, VU70_HZ_A, VU70_HZ_B - 1u, VU70_START_A, VU70_LAST_A, vu_70_a),
     VU70_IF(TXC_VU_REST, VU70_HZ_B, VU70_HZ_C - 1u, VU70_START_B, VU70_LAST_B, vu_70_b),
@@ -432,8 +436,10 @@ uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w)
         l->top = l->own;
     l->target_w = target_w;
     const _Bool under = !(fwd_w >= l->least_w), seen = fwd_w >= TXC_VU_SEEN_W;     /* not a number: under, and not seen */
-    const _Bool more = under && seen && !l->capped && l->level < l->own;
-    l->stuck = !under || more ? 0u : l->stuck < TXC_VU_STUCK ? (uint8_t)(l->stuck + 1u) : l->stuck;
+    /* vu-open: the next level would pass the band's top: stay, and it isn't too little */
+    const _Bool held = VU70_HOLD != 0u && under && seen && !l->capped && l->level < l->own && fwd_w * TXC_VU_UP > TXC_VU_TOP_W;
+    const _Bool more = under && seen && !l->capped && l->level < l->own && !held;
+    l->stuck = !under || more || held ? 0u : l->stuck < TXC_VU_STUCK ? (uint8_t)(l->stuck + 1u) : l->stuck;
     if (l->stuck >= TXC_VU_STUCK)
         l->low = 1u;
     if (fwd_w >= TXC_VU_CAP_W) {

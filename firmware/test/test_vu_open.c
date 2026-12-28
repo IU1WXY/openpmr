@@ -1,0 +1,181 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * vu-open: transmit on 2 m and 70 cm with the one switch (PMR171_VU_OPEN) at each of its steps, on MADE-UP bench numbers (vu_made.inc) and a
+ * made-up radio: what is refused and by which reason, then key-ups through the drive rule, the meter's row and the protection together: the
+ * watts, the SWR trip, the watt protection, the 6 W stop and the TX timer.  It proves the code, never the radio.
+ * An argument prints each key-up. */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "meters.h"
+#include "txcarrier.h"
+#include "txpolicy.h"
+#include "txprotect.h"
+#include "txrefuse.h"
+#include "txswitch.h"
+#include "vu_bench.h"
+
+static int fails, say;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+enum { S_FM, S_WIDE, S_USB, S_CW, S_N };       /* narrow FM from the microphone, wide FM, two more modes */
+static const char *const sound[S_N] = { "narrow FM", "wide FM", "USB", "CW" };
+
+/* the reason a key-up there ends in, by the cores the glue asks and in its order; 0: it keys */
+static unsigned no(uint32_t hz, unsigned s)
+{
+    const txsw_row_t *r = txsw_row(TXSW_PMR171, 2u);
+    const uint8_t mode = s == S_USB ? TXP_MODE_USB : s == S_CW ? TXP_MODE_CW : TXP_MODE_FM;
+    const int narrow = s == S_FM;
+    const txc_vu_t *b = txc_vu_row(6u, 2u, hz, narrow);
+    if (txsw_vu_mode_refused(r, hz, mode)) return 70u;
+    if (txr_spur(hz)) return 76u;
+    if (txsw_vu_unknown(r, hz)) return 57u;
+    if (b != NULL && b->path == TXC_VU_CHIP && !narrow) return 81u;
+    if (!txc_vu_ready(b)) return 57u;
+    if (!meters_vu_known(b->path == TXC_VU_IF ? meters_vu_if(METERS_PMR171, 2u, hz) : meters_vu_band(METERS_PMR171, 2u, hz))) return 59u;
+    return 0u;
+}
+
+static void t_refusals(void)
+{
+    static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 430010000u, 432900000u, 433000000u, 446000000u, 449990000u };
+    for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++)
+        for (unsigned s = 0; s < S_N; s++) {
+            const int two = hz[i] < 300000000u, fm = s <= S_WIDE, chip = s == S_FM && hz[i] >= VU70_HZ_CHIP;
+            const int step = two ? (fm ? 1 : 3) : (chip ? 2 : 3);
+            const unsigned is = no(hz[i], s);
+            CHECK((is == 0u) == (PMR171_VU_OPEN >= step), "%u Hz, %s: %u", (unsigned)hz[i], sound[s], is);
+            /* and the words are true: 70 until the modes open, 76 on a shut 2 m, 57 on a shut 70 cm, 81 there while only the microphone's keys */
+            if (is != 0u)
+                CHECK(is == (!fm ? 70u : two ? 76u : PMR171_VU_OPEN < 2 || s == S_FM || hz[i] < VU70_HZ_CHIP ? 57u : 81u), "%u Hz, %s: says %u", (unsigned)hz[i], sound[s], is);
+        }
+    const txsw_row_t *r = txsw_row(TXSW_PMR171, 2u);
+    CHECK(txsw_vu_mode_refused(r, 143990000u, TXP_MODE_USB) && txsw_vu_mode_refused(r, 451000000u, TXP_MODE_CW), "beside the bands: 70 at every step");
+    CHECK(no(143990000u, S_FM) == 57u && no(429990000u, S_FM) == 57u && no(451000000u, S_FM) == 57u, "FM beside the bands: 57");
+    CHECK(txsw_vu_sweep_refused(r, 144000000u, 148000000u) && txsw_vu_sweep_refused(r, 430000000u, 450000000u), "the SWR sweep: shut at every step");
+    CHECK(!strcmp(txr_text(TXR_VU_MODE), PMR171_VU_OPEN >= 3 ? "TX off: this mode not on this band" : "TX off: FM only on this band"), "70 says %s", txr_text(TXR_VU_MODE));
+    CHECK(txr_spur(28500000u) && txr_spur(50100000u) && !txr_spur_shut(28500000u) && txr_spur(146520000u) == (PMR171_VU_OPEN < 1), "10 m and 6 m as before");
+}
+
+#if PMR171_VU_OPEN >= 1
+typedef struct { float most, end, swr; unsigned ms, why; } run_t;
+
+static float count_of(const meters_vu_t *m, float w)
+{
+    float lo = 60.0f, hi = 2000.0f;
+    for (int i = 0; i < 40; i++) { const float c = 0.5f * (lo + hi); if (meters_vu_fwd_w(m, c) < w) lo = c; else hi = c; }
+    return w > 0.0f ? lo : 60.0f;
+}
+
+/* watts of the BK4819's own FM: straight in log watts between the three read, and what each level adds */
+static float chip_w(uint32_t hz, unsigned level)
+{
+    static const float add[8] = { 1.0f, 1.81f, 2.68f, 3.24f, 3.7f, 4.0f, 4.2f, 4.3f };
+    const float x = ((float)hz - 430010000.0f) / 15990000.0f, y = ((float)hz - 446000000.0f) / 3990000.0f;
+    return add[level] * (y > 0.0f ? 2.13f * powf(1.45f / 2.13f, y) : 5.45f * powf(2.13f / 5.45f, x));
+}
+
+/* one steady key-up of at most ms: a tick each 10 ms, a meter result each 50.  unit: the watts of this radio over the bench's */
+static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr, uint8_t threshold, uint8_t limit_w, uint8_t tot_s, unsigned ms)
+{
+    const txc_vu_t *b = txc_vu_row(6u, 2u, hz, s == S_FM);
+    const int chip = b->path == TXC_VU_CHIP;
+    const meters_vu_t *m = chip ? meters_vu_band(METERS_PMR171, 2u, hz) : meters_vu_if(METERS_PMR171, 2u, hz);
+    const float ask = txc_vu_target_w(step), rho = (swr - 1.0f) / (swr + 1.0f);
+    txc_vu_loop_t lv;
+    txc_vuf_t f = { 0 };
+    txc_vuf_was_t was = { 0 };
+    txpr_t p;
+    txpr_out_t out = { 0 };
+    txpr_in_t in = { .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1200, .freq_hz = hz, .swr_threshold = threshold, .tot_s = tot_s,
+                     .temp_limit_c = 70, .dt_ms = 10, .watt_w = limit_w, .vu_row = 1, .swr_fwd_w = 1.0f };
+    run_t r = { 0 };
+    unsigned since = 0;
+    txpr_init(&p, TXPR_PMR171, 2u);
+    for (unsigned t = 0; t < 10u; t++) { in.clock++; txpr_tick(&p, &in, &out); }
+    CHECK(out.keyup == TXPR_OK, "%u Hz: refused by the protection, %d", (unsigned)hz, (int)out.keyup);
+    txc_vu_start(&lv, 7, b->least_w);
+    if (!chip) {
+        const float aim = txc_vuf_aim_w(b, hz, ask, 0);
+        txc_vuf_start(&f, b, hz, txc_vuf_first(b, &was, hz, 0u, aim, 0), aim, 0);
+    }
+    in.keyed = in.key_req = 1;
+    for (r.ms = 10; r.ms <= ms; r.ms += 10u) {
+        const float w = unit * (chip ? chip_w(hz, lv.level) : txc_vuc_w(b, f.f) * txc_vuf_gain(b, hz));
+        if (w > r.most) r.most = w;
+        r.end = w;
+        in.clock++;
+        in.swr_new = r.ms % 50u == 0u;
+        if (in.swr_new) {
+            const float cf = count_of(m, w), cr = 60.0f + w * rho * rho * m->rev_counts_w;
+            meters_power_t pw = { 0 };
+            meters_power_vu(m, 10.0f, cf, cr, &pw);
+            const float stop = meters_vu_stop_w(m, cf);
+            in.swr = r.swr = pw.swr, in.fwd_w = stop, in.shown_w = meters_vu_fwd_w(m, cf), in.swr_fwd_w = in.shown_w;
+            since += 50u;
+            if (chip) (void)txc_vu_next(&lv, ask, in.shown_w);
+            else {
+                const float had = f.f;
+                if (txc_vuf_next(&f, ask, in.shown_w, stop, since < m->settle_ms) != had) since = 0;
+            }
+            in.vu_low = chip ? lv.low : f.low;
+        }
+        txpr_tick(&p, &in, &out);
+        if (out.unkey) { r.why = (unsigned)out.keyup; break; }
+    }
+    if (say) printf("%9u %-9s step %2u unit %.2f SWR %.1f/%u limit %2u: most %.2f, end %.2f W, SWR %.2f, %u ms, %u\n",
+                    (unsigned)hz, sound[s], step, (double)unit, (double)swr, threshold, limit_w, (double)r.most, (double)r.end, (double)r.swr, r.ms, r.why);
+    return r;
+}
+
+static void t_keyups(void)
+{
+    static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 430010000u, 432900000u, 433000000u, 440000000u, 446000000u, 449990000u };
+    unsigned walked = 0;
+    for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++)
+        for (unsigned s = 0; s <= S_WIDE; s++) {
+            if (no(hz[i], s) != 0u) continue;
+            const txc_vu_t *b = txc_vu_row(6u, 2u, hz[i], s == S_FM);
+            const int chip = b->path == TXC_VU_CHIP;
+            /* a level under the least is held where the next would pass 5 W (VU70_HOLD): 2.70 W */
+            const float least = chip && VU70_HOLD ? TXC_VU_TOP_W / TXC_VU_UP : b->least_w, can = chip ? 9.0f : txc_vuc_w(b, txc_vuf_top(b, hz[i])) * txc_vuf_gain(b, hz[i]);
+            walked++;
+            for (uint8_t step = 1; step <= 25u; step += 12u)
+                for (float unit = 0.9f; unit < 1.15f; unit += 0.1f) {
+                    run_t r = key_up(hz[i], s, step, unit, 1.1f, 2u, 20u, 60u, 8000u);
+                    if (unit * can < least) {   /* the last factor read doesn't give the least there: ended for it, 79 */
+                        CHECK(r.why == (unsigned)TXPR_VU_LOW && r.most < TXC_VU_CAP_W, "%u Hz, %s, x%.1f: %.2f W is all there is: ended by %u", (unsigned)hz[i], sound[s], (double)unit, (double)(unit * can), r.why);
+                        continue;
+                    }
+                    CHECK(r.why == 0u && r.most < TXC_VU_CAP_W, "%u Hz, %s, step %u, x%.1f: ended by %u, most %.2f W", (unsigned)hz[i], sound[s], step, (double)unit, r.why, (double)r.most);
+                    CHECK(r.end >= least * 0.99f && r.end <= 5.1f && r.swr < 1.4f, "%u Hz, %s, step %u, x%.1f: settles at %.2f W, SWR %.2f", (unsigned)hz[i], sound[s], step, (double)unit, (double)r.end, (double)r.swr);
+                }
+            if (can < least) continue;
+            /* a bad load: the SWR trip at 2 ends it soon, at each step; without a load (SWR 10) too */
+            for (uint8_t step = 1; step <= 25u; step += 12u) {
+                const run_t a = key_up(hz[i], s, step, 1.0f, 3.0f, 2u, 20u, 60u, 8000u), o = key_up(hz[i], s, step, 1.0f, 10.0f, 2u, 20u, 60u, 8000u);
+                CHECK(a.why == (unsigned)TXPR_VSWR_HIGH && a.ms < 3000u && o.why == (unsigned)TXPR_VSWR_HIGH && o.ms <= a.ms, "%u Hz, %s, step %u: SWR 3 ends by %u at %u ms, 10 by %u at %u", (unsigned)hz[i], sound[s], step, a.why, a.ms, o.why, o.ms);
+            }
+            /* a limit under what goes out; and a radio that gives three times the watts: the protection ends both */
+            const run_t l = key_up(hz[i], s, 25u, 1.0f, 1.1f, 2u, 1u, 60u, 8000u), h = key_up(hz[i], s, 25u, 3.0f, 1.1f, 2u, 20u, 60u, 8000u);
+            CHECK(l.why == (unsigned)TXPR_WATT_HIGH, "%u Hz, %s: 1 W limit, ended by %u, %.2f W", (unsigned)hz[i], sound[s], l.why, (double)l.end);
+            CHECK(h.why != 0u || h.end < TXC_VU_CAP_W, "%u Hz, %s: three times the watts: %.2f W goes on", (unsigned)hz[i], sound[s], (double)h.end);
+            /* the TX timer, at its shortest */
+            const run_t t = key_up(hz[i], s, 13u, 1.0f, 1.1f, 2u, 20u, 40u, 60000u);
+            CHECK(t.why == (unsigned)TXPR_TOT && t.ms >= 39900u && t.ms <= 40100u, "%u Hz, %s: the timer: %u at %u ms", (unsigned)hz[i], sound[s], t.why, t.ms);
+        }
+    CHECK(walked == (PMR171_VU_OPEN == 1 ? 6u : PMR171_VU_OPEN == 2 ? 10u : 18u), "%u kinds of key-up walked", walked);
+}
+#endif
+
+int main(int argc, char **argv)
+{
+    (void)argv;
+    say = argc > 1;
+    t_refusals();
+#if PMR171_VU_OPEN >= 1
+    t_keyups();
+#endif
+    printf("vu open, step %d: %d failed\n", (int)PMR171_VU_OPEN, fails);
+    return fails != 0;
+}

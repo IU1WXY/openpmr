@@ -11,6 +11,7 @@
  * Read on one PMR-171 of variant 2, into 50 ohms, at 12.0 V.  How far another radio is from it is not known. */
 #ifndef VU_BENCH_H
 #define VU_BENCH_H
+#include "vu_open.h"
 
 #ifndef VU2M_GAIN
 #define VU2M_GAIN 7u
@@ -29,13 +30,17 @@
 #define VU2M_LO_G     0.78f
 #define VU2M_HI_G     1.17f
 /* the least watts a key-up may settle at: worked out, waiting on reflected's counts a watt */
-#define VU2M_LEAST_W  2.0f
+#ifndef VU2M_LEAST_W
+#define VU2M_LEAST_W 2.0f
+#endif
 /* the meter: the forward detector's count, resting at 60, and the analyzer's watts (0.3 to 4.9 W: row 24, 27 Dec 2026; the rest:
  * row 2, 25 Dec 2026).  Straight lines between them */
 #define VU2M_FWD      { 81.0f, 0.318f }, { 134.0f, 1.161f }, { 241.0f, 2.925f }, { 348.0f, 4.944f }, { 599.0f, 10.44f }, { 618.0f, 10.79f }, { 646.0f, 11.41f }
 /* and the straight line, counts a watt, fitted from 10.4 to 11.5 W alone.  Under that it reads high, so the 6 W stop keeps it */
 #define VU2M_FWD_LINE 51.0f
+#ifndef VU2M_REV_LINE
 #define VU2M_REV_LINE 0.0f     /* reflected's counts a watt: not read, so 2 m stays refused (59) */
+#endif
 #define VU2M_SETTLE   250u     /* ms that forward reads high after the drive goes on */
 #else
 #error "no bench row at this oscillator level: add its block"
@@ -56,7 +61,38 @@
  * gives 5.45 W at 430.010 (row 12), over the band's 5 W top, and 2.13 W at 446.000.  WORKED OUT, not read: by a straight line in log
  * watts between those two it gives 4.85 W here, and 5.97 W, under the 6 W stop, on a radio or a supply that gives 1.23 times the
  * watts (the stock's FM at 13.8 V over 12.0 V).  Level 0 read at 432 and 435 MHz moves this line or ends it */
-#define VU70_HZ_CHIP  432000000u
+#ifndef VU70_HZ_CHIP
+#define VU70_HZ_CHIP 432000000u
+#endif
+/* The BK4819's own narrow FM (chip) there.  Reflected's counts a watt: not read, so refused (59); the least watts, worked out from it.
+ * VU70_HOLD 1: txc_vu_next stays on a level under the least when the next would pass the band's 5 W top (by the line above, level 0 just
+ * over 440 MHz gives a little under 3 W, and level 1 then up to 5.4).  Level 0 at 432.010, 433, 435 and 440 MHz (row 42) decides it */
+#ifndef VU70_CHIP_REV_LINE
+#define VU70_CHIP_REV_LINE 0.0f
+#endif
+#ifndef VU70_CHIP_LEAST_W
+#define VU70_CHIP_LEAST_W 3.0f
+#endif
+#ifndef VU70_HOLD
+#define VU70_HOLD 0u
+#endif
+/* 1 once the bench has read them: the rows worked out below, the drive between 430.010 and 446.000, the watts at 13.8 V, and two tones
+ * on each band.  They change no number here by themselves (vu_open.h) */
+#ifndef VU70_LOW_READ
+#define VU70_LOW_READ 0u
+#endif
+#ifndef VU70_MID_READ
+#define VU70_MID_READ 0u
+#endif
+#ifndef VU70_SUPPLY_READ
+#define VU70_SUPPLY_READ 0u
+#endif
+#ifndef VU2M_TONES_READ
+#define VU2M_TONES_READ 0u
+#endif
+#ifndef VU70_TONES_READ
+#define VU70_TONES_READ 0u
+#endif
 #define VU70_DRIVE_A  /* worked out: */ { 0.0481f, 0.060f }, { 0.0602f, 0.234f }, { 0.0752f, 0.651f }, /* read: */ { 0.0921f, 1.351f }, { 0.1151f, 2.571f }, { 0.1438f, 4.107f }
 #define VU70_DRIVE_B  /* worked out: */ { 0.0817f, 0.060f }, { 0.1021f, 0.234f }, /* read: */ { 0.1280f, 0.658f }, { 0.1600f, 1.46f }, { 0.2000f, 2.72f }, { 0.2500f, 4.16f }
 #define VU70_DRIVE_C  { 0.0921f, 0.060f }, { 0.1151f, 0.234f }, { 0.1438f, 0.651f }, { 0.1797f, 1.450f }, { 0.2246f, 2.638f }
@@ -67,12 +103,18 @@
 #define VU70_LAST_B   0.2246f       /* 449.990's: 446.000 itself was read up to 0.25 */
 #define VU70_START_C  0.1151f
 #define VU70_LAST_C   0.2246f
-#define VU70_LEAST_W  3.0f          /* as the BK4819's own FM there */
+#ifndef VU70_LEAST_W
+#define VU70_LEAST_W 3.0f     /* as the BK4819's own FM there */
+#endif
 /* the meter: read while the BK4819 made the FM (row 12, 26 Dec 2026: 449.990, 446.000, 430.010), so whether the IF path's stray
  * lines add to the count is not known; forward's line as that path's, and the wait 2 m's, not looked at on 70 cm */
 #define VU70_FWD      { 101.0f, 1.45f }, { 122.0f, 2.13f }, { 226.0f, 5.45f }
 #define VU70_FWD_LINE 30.0f
-#define VU70_REV_LINE 0.0f          /* reflected's: not read, so refused (59) */
-#define VU70_SETTLE   250u
+#ifndef VU70_REV_LINE
+#define VU70_REV_LINE 0.0f     /* reflected's: not read, so refused (59) */
+#endif
+#ifndef VU70_SETTLE
+#define VU70_SETTLE 250u
+#endif
 
 #endif
