@@ -45,7 +45,8 @@
 
     class Sharp {
       /* emit(l): lines out. { key, q: the first line's number, rows, a, n: the first column and how many, from, till: columns that hold
-       * something, db: rows x n dB, noise, peak: dB of each line, live: now, not again after a zoom, trace: a plain spectrum } */
+       * something, db: rows x n dB, noise, peak: dB of each line, live: now, not again after a zoom, trace: a plain spectrum,
+       * wide: the whole 48 kHz around mid in 1024 plain bins, to fill in what a zoom uncovers until its lines are there } */
       constructor(emit) {
         this.emit = emit; this.raw = new Int16Array(KEEP * 2); this.bytes = new Uint8Array(this.raw.buffer); this.shift = new Uint8Array(SLOTS * 7);
         this.centre = new Float64Array(SLOTS); this.got = new Uint8Array(SLOTS); this.v = null; this.reset();
@@ -74,14 +75,14 @@
       static size(per, v) { return Math.max(2048, Math.min(4096, 2 ** Math.round(Math.log2(FS * Math.sqrt(3 / (v * per)) * 1.3)))); }   // as fine across as it is down, in pixels; 85 ms at most, or a word's pitch and Morse's dots run together
       setup() {
         const { N, D, v, fs } = this.v; this.p = plan(N); this.re = new Float64Array(N); this.im = new Float64Array(N); this.te = new Float64Array(N); this.ti = new Float64Array(N);
-        this.reach = N / 4 / fs * v + 1; this.rows = Math.ceil(2 * this.reach) + 3; this.live = this.store(this.rows); this.block = null; this.avg = new Float32Array(N); this.avgOf = 0; this.sent = 0; if (this.noise === undefined) this.noise = -60;
+        this.reach = N / 4 / fs * v + 1; this.rows = Math.ceil(2 * this.reach) + 3; this.live = this.store(this.rows); this.block = null; this.avg = new Float32Array(N); this.avgOf = 0; this.sent = 0; this.wides = new Map(); if (this.noise === undefined) this.noise = -60;
         this.low = null; if (D > 1) this.narrow();
       }
       store(rows) { const { N, n, mix } = this.v; return { rows, moved: new Float32Array(rows * n), plain: mix ? new Float32Array(rows * N * 2) : null, count: new Uint8Array(rows * 2) }; }
       // Zoomed in: the samples around the middle of the picture alone, at a half to a sixteenth of the rate
       narrow() {
-        const { D, a, n, per, flip } = this.v, taps = 6 * D, h = new Float32Array(taps + 1); let sum = 0;
-        for (let i = 0; i <= taps; i++) { const t = i - taps / 2, w = 0.42 + 0.5 * Math.cos(2 * Math.PI * t / taps) + 0.08 * Math.cos(4 * Math.PI * t / taps), f = 0.52 / D; h[i] = (t ? Math.sin(2 * Math.PI * f * t) / (Math.PI * t) : 2 * f) * w; sum += h[i]; } for (let i = 0; i <= taps; i++) h[i] /= sum;
+        const { D, a, n, per, flip } = this.v, taps = 10 * D, h = new Float32Array(taps + 1); let sum = 0;
+        for (let i = 0; i <= taps; i++) { const t = i - taps / 2, w = 0.42 + 0.5 * Math.cos(2 * Math.PI * t / taps) + 0.08 * Math.cos(4 * Math.PI * t / taps), f = 0.5 / D; h[i] = (t ? Math.sin(2 * Math.PI * f * t) / (Math.PI * t) : 2 * f) * w; sum += h[i]; } for (let i = 0; i <= taps; i++) h[i] /= sum;
         const L = KEEP / D; this.low = { ref: (flip ? -1 : 1) * (a + n / 2) * per, h, re: new Float32Array(L), im: new Float32Array(L), L, done: Math.max(0, Math.ceil((this.end - KEEP) / D) + taps), x: new Float64Array(MSG + taps), y: new Float64Array(MSG + taps) };
       }
       feed() {   // what has come in since, mixed down and filtered
@@ -135,11 +136,11 @@
         if (this.avgOf !== this.mid) { const by = Math.round((this.mid - this.avgOf) / bin); if (this.avgOf && Math.abs(by) < N / 2) { const was = avg.slice(); for (let i = -N / 2; i < N / 2; i++) { const j = i + by; avg[i & M] = j >= -N / 2 && j < N / 2 ? was[j & M] : 0; } } else avg.fill(0); this.avgOf = this.mid; }
         for (let i = 0; i < N; i++) { const l = (i - 1) & M, r = (i + 1) & M, x = re[i] / 2 - (re[l] + re[r]) / 4, y = im[i] / 2 - (im[l] + im[r]) / 4, p = x * x + y * y; avg[i] += (p - avg[i]) * (avg[i] ? k : 1); }
       }
-      measure() {   // the noise of the whole 48 kHz, whatever is on the screen: a third of the bins are under it by 3.7 dB
-        const N = 1024, w = this.wide || (this.wide = { p: plan(N), x: new Float64Array(N), y: new Float64Array(N), re: new Float64Array(N), im: new Float64Array(N), h: new Uint16Array(256) }), { p, x, y, re, im, h } = w, s = this.end - N, mid = this.centre[Math.floor(s / MSG) % SLOTS]; if (s < 0) return;
+      measure(at, line) {   // the whole 48 kHz, whatever is on the screen; its noise: a third of the bins are under it by 3.7 dB
+        const N = 1024, w = this.wide || (this.wide = { p: plan(N), x: new Float64Array(N), y: new Float64Array(N), re: new Float64Array(N), im: new Float64Array(N), h: new Uint16Array(256) }), { p, x, y, re, im, h } = w, s = at - N / 2, mid = this.centre[Math.floor(at / MSG) % SLOTS], row = new Float32Array(N); if (s < 0) return; this.wides.set(line, { mid, row }); this.wides.delete(line - this.rows - 4);
         this.mixed(s, N, mid, x, y); for (let i = 0; i < N; i++) { re[p.rev[i]] = x[i]; im[p.rev[i]] = y[i]; } fft(p, re, im); h.fill(0); let c = 0, q = 0, i = 0;
-        for (let j = 0; j < N; j++) { if (Math.abs(j - N / 2) < N * 0.05) continue; const l = (j - 1) & 1023, r = (j + 1) & 1023, a = re[j] / 2 - (re[l] + re[r]) / 4, b = im[j] / 2 - (im[l] + im[r]) / 4; h[Math.max(0, Math.min(255, 10 * Math.log10((a * a + b * b) / (N * 0.375) + 1e-20) + 200 | 0))]++; c++; }
-        for (; i < 255 && (q += h[i]) < c * 0.35; i++); const v = i + 0.5 - 200 + 3.7; this.noise += (v - this.noise) * (Math.abs(v - this.noise) > 8 ? 0.4 : 0.06);
+        for (let j = 0; j < N; j++) { const l = (j - 1) & 1023, r = (j + 1) & 1023, a = re[j] / 2 - (re[l] + re[r]) / 4, b = im[j] / 2 - (im[l] + im[r]) / 4, e = 10 * Math.log10((a * a + b * b) / (N * 0.375) + 1e-20); row[(j + N / 2) & 1023] = e; if (Math.abs(j - N / 2) < N * 0.05) continue; h[Math.max(0, Math.min(255, e + 200 | 0))]++; c++; }
+        for (; i < 255 && (q += h[i]) < c * 0.35; i++); const v = i + 0.5 - 200 + 3.7; this.noise += (v - this.noise) * (Math.abs(v - this.noise) > 8 ? 0.3 : 0.015);
       }
       // rows lines from line q, out of from (a store)
       send(q, rows, of, live) {
@@ -160,6 +161,7 @@
           noise[r] = this.noise; peak[r] = 10 * Math.log10(top + 1e-20); if (live) { of.moved.fill(0, o, o + n); if (mix) { of.plain.fill(0, y * N * 2, (y + 1) * N * 2); of.count[y * 2] = of.count[y * 2 + 1] = 0; } }
         }
         const l = { key, q, rows, a, n, from, till, db, noise, peak, live: !!live };
+        if (live) { const w = this.wides.get(q); if (w) { l.wide = w.row; l.mid = w.mid; } }
         if (live && q - this.sent >= V.v / 30) { this.sent = q; l.trace = this.trace(); }
         this.emit(l);
       }
@@ -171,14 +173,14 @@
       }
       // Work for at most ms, or looks looks: what came last first, then the picture after a zoom. True while there is more.
       run(ms, most) {
-        const V = this.v; if (!V || !this.end) return false; const t0 = this.time(), m = V.looks, gap = FS / V.v / m, N = V.N * V.D, room = V.D > 1 ? 4 * V.D : 0; let done = 0;
+        const V = this.v; if (!V || !this.end) return false; const t0 = this.time(), m = V.looks, gap = FS / V.v / m, N = V.N * V.D, room = V.D > 1 ? 6 * V.D : 0; let done = 0;
         if (this.line === null) { this.line = Math.max(0, Math.floor((this.end - 1.5 * N) / FS * V.v)); this.look = Math.max(0, Math.floor((this.line - this.reach) * m)); }
         const out = () => done && (done >= (most || 1e9) || this.time() - t0 > ms);
         if (this.low) this.feed();
         const lost = Math.floor((this.end - KEEP / 2) / gap); if (this.look < lost) { this.look = lost; this.line = Math.max(this.line, Math.ceil(lost / m + this.reach)); this.live = this.store(this.rows); }   // it stood still for 10 s: go on from here
         for (;;) {
           const c = Math.round((this.look + 0.5) * gap); if (c + N / 2 + room > this.end) break; if (out()) return true;
-          const q = Math.floor(this.look / m); if (this.look % m === 0 && !(q & 3)) this.measure();
+          if (this.look % m === 0) this.measure(c, Math.floor(this.look / m));
           const half = this.look % 2 === 1; if (this.take(c, half, this.live, this.line, true) && (m === 1 || !half)) this.average();
           this.look++; done++;
           while (this.look / m >= this.line + 1 + this.reach) { this.send(this.line, 1, this.live, true); this.line++; }
@@ -210,7 +212,7 @@
     /* one for a link. o: { subscribe(on): asks the radio, gives a promise of the rate it said; now(): ms; worker: false for none } */
     constructor(o) { this.o = o; this.now = o.now || (() => (root.performance ? root.performance.now() : Date.now())); this.to = null; this.view = ''; this.centre = 0; this.seen = this.asked = this.came = -1e9; this.on = this.no = false; this.busy = 0; this.start(); }
     start() {
-      const out = l => { if (l.busy !== undefined) this.busy = l.busy; else if (this.to) this.to.line(l); };
+      const out = l => { if (l.busy !== undefined) this.busy = l.busy; else if (this.to) this.to.lines(l); };
       if (this.o.worker !== false && root.Worker && root.Blob && root.URL && root.URL.createObjectURL) {
         try { const url = root.URL.createObjectURL(new root.Blob(['(' + serve + ')(self,(' + make + ')())'], { type: 'text/javascript' })); this.w = new root.Worker(url); root.URL.revokeObjectURL(url); this.w.onmessage = e => out(e.data); this.w.onerror = () => { this.w = null; this.local(out); }; return; } catch (e) { this.w = null; }
       }

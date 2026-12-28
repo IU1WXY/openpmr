@@ -154,7 +154,7 @@
       this.fresh = r;
     }
     // --- fine lines (iq.js): { key, q, rows, a, n, from, till, db, noise, peak, live, trace }, line q of the radio's clock at column a
-    line(l) {
+    lines(l) {
       if (l.key !== this.key || !this.ring) return;
       const now = this.now() / 1000; let f = this.f;
       if (l.live) {
@@ -162,6 +162,7 @@
         if (!f || l.q < f.q || l.q > f.q + 8 * this.v || now - f.at > 0.4) { const hold = Math.ceil(0.03 * this.v) + 2; this.p = Math.max(this.p, this.H); f = this.f = { q: l.q, zero: this.p + 1 + hold - l.q, off: now - end, hold, run: this.p + 0.5, ahead: new Map(), at: now }; this.level.reset(); this.high.reset(); this.rows = []; this.sum = this.mean = null; }
         const off = now - end; f.off = Math.abs(off - f.off) > 0.3 ? off : f.off + (off - f.off) * 0.02; f.q = l.q + l.rows - 1; f.at = now;
         for (let r = 0; r < l.rows; r++) this.level.to(l.noise[r], l.peak[r], 1 / this.v);
+        if (l.wide) { const y = mod(-(f.zero + l.q), this.H), o = y * 1024, lo = this.level.floor - FINE, k = 255 / (this.level.top - lo); for (let i = 0; i < 1024; i++) { const v = (l.wide[i] - lo) * k; this.wd[o + i] = v < 1 ? 1 : v > 255 ? 255 : v; } this.wm[y] = l.mid; }
         if (l.trace) { const t = l.trace; for (let i = 0; i < t.db.length; i++) t.db[i] += this.gain; this.plain = t; this.high.follow(t.db, 0, t.db.length, 1 / 30); t.floor = this.high.floor; this.fresh = t; }
       } else if (!f) return;
       for (let r = 0; r < l.rows; r++) { const p = f.zero + l.q + r; if (p > this.p) f.ahead.set(p, [l, r]); else if (p > this.p - this.H) this.lay(p, l, r); }
@@ -227,7 +228,7 @@
       if (sized || cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } this.g = cv.getContext('2d', { alpha: false }) || cv.getContext('2d');
       if (!this.ring) { this.ring = this.o.ring || page().createElement('canvas'); }
       this.ring.width = W; this.ring.height = H + 1; this.rg = this.ring.getContext('2d');
-      this.lev = new Uint8Array(W * H); this.from = new Float64Array(H); this.till = new Float64Array(H);
+      if (!this.wd || sized || (old && old.v !== rate)) { this.wd = new Uint8Array(1024 * H); this.wm = new Float64Array(H); } this.lev = new Uint8Array(W * H); this.from = new Float64Array(H); this.till = new Float64Array(H);
       this.line = this.rg.createImageData(W, 1); this.pix = this.line.data.buffer ? new Uint32Array(this.line.data.buffer) : null;
       this.acc = new Float32Array(W); this.wt = new Float32Array(W); this.cur = new Float32Array(W).fill(GONE); this.top = new Float32Array(W).fill(GONE); this.tgt = new Float32Array(W).fill(GONE); this.held = new Float32Array(W);
       for (const r of this.rows) r.px = null;
@@ -237,7 +238,7 @@
         const q = Math.floor((p + 0.5) / this.v * old.v); if (q > old.p || q <= old.p - old.H) continue;
         const y = mod(-p, H), o = mod(-q, old.H), k = this.per / old.hz, m = Math.round(this.at / this.per), a = Math.max(m - w, Math.ceil(old.from[o] / k)), b = Math.min(m + w, Math.floor(old.till[o] / k)), to = y * W, at = o * old.W, soft = k < 0.99;
         for (let c = a, x = mod(a, W), u = (a + 0.5) * k - (soft ? 0.5 : 0); c < b; c++, u += k) { const i = Math.floor(u), j = mod(i, old.W), e = old.lev[at + j]; this.lev[to + x] = soft ? e + (old.lev[at + (j + 1 === old.W ? 0 : j + 1)] - e) * (u - i) : e; if (++x === W) x = 0; }
-        this.from[y] = a; this.till[y] = Math.max(a, b);
+        this.from[y] = a; this.till[y] = Math.max(a, b); if (this.f && this.wm[y]) this.under(y, m);
       }
       if (old && old.range && old.hz !== this.per) {   // the trace goes on from where it was
         const k = this.per / old.hz, m = Math.round(this.at / this.per), a = Math.max(m - w, Math.ceil(old.range[0] / k)), b = Math.min(m + w, Math.floor(old.range[1] / k)); if (b > a) { for (let c = a; c < b; c++) { const j = mod(Math.floor((c + 0.5) * k), old.W), x = mod(c, W); this.cur[x] = old.cur[j]; this.top[x] = old.top[j]; this.tgt[x] = old.cur[j]; } this.range = [a, b]; }
@@ -251,6 +252,11 @@
       if (pix) for (let c = 0; c < W; c++) pix[c] = lut[lev[at + c]];
       this.rg.putImageData(this.line, 0, y);
       if (!y) this.rg.putImageData(this.line, 0, this.H);   // the first row again under the last: the seam has its own neighbour
+    }
+    under(y, m) {   // what a zoom uncovers, from the whole width's plain bins: until its own lines are there
+      const { W, w, per, lev, wd } = this, mid = this.o.flip ? -this.wm[y] : this.wm[y], a = Math.max(m - w, Math.ceil((mid - 23900) / per)), b = Math.min(m + w, Math.floor((mid + 23900) / per)), s = this.o.flip ? -1 : 1;
+      const some = (c, e) => { for (let x = mod(c, W); c < e; c++) { const u = 512 + s * ((c + 0.5) * per - mid) / 46.875, i = Math.floor(u), p = y * 1024 + i; lev[y * W + x] = wd[p] + (wd[p + (i < 1023 ? 1 : 0)] - wd[p]) * (u - i); if (++x === W) x = 0; } };
+      if (this.till[y] <= this.from[y]) { some(a, b); this.from[y] = a; this.till[y] = Math.max(a, b); return; } if (a < this.from[y]) { some(a, this.from[y]); this.from[y] = a; } if (b > this.till[y]) { some(this.till[y], b); this.till[y] = b; }
     }
     putAll() {   // the whole ring in one go
       const { W, H, lut, lev } = this, im = this.rg.createImageData(W, H + 1), px = new Uint32Array(im.data.buffer);
@@ -431,7 +437,7 @@
   class AudioFall {
     constructor(id, o) {
       this.id = id; this.o = o || {}; this.from = ''; this.heard = -1e9; this.looked = -1e9; this.colours = '';
-      this.fall = new Fall(Object.assign({ falls: page().getElementById(id), span: 3000, speed: 5, rate: 20, band: [-1250, 1250], look: this.look(), level: { at: 0.3, least: 30, most: 44, up: 6, down: 9 }, fine: () => this.hub() }, this.o, { size: this.o.fft || 16384 }));
+      this.fall = new Fall(Object.assign({ falls: page().getElementById(id), span: 3000, speed: 5, rate: 20, band: [-1250, 1250], look: this.look(), level: { at: 0.3, least: 30, most: 44, up: 6, down: 9 }, fine: () => this.hub() }, this.o, { size: this.o.fft || 8192 }));
       this.fall.o.falls.fall = this.fall;   // to look at from a test or the console
       this.ear = new Ear({ size: this.o.size || 2048 }, db => this.row('audio', { centre: this.dial + 1500, span: 3000, db }));
     }

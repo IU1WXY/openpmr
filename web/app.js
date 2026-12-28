@@ -580,6 +580,7 @@
     if (!fall) {
       if (!window.PmrFall) return;
       fall = new window.PmrFall.Fall({ falls: ui.waterfall, trace: ui.spectrum, look: lookNow(), tint: false, moved: marksFollow, fine: iqHub, scale: db => db + (spectrum && spectrum.scale & O.SCALE_DBM ? ' dBm' : ' dBFS') });
+      ui.waterfall.fall = fall;   // to look at from a test or the console, as the audio pages' are
       new MutationObserver(() => fall.look(lookNow())).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => fall.look(lookNow()));
     }
