@@ -3,6 +3,7 @@
 (DIAG_GET section 3, which any image from 1.0-beta1-test.14 on answers). No ST-Link and no development image needed.
 
 usbwhich.py [--port /dev/ttyACM0] ELF [ELF...]      prints it; exit 3: none of them, 1: the radio didn't answer
+The name the image gives itself goes to stderr, and whether it is a development image (its RAM can be read over USB).
 """
 import argparse
 import importlib.util
@@ -31,8 +32,11 @@ def main(argv=None):
     def load(elf):
         lo, _, segs = R.elf_image(elf)
         return lo, segs
+    def named(name, peek):
+        print("the radio calls itself %s%s" % (name or "nothing", ": a development image, never a release" if peek or name.endswith("-devpeek") else ""),
+              file=sys.stderr)
     try:
-        elf = P.which(a.port, a.elf, load)
+        elf = P.which(a.port, a.elf, load, named=named)
     except (P.Refused, P.Failed, R.Refused, U.rx.Refused, U.LinkLost, OSError) as e:
         print("usbwhich: %s" % e, file=sys.stderr)
         return 1

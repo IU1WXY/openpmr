@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 class Radio:
     """HELLO, DIAG_GET section 3 and PEEK as the firmware answers them, from a Rig's memory and a flash image."""
+    name = b"dev"
 
     def __init__(self, rig, image, peek=True, caps2=3, refuse=None, most=1024, busy=()):
         self.master, self.slave = pty.openpty()
@@ -44,7 +45,7 @@ class Radio:
 
     def answer(self, t, p):
         if t == T.HELLO:
-            return T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, self.most, 6, 0, 0, 0) + b"\x03dev" + struct.pack("<I", self.caps2)
+            return T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, self.most, 6, 0, 0, 0) + bytes([len(self.name)]) + self.name + struct.pack("<I", self.caps2)
         if t == M.DIAG_GET:
             if self.busy:
                 return T.ERROR, bytes((7, t, 0, self.busy.pop(0)))

@@ -366,9 +366,9 @@ def test_nothing_that_keys_goes_through(shared, capfd):
             (0x70, bytes(20)), (0xFE, b"")]
     for t, p in keys:                                                                # past usbctl's own guard, as another program may
         port.write(rx.frame(t, 9, p))
-    stops = [(T.PTT, b"\0"), (T.TEXT_SEND, b"\1\2"), (T.TEXT_SEND, b"\4\2"), (T.FT8_SEND, b"\0\0\0\0"), (T.JS8_SEND, b"\0\0\0"),
+    stops = [(T.PTT, b"\0"), (T.TEXT_SEND, b"\1\2"), (T.TEXT_SEND, b"\4\2"), (T.FT8_SEND, b"\0\0\0\0"), (T.JS8_SEND, b"\0\0\0"), (T.JS8_SEND, b"\4\0\0"),
              (0xB1, b"\0\0"), (0xD7, b"\0"), (0xD8, b"\0\0\0"), (0xDA, bytes(7))]
-    more = [(T.SET_VALUE, struct.pack("<Hi", lock, 1)), (T.SET_VALUE, struct.pack("<Hi", 0x1000 + 49, 5)), (T.FT8_CTL, b"\1"),
+    more = [(T.SET_VALUE, struct.pack("<Hi", lock, 1)), (T.SET_VALUE, struct.pack("<Hi", U_VOX, 0)), (T.SET_VALUE, struct.pack("<Hi", 0x1000 + 49, 5)), (T.FT8_CTL, b"\1"),
             (T.SUBSCRIBE, b"\4\1\0\0"), (T.STATE_SET, b"\1" + bytes(4))]
     for t, p in stops + more:
         port.write(rx.frame(t, 9, p))
@@ -383,7 +383,7 @@ def test_nothing_that_keys_goes_through(shared, capfd):
     port.close()
 
 
-U_VOX = 0x4000 + 1
+U_VOX = 0x4000 + 506
 
 
 @pytest.mark.parametrize("how", ["lost", "asked"])
@@ -517,12 +517,19 @@ def test_which_names_the_radios_image(shared, tmp_path):
     elf = symbol_rig(rig)
     r = Radio(rig, app(100), peek=False, caps2=1)
     other = Radio(rig, app(100, b"\x02"), peek=False, caps2=1)
+    dev = Radio(rig, app(100))
     try:
         cmd = [sys.executable, os.path.join(HERE, "usbwhich.py"), "--port"]
         p = subprocess.run(cmd + [r.path, elf], capture_output=True, text=True, timeout=60)
         assert (p.returncode, p.stdout.strip()) == (0, elf), p.stderr
+        assert "calls itself dev\n" in p.stderr and "development" not in p.stderr
         p = subprocess.run(cmd + [other.path, elf], capture_output=True, text=True, timeout=60)
         assert p.returncode == 3 and "none of the 1" in p.stdout
+        dev.name = b"1.0-beta1-test.16-devpeek"
+        p = subprocess.run(cmd + [dev.path, elf], capture_output=True, text=True, timeout=60)
+        assert (p.returncode, p.stdout.strip()) == (0, elf)
+        assert "calls itself 1.0-beta1-test.16-devpeek: a development image" in p.stderr
     finally:
         r.close()
         other.close()
+        dev.close()

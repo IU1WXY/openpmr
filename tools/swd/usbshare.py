@@ -20,6 +20,8 @@ radio's too (it is opened again at once), so an unkey on a closed port happens a
 only read: DIAG_GET, PEEK and SCREEN_GET, by usbctl.py's own allowlist. What a program doesn't read is kept for it up to
 KEEP bytes, then the oldest frames go, and it says so: no write toward the radio waits for a reader.
 
+A program that takes the port for itself alone (TIOCEXCL) must let go of that (TIOCNXCL) before it closes, or the next finds it busy.
+
 A port in CAT use is not shared. A reader's HELLO claims the radio's port: until it closes, or 5 s pass with no packet at
 all, the radio takes every CAT packet for the link's and drops it, a PTT off too, and the end of those 5 s unkeys no CAT
 key-up (docs/reports/stlink-free.md). So bytes that aren't link frames go no further, but for a CAT PTT off, and the
@@ -60,23 +62,25 @@ END = 10.0              # what CMD started has this long to end by itself after 
 CAT_USE = ("the program at the port sends CAT or other bytes that aren't link frames: a port in CAT use isn't shared, as a reader's "
            "session would make the radio drop its CAT, a PTT off too. Run it on the radio's own port, with no reader")
 
-# What a program may send: usbctl's own list with no --tx (link_guard), but of its settings the receive rows and TX lock on
-# alone; and beside it these streams, decoders and rows, and every stop.
+# What a program may send: usbctl's own list with no --tx (link_guard), but of its settings the receive rows alone, TX lock
+# on, and VOX, the APRS beacon and the KISS TNC off; and beside it these streams, decoders and rows, and every stop.
 PASS = {T.SUBSCRIBE, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL}
 ROWS = {0x1000 + 49, 0x1000 + 59, U.ITEM + 404, U.ITEM + 667} | {U.ITEM + r for r in U.RX_ITEMS.values()}
 #       the decoder, the RF gain, the CW decoder, the Olivia pair
 TX_LOCK = U.ITEM + U.TX_ITEMS["tx_lock"]
+SAFE = {(TX_LOCK, 1), (U.ITEM + 506, 0), (U.ITEM + 544, 0), (U.ITEM + 548, 0)}
 STOPS = {T.PTT, T.FT8_SEND, T.JS8_SEND, 0xB1, 0xD7, 0xD8, 0xDA}   # first byte 0: off or stop (0xB1 SSTV_SEND, 0xD7 TUNER_CTL,
 #                                                                   0xD8 SCAN_CTL, 0xDA WSPR_CTL)
 
 
 def passes(t, p, data):
     """Whether a program's link frame goes on to the radio: nothing that asks for a key-up does, every stop does."""
-    if t in PASS or t in STOPS and p[:1] == b"\0" or t == T.TEXT_SEND and len(p) == 2 and p[1] == 2:
+    if t in PASS or t in STOPS and p[:1] == b"\0" or t == T.TEXT_SEND and len(p) == 2 and p[1] == 2 \
+            or t == T.JS8_SEND and p[:3] == b"\4\0\0":                       # the automatic replies off
         return True
     if t == T.SET_VALUE:
         row, v = struct.unpack("<Hi", p) if len(p) == 6 else (0, 0)
-        return row in ROWS or row == TX_LOCK and v == 1
+        return row in ROWS or (row, v) in SAFE
     try:
         U.link_guard(data, False)
     except U.Refused:

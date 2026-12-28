@@ -249,12 +249,15 @@ def read(cmds, path, lo, segs, opener=None):
     return "\n".join(out) + "\n", "usb: %s, the image is the ELF's (sectors %d-%d by SHA-256)" % (path, ks[0], ks[-1])
 
 
-def which(path, elfs, load, opener=None):
+def which(path, elfs, load, opener=None, named=None):
     """The first of the ELFs whose every sector is what the radio's own flash holds, by its hashes; None: none of them.
-    No ST-Link, and no development image needed. load: an ELF's (first address, segments)."""
+    No ST-Link, and no development image needed. load: an ELF's (first address, segments). named: given the name the
+    radio's image calls itself, and whether it answers PEEK."""
     s, seen = Session(path, opener), {}
     try:
-        s.U.rx.hello(s.link, control=False)
+        ack = s.U.rx.hello(s.link, control=False)
+        if named:
+            named(ack.get("release") or "", bool(ack.get("caps2", 0) & CAP2_PEEK))
         for elf in elfs:
             for sector, want in sorted(sector_hashes(*load(elf)).items()):
                 if sector not in seen:
