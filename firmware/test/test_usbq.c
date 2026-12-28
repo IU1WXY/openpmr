@@ -948,6 +948,26 @@ static void beside(uint32_t t0, const char *at)
     CHECK(cat_ptt_active, "%s beside: USB's silence leaves Bluetooth's", at);
     Pmr171Cat_PortSilent(1);
     CHECK(!cat_ptt_active, "%s beside: Bluetooth's own ends it", at);
+    /* all queued before one pass: a HELLO behind a stock PTT on waits until the CAT has read it, and is refused */
+    beside_open(t += 1000);
+    host(ping, pn, t);
+    host(stk_on, stk_n, t += 1);
+    host(hello, hn, t += 1);
+    for (int i = 0; i < 3; i++) loop1(t += 1);
+    CHECK(said_n == 8 && said[0] == OP_PONG && refused(1) && cat_keyed(), "%s beside: a HELLO queued behind a stock PTT on is refused (%zu)", at, said_n / 4);
+    /* a claim whose session another major's HELLO ended: a refused HELLO gives the port back */
+    beside_open(t += 1000);
+    host(hello, hn, t);
+    loop1(t += 1);
+    ports[0].link.hello = 0;
+    cat_driver.cat_ptt_active = true;
+    ft817_key_port = CAT_IF_USB;
+    host(hello, hn, t += 1);
+    loop1(t += 1);
+    const size_t took = ft_op_n;
+    host((const uint8_t[]){ 0, 0, 0, 0, 0xF7 }, 5, t += 1);
+    loop1(t += 1);
+    CHECK(refused(1) && ft_op_n == took + 1 && cat_keyed(), "%s beside: a refused HELLO leaves the port to the CAT (%zu)", at, ft_op_n);
     /* a stop's bytes inside one of our frames or KISS's stop nothing; a joined frame can't key as FT-817 bytes */
     beside_open(t += 1000);
     host(hello, hn, t);
