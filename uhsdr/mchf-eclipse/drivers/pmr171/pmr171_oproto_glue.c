@@ -487,8 +487,10 @@ static void radio(struct opctl_radio *r)
     /* fix-368-3: a carrier (TUNE, a tune, the sweep) is no other source: the link's PTT stops it, as CAT's does, and is
      * on the air once it has ended. Until then that carrier's TX isn't the link's either */
     /* app-hand: nor is TX that another holder has just let go, the release asked for and not yet taken: a PTT on in that
-     * pass is asked every check and holds the over from there, as CAT's does. A stop is no release (LettingGo) */
-    const bool own = Pmr171PttStop_ProgramWaits() || (!P->ctl.ptt && (Pmr171PttStop_Carrier() || RadioManagement_LettingGo()));
+     * pass is asked every check and holds the over from there, as CAT's does. A stop is no release (LettingGo), and it is
+     * free only while nobody else holds TX or has asked since: a release under another's PTT waits for that one's end */
+    const bool free = RadioManagement_LettingGo() && !ts.ptt_req && !CatDriver_CatPttActive() && !Board_PttDahLinePressed();
+    const bool own = Pmr171PttStop_ProgramWaits() || (!P->ctl.ptt && (Pmr171PttStop_Carrier() || free));
     r->on_air = Pmr171PttStop_OnAir();   /* fix-368-4: another question: may the dial move */
     r->tx = ts.txrx_mode == TRX_MODE_TX && !own;
     r->tx_req = ts.ptt_req && !own;
