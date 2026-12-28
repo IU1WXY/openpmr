@@ -8,5 +8,32 @@ Branch `app-hand`, cut from `sb-pick` (#475, 6715ffa98); the pull request comes 
 - Tests (`test_pttend`, `one_pass`): six holders whose release is a message, by the app on USB and on Bluetooth, in two modes. Before the mend 48 of the new checks failed, all of them the over not held. The rest already passed and still do: TX ends in the handler's next pass when the app lets go, its link goes or lapses in the same pass or later, control is taken back, TX lock refuses, a stop comes first, or the app's press comes before the other release (refused, as before).
 - A bare stop request while the app holds the PTT doesn't end the over; it doesn't for any holder today ("ESC while the PTT is held" in the same test).
 
+## 2. The side, the mode, the band and the dial from the app (524a4c807)
+- Cause: the app's taps and a program's sets came to the radio as the same message (STATE_SET), so the radio held a side tapped in the app as it holds WSJT-X's.
+- Why a field and not the Mode row: the row covers a tap on LSB or USB, but a typed frequency after a program's side, and the dial, have no message of their own. Picking LSB on the row while the radio is already on LSB also leaves the decoder.
+- STATE_SET has a new last field, mask bit 6, `by`: 0 a program (as left out), 1 a key or a typed frequency, 2 the dial. Bit 8 of the second capability word says the radio takes it. Both numbers are free on every branch on GitHub; they are written in the shared number list.
+- In the radio, `by` 1 turns off the two "a program is at it" marks of `sb-pick` for that message; `by` 2 tunes by the knob's own function.
+- In the app: LSB/USB, the `m` key, a typed frequency, spots and tune links, the FT8, JS8 and WSPR band lists and the WEFAX stations send 1; the dial's digits, wheel and arrows, the up and down buttons and a click in the spectrum send 2. The app no longer sends USB after a mode is picked, nor with a band picked while FT8, JS8 or WSPR is on: that wiped a user's LSB pick. The rigctld servers (`web/rigctl.js`, `app/src/rigctld.rs`) send no `by`.
+
+| | Older app | New app |
+|---|---|---|
+| Older radio | as today | as today: the link leaves `by` out, and USB is still sent for FT8 and the like |
+| New radio | as today: its taps count as a program's | as the radio's own keys and knob |
+
+- For the owner to know: the app's dial now acts as the knob over a band edge too, as the brief decided. A digit dragged from 7 to 14 MHz keeps LSB, voice as well, and the radio stays on 40 m's band memory, where before it picked 20 m's side. Typing 14.2 picks the side.
+- The demo radio has no `by`: it acts as an older radio.
+
+## 3. Tests
+- `test_modeset_glue`: the same taps on the radio's keys and in the app, every mode with a kept side, 5 dials, 15,750 runs: the side and the kept pick are the same in all. With `by` 0, which is what every tap was before, LSB on 80 m still stays on 20 m (checked beside it, SSTV and RTTY), and voice goes to the new band's side either way.
+- `test_setstate_glue` (which function each `by` calls, in the order set), `test_oproto`, `test_helloack_glue`, the shared vectors (1 good, 3 bad).
+- `web/test/app-hand.test.js`: 6 tests, all 6 fail on the app before this.
+- Old checks changed because bit 6 is now known: the "unknown mask bit" in `test_oproto.c`, `test_oproto.py` and `oproto.test.js` is now bit 7; the vector counts; `test_helloack_glue`'s capability word.
+- Counts on 524a4c807: test_modeset_glue, _modekey_glue, _setstate_glue, _oproto, _catfreq_glue, _chanui_keyed, _vfoctl_glue, _cwkeep, _pttrefuse, _stopkeys, _pttover 0 failed; test_helloack_glue 96 and test_pttend 5151 checks, 0 failed; `test_oproto.py` 29 passed; the app's whole folder 969 of 969.
+- Not run: the full host suite, the firmware build (queued), the app's Rust tests (no Rust file changed), anything on a radio.
+
+## 4. Radio rows for the coordinator
+1. App, SSTV on 3.845 MHz: USB, then LSB, then type 14.230: USB. 2. The same by Hamlib: LSB stays. 3. App, FT8 on 20 m, LSB, then 40 m in the FT8 page's band list: LSB. 4. Hold to transmit in the app as a CAT program unkeys (needs the TX rules).
+
 ## Next
-- Part 2: the by-hand field of STATE_SET, the app's side, mode, band and dial.
+- Out of date: `sideband-auto.md` section 7 says the app's LSB and USB buttons act as a program. True before this.
+- Merge after #475; the firmware build's result; the rows above.
