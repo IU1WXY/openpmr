@@ -602,10 +602,6 @@ static void glue_set_ptt(bool tx)
 static void glue_ptt_cmd(bool tx)
 {
     glue_set_ptt(tx);
-#ifdef PMR171_BOARD
-    if (!tx && ctx.active == CAT_IF_BT)
-        Pmr171Oproto_CatStop(1);              /* cat-unkey-3: on Bluetooth the CAT hears its PTT off in a link session too */
-#endif
     if (!tx)
         RadioManagement_Released((uint8_t)(1u + (unsigned)ctx.active));
 }
