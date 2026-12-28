@@ -1,5 +1,7 @@
 # Remote over the LAN, part 1: the app's server (remote-lan)
 
+Its server went on as `docs/reports/remote-link.md` (28 Dec 2026), which says what was kept, changed and left out. The rest of this file is as it was.
+
 21 Dec 2026, job 9 part 1 of the USB control plan (#237, §3 and §4 job 9). Branch `remote-lan` from `origin/app-hub` 69777f7b (#250). No radio, no firmware build. Fixes for the review of #259: the section below.
 
 ## Done (24a884d7, 8e450aeb; review fixes a64cbc90 tests, 95cb52f8 and 88dca64d fixes; fcfafd0b points 10, 11 and 14 and the late-unkey latch; 8cc2cd79 the revoke command made Send, fae0c7c6 and bc587e08 KEY from a full remote)

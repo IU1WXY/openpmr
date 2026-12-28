@@ -101,6 +101,20 @@ The PMR-171 doesn't keep everything such a file can hold. A DCS code and a tunin
 
 <!-- source: web/channels.js notKept, docs/protocol.md CHAN_INFO -->
 
+## Your other devices
+
+The desktop app can share its radio with your other devices, on the same network or a private network of your own. This is the home end; the app for the other end isn't out yet.
+
+1. Open Settings › This app › My other devices and tick "Let my other devices use this radio". It is off until you do.
+2. Press "Add a device" and type the 8 digits on the other device. The code works once, for 5 minutes, and dies after three wrong tries.
+3. A new device can listen: frequency, meters, waterfall, received text and channels. Tick "May tune" to let it change the frequency, mode, filter, volume and squelch.
+
+No device can transmit through this, tune the antenna, change any other setting, write channels, or restart, update or back up the radio. <!-- TX -->
+
+While a device is connected, every page of the app says who. Turn the knob or change something on the radio itself, or press Ask for control in the app, and control is yours again; the device gets none for 5 seconds after a change on the radio. If nobody has changed anything at the computer for a minute, a device that may tune can take control. "Cut them off" ends every connection, and those devices stay out until you press "Let back in". Remove forgets a device for good.
+
+<!-- source: docs/reports/remote-link.md -->
+
 ## Other programs: the hub and rigctld
 
 The desktop app owns the radio's USB link and shares it. It lends control to one holder at a time, and sends PTT off when whatever keyed the radio goes away. <!-- TX -->
