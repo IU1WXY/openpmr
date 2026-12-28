@@ -73,3 +73,8 @@ Direct: rustls 0.23.49 (Apache-2.0, ISC or MIT; TLS), ring 0.17.14 (Apache-2.0 a
 2. `remote-3`: sound (Opus). Stream 5 is refused until then.
 3. A security review, with the four points at the top and choice 1.
 4. On a radio: which changes on the front panel the hub sees, the 60 s hand-over with the page open, and a stop from afar.
+
+## 28 Dec, later: what holds at home (ad09073ff; the app's tests: 182 passed, 0 failed, 2 ignored)
+- A paired device gets no control and changes nothing while a row that lets the radio send by itself is on (CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS) or not yet known, while FT8, JS8, its automatic replies, WSPR or a picture runs, or during a firmware update: ERROR 7 with a detail (`hub::why`: 0xE4 to 0xE6, 0xE8 to 0xEC). It gets no control while a program is connected, for 60 s after a key-up from the computer and 125 s after one of the radio's own (the voice keyer's loop waits up to 120 s). A loop that was started before the radio was shared shows at its next key-up.
+- A stop ends a tune too. Reads go on at 10 a second. "Cut them off" reaches back 10 minutes. The DMR ID stays at home, the device's name is sent last, a second one of a name gets a number, and 4 seats are kept for addresses a paired device came from.
+- Next: the two pages and their words (the stop's line with its time and a key to close it, `remote_stop_seen`; `holds_off`; the refusal's details in link.js), the manual, a broken copy for each mend, `run.py --check`, the web tests, the layout check, then master merged in.
