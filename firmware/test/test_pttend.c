@@ -532,6 +532,8 @@ static void beside(int first, int way)
     rest(); key(MIC, true); ms(700); key(first, true); ms(100); key(first, false); key(way, true); ALONE("the mic held all along"); key(MIC, false); OFF("the mic held all along");
     rest(); key(other, true); ms(700); key(first, true); ms(100); key(first, false); ms(50); key(way, true); ALONE("the other link's app");
     ms(300); CHECK(ts.txrx_mode == TRX_MODE_TX && unkeys == 0, "the other app's over ended"); key(other, false); OFF("the other link's app");
+    talk(first, 700); RadioManagement_Request_TxOnPaddle(); key(way, true); ALONE("a tap of the paddle since"); ms(50); OFF("a tap of the paddle since");
+    rest(); key(other, true); ms(700); app_send(1 - port, OP_BYE, false); key(way, true); ALONE("the other app's link gone, a stop"); OFF("the other app's link gone, a stop");
 }
 
 /* two holders at once, let go in either order, a pass apart or in the same one: with both gone nothing holds TX */
