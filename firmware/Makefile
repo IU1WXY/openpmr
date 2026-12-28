@@ -1821,6 +1821,7 @@ build/test_pwrwords: test/test_pwrwords.c $(UKG_SRC) $(PWORDS_D)pmr171_chanui_gl
 	awk '/^    char pw\[24\];/{p=1} p{print} /^    strip_add\(&it, pwt, pwc\);/{exit}' $(PWORDS_D)pmr171_mainview_glue.c > build/pwrwords_strip.c
 	awk '/^void Pmr171MainView_TunerIcon\(/{p=1} p{print} p&&/^}/{exit}' $(PWORDS_D)pmr171_mainview_glue.c > build/pwrwords_icon.c
 	@test "$$(grep -c '^    pwr_win = Pmr171EepromCal_WindowOn() != 0;' $(PWORDS_D)pmr171_mainview_glue.c)" = 1 || { echo "pwrwords: error: the strip doesn't keep the guard's row it was drawn on"; exit 1; }
+	@test "$$(grep -c '^    pwr_step = RadioManagement_PowerStep();' $(PWORDS_D)pmr171_mainview_glue.c)" = 1 || { echo "pwrwords: error: the strip doesn't keep the step it was drawn at"; exit 1; }
 	@test "$$(grep -c '}$$' build/pwrwords_fn.c | awk '{print ($$1>=8)}') $$(grep -c "^    strip_add" build/pwrwords_strip.c)" = "1 3" || { echo "pwrwords: the glues' parts not found"; exit 1; }
 	@test "$$(grep -c "^ *strip_add(&it," $(PWORDS_D)pmr171_mainview_glue.c)" = "$$(sed -n "s/^#define STRIP_MAX  *\([0-9]*\)u.*/\1/p" $(PWORDS_D)pmr171_mainview_glue.c)" || { echo "pwrwords: the top line's items and STRIP_MAX differ"; exit 1; }
 	$(CC) $(CFLAGS) -Iwattset -Iwattstab -DWORDS_FN='"$(abspath build/pwrwords_fn.c)"' -DSTRIP_FN='"$(abspath build/pwrwords_strip.c)"' -DICON_FN='"$(abspath build/pwrwords_icon.c)"' test/test_pwrwords.c $(MV) $(UIK) $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC) -o $@ -lm

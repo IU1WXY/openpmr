@@ -284,6 +284,7 @@ void Pmr171MainView_VoltsColour(char* out, size_t n, uint16_t* colour)
 static uint8_t ctl_bits;
 static bool pwr_read;   /* watts-about: the dial was inside a measured band when the strip was last drawn */
 static bool pwr_win;    /* ten-window: and on a row of the window guard */
+static uint8_t pwr_step;   /* tune-wire: and the step in use then */
 static uint8_t ctl_now(void)
 {
     return (uint8_t)(((Pmr171Oproto_LinkState(0, NULL) & 2) ? 1u : 0u) | ((Pmr171Oproto_LinkState(1, NULL) & 2) ? 2u : 0u)
@@ -329,6 +330,7 @@ void Pmr171MainView_Refresh(void)
     ctl_bits = ctl_now();
     pwr_read = Pmr171EepromCal_PwrRead() != 0;
     pwr_win = Pmr171EepromCal_WindowOn() != 0;
+    pwr_step = RadioManagement_PowerStep();
     strip_add(&it, ctl_bits & 1u ? "USB CTL" : ctl_bits & 2u ? "BT CTL" : "", C(amb));   /* usb-control: a client holds control */
     char lock[28], crx[40];   /* lock: or the reason a sender was refused with Crypt on */
     Pmr171Crypt_Words(lock, sizeof lock, crx, sizeof crx);
@@ -902,6 +904,7 @@ void Pmr171MainView_TunerIcon(void)
 {
     const int ti = Pmr171Tuner_Icon();
     if (!hidden && ((Pmr171EepromCal_PwrRead() != 0) != pwr_read || (Pmr171EepromCal_WindowOn() != 0) != pwr_win)) { Pmr171MainView_Refresh(); }   /* watts-about: the dial went over a band's edge: "5W" or "about 5W"; ten-window: or a guard's: "5W (10)" */
+    else if (!hidden && ts.tune && RadioManagement_PowerStep() != pwr_step) { Pmr171MainView_Refresh(); }   /* tune-wire: a tune moved its step while keyed: the power it is on now */
     if (ti != tun_drawn || (ti != 0 && Pmr171Tuner_AutoArmed()) != arm_drawn) { strip_right_now(); }   /* the T alone with the volts and clock, drawn over in place */
 }
 
