@@ -43,6 +43,12 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed) { (void)reg; (void)v
 uint8_t Pmr171TxSwitch_Model(void) { return 6; }   /* fix-318: the PMR-171 */
 int Pmr171TxSwitch_VuKeyed(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }
+uint16_t Pmr171EepromCal_VuDw(uint32_t hz) { (void)hz; return 0u; }     /* vu-watts: V/UHF only */
+uint8_t RadioManagement_PowerCap(void) { return 0u; }
+int Pmr171TxProtect_LevelHeld(void) { return 0; }
+uint8_t Pmr171TxProtect_WattLimit(uint32_t hz) { (void)hz; return 0; }     /* vu-watts-3: no V/UHF key-up here */
+int Pmr171TxProtect_HeldFor(void) { return 0; }
+bool RadioManagement_Tuning(void) { return false; }
 float Pmr171TxSwitch_VuLeastW(uint32_t hz) { (void)hz; return 0.0f; }   /* vu-join: V/UHF only, as the next */
 void Pmr171TxSwitch_PinsLow(void) { }
 void Pmr171AmLin_Power(void) { }
@@ -110,7 +116,6 @@ static bool RadioManagement_FmRefuse(void) { return false; }
 static void Pmr171PttStop_TuneKeyUp(bool on) { (void)on; }
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 static bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t lvl) { (void)b; ts.power_level = lvl; return true; }
-#define PA_LEVEL_TUNE_KEEP_CURRENT 99
 #define DEMOD_SAM 6
 #include RMTUNE
 

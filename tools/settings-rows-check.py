@@ -93,6 +93,7 @@ INTERNAL = [
     'PMR171_APP_USE_5',
     'PMR171_APP_USE_6',
     'PMR171_APP_USE_7',
+    'PMR171_VU_W',        # vu-watts: 2 m's and 70 cm's own watts, set by the power row and the PWR key while on those bands
     'PMR171_LOW_POWER',   # watts-screen: the row is gone by the owner's word, the id kept for older builds (development/hidden-settings.md)
     # menu-out-fix-2: set by the panel's span and range keys (pmr171_uikeys_glue.c), the main view's layout at start
     # (pmr171_mainview_glue.c), the panel's compressor item (pmr171_menu_glue.c), the mode keys and apps (ts.digital_mode);

@@ -292,6 +292,105 @@ float txc_vu_target_w(uint8_t step)
     return TXC_VU_LOW_W + (TXC_VU_TOP_W - TXC_VU_LOW_W) * (float)(step - 1u) / (float)(TXC_FMPL_STEPS - 1u);
 }
 
+/* vu-watts: each band's own top: 5 W on both until the 6 W limit goes up (question 196: 2 m 15 W, 70 cm 8 W, once the reflected side is
+ * proven, set again from the readings at 12.0 to 15.0 V).  Over TXC_VU_TOP_W it does nothing: that, TXC_VUF_AIM_W, TXC_VUF_TOP_W and
+ * TXC_VU_CAP_W go up with it */
+static const struct { uint8_t model, variant, band; float w; } vu_tops[] = {
+    { 6u, 2u, TXC_VU_2M, 5.0f },
+    { 6u, 2u, TXC_VU_70, 5.0f },
+};
+/* The watts the BK4819's own narrow FM gave at each of its levels, read near one frequency; 0: not read yet */
+static const struct { uint8_t model, variant, band; uint32_t hz; float w; } vu_chip_w[] = {
+    { 6u, 2u, TXC_VU_70, 430010000u, 5.45f },   /* level 0; vu-bench row 12, 26 Dec 2026 */
+    { 6u, 2u, TXC_VU_70, 446000000u, 2.13f },   /* level 0, the same row */
+    { 6u, 2u, TXC_VU_70, 446000000u, 3.86f },   /* level 1; docs/reports/vu-drive.md, as the next two */
+    { 6u, 2u, TXC_VU_70, 446000000u, 5.7f },    /* level 2 */
+    { 6u, 2u, TXC_VU_70, 446000000u, 6.9f },    /* level 3 */
+    { 6u, 2u, TXC_VU_70, 449990000u, 1.45f },   /* level 0; row 12.  The levels over it aren't read */
+    { 6u, 2u, TXC_VU_2M, 146520000u, 0.0f },    /* WAITS on vu-bench-10's row 30 (question 195: 9 to 11 W, or a way under it) */
+};
+
+/* reading i is b's, near hz, and of a level that holds the least */
+static int vu_chip_near(size_t i, const txc_vu_t *b, uint32_t hz)
+{
+    return vu_chip_w[i].model == b->model && vu_chip_w[i].variant == b->variant && vu_chip_w[i].band == b->band
+        && !txc_vu_far(vu_chip_w[i].hz, hz) && vu_chip_w[i].w >= b->least_w;
+}
+
+int txc_vu_known(const txc_vu_t *b, uint32_t hz)
+{
+    if (b == NULL || b->path != TXC_VU_CHIP)
+        return b != NULL;
+    for (size_t i = 0; i < sizeof vu_chip_w / sizeof vu_chip_w[0]; i++)
+        if (vu_chip_near(i, b, hz))
+            return 1;
+    return 0;
+}
+
+float txc_vu_need_w(const txc_vu_t *b, uint32_t hz)
+{
+    float low = 0.0f;
+    if (b == NULL)
+        return 0.0f;
+    for (size_t i = 0; b->path == TXC_VU_CHIP && i < sizeof vu_chip_w / sizeof vu_chip_w[0]; i++)
+        if (vu_chip_near(i, b, hz) && (!(low > 0.0f) || vu_chip_w[i].w < low))
+            low = vu_chip_w[i].w;
+    return low > b->least_w ? low : b->least_w;
+}
+
+float txc_vu_top_w(const txc_vu_t *b)
+{
+    for (size_t i = 0; b != NULL && i < sizeof vu_tops / sizeof vu_tops[0]; i++)
+        if (vu_tops[i].model == b->model && vu_tops[i].variant == b->variant && vu_tops[i].band == b->band)
+            return vu_tops[i].w < TXC_VU_TOP_W ? vu_tops[i].w : TXC_VU_TOP_W;
+    return 0.0f;
+}
+
+static uint16_t vu_dw(float w) { return (uint16_t)(w * 10.0f + 0.5f); }
+
+/* the BK4819's: the lowest level at or over the least first, under the top or not, as a key-up settles there; then those up to the top.
+ * The one next to dw on dir's side, 0 none */
+static uint16_t vu_chip_stop(const txc_vu_t *b, uint32_t hz, uint16_t dw, int dir)
+{
+    const uint16_t top = vu_dw(txc_vu_top_w(b));
+    uint16_t low = 0u, got = 0u;
+    for (unsigned pass = 0; pass < 2u; pass++)
+        for (size_t i = 0; i < sizeof vu_chip_w / sizeof vu_chip_w[0]; i++) {
+            if (!vu_chip_near(i, b, hz))
+                continue;
+            const uint16_t s = vu_dw(vu_chip_w[i].w) < top ? vu_dw(vu_chip_w[i].w) : top;
+            if (pass == 0u)
+                low = low == 0u || s < low ? s : low;
+            else if ((vu_dw(vu_chip_w[i].w) <= top || s == low) && (dir > 0 ? s > dw && (got == 0u || s < got) : s < dw && s > got))
+                got = s;
+        }
+    return low != 0u ? got : (dir > 0 ? top > dw : top < dw) ? top : 0u;
+}
+
+uint16_t txc_vu_stop(const txc_vu_t *b, uint32_t hz, uint16_t dw, int dir)
+{
+    const float top = txc_vu_top_w(b);
+    if (!(top > 0.0f) || dir == 0)
+        return 0u;
+    if (b->path == TXC_VU_CHIP)
+        return vu_chip_stop(b, hz, dw, dir);
+    if (!txc_vu_ready(b))
+        return 0u;
+    const uint16_t least = vu_dw(b->least_w), aim = (uint16_t)(txc_vuf_aim_w(b, hz, top, 0) * 10.0f + 0.01f), most = aim > least ? aim : least;
+    const uint16_t by = dw > 100u || (dw == 100u && dir > 0) ? 10u : 5u;
+    if (dir > 0)
+        return dw >= most ? 0u : dw < least ? least : dw / by * by + by < most ? (uint16_t)(dw / by * by + by) : most;
+    return dw <= least ? 0u : dw > most ? most : (dw - 1u) / by * by > least ? (uint16_t)((dw - 1u) / by * by) : least;
+}
+
+uint16_t txc_vu_fit(const txc_vu_t *b, uint32_t hz, uint16_t dw)
+{
+    const uint16_t least = txc_vu_stop(b, hz, 0u, 1), most = txc_vu_stop(b, hz, 0xFFFFu, -1);
+    if (dw <= least || dw >= most)
+        return dw <= least ? least : most;
+    return b->path == TXC_VU_CHIP ? txc_vu_stop(b, hz, (uint16_t)(dw + 1u), -1) : dw;
+}
+
 float txc_vu_aim_w(float target_w, float least_w)
 {
     if (!(target_w <= TXC_VU_TOP_W))                /* not a number too */

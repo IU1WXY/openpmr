@@ -653,6 +653,17 @@ static void t_long_note(void)
     pmr171_tot_timer = TXPR_TOT_10MIN;
     unsigned n = long_run(TXPR_POWER_STEPS - 20u, 20, 0, TXPR_LONG_TX_TEXT);
     CHECK(n >= 14990u && n <= 15010u && set_level == TXPR_POWER_STEPS - 10u, "step 20: the note at tick %u, level %u", n, set_level);
+    {   /* vu-watts-3: what the level is held for, for a key-up V/UHF refuses under it */
+        const uint8_t cap = level_cap;
+        CHECK(cap != 0u && Pmr171TxProtect_HeldFor() == (int)TXPR_PA_DUTY, "held for the long send: %u, %d", cap, Pmr171TxProtect_HeldFor());
+        prot.hot_idle = 1;
+        CHECK(Pmr171TxProtect_HeldFor() == (int)TXPR_HIGH_TEMP, "hot as well: the heat");
+        prot.hot_idle = 0, prot.duty_cap = 0;
+        CHECK(Pmr171TxProtect_HeldFor() == (int)TXPR_HIGH_TEMP, "the heat's own steps");
+        prot.duty_cap = 1, level_cap = 0;
+        CHECK(Pmr171TxProtect_HeldFor() == (int)TXPR_OK, "not held");
+        level_cap = cap;
+    }
     CHECK(long_run(TXPR_POWER_STEPS - 11u, 11, 0, TXPR_LONG_TX_TEXT) == n, "step 11: the note with the cap");
     CHECK(long_run(TXPR_POWER_STEPS - 10u, 10, 0, NULL) == 0, "step 10: nothing is lowered, no note");
     CHECK(long_run(TXPR_POWER_STEPS - 5u, 5, 1, TXPR_LONG_TX_TEXT) == n, "in watts: the note, whatever the step kept beside them");
