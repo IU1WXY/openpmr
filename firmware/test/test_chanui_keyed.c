@@ -148,6 +148,7 @@ struct scan_out scan_step(struct scan *s, const struct scan_in *in)
 struct pmr171_own { uint32_t rx, other, gen, det; uint8_t dmod, split, power, digital, band, ov, vb, iq; const uint16_t *fmem; uint16_t pwr; };
 int Pmr171ChanUi_SwapAB(void);
 static unsigned n_swap;
+static int mk_prog, mk_np_prog, mk_sw_prog;   /* sb-pick: a program's move under way; at the last NotPick, at the last swap */
 /* ui_driver.c's UiAction_ToggleVfoAB with RadioManagement_ToggleVfoAB (rm:2828-2850): the VFO left takes df.tune_old */
 STUB void UiAction_ToggleVfoAB(void)
 {
@@ -158,7 +159,7 @@ STUB void UiAction_ToggleVfoAB(void)
     const uint8_t a = is_vfo_b() ? VFO_B : VFO_A, n = a == VFO_A ? VFO_B : VFO_A, b = ts.band->band_mode;
     vfo[a].band[b].dial_value = df.tune_old; vfo[a].band[b].decod_mode = ts.dmod_mode; vfo[a].band[b].digital_mode = ts.digital_mode;
     ts.vfo_mem_mode ^= VFO_MEM_MODE_VFO_B;
-    df.tune_new = vfo[n].band[b].dial_value; ts.dmod_mode = vfo[n].band[b].decod_mode; n_swap++;
+    df.tune_new = vfo[n].band[b].dial_value; ts.dmod_mode = vfo[n].band[b].decod_mode; n_swap++; mk_sw_prog = mk_prog;
 }
 int Pmr171ChanUi_CopyAB(void);
 static unsigned n_copy;
@@ -180,7 +181,9 @@ static unsigned mk_seen, mk_notpick;   /* n9-b 3: a channel's side is no pick: N
 static unsigned Pmr171ModeKey_Now(void) { mk_seen++; return 0; }
 static uint16_t mk_ch;
 static unsigned mk_save, mk_back;   /* dec-chan */
-static void Pmr171ModeKey_NotPick(uint16_t ch) { mk_ch = ch; mk_notpick++; }
+static void Pmr171ModeKey_NotPick(uint16_t ch) { mk_ch = ch; mk_notpick++; mk_np_prog = mk_prog; }
+STUB void Pmr171ModeKey_Prog(int on) { mk_prog = on != 0; }   /* sb-pick: test_modeset_glue runs the real one */
+STUB int Pmr171ModeKey_InProg(void) { return mk_prog; }
 STUB void Pmr171ModeKey_OwnSave(void) { mk_save++; }
 STUB void Pmr171ModeKey_OwnBack(void) { mk_back++; }
 static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* fix-333-14: the key-up's frequency, no split here */
@@ -2516,6 +2519,25 @@ static void k_rt_vfo(void)   /* L-c: 0x42 0 after a set or a PTT ended the scan 
         rx();
     }
 }
+static void on5(void) { Pmr171ChanUi_CatMode(1); tick(); CHECK(cui.on == 5 && !mk_np_prog); df.tune_old = df.tune_new; }
+static void k_prog_side(void)   /* sb-pick: the side a program holds stays over its own move off a channel; a channel, 0x42 0 and a hand's end it */
+{
+    setup2(false); ts.vfo_mem_mode = 0; vfo_other.dial_value = VFO_B_OWN; vfo_other.decod_mode = DEMOD_USB;
+    on5(); glue_set_freq(14076000u, 0); CHECK(cui.on == CHANUI_ON_NONE && mk_np_prog && !mk_prog);
+    on5(); glue_set_band(3); CHECK(cui.on == CHANUI_ON_NONE && mk_np_prog && !mk_prog);
+    on5(); r_freq(14076000u); CHECK(cui.on == CHANUI_ON_NONE && mk_np_prog && !mk_prog);   /* the FT-817 set's */
+    on5(); Pmr171ChanUi_CatMode(0); glue_set_freq(14076000u, 0); CHECK(cui.on == CHANUI_ON_NONE && !mk_np_prog && !mk_prog);
+    on5(); Pmr171ChanUi_CatMode(0); tick(); CHECK(cui.on == CHANUI_ON_NONE && !mk_np_prog);
+    on5(); g_move(); tick(); CHECK(cui.on == CHANUI_ON_NONE && !mk_np_prog);
+    for (int late = 0; late < 2; late++) for (int prog = 1; prog >= 0; prog--) {   /* late: just after an unkey, done at the Tick */
+        on5(); const unsigned s = n_swap;
+        prot_pending = late;
+        Pmr171ModeKey_Prog(prog); UiAction_ToggleVfoAB(); Pmr171ModeKey_Prog(0);
+        CHECK(n_swap == s + !late);
+        prot_pending = 0; tick();
+        CHECK(cui.on == CHANUI_ON_NONE && n_swap == s + 1u && mk_np_prog == prog && mk_sw_prog == prog && !mk_prog);
+    }
+}
 static void k_remote_none(void)   /* no scan, or keyed: nothing */
 {
     fresh(true);
@@ -2783,6 +2805,7 @@ int main(void)
     watts_here = 0; tick();
     if (chanui_watts_on()) { printf("watts-app: watts in CHAN on a board without them\n"); total++; }
 #endif
+    run("sb-pick: a program's side over its own move off a channel", k_prog_side);
     run("world-read: a built-in channel in use, and the VFO's own", k_wc_use);
     run("world-read: a built-in channel after a restart", k_wc_restart);
     run("world-read: a restart with a list this version lacks", k_wc_gone);
