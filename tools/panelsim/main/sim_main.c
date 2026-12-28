@@ -745,7 +745,7 @@ static void sim_sweep_ends(const char* s)
     sws_cfg_t c;
     sws_cfg_default(&c, 14000000u, 14350000u);
     c.rise_max = 2;
-    const sws_port_t p = { sim_sw_check, sim_sw_select, NULL };
+    const sws_port_t p = { sim_sw_check, sim_sw_select, NULL, sim_sw_split };
     if (sws_start(w, &c, &p) != SWS_OK)
         return;
     _Bool keyed = 0;
