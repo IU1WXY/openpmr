@@ -230,7 +230,7 @@ Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's o
 
 - The carrier starts far under 1 W and goes up to about 1 W. If nothing matches in 1.5 seconds it goes up to 2.5 W. Once the SWR is 3 or less it goes up to 5 W at most, reads the SWR and ends by itself. It's never more than the power you set or your watt limit.
 - If your tuner needs more to start, set Settings › Radio › Outside tuner W to 5 W. That works on a supply of 13.8 V or less. Over 15 V the carrier stays at about 1 W until the SWR falls.
-- The power steps are coarse. If the next step could pass the limit, the carrier stays where it is, so on some bands it may stay at about 1 W. A power table of your own for the band lets it get closer.
+- The power steps are coarse. If the next step could pass the limit, the carrier stays where it is, so with 2.5 W set it may stay at 1 to 1.5 W. By the steps read on one radio it does on 160, 80, 40, 20 and 17 m, and 5 W gives 3 to 4.5 W there. A power table of your own for the band can let it get closer.
 - On 60, 6 and 4 m it stays at about 1 W, because full power hasn't been measured there. It may end with "no power read" on those bands.
 - The screen shows the power and the SWR while it runs, and why it ended, as in "Tuned: 4.1 W, SWR under 1.5". "Under" means no reflected power showed, so the SWR is that or better. After three tries in a row without a match, the next one waits 30 seconds. A try with no reading counts.
 - While it runs, the SWR trip acts only above 10. Every other protection stays on.
