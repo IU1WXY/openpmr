@@ -223,7 +223,7 @@
     } catch (e) {
       if (session) await session.close().catch(() => {});
       const msg = ((e && e.message) || String(e)) + (useDemo || transport.far ? '' : ' Check that the radio runs our firmware with the open protocol.');
-      if (opts.quiet) quietWhy = msg; else say(msg);
+      if (opts.quiet) { quietWhy = msg; quietOver = !!(e && e.over); } else say(msg);
     }
   }
   async function subscribeSpectrum() {
@@ -250,7 +250,7 @@
   // permission). Resolves true once connected. One at a time: the update's link and rejoin share a try (R.once).
   const listPorts = () => (lastPort && lastPort.home ? [lastPort] : native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []);
   const reconnect = R.once(() => {
-    quietWhy = '';
+    quietWhy = ''; quietOver = false;
     return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o), ports: listPorts });
   });
   // app-replug: after a dropped link, the page reconnects by itself (R.rejoin) until the radio is back or the user
@@ -259,12 +259,14 @@
   const stopAuto = () => { if (auto) auto.stopped = true; };
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
+  let quietOver = false; // it said that there is no point in trying again (a radio at home)
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy, connectTo: port => take(() => { R.free(); return connect(false, port); }),
     far: () => !!(session && session.t.far) };
   function closed(why) {
     txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
     txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
+    const farWhy = session && session.t.far ? session.t.why : '';
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
     const again = why === 'lost' && !hush && !demo && R.findable(lastPort);   // app-replug: back by itself when the radio is back
     if (why === 'lost' && look) dropped = { look, port: look.port };
@@ -283,13 +285,14 @@
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
     enableControls();
-    if (!hush) say(why && why.startsWith('home: ') ? why.slice(6) : why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again));
+    if (!hush) say(why && why.startsWith('home: ') ? why.slice(6) : why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again, farWhy));
     if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
       const me = auto = { stopped: false };
       R.rejoin({ had, why, reconnect, last: lastPort, ports: listPorts, session: () => session,
-        open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped })
+        open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped, over: () => quietOver })
         .then(r => {
           if (r === 'asked') say('The radio' + (cameBack || ' is') + ' back. Control asked for again.');
+          if (r === 'over') say(quietWhy);
           if (auto === me) auto = null;
           if (!session) ui.disconnect.hidden = true;
         });

@@ -374,7 +374,8 @@
     pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
     pttOff() { return this.keep.release(); }
     // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
-    pttStop() { return this.pttOff() || (this.connected && this.has(O.Cap.PTT) && this.send(T.PTT, { on: 0 }) >= 0); }
+    // Over the line to a radio at home a stop is the one thing about sending that goes through (app/src/hub.rs remote_rule).
+    pttStop() { return this.pttOff() || (this.connected && (this.has(O.Cap.PTT) || !!this.t.far) && this.send(T.PTT, { on: 0 }) >= 0); }
     // The stops any link may send for what this page didn't start: PTT off ends an APRS frame, VOX's TX and a tune; the
     // text clears end any link's text, the CW beacon and A-CALL's run (3 is RTTY too). Never a key-up. True when one went.
     stopAny() {
@@ -505,9 +506,11 @@
     async open() {
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
-      events.onmessage = e => { if (e && e.kind === 'lost') this.lost(e.again === false ? 'home: ' + e.why : 'lost'); };
+      events.onmessage = e => { if (e && e.kind === 'lost') { this.why = e.why; this.lost(e.again === false ? 'home: ' + e.why : 'lost'); } };
       this.closing = this.gone = false; this.sent = Promise.resolve();
-      this.id = this.far ? await b.invoke('home_open', { name: this.port.home, data, events }) : await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
+      // The app says why a line can't be opened and whether trying again makes sense: over, for the page's own tries
+      const no = e => { throw Object.assign(new Error((e && (e.why || e.message)) || String(e)), { over: !!e && e.again === false }); };
+      this.id = this.far ? await b.invoke('home_open', { name: this.port.home, data, events }).catch(no) : await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
     lost(why) {
       if (this.closing) return;

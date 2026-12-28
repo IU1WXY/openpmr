@@ -415,7 +415,7 @@ fn the_key_and_records_survive_a_restart_for_their_owner_only() {
 #[test]
 fn every_type_is_refused_but_the_list() {
     assert!(!REMOTE_MAY_SEND, "sending from a paired device is the owner's word to give (docs/reports/remote-link.md)");
-    const LISTENS: &[&str] = &["HELLO", "BYE", "PING", "PONG", "STATE_GET", "MEM_GET", "CHAN_INFO_GET", "CHAN_READ", "SUBSCRIBE", "SET_GET", "CONTROL"];
+    const LISTENS: &[&str] = &["HELLO", "BYE", "PING", "PONG", "STATE_GET", "MEM_GET", "CHAN_INFO_GET", "CHAN_READ", "SUBSCRIBE", "SET_GET", "CONTROL", "PTT"]; // PTT off alone: the test after this one
     const TUNES: &[&str] = &["STATE_SET", "SET_VALUE"];
     let js = include_str!("../../web/oproto.js");
     let body = js.split("const T = {").nth(1).and_then(|s| s.split("};").next()).expect("oproto.js T");
@@ -451,6 +451,24 @@ fn every_type_is_refused_but_the_list() {
     listens.sort();
     tunes.sort();
     assert_eq!((listens, tunes), (sorted(LISTENS), sorted(TUNES)));
+}
+
+/// PTT: off, one byte that is 0, for a device that only listens too. Every other value and length is refused, and nothing
+/// else that belongs to sending goes through, its stops included: the hub at home does those.
+#[test]
+fn of_ptt_only_off_goes_through() {
+    for level in [Level::Listen, Level::Tune] {
+        for v in 0..=255u8 {
+            assert_eq!(remote_rule(REMOTE_MAY_SEND, level, t::PTT, &[v]).is_none(), v == 0, "{level:?} {v}");
+        }
+        for n in (0..=1032).filter(|n| *n != 1) {
+            assert!(remote_rule(REMOTE_MAY_SEND, level, t::PTT, &vec![0; n]).is_some(), "{level:?} {n} bytes");
+        }
+        for (ty, p) in crate::hub::stops().iter().skip(1) {
+            assert!(remote_rule(REMOTE_MAY_SEND, level, *ty, p).is_some(), "{level:?} {ty:#04x}");
+        }
+    }
+    assert_eq!(remote_rule(true, Level::Listen, t::PTT, &[1]), Some((ERR_LINK_REFUSED, why::LISTENER)));
 }
 
 /// The two rows are Volume and FM squelch in the settings table, and no other row is taken, by value, step or text.
@@ -504,7 +522,7 @@ fn what_sends_or_sets_is_refused_one_by_one_and_never_reaches_the_radio() {
     assert_eq!(d.control(), vec![CONTROL, 0]);
     let before = rig.got();
     let mut tries: Vec<(&str, u8, Vec<u8>)> = vec![
-        ("PTT on", 0x30, vec![1]), ("PTT off", 0x30, vec![0]), ("a key", 0x32, vec![0x10, 0, 0]), ("the POWER key's hold", 0x32, vec![0x16, 1, 0]),
+        ("PTT on", 0x30, vec![1]), ("PTT 2", 0x30, vec![2]), ("no PTT byte", 0x30, vec![]), ("PTT off and more", 0x30, vec![0, 0]), ("a tune's stop", 0xD7, vec![0]), ("a key", 0x32, vec![0x10, 0, 0]), ("the POWER key's hold", 0x32, vec![0x16, 1, 0]),
         ("CW text", 0x51, b"\x01\x00CQ".to_vec()), ("RTTY text", 0x51, b"\x02\x00CQ".to_vec()), ("a text's stop", 0x51, vec![1, 2]),
         ("sound to send", 0x70, vec![0; 100]), ("FT8 CQ", 0x96, vec![1, 0, 0xDC, 5]), ("FT8 mode", 0x91, vec![1]), ("FT8 station", 0x95, vec![]),
         ("a packet", 0x98, vec![0; 20]), ("JS8", 0x9E, vec![1, 0xDC, 5]), ("JS8 automatic replies", 0x9E, vec![4, 1, 0]), ("JS8 mode", 0x9D, vec![1, 0, 0]),
@@ -781,6 +799,90 @@ fn nothing_changes_under_something_being_sent() {
     }
 }
 
+/// Stop from afar: the page's key-up ends, its repeats in flight and after don't key again, and a new press does.
+#[test]
+fn a_stop_from_afar_ends_the_pages_key_up_and_its_repeats_key_nothing() {
+    let d = Desk::new();
+    d.hub.set_level(d.dev.0, Level::Listen);
+    let keyed = || lock(&d.radio).keyed;
+    d.page(t::CONTROL, &[1]);
+    d.page(t::PTT, &[1]);
+    assert!(keyed());
+    d.dev(t::PTT, &[0]);
+    assert!(!keyed() && !d.hub.on_air());
+    assert!(d.hub.took_stop(d.dev.0) && !d.hub.took_stop(d.dev.0), "said once");
+    for _ in 0..12 {
+        d.page(t::PTT, &[1]); // a finger that stays down
+        assert!(!keyed());
+        assert_eq!(Desk::last(&d.page.1, t::PTT_STATE), Some(vec![0, 0, 0]));
+        d.later(Duration::from_millis(250));
+    }
+    d.page(t::PTT, &[0]);
+    d.page(t::PTT, &[1]);
+    assert!(keyed(), "let go and pressed again");
+    d.dev(t::PTT, &[0]);
+    assert!(!keyed());
+    d.later(crate::hub::PTT_LAPSE); // the page says nothing when a key-up was ended for it
+    d.page(t::PTT, &[1]);
+    assert!(keyed(), "pressed again later");
+    assert!(d.hub.has_control(d.page.0), "a stop takes nobody's control");
+    // rigctld's key-up, held by the hub
+    let guest = d.hub.attach(Role::Local, Box::new(|_| true));
+    d.page(t::PTT, &[0]);
+    d.send(guest, t::PTT, &[1]);
+    assert!(keyed() && d.hub.repeat_ptt(guest));
+    d.dev(t::PTT, &[0]);
+    assert!(!d.hub.repeat_ptt(guest) && !keyed());
+}
+
+/// What a PTT off leaves running on the radio is stopped by the hub at home; with nothing sent, a PTT off is only that.
+#[test]
+fn a_stop_from_afar_ends_what_runs_by_itself() {
+    for (what, ty, on, stop) in [
+        ("a WSPR schedule", t::WSPR_STATE, vec![1, 1, 0, 4, 0], vec![(t::WSPR_CTL, vec![0; 7])]),
+        ("an FT8 contact", t::FT8_TX, vec![1, 1, 0], vec![(t::FT8_SEND, vec![0; 4])]),
+        ("JS8 and its automatic replies", t::JS8_TX, vec![0, 0, 0, 0, 2], vec![(t::JS8_SEND, vec![0; 3]), (t::JS8_SEND, vec![4, 0, 0])]),
+        ("a picture", t::SSTV_TX, vec![1, 0], vec![(t::SSTV_SEND, vec![0, 0])]),
+    ] {
+        let d = Desk::new();
+        d.page(t::CONTROL, &[1]);
+        let sent = |d: &Desk| -> Vec<(u8, Vec<u8>)> { std::mem::take(&mut lock(&d.radio).seen).into_iter().map(|(_, f)| (f.ty, f.payload)).filter(|f| f.0 != t::PING).collect() };
+        sent(&d);
+        d.dev(t::PTT, &[0]);
+        assert_eq!(sent(&d), vec![(t::PTT, vec![0])], "{what}: nothing is sent yet");
+        assert!(!d.hub.took_stop(d.dev.0));
+        d.push(ty, &on);
+        d.dev(t::PTT, &[1]);
+        assert_eq!(sent(&d), vec![], "{what}: PTT on");
+        d.dev(t::PTT, &[0]);
+        let mut all = vec![(t::PTT, vec![0])];
+        all.extend(stop);
+        assert_eq!(sent(&d), all, "{what}");
+        assert!(d.hub.took_stop(d.dev.0), "{what}");
+    }
+}
+
+/// Over the line: a device that only listens ends the page's key-up, and the page is told who did, for a minute.
+#[test]
+fn the_page_says_who_stopped_it() {
+    let rig = Rig::new();
+    let s = rig.server();
+    let mut d = paired(&s, Level::Listen);
+    d.tx(t::PTT, &[0]);
+    d.tx(t::PING, &[1, 2, 3, 4]);
+    d.r.until(t::PONG, W).unwrap();
+    assert_eq!(s.stopped(), "", "nothing was sent");
+    rig.hub.from_client(rig.page, &frame(t::CONTROL, 2, &[1]));
+    rig.hub.from_client(rig.page, &frame(t::PTT, 3, &[1]));
+    assert!(soon(|| rig.hub.on_air()));
+    let t0 = Instant::now();
+    d.tx(t::PTT, &[0]);
+    assert!(rig.wait_off(t0).expect("PTT off at the radio") < Duration::from_millis(500));
+    assert!(soon(|| s.stopped() == "test device") && !rig.hub.on_air());
+    rig.wall.fetch_add(STOP_SHOWN, Ordering::Relaxed);
+    assert_eq!(s.stopped(), "");
+}
+
 /// The radio has one set of streams. The page's wish goes first; a device joins what runs, starts what doesn't, and the
 /// last one's going stops it.
 #[test]
@@ -907,7 +1009,26 @@ fn the_radios_link_going_and_the_switch_say_why() {
     *lock(&slot) = Some(rig.hub.clone());
     let mut d = Dev::again(&s, &own);
     drop(s);
-    assert_eq!(d.ended(), "off");
+    assert_eq!(d.ended(), "closing", "the app closes: not on purpose");
+}
+
+/// The switch turned off by a person is "off"; the app closing with the switch on is "closing", and it is on again after.
+#[test]
+fn the_switch_and_the_app_closing_are_two_reasons() {
+    let (rig, dir) = (Rig::new(), folder("closing"));
+    let bind = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let r = Remotes::default();
+    r.switch(rig.slot(), &dir, bind, true).unwrap();
+    let mut a = paired(lock(&r.server).as_ref().unwrap(), Level::Listen);
+    let own = a.own.clone();
+    r.stop();
+    assert_eq!(a.ended(), "closing");
+    assert!(r.status(&dir).unwrap().on);
+    r.run(rig.slot(), &dir, bind);
+    let mut b = Dev::again(lock(&r.server).as_ref().unwrap(), &own);
+    r.switch(rig.slot(), &dir, bind, false).unwrap();
+    assert_eq!(b.ended(), "off");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 // ---- lines that break

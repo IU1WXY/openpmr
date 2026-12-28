@@ -84,6 +84,22 @@ test('who is connected shows on every page, with one key that cuts them off', as
   assert.ok(at > html.indexOf('<div class="col">') && at < html.indexOf('<div id="ctl">'));
 });
 
+test('who stopped a sending from afar is said on every page, also when that device has gone', async () => {
+  let st = { ...off, on: true, stopped: 'Phone', devices: [{ ...phone, here: true }] };
+  const p = page(() => st);
+  await tick();
+  assert.equal(p.els['remote-bar-text'].textContent, 'Phone stopped what this radio was sending. Phone is connected to this radio, listening.');
+  st = { ...st, devices: [phone] };
+  p.timers.pop()[0]();
+  await tick();
+  assert.equal(p.els['remote-bar'].hidden, false);
+  assert.equal(p.els['remote-bar-text'].textContent, 'Phone stopped what this radio was sending.');
+  st = { ...st, stopped: '' };
+  p.timers.pop()[0]();
+  await tick();
+  assert.equal(p.els['remote-bar'].hidden, true);
+});
+
 test('the list: what each may do, let back in, remove', async () => {
   const st = { ...off, on: true, devices: [phone, { ...phone, key_hash: 'cd', name: '<b>x</b>', cut: true, level: 'tune' }] };
   const p = page(() => st);

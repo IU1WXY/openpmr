@@ -42,6 +42,7 @@ class Radio:
         self.buf, self.hz, self.mode, self.width = b"", 7_074_000, 1, 2700
         self.streams, self.due, self.control, self.keyed, self.hand, self.last_ptt, self.heard = {}, {}, 0, False, False, 0.0, 0.0
         self.open, self.silent, self.seq, self.row = False, False, 0, 0
+        self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
         self.log = []                           # (time, kind, payload) of every frame that came
 
     def say(self, kind, payload=b"", seq=None):
@@ -94,7 +95,8 @@ class Radio:
         if kind == SET_GET and struct.unpack("<H", p)[0] in ROWS:
             return self.setting(struct.unpack("<H", p)[0], seq)
         if kind == PTT and not p[0]:
-            self.key(False, seq=seq)
+            if not self.deaf:
+                self.key(False, seq=seq)
             return None
         if kind in (STATE_SET, SET_VALUE, PTT) and self.control != 2:
             return self.say(ERROR, bytes([4, kind, seq, 0]), seq)

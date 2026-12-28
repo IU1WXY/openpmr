@@ -3,7 +3,7 @@
 use crate::hub::{Delivery, HubLink, Hubs, Level, Role};
 use crate::remote::{Own, Remotes, Status, PORT};
 use crate::rigctld::{page_reply, quiet_setting, start_error, Answer, Link, LinkErr, Rigctld, Server};
-use crate::road;
+use crate::road::{self, later, never, Fault};
 use crate::serial::{list_radios, Event, Found};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -25,7 +25,7 @@ fn page_on(r: &road::Road, data: Channel<InvokeResponseBody>, events: Channel<Ev
         Box::new(move |d| match d {
             Delivery::Bytes(b) => data.send(InvokeResponseBody::Raw(b)).is_ok(),
             Delivery::Lost(why) => {
-                let f = lock(&end).clone().unwrap_or_else(|| road::later(why));
+                let f = lock(&end).clone().unwrap_or_else(|| later(why));
                 let _ = events.send(Event::Lost { why: f.why, again: f.again });
                 true
             }
@@ -205,6 +205,7 @@ pub fn home_forget(app: tauri::AppHandle, name: String) -> Result<Vec<String>, S
 }
 
 /// Opens the line to the home `name`, with a hub at this end and the page as its client, as `hub_open` does on a cable.
+/// An error says whether trying again by itself makes sense.
 #[tauri::command]
 pub async fn home_open(
     app: tauri::AppHandle,
@@ -212,21 +213,21 @@ pub async fn home_open(
     name: String,
     data: Channel<InvokeResponseBody>,
     events: Channel<Event>,
-) -> Result<u32, String> {
+) -> Result<u32, Fault> {
     let loads = state.loads();
     let old = lock(&state.slot).take();
     if let Some(h) = old {
         h.close();
     }
-    let d = dir(&app)?;
+    let d = dir(&app).map_err(never)?;
     let road = tauri::async_runtime::spawn_blocking(move || {
-        let home = road::homes(&d)?.into_iter().find(|h| h.name == name).ok_or("This device isn't paired with that computer.")?;
-        let own = Own::load(Some(&d)).map_err(|e| e.to_string())?;
-        road::line(&home.address, &home.pin, &own).map_err(|f| f.why)
+        let home = road::homes(&d).map_err(never)?.into_iter().find(|h| h.name == name).ok_or_else(|| never("This device isn't paired with that computer."))?;
+        let own = Own::load(Some(&d)).map_err(|e| never(e.to_string()))?;
+        road::line(&home.address, &home.pin, &own)
     })
     .await
-    .map_err(|e| e.to_string())??;
+    .map_err(|e| later(e.to_string()))??;
     let id = page_on(&road, data, events);
-    state.keep(road.hub, loads)?;
+    state.keep(road.hub, loads).map_err(later)?;
     Ok(id)
 }

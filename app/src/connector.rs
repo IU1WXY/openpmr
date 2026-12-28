@@ -253,6 +253,8 @@ struct Con {
     pend: Vec<Pending>,
     press: i64,
     key: Option<Key>,
+    /// Stops that went over to end what somebody else sends: answered once the radio is off, or refused at that time.
+    stopping: Vec<(Option<i64>, Instant)>,
     /// Why our last key-up ended, until the radio says that it is off.
     word: Option<&'static str>,
     ended: Option<&'static str>,
@@ -285,7 +287,7 @@ impl Con {
     fn new(out: Arc<Out>, tx: Sender<Ev>, listen: bool) -> Con {
         Con {
             out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, why: String::new(), over: None,
-            want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, pend: Vec::new(), press: 0, key: None, word: None,
+            want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None,
             ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0,
         }
     }
@@ -419,6 +421,9 @@ impl Con {
         if let Some(k) = self.key.take() {
             self.answer(k.id, Some(broke));
             self.ended = Some("radio");
+        }
+        for (id, _) in std::mem::take(&mut self.stopping) {
+            self.answer(id, Some(broke));
         }
         self.word = None;
         self.rows.clear();
@@ -641,9 +646,13 @@ impl Con {
     }
     /// The radio stopped sending.
     fn quiet(&mut self) {
-        self.ended = Some(self.word.take().unwrap_or("radio"));
+        let asked = std::mem::take(&mut self.stopping);
+        self.ended = Some(self.word.take().unwrap_or(if asked.is_empty() { "radio" } else { "stop" }));
         self.key = None;
         self.say_state();
+        for (id, _) in asked {
+            self.answer(id, None);
+        }
     }
     /// An ERROR: which of our messages it answers, and in what words.
     fn no(&mut self, code: u8, ty: u8, seq: u8, detail: u8) {
@@ -872,7 +881,9 @@ impl Con {
             self.send(t::PTT, &[0]);
         }
     }
-    /// Ends whatever is sent. Over the line nothing here can end what the home end sends: its own state says so.
+    /// Ends whatever is sent, whoever started it. Over the line, and with --listen-only, one PTT off goes out: the one frame
+    /// of that kind on a paired device's list. The hub at the radio does the rest, and only the radio's own word that it is
+    /// off answers this. With nothing sent, or no line, it is answered at once.
     fn stop(&mut self, id: Option<i64>) {
         let sending = self.now().map_or(false, |n| n.sending);
         if self.may_send() && self.up.is_some() && (sending || self.key.is_some()) {
@@ -882,9 +893,13 @@ impl Con {
                 self.send(ty, &p);
             }
         }
-        let far = sending && !self.may_send();
-        self.answer(id, far.then_some("Only someone at the radio can end that."));
-        if !sending || far {
+        if sending && !self.may_send() {
+            self.stopping.push((id, Instant::now() + ANSWER));
+            self.send(t::PTT, &[0]);
+            return;
+        }
+        self.answer(id, None);
+        if !sending {
             self.say_state();
         }
     }
@@ -906,6 +921,12 @@ impl Con {
         self.pend = rest;
         for p in late {
             self.answer(p.id, Some("The radio did not answer."));
+        }
+        let (late, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.stopping).into_iter().partition(|s| now >= s.1);
+        self.stopping = rest;
+        for (id, _) in late {
+            self.answer(id, Some("The radio still sends. Only someone there can end that."));
+            self.say_state();
         }
     }
 

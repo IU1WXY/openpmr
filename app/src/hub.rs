@@ -302,7 +302,7 @@ pub fn remote_rule(send: bool, level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8
             p.len() == 6 && remote_row(p).map_or(false, |r| (0..=r.1).contains(&i32::from_le_bytes([p[2], p[3], p[4], p[5]]))),
             true,
         ),
-        t::PTT => (send && p.len() == 1, true),
+        t::PTT => (p == [0] || (send && p == [1]), first != 0), // off is the stop, and any device may send it
         _ => (false, false),
     };
     if !listed {
@@ -373,11 +373,14 @@ struct Client {
     last_seq: Option<u8>,
     /// Its key-up was ended by the hub or the radio: PTT on is refused until it sends PTT off.
     latched: bool,
+    /// A paired device's stop ended its key-up: its last PTT on since. Its repeats key nothing until it sends PTT off or
+    /// none came for `PTT_LAPSE` (the page sends no PTT off after a key-up that was ended for it).
+    stopped: Option<Instant>,
 }
 
 impl Client {
     fn new(role: Role, sink: Sink, grant: Option<Level>) -> Client {
-        Client { role, sink, dec: Decoder::default(), grant, last_seq: None, latched: false }
+        Client { role, sink, dec: Decoder::default(), grant, last_seq: None, latched: false, stopped: None }
     }
 }
 
@@ -524,6 +527,8 @@ struct Inner {
     tx_at: Option<Instant>,
     /// `REMOTE_MAY_SEND`; only a test sets another.
     send: bool,
+    /// The paired device whose stop last ended something, until `Hub::took_stop` asks.
+    stopped_by: Option<u32>,
     /// Who asked for the receive audio, each with the hub's number of its start while the radio has not answered it.
     listens: BTreeMap<u32, Option<u8>>,
     sound: Sound,
@@ -728,6 +733,32 @@ impl Inner {
             || self.sends.iter().any(|s| !matches!(s.what, Kind::Text(_)))
             || self.tx_at.map_or(false, |a| now.saturating_duration_since(a) < SETTLE)
             || self.state.as_ref().map_or(false, |s| s[9] & 1 != 0)
+    }
+    /// A paired device's PTT off has gone to the radio while something was sent: the key-up it ended doesn't come back by
+    /// its own repeats, and what a PTT off leaves running is stopped as well, whoever started it.
+    fn stop_from_afar(&mut self, id: u32, now: Instant) {
+        self.stopped_by = Some(id);
+        if let Some(c) = self.keyed_by.filter(|k| *k != id).and_then(|k| self.clients.get_mut(&k)) {
+            c.stopped = Some(now);
+            c.latched = c.grant.is_some();
+        }
+        let mut l: Vec<Kind> = self.sends.iter().map(|s| s.what).collect();
+        for (bit, kinds) in [(1, &[Kind::Ft8][..]), (2, &[Kind::Js8, Kind::Js8Auto][..]), (4, &[Kind::Wspr][..]), (8, &[Kind::Sstv][..])] {
+            if self.runs & bit != 0 {
+                l.extend(kinds);
+            }
+        }
+        // the radio's own text too (the CW beacon, A-CALL): nothing says that it runs
+        if self.ack.as_ref().and_then(|a| a.get(6)).map_or(false, |c| c & 1 << 5 != 0) {
+            l.extend([1, 3, 4].map(Kind::Text));
+        }
+        let mut done = Vec::new();
+        for what in l {
+            if !done.contains(&what) {
+                done.push(what);
+                self.stop_send(what, now);
+            }
+        }
     }
     /// A paired device's frame before anything else: a doubled or older number, its list, a stale key-up, and nothing
     /// changed under something being sent. Some refuses it.
@@ -1091,11 +1122,21 @@ impl Inner {
                         return;
                     }
                 }
+                let stops = paired && ty == t::PTT && read && self.keyed_by != Some(id) && self.sending(now);
                 if ty == t::PTT {
-                    if f.payload.first().copied().unwrap_or(0) != 0 {
+                    let on = f.payload.first().copied().unwrap_or(0) != 0;
+                    if let Some(c) = self.clients.get_mut(&id) {
+                        let held = on && c.stopped.map_or(false, |a| now.saturating_duration_since(a) < PTT_LAPSE);
+                        c.stopped = held.then_some(now);
+                        if held {
+                            self.reply(id, t::PTT_STATE, f.seq, &[0, 0, 0]);
+                            return;
+                        }
+                    }
+                    if on {
                         self.keyed_by = Some(id);
                         self.ptt_at = now;
-                    } else {
+                    } else if !stops {
                         self.keyed_by = None;
                     }
                 }
@@ -1133,6 +1174,10 @@ impl Inner {
                     self.home_at = Some(now);
                 }
                 let seq = self.forward(id, &f, now);
+                if stops {
+                    self.stop_from_afar(id, now);
+                    self.keyed_by = None;
+                }
                 if paired && matches!(ty, t::STATE_SET | t::SET_VALUE) {
                     self.asked.retain(|a| a.0 != seq);
                     if ty == t::STATE_SET {
@@ -1321,6 +1366,7 @@ impl Hub {
                 runs: 0,
                 tx_at: None,
                 send: REMOTE_MAY_SEND,
+                stopped_by: None,
                 listens: BTreeMap::new(),
                 sound: Sound::Off,
                 own_stop: None,
@@ -1478,6 +1524,15 @@ impl Hub {
         g.drop_gone((self.clock)());
     }
 
+    /// Whether this paired device's stop ended something since the last time this was asked.
+    pub fn took_stop(&self, id: u32) -> bool {
+        let mut g = lock(&self.inner);
+        let yes = g.stopped_by == Some(id);
+        if yes {
+            g.stopped_by = None;
+        }
+        yes
+    }
     pub fn set_far(&self) { self.far.store(true, Ordering::Relaxed) }
     pub fn is_far(&self) -> bool { self.far.load(Ordering::Relaxed) }
     pub fn session_open(&self) -> bool {

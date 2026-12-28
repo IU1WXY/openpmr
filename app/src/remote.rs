@@ -3,7 +3,7 @@
 //! key of its own that the other knows by its SHA-256. A key that isn't on the list gets TLS's own refusal and not a word
 //! more, unless a pairing code is open. After the WebSocket upgrade the device sends one JSON text message, hello or
 //! pair; from then on every binary message is one protocol frame, both ways, and the device is a client of the hub, which
-//! holds it to `hub::remote_rule`: listening and tuning, never sending. Pairing is a code of 8 digits through SPAKE2,
+//! holds it to `hub::remote_rule`: listening, tuning, and ending what is sent, never sending. Pairing is a code of 8 digits through SPAKE2,
 //! bound to the TLS session it runs in. A connection that closes, stalls or falls behind is dropped, and the hub takes
 //! back all it held.
 use crate::hub::{frame, t, Decoder, Delivery, Frame, Hub, Level, Sink, Slot};
@@ -64,6 +64,8 @@ pub const WORDS_MAX: usize = 256 * 1024;
 const BATCH: usize = 32;
 /// Bytes the system may hold for a device (what it holds is late when it comes).
 const SEND_BUFFER: usize = 32 * 1024;
+/// The page names the device that stopped a sending for this long, in s.
+const STOP_SHOWN: u64 = 60;
 const KEY: &str = "remote-key.json";
 const PAIRS: &str = "remote-devices.json";
 const EXPORTER: &[u8] = b"EXPORTER-openpmr-remote-pair-1";
@@ -282,7 +284,8 @@ pub struct Ask {
     pub code: String,
 }
 
-/// The computer's answer, and its last word when it ends a session: `why` is "cut", "removed", "off", "no radio",
+/// The computer's answer, and its last word when it ends a session: `why` is "cut", "removed", "off" (the switch, by a
+/// person), "closing" (the app closes, or its computer goes down: the device tries again by itself), "no radio",
 /// "again" (the same device connected anew), "slow", "full", "wait" or "not saved".
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct Answer {
@@ -360,6 +363,10 @@ struct Shared {
     cfg: Config,
     live: Mutex<Vec<Live>>,
     stop: AtomicBool,
+    /// The last word when the server stops: "closing", or "off" once a person turned the switch off.
+    word: Mutex<&'static str>,
+    /// The device that last ended what the radio was sending, by name, and when (`Config::wall`).
+    stopped: Mutex<Option<(String, u64)>>,
 }
 
 /// The running server. Dropping it stops it and drops every device.
@@ -473,6 +480,12 @@ impl Shared {
     fn admits(&self, key_hash: &str) -> bool {
         lock(&self.store).find(key_hash).is_some() || self.code().as_ref().map_or(false, |c| c.left > 0)
     }
+    /// Device `id` ended what the radio was sending: the page says who.
+    fn stopped_by(&self, id: u32) {
+        let who = lock(&self.live).iter().find(|l| l.id == id).map(|l| l.key_hash.clone());
+        let name = who.and_then(|k| lock(&self.store).find(&k).map(|p| p.name.clone()));
+        *lock(&self.stopped) = Some((name.unwrap_or_else(|| clean_name("")), (self.cfg.wall)()));
+    }
     fn unlive(&self, id: u32, hub: &Arc<Hub>) { lock(&self.live).retain(|l| !(l.id == id && Arc::ptr_eq(&l.hub, hub))); }
 }
 
@@ -528,6 +541,8 @@ impl Server {
             cfg,
             live: Mutex::new(Vec::new()),
             stop: AtomicBool::new(false),
+            word: Mutex::new("closing"),
+            stopped: Mutex::new(None),
         });
         let p = provider();
         let mut tls = ServerConfig::builder_with_provider(p.clone())
@@ -592,6 +607,13 @@ impl Server {
         let holds = live.iter().find(|l| l.hub.holder() == Some(crate::hub::Holder::Remote(l.id))).map(|l| l.key_hash.clone());
         (live.iter().map(|l| l.key_hash.clone()).collect(), holds)
     }
+    /// The switch was turned off by a person: the last word is "off", and no device tries again by itself.
+    fn turned_off(&self) { *lock(&self.sh.word) = "off"; }
+    /// Who ended what the radio was sending, for `STOP_SHOWN` s after it.
+    pub fn stopped(&self) -> String {
+        let now = (self.sh.cfg.wall)();
+        lock(&self.sh.stopped).as_ref().filter(|s| now.saturating_sub(s.1) < STOP_SHOWN).map(|s| s.0.clone()).unwrap_or_default()
+    }
     /// Connections now, strangers' too.
     #[cfg(test)]
     pub fn conns(&self) -> usize { lock(&self.sh.conns).0 }
@@ -600,7 +622,7 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.sh.stop.store(true, Ordering::Relaxed);
-        self.end(&|_| true, "off");
+        self.end(&|_| true, *lock(&self.sh.word));
         if let Some(th) = self.th.take() {
             let _ = th.join();
         }
@@ -816,7 +838,7 @@ fn enter(sh: &Shared, key_hash: &str) -> Result<Session, &'static str> {
         Some(p) => p.level,
     };
     if sh.stop.load(Ordering::Relaxed) {
-        return Err("off");
+        return Err(*lock(&sh.word));
     }
     let hub = lock(&sh.slot).clone().filter(|h| h.session_open() && !h.is_far()).ok_or("no radio")?;
     let mut live = lock(&sh.live);
@@ -923,6 +945,9 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
                     }
                     if !hub.from_client(id, &b) {
                         continue; // gone from the hub: the top says why
+                    }
+                    if f.ty == t::PTT && hub.took_stop(id) {
+                        sh.stopped_by(id);
                     }
                 }
                 Ok(Some(Message::Ping(_) | Message::Pong(_))) => {
@@ -1132,6 +1157,8 @@ pub struct Status {
     pub code: String,
     pub code_s: u64,
     pub code_fate: String,
+    /// The device that just ended what the radio was sending, by name.
+    pub stopped: String,
     pub devices: Vec<Seen>,
 }
 
@@ -1169,7 +1196,7 @@ impl Remotes {
             r
         };
         // Off is off now, whatever became of the file: the error says it may come back on at the next start.
-        if on { self.run(slot, dir, bind) } else { self.stop() }
+        if on { self.run(slot, dir, bind) } else { self.halt(true) }
         saved
     }
     /// Starts the server if the switch is on and it isn't running.
@@ -1186,9 +1213,14 @@ impl Remotes {
         });
         *lock(&self.trouble) = started.err().unwrap_or_default();
     }
-    pub fn stop(&self) {
+    /// The app closes. The switch stays as it is, and the devices hear that this isn't for good.
+    pub fn stop(&self) { self.halt(false) }
+    fn halt(&self, by_hand: bool) {
         let s = lock(&self.server).take();
         if let Some(s) = s {
+            if by_hand {
+                s.turned_off();
+            }
             let sh = s.sh.clone();
             drop(s);
             // The sessions say their last word on their own threads: a moment for it, as the app may be on its way out.
@@ -1264,6 +1296,7 @@ impl Remotes {
             code_s: code.as_ref().map_or(0, |c| c.1),
             code: code.map(|c| c.0).unwrap_or_default(),
             code_fate: fate.into(),
+            stopped: server.as_ref().map(|s| s.stopped()).unwrap_or_default(),
             devices: devices.collect(),
         })
     }

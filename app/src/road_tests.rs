@@ -48,14 +48,14 @@ fn a_code_that_can_not_be_one_is_never_sent() {
 
 #[test]
 fn what_ends_by_a_persons_hand_is_not_tried_again() {
-    for (w, again) in [("cut", false), ("removed", false), ("off", false), ("again", false), ("not saved", false), ("no radio", true), ("full", true), ("wait", true), ("slow", true), ("", true)] {
+    for (w, again) in [("cut", false), ("removed", false), ("off", false), ("closing", true), ("again", false), ("not saved", false), ("no radio", true), ("full", true), ("wait", true), ("slow", true), ("", true)] {
         assert_eq!(last_word(w).again, again, "{w}");
     }
 }
 
 /// Not a test: the home app without its window, for connector/tests/run.py. HOME_PORT is the simulated radio's port,
-/// HOME_DIR a folder. Orders on standard input: code, tune, listen, cut, let, remove, off, page (the person at the page
-/// asks for control), quit. Answers a line each.
+/// HOME_DIR a folder. Orders on standard input: code, tune, listen, cut, let, remove, off, on, close and open (the
+/// app, its switch left on), who (stopped a sending), page (the person at the page asks for control), quit. Answers a line each.
 #[test]
 #[ignore]
 fn home_end() {
@@ -100,6 +100,12 @@ fn home_end() {
             "remove" => each(&|k| r.remove(&dir, k)),
             "off" => r.switch(slot.clone(), &dir, bind, false).unwrap(),
             "on" => r.switch(slot.clone(), &dir, bind, true).unwrap(),
+            "close" => r.stop(),
+            "open" => r.run(slot.clone(), &dir, bind),
+            "who" => {
+                say(&r.status(&dir).unwrap().stopped);
+                continue;
+            }
             "page" => {
                 road.hub.from_client(page, &frame(t::CONTROL, 9, &[1]));
             }

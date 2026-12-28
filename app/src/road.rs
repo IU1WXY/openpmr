@@ -20,7 +20,7 @@ const KNOCK: Duration = Duration::from_secs(4);
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// Why a road is closed, in words for the person, and whether trying again by itself makes sense.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Fault {
     pub why: String,
     pub again: bool,
@@ -157,7 +157,8 @@ pub fn last_word(why: &str) -> Fault {
     match why {
         "cut" => never("You were cut off at the computer at home. Someone there must let this device back in."),
         "removed" => never(UNKNOWN),
-        "off" => never("Sharing the radio was turned off at the computer at home, or its app was closed."),
+        "off" => never("Sharing the radio was turned off at the computer at home."),
+        "closing" => later("The app on the computer at home was closed."),
         "again" => never("This device connected a second time, and the newer connection has the line."),
         "not saved" => never("The computer at home could not save the pairing. Is its disk full?"),
         "no radio" => later("The computer at home has no radio connected."),

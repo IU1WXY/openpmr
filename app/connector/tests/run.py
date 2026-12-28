@@ -271,10 +271,26 @@ def line_works(a):
         r.ok(no["type"] == "refused" and not r.sent(sim_radio.PTT), f"send: {no.get('why')} Nothing reached the radio.")
         r.radio.order("ptt 1")
         r.ok(bool(c.wait(lambda m: m["type"] == "state" and m["sending"])), "someone at home sends: the state says so")
-        no = c.ask(type="stop")
-        r.ok(no["type"] == "refused" and r.radio.keyed, f"stop can't end that, and says so: {no.get('why')}")
         no = c.ask(type="tune", hz=7_070_000)
         r.ok(no["type"] == "refused" and r.radio.hz != 7_070_000, f"no tuning under it: {no.get('why')}")
+        r.ok(r.home.do("who") == "", "nobody stopped anything yet")
+        t0 = time.monotonic()
+        yes = c.ask(type="stop")
+        took = time.monotonic() - t0
+        r.ok(yes["type"] == "done" and not r.radio.keyed and took < 1, f"stop ends it, after {took:.2f} s")
+        r.ok(c.state()["sending"] is False and c.state()["ended"] == "stop", "the state says so, ended by stop")
+        r.ok(r.sent(sim_radio.PTT) == [b"\0"], "one PTT off is all of that kind that went to the radio")
+        r.ok(r.home.do("who") != "", "the page at home says who")
+        r.home.do("listen")
+        r.radio.order("ptt 1")
+        c.wait(lambda m: m["type"] == "state" and m["sending"], 3, t0 + took)
+        r.ok(c.ask(type="stop")["type"] == "done" and not r.radio.keyed, "a device that only listens may stop too")
+        r.radio.deaf = True
+        r.radio.order("ptt 1")
+        c.wait(lambda m: m["type"] == "state" and m["sending"], 3, time.monotonic() - 0.1)
+        no = c.ask(type="stop")
+        r.ok(no["type"] == "refused" and c.state()["sending"], f"a key somebody holds down stays: {no.get('why')}")
+        r.radio.deaf = False
         r.radio.order("ptt 0")
         r.ok(c.end() == 0, "bye ends it with 0")
         t0 = time.monotonic()
@@ -332,6 +348,26 @@ def line_ends(a):
                 c = r.talk("")
                 gone = c.radio(False)
                 r.ok(bool(gone) and word in gone["why"] and c.p.wait(5) == 0, f"started again: {gone and gone['why']}")
+
+
+def home_closes(a):
+    with Row("the app at home closed, then open again", a) as r:
+        c = r.paired()
+        t0 = time.monotonic()
+        r.home.do("close")
+        gone = c.radio(False, 5, t0)
+        r.ok(bool(gone) and "closed" in gone["why"], f"the far end hears: {gone and gone['why']}")
+        time.sleep(4)
+        r.ok(c.p.poll() is None, "it goes on by itself")
+        t0 = time.monotonic()
+        r.home.do("open")
+        r.ok(bool(c.radio(True, 12, t0)), f"and is back {time.monotonic() - t0:.1f} s after the app is")
+        r.ok(c.ask(type="tune", hz=7_033_000)["type"] == "done", "and tunes")
+        t0 = time.monotonic()
+        r.home.end()                            # the computer goes down without a word
+        gone = c.radio(False, 20, t0)
+        time.sleep(1)
+        r.ok(bool(gone) and c.p.poll() is None, f"gone without a word: {gone and gone['why']} It tries on.")
 
 
 def codes(a):
@@ -428,7 +464,7 @@ def checker(a):
             r.ok(p.returncode == 0, f"answer {p.returncode}: {(p.stdout.splitlines() or [p.stderr[-300:]])[-1]}")
 
 
-CASES = [line_works, line_breaks, line_ends, codes, cable, checker]
+CASES = [line_works, line_breaks, line_ends, home_closes, codes, cable, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")

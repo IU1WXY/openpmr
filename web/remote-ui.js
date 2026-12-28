@@ -13,6 +13,7 @@
   // The line on every page: who is connected, and who has the dial.
   function barText(st) {
     const here = st.devices.filter(d => d.here);
+    if (st.stopped) return st.stopped + ' stopped what this radio was sending. ' + barText({ ...st, stopped: '' });
     if (!here.length) return '';
     const tuning = here.find(d => d.tuning);
     return here.map(d => d.name).join(', ') + (here.length === 1 ? ' is' : ' are') + ' connected to this radio'
@@ -90,7 +91,7 @@
       ui.code.hidden = !ui.code.textContent;
       const who = barText(st);
       ui.bar.hidden = !who;
-      put(ui.who, who);
+      put(ui.who, who.trim());
       const now = JSON.stringify(st.devices);
       if (now !== shown) {
         shown = now;

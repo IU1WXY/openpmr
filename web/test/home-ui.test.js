@@ -48,6 +48,41 @@ test('a line that breaks is found again; one ended at home says why and is not',
   assert.ok(R.findable(home) && R.same(home, { ...home }) && !R.same(home, { home: 'Cabin', vid: 'home', pid: 'Cabin' }) && !R.same(home, USB));
   assert.match(R.dropText(home, true), /at home/);
 });
+test('a radio at home is tried again after 3, 5, 10, 30, then every 60 s, until the home end says no more', async () => {
+  const R = require('../relink.js');
+  const run = async (o, had) => {
+    const waits = [], o2 = { why: 'lost', had, last: { home: 'House', vid: 'home', pid: 'House' }, ports: () => { throw new Error('no port to watch'); },
+      sleep: async ms => { waits.push(ms / 1000); }, reconnect: async () => o.up(waits.length), stop: () => !!o.stop && o.stop(waits.length),
+      over: () => !!o.over && o.over(waits.length), session: () => ({ connected: true, access: 0, askControl: async () => {} }) };
+    return [await R.rejoin(o2), waits];
+  };
+  assert.deepEqual(await run({ up: n => n === 7 }, false), ['back', [3, 5, 10, 30, 60, 60, 60]]);
+  assert.deepEqual(await run({ up: n => n === 1 }, true), ['asked', [3]]);
+  assert.deepEqual(await run({ up: () => false, over: n => n === 2 }, false), ['over', [3, 5]]);
+  assert.deepEqual(await run({ up: () => true, stop: n => n === 1 }, false), ['stopped', [3]]);
+  const port = { home: 'House' };
+  assert.equal(R.dropText(port, true, 'The app on the computer at home was closed.'), 'The app on the computer at home was closed. It reconnects by itself; Disconnect stops that.');
+  assert.match(R.dropText(port, true, ''), /^The line to the radio at home broke\. It reconnects/);
+});
+
+test('why a line can not be opened comes with whether to try on', async () => {
+  const { NativeTransport } = require('../link.js');
+  for (const again of [true, false]) {
+    const t = new NativeTransport({ home: 'House', vid: 'home', pid: 'House' }, 115200, { Channel: class {}, invoke: async () => { throw { why: 'Because.', again }; } });
+    await assert.rejects(t.open(), e => e.message === 'Because.' && e.over === !again);
+  }
+});
+
+test('over the line one PTT off goes out as the stop, and nothing else that sends', () => {
+  const L = require('../link.js'), O = require('../oproto.js'), sent = [];
+  const s = far => Object.assign(Object.create(L.Session.prototype), { connected: true, t: { far }, keep: { release: () => false }, has: () => false, has2: () => false,
+    send: (ty, f) => { sent.push([ty, f]); return 1; } });
+  assert.equal(s(true).stopAny(), true);
+  assert.deepEqual(sent, [[O.T.PTT, { on: 0 }]]);
+  assert.equal(s(false).stopAny(), false);
+  assert.equal(sent.length, 1);
+});
+
 test('what the home end refuses is not available from here, no error of the radio', () => {
   const s = new Session({ far: true, open: async () => {}, close: async () => {}, write: async () => {} }, {});
   const say = detail => s.refusal(O.T.STATE_SET, { code: O.Err.NOT_ON_LINK, detail }).message;
