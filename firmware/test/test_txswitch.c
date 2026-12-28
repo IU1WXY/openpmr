@@ -511,8 +511,17 @@ int main(void)
 
     {   /* gate-tidy: the key-up table, row by row */
         txsw_row_t vu = *p;
-        vu.vu_confirm = 1u;
+        vu.vu_confirm = 3u;     /* vu-open: a bit a band, and the table has rows on both */
         vu.known |= 1u << TXSW_K_DAC_VU;
+        /* one band's bit alone: the other's values stay unknown, so nothing is ready to switch there */
+        for (unsigned bit = 1u; bit <= 2u; bit++) {
+            txsw_row_t one = vu;
+            one.vu_confirm = (uint8_t)bit;
+            const txsw_cal_t c = keyup_cal(0);
+            txsw_op_t o[TXSW_MAX_OPS];
+            CHECK((txsw_drive_cal(&one, 146000000u, 11u, &c, o) != 0u) == (bit == 1u) && (txsw_drive_cal(&one, 435000000u, 11u, &c, o) != 0u) == (bit == 2u),
+                  "V/UHF confirmed on band bit %u alone", bit);
+        }
         for (unsigned i = 0; i < sizeof keyup_table / sizeof keyup_table[0]; i++) {
             const keyup_row_t *t = &keyup_table[i];
             const txsw_cal_t c = keyup_cal(t->cal);
@@ -598,7 +607,7 @@ int main(void)
         CHECK(r.vu_confirm == 0u && txsw_cal_refused(&r, 145500000u, 12u, &c) == 1u
               && txsw_drive_cal(&r, 145500000u, 12u, &c, o) == 0u, "VHF/UHF: refused while PMR171_VU_CONFIRM is 0");
         txsw_row_t v = r;
-        v.vu_confirm = 1u;
+        v.vu_confirm = 3u;     /* both bands: a bit a band */
         m = txsw_drive_cal(&v, 145500000u, 12u, &c, o);   /* ch1 4 x (35 + 10) = 180, ch2 2 x 60 */
         CHECK(txsw_cal_refused(&v, 145500000u, 12u, &c) == 0u && m == 4u && is(&o[0], TXSW_OP_DAC, 1, 0, 0, 45)
               && is(&o[2], TXSW_OP_DAC, 1, 0, 0, 180) && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 120), "VHF/UHF index 12 (%u)", m);

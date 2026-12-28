@@ -202,7 +202,10 @@ uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz)
         need |= K(TXSW_K_DAC_HF);
     if (b != TXSW_HF)
         need |= K(TXSW_K_DAC_VU);           /* no path known here: both bands' values */
-    return need & ~r->known;
+    /* vu-open: a confirmed band's values are known on that band alone, not on the other */
+    const uint8_t of = b != TXSW_VU ? 3u : hz < VU_CONFIRM_70_HZ ? 1u : 2u;
+    const uint32_t other = r->vu_confirm != 0u && (r->vu_confirm & of) != of ? need & K(TXSW_K_DAC_VU) : 0u;
+    return (need & ~r->known) | other;
 }
 
 static unsigned put(txsw_op_t *ops, unsigned n, uint8_t kind, uint8_t a, uint8_t b, uint8_t c, uint16_t v)
