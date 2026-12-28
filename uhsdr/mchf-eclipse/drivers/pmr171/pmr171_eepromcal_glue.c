@@ -640,7 +640,7 @@ uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz)
 int Pmr171EepromCal_VuRaised(uint32_t hz)
 {
     const uint16_t dw = Pmr171EepromCal_VuDw(hz);
-    return dw != 0u && Pmr171TxCarrier_VuGives(hz, -1, dw).raised;
+    return dw != 0u && Pmr171TxCarrier_VuUnder(hz) != 1 && Pmr171TxCarrier_VuGives(hz, -1, dw).raised;
 }
 
 /* what a step gives on V/UHF, 0.1 W, 0 elsewhere */
@@ -845,6 +845,11 @@ wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *aske
     uint8_t m;
     uint16_t low = 0u;
     const int vu = w && vu_shift(hz) >= 0;
+    if (vu && Pmr171TxCarrier_VuUnder(on_air(hz)) == 1)
+    {   /* vu-watts-3: the Watt protection is under what goes out there: a key-up is refused (83) */
+        *dw = Pmr171EepromCal_VuDw(hz);
+        return WATTSET_SHOW_NOTX;
+    }
     if (vu)
     {   /* vu-watts-2: the last key-up's reading, or from low to it where there is none */
         const pmr171_vu_gives_t g = Pmr171TxCarrier_VuGives(on_air(hz), -1, Pmr171EepromCal_VuDw(hz));
@@ -1069,7 +1074,8 @@ const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, int chip, 
     }
     if (vu_shift(hz) >= 0)
     {   /* vu-watts */
-        const pmr171_vu_gives_t g = Pmr171TxCarrier_VuGives(hz, chip != 0, dw);
+        const int speech = kind == PWRTAB_K_SSB || kind == PWRTAB_K_AM || kind == PWRTAB_K_CW || kind == PWRTAB_K_DIGI;
+        const pmr171_vu_gives_t g = Pmr171TxCarrier_VuGives(hz, chip ? 1 : speech ? 2 : 0, dw);
         return wattset_text(g.low != 0u ? WATTSET_SHOW_RANGE : g.dw < dw ? WATTSET_SHOW_MOST_NEAR : WATTSET_SHOW_SET_NEAR, g.dw, g.low, out, n);
     }
     if (!watts_in(hz, kind, dw, &in))

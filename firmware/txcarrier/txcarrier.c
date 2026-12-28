@@ -327,6 +327,17 @@ int txc_vu_known(const txc_vu_t *b, uint32_t hz)
     return 0;
 }
 
+float txc_vu_need_w(const txc_vu_t *b, uint32_t hz)
+{
+    float low = 0.0f;
+    if (b == NULL)
+        return 0.0f;
+    for (size_t i = 0; b->path == TXC_VU_CHIP && i < sizeof vu_chip_w / sizeof vu_chip_w[0]; i++)
+        if (vu_chip_near(i, b, hz) && (!(low > 0.0f) || vu_chip_w[i].w < low))
+            low = vu_chip_w[i].w;
+    return low > b->least_w ? low : b->least_w;
+}
+
 float txc_vu_top_w(const txc_vu_t *b)
 {
     for (size_t i = 0; b != NULL && i < sizeof vu_tops / sizeof vu_tops[0]; i++)

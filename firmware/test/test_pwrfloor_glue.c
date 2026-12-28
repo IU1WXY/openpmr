@@ -2206,6 +2206,15 @@ static void t_vu_chan(void)
     CHECK(!Pmr171EepromCal_ByWatts(dial) && Pmr171EepromCal_VuDw(dial) == 0u && Pmr171EepromCal_PwrNext(1) == 0u && Pmr171EepromCal_NoWatts(dial) != NULL);
     pmr171_txcal.range = rg;
     CHECK(Pmr171EepromCal_ByWatts(dial) && Pmr171EepromCal_VuDw(dial) == 40u);
+    /* vu-watts-3: the Watt protection under what goes out there: the figure and "no TX", never the least; a hold says nothing here */
+    vu_read = 32u, pmr171_vu_w = 10u << 8, vu_is_under = 1;
+    CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "1W, no TX") && !Pmr171EepromCal_VuRaised(dial));
+    vu_is_under = 2;
+    CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "about 3.2W") && Pmr171EepromCal_VuRaised(dial));
+    vu_is_under = 0, vu_read = 0;
+    static const struct { uint8_t kind, chip; int as; } ch[] = { { PWRTAB_K_FM, 1, 1 }, { PWRTAB_K_FM, 0, 0 }, { PWRTAB_K_SSB, 0, 2 }, { PWRTAB_K_AM, 0, 2 }, { PWRTAB_K_CW, 0, 2 }, { PWRTAB_K_DIGI, 0, 2 } };
+    for (unsigned k = 0; k < sizeof ch / sizeof ch[0]; k++)
+        CHECK(Pmr171EepromCal_ChanText(dial, (pwrtab_kind_t)ch[k].kind, ch[k].chip, wattset_chan_byte(30), 0, t, sizeof t) != NULL && vu_asked == ch[k].as);
     vu_keys = 0, pmr171_vu_w = 0, pmr171_vu_chan = 0, dial = was, refuse_ok = ok;
 }
 

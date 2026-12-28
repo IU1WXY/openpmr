@@ -90,7 +90,8 @@ static volatile struct { uint32_t hz, seq; uint16_t ch; uint8_t how, mode, set; 
 static struct { uint32_t hz; uint16_t ch, cur; uint8_t how, mode, set, cat, swap, left, state, list, renaming, confirm; } keyed_was;
 /* fix-374-2: `have` (PMR171_RK_*): what the computer set on the channel in use, or in a scan: it goes with the computer's
  * next move off that channel. scan: a set ended a scan on that channel. b: a TX frequency for the band the move ends on */
-static struct { uint32_t b; uint8_t have, scan; } rem;
+/* vu-watts-3: pwr_hz: the TX dial a power was set at: the move's own frequency is on the dial before rem_apply */
+static struct { uint32_t b, pwr_hz; uint8_t have, scan; } rem;
 static volatile uint32_t keyed_seq;    /* recall-follow-3: want.seq after that move's HERE request */
 static uint8_t sc_stop, sc_phase, sc_prio;   /* ctl-scan: SCAN_STATE's view of the scan */
 static uint16_t sc_at = SCAN_NO_MEM;
@@ -874,7 +875,7 @@ static void rem_apply(void)
     const uint32_t b = vfo[vfo_own.ov].band[vfo_own.band].dial_value;
     uint8_t form;
     const uint8_t mark = pmr171_vu_chan;            /* vu-watts: before the apply, which ends the channel's own */
-    const uint16_t vu = Pmr171EepromCal_VuOver(RadioManagement_GetTXDialFrequency(), &form);
+    const uint16_t vu = Pmr171EepromCal_VuOver(rem.pwr_hz, &form);
     apply_named();
     if ((have & PMR171_RK_SPLIT) && split != is_splitmode()) UiDriver_SetSplitMode(split);
     if (have & (PMR171_RK_GEN | PMR171_RK_DET))
@@ -966,6 +967,7 @@ void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v)
                       || (what == PMR171_RK_DET && v == ts.fm_subaudible_tone_det_select);
     if (ts.txrx_mode != TRX_MODE_TX && !(cui.scanning && back)) remote_end(PMR171_REMOTE_MODE);
     if (ts.txrx_mode == TRX_MODE_TX && (what == PMR171_RK_SPLIT || (what == PMR171_RK_POWER && !Pmr171TxProtect_LevelTakes(v)))) return;
+    if (what == PMR171_RK_POWER) rem.pwr_hz = RadioManagement_GetTXDialFrequency();
     if (cui.scanning || cui.on != CHANUI_ON_NONE) rem.have |= what;
 }
 

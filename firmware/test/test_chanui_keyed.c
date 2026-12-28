@@ -2606,11 +2606,13 @@ static void k_vuwatts(void)
             pmr171_vu_w = 0x2719; over_w = 0x2723; over_form = go == 2u; over_mark = 9; over_hz = 0;
             w_on(9);
             CHECK(Pmr171ChanUi_Applied() && pmr171_vu_chan == own && pmr171_vu_w == 0x2719);
-            rem.have = PMR171_RK_POWER; pmr171_pwr_store = 0x8023; ts.power_level = 8; pmr171_vu_chan = 1;     /* as SetPwrW leaves it: 3.5 W */
             const uint32_t tx_hz = df.tune_new;
+            Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, 8); pmr171_pwr_store = 0x8023; ts.power_level = 8; pmr171_vu_chan = 1;     /* as SetPwrW leaves it: 3.5 W */
+            CHECK(rem.have == PMR171_RK_POWER);
+            if (go != 0u) df.tune_new = tx_hz > 300000000u ? 146520000u : 446000000u;     /* vu-watts-3: the move's own frequency is on the dial by now (cat_driver.c) */
             if (go == 0u) want_put(W_FULL, 9, 0, W_NO_MODE); else want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
             rem_apply();
-            CHECK(over_mark == 1u && over_hz == tx_hz);     /* asked before the apply, which clears the mark */
+            CHECK(over_mark == 1u && over_hz == tx_hz);     /* asked before the apply, which clears the mark; where it was set, not where the move goes */
             if (go == 0u) CHECK(cui.on == 9 && pmr171_pwr_store == 0x8023 && ts.power_level == 8 && pmr171_vu_chan == 1u && pmr171_vu_w == 0x2719);
             else CHECK(!Pmr171ChanUi_Applied() && pmr171_vu_chan == 0u && pmr171_vu_w == 0x2723
                        && pmr171_pwr_store == (go == 2u ? 0x8023 : 0x8096) && ts.power_level == (go == 2u ? 8 : 3));
