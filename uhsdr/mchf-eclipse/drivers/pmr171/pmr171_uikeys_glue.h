@@ -46,6 +46,7 @@ int Pmr171UiKeys_TripUp(void);                 /* the text holds the spectrum's 
 int Pmr171UiKeys_TripOn(void);                 /* a trip's or a refusal's text is up, on a page or the main screen */
 void Pmr171UiKeys_SpectrumStarted(void);       /* UiSpectrum_Init cleared the window: the text again */
 const char *Pmr171UiKeys_AlertText(void);      /* the text the open page's line shows in place of its own; NULL: none */
+void Pmr171UiKeys_WordsUp(bool on);            /* a tune's end words are up or gone: TripUp says so, so the S-meter goes on under them */
 bool Pmr171UiKeys_NoteKey(void);               /* a key went down since last asked: a tune's end words go */
 void Pmr171UiKeys_AlertKey(void);              /* a key went down: the text goes */
 bool Pmr171UiKeys_PageNote(const char *txt);   /* chan-draw: a list, panel or page is up: txt goes in its own line, or waits (under a trip on the main screen too); false: the main screen shows it */

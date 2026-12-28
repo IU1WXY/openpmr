@@ -1164,7 +1164,9 @@ int Pmr171UiKeys_MainAlert(const char **txt)
     *txt = al_raw;
     return uk_alert_main(&al, main_seen());
 }
-int Pmr171UiKeys_TripUp(void) { return al.main; }
+static bool words_up;   /* tune-wire: a tune's end words are over the main screen's spectrum */
+void Pmr171UiKeys_WordsUp(bool on) { words_up = on; }
+int Pmr171UiKeys_TripUp(void) { return al.main || words_up; }
 int Pmr171UiKeys_TripOn(void) { return al.on; }
 void Pmr171UiKeys_SpectrumStarted(void) { uk_alert_wiped(&al); }
 

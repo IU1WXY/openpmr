@@ -8842,6 +8842,9 @@ void UiDriver_TaskHandler_MainTasks()
 	        {
 	            UiDriver_DisplayMessageStop();   // the note's 1 s is up: the spectrum or menu back
 	        }
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+	        Pmr171UiKeys_WordsUp(ui_note.up && ui_note.words);
+#endif
 #if defined(PMR171_CAT)
 	        if (ui_note.up == false && ts.txrx_mode != TRX_MODE_TX)   // after a trip's or a refusal's own note, not over it
 	        {
@@ -8941,7 +8944,11 @@ void UiDriver_TaskHandler_MainTasks()
 #endif
 
 #ifdef PMR171_BOARD
-	if (!ui_note.up)   // parity-fix: a note holds the spectrum window for its 1 s
+	if (!ui_note.up   // parity-fix: a note holds the spectrum window for its 1 s
+#if defined(PMR171_CAT) || defined(PMR171_PANELSIM)
+	    || Pmr171UiKeys_TripUp()   // tune-wire: under a tune's end words (4 s) the S-meter goes on, as under a trip's text
+#endif
+	    )
 #endif
 	UiSpectrum_Redraw();
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
