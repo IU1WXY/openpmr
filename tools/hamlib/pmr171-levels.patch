@@ -1,7 +1,7 @@
 From 6e2775a4429aaa5e923c48525445f545df78db90 Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
 Date: Mon, 21 Dec 2026 08:58:03 -0400
-Subject: [PATCH 1/7] fix(guohetec): set PMR-171 split with command 0x1C
+Subject: [PATCH 1/8] fix(guohetec): set PMR-171 split with command 0x1C
 
 The PMR-171 sets split with command 0x1C, data 1 for on and 0 for off,
 and answers with the same command. pmr171_set_split_vfo() sent command
@@ -140,7 +140,7 @@ index 02c8a7e0b..8f935897e 100644
 From 5a6e2db67c0d5572c952fbff26d33046a9bbb6e1 Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
 Date: Mon, 21 Dec 2026 08:58:05 -0400
-Subject: [PATCH 2/7] feat(guohetec): PMR-171 RFPOWER, S-meter, power meter and
+Subject: [PATCH 2/8] feat(guohetec): PMR-171 RFPOWER, S-meter, power meter and
  SWR levels
 
 Set RFPOWER with command 0x28, data 0-100 (the level times 100,
@@ -386,7 +386,7 @@ index 8f935897e..d51b89596 100644
 From c62b57a9980db141f603b4808e93d56dffd6052d Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
 Date: Mon, 21 Dec 2026 08:58:07 -0400
-Subject: [PATCH 3/7] feat(guohetec): PMR-171 TUNER function
+Subject: [PATCH 3/8] feat(guohetec): PMR-171 TUNER function
 
 Command 0x21 with data 0 or 1 acts as a short press of the radio's TUNE
 key, which turns the tuner on or off, and no reply reports the tuner's
@@ -517,7 +517,7 @@ index d51b89596..ddb8026da 100644
 From c2b2de2e3ebf9a4968e339bf6a2628af502148fe Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
 Date: Mon, 21 Dec 2026 15:31:13 -0400
-Subject: [PATCH 4/7] fix(guohetec): PMR-171 S-meter count runs 1-33 on UHSDR's
+Subject: [PATCH 4/8] fix(guohetec): PMR-171 S-meter count runs 1-33 on UHSDR's
  table, not 0-15
 
 ---
@@ -599,7 +599,7 @@ index ddb8026da..818dbd169 100644
 From ac831395faa14a0ebefee1552771f113956e07b7 Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
 Date: Mon, 21 Dec 2026 15:31:14 -0400
-Subject: [PATCH 5/7] fix(guohetec): refuse a PMR-171 TUNER set until the tuner
+Subject: [PATCH 5/8] fix(guohetec): refuse a PMR-171 TUNER set until the tuner
  state is known
 
 ---
@@ -765,7 +765,7 @@ index 818dbd169..6c99b17ca 100644
 From 08f351a5dec45274eff93c5e4316b4a4a458418c Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
 Date: Mon, 21 Dec 2026 16:55:57 -0400
-Subject: [PATCH 6/7] feat(guohetec): read the PMR-171 tuner state from OpenPMR
+Subject: [PATCH 6/8] feat(guohetec): read the PMR-171 tuner state from OpenPMR
  firmware
 
 No stock PMR-171 reply carries the tuner state, so a TUNER set needs the config "tuner". OpenPMR, a UHSDR-based firmware for the radio, reports it in bit 6 of 0x0B data byte 21, which the stock leaves 0, and answers command 0xF0 with "OPMR" and a layout version, where the stock echoes the frame or sends nothing.
@@ -891,7 +891,7 @@ index 6c99b17ca..79a54c30e 100644
 From ed834ba856ec8baaf5f251f771e6178dcadac04d Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
 Date: Wed, 23 Dec 2026 14:45:37 -0400
-Subject: [PATCH 7/7] fix(guohetec): PMR-171 PTT on reads the radio, and gives
+Subject: [PATCH 7/8] fix(guohetec): PMR-171 PTT on reads the radio, and gives
  a refusal back
 
 The radio echoes 0x07 whether it keys or refuses, and set_ptt saved every set as done, so a refused PTT read as TX. After PTT on the driver now reads the status command 0x0B until it shows TX, for 500 ms at most: one read once the radio shows TX. If it stays in receive the driver sends PTT off, so a late key-up cannot stay on, saves off and returns -RIG_ERJCTED; with no status it returns the read's error.
@@ -1027,6 +1027,46 @@ index 79a54c30e..30ffca5aa 100644
  }
   
   static int pmr171_set_powerstat(RIG *rig, powerstat_t status)
+-- 
+2.56.0
+
+
+From 142a16888f8183eae93f9b382f29f0bcf5343194 Mon Sep 17 00:00:00 2001
+From: trashphyer <trashphyer@pm.me>
+Date: Mon, 28 Dec 2026 10:17:55 -0400
+Subject: [PATCH 8/8] fix(guohetec): PMR-171 PTT on waits 1 s for TX
+
+OpenPMR firmware holds an HF key-up while its tuner relays move, for up to 630 ms, so a 500 ms wait could end a good key-up as refused.
+---
+ rigs/guohetec/pmr171.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/rigs/guohetec/pmr171.c b/rigs/guohetec/pmr171.c
+index 30ffca5aa..622b64f08 100644
+--- a/rigs/guohetec/pmr171.c
++++ b/rigs/guohetec/pmr171.c
+@@ -196,7 +196,7 @@ struct rig_caps pmr171_caps =
+     RIG_MODEL(RIG_MODEL_PMR171),
+     .model_name =          "PMR-171",
+     .mfg_name =            "GUOHETEC",
+-    .version =             "20261223.0",
++    .version =             "20261228.0",
+     .copyright =           "LGPL",
+     .status =              RIG_STATUS_STABLE,
+     .rig_type =            RIG_TYPE_TRANSCEIVER,
+@@ -700,8 +700,10 @@ static int pmr171_get_ptt(RIG *rig, vfo_t vfo, ptt_t *ptt)
+  }
+  
+ /* The status command 0x0B until it reads TX on, for PMR171_PTT_WAIT_MS at most:
+- * RIG_OK with *ptt the last state read, or the error when none was read. */
+-#define PMR171_PTT_WAIT_MS 500
++ * RIG_OK with *ptt the last state read, or the error when none was read.
++ * OpenPMR firmware holds an HF key-up while its tuner relays move, for up to
++ * 630 ms, before the switch to TX. */
++#define PMR171_PTT_WAIT_MS 1000
+ 
+ static int pmr171_wait_ptt_on(RIG *rig, ptt_t *ptt)
+ {
 -- 
 2.56.0
 

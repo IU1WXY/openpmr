@@ -42,6 +42,13 @@ static void on_term(int sig) { (void)sig; stop = 1; }
    21 Dec (S9 on UHSDR's table); SIGUSR2: back to its count of 5 */
 static volatile sig_atomic_t s_high;
 static void on_usr(int sig) { s_high = sig == SIGUSR1; }
+/* SIGHUP: key-ups from now on reach TX LATE_MS after the PTT command, the longest
+   the radio's tuner relays hold one on HF (tun_key_wait_ms); again: at once */
+#define LATE_MS 630u
+static volatile sig_atomic_t late;
+static void on_hup(int sig) { (void)sig; late = !late; }
+static bool     due;
+static uint32_t due_at;
 
 static void ev(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void ev(const char *fmt, ...)
@@ -82,16 +89,28 @@ static void op_mode(uint8_t a, uint8_t b)
 }
 static void op_vfo(bool b)   { r.vfo_b = b; ev("VFO %d", b); }
 static void op_split(bool on) { r.split = on; ev("SPLIT %d", on); }
+static uint32_t op_now_ms(void)          /* the parser's idle drop (CAT_IDLE_MS) */
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)((uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u);
+}
+/* a late key-up whose time has come; asked at every look at the TX state */
+static void late_tick(void)
+{
+    if (due && (int32_t)(op_now_ms() - due_at) >= 0) { due = false; r.tx = true; ev("PTT late: in TX"); }
+}
 static void op_ptt(bool tx)
 {
-    if (!tx) { r.tx = false; ev("PTT 0"); return; }
+    if (!tx) { r.tx = due = false; ev("PTT 0"); return; }
     bool b = r.split ? !r.vfo_b : r.vfo_b;          /* the VFO that transmits */
     uint32_t f = b ? r.fb : r.fa;
     txp_result_t res = txp_check(&r.txp, f, txp_mode(b ? r.mb : r.ma));
+    if (res == TXP_OK && late && !r.tx) { due = true; due_at = op_now_ms() + LATE_MS; ev("PTT 1 held %u", (unsigned)f); return; }
     r.tx = res == TXP_OK;
     ev("PTT 1 %s %u: %s", r.tx ? "keyed" : "refused", (unsigned)f, txp_reason(res));
 }
-static bool op_in_tx(void) { return r.tx; }
+static bool op_in_tx(void) { late_tick(); return r.tx; }
 static void op_power_off(void) { ev("POWER_OFF"); }
 /* level commands (0x28 power, 0x21 the TUNE key, ...): the value the dispatcher passes */
 static bool stock;
@@ -101,16 +120,11 @@ static void op_level(uint8_t cmd, int32_t v)
         r.tuner = !r.tuner;
     ev("LEVEL %02X %d", cmd, (int)v);
 }
-static uint32_t op_now_ms(void)          /* the parser's idle drop (CAT_IDLE_MS) */
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (uint32_t)((uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u);
-}
 static uint8_t op_status(uint8_t out[27])
 {
     cat_status_t s;
     memset(&s, 0, sizeof s);
+    late_tick();
     s.tx = r.tx; s.mode_a = r.ma; s.mode_b = r.mb; s.freq_a = r.fa; s.freq_b = r.fb;
     s.vfo_b = r.vfo_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
     s.voltage_mv = 12000; s.s_or_po = r.tx ? r.po_bar : s_high ? 18 : r.s_meter; s.meter_is_po = r.tx;
@@ -150,7 +164,7 @@ int main(int argc, char **argv)
     tcsetattr(slave, TCSANOW, &t);          /* the slave stays open: no hangup
                                                between rigctl runs */
     signal(SIGTERM, on_term); signal(SIGINT, on_term); signal(SIGPIPE, SIG_IGN);
-    signal(SIGUSR1, on_usr); signal(SIGUSR2, on_usr);
+    signal(SIGUSR1, on_usr); signal(SIGUSR2, on_usr); signal(SIGHUP, on_hup);
 
     r.fa = r.fb = 14074000u; r.ma = r.mb = CAT_M_USB; r.s_meter = 5;
     r.po_bar = 32; r.swr4 = 6;          /* 2 W in power range 0 (W x 16), SWR 1.5 */

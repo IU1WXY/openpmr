@@ -143,14 +143,20 @@ if [ $levels = 1 ]; then
     # the radio keys on VFO B (14080000)
     row meters-tx "0.251969|-54|1.500000" "PTT 1 keyed 14074000" S 0 VFOA F 14074000 M USB 0 T 1 l RFPOWER_METER l STRENGTH l SWR T 0
     # a refused key-up: the radio echoes 0x07 as if it keyed, so the driver
-    # (patch 7 of 7, driver 20261223.0) reads 0x0B, finds no TX in 500 ms, sends
-    # PTT off (these rows send none of their own) and returns "rejected". A
-    # driver built before patch 7 fails the first two: build the patch again.
+    # (patches 7 and 8, driver 20261228.0) reads 0x0B, finds no TX in 1 s, sends
+    # PTT off (these rows send none of their own) and returns "rejected". An
+    # older build fails ptt-refused, ptt-refused-vu and ptt-late: build the patch again.
     row ptt-refused "" '^PTT 0' F 160000000 T 1
     row ptt-refused-vu "" '^PTT 0' F 162550000 M FM 0 T 1
     # one the radio takes gets no such off
     row ptt-kept "1" '!^PTT 0' F 14074000 M USB 0 T 1 t
     row ptt-kept-off "0" "PTT 0" T 0 t
+    # nor one the tuner's relays hold for 630 ms, the longest they can: with a
+    # shorter wait the driver's off would end it before TX
+    kill -HUP "$SIMPID"
+    row ptt-late "1" 'PTT late: in TX' T 1 t
+    kill -HUP "$SIMPID"
+    row ptt-late-off "0" "PTT 0" T 0 t
     # TUNER on our firmware: the driver sends 0xF0 at open and reads the tuner
     # from 0x0B d21 bit 6 (off at the harness's start), so no config is needed,
     # a set presses only when the state differs, and a stale config gives way
