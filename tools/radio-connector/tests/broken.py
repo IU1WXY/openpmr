@@ -16,6 +16,7 @@ E, H, S, O, J = "example", "hamlib", "hamlib-sim", "hamlib-others", "connector.j
 CAN = 'can=["tune", "centre", "send", "flat", '
 SENDING = '        if self.key:\n            return "The radio is sending, so'
 ROWS = [
+    (O, "tells of the radio before it knows the frequency", [("        self.settings_now(tell_it=False)", "        pass")]),
     (E, "nothing changed", []),
     # ---- the button
     (E, "never ends by itself", [("if self.key and now > self.until:", "if False:")]),
@@ -33,6 +34,7 @@ ROWS = [
     (E, "a second hello ends the sending", [('        self.met, self.there = True, m', '        self.unkey("stop")\n        self.met, self.there = True, m')]),
     # ---- its own page
     (E, "the page needs no finger", [('or not self.down and (data["what"] == "talk" or now - self.lifted >= SLIDE)', "or False")]),
+    (E, "calls the end of a message letting go", [('"done" if self.key == "message"', '"released" if self.key == "message"')]),
     (E, "a tap counts for two seconds", [("SLIDE = 0.3 ", "SLIDE = 2.0 ")]),
     (E, "a tap counts only while the finger is down", [("SLIDE = 0.3 ", "SLIDE = 0.0 ")]),
     (E, "a finger that left the page is ignored", [('if self.key == "page" and (not self.down or m.get("shown") is False):', "if False:")]),
@@ -91,7 +93,7 @@ ROWS = [
     (S, "nothing changed", []),
     (S, "nothing changed, shared", [], "connector.py", "sim-shared"),
     (S, "doesn't read the mode back", [("            if got[0] != mode:", "            if False:")]),
-    (S, "believes every frequency", [("        if not inside(self.hears, hz):", "        if False:"), ("abs(float(at[0]) - hz) > 1000:", "False:")]),
+    (S, "believes every frequency", [("        if not inside(self.hears, hz):", "        if False:"), ("abs(float(at[0]) - hz) > near(hz):", "False:")]),
     (O, "calls every move ours", [("            self.moved = None   ", "            pass   ")]),
     (O, "doesn't see that the radio has ended it", [("elif self.until and time.monotonic() > self.look:", "elif False:")]),
     (O, "forgets the old presses", [("        self.settings, self.met, self.next, self.why = settings,", "        self.settings, self.met, self.next, self.why = settings,"), ("        self.line = self.told = None\n\n", "        self.line = self.told = None\n        self.press = 0\n\n")]),

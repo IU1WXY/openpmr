@@ -117,6 +117,23 @@ def beside(settings, how):
     r.wait()
 
 
+def at_once():
+    """A press in the very moment the radio is said to be there: it must find the true frequency."""
+    print("-- a press at the first word of the radio")
+    for settings, how in (({"model": "1"}, "Hamlib's made-up radio"), (PIPE, "through rigctld")):
+        r = rigctld()
+        rig("F 14074000")
+        c = Talk(FOLDER, ABOUT, settings, hello=False)
+        c.say(type="hello", speaks=1, settings=settings)
+        m = c.wait(lambda m: m.get("type") == "radio" and "send" in (m.get("can") or []), 10)
+        a, s = c.ask(type="send", press=1, on=True), c.wait(lambda m: m.get("type") == "state", 3)
+        say(f"{how}: it sends, and the first state has a frequency", m and a and a["type"] == "done" and s and s["hz"] > 0, a and (a.get("why") or f"{s and s['hz']} Hz"))
+        c.say(type="stop")
+        c.end()
+        r.kill()
+        r.wait()
+
+
 def children(c):
     """The programs that the connector runs, by name."""
     out = {}
@@ -156,6 +173,7 @@ def main():
     beside(PIPE, "through rigctl on a pipe")
     beside(SHARED, "through a shared rigctld")
     killed()
+    at_once()
 
     print("-- wrong ends of a shared one")
     r = rigctld("-m", "1", "-o")

@@ -8,8 +8,10 @@ Three parts, so that a slow radio never holds up Stop longer than one question:
   the guard       a second small program that ends the sending if this one is killed (Hamlib itself doesn't: a radio keyed by a
                   program that then goes away stays keyed; tried with Hamlib 4.7.2)
 
-Two words on its command line, both for a radio that is only listened to:
+Words on its command line, for a radio that is only listened to, and for a Dashboard far away:
   --listen-only     it can't send, whatever it is told: no Sender and no guard run, and Line.put lets only LISTENS through
+  --alone SECONDS   it ends by itself, and not with 0, when nothing at all has come in for so long though the pipe is still open:
+                    for a Dashboard on another computer, whose line may die without a word
   --settings FILE   the settings are the JSON object in this file, and those that hello brings don't count (see far.py)"""
 import contextlib
 import json
@@ -319,7 +321,7 @@ class Sender(threading.Thread):
 
 class App:
     def __init__(self):
-        self.settings, self.met, self.alive = {}, False, time.monotonic()
+        self.settings, self.met, self.alive, self.heard, self.over = {}, False, time.monotonic(), time.monotonic(), False
         self.line = self.sender = self.why = self.ended = self.moved = None
         self.want, self.press, self.next, self.stop = {}, 0, 0.0, False
         self.name, self.maker, self.modes, self.hears, self.sends, self.can = "The radio", "", [], [], [], []
@@ -545,6 +547,7 @@ class App:
         """Stop, the button and the pings don't wait for the main loop, which may be waiting for a slow radio."""
         f = sys.stdin.buffer
         while line := f.readline(LONGEST + 1):
+            self.heard = time.monotonic()
             if len(line) > LONGEST:
                 while line and not line.endswith(b"\n"):
                     line = f.readline(LONGEST)
@@ -566,7 +569,7 @@ class App:
         inbox.put(None)
 
     def run(self):
-        for work in (self.read, write):
+        for work in (self.read, write, self.watch):
             threading.Thread(target=work, daemon=True).start()
         while True:
             self.alive = time.monotonic()
@@ -590,9 +593,22 @@ class App:
                     self.lost("Hamlib has stopped answering. Is the radio still switched on and plugged in?")
                 except (ValueError, TypeError, IndexError):
                     self.lost("What answers there doesn't talk like Hamlib.")
+        self.over = True
         self.drop()
         time.sleep(0.2)
-        os._exit(0)
+        os._exit(0)                             # over on purpose; any other end means: try again
+
+    def watch(self):
+        """Has the line to Dashboard died? In a thread of its own, since the main loop may be waiting for a slow radio."""
+        while ALONE and time.monotonic() - self.heard < ALONE:
+            time.sleep(0.2)
+        if ALONE and not self.over:
+            print("nothing has come from Dashboard for too long", file=sys.stderr)
+            sender = self.sender
+            if sender:
+                sender.jobs.put(None)           # ends a sending
+                sender.join(4)
+            os._exit(4)                         # rigctl ends with its input; the guard ends a sending that is left
 
 
 def guard(settings, memory, into, out):
@@ -626,7 +642,9 @@ def guard(settings, memory, into, out):
         time.sleep(0.2)
 
 
-FIXED = None
+FIXED, ALONE = None, None
+if "--alone" in sys.argv[1:-1]:
+    ALONE = float(sys.argv[sys.argv.index("--alone") + 1])
 if "--settings" in sys.argv[1:-1]:
     with open(sys.argv[sys.argv.index("--settings") + 1], encoding="utf-8") as f:
         FIXED = json.load(f)

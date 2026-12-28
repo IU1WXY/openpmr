@@ -312,7 +312,7 @@ class Talk:
 
 class Check:
     def __init__(self, folder, settings, send, hz, page_hold=None, page_once=None, band=None, log=None):
-        self.band, self.log, self.was, self.asked = band, log, None, []     # band: only listening, and inside it
+        self.band, self.log, self.was, self.asked, self.hand = band, log, None, [], False     # band: only listening, and inside it
         self.folder, self.settings, self.send, self.hz, self.page_hold, self.page_once = folder, settings, send, hz, page_hold, page_once
         self.good = self.bad = self.open = 0
         self.about, self.press, self.why, self.talks = {}, 0, "", []
@@ -431,7 +431,7 @@ class Check:
                 times.append(m["_t"] - t)
             if not (m and a and a["type"] == "done" and m["_t"] - t <= 3):
                 wrong.append(f"{hz} Hz ({a.get('why') or 'not in state within 3 s' if a else 'no answer'})")
-            time.sleep(0.7)                     # long enough for it to look at its radio again
+            time.sleep(1.6)                     # Hamlib repeats what it was told for a second; after that, a hand at the radio shows
             self.alone()
         seen = f"; a tune shows after {statistics.median(times):.3f} s (median), {max(times):.3f} s at worst" if times else ""
         self.say(not wrong, f"20 tunes from {lo} to {hi} Hz{seen}", f"{len(wrong)} of 20 tunes failed: {'; '.join(wrong[:3])}{seen}")
@@ -444,14 +444,14 @@ class Check:
         for what, m in {"a frequency it doesn't cover": {"hz": 9e14}, "a mode that doesn't exist": {"hz": self.asked[-1], "mode": "NO-SUCH"}}.items():
             a = c.ask(type="tune", **m)
             self.say(a and a["type"] == "refused", f"it refuses {what}", f"it doesn't refuse {what}")
-        time.sleep(0.7)
+        time.sleep(1.6)
         self.alone()
 
     def alone(self):
         """Somebody at the radio goes before any check."""
         ours, c = [self.was["hz"], *self.asked], self.c
         if any(m["sending"] or all(abs(m["hz"] - hz) > near(hz) for hz in ours) for m in c.all("state", 0) if m["hz"]):
-            self.was = None                     # and nothing is put back
+            self.was, self.hand = None, True    # and nothing is put back
             raise Somebody
 
     def put_back(self):
@@ -459,6 +459,7 @@ class Check:
         was = self.was
         if not was:
             return
+        self.alone()
         for c in (self.c, None):
             c = c if c and not c.ended else self.start()
             c.wait(lambda m: m.get("type") == "state" and m["hz"], 10)
@@ -768,6 +769,18 @@ class Check:
             off = c.sending(False, 5, t)
             self.say(ok and off, "a longer sending ends too when nothing comes from Dashboard any more", "nothing came from Dashboard for 5 seconds, not even a ping, and a longer sending still went on")
             over()
+            t = time.monotonic()
+            touch(new=True)
+            touch(self.page_once)
+            touch(down=False)
+            c.sending(True, 1, t)
+            while not (off := c.sending(False, 0.9, t)) and time.monotonic() < t + 15:
+                c.say(type="ping")
+            if off:
+                self.say(off.get("ended") == "done", "a longer sending that comes to its end says done", f'nobody ended a longer sending, it came to its end, and its "ended" is {off.get("ended")}, not done')
+            else:
+                self.skip("how a longer sending ends by itself: this one takes more than 15 s")
+                over()
 
     # ---- sending
     def hold(self, c, seconds, press):
@@ -914,13 +927,18 @@ class Check:
             except KeyboardInterrupt:
                 self.say(False, "", "stopped before the end")
             except Somebody:
-                print("  --     somebody uses the radio: stopped, and nothing is put back")
-                self.c.end()
-                return 3
+                pass                            # put_back sees nothing to put back
             finally:
                 for s in STOPS:
                     signal.signal(s, signal.SIG_IGN)
-                self.put_back()
+                try:
+                    self.put_back()
+                except Somebody:
+                    pass
+            if self.hand:
+                print("  --     somebody uses the radio: stopped, and nothing is put back")
+                self.c.end()
+                return 3
             if self.talks:
                 self.c = self.talks[-1]
                 self.over()

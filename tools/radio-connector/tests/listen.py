@@ -2,6 +2,7 @@
 command line too, and hands it on to the real rigctl with a radio that doesn't exist.
 Usage: python3 listen.py [KIND]     KIND as in with_radio.py: kept (without one), or sim"""
 import contextlib
+import fcntl
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -134,12 +136,32 @@ def main():
         time.sleep(1)
         say("with Sender and guard at work, and do_send saying T 1 itself: no sending", a and not c.sending(True, 0.5, 0), a and (a.get("why") or a["type"]))
         c.end()
+        print("-- the line dies without a word", flush=True)
+        c = Talk(FOLDER, {**about, "listen": ["--listen-only", "--alone", "3"]}, settings, listen=True)
+        c.wait(lambda m: m.get("type") == "radio" and m.get("name"), 10)
+        for _ in range(5):
+            time.sleep(1)
+            here = c.ask(type="ping", seconds=1)
+        t = time.monotonic()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            c.p.wait(10)
+        took = time.monotonic() - t
+        time.sleep(1)
+        say("while pings come it stays; 3 s after the last it ends by itself, not with 0, and leaves nothing", here and c.p.returncode == 4 and 2.5 < took < 4.5 and not c.left(), f"{c.p.returncode} after {took:.1f} s")
+        c.end()
+
         wrong, n = keyed(log)
         say(f"of {n} lines that Hamlib got, none but questions, frequencies, modes and T 0", n > 200 and not wrong, "; ".join(wrong[:3]))
         with open(log, "a") as f:
             f.write("T 1\n")
         say("(this look at the lines does find a T 1)", keyed(log)[0] == ["T 1"])
         if kind == "sim":
+            both = os.openpty()                 # the simulated radio takes "only for me" off its own cable, so this is another one
+            fcntl.ioctl(both[1], termios.TIOCEXCL)
+            c = Talk(FOLDER, about, {**settings, "port": os.ttyname(both[1])}, listen=True)
+            m = c.wait(lambda m: m.get("type") == "radio", 20)
+            say("another program has the cable: no name, and why", m and m["name"] is None and "other program" in m["why"], m and m.get("why"))
+            c.end()
             simlog.seek(0)
             say("the simulated radio was never told to send", "PTT 1" not in simlog.read())
         for p in started:
