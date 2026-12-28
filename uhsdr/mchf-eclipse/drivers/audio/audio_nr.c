@@ -48,6 +48,7 @@ typedef struct NoiseReduction // declaration
 
 
 NoiseReduction __MCHF_SPECIALMEM 	NR; // definition
+MultiModeBuffer_t __MCHF_SPECIALMEM mmb;    // the buffers between the audio interrupt and the noise reduction
 NoiseReduction2 NR2; // definition
 
 __IO int32_t NR_in_head = 0;

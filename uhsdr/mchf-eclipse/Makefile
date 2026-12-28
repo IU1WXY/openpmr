@@ -297,7 +297,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     COMPILEFLAGS += -DPMR171_ROMTAB
     SRC += $(PMR171_FW)/ft8/fx_tx.c $(PMR171_FW)/ft8/fx_seq.c $(PMR171_FW)/ft8/fx_run.c   # the send: unreferenced in the receive-only image, so dropped by --gc-sections
     # ft8_lib: objects in build-ftl/ (the submodule tree stays clean), its own warnings off (not ours to fix)
-    FTL_SRC := $(FTL)/ft8/constants.c $(FTL)/ft8/crc.c $(FTL)/ft8/encode.c $(FTL)/ft8/message.c $(FTL)/ft8/text.c   # FT8/FT4 decoding, the send's encoder too; no fx_seq.c (encode.c: the SNR estimate re-makes the tones); KISS FFT is FreeDV's copy (drivers/freedv), already linked
+    FTL_SRC := $(FTL)/ft8/constants.c $(FTL)/ft8/crc.c $(FTL)/ft8/encode.c $(FTL)/ft8/message.c $(FTL)/ft8/text.c $(FTL)/fft/kiss_fft.c   # FT8/FT4 decoding, the send's encoder too; no fx_seq.c (encode.c: the SNR estimate re-makes the tones); KISS FFT for FT8, FT4 and JS8 is its own copy, the one the host tests run
     INC_DIRS += -I$(PMR171_FW)/arena -I$(PMR171_FW)/sbflip -I$(PMR171_FW)/ft8 -I$(FTL) -I$(PMR171_FW)/wspr -I$(PMR171_FW)/olivia -I$(PMR171_FW)/rsmp
     # JS8 receive; its tables generated from the js8call submodule with the words of JSC's list radio_words.txt keeps
     # and its grids by rule (docs/reports/js8-words-step1.md); the full list stays with the phone or laptop
