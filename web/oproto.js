@@ -793,7 +793,7 @@
   // Value checks the radio makes on what a client sends (as firmware/oproto does).
   function checkValues(type, f) {
     const bad = (type === T.HELLO && f.max_payload < CLIENT_MIN) || (type === T.CONTROL && f.want > 1)
-      || (type === T.SUBSCRIBE && !(f.stream >= Stream.STATE && f.stream <= Stream.GPS))
+      || (type === T.SUBSCRIBE && !Object.values(Stream).includes(f.stream))
       || (type === T.PTT && f.on > 1) || (type === T.TEXT_SEND && !(f.target >= 1 && f.target <= 5))
       || (type === T.MEM_SET && f.mode > MODE_MAX) || (type === T.CHAN_READ && f.count === 0) || (type === T.AUDIO && f.format !== 1 && f.format !== 2)
       || (type === T.MENU_READ && f.count === 0) || (type === T.MENU_ITEM && f.kind >= MENU_KINDS.length)

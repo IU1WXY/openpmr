@@ -5,7 +5,8 @@
  * the dial.  Each block has its own scale: the samples are multiplied by 2^shift, 0 to 8, as far as the block's
  * strongest one allows.  A quiet band keeps the codec's 24 bits that way, and a strong signal still fits.
  * The main loop sends whole frames with opiq_pump, only while the link has room for the largest reply besides, and
- * lets go what waits while the radio sends or a flash backup runs.  The ring full (a pass over 107 ms, or a client
+ * lets go what waits while the radio sends or a flash backup runs.  The tap doesn't run while the radio sends (the
+ * receive processor doesn't): that time isn't counted, and the frame begun before it is lost (opiq_cut).  The ring full (a pass over 107 ms, or a client
  * not reading), the newest frames are lost; the counter still counts them, so the client sees the gap.
  * One writer (the interrupt) and one reader (the main loop), no lock: head moves only in opiq_tap, tail only in the rest. */
 #ifndef OPIQ_H
@@ -25,7 +26,8 @@
 #define OPIQ_WIRE        (OPROTO_HEADER + OPIQ_PAYLOAD + 2u)   /* 920 */
 #define OPIQ_SLOTS       24u       /* 23 whole frames (107 ms) wait for the main loop; the 24th fills */
 #define OPIQ_RATE        214u      /* frames a second, as SUBSCRIBED tells it */
-#define OPIQ_KEEP        1032u     /* room left for replies: the largest frame there is */
+#define OPIQ_KEEP        2080u     /* room left: the largest reply (1032), and a frame of sound (491) and a row of SPECTRUM (536) that
+                                    * may go after this one before the cable takes a load; two frames a load, 1 needed */
 #define OPIQ_SHIFT_MAX   8u        /* the codec's 24 bits against the stream's 16 */
 
 struct opiq_slot {
@@ -40,6 +42,7 @@ struct opiq {
     volatile uint32_t centre;       /* set by the main loop, taken at each frame's start */
     volatile uint32_t head, tail;   /* whole frames: head - tail of them; both 0 at each start */
     volatile uint8_t on;
+    volatile uint8_t cut;           /* set by the main loop: the tap starts a new frame */
     uint8_t block;                  /* blocks in the frame being filled */
     uint16_t counter;               /* frames made, sent or dropped */
     uint32_t full, sent;            /* frames lost to a full ring; frames sent */
@@ -49,6 +52,9 @@ struct opiq {
 void opiq_set(struct opiq *a, bool on);
 /* The audio interrupt: n samples, a multiple of OPIQ_BLOCK, full scale 32768.  Does nothing while off. */
 void opiq_tap(struct opiq *a, const float *i, const float *q, unsigned n);
+/* Main loop, while the radio sends: what comes next doesn't follow on what came before.  The tap leaves the frame it was
+ * filling and counts one lost, so the client sees the break. */
+void opiq_cut(struct opiq *a);
 /* Main loop: sends up to max whole frames on l while room (the port's free bytes) leaves OPIQ_KEEP; with quiet (the
  * radio sends, a backup runs) it sends none and lets go what waits.  Returns the frames sent. */
 unsigned opiq_pump(struct opiq *a, struct oproto_link *l, size_t room, unsigned max, bool quiet);

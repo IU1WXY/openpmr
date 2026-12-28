@@ -14,8 +14,14 @@ void opiq_set(struct opiq *a, bool on)
     OPIQ_BARRIER();
     a->tail = a->head = 0;
     a->block = 0;
+    a->cut = 0;
     OPIQ_BARRIER();
     a->on = on ? 1u : 0u;
+}
+
+void opiq_cut(struct opiq *a)
+{
+    a->cut = 1;
 }
 
 static inline int16_t sat(float v)
@@ -27,6 +33,11 @@ void opiq_tap(struct opiq *a, const float *i, const float *q, unsigned n)
 {
     if (!a->on)
         return;
+    if (a->cut) {
+        a->cut = 0;
+        a->block = 0;
+        a->counter++;
+    }
     for (; n >= OPIQ_BLOCK; n -= OPIQ_BLOCK, i += OPIQ_BLOCK, q += OPIQ_BLOCK) {
         struct opiq_slot *s = &a->slot[a->head % OPIQ_SLOTS];
         const unsigned b = a->block;

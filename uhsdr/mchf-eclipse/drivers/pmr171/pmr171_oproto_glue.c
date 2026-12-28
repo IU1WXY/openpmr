@@ -135,7 +135,7 @@ struct op_port {
     char client[OPROTO_NAME_MAX + 1];
     bool settings_on;                       /* this session read the menu or a setting: pushes go */
     bool ft8_on;                            /* this session sent an FT8 command: FT8_LIST pushes go */
-    struct { uint8_t rate; uint16_t points; uint32_t last_ms; } sub[OPS_IQ + 1];
+    struct { uint8_t rate; uint16_t points; uint32_t last_ms; } sub[OPS_END];
     uint32_t tx_state_ms;                   /* link-keyed: this port's last TX_STATE; one shared time let the first port starve the second */
     bool gps_once;                          /* a SUBSCRIBE to stream 6: one GPS at once */
     struct oproto_state last_state;
@@ -2121,10 +2121,14 @@ static void streams_poll(uint32_t now)
     if (P == &ports[0] && P->sub[OPS_AUDIO].rate)   /* whole frames, each only with OP_RESERVE left for replies */
         (void)oprxa_pump(&rxa, &P->link, port_room(), OP_RESERVE, OPRXA_SLOTS);
     if (P == &ports[0] && P->sub[OPS_IQ].rate) {    /* after the sound; none while the radio sends or a backup runs */
-        iq.centre = df.tune_new + freq_delta()      /* 0 Hz of the I/Q in rx_hz's terms: the LO, off the dial by the shift */
-            + (uint32_t)(ts.dmod_mode == DEMOD_CW ? RadioManagement_GetCWDialOffset() : 0)
-            + (uint32_t)AudioDriver_GetTranslateFreq();
-        (void)opiq_pump(&iq, &P->link, port_room(), OPIQ_SLOTS, ts.txrx_mode == TRX_MODE_TX || rxa.held);
+        const bool tx = ts.txrx_mode == TRX_MODE_TX;
+        if (tx)
+            opiq_cut(&iq);                  /* the frame begun before it doesn't go on after it; the middle stays: in split the dial is TX's now */
+        else
+            iq.centre = df.tune_new + freq_delta()  /* 0 Hz of the I/Q in rx_hz's terms: the LO, off the dial by the shift */
+                + (uint32_t)(ts.dmod_mode == DEMOD_CW ? RadioManagement_GetCWDialOffset() : 0)
+                + (uint32_t)AudioDriver_GetTranslateFreq();
+        (void)opiq_pump(&iq, &P->link, port_room(), OPIQ_SLOTS, tx || rxa.held);
     }
 #endif
     if (due(OPS_SPECTRUM, now)) {

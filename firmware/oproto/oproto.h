@@ -182,7 +182,8 @@ enum oproto_link_kind { OPL_USB = 0, OPL_BT = 1, OPL_LAN = 2 };
  * leave the radio needing hands (RESTART today). It knows the link, not who is behind it: what relays frames for
  * somebody else (the app's hub, #269's RELAY) refuses theirs itself. */
 bool oproto_link_near(uint8_t kind);
-enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5, OPS_GPS = 6, OPS_IQ = 7 };
+enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5, OPS_GPS = 6, OPS_IQ = 7,
+    OPS_END };                          /* stays last: one past the last stream, what SUBSCRIBE and each port's list go by */
 
 #define OPROTO_MODE_MAX         7u
 #define OPROTO_SET_RX           0x01u

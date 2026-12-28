@@ -40,6 +40,7 @@ SPECS = [
                              "pa_temp_x10": -50}),
     ("subscribe", T.SUBSCRIBE, 7, {"stream": 3, "rate": 10, "points": 512}),
     ("subscribed", T.SUBSCRIBED, 7, {"stream": 3, "rate": 10, "points": 256}),
+    ("subscribe_iq", T.SUBSCRIBE, 7, {"stream": 7, "rate": 1, "points": 0}),     # test_streams_glue.c sends these bytes too
     ("ptt_on", T.PTT, 8, {"on": 1}),
     ("ptt_off", T.PTT, 9, {"on": 0}),
     ("ptt_state", T.PTT_STATE, 8, {"on": 0, "reason": 1, "txcheck": 4}),
@@ -680,6 +681,8 @@ BAD_PAYLOAD_15 = [
     ("diag_hash_long", "bad_length", T.DIAG, bytes((3, 14)) + bytes(36)),
     ("restart_empty", "bad_length", T.RESTART, b""),
     ("restart_3", "bad_value", T.RESTART, b"\x03"),
+    ("subscribe_stream_0", "bad_value", T.SUBSCRIBE, bytes((0, 1, 0, 0))),
+    ("subscribe_past_the_last", "bad_value", T.SUBSCRIBE, bytes((max(Stream) + 1, 1, 0, 0))),
     ("iq_format_2", "bad_value", T.IQ, struct.pack("<HBBI", 1, 2, 0, 14062000) + bytes(8)),
     ("iq_short", "bad_length", T.IQ, bytes(7)),
     ("audio_format_3", "bad_value", T.AUDIO, struct.pack("<HB", 1, 3) + bytes(4)),

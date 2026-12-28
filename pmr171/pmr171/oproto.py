@@ -259,8 +259,8 @@ class Stream(enum.IntEnum):
     SPECTRUM = 3
     TEXT = 4
     AUDIO = 5
-    IQ = 7
     GPS = 6
+    IQ = 7
 
 
 class OprotoError(ValueError):
@@ -610,7 +610,7 @@ def _check_values(mtype: T, f: dict) -> None:
     """Value checks the radio makes on what a client sends (as firmware/oproto does)."""
     bad = ((mtype == T.HELLO and f["max_payload"] < CLIENT_MIN)
            or (mtype == T.CONTROL and f["want"] > 1)
-           or (mtype == T.SUBSCRIBE and not Stream.STATE <= f["stream"] <= Stream.GPS)
+           or (mtype == T.SUBSCRIBE and not Stream.STATE <= f["stream"] <= max(Stream))
            or (mtype == T.PTT and f["on"] > 1)
            or (mtype == T.FT8_SEND and (f["action"] > 3 or f["parity"] > 1))
            or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 5)

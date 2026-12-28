@@ -626,7 +626,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     case OP_SUBSCRIBE: case OP_SUBSCRIBED:
         m->u.sub.stream = r8(&r); m->u.sub.rate = r8(&r); m->u.sub.points = r16(&r);
         FIXED_OK();
-        if (type == OP_SUBSCRIBE && (m->u.sub.stream < OPS_STATE || m->u.sub.stream > OPS_GPS)) return OPE_BAD_VALUE;
+        if (type == OP_SUBSCRIBE && (m->u.sub.stream < OPS_STATE || m->u.sub.stream >= OPS_END)) return OPE_BAD_VALUE;
         break;
     case OP_PTT:
         m->u.ptt.on = r8(&r);
