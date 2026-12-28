@@ -153,18 +153,21 @@ static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
  * 70 cm's image by the IF path is 22-24 dB down, the stock's too, so narrow FM there keeps the BK4819's own.
  * vu-70-side: the rest of 70 cm by the IF path, its three curves each up to the next one's frequency (vu_bench.h).  TXC_VU_70_IF_READY
  * stays 0 until the bench has read its stray lines against the stock's and reflected's counts a watt: with it 0 these rows are as if
- * they weren't here (docs/reports/vu-70-side.md).  Room for 2 m's narrow FM by the chip: a TXC_VU_NARROW row of its own */
+ * they weren't here (docs/reports/vu-70-side.md).  Room for 2 m's narrow FM by the chip: a TXC_VU_NARROW row of its own.
+ * vu-last-mends: under VU70_HZ_CHIP the BK4819's lowest level is over the band's top, so narrow FM goes by the IF path there too, by a
+ * row of its own; with TXC_VU_70_IF_READY 0 no sound has a ready row there, and that end of the band is refused (57) */
 #ifndef TXC_VU_70_IF_READY
 #define TXC_VU_70_IF_READY 0u
 #endif
 static const txc_vuc_t vu_70_a[] = { VU70_DRIVE_A }, vu_70_b[] = { VU70_DRIVE_B }, vu_70_c[] = { VU70_DRIVE_C };
-#define VU70_IF(lo, hi, start, last, c) { 6u, 2u, TXC_VU_70, TXC_VU_REST, lo, hi, VU70_LEAST_W, TXC_VU_IF, TXC_VU_70_IF_READY, start, last, 1.0f, 1.0f, c, sizeof c / sizeof c[0] }
+#define VU70_IF(what, lo, hi, start, last, c) { 6u, 2u, TXC_VU_70, what, lo, hi, VU70_LEAST_W, TXC_VU_IF, TXC_VU_70_IF_READY, start, last, 1.0f, 1.0f, c, sizeof c / sizeof c[0] }
 static const txc_vu_t vu_bands[] = {            /* the least watts: 1.8 and 3.0 W worked out, with reflected's counts a watt as forward's */
     { 6u, 2u, TXC_VU_2M, TXC_VU_ALL, 144000000u, 148000000u, VU2M_LEAST_W, TXC_VU_IF, TXC_VU_2M_IF },     /* 6: the PMR-171 (TXSW_PMR171) */
-    { 6u, 2u, TXC_VU_70, TXC_VU_NARROW, 430000000u, 450000000u, 3.0f, TXC_VU_CHIP, 1u, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0u },
-    VU70_IF(VU70_HZ_A, VU70_HZ_B - 1u, VU70_START_A, VU70_LAST_A, vu_70_a),
-    VU70_IF(VU70_HZ_B, VU70_HZ_C - 1u, VU70_START_B, VU70_LAST_B, vu_70_b),
-    VU70_IF(VU70_HZ_C, VU70_HZ_END, VU70_START_C, VU70_LAST_C, vu_70_c),
+    { 6u, 2u, TXC_VU_70, TXC_VU_NARROW, VU70_HZ_CHIP, VU70_HZ_END, 3.0f, TXC_VU_CHIP, 1u, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0u },
+    VU70_IF(TXC_VU_NARROW, VU70_HZ_A, VU70_HZ_CHIP - 1u, VU70_START_A, VU70_LAST_A, vu_70_a),
+    VU70_IF(TXC_VU_REST, VU70_HZ_A, VU70_HZ_B - 1u, VU70_START_A, VU70_LAST_A, vu_70_a),
+    VU70_IF(TXC_VU_REST, VU70_HZ_B, VU70_HZ_C - 1u, VU70_START_B, VU70_LAST_B, vu_70_b),
+    VU70_IF(TXC_VU_REST, VU70_HZ_C, VU70_HZ_END, VU70_START_C, VU70_LAST_C, vu_70_c),
 };
 
 const txc_vu_t *txc_vu_row(uint8_t model, uint8_t variant, uint32_t hz, int narrow)
@@ -301,7 +304,7 @@ static const struct { uint8_t model, variant, band; float w; } vu_tops[] = {
 };
 /* The watts the BK4819's own narrow FM gave at each of its levels, read near one frequency; 0: not read yet */
 static const struct { uint8_t model, variant, band; uint32_t hz; float w; } vu_chip_w[] = {
-    { 6u, 2u, TXC_VU_70, 430010000u, 5.45f },   /* level 0; vu-bench row 12, 26 Dec 2026 */
+    { 6u, 2u, TXC_VU_70, 430010000u, 5.45f },   /* level 0; vu-bench row 12, 26 Dec 2026.  Over the top: no narrow FM by it there (VU70_HZ_CHIP) */
     { 6u, 2u, TXC_VU_70, 446000000u, 2.13f },   /* level 0, the same row */
     { 6u, 2u, TXC_VU_70, 446000000u, 3.86f },   /* level 1; docs/reports/vu-drive.md, as the next two */
     { 6u, 2u, TXC_VU_70, 446000000u, 5.7f },    /* level 2 */

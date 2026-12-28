@@ -52,6 +52,11 @@
 #define VU70_HZ_B     446000000u    /* 446.000 */
 #define VU70_HZ_C     449990000u    /* 449.990 */
 #define VU70_HZ_END   450000000u
+/* vu-last-mends: narrow FM from the microphone keys by the BK4819's own FM from here up, by the IF path under it.  Its lowest level
+ * gives 5.45 W at 430.010 (row 12), over the band's 5 W top, and 2.13 W at 446.000.  WORKED OUT, not read: by a straight line in log
+ * watts between those two it gives 4.85 W here, and 5.97 W, under the 6 W stop, on a radio or a supply that gives 1.23 times the
+ * watts (the stock's FM at 13.8 V over 12.0 V).  Level 0 read at 432 and 435 MHz moves this line or ends it */
+#define VU70_HZ_CHIP  432000000u
 #define VU70_DRIVE_A  /* worked out: */ { 0.0481f, 0.060f }, { 0.0602f, 0.234f }, { 0.0752f, 0.651f }, /* read: */ { 0.0921f, 1.351f }, { 0.1151f, 2.571f }, { 0.1438f, 4.107f }
 #define VU70_DRIVE_B  /* worked out: */ { 0.0817f, 0.060f }, { 0.1021f, 0.234f }, /* read: */ { 0.1280f, 0.658f }, { 0.1600f, 1.46f }, { 0.2000f, 2.72f }, { 0.2500f, 4.16f }
 #define VU70_DRIVE_C  { 0.0921f, 0.060f }, { 0.1151f, 0.234f }, { 0.1438f, 0.651f }, { 0.1797f, 1.450f }, { 0.2246f, 2.638f }

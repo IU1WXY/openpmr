@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "vu_bench.h"
 #include "meters.h"
 #include "txcarrier.h"
 
@@ -86,6 +87,15 @@ static void t_rows(void)
     CHECK(txc_vu_row(6, 2, 446000000u, 1) == txc_vu_band(6, 2, 446000000u) && txc_vu_band(6, 2, 446000000u)->path == TXC_VU_CHIP, "narrow FM stays the BK4819's");
     CHECK(row(429999999u) == NULL && row(450000001u) == NULL && txc_vu_row(6, 1, 446000000u, 0) == NULL && txc_vu_row(5, 2, 446000000u, 0) == NULL, "off the band, or another radio");
     CHECK(txc_vu_row(6, 2, 146520000u, 0) == txc_vu_row(6, 2, 146520000u, 1), "2 m has one row");
+    /* vu-last-mends: narrow FM by the BK4819 only where its lowest level, straight in log watts between the two read, is under the band's 5 W,
+     * and under the 6 W stop at 1.23 times the watts; under that by the IF path, on the rest's own numbers */
+    for (uint32_t hz = 430000000u; hz <= 450000000u; hz += 10000u) {
+        const txc_vu_t *n = txc_vu_row(6, 2, hz, 1), *r = row(hz);
+        const float x = hz < 430010000u ? 0.0f : (float)(hz - 430010000u) / 15990000.0f, w = 5.45f * powf(2.13f / 5.45f, x);
+        CHECK(n && txc_vu_ready(n) && n->least_w == 3.0f && n->path == (hz < VU70_HZ_CHIP ? TXC_VU_IF : TXC_VU_CHIP), "%u Hz: narrow FM's path", (unsigned)hz);
+        CHECK(n && (n->path != TXC_VU_CHIP || (w < txc_vu_top_w(n) && 1.23f * w < TXC_VU_CAP_W)), "%u Hz: %f W at the lowest level", (unsigned)hz, (double)w);
+        CHECK(n && r && (n->path != TXC_VU_IF || (n != r && n->curve == r->curve && txc_vuf_top(n, hz) == txc_vuf_top(r, hz) && n->f_start == r->f_start)), "%u Hz: the rest's numbers", (unsigned)hz);
+    }
     for (uint32_t hz = 430000000u; hz <= 450000000u; hz += 10000u)
         CHECK(row(hz) && row(hz)->path == TXC_VU_IF && row(hz)->band == TXC_VU_70 && txc_vu_ready(row(hz)) && row(hz)->least_w == 3.0f && txc_vuf_gain(row(hz), hz) == 1.0f, "%u Hz: its row", (unsigned)hz);
     CHECK(row(445999999u) == row(430000000u) && row(446000000u) != row(445999999u) && row(449989999u) == row(446000000u) && row(449990000u) == row(450000000u), "the three stretches");

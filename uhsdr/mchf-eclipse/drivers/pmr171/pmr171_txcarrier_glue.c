@@ -32,6 +32,7 @@ static int vu_under(uint32_t hz, uint8_t *limit_w, float *need_w);
 __attribute__((used)) volatile uint16_t pmr171_txc_fails;
 __attribute__((used)) volatile uint16_t pmr171_txc_unkey_fails; /* unkey writes that never went out */
 static uint8_t txc_fault;       /* one did, or no unkey plan: every key-up is refused until a restart */
+static uint8_t txc_left;        /* vu-join: V/UHF's carrier-off at the unkey never went out: 1 since the unkey, 2 being tried, 3 given up */
 static volatile uint8_t txc_inv_sb; /* the key-up's txc_invert_sb, read by the TX DSP */
 static uint8_t txc_keyed;       /* step 8 began: the unkey undoes it */
 static uint8_t txc_dsp;         /* packet-bench-2: the key-up's dsp_sound, kept to its unkey: the source may change meanwhile */
@@ -355,10 +356,13 @@ static int txc_once(const txc_op_t *o, int keyed)
 /* tx-review-4 finding 2: an unkey BK4819 write waits out a busy SPI2 (the display's DMA,
  * the panel), up to TXC_UNKEY_TRIES tries 1 ms apart; one that never goes out latches
  * the fault, so nothing keys again over a BK4819 left in its TX state. tx-review-5 finding 4:
- * the Si5351 receive state and the exp 7 code the same, so CLK2 is never left in TX unlatched. */
+ * the Si5351 receive state and the exp 7 code the same, so CLK2 is never left in TX unlatched.
+ * vu-last-mends: once V/UHF's carrier-off has had all its tries, one for each BK4819 write left, as Pmr171TxCarrier_LeftTick writes
+ * them again: 200 tries of up to 6 ms each passed the stall guard's 1.0 s, and its restart lost the warning */
 static int txc_unkey_op(const txc_op_t *o)
 {
-    for (unsigned t = 0; t < TXC_UNKEY_TRIES; t++)
+    const unsigned tries = txc_left != 0u && o->kind == TXC_OP_BK ? 1u : TXC_UNKEY_TRIES;
+    for (unsigned t = 0; t < tries; t++)
     {
         if (t != 0u)
         {
@@ -798,7 +802,6 @@ float Pmr171TxCarrier_FmLowW(void)
 /* vu-join: V/UHF's carrier goes down first at an unkey, before the receive tune changes the path; the stock's own writes
  * follow in its order, this same one among them (txc_unkey) */
 static const txc_op_t txc_off = { TXC_OP_BK, 0x30, 0, 0, 0x0000 };
-static uint8_t  txc_left;        /* that write never went out: 1 since the unkey, 2 being tried, 3 given up */
 static uint32_t txc_left_ms;     /* the first try after the unkey */
 
 /* The carrier off, then the unkey's other BK4819 writes, so receive comes back; not its Si5351 and expander writes, which

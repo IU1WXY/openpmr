@@ -152,7 +152,8 @@ typedef struct {
     float   target_w, least_w;
 } txc_vu_loop_t;
 /* The row a sound keys by at hz; NULL: none.  A row that isn't ready gives way to the band's first: with TXC_VU_70_IF_READY 0 every
- * sound on 70 cm finds the BK4819's own row, which refuses all but narrow FM (70, 80, 81) */
+ * sound on 70 cm finds the BK4819's own row, which refuses all but narrow FM (70, 80, 81); under VU70_HZ_CHIP it has none, and the
+ * IF path's, not ready, refuses every sound (57) */
 const txc_vu_t *txc_vu_row(uint8_t model, uint8_t variant, uint32_t hz, int narrow);
 const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* narrow FM's */
 int     txc_vu_narrow(const txc_in_t *in);              /* 1: narrow FM with the microphone's sound */
