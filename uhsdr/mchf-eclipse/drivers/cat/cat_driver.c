@@ -27,6 +27,7 @@
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_chanui_glue.h"   // review-251b R2: a CAT frequency names no channel
+#include "pmr171_modekey_glue.h"  // sb-pick: a side the program names is held
 #else
 #define Pmr171PttStop_ProgramOff() ((void)0)
 #endif
@@ -361,7 +362,13 @@ bool CatDriver_Ft817_EEPROM_RW_Func(bool readEEPROM, uint16_t addr, uint8_t* dat
             )
             {
                 // we have to switch active vfo
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+                Pmr171ModeKey_Prog(1);    // sb-pick: a side the program named stays
+#endif
                 UiAction_ToggleVfoAB();
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+                Pmr171ModeKey_Prog(0);
+#endif
                 retval = true;
             }
             break;
@@ -769,6 +776,12 @@ static void CatDriver_HandleCommands()
                 RadioManagement_SetDemodMode(new_mode);
                 UiDriver_UpdateDisplayAfterParamChange();
             }
+#ifdef PMR171_BOARD
+            if (resp[0] == 0 && (new_mode == DEMOD_LSB || new_mode == DEMOD_USB))
+            {
+                Pmr171ModeKey_ProgSide(); // sb-pick: as CAT's mode set, the side in use already too
+            }
+#endif
         }
         break;
         case FT817_PTT_ON:
@@ -791,8 +804,12 @@ static void CatDriver_HandleCommands()
                 bc = 1;
                 break;
             }
+            Pmr171ModeKey_Prog(1);    // sb-pick: a side the program named stays
 #endif
             UiAction_ToggleVfoAB();
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171ModeKey_Prog(0);
+#endif
             resp[0] = 0;
             bc = 1;
             break;
