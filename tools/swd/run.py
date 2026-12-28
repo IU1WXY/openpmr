@@ -1391,16 +1391,19 @@ def run_guards(rec, unit=False):
         raise Refused("another openocd is running (pid %s)" % ", ".join(pids))
     rc, out = openocd(GUARD_CMDS[:-1] + ["mdw 0x%08x 3" % UID_ADDR, "shutdown"] if unit else GUARD_CMDS,
                       60, rec, "guards", hide=(UID_ADDR, 3) if unit else None)
-    alive, volt, failed = PROBE_LINES[PROBE]
-    if failed in out or not re.search(alive, out):
-        raise Refused("probe not answering: %s" % first_error(out))
-    m = re.search(volt, out)
-    if not m:
-        raise Refused("probe gave no target voltage")
-    v = float(m.group(1))
-    if not V_MIN <= v <= V_MAX:
-        raise Refused("target voltage %.2f V outside %.1f-%.1f V: radio off, battery "
-                      "flat, or the 3V3 sense pin not on the board" % (v, V_MIN, V_MAX))
+    v, by = None, "over the shared USB cable"
+    if not os.environ.get("OPENPMR_SHARE"):                  # usbshare.py run: the radio itself answers, and there is no probe to ask
+        alive, volt, failed = PROBE_LINES[PROBE]
+        if failed in out or not re.search(alive, out):
+            raise Refused("probe not answering: %s" % first_error(out))
+        m = re.search(volt, out)
+        if not m:
+            raise Refused("probe gave no target voltage")
+        v = float(m.group(1))
+        by = "%.2f V" % v
+        if not V_MIN <= v <= V_MAX:
+            raise Refused("target voltage %.2f V outside %.1f-%.1f V: radio off, battery "
+                          "flat, or the 3V3 sense pin not on the board" % (v, V_MIN, V_MAX))
     reads = parse_reads(out)
     cpuid = words_at(reads, CPUID, 1)
     if rc != 0 or cpuid is None:
@@ -1419,9 +1422,9 @@ def run_guards(rec, unit=False):
     level = 0 if rdp == 0xAA else 2 if rdp == 0xCC else 1
     sw, swap = (optsr[0] >> IWDG1_SW_BIT) & 1, (optsr[0] >> SWAP_BANK_BIT) & 1
     g = {"voltage": v, "rdp": rdp, "level": level, "iwdg1_sw": sw, "swap_bank": swap}
-    line = ("guards ok: %.2f V, Cortex-M7 r%dp%d, dev 0x%03x rev 0x%04x (%s), "
+    line = ("guards ok: %s, Cortex-M7 r%dp%d, dev 0x%03x rev 0x%04x (%s), "
             "RDP level %d (0x%02x), IWDG1_SW %d, SWAP_BANK %d"
-            % (v, (cpuid >> 20) & 0xF, cpuid & 0xF, idc[0] & 0xFFF, idc[0] >> 16,
+            % (by, (cpuid >> 20) & 0xF, cpuid & 0xF, idc[0] & 0xFFF, idc[0] >> 16,
                DEV_IDS[idc[0] & 0xFFF], level, rdp, sw, swap))
     if unit:
         u = words_at(reads, UID_ADDR, 3)

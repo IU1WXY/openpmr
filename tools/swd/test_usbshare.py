@@ -13,7 +13,7 @@ import time
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_run import Rig, app, symbol_rig  # noqa: E402
+from test_run import Rig, app, diag_mem, diag_rig, symbol_rig  # noqa: E402
 from test_usbpeek import M, Radio, T, rx  # noqa: E402
 
 import usbshare as S  # noqa: E402
@@ -490,6 +490,29 @@ def test_run_row_by_the_share_prints_the_probes_lines(shared):
     usb = rig.run(*args, "--usb", "--port", s.sock)
     assert probe.returncode == usb.returncode == 0, probe.stdout + usb.stdout
     keep = lambda p: [x for x in p.stdout.splitlines()[1:] if not x.startswith("record: ")]  # noqa: E731
+    assert keep(usb) == keep(probe)
+
+
+@pytest.mark.parametrize("row", ["symbol", "diag"])
+def test_a_probe_row_runs_unchanged_over_the_share(shared, row):
+    """The same command line as with the ST-Link: only openocd on PATH is another, as usbshare.py run sets it."""
+    rig = shared.rig
+    if row == "symbol":
+        args = ("symbol", symbol_rig(rig), "--sym", "ts", "--words", "200")
+    else:
+        args = ("diag", diag_rig(rig))
+        diag_mem(rig)
+    probe = rig.run(*args)
+    _, s, _ = shared()
+    rig.mem["words"].update({"0xe000ed00": 0x411FC271, "0x5c001000": 0x20036450, "0x5200201c": 0x0BC6AAF0})   # which chip, as the stand-in openocd says
+    over = rig.tmp / "standin_openocd.py"                     # the shim itself, by a name the test guard takes; it reads the share alone
+    over.write_text("import runpy\nrunpy.run_path(%r, run_name='__main__')\n" % str(SHIM))
+    (rig.bindir / "openocd").write_text("#!/bin/sh\nexec %s -I %s \"$@\"\n" % (sys.executable, over))
+    rig.env.update(OPENPMR_TEST_SHARE=s.sock, OPENPMR_SHARE=s.sock)
+    usb = rig.run(*args)
+    assert probe.returncode == usb.returncode and len(probe.stdout) > 200, probe.stdout + usb.stdout
+    assert "over the shared USB cable" in usb.stdout and " V, Cortex" not in usb.stdout
+    keep = lambda p: [x for x in p.stdout.splitlines() if not x.startswith(("record: ", "guards ok"))]  # noqa: E731
     assert keep(usb) == keep(probe)
 
 
