@@ -568,6 +568,7 @@ impl Server {
     }
     pub fn addr(&self) -> SocketAddr { self.addr }
     /// The SHA-256 of the certificate, hex: what a device pins.
+    #[cfg(test)]
     pub fn pin(&self) -> String { hex(&self.sh.pin) }
     /// A new code for one device, in place of any before it.
     pub fn new_code(&self) -> io::Result<()> { self.sh.new_code() }
@@ -592,6 +593,7 @@ impl Server {
         (live.iter().map(|l| l.key_hash.clone()).collect(), holds)
     }
     /// Connections now, strangers' too.
+    #[cfg(test)]
     pub fn conns(&self) -> usize { lock(&self.sh.conns).0 }
 }
 
