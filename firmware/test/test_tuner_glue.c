@@ -790,7 +790,16 @@ static void t_stages_keyup(void)
     s_held = 24; ts.power_level = 24;            /* a protection holds step 6 */
     for (unsigned i = 0; i < 40u; i++) s_pass(0.8);
     OCHECK(!o_up() && said && strstr(said, "PA cooling"), "a held level: said %s", said ? said : "nothing");
-    s_held = 0; kup = 0; s_wait(31000);
+    s_held = 0; s_wait(31000);
+    s_idle(); pmr171_tuner_on = 1; s_load = 12.5;
+    for (unsigned i = 0; i < 100u; i++) s_pass(0);
+    (void)Pmr171Tuner_LinkStart(0);
+    for (unsigned i = 0; i < 200u || (i < 400u && ts.txrx_mode != TRX_MODE_TX); i++) s_pass(0);
+    const _Bool up = tuning && ts.txrx_mode == TRX_MODE_TX;
+    s_held = 28; held_level = 28; ts.power_level = 28;     /* step 2 */
+    for (unsigned i = 0; i < 40u; i++) s_pass(0);
+    OCHECK(up && !tuning && said && strstr(said, "PA cooling"), "a held level, own tuner: said %s", said ? said : "nothing");
+    s_held = 0; held_level = 0; s_load = 0; kup = 0; s_wait(31000);
     OCHECK(s_floor == 0u, "the watts table's floor isn't the stage's step in %u passes", s_floor);
 }
 static void t_stages(void)
