@@ -133,11 +133,9 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
  * band's row, with its case in test_txswitch; its drive has its own row (eepromcal_vup_factor), and the words that say
  * "FM only" change with it (txrefuse.c, txpolicy.c, web/oproto.js). */
 #define M(m) (1u << (m))
-/* vu-2m-drive: 2 m keys by the IF path (txcarrier.c vu_bands), which carries every mode.  WAITING ON THE BENCH: none is
- * open yet but FM (70).  Each goes in here, as M(TXP_MODE_CW), when its signal has been looked at on 2 m; all of them:
- * M(TXP_MODE_CW) | M(TXP_MODE_LSB) | M(TXP_MODE_USB) | M(TXP_MODE_AM) | M(TXP_MODE_DIGI).
- * vu-70-side: 70 cm's the same, in TXSW_VU_70_OPEN, with txcarrier.c's TXC_VU_70_IF_READY: without that one they stay refused (70). */
-/* vu-open: LSB and USB by the band's own step.  CW, AM and data in none: nobody has read the stock's stray signals in them */
+/* vu-2m-drive, vu-70-side: the IF path carries every mode on both bands (txcarrier.c vu_bands), by TXC_VU_2M_READY and TXC_VU_70_IF_READY.
+ * vu-open: LSB and USB go in by the band's own step (vu_open.h).  CW, AM and data in none: nobody has read the stock's stray signals in
+ * them, and the owner's bar goes by band and mode.  FM is in the table, and shut by txcarrier.c wherever it would go by the IF path */
 #define VU_MODES(bit) ((PMR171_VU_OPEN & (bit)) ? M(TXP_MODE_LSB) | M(TXP_MODE_USB) : 0u)
 #ifndef TXSW_VU_2M_OPEN
 #define TXSW_VU_2M_OPEN VU_MODES(VU_2M_SB)

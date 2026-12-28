@@ -91,6 +91,33 @@ static void t_refusals(void)
     CHECK(txr_spur(28500000u) && txr_spur(50100000u) && !txr_spur_shut(28500000u) && txr_spur(146520000u) == !ON(2), "10 m and 6 m as before");
 }
 
+/* each lock by itself, whatever the others say: a key-up has to pass them all, so one gone would not show above */
+static void t_locks(void)
+{
+    const txsw_row_t *r = txsw_row(TXSW_PMR171, 2u);
+    CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 146520000u, 0)) == ON(2) && txc_vu_ready(txc_vu_row(6u, 2u, 146520000u, 1)) == ON(2), "2 m's row");
+    CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 446000000u, 1)) == ON(1) && txc_vu_ready(txc_vu_row(6u, 2u, VU70_HZ_CHIP, 1)) == ON(1), "the BK4819's own row on 70 cm");
+    CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 0)) == ON(4) && txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 1)) == ON(4), "70 cm's IF rows");
+    CHECK((txc_vu_row(6u, 2u, 446000000u, 0)->path == TXC_VU_IF) == ON(4), "and at 446 MHz");
+    CHECK(txsw_vu_unknown(r, 146520000u) == !ON(2) && txsw_vu_unknown(r, 446000000u) == !ON(5), "the confirm switch, a bit a band");
+    CHECK(txr_spur_shut(146520000u) == !ON(2) && txr_spur_shut(144000000u) == !ON(2) && txr_spur_shut(148000000u) == !ON(2) && !txr_spur_shut(446000000u), "2 m's stray signals");
+    for (uint8_t m = 0; m < TXP_MODE_COUNT; m++) {
+        const int sb = m == TXP_MODE_USB || m == TXP_MODE_LSB, fm = m == TXP_MODE_FM;
+        CHECK(txsw_vu_mode_refused(r, 146520000u, m) == !(fm || (sb && ON(2))) && txsw_vu_mode_refused(r, 446000000u, m) == !(fm || (sb && ON(4))), "the mode table, mode %u", m);
+    }
+    /* the carrier's own, on a path that is open: FM by the IF in no step, and no sound but the microphone's in sideband */
+    static const uint32_t at[] = { 146520000u, 430010000u, 446000000u };
+    for (unsigned i = 0; i < 3u; i++)
+        for (unsigned k = 0; k < 4u; k++) {
+            txc_in_t in = { .mode = TXC_FM, .fm_5k = k & 1u, .dsp_sound = (uint8_t)(k >> 1), .dial_hz = at[i], .fm_hi_hz = 30000000u, .vu_path = TXC_VU_IF, .tx_if_hz = 45000000u, .xtal_hz = 26000000u };
+            const txc_refuse_t f = txc_refused(&in);
+            in.mode = TXC_SSB;
+            const txc_refuse_t s = txc_refused(&in);
+            CHECK((f == TXC_NK_VU || f == TXC_NK_VU_MIC || f == TXC_NK_VU_NARROW) && (s == TXC_NK_VU_MIC) == (k >> 1), "%u Hz by the IF path, case %u: FM %d, sideband %d", (unsigned)at[i], k, (int)f, (int)s);
+        }
+    CHECK(!strcmp(txp_reason(TXP_REFUSED_VU_MODE), ON(6) ? "V/UHF: mode shut" : "V/UHF: FM only"), "the policy's short text: %s", txp_reason(TXP_REFUSED_VU_MODE));
+}
+
 #if PMR171_VU_OPEN >= 1
 typedef struct { float most, end, swr; unsigned ms, why; } run_t;
 
@@ -219,6 +246,7 @@ int main(int argc, char **argv)
     (void)argv;
     say = argc > 1;
     t_refusals();
+    t_locks();
 #if PMR171_VU_OPEN >= 1
     t_keyups();
 #endif

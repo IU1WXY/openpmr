@@ -109,7 +109,7 @@
 /* the meter: read while the BK4819 made the FM (row 12, 26 Dec 2026: 449.990, 446.000, 430.010), so whether the IF path's stray
  * lines add to the count is not known; forward's line as that path's, and the wait 2 m's, not looked at on 70 cm */
 #define VU70_FWD      { 101.0f, 1.45f }, { 122.0f, 2.13f }, { 226.0f, 5.45f }
-#define VU70_FWD_LINE 30.0f
+#define VU70_FWD_LINE 30.0f     /* and the BK4819's own FM's */
 #ifndef VU70_REV_LINE
 #define VU70_REV_LINE 0.0f     /* reflected's: not read, so refused (59) */
 #endif
