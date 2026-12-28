@@ -73,6 +73,13 @@
 #define TUN_LOW_DWELLS      10u     /* tune-range-3: dwells in a row under it that end a tune at a measured step, while none has been read yet:
                                      * the forward power moves with the load, so a set that reads low says nothing after one that read */
 #define TUN_RANGES          2u      /* the stock's power ranges a tune's steps were read on */
+/* tune-wire: a tune on tunestage.c's stages searches at about 1 W, where a good match shows no reflected power, and reads
+ * the sets that tied that way again at the finishing power */
+#define TUN_STAGE_MIN_W     0.2f    /* its least forward for a reading, from the raw counts (tunestage.c, fwd_least_w) */
+#define TUN_TIES            12u     /* sets kept for the finish (chosen): the finish starts when there are this many */
+#define TUN_FIN_SWR         300u    /* the finish reads only a set at or under this (tunestage.c, ok_x100) */
+#define TUN_FIN_MS          1200u   /* one set's finish at most: 3 results, then 4 steps up of 2 each, take 0.6 s */
+#define TUN_SIDE_BYP        0xFFu   /* tun_t.tie[].side: bypass */
 #define TUN_SWR_INF         0xFFFFu /* reflected at or above forward, or unread */
 #define TUN_SWR_FAILED      0u      /* the auto trigger: a failed reading (NaN or infinite watts) */
 /* The auto trigger: meter results in a row over the setting before it fires.  A
@@ -199,6 +206,13 @@ typedef struct {
     uint8_t       tot_s;            /* TOT-TIMER as stored (txpr_tot_short_s) */
     _Bool         reading;
     float         fwd_w, rev_w;
+    /* tune-wire: the power by stages. fwd_w and rev_w are then from the raw counts, rev_w 0 when none shows */
+    _Bool         staged;
+    _Bool         low_only;         /* the band never gets the finishing power */
+    _Bool         power_moving;     /* the power is on its way to this stage's: nothing is read for a set */
+    _Bool         final;            /* this reading is at the finishing power */
+    uint16_t      swr_x100;         /* the reading's SWR, or the most it can be where no reflected power shows */
+    uint8_t       stage_end;        /* the stages ended the carrier: the tun_result_t it ends with, 0 not */
     uint32_t      hz;               /* fix-133-13: the frequency a key-up now would use (the glue's tx_hz in receive); 0: not given */
     uint32_t      keyed_hz;         /* tune-keyed-band: the frequency the tune's carrier is on (the glue's tx_hz while keyed); 0: not given */
 } tun_in_t;
@@ -209,6 +223,8 @@ typedef struct {
     uint32_t relays;                /* wanted relay positions, bit = relay number */
     _Bool    relays_changed;        /* move them this tick */
     uint8_t  state;                 /* the state byte */
+    _Bool    finishing;             /* tune-wire: a set at or under TUN_FIN_SWR waits for the finishing power */
+    _Bool    restart;               /* tune-wire: start the meter's average again now */
     _Bool    changed;               /* redraw */
 } tun_out_t;
 
@@ -253,6 +269,11 @@ typedef struct {
     uint8_t       sk_byp, byp_read;
     uint16_t      byp_swr;
     float         byp_rho;
+    /* tune-wire: the finish */
+    uint8_t       fin, fin_try, n_tie, tie_i, sv_side, sv_li, sv_ci, d_side, d_li, d_ci;
+    uint16_t      s_swr, d_swr;     /* the dwell's reading; the best at the finishing power */
+    float         d_rho;
+    struct { uint8_t side, li, ci; } tie[TUN_TIES];
     tun_result_t  result;
     txp_result_t  refused;
     txpr_reason_t tripped;

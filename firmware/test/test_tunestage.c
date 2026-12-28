@@ -97,9 +97,9 @@ static void test_start(void)
                 CHECK(!o.key && o.step == 0, "a carrier with no row");
             }
         }
-    static const _Bool band_ok[TUN_BANDS + 1] = { 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0 };
+    static const _Bool full[TUN_BANDS + 1] = { 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0 };   /* 60, 6 and 4 m: about 1 W only (tune-wire) */
     for (unsigned b = 0; b <= TUN_BANDS; b++)
-        CHECK((go((uint8_t)b, 1, 0, 1300) == TSG_END_NONE) == band_ok[b], "band %u", b);
+        CHECK((go((uint8_t)b, 1, 0, 1300) == TSG_END_NONE) == (b < TUN_BANDS) && (b == TUN_BANDS || (t.low == !full[b] && t.band == (full[b] ? b : B160))), "band %u", b);
     CHECK(go(TUN_NO_BAND, 1, 0, 1300) == TSG_END_NO_ROW, "no band");
     CHECK(go(B40, 0, 30, 1300) == TSG_END_BAD_ARG && go(B40, 0, 0, 1300) == TSG_END_BAD_ARG, "a need that isn't one");
     CHECK(go(B40, 1, 0, 0) == TSG_END_SUPPLY && !o.key, "the supply not read");

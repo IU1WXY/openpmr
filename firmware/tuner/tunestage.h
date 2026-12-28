@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171 open firmware: how much power a tune uses, and when (tune-stages). One rule set for the radio's own tuner and
  * for an outside one. Readings, the supply and time go in; the power step, the carrier and why it ended come out. No
- * hardware here, and nothing is wired in yet.
+ * hardware here: pmr171_tuner_glue.c keys, sets the step and reads (tune-wire).
  *
  *   A climb    from a low step to the first that reads 0.7 W
  *   B search   about 1 W, 2.2 W at most. SWR 3 or under, 3 results in a row: D. An outside tuner, 1.5 s with none: C
@@ -20,16 +20,18 @@
  *  2. "Up to the last step under 5 W" can't be found by trying the next one, which may give twice as much. A step is taken
  *     only when the most it can give still fits, so D ends anywhere from 2.4 W to 5 W (2.0 W to 3.8 W on 160 m at 15 V).
  *  3. For the same reason C goes up only from 0.83 W or less, or from 1.0 to 1.2 W: from any other reading in B the next
- *     step might pass 2.5 W, and C stays at B's power. Closer needs each radio's own watts per step.
+ *     step might pass 2.5 W, and C stays at B's power. With the radio's own watts per step (tsg_unit) the step is judged by them.
  *  4. Step 10 is not "about 3 W or less" on every band: the bench read 4.4 W on 80 m and 3.5 W on 30 m there. 80 m's
  *     blind step is 8, which both radios' meters see. 30 m stays at 10: 3.5 W is 28 V even at 16.8 V.
  *  5. "Under 2" is not true below about 1.5 W: with nothing reflected showing at 0.7 W the SWR may be 2.8. The bound the
  *     reading gives (meters_raw_t) is what is judged.
  *  6. "One step down" from over 2.2 W may not be enough after a load change, so it is as many as the reading asks for.
- *  7. 60, 6 and 4 m have no full-power figure, so their sum is not known: refused (TSG_END_NO_ROW) until measured.
+ *  7. 60, 6 and 4 m have no full-power figure, so their sum is not known: they take the most careful band's (160 m), its
+ *     blind step too, and stay in B: about 1 W, never C or D (tsg_t.low).
  *  8. The table has no way up inside B. Forward falling under 0.7 W there goes up a step under A's rule. */
 #ifndef TUNESTAGE_H
 #define TUNESTAGE_H
+#include <stddef.h>
 #include <stdint.h>
 #include "tuner.h"     /* TUN_BANDS, and tun_band for the band given to tsg_start */
 #include "meters.h"    /* meters_raw_t */
@@ -61,7 +63,7 @@ typedef struct {
     uint8_t  model, variant;               /* both exact: a board not measured has no row */
     uint8_t  first_step;
     uint8_t  blind_step[TUN_BANDS];        /* the last step tried with no power read; 0: the band is not measured */
-    uint8_t  full_dw[TUN_BANDS];           /* full power into 50 ohm at full_v, 0.1 W; 0: not known, the band is refused */
+    uint8_t  full_dw[TUN_BANDS];           /* full power into 50 ohm at full_v, 0.1 W; 0: not known, the lowest one is used, in B only */
     float    full_v, drain_max_v, margin;  /* tsg_limit_w */
     float    fwd_least_w, read_w;          /* under the first: no forward; from the second: enough for an SWR */
     float    search_w, more_w, match_w, match_hi_w, back_rev_w;
@@ -69,6 +71,7 @@ typedef struct {
     uint16_t supply_all, supply_more, supply_max;   /* 10 mV */
     struct { float up_to_w, times; } rise[4];       /* the most one step up multiplies forward by, from a reading up to up_to_w */
     float    fall;                         /* the least one step down divides it by */
+    float    own_rise;                     /* over the ratio of the radio's own watts at two steps, the most the reading may rise */
     uint8_t  step_results, ok_results, back_results;
     uint16_t search_ms, more_ms, match_ms, hold_ms, no_read_ms, key_ms, out_ms, own_ms;
     uint16_t gap_ms, rest_ms;
@@ -93,10 +96,14 @@ typedef struct {
     meters_raw_t last;                     /* the last result known, kept too */
 } tsg_out_t;
 
+#define TSG_STEPS 25u
 typedef struct {
     const tsg_row_t *row;
-    uint8_t  band, stage, end, need;
+    uint8_t  band, stage, end, need;       /* band: the one whose figures are used */
     _Bool    own, was_keyed, top;
+    _Bool    low;                          /* a band not measured: B only */
+    float    most_w;                       /* the user's Watt protection, 0 none */
+    uint16_t own_dw[TSG_STEPS + 1u];       /* the radio's own watts per step, 0.1 W, 0 not known */
     uint8_t  step, top_step, b_step, over_step;   /* over_step: a step read over this stage's limit, 0 none */
     uint8_t  n_at, n_ok, n_back;           /* results in a row: at this step, matched, and D's bad ones */
     uint8_t  tries;
@@ -112,10 +119,21 @@ void      tsg_init(tsg_t *t, uint8_t model, uint8_t variant);
  * step allowed now (caps and Watt protection). supply_10mv: read just before the key-up. */
 tsg_end_t tsg_start(tsg_t *t, uint8_t band, _Bool own, uint8_t need, uint8_t top_step, uint16_t supply_10mv);
 void      tsg_tick(tsg_t *t, const tsg_in_t *in, tsg_out_t *out);   /* running or not: the pause between tries counts here */
+/* right after a start: the radio's own watts by step 1 to 25 (0.1 W, 0 not known; NULL none), and its Watt protection */
+void      tsg_unit(tsg_t *t, const uint16_t own_dw[TSG_STEPS + 1u], float most_w);
+void      tsg_done(tsg_t *t, _Bool matched);   /* the radio's own tuner has ended its tune: the try is counted, or cleared by a match */
+uint8_t   tsg_careful(const tsg_row_t *w);     /* the band with the lowest full power */
 uint32_t  tsg_wait_ms(const tsg_t *t);     /* until another try may start */
 /* The watts, everything reflected at the worst phase, whose drain sum (supply + 2 x 12 V x the root of watts over full
  * power) reaches the row's most, less its margin. 0: over it with no power at all, or the band isn't measured. */
 float     tsg_drain_w(const tsg_row_t *w, uint8_t band, uint16_t supply_10mv);
+_Bool     tsg_steady(const tsg_t *t);      /* the power is where the stage keeps it: B's, or D's highest */
+/* what an end of the carrier is to the radio's own tuner's tune (tun_in_t.stage_end) */
+uint8_t   tun_stage_result(tsg_end_t e);
+/* the screen's line for the stages. Running: the stage's power and SWR. Ended: why, with them. good: the outside tuner matched */
+const char *tsg_text(char *buf, size_t n, const tsg_t *t, _Bool running);
+/* why nothing started (tsg_start's answers) */
+const char *tsg_no_text(char *buf, size_t n, const tsg_t *t, tsg_end_t why, uint16_t supply_10mv);
 float     tsg_limit_w(const tsg_t *t);     /* the stage's limit now: the lower of its own and that */
 
 #endif

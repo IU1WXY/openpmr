@@ -2,6 +2,7 @@
  * PMR-171 open firmware: a tune's power, stage by stage (tunestage.h).
  */
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include "tunestage.h"
 
@@ -31,6 +32,7 @@ static const tsg_row_t rows[] = {
       .rise = { { 0.7f, 3.14f }, { 1.0f, 3.0f }, { 2.4f, 2.1f }, { 1e9f, 1.9f } },
       /* 1.28, owner, 40 m step 15 to 14 and 160 m step 9 to 8. Less from about 6 W up: the next result finishes it there */
       .fall = 1.25f,
+      .own_rise = 1.07f,                      /* the same 7 % (margin, above) */
       .step_results = 2, .ok_results = 3, .back_results = 2,         /* design 3 */
       .search_ms = 1500, .more_ms = 5000, .match_ms = 3000, .hold_ms = 500, .no_read_ms = 200,   /* design 3 */
       .key_ms = TUN_PREP_MAX_MS,              /* as the tuner's */
@@ -70,7 +72,18 @@ float tsg_limit_w(const tsg_t *t)
         break;
     }
     const float d = tsg_drain_w(w, t->band, t->supply);
-    return d < l ? d : l;
+    if (d < l)
+        l = d;
+    return t->most_w > 0.0f && t->most_w < l ? t->most_w : l;
+}
+
+uint8_t tsg_careful(const tsg_row_t *w)
+{
+    uint8_t c = TUN_NO_BAND;
+    for (uint8_t b = 0; b < TUN_BANDS; b++)
+        if (w->full_dw[b] && w->blind_step[b] && (c == TUN_NO_BAND || w->full_dw[b] < w->full_dw[c]))
+            c = b;
+    return c;
 }
 
 uint32_t tsg_wait_ms(const tsg_t *t)
@@ -93,7 +106,12 @@ tsg_end_t tsg_start(tsg_t *t, uint8_t band, _Bool own, uint8_t need, uint8_t top
     const tsg_row_t *w = t->row;
     if (t->stage != TSG_OFF)
         return TSG_END_BUSY;
-    if (!w || band >= TUN_BANDS || !w->full_dw[band] || !w->blind_step[band])
+    if (!w || band >= TUN_BANDS)
+        return TSG_END_NO_ROW;
+    const _Bool low = !w->full_dw[band] || !w->blind_step[band];
+    if (low)
+        band = tsg_careful(w);
+    if (band >= TUN_BANDS)
         return TSG_END_NO_ROW;
     if (!top_step || (!own && need != TSG_NEED_1W && need != TSG_NEED_2W5 && need != TSG_NEED_5W))
         return TSG_END_BAD_ARG;
@@ -108,6 +126,7 @@ tsg_end_t tsg_start(tsg_t *t, uint8_t band, _Bool own, uint8_t need, uint8_t top
     t->tries = tries;
     t->idle_ms = idle;
     t->band = band;
+    t->low = low;
     t->own = own;
     t->need = need;
     t->top_step = top_step;
@@ -128,6 +147,33 @@ static void end(tsg_t *t, tsg_end_t why)
         t->tries++;
     if (t->was_keyed)
         t->idle_ms = 0;
+}
+
+void tsg_unit(tsg_t *t, const uint16_t own_dw[TSG_STEPS + 1u], float most_w)
+{
+    if (own_dw)
+        memcpy(t->own_dw, own_dw, sizeof t->own_dw);
+    t->most_w = most_w;
+}
+
+void tsg_done(tsg_t *t, _Bool matched)
+{
+    if (t->stage != TSG_OFF)
+        end(t, matched ? TSG_END_MATCHED : TSG_END_STOP);
+}
+
+/* The most one step up multiplies the reading by: from the radio's own watts at the two steps where they are known (each
+ * rounded to 0.1 W, so the worst of that), else the row's. From 0.5 W up: under it 0.1 W is too coarse */
+static float rise_of(const tsg_t *t, float fwd_w)
+{
+    const tsg_row_t *w = t->row;
+    size_t i = 0;
+    while (i + 1u < sizeof w->rise / sizeof w->rise[0] && fwd_w > w->rise[i].up_to_w)
+        i++;
+    if (t->step >= TSG_STEPS)
+        return w->rise[i].times;
+    const uint16_t a = t->own_dw[t->step], b = t->own_dw[t->step + 1u];
+    return a >= 5u && b >= a ? (b + 0.5f) / (a - 0.5f) * w->own_rise : w->rise[i].times;
 }
 
 static void to_step(tsg_t *t, uint8_t step)
@@ -170,10 +216,7 @@ static _Bool step_up(tsg_t *t, float fwd_w)
         return 0;
     if (!seen && (t->stage != TSG_CLIMB || t->step >= w->blind_step[t->band]))
         return 0;
-    size_t i = 0;
-    while (i + 1u < sizeof w->rise / sizeof w->rise[0] && fwd_w > w->rise[i].up_to_w)
-        i++;
-    if (!(fwd_w * w->rise[i].times <= tsg_limit_w(t)))
+    if (!(fwd_w * rise_of(t, fwd_w) <= tsg_limit_w(t)))
         return 0;
     to_step(t, (uint8_t)(t->step + 1u));
     return 1;
@@ -251,14 +294,20 @@ static void result(tsg_t *t, const tsg_in_t *in)
         else if (!step_up(t, fwd)) {
             if (!seen && t->fwd_prev < w->fwd_least_w)
                 end(t, TSG_END_NO_POWER);
-            else if (t->step >= t->top_step)
-                enter(t, TSG_SEARCH);   /* the highest step allowed: what there is */
+            else if (t->step >= t->top_step || (seen && t->fwd_prev >= w->fwd_least_w))
+                enter(t, TSG_SEARCH);   /* the highest step allowed, or the next may pass the limit (Watt protection): what there is */
         }
         return;
     case TSG_SEARCH:
     case TSG_MORE:
         t->n_ok = seen && ok ? (uint8_t)(t->n_ok + (t->n_ok < 255u)) : 0u;
-        if (t->n_ok >= w->ok_results && !in->searching)
+        if (t->low && t->n_ok < w->ok_results) {
+            t->top = 0;
+            t->hold_ms = 0;
+        }
+        if (t->n_ok >= w->ok_results && t->low)
+            t->top = 1;             /* a band not measured: the match is held at B's power */
+        else if (t->n_ok >= w->ok_results && !in->searching)
             enter(t, TSG_MATCH);
         else if (seen && (t->stage == TSG_MORE || (fwd < w->read_w && t->fwd_prev < w->read_w)))
             step_up(t, fwd);
@@ -270,6 +319,80 @@ static void result(tsg_t *t, const tsg_in_t *in)
     default:
         return;
     }
+}
+
+_Bool tsg_steady(const tsg_t *t)
+{
+    return t->stage == TSG_SEARCH || (t->stage == TSG_MATCH && t->top);
+}
+
+uint8_t tun_stage_result(tsg_end_t e)
+{
+    switch (e) {
+    case TSG_END_NONE:       return TUN_RES_NONE;
+    case TSG_END_NO_POWER:   return TUN_RES_LOW_POWER;
+    case TSG_END_NO_READING: return TUN_RES_NO_READING;
+    case TSG_END_TIME:
+    case TSG_END_MATCHED:    return TUN_RES_TIME;      /* the search's best so far stands */
+    case TSG_END_STOP:       return TUN_RES_STOP;
+    case TSG_END_TRIP:       return TUN_RES_PROTECT;
+    case TSG_END_UNKEYED:    return TUN_RES_UNKEYED;
+    default:                 return TUN_RES_POWER;     /* too much at step 1, or the supply */
+    }
+}
+
+/* "2.1 W, SWR 5.3", "2.1 W, SWR under 1.8", "2.1 W" */
+static void put_read(char *b, size_t n, const meters_raw_t *r)
+{
+    const unsigned w = (unsigned)(r->fwd_w * 10.0f + 0.5f), s = (r->swr_x100 + 9u) / 10u;   /* the SWR up, never said lower */
+    if (r->kind == METERS_RAW_UNDER)
+        snprintf(b, n, "%u.%u W, SWR under %u.%u", w / 10u, w % 10u, s / 10u, s % 10u);
+    else if (r->kind == METERS_RAW_SWR && r->swr_x100 < METERS_RAW_SWR_MAX)
+        snprintf(b, n, "%u.%u W, SWR %u.%u", w / 10u, w % 10u, s / 10u, s % 10u);
+    else if (r->kind == METERS_RAW_SWR)
+        snprintf(b, n, "%u.%u W, SWR very high", w / 10u, w % 10u);
+    else
+        snprintf(b, n, "no power read yet");
+}
+
+const char *tsg_text(char *buf, size_t n, const tsg_t *t, _Bool running)
+{
+    char r[32];
+    put_read(r, sizeof r, &t->last);
+    if (running) {
+        snprintf(buf, n, "%s", r);
+        return buf;
+    }
+    const _Bool read = t->last.kind == METERS_RAW_SWR || t->last.kind == METERS_RAW_UNDER;
+    const char *const low = t->low ? " (about 1 W here)" : "";
+    switch (t->end) {
+    case TSG_END_MATCHED:    snprintf(buf, n, "Tuned: %s%s", r, low); break;
+    case TSG_END_NO_POWER:
+    case TSG_END_NO_READING: snprintf(buf, n, "Tune ended: no power read%s", low); break;
+    case TSG_END_TOO_MUCH:   snprintf(buf, n, "Tune ended: too much power"); break;
+    case TSG_END_SUPPLY:     snprintf(buf, n, "Tune ended: supply too high"); break;
+    case TSG_END_STOP:       snprintf(buf, n, read ? "Tune stopped: %s" : "Tune stopped", r); break;
+    default:                 snprintf(buf, n, read ? "No match: %s%s" : "Tune ended: no SWR read", r, low); break;
+    }
+    return buf;
+}
+
+const char *tsg_no_text(char *buf, size_t n, const tsg_t *t, tsg_end_t why, uint16_t supply_10mv)
+{
+    switch (why) {
+    case TSG_END_WAIT: {
+        const unsigned s = (unsigned)((tsg_wait_ms(t) + 999u) / 1000u);
+        snprintf(buf, n, t->row && t->tries >= t->row->tries ? "Tune: 3 tries, no match: wait %u s" : "Tune: wait %u s", s ? s : 1u);
+        break;
+    }
+    case TSG_END_SUPPLY:
+        snprintf(buf, n, supply_10mv ? "Tune: supply over %u.%u V" : "Tune: supply not read yet",
+                 t->row ? t->row->supply_max / 100u : 0u, t->row ? t->row->supply_max / 10u % 10u : 0u);
+        break;
+    case TSG_END_NO_READING: snprintf(buf, n, "Tune: meter not read yet"); break;
+    default:                 snprintf(buf, n, "Tune: busy, try again"); break;
+    }
+    return buf;
 }
 
 static void run(tsg_t *t, const tsg_in_t *in)
@@ -306,13 +429,13 @@ static void run(tsg_t *t, const tsg_in_t *in)
             return;
     }
     if (t->no_read_ms >= w->no_read_ms) { end(t, TSG_END_NO_READING); return; }
-    if (t->stage == TSG_MATCH && !in->searching && t->hold_ms >= w->hold_ms) { end(t, TSG_END_MATCHED); return; }
+    if ((t->stage == TSG_MATCH || t->low) && t->top && !in->searching && t->hold_ms >= w->hold_ms) { end(t, TSG_END_MATCHED); return; }
     if (t->keyed_ms >= (t->own ? w->own_ms : w->out_ms)
         || (t->stage == TSG_MORE && t->stage_ms >= w->more_ms) || (t->stage == TSG_MATCH && t->stage_ms >= w->match_ms)) {
         end(t, TSG_END_TIME);
         return;
     }
-    if (t->stage == TSG_SEARCH && !t->own && t->need != TSG_NEED_1W && t->supply <= w->supply_more && t->n_ok == 0
+    if (t->stage == TSG_SEARCH && !t->own && !t->low && t->need != TSG_NEED_1W && t->supply <= w->supply_more && t->n_ok == 0
         && t->stage_ms >= w->search_ms)
         enter(t, TSG_MORE);
 }

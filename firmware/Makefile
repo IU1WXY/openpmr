@@ -1748,6 +1748,13 @@ run-tunestage: build/test_tunestage
 	./build/test_tunestage
 check-tunestage:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(TSG)
+# tune-wire: the tuner's search on those stages, against made-up antennas and outside tuners
+test: run-tunewire
+.PHONY: run-tunewire
+run-tunewire: build/test_tunewire
+	./build/test_tunewire
+build/test_tunewire: $(TSG) tuner/tunestage.h $(ATU) tuner/tuner.h $(MTR) meters/meters.h test/test_tunewire.c | build
+	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) $(TUNEWIRE_X) -o $@ -lm
 build/test_tunestage: $(TSG) tuner/tunestage.h tuner/tuner.h $(MTR) meters/meters.h test/test_tunestage.c | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
 
