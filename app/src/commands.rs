@@ -18,13 +18,15 @@ pub async fn serial_find() -> Result<Vec<Found>, String> {
 }
 
 /// The page as the hub's client.
-fn page_on(hub: &Hub, data: Channel<InvokeResponseBody>, events: Channel<Event>) -> u32 {
-    hub.attach(
+fn page_on(r: &road::Road, data: Channel<InvokeResponseBody>, events: Channel<Event>) -> u32 {
+    let end = r.end.clone();
+    r.hub.attach(
         Role::Local,
         Box::new(move |d| match d {
             Delivery::Bytes(b) => data.send(InvokeResponseBody::Raw(b)).is_ok(),
             Delivery::Lost(why) => {
-                let _ = events.send(Event::Lost { why });
+                let f = lock(&end).clone().unwrap_or_else(|| road::later(why));
+                let _ = events.send(Event::Lost { why: f.why, again: f.again });
                 true
             }
         }),
@@ -48,9 +50,9 @@ pub async fn hub_open(
     if let Some(h) = old {
         h.close();
     }
-    let hub = road::cable(&path, baud, dtr, rts)?.hub;
-    let id = page_on(&hub, data, events);
-    state.keep(hub, loads)?;
+    let road = road::cable(&path, baud, dtr, rts)?;
+    let id = page_on(&road, data, events);
+    state.keep(road.hub, loads)?;
     Ok(id)
 }
 
@@ -224,7 +226,7 @@ pub async fn home_open(
     })
     .await
     .map_err(|e| e.to_string())??;
-    let id = page_on(&road.hub, data, events);
+    let id = page_on(&road, data, events);
     state.keep(road.hub, loads)?;
     Ok(id)
 }

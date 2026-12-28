@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""openpmr-connector on both roads, end to end on a simulated radio (sim_radio.py): no radio, no network but this computer's own.
+
+    python3 run.py CONNECTOR HOME-TEST [--check CHECK.PY] [--only WORD]
+
+CONNECTOR is the built program. HOME-TEST is the app's test program (app/target/debug/deps/openpmr-*), whose ignored test
+`road::tests::home_end` plays the computer at home. CHECK.PY is tools/radio-connector/check.py. The line goes over Road, a
+pretended bad line with a delay that can stall and break. Ends with the counts; 0 when nothing failed.
+"""
+import argparse
+import json
+import os
+import pathlib
+import queue
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import sim_radio  # noqa: E402
+
+HOME, CABLE = "My radio at home", "This computer's cable"
+CABLE_GONE = "The radio's cable or its power went away."
+BROKE = "The line to the other computer broke."
+
+
+class Road:
+    """The line between two computers, `delay` seconds long. stalled: nothing arrives, nothing closes."""
+
+    def __init__(self, to, delay=0.12):
+        self.to, self.delay, self.stalled, self.pairs, self.came = to, delay, False, [], 0
+        self.s = socket.create_server(("127.0.0.1", 0))
+        self.port = self.s.getsockname()[1]
+        threading.Thread(target=self.go, daemon=True).start()
+
+    def go(self):
+        while True:
+            a = self.s.accept()[0]
+            self.came += 1
+            if self.stalled:
+                self.pairs.append((a, a))
+                continue
+            try:
+                b = socket.create_connection(("127.0.0.1", self.to))
+            except OSError:
+                a.close()
+                continue
+            self.pairs.append((a, b))
+            for x, y in ((a, b), (b, a)):
+                threading.Thread(target=self.carry, args=(x, y), daemon=True).start()
+
+    def carry(self, x, y):
+        q = queue.Queue()
+
+        def out():
+            while True:
+                at, d = q.get()
+                time.sleep(max(0, at - time.monotonic()))
+                while self.stalled:
+                    time.sleep(0.05)
+                try:
+                    y.sendall(d) if d else y.shutdown(socket.SHUT_WR)
+                except OSError:
+                    return
+                if not d:
+                    return
+        threading.Thread(target=out, daemon=True).start()
+        while True:
+            try:
+                d = x.recv(65536)
+            except OSError:
+                d = b""
+            q.put((time.monotonic() + self.delay, d))
+            if not d:
+                return
+
+    def cut(self):
+        for pair in self.pairs:
+            for z in pair:
+                try:
+                    z.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+        self.pairs.clear()
+
+
+class Home:
+    """The app at home, without its window, on the simulated radio."""
+
+    def __init__(self, program, port, folder):
+        self.p = subprocess.Popen([program, "road::tests::home_end", "--exact", "--ignored", "--nocapture"], stdin=subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env={**os.environ, "HOME_PORT": port, "HOME_DIR": folder})
+        self.port = int(self.line())
+
+    def line(self):
+        while line := self.p.stderr.readline():
+            if line.startswith("home: "):
+                return line[6:].strip()
+        raise RuntimeError("the home end is gone")
+
+    def do(self, order):
+        self.p.stdin.write(order + "\n")
+        self.p.stdin.flush()
+        return self.line()
+
+    def end(self):
+        self.p.kill()
+        self.p.wait()
+
+
+class Talk:
+    """The connector as Dashboard runs it."""
+
+    def __init__(self, program, folder, settings, words=()):
+        self.p = subprocess.Popen([program, *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.got, self.n, self.cond = [], 0, threading.Condition()
+        threading.Thread(target=self.read, daemon=True).start()
+        self.hello = self.ask(type="hello", speaks=1, program="run.py", settings=settings, language="en", units=["km"], folder=folder)
+
+    def read(self):
+        for line in self.p.stdout:
+            with self.cond:
+                self.got.append((time.monotonic(), json.loads(line)))
+                self.cond.notify_all()
+        with self.cond:
+            self.got.append((time.monotonic(), {"type": "over"}))
+            self.cond.notify_all()
+
+    def say(self, **m):
+        try:
+            self.p.stdin.write((json.dumps(m) + "\n").encode())
+            self.p.stdin.flush()
+        except OSError:
+            pass
+
+    def wait(self, test, seconds=8, since=0.0):
+        end = time.monotonic() + seconds
+        with self.cond:
+            while True:
+                for at, m in self.got:
+                    if at >= since and test(m):
+                        return m
+                left = end - time.monotonic()
+                if left <= 0:
+                    return None
+                self.cond.wait(left)
+
+    def ask(self, seconds=8, **m):
+        self.n += 1
+        self.say(**m, id=self.n)
+        return self.wait(lambda x, n=self.n: x.get("id") == n, seconds)
+
+    def later(self, **m):
+        """Says it and returns its number, without waiting."""
+        self.n += 1
+        self.say(**m, id=self.n)
+        return self.n
+
+    def radio(self, there=True, seconds=10, since=0.0):
+        return self.wait(lambda m: m["type"] == "radio" and (m["name"] is not None) == there, seconds, since)
+
+    def hz(self, hz, seconds=4, since=0.0):
+        return self.wait(lambda m: m["type"] == "state" and m["hz"] == hz, seconds, since)
+
+    def state(self):
+        with self.cond:
+            return next((m for _, m in reversed(self.got) if m["type"] == "state"), {})
+
+    def end(self, seconds=4):
+        self.say(type="bye")
+        try:
+            return self.p.wait(seconds)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            return None
+
+
+class Row:
+    """One case: a radio of its own, and what it needs around it."""
+    good, bad = 0, []
+
+    def __init__(self, name, a, delay=0.12, home=True):
+        self.name, self.a, self.talks, self.home, self.road = name, a, [], None, None
+        self.folder = pathlib.Path(tempfile.mkdtemp(prefix="openpmr-run-"))
+        (self.folder / "home").mkdir()
+        (self.folder / "far").mkdir()
+        self.radio = sim_radio.Radio()
+        threading.Thread(target=self.radio.run, daemon=True).start()
+        if home:
+            self.home = Home(a.home, self.radio.port, str(self.folder / "home"))
+            self.road = Road(self.home.port, delay)
+
+    def __enter__(self):
+        print(self.name, flush=True)
+        return self
+
+    def __exit__(self, kind, e, _):
+        if e:
+            self.ok(False, f"{kind.__name__}: {e}")
+        for t in self.talks:
+            t.p.kill()
+        if self.home:
+            self.home.end()
+        shutil.rmtree(self.folder)
+        return kind is None or issubclass(kind, Exception)
+
+    def ok(self, yes, what):
+        print(("  ok     " if yes else "  FAILED ") + what, flush=True)
+        if yes:
+            Row.good += 1
+        else:
+            Row.bad.append(f"{self.name}: {what}")
+        return yes
+
+    def talk(self, code="", words=(), **settings):
+        s = {"road": HOME, "address": f"127.0.0.1:{self.road.port}", "code": code} if self.road else {"road": CABLE, "port": self.radio.port}
+        self.talks.append(Talk(self.a.connector, str(self.folder / "far"), {**s, **settings}, words))
+        return self.talks[-1]
+
+    def paired(self, tune=True):
+        c = self.talk(self.home.do("code"))
+        self.ok(bool(c.radio()), "paired by the code, and the radio is there")
+        if tune:
+            self.home.do("tune")
+        return c
+
+    def sent(self, kind):
+        return [p for _, k, p in list(self.radio.log) if k == kind]
+
+
+def line_works(a):
+    with Row("over the line", a) as r:
+        c = r.paired(tune=False)
+        can = c.radio()["can"]
+        r.ok("send" not in can and "tune" in can and "spectrum" in can, f"can: {can}")
+        no = c.ask(type="tune", hz=7_100_000)
+        r.ok(no["type"] == "refused" and "only listen" in no["why"], f"a new device listens only: {no.get('why')}")
+        r.home.do("tune")
+        bad = sum(c.ask(type="tune", hz=7_000_000 + 1000 * i, mode="USB")["type"] != "done" or r.radio.hz != 7_000_000 + 1000 * i for i in range(1, 21))
+        r.ok(bad == 0, f"20 tunes with the delay, {bad} wrong")
+        r.ok(c.state().get("moved_by") == "dashboard", "moved_by dashboard")
+        r.radio.order("knob 7050000")
+        s = c.hz(7_050_000)
+        r.ok(bool(s) and s["moved_by"] == "radio", "the knob turned at home moves the far end, moved_by radio")
+        no = c.ask(type="tune", hz=7_060_000)
+        r.ok(no["type"] == "refused" and "radio itself" in no["why"], f"just after a hand on the radio: {no.get('why')}")
+        c.ask(type="want", list=["meter", {"stream": "spectrum", "points": 200, "per_second": 10}, "heard", "supply"])
+        for kind in ("meter", "spectrum", "heard", "supply"):
+            r.ok(bool(c.wait(lambda m, k=kind: m["type"] == k)), f"{kind} comes over the line")
+        t0 = time.monotonic()
+        time.sleep(4)
+        rows = sum(1 for at, m in list(c.got) if m["type"] == "spectrum" and at > t0)
+        r.ok(8 <= rows <= 26, f"{rows} spectrum rows in 4 s: thinned to 5 a second")
+        c.ask(type="want", list=[])
+        time.sleep(1)
+        t0 = time.monotonic()
+        time.sleep(1.5)
+        kinds = {m["type"] for at, m in list(c.got) if at > t0}
+        r.ok(not kinds & {"meter", "spectrum", "heard", "supply"} and not any(r.radio.streams.get(i, (0, 0))[0] for i in (2, 3, 4)), "an empty want: nothing comes, and the radio is told to stop")
+        time.sleep(3)                           # past the hand's 5 s
+        c.ask(type="set", control="volume", value=7)
+        r.ok(sim_radio.ROWS[4154][0] == 7 and c.state()["controls"]["volume"] == 7, "the volume is set")
+        no = c.ask(type="send", press=1, on=True)
+        c.say(type="send", press=1, on=True)
+        r.ok(no["type"] == "refused" and not r.sent(sim_radio.PTT), f"send: {no.get('why')} Nothing reached the radio.")
+        r.radio.order("ptt 1")
+        r.ok(bool(c.wait(lambda m: m["type"] == "state" and m["sending"])), "someone at home sends: the state says so")
+        no = c.ask(type="stop")
+        r.ok(no["type"] == "refused" and r.radio.keyed, f"stop can't end that, and says so: {no.get('why')}")
+        no = c.ask(type="tune", hz=7_070_000)
+        r.ok(no["type"] == "refused" and r.radio.hz != 7_070_000, f"no tuning under it: {no.get('why')}")
+        r.radio.order("ptt 0")
+        r.ok(c.end() == 0, "bye ends it with 0")
+        t0 = time.monotonic()
+        c = r.talk("")
+        r.ok(bool(c.radio()), "started again without a code: the pairing is kept")
+        mode = (r.folder / "far" / "remote-key.json").stat().st_mode & 0o777
+        r.ok(mode == 0o600, f"its key is for this user only ({mode:o})")
+
+
+def line_breaks(a):
+    with Row("a line that breaks", a) as r:
+        c = r.paired()
+        c.ask(type="want", list=["meter"])
+        c.ask(type="tune", hz=7_010_000)
+        r.road.stalled = True
+        t0 = time.monotonic()
+        late = c.later(type="tune", hz=7_020_000)
+        r.ok(c.ask(0.5, type="ping") is not None and c.ask(0.5, type="stop")["type"] == "done", "ping and stop are answered at once on a dead line")
+        gone = c.radio(False, 25, t0)
+        took = time.monotonic() - t0
+        r.ok(bool(gone) and 12 < took < 19, f"stalled: the far end knows after {took:.1f} s: {gone and gone['why']}")
+        r.ok(c.wait(lambda m: m.get("id") == late)["type"] == "refused", "the tune on its way was refused")
+        r.ok(c.state()["hz"] == 0 and c.state()["sending"] is False, "the state has hz 0")
+        r.ok("no radio" in c.ask(type="tune", hz=7_030_000)["why"].lower(), "a tune without a line is refused")
+        r.road.stalled = False
+        r.road.cut()
+        t1 = time.monotonic()
+        r.ok(bool(c.radio(True, 12, t1)), f"back by itself after {time.monotonic() - t1:.1f} s")
+        r.ok(r.radio.hz == 7_010_000, "nothing old was played to the radio")
+        r.ok(bool(c.wait(lambda m: m["type"] == "meter", 5, t1 + 0.1)), "the wish for the meter was said again")
+        for i in range(3):
+            t1 = time.monotonic()
+            late = c.later(type="tune", hz=7_040_000)
+            r.road.cut()
+            no = c.wait(lambda m: m.get("id") == late)
+            back = c.radio(True, 8, t1)
+            r.ok(bool(back) and time.monotonic() - t1 < 6 and (no["type"] == "done" or no["why"] == BROKE), f"cut in the middle: {no.get('why', 'done')} Back after {time.monotonic() - t1:.1f} s")
+        came = r.road.came
+        c.p.send_signal(signal.SIGKILL)
+        time.sleep(3)
+        r.ok(not r.radio.streams.get(2, (0, 0))[0], "the far end killed: the home end lets go of its streams")
+        r.ok(r.road.came == came, "and nothing connects any more")
+
+
+def line_ends(a):
+    for order, word in (("cut", "cut off"), ("remove", "doesn't know"), ("off", "turned off")):
+        with Row(f"ended at home: {order}", a) as r:
+            c = r.paired()
+            t0 = time.monotonic()
+            r.home.do(order)
+            gone = c.radio(False, 5, t0)
+            r.ok(bool(gone) and word in gone["why"], f"the far end hears: {gone and gone['why']}")
+            r.ok(bool(c.wait(lambda m: m["type"] == "note" and word in m["text"], 2)) and c.p.wait(5) == 0, "a note, and it ends with 0: no new session by itself")
+            if order != "off":
+                c = r.talk("")
+                gone = c.radio(False)
+                r.ok(bool(gone) and word in gone["why"] and c.p.wait(5) == 0, f"started again: {gone and gone['why']}")
+
+
+def codes(a):
+    with Row("codes and addresses", a) as r:
+        c = r.talk("")
+        r.ok("isn't paired" in c.radio(False)["why"] and c.p.wait(5) == 0, "without a code it says how to pair")
+        code = r.home.do("code")
+        wrong = f"{(int(code) + 1) % 10**8:08}"
+        c = r.talk(wrong)
+        r.ok("not taken" in c.radio(False)["why"] and c.p.wait(5) == 0, "a wrong code is said once, and never tried again by itself")
+        r.ok(not (r.folder / "far" / "remote-homes.json").exists(), "nothing was kept")
+        c = r.talk(code)
+        r.ok(bool(c.radio()), "the right one still works")
+        c.end()
+        c = r.talk(code)
+        r.ok(bool(c.radio()), "the used code still in the settings doesn't matter")
+        c.end()
+        port = r.road.port
+        c = r.talk("", address="127.0.0.1:1")
+        t0 = time.monotonic()
+        gone = c.radio(False)
+        time.sleep(4)
+        r.ok("doesn't let other devices in" in gone["why"] and c.p.poll() is None, "refused at the door: said, and tried again")
+        c.end()
+        c = r.talk("", address="no-such-computer.invalid")
+        r.ok("was found" in c.radio(False)["why"] and c.p.poll() is None, "a name nobody knows: said, and tried again")
+        r.ok(c.end() == 0 and port and t0, "bye in between ends it")
+
+
+def cable(a):
+    with Row("on the cable", a, home=False) as r:
+        c = r.talk()
+        can = c.radio()["can"]
+        r.ok("send" in can, f"can: {can}")
+        r.ok(c.ask(type="tune", hz=7_100_000, mode="LSB")["type"] == "done" and (r.radio.hz, r.radio.mode) == (7_100_000, 0), "tuned")
+        ok = c.ask(type="send", press=1, on=True)["type"] == "done"
+        for _ in range(8):
+            time.sleep(0.25)
+            c.say(type="send", press=1, on=True)
+        r.ok(ok and r.radio.keyed and c.state()["sending"], "held for 2 s, it sends")
+        t0 = time.monotonic()
+        c.say(type="send", press=1, on=False)
+        s = c.wait(lambda m: m["type"] == "state" and not m["sending"], 2, t0)
+        r.ok(bool(s) and s["ended"] == "released" and not r.radio.keyed, "released")
+        r.ok(c.ask(type="send", press=1, on=True)["type"] == "refused", "a press that is over never sends again")
+        c.ask(type="send", press=2, on=True)
+        t0 = time.monotonic()
+        s = c.wait(lambda m: m["type"] == "state" and not m["sending"], 3, t0)
+        r.ok(bool(s) and s["ended"] == "no-repeat" and time.monotonic() - t0 < 1.4, f"no repeats: off after {time.monotonic() - t0:.2f} s")
+        c.ask(type="send", press=3, on=True)
+        t0 = time.monotonic()
+        s = c.ask(type="stop") and c.wait(lambda m: m["type"] == "state" and not m["sending"], 1, t0)
+        r.ok(bool(s) and s["ended"] == "stop" and not r.radio.keyed, "stop")
+        c.ask(type="send", press=4, on=True)
+        t0 = time.monotonic()
+        c.p.send_signal(signal.SIGKILL)
+        while r.radio.keyed and time.monotonic() - t0 < 3:
+            time.sleep(0.01)
+        r.ok(not r.radio.keyed and time.monotonic() - t0 < 1.4, f"killed while sending: the radio is off after {time.monotonic() - t0:.2f} s")
+        time.sleep(0.2)
+        r.radio.log.clear()
+        c = r.talk(words=["--listen-only"])
+        can = c.radio()["can"]
+        no = c.ask(type="send", press=1, on=True)
+        tuned = c.ask(type="tune", hz=7_111_000)["type"]
+        r.ok("send" not in can and no["type"] == "refused" and tuned == "done" and not r.sent(sim_radio.PTT), "--listen-only: tunes, and no PTT reaches the radio")
+        r.radio.order("quiet 1")
+        r.ok(c.ask(6, type="tune", hz=7_112_000).get("why") == "The radio did not answer.", "a silent radio: the tune is refused")
+
+
+def checker(a):
+    if not a.check:
+        return print("check.py: not run (no --check)")
+    for name, home, words in (("check.py over the line", True, []), ("check.py over the line, listening only", True, ["--listen-only"]),
+                              ("check.py on the cable, sending", False, ["--send"]), ("check.py on the cable, listening only", False, ["--listen-only"])):
+        with Row(name, a, delay=0.05, home=home) as r:
+            f = r.folder / "connector"
+            f.mkdir()
+            about = json.loads((HERE.parent / "connector.json").read_text())
+            about["run"] = [str(pathlib.Path(a.connector).resolve())]
+            (f / "connector.json").write_text(json.dumps(about))
+            keep = {}
+            if home:
+                keep = {"road": HOME, "address": f"127.0.0.1:{r.road.port}", "code": r.home.do("code")}
+                # check.py starts the program several times, each time with the same settings
+                threading.Thread(target=lambda: [time.sleep(0.2) or r.home.do("tune") for _ in range(20)], daemon=True).start()
+            else:
+                keep = {"road": CABLE, "port": r.radio.port}
+            p = subprocess.run([sys.executable, a.check, str(f), *words, *(x for k, v in keep.items() for x in ("--set", f"{k}={v}"))],
+                               capture_output=True, text=True, timeout=400)
+            for line in p.stdout.splitlines():
+                if not line.strip().startswith("ok") and (a.verbose or "WRONG" in line.upper()):
+                    print("    " + line)
+            r.ok(p.returncode == 0, f"answer {p.returncode}: {(p.stdout.splitlines() or [p.stderr[-300:]])[-1]}")
+
+
+CASES = [line_works, line_breaks, line_ends, codes, cable, checker]
+if __name__ == "__main__":
+    q = argparse.ArgumentParser()
+    q.add_argument("connector")
+    q.add_argument("home")
+    q.add_argument("--check")
+    q.add_argument("--only")
+    q.add_argument("--verbose", action="store_true")
+    args = q.parse_args()
+    args.connector = str(pathlib.Path(args.connector).resolve())
+    for case in CASES:
+        if not args.only or args.only in case.__name__:
+            case(args)
+    print(f"{Row.good} right, {len(Row.bad)} failed" + "".join("\n  " + b for b in Row.bad))
+    sys.exit(1 if Row.bad else 0)

@@ -141,7 +141,9 @@
   }
   // The page finds a dropped port again by its USB ids; a Bluetooth port has none, so there the person presses Connect.
   const findable = port => { const i = ids(port); return !!i && i.vid !== undefined; };
-  const dropText = (port, again) => (again
+  const dropText = (port, again) => (port && port.home
+    ? 'The line to the radio at home broke.' + (again ? ' It reconnects by itself; Disconnect stops that.' : ' Connect again when both computers are on the network.')
+    : again
     ? 'The link to the radio dropped. Transmit was stopped. It reconnects by itself when the radio is back, or press Connect; Disconnect stops that.'
     : port && port.bluetoothServiceClassId
       ? 'The Bluetooth link to the radio dropped, as it does when the radio restarts or is out of reach. Transmit was stopped. Press Connect when the radio is back; to control it, ask again and answer on the radio\'s screen.'

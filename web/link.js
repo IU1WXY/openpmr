@@ -230,6 +230,11 @@
       });
     }
     refusal(type, f) {
+      if (this.t.far && f.code === O.Err.NOT_ON_LINK) {   // the app at home said it, not the radio
+        return Object.assign(new O.OprotoError(f.code, 'Not available from here: ' + (f.detail === 3
+          ? 'this device may only listen. Someone at home can tick "May tune" for it in the app.'
+          : 'over this line the radio can be listened to and tuned.')), { detail: f.detail });
+      }
       const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
       e.detail = f.detail;
       return e;
@@ -481,9 +486,10 @@
     static supported() { return !!NativeTransport.bridge(); }
     static find(bridge) { return (bridge || NativeTransport.bridge()).invoke('serial_find'); }
     // choose(ports) picks one of two or more, or returns nothing to cancel.
-    static async pick(choose, bridge) {
+    // homes: the names of the radios at home this device is paired with (home-ui.js).
+    static async pick(choose, bridge, homes) {
       const b = bridge || NativeTransport.bridge();
-      const ports = await b.invoke('serial_find');
+      const ports = (await b.invoke('serial_find')).concat((homes || []).map(n => ({ home: n, vid: 'home', pid: n })));
       if (!ports.length) throw radioError('No radio found on USB');
       const port = ports.length === 1 ? ports[0] : await choose(ports);
       if (!port) throw radioError('No radio picked');
@@ -492,19 +498,20 @@
     constructor(port, baudRate, bridge) {
       this.port = port; this.baudRate = baudRate || 115200; this.bridge = bridge || NativeTransport.bridge();
       this.info = { usbVendorId: port.vid, usbProductId: port.pid };
-      this.label = 'USB serial, ' + port.path;
+      this.far = !!port.home;   // over the line to the app at home (app/src/road.rs), which decides what may be done from here
+      this.label = this.far ? 'radio at home (' + port.home + ')' : 'USB serial, ' + port.path;
       this.hubPings = true; // the app's hub (app/src/hub.rs) owns the port and keeps the session open
     }
     async open() {
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
-      events.onmessage = e => { if (e && e.kind === 'lost') this.lost(); };
+      events.onmessage = e => { if (e && e.kind === 'lost') this.lost(e.again === false ? 'home: ' + e.why : 'lost'); };
       this.closing = this.gone = false; this.sent = Promise.resolve();
-      this.id = await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
+      this.id = this.far ? await b.invoke('home_open', { name: this.port.home, data, events }) : await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
-    lost() {
+    lost(why) {
       if (this.closing) return;
-      if (this.onClose) this.onClose('lost');
+      if (this.onClose) this.onClose(why || 'lost');
       this.close().catch(() => {}); // frees the port, so Connect works again
     }
     write(bytes) {

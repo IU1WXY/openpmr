@@ -1780,6 +1780,16 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <section id="no-secure" class="notice" hidden>
   <p>The browser doesn't treat this page as a secure context, so Web Serial is off. Open it from disk (a <code>file://</code> address) or from <code>http://localhost</code>.</p>
 </section>
+<section id="home-radio" hidden aria-label="My radio at home">
+  <h3>My radio at home</h3>
+  <p class="hint">The app on the computer at home can let this device listen to its radio and tune it, on the same network or on a private network between your own devices. At home: This app, My other devices, turn the switch on and press Add a device. Type its address and code here once.</p>
+  <ul id="home-list" class="remote-list" aria-label="Radios at home"></ul>
+  <p><label>Name <input type="text" id="home-name" maxlength="32" value="Home" autocomplete="off"></label></p>
+  <p><label>Address <input type="text" id="home-address" maxlength="100" placeholder="192.168.1.20" autocomplete="off" autocapitalize="off" spellcheck="false"></label></p>
+  <p><label>Code <input type="text" id="home-code" maxlength="12" inputmode="numeric" autocomplete="off"></label></p>
+  <p><button id="home-pair" type="button">Pair</button></p>
+  <p id="home-text" role="status"></p>
+</section>
 <section id="report" aria-label="A report for the developers">
   <h3>If something went wrong</h3>
   <p class="hint">This saves a small text file from the connected radio, for you to attach to a bug report. The page sends it nowhere.</p>
@@ -1997,6 +2007,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="app.js"></script>
 <script src="rigctl.js"></script>
 <script src="remote-ui.js"></script>
+<script src="home-ui.js"></script>
 <script src="settings-ui.js"></script>
 <script src="tuner-mem-ui.js"></script>
 <script src="devreport.js"></script>

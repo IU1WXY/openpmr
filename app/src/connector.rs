@@ -34,8 +34,8 @@ const ANSWER: Duration = Duration::from_secs(4);
 const PAUSES: [u64; 5] = [3, 5, 10, 30, 60];
 const CABLE: &str = "This computer's cable";
 const HOME: &str = "My radio at home";
-/// The radio's modes (STATE's coding) by the names Hamlib gives them.
-const MODES: [&str; 8] = ["LSB", "USB", "CW", "CWR", "AM", "FM", "PKTLSB", "PKTUSB"];
+/// The radio's modes (STATE's coding) by the names Hamlib gives them. CW reverse reads as CW (docs/protocol.md §5).
+const MODES: [&str; 8] = ["LSB", "USB", "CW", "CW", "AM", "FM", "PKTLSB", "PKTUSB"];
 /// The settings rows shown as controls: `hub::REMOTE_ROWS`.
 const CONTROLS: [(&str, &str, u16); 2] = [("volume", "Volume", 4154), ("squelch", "FM squelch", 16688)];
 /// Text sources of TEXT (docs/protocol.md 0x50), for `by`.
@@ -336,7 +336,7 @@ impl Con {
                 can.extend(words);
             }
         }
-        let mut r = json!({"type": "radio", "name": m.name, "maker": m.maker, "modes": MODES, "hears": m.hears, "controls": self.controls()});
+        let mut r = json!({"type": "radio", "name": m.name, "maker": m.maker, "modes": MODES.iter().enumerate().filter(|m| m.0 != 3).map(|m| m.1).collect::<Vec<_>>(), "hears": m.hears, "controls": self.controls()});
         if self.may_send() && self.has(2) && !m.sends.is_empty() {
             can.push("send");
             r["sends"] = json!(m.sends);

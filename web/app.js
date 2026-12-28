@@ -138,8 +138,8 @@
   }
   // Two radios on USB in the app: ask which, by port and serial number.
   async function choosePort(ports) {
-    const n = await window.pmrAsk.pick('There are ' + ports.length + ' radios on USB. Connect to which one?',
-      ports.map(p => 'Connect to ' + p.path + (p.serial ? ', serial ' + p.serial : '')), 'Which radio?');
+    const n = await window.pmrAsk.pick(ports.some(p => p.home) ? 'There is more than one radio. Connect to which one?' : 'There are ' + ports.length + ' radios on USB. Connect to which one?',
+      ports.map(p => p.home ? 'Connect to ' + p.home + ', my radio at home' : 'Connect to ' + p.path + (p.serial ? ', serial ' + p.serial : '')), 'Which radio?');
     return ports[n];   // a no is -1: none
   }
   let look = null, dropped = null; // fix-358-2: when this session's radio started, and the look and port of one whose link dropped
@@ -154,7 +154,7 @@
         demo = transport.radio;
         demo.onAsk = name => { ui['operator-text'].textContent = 'Allow ' + name + ' on USB to control and transmit?'; showOperator(); };
       } else if (native) {
-        transport = port ? new NativeTransport(port) : await NativeTransport.pick(choosePort);
+        transport = port ? new NativeTransport(port) : await NativeTransport.pick(choosePort, null, window.pmrHome ? await window.pmrHome.names() : []);
         lastPort = transport.port;
         demo = null;
       } else {
@@ -222,7 +222,7 @@
       if (app && window.pmrFwNotice) window.pmrFwNotice.connected(ack, !!demo);   // release-notice
     } catch (e) {
       if (session) await session.close().catch(() => {});
-      const msg = ((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.');
+      const msg = ((e && e.message) || String(e)) + (useDemo || transport.far ? '' : ' Check that the radio runs our firmware with the open protocol.');
       if (opts.quiet) quietWhy = msg; else say(msg);
     }
   }
@@ -248,7 +248,7 @@
   // In a cable update the radio hands over to its writer, then restarts into the new firmware, and each time its
   // serial port comes back with the same USB ids: connect to it again with no picker (the browser remembers the
   // permission). Resolves true once connected. One at a time: the update's link and rejoin share a try (R.once).
-  const listPorts = () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []);
+  const listPorts = () => (lastPort && lastPort.home ? [lastPort] : native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []);
   const reconnect = R.once(() => {
     quietWhy = '';
     return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o), ports: listPorts });
@@ -259,7 +259,8 @@
   const stopAuto = () => { if (auto) auto.stopped = true; };
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
-  window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
+  window.pmrApp = { reconnect, session: () => session, why: () => quietWhy, connectTo: port => take(() => { R.free(); return connect(false, port); }),
+    far: () => !!(session && session.t.far) };
   function closed(why) {
     txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
@@ -282,7 +283,7 @@
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
     enableControls();
-    if (!hush) say(why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again));
+    if (!hush) say(why && why.startsWith('home: ') ? why.slice(6) : why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again));
     if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
       const me = auto = { stopped: false };
       R.rejoin({ had, why, reconnect, last: lastPort, ports: listPorts, session: () => session,
@@ -344,6 +345,7 @@
     const on = control();
     showModeWhy();
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
+    if (session && session.t.far) ui.power.disabled = true;   // the power is set at home
     if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
     S.dock(document.body, on);   // app-strip: the notices folded while control is held
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold

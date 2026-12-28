@@ -80,7 +80,8 @@ pub fn pump<R: Read>(mut r: R, stop: &AtomicBool, mut sink: impl FnMut(Vec<u8>) 
 #[derive(Serialize, Clone)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Event {
-    Lost { why: String },
+    /// `again` false: ended on purpose at the other end of a line (road.rs), so the page doesn't come back by itself.
+    Lost { why: String, again: bool },
 }
 
 #[cfg(test)]
