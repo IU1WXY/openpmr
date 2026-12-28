@@ -385,7 +385,7 @@ static const uint32_t prog_dial[4] = { 3845000u, 5357000u, 14230000u, 50300000u 
 static void prog_vfos(void)
 {
     static const uint32_t hz[2][3] = { { 7100000u, 14100000u, 50200000u }, { 7171000u, 21340000u, 50110000u } };
-    for (unsigned v = 0; v < 2; v++) for (unsigned b = 0; b < MAX_BANDS; b++) vfo[v].band[b] = (VfoReg){ hz[v][b], DEMOD_USB, DigitalMode_None };
+    for (unsigned v = 0; v < 2; v++) for (unsigned b = 0; b < 3u; b++) vfo[v].band[b] = (VfoReg){ hz[v][b], DEMOD_USB, DigitalMode_None };
     cat_kept = 0; ts.vfo_mem_mode = 0;
 }
 /* every order of four sets by a program: the side it named last stays until the end, on any route; before it names one, the
