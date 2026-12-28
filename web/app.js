@@ -184,7 +184,8 @@
       .on('crypt', showSecure)
       .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
-      .on('error', f => { cwRefused(f); controlRefused(f); })
+      .on('error', cwRefused)
+      .on('error', controlRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('close', ({ why }) => closed(why));
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
