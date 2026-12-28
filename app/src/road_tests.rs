@@ -90,7 +90,7 @@ fn home_end() {
         match line.trim() {
             "code" => {
                 r.code(true).unwrap();
-                say(&r.status(&dir).unwrap().code.unwrap());
+                say(&r.status(&dir).unwrap().code);
                 continue;
             }
             "tune" => each(&|k| r.level(&dir, k, Level::Tune)),
