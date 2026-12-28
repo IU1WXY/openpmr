@@ -155,10 +155,10 @@ void Pmr171ModeKey_ProgSide(void)
 }
 
 /* sb-pick: around a program's own band change or VFO swap: a side it set stays, as it did when every side was a pick */
-void Pmr171ModeKey_Prog(bool on)
+void Pmr171ModeKey_Prog(int on)
 {
     if (on) (void)Pmr171ModeKey_Now();   /* the user's own flip since the last look first */
-    sb_prog = on;
+    sb_prog = on != 0;
 }
 
 /* sideband-free part 3: mode h's sideband now, 1 LSB, 0 USB, -1 none (or the demod isn't the one it keeps it in:
