@@ -26,17 +26,18 @@ function page() {
       remove(c) { this.toggle(c, false); }, contains: c => e.className.split(' ').includes(c) };
     return e;
   };
-  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: el, documentElement: {} };
+  const getContext = () => ({ drawImage() {}, fillRect() {}, setTransform() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: d => puts.push(d) });
+  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: t => Object.assign(el(t), { getContext }), documentElement: {} };
   const cv = document.getElementById('ft8-wf');
   Object.assign(cv, { clientWidth: 300, clientHeight: 40, width: 0, height: 0,
-    getContext: () => ({ drawImage() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: d => puts.push(d) }) });
+    getContext });
   document.getElementById('ft8-auto').checked = true;
   document.getElementById('ft8-hz').value = '1500'; document.getElementById('ft8-parity').value = '0';
   const window = { Oproto: O, OprotoFt8: F, location: { hash: '' }, logged: [] };
   window.pmrLog = { fromSpot: s => window.logged.push(s) };
   const ctx = vm.createContext({ window, document, getComputedStyle: () => ({ getPropertyValue: n => (n === '--paper' ? '#000000' : '#ffffff') }),
     setTimeout, clearTimeout });
-  for (const f of ['txstop.js', 'ft8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
+  for (const f of ['txstop.js', 'look.js', 'fall.js', 'ft8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
   const $ = id => document.getElementById(id);
   const rows = id => $(id).children.map(li => li.children[0]).filter(Boolean);   // the buttons; period lines have none
   return { $, rows, window, puts };
@@ -151,9 +152,11 @@ test('the waterfall: 0-3000 Hz above the dial; a click sets RX, a right-click TX
   const p = await start();
   const dial = p.s.state.rx_hz, n = 480, span = 48000, points = new Array(n).fill(10);
   points[Math.floor((dial + 1500 - (dial - span / 2)) * n / span)] = 90;   // one signal at 1500 Hz audio
-  p.s.emit('spectrum', { centre_hz: dial, span_hz: span, floor_dbm_x10: 0, step_x10: 10, points });
-  const d = p.puts[p.puts.length - 1].data, at = x => d[x * 4];
-  assert.equal(at(150), 255, 'the signal at 1500 Hz'); assert.equal(at(30), 0, 'the noise');
+  const fall = p.$('ft8-wf').fall; let t = 1e5; fall.now = () => t;   // fall.js on a clock of the test's
+  for (let i = 0; i < 12; i++) { t += 50; p.s.emit('spectrum', { centre_hz: dial, span_hz: span, floor_dbm_x10: 0, step_x10: 10, points }); }
+  t += 100; fall.tick();
+  const at = hz => fall.heard(dial + hz);
+  assert.equal(at(1540), 1, 'the signal at 1500 Hz'); assert.ok(at(300) > 0 && at(300) < 0.15, 'the noise'); assert.equal(Math.round(fall.x(dial + 1500)), 150, 'in the middle'); assert.ok(p.puts.length > 0, 'and drawn');
   p.$('ft8-wf').onclick({ clientX: 60 });
   assert.equal(p.$('ft8-mk-rx').style.left, '20.0%');
   p.$('ft8-wf').oncontextmenu({ clientX: 240, preventDefault() {} });

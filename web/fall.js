@@ -12,10 +12,11 @@
  * Frequencies are on an axis that grows to the right: Hz on the radio page, the audio's Hz from the dial elsewhere. */
 (function (root) {
   'use strict';
+  const page = () => (typeof document !== 'undefined' ? document : root.document);
   const mod = (a, n) => ((a % n) + n) % n, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
   // --- colours -------------------------------------------------------------------------------------------------
-  const parse = h => { const s = h.replace('#', ''), n = i => parseInt(s.slice(i, i + 2), 16); return [n(0), n(2), n(4), s.length > 6 ? n(6) / 255 : 1]; };
+  const parse = h => { const m = /^rgba?\(([^)]*)\)/.exec(h); if (m) { const v = m[1].split(/[ ,/]+/).map(Number); return [v[0], v[1], v[2], v.length > 3 ? v[3] : 1]; } const s = h.replace('#', ''), n = i => parseInt(s.slice(i, i + 2), 16); return [n(0), n(2), n(4), s.length > 6 ? n(6) / 255 : 1]; };
   const lin = v => ((v /= 255) <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
   const gam = v => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
   function lab(hex) {   // OKLab: equal steps look equal, so a weak signal's colours don't bunch up
@@ -91,8 +92,8 @@
      * moved(fall): the picture moved sideways; scale: words for the dB lines, or none. */
     constructor(o) {
       this.o = Object.assign({ speed: 24, dpr: 0, rate: 20, soft: 1, tint: true }, o);
-      this.now = o.now || (() => root.performance.now());
-      this.raf = o.raf || (f => root.requestAnimationFrame(f));
+      this.now = o.now || (() => (root.performance ? root.performance.now() : Date.now()));
+      this.raf = o.raf || (f => (root.requestAnimationFrame ? root.requestAnimationFrame(f) : 0));
       this.still = o.still !== undefined ? o.still : !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
       this.clock = new Clock(1 / this.o.rate); this.level = new Level(o.level);
       this.rows = []; this.p = -1; this.w = 0; this.at = 0; this.to = null; this.span = 0; this.pass = null; this.cost = 0; this.slow = 0; this.busy = false;
@@ -126,7 +127,7 @@
       const n = db.length, bin = r.span / n, m = this.mean, by = m && m.n === n && m.span === r.span ? Math.round((r.centre - m.centre) / bin) : n, out = new Float32Array(n);
       for (let i = 0; i < n; i++) {
         const j = i + by; if (j < 0 || j >= n) { out[i] = db[i]; continue; }
-        const e = db[i] - m.db[j]; out[i] = m.db[j] + e * (e > 0 ? clamp((e - 4) / 9, 0.22, 1) : clamp(-e / 24, 0.22, 0.6));
+        const e = db[i] - m.db[j]; out[i] = m.db[j] + e * (e > 0 ? clamp((e - 4) / 9, 0.18, 1) : clamp(-e / 24, 0.18, 0.6));
       }
       this.mean = { n, span: r.span, centre: by && by < n ? m.centre + by * bin : by ? r.centre : m.centre, db: out };
       const soft = new Float32Array(n);   // and across: a bin that stands out stays as it is, the grain between is evened out
@@ -146,13 +147,18 @@
     }
     // Where the middle is, and how wide. Small moves glide; a far one starts a clean picture, as the old one has nothing to do with it.
     view(centre, span, now) {
-      if (span && span !== this.span) { this.span = span; this.resize = true; if (this.to === null) now = true; }
+      if (this.to === null) now = true;
+      if (span && span !== this.span) { this.span = span; this.resize = true; }
       const far = this.to !== null && Math.abs(centre - this.at) > 1.5 * this.span;
       this.to = centre;
       if (now || far || this.still) { if (far) this.clear(); this.at = centre; }
       this.wake();
     }
     band(pass) { this.pass = pass; this.wake(); }   // { lo, hi, tune }, each in Hz from the middle: they stay put while the picture moves
+    // Other canvases: a page that builds itself again goes on with the picture it had.
+    on(falls, trace) { this.o.falls = falls; this.o.trace = trace || null; this.resize = true; this.fade = null; this.wake(); }
+    other() { this.sum = this.mean = null; this.level.reset(); }   // the rows come from somewhere else now: another scale
+    heard(hz) { const c = Math.floor(hz / this.per), y = mod(-this.p, this.H); return c >= this.from[y] && c < this.till[y] ? this.lev[y * this.W + mod(c, this.W)] / 255 : 0; }   // the newest line there, 0 to 1
     x(hz) { return (hz - this.at) / this.span * this.w / this.d + this.w / this.d / 2; }   // in CSS pixels
     hz(x) { return this.at + (x * this.d / this.w - 0.5) * this.span; }
     clear() { this.rows = []; this.sum = this.mean = null; this.level.reset(); if (this.ring) { this.lev.fill(0); for (let y = 0; y < this.H; y++) { this.from[y] = this.till[y] = 0; this.put(y); } } this.range = null; }
@@ -166,7 +172,7 @@
       Object.assign(this, { w, h, d, W: 2 * w, H: h + 2, per: this.span / w, v: this.o.speed * d, resize: false, range: null, fade: null });
       const { W, H } = this;
       cv.width = w; cv.height = h; this.g = cv.getContext('2d', { alpha: false }) || cv.getContext('2d');
-      if (!this.ring) { this.ring = this.o.ring || root.document.createElement('canvas'); }
+      if (!this.ring) { this.ring = this.o.ring || page().createElement('canvas'); }
       this.ring.width = W; this.ring.height = H + 1; this.rg = this.ring.getContext('2d');
       this.lev = new Uint8Array(W * H); this.from = new Float64Array(H); this.till = new Float64Array(H);
       this.line = this.rg.createImageData(W, 1); this.pix = this.line.data.buffer ? new Uint32Array(this.line.data.buffer) : null;
@@ -311,7 +317,7 @@
       return lively;
     }
   }
-  const LIFT = 5;   // the picture starts this many dB under the noise, so the noise itself has some depth
+  const LIFT = 4;   // the picture starts this many dB under the noise, so the noise itself has some depth
 
   // --- the receive audio as rows: 12 kHz samples in (AUDIO format 2), a power spectrum from 0 to 3000 Hz out -----------
   class Ear {
@@ -345,7 +351,59 @@
     }
   }
 
-  const api = { Fall, Level, Clock, Ear, ramp, lab, unlab, alpha, LIFT };
+  // --- 0 to 3000 Hz of audio, for the FT8, JS8, CW, pictures and text pages ----------------------------------------------
+  /* From the receive audio (stream 5) while the radio sends it: 5.9 Hz a bin, so an FT8 signal shows its tones. Else cut from
+   * the radio's spectrum around the dial, 94 Hz a bin at 48 kHz wide. The page asks for the audio while its waterfall is on
+   * the screen and lets it go after, unless Play has it (rxaudio-ui.js: pmrHear). A link that can't carry it says rate 0. */
+  const share = { s: null };   // one link, one stream 5: what was asked, for all the pages
+  class AudioFall {
+    constructor(id, o) {
+      this.id = id; this.o = o || {}; this.from = ''; this.heard = -1e9; this.looked = -1e9; this.colours = '';
+      this.fall = new Fall(Object.assign({ falls: page().getElementById(id), span: 3000, speed: 5, rate: 20, band: [-1250, 1250], look: this.look(), level: { at: 0.3, least: 30, most: 44, up: 6, down: 9 } }, this.o));
+      this.fall.o.falls.fall = this.fall;   // to look at from a test or the console
+      this.ear = new Ear({ size: this.o.size || 2048 }, db => this.row('audio', { centre: this.dial + 1500, span: 3000, db }));
+    }
+    look() {   // the page's own colours: paper, through the trace's, to the ink
+      const css = typeof getComputedStyle === 'function' ? getComputedStyle(page().documentElement) : null, v = n => (css && css.getPropertyValue(n).trim()) || '#000000', p = v('--paper'), t = v('--trace'), i = v('--ink');
+      this.colours = p + t; return { ground: p, ramp: [[0, p], [0.7, t], [1, i]], trace: t, under: t, peak: t, pass: t, tune: t, grid: t, words: i };
+    }
+    connected(s, state) {
+      this.s = s; this.state = state; if (share.s !== s) Object.assign(share, { s, came: -1e9, asked: -1e9, seen: -1e9, mine: false, no: false });
+      s.on('spectrum', f => { if (this.s === s) this.spectrum(f); }).on('audio', f => { if (this.s === s) this.audio(f); });
+    }
+    closed() { this.s = null; if (share.s && !share.s.connected) share.s = null; }
+    tuned() {   // the dial on the audio's axis: with the lower sideband the audio runs the other way
+      const st = (this.state && this.state()) || this.s.state; if (!st) return false;
+      const flip = st.mode === 0 || st.mode === 6; this.dial = flip ? -st.rx_hz : st.rx_hz;
+      if (flip !== this.flip) { this.flip = flip; this.fall.clear(); this.fall.to = null; }
+      this.fall.view(this.dial + 1500, 3000); return true;
+    }
+    row(from, r) { if (from !== this.from) { this.from = from; this.fall.other(); } this.fall.push(r); }
+    spectrum(f) {
+      const now = this.fall.now() / 1000, cv = this.fall.o.falls, there = !!(cv.clientWidth && cv.clientHeight);
+      this.hear(now, there);
+      if (!there || !f.points || !f.points.length || now - this.heard < 1.2 || !this.tuned()) return;
+      if (now - this.looked > 1) { this.looked = now; const was = this.colours, l = this.look(); if (was !== this.colours) this.fall.look(l); }
+      this.row('spectrum', { centre: this.flip ? -f.centre_hz : f.centre_hz, span: f.span_hz, points: this.flip ? Uint8Array.from(f.points).reverse() : f.points, floor: f.floor_dbm_x10 / 10, step: f.step_x10 / 10 || 1 });
+    }
+    audio(f) {
+      const now = this.fall.now() / 1000, cv = this.fall.o.falls; share.came = now;
+      if (f.format !== 2 || !cv.clientWidth || !this.tuned()) return;
+      const b = f.samples, n = b.length >> 1, pcm = new Float32Array(n);
+      for (let i = 0; i < n; i++) pcm[i] = ((b[2 * i] | b[2 * i + 1] << 8) << 16 >> 16) / 32768;
+      if (this.ear.push(pcm)) this.heard = now;   // a muted speaker sends zeros: then the spectrum has to do
+    }
+    hear(now, there) {
+      const O = root.Oproto, s = this.s, q = share; if (!O || !s.has || !s.has(O.Cap.AUDIO)) return;
+      if (there) q.seen = now;
+      if (q.mine && now - q.seen > 2) { q.mine = false; if (!(root.pmrHear && root.pmrHear.playing())) s.subscribe(O.Stream.AUDIO, 0, 0).catch(() => {}); }
+      if (!there || q.no || now - q.came < 1.5 || now - q.asked < 10 || (s.ptt && s.ptt.on)) return;
+      q.asked = now; q.mine = true; s.subscribe(O.Stream.AUDIO, 1, 0).then(r => { if (r && !r.rate) q.no = true; }, () => {});   // refused while a backup runs: asked again in 10 s
+    }
+  }
+  const audio = (id, o) => new AudioFall(id, o);
+
+  const api = { Fall, AudioFall, audio, Level, Clock, Ear, ramp, lab, unlab, alpha, LIFT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PmrFall = api;
 })(typeof window !== 'undefined' ? window : globalThis);

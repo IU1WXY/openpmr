@@ -19,7 +19,7 @@
   // app-mode-demo-2: Try the demo starts holding control, as no real radio is there to protect; the demo radio accepts
   // that first ask at once, later asks wait on its screen. false: the demo starts listen-only, as a real radio does.
   const DEMO_STARTS_WITH_CONTROL = true;
-  let session = null, demo = null, state = null, spectrum = null, busy = false, wanted = null, ticker = null, colours = null;
+  let session = null, demo = null, state = null, spectrum = null, busy = false, wanted = null, ticker = null;
 
   const say = text => { ui.status.textContent = text; };
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
@@ -124,7 +124,6 @@
     if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
     ui.theme.textContent = 'Theme: ' + t;
     try { localStorage.setItem('theme', t); } catch (e) { /* storage off */ }
-    colours = null;
   }
   ui.theme.onclick = () => setTheme(themes[(themes.indexOf(ui.theme.textContent.slice(7)) + 1) % 3]);
   try { setTheme(localStorage.getItem('theme') || 'auto'); } catch (e) { setTheme('auto'); }
@@ -171,10 +170,10 @@
     if (rxKey) rxKey.clear();
     const faults = new Set(); // each failing handler is reported once a session
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
-    session.on('state', s => { state = s; showState(); })
+    session.on('state', s => { const was = state; state = s; retuned(was); showState(); })
       .on('meters', showMeters)
       .on('txstate', f => { showTxState(f); txHub.keyed(); })
-      .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
+      .on('spectrum', f => { spectrum = f; drawSpectrum(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
       .on('access', showAccess)
       .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); powerByIs(f); rxShow(f); })
       .on('ptt', showPtt)
@@ -226,7 +225,7 @@
     }
   }
   async function subscribeSpectrum() {
-    const n = Math.max(O.POINTS_MIN, Math.min(O.SRC_POINTS, Math.round(ui.spectrum.clientWidth)));
+    const n = O.SRC_POINTS;   // all the radio has: the drawing fits them to the canvas (asked for by its width, a page still hidden got 32)
     const sub = await session.subscribe(O.Stream.SPECTRUM, 20, n);
     if (sub.rate === 0) say('The radio sends no spectrum on this link.');
   }
@@ -556,70 +555,34 @@
 
   // --- spectrum and waterfall ----------------------------------------------------------------------------
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  function fit(canvas) {
-    const r = window.devicePixelRatio || 1, w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; return true; }
-    return false;
-  }
-  // Waterfall colours: from near black through the dial-lamp amber to a pale filament white.
-  const PALETTE = (() => {
-    const stops = [[0, 18, 15, 12], [0.35, 70, 34, 10], [0.65, 214, 128, 30], [0.85, 248, 196, 104], [1, 255, 246, 226]];
-    const out = new Uint8ClampedArray(256 * 3);
-    for (let i = 0; i < 256; i++) {
-      const x = i / 255; let k = 0;
-      while (k < stops.length - 2 && x > stops[k + 1][0]) k++;
-      const [a, b] = [stops[k], stops[k + 1]], t = (x - a[0]) / (b[0] - a[0]);
-      for (let c = 1; c <= 3; c++) out[i * 3 + c - 1] = a[c] + (b[c] - a[c]) * t;
-    }
-    return out;
-  })();
-  // Display ranges in steps above the frame's floor value: the trace shows the noise, the waterfall darkens it.
-  const LOW = 0, HIGH = 150, WF_LOW = 30, WF_HIGH = 150;
+  // Waterfall colours: from near black through the dial-lamp amber to a pale filament white, by day too.
+  const LAMP = [[0, '#120f0c'], [0.35, '#46220a'], [0.65, '#d6801e'], [0.85, '#f8c468'], [1, '#fff6e2']];
+  const lookNow = () => ({ ground: css('--panel'), grid: css('--grid'), words: css('--muted'), trace: css('--trace'), under: css('--trace'), peak: css('--tune'), pass: css('--trace'), tune: css('--tune'), ramp: LAMP });
+  let fall = null, offMiddle = 0, sameFor = 0, tunedAt = -1e9, middle = 0;
+  // Spots stand over the picture: they move with it while it glides to a new frequency.
+  const marksFollow = () => { if (middle) $('wf-marks').style.transform = 'translateX(' + (fall.x(middle) - ui.waterfall.clientWidth / 2).toFixed(1) + 'px)'; };
+  // Tuned here or on the radio: the picture moves at once, the frames for it come a moment later.
+  function retuned(was) { if (fall && was && state.rx_hz !== was.rx_hz) { tunedAt = performance.now(); sameFor = 0; fall.view(state.rx_hz + offMiddle); } }
   function drawSpectrum(f) {
-    const cv = ui.spectrum, ctx = cv.getContext('2d');
-    fit(cv);
-    if (!colours) colours = { trace: css('--trace'), fill: css('--trace-fill'), grid: css('--grid'), pass: css('--pass'), tune: css('--tune'), muted: css('--muted') };
-    const w = cv.width, h = cv.height, n = f.points.length, r = window.devicePixelRatio || 1;
-    ctx.clearRect(0, 0, w, h);
-    const y = v => h - (Math.max(LOW, Math.min(HIGH, v)) - LOW) / (HIGH - LOW) * h;
-    // 10 dB lines, labelled in dBm when the radio says its scale is calibrated, else dB relative to full scale
-    ctx.strokeStyle = colours.grid; ctx.fillStyle = colours.muted; ctx.lineWidth = 1; ctx.font = (11 * r) + 'px ui-monospace, monospace';
-    const stepDb = f.step_x10 / 10 || 1;
-    for (let db = -130; db <= -40; db += 10) {
-      const v = (db * 10 - f.floor_dbm_x10) / 10 / stepDb, yy = Math.round(y(v)) + 0.5;
-      if (yy < 0 || yy > h) continue;
-      ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(w, yy); ctx.stroke();
-      ctx.fillText(db + (f.scale & O.SCALE_DBM ? ' dBm' : ' dBFS'), 4 * r, yy - 3 * r);
+    if (!fall) {
+      if (!window.PmrFall) return;
+      fall = new window.PmrFall.Fall({ falls: ui.waterfall, trace: ui.spectrum, look: lookNow(), tint: false, moved: marksFollow, scale: db => db + (spectrum && spectrum.scale & O.SCALE_DBM ? ' dBm' : ' dBFS') });
+      new MutationObserver(() => fall.look(lookNow())).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => fall.look(lookNow()));
     }
-    // the receive passband
-    if (state) {
-      const hzPx = w / f.span_hz, centre = w / 2 + (state.rx_hz - f.centre_hz) * hzPx, bw = state.filter_hz * hzPx;
-      const lo = state.mode === 1 || state.mode === 7 ? centre : state.mode === 0 || state.mode === 6 ? centre - bw : centre - bw / 2;
-      ctx.fillStyle = colours.pass; ctx.fillRect(lo, 0, Math.max(bw, r), h);
-      ctx.fillStyle = colours.tune; ctx.fillRect(Math.round(centre), 0, Math.max(1, r), h);   // the tuning line: the trace at 60 %, as on the radio; none in the waterfall
+    const fresh = performance.now() - tunedAt < 400;
+    sameFor = f.centre_hz === middle ? sameFor + 1 : 0; middle = f.centre_hz;
+    if (state && !fresh && sameFor > 10) offMiddle = f.centre_hz - state.rx_hz;   // the points' middle beside the dial: half a bin, and the CW offset
+    fall.view(fresh && state ? state.rx_hz + offMiddle : f.centre_hz, f.span_hz);
+    if (state) {   // the receive passband
+      const at = Math.abs(offMiddle) < f.span_hz / 2 ? -offMiddle : 0, bw = state.filter_hz, up = state.mode === 1 || state.mode === 7, low = state.mode === 0 || state.mode === 6;
+      fall.band({ lo: at - (up ? 0 : low ? bw : bw / 2), hi: at + (up ? bw : low ? 0 : bw / 2), tune: at });
     }
-    ctx.beginPath(); ctx.moveTo(0, h);
-    for (let i = 0; i < n; i++) ctx.lineTo((i + 0.5) * w / n, y(f.points[i]));
-    ctx.lineTo(w, h); ctx.closePath();
-    ctx.fillStyle = colours.fill; ctx.fill();
-    ctx.strokeStyle = colours.trace; ctx.lineWidth = 1.25 * r; ctx.stroke();
+    fall.push({ centre: f.centre_hz, span: f.span_hz, points: f.points, floor: f.floor_dbm_x10 / 10, step: f.step_x10 / 10 || 1 });
+    marksFollow();
     ui.lo.textContent = fmtHz(f.centre_hz - f.span_hz / 2);
     ui.span.textContent = kHz(f.span_hz) + ' wide';
     ui.hi.textContent = fmtHz(f.centre_hz + f.span_hz / 2);
-  }
-  function addWaterfallRow(f) {
-    const cv = ui.waterfall, ctx = cv.getContext('2d');
-    if (fit(cv)) { ctx.fillStyle = 'rgb(18,15,12)'; ctx.fillRect(0, 0, cv.width, cv.height); }
-    const w = cv.width, h = cv.height, n = f.points.length;
-    if (!w || h < 2) return; // a hidden section: a canvas of 0 size draws nothing
-    ctx.drawImage(cv, 0, 0, w, h - 1, 0, 1, w, h - 1);
-    const row = ctx.createImageData(w, 1);
-    for (let x = 0; x < w; x++) {
-      const v = f.points[Math.min(n - 1, Math.floor(x * n / w))];
-      const c = Math.round(Math.max(0, Math.min(1, (v - WF_LOW) / (WF_HIGH - WF_LOW))) * 255) * 3;
-      row.data[x * 4] = PALETTE[c]; row.data[x * 4 + 1] = PALETTE[c + 1]; row.data[x * 4 + 2] = PALETTE[c + 2]; row.data[x * 4 + 3] = 255;
-    }
-    ctx.putImageData(row, 0, 0);
   }
   function tuneTo(e) {
     if (!spectrum || !control()) return;
@@ -631,7 +594,6 @@
   ui.waterfall.addEventListener('click', tuneTo);
   let resizeTimer = 0;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (session && session.connected && session.has(O.Cap.SPECTRUM)) subscribeSpectrum().catch(() => {}); }, 400); });
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { colours = null; });
 
   // --- PTT ------------------------------------------------------------------------------------------------
   // The keep-alive ticks from a worker: a hidden tab slows page timers to once a second (§6.3).

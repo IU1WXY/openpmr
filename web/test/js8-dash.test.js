@@ -27,15 +27,16 @@ function page() {
       remove(c) { this.toggle(c, false); }, contains: c => e.className.split(' ').includes(c) };
     return e;
   };
-  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: el, documentElement: {}, body: el('body'), head: el('head') };
+  const getContext = () => ({ drawImage() {}, fillRect() {}, setTransform() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: d => puts.push(d) });
+  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: t => Object.assign(el(t), { getContext }), documentElement: {}, body: el('body'), head: el('head') };
   const cv = document.getElementById('js8-wf');
   Object.assign(cv, { clientWidth: 300, clientHeight: 40, width: 0, height: 0,
-    getContext: () => ({ drawImage() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: d => puts.push(d) }) });
+    getContext });
   document.getElementById('js8-hz').value = '1500'; document.getElementById('js8-as').value = 'tactical';
   const window = { Oproto: O, OprotoFt8: F, OprotoJs8: J, location: { hash: '' } };
   const ctx = vm.createContext({ window, document, getComputedStyle: () => ({ getPropertyValue: n => (n === '--paper' ? '#000000' : '#ffffff') }),
     setTimeout, clearTimeout });
-  for (const f of ['txstop.js', 'js8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
+  for (const f of ['txstop.js', 'look.js', 'fall.js', 'js8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
   const $ = id => document.getElementById(id);
   return { $, window, puts, document };
 }
@@ -79,8 +80,11 @@ test('each box fills from the demo: radio line, Heard, Traffic, band activity, S
   assert.equal(p.$('js8-sendbox').hidden, false, 'Send shows with the TX cap');
   for (const id of ['js8-send', 'js8-hb', 'js8-cq', 'js8-snrq', 'js8-checkin', 'js8-sitrep', 'js8-pos']) assert.equal(p.$(id).disabled, false, id);
   const n = p.puts.length, dial = (p.s.state || {}).rx_hz || 7078000;
-  p.s.emit('spectrum', { centre_hz: dial + 1500, span_hz: 6000, floor_dbm_x10: 0, step_x10: 10, points: Array.from({ length: 600 }, (_, i) => i) });
-  assert.equal(p.puts.length, n + 1, 'the waterfall draws a row');
+  const fall = p.$('js8-wf').fall; let t = 1e5; fall.now = () => t;   // fall.js on a clock of the test's
+  for (let i = 0; i < 12; i++) { t += 50; p.s.emit('spectrum', { centre_hz: dial + 1500, span_hz: 6000, floor_dbm_x10: 0, step_x10: 10, points: Array.from({ length: 600 }, (_, i) => i / 6) }); }
+  t += 100; fall.tick();
+  assert.ok(p.puts.length > n, 'the waterfall draws');
+  assert.ok(fall.heard(dial + 2500) > fall.heard(dial + 1700) && fall.heard(dial + 1700) > fall.heard(dial + 900), 'the level rises with the frequency, as sent');
   p.$('js8-wf').onclick({ clientX: 100 });
   assert.equal(p.$('js8-hz').value, '1000', 'a click sets the send offset');
   assert.equal(p.$('js8-mk').style.left, '33.3%');
