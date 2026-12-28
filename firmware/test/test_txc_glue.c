@@ -771,7 +771,7 @@ static void t_vu70(void)
         if (k) {
             CHECK(Pmr171TxCarrier_Move(440600000u) == 0 && txc_vuf.f == had, "near: kept");
             const float w = 0.8f * txc_vuc_w(vu_row(441000000u), had);
-            for (unsigned i = 0; i < (k == 1u ? 4u : 6u); i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(w, w); }
+            for (unsigned i = 0; i < (k == 1u ? (txc_vuf_settle_ms(to) - 1u) / 50u : txc_vuf_settle_ms(to) / 50u + 1u); i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(w, w); }
             CHECK(txc_vuf.f == had, "nothing to change");
         }
         nev = 0, wait_ms = 0;
