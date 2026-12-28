@@ -57,7 +57,7 @@ None added to the repository. Hamlib is cloned at `~/Work/hamlib` (master `814b0
 
 Tests on 6f35c0442:
 - System rigctl 4.7.2: 38 passed, 0 failed, of 38.
-- Patched rigctl in `~/.local/hamlib-openpmr` (built from `08f351a5d`, before both mends): 63 passed, 3 failed, of 66. The three are `ptt-refused`, `ptt-refused-vu` and `ptt-late`, the rows for the mends. They have not run with the new driver, which passes a syntax check only and has not been built.
+- Patched rigctl in `~/.local/hamlib-openpmr`, built from `142a16888` on 28 Dec 2026: 66 passed, 0 failed, of 66, `ptt-refused`, `ptt-refused-vu` and `ptt-late` among them. The build before both mends (`08f351a5d`) failed those three.
 - `catsim` itself, polled by a script as the new driver does: a late key-up reads TX after 647 ms, and a 0.5 s wait ends it before TX.
 - `test_cat` passes, and so do 16 other host tests that use `firmware/cat/` (run on ebe91f7f2; the same firmware code).
 
@@ -65,6 +65,4 @@ For the TX review: nothing changes on the radio's side for PTT, split or TUNER. 
 
 ## Next
 
-1. Build and install the driver: `cd ~/Work/hamlib && ~/Work/pmr171-open-source/tools/capped.sh 4G make -j2 && make install`.
-2. Run `RIGCTL=$HOME/.local/hamlib-openpmr/bin/rigctl make -C firmware hamlib`; all 66 rows should pass.
-3. `tools/usbctl/usbctl.py` accepts only the old build: set `RIGCTL_SHA` to `142a16888` and `RIGCTL_DRIVER` to `20261228.0` when the new one is installed.
+1. Done: the driver is built, installed and run (66 of 66), and `tools/usbctl/usbctl.py` accepts it (its 959 tests pass).
