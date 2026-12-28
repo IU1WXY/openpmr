@@ -22,7 +22,7 @@ All in `firmware/meters/vu_bench.h`. The bench reads, a job works the number out
 |---|---|---|---|---|
 | Step 1 | | | | |
 | `VU2M_REV_LINE`, 42, 0 | reflected counts a watt | 14: a known 3:1 on 2 m | SWR reads low: **the trip comes late or never** | SWR reads high: good antennas trip |
-| `VU2M_LEAST_W`, 34, 2.0 | W | 14, worked out: SWR 2 must give over 66 counts reflected | more power than asked for at low settings; "needs more" (79) where the drive is short | **SWR 2 doesn't show at the least power** |
+| `VU2M_LEAST_W`, 34, 2.0 | W | 14, worked out: SWR 2 must give over 66 counts reflected | more power than asked for at low settings; 79 ("too little power here") where the drive is short | **SWR 2 doesn't show at the least power** |
 | Step 2 | | | | |
 | `VU70_CHIP_REV_LINE`, 71, 0 | reflected counts a watt | 13: a known 3:1 at 446.000 | as 2 m's | as 2 m's |
 | `VU70_CHIP_LEAST_W`, 74, 3.0 | W | 13, worked out | as 2 m's; over 3.2 a level up could reach the 6 W stop | as 2 m's |
