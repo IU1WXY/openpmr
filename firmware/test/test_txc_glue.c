@@ -1070,6 +1070,7 @@ static void t_vuwatts(void)
         CHECK(Pmr171TxCarrier_VuFit(449990000u, -1, 0xFFFFu) == says && Pmr171TxCarrier_VuGives(449990000u, 2, 30u).dw == says && Pmr171TxCarrier_VuGives(449990000u, 0, 30u).dw == 30u
               && Pmr171TxCarrier_VuGives(446000000u, -1, 30u).dw == 30u && Pmr171TxCarrier_VuGives(146520000u, -1, 20u).dw == 20u, "a channel in speech, one in wide FM; elsewhere as set");
         CHECK(Pmr171TxCarrier_VuW(449990000u, 25, &raised) == (float)says / 10.0f && !raised && Pmr171TxCarrier_VuW(449990000u, 5, &raised) == (float)says / 10.0f && raised, "by step");
+        CHECK(txc_vu_target_w(12) > most && txc_vu_target_w(12) < 3.0f && Pmr171TxCarrier_VuW(449990000u, 12, &raised) == (float)says / 10.0f && !raised, "step 12 asks for more than goes out: not MIN");
         CHECK(Pmr171TxCarrier_Key(449990000u) == 0 && txc_vuf.aim_w == most, "and it is what the key-up aims at: %f", (double)txc_vuf.aim_w);
         Pmr171TxCarrier_Abort(rx_tune);
         ts.flags2 = FLAGS2_FM_MODE_DEVIATION_5KHZ, ts.dmod_mode = DEMOD_FM;
