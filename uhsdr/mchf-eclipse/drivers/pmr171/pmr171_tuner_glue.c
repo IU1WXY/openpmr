@@ -1583,9 +1583,8 @@ const char *Pmr171Tuner_StatusText(void)
         snprintf(status, sizeof status, "Setting relays");
     else if (tuning)
     {
-        char t[32];
-        if (sg_on)
-            snprintf(status, sizeof status, "Tuning %u: %s", (unsigned)tn.reads, tsg_text(t, sizeof t, &sg, 1));
+        if (sg_on && sg.last.kind >= METERS_RAW_UNDER)     /* no count beside it: the Settings row has no room for both */
+            return tsg_text(status, sizeof status, &sg, 1);
         else
             snprintf(status, sizeof status, "Tuning %u", (unsigned)tn.reads);
     }
