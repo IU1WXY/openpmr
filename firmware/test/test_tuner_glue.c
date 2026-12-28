@@ -770,6 +770,7 @@ static void t_stages_keyup(void)
         kup = ks[k];
         s_idle(); o_hold();
         for (unsigned i = 0; i < 1200u; i++) s_pass(s_keyed > 2500u ? 0.1 : 0.8);
+        OCHECK(said && Pmr171Tuner_EndWords(said) && !Pmr171Tuner_EndWords("Tune: busy, try again"), "key-up of %u ms: its end words known", kup);
         OCHECK(keyups == 1u && s_keyed > 2500u && said && !strncmp(said, "Tuned: ", 7), "key-up of %u ms, outside: %u ms, said %s", kup, s_keyed, said ? said : "nothing");
         s_wait(31000); s_idle(); pmr171_tuner_on = 1;
         for (unsigned i = 0; i < 100u; i++) s_pass(0);
@@ -798,6 +799,7 @@ static void t_stages_keyup(void)
     const _Bool up = tuning && ts.txrx_mode == TRX_MODE_TX;
     s_held = 28; held_level = 28; ts.power_level = 28;     /* step 2 */
     for (unsigned i = 0; i < 40u; i++) s_pass(0);
+    OCHECK(said && Pmr171Tuner_EndWords(said), "own tuner: its end words known");
     OCHECK(up && !tuning && said && strstr(said, "PA cooling"), "a held level, own tuner: said %s", said ? said : "nothing");
     s_held = 0; held_level = 0; s_load = 0; kup = 0; s_wait(31000);
     OCHECK(s_floor == 0u, "the watts table's floor isn't the stage's step in %u passes", s_floor);

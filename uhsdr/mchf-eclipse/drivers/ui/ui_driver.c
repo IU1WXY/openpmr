@@ -3225,6 +3225,11 @@ static void UiDriver_ShowTxProtect(const char *txt)
     if (Pmr171UiKeys_PageNote(txt)) { return; }   // chan-draw: a list, panel or page is up: its own line, or later
 #endif
     UiDriver_DrawNote(txt);
+    if (Pmr171Tuner_EndWords(txt))   // tune-wire: a tune's end words, longer (uitime.h)
+    {
+        uitime_note_words(&ui_note, HAL_GetTick(), ts.txrx_mode == TRX_MODE_TX);
+        return;
+    }
     uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
 }
 // fix-364c: a note that is no protection's: on the key line while a panel is open (over the spectrum it would cut the panel)
@@ -8829,6 +8834,9 @@ void UiDriver_TaskHandler_MainTasks()
 	                UiDriver_ShowTxProtect(held);
 	            }
 	        }
+#endif
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+	        uitime_note_pass(&ui_note, ms, Pmr171UiKeys_NoteKey(), ts.txrx_mode == TRX_MODE_TX, !Pmr171Tuner_CwHeld(), df.tune_new);
 #endif
 	        if (uitime_note_due(&ui_note, ms))
 	        {

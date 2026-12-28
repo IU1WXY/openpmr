@@ -51,6 +51,7 @@ int         Pmr171Tuner_KeyWaiting(void);
 int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its relays */
 /* 1 while the tune's carrier mode (CW) is set, from its key-up's tick to the user's mode back: PTT is
  * refused (RadioManagement_HandlePttOnOff) and FT8's restore waits. */
+int         Pmr171Tuner_EndWords(const char *t);   /* t is what the last tune said as it ended: on screen longer than a note */
 int         Pmr171Tuner_CwHeld(void);
 /* Before the power-off save: a running tune ends and the user's mode, held while the carrier is in
  * CW, goes back, so the save and the next start-up have it. */

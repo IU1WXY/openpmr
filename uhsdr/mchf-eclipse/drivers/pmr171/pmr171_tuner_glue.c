@@ -230,6 +230,8 @@ static uint32_t push_ms;
 static tun_result_t end_res;
 static tun_result_t byp_res;   /* fix-133-12: the last run's end when it left the relays at bypass; any relay move clears it */
 static char end_note[48];
+static char end_words[64];   /* the last tune's end words, as said: Pmr171Tuner_EndWords */
+static const char *words(const char *t) { snprintf(end_words, sizeof end_words, "%s", t); return t; }
 static char status[48];
 static uint32_t change_n;
 static tun_modekeep_t mk;   /* the user's mode while the tune's carrier is in CW */
@@ -1195,10 +1197,10 @@ static const char *out_tick(uint32_t ms, uint32_t hz, int tx, int keyed, int oth
         return NULL;
     out_end(ptt ? TUN_RES_PTT : done || over ? TUN_RES_NONE : TUN_RES_STOP);
     if (staged)
-        return tsg_text(out_text, sizeof out_text, &sg, 0);
+        return words(tsg_text(out_text, sizeof out_text, &sg, 0));
     const _Bool rest = out_miss >= TUN_OUT_TRIES;
-    return !done && out_swr == 0u && !rest ? "Tune stopped"
-         : tun_out_text(out_text, sizeof out_text, out_dw, out_step_n, out_swr, out_good(), rest);
+    return words(!done && out_swr == 0u && !rest ? "Tune stopped"
+         : tun_out_text(out_text, sizeof out_text, out_dw, out_step_n, out_swr, out_good(), rest));
 }
 
 /* ctl-tune: a link's press on Tune, the radio's long TUNE press for port src, its refusals answered at once.  TX lock
@@ -1383,7 +1385,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                 Pmr171Oproto_TuneRefused(tune_src, TUNE_NO(OPROTO_TUNE_NO_RELAYS));
 #endif
             if (!say)   /* relays-on-3: a relay failure said this tick wins over "Tune stopped" */
-                say = "Tune stopped";
+                say = words("Tune stopped");
         } else if (!rly_busy()) {
             pend_start = 0;
             const _Bool staged = sg_known(hz);
@@ -1475,9 +1477,9 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             end_tune();
             if (cut)
                 tn.auto_band = TUN_NO_BAND;
-            say = cut && staged ? "Tune ended: PA cooling"   /* as the outside tuner's (tsg_text) */
+            say = words(cut && staged ? "Tune ended: PA cooling"   /* as the outside tuner's (tsg_text) */
                 : tn.result == TUN_RES_STOP && wall_ms > tn.cfg.time_limit_ms + 3000u ? "Tune: time limit"
-                : byp_res != TUN_RES_NONE ? tun_end_text(byp_res, 1, end_note, sizeof end_note) : tun_result_text(tn.result);
+                : byp_res != TUN_RES_NONE ? tun_end_text(byp_res, 1, end_note, sizeof end_note) : tun_result_text(tn.result));
         }
     } else {
         stop_req = 0;
@@ -1606,6 +1608,7 @@ int Pmr171Tuner_Busy(void) { return tuning || pend_start || out_st != OUT_IDLE; 
 int Pmr171Tuner_Asked(void) { return start_req || auto_pend; }
 
 int Pmr171Tuner_CwHeld(void) { return tun_mode_cw_held(&mk); }
+int Pmr171Tuner_EndWords(const char *t) { return end_words[0] != 0 && strcmp(t, end_words) == 0; }
 
 void Pmr171Tuner_PowerOff(void)
 {
@@ -1786,6 +1789,7 @@ const char *Pmr171Tuner_CatKey(int is_long) { (void)is_long; return NULL; }
 int         Pmr171Tuner_LinkStart(int src) { (void)src; return OPE_RX_ONLY << 8; }
 int         Pmr171Tuner_Stop(int src) { (void)src; return 0; }
 const char *Pmr171Tuner_Tick(uint32_t ms) { (void)ms; return NULL; }
+int         Pmr171Tuner_EndWords(const char *t) { (void)t; return 0; }
 int         Pmr171Tuner_Busy(void) { return 0; }
 int         Pmr171Tuner_Asked(void) { return 0; }
 uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 1; }
