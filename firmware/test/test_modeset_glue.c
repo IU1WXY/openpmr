@@ -479,6 +479,11 @@ static void prog_tests(void)
     sbp_flip(0, UK_MD_SSTV, 0); sbp_flip(0, UK_MD_SSTV, 1);
     sbp_key(3845000u); CHECK(sbp_side(UK_MD_SSTV) == 1 && sb_mem[UK_MD_SSTV] == 2u);
     sbp_key(14230000u); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    /* one a program names stays over the program's moves, also past the band where the pick itself ends */
+    sbp_start(UK_MD_SSTV, 14230000u); prog_vfos(); sb_mem[UK_MD_SSTV] = 2u; uk_sb_keep(pmr171_sb_keep, sb_mem); sbp_restart();
+    prog_name(0, UK_MD_SSTV, 1); prog_freq(0, 3845000u); CHECK(sbp_side(UK_MD_SSTV) == 1 && sb_mem[UK_MD_SSTV] == 0u);
+    prog_freq(0, 14230000u); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    sbp_key(3845000u); sbp_key(14230000u); CHECK(sbp_side(UK_MD_SSTV) == 0);
     /* and another mode's pick saved meanwhile doesn't make it this build's: it ends on 80 m, after a restart too */
     sbp_start(UK_MD_SSTV, 14230000u); sb_mem[UK_MD_SSTV] = 2u; uk_sb_keep(pmr171_sb_keep, sb_mem); sbp_restart();
     (void)Pmr171ModeKey_Set(UK_MD_RTTY); sbp_flip(0, UK_MD_RTTY, !sb_now(UK_MD_RTTY)); CHECK(sb_mem[UK_MD_RTTY] != 0u);

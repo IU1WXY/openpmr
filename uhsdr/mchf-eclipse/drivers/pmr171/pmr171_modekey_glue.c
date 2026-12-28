@@ -89,7 +89,7 @@ static void sb_hand(unsigned h, int lsb)
     uk_sb_mark(pmr171_sb_keep, sb_mem, sb_old);
     sb_auto = kept ? UK_MODES : (uint8_t)h;
     sb_auto_lsb = (uint8_t)lsb;
-    sb_hold = UK_MODES;   /* a program's: ProgSide holds it after this */
+    if (h != sb_hold || lsb != sb_hold_lsb) sb_hold = UK_MODES;   /* another side than a program's: its hold ends (ProgSide holds after this) */
 }
 
 /* the side mode m goes on at hz, no pick made: the side a program holds while it moves, else uk_sb_side's. Any other
