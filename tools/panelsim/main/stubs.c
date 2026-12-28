@@ -462,6 +462,7 @@ const char *Pmr171EepromCal_RemotePwrW(uint16_t dw) { pmr171_pwr_w = dw; return 
 int Pmr171EepromCal_PctOn(void) { return 0; }
 uint8_t pmr171_vu_chan;     /* vu-watts: V/UHF isn't keyed here */
 int Pmr171EepromCal_VuRaised(uint32_t hz) { (void)hz; return 0; }
+uint16_t Pmr171EepromCal_VuOver(uint32_t hz, uint8_t *form) { (void)hz; *form = 1; return 0; }   /* vu-watts-2 */
 uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz) { (void)hz; return pmr171_pwr_w; }
 void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { (void)store; RadioManagement_SetPowerLevel(ts.band, (power_level_t)level); }
 void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own) { (void)watts; (void)own; Pmr171EepromCal_PutForm((uint8_t)(PMR171_POWER_STEPS - step), 0); }

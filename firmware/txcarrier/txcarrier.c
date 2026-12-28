@@ -310,6 +310,23 @@ static const struct { uint8_t model, variant, band; uint32_t hz; float w; } vu_c
     { 6u, 2u, TXC_VU_2M, 146520000u, 0.0f },    /* WAITS on vu-bench-10's row 30 (question 195: 9 to 11 W, or a way under it) */
 };
 
+/* reading i is b's, near hz, and of a level that holds the least */
+static int vu_chip_near(size_t i, const txc_vu_t *b, uint32_t hz)
+{
+    return vu_chip_w[i].model == b->model && vu_chip_w[i].variant == b->variant && vu_chip_w[i].band == b->band
+        && !txc_vu_far(vu_chip_w[i].hz, hz) && vu_chip_w[i].w >= b->least_w;
+}
+
+int txc_vu_known(const txc_vu_t *b, uint32_t hz)
+{
+    if (b == NULL || b->path != TXC_VU_CHIP)
+        return b != NULL;
+    for (size_t i = 0; i < sizeof vu_chip_w / sizeof vu_chip_w[0]; i++)
+        if (vu_chip_near(i, b, hz))
+            return 1;
+    return 0;
+}
+
 float txc_vu_top_w(const txc_vu_t *b)
 {
     for (size_t i = 0; b != NULL && i < sizeof vu_tops / sizeof vu_tops[0]; i++)
@@ -328,8 +345,7 @@ static uint16_t vu_chip_stop(const txc_vu_t *b, uint32_t hz, uint16_t dw, int di
     uint16_t low = 0u, got = 0u;
     for (unsigned pass = 0; pass < 2u; pass++)
         for (size_t i = 0; i < sizeof vu_chip_w / sizeof vu_chip_w[0]; i++) {
-            if (vu_chip_w[i].model != b->model || vu_chip_w[i].variant != b->variant || vu_chip_w[i].band != b->band
-                || txc_vu_far(vu_chip_w[i].hz, hz) || !(vu_chip_w[i].w >= b->least_w))
+            if (!vu_chip_near(i, b, hz))
                 continue;
             const uint16_t s = vu_dw(vu_chip_w[i].w) < top ? vu_dw(vu_chip_w[i].w) : top;
             if (pass == 0u)

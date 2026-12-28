@@ -206,6 +206,9 @@ int main(void)
             vu_under = 0; CHECK(strcmp(panel(&lb), "about 3W") == 0 && strcmp(lb, "Power") == 0);
             vu_under = 1; CHECK(strcmp(panel(&lb), "about 3W MIN") == 0);
         }
+        now.show = WATTSET_SHOW_RANGE, now.dw = 50u, now.asked = 30u, vu_under = 0, pmr171_pwr_by = 0;     /* vu-watts-2 */
+        CHECK(strcmp(panel(&lb), "3 to 5W") == 0);
+        now.asked = 0;
         vu_figure = vu_under = 0, now.show = WATTSET_SHOW_STEP;
         pmr171_pwr_by = 0, vu_w = 0.0f; CHECK(strcmp(panel(&lb), "step 5, not measured") == 0);
     }

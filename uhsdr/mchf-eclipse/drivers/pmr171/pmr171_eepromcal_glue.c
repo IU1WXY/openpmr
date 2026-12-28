@@ -606,12 +606,14 @@ static int watts_in(uint32_t hz, pwrtab_kind_t kind, uint16_t dw, wattset_in_t *
     return !wattset_on_step(in);
 }
 
-/* vu-watts: hz's half of the store, -1 where V/UHF isn't keyed */
+/* vu-watts: hz's half of the store, -1 where V/UHF isn't keyed, or runs on steps alone: a radio with no step to keep beside watts
+ * (step_under: a board not known, or a power range over 1) */
 uint8_t pmr171_vu_chan;
+static uint8_t step_under(uint16_t dw, int any);
 static int vu_shift(uint32_t hz)
 {
     const int b = Pmr171TxCarrier_VuBand(hz);
-    return b < 0 ? -1 : b * 8;
+    return b < 0 || step_under(10u, 1) == 0u ? -1 : b * 8;
 }
 
 static uint16_t vu_set_dw(uint32_t hz)
@@ -638,7 +640,7 @@ uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz)
 int Pmr171EepromCal_VuRaised(uint32_t hz)
 {
     const uint16_t dw = Pmr171EepromCal_VuDw(hz);
-    return dw != 0u && Pmr171TxCarrier_VuFit(hz, -1, dw) > dw;
+    return dw != 0u && Pmr171TxCarrier_VuGives(hz, -1, dw).raised;
 }
 
 /* what a step gives on V/UHF, 0.1 W, 0 elsewhere */
@@ -841,12 +843,24 @@ wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *aske
     if (*dw == 0u || (!w && pmr171_pwr_by))
         return WATTSET_SHOW_STEP;
     uint8_t m;
-    const uint16_t set = w ? keyed_dw(on_air(hz), &m) : 0u;     /* window-guard: over *dw where the guard holds it, "0.3W (1)" */
+    uint16_t low = 0u;
+    const int vu = w && vu_shift(hz) >= 0;
+    if (vu)
+    {   /* vu-watts-2: the last key-up's reading, or from low to it where there is none */
+        const pmr171_vu_gives_t g = Pmr171TxCarrier_VuGives(on_air(hz), -1, Pmr171EepromCal_VuDw(hz));
+        *dw = g.dw, low = g.low;
+    }
+    const uint16_t set = vu ? *dw : w ? keyed_dw(on_air(hz), &m) : 0u;     /* window-guard: over *dw where the guard holds it, "0.3W (1)" */
     if (!w)
         return WATTSET_SHOW_ABOUT;
     const int read = dial_read(hz) && !chip;    /* the BK4819's power isn't the table's: "about" */
     const uint16_t held = chip_step_dw(chip, hz, Pmr171EepromCal_StepWatts(hz, tx_kind(), RadioManagement_PowerCap()));
     if (held == 0u || held >= *dw) {
+        if (low != 0u)
+        {
+            *asked = low;
+            return WATTSET_SHOW_RANGE;
+        }
         *asked = set > *dw ? set : 0u;
         return wattset_show_at(most ? WATTSET_SHOW_MOST : WATTSET_SHOW_SET, read);
     }
@@ -923,7 +937,9 @@ void Pmr171EepromCal_StepForm(void)
     if (own_level())                    /* there the step set is lost at its end, as before: the watts stay */
         return;
     pwr_form(0u, 0);
-    if (!pmr171_vu_chan)
+    if (Pmr171ChanUi_Applied())
+        pmr171_vu_chan = 1u;            /* vu-watts-2: the channel's, as watts set there: the VFO's three figures wait for its end */
+    else
         pmr171_vu_w = 0u;               /* vu-watts: steps on every band */
 }
 
@@ -1053,8 +1069,8 @@ const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, int chip, 
     }
     if (vu_shift(hz) >= 0)
     {   /* vu-watts */
-        const uint16_t fit = Pmr171TxCarrier_VuFit(hz, chip != 0, dw);
-        return wattset_text(fit < dw ? WATTSET_SHOW_MOST_NEAR : WATTSET_SHOW_SET_NEAR, fit, 0, out, n);
+        const pmr171_vu_gives_t g = Pmr171TxCarrier_VuGives(hz, chip != 0, dw);
+        return wattset_text(g.low != 0u ? WATTSET_SHOW_RANGE : g.dw < dw ? WATTSET_SHOW_MOST_NEAR : WATTSET_SHOW_SET_NEAR, g.dw, g.low, out, n);
     }
     if (!watts_in(hz, kind, dw, &in))
         return NULL;                    /* keyed at its step there */
@@ -1089,6 +1105,20 @@ static const char *pwr_w_check(uint16_t dw, char *buf, size_t n, uint8_t *under)
     return NULL;
 }
 
+/* pmr171_vu_w with hz's band at dw, at most the band's top */
+static uint16_t vu_put(uint32_t hz, uint16_t dw)
+{
+    const int vu = vu_shift(hz);
+    const uint16_t top = Pmr171TxCarrier_VuTop(hz), own = dw < top ? dw : top;
+    return (uint16_t)((pmr171_vu_w & ~(0xFFu << vu)) | (unsigned)own << vu);
+}
+
+uint16_t Pmr171EepromCal_VuOver(uint32_t hz, uint8_t *form)
+{
+    *form = !pmr171_vu_chan || vu_shift(hz) < 0 || !pmr171_pwr_built;
+    return !pmr171_vu_chan ? pmr171_vu_w : pmr171_pwr_w == 0u ? 0u : *form ? pmr171_vu_w : vu_put(hz, pmr171_pwr_w);
+}
+
 const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n)
 {
     uint8_t under;                      /* the step beside the figure; 0: no built-in table on this board */
@@ -1097,15 +1127,16 @@ const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n)
         return no;
     if (under != 0u)
         Pmr171TxProtect_RestoreNow();       /* no step-down's restore still to come */
-    const int vu = vu_shift(RadioManagement_GetTXDialFrequency());
-    if (vu >= 0 && !pmr171_vu_chan && under != 0u)
+    const int chan = Pmr171ChanUi_Applied();
+    if (vu_shift(RadioManagement_GetTXDialFrequency()) >= 0 && !chan && under != 0u)
     {   /* vu-watts: that band's own, at most its top; HF's figure and the step beside it stay */
-        const uint16_t top = Pmr171TxCarrier_VuTop(RadioManagement_GetTXDialFrequency()), own = dw < top ? dw : top;
-        pmr171_vu_w = (uint16_t)((pmr171_vu_w & ~(0xFFu << vu)) | (unsigned)own << vu);
+        pmr171_vu_w = vu_put(RadioManagement_GetTXDialFrequency(), dw);
         RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
         return NULL;
     }
-    if (dw == 0u && !pmr171_vu_chan)
+    if (chan)
+        pmr171_vu_chan = 1u;                /* vu-watts-2: on a channel the channel's, as on HF: the VFO's own come back after it */
+    else if (dw == 0u)
         pmr171_vu_w = 0u;                   /* steps, on every band */
     pwr_form(dw, under != 0u);
     RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new),
@@ -1122,7 +1153,7 @@ const char *Pmr171EepromCal_RemotePwrW(uint16_t dw)
     const char *no = pwr_w_check(dw, buf, sizeof buf, &under);
     if (no != NULL)
         return no;
-    Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, under != 0u && (vu_shift(RadioManagement_GetTXDialFrequency()) < 0 || pmr171_vu_chan) ? (uint8_t)(PMR171_POWER_STEPS - under) : ts.power_level);
+    Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, under != 0u && (vu_shift(RadioManagement_GetTXDialFrequency()) < 0 || Pmr171ChanUi_Applied()) ? (uint8_t)(PMR171_POWER_STEPS - under) : ts.power_level);
     return Pmr171EepromCal_SetPwrW(dw, buf, sizeof buf);
 }
 
@@ -1172,6 +1203,8 @@ void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *drive, uint16_t *top)
     if (vu_shift(hz) >= 0)
     {
         *top = Pmr171TxCarrier_VuFit(hz, -1, 0xFFFFu);  /* vu-watts */
+        if (Pmr171EepromCal_VuDw(hz) != 0u)
+            *drive = Pmr171TxCarrier_VuGives(hz, -1, Pmr171EepromCal_VuDw(hz)).aim;     /* one figure: no words for a range */
         return;
     }
     in.step = RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());

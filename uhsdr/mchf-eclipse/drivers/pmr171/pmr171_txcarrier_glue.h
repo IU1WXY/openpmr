@@ -61,6 +61,10 @@ int      Pmr171TxCarrier_VuBand(uint32_t hz);          /* TXC_VU_2M or TXC_VU_70
 uint16_t Pmr171TxCarrier_VuStop(uint32_t hz, int narrow, uint16_t dw, int dir);
 uint16_t Pmr171TxCarrier_VuTop(uint32_t hz);           /* the band's own top */
 uint16_t Pmr171TxCarrier_VuFit(uint32_t hz, int narrow, uint16_t dw);
+/* vu-watts-2: what a figure there gives, for the words, 0.1 W.  low: not 0 where no level was read near hz and none keyed there: from
+ * low to dw can go out.  aim: what the rule aims at (the link's figure).  raised: dw is the least there, over the figure ("MIN") */
+typedef struct { uint16_t dw, low, aim; uint8_t raised; } pmr171_vu_gives_t;
+pmr171_vu_gives_t Pmr171TxCarrier_VuGives(uint32_t hz, int narrow, uint16_t dw);
 float    Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised);   /* vu-join: the watts a power step gives there, 0 where it isn't keyed */
 float    Pmr171TxCarrier_FmLowW(void);           /* tx-guards */
 int      Pmr171TxCarrier_CwSignal(void);         /* cw-meter: CW's last audio block had the carrier on (break-in time: 0) */

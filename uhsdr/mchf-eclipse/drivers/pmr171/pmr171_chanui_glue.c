@@ -427,6 +427,9 @@ void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital)
     *digital = o.digital;
 }
 
+/* vu-watts-2: a channel is applied; not a scan from the VFO, where a power set is the VFO's own */
+int Pmr171ChanUi_Applied(void) { return cui_ready && cui.on != CHANUI_ON_NONE; }
+
 int Pmr171ChanUi_Waiting(void) { return cui_ready && want.set; }
 int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && (cui.scanning || want.set || cat_mode_req != 0xFFu); }
 
@@ -869,14 +872,20 @@ static void rem_apply(void)
     const bool split = is_splitmode();
     const uint32_t gen = ts.fm_subaudible_tone_gen_select, det = ts.fm_subaudible_tone_det_select;
     const uint32_t b = vfo[vfo_own.ov].band[vfo_own.band].dial_value;
+    uint8_t form;
+    const uint8_t mark = pmr171_vu_chan;            /* vu-watts: before the apply, which ends the channel's own */
+    const uint16_t vu = Pmr171EepromCal_VuOver(RadioManagement_GetTXDialFrequency(), &form);
     apply_named();
     if ((have & PMR171_RK_SPLIT) && split != is_splitmode()) UiDriver_SetSplitMode(split);
     if (have & (PMR171_RK_GEN | PMR171_RK_DET))
         set_tones(have & PMR171_RK_GEN ? gen : ts.fm_subaudible_tone_gen_select, have & PMR171_RK_DET ? det : ts.fm_subaudible_tone_det_select);
-    if (have & PMR171_RK_POWER) {
-        const uint8_t own = pmr171_vu_chan;     /* vu-watts: on the channel still: its figure, not the band's */
+    if ((have & PMR171_RK_POWER) && cui.on != CHANUI_ON_NONE) {
         Pmr171EepromCal_PutForm(power, pwr);
-        pmr171_vu_chan = own;
+        pmr171_vu_chan = mark;                      /* on the channel still: its figure, not the band's */
+    } else if (have & PMR171_RK_POWER) {            /* vu-watts-2: off it: the VFO's now, on 2 m and 70 cm that band's alone */
+        pmr171_vu_w = vu;
+        if (form) Pmr171EepromCal_PutForm(power, pwr);
+        else Pmr171EepromCal_PutForm(ts.power_level, pmr171_pwr_store);
     }
     rem.b = b;
     rem.have = cui.on == CHANUI_ON_NONE ? have & PMR171_RK_B : have;

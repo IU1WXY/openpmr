@@ -47,7 +47,7 @@ static uint8_t txc_fmpl_on;
 static uint8_t txc_vu_on;               /* vu-drive: keyed on 2 m or 70 cm, the level by txc_vu_next */
 static txc_vu_loop_t txc_vu;
 /* vu-join: what the last V/UHF key-up settled at, for the power panel; the same from the key-up now, taken over at its unkey */
-static struct { uint32_t hz; float aim_w, w, f; } txc_vu_was, txc_vu_now;   /* f: 2 m's factor that gave w */
+static struct { uint32_t hz; float aim_w, w, f; } txc_vu_was, txc_vu_now;   /* f: the I/Q factor that gave w, 0 by the BK4819 */
 static uint8_t txc_vuf_on;              /* vu-2m-drive: keyed on V/UHF by the IF path, the I/Q factor by txc_vuf_next */
 static txc_vuf_t txc_vuf;
 static float txc_vuf_amp;               /* the key-up's sound: its peak at the ALC's knee */
@@ -382,6 +382,14 @@ static int txc_run(unsigned from, unsigned to, int keyed, int stop)
     return failed;
 }
 
+/* vu-watts-2: a power set under the band's least is the least, in every mode, as the screen says ("MIN").  Before the protections'
+ * limits, which take speech under it still; a steady carrier's rule raises those too, as before */
+static float vu_raise(uint32_t hz, float w)
+{
+    const txc_vu_t *b = vu_row(hz);
+    return b != NULL && w > 0.0f && w < b->least_w ? b->least_w : w;
+}
+
 /* The watts V/UHF's drive rules aim at at hz: the power set, in steps or watts, held to the step in effect.  vu-watts: watts are
  * V/UHF's own figure, at most the band's top; the step kept beside HF's says nothing of it, so what a protection holds it to is asked for itself */
 static float vu_target_at(uint32_t hz)
@@ -391,7 +399,7 @@ static float vu_target_at(uint32_t hz)
     {
         const uint8_t cap = RadioManagement_PowerCap(), held = (uint8_t)Pmr171TxProtect_LevelHeld();
         const float top = txc_vu_top_w(vu_row(hz));
-        float w = (float)dw / 10.0f < top ? (float)dw / 10.0f : top;
+        float w = vu_raise(hz, (float)dw / 10.0f < top ? (float)dw / 10.0f : top);
         if (cap != 0u && txc_vu_target_w(cap) < w)
             w = txc_vu_target_w(cap);
         if (held != 0u && held < PMR171_POWER_STEPS && txc_vu_target_w((uint8_t)(PMR171_POWER_STEPS - held)) < w)
@@ -399,7 +407,7 @@ static float vu_target_at(uint32_t hz)
         return w;
     }
     const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), n = RadioManagement_PowerStep();
-    const float t = Pmr171EepromCal_LoopTargetW(txc_vu_target_w(s), TXC_VU_TOP_W), most = txc_vu_target_w(n);
+    const float t = vu_raise(hz, Pmr171EepromCal_LoopTargetW(txc_vu_target_w(s), TXC_VU_TOP_W)), most = txc_vu_target_w(n);
     return n < s && most < t ? most : t;   /* a step held down lowers it */
 }
 
@@ -434,6 +442,32 @@ uint16_t Pmr171TxCarrier_VuFit(uint32_t hz, int narrow, uint16_t dw)
 {
     const txc_vu_t *b = vu_show_row(hz, narrow);
     return b != NULL ? txc_vu_fit(b, hz, dw) : 0u;
+}
+
+/* The last key-up's own watts near hz by the same aim, 0 none */
+static float vu_was_w(uint32_t hz, float aim)
+{
+    const uint32_t off = hz > txc_vu_was.hz ? hz - txc_vu_was.hz : txc_vu_was.hz - hz;
+    return txc_vu_was.w > 0.0f && off <= TXC_VU_NEAR_HZ && fabsf(txc_vu_was.aim_w - aim) < 0.05f ? txc_vu_was.w : 0.0f;
+}
+
+pmr171_vu_gives_t Pmr171TxCarrier_VuGives(uint32_t hz, int narrow, uint16_t dw)
+{
+    const txc_vu_t *b = vu_show_row(hz, narrow);
+    const uint16_t fit = Pmr171TxCarrier_VuFit(hz, narrow, dw);
+    pmr171_vu_gives_t g = { .dw = fit, .aim = fit, .raised = fit > dw };
+    if (b == NULL || txc_vu_known(b, hz))
+        return g;
+    const float top = txc_vu_top_w(b), aim = txc_vu_aim_w((float)dw / 10.0f < top ? (float)dw / 10.0f : top, b->least_w);
+    const float w = narrow < 0 && txc_vu_was.f == 0.0f ? vu_was_w(hz, aim) : 0.0f;  /* a channel's width needn't be the last key-up's */
+    const uint16_t least = (uint16_t)(b->least_w * 10.0f + 0.5f);
+    g.aim = (uint16_t)(aim * 10.0f + 0.5f);
+    g.raised = w > 0.0f && dw < least;
+    if (w > 0.0f)
+        g.dw = (uint16_t)(w * 10.0f + 0.5f);
+    else
+        g.low = least;
+    return g;
 }
 
 /* vu-2m-drive: where a key-up at hz starts, from the last steady one; *held: the mode has no steady carrier.  The computer's own I and Q
@@ -620,7 +654,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
         }
         if (lvl == was && txc_vu.n == 0u && fwd_w >= txc_vu.least_w)
         {
-            txc_vu_now.hz = txc_key_hz, txc_vu_now.aim_w = txc_vu.target_w, txc_vu_now.w = fwd_w;
+            txc_vu_now.hz = txc_key_hz, txc_vu_now.aim_w = txc_vu.target_w, txc_vu_now.w = fwd_w, txc_vu_now.f = 0.0f;
         }
         return;
     }
@@ -666,8 +700,8 @@ float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised)
         *raised = 0;
         return 0.0f;
     }
-    const uint32_t off = hz > txc_vu_was.hz ? hz - txc_vu_was.hz : txc_vu_was.hz - hz;
-    return txc_vu_was.w > 0.0f && off <= TXC_VU_NEAR_HZ && fabsf(txc_vu_was.aim_w - aim) < 0.05f ? txc_vu_was.w : aim;
+    const float w = vu_was_w(hz, aim);
+    return w > 0.0f ? w : aim;
 }
 
 /* tx-guards: the least 10 m FM gives, whatever the power set, while its loop runs; 0: not that path */
