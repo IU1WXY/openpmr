@@ -409,13 +409,14 @@ void Pmr171MainView_SMeterScale(void)
     {
         Pmr171Font_Print(m->smeter.x, text_top(y, m->smeter.h, 21, MV_F_SCALE), "W", C(red), Black, MV_F_SCALE);
         const uint16_t ty = text_top(y, m->smeter.h, 11, MV_F_SCALE);
+        const uint16_t lo = m->smeter.x + Pmr171Font_Width("W", MV_F_SCALE);   /* the 0 starts after the W, not over it */
         for (unsigned wv = 0; wv <= TX_FULL_W; wv += 5)
         {
             char t[4];
             snprintf(t, sizeof t, "%u", wv);
             const uint16_t xx = x0 + (uint16_t)(mv_txpower_milli(wv * 1000u, TX_FULL_W) * w / 1000u);
             const uint16_t tw = Pmr171Font_Width(t, MV_F_SCALE);
-            Pmr171Font_Print(xx + tw > 320 ? 320 - tw : (xx > tw / 2 ? xx - tw / 2 : xx), ty, t, C(dim), Black, MV_F_SCALE);
+            Pmr171Font_Print(xx + tw > 320 ? 320 - tw : (xx > lo + tw / 2 ? xx - tw / 2 : lo), ty, t, C(dim), Black, MV_F_SCALE);
             UiLcdHy28_DrawFullRect(xx > 319 ? 319 : xx, y + 13, 1, 1, C(faint));
         }
         Pmr171MainView_TxPower(0.0f);
