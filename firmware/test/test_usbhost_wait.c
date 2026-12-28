@@ -3,6 +3,7 @@
  * clock, the port and the devices. The clock moves between passes; inside one, only a wait moves it, so what a pass takes on
  * it is what the pass waited. Each case runs in a process of its own: a pass that never comes back, or a crash, is that
  * case's result and not the test's end. Compiled over an older host core (USBH_LL_ResetPort waits), it measures that one. */
+#include <malloc.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -105,9 +106,10 @@ static void reset_over(void) { in_reset = false; if (dev >= 0) enable_due = true
 USBH_StatusTypeDef USBH_LL_ResetPort(USBH_HandleTypeDef *p);
 USBH_StatusTypeDef USBH_LL_ResetPortStart(USBH_HandleTypeDef *p);
 USBH_StatusTypeDef USBH_LL_ResetPortEnd(USBH_HandleTypeDef *p);
-static uint64_t reset_from, reset_longest, reset_shortest = ~0ull;
+static uint64_t plug_from, reset_from, reset_longest, reset_shortest = ~0ull;
 USBH_StatusTypeDef USBH_LL_ResetPortStart(USBH_HandleTypeDef *p)
-{ (void)p; CHECK(!in_reset, "a reset in a reset"); CHECK(!keyed, "a reset begun while keyed"); in_reset = true; enabled = false; resets++; reset_from = us; return USBH_OK; }
+{ (void)p; CHECK(!in_reset, "a reset in a reset"); CHECK(!keyed, "a reset begun while keyed");
+  CHECK(us - plug_from >= 200000u, "reset %u ms after the plug", (unsigned)((us - plug_from) / 1000u)); in_reset = true; enabled = false; resets++; reset_from = us; return USBH_OK; }
 USBH_StatusTypeDef USBH_LL_ResetPortEnd(USBH_HandleTypeDef *p)
 {
     (void)p;
@@ -170,7 +172,7 @@ static void port_ms(void)                             /* the port's interrupt, o
     if (enable_due) { enable_due = false; enabled = true; USBH_LL_Connect(&hUsbHostHS); }
     if (enabled) USBH_LL_IncTimer(&hUsbHostHS);
 }
-static void plug(int d) { dev = d; key_now = key_told = 0; USBH_LL_Connect(&hUsbHostHS); }
+static void plug(int d) { dev = d; plug_from = us; key_now = key_told = 0; USBH_LL_Connect(&hUsbHostHS); }
 static void pull(void) { dev = -1; enabled = enable_due = false; USBH_LL_Disconnect(&hUsbHostHS); }
 
 static void user(USBH_HandleTypeDef *p, uint8_t id) { (void)p; (void)id; }
@@ -378,6 +380,7 @@ static int one(int n, const char *name)               /* a case in a process of 
     if (p == 0)
     {
         alarm(20);
+        (void)mallopt(M_PERTURB, 0xA5);               /* memory comes with something in it, as the radio's does */
         if (n < DEVICES) device(n);
         else if (n == DEVICES) pulled();
         else if (n == DEVICES + 1) keyed_at();
