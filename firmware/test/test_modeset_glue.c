@@ -9,6 +9,7 @@
 #include "uimodes.h"
 #include "sbflip.h"
 #include "cat_proto.h"   /* sb-digi: CAT_M_DIGI, a channel record's mode (set_cat_mode) */
+#include "cat_dispatch.h"   /* sb-pick: struct cat_rsel, stock CAT's and the link's mode rule */
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -38,7 +39,7 @@ enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo bands[3] = { { 0 }, { 1 }, { 2 } };   /* below 10 MHz, to 30 MHz, 6 m and up */
 static struct { uint8_t dmod_mode, digi_lsb, digital_mode, tune, txrx_mode, ptt_req, lsb_usb_auto_select, iq_freq_mode, vfo_mem_mode;
-                uint16_t demod_mode_disable; uint8_t cat_band_index; uint32_t flags1, flags2; bool cw_lsb; const BandInfo *band; } ts;
+                uint16_t demod_mode_disable; uint8_t cat_band_index, xlat, tx_audio_source; uint32_t flags1, flags2; bool cw_lsb; const BandInfo *band; } ts;
 static struct { uint32_t tune_new, tune_old; } df;
 enum { VFO_MAX = 2 };
 typedef struct { uint32_t dial_value; uint16_t decod_mode, digital_mode; } VfoReg;
@@ -129,6 +130,60 @@ int Pmr171ModeKey_Set(unsigned m);
 #include UID_FN
 #include UKG_FN
 #include UMG_FN   /* pmr171_uimodes_glue.c's mode_now and Pmr171UiModes_Side */
+/* sb-pick: a program's own routes as written: stock CAT's sets (pmr171_cat_glue.c), the link's mode set (ModeApply) and the
+ * FT-817 set (cat_driver.c: frequency, mode, VFO toggle, the VFO select written to its EEPROM). No channel here
+ * (test_chanui_keyed has those) */
+#define PMR171_REMOTE_MODE 0u
+#define PMR171_REMOTE_BAND 0xFFFFFFFFu
+#define BAND_MODE_160 16
+#define FLAGS1_CAT_IN_SANDBOX 0x01u
+#define TX_AUDIO_DIGIQ 3
+#define PMR171_CAT 1
+static bool Pmr171PttStop_OnAir(void) { return ts.txrx_mode == TRX_MODE_TX; }
+static int Pmr171ChanUi_RemoteSet(uint32_t hz) { (void)hz; return 0; }
+static void Pmr171ChanUi_RemoteApply(void) { }
+static void Pmr171ChanUi_RemoteB(uint32_t hz, bool split) { (void)hz; (void)split; }
+static bool Pmr171ChanUi_SplitSet(void) { return false; }
+static uint32_t freq_delta(void) { return 0; }
+static uint32_t AudioDriver_GetTranslateFreq(void) { return 0; }
+static void sandbox_note(void) { }
+static VfoReg *other_vfo(void) { return &vfo[is_vfo_b() ? VFO_A : VFO_B].band[ts.band->band_mode]; }
+static void UiAction_ToggleVfoAB(void)   /* ui_driver.c's, off a channel */
+{
+    if (ts.txrx_mode == TRX_MODE_TX) return;
+    df.tune_old = df.tune_new;
+    RadioManagement_ToggleVfoAB();
+    UiDriver_SetDemodMode(ts.dmod_mode);
+}
+#include CAT_FN
+enum { FT817_SET_FREQ = 0x01, FT817_MODE_SET = 0x07, FT817_TOGGLE_VFO = 0x81 };
+static struct { uint8_t req[4]; } ft817;
+static uint8_t resp[5];
+typedef unsigned long po_ulong;
+static void ft817_cmd(uint8_t cmd)
+{
+    int bc = 0;
+#define ulong po_ulong
+    switch (cmd)
+    {
+#include FT_FN
+    default: break;
+    }
+#undef ulong
+    (void)bc;
+}
+static bool ft817_ee_vfo(uint8_t v)
+{
+    uint8_t data_p[1] = { v };
+    bool retval = false;
+    switch (0x55)
+    {
+#include FTEE_FN
+    default: break;
+    }
+    return retval;
+}
+#undef PMR171_CAT
 
 static void reset(uint8_t region, uint32_t hz)
 {
@@ -299,10 +354,144 @@ static void app_hand_tests(void)
     app_side(UK_MD_SSTV, 1, 1); CHECK(sb_mem[UK_MD_SSTV] == 2u);
     app_band(50300000u, 1); CHECK(sbp_side(UK_MD_SSTV) == 1);
 }
+/* a program's routes: 0 stock CAT (Hamlib's PMR-171 driver, WSJT-X), 1 the FT-817 set, 2 the link's STATE_SET */
+static void prog_name(int route, unsigned m, int lsb)
+{
+    if (route == 0) { const uint8_t c = lsb ? CAT_M_LSB : CAT_M_USB; glue_set_mode(is_vfo_b() ? 0xFFu : c, is_vfo_b() ? c : 0xFFu); }
+    else if (route == 1) { ft817.req[0] = lsb ? 0u : 1u; ft817_cmd(FT817_MODE_SET); }
+    else {
+        struct cat_rsel s;
+        Pmr171Cat_ModeNow(ts.dmod_mode, &s);
+        if (uk_sb_kind(m) == UK_SB_DIGI) { s.mode = CAT_RM_DIGI; s.digi_lsb = (uint8_t)lsb; } else s.mode = lsb ? CAT_RM_LSB : CAT_RM_USB;
+        if (ts.txrx_mode != TRX_MODE_TX) (void)Pmr171Cat_ModeApply(&s, 1);
+    }
+}
+static void prog_freq(int route, uint32_t hz)
+{
+    if (route == 0) glue_set_freq(is_vfo_b() ? 0 : hz, is_vfo_b() ? hz : 0);
+    else if (route == 1) {
+        uint32_t t = hz / 10u;
+        for (int i = 3; i >= 0; i--) { ft817.req[i] = (uint8_t)((t / 10u % 10u) << 4 | t % 10u); t /= 100u; }
+        ft817_cmd(FT817_SET_FREQ);
+    } else if (ts.txrx_mode != TRX_MODE_TX) Pmr171UiKeys_TuneBand(hz);
+}
+static void prog_swap(int route, int how)
+{
+    if (route == 0) glue_select_vfo(!is_vfo_b());
+    else if (how) ft817_cmd(FT817_TOGGLE_VFO);
+    else CHECK(ft817_ee_vfo(is_vfo_b() ? 0x80u : 0x81u) || ts.txrx_mode == TRX_MODE_TX);
+}
+static const uint32_t prog_dial[4] = { 3845000u, 5357000u, 14230000u, 50300000u };
+static void prog_vfos(void)
+{
+    static const uint32_t hz[2][3] = { { 7100000u, 14100000u, 50200000u }, { 7171000u, 21340000u, 50110000u } };
+    for (unsigned v = 0; v < 2; v++) for (unsigned b = 0; b < MAX_BANDS; b++) vfo[v].band[b] = (VfoReg){ hz[v][b], DEMOD_USB, DigitalMode_None };
+    cat_kept = 0; ts.vfo_mem_mode = 0;
+}
+/* every order of four sets by a program: the side it named last stays until the end, on any route; before it names one, the
+ * band's own. Then a band key by hand: the pick, else the band's own */
+static void prog_all(void)
+{
+    unsigned n = 0, bad = 0, lost = 0;
+    for (int route = 0; route < 3; route++)
+        for (unsigned k = 0; k < (route == 2 ? 2u : 1u); k++) {
+            const unsigned m = k ? UK_MD_RTTY : UK_MD_SSTV;
+            for (unsigned c = 0; c < 4u * 8u * 8u * 8u * 8u * 2u; c++) {
+                unsigned x = c / 4u;
+                sbp_start(m, prog_dial[c % 4u]); prog_vfos();
+                int side = uk_sb_rec(m, df.tune_new) == 1, held = 0, mem = -1, ok = 1;
+                for (unsigned i = 0; i < 4u && ok; i++, x /= 8u) {
+                    const unsigned op = x % 8u;
+                    const uint8_t b0 = ts.band->band_mode;
+                    int again = 0;   /* the mode starts again where it lands */
+                    if (op < 2u) {
+                        const int s = (int)op;
+                        if (s != side) mem = uk_sb_rec(m, df.tune_new) == s ? -1 : s;
+                        prog_name(route, m, s); side = s; held = 1;
+                    } else if (op < 6u) { prog_freq(route, prog_dial[op - 2u]); again = ts.band->band_mode != b0; }
+                    else if (route == 2) continue;   /* the link's VFO_CTL is the app's key */
+                    else if (route == 0 && op == 7u) { glue_set_band((uint8_t)(1u + (b0 + 1u) % 3u)); again = 1; }
+                    else { prog_swap(route, op == 6u); again = 1; }
+                    if (again && !held) side = uk_sb_rec(m, df.tune_new) == 1;
+                    ok = (x / 8u % 2u ? sbp_side(m) : sb_now(m)) == side;
+                    lost += !ok && held;
+                    if (!ok && bad < 4u) printf("a program: route %d combination %u step %u: side %d, not %d\n", route, c, i, sb_now(m), side);
+                }
+                const uint32_t to = prog_dial[ts.band->band_mode == 0 ? 2u : 0u];
+                vfo[get_active_vfo()].band[RadioManagement_GetBand(to)->band_mode] = (VfoReg){ to, ts.dmod_mode, ts.digital_mode };
+                if (c >= 4u * 4096u) band_to(to, false); else band_to(to, true);
+                n++; bad += !ok || sbp_side(m) != (mem >= 0 ? mem : uk_sb_rec(m, to) == 1) || sb_mem[m] != (mem < 0 ? 0u : mem ? 2u : 1u);
+            }
+        }
+    CHECK(n > 100000u && bad == 0);
+    printf("a program's sets: %u orders, %u wrong, %u of them its named side lost\n", n, bad, lost);
+}
+static void prog_tests(void)
+{
+    prog_all();
+    /* keyed, no route moves the side */
+    for (int route = 0; route < 3; route++) for (int lsb = 0; lsb < 2; lsb++) {
+        sbp_start(UK_MD_SSTV, 7171000u); prog_vfos(); prog_name(route, UK_MD_SSTV, lsb);
+        ts.txrx_mode = TRX_MODE_TX;
+        prog_name(route, UK_MD_SSTV, !lsb); CHECK(sb_now(UK_MD_SSTV) == lsb);
+        if (route < 2) { prog_swap(route, 0); prog_swap(route, 1); }
+        if (route == 0) glue_set_band(2);
+        CHECK(sbp_side(UK_MD_SSTV) == lsb && !is_vfo_b() && ts.band == &bands[0]);
+        ts.txrx_mode = TRX_MODE_RX;
+        prog_freq(route, 14230000u); CHECK(sbp_side(UK_MD_SSTV) == lsb);
+    }
+    /* no side named: stock CAT's DIGI, and Hamlib's set of the other VFO's mode with this one's sent along */
+    sbp_start(UK_MD_RTTY, 14080000u); prog_vfos();
+    glue_set_mode(CAT_M_DIGI, 0xFFu); prog_freq(0, 50300000u); CHECK(sbp_side(UK_MD_RTTY) == 0);
+    sbp_start(UK_MD_SSTV, 14230000u); prog_vfos();
+    glue_set_mode(CAT_M_USB, CAT_M_LSB); prog_freq(0, 7171000u); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    /* a hand's side is never held for a program: tapped in the app, new or in use already; flipped at the radio */
+    for (int how = 0; how < 3; how++) {
+        sbp_start(UK_MD_SSTV, 7171000u); prog_vfos();
+        if (how == 0) { app_side(UK_MD_SSTV, 0, 1); app_side(UK_MD_SSTV, 1, 1); }
+        else if (how == 1) app_side(UK_MD_SSTV, 1, 1);
+        else { prog_name(0, UK_MD_SSTV, 1); sbp_flip(0, UK_MD_SSTV, 0); sbp_flip(0, UK_MD_SSTV, 1); }
+        prog_freq(0, 14230000u); CHECK(sbp_side(UK_MD_SSTV) == 0 && sb_mem[UK_MD_SSTV] == 0u);
+    }
+    /* a channel ends the hold, and so does the VFO's own coming back; a program's own move off the channel doesn't */
+    for (int how = 0; how < 3; how++) {
+        sbp_start(UK_MD_SSTV, 7171000u); prog_vfos(); prog_name(0, UK_MD_SSTV, 1);
+        if (how == 0) { Pmr171ModeKey_NotPick(3); Pmr171ModeKey_Prog(1); }
+        if (how == 2) Pmr171ModeKey_Prog(1);
+        Pmr171ModeKey_NotPick(NO_CHAN); Pmr171ModeKey_Prog(0);
+        prog_freq(0, 14230000u); CHECK(sbp_side(UK_MD_SSTV) == (how == 2));
+        sbp_key(3845000u); sbp_key(14230000u); CHECK(sbp_side(UK_MD_SSTV) == 0);
+    }
+    sbp_start(UK_MD_SSTV, 7171000u); prog_vfos(); prog_name(0, UK_MD_SSTV, 1);   /* recalled inside a program's set: a channel all the same */
+    Pmr171ModeKey_Prog(1); Pmr171ModeKey_NotPick(3); Pmr171ModeKey_Prog(0);
+    prog_freq(0, 14230000u); CHECK(sbp_side(UK_MD_SSTV) == 0);
+    /* a side named on a channel, in use there and not the user's pick, leaves the pick as it is */
+    sbp_start(UK_MD_SSTV, 14230000u); prog_vfos(); sbp_flip(0, UK_MD_SSTV, 1);
+    ts.dmod_mode = DEMOD_USB; Pmr171ModeKey_NotPick(3); prog_name(0, UK_MD_SSTV, 0);
+    prog_freq(0, 3845000u); CHECK(sbp_side(UK_MD_SSTV) == 0 && sb_mem[UK_MD_SSTV] == 2u);
+    prog_freq(0, 14230000u); CHECK(sbp_side(UK_MD_SSTV) == 0 && sb_mem[UK_MD_SSTV] == 2u);
+    sbp_key(3845000u); sbp_key(14230000u); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    /* the user's flip not looked at yet goes by the dial it was made at, not the one a program moves to in the same band */
+    sbp_start(UK_MD_SSTV, 7171000u); prog_vfos();
+    UiDriver_ChangeToNextDemodMode(true); prog_freq(0, 5357000u); CHECK(sbp_side(UK_MD_SSTV) == 0 && sb_mem[UK_MD_SSTV] == 1u);
+    /* an older build's pick: flipped and picked again it is this build's, kept past 80 m */
+    sbp_start(UK_MD_SSTV, 14230000u); sb_mem[UK_MD_SSTV] = 2u; uk_sb_keep(pmr171_sb_keep, sb_mem); sbp_restart();
+    sbp_flip(0, UK_MD_SSTV, 0); sbp_flip(0, UK_MD_SSTV, 1);
+    sbp_key(3845000u); CHECK(sbp_side(UK_MD_SSTV) == 1 && sb_mem[UK_MD_SSTV] == 2u);
+    sbp_key(14230000u); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    /* and another mode's pick saved meanwhile doesn't make it this build's: it ends on 80 m, after a restart too */
+    sbp_start(UK_MD_SSTV, 14230000u); sb_mem[UK_MD_SSTV] = 2u; uk_sb_keep(pmr171_sb_keep, sb_mem); sbp_restart();
+    (void)Pmr171ModeKey_Set(UK_MD_RTTY); sbp_flip(0, UK_MD_RTTY, !sb_now(UK_MD_RTTY)); CHECK(sb_mem[UK_MD_RTTY] != 0u);
+    sbp_restart(); (void)Pmr171ModeKey_Set(UK_MD_SSTV); df.tune_new = 14230000u; ts.band = &bands[1];
+    CHECK(sbp_side(UK_MD_SSTV) == 1);
+    sbp_key(3845000u); CHECK(sbp_side(UK_MD_SSTV) == 1 && sb_mem[UK_MD_SSTV] == 0u);
+    sbp_key(14230000u); CHECK(sbp_side(UK_MD_SSTV) == 0);
+}
 static void sb_pick_tests(void)
 {
     sbp_all();
     app_hand_tests();
+    prog_tests();
     /* the fault: LSB and USB compared on 80 m, then 14.230: USB, after a restart too */
     sbp_start(UK_MD_SSTV, 3845000u);
     CHECK(sbp_side(UK_MD_SSTV) == 1);
