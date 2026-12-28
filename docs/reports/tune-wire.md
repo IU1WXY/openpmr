@@ -4,7 +4,7 @@ Branch `tune-wire`, pull request #471. No radio, no probe. Not tried on a radio,
 Marks: **F** read in the code or a record, **S** a sum of mine, **T** run in a host test.
 
 ## What it does
-1. The radio's own tuner searches in stage B (about 1 W, 2.2 W at most). Sets that show no reflected power tie, 12 at most, and are read again in stage D (5 W at most). The best there is kept if it is within "Tuner accepts SWR". None good enough: the search goes on.
+1. The radio's own tuner searches in stage B (about 1 W, 2.2 W at most). Sets that show no reflected power tie, 4 at most, and are read again in stage D (5 W at most). The best there is kept if it is within "Tuner accepts SWR". None good enough: the search goes on.
 2. Hold TUNE for an outside tuner runs on the same stages, with C (the user's 1, 2.5 or 5 W) between B and D. It ends on a match held 0.5 s, or after 10 s. SysTick's cut and the raised trip (over 10) last 10 s for it, 3 s otherwise.
 3. `sg_run` in `pmr171_tuner_glue.c` gives the stages each meter result with the step it was read at, changes the step on the air and restarts the average. Rest counts and supply are from receive, just before the key-up.
 4. The highest step is 25, lowered by a held level, by Watt protection, and for an outside tuner by the user's own power.
@@ -46,24 +46,30 @@ Expectations changed on purpose: C's old limits in `test_tunestage` (now asked a
 | First step, before any reading | 0.94 W | 1.1 W on a radio 20 % stronger | 21 V |
 | B | 2.2 W | over it for one result | 24.4 V |
 | C, 2.5 W | 2.6 W | 3.4 W | 27.0 V, 160 m |
-| C, 5 W | 4.9 W | 7.0 W for one result where 30 V allows it; 4.5 W on 160 m | 28.9 V |
+| C, 5 W | 4.9 W | 7.0 W, held, where 30 V allows it: up to 6.8 W counts as nearest to 5; 4.5 W on 160 m | 28.9 V |
 | D, the match lost: two results | 5 W; 4.5 W on 160 m | the same | 28.9 V |
 
 ## Made-up antennas (T, `test_tunewire`)
 | Search, SWR limit | Matched today | Now | Keyed per match, today at 5 W | Now |
 |---|---|---|---|---|
 | Stock, 3.0 (96 loads) | 50 | 50 | 0.56 s | 1.02 s |
-| Long, 3.0 (96) | 78 | 78 | 9.65 s | 10.08 s |
-| Stock, 1.5 (96) | 16 | 8 (6 of the 8 lost are on 60 and 6 m) | 1.19 s | 3.24 s |
+| Long, 3.0 (96) | 78 | 78 | 9.65 s | 6.49 s (10.08 with 12 sets) |
+| Stock, 1.5 (96) | 16 | 8 (6 of the 8 lost are on 60 and 6 m) | 1.19 s | 2.61 s |
 | Stock, 3.0 / 1.5 (120 at random) | 41 / 15 | 41 / 16 | | |
-| Long, 1.5 (120 at random) | 72 | 51 (0 with item 4 undone) | | |
+| Long, 1.5 (120 at random) | 72 | 52 (51 with 12 sets, and 0 with item 4 undone too) | | |
 
-- **The long search at 1.5 still matches fewer: 51 against 72.** Every load lost ended on the time limit (20 s keyed). With 40 s it is 62 against 76.
+- **The long search at 1.5 still matches fewer: 52 against 72.** With a time limit of 40 s it is 60 against 76 (62 with 12 sets). The time limit counts the whole tune, key-ups included, and key-ups take no time in this test. With key-ups of 165 ms, see the next section.
 - Over SWR 10 the trip still ends an outside tuner's carrier: 1.76 s after the start on 20 m, 0.75 s of it in C at up to 2.6 or 3.9 W; 1.26 s on 160 m, 0.85 s of it in C.
 
-## Tests on f1abe9bca, 0 failed
+## The second look's items (28 Dec)
+- **Five broken copies that passed every test** now fail one each: 5 of 5, and the code passes (2c599eb43). The 0.1 of room at a limit of 1.5 with power reflected, from the 1 W reading, in the stock search, or kept from the tune before: `test_tunewire`. Watt protection not asked before a step up in C: `test_tunestage`.
+- **The finish starts at 4 sets, not 12** (ec340f5ec). T, the second look's 200 random loads, key-ups of 165 ms, matches with 12 and with 4 sets. Stock, 20 s: 64 and 64 at 3.0 (the default), 42 and 42 at 2.0, 17 and 18 at 1.5. Long, 20 s: 95 and 95 at 3.0, 14 and 35 at 2.0, 9 and 18 at 1.5. Long, 40 s: 149 and 149, 93 and 112, 59 and 76. All five test programs pass with it.
+- **17 and 12 m stay as they are.** The guard leaves out a tune on a step of its own (F, `win_steady`), on every band. The manual and known issue 4 say so.
+- **5 W chosen on 12 m** (T, the code on the bench's range 1 watts of #411, steps between read ones filled in, 7 % either way, 12.0 and 13.8 V): 0.4 of 1.4 s, 1.75 of 3.7 s and 1.75 of 7.0 s are inside 0.3 to 2 W. At 14.0 V it can be 6.6 of 7.0 s. On 17 m, 5 W can still be inside for 6.6 of 7.0 s, so the manual claims it for 12 m only.
+
+## Tests on f1abe9bca, 0 failed (the last ones are in the pull request)
 tuner 428,610; tunestage 3,753,601; tunewire 4,584; tuner_glue 12,836 and 12,846; tuneoff 1,222; pwrfloor_glue 1,844,636; settings 6,447,299; tune_glue, meters, meters_glue and txprotect pass. ARM syntax check: 64 files, 0 errors. Before that commit, with the setting's new help: uimodes 594, uiapps 68,526, the web's settings and tuner tests 88.
 
 ## Next
 1. The firmware build (queued) and the simulator, then the second look: `sg_dt` in `Pmr171Tuner_Tick`; `fits` and `nearest` in `tunestage.c`; the unkeyed part of `run` there; `good_at` in `tuner.c` (a match may be 0.1 over the user's limit, never over the trip).
-2. Aram's bench rows 1 to 6 in the review, each with Aram's own yes, before a release has it.
+2. The bench rows in `tune-wire-bench.md`: 1, 2, 5, 6 and 7 before the merge, 4 before a release.
