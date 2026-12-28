@@ -2720,3 +2720,14 @@ check-worldchan: | build
 	cmp build/worldchan/wc_table.c $(WCH) && cmp build/worldchan/world-channels.js ../web/world-channels.js && cmp build/worldchan/world-channels.md ../docs/world-channels.md
 build/test_worldchan: $(WCN) $(CUI) $(MMP) channel/channel_manager.c $(OPR) worldchan/worldchan.h test/test_worldchan.c ../tools/worldchan/lists.tsv ../tools/worldchan/channels.tsv | build
 	$(CC) $(CFLAGS) -Iworldchan $(filter %.c,$^) -o $@
+
+# fft-windows: the spectrum's window functions (UHSDR's ui_spectrum.c, the plain build's) against their formulas and on a tone
+UISPEC_SRC ?= $(dir $(OPG_SRC))../ui/lcd/ui_spectrum.c
+FFTW_T = $(if $(wildcard $(UISPEC_SRC)),build/test_fftwin)
+test: run-fftwin
+.PHONY: run-fftwin
+run-fftwin: $(FFTW_T)
+	$(if $(FFTW_T),timeout 300 ./build/test_fftwin,@echo "fft windows: skipped, no $(UISPEC_SRC)")
+build/test_fftwin: test/test_fftwin.c test/glue_cut.awk $(UISPEC_SRC) | build
+	awk -f test/glue_cut.awk -v re='^static void UiSpectrum_FFTWindowFunction[(]' $(UISPEC_SRC) > build/fftwin_fn.c
+	$(CC) $(CFLAGS) -DFFTWIN='"$(abspath build/fftwin_fn.c)"' test/test_fftwin.c -o $@ -lm
