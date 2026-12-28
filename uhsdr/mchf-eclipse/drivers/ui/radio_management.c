@@ -1942,7 +1942,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #ifdef PMR171_CAT
             CatDriver_DropPtt();
 #endif
-            why = vu_no; // 80, 81 or 70
+            why = vu_no; // 80, 81 or 70; vu-watts-3: 83, the Watt protection under what the band needs
         }
         else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from the direct-FM edge (txsw_fm_hi_hz), a BK4819 direct value not known: its own reason
         {

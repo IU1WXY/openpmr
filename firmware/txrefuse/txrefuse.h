@@ -67,6 +67,7 @@ typedef enum {
     TXR_VU_LOW = TXR_AT(79), /* vu-join: V/UHF unkeyed, no drive level gives the least watts at which SWR 2 shows (TXPR_VU_LOW): 79 */
     TXR_VU_MIC = TXR_AT(80), /* vu-2m-numbers: 70 cm, FM from another sound than the microphone (TXC_NK_VU_MIC): 80 */
     TXR_VU_NARROW = TXR_AT(81), /* vu-2m-numbers: 70 cm, FM with the 5 kHz deviation (TXC_NK_VU_NARROW): 81 */
+    TXR_VU_WATT = TXR_AT(83), /* vu-watts-3: 2 m or 70 cm, the user's Watt protection under the least that goes out there (txr_vu_watt): 83 */
     TXR_COUNT
 } txr_reason_t;
 
@@ -82,6 +83,8 @@ uint8_t      txr_wire(txr_reason_t r);          /* PTT_STATE's third byte; 0 for
  * reason and the screen isn't told twice. */
 int          txr_screen(txr_reason_t r);
 #define TXR_TEXT_MAX 32u       /* the longest text, so it fits the message line */
+/* vu-watts-3: the two figures TXR_VU_WATT's text says, set as it is refused (main loop): the limit, and the watts needed there, said as the lowest limit that is enough */
+void         txr_vu_watt(uint8_t limit_w, float need_w);
 /* spur-guard: 1 where TX sends stray signals far from the carrier (docs/known-issues.md, item 4): tx_hz, the frequency
  * that would go out, from 28.0 to 29.7 MHz or from 50.0 to 54.0 MHz, the ends included, in every mode: 6 m's narrow
  * FM takes the path without the IF, but nobody has measured it. The glue asks only with the "10 m and 6 m TX" row off. */

@@ -158,6 +158,14 @@ const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* n
 int     txc_vu_narrow(const txc_in_t *in);              /* 1: narrow FM with the microphone's sound */
 int     txc_vu_ready(const txc_vu_t *b);                /* 1: its drive rule may key; 0 without a row, or with numbers out of bounds */
 float   txc_vu_target_w(uint8_t step);                  /* 0 outside 1-TXC_FMPL_TOP */
+/* vu-watts: the power in watts on 2 m and 70 cm, 0.1 W (docs/reports/vu-watts.md): from the row's least to the band's own top, one
+ * number a band in txcarrier.c.  By the I/Q factor every 0.5 W (1 W from 10) up to what the drive rule aims at there; by the
+ * BK4819's own FM only what its levels were read to give, and with none read near hz the band's top alone, as "about" */
+float    txc_vu_top_w(const txc_vu_t *b);                                      /* never over TXC_VU_TOP_W; 0 without a row */
+uint16_t txc_vu_stop(const txc_vu_t *b, uint32_t hz, uint16_t dw, int dir);    /* the next stop past dw, 0 none */
+uint16_t txc_vu_fit(const txc_vu_t *b, uint32_t hz, uint16_t dw);              /* what a figure gives there: at or under it, else the least there is */
+int      txc_vu_known(const txc_vu_t *b, uint32_t hz);     /* 0: by the BK4819's own FM with no level read near hz: from least_w to the top can go out */
+float    txc_vu_need_w(const txc_vu_t *b, uint32_t hz);    /* vu-watts-3: the least that goes out at hz: least_w, or the BK4819's lowest level over it, where it was read near there; 0 without a row */
 float   txc_vu_aim_w(float target_w, float least_w);    /* what the rule aims at: TXC_VU_TOP_W at most, least_w at least */
 void    txc_vu_start(txc_vu_loop_t *l, int own, float least_w);   /* at the key-up: own, the unit's level, 0-7; else 0 */
 void    txc_vu_moved(txc_vu_loop_t *l);                 /* keyed, another frequency: what the levels gave is asked again */
