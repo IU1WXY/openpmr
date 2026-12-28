@@ -55,6 +55,8 @@
 #include "expander.h"
 #include "pmr171_expander_glue.h"   /* the T scenes' relay-write count (stubs.c) */
 #include "tuner.h"
+#include "tunestage.h"   /* tune-wire: the tsg scenes, and the Tuner state row's words */
+#undef bool   /* meters.h brings stdbool.h's: the fork's own type is an int */
 #include "txswitch.h"   /* relays-on-2: the HF key-up's and unkey's group 0 codes */
 #include "txrefuse.h"   /* the txnoaudio scene: TXR_NO_CLOCK */
 
@@ -268,7 +270,7 @@ extern uint32_t sim_utc_ms;
 extern int sim_wspr_tx;     /* scene.c: the beacon of wsprpan, wsprno, wsprtx and wsproff, 1 to 4 */
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
 #define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
-static const char* const UI_SCENES[] = { "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "wlscan", "setsysold", "setsysoldd", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "declist", "decrtty", "decpsk", "decam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "acallhell", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
+static const char* const UI_SCENES[] = { "setout", "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "wlscan", "setsysold", "setsysoldd", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "declist", "decrtty", "decpsk", "decam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "acallhell", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
                                            "rsopen", "rsrow", "rsask", "rsask2", "rsask3", "rsask4", "rsask5", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
                                            "rsleft", "rslong", "rsenc", "rslink", "rsrestore" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
@@ -639,6 +641,20 @@ static void tuner_state_width_walk(void)
          * past it too, and the FM one is also the message #191 says: the manifest lists them, the report names them */
         if (w > 312u && (r == TUN_RES_NO_STEP || r == TUN_RES_LOW_POWER)) { fprintf(stderr, "Tuner state: '%s' is %u px with its label in the 14 px bold font, past 312\n", b, w); over++; }
     }
+    /* tune-wire: the row while a tune by stages runs, an outside tuner's and the radio's own (Pmr171Tuner_StatusText) */
+    static const meters_raw_t rd[] = { { .kind = METERS_RAW_NOT_READ }, { .kind = METERS_RAW_UNDER, .swr_x100 = 280, .fwd_w = 4.8f },
+                                       { .kind = METERS_RAW_SWR, .swr_x100 = 1450, .fwd_w = 4.8f }, { .kind = METERS_RAW_SWR, .swr_x100 = METERS_RAW_SWR_MAX, .fwd_w = 4.8f } };
+    for (unsigned i = 0; i < sizeof rd / sizeof rd[0]; i++)
+    {
+        tsg_t g;
+        char b[64];
+        memset(&g, 0, sizeof g);
+        g.last = rd[i];
+        (void)tsg_text(b, sizeof b, &g, 1);
+        const unsigned w = 6u + Pmr171Font_Width("Tuner state", P171_FONT_16B) + 8u + Pmr171Font_Width(b, P171_FONT_14B);
+        fprintf(man, "# tuner state by stages '%s': 14 px bold %u of 312\n", b, w);
+        if (w > 312u) { fprintf(stderr, "Tuner state: '%s' is %u px with its label in the 14 px bold font, past 312\n", b, w); over++; }
+    }
     if (over) host_exit(2);
     fprintf(man, "# tuner state: the widest text takes %u px of 312\n", worst);
 }
@@ -811,12 +827,36 @@ extern const char *sim_js8_off;   /* scene.c: js8off's reason the automatic repl
 /* the radio's loop with the key map: 10 ms a step, the scope fed as in the main scenes */
 extern int sim_chan;   /* chan.c: the real channels list's glue runs, over its 34 channels */
 extern void sim_chan_real(void);
+/* tune-wire: a tune by stages. The meters' stand-in while it is keyed: a result every 40 ms, watts by the step in use, the SWR
+ * the antenna has until the tuner has matched it (tsg_match_ms of carrier) and from then on */
+extern int sim_tsg;              /* stubs.c: the raw counts known */
+static meters_raw_t tsg_now;
+static uint32_t tsg_drive, tsg_keyed_ms, tsg_match_ms, tsg_cool_ms;
+static uint16_t tsg_swr, tsg_swr_match;
+static float tsg_gain = 1.0f;
+void sim_tsg_raw(void *r) { *(meters_raw_t *)r = tsg_now; }
+uint32_t sim_tsg_drive(void) { if (!tsg_drive) tsg_drive = sim_ms; return tsg_drive; }
+static void tsg_meter(int k)
+{
+    static const float w[] = { 0, 0, 0, 0.01f, 0.02f, 0.05f, 0.1f, 0.3f, 0.6f, 0.9f, 1.4f, 2.4f, 3.6f, 4.7f };
+    if (ts.txrx_mode != TRX_MODE_TX) { tsg_drive = 0; return; }
+    tsg_keyed_ms += 10u;
+    if (tsg_cool_ms && tsg_keyed_ms > tsg_cool_ms) ts.power_level = TSG_STEPS - 4u;   /* a hot PA holds step 4 */
+    if (k % 4) return;
+    const unsigned s = TSG_STEPS - ts.power_level;
+    const uint16_t swr = tsg_match_ms && tsg_keyed_ms > tsg_match_ms ? tsg_swr_match : tsg_swr;
+    const float f = tsg_gain * (s < sizeof w / sizeof w[0] ? w[s] : 5.0f), g = swr >= METERS_RAW_SWR_MAX ? 1.0f : (swr - 100.0f) / (swr + 100.0f);
+    tsg_now = (meters_raw_t){ .kind = f < 0.2f ? METERS_RAW_NO_FWD : f * g * g < 0.1f ? METERS_RAW_UNDER : METERS_RAW_SWR };
+    if (f >= 0.2f) { tsg_now.swr_x100 = tsg_now.kind == METERS_RAW_UNDER ? 180u : swr; tsg_now.fwd_w = f; tsg_now.rev_w = tsg_now.kind == METERS_RAW_UNDER ? 0.0f : f * g * g; }
+    Pmr171Tuner_Reading(f, f * g * g);
+}
 static void steps(int n)
 {
     static int k;
     for (int i = 0; i < n; i++, k++)
     {
         if (sim_sweep_w > 0.0f) sim_sweep_meter();
+        if (sim_tsg) tsg_meter(k);
         sim_ms += 10;
         if (k % FEED == 0) { feed_spectrum(200 + k / FEED); }
         if (ts.scope_scheduler) { ts.scope_scheduler--; }
@@ -928,6 +968,67 @@ static void mode_pick(const char* s)
  * line at its fullest (the seconds clock running, the volts, the tuner's T, NR+NB; then keyed too), on 14 or 144 MHz.
  * "lost" in the manifest counts any text cut.
  * Each view ends with a scene mark, so the covered-text check is each view's own. */
+/* tune-wire: how many of the texts drawn since from hold want; list: each goes in the manifest too */
+static unsigned drawn(size_t from, const char *want, const char *list)
+{
+    char t[96];
+    unsigned c = 0, m = 0, hits = 0;
+    for (size_t j = from; j + 1 < rec_len; j += rec[j] == REC_DELAY ? 5u : 2u)
+    {
+        if (rec[j] == REC_TEXT_END)
+        {
+            t[m] = 0;
+            if (list && m > 5u) fprintf(man, "# %s: drawn '%s'\n", list, t);
+            hits += want && strstr(t, want) != NULL;
+            c = m = 0;
+        }
+        else if (rec[j] == REC_TEXT && c++ >= 8u && m < sizeof t - 1u) t[m++] = (char)rec[j + 1];
+    }
+    return hits;
+}
+/* tune-wire: tsgrun, tsgout, tsgfar, tsgcool and tsgnone hold TUNE for an outside tuner; tsgownrun, tsgown and tsgownno are the
+ * radio's own. Each runs through the main loop to its end, but the two "run" ones, which are left keyed; what it says is listed */
+static void tsg_scene(const char *s)
+{
+    static const struct { const char *s, *says; uint8_t own; uint16_t swr, swr_match, match_ms, cool_ms, run_ms; float gain; } T[] = {
+        { "tsgrun",    NULL,                       0, 600, 0, 0, 0, 3000, 1.0f },
+        { "tsgout",    "Tuned: ",                  0, 600, 140, 2500, 0, 0, 1.0f },
+        { "tsgfar",    "No match: ",               0, METERS_RAW_SWR_MAX, 0, 0, 0, 0, 1.0f },
+        { "tsgcool",   "Tune ended: PA cooling",   0, 600, 0, 0, 2500, 0, 1.0f },
+        { "tsgnone",   "Tune ended: no power",     0, 600, 0, 0, 0, 0, 0.0f },
+        { "tsgownrun", NULL,                       1, 800, 0, 0, 0, 1200, 1.0f },
+        { "tsgown",    "Matched",                       1, 800, 140, 1200, 0, 0, 1.0f },
+        { "tsgownno",  "o match",                       1, 800, 0, 0, 0, 0, 1.0f },
+    };
+    unsigned i = 0;
+    while (i < sizeof T / sizeof T[0] && strcmp(T[i].s, s)) i++;
+    if (i == sizeof T / sizeof T[0]) { fprintf(stderr, "%s: no such tune\n", s); host_exit(2); }
+    sim_tsg = 1;
+    pmr171_board.model = METERS_PMR171; pmr171_board.a = 2u;   /* the board measured */
+    tsg_swr = T[i].swr; tsg_swr_match = T[i].swr_match; tsg_match_ms = T[i].match_ms; tsg_cool_ms = T[i].cool_ms; tsg_gain = T[i].gain;
+    pmr171_txcal.ok = 1; pmr171_txcal.range = 1;
+    pmr171_low_power = 1u;
+    pmr171_tuner_on = 0;
+    pmr171_tune_hold = !T[i].own;
+    (void)RadioManagement_SetPowerStep(20u);
+    Pmr171MainView_Refresh();       /* as a power set on the radio */
+    steps(100);
+    const char *const k = Pmr171Tuner_Key(T[i].own ? 1 : PMR171_TUNE_KEY_LINK);
+    fprintf(man, "# %s: the key says '%s'\n", s, k ? k : "");
+    size_t from = rec_len;
+    int n = 0;
+    while (n < 6000 && (n < 5 || Pmr171Tuner_Busy()) && !(T[i].run_ms && tsg_keyed_ms >= T[i].run_ms)) { steps(1); n++; }
+    fprintf(man, "# %s: %d ms, keyed %u ms, busy %d, step %u, state '%s'\n", s, n * 10, (unsigned)tsg_keyed_ms, Pmr171Tuner_Busy(), (unsigned)(TSG_STEPS - ts.power_level), Pmr171Tuner_StatusText());
+    const size_t end = rec_len;
+    fprintf(man, "# %s: step set %u, txcal %d range %d, board %d/%d, watts %u, band %u, TX %d\n", s, (unsigned)RadioManagement_PowerStepSet(), pmr171_txcal.ok, pmr171_txcal.range,
+            pmr171_board.model, pmr171_board.a, pmr171_pwr_w, (unsigned)tun_band(df.tune_new), ts.txrx_mode == TRX_MODE_TX);
+    if (T[i].run_ms && 6u + Pmr171Font_Width("Tuner state", P171_FONT_16B) + 8u + Pmr171Font_Width(Pmr171Tuner_StatusText(), P171_FONT_14B) > 312u)
+        { fprintf(stderr, "%s: '%s' runs over the Tuner state row's label\n", s, Pmr171Tuner_StatusText()); host_exit(2); }
+    if (T[i].run_ms) steps(4); else steps(T[i].own ? 110 : 30);
+    const unsigned said = T[i].says ? drawn(from, T[i].says, NULL) : 1u;
+    (void)drawn(end, NULL, s);
+    if (!tsg_keyed_ms || !tsg_now.kind || !said) { (void)drawn(from, NULL, s); fprintf(stderr, "%s: keyed %u ms, '%s' never drawn\n", s, (unsigned)tsg_keyed_ms, T[i].says ? T[i].says : ""); host_exit(2); }
+}
 static bool printed(size_t from, const char* want)
 {
     char t[64];
@@ -2026,6 +2127,15 @@ static void ui_scene(const char* s)
                 if (!strcmp(s, "keysmake")) Pmr171UiApps_Key(UK_MENU, false, 0);
             }
             if (!strcmp(s, "set")) { set_write_check(); set_help_walk(); }
+            if (!strcmp(s, "setout"))   /* tune-wire: Radio, Outside tuner W, with its help */
+            {
+                int k = 0;
+                size_t from = rec_len;
+                Pmr171UiApps_Key(UK_TURN, false, 8); Pmr171UiApps_Key(UK_ENC, false, 0); steps(5);
+                for (; k < 40 && !drawn(from, "About the power", NULL); k++) { from = rec_len; Pmr171UiApps_Key(UK_TURN, false, 1); steps(5); }
+                if (k == 40) { (void)drawn(from, NULL, s); fprintf(stderr, "setout: Outside tuner W not found in Radio\n"); host_exit(2); }
+                steps(20);
+            }
             if (!strcmp(s, "setgroups")) Pmr171UiApps_Key(UK_TURN, false, 2);   /* Transmit, with its TX state */
             if (!strncmp(s, "setsys", 6))   /* settings-g11: System, its info rows; or Import channels, pressed once then again */
             {
@@ -2279,7 +2389,7 @@ int main(int argc, char** argv)
     /* the strip's T (tuner-switch): off, on, a match, a failed tune */
     const int tun = !strcmp(scene, "tunoff") ? 1 : !strcmp(scene, "tunon") ? 2 : !strcmp(scene, "tunmatch") ? 3 : !strcmp(scene, "tunfail") ? 4 : 0;
     /* relays-on-2: the relay scenes, only in the build with PMR171_TUNER_RELAYS (mainbuild.py --relays) */
-    const int rly = !strcmp(scene, "rlykeys") ? 1 : !strcmp(scene, "rlyauto") ? 2 : !strcmp(scene, "rlyfail") ? 3 : !strcmp(scene, "rlywait") ? 4 : !strcmp(scene, "rlystrobe") ? 5 : 0;
+    const int rly = !strcmp(scene, "rlykeys") ? 1 : !strcmp(scene, "rlyauto") ? 2 : !strcmp(scene, "rlyfail") ? 3 : !strcmp(scene, "rlywait") ? 4 : !strcmp(scene, "rlystrobe") ? 5 : !strncmp(scene, "tsg", 3) ? 6 : 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     if (!strcmp(scene, "usbkbd")) ui = scene;   /* usb-kbd-2: the run of kbd.c, no picture of its own */
@@ -2364,10 +2474,11 @@ int main(int argc, char** argv)
     /* the T scenes: the board as the radio's expanders identify it at start-up (the sim has no
      * expanders, so pmr171_board stays unknown and the tuner glue has no layout: no T);
      * tunoff starts with the tuner row on, as a start-up with the row set */
+    if (rly == 6) sim_tsg = 1;   /* in steps from the first draw on */
     if (tun || rly) { pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a }; }
     /* fix-133-8: the TX check asks the filter selection before any relay moves (fix-133-3): these scenes start a
      * tune, so their selection answers from rfpath's tables for that board (stubs.c); tunfail keeps it unknown */
-    if (rly == 1 || rly == 2 || rly == 4) { extern int sim_rfp_tables; sim_rfp_tables = 1; }
+    if (rly == 1 || rly == 2 || rly == 4 || rly == 6) { extern int sim_rfp_tables; sim_rfp_tables = 1; }
     if (tun == 1) { pmr171_tuner_on = 1; }
     enum { TICKS = 2000 };
     for (uint32_t tick = 0; tick < TICKS; tick++)
@@ -2437,7 +2548,7 @@ int main(int argc, char** argv)
         pmr171_expanders.relays_set = 1;   /* the start-up sequence went through (review-255, 3.1) */
         /* fix-133-9: a tester build's TX Lock starts on (PMR171_TX_LOCK_DEFAULT, pmr171_release.h), and the TX check
          * refuses every tune with it (TXP_REFUSED_TX_LOCK): the scenes that start a tune turn it off, as the user does */
-        if (rly == 1 || rly == 2 || rly == 4) { ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS; }
+        if (rly == 1 || rly == 2 || rly == 4 || rly == 6) { ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS; }
         pmr171_expanders.relays_set = 1;   /* fix-26-7: as after a start-up sequence that ran */
         if (rly == 1)   /* the key texts: short TUNE on, off; long TUNE with no stored match a tune, its relays first; a press stops it */
         /* fix-133-16: long TUNE says the power as the glue does (340900b2): the sim has no measured step, so level_for gives the lowest */
@@ -2514,6 +2625,7 @@ int main(int argc, char** argv)
             RLY_WANT(g0 == PMR171_TUNER_GO && g1 == PMR171_TUNER_WAIT && waiting, "rlywaitmove");
             RLY_WANT(go_at > 0, "rlywaitgo");
         }
+        else if (rly == 6) tsg_scene(scene);
         else if (rly == 5)   /* the HF key-up's and unkey's group 0 codes (txswitch.c), and the same codes through the glue's latch */
         {
             const txsw_row_t *r = txsw_row(rfp_board_rows[0].model, rfp_board_rows[0].a);

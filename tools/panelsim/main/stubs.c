@@ -251,11 +251,14 @@ int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
 int Pmr171Meters_SwrLive(void) { return 1; }   /* tx-readout: ui_driver.c reads it in transmit */
 float Pmr171Meters_SwrGateW(void) { return 0.0f; }   /* meter-fit-4: the SWR display's gate in the stock's watts (no carrier here) */
 const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NTC */
-/* tune-wire: no raw-count curve here, so a tune keys as on a board not measured */
-int Pmr171Meters_RawKnown(void) { return 0; }
-int Pmr171Meters_RawRest(float *fwd, float *rev) { *fwd = *rev = -1.0f; return 0; }
-void Pmr171Meters_RawNow(float fwd_rest, float rev_rest, void *r) { (void)fwd_rest; (void)rev_rest; (void)r; }
-float Pmr171Meters_RxVolts(void) { return 0.0f; }
+/* tune-wire: no raw-count curve here, so a tune keys as on a board not measured; but in the tsg scenes (sim_main.c) */
+int sim_tsg;
+extern void sim_tsg_raw(void *r);
+extern uint32_t sim_tsg_drive(void);
+int Pmr171Meters_RawKnown(void) { return sim_tsg; }
+int Pmr171Meters_RawRest(float *fwd, float *rev) { *fwd = *rev = sim_tsg ? 62.0f : -1.0f; return sim_tsg; }
+void Pmr171Meters_RawNow(float fwd_rest, float rev_rest, void *r) { (void)fwd_rest; (void)rev_rest; if (sim_tsg) sim_tsg_raw(r); }
+float Pmr171Meters_RxVolts(void) { return sim_tsg ? 12.6f : 0.0f; }
 void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts the power average; no meter here */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
@@ -320,7 +323,7 @@ void Pmr171TxProtect_WattEarly(int early) { (void)early; }   /* vu-join */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
 const char *sim_txprotect_txt;   /* store-v2-fix-4: a note scene's text, shown once through the notes' path */
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tripped; sim_tripped = NULL; if (t == NULL) { t = sim_txprotect_txt; sim_txprotect_txt = NULL; } return t; }
-uint32_t Pmr171TxProtect_DriveMs(void) { return 0u; }   /* tune-outside: no drive went on */
+uint32_t Pmr171TxProtect_DriveMs(void) { return sim_tsg ? sim_tsg_drive() : 0u; }   /* tune-outside: no drive went on, but in the tsg scenes */
 int Pmr171TxProtect_RestorePending(void) { return 0; }   /* chan-draw: the channel glue asks before a recall */
 void Pmr171TxProtect_RestoreNow(void) { }   /* fix-374-2: none ever waits here */
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
@@ -443,7 +446,7 @@ uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void) { return 0; }   /* fix-66-4: no 
 float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed) { (void)hz; (void)step; (void)cap; return keyed; }
 int Pmr171TxProtect_Stepped(void) { return 0; }   /* review-66 */   /* tx-vu-4: as the HF rule's 0 above */
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */
-int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }
+int Pmr171EepromCal_PowerSteps(void) { return sim_tsg || (sim_power_steps); }
 uint8_t Pmr171EepromCal_WindowStep(uint8_t step) { return step; }   /* window-guard: no calibration here, no window */
 int Pmr171EepromCal_WindowOn(void) { return 0; }   /* ten-window: nor a row to cross into */
 float Pmr171EepromCal_WindowRead(uint32_t hz, uint8_t step, uint8_t cap, uint32_t v10mv, float now) { (void)hz; (void)step; (void)cap; (void)v10mv; return now; }
