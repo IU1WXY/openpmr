@@ -616,6 +616,7 @@ SPECS_15 = [
                                                "first": _FIRST, "flags": 1}),
     ("update_chunk_end_of_11", T.UPDATE_CHUNK, 51, {"offset": UPD_STOCK_END - 32, "crc": zlib.crc32(_FF32), "data": _FF32}),
     # 1.6, app-rx-audio: the receive audio, format 2 (12 kHz), the counter at its wrap
+    ("iq", T.IQ, 0, {"counter": 65535, "format": 1, "flags": 0, "centre_hz": 14062000, "body": bytes((8, 7, 0, 0, 0, 0, 0, 0)) + struct.pack("<4h", 1000, -1000, 32767, -32768)}),
     ("audio_12k", T.AUDIO, 0, {"counter": 65535, "format": 2,
                                "samples": struct.pack("<6h", 0, 1000, -1000, 32767, -32768, 1)}),
 ]
@@ -679,6 +680,8 @@ BAD_PAYLOAD_15 = [
     ("diag_hash_long", "bad_length", T.DIAG, bytes((3, 14)) + bytes(36)),
     ("restart_empty", "bad_length", T.RESTART, b""),
     ("restart_3", "bad_value", T.RESTART, b"\x03"),
+    ("iq_format_2", "bad_value", T.IQ, struct.pack("<HBBI", 1, 2, 0, 14062000) + bytes(8)),
+    ("iq_short", "bad_length", T.IQ, bytes(7)),
     ("audio_format_3", "bad_value", T.AUDIO, struct.pack("<HB", 1, 3) + bytes(4)),
 ]
 

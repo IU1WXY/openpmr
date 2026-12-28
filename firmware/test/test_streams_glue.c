@@ -31,7 +31,7 @@ static uint32_t Pmr171Bt_TxFree(void) { return bt_free; }
 #define OP_RESERVE 256u
 struct op_port {
     struct oproto_link link;
-    struct { uint8_t rate; uint16_t points; uint32_t last_ms; } sub[OPS_GPS + 1];
+    struct { uint8_t rate; uint16_t points; uint32_t last_ms; } sub[OPS_IQ + 1];
     uint32_t tx_state_ms;
     bool gps_once;
     struct oproto_state last_state;
@@ -128,6 +128,10 @@ static int t_link_offer(struct oproto_link *l, const struct oproto_msg *m, int s
 #define oproto_link_offer t_link_offer
 #include "oprxaudio.c"                      /* app-rx-audio: the real tap and pump, on this send */
 static struct oprxa rxa;
+#include "opiq.c"                           /* fall-hd: the same for the I/Q */
+static struct opiq iq;
+static int32_t iq_shift;
+static int32_t AudioDriver_GetTranslateFreq(void) { return iq_shift; }
 #include GLUE_FNS
 
 /* ---- on_msg's SUBSCRIBE and FLASH_READ, as the glue has them ---- */
@@ -301,6 +305,47 @@ static void test_rxaudio(void)
     CHECK(sent[0][OP_SUBSCRIBED] == told + 1 && sent[0][OP_AUDIO] > n, "1 s after the last read it goes on, and says so");
 }
 
+/* fall-hd: the I/Q beside the sound: every frame of both, none while sending or while a backup runs, its middle the LO */
+static void test_iq(void)
+{
+    static float blk[480];
+    uint32_t now = 5000;
+    reset();
+    memset(&rxa, 0, sizeof rxa); memset(&iq, 0, sizeof iq);
+    ports[0].link.kind = OPL_USB; ports[1].link.kind = OPL_BT;
+    ports[0].link.client_max = ports[1].link.client_max = 1024u;
+    struct oproto_msg s = { .type = OP_SUBSCRIBE };
+    s.u.sub.stream = OPS_IQ; s.u.sub.rate = 1;
+    on_msg(1, &s, now);
+    CHECK(last_sub_rate == 0 && !iq.on, "I/Q: not on Bluetooth");
+    on_msg(0, &s, now);
+    CHECK(last_sub_rate == OPIQ_RATE && iq.on, "I/Q: on the cable, 214 a second");
+    ports[0].sub[OPS_AUDIO].rate = OPRXA_RATE;
+    oprxa_set(&rxa, true);
+    df.tune_new = 14074000u; iq_shift = -12000;
+    for (int k = 0; k < 3000; k++, now += (k % 3) == 0 ? 2u : 0u) {     /* 2 s in blocks of 32 samples, a load out every 3 ms or so */
+        opiq_tap(&iq, blk, blk, 32); oprxa_tap(&rxa, blk, 32);
+        pass(now);
+        if (k % 4 == 3) CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+    }
+    CHECK(sent[0][OP_IQ] >= 427 && iq.full == 0 && sent[0][OP_AUDIO] >= 99 && rxa.full == 0 && overruns == 0, "2 s: every frame of the I/Q and of the sound");
+    CHECK(iq.centre == 14062000u && sent[1][OP_IQ] == 0, "the middle is the LO, 12 kHz off the dial");
+    const int n = sent[0][OP_IQ];
+    ts.txrx_mode = TRX_MODE_TX;
+    for (int k = 0; k < 50; k++) opiq_tap(&iq, blk, blk, 32);
+    pass(now);
+    CHECK(sent[0][OP_IQ] == n && iq.head == iq.tail, "sending: none goes out, none waits");
+    ts.txrx_mode = TRX_MODE_RX;
+    (void)oprxa_hold(&rxa, now);
+    for (int k = 0; k < 50; k++) opiq_tap(&iq, blk, blk, 32);
+    pass(now);
+    CHECK(sent[0][OP_IQ] == n && iq.head == iq.tail, "a backup: the same");
+    s.u.sub.rate = 0;
+    on_msg(0, &s, now);
+    CHECK(!iq.on && last_sub_rate == 0, "a stop");
+    iq_shift = 0;
+}
+
 /* The cable's SUBSCRIBE and backup work the sound; Bluetooth's never touch it. */
 static void test_audio_msgs(void)
 {
@@ -371,6 +416,7 @@ int main(void)
 {
     test_spectrum_centre();
     test_rxaudio();
+    test_iq();
     test_audio_msgs();
     test_full_ring();
     test_two_ports();
