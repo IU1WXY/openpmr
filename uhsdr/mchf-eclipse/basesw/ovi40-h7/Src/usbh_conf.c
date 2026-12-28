@@ -363,8 +363,37 @@ static void USBH_LL_PortReset(USBH_HandleTypeDef *phost, uint32_t on)
   USBx_HPRT0 = hprt0 | on;
 }
 
+/* What the port itself says, whatever its interrupts did */
+static uint32_t USBH_LL_PortBits(USBH_HandleTypeDef *phost)
+{
+  if (phost->pData == NULL)   /* the host isn't started */
+  {
+    return 0;
+  }
+  const uint32_t USBx = (uint32_t)((HCD_HandleTypeDef *)phost->pData)->Instance;
+  return USBx_HPRT0;
+}
+
+uint8_t USBH_LL_PortHasDevice(USBH_HandleTypeDef *phost)
+{
+  return (USBH_LL_PortBits(phost) & USB_OTG_HPRT_PCSTS) != 0;
+}
+
+uint8_t USBH_LL_PortIsOn(USBH_HandleTypeDef *phost)
+{
+  return (USBH_LL_PortBits(phost) & USB_OTG_HPRT_PENA) != 0;
+}
+
+void USBH_LL_PortClock(USBH_HandleTypeDef *phost)
+{
+  (void)USB_InitFSLSPClkSel(((HCD_HandleTypeDef *)phost->pData)->Instance, HCFG_48_MHZ);
+}
+
 USBH_StatusTypeDef USBH_LL_ResetPortStart(USBH_HandleTypeDef *phost)
 {
+  /* As the HAL does at a plug: no pull is told from here until the port, once on, turns off. One that lost its device
+     before it was on had no plug of its own to do this */
+  USB_MASK_INTERRUPT(((HCD_HandleTypeDef *)phost->pData)->Instance, USB_OTG_GINTSTS_DISCINT);
   USBH_LL_PortReset(phost, USB_OTG_HPRT_PRST);
   return USBH_OK;
 }

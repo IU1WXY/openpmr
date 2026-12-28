@@ -1431,6 +1431,7 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
   uint16_t num_packets = 0;
   uint16_t max_hc_pkt_count = 256;
   uint32_t tmpreg = 0;
+  uint32_t size;
     
   if((USBx != USB2_OTG_FS) && (hc->speed == USB_OTG_SPEED_HIGH))
   {
@@ -1461,13 +1462,11 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
   {
     num_packets = 1;
   }
-  if (hc->ep_is_in)
-  {
-    hc->xfer_len = num_packets * hc->max_packet;
-  }
-  
+  /* The port wants whole packets of what comes in; xfer_len stays what was asked for */
+  size = hc->ep_is_in ? (uint32_t)num_packets * hc->max_packet : hc->xfer_len;
+
   /* Initialize the HCTSIZn register */
-  USBx_HC(hc->ch_num)->HCTSIZ = (((hc->xfer_len) & USB_OTG_HCTSIZ_XFRSIZ)) |\
+  USBx_HC(hc->ch_num)->HCTSIZ = ((size & USB_OTG_HCTSIZ_XFRSIZ)) |\
     ((num_packets << 19) & USB_OTG_HCTSIZ_PKTCNT) |\
       (((hc->data_pid) << 29) & USB_OTG_HCTSIZ_DPID);
   
