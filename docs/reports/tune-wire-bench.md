@@ -25,7 +25,7 @@ Nothing here has been tried on a radio. Each key-up needs the bench's own yes. O
 | 1 | 7.1 MHz, the load, Watt protection 1 W, Outside tuner W 1. Let go after 3 s | Time from the hold to RF; watts by step | Never over 1.1 W. RF doesn't end by itself in 0.2 s |
 | 2 | Row 1 with Watt protection 10 W, held to its end | The climb, then up to 5 W | "Tuned", SWR under 1.4 to 1.7, 2 to 5 W |
 | 3 | Row 2 on 1.9, 3.6, 14.2 and 21.2 MHz | As row 2 | As row 2 |
-| 4 | Row 2 on 18.1 and 24.93 MHz | Also the line at half the frequency, at each step | No limit set. The figure is for known issue 4 |
+| 4 | Row 2 on 18.1, 24.93 and 29.5 MHz, into the load only (10 m and 6 m TX on for 29.5) | Also the line at half the frequency, at each step | No limit set. The figure is for known issue 4 |
 | 5 | Row 2 on 5.355 MHz. On 6 m only if the load is good there and 10 m and 6 m TX is allowed | Watts and meter counts at steps 5 and 6 | About 1 W, or "no power read". Over 2.6 W: stop |
 | 6 | A 3 dB pad in the load's place with its far end open, checked for 3:1 at 7.1 MHz. Outside tuner W 1, then 2.5. Then the same on 14.2 and on 1.9 MHz | Both meter counts, watts by stage | With 1 W set, 2.2 W at most unless it reads SWR 3.0 or less. With 2.5 set, 3.4 W at most. Ends by itself in 10 s |
 | 7 | The load back. The radio's own tuner on, 7.1 MHz: once into the load, once into row 6's pad | Key-ups counted, their length, the gap to the first meter result | Load: "Bypass within limit". Pad: ends in 23 s, never "No forward power" |
