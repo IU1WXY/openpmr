@@ -1,0 +1,53 @@
+# Who builds what, and what isn't settled (28 Dec 2026)
+
+Goes with `design.md`. "Dashboard's side" and "OpenPMR's side" are the two projects. Sizes: small is one job of an hour or two, medium is a day's work with its tests, large is several.
+
+## Two things Dashboard can mend without any connector
+1. **Hamlib repeats what it was told** (small). Its own Hamlib code reads the mode back after tuning, since Hamlib says done to modes a radio doesn't have. With Hamlib 4.7.2 and a simulated PMR-171, that answer came from Hamlib's memory, which lasts 1 second: after `M WFM 0` it said WFM while the radio stayed on USB. The same goes for `t`: a key-up the radio had turned down read back as sending. Send `\set_cache 0` just before such a question and the old value (`\get_cache`, asked once at the start) after it, as `hamlib/connector.py` does. Not for good: a frequency read from the simulated radio itself took 1 to 1.3 s, and Stop would wait for it. Dashboard's side says this is mended.
+2. **No open port for Hamlib** (small). `hamlib/` runs Hamlib on a pipe, so rigctld need not run at all, but for people who share a radio.
+
+## Dashboard, in this order
+1. **The runner:** built by Dashboard's side and tried there with a pretend connector, not on a page yet: finds the folders, asks once, starts, pings, restarts, ends; the held button; Stop; and `stop` to every radio before a suspend. It kills only the program it started, not its group: the Hamlib connector's guard and its `rigctl` must outlive it for a moment.
+2. **The Radio page from `can`** (medium), tried with `example/`, which has every part, and with copies of it that have one part less each.
+3. **Stop in the strip, Hold to talk** (small), after 2. The 250 ms repeats come from the main loop that draws, not from a thread.
+4. **Hamlib as a connector** (small): `hamlib/` takes the place of Dashboard's own Hamlib code. It needs the number of the radio in Hamlib's list and its cable as settings; a list to pick from, made from `rigctl -l`, would be kinder than a number to type.
+5. **Tuning from every list** (medium): Dashboard knows its radios by fixed names. It would ask `can` and `hears` instead, so a connector's radio is a full one in "Who does what", antennas included.
+6. **Heard to map** (medium): `heard` into the ships, APRS stations and alarms, with source, age, certainty and test.
+7. **Positions** (small): `position` beside gpsd, under its `origin`. Not through gpsd, which would share it with others as if it were the tablet's.
+8. **Pages** (medium): the web view with its own address, `window.radioPage`, look, units and colours, back, touches, files. The example's page has a key for each case: one that only asks, one that acts as a hand on the radio, a held one, and one that starts a longer sending.
+9. **Malachite as a connector** (medium): Dashboard's own code can already find, tune, play and sweep. The RTL-SDR and the HackRF stay built in, see doubt 5.
+
+## OpenPMR, after its version 1.0
+1. **The connector program** (medium): the companion app's own link code (`serial.rs`, `hub.rs`) as a program without a window. Radio, state, tune, meter, spectrum, supply, send, stop. The radio already ends a held key 1 second after the last repeat, and at once when its cable closes, so it needs no guard. `check.py` passes against a simulated radio before a real one is tried.
+2. **What it hears** (medium): APRS, distress calls, FT8, JS8 and weather texts as `heard`. Errors in a distress call give `partly`.
+3. **The app's page inside Dashboard** (medium): a road over `window.radioPage` beside the two it has (`web/link.js`), one tab with its own way around inside, `data-look`, `data-units` and Dashboard's colours, no Stop of its own and no red transmit key there, the back key, its internet addresses in the small file. Its held key already repeats every 250 ms. A list first of what the page sends again by a timer: without a finger behind it the connector turns that down.
+4. **Sharing** (small): the control port the app has (`rigctld.rs`), off by default, a second switch for sending, its address in `shares`; "The OpenPMR app is using the radio" when the cable is taken.
+5. **The raw signal** (medium, being built): 48,000 samples a second over USB, as `iq`.
+6. **Who touched it** (small, firmware): `moved_by` and `used_at`. See below.
+7. **Packing** (small): one folder with the small file, the program and the page, all of one version.
+8. **Position both ways** (medium, firmware 1.1): a message for any position, and a setting for which one the radio uses. The radio must go on telling its own GPS from a given one, as it does now.
+9. **Phones** (large, with the phone app): the same messages through an Android service.
+
+**Can our radio say when a person last touched it?** Not over its link today. `docs/protocol.md` has it in no message: STATE carries the frequencies, mode, flags, filter and power; a key pressed at the radio shows only by what it changes there, by a scan it ends, or when it takes control back from the app. The firmware does know. `Pmr171Keys_Scan` tells the panel's and the microphone's keys from those a link sends, and keeps the last one in `pmr171_keylog`, which only a debug probe can read. The tuning knob isn't in that record. To report it: note the time of the last key event from the panel, of the last turn of the knob itself and of the radio's own transmit key, in one place, and send how long ago that was, in STATE or in a small message of its own. It has to be an age, since the radio's clock may not be set. STATE is pushed at each change, so a turn of the knob would carry it at once; a key that changes nothing in STATE needs a push of its own, once a second at most. That is a minor version of the protocol, with a capability bit, and a host test. `moved_by` comes from the same place: the firmware has to note whether the knob or a link set the frequency last. Until then our connector can tell its own moves from all others, and leaves both fields out.
+
+## What was tried
+All in a sandbox without serial ports, USB or network; no radio, and nothing keyed but simulated ones. The numbers are in `tests/results.txt`.
+- `check.py --send` on the made-up radio with its page, and on the Hamlib connector: on a pipe and shared, with Hamlib's made-up radio and with a simulated PMR-171.
+- Copies of both connectors with one mistake each (`tests/broken.py`), and what the keys of the example's page send (`tests/page.js`, without a browser).
+- Beside the Hamlib connector (`tests/others.py`): somebody else tunes, sends, and ends our sending; the radio goes away while sending and comes back; the connector, its `rigctl`, or both are killed while sending; wrong settings.
+- The computer's clock set an hour forward and back while sending (`tests/clock.py`).
+- Mistakes of its own the tests found in the Hamlib connector: it believed modes and key-ups the radio hadn't taken; and when the radio went away while sending, the press of that moment was forgotten, so the same press could have started it again on the new connection. Both are mended.
+- `check.py` can only see what a connector says. One that says "sending" while its radio is silent passes; `tests/others.py` looks at the radio's side for the Hamlib one.
+
+**Stop before a suspend isn't tried here**, since no test may put the computer to sleep. Dashboard's side has built it. What would show it, on a real computer: hold the button with the made-up radio, close the lid, open it again. Right is: the connector's last `state` before the sleep says `sending: false` with `ended` `stop`, the computer goes to sleep only after it, and after waking up no connector counts as dead and nothing sends. Then once more with a real radio and a dummy load, watching that the radio is quiet before the screen is dark.
+
+## Doubts, and what would settle each
+1. **The web view:** answered. Dashboard's side tried a page in it, and what it found is written into "Pages of your own". Not known yet: how a page learns that it isn't shown. The example uses the browser's `visibilitychange`; a try in the real web view settles whether that comes.
+2. **Real radios are slower.** `check.py` wants an end within 0.8 s of letting go and 1 s of Stop. Hamlib answers one question at a time, so a press or Stop may have to wait for an answer that is still on its way, 1.3 s at worst with the simulated PMR-171. While it sends, the connector asks only whether the radio still does, once a second, and not even that of a radio that takes longer than 0.3 s to say. One run each on two real Hamlib radios with a dummy load, by their owners.
+3. **All of Dashboard killed at once.** If the system ends Dashboard and everything it started, the guard goes too, and a radio keyed through Hamlib stays keyed until its own timer. To try: end Dashboard's unit while the made-up radio sends; the guard may need a unit of its own.
+4. **Sharing through rigctld:** what else on the computer can reach its port, and what Dashboard should say before a person turns sharing on. It matters less now that `hamlib/` needs no port.
+5. **Raw signals:** answered for narrow ones by `iq`, up to about 200,000 samples a second. 48,000 were tried with the made-up radio. An SDR with millions stays built into Dashboard; a shared file handle could carry it, worth it only when somebody wants to bring one.
+6. **Strangers' connectors** run with all your rights, like any program. Dashboard asks once and shows who made it. A sandbox (own folder, own cable, no internet) looks possible on Linux; to try with `bwrap` and the Hamlib connector.
+7. **Sections:** settled. Receiver becomes Radio, one button for every radio, and Amateur keeps its lists.
+8. **Android's two pipes** weren't tried: speed of sound as text, and a USB cable that belongs to one app at a time. A 100-line service settles it.
+9. **Opening the cable.** `rigctl` opens it when the connector starts, and some interfaces key the radio by the cable's own lines (RTS, DTR). Hamlib's words against that go into the setting "More words for rigctl". Not tried with such an interface.
