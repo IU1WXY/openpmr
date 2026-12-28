@@ -2,6 +2,8 @@
 pseudo-terminal; the openocd of tools/swd/usb-bin; usbwhich.py. No USB device, serial port or probe is opened."""
 import os
 import random
+import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -189,17 +191,235 @@ def test_a_program_that_closes_its_port_closes_the_radios(shared):
     port.close()
 
 
-def test_cat_bytes_pass_unchanged(shared):
+def wait_for(what, secs=5):
+    end = time.monotonic() + secs
+    while not what() and time.monotonic() < end:
+        time.sleep(0.005)
+    return what()
+
+
+def cat(*d):
+    import binascii
+    b = bytes((len(d) + 2,)) + bytes(d)
+    return b"\xA5" * 4 + b + struct.pack(">H", binascii.crc_hqx(b, 0xFFFF))
+
+
+CAT_ON, CAT_OFF, CAT_POLL = cat(7, 0), cat(7, 1), cat(0x0B)
+FT_ON, FT_OFF, FT_POLL = b"\0\0\0\0\x08", b"\0\0\0\0\x88", b"\0\0\0\0\xF7"
+
+
+@pytest.mark.parametrize("on, off, poll", [(CAT_ON, CAT_OFF, CAT_POLL), (FT_ON, FT_OFF, FT_POLL)])
+def test_a_port_in_cat_use_is_not_shared(shared, capfd, on, off, poll):
     r, s, _ = shared()
-    r.push = False
-    port, _ = program(s.tty)
-    frame = b"\xA5" * 4 + bytes([9]) + b"\xC3\x5A\x04\x00\x01\x02\x03\x04\x05"
-    port.write(frame)
-    back, end = b"", time.monotonic() + 3
-    while len(back) < len(frame) and time.monotonic() < end:
-        back += port.read(0.1)
-    assert back == frame
+    assert ocd(s.sock, "mdw 0x24001000").returncode == 0                             # a reader's session claims the port
+    fd = os.open(s.tty, os.O_RDWR | os.O_NOCTTY)
+    os.write(fd, poll)
+    assert wait_for(lambda: s.cat)
+    p = ocd(s.sock, "mdw 0x24001000")
+    assert p.returncode == 1 and "a port in CAT use isn't shared" in p.stdout
+    os.write(fd, on)
+    time.sleep(0.1)
+    os.write(fd, off)
+    raw = lambda: b"".join(b for t, b in r.got if t == "raw")  # noqa: E731
+    assert wait_for(lambda: raw() == off)                                            # the PTT off alone went on
+    at = [t for t, _ in r.got]
+    assert at.index("raw") > at.index(T.BYE) > max(k for k, t in enumerate(at) if t == T.HELLO)   # the session out of its way first
+    os.write(fd, poll + on + off + poll)
+    assert wait_for(lambda: raw() == off * 2)
+    os.close(fd)
+    assert capfd.readouterr().err.count("a port in CAT use isn't shared") == 1
+    assert wait_for(lambda: not s.cat)
+    assert ocd(s.sock, "mdw 0x24001000").returncode == 0                             # closed: the readers may again
+
+
+def test_cat_that_cuts_off_a_readers_ask(shared):
+    r, s, _ = shared()
+    was = r.answer
+    r.answer = lambda t, p: (None, b"") if t == M.PEEK else was(t, p)                 # the radio never answers it
+    fd, out = os.open(s.tty, os.O_RDWR | os.O_NOCTTY), []
+    th = threading.Thread(target=lambda: out.append(ocd(s.sock, "mdw 0x24001000")))
+    th.start()
+    assert wait_for(lambda: M.PEEK in [t for t, _ in r.got])
+    t0 = time.monotonic()
+    os.write(fd, CAT_OFF)
+    assert wait_for(lambda: ("raw", CAT_OFF) in r.got, 1) and time.monotonic() - t0 < 0.5
+    assert T.BYE in [t for t, _ in r.got]
+    th.join(20)
+    assert out[0].returncode == 1 and "CAT use" in out[0].stdout
+    os.close(fd)
+
+
+class Fast(Busy):
+    """Pushes as a busy radio does, about 30 KB a second, and the time of each PTT."""
+    push = False
+
+    def __init__(self, *a, **kw):
+        self.ptt = []
+        super().__init__(*a, **kw)
+
+    def answer(self, t, p):
+        if t == T.PTT:
+            self.ptt.append((time.monotonic(), p[0]))
+            return None, b""
+        return super().answer(t, p)
+
+    def serve(self):
+        def more():
+            n = 0
+            while not self.stop:
+                if any(t == T.HELLO for t, _ in self.got):
+                    n += 1
+                    try:
+                        os.write(self.master, rx.frame(0x7E, 1, struct.pack("<I", n) * 150))
+                    except OSError:
+                        return
+                time.sleep(0.02)
+        threading.Thread(target=more, daemon=True).start()
+        super().serve()
+
+
+def worst_off(r, fd, times=5):
+    worst = 0
+    for i in range(times):
+        n, t0 = len(r.ptt), time.monotonic()
+        os.write(fd, rx.frame(T.PTT, 2 + i, b"\0"))
+        assert wait_for(lambda: len(r.ptt) > n, 25), "no PTT off in 25 s"
+        worst = max(worst, r.ptt[n][0] - t0)
+        time.sleep(0.2)
+    return worst
+
+
+@pytest.mark.parametrize("reads", [True, False])
+def test_a_ptt_off_waits_for_no_reading(shared, reads, capfd):
+    """review-stlink-free M1: 17.75 s late to a program that had stopped reading."""
+    r, s, _ = shared(Fast)
+    fd = os.open(s.tty, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    os.write(fd, rx.frame(T.HELLO, 1, b"\x01\x06\x00\x04\x01x"))
+    dec, got = rx.Decoder(), []
+
+    def read():
+        try:
+            for t, _, p in dec.feed(os.read(fd, 65536), 0):
+                if t == 0x7E:
+                    got.append(struct.unpack_from("<I", p)[0])
+                    assert p == p[:4] * 150
+        except BlockingIOError:
+            pass
+    end = time.monotonic() + (3 if reads else 8)
+    while time.monotonic() < end:
+        if reads:
+            read()
+        time.sleep(0.01)
+    late = worst_off(r, fd)
+    print("a PTT off reaches the radio after %.3f s at worst, reads=%s" % (late, reads))
+    assert late < 0.1
+    assert s.kept <= S.KEEP + 700
+    if not reads:
+        assert s.lost and "doesn't read" in capfd.readouterr().err
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            read()
+            time.sleep(0.005)
+        assert len(got) > 100 and got == sorted(set(got)) and got[-1] - got[0] >= len(got)   # whole frames in order, some gone
+        assert not s.out and "bytes were dropped" in capfd.readouterr().err
+    os.close(fd)
+
+
+def test_a_ptt_off_waits_for_no_reader_of_the_memory(shared):
+    """A reader at the socket that asks and never reads its answers."""
+    r, s, _ = shared(Fast)
+    fd = os.open(s.tty, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    c.connect(s.sock)
+    c.setblocking(False)
+    stop = threading.Event()
+
+    def flood():
+        while not stop.is_set():
+            try:
+                c.send(b'{"t": 1, "p": ""}\n' * 200)
+            except BlockingIOError:
+                time.sleep(0.001)
+            except OSError:
+                return
+    th = threading.Thread(target=flood, daemon=True)
+    th.start()
+    time.sleep(3)
+    late = worst_off(r, fd, 10)
+    stop.set()
+    th.join(5)
+    c.close()
+    os.close(fd)
+    print("a PTT off reaches the radio after %.3f s at worst" % late)
+    assert late < 0.1
+
+
+def test_nothing_that_keys_goes_through(shared, capfd):
+    r, s, _ = shared()
+    port, link = program(s.tty)
+    rx.hello(link, control=False)
+    lock = S.TX_LOCK
+    keys = [(T.PTT, b"\1"), (T.PTT, b"\1\0"), (T.TEXT_SEND, b"\1\1CQ"), (T.TEXT_SEND, b"\1\3TEST"), (T.FT8_SEND, b"\1\0\0\4"),
+            (T.JS8_SEND, b"\3\0\4"), (T.JS8_SEND, b"\4\xFF\0"), (0x98, b"\0\1" + bytes(20)), (0xB1, b"\1\0"), (0xD7, b"\1"),
+            (0xDA, b"\2\1\1\2\0\0\0"), (T.KEY, b"\1\0\0"), (T.SET_VALUE, struct.pack("<Hi", lock, 0)),
+            (T.SET_VALUE, struct.pack("<Hi", U_VOX, 1)), (T.SET_STEP, struct.pack("<Hb", lock, -1)), (0xD2, b"\0"), (0xB8, bytes(36)),
+            (0x70, bytes(20)), (0xFE, b"")]
+    for t, p in keys:                                                                # past usbctl's own guard, as another program may
+        port.write(rx.frame(t, 9, p))
+    stops = [(T.PTT, b"\0"), (T.TEXT_SEND, b"\1\2"), (T.TEXT_SEND, b"\4\2"), (T.FT8_SEND, b"\0\0\0\0"), (T.JS8_SEND, b"\0\0\0"),
+             (0xB1, b"\0\0"), (0xD7, b"\0"), (0xD8, b"\0\0\0"), (0xDA, bytes(7))]
+    more = [(T.SET_VALUE, struct.pack("<Hi", lock, 1)), (T.SET_VALUE, struct.pack("<Hi", 0x1000 + 49, 5)), (T.FT8_CTL, b"\1"),
+            (T.SUBSCRIBE, b"\4\1\0\0"), (T.STATE_SET, b"\1" + bytes(4))]
+    for t, p in stops + more:
+        port.write(rx.frame(t, 9, p))
+    assert wait_for(lambda: r.got[-1] == more[-1])
+    link.pump(0.5)
+    sent = [x for x in r.got if x[0] not in (T.HELLO, T.PONG)]
+    assert sent == stops + more
+    said = [p[1] for t, _, p in link.inbox if t == T.ERROR and p[0] == S.LISTEN_ONLY]
+    assert said == [t for t, _ in keys]                                              # told at once, no wait for an answer
+    err = capfd.readouterr().err
+    assert err.count("message 0x30 not passed") == 1 and err.count("not passed") == len({t for t, _ in keys})
     port.close()
+
+
+U_VOX = 0x4000 + 1
+
+
+@pytest.mark.parametrize("how", ["lost", "asked"])
+def test_what_the_script_started_ends_with_it(shared, tmp_path, how):
+    """review-stlink-free M3: the radio lost, the script's own children worked on. Also in groups of their own, as timeout makes."""
+    r = Busy(shared.rig, app(100))
+    work = "import sys,time,signal\nif sys.argv[2:]: signal.signal(signal.SIGTERM, signal.SIG_IGN)\nwhile 1: open(sys.argv[1],'a').write('x'); time.sleep(0.05)"
+    notes = [str(tmp_path / n) for n in ("plain", "timeout", "session", "stubborn", "other")]
+    py = '%s -c "$W"' % sys.executable
+    prog = tmp_path / "prog.sh"
+    prog.write_text("%s %s &\ntimeout 60 %s %s &\nsetsid %s %s &\n%s %s deaf\necho on\n" % (py, notes[0], py, notes[1], py, notes[2], py, notes[3]))
+    other = subprocess.Popen([sys.executable, "-c", work, notes[4]])                 # one it didn't start
+    p = subprocess.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, %r); import usbshare as S; S.END = 1.0; "
+                          "sys.exit(S.main(['run', '--port', %r, '--', 'bash', %r]))" % (HERE, r.path, str(prog))],
+                         env=dict(os.environ, W=work), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    size = lambda n: os.path.getsize(n) if os.path.exists(n) else 0  # noqa: E731
+    try:
+        assert wait_for(lambda: all(size(n) for n in notes), 20)
+        if how == "lost":
+            r.stop = True
+            r.th.join(2)
+            os.close(r.master)
+            r.master = os.open("/dev/null", os.O_RDWR)
+        else:
+            p.send_signal(signal.SIGTERM)
+        out, err = p.communicate(timeout=20)
+        assert (p.returncode, out) == (4 if how == "lost" else 143, ""), err
+        was = [size(n) for n in notes]
+        time.sleep(0.5)
+        now = [size(n) for n in notes]
+        assert now[:4] == was[:4] and now[4] > was[4]
+    finally:
+        other.kill()
+        other.wait()
+        p.kill()
+        r.close()
 
 
 @pytest.mark.parametrize("cmd", ["halt", "mww 0x24001000 1", "reset run", "flash erase_sector 0 1 1", "mdw 0x24001001", "reset",

@@ -2,18 +2,31 @@
 """The radio's USB port shared: a program that holds the link, and reads of the radio's memory beside it, as the ST-Link
 gave them. A development image alone answers such reads (PEEK, docs/protocol.md; PMR171_DEV_PEEK=1).
 
+NOTHING IS KEYED THROUGH IT. It passes a program's reads, receive settings and stops, and every PTT off at once; a PTT on, a
+text or picture to send, a tune, a key press and any message not on its list go no further (the program gets ERROR 4).
+It has met no real radio with a key-up on, so it isn't trusted with one. A decoder it lets on can still answer by itself
+where the radio is set to (JS8's automatic replies), and so can VOX: TX lock stays on while it runs.
+
 usbshare.py run [--port /dev/ttyACM0] -- CMD ARGS...
   CMD runs with PORT and OPENPMR_PORT set to a pseudo-terminal that stands for the radio's port, OPENPMR_SHARE to the
   socket the readers use, and tools/swd/usb-bin first on its PATH: the openocd there answers mdw and mdb through the
   socket and refuses everything else, so a script written for the probe's reads needs no change. run.py's --usb rows use
-  the socket too. Ends with CMD, with its exit code; 4 when the radio's port is lost.
+  the socket too. Ends with CMD, with its exit code; 4 when the radio's port is lost: then every process CMD started
+  that is still there is ended too (its process group, and any other that carries this run's OPENPMR_SHARE).
 
-What CMD's program writes goes to the radio whole and unchanged, and so does what the radio sends back, but for the
-answers to the readers. The readers' asks go in between two whole frames, one at a time. A program that closes its port
-closes the radio's too (it is opened again at once), so an unkey on a closed port happens as without the share. The
-readers can only read: DIAG_GET, PEEK and SCREEN_GET, by usbctl.py's own allowlist.
+What it passes goes to the radio whole and unchanged, and so does what the radio sends back, but for the answers to the
+readers. The readers' asks go in between two whole frames, one at a time. A program that closes its port closes the
+radio's too (it is opened again at once), so an unkey on a closed port happens as without the share. The readers can
+only read: DIAG_GET, PEEK and SCREEN_GET, by usbctl.py's own allowlist. What a program doesn't read is kept for it up to
+KEEP bytes, then the oldest frames go, and it says so: no write toward the radio waits for a reader.
+
+A port in CAT use is not shared. A reader's HELLO claims the radio's port: until it closes, or 5 s pass with no packet at
+all, the radio takes every CAT packet for the link's and drops it, a PTT off too, and the end of those 5 s unkeys no CAT
+key-up (docs/reports/stlink-free.md). So bytes that aren't link frames go no further, but for a CAT PTT off, and the
+readers are refused until the program closes its port.
 """
 import argparse
+import collections
 import errno
 import json
 import os
@@ -36,10 +49,60 @@ U = P.usbctl()
 rx, T = U.rx, U.T
 SYNC, CAT = rx.SYNC, U.CAT_SYNC
 REPLY = {T.HELLO: T.HELLO_ACK, P.DIAG_GET: P.DIAG, P.PEEK: P.PEEK_DATA, U.SCREEN_GET: 0xD6}
-QUIET = 0.02            # raw bytes (CAT) may go on: no ask of ours sooner after them
-STALE = 0.5             # a frame's start that never ends is passed on as it is (the decoder's own IDLE_MS)
+QUIET = 0.02            # a byte that may start a frame waits this long for the next one
+STALE = 0.5             # a frame's start that never ends is no frame (the decoder's own IDLE_MS)
 OWN = 3.0               # our own session is said again after this long: the radio closes one silent for 5 s
 WAIT = 5.0
+KEEP = 65536            # bytes kept for a program that doesn't read: about 2 s of a busy radio's pushes
+LISTEN_ONLY = 4         # ERROR's code for what isn't passed (docs/protocol.md)
+END = 10.0              # what CMD started has this long to end by itself after SIGTERM
+
+CAT_USE = ("the program at the port sends CAT or other bytes that aren't link frames: a port in CAT use isn't shared, as a reader's "
+           "session would make the radio drop its CAT, a PTT off too. Run it on the radio's own port, with no reader")
+
+# What a program may send: usbctl's own list with no --tx (link_guard), but of its settings the receive rows and TX lock on
+# alone; and beside it these streams, decoders and rows, and every stop.
+PASS = {T.SUBSCRIBE, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL}
+ROWS = {0x1000 + 49, 0x1000 + 59, U.ITEM + 404, U.ITEM + 667} | {U.ITEM + r for r in U.RX_ITEMS.values()}
+#       the decoder, the RF gain, the CW decoder, the Olivia pair
+TX_LOCK = U.ITEM + U.TX_ITEMS["tx_lock"]
+STOPS = {T.PTT, T.FT8_SEND, T.JS8_SEND, 0xB1, 0xD7, 0xD8, 0xDA}   # first byte 0: off or stop (0xB1 SSTV_SEND, 0xD7 TUNER_CTL,
+#                                                                   0xD8 SCAN_CTL, 0xDA WSPR_CTL)
+
+
+def passes(t, p, data):
+    """Whether a program's link frame goes on to the radio: nothing that asks for a key-up does, every stop does."""
+    if t in PASS or t in STOPS and p[:1] == b"\0" or t == T.TEXT_SEND and len(p) == 2 and p[1] == 2:
+        return True
+    if t == T.SET_VALUE:
+        row, v = struct.unpack("<Hi", p) if len(p) == 6 else (0, 0)
+        return row in ROWS or row == TX_LOCK and v == 1
+    try:
+        U.link_guard(data, False)
+    except U.Refused:
+        return False
+    return True
+
+
+def cat_offs(raw):
+    """The PTT offs in bytes that aren't link frames: the stock CAT's 0x07 1 frames, and the FT-817 set's 88 commands."""
+    out, rest, i = b"", b"", 0
+    while i < len(raw):
+        n = 5 + raw[i + 4] if raw[i:i + 4] == CAT and len(raw) > i + 4 else 0
+        if n and i + n <= len(raw):
+            if raw[i + 5:i + 7] == b"\x07\x01":
+                out += raw[i:i + n]
+            i += n
+        else:
+            rest += raw[i:i + 1]
+            i += 1
+    if len(rest) % 5 == 0:
+        out += b"".join(rest[k:k + 5] for k in range(0, len(rest), 5) if rest[k + 4] == 0x88)
+    return out
+
+
+def say(text):
+    print("usbshare: " + text, file=sys.stderr, flush=True)
 
 
 class Lost(Exception):
@@ -113,6 +176,7 @@ class Share:
         self.srv.listen(8)
         self.conns = {}                        # a reader's socket: what it has sent so far
         self.radio, self.open, self.seq, self.want, self.got = None, False, 0, None, None
+        self.out, self.kept, self.cut, self.lost, self.told = collections.deque(), 0, False, 0, set()
         self.connect()
 
     # --- the radio's port and the program's
@@ -131,7 +195,9 @@ class Share:
                     raise Lost("%s can't be opened: %s" % (self.path, e))
                 time.sleep(0.1)
         self.down, self.up = Splitter(), Splitter()      # from the program, from the radio
-        self.raw_at = self.own_at = 0.0
+        self.own_at, self.cat = 0.0, False
+        self.out.clear()
+        self.kept, self.cut, self.lost = 0, False, 0
         self.ack = self.own = None                       # the program's HELLO_ACK with its own most, and ours
         self.most = 1024
 
@@ -156,24 +222,65 @@ class Share:
         if data:
             self.open = True
         for b, f in self.down.feed(data, now):
-            self.to_radio(b)
             if f is None:
-                self.raw_at = now
-            elif f[0] == T.HELLO:
-                self.ack = self.own = None
-                self.most = struct.unpack_from("<H", f[2], 2)[0] if len(f[2]) >= 4 else 1024
-            elif f[0] == T.BYE:
-                self.ack = None
+                self.not_link(b)
+            elif passes(f[0], f[2], b):
+                self.to_radio(b)
+                if f[0] == T.HELLO:
+                    self.ack = self.own = None
+                    self.most = struct.unpack_from("<H", f[2], 2)[0] if len(f[2]) >= 4 else 1024
+                elif f[0] == T.BYE:
+                    self.ack = None
+            else:
+                self.to_program(rx.frame(T.ERROR, 0, bytes((LISTEN_ONLY, f[0], f[1], 0))))
+                if f[0] not in self.told:
+                    self.told.add(f[0])
+                    say("message 0x%02X not passed: nothing that keys, and nothing off the list, goes through the share" % f[0])
+
+    def not_link(self, b):
+        """CAT, KISS, text or a torn frame from the program: only a PTT off goes on, once a session of ours is out of its way."""
+        off = cat_offs(b)
+        if not self.ack and (self.own or self.want):
+            self.to_radio(rx.frame(T.BYE, 0, b""))       # what follows a BYE goes to the CAT again (firmware/oproto/usbq.h)
+        self.own = None
+        if off:
+            self.to_radio(off)
+        if not self.cat:
+            say(CAT_USE)
+        self.cat = True
 
     def to_program(self, b):
-        end = time.monotonic() + 1.0
-        while b and self.open and time.monotonic() < end:
+        """Kept until the program reads it, KEEP bytes at most, then the oldest whole frames go. Never waits."""
+        if not self.open:
+            return
+        self.out.append(b)
+        self.kept += len(b)
+        self.flush()
+        while self.kept > KEEP and len(self.out) > 1 + self.cut:
+            k = int(self.cut)                            # a frame the port has begun to take goes out whole
+            n = len(self.out[k])
+            del self.out[k]
+            self.kept -= n
+            if not self.lost:
+                say("the program at the port doesn't read: the oldest of what the radio sends it is dropped")
+            self.lost += n
+
+    def flush(self):
+        while self.out:
+            b = self.out[0]
             try:
-                b = b[os.write(self.master, b):]
-            except BlockingIOError:
-                time.sleep(0.002)                        # it doesn't read: after 1 s the rest is lost, as in a full port
-            except OSError:
+                n = os.write(self.master, b)
+            except OSError:                              # full (it goes on at the next pass), or closed
                 return
+            self.kept -= n
+            self.cut = n < len(b)
+            if self.cut:
+                self.out[0] = b[n:]
+                return
+            self.out.popleft()
+        if self.lost:
+            say("the program at the port reads again: %d bytes were dropped" % self.lost)
+            self.lost = 0
 
     def ours(self, f):
         """Whether a frame of the radio answers the reader's ask under way."""
@@ -192,7 +299,9 @@ class Share:
 
     def step(self, timeout):
         """What came from either side passed on. The program's port is looked at here too when it is closed: no select then."""
-        fds = [self.radio.fd, self.srv, *self.conns] + ([self.master] if self.open else [])
+        ready = [c for c, q in self.conns.items() if b"\n" in q]           # asks to answer: one a reader and pass
+        fds = [self.radio.fd, self.srv, *(c for c in self.conns if c not in ready)] + ([self.master] if self.open else [])
+        timeout = min(timeout, 0.005) if self.out else timeout
         r = select.select(fds, [], [], timeout if self.open else min(timeout, 0.02))[0]
         now = time.monotonic()
         data = b""
@@ -207,28 +316,35 @@ class Share:
             if f and f[0] == T.PING and self.own:
                 self.to_radio(rx.frame(T.PONG, f[1], f[2][:4]))
                 continue
+            if f and f[0] == T.HELLO_ACK and self.cat:   # to an ask of ours that the CAT cut off
+                continue
             if f and f[0] == T.HELLO_ACK:
                 self.ack = f[2]
             self.to_program(b)
         self.from_program(now)
-        return r
+        self.flush()
+        return r + ready
 
     # --- the readers
     def ask(self, t, p):
         end = time.monotonic() + WAIT
-        while self.down.buf or time.monotonic() - self.raw_at < QUIET:       # between two whole frames of the program's
+        while self.down.buf:                             # between two whole frames of the program's
             if time.monotonic() > end:
                 return {"lost": "the program at the port stopped inside a frame"}
             self.step(QUIET)
+        if self.cat:
+            return {"lost": CAT_USE}
         self.seq = (self.seq + 1) & 0xFF
         data = rx.frame(t, self.seq, p)
         if t != T.HELLO:
             U.link_guard(data, False)
         self.want, self.got = (t, self.seq, p), None
         self.to_radio(data)
-        while self.got is None and time.monotonic() < end:
+        while self.got is None and not self.cat and time.monotonic() < end:
             self.step(0.05)
         self.want, got = None, self.got
+        if self.cat:
+            return {"lost": CAT_USE}
         return got or {"lost": "no answer to 0x%02X in %.0f s" % (t, WAIT)}
 
     def session(self, again=False):
@@ -253,6 +369,8 @@ class Share:
             return {"lost": "not an ask"}
         if t not in REPLY:
             return {"lost": "0x%02X isn't a read" % t}
+        if self.cat:
+            return {"lost": CAT_USE}
         a = self.session()
         if t == T.HELLO or "p" not in a:
             return a
@@ -269,25 +387,28 @@ class Share:
         for c in r:
             if c is self.srv:
                 n, _ = self.srv.accept()
+                n.setblocking(False)
                 self.conns[n] = b""
             elif c in self.conns:
-                try:
-                    data = c.recv(65536)
-                except OSError:
-                    data = b""
-                if not data:
-                    del self.conns[c]
-                    c.close()
-                    continue
-                self.conns[c] += data
-                while b"\n" in self.conns[c]:
+                if b"\n" not in self.conns[c]:
+                    try:
+                        data = c.recv(65536)
+                    except OSError:
+                        data = b""
+                    if not data:
+                        self.drop(c)
+                        continue
+                    self.conns[c] += data
+                if b"\n" in self.conns[c]:
                     line, self.conns[c] = self.conns[c].split(b"\n", 1)
                     try:
                         c.sendall(json.dumps(self.answer(line)).encode() + b"\n")
-                    except OSError:
-                        del self.conns[c]
-                        c.close()
-                        break
+                    except OSError:                      # gone, or it doesn't read its answers: never waited for
+                        self.drop(c)
+
+    def drop(self, c):
+        del self.conns[c]
+        c.close()
 
     def close(self):
         for c in [self.srv, *self.conns]:
@@ -295,6 +416,53 @@ class Share:
         os.close(self.master)
         if self.radio:
             self.radio.close()
+
+
+def started(sock):
+    """The processes that carry this run's socket in their environment: CMD's own and theirs, whatever group they are in."""
+    mark, out = b"\0OPENPMR_SHARE=" + sock.encode() + b"\0", []
+    for d in os.listdir("/proc"):
+        if d.isdigit() and int(d) != os.getpid():
+            try:
+                with open("/proc/%s/environ" % d, "rb") as f:
+                    env = f.read()
+            except OSError:
+                continue
+            if mark in b"\0" + env:
+                out.append(int(d))
+    return out
+
+
+def end_all(child, sock):
+    """CMD's process group and what it started outside it (timeout and setsid make groups of their own): SIGTERM, then after
+    END seconds SIGKILL. Only what this run started."""
+    end, sig = time.monotonic() + END, signal.SIGTERM
+    told = set()
+    while True:
+        child.poll()
+        left = started(sock)
+        if child.returncode is None and child.pid not in left:
+            left.append(child.pid)
+        if not left:
+            return
+        if time.monotonic() > end:
+            if sig == signal.SIGKILL:
+                say("still there after SIGKILL: %s" % " ".join(map(str, left)))
+                return
+            sig, end, told = signal.SIGKILL, time.monotonic() + 2, set()
+        for pid in left:
+            if (pid, sig) not in told:
+                told.add((pid, sig))
+                try:
+                    group = os.getpgid(pid) == child.pid
+                    if group and (0, sig) not in told:
+                        told.add((0, sig))
+                        os.killpg(child.pid, sig)
+                    elif not group:
+                        os.kill(pid, sig)
+                except OSError:
+                    pass
+        time.sleep(0.02)
 
 
 def run(path, cmd, opener=None):
@@ -306,27 +474,31 @@ def run(path, cmd, opener=None):
             return 4
         env = dict(os.environ, PORT=s.tty, OPENPMR_PORT=s.tty, OPENPMR_SHARE=s.sock,
                    PATH=os.path.join(HERE, "usb-bin") + os.pathsep + os.environ.get("PATH", ""))
-        child, rc = None, 4
+        child, rc, asked, gone = None, 4, [], False
+
+        def over(*_):
+            asked.append(time.monotonic())
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except OSError:
+                pass
         try:
-            child = subprocess.Popen(cmd, env=env)
+            child = subprocess.Popen(cmd, env=env, start_new_session=True)       # a group of its own, to end as one
             for sig in (signal.SIGTERM, signal.SIGINT):
-                signal.signal(sig, lambda *_: child.terminate())
-            while child.poll() is None:
+                signal.signal(sig, over)
+            while child.poll() is None and not (asked and time.monotonic() - asked[0] > END):
                 s.serve(s.step(0.05))
-            rc = child.returncode if child.returncode >= 0 else 128 - child.returncode
+            rc = 143 if child.returncode is None else child.returncode if child.returncode >= 0 else 128 - child.returncode
         except Lost as e:
             print("usbshare: %s: over" % e, file=sys.stderr)
+            gone = True
         except OSError as e:
             print("usbshare: %s" % e, file=sys.stderr)
             rc = 2
         finally:
             s.close()                                    # the program's port ends too: it sees its own lost
-            if child and child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(10)
-                except subprocess.TimeoutExpired:
-                    child.kill()
+            if child and (gone or asked or child.poll() is None):
+                end_all(child, s.sock)
         return rc
 
 
