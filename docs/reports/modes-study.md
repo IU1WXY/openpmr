@@ -15,7 +15,7 @@ A study only: nothing here is being built yet. 84 lines: 38 belong on the radio 
 | FT4 (7.5 s) | 5 | 5.7% of logged contacts (54,478); 104,401 reports in 2 h; 183.1 million since February; HF, VHF | Reads it now: read on the air | Sends now | Radio and app | have |  |
 | JS8 (Slow, Normal, Fast, Turbo) | 4 | 15,619 reports in 2 h; 23.5 million since February; HF | Reads it now: read on the air | Sends now | Radio and app | have |  |
 | VARA HF, VarAC (closed program) | 4 | 3,907 reports in 2 h; 259 logged contacts; VarAC 12.2 million reports since February; HF, up to 2.3 kHz | Closed: only its maker's Windows program can read it | Closed: the maker's program on a computer beside the radio, through USB sound (not tried) | Neither | closed |  |
-| FT2 (2.5 s signals, FT4 at twice the rate) | 3 | 919 logged contacts; 409 reports in 2 h; 5.8 million since February; HF | Should fit: decoder written, on a computer only | Likely | Radio and app | missing | medium, 5 KB |
+| FT2 (2.5 s signals, FT4 at twice the rate) | 3 | 919 logged contacts; 409 reports in 2 h; 5.8 million since February; HF | Should fit: written for the radio, screen and sending too, on an open pull request (#5): needs bringing up to date and a check | Likely | Radio and app | part | small, 5 KB |
 | RTTY 45.45 baud, 170 Hz (the amateur standard) | 3 | 298 logged contacts and 139 reports in 2 h, in a week with no big contest; 651,160 reports since February; HF | Reads it now: not read on the air yet: still trying | Sends now | Radio and app | have |  |
 | PSK31 (31 baud) | 3 | 209 logged PSK contacts; 102 reports in 2 h; HF, 60 Hz | Reads it now: read on the air | Sends now | Radio and app | have |  |
 | Olivia, Contestia (8 pairs, 4/125 to 64/2000) | 2 | 37 reports in 2 h; HF | Reads it now: 8/250 read on the air | Sends now | Radio and app | have |  |
@@ -68,7 +68,7 @@ A study only: nothing here is being built yet. 84 lines: 38 belong on the radio 
 | Packet 1200 (AX.25, KISS) | 4 | 1,556 logged contacts; 28 reports in 2 h; 2 m, 70 cm | Reads it now | After V/UHF works | Radio and app | have |  |
 | Winlink (mail; rides on ARDOP, VARA, PACTOR, packet) | ~4 | over 100,000 messages a month; HF, VHF | Should fit: by ARDOP or packet | Likely | App only | missing | large |
 | Packet 300 | ~2 | no count found; HF | Should fit: modem written, not connected | Likely | Radio and app | part | small, 0.5 KB |
-| IL2P, FX.25 (error correction for packet) | ~2 | no count found; with packet | Should fit: decoder written, on a computer only | After V/UHF works: HF sooner | Radio and app | part | medium, 8 KB |
+| IL2P, FX.25 (error correction for packet) | ~2 | no count found; with packet | Should fit: FX.25 is written for the radio on open pull requests (#182, #183); IL2P on a computer only | After V/UHF works: HF sooner | Radio and app | part | medium, 8 KB |
 | Packet 9600 (G3RUH) | ~2 | no count found; 2 m, 70 cm, satellites | Should fit: 25 kHz fits our 48 kHz receiver | After V/UHF works: the FM chip won't take it: needs the main transmit path above 30 MHz | Radio and app | missing | medium, 5 KB |
 | ARDOP | ~2 | 8% of one busy mail gateway's connections, early 2024; HF | Should fit | Likely | App only | missing | large |
 | PACTOR 1 to 4 | ~2 | 5% of the same gateway's connections; HF | Closed: upper levels closed; the maker's own modem | Closed | Neither | closed |  |
