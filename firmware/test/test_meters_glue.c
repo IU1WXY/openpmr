@@ -793,7 +793,7 @@ static void t_vu_settle(void)
         (void)updates(2 * METERS_PWR_SAMPLES);
     }
     /* vu-last-mends: a 2 m key-up shorter than one result, then HF: that key-up's early reads aren't the HF one's.  In receive a few reads, or none */
-    for (unsigned rx = 0; rx < 2u; rx++) {
+    for (unsigned rx = 0; rx < 3u; rx++) {
         ts.txrx_mode = TRX_MODE_RX;
         set_pwr(60, 62);
         (void)updates(2 * METERS_PWR_SAMPLES);
@@ -801,6 +801,12 @@ static void t_vu_settle(void)
         Pmr171TxProtect_DriveOn();
         CHECK(updates(METERS_PWR_SAMPLES / 2) == 0u, "no result yet");
         ts.txrx_mode = TRX_MODE_RX;
+        if (rx == 2u) {     /* and receive's own first result */
+            unsigned r = 0;
+            while (r++ < 4u * METERS_PWR_SAMPLES && !Pmr171Meters_UpdatePowerAndVSWR()) { }
+            CHECK(r < 4u * METERS_PWR_SAMPLES && !watt_early, "receive's result early");
+            continue;
+        }
         if (rx) CHECK(updates(3) == 0u, "nor in receive");
         now_ms += 30u;
         dial_hz = 14200000u, ts.txrx_mode = TRX_MODE_TX;
