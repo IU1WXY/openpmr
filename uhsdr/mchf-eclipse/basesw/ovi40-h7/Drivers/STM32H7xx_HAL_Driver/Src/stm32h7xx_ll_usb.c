@@ -1631,6 +1631,21 @@ HAL_StatusTypeDef USB_DoPing(USB_OTG_GlobalTypeDef *USBx , uint8_t ch_num)
   * @param  USBx : Selected device
   * @retval HAL state
   */
+/* usb-a-wait: the two flushes of a stop, 0.5 ms each at most. Each takes eight clocks (RM0433, OTG_GRSTCTL), after the packet
+ * under way: the longest here is 64 bytes at 12 Mb/s or 8 bytes at 1.5 Mb/s, both under 0.2 ms. USB_FlushTxFifo and
+ * USB_FlushRxFifo look 200,000 times, with no limit in time. The looks are counted too, should the clock not run */
+static void USB_StopFlush(USB_OTG_GlobalTypeDef *USBx, uint32_t set, uint32_t flag)
+{
+  const uint32_t from = DWT->CYCCNT;
+  uint32_t count = 0;
+
+  USBx->GRSTCTL = set;
+  while ((USBx->GRSTCTL & flag) == flag && ++count < 200000U
+         && (DWT->CYCCNT - from) < SystemCoreClock / 2000U)
+  {
+  }
+}
+
 HAL_StatusTypeDef USB_StopHost(USB_OTG_GlobalTypeDef *USBx)
 {
   uint8_t i;
@@ -1640,8 +1655,8 @@ HAL_StatusTypeDef USB_StopHost(USB_OTG_GlobalTypeDef *USBx)
   USB_DisableGlobalInt(USBx);
   
     /* Flush FIFO */
-  USB_FlushTxFifo(USBx, 0x10);
-  USB_FlushRxFifo(USBx);
+  USB_StopFlush(USBx, USB_OTG_GRSTCTL_TXFFLSH | (0x10U << 6), USB_OTG_GRSTCTL_TXFFLSH);   /* 0x10: all of them */
+  USB_StopFlush(USBx, USB_OTG_GRSTCTL_RXFFLSH, USB_OTG_GRSTCTL_RXFFLSH);
   
   /* Flush out any leftover queued requests. */
   for (i = 0; i <= 15; i++)
