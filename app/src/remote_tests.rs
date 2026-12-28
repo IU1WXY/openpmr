@@ -335,8 +335,10 @@ fn the_code_holds_only_inside_its_own_tls_session() {
         let (x, m) = Spake2::<Ed25519Group>::start_a(&Password::new(b"12345678"), &ia, &ib);
         let (ia, ib) = names(&b.0, &b.1, &b.2);
         let (y, n) = Spake2::<Ed25519Group>::start_b(&Password::new(pw.as_bytes()), &ia, &ib);
-        let (kx, ky) = (confirmers(&x.finish(&n).unwrap(), &a.2).unwrap(), confirmers(&y.finish(&m).unwrap(), &b.2).unwrap());
-        hmac::verify(&ky.0, b"n", hmac::sign(&kx.0, b"n").as_ref()).is_ok() && hmac::verify(&kx.1, b"home", hmac::sign(&ky.1, b"home").as_ref()).is_ok()
+        let (sx, sy) = (x.finish(&n).unwrap(), y.finish(&m).unwrap());
+        let (kx, ky) = (confirmers(&sx, &a.2).unwrap(), confirmers(&sy, &b.2).unwrap());
+        // The secret itself differs too, so the session is held twice: in SPAKE2's names and in the confirmation's keys.
+        sx == sy || hmac::verify(&ky.0, b"n", hmac::sign(&kx.0, b"n").as_ref()).is_ok() && hmac::verify(&kx.1, b"home", hmac::sign(&ky.1, b"home").as_ref()).is_ok()
     };
     assert!(keys((d, h, s), (d, h, s), "12345678"));
     assert!(!keys((d, h, s), (d, h, s), "12345679"));
@@ -673,6 +675,7 @@ fn a_hand_on_the_radio_takes_control_back() {
         ("a key-up seen by its state", t::STATE, state(HZ, 1, 1)),
         ("a tune at home", t::TUNER_STATE, vec![2, 0]),
         ("a scan", t::SCAN_STATE, vec![1, 0, 0]),
+        ("the radio's own take-back", t::ACCESS, vec![LISTEN, REASON_TAKEN_BACK]),
     ];
     for (what, ty, p) in moves {
         for tuned_first in [false, true] {
@@ -874,6 +877,10 @@ fn a_removal_ends_the_session_even_when_the_records_cant_be_saved() {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(r.is_err());
     assert_eq!(d.ended(), "removed");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let r = app.switch(rig.slot(), &dir, "127.0.0.1:0".parse().unwrap(), false);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(r.is_err() && lock(&app.server).is_none() && !app.status(&dir).unwrap().on);
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
 }

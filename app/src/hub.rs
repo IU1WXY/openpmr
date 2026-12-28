@@ -1174,6 +1174,9 @@ impl Inner {
             t::ACCESS => {
                 self.access = f.payload.first().copied().unwrap_or(LISTEN);
                 if self.access != CONTROL {
+                    if f.payload.get(1) == Some(&REASON_TAKEN_BACK) {
+                        self.hand_at = Some(now);
+                    }
                     // The radio ended the app's control (reason 6: its operator took it back): every client's ends.
                     self.lend_over();
                     self.keyed_by = None;

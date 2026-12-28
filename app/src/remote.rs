@@ -1137,18 +1137,19 @@ impl Remotes {
     /// The switch, kept for the next start of the app. On: the server starts, or `trouble` says why it doesn't.
     pub fn switch(&self, slot: Slot, dir: &Path, bind: SocketAddr, on: bool) -> Result<(), String> {
         let st = self.store(dir)?;
-        {
+        let saved = {
             let mut g = lock(&st);
             let was = std::mem::replace(&mut g.book.on, on);
-            if let Err(e) = g.save() {
-                g.book.on = was && on; // never left on by a file that can't be written
-                if on {
-                    return Err(e.to_string());
-                }
+            let r = g.save().map_err(|e| e.to_string());
+            if on && r.is_err() {
+                g.book.on = was;
+                return r;
             }
-        }
+            r
+        };
+        // Off is off now, whatever became of the file: the error says it may come back on at the next start.
         if on { self.run(slot, dir, bind) } else { self.stop() }
-        Ok(())
+        saved
     }
     /// Starts the server if the switch is on and it isn't running.
     pub fn run(&self, slot: Slot, dir: &Path, bind: SocketAddr) {
