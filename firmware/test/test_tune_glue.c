@@ -54,6 +54,10 @@ static int waiting;    /* review-260f 6: a request waiting for its apply; Pmr171
 static __attribute__((unused)) int Pmr171ChanUi_KeyUpWait(void) { return scanning || waiting; }
 static const char *over;   /* fix-364c: tune_over's text, the tune step over the user's Watt protection */
 static const char *tune_over(uint32_t hz) { (void)hz; return over; }
+#include "tunestage.h"
+static _Bool sg_known(uint32_t hz) { (void)hz; return 0; }      /* tune-wire: no raw-count curve in this world */
+static tsg_end_t sg_why(void) { return TSG_END_NONE; }
+static const char *sg_no(tsg_end_t e) { (void)e; return NULL; }
 static const char *wait_note;   /* join-5: tune_held's text, the power held under the tune's step */
 static const char *tune_held(uint32_t hz) { (void)hz; return wait_note; }
 #include START

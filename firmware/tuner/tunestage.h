@@ -96,7 +96,8 @@ typedef struct {
     meters_raw_t last;                     /* the last result known, kept too */
 } tsg_out_t;
 
-#define TSG_STEPS 25u
+#define TSG_STEPS 30u     /* the family's power steps */
+#define TSG_TOP   25u     /* the highest a tune takes: the readings behind the table end there */
 typedef struct {
     const tsg_row_t *row;
     uint8_t  band, stage, end, need;       /* band: the one whose figures are used */
@@ -119,7 +120,7 @@ void      tsg_init(tsg_t *t, uint8_t model, uint8_t variant);
  * step allowed now (caps and Watt protection). supply_10mv: read just before the key-up. */
 tsg_end_t tsg_start(tsg_t *t, uint8_t band, _Bool own, uint8_t need, uint8_t top_step, uint16_t supply_10mv);
 void      tsg_tick(tsg_t *t, const tsg_in_t *in, tsg_out_t *out);   /* running or not: the pause between tries counts here */
-/* right after a start: the radio's own watts by step 1 to 25 (0.1 W, 0 not known; NULL none), and its Watt protection */
+/* right after a start: the radio's own watts by step (0.1 W, 0 not known; NULL none), and its Watt protection */
 void      tsg_unit(tsg_t *t, const uint16_t own_dw[TSG_STEPS + 1u], float most_w);
 void      tsg_done(tsg_t *t, _Bool matched);   /* the radio's own tuner has ended its tune: the try is counted, or cleared by a match */
 uint8_t   tsg_careful(const tsg_row_t *w);     /* the band with the lowest full power */

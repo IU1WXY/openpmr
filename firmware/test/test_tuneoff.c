@@ -100,7 +100,6 @@ void Pmr171Sstv_PttStop(void) { }
 _Bool Pmr171PttPin_Raw(pttpin_line_t line) { (void)line; return 0; }
 _Bool Pmr171PttPin_Held(pttpin_line_t line) { (void)line; return 0; }
 /* the sweep's neighbours */
-void Pmr171Meters_PwrRestart(void) { }
 void Pmr171ChanUi_FreqMoved(uint32_t from, uint32_t to) { (void)from; (void)to; }
 static BandInfo band_now;
 const BandInfo *RadioManagement_GetBand(uint32_t f) { band_now.hz = f; return &band_now; }

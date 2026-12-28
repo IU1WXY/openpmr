@@ -23,7 +23,7 @@ static const double owner20[21] = { 0.01, 0.02, 0.04, 0.08, 0.2, 0.5, 1.1, 2, 3.
 static const double owner160[21] = { 1.3, 2.1, 3.6, 5.2, 6.7, 8.3, 11, 12, 13, 14, 15, 15, 16, 16, 16, 16, 17, 17, 17, 18, 18 };
 static void watts_of(const double *t)
 {
-    for (unsigned s = 5; s <= TSG_STEPS; s++) watt[s] = 0.72 * t[s - 5];
+    for (unsigned s = 5; s <= TSG_TOP; s++) watt[s] = 0.72 * t[s - 5];
     for (unsigned s = 4; s >= 1; s--) watt[s] = watt[s + 1] / 1.6;
 }
 
@@ -71,7 +71,7 @@ static run_t tune(double hz, double complex z, const tun_cfg_t *cfg, _Bool stage
     o.relays = T.relays;
     if (staged) {
         tsg_init(&G, METERS_PMR171, 2);
-        CHECK(tsg_start(&G, tun_band((uint32_t)hz), 1, 0, TSG_STEPS, 1300) == TSG_END_NONE, "stages at %g", hz);
+        CHECK(tsg_start(&G, tun_band((uint32_t)hz), 1, 0, TSG_TOP, 1300) == TSG_END_NONE, "stages at %g", hz);
         tsg_unit(&G, NULL, most_w);
         so.step = G.step;
     }
@@ -179,7 +179,7 @@ static void test_finish(void)
 static void outside(uint8_t band, uint8_t need_set, double needs_w, const uint16_t *own, tsg_end_t want, double most_w)
 {
     tsg_init(&G, METERS_PMR171, 2);
-    CHECK(tsg_start(&G, band, 0, need_set, TSG_STEPS, 1300) == TSG_END_NONE, "outside, band %u", band);
+    CHECK(tsg_start(&G, band, 0, need_set, TSG_TOP, 1300) == TSG_END_NONE, "outside, band %u", band);
     tsg_unit(&G, own, 0);
     tsg_out_t o = { .key = 1, .step = G.step };
     double most = 0;
@@ -200,7 +200,7 @@ static void test_outside(void)
 {
     uint16_t own[TSG_STEPS + 1] = { 0 };
     watts_of(owner20);
-    for (unsigned s = 1; s <= TSG_STEPS; s++) own[s] = (uint16_t)(watt[s] * 10 + 0.5);
+    for (unsigned s = 1; s <= TSG_TOP; s++) own[s] = (uint16_t)(watt[s] * 10 + 0.5);
     outside(5, TSG_NEED_2W5, 0.5, NULL, TSG_END_MATCHED, 5.0);
     outside(5, TSG_NEED_1W, 2.0, own, TSG_END_TIME, 2.5);
     outside(5, TSG_NEED_5W, 3.5, own, TSG_END_MATCHED, 5.0);
@@ -209,7 +209,7 @@ static void test_outside(void)
     outside(10, TSG_NEED_5W, 0.5, NULL, TSG_END_MATCHED, 2.2);     /* read there: about 1 W, and a tuner content with it matches */
     outside(10, TSG_NEED_5W, 3.5, NULL, TSG_END_TIME, 2.2);
     /* the radio's own watts: a step that may give 2.1 times by the row gives 1.7 by its table, so it is taken */
-    for (unsigned s = 1; s <= TSG_STEPS; s++) { watt[s] = 0.09 * pow(1.38, s); own[s] = (uint16_t)(watt[s] * 10 + 0.5); }
+    for (unsigned s = 1; s <= TSG_TOP; s++) { watt[s] = 0.09 * pow(1.38, s); own[s] = (uint16_t)(watt[s] * 10 + 0.5); }
     outside(5, TSG_NEED_2W5, 1.5, NULL, TSG_END_TIME, 2.5);
     outside(5, TSG_NEED_2W5, 1.5, own, TSG_END_MATCHED, 5.0);
 }
