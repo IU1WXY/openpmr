@@ -41,6 +41,7 @@ static uint16_t vu_dw_set, vu_dw_70;       /* vu-watts: V/UHF's figure, 0 steps,
 static uint8_t cap_step, held_level;
 uint16_t Pmr171EepromCal_VuDw(uint32_t hz) { return hz >= 300000000u && vu_dw_70 != 0u ? vu_dw_70 : hz >= 118000000u ? vu_dw_set : 0u; }
 uint8_t RadioManagement_PowerCap(void) { return cap_step; }
+#define PA_LEVEL_TUNE_KEEP_CURRENT 30   /* steps-30-fix (L4): radio_management.h's, past the 30 steps */
 static bool tune_own;            /* vu-watts-3: a TUNE on a step of its own, which is a cap in RadioManagement_SetPowerLevel too */
 bool RadioManagement_Tuning(void) { return tune_own; }
 int Pmr171TxProtect_LevelHeld(void) { return held_level; }
@@ -178,7 +179,6 @@ static void t_lineout(void)
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
 #define DEMOD_SAM 6
-#define PA_LEVEL_TUNE_KEEP_CURRENT 30   /* steps-30-fix (L4): radio_management.h's, past the 30 steps */
 #include "txprotect.h"
 _Static_assert(PA_LEVEL_TUNE_KEEP_CURRENT == TXPR_TUNE_AS_TX, "steps-30-fix (L4): the stub's tune level is the firmware's");
 typedef struct BandInfo BandInfo;
