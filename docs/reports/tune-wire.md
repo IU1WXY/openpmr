@@ -22,7 +22,7 @@ Marks: **F** read in the code or a record, **S** a sum of mine.
 
 - The owner's tuner (F, `tune-low.log`, 25 Dec): at 0.8 to 0.9 W no match on 40 and 20 m in 3 tries each. At 2.1 W on 40 m the log ends with exit 0 at SWR 3.06. At 2.9 W on 20 m no match in 3 tries. So the default may not start it; 5 W is the one to try first.
 - **60, 6 and 4 m** use 160 m's figures, its blind step 6 too. If the meter reads under 0.2 W at step 6 the tune ends there with "no power read". What step 6 gives on those bands is not known; one key-down each, by the bench radio, settles it.
-- **"Tuner accepts SWR" under about 1.7** can find no match where today's 5 W does: 2 of 12 made-up loads on measured bands at 1.5, and on 60, 6 and 4 m always. The default is 3.0.
+- **"Tuner accepts SWR" under about 1.7** can find no match where today's 5 W does. At 1.5 the made-up antennas lost 2 matches on measured bands and 6 on 60 and 6 m, where 1.5 can't be shown at 2.2 W. The default is 3.0.
 - **Our own tuner now has the pause too:** 2 s between tries, 30 s after three without a match, as the design says.
 - The trip over 10 stays on for an outside tuner. An antenna over SWR 10 can still end the carrier before the tuner has worked.
 
