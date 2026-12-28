@@ -4,7 +4,7 @@ Branch `app-hand`, cut from `sb-pick` (#475, 6715ffa98); the pull request comes 
 
 ## 1. The app's PTT on in the pass another holder lets go
 - Cause: with the release asked for and not yet taken, `ts.txrx_mode` is still TX, so `opctl.c`'s `ptt()` answered "another source" and the release then ended TX.
-- Mend: one condition in `radio()` (`pmr171_oproto_glue.c`). TX that is up only for a plain release (`RadioManagement_LettingGo`) isn't another source, as a carrier already isn't. The PTT is then asked every check (TX lock, TX range, protection) and holds the over from there, as CAT's PTT does. A stop isn't a plain release, so a PTT on after a stop is refused as before. The TX timer runs on: it is one over.
+- Mend: one condition in `radio()` (`pmr171_oproto_glue.c`). TX that is up only for a plain release (`RadioManagement_LettingGo`) isn't another source, as a carrier already isn't. The PTT is then asked every check (TX lock, TX range, protection) and holds the over from there, as CAT's PTT does. A stop isn't a plain release, so a PTT on after a stop is refused as before. Since the review (80b08171d) it is taken only while nobody else holds TX or has asked since the release (section 3). The TX timer runs on: it is one over.
 - Tests (`test_pttend`, `one_pass`): six holders whose release is a message, by the app on USB and on Bluetooth, in two modes. Before the mend 48 of the new checks failed, all of them the over not held. The rest already passed and still do: TX ends in the handler's next pass when the app lets go, its link goes or lapses in the same pass or later, control is taken back, TX lock refuses, a stop comes first, or the app's press comes before the other release (refused, as before).
 - A bare stop request while the app holds the PTT doesn't end the over; it doesn't for any holder today ("ESC while the PTT is held" in the same test).
 
@@ -13,14 +13,16 @@ Branch `app-hand`, cut from `sb-pick` (#475, 6715ffa98); the pull request comes 
 - Why a field and not the Mode row: the row covers a tap on LSB or USB, but a typed frequency after a program's side, and the dial, have no message of their own. Picking LSB on the row while the radio is already on LSB also leaves the decoder.
 - STATE_SET has a new last field, mask bit 6, `by`: 0 a program (as left out), 1 a key or a typed frequency, 2 the dial. Bit 8 of the second capability word says the radio takes it. Both numbers are free on every branch on GitHub; they are written in the shared number list.
 - In the radio, `by` 1 turns off the two "a program is at it" marks of `sb-pick` for that message; `by` 2 tunes by the knob's own function.
-- In the app: LSB/USB, the `m` key, a typed frequency, spots and tune links, the FT8, JS8 and WSPR band lists and the WEFAX stations send 1; the dial's digits, wheel and arrows, the up and down buttons and a click in the spectrum send 2. The app no longer sends USB after a mode is picked, nor with a band picked while FT8, JS8 or WSPR is on: that wiped a user's LSB pick. The rigctld servers (`web/rigctl.js`, `app/src/rigctld.rs`) send no `by`.
+- In the app: LSB/USB, the `m` key, a typed frequency, spots and tune links, the FT8, JS8 and WSPR band lists and the WEFAX stations send 1; the dial's digits, wheel and arrows, the up and down buttons and a click in the spectrum send 2, or 1 when they land in another ham band (0ae785476). The app no longer sends USB after a mode is picked, nor with a band picked while FT8, JS8 or WSPR is on: that wiped a user's LSB pick. The rigctld servers (`web/rigctl.js`, `app/src/rigctld.rs`) send no `by`.
 
 | | Older app | New app |
 |---|---|---|
 | Older radio | as today | as today: the link leaves `by` out, and USB is still sent for FT8 and the like |
 | New radio | as today: its taps count as a program's | as the radio's own keys and knob |
 
-- For the owner to know: the app's dial now acts as the knob over a band edge too, as the brief decided. A digit dragged from 7 to 14 MHz keeps LSB, voice as well, and the radio stays on 40 m's band memory, where before it picked 20 m's side. Typing 14.2 picks the side.
+- The app's dial across bands (decided 28 Dec, 0ae785476): a move into a ham band other than the one the radio is in is sent as a typed frequency, so it takes that band's side and memory, as before this branch. A digit dragged from 7 to 14 MHz picks USB. The app looks at the bands as each message goes out, so a band passed while the last message was on its way counts for nothing.
+- Out of every ham band the dial is the knob: the mode, the side and the band memory in use stay. The way back in is sent as typed: into the same band nothing changes, into another it takes that band's side. The air band is out of the ham bands, so a dial move into it no longer picks AM; typing a frequency there does.
+- A slow drag still leaves its last frequency in the memory of each band it stopped in, as before this branch.
 - The demo radio has no `by`: it acts as an older radio.
 
 ## 3. Tests
