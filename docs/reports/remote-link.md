@@ -40,8 +40,26 @@ Direct: rustls 0.23.49 (Apache-2.0, ISC or MIT; TLS), ring 0.17.14 (Apache-2.0 a
 - Broken copies: 21 rules undone one at a time, on 75aacddce's app code: 19 of the first 20 caught by a test that failed. The one missed was SPAKE2's names without the TLS session: the confirmation's keys hold the session as well, so the rule still stood. The test now checks the secret itself; undone again on 268efc731, that copy failed, as did one more rule, the radio's own take-back.
 - Page: `node --test web/test/` 983 passed, 0 failed. The list of what sits atop every view, in `nav.test.js`, now names the new line. Pictures of 8 views at two sizes: the line shows in each. Not run: `tools/layout-check.js`. #477's three looks aren't in `master`; the page uses the colours by name.
 
+## The far end (remote-2, 28 Dec 2026): written, NOT COMPILED
+A merge check held the computer from start to end of this job, so `cargo` never ran on it: the Rust below has not been compiled and not one of its cases has been run. The page's part is tested.
+- `app/src/road.rs`: the two roads to a radio, each with a hub at this end: `cable` (from `hub_open`) and `line` (TLS and WebSocket to the home app). It keeps the homes a device knows, in `remote-homes.json` (0600), says every fault in words, and whether to try again by itself.
+- `app/src/connector.rs`, the program `openpmr-connector`: Dashboard's messages on a pipe, one loop that never waits for the radio. With `--listen-only` on the cable it is a paired device of its own hub, so the list in `remote_rule` stands between it and the port.
+- `app/src/commands.rs`: the page's Tauri commands, moved out of hub, remote, rigctld and serial so that the connector builds without the window's library.
+- Home end, two changes: a paired device's HELLO_ACK names only the capabilities it may use, and a line to a radio at home is never shared on to a third device (`Hub::is_far`).
+- Page: `web/home-ui.js` (Connection, My radio at home), Connect by name, and "Not available from here" for a view, a refusal and the power box. The page tests: 7 files touched, 73 passed on e6d8cf6c4; the whole folder before the last edit 985 of 989 (3 were the extra call taken out since, 1 in `stops.test.js` passed when run again).
+- Packing: `cargo tauri build` should put both programs in the package, and `connector.json` goes to `/usr/share/radio-connectors/openpmr/`. Not tried. An AppImage hides the connector from Dashboard; where Dashboard looks on Windows is not known.
+
+### Choices made, to look at
+1. "Turned off at home" is not tried again by itself (the agreed rule 6), and the home app says the same when it closes. So after the home computer restarts, the far end needs a press of Connect.
+2. Stop can't end what someone at home sends: `remote_rule` refuses PTT off too. The connector refuses `stop` with a reason, and its `state` stays `sending: true`; Dashboard may then kill and restart it after 1 s. Taking PTT off from a device would mend it, and is a change to what remote-1 holds.
+3. The connector sends on the cable (`send` in `can`), held to a finger's repeats; its ranges are the firmware's own table.
+4. No sound: that is `remote-3`. A distress call that the radio decodes (DSC) isn't passed on yet, only the text decoders.
+5. The spectrum's levels are the radio's own scale, not calibrated dBm.
+
 ## Next
-1. `remote-2`: the far end. Until it is in, the switch has nothing to talk to: hold this page back from 1.0 if `remote-2` misses it. The client half is `Remote` in `remote.rs`; the wire is in `docs/protocol.md` section 5.
-2. `remote-3`: sound (Opus). Stream 5 is refused until then.
-3. A security review, with the four points at the top.
-4. On a radio: which changes on the front panel the hub sees, and the 60 s hand-over with the page open.
+1. When no merge check runs: `cd ~/Work/pmr171-wt/remote-link/app && ~/Work/pmr171-open-source/tools/capped.sh 4G cargo test --offline -j2` (its `target` is a copy of check-476's), and mend what doesn't compile.
+2. `python3 app/connector/tests/run.py app/target/debug/openpmr-connector app/target/debug/deps/openpmr-<hash> --check <tools/radio-connector/check.py of origin/radio-connector>`: both roads, `road.py`'s cases, the codes, and `check.py` four ways on a simulated radio (`sim_radio.py`).
+3. Broken copies of the new rules; `tools/layout-check.js` for the new section; a package built and looked into.
+4. `remote-3`: sound (Opus). Stream 5 is refused until then.
+5. A security review, with the four points at the top.
+6. On a radio: which changes on the front panel the hub sees, and the 60 s hand-over with the page open.
