@@ -350,7 +350,9 @@ uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w)
 float txc_vuf_aim_w(const txc_vu_t *b, uint32_t hz, float target_w, int held)
 {
     const float a = txc_vu_aim_w(target_w, held ? 0.0f : b->least_w), t = txc_vuc_w(b, txc_vuf_top(b, hz)) * txc_vuf_gain(b, hz);
-    const float most = t < TXC_VUF_AIM_W ? t : TXC_VUF_AIM_W;
+    float most = t < TXC_VUF_AIM_W ? t : TXC_VUF_AIM_W;
+    if (!held && most < b->least_w)
+        most = b->least_w;      /* vu-70-side: 449.990's top gave 2.6 W: a steady carrier still asks for the least, and ends (79) where the top doesn't give it */
     return a < most ? a : most;
 }
 

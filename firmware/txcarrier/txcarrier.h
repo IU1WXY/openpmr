@@ -217,7 +217,7 @@ typedef struct {
 #define TXC_VUF_NEAR_HZ   500000u
 #define TXC_VUF_KEEP_MS   600000u
 typedef struct { uint32_t hz, ms; float f, w; uint8_t bad; } txc_vuf_was_t;
-float   txc_vuf_aim_w(const txc_vu_t *b, uint32_t hz, float target_w, int held);   /* what txc_vuf_top gives at most; least_w at least for a steady carrier alone */
+float   txc_vuf_aim_w(const txc_vu_t *b, uint32_t hz, float target_w, int held);   /* what txc_vuf_top gives at most; least_w at least for a steady carrier alone, over that too */
 int     txc_vuf_taught(const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms);     /* 1: was is used at hz */
 float   txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms, float aim_w, int held);
 void    txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held);

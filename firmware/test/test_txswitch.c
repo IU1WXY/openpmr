@@ -156,8 +156,11 @@ int main(void)
 #ifndef TXSW_VU_2M_OPEN
 #define TXSW_VU_2M_OPEN 0u     /* vu-2m-drive: test_txswitch_2m opens 2 m's other modes, in a build of its own */
 #endif
+#ifndef TXSW_VU_70_OPEN
+#define TXSW_VU_70_OPEN 0u     /* vu-70-side: and test_txswitch_70 70 cm's */
+#endif
     static const struct { uint32_t lo, hi; uint8_t open; } vu[] = { { 144000000u, 148000000u, 1u << TXP_MODE_FM | TXSW_VU_2M_OPEN },
-                                                                    { 430000000u, 450000000u, 1u << TXP_MODE_FM } };
+                                                                    { 430000000u, 450000000u, 1u << TXP_MODE_FM | TXSW_VU_70_OPEN } };
     for (unsigned b = 0; b < 2u; b++)
         for (unsigned m = 0; m <= TXP_MODE_COUNT; m++) {
             const unsigned no = m == TXP_MODE_COUNT || !(vu[b].open & (1u << m)) ? 1u : 0u;

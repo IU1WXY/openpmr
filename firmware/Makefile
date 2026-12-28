@@ -2509,6 +2509,21 @@ run-vu2m: $(VU2M_T) build/test_txswitch_2m
 	./build/test_txswitch_2m
 build/test_vu2m: build/test_txc_glue
 	$(CC) $(CFLAGS) -Wno-unused-function -DVU2M_ON $(VU2M_ON) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
+# vu-70-side: 70 cm by the IF path, shut as it ships: the rule on a made-up radio with its rows ready; the glue with them ready, 2 m shut and
+# not (test_txc_glue and test_vu2m have them shut); the mode table open
+VU70_ON = -DTXC_VU_70_IF_READY=1u
+test: run-vu70
+.PHONY: run-vu70
+run-vu70: build/test_vu70 build/test_txswitch_70 $(if $(wildcard $(TXCG_SRC)),build/test_vu70g build/test_vu70g2)
+	./build/test_vu70
+	./build/test_txswitch_70
+	$(if $(wildcard $(TXCG_SRC)),timeout 300 ./build/test_vu70g && timeout 300 ./build/test_vu70g2,@echo "vu 70 glue: skipped, no $(TXCG_SRC)")
+build/test_vu70: test/test_vu70.c txcarrier/txcarrier.c txcarrier/txcarrier.h meters/meters.c meters/meters.h meters/vu_bench.h $(BK) $(SIP) | build
+	$(CC) $(CFLAGS) $(VU70_ON) -Itxcarrier test/test_vu70.c txcarrier/txcarrier.c meters/meters.c $(BK) $(SIP) -o $@ -lm
+build/test_vu70g build/test_vu70g2: build/test_txc_glue
+	$(CC) $(CFLAGS) -Wno-unused-function -DVU70_ON $(VU70_ON) $(if $(filter %g2,$@),$(VU2M_ON)) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
+build/test_txswitch_70: $(TXSW) test/test_txswitch.c | build
+	$(CC) $(CFLAGS) -DTXSW_VU_70_OPEN=0x3Fu $^ -o $@
 build/test_txswitch_2m: $(TXSW) test/test_txswitch.c | build
 	$(CC) $(CFLAGS) -DTXSW_VU_2M_OPEN=0x3Fu $^ -o $@
 build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) $(RM_SRC) txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) | build
