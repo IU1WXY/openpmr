@@ -294,7 +294,7 @@ pub fn remote_rule(send: bool, level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8
     let first = p.first().copied().unwrap_or(0);
     let (listed, tunes) = match ty {
         t::HELLO | t::BYE | t::PING | t::PONG | t::STATE_GET | t::MEM_GET | t::CHAN_INFO_GET | t::CHAN_READ => (true, false),
-        t::SUBSCRIBE => (p.len() == 4 && (1..=4).contains(&first), false), // state, meters, spectrum, text
+        t::SUBSCRIBE => (p.len() == 4 && (1..=STREAM_AUDIO).contains(&first), false), // state, meters, spectrum, text, sound
         t::SET_GET => (p.len() == 2 && remote_row(p).is_some(), false),
         t::CONTROL => (p.len() == 1, first != 0),
         t::STATE_SET => (remote_state(p), true),
@@ -315,8 +315,9 @@ pub fn remote_rule(send: bool, level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8
 }
 
 /// What HELLO_ACK's two capability words may name to a paired device: what `remote_rule` lets it use, so that its page
-/// never offers what this end refuses. State, meters, spectrum, received text, memories, channels, and `by` in STATE_SET.
-const REMOTE_CAPS: u32 = 1 | 1 << 1 | 1 << 3 | 1 << 4 | 1 << 6 | 1 << 9;
+/// never offers what this end refuses. State, meters, spectrum, received text, memories, sound, channels, and `by` in
+/// STATE_SET.
+const REMOTE_CAPS: u32 = 1 | 1 << 1 | 1 << 3 | 1 << 4 | 1 << 6 | 1 << 8 | 1 << 9;
 const REMOTE_CAPS2: u32 = 1 << 8;
 fn remote_caps(send: bool, ack: &mut [u8]) {
     let keep = |a: &mut [u8], at: usize, mask: u32| {
@@ -930,7 +931,8 @@ impl Inner {
     }
     /// SUBSCRIBE to the receive audio. A stop is the client's own; the radio sees it when nobody else listens. A start
     /// reaches the radio only when it isn't sending: a second SUBSCRIBE would empty its ring and cut the others' sound.
-    /// The app's own page may always start it, as listening costs nobody anything; a remote client needs the lend.
+    /// The app's own page and a paired device may always start it, as listening costs nobody anything; another remote
+    /// client needs the lend.
     fn listen(&mut self, id: u32, role: Role, f: &Frame, now: Instant, policy: &Policy) {
         if f.payload.get(1).copied().unwrap_or(0) == 0 {
             self.listens.remove(&id);
@@ -943,9 +945,10 @@ impl Inner {
             }
             return;
         }
+        let paired = self.clients.get(&id).map_or(false, |c| c.grant.is_some());
         let refused = policy(role, f.ty, &f.payload).or(match self.sound {
             Sound::Paused => Some(ERR_BUSY),
-            Sound::Off if role == Role::Remote && !self.lend(id) => Some(ERR_LISTEN_ONLY),
+            Sound::Off if role == Role::Remote && !paired && !self.lend(id) => Some(ERR_LISTEN_ONLY),
             _ => None,
         });
         if let Some(code) = refused {
@@ -1013,7 +1016,7 @@ impl Inner {
             return;
         }
         let paired = self.clients.get(&id).map_or(false, |c| c.grant.is_some());
-        if paired && f.ty == t::SUBSCRIBE {
+        if paired && f.ty == t::SUBSCRIBE && f.payload.first() != Some(&STREAM_AUDIO) {
             self.watches(id, &f, now);
             return;
         }

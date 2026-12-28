@@ -14,8 +14,9 @@ mod remote;
 mod rigctld;
 mod road;
 mod serial;
+mod sound;
 
-use hub::{t, Decoder, Delivery, Frame, Hub, Level, Role, CONTROL, ERR_BUSY, ERR_LINK_REFUSED, ERR_LISTEN_ONLY, REASON_OTHER, REASON_TAKEN_BACK};
+use hub::{t, Decoder, Delivery, Frame, Hub, Level, Role, CONTROL, ERR_BUSY, ERR_LINK_REFUSED, ERR_LISTEN_ONLY, REASON_OTHER, REASON_TAKEN_BACK, STREAM_AUDIO};
 use road::{later, never, Fault};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -250,6 +251,9 @@ struct Con {
     n: HashMap<&'static str, u64>,
     row_at: Option<Instant>,
     supply_at: Option<Instant>,
+    /// The last sound frame's counter; and when to ask for the sound again, after the radio was too busy for it.
+    sound_no: Option<u16>,
+    sound_again: Option<Instant>,
     pend: Vec<Pending>,
     press: i64,
     key: Option<Key>,
@@ -287,7 +291,7 @@ impl Con {
     fn new(out: Arc<Out>, tx: Sender<Ev>, listen: bool) -> Con {
         Con {
             out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, why: String::new(), over: None,
-            want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None,
+            want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None,
             ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0,
         }
     }
@@ -333,7 +337,7 @@ impl Con {
         let _ = u;
         let m = self.model();
         let mut can = vec!["tune"];
-        for (bit, words) in [(1, &["meter", "supply"][..]), (3, &["spectrum"][..]), (4, &["heard"][..])] {
+        for (bit, words) in [(1, &["meter", "supply"][..]), (3, &["spectrum"][..]), (4, &["heard"][..]), (8, &["sound"][..])] {
             if self.has(bit) {
                 can.extend(words);
             }
@@ -470,7 +474,11 @@ impl Con {
         if self.want.contains_key("heard") {
             l.insert(4, vec![4, 1, 0, 0]);
         }
-        for s in 1..=4u8 {
+        if self.want.contains_key("sound") {
+            l.insert(STREAM_AUDIO, vec![STREAM_AUDIO, 1, 0, 0]);
+        }
+        self.sound_again = None;
+        for s in 1..=STREAM_AUDIO {
             let had = self.up.as_ref().and_then(|u| u.streams.get(&s).cloned());
             if had.as_ref() != l.get(&s) {
                 self.send(t::SUBSCRIBE, l.get(&s).unwrap_or(&vec![s, 0, 0, 0]));
@@ -630,6 +638,7 @@ impl Con {
             }
             t::METERS if p.len() >= 8 => self.meters(p),
             t::SPECTRUM if p.len() >= 15 => self.spectrum(p),
+            t::AUDIO if p.len() == sound::PAYLOAD && p[2] == sound::FORMAT => self.sound(p),
             t::TEXT if p.len() >= 2 && p[0] != 7 && self.want.contains_key("heard") => {
                 self.line.push_str(&String::from_utf8_lossy(&p[2..]));
                 if p[1] & 1 != 0 || self.line.len() > 200 {
@@ -656,6 +665,21 @@ impl Con {
             self.answer(id, None);
         }
     }
+    /// The radio's receive sound, before its volume: on the cable as it comes, over the line out of road.rs's buffer. A hole
+    /// in the radio's own count is one in `n`.
+    fn sound(&mut self, p: &[u8]) {
+        if !self.want.contains_key("sound") {
+            return;
+        }
+        let no = u16le(p, 0);
+        let lost = self.sound_no.map_or(0, |l| no.wrapping_sub(l).wrapping_sub(1));
+        if lost < 500 {
+            *self.n.entry("sound").or_insert(0) += u64::from(lost);
+        }
+        self.sound_no = Some(no);
+        let late = self.up.as_ref().and_then(|u| u.road.sound.as_ref()).map_or(0.0, |s| s.behind().as_secs_f64());
+        self.stream("sound", json!({"at": at() - 0.02 - late, "rate": sound::RATE, "flat": false, "data": base64(&p[3..])}));
+    }
     /// An ERROR: which of our messages it answers, and in what words.
     fn no(&mut self, code: u8, ty: u8, seq: u8, detail: u8) {
         let listener = code == ERR_LINK_REFUSED && detail == hub::why::LISTENER;
@@ -668,6 +692,10 @@ impl Con {
             hub::ERR_TX_REFUSED => "The radio did not start sending. Its own screen says why.",
             _ => "The radio refused that.",
         };
+        if ty == t::SUBSCRIBE && code == ERR_BUSY {
+            self.sound_again = Some(Instant::now() + Duration::from_secs(5)); // the radio's flash is being read
+            return;
+        }
         if ty == t::CONTROL {
             if let Some(u) = &mut self.up {
                 u.asked = None;
@@ -788,13 +816,16 @@ impl Con {
                 _ => return Some(WRONG),
             };
             if name == "sound" && w.get("flat") == Some(&Value::Bool(true)) {
-                return Some("This radio's sound does not come this way yet.");
+                return Some("This radio gives its sound as it plays it, not straight from the FM detector.");
             }
             want.insert(name, w);
         }
-        for s in ["meter", "spectrum", "supply", "heard"] {
+        for s in ["meter", "spectrum", "supply", "heard", "sound"] {
             if want.get(s) != self.want.get(s) {
                 self.n.insert(s, 0);
+                if s == "sound" {
+                    self.sound_no = None;
+                }
             }
         }
         self.want = want;
@@ -915,6 +946,12 @@ impl Con {
             } else {
                 self.open();
             }
+        }
+        if self.sound_again.map_or(false, |a| now >= a) {
+            if let Some(u) = &mut self.up {
+                u.streams.remove(&STREAM_AUDIO);
+            }
+            self.subscribe();
         }
         if self.key.as_ref().map_or(false, |k| now >= k.until) {
             self.unkey("no-repeat");

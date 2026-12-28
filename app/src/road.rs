@@ -2,8 +2,9 @@
 //! computer at home that has the radio (remote.rs is its other end). The app's page and the connector for Dashboard
 //! (connector.rs) are clients of the hub on either, so they don't care which it is. The hub's PING every 2 s keeps a
 //! line alive, and its answer shows that the other end is there. What a device may do is decided at home, never here.
-use crate::hub::{guests, Hub, Level, PING_EVERY};
+use crate::hub::{guests, t, Hub, Level, HEADER, PING_EVERY, STREAM_AUDIO};
 use crate::remote::{hex, lan, sha256, write_private, Own, Remote, IDLE, PORT};
+use crate::sound::{Player, MARK};
 use serde::{Deserialize, Serialize};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -32,6 +33,9 @@ pub fn never(why: impl Into<String>) -> Fault { Fault { why: why.into(), again: 
 pub struct Road {
     pub hub: Arc<Hub>,
     pub end: Arc<Mutex<Option<Fault>>>,
+    /// What plays the radio's sound from the line; none on a cable, where the radio's frames come by themselves.
+    #[allow(dead_code)] // the connector's
+    pub sound: Option<Arc<Player>>,
 }
 
 fn thread(name: &str, f: impl FnOnce() + Send + 'static) -> Result<(), String> {
@@ -81,7 +85,7 @@ pub fn cable(path: &str, baud: u32, dtr: bool, rts: bool) -> Result<Road, String
     let end = Arc::new(Mutex::new(None));
     read_port(&hub, reader, &stop, &end)?;
     ticks(&hub, &stop)?;
-    Ok(Road { hub, end })
+    Ok(Road { hub, end, sound: None })
 }
 
 fn read_port(hub: &Arc<Hub>, reader: impl Read + Send + 'static, stop: &Arc<AtomicBool>, end: &Arc<Mutex<Option<Fault>>>) -> Result<(), String> {
@@ -206,9 +210,11 @@ pub fn line_idle(address: &str, pin: &str, own: &Own, idle: Duration) -> Result<
     let s = stop.clone();
     hub.set_closer(Box::new(move || s.store(true, Ordering::Relaxed)));
     let end = Arc::new(Mutex::new(None));
-    let (h, s, e) = (hub.clone(), stop.clone(), end.clone());
+    let player = Player::start(&hub).map_err(later)?;
+    let (h, s, e, p) = (hub.clone(), stop.clone(), end.clone(), player.clone());
     thread("line", move || {
-        let why = carry(&mut r, &rx, &h, &s, idle);
+        let why = carry(&mut r, &rx, &h, &p, &s, idle);
+        p.close();
         s.store(true, Ordering::Relaxed);
         if let Some(f) = why {
             *lock(&e) = Some(f.clone());
@@ -218,12 +224,12 @@ pub fn line_idle(address: &str, pin: &str, own: &Own, idle: Duration) -> Result<
     })
     .map_err(later)?;
     ticks(&hub, &stop).map_err(later)?;
-    Ok(Road { hub, end })
+    Ok(Road { hub, end, sound: Some(player) })
 }
 
 /// Frames both ways until the hub closes (None) or the line does. The hub writes one whole frame a time, and each goes
 /// as one message, which is what the home end takes.
-fn carry(r: &mut Remote, from_hub: &Receiver<Vec<u8>>, hub: &Hub, stop: &AtomicBool, idle: Duration) -> Option<Fault> {
+fn carry(r: &mut Remote, from_hub: &Receiver<Vec<u8>>, hub: &Hub, player: &Player, stop: &AtomicBool, idle: Duration) -> Option<Fault> {
     let mut heard = Instant::now();
     debug_assert!(idle > PING_EVERY);
     loop {
@@ -244,6 +250,13 @@ fn carry(r: &mut Remote, from_hub: &Receiver<Vec<u8>>, hub: &Hub, stop: &AtomicB
         match r.next(Duration::from_millis(20)) {
             Ok(Some(b)) => {
                 heard = Instant::now();
+                if b[0] == MARK {
+                    player.put(&b);
+                    continue;
+                }
+                if b[4] == t::SUBSCRIBED && b[HEADER..].starts_with(&[STREAM_AUDIO, 0]) {
+                    player.stop(); // before the hub's clients hear that the sound is off
+                }
                 hub.from_radio(&b);
             }
             Ok(None) => {}
