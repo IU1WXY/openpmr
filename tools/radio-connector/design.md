@@ -1,8 +1,8 @@
 # Radio connectors for Dashboard, draft 2
 
-Dashboard is an offline map, weather and radio program for a tablet. A **connector** is a small program that lets it use one kind of radio. It can be written in any language, and it needs no library. This page is all you need to write one; `example/` is a working one for a made-up radio (283 lines of Python, its page beside it), `hamlib/` is one for the radios Hamlib knows, and `check.py` tells you what yours gets wrong. Start with a copy of `example/`, run `python3 check.py your-folder`, and add `--send` once your radio has a dummy load. `tests/` holds how these three were tried, and `builds-and-doubts.md` what isn't settled.
+Dashboard is an offline map, weather and radio program for a tablet. A **connector** is a small program that lets it use one kind of radio. It can be written in any language, and it needs no library. This page is all you need to write one; `example/` is a working one for a made-up radio (283 lines of Python, its page beside it), `hamlib/` is one for the radios Hamlib knows, and `check.py` tells you what yours gets wrong. Start with a copy of `example/`, run `python3 check.py your-folder`, and add `--send` once your radio has a dummy load; `--listen-only` is for a real radio with an antenna. `tests/` holds how these three were tried, and `builds-and-doubts.md` what isn't settled.
 
-Written 28 Dec 2026; draft 2 the same day, after Dashboard's side had read draft 1, and with what both sides settled while building it. The two connectors and the checker speak it. Dashboard's side has its runner; the pages are still to come.
+Written 28 Dec 2026; draft 2 the same day, after Dashboard's side had read draft 1, and with what both sides settled while building it. The two connectors and the checker speak it, and Dashboard's side has built its runner and its Radio page and tried both with them.
 
 ## How it runs
 - A connector is a folder in `~/.local/share/radio-connectors/` (or `/usr/share/radio-connectors/` for packages; your own copy wins) with a `connector.json` in it.
@@ -13,6 +13,7 @@ Written 28 Dec 2026; draft 2 the same day, after Dashboard's side had read draft
 - A radio can take many seconds to open or to answer. Answer `hello`, `ping` and `stop` meanwhile, from another thread than the one that waits for the radio.
 - Dashboard kills only the program it started, not the ones that program started. So a guard of yours (see Sending, 5) lives on for a moment and can do its work.
 - When its input ends or `bye` comes, the connector stops any sending of its own, lets go of the cable and ends within 4 seconds.
+- It ends with 0 only when it is over on purpose, and says why in a `note` if nobody asked for the end. Dashboard then starts it again only when a person wants it. Any other number means a fault, and Dashboard tries again.
 - Every waiting time on both sides comes from a clock that stands still while the computer is suspended (`CLOCK_MONOTONIC`; Python's `time.monotonic()`), or every connector would count as dead after waking up. Before a suspend Dashboard sends `stop` to every radio and waits for `sending: false`: a guard program sleeps too, and couldn't end anything.
 
 | Turned down | Why |
@@ -28,16 +29,16 @@ Written 28 Dec 2026; draft 2 the same day, after Dashboard's side had read draft
 ```json
 {"name": "Made-up radio", "about": "One sentence for the list.", "speaks": [1], "run": ["python3", "-I", "connector.py"],
  "settings": [{"id": "address", "name": "Address of rigctld", "kind": "text", "default": "127.0.0.1:4532"}],
- "page": {"name": "Clock", "file": "page/clock.html"}, "internet": [], "licence": "GPL-3.0-or-later"}
+ "listen": ["--listen-only"], "page": {"name": "Clock", "file": "page/clock.html"}, "internet": [], "licence": "GPL-3.0-or-later"}
 ```
 
-A setting's `kind` is text, number, switch or choice (with a list `choices`). Dashboard draws them and hands the values over in `hello`, as `{"address": "127.0.0.1:4532"}`: a text, a number, true or false. `page` may be left out, and `internet` too. `internet` binds only your page; nothing holds your program to it, so name what the program uses as well. `check.py` wants `name`, `about`, `speaks` and `run`.
+A setting's `kind` is text, number, switch or choice (with a list `choices`). Dashboard draws them and hands the values over in `hello`, as `{"address": "127.0.0.1:4532"}`: a text, a number, true or false. `page` may be left out, and `internet` too. `internet` binds only your page; nothing holds your program to it, so name what the program uses as well. `listen` may be left out: these words are added to `run` when the radio is only to be listened to. The connector then has no `send` in `can`, and makes sure in one place, next to the radio, that nothing which starts a sending gets through, whatever it is told. `check.py` wants `name`, `about`, `speaks` and `run`.
 
 ## Messages
 The start of a talk, `>` from Dashboard and `<` from the connector (the marks aren't sent, and `...` stands for more of the same):
 
 ```
-> {"type": "hello", "id": 1, "speaks": 1, "program": "Dashboard", "settings": {}, "language": "en", "units": ["km", "ft", "nm"]}
+> {"type": "hello", "id": 1, "speaks": 1, "program": "Dashboard", "settings": {}, "language": "en", "units": ["km", "ft", "nm"], "folder": "/a/place/of/your/own"}
 < {"type": "done", "id": 1}
 < {"type": "radio", "name": "Made-up radio", "maker": "Nobody", "can": ["tune", "meter", "send"], "modes": ["USB", "FM"], "hears": [[100000, 30000000]], "sends": [[7000000, 7300000]]}
 < {"type": "state", "at": 1798484400.2, "hz": 7100000, "mode": "USB", "sending": false}
@@ -55,8 +56,8 @@ From Dashboard:
 
 | type | fields | what you do |
 |---|---|---|
-| `hello` | speaks, program, settings, language, units | `speaks` is one of the numbers in your `connector.json`. Answer at once, then send `radio` and `state`; if the radio takes its time, they come when it is there. `units` is a list of words: `km` or `mi`, `m` or `ft`, and `nm` when the sea has units of its own (nautical miles and knots); skip a word you don't know. When the language or the units change, `hello` comes again, and `want` after it. Answer as the first time, and leave everything else as it is: the cable, the frequency, the controls, a sending that is going on. |
-| `tune` | hz, mode, width, centre | Only `hz` is always there. `mode` is one of the radio's `modes`; `width` is the filter in Hz, and without it the radio's usual one. If your radio rounds the frequency, let `state` say where it is. `centre` is where the middle of the spectrum should be, so the picture stays still at a tap. If you can't move it on its own, tune anyway; each `spectrum` says where its middle is. Mode first, then frequency: some radios move when the mode changes. Read both back from the radio (Hamlib repeats what it was told for a second). All of it or nothing: a refusal leaves the radio where it was. Refuse while the radio sends. |
+| `hello` | speaks, program, settings, language, units, folder | `speaks` is one of the numbers in your `connector.json`. Answer at once, then send `radio` and `state`; if the radio takes its time, they come when it is there. `units` is a list of words: `km` or `mi`, `m` or `ft`, and `nm` when the sea has units of its own (nautical miles and knots); skip a word you don't know. `folder` is a place of your own for what you want to keep: Dashboard makes it, only this user can read it, and it stays when the connector is updated. There is one for each connector, so two radios on the same connector share it: put the radio's name or `serial` into the names of your files. It is missing when the connector runs on another computer. When the language or the units change, `hello` comes again, and `want` after it. Answer as the first time, and leave everything else as it is: the cable, the frequency, the controls, a sending that is going on. |
+| `tune` | hz, mode, width, centre | Only `hz` is always there. `mode` is one of the radio's `modes`; `width` is the filter in Hz, and without it the radio's usual one. If your radio rounds the frequency, let `state` say where it is. `centre` is where the middle of the spectrum should be, so the picture stays still at a tap. If you can't move it on its own, tune anyway; each `spectrum` says where its middle is. Mode first, then frequency: some radios move when the mode changes. Read both back from the radio (Hamlib repeats what it was told for a second). `state` must show the new frequency within 3 seconds; near counts, 500 Hz under 30 MHz and 5 kHz above. All of it or nothing: a refusal leaves the radio where it was. Refuse while the radio sends. |
 | `set` | control, value | The `id` of one of the controls you listed, and its new value. |
 | `want` | list | The streams Dashboard wants from now on, always the whole list. Send no others. Each is a word, or an object with wishes: `{"stream": "spectrum", "span": 2400000, "points": 940, "per_second": 10}`, `{"stream": "sound", "flat": true}`. Give the nearest you can; the stream itself says what it is. If you refuse a list (see `flat`), nothing changes: what ran goes on. A list with only `heard` means the screen is off: do as little as you can, and keep reporting what is heard, if you can. With an empty list you send no stream at all, only what comes by itself: `radio`, `state`, `note` and `page`. |
 | `send`, `stop` | press, on; nothing | See Sending. `stop` counts in any state, also before `hello`. |
@@ -68,7 +69,7 @@ From the connector:
 
 | type | fields |
 |---|---|
-| `radio` | name, maker, `can`, modes, hears, sends (lists of [lowest, highest] in Hz), controls, shares (a list of addresses), serial. Again whenever it changes. Leave out what you don't know or haven't got, but for name and `can`; with `tune` there must be modes, and with `send` there must be sends. No radio: name null and `why`, and again with its name when it is there. |
+| `radio` | name, maker, `can`, modes, hears, sends (lists of [lowest, highest] in Hz), controls, shares (a list of addresses), serial. Again whenever it changes. Leave out what you don't know or haven't got, but for name and `can`; with `tune` there must be modes, and with `send` there must be sends. Know the radio's true frequency before you say `send` here, and let `state` follow at once: a press may come right after, and it must neither be turned down for a frequency of 0 nor go out on a wrong one. No radio: name null and `why`, and again with its name when it is there. |
 | `state` | at, hz, mode, width, sending, by (who started it, in words for the person), ended, moved_by, used_at, controls (`{"power": 5}`). At every change, whoever made it, the radio's own knob too. at, hz, mode and sending are always there, and `by` while it sends. Without a radio a `state` is only the answer to `stop`: hz 0 and mode "". |
 | `meter` | any of dbm, over_s9_db, watts, swr |
 | `spectrum` | n, at, hz (the middle, which needn't be the tuned frequency), span, low, step, points: base64, one byte a point, level = low + step x byte in dBm |
@@ -80,7 +81,7 @@ From the connector:
 | `page`, `note` | data; text (one sentence for the person) |
 
 - `n` counts the messages of one stream up by one, and it counts the ones you had to drop. A hole in `n` is a gap, and Dashboard shows it as one when it rewinds. It starts at 0 when a `want` starts the stream, and again when a `want` gives it other wishes than before; a stream that stays as it was in the new list goes on counting. A message with the old wishes may still be on its way then. Dashboard takes any number that isn't higher than the last one for a new start, also when message 0 itself was dropped.
-- `at` is the time of the first sample or of the row, not of the sending. `spectrum`, `sound` and `iq` must have `n` and `at`; the others may.
+- `at` is the time of the first sample or of the row, not of the sending. `n` is a must in `spectrum`, `sound` and `iq` only, and `at` in these three and in `position`, `time` and `state`. A `heard` without `at` counts as heard now.
 - A message has 65,536 bytes at most, so `iq` at 200,000 samples a second comes in about 17 messages a second.
 - When Dashboard reads too slowly, drop `spectrum`, `sound`, `iq` and `meter`, never `heard`: that may be a distress call.
 - `flat` sound comes straight from the FM detector: no squelch, no de-emphasis, nothing under 24,000 samples a second. Decoders for ships and APRS need it. Say `flat` in `can` if you have it, and `flat: true` in each such `sound`; without it such a wish is `refused`, never met with ordinary sound.
@@ -89,7 +90,8 @@ From the connector:
 
 | ended | when |
 |---|---|
-| `released` | The finger was lifted, or whoever else was sending let go, or a message was sent to its end. |
+| `released` | The finger was lifted, or whoever else was sending let go. |
+| `done` | A message was sent to its end. |
 | `no-repeat` | No repeat for a second, or no word from Dashboard. |
 | `stop` | A `stop` came. |
 | `radio` | The radio ended it by itself: a protection, a key on it, or a reason it doesn't tell. |
@@ -103,7 +105,7 @@ A control is `{"id": "power", "name": "Power", "kind": "number", "low": 1, "high
 
 ## What was heard, and the map
 One message for all of it, with or without a place, because a call without a position is still worth reading.
-- `at` is when it was heard and `by` is how (AIS, APRS, DSC, FT8). Both are always there, and the map shows them with the age. Old marks fade by Dashboard's own rule for each kind.
+- `at` is when it was heard, and without it that is now; `by` is how (AIS, APRS, DSC, FT8), and it is always there. The map shows both, with the age. Old marks fade by Dashboard's own rule for each kind.
 - `certain` is yes, partly or no; without it, it counts as partly. What says no stays off the map, but a distress call always raises the alarm, whatever it says. Say partly when the reading had errors that were guessed at. `place` says where the position is from: `sent` by the station, the middle of a grid `square`, or a `list` of call signs. The map draws a square as a square, not as a point.
 - `what: "distress"` always raises Dashboard's alarm. One that isn't certain says "received with errors, may be wrong" in the same place. It isn't hidden, since a missed call is worse than a false one.
 - `test: true` only when that part of the message was read without errors. A doubtful test counts as distress.
@@ -132,7 +134,7 @@ A connector may bring one page. It becomes one tab with the radio's name, and fi
 - The page gets the whole room between the strip on top and the bar below. That changes when the tablet is turned, so it must fit any size. Dashboard sets `data-look` to `day` or `night` and `data-units` to the words of `units` with spaces (`km ft nm`) on the page's root, before it is drawn and at each change. Your own page must be dark at night: people sail and drive with it.
 - Beside them Dashboard sets its colours: `--sheet` (the background), `--field`, `--ink`, `--ink2`, `--rule`, `--fill`, `--on-fill`, `--live`, `--caution-ink` and `--alarm-ink`. Use them with a colour of your own as the fallback: `color: var(--ink, #14181a)`.
 - Red belongs to alarms, man overboard and Stop. A key that sends isn't red, and your page has no Stop of its own while it is inside Dashboard: that one is in the strip.
-- Keys are at least 52 px high. Bring your own fonts. Draw nothing while the page isn't shown.
+- Keys are at least 52 px high. Bring your own fonts. Draw nothing while the page isn't shown: the browser's own `visibilitychange` tells your scripts when it goes away and when it comes back.
 - It may not open windows, leave its folder, use the microphone, camera or position, or draw outside its room. It reaches the internet only at the names in `internet`, which Dashboard shows before you say yes. Files go in and out through Dashboard's own file window.
 - **What a page may start.** `press` is the number of the last touch in the page (0 before the first), from the same counter as Hold to talk; `down` says whether the finger is still there. Dashboard sees both itself, so a script can't pretend, and it tells you of a finger before it hands on what the page did with it. For anything that starts sending, the connector takes one start for each `press`, only a higher one than the last that started something, and turns down the rest.
 - **A held key in a page** is a key that sends while the finger is on it. It may start only while `down` is true, never after the lift. While a finger is down in the page, Dashboard repeats `{"type":"page","press":4,"down":true}` every 250 ms, from the part that draws the screen. One second after the last of these the sending ends with `no-repeat`, as in rule 2 of Sending, whatever the page itself says and though a `ping` still comes; so a screen that hangs can't hold the radio on. A repeat never starts anything. The sending ends at once when `down` turns false, and when a newer `press` comes, since you can't see the older finger any more.
@@ -152,6 +154,13 @@ A connector may bring one page. It becomes one tab with the radio's name, and fi
 - For WSJT-X and others, a connector may offer Hamlib's port itself: off until you turn it on, with a second switch for letting them send. It names the address in `shares`, and Dashboard then doesn't take the same port for a second radio. When such a program sends, `by` says so, and Stop ends it.
 - Two programs that both want the cable: the first keeps it, and the other says who has it ("The OpenPMR app is using the radio. Close it, and the radio appears here."). Turned down: handing it over by itself, which could cut someone off in the middle of a contact.
 - **Hamlib runs on a pipe, not on a port.** `hamlib/` starts Hamlib's `rigctl` itself and talks to it line by line, so no other program on the computer can reach the radio through it. rigctld, by its address, is only for people who want to share a radio, and should listen on this computer alone.
+
+## A radio on another computer
+The messages stay the same; only the pipe is longer. How the two computers find and trust each other isn't settled, and is for the programs at both ends, not for the connector. Until it is, such a line is for listening and tuning only. Whoever starts the connector there keeps to this:
+- It is started with the words of its `listen`, so it can't send. Its settings come from its own computer (`--settings FILE` in `hamlib/`); those that `hello` brings don't count, and there is no `folder`.
+- A line can die without a word, and the pipe stays open. So the connector ends by itself when nothing at all has come in for 15 seconds (`--alone 15` in `hamlib/`), with another number than 0. Dashboard sends a `ping` with an `id` every 5 seconds, and drops the line when no answer comes for 15.
+- When somebody else has the radio, it says `radio` with name null and `why`, as at home.
+- Nothing but messages goes to its standard output: no greeting, no words of a shell.
 
 ## Several radios at once
 No radio has a fixed role. People have one or several, and decide what does what. A radio that is there alone takes every task its `can`, `hears` and antenna allow, receiving included.
