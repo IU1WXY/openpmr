@@ -564,7 +564,7 @@
   const WIDE = 24000, LEAST = 3000, seen = { span: 0, off: 0 };
   const iqHub = () => (window.PmrIq && session ? window.PmrIq.link(session) : null), fineNow = () => { const h = iqHub(); return h && fall && fall.f ? h : null; };
   function lookAt(f) {   // the middle and the span, inside what the radio sends
-    const h = fineNow(), whole = h ? 48000 : f.span_hz, half = whole / 2, mid = h ? h.centre : f.centre_hz, span = Math.max(LEAST, Math.min(whole, seen.span || (h ? WIDE : whole)));
+    const h = fineNow(), whole = h ? 48000 : f.span_hz, half = whole / 2, mid = h ? h.centre : f.centre_hz, span = Math.max(LEAST, Math.min(whole, seen.span || (iqHub() ? WIDE : whole)));   // while it sends the radio's own points fill in, as wide as before
     const dial = (state && performance.now() - tunedAt < 400 ? state.rx_hz : state && sameFor <= 10 ? f.centre_hz - offMiddle : state ? state.rx_hz : f.centre_hz) + offMiddle;
     return { span, centre: window.PmrZoom ? window.PmrZoom.inside(dial + seen.off, span, mid + (h && performance.now() - tunedAt < 400 && state ? state.rx_hz - heardAt : 0), half) : dial };
   }

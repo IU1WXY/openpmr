@@ -461,8 +461,9 @@
     spectrum(f) {
       const now = this.fall.now() / 1000, cv = this.fall.o.falls, there = !!(cv.clientWidth && cv.clientHeight);
       const st = (this.state && this.state()) || (this.s && this.s.state), mid = st && f.span_hz ? f.centre_hz - f.span_hz / 1024 - st.rx_hz : 0; if (Math.abs(mid) < 1500) { this.same = mid === this.maybe ? this.same + 1 : 0; this.maybe = mid; if (this.same > 4) this.past = Math.abs(mid) < 60 ? 0 : mid; }   // in CW the audio's 0 Hz is the dial plus the pitch: the points' middle says so
-      if (this.fall.f) { if (this.tuned()) this.recolour(now); if (there && f.points && f.points.length) this.row('fine', { centre: this.flip ? -f.centre_hz : f.centre_hz, span: f.span_hz, points: this.flip ? Uint8Array.from(f.points).reverse() : f.points, floor: f.floor_dbm_x10 / 10, step: f.step_x10 / 10 || 1 }); return; }
-      this.hear(now, there);
+      if (this.fall.f) { this.quiet(); if (this.tuned()) this.recolour(now); if (there && f.points && f.points.length) this.row('fine', { centre: this.flip ? -f.centre_hz : f.centre_hz, span: f.span_hz, points: this.flip ? Uint8Array.from(f.points).reverse() : f.points, floor: f.floor_dbm_x10 / 10, step: f.step_x10 / 10 || 1 }); return; }
+      if (!there) this.began = 0; else this.began = this.began || now;
+      if (!this.hub() || !there || now - this.began > 2) this.hear(now, there);   // the I/Q first; the receive audio only when it doesn't come
       if (!there || !f.points || !f.points.length || now - this.heard < 1.2 || !this.tuned()) return;
       this.recolour(now);
       this.row('spectrum', { centre: this.flip ? -f.centre_hz : f.centre_hz, span: f.span_hz, points: this.flip ? Uint8Array.from(f.points).reverse() : f.points, floor: f.floor_dbm_x10 / 10, step: f.step_x10 / 10 || 1 });
@@ -475,10 +476,11 @@
       for (let i = 0; i < n; i++) pcm[i] = ((b[2 * i] | b[2 * i + 1] << 8) << 16 >> 16) / 32768;
       if (this.ear.push(pcm)) this.heard = now;   // a muted speaker sends zeros: then the spectrum has to do
     }
+    quiet() { const q = share; if (!q.mine) return; q.mine = false; if (!(root.pmrHear && root.pmrHear.playing())) this.s.subscribe(root.Oproto.Stream.AUDIO, 0, 0).catch(() => {}); }
     hear(now, there) {
       const O = root.Oproto, s = this.s, q = share; if (!O || !s.has || !s.has(O.Cap.AUDIO)) return;
       if (there) q.seen = now;
-      if (q.mine && now - q.seen > 2) { q.mine = false; if (!(root.pmrHear && root.pmrHear.playing())) s.subscribe(O.Stream.AUDIO, 0, 0).catch(() => {}); }
+      if (q.mine && now - q.seen > 2) this.quiet();
       if (!there || q.no || now - q.came < 1.5 || now - q.asked < 10 || (s.ptt && s.ptt.on)) return;
       q.asked = now; q.mine = true; s.subscribe(O.Stream.AUDIO, 1, 0).then(r => { if (r && !r.rate) q.no = true; }, () => {});   // refused while a backup runs: asked again in 10 s
     }

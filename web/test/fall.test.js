@@ -95,6 +95,17 @@ test('the audio pages: the receive audio asked for while one is on the screen, a
   } finally { [g.document, g.Oproto] = kept; }
 });
 
+test('the audio pages with the I/Q: it is asked for first, the receive audio only if it does not come, and let go once it does', () => {
+  const O = require('../oproto.js'), IQ = require('../iq.js'), cv = canvas(300, 80), g = globalThis, kept = [g.document, g.Oproto, g.PmrIq]; Object.assign(g, { document: { getElementById: () => cv, createElement: () => canvas(1, 1), documentElement: {} }, Oproto: O });
+  try {
+    const on = {}, subs = [], st = { rx_hz: 14074000, mode: 0 }, s = { connected: true, state: st, has: () => true, on(k, f) { on[k] = f; return s; }, subscribe: async (...a) => { subs.push(a[0] + ':' + a[1]); return { rate: 50 }; } }, hub = { asks: 0, want(f, v) { this.asks++; this.v = v; } }; g.PmrIq = { link: () => hub };
+    const wf = new AudioFall('x', { look: LOOKS.night.fall, dpr: 1, ring: canvas(1, 1) }); let t = 1000; wf.fall.now = () => t; wf.fall.raf = () => 0;
+    const spec = n => { for (let i = 0; i < n; i++) { t += 50; on.spectrum({ centre_hz: st.rx_hz + 47, span_hz: 48000, floor_dbm_x10: -1300, step_x10: 5, points: new Uint8Array(512).fill(30) }); wf.fall.tick(); } };
+    wf.connected(s, () => st); spec(30); assert.ok(hub.asks > 20); assert.deepEqual(subs, [], 'no audio in the first 1.5 s'); assert.equal(hub.v.flip, true, 'lower sideband'); assert.equal(hub.v.size, 8192);
+    spec(20); assert.deepEqual(subs, [O.Stream.AUDIO + ':1']); const v = hub.v; wf.fall.lines({ key: v.key, q: 50, rows: 1, a: v.a, n: v.n, from: v.a, till: v.a + v.n, db: new Float32Array(v.n).fill(-60), noise: [-60], peak: [-50], live: true }); spec(1); assert.deepEqual(subs, [O.Stream.AUDIO + ':1', O.Stream.AUDIO + ':0'], 'the I/Q is here'); assert.ok(IQ.link);
+  } finally { [g.document, g.Oproto, g.PmrIq] = kept; }
+});
+
 test('the pages: one drawing for all, loaded before them, and no copy of the old one left', () => {
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), html = read('index.html'), at = f => html.indexOf('src="' + f + '"');
   for (const f of ['app.js', 'ft8-ui.js', 'js8-ui.js', 'text-ui.js', 'dash-line.js']) { assert.ok(at('look.js') > 0 && at('look.js') < at('fall.js') && at('fall.js') < at(f), f); assert.ok(read(f).includes('PmrFall') && !/createImageData/.test(read(f)), f); }
