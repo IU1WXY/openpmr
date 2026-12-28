@@ -23,6 +23,7 @@
 
 ### The app
 
+- Importing channels from a file now says what the radio can't keep and for how many channels: a DCS code, a tuning step, or a power it has no way to hold. The list from a repeater file says it too, before you write. Tested on a computer.
 - The app's menu has a WSPR tile. Before, the menu had none and the way to WSPR was its tab on another digital page. The number keys open what they did. Tested on a computer.
 
 - The app and `pmr171 fw update` refuse a firmware file whose end is missing, before anything is erased, and say the download is incomplete. This covers files from 1.0-beta1-test.16 on: older files and the stock's hold no length to check, and are judged as before. Tested on a computer.
