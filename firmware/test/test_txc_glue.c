@@ -977,7 +977,7 @@ static void t_vuwatts(void)
         CHECK(Pmr171TxCarrier_VuStop(440000000u, 1, 0, 1) == 50u && Pmr171TxCarrier_VuStop(440000000u, -1, 0, 1) == 30u, "a narrow channel looked at from SSB");
         ts.dmod_mode = DEMOD_FM;
     }
-#if defined VU2M_ON && defined VU70_ON
+#if TXC_VU_2M_READY && TXC_VU_70_IF_READY     /* test_vu70g2 */
     /* a key-up aims by its own band's figure, not the last keyed one's, both ways, FM and speech */
     static const uint8_t modes[2] = { DEMOD_FM, DEMOD_USB };
     sw_vu = 1, least_w = 2.0f, vu_dw_set = 25u, vu_dw_70 = 35u, ts.flags2 = FLAGS2_FM_MODE_DEVIATION_5KHZ;
