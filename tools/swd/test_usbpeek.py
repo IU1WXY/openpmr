@@ -231,3 +231,15 @@ def test_ids_and_ram_are_the_firmwares():
     c = open(os.path.join(root, "firmware", "devpeek", "devpeek.c")).read()
     ram = re.search(r"dpk_ram\[\] = \{(.*?)\{ 0, 0 \}", c, re.S).group(1)
     assert [tuple(int(x, 16) for x in m) for m in re.findall(r"\{ (0x[0-9A-F]+)u, (0x[0-9A-F]+)u \}", ram)] == list(load_run().RAM_SPANS)
+
+
+def test_what_run_py_asks_before_every_row_is_on_the_radios_list():
+    """run.py asks which chip it talks to before each row; over the shared cable the radio itself must answer that."""
+    c = open(os.path.join(HERE, "../../firmware/devpeek/devpeek.c")).read().split("dpk_regs[] = {")[1].split("{ 0, 0 }")[0]
+    spans = [(int(a, 16), int(b, 16)) for a, b in re.findall(r"\{ 0x([0-9A-F]+)u, 0x([0-9A-F]+)u \}", c)]
+    run = open(os.path.join(HERE, "run.py")).read()
+    names = re.findall(r'"mdw 0x%08x" % (\w+)', run.split("GUARD_CMDS = [")[1].split("]")[0])
+    assert names == ["CPUID", "IDCODE", "OPTSR_CUR"]
+    for n in names:
+        at = int(re.search(r"^%s = (0x[0-9A-Fa-f]+)" % n, run, re.M)[1], 16)
+        assert any(lo <= at and at + 4 <= hi for lo, hi in spans), "%s, 0x%08x" % (n, at)

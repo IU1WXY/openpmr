@@ -22,6 +22,8 @@ const dpk_span_t dpk_regs[] = {
     { 0x40007400u, 0x40007408u }, { 0x4000742Cu, 0x40007440u },   /* DAC1, CR and SWTRIGR, DOR1 to MCR: p. 1081-1082 */
     { 0x40015800u, 0x4001581Cu }, { 0x40015824u, 0x4001583Cu },   /* SAI1 and SAI2, GCR to ASR and BCR1 to BSR: p. 2300-2301 */
     { 0x40015C00u, 0x40015C1Cu }, { 0x40015C24u, 0x40015C3Cu },
+    { 0xE000ED00u, 0xE000ED04u }, { 0x5C001000u, 0x5C001004u },   /* which chip: the core's CPUID and DBGMCU_IDC, p. 3195 */
+    { 0x5200201Cu, 0x52002020u },                                 /* FLASH_OPTSR_CUR, read only: p. 212. run.py asks these three before every row */
     { 0, 0 } };
 
 static int dpk_in(const dpk_span_t *s, uint32_t ram_end, uint32_t at, uint32_t n)

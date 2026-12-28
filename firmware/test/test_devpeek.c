@@ -49,7 +49,7 @@ static void t_spans(void)
     CHECK(dpk_check(&R, 0xFFFFFFFCu, 0xFFFFu) == DPK_NOT_LISTED, "a span past 2^32, the refused places looked at");
     static const uint32_t never[] = { 0u, 0x08000000u, 0x08020000u, 0x081C0000u, 0x081FFFFCu, 0x1FF1E800u, 0x60000000u, 0x90000000u, 0xC0000000u, 0xD0000000u,
         0x40015820u, 0x40015840u, 0x40015C20u, 0x40015C40u, 0x40003820u, 0x40003830u,        /* SAI1, SAI2 xDR; SPI2 TXDR, RXDR */
-        0x40022040u, 0x40000034u, 0xE000E010u, 0x50080000u, 0x50081000u, 0x52002004u, 0x48021800u };   /* ADC, timer CCR, SysTick, USB and its FIFO, flash keys, RNG */
+        0x40022040u, 0x40000034u, 0xE000E010u, 0x50080000u, 0x50081000u, 0x52002004u, 0x52002018u, 0x52002020u, 0x5C001004u, 0xE000ECFCu, 0xE000ED04u, 0x48021800u };   /* ADC, timer CCR, SysTick, USB and its FIFO, flash keys, RNG */
     for (unsigned i = 0; i < sizeof never / sizeof never[0]; i++) CHECK(dpk_check(&F, never[i], 4) == DPK_NOT_LISTED, "0x%08x is never read", never[i]);
 }
 
@@ -59,12 +59,12 @@ static void t_regs(void)
     const dpk_rules_t F = { 0x24080000u, none };
     unsigned n = 0;
     for (const dpk_span_t *s = dpk_regs; s->hi; s++, n++) {
-        CHECK(s->lo < s->hi && !((s->lo | s->hi) & 3u) && s->lo >= 0x40000000u && s->hi <= 0x58024500u, "register span %u", n);
+        CHECK(s->lo < s->hi && !((s->lo | s->hi) & 3u) && s->lo >= 0x40000000u && (s->hi <= 0x58024500u || s->lo == 0x5C001000u || s->lo == 0xE000ED00u), "register span %u", n);
         CHECK(dpk_check(&F, s->lo, s->hi - s->lo) == DPK_OK, "0x%08x: the whole span", s->lo);
         CHECK(dpk_check(&F, s->lo, s->hi - s->lo + 4u) == DPK_NOT_LISTED && dpk_check(&F, s->lo - 4u, 8) == DPK_NOT_LISTED, "0x%08x: past its edges", s->lo);
         CHECK(dpk_check(&F, s->lo + 1u, 1) == DPK_WORDS && dpk_check(&F, s->lo, 2) == DPK_WORDS && dpk_check(&F, s->lo + 2u, 2) == DPK_WORDS, "0x%08x: whole words only", s->lo);
     }
-    CHECK(n == 20u, "20 register spans, %u", n);
+    CHECK(n == 23u, "23 register spans, %u", n);
 }
 
 /* ---- the answer, from a memory whose byte at a is (a * 7 + (a >> 8)) ---- */

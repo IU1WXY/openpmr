@@ -23,6 +23,8 @@ Branch `stlink-free` (#488), with master 0a6b5cc3a merged in. It holds #379 (PEE
 - **M2**, not in the repository: the comparison run's script on the maintainer's computer. Its step for refused places could not fail. It also asked for `txc_vul`, which the link-time optimizer renames in the ELF, so the radio would not have been asked for it. Now each word is asked for, only the count and address are kept, and every step can end the run (29 tests against a stand-in radio, each step made to fail in turn).
 - 888a5b0df: the review's test of the two joint fixes, 49 checks.
 
+- **On a radio, 28 Dec, receive only** (a87d2d811, put on over USB): the refused places were refused, `diag` and `ts` read alike by the probe and over USB. `usbshare.py run` with `run.py diag` stopped: `run.py` asks which chip it is before every row, and those three registers (CPUID, DBGMCU_IDC, FLASH_OPTSR_CUR) weren't on the radio's list. They are now, with a test that holds `run.py`'s guard against the list.
+
 ## The next merges
 The development build stops until each new variable has its line in `tools/devpeek-secrets.txt`. After merging master in:
 - #480 (`fall-hd`): `open pmr171_oproto_glue.c iq the received I/Q on its way to the link: no key, no message`. By the review it also has 3 conflicts with this branch.
