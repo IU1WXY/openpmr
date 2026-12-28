@@ -6,11 +6,16 @@ Three parts, so that a slow radio never holds up Stop longer than one question:
   the main loop   tunes, and asks the radio every half second what it is set to
   Sender          everything about sending; its questions go before those of the main loop
   the guard       a second small program that ends the sending if this one is killed (Hamlib itself doesn't: a radio keyed by a
-                  program that then goes away stays keyed; tried with Hamlib 4.7.2)"""
+                  program that then goes away stays keyed; tried with Hamlib 4.7.2)
+
+Two words on its command line, both for a radio that is only listened to:
+  --listen-only     it can't send, whatever it is told: no Sender and no guard run, and Line.put lets only LISTENS through
+  --settings FILE   the settings are the JSON object in this file, and those that hello brings don't count (see far.py)"""
 import contextlib
 import json
 import os
 import queue
+import re
 import select
 import shlex
 import socket
@@ -27,6 +32,11 @@ PATIENCE = 10           # seconds for one answer; after that Hamlib counts as st
 PROMPT = b"Rig command: "       # rigctl says this when it is ready for the next question
 METERS = {"STRENGTH": "over_s9_db", "RFPOWER_METER_WATTS": "watts", "SWR": "swr"}
 SETTINGS = ("model", "port", "speed", "more", "address")
+LISTEN_ONLY = "--listen-only" in sys.argv[1:]
+# All that Hamlib may ever hear with --listen-only: questions, a frequency, a mode, and the end of a sending. Never "T 1".
+LISTENS = re.compile(r"[fmt]|l [A-Z_]+|F \d+|M [A-Za-z0-9-]+ \d+|T 0|\\(chk_vfo|get_cache|dump_caps|dump_state|set_cache \d+)")
+# Words for rigctl itself. Any other could be an order: rigctl takes them on its command line too.
+HARMLESS = re.compile(r"(-C|--set-conf=)[a-z_]+=[A-Za-z0-9_.]+|--civaddr=[0-9A-Fa-fx]+")
 
 inbox, outbox, count = queue.Queue(), queue.Queue(), {"meter": 0, "supply": 0}
 
@@ -57,6 +67,11 @@ def mhz(hz):
     return f"{hz / 1e6:.3f} MHz"
 
 
+def near(hz):
+    """How far from the frequency it was told a radio may end up: some round it."""
+    return 500 if hz < 30e6 else 5000
+
+
 def inside(ranges, hz):
     return not ranges or any(low <= hz <= high for low, high in ranges)
 
@@ -84,9 +99,11 @@ class Line:
                 self.into = self.out = self.s.fileno()
                 return
             s = self.settings
-            words = [w for key, flag in (("port", "-r"), ("speed", "-s")) if s.get(key) for w in (flag, s[key])]
+            words, more = [w for key, flag in (("port", "-r"), ("speed", "-s")) if s.get(key) for w in (flag, s[key])], shlex.split(s.get("more") or "")
+            if LISTEN_ONLY and not all(HARMLESS.fullmatch(w) for w in more):
+                raise NoRadio("While only listening, the words for rigctl may be only --set-conf=name=value and --civaddr=number.")
             # Its own session, so that nothing aimed at this program hits it: the guard still needs it
-            self.p = subprocess.Popen(["rigctl", "-m", s["model"], *words, *shlex.split(s.get("more") or "")], stdin=subprocess.PIPE,
+            self.p = subprocess.Popen(["rigctl", "-m", s["model"], *words, *more], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, start_new_session=True)
             self.into, self.out = self.p.stdin.fileno(), self.p.stdout.fileno()
             self.until(PROMPT, 15)
@@ -120,6 +137,12 @@ class Line:
             got += piece
         return got.decode(errors="replace")
 
+    def put(self, words, plus=""):
+        """The one place where anything goes to Hamlib (but for the guard, which only ends a sending)."""
+        if LISTEN_ONLY and not LISTENS.fullmatch(words):
+            raise ValueError("only listening")
+        os.write(self.into, f"{plus}{words}\n".encode())
+
     @contextlib.contextmanager
     def turn(self):
         """The main loop lets the Sender go first."""
@@ -135,10 +158,10 @@ class Line:
         """The lines of the answer, or None if Hamlib calls it an error."""
         with self.turn():
             if self.address:                    # with the plus, rigctld answers in the words of rigctl, and ends with RPRT
-                os.write(self.into, f"+{question}\n".encode())
+                self.put(question, "+")
                 *got, last = self.until(b"\0", seconds).strip().splitlines()
                 return got[1:] if last.strip() == "RPRT 0" else None
-            os.write(self.into, f"{question}\n".encode())
+            self.put(question)
             got = [ln for ln in self.until(PROMPT, seconds)[:-len(PROMPT)].splitlines() if ln.strip()]
             if got and got[0].strip() == question:      # some builds repeat the question
                 got = got[1:]
@@ -147,7 +170,7 @@ class Line:
     def with_vfo(self):
         """Was rigctld started with --vfo? This one answer has no end mark."""
         with self.turn():
-            os.write(self.into, b"\\chk_vfo\n")
+            self.put("\\chk_vfo")
             return self.until(b"\n", PATIENCE).strip().endswith("1")
 
     def ask(self, question, seconds=PATIENCE):
@@ -367,13 +390,20 @@ class App:
             self.can.append("meter")
         if line.value("VD_METER"):
             self.can.append("supply")
+        if LISTEN_ONLY:
+            self.sends = []
+        self.maker, self.why = word["Mfg name"], None
+        if self.stop:                           # Stop was pressed before the radio was there
+            line.quiet()
+            self.stop = False
+        self.settings_now(tell_it=False)        # before anybody hears of the radio: a press may come at once, and it needs the true frequency
         if self.sends and word["Can set PTT"][:1] == "Y" and word["Can get PTT"][:1] == "Y":
             sender = Sender(self, line)
             sender.start()
-            self.sender = sender
             self.can.append("send")
-        self.maker, self.why = word["Mfg name"], None
+            self.sender = sender
         self.introduce()
+        self.state()
 
     def introduce(self):
         if self.why:
@@ -411,7 +441,7 @@ class App:
         if "supply" in self.want and (volts := self.line.value("VD_METER")):
             tell(type="supply", at=time.time(), volts=round(volts, 2))
 
-    def settings_now(self):
+    def settings_now(self, tell_it=True):
         turns, n = self.sender.turns if self.sender else 0, self.now
         hz, mode, t = self.line.ask("f"), self.line.ask("m"), self.line.ask("t")
         if hz is None or mode is None or len(mode) < 2:
@@ -426,7 +456,7 @@ class App:
                 self.ended = "released"
             n["other"] = other
         old, mine = self.told, bool(self.sender and self.sender.until)
-        if not old or (old["hz"], old["mode"], old["width"], old["sending"]) != (n["hz"], n["mode"], n["width"], n["other"] or mine):
+        if tell_it and (not old or (old["hz"], old["mode"], old["width"], old["sending"]) != (n["hz"], n["mode"], n["width"], n["other"] or mine)):
             self.state()
 
     # ---- what Dashboard asks
@@ -434,7 +464,7 @@ class App:
         """Also said again, when the language or the units change: then the cable stays open, and nothing ends."""
         if m.get("speaks") != 1:
             return "This connector speaks version 1 only."
-        given = m.get("settings", {})
+        given = m.get("settings", {}) if FIXED is None else FIXED
         settings = {k: str(given.get(k) if given.get(k) is not None else "").strip() for k in SETTINGS}
         if self.met and settings == self.settings:
             if self.line or self.why:
@@ -463,7 +493,7 @@ class App:
                 self.line.do(f"M {was['mode']} {was['width']}")
                 return f"{self.name} didn't change to {mode}. It is on {was['mode']}."
         done, at = self.line.do(f"F {hz}"), self.line.fresh("f")
-        if not done or not at or abs(float(at[0]) - hz) > 1000:
+        if not done or not at or abs(float(at[0]) - hz) > near(hz):
             self.line.do(f"M {was['mode']} {was['width']}")
             self.line.do(f"F {was['hz']}")
             return f"{self.name} didn't take {mhz(hz)}."
@@ -595,6 +625,11 @@ def guard(settings, memory, into, out):
             pass
         time.sleep(0.2)
 
+
+FIXED = None
+if "--settings" in sys.argv[1:-1]:
+    with open(sys.argv[sys.argv.index("--settings") + 1], encoding="utf-8") as f:
+        FIXED = json.load(f)
 
 if __name__ == "__main__":
     guard(*json.loads(sys.argv[2])) if sys.argv[1:2] == ["--guard"] else App().run()

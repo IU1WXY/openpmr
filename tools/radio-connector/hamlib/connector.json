@@ -3,6 +3,7 @@
   "about": "Any of the radios that Hamlib knows. Hamlib has to be on this computer.",
   "speaks": [1],
   "run": ["python3", "-I", "connector.py"],
+  "listen": ["--listen-only"],
   "settings": [
     {"id": "model", "name": "Your radio's number in Hamlib's list (rigctl -l shows it)", "kind": "text", "default": ""},
     {"id": "port", "name": "Its cable, such as /dev/ttyUSB0", "kind": "text", "default": ""},

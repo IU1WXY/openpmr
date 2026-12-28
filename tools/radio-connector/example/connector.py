@@ -269,7 +269,7 @@ class Connector:
                 self.word = now
                 self.take(m)
             if self.key and now > self.until:   # no sign of the finger, or the message is through
-                self.unkey("released" if self.key == "message" else "no-repeat")
+                self.unkey("done" if self.key == "message" else "no-repeat")
             if self.key and now - self.word > ALONE:
                 self.unkey("no-repeat")
             if now >= self.next:

@@ -2,25 +2,34 @@
 """Checks a radio connector: starts it, talks to it as Dashboard does, and says in plain words what is wrong with it.
 
     python3 check.py FOLDER                    everything but sending. The radio is tuned here and there, and put back.
+    python3 check.py FOLDER --listen-only      for a real radio with an antenna, and nobody who wants to send. The connector is started
+                                               with the words of "listen" in its connector.json, so that it can't send; it is never
+                                               told to; and the radio stays inside one band (--band LOW-HIGH in Hz, 40 m without it).
+                                               20 tunes are timed. Frequency and mode are put back, also after Ctrl-C.
     python3 check.py FOLDER --send             sending too. A REAL RADIO THEN TRANSMITS, about 20 seconds in all, in short
                                                pieces: only with a dummy load or your antenna on it, on a frequency you may
                                                use. --hz says which one.
     --page-hold JSON                           what your own page sends (radioPage.send) when a finger comes down on a key that sends while it is held
     --page-once JSON                           what it sends when a tap starts a longer sending
     --set NAME=VALUE                           one of the connector's settings, as often as you need
+    --log FILE                                 every line both ways, with the time of a clock that nobody sets
     --hz HZ                                    where to send (without it: the middle of the first range it can send on)
 
-The answer at the end is 0 when nothing is wrong, 1 when something is, 2 when there was no radio to check.
+The answer at the end is 0 when nothing is wrong, 1 when something is, 2 when there was no radio to check, and 3 when somebody
+used the radio during --listen-only: then it stops, and leaves the radio as that person set it.
 It can't see what your radio does, only what your connector says of it. And it can't put the computer to sleep: hold the button,
 close the lid, and see that the radio is quiet before the screen is dark, and that nothing sends when it wakes up."""
 import argparse
+import atexit
 import base64
 import collections
 import fcntl
 import json
 import os
 import queue
+import shutil
 import signal
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -30,12 +39,22 @@ import time
 LONGEST = 65536
 CAN = {"tune", "centre", "send", "flat", "takes-position", "takes-time"}
 STREAMS = {"meter", "spectrum", "sound", "iq", "supply", "position", "time", "heard"}
-COUNTED = {"spectrum", "sound", "iq"}                               # these must carry n and at; the others may
-ENDED = {"released", "no-repeat", "stop", "radio", "timer"}
+COUNTED = {"spectrum", "sound", "iq"}                               # these must carry n and at
+ENDED = {"released", "done", "no-repeat", "stop", "radio", "timer"}
 UNITS = ["km", "m", "nm", "a-unit-from-later"]
 TYPES = STREAMS | {"radio", "state", "done", "refused", "page", "note"}
 WHAT = {"station", "ship", "aircraft", "object", "weather", "distress", "text"}
 PLACE = 12.3456, -123.4567      # handed to the connector as "ours": it must never come back
+
+
+BAND = "7000000-7300000"
+KEEP = tempfile.mkdtemp(prefix="radio-connector-")                  # the folder a connector may keep things in; mode 0700
+atexit.register(shutil.rmtree, KEEP, True)
+
+
+def near(hz):
+    """How far from the frequency it was told a radio may be: some round it."""
+    return 500 if hz < 30e6 else 5000
 
 
 def number(x):
@@ -116,8 +135,8 @@ def shape(m):
     if t in ("position", "time") and not (number(m.get("at")) and isinstance(m.get("origin"), str) and m["origin"]):
         return f'its "{t}" needs "at" (seconds since 1970, UTC) and the name of the receiver that measured it ("origin")'
     if t == "heard":
-        if not number(m.get("at")) or m["at"] > time.time() + 60:
-            return 'something it heard has no time ("at", seconds since 1970, UTC), or one in the future'
+        if "at" in m and not (number(m["at"]) and m["at"] < time.time() + 60):
+            return 'something it heard has an "at" that is no time (seconds since 1970, UTC), or one in the future; without it, it counts as heard now'
         if m.get("what") not in WHAT or not m.get("by"):
             return f'something it heard needs "by" (how it was heard) and "what": {", ".join(sorted(WHAT))}'
         if m.get("certain", "partly") not in ("yes", "partly", "no"):
@@ -130,13 +149,14 @@ def shape(m):
 class Talk:
     """The connector, running, with everything it said."""
 
-    def __init__(self, folder, about, settings, hello=True, speaks=1):
+    def __init__(self, folder, about, settings, hello=True, speaks=1, listen=False, log=None):
+        self.listen, self.log = listen, log
         self.got, self.wrong, self.lock, self.paused, self.ended = collections.deque(maxlen=20000), [], threading.Condition(), False, False
         self.n, self.on = 0, False                                  # on: the last state said that it sends
         self.seen, self.may = {}, set()                             # the last n of each stream; the streams that may start again from 0
         self.mark = f"{os.getpid()}-{time.monotonic_ns()}"          # to find what it leaves running
         self.err = tempfile.TemporaryFile()
-        self.p = subprocess.Popen(about["run"], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
+        self.p = subprocess.Popen(about["run"] + (about["listen"] if listen else []), cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
                                   env={**os.environ, "RADIO_CONNECTOR_CHECK": self.mark}, start_new_session=True)
         try:
             fcntl.fcntl(self.p.stdout, 1031, 4096)                  # Linux: a small pipe, so a full one is quickly reached
@@ -146,7 +166,7 @@ class Talk:
         for work in (self.read, self.write):
             threading.Thread(target=work, daemon=True).start()
         if hello:
-            self.hello = self.ask(type="hello", speaks=speaks, program="check.py", settings=settings, language="en", units=UNITS, later="ignore me")
+            self.hello = self.ask(type="hello", speaks=speaks, program="check.py", settings=settings, language="en", units=UNITS, folder=KEEP, later="ignore me")
 
     def read(self):
         while True:
@@ -155,6 +175,7 @@ class Talk:
             line = self.p.stdout.readline(LONGEST + 1)
             if not line:
                 break
+            self.note("<", line)
             with self.lock:
                 try:
                     m = json.loads(line) if len(line) <= LONGEST else None
@@ -209,13 +230,21 @@ class Talk:
     def write(self):
         try:
             while (data := self.out.get()) is not None:
+                self.note(">", data)
                 self.p.stdin.write(data)
                 self.p.stdin.flush()
             self.p.stdin.close()
         except OSError:                                             # it is gone
             pass
 
+    def note(self, way, line):
+        if self.log:
+            self.log.write(f"{time.monotonic():.4f} {way} {line.decode(errors='replace').rstrip()}\n")
+            self.log.flush()
+
     def raw(self, data):
+        if self.listen and (b'"send"' in data or b'"page"' in data):
+            raise RuntimeError("only listening, and something was to be sent")
         self.out.put(data)
 
     def say(self, **m):
@@ -282,7 +311,8 @@ class Talk:
 
 
 class Check:
-    def __init__(self, folder, settings, send, hz, page_hold=None, page_once=None):
+    def __init__(self, folder, settings, send, hz, page_hold=None, page_once=None, band=None, log=None):
+        self.band, self.log, self.was, self.asked = band, log, None, []     # band: only listening, and inside it
         self.folder, self.settings, self.send, self.hz, self.page_hold, self.page_once = folder, settings, send, hz, page_hold, page_once
         self.good = self.bad = self.open = 0
         self.about, self.press, self.why, self.talks = {}, 0, "", []
@@ -297,7 +327,7 @@ class Check:
         print(f"  --     {text}", flush=True)
 
     def start(self, **kw):
-        self.talks.append(Talk(self.folder, self.about, self.settings, **kw))
+        self.talks.append(Talk(self.folder, self.about, self.settings, listen=bool(self.band), log=self.log, **kw))
         return self.talks[-1]
 
     def file(self):
@@ -309,6 +339,8 @@ class Check:
         lacks = [k for k in ("name", "about", "speaks", "run") if not a.get(k)] if isinstance(a, dict) else ["everything"]
         if lacks:
             return self.say(False, "", f"connector.json lacks {', '.join(lacks)}")
+        if self.band and not (isinstance(a.get("listen"), list) and a["listen"]):
+            return self.say(False, "", 'connector.json has no "listen", the words that keep it from ever sending, so it isn\'t started')
         inside = os.path.realpath(self.folder) + os.sep
         if "pages" in a or not isinstance(a.get("page", {}), dict):
             return self.say(False, "", 'connector.json: a connector brings one page: "page": {"name": ..., "file": ...}')
@@ -330,6 +362,8 @@ class Check:
             sys.exit(1 if c.wrong else 2)
         self.radio, self.can = radio, set(radio.get("can") or [])
         print(f"         {radio['name']}: {', '.join(sorted(self.can))}")
+        if self.band and not self.say("send" not in self.can, "it says that it can't send", 'started so that it can only listen, it still has "send" in its "can"'):
+            return False
         return self.say(c.wait(lambda m: m.get("type") == "state", 5), "it says what the radio is set to", 'no "state" came within 5 s of hello')
 
     def last_words(self, c):
@@ -348,7 +382,9 @@ class Check:
             a = c.ask(type="tune", hz=hz, **({"mode": mode} if mode else {}))
             if a and a["type"] == "refused" and mode and mode not in (c.last("radio").get("modes") or []):
                 continue                            # it took the mode off its list: honest
-            there = a and a["type"] == "done" and (c.last("state").get("hz") == hz or c.wait(lambda m: m.get("type") == "state" and abs(m["hz"] - hz) <= 1000, 3, t))
+            late = time.monotonic() - t > 3         # then its state must have shown it while we waited for the answer
+            there = a and a["type"] == "done" and (c.wait(lambda m: m.get("type") == "state" and m["_t"] < t + 3 and abs(m["hz"] - hz) <= near(hz), 0 if late else 3, t)
+                                                   or not late and c.last("state").get("hz") == hz)
             if mode and there:
                 time.sleep(0.8)                     # long enough for it to look at its radio again
                 if a["type"] == "done" and mode not in (c.last("radio").get("modes") or []):
@@ -377,6 +413,67 @@ class Check:
                      f"asked for {what}, it " + ("gave no answer" if not a else "said done" if a["type"] == "done" else "refused, but the radio moved: check everything before you change anything"))
         c.ask(type="tune", hz=was["hz"], mode=was["mode"])
 
+    def tunes(self):
+        """Only listening: 20 tunes inside the band, and how long the radio takes to show each."""
+        c, (lo, hi) = self.c, self.band
+        self.was = c.last("state")
+        if not (self.was["hz"] and not self.was["sending"]):
+            self.was = None
+            return self.say(False, "", "the radio sends, or doesn't say where it is: nothing was tuned")
+        times, wrong = [], []
+        for i in range(20):
+            hz = int(lo + (hi - lo) * (i * 7 % 20 + 1) / 21) // 100 * 100
+            t = time.monotonic()
+            self.asked.append(hz)
+            a = c.ask(type="tune", hz=hz)
+            m = c.wait(lambda m, hz=hz, t=t: m.get("type") == "state" and abs(m["hz"] - hz) <= near(hz), max(0.01, t + 3 - time.monotonic()), t)
+            if m and a and a["type"] == "done":
+                times.append(m["_t"] - t)
+            if not (m and a and a["type"] == "done" and m["_t"] - t <= 3):
+                wrong.append(f"{hz} Hz ({a.get('why') or 'not in state within 3 s' if a else 'no answer'})")
+            time.sleep(0.7)                     # long enough for it to look at its radio again
+            self.alone()
+        seen = f"; a tune shows after {statistics.median(times):.3f} s (median), {max(times):.3f} s at worst" if times else ""
+        self.say(not wrong, f"20 tunes from {lo} to {hi} Hz{seen}", f"{len(wrong)} of 20 tunes failed: {'; '.join(wrong[:3])}{seen}")
+        other = [m for m in ("LSB", "USB", "CW") if m in self.radio["modes"] and m != self.was["mode"]][:2]
+        bad, off = [m for m in other if (c.ask(type="tune", hz=self.asked[-1], mode=m) or {}).get("type") != "done" or c.last("state").get("mode") != m], []
+        for m in list(bad):
+            if m not in (c.last("radio").get("modes") or []):
+                off.append(bad.pop(bad.index(m)))           # it took the mode off its list: honest
+        self.say(not bad, f"it changes the mode: {', '.join(m for m in other if m not in off)}" + (f". It took {', '.join(off)} off its list" if off else ""), f"it can't change to {', '.join(bad)}, which is in its own list")
+        for what, m in {"a frequency it doesn't cover": {"hz": 9e14}, "a mode that doesn't exist": {"hz": self.asked[-1], "mode": "NO-SUCH"}}.items():
+            a = c.ask(type="tune", **m)
+            self.say(a and a["type"] == "refused", f"it refuses {what}", f"it doesn't refuse {what}")
+        time.sleep(0.7)
+        self.alone()
+
+    def alone(self):
+        """Somebody at the radio goes before any check."""
+        ours, c = [self.was["hz"], *self.asked], self.c
+        if any(m["sending"] or all(abs(m["hz"] - hz) > near(hz) for hz in ours) for m in c.all("state", 0) if m["hz"]):
+            self.was = None                     # and nothing is put back
+            raise Somebody
+
+    def put_back(self):
+        """Also after Ctrl-C, and with a fresh connector if this one is gone."""
+        was = self.was
+        if not was:
+            return
+        for c in (self.c, None):
+            c = c if c and not c.ended else self.start()
+            c.wait(lambda m: m.get("type") == "state" and m["hz"], 10)
+            for width in ({"width": was["width"]} if was.get("width") else {}, {}):
+                a = c.ask(type="tune", hz=was["hz"], mode=was["mode"], seconds=12, **width)
+                now = c.last("state")
+                if a and a["type"] == "done" and abs(now["hz"] - was["hz"]) <= near(was["hz"]) and now["mode"] == was["mode"]:
+                    self.was = None
+                    return self.say(True, f"frequency and mode are back: {now['hz']} Hz {now['mode']}", "")
+        self.say(False, "", f"the radio is NOT back where it was: {was['hz']} Hz {was['mode']}. Set it by hand")
+
+    def over(self):
+        code, left = self.c.end()
+        self.say(code == 0 and not left, "it ends when it is told to, and leaves nothing running", "after bye it still runs, or leaves something running")
+
     def others(self):
         c = self.c
         t = time.monotonic()
@@ -385,7 +482,7 @@ class Check:
         c.say(type="something-from-later")
         a = c.ask(type="set", control="no-such-control", value=1)
         self.say(a and a["type"] == "refused", "it refuses a control it doesn't have", "it doesn't refuse a control that doesn't exist")
-        if "send" not in self.can:
+        if "send" not in self.can and not self.band:
             a = c.ask(type="send", press=1, on=True)
             self.say(a and a["type"] == "refused" and not c.sending(True, 1, t), "it refuses to send", "it says it can't send, but doesn't refuse to")
         t = time.monotonic()
@@ -808,14 +905,44 @@ class Check:
         self.say(code is not None and not left, "it ends when its input ends", "its input ended, and it still runs: it would keep the radio's cable")
 
     def run(self):
-        print(f"Checking {self.folder}")
-        if self.file() and self.meet():
+        print(f"Checking {self.folder}" + (", only listening" if self.band else ""))
+        ok = self.file() and self.meet()
+        if self.band:
+            try:
+                for part in (self.tunes, self.others, self.streams) if ok else ():
+                    part()
+            except KeyboardInterrupt:
+                self.say(False, "", "stopped before the end")
+            except Somebody:
+                print("  --     somebody uses the radio: stopped, and nothing is put back")
+                self.c.end()
+                return 3
+            finally:
+                for s in STOPS:
+                    signal.signal(s, signal.SIG_IGN)
+                self.put_back()
+            if self.talks:
+                self.c = self.talks[-1]
+                self.over()
+        elif ok:
             for part in (self.tune, self.others, self.positions, self.centre, self.streams, self.junk, self.sends, self.endings):
                 part()
+        if self.talks:
             wrong = list(dict.fromkeys(w for t in self.talks for w in t.wrong))
             self.say(not wrong, "every line it sent is a proper message", "; ".join(wrong[:5]))
         print(f"{self.good} right, {self.bad} wrong, {self.open} not checked")
         return 1 if self.bad else 0
+
+
+class Somebody(Exception):
+    """at the radio itself"""
+
+
+STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def stopped(*_):
+    raise KeyboardInterrupt
 
 
 def main():
@@ -823,15 +950,24 @@ def main():
     a.add_argument("folder")
     a.add_argument("--send", action="store_true")
     a.add_argument("--hz", type=int)
+    a.add_argument("--listen-only", action="store_true")
+    a.add_argument("--band", default=BAND, metavar="LOW-HIGH")
+    a.add_argument("--log", type=argparse.FileType("w"), metavar="FILE")
     a.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
     a.add_argument("--page-hold", type=json.loads, metavar="JSON")
     a.add_argument("--page-once", type=json.loads, metavar="JSON")
     o = a.parse_args()
+    lo, _, hi = o.band.partition("-")
+    band = (int(lo), int(hi)) if o.listen_only else None
+    if band and (o.send or band[1] - band[0] < 50 * near(band[1])):
+        a.error("--listen-only goes without --send, and a band needs 25 kHz at least, or 250 kHz over 30 MHz")
+    for s in STOPS if band else ():
+        signal.signal(s, stopped)
     settings = {}
     for s in o.set:
         k, _, v = s.partition("=")
         settings[k] = {"true": True, "false": False}.get(v, v)
-    return Check(o.folder.rstrip("/"), settings, o.send, o.hz, o.page_hold, o.page_once).run()
+    return Check(o.folder.rstrip("/"), settings, o.send, o.hz, o.page_hold, o.page_once, band, o.log).run()
 
 
 if __name__ == "__main__":
