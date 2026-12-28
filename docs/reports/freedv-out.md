@@ -1,7 +1,7 @@
 # No FreeDV on the radio (freedv-out)
 
 Running record, 28 Dec 2026. Brief: `docs/briefs/freedv-out.md`. Branch `freedv-out`, from `master` 10426a874.
-State: the firmware cut is done and passes the ARM syntax check. The host tests, panelsim, the app and the words are not done. 
+State: the firmware cut and the host tests are done but for `test_t9`, which fails 102 checks. The object comparison, panelsim, the app and the words are not done. 
 
 ## Done
 | Item | Commit | Evidence |
@@ -44,7 +44,7 @@ A channel record holds a stock CAT mode, and `set_cat_mode` starts plain DIGI fo
 | RAM | waits for the build | waits for the build |
 
 ## Not done
-- Host tests and `firmware/Makefile`; the new tests of brief 4; the object comparison for the TX paths.
+- `test_t9`; the test of "Mode" set to 9; the object comparison for the TX paths. The full host suite has not run (the merge-check queue does).
 - `tools/panelsim`, `tools/modem-hosts`, `tools/freedv`, `tools/mockup-shot.js`, `tools/settings-rows-check.py`, `tools/legacy-symbols.txt`.
 - The app; `development/hidden-settings.md`; manual, README, known issues, protocol, roadmap.
 - Other boards' project files (`.cproject`, `.project`, embitz) still list the removed sources.
@@ -52,7 +52,7 @@ A channel record holds a stock CAT mode, and `set_cat_mode` starts plain DIGI fo
 
 ## Next, in this order
 1 and 2: done (see Done).
-3: done but `test_t9` and `test_datac` (not run). 4: done but the refusal of "Mode" set to 9.
+3: done but `test_t9`: 102 checks fail on 67b741d4d, the first at line 41 (`t9_merge_count == n`). The cause is not known: look first at what the cut changed in the T9 list and at how its merge table is generated. `test_datac` passed (149). 4: done but the refusal of "Mode" set to 9 (`mk_set` in `pmr171_modekey_glue.c`; no test cuts it out yet).
 5. Compare the TX objects per function against 10426a874 (`git archive` it into a new folder), compiled with armsyn's own lines.
 6. The app: ask `SET_DESC` for `O.MODE_ROW` from choice 9 on connecting. Hide FreeDV in the strip only when the radio names that choice something else; an older radio names it "FreeDV", and one that gives no answer keeps it. Leave "-" out of the settings page's list. Regenerate `web/settings-table.js`; keep the old-version rows in `web/test/fixtures/settings-words.json`. This needs no new capability bit.
 7. Panelsim stand-ins and scenes, the other tools, then the words. FREEDV in `web/spots.js` names other stations' spots: leave it.
