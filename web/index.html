@@ -57,6 +57,12 @@ select, input { background: var(--paper); border: 1px solid var(--line); border-
 .notice p:last-child { margin-bottom: 0; }
 .notice .row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .notice.tx { border-left-color: var(--tx); }
+#remote-bar:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); position: sticky; top: 0; z-index: 5; }
+#remote-bar p { flex: 1 1 14rem; margin: 0; }
+.remote-list { list-style: none; margin: 0; padding: 0; }
+.remote-list li { padding: var(--s3) 0; border-top: 1px solid var(--line); }
+.remote-list p { margin: var(--s1) 0; }
+.remote-list .row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
 #status { color: var(--muted); font-size: 0.9rem; min-height: 1.5em; margin: var(--s2) 0 0; }
 .dial { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s5); margin: var(--s5) 0 var(--s4); }
 #freq { font: 600 clamp(2rem, 9vw, 3.5rem)/1.1 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent);
@@ -986,6 +992,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <div id="face" role="group" aria-label="Front panel: the radio's keys around the screen"><div id="face-l"></div><div id="face-r"></div></div>
 
 <div class="col">
+<section id="remote-bar" class="notice" hidden aria-label="Other devices on this radio">
+  <p id="remote-bar-text" role="status" aria-live="polite"></p>
+  <div class="row"><button id="remote-cut" type="button">Cut them off</button></div>
+</section>
 <section id="tune-link" class="notice" hidden aria-label="Tune link">
   <p><span id="tune-link-text"></span> <button id="tune-link-go" type="button" hidden>Tune</button></p>
 </section>
@@ -1744,6 +1754,15 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <p>A program's transmission ends when it unkeys, disconnects or has sent nothing for this long. With Off, the radio's TX timer is the only time limit. fldigi sends nothing while it transmits: pick a time longer than its longest transmission, or Off. A change applies from the next key-up.</p>
   <p id="rigctld-text" role="status"></p>
 </details>
+<details id="remote" open hidden>
+  <summary>My other devices</summary>
+  <p>Another device of yours can listen to this radio and tune it through this app, on the same network or your own private one, while the app is open and connected. It can never transmit, change a setting, or restart or update the radio. A change made on the radio itself, or a press of Ask for control here, takes control back.</p>
+  <p><label><input type="checkbox" id="remote-on"> Let my other devices use this radio</label></p>
+  <p id="remote-text" role="status"></p>
+  <p><button id="remote-code-make" type="button" disabled>Add a device</button></p>
+  <p id="remote-code" role="status" hidden></p>
+  <ul id="remote-list" class="remote-list" aria-label="Paired devices"></ul>
+</details>
 <footer>
   <p>Transmit from this page stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. A program's key-up through the rigctld server goes on while the app is in the background, and ends when the program unkeys, disconnects or sends nothing for the time set under Other programs (2 min unless changed), or when the server stops. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
 </footer>
@@ -1977,6 +1996,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="vfo.js"></script>
 <script src="app.js"></script>
 <script src="rigctl.js"></script>
+<script src="remote-ui.js"></script>
 <script src="settings-ui.js"></script>
 <script src="tuner-mem-ui.js"></script>
 <script src="devreport.js"></script>

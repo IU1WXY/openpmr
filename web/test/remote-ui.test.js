@@ -1,0 +1,129 @@
+'use strict';
+// remote-ui.js: the switch, the code, the list and the line on every page, over a stub of the app's commands (app/src/remote.rs).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const R = require('../remote-ui.js');
+const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+
+function el(tag) {
+  return { tag, hidden: true, textContent: '', checked: false, disabled: false, dataset: {}, kids: [], on: {}, attrs: {},
+    addEventListener(e, f) { this.on[e] = f; }, append(...k) { this.kids.push(...k); }, replaceChildren(...k) { this.kids = k; },
+    setAttribute(k, v) { this.attrs[k] = v; } };
+}
+const IDS = ['remote', 'remote-on', 'remote-text', 'remote-code-make', 'remote-code', 'remote-list', 'remote-bar', 'remote-bar-text', 'remote-cut'];
+const off = { on: false, address: '', port: 7171, trouble: '', code: '', code_s: 0, code_fate: '', devices: [] };
+const phone = { key_hash: 'ab', name: 'Phone', level: 'listen', paired_s: 1800000000, seen_s: 1800000100, cut: false, here: false, tuning: false };
+
+function page(answers) {
+  const els = Object.fromEntries(IDS.map(i => [i, el(i)]));
+  const doc = { getElementById: i => els[i] || null, createElement: el };
+  const calls = [], timers = [];
+  const core = { invoke: (cmd, args) => { calls.push([cmd, args]); const a = answers(cmd, args); return a instanceof Error ? Promise.reject(a) : Promise.resolve(a); } };
+  R.setup(doc, core, (f, ms) => timers.push([f, ms]));
+  return { els, calls, timers };
+}
+const tick = () => new Promise(r => setImmediate(r));
+
+test('a browser has no server: the panel and the line stay hidden there', () => {
+  const els = Object.fromEntries(IDS.map(i => [i, el(i)]));
+  assert.equal(R.setup({ getElementById: i => els[i] }, undefined), null);
+  assert.ok(IDS.every(i => els[i].hidden));
+  assert.match(html, /<details id="remote"[^>]* hidden>/);
+  assert.match(html, /<section id="remote-bar"[^>]* hidden/);
+  for (const i of IDS) assert.equal(html.split('id="' + i + '"').length, 2, i);
+  assert.match(html, /<script src="remote-ui.js"><\/script>/);
+});
+
+test('off until somebody turns it on, and each press goes to the app once', async () => {
+  let st = off;
+  const p = page((cmd, a) => {
+    if (cmd === 'remote_switch') st = { ...st, on: a.on, address: '192.0.2.7' };
+    if (cmd === 'remote_code') st = { ...st, code: a.on ? '01234567' : '', code_s: a.on ? 299 : 0 };
+    return st;
+  });
+  await tick();
+  assert.equal(p.els.remote.hidden, false);
+  assert.equal(p.els['remote-on'].checked, false);
+  assert.equal(p.els['remote-code-make'].disabled, true);
+  assert.match(p.els['remote-text'].textContent, /^Off\./);
+  assert.equal(p.timers[0][1], 3000);
+  p.els['remote-on'].checked = true;
+  p.els['remote-on'].on.change();
+  await tick();
+  assert.match(p.els['remote-text'].textContent, /^On, at 192\.0\.2\.7, port 7171/);
+  p.els['remote-code-make'].on.click();
+  await tick();
+  assert.match(p.els['remote-code'].textContent, /4:59: 0123 4567/);
+  p.els['remote-code-make'].on.click();
+  await tick();
+  assert.equal(p.els['remote-code'].hidden, true);
+  assert.deepEqual(p.calls.slice(1), [['remote_switch', { on: true }], ['remote_code', { on: true }], ['remote_code', { on: false }]]);
+});
+
+test('who is connected shows on every page, with one key that cuts them off', async () => {
+  let st = { ...off, on: true, devices: [{ ...phone, here: true }] };
+  const p = page(cmd => {
+    if (cmd === 'remote_cut') st = { ...st, devices: [{ ...phone, cut: true }] };
+    return st;
+  });
+  await tick();
+  assert.equal(p.els['remote-bar'].hidden, false);
+  assert.equal(p.els['remote-bar-text'].textContent, 'Phone is connected to this radio, listening.');
+  st = { ...st, devices: [{ ...phone, here: true, tuning: true, level: 'tune' }, { ...phone, key_hash: 'cd', name: 'Tablet', here: true }] };
+  p.timers.pop()[0]();
+  await tick();
+  assert.match(p.els['remote-bar-text'].textContent, /^Phone, Tablet are connected .* Phone has control: a change made on the radio/);
+  p.els['remote-cut'].on.click();
+  await tick();
+  assert.deepEqual(p.calls.at(-1), ['remote_cut', {}]);
+  assert.equal(p.els['remote-bar'].hidden, true);
+  // It sits outside every view's own sections, so no view hides it.
+  const at = html.indexOf('id="remote-bar"');
+  assert.ok(at > html.indexOf('<div class="col">') && at < html.indexOf('<div id="ctl">'));
+});
+
+test('the list: what each may do, let back in, remove', async () => {
+  const st = { ...off, on: true, devices: [phone, { ...phone, key_hash: 'cd', name: '<b>x</b>', cut: true, level: 'tune' }] };
+  const p = page(() => st);
+  await tick();
+  const [a, b] = p.els['remote-list'].kids;
+  assert.equal(b.kids[0].textContent, '<b>x</b>');
+  assert.match(a.kids[1].textContent, /^Last connected: .* Paired /);
+  assert.match(b.kids[1].textContent, /^Cut off/);
+  const tickOf = li => li.kids[2].kids[0], keys = li => li.kids[3].kids;
+  assert.deepEqual([tickOf(a).checked, tickOf(b).checked], [false, true]);
+  tickOf(a).checked = true;
+  tickOf(a).on.change();
+  await tick();
+  assert.deepEqual(keys(a).map(k => k.textContent), ['Remove']);
+  assert.deepEqual(keys(b).map(k => k.textContent), ['Let back in', 'Remove']);
+  keys(b).forEach(k => k.on.click());
+  await tick();
+  assert.deepEqual(p.calls.slice(1), [['remote_level', { who: 'ab', tune: true }], ['remote_let', { who: 'cd' }], ['remote_remove', { who: 'cd' }]]);
+  const same = p.els['remote-list'].kids[0];
+  p.timers.pop()[0]();
+  await tick();
+  assert.equal(p.els['remote-list'].kids[0], same, 'an unchanged list was made anew under the pointer');
+});
+
+test('what went wrong is said, and an older look never undoes a press', async () => {
+  const p = page(() => new Error('no'));
+  await tick();
+  assert.equal(p.timers.length, 1);
+  p.els['remote-on'].on.change();
+  await tick();
+  assert.equal(p.els['remote-text'].textContent, 'That did not work: no');
+  assert.match(R.stateText({ ...off, on: true, trouble: 'the port is taken' }), /^Could not start: the port is taken/);
+  for (const [fate, re] of [['used', /^Paired/], ['wrong', /three times/], ['old', /ran out/], ['', /^$/]]) assert.match(R.codeText({ ...off, code_fate: fate }), re);
+  let slow;
+  const els = Object.fromEntries(IDS.map(i => [i, el(i)]));
+  R.setup({ getElementById: i => els[i], createElement: el },
+    { invoke: cmd => (cmd === 'remote_status' ? new Promise(r => { slow = r; }) : Promise.resolve({ ...off, on: true })) }, () => {});
+  els['remote-on'].on.change();
+  await tick();
+  slow(off);
+  await tick();
+  assert.equal(els['remote-on'].checked, true);
+});
