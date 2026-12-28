@@ -241,6 +241,59 @@ static void test_finish(void)
     CHECK(T.state == TUN_MATCHED && T.best_swr > 150 && T.best_swr <= 160 && T.best_fin, "the long search at 1.5: result %d, SWR under %u", T.result, T.best_swr);
 }
 
+/* a tune on readings given to it: bypass is bad, every set reads low_swr and nothing reflected at about 1 W, and fin_swr with
+ * fin_rev W of 5 reflected at the finishing power. low: a band that never gets that power. fresh: the tuner starts new */
+static void fed(const tun_cfg_t *cfg, uint32_t hz, _Bool fresh, _Bool low, uint16_t low_swr, uint16_t fin_swr, float fin_rev)
+{
+    tun_port_t port = { yes, NULL, NULL };
+    if (fresh) tun_init(&T, L, cfg, &port);
+    CHECK(tun_start(&T, hz) == TUN_RES_NONE, "start %u", (unsigned)hz);
+    tun_out_t o = { 0 };
+    o.relays = T.relays;
+    unsigned avg = 0, busy = 0;
+    _Bool keyed = 0;
+    for (unsigned ms = 0; ms < 90000 && T.state == TUN_TUNING; ms += 10) {
+        if (o.relays_changed) busy = 3;
+        const _Bool byp = o.relays == (L->bypass ^ L->invert), res = keyed && ++avg >= 5;
+        if (res) avg = 0;
+        const tun_in_t in = { .dt_ms = busy ? 0 : 10, .busy_ms = busy ? 10 : 0, .keyed = keyed, .power_is_lowest = 1, .step_known = 1, .reading = res,
+                              .tot_s = 61, .staged = 1, .low_only = low, .final = o.finishing, .fwd_w = o.finishing ? 5.0f : 1.0f,
+                              .rev_w = byp ? (o.finishing ? 2.0f : 0.4f) : o.finishing ? fin_rev : 0.0f,
+                              .swr_x100 = byp ? 445 : o.finishing ? fin_swr : low_swr };
+        tun_tick(&T, &in, &o);
+        if (o.restart) avg = 0;
+        const _Bool k = o.key && !busy && T.state == TUN_TUNING;
+        if (busy) busy--;
+        if (k != keyed) avg = 0;
+        keyed = k;
+    }
+}
+
+/* the 0.1 over the user's limit (TUN_FIN_ROOM): the long search only, only read at the finishing power in this tune, and only
+ * with nothing reflected there (second review of 28 Dec 2026, item C) */
+static void test_room(void)
+{
+    tun_cfg_t cfg;
+    tun_cfg_default(&cfg);
+    cfg.accept_x100 = 150; cfg.search = TUN_SEARCH_LONG;
+    fed(&cfg, 14200000u, 1, 0, 250, 161, 0.0f);
+    CHECK(T.state == TUN_BYPASSED, "1.61 at a limit of 1.5: result %d", T.result);
+    fed(&cfg, 14200000u, 1, 0, 250, 155, 0.05f);
+    CHECK(T.state == TUN_BYPASSED, "1.55 with power reflected: result %d", T.result);
+    fed(&cfg, 14200000u, 1, 1, 155, 155, 0.0f);
+    CHECK(T.state == TUN_BYPASSED && !T.best_fin, "1.55 read at about 1 W only: result %d", T.result);
+    fed(&cfg, 14200000u, 1, 0, 250, 155, 0.0f);
+    CHECK(T.state == TUN_MATCHED && T.best_swr == 155 && T.best_fin, "1.55, nothing reflected at the finish: result %d, %u", T.result, T.best_swr);
+    fed(&cfg, 7100000u, 0, 1, 155, 155, 0.0f);       /* the tune after that match */
+    CHECK(T.state == TUN_BYPASSED && !T.best_fin, "1.55 at about 1 W, after a finished match: result %d", T.result);
+    cfg.search = TUN_SEARCH_STOCK;
+    const uint16_t acc = tun_accept_x100(&cfg);      /* the stock search has 5 % of its own: 1.57 */
+    fed(&cfg, 14200000u, 1, 0, 250, acc + 5u, 0.0f);
+    CHECK(T.state == TUN_BYPASSED, "%u in the stock search, limit %u: result %d", acc + 5u, acc, T.result);
+    fed(&cfg, 14200000u, 1, 0, 250, acc, 0.0f);
+    CHECK(T.state == TUN_MATCHED, "%u in the stock search: result %d", acc, T.result);
+}
+
 /* a made-up outside tuner: with its least power it steps for 1.5 s and then matches; under it nothing happens */
 static void outside(uint8_t band, uint8_t need_set, double needs_w, const uint16_t *own, tsg_end_t want, double most_w)
 {
@@ -310,6 +363,7 @@ int main(void)
     over10("20 m", owner20, 5, TSG_NEED_5W, 500, 3.8);
     over10("160 m", owner160, 0, TSG_NEED_2W5, 500, 2.5);
     test_finish();
+    test_room();
     test_outside();
     test_ends();
     printf("tune wire: %d checks, %d failed\n", checks, fails);

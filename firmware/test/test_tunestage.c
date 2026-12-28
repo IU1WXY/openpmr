@@ -320,6 +320,13 @@ static void test_more(void)
     CHECK(o.step == 8, "2.3 W under 5: step %u", o.step);
     for (unsigned i = 0; i < 6; i++) res(4.9f, 900);
     CHECK(o.step == 8 && o.stage == TSG_MORE, "4.9 W under 5: step %u", o.step);
+    for (unsigned k = 0; k < 2; k++) {            /* Watt protection, asked before the step up: 2.1 x 1.5 W is 3.15 W */
+        to_c(TSG_NEED_5W, 1300);
+        tsg_unit(&t, NULL, k ? 3.2f : 3.0f);
+        const unsigned from = o.step;
+        for (unsigned i = 0; i < 2; i++) res(1.5f, 900);
+        CHECK(o.stage == TSG_MORE && o.step == from + k, "Watt protection %s W in C, 1.5 W read: step %u from %u", k ? "3.2" : "3.0", o.step, from);
+    }
     to_c(TSG_NEED_5W, 1381);                      /* over 13.8 V the 5 W choice is 2.5 */
     for (unsigned i = 0; i < 6; i++) res(2.3f, 900);
     CHECK(o.step == 7, "5 W chosen at 13.81 V: step %u", o.step);
