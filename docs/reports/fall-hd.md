@@ -55,3 +55,25 @@ Real I/Q stays on the computer, outside the repository.
 - The dB scale is the radio's: the app compares the power of its own spectrum with the radio's points.
 - **`web/zoom.js`**: 48 to 3 kHz by two fingers, the wheel, or + and -, about the pointer; 0 goes back. One finger dragged sideways tunes. It starts 24 kHz wide with the dial in the middle.
 - While the radio sends, on Bluetooth and with older firmware: the 512 points, as before. They can be zoomed too, and stay soft.
+
+## Tests, on 57d641990
+`web/test`: iq, zoom, fall, ft8-dash, js8-dash, cw-dash, text-dash, oproto, pages, shell, look: 99 passed, 0 failed. The whole folder was not run (the merge check does). The app page also ran in Chromium with made-up I/Q through the real link, decoder and worker. No radio, no build. The tests found three faults, mended in e20a243a1: a noise level slow to settle, a picture that stood still after going back to 512 points, and old lines wiped too early by a fast zoom.
+
+## Speed (laptop, i5-8365U, load 0.7 to 2.7, software drawing)
+- The page: 60 frames a second at 2x and 3x with none late; at 1x the browser gave 50, 1.8 % late. Script 0.3 to 0.6 ms a frame. The worker: 3 to 6 % of a core, 36 % while a zoom is worked out again. Page memory 58 MB, the same as with 512 points; the worker's own was not measured.
+- One look: 0.34 ms at 4096 points, 1.0 at 8192, 1.6 at 16384. A phone, and a real graphics chip: not measured.
+
+## The clips (made-up signals; in the owner's `look-mock/v4/`, not in the repository)
+`before-after-512.png` is the 512 points beside the new lines, same signals, same moment. The clips are the radio page in three looks, a phone upright and the FT8 page. Noise goes through a real window and transform; the older clips drew it as smooth blobs. The phone's key pads are folded away: with them open its waterfall is about 50 CSS pixels high.
+They were still being filmed when this was written, so they are not checked yet.
+
+## Still not sharp
+- **FT8 tones are tight**: at the page's 5 CSS pixels a second a tone lasts 0.8 of one, so its steps show as a fine zigzag. At twice the speed on a taller strip each step is plain (`hd-ft8-taller`): the owner's choice, the page is unchanged.
+- **At 3 kHz wide** a voice's upper harmonics smear where the pitch glides fast. **CW** dots have short bars at their edges, from the keying itself.
+- **Bluetooth, older firmware and the app's demo**: 512 points, 94 Hz each, soft.
+- Weak signals through the real receiver, its AGC and its spurs: not known until the radio run.
+
+## Next
+1. `fall-hd`: `OPS_IQ` in `oproto.c` line 626 and `Stream.IQ` in `oproto.py` line 609, with a shared vector, before its build.
+2. The radio run, receive only, also shows: asked once, fine lines within 2 s, no jump in the levels; a known station under the dial's line; the FT8, JS8 and CW lines at the decoded pitch; the cable pulled and put back; Bluetooth.
+3. To look up for SDR++, SDRangel and OpenWebRX (needs the internet): transform length, window, overlap, lines a second, averaging or peak hold, how a bin becomes a pixel, whether a zoom works out a longer transform or stretches, the default dB range, the licence. Nothing here is copied from them.
