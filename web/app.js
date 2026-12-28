@@ -1016,7 +1016,7 @@
     chErrors(bad.map(r => 'Line ' + r.line + ': ' + r.error));
     chShow();
     chSay('Put ' + good.length + ' of ' + rows.length + ' rows in the table' + (bad.length ? '; the rows that failed are listed with the reason' : '')
-      + '. Nothing goes to the radio until you write the changes.');
+      + '. Nothing goes to the radio until you write the changes. ' + C.notKept(good, chInfo));
   });
   ch.restore.addEventListener('change', async () => {
     const file = ch.restore.files[0];

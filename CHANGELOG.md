@@ -20,12 +20,14 @@
 - In SSTV, a sideband a program sets stays while programs change frequency, band or VFO, until you change the band, the mode or the side yourself. That now holds for an FT-817 program too, and when the program moves the radio off a channel. Tested on a computer.
 - FreeDV is out of the radio: its 1600 and 700D modes, its screen, its panel and its three settings rows. A radio left in FreeDV starts in plain LSB or USB, the side it had, and setting "Mode" to FreeDV's old number is refused. The other modes keep their numbers. To use FreeDV, run it on a computer with the radio's USB audio. The app no longer offers it on such a radio, and still does on an older one. Tested on a computer. <!-- TX -->
 - RTTY no longer fills the screen with junk when there is no RTTY on the frequency. Carriers, FT8, Morse and crashes used to print up to 136 characters a minute; now text shows only when the tones change the way an RTTY station's do. The first letters of a call still show, and so does an over of a single letter. Tested on a computer, on made-up signals and on recordings from the radio.
+- SSTV starts on weaker pictures. It now finds a picture's opening code through more noise and with the dial up to about 50 Hz off, and it catches the next picture when one is cut off part-way. Tested on a computer with sound recorded from the radio.
 - JS8 hears Normal, Fast, Turbo and Slow at once. Each line on the radio's JS8 screen starts with its speed's letter: N, F, T or S. Sending stays on the speed you picked, and automatic replies go only to calls heard on that speed. When you answer a station heard on another speed, the screen says so. To hear one speed alone, turn off the new setting, All JS8 speeds. Tried on a radio for 10 minutes on an empty band, receive only: every slot of all four speeds was read. <!-- TX -->
 - Changing the frequency while the radio hears all JS8 speeds clears the JS8 list and drops the slots not read yet, so nothing from the old frequency shows on the new one. Tested on a computer.
 - The app's JS8 page joins each speed's messages on its own and names the speed of a message heard on another one. Tested on a computer.
 
 ### The app
 
+- Importing channels from a file now says what the radio can't keep and for how many channels: a DCS code, a tuning step, or a power it has no way to hold. The list from a repeater file says it too, before you write. Tested on a computer.
 - The app's menu has a WSPR tile. Before, the menu had none and the way to WSPR was its tab on another digital page. The number keys open what they did. Tested on a computer.
 
 - The app and `pmr171 fw update` refuse a firmware file whose end is missing, before anything is erased, and say the download is incomplete. This covers files from 1.0-beta1-test.16 on: older files and the stock's hold no length to check, and are judged as before. Tested on a computer.

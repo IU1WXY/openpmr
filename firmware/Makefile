@@ -1913,6 +1913,21 @@ check-sstv:
 build/test_sstv: $(SSTV) sstv/sstv.h sstv/sstv_ring.h sstv/sstv_send.h test/test_sstv.c | build
 	$(CC) $(CFLAGS) -Isstv $(filter %.c,$^) -o $@ -lm
 
+# digstep: the digital mode's two steps past the number FreeDV had (ui_menu.c, ui_driver.c), cut out of the fork
+DSTEP_UI  = $(dir $(OPG_SRC))../ui
+DSTEP_SRC = $(UIDRV_SRC) $(DSTEP_UI)/menu/ui_menu.c $(DSTEP_UI)/radio_management.h
+DSTEP_T   = $(if $(wildcard $(UIDRV_SRC)),build/test_digstep)
+test: run-digstep
+.PHONY: run-digstep
+run-digstep: $(DSTEP_T)
+	$(if $(DSTEP_T),timeout 300 ./build/test_digstep,@echo "digital mode steps: skipped, no $(UIDRV_SRC)")
+build/test_digstep: test/test_digstep.c test/glue_cut.awk $(DSTEP_SRC) | build
+	awk '/^ *DigitalMode_None = 0,/{p=1} /^}/{if(p)exit} p{print}' $(DSTEP_UI)/radio_management.h > build/digstep_enum.inc
+	awk -f test/glue_cut.awk -v re='^(static |inline )*(uint32_t change_and_wrap_uint|void incr_wrap_uint8|void UiAction_ChangeDigitalMode)[(]' $(UIDRV_SRC) > build/digstep_fn.c
+	awk -f test/glue_cut.awk -v re='^bool .* UiDriverMenuItemChangeUInt8[(]' $(DSTEP_UI)/menu/ui_menu.c >> build/digstep_fn.c
+	awk '/^    case MENU_DIGITAL_MODE_SELECT:/{p=1} p{print} p&&/^        break;/{exit}' $(DSTEP_UI)/menu/ui_menu.c > build/digstep_case.c
+	$(CC) $(CFLAGS) -DDIGSTEP_ENUM='"$(abspath build/digstep_enum.inc)"' -DDIGSTEP_FN='"$(abspath build/digstep_fn.c)"' -DDIGSTEP_CASE='"$(abspath build/digstep_case.c)"' test/test_digstep.c -o $@
+
 # Weather fax receive (firmware/wefax), a block of its own like sstv's
 WEFAX    = wefax/wefax_rx.c
 test: run-wefax
@@ -2708,3 +2723,14 @@ check-worldchan: | build
 	cmp build/worldchan/wc_table.c $(WCH) && cmp build/worldchan/world-channels.js ../web/world-channels.js && cmp build/worldchan/world-channels.md ../docs/world-channels.md
 build/test_worldchan: $(WCN) $(CUI) $(MMP) channel/channel_manager.c $(OPR) worldchan/worldchan.h test/test_worldchan.c ../tools/worldchan/lists.tsv ../tools/worldchan/channels.tsv | build
 	$(CC) $(CFLAGS) -Iworldchan $(filter %.c,$^) -o $@
+
+# fft-windows: the spectrum's window functions (UHSDR's ui_spectrum.c, the plain build's) against their formulas and on a tone
+UISPEC_SRC ?= $(dir $(OPG_SRC))../ui/lcd/ui_spectrum.c
+FFTW_T = $(if $(wildcard $(UISPEC_SRC)),build/test_fftwin)
+test: run-fftwin
+.PHONY: run-fftwin
+run-fftwin: $(FFTW_T)
+	$(if $(FFTW_T),timeout 300 ./build/test_fftwin,@echo "fft windows: skipped, no $(UISPEC_SRC)")
+build/test_fftwin: test/test_fftwin.c test/glue_cut.awk $(UISPEC_SRC) | build
+	awk -f test/glue_cut.awk -v re='^static void UiSpectrum_FFTWindowFunction[(]' $(UISPEC_SRC) > build/fftwin_fn.c
+	$(CC) $(CFLAGS) -DFFTWIN='"$(abspath build/fftwin_fn.c)"' test/test_fftwin.c -o $@ -lm
