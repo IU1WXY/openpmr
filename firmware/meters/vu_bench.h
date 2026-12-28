@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * vu_bench: 2 m's numbers by the IF path, all read on the bench, in this one file (docs/reports/vu-2m-next.md).
+ * vu_bench: 2 m's and 70 cm's numbers by the IF path, read on the bench, in this one file (docs/reports/vu-2m-next.md,
+ * docs/reports/vu-70-side.md).  70 cm is at the end.
  *
  * One block per level of the BK4819's oscillator (the gain bits of its register 0x36), as each level has its own curve and its own
  * most.  VU2M_GAIN picks the block; the drive rule (firmware/txcarrier), the meter (firmware/meters) and the word written to 0x36
@@ -39,5 +40,34 @@
 #else
 #error "no bench row at this oscillator level: add its block"
 #endif
+
+/* vu-70-side: 70 cm by the IF path: everything but narrow FM from the microphone.  Row 26, 26 and 28 Dec 2026, the same radio, at
+ * 12.0 V and the oscillator level of the word below: a curve at each of three frequencies, the I/Q factor in FM and the analyzer's
+ * watts.  The band's gain falls by a factor of 1.9 in drive from the first to the last.  Between two of them nothing was read:
+ * there the one that needs the weaker drive holds, and the lower of the two last factors, so no key-up passes what was read at either.
+ * WORKED OUT, not read: the rows marked so, under the least watts read at the first two: 449.990's own curve, moved to meet theirs;
+ * and 449.990's fourth factor, a step of 1.25 as the others.  A row read at another frequency adds a curve here and a row to vu_bands */
+#define VU70_PA36     0xFFB8u
+#define VU70_HZ_A     430000000u    /* the curve read at 430.010, up to the next */
+#define VU70_HZ_B     446000000u    /* 446.000 */
+#define VU70_HZ_C     449990000u    /* 449.990 */
+#define VU70_HZ_END   450000000u
+#define VU70_DRIVE_A  /* worked out: */ { 0.0481f, 0.060f }, { 0.0602f, 0.234f }, { 0.0752f, 0.651f }, /* read: */ { 0.0921f, 1.351f }, { 0.1151f, 2.571f }, { 0.1438f, 4.107f }
+#define VU70_DRIVE_B  /* worked out: */ { 0.0817f, 0.060f }, { 0.1021f, 0.234f }, /* read: */ { 0.1280f, 0.658f }, { 0.1600f, 1.46f }, { 0.2000f, 2.72f }, { 0.2500f, 4.16f }
+#define VU70_DRIVE_C  { 0.0921f, 0.060f }, { 0.1151f, 0.234f }, { 0.1438f, 0.651f }, { 0.1797f, 1.450f }, { 0.2246f, 2.638f }
+/* where a steady carrier starts at the least, and the last factor allowed: from each curve's frequency up to the next */
+#define VU70_START_A  0.0602f
+#define VU70_LAST_A   0.1438f
+#define VU70_START_B  0.1021f
+#define VU70_LAST_B   0.2246f       /* 449.990's: 446.000 itself was read up to 0.25 */
+#define VU70_START_C  0.1151f
+#define VU70_LAST_C   0.2246f
+#define VU70_LEAST_W  3.0f          /* as the BK4819's own FM there */
+/* the meter: read while the BK4819 made the FM (row 12, 26 Dec 2026: 449.990, 446.000, 430.010), so whether the IF path's stray
+ * lines add to the count is not known; forward's line as that path's, and the wait 2 m's, not looked at on 70 cm */
+#define VU70_FWD      { 101.0f, 1.45f }, { 122.0f, 2.13f }, { 226.0f, 5.45f }
+#define VU70_FWD_LINE 30.0f
+#define VU70_REV_LINE 0.0f          /* reflected's: not read, so refused (59) */
+#define VU70_SETTLE   250u
 
 #endif

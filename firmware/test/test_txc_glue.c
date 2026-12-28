@@ -275,6 +275,7 @@ static float am_pf;
 void Pmr171AmLin_Power(void) { am_maps++; am_pf = ts.tx_power_factor; }
 uint32_t HAL_GetTick(void) { return tick_ms; }
 #ifdef VU2M_ON
+#define FIRST_AT(hz) txc_vuf_first(vu_row(hz), vuf_was(vu_row(hz)), (hz), HAL_GetTick(), txc_vuf_aim_w(vu_row(hz), (hz), vu_target_w(), 0), 0)
 #define VUF_START(a) txc_vuf_out(txc_vuf_first(vu_row(146520000u), &(txc_vuf_was_t){ 0 }, 146520000u, 0u, txc_vuf_aim_w(vu_row(146520000u), 146520000u, (a), held), held), amp)
 #endif
 #ifdef VU2M_ON
@@ -598,7 +599,16 @@ static void t_vu2m(void)
     CHECK(Pmr171TxCarrier_Key(144010000u) == 0, "keyed at the weak end");
     for (unsigned i = 0; i < 200u; i++) VU2M_READ(0.55f * txc_vuc_w(vu_row(144010000u), ts.tx_power_factor));
     CHECK(txc_vuf.f == 0.0378f, "the last factor read: %f", (double)txc_vuf.f);
-    CHECK(Pmr171TxCarrier_Move(147990000u) == 0 && txc_vuf.f == txc_vuf_top(vu_row(146520000u), 147990000u) && ts.tx_power_factor == txc_vuf_out(txc_vuf.f, txc_vuf_amp), "moved: %f", (double)ts.tx_power_factor);
+    /* vu-70-mend: far from where it was read, so lower than that top: a key-up's start there.  A near move goes to the top alone */
+    CHECK(Pmr171TxCarrier_Move(147990000u) == 0 && txc_vuf.f == FIRST_AT(147990000u) && txc_vuf.f < txc_vuf_top(vu_row(146520000u), 147990000u) && ts.tx_power_factor == txc_vuf_out(txc_vuf.f, txc_vuf_amp), "moved: %f", (double)ts.tx_power_factor);
+    for (unsigned i = 0; i < 200u; i++) VU2M_READ(0.55f * txc_vuf_gain(vu_row(147990000u), 147990000u) * txc_vuc_w(vu_row(147990000u), ts.tx_power_factor));
+    CHECK(txc_vuf.f == txc_vuf_top(vu_row(146520000u), 147990000u) && !Pmr171TxCarrier_VuLow(), "and climbs to the top there: %f", (double)txc_vuf.f);
+    Pmr171TxCarrier_Abort(rx_tune);
+    txc_vuf_was.f = 0.0f;
+    CHECK(Pmr171TxCarrier_Key(147500000u) == 0, "keyed at 147.5");
+    for (unsigned i = 0; i < 200u; i++) VU2M_READ(0.55f * txc_vuc_w(vu_row(147500000u), ts.tx_power_factor));
+    const float at_top = txc_vuf.f;
+    CHECK(at_top == txc_vuf_top(vu_row(146520000u), 147500000u) && Pmr171TxCarrier_Move(147990000u) == 0 && txc_vuf.f == txc_vuf_top(vu_row(146520000u), 147990000u) && txc_vuf.f < at_top, "near: the top there, %f after %f", (double)txc_vuf.f, (double)at_top);
     Pmr171TxCarrier_Abort(rx_tune);
     txc_vuf_was.f = 0.0f;
     /* nor under the least watts, at the row's top */
@@ -651,8 +661,182 @@ static void t_vu2m(void)
     var_a = 1, var_b = 0, sw_vu = 0, least_w = 0.0f, pwr_step = step, pwr_now = 0;
 }
 
+/* vu-70-side: 70 cm's sounds.  Shut (this file as it ships, and test_vu2m): the BK4819's own narrow FM from the microphone, and each
+ * other cause its own refusal, 70, 80, 81.  Ready (test_vu70g, test_vu70g2 with 2 m too): narrow FM the same, the rest by the IF path */
+static void t_vu70(void)
+{
+    static const uint8_t mode[6] = { DEMOD_FM, DEMOD_CW, DEMOD_USB, DEMOD_LSB, DEMOD_AM, DEMOD_DIGI };
+    static const uint32_t at[4] = { 430010000u, 440000000u, 446000000u, 449990000u };
+    const uint8_t step = pwr_step;
+    for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;
+    var_a = 2, var_b = 6, sw_vu = 1, zero_if = 0, least_w = 3.0f, w_target = -1.0f, pwr_now = 0, pwr_step = 25;
+    ts.iq_freq_mode = 2, ts.tune = 0, ts.fm_subaudible_tone_gen_select = 0;
+    memset(&txc_vuf_was, 0, sizeof txc_vuf_was), memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70), memset(&txc_vul_70, 0, sizeof txc_vul_70);
+    for (unsigned a = 0; a < 4u; a++)
+        for (unsigned m = 0; m < 6u; m++)
+            for (unsigned w = 0; w < 6u; w++) {     /* w: the width, and the sound: the microphone, USB, the computer's I and Q */
+                const uint32_t hz = at[a];
+                const int narrow = m == 0u && w == 0u;
+                float pf = -1.0f;
+                ts.dmod_mode = mode[m], ts.flags2 = w & 1u ? FLAGS2_FM_MODE_DEVIATION_5KHZ : 0u, ts.tx_audio_source = w / 2u == 2u ? TX_AUDIO_DIGIQ : w / 2u ? TX_AUDIO_DIG : TX_AUDIO_MIC;
+                ts.tx_power_factor = 0.5f, nev = 0;
+                CHECK(Pmr171TxCarrier_FmByChip(hz) == narrow && Pmr171TxCarrier_VuNarrow(hz) == narrow, "%u Hz, mode %u, %u: narrow", (unsigned)hz, m, w);
+#ifndef VU70_ON
+                CHECK(Pmr171TxCarrier_VuNo(hz) == (narrow ? TXR_NONE : m != 0u ? TXR_VU_MODE : w >= 2u ? TXR_VU_MIC : TXR_VU_NARROW), "%u Hz, mode %u, %u: refused %u", (unsigned)hz, m, w, Pmr171TxCarrier_VuNo(hz));
+                CHECK(!Pmr171TxCarrier_VuIf(hz) && Pmr171TxCarrier_VuFactor(hz, &pf) == 0 && pf == -1.0f, "%u Hz, mode %u, %u: the IF path", (unsigned)hz, m, w);
+                CHECK(Pmr171TxCarrier_Key(hz) == !narrow && (narrow || (nev == 0u && !txc_keyed && ts.tx_power_factor == 0.5f)), "%u Hz, mode %u, %u: keyed", (unsigned)hz, m, w);
+#else
+                const int held = m != 0u || w >= 4u;
+                CHECK(Pmr171TxCarrier_VuNo(hz) == TXR_NONE && Pmr171TxCarrier_VuIf(hz) == !narrow && Pmr171TxCarrier_VuFactor(hz, &pf) == !narrow, "%u Hz, mode %u, %u: the path", (unsigned)hz, m, w);
+                CHECK(Pmr171TxCarrier_Key(hz) == 0 && txc_keyed && txc_vuf_on == !narrow && txc_vu_on == narrow && Pmr171TxCarrier_CurveOn() == (!narrow && held), "%u Hz, mode %u, %u: keyed", (unsigned)hz, m, w);
+                if (!narrow) {
+                    CHECK(bk_hz() == hz + if_hz && find(EV_BK, 0x36, 0xFFB8u, 0) >= 0 && find(EV_BK, 0x30, 0xC0FAu, 0) >= 0 && find(EV_BK, 0x30, 0xC1FEu, 0) < 0, "%u Hz, mode %u, %u: the IF path's words", (unsigned)hz, m, w);
+                    CHECK(pf > 0.0f && fabsf(ts.tx_power_factor - pf) < 1e-6f && txc_vuf.held == held && txc_vuf.f <= txc_vuf_top(vu_row(hz), hz), "%u Hz, mode %u, %u: starts at %f", (unsigned)hz, m, w, (double)pf);
+                }
+#endif
+                if (narrow)
+                    CHECK(bk_hz() == hz && find(EV_BK, 0x36, 0xFF90u, 0) >= 0 && find(EV_BK, 0x30, 0xC1FEu, 0) >= 0 && find(EV_BK, 0x30, 0xC0FAu, 0) < 0 && txc_vu_on && ts.tx_power_factor == 0.5f, "%u Hz: narrow FM by the BK4819", (unsigned)hz);
+                nev = 0;
+                if (txc_keyed) {
+                    unkey();
+                    CHECK(evs[0].ev == EV_BK && evs[0].a == 0x30 && evs[0].v == 0u && !txc_keyed, "%u Hz, mode %u, %u: the carrier down first", (unsigned)hz, m, w);
+                }
+            }
+    ts.tx_audio_source = TX_AUDIO_DIG, ts.dmod_mode = DEMOD_USB, ts.flags2 = 0;
+    CHECK(Pmr171TxCarrier_NarrowFmByChip(446000000u) == 0, "a channel's narrow FM from USB sound");
+    ts.tx_audio_source = TX_AUDIO_MIC;
+    CHECK(Pmr171TxCarrier_NarrowFmByChip(446000000u) == 1, "a channel's narrow FM from the microphone, in USB now");
+#ifdef VU70_ON
+    /* the width turned while keyed: the path, and the unkey's order, stay the key-up's, both ways */
+    static struct { int ev; unsigned a, v; } was[256];
+    for (unsigned k = 0; k < 2u; k++) {
+        unsigned n = 0;
+        for (unsigned turned = 0; turned < 2u; turned++) {
+            ts.dmod_mode = DEMOD_FM, ts.flags2 = k ? FLAGS2_FM_MODE_DEVIATION_5KHZ : 0u;
+            CHECK(Pmr171TxCarrier_Key(446000000u) == 0, "keyed");
+            if (turned) ts.flags2 ^= FLAGS2_FM_MODE_DEVIATION_5KHZ;
+            CHECK(Pmr171TxCarrier_VuNarrow(446000000u) == !k && Pmr171TxCarrier_VuIf(446000000u) == (int)k && !Pmr171TxCarrier_MoveRefused(446010000u), "width %u turned %u", k, turned);
+            nev = 0;
+            unkey();
+            if (!turned) { n = nev; for (unsigned i = 0; i < n; i++) was[i].ev = evs[i].ev, was[i].a = evs[i].a, was[i].v = evs[i].v; }
+            CHECK(nev == n, "the unkey's length");
+            for (unsigned i = 0; i < n && i < nev; i++) CHECK(evs[i].ev == was[i].ev && evs[i].a == was[i].a && evs[i].v == was[i].v, "width %u: the unkey's step %u", k, i);
+        }
+    }
+    CHECK(Pmr171TxCarrier_VuNarrow(446000000u) == 1, "and after it the setting's again");
+    /* a keyed move over a stretch's edge: that row's curve and top, the factor down before the carrier moves; to 2 m or HF never */
+    ts.flags2 = FLAGS2_FM_MODE_DEVIATION_5KHZ;
+    for (unsigned m = 0; m < 6u; m++) {
+        ts.dmod_mode = mode[m];
+        CHECK(Pmr171TxCarrier_Key(446100000u) == 0, "mode %u: keyed", m);
+        txc_vuf.f = 0.2f;
+        CHECK(Pmr171TxCarrier_MoveRefused(146520000u) && Pmr171TxCarrier_PathMoved(14200000u) == (m == 0u) && Pmr171TxCarrier_PathMoved(146520000u) == (m == 0u), "mode %u: to 2 m, 67 for FM alone", m);
+        CHECK(Pmr171TxCarrier_Move(445900000u) == 0 && txc_vuf.b == vu_row(445900000u) && txc_vuf.f <= txc_vuf_top(txc_vuf.b, 445900000u) && fabsf(ts.tx_power_factor - txc_vuf_out(txc_vuf.f, txc_vuf_amp)) < 1e-6f, "mode %u: to 445.9, %f", m, (double)txc_vuf.f);
+        const float f = txc_vuf.f;
+        const uint8_t live = txc_vue_live;
+        CHECK(Pmr171TxCarrier_Move(446100000u) == 0 && txc_vuf.b == vu_row(446100000u) && txc_vuf.f == f && (m == 0u || txc_vue_live != live), "mode %u: and back, the factor kept, that curve's table", m);
+        CHECK(Pmr171TxCarrier_Move(146520000u) == 1 && Pmr171TxCarrier_MoveRefused(446100000u), "mode %u: 2 m refused, then all of them", m);
+        Pmr171TxCarrier_Abort(rx_tune);
+    }
+    /* vu-70-mend: over 500 kHz from where the factor was last read a steady carrier goes down to a key-up's start there; speech keeps its own */
+#define FIRST_70(hz) txc_vuf_first(vu_row(hz), vuf_was(vu_row(hz)), (hz), HAL_GetTick(), txc_vuf_aim_w(vu_row(hz), (hz), vu_target_w(), 0), 0)
+    for (unsigned k = 0; k < 3u; k++) {     /* at once; in two moves with nothing settled between; in two with it */
+        ts.dmod_mode = DEMOD_FM;
+        memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
+        CHECK(Pmr171TxCarrier_Key(441000000u) == 0, "441");
+        for (unsigned i = 0; i < 160u; i++) { const float w = 0.8f * txc_vuc_w(vu_row(441000000u), txc_vuf.f); tick_ms += 50u; Pmr171TxCarrier_Reading(w, w); }
+        const float had = txc_vuf.f;
+        const uint32_t to = k ? 440200000u : 430010000u;
+        CHECK(had > 1.2f * FIRST_70(to), "settled: %f", (double)had);
+        if (k) {
+            CHECK(Pmr171TxCarrier_Move(440600000u) == 0 && txc_vuf.f == had, "near: kept");
+            const float w = 0.8f * txc_vuc_w(vu_row(441000000u), had);
+            for (unsigned i = 0; i < (k == 1u ? 4u : 6u); i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(w, w); }
+            CHECK(txc_vuf.f == had, "nothing to change");
+        }
+        CHECK(Pmr171TxCarrier_Move(to) == 0 && txc_vuf.f == (k == 2u ? had : FIRST_70(to)) && ts.tx_power_factor == txc_vuf_out(txc_vuf.f, txc_vuf_amp), "case %u: %f after %f", k, (double)txc_vuf.f, (double)had);
+        CHECK(txc_read_hz == (k == 2u ? 440600000u : to), "case %u: the place read: %u", k, (unsigned)txc_read_hz);
+        const float now = txc_vuf.f;
+        CHECK(Pmr171TxCarrier_Move(to + 400000u) == 0 && txc_vuf.f == now, "case %u: near where it started over", k);
+        Pmr171TxCarrier_Abort(rx_tune);
+    }
+    /* the place is the key-up's own, not the last one's */
+    memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
+    txc_read_hz = 430010000u;
+    CHECK(Pmr171TxCarrier_Key(441000000u) == 0 && txc_read_hz == 441000000u, "441 again: %u", (unsigned)txc_read_hz);
+    Pmr171TxCarrier_Abort(rx_tune);
+    ts.dmod_mode = DEMOD_USB;
+    memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
+    CHECK(Pmr171TxCarrier_Key(441000000u) == 0, "441, USB");
+    const float held_f = txc_vuf.f;
+    CHECK(Pmr171TxCarrier_Move(430010000u) == 0 && txc_vuf.f == held_f && held_f <= txc_vuf_held_top(vu_row(430010000u), 430010000u), "speech: its own, safe there");
+    Pmr171TxCarrier_Abort(rx_tune);
+    memset(&txc_vul_70, 0, sizeof txc_vul_70);
+    /* the 6 W stop, the wait after a step, too little power, and what it leaves the next one: 70 cm's own memory, 2 m's untouched */
+    const txc_vuf_was_t two = txc_vuf_was;
+    ts.dmod_mode = DEMOD_FM;
+    memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
+    CHECK(Pmr171TxCarrier_Key(430010000u) == 0, "430.010");
+    float last = ts.tx_power_factor; uint32_t at_ms = tick_ms;
+    for (unsigned i = 0; i < 160u; i++) {
+        const float w = txc_vuc_w(vu_row(430010000u), txc_vuf.f);
+        tick_ms += 50u; Pmr171TxCarrier_Reading(w, w);
+        CHECK(ts.tx_power_factor <= last || tick_ms - at_ms >= TXC_VUF_SETTLE_MS, "up %u ms after a step", (unsigned)(tick_ms - at_ms));
+        if (ts.tx_power_factor != last) last = ts.tx_power_factor, at_ms = tick_ms;
+    }
+    const float w = txc_vuc_w(vu_row(430010000u), txc_vuf.f);
+    CHECK(w > 3.1f && w < 3.86f && !Pmr171TxCarrier_VuLow(), "settles at %.2f W", (double)w);
+    unkey();
+    CHECK(fabsf(txc_vuf_was_70.w - w) < 1e-3f && !txc_vuf_was_70.bad && memcmp(&two, &txc_vuf_was, sizeof two) == 0 && txc_vul_70.b == vu_row(430010000u), "kept, for 70 cm");
+    CHECK(Pmr171TxCarrier_Key(430010000u) == 0, "again");
+    tick_ms += 50u; Pmr171TxCarrier_Reading(3.0f, 6.0f);
+    CHECK(ts.tx_power_factor == 0.0f && txc_vuf.capped, "6 W by the stop's: no drive");
+    unkey();
+    CHECK(txc_vuf_was_70.bad && memcmp(&two, &txc_vuf_was, sizeof two) == 0, "the next starts low, on 70 cm alone");
+    float pf = 0.0f;
+    CHECK(Pmr171TxCarrier_VuFactor(446000000u, &pf) == 1 && fabsf(pf - vu_row(446000000u)->f_start) < 1e-6f, "on another stretch by its own start: %f", (double)pf);
+    memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70), memset(&txc_vul_70, 0, sizeof txc_vul_70);
+    CHECK(Pmr171TxCarrier_Key(446000000u) == 0, "446");
+    unsigned n = 0;
+    for (; n < 400u && !Pmr171TxCarrier_VuLow(); n++) { tick_ms += 50u; Pmr171TxCarrier_Reading(1.5f, 1.5f); }
+    CHECK(Pmr171TxCarrier_VuLow() && ts.tx_power_factor == 0.0f, "1.5 W at the top: 79, after %u results", n);
+    unkey();
+    memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
+#endif
+    /* vu-70-mend: the BK4819's own FM: back to level 0 before the carrier moves far, and up again.  The watts by level, the second worked out (x1.81) */
+    static const float w446[2] = { 2.13f, 3.86f }, w430[2] = { 5.45f, 9.86f };
+    const unsigned l0 = (unsigned)txc_fm_pa36(0, 100, 6, 0) & 0xFFFFu, l1 = (unsigned)txc_fm_pa36(1, 100, 6, 0) & 0xFFFFu;
+#define CHIP_UP(hz) do { CHECK(Pmr171TxCarrier_Key(hz) == 0 && txc_vu_on, "keyed"); \
+        for (unsigned i = 0; i < 20u; i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(w446[txc_vu.level], w446[txc_vu.level]); } \
+        CHECK(txc_vu.level == 1u && txc_fmpl_36 == (int32_t)l1, "level %u", txc_vu.level); nev = 0; } while (0)
+    ts.dmod_mode = DEMOD_FM, ts.flags2 = 0, ts.tx_audio_source = TX_AUDIO_MIC, pwr_step = 1;
+    CHIP_UP(446000000u);
+    CHECK(Pmr171TxCarrier_Move(446500000u) == 0 && txc_vu.level == 1u && find(EV_BK, 0x36, 0xFFFFFu, 0) < 0, "near: the level kept");
+    CHECK(Pmr171TxCarrier_Move(446900000u) == 0 && txc_vu.level == 0u && find(EV_BK, 0x36, l0, 0) >= 0, "nothing read there: far from 446.000");
+    Pmr171TxCarrier_Abort(rx_tune);
+    CHIP_UP(446000000u);
+    CHECK(Pmr171TxCarrier_Move(430010000u) == 0 && txc_vu.level == 0u && txc_fmpl_36 == (int32_t)l0, "to 430.010: level %u", txc_vu.level);
+    const int down = find(EV_BK, 0x36, l0, 0);
+    CHECK(down == 0 && find(EV_BK, 0x38, 0xFFFFFu, 0) > down, "level 0 before the carrier moves: %d", down);
+    for (unsigned i = 0; i < 40u; i++) { tick_ms += 50u; CHECK(w430[txc_vu.level] < 6.0f, "%f W", (double)w430[txc_vu.level]); Pmr171TxCarrier_Reading(w430[txc_vu.level], w430[txc_vu.level]); }
+    CHECK(Pmr171TxCarrier_Move(446000000u) == 0 && txc_vu.level == 0u, "back");
+    for (unsigned i = 0; i < 20u; i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(w446[txc_vu.level], w446[txc_vu.level]); }
+    CHECK(txc_vu.level == 1u && !Pmr171TxCarrier_VuLow(), "and up again: level %u", txc_vu.level);
+    nev = 0, busy_ms = 1u;                  /* level 0 not written: the carrier stays, and the caller unkeys */
+    CHECK(Pmr171TxCarrier_Move(430010000u) == 1 && nev == 0u && txc_key_hz == 446000000u && Pmr171TxCarrier_MoveRefused(446010000u), "the write lost: %u writes", (unsigned)nev);
+    busy_ms = 0;
+    Pmr171TxCarrier_Abort(rx_tune);
+    ts.flags2 = 0, ts.tx_audio_source = TX_AUDIO_MIC, ts.dmod_mode = DEMOD_USB;
+    var_a = 1, var_b = 0, sw_vu = 0, least_w = 0.0f, pwr_step = step, pwr_now = 0;
+}
+
 int main(void)
 {
+    t_vu70();
+#ifdef VU70_ON
+    printf("vu 70 glue: %s\n", fails ? "FAILED" : "ok");
+    return fails != 0;
+#endif
     t_vu2m();
 #ifdef VU2M_ON
     printf("vu 2 m: %s\n", fails ? "FAILED" : "ok");

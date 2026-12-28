@@ -41,6 +41,7 @@ void Pmr171Ptt_Press(void) { }
 static uint8_t limit_4bits(float v) { return v > 15.0f ? 15 : (uint8_t)v; }
 bool is_splitmode(void) { return false; }
 bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
+int Pmr171TxSwitch_VuSweepRefused(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 0; }
 int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t m) { (void)lo; (void)hi; (void)m; return 0; }
 static bool is_demod_psk(void) { return false; }
 static bool is_demod_rtty(void) { return false; }

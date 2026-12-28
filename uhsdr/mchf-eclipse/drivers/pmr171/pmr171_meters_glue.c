@@ -144,7 +144,12 @@ int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue *
 static const meters_vu_t *vu_row(uint32_t hz)
 {
     rfp_variant_t v;
-    return Pmr171RfPath_GetVariant(&v) ? meters_vu_band(pmr171_rfpath_model, v.a, hz) : NULL;
+    if (!Pmr171RfPath_GetVariant(&v))
+    {
+        return NULL;
+    }
+    /* vu-70-side: 70 cm's row goes by the path of the sound a key-up now has, or the one going out */
+    return Pmr171TxCarrier_VuIf(hz) ? meters_vu_if(pmr171_rfpath_model, v.a, hz) : meters_vu_band(pmr171_rfpath_model, v.a, hz);
 }
 
 int Pmr171Meters_VuKnown(uint32_t hz)

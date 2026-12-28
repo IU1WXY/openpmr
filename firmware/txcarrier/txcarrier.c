@@ -24,9 +24,14 @@ static void bk(txc_seq_t *s, uint8_t reg, uint16_t v)
     op(s, TXC_OP_BK, reg, 0, 0, v);
 }
 
+int txc_vu_narrow(const txc_in_t *in)
+{
+    return in->mode == TXC_FM && !in->fm_5k && !in->dsp_sound;
+}
+
 int txc_fm_hi(const txc_in_t *in)
 {
-    return in->vu_path != TXC_VU_IF && in->mode == TXC_FM && !in->fm_5k && !in->dsp_sound && in->dial_hz >= (in->fm_hi_hz ? in->fm_hi_hz : TXC_FM_HI_HZ);
+    return in->vu_path != TXC_VU_IF && txc_vu_narrow(in) && in->dial_hz >= (in->fm_hi_hz ? in->fm_hi_hz : TXC_FM_HI_HZ);
 }
 
 static uint8_t fmpl_step_held(uint8_t step)   /* steps-30: 26-30 as 25 */
@@ -145,18 +150,41 @@ static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
 #endif
 #define TXC_VU_2M_IF TXC_VU_2M_READY, VU2M_F_START, VU2M_F_LAST, VU2M_LO_G, VU2M_HI_G, vu_2m_curve, sizeof vu_2m_curve / sizeof vu_2m_curve[0]
 /* 2 m by the BK4819's own FM gave nothing or 8.9 W and up, at any level: no power control, so it keys by the IF path.
- * 70 cm's image by the IF path is 22-24 dB down, the stock's too, so it keeps the BK4819's own FM. */
+ * 70 cm's image by the IF path is 22-24 dB down, the stock's too, so narrow FM there keeps the BK4819's own.
+ * vu-70-side: the rest of 70 cm by the IF path, its three curves each up to the next one's frequency (vu_bench.h).  TXC_VU_70_IF_READY
+ * stays 0 until the bench has read its stray lines against the stock's and reflected's counts a watt: with it 0 these rows are as if
+ * they weren't here (docs/reports/vu-70-side.md).  Room for 2 m's narrow FM by the chip: a TXC_VU_NARROW row of its own */
+#ifndef TXC_VU_70_IF_READY
+#define TXC_VU_70_IF_READY 0u
+#endif
+static const txc_vuc_t vu_70_a[] = { VU70_DRIVE_A }, vu_70_b[] = { VU70_DRIVE_B }, vu_70_c[] = { VU70_DRIVE_C };
+#define VU70_IF(lo, hi, start, last, c) { 6u, 2u, TXC_VU_70, TXC_VU_REST, lo, hi, VU70_LEAST_W, TXC_VU_IF, TXC_VU_70_IF_READY, start, last, 1.0f, 1.0f, c, sizeof c / sizeof c[0] }
 static const txc_vu_t vu_bands[] = {            /* the least watts: 1.8 and 3.0 W worked out, with reflected's counts a watt as forward's */
-    { 6u, 2u, 144000000u, 148000000u, VU2M_LEAST_W, TXC_VU_IF, TXC_VU_2M_IF },     /* 6: the PMR-171 (TXSW_PMR171) */
-    { 6u, 2u, 430000000u, 450000000u, 3.0f, TXC_VU_CHIP, 1u, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0u },
+    { 6u, 2u, TXC_VU_2M, TXC_VU_ALL, 144000000u, 148000000u, VU2M_LEAST_W, TXC_VU_IF, TXC_VU_2M_IF },     /* 6: the PMR-171 (TXSW_PMR171) */
+    { 6u, 2u, TXC_VU_70, TXC_VU_NARROW, 430000000u, 450000000u, 3.0f, TXC_VU_CHIP, 1u, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0u },
+    VU70_IF(VU70_HZ_A, VU70_HZ_B - 1u, VU70_START_A, VU70_LAST_A, vu_70_a),
+    VU70_IF(VU70_HZ_B, VU70_HZ_C - 1u, VU70_START_B, VU70_LAST_B, vu_70_b),
+    VU70_IF(VU70_HZ_C, VU70_HZ_END, VU70_START_C, VU70_LAST_C, vu_70_c),
 };
+
+const txc_vu_t *txc_vu_row(uint8_t model, uint8_t variant, uint32_t hz, int narrow)
+{
+    const txc_vu_t *first = NULL;
+    for (size_t i = 0; i < sizeof vu_bands / sizeof vu_bands[0]; i++) {
+        const txc_vu_t *b = &vu_bands[i];
+        if (b->model != model || b->variant != variant || hz < b->lo_hz || hz > b->hi_hz)
+            continue;
+        if ((b->what & (narrow ? TXC_VU_NARROW : TXC_VU_REST)) != 0u && b->ready != 0u)
+            return b;
+        if (first == NULL)
+            first = b;
+    }
+    return first;
+}
 
 const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz)
 {
-    for (size_t i = 0; i < sizeof vu_bands / sizeof vu_bands[0]; i++)
-        if (vu_bands[i].model == model && vu_bands[i].variant == variant && hz >= vu_bands[i].lo_hz && hz <= vu_bands[i].hi_hz)
-            return &vu_bands[i];
-    return NULL;
+    return txc_vu_row(model, variant, hz, 1);
 }
 
 static float db(float x) { return 10.0f * log10f(x); }
@@ -276,6 +304,19 @@ void txc_vu_moved(txc_vu_loop_t *l)
     l->floor = l->stuck = l->n = 0u;
 }
 
+int txc_vu_far(uint32_t read_hz, uint32_t to_hz)
+{
+    return (to_hz > read_hz ? to_hz - read_hz : read_hz - to_hz) > TXC_VUF_NEAR_HZ;
+}
+
+void txc_vu_restart(txc_vu_loop_t *l)
+{
+    txc_vu_moved(l);
+    l->level = 0u;
+    if (!l->capped)
+        l->top = l->own;        /* what was too much there says nothing here */
+}
+
 void txc_vu_start(txc_vu_loop_t *l, int own, float least_w)
 {
     const uint8_t o = own >= 0 && own <= 7 ? (uint8_t)own : 0u;
@@ -322,7 +363,9 @@ uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w)
 float txc_vuf_aim_w(const txc_vu_t *b, uint32_t hz, float target_w, int held)
 {
     const float a = txc_vu_aim_w(target_w, held ? 0.0f : b->least_w), t = txc_vuc_w(b, txc_vuf_top(b, hz)) * txc_vuf_gain(b, hz);
-    const float most = t < TXC_VUF_AIM_W ? t : TXC_VUF_AIM_W;
+    float most = t < TXC_VUF_AIM_W ? t : TXC_VUF_AIM_W;
+    if (!held && most < b->least_w)
+        most = b->least_w;      /* vu-70-side: 449.990's top gave 2.6 W: a steady carrier still asks for the least, and ends (79) where the top doesn't give it */
     return a < most ? a : most;
 }
 
@@ -338,18 +381,24 @@ static float vuf_top(const txc_vu_t *b, uint32_t hz, int held)
     return held ? txc_vuf_held_top(b, hz) : txc_vuf_top(b, hz);
 }
 
-/* 1: was is used at hz */
-static int vuf_taught(const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms)
+int txc_vuf_taught(const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms)
 {
     const uint32_t off = hz > was->hz ? hz - was->hz : was->hz - hz;
     return was->f > 0.0f && was->w > 0.0f && (was->bad || off <= TXC_VUF_NEAR_HZ) && now_ms - was->ms <= TXC_VUF_KEEP_MS;
 }
 
+/* vu-70-side: a key-up cut on another stretch of the band left that row's start, or less: as much under this one's.  Else 1 */
+static float vuf_start_by(const txc_vu_t *b, const txc_vuf_was_t *was)
+{
+    const txc_vu_t *o = was->bad ? txc_vu_row(b->model, b->variant, was->hz, 0) : NULL;
+    return o != NULL && o->path == TXC_VU_IF && o->band == b->band && (o->lo_hz != b->lo_hz) ? b->f_start / o->f_start : 1.0f;
+}
+
 float txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms, float aim_w, int held)
 {
     float f;
-    if (vuf_taught(was, hz, now_ms)) {
-        f = was->f * vuf_down(b, aim_w, was->w) / (held ? TXC_VU_DOWN : TXC_VUF_BACK);
+    if (txc_vuf_taught(was, hz, now_ms)) {
+        f = was->f * vuf_start_by(b, was) * vuf_down(b, aim_w, was->w) / (held ? TXC_VU_DOWN : TXC_VUF_BACK);
     } else if (held) {
         /* the curve's factor for the aim at the band's strong end, less the margin; where the aim allows it, one that gives
          * TXC_VU_SEEN_W at the weak end too */
@@ -375,6 +424,12 @@ void txc_vuf_moved(txc_vuf_t *l, uint32_t hz)
     }
     l->lo = l->hi = 0.0f;
     l->n = l->stuck = l->force = 0u;
+}
+
+void txc_vuf_restart(txc_vuf_t *l, float first)
+{
+    if (!l->held && first < l->f)
+        l->f = first;
 }
 
 void txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held)
@@ -488,6 +543,8 @@ void txc_vul_add(txc_vul_t *u, const txc_vu_t *b, uint32_t hz, float f, float w)
     const unsigned k = (unsigned)(fd / TXC_VUL_DB);
     if (k >= TXC_VUL_N)
         return;
+    if (u->b != b)
+        *u = (txc_vul_t){ .b = b };             /* vu-70-side: another curve's cells say nothing of this one */
     const float part = 1.0f / (float)(u->n[k] + 1u);
     u->f_db[k] += (fd - u->f_db[k]) * part;
     u->w_db[k] += (wd - u->w_db[k]) * part;
@@ -502,7 +559,7 @@ int txc_vul_fit(txc_vul_t *u, const txc_vu_t *b, float *drive)
     for (unsigned k = 0; k < TXC_VUL_N; k++)
         n += u->n[k] != 0u;
     *drive = 1.0f;
-    if (n == 0u)
+    if (n == 0u || u->b != b)
         return 0;
     for (float d = -TXC_VUL_MOST; d <= TXC_VUL_MOST; d += 0.125f) {
         float sum = 0.0f, sq = 0.0f;
@@ -715,6 +772,12 @@ txc_refuse_t txc_refused(const txc_in_t *in)
     return bk4819_freq_words(txc_bk_hz(in), in->bk_cal, &lo, &hi) == BK4819_OK ? TXC_MAY : TXC_BAD;
 }
 
+/* The oscillator's level by the IF path: the band's own bench word (vu_bench.h), HF's the stock's */
+static uint16_t if_pa36(const txc_in_t *in)
+{
+    return in->vu_path != TXC_VU_IF ? (uint16_t)0xFFB8u : in->dial_hz >= VU70_HZ_A ? (uint16_t)VU70_PA36 : (uint16_t)VU2M_PA36;
+}
+
 txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
 {
     uint16_t lo = 0, hi = 0;
@@ -752,7 +815,7 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
     }
     bk(s, 0x38, lo);
     bk(s, 0x39, hi);
-    bk(s, 0x36, fm_hi ? (uint16_t)in->pa36_fm_hi : in->vu_path == TXC_VU_IF ? (uint16_t)VU2M_PA36 : (uint16_t)0xFFB8u);
+    bk(s, 0x36, fm_hi ? (uint16_t)in->pa36_fm_hi : if_pa36(in));
     bk(s, 0x37, 0x1D0F);
     bk(s, 0x52, 0x028F);
     bk(s, 0x30, 0x0000);

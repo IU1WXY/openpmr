@@ -133,14 +133,19 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
 #define M(m) (1u << (m))
 /* vu-2m-drive: 2 m keys by the IF path (txcarrier.c vu_bands), which carries every mode.  WAITING ON THE BENCH: none is
  * open yet but FM (70).  Each goes in here, as M(TXP_MODE_CW), when its signal has been looked at on 2 m; all of them:
- * M(TXP_MODE_CW) | M(TXP_MODE_LSB) | M(TXP_MODE_USB) | M(TXP_MODE_AM) | M(TXP_MODE_DIGI).  70 cm has no such row: FM only. */
+ * M(TXP_MODE_CW) | M(TXP_MODE_LSB) | M(TXP_MODE_USB) | M(TXP_MODE_AM) | M(TXP_MODE_DIGI).
+ * vu-70-side: 70 cm's the same, in TXSW_VU_70_OPEN, with txcarrier.c's TXC_VU_70_IF_READY: without that one they stay refused (70). */
 #ifndef TXSW_VU_2M_OPEN
 #define TXSW_VU_2M_OPEN 0u
+#endif
+#ifndef TXSW_VU_70_OPEN
+#define TXSW_VU_70_OPEN 0u
 #endif
 static const struct { uint8_t model, variant; uint32_t lo_hz, hi_hz; uint16_t modes; } vu_modes[] = {
     { TXSW_PMR171, TXSW_ANY_VARIANT, 118000000u, 225000000u, M(TXP_MODE_FM) },   /* 2 m's path */
     { TXSW_PMR171, TXSW_ANY_VARIANT, 144000000u, 148000000u, TXSW_VU_2M_OPEN },  /* 2 m itself, off FM */
     { TXSW_PMR171, TXSW_ANY_VARIANT, 300000000u, 520000000u, M(TXP_MODE_FM) },   /* 70 cm's path */
+    { TXSW_PMR171, TXSW_ANY_VARIANT, 430000000u, 450000000u, TXSW_VU_70_OPEN },  /* 70 cm itself, off FM */
 };
 
 /* 1 when one row of r's board has all of lo-hi with mode open */
@@ -172,6 +177,17 @@ unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi
             return 1u;
     }
     return 0u;
+}
+
+/* vu-70-mend: the sweep keys CW, so TXSW_VU_2M_OPEN or TXSW_VU_70_OPEN with CW in it would open it too, and its carriers would climb to
+ * the band's least watts with the SWR trip at 10.  It stays shut, by this alone, until reflected has been read on the band */
+#ifndef TXSW_VU_SWEEP_OPEN
+#define TXSW_VU_SWEEP_OPEN 0u
+#endif
+unsigned txsw_vu_sweep_refused(const txsw_row_t *r, uint32_t lo, uint32_t hi)
+{
+    /* no mode has this number, so any V/UHF in the span says 1 */
+    return TXSW_VU_SWEEP_OPEN ? 0u : txsw_vu_mode_refused_span(r, lo, hi, TXP_MODE_COUNT);
 }
 
 uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz)
