@@ -559,8 +559,8 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
             Pmr171UiKeys_TuneDial(v->rx_hz - freq_delta());
         else
             Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
-        Pmr171ModeKey_Hand(0);
         Pmr171ChanUi_RemoteApply();   /* before this message's TX frequency, mode and power, and the next one's */
+        Pmr171ModeKey_Hand(0);
     }
     if ((mask & OPROTO_SET_TX) && (sp || is_splitmode()))
         Pmr171ChanUi_RemoteB(v->tx_hz, sp);             /* without split TX is RX */

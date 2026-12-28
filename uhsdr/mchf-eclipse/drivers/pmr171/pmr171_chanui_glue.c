@@ -75,6 +75,7 @@ static volatile uint32_t keyed_to;    /* recall-follow-2: that move's frequency,
 static uint8_t off_last;   /* world-read: PowerOff kept wc_last for the save */
 static uint8_t own_kept;   /* recall-keyed-8: vfo_own taken at a scan start: the stop's apply keeps it */
 static uint8_t swap_pend;   /* recall-keyed-14 (review-260i 1): an A/B swap asked on a channel, done after its RESTORE */
+static uint8_t swap_prog;   /* sb-pick: swap_pend was asked by a program (CAT, the FT-817 set): the side it holds stays */
 static const uint8_t AB_SWAP = 1u, AB_COPY = 2u;   /* recall-keyed-15 (review-260j R2a): swap_pend's two, the swap and A=B */
 void UiAction_CopyVfoABQuiet(void);   /* ui_driver.c: UHSDR's A=B, no note (recall-keyed-15) */
 static struct scan cui_scan;
@@ -463,6 +464,7 @@ static int ab_on_channel(uint8_t what)
     /* unkey-order: just after an unkey, the protection's level restore goes first; the Tick applies after it */
     if (ts.txrx_mode != TRX_MODE_TX && !Pmr171TxProtect_RestorePending()) { apply_named(); ab_now(what); return 1; }
     swap_pend = what;
+    swap_prog = (uint8_t)Pmr171ModeKey_InProg();
     cui_dirty = 1;
     return 1;
 }
@@ -879,6 +881,20 @@ static void rem_apply(void)
     rem.scan = scan && cui.on != CHANUI_ON_NONE;
 }
 
+/* RemoteApply, or (move false) the VFO's own back for a CAT 0x42 0. sb-pick: the side a program holds stays over its move */
+static void remote_apply(bool move)
+{
+    if (!cui_ready || cui.scanning || ts.txrx_mode == TRX_MODE_TX) return;
+    if (want.set && !Pmr171TxProtect_RestorePending()) {
+        if (move) Pmr171ModeKey_Prog(1);
+        rem_apply();
+        Pmr171ModeKey_Prog(0);
+    }
+    if (want.set || cui.on != CHANUI_ON_NONE) return;
+    if (rem.have & PMR171_RK_B) other_vfo()->dial_value = rem.b;   /* in the band the move ended on */
+    rem.have = 0;
+}
+
 /* a running scan ends, applied here and now; no scan: a CAT 0x42 0 of the same pass first */
 static void remote_end(uint32_t to_hz)
 {
@@ -900,7 +916,7 @@ static void remote_end(uint32_t to_hz)
         rem.scan = cui.on != CHANUI_ON_NONE;
     } else if (cat_mode_req == 0 && cui.on != CHANUI_ON_NONE) {
         cat_mode_act(false);
-        Pmr171ChanUi_RemoteApply();
+        remote_apply(false);
     }
 }
 
@@ -931,14 +947,7 @@ int Pmr171ChanUi_RemoteSet(uint32_t to_hz)
 /* scan-remote-stop: after that set's frequency or band: a move off a channel is applied now, not at the next Tick, so a
  * power, split, TX frequency or tone set in the same pass is not undone. In the main loop, at RX, as the A/B swap's
  * RESTORE (ab_on_channel). unkey-order: while the protection's level restore waits, the Tick applies it after that */
-void Pmr171ChanUi_RemoteApply(void)
-{
-    if (!cui_ready || cui.scanning || ts.txrx_mode == TRX_MODE_TX) return;
-    if (want.set && !Pmr171TxProtect_RestorePending()) rem_apply();
-    if (want.set || cui.on != CHANUI_ON_NONE) return;
-    if (rem.have & PMR171_RK_B) other_vfo()->dial_value = rem.b;   /* in the band the move ended on */
-    rem.have = 0;
-}
+void Pmr171ChanUi_RemoteApply(void) { remote_apply(true); }
 
 /* fix-374-2: before a power, split or tone set by the computer (PMR171_RK_*, the value asked): just after an unkey, the
  * protection gives its power back first; a running scan ends as at a mode, so the set comes on top. A tone the same as
@@ -1082,8 +1091,11 @@ void Pmr171ChanUi_Tick(void)
     /* unkey-order: the protection's unkey restore (Pmr171TxProtect_Tick, its own 10 ms gate) sets the level from
      * before a step-down; applied after the channel's, it would leave the old step on a channel stored lower. The
      * apply waits for it (one tick at most; the request holds the key-up meanwhile), so the channel's step wins */
+    const bool prog = swap_pend && swap_prog && !tx;   /* sb-pick: a program's swap: the side it holds stays over both */
+    if (prog) Pmr171ModeKey_Prog(1);
     if (want.set && !tx && !cui.scanning && !Pmr171TxProtect_RestorePending()) apply_named();   /* recall-keyed-8: the one apply, at RX */
     if (swap_pend && !want.set) { const uint8_t w = swap_pend; swap_pend = 0; ab_now(w); }   /* recall-keyed-14, -15: asked keyed (a guard, review-260l R3a), its RESTORE now in effect */
+    if (prog) Pmr171ModeKey_Prog(0);
     /* recall-keyed-3: the draw waits while keyed or a key-up is asked, so a key's note in the asked window shows at RX,
      * once, not before the TX screen. An unkey clears ptt_req (Request_TxOff) and never sets it: no asked window at RX. */
     /* stock-back-4: nor over the update's question; its end draws the list again */

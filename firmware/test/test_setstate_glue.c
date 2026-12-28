@@ -50,7 +50,7 @@ static int set_step = -1;                               /* steps-usb: the step t
 static int RadioManagement_SetPowerStep(uint8_t st) { set_step = st; return 0; }
 static int set_applies, power_after;                    /* fix-374: the move applied before the message's power */
 static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; (void)l; power_after = set_applies; }
-static int hand, hand_tune = -1, hand_mode = -1, dial_calls;   /* app-hand: whose set it is, as the band move and the mode saw it */
+static int hand, hand_tune = -1, hand_mode = -1, hand_apply = -1, dial_calls;   /* app-hand: whose set it is, as the band move and the mode saw it */
 static void Pmr171ModeKey_Hand(int on) { hand = on; }
 static void Pmr171UiKeys_TuneDial(uint32_t hz) { dial_calls++; tuned_hz = hz; hand_tune = hand; }
 static void Pmr171UiKeys_TuneBand(uint32_t hz) { hand_tune = hand; tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
@@ -65,7 +65,7 @@ static uint32_t stop_hz;
 static uint32_t asked_hz;
 static int applied_at_tune;
 static int Pmr171ChanUi_RemoteSet(uint32_t hz) { stops++; asked_hz = hz; if (stop_hz) df.tune_new = stop_hz; return 0; }
-static void Pmr171ChanUi_RemoteApply(void) { set_applies++; applied_at_tune = tune_calls; }
+static void Pmr171ChanUi_RemoteApply(void) { hand_apply = hand; set_applies++; applied_at_tune = tune_calls; }
 
 /* fix-374-2: a power ends a scan first, as RemoteWill's level; the TX frequency through RemoteB, split as before the end */
 #define PMR171_RK_POWER 0x04u
@@ -94,9 +94,9 @@ static void by_hand(void)
         const bool lm = link_mode;
         link_mode = true;
         const int t = tune_calls, d = dial_calls;
-        hand_tune = hand_mode = -1;
+        hand_tune = hand_mode = hand_apply = -1;
         CHECK(set_state(&m, 1) && tuned_hz == 14230000u && hand == 0);
-        CHECK(hand_tune == (by > 0) && hand_mode == (by > 0));
+        CHECK(hand_tune == (by > 0) && hand_mode == (by > 0) && hand_apply == (by > 0));
         CHECK(tune_calls - t == (by != 2) && dial_calls - d == (by == 2));
         link_mode = lm;
     }

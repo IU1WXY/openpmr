@@ -32,9 +32,9 @@ _Static_assert(UK_SB_KEEP_IDS == PMR171_SB_KEEP_IDS && EEPROM_PMR171_SB_KEEP + P
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72, sideband-auto: a mode on its start side from uk_sb_rows, not
                                                    * a pick, until the user's first; UK_MODES none */
 static uint32_t sb_old;                    /* sb-pick: modes whose pick an older build saved (uk_sb_old) */
-static uint8_t sb_hold = UK_MODES, sb_hold_lsb;   /* sb-pick: a mode a program set on its recommended side: no pick, but held
-                                                   * (RAM) over the program's own band changes; UK_MODES none */
-static bool sb_prog;                       /* sb-pick: a program's set or move is under way (ProgSide, Prog) */
+static uint8_t sb_hold = UK_MODES, sb_hold_lsb;   /* sb-pick: a mode whose side a program named: held (RAM) over the program's
+                                                   * own frequency, band and VFO sets; UK_MODES none */
+static bool sb_prog;                       /* sb-pick: a program's move is under way (Prog) */
 static bool sb_by_hand;                    /* app-hand: what the link sets now is a person's tap in the app (Hand) */
 static uint8_t last_heard = UK_MODES, last_dmod;   /* decoder-side: Now's mode and demod at its last look */
 static uint8_t voice_dm, voice_band = 0xFFu;   /* decoder-side 2: voice SSB's last side, and the band it was on */
@@ -89,8 +89,7 @@ static void sb_hand(unsigned h, int lsb)
     uk_sb_mark(pmr171_sb_keep, sb_mem, sb_old);
     sb_auto = kept ? UK_MODES : (uint8_t)h;
     sb_auto_lsb = (uint8_t)lsb;
-    sb_hold = !kept && sb_prog ? (uint8_t)h : UK_MODES;
-    sb_hold_lsb = (uint8_t)lsb;
+    sb_hold = UK_MODES;   /* a program's: ProgSide holds it after this */
 }
 
 /* the side mode m goes on at hz, no pick made: the side a program holds while it moves, else uk_sb_side's. Any other
@@ -99,7 +98,7 @@ static int sb_at(unsigned m, uint32_t hz)
 {
     if (!sb_prog) sb_hold = UK_MODES;
     const int lsb = m == sb_hold ? sb_hold_lsb : uk_sb_side(sb_mem, m, hz);
-    sb_auto = sb_mem[m] ? UK_MODES : (uint8_t)m;
+    sb_auto = sb_mem[m] && uk_sb_pick(sb_mem, m) == lsb ? UK_MODES : (uint8_t)m;   /* a held side beside the user's pick is none */
     sb_auto_lsb = (uint8_t)lsb;
     return lsb;
 }
@@ -147,12 +146,16 @@ unsigned Pmr171ModeKey_Now(void)
     return h;
 }
 
-/* sb-pick: a program (CAT, the link) has set the mode or its side: looked at now, at the dial it was set at */
+/* sb-pick: a program (CAT, the FT-817 set, the link) named the side now in use, new or in use already: looked at now, at the
+ * dial it was set at, and held over the program's own moves */
 void Pmr171ModeKey_ProgSide(void)
 {
-    sb_prog = !sb_by_hand;
-    (void)Pmr171ModeKey_Now();
-    sb_prog = false;
+    const unsigned h = Pmr171ModeKey_Now();
+    const int lsb = sb_now(h);
+    if (sb_by_hand || lsb < 0)
+        return;
+    sb_hold = (uint8_t)h;
+    sb_hold_lsb = (uint8_t)lsb;
 }
 
 /* sb-pick: around a program's own band change or VFO swap: a side it set stays, as it did when every side was a pick */
@@ -161,6 +164,7 @@ void Pmr171ModeKey_Prog(int on)
     if (on) (void)Pmr171ModeKey_Now();   /* the user's own flip since the last look first */
     sb_prog = on && !sb_by_hand;
 }
+int Pmr171ModeKey_InProg(void) { return sb_prog; }
 
 /* app-hand: around a STATE_SET that a person made in the app (OPROTO_SET_BY): its side and its moves go by the radio's own
  * keys' rule, not a program's */
@@ -469,7 +473,7 @@ static int mk_set(unsigned m)
 }
 
 /* a side a channel, a scan or the VFO's return set (apply_named), not the user: no pick. Now is called before it. ch:
- * the channel, NO_CHAN for none */
+ * the channel, NO_CHAN for none. A program's own move off a channel (Prog) keeps the side it holds */
 void Pmr171ModeKey_NotPick(uint16_t ch)
 {
     on_chan = ch;
@@ -477,7 +481,8 @@ void Pmr171ModeKey_NotPick(uint16_t ch)
     const int lsb = sb_now(h);
     last_heard = (uint8_t)h;
     last_dmod = ts.dmod_mode;
-    sb_auto = sb_hold = UK_MODES;
+    sb_auto = UK_MODES;
+    if (!sb_prog || ch != NO_CHAN) sb_hold = UK_MODES;
     stop_owed = 0;
     if (lsb >= 0 && !(sb_mem[h] && uk_sb_pick(sb_mem, h) == lsb)) { sb_auto = (uint8_t)h; sb_auto_lsb = (uint8_t)lsb; }
 }
