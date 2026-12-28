@@ -59,7 +59,7 @@ typedef enum {
     TXC_BAD,        /* a frequency outside the BK4819 or Si5351 ranges */
     TXC_NK_IQ,      /* SSB, CW, or a translated AM/FM: the exciter's mirror (txc_iq_path) not known */
     TXC_NK_IF,      /* txif-import: a key-up that uses the IF with the unit's TX IF not loaded or out of range */
-    TXC_NK_VU,      /* vu-2m-drive: a band that keys by the BK4819's own FM alone (TXC_VU_CHIP), in another mode (70) */
+    TXC_NK_VU,      /* vu-2m-drive: a band that keys by the BK4819's own FM alone (TXC_VU_CHIP), in another mode (70); vu-open: and FM by the IF path on 2 m and 70 cm */
     TXC_NK_VU_MIC,  /* there in FM, the sound not the microphone's: that chip takes no other (80) */
     TXC_NK_VU_NARROW, /* there in FM from the microphone, with the 5 kHz deviation (81) */
 } txc_refuse_t;

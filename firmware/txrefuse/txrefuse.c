@@ -4,18 +4,20 @@
 #include "txrefuse.h"
 #include "vu_open.h"
 #ifndef TXR_SPUR_2M_SHUT
-#define TXR_SPUR_2M_SHUT   (PMR171_VU_OPEN < 1)
+#define TXR_SPUR_2M_SHUT   (!(PMR171_VU_OPEN & VU_2M_SB))
 #endif
-/* vu-open: FM alone until the other modes open; then what is left of 70 is another mode beside the two bands */
-#if PMR171_VU_OPEN >= 1
+/* vu-open: 70 says FM alone until sideband opens on a band: from then on it is a mode this band is shut in; 80 is then sideband's too */
+#if PMR171_VU_OPEN & VU_2M_SB
 #define SPUR_SAYS "TX off: stray signals, 10 and 6 m"
 #else
 #define SPUR_SAYS "TX off: stray signals, 10/6/2 m"
 #endif
-#if PMR171_VU_OPEN >= 3
+#if PMR171_VU_OPEN & (VU_2M_SB | VU_70_SB)
 #define VU_MODE_SAYS "TX off: this mode not on this band"
+#define VU_MIC_SAYS "TX off: needs mic audio here"
 #else
 #define VU_MODE_SAYS "TX off: FM only on this band"
+#define VU_MIC_SAYS "TX off: 70 cm needs mic audio"
 #endif
 
 _Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXR_STORE == (int)TXP_REFUSED_STORE
@@ -92,7 +94,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_SPUR]            = { SPUR_SAYS, 1 },   /* spur-guard */
     [TXR_NO_POWER]        = { "TX off: no power measured", 0 },   /* tx-guards: the protection shows its own two lines */
     [TXR_VU_LOW]          = { "TX off: too little power here", 0 },   /* vu-join: the protection shows its own two lines */
-    [TXR_VU_MIC]          = { "TX off: 70 cm needs mic audio", 1 },
+    [TXR_VU_MIC]          = { VU_MIC_SAYS, 1 },
     [TXR_VU_NARROW]       = { "TX off: 70 cm: narrow FM only", 1 },
     [TXR_VU_WATT]         = { vu_watt, 1 },
     [TXR_IMAGE_CUT]       = { "TX off: firmware not complete", 1 },   /* join-6: write it again */

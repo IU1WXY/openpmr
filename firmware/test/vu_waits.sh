@@ -1,17 +1,83 @@
 #!/bin/sh
-# vu-open: each number on vu_open.h's list, left alone as nobody has read it while the rest are made up: the build with the switch at that
-# number's step must stop and name it, the one a step before must not; and docs/reports/vu-open.md names it. $1: the compiler and its flags.
+# vu-open: what stops the build with a step of PMR171_VU_OPEN open. $1: the compiler and its flags; $2: test_vu_open's sources.
+# Each number below is set back to what it holds unread, the rest made up (vu_made.inc): that step must stop and name it, the others build. So must a
+# number out of reason, and a stray signal unread or over the stock's. The names and steps are here a second time, so that one dropped from vu_open.h's
+# lists, or put at another step, fails. Then each step on the file's own numbers: what it still waits on, or its key-ups once it builds.
 set -eu
-cc=$1 list=$(sed -n 's/^ *X(\([123]\), \([A-Z0-9_]*\),.*/\1:\2/p' meters/vu_open.h) n=0
+cc=$1 src=$2
 dir=$(mktemp -d) && trap 'rm -rf "${dir:?}"' EXIT
-build() { $cc -include test/vu_made.inc "$@" -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; }
-build -DPMR171_VU_OPEN=3 || { cat "$dir/err"; echo "vu waits: the switch open on made-up numbers doesn't build"; exit 1; }
-for e in $list; do
-    step=${e%%:*} name=${e#*:} n=$((n + 1))
-    build -DPMR171_VU_OPEN="$step" -DLEAVE_"$name" && { echo "vu waits: $name unread, and step $step builds"; exit 1; }
-    grep -q "$name still waits on the bench" "$dir/err" || { head -5 "$dir/err"; echo "vu waits: $name: stopped by something else"; exit 1; }
-    build -DPMR171_VU_OPEN=$((step - 1)) -DLEAVE_"$name" || { head -5 "$dir/err"; echo "vu waits: $name stops step $((step - 1)) too"; exit 1; }
-    grep -q "\`$name\`" ../docs/reports/vu-open.md || { echo "vu waits: $name isn't in docs/reports/vu-open.md"; exit 1; }
+no() { echo "vu waits: $*"; exit 1; }
+build() { o=$1; shift; $cc -include test/vu_made.inc -DPMR171_VU_OPEN="$o" "$@" -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; }
+# stops OPEN WORDS -D...: that build must fail, and say the words
+stops() { o=$1 w=$2; shift 2; if build "$o" "$@"; then no "step $o with $*: builds"; fi; grep -qF -- "$w" "$dir/err" || { head -5 "$dir/err"; no "step $o with $*: stopped by something else than \"$w\""; }; }
+builds() { build "$@" || { head -5 "$dir/err"; no "step $*: doesn't build"; }; }
+
+numbers='1:VU70_CHIP_REV_LINE:0.0f 1:VU70_CHIP_LEAST_W:3.0f 1:VU70_HZ_CHIP:432000000u 1:VU70_HOLD:0u 2:VU2M_REV_LINE:0.0f 2:VU2M_LEAST_W:2.0f 2:VU2M_TONES_READ:0u
+4:VU70_REV_LINE:0.0f 4:VU70_LEAST_W:3.0f 4:VU70_LOW_READ:0u 4:VU70_MID_READ:0u 4:VU70_SUPPLY_READ:0u 4:VU70_SETTLE:250u 4:VU70_TONES_READ:0u'
+strays='1:VU70_FM_LOW_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_446_DBM:VU70_FM_STOCK_DBM 2:VU2M_SB_WEAK_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_1W_DBM:VU2M_SB_STOCK_DBM
+2:VU2M_SB_3W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_5W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_3W_DBM:VU2M_SB_STOCK_DBM
+2:VU2M_SB_HI_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_HI_3W_DBM:VU2M_SB_STOCK_DBM 4:VU70_SB_430_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_446_DBM:VU70_SB_STOCK_DBM
+4:VU70_SB_449_DBM:VU70_SB_STOCK_DBM'
+
+for o in 0 1 2 3 4 5 6 7; do builds $o; done
+n=0
+for e in $numbers; do
+    bit=${e%%:*} was=${e##*:} name=${e#*:} name=${name%:*} n=$((n + 1))
+    # as the step's row has it: X(bit, name, was, "row", 1 once confirmed as it stands)
+    row=$(sed -n "s/^ *X(\(VU_[A-Z0-9_]*\), $name, \([^,]*\), \".*\", \([01]\)).*/\1 \2 \3/p" meters/vu_open.h)
+    case "$bit $row" in "1 VU_70_FM $was "[01] | "2 VU_2M_SB $was "[01] | "4 VU_70_SB $was "[01]) ;; *) no "$name isn't in vu_open.h's list at step $bit with $was: \"$row\"";; esac
+    grep -q "\`$name\`" ../docs/reports/vu-open.md || no "$name isn't in docs/reports/vu-open.md"
+    if [ "${row##* }" = 1 ]; then builds "$bit" "-D$name=$was"; continue; fi
+    stops "$bit" "$name still waits on the bench" "-D$name=$was"
+    stops 7 "$name still waits on the bench" "-D$name=$was"
+    builds $((7 - bit)) "-D$name=$was"
 done
-[ "$n" -ge 1 ] || [ "$(grep -c '^ *X(' meters/vu_open.h)" = 0 ] || { echo "vu waits: the list wasn't read"; exit 1; }
-echo "vu waits: $n numbers, each stops its step"
+[ "$(grep -c '^ *X(VU_[A-Z0-9_]*, [A-Z0-9_]*, [^,]*, ".*", [01])' meters/vu_open.h)" = "$n" ] || no "vu_open.h lists another number: put it here too"
+# every number of vu_bench.h that a build can set is on one of the two lists
+for name in $(sed -n 's/^#ifndef \(VU[A-Z0-9_]*\)$/\1/p' meters/vu_bench.h); do
+    case "$name" in VU_BENCH_H | VU2M_GAIN | *_DBM) continue;; esac
+    case "$numbers" in *":$name:"*) ;; *) no "$name of vu_bench.h is on no list";; esac
+done
+
+w=0
+out() { w=$((w + 1)); stops "$@"; }
+out 2 "VU2M_REV_LINE is out of reason" -DVU2M_REV_LINE=4700.0f
+out 2 "VU2M_REV_LINE is out of reason" -DVU2M_REV_LINE=35.0f
+out 2 "VU2M_REV_LINE is out of reason" -DVU2M_REV_LINE=72.0f
+out 1 "VU70_CHIP_REV_LINE is out of reason" -DVU70_CHIP_REV_LINE=47.0f     # 2 m's in 70 cm's place
+out 1 "VU70_CHIP_REV_LINE is out of reason" -DVU70_CHIP_REV_LINE=20.0f
+out 4 "VU70_REV_LINE is out of reason" -DVU70_REV_LINE=47.0f
+out 4 "VU70_REV_LINE is out of reason" -DVU70_REV_LINE=20.0f
+out 2 "VU2M_LEAST_W: SWR 2 doesn't show" -DVU2M_LEAST_W=1.1f
+out 1 "VU70_CHIP_LEAST_W: SWR 2 doesn't show" -DVU70_CHIP_LEAST_W=1.9f
+out 4 "VU70_LEAST_W: SWR 2 doesn't show" -DVU70_LEAST_W=1.6f
+out 2 "VU2M_LEAST_W: no room" -DVU2M_LEAST_W=21.0f
+out 1 "VU70_CHIP_LEAST_W: no room" -DVU70_CHIP_LEAST_W=4.0f
+out 4 "VU70_LEAST_W: no room" -DVU70_LEAST_W=26.0f
+for hz in 430000000u 446000000u 43300000u 4330000000u; do out 1 "VU70_HZ_CHIP is out of reason" -DVU70_HZ_CHIP=$hz; done
+builds 7 -DVU2M_REV_LINE=36.0f -DVU70_REV_LINE=41.9f -DVU70_CHIP_REV_LINE=21.1f
+
+s=0
+for e in $strays; do
+    bit=${e%%:*} stock=${e##*:} name=${e#*:} name=${name%:*} s=$((s + 1))
+    row=$(sed -n "s/^ *X(\(VU_[A-Z0-9_]*\), $name, [0-9.]*f, \([A-Z0-9_]*\), \".*/\1 \2/p" meters/vu_open.h)
+    case "$bit $row" in "1 VU_70_FM $stock" | "2 VU_2M_SB $stock" | "4 VU_70_SB $stock") ;; *) no "$name isn't in vu_open.h's list at step $bit beside $stock: \"$row\"";; esac
+    grep -q "\`$name\`" ../docs/reports/vu-open.md || no "$name isn't in docs/reports/vu-open.md"
+    stops "$bit" "$name beside $stock isn't read" "-D$name=VU_NOT_READ"
+    stops "$bit" "$name is over $stock" "-D$name=($stock+0.1f)"
+    stops "$bit" "$name beside $stock isn't read" "-D$stock=VU_NOT_READ"
+    builds $((7 - bit)) "-D$name=VU_NOT_READ"
+done
+[ "$(grep -c '^ *X(VU_[A-Z0-9_]*, [A-Z0-9_]*_DBM, ' meters/vu_open.h)" = "$s" ] || no "vu_open.h lists another stray signal: put it here too"
+echo "vu waits: $n numbers and $s stray signals each stop their step alone, and so do $w wrong numbers"
+
+for o in 1 2 4; do
+    if $cc -DPMR171_VU_OPEN=$o -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; then
+        # shellcheck disable=SC2046,SC2086
+        $cc -DPMR171_VU_OPEN=$o $(printf '%s\n' $src | sort -u) -o "$dir/own" -lm
+        timeout 300 "$dir/own" || no "step $o on the file's own numbers"
+    else
+        grep -q 'static assertion failed' "$dir/err" || { head -5 "$dir/err"; no "step $o on the file's own numbers: stopped by something else"; }
+        echo "vu waits: step $o on the file's own numbers waits for$(sed -n 's/.*static assertion failed: "\([A-Z0-9_]*\).*/ \1/p' "$dir/err" | sort -u | tr -d '\n')"
+    fi
+done

@@ -117,4 +117,56 @@
 #define VU70_SETTLE 250u
 #endif
 
+/* vu-open: the strongest stray signal of each path and of the stock beside it, dBm at the port, 12.0 V, the 40 dB attenuator taken off (VU_STRAYS
+ * in vu_open.h has the rows and the watts).  Read as single sweeps or max hold; two runs of one line differ by about 0.5 dB */
+#define VU_NOT_READ (-999.0f)
+#ifndef VU70_FM_STOCK_DBM
+#define VU70_FM_STOCK_DBM (-11.0f)     /* 2nd harmonic, 446.000, 6.8 W: -11 to -14 */
+#endif
+#ifndef VU70_FM_446_DBM
+#define VU70_FM_446_DBM (-17.1f)     /* 2nd harmonic, level 1 */
+#endif
+#ifndef VU70_FM_LOW_DBM
+#define VU70_FM_LOW_DBM VU_NOT_READ
+#endif
+#ifndef VU2M_SB_STOCK_DBM
+#define VU2M_SB_STOCK_DBM 4.8f     /* dial less twice the IF, 146.520 USB: the highest of 16 sweeps */
+#endif
+#ifndef VU2M_SB_WEAK_DBM
+#define VU2M_SB_WEAK_DBM VU_NOT_READ
+#endif
+#ifndef VU2M_SB_1W_DBM
+#define VU2M_SB_1W_DBM 4.5f     /* the oscillator, as the next two */
+#endif
+#ifndef VU2M_SB_3W_DBM
+#define VU2M_SB_3W_DBM 2.5f
+#endif
+#ifndef VU2M_SB_5W_DBM
+#define VU2M_SB_5W_DBM (-2.5f)
+#endif
+#ifndef VU2M_SB_LO_1W_DBM
+#define VU2M_SB_LO_1W_DBM VU_NOT_READ
+#endif
+#ifndef VU2M_SB_LO_3W_DBM
+#define VU2M_SB_LO_3W_DBM VU_NOT_READ
+#endif
+#ifndef VU2M_SB_HI_1W_DBM
+#define VU2M_SB_HI_1W_DBM VU_NOT_READ
+#endif
+#ifndef VU2M_SB_HI_3W_DBM
+#define VU2M_SB_HI_3W_DBM VU_NOT_READ
+#endif
+#ifndef VU70_SB_STOCK_DBM
+#define VU70_SB_STOCK_DBM VU_NOT_READ     /* 446.000 USB: +6.8 to +18.1 with its carrier full, in four sweeps: row C */
+#endif
+#ifndef VU70_SB_430_DBM
+#define VU70_SB_430_DBM 9.0f     /* dial less twice the IF */
+#endif
+#ifndef VU70_SB_446_DBM
+#define VU70_SB_446_DBM 8.4f     /* the image */
+#endif
+#ifndef VU70_SB_449_DBM
+#define VU70_SB_449_DBM 8.7f     /* the image */
+#endif
+
 #endif

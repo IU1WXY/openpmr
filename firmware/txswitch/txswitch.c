@@ -35,7 +35,7 @@ enum { PA, PB };
                                            receive (8 Dec 2026); written as expander bits, not by the relay driver */
 #endif
 #ifndef PMR171_VU_CONFIRM
-#define PMR171_VU_CONFIRM   (PMR171_VU_OPEN >= 2 ? 3 : PMR171_VU_OPEN >= 1 ? 1 : 0)   /* vu-open: a bit a band, 1 2 m, 2 70 cm: 0 refuses it (57) */
+#define PMR171_VU_CONFIRM   (((PMR171_VU_OPEN & VU_2M_SB) ? 1 : 0) | ((PMR171_VU_OPEN & (VU_70_FM | VU_70_SB)) ? 2 : 0))   /* vu-open: a bit a band, 1 2 m, 2 70 cm: 0 refuses it (57) */
 #endif
 #ifndef PMR171_SKIP_FLAG
 #define PMR171_SKIP_FLAG    1           /* known: 0x24033d80 reads 0 keyed (we never skip): the stock's keyed HF reads, 8 Dec 2026 */
@@ -137,12 +137,13 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
  * open yet but FM (70).  Each goes in here, as M(TXP_MODE_CW), when its signal has been looked at on 2 m; all of them:
  * M(TXP_MODE_CW) | M(TXP_MODE_LSB) | M(TXP_MODE_USB) | M(TXP_MODE_AM) | M(TXP_MODE_DIGI).
  * vu-70-side: 70 cm's the same, in TXSW_VU_70_OPEN, with txcarrier.c's TXC_VU_70_IF_READY: without that one they stay refused (70). */
-#define VU_MODES (PMR171_VU_OPEN >= 3 ? M(TXP_MODE_CW) | M(TXP_MODE_LSB) | M(TXP_MODE_USB) | M(TXP_MODE_AM) | M(TXP_MODE_DIGI) : 0u)
+/* vu-open: LSB and USB by the band's own step.  CW, AM and data in none: nobody has read the stock's stray signals in them */
+#define VU_MODES(bit) ((PMR171_VU_OPEN & (bit)) ? M(TXP_MODE_LSB) | M(TXP_MODE_USB) : 0u)
 #ifndef TXSW_VU_2M_OPEN
-#define TXSW_VU_2M_OPEN VU_MODES
+#define TXSW_VU_2M_OPEN VU_MODES(VU_2M_SB)
 #endif
 #ifndef TXSW_VU_70_OPEN
-#define TXSW_VU_70_OPEN VU_MODES
+#define TXSW_VU_70_OPEN VU_MODES(VU_70_SB)
 #endif
 static const struct { uint8_t model, variant; uint32_t lo_hz, hi_hz; uint16_t modes; } vu_modes[] = {
     { TXSW_PMR171, TXSW_ANY_VARIANT, 118000000u, 225000000u, M(TXP_MODE_FM) },   /* 2 m's path */

@@ -438,7 +438,7 @@ static void own_source(uint32_t hz)
     own_ret = false;
 }
 
-#if PMR171_VU_OPEN >= 2 || (defined(PMR171_VU_CONFIRM) && PMR171_VU_CONFIRM)
+#if (PMR171_VU_OPEN & 5) == 5 || (defined(PMR171_VU_CONFIRM) && PMR171_VU_CONFIRM)
 static const int vu_on = 1;
 #else
 static const int vu_on = 0;
