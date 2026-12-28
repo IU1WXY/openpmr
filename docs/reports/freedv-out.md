@@ -57,12 +57,14 @@ A channel record holds a stock CAT mode, and `set_cat_mode` starts plain DIGI fo
 | RAM | waits for the build | waits for the build |
 
 ## Tests
-TESTS_LINE
+On f84015eda, with nothing uncommitted: `armsyn.sh` for the plain, receive-only and dev images, 200 files each, 0 with errors; `test_t9`, `modeset_glue`, `modekey_glue`, `uikeys`, `settings`, `pttend`, `txchain`, `pttover`, `vox_glue` and `uiapps` pass; the app's node tests 963 of 963.
+On fe8ba76ec (the commits after it are documents only): panelsim 270 of 270 scenes, 0 warnings, its keyboard run 0 failed.
+On 6d0002613: the 80 host tests in Done. The modem hosts were built, and an RTTY send read back right; the container run with PC programs was not done.
 
 ## Not done
 - The firmware build and its flash and RAM figures; the full host suite (the merge-check queue); a radio.
 - Other boards' project files (`.cproject`, `.project`, embitz) still list the removed sources.
-- `tools/legacy-symbols.txt` keeps FreeDV's three names, as a guard. The mockups' FreeDV scenes in `tools/mockup-shot.js` are left: they draw the old design page.
+- `tools/legacy-symbols.txt` keeps FreeDV's three names, as a guard. The FreeDV scenes in `tools/mockup-shot.js` are left: they draw the design page, `docs/screen-mockup.html`, which still has FreeDV.
 
 ## Next
 1. The firmware build, by the coordinator's queue; fill in the flash and RAM table.
