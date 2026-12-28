@@ -77,7 +77,26 @@ struct usbq_io {
     void (*cut)(void *ctx);                  /* bytes lost before a packet behind a BYE: the open KISS frame and our decoder's frame end */
     void (*fall)(void *ctx);                 /* usbq-fall: the drain reached a DTR fall: the CAT's bytes handed so far came before it */
     void (*resume)(void *ctx, uint32_t rx_ms);   /* usb-rx-flow: a marked packet, arrived at rx_ms, is next: an open frame's idle time starts there */
+    /* cat-unkey-3: how much of a CAT packet comes before one of our frames joined to it (n: all of it) */
+    uint32_t (*cat_len)(void *ctx, const uint8_t *p, uint32_t n);
 };
+
+/* cat-unkey-3: a CAT program's PTT off among the bytes the link gets, so that a stop always works: the
+ * FT-817's (five bytes, the last 88) and the stock's frame. The stock's is looked for in every byte: its
+ * CRC makes a chance match out of the question. The FT-817's only in bytes that belong to no frame of
+ * ours or KISS's (ours): four zeros and 88 anywhere in them, or an 88 that ends a command counted from
+ * a packet's start. */
+#define USBQ_STOP_LEN 9u
+#define USBQ_STOP_MS  300u   /* a command left unfinished this long is dropped, as the FT-817 driver does */
+struct usbq_stop {
+    uint8_t  all[USBQ_STOP_LEN], cat[4];     /* the last bytes, and the last that are the CAT's */
+    uint8_t  n5;                             /* bytes of the FT-817 command under way */
+    bool     stock, start;                   /* the CAT's packet is the stock's; a packet began since its last byte */
+    uint32_t ms;
+};
+bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, bool ours, uint32_t ms);
+/* the byte the drain is handing to link() starts a packet */
+bool usbq_at_start(const struct usbq *q);
 
 void usbq_init(struct usbq *q);
 /* USB interrupt: 1 when the packet is queued, 0 when it is the CAT's, -1 when the ring was full

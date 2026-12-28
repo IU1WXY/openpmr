@@ -1679,6 +1679,7 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
 {
     struct oproto_link *l = ctx;
     struct oproto_msg m;
+    l->heard_ms = l->now_ms;
     uint8_t from = oproto_type_from(type);
     if (!from) { link_error(l, OPE_UNKNOWN_TYPE, type, seq, 0); return; }
     if (!(from & 1)) { link_error(l, OPE_WRONG_SIDE, type, seq, 0); return; }
@@ -1696,6 +1697,10 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
     }
     switch (type) {
     case OP_HELLO:                  /* a new session: nothing carries over from the last one */
+        if (l->hello_why) {
+            const uint8_t why = l->hello_why(l->ctx);
+            if (why) { link_error(l, OPE_BUSY, type, seq, why); return; }
+        }
         link_drop_ptt(l, OPP_LINK_CLOSED, false);
         l->access = OPA_LISTEN;
         l->hello = 1;

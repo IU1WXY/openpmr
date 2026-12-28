@@ -98,4 +98,10 @@ void Pmr171Cat_SetSplit(int on);   /* dead-keys: the SPLIT key, through glue_set
  * it, else nonzero (NACK) and nothing written (mw_ee_write). cat_ptt: the FT-817 driver's own PTT. */
 int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt);
 #define FT817_PORT_MIXED 0xFFu   /* Ft817Cat_CmdPort: the command's five bytes came on more than one link */
+#define PMR171_FT817_ROOM 511u   /* the FT-817 driver's buffer when empty (CAT_BUFFER_SIZE - 1) */
+/* cat-unkey-3: a CAT program and a link session on one port (0 USB, 1 Bluetooth) */
+uint32_t Pmr171Cat_LinkAt(const uint8_t *p, uint32_t n);   /* where in a CAT packet one of our frames begins; n: nowhere */
+int  Pmr171Cat_KeyedOn(int bt, int rts_held);   /* a CAT program transmits over it */
+void Pmr171Cat_UsbStop(void);                   /* its PTT off came inside the session on USB */
+void Pmr171Cat_PortSilent(int bt);              /* the session ended with 5 s of silence */
 #endif /* PMR171_CAT_GLUE_H */

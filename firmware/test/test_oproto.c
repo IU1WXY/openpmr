@@ -1820,6 +1820,37 @@ static void t_rxaudio_hold(void)
 }
 
 /* ctl-vfo: VFO_CTL, u8 action and s16 value, control, checked as the radio checks it */
+/* cat-unkey-3: a HELLO the port can't take: ERROR 7 with the reason, and the link as it was; heard_ms: whole frames */
+static uint8_t why_now, why_out[OPROTO_FRAME_MAX];
+static int why_msgs;
+static uint8_t why_fn(void *c) { (void)c; return why_now; }
+static void why_send(void *c, const uint8_t *f, size_t n) { (void)c; memcpy(why_out, f, n); }
+static void why_msg(void *c, struct oproto_link *l, uint8_t s, const struct oproto_msg *m) { (void)c; (void)l; (void)s; (void)m; why_msgs++; }
+static void t_hello_why(void)
+{
+    static const struct oproto_handlers WH = { why_send, why_msg, NULL, NULL, NULL };
+    struct oproto_link l;
+    struct oproto_msg m = { .type = OP_HELLO };
+    uint8_t f[OPROTO_FRAME_MAX];
+    m.u.hello.major = OPROTO_MAJOR; m.u.hello.max_payload = 256;
+    const size_t n = oproto_frame_msg(&m, 9, f, sizeof f);
+    oproto_link_init(&l, OPL_USB, 6, 0, 0, &WH, NULL);
+    l.hello_why = why_fn;
+    why_now = OPE_WHY_CAT_KEYED;
+    oproto_link_rx(&l, f, n, 100);
+    CHECK(why_out[4] == OP_ERROR && why_out[6] == OPE_BUSY && why_out[7] == OP_HELLO && why_out[8] == 9 && why_out[9] == OPE_WHY_CAT_KEYED, "HELLO refused: ERROR 7 1");
+    CHECK(!l.hello && why_msgs == 0 && l.heard_ms == 100, "and no session");
+    why_now = 0;
+    oproto_link_rx(&l, f, n, 200);
+    CHECK(why_out[4] == OP_HELLO_ACK && l.hello && why_msgs == 1 && l.heard_ms == 200, "then taken");
+    why_now = OPE_WHY_CAT_KEYED;
+    l.access = OPA_CONTROL;
+    oproto_link_rx(&l, f, n, 300);
+    CHECK(l.hello && l.access == OPA_CONTROL && why_msgs == 1, "a refused HELLO in a session leaves it as it was");
+    oproto_link_rx(&l, f, n - 1, 400);
+    CHECK(l.heard_ms == 300, "a frame not whole isn't heard");
+}
+
 static void t_vfo_ctl(void)
 {
     struct oproto_msg m, d;
@@ -1873,6 +1904,7 @@ int main(void)
     t_wspr();
     t_sat();
     t_diag();
+    t_hello_why();
     t_vectors();
     printf("oproto: %d failed\n", fails);
     return fails != 0;

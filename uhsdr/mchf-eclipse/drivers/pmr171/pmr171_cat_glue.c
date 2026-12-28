@@ -68,6 +68,7 @@ void       Ft817Cat_NoteFall(void);                      /* cat-unkey: USB DTR f
 uhsdr_bool Ft817Cat_TakeFall(uint32_t *fall);            /* the live fall's count; retired once passed */
 uint32_t   Ft817Cat_KeyAt(void);                         /* that count up to the command that keyed */
 uhsdr_bool Ft817Cat_KeyRts(void);                        /* the key-up was the virtual RTS PTT's */
+uhsdr_bool Ft817Cat_KeyedNext(uint8_t port);         /* cat-unkey-3: keyed on this link once its waiting commands ran */
 uint8_t    Ft817Cat_CmdPort(void);                       /* the link of the command running now */
 void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CatPttActive(void);
@@ -196,6 +197,14 @@ static uint32_t pmr_ring_room(void)
 {
     return PMR171_RX_SIZE - 1u - (rx_head - rx_tail + PMR171_RX_SIZE) % PMR171_RX_SIZE;
 }
+/* a packet the stock CAT's frames start in. cat-unkey-3: a lone A5 too, where an FT-817 command would start (none
+ * starts so), as a frame cut behind its first byte lost its PTT off */
+static bool stock_first(const uint8_t *buf, uint32_t len)
+{
+    if (len == 1 && buf[0] == 0xA5)
+        return (PMR171_FT817_ROOM - Ft817Cat_Room()) % 5u == 0;
+    return len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5;
+}
 /* usb-rx-flow: which ring the next packet goes to is known only once it is here, so each needs the
  * room. All three are emptied by every main-loop pass in every mode, so none holds the port for
  * good. What else fills them (the serial port, the hand-off behind a BYE) leaves this room alone. */
@@ -271,12 +280,52 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
             usb_dropped(buf, len);
         if (r != 0)
             return;
+        /* cat-unkey-3: one of our frames joined behind the CAT's bytes is ours; as FT-817 bytes it could key */
+        const uint32_t cut = Pmr171Cat_LinkAt(buf, len);
+        if (cut < len && Pmr171Oproto_UsbReceive(buf + cut, len - cut) > 0)
+            len = cut;
     }
 #endif
     cat_take(buf, len, HAL_GetTick());
 }
 
 #ifdef PMR171_BOARD
+/* cat-unkey-3: where in a CAT packet one of our frames begins, n for nowhere: C3 5A (or a C3 the packet ends on)
+ * where a command would, behind whole stock frames or FT-817 commands. No FT-817 command starts C3 5A. The USB
+ * interrupt, or the main loop's drain. */
+uint32_t Pmr171Cat_LinkAt(const uint8_t *p, uint32_t n)
+{
+    uint32_t i = 0;
+    while (i + 5u <= n && p[i] == 0xA5 && p[i + 1u] == 0xA5 && p[i + 2u] == 0xA5 && p[i + 3u] == 0xA5)
+        i += 5u + p[i + 4u];                 /* a stock frame: its LEN counts what follows it */
+    if (i != 0)
+        return i < n && p[i] == 0xC3 && (i + 1u == n || p[i + 1u] == 0x5A) ? i : n;
+    if (pmr_open || (n >= 2 && p[0] == 0xA5 && p[1] == 0xA5))
+        return n;
+    const uint32_t part = (PMR171_FT817_ROOM - Ft817Cat_Room()) % 5u;   /* a command begun by an earlier packet */
+    for (i = (5u - part) % 5u; i < n; i += 5u)
+        if (i != 0 && p[i] == 0xC3 && (i + 1u == n || p[i + 1u] == 0x5A))
+            return i;
+    return n;
+}
+/* cat-unkey-3, main loop: a CAT program holds TX over this port (0 USB, 1 Bluetooth), or will once the commands that
+ * came before have run. rts_held: USB's RTS has keyed for a while (rtsrule_holds) */
+int Pmr171Cat_KeyedOn(int bt, int rts_held)
+{
+    const enum cat_iface i = bt ? CAT_IF_BT : CAT_IF_USB;
+    return (cat_ptt_active && cat_ptt_iface == i) || Ft817Cat_KeyedNext((uint8_t)i)
+        || (rts_held && Ft817Cat_CatPttActive() && Ft817Cat_KeyRts());
+}
+/* cat-unkey-3, main loop: a CAT PTT off came inside a link session on USB: what that port's CAT keyed ends, and TX off
+ * is asked as by any CAT PTT off. The link's own key-up: Pmr171Oproto_CatStop */
+void Pmr171Cat_UsbStop(void)
+{
+    if (cat_ptt_iface == CAT_IF_USB)
+        cat_ptt_active = false;
+    if (Ft817Cat_CatPttActive() && Ft817Cat_KeyPort() == (uint8_t)CAT_IF_USB)
+        Ft817Cat_DropPtt();
+    RadioManagement_Request_TxOffCmd();
+}
 /* bye-simple, main loop: the open protocol may take a packet behind a BYE, as a fresh one */
 int Pmr171Cat_UsbLinkMay(void) { return !pmr_open; }
 /* main loop: a packet behind a BYE the open protocol didn't take: the gate's CAT side, as the interrupt */
@@ -288,7 +337,7 @@ int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms)
     __disable_irq();
     /* review-264 R3a: the FT-817 buffer takes the whole packet or none of it (0); the stock
      * ring the same (review-264b N4). usb-rx-flow: and leaves a packet's room, the one asked for */
-    const int room = (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)
+    const int room = (pmr_open || stock_first(buf, len)
                       ? pmr_ring_room() : Ft817Cat_Room()) >= len + PMR171_USB_PKT;
     if (room)
         cat_take(buf, len, at_ms);
@@ -303,7 +352,7 @@ void Pmr171Cat_UsbLost(void) { Ft817Cat_DropPort((uint8_t)CAT_IF_USB); }
 /* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's */
 static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms)
 {
-    if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)) {
+    if (pmr_open || stock_first(buf, len)) {
         pmr_open = true;
         for (uint32_t i = 0; i < len; i++)
             (void)pmr_ring_put(buf[i], at_ms);
@@ -553,6 +602,10 @@ static void glue_set_ptt(bool tx)
 static void glue_ptt_cmd(bool tx)
 {
     glue_set_ptt(tx);
+#ifdef PMR171_BOARD
+    if (!tx && ctx.active == CAT_IF_BT)
+        Pmr171Oproto_CatStop(1);              /* cat-unkey-3: on Bluetooth the CAT hears its PTT off in a link session too */
+#endif
     if (!tx)
         RadioManagement_Released((uint8_t)(1u + (unsigned)ctx.active));
 }
@@ -1512,6 +1565,14 @@ static void cat_link_gone(enum cat_iface i)
         RadioManagement_Request_TxOffCmd();
     }
 }
+
+#ifdef PMR171_BOARD
+/* cat-unkey-3: a link session on USB (0) or Bluetooth (1) ended with 5 s of silence: a CAT key-up from it ends too */
+void Pmr171Cat_PortSilent(int bt)
+{
+    cat_link_gone(bt ? CAT_IF_BT : CAT_IF_USB);
+}
+#endif
 
 /* cat-unkey: the USB interrupt's line-state request (usbd_cdc_if.c), beside the RTS rule's.
  * A fall notes where each CAT path's bytes had got to. */

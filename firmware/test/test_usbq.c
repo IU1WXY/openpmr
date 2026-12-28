@@ -13,6 +13,7 @@
 #include "kissport.h"
 #include "kiss.h"
 #include "oproto.h"
+#include "cat_proto.h"
 
 static int checks, fails;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
@@ -24,7 +25,15 @@ static uint32_t primask;
 static uint32_t __get_PRIMASK(void) { return primask; }
 static void __disable_irq(void) { primask = 1; }
 static void __set_PRIMASK(uint32_t v) { primask = v; }
-enum cat_iface { CAT_IF_USB, CAT_IF_RS232 };
+/* cat-unkey-3: what the CAT's and the link's sides call of each other */
+void Pmr171Oproto_CatStop(int port);
+uint32_t Pmr171Cat_LinkAt(const uint8_t *p, uint32_t n);
+int Pmr171Cat_KeyedOn(int bt, int rts_held);
+void Pmr171Cat_UsbStop(void);
+void Pmr171Cat_PortSilent(int bt);
+#define PMR171_FT817_ROOM 511u
+enum cat_iface { CAT_IF_USB, CAT_IF_RS232, CAT_IF_BT };
+static void RadioManagement_TailLinkGone(uint8_t by) { (void)by; }
 static struct { uint32_t lastbufferadd_time; bool cat_ptt_active; } cat_driver;
 #define TRX_MODE_RX 0   /* txr8-lows L3: cat_tx_idle reads the radio's state */
 static struct { uint32_t sysclock; uint8_t dmod_mode, txrx_mode; bool ptt_req; } ts;
@@ -44,7 +53,7 @@ static uint32_t HAL_GetTick(void) { return tick; }
 static struct usbq opq;
 static volatile uint32_t op_rx_ms;
 #define OP_PORTS 2
-struct opctl { uint8_t access; uint32_t lines; };
+struct opctl { uint8_t access; uint32_t lines; bool ptt; };
 struct op_port {
     struct oproto_link link;
     struct opctl ctl;
@@ -53,6 +62,9 @@ struct op_port {
 static struct op_port ports[OP_PORTS], *P = &ports[0], *set_port;
 static struct kiss_port kp[OP_PORTS];
 static struct { bool hello; } rts;
+static bool rts_old;                        /* rtsrule_holds: RTS keyed a while before the HELLO (its own test: test_rtsrule) */
+static bool rtsrule_holds(void *r, uint32_t at) { (void)r; (void)at; return rts_old; }
+static const bool inited = true;
 static bool hold_on;
 static void (*irq_hook)(void);              /* bye-simple-3: an interrupt during the pass's drain */
 static bool port_hold(const struct op_port *p)   /* the pass's cap */
@@ -72,7 +84,8 @@ static void Pmr171Aprs_KissClosed(int port) { (void)port; }
 static void Pmr171Menu_SetCancel(void) {}
 static int gone_n, gone_port;               /* the update question the port asked for: what it does is test_fwupdate_glue */
 static void Pmr171Update_LinkGone(int port) { gone_n++; gone_port = port; }
-static int opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count) { (void)l; c->lines = count; closes++; return 0; }
+static int opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count) { (void)l; c->lines = count; c->ptt = false; closes++; return 0; }
+static int opctl_stopped(struct opctl *c, struct oproto_link *l, uint32_t now) { (void)l; (void)now; c->ptt = false; return 0; }   /* its own test: test_opctl */
 /* usb_pass, link_closed and Pmr171Oproto_UsbLines (review-264d M1); the RTS rule's claim as rts.hello */
 static bool op_dtr, was_connected, cat_ptt_active;
 static uint32_t op_lines;
@@ -708,6 +721,261 @@ static void wiped(void)
     CHECK(ring_left() == 0, "behind a BYE: %d bytes left", ring_left());
 }
 
+/* ---- cat-unkey-3: a CAT program and a link program on one port ---- */
+static uint8_t stk_on[16], stk_off[16], stk_poll[16], ping[OPROTO_FRAME_MAX];
+static size_t stk_n, stk_pn, pn;
+static uint8_t said[64];                    /* the link's answers: type, and an ERROR's code, type and detail */
+static size_t said_n;
+static void hear(void *c, const uint8_t *f, size_t n)
+{
+    (void)c;
+    struct oproto_msg m;
+    if (said_n + 4 <= sizeof said && n >= 8 && oproto_msg_decode(f[4], f + 6, (uint16_t)(n - 8), &m) == OPE_OK) {
+        said[said_n++] = f[4];
+        said[said_n++] = f[4] == OP_ERROR ? m.u.error.code : 0;
+        said[said_n++] = f[4] == OP_ERROR ? m.u.error.about_type : 0;
+        said[said_n++] = f[4] == OP_ERROR ? m.u.error.detail : 0;
+    }
+}
+static bool refused(size_t i) { return said_n >= 4 * i + 4 && said[4 * i] == OP_ERROR && said[4 * i + 1] == OPE_BUSY && said[4 * i + 2] == OP_HELLO && said[4 * i + 3] == OPE_WHY_CAT_KEYED; }
+static const struct oproto_handlers HB = { hear, on_msg, NULL, NULL, NULL };
+/* the stock CAT's parser and dispatcher: the PTT frame, by its sync; pmr_frame_poll once it is between frames */
+static uint8_t sp[16];
+static size_t sp_n;
+static uint32_t sp_ms;
+static void stock_pass(void)
+{
+    const bool grew = rx_tail != rx_head;
+    if (grew) sp_ms = tick;
+    else if (sp_n && tick - sp_ms >= 500u) sp_n = 0;
+    while (rx_tail != rx_head) {
+        const uint8_t b = rx_buf[rx_tail];
+        rx_tail = (rx_tail + 1u) % PMR171_RX_SIZE;
+        rx_out++;
+        if (sp_n < 4 && b != 0xA5) { sp_n = 0; continue; }
+        if (sp_n == 4 && b == 0xA5) continue;
+        if (sp_n < sizeof sp) sp[sp_n] = b;
+        if (++sp_n >= 5 && sp_n == 5u + sp[4]) {
+            if (sp[4] == 4 && sp[5] == 7 && sp[6] == 0) { cat_ptt_active = RadioManagement_Request_TxOnCat(); cat_ptt_iface = CAT_IF_USB; cat_ptt_at = rx_out; }
+            else if (sp[4] == 4 && sp[5] == 7) { cat_ptt_active = false; RadioManagement_Request_TxOff(); }
+            sp_n = 0;
+        }
+    }
+    if (sp_n == 0) pmr_open = false;
+}
+static void loop1(uint32_t now) { tick = now; stock_pass(); usb_pass(now); ft817_service(); }
+static void beside_open(uint32_t t)
+{
+    fresh();
+    tick = t;
+    cat_fell = ft817_fell = false;
+    ft817_key_rts = rts_old = false;
+    ft817_ptt_iface = CAT_IF_USB;
+    ports[0].ctl = (struct opctl){ 0 };
+    oproto_link_init(&ports[0].link, 0, 0, 0, 0, &HB, &ports[0]);
+    ports[0].link.hello_why = link_hello_why;
+    memset(&cat_stop, 0, sizeof cat_stop);
+    drv = true;
+    said_n = sp_n = 0;
+    Pmr171Cat_UsbLines(3);
+}
+static void host(const uint8_t *p, size_t n, uint32_t now) { tick = now; for (size_t i = 0; i < n; i += 64) Pmr171Cat_UsbReceive(p + i, (uint32_t)(n - i > 64 ? 64 : n - i)); }
+static bool cat_keyed(void) { return cat_driver.cat_ptt_active || cat_ptt_active; }
+static bool keyed_any(void) { return cat_keyed() || ports[0].ctl.ptt; }
+/* the units of a sequence: + and - the CAT's PTT on and off, p its poll, H HELLO, P PING, B BYE, k the link keys here */
+static size_t unit(char c, bool stock_cat, uint8_t *o)
+{
+    static const uint8_t txs[5] = { 0, 0, 0, 0, 0xF7 };
+    const uint8_t *s = c == 'H' ? hello : c == 'P' ? ping : c == 'B' ? bye
+        : stock_cat ? (c == '+' ? stk_on : c == '-' ? stk_off : stk_poll) : (c == '+' ? ptt_on : c == '-' ? ptt_off : txs);
+    const size_t n = c == 'H' ? hn : c == 'P' ? pn : c == 'B' ? bn : stock_cat ? (c == 'p' ? stk_pn : stk_n) : 5;
+    memcpy(o, s, n);
+    return n;
+}
+/* every order, in every way it can come: joined in one packet; cut anywhere in two, a pass between or none; and each
+ * unit a packet of its own, a pass between or none, by the bits of a mask. None leaves the radio keyed after the stop. */
+static void orders(uint32_t t0, const char *at)
+{
+    static const char *const seq[] = { "+H-", "+-H", "H+-", "+HP-", "+pHp-", "+H-H", "+P-", "+B-", "+HH-", "+PH-", "H-", "+H-P", "P+H-", "BH+-", "+HB-", "+-HP", "H+p-p" };
+    uint32_t t = t0;
+    int runs = 0, left = 0, unheard = 0, taken = 0;
+    for (int stock_cat = 0; stock_cat < 2; stock_cat++)
+        for (size_t s = 0; s < sizeof seq / sizeof *seq; s++) {
+            uint8_t all[256];
+            size_t end[8], n = 0, u = 0;
+            for (const char *c = seq[s]; *c; c++) { n += unit(*c, stock_cat, all + n); end[u++] = n; }
+            const bool keyed_first = seq[s][0] == '+' && seq[s][1] == 'H';
+            for (size_t cut = 0; cut < n; cut++)
+                for (int between = 0; between < 2; between++) {
+                    beside_open(t += 1000);
+                    host(all, cut ? cut : n, t);
+                    if (between) loop1(t += 2);
+                    if (cut) host(all + cut, n - cut, t += 1);
+                    for (int i = 0; i < 4; i++) loop1(t += 2);
+                    runs++;
+                    if (keyed_any() && left++ < 5) printf("  %s cat %d cut %zu of %zu pass %d\n", seq[s], stock_cat, cut, n, between);
+                }
+            for (unsigned mask = 0; mask < 1u << u; mask++) {
+                beside_open(t += 1000);
+                bool was = false;
+                for (size_t i = 0; i < u; i++) {
+                    host(all + (i ? end[i - 1] : 0), end[i] - (i ? end[i - 1] : 0), t += 1);
+                    if (mask >> i & 1u) loop1(t += 1);
+                    if (i == 1) was = keyed_any();
+                }
+                for (int i = 0; i < 3; i++) loop1(t += 1);   /* a stock frame handed over is read at the next look, three a pass */
+                runs++;
+                if (keyed_any() && left++ < 5) printf("  %s cat %d mask %x\n", seq[s], stock_cat, mask);
+                if (keyed_first && (mask & 3u) == 3u) { taken += !was; unheard += !refused(0) || (hellos != 0 && seq[s][3] != 'H'); }
+            }
+        }
+    CHECK(runs > 2500 && left == 0, "%s beside: no order leaves the radio keyed after the stop (%d of %d did)", at, left, runs);
+    CHECK(taken == 0 && unheard == 0, "%s beside: a HELLO over a CAT key-up is refused and ends nothing (%d, %d)", at, taken, unheard);
+}
+static void beside(uint32_t t0, const char *at)
+{
+    uint32_t t = t0;
+    for (int stock_cat = 0; stock_cat < 2; stock_cat++) {
+        uint8_t on[16], off[16], poll[16];
+        const size_t cn = unit('+', stock_cat, on), dn = unit('-', stock_cat, off), qn = unit('p', stock_cat, poll);
+        /* 1. keyed by the CAT: a HELLO is refused, the port not claimed, the key-up on; its polls and PTT off act */
+        beside_open(t += 1000);
+        host(on, cn, t);
+        loop1(t += 1);
+        CHECK(cat_keyed(), "%s beside %d: keyed", at, stock_cat);
+        for (int i = 0; i < 3; i++) {
+            host(hello, hn, t += 100);
+            loop1(t += 1);
+            CHECK(refused((size_t)i) && hellos == 0 && !rts.hello && !ports[0].link.hello && cat_keyed() && tx_offs == 0, "%s beside %d: HELLO %d refused, the key-up on", at, stock_cat, i);
+        }
+        host(poll, qn, t += 1);
+        CHECK(!opq.open, "%s beside %d: the CAT's packets go straight to it", at, stock_cat);
+        for (int i = 0; i < 12; i++) loop1(t += 1000);
+        CHECK(cat_keyed() && closes == 0, "%s beside %d: no session's 5 s ends the key-up", at, stock_cat);
+        host(off, dn, t += 1);
+        loop1(t += 1);
+        CHECK(!keyed_any() && tx_offs == 1, "%s beside %d: PTT off to unkeyed in one pass", at, stock_cat);
+        host(hello, hn, t += 1);
+        loop1(t += 1);
+        CHECK(hellos == 1 && rts.hello && said[4 * 3] == OP_HELLO_ACK, "%s beside %d: after the over the HELLO is taken", at, stock_cat);
+        /* 2. the link keys in that session: the CAT's PTT off unkeys in the pass it came in; its polls do nothing */
+        ports[0].ctl.ptt = true;
+        tx_offs = 0;
+        host(poll, qn, t += 1);
+        loop1(t += 1);
+        CHECK(ports[0].ctl.ptt && tx_offs == 0, "%s beside %d: a poll in a session stops nothing", at, stock_cat);
+        host(off, dn, t += 1);
+        loop1(t += 1);
+        CHECK(!ports[0].ctl.ptt && tx_offs == 1, "%s beside %d: a CAT PTT off in a session unkeys the link", at, stock_cat);
+        cat_ptt_active = cat_driver.cat_ptt_active = true;   /* whatever keyed over that port */
+        ft817_key_port = CAT_IF_USB;
+        cat_ptt_iface = CAT_IF_USB;
+        host(off, dn, t += 1);
+        loop1(t += 1);
+        CHECK(!cat_keyed(), "%s beside %d: and a CAT key-up", at, stock_cat);
+        /* 3. the CAT's packets don't keep the session: it ends 5 s after the last frame, and unkeys what the port keyed */
+        host(ping, pn, t += 1);
+        loop1(t);
+        const uint32_t last = t;
+        cat_ptt_active = !(cat_driver.cat_ptt_active = !stock_cat);
+        cat_ptt_iface = ft817_ptt_iface = CAT_IF_USB;
+        closes = tx_offs = 0;
+        while (t - last < 4900u) { host(poll, qn, t += 100); loop1(t); }
+        CHECK(closes == 0 && cat_keyed(), "%s beside %d: still open under 5 s", at, stock_cat);
+        host(poll, qn, t = last + 4999u);
+        loop1(t);
+        CHECK(closes == 0, "%s beside %d: open at 4.999 s", at, stock_cat);
+        loop1(t = last + 5000u);
+        CHECK(closes == 1 && !rts.hello && !keyed_any() && tx_offs == 1, "%s beside %d: closed at 5 s though the CAT sent on, and unkeyed (%d, %d)", at, stock_cat, closes, tx_offs);
+        host(on, cn, t += 1);
+        loop1(t += 1);
+        CHECK(cat_keyed(), "%s beside %d: the port is the CAT's again", at, stock_cat);
+        /* 4. a claim left by a BYE ends 5 s on: that isn't the CAT's silence, its key-up stays */
+        beside_open(t += 1000);
+        host(hello, hn, t);
+        loop1(t += 1);
+        host(bye, bn, t += 1);
+        loop1(t += 1);
+        host(on, cn, t += 1);
+        for (int i = 0; i < 7; i++) loop1(t += 1000);
+        CHECK(closes == 1 && cat_keyed() && tx_offs == 0, "%s beside %d: a BYE's old claim ending leaves the CAT's over on", at, stock_cat);
+    }
+    /* a PING keeps the session, a whole KISS frame too; half of one doesn't */
+    static const uint8_t kf[] = { 0xC0, 0x00, 'a', 'b', 0xC0 };
+    for (int k = 0; k < 3; k++) {
+        beside_open(t += 1000);
+        host(hello, hn, t);
+        loop1(t);
+        for (int i = 0; i < 3; i++) { t += 3000; if (k == 0) host(ping, pn, t); else host(kf, k == 1 ? sizeof kf : 3, t); loop1(t); }
+        CHECK((closes == 0) == (k < 2), "%s beside: what keeps a session open (%d: %d)", at, k, closes);
+    }
+    /* frames still queued at the pass's cap aren't silence */
+    beside_open(t += 1000);
+    host(hello, hn, t);
+    loop1(t);
+    hold_on = true;
+    for (int i = 0; i < 4; i++) { host(ping, pn, t += 2000); loop1(t); }
+    CHECK(closes == 0, "%s beside: a held drain isn't silence", at);
+    hold_on = false;
+    loop1(t += 1);
+    CHECK(closes == 0 && rts.hello, "%s beside: nor after it", at);
+    /* RTS keys: another program's over is left on, the HELLO's own opening isn't */
+    for (int old = 0; old < 2; old++) {
+        beside_open(t += 1000);
+        cat_driver.cat_ptt_active = ft817_key_rts = true;
+        rts_old = old;
+        host(hello, hn, t);
+        loop1(t += 1);
+        CHECK(refused(0) == (old == 1) && hellos == !old, "%s beside: RTS keyed, old %d", at, old);
+    }
+    ft817_key_rts = rts_old = false;
+    /* the serial port's or Bluetooth's key-up isn't USB's */
+    beside_open(t += 1000);
+    cat_driver.cat_ptt_active = true;
+    ft817_key_port = CAT_IF_RS232;
+    ft817_ptt_iface = CAT_IF_RS232;
+    host(hello, hn, t);
+    loop1(t += 1);
+    CHECK(hellos == 1 && cat_keyed(), "%s beside: a key-up from the serial port doesn't refuse USB's HELLO", at);
+    loop1(t += 5001u);
+    CHECK(closes == 1 && cat_keyed(), "%s beside: nor does USB's silence end it", at);
+    CHECK(Pmr171Cat_KeyedOn(1, 0) == 0, "%s beside: not Bluetooth's", at);
+    cat_ptt_active = true;
+    cat_ptt_iface = CAT_IF_BT;
+    CHECK(Pmr171Cat_KeyedOn(1, 0) && !Pmr171Cat_KeyedOn(0, 0), "%s beside: Bluetooth's", at);
+    CHECK(link_hello_why(&ports[1]) == OPE_WHY_CAT_KEYED && link_hello_why(&ports[0]) == 0, "%s beside: the HELLO's own port", at);
+    Pmr171Cat_PortSilent(0);
+    CHECK(cat_ptt_active, "%s beside: USB's silence leaves Bluetooth's", at);
+    Pmr171Cat_PortSilent(1);
+    CHECK(!cat_ptt_active, "%s beside: Bluetooth's own ends it", at);
+    /* a stop's bytes inside one of our frames or KISS's stop nothing; a joined frame can't key as FT-817 bytes */
+    beside_open(t += 1000);
+    host(hello, hn, t);
+    loop1(t);
+    ports[0].ctl.ptt = true;
+    struct oproto_msg m = { .type = OP_PING };
+    m.u.ping.token = 0x88000000u;           /* 00 00 00 88 behind the length's 00 */
+    uint8_t f[OPROTO_FRAME_MAX];
+    host(f, oproto_frame_msg(&m, 0, f, sizeof f), t += 1);
+    static const uint8_t ks[] = { 0xC0, 0x00, 0, 0, 0, 0, 0x88, 1, 0xC0 };
+    host(ks, sizeof ks, t += 1);
+    loop1(t += 1);
+    CHECK(ports[0].ctl.ptt && kiss_n == 1, "%s beside: a stop's bytes inside a frame stop nothing", at);
+    static const uint8_t odd[] = { 1, 2, 3, 4, 0x88 };
+    host(odd, 5, t += 1);
+    loop1(t += 1);
+    CHECK(!ports[0].ctl.ptt, "%s beside: an FT-817 PTT off with other parameters", at);
+    m.u.ping.token = 0x08000000u;           /* the frame's tenth byte 08: as FT-817 bytes, a PTT on */
+    beside_open(t += 1000);
+    uint8_t j[OPROTO_FRAME_MAX + 5];
+    memcpy(j, ptt_off, 5);
+    const size_t jn = oproto_frame_msg(&m, 1, j + 5, OPROTO_FRAME_MAX);
+    CHECK(j[5 + 9] == 0x08, "%s beside: the frame's tenth byte is a PTT on's opcode", at);
+    host(j, 5 + jn, t);
+    loop1(t += 1);
+    CHECK(tx_ons == 0 && ft_op_n == 1 && said[0] == OP_PONG, "%s beside: a frame joined behind a PTT off keys nothing, and is heard (%d, %zu)", at, tx_ons, ft_op_n);
+}
+
 int main(void)
 {
     struct oproto_msg m = { .type = OP_HELLO };
@@ -715,7 +983,16 @@ int main(void)
     hn = oproto_frame_msg(&m, 1, hello, sizeof hello);
     m = (struct oproto_msg){ .type = OP_BYE };
     bn = oproto_frame_msg(&m, 2, bye, sizeof bye);
-    CHECK(hn > 0 && bn > 0, "frames built");
+    m = (struct oproto_msg){ .type = OP_PING };
+    m.u.ping.token = 0x01020304u;
+    pn = oproto_frame_msg(&m, 3, ping, sizeof ping);
+    stk_n = cat_frame_build(stk_on, 0x07, (const uint8_t[]){ 0 }, 1);
+    (void)cat_frame_build(stk_off, 0x07, (const uint8_t[]){ 1 }, 1);
+    stk_pn = cat_frame_build(stk_poll, 0x0B, NULL, 0);
+    CHECK(hn > 0 && bn > 0 && pn > 0 && stk_n == 9 && stk_pn == 8, "frames built");
+    beside(1000u, "t=1000");
+    beside(0xFFFFF000u, "t~2^32");
+    orders(1000u, "t=1000");
     scenarios(1000u, "t=1000");
     scenarios(0x7FFFFF00u, "t~2^31");       /* a long-running connection: tick values across 2^31 */
     scenarios(0xFFFFFF00u, "t~2^32");       /* and across the wrap */

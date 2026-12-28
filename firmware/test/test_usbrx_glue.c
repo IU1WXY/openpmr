@@ -118,6 +118,13 @@ static void Ft817Cat_HandleProtocol(void);
 typedef bool uhsdr_bool;
 static int Pmr171Uart_Send(const uint8_t *b, uint32_t n) { (void)b; (void)n; return 1; }
 static int Pmr171Bt_Send(const uint8_t *b, uint32_t n) { (void)b; (void)n; return 1; }
+/* cat-unkey-3: what the CAT's and the link's sides call of each other */
+void Pmr171Oproto_CatStop(int port);
+uint32_t Pmr171Cat_LinkAt(const uint8_t *p, uint32_t n);
+int Pmr171Cat_KeyedOn(int bt, int rts_held);
+void Pmr171Cat_UsbStop(void);
+void Pmr171Cat_PortSilent(int bt);
+#define PMR171_FT817_ROOM 511u
 int Pmr171Oproto_UsbQueued(void);
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 uint32_t Pmr171Oproto_UsbRoom(void);
@@ -210,6 +217,9 @@ static bool rtsrule_idle(void *r, uint32_t rx, uint32_t now) { (void)r; return r
 static void rtsrule_close(void *r) { (void)r; rts.hello = false; }
 #define Pmr171Aprs_KissAccess(s) ((void)(s), 0)
 #define run(x) ((void)(x))
+static bool rtsrule_holds(void *r, uint32_t at) { (void)r; (void)at; return false; }
+static const bool inited = true;
+static int opctl_stopped(struct opctl *c, struct oproto_link *l, uint32_t now) { (void)c; (void)l; (void)now; return 0; }   /* test_usbq, test_opctl */
 #include "usbrx_link.c"
 #ifdef USBRX_OLD                            /* before: nobody waits for room */
 static void CDC_Rx_Poll(void) {}
@@ -402,6 +412,7 @@ static void fresh(void)
     usbq_init(&opq);
     for (int i = 0; i < 2; i++) kiss_port_init(&kp[i]);
     oproto_link_init(&ports[0].link, 0, 0, 0, 0, &H, NULL);
+    ports[0].link.hello_why = link_hello_why;
     cat_parser_init(&ctx.parser[CAT_IF_USB]);
     rts.hello = pmr_open = cat_ptt_active = cat_driver.cat_ptt_active = false;
     rx_head = rx_tail = 0; cat_head = cat_tail = 0;

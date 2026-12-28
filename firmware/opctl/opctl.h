@@ -88,6 +88,9 @@ uint8_t opctl_key(struct opctl *c, struct oproto_link *l, uint8_t key, uint32_t 
                   uint32_t now, bool *used);
 /* TX was ended by the TX check after the key-up (the frequency moved out of the bound). */
 uint8_t opctl_refused(struct opctl *c, struct oproto_link *l, uint8_t txcheck, uint32_t now);
+/* cat-unkey-3: a CAT program's PTT off came on this port: the link's key-up ends, its client told (reason 6),
+ * and it keys again only after a PTT off of its own, as after the operator's. Control stays. */
+uint8_t opctl_stopped(struct opctl *c, struct oproto_link *l, uint32_t now);
 /* Whether the RX and TX frequencies may change now: not while keyed or asked to key. */
 bool    opctl_may_retune(const struct opctl *c, const struct opctl_radio *r);
 #endif

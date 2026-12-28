@@ -22,6 +22,7 @@ struct rtsrule {
     bool hello;           /* our protocol seen since DTR rose */
     bool keyed;           /* RTS PTT asked for */
     uint32_t dtr_ms;      /* when DTR rose */
+    uint32_t key_ms;      /* when RTS last rose */
 };
 
 void rtsrule_init(struct rtsrule *r);
@@ -38,6 +39,10 @@ bool rtsrule_idle(const struct rtsrule *r, uint32_t last_rx_ms, uint32_t now_ms)
 /* Whether the port is open (DTR high). */
 bool rtsrule_open(const struct rtsrule *r);
 bool rtsrule_keyed(const struct rtsrule *r);
+/* cat-unkey-3: RTS keys, and did RTSRULE_OPEN_MS before a HELLO that came at at_ms: another program's
+ * over. Sooner, the RTS is the HELLO's own program opening the port, and the HELLO unkeys it as ever. */
+#define RTSRULE_OPEN_MS 1000u
+bool rtsrule_holds(const struct rtsrule *r, uint32_t at_ms);
 /* dead-settings: UHSDR's virtual RTS PTT (cat_driver.c, CatDriver_PTTKeyPressed): keys only with the
  * setting PTT by USB RTS on (ts.enable_ptt_rts, off by default) and the rule keyed.  The key-up it
  * asks for goes through RadioManagement_Request_TxOn and every TX check, as a CAT key-up. */

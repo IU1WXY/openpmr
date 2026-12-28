@@ -167,6 +167,7 @@ static void kiss_access(struct kiss_port *k)
 
 /* ---- USB interrupt ---------------------------------------------------- */
 static bool port_hold(const struct op_port *p);
+static struct usbq_stop cat_stop;           /* cat-unkey-3: a CAT program's PTT off among the link's bytes */
 static uint32_t opq_lock(void) { const uint32_t pm = __get_PRIMASK(); __disable_irq(); return pm; }
 static void opq_unlock(uint32_t pm) { __set_PRIMASK(pm); }
 /* master's gate for a fresh packet: ours (C3 5A, or the decoder mid-frame) or KISS's, and the
@@ -182,12 +183,28 @@ static void opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
     (void)ctx;
     if (gap)                                /* bytes lost before this one: the open KISS frame goes */
         kiss_port_cut(&kp[0]);
-    if (kiss_port_take(&kp[0], oproto_dec_busy(&P->link.dec, rx_ms), b, rx_ms, kiss_rx, &ports[0]) < 0)
+    /* cat-unkey-3: inside a frame of ours (past its first byte, which may be the CAT's) or of KISS's */
+    const bool in = (P->link.dec.n > 1 && oproto_dec_busy(&P->link.dec, rx_ms)) || kiss_port_busy(&kp[0], rx_ms);
+    const uint32_t bad = kp[0].dec.dropped;
+    const int r = kiss_port_take(&kp[0], oproto_dec_busy(&P->link.dec, rx_ms), b, rx_ms, kiss_rx, &ports[0]);
+    if (r < 0)
         oproto_link_rx(&P->link, &b, 1, rx_ms);
+    else if (r == 0 && kp[0].dec.dropped == bad)
+        P->link.heard_ms = rx_ms;           /* a whole KISS frame keeps the session open, as one of ours */
+    if (usbq_stop_feed(&cat_stop, b, usbq_at_start(&opq), in || P->link.dec.n > 0 || kp[0].in, rx_ms)) {
+        Pmr171Oproto_CatStop(0);
+        Pmr171Cat_UsbStop();
+    }
 }
 static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n, opq.pkt_ms) != 0; }
 static void opq_cat_lost(void *ctx) { (void)ctx; Pmr171Cat_UsbLost(); }
-static bool opq_hold(void *ctx) { (void)ctx; return port_hold(P); }
+static uint32_t opq_cat_len(void *ctx, const uint8_t *p, uint32_t n) { (void)ctx; return Pmr171Cat_LinkAt(p, n); }
+/* cat-unkey-3: and one of our frames behind a stock CAT frame just handed over waits for the CAT to read that one */
+static bool opq_hold(void *ctx)
+{
+    (void)ctx;
+    return port_hold(P) || (opq.cat_last && opq.buf[opq.tail] == OPROTO_SYNC0 && !Pmr171Cat_UsbLinkMay());
+}
 static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); oproto_dec_cut(&ports[0].link.dec); }   /* the frames opq_wants reads */
 static void opq_fall(void *ctx) { (void)ctx; Pmr171Cat_UsbFall(); }
 /* usb-rx-flow: the packet at rx_ms came late because the port wasn't taking any: a frame it goes on
@@ -198,7 +215,7 @@ static void opq_resume(void *ctx, uint32_t rx_ms)
     ports[0].link.dec.last_ms = rx_ms;
     kp[0].last_ms = rx_ms;
 }
-static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall, opq_resume };
+static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall, opq_resume, opq_cat_len };
 /* ours or KISS's frame is open, or was when the port stopped taking packets: its rest is to come */
 static bool usb_busy(uint32_t now)
 {
@@ -2125,6 +2142,24 @@ static void streams_poll(uint32_t now)
 }
 
 /* ---- the main loop --------------------------------------------------------------- */
+/* cat-unkey-3: a CAT program's PTT off came on this port: a key-up of the link's there ends with it */
+void Pmr171Oproto_CatStop(int port)
+{
+    if (inited && port >= 0 && port < OP_PORTS)
+        run(opctl_stopped(&ports[port].ctl, &ports[port].link, HAL_GetTick()));
+}
+/* cat-unkey-3: a HELLO on a port whose CAT program transmits is refused, so that program's PTT off still reaches the
+ * CAT: on USB the port isn't claimed, and what is queued behind the HELLO is judged afresh, as behind a BYE */
+static uint8_t link_hello_why(void *ctx)
+{
+    struct op_port *const p = ctx;
+    const bool usb = p == &ports[0];
+    if (!Pmr171Cat_KeyedOn(usb ? 0 : 1, usb && rtsrule_holds(&rts, p->link.now_ms)))
+        return 0;
+    if (usb && !p->link.hello)
+        usbq_bye(&opq, &opq_io);
+    return OPE_WHY_CAT_KEYED;
+}
 /* The port closed (and perhaps opened again): the session ends, a new HELLO is needed. */
 static void port_closed(struct op_port *p, uint32_t count)
 {
@@ -2237,6 +2272,7 @@ static void bt_pass(uint32_t now)
     struct op_port *const b = &ports[1];
     if (b->link.hello && now - bt_rx_ms >= RTSRULE_IDLE_MS) {
         bt_drops++;                         /* no frame for 5 s: gone, as USB's idle rule */
+        Pmr171Cat_PortSilent(1);            /* cat-unkey-3: and a CAT key-up that came on it */
         Pmr171Bt_MicDrop();                 /* and the mic PTT with it, asked again (link-fixes B) */
     }
     if (bt_drops != b->ctl.lines) {
@@ -2259,7 +2295,10 @@ static void usb_pass(uint32_t now)
     /* a byte at a time, the rest waiting at the cap; the bytes and their packet's time together */
     const uint32_t rx_ms = usbq_pass(&opq, &opq_io, &op_rx_ms);
     kiss_access(&kp[0]);
-    if (rtsrule_idle(&rts, rx_ms, now)) {
+    /* cat-unkey-3: only whole frames keep the session, so a CAT program's packets don't; with some still queued
+     * (a SET_VALUE under way), the last packet's time, as those aren't read yet */
+    const bool session = !opq.byed;
+    if (rtsrule_idle(&rts, opq.tail != opq.pass_head ? rx_ms : P->link.heard_ms, now)) {
         const uint32_t primask = __get_PRIMASK();   /* no frame for 5 s: closed, as DTR falling (HUPCL off) */
         __disable_irq();
         rtsrule_close(&rts);                /* bytes go to the CAT again; RTS keys after a new DTR rise */
@@ -2267,6 +2306,8 @@ static void usb_pass(uint32_t now)
         usbq_close_idle(&opq, &opq_io);     /* review-264d M1: as DTR falling, at the head rx_ms came with */
         __set_PRIMASK(primask);
         link_closed();
+        if (session)                        /* not the claim a BYE left behind: the port is the CAT's by then */
+            Pmr171Cat_PortSilent(0);
     }
     usbq_settle(&opq, &opq_io, usb_busy(now));
 }
@@ -2293,6 +2334,7 @@ void Pmr171Oproto_Poll(int connected)
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
             ports[i].link.caps2 = caps2_now();
+            ports[i].link.hello_why = link_hello_why;
             opctl_init(&ports[i].ctl);
             opctl_share(&ports[i].ctl, port_ctl, OP_PORTS);
             kiss_port_init(&kp[i]);

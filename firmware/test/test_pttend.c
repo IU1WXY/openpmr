@@ -86,6 +86,7 @@ static bool is_demod_rtty(void) { return false; }
 static int Psk_Modulator_GetState(void) { return PSK_MOD_OFF; }
 static void Psk_Modulator_SetState(int s) { (void)s; }
 static bool app_ptt(void);
+static void Pmr171Oproto_CatStop(int port);
 #define Pmr171Oproto_PttActive() app_ptt()
 #define Pmr171Bt_PttActive() (bt.keyed != 0)
 #define Pmr171Tuner_CwHeld() false
@@ -315,6 +316,8 @@ static void plain(int way, int len)
     CHECK(keyups == 1 && ts.txrx_mode == TRX_MODE_RX, "keyed again by itself");
 }
 
+/* cat-unkey-3: pmr171_oproto_glue.c's */
+static void Pmr171Oproto_CatStop(int port) { run(opctl_stopped(&ports[port].ctl, &ports[port].link, now_ms)); }
 /* keyed, and an end that is no release: off within 10 ms */
 #define END(way, what, act) do { \
     NAME("mode %u, %s, keyed by %s", mode, what, way_name[way]); \
@@ -331,6 +334,7 @@ static void ends(void)
     END(FT817, "USB gone", cat_link_gone(CAT_IF_USB));
     END(APP, "the link lapsed", (P = &ports[0], run(opctl_drop(&P->ctl, OPP_LAPSED))));
     END(APP, "control given back", app_send(0, OP_BYE, false));
+    END(APP_BT, "a CAT PTT off on its Bluetooth", key(CAT_BT, false));
     /* asked, not switched: the retune's own refusal, and the recheck's with the lock taken back before the handler looks */
     END(MIC, "a retune off the TX switch band", (sw_ref = true, retune(14300000u)));
     END(CAT, "a retune off the TX switch band", (sw_ref = true, retune(14300000u)));

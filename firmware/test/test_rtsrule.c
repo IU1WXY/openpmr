@@ -62,6 +62,28 @@ static void test_rts_tx(void)
     CHECK(!rts_keys(&s, true) && txpr_keyup(&pr) == TXPR_VSWR_HIGH, "RTS still high after an SWR trip: keyed again");
 }
 
+/* cat-unkey-3: another program's RTS over, or the opening of the HELLO's own program */
+static int holds(void)
+{
+    struct rtsrule r;
+    int bad = 0;
+    for (int w = 0; w < 2; w++) {
+        const uint32_t t = w ? 0xFFFFFF00u : 1000u;
+        rtsrule_init(&r);
+        bad += rtsrule_holds(&r, t + 90000u);                    /* nothing keyed */
+        (void)rtsrule_lines(&r, true, false, t);
+        bad += !rtsrule_lines(&r, true, true, t + 600u);
+        bad += rtsrule_holds(&r, t + 600u) || rtsrule_holds(&r, t + 599u) || rtsrule_holds(&r, t + 600u + RTSRULE_OPEN_MS - 1u);
+        bad += !rtsrule_holds(&r, t + 600u + RTSRULE_OPEN_MS);
+        (void)rtsrule_lines(&r, true, true, t + 1500u);          /* the same lines again don't start it over */
+        bad += !rtsrule_holds(&r, t + 600u + RTSRULE_OPEN_MS);
+        (void)rtsrule_lines(&r, true, false, t + 9000u);
+        bad += rtsrule_holds(&r, t + 9001u);
+    }
+    if (bad) printf("FAIL: rtsrule_holds (%d)\n", bad);
+    return bad;
+}
+
 int main(void)
 {
     struct rtsrule r;
@@ -158,5 +180,5 @@ int main(void)
 
     printf("rtsrule: %d failed\n", fails);
     test_rts_tx();
-    return fails != 0;
+    return holds() || (fails != 0);
 }

@@ -285,6 +285,22 @@ static void run(uint32_t b)             /* every case, from base time b (the wra
     send(OP_PTT, 1, b + 1200);
     CHECK(!txreq && S.txcheck == 0xFF, "TX disabled keyed");
 
+    /* cat-unkey-3: a CAT program's PTT off on this port: unkeyed, told (6), control kept; the client's repeats of its
+     * PTT on key nothing until its own PTT off */
+    start(b);
+    accept(b + 100);
+    CHECK(opctl_stopped(&C, &L, b + 900) == OPCTL_TX_KEEP, "a CAT stop with nothing keyed asked for TX off");
+    keyup(b + 1000);
+    apply(opctl_stopped(&C, &L, b + 1100));
+    CHECK(!txreq && !C.ptt && !L.ka.keyed && S.ptt_reason == OPP_OPERATOR && C.access == OPA_CONTROL, "a CAT stop left the link keyed, untold, or took control");
+    R.tx = false;
+    ons = tx_on_count;
+    send(OP_PTT, 1, b + 1200);
+    CHECK(tx_on_count == ons && !C.ptt, "a repeat after a CAT stop keyed");
+    send(OP_PTT, 0, b + 1300);
+    send(OP_PTT, 1, b + 1400);
+    CHECK(tx_on_count == ons + 1 && C.ptt, "a new PTT on after a CAT stop didn't key");
+
     /* a frequency set while keyed: refused; TX moved out of the bound ends the key-up (1) */
     start(b);
     accept(b + 100);

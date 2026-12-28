@@ -121,6 +121,23 @@ uint8_t Ft817Cat_KeyPort(void)
 {
     return ft817_key_port;
 }
+/* cat-unkey-3, main loop: this link's key-up is on, or will be once the whole commands waiting have run */
+bool Ft817Cat_KeyedNext(uint8_t port)
+{
+    _Static_assert(PMR171_FT817_ROOM == CAT_BUFFER_SIZE - 1, "Pmr171Cat_LinkAt counts the bytes waiting from it");
+    bool on = cat_driver.cat_ptt_active;
+    bool mine = on && !ft817_key_rts && ft817_key_port == port;
+    const int32_t used = (cat_head - cat_tail + CAT_BUFFER_SIZE) % CAT_BUFFER_SIZE;
+    for (int32_t k = 4; k < used; k += 5) {
+        const int32_t i = (cat_tail + k) % CAT_BUFFER_SIZE;
+        if (cat_buffer[i] == 0x08 && !on) {
+            on = true;
+            mine = ft817_tag[i] == port;
+        } else if (cat_buffer[i] == 0x88)
+            on = mine = false;
+    }
+    return mine;
+}
 bool Ft817Cat_RxEmpty(void)
 {
     return cat_head == cat_tail;
