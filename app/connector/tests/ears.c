@@ -31,7 +31,7 @@ static void code(int c)
     for (int i = 0; i < 5; i++) bit(c >> i & 1, 1);
     bit(1, 1.5);
 }
-static void heard(char c, void *user) { (void)user; putchar(c); }
+static void heard(void *user, char c) { (void)user; putchar(c); }
 
 int main(int argc, char **argv)
 {

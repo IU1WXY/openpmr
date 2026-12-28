@@ -44,8 +44,8 @@ pub fn encoder(app: Application, bits: i32) -> Result<Encoder, opus::Error> {
     e.set_vbr(true)?;
     Ok(e)
 }
-/// Opus's part without the voice model (CELT): tones and keyed signals come through it as they are.
-pub const KIND: Application = Application::LowDelay;
+/// Opus's voice kind. It also keeps the most of FT8 at each of these rates (connector/tests/ears.py measured them all).
+pub const KIND: Application = Application::Voip;
 
 /// A frame of the radio's sound as it waits at home: when it came, its counter, its samples as bytes.
 pub struct Heard {
