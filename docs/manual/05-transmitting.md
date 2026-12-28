@@ -222,13 +222,19 @@ The radio's tuner is off by default. A short press of TUNE switches it on and of
 - A tune trips only above an SWR of 10, so don't repeat it into a bad load.
 - Keep the supply at 13.8 V or less when you hold TUNE. <!-- TX -->
 
+On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most). It then reads the best settings again at up to 5 W, and keeps one only if that SWR is good enough. With "Tuner accepts SWR" set under about 1.7 it may find no match on some bands, because the meter can't show less at that power. On another board variant it tunes at the lowest power step. <!-- TX -->
+
 ### An outside automatic tuner
 
-Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's own tuner off. Holding TUNE then sends a steady carrier for 3 seconds at most, so your tuner can match. <!-- TX -->
+Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's own tuner off. Holding TUNE then sends a steady carrier for 10 seconds at most, so your tuner can match. <!-- TX -->
 
-- The carrier is about 7 W, never more than the power you set or your watt limit. Some tuners need 5 W or more: set 7 W or more. Under 5.5 W the screen says so.
-- Afterwards the screen shows the result, as in "Tune 5 W: SWR 1.4", or "SWR 6.0: no match, hold TUNE again". "SWR not read" means too little power to tell. After three tries in a row without a match, the next one waits 30 seconds.
-- For those 3 seconds the SWR trip acts only above 10. Every other protection stays on.
+- The carrier starts far under 1 W and goes up to about 1 W. If nothing matches in 1.5 seconds it goes up to 2.5 W. Once the SWR is 3 or less it goes up to 5 W at most, reads the SWR and ends by itself. It's never more than the power you set or your watt limit.
+- If your tuner needs more to start, set Settings › Radio › Outside tuner W to 5 W. That works on a supply of 13.8 V or less. Over 15 V the carrier stays at about 1 W until the SWR falls.
+- The power steps are coarse. If the next step could pass the limit, the carrier stays where it is, so on some bands it may stay at about 1 W. A power table of your own for the band lets it get closer.
+- On 60, 6 and 4 m it stays at about 1 W, because full power hasn't been measured there. It may end with "no power read" on those bands.
+- The screen shows the power and the SWR while it runs, and why it ended, as in "Tuned: 4.1 W, SWR under 1.5". "Under" means no reflected power showed, so the SWR is that or better. After three tries in a row without a match, the next one waits 30 seconds. A try with no reading counts.
+- While it runs, the SWR trip acts only above 10. Every other protection stays on.
+- On another board variant, or with the power not in steps, it works as it did before: 3 seconds at most, at the power your own table gives.
 - It works from 160 m to 10 m on board variant 2. On 10 m, allow 10 m and 6 m TX first.
 - The app's Tune button and a CAT program's long TUNE do the same. <!-- TX -->
 
