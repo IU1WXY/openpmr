@@ -755,10 +755,16 @@ static void t_vu70(void)
             CHECK(txc_vuf.f == had, "nothing to change");
         }
         CHECK(Pmr171TxCarrier_Move(to) == 0 && txc_vuf.f == (k == 2u ? had : FIRST_70(to)) && ts.tx_power_factor == txc_vuf_out(txc_vuf.f, txc_vuf_amp), "case %u: %f after %f", k, (double)txc_vuf.f, (double)had);
+        CHECK(txc_read_hz == (k == 2u ? 440600000u : to), "case %u: the place read: %u", k, (unsigned)txc_read_hz);
         const float now = txc_vuf.f;
         CHECK(Pmr171TxCarrier_Move(to + 400000u) == 0 && txc_vuf.f == now, "case %u: near where it started over", k);
         Pmr171TxCarrier_Abort(rx_tune);
     }
+    /* the place is the key-up's own, not the last one's */
+    memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
+    txc_read_hz = 430010000u;
+    CHECK(Pmr171TxCarrier_Key(441000000u) == 0 && txc_read_hz == 441000000u, "441 again: %u", (unsigned)txc_read_hz);
+    Pmr171TxCarrier_Abort(rx_tune);
     ts.dmod_mode = DEMOD_USB;
     memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
     CHECK(Pmr171TxCarrier_Key(441000000u) == 0, "441, USB");

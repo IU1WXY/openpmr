@@ -357,6 +357,11 @@ static void vu_least_test(void)
     VC(far.level == 0u && !far.capped);
     txc_vu_restart(&far);
     for (unsigned i = 0; i < 20u; i++) (void)txc_vu_next(&far, 1.0f, w446[far.level]);
+    txc_vu_moved(&far);
+    VC(txc_vu_next(&far, 1.0f, 5.6f) == 0u && far.top == 0u);    /* too much there: no way back up, until it starts over elsewhere */
+    txc_vu_restart(&far);
+    VC(far.top == 3u);
+    for (unsigned i = 0; i < 20u; i++) (void)txc_vu_next(&far, 1.0f, w446[far.level]);
     VC(far.level == 1u);
     (void)txc_vu_next(&far, 1.0f, TXC_VU_CAP_W);
     txc_vu_restart(&far);                        /* a cap stays: no way up for the rest of the key-up */
@@ -833,6 +838,13 @@ static void test_vul(void)
     }
     txc_vuf_start(&l, b, hz, 0.0330f, 3.5f, 1);
     VC(l.f == txc_vuf_held_top(b, hz) && l.f < 0.0300f);
+    txc_vuf_restart(&l, 0.5f * l.f);             /* vu-70-mend: speech keeps its own on a far move, a steady carrier goes down, never up */
+    VC(l.f == txc_vuf_held_top(b, hz));
+    txc_vuf_t still = l;
+    still.held = 0u, txc_vuf_restart(&still, 0.5f * l.f);
+    VC(still.f == 0.5f * l.f);
+    txc_vuf_restart(&still, l.f);
+    VC(still.f == 0.5f * l.f);
     txc_vuf_moved(&l, hz + 400000u);
     VC(l.f == txc_vuf_held_top(b, hz + 400000u) && l.hz == hz + 400000u);
     const float low = l.f;
