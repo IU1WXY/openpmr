@@ -1687,6 +1687,7 @@ static void UiLcdHy28_FinishWaitBulkWrite()
 
 #if defined(PMR171_BOARD) && defined(PMR171_DEV_PEEK)
 #include "pmr171_devpeek_glue.h"
+#define PMR171_PANEL_KEPT() (pmr171_scrhold_on && pmr171_scrhold.active)
 static dpk_scr_rows_t pmr171_scr_rows;   // screen-usb: every window that takes pixels is opened below
 DPK_NO(pmr171_dma_buf); DPK_NO(pmr171_band_buf);   // PEEK never reads what is drawn: it may be a key page's
 #endif
@@ -1703,7 +1704,8 @@ static void UiLcdHy28_OpenBulkWrite(ushort x, ushort width, ushort y, ushort hei
     }
 #endif
 #if defined(PMR171_BOARD) && defined(PMR171_DEV_PEEK)
-    dpk_scr_drawn(&pmr171_scr_rows, x, width, y, height, Pmr171UiApps_KeysUp());
+    if (!PMR171_PANEL_KEPT())   // a draw the probe's hold drops leaves the old picture, a key page's too
+        dpk_scr_drawn(&pmr171_scr_rows, x, width, y, height, Pmr171UiApps_KeysUp());
 #endif
     UiLcdHy28_FinishWaitBulkWrite();
     UiLcdHy28_SetActiveWindow(x, x + width - 1, y, y + height - 1);
@@ -3045,6 +3047,7 @@ static int Pmr171Scr_Begin(unsigned x0, unsigned x1, unsigned y0, unsigned y1)
 uint8_t UiLcdHy28_Pmr171_ScreenRead(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t* out, uint16_t* draws)
 {
     static const dpk_scr_ops_t ops = { Pmr171Scr_Rd, Pmr171Scr_Wr, Pmr171Scr_Begin, Pmr171Scr_Release, Pmr171Scr_Ms };
+    if (PMR171_PANEL_KEPT()) { return DPK_SCR_BUS; }   // SPI2 is the probe's until its hold ends
     if (!UiLcdHy28_SpiDisplayUsed() || pmr171_band.on || hspi2.State != HAL_SPI_STATE_READY) { return DPK_SCR_BUS; }
     if (Pmr171UiApps_KeysUp() || dpk_scr_secret(&pmr171_scr_rows, y, h)) { return DPK_SCR_KEYS; }
     *draws = dpk_scr_draws(&pmr171_scr_rows, y, h);    // nothing draws during the read: both are the main loop's

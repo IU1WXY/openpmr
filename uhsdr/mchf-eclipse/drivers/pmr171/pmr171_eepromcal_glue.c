@@ -158,10 +158,16 @@ int Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point)
     return p != NULL && pwrtab_unpack(*p, NULL, NULL) && pwrtab_remeasure(pmr171_pwrtab_mark, slot, point);
 }
 
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+#endif
 /* fix-318-3: the table as the drive, the watts and their texts read it, the marked points empty. No mark: the store's own */
 static pwrtab_tab_t pwr_use(void)
 {
     static uint16_t use[PWRTAB_ROWS][PWRTAB_POINTS];
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(use);                                /* the power table again */
+#endif
     if ((pmr171_pwrtab_mark & (uint16_t)~PWRTAB_REMEASURE_DONE) == 0u)
         return (pwrtab_tab_t)pmr171_pwrtab;
     pwrtab_in_use(pwr_store_model(), (pwrtab_tab_t)pmr171_pwrtab, pmr171_pwrtab_mark, use);
@@ -1635,5 +1641,5 @@ int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
 DPK_NO(pmr171_eepromcal_img); DPK_NO(pmr171_txcal); DPK_NO(pmr171_hfp); DPK_NO(pmr171_hfp_blk);
 DPK_NO(pmr171_bk_cal); DPK_NO(pmr171_tx_if_raw); DPK_NO(pmr171_tx_if_hz); DPK_NO(pmr171_fm_pa_lvl);
 DPK_NO(pmr171_cpl_raw); DPK_NO(pmr171_txcal_check); DPK_NO(pmr171_txcal_check40); DPK_NO(pmr171_pwr_last);
-DPK_NO(pmr171_pwr_last_set);
+DPK_NO(pmr171_pwr_last_set); DPK_NO(win);
 #endif

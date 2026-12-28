@@ -1685,5 +1685,5 @@ int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt)
 #ifdef PMR171_DEV_PEEK
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: USB's bytes, a KEY_SET's when its start was lost; calibration values an app wrote */
-DPK_NO(rx_buf); DPK_NO(ctx); DPK_NO(pmr171_cal_ram);
+DPK_NO(rx_buf); DPK_NO(ctx); DPK_NO(pmr171_cal_ram); DPK_NO(pmr171_cal_hold);
 #endif

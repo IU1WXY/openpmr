@@ -6,7 +6,8 @@ ELF, and its statics with their types from the debug information, so a renamed o
 tools/devpeek-secrets.txt says what must be refused: the types; and, in each file that handles secrets, every static but
 those it names as open, with a reason, so a new or renamed one fails whatever its type or size. A source file that
 includes a key or cipher header, itself or through another header, must be in that list too: the sources are found by the
-debug information and read, so the tree the image was built from must still be there.
+debug information and read, so the tree the image was built from must still be there. A source file of ours with any
+variable in RAM must be in the list, as one that handles secrets or one that was read and doesn't.
 
 Usage: devpeek-secrets.py ELF [--names FILE] [--list]     (--list: every static in RAM with its file and type)
 Exit 0: all refused. 1: something isn't, each on a line. 2: the image or the names can't be read.
@@ -215,7 +216,7 @@ def key_users(units, headers):
 
 def names(path):
     """The names file, its lines as it says at its top"""
-    r = {"type": [], "static": [], "header": [], "file": {}, "uses": {}, "open": {}, "nodebug": {}}
+    r = {"type": [], "static": [], "header": [], "file": {}, "uses": {}, "plain": {}, "open": {}, "nodebug": {}}
 
     def count(w):
         """NAME[*N],NAME[*N]...: (name, how many)"""
@@ -241,6 +242,9 @@ def names(path):
                 if w[1] in r["file"] or w[1] in r["uses"]:
                     raise ValueError("twice")
                 r[w[0]][w[1]] = " ".join(w[2:])
+            elif w[0] == "plain" and len(w) > 2:
+                for name in w[1].split(","):
+                    put(r["plain"], name, " ".join(w[2:]))
             elif w[0] == "static" and len(w) == 3:
                 r["static"].append((w[1], w[2]))
             elif w[0] == "open" and len(w) > 3:
@@ -316,6 +320,12 @@ def check(elf, types, want):
     units = types.units()
     have = {os.path.basename(n) for _, n in units}
     bad += ["file %s: not in the image" % u for u in list(want["file"]) + list(want["uses"]) if u not in have]
+    ours = {os.path.basename(n) for d, n in units if os.path.isfile(os.path.join(d, n))}   # not the toolchain's
+    for u in sorted({unit for unit, _ in found} & ours):
+        if all(u not in want[k] for k in ("file", "uses", "plain")):
+            bad.append("%s has variables in RAM and isn't in the names file: read it, then a file or a plain line" % u)
+    bad += ["plain %s: not in the image" % u for u in want["plain"] if u not in have]
+    bad += ["plain %s: it has a file or uses line too" % u for u in want["plain"] if u in want["file"] or u in want["uses"]]
     users, wrong = key_users(units, want["header"]) if want["header"] else ({}, [])
     bad += wrong
     for u, h in sorted(users.items()):

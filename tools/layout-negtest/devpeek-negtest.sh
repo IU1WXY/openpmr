@@ -14,14 +14,15 @@ printf '%s\n' '# the test' 'type inner' 'static devpeek.c plain' 'file devpeek.c
 # the sources in a folder of their own: the check reads what they include, there and in the folders beside
 mkdir "$tmp/src" && cp "$here/devpeek.c" "$tmp/src/"
 printf '#include "leads.h"\n__attribute__((used)) int fresh_file(int x) { return x + 1; }\n' >"$tmp/src/new.c"
+printf 'static volatile int kept; int with_vars(void); __attribute__((used)) int with_vars(void) { return ++kept; }\n' >"$tmp/src/vars.c"
 echo '#include "secret.h"' >"$tmp/src/leads.h"; echo 'int fresh_file(int x);' >"$tmp/src/secret.h"
 # one <defines or -> <the line expected, or ok> [lines more in the names file] [the linker script's line to leave out]
-# [the names file's line to leave out]. With NEW_FILE among the defines, new.c is compiled in too.
+# [the names file's line to leave out]. NEW_FILE compiles new.c in too, NEW_VARS vars.c.
 one() {
   local d=$1 want=$2 more=${3:-} cut=${4:-} less=${5:-} e out rc ld="$tmp/link.ld" script="$root/uhsdr/mchf-eclipse/linker/arm-gcc-link_h7_pmr171.ld"
   local lines=1; [ -z "$cut" ] || lines=2   # with the list gone, both of its statics are named
   n=$((n + 1)) e="$tmp/$n.elf"; [ "$d" = - ] && d=
-  local src=("$tmp/src/devpeek.c"); [ "$d" != NEW_FILE ] || src+=("$tmp/src/new.c")
+  local src=("$tmp/src/devpeek.c"); case $d in NEW_FILE) src+=("$tmp/src/new.c") ;; NEW_VARS) src+=("$tmp/src/vars.c") ;; esac
   { if [ -n "$less" ]; then grep -vF -- "$less" "$tmp/names.txt"; else cat "$tmp/names.txt"; fi; [ -z "$more" ] || echo "$more"; } >"$tmp/n.txt"
   if [ -n "$cut" ]; then grep -vF -- "$cut" "$script" >"$ld"; else cp "$script" "$ld"; fi
   arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -O2 -g3 -flto -Wall -Wextra -Werror -ffunction-sections -fdata-sections -ffreestanding \
@@ -52,6 +53,11 @@ one NEW_FILE ok $'header secret.h\nuses new.c the test'
 one NEW_FILE ok $'header secret.h\nfile new.c the test'
 one - "uses devpeek.c: it includes no key or cipher header" $'header secret.h\nuses devpeek.c the test' "" 'file devpeek.c'
 one - "header gone.h: not in the sources" "header gone.h"
+one NEW_VARS "vars.c has variables in RAM and isn't in the names file"
+one NEW_VARS ok "plain vars.c the test"
+one NEW_VARS "kept in vars.c (int, 4 bytes) can be read: refuse it, or name it open with the reason" "file vars.c the test"
+one - "plain gone.c: not in the image" "plain gone.c the test"
+one - "plain devpeek.c: it has a file or uses line too" "plain devpeek.c the test"
 one NEW_PIXELS "pixels in devpeek.c (64 bytes) can be read" "static devpeek.c pixels"
 one PART "16 bytes is no whole static" "open devpeek.c words the test"
 one - "open plain in devpeek.c: 0 can be read, the names file says 1" "open devpeek.c plain the test"

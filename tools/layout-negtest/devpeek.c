@@ -89,6 +89,10 @@ __attribute__((used, noreturn)) void Reset_Handler(void)
 #ifdef NEW_GRID
         slots[x & 3u][1] = (uint8_t)x; sink = slots[in & 3u][1];
 #endif
+#ifdef NEW_VARS
+        extern int with_vars(void);                 /* the negative test's vars.c */
+        sink = (uint8_t)with_vars();
+#endif
 #ifdef NEW_PIXELS
         pixels[x & 3u][1] = (uint16_t)x; sink = pixels[in & 3u][1];
 #endif

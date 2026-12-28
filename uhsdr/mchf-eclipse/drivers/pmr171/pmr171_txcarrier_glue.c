@@ -1065,4 +1065,6 @@ void Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uin
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: the calibration in the key-up's register values */
 DPK_NO(txc_seq); DPK_NO(txc_fill_lvl); DPK_NO(txc_fmpl_lvl); DPK_NO(txc_fmpl_36);
+DPK_NO(txc_vu); DPK_NO(txc_vu_was); DPK_NO(txc_vu_now); DPK_NO(txc_vuf); DPK_NO(txc_vuf_was); DPK_NO(txc_vuf_was_70);
+DPK_NO(txc_vul); DPK_NO(txc_vul_70); DPK_NO(txc_vue);   /* V/UHF's levels and curves, as this unit's carriers settled */
 #endif

@@ -1155,6 +1155,9 @@ int Pmr171Flash_StartTurn(void)   /* 1: turned over */
  * go to the store together, up to six a store word (an autosave writes each changed id) */
 #define PMR171_BATCH 48u
 static uint16_t pmr171_batch_id[PMR171_BATCH], pmr171_batch_val[PMR171_BATCH];
+#ifdef PMR171_DEV_PEEK
+DPK_NO(pmr171_batch_val);   /* the settings on their way to the store, the calibration among them */
+#endif
 static uint32_t pmr171_batch_n;
 static bool pmr171_batching;
 static uint16_t pmr171_batch_err;   /* fix-6-5 1: the first failed batch since SaveBegin, for SaveEnd */

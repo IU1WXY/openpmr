@@ -137,7 +137,7 @@ static void on_msg(void *c, struct oproto_link *l, uint8_t seq, const struct opr
 static void on_drop(void *c, struct oproto_link *l, uint8_t r) { (void)c; (void)l; (void)r; }
 static void feed(struct oproto_link *l, const struct oproto_msg *m, uint8_t seq)
 {
-    static struct oproto_link c; static const struct oproto_handlers h = { on_send, on_msg, on_drop, NULL };
+    static struct oproto_link c; static const struct oproto_handlers h = { on_send, on_msg, on_drop, NULL, .caps = NULL };
     static uint8_t f[OPROTO_FRAME_MAX];
     oproto_link_init(&c, OPL_USB, 0, 0, 0, &h, NULL);
     c.client_max = OPROTO_PAYLOAD_MAX;
@@ -165,7 +165,7 @@ static void t_msg(void)
     m.u.peek.len = 1025; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "PEEK_DATA: over it");
     m.u.peek.len = 6; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "PEEK_DATA: a span with no data");
 
-    static struct oproto_link l; static const struct oproto_handlers h = { on_send, on_msg, on_drop, NULL };
+    static struct oproto_link l; static const struct oproto_handlers h = { on_send, on_msg, on_drop, NULL, .caps = NULL };
     static const uint8_t kinds[] = { OPL_USB, OPL_BT, OPL_LAN };
     for (unsigned k = 0; k < 3; k++) {
         oproto_link_init(&l, kinds[k], 6, 0, 0, &h, NULL);
