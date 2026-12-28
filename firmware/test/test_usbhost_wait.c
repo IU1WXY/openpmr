@@ -45,7 +45,7 @@ static const char *const dev_name[DEVICES] = {
     "a keyboard", "a stick", "a hub", "a game pad", "a mouse", "one that answers nothing", "one that is always busy",
     "one that refuses its name", "one with a part 0 bytes long", "one with 2,000 bytes of description", "one whose name is 0 bytes long",
     "a keyboard with a 60,000-byte report list", "a keyboard with 64-byte reports", "a keyboard that asks for 1,023 bytes at once",
-    "a mouse with 7-byte reports", "a mouse with 64-byte reports", "a keyboard with 22 endpoints",
+    "a mouse with 7-byte reports", "a mouse with 64-byte reports", "a keyboard with 21 endpoints",
     "a keyboard that is spoken to 64 bytes at once", "one spoken to 63 bytes at once, which USB doesn't have" };
 static int dev = -1;                                  /* in the port, or -1 */
 static uint32_t addresses;                            /* the times the one in the port was given its address */
@@ -69,8 +69,9 @@ static uint16_t cfg_of(uint8_t *b)                    /* a configuration: its he
     if (dev == WIDE_KBD) { b[31] = 1023 & 0xFF; b[32] = 1023 >> 8; }
     if (dev == MANY_PARTS)
     {
-        b[13] = 22;
-        for (; n < 34 + 21 * 7; n += 7u) memcpy(b + n, kb + 27, 7);
+        b[4] = 10;                                    /* ten interfaces, and the last has 20 endpoints */
+        for (uint8_t i = 1; i < 10; i++, n += 9u) { memcpy(b + n, kb + 9, 9); b[n + 2] = i; b[n + 4] = i == 9 ? 20 : 0; b[n + 5] = 0xFF; }
+        for (int i = 0; i < 20; i++, n += 7u) memcpy(b + n, kb + 27, 7);
         b[2] = (uint8_t)n;
     }
     if (dev == BIG_REPORT) { b[25] = 0x60; b[26] = 0xEA; }
@@ -126,8 +127,9 @@ static uint32_t report_of(uint8_t *b)                 /* a key, or the mouse mov
 
 /* ---- the port's registers, over which the radio's own code runs, cut out by the Makefile: the HAL's interrupt handler, its
  * start of a transfer, its stop of the host, and the port's part of usbh_conf.c. What the port does by itself is made up here
- * from the reference manual (RM0433, OTG_HPRT and OTG_GINTSTS). Two things the manual leaves open are tried both ways: whether
- * a pull is noted before the port is on (note_early), and what the "device in it" bit reads during a reset (blind_reset) */
+ * from the reference manual (RM0433, OTG_HPRT and OTG_GINTSTS). Three things not known are tried both ways: whether a
+ * pull is noted before the port is on (note_early), what the "device in it" bit reads during a reset (blind_reset), and whether
+ * a reset is itself noted as a pull (note_reset) */
 #include USBBITS_H
 typedef enum { HAL_OK } HAL_StatusTypeDef;
 typedef struct { volatile uint32_t GINTSTS, GINTMSK, GRXSTSP, HNPTXSTS; } USB_OTG_GlobalTypeDef;
@@ -138,7 +140,7 @@ typedef struct { USB_OTG_GlobalTypeDef *Instance; struct { uint32_t phy_itface, 
 static USB_OTG_GlobalTypeDef regs;
 static HCD_HandleTypeDef hcd = { .Instance = &regs, .Init = { 2, 3, 16, 0 }, .pData = &hUsbHostHS };
 static struct { bool in, on, reset, new_plug, new_on; uint32_t noted; bool all; } port;
-static bool note_early, blind_reset, in_isr, enable_due;
+static bool note_early, blind_reset, note_reset, in_isr, enable_due;
 static uint32_t resets, stops, urbs, urbs_keyed, isrs, isrs_keyed;
 static uint64_t plug_from, reset_from, reset_longest, reset_shortest = ~0ull;
 
@@ -164,6 +166,7 @@ static void hprt_settle(void)                         /* what a write to the por
         CHECK(!keyed, "a reset begun while keyed");
         CHECK(us - plug_from >= 200000u, "reset %u ms after the plug", (unsigned)((us - plug_from) / 1000u));
         port.reset = true;
+        if (note_reset) port.noted |= USB_OTG_GINTSTS_DISCINT;
         if (port.on) { port.on = false; port.new_on = true; }
         resets++;
         reset_from = us;
@@ -516,6 +519,7 @@ static void at_random(void)
     {
         note_early = RND(2) != 0;
         blind_reset = RND(2) != 0;
+        note_reset = RND(2) != 0;
         if (dev < 0) plug((int)RND(DEVICES)); else pull();
         if (dev < 0 && RND(4) == 0) plug((int)RND(DEVICES));   /* back before the next pass */
         pass();
@@ -614,6 +618,60 @@ static void pulled_keyed(void)
         run(3);
     }
 }
+/* a keyboard out and back in during its port's reset: that reset does for it, no second one */
+static void in_the_reset(void)
+{
+    begin();
+    for (uint32_t at = 205; at < 295u; at++)
+    {
+        plug(KEYBOARD);
+        run(at);
+        const uint32_t r = resets;
+        CHECK(port.reset, "%u ms: in the reset", (unsigned)at);
+        pull();
+        run(at % 6u);
+        plug(KEYBOARD);
+        CHECK(read_after() != 0u && resets == r, "back in at %u ms, in the reset: %u more resets", (unsigned)at, (unsigned)(resets - r));
+        pull();
+        run(3);
+    }
+}
+/* the port turns off by itself, its keyboard still in: the keyboard is read again */
+static void turned_off(void)
+{
+    begin();
+    plug(KEYBOARD);
+    for (uint32_t at = 0; at < 200u; at++)
+    {
+        note_reset = at & 1u;
+        run(500u + at);
+        CHECK(keyboard(), "%u: read", (unsigned)at);
+        port.on = false;
+        port.new_on = true;
+        isr();
+        run(2);
+        CHECK(!keyboard() && read_after() != 0u, "the port turned off by itself (%u): not read again, state %d", (unsigned)at, (int)hUsbHostHS.gState);
+    }
+}
+/* the two writes of a reset, with every flag of the port up: hprt_settle checks each write */
+static void port_write(void)
+{
+    begin();
+    port.all = false;
+    for (int f = 0; f < 16; f++)
+    {
+        port.in = (f & 8) != 0; port.on = (f & 1) != 0; port.new_plug = (f & 2) != 0; port.new_on = (f & 4) != 0;
+        plug_from = 0;
+        USBH_LL_ResetPortStart(&hUsbHostHS);
+        hprt_settle();
+        CHECK(port.reset && port.new_plug == ((f & 2) != 0) && port.new_on == ((f & 5) != 0), "the reset begins, flags %d", f);
+        us += 100000u;
+        port.on = (f & 1) != 0;
+        USBH_LL_ResetPortEnd(&hUsbHostHS);
+        hprt_settle();
+        CHECK(!port.reset && port.on == ((f & 1) != 0) && port.new_plug == ((f & 2) != 0), "the reset ends, flags %d", f);
+    }
+}
 /* what comes in is kept up to the length asked for, and all of it is taken from the port */
 static void reader(void)
 {
@@ -672,7 +730,10 @@ static int one(int n, const char *name)               /* a case in a process of 
         else if (n < DEVICES + 7) moments(n == DEVICES + 4 ? KEYBOARD : n == DEVICES + 5 ? STICK : HUB);
         else if (n == DEVICES + 7) in_a_pass();
         else if (n == DEVICES + 8) pulled_keyed();
-        else reader();
+        else if (n == DEVICES + 9) reader();
+        else if (n == DEVICES + 10) in_the_reset();
+        else if (n == DEVICES + 11) port_write();
+        else turned_off();
         CHECK(longest == 0u, "%s: a pass waited %u ms", name, (unsigned)(longest / 1000u));
         if (reset_shortest != ~0ull && n < DEVICES)
             CHECK(reset_shortest >= 100000u && reset_longest <= 102000u, "%s: a reset of %u to %u ms", name,
@@ -704,11 +765,11 @@ static int one(int n, const char *name)               /* a case in a process of 
 
 int main(void)
 {
-    static const char *const more[10] = { "pulled out at each of its first 600 ms", "keyed at each of its first 600 ms",
+    static const char *const more[13] = { "pulled out at each of its first 600 ms", "keyed at each of its first 600 ms",
                                          "a keyboard's TAB while keyed, and its pull", "plugged and pulled at random",
         "a keyboard out at each ms of 1,000", "a stick out at each ms of 1,000", "a hub out at each ms of 1,000",
-        "pulled out inside a pass", "pulled out and put back in an over", "what comes in, by length" };
-    for (int n = 0; n < DEVICES + 10; n++) (void)one(n, n < DEVICES ? dev_name[n] : more[n - DEVICES]);
+        "pulled out inside a pass", "pulled out and put back in an over", "what comes in, by length", "out and back in during the reset", "the reset's two writes", "the port off by itself" };
+    for (int n = 0; n < DEVICES + 13; n++) (void)one(n, n < DEVICES ? dev_name[n] : more[n - DEVICES]);
     stop();
     printf("test_usbhost_wait: %d checks, %d failed\n", checks, fails);
     return fails != 0;
