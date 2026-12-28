@@ -1,18 +1,21 @@
 # No FreeDV on the radio (freedv-out)
 
 Running record, 28 Dec 2026. Brief: `docs/briefs/freedv-out.md`. Branch `freedv-out`, from `master` 10426a874.
-State: the firmware cut is done and passes the ARM syntax check. The host tests, panelsim, the app and the words are not done. No host test has been run on this branch, and `make test` will not build until step 1 of Next.
+State: the firmware cut is done and passes the ARM syntax check. The host tests, panelsim, the app and the words are not done. 
 
 ## Done
 | Item | Commit | Evidence |
 |---|---|---|
 | The firmware without FreeDV: modem, screen, MODE-hold panel, settings rows, TX path, build flags | a77842068 | `armsyn.sh`: 702 files, 0 with errors, on 82230c476 |
+| The host tests' build without FreeDV: `test_fdv700`, `test_send_glue_fdv`, `test_fdvframe`, `test_fdvair`, `test_fdv` out; `test_voicelim` without its codec part (455,714 checks), every other mode's kept; `test_romtab` (6,349) and its data file generated anew, the same 1,919 words | "Host tests: ..." | each run passed |
+| `test_pttend`, from `test_fdvtail`'s rows that were not about FreeDV: whoever holds the PTT, a release, a stop, a lost link, a refusal, CAT's power off and the TX timer, in DIGI, USB and CW. The same test on 10426a874's sources, with `USE_FREEDV` on, ends every over at the same ms | the same | 0 lines differ |
+| Every other test that names FreeDV: 23 built and passed, among them `test_uikeys` (the Modes list has every mode once and not number 9), `test_settings` ("Mode" steps 8 to 10 and back, no FreeDV row) and `test_txchain` (codec 1 refused with crypt on as RTTY is, keyed without) | "Tests: ..." | each run passed |
 | The sources nothing links: `drivers/freedv`, `freedv_uhsdr.*`, `freedv_test_data.c`, `pmr171_fdv*` | 82230c476 | the same run |
 
 ## What used it (brief 1)
 - The datac modem (`firmware/datac`) and `ldpc16` use `firmware/third_party/codec2`, not `drivers/freedv`. The submodule stays.
 - The noise reduction shared FreeDV's buffer (`mmb`) and its `COMP` type: both are now in `audio_nr.h`. By the declarations `mmb` goes from 10,368 to 8,192 bytes; the four noise-reduction buffers are the same size.
-- `pmr171_romtab` built three FreeDV tables at start (`hanning`, `gt_alpha5_root`, the 700D Q filter). They are out, and `romtab_half` was cut to match. `test_romtab --emit` has not confirmed it yet.
+- `pmr171_romtab` built three FreeDV tables at start (`hanning`, `gt_alpha5_root`, the 700D Q filter). They are out, and `test_romtab --emit` matches the data file. Its count of free words between the tables is 18, not 19: one 89-word table went.
 - `firmware/fsk` is our own code and stays.
 
 ## Numbers kept
@@ -21,7 +24,7 @@ State: the firmware cut is done and passes the ARM syntax check. The host tests,
 - "Mode" choice 9 is named "-". `st_step` steps over it, and setting it is refused through `Pmr171ModeKey_Set`.
 
 ## A radio left in FreeDV
-`fdv_gone()` in `pmr171_modekey_glue.c` runs at the end of the settings load, after both VFOs' band memories are read. A start-up mode or band memory in FreeDV becomes LSB if FreeDV's kept sideband pick was LSB, else USB. No test yet.
+`fdv_gone()` in `pmr171_modekey_glue.c` runs at the end of the settings load, after both VFOs' band memories are read. A start-up mode or band memory in FreeDV becomes LSB if FreeDV's kept sideband pick was LSB, else USB. `test_modekey_glue` runs it for each side, each start-up codec and both VFOs' band memories: nothing else moves and nothing is keyed.
 A channel record holds a stock CAT mode, and `set_cat_mode` starts plain DIGI for a DIGI one, so no channel path to FreeDV was found there. The channel tests have not been run.
 
 ## For the TX review (xhigh)
@@ -30,6 +33,9 @@ A channel record holds a stock CAT mode, and `set_cat_mode` starts plain DIGI fo
 - `tx_processor.c`: the FreeDV case, its function and its lines in `TxProcessor_SoundClear` are out.
 - `pmr171_vox_glue.c` `.ending` is 0; `pmr171_oproto_glue.c` no longer asks `TailOn` for `own`.
 - `ts.digital_mode` 1 has no case in the TX processor. The digital-mode menu row and `UiAction_ChangeDigitalMode` step past it.
+
+- Seen while testing, the same on 10426a874: the app's PTT on, sent in the same pass as another holder's release, does not hold the over: TX ends, and that PTT keys nothing (`test_pttend`'s first form of the check). Not changed here.
+- 40dc91371 was pushed with 4 checks of the new `test_pttend` failing: the checks were wrong (the base failed the same 4), and the commit after it mends them.
 
 ## Flash and RAM (layout check)
 | | Before | After |
@@ -45,10 +51,8 @@ A channel record holds a stock CAT mode, and `set_cat_mode` starts plain DIGI fo
 - The firmware build is not queued: the coordinator does that. The pull request is not open.
 
 ## Next, in this order
-1. `firmware/Makefile`: remove the rules and `test:` lines for `test_fdv700`, `test_send_glue_fdv`, `test_fdvframe`, `test_fdvtail`, `test_fdvair` and `test_fdv`, with their files under `firmware/test`. Before removing `F7D`, `F7D_O` and `FFR_RB`, grep for other users. Keep `H7SIN_O` for `test_armsin`.
-2. `test_voicelim`: take the FreeDV codec part out and keep every other mode's assertion. In `build/romtab_plain.c`, drop `rn.h` and `hanning.h`; then `make run-romtab` must match the data file.
-3. Build and run each test that names FreeDV (`git grep -liE 'freedv|fdv' -- firmware/test`), then those cutting code from the changed files (`test_vox_glue`, `test_pttover`, `test_vfoctl_glue`, `test_digsend`, `test_txchain`, `test_t9`).
-4. New tests: `fdv_gone` with each side, both VFOs, and RTTY and PSK untouched; "Mode" stepped 8 to 10 and back; "Mode" set to 9 refused with nothing changed; no `UK_MD_FDV` in the Modes list.
+1 and 2: done (see Done).
+3: done but `test_t9` and `test_datac` (not run). 4: done but the refusal of "Mode" set to 9.
 5. Compare the TX objects per function against 10426a874 (`git archive` it into a new folder), compiled with armsyn's own lines.
 6. The app: ask `SET_DESC` for `O.MODE_ROW` from choice 9 on connecting. Hide FreeDV in the strip only when the radio names that choice something else; an older radio names it "FreeDV", and one that gives no answer keeps it. Leave "-" out of the settings page's list. Regenerate `web/settings-table.js`; keep the old-version rows in `web/test/fixtures/settings-words.json`. This needs no new capability bit.
 7. Panelsim stand-ins and scenes, the other tools, then the words. FREEDV in `web/spots.js` names other stations' spots: leave it.
