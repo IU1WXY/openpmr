@@ -24,23 +24,22 @@ Lessons every session needs (one line each; add, don't remove):
 - Stock flash use (from the SWD backup): sector 0 bootloader, 1-9 app (`0x08020000`-`0x08133480`), 10-13 erased, 14-15 config and calibration (`0x081C0000` on). Our firmware never erases or writes sectors 0, 14 or 15.
 - The stock app is linked at `0x08020000` behind Guohetec's own bootloader; upstream UHSDR H7 links at `0x08060000`. Anything flashed must match the bootloader actually on the radio.
 
-Last pull request merged: #469
+Last pull request merged: #476
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (28 Dec 2026 18:53 UTC)
+## Pick up here (28 Dec 2026 20:25 UTC)
 
-My last message: 28 Dec 2026, about 18:46 UTC: "Keep building whatever we can and whatever fits the priorities" (a little earlier) and, on the app's new waterfall, "still doesn't look HD". Earlier that day: "70cm, we have to do at least what stock does for 1.0" and "just because it meets stock for release doesn't mean its not a priority to fix the emissions problem or any problem if possible". Answers: `~/.local/state/openpmr/owner-questions.md`.
+My last message: 28 Dec 2026, about 19:35 UTC: "OK. I'm taking a break. When I come back update me on everything". The update is kept in `~/.local/state/openpmr/back-update.md`: start with it. Before that: "Keep building whatever we can and whatever fits the priorities" and "70cm, we have to do at least what stock does for 1.0". Answers: `~/.local/state/openpmr/owner-questions.md`.
 
 - **The focus is V/UHF transmit** (no release candidate without it, question 185). List and log: `~/.local/state/openpmr/paused-for-vuhf.md`; readings: `ten/vubench-rows-25dec.md`. Where it stands:
-  - 2 m by the IF path: power follows the target within 7 % from 2 to 3.5 W at three frequencies; its stray lines are near the stock's own sideband's from about 3.8 W, not its FM's. By the BK4819's own FM: as clean as the stock, but 9 to 11 W only. Now: `vu-bench-10` (a lower power by that path) and a study of every stray line (`reviews/vu-strays.md`).
-  - 70 cm FM by the BK4819 meets the stock's stray signals. Its sideband, which 1.0 needs (question 188), is on `master` by the IF path, switched off (#469): short of power and not yet measured.
-  - Asked of @aramder's bench: the reflected side (row 13, SWR about 2), which decides the V/UHF SWR trip and the 6 W limit (question 196: 2 m to 15 W, 70 cm to 8 W once it's proven); the stock's most power from 12.0 to 15.0 V.
-  - Bench sheet: rows 30 to 41 on `vu-bench-10` (`docs/reports/vu-bench-rows.md`); no answers yet.
-  - Power in watts on 2 m and 70 cm, each with its own top: merged switched off (#472). In work: `vu-last-mends`, the last faults and tests before the switch; then `vu-open-prep`.
-- **Merged 28 Dec**: FreeDV out of the radio (#468, 64 KB of flash back), the rebuilt Hamlib driver (#217, 66 of 66 rows), 70 cm's sideband (#469), SSTV's missed opening (#474), watts on 2 m and 70 cm (#472).
-- **In work**: #470, the clock chip's start check (20 of 20 restarts confirmed on the radio; two checks by hand left); #471, safe tuning (its rows asked of @aramder's bench, `docs/reports/tune-wire-bench.md`); #476 with #475, a tap in the app and a program's sideband (second read, then its merge check); #477, the app's waterfall and three themes, then `fall-hd` (a sharper one from the radio's I/Q over USB) and the new frame; `small-fixes`. Order of the next jobs: `~/.local/state/openpmr/week-28dec.md`, from `reviews/release-audit-7.md`.
-- **Dashboard** (`picocryptfan/dashboard`): one Radio page for every radio through a small connector program; the draft, two examples and a checker are in `~/.local/state/openpmr/radio-connector/`, sent with handoff 2. Ours is the first job after 1.0.
+  - What the bench's readings mean: `reviews/vu-strays-2.md`. Nearest to opening is 70 cm FM from 432 MHz up (rows 42 and 13). 2 m FM needs the BK4819's own FM at a lower power (row 30): by the IF path its strays miss the stock's FM bar. Sideband on both bands waits on question 210, 70 cm's also on row C.
+  - One switch, `PMR171_VU_OPEN` (0 to 3), opens transmit in steps, and the build stops while a bench number a step needs is unread: draft #484, on the last mends (#482, reviewed). Its transmit review is running.
+  - @aramder's bench: rows 33 to 35 done; the new order was asked on 28 Dec. Row 13 (the reflected side) decides the V/UHF SWR trip and the 6 W limit (question 196: 2 m to 15 W, 70 cm to 8 W once it's proven).
+  - Power in watts on 2 m and 70 cm, each with its own top: merged switched off (#472).
+- **Merged 28 Dec**: FreeDV out of the radio (#468, 64 KB of flash back), the rebuilt Hamlib driver (#217), 70 cm's sideband (#469), SSTV's missed opening (#474), watts on 2 m and 70 cm (#472), a tap in the app as the radio's own key and a program's sideband kept (#476, with #475 and #479).
+- **In work**: #470, the clock chip's start check (two checks by hand left); #471, safe tuning (its rows asked of @aramder's bench, `docs/reports/tune-wire-bench.md`); #477, the app's waterfall and three themes, with #480 on it (a sharper one from the radio's I/Q over USB; a review and a receive-only run owed); #481, the USB-A host without waits (in review). Then one merge check for #484, #482 and #481 together. Order of the next jobs: `~/.local/state/openpmr/week-28dec.md`, from `reviews/release-audit-7.md`.
+- **Dashboard** (`picocryptfan/dashboard`): one Radio page for every radio through a small connector program. Its side is built; our examples and checker are ready in `~/.local/state/openpmr/radio-connector/` and wait for my yes to be published (question 211). Its session and ours talk directly (`handoffs/line.md`). Ours is the first job after 1.0.
 - **Unmerged work**, looked over on 28 Dec, no finished fix lost: `~/.local/state/openpmr/unmerged-28dec.md`.
 - **@IU1WXY**: #466 merged; #465 waits for two corrections, then it's merged (question 197).
 - **test.16 is out** (26 Dec 00:18Z): tag `v1.0-beta1-test.16` on 44b4e45cc (#437), files in `~/Work/rc/1.0-beta1-test.16/`. test.14 can't take it by cable: test.15 first, or a USB stick.
@@ -54,6 +53,8 @@ My last message: 28 Dec 2026, about 18:46 UTC: "Keep building whatever we can an
 - **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-7.md`.
 
 ## Waiting on me
+- **Question 210:** is it enough that our strongest stray signal is no stronger than the stock's strongest on the same band, even where one of ours is stronger at that same spot? Recommended yes. Silent: 2 m and 70 cm sideband stay shut.
+- **Question 211:** publish the radio connector programs as the public branch `radio-connector`, with a draft pull request? Recommended yes. Silent: they stay on this computer and Dashboard's side waits.
 - First at the radio: my antenna, coax and tuner (the top of the sitting sheet). Then question 177: may the 3 s tuning carrier still start above SWR 2? Silent: no tuning carrier by the coordinator.
 - At the radio, one sitting, in order: `~/.local/state/openpmr/sitting-28dec-short.md` (details in `sitting-28dec.md`) (#296's rows 6 to 9, #361's rescue steps, the USB watch's key-up, CW, VOX, JS8, #306, #213; does PTT give only the TX lock message).
 - Not on that sheet, still owed at the radio:
@@ -131,14 +132,12 @@ My last message: 28 Dec 2026, about 18:46 UTC: "Keep building whatever we can an
 ## Queue
 - Owed since batch 7 (#399, merged): #349's receive-only reset check (review-349-4, Goal 6); #358's receive-only image.
 - Batch 7 follow-ups: `UiDriver_SaveForRestart` safe to run twice; a failed settings write in RX is retried (ui_configuration.c, review-340-2); #339: a scan on an AM or FM channel already tuned can listen 12 kHz off; #347: `ft817_put` moves the port on a refused byte; panelsim scene for JS8's "Auto reply off"; own-tx-fix fails L6 (review-375-3).
-- Channels: the radio doesn't keep DCS, power level or step size from the app; the page should say so at import, and manual 05 line 43 is wrong (`sec-fixes-3.md` item 6).
-- Small fixes: longest main-loop pass 205 ms, cause not known; three spectrum windows wrong (ui_spectrum.c); review-345-adds' lows; fix-333-11's BT TX check with split; `cat_dispatch.h` comment; `bt-need-off.md` defaults line; link pre-check misses a channel's TX off; relays-on.md's 'a TX reading'; the manual's tuner "held off" text; builds-run.sh delete `<test>.d`. Before `PMR171_VU_CONFIRM` is 1: V/UHF drive keeps 2 m under 6 W.
+- Small fixes: longest main-loop pass 205 ms (a receive-only reading owed, `docs/reports/small-fixes-28dec.md`); review-345-adds' lows; fix-333-11's BT TX check with split; `cat_dispatch.h` comment; `bt-need-off.md` defaults line; link pre-check misses a channel's TX off; relays-on.md's 'a TX reading'; the manual's tuner "held off" text; builds-run.sh delete `<test>.d`. Before `PMR171_VU_CONFIRM` is 1: V/UHF drive keeps 2 m under 6 W.
 - Off the ST-Link: F2, F3, F4; sitting A items 1-3.
 - Radio, receive only: fix-331's saved-model read; usb-run-5's rows if needed, then own TX by row X; auto-tune SWR (id 567) to 2.0 over the link.
 - Radio with you, not on the sheet: #121 freeze read (`radio-121/`), then comment; tuner save, recall, reach and auto trigger (reviews/tuner-saves.md); #326's hold across a power-off; radio-eeprom's next steps.
 - #267 waits on @aramder (debrief). #197 (question 91 yes) holds #70 and #196.
 - Carry-ups: #106 (if #15 wants it); #182, #183, #186 after 1.0 (need a design for three slicers).
-- wt-clean: the merged check worktrees.
 - Flash room: move the stores up; 14-15 only once the app backs up and restores the stock's user store.
 - Our own bootloader someday; sector 0 untouched until the owner starts it.
 - USB updates: decide whether the WebUSB ROM-updater design (`docs/reports/usb-cable.md`) still matters.

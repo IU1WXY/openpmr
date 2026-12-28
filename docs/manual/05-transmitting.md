@@ -79,7 +79,7 @@ When the top line is full, "about 5W" shows as "~5W", or the power is left out a
 
 - The radio never sends more than you set, and it goes down to 0.1 W or step 1.
 - Very low power hides a bad antenna. When the power you set is too low for the radio's meter, a line says so as you set it, as in "Under 0.9 W: no SWR trip or auto tune". Check the SWR with more power first. <!-- TX -->
-- A channel keeps its own power, in watts or as a step.
+- A channel keeps its own power, in watts or as a step, set on the radio or in the app.
 - Power steps go from 1 to 30. Steps 1 to 25 are the stock's. Steps 26 to 30 are ours and show in red. Past step 25 the radio adds drive only where its drive table allows it: on a board variant that can't, and in FM, it holds step 25, as in "PA H 25 (30)". Steps 26 to 30 have been measured on 40 and 20 m only, so check harmonics before you use them elsewhere. Programs using the stock CAT commands can't set them. <!-- TX -->
 - Tune power (Settings › Transmit and the Power panel) is the power of the tune carrier: a step, or "as TX power".
 

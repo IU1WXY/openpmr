@@ -93,6 +93,14 @@ The lists and their sources are in [world-channels.md](../world-channels.md). Te
 
 <!-- source: web/README.md, docs/world-channels.md -->
 
+## Channels from a file
+
+Import on the Channels page reads a CSV saved by this app or by CHIRP into the table. Nothing goes to the radio until you write it.
+
+The PMR-171 doesn't keep everything such a file can hold. A DCS code and a tuning step aren't written with a channel. Power is kept in watts up to 20 W or as a step, but not as another model's power level. After the import the page says what will be left out and for how many channels, and the list you check before writing says it beside each channel. Tested on a computer.
+
+<!-- source: web/channels.js notKept, docs/protocol.md CHAN_INFO -->
+
 ## Other programs: the hub and rigctld
 
 The desktop app owns the radio's USB link and shares it. It lends control to one holder at a time, and sends PTT off when whatever keyed the radio goes away. <!-- TX -->
