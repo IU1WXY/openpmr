@@ -45,6 +45,26 @@ Job of 21 Dec 2026, branch `hamlib-drv`. Brief: `hamlib-drv` (coordinator's brie
 
 None added to the repository. Hamlib is cloned at `~/Work/hamlib` (master `814b01163`, local branches `openpmr-pmr171` (one commit, 41e56c577) and `pmr171-levels` (three commits, 6e2775a44, 5a6e2db67, c62b57a99, the ones to send; see `hamlib-upstream.md`), nothing pushed anywhere), built and installed to `~/.local/hamlib-openpmr` by the coordinator (`builds-7.sh`).
 
+## hamlib-drv-5: brought up to master (28 Dec 2026)
+
+- Merge f098f0732: 3,722 commits of master, two conflicts (`catsim.c`, `hamlib.sh`), both sides' work kept.
+- What this branch adds to master: `docs/hamlib.md`, this report, `hamlib-upstream.md`, `tools/hamlib/pmr171-levels.patch`, and in `tools/catsim` the level log, TX meters, stock mode, late key-up and the patched driver's rows. The tuner status bit and the 0xF0 identity reply are already on master. `firmware/` and `uhsdr/` are the same as master.
+- Refused key-up, mended (90d70d5f3): the patch in the repository took a refused PTT for TX. Hamlib commit `ed834ba85` (23 Dec) fixed that but was not in the patch file; it is now.
+- Late key-up, mended (be927a18c, Hamlib commit `142a16888`): master's tuner can hold an HF key-up for up to 630 ms (`tun_key_wait_ms`), and `ed834ba85` gave up at 500 ms and sent PTT off. The driver now waits 1 s, a figure chosen here. How long a key-up takes on the radio was not measured.
+- Docs (ebe91f7f2, 6f35c0442): RFPOWER 1 is step 25 of the 30 there are now, or 20 W with "100 % means 20 W" on; Bluetooth CAT asks on the radio first; one CW, read back as CWR; the app's rigctld server.
+- Still fits: the mode numbers, 2 m and 70 cm key-ups (new rows, both rigctls). Finding 2 above can't happen: the radio's SWR stops at 14 (`swr_max`), 56 of the 63 the byte holds.
+- Not mended: the driver's TX range table says 5 W at most on every band, which a program may show or use. The split and tuner commands were not run on a radio in this job.
+
+Tests on 6f35c0442:
+- System rigctl 4.7.2: 38 passed, 0 failed, of 38.
+- Patched rigctl in `~/.local/hamlib-openpmr` (built from `08f351a5d`, before both mends): 63 passed, 3 failed, of 66. The three are `ptt-refused`, `ptt-refused-vu` and `ptt-late`, the rows for the mends. They have not run with the new driver, which passes a syntax check only and has not been built.
+- `catsim` itself, polled by a script as the new driver does: a late key-up reads TX after 647 ms, and a 0.5 s wait ends it before TX.
+- `test_cat` passes, and so do 16 other host tests that use `firmware/cat/` (run on ebe91f7f2; the same firmware code).
+
+For the TX review: nothing changes on the radio's side for PTT, split or TUNER. In the driver, PTT on is followed by status reads, and by a PTT off if the radio is still in receive after 1 s. An operator who presses the mic's PTT between the last read and that off could be unkeyed by it.
+
 ## Next
 
-Both checks pass on dd587f0a. Next: the coordinator reviews #217 (the catsim fix and the meters-tx row with it) and decides whether the expected answers should follow 5.0's (item 6 above); then sends the patch upstream as the owner allowed.
+1. Build and install the driver: `cd ~/Work/hamlib && ~/Work/pmr171-open-source/tools/capped.sh 4G make -j2 && make install`.
+2. Run `RIGCTL=$HOME/.local/hamlib-openpmr/bin/rigctl make -C firmware hamlib`; all 66 rows should pass.
+3. `tools/usbctl/usbctl.py` accepts only the old build: set `RIGCTL_SHA` to `142a16888` and `RIGCTL_DRIVER` to `20261228.0` when the new one is installed.
