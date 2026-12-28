@@ -204,12 +204,29 @@ static const meters_vu_t vu_rows[] = {
     { METERS_PMR171, 2u, 430000000u, 450000000u, 30.0f, 0.0f, 0u, NULL, 0u },
 };
 
+/* vu-70-side: 70 cm by the IF path (vu_bench.h) */
+static const meters_vuc_t vu_70_fwd[] = { VU70_FWD };
+static const meters_vu_t vu_if_rows[] = {
+    { METERS_PMR171, 2u, VU70_HZ_A, VU70_HZ_END, VU70_FWD_LINE, VU70_REV_LINE, VU70_SETTLE, vu_70_fwd, sizeof vu_70_fwd / sizeof vu_70_fwd[0] },
+};
+
+static const meters_vu_t *vu_find(const meters_vu_t *r, size_t n, uint8_t model, uint8_t variant, uint32_t hz)
+{
+    for (size_t i = 0; i < n; i++)
+        if (r[i].model == model && r[i].variant == variant && hz >= r[i].lo_hz && hz <= r[i].hi_hz)
+            return &r[i];
+    return NULL;
+}
+
 const meters_vu_t *meters_vu_band(uint8_t model, uint8_t variant, uint32_t hz)
 {
-    for (size_t i = 0; i < sizeof vu_rows / sizeof vu_rows[0]; i++)
-        if (vu_rows[i].model == model && vu_rows[i].variant == variant && hz >= vu_rows[i].lo_hz && hz <= vu_rows[i].hi_hz)
-            return &vu_rows[i];
-    return NULL;
+    return vu_find(vu_rows, sizeof vu_rows / sizeof vu_rows[0], model, variant, hz);
+}
+
+const meters_vu_t *meters_vu_if(uint8_t model, uint8_t variant, uint32_t hz)
+{
+    const meters_vu_t *v = vu_find(vu_if_rows, sizeof vu_if_rows / sizeof vu_if_rows[0], model, variant, hz);
+    return v != NULL ? v : meters_vu_band(model, variant, hz);
 }
 
 static float vu_line_w(const meters_vu_t *v, float count)

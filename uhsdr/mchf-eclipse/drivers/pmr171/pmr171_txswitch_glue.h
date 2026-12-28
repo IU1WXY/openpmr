@@ -12,6 +12,7 @@
 /* After every other TX check: 1 (refused, the reason shown, nothing switched) while a
  * value the band of hz needs is not known or DAC1 isn't started. */
 int      Pmr171TxSwitch_VuRefused(uint32_t hz);      /* tx-vu: 1 on VHF/UHF while its drive is not confirmed */
+int      Pmr171TxSwitch_VuSweepRefused(uint32_t lo, uint32_t hi);   /* vu-70-mend: 1: V/UHF in lo-hi, shut for the SWR sweep in any mode */
 int      Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod);   /* fix-333-11: over lo-hi, the same numbers */
 int      Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);   /* fix-333-2, vu-join: 0, or the txp_result_t (70; 76 where stray signals shut FM too, vu-2m-fix) on VHF/UHF in a mode its band's row (txswitch.c vu_modes) hasn't open: FM only today.
                                                                         Pmr171TxPolicy_CheckTx asks it, so every TX pre-check does */

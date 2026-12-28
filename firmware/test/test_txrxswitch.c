@@ -145,6 +145,8 @@ static int vu_row = 1;   /* the V/UHF drive row: 1 this band and mode have one, 
 static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t s, float *p) { (void)hz; (void)s; if (p) *p = 0.0005f; return vu_row; }
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }
+static int vu_narrow = 1;
+static int Pmr171TxCarrier_VuNarrow(uint32_t hz) { (void)hz; return vu_narrow; }    /* vu-70-side */
 static unsigned Pmr171TxCarrier_Refused(uint32_t hz) { (void)hz; return 0; }
 static void Pmr171TxProtect_Refused(txpr_reason_t r) { (void)r; }
 static void CatDriver_DropPtt(void) { drops++; }
@@ -450,6 +452,23 @@ int main(void)
         if (Pmr171TxSwitch_VuRefused(hz[f])) { vu++; continue; }   /* its drive not confirmed in this image: never keys */
         for (unsigned m = 0; m < sizeof mode; m++) one(hz[f], mode[m]);
     }
+    /* vu-70-mend: the drive row is the sound's: with 70 cm's IF rows ready (test_txrxswitch_70) narrow FM's and the rest's differ */
+    static const uint32_t in70[] = { 430010000u, 440000000u, 446000000u, 449990000u };
+    for (unsigned k = 0; k < 8u; k++)
+    {
+        const uint32_t f = in70[k % 4u];
+        rfp_variant_t v;
+        vu_narrow = k < 4u;
+        CHECK(Pmr171RfPath_GetVariant(&v), "the board's variant");
+        const txc_vu_t *b = vu_rule(f);
+#ifdef VU70_ON
+        const uint8_t path = vu_narrow ? TXC_VU_CHIP : TXC_VU_IF;
+#else
+        const uint8_t path = TXC_VU_CHIP;
+#endif
+        CHECK(b != NULL && b == txc_vu_row(pmr171_rfpath_model, v.a, f, vu_narrow) && b->path == path && vu_ready(f), "%u Hz, narrow FM %d: its own row\n", (unsigned)f, vu_narrow);
+    }
+    vu_narrow = 1;
     speaker(hz[1]);
 #ifdef PMR171_DEV_BIAS
     CHECK(pmr171_dev_bias == 0u, "the developer row is off at start");

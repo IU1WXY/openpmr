@@ -84,6 +84,8 @@ typedef struct {
 #define METERS_VU_REV_MEAN   8u
 #define METERS_VU_REV_FIRST  4u
 const meters_vu_t *meters_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* NULL: no row */
+/* vu-70-side: the same for a key-up by the IF path: 70 cm has a row of its own there, its other bands' are the same */
+const meters_vu_t *meters_vu_if(uint8_t model, uint8_t variant, uint32_t hz);
 float meters_vu_fwd_w(const meters_vu_t *v, float count);    /* the watts shown and aimed at; 0 at the rest and under it */
 float meters_vu_stop_w(const meters_vu_t *v, float count);   /* the watts the limits take: never under the line's */
 bool meters_vu_known(const meters_vu_t *v);   /* both slopes measured: until then a key-up is refused (59) */
