@@ -2514,7 +2514,7 @@ $(VUO_T): build/test_vu_open%: $(VUO_SRC) $(MTR) $(BK) $(SIP) test/vu_made.inc m
 	$(CC) $(CFLAGS) $(if $(filter 0,$*),,$(VU_MADE)) -DPMR171_VU_OPEN=$* -Itxcarrier $(sort $(filter %.c,$^)) -o $@ -lm
 $(VUO_OWN): $(VUO_SRC) $(MTR) $(BK) $(SIP) meters/vu_bench.h meters/vu_open.h | build
 	$(CC) $(CFLAGS) -Itxcarrier $(sort $(filter %.c,$^)) -o $@ -lm
-build/test_vu_ways%: test/test_vu_ways.c test/test_spur.c build/test_spur test/vu_made.inc meters/vu_bench.h meters/vu_open.h $(MTR)
+$(VUW_T): build/test_vu_ways%: test/test_vu_ways.c test/test_spur.c build/test_spur test/vu_made.inc meters/vu_bench.h meters/vu_open.h $(MTR)
 	$(CC) $(CFLAGS) -Wno-unused-function -DVU_WAYS $(if $(filter 0,$*),,$(VU_MADE)) -DPMR171_VU_OPEN=$* -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/spur_glue.c)"' -DRMTUNE='"$(abspath build/spur_tune.c)"' -DREQS='"$(abspath build/spur_reqs.c)"' -DREQ='"$(abspath build/spur_req.c)"' -DHEAD='"$(abspath build/spur_head.c)"' test/test_vu_ways.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(MTR) $(TXP) $(BK) $(SIP) -o $@ -lm
 build/test_txcarrier_hold: build/test_txcarrier
 	$(CC) $(CFLAGS) -DVU70_HOLD=1u -Itxcarrier -Imeters txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR) test/test_txcarrier.c -o $@ -lm

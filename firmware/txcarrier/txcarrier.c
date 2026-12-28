@@ -169,13 +169,13 @@ VU_WAITS(VU_READ)
 #undef VU_READ
 #define VU_PAIR(bit, rev, fwd, least) \
     _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((rev) >= 0.7f * (fwd) && (rev) <= 1.4f * (fwd)), #rev " is out of reason beside " #fwd); \
-    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (least) * (rev) > 9.0f * 6.0f, #least ": SWR 2 doesn't show at it"); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (least) * (rev) > 9.0f * 6.0f, #least " is too low to show SWR 2"); \
     _Static_assert(!(PMR171_VU_OPEN & (bit)) || (least) < 4.0f, #least ": no room under the 6 W stop");
 VU_PAIRS(VU_PAIR)
 #undef VU_PAIR
 _Static_assert(VU70_HZ_CHIP > VU70_HZ_A && VU70_HZ_CHIP < VU70_HZ_B, "VU70_HZ_CHIP is out of reason: 430 to 446 MHz");
 #define VU_STRAY(bit, ours, watts, stock, row) \
-    _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((ours) > VU_NOT_READ && (stock) > VU_NOT_READ), #ours " beside " #stock " isn't read: " row); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((ours) > VU_NOT_READ && (stock) > VU_NOT_READ), #ours " beside " #stock " is not read: " row); \
     _Static_assert(!(PMR171_VU_OPEN & (bit)) || (ours) <= (stock), #ours " is over " #stock ": " row);
 VU_STRAYS(VU_STRAY)
 #undef VU_STRAY

@@ -39,8 +39,8 @@ for name in $(sed -n 's/^#ifndef \(VU[A-Z0-9_]*\)$/\1/p' meters/vu_bench.h); do
     case "$numbers" in *":$name:"*) ;; *) no "$name of vu_bench.h is on no list";; esac
 done
 
-w=0
-out() { w=$((w + 1)); stops "$@"; }
+wrong=0
+out() { wrong=$((wrong + 1)); stops "$@"; }
 out 2 "VU2M_REV_LINE is out of reason" -DVU2M_REV_LINE=4700.0f
 out 2 "VU2M_REV_LINE is out of reason" -DVU2M_REV_LINE=35.0f
 out 2 "VU2M_REV_LINE is out of reason" -DVU2M_REV_LINE=72.0f
@@ -48,9 +48,9 @@ out 1 "VU70_CHIP_REV_LINE is out of reason" -DVU70_CHIP_REV_LINE=47.0f     # 2 m
 out 1 "VU70_CHIP_REV_LINE is out of reason" -DVU70_CHIP_REV_LINE=20.0f
 out 4 "VU70_REV_LINE is out of reason" -DVU70_REV_LINE=47.0f
 out 4 "VU70_REV_LINE is out of reason" -DVU70_REV_LINE=20.0f
-out 2 "VU2M_LEAST_W: SWR 2 doesn't show" -DVU2M_LEAST_W=1.1f
-out 1 "VU70_CHIP_LEAST_W: SWR 2 doesn't show" -DVU70_CHIP_LEAST_W=1.9f
-out 4 "VU70_LEAST_W: SWR 2 doesn't show" -DVU70_LEAST_W=1.6f
+out 2 "VU2M_LEAST_W is too low to show SWR 2" -DVU2M_LEAST_W=1.1f
+out 1 "VU70_CHIP_LEAST_W is too low to show SWR 2" -DVU70_CHIP_LEAST_W=1.9f
+out 4 "VU70_LEAST_W is too low to show SWR 2" -DVU70_LEAST_W=1.6f
 out 2 "VU2M_LEAST_W: no room" -DVU2M_LEAST_W=21.0f
 out 1 "VU70_CHIP_LEAST_W: no room" -DVU70_CHIP_LEAST_W=4.0f
 out 4 "VU70_LEAST_W: no room" -DVU70_LEAST_W=26.0f
@@ -63,13 +63,13 @@ for e in $strays; do
     row=$(sed -n "s/^ *X(\(VU_[A-Z0-9_]*\), $name, [0-9.]*f, \([A-Z0-9_]*\), \".*/\1 \2/p" meters/vu_open.h)
     case "$bit $row" in "1 VU_70_FM $stock" | "2 VU_2M_SB $stock" | "4 VU_70_SB $stock") ;; *) no "$name isn't in vu_open.h's list at step $bit beside $stock: \"$row\"";; esac
     grep -q "\`$name\`" ../docs/reports/vu-open.md || no "$name isn't in docs/reports/vu-open.md"
-    stops "$bit" "$name beside $stock isn't read" "-D$name=VU_NOT_READ"
+    stops "$bit" "$name beside $stock is not read" "-D$name=VU_NOT_READ"
     stops "$bit" "$name is over $stock" "-D$name=($stock+0.1f)"
-    stops "$bit" "$name beside $stock isn't read" "-D$stock=VU_NOT_READ"
+    stops "$bit" "$name beside $stock is not read" "-D$stock=VU_NOT_READ"
     builds $((7 - bit)) "-D$name=VU_NOT_READ"
 done
 [ "$(grep -c '^ *X(VU_[A-Z0-9_]*, [A-Z0-9_]*_DBM, ' meters/vu_open.h)" = "$s" ] || no "vu_open.h lists another stray signal: put it here too"
-echo "vu waits: $n numbers and $s stray signals each stop their step alone, and so do $w wrong numbers"
+echo "vu waits: $n numbers and $s stray signals each stop their step alone, and so do $wrong wrong numbers"
 
 for o in 1 2 4; do
     if $cc -DPMR171_VU_OPEN=$o -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; then
