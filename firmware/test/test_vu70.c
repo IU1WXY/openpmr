@@ -37,11 +37,33 @@ static float at_read(unsigned k, float f)
     while (i < n - 1u && f > x[i]) i++;
     return y[i - 1u] * powf(f / x[i - 1u], logf(y[i] / y[i - 1u]) / logf(x[i] / x[i - 1u]));
 }
-static float f_for(unsigned k, float w)
+static float f_search(unsigned k, float w)
 {
     float lo = 0.0f, hi = 2.0f;
     for (int i = 0; i < 40; i++) { const float m = 0.5f * (lo + hi); if (at_read(k, m) < w) lo = m; else hi = m; }
     return lo;
+}
+/* the same from a table, 0.1 uW to 100 W, 500 to a decade; t_table holds it to the search */
+#define TAB_N 4500u
+static float f_for(unsigned k, float w)
+{
+    static float tab[3][TAB_N + 1u];
+    static int made;
+    if (!made) {
+        made = 1;
+        for (unsigned j = 0; j < 3u; j++)
+            for (unsigned i = 0; i <= TAB_N; i++) tab[j][i] = f_search(j, powf(10.0f, -7.0f + 0.002f * (float)i));
+    }
+    const float x = w > 0.0f ? (log10f(w) + 7.0f) * 500.0f : -1.0f;
+    if (!(x >= 0.0f) || x >= (float)TAB_N) return f_search(k, w);
+    const unsigned i = (unsigned)x;
+    return tab[k][i] + (tab[k][i + 1u] - tab[k][i]) * (x - (float)i);
+}
+static void t_table(void)
+{
+    for (unsigned k = 0; k < 3u; k++)
+        for (float w = 1.3e-7f; w < 90.0f; w *= 1.037f)
+            CHECK(fabsf(f_for(k, w) / f_search(k, w) - 1.0f) < 2e-4f, "%u, %g W: the table %f, the search %f", k, (double)w, (double)f_for(k, w), (double)f_search(k, w));
 }
 /* and between them: the factor for the same watts drawn straight in log */
 static float radio(uint32_t hz, float f)
@@ -183,6 +205,92 @@ static void t_radio(int show)
     if (show) printf("%u runs, %u end with 79, most %.2f W, speech %.2f W; 3 dB more with a low meter %.2f W\n", runs, ends, (double)most, (double)speech, (double)worst);
 }
 
+/* vu-70-mend: keyed moves, done as the glue does them (test_vu70g has the glue itself).  read_hz: where the last settled result was */
+static float climb(txc_vuf_t *l, uint32_t hz, uint8_t step, float drive, float volts_w, unsigned n, uint32_t *read_hz)
+{
+    const meters_vu_t *m = meters_vu_if(METERS_PMR171, 2u, hz);
+    float most = 0.0f;
+    uint32_t since = 0;
+    for (unsigned i = 0; i < n && !l->low; i++) {
+        const float f = l->f, w = volts_w * radio(hz, f * drive), c = count_of(m, w);
+        most = w > most ? w : most;
+        if (since >= TXC_VUF_SETTLE_MS) *read_hz = hz;
+        (void)txc_vuf_next(l, txc_vu_target_w(step), meters_vu_fwd_w(m, c), meters_vu_stop_w(m, c), since < TXC_VUF_SETTLE_MS);
+        since = l->f != f ? 0u : since + 50u;
+    }
+    return most;
+}
+static void move(txc_vuf_t *l, uint32_t hz, uint8_t step, uint32_t *read_hz)
+{
+    const txc_vuf_was_t none = { 0 };
+    l->b = row(hz);
+    txc_vuf_moved(l, hz);
+    if (!txc_vu_far(*read_hz, hz)) return;
+    txc_vuf_restart(l, txc_vuf_first(l->b, &none, hz, 1000u, txc_vuf_aim_w(l->b, hz, txc_vu_target_w(step), 0), 0));
+    *read_hz = hz;
+}
+static txc_vuf_t keyed(uint32_t hz, uint8_t step)
+{
+    const txc_vuf_was_t none = { 0 };
+    const float aim = txc_vuf_aim_w(row(hz), hz, txc_vu_target_w(step), 0);
+    txc_vuf_t l;
+    txc_vuf_start(&l, row(hz), hz, txc_vuf_first(row(hz), &none, hz, 1000u, aim, 0), aim, 0);
+    return l;
+}
+
+static void t_moves(void)
+{
+    CHECK(!txc_vu_far(441000000u, 441500000u) && !txc_vu_far(441500000u, 441000000u) && txc_vu_far(441000000u, 441500001u) && txc_vu_far(441500001u, 441000000u), "far is over 500 kHz, both ways");
+    /* the review's: 441 to 430.010 on a radio that needs 20 % less drive, at 13.8 V */
+    uint32_t read = 441000000u;
+    txc_vuf_t l = keyed(441000000u, 25u);
+    (void)climb(&l, 441000000u, 25u, 1.2f, 1.23f, 160u, &read);
+    CHECK(!l.low && read == 441000000u, "441 settles");
+    txc_vuf_t kept = l;
+    kept.b = row(430010000u), txc_vuf_moved(&kept, 430010000u);
+    CHECK(1.23f * radio(430010000u, 1.2f * kept.f) > 7.0f, "the factor kept, as it was before: %f W", (double)(1.23f * radio(430010000u, 1.2f * kept.f)));
+    move(&l, 430010000u, 25u, &read);
+    const float w0 = 1.23f * radio(430010000u, 1.2f * l.f), w1 = climb(&l, 430010000u, 25u, 1.2f, 1.23f, 160u, &read);
+    CHECK(w0 < 3.7f && w1 < 4.2f && !l.capped && l.f > 0.0f && 1.23f * radio(430010000u, 1.2f * l.f) > 3.0f, "441 to 430.010: %f W, at most %f", (double)w0, (double)w1);
+    /* from anywhere to anywhere, settled or still climbing, and to each side by no more than is near */
+    static const uint32_t at[] = { 430010000u, 431000000u, 433000000u, 435000000u, 441000000u, 445900000u, 446000000u, 448000000u, 449990000u };
+    static const float drive[3] = { 0.8f, 1.0f, 1.2f }, volts[3] = { 0.85f, 1.0f, 1.23f };
+    const unsigned n_at = sizeof at / sizeof at[0];
+    unsigned moves = 0;
+    float most = 0.0f;
+    for (unsigned a = 0; a < n_at; a++)
+        for (unsigned k = 0; k < 18u; k++) {
+            const float d = drive[k % 3u], v = volts[k / 3u % 3u];
+            uint32_t from_read = at[a];
+            txc_vuf_t from = keyed(at[a], 25u);
+            (void)climb(&from, at[a], 25u, d, v, k < 9u ? 160u : 40u, &from_read);
+            if (from.low) continue;
+            for (unsigned b = 0; b < n_at + 2u; b++) {
+                const uint32_t to = b < n_at ? at[b] : b == n_at ? at[a] - 500000u : at[a] + 500000u;
+                if (to == at[a] || row(to) == NULL) continue;
+                txc_vuf_t t = from;
+                uint32_t r = from_read;
+                move(&t, to, 25u, &r);
+                CHECK(t.f <= from.f, "up by a move");
+                const float w = climb(&t, to, 25u, d, v, 160u, &r), end = v * radio(to, d * t.f);
+                moves++, most = w > most ? w : most;
+                CHECK(w < 6.0f && !(t.capped && !t.low) && (t.low || end >= 2.97f), "%u to %u Hz, drive %f, supply %f: %f W, ends %f", (unsigned)at[a], (unsigned)to, (double)d, (double)v, (double)w, (double)end);
+            }
+        }
+    CHECK(moves > 500u, "%u moves", moves);
+    /* a dial turned: near each time, but nothing settled is read between, so it adds up */
+    read = 441000000u, l = keyed(441000000u, 25u);
+    (void)climb(&l, 441000000u, 25u, 1.2f, 1.23f, 160u, &read);
+    float turned = 0.0f;
+    for (uint32_t hz = 440600000u; hz >= 430010000u; hz -= 400000u) {
+        move(&l, hz, 25u, &read);
+        const float w = climb(&l, hz, 25u, 1.2f, 1.23f, 2u, &read);
+        turned = w > turned ? w : turned;
+    }
+    CHECK(turned < 5.0f, "turned down the band: %f W", (double)turned);
+    printf("vu 70: %u keyed moves, most %.2f W; turned down the band %.2f W\n", moves, (double)most, (double)turned);
+}
+
 /* what one row learned says nothing on another; a key-up that was cut starts the next low, by that row's own start */
 static void t_memory(void)
 {
@@ -219,8 +327,10 @@ static void t_memory(void)
 int main(int argc, char **argv)
 {
     (void)argv;
+    t_table();
     t_rows();
     t_radio(argc > 1);
+    t_moves();
     t_memory();
     printf("vu 70: %u failed\n", fails);
     return fails != 0u;

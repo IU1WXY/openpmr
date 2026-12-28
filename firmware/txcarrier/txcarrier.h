@@ -161,6 +161,10 @@ float   txc_vu_target_w(uint8_t step);                  /* 0 outside 1-TXC_FMPL_
 float   txc_vu_aim_w(float target_w, float least_w);    /* what the rule aims at: TXC_VU_TOP_W at most, least_w at least */
 void    txc_vu_start(txc_vu_loop_t *l, int own, float least_w);   /* at the key-up: own, the unit's level, 0-7; else 0 */
 void    txc_vu_moved(txc_vu_loop_t *l);                 /* keyed, another frequency: what the levels gave is asked again */
+/* vu-70-mend: 446.000 reads 2.1 W at level 0 where 430.010 gives 5.5: a keyed move over TXC_VUF_NEAR_HZ from where the drive was last
+ * read starts it over, as a key-up there would: level 0, or txc_vuf_first's factor, before the carrier moves.  A cap stays */
+int     txc_vu_far(uint32_t read_hz, uint32_t to_hz);
+void    txc_vu_restart(txc_vu_loop_t *l);
 uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w);   /* one meter result: the level to write */
 uint8_t txc_vu_path(uint8_t model, uint8_t variant, uint32_t hz);     /* narrow FM's; TXC_VU_NONE without a row */
 /* vu-2m-drive: the drive by the I/Q factor on a TXC_VU_IF band (docs/reports/vu-2m-drive.md), all of it in FM's own factor:
@@ -222,6 +226,7 @@ int     txc_vuf_taught(const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms); 
 float   txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms, float aim_w, int held);
 void    txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held);
 void    txc_vuf_moved(txc_vuf_t *l, uint32_t hz);      /* keyed, another frequency: over the top there, the factor comes down to it at once */
+void    txc_vuf_restart(txc_vuf_t *l, float first);    /* after txc_vuf_moved, a txc_vu_far move: down to first; held stays, its top is safe there */
 /* one meter result: the factor to use.  early: within TXC_VUF_SETTLE_MS of the last step: no step up, and over the aim only when it
  * still is with TXC_VUF_HIGH taken off; the 6 W cap takes every result as it is, by stop_w too (meters_vu_stop_w: never under fwd_w;
  * a figure that isn't a number adds nothing) */

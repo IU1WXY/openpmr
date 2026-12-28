@@ -712,8 +712,9 @@ static void t_vu_settle(void)
     const uint32_t was = dial_hz;
     const uint8_t mode = ts.txrx_mode;
     board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171;
-    for (unsigned c = 0; c < 2; c++) {
+    for (unsigned c = 0; c < 3; c++) {      /* vu-70-mend: and 70 cm by the IF path, which waits as 2 m does */
         dial_hz = c ? 446000000u : 146520000u;
+        vu_if = c == 2;
         ts.txrx_mode = TRX_MODE_RX;
         set_pwr(60, 62);
         (void)updates(2 * METERS_PWR_SAMPLES);
@@ -727,16 +728,28 @@ static void t_vu_settle(void)
             now_ms += 2u;
             if (!Pmr171Meters_UpdatePowerAndVSWR()) continue;
             if (watt_early) early++; else late++;
-            wrong += watt_early != (c == 0 && now_ms - t0 < 250u + 2u * METERS_PWR_SAMPLES);
+            wrong += watt_early != (c != 1 && now_ms - t0 < 250u + 2u * METERS_PWR_SAMPLES);
             wrong += watt_early && (Pmr171Meters_SwrLive() || pmr171_txlast.swr_x100 != 0u || swrm.vswr != 1.0f);
             if (!watt_early) wrong += !Pmr171Meters_SwrLive() || pmr171_txlast.swr_x100 < 200u;
         }
-        CHECK(late > 0u && wrong <= 1u && (c ? early == 0u : early > 0u), "%u Hz: %u early, %u late, %u wrong", (unsigned)dial_hz, early, late, wrong);
+        CHECK(late > 0u && wrong <= 1u && (c == 1 ? early == 0u : early > 0u), "%u Hz: %u early, %u late, %u wrong", (unsigned)dial_hz, early, late, wrong);
         meters_txlast_key(&pmr171_txlast, false, now_ms, dial_hz, 25);
         ts.txrx_mode = TRX_MODE_RX;
         set_pwr(60, 62);
         (void)updates(2 * METERS_PWR_SAMPLES);
     }
+    /* vu-70-mend: the row is the path's, wherever on 70 cm; both ways of a turn, so neither row stays from the last key-up */
+    static const uint32_t in70[] = { 430010000u, 440000000u, 446000000u, 449990000u };
+    for (unsigned c = 0; c < 12u; c++) {
+        dial_hz = in70[c % 4u], vu_if = c / 4u == 1u;
+        ts.txrx_mode = TRX_MODE_TX;
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        const meters_vu_t *want = vu_if ? meters_vu_if(METERS_PMR171, 2u, dial_hz) : meters_vu_band(METERS_PMR171, 2u, dial_hz);
+        CHECK(want != NULL && Pmr171Meters_State()->vu_row == want && meters_vu_if(METERS_PMR171, 2u, dial_hz) != meters_vu_band(METERS_PMR171, 2u, dial_hz), "%u Hz, the IF path %d: its own row", (unsigned)dial_hz, vu_if);
+        ts.txrx_mode = TRX_MODE_RX;
+        (void)updates(2 * METERS_PWR_SAMPLES);
+    }
+    vu_if = 0;
     /* the drive rule waits the same: on 2 m the high reads never reach it, the first settled result does; elsewhere every one */
     static const uint32_t at[] = { 144000000u, 146520000u, 148000000u, 430000000u, 446000000u, 28500000u, 50100000u };
     for (unsigned c = 0; c < sizeof at / sizeof at[0]; c++) {

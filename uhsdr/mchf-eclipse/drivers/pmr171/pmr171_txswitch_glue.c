@@ -130,6 +130,11 @@ int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod)
            ? vu_mode_code(Pmr171TxCarrier_SpurRefused(lo) || Pmr171TxCarrier_SpurRefused(hi)) : 0;
 }
 
+int Pmr171TxSwitch_VuSweepRefused(uint32_t lo, uint32_t hi)
+{
+    return txsw_vu_sweep_refused(row(), lo, hi) != 0u;
+}
+
 int Pmr171TxSwitch_VuPath(uint32_t hz)
 {
     return txsw_band(row(), hz) == TXSW_VU;

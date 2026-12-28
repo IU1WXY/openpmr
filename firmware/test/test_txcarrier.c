@@ -345,6 +345,22 @@ static void vu_least_test(void)
     txc_vu_moved(&l);                            /* moved to where a lower level is enough: it may go down, and comes back up if not */
     VC(txc_vu_next(&l, 1.0f, 5.6f) == 1u && txc_vu_next(&l, 1.0f, 4.0f) == 0u);
     VC(txc_vu_next(&l, 1.0f, 2.2f) == 0u && txc_vu_next(&l, 1.0f, 2.2f) == 1u && txc_vu_next(&l, 1.0f, 4.0f) == 1u && !l.low);
+    /* vu-70-mend: 446.000 settled at level 1, moved to 430.010: from level 0 (9.9 W, as it was, if the level is kept), and up again elsewhere */
+    static const float w446[2] = { 2.13f, 3.86f }, w430[2] = { 5.45f, 9.86f };
+    txc_vu_loop_t far;
+    txc_vu_start(&far, 3, least);
+    for (unsigned i = 0; i < 20u; i++) (void)txc_vu_next(&far, 1.0f, w446[far.level]);
+    VC(far.level == 1u && far.floor == 1u);
+    txc_vu_restart(&far);
+    VC(far.level == 0u && far.floor == 0u && far.top == 3u && far.n == 0u && far.stuck == 0u);
+    for (unsigned i = 0; i < 40u; i++) { VC(w430[far.level] < TXC_VU_CAP_W); (void)txc_vu_next(&far, 5.0f, w430[far.level]); }
+    VC(far.level == 0u && !far.capped);
+    txc_vu_restart(&far);
+    for (unsigned i = 0; i < 20u; i++) (void)txc_vu_next(&far, 1.0f, w446[far.level]);
+    VC(far.level == 1u);
+    (void)txc_vu_next(&far, 1.0f, TXC_VU_CAP_W);
+    txc_vu_restart(&far);                        /* a cap stays: no way up for the rest of the key-up */
+    VC(far.level == 0u && far.top == 0u && far.capped);
     (void)txc_vu_next(&l, 1.0f, TXC_VU_CAP_W);   /* the cap: level 0 for good, and under the least there: low */
     for (unsigned i = 0; i < TXC_VU_STUCK; i++) VC(!l.low && txc_vu_next(&l, 5.0f, 2.2f) == 0u);
     VC(l.low);

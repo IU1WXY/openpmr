@@ -36,6 +36,7 @@ static uint32_t txc_key_hz;
 static uint8_t txc_key_fm_hi;   /* fix-318: the key-up's FM path, direct (txc_fm_hi) or the IF */
 static uint8_t txc_key_vu;      /* vu-2m-fix: and its V/UHF row's path, TXC_VU_NONE on HF */
 static uint8_t txc_key_band;    /* vu-70-side: and that row's band, TXC_VU_2M on HF */
+static uint32_t txc_read_hz; /* vu-70-mend: where V/UHF's drive was last read, or started: a keyed move far from it starts it over (txc_vu_far) */
 static uint8_t txc_key_split, txc_key_5k;   /* vu-70-side: keyed where the sound picks the path (txc_vu_split): the FM width stays the key-up's to its unkey */
 _Static_assert(TXSW_FM_HI_DEFAULT == TXC_FM_HI_HZ, "fix-318: one default direct-FM edge");
 static txc_seq_t txc_seq;
@@ -477,7 +478,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     txc_dsp = in.dsp_sound;
     txc_keyed = 1;
     txc_move_failed = 0;
-    txc_key_hz = hz;
+    txc_key_hz = txc_read_hz = hz;
     txc_key_fm_hi = (uint8_t)txc_fm_hi(&in);
     txc_key_vu = in.vu_path;
     const txc_vu_t *kb = vu_row(hz);
@@ -527,6 +528,10 @@ int Pmr171TxCarrier_Key(uint32_t hz)
  * A write that fails keeps P and 0x36 as they were, so the next reading tries again. */
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
 {
+    if (txc_keyed && fwd_w >= 0.0f && HAL_GetTick() - txc_vuf_ms >= TXC_VUF_SETTLE_MS)
+    {
+        txc_read_hz = txc_key_hz;   /* a result soon after a move can hold reads from before it */
+    }
     if (txc_keyed && txc_vuf_on)
     {   /* vu-2m-drive: 2 m by the IF path: fwd_w is its row's own watts, fit_w the 6 W stop's, the I/Q factor the drive */
         const float was = txc_vuf.f;
@@ -736,8 +741,8 @@ void Pmr171TxCarrier_Unkey(int part)
     }
 }
 
-/* vu-70-side: keyed by the IF path on 2 m or 70 cm, a move to the other, in any mode: one PA switch band (Pmr171TxSwitch_MoveRefused
- * lets it through), but another drive rule, so it unkeys and that band's key-up starts from its own */
+/* vu-70-side: keyed by the IF path on 2 m or 70 cm, a move to the other, in any mode: another drive rule, so it unkeys and that
+ * band's key-up starts from its own.  The PA switch refuses it too (2 m is drive band 12, 70 cm 13: txsw_move_refused): a second lock */
 static int vu_band_moved(uint32_t hz)
 {
     const txc_vu_t *b = vu_row(hz);
@@ -754,6 +759,19 @@ static int txc_path_moved(uint32_t hz)
     return !txc_fill(&in, hz) || (uint8_t)txc_fm_hi(&in) != txc_key_fm_hi || (in.mode == TXC_FM && (in.vu_path != txc_key_vu || vu_band_moved(hz)));
 }
 
+/* vu-70-mend: the BK4819's own FM back to level 0; 1: that write didn't go out, so the carrier may not move */
+static int vu_level_0(void)
+{
+    const int32_t w = txc_fm_pa36(0, 100u, txc_fmpl_b, txc_fmpl_itu);
+    if (w < 0 || (w != txc_fmpl_36 && Pmr171Bk_WriteKeyed(0x36, (uint16_t)w, 1) != 0))
+    {
+        return 1;
+    }
+    txc_fmpl_36 = w;
+    txc_vu_restart(&txc_vu);
+    return 0;
+}
+
 int Pmr171TxCarrier_Move(uint32_t hz)
 {
     txc_in_t in;
@@ -768,15 +786,18 @@ int Pmr171TxCarrier_Move(uint32_t hz)
     }
     /* tx-review-4 finding 5: a TX move the checks let through re-runs the frequency set,
      * as the stock does: the Si5351 TX state, then 0x38/0x39 at the new dial */
-    if (!txc_fill(&in, hz) || txc_retune(&in, &txc_seq) != TXC_MAY)
+    const int far = txc_vu_far(txc_read_hz, hz);
+    if (!txc_fill(&in, hz) || txc_retune(&in, &txc_seq) != TXC_MAY || (far && txc_vu_on && vu_level_0()))
     {
         pmr171_txc_fails++;
-        txc_move_failed = 1;    /* nothing written: refused, the caller unkeys */
+        txc_move_failed = 1;    /* the carrier not moved: refused, the caller unkeys */
         return 1;
     }
     txc_key_hz = hz;
+    txc_read_hz = far ? hz : txc_read_hz;
     if (txc_vuf_on)
-    {   /* vu-2m-next: the top there first, before the carrier moves; under it txc_vuf.f stays, and its next result says */
+    {   /* vu-2m-next: the top there first, before the carrier moves; under it txc_vuf.f stays, and its next result says.
+         * vu-70-mend: far from where it was read a steady carrier goes down to a key-up's start there, and climbs */
         const float was = txc_vuf.f;
         const txc_vu_t *b = vu_row_in(&in, hz), *had = txc_vuf.b;
         if (b != NULL && b->path == TXC_VU_IF)
@@ -784,6 +805,12 @@ int Pmr171TxCarrier_Move(uint32_t hz)
             txc_vuf.b = b;      /* vu-70-side: 70 cm's row there: its curve, its top */
         }
         txc_vuf_moved(&txc_vuf, hz);
+        if (far)
+        {
+            float aim, amp;
+            int held;
+            txc_vuf_restart(&txc_vuf, vuf_first(txc_vuf.b, &in, &aim, &amp, &held));
+        }
         if (txc_vuf.f < was || txc_vuf.b != had)
         {
             vue_make();

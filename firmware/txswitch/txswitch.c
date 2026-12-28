@@ -179,6 +179,17 @@ unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi
     return 0u;
 }
 
+/* vu-70-mend: the sweep keys CW, so TXSW_VU_2M_OPEN or TXSW_VU_70_OPEN with CW in it would open it too, and its carriers would climb to
+ * the band's least watts with the SWR trip at 10.  It stays shut, by this alone, until reflected has been read on the band */
+#ifndef TXSW_VU_SWEEP_OPEN
+#define TXSW_VU_SWEEP_OPEN 0u
+#endif
+unsigned txsw_vu_sweep_refused(const txsw_row_t *r, uint32_t lo, uint32_t hi)
+{
+    /* no mode has this number, so any V/UHF in the span says 1 */
+    return TXSW_VU_SWEEP_OPEN ? 0u : txsw_vu_mode_refused_span(r, lo, hi, TXP_MODE_COUNT);
+}
+
 uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz)
 {
     if (r == NULL)

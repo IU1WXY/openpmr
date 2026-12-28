@@ -304,6 +304,19 @@ void txc_vu_moved(txc_vu_loop_t *l)
     l->floor = l->stuck = l->n = 0u;
 }
 
+int txc_vu_far(uint32_t read_hz, uint32_t to_hz)
+{
+    return (to_hz > read_hz ? to_hz - read_hz : read_hz - to_hz) > TXC_VUF_NEAR_HZ;
+}
+
+void txc_vu_restart(txc_vu_loop_t *l)
+{
+    txc_vu_moved(l);
+    l->level = 0u;
+    if (!l->capped)
+        l->top = l->own;        /* what was too much there says nothing here */
+}
+
 void txc_vu_start(txc_vu_loop_t *l, int own, float least_w)
 {
     const uint8_t o = own >= 0 && own <= 7 ? (uint8_t)own : 0u;
@@ -411,6 +424,12 @@ void txc_vuf_moved(txc_vuf_t *l, uint32_t hz)
     }
     l->lo = l->hi = 0.0f;
     l->n = l->stuck = l->force = 0u;
+}
+
+void txc_vuf_restart(txc_vuf_t *l, float first)
+{
+    if (!l->held && first < l->f)
+        l->f = first;
 }
 
 void txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held)
