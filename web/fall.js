@@ -46,7 +46,7 @@
   class Clock {
     constructor(dt) { this.dt = dt; this.n = 0; this.skip = 0; }
     stamp(now) {
-      if (!this.n++) { this.last = now; this.t = now; return now; }
+      if (!this.n++) { this.last = now; this.t = now - this.skip; return this.t; }
       const gap = now - this.last; this.last = now;
       if (gap > Math.max(1, 6 * this.dt)) { this.skip += now - this.skip - (this.t + this.dt); this.t += this.dt; return this.t; }   // a stop: the picture stood still, and goes on from there
       this.dt += (gap - this.dt) * Math.max(0.03, 1 / (this.n + 3));
@@ -220,7 +220,7 @@
       if (w === this.w && h === this.h && d === this.d && rate === this.v && !this.resize) {
         if (per === this.per) return true;
         const k = per / this.per, rest = now - this.shaped;   // zoomed: out, the ring first; in, the ring stretched until it's there
-        if (rest < 0.12 || (k < 1 && k > 0.5 && this.span !== this.wide)) return true;
+        if (rest < 0.15 || (k < 1 && (this.span > 1.5 * this.wide || (k > 0.7 && this.span !== this.wide)))) return true;
       }
       this.shaped = now; const old = this.ring && { W: this.W, H: this.H, hz: this.per, v: this.v, p: this.p, lev: this.lev, from: this.from, till: this.till, cur: this.cur, top: this.top, range: this.range }, sized = w !== this.w || h !== this.h || d !== this.d;
       Object.assign(this, { w, h, d, W: 2 * w, H: h + 2, per, v: rate, resize: false, range: null, fade: null, key: this.key + 1, a: undefined });
@@ -300,7 +300,7 @@
       this.busy = false;
       const t0 = this.now(), now = t0 / 1000, gone = this.was ? Math.min(0.25, now - this.was) : 1 / 60;
       if (this.still && this.was && now - this.was < 0.24) { this.wake(); return; }   // asked for less motion: four steps a second
-      if (this.f && now - this.f.at > 0.4) { this.f = null; this.level.reset(); this.fresh = null; }   // the radio sends, or the link is slow: its own rows again
+      if (this.f && now - this.f.at > 0.4) { this.f = null; this.level.reset(); this.fresh = null; this.clock = new Clock(1 / this.o.rate); this.clock.skip = now - this.T; }   // the radio sends, or the link is slow: its own rows again, from this line on
       if (!this.o.falls.clientWidth || !this.fit(now)) { this.was = 0; return; }        // not on the screen: the next row asks again
       this.pace(gone); this.was = now;
       const move = this.to - this.at, grow = this.wide - this.span, near = Math.abs(move) < this.per * 0.6 && Math.abs(grow) < this.per * 2;   // both at one pace, so what the pointer is on stays under it

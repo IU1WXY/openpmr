@@ -75,7 +75,7 @@
       static size(per, v) { return Math.max(2048, Math.min(4096, 2 ** Math.round(Math.log2(FS * Math.sqrt(3 / (v * per)) * 1.3)))); }   // as fine across as it is down, in pixels; 85 ms at most, or a word's pitch and Morse's dots run together
       setup() {
         const { N, D, v, fs } = this.v; this.p = plan(N); this.re = new Float64Array(N); this.im = new Float64Array(N); this.te = new Float64Array(N); this.ti = new Float64Array(N);
-        this.reach = N / 4 / fs * v + 1; this.rows = Math.ceil(2 * this.reach) + 3; this.live = this.store(this.rows); this.block = null; this.avg = new Float32Array(N); this.avgOf = 0; this.sent = 0; this.wides = new Map(); if (this.noise === undefined) this.noise = -60;
+        this.reach = N / 4 / fs * v + 1; this.rows = Math.ceil(2 * this.reach) + 3; this.live = this.store(this.rows); this.block = null; this.avg = new Float32Array(N); this.avgOf = 0; this.sent = 0; this.wides = new Map();
         this.low = null; if (D > 1) this.narrow();
       }
       store(rows) { const { N, n, mix } = this.v; return { rows, moved: new Float32Array(rows * n), plain: mix ? new Float32Array(rows * N * 2) : null, count: new Uint8Array(rows * 2) }; }
@@ -140,11 +140,11 @@
         const N = 1024, w = this.wide || (this.wide = { p: plan(N), x: new Float64Array(N), y: new Float64Array(N), re: new Float64Array(N), im: new Float64Array(N), h: new Uint16Array(256) }), { p, x, y, re, im, h } = w, s = at - N / 2, mid = this.centre[Math.floor(at / MSG) % SLOTS], row = new Float32Array(N); if (s < 0) return; this.wides.set(line, { mid, row }); this.wides.delete(line - this.rows - 4);
         this.mixed(s, N, mid, x, y); for (let i = 0; i < N; i++) { re[p.rev[i]] = x[i]; im[p.rev[i]] = y[i]; } fft(p, re, im); h.fill(0); let c = 0, q = 0, i = 0;
         for (let j = 0; j < N; j++) { const l = (j - 1) & 1023, r = (j + 1) & 1023, a = re[j] / 2 - (re[l] + re[r]) / 4, b = im[j] / 2 - (im[l] + im[r]) / 4, e = 10 * Math.log10((a * a + b * b) / (N * 0.375) + 1e-20); row[(j + N / 2) & 1023] = e; if (Math.abs(j - N / 2) < N * 0.05) continue; h[Math.max(0, Math.min(255, e + 200 | 0))]++; c++; }
-        for (; i < 255 && (q += h[i]) < c * 0.35; i++); const v = i + 0.5 - 200 + 3.7; this.noise += (v - this.noise) * (Math.abs(v - this.noise) > 8 ? 0.3 : 0.015);
+        for (; i < 255 && (q += h[i]) < c * 0.35; i++); const v = i + 0.5 - 200 + 3.7; this.noise = this.noise === undefined ? v : this.noise + (v - this.noise) * (Math.abs(v - this.noise) > 8 ? 0.3 : 0.015);
       }
       // rows lines from line q, out of from (a store)
       send(q, rows, of, live) {
-        const V = this.v, { a, n, per, flip, key, N, mix } = V, db = new Float32Array(rows * n), noise = new Float32Array(rows), peak = new Float32Array(rows), low = Math.pow(10, (this.noise - 16) / 10); let from = a, till = a + n;
+        const V = this.v, { a, n, per, flip, key, N, mix } = V, db = new Float32Array(rows * n), noise = new Float32Array(rows), peak = new Float32Array(rows), low = Math.pow(10, ((this.noise || 0) - 16) / 10); let from = a, till = a + n;
         const mid = this.centre[Math.floor(Math.max(0, Math.min(this.end - 1, (q + rows / 2) / V.v * FS)) / MSG) % SLOTS], lo = (flip ? -mid : mid) - FS / 2, hi = lo + FS; from = Math.max(from, Math.ceil(lo / per)); till = Math.max(from, Math.min(till, Math.floor(hi / per)));
         const M2 = N * 2 - 1, sg = flip ? -1 : 1, of0 = V.D > 1 ? this.low.ref : mid, pos0 = (sg * (a + 0.5) * per - of0) / V.bin * 2, dp = sg * per / V.bin * 2;
         for (let r = 0; r < rows; r++) {
