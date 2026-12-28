@@ -32,7 +32,8 @@ pub const STEPS: [i32; 3] = [24_000, 16_000, 12_000];
 /// The echo of a mark in the line comes back this much later than the quickest did: what waits in the line is late, and
 /// nothing more is put behind it.
 const HOLD: Duration = Duration::from_millis(400);
-const SLOWER: Duration = Duration::from_millis(250);
+/// Behind for this long, the line carries less than the sound is; a packet lost on the way is made good sooner.
+const SLOWER: Duration = Duration::from_millis(1000);
 /// How often the line is asked, the least time between two steps down, and the calm time before a step up.
 const ECHO_EVERY: Duration = Duration::from_millis(500);
 const DOWN_EVERY: Duration = Duration::from_secs(3);
@@ -67,12 +68,13 @@ pub struct Talker {
     asked: Option<Instant>,
     best: Option<Duration>,
     stepped: Option<Instant>,
+    behind: Option<Instant>,
     calm: Instant,
 }
 
 impl Talker {
     pub fn new(now: Instant) -> Talker {
-        Talker { enc: None, step: 0, since: now, out: None, no: 0, asked: None, best: None, stepped: None, calm: now }
+        Talker { enc: None, step: 0, since: now, out: None, no: 0, asked: None, best: None, stepped: None, behind: None, calm: now }
     }
     /// The line is behind: what is still at home waits there, where the oldest of it can be dropped.
     pub fn held(&mut self, now: Instant) -> bool {
@@ -80,7 +82,9 @@ impl Talker {
             (Some((_, at)), best) => now.saturating_duration_since(at) > best.unwrap_or(HOLD) + HOLD,
             _ => false,
         };
-        if held {
+        if !held {
+            self.behind = None;
+        } else if now.saturating_duration_since(*self.behind.get_or_insert(now)) >= SLOWER {
             self.slower(now);
         }
         held
@@ -112,11 +116,8 @@ impl Talker {
         let Some((_, at)) = self.out.filter(|o| o.0.to_le_bytes() == b) else { return };
         self.out = None;
         let took = now.saturating_duration_since(at);
-        let best = self.best.map_or(took, |b| b.min(took));
-        self.best = Some(best);
-        if took > best + SLOWER {
-            self.slower(now);
-        } else if self.step > 0 && now.saturating_duration_since(self.calm) >= UP_AFTER {
+        self.best = Some(self.best.map_or(took, |b| b.min(took)));
+        if self.step > 0 && now.saturating_duration_since(self.calm) >= UP_AFTER {
             self.step -= 1;
             self.calm = now;
             self.rate();
@@ -163,11 +164,11 @@ pub fn unpack(m: &[u8]) -> Option<(u16, u32, Vec<&[u8]>)> {
     Some((u16::from_le_bytes([m[1], m[2]]), u32::from_le_bytes([m[3], m[4], m[5], m[6]]), l))
 }
 
-/// The buffer at the start, at its least, and at its most, in ms behind the quickest frame of the last half minute.
+/// The buffer at the start, at its least, and at its most, in ms behind the quickest frame.
 const START: f64 = 100.0;
 const LEAST: f64 = 60.0;
 pub const MOST: f64 = 600.0;
-/// Kept over the slowest frame of the last half minute; and this much more is too much, and is taken out.
+/// Kept over the slowest frame of the last minute; and this much more is too much, and is taken out.
 const MARGIN: f64 = 20.0;
 const TOO_MUCH: f64 = 40.0;
 /// A missing frame is waited for this long past its time.
@@ -178,11 +179,15 @@ const MADE_LOUD: u32 = 2;
 /// A frame taken out every so often at most, at once where it isn't heard, after this long anywhere.
 const TRIM_EVERY: f64 = 400.0;
 const TRIM_ANYWAY: f64 = 3000.0;
-/// The line's times are kept in bins: 6 of 5 s.
+/// The line's times are kept in bins: 12 of 5 s.
 const BIN: f64 = 5000.0;
-const BINS: usize = 6;
-/// The base's own small moves are the two computers' clocks: the playing follows them.
+const BINS: usize = 12;
+/// The quickest frame's lateness is the base. It rises no faster than two computers' clocks may part (ms a ms), so that a
+/// line that is always behind stays known as that; the playing follows its small moves.
+const PART: f64 = 0.000_25;
 const DRIFT: f64 = 10.0;
+/// Frames come, and all of them are too late for this long: the road itself got longer, and the sound starts anew.
+const LOST: f64 = 5000.0;
 /// Frames that may wait: more than `MOST` ever needs.
 const WAIT_MAX: usize = 150;
 const FADE: usize = 48;
@@ -199,7 +204,6 @@ struct Item {
 }
 struct Bin {
     from: f64,
-    least: f64,
     most: f64,
 }
 
@@ -219,6 +223,9 @@ pub struct Buffer {
     last: Option<(u16, u32, f64, f64)>,
     bins: VecDeque<Bin>,
     base: f64,
+    /// When the last frame came, and the last one that was not too late.
+    came: f64,
+    good: f64,
     /// A frame plays at its `at` plus this.
     line: f64,
     started: bool,
@@ -234,7 +241,7 @@ pub struct Buffer {
 impl Buffer {
     pub fn new() -> Result<Buffer, opus::Error> {
         Ok(Buffer {
-            dec: Decoder::new(RATE, Channels::Mono)?, q: VecDeque::new(), last: None, bins: VecDeque::new(), base: 0.0, line: 0.0, started: false,
+            dec: Decoder::new(RATE, Channels::Mono)?, q: VecDeque::new(), last: None, bins: VecDeque::new(), base: 0.0, came: 0.0, good: 0.0, line: 0.0, started: false,
             expect: 0.0, made: MADE, quiet: true, trimmed: f64::MIN, trim_from: None, counts: Counts::default(),
         })
     }
@@ -255,6 +262,9 @@ impl Buffer {
     /// A message came at `now`.
     pub fn put(&mut self, now: f64, m: &[u8]) {
         let Some((counter, ms, l)) = unpack(m) else { return };
+        if self.started && now - self.good > LOST && now - self.came < LOST {
+            self.stop();
+        }
         for (i, b) in l.iter().enumerate() {
             let (counter, ms) = (counter.wrapping_add(i as u16), ms.wrapping_add(i as u32 * STEP as u32));
             let (raw, at) = match self.last {
@@ -284,23 +294,25 @@ impl Buffer {
         }
     }
     fn late(&mut self, now: f64, late: f64) {
+        let first = self.bins.is_empty();
         match self.bins.back_mut() {
-            Some(b) if now < b.from + BIN => {
-                b.least = b.least.min(late);
-                b.most = b.most.max(late);
-            }
-            _ => self.bins.push_back(Bin { from: now, least: late, most: late }),
+            Some(b) if now < b.from + BIN => b.most = b.most.max(late),
+            _ => self.bins.push_back(Bin { from: now, most: late }),
         }
         while self.bins.len() > BINS {
             self.bins.pop_front();
         }
-        let base = self.bins.iter().fold(f64::MAX, |m, b| m.min(b.least));
+        let base = if first { late } else { late.min(self.base + PART * (now - self.came)) };
         if self.started && (base - self.base).abs() < DRIFT {
             self.line += base - self.base;
         }
         self.base = base;
+        self.came = now;
+        if late - base <= MOST || !self.started {
+            self.good = now;
+        }
     }
-    /// The buffer this line needs, by its last half minute.
+    /// The buffer this line needs, by its last minute.
     fn need(&self) -> f64 {
         let most = self.bins.iter().fold(f64::MIN, |m, b| m.max(b.most));
         (most - self.base + MARGIN).clamp(LEAST, MOST)

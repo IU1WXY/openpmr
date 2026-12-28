@@ -75,13 +75,13 @@ fn a_lost_frame_is_hidden_and_keeps_its_time() {
 #[test]
 fn the_buffer_grows_when_the_line_stalls_and_shrinks_when_it_is_calm() {
     let (mut s, mut b) = (Src::new(0), Buffer::new().unwrap());
-    // 300 ms late from 2.0 s to 2.3 s, as when TCP sends a lost piece again; then a calm minute
-    let line: Vec<_> = (0..3500).map(|i| i as f64 * STEP).map(|ms| (if (2000.0..2300.0).contains(&ms) { 2350.0 } else { ms + 50.0 }, s.at(ms))).collect();
+    // 300 ms late from 2.0 s to 2.3 s, as when TCP sends a lost piece again; then a calm minute and a half
+    let line: Vec<_> = (0..5000).map(|i| i as f64 * STEP).map(|ms| (if (2000.0..2300.0).contains(&ms) { 2350.0 } else { ms + 50.0 }, s.at(ms))).collect();
     let (now, later): (Vec<_>, Vec<_>) = line.into_iter().partition(|m| m.0 < 5000.0);
     play(&mut b, now, 0.0, 5000.0);
     assert!((250.0..330.0).contains(&b.behind()), "grown: {}", b.behind());
     assert!(b.counts.skipped == 0 && b.counts.made == MADE as u64, "{:?}", b.counts);
-    let p = play(&mut b, later, 5000.0, 69_000.0);
+    let p = play(&mut b, later, 5000.0, 99_000.0);
     assert!((LEAST - 1.0..=LEAST + TOO_MUCH + 1.0).contains(&b.behind()), "shrunk: {}", b.behind());
     assert!(b.counts.trimmed >= 8 && b.counts.made == MADE as u64, "{:?}", b.counts);
     assert!(p.iter().all(|x| loud(&x.1) > 4000.0), "no hole where frames were joined");
@@ -98,6 +98,17 @@ fn it_is_never_more_than_a_second_behind() {
     let after = p.iter().filter(|x| x.0 >= 6050.0).count() as f64 * STEP;
     assert!(after <= 12_000.0 - 6050.0 + 2.0 * STEP, "played no faster than it goes by: {after} ms");
     assert!(p.iter().filter(|x| (2400.0..6050.0).contains(&x.0)).count() == 0, "silent while the line is");
+}
+
+#[test]
+fn a_line_that_is_always_behind_is_not_taken_for_a_long_one_but_a_longer_one_is() {
+    // 900 ms late from 3 s on, for good: too late, silent, and after 5 s it is how this road is
+    let (mut s, mut b) = (Src::new(0), Buffer::new().unwrap());
+    let line = (0..1000).map(|i| i as f64 * STEP).map(|ms| (ms + if ms < 3000.0 { 50.0 } else { 950.0 }, s.at(ms))).collect();
+    let p = play(&mut b, line, 0.0, 19_000.0);
+    let gone: Vec<_> = p.iter().filter(|x| (3400.0..8000.0).contains(&x.0)).collect();
+    assert!(gone.is_empty(), "{} played", gone.len());
+    assert!(p.iter().filter(|x| x.0 > 10_000.0).count() > 440, "{:?}", b.counts);
 }
 
 #[test]
@@ -188,9 +199,10 @@ fn a_late_line_gets_less_and_a_calm_one_more_again() {
     let no = t.echo(ms(1000)).unwrap();
     assert!(!t.held(ms(1490)) && t.step == 0);
     assert!(t.held(ms(1510)), "100 ms at best, and 400 more");
-    assert_eq!(t.step, 1);
-    assert!(t.held(ms(2000)) && t.step == 1, "a step at a time");
-    assert!(t.held(ms(4600)) && t.step == 2 && t.held(ms(9000)) && t.step == 2);
+    assert!(t.held(ms(2500)) && t.step == 0, "a lost packet is made good by then");
+    assert!(t.held(ms(2520)) && t.step == 1, "a second behind: less sound");
+    assert!(t.held(ms(5500)) && t.step == 1, "a step at a time");
+    assert!(t.held(ms(5530)) && t.step == 2 && t.held(ms(9000)) && t.step == 2);
     t.echoed(&no, ms(9100));
     assert!(!t.held(ms(9100)));
     for i in 0..90 {
