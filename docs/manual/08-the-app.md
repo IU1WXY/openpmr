@@ -107,9 +107,11 @@ The desktop app can share its radio with your other devices, on the same network
 
 1. Open Settings › This app › My other devices and tick "Let my other devices use this radio". It is off until you do.
 2. Press "Add a device". On the other device, open Connection, My radio at home, type the address shown at home and the 8 digits, give it a name and press Pair. The code works once, for 5 minutes, and dies after three wrong tries.
-3. A new device can listen: frequency, meters, waterfall, received text and channels. Tick "May tune" to let it change the frequency, mode, filter, volume and squelch.
+3. A new device can listen: frequency, meters, waterfall, received text, channels and the sound. Tick "May tune" to let it change the frequency, mode, filter, volume and squelch.
 
 From then on, Connect on the other device offers the radio by that name. What isn't available from there says so: it works at the computer that has the radio. A line that breaks is tried again by itself, and so is one that ended because the app at home was closed or its computer restarted. One that a person ended at home isn't: the switch turned off, "Cut them off", or Remove.
+
+Play, under "Listen in the app", plays what the radio at home hears. The sound is made small for the line. After a line that broke has come back, press Play again. It is up to a second late, more on a bad line than on a good one. FT8 decoded by a program on the other device misses some of the weakest stations, so for those read the radio's own decodes, which come over as text. No sound goes the other way: there is no microphone in this.
 
 Stop works from every paired device, also one that only listens: it ends what the radio is sending, whoever started it, and for a minute the app at home shows which device did. A PTT key somebody holds down on the radio itself may be out of its reach.
 
@@ -117,7 +119,7 @@ No device can transmit through this, tune the antenna, change any other setting,
 
 While a device is connected, every page of the app says who. Turn the knob or change something on the radio itself, or press Ask for control in the app, and control is yours again; the device gets none for 5 seconds after a change on the radio. If nobody has changed anything at the computer for a minute, a device that may tune can take control. "Cut them off" ends every connection, and those devices stay out until you press "Let back in". Remove forgets a device for good.
 
-<!-- source: docs/reports/remote-link.md -->
+<!-- source: docs/reports/remote-link.md, docs/reports/remote-sound.md -->
 
 ## Other programs: the hub and rigctld
 

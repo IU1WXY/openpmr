@@ -27,7 +27,7 @@
 
 ### The app
 
-- Your other devices can listen to the radio and tune it through the desktop app, on your own network: Settings › This app › My other devices. Each is paired once with an 8-digit code, and none can transmit or change the radio's settings; each can stop what the radio is sending. A change made on the radio takes control back, and one key cuts every device off. Off until you turn it on. On the other device the same app connects to it by name, under Connection, My radio at home. Tested on a computer. <!-- TX -->
+- Your other devices can listen to the radio and tune it through the desktop app, on your own network: Settings › This app › My other devices. Each is paired once with an 8-digit code, and none can transmit or change the radio's settings; each can stop what the radio is sending. A change made on the radio takes control back, and one key cuts every device off. Off until you turn it on. The radio's sound comes too, when you press Play there: it is made small for the line, and up to a second late on a bad one. No sound goes toward the radio. On the other device the same app connects to it by name, under Connection, My radio at home. Tested on a computer. <!-- TX -->
 - Importing channels from a file now says what the radio can't keep and for how many channels: a DCS code, a tuning step, or a power it has no way to hold. The list from a repeater file says it too, before you write. Tested on a computer.
 - The app's menu has a WSPR tile. Before, the menu had none and the way to WSPR was its tab on another digital page. The number keys open what they did. Tested on a computer.
 
