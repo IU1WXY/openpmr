@@ -80,7 +80,7 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 
 /// Writes a file only its owner can read from its creation on (Unix; Windows: the folder's own access list), whole or
 /// not at all.
-fn write_private(p: &Path, b: &[u8]) -> io::Result<()> {
+pub fn write_private(p: &Path, b: &[u8]) -> io::Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -143,7 +143,7 @@ impl Own {
     }
     /// The key in `dir`, made there the first time. One that can't be read is an error, never made again: every paired
     /// device knows the old one.
-    fn load(dir: Option<&Path>) -> io::Result<Own> {
+    pub fn load(dir: Option<&Path>) -> io::Result<Own> {
         let Some(p) = dir.map(|d| d.join(KEY)) else { return Own::make() };
         match std::fs::read(&p) {
             Ok(b) => {
@@ -818,7 +818,7 @@ fn enter(sh: &Shared, key_hash: &str) -> Result<Session, &'static str> {
     if sh.stop.load(Ordering::Relaxed) {
         return Err("off");
     }
-    let hub = lock(&sh.slot).clone().filter(|h| h.session_open()).ok_or("no radio")?;
+    let hub = lock(&sh.slot).clone().filter(|h| h.session_open() && !h.is_far()).ok_or("no radio")?;
     let mut live = lock(&sh.live);
     // One session a device: a new one ends the old, which may be a line that broke without a word.
     live.retain(|l| {
@@ -950,7 +950,6 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
 
 /// The device's side of the pin: the server's certificate must hash to the pin, or to anything while pairing, where the
 /// code itself says whether it is the right computer; its signatures are checked as usual.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug)]
 struct Pin {
     want: Option<[u8; 32]>,
@@ -974,8 +973,7 @@ impl ServerCertVerifier for Pin {
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> { self.p.signature_verification_algorithms.supported_schemes() }
 }
 
-/// The device's end of a connection: the tests use it today, and the app at the far end will (remote-2).
-#[cfg_attr(not(test), allow(dead_code))]
+/// The device's end of a connection (road.rs, and the tests).
 pub struct Remote {
     ws: WebSocket<StreamOwned<ClientConnection, TcpStream>>,
     me: String,
@@ -983,10 +981,13 @@ pub struct Remote {
     pub why: String,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl Remote {
-    /// Connects with this device's own key. With a pin, the computer must be that one; without, pair() finds out.
+    #[cfg(test)]
     pub fn connect(addr: SocketAddr, pin: Option<&str>, own: &Own) -> Result<Remote, String> {
+        Remote::over(TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| e.to_string())?, pin, own)
+    }
+    /// Over `tcp` with this device's own key. With a pin, the computer must be that one; without, pair() finds out.
+    pub fn over(tcp: TcpStream, pin: Option<&str>, own: &Own) -> Result<Remote, String> {
         let want = match pin {
             None => None,
             Some(p) => Some(unhex(p).and_then(|v| v.try_into().ok()).ok_or("bad pin")?),
@@ -1002,9 +1003,9 @@ impl Remote {
             .map_err(|e| e.to_string())?;
         let name = ServerName::try_from("openpmr").map_err(|e| e.to_string())?;
         let conn = ClientConnection::new(Arc::new(cfg), name).map_err(|e| e.to_string())?;
-        let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| e.to_string())?;
         let _ = tcp.set_nodelay(true);
         let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = tcp.set_write_timeout(Some(WRITE_WAIT));
         let mut s = StreamOwned::new(conn, tcp);
         while s.conn.is_handshaking() {
             s.conn.complete_io(&mut s.sock).map_err(|e| e.to_string())?;
@@ -1044,9 +1045,25 @@ impl Remote {
         hmac::verify(&from_home, b"home", &unhex(&got.code).ok_or("bad answer")?).map_err(|_| "not the computer with the code")?;
         Ok((hex(&home), got))
     }
+    #[cfg(test)]
     pub fn send(&mut self, ty: u8, seq: u8, payload: &[u8]) -> Result<(), String> { self.raw(frame(ty, seq, payload)) }
     pub fn raw(&mut self, b: Vec<u8>) -> Result<(), String> { self.ws.send(Message::Binary(b)).map_err(|e| e.to_string()) }
+    /// The next frame's bytes; Ok(None) when none came within `wait`, Err when the line is over (`why` may say more).
+    pub fn next(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, ()> {
+        let _ = self.ws.get_ref().sock.set_read_timeout(Some(wait));
+        match self.ws.read() {
+            Ok(Message::Binary(b)) => Ok(one_frame(&b).map(|_| b)),
+            Ok(Message::Text(t)) => {
+                self.why = serde_json::from_str::<Answer>(&t).map(|a| a.why).unwrap_or_default();
+                Err(())
+            }
+            Ok(_) => Ok(None),
+            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => Ok(None),
+            Err(_) => Err(()),
+        }
+    }
     /// The next frame, waiting at most `wait`; None on nothing or a closed line.
+    #[cfg(test)]
     pub fn recv(&mut self, wait: Duration) -> Option<Frame> {
         let t0 = Instant::now();
         loop {
@@ -1068,6 +1085,7 @@ impl Remote {
         }
     }
     /// Frames until one of type `ty` (or none within `wait`).
+    #[cfg(test)]
     pub fn until(&mut self, ty: u8, wait: Duration) -> Option<Frame> {
         let t0 = Instant::now();
         while t0.elapsed() < wait {
@@ -1080,6 +1098,7 @@ impl Remote {
         None
     }
     /// Drops the TCP connection at once, with no WebSocket or TLS close: a cable pulled.
+    #[cfg(test)]
     pub fn cut(self) { let _ = self.ws.get_ref().sock.shutdown(std::net::Shutdown::Both); }
     pub fn close(mut self) {
         let _ = self.ws.close(None);
@@ -1248,59 +1267,6 @@ impl Remotes {
             devices: devices.collect(),
         })
     }
-}
-
-fn dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    use tauri::Manager;
-    app.path().app_config_dir().map_err(|e| e.to_string())
-}
-fn every_address() -> SocketAddr { SocketAddr::from(([0, 0, 0, 0], PORT)) }
-
-/// The app starts: the server too, if the person at the computer left the switch on.
-pub fn at_start(app: &tauri::AppHandle) {
-    use tauri::Manager;
-    if let Ok(d) = dir(app) {
-        app.state::<Remotes>().run(app.state::<crate::hub::Hubs>().slot.clone(), &d, every_address());
-    }
-}
-
-// The page's commands. Each answers with the state after it.
-#[tauri::command(async)]
-pub fn remote_status(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> Result<Status, String> { remotes.status(&dir(&app)?) }
-#[tauri::command(async)]
-pub fn remote_switch(app: tauri::AppHandle, hubs: tauri::State<'_, crate::hub::Hubs>, remotes: tauri::State<'_, Remotes>, on: bool) -> Result<Status, String> {
-    let d = dir(&app)?;
-    remotes.switch(hubs.slot.clone(), &d, every_address(), on)?;
-    remotes.status(&d)
-}
-#[tauri::command(async)]
-pub fn remote_code(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, on: bool) -> Result<Status, String> {
-    remotes.code(on)?;
-    remotes.status(&dir(&app)?)
-}
-#[tauri::command(async)]
-pub fn remote_level(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who: String, tune: bool) -> Result<Status, String> {
-    let d = dir(&app)?;
-    remotes.level(&d, &who, if tune { Level::Tune } else { Level::Listen })?;
-    remotes.status(&d)
-}
-#[tauri::command(async)]
-pub fn remote_let(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who: String) -> Result<Status, String> {
-    let d = dir(&app)?;
-    remotes.let_in(&d, &who)?;
-    remotes.status(&d)
-}
-#[tauri::command(async)]
-pub fn remote_remove(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who: String) -> Result<Status, String> {
-    let d = dir(&app)?;
-    remotes.remove(&d, &who)?;
-    remotes.status(&d)
-}
-#[tauri::command(async)]
-pub fn remote_cut(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> Result<Status, String> {
-    let d = dir(&app)?;
-    remotes.cut(&d)?;
-    remotes.status(&d)
 }
 
 #[cfg(test)]

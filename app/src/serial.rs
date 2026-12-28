@@ -83,11 +83,6 @@ pub enum Event {
     Lost { why: String },
 }
 
-#[tauri::command]
-pub async fn serial_find() -> Result<Vec<Found>, String> {
-    list_radios()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

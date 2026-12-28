@@ -5,6 +5,16 @@ description = "OpenPMR: control and update the radio from its own window"
 license = "GPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.77"
+default-run = "openpmr"
+
+[[bin]]
+name = "openpmr"
+path = "src/main.rs"
+
+# The radio for Dashboard, without a window (connector/connector.json, docs/reports/remote-link.md)
+[[bin]]
+name = "openpmr-connector"
+path = "src/connector.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -676,7 +676,7 @@ pub struct Server {
 }
 
 /// The message the page shows when the server can't start.
-fn start_error(port: u16, e: &std::io::Error) -> String {
+pub fn start_error(port: u16, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::AddrInUse {
         format!("Port {port} on 127.0.0.1 is already in use by another program (another rigctld?): choose another port.")
     } else {
@@ -885,58 +885,11 @@ impl Link for PageLink {
 /// The server the page turned on, if any.
 #[derive(Default)]
 pub struct Rigctld {
-    run: Mutex<Option<(Server, Arc<dyn Link>)>>,
+    pub run: Mutex<Option<(Server, Arc<dyn Link>)>>,
 }
 
 /// The page's answer wait: its link request times out at 1 s and a key-up's PTT_STATE wait at 1 s.
 const PAGE_WAIT: Duration = Duration::from_millis(1500);
-
-/// Starts the server on 127.0.0.1:`port` (one already running stops first); requests go to the page on `requests`.
-#[tauri::command]
-pub async fn rigctld_start(
-    state: tauri::State<'_, Rigctld>,
-    hubs: tauri::State<'_, crate::hub::Hubs>,
-    port: u16,
-    quiet: Option<u64>,
-) -> Result<u16, String> {
-    let old = state.run.lock().unwrap().take(); // stopped outside the lock: it may unkey through the page
-    let _ = tauri::async_runtime::spawn_blocking(move || drop(old)).await; // off the async threads: it joins threads
-    // A client of the hub, no longer of the page (docs/reports/app-hub.md); the page's requests channel is ignored.
-    let link: Arc<dyn Link> = Arc::new(crate::hub::HubLink::with_slot(hubs.slot.clone()));
-    let server = Server::start_limited(port, link.clone(), quiet_setting(quiet)).map_err(|e| start_error(port, &e))?;
-    let p = server.port();
-    *state.run.lock().unwrap() = Some((server, link));
-    Ok(p)
-}
-
-/// Stops the server; a client's key-up ends.
-#[tauri::command]
-pub async fn rigctld_stop(state: tauri::State<'_, Rigctld>) -> Result<(), String> {
-    let old = state.run.lock().unwrap().take();
-    let _ = tauri::async_runtime::spawn_blocking(move || drop(old)).await;
-    Ok(())
-}
-
-/// Sets the running server's quiet time, in seconds (0: Off), from its next key-up; with no server running there is
-/// nothing to set: the page passes the setting again at `rigctld_start`.
-#[tauri::command]
-pub async fn rigctld_quiet(state: tauri::State<'_, Rigctld>, quiet: u64) -> Result<(), String> {
-    if let Some((server, _)) = state.run.lock().unwrap().as_ref() {
-        server.set_quiet(quiet_setting(Some(quiet)));
-    }
-    Ok(())
-}
-
-/// The page's answer to request `id`: `answer`, or `error` saying why not. True asks the page to unkey: a key-up
-/// answered after its call gave up, or after its server stopped.
-#[tauri::command]
-pub async fn rigctld_reply(id: u64, answer: Option<Answer>, error: Option<LinkErr>) -> Result<bool, String> {
-    Ok(page_reply(id, match (answer, error) {
-        (_, Some(e)) => Err(e),
-        (Some(a), None) => Ok(a),
-        (None, None) => Err(LinkErr::Page),
-    }))
-}
 
 #[cfg(test)]
 #[path = "rigctld_tests.rs"]

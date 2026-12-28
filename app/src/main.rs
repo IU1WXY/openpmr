@@ -2,9 +2,11 @@
 // NativeTransport and the rigctld server use. One instance only, so two windows never fight over the radio's port.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod commands;
 mod hub;
 mod remote;
 mod rigctld;
+mod road;
 mod serial;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod stick;
@@ -134,27 +136,31 @@ fn main() {
         })
         .manage(remote::Remotes::default())
         .setup(|app| {
-            remote::at_start(app.handle());
+            commands::at_start(app.handle());
             Ok(())
         })
         .manage(rigctld::Rigctld::default())
         .manage(stick::Confirm::default())
         .invoke_handler(tauri::generate_handler![
-            serial::serial_find,
-            hub::hub_open,
-            hub::hub_write,
-            hub::hub_close,
-            remote::remote_status,
-            remote::remote_switch,
-            remote::remote_code,
-            remote::remote_level,
-            remote::remote_let,
-            remote::remote_remove,
-            remote::remote_cut,
-            rigctld::rigctld_start,
-            rigctld::rigctld_stop,
-            rigctld::rigctld_reply,
-            rigctld::rigctld_quiet,
+            commands::serial_find,
+            commands::hub_open,
+            commands::hub_write,
+            commands::hub_close,
+            commands::remote_status,
+            commands::remote_switch,
+            commands::remote_code,
+            commands::remote_level,
+            commands::remote_let,
+            commands::remote_remove,
+            commands::remote_cut,
+            commands::home_list,
+            commands::home_pair,
+            commands::home_forget,
+            commands::home_open,
+            commands::rigctld_start,
+            commands::rigctld_stop,
+            commands::rigctld_reply,
+            commands::rigctld_quiet,
             builtin_firmware,
             stick_list,
             stick_confirm,

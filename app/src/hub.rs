@@ -314,6 +314,21 @@ pub fn remote_rule(send: bool, level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8
     }
 }
 
+/// What HELLO_ACK's two capability words may name to a paired device: what `remote_rule` lets it use, so that its page
+/// never offers what this end refuses. State, meters, spectrum, received text, memories, channels, and `by` in STATE_SET.
+const REMOTE_CAPS: u32 = 1 | 1 << 1 | 1 << 3 | 1 << 4 | 1 << 6 | 1 << 9;
+const REMOTE_CAPS2: u32 = 1 << 8;
+fn remote_caps(send: bool, ack: &mut [u8]) {
+    let keep = |a: &mut [u8], at: usize, mask: u32| {
+        if let Some(w) = a.get_mut(at..at + 4) {
+            w.iter_mut().zip(mask.to_le_bytes()).for_each(|(b, m)| *b &= m);
+        }
+    };
+    keep(ack, 6, REMOTE_CAPS | if send { 1 << 2 } else { 0 });
+    let name = ack.get(11).copied().unwrap_or(0) as usize;
+    keep(ack, 12 + name, REMOTE_CAPS2);
+}
+
 /// What the hub hands a client: a frame's bytes, or the link's end.
 #[derive(Debug)]
 pub enum Delivery {
@@ -441,6 +456,14 @@ impl Kind {
             Kind::Text(_) => t::TEXT_STATE,
         }
     }
+}
+
+/// Every stop there is, for a Stop that ends whatever is sent, whoever started it. None of them needs control.
+pub fn stops() -> Vec<(u8, Vec<u8>)> {
+    let mut l = vec![(t::PTT, vec![0])];
+    l.extend([Kind::Ft8, Kind::Js8, Kind::Js8Auto, Kind::Sstv, Kind::Wspr].map(Kind::stop));
+    l.extend((1..=5).map(|target| Kind::Text(target).stop()));
+    l
 }
 
 /// A send a client started: its request's number, whether the radio has taken it, and for the automatic replies
@@ -970,6 +993,9 @@ impl Inner {
             t::HELLO if role == Role::Remote && self.ack.is_some() => {
                 self.unlisten(id, now); // a new session of its own: it asks again
                 let mut ack = self.ack.clone().unwrap_or_default();
+                if paired {
+                    remote_caps(self.send, &mut ack);
+                }
                 if ack.len() > 10 {
                     ack[10] = if self.lend(id) && self.access == CONTROL { CONTROL } else { LISTEN };
                 }
@@ -1260,6 +1286,8 @@ pub struct Hub {
     clock: Clock,
     policy: Policy,
     closer: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The radio is on another computer's cable: a road.rs line. It isn't this computer's to share on.
+    far: AtomicBool,
 }
 
 impl Hub {
@@ -1308,6 +1336,7 @@ impl Hub {
             clock,
             policy,
             closer: Mutex::new(None),
+            far: AtomicBool::new(false),
         })
     }
 
@@ -1448,6 +1477,8 @@ impl Hub {
         g.drop_gone((self.clock)());
     }
 
+    pub fn set_far(&self) { self.far.store(true, Ordering::Relaxed) }
+    pub fn is_far(&self) -> bool { self.far.load(Ordering::Relaxed) }
     pub fn session_open(&self) -> bool {
         let g = lock(&self.inner);
         g.ack.is_some() && !g.closed
@@ -1709,10 +1740,10 @@ impl Hubs {
         g.take()
     }
 
-    fn loads(&self) -> u32 { self.loads.load(Ordering::SeqCst) }
+    pub fn loads(&self) -> u32 { self.loads.load(Ordering::SeqCst) }
 
     /// A link that opened: kept, unless the page that asked for it (at `loads`) has gone meanwhile; then it is closed.
-    fn keep(&self, hub: Arc<Hub>, loads: u32) -> Result<(), String> {
+    pub fn keep(&self, hub: Arc<Hub>, loads: u32) -> Result<(), String> {
         {
             let mut g = lock(&self.slot);
             if self.loads() == loads {
@@ -1723,114 +1754,6 @@ impl Hubs {
         hub.close();
         Err("the page was loaded again".into())
     }
-}
-
-/// Opens `path` as `serial_open` did (RTS then DTR set before any byte, the RTS rule, docs/protocol.md §6.5), puts
-/// the hub on it and makes the page its first client. Bytes go to the page on `data`; `lost` goes on `events`.
-#[tauri::command]
-pub async fn hub_open(
-    state: tauri::State<'_, Hubs>,
-    path: String,
-    baud: u32,
-    dtr: bool,
-    rts: bool,
-    data: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
-    events: tauri::ipc::Channel<crate::serial::Event>,
-) -> Result<u32, String> {
-    let loads = state.loads();
-    let old = lock(&state.slot).take();
-    if let Some(h) = old {
-        h.close();
-    }
-    let mut port = serialport::new(&path, baud)
-        .timeout(Duration::from_millis(100))
-        .open()
-        .map_err(|e| format!("{path}: {e}"))?;
-    port.write_request_to_send(rts).map_err(|e| format!("{path}: RTS: {e}"))?;
-    port.write_data_terminal_ready(dtr).map_err(|e| format!("{path}: DTR: {e}"))?;
-    let reader = port.try_clone().map_err(|e| format!("{path}: {e}"))?;
-    let port = Arc::new(Mutex::new(port));
-    let w = port.clone();
-    let hub = Hub::new(
-        Box::new(move |b: &[u8]| {
-            let mut p = lock(&w);
-            p.write_all(b).and_then(|_| p.flush()).is_ok()
-        }),
-        Arc::new(Instant::now),
-        Box::new(guests),
-    );
-    let stop = Arc::new(AtomicBool::new(false));
-    {
-        let (stop, port) = (stop.clone(), port.clone());
-        hub.set_closer(Box::new(move || {
-            stop.store(true, Ordering::Relaxed);
-            let mut p = lock(&port);
-            let _ = p.write_data_terminal_ready(false);
-            let _ = p.write_request_to_send(false);
-        }));
-    }
-    let id = hub.attach(
-        Role::Local,
-        Box::new(move |d| match d {
-            Delivery::Bytes(b) => data.send(tauri::ipc::InvokeResponseBody::Raw(b)).is_ok(),
-            Delivery::Lost(why) => {
-                let _ = events.send(crate::serial::Event::Lost { why });
-                true
-            }
-        }),
-    );
-    let (h, s) = (hub.clone(), stop.clone());
-    std::thread::Builder::new()
-        .name("hub-read".into())
-        .spawn(move || {
-            if let crate::serial::Ending::Lost(why) = crate::serial::pump(reader, &s, |b| {
-                h.from_radio(&b);
-                true
-            }) {
-                h.lost(why);
-            }
-        })
-        .map_err(|e| e.to_string())?;
-    let (h, s) = (hub.clone(), stop.clone());
-    std::thread::Builder::new()
-        .name("hub-tick".into())
-        .spawn(move || {
-            while !s.load(Ordering::Relaxed) {
-                h.tick();
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        })
-        .map_err(|e| e.to_string())?;
-    state.keep(hub, loads)?;
-    Ok(id)
-}
-
-/// The page's bytes for the radio. Plain JSON arguments, as `serial_write` had (Linux's postMessage IPC).
-#[tauri::command]
-pub async fn hub_write(state: tauri::State<'_, Hubs>, port: u32, data: Vec<u8>) -> Result<(), String> {
-    let hub = lock(&state.slot).clone().ok_or("port closed")?;
-    if hub.from_client(port, &data) {
-        Ok(())
-    } else {
-        Err("port closed".into())
-    }
-}
-
-/// The page closes the link: the hub sends BYE, tells its other clients and lets the port go. Closing one that is
-/// gone is fine.
-#[tauri::command]
-pub async fn hub_close(state: tauri::State<'_, Hubs>, id: u32) -> Result<(), String> {
-    let hub = {
-        let mut g = lock(&state.slot);
-        match g.as_ref() {
-            Some(h) if h.has_client(id) => g.take(),
-            _ => None,
-        }
-    };
-    if let Some(h) = hub {
-        let _ = tauri::async_runtime::spawn_blocking(move || h.close()).await;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
