@@ -23,6 +23,7 @@
 
 ### The app
 
+- The app's waterfall is sharp over the USB cable. The radio sends its receiver's own samples, and the app works out the picture from them for each pixel of the screen: a carrier is one or two pixels wide, a voice shows its separate harmonics, and you can zoom from 48 kHz down to 3 with two fingers, the mouse wheel or the + and - keys (0 goes back). Drag the picture sideways to tune. Bluetooth and radios with older firmware keep the 512 points they had. Tested on a computer, with made-up signals.
 - Over the USB cable the radio can now give a program the receiver's own I/Q, 48 kHz wide, for a finer spectrum and waterfall than the 512 points it sends today. The app doesn't use it yet; `tools/record-iq.py` records it. Tested on a computer.
 - The app's menu has a WSPR tile. Before, the menu had none and the way to WSPR was its tab on another digital page. The number keys open what they did. Tested on a computer.
 
