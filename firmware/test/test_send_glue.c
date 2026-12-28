@@ -144,6 +144,8 @@ static int vu_mode;                       /* fix-333-9: the chain's V/UHF rule (
 static uint32_t vu_hz;
 static uint8_t vu_dmod, noted;
 int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode; }
+static uint8_t own_no;   /* vu-open: Pmr171TxCarrier_OwnNo's answer: 80 where a send's sideband isn't let out */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz) { (void)hz; return own_no; }
 void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return 145175000u; }   /* fix-333-13: the TX dial plus XIT 1 kHz */
 #endif
@@ -874,7 +876,11 @@ static void test_vu_mode(void)
     CHECK(ft8_cq() == OPE_TX_REFUSED && noted == (uint8_t)TXR_SPUR && ft8_run() == 0, "2 m: FT8 CQ refused for the stray signals (%u)", noted);
     pass(31000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "V/UHF off FM: nothing keys");
-    vu_mode = 0; noted = 0;
+    vu_mode = 0; noted = 0; own_no = (uint8_t)TXR_VU_MIC;
+    CHECK(ft8_cq() == OPE_TX_REFUSED && noted == (uint8_t)TXR_VU_MIC && ft8_run() == 0, "sideband the microphone's alone: FT8 CQ refused with its words (%u)", noted);
+    pass(31000);
+    CHECK(requests == r0, "and nothing keys");
+    own_no = 0; noted = 0;
     CHECK(ft8_cq() == 0 && noted == 0, "the rule allows (HF): FT8 CQ taken");
     (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
     pass(10);
@@ -896,8 +902,12 @@ static void test_vu_mode_js8(void)
     CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED && noted == (uint8_t)TXR_SPUR && RUN.run == JS8R_IDLE,
           "2 m: a JS8 send refused for the stray signals (%u)", noted);
     pass(16000);
+    vu_mode = 0; noted = 0; own_no = (uint8_t)TXR_VU_MIC;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED && noted == (uint8_t)TXR_VU_MIC && RUN.run == JS8R_IDLE,
+          "sideband the microphone's alone: a JS8 send refused with its words (%u)", noted);
+    pass(16000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "V/UHF off FM: JS8 keys nothing");
-    vu_mode = 0; noted = 0;
+    own_no = 0; noted = 0;
 }
 
 static void test_crypt(void)
@@ -1219,6 +1229,7 @@ static void test_panel_js8(void)
     policy = TXP_REFUSED_TX_LOCK; NOT(txr_text(TXR_TX_LOCK)); policy = TXP_OK; ts.tx_disable = 0;
     key_answer = TXPR_VSWR_HIGH; NOT(txr_text(txr_from_txpr(TXPR_VSWR_HIGH))); key_answer = 0;   /* a trip's hold: told at the press */
     policy = TXP_REFUSED_HW_BOUND; NOT(txr_text(txr_from_txp(TXP_REFUSED_HW_BOUND))); policy = TXP_OK;
+    own_no = (uint8_t)TXR_VU_MIC; NOT(txr_text(TXR_VU_MIC)); own_no = 0;     /* vu-open: sideband there is the microphone's alone */
     crypt_on = 1; NOT("Crypt"); crypt_on = 0;
     ts.dmod_mode = DEMOD_CW; NOT("USB or LSB"); ts.dmod_mode = DEMOD_USB;
     ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;

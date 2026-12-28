@@ -11,6 +11,8 @@
 #include "rfpath.h"
 #include GLUE_SRC
 volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
+static uint8_t own_send;   /* one of the radio's own digital sends has asked for TX */
+static uint8_t Pmr171Ft8_OwnKeyUp(void) { return own_send; }
 #include "txpolicy.h"
 #include "txprotect.h"
 #define PMR171_BOARD 1

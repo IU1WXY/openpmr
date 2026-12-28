@@ -29,6 +29,8 @@ _Bool Pmr171Hell_ModeOk(void) { return 0; }
 static txp_result_t policy = TXP_OK;
 static uint32_t policy_hz;   /* the frequency the last check saw (dead-keys: dial plus XIT) */
 static int32_t xit_hz;
+static uint8_t own_no;   /* vu-open: Pmr171TxCarrier_OwnNo's answer: 80 where a send's sideband isn't let out */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz) { (void)hz; return own_no; }
 txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; policy_hz = f; return policy; }
 static uint32_t tx_vfo;   /* fix-333-13: split's TX VFO, 0 when off */
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return (tx_vfo ? tx_vfo : df.tune_new) + (uint32_t)xit_hz; }

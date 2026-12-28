@@ -46,7 +46,7 @@ static void sound(unsigned s)
 {
     set(snd[s].mode, snd[s].wide);
     ts.tx_audio_source = snd[s].src == 1u ? TX_AUDIO_DIG : TX_AUDIO_MIC;
-    pmr171_own_src = snd[s].src == 2u;
+    own_send = snd[s].src == 2u; pmr171_own_src = 0;     /* the key-up's own text sets the flag from the send, or the checks below miss it */
     aprs = snd[s].src == 3u; keyer = snd[s].src == 4u;
 }
 
@@ -83,6 +83,7 @@ static int keys(void (*ask)(void), uint32_t dial, uint32_t tx)
     why = noted;
     const int r = on && keyups == 1 && notes == 0 && keyed_hz == tx ? 1 : !on && keyups == 0 && notes == 1 && noted != TXR_NONE && !ts.ptt_req ? 0 : -1;
     ts.txrx_mode = TRX_MODE_RX;
+    pmr171_own_src = 0;     /* as RadioManagement_SwitchTxRx's end */
     return r;
 }
 
@@ -99,10 +100,27 @@ int main(void)
                 if (is == 1) keyed++; else refused++;
             }
             /* TUNE: a steady tone in sideband, whatever the source is set to; never in FM or anything else */
-            sound(s); pmr171_own_src = 0; df.tune_new = at[i];
+            sound(s); df.tune_new = at[i];
             const int side = snd[s].mode == DEMOD_USB || snd[s].mode == DEMOD_LSB, on = RadioManagement_Tune(true);
             CHECK(on == (side && may(at[i], USB)) && on == (keyups == 1), "TUNE, %s at %u Hz: %d, reason %u", snd[s].nm, (unsigned)at[i], on, noted);
+            /* a send's own question, before it starts: 80 wherever its sideband would key from the microphone, whatever the source is set to */
+            sound(s);
+            if (side && may(at[i], USB)) CHECK(Pmr171TxCarrier_OwnNo(at[i]) == TXR_VU_MIC, "a send's pre-check, %s at %u Hz: %u", snd[s].nm, (unsigned)at[i], Pmr171TxCarrier_OwnNo(at[i]));
         }
+    /* HF and 6 m, sideband: a send of the radio's own is answered as the microphone is, and its pre-check never says a word */
+    unsigned hf = 0;
+    for (uint32_t h = 1800000u; h <= 54000000u; h += 50000u)
+        for (unsigned s = USB; s <= LSB; s++)
+            for (unsigned src = 0; src < 2u; src++) {
+                sound(s); ts.tx_audio_source = src ? TX_AUDIO_DIG : TX_AUDIO_MIC;
+                const int mic = keys(by_other, h, h);
+                const uint8_t said = why;
+                sound(s); ts.tx_audio_source = src ? TX_AUDIO_DIG : TX_AUDIO_MIC; own_send = 1;
+                const int own = keys(by_other, h, h);
+                CHECK(own == mic && (own == 1 || why == said) && Pmr171TxCarrier_OwnNo(h) == TXR_NONE, "%s at %u Hz: the microphone %d (%u), a send %d (%u)", snd[s].nm, (unsigned)h, mic, said, own, why);
+                hf += own == 1;
+            }
+    CHECK(hf > 1000u, "%u sends keyed on HF", hf);
     /* a channel's or a repeater's shift, and split: the TX frequency comes from the other VFO, either way round; XIT moves it */
     for (unsigned i = 0; i < AT; i++)
         for (unsigned j = 0; j < AT; j++)
@@ -147,7 +165,7 @@ int main(void)
     /* what a refusal says */
     static const struct { uint32_t hz; uint8_t s; int bits; uint8_t says; } word[] = {   /* bits: the sum it is said at, -1 any */
         { 146520000u, FM, 0, TXR_SPUR }, { 146520000u, FM, 1, TXR_SPUR }, { 146520000u, FM, 2, TXR_VU_MODE }, { 146520000u, FM_APRS, 7, TXR_VU_MODE },
-        { 146520000u, CW, 2, TXR_VU_MODE }, { 146520000u, AM, 7, TXR_VU_MODE }, { 146520000u, DIGI, 7, TXR_VU_MODE }, { 146520000u, USB_PC, 2, TXR_VU_MIC },
+        { 146520000u, CW, 2, TXR_VU_MODE }, { 146520000u, AM, 7, TXR_VU_MODE }, { 146520000u, DIGI, 7, TXR_VU_MODE }, { 146520000u, USB_PC, 2, TXR_VU_MIC }, { 146520000u, USB_OWN, 2, TXR_VU_MIC }, { 446000000u, USB_OWN, 4, TXR_VU_MIC }, { 446000000u, USB_OWN, 7, TXR_VU_MIC },
         { 446000000u, CW, -1, TXR_VU_MODE }, { 446000000u, AM, -1, TXR_VU_MODE }, { 446000000u, DIGI, -1, TXR_VU_MODE }, { 446000000u, USB, 3, TXR_VU_MODE },
         { 446000000u, FM5, 1, TXR_VU_NARROW }, { 446000000u, FM_PC, 1, TXR_VU_MIC }, { 446000000u, FM5, 5, TXR_VU_NARROW }, { 446000000u, FM_APRS, 7, TXR_VU_MIC },
         { 446000000u, FM5, 4, TXR_VU_MODE }, { 446000000u, FM, 4, TXR_VU_UNKNOWN }, { 446000000u, USB_PC, 4, TXR_VU_MIC }, { 430010000u, FM, 1, TXR_VU_UNKNOWN },

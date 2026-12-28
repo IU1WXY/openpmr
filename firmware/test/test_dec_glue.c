@@ -67,6 +67,10 @@ uint8_t Pmr171Sstv_TxAudio(void);
 uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n);
 _Bool Pmr171Sstv_OwnKeyUp(void);
 void Pmr171Sstv_TxMsg(struct oproto_msg *m);
+static uint8_t own_no, noted;   /* vu-open: 80 where sideband is the microphone's alone */
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return 146520000u; }
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz) { return hz == 146520000u ? own_no : 0u; }
+void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
 #include DECSSTV
 
 static int fails, checks;
@@ -109,6 +113,9 @@ static void sstv_waits(void)
     CHECK(arena_init(&a, mem, sizeof mem) == ARENA_OK && arena_claim(&a, ARENA_SSTV) == ARENA_OK);
     SA = &a; S = mem; open_mode = DECRX_SSTV; room = 1;
     pass_sstv(TRX_MODE_RX, 0);
+    own_no = 80;
+    CHECK(Pmr171Sstv_Send(0, 1, 0) == OPE_TX_REFUSED && noted == 80 && !Pmr171Sstv_OwnKeyUp());    /* not armed, and it says why */
+    own_no = 0;
     CHECK(Pmr171Sstv_Send(0, 1, 0) == 0 && Pmr171Sstv_OwnKeyUp() && Pmr171Sstv_TxAudio() == 2u);    /* armed in receive: the next key-up's */
     pass_sstv(TRX_MODE_TX, 3);
     CHECK(t_state == OPROTO_SSTV_SENDING);

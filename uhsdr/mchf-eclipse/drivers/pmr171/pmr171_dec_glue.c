@@ -431,12 +431,20 @@ static void sstv_send_close(void)
     __DSB();
 }
 
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c: split's TX VFO, XIT */
+void Pmr171TxRefuse_Note(uint8_t reason);   /* pmr171_txrefuse_glue.h */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz);   /* pmr171_txcarrier_glue.c: 80 where the band sends the microphone's sound alone */
 int Pmr171Sstv_Send(int port, uint8_t action, uint8_t mode)
 {
     if (!action) { if (t_live(t_state)) t_state = OPROTO_SSTV_STOPPED; return 0; }
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV)) return OPE_TX_REFUSED;   /* Crypt on: SSTV isn't sealed */
     if (open_mode != DECRX_SSTV || !S || !ssb_now() || RadioManagement_IsTxDisabled()) return OPE_TX_REFUSED;
     if (t_state == OPROTO_SSTV_SENDING) return OPE_BUSY;
+    const uint8_t own_no = Pmr171TxCarrier_OwnNo(Pmr171UiKeys_KeyUpHz());
+    if (own_no) {                               /* vu-open: 80, as its key-up would say: not armed */
+        Pmr171TxRefuse_Note(own_no);
+        return OPE_TX_REFUSED;
+    }
     const struct sstv_mode *md = sstv_mode_get(mode);
     if (!md) return OPE_BAD_VALUE;
     if (!T) T = arena_take(SA, ARENA_SSTV, sizeof *T, 8u);
