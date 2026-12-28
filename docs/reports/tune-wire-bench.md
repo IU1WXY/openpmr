@@ -1,6 +1,6 @@
 # Bench sheet: tuning by stages (#471)
 
-Image: commit to come, sha256 to come. Check both before the first key-up.
+Image: commit 6edb62dd0 of branch `tune-wire`, built with `tools/build-uhsdr.sh firmware-pmr171`: `fw-i40h7-pmr171.bin`, 1,265,516 bytes, sha256 `98ce1241a76858204dcfb178e9ee24bfeafb14d9ea175b1776a961b5de2e4c4e`. Check both before the first key-up. Later commits on the branch change only this sheet.
 
 **The merge waits on rows 1, 2, 5, 6 and 7.** It doesn't wait on 3, 4, 8 and 9. Row 4 is asked for before a release.
 
