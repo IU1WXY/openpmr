@@ -911,11 +911,12 @@ void Pmr171TxCarrier_Unkey(int part)
 }
 
 /* vu-70-side: keyed by the IF path on 2 m or 70 cm, a move to the other, in any mode: another drive rule, so it unkeys and that
- * band's key-up starts from its own.  The PA switch refuses it too (2 m is drive band 12, 70 cm 13: txsw_move_refused): a second lock */
+ * band's key-up starts from its own.  The PA switch refuses it too (2 m is drive band 12, 70 cm 13: txsw_move_refused): a second lock.
+ * vu-last-mends: and between HF and either, in any mode, by the same two: another PA and another drive rule */
 static int vu_band_moved(uint32_t hz)
 {
     const txc_vu_t *b = vu_row(hz);
-    return txc_vuf_on && b != NULL && b->band != txc_key_band;
+    return (b != NULL) != (txc_key_vu != TXC_VU_NONE) || (txc_vuf_on && b != NULL && b->band != txc_key_band);
 }
 
 /* fix-318 (review-318 item 1): keyed, a move to where FM needs the other path (direct or the IF, txc_fm_hi)
