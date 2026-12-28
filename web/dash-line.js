@@ -11,7 +11,7 @@
     const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
     let session = null, state = null, meters = null, keyed = false;
 
-    const wf = window.PmrFall ? window.PmrFall.audio(p + '-wf', p === 'cwd' ? { size: 1024, speed: 20 } : {}) : null;   // CW: shorter looks and faster, so the dits show
+    const wf = window.PmrFall ? window.PmrFall.audio(p + '-wf', p === 'cwd' ? { size: 1024, speed: 20, fft: 4096 } : {}) : null;   // CW: shorter looks and faster, so the dits show
 
     function draw() {
       const st = state || (session && session.state) || null;

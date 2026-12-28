@@ -173,7 +173,7 @@
     session.on('state', s => { const was = state; state = s; retuned(was); showState(); })
       .on('meters', showMeters)
       .on('txstate', f => { showTxState(f); txHub.keyed(); })
-      .on('spectrum', f => { spectrum = f; drawSpectrum(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
+      .on('spectrum', f => { spectrum = f; drawSpectrum(f); })
       .on('access', showAccess)
       .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); powerByIs(f); rxShow(f); })
       .on('ptt', showPtt)
@@ -558,40 +558,70 @@
   // Waterfall colours: from near black through the dial-lamp amber to a pale filament white, by day too.
   const LAMP = [[0, '#120f0c'], [0.35, '#46220a'], [0.65, '#d6801e'], [0.85, '#f8c468'], [1, '#fff6e2']];
   const lookNow = () => ({ ground: css('--panel'), grid: css('--grid'), words: css('--muted'), trace: css('--trace'), under: css('--trace'), peak: css('--tune'), pass: css('--trace'), tune: css('--tune'), ramp: LAMP });
-  let fall = null, offMiddle = 0, sameFor = 0, tunedAt = -1e9, middle = 0;
+  let fall = null, offMiddle = 0, sameFor = 0, tunedAt = -1e9, middle = 0, heardAt = 0;
+  // What the picture shows: span Hz (0: as wide as it starts) and how far its middle is off the dial. With the radio's I/Q (iq.js)
+  // it starts 24 kHz wide with the dial in the middle, all of it real; without, as wide as the radio's points.
+  const WIDE = 24000, LEAST = 3000, seen = { span: 0, off: 0 };
+  const iqHub = () => (window.PmrIq && session ? window.PmrIq.link(session) : null), fineNow = () => { const h = iqHub(); return h && fall && fall.f ? h : null; };
+  function lookAt(f) {   // the middle and the span, inside what the radio sends
+    const h = fineNow(), whole = h ? 48000 : f.span_hz, half = whole / 2, mid = h ? h.centre : f.centre_hz, span = Math.max(LEAST, Math.min(whole, seen.span || (h ? WIDE : whole)));
+    const dial = (state && performance.now() - tunedAt < 400 ? state.rx_hz : state && sameFor <= 10 ? f.centre_hz - offMiddle : state ? state.rx_hz : f.centre_hz) + offMiddle;
+    return { span, centre: window.PmrZoom ? window.PmrZoom.inside(dial + seen.off, span, mid + (h && performance.now() - tunedAt < 400 && state ? state.rx_hz - heardAt : 0), half) : dial };
+  }
   // Spots stand over the picture: they move with it while it glides to a new frequency.
   const marksFollow = () => { if (middle) $('wf-marks').style.transform = 'translateX(' + (fall.x(middle) - ui.waterfall.clientWidth / 2).toFixed(1) + 'px)'; };
   // Tuned here or on the radio: the picture moves at once, the frames for it come a moment later.
-  function retuned(was) { if (fall && was && state.rx_hz !== was.rx_hz) { tunedAt = performance.now(); sameFor = 0; fall.view(state.rx_hz + offMiddle); } }
+  function retuned(was) {
+    if (!fall || !was || state.rx_hz === was.rx_hz) return;
+    if (Math.abs(seen.off) > (seen.span || WIDE) / 2) seen.off = 0;   // the dial was off the picture: back to it
+    tunedAt = performance.now(); sameFor = 0; if (spectrum) fall.view(lookAt(spectrum).centre);
+  }
   function drawSpectrum(f) {
     if (!fall) {
       if (!window.PmrFall) return;
-      fall = new window.PmrFall.Fall({ falls: ui.waterfall, trace: ui.spectrum, look: lookNow(), tint: false, moved: marksFollow, scale: db => db + (spectrum && spectrum.scale & O.SCALE_DBM ? ' dBm' : ' dBFS') });
+      fall = new window.PmrFall.Fall({ falls: ui.waterfall, trace: ui.spectrum, look: lookNow(), tint: false, moved: marksFollow, fine: iqHub, scale: db => db + (spectrum && spectrum.scale & O.SCALE_DBM ? ' dBm' : ' dBFS') });
       new MutationObserver(() => fall.look(lookNow())).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => fall.look(lookNow()));
     }
     const fresh = performance.now() - tunedAt < 400;
-    sameFor = f.centre_hz === middle ? sameFor + 1 : 0; middle = f.centre_hz;
-    if (state && !fresh && sameFor > 10) offMiddle = f.centre_hz - state.rx_hz;   // the points' middle beside the dial: half a bin, and the CW offset
-    fall.view(fresh && state ? state.rx_hz + offMiddle : f.centre_hz, f.span_hz);
+    sameFor = f.centre_hz === heardAt + offMiddle ? sameFor + 1 : 0; if (state) heardAt = f.centre_hz - offMiddle;
+    if (state && !fresh && sameFor > 10 && Math.abs(f.centre_hz - state.rx_hz) < f.span_hz / 2) { offMiddle = f.centre_hz - state.rx_hz; heardAt = state.rx_hz; }   // the points' middle beside the dial: half a bin, and the CW offset
+    const { centre, span } = lookAt(f); fall.view(centre, span); middle = centre;
     if (state) {   // the receive passband
-      const at = Math.abs(offMiddle) < f.span_hz / 2 ? -offMiddle : 0, bw = state.filter_hz, up = state.mode === 1 || state.mode === 7, low = state.mode === 0 || state.mode === 6;
+      const at = state.rx_hz + (Math.abs(offMiddle) < f.span_hz / 2 ? 0 : offMiddle) - centre, bw = state.filter_hz, up = state.mode === 1 || state.mode === 7, low = state.mode === 0 || state.mode === 6;
       fall.band({ lo: at - (up ? 0 : low ? bw : bw / 2), hi: at + (up ? bw : low ? 0 : bw / 2), tune: at });
     }
     fall.push({ centre: f.centre_hz, span: f.span_hz, points: f.points, floor: f.floor_dbm_x10 / 10, step: f.step_x10 / 10 || 1 });
     marksFollow();
-    ui.lo.textContent = fmtHz(f.centre_hz - f.span_hz / 2);
-    ui.span.textContent = kHz(f.span_hz) + ' wide';
-    ui.hi.textContent = fmtHz(f.centre_hz + f.span_hz / 2);
+    ui.lo.textContent = fmtHz(Math.round(centre - span / 2));
+    ui.span.textContent = kHz(Math.round(span / 100) * 100) + ' wide';
+    ui.hi.textContent = fmtHz(Math.round(centre + span / 2));
+    if (window.pmrMarks) window.pmrMarks.frame({ centre_hz: Math.round(centre), span_hz: Math.round(span) });
   }
-  function tuneTo(e) {
-    if (!spectrum || !control()) return;
-    const box = e.currentTarget.getBoundingClientRect(), x = (e.clientX - box.left) / box.width;
-    const step = Math.min(+ui.step.value, 1000);
-    setState({ rx_hz: Math.round((spectrum.centre_hz + (x - 0.5) * spectrum.span_hz) / step) * step });
+  // Hands on it (zoom.js): sideways tunes, two fingers or the wheel zoom about where they are, a tap tunes there.
+  const nearest = (hz, step) => Math.round(hz / step) * step, dialNow = () => state.rx_hz + offMiddle;
+  let dragFrom = null;
+  function zoomTo(span, x, hz) {
+    if (!fall || !spectrum || !state) return;
+    seen.span = Math.max(LEAST, Math.min(fineNow() ? 48000 : spectrum.span_hz, span)); seen.off = window.PmrZoom.centreFor(hz, x, ui.waterfall.clientWidth, seen.span) - dialNow();
+    const l = lookAt(spectrum); seen.off = l.centre - dialNow(); fall.view(l.centre, l.span); middle = l.centre;
   }
-  ui.spectrum.addEventListener('click', tuneTo);
-  ui.waterfall.addEventListener('click', tuneTo);
+  function dragBy(hz, done) {
+    if (!state || !control()) return; if (dragFrom === null) dragFrom = state.rx_hz;
+    const to = nearest(dragFrom + hz, fall.span > 12000 ? 100 : 10); if (done) dragFrom = null; if (to === state.rx_hz && !wanted) return;
+    tunedAt = performance.now(); sameFor = 0; fall.view(to + offMiddle + seen.off); setState({ rx_hz: to });
+  }
+  function tapAt(x) {
+    if (!spectrum || !fall || !control()) return; const least = fall.span > 12000 ? 1000 : fall.span > 6000 ? 100 : 10;
+    seen.off = 0; setState({ rx_hz: nearest(fall.hz(x) - (Math.abs(offMiddle) < 60 ? 0 : offMiddle), Math.min(+ui.step.value, least)) });
+  }
+  const hands = window.PmrZoom ? new window.PmrZoom.Hand({ span: () => (fall ? fall.wide : WIDE), hz: x => fall.hz(x), width: () => ui.waterfall.clientWidth, zoom: zoomTo, drag: dragBy, tap: tapAt }) : null;
+  if (hands) { hands.listen(ui.spectrum); hands.listen(ui.waterfall); }
+  function zoomKey(k) {   // + and -, about the pointer or the dial; 0 as it started
+    if (!fall || !spectrum || !state || !ui.waterfall.clientWidth) return false;
+    if (k === '0') { seen.span = seen.off = 0; const l = lookAt(spectrum); fall.view(l.centre, l.span); middle = l.centre; return true; }
+    const x = hands && hands.over !== undefined ? hands.over : Math.max(0, Math.min(ui.waterfall.clientWidth, fall.x(state.rx_hz))); zoomTo(fall.wide * (k === '-' ? 1.5 : 1 / 1.5), x, fall.hz(x)); return true;
+  }
   let resizeTimer = 0;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (session && session.connected && session.has(O.Cap.SPECTRUM)) subscribeSpectrum().catch(() => {}); }, 400); });
 
@@ -722,6 +752,7 @@
       ui.step.value = STEPS[Math.max(0, Math.min(STEPS.length - 1, i))];
       return;
     }
+    if ((k === '+' || k === '=' || k === '-' || k === '0') && !e.defaultPrevented && zoomKey(k)) { e.preventDefault(); return; }
     if (!control() && k.toLowerCase() !== 'c') return;
     switch (k.toLowerCase()) {
       case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length }); break;
