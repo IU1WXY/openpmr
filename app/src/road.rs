@@ -265,6 +265,7 @@ pub struct Home {
     #[serde(default)]
     pub code: String,
 }
+#[allow(dead_code)] // the connector's
 pub fn code_mark(code: &str) -> String { hex(&sha256(code.trim().as_bytes())) }
 
 /// The homes this device knows. A file that can't be read is an error, not an empty list.

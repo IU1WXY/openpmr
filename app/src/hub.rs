@@ -459,6 +459,7 @@ impl Kind {
 }
 
 /// Every stop there is, for a Stop that ends whatever is sent, whoever started it. None of them needs control.
+#[allow(dead_code)] // the connector's
 pub fn stops() -> Vec<(u8, Vec<u8>)> {
     let mut l = vec![(t::PTT, vec![0])];
     l.extend([Kind::Ft8, Kind::Js8, Kind::Js8Auto, Kind::Sstv, Kind::Wspr].map(Kind::stop));

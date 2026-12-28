@@ -38,8 +38,8 @@ const HOME: &str = "My radio at home";
 const MODES: [&str; 8] = ["LSB", "USB", "CW", "CW", "AM", "FM", "PKTLSB", "PKTUSB"];
 /// The settings rows shown as controls: `hub::REMOTE_ROWS`.
 const CONTROLS: [(&str, &str, u16); 2] = [("volume", "Volume", 4154), ("squelch", "FM squelch", 16688)];
-/// Text sources of TEXT (docs/protocol.md 0x50), for `by`.
-const SOURCES: [&str; 6] = ["CW", "RTTY", "PSK31", "Olivia", "Feld Hell", "NavTex"];
+/// TEXT's sources (docs/protocol.md §4), for `by`. 7 is the radio's own notices, which nobody sent.
+const SOURCES: [&str; 9] = ["", "CW", "RTTY", "PSK", "FT8", "FT4", "APRS", "", "Olivia"];
 
 /// What a model hears and sends, by HELLO_ACK's model id.
 struct Model {
@@ -442,6 +442,10 @@ impl Con {
         }
     }
     fn came(&mut self, road: road::Road, client: u32) {
+        let over = road.end.lock().unwrap().clone();
+        if let Some(f) = over {
+            return self.down(f); // it closed before it was here
+        }
         self.up = Some(Up { road, client, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false });
         self.send(t::HELLO, &hello());
         self.try_at = Some(Instant::now() + ANSWER); // silence: see tick
@@ -621,11 +625,11 @@ impl Con {
             }
             t::METERS if p.len() >= 8 => self.meters(p),
             t::SPECTRUM if p.len() >= 15 => self.spectrum(p),
-            t::TEXT if p.len() >= 2 && self.want.contains_key("heard") => {
+            t::TEXT if p.len() >= 2 && p[0] != 7 && self.want.contains_key("heard") => {
                 self.line.push_str(&String::from_utf8_lossy(&p[2..]));
                 if p[1] & 1 != 0 || self.line.len() > 200 {
                     let text = std::mem::take(&mut self.line);
-                    let by = SOURCES.get(p[0] as usize).copied().unwrap_or("text decoder");
+                    let by = SOURCES.get(p[0] as usize).copied().filter(|s| !s.is_empty()).unwrap_or("text decoder");
                     if !text.trim().is_empty() {
                         let hz = self.now().map(|n| n.hz);
                         self.stream("heard", json!({"what": "text", "by": by, "at": at(), "text": text.trim(), "hz": hz}));

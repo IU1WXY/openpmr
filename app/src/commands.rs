@@ -1,6 +1,6 @@
 //! What the page asks the app for, as Tauri commands: the radio's link, the rigctld server, the devices that share the
 //! radio, and a radio at home. Only the app with a window has this file; the connector (connector.rs) shares the rest.
-use crate::hub::{Delivery, Hub, HubLink, Hubs, Level, Role};
+use crate::hub::{Delivery, HubLink, Hubs, Level, Role};
 use crate::remote::{Own, Remotes, Status, PORT};
 use crate::rigctld::{page_reply, quiet_setting, start_error, Answer, Link, LinkErr, Rigctld, Server};
 use crate::road;

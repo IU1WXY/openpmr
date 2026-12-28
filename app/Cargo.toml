@@ -15,6 +15,7 @@ path = "src/main.rs"
 [[bin]]
 name = "openpmr-connector"
 path = "src/connector.rs"
+test = false # its files' tests run with the app's; its own are connector/tests/run.py
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
