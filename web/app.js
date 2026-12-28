@@ -418,6 +418,10 @@
     const go = async () => {
       while (wanted && session) {
         const f = wanted; wanted = null;
+        // app-hand: the dial into another band is a typed frequency there: the band's own side and memory. Asked here, by where
+        // the radio is now, so a band only passed while the last set was on its way counts for nothing
+        const bands = window.OprotoSpots;
+        if (f.by === O.By.DIAL && state && bands && bands.entersBand(state.rx_hz, f.rx_hz)) f.by = O.By.KEY;
         try { state = await session.setState(f); showState(); sayPower(f, state);
           const low = O.stepLowest(stepDown, f, state);
           if (f.power_step && !(wanted && wanted.power_step)) stepDown = 0; // fix-364d: a newer press waiting keeps its own
