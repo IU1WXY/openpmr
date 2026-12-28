@@ -32,9 +32,7 @@ Nothing changed here. Items 2, 4 and 7 were on master already, and this branch t
 ## Item 9: the longest pass
 
 Known: 205.3 ms on 19 Dec, when FT8 was closed with MODE back to FM, all of it inside `Pmr171UiKeys_Poll` (`ft8-stall.md`, step 4). The staged uncover was 17 ms of it at most. A band pick with no FT8 took 95 ms in the same poll.
-
 From reading: in that one poll the radio can close the FT8 screen, change the mode (filters, noise reduction, all of the mode's display), move the dial (oscillator, filter relays, display) and start the uncover. I found no single wait on that path near 205 ms; the relay strobe is 10 ms a coil. How long the drawing and the filter set-up take can't be read from the code.
-
 The timers that split it have been in the image since ft8-stall-2 and -4. No report has a reading of them, and `run.py diag` stops at word 48. The reading, receive only, TX lock on:
 
 1. Address: `arm-none-eabi-nm` on the installed image's ELF, symbol `pmr171_linkdiag`. Words are 4 bytes, from 0.
@@ -57,7 +55,4 @@ If 23 is near 205 and none of 48, 52, 64 and 66 is, the time is in the rest of t
 ## Checks, on b4eb5e911
 
 test_fftwin 0 failed of 16, test_cat, test_restart_save, test_save_result 24/24, test_chanrecall_glue, test_catptt_glue, test_linktxoff_glue, test_pttrefuse 2688 checks, test_txchain: all pass. `web/test` 964 of 964. ARM syntax check: 7 files, 0 with errors. Not run: the firmware build, the full host suite, panelsim, the page in a browser.
-
-## Next
-
-The firmware build through the queue: `fw small-fixes-28dec test_fftwin test_cat`. Then item 9's reading on the radio. STATUS lines 133 to 135 still list items 1 to 8 as open.
+Next: the firmware build through the queue: `fw small-fixes-28dec test_fftwin test_cat`. Then item 9's reading on the radio. STATUS lines 133 to 135 still list items 1 to 8 as open.
