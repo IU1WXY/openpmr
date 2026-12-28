@@ -599,8 +599,8 @@ impl Con {
                     (1, _) => {
                         self.refuse_waiting("The radio asks whether this may control it. Answer there, then try again.");
                     }
-                    (_, REASON_TAKEN_BACK) => self.refuse_waiting("Someone just used the radio itself. Try again in a few seconds."),
-                    (_, REASON_OTHER) => self.refuse_waiting("Someone at the computer with the radio is using it. Try again in a minute."),
+                    (_, REASON_TAKEN_BACK) => self.refuse_waiting(&hub::used(p.get(2).copied().unwrap_or(0))),
+                    (_, REASON_OTHER) => self.refuse_waiting("Someone at the computer with the radio is using it, or a program there is. Try again in a minute."),
                     _ => self.refuse_waiting("The radio did not give this program control."),
                 }
             }
@@ -662,7 +662,7 @@ impl Con {
         let why = match code {
             _ if listener => LISTENS,
             ERR_LINK_REFUSED => "That is not available from here.",
-            ERR_BUSY => "The radio is sending, or something at home is set to send by itself, so it stays as it is.",
+            ERR_BUSY => hub::busy(detail),
             ERR_LISTEN_ONLY => "The radio did not give this program control.",
             hub::ERR_BAD_VALUE => "The radio does not take that value.",
             hub::ERR_TX_REFUSED => "The radio did not start sending. Its own screen says why.",
