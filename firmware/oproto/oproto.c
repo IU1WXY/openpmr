@@ -145,6 +145,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         if (k & OPROTO_SET_FILTER) w16(&w, v->filter_hz);
         if (k & OPROTO_SET_POWER) w16(&w, v->power_dw);
         if (k & OPROTO_SET_STEP) w8(&w, v->power_step);
+        if (k & OPROTO_SET_BY) w8(&w, m->u.state_set.by);
         break;
     }
     case OP_METERS:
@@ -606,8 +607,10 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (k & OPROTO_SET_FILTER) v->filter_hz = r16(&r);
         if (k & OPROTO_SET_POWER) v->power_dw = r16(&r);
         if (k & OPROTO_SET_STEP) v->power_step = r8(&r);
+        if (k & OPROTO_SET_BY) m->u.state_set.by = r8(&r);
         FIXED_OK();
         if ((k & OPROTO_SET_MODE) && v->mode > OPROTO_MODE_MAX) return OPE_BAD_VALUE;
+        if ((k & OPROTO_SET_BY) && m->u.state_set.by > OPROTO_BY_MAX) return OPE_BAD_VALUE;
         break;
     }
     case OP_METERS:

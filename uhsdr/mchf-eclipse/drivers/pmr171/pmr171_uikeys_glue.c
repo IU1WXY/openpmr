@@ -427,6 +427,13 @@ void Pmr171UiKeys_TuneBand(uint32_t hz)
     Pmr171ModeKey_Prog(0);
 }
 
+/* app-hand: the app's dial, dragged or stepped: as the radio's knob, the mode, its side and the band memory in use stay */
+void Pmr171UiKeys_TuneDial(uint32_t hz)
+{
+    if (!ready) { df.tune_new = hz; return; }
+    tune_to(hz);
+}
+
 /* am-level: the same for a frequency a program sets by CAT right after a mode (glue_set_freq): that mode holds */
 void Pmr171UiKeys_TuneBandKeep(uint32_t hz)
 {

@@ -543,6 +543,7 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
     }
     /* fix-374-2: before a scan's end: split on, a channel's own only for a TX frequency alone (STATE told it) */
     const bool sp = Pmr171ChanUi_SplitSet() || (!(mask & OPROTO_SET_RX) && is_splitmode());
+    const uint8_t by = (mask & OPROTO_SET_BY) ? m->u.state_set.by : OPROTO_BY_PROGRAM;   /* app-hand: a person's tap, or a program */
     struct cat_rsel sm;
     Pmr171Cat_ModeNow(ts.dmod_mode, &sm);
     if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta())   /* scan-remote-stop: before the set; a refused one ends no scan */
@@ -551,7 +552,12 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE);
     if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta()) {
         Pmr171ChanUi_FreqMoved(df.tune_new, v->rx_hz - freq_delta());   /* chan-txoff (review-251b R1): only a real move */
-        Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
+        Pmr171ModeKey_Hand(by != OPROTO_BY_PROGRAM);
+        if (by == OPROTO_BY_DIAL)
+            Pmr171UiKeys_TuneDial(v->rx_hz - freq_delta());
+        else
+            Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
+        Pmr171ModeKey_Hand(0);
         Pmr171ChanUi_RemoteApply();   /* before this message's TX frequency, mode and power, and the next one's */
     }
     if ((mask & OPROTO_SET_TX) && (sp || is_splitmode()))
@@ -559,8 +565,10 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
     if (mask & OPROTO_SET_MODE) {
         struct cat_rsel s;   /* cat-modes: CAT 0x0A's rule: AM, NFM with the I/Q shift, USB/LSB not held to the auto side */
         Pmr171Cat_ModeNow(ts.dmod_mode, &s);
+        Pmr171ModeKey_Hand(by != OPROTO_BY_PROGRAM);
         if (ts.txrx_mode != TRX_MODE_TX && cat_rsel_from_link(v->mode, &s) && Pmr171Cat_ModeApply(&s, 1))
             UiDriver_UpdateDisplayAfterParamChange();
+        Pmr171ModeKey_Hand(0);
     }
     if ((mask & OPROTO_SET_FILTER) && ts.txrx_mode != TRX_MODE_TX)
         set_filter(v->filter_hz);           /* STATE answers with the path's own width */
@@ -1956,7 +1964,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
  * start had set, and the app hid Tune and Stop). */
 static uint32_t caps2_now(void)
 {
-    uint32_t c = OPROTO_CAP2_DIAG | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
+    uint32_t c = OPROTO_CAP2_DIAG | OPROTO_CAP2_HAND | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
 #ifndef PMR171_RX_ONLY
     c |= OPROTO_CAP2_WSPR;                              /* wspr-send-3 */
     c |= OPROTO_CAP2_HELL;                              /* hell-send */

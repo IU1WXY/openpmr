@@ -35,6 +35,7 @@ static uint32_t sb_old;                    /* sb-pick: modes whose pick an older
 static uint8_t sb_hold = UK_MODES, sb_hold_lsb;   /* sb-pick: a mode a program set on its recommended side: no pick, but held
                                                    * (RAM) over the program's own band changes; UK_MODES none */
 static bool sb_prog;                       /* sb-pick: a program's set or move is under way (ProgSide, Prog) */
+static bool sb_by_hand;                    /* app-hand: what the link sets now is a person's tap in the app (Hand) */
 static uint8_t last_heard = UK_MODES, last_dmod;   /* decoder-side: Now's mode and demod at its last look */
 static uint8_t voice_dm, voice_band = 0xFFu;   /* decoder-side 2: voice SSB's last side, and the band it was on */
 #define NO_CHAN 0xFFFFu                    /* chanui.h CHANUI_ON_NONE, scan.h SCAN_NO_MEM */
@@ -149,7 +150,7 @@ unsigned Pmr171ModeKey_Now(void)
 /* sb-pick: a program (CAT, the link) has set the mode or its side: looked at now, at the dial it was set at */
 void Pmr171ModeKey_ProgSide(void)
 {
-    sb_prog = true;
+    sb_prog = !sb_by_hand;
     (void)Pmr171ModeKey_Now();
     sb_prog = false;
 }
@@ -158,7 +159,15 @@ void Pmr171ModeKey_ProgSide(void)
 void Pmr171ModeKey_Prog(int on)
 {
     if (on) (void)Pmr171ModeKey_Now();   /* the user's own flip since the last look first */
-    sb_prog = on != 0;
+    sb_prog = on && !sb_by_hand;
+}
+
+/* app-hand: around a STATE_SET that a person made in the app (OPROTO_SET_BY): its side and its moves go by the radio's own
+ * keys' rule, not a program's */
+void Pmr171ModeKey_Hand(int on)
+{
+    if (on) (void)Pmr171ModeKey_Now();
+    sb_by_hand = on != 0;
 }
 
 /* sideband-free part 3: mode h's sideband now, 1 LSB, 0 USB, -1 none (or the demod isn't the one it keeps it in:

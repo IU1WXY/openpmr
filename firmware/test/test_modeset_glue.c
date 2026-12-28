@@ -48,6 +48,7 @@ static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
 static uint32_t sb_old;                            /* sb-pick: modes with an older build's pick */
 static uint8_t sb_hold = UK_MODES, sb_hold_lsb;   /* sb-pick: a side a program holds */
+static bool sb_by_hand;   /* app-hand */
 static bool sb_prog;
 static uint8_t last_heard = UK_MODES, last_dmod;  /* decoder-side: Now's last look */
 static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
@@ -231,9 +232,77 @@ static void sbp_start(unsigned m, uint32_t hz)
     (void)Pmr171ModeKey_Set(m);
     df.tune_new = hz;
 }
+/* app-hand: the link's sets made by a person in the app, as set_state makes them (test_setstate_glue: in this order) */
+static void app_side(unsigned m, int lsb, int by)
+{
+    Pmr171ModeKey_Hand(by);
+    UiDriver_SetDemodMode(sb_set(m, lsb));   /* as Pmr171Cat_ModeApply, which ends on ProgSide */
+    Pmr171ModeKey_ProgSide();
+    Pmr171ModeKey_Hand(0);
+}
+static void app_band(uint32_t hz, int by) { Pmr171ModeKey_Hand(by); Pmr171UiKeys_TuneBand(hz); Pmr171ModeKey_Hand(0); }
+static void app_dial(uint32_t hz) { Pmr171ModeKey_Hand(1); Pmr171UiKeys_TuneDial(hz); Pmr171ModeKey_Hand(0); }
+/* the same taps on the radio's keys and in the app, in every mode with a side: the side and what is kept agree at each step */
+static void app_hand_all(void)
+{
+    static const uint32_t dial[] = { 3845000u, 7171000u, 5400000u, 14230000u, 50300000u };
+    unsigned n = 0, bad = 0;
+    for (unsigned m = 0; m < UK_MODES; m++) {
+        if (uk_sb_kind(m) == UK_SB_NONE) continue;
+        for (unsigned c = 0; c < 5u * 5u * 5u * 9u; c++) {
+            int seen[2][3]; uint8_t kept[2][3];
+            const uint32_t hz[3] = { dial[c % 5u], dial[c / 5u % 5u], dial[c / 25u % 5u] };
+            const unsigned f[2] = { c / 125u % 3u, c / 375u };   /* LSB, USB or no tap before each band */
+            for (int app = 0; app < 2; app++) {
+                sbp_start(m, hz[0]);
+                for (unsigned i = 0; i < 2u; i++) {
+                    if (f[i] < 2u && sb_now(m) >= 0) { if (!app)   /* DSC on VHF is FM: the app shows no side to tap */
+                        sbp_flip(0, m, f[i] == 0u); else if (sb_now(m) != (int)(f[i] == 0u)) app_side(m, f[i] == 0u, 1); }
+                    if (app) app_band(hz[i + 1], 1); else band_to(hz[i + 1], true);
+                    seen[app][i] = sbp_side(m); kept[app][i] = sb_mem[m];
+                }
+                sbp_restart(); seen[app][2] = sbp_side(m); kept[app][2] = sb_mem[m];
+            }
+            n++;
+            if (memcmp(seen[0], seen[1], sizeof seen[0]) || memcmp(kept[0], kept[1], sizeof kept[0])) bad++;
+        }
+    }
+    CHECK(n >= 9000u && bad == 0);
+    printf("app-hand: %u runs of taps, %u not as the radio's keys\n", n, bad);
+}
+static void app_hand_tests(void)
+{
+    app_hand_all();
+    /* the fault: LSB tapped on 80 m, then the 20 m band; and a program that does the same keeps its LSB */
+    for (int by = 0; by < 2; by++) {
+        sbp_start(UK_MD_SSTV, 3845000u);
+        app_side(UK_MD_SSTV, 0, by); app_side(UK_MD_SSTV, 1, by);
+        app_band(14230000u, by); CHECK(sbp_side(UK_MD_SSTV) == !by && sb_mem[UK_MD_SSTV] == 0u);
+        sbp_start(UK_MD_RTTY, 14080000u);
+        app_side(UK_MD_RTTY, 0, by); app_side(UK_MD_RTTY, 1, by);
+        app_band(50300000u, by); CHECK(sbp_side(UK_MD_RTTY) == !by && sb_mem[UK_MD_RTTY] == 0u);
+    }
+    for (int by = 0; by < 2; by++) {   /* voice: the new band's side after either, as before */
+        sbp_start(UK_MD_LSB, 3845000u);
+        app_side(UK_MD_USB, 0, by); ts.dmod_mode = DEMOD_LSB; app_band(14230000u, by); CHECK(ts.dmod_mode == DEMOD_USB);
+        app_band(7171000u, by); CHECK(ts.dmod_mode == DEMOD_LSB);
+    }
+    /* a program's held side: a frequency typed in the app ends it, as the keypad does; the app's dial, as the knob, moves
+     * no side, and leaves it to the program */
+    sbp_start(UK_MD_SSTV, 7171000u);
+    app_side(UK_MD_SSTV, 0, 0); app_side(UK_MD_SSTV, 1, 0);
+    app_dial(7172000u); CHECK(df.tune_new == 7172000u && sbp_side(UK_MD_SSTV) == 1);
+    app_band(14230000u, 0); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    app_dial(14231000u); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    app_band(7171000u, 1); app_band(14230000u, 1); CHECK(sbp_side(UK_MD_SSTV) == 0);
+    /* LSB against the rule is a pick by either hand, kept on every band */
+    app_side(UK_MD_SSTV, 1, 1); CHECK(sb_mem[UK_MD_SSTV] == 2u);
+    app_band(50300000u, 1); CHECK(sbp_side(UK_MD_SSTV) == 1);
+}
 static void sb_pick_tests(void)
 {
     sbp_all();
+    app_hand_tests();
     /* the fault: LSB and USB compared on 80 m, then 14.230: USB, after a restart too */
     sbp_start(UK_MD_SSTV, 3845000u);
     CHECK(sbp_side(UK_MD_SSTV) == 1);
