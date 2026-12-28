@@ -645,7 +645,7 @@ void txc_vul_add(txc_vul_t *u, const txc_vu_t *b, uint32_t hz, float f, float w)
     const unsigned k = (unsigned)(fd / TXC_VUL_DB);
     if (k >= TXC_VUL_N)
         return;
-    if (u->b != b)
+    if (u->b == NULL || u->b->curve != b->curve)    /* vu-open: by the curve: under 432 MHz narrow FM has a row of its own on the rest's */
         *u = (txc_vul_t){ .b = b };             /* vu-70-side: another curve's cells say nothing of this one */
     const float part = 1.0f / (float)(u->n[k] + 1u);
     u->f_db[k] += (fd - u->f_db[k]) * part;
@@ -661,7 +661,7 @@ int txc_vul_fit(txc_vul_t *u, const txc_vu_t *b, float *drive)
     for (unsigned k = 0; k < TXC_VUL_N; k++)
         n += u->n[k] != 0u;
     *drive = 1.0f;
-    if (n == 0u || u->b != b)
+    if (n == 0u || u->b == NULL || u->b->curve != b->curve)
         return 0;
     for (float d = -TXC_VUL_MOST; d <= TXC_VUL_MOST; d += 0.125f) {
         float sum = 0.0f, sq = 0.0f;

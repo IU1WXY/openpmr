@@ -133,6 +133,25 @@ static float count_of(const meters_vu_t *m, float w)
     return lo;
 }
 
+/* vu-open: what a key-up teaches belongs to the curve: under 432 MHz narrow FM's row has the rest's, so an over by the one doesn't lose the
+ * other's, either way; another curve's does */
+static void t_learned(void)
+{
+    for (unsigned first = 0; first < 2u; first++) {
+        const txc_vu_t *r = txc_vu_row(6, 2, 431000000u, (int)first), *o = txc_vu_row(6, 2, 431000000u, (int)!first), *next = row(446000000u);
+        txc_vul_t u = { 0 };
+        float had = 0.0f, d = 0.0f;
+        for (float f = r->f_start * 1.6f; f < r->f_top; f *= 1.05f) txc_vul_add(&u, r, 431000000u, f, txc_vuc_w(r, f * 0.81f));
+        CHECK(r != o && txc_vul_fit(&u, r, &had) && fabsf(had - 0.81f) < 0.03f, "row %u: learned %f", first, (double)had);
+        CHECK(txc_vul_fit(&u, o, &d) && d == had, "row %u: the other row's fit %f, %f learned", first, (double)d, (double)had);
+        txc_vul_add(&u, o, 431000000u, r->f_start * 2.0f, txc_vuc_w(r, r->f_start * 2.0f * 0.81f));
+        CHECK(txc_vul_fit(&u, r, &d) && fabsf(d - had) < 0.02f, "row %u: after the other's over %f, %f before", first, (double)d, (double)had);
+        CHECK(!txc_vul_fit(&u, next, &d) && d == 1.0f, "another curve: nothing known");
+        txc_vul_add(&u, next, 446000000u, 0.16f, 1.46f);
+        CHECK(!txc_vul_fit(&u, r, &d) && d == 1.0f, "another curve's reading drops them");
+    }
+}
+
 typedef struct { float most, end, top; unsigned over_ms; uint8_t low, capped; } run_t;
 /* one key-up of 8 s, a result each 50 ms; meter: the forward reading over the true watts */
 static run_t run(uint32_t hz, uint8_t step, float drive, float volts_w, float meter, int held, txc_vuf_was_t *was)
@@ -339,6 +358,7 @@ int main(int argc, char **argv)
     (void)argv;
     t_table();
     t_rows();
+    t_learned();
     t_radio(argc > 1);
     t_moves();
     t_memory();

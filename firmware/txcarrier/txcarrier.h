@@ -263,7 +263,7 @@ void txc_vue_apply(const txc_vue_t *t, float *i, float *q, unsigned n, float sca
 #define TXC_VUL_PULL  0.05f
 #define TXC_VUL_MOST  4.0f     /* dB of drive either way */
 #define TXC_VUL_MISS  0.7f     /* dB */
-typedef struct { float f_db[TXC_VUL_N], w_db[TXC_VUL_N]; uint8_t n[TXC_VUL_N]; const txc_vu_t *b; } txc_vul_t;   /* b: the row they were read on; another's reading drops them, and a fit for another has none */
+typedef struct { float f_db[TXC_VUL_N], w_db[TXC_VUL_N]; uint8_t n[TXC_VUL_N]; const txc_vu_t *b; } txc_vul_t;   /* b: the row they were read on; a reading on another curve drops them, and a fit for another has none */
 void txc_vul_add(txc_vul_t *u, const txc_vu_t *b, uint32_t hz, float f, float w);   /* a settled reading; out of the meter's or the row's range: nothing */
 int  txc_vul_fit(txc_vul_t *u, const txc_vu_t *b, float *drive);                    /* 0: nothing read, or dropped here: *drive 1 */
 /* txc-fm-digi-2: the stock's power loop (0x08048558), its FM branch (0x08048a2e, modes 2, 5, 6) on HF (0x0804ee70

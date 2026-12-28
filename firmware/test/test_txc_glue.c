@@ -1811,12 +1811,13 @@ int main(void)
             CHECK(Pmr171TxCarrier_Key(446000000u) == 0, "keyed again");
             busy_ms = 1000000u, pins_low = 0;
             const int d0 = (int)delays;
-            bk_lost = 0, nev = 0, si_fail = given ? 20u : 0u;
+            bk_lost = 0, nev = 0, si_fail = given ? 20u : 0u, exp_fail = given ? TXC_UNKEY_TRIES - 1u : 0u;
             unkey();
             /* vu-last-mends: the carrier-off all its tries, then one for each write left: 0.4 s of the stall guard's 1.0 s, were each to run to
              * its 6 ms; the Si5351 is on another bus and nobody writes it again: its own tries */
             CHECK(bk_lost == TXC_UNKEY_TRIES + 4u && bk_lost * 6u + (delays - (unsigned)d0) < 500u, "%u writes lost, %u waits", bk_lost, delays - (unsigned)d0);
             CHECK(si_fail == 0u && count(EV_SI) > 1u, "the Si5351's receive state: %u", count(EV_SI));
+            CHECK(exp_fail == 0u && count(EV_EXP) >= 1u, "the exp 7 code, another bus too: %u", count(EV_EXP));
             CHECK(pins_low == 1 && pins_low_at == d0, "not heard: PA9 low %d times, after %d waits", pins_low, pins_low_at - d0);
             CHECK(Pmr171TxCarrier_Faulted() && pmr171_txc_unkey_fails > fails0, "never heard: latched");
             for (unsigned t = 0; t < (given ? 2000u : 1500u); t += 10u)

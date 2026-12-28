@@ -437,6 +437,12 @@ static void own_source(uint32_t hz)
     own_ret = false;
 }
 
+#if defined(PMR171_VU_CONFIRM) && PMR171_VU_CONFIRM
+static const int vu_on = 1;
+#else
+static const int vu_on = 0;
+#endif
+
 int main(void)
 {
     for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++) pmr171_txcal.trim[i] = (uint8_t)(90u + i);
@@ -450,7 +456,8 @@ int main(void)
     own_source(hz[2]);
     for (unsigned f = 0; f < sizeof hz / sizeof hz[0]; f++)
     {
-        CHECK(Pmr171TxSwitch_VuLeastW(hz[f]) == 0.0f, "%u Hz: least watts where nothing keys\n", (unsigned)hz[f]);     /* vu-join: none where V/UHF isn't keyed: the Power row says no watts there */
+        const int vu_keys = hz[f] > 100000000u && !Pmr171TxSwitch_VuRefused(hz[f]);     /* vu-open: only test_txrxswitch_on's switch lets one */
+        CHECK((Pmr171TxSwitch_VuLeastW(hz[f]) > 0.0f) == vu_keys, "%u Hz: least watts where nothing keys\n", (unsigned)hz[f]);     /* vu-join: none where V/UHF isn't keyed: the Power row says no watts there */
         if (Pmr171TxSwitch_VuRefused(hz[f])) { vu++; continue; }   /* its drive not confirmed in this image: never keys */
         for (unsigned m = 0; m < sizeof mode; m++) one(hz[f], mode[m]);
     }
@@ -472,7 +479,8 @@ int main(void)
         const int may = !low;
 #endif
         CHECK(b != NULL && b == txc_vu_row(pmr171_rfpath_model, v.a, f, vu_narrow) && b->path == path && vu_ready(f) == may, "%u Hz, narrow FM %d: its own row\n", (unsigned)f, vu_narrow);
-        CHECK(may || Pmr171TxSwitch_VuRefused(f), "%u Hz: refused, 57\n", (unsigned)f);
+        /* vu-open: with the switch at 0 all are refused and this proves nothing; test_txrxswitch_on has it at 1 */
+        CHECK(Pmr171TxSwitch_VuRefused(f) == (vu_on ? !may : 1), "%u Hz: refused, 57: %d\n", (unsigned)f, Pmr171TxSwitch_VuRefused(f));
     }
     vu_narrow = 1;
     /* vu-watts: the sweep's lock, through the glue */

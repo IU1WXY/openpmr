@@ -2474,10 +2474,10 @@ build/test_vu2m: build/test_txc_glue
 VU70_ON = -DTXC_VU_70_IF_READY=1u
 test: run-vu70
 .PHONY: run-vu70
-run-vu70: build/test_vu70 build/test_txswitch_70 $(if $(TXRX_T),build/test_txrxswitch_70) $(if $(wildcard $(TXCG_SRC)),build/test_vu70g build/test_vu70g2)
+run-vu70: build/test_vu70 build/test_txswitch_70 $(if $(TXRX_T),build/test_txrxswitch_70 build/test_txrxswitch_on) $(if $(wildcard $(TXCG_SRC)),build/test_vu70g build/test_vu70g2)
 	./build/test_vu70
 	./build/test_txswitch_70
-	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_70)
+	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_70 && timeout 300 ./build/test_txrxswitch_on)
 	$(if $(wildcard $(TXCG_SRC)),timeout 300 ./build/test_vu70g && timeout 300 ./build/test_vu70g2,@echo "vu 70 glue: skipped, no $(TXCG_SRC)")
 build/test_vu70: test/test_vu70.c txcarrier/txcarrier.c txcarrier/txcarrier.h meters/meters.c meters/meters.h meters/vu_bench.h $(BK) $(SIP) | build
 	$(CC) $(CFLAGS) $(VU70_ON) -Itxcarrier test/test_vu70.c txcarrier/txcarrier.c meters/meters.c $(BK) $(SIP) -o $@ -lm
@@ -2486,6 +2486,9 @@ build/test_vu70g build/test_vu70g2: build/test_txc_glue
 # vu-70-mend: the switch glue's drive row by the sound, 70 cm's rows ready
 build/test_txrxswitch_70: build/test_txrxswitch
 	$(CC) $(CFLAGS) -DVU70_ON $(VU70_ON) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+# vu-open: and with the confirm switch at 1, the 70 cm IF rows still shut: 57 under 432 MHz is then the row's own doing
+build/test_txrxswitch_on: build/test_txrxswitch
+	$(CC) $(CFLAGS) -DPMR171_VU_CONFIRM=1 -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 build/test_txswitch_70: $(TXSW) test/test_txswitch.c | build
 	$(CC) $(CFLAGS) -DTXSW_VU_70_OPEN=0x3Fu $^ -o $@
 build/test_txswitch_2m: $(TXSW) test/test_txswitch.c | build
