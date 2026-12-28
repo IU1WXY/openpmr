@@ -23,8 +23,8 @@ Code `a601cbed1`, app `04bb1df72`, protocol page `ec12fb384`.
 **The setting** (`pmr171_eepromcal_glue.c`): store id 503 (from `codes.md`), 2 m in the low byte and 70 cm in the high.
 - Watts set on a band are that band's alone. HF's figure and the step beside it stay, so an older build reads what it did.
 - With none set there, the band takes HF's figure, held to what it can give ("about 4W MAX").
-- A step set by hand, on any band, clears both. A channel with a power of its own uses that alone (`pmr171_vu_chan`).
-- A figure under the least is kept, and the least goes out: "about 3W MIN".
+- A step set by hand, on any band, clears both. On a channel, its own power or what is set while on it counts alone (`pmr171_vu_chan`), and the VFO's three figures come back after it.
+- A figure under the least is kept, and the least goes out, in every mode: "about 3W MIN".
 - Watt protection, a heat or duty hold and a protection's cap each lower the target. They are asked for directly, as the step beside HF's watts says nothing about V/UHF.
 
 **The app and the link**: no new message, field or capability bit. STATE's three watts fields are the band's own there, with "about". A figure over the top is held to it. The app's box stops at the band's most and says the least. The library reads the same fields and needed no change. An older radio sends 0 for the most, and the app shows what it did. CAT's percent goes through the same setter.
@@ -47,12 +47,26 @@ On `ec12fb384` (after it only this report changed):
 - On 70 cm by the BK4819 more than the figure can go out when the figure is under what its first level of 3 W gives. The panel says MIN then.
 - No assertion was changed or dropped. New: `t_vuwatts` (`test_txc_glue.c`), `t_vu_watts` (`test_pwrfloor_glue.c`), cases in `test_pwrwords.c` and `watts.test.js`, and the stand-in `vuwatts_stub.h`.
 
-## 5. Open, for the TX review
-1. `vu_target_at` (`pmr171_txcarrier_glue.c`): the one place a figure becomes a drive target.
-2. `vu_set_dw`, `SetPwrW` and `StepForm`: which figure counts, and what clears it.
-3. On a channel with no power of its own, the knob sets the VFO's figure for the band, and it stays after the channel. On HF it goes back.
-4. The red mark for a saved step over 25 (`step_red`, main screen) still looks at HF's figure, so it can show on V/UHF with watts set there. Display only.
-5. Between the BK4819's readings "about 5 W" is the top, not a reading: the rule lands between 3 W and about 5.5 W there.
+## 5. The TX review's findings (28 Dec, second job)
+Code and tests `77b5fd400`, protocol page `a622b5196`, more tests `230c73756` and `b260ecb22`, `master` (`54019f958`) merged in `6974b8399`: 29 commits, no conflict. Still switched off.
+1. **A channel with no power of its own.** The knob, a step, the link and CAT's percent now set the channel's power there, as on HF. `Pmr171ChanUi_Applied` says a channel is applied; a scan from the VFO is not one. `rem_apply` reads the mark before the apply, so a computer's 3.5 W goes out as 3.5 W. When a computer's next move leaves the channel, what it set goes on in the VFO, as it did on HF: watts as that band's own (`Pmr171EepromCal_VuOver`), a step on every band.
+2. **430.010 MHz**: not settled here, see section 6.
+3. **Speech under the least.** One rule for every mode, the one a steady carrier had: a power set under the band's least, in watts or steps, is raised to the least (`vu_raise`). Kept lower for speech: a protection's cap and a heat or duty hold, which are applied after it.
+   - A Watt protection limit under the least (2 W on 70 cm) is raised too. A steady carrier did that already; speech now does.
+   - Near 449.990 the IF path's top is under 3 W by the curve. A steady carrier ends there; speech goes out at what the top gives, though the words say 3 W.
+4. **Where no level was read near**, the words are "3 to 5W". After a key-up near there, with the same figure and by the BK4819, they are its reading. A channel's row in the list always shows the range. The link has one number, so it tells what the rule aims at. In steps the words are as before ("~5W" at step 25), so they can still say more than goes out there.
+5. **The 13 broken copies**: all 13 are caught now, and 18 more of the new code. The key-up by the last keyed band's figure needed both bands ready (`test_vu70g2`), and shows in the factor asked before a key-up; in the key-up itself the frequency is already the new one. The beacon copy is harmless today (beacons are refused on V/UHF) and has a test all the same.
+6. **Low findings**: a power range over 1, or a board not known, runs V/UHF on steps and says so. The red mark goes by the band's own figure, on the main screen and the Power panel; no test covers those two lines. Row 989 has its line in `docs/protocol.md`. None is left.
+
+**Two checks changed, by point 3's rule**: "in steps: as before" (`test_txc_glue.c`) asked step 9, 2.3 W, of 70 cm; it asks step 14 now, and step 9 is checked to give 3 W. "USB at 1 W after it" expected a start under 1 W on 2 m; it expects the start for 2 W now.
+
+**HF, 10 m, 6 m** against `master`, each tree's own glue, output compared byte for byte: 32,256 settings (12 frequencies, and 2 m and 70 cm shut as they ship; 4 modes, 3 power ranges, 2 supplies, on a channel and off) and 1,296 key-ups with their moves, readings and writes: the same. No receive code changed; the channel page's own tests pass.
+
+**Tests**: 82 test programs on `6974b8399` (the review's nine, and every one that builds from a file this branch changes): 82 passed. ARM syntax: 34 files since the last built head, 0 errors, on `6974b8399`. Not run: the full suite, the app's tests (no app file changed in this job), the panel simulator's scenes (its V/UHF is shut, so none draws the new words); it compiles and links. The firmware build is queued.
+
+## 6. Before the switch
+- **430.010 MHz, narrow FM by the BK4819: 5.45 W at its lowest level** (`vu_chip_w`, vu-bench row 12). That is over the 5 W top, and there is no lower level. A radio 10 % stronger gives 6.0 W, where the key-up ends. It needs a lower drive there, or that end of the band refused. The supply it was read at is not known here. Bench rows 36 and 37 are the ones to settle it.
+- Section 3's readings, and levels 0 to 2 on 70 cm away from 446.000, which also end the "3 to 5W" words there.
 
 ## Next
-Done: the brief's four parts, switched off. Left: the firmware build (queued), the panel simulator's power scenes with watts on V/UHF (its stand-ins say V/UHF isn't keyed, so no scene shows them yet), the manual's transmitting chapter once a band opens, and the TX review. #469 is merged; `master` has moved on since this branch's base.
+The firmware build and the merge check. Then the bench rows above. After the switch: the panel simulator's power scenes with watts on V/UHF, and the manual's transmitting chapter.
