@@ -10,10 +10,11 @@
   const spaced = c => c.slice(0, 4) + ' ' + c.slice(4);
   const minutes = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
-  // The line on every page: who is connected, and who has the dial.
+  // The line on every page: which device ended a sending and when, until its Close is pressed; who is connected, and who
+  // has the dial.
   function barText(st) {
     const here = st.devices.filter(d => d.here);
-    if (st.stopped) return st.stopped + ' stopped what this radio was sending. ' + barText({ ...st, stopped: '' });
+    if (st.stopped) return st.stopped + ' stopped what this radio was sending, ' + when(st.stopped_s) + '. ' + barText({ ...st, stopped: '' });
     if (!here.length) return '';
     const tuning = here.find(d => d.tuning);
     return here.map(d => d.name).join(', ') + (here.length === 1 ? ' is' : ' are') + ' connected to this radio'
@@ -24,10 +25,20 @@
     if (!st.on) return 'Off. No other device can reach the radio.';
     return 'On, at ' + (st.address || "this computer's address") + ', port ' + st.port + '. Only the devices listed here get in.';
   }
+  // Why no device can tune now (app/src/hub.rs holds_off): a word, or the settings row in the way by its id. Nothing while
+  // no device may tune anyway.
+  const HOLDS = { update: "the radio's firmware is being updated.", sending: 'the radio is sending, or a schedule or automatic replies run.',
+    program: 'a program is connected, under Other programs.', unknown: "the radio hasn't said yet whether it is set to send by itself." };
+  const ROWS = { 4127: 'the CW beacon', 16928: 'the APRS beacon', 16932: 'the KISS TNC', 16890: 'VOX', 16793: 'PTT by USB RTS' };
+  function holdsText(st) {
+    if (!st.on || !st.holds_off || !st.devices.some(d => d.level === 'tune' && !d.cut)) return '';
+    return 'Your other devices can listen but not tune now: ' + (HOLDS[st.holds_off]
+      || (ROWS[st.holds_off] || 'a setting that lets the radio send by itself') + ' is on. Turn it off in Radio settings to let them tune.');
+  }
   function codeText(st) {
     if (st.code) return 'On the other device, type this code within ' + minutes(st.code_s) + ': ' + spaced(st.code) + '. It works once.';
     return { used: 'Paired. The new device can listen; tick "May tune" to let it do more.',
-      wrong: 'That code is dead: it was typed wrong three times, or the line broke. Show a new one to try again.',
+      wrong: 'That code is dead: three tries were wrong, or the line broke. If you didn\'t type it wrong, somebody else on this network may have tried it. Show a new one to try again.',
       old: 'That code ran out. Show a new one to try again.' }[st.code_fate] || '';
   }
   const deviceText = d => (d.cut ? 'Cut off: it stays out until you let it back in.' : d.here ? 'Connected now.' : 'Last connected: ' + when(d.seen_s) + '.')
@@ -37,7 +48,7 @@
     const $ = id => doc.getElementById(id), box = $('remote');
     if (!box || !core) return null;
     const ui = { on: $('remote-on'), text: $('remote-text'), make: $('remote-code-make'), code: $('remote-code'), list: $('remote-list'),
-      bar: $('remote-bar'), who: $('remote-bar-text'), cut: $('remote-cut') };
+      bar: $('remote-bar'), who: $('remote-bar-text'), cut: $('remote-cut'), seen: $('remote-seen'), holds: $('remote-holds') };
     const later = clock || ((f, ms) => setTimeout(f, ms));
     box.hidden = false;
     let shown = '', turn = 0;
@@ -91,6 +102,9 @@
       ui.code.hidden = !ui.code.textContent;
       const who = barText(st);
       ui.bar.hidden = !who;
+      ui.seen.hidden = !st.stopped;
+      put(ui.holds, holdsText(st));
+      ui.holds.hidden = !ui.holds.textContent;
       put(ui.who, who.trim());
       const now = JSON.stringify(st.devices);
       if (now !== shown) {
@@ -101,6 +115,7 @@
     ui.on.addEventListener('change', () => call('remote_switch', { on: ui.on.checked }));
     ui.make.addEventListener('click', () => call('remote_code', { on: !ui.make.dataset.shown }));
     ui.cut.addEventListener('click', () => call('remote_cut'));
+    ui.seen.addEventListener('click', () => call('remote_stop_seen'));
     async function look() {
       const mine = turn, st = await core.invoke('remote_status', {}).catch(() => null);
       if (st && mine === turn) show(st);
@@ -110,7 +125,7 @@
     return { show };
   }
 
-  const api = { setup, barText, stateText, codeText, deviceText };
+  const api = { setup, barText, stateText, codeText, deviceText, holdsText, ROWS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else setup(document, root.__TAURI__ && root.__TAURI__.core);
 })(typeof window !== 'undefined' ? window : globalThis);
