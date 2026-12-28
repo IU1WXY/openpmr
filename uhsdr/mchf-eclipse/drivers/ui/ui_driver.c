@@ -3934,6 +3934,9 @@ static void UiDriver_ChangeToNextDemodMode(bool select_alternative_mode)
 void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 {
 
+#ifdef PMR171_BOARD
+		(void)Pmr171ModeKey_Now();   // sb-pick: a side set since the last look goes by the dial it was set at, not the new band's
+#endif
 		// TODO: There is a strong similarity to code in UiDriverProcessFunctionKeyClick around line 2053
 		df.tune_new = vfo[vfo_sel].band[new_band_index].dial_value;	// Load value from VFO
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)

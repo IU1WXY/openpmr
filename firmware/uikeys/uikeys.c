@@ -523,6 +523,33 @@ int uk_sb_side(const uint8_t *mem, unsigned m, uint32_t hz)
     return uk_sb_rec(m, hz) == 1;
 }
 
+int uk_sb_hand(uint8_t *mem, unsigned m, int lsb, uint32_t hz)
+{
+    if (!uk_sb_mode(m)) return 0;
+    if (uk_sb_rec(m, hz) == !!lsb) { mem[m] = 0; return 0; }
+    uk_sb_note(mem, m, lsb);
+    return 1;
+}
+
+static const uint8_t sb_marked[] = { UK_MD_SSTV, UK_MD_RTTY };   /* bits 0 and 1 of LSB's pair */
+_Static_assert(UK_MD_LSB == 0 && sizeof sb_marked <= 2u, "LSB's pair: the first id's low two bits");
+
+uint32_t uk_sb_old(const uint8_t *mem, const uint16_t *keep)
+{
+    uint32_t old = 0;
+    for (unsigned m = 0; m < UK_MODES; m++)
+        if (mem[m]) old |= 1ul << m;
+    for (unsigned i = 0; i < sizeof sb_marked; i++)
+        if (keep[0] >> i & 1u) old &= ~(1ul << sb_marked[i]);
+    return old;
+}
+
+void uk_sb_mark(uint16_t *keep, const uint8_t *mem, uint32_t old)
+{
+    for (unsigned i = 0; i < sizeof sb_marked; i++)
+        if (mem[sb_marked[i]] && !(old >> sb_marked[i] & 1u)) keep[0] |= (uint16_t)(1u << i);
+}
+
 uint8_t uk_mode_dec(unsigned mode, uint32_t hz)
 {
     switch (mode) {

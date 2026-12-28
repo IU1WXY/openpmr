@@ -262,6 +262,14 @@ void uk_sb_note(uint8_t *mem, unsigned m, int lsb);
 #define UK_SB_KEEP_IDS 3u
 void uk_sb_keep(uint16_t *keep, const uint8_t *mem);
 void uk_sb_restore(uint8_t *mem, const uint16_t *keep);
+/* sb-pick (28 Dec 2026): a side set by hand at hz is kept, on every band, only when it isn't the recommended one there
+ * (uk_sb_rec); the recommended side clears the mode's pick. 1 kept, 0 none now.
+ * A pick saved by a build before this rule can be the recommended side itself: uk_sb_old, after uk_sb_restore, gives
+ * those modes (a bit per uk_mode). uk_sb_mark, after uk_sb_keep, marks the others in LSB's pair of the first id, which
+ * no build reads as a side: bit 0 SSTV, bit 1 RTTY, the two modes whose recommended side differs by band. */
+int uk_sb_hand(uint8_t *mem, unsigned m, int lsb, uint32_t hz);
+uint32_t uk_sb_old(const uint8_t *mem, const uint16_t *keep);
+void uk_sb_mark(uint16_t *keep, const uint8_t *mem, uint32_t old);
 int uk_sb_flip(unsigned was, int lsb_now, unsigned m);
 /* sideband-auto (the owner, 21 Dec 2026: "Set the side band automatically for the default or recommended side
  * band for each band and mode"): the one table of the recommended side, keyed by mode (a bit per uk_mode) and
