@@ -11,6 +11,7 @@
 - The SWR sweep doesn't start with split on, since it would have sent on the other VFO: "TX off: turn split off to sweep". Turning split on stops one that is running. Tested on a computer. <!-- TX -->
 - With split or XIT on, the keyer, CW text and its beacon, RTTY, PSK, Olivia, Feld Hell, FT8, JS8, TUNE, automatic calls, Bluetooth and the app check the frequency the radio would send on, not the one it listens on, before they start. Tested on a computer. <!-- TX -->
 - The TX IQ rows (off unless you set them) no longer raise the drive, whatever they are set to. The balance between I and Q is the same. With a row at the end of its range about 9% less power goes out. Above the highest of the rows you have set, that row's values are used as they are, not carried on past it: with only the 80 m and 40 m rows set, 20 m now sends with 40 m's. Receive is unchanged. Tested on a computer. <!-- TX -->
+- Plugging something into the USB-A port no longer holds the radio up. Before, each plug stopped it for up to 0.3 s, so a PTT let go in that time was late, and some faulty or unusual devices could have stopped it for good. Tested on a computer. <!-- TX -->
 
 ### Digital modes
 
