@@ -849,6 +849,8 @@ static void tsg_meter(int k)
     const float f = tsg_gain * (s < sizeof w / sizeof w[0] ? w[s] : 5.0f), g = swr >= METERS_RAW_SWR_MAX ? 1.0f : (swr - 100.0f) / (swr + 100.0f);
     tsg_now = (meters_raw_t){ .kind = f < 0.2f ? METERS_RAW_NO_FWD : f * g * g < 0.1f ? METERS_RAW_UNDER : METERS_RAW_SWR };
     if (f >= 0.2f) { tsg_now.swr_x100 = tsg_now.kind == METERS_RAW_UNDER ? 180u : swr; tsg_now.fwd_w = f; tsg_now.rev_w = tsg_now.kind == METERS_RAW_UNDER ? 0.0f : f * g * g; }
+    swrm.fwd_pwr = f;   /* as the meters' glue does on the radio: the big watts */
+    swrm.vswr = swr / 100.0f;
     Pmr171Tuner_Reading(f, f * g * g);
 }
 static void steps(int n)
@@ -999,6 +1001,7 @@ static void tsg_scene(const char *s)
         { "tsgnone",   "Tune ended: no power",     0, 600, 0, 0, 0, 0, 0.0f },
         { "tsgownrun", NULL,                       1, 800, 0, 0, 0, 1200, 1.0f },
         { "tsgown",    "Matched",                       1, 800, 140, 1200, 0, 0, 1.0f },
+        { "tsgback",   NULL,                       0, 600, 140, 2500, 0, 0, 1.0f },   /* tsgout, until its words are gone */
         { "tsgownno",  "o match",                       1, 800, 0, 0, 0, 0, 1.0f },
     };
     unsigned i = 0;
@@ -1025,7 +1028,12 @@ static void tsg_scene(const char *s)
             pmr171_board.model, pmr171_board.a, pmr171_pwr_w, (unsigned)tun_band(df.tune_new), ts.txrx_mode == TRX_MODE_TX);
     if (T[i].run_ms && 6u + Pmr171Font_Width("Tuner state", P171_FONT_16B) + 8u + Pmr171Font_Width(Pmr171Tuner_StatusText(), P171_FONT_14B) > 312u)
         { fprintf(stderr, "%s: '%s' runs over the Tuner state row's label\n", s, Pmr171Tuner_StatusText()); host_exit(2); }
-    if (T[i].run_ms) steps(4); else steps(300);   /* the end words are still up 3 s later, in red over the spectrum's place */
+    sm.dbm_cur = 99.0f;
+    if (T[i].run_ms) steps(4); else steps(T[i].says ? 300 : 800);   /* the end words are still up 3 s later, in red over the spectrum's place */
+    if (!T[i].run_ms && sm.dbm_cur == 99.0f) { fprintf(stderr, "%s: the S-meter stood still under the end words\n", s); host_exit(2); }
+    char pa[16];                    /* the top line: the step keyed now, or the one set once it has ended */
+    snprintf(pa, sizeof pa, "PA L %u", (unsigned)RadioManagement_PowerStep());
+    if (!drawn(T[i].run_ms ? from : end, pa, NULL)) { fprintf(stderr, "%s: '%s' not on the top line\n", s, pa); host_exit(2); }
     if (T[i].says)
     {
         tsg_words = 1;
