@@ -2464,7 +2464,7 @@ VU_IN = -DTXC_VU_70_CHIP_READY=1u -DPMR171_VU_FM_IF=1 -DPMR171_VU_SB_SOUND=1
 VU_WAS = -DPMR171_VU_OPEN=0 -DVU70_CHIP_REV_LINE=0.0f -DVU70_CHIP_LEAST_W=3.0f -DVU70_HZ_CHIP=432000000u -DVU2M_REV_LINE=0.0f -DVU2M_LEAST_W=2.0f \
     -DVU70_REV_LINE=0.0f -DVU70_LEAST_W=3.0f -DVU70_SETTLE=250u
 build/test_txcarrier build/test_txcarrier_hold build/test_txc_glue build/test_vu2m build/test_vu70 build/test_vu70g build/test_vu70g2 \
-    build/test_txrxswitch build/test_txrxswitch_70 build/test_txrxswitch_on: CFLAGS += $(VU_IN) $(VU_WAS)
+    build/test_txrxswitch build/test_txrxswitch_dev build/test_txrxswitch_70 build/test_txrxswitch_on: CFLAGS += $(VU_IN) $(VU_WAS)
 build/test_txswitch build/test_meters_glue: CFLAGS += $(VU_WAS)
 # vu-2m-drive: the same file with 2 m's row ready, as it is only once the bench has read what is left
 VU2M_ON = -DTXC_VU_2M_READY=1u

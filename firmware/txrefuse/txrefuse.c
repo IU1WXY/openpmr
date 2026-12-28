@@ -8,12 +8,12 @@
 #endif
 /* vu-open: 70 says FM alone until sideband opens on a band: from then on it is a mode this band is shut in; 80 is then sideband's too */
 #if PMR171_VU_OPEN & VU_2M_SB
-#define SPUR_SAYS "TX off: stray signals, 10 and 6 m"
+#define SPUR_SAYS "TX off: stray signals, 10/6 m"
 #else
 #define SPUR_SAYS "TX off: stray signals, 10/6/2 m"
 #endif
 #if PMR171_VU_OPEN & (VU_2M_SB | VU_70_SB)
-#define VU_MODE_SAYS "TX off: this mode not on this band"
+#define VU_MODE_SAYS "TX off: mode not on this band"
 #define VU_MIC_SAYS "TX off: needs mic audio here"
 #else
 #define VU_MODE_SAYS "TX off: FM only on this band"
