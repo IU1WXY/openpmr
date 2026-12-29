@@ -198,7 +198,7 @@ With the two VFOs, for one visit:
 1. On VFO A type 29660 and pick FM.
 2. Press A/B, type 29560 and pick FM. Press A/B to go back to 29660.
 3. Press SPLIT. The screen says "Split on: TX on the other VFO". <!-- TX -->
-4. Hold SPLIT for the CTCSS panel and set TX tone to 88.5. Some repeaters open on a 1750 Hz tone burst instead: set Tone burst. <!-- TX -->
+4. Hold SPLIT for the CTCSS panel and set TX tone to 88.5. Some repeaters open on a 1750 Hz tone burst instead: set Tone burst. On 6 m it needs the 5 kHz deviation: in narrow FM the radio says "No tone burst here in narrow FM". <!-- TX -->
 
 Set the squelch with RF. Built and tested on a computer; the tones and the offset haven't been seen on a radio. <!-- TX -->
 

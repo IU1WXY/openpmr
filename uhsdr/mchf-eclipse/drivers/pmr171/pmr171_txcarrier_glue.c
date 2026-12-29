@@ -32,6 +32,7 @@ static int vu_under(uint32_t hz, uint8_t *limit_w, float *need_w);
 __attribute__((used)) volatile uint16_t pmr171_txc_fails;
 __attribute__((used)) volatile uint16_t pmr171_txc_unkey_fails; /* unkey writes that never went out */
 static uint8_t txc_fault;       /* one did, or no unkey plan: every key-up is refused until a restart */
+static uint8_t txc_left;        /* vu-join: V/UHF's carrier-off at the unkey never went out: 1 since the unkey, 2 being tried, 3 given up */
 static volatile uint8_t txc_inv_sb; /* the key-up's txc_invert_sb, read by the TX DSP */
 static uint8_t txc_keyed;       /* step 8 began: the unkey undoes it */
 static uint8_t txc_dsp;         /* packet-bench-2: the key-up's dsp_sound, kept to its unkey: the source may change meanwhile */
@@ -54,7 +55,7 @@ static struct { uint32_t hz; float aim_w, w, f; } txc_vu_was, txc_vu_now;   /* f
 static uint8_t txc_vuf_on;              /* vu-2m-drive: keyed on V/UHF by the IF path, the I/Q factor by txc_vuf_next */
 static txc_vuf_t txc_vuf;
 static float txc_vuf_amp;               /* the key-up's sound: its peak at the ALC's knee */
-static uint32_t txc_vuf_ms;             /* its last step, or its start: the forward reading may be high for TXC_VUF_SETTLE_MS */
+static uint32_t txc_vuf_ms;             /* its last step, or its start: the forward reading may be high for txc_vuf_settle_ms */
 static txc_vul_t txc_vul, txc_vul_70;   /* vu-2m-next: this unit's curve, from its steady carriers; vu-70-side: a band each */
 static txc_vue_t txc_vue[2];            /* and the curve undone for a mode without one: the main loop makes the idle table, one byte makes it live */
 static volatile uint8_t txc_vue_live, txc_vue_on;
@@ -270,11 +271,9 @@ int Pmr171TxCarrier_SpurRefused(uint32_t hz)
 }
 
 /* vu-2m-numbers: a band keyed by the BK4819's own FM alone (70 cm), asked for something else: the reason that names what, 0 none */
-uint8_t Pmr171TxCarrier_VuNo(uint32_t hz)
+static uint8_t vu_no(const txc_in_t *in, uint32_t hz)
 {
-    txc_in_t in;
-    (void)txc_fill(&in, hz);    /* the path, the mode, the width and the source are set before anything that can fail */
-    const txc_refuse_t r = txc_refused(&in);
+    const txc_refuse_t r = txc_refused(in);
     const uint8_t no = (uint8_t)(r == TXC_NK_VU_MIC ? TXR_VU_MIC : r == TXC_NK_VU_NARROW ? TXR_VU_NARROW : r == TXC_NK_VU ? TXR_VU_MODE : TXR_NONE);
     uint8_t limit_w;
     float need_w;
@@ -284,6 +283,25 @@ uint8_t Pmr171TxCarrier_VuNo(uint32_t hz)
         return (uint8_t)TXR_VU_WATT;
     }
     return no;
+}
+
+uint8_t Pmr171TxCarrier_VuNo(uint32_t hz)
+{
+    txc_in_t in;
+    (void)txc_fill(&in, hz);    /* the path, the mode, the width and the source are set before anything that can fail */
+    return vu_no(&in, hz);
+}
+
+/* vu-open: what VuNo will say at the key-up of one of the radio's own digital sends, whose sound is no microphone's whatever is picked: a
+ * send asks before it starts, so its user reads why at once */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz)
+{
+    txc_in_t in;
+    (void)txc_fill(&in, hz);
+    in.tune = 0u;
+    in.dsp_sound = 1u;
+    vu_path_in(&in);
+    return vu_no(&in, hz);
 }
 
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz)
@@ -355,10 +373,13 @@ static int txc_once(const txc_op_t *o, int keyed)
 /* tx-review-4 finding 2: an unkey BK4819 write waits out a busy SPI2 (the display's DMA,
  * the panel), up to TXC_UNKEY_TRIES tries 1 ms apart; one that never goes out latches
  * the fault, so nothing keys again over a BK4819 left in its TX state. tx-review-5 finding 4:
- * the Si5351 receive state and the exp 7 code the same, so CLK2 is never left in TX unlatched. */
+ * the Si5351 receive state and the exp 7 code the same, so CLK2 is never left in TX unlatched.
+ * vu-last-mends: once V/UHF's carrier-off has had all its tries, one for each BK4819 write left, as Pmr171TxCarrier_LeftTick writes
+ * them again: 200 tries of up to 6 ms each passed the stall guard's 1.0 s, and its restart lost the warning */
 static int txc_unkey_op(const txc_op_t *o)
 {
-    for (unsigned t = 0; t < TXC_UNKEY_TRIES; t++)
+    const unsigned tries = txc_left != 0u && o->kind == TXC_OP_BK ? 1u : TXC_UNKEY_TRIES;
+    for (unsigned t = 0; t < tries; t++)
     {
         if (t != 0u)
         {
@@ -682,7 +703,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
  * A write that fails keeps P and 0x36 as they were, so the next reading tries again. */
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
 {
-    if (txc_keyed && fwd_w >= 0.0f && HAL_GetTick() - txc_vuf_ms >= TXC_VUF_SETTLE_MS)
+    if (txc_keyed && fwd_w >= 0.0f && HAL_GetTick() - txc_vuf_ms >= txc_vuf_settle_ms(txc_key_hz))
     {
         txc_read_hz = txc_key_hz;   /* a result soon after a move can hold reads from before it */
     }
@@ -690,7 +711,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     {   /* vu-2m-drive: 2 m by the IF path: fwd_w is its row's own watts, fit_w the 6 W stop's, the I/Q factor the drive */
         const float was = txc_vuf.f;
         const uint32_t now = HAL_GetTick();
-        const int early = now - txc_vuf_ms < TXC_VUF_SETTLE_MS;
+        const int early = now - txc_vuf_ms < txc_vuf_settle_ms(txc_key_hz);
         if (!txc_vuf.held && !early && !txc_vuf.capped && txc_vuf.wait == 0u)
         {
             txc_vul_add(vul(txc_vuf.b), txc_vuf.b, txc_key_hz, was, fwd_w);
@@ -798,7 +819,6 @@ float Pmr171TxCarrier_FmLowW(void)
 /* vu-join: V/UHF's carrier goes down first at an unkey, before the receive tune changes the path; the stock's own writes
  * follow in its order, this same one among them (txc_unkey) */
 static const txc_op_t txc_off = { TXC_OP_BK, 0x30, 0, 0, 0x0000 };
-static uint8_t  txc_left;        /* that write never went out: 1 since the unkey, 2 being tried, 3 given up */
 static uint32_t txc_left_ms;     /* the first try after the unkey */
 
 /* The carrier off, then the unkey's other BK4819 writes, so receive comes back; not its Si5351 and expander writes, which
@@ -908,11 +928,12 @@ void Pmr171TxCarrier_Unkey(int part)
 }
 
 /* vu-70-side: keyed by the IF path on 2 m or 70 cm, a move to the other, in any mode: another drive rule, so it unkeys and that
- * band's key-up starts from its own.  The PA switch refuses it too (2 m is drive band 12, 70 cm 13: txsw_move_refused): a second lock */
+ * band's key-up starts from its own.  The PA switch refuses it too (2 m is drive band 12, 70 cm 13: txsw_move_refused): a second lock.
+ * vu-last-mends: and between HF and either, in any mode, by the same two: another PA and another drive rule */
 static int vu_band_moved(uint32_t hz)
 {
     const txc_vu_t *b = vu_row(hz);
-    return txc_vuf_on && b != NULL && b->band != txc_key_band;
+    return (b != NULL) != (txc_key_vu != TXC_VU_NONE) || (txc_vuf_on && b != NULL && b->band != txc_key_band);
 }
 
 /* fix-318 (review-318 item 1): keyed, a move to where FM needs the other path (direct or the IF, txc_fm_hi)

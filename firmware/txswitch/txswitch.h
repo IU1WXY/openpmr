@@ -51,7 +51,7 @@ typedef struct {
                                            (uwTickFreq 1, 0x08131638; HAL_InitTick 0x08020324): 10-11 ms; ours 11 */
     uint8_t    exp2_stock;              /* step 5: 1 writes the stock's exp 2 code (txsw_exp2_stock, V3.7.7 0x0806e09c)
                                            with the pin, on every band (vu-exp2); 0 none */
-    uint8_t    vu_confirm;              /* PMR171_VU_CONFIRM: 1 lets txsw_drive_cal drive VHF/UHF from the
+    uint8_t    vu_confirm;              /* PMR171_VU_CONFIRM: bit 0 (2 m), bit 1 (70 cm) lets txsw_drive_cal drive VHF/UHF from the
                                            calibration; 0 refuses VHF/UHF as not known */
     uint16_t   src_on;                  /* keyup-exp-3: mask of the bit on src_exp the latch sets high before the code
                                            (0x0805cc0c) and again after the strobe high (0x0805cc5c; not when held):

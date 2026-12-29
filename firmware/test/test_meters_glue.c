@@ -792,6 +792,33 @@ static void t_vu_settle(void)
         set_pwr(60, 62);
         (void)updates(2 * METERS_PWR_SAMPLES);
     }
+    /* vu-last-mends: a 2 m key-up shorter than one result, then HF: that key-up's early reads aren't the HF one's.  In receive a few reads, or none */
+    for (unsigned rx = 0; rx < 3u; rx++) {
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        dial_hz = 146520000u, ts.txrx_mode = TRX_MODE_TX;
+        Pmr171TxProtect_DriveOn();
+        CHECK(updates(METERS_PWR_SAMPLES / 2) == 0u, "no result yet");
+        ts.txrx_mode = TRX_MODE_RX;
+        if (rx == 2u) {     /* and receive's own first result */
+            unsigned r = 0;
+            while (r++ < 4u * METERS_PWR_SAMPLES && !Pmr171Meters_UpdatePowerAndVSWR()) { }
+            CHECK(r < 4u * METERS_PWR_SAMPLES && !watt_early, "receive's result early");
+            continue;
+        }
+        if (rx) CHECK(updates(3) == 0u, "nor in receive");
+        now_ms += 30u;
+        dial_hz = 14200000u, ts.txrx_mode = TRX_MODE_TX;
+        Pmr171TxProtect_DriveOn();
+        set_pwr(400, 62), drive_n = 0, watt_early = 1;
+        unsigned n = 0;
+        while (n++ < 4u * METERS_PWR_SAMPLES && !Pmr171Meters_UpdatePowerAndVSWR()) now_ms += 2u;
+        CHECK(n < 4u * METERS_PWR_SAMPLES && !watt_early && !Pmr171Meters_State()->vu_early && drive_n == 1u, "case %u: HF's first result counts: early %d, %u to the drive rule", rx, (int)watt_early, drive_n);
+    }
+    ts.txrx_mode = TRX_MODE_RX;
+    set_pwr(60, 62);
+    (void)updates(2 * METERS_PWR_SAMPLES);
     left = 2;           /* an unkey the BK4819 never heard, given up: said, and said again */
     unsigned said = 0;
     for (unsigned i = 0; i < 300u; i++) {

@@ -21,6 +21,7 @@
 #include "txrefuse.h"
 #include "txswitch.h"
 #include "txcarrier.h"   /* vu-drive: txc_vu_band */
+#include "vu_bench.h"
 
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
@@ -437,6 +438,12 @@ static void own_source(uint32_t hz)
     own_ret = false;
 }
 
+#if (PMR171_VU_OPEN & 5) == 5 || (defined(PMR171_VU_CONFIRM) && PMR171_VU_CONFIRM)
+static const int vu_on = 1;
+#else
+static const int vu_on = 0;
+#endif
+
 int main(void)
 {
     for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++) pmr171_txcal.trim[i] = (uint8_t)(90u + i);
@@ -450,25 +457,31 @@ int main(void)
     own_source(hz[2]);
     for (unsigned f = 0; f < sizeof hz / sizeof hz[0]; f++)
     {
-        CHECK(Pmr171TxSwitch_VuLeastW(hz[f]) == 0.0f, "%u Hz: least watts where nothing keys\n", (unsigned)hz[f]);     /* vu-join: none where V/UHF isn't keyed: the Power row says no watts there */
+        const int vu_keys = hz[f] > 100000000u && !Pmr171TxSwitch_VuRefused(hz[f]);     /* vu-open: only test_txrxswitch_on's switch lets one */
+        CHECK((Pmr171TxSwitch_VuLeastW(hz[f]) > 0.0f) == vu_keys, "%u Hz: least watts where nothing keys\n", (unsigned)hz[f]);     /* vu-join: none where V/UHF isn't keyed: the Power row says no watts there */
         if (Pmr171TxSwitch_VuRefused(hz[f])) { vu++; continue; }   /* its drive not confirmed in this image: never keys */
         for (unsigned m = 0; m < sizeof mode; m++) one(hz[f], mode[m]);
     }
     /* vu-70-mend: the drive row is the sound's: with 70 cm's IF rows ready (test_txrxswitch_70) narrow FM's and the rest's differ */
-    static const uint32_t in70[] = { 430010000u, 440000000u, 446000000u, 449990000u };
-    for (unsigned k = 0; k < 8u; k++)
+    static const uint32_t in70[] = { 430010000u, 431999990u, 432000000u, 440000000u, 446000000u, 449990000u };
+    for (unsigned k = 0; k < 12u; k++)
     {
-        const uint32_t f = in70[k % 4u];
+        const uint32_t f = in70[k % 6u];
+        const int low = f < VU70_HZ_CHIP;     /* vu-last-mends: narrow FM by the IF path too, or shut */
         rfp_variant_t v;
-        vu_narrow = k < 4u;
+        vu_narrow = k < 6u;
         CHECK(Pmr171RfPath_GetVariant(&v), "the board's variant");
         const txc_vu_t *b = vu_rule(f);
 #ifdef VU70_ON
-        const uint8_t path = vu_narrow ? TXC_VU_CHIP : TXC_VU_IF;
+        const uint8_t path = vu_narrow && !low ? TXC_VU_CHIP : TXC_VU_IF;
+        const int may = 1;
 #else
-        const uint8_t path = TXC_VU_CHIP;
+        const uint8_t path = low ? TXC_VU_IF : TXC_VU_CHIP;
+        const int may = !low;
 #endif
-        CHECK(b != NULL && b == txc_vu_row(pmr171_rfpath_model, v.a, f, vu_narrow) && b->path == path && vu_ready(f), "%u Hz, narrow FM %d: its own row\n", (unsigned)f, vu_narrow);
+        CHECK(b != NULL && b == txc_vu_row(pmr171_rfpath_model, v.a, f, vu_narrow) && b->path == path && vu_ready(f) == may, "%u Hz, narrow FM %d: its own row\n", (unsigned)f, vu_narrow);
+        /* vu-open: with the switch at 0 all are refused and this proves nothing; test_txrxswitch_on has it at 1 */
+        CHECK(Pmr171TxSwitch_VuRefused(f) == (vu_on ? !may : 1), "%u Hz: refused, 57: %d\n", (unsigned)f, Pmr171TxSwitch_VuRefused(f));
     }
     vu_narrow = 1;
     /* vu-watts: the sweep's lock, through the glue */

@@ -2073,10 +2073,10 @@ test: run-dec-glue
 .PHONY: run-dec-glue
 run-dec-glue: $(DECPG_T)
 	$(if $(DECPG_T),timeout 300 ./build/test_dec_glue,@echo "dec glue: skipped, no $(DECG_SRC)")
-build/test_dec_glue: test/test_dec_glue.c test/glue_cut.awk $(DECG_SRC) $(DECRX) $(OPR) $(ARN) hell/font.inc sstv/sstv.h sstv/sstv_ring.h sstv/sstv_send.h | build
-	awk -f test/glue_cut.awk -v re='^(struct sstv_send [{]|static (struct sstv_send [*]volatile T;|volatile uint8_t t_|uint8_t t_mode;|int t_port |uint32_t t_arm_ms;|struct [{] uint8_t state; uint16_t want|bool (ssb_now|t_live)[(]|void sstv_send_tick[(]void[)]$$)|int Pmr171Sstv_Send[(]|void Pmr171Sstv_TxMsg[(]|uint(8|32)_t Pmr171Sstv_Tx(Audio|Fill)[(]|_Bool Pmr171Sstv_OwnKeyUp[(])' $(DECG_SRC) > build/dec_sstv.c
+build/test_dec_glue: test/test_dec_glue.c test/glue_cut.awk $(DECG_SRC) $(DECRX) $(OPR) $(ARN) hell/font.inc sstv/sstv.h sstv/sstv_ring.h sstv/sstv_send.h txrefuse/txrefuse.c txrefuse/txrefuse.h meters/vu_open.h | build
+	awk -f test/glue_cut.awk -v re='^(struct sstv_send [{]|static (struct sstv_send [*]volatile T;|volatile uint8_t t_|uint8_t t_mode;|int t_port |uint32_t t_arm_ms;|struct [{] uint8_t state; uint16_t want|bool (ssb_now|t_live)[(]|uint8_t sstv_mic_only[(]|void sstv_send_tick[(]void[)]$$)|int Pmr171Sstv_Send[(]|void Pmr171Sstv_TxMsg[(]|uint(8|32)_t Pmr171Sstv_Tx(Audio|Fill)[(]|_Bool Pmr171Sstv_OwnKeyUp[(])' $(DECG_SRC) > build/dec_sstv.c
 	awk -f test/glue_cut.awk -v re='^static (void (dec_close|dec_open|push_rec)[(]|const struct decrx_rec [*](kissed|opened);|uint8_t ob[[]|uint16_t obn;|int opass;)' $(DECG_SRC) > build/dec_fns.c
-	$(CC) $(CFLAGS) -Isstv -DDECFNS='"$(abspath build/dec_fns.c)"' -DDECSSTV='"$(abspath build/dec_sstv.c)"' test/test_dec_glue.c $(DECRX) $(OPR) $(ARN) -o $@ -lm
+	$(CC) $(CFLAGS) -Isstv -DDECFNS='"$(abspath build/dec_fns.c)"' -DDECSSTV='"$(abspath build/dec_sstv.c)"' test/test_dec_glue.c $(DECRX) $(OPR) $(ARN) txrefuse/txrefuse.c -o $@ -lm
 
 # fmdec: an FM decoder's sound from before the squelch and the tone squelch, the speaker's as it was (aprs-squelch); its own lines
 FMD_D   ?= ../uhsdr/mchf-eclipse/drivers
@@ -2474,6 +2474,15 @@ test: run-txcglue
 .PHONY: run-txcglue
 run-txcglue: $(TXCG_T)
 	$(if $(TXCG_T),timeout 300 ./build/test_txc_glue,@echo "txc glue: skipped, no $(TXCG_SRC)")
+# vu-open: V/UHF's locks out of the way, for the tests that look at what lies behind them; the locks themselves: test_vu_open and test_vu_ways
+VU_IN = -DTXC_VU_70_CHIP_READY=1u -DPMR171_VU_FM_IF=1 -DPMR171_VU_SB_SOUND=1
+# and the switch off, on the numbers of before anything was read, which those tests were written on: a number typed into vu_bench.h, or a step
+# opened, is for test_vu_open_own and test_vu_ways_own, not for them
+VU_WAS = -DPMR171_VU_OPEN=0 -DVU70_CHIP_REV_LINE=0.0f -DVU70_CHIP_LEAST_W=3.0f -DVU70_HZ_CHIP=432000000u -DVU2M_REV_LINE=0.0f -DVU2M_LEAST_W=2.0f \
+    -DVU70_REV_LINE=0.0f -DVU70_LEAST_W=3.0f -DVU70_SETTLE=250u
+build/test_txcarrier build/test_txcarrier_hold build/test_txc_glue build/test_vu2m build/test_vu70 build/test_vu70g build/test_vu70g2 \
+    build/test_txrxswitch build/test_txrxswitch_dev build/test_txrxswitch_70 build/test_txrxswitch_on: CFLAGS += $(VU_IN) $(VU_WAS)
+build/test_txswitch build/test_meters_glue: CFLAGS += $(VU_WAS)
 # vu-2m-drive: the same file with 2 m's row ready, as it is only once the bench has read what is left
 VU2M_ON = -DTXC_VU_2M_READY=1u
 VU2M_T = $(if $(wildcard $(TXCG_SRC)),build/test_vu2m)
@@ -2491,18 +2500,60 @@ build/test_vu2m: build/test_txc_glue
 VU70_ON = -DTXC_VU_70_IF_READY=1u
 test: run-vu70
 .PHONY: run-vu70
-run-vu70: build/test_vu70 build/test_txswitch_70 $(if $(TXRX_T),build/test_txrxswitch_70) $(if $(wildcard $(TXCG_SRC)),build/test_vu70g build/test_vu70g2)
+run-vu70: build/test_vu70 build/test_txswitch_70 $(if $(TXRX_T),build/test_txrxswitch_70 build/test_txrxswitch_on) $(if $(wildcard $(TXCG_SRC)),build/test_vu70g build/test_vu70g2)
 	./build/test_vu70
 	./build/test_txswitch_70
-	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_70)
+	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_70 && timeout 300 ./build/test_txrxswitch_on)
 	$(if $(wildcard $(TXCG_SRC)),timeout 300 ./build/test_vu70g && timeout 300 ./build/test_vu70g2,@echo "vu 70 glue: skipped, no $(TXCG_SRC)")
 build/test_vu70: test/test_vu70.c txcarrier/txcarrier.c txcarrier/txcarrier.h meters/meters.c meters/meters.h meters/vu_bench.h $(BK) $(SIP) | build
 	$(CC) $(CFLAGS) $(VU70_ON) -Itxcarrier test/test_vu70.c txcarrier/txcarrier.c meters/meters.c $(BK) $(SIP) -o $@ -lm
 build/test_vu70g build/test_vu70g2: build/test_txc_glue
-	$(CC) $(CFLAGS) -Wno-unused-function -DVU70_ON $(VU70_ON) $(if $(filter %g2,$@),$(VU2M_ON)) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
+	$(CC) $(CFLAGS) -Wno-unused-function -DVU70_ON $(VU70_ON) $(if $(filter %g2,$@),$(VU2M_ON) -UVU70_SETTLE -DVU70_SETTLE=400u) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
 # vu-70-mend: the switch glue's drive row by the sound, 70 cm's rows ready
 build/test_txrxswitch_70: build/test_txrxswitch
 	$(CC) $(CFLAGS) -DVU70_ON $(VU70_ON) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+# vu-open: and with the confirm switch at 1, the 70 cm IF rows still shut: 57 under 432 MHz is then the row's own doing
+build/test_txrxswitch_on: build/test_txrxswitch
+	$(CC) $(CFLAGS) -DPMR171_VU_CONFIRM=3 -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+# vu-open: the one switch at each of its steps, on made-up bench numbers (test/vu_made.inc): what is refused, and key-ups through the drive
+# rule, the meter and the protection; the switch glue wide open; the hold under the top; and, for each number the switch waits on
+# (vu_open.h), a build with that one alone left as nobody has read it, which must stop and say its name
+VU_MADE = -include test/vu_made.inc
+VUO_SRC = test/test_vu_open.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c txprotect/txprotect.c $(TXP)
+VUO_N = 0 1 2 3 4 5 6 7
+VUO_T = $(VUO_N:%=build/test_vu_open%)
+# and the switch as it stands in the file, on the file's own numbers alone
+VUO_OWN = build/test_vu_open_own
+# every way in (the keys, CAT and the FT-817, the links, TUNE, VOX, split and a shift, XIT, a keyed move) at each sum of the steps: test_spur's cut-outs
+VUW_T = $(if $(wildcard $(TXCG_SRC)),$(VUO_N:%=build/test_vu_ways%) build/test_vu_ways_own)
+test: run-vuopen
+.PHONY: run-vuopen test_vu_waits
+run-vuopen: $(VUO_T) $(VUO_OWN) $(VUW_T) build/test_txcarrier_hold $(if $(TXRX_T),build/test_txrxswitch_open) test_vu_waits
+	@for t in $(VUO_T) $(VUO_OWN) $(VUW_T); do timeout 300 ./$$t || exit 1; done
+	./build/test_txcarrier_hold
+	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_open)
+$(VUO_T): build/test_vu_open%: $(VUO_SRC) $(MTR) $(BK) $(SIP) test/vu_made.inc meters/vu_bench.h meters/vu_open.h | build
+	$(CC) $(CFLAGS) $(if $(filter 0,$*),,$(VU_MADE)) -DPMR171_VU_OPEN=$* -Itxcarrier $(sort $(filter %.c,$^)) -o $@ -lm
+$(VUO_OWN): $(VUO_SRC) $(MTR) $(BK) $(SIP) meters/vu_bench.h meters/vu_open.h | build
+	$(CC) $(CFLAGS) -Itxcarrier $(sort $(filter %.c,$^)) -o $@ -lm
+$(VUW_T): build/test_vu_ways%: test/test_vu_ways.c test/test_spur.c build/test_spur test/vu_made.inc meters/vu_bench.h meters/vu_open.h $(MTR)
+	$(CC) $(CFLAGS) -Wno-unused-function -DVU_WAYS $(if $(filter _own,$*),,$(if $(filter 0,$*),,$(VU_MADE)) -DPMR171_VU_OPEN=$*) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/spur_glue.c)"' -DRMTUNE='"$(abspath build/spur_tune.c)"' -DREQS='"$(abspath build/spur_reqs.c)"' -DREQ='"$(abspath build/spur_req.c)"' -DHEAD='"$(abspath build/spur_head.c)"' test/test_vu_ways.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(MTR) $(TXP) $(BK) $(SIP) -o $@ -lm
+# the tone burst's key, ui_driver.c's own text
+BRST_SRC = ../uhsdr/mchf-eclipse/drivers/ui/ui_driver.c
+test: $(if $(wildcard $(BRST_SRC)),run-burst)
+.PHONY: run-burst
+run-burst: build/test_burst
+	./build/test_burst
+build/test_burst: test/test_burst.c test/glue_cut.awk $(BRST_SRC) txrefuse/txrefuse.h | build
+	awk -f test/glue_cut.awk -v re='^static void UiAction_ChangeRxFilterOrFmToneBurst[(]' $(BRST_SRC) > build/burst_src.c
+	@grep -q 'tone_burst_active = 1' build/burst_src.c || { echo "burst: the key's text not found in $(BRST_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DBURST='"$(abspath build/burst_src.c)"' test/test_burst.c -o $@
+build/test_txcarrier_hold: build/test_txcarrier
+	$(CC) $(CFLAGS) -DVU70_HOLD=1u -Itxcarrier -Imeters txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR) test/test_txcarrier.c -o $@ -lm
+build/test_txrxswitch_open: build/test_txrxswitch
+	$(CC) $(CFLAGS) -DVU70_ON $(VU_MADE) $(VU_IN) -DPMR171_VU_OPEN=7 -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+test_vu_waits: | build
+	@sh test/vu_waits.sh "$(CC) $(CFLAGS) -Itxcarrier" "$(VUO_SRC) $(MTR) $(BK) $(SIP)"
 build/test_txswitch_70: $(TXSW) test/test_txswitch.c | build
 	$(CC) $(CFLAGS) -DTXSW_VU_70_OPEN=0x3Fu $^ -o $@
 build/test_txswitch_2m: $(TXSW) test/test_txswitch.c | build

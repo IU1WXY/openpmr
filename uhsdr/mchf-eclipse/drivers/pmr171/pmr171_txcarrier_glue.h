@@ -30,6 +30,7 @@ int      Pmr171TxCarrier_NarrowFmByChip(uint32_t hz);
 int      Pmr171TxCarrier_VuNarrow(uint32_t hz);
 int      Pmr171TxCarrier_VuIf(uint32_t hz);
 int      Pmr171TxCarrier_FmIqRefused(uint32_t hz);   /* fix-318-4: 1 for FM on the IF path with the board's I/Q row not known (txc_fm_iq_unknown) */
+uint8_t  Pmr171TxCarrier_OwnNo(uint32_t hz);         /* vu-open: the same for one of the radio's own digital sends, asked before it starts */
 uint8_t  Pmr171TxCarrier_VuNo(uint32_t hz);          /* vu-2m-numbers: 70 cm but FM, narrow, from the microphone: its txr_reason_t, 0 none */
 int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from the model's direct-FM edge (txsw_fm_hi_hz) with a BK4819 direct value not known */
 /* Step 8 after the switch keyed an HF path (none otherwise): 0 done or not needed,
