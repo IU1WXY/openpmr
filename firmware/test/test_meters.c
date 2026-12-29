@@ -1100,6 +1100,7 @@ static void vu_rest_test(const meters_vu_t *v7, const meters_vu_t *v2, int table
 {
     static meters_t m;
     const meters_vu_t *i7 = meters_vu_if(METERS_PMR171, 2u, 446000000u);
+    CHECK(METERS_VU_REST_TAIL == 10u && METERS_VU_REST_RUN == 10u, "about 0.5 s of tail and 0.5 s of reading");
     /* when it is read: not before the tail and the run, not off V/UHF, not on the other band; over an unkey and the path's change it stays */
     meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
     vu_rest_at(&m, v7, 48.0f, 50.0f, VU_REST_N - 1u);
@@ -1111,7 +1112,7 @@ static void vu_rest_test(const meters_vu_t *v7, const meters_vu_t *v2, int table
     for (unsigned i = 0; i < 100u; i++) vu_one(&m, 130.0f, 50.0f);
     CHECK(meters_vu_rested(&m, v7) && m.vu_rest.at[1] > 49.9f && m.vu_rest.at[1] < 50.1f, "nothing learned while keyed");
     vu_rest_at(&m, v7, 66.0f, 66.0f, METERS_VU_REST_TAIL);     /* still falling after the unkey: says nothing */
-    CHECK(meters_vu_rested(&m, v7) && m.vu_rest.run == 0u, "the tail");
+    CHECK(meters_vu_rested(&m, v7) && m.vu_rest.run == 0u && fabsf(m.vu_rest.at[0] - 48.0f) < 0.01f && fabsf(m.vu_rest.at[1] - 50.0f) < 0.01f, "the tail");
     vu_rest_at(&m, i7, 46.0f, 47.0f, METERS_VU_REST_RUN);
     CHECK(meters_vu_rested(&m, i7) && fabsf(m.vu_rest.at[0] - 46.0f) < 0.01f && fabsf(m.vu_rest.at[1] - 47.0f) < 0.01f, "read again, lower");
     vu_rest_at(&m, v2, 46.0f, 47.0f, METERS_VU_REST_TAIL + 1u);
