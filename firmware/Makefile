@@ -2574,11 +2574,13 @@ build/test_txswitch_70: $(TXSW) test/test_txswitch.c | build
 	$(CC) $(CFLAGS) -DTXSW_VU_70_OPEN=0x3Fu $^ -o $@
 build/test_txswitch_2m: $(TXSW) test/test_txswitch.c | build
 	$(CC) $(CFLAGS) -DTXSW_VU_2M_OPEN=0x3Fu $^ -o $@
-build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) $(RM_SRC) txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) | build
+build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) $(TXCG_INC)pmr171_pll_glue.c $(RM_SRC) txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) | build
 	cp $(TXCG_SRC) build/txcg_src.c
 	awk '/^bool RadioManagement_Tune\(bool tune\)$$/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/txcg_rmtune.c
 	@test "$$(grep -c 'RadioManagement_SwitchTxRx(TRX_MODE_TX,true)' build/txcg_rmtune.c)" = 1 || { echo "txc glue: RadioManagement_Tune not found in $(RM_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
+	awk '/^void Pmr171Pll_DelayUs\(/{p=1} p{print} p&&/^}/{exit}' $(TXCG_INC)pmr171_pll_glue.c | sed '1s/Pmr171Pll_DelayUs/pll_delay_us/' > build/txcg_delay.c
+	@test "$$(grep -c 'pll_delay_us(uint32_t us)' build/txcg_delay.c)" = 1 || { echo "txc glue: Pmr171Pll_DelayUs not found"; exit 1; }
+	$(CC) $(CFLAGS) -DDELAY_SRC='"$(abspath build/txcg_delay.c)"' -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
 
 # spur-guard: no TX on 10 m or 6 m, in any mode: every request, split, XIT, the tune and the chain, over the
 # whole tx-carrier glue; and nothing else in the fork switches to TX

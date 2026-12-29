@@ -8,7 +8,7 @@
  * to its transmit state (CLK2 = 4 x (TX IF + offset), 0x0804537c(1)); BK4819 audio
  * muted (0x50 0xBB20, 0x0805f4ce); BK4819 at dial + TX IF (0x38/0x39, 0x0805f580) and
  * (plus the CW offset, txc_cw_offset) and its transmit-on (0x0805f4ec): PA 0x36 0xFFB8, 0x37 0x1D0F, 0x52 0x028F, 0x30 0,
- * 0x40 0, 0x43 0x0050, 150 ms, 0x30 0xC0FA; exp 0 bit 2 and exp 7 bit 15 high
+ * 0x40 0, 0x43 0x0050, 150 us (ours at a key-up 150 ms, TXC_WAIT_MS), 0x30 0xC0FA; exp 0 bit 2 and exp 7 bit 15 high
  * (0x0806cd60(1)); exp 7 bits 11-12 the tune's code (0x080473ac).
  * FM from 28 MHz: no Si5351 write; 0x50 0x3B20 (0x0805f4dc); sub-tone (0x0805f790: on,
  * 0x51 0x9045 and 0x07 the tone word, 0x0805f4a8; off, 0x51 0); BK4819 at the dial; transmit-on
@@ -33,7 +33,10 @@
 #define TXC_TX_IF_DEFAULT  45000000u  /* settings +0x4c, the stock's reset value: never used for a key-up (txif-import) */
 #define TXC_TX_IF_MIN      45000000u  /* the stock's menu clamp: an IF outside refuses (TXC_NK_IF) */
 #define TXC_TX_IF_MAX      200000000u
-#define TXC_WAIT_MS        150u       /* transmit-on, before 0x30's TX value (V3.7.7 0x0805f678) */
+/* transmit-on, before 0x30's TX value. sweep-fix-2: the stock's figures are microseconds (V3.7.2 0x08093c88 counts n x 400 SysTick
+ * clocks at 400 MHz; V3.7.7 0x080948b0 the same routine), read as milliseconds here until then. The key-up still waits ms:
+ * docs/briefs/key-up-wait.md */
+#define TXC_WAIT_MS        150u       /* the key-up's, by the IF (V3.7.7 0x0805f678, V3.7.2 0x0805f528) */
 #define TXC_WAIT_FM_HI_MS  200u       /* the same, FM from 28 MHz (V3.7.7 0x0805f6b6; V3.7.2 150) */
 #define TXC_TONE_51        0x9045u    /* BK4819 0x51 with a sub-tone on (0x0805f4ac) */
 #define TXC_TONE_MIN_DHZ   670u       /* the stock's tone table, 0.1 Hz: 67.0 to 254.1 (0x080e9fac) */
@@ -47,12 +50,11 @@
 #define TXC_FMPL_TOP       30u        /* steps-30-fix: the store's bound EEPROMCAL_STEPS_TOP, the same on every model (level 30 - step on
                                        * every row of eepromcal_steps; test_txcarrier asserts it); steps-30: steps 26-30 take step 25's target and cap (the stock's 0-20 W setting ends there) */
 #define TXC_LEFT_MS        2000u      /* vu-join: a V/UHF carrier-off write that never went out: tried again this long */
-/* sweep-fix: the one figure for how long a keyed move is off the air before 0x30's TX value, by the IF path and in FM by the chip.
- * The stock's own, as at a key-up; the public BK4819 drivers wait nothing there, so a radio run may find less is enough */
-#define TXC_MOVE_OFF_MS    TXC_WAIT_MS
-#define TXC_MOVE_OFF_FM_MS TXC_WAIT_FM_HI_MS
-#define TXC_ON_MS          10u        /* sweep-fix: a keyed move: from 0x30's TX value to the drive's return, as the BK4819's public
-                                       * drivers wait before their PA; the chip's own lock time is not known */
+/* sweep-fix-2: a keyed move's wait before 0x30's TX value, in microseconds: the stock's own (V3.7.2 0x0805f528; FM by the chip
+ * V3.7.7's 0x0805f6b6). The stock waits nothing after 0x30's TX value, so ours doesn't either */
+#define TXC_MOVE_OFF_US    150u
+#define TXC_MOVE_OFF_FM_US 200u
+#define TXC_MOVED_MS       10u        /* sweep-fix: after a keyed move the no-power guard passes over reads this long */
 #define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
 
 typedef enum { TXC_SSB = 0, TXC_AM, TXC_CW, TXC_FM, TXC_DIGI, TXC_OTHER } txc_mode_t;
@@ -75,7 +77,7 @@ typedef enum {
  * when the DSP's sideband is inverted on a plain path (txc_invert_sb). Not known refuses (TXC_NK_IQ). */
 typedef enum { TXC_IQ_NK = 0, TXC_IQ_PLAIN, TXC_IQ_MIRROR } txc_iq_t;
 
-typedef enum { TXC_OP_SI = 1, TXC_OP_BK, TXC_OP_WAIT, TXC_OP_EXP, TXC_OP_TUNE } txc_kind_t;
+typedef enum { TXC_OP_SI = 1, TXC_OP_BK, TXC_OP_WAIT, TXC_OP_EXP, TXC_OP_TUNE, TXC_OP_WAIT_US } txc_kind_t;   /* WAIT: ms */
 typedef struct {
     uint8_t  kind;    /* txc_kind_t */
     uint8_t  a, b, n; /* SI: plan index; BK: register; EXP: expander, first bit, bit count */

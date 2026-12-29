@@ -13,7 +13,7 @@ static uint32_t last_hz;
 static volatile uint8_t busy;                   /* 1 while words go out: the hop tick waits a tick */
 
 /* Busy wait on SysTick, as the stock's microsecond delay does. */
-static void Pmr171Pll_DelayUs(uint32_t us)
+void Pmr171Pll_DelayUs(uint32_t us)
 {
     const uint32_t load = SysTick->LOAD + 1u;
     const uint32_t need = us * (load / 1000u);

@@ -900,6 +900,51 @@ static void test_split(void)
     CHECK(s.stop == SWS_STOP_DONE && r.ntuned == (int)c.points, "split off: the whole sweep (stop %d, tuned %d)", (int)s.stop, r.ntuned);
 }
 
+/* sweep-fix-2: the default sweep's time, at the radio's pace of 29 Dec 2026 (84 to 87 ms a point then: an 11 ms pass, a read a pass, a
+ * result every 5 reads, the retune in one pass of eight), a keyed move's wait in the pass that makes it, and the most power steps up
+ * any run there needed (11): under the stock's 4.2 s, every point with a whole result of its own from after its settle */
+static unsigned time_run(unsigned move_ms, unsigned rises, unsigned *least)
+{
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 7000000u, 7300000u);
+    c.rise_max = (uint8_t)rises;
+    sws_t s; sws_init(&s);
+    CHECK(sws_start(&s, &c, &p) == SWS_OK, "time_run: start");
+    uint32_t hz = 0, on = 0;
+    unsigned dt = 11u, reads = 0, rise = 0, since = 0, keyed_ms = 0;
+    uint16_t idx = 0;
+    _Bool keyed = 0, rd = 0;
+    *least = 99u;
+    for (unsigned t = 0; sws_running(&s) && t < 20000u; t++) {
+        const sws_in_t in = { .dt_ms = dt, .keyed = keyed, .power_is_lowest = 1, .tot_s = TXPR_TOT_OFF, .reading = rd,
+                              .fwd_w = rise < rises ? 0.1f : 0.3f, .rev_w = 0.03f, .tuned_hz = on == hz ? on : 0u };
+        keyed_ms += keyed ? dt : 0u;
+        since += rd;
+        dt = 11u, rd = 0;
+        sws_out_t o;
+        sws_tick(&s, &in, &o);
+        if (s.idx != idx || !sws_running(&s)) { if (since < *least) *least = since; idx = s.idx; }
+        if (o.restart) reads = 0, since = 0;
+        rise = o.rise, keyed = o.key;
+        if (o.freq_hz) hz = o.freq_hz;
+        if (t % 8u == 0u && on != hz) { on = hz; if (keyed) dt += move_ms; }
+        if (keyed && ++reads == METERS_PWR_SAMPLES) reads = 0, rd = 1;
+    }
+    unsigned unread = 0;
+    for (unsigned i = 0; i < s.cfg.points; i++) unread += s.swr[i] == SWS_UNREAD;
+    CHECK(s.stop == SWS_STOP_DONE && unread == 0u && s.cfg.points == 25u, "time_run: done (stop %d), %u unread", (int)s.stop, unread);
+    return keyed_ms;
+}
+static void test_time(void)
+{
+    unsigned least;
+    const unsigned was = time_run(162u, 11u, &least), flat = time_run(4u, 0u, &least), ms = time_run(4u, 11u, &least);
+    printf("test_swrsweep: 25 points, 11 steps up: %u ms keyed, %u with none, %u with the waits of before; results a point %u at least\n", ms, flat, was, least);
+    CHECK(ms + 160u < 4200u && flat < ms, "no longer than the stock's, the key-up's own 150 ms with it: %u ms", ms);
+    CHECK(least >= 1u && least < 99u, "a whole result a point: %u", least);
+}
+
 /* sweep-fix: the default sweep over a load with a dip at a known place, the same with a carrier that stays on the first point,
  * and a good load at every rest: the dip comes out, the stuck one is told, the good load never */
 typedef struct { uint32_t lo, hi, dip; _Bool stuck; float noise, rest, fwd, good; } fl_t;
@@ -974,6 +1019,7 @@ static void test_flat(void)
 int main(void)
 {
     test_flat();
+    test_time();
     test_cfg();
     test_rise();
     test_formula();

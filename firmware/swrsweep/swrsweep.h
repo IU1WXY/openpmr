@@ -30,7 +30,7 @@
 
 #define SWS_POINTS_MAX        256u
 #define SWS_POINTS_MIN        2u
-#define SWS_POINTS_DEFAULT    25u    /* sweep-fix: the stock's count; each keyed move is off the air for 150 ms, the stock's too */
+#define SWS_POINTS_DEFAULT    25u    /* sweep-fix: the stock's count */
 #define SWS_SETTLE_DEFAULT_MS 10u    /* synthesizer; no relay moves inside one selection */
 #define SWS_SETTLE_MIN_MS     2u
 #define SWS_SETTLE_MAX_MS     200u
@@ -40,7 +40,9 @@
 #define SWS_CW_TUNE_HZ        750u   /* the CW offset in tune: TXC_CW_TUNE_HZ, PMR171_CW_TUNE_HZ (the policy glue) */
 #define SWS_TUNE_TICKS_MAX    32u    /* ticks off the point before the sweep ends (SWS_STOP_RETUNE): the UI retunes in one
                                       * state of eight, a main-loop pass each, so a round is at most about 9 ticks */
-#define SWS_POINT_RESULTS     1u     /* fresh meter results a point waits for after its restart (each a full average) */
+/* fresh meter results a point waits for after its restart, each a full average of 5 reads: as many reads as the stock's.
+ * sweep-fix-2: one is enough on the radio: in the runs of 29 Dec the first after a power step read as the later ones did */
+#define SWS_POINT_RESULTS     1u
 #define SWS_READ_TICKS_MAX    40u    /* dwell ticks without them before the sweep ends (SWS_STOP_NO_READ): a result
                                       * comes every 5 reads, a read a pass, so about 5 ticks at any pass length */
 #define SWS_MIN_CALC_W        0.25f  /* UHSDR's SWR_MIN_CALC_POWER (ui_driver.h) */

@@ -1155,7 +1155,7 @@ int main(void)
         CHECK(s.op[0].kind == TXC_OP_BK && s.op[0].a == 0x30 && s.op[0].v == 0, "retune: the carrier off before anything moves");
         /* sweep-fix: the stock's transmit-on after the words (0x0805f580 into 0x0805f4ec), as at the key-up, or the chip may stay put */
         const want_t w[] = { BKW(0x38, LO(59250000u)), BKW(0x39, HI(59250000u)), BKW(0x37, 0x1D0F), BKW(0x52, 0x028F), BKW(0x30, 0),
-                             BKW(0x40, 0), BKW(0x43, 0x0050), { TXC_OP_WAIT, 0, 0, 0, TXC_MOVE_OFF_MS }, BKW(0x30, 0xC0FA) };
+                             BKW(0x40, 0), BKW(0x43, 0x0050), { TXC_OP_WAIT_US, 0, 0, 0, 150u }, BKW(0x30, 0xC0FA) };
         off_first(&s);
         expect("retune 14.25", &s, p.n, w, 9);
         in = base(14250000u, TXC_OTHER);
@@ -1165,7 +1165,7 @@ int main(void)
         in.bw43_fm_hi = 0x0000;
         CHECK(txc_retune(&in, &s) == TXC_MAY && s.si.n == 0, "FM from 28 MHz: no Si5351 write");
         const want_t w2[] = { BKW(0x38, LO(145500000u)), BKW(0x39, HI(145500000u)), BKW(0x37, 0x1D0F), BKW(0x52, 0x028F), BKW(0x30, 0),
-                              BKW(0x40, 0x34D0), BKW(0x43, 0x7F20), BKW(0x43, 0), { TXC_OP_WAIT, 0, 0, 0, TXC_MOVE_OFF_FM_MS }, BKW(0x30, 0xC1FE) };
+                              BKW(0x40, 0x34D0), BKW(0x43, 0x7F20), BKW(0x43, 0), { TXC_OP_WAIT_US, 0, 0, 0, 200u }, BKW(0x30, 0xC1FE) };
         off_first(&s);
         expect("retune FM 145.5", &s, 0, w2, 10);
     }

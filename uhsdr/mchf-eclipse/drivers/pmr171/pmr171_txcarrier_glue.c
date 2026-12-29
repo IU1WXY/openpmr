@@ -9,6 +9,7 @@
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "pmr171_amlin_glue.h"
+#include "pmr171_pll_glue.h"     /* sweep-fix-2: Pmr171Pll_DelayUs */
 #include "pmr171_txcarrier_glue.h"
 #include "rfpath.h"
 #include "txswitch.h"
@@ -374,6 +375,9 @@ static int txc_once(const txc_op_t *o, int keyed)
         return Pmr171Bk_WriteKeyed(o->a, o->v, keyed) != 0;
     case TXC_OP_WAIT:
         HAL_Delay(o->v);
+        return 0;
+    case TXC_OP_WAIT_US:
+        Pmr171Pll_DelayUs(o->v);
         return 0;
     case TXC_OP_EXP:
     {
@@ -979,10 +983,11 @@ static int vu_level_0(void)
 #define TXC_MOVE_MS 2u
 _Static_assert(TXC_MOVE_MS * IQ_INTERRUPT_FREQ >= 2u * 1000u, "vu-watts: two sound blocks at least");
 
-/* sweep-fix: a keyed move as the stock's (txc_retune): off the air for its transmit-on's 150 ms (FM by the chip 200), so the
- * drive goes to 0 first and comes back once the carrier is on again. A write waits out a busy SPI2 as the unkey's do: the
- * carrier is off. One that never goes out leaves the drive at 0 and the caller unkeys. The caller's loop stands still meanwhile, as
- * at a key-up: no meter read falls in the gap, and the TX timer counts it as keyed. */
+/* sweep-fix: a keyed move as the stock's (txc_retune): off the air for its transmit-on's 150 us (FM by the chip 200), so the
+ * drive goes to 0 first and comes back once the carrier is on again. sweep-fix-2: nothing is waited after that, as in the stock,
+ * whose drive never went down: the sound with the drive in it leaves one to two blocks later, 0.7 to 1.3 ms. A write waits out a busy SPI2 as the unkey's do: the
+ * carrier is off. One that never goes out leaves the drive at 0 and the caller unkeys. The caller's loop stands still meanwhile,
+ * a few ms: no meter read falls in the gap, and the TX timer counts it as keyed. */
 static uint32_t txc_moved_ms;    /* the drive's return after the last one */
 static uint8_t txc_moved;
 static int txc_move_run(void)
@@ -1003,18 +1008,17 @@ static int txc_move_run(void)
             HAL_Delay(1);
         }
     }
-    HAL_Delay(TXC_ON_MS);
     ts.tx_power_factor = drive;
     txc_moved_ms = HAL_GetTick();
     txc_moved = 1;
     return 0;
 }
 
-/* sweep-fix: 1 for the first TXC_ON_MS after a keyed move's drive is back: a detector still coming up isn't a carrier with no
+/* sweep-fix: 1 for the first TXC_MOVED_MS after a keyed move's drive is back: a detector still coming up isn't a carrier with no
  * power (Pmr171Meters_UpdatePowerAndVSWR). Only that guard asks; the SWR and watt trips take every read */
 int Pmr171TxCarrier_JustMoved(void)
 {
-    if (txc_moved && HAL_GetTick() - txc_moved_ms >= TXC_ON_MS)
+    if (txc_moved && HAL_GetTick() - txc_moved_ms >= TXC_MOVED_MS)
     {
         txc_moved = 0;
     }
