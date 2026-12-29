@@ -79,7 +79,7 @@ CAT_FM = 6                       # CAT_M_NFM
 # CW-L (3) both set the radio's one CW, read back by the code it was told on the same wire (docs/protocol.md); WFM (5), PKT (8), DMR (9) and anything
 # past it are no radio mode (cat_dispatch.c:110): the mode is left as it was.
 CAT_READS = {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 6: 6, 7: 7}
-CW_CODES = (2, 3)                # one mode: a wire that wasn't told CW itself reads 2, or 3 if it was told so before
+CW_CODES = (2, 3)                # one mode: a wire that wasn't told CW itself reads CAT's 3 or the link's 2, or what it was told before
 REGION = 433                     # read only here (SET_GET): never set by this runner
 RANGE_REGIONAL = 1               # TXP_RANGE_REGIONAL (firmware/txpolicy/txpolicy.h:74): refused with no region
                                  # (txpolicy.c:27-29), answered ERROR 3 (pmr171_uiapps_glue.c:1117-1126)
