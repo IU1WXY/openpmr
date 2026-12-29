@@ -108,7 +108,7 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else {
     root.PmrLook = api;
-    if (typeof document !== 'undefined' && document.head) {
+    if (typeof document !== 'undefined' && document.head && document.head.appendChild && document.documentElement) {
       const st = document.createElement('style'); st.textContent = css(); document.head.appendChild(st);
       api.page = wear(document, root); api.now = api.page.now;
     }
