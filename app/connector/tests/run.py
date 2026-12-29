@@ -386,7 +386,10 @@ class Pings:
 
 
 def after_a_break(r, c, t0, what, why, seconds=25):
-    """What Dashboard is told when a radio that sends goes away: the first word is no radio and why, then a state that doesn't send."""
+    """What Dashboard is told when a radio that sends goes away: the first word is no radio and why, then one state, with where it
+    was, that doesn't send."""
+    with c.cond:
+        was = next((m for at, m in reversed(c.got) if m["type"] == "state" and m["sending"]), {})
     gone = c.radio(False, seconds, t0)
     c.wait(lambda m: m["type"] == "state" and not m["sending"], 2, t0)
     time.sleep(0.5)
@@ -395,7 +398,17 @@ def after_a_break(r, c, t0, what, why, seconds=25):
     first = next((i for i, m in enumerate(got) if m["type"] == "radio"), len(got))
     r.ok(bool(gone) and got[first] is gone and gone["name"] is None and gone["why"] in why, f"{what}: no radio, and why: {gone and gone['why']}")
     states = [m for m in got[first:] if m["type"] == "state"]
-    r.ok(bool(states) and states[0]["sending"] is False and not any(m["sending"] for m in states), f"{what}: the first state after it says sending false, and none says true")
+    r.ok([(m["hz"], m["mode"], m["sending"], m.get("ended")) for m in states] == [(was.get("hz"), was.get("mode"), False, "radio")], f"{what}: one state after it, where it was, sending false, ended radio: {states}")
+
+
+def after_a_quiet_break(r, c, t0, what, seconds=25):
+    """The same for a radio that sends nothing: no state at all, the radio message says it."""
+    gone = c.radio(False, seconds, t0)
+    time.sleep(0.5)
+    with c.cond:
+        got = [m for at, m in c.got if at >= t0 and m["type"] == "state"]
+    r.ok(bool(gone) and gone["name"] is None and bool(gone["why"]) and not got, f"{what}: no radio and why, and no state: {got}")
+    return gone
 
 
 # Dashboard ends a connector that leaves a ping without an answer for 10 s, or for 2 s while its last state says sending
@@ -455,7 +468,7 @@ def line_ends(a):
             c = r.paired()
             t0 = time.monotonic()
             r.home.do(order)
-            gone = c.radio(False, 5, t0)
+            gone = after_a_quiet_break(r, c, t0, order, 5)
             r.ok(bool(gone) and word in gone["why"], f"the far end hears: {gone and gone['why']}")
             r.ok(bool(c.wait(lambda m: m["type"] == "note" and word in m["text"], 2)) and c.p.wait(5) == 0, "a note, and it ends with 0: no new session by itself")
             if order != "off":
@@ -469,7 +482,7 @@ def home_closes(a):
         c = r.paired()
         t0 = time.monotonic()
         r.home.do("close")
-        gone = c.radio(False, 5, t0)
+        gone = after_a_quiet_break(r, c, t0, "closed at home", 5)
         r.ok(bool(gone) and "closed" in gone["why"], f"the far end hears: {gone and gone['why']}")
         time.sleep(4)
         r.ok(c.p.poll() is None, "it goes on by itself")

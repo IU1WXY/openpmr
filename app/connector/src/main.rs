@@ -30,10 +30,13 @@ const ANSWER: Duration = Duration::from_secs(4);
 const PAUSES: [u64; 5] = [3, 5, 10, 30, 60];
 /// The wait before the next try. Where no lookup node answered there was most likely no network, and it may be back any
 /// moment: never more than 10 s then.
-fn pause(fails: usize, why: &str) -> u64 { PAUSES[fails.min(if why == reach::NO_LOOKUP { 2 } else { PAUSES.len() - 1 })] }
+fn pause(fails: usize, why: &str) -> u64 {
+    // no network is likely back soon: for some minutes it is looked for often, and then half as often as a home that is off
+    PAUSES[fails.min(if why != reach::NO_LOOKUP { PAUSES.len() - 1 } else if fails < 10 { 2 } else { 3 })]
+}
 #[test]
 fn a_device_that_was_long_without_a_network_is_back_soon() {
-    assert_eq!([0, 1, 2, 9].map(|n| pause(n, reach::NO_LOOKUP)), [3, 5, 10, 10]);
+    assert_eq!([0, 1, 2, 9, 10, 99].map(|n| pause(n, reach::NO_LOOKUP)), [3, 5, 10, 10, 30, 30]);
     assert_eq!([0, 3, 9].map(|n| pause(n, reach::NOWHERE)), [3, 30, 60]);
 }
 const HOME: &str = "My radio at home";
@@ -256,8 +259,6 @@ struct Con {
     up: Option<Up>,
     try_at: Option<Instant>,
     fails: usize,
-    /// The last `state` said where the radio is.
-    placed: std::cell::Cell<bool>,
     /// Ends the attempt that runs now.
     stop: reach::Stop,
     pace: Arc<reach::Pace>,
@@ -312,7 +313,7 @@ const LISTENS: &str = "This device may only listen. Someone at the computer at h
 impl Con {
     fn new(out: Arc<Out>, tx: Sender<Ev>, listen: bool) -> Con {
         Con {
-            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, placed: Default::default(), stop: reach::Stop::default(), pace: Arc::default(), looks: false, why: String::new(), over: None,
+            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, stop: reach::Stop::default(), pace: Arc::default(), looks: false, why: String::new(), over: None,
             want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None, off_first: false,
             ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0,
         }
@@ -380,13 +381,17 @@ impl Con {
         };
         CONTROLS.iter().filter_map(row).collect()
     }
-    /// Nothing before the radio has said where it is. When it is gone after that, once that nothing is sent any more.
+    /// That nothing is sent, where there is no radio to ask.
+    fn say_silent(&self, hz: i64, mode: &str) {
+        let mut s = json!({"type": "state", "at": at(), "hz": hz, "mode": mode, "sending": false});
+        if let Some(e) = self.ended {
+            s["ended"] = e.into();
+        }
+        self.tell(s);
+    }
+    /// Nothing without a radio, or before it has said where it is.
     fn say_state(&self) {
-        let now = self.now();
-        let had = self.placed.replace(now.is_some());
-        let Some(n) = now else {
-            return if had { self.tell(json!({"type": "state", "at": at(), "hz": 0, "mode": "", "sending": false})) };
-        };
+        let Some(n) = self.now() else { return };
         let mut s = json!({"type": "state", "at": at(), "hz": n.hz, "mode": MODES.get(n.mode).unwrap_or(&""), "width": n.width, "sending": n.sending});
         if n.sending {
             s["by"] = if self.key.is_some() || self.word.is_some() { "this screen" } else if self.set.home { "the radio at home" } else { "the radio itself" }.into();
@@ -463,6 +468,8 @@ impl Con {
     fn down(&mut self, f: Fault) {
         // a line from away that has stood for a while is called again at once: the device has moved to another network
         let moved = self.up.as_ref().map_or(false, |u| u.told && u.road.away && u.since.elapsed() >= Duration::from_secs(10));
+        // where it was sending, when it went
+        let sent = self.now().filter(|n| n.sending).map(|n| (i64::from(n.hz), *MODES.get(n.mode).unwrap_or(&"")));
         let told = self.up.take().map(|u| {
             // off this thread: closing a hub writes to a port that may be stuck
             std::thread::spawn(move || u.road.hub.close());
@@ -474,7 +481,6 @@ impl Con {
         }
         if let Some(k) = self.key.take() {
             self.answer(k.id, Some(broke));
-            self.ended = Some("radio");
         }
         for (id, _) in std::mem::take(&mut self.stopping) {
             self.answer(id, Some(broke));
@@ -485,9 +491,10 @@ impl Con {
         self.why = f.why.clone();
         if news {
             self.say_radio();
-            if told == Some(true) {
-                self.say_state();
-            }
+        }
+        if let Some((hz, mode)) = sent {
+            self.ended = Some("radio");
+            self.say_silent(hz, mode);
         }
         if told == Some(true) {
             self.fails = 0;
@@ -1011,8 +1018,8 @@ impl Con {
         }
         self.answer(id, None);
         if !sending {
-            self.placed.set(true); // a stop is answered with a state always, also where there is none
-            self.say_state();
+            // a stop is answered with a state always, also where there is no radio
+            if self.now().is_some() { self.say_state() } else { self.say_silent(0, "") }
         }
     }
 

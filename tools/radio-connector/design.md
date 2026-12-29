@@ -70,7 +70,7 @@ From the connector:
 | type | fields |
 |---|---|
 | `radio` | name, maker, `can`, modes, hears, sends (lists of [lowest, highest] in Hz), controls, shares (a list of addresses), serial. Again whenever it changes. Leave out what you don't know or haven't got, but for name and `can`; with `tune` there must be modes, and with `send` there must be sends. Know the radio's true frequency before you say `send` here, and let `state` follow at once: a press may come right after, and it must neither be turned down for a frequency of 0 nor go out on a wrong one. No radio: name null and `why`, and again with its name when it is there. |
-| `state` | at, hz, mode, width, sending, by (who started it, in words for the person), ended, moved_by, used_at, controls (`{"power": 5}`). At every change, whoever made it, the radio's own knob too. at, hz, mode and sending are always there, and `by` while it sends. Without a radio a `state` is only the answer to `stop`: hz 0 and mode "". |
+| `state` | at, hz, mode, width, sending, by (who started it, in words for the person), ended, moved_by, used_at, controls (`{"power": 5}`). At every change, whoever made it, the radio's own knob too. at, hz, mode and sending are always there, and `by` while it sends. Without a radio a `state` is only the answer to `stop`: hz 0 and mode "". A radio that goes while it sends is the one exception: after the `radio` message one `state` with its last hz and mode, `sending` false and `ended` "radio". |
 | `meter` | any of dbm, over_s9_db, watts, swr |
 | `spectrum` | n, at, hz (the middle, which needn't be the tuned frequency), span, low, step, points: base64, one byte a point, level = low + step x byte in dBm |
 | `sound` | n, at, rate, flat, data: base64, 16-bit, one channel, low byte first |
