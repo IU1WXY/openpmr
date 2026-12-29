@@ -64,4 +64,16 @@ Its SWR sweep page draws a CSV file or stand-in data, not a radio's sweep: the p
 
 ## 9. Tests
 
-See the end of this file for counts and the commit they ran on. Tests whose expectation changed because the behaviour did: the retune's list and "no wait on HF" (carrier), the sweep held to the set power (tuner, power floor, power cap, tune-off), more power at a later point (engine).
+On a8aa397e5: 28 test binaries built from the changed files, 0 failed (`test_swrsweep` 12873 checks, `test_tuner_glue` 12827, `test_pwrcap_glue` 1255164, `test_pwrfloor_glue` 1844828, `test_tuneoff` 1241, `test_txcarrier`, `test_txc_glue`, `test_meters_glue` ok). ARM syntax check: 0 errors, normal and receive-only (receive-only on the sources before the constant).
+
+19 broken copies of the new guards: all caught. Two were not at first: one didn't build, one showed a missing check (a high SWR that does change), added in a8aa397e5.
+
+Not run: the full suite, a firmware build, the development image, the panel simulator. Its VSWR scenes will change: 25 points, and the sweep's step no longer follows the set power.
+
+Tests whose expectation changed because the behaviour did: the retune's list and "no wait on HF" (carrier), the sweep held to the set power (tuner, power floor, power cap, tune-off), more power at a later point (engine).
+
+## Next
+
+1. The stock's sweep, read by another job (`stock-sweep-early.md`), was not there when this one ended. Then settle: the gap (`TXC_MOVE_OFF_MS`, `TXC_ON_MS` in `firmware/txcarrier/txcarrier.h`), the points (`SWS_POINTS_DEFAULT` in `firmware/swrsweep/swrsweep.h`), the power (`SWEEP_DW` in `sweep_step`, `pmr171_tuner_glue.c`), and the words "7 seconds", "0.2 seconds" and "as on the stock firmware" in the manual and the changelog.
+2. By the same sum, 25 points take about 3.3 s with no gap but the 12 ms of drive waits, and about 4.5 s with a gap of 50 ms. What the chip needs is not known. On a radio: sweep the same band at 150, 50, 20 and 0 ms, and take the shortest gap whose curve matches the one at 150 ms and single key-ups.
+3. The panel simulator's scenes, the firmware build, the transmit review, the radio run of section 7.
