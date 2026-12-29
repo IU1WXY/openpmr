@@ -1265,9 +1265,9 @@ static void review_6(void)
     host(hello, hn, t);
     loop1(t);
     host(ptt_off, 5, t += 1);
-    usbq_new(&opq);
+    usbq_new(&opq);                         /* the interrupt's, just as the main loop's drain begins */
     tx_offs = 0;
-    usb_pass(t += 1);
+    (void)usbq_pass(&opq, &opq_io, &op_rx_ms);
     CHECK(tx_offs == 0, "a stop from before a new configuration");
     usbq_reset(&opq, &opq_io);
     /* a stop on USB leaves Bluetooth's key-up, and the serial port's */
