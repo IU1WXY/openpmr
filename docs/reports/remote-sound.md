@@ -32,11 +32,18 @@ Silent in % / middle delay in ms from the radio at home. The page adds 80 ms.
 
 The longer delay stays for about a minute after a loss. 40 ms of jitter adds no hole. A road that gets 600 ms longer each way for good: about 13 s of silence in the minute after, then whole; one that gets shorter: no hole, and the delay follows after a minute. Two clocks 100 parts in a million apart for an hour: no hole, one frame joined at most. A line under about 25 kbit/s is too slow for any sound here.
 
-## On real TCP (`run.py --only lossy --net`, netem in a router)
-| Each way, lost | Before (bb457504c) | Now (5b9cf0501's code) | Computer |
+## On real TCP (`run.py --only lossy --net --seconds 30`, netem in a router; 5b9cf0501's programs, 29 Dec 02:41 to 02:47 UTC)
+| Each way, lost | Silent | Late: middle, most | FT8 read there, of 66 |
 |---|---|---|---|
-| 300 ms, 0 % | 14 % silent, 399 ms, 3262 at most | 0.8 % silent, 820 ms, 873 at most | busy |
-| 300 ms, 1 % | 96.3 % silent | 0.7 % silent, 1097 ms, 1116 at most | busy |
+| 0 ms, 0 % | 0.0 % | 90, 103 ms | 52 |
+| 20 ms, 0 % | 0.0 % | 114, 138 ms | 52 |
+| 20 ms, 1 % | 0.0 % | 171, 184 ms | 52 |
+| 20 ms, 5 % | 0.3 % | 428, 442 ms | 50 |
+| 20 ms, 10 % | 0.1 % | 358, 369 ms | 50 |
+| 300 ms, 0 % | 0.1 % | 692, 704 ms | 47 |
+| 300 ms, 1 % | 0.0 % | 1090, 1105 ms | 46 |
+
+One run of 30 s each, no beep missing in any, 18 to 20 MB an hour. **Not a quiet computer**: three lines ran at a time, and a firmware build ran beside them until 02:46:37 (`quiet.log` says "quiet" since it looks only at the start and the end). Before the mend (bb457504c) 300 ms with 1 % lost was 96.3 % silent.
 
 ## The library
 - **opus 0.4.0**, chosen (opusic-sys 0.7.9, libopus 1.6.1): MIT or Apache-2.0, libopus BSD-3-Clause; needs cmake and a C compiler. ropus 0.14.0 (a port to Rust) and unsafe-libopus 0.1.3 (machine-translated) lost to the reference code. All may go in a GPLv3 program. `Cargo.lock` gained `opus`, `opusic-sys` and `cmake`; `tools/app-portable.Containerfile` gained `cmake`. **Not run**: that image, a package, a Windows build (`windows-app.yml` will show it), `cargo audit`.
@@ -55,9 +62,8 @@ With nothing over 4 kHz the 48 kbit/s keep 98.4 % of FT8, but a broadcast loses 
 - bcbb0e59d: when the page at home opened or was loaded anew, a device's sound ended without a word; it goes on now. Turning the sound on and off counts as much as a read (10 a second).
 - 34bc67fee: Normal or Better on the page.
 - Held, by reading and by tests: message lengths, counters and damaged Opus; what waits is bounded (home 25 frames a device, far end 150 of 255 bytes); words before sound; nothing toward the radio; `ears.c` is in no build of the app.
-- Tests: the app's own (`cargo test --bin openpmr`), on bcbb0e59d's `app/src` in a copy before it was committed: 209 passed, 0 failed, 4 ignored. The 29 page test files that read the page, on be06d222c: 371 passed, 0 failed. Broken copies of `sound.rs`: 13 of 13 caught.
+- Tests: the app's own (`cargo test`) on 02041fedc: 209 passed, 0 failed, 4 ignored. Broken copies of the hub's and the line's mends there: 4 of 4 caught. The 29 page test files that read the page, on be06d222c: 371 passed, 0 failed. Broken copies of `sound.rs`: 13 of 13 caught.
 
 ## Next
-1. Started, and waiting for a quiet computer (`quiet.sh` in the job's log folder, its log `quiet.log`): every line of the real TCP table with FT8 (`q-a.log`, `q-b.log`, `q-c.log`, three at a time), all of `run.py` with `check.py` and the new rows for a device ended at home (`q-run.log`), four broken copies of the hub's and the line's mends, `cargo test` on the head (`q-test.log`). None of it has a result here yet. `quiet.log` says at each step whether the computer was quiet. Then the real TCP table is written anew; both rows in it now are from a busy one.
-2. Not started: `failed_pairings_back_off_per_address_and_a_paired_device_never_waits` (`remote_tests.rs`) failed on an unbroken copy of `remote-link`. Whether that is the computer's speed is not known: time one pairing there under load, then a wait that doesn't hang on it, with the back-off and the doubling each taken out to see the test catch it.
-3. `tools/layout-check.js` with the Normal or Better choice showing. The merge check with `remote-link`; the Windows build and a package; somebody's ears: SSB, CW and a broadcast, over Wi-Fi and a phone's network.
+1. `tools/layout-check.js` with the Normal or Better choice showing. A Windows build and a package; somebody's ears: SSB, CW and a broadcast, over Wi-Fi and a phone's network.
+2. The whole of `run.py` is in `remote-link.md`, on the joined branch.
