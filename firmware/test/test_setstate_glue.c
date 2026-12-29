@@ -43,6 +43,9 @@ static int Pmr171Cat_ModeTaken(const struct cat_rsel *s) { (void)s; return mode_
 static void mode_seen(void);
 static bool Pmr171Cat_ModeApply(const struct cat_rsel *s, int how) { (void)s; (void)how; mode_seen(); return false; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) {}
+static int cw_named = -1;                               /* cat-b9: the code CW was named by, told after the mode */
+static bool is_vfo_b(void) { return false; }
+static void Pmr171Cat_CwTold(int link, int b, uint8_t code) { cw_named = link == 1 && b == 0 ? code : -2; }
 static void set_filter(uint32_t hz) { (void)hz; }
 static int in_steps_now;
 static const lvls_t *RadioManagement_PowerLevels(void) { return in_steps_now ? NULL : &mchf_power_levelsInfo; }
@@ -91,11 +94,14 @@ static void by_hand(void)
         m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_MODE | (by < 0 ? 0u : OPROTO_SET_BY);
         m.u.state_set.by = by < 0 ? 0u : (uint8_t)by;
         m.u.state_set.v.rx_hz = 14230000u;
+        m.u.state_set.v.mode = 3;
+        cw_named = -1;
         const bool lm = link_mode;
         link_mode = true;
         const int t = tune_calls, d = dial_calls;
         hand_tune = hand_mode = hand_apply = -1;
         CHECK(set_state(&m, 1) && tuned_hz == 14230000u && hand == 0);
+        CHECK(cw_named == 3);
         CHECK(hand_tune == (by > 0) && hand_mode == (by > 0) && hand_apply == (by > 0));
         CHECK(tune_calls - t == (by != 2) && dial_calls - d == (by == 2));
         link_mode = lm;

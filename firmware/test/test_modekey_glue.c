@@ -51,6 +51,8 @@ static struct sbflip DF;   /* round 4: dec_flip's own, as in pmr171_dec_glue.c *
 static uint32_t open_rate;
 static bool df_lsb;
 #include DECG_FN
+static bool is_vfo_b(void) { return false; }
+static uint8_t Pmr171Cat_CwCode(int link, int b, uint8_t code) { (void)link; (void)b; return code; }   /* test_modeset_glue */
 #include OPG_FN           /* round 4: STATE's mode (pmr171_oproto_glue.c) */
 
 /* round 4: after a way in, STATE's mode carries the side (link 2 CW, 3 CW-R, 6 DIGI-L, 7 DIGI-U) and the Mode row

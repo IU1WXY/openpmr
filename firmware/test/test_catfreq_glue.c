@@ -44,6 +44,7 @@ static int Pmr171ChanUi_SplitSet(void) { return split_set; }
 static void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t s) { b_split = s; oth_after_tune = tune_calls > 0; other.dial_value = hz; }
 static void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { moved_from = from_hz; moved_to = to_hz; }
 struct cat_rsel { uint8_t mode; };
+static void Pmr171Cat_CwTold(int link, int b, uint8_t code) { (void)link; (void)b; (void)code; }   /* test_modeset_glue */
 static void Pmr171Cat_ModeNow(uint8_t mode, struct cat_rsel *s) { s->mode = now_mode = mode; }
 static uint8_t Pmr171Cat_ModeDemod(uint8_t m) { return m; }
 static bool cat_rsel_from_cat(uint8_t m, struct cat_rsel *s) { if (m > 9) return false; s->mode = m; return true; }

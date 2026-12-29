@@ -551,6 +551,89 @@ static void sb_pick_tests(void)
     sbp_key(14230000u); CHECK(sbp_side(UK_MD_SSTV) == 1);
 }
 
+/* cat-b9: CW reads back by the code each program named it by, 2 or 3, while that VFO stays in CW */
+static uint8_t cat_reads(int b)
+{
+    const bool on_b = is_vfo_b();
+    const VfoReg *o = other_vfo();
+    struct { uint8_t mode_a, mode_b; } s;
+#include CWF_FN
+    return b ? s.mode_b : s.mode_a;
+}
+static void link_mode(uint8_t m)
+{
+    struct cat_rsel s;
+    Pmr171Cat_ModeNow(ts.dmod_mode, &s);
+    if (cat_rsel_from_link(m, &s)) (void)Pmr171Cat_ModeApply(&s, 1);
+    Pmr171Cat_CwTold(1, is_vfo_b(), m);
+}
+static uint8_t ft_reads(void)
+{
+    int bc;
+#include FTRD_FN
+    (void)bc;
+    return resp[4];
+}
+static void ft_mode(uint8_t m) { ft817.req[0] = m; ft817_cmd(FT817_MODE_SET); }
+static void radio_mode(uint8_t d) { ts.dmod_mode = d; cw_told_pass(); }
+static void cw_codes(void)
+{
+    ts.txrx_mode = TRX_MODE_RX;
+    ts.cw_lsb = false;
+    for (int b = 0; b < 2; b++) {
+        ts.vfo_mem_mode = b ? ts.vfo_mem_mode | VFO_MEM_MODE_VFO_B : ts.vfo_mem_mode & ~VFO_MEM_MODE_VFO_B;
+        ts.dmod_mode = other_vfo()->decod_mode = DEMOD_USB;
+        cw_told_pass();
+#define CATSET(act, oth) glue_set_mode(b ? (oth) : (act), b ? (act) : (oth))
+        radio_mode(DEMOD_CW);
+        CHECK(cat_reads(b) == 3 && mode_out() == 2 && ft_reads() == 2);                 /* no program named it: CW by each wire's name */
+        CATSET(3, 0xFF); CHECK(cat_reads(b) == 3 && mode_out() == 2);                   /* in CW already, by the other code */
+        CATSET(2, 0xFF); CHECK(cat_reads(b) == 2);
+        CATSET(0, 0xFF); CHECK(cat_reads(b) == 0 && cat_reads(!b) == 0);
+        CATSET(3, 0xFF); CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb && cat_reads(b) == 3 && mode_out() == 2 && cat_reads(!b) == 0);
+        for (int i = 0; i < 3; i++) { cw_told_pass(); CHECK(cat_reads(b) == 3); }
+        CATSET(9, 9); CHECK(cat_reads(b) == 3);                                         /* no mode of the radio's */
+        CATSET(3, 2); CHECK(cat_reads(b) == 3 && cat_reads(!b) == 2);                   /* each VFO by its own */
+        CATSET(3, 3); CHECK(cat_reads(b) == 3 && cat_reads(!b) == 3);
+        CATSET(2, 3); CHECK(cat_reads(b) == 2 && cat_reads(!b) == 3);
+        CATSET(2, 1); CHECK(cat_reads(b) == 2 && cat_reads(!b) == 1);
+        CATSET(3, 1);
+        radio_mode(DEMOD_AM); CHECK(cat_reads(b) == 4);
+        radio_mode(DEMOD_CW); CHECK(cat_reads(b) == 3 && ft_reads() == 2);              /* picked on the radio */
+        CATSET(2, 1); CHECK(cat_reads(b) == 2 && ft_reads() == 2 && mode_out() == 2);
+        CATSET(3, 1);
+        link_mode(3); CHECK(cat_reads(b) == 3 && mode_out() == 3 && !ts.cw_lsb);        /* the link's own code */
+        link_mode(2); CHECK(cat_reads(b) == 3 && mode_out() == 2);
+        CATSET(2, 1); link_mode(3); CHECK(cat_reads(b) == 2 && mode_out() == 3 && ft_reads() == 2);
+        ft_mode(3); CHECK(ts.dmod_mode == DEMOD_CW && ft_reads() == 3 && cat_reads(b) == 2);    /* the FT-817's CAT: CW-R */
+        cw_told_pass(); CHECK(ft_reads() == 3);
+        ft_mode(5); CHECK(ft_reads() == 3);                                             /* no mode of its own: refused */
+        ft_mode(2); CHECK(ft_reads() == 2 && mode_out() == 3);
+        ft_mode(3); link_mode(2); CHECK(ft_reads() == 3);
+        ts.vfo_mem_mode ^= VFO_MEM_MODE_VFO_B; ts.dmod_mode = other_vfo()->decod_mode = DEMOD_CW;
+        CHECK(ft_reads() == 2); ts.vfo_mem_mode ^= VFO_MEM_MODE_VFO_B; CHECK(ft_reads() == 3);   /* each VFO by its own */
+        other_vfo()->decod_mode = DEMOD_USB;
+        ts.txrx_mode = TRX_MODE_TX; ft_mode(2); ts.txrx_mode = TRX_MODE_RX; CHECK(ft_reads() == 3);   /* refused while keyed */
+        ft_mode(1); CHECK(ft_reads() == 1); radio_mode(DEMOD_CW); CHECK(ft_reads() == 2);
+        ft_mode(3); radio_mode(DEMOD_AM); radio_mode(DEMOD_CW); CHECK(ft_reads() == 2);   /* left and back, no read between */
+        CATSET(2, 1); link_mode(3);
+        link_mode(1); CHECK(cat_reads(b) == 0 && mode_out() == 1);
+        link_mode(2); CHECK(cat_reads(b) == 3 && mode_out() == 2);
+        CATSET(3, 1); ts.txrx_mode = TRX_MODE_TX; CATSET(2, 1); CHECK(cat_reads(b) == 3);   /* refused while keyed */
+        ts.txrx_mode = TRX_MODE_RX;
+        ts.dmod_mode = DEMOD_USB; CHECK(cat_reads(b) == 0);                             /* read before the next pass */
+        ts.dmod_mode = DEMOD_CW;
+        CATSET(2, 1); CATSET(3, 0); CHECK(cat_reads(b) == 3 && cat_reads(!b) == 0);     /* the other VFO's mode moved with it */
+        CATSET(3, 3); link_mode(3);
+        radio_mode(DEMOD_AM); radio_mode(DEMOD_CW);                                     /* and back, no program reading between */
+        other_vfo()->decod_mode = DEMOD_AM; cw_told_pass(); other_vfo()->decod_mode = DEMOD_CW;
+        CHECK(cat_reads(b) == 3 && cat_reads(!b) == 3 && mode_out() == 2);
+        ts.dmod_mode = DEMOD_USB; CHECK(cat_reads(b) == 0);
+        ts.dmod_mode = DEMOD_CW; CHECK(cat_reads(b) == 3);
+    }
+    ts.vfo_mem_mode &= ~VFO_MEM_MODE_VFO_B;
+}
+
 int main(void)
 {
     sb_pick_tests();
@@ -1280,6 +1363,7 @@ int main(void)
             for (unsigned i = 0; i < UK_MODES; i++) CHECK(sb_mem[i] == picks[i]);
         }
     }
+    cw_codes();
 
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

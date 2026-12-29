@@ -52,6 +52,8 @@ CatDriver                  cat_driver;
 
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 void Pmr171Cat_Ft817Released(void); // pmr171_cat_glue.c
+void Pmr171Cat_CwTold(int link, int b, uint8_t code); // cat-b9: link 2 is this CAT: CW reads back by the code it was told
+uint8_t Pmr171Cat_CwCode(int link, int b, uint8_t code);
 #define CAT_PTT_RELEASED() Pmr171Cat_Ft817Released() // after CatDriver_CatEnableTX(false) for a PTT let go
 #else
 #define CAT_PTT_RELEASED() ((void)0)
@@ -684,7 +686,7 @@ static void CatDriver_HandleCommands()
             break;
         case DEMOD_CW:
 #ifdef PMR171_BOARD
-            resp[4] = 2;    // PMR-171: CW has no side, so CW always reads as CW (cw-r-cat)
+            resp[4] = Pmr171Cat_CwCode(2, is_vfo_b(), 2);    // PMR-171: CW has no side: CW-R only when told so (cat-b9)
 #else
             resp[4] = 2 + (ts.cw_lsb==true?1:0);
 #endif
@@ -784,6 +786,10 @@ static void CatDriver_HandleCommands()
             if (resp[0] == 0 && (new_mode == DEMOD_LSB || new_mode == DEMOD_USB))
             {
                 Pmr171ModeKey_ProgSide(); // sb-pick: as CAT's mode set, the side in use already too
+            }
+            if (resp[0] == 0)
+            {
+                Pmr171Cat_CwTold(2, is_vfo_b(), ft817.req[0]);
             }
 #endif
         }

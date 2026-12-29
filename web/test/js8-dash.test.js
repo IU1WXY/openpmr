@@ -61,6 +61,15 @@ async function start() {
   return Object.assign(p, { radio, s, clock, slots });
 }
 
+// cat-b9: STATE's mode by STATE's own list, not the Mode key's, where 3 is AM and 4 FM
+test('the radio line names CW reverse and AM', async () => {
+  const p = await start();
+  for (const [mode, name] of [[3, /^CW-R/], [4, /^AM/], [5, /^FM/]]) {
+    await p.s.setState({ mode }); await flush(); await flush();
+    assert.match(p.$('js8-rmode').textContent, name);
+  }
+});
+
 test('each box fills from the demo: radio line, Heard, Traffic, band activity, Send and the waterfall', async () => {
   const p = await start();
   assert.match(p.$('js8-f').textContent, /^\d+\.\d{3}\.\d{3}$/, 'the dial');
