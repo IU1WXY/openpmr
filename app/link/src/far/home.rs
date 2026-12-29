@@ -668,6 +668,10 @@ async fn pair(sh: Arc<Shared>, key: String) {
                     if l.len() >= 3 {
                         walks = 0;
                         meet.renew(l);
+                        // a socket that was opened before there were nodes to ask asks them all now
+                        if ports[0].way().is_none() {
+                            asked = None;
+                        }
                         let _ = lock(&sh.book).set(&key, |p| (p.meet, p.meet_day) = (meet.nodes.clone(), today));
                         line.iter().for_each(|(_, c, _)| tell(&mut jobs, c, today, &meet.nodes));
                     }
