@@ -338,11 +338,11 @@ def line_breaks(a):
         r.ok(bool(c.wait(lambda m: m["type"] == "meter", 5, t1 + 0.1)), "the wish for the meter was said again")
         for i in range(3):
             t1 = time.monotonic()
-            late = c.later(type="tune", hz=7_040_000)
+            late = c.later(type="tune", hz=7_040_000)   # the connector may read it just before or just after the line breaks
             r.road.cut()
             no = c.wait(lambda m: m.get("id") == late)
             back = c.radio(True, 8, t1)
-            r.ok(bool(back) and time.monotonic() - t1 < 6 and (no["type"] == "done" or no["why"] == BROKE), f"cut in the middle: {no.get('why', 'done')} Back after {time.monotonic() - t1:.1f} s")
+            r.ok(bool(back) and time.monotonic() - t1 < 6 and (no["type"] == "done" or no["why"] in (BROKE, "There is no radio now.")), f"cut in the middle: {no.get('why', 'done')} Back after {time.monotonic() - t1:.1f} s")
         came = r.road.came
         c.p.send_signal(signal.SIGKILL)
         time.sleep(3)
