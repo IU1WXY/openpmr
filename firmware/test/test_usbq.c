@@ -1023,7 +1023,7 @@ static void set_up(void)
 #define OP_RXA_CAPS(k) 0u
 #define Pmr171Tuner_Present() false
 #define Pmr171_FirmwareName() "test"
-#define caps2_now() 0u
+#define caps2_now(kind) 0u
 #define opctl_init(c) (*(c) = (struct opctl){ 0 })
 #define opctl_share(c, get, n) ((void)(c))
 #define rtsrule_init(r) ((void)(r))
@@ -1213,6 +1213,174 @@ static void look_ahead(void)
     CHECK(ports[0].ctl.ptt, "ahead: a stop dropped with the queue is forgotten");
 }
 
+/* cat-b9: frames that share a FEND between them, or not, and a CAT poll behind them in one write; then a stop. The look
+ * for a stop takes the FENDs in pairs or shared, so whatever the count the stop is seen, and the link's over ends */
+static void fends(uint32_t t)
+{
+    uint8_t p[200];
+    static const uint8_t poll[5] = { 0, 0, 0, 0, 0xF7 }, inner[7] = { 'x', 0, 0, 0, 0, 0x88, 'y' };
+#define KEYED_IN_SESSION() do { beside_open(t += 1000); host(hello, hn, t); loop1(t); ports[0].link.access = OPA_CONTROL; ports[0].ctl.ptt = true; } while (0)
+    for (int s = 0; s < 2; s++)
+        for (int frames = 1; frames <= 5; frames++)
+            for (int shared = 0; shared < 2; shared++)
+                for (int way = 0; way < 4; way++) {     /* bit 0 a poll behind them, bit 1 the stop in the same write */
+                    size_t n = 0;
+                    for (int f = 0; f < frames; f++) {
+                        if (f == 0 || !shared) p[n++] = 0xC0;
+                        p[n++] = 0;
+                        for (int i = 0; i < 4; i++) p[n++] = (uint8_t)('a' + i);
+                        p[n++] = 0xC0;
+                    }
+                    if (way & 1) { memcpy(p + n, poll, 5); n += 5; }
+                    KEYED_IN_SESSION();
+                    if (way & 2) n += unit('-', s, p + n);
+                    host(p, n, t += 1);
+                    loop1(t);
+                    if (!(way & 2)) {
+                        CHECK(ports[0].ctl.ptt, "fends: %d frames and a poll are no stop (%d, %d)", frames, shared, way);
+                        n = unit('-', s, p);
+                        host(p, n, t += 1);
+                        loop1(t);
+                    }
+                    CHECK(!ports[0].ctl.ptt, "fends: a stop behind %d frames %s FENDs, way %d (%d)", frames, shared ? "sharing" : "with their own", way, s);
+                }
+    /* call signs with many a D, 88 in a frame, are no stop: in a frame that shares the FEND before it; in one with its own
+     * behind a poll that the last write had joined to a frame; and in the packet behind a full one that ends on the FEND */
+    for (int way = 0; way < 3; way++) {
+        size_t n = 0;
+        KEYED_IN_SESSION();
+        p[n++] = 0xC0; p[n++] = 0; while (n < (way == 2 ? 63u : 3u)) p[n++] = 'a';
+        p[n++] = 0xC0;
+        if (way == 1) {
+            memcpy(p + n, poll, 5);
+            host(p, n + 5, t += 1);
+            p[0] = 0xC0;
+            n = 1;
+        } else if (way == 2) {
+            host(p, n, t += 1);
+            loop1(t);
+            n = 0;
+        }
+        p[n++] = 0; memset(p + n, 0x88, 12); n += 12; p[n++] = 0xC0;
+        host(p, n, t += 1);
+        loop1(t);
+        CHECK(ports[0].ctl.ptt, "fends: a call sign's D is no stop (%d)", way);
+        host(ptt_off, 5, t += 1);
+        loop1(t);
+        CHECK(!ports[0].ctl.ptt, "fends: and the stop behind it acts (%d)", way);
+    }
+    /* a stop whose first four bytes aren't zeros, behind a frame: in its write, behind a poll there, with one more frame
+     * behind it, cut in two, in the write behind; 6: its write fills the packet, so the next command shows it */
+    for (int way = 0; way < 7; way++) {
+        static const uint8_t odd[5] = { 0x14, 0x07, 0x40, 0x01, 0x88 };
+        size_t n = 0;
+        KEYED_IN_SESSION();
+        p[n++] = 0xC0; p[n++] = 0; while (n < (way == 6 ? 58u : 3u)) p[n++] = 'a';
+        p[n++] = 0xC0;
+        if (way == 1 || way == 4 || way == 5) { memcpy(p + n, poll, 5); n += 5; }
+        if (way == 3) { memcpy(p + n, odd, 2); n += 2; }
+        if (way >= 3 && way <= 5) { host(p, n, t += 1); loop1(t); n = 0; }
+        if (way == 3) { memcpy(p, odd + 2, 3); n = 3; }
+        else if (way == 5) { memcpy(p, poll, 5); memcpy(p + 5, odd, 5); n = 10; }
+        else { memcpy(p + n, odd, 5); n += 5; }
+        if (way == 2) { p[n++] = 0xC0; p[n++] = 0; p[n++] = 'b'; p[n++] = 0xC0; }
+        host(p, n, t += 1);
+        loop1(t);
+        if (way == 6) {
+            CHECK(n == 64 && ports[0].ctl.ptt, "fends: a full packet may go on");
+            host(poll, 5, t += 1);
+            loop1(t);
+        }
+        CHECK(!ports[0].ctl.ptt, "fends: a stop with a frequency in it, behind a frame (%d)", way);
+    }
+    /* there it counts only in whole commands, and a PTT on behind it, or the 88 in another place, is no stop */
+    for (int way = 0; way < 3; way++) {
+        static const uint8_t no[3][11] = { { 0x14, 7, 0x40, 1, 0x88, 1, 1, 1, 1, 0x08 }, { 0x14, 7, 0x40, 1, 0x88, 1 }, { 0x14, 7, 0x40, 0x88, 1 } };
+        static const uint8_t len[3] = { 10, 6, 5 };
+        KEYED_IN_SESSION();
+        p[0] = 0xC0; p[1] = 0; p[2] = 'a'; p[3] = 0xC0;
+        memcpy(p + 4, no[way], len[way]);
+        host(p, 4u + len[way], t += 1);
+        loop1(t);
+        CHECK(ports[0].ctl.ptt, "fends: no stop behind a frame (%d)", way);
+    }
+    /* sixteen or more bytes up to the next FEND can be a frame the radio sends: its data */
+    KEYED_IN_SESSION();
+    p[0] = 0xC0; p[1] = 0; p[2] = 'a'; p[3] = 0xC0; p[4] = 0; memset(p + 5, 0x88, 19); p[24] = 0xC0;
+    host(p, 25, t += 1);
+    loop1(t);
+    CHECK(ports[0].ctl.ptt, "fends: a frame of 20 bytes is no stop");
+    /* a full packet that ends on the FEND, taken and the queue settled; the next goes on, and a stop is joined to its end */
+    KEYED_IN_SESSION();
+    p[0] = 0xC0; p[1] = 0; memset(p + 2, 'a', 61); p[63] = 0xC0;
+    host(p, 64, t += 1);
+    loop1(t); loop1(t += 1);
+    p[0] = 0; memset(p + 1, 'b', 20); p[21] = 0xC0; memcpy(p + 22, ptt_off, 5);
+    host(p, 27, t += 1);
+    loop1(t);
+    CHECK(!ports[0].ctl.ptt, "fends: a stop joined to a frame that shares the FEND of a full packet");
+    /* a write that isn't full cuts a KISS frame that shares its FEND with the one before, or comes behind that one and a poll:
+     * the next FEND ends it, and the stop joined behind acts */
+    for (int way = 0; way < 2; way++) {
+        size_t n = 0;
+        KEYED_IN_SESSION();
+        p[n++] = 0xC0; p[n++] = 0; p[n++] = 'a'; p[n++] = 0xC0;
+        if (way) { memcpy(p + n, poll, 5); n += 5; p[n++] = 0xC0; }
+        p[n++] = 0; p[n++] = 'b';
+        host(p, n, t += 1);
+        loop1(t);
+        n = 0;
+        p[n++] = 'c'; p[n++] = 'd'; p[n++] = 0xC0;
+        memcpy(p + n, ptt_off, 5); n += 5;
+        host(p, n, t += 1);
+        loop1(t);
+        CHECK(!ports[0].ctl.ptt, "fends: a stop behind a frame that a write cut (%d)", way);
+    }
+    /* 0.6 s on nothing is open: a frame's data joined behind a poll is data */
+    {
+        KEYED_IN_SESSION();
+        p[0] = 0xC0; p[1] = 0; p[2] = 'a'; p[3] = 0xC0;
+        memcpy(p + 4, poll, 5);
+        host(p, 9, t += 1);
+        loop1(t);
+        memcpy(p, poll, 5);
+        p[5] = 0xC0; p[6] = 0; p[7] = 'b';
+        memcpy(p + 8, ptt_off, 5);
+        p[13] = 'c'; p[14] = 0xC0;
+        host(p, 15, t += 600);
+        loop1(t);
+        CHECK(ports[0].ctl.ptt, "fends: a write's cut frame is over after 0.5 s");
+    }
+    /* a frame's data with a PTT off in it is still data: in one frame; in the next one, FENDs back to back; behind a
+     * poll in the next packet; in a frame of ours right behind a KISS frame; and behind a write that joined a poll to one */
+    for (int way = 0; way < 5; way++) {
+        size_t n = 0;
+        KEYED_IN_SESSION();
+        if (way >= 1) {
+            const uint8_t one[4] = { 0xC0, 0, 'a', 0xC0 };
+            memcpy(p, one, 4);
+            n = 4;
+            if (way == 2) { host(p, n, t += 1); memcpy(p, poll, 5); n = 5; }
+            if (way == 4) { memcpy(p + n, poll, 5); host(p, n + 5, t += 1); n = 0; }
+        }
+        if (way != 3) {
+            p[n++] = 0xC0; p[n++] = 0; memcpy(p + n, inner, 7); n += 7; p[n++] = 0xC0;
+        } else {
+            uint8_t *f = p + n;
+            f[0] = 0xC3; f[1] = 0x5A; f[2] = 7; f[3] = 0; f[4] = 0x7E; f[5] = 1;
+            memcpy(f + 6, inner, 7);
+            f[13] = f[14] = 0x55;
+            n += 15;
+        }
+        host(p, n, t += 1);
+        loop1(t);
+        CHECK(ports[0].ctl.ptt, "fends: a PTT off inside a frame's data is data (%d)", way);
+        host(ptt_off, 5, t += 1);
+        loop1(t);
+        CHECK(!ports[0].ctl.ptt, "fends: and the stop behind it acts (%d)", way);
+    }
+}
+
 /* review-cat-unkey-3's broken copies that no case caught */
 static void review_6(void)
 {
@@ -1309,6 +1477,7 @@ int main(int argc, char **argv)
     behind_ours();
     look_ahead();
     review_6();
+    fends(1000);
     data_behind(argc > 1 ? (uint32_t)atoi(argv[1]) : 70000u);
     beside(1000u, "t=1000");
     beside(0xFFFFF000u, "t~2^32");

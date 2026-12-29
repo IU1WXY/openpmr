@@ -75,11 +75,12 @@ The test's passes last 6 ms, and it reads 2 ms in every case. 63 passes at the l
 
 ## Limits
 - Five bytes alone in a packet, C0 first and BB or BC last, are the FT-817's EEPROM command, as on master. A program that cuts a KISS frame there has the rest read as CAT. So has one that shares a FEND between two frames and ends a write shorter than a full packet on it, or ends a full packet on it and then sends less than a packet with no FEND in it.
-- Right behind a full packet that ends on a KISS frame's FEND, a CAT command other than a PTT off, joined with a KISS frame in one packet, is taken for KISS's.
-- CAT bytes joined behind a KISS frame in its packet leave the KISS port open until a FEND or 0.5 s of quiet: commands in that time are dropped, a PTT off acts.
+- Right behind a full packet that ends on a KISS frame's FEND, a CAT command other than a PTT off, joined with a KISS frame in one packet, was taken for KISS's: 905 of 905 frequency or mode changes sent that way were lost, and the next key-up went out on the old frequency. Mended in `cat-b9.md`.
+- CAT bytes joined behind a KISS frame in its packet leave the KISS port open until a FEND or 0.5 s of quiet: commands in that time are dropped, a PTT off acts. A frequency or mode change dropped so means the next CAT key-up goes out on the old frequency or mode. In the third look's runs, a change sent by itself within 0.4 s of such a write was lost in 929 of 1,800 and 630 key-ups went out on the old frequency (master 270 and 267). Only a program that joins CAT and KISS in one write, or a port sharer that joins two programs' bytes, can do it: two programs' separate writes lost 0 of 3,600.
 - A stock PTT off on USB doesn't end an FT-817 program's over outside a session, as on master. The page's button sends both kinds.
 - An FT-817 stop within 300 ms of a cut FT-817 command is read out of step, as on master. The next one acts.
 - A program killed halfway through a frame of ours, with an FT-817 PTT off in the next 500 ms: those bytes are read as the frame's. A second PTT off acts.
+- KISS frames of any bytes written in two pieces with a pause between can still key the radio: 14 to 119 of 2,000 writes by kind in the third look (master 12 to 537), with a FEND of its own at each end 16 and 92 (master 12 and 88). Text frames: 0. Data full of zeros, 08 and 88 in whole writes: 8 of 2,000 (master 425).
 - The app opens the port with RTS low, so a program that keys by RTS loses its over when the app opens.
 - Not known: whether Chrome opens a port another program holds, and what Windows does to DTR when a program crashes.
 

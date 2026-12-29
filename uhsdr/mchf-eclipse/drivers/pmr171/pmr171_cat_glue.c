@@ -430,7 +430,7 @@ static void glue_send(enum cat_iface iface, const uint8_t *frame, size_t len)
 #endif
     if (iface != CAT_IF_USB)
         return;
-    /* usb-rx-flow: whole or not at all: over a full ring it would wipe out the 2 KB before it */
+    /* usb-rx-flow: whole or not at all: over a full ring it would wipe out what waits in it */
     if (CatDriver_GetInterfaceState() == CAT_CONNECTED && len <= CDC_Tx_Free())
         CDC_Transmit_FS((uint8_t *)frame, (uint16_t)len);
 }
@@ -478,6 +478,27 @@ uint8_t Pmr171Cat_ModeDemod(uint8_t rm)
 {
     static const uint8_t d[CAT_RM_COUNT] = { DEMOD_LSB, DEMOD_USB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI };
     return rm < CAT_RM_COUNT ? d[rm] : DEMOD_USB;
+}
+
+/* cat-b9: the code a program last named CW by, by wire (0 the stock CAT, 1 the link, 2 the FT-817's CAT) and VFO, 0 none:
+ * held while that VFO stays in CW, looked at each pass of the main loop. CW picked on the radio reads as 3 on the stock
+ * CAT, which Hamlib calls CW (2 is its CWR), and as 2, CW, on the other two */
+static uint8_t cw_told[3][2];
+void Pmr171Cat_CwTold(int link, int b, uint8_t code)
+{
+    if ((b == (int)is_vfo_b() ? ts.dmod_mode : other_vfo()->decod_mode) != DEMOD_CW)
+        cw_told[link][b] = 0;
+    else if (code == CAT_M_CWR || code == CAT_M_CWL)
+        cw_told[link][b] = code;
+}
+uint8_t Pmr171Cat_CwCode(int link, int b, uint8_t code)
+{
+    Pmr171Cat_CwTold(link, b, 0);
+    return cat_cw_answer(link == 0 && cw_told[link][b] == 0 ? CAT_M_CWL : cw_told[link][b], code);
+}
+static void cw_told_pass(void)
+{
+    for (int i = 0; i < 6; i++) Pmr171Cat_CwTold(i >> 1, i & 1, 0);
 }
 
 static uint8_t mode_to_cat(uint8_t dmod)
@@ -603,6 +624,8 @@ static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
     Pmr171Cat_ModeNow(other_vfo()->decod_mode, &s);
     if (cat_rsel_from_cat(on_b ? a_mode : b_mode, &s))
         other_vfo()->decod_mode = Pmr171Cat_ModeDemod(s.mode);
+    Pmr171Cat_CwTold(0, !on_b, on_b ? a_mode : b_mode);
+    Pmr171Cat_CwTold(0, on_b, on_b ? b_mode : a_mode);   /* in CW already: the code may be the other one */
 
     Pmr171Cat_ModeNow(ts.dmod_mode, &s);   /* cat-modes: the link's rule (cat_mode_applies), AM included */
     if (!cat_rsel_from_cat(on_b ? b_mode : a_mode, &s))
@@ -614,6 +637,7 @@ static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
         sandbox_note();
         UiDriver_UpdateDisplayAfterParamChange();
     }
+    Pmr171Cat_CwTold(0, on_b, on_b ? b_mode : a_mode);
     if (ts.dmod_mode == Pmr171Cat_ModeDemod(s.mode)) {
         cat_kept = ts.dmod_mode + 1u;
         cat_kept_band = ts.band->band_mode;
@@ -1094,7 +1118,7 @@ static uint8_t glue_fill_status(uint8_t out[27])
     memset(&s, 0, sizeof(s));
     const bool on_b = is_vfo_b();
     const VfoReg *o = other_vfo();
-    const uint8_t  act_m = mode_to_cat(ts.dmod_mode), oth_m = mode_to_cat(o->decod_mode);
+    const uint8_t  act_m = Pmr171Cat_CwCode(0, on_b, mode_to_cat(ts.dmod_mode)), oth_m = Pmr171Cat_CwCode(0, !on_b, mode_to_cat(o->decod_mode));
     const uint32_t act_f = df.tune_new + freq_delta(), oth_f = tell_b(o->dial_value);
 
     s.tx     = ts.txrx_mode == TRX_MODE_TX;
@@ -1569,6 +1593,7 @@ void CatDriver_HandleProtocol(void)
     Pmr171Pll_Poll();      /* a gain change held through TX */
     Pmr171Cat_Init();
     (void)cat_kept_now();  /* a mode set by CAT holds no longer than the dial stays */
+    cw_told_pass();
 #ifdef PMR171_BOARD
     Pmr171Chan_Poll();     /* a channel save that waited for TX to end */
     Pmr171Bt_Poll();       /* the Bluetooth module: probe, set-up, USART1 stream */

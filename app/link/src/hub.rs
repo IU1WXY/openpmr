@@ -41,6 +41,7 @@ pub mod t {
     pub const PTT_STATE: u8 = 0x31;
     pub const TX_STATE: u8 = 0x34;
     pub const SPECTRUM: u8 = 0x40;
+    pub const IQ: u8 = 0xDC;
     pub const TEXT_SEND: u8 = 0x51;
     pub const TEXT_STATE: u8 = 0x52;
     pub const TEXT_STATE_GET: u8 = 0x53;
@@ -207,7 +208,7 @@ const TEXT_CLEAR: u8 = 2;
 /// SUBSCRIBED here is any stream's but the receive audio, which `subscribed` answers.
 const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE, t::WSPR_STATE, t::SUBSCRIBED];
 /// Radio frames every client gets whatever their sequence number. AUDIO goes to those who asked (`listens`).
-const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG];
+const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::IQ, t::PTT_STATE, t::PONG];
 
 /// The frame only stops something: a first byte 0 of `STOPS`, or a text's plain clear for one of its five targets.
 fn is_stop(ty: u8, p: &[u8]) -> bool {

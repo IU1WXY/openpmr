@@ -98,7 +98,7 @@ hop_err_t hop_set_build(hop_set_t *set, const hop_settings_t *s, const uint32_t 
                         uint32_t *bad_hz)
 {
     hop_err_t e;
-    txp_settings_t tx;
+    txp_settings_t tx = { 0 };
     if (!set || !v) return HOP_ERR_ARG;
     set->n = 0;
     if ((e = hop_settings_validate(s)) != HOP_OK) return e;
@@ -112,6 +112,7 @@ hop_err_t hop_set_build(hop_set_t *set, const hop_settings_t *s, const uint32_t 
             set->hz[set->n++] = mem_hz[m - s->mem_first];
         }
     }
+    if (txs && !txp_bound_for(txs->model, txs->a)) txs = NULL;   /* a board with no TX bound only receives: nothing to check */
     if (txs) { tx = *txs; tx.tx_lock = 0; }
     for (unsigned i = 0; i < set->n; i++) {
         hop_cell_t c;

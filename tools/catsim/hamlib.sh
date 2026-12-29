@@ -76,12 +76,12 @@ row() {
 for f in 100000 1840000 14074000 56000000 98000000 145000000 433000000 470000000; do
     row "freq-$f" "$f" "FREQ $f " F "$f" f
 done
-# modes in Hamlib's table round-trip, but CW (0x03, CW-L) reads back as CW-R, the radio's one CW, and WFM, no mode of
+# modes in Hamlib's table round-trip, CW (0x03) and CWR (0x02) each by the code the radio was told; but WFM, no mode of
 # the radio's, keeps the mode before it (AM); the rest are sent as 0xFF (no entry in the driver's table) and keep it too
 mode_id() { case $1 in USB) echo 0;; LSB) echo 1;; CWR) echo 2;; CW) echo 3;; AM) echo 4;;
     WFM) echo 5;; FM) echo 6;; PKTUSB) echo 7;; esac; }
 for m in USB LSB CWR CW AM WFM FM PKTUSB; do
-    case $m in CW) got=CWR ;; WFM) got=AM ;; *) got=$m ;; esac
+    case $m in WFM) got=AM ;; *) got=$m ;; esac
     row "mode-$m" "$got|0" "MODE $(mode_id "$m") " M "$m" 0 m
 done
 for m in RTTY PKTLSB FM-D PSK PSKR; do
