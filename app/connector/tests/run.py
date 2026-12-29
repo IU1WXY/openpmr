@@ -899,12 +899,13 @@ def ends(a):
             r.radio.hang_up("Hamlib" not in how)
             c = r.talk()
             c.radio()
-            on = c.ask(type="send", press=1, on=True)["type"] == "done"
+            got = c.ask(type="send", press=1, on=True) or {"type": "no answer"}
+            on, why = got["type"] == "done", got.get("why", got["type"])
             for _ in range(3):
                 time.sleep(0.25)
                 c.say(type="send", press=1, on=True)
             all_of_it = everybody(c.p.pid)
-            r.ok(on and r.radio.keyed and not r.radio.offs and len(all_of_it) == 1, f"it sends, and has started {len(all_of_it) - 1} other programs")
+            r.ok(on and r.radio.keyed and not r.radio.offs and len(all_of_it) == 1, f"it sends ({why}), and has started {len(all_of_it) - 1} other programs")
             t0 = time.monotonic()
             if sig is None:
                 c.p.stdin.close()
