@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The connector's way home from another network, in the sealed lab: ../../link/lab/far-lab.sh starts this for its rows con-*.
 
-    away.py HOME-TEST CONNECTOR KIND FOLDER
+    away.py HOME-TEST CONNECTOR KIND FOLDER LOG-FOLDER
 
 The home is the app without its window (road::tests::home_end) on the simulated radio, in the network `pc`; the device is the
 connector, in the network `tab`. CONNECTOR is a copy built with `far::FAR` and `many::MANY` true, for this lab alone:
@@ -34,9 +34,10 @@ def ip(*words):
 
 
 def sent():
-    """Packets the device has sent, by the lab's recorder."""
-    t = subprocess.run(["ip", "netns", "exec", "tab", "iptables", "-nvxL", "OUTPUT"], capture_output=True, text=True, check=True).stdout
-    return next(int(line.split()[0]) for line in t.splitlines() if " known " in line)
+    """Packets the device's programs have sent, by the lab's recorder. The system's own "nobody listens here" (ICMP) to words that
+    were on their way isn't theirs."""
+    t = subprocess.run(["ip", "netns", "exec", "tab", "iptables", "-nvxL", "known"], capture_output=True, text=True, check=True).stdout
+    return sum(int(w[0]) for w in map(str.split, t.splitlines()[2:]) if w[3] not in ("icmp", "1"))
 
 
 def move(i, old):
@@ -74,12 +75,12 @@ def quiet(what):
     ok(sent() == was, f"{what}: {sent() - was} packets in the 10 s after")
 
 
-def main(home_test, connector, kind, far):
+def main(home_test, connector, kind, far, log):
     far = pathlib.Path(far)
     radio = sim_radio.Radio()
     threading.Thread(target=radio.run, daemon=True).start()
     start = far / "home.sh"
-    start.write_text(f'#!/bin/sh\nexec ip netns exec pc env HOME_AWAY=1 "{home_test}" "$@"\n')
+    start.write_text(f'#!/bin/sh\nexec ip netns exec pc env HOME_AWAY=1 FAR_LAB=home "{home_test}" "$@" > "{log}/home"\n')
     start.chmod(0o755)
     home = Home(str(start), radio.port, str(far / "home"), "0.0.0.0")
     c = Talk(connector, str(far / "device"), {"road": HOME, "address": f"127.0.0.1:{home.port}", "code": home.do("code")}, inside=["ip", "netns", "exec", "pc"])
@@ -113,7 +114,7 @@ def main(home_test, connector, kind, far):
         print(*d.c.got, sep="\n")
         return
     looks = [m for _, m in d.c.got if m["type"] == "road"]
-    ok([(m["way"], m["state"]) for m in looks[:2]] == [("home", "looking"), ("away", "looking")] and 1.4 < looks[1]["at"] - looks[0]["at"] < 2.5,
+    ok([(m["way"], m["state"]) for m in looks[:2]] == [("home", "looking"), ("away", "looking")] and (1.4 if kind.startswith("steady") else 0) < looks[1]["at"] - looks[0]["at"] < 2.5,
        f"at home first, {looks[1]['at'] - looks[0]['at']:.1f} s ahead")
     ok(d.works(7_020_000), "listens and tunes")
     ok(d.c.ask(type="send", press=1, on=True)["type"] == "refused", "does not send")
@@ -147,7 +148,7 @@ def main(home_test, connector, kind, far):
 
 if __name__ == "__main__":
     try:
-        main(*sys.argv[1:5])
+        main(*sys.argv[1:6])
     except Exception as e:  # the row ends with a word, whatever it was
         ok(False, f"{type(e).__name__}: {e}")
     print(f"{len(SAID)} right, {len(BAD)} failed" + "".join("; " + b for b in BAD if b) + " | " + "; ".join(s for s in SAID if any(w in s for w in ("after", "ahead", "took", "back"))), flush=True)

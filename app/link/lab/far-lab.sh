@@ -130,8 +130,9 @@ for _ in $(seq 100); do [ -s /run/far/board ] && break; sleep 0.1; done
 be tab pair > "$log/pair" 2>&1
 if [ -n "$con" ]; then
   n tab iptables -I known -d 192.168.1.20 -p tcp -j RETURN # the address at home, tried first from everywhere
-  if has 'hotspot*'; then export FAR_MANY=1; fi
-  python3 "$(dirname "$me")/../../connector/tests/away.py" "$prog" "$CONNECTOR" "$kind" /run/far > "$log/device" 2>&1 < /dev/null && r=ok || r=FAIL
+  # the address at home: silence behind the plain router, "nobody there" at once from the mobile network
+  if has 'hotspot*'; then export FAR_MANY=1; else n mr iptables -I FORWARD -d 192.168.1.0/24 -j DROP; fi
+  python3 "$(dirname "$me")/../../connector/tests/away.py" "$prog" "$CONNECTOR" "$kind" /run/far "$log" > "$log/device" 2>&1 < /dev/null && r=ok || r=FAIL
   s="$(strays pc) $(strays tab)"; [ "$s" = "0 0" ] || r=FAIL
   echo "$r $row: strays $s; device sent $(sent tab), got $(got tab) (packets, bytes); $(tail -1 "$log/device")"
   exit
