@@ -562,7 +562,7 @@ class Check:
         self.gaps([s for s in has if s in COUNTED])
         own = c.last("position")
         if own and "takes-position" in self.can:
-            back = [m for m in c.got if m.get("type") == "position" and abs(m.get("lat", 0) - PLACE[0]) + abs(m.get("lon", 0) - PLACE[1]) < 0.001]
+            back = [m for m in c.all("position", 0) if abs(m.get("lat", 0) - PLACE[0]) + abs(m.get("lon", 0) - PLACE[1]) < 0.001]
             self.say(not back, "the position we gave it doesn't come back as its own", "it hands our own position back as if it had measured it")
             a = c.ask(type="position", lat=own["lat"], lon=own["lon"], at=time.time(), origin=own["origin"])
             self.say(a and a["type"] == "refused", "it refuses its own position from us", "it takes its own position back as if it were ours")
@@ -575,7 +575,7 @@ class Check:
         c.want()
         t = time.monotonic() + 1
         time.sleep(2.5)
-        still = {m["type"] for m in list(c.got) if m["_t"] > t and m.get("type") in STREAMS}
+        still = {s for s in STREAMS if c.all(s, t)}
         self.say(not still, "they end when nobody wants them any more", f"nobody wants them any more, and these still come: {', '.join(sorted(still))}")
         t = time.monotonic()
         c.want(*has)

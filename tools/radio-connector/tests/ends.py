@@ -47,9 +47,12 @@ def copy(d, edits=(), whole=None):
 
 
 def check(folder, *words, after=None):
-    """check.py's answer and what it printed; with `after`, Ctrl-C so many seconds after its start."""
+    """check.py's answer and what it printed; with `after`, Ctrl-C so many seconds after the connector's start."""
     p = subprocess.Popen([sys.executable, "-B", CHECK, folder, *words], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     if after:
+        end = time.monotonic() + 30
+        while not left(folder) and time.monotonic() < end:
+            time.sleep(0.05)
         time.sleep(after)
         assert p.poll() is None and left(folder) == 1, "it wasn't running"
         p.send_signal(signal.SIGINT)
@@ -81,7 +84,7 @@ def deaf(d):
 
 def ctrl_c(d):
     folder = copy(d, [(RUN, "\nimport signal\nsignal.signal(signal.SIGHUP, signal.SIG_IGN)" + RUN), ('m is None or m.get("type") == "bye"', "False")])
-    code, _, _ = check(folder, after=4)
+    code, _, _ = check(folder, after=2)
     n = left(folder)
     return code and not n, f"after Ctrl-C one that never ends isn't left running | exit {code}, {n} left"
 
