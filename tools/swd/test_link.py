@@ -6,6 +6,7 @@ import importlib.util
 import signal
 import io
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -716,7 +717,8 @@ def test_link_hold_past_3_s_needs_a_reading(radio, fwd_dw, swr):
     """1.00 at 0.5 W is what the radio shows for any load, and 0 is none at all."""
     rd = swr_radio(radio, fwd_dw, swr)
     code, out, took = run_link(rd.port, "ptt", 5.0, 19)
-    assert code == 8 and "no SWR read at 2 W or more in the first 3 s" in out and took < 4.5, out
+    assert code == 8 and "no SWR read at 2 W or more in the first 3 s" in out, out
+    assert float(re.search(r"hold ended at ([\d.]+) s", out)[1]) < 2.98, out        # ended early enough to be off the air by 3 s
 
 
 def test_link_hold_goes_on_with_a_reading(radio):

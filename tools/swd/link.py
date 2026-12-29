@@ -192,7 +192,7 @@ class Link:
                     used = o.decode_payload(o.T.STATE, m[2]).get("power_step")
                     if not used or used > step:
                         why = "the step in use is %s, not %d or lower" % (used, step)
-                if why is None and time.monotonic() - t0 >= rule.SHORT_S and meter.reading() is None:
+                if why is None and time.monotonic() - t0 >= rule.SHORT_S - 0.3 and meter.reading() is None:
                     why = "no SWR read at %g W or more in the first %g s" % (rule.MIN_W, rule.SHORT_S)
                 if why is None and time.monotonic() - t_meters > METERS_GAP_S:
                     why = "no METERS for %.1f s: the forward power is not known" % METERS_GAP_S

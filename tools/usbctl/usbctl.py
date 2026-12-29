@@ -947,7 +947,7 @@ class Ctx:
         self.cat_keys, self.link_text = False, b""      # K3: 0x21 d0 2 inside cat_only; K4: TEXT_SEND (CW)
         self.caps, self.after_link = None, False    # the last HELLO_ACK's capability bits; a link session just closed
         self.x_blind, self.touch, self.dry_t0 = [], None, False   # key-ups with no SWR; touch_start; x_dry
-        self.swr_at = None                          # the last SWR that counts: {"swr", "watts", "hz", "t"} (swr_rule.no_go)
+        self.swr_at = None                          # the last SWR that counts: {"swr", "watts", "hz", "t"} (swr_rule.no_go), "slept" (swr_now)
         self.tunes = {}                             # tuning carriers this run, by band
         self.notes = []                             # said at the end of the result line
         self.blind_reset = False                    # _unkey_all's reset with nothing read, sent once
@@ -3557,6 +3557,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
         if kind == "row":                        # the last thing before the key-up: every row comes through here
             swr_gate(ctx, hz)
         was, ctx.swr_at = ctx.swr_at, None       # whatever this key-up ends as, an older reading goes with it
+        slept = ctx.boot() - ctx.clock()         # before the key: a sleep in the key-up itself ages its reading too
         gap_mark(ctx, True)                      # "on": a crash while keyed waits --tot and the gap
         if on_usb(ctx):
             w.arm()                              # only here may the watch's session key
@@ -3588,6 +3589,8 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
             too_much = power_over(hz, step, v, this, curve)
             if too_much:
                 raise Stop(too_much)
+            if kind != "row" and v["txrx"] == 1 and not v["fwd"] < rule.SHORT_MOST_W:
+                raise Stop(f"a {kind} key-up shows {v['fwd']:.1f} W, {rule.SHORT_MOST_W:g} W or more: a lower --test-step")
             moved = [f"{w_} {g}" for w_, want, g in x_checks(ctx, v, hz, step, "", dmod) if want != g]
             moved += touch_moved(ctx, v, keyed=True, presses=presses)
             if moved:
@@ -3686,7 +3689,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
         res["swr_ok"] = swr_read(txl, curve)
         read = meter.reading() if res["kind"] == "ok" and res["swr_ok"] and kind != "tune" else None
         if read is not None:
-            ctx.swr_at = {"swr": read, "watts": meter.watts, "hz": hz, "t": t_on + meter.last}
+            ctx.swr_at = {"swr": read, "watts": meter.watts, "hz": hz, "t": t_on + meter.last, "slept": slept}
         elif kind == "row" and res["kind"] == "ok":      # too little power to read one, and nothing over: the last one stands
             ctx.swr_at = was
         if res["kind"] == "ok" and not res["swr_ok"]:
@@ -3881,9 +3884,15 @@ def x_prologue(ctx, cat_only, table=None, secs_default=3, lock_any=False):
     return bands, trip
 
 
+def swr_now(ctx):
+    """ctx.clock() for the reading's age, and what the computer slept since it: that clock stands still in a sleep."""
+    slept = ctx.boot() - ctx.clock() - ctx.swr_at.get("slept", 0.0) if ctx.swr_at else 0.0
+    return ctx.clock() + (slept if slept > 1.0 else 0.0)
+
+
 def swr_gate(ctx, hz):
     """No key-up of a row at hz without an SWR read under swr_rule.GO by a key-up of this run, on this frequency, just before."""
-    why = rule.no_go(ctx.swr_at, hz, ctx.clock())
+    why = rule.no_go(ctx.swr_at, hz, swr_now(ctx))
     ctx.rec("probe", f"SWR at {hz} Hz read under {rule.GO:g} at {rule.MIN_W:g} W or more, in the last {rule.GOOD_S:.0f} s", "",
             why or f"{ctx.swr_at['swr']:.2f} at {ctx.swr_at['watts']:.1f} W", why is None)
     if why:
@@ -3911,8 +3920,9 @@ def test_step(a, name):
 
 def tune_ok(ctx, name):
     """Why no tuning carrier may be keyed on the band now, or None: the maintainer's word, and 3 in an hour, whoever keyed them."""
-    if not ctx.a.owner_said_tune:
-        return "no tuning carrier: --owner-said-tune is given only when the maintainer has said so"
+    why = rule.word(ctx.a.owner_said_tune, ctx.wall())
+    if why:
+        return why
     if ctx.tunes.get(name, 0) >= rule.TRIES:
         return f"no tuning carrier: {name} had {rule.TRIES} in this run"
     try:
@@ -3935,7 +3945,7 @@ def swr_ready(ctx, name, hz, put, back, keys=None, log=None):
     or it would be too old by the row's own key-up; False: the band is left, res["why"] in ctx.swr_why. put(step) sets --test-step
     for the test, back() what the row had. keys(): the row's own (key, unkey, during, stop_first), None for Hamlib's.
     Not under the limit: a tuning carrier and the test again, tune_ok's 3 at most, and none unless the maintainer said so."""
-    if rule.no_go(ctx.swr_at, hz, ctx.clock() + SWR_AHEAD_S) is None:      # the gap is out already: each caller waits it first
+    if rule.no_go(ctx.swr_at, hz, swr_now(ctx) + SWR_AHEAD_S) is None:      # the gap is out already: each caller waits it first
         return True
     step = test_step(ctx.a, name)
     if is_dry(ctx):
@@ -3955,7 +3965,7 @@ def swr_ready(ctx, name, hz, put, back, keys=None, log=None):
                 log(None, step, f"{kind} key-up: {e}")
             raise
         why = f"{res['why']} in the {kind} key-up" if res["kind"] == "swr" else "" if kind == "tune" else \
-            rule.no_go(ctx.swr_at, hz, ctx.clock()) or ""
+            rule.no_go(ctx.swr_at, hz, swr_now(ctx)) or ""
         ctx.rec("probe", f"{name}: the {kind} key-up at step {step}", f"SWR under {rule.GO:g}" if kind == "test" else "", why or "ok", None)
         if log:
             log(res, step, f"{kind} key-up" + (f": {why}" if why else ""))
@@ -4017,7 +4027,7 @@ def keyed_tries(ctx, keyfn, log_row, state, ready=None):
     the first second, as an outboard tuner matching gives: with --owner-said-tune wait X_RETRY_WAIT_S and key again, X_TRIES
     tries at most, then give up on that band (the owner, 21 Dec 2026); without it give up at the first. ready(): swr_ready
     before each. (res, tries); res None when the band is left."""
-    tries, most = 0, X_TRIES if ctx.a.owner_said_tune else 1
+    tries, most = 0, X_TRIES if rule.word(ctx.a.owner_said_tune, ctx.wall()) is None else 1
     while True:
         gap_wait(ctx, state.get("wait", ctx.a.gap))     # from --gap-file: across rows and runs too
         if ready is not None and not ready():
@@ -5146,8 +5156,9 @@ def row_K3(ctx):
     with no trip and its last live SWR under the rule's 2; the SWR trip setting is logged beside it. It is a tuning carrier:
     only with --owner-said-tune, 3 s at most whatever --secs says, 3 on a band in an hour."""
     a = ctx.a
-    if not a.owner_said_tune:
-        raise Refused("K3 keys tuning carriers: --owner-said-tune is given only when the maintainer has said so")
+    why = rule.word(a.owner_said_tune, ctx.wall())
+    if why:
+        raise Refused(f"K3 keys tuning carriers: {why}")
     bands, trip = x_prologue(ctx, X_CAT | {0x21}, secs_default=5)
     hold = x_short_hold("tune", a)
     ctx.cat_keys = True
@@ -5877,9 +5888,9 @@ def parser():
     ap.add_argument("--dry", action="store_true", help="X, T1-T3: set the radio up and do every check, print each "
                     "key-up the row would do, and key nothing (it turns --tx off)")
     ap.add_argument("--test-step", default="", metavar="STEP", help="every row that keys: the step of the short key-up that reads "
-                    "the SWR first, one that shows 2 W or more, or a list as 40m=9,20m=11 (tools/swr_rule.py)")
-    ap.add_argument("--owner-said-tune", action="store_true", help="tuning carriers may be keyed, 3 s each and 3 on a band in "
-                    "an hour: only when the maintainer has said so for this run")
+                    "the SWR first, one that shows 2 W or more and under 8 W, or a list as 40m=9,20m=11 (tools/swr_rule.py)")
+    ap.add_argument("--owner-said-tune", default="", metavar="UTC", help="tuning carriers may be keyed, 3 s each and 3 on a band in "
+                    "an hour: when the maintainer said so, as 2026-01-31T18:05Z, good for 2 h")
     ap.add_argument("--swr-blind-ok", default="", metavar="BANDS", help="X: comma list of bands whose steps may go up "
                     "with no SWR reading at the step below (the owner's word only); the test key-up's reading is needed all the same")
     ap.add_argument("--watch", choices=("probe", "usb", "both"), default="probe", help="X, T2 --paths link, T3 --case "

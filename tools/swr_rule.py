@@ -8,9 +8,11 @@ GO is 1.5, not 2, because the radio may show less than the truth, the more so if
 much isn't known until a known mismatch has been measured.
 Under about 0.7 W the radio works out no SWR and shows 1.00 for any load, and near 1 W a good load can show 2.0, so a reading
 counts from MIN_W up."""
+import calendar
 import math
 import os
 import re
+import time
 
 GO = 1.5                 # a go is a reading under this
 MIN_W = 2.0              # forward watts as the radio shows them, from which a reading counts
@@ -20,6 +22,8 @@ SPAN_S = 0.4             # a reading is this long of steady ones at least, not o
 SHORT_S = 3.0            # a test key-up's and a tuning carrier's longest time on the air
 GOOD_S = 120.0           # a reading stands this long: three or four key-ups 30 s apart. Wind, rain or a tuner's relay can
                          # change the match, and a new test key-up costs 2 s
+SHORT_MOST_W = 8.0       # a test key-up or a tuning carrier that shows this much ends: a wrong --test-step is no full power
+WORD_S = 7200.0          # the maintainer's word for tuning carriers stands this long: a saved command's runs out
 TRIES, TRIES_S = 3, 3600.0       # tuning carriers on a band in an hour, matched or not, all scripts together
 TRIES_FILE = "tune-tries.tsv"    # band, time, who: a line on the disk before each carrier
 
@@ -71,6 +75,19 @@ def no_go(read, hz, now):
         return f"the SWR was read at {read['watts']:.1f} W, under {MIN_W:g} W"
     if not 1.0 <= read["swr"] < GO:
         return f"SWR {read['swr']:.2f}, not under {GO:g}"
+    return None
+
+
+def word(said, now):
+    """Why --owner-said-tune's value lets no tuning carrier go, or None: the UTC time of the maintainer's word, WORD_S old at most."""
+    if not said:
+        return "no tuning carrier: --owner-said-tune is given only when the maintainer has said so"
+    try:
+        at = calendar.timegm(time.strptime(said, "%Y-%m-%dT%H:%MZ"))
+    except ValueError:
+        return f"no tuning carrier: --owner-said-tune {said} is no UTC time as 2026-01-31T18:05Z"
+    if not 0 <= now - at <= WORD_S:
+        return f"no tuning carrier: the maintainer's word of {said} is not from the last {WORD_S / 3600:g} h"
     return None
 
 

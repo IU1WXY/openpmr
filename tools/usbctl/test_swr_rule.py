@@ -53,6 +53,10 @@ class SRadio(B.KRadio):
 def go(tmp_path):
     clock = B.Clock()
     radio = SRadio(clock)
+    radio.asleep = 0.0
+
+    def boot():
+        return clock() + radio.asleep
 
     def run(row, *argv, step="11"):
         out = io.StringIO()
@@ -60,7 +64,7 @@ def go(tmp_path):
         code = U.main([row, "--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap"), "--tx", *t]
                       + (["--test-step", step] if step else []) + list(argv),
                       opener=lambda path: B.FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
-                      probe=B.KProbe(radio), rig_run=radio.rigctl, wall=clock, boot=clock)
+                      probe=B.KProbe(radio), rig_run=radio.rigctl, wall=boot, boot=boot)
         return code, out.getvalue()
     return radio, run
 
@@ -140,7 +144,7 @@ def test_x_leaves_the_band_without_a_reading(go, case, monkeypatch):
         radio.no_live, radio.swrs = True, [0.0]
     else:
         radio.watts[11], radio.swrs = 0.5, [1.0]
-    code, out = run("X", "--owner-said-tune")
+    code, out = run("X", *B.SAID)
     assert code != 0 and radio.steps == [11] and "no SWR reading of a test key-up" in out and "--test-step" in out, out
     assert not tries_file()                      # too little power is no mismatch: no carrier for it
 
@@ -172,7 +176,7 @@ def test_a_trip_in_the_rows_keyup_takes_the_reading_away(go):
         radio.swr_trips = int(len(radio.ups) == 1)          # the row's own first key-up
         return was(src)
     radio.key = key
-    code, out = run("X", "--owner-said-tune")
+    code, out = run("X", *B.SAID)
     assert code == 0 and radio.steps == [11, 1, 11, 1] and not tries_file(), out
 
 
@@ -239,6 +243,64 @@ def test_no_test_step_no_keyup(go, step):
     assert code == 3 and radio.steps == [] and "--test-step" in out, out
 
 
+def test_a_computer_that_slept_has_no_reading(go):
+    """The program's clock stands still while the computer sleeps, so the reading would look seconds old."""
+    radio, run = go
+    was = radio.clock.sleep
+
+    def sleep(s):
+        if len(radio.ups) == 1 and not radio.tx and not radio.asleep:
+            radio.asleep = 3600.0
+        was(s)
+    radio.clock.sleep = sleep
+    code, out = run("X")
+    assert code == 2 and radio.steps == [11] and "s ago, not in the last 120 s" in out, out
+
+
+@pytest.mark.parametrize("watts,keys", [(7.9, True), (8.0, False), (40.0, False)])
+def test_a_short_keyup_is_no_full_power(go, watts, keys):
+    radio, run = go
+    radio.watts[11] = watts
+    code, out = run("X")
+    assert radio.steps == ([11, 1] if keys else [11]) and (code == 0) == keys, out
+    assert keys or radio.ups[0][2] < 1000 and "a lower --test-step" in out, out
+
+
+@pytest.mark.parametrize("word,go_", [
+    ("1970-01-02T00:00Z", True), ("1970-01-01T22:00Z", True), ("1970-01-01T21:59Z", False), ("1970-01-02T00:01Z", False), ("1", False), ("yes", False), ("", False)])
+def test_the_word_runs_out(word, go_):
+    assert (R.word(word, 86400.0) is None) == go_
+
+
+@pytest.mark.parametrize("row", ["X", "K3"])
+def test_a_saved_command_keys_no_carrier(go, row):
+    radio, run = go
+    radio.clock.now += 86400
+    radio.swrs = [1.8]
+    code, out = run(row, "--owner-said-tune", "1970-01-01T18:00Z")
+    assert radio.steps == ([11] if row == "X" else []) and "is not from the last 2 h" in out and not tries_file(), out
+
+
+def test_a_sleep_in_the_keyup_ages_its_reading(go):
+    """The lid shut while the test key-up is on the air, or as it unkeys: the reading is from before the sleep."""
+    radio, run = go
+    was = radio.unkey
+
+    def unkey(*a, **k):
+        radio.asleep = 3600.0 if radio.tx else radio.asleep
+        return was(*a, **k)
+    radio.unkey = unkey
+    code, out = run("X")
+    assert code != 0 and radio.steps == [11] and "s ago, not in the last 120 s" in out, out
+
+
+def test_a_carrier_is_no_full_power(go):
+    radio, run = go
+    radio.watts[1] = 8.0
+    code, out = run("K3", *B.SAID)
+    assert radio.steps == [1] and code == 2 and radio.ups[0][2] < 1000 and "a tune key-up shows 8.0 W" in out, out
+
+
 # --- tuning carriers: off unless the maintainer said so, 3 s and 3 tries at most
 def test_no_carrier_without_the_word(go):
     radio, run = go
@@ -250,7 +312,7 @@ def test_no_carrier_without_the_word(go):
 def test_a_carrier_then_the_test_again(go):
     radio, run = go
     radio.swrs = [1.8, 1.8, 1.2, 1.2]
-    code, out = run("X", "--owner-said-tune")
+    code, out = run("X", *B.SAID)
     assert code == 0 and radio.steps == [11, 11, 11, 1] and len(tries_file()) == 1, out
     assert radio.ups[0][2] < 1000 and 2500 <= radio.ups[1][2] <= 3000             # the carrier whole, over the limit or not
     assert min(b - a for a, b in zip(radio.key_at, radio.key_at[1:])) >= 30
@@ -259,13 +321,13 @@ def test_a_carrier_then_the_test_again(go):
 def test_three_carriers_at_most_and_the_hour_holds_over_runs(go):
     radio, run = go
     radio.swrs = [1.8]
-    code, out = run("X", "--owner-said-tune")
+    code, out = run("X", *B.SAID)
     assert code != 0 and len(radio.steps) == 7 and len(tries_file()) == 3 and "40m had 3 in this run" in out, out
     assert max(ms for _, _, ms in radio.ups) <= 3000
-    code, out = run("X", "--owner-said-tune")
+    code, out = run("X", *B.SAID)
     assert len(radio.steps) == 8 and len(tries_file()) == 3 and "40m had 3 in the last hour" in out, out
     radio.clock.now += 3700
-    run("X", "--owner-said-tune")
+    run("X", *B.SAID)
     assert len(tries_file()) == 6
 
 
@@ -275,14 +337,14 @@ def test_no_carrier_when_the_count_is_not_known(go):
     os.makedirs(U.KEY_DIR, exist_ok=True)
     with open(os.path.join(U.KEY_DIR, R.TRIES_FILE), "w") as f:
         f.write("no carrier's line\n")
-    code, out = run("X", "--owner-said-tune")
+    code, out = run("X", *B.SAID)
     assert radio.steps == [11] and "is not known" in out, out
 
 
 def test_the_radios_trip_ends_a_carrier_and_it_counts(go):
     radio, run = go
     radio.swrs, radio.swr_trips = [1.2], 2       # the test's and the carrier's
-    code, out = run("X", "--owner-said-tune")
+    code, out = run("X", *B.SAID)
     assert code == 0 and radio.steps == [11, 11, 11, 1] and len(tries_file()) == 1, out
 
 
@@ -291,7 +353,7 @@ def test_k3_is_a_carrier(go):
     code, out = run("K3")
     assert code == 3 and radio.steps == [] and "--owner-said-tune" in out, out
     radio.swrs, radio.tune_s = [2.6], None
-    code, out = run("K3", "--owner-said-tune")
+    code, out = run("K3", *B.SAID)
     assert radio.steps == [1] and 2500 <= radio.ups[0][2] <= 3000 and len(tries_file()) == 1, out
 
 
