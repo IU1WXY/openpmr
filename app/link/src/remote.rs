@@ -1026,11 +1026,12 @@ fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
     let _ = tcp.set_nonblocking(false);
     let _ = tcp.set_nodelay(true);
     let _ = socket2::SockRef::from(&tcp).set_send_buffer_size(SEND_BUFFER);
-    // the pipe's own loopback connection says nothing about where the device is: from away it is never near
-    let near = seat.away.is_none() && crate::near::near(&tcp);
+    let near = crate::near::near(&tcp);
     // One deadline for TLS, the WebSocket upgrade and the hello: a client trickling bytes can't hold the thread.
     let tcp = Timed { tcp, until: Cell::new(Some(Instant::now() + FIRST)), look: Cell::new(None), quick: Cell::new(false) };
-    let Ok(conn) = ServerConnection::new(if near { doors.near } else { doors.far }) else { return };
+    // The pipe's own connection inside this computer says nothing about where the device is: from away never by the door
+    // that a code opens, and "pair" is refused below as well.
+    let Ok(conn) = ServerConnection::new(if near && seat.away.is_none() { doors.near } else { doors.far }) else { return };
     let mut s = StreamOwned::new(conn, tcp);
     while s.conn.is_handshaking() {
         if s.conn.complete_io(&mut s.sock).is_err() {
