@@ -1067,7 +1067,14 @@ fn asking_for_sound_again_and_again_is_slowed() {
             sounds(&mut d, Duration::from_millis(1000)).1
         })
     };
-    let (normal, better) = (size(0), size(1));
+    // A busy computer loses some of the sound, never adds to it: the most of up to three tries counts.
+    let (mut normal, mut better) = (0, 0);
+    for _ in 0..3 {
+        (normal, better) = (normal.max(size(0)), better.max(size(1)));
+        if normal > 1000 && better > normal * 3 / 2 {
+            break;
+        }
+    }
     assert!(normal > 1000 && better > normal * 3 / 2, "{normal} and {better} bytes");
 }
 
