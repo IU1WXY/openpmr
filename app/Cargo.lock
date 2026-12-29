@@ -2537,6 +2537,7 @@ dependencies = [
 name = "openpmr-connector"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "openpmr-link",
  "serde_json",
 ]

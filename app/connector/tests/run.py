@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import queue
+import re
 import shutil
 import signal
 import socket
@@ -820,6 +821,130 @@ def apart(a):
         held.kill()
 
 
+# A program on the radio's cable: it writes what its input says, in hex, a line each.
+WRITER = "import os,sys\nf=os.open(sys.argv[1],os.O_RDWR|os.O_NOCTTY)\nfor x in sys.stdin: os.write(f,bytes.fromhex(x))"
+
+
+def rules(a):
+    """The simulated radio ends a sending as the firmware does: the firmware's own numbers, and the port let go."""
+    with Row("the simulated radio's rules", a, home=False) as r:
+        top = HERE.parents[2] / "firmware"
+        for file, name, ours in (("oproto/oproto.h", "OPROTO_PTT_TIMEOUT_MS", sim_radio.LAPSE), ("rtsrule/rtsrule.h", "RTSRULE_IDLE_MS", sim_radio.SILENT)):
+            n = re.findall(rf"^#define {name}\s+(\d+)u", (top / file).read_text(), re.M)
+            r.ok(n == [str(round(ours * 1000))], f"{name} in the firmware is {n}, here {ours} s")
+
+        def program():
+            p = subprocess.Popen([sys.executable, "-c", WRITER, r.radio.port], stdin=subprocess.PIPE, text=True)
+
+            def put(kind, payload):
+                p.stdin.write(sim_radio.frame(kind, 1, payload).hex() + "\n")
+                p.stdin.flush()
+            put(sim_radio.HELLO, bytes([1, 6, 0, 4, 0]))
+            put(sim_radio.CONTROL, b"\1")
+            put(sim_radio.PTT, b"\1")
+            return p, put, r.ok(soon(lambda: r.radio.keyed and r.radio.control), "a program keys it")
+
+        p, put, _ = program()
+        t0 = r.radio.last_ptt
+        while r.radio.keyed and time.monotonic() < t0 + 3:
+            time.sleep(0.2)
+            put(sim_radio.PING, b"")
+        t, by = r.radio.offs[-1]
+        r.ok(by == "repeats" and 1 <= t - t0 < 1.1, f"no PTT on any more, though pings come: off by \"{by}\" after {t - t0:.2f} s")
+        while r.radio.open and time.monotonic() < t0 + 12:
+            time.sleep(0.01)
+        r.ok(5 <= time.monotonic() - r.radio.heard < 5.1, f"nothing comes: the session is over after {time.monotonic() - r.radio.heard:.2f} s")
+        p.kill()
+        for on, want, least, most in ((True, "port", 0, 0.1), (False, "repeats", 0.8, 1.1)):
+            r.radio.hang_up(on)
+            p, _, _ = program()
+            t0 = time.monotonic()
+            p.kill()
+            soon(lambda: not r.radio.keyed)
+            t, by = r.radio.offs[-1]
+            r.ok(by == want and least <= t - t0 < most, f"the program is killed, and DTR {'falls' if on else 'stays, as after Hamlib'}: off by \"{by}\" after {t - t0:.2f} s")
+        r.radio.hang_up(True)
+        soon(lambda: not r.radio.open, 6)       # DTR stayed, so the last session runs on for its 5 s
+        r.radio.order("ptt 1")
+        p, put, _ = program()
+        p.kill()
+        time.sleep(1.5)
+        r.ok(r.radio.keyed and not r.radio.open, "a hand on the radio's own key: it goes on when the program is gone")
+
+
+def everybody(pid):
+    """That program and all it started, the first one last."""
+    out = []
+    for f in pathlib.Path(f"/proc/{pid}/task").glob("*/children"):
+        for child in f.read_text().split():
+            out += everybody(int(child))
+    return [*out, pid]
+
+
+def over(r, how, t0, by, most):
+    """What ended the sending, and when."""
+    soon(lambda: not r.radio.keyed)
+    t, was = r.radio.offs[-1] if r.radio.offs else (0, "nothing")
+    r.ok(not r.radio.keyed and was == by and t - t0 < most, f"{how}: off by \"{was}\" after {t - t0:.2f} s")
+
+
+def ends(a):
+    """All the ways the connector can end while it sends, and what ends the sending. A logout is SIGTERM to every program at
+    once, and when memory runs out all of them are killed at once."""
+    with Row("how the connector ends while it sends, on the cable", a, home=False) as r:
+        for how, sig, by, most, code in (("its input ends", None, "asked", 0.5, 0), ("killed", signal.SIGKILL, "port", 0.2, -9),
+                                         ("logout", signal.SIGTERM, "asked", 0.5, 143), ("out of memory", signal.SIGKILL, "port", 0.2, -9),
+                                         ("killed, on a port that Hamlib had used before", signal.SIGKILL, "repeats", 1.1, -9)):
+            r.radio.offs.clear()
+            r.radio.hang_up("Hamlib" not in how)
+            c = r.talk()
+            c.radio()
+            on = c.ask(type="send", press=1, on=True)["type"] == "done"
+            for _ in range(3):
+                time.sleep(0.25)
+                c.say(type="send", press=1, on=True)
+            all_of_it = everybody(c.p.pid)
+            r.ok(on and r.radio.keyed and not r.radio.offs and len(all_of_it) == 1, f"it sends, and has started {len(all_of_it) - 1} other programs")
+            t0 = time.monotonic()
+            if sig is None:
+                c.p.stdin.close()
+            else:
+                for pid in all_of_it:
+                    os.kill(pid, sig)
+            over(r, how, t0, by, most)
+            try:
+                got = c.p.wait(4)
+            except subprocess.TimeoutExpired:
+                got = None
+            r.ok(got == code, f"it ended with {got} after {time.monotonic() - t0:.2f} s")
+        r.radio.hang_up(True)
+        c = r.talk()
+        r.ok(bool(c.radio()) and not c.state()["sending"], "started again, it finds the radio quiet")
+        t0 = time.monotonic()
+        c.p.send_signal(signal.SIGTERM)
+        r.ok(c.p.wait(4) == 143, f"SIGTERM with nothing sent: it ends after {time.monotonic() - t0:.2f} s")
+
+
+def home_ends(a):
+    """The same for the home app without its window, on the radio's cable, keyed by its own page."""
+    for how, sig, by, most in (("the page is gone, the app isn't", "loose", "asked", 1.4), ("the window closes", "quit", "asked", 0.5), ("killed", signal.SIGKILL, "port", 0.2),
+                               ("logout", signal.SIGTERM, "port", 0.2), ("out of memory", signal.SIGKILL, "port", 0.2)):
+        with Row(f"how the home app ends while its page sends: {how}", a) as r:
+            r.home.do("page")
+            r.home.do("hold")
+            time.sleep(1.3)
+            all_of_it = everybody(r.home.p.pid)
+            r.ok(r.radio.keyed and not r.radio.offs and len(all_of_it) == 1, f"it sends, and has started {len(all_of_it) - 1} other programs")
+            t0 = time.monotonic()
+            if isinstance(sig, str):
+                r.home.p.stdin.write(sig + "\n")
+                r.home.p.stdin.flush()
+            else:
+                for pid in all_of_it:
+                    os.kill(pid, sig)
+            over(r, how, t0, by, most)
+
+
 def checker(a):
     if not a.check:
         return print("check.py: not run (no --check)")
@@ -846,7 +971,7 @@ def checker(a):
             r.ok(p.returncode == 0, f"answer {p.returncode}: {(p.stdout.splitlines() or [p.stderr[-300:]])[-1]}")
 
 
-CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, sound, lossy, apart, checker]
+CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, rules, ends, home_ends, sound, lossy, apart, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")

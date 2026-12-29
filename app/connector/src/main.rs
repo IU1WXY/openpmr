@@ -4,7 +4,8 @@
 // opened on a thread of its own, and so are reading and writing.
 //
 // Sending: only on the cable, and only while a finger's repeats come. The hub ends a key-up 1 s after the last PTT
-// frame, and the radio does so by itself when this program is killed. With --listen-only the program is held to the
+// frame, and the radio does so by itself when this program is killed. SIGTERM, as at a logout, is taken like the end of
+// the input: the sending ends first, then the program. With --listen-only the program is held to the
 // list for paired devices (hub::remote_rule), and over the line the computer at home holds it to the same one.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -68,6 +69,9 @@ enum Ev {
     Say(Value),
     /// Dashboard is gone.
     Eof,
+    /// The system ends this program, by this signal.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    End(i32),
     Up(u32, road::Road, u32),
     Down(u32, Fault),
     Frame(u32, Frame),
@@ -966,11 +970,16 @@ impl Con {
     }
 
     fn run(&mut self, rx: &Receiver<Ev>) -> i32 {
+        let mut code = 0;
         loop {
             match rx.recv_timeout(Duration::from_millis(20)) {
                 Ok(Ev::Say(m)) if m.get("type").and_then(Value::as_str) == Some("bye") => break,
                 Ok(Ev::Say(m)) => self.say(&m),
                 Ok(Ev::Eof) | Err(RecvTimeoutError::Disconnected) => break,
+                Ok(Ev::End(s)) => {
+                    code = 128 + s; // not 0: nobody at Dashboard asked for it, so it may start it again
+                    break;
+                }
                 Ok(Ev::Up(g, r, c)) if g == self.gen => self.came(r, c),
                 Ok(Ev::Up(_, r, _)) => r.hub.close(),
                 Ok(Ev::Down(g, f)) if g == self.gen => self.down(f),
@@ -997,7 +1006,7 @@ impl Con {
             let _ = rx.recv_timeout(Duration::from_secs(2));
         }
         self.out.drain(Duration::from_secs(1));
-        0
+        code
     }
 }
 const SILENT: &str = "The radio does not answer. Does it run OpenPMR's own firmware?";
@@ -1009,6 +1018,33 @@ fn hello() -> Vec<u8> {
     p
 }
 
+/// SIGTERM, SIGINT and SIGHUP come as `Ev::End`. Call it before any thread starts: they are held back in all of them. If
+/// the loop hangs, the program ends all the same 4 s later, and the radio's own rule ends what it sends.
+#[cfg(target_os = "linux")]
+fn ends(tx: Sender<Ev>) {
+    let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::sigemptyset(&mut set);
+        for s in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            let mut old: libc::sigaction = std::mem::zeroed();
+            if libc::sigaction(s, std::ptr::null(), &mut old) == 0 && old.sa_sigaction != libc::SIG_IGN {
+                libc::sigaddset(&mut set, s); // one that whoever started it had ignored stays ignored
+            }
+        }
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+    }
+    std::thread::spawn(move || {
+        let mut s = 0;
+        if unsafe { libc::sigwait(&set, &mut s) } == 0 {
+            let _ = tx.send(Ev::End(s));
+            std::thread::sleep(Duration::from_secs(4));
+            unsafe { libc::_exit(128 + s) }
+        }
+    });
+}
+#[cfg(not(target_os = "linux"))]
+fn ends(_: Sender<Ev>) {}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
@@ -1016,6 +1052,7 @@ fn main() {
         return;
     }
     let (tx, rx) = channel();
+    ends(tx.clone());
     let out = Arc::new(Out::default());
     let (o, t2) = (out.clone(), tx.clone());
     std::thread::spawn(move || o.write(std::io::stdout()));
