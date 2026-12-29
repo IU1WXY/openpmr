@@ -37,6 +37,7 @@
 
 ### The app
 
+- The app has a new look. The frequency, mode, power, signal and Hold to transmit stay in one place on every page, and the pages are in a bar at the bottom. On Radio you tune on a tape between the spectrum and the waterfall: drag it, tap it, or use the mouse wheel. Under Settings › This app you choose Dark or Light, and a colour: Blue, Orange, Grey, or Grey and orange. Tested on a computer.
 - The app's waterfall is much finer over the USB cable: a steady signal is a thin line, and a voice shows its separate harmonics. It starts 24 kHz wide. Zoom from 48 kHz down to 3 with two fingers, the mouse wheel or the + and - keys; 0 goes back. Drag the picture sideways to tune. Over Bluetooth, with older firmware, and on a device linked to a radio at home the picture is as coarse as before. Tested on a computer, with made-up signals.
 - Programs can now have the receiver's own I/Q over the USB cable, 48 kHz wide; the app's waterfall is made from it, and `tools/record-iq.py` records it. A minute recorded from a radio lost 2 of 12,854 pieces.
 - The FT8, JS8, CW and Pictures tabs name the radio's mode right. Before, AM showed as FM there and FM as RTTY. Tested on a computer.
